@@ -1,5 +1,6 @@
 import Mtg.Engine.Tests.AstBuilders
 import Mtg.Engine.Card.CardDef
+import Mtg.Engine.Card.CardDefPrint
 
 /-!
 # CardModel compile-time guards

@@ -1,0 +1,282 @@
+import Mtg.Engine.Game.Event
+
+/-!
+# Pure CR 734.1 Proposal Reversal ID-Remapping Tables (`Game.ProposalReversal.Remap`)
+
+Pure `ObjectId` / `EffectId` remapping tables (`resolveProposalRevId`,
+`resolveProposalEffId`, `remapProposal*`) applied to kept events and state
+frames during CR 734.1 illegal-proposal reversal, depending only on `Game.Event`.
+-/
+
+namespace Mtg.Engine
+namespace Game
+
+def resolveProposalRevId (m : Array (ObjectId × ObjectId)) (oid : ObjectId) : ObjectId :=
+  match m.findSomeRev? (fun (afterId, origId) =>
+      if afterId == oid then some origId else none) with
+  | some origId => origId
+  | none => oid
+
+def resolveProposalEffId (m : Array (EffectId × EffectId)) (eid : EffectId) : EffectId :=
+  match m.findSomeRev? (fun (rawEid, actualEid) =>
+      if rawEid == eid then some actualEid else none) with
+  | some actualEid => actualEid
+  | none => eid
+
+def remapProposalAttackTarget (ro : ObjectId → ObjectId) : AttackTarget → AttackTarget
+  | .player p => .player p
+  | .planeswalker pw => .planeswalker (ro pw)
+  | .battle b => .battle (ro b)
+
+def remapProposalTarget (ro : ObjectId → ObjectId) : Target → Target
+  | .player p => .player p
+  | .permanent id => .permanent (ro id)
+  | .card id => .card (ro id)
+
+def remapProposalStatus (ro : ObjectId → ObjectId) (s : Status) : Status :=
+  { s with
+    attackingTarget := s.attackingTarget.map (remapProposalAttackTarget ro)
+    blocking := s.blocking.map ro
+    phasedWith := s.phasedWith.map ro }
+
+def remapProposalPlayPerm (ro : ObjectId → ObjectId) (p : PlayPermission) : PlayPermission :=
+  { p with
+    prepareSource := p.prepareSource.map ro
+    requireCondition? := p.requireCondition?.map fun (c, sid?) => (c, sid?.map ro) }
+
+def remapProposalGameObjNoId (ro : ObjectId → ObjectId) (o : GameObject) : GameObject :=
+  { o with
+    status := remapProposalStatus ro o.status
+    sourceId := o.sourceId.map ro
+    attachedTo := o.attachedTo.map ro
+    attachedEventIdx := o.attachedEventIdx.map (fun (hid, idx) => (ro hid, idx))
+    linkedExile := o.linkedExile.map ro
+    leaveTriggerExile := o.leaveTriggerExile.map ro
+    linkedObjects := o.linkedObjects.map ro
+    triggerCauseId := o.triggerCauseId.map ro
+    triggerCauseStatus := o.triggerCauseStatus.map (remapProposalStatus ro)
+    triggerCauseIds := o.triggerCauseIds.map ro
+    exiledBy := o.exiledBy.map ro
+    exilePlayPermissions := o.exilePlayPermissions.map (·.map (remapProposalPlayPerm ro)) }
+
+def remapProposalGameObj (ro : ObjectId → ObjectId) (o : GameObject) : GameObject :=
+  { remapProposalGameObjNoId ro o with id := ro o.id }
+
+def remapProposalEventObjNoId (ro : ObjectId → ObjectId) (eo : EventObject) : EventObject :=
+  { eo with
+    blockingIds := eo.blockingIds.map ro
+    attachedTo := eo.attachedTo.map ro
+    attackingTarget := eo.attackingTarget.map (remapProposalAttackTarget ro) }
+
+def remapProposalEventObj (ro : ObjectId → ObjectId) (eo : EventObject) : EventObject :=
+  { remapProposalEventObjNoId ro eo with id := eo.id.map ro }
+
+def remapProposalRepEffKind (ro : ObjectId → ObjectId) :
+    ReplacementEffectKind → ReplacementEffectKind
+  | .entersUntappedBehold bid sub => .entersUntappedBehold (ro bid) sub
+  | .entersUntappedRevealHand rid => .entersUntappedRevealHand (ro rid)
+  | .entersTappedAndAttacking tgt? => .entersTappedAndAttacking (tgt?.map (remapProposalAttackTarget ro))
+  | .entersAsCopyCreatureUntilEot tid => .entersAsCopyCreatureUntilEot (ro tid)
+  | .asEntersAttachAura hid => .asEntersAttachAura (ro hid)
+  | k => k
+
+def remapProposalRepId (ro : ObjectId → ObjectId) (r : ReplacementId) : ReplacementId :=
+  { r with
+    kind := remapProposalRepEffKind ro r.kind
+    object := r.object.map ro
+    grantor := r.grantor.map ro }
+
+def remapProposalRepKind (ro : ObjectId → ObjectId) : ReplacementKind → ReplacementKind
+  | .entersTappedSelf oid => .entersTappedSelf (ro oid)
+  | .entersUntappedPayLife oid l => .entersUntappedPayLife (ro oid) l
+  | .entersTappedDeclinePayLife oid => .entersTappedDeclinePayLife (ro oid)
+  | .entersUntappedBehold oid bid s => .entersUntappedBehold (ro oid) (ro bid) s
+  | .entersTappedDeclineBehold oid => .entersTappedDeclineBehold (ro oid)
+  | .entersUntappedRevealHand oid rid => .entersUntappedRevealHand (ro oid) (ro rid)
+  | .entersTappedDeclineRevealHand oid => .entersTappedDeclineRevealHand (ro oid)
+  | .asEntersChooseColor oid c => .asEntersChooseColor (ro oid) c
+  | .asEntersChooseCreatureType oid s => .asEntersChooseCreatureType (ro oid) s
+  | .asEntersChooseOdd oid o => .asEntersChooseOdd (ro oid) o
+  | .asEntersChooseCardName oid n => .asEntersChooseCardName (ro oid) n
+  | .asEntersChooseCardType oid t => .asEntersChooseCardType (ro oid) t
+  | .asEntersChooseAnchor oid a => .asEntersChooseAnchor (ro oid) a
+  | .asEntersChooseNumber oid n => .asEntersChooseNumber (ro oid) n
+  | .entersUntapped oid => .entersUntapped (oid.map ro)
+  | .entersTappedAndAttacking oid tgt? =>
+    .entersTappedAndAttacking (oid.map ro) (tgt?.map (remapProposalAttackTarget ro))
+  | .saveFromDestroyRemoveCounters oid k => .saveFromDestroyRemoveCounters (ro oid) k
+  | .entersWithCountersSelf oid k a => .entersWithCountersSelf (ro oid) k a
+  | .entersUnderControl oid c => .entersUnderControl (oid.map ro) c
+  | .entersAsCopy oid t => .entersAsCopy (oid.map ro) t
+  | .entersAsCopyCreatureUntilEot oid tid => .entersAsCopyCreatureUntilEot (ro oid) (ro tid)
+  | .declineEntersAsCopy oid => .declineEntersAsCopy (ro oid)
+  | .entersBackFaceUp oid => .entersBackFaceUp (oid.map ro)
+  | .asEntersAttachAura oid hid => .asEntersAttachAura (ro oid) (ro hid)
+  | .entersWithExtraCounters oid k a => .entersWithExtraCounters (oid.map ro) k a
+  | .modifyCountersPut oid k a m sc? bp? => .modifyCountersPut (oid.map ro) k a m sc? bp?
+  | .exileInsteadOfStackLeave oid => .exileInsteadOfStackLeave (oid.map ro)
+  | .reboundExile oid p => .reboundExile (ro oid) p
+  | .exileInsteadOfGraveyard oid w => .exileInsteadOfGraveyard (oid.map ro) w
+  | .shieldCounterDestroy oid => .shieldCounterDestroy (ro oid)
+  | .addNoncombatDamage src b => .addNoncombatDamage (src.map ro) b
+  | .multiplyDamage src f => .multiplyDamage (src.map ro) f
+  | .stunCounterUntap oid => .stunCounterUntap (ro oid)
+  | k => k
+
+def remapProposalPrevKind (ro : ObjectId → ObjectId) : PreventionKind → PreventionKind
+  | .preventAllDamageToPermanent tid => .preventAllDamageToPermanent (ro tid)
+  | .preventAllDamageFromSource sid => .preventAllDamageFromSource (ro sid)
+  | .protectionPreventDamage pid sid => .protectionPreventDamage (ro pid) (ro sid)
+  | .shieldCounterPreventDamage oid => .shieldCounterPreventDamage (ro oid)
+  | .preventNextDamageToPermanent tid n => .preventNextDamageToPermanent (ro tid) n
+  | k => k
+
+def remapProposalDuration (ro : ObjectId → ObjectId) : EffectDuration → EffectDuration
+  | .whileSourceOnBattlefield s => .whileSourceOnBattlefield (ro s)
+  | .whileTapped s => .whileTapped (ro s)
+  | .untilSourceLeaves s => .untilSourceLeaves (ro s)
+  | .whileSourceHasCounter s k => .whileSourceHasCounter (ro s) k
+  | .whileControlledBy s p => .whileControlledBy (ro s) p
+  | .whileInZone o z => .whileInZone (ro o) z
+  | d => d
+
+def remapProposalScope (ro : ObjectId → ObjectId) : ObjectScope → ObjectScope
+  | .objects ids => .objects (ids.map ro)
+  | s => s
+
+def remapProposalGameRule (ro : ObjectId → ObjectId) : GameRule → GameRule
+  | .cantUntap o s => .cantUntap (ro o) (ro s)
+  | .cantBeBlockedByPlayer o p => .cantBeBlockedByPlayer (ro o) p
+  | .cantBeBlockedExceptByHaste o => .cantBeBlockedExceptByHaste (ro o)
+  | .cantBlock o => .cantBlock (ro o)
+  | .goaded o g => .goaded (ro o) g
+  | .cantAttackPlayer o p pw incl pwPred? => .cantAttackPlayer (ro o) p pw incl pwPred?
+  | .uncounterable o => .uncounterable (ro o)
+  | .commandEmblem o => .commandEmblem (ro o)
+  | .extraTrigger o n => .extraTrigger (ro o) n
+  | r => r
+
+def remapProposalPlayPermSpec (ro : ObjectId → ObjectId) :
+    PlayPermissionSpec → PlayPermissionSpec
+  | .playFromExile o perm => .playFromExile (ro o) (remapProposalPlayPerm ro perm)
+  | .flashback o => .flashback (ro o)
+  | .colorlessGrant o c => .colorlessGrant (ro o) (ro c)
+
+def remapProposalEffSpec (ro : ObjectId → ObjectId) :
+    ContinuousEffectSpec → ContinuousEffectSpec
+  | .layered sc e d => .layered (remapProposalScope ro sc) e (remapProposalDuration ro d)
+  | .playerRule p (.protectionFrom q srcId? ctrl?) d =>
+    .playerRule p (.protectionFrom q (srcId?.map ro) ctrl?) (remapProposalDuration ro d)
+  | .playerRule p (.hexproof from? srcId? ctrl?) d =>
+    .playerRule p (.hexproof from? (srcId?.map ro) ctrl?) (remapProposalDuration ro d)
+  | .playerRule p r d => .playerRule p r (remapProposalDuration ro d)
+  | .gameRule r d => .gameRule (remapProposalGameRule ro r) (remapProposalDuration ro d)
+  | .replacement r d =>
+    .replacement
+      { r with
+        id := remapProposalRepId ro r.id
+        source := r.source.map ro
+        kind := remapProposalRepKind ro r.kind }
+      (remapProposalDuration ro d)
+  | .prevention r d =>
+    .prevention
+      { r with
+        id := remapProposalRepId ro r.id
+        source := r.source.map ro
+        kind := remapProposalPrevKind ro r.kind }
+      (remapProposalDuration ro d)
+  | .permission p r d => .permission p (remapProposalPlayPermSpec ro r) (remapProposalDuration ro d)
+
+def remapProposalCause (ro : ObjectId → ObjectId) (re : EffectId → EffectId) :
+    EventCause → EventCause
+  | .costPayment k p fo => .costPayment k p (fo.map ro)
+  | .oneShotEffect eid src ctrl => .oneShotEffect (eid.map re) (src.map ro) ctrl
+  | .replaced rep orig => .replaced (remapProposalRepId ro rep) (remapProposalCause ro re orig)
+  | c => c
+
+def remapProposalStepOutcome (ro : ObjectId → ObjectId) (o : StepOutcome) : StepOutcome :=
+  { o with objects := o.objects.map ro }
+
+def remapProposalResolutionCastSpec (ro : ObjectId → ObjectId)
+    (spec : ResolutionCastSpec) : ResolutionCastSpec :=
+  { spec with
+    eligible := spec.eligible.map ro
+    cleanup :=
+      match spec.cleanup with
+      | .bottomExiledRandom o others => .bottomExiledRandom o (others.map ro)
+      | .bottomLookedRandom ids => .bottomLookedRandom (ids.map ro)
+      | c => c }
+
+def remapProposalDelayedKind (ro : ObjectId → ObjectId) :
+    DelayedTriggerKind → DelayedTriggerKind
+  | .endStepReturn oid => .endStepReturn (ro oid)
+  | .endStepExile oid => .endStepExile (ro oid)
+  | .endStepSacrifice oid => .endStepSacrifice (ro oid)
+  | .endStepSacrificeUnless oid cond => .endStepSacrificeUnless (ro oid) cond
+  | .endOfCombatExile oid => .endOfCombatExile (ro oid)
+  | .endOfCombatSacrifice oid => .endOfCombatSacrifice (ro oid)
+  | .endStepGraveReturn oid c => .endStepGraveReturn (ro oid) c
+  | .copyNextInstantSorceryThisTurn (some (sid, fp)) =>
+    .copyNextInstantSorceryThisTurn (some (sid.map ro, fp))
+  | .generic pat grp intIf? eff oneShot expiry capTgts capSlots =>
+    .generic pat grp intIf? eff oneShot expiry
+      (capTgts.map (remapProposalTarget ro))
+      (capSlots.map (·.map (remapProposalTarget ro)))
+  | k => k
+
+def remapProposalStackEntry (ro : ObjectId → ObjectId) (re : EffectId → EffectId)
+    (se : StackEntry) : StackEntry :=
+  { se with
+    objectId := ro se.objectId
+    targets := se.targets.map (remapProposalTarget ro)
+    delayedTrigger := se.delayedTrigger.map (fun (k, c) =>
+      (remapProposalDelayedKind ro k, remapProposalCause ro re c))
+    delayedStepEnv := se.delayedStepEnv.map (fun (vid, o) => (vid, remapProposalStepOutcome ro o)) }
+
+def remapProposalObjectChange (ro : ObjectId → ObjectId) : ObjectChange → ObjectChange
+  | .linkedExile v => .linkedExile (v.map ro)
+  | .pushLinkedExile id => .pushLinkedExile (ro id)
+  | .leaveTriggerExile v => .leaveTriggerExile (v.map ro)
+  | .pushLeaveTriggerExile id => .pushLeaveTriggerExile (ro id)
+  | .linkedObjects v => .linkedObjects (v.map ro)
+  | .pushLinkedObject id => .pushLinkedObject (ro id)
+  | .exiledBy v => .exiledBy (v.map ro)
+  | oc => oc
+
+def remapProposalContinuationChange (ro : ObjectId → ObjectId) (re : EffectId → EffectId) :
+    ContinuationChange → ContinuationChange
+  | .recentTokenIds v => .recentTokenIds (v.map ro)
+  | .pendingFreeCopies v => .pendingFreeCopies (v.map (fun (p, ids, a, b) => (p, ids.map ro, a, b)))
+  | .pendingMayCastFromExile v spec? =>
+    .pendingMayCastFromExile
+      (v.map (fun (p, ids, n) => (p, ids.map ro, n)))
+      (spec?.map (remapProposalResolutionCastSpec ro))
+  | .postCastCleanup v => .postCastCleanup (v.map fun
+      | .cascadeBottom c id os => .cascadeBottom c (ro id) (os.map ro)
+      | .grimaBottom vic id os => .grimaBottom vic (ro id) (os.map ro)
+      | .copyCeaseToExist cid => .copyCeaseToExist (ro cid)
+      | .lookedBottom c id os => .lookedBottom c (ro id) (os.map ro))
+  | .conniveSource v => .conniveSource (v.map ro)
+  | .stagedAttackTokenBatches v => .stagedAttackTokenBatches (v.map (fun b =>
+      { b with
+        attackingTarget := b.attackingTarget.map (remapProposalAttackTarget ro)
+        cause := b.cause.map (remapProposalCause ro re) }))
+  | .stashedCause v => .stashedCause (v.map (remapProposalCause ro re))
+  | .resolvingSpell v => .resolvingSpell (v.map ro)
+  | .resolvingAbility v => .resolvingAbility (v.map ro)
+  | .afterRandom v => .afterRandom (match v with
+      | .putOnTop p ids => .putOnTop p (ids.map ro)
+      | ar => ar)
+  | .resolutionFinish v => .resolutionFinish (v.map fun
+      | .ability oid snap ctrl sid sc =>
+        .ability (ro oid) (remapProposalEventObj ro snap) ctrl (sid.map ro) sc
+      | .spell se snap fg =>
+        .spell (remapProposalStackEntry ro re se) (remapProposalEventObj ro snap) fg)
+  | .pendingResolvedEvent v => .pendingResolvedEvent (v.map (fun (eo, p, c) =>
+      (remapProposalEventObj ro eo, p, remapProposalCause ro re c)))
+  | .stepEnv v => .stepEnv (v.map (fun (vid, o) => (vid, remapProposalStepOutcome ro o)))
+  | .bindStepOutcome vid o => .bindStepOutcome vid (remapProposalStepOutcome ro o)
+  | cc => cc
+
+end Game
+end Mtg.Engine

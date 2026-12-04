@@ -1,0 +1,413 @@
+import Mtg.Engine.Card.PrintOracle
+import Mtg.Engine.Game.ResolutionChoices.Common
+
+/-!
+# Option-Selection Choice Handler (`Game.ResolutionChoices.Option`)
+
+`answerChooseOption`, compiling in parallel with `CastAndProposal` and
+`BoolAndObjects`.
+-/
+
+namespace Mtg.Engine
+namespace Game
+
+/-- Handle `ResolutionChoice.chooseOption`. -/
+def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectId)
+    (kind : OptionChoiceKind) (answer : ChoiceAnswer) : Except String Game := do
+  match kind with
+  | .mode target available _ =>
+    match target with
+    | .interp isLibrary _ cardId? recordDilemma _ _ =>
+      let idx? : Option Nat :=
+        match answer with
+        | .mode i => some i
+        | .accept => if isLibrary then some 0 else none
+        | .decline => if isLibrary then some 1 else none
+        | _ => none
+      match idx? with
+      | none =>
+        if answer == .decline && available.isEmpty then
+          return g.deliverInterpDecline.finishResolutionChoice
+        throw (if isLibrary then "Choose top or bottom" else "Choose a mode")
+      | some idx =>
+        if !available.isEmpty && !available.contains idx then
+          throw "That mode cannot be chosen"
+        let g := if recordDilemma then g.record (GameEvent.facedDilemma g.turnNumber p) else g
+        let hasBranch := g.topInterp?.any fun st =>
+          match st.stack.back? with
+          | some (.chooseBranch ..) | some (.afterLibraryTopBottom ..) => true
+          | _ => false
+        if hasBranch then
+          return (g.deliverModeChoice idx).finishResolutionChoice
+        else if isLibrary then
+          match cardId?.bind g.findObject? with
+          | some o =>
+            if o.isOnBattlefield then
+              let pos : LibraryPosition := if idx == 0 then .top else .bottom
+              let side := if idx == 0 then "top" else "the bottom"
+              let (g, _) := g.move o.id (.library o.owner) none (libraryPosition := some pos)
+              let g :=
+                if (g.followMovedToZone? o.id (· == .library o.owner)).isSome then
+                  g.logMsg s!"{(g.player o.owner).name} puts {g.name o} on {side} of their library"
+                else g
+              return g.finishResolutionChoice
+            else return g.finishResolutionChoice
+          | none => return g.finishResolutionChoice
+        else
+          return g.finishResolutionChoice
+    | .stackTrigger objId minTotal maxTotal chosen =>
+      let commitModes (g : Game) (obj : GameObject) (modes : Array Effect) (picked : Array Nat) : Game :=
+        if picked.isEmpty then
+          let noop : Effect := { body := .noop }
+          let g := g.record (GameEvent.announced g.turnNumber obj.id (modes := #[]))
+          let g := g.changes #[
+            .object obj.id (.abilityEffect (some noop)),
+            .stackEntry obj.id (.targetsAnnounced true)]
+          g.finishResolutionChoice
+        else
+          let sorted := picked.qsort (· < ·)
+          let g := g.record (GameEvent.announced g.turnNumber obj.id (modes := sorted))
+          let g := g.record (GameEvent.facedDilemma g.turnNumber p (source? := some obj.id))
+          match combineTriggerModes (modes.map (fun m => g.expandEachOpponentEffect p m (some obj.id) (sourceId := obj.sourceId))) sorted with
+          | none => g.finishResolutionChoice
+          | some eff =>
+            let g := g.changeObject obj.id (.abilityEffect (some eff))
+            let g := if !eff.requiresTarget then g.change (.stackEntry obj.id (.targetsAnnounced true)) else g
+            g.finishResolutionChoice
+      match answer with
+      | .mode idx =>
+        let some obj := g.findObject? objId | return g.finishResolutionChoice
+        let modes := g.triggerModesOf obj
+        let some e := modes[idx]? |
+          throw "No such mode (CR 700.2)"
+        if chosen.contains idx then throw "That mode was already chosen (CR 700.2d)"
+        if !g.triggerModeChoosable p obj e then
+          throw "That mode has no legal target (CR 603.3c / 700.2b)"
+        let g := g.logMsg s!"{(g.player p).name} chooses mode {idx + 1} ({e.toNotation})"
+        let chosen := chosen.push idx
+        let maxEff := Nat.min maxTotal modes.size
+        let choosableLeft :=
+          ((List.range modes.size).filter fun i =>
+            !chosen.contains i && modes[i]?.any (g.triggerModeChoosable p obj)).length
+        let stillNeeded := minTotal - chosen.size
+        if stillNeeded > choosableLeft then
+          let g := g.ceaseToExist objId (cause := some (.gameRule .noLegalMode))
+          let g := g.logMsg
+            s!"{g.name obj} has fewer than {minTotal} modes that can be chosen and is removed from the stack (CR 603.3c / 700.2b)"
+          return g.finishResolutionChoice
+        else if chosen.size < maxEff && choosableLeft > 0 then
+          return g.change (.pending (.resolutionChoice p (.chooseOption (.mode
+            (.stackTrigger objId minTotal maxEff chosen) #[]
+            (ModeChoiceTarget.triggerModePrompt minTotal maxEff chosen.size)))))
+        else
+          return commitModes g obj modes chosen
+      | .decline =>
+        let some obj := g.findObject? objId | return g.finishResolutionChoice
+        let modes := g.triggerModesOf obj
+        if chosen.size ≥ minTotal then
+          return commitModes g obj modes chosen
+        else
+          let choosableLeft :=
+            ((List.range modes.size).filter fun i =>
+              !chosen.contains i && modes[i]?.any (g.triggerModeChoosable p obj)).length
+          if choosableLeft ≥ minTotal - chosen.size then
+            throw "Choose a mode"
+          let g := g.ceaseToExist objId (cause := some (.gameRule .noLegalMode))
+          let g := g.logMsg
+            s!"{g.name obj} has no remaining choosable modes and is removed from the stack (CR 603.3c / 700.2b)"
+          return g.finishResolutionChoice
+      | _ =>
+        throw (if chosen.size ≥ minTotal then "Choose a mode, or decline to finish" else "Choose a mode")
+    | .stackTriggerUnused objId srcIdOpt lifetime =>
+      match answer with
+      | .mode idx =>
+        if !available.contains idx then
+          throw (if lifetime then "That mode has already been chosen"
+            else "That mode has already been chosen this turn")
+        let g :=
+          match srcIdOpt with
+          | some sid => g.record (GameEvent.triggerModeChosen g.turnNumber sid idx (lifetime := lifetime))
+          | none => g
+        let g :=
+          match g.findObject? objId with
+          | some obj =>
+            let g := g.record (GameEvent.announced g.turnNumber objId (modes := #[idx]))
+            match (g.triggerModesOf obj)[idx]? with
+            | some m =>
+              if m.requiresTarget then
+                let eff := g.expandEachOpponentEffect p m (some obj.id) (sourceId := obj.sourceId)
+                g.changeObject obj.id (.abilityEffect (some eff))
+              else g
+            | none => g
+          | none => g
+        let g := g.record (GameEvent.facedDilemma g.turnNumber p (source? := some objId))
+        let g := g.logMsg s!"{(g.player p).name} chooses mode {idx + 1}"
+        return g.finishResolutionChoice
+      | .decline =>
+        if available.isEmpty then return g.finishResolutionChoice
+        else throw "Choose an unused mode"
+      | _ => throw "Choose an unused mode"
+    | .replaceDraw optional applied firstOfYourDrawStep origCause replCause =>
+      match answer with
+      | .mode 0 => return (g.applyReplaceDrawRevealUntil p true replCause).finishResolutionChoice
+      | .mode 1 => return (g.applyReplaceDrawRevealUntil p false replCause).finishResolutionChoice
+      | .decline =>
+        if optional then
+          return (g.drawOneWithReplacements p (applied := applied)
+            (firstOfYourDrawStep? := some firstOfYourDrawStep) (cause := origCause)).finishResolutionChoice
+        else throw "Choose land (mode 0) or nonland (mode 1)"
+      | _ => throw "Choose land (mode 0), nonland (mode 1), or decline"
+  | .subtype types mustBeInList _ =>
+    match answer with
+    | .mode idx =>
+      let some sub := types[idx]? | throw "No such creature type"
+      let g := g.logMsg s!"{(g.player p).name} chooses {sub}"
+      match g.deliverStepOutcomeToInterp? { chosenSubtype? := some sub, succeeded := true } with
+      | some g' => return g'.finishResolutionChoice
+      | none =>
+        if mustBeInList then return (g.returnCreaturesNotOfType sub).finishResolutionChoice
+        else
+          let n := ((g.creaturesControlledBy p).filter (fun o => g.hasSubtype o sub)).size
+          return (g.createTreasureTokens p n).finishResolutionChoice
+    | .name t =>
+      let some sub := CardSubtype.ofOracle? t |
+        throw (if mustBeInList then "Choose an existing creature type" else "Choose a creature type")
+      if mustBeInList && !types.contains sub then throw "Choose an existing creature type"
+      let g := g.logMsg s!"{(g.player p).name} chooses {sub}"
+      match g.deliverStepOutcomeToInterp? { chosenSubtype? := some sub, succeeded := true } with
+      | some g' => return g'.finishResolutionChoice
+      | none =>
+        if mustBeInList then return (g.returnCreaturesNotOfType sub).finishResolutionChoice
+        else
+          let n := ((g.creaturesControlledBy p).filter (fun o => g.hasSubtype o sub)).size
+          return (g.createTreasureTokens p n).finishResolutionChoice
+    | .decline =>
+      if types.isEmpty then return g.finishResolutionChoice
+      else throw "Choose a creature type"
+    | _ => throw "Choose a creature type"
+  | .parity _ =>
+    match answer with
+    | .mode m =>
+      if m > 1 then throw "Choose 0 for even or 1 for odd"
+      let g := g.logMsg s!"{(g.player p).name} chooses {if m == 0 then "even" else "odd"}"
+      match g.deliverStepOutcomeToInterp? { chosenParity? := some (m == 1), succeeded := true } with
+      | some g' => return g'.finishResolutionChoice
+      | none => return g.finishResolutionChoice
+    | _ => throw "Choose even (0) or odd (1)"
+  | .keyword id options _ =>
+    match answer with
+    | .mode idx =>
+      let some kw := options[idx]? | throw "No such choice"
+      match g.findObject? id with
+      | some o =>
+        if o.isOnBattlefield then
+          let g := g.logMsg s!"{(g.player p).name} chooses {ToOracle.toOracle {} kw}"
+          return (g.grantKeywordsUntilEot o #[kw]).finishResolutionChoice
+        else return g.finishResolutionChoice
+      | none => return g.finishResolutionChoice
+    | .decline =>
+      if options.isEmpty then return g.finishResolutionChoice
+      else throw "Choose one of the keywords"
+    | _ => throw "Choose one of the keywords"
+  | .player players requiredLiveObject? _ =>
+    match answer with
+    | .mode idx =>
+      let some pid := players[idx]? | throw "No such player"
+      match g.deliverStepOutcomeToInterp? { players := #[pid], succeeded := true } with
+      | some g' => return g'.finishResolutionChoice
+      | none =>
+        match requiredLiveObject? with
+        | some cid => return (g.applyBlackGateUnblockable cid pid).finishResolutionChoice
+        | none => return g.finishResolutionChoice
+    | .decline =>
+      if players.isEmpty then return g.deliverInterpDecline.finishResolutionChoice
+      else throw "Choose a player"
+    | _ => throw "Choose a player"
+  | .color manaLeft restriction? prompt addSpec =>
+    if manaLeft > 0 then
+      if answer == .decline && addSpec.options.isEmpty then
+        return g.finishResolutionChoice
+      let chosenType? : Option ManaType :=
+        match answer with
+        | .mode idx => addSpec.options[idx]?
+        | .name s =>
+          let low := s.trimAscii.toString.toLower
+          addSpec.options.find? fun
+            | .colored c => c.englishName.toLower == low
+            | .colorless => low == "colorless"
+        | _ => none
+      let some mt := chosenType? | throw s!"Choose a color for the mana ({prompt})"
+      let perPick := max 1 addSpec.perPick
+      let src? := addSpec.sourceId <|> (g.currentResolvingContext?.bind Prod.fst)
+      let units : Array ManaUnit := Array.replicate perPick
+        { mana := mt, source := src?, restriction := restriction?,
+          riders := addSpec.riders, keepUntilEndOfTurn := addSpec.dontLoseUntilEot }
+      let g := g.addManaUnits p units (cause := addSpec.cause?)
+      let suffix := match restriction? with | some u => s!" ({u.label})" | none => ""
+      let manaSym := String.intercalate "" (List.replicate perPick (toString mt))
+      let g := g.logMsg s!"{(g.player p).name} adds {manaSym}{suffix}"
+      let g :=
+        if manaLeft == 1 && addSpec.damageYou > 0 then
+          g.dealDamageToPlayer p addSpec.damageYou
+            (source := src?.bind g.damageSourceById?) (cause := addSpec.cause?)
+        else g
+      if manaLeft > 1 then
+        return g.change (.pending (.resolutionChoice p
+          (.chooseOption (.color (manaLeft - 1) restriction? prompt addSpec))))
+      return g.finishResolutionChoice
+    else
+      match answer with
+      | .mode idx =>
+        let some col := Color.all[idx]? | throw "Choose white, blue, black, red, or green (0-4)"
+        let g := g.logMsg s!"{(g.player p).name} chooses {col.englishName}"
+        match g.deliverStepOutcomeToInterp? { chosenColor? := some col, succeeded := true } with
+        | some g' => return g'.finishResolutionChoice
+        | none => return g.finishResolutionChoice
+      | .name s =>
+        let low := s.trimAscii.toString.toLower
+        let some col := Color.all.find? (fun c => c.englishName.toLower == low) | throw "Choose a color"
+        let g := g.logMsg s!"{(g.player p).name} chooses {col.englishName}"
+        match g.deliverStepOutcomeToInterp? { chosenColor? := some col, succeeded := true } with
+        | some g' => return g'.finishResolutionChoice
+        | none => return g.finishResolutionChoice
+      | _ => throw "Choose a color (mode 0-4 or color name)"
+  | .counterKind tid kinds remIds chosen pick sourceId? nextInstr? restPicks paidTimes canDecline =>
+    match answer with
+    | .mode idx =>
+      let some k := kinds[idx]? | throw "Choose a counter kind to remove"
+      let usedK := (chosen.filter (fun (id', k') => id' == tid && k' == k)).size
+      let some o := g.findObject? tid | throw "no such object"
+      if o.status.counterCount k ≤ usedK then
+        throw s!"{g.name o} doesn't have {k.countersPhrase (usedK + 1)} to remove"
+      let chosen' := chosen.push (tid, k)
+      match resolveCostCounterKinds g remIds chosen' with
+      | .inl (nextTid, nextKinds, nextRemIds, nextAcc) =>
+        return g.change (.pending (.resolutionChoice p
+          (.chooseOption (.counterKind nextTid nextKinds nextRemIds nextAcc pick sourceId? nextInstr? restPicks paidTimes canDecline))))
+      | .inr finalChosen =>
+        let abId := resolvingForObj <|> sourceId?
+        finishPayPickThen g p abId sourceId? pick
+          (finalChosen.map Prod.fst) (finalChosen.map Prod.snd)
+          (nextInstr?.getD .noop) restPicks paidTimes
+    | .decline =>
+      let hasCounter := kinds.any fun k =>
+        let usedK := (chosen.filter (fun (id', k') => id' == tid && k' == k)).size
+        (g.findObject? tid).any (fun o => o.status.counterCount k > usedK)
+      if !canDecline && hasCounter then
+        throw "Choose a counter kind to remove"
+      let g := g.deliverBoolChoice false 0
+      return g.finishResolutionChoice
+    | _ =>
+      throw (if canDecline then "Choose a counter kind to remove, or decline"
+        else "Choose a counter kind to remove")
+  | .counterModify targetId kinds mode =>
+    match mode with
+    | .removeCounters lo hi chosen cause =>
+      let commitRemovals (g : Game) (picks : Array CounterKind) : Game :=
+        if picks.isEmpty then g
+        else
+          let removals : Array (CounterKind × Nat) :=
+            picks.foldl (fun acc k =>
+              match acc.findIdx? (fun (k', _) => k' == k) with
+              | some idx => acc.set! idx (k, acc[idx]!.2 + 1)
+              | none => acc.push (k, 1)) #[]
+          g.withBatch (some cause) fun g =>
+            if removals.size == 1 then
+              g.recordRemoveCounters targetId removals[0]!.1 removals[0]!.2
+                (byPlayer := some p) (cause := some cause)
+            else
+              g.recordRemoveCountersMulti targetId removals (byPlayer := some p) (cause := some cause)
+      let some o := g.findObject? targetId | return g.finishResolutionChoice
+      if !o.isOnBattlefield && o.zone != .exile then return g.finishResolutionChoice
+      let remCount (picks : Array CounterKind) (k : CounterKind) : Nat :=
+        o.status.counterCount k - (picks.filter (· == k)).size
+      let remTotal := kinds.foldl (fun acc k => acc + remCount chosen k) 0
+      match answer with
+      | .decline =>
+        if chosen.size ≥ lo || remTotal == 0 then
+          return (commitRemovals g chosen).finishResolutionChoice
+        else
+          throw s!"Choose at least {lo} counter(s) to remove from {g.name o}"
+      | .mode idx =>
+        let some k := kinds[idx]? | throw "Choose a counter kind to remove"
+        if remCount chosen k == 0 then
+          throw s!"{g.name o} doesn't have another {k.oracleName} counter to remove"
+        let chosen' := chosen.push k
+        let remKinds' := kinds.filter fun k' => remCount chosen' k' > 0
+        let remTotal' := remKinds'.foldl (fun acc k' => acc + remCount chosen' k') 0
+        if chosen'.size ≥ hi || remTotal' == 0 then
+          return (commitRemovals g chosen').finishResolutionChoice
+        else if lo == hi && (remKinds'.size == 1 || remTotal' ≤ lo - chosen'.size) then
+          let autoFill : Array CounterKind :=
+            if remKinds'.size == 1 then
+              Array.replicate (min (lo - chosen'.size) (remCount chosen' remKinds'[0]!)) remKinds'[0]!
+            else
+              remKinds'.foldl (fun acc k' => acc ++ Array.replicate (remCount chosen' k') k') #[]
+          return (commitRemovals g (chosen' ++ autoFill)).finishResolutionChoice
+        else
+          return g.change (.pending (.resolutionChoice p
+            (.chooseOption (.counterModify targetId remKinds' (.removeCounters lo hi chosen' cause)))))
+      | _ => throw "Choose a counter kind to remove, or decline"
+    | .putAnother cause =>
+      let some o := g.findObject? targetId | return g.finishResolutionChoice
+      if !o.isOnBattlefield then return g.finishResolutionChoice
+      match answer with
+      | .mode idx =>
+        let some k := kinds[idx]? | throw "Choose a counter kind"
+        if o.status.counterCount k == 0 then
+          throw s!"{g.name o} doesn't have a {k.oracleName} counter"
+        let g :=
+          if k == .plusOnePlusOne then
+            g.addPlusOnePlusOneTo o 1 (byPlayer := some p) (cause := some cause)
+          else
+            g.putCountersDeferredLog o.id k 1 (some p) .isPutOn (cause := some cause)
+        return g.finishResolutionChoice
+      | .decline =>
+        if kinds.all (fun k => o.status.counterCount k == 0) then return g.finishResolutionChoice
+        else throw "Choose a counter kind"
+      | _ => throw "Choose a counter kind"
+  | .attackTarget remaining optional cause =>
+    let nextChoice (g : Game) (rest : Array ObjectId) : Game :=
+      let liveRest := rest.filter fun id =>
+        (g.findObject? id).any (fun o => o.isOnBattlefield && o.status.attacking && !(g.legalReselectAttackTargets o).isEmpty)
+      match liveRest[0]? with
+      | some nextId =>
+        let nm := ((g.findObject? nextId).map g.name).getD "the attacking creature"
+        (g.change (.pending (.resolutionChoice p (.chooseOption (.attackTarget liveRest optional cause))))).logMsg
+          s!"{(g.player p).name} may reselect what {nm} is attacking"
+      | none => g.finishResolutionChoice
+    let some oid := remaining[0]? | return g.finishResolutionChoice
+    let rest := remaining.extract 1 remaining.size
+    match g.findObject? oid with
+    | none => return nextChoice g rest
+    | some o =>
+      if !o.isOnBattlefield || !o.status.attacking then
+        return nextChoice g rest
+      let opts := g.legalReselectAttackTargets o
+      match answer with
+      | .decline =>
+        if optional || opts.isEmpty then return nextChoice g rest
+        else throw "Choose a player, planeswalker, or battle for the creature to attack"
+      | _ =>
+        let chosen? : Option AttackTarget :=
+          match answer with
+          | .mode idx => opts[idx]?
+          | .objects #[tid] =>
+            opts.find? fun
+              | .planeswalker pid | .battle pid => pid == tid
+              | .player _ => false
+          | _ => none
+        let some tgt := chosen?
+          | throw "Choose a legal player, planeswalker, or battle to attack (a creature can't attack its controller)"
+        let effCause := g.resolveOptionalCause cause (fallbackCtrl := some p)
+        let who :=
+          match tgt with
+          | .player pid => (g.player pid).name
+          | .planeswalker pid | .battle pid => ((g.findObject? pid).map g.name).getD "that permanent"
+        let snap := { g.snapshot o with attacking := true, attackingTarget := some tgt }
+        let g := g.record (GameEvent.becameAttacking g.turnNumber snap tgt (cause := effCause))
+          |>.logMsg s!"{g.name o} is now attacking {who}"
+        return nextChoice g rest
+
+end Game
+end Mtg.Engine

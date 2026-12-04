@@ -1,0 +1,728 @@
+import Mtg.Engine.Card.Counter
+import Mtg.Engine.Card.TriggerPattern
+import Mtg.Engine.Game.Player
+import Mtg.Engine.Turn
+import Mtg.Engine.TypeLine
+import Mtg.Engine.Zone
+
+/-!
+# Continuous-Effect, Replacement, Prevention & Shared Event Specs (`Game.Event.Specs`)
+
+Core mutation enums (`ObjectChange`, `PlayerChange`, `ProposalChange`), replacement/
+prevention specs, continuous-effect specs (`EffectDuration`, `ObjectScope`,
+`LayerEffect`, `PlayerRule`, `GameRule`, `ContinuousEffectSpec`), and shared leaf
+event enums (`CounterTarget`, `CounterDelta`, `CastWay`, `AdditionalCostChoice`,
+`ActivationKind`) imported in parallel by `Event.Rules` and `Event.InterpFrames`.
+-/
+
+namespace Mtg.Engine
+
+/-- One non-rules engine metadata change on a `GameObject` (CR 109 / 607). -/
+inductive ObjectChange where
+  | abilityEffect (v : Option Effect)
+  | linkedExile (v : Array ObjectId)
+  | pushLinkedExile (id : ObjectId)
+  | returnToZone (v : Option Zone)
+  | leaveTriggerExile (v : Array ObjectId)
+  | pushLeaveTriggerExile (id : ObjectId)
+  | linkedObjects (v : Array ObjectId)
+  | pushLinkedObject (id : ObjectId)
+  | exiledBy (v : Option ObjectId)
+deriving Inhabited, BEq
+
+/-- One pregame or format-setup change on a `Player` (CR 102 / 103). -/
+inductive PlayerChange where
+  | mulligansTaken (v : Nat)
+  | keptOpeningHand (v : Bool)
+  | sideboard (v : Array CardDef)
+deriving Inhabited, BEq
+
+/-- One change to a `ProposedSpell` (CR 601.2f–h / 602.2b). -/
+inductive ProposalChange where
+  | cost (v : ManaCost)
+  | reduceCostBy (c : ManaCost)
+  | tapped (v : Array ObjectId)
+  | pushTapped (id : ObjectId)
+  | needsSacrificeOther (v : Bool)
+  | needsDiscardCard (v : Bool)
+  | chosenAltCast (v : Option AlternativeCastChoice)
+  | morphAnnounced (v : Bool)
+  | impendingAnnounced (v : Bool)
+  | kicked (v : Bool)
+  | kickerAnnounced (v : Bool)
+  | timesKicked (n : Nat)
+  | timesSquad (n : Nat)
+  | squadAnnounced (v : Bool)
+  | timesReplicate (n : Nat)
+  | replicateAnnounced (v : Bool)
+  | giftTo (v : Option PlayerId)
+  | giftAnnounced (v : Bool)
+  | teamworkPaid (v : Bool)
+  | teamworkAnnounced (v : Bool)
+  | teamworkCreatures (v : Array ObjectId)
+  | teamworkNeed (v : Option Nat)
+  | additionalGeneric (n : Nat)
+  | needsBehold (v : Option CardSubtype)
+  | payLife (n : Nat)
+  | alternativeCost (v : Bool)
+  | origPerm (v : Option PlayPermission)
+  | loyaltyPaid (v : Bool)
+  | choiceCostPaid (v : Bool)
+deriving Inhabited, BEq
+
+/-- The kind of replacement effect (CR 614 / 616.1a–e). -/
+inductive ReplacementKind where
+  /-- CR 616.1e / 614.1c / 614.12: Intrinsic enters-tapped replacement on `object`. -/
+  | entersTappedSelf (object : ObjectId)
+  /-- CR 616.1e / 614.1c / 614.12: Pay `life` life as `object` enters so it doesn't enter tapped. -/
+  | entersUntappedPayLife (object : ObjectId) (life : Nat)
+  /-- CR 616.1e / 614.1c / 614.12: Decline to pay life as `object` enters, so it enters tapped. -/
+  | entersTappedDeclinePayLife (object : ObjectId)
+  /-- CR 616.1e / 614.1c / 614.12: Behold `beholdId` of `subtype` as `object` enters so it doesn't enter tapped. -/
+  | entersUntappedBehold (object beholdId : ObjectId) (subtype : CardSubtype)
+  /-- CR 616.1e / 614.1c / 614.12: Decline to behold as `object` enters, so it enters tapped. -/
+  | entersTappedDeclineBehold (object : ObjectId)
+  /-- CR 616.1e / 614.1c / 614.12: Reveal `revealId` from hand as `object` enters so it doesn't enter tapped. -/
+  | entersUntappedRevealHand (object revealId : ObjectId)
+  /-- CR 616.1e / 614.1c / 614.12: Decline to reveal from hand as `object` enters, so it enters tapped. -/
+  | entersTappedDeclineRevealHand (object : ObjectId)
+  /-- CR 616.1e / 614.1c / 614.12: Choose `color` as `object` enters. -/
+  | asEntersChooseColor (object : ObjectId) (color : Color)
+  /-- CR 616.1e / 614.1c / 614.12: Choose creature `subtype` as `object` enters. -/
+  | asEntersChooseCreatureType (object : ObjectId) (subtype : CardSubtype)
+  /-- CR 616.1e / 614.1c / 614.12: Choose odd (`true`) or even (`false`) as `object` enters. -/
+  | asEntersChooseOdd (object : ObjectId) (odd : Bool)
+  /-- CR 616.1e / 614.1c / 614.12: Name nonland card `name` as `object` enters. -/
+  | asEntersChooseCardName (object : ObjectId) (name : String)
+  /-- CR 616.1e / 614.1c / 614.12: Choose `cardType` as `object` enters. -/
+  | asEntersChooseCardType (object : ObjectId) (cardType : CardType)
+  /-- CR 616.1e / 614.1c / 614.12: Choose `anchor` as `object` enters. -/
+  | asEntersChooseAnchor (object : ObjectId) (anchor : String)
+  /-- CR 616.1e / 614.1c / 614.12: Choose number `n` as `object` enters. -/
+  | asEntersChooseNumber (object : ObjectId) (n : Int)
+  /-- CR 616.1e / 614.1c: Causes `object` to enter untapped. -/
+  | entersUntapped (object : Option ObjectId)
+  /-- CR 616.1e / 614.1c / 508.4: Causes `object` to enter tapped and attacking `target?`. -/
+  | entersTappedAndAttacking (object : Option ObjectId) (target? : Option AttackTarget := none)
+  /-- CR 616.1e / 614.1a: Removes a `kind` counter from `object` instead of destroying it. -/
+  | saveFromDestroyRemoveCounters (object : ObjectId) (kind : CounterKind)
+  /-- CR 616.1e / 614.1c / 614.12: Intrinsic enters-with-counters replacement on `object`. -/
+  | entersWithCountersSelf (object : ObjectId) (kind : CounterKind) (amount : Nat)
+  /-- CR 616.1b: Modifies under whose control `object` enters the battlefield. -/
+  | entersUnderControl (object : Option ObjectId) (newController : PlayerId)
+  /-- CR 616.1c / 707.5: Makes `object` enter the battlefield as a copy of `template`. -/
+  | entersAsCopy (object : Option ObjectId) (template : CardDef)
+  /-- CR 616.1c / 614.1c / 614.12: Optional enter-as-copy of `targetId` until EOT with haste. -/
+  | entersAsCopyCreatureUntilEot (object targetId : ObjectId)
+  /-- CR 616.1c / 614.1c / 614.12: Decline optional enter-as-copy. -/
+  | declineEntersAsCopy (object : ObjectId)
+  /-- CR 616.1d / 702.145b / 712.11: Causes `object` to enter the battlefield with its back face up. -/
+  | entersBackFaceUp (object : Option ObjectId)
+  /-- CR 303.4f–g / 614.12: Attach non-cast Aura `object` to `hostId` as it enters. -/
+  | asEntersAttachAura (object hostId : ObjectId)
+  /-- CR 616.1e: External effect causing `object` to enter with additional `kind` counters. -/
+  | entersWithExtraCounters (object : Option ObjectId) (kind : CounterKind) (amount : Nat)
+  /-- CR 616.1e / 122.6: Modifies the number of counters put on `object` (`count * mult + add`). -/
+  | modifyCountersPut (object : Option ObjectId) (kind : Option CounterKind) (add : Nat := 0) (mult : Nat := 1) (scope? : Option ObjectFilter := none) (byPlayer? : Option PlayerFilter := none)
+  /-- CR 616.1e / 702.34a: Exiles `object` when leaving the stack instead of going elsewhere. -/
+  | exileInsteadOfStackLeave (object : Option ObjectId)
+  /-- CR 616.1e / 702.88a: Rebound exiles `object` as it resolves from stack and creates a next-upkeep cast delayed trigger for `controller`. -/
+  | reboundExile (object : ObjectId) (controller : PlayerId)
+  /-- CR 616.1e / 614.1a: Exiles `object` instead of putting it into a graveyard (optionally queueing a reflexive Wolf trigger). -/
+  | exileInsteadOfGraveyard (object : Option ObjectId) (createsWolf : Bool := false)
+  /-- CR 616.1e / 122.1c: Removes a shield counter from `object` instead of destroying it. -/
+  | shieldCounterDestroy (object : ObjectId)
+  /-- CR 616.1e / 121.2: Replaces a card draw by `player` with `factor` card draws. -/
+  | replaceDraw (player : PlayerId) (factor : Nat := 2) (exceptFirstDrawStep : Bool := true)
+  /-- CR 616.1e / 121.6: Replaces a card draw by `player` with choosing land/nonland and revealing until one is found. -/
+  | replaceDrawWithRevealUntil (player : PlayerId) (optional : Bool := true)
+  /-- CR 616.1e / 701.50: Replaces connive by `player`'s creature with drawing `n` cards, then conniving. -/
+  | extraDrawOnConnive (player : PlayerId) (n : Nat := 1)
+  /-- CR 616.1e / 614.1a: Adds `bonus` to noncombat damage dealt by `source`. -/
+  | addNoncombatDamage (source : Option ObjectId) (bonus : Nat)
+  /-- CR 616.1e / 614.1a: Multiplies damage dealt by `source` by `factor`. -/
+  | multiplyDamage (source : Option ObjectId) (factor : Nat := 2)
+  /-- CR 616.1e / 119: Modifies life gained by `player` (`amount * mult + add`). -/
+  | modifyLifeGain (player : PlayerId) (add : Nat := 0) (mult : Nat := 1)
+  /-- CR 616.1e / 111: Creates `extraCount` extra `extraToken`s alongside each token
+  matching `triggerPred` created by `player`. -/
+  | createExtraTokenWithFood (player : PlayerId) (extraToken : CardDef)
+      (extraCount : Nat := 1) (triggerPred : ObjectPred := .hasSubtype (.literal .food))
+  /-- CR 616.1e / 111: Replaces tokens matching `fromPred` created under `player`'s control with `newToken`. -/
+  | artifactTokensBecome (player : PlayerId) (newToken : CardDef) (fromPred : ObjectPred := .hasType .artifact)
+  /-- CR 616.1e / 111: Multiplies the number of tokens created under `player`'s control by `factor`. -/
+  | multiplyTokenCreation (player : PlayerId) (factor : Nat := 2)
+  /-- CR 616.1e / 122.1d: Removes a stun counter from `object` instead of untapping it. -/
+  | stunCounterUntap (object : ObjectId)
+deriving Inhabited, BEq
+
+/-- Priority tier of a `ReplacementKind` under CR 616.1a–e. -/
+def ReplacementKind.tier : ReplacementKind → ReplacementTier
+  | .entersUnderControl .. => .control
+  | .entersAsCopy .. => .copy
+  | .entersAsCopyCreatureUntilEot .. => .copy
+  | .declineEntersAsCopy _ => .copy
+  | .entersBackFaceUp _ => .backFaceUp
+  | .asEntersAttachAura .. => .auraHost
+  | _ => .other
+
+/-- A replacement effect specification (CR 614). -/
+structure ReplacementSpec where
+  id : ReplacementId
+  source : Option ObjectId := none
+  controller : Option PlayerId := none
+  affectedPlayer : PlayerId := ⟨0⟩
+  kind : ReplacementKind
+  tier : ReplacementTier := kind.tier
+deriving Inhabited, BEq
+
+/-- The kind of prevention effect (CR 615). -/
+inductive PreventionKind where
+  /-- CR 615: Prevent all damage that would be dealt to `target`. -/
+  | preventAllDamageToPermanent (target : ObjectId)
+  /-- CR 615: Prevent all damage that would be dealt by `source`. -/
+  | preventAllDamageFromSource (source : ObjectId)
+  /-- CR 702.16e: Protection on `protectedObject` prevents all damage from `damageSource`. -/
+  | protectionPreventDamage (protectedObject : ObjectId) (damageSource : ObjectId)
+  /-- CR 702.16j: Protection from everything on `player` prevents all damage to `player`. -/
+  | protectionFromEverythingPlayer (player : PlayerId)
+  /-- CR 615: Prevent all damage that would be dealt to `player`. -/
+  | preventAllDamageToPlayer (player : PlayerId)
+  /-- CR 122.1c: Shield counter on `object` prevents damage that would be dealt to it and removes a shield counter. -/
+  | shieldCounterPreventDamage (object : ObjectId)
+  /-- CR 615.7: Prevent the next `amount` damage that would be dealt to `target`. -/
+  | preventNextDamageToPermanent (target : ObjectId) (amount : Nat)
+  /-- CR 615.7: Prevent the next `amount` damage that would be dealt to `player`. -/
+  | preventNextDamageToPlayer (player : PlayerId) (amount : Nat)
+deriving Inhabited, BEq
+
+/-- A prevention effect specification (CR 615). -/
+structure PreventionSpec where
+  id : ReplacementId
+  source : Option ObjectId := none
+  controller : Option PlayerId := none
+  affectedPlayer : PlayerId := ⟨0⟩
+  kind : PreventionKind
+deriving Inhabited, BEq
+
+/-- Unified replacement or prevention effect (CR 614–616). -/
+inductive ReplacementOrPrevention where
+  | replacement (spec : ReplacementSpec)
+  | prevention (spec : PreventionSpec)
+deriving Inhabited, BEq
+
+/-- Priority tier of a replacement or prevention effect under CR 616.1a–e. -/
+def ReplacementOrPrevention.tier : ReplacementOrPrevention → ReplacementTier
+  | .replacement s => s.tier
+  | .prevention _ => .other
+
+/-- The `ReplacementId` of a `ReplacementOrPrevention` effect (CR 614.5). -/
+def ReplacementOrPrevention.replacementId : ReplacementOrPrevention → ReplacementId
+  | .replacement s => s.id
+  | .prevention s => s.id
+
+/-- An applicable replacement or prevention effect candidate in the CR 616.1 loop. -/
+structure ReplacementCandidate where
+  id : ReplacementId
+  spec : ReplacementOrPrevention
+  affectedPlayer : PlayerId
+  tier : ReplacementTier := spec.tier
+deriving Inhabited, BEq
+
+/-- Construct a `ReplacementCandidate` from a `ReplacementOrPrevention` (CR 616.1). -/
+def ReplacementOrPrevention.toCandidate : ReplacementOrPrevention → ReplacementCandidate
+  | .replacement s => { id := s.id, spec := .replacement s, affectedPlayer := s.affectedPlayer, tier := s.tier }
+  | .prevention s => { id := s.id, spec := .prevention s, affectedPlayer := s.affectedPlayer, tier := .other }
+
+/-- Duration of a continuous effect (CR 611.2a–b / 514.2). -/
+inductive EffectDuration where
+  /-- Ends in the cleanup step of the current turn (CR 514.2 / 703.4p). -/
+  | untilEndOfTurn
+  /-- Ends at the end of the combat phase (CR 511.2). -/
+  | untilEndOfCombat
+  /-- Ends at the end of step or phase `s` (CR 500.5). -/
+  | untilEndOfStepOrPhase (s : StepOrPhase)
+  /-- Expires as step or phase `s` begins (CR 500.4). -/
+  | untilStepOrPhase (s : StepOrPhase)
+  /-- Expires as `p`'s next turn begins (CR 611.2a). -/
+  | untilNextTurnOf (p : PlayerId)
+  /-- Ends in cleanup of `p`'s first turn that began after creation (CR 611.2a). -/
+  | untilEndOfNextTurnOf (p : PlayerId)
+  /-- Lasts for as long as `src` remains on the battlefield (CR 611.2b / 702.26f). -/
+  | whileSourceOnBattlefield (src : ObjectId)
+  /-- Lasts for as long as `src` remains tapped on the battlefield (CR 611.2b). -/
+  | whileTapped (src : ObjectId)
+  /-- Lasts until `src` leaves the battlefield (CR 611.2a / 702.26d). Unlike
+  `.whileSourceOnBattlefield`, phasing `src` out does not end or suppress it. -/
+  | untilSourceLeaves (src : ObjectId)
+  /-- Lasts for as long as `src` has at least one `k` counter (CR 611.2b). -/
+  | whileSourceHasCounter (src : ObjectId) (k : CounterKind)
+  /-- Lasts for as long as `controller` controls `src` on the battlefield (CR 611.2b). -/
+  | whileControlledBy (src : ObjectId) (controller : PlayerId)
+  /-- Lasts for as long as `obj` remains in `z` (CR 611.2b / 400.7). -/
+  | whileInZone (obj : ObjectId) (z : Zone)
+  /-- Lasts indefinitely (until the affected object leaves its zone, CR 400.7 / 611.2a). -/
+  | indefinite
+deriving DecidableEq, Inhabited, BEq
+
+/-- Whether this duration is a resolving-effect timed or `untilSourceLeaves`
+duration whose affected set is locked in when created (CR 611.2b–c / 702.26b,d,e). -/
+def EffectDuration.isTimedResolvingDuration : EffectDuration → Bool
+  | .untilEndOfTurn | .untilEndOfCombat | .untilEndOfStepOrPhase _ | .untilStepOrPhase _
+  | .untilNextTurnOf _ | .untilEndOfNextTurnOf _ | .untilSourceLeaves _ => true
+  | .whileSourceOnBattlefield _ | .whileTapped _ | .whileSourceHasCounter _ _
+  | .whileControlledBy _ _ | .whileInZone _ _ | .indefinite => false
+
+/-- Whether this duration ends in the cleanup step of the current turn (CR 514.2). -/
+@[inline] def EffectDuration.endsAtCleanup : EffectDuration → Bool
+  | .untilEndOfTurn => true
+  | _ => false
+
+/-- Closed-data scope of a layered continuous effect (CR 611.2c / 611.3). -/
+inductive ObjectScope where
+  /-- Specific object(s) locked in when the effect was created (CR 611.2c). -/
+  | objects (ids : Array ObjectId)
+  /-- Creatures controlled by `p` (CR 611.3). -/
+  | creaturesControlledBy (p : PlayerId)
+  /-- Creatures without keywords `k` (CR 611.3). -/
+  | creaturesWithout (k : Array KeywordAbility)
+  /-- Permanents of subtype `s` controlled by `p` (CR 611.3). -/
+  | permanentsOfSubtype (p : PlayerId) (s : CardSubtype)
+deriving Inhabited, BEq
+
+/-- Abilities added by a Layer 6 effect (CR 613.1f). -/
+structure AbilitySet where
+  keywords : Array KeywordAbility := #[]
+  firstStrikeOnYourTurn : Bool := false
+  staticAbilities : Array StaticAbility := #[]
+  triggeredAbilities : Array TriggeredAbility := #[]
+  activatedAbilities : Array ActivatedAbility := #[]
+  ironFistTapGrants : Nat := 0
+deriving Inhabited, BEq
+
+/-- Abilities removed by a Layer 6 effect (CR 613.1f). -/
+inductive AbilityRemoval where
+  | none
+  | all
+  | loseIndestructible
+  | loseKeywords (ks : Array KeywordAbility)
+deriving Inhabited, BEq
+
+/-- Layer 7a characteristic-defining ability or dynamic P/T effect (CR 604.3 / 613.4a). -/
+inductive PtCda where
+  | cardsInHandPower
+  | pumpPerArtifact
+deriving DecidableEq, Inhabited, BEq
+
+/-- Layered characteristic-modifying effect in CR 613.1 / 613.4 order. -/
+inductive LayerEffect where
+  | copy (values : CardDef)                                            -- Layer 1 (CR 613.1a / 707)
+  | control (p : PlayerId)                                             -- Layer 2 (CR 613.1b)
+  | text (change : TextChange)                                         -- Layer 3 (CR 613.1c / 612)
+  | types (mode : SetOrAdd) (types : Array CardType)
+      (subtypes : Array CardSubtype) (supertypes : Array Supertype)
+      (removeTypes : Array CardType := #[])
+      (removeSubtypes : Array CardSubtype := #[])
+      (removeSupertypes : Array Supertype := #[])                      -- Layer 4 (CR 613.1d)
+  | colors (mode : SetOrAdd) (colors : ColorSet)
+      (removeColors : ColorSet := ColorSet.empty)                      -- Layer 5 (CR 613.1e)
+  | abilities (add : AbilitySet) (remove : AbilityRemoval)             -- Layer 6 (CR 613.1f)
+  | ptCda (cda : PtCda)                                                -- Layer 7a–7c dynamic P/T (CR 613.4a–c)
+  | ptSet (power toughness : Int)                                      -- Layer 7b (CR 613.4b)
+  | ptModify (power toughness : Int)                                   -- Layer 7c (CR 613.4c)
+  | ptSwitch                                                           -- Layer 7d (CR 613.4d)
+deriving Inhabited, BEq
+
+/-- Continuous rule or cost/restriction effect affecting a player (CR 611.2c / 613.11). -/
+inductive PlayerRule where
+  | additionalLands (n : Nat := 1)
+  | protectionFromEverything
+  | lifeCantChange
+  | lifeLocked
+  | cantCastSpells
+  | typeSpellCostLess (cardType : CardType) (n : Nat)
+  | supertypeSpellCostLess (supertype : Supertype) (n : Nat)
+  | jaceLoyaltyAtInstantSpeed
+  | legendRuleOff
+  | mountainExtraRed (n : Nat := 1)
+  | nextSpellCantBeCountered
+  | nextSpellHasKeyword (filter : ObjectPred) (kw : KeywordAbility)
+  | cantAttackJaces (jaceController : PlayerId)
+  | cantAttackPlayer (target : Option PlayerId := none)
+  | assignCombatDamageEqualToughness
+  | pendingFreeRGCreature
+  | controlsPlayer (controlled : PlayerId) (onNextTurn : Bool := false)
+  | protectionFrom (quality : ProtectionQuality) (sourceId? : Option ObjectId := none)
+      (controller? : Option PlayerId := none)
+  | hexproof (from? : Option QualityFilter := none) (sourceId? : Option ObjectId := none)
+      (controller? : Option PlayerId := none)
+  | maxHandSize (limit? : Option Nat)
+deriving Inhabited, BEq
+
+/-- Continuous rule or restriction effect affecting game rules or objects (CR 611.2c / 613.11). -/
+inductive GameRule where
+  | creaturesWithoutFlyingCantBlock
+  | powerUpsForbidden
+  | cantUntap (object : ObjectId) (source : ObjectId)
+  | cantBeBlockedByPlayer (object : ObjectId) (player : PlayerId)
+  | cantBeBlockedExceptByHaste (object : ObjectId)
+  | cantBlock (object : ObjectId)
+  | goaded (object : ObjectId) (goader : PlayerId)
+  | cantAttackPlayer (object : ObjectId) (protectedPlayer : PlayerId)
+      (protectPlaneswalkers : Bool := false)
+      (includePlayer : Bool := true)
+      (planeswalkerPred? : Option ObjectPred := none)
+  | cantAttackPlayerMatching (controller : PlayerId)
+      (attackerPred : ObjectPred) (protectedPlayer : PlayerId)
+      (protectPlaneswalkers : Bool := false)
+      (includePlayer : Bool := true)
+      (planeswalkerPred? : Option ObjectPred := none)
+      (attackerController? : Option PlayerId := none)
+  | cantActivateLoyaltyAbilities
+  | uncounterable (object : ObjectId)
+  | commandEmblem (object : ObjectId)
+  | extraTrigger (object : ObjectId) (extra : Nat)
+deriving Inhabited, BEq
+
+/-- Continuous permission to play or cast an object or spend mana on it (CR 611.2 / 701.18). -/
+inductive PlayPermissionSpec where
+  | playFromExile (object : ObjectId) (perm : PlayPermission)
+  | flashback (object : ObjectId)
+  | colorlessGrant (object : ObjectId) (card : ObjectId)
+deriving Inhabited, BEq
+
+/-- Specification of a continuous effect (CR 611 / 613). -/
+inductive ContinuousEffectSpec where
+  | layered (scope : ObjectScope) (e : LayerEffect) (d : EffectDuration)
+  | playerRule (p : PlayerId) (r : PlayerRule) (d : EffectDuration)
+  | gameRule (r : GameRule) (d : EffectDuration)
+  | replacement (r : ReplacementSpec) (d : EffectDuration := .untilEndOfTurn)
+  | prevention (r : PreventionSpec) (d : EffectDuration := .untilEndOfTurn)
+  | permission (p : Option PlayerId) (r : PlayPermissionSpec) (d : EffectDuration)
+deriving Inhabited, BEq
+
+abbrev ContinuousEffect := ContinuousEffectSpec
+
+namespace ContinuousEffectSpec
+
+/-- `object` gets `power`/`toughness` until end of turn (CR 611.2 / 613.4c). -/
+@[inline] def pump (object : ObjectId) (power toughness : Int) : ContinuousEffectSpec :=
+  .layered (.objects #[object]) (.ptModify power toughness) .untilEndOfTurn
+
+/-- `object` gets `power`/`toughness` until `player`'s next turn (CR 611.2 / 613.4c). -/
+@[inline] def untilTurnOfPump (object : ObjectId) (player : PlayerId) (power toughness : Int) : ContinuousEffectSpec :=
+  .layered (.objects #[object]) (.ptModify power toughness) (.untilNextTurnOf player)
+
+/-- `object` gets +1/+1 for each artifact its controller controls until end of turn (CR 611.2). -/
+@[inline] def pumpPerArtifactUntilEot (object : ObjectId) : ContinuousEffectSpec :=
+  .layered (.objects #[object]) (.ptCda .pumpPerArtifact) .untilEndOfTurn
+
+/-- `object` gains `keywords` until end of turn (CR 611.2 / 613.1f). -/
+@[inline] def keywordsUntilEot (object : ObjectId) (keywords : Array KeywordAbility) : ContinuousEffectSpec :=
+  .layered (.objects #[object]) (.abilities { keywords := keywords } .none) .untilEndOfTurn
+
+/-- `object` can't be blocked this turn (CR 509.1b / 611.2 / 613.1f). -/
+@[inline] def cantBeBlockedUntilEot (object : ObjectId) : ContinuousEffectSpec :=
+  .layered (.objects #[object]) (.abilities { staticAbilities := #[.cantBeBlocked] } .none) .untilEndOfTurn
+
+/-- `object` has first strike as long as it's its controller's turn (CR 611.2 / 613.1f). -/
+@[inline] def firstStrikeOnYourTurn (object : ObjectId) : ContinuousEffectSpec :=
+  .layered (.objects #[object]) (.abilities { firstStrikeOnYourTurn := true } .none) .untilEndOfTurn
+
+/-- `object` loses indestructible until end of turn (CR 611.2 / 613.1f). -/
+@[inline] def loseIndestructibleUntilEot (object : ObjectId) : ContinuousEffectSpec :=
+  .layered (.objects #[object]) (.abilities {} .loseIndestructible) .untilEndOfTurn
+
+/-- If `object` would die this turn, exile it instead (CR 611.2 / 614.1a). -/
+@[inline] def exileIfDiesUntilEot (object : ObjectId) : ContinuousEffectSpec :=
+  .replacement
+    { id := { kind := .untilEotExileIfDies, object := some object }
+      source := some object
+      kind := .exileInsteadOfGraveyard (some object) false }
+    .untilEndOfTurn
+
+/-- `object` has base power and toughness `pt` until end of turn (CR 611.2 / 613.4b). -/
+@[inline] def setBasePTUntilEot (object : ObjectId) (pt : Int × Int) : ContinuousEffectSpec :=
+  .layered (.objects #[object]) (.ptSet pt.1 pt.2) .untilEndOfTurn
+
+/-- `object`'s power and toughness are each equal to cards in its controller's hand until end of turn (CR 611.2 / 613.4a). -/
+@[inline] def cardsInHandPowerUntilEot (object : ObjectId) : ContinuousEffectSpec :=
+  .layered (.objects #[object]) (.ptCda .cardsInHandPower) .untilEndOfTurn
+
+/-- `object` becomes a creature in addition to its other types (CR 611.2 / 613.1d). -/
+@[inline] def additionalCreature (object : ObjectId) (untilEot : Bool := false) : ContinuousEffectSpec :=
+  .layered (.objects #[object]) (.types .add #[.creature] #[] #[])
+    (if untilEot then .untilEndOfTurn else .indefinite)
+
+/-- `object` becomes an artifact in addition to its other types until end of turn (CR 611.2 / 613.1d). -/
+@[inline] def additionalArtifactUntilEot (object : ObjectId) : ContinuousEffectSpec :=
+  .layered (.objects #[object]) (.types .add #[.artifact] #[] #[]) .untilEndOfTurn
+
+/-- `object` gains `subtype` in addition to its other types (CR 611.2 / 613.1d). -/
+@[inline] def additionalSubtype (object : ObjectId) (subtype : CardSubtype) (dedup : Bool := false) : ContinuousEffectSpec :=
+  .layered (.objects #[object]) (.types (if dedup then .addDedup else .add) #[] #[subtype] #[]) .indefinite
+
+/-- `object`'s creature types are replaced by `subtypes` until end of turn (CR 611.2 / 613.1d). -/
+@[inline] def replacedCreatureTypesUntilEot (object : ObjectId) (subtypes : Array CardSubtype) : ContinuousEffectSpec :=
+  .layered (.objects #[object]) (.types .setAndKeepNoncreatureSubtypes #[] subtypes #[]) .untilEndOfTurn
+
+/-- `object` is a Food artifact and loses all other card types and subtypes (CR 611.2 / 613.1d). -/
+@[inline] def onlyFoodArtifact (object : ObjectId) : ContinuousEffectSpec :=
+  .layered (.objects #[object]) (.types .set #[.artifact] #[.food] #[]) .indefinite
+
+/-- `object` is an artifact and not a creature (CR 611.2 / 613.1d). -/
+@[inline] def returnedAsArtifact (object : ObjectId) : ContinuousEffectSpec :=
+  .layered (.objects #[object]) (.types .add #[.artifact] #[] #[] #[.creature]) .indefinite
+
+/-- `object` isn't a creature (CR 611.2 / 702.176). -/
+@[inline] def notACreature (object : ObjectId) : ContinuousEffectSpec :=
+  .layered (.objects #[object]) (.types .add #[] #[] #[] #[.creature]) .indefinite
+
+/-- `object` gains static ability `ability` (CR 611.2 / 613.1f). -/
+@[inline] def grantedStatic (object : ObjectId) (ability : StaticAbility) : ContinuousEffectSpec :=
+  .layered (.objects #[object]) (.abilities { staticAbilities := #[ability] } .none) .indefinite
+
+/-- `object` gains triggered ability `ability` (CR 611.2 / 613.1f). -/
+@[inline] def grantedTriggered (object : ObjectId) (ability : TriggeredAbility) (untilEot : Bool := false) : ContinuousEffectSpec :=
+  .layered (.objects #[object]) (.abilities { triggeredAbilities := #[ability] } .none)
+    (if untilEot then .untilEndOfTurn else .indefinite)
+
+/-- `object` gains Iron Fist tap ability `n` times until end of turn (CR 611.2 / 613.1f). -/
+@[inline] def ironFistTapUntilEot (object : ObjectId) (n : Nat := 1) : ContinuousEffectSpec :=
+  .layered (.objects #[object]) (.abilities { ironFistTapGrants := n } .none) .untilEndOfTurn
+
+/-- `object` gains combat-damage-creates-Treasure trigger until end of turn (CR 611.2 / 613.1f). -/
+@[inline] def combatDamageCreatesTreasureUntilEot (object : ObjectId) : ContinuousEffectSpec :=
+  grantedTriggered object
+    (TriggeredAbility.mkTrigger .thisDealsCombatDamageToPlayer (Effect.triggerCreateTokens .treasure 1)) true
+
+/-- `object` loses all abilities until end of turn (CR 611.2 / 613.1f). -/
+@[inline] def losesAbilitiesUntilEot (object : ObjectId) : ContinuousEffectSpec :=
+  .layered (.objects #[object]) (.abilities {} .all) .untilEndOfTurn
+
+/-- `object` loses all abilities for as long as `source` remains on the battlefield (CR 611.2b / 613.1f). -/
+@[inline] def losesAbilitiesWhileSource (object : ObjectId) (source : ObjectId) : ContinuousEffectSpec :=
+  .layered (.objects #[object]) (.abilities {} .all) (.whileSourceOnBattlefield source)
+
+/-- `object` has hexproof for as long as `source` remains on the battlefield (CR 611.2b / 613.1f). -/
+@[inline] def hexproofWhileSource (object : ObjectId) (source : ObjectId) : ContinuousEffectSpec :=
+  .layered (.objects #[object]) (.abilities { keywords := #[Keyword.hexproof] } .none) (.whileSourceOnBattlefield source)
+
+/-- Prevent all damage that would be dealt by `object` for as long as `source` remains on the battlefield (CR 611.2b / 615). -/
+@[inline] def preventDamageWhileSource (object : ObjectId) (source : ObjectId) : ContinuousEffectSpec :=
+  .prevention
+    { id := { kind := .preventDamageGrantedBy, object := some object, grantor := some source }
+      source := some source
+      kind := .preventAllDamageFromSource object }
+    (.whileSourceOnBattlefield source)
+
+/-- `object` doesn't untap during its controller's untap step for as long as `source` remains on the battlefield (CR 611.2b). -/
+@[inline] def cantUntapWhileSource (object : ObjectId) (source : ObjectId) : ContinuousEffectSpec :=
+  .gameRule (.cantUntap object source) (.whileSourceOnBattlefield source)
+
+/-- `player`'s creatures can't block `object` this turn (CR 611.2). -/
+@[inline] def cantBeBlockedByPlayerUntilEot (object : ObjectId) (player : PlayerId) : ContinuousEffectSpec :=
+  .gameRule (.cantBeBlockedByPlayer object player) .untilEndOfTurn
+
+/-- `object` can't be blocked except by creatures with haste this turn (CR 611.2). -/
+@[inline] def cantBeBlockedExceptByHasteUntilEot (object : ObjectId) : ContinuousEffectSpec :=
+  .gameRule (.cantBeBlockedExceptByHaste object) .untilEndOfTurn
+
+/-- `object` can't block this turn (CR 611.2). -/
+@[inline] def cantBlockUntilEot (object : ObjectId) : ContinuousEffectSpec :=
+  .gameRule (.cantBlock object) .untilEndOfTurn
+
+/-- `object` gains `{T}: Add {C}{C}` until `card` is cast from exile (CR 611.2, ruling 729). -/
+@[inline] def colorlessGrantUntilCast (object : ObjectId) (card : ObjectId) : ContinuousEffectSpec :=
+  .permission none (.colorlessGrant object card) .indefinite
+
+/-- `object` gains flashback until end of turn (CR 611.2). -/
+@[inline] def flashbackUntilEot (object : ObjectId) : ContinuousEffectSpec :=
+  .permission none (.flashback object) .untilEndOfTurn
+
+/-- If `object` would be put into a graveyard from the stack, exile it instead (CR 611.2 / 614.1a). -/
+@[inline] def exileInstantSorceryInstead (object : ObjectId) : ContinuousEffectSpec :=
+  .replacement
+    { id := { kind := .exileInstantSorceryInstead, object := some object }
+      source := some object
+      kind := .exileInsteadOfGraveyard (some object) false }
+    (.whileInZone object .stack)
+
+/-- `object` can't be countered as a spell (CR 611.2). -/
+@[inline] def uncounterableThisCast (object : ObjectId) : ContinuousEffectSpec :=
+  .gameRule (.uncounterable object) (.whileInZone object .stack)
+
+/-- `object` may be played from exile under `perm` with duration `d` (CR 611.2 / 701.18). -/
+@[inline] def playPermission (object : ObjectId) (perm : PlayPermission)
+    (turnEnds : Nat := 1)
+    (d : EffectDuration :=
+      if perm.fromAdventure || perm.whileExiled || turnEnds == 0 then .whileInZone object .exile
+      else if turnEnds >= 2 then .untilEndOfNextTurnOf perm.player
+      else .untilEndOfTurn) : ContinuousEffectSpec :=
+  .permission (some perm.player) (.playFromExile object perm) d
+
+/-- `object` (an emblem) lasts until `player`'s next turn (CR 611.2). -/
+@[inline] def commandEmblemUntilTurnOf (object : ObjectId) (player : PlayerId) : ContinuousEffectSpec :=
+  .gameRule (.commandEmblem object) (.untilNextTurnOf player)
+
+/-- `object` becomes a copy with `printed` characteristics (CR 611.2, 707 / 613.1a). -/
+@[inline] def copy (object : ObjectId) (printed : CardDef)
+    (untilEot : Bool := false) (untilNextTurn : Bool := false)
+    (untilSourceLeaves : Option ObjectId := none)
+    (nextTurnOf : Option PlayerId := none) : ContinuousEffectSpec :=
+  let d : EffectDuration :=
+    match untilSourceLeaves with
+    | some src => .untilSourceLeaves src
+    | none =>
+      if untilEot then .untilEndOfTurn
+      else if untilNextTurn then
+        match nextTurnOf with
+        | some p => .untilNextTurnOf p
+        | none => .untilEndOfTurn
+      else .indefinite
+  .layered (.objects #[object]) (.copy printed) d
+
+/-- `controller` gains control of `object` (CR 611.2 / 613.1b). -/
+@[inline] def control (object : ObjectId) (controller : PlayerId)
+    (untilEot : Bool := false) (turnEndsLeft : Nat := 0)
+    (untilSourceLeaves : Option ObjectId := none) : ContinuousEffectSpec :=
+  let d : EffectDuration :=
+    match untilSourceLeaves with
+    | some src => .untilSourceLeaves src
+    | none =>
+      if untilEot || turnEndsLeft == 1 then .untilEndOfTurn
+      else if turnEndsLeft >= 2 then .untilEndOfNextTurnOf controller
+      else .indefinite
+  .layered (.objects #[object]) (.control controller) d
+
+/-- `controller` gains control of `object` for as long as `source` remains on
+the battlefield (CR 611.2b / 613.1b / 702.26f). -/
+@[inline] def controlWhileSource (object : ObjectId) (controller : PlayerId)
+    (source : ObjectId) : ContinuousEffectSpec :=
+  .layered (.objects #[object]) (.control controller) (.whileSourceOnBattlefield source)
+
+/-- `player` may play `n` additional lands this turn (CR 611.2). -/
+@[inline] def additionalLandsThisTurn (player : PlayerId) (n : Nat := 1) : ContinuousEffectSpec :=
+  .playerRule player (.additionalLands n) .untilEndOfTurn
+
+/-- `player` has protection from everything until their next turn (CR 611.2 / 702.16j). -/
+@[inline] def protectionFromEverything (player : PlayerId) : ContinuousEffectSpec :=
+  .playerRule player .protectionFromEverything (.untilNextTurnOf player)
+
+/-- `player`'s life total can't change until their next turn (CR 611.2). -/
+@[inline] def lifeCantChange (player : PlayerId) : ContinuousEffectSpec :=
+  .playerRule player .lifeCantChange (.untilNextTurnOf player)
+
+/-- `player`'s life total can't change this turn (CR 611.2). -/
+@[inline] def lifeLocked (player : PlayerId) : ContinuousEffectSpec :=
+  .playerRule player .lifeLocked .untilEndOfTurn
+
+/-- Spells of `cardType` `player` casts cost `n` less this turn (CR 611.2). -/
+@[inline] def typeSpellCostLessThisTurn (player : PlayerId) (cardType : CardType) (n : Nat) : ContinuousEffectSpec :=
+  .playerRule player (.typeSpellCostLess cardType n) .untilEndOfTurn
+
+/-- Spells of `supertype` `player` casts cost `n` less this turn (CR 611.2). -/
+@[inline] def supertypeSpellCostLessThisTurn (player : PlayerId) (supertype : Supertype) (n : Nat) : ContinuousEffectSpec :=
+  .playerRule player (.supertypeSpellCostLess supertype n) .untilEndOfTurn
+
+/-- `player` may activate loyalty abilities of Jace planeswalkers at instant speed this turn (CR 611.2). -/
+@[inline] def jaceLoyaltyAtInstantSpeedThisTurn (player : PlayerId) : ContinuousEffectSpec :=
+  .playerRule player .jaceLoyaltyAtInstantSpeed .untilEndOfTurn
+
+/-- The "legend rule" doesn't apply to permanents `player` controls this turn (CR 611.2). -/
+@[inline] def legendRuleOffThisTurn (player : PlayerId) : ContinuousEffectSpec :=
+  .playerRule player .legendRuleOff .untilEndOfTurn
+
+/-- Whenever `player` taps a Mountain for mana this turn, add an additional {R} (CR 611.2). -/
+@[inline] def mountainExtraRedThisTurn (player : PlayerId) (n : Nat := 1) : ContinuousEffectSpec :=
+  .playerRule player (.mountainExtraRed n) .untilEndOfTurn
+
+/-- The next spell `player` casts this turn can't be countered (CR 611.2). -/
+@[inline] def nextSpellCantBeCounteredThisTurn (player : PlayerId) : ContinuousEffectSpec :=
+  .playerRule player .nextSpellCantBeCountered .untilEndOfTurn
+
+/-- `player`'s creatures can't attack Jace planeswalkers `jaceController` controls this turn (CR 611.2). -/
+@[inline] def cantAttackJacesThisTurn (player jaceController : PlayerId) : ContinuousEffectSpec :=
+  .playerRule player (.cantAttackJaces jaceController) .untilEndOfTurn
+
+/-- Creatures without flying can't block this turn (CR 611.2). -/
+@[inline] def creaturesWithoutFlyingCantBlockUntilEot : ContinuousEffectSpec :=
+  .gameRule .creaturesWithoutFlyingCantBlock .untilEndOfTurn
+
+/-- Creatures `player` controls assign combat damage equal to their toughness this turn (CR 611.2). -/
+@[inline] def assignCombatDamageEqualToughnessUntilEot (player : PlayerId) : ContinuousEffectSpec :=
+  .playerRule player .assignCombatDamageEqualToughness .untilEndOfTurn
+
+/-- The next red or green creature spell `player` casts this turn costs {0} (CR 611.2). -/
+@[inline] def pendingFreeRGCreatureThisTurn (player : PlayerId) : ContinuousEffectSpec :=
+  .playerRule player .pendingFreeRGCreature .untilEndOfTurn
+
+/-- `controller` controls `controlled` during their turn (CR 611.2, 724). -/
+@[inline] def playerControl (controller controlled : PlayerId) (onNextTurn : Bool := false) : ContinuousEffectSpec :=
+  .playerRule controller (.controlsPlayer controlled onNextTurn)
+    (if onNextTurn then .indefinite else .untilEndOfTurn)
+
+/-- Creatures can't get +X/+Y from spells or abilities this turn (CR 611.2). -/
+@[inline] def powerUpsForbiddenThisTurn : ContinuousEffectSpec :=
+  .gameRule .powerUpsForbidden .untilEndOfTurn
+
+/-- Duration of this continuous effect specification (CR 611.2). -/
+def duration : ContinuousEffectSpec → EffectDuration
+  | .layered _ _ d => d
+  | .playerRule _ _ d => d
+  | .gameRule _ d => d
+  | .replacement _ d => d
+  | .prevention _ d => d
+  | .permission _ _ d => d
+
+end ContinuousEffectSpec
+
+/-- Who or what receives or loses counters (CR 122.1). Players store all
+counters, including poison counters (CR 122.1f), in `Player.counters`. -/
+inductive CounterTarget where
+  | object (o : EventObject)
+  | player (p : PlayerId)
+deriving Inhabited, BEq
+
+/-- Whether counters are put on or removed from a target (CR 122.1). -/
+inductive CounterDelta where
+  | put (count : Nat)
+  | removed (count : Nat)
+deriving DecidableEq, Inhabited, BEq
+
+/-- How a spell was proposed to be cast (CR 601.2a). -/
+inductive CastWay where
+  | normal
+  | alternative (name : String)          -- flashback, sneak, impending, prepare, miracle, cascade, free copy, etc.
+deriving DecidableEq, Inhabited, BEq
+
+/-- An additional or alternative cost choice recorded during announcement (CR 601.2b). -/
+inductive AdditionalCostChoice where
+  | kicker
+  | multikicker (times : Nat)
+  | squad (times : Nat)
+  | replicate (times : Nat)
+  | morph
+  | gift (recipient : PlayerId)
+  | teamwork (tapped : Array ObjectId)
+  | behold (chosen : ObjectId)
+  | sacrifice (sacrificed : ObjectId)
+  | discard (discarded : ObjectId)
+  | impending (timeCounters : Nat)
+  | sneak (returned : ObjectId) (attackTarget : Option AttackTarget := none)
+  | beamMeUp (returned : ObjectId)
+  | genericMana (amount : Nat)
+deriving DecidableEq, Inhabited, BEq
+
+/-- Whether an activated ability is a non-mana or mana ability (CR 602.2b / 605.3b). -/
+inductive ActivationKind where
+  | nonMana (loyalty : Option Int) (equip : Bool) (powerUp : Bool) (boast : Bool)
+      (abilityIdx : Option Nat := none) (exhaust : Bool := false)
+  | mana (abilityIdx : Option Nat := none) (powerUp : Bool := false) (exhaust : Bool := false)
+deriving DecidableEq, Inhabited, BEq
+
+def ActivationKind.abilityIdx? : ActivationKind → Option Nat
+  | .nonMana _ _ _ _ idx _ => idx
+  | .mana idx _ _ => idx
+
+end Mtg.Engine

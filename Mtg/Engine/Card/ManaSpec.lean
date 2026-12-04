@@ -1,5 +1,5 @@
 import Mtg.Engine.Card.ManaTypes
-import Mtg.Engine.Card.Expr
+import Mtg.Engine.Card.ExprPrint
 
 /-!
 # Symbolic Mana Specifications (Layer 1 — CR 106, 605)

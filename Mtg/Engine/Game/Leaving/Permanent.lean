@@ -1,0 +1,914 @@
+import Mtg.Engine.Game.CombatAssignment
+import Mtg.Engine.Game.ProposalReversal
+
+/-!
+# Permanent LTB, Counter Removal & Leave-Classification Helpers (`Game.Leaving.Permanent`)
+
+`recordRemoveCountersMulti`, `objectLeavesTheGame`, legend/proposal-abort
+helpers, `PendingLeavePolicy` / `classifyPendingLeave`, and exiled-copy
+reopening helpers.
+-/
+
+namespace Mtg.Engine
+namespace Game
+
+/-- Record removing counters across one or more `(kind, n)` pairs on `id` via
+`PermanentEvent.counters` first, then expire all `.whileSourceHasCounter`
+effects whose counter count reached `0` simultaneously against a single outer
+pre-removal snapshot `pre` (CR 122.1 / 611.2a / 704.5q / 800.4c). -/
+def recordRemoveCountersMulti (g : Game) (id : ObjectId)
+    (removals : Array (CounterKind × Nat))
+    (byPlayer : Option PlayerId := none) (cause : Option EventCause := none)
+    (noActor : Bool := false) : Game :=
+  match g.findObject? id with
+  | none => g
+  | some o0 =>
+    if !removals.any (fun (k, cnt) => min cnt (o0.status.counterCount k) > 0) then g
+    else
+      let run (g : Game) : Game := Id.run do
+        let pre := g
+        let mut g := g
+        let mut removedKinds : Array CounterKind := #[]
+        for (kind, n) in removals do
+          if let some cur := g.findObject? id then
+            let actual := min n (cur.status.counterCount kind)
+            if actual > 0 then
+              let actor :=
+                if noActor then none
+                else byPlayer.orElse (fun _ => g.counterPutter (g.controllerOf cur))
+              let finalCause := g.resolveOptionalCause cause (fallbackCtrl := actor)
+              g := g.record (GameEvent.counters g.turnNumber actor (g.snapshot cur) kind actual
+                (removed := true) (cause := finalCause))
+              if kind == .time then
+                g := g.syncImpendingNotACreature id (cause := some finalCause)
+              if !removedKinds.contains kind then
+                removedKinds := removedKinds.push kind
+        let zeroedKinds :=
+          removedKinds.filter fun kind =>
+            (g.findObject? id).all (fun cur => cur.status.counterCount kind == 0)
+        if zeroedKinds.isEmpty then
+          return g
+        let expCause := some (EventCause.gameRule .continuousEffect)
+        let hadWhileCounterCtrlOrCopy :=
+          pre.activeEffects.any fun (_, e) =>
+            match e with
+            | .layered _ (.control _) (.whileSourceHasCounter src k)
+            | .layered _ (.copy _) (.whileSourceHasCounter src k)
+            | .gameRule (.commandEmblem _) (.whileSourceHasCounter src k) =>
+              src == id && zeroedKinds.contains k
+            | _ => false
+        let matchesZeroed (_ : Game) (_ : EffectId) (e : ContinuousEffect) : Bool :=
+          match e.duration with
+          | .whileSourceHasCounter src k => src == id && zeroedKinds.contains k
+          | _ => false
+        return g.expireEffectSet matchesZeroed {
+          cause := expCause
+          preState? := some pre
+          includePhasedOut := true
+          openBatch := false
+          reconcileControl := true
+          reconcileIfEmpty := hadWhileCounterCtrlOrCopy
+          flushLinkedExile := true
+          controlLogStyle := .revertsTo
+        }
+      if removals.size > 1 && g.currentBatch.isNone then
+        g.withBatch cause run
+      else
+        run g
+
+/-- Record removing up to `n` counters of `kind` from `id` via
+`PermanentEvent.counters` (CR 122.1). Clamps to the current counter count,
+does nothing when `0` counters are removed, and expires `.whileSourceHasCounter`
+effects immediately when `kind` reaches `0` simultaneously against the pre-removal
+snapshot (CR 611.2a / 800.4c). -/
+def recordRemoveCounters (g : Game) (id : ObjectId) (kind : CounterKind) (n : Nat := 1)
+    (byPlayer : Option PlayerId := none) (cause : Option EventCause := none)
+    (noActor : Bool := false) : Game :=
+  g.recordRemoveCountersMulti id #[(kind, n)] (byPlayer := byPlayer)
+    (cause := cause) (noActor := noActor)
+
+/-- Put `n` +1/+1 counters on `o` (CR 122.1). When `entersWith` is true, the
+counters have already been placed in `o`'s arrival `ZoneEvent.moved` via
+`extraEntersWith` or `ZoneEvent.created` (CR 614.1c); `.youPutPlusOne`
+triggers are evaluated from the recorded event batch in `matchTriggers`. -/
+def addPlusOnePlusOneTo (g : Game) (o : GameObject) (n : Nat := 1)
+    (entersWith := false) (byPlayer : Option PlayerId := none)
+    (cause : Option EventCause := none) : Game :=
+  g.putCountersCore o.id .plusOnePlusOne n (byPlayer := byPlayer) (cause := cause)
+    (log? := some (if entersWith then .entersWith else .gets)) (entersWith := entersWith)
+
+def withSourceOnBattlefield (g : Game) (sourceId : Option ObjectId)
+    (f : Game → GameObject → Game)
+    (missing := "The ability's source is no longer in play")
+    (leftMsg : Option String := none) : Game :=
+  match sourceId.bind g.findObject? with
+  | some o =>
+    if o.isOnBattlefield then f g o
+    else g.logMsg (leftMsg.getD s!"{g.name o} is no longer on the battlefield")
+  | none =>
+    g.logMsg missing
+
+/-- Live subset of `spec.candidates` respecting `spec.liveZone?` and
+`spec.requireUntapped` (shared by `ResolutionChoices` and `Leaving`). -/
+def liveObjectCandidates (g : Game) (p : PlayerId) (spec : ObjectChoiceSpec) :
+    Array ObjectId :=
+  match spec.liveZone? with
+  | none => spec.candidates.filter fun id => (g.findObject? id).isSome
+  | some .battlefield =>
+    spec.candidates.filter fun id =>
+      (g.findObject? id).any fun o => o.isOnBattlefield && (!spec.requireUntapped || !o.status.tapped)
+  | some .hand =>
+    spec.candidates.filter fun id =>
+      (g.findObject? id).any (fun o => o.zone == .hand p && isDiscardableCard o)
+  | some .outside =>
+    spec.candidates.filter fun id => (g.findObject? id).any (·.zone == .outside p)
+  | some zk =>
+    spec.candidates.filter fun id => (g.findObject? id).any (·.zone.kind == zk)
+
+/-- Legal attack targets (living opponent players, planeswalkers, and battles)
+for reselecting what attacking creature `o` is attacking (CR 506.4 / 508.1b). -/
+def legalReselectAttackTargets (g : Game) (o : GameObject) : Array AttackTarget :=
+  let attCtrl := (g.controllerOf o).getD o.owner
+  let opps := g.livingOpponents attCtrl
+  let players := opps.map (fun pl => AttackTarget.player pl.id)
+  let perms := g.battlefield.filterMap fun perm =>
+    if !opps.any (fun pl => g.controlledBy perm pl.id) then none
+    else if g.isPlaneswalker perm then some (.planeswalker perm.id)
+    else if g.hasType perm .battle then some (.battle perm.id)
+    else none
+  players ++ perms
+
+/-- Creatures `p` may sacrifice to a “sacrifices a creature of their choice” effect. -/
+def sacrificeCreatureChoices (g : Game) (p : PlayerId) : Array GameObject :=
+  (g.creaturesControlledBy p).filter (fun o => !g.cantSacrificeObject p o)
+
+/-- Creatures `p` controls that are tied for least power. -/
+def leastPowerCreatures (g : Game) (p : PlayerId) : Array GameObject :=
+  let cs := g.sacrificeCreatureChoices p
+  match cs[0]? with
+  | none => #[]
+  | some first =>
+    let minP := cs.foldl (fun acc o => min acc (g.power o)) (g.power first)
+    cs.filter (fun o => g.power o == minP)
+
+/-- Sacrifice a least-power creature `p` controls. If several are tied and
+`chosen` is none, the player still chooses (logged; no sacrifice yet). -/
+def sacrificeLeastPowerCreature (g : Game) (p : PlayerId)
+    (chosen : Option ObjectId := none) : Game :=
+  if !g.stillInGame p then g
+  else
+    let tied := g.leastPowerCreatures p
+    if tied.isEmpty then
+      g.logMsg s!"{(g.player p).name} controls no creatures to sacrifice"
+    else
+      let pick :=
+        match chosen with
+        | some chosenId => tied.find? (fun (o : GameObject) => o.id == chosenId)
+        | none => if tied.size == 1 then some tied[0]! else none
+      match pick with
+      | some o =>
+        g.sacrificeToGraveyard o
+          s!"{(g.player p).name} sacrifices {g.name o} (least power)"
+      | none =>
+        let ids : Array ObjectId := tied.map (fun (o : GameObject) => o.id)
+        g.beginResolutionChoice p
+          (.chooseObjects {
+            candidates := ids
+            prompt := "choose a least-power creature to sacrifice"
+            policy := .range 1 1 false
+            defaultPick := .first 1
+            action := .sacrificeOne " (least power)"
+            acceptSacrificeAlias := true
+            liveZone? := some .battlefield
+            autoResolveOnSingle := true
+          })
+          s!"{(g.player p).name} chooses one of the creatures tied for least power to sacrifice"
+
+/-- Remove `o` from the game directly via `ceaseToExist` (without routing
+through `move` to `.exile`), unattaching attachments, cleaning up prepared exile
+copies, evaluating CR 603.10a leaves-the-battlefield look-back triggers for
+remaining players, and returning CR 610.3 linked-exile cards (CR 800.4a).
+Ante stays (CR 800.4n). -/
+def objectLeavesTheGame (g : Game) (o : GameObject) (_leavingPlayer : PlayerId)
+    (reconcileControl : Bool := true) (returnLinkedExile : Bool := true)
+    (preState? : Option Game := none)
+    (skipUnattachIds : Array ObjectId := #[]) : Game :=
+  let cause := some (EventCause.gameRule .playerLeftGame)
+  if o.zone == .ante then g
+  else
+    let reconcileOnLeave (pre post : Game) : Game :=
+      if (post.player _leavingPlayer).leftTheGame then
+        let post :=
+          post.objects.foldl (fun acc cur =>
+            if !cur.isBattlefieldObject then acc
+            else
+              match pre.findObject? cur.id with
+              | some preObj =>
+                if !preObj.isBattlefieldObject then acc
+                else
+                  match pre.controllerOf preObj with
+                  | some prev =>
+                    if acc.controllerOf cur != some prev &&
+                        (acc.player prev).ringBearerId == some cur.id then
+                      acc.record (GameEvent.designation acc.turnNumber
+                        { acc.snapshot cur with controller := some prev, ringBearer := true }
+                        .ringBearer false (cause := .gameRule .playerLeftGame))
+                    else acc
+                  | none => acc
+              | none => acc) post
+        removeFromCombatOnControlChange pre post (cause := cause)
+      else
+        reconcileControlAfterTransition pre post (cause := cause)
+    let pre := preState?.getD g
+    if o.zone == .battlefield then
+      let g := g.withBatch cause fun g =>
+        let g := g.unattachFrom o.id (skipIds := skipUnattachIds) (preState? := preState?)
+        let g := g.removePreparedCopy o.id
+        let g := g.ceaseToExist o.id (cause := cause) (reconcileControl := false)
+          (suppressReturnLog := !reconcileControl) (preState? := preState?)
+          (skipLogIds := skipUnattachIds)
+        if reconcileControl then reconcileOnLeave pre g else g
+      if returnLinkedExile && !o.linkedExile.isEmpty then
+        g.returnLinkedExileMoves o.linkedExile
+      else g
+    else
+      let g := g.ceaseToExist o.id (cause := cause) (reconcileControl := false)
+        (suppressReturnLog := !reconcileControl) (preState? := preState?)
+        (skipLogIds := skipUnattachIds)
+      if reconcileControl then reconcileOnLeave pre g else g
+
+/-- Find the `startIdx` of a queued `.work (.closeBatch target startIdx)` on `g.tasks`. -/
+def findPausedCloseBatchStartIdx? (g : Game) (target : BatchId) : Option Nat :=
+  g.tasks.findSomeRev? fun
+    | .work (.closeBatch b s) => if b == target then some s else none
+    | _ => none
+
+/-- Find the topmost `(batchId, startIdx)` of any `.work (.closeBatch ..)` on `g.tasks`. -/
+def findTopPausedCloseBatch? (g : Game) : Option (BatchId × Nat) :=
+  g.tasks.findSomeRev? fun
+    | .work (.closeBatch b s) => some (b, s)
+    | _ => none
+
+/-- Index on `g.tasks` immediately below `.work (.closeBatch target _)` (including
+an immediately following post-close tail such as `.finishLinkedExileMove` or an
+empty `phaseOutPermanentsLoop`/`phaseInControlledLoop`), so inserting a frame at
+this index runs it right after batch `target` closes (CR 616.1 / 734.1 / 800.4a). -/
+def indexBelowCloseBatch? (g : Game) (target : BatchId) : Option Nat := Id.run do
+  let mut i := g.tasks.size
+  while i > 0 do
+    i := i - 1
+    if let .work (.closeBatch b _) := g.tasks[i]! then
+      if b == target then
+        let isPostCloseTail : TaskFrame → Bool
+          | .work (.finishLinkedExileMove ..) => true
+          | .work (.phaseOutPermanentsLoop #[] _ _ _ true) => true
+          | .work (.phaseInControlledLoop #[] _ _ true _) => true
+          | _ => false
+        if i > 0 && isPostCloseTail g.tasks[i - 1]! then
+          return some (i - 1)
+        else
+          return some i
+  return none
+
+/-- Whether `g.tasks` contains `.work (.closeBatch target _)`. -/
+def hasCloseBatchFor (g : Game) (target : BatchId) : Bool :=
+  (g.findPausedCloseBatchStartIdx? target).isSome
+
+def findEarliestBatchIdx (g : Game) (target : BatchId) : Nat := Id.run do
+  for i in [0:g.events.size] do
+    match g.events[i]! with
+    | .engine _ (.pauseBatch bid ..) _ =>
+      if bid == target then return i
+    | e =>
+      if e.batch == some target then return i
+  return g.events.size
+
+def filterLivingAttackTargets (g : Game) (controller : PlayerId)
+    (opts : Array AttackTarget) : Array AttackTarget :=
+  opts.filter fun
+    | .player pid => g.isLivingOpponentOf controller pid
+    | .planeswalker oid | .battle oid =>
+      (g.findObject? oid).any (fun o =>
+        o.isOnBattlefield && (g.livingOpponents controller).any (fun pl => g.controlledBy o pl.id))
+
+def sanitizeEnteringAttackItem (g : Game) : EnteringAttackItem → Option EnteringAttackItem
+  | .token c printed tapped opts =>
+    if !g.stillInGame c then none
+    else some (.token c printed tapped (filterLivingAttackTargets g c opts))
+  | .card cid c effCtrl tapped retArt extra mods logKind opts =>
+    if !g.stillInGame c || (g.findObject? cid).isNone then none
+    else some (.card cid c effCtrl tapped retArt extra mods logKind (filterLivingAttackTargets g c opts))
+
+/-- Run `f` inside a fresh synchronous task scope above existing `g.tasks`
+frames so any work chained by `f` runs before outer tasks (CR 616.1 / 800.4a). -/
+def withFreshScope (g : Game) (f : Game → Game) : Game :=
+  (g.withFreshTaskScope fun g => (f g, ())).1
+
+/-- True when departing player `p` is the proposer of `g.proposedSpell`, owns
+the card being proposed as a spell / turned face up, or causes `prop.caster` to
+lose `prop`'s source (including indirect Layer 2 control loss when `p`'s objects
+or control effects leave) (CR 601.2 / 613.1b / 613.7–613.8 / 800.4a). -/
+def isProposalAbortedByLeave (g : Game) (p : PlayerId) : Bool :=
+  let gPreLoss : Game :=
+    if p.idx < g.players.size && (g.player p).lost && !(g.player p).leftTheGame then
+      { g with players := g.players.set! p.idx { g.players[p.idx]! with lost := false } }
+    else g
+  let gAfterLeave : Game := Id.run do
+    let plsAfterP :=
+      if p.idx < g.players.size then
+        g.players.set! p.idx { g.players[p.idx]! with lost := true, leftTheGame := true }
+      else g.players
+    let objsAfterOwned := g.objects.filter (·.owner != p)
+    let effsNoCtrlP := g.activeEffects.filter fun (_, e) =>
+      match e with
+      | .layered _ (.control c) _ => c != p
+      | _ => true
+    let mut cur : Game := {
+      g with
+      players := plsAfterP
+      activeEffects := effsNoCtrlP
+    }.withObjects objsAfterOwned
+    for _ in [0:cur.objects.size] do
+      let nextObjs := cur.objects.filter fun o =>
+        let fallback := (o.defaultController.orElse (fun _ => o.controller)).getD o.owner
+        !(cur.controlledBy o p ||
+            ((o.isOnBattlefield || (o.isBattlefieldObject && fallback == p)) &&
+              (cur.appliedControlEffectIds o).isEmpty &&
+              (cur.player fallback).leftTheGame))
+      if nextObjs.size == cur.objects.size then
+        break
+      cur := cur.withObjects nextObjs
+    return cur
+  g.proposedSpell.any fun prop =>
+    prop.caster == p ||
+      (g.findObject? prop.spellId).any (fun o =>
+        o.owner == p && (prop.kind != .activatedAbility || gPreLoss.controlledBy o p)) ||
+      (prop.kind != .activatedAbility && prop.original.owner == p) ||
+      (!g.sneakPaid prop.spellId &&
+        prop.sneakAttacker.any fun aid =>
+          !(gAfterLeave.canCastForSneak prop.caster &&
+            (gAfterLeave.findObject? aid).any (fun a =>
+              a.isOnBattlefield && gAfterLeave.isCreature a &&
+                gAfterLeave.controlledBy a prop.caster &&
+                a.status.attacking && !a.status.blocked))) ||
+      prop.sourceId.any (fun sid =>
+        (g.findObject? sid).any (fun src =>
+          src.owner == p ||
+            (src.isOnBattlefield && gPreLoss.controlledBy src p) ||
+            (src.isOnBattlefield && gPreLoss.controlledBy src prop.caster &&
+              (prop.kind != .turnFaceUp ||
+                (gPreLoss.unmaskedCopiableValues src).morph.isSome ||
+                (src.status.manifested &&
+                  (gPreLoss.unmaskedCopiableValues src).types.contains .creature)) &&
+              match gAfterLeave.findObject? src.id with
+              | none => true
+              | some srcAfter =>
+                !srcAfter.isOnBattlefield ||
+                  gAfterLeave.effectiveController? srcAfter != some prop.caster ||
+                  (prop.kind == .turnFaceUp &&
+                    !((gAfterLeave.unmaskedCopiableValues srcAfter).morph.isSome ||
+                      (srcAfter.status.manifested &&
+                        (gAfterLeave.unmaskedCopiableValues srcAfter).types.contains .creature))))))
+
+def isProposalPromptFor (caster : PlayerId) : Pending → Bool
+  | .chooseMode q | .chooseTargets q | .activateManaAbilities q | .chooseX q
+  | .chooseAdditionalCost q | .chooseAlternativeCast q _ | .chooseKicker q
+  | .chooseRepeatableCost q _ | .chooseGift q | .chooseTeamwork q
+  | .resolutionChoice q (.payProposalCost ..) => q == caster
+  | _ => false
+
+/-- Clear any saved pending prompt belonging to an aborted proposal of `caster`
+on a surviving `.restorePending`, `.sbaFixpoint`, or `.concedeTail` task frame. -/
+def clearAbortedProposalPromptInFrame (caster : PlayerId) : TaskFrame → TaskFrame
+  | .work (.restorePending rp log dep rw) =>
+    if isProposalPromptFor caster rp then .work (.restorePending .none none dep rw)
+    else .work (.restorePending rp log dep rw)
+  | .sbaFixpoint st =>
+    match st.savedPending with
+    | some sp =>
+      if isProposalPromptFor caster sp then .sbaFixpoint { st with savedPending := none }
+      else .sbaFixpoint st
+    | none => .sbaFixpoint st
+  | .driver (.concedeTail st) =>
+    match st.savedPending with
+    | some sp =>
+      if isProposalPromptFor caster sp then .driver (.concedeTail { st with savedPending := none })
+      else .driver (.concedeTail st)
+    | none => .driver (.concedeTail st)
+  | f => f
+
+def isProposalBoundaryFrame (caster : PlayerId) : TaskFrame → Bool
+  | .work (.endProposalAction ..)
+  | .work (.finishProposedSpellCosts ..)
+  | .work (.completeActivation ..)
+  | .work (.finishBecomeCast ..)
+  | .work (.finishBecomeActivated ..)
+  | .work (.finishPostLoyaltyActivated ..)
+  | .work (.finishTurnFaceUp ..)
+  | .work (.payCostPickItems ..)
+  | .work (.finishActivationExtraCosts ..)
+  | .work (.finishActivateManaAbilityPicks ..)
+  | .work (.finishActivateManaAbilityPostSac ..)
+  | .work (.runModalManaEffect ..)
+  | .work (.finishManaAbilityMountainTrigger ..) => true
+  | .work (.finishPostStep (.resumeProposalCostAfterLeave q _))
+  | .work (.finishPostStep (.resumeChooseModeAfterLeave q))
+  | .work (.finishPostStep (.resumeChooseTargetsAfterLeave q)) => q == caster
+  | .work (.restorePending rp log dep rw) =>
+    !rw && (dep.isEmpty || log.isSome) && isProposalPromptFor caster rp
+  | _ => false
+
+/-- Whether the paused batch `bid` (whose `.work (.closeBatch bid _)` sits on
+`g.tasks`) belongs outside the active target `.proposalScope` — either sitting
+strictly below the scope (pre-proposal open batch) or belonging to an unrelated
+/ post-departure replacement layer with no proposal-boundary frames for
+`caster?` (CR 616.1 / 800.4a). -/
+def isNonProposalPausedBatch (g : Game) (caster? : Option PlayerId)
+    (bid : BatchId) : Bool := Id.run do
+  let mut cbIdx? : Option Nat := none
+  for i in [0:g.tasks.size] do
+    if let .work (.closeBatch b _) := g.tasks[i]! then
+      if b == bid then cbIdx? := some i
+  let some cbIdx := cbIdx? | return false
+  match g.targetProposalScope? with
+  | none => return true
+  | some (scopeEvSz, _, _) =>
+    let mut scopeIdx? : Option Nat := none
+    for i in [0:g.tasks.size] do
+      if g.tasks[i]!.proposalScopeEventsSize? == some scopeEvSz then
+        scopeIdx? := some i
+    let some scopeIdx := scopeIdx? | return true
+    if cbIdx < scopeIdx then return true
+    let mut layerStart := scopeIdx + 1
+    let mut i := cbIdx
+    while i > scopeIdx + 1 do
+      i := i - 1
+      match g.tasks[i]! with
+      | .sbaFixpoint _ | .driver (.concedeTail _) | .work (.restorePausedBatch ..) =>
+        layerStart := i + 1
+        break
+      | _ => pure ()
+    return !(caster?.any fun c =>
+      (g.tasks.extract layerStart g.tasks.size).any (isProposalBoundaryFrame c))
+
+/-- Strip an aborted non-rewound proposal's `.proposalScope` (including any
+nested mana-ability scope) and proposal-internal frames above it on `g.tasks`,
+preserving outer tasks below the scope and any active `.sbaFixpoint`,
+`.concedeTail`, or non-proposal paused batch frames above it (CR 800.4a). -/
+def stripAbortedProposalTasks (g : Game) (caster : PlayerId)
+    (clearScopes : Bool := true) : Game := Id.run do
+  let targetEvSz? := g.targetProposalScope?.map (·.1)
+  match targetEvSz? with
+  | none =>
+    let nextTasks := g.tasks.map (clearAbortedProposalPromptInFrame caster)
+    if nextTasks == g.tasks then return g
+    else return g.change (.setTasks nextTasks)
+  | some targetEvSz =>
+    let mut scopeIdx? : Option Nat := none
+    for i in [0:g.tasks.size] do
+      if g.tasks[i]!.proposalScopeEventsSize? == some targetEvSz then
+        scopeIdx? := some i
+    match scopeIdx? with
+    | none =>
+      let nextTasks := g.tasks.map (clearAbortedProposalPromptInFrame caster)
+      if nextTasks == g.tasks then return g
+      else return g.change (.setTasks nextTasks)
+    | some scopeIdx =>
+      let isPostProposalBoundary (gCur : Game) : TaskFrame → Bool
+        | .sbaFixpoint _ | .driver (.concedeTail _) | .work (.restorePausedBatch ..) => true
+        | .work (.closeBatch bid _) => isNonProposalPausedBatch gCur (some caster) bid
+        | _ => false
+      let mut scopeCount : Nat := 0
+      let mut inProp := true
+      for i in [scopeIdx : g.tasks.size] do
+        let f := g.tasks[i]!
+        if inProp then
+          if isPostProposalBoundary g f then
+            inProp := false
+          else if f.isProposalScope then
+            scopeCount := scopeCount + 1
+      let mut g := g
+      let scopesToClear := if clearScopes then scopeCount else scopeCount - 1
+      for _ in [0:scopesToClear] do
+        g := g.change .clearProposalScope
+      -- Now rebuild `g.tasks` without the dropped proposal-internal frames.
+      let mut out : Array TaskFrame := #[]
+      let keepEnd := if clearScopes then scopeIdx else scopeIdx + 1
+      for i in [0:min keepEnd g.tasks.size] do
+        out := out.push (clearAbortedProposalPromptInFrame caster g.tasks[i]!)
+      let mut inProp2 := true
+      for i in [min keepEnd g.tasks.size : g.tasks.size] do
+        let f := g.tasks[i]!
+        if inProp2 then
+          if isPostProposalBoundary g f then
+            inProp2 := false
+            out := out.push (clearAbortedProposalPromptInFrame caster f)
+        else
+          out := out.push (clearAbortedProposalPromptInFrame caster f)
+      if out == g.tasks then return g
+      else return g.change (.setTasks out)
+
+def revertGoneStagedTargets (g : Game) (e? : Option StackEntry)
+    (staged : Array Target) : Array Target :=
+  match e? with
+  | none => staged
+  | some e =>
+    let gone : Target → Bool
+      | .player pid => !g.stillInGame pid
+      | .permanent oid => !(g.findObject? oid).any (·.isOnBattlefield)
+      | .card oid => (g.findObject? oid).isNone
+    staged.mapIdx fun i st =>
+      match e.targets[i]? with
+      | some orig => if st != orig && gone st then orig else st
+      | none => st
+
+/-- Whether `g.openBatchObjects` is an untouched pre-batch snapshot for an
+open `Pending.chooseLegend` prompt on `g.currentBatch` (no cross-batch `.rules`
+event since the batch opened, and no `.rules`, `.engine (.object ..)`, or
+`.engine (.materializeObject ..)` event since the earliest
+`.engine (.pending (.chooseLegend ..))` in that batch, aside from CR 800.4a
+player-departure cleanup that does not remove a prompted legend or expire a
+characteristic/control effect on one, CR 704.3 / 704.5j / 704.8 / 800.4a). -/
+def preBatchLegendSnapshotValid (g : Game)
+    (startIdxOverride? : Option Nat := none)
+    (candidateIds : Array ObjectId := #[])
+    (promptCtrl? : Option PlayerId := none) : Bool :=
+  match g.currentBatch with
+  | none => false
+  | some (curBid, _) =>
+    if g.openBatch.objects.isEmpty then false
+    else Id.run do
+      let earliestBatchIdx := findEarliestBatchIdx g curBid
+      let startIdx :=
+        match startIdxOverride? with
+        | some s => min s earliestBatchIdx
+        | none =>
+          if g.discardBatch.map Prod.fst == some curBid then
+            min ((g.discardBatch.map Prod.snd).getD earliestBatchIdx) earliestBatchIdx
+          else
+            let closeIdx? := g.findPausedCloseBatchStartIdx? curBid
+            min (closeIdx?.getD earliestBatchIdx) earliestBatchIdx
+      let targetIds : Array ObjectId := candidateIds
+      let overlapsTarget (pIds : Array ObjectId) : Bool :=
+        targetIds.isEmpty || pIds.any targetIds.contains
+      let mut promptIds : Array ObjectId := #[]
+      let mut effCtrls : Array PlayerId :=
+        match promptCtrl? with
+        | some q => #[q]
+        | none => #[]
+      let pushEffCtrl (arr : Array PlayerId) (q : PlayerId) : Array PlayerId :=
+        if arr.contains q then arr else arr.push q
+      if let .chooseLegend q _ pIds := g.pending then
+        if overlapsTarget pIds then
+          effCtrls := pushEffCtrl effCtrls q
+      if let .chooseLegend q _ pIds := g.openBatch.pending then
+        if overlapsTarget pIds then
+          effCtrls := pushEffCtrl effCtrls q
+      for i in [startIdx : g.events.size] do
+        if let .engine _ (.pending (.chooseLegend q _ pIds)) _ := g.events[i]! then
+          if overlapsTarget pIds then
+            effCtrls := pushEffCtrl effCtrls q
+            for x in pIds do
+              if !promptIds.contains x then
+                promptIds := promptIds.push x
+      if promptIds.isEmpty then
+        let mut fromPending : Array ObjectId := #[]
+        if let .chooseLegend q _ pIds := g.pending then
+          if overlapsTarget pIds then
+            effCtrls := pushEffCtrl effCtrls q
+            for x in pIds do
+              if !fromPending.contains x then
+                fromPending := fromPending.push x
+        if let .chooseLegend q _ pIds := g.openBatch.pending then
+          if overlapsTarget pIds then
+            effCtrls := pushEffCtrl effCtrls q
+            for x in pIds do
+              if !fromPending.contains x then
+                fromPending := fromPending.push x
+        promptIds := if !fromPending.isEmpty then fromPending else candidateIds
+      if promptIds.isEmpty then
+        return false
+      let survivingPromptIds : Array ObjectId :=
+        promptIds.filter (fun pid => (g.findObject? pid).any (·.isOnBattlefield))
+      let preG : Game := g.withOpenBatchSnapshot
+      let isPromptAttachment (tid : ObjectId) : Bool :=
+        (preG.findObject? tid).any (fun att =>
+          att.isOnBattlefield && !att.status.faceDown &&
+            att.attachedTo.any survivingPromptIds.contains)
+      let promptLegendChanged (curG : Game) : Bool :=
+        survivingPromptIds.any fun pid =>
+          match preG.findObject? pid, curG.findObject? pid with
+          | some o1, some o2 =>
+            preG.treatedAsLegendary o1 != curG.treatedAsLegendary o2 ||
+              preG.name o1 != curG.name o2 ||
+              preG.controllerOf o1 != curG.controllerOf o2
+          | _, _ => false
+      let mut curPreG : Game := preG
+      let mut earliestPromptIdx? : Option Nat := none
+      let mut depBid? : Option BatchId := none
+      for i in [startIdx : g.events.size] do
+        match g.events[i]! with
+        | .rules _ r cause batch =>
+          if let .player (.leftGame _) := r then
+            depBid? := batch
+          let isDepartureCleanup :=
+            (depBid?.isSome && batch == depBid?) || cause == .gameRule .playerLeftGame
+          if isDepartureCleanup then
+            match r with
+            | .player (.leftGame depP) =>
+              curPreG := curPreG.applyPlayerEvent (.leftGame depP)
+            | .zone (.ceasedToExist before) =>
+              if let some tid := before.id then
+                if !survivingPromptIds.contains tid then
+                  curPreG := curPreG.removeObjectById tid
+            | .zone (.moved before _ _ to_ ..) =>
+              if to_ != .battlefield then
+                if let some tid := before.id then
+                  if !survivingPromptIds.contains tid then
+                    curPreG := curPreG.removeObjectById tid
+            | .permanent (.unattached att fromHost) =>
+              curPreG := curPreG.applyPermanentEvent (.unattached att fromHost)
+            | .continuousEffect (.expired eid spec?) =>
+              curPreG := curPreG.applyContinuousEffectEvent (.expired eid spec?)
+            | _ => pure ()
+          let nonCharRules :=
+            match r with
+            | .player (.lost ..) | .player (.leftGame ..)
+            | .triggerQueue _ | .delayedTrigger _ => true
+            | .player (.manaEmptied ..) | .player (.becameMonarch ..)
+            | .player (.gainedDesignation ..) => isDepartureCleanup
+            | .zone (.ceasedToExist before) =>
+              isDepartureCleanup &&
+                match before.id with
+                | none => false
+                | some tid =>
+                  !survivingPromptIds.contains tid && !promptLegendChanged curPreG
+            | .zone (.moved before _ _ to_ ..) =>
+              to_ != .battlefield && isDepartureCleanup &&
+                match before.id with
+                | none => false
+                | some tid =>
+                  !survivingPromptIds.contains tid && !promptLegendChanged curPreG
+            | .permanent (.unattached _ fromHost) =>
+              isDepartureCleanup &&
+                !survivingPromptIds.contains fromHost && !promptLegendChanged curPreG
+            | .permanent (.designation _ .ringBearer false)
+            | .combat (.removedFromCombat _) => isDepartureCleanup
+            | .continuousEffect (.expired eid spec?) =>
+              isDepartureCleanup &&
+                (spec?.orElse fun _ => (g.openBatch.effects.find? (·.1 == eid)).map Prod.snd).any fun spec =>
+                  match spec with
+                  | .permission .. | .replacement .. | .prevention .. | .gameRule .. =>
+                    !promptLegendChanged curPreG
+                  | .playerRule q r _ =>
+                    (r != .legendRuleOff || !effCtrls.contains q) && !promptLegendChanged curPreG
+                  | .layered scope eff _ =>
+                    if promptLegendChanged curPreG then false
+                    else
+                      let scopeTouchesPromptAttachment : Bool :=
+                        match scope with
+                        | .objects tgtIds => tgtIds.any isPromptAttachment
+                        | .creaturesControlledBy q =>
+                          preG.battlefield.any (fun att =>
+                            isPromptAttachment att.id && preG.controlledBy att q && preG.isCreature att)
+                        | .permanentsOfSubtype q s =>
+                          preG.battlefield.any (fun att =>
+                            isPromptAttachment att.id && preG.controlledBy att q && preG.hasSubtype att s)
+                        | .creaturesWithout _ =>
+                          preG.battlefield.any (fun att =>
+                            isPromptAttachment att.id && preG.isCreature att)
+                      let safeLayer1To4Scope : Bool :=
+                        match scope with
+                        | .objects tgtIds =>
+                          !tgtIds.any survivingPromptIds.contains && !tgtIds.any isPromptAttachment
+                        | .creaturesControlledBy q | .permanentsOfSubtype q _ =>
+                          !effCtrls.contains q &&
+                            !survivingPromptIds.any (fun pid =>
+                              (preG.findObject? pid).any (fun o => preG.controlledBy o q)) &&
+                            !preG.battlefield.any (fun att =>
+                              isPromptAttachment att.id && preG.controlledBy att q)
+                        | .creaturesWithout _ => false
+                      match eff with
+                      | .colors .. | .ptCda _ | .ptSet .. | .ptModify .. | .ptSwitch => true
+                      | .abilities add remove =>
+                        if add.staticAbilities.isEmpty && remove != .all then
+                          !scopeTouchesPromptAttachment
+                        else
+                          safeLayer1To4Scope
+                      | _ => safeLayer1To4Scope
+            | _ => false
+          if !nonCharRules && (batch != some curBid || earliestPromptIdx?.isSome) then
+            return false
+        | .engine _ (.pauseBatch bid ..) _ =>
+          if bid == curBid then
+            depBid? := none
+        | .engine _ (.object ..) _ | .engine _ (.materializeObject ..) _ =>
+          if earliestPromptIdx?.isSome then
+            return false
+        | .engine _ (.pending (.chooseLegend q _ pIds)) _ =>
+          depBid? := none
+          if overlapsTarget pIds then
+            effCtrls := pushEffCtrl effCtrls q
+            if earliestPromptIdx?.isNone then
+              earliestPromptIdx? := some i
+            for x in pIds do
+              if !promptIds.contains x then
+                promptIds := promptIds.push x
+        | _ => pure ()
+      return !promptIds.isEmpty
+
+/-- Candidate `ObjectId`s in `ids` that satisfied CR 704.5j for `p` and `name`
+in `g.openBatch.objects` when `g.preBatchLegendSnapshotValid` holds
+(CR 704.3 / 704.5j / 704.8). -/
+def preBatchLegendChoiceIds (g : Game) (p : PlayerId) (name : String)
+    (ids : Array ObjectId) (startIdxOverride? : Option Nat := none) : Array ObjectId :=
+  if g.preBatchLegendSnapshotValid (startIdxOverride? := startIdxOverride?)
+      (candidateIds := ids) (promptCtrl? := some p) then
+    let preG : Game := g.withOpenBatchSnapshot
+    ids.filter fun oid =>
+      (preG.findObject? oid).any fun preO =>
+        preO.isOnBattlefield && preG.controlledBy preO p &&
+          preG.treatedAsLegendary preO && preG.name preO == name
+  else #[]
+
+/-- Whether `o` remains a legal CR 704.5j legend-rule candidate for `p` and
+`name`, given `preBatchLegendIds` from `preBatchLegendChoiceIds`. -/
+def isMatchingLegendCandidate (g : Game) (p : PlayerId) (name : String)
+    (preBatchLegendIds : Array ObjectId) (o : GameObject) : Bool :=
+  o.isOnBattlefield && g.controlledBy o p &&
+    ((g.treatedAsLegendary o && g.name o == name) || preBatchLegendIds.contains o.id)
+
+/-- Candidate `ObjectId`s in `ids` that remain legal CR 704.5j legend-rule
+choices for `p` and `name`, consulting `openBatchObjects` only when
+`g.preBatchLegendSnapshotValid` holds (CR 704.3 / 704.5j / 704.8). -/
+def validLegendChoiceIds (g : Game) (p : PlayerId) (name : String)
+    (ids : Array ObjectId) (requireStillInGame : Bool := true)
+    (startIdxOverride? : Option Nat := none) : Array ObjectId :=
+  if requireStillInGame && !g.stillInGame p then #[]
+  else
+    let preBatchLegendIds :=
+      g.preBatchLegendChoiceIds p name ids (startIdxOverride? := startIdxOverride?)
+    ids.filter fun oid =>
+      (g.findObject? oid).any (g.isMatchingLegendCandidate p name preBatchLegendIds)
+
+/-- `EngineChange`s to clear an aborted no-rewind proposal (popping any active
+nested mana scope first before clearing `proposedSpell` and the promoted
+spell/ability scope, unless `alreadyClearedCkpt` indicates the aborted
+proposal's scopes were already popped earlier in the same departure). -/
+def clearAbortedProposalChanges (g : Game) (alreadyClearedCkpt : Bool := false) :
+    Array EngineChange :=
+  if alreadyClearedCkpt then
+    if g.proposedSpell.isSome then #[.proposedSpell none] else #[]
+  else
+    (if g.isNestedManaProposalScope then #[.clearProposalScope] else #[]) ++
+      (if g.proposedSpell.isSome then #[.proposedSpell none] else #[]) ++
+      (if g.hasProposalScope then #[.clearProposalScope] else #[])
+
+/-- Declarative CR 800.4 classification for core `Pending` prompts when a player leaves. -/
+inductive PendingLeavePolicy where
+  | noop
+  /-- Proposal prompt owned by `owner`; cleared when `owner` leaves or proposal aborts,
+  with optional revalidation task when another player leaves. -/
+  | proposalStage (owner : PlayerId) (revalidateOnOther? : Option PostStep := none)
+  /-- Prompt owned solely by `owner`; cleared (with optional teardown) when `owner` leaves. -/
+  | simpleOwner (owner : PlayerId) (onOwnerLeave? : Option (Game → Game) := none)
+  /-- Prompt requiring specialized CR 800.4 redirection, object pruning, or transfer. -/
+  | custom
+
+def classifyPendingLeave : Pending → PendingLeavePolicy
+  | .none => .noop
+  | .chooseMode q => .proposalStage q (some (.resumeChooseModeAfterLeave q))
+  | .chooseTargets q => .proposalStage q (some (.resumeChooseTargetsAfterLeave q))
+  | .activateManaAbilities q | .chooseX q | .chooseAdditionalCost q
+  | .chooseAlternativeCast q _ | .chooseKicker q | .chooseRepeatableCost q _
+  | .chooseGift q | .chooseTeamwork q =>
+    .proposalStage q none
+  | .chooseTriggerToStack q | .declareMulligan q | .putOnBottom q _ | .chooseProliferate q _ =>
+    .simpleOwner q none
+  | .scry q .. | .surveil q .. =>
+    .simpleOwner q (some fun g =>
+      (g.change (.surveilReturnMvAtMost none)).withFreshScope fun g =>
+        g.chainWork .finishLibraryLook)
+  | .declareAttackers | .declareBlockers | .assignCombatDamage ..
+  | .chooseLegend .. | .chooseReplacement .. | .payWard ..
+  | .resolutionChoice .. | .resolveRandom .. =>
+    .custom
+
+/-- Remove any remaining card copies in `ids` outside the stack/battlefield (CR 704.5e / 707.12). -/
+def ceaseExiledCopies (g : Game) (ids : Array ObjectId) (logEach : Bool := false) : Game :=
+  let alive := ids.filter fun id =>
+    (g.findObject? id).any fun o => o.isCopy && o.zone != .stack && o.zone != .battlefield
+  if alive.isEmpty then g
+  else
+    g.withBatch (some (.stateBased .copyOutsideStackOrBf)) fun g =>
+      alive.foldl (fun g id =>
+        let nm := (g.findObject? id).map g.name |>.getD ""
+        let g := g.ceaseToExist id (cause := some (.stateBased .copyOutsideStackOrBf))
+        if logEach then g.logMsg s!"The copy of {nm} ceases to exist" else g) g
+
+/-- Filter `ids` to objects still live and eligible under `spec` (`filter`, `landsAllowed`,
+and `maxManaValue?`). -/
+def filterLiveResolutionCastIds (g : Game) (spec : ResolutionCastSpec)
+    (ids : Array ObjectId := spec.eligible) : Array ObjectId :=
+  ids.filter fun id =>
+    match g.findObject? id with
+    | none => false
+    | some o =>
+      let zoneTypeOk : Bool :=
+        match spec.filter with
+        | .fromExileNonland =>
+          o.zone == .exile && isCastableObject o && (!g.isLand o || spec.landsAllowed)
+        | .fromLibrary owner => o.zone == .library owner
+        | .fromHandInstantOrSorcery owner => o.zone == .hand owner && g.isInstantOrSorcery o
+        | .fromGraveyardArtifactInstantOrSorcery =>
+          (match o.zone with | .graveyard _ => true | _ => false) &&
+            (g.isArtifact o || g.isInstantOrSorcery o)
+        | .any =>
+          !o.printed.isToken && (!g.isLand o || spec.landsAllowed)
+      let mvOk : Bool :=
+        match spec.maxManaValue? with
+        | none => true
+        | some mx =>
+          if g.isLand o && spec.landsAllowed then true
+          else Int.ofNat (g.objectManaValue o) ≤ mx
+      zoneTypeOk && mvOk
+
+/-- Build the next `.multiExile` `ResolutionCastSpec` from an optional saved `baseSpec?`
+(preserving payment modifiers, `landsAllowed`, `filter`, `maxManaValue?`, and
+`ceaseCopiesOnFinish` across casts). -/
+def nextMultiExileSpec (baseSpec? : Option ResolutionCastSpec)
+    (ids : Array ObjectId) (left : Nat) : ResolutionCastSpec :=
+  match baseSpec? with
+  | some base =>
+    let isStandardExileCasts : Bool :=
+      base.withoutPaying && !base.exileInstantSorceryInstead && base.maxManaValue?.isNone &&
+        !base.onlyExplicitPerm && !base.grantHasteWhileControlled && !base.acceptSingle &&
+        !base.defaultTryCast && base.agentTryCast && base.filter == .fromExileNonland &&
+        !base.landsAllowed && !base.payLifeInsteadOfMana && !base.anyMana &&
+        base.extraGenericCost == 0 && !base.ceaseCopiesOnFinish
+    if isStandardExileCasts then
+      .exileCasts ids left
+    else
+      let payDesc := if base.withoutPaying then " without paying their mana costs" else ""
+      let verb := if base.landsAllowed then "play" else "cast"
+      { base with
+        eligible := ids
+        cleanup := .multiExile left
+        prompt := s!"may {verb} up to {left} of {ids.size} cards{payDesc}: choose <id>, or decline" }
+  | none => .exileCasts ids left
+
+/-- Reopen a deferred `pendingMayCastFromExile` stash (preserving any saved
+`pendingMayCastSpec`), optionally restricted to `restrictToPlayer?`, and cease
+uncast copies when `ceaseCopiesOnFinish` is set and no eligible casts remain. -/
+def reopenPendingMayCastFromExile (g : Game)
+    (restrictToPlayer? : Option PlayerId := none) : Game :=
+  match g.pendingMayCastFromExile with
+  | none => g
+  | some (q, ids, left) =>
+    if g.pending != .none || restrictToPlayer?.any (· != q) then g
+    else
+      let baseSpec? := g.pendingMayCastSpec
+      let spec0 := nextMultiExileSpec baseSpec? ids left
+      let alive := g.filterLiveResolutionCastIds spec0 ids
+      let g := g.change (.pendingMayCastFromExile none)
+      if !g.stillInGame q || alive.isEmpty || left == 0 then
+        if spec0.ceaseCopiesOnFinish then g.ceaseExiledCopies ids else g
+      else
+        let spec := nextMultiExileSpec baseSpec? alive left
+        let msg :=
+          match baseSpec? with
+          | none =>
+            s!"{(g.player q).name} may cast up to {left} more spells from among the exiled cards without paying their mana costs"
+          | some _ =>
+            let payDesc := if spec.withoutPaying then " without paying their mana costs" else ""
+            let verb := if spec.landsAllowed then "play" else "cast"
+            s!"{(g.player q).name} may {verb} up to {left} more cards{payDesc}"
+        g.beginResolutionChoice q (.castDuringResolution spec) msg
+
+/-- Reopen a deferred `pendingFreeCopies` stash on `topFrame`, optionally
+restricted to `restrictToPlayer?`, ceasing any uncast exiled copies once no
+eligible casts remain (CR 704.5e / 707.10a / 800.4a). -/
+def reopenPendingFreeCopies (g : Game)
+    (restrictToPlayer? : Option PlayerId := none) : Game :=
+  match g.pendingFreeCopies with
+  | none => g
+  | some (q, ids, budget, castsLeft) =>
+    if g.pending != .none || restrictToPlayer?.any (· != q) then g
+    else
+      let alive := ids.filter (fun id => (g.findObject? id).any (·.zone == .exile))
+      let castable := alive.filter (fun id =>
+        (g.findObject? id).any (fun o => g.objectManaValue o ≤ budget))
+      if !g.stillInGame q || castable.isEmpty || castsLeft == 0 then
+        let g :=
+          if alive.isEmpty then g
+          else
+            g.withBatch (some (.stateBased .copyOutsideStackOrBf)) fun g =>
+              alive.foldl (fun g id =>
+                g.ceaseToExist id (cause := some (.stateBased .copyOutsideStackOrBf))) g
+        g.change (.pendingFreeCopies none)
+      else
+        (g.change (.pendingFreeCopies none)).beginResolutionChoice q
+          (.castDuringResolution (.freeCopies alive budget castsLeft))
+
+end Game
+end Mtg.Engine

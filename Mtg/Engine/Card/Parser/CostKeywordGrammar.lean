@@ -3,7 +3,7 @@ import Mtg.Engine.Card.Cost
 import Mtg.Engine.Card.Keywords
 import Mtg.Engine.Card.Parser.TextScan
 import Mtg.Engine.Card.Parser.Lexer
-import Mtg.Engine.Card.Parser.ExprGrammar
+import Mtg.Engine.Card.Parser.ExprNounValue
 
 /-!
 # Stage-4 Compositional Cost & Keyword Grammar (`CostKeywordGrammar`)

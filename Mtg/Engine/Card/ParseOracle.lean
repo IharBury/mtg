@@ -1,4 +1,5 @@
 import Mtg.Engine.Card.CardDef
+import Mtg.Engine.Card.CardDefPrint
 import Mtg.Engine.Card.OracleNorm
 import Mtg.Engine.Card.Parser.ParagraphClass
 
@@ -88,8 +89,11 @@ and life modifier (lower right) are `+N`, `-N`, or `0`, labeled or bare,
 before or after the rules text (CR 211.1 / 212.1). A line that is exactly
 `//` starts the back face. An Adventure is introduced by `//ADV//`.
 A prepare spell is introduced by `//PREP//`. -/
-@[irreducible, noinline] def parseOracleCard (text : String) : Except String CardDef :=
-  Parser.parseOracleCardCompositional text
+@[irreducible, noinline] def parseOracleCard (text : String) : Except String CardDef := do
+  let full ← Parser.parseOracleCardCompositional text
+  match full.modellingError? with
+  | some e => .error e
+  | none => .ok full
 
 /-- `parseOracleCard`, panicking with the line that was not recognized. -/
 @[irreducible, noinline] def parseOracleCard! (text : String) : CardDef :=

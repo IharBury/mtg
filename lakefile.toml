@@ -25,8 +25,9 @@ moreLeancArgs = ["-O0"]
 globs = ["Mtg.Engine.OracleData"]
 
 # Precompiled plugin for the card/value model up through `CardDef`. Splitting
-# this out from `Mtg.Engine.OracleParser` lets `Mtg.Engine.Game` start
-# compiling as soon as `CardDef` links, in parallel with the Oracle parser.
+# `CardPrint` (`PrintOracle` + `CardDefPrint`, `-O0`) and `OracleParser` off
+# `CardModel` lets `Mtg.Engine.GameCore`, `Mtg.Engine.CardPrint`, and Stage 1–5
+# parser modules start compiling in parallel as soon as `CardDef` links.
 [[lean_lib]]
 name = "Mtg.Engine.CardModel"
 precompileModules = true
@@ -42,6 +43,8 @@ roots = [
   "Mtg.Engine.Card.Text",
   "Mtg.Engine.Card.Counter",
   "Mtg.Engine.Card.Expr",
+  "Mtg.Engine.Card.ExprTraverse",
+  "Mtg.Engine.Card.ExprPrint",
   "Mtg.Engine.Card.Cost",
   "Mtg.Engine.Card.Keywords",
   "Mtg.Engine.Card.ManaSpec",
@@ -58,8 +61,23 @@ roots = [
   "Mtg.Engine.Card.TriggeredAbility",
   "Mtg.Engine.Card.StaticAbility",
   "Mtg.Engine.Card.KeywordExpand",
-  "Mtg.Engine.Card.PrintOracle",
   "Mtg.Engine.Card.CardDef",
+]
+
+# Precompiled `-O0` plugin for `Ability`-layer `ToOracle` rendering and `CardDef`
+# formatting/modelling diagnostics. Kept off `-O1` `CardModel` so `GameCore` and
+# Stage 1–5 parser modules never wait on `PrintOracle`'s C compilation.
+[[lean_lib]]
+name = "Mtg.Engine.CardPrint"
+precompileModules = true
+moreLeancArgs = ["-O0"]
+roots = [
+  "Mtg.Engine.Card.PrintOracle.Helpers",
+  "Mtg.Engine.Card.PrintOracle.RuleHelpers",
+  "Mtg.Engine.Card.PrintOracle.Instruction",
+  "Mtg.Engine.Card.PrintOracle.Abilities",
+  "Mtg.Engine.Card.PrintOracle",
+  "Mtg.Engine.Card.CardDefPrint",
 ]
 
 # Precompiled plugin for the Oracle text normalizer, compositional parser, and
@@ -97,13 +115,29 @@ globs = ["Mtg.Engine.Catalog"]
 name = "Mtg.Engine.GameCore"
 precompileModules = true
 roots = [
+  "Mtg.Engine.Deck",
+  "Mtg.Engine.Rng",
+  "Mtg.Engine.Rules",
   "Mtg.Engine.Game.Status",
   "Mtg.Engine.Game.Object",
   "Mtg.Engine.Game.Stack",
   "Mtg.Engine.Game.Pending",
   "Mtg.Engine.Game.Player",
+  "Mtg.Engine.Game.Event.Specs",
+  "Mtg.Engine.Game.Event.Rules",
+  "Mtg.Engine.Game.Event.InterpFrames",
+  "Mtg.Engine.Game.Event.Tasks",
+  "Mtg.Engine.Game.Event.Constructors",
+  "Mtg.Engine.Game.Event.Queries",
   "Mtg.Engine.Game.Event",
+  "Mtg.Engine.Game.State.Core",
+  "Mtg.Engine.Game.State.Reducers",
+  "Mtg.Engine.Game.State.Queries",
   "Mtg.Engine.Game.State",
+  "Mtg.Engine.Game.Layers.History",
+  "Mtg.Engine.Game.Layers.Layer13",
+  "Mtg.Engine.Game.Layers.Layer4",
+  "Mtg.Engine.Game.Layers.LkiHelpers",
   "Mtg.Engine.Game.Layers.Base",
   "Mtg.Engine.Game.Layers.EvalExpr",
   "Mtg.Engine.Game.Layers.ReplacementLoop",
@@ -118,16 +152,16 @@ roots = [
 
 # Remaining rules engine modules compiled as a precompiled plugin at `-O0` to
 # avoid Clang optimization overhead on large control-flow dispatchers
-# (`Interpreter.c`, `Decisions.c`, `ResolutionChoices.c`) while hot layer and
-# expression paths stay at `-O1` in `Mtg.Engine.GameCore`.
+# (`Interpreter/*`, `Decisions`, `ResolutionChoices/*`) while hot layer and
+# expression paths stay at `-O1` in `Mtg.Engine.GameCore`. Using `roots = []`
+# with explicit single-module `globs` includes `Mtg.Engine.Game` itself without
+# letting `"Mtg.Engine.Game"` prefix-shadow `Mtg.Engine.GameCore`.
 [[lean_lib]]
 name = "Mtg.Engine.Game"
 precompileModules = true
 moreLeancArgs = ["-O0"]
-roots = [
-  "Mtg.Engine.Deck",
-  "Mtg.Engine.Rng",
-  "Mtg.Engine.Rules",
+roots = []
+globs = [
   "Mtg.Engine.Game",
   "Mtg.Engine.Game.Actions",
   "Mtg.Engine.Game.Activation",
@@ -162,6 +196,9 @@ roots = [
   "Mtg.Engine.Game.Interpreter.Stack",
   "Mtg.Engine.Game.LandsAndMana",
   "Mtg.Engine.Game.Leaving",
+  "Mtg.Engine.Game.Leaving.Permanent",
+  "Mtg.Engine.Game.Leaving.PlayerLeave",
+  "Mtg.Engine.Game.Leaving.Redirect",
   "Mtg.Engine.Game.Library",
   "Mtg.Engine.Game.LibrarySearch",
   "Mtg.Engine.Game.ManaAbilities",
@@ -177,8 +214,16 @@ roots = [
   "Mtg.Engine.Game.PriorityActions",
   "Mtg.Engine.Game.ProposalResume",
   "Mtg.Engine.Game.ProposalReversal",
+  "Mtg.Engine.Game.ProposalReversal.ControlCleanup",
+  "Mtg.Engine.Game.ProposalReversal.Remap",
+  "Mtg.Engine.Game.ProposalReversal.Replay",
   "Mtg.Engine.Game.Pumps",
   "Mtg.Engine.Game.ResolutionChoices",
+  "Mtg.Engine.Game.ResolutionChoices.BoolAndObjects",
+  "Mtg.Engine.Game.ResolutionChoices.CastAndProposal",
+  "Mtg.Engine.Game.ResolutionChoices.Common",
+  "Mtg.Engine.Game.ResolutionChoices.Defaults",
+  "Mtg.Engine.Game.ResolutionChoices.Option",
   "Mtg.Engine.Game.ResolutionEffects",
   "Mtg.Engine.Game.ResolutionHelpers",
   "Mtg.Engine.Game.SacrificeDiscard",
@@ -191,6 +236,11 @@ roots = [
   "Mtg.Engine.Game.Tokens",
   "Mtg.Engine.Game.Trampoline",
   "Mtg.Engine.Game.TriggerMatch",
+  "Mtg.Engine.Game.TriggerMatch.Batch",
+  "Mtg.Engine.Game.TriggerMatch.Match",
+  "Mtg.Engine.Game.TriggerMatch.Patterns",
+  "Mtg.Engine.Game.TriggerMatch.Replay",
+  "Mtg.Engine.Game.TriggerMatch.Tasks",
   "Mtg.Engine.Game.TriggeredAbilities",
   "Mtg.Engine.Game.Triggers",
   "Mtg.Engine.Game.Turns",

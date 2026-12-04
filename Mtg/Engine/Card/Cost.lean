@@ -1,4 +1,4 @@
-import Mtg.Engine.Card.Expr
+import Mtg.Engine.Card.ExprPrint
 
 /-!
 # Compositional Cost Specifications (Layer 2 — CR 118, 601.2b/f/h, 602.2b, 606.2–6)
