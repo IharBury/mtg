@@ -7,8 +7,8 @@ import Mtg.Engine.Card.Parser.StaticBoardReplRules
 Thin dispatcher (`parseCoreStaticRules`) guarding against triggered/activated
 clauses, running `exactCoreStaticMap`, and delegating to parallel
 `StaticPlayCostRules` (Enchant/cost-modifier/play rules, off `CostGrammar`) and
-`StaticBoardReplRules` (board/replacement/card-level continuous rules, off
-`TargetGrammar`).
+`StaticBoardReplRules` (board/replacement/card-level continuous rules, without
+directly importing `TargetGrammar` and off `KeywordGrammar`).
 -/
 
 namespace Mtg.Engine.Parser
@@ -36,9 +36,9 @@ def parseCoreStaticRules (raw : String) (cardName : String := "") :
   if let some sas := exactCoreStaticMap.get? sl.low then
     return some sas
 
-  -- 1–4. Enchant restrictions, cost modifiers, and play rules
-  if let some sas := parseStaticPlayCostRules cleaned cleanSl sl cardName then
-    return some sas
+  -- 1–4. Enchant restrictions, cost modifiers, and play rules (preserving committed `none` rejections)
+  if let some res := parseStaticPlayCostRules cleaned cleanSl sl cardName then
+    return res
 
   -- 5–7. Board/trigger rules, ETB/replacement effects, and card-level continuous abilities
   parseStaticBoardReplRules cleaned sl cardName

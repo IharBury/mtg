@@ -30,77 +30,77 @@ private def parseEnchantStatic? (cleanSl : LowerSlice) : Option (Array StaticAbi
   return none
 
 private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardName : String) :
-    Option (Array StaticAbility) := Id.run do
+    Option (Option (Array StaticAbility)) := Id.run do
   let selfLow := sl.low
   -- 2. Self spell cost reductions / free casts (CR 601.2f)
   if let some rest := sl.dropPrefixLow? "this spell costs {x} less to cast, where x is " then
     let rLow := lower rest
     if rLow == "the total power of creatures you control with flying" then
-      return some #[StaticAbility.costReductionEqualFlyingPower]
+      return some (some #[StaticAbility.costReductionEqualFlyingPower])
     if rLow == "the greatest number of artifacts an opponent controls" then
-      return some #[StaticAbility.costReductionEqualOppArtifacts]
+      return some (some #[StaticAbility.costReductionEqualOppArtifacts])
     if rLow == "the greatest power among creatures you control" then
-      return some #[StaticAbility.costReductionGreatestPower]
+      return some (some #[StaticAbility.costReductionGreatestPower])
     if rLow == "the greatest toughness among creatures you control" then
-      return some #[StaticAbility.costReductionGreatestToughness]
+      return some (some #[StaticAbility.costReductionGreatestToughness])
     if let some v := parseValueExpr rest then
-      return some #[.costModifier none .thisSpell (.reduceGeneric v)]
-    return none
+      return some (some #[.costModifier none .thisSpell (.reduceGeneric v)])
+    return some none
 
   if sl.startsWithLow "this spell costs " && selfLow.contains " less to cast" then
-    let some k := firstGenericBraceNat? cleaned | return none
+    let some k := firstGenericBraceNat? cleaned | return some none
     if selfLow.contains "dealt damage this turn" then
-      return some #[StaticAbility.costReductionIfTargetDamaged k]
+      return some (some #[StaticAbility.costReductionIfTargetDamaged k])
     if selfLow.contains "tapped creature" then
-      return some #[StaticAbility.costReductionIfTargetTapped k]
+      return some (some #[StaticAbility.costReductionIfTargetTapped k])
     if selfLow.contains "attacking nontoken" then
-      return some #[StaticAbility.costReductionIfTargetAttackingNontoken k]
+      return some (some #[StaticAbility.costReductionIfTargetAttackingNontoken k])
     if selfLow.contains "attacking creature" then
-      return some #[StaticAbility.costReductionIfTargetAttacking k]
+      return some (some #[StaticAbility.costReductionIfTargetAttacking k])
     if selfLow.contains "if a creature died this turn" then
-      return some #[StaticAbility.costReductionIfCreatureDied k]
+      return some (some #[StaticAbility.costReductionIfCreatureDied k])
     if selfLow.contains "if you've cast a noncreature spell this turn" then
-      return some #[StaticAbility.costsLessIfCastNoncreature k]
+      return some (some #[StaticAbility.costsLessIfCastNoncreature k])
     if let some (_, eachStr) := splitFirstCI? cleaned " less to cast for each " then
       if let some v := parseValueExpr ("for each " ++ eachStr) then
         let amt := if k == 1 then v else ValueExpr.binary .mul (.const (Int.ofNat k)) v
-        return some #[.costModifier none .thisSpell (.reduceGeneric amt)]
+        return some (some #[.costModifier none .thisSpell (.reduceGeneric amt)])
       if let some np := parseNounPhrase eachStr then
         let cnt := ValueExpr.aggregate .count .one np.filter.toExpr
         let amt := if k == 1 then cnt else ValueExpr.binary .mul (.const (Int.ofNat k)) cnt
-        return some #[.costModifier none .thisSpell (.reduceGeneric amt)]
-      return none
+        return some (some #[.costModifier none .thisSpell (.reduceGeneric amt)])
+      return some none
     if let some (_, condStr) := splitFirstCI? cleaned " less to cast if " then
       if let some cond := parseStaticCondition? condStr cardName then
-        return some #[.costModifier (some cond) .thisSpell (.reduceGeneric (.const k))]
-      return none
+        return some (some #[.costModifier (some cond) .thisSpell (.reduceGeneric (.const k))])
+      return some none
     if sl.endsWithLow " less to cast" then
-      return some #[.costModifier none .thisSpell (.reduceGeneric (.const k))]
-    return none
+      return some (some #[.costModifier none .thisSpell (.reduceGeneric (.const k))])
+    return some none
 
   if selfLow.contains "without paying its mana cost" && selfLow.contains "commander" then
-    return some #[StaticAbility.freeCastIfControlCommander]
+    return some (some #[StaticAbility.freeCastIfControlCommander])
 
   -- 3. Multi-spell / Eminence / first-creature / not-from-hand cost modifiers & flash
   if sl.startsWithLow "the first creature spell you cast each turn costs " then
-    let some k := firstGenericBraceNat? cleaned | return none
+    let some k := firstGenericBraceNat? cleaned | return some none
     if selfLow.contains "as though it had flash" then
-      return some #[StaticAbility.firstCreatureCostsLess k, StaticAbility.firstCreatureHasFlash]
+      return some (some #[StaticAbility.firstCreatureCostsLess k, StaticAbility.firstCreatureHasFlash])
     else
-      return some #[StaticAbility.firstCreatureCostsLess k]
+      return some (some #[StaticAbility.firstCreatureCostsLess k])
   if selfLow.contains "from anywhere other than your hand cost" then
-    let some k := firstGenericBraceNat? cleaned | return none
-    return some #[StaticAbility.costReductionNotFromHand k]
+    let some k := firstGenericBraceNat? cleaned | return some none
+    return some (some #[StaticAbility.costReductionNotFromHand k])
   if selfLow.contains " spells you cast cost " &&
       (selfLow.contains "command zone" || sl.startsWithLow "eminence") then
-    let some k := firstGenericBraceNat? cleaned | return none
+    let some k := firstGenericBraceNat? cleaned | return some none
     let afterSubAnchor? :=
       (splitFirstCI? cleaned "other ").map Prod.snd
       |>.orElse fun _ => (splitFirstCI? cleaned "on the battlefield, ").map Prod.snd
     if let some afterAnchor := afterSubAnchor? then
       if let some (subStr, _) := splitFirstCI? afterAnchor " spells you cast" then
         if let some sub := CardSubtype.ofOracle? subStr then
-          return some #[StaticAbility.eminenceSubtypeSpellsCostLess sub k]
+          return some (some #[StaticAbility.eminenceSubtypeSpellsCostLess sub k])
 
   return none
 
@@ -177,13 +177,17 @@ private def parsePlayRuleStatic? (cleaned : String) (sl : LowerSlice) (cardName 
 
   return none
 
-/-- Parse Aura Enchant restrictions, spell cost modifiers, and play rules. -/
+/-- Parse Aura Enchant restrictions, spell cost modifiers, and play rules.
+Returns `none` when no Enchant or spell-cost arm committed (caller may fall
+through to board/replacement rules), `some none` on a committed rejection (caller
+must abort with `none`), and `some (some sas)` on a match. -/
 def parseStaticPlayCostRules (cleaned : String) (cleanSl : LowerSlice) (sl : LowerSlice)
-    (cardName : String := "") : Option (Array StaticAbility) :=
+    (cardName : String := "") : Option (Option (Array StaticAbility)) :=
   if cleanSl.startsWithLow "enchant " then
-    parseEnchantStatic? cleanSl
+    some (parseEnchantStatic? cleanSl)
   else
-    (parseSpellCostModStatic? cleaned sl cardName).orElse fun _ =>
-      parsePlayRuleStatic? cleaned sl cardName
+    match parseSpellCostModStatic? cleaned sl cardName with
+    | some res => some res
+    | none => (parsePlayRuleStatic? cleaned sl cardName).map some
 
 end Mtg.Engine.Parser
