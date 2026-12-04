@@ -62,7 +62,7 @@ end CountRange
 inductive DivisionKind where
   | damage
   | counters (kind : CounterKind)
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Multi-target relational constraint across targets chosen for a single
 `TargetSlot` or cross-slot group (CR 115.3 / 601.2c / 608.2b). -/
@@ -72,7 +72,7 @@ inductive GroupTargetConstraint where
   | distinctControllers
   | distinctNames
   | distinctCardTypes
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-- Restriction on CR 115.4 `"any target"` (creature, planeswalker, battle, or player). -/
 inductive RecipientPred where
@@ -83,7 +83,7 @@ inductive RecipientPred where
   /-- Filtered CR 115.4 recipient (creature/planeswalker/battle matching `objPred`
   or player matching `playerFilter`). -/
   | filtered (objPred : ObjectPred) (playerFilter : PlayerFilter)
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-- Domain of legal objects, players, or stack abilities for one `TargetSlot`
 (CR 115.1 / 115.4 / 115.5). -/
@@ -93,7 +93,7 @@ inductive TargetDomain where
   | anyTarget (pred : RecipientPred := .any)
   | stackAbility (controller : PlayerFilter := .you) (sourcePred : ObjectPred := .anyObject)
   | anyOf (domains : Array TargetDomain)
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-- One instance of the word `"target"` in Oracle text (CR 115.1 / 601.2c–d). -/
 structure TargetSlot where
@@ -114,7 +114,7 @@ structure TargetSlot where
   /-- Optional dynamic value binding `X` when `count` is `.exactX` or `.upToX`
   (CR 603.3d, e.g. `"up to X target creatures, where X is ..."`). -/
   xBound? : Option ValueExpr := none
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-- Cross-slot relational requirement linking distinct `"target"` slots in one
 `TargetSpec` (CR 115.3). -/
@@ -124,14 +124,14 @@ inductive CrossSlotRelation where
   | distinct
   /-- Targets across the listed slots must jointly satisfy `constraint`. -/
   | group (constraint : GroupTargetConstraint)
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-- Cross-slot constraint applied across the 0-based `TargetSpec.slots` indices
 listed in `slots`. -/
 structure CrossSlotConstraint where
   slots : Array Nat
   relation : CrossSlotRelation
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-- Unified targeting specification for a spell, activated ability, or triggered
 ability (CR 115.1 / 601.2c–d / 603.3d / 700.2). Each `TargetSlot` corresponds
@@ -140,7 +140,7 @@ targets. -/
 structure TargetSpec where
   slots : Array TargetSlot := #[]
   crossSlotConstraints : Array CrossSlotConstraint := #[]
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-- Default demonstration-agent choice among legal targets (CR 601.2c). -/
 inductive TargetPreference where
@@ -156,7 +156,7 @@ inductive TargetPreference where
   | ownThenOpponent
   /-- This player (e.g. a “target player draws” you want to hit yourself with). -/
   | selfPlayer
-deriving Repr, Inhabited, BEq, DecidableEq
+deriving Inhabited, BEq, DecidableEq
 
 /-! ### Structural Predicate Helpers -/
 

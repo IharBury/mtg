@@ -1,4 +1,5 @@
 import Mtg.Engine.Card.Ability
+import Mtg.Engine.Card.AstTransform
 import Mtg.Engine.Card.Effect
 import Mtg.Engine.Card.Parser.TextScan
 import Mtg.Engine.Card.Parser.Lexer

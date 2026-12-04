@@ -68,7 +68,7 @@ inductive TriggerWord where
   | when
   | whenever
   | at
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- How a triggered ability batches simultaneous occurrences in a rules-event
 batch (CR 603.2c / 700.1 / 715.2b). -/
@@ -84,7 +84,7 @@ inductive BatchGrouping where
   /-- CR 715.2b counter-threshold trigger (Sagas / Plans): fires for each `n ∈ chapters`
   such that the permanent had `< n` `kind` counters before the event and `≥ n` after. -/
   | counterThreshold (kind : CounterKind) (chapters : Array Nat)
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Per-turn frequency cap on a triggered ability (CR 603.2h). -/
 inductive TriggerLimit where
@@ -96,7 +96,7 @@ inductive TriggerLimit where
   | optionalOnceEachTurn
   /-- Triggers only on the `n`th occurrence of the event each turn (e.g. second card drawn). -/
   | nthEachTurn (n : Nat)
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-! ## Stratified sub-specs for `TriggerPattern` -/
 
@@ -104,14 +104,14 @@ deriving DecidableEq, Repr, Inhabited, BEq
 inductive TurnOwnerSpec where
   | player (who : PlayerFilter)
   | controllerOf (obj : ObjectExpr)
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-- Endpoint zone constraint for `TriggerPattern.zoneChange`. -/
 inductive ZoneEndpointSpec where
   | any
   | inZones (zones : ZoneSetSpec)
   | notIn (zone : ZoneKind)
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 namespace ZoneEndpointSpec
 
@@ -157,7 +157,7 @@ inductive AttackTargetFilter where
   | any
   | player (who : PlayerFilter)
   | playerOrPlaneswalker (who : PlayerFilter)
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-- Player action watched by `TriggerPattern.playerAction`. -/
 inductive PlayerActionTrigger where
@@ -169,7 +169,7 @@ inductive PlayerActionTrigger where
   | manaAdded
   | losesGame
   | faceDilemma
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Activated-ability category watched by `TriggerPattern.activateAbility`. -/
 inductive ActivatedTriggerKind where
@@ -180,20 +180,20 @@ inductive ActivatedTriggerKind where
   /-- CR 106.12 / 605.1b: activating a mana ability that includes `{T}` in its cost,
   optionally filtering to a specific produced mana type (e.g. `{C}` on Forsaken Monument). -/
   | tappedForMana (manaType? : Option ManaType := none)
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Stack source category watched by `TriggerPattern.becomesTarget`. -/
 inductive TargetingSourceKind where
   | spellOrAbility
   | spell
   | ability
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Target subject watched by `TriggerPattern.becomesTarget`. -/
 inductive TargetSubjectFilter where
   | object (pred : ObjectPred)
   | playerOrPermanent
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-! ## Unified `TriggerPattern` (28 constructors) -/
 
@@ -275,7 +275,7 @@ inductive TriggerPattern where
   /-- Disjunction of trigger patterns (e.g., `"enters or attacks"`, `"enters or dies"`).
   Each disjunct consults `pre` or `post` according to its own `usesLookBack`. -/
   | or (left right : TriggerPattern)
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 namespace TriggerPattern
 

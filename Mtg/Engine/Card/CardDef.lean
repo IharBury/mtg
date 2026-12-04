@@ -1,4 +1,4 @@
-import Mtg.Engine.Card.AstTraverse
+import Mtg.Engine.Card.AstFold
 import Mtg.Engine.Card.KeywordExpand
 
 /-!
@@ -19,7 +19,7 @@ namespace Mtg.Engine
 inductive PrintedStat where
   | fixed (n : Int)
   | star (addend : Int := 0)
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 namespace PrintedStat
 
@@ -39,7 +39,7 @@ inductive DeckLimit where
   | unlimited
   /-- `"A deck can have up to N cards named <name>."` -/
   | maxCopies (n : Nat)
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Discriminator for secondary sub-faces stored in `CardDef.subFaces`. -/
 inductive SubFaceKind where
@@ -47,7 +47,7 @@ inductive SubFaceKind where
   | adventure
   /-- CR 723 Preparation card prepare-spell sub-face (`//PREP//`). -/
   | prepare
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Alternative characteristics of a card's secondary sub-face (CR 716 Adventure
 or CR 723 prepare spell), unified with `SpellAbility` and `StaticAbility`. -/
@@ -62,7 +62,7 @@ structure SubFace where
   keywords : Array KeywordAbility := #[]
   spellAbility : Option SpellAbility := none
   staticAbilities : Array StaticAbility := #[]
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Printed (Oracle) characteristics of a card — slim 21-field representation
 (12 CR 201–212 characteristics, `keywords` CR 702, 4 CR 113.3a–d ability
@@ -119,7 +119,7 @@ structure CardDef where
   subFaces : Array SubFace := #[]
   /-- Constructed-play deck-limit override (CR 100.2a). -/
   deckLimitOverride : Option DeckLimit := none
-deriving Repr, Inhabited
+deriving Inhabited
 
 /-- Structural equality on `CardDef` recursing over `otherFace : Option CardDef`. -/
 private partial def beqCardDef (a b : CardDef) : Bool :=
@@ -656,7 +656,7 @@ structure StaticManaSpentInterest where
   anyAmount : Bool := false
   anyColorCount : Bool := false
   riders : Array SpellRiderSpec := #[]
-deriving BEq, Repr, Inhabited
+deriving BEq, Inhabited
 
 namespace StaticManaSpentInterest
 
@@ -700,7 +700,7 @@ structure CardManaSpentInterest where
   /-- Interest from `allActivatedAbilities` and `triggeredAbilities` active in
   each non-battlefield zone (`hand`, `graveyard`, `exile`, `library`, `stack`, etc.). -/
   byNonBfZone : Array (ZoneKind × StaticManaSpentInterest) := #[]
-deriving BEq, Repr, Inhabited
+deriving BEq, Inhabited
 
 def CardManaSpentInterest.forNonBfZone (ci : CardManaSpentInterest) (zk : ZoneKind) :
     StaticManaSpentInterest :=

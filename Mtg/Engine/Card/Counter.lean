@@ -51,7 +51,7 @@ inductive CounterKind where
   | peace
   | promotion
   | vow
-deriving Repr, Inhabited, BEq, DecidableEq
+deriving Inhabited, BEq, DecidableEq
 
 namespace CounterKind
 

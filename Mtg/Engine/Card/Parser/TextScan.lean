@@ -196,7 +196,7 @@ zero repeated lowercasing or `Array Char` allocations. -/
 structure LowerSlice where
   orig : String
   low : String
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 namespace LowerSlice
 

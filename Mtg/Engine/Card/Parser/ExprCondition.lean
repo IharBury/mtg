@@ -19,7 +19,7 @@ inductive ConditionMode where
   | general
   | static
   | instr
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Parameter record for the unified `parseConditionWith` parser, consolidating
 general, static-ability, and discourse-aware instruction condition parsing into

@@ -24,7 +24,7 @@ inductive NounQuantifier where
   | upTo (n : Nat)
   | between (lo hi : Nat)
   | anyNumber
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Result of parsing an Oracle noun phrase into its quantifier, optional
 `"target"` marker, and compositional `ObjectFilter`. -/
@@ -32,7 +32,7 @@ structure ParsedNounPhrase where
   quantifier : NounQuantifier := .singular
   isTarget : Bool := false
   filter : ObjectFilter
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-! ### Lexical Word & Atomic Enum Parsers -/
 
