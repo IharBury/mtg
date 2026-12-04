@@ -1,4 +1,4 @@
-import Mtg.Engine.Game.Layers.Full
+import Mtg.Engine.Game.Layers.Layer7
 import Mtg.Engine.Card.ManaSpec
 
 /-!
@@ -20,10 +20,6 @@ def fullOps : CharacteristicOps :=
     kwOf? := some Game.currentKeywords
     hasKwExtra? := some Game.liveObjectHasExtraKeyword }
 
-/-- Resolve an `ObjectRef` to its `ObjectView`s under full Layers 1–7d. -/
-@[inline] def resolveRefViews (g : Game) (env : EvalEnv) (ref : ObjectRef) : Array ObjectView :=
-  resolveRefViewsWith fullOps g env ref
-
 /-- Resolve the `ObjectId`s associated with an `ObjectRef`. -/
 @[inline] def resolveRefIds (g : Game) (env : EvalEnv) (ref : ObjectRef) : Array ObjectId :=
   resolveRefIdsWith fullOps g env ref
@@ -36,11 +32,6 @@ def fullOps : CharacteristicOps :=
 
 @[inline] def viewHasKeyword (st : Game) (v : ObjectView) (kw : KeywordTag) : Bool :=
   viewHasKeywordWith fullOps st v kw
-
-/-- Evaluate a `PlayerMetric` for a single player `p`. -/
-@[inline] def evalPlayerMetricSingle (g : Game) (env : EvalEnv) (m : PlayerMetric) (p : PlayerId) :
-    Int :=
-  evalPlayerMetricSingleWith fullOps g env m p
 
 /-- Evaluate `PlayerPred` on a specific player `p`. -/
 @[inline] def evalPlayerPred (g : Game) (env : EvalEnv) (p : PlayerId) (pred : PlayerPred) : Bool :=
@@ -72,26 +63,9 @@ def fullOps : CharacteristicOps :=
 @[inline] def evalValue (g : Game) (env : EvalEnv) (expr : ValueExpr) : Int :=
   evalValueWith fullOps g env expr
 
-/-- First `ObjectView` matching `expr`, if any. -/
-@[inline] def evalObjectView? (g : Game) (env : EvalEnv) (expr : ObjectExpr) : Option ObjectView :=
-  evalObjectViewWith? fullOps g env expr
-
 /-- First `ObjectId` matching `expr`, if any. -/
 @[inline] def evalObjectId? (g : Game) (env : EvalEnv) (expr : ObjectExpr) : Option ObjectId :=
   evalObjectIdWith? fullOps g env expr
-
-/-- Evaluate a `CastContextPred` against `boardState g env` (CR 400.7d / 707.10). -/
-@[inline] def evalCastPred (g : Game) (env : EvalEnv) (pred : CastContextPred) : Bool :=
-  evalCastPredWith fullOps g env pred
-
-/-- Evaluate an `EventPattern` for players `who` on a specific `targetTurn`. -/
-@[inline] def evalEventPatternOnTurn (g : Game) (env : EvalEnv) (targetTurn : Nat)
-    (who : PlayerFilter) (pat : EventPattern) : Bool :=
-  evalEventPatternOnTurnWith fullOps g env targetTurn who pat
-
-/-- Evaluate an `EventHistoryPred` against `st.events` (`boardState g env`). -/
-@[inline] def evalEventHistory (g : Game) (env : EvalEnv) (hp : EventHistoryPred) : Bool :=
-  evalEventHistoryWith fullOps g env hp
 
 /-- Evaluate a pure `Condition` over `(g, env)` (CR 603.4 / 608.2 / 611). -/
 @[inline] def evalCondition (g : Game) (env : EvalEnv) (cond : Condition) : Bool :=

@@ -14,12 +14,6 @@ namespace Mtg.Engine
 
 namespace TriggeredAbility
 
-/-- English for “divided as you choose among …” (CR 601.2d). -/
-def dividedAmong (maxTargets : Nat) : String :=
-  if maxTargets == 3 then "one, two, or three targets"
-  else if maxTargets == 1 then "one target"
-  else s!"up to {maxTargets} targets"
-
 /-! ### Reusable CR 603.4 / 603.2 `Condition` constructors -/
 
 /-- CR 702.176a: `"this permanent's impending cost was paid and it has a time counter on it"`. -/

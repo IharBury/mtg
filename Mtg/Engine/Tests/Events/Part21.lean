@@ -13,24 +13,23 @@ post-drain priority preservation, `afterWard`, runtime continuation ordering (`b
 `.receivePriority`, mana-ability / `restorePending` leaves, and concede SBA handling -/
 section Phase55Item1EventAlignment
 
-#guard
-  let p0 : PlayerId := ⟨0⟩
-  let p1 : PlayerId := ⟨1⟩
-  let p2 : PlayerId := ⟨2⟩
-  let p3 : PlayerId := ⟨3⟩
-  let g4 :=
-    (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
-      (.addPlayer { id := p3, name := "Jace" })
-  let zeroInstDef : CardDef := {
-    name := "P55i1 ZeroInst"
-    manaCost := ManaCost.zero
-    types := #[.instant]
-    spellAbility := some { effect := Effect.gainLife 1 }
-  }
-  let legBearDef : CardDef := { bear with name := "P55i1 LegBear", supertypes := #[.legendary] }
-  let ridA : ReplacementId := { kind := .replaceDraw, player := some p0 }
-  let ridB : ReplacementId := { kind := .replaceDraw, player := some p1 }
+namespace Part21G1
 
+private def p0 : PlayerId := ⟨0⟩
+
+private def p1 : PlayerId := ⟨1⟩
+
+private def p2 : PlayerId := ⟨2⟩
+
+private def p3 : PlayerId := ⟨3⟩
+
+private def g4 :=
+  (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
+    (.addPlayer { id := p3, name := "Jace" })
+
+private def legBearDef : CardDef := { bear with name := "P55i1 LegBear", supertypes := #[.legendary] }
+
+#guard
   -- 1a(i). Pure post-log work frames alongside `.driver (.receivePriority p2 .full)` / `.driver .finishResolution`,
   --        plus newly opened `.chooseReplacement` pausing cleanly above `.driver (.receivePriority p2 .full)`:
   let logTail1 : WorkStep := .logMessage "tail"
@@ -55,7 +54,6 @@ section Phase55Item1EventAlignment
     gSeqFrcLogRun.pending == .none &&
     gSeqFrcLogRun.priority == p2 &&
     gSeqFrcLogRun.tasks.isEmpty
-
   -- Newly opened `.chooseReplacement` inside `[.driver (.receivePriority p2 .full), .work moveDieWork]`
   -- pauses cleanly on `.chooseReplacement p0` and grants priority to `p2` once resolved:
   let headWolfDef : CardDef := {
@@ -85,7 +83,14 @@ section Phase55Item1EventAlignment
     gRepSeqDone.pending == .none &&
     gRepSeqDone.priority == p2 &&
     gRepSeqDone.tasks.isEmpty
+  mustHold "1a_seqEventHelpers" seqEventHelpersOk &&
+  mustHold "1.replay" (replayOk #[gSeqRecvLogRun]) &&
+  mustHold "1.replay" (replayOk #[gSeqFrcLogRun]) &&
+  mustHold "1a_seqOpenRep" seqOpenRepOk &&
+  mustHold "1.replay" (replayOk #[gRepSeqPaused]) &&
+  mustHold "1.replay" (replayOk #[gRepSeqDone])
 
+#guard
   -- 1a(ii). Proposal reversal via `.resumeProposalCostAfterLeave` unwinds `.proposalScope`
   --         and restores outer `.driver (.receivePriority p3 .full)` vs `[.driver (.receivePriority p2 .full), .driver .finishResolution]`:
   let sorc1Def : CardDef := {
@@ -104,7 +109,6 @@ section Phase55Item1EventAlignment
   let (gRevNoLandP3, _) := gRevCastP3.move tmpForestP3Id .exile none (cause := some testCause)
   let gSeqRevP3Run :=
     ((gRevNoLandP3.change (.pending .none)).pushTask (.work revCostWork)).runUntilIdleOrPrompt 0
-
   let gRevBaseFc :=
     (insertObject (addPermanent (emptyHand g4 p0) forest p0 p0) sorc1Def p0 (.hand p0)).changes #[
       .pushContinuationFrame {},
@@ -125,7 +129,6 @@ section Phase55Item1EventAlignment
     gSeqRevFcRun.proposedSpell.isNone &&
     !gSeqRevFcRun.hasProposalScope &&
     gSeqRevFcRun.priority == p2
-
   -- 1a(iii). `finishAndGrantPriority` post-drain priority preservation:
   -- Draining `.work (.finishPostCast p1 true)` opens `.chooseLegend p0` while queueing `.driver (.receivePriority p1 .afterSba)`;
   -- calling `finishAndGrantPriority p2` afterwards must NOT overwrite `p1` with `p2`!
@@ -139,7 +142,6 @@ section Phase55Item1EventAlignment
   let postDrainPrioOk :=
     (match gPostDrainPrio1.pending with | .chooseLegend q _ _ => q == p0 | _ => false) &&
     gPostDrainPrio1.queuedPriorityRecipient? == some p1
-
   -- 1a(iv). `Decisions.putCardsOnBottom` drains outer `.driver (.receivePriority p3 .full)`
   --         when `mulliganToBottom` is empty:
   let gBot0 :=
@@ -154,7 +156,6 @@ section Phase55Item1EventAlignment
     gBot1.pending == .none &&
     gBot1.priority == p3 &&
     gBot1.tasks.isEmpty
-
   -- 1b(i). `.sbaFixpoint` processes pending player loss and preserves fresh `.chooseLegend` prompt:
   let gLegSba0 :=
     (addPermanent (addPermanent g4 legBearDef p0 p0) legBearDef p0 p0).record
@@ -163,7 +164,23 @@ section Phase55Item1EventAlignment
   let freshLegendPreservedOk :=
     (gLegSbaRun.player p2).leftTheGame &&
     (match gLegSbaRun.pending with | .chooseLegend q nm ids => q == p0 && nm == legBearDef.name && ids.size == 2 | _ => false)
+  mustHold "1a_seqReversalThreading" seqReversalThreadingOk &&
+  mustHold "1.replay" (replayOk #[gSeqRevP3Run]) &&
+  mustHold "1.replay" (replayOk #[gSeqRevFcRun]) &&
+  mustHold "1a_postDrainPrio" postDrainPrioOk &&
+  mustHold "1.replay" (replayOk #[gPostDrainPrio1]) &&
+  mustHold "1a_putBottom" putBottomOk &&
+  mustHold "1.replay" (replayOk #[gBot1]) &&
+  mustHold "1b_freshLegendPreserved" freshLegendPreservedOk &&
+  mustHold "1.replay" (replayOk #[gLegSbaRun])
 
+#guard
+  let zeroInstDef : CardDef := {
+    name := "P55i1 ZeroInst"
+    manaCost := ManaCost.zero
+    types := #[.instant]
+    spellAbility := some { effect := Effect.gainLife 1 }
+  }
   -- 1b(ii). Outer `.driver (.receivePriority p2 .full)` wins after inner `.receivePriority p1`,
   --         and `receivePriority p1` reopens deferred `pendingMayCastFromExile` before granting priority:
   let gRecvOuter0 :=
@@ -187,7 +204,6 @@ section Phase55Item1EventAlignment
     gRecvOuterRun.tasks.isEmpty &&
     gRecvImplicitRun.pending == .resolutionChoice p0 (.castDuringResolution (.exileCasts #[exCardId] 1)) &&
     gRecvImplicitRun.queuedPriorityRecipient? == some p1
-
   -- 1b(iii). Mana-ability `.runModalManaEffect` (opens prompt), `.dealDamageToPlayer`, and `.endProposalAction`:
   let gModalMana0 := addPermanent g4 bear p0 p0
   let modalSrcId := (gModalMana0.permanentsOf p0)[0]!.id
@@ -213,7 +229,17 @@ section Phase55Item1EventAlignment
     gEndPropActRun.pending == .none &&
     gEndPropActRun.tasks.isEmpty &&
     gEndPropActRun.priority == p3
+  mustHold "1b_receivePriorityParity" receivePriorityParityOk &&
+  mustHold "1.replay" (replayOk #[gRecvOuterRun]) &&
+  mustHold "1.replay" (replayOk #[gRecvImplicitRun]) &&
+  mustHold "1b_manaProbes" manaProbesOk &&
+  mustHold "1.replay" (replayOk #[gModalManaRun]) &&
+  mustHold "1.replay" (replayOk #[gPainDmgRun]) &&
+  mustHold "1.replay" (replayOk #[gEndPropActRun])
 
+#guard
+  let ridA : ReplacementId := { kind := .replaceDraw, player := some p0 }
+  let ridB : ReplacementId := { kind := .replaceDraw, player := some p1 }
   -- 1b(iv). `WorkStep.restorePending` library-placement choice runs connive on the interp frame (opens discard prompt):
   let gTrick0 := mustApply (addPermanent (insertObject g4 bear p0 (.library p0)) bear p0 p0) p2 .concede
   let trickBearId := (gTrick0.permanentsOf p0)[0]!.id
@@ -234,7 +260,6 @@ section Phase55Item1EventAlignment
   let trickProbeOk :=
     gTrickRun.pending != .none &&
     gTrickRun.queuedPriorityRecipient? == some p1
-
   -- 1b(v). Concede tail pauses on `.chooseLegend` and grants `savedPriority` once resolved:
   let gConcedeLeg0 := addPermanent (addPermanent g4 legBearDef p0 p0) legBearDef p0 p0
   let gConcedeLegRun := gConcedeLeg0.runConcedeTail { savedPriority := some p1 }
@@ -245,7 +270,6 @@ section Phase55Item1EventAlignment
     gConcedeLegRun.hasControlOwner &&
     gConcedeLegDone.pending == .none &&
     gConcedeLegDone.priority == p1
-
   -- 1b(vi). `finishPostCast` with `grantPriority := false` on `.chooseReplacement` does not queue a priority grant:
   let gRepNonSettle :=
     g4.changes #[
@@ -257,25 +281,15 @@ section Phase55Item1EventAlignment
     gRepNonSettleRun.pending == .chooseReplacement p0 #[ridA, ridB] &&
     !gRepNonSettleRun.hasControlOwner &&
     gRepNonSettleRun.tasks.isEmpty
-
-  mustHold "1a_seqEventHelpers" seqEventHelpersOk &&
-  mustHold "1a_seqOpenRep" seqOpenRepOk &&
-  mustHold "1a_seqReversalThreading" seqReversalThreadingOk &&
-  mustHold "1a_postDrainPrio" postDrainPrioOk &&
-  mustHold "1a_putBottom" putBottomOk &&
-  mustHold "1b_freshLegendPreserved" freshLegendPreservedOk &&
-  mustHold "1b_receivePriorityParity" receivePriorityParityOk &&
-  mustHold "1b_manaProbes" manaProbesOk &&
   mustHold "1b_trickProbe" trickProbeOk &&
+  mustHold "1.replay" (replayOk #[gTrickRun]) &&
   mustHold "1b_concedeLegendStops" concedeLegendStopsOk &&
+  mustHold "1.replay" (replayOk #[gConcedeLegRun]) &&
+  mustHold "1.replay" (replayOk #[gConcedeLegDone]) &&
   mustHold "1b_postCastNonSettle" postCastNonSettleOk &&
-  mustHold "1.replay"
-    (replayOk #[
-      gSeqRecvLogRun, gSeqFrcLogRun, gRepSeqPaused, gRepSeqDone,
-      gSeqRevP3Run, gSeqRevFcRun, gPostDrainPrio1, gBot1,
-      gLegSbaRun, gRecvOuterRun, gRecvImplicitRun,
-      gModalManaRun, gPainDmgRun, gEndPropActRun,
-      gTrickRun, gConcedeLegRun, gConcedeLegDone, gRepNonSettleRun ])
+  mustHold "1.replay" (replayOk #[gRepNonSettleRun])
+
+end Part21G1
 
 end Phase55Item1EventAlignment
 
@@ -286,15 +300,21 @@ ordering, multi-move / SBA / turn `deferPlayFromExileLogs` threading, and `.cont
 reconciliation in `restoreControlUntilSourceLeaves` / `expireWhileSourceEffects` / `expireEffectById` -/
 section Phase55Item2EventAlignment
 
-#guard
-  let p0 : PlayerId := ⟨0⟩
-  let p1 : PlayerId := ⟨1⟩
-  let p2 : PlayerId := ⟨2⟩
-  let p3 : PlayerId := ⟨3⟩
-  let g4 :=
-    (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
-      (.addPlayer { id := p3, name := "Jace" })
+namespace Part21G2
 
+private def p0 : PlayerId := ⟨0⟩
+
+private def p1 : PlayerId := ⟨1⟩
+
+private def p2 : PlayerId := ⟨2⟩
+
+private def p3 : PlayerId := ⟨3⟩
+
+private def g4 :=
+  (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
+    (.addPlayer { id := p3, name := "Jace" })
+
+#guard
   -- 2a(i). Authoritative `pendingPfeCheck` deduplication & reactivation:
   --        (a) Expiring two same-named exiled cards emits two expiry logs and flushes `pendingPfeCheck`,
   --            so a subsequent `flushPendingPfeCheck` adds 0 duplicates and a 3rd same-named card logs cleanly;
@@ -332,7 +352,6 @@ section Phase55Item2EventAlignment
     countBearExpLogs gExGrp2Check == 2 &&
     countBearExpLogs gExGrp4 == 3 &&
     countBearExpLogs gExReact2 == 4
-
   -- 2a(ii). Overlapping `.playFromExile` permissions: expiring one while another remains keeps `emitExId`
   --         playable (0 logs), and while paused on `.chooseReplacement`, `pendingPfeCheck` retains `emitExId`
   --         across `flushPendingPfeCheck (keepStillPlayable := true)` until resumed and no longer playable:
@@ -359,7 +378,6 @@ section Phase55Item2EventAlignment
     gEmitDeferred.pendingPfeCheck.contains emitExId &&
     countBearExpLogs gEmitCleared == 1 &&
     gEmitCleared.pendingPfeCheck.isEmpty
-
   -- 2a(iii). `Concede.stepConcedeTail` emits `.playFromExile` expiry log for SBA-losing player:
   let gConSba0 := insertObject (addPermanent g4 bear p2 p2) bear p0 .exile
   let conSbaSrcId := (gConSba0.permanentsOf p2)[0]!.id
@@ -373,7 +391,15 @@ section Phase55Item2EventAlignment
     (gConSbaDone.player p1).leftTheGame &&
     (gConSbaDone.player p2).leftTheGame &&
     gConSbaDone.log.contains bearExpMsg
+  mustHold "2a_hasPlayFromExileLoggedDedup" hasLoggedDedupOk &&
+  mustHold "2.replay" (replayOk #[gExGrp4]) &&
+  mustHold "2.replay" (replayOk #[gExReact2]) &&
+  mustHold "2a_emitPrePrioPlacement" emitPrePrioOk &&
+  mustHold "2.replay" (replayOk #[gEmitDeferred]) &&
+  mustHold "2a_finishConcedeSbaLoserLog" conSbaLogOk &&
+  mustHold "2.replay" (replayOk #[gConSbaDone])
 
+#guard
   -- 2b(i). `Core.restoreControlUntilSourceLeaves` emits `"returns to <player>'s control"` BEFORE CR 800.4c
   --        exile reconciliation without duplicating return logs:
   let gCtrlOrd0 := addPermanent (addPermanent (addPermanent g4 bear p0 p0) bear p1 p1) bear p2 p2
@@ -394,7 +420,6 @@ section Phase55Item2EventAlignment
   let restoreControlOrderOk :=
     gCtrlOrd2.controlledBy (gCtrlOrd2.object! tgtP1Id) p1 &&
     returnLogCount == 1
-
   -- 2b(ii). `Core.expireEffectById` on a `.control` effect with `reconcileControl := true` reconciles CR 701.54a
   --         `.ringBearer` loss (not only combat removal):
   let gRing0 := addPermanent g4 bear p0 p0
@@ -410,14 +435,12 @@ section Phase55Item2EventAlignment
     (gRing1.player p1).ringBearerId == some ringBearId &&
     gRing2.controlledBy (gRing2.object! ringBearId) p0 &&
     (gRing2.player p1).ringBearerId == none
-
-  mustHold "2a_hasPlayFromExileLoggedDedup" hasLoggedDedupOk &&
-  mustHold "2a_emitPrePrioPlacement" emitPrePrioOk &&
-  mustHold "2a_finishConcedeSbaLoserLog" conSbaLogOk &&
   mustHold "2b_restoreControlReturnLogOrder" restoreControlOrderOk &&
+  mustHold "2.replay" (replayOk #[gCtrlOrd2]) &&
   mustHold "2b_expireEffectByIdControlReconcile" expireControlRingOk &&
-  mustHold "2.replay"
-    (replayOk #[gExGrp4, gExReact2, gEmitDeferred, gConSbaDone, gCtrlOrd2, gRing2])
+  mustHold "2.replay" (replayOk #[gRing2])
+
+end Part21G2
 
 end Phase55Item2EventAlignment
 
@@ -428,11 +451,21 @@ player damage & concrete Layer-6 resolution, Layer-7 `liveObjectHasExtraKeyword`
 MDFC/prepare & `coreSorceryTimingOk`, and copied-spell target LKI -/
 section Phase55Item3EventAlignment
 
-#guard
-  let p0 : PlayerId := ⟨0⟩
-  let p1 : PlayerId := ⟨1⟩
-  let g0 := miniAfterDraw
+namespace Part21G3
 
+private def p0 : PlayerId := ⟨0⟩
+
+private def p1 : PlayerId := ⟨1⟩
+
+private def g0 := miniAfterDraw
+
+-- 3a(ii). `Core.canBlock` CR 702.16f protection & `Damage.replaceDamage` CR 702.16e player protection:
+private def redGoblinDef : CardDef := {
+  creature "P55i3 RedGoblin" { symbols := #[.colored .red] } #[.goblin] 2 2 with
+  types := #[.creature]
+}
+
+#guard
   -- 3a(i). `Core.evalTriggerCond` checks `o.isLkiSnapshot` first & preserves `wasPreparedAtDeparture`,
   --        and `EvalExpr.viewHasDesignation` handles `.lki _ / .prepared`:
   let gPrep0 := addPermanent g0 bear p0 p0
@@ -455,12 +488,6 @@ section Phase55Item3EventAlignment
     gPrepLeft.evalTriggerCond p0 (some { gPrepLive.object! prepId with status := {} }) none isPrepCond &&
     -- `viewHasDesignation` checks `wasPreparedAtDeparture` for `.lki`:
     EvalExpr.evalObjectPred gPrepLeft { controller := p0 } lkiView (.hasDesignation .prepared)
-
-  -- 3a(ii). `Core.canBlock` CR 702.16f protection & `Damage.replaceDamage` CR 702.16e player protection:
-  let redGoblinDef : CardDef := {
-    creature "P55i3 RedGoblin" { symbols := #[.colored .red] } #[.goblin] 2 2 with
-    types := #[.creature]
-  }
   let protRedBearDef : CardDef := {
     bear with
     name := "P55i3 ProtRedBear"
@@ -480,7 +507,12 @@ section Phase55Item3EventAlignment
   let protBlockAndPlayerDmgOk :=
     !gProt0.canBlock blkRed atkProt &&
     (gPlayerProtDmg.player p0).life == (gPlayerProt0.player p0).life
+  mustHold "3a_evalTriggerCondAndViewHasDesignation" evalTrigAndDesigOk &&
+  mustHold "3.replay" (replayOk #[gPrepLeft]) &&
+  mustHold "3a_protBlockAndPlayerDmg" protBlockAndPlayerDmgOk &&
+  mustHold "3.replay" (replayOk #[gPlayerProtDmg])
 
+#guard
   -- 3a(iii). Concrete Layer-6 `.protection .chosenCardType` & `.protection (.color .chosenOnSource)`:
   --          `em1` (instant) stripped by Layer-6 ability removal, then `em2` (sorcery) grants
   --          `.protection .chosenCardType` -> permanent has protection from sorcery ONLY (not leaked instant)!
@@ -524,7 +556,6 @@ section Phase55Item3EventAlignment
     gL6ProtSorc.protectedFrom (gL6ProtSorc.object! targetBearId) sorcObj &&
     gL6Col1.protectedFrom (gL6Col1.object! colBear.id) (gL6Col1.permanentsOf p1)[0]! &&
     grantProtChosenTypeDef.hasProtectionFromChosenCardType
-
   -- 3a(iv). Layer-7 `liveObjectHasExtraKeyword` parity for `.hasKeyword (.param .equip)`:
   let grantEquipAndBuffDef : CardDef := {
     name := "P55i3 EquipL6L7"
@@ -542,7 +573,6 @@ section Phase55Item3EventAlignment
   let gL7Kw0 := addPermanent (addPermanent g0 artCrDef p0 p0) grantEquipAndBuffDef p0 p0
   let artBear := (gL7Kw0.permanentsOf p0)[0]!
   let layer7KwOk := gL7Kw0.power artBear == 4 && gL7Kw0.toughness artBear == 4
-
   -- 3a(v). `.turnHistory (.permanentLeftBattlefield pred)` matches `ZoneEvent.ceasedToExist`:
   let gCease0 := addPermanent g0 bear p1 p1
   let ceaseBearId := (gCease0.permanentsOf p1)[0]!.id
@@ -552,7 +582,13 @@ section Phase55Item3EventAlignment
       (.permanentLeftBattlefield (.hasType .creature)))
   let ceasedToExistLeftBfOk :=
     EvalExpr.evalCondition gCease1 { controller := p0 } leftBfCond
+  mustHold "3a_concreteL6Prot" concreteL6ProtOk &&
+  mustHold "3.replay" (replayOk #[gL6Prot2]) &&
+  mustHold "3a_layer7KwParity" layer7KwOk &&
+  mustHold "3a_ceasedToExistLeftBf" ceasedToExistLeftBfOk &&
+  mustHold "3.replay" (replayOk #[gCease1])
 
+#guard
   -- 3b(i). Layer-5 `.characteristicDefining (.setColors cs)` across all zones & `EvalExpr.spellFaceView` CDAs:
   let blueCdaDef : CardDef := {
     name := "P55i3 BlueCda"
@@ -567,7 +603,6 @@ section Phase55Item3EventAlignment
   let cdaColorOk :=
     (gCdaHand.colors cdaHandObj).contains .blue &&
     (EvalExpr.viewColors gCdaHand (EvalExpr.spellFaceView gCdaHand cdaHandObj blueCdaDef p0 0)).contains .blue
-
   -- 3b(ii). `.otherSpellsManaValueThisTurn` opponent `ownFallback` (`st.controllerOf spell == some p`):
   let mv5Def : CardDef := {
     name := "P55i3 Mv5", manaCost := ManaCost.ofGeneric 5, types := #[.instant],
@@ -582,7 +617,6 @@ section Phase55Item3EventAlignment
     EvalExpr.evalValue gOppMv0 envMv5
       (.playerMetric .otherSpellsManaValueThisTurn (.matching .opponent .any))
   let oppOwnFallbackOk := oppOtherMv == 3
-
   -- 3b(iii). `Costs.actualPrintedManaCost?` matches MDFC `otherFace`:
   let backFaceDef : CardDef := {
     name := "P55i3 MdfcBack"
@@ -602,7 +636,6 @@ section Phase55Item3EventAlignment
   let mdfcObj := (gMdfc0.objects.filter (·.zone == .exile)).back!
   let mdfcPrintedOk :=
     gMdfc0.actualPrintedManaCost? mdfcObj backFaceDef == some backFaceDef.manaCost
-
   -- 3b(iv). Copied stack spell `.targets` / `.targetsOf` LKI via `StackObjectEvent.copied` ancestry:
   let tgtBoltDef : CardDef := {
     name := "P55i3 TgtBolt"
@@ -629,18 +662,13 @@ section Phase55Item3EventAlignment
   let copyTargetsLkiOk :=
     ((EvalExpr.evalObjects gCopyGone { controller := p0, sourceId := some copyId } (.targetsOf .this)).map (·.id?)) ==
       #[some tgtBearId]
-
-  mustHold "3a_evalTriggerCondAndViewHasDesignation" evalTrigAndDesigOk &&
-  mustHold "3a_protBlockAndPlayerDmg" protBlockAndPlayerDmgOk &&
-  mustHold "3a_concreteL6Prot" concreteL6ProtOk &&
-  mustHold "3a_layer7KwParity" layer7KwOk &&
-  mustHold "3a_ceasedToExistLeftBf" ceasedToExistLeftBfOk &&
   mustHold "3b_cdaColorAndSpellFaceView" cdaColorOk &&
   mustHold "3b_oppOwnFallback" oppOwnFallbackOk &&
   mustHold "3b_mdfcActualPrintedManaCost" mdfcPrintedOk &&
   mustHold "3b_copyTargetsLki" copyTargetsLkiOk &&
-  mustHold "3.replay"
-    (replayOk #[gPrepLeft, gPlayerProtDmg, gL6Prot2, gCease1, gCopyGone])
+  mustHold "3.replay" (replayOk #[gCopyGone])
+
+end Part21G3
 
 end Phase55Item3EventAlignment
 

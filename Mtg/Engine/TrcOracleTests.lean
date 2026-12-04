@@ -1,4 +1,5 @@
 import Mtg.Engine.OracleData
+import Mtg.Engine.Tests.RulingLookup
 
 /-!
 # Star Trek Commander (TRC) Oracle rulings table invariants
@@ -15,10 +16,6 @@ and `Mtg.Engine.Tests.StarTrekCommander`.
 namespace Mtg.Engine.TrcRulingTests
 
 open Mtg.Engine
-
-/-- Look up a unique judge ruling by 1-based id in `uniqueOracleRulings`. -/
-def trcRuling (id : Nat) : OracleRuling :=
-  uniqueOracleRulings[id - 1]!
 
 #guard uniqueOracleRulingCount == 1694
 #guard uniqueTrcOracleRulingCount == 467

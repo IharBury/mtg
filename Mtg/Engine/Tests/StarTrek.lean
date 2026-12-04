@@ -2,6 +2,7 @@ import Mtg.Engine.Catalog.Hobbit
 import Mtg.Engine.Catalog.StarTrek
 import Mtg.Engine.Game
 import Mtg.Engine.Tests.Common
+import Mtg.Engine.Tests.StarTrekFixtures
 
 /-!
 # Star Trek (TRK)
@@ -23,47 +24,15 @@ namespace Mtg.Engine.Tests
 open Mtg.Engine
 open Mtg.Engine.Catalog
 
-private def trkMain : Game :=
-  skipTo started .precombatMain 40
-
 /-! ### 1. Station & Spacecraft (CR 702.184 / 722.2) -/
-
-/-- Before reaching 7+ charge counters, *U.S.S. Enterprise-D, Galaxy-Class* is an
-artifact Spacecraft and not a creature. -/
-def trkStationSetup : Game :=
-  let g := addPermanent trkMain ussEnterpriseDGalaxyClass ⟨0⟩ ⟨0⟩
-  let g := addPermanent g (creature "Vulcan Guard" ManaCost.empty #[] 4 4) ⟨0⟩ ⟨0⟩
-  addPermanent g (creature "Andorian Officer" ManaCost.empty #[] 3 3) ⟨0⟩ ⟨0⟩
 
 #guard !trkStationSetup.isCreature (namedPermanent trkStationSetup "U.S.S. Enterprise-D, Galaxy-Class")
 #guard trkStationSetup.isArtifact (namedPermanent trkStationSetup "U.S.S. Enterprise-D, Galaxy-Class")
 #guard !trkStationSetup.hasFlying (namedPermanent trkStationSetup "U.S.S. Enterprise-D, Galaxy-Class")
 
-/-- First Station activation taps the 4/4 Vulcan Guard, puts 4 charge counters on
-Enterprise-D (still noncreature at 4 < 7), and triggers its first-charge-counter
-exile-top-card ability. -/
-def trkAfterStation1 : Game :=
-  let ent := namedPermanent trkStationSetup "U.S.S. Enterprise-D, Galaxy-Class"
-  let guard := namedPermanent trkStationSetup "Vulcan Guard"
-  let g := mustApply trkStationSetup ⟨0⟩ (.activate ent.id 0)
-  let g := if g.pending == .activateManaAbilities ⟨0⟩ then mustApply g ⟨0⟩ .pay else g
-  let g := mustApply g ⟨0⟩ (.choosePermanents #[guard.id])
-  -- Resolve Station ability, then resolve the charge-counter trigger.
-  passBoth (passBoth g)
-
 #guard (namedPermanent trkAfterStation1 "U.S.S. Enterprise-D, Galaxy-Class").status.charge == 4
 #guard (namedPermanent trkAfterStation1 "Vulcan Guard").status.tapped
 #guard !trkAfterStation1.isCreature (namedPermanent trkAfterStation1 "U.S.S. Enterprise-D, Galaxy-Class")
-
-/-- Second Station activation taps the 3/3 Andorian Officer, bringing Enterprise-D
-to 7 charge counters: CR 722.2 makes it a 4/5 artifact creature with flying and vigilance. -/
-def trkAfterStation2 : Game :=
-  let ent := namedPermanent trkAfterStation1 "U.S.S. Enterprise-D, Galaxy-Class"
-  let off := namedPermanent trkAfterStation1 "Andorian Officer"
-  let g := mustApply trkAfterStation1 ⟨0⟩ (.activate ent.id 0)
-  let g := if g.pending == .activateManaAbilities ⟨0⟩ then mustApply g ⟨0⟩ .pay else g
-  let g := mustApply g ⟨0⟩ (.choosePermanents #[off.id])
-  passBoth g
 
 #guard (namedPermanent trkAfterStation2 "U.S.S. Enterprise-D, Galaxy-Class").status.charge == 7
 #guard trkAfterStation2.isCreature (namedPermanent trkAfterStation2 "U.S.S. Enterprise-D, Galaxy-Class")
@@ -73,13 +42,6 @@ def trkAfterStation2 : Game :=
 #guard trkAfterStation2.hasVigilance (namedPermanent trkAfterStation2 "U.S.S. Enterprise-D, Galaxy-Class")
 
 /-! ### 2. Beam me up (CR 702.196a–b), Marooned & Scotty -/
-
-/-- Casting *Federation Resupply* from the graveyard via Beam me up returns the chosen
-creature to its owner's hand and exiles the spell when it leaves the stack. -/
-def trkBeamSetup : Game :=
-  let g := addPermanent trkMain grayOgre ⟨0⟩ ⟨0⟩
-  let g := insertObject g federationResupply ⟨0⟩ (.graveyard ⟨0⟩) none
-  withWhiteMana g ⟨0⟩ 4
 
 def trkBeamResolved : Game :=
   let ogre := namedPermanent trkBeamSetup "Gray Ogre"
@@ -150,25 +112,6 @@ def trkDilemmaResolved : Game :=
 
 #guard GameEvent.dilemmasFaced trkDilemmaResolved.events trkDilemmaResolved.turnNumber ⟨0⟩ == 1
 #guard (trkDilemmaResolved.player ⟨0⟩).hand.size == (trkDilemmaSetup.player ⟨0⟩).hand.size + 1
-
-/-- CR 700.17: Choosing TWO modes for a single spell (*Pinecone Strike* choosing both
-modes) still counts as facing only ONE dilemma. -/
-def trkTwoModeDilemma : Game :=
-  let g := addPermanent trkMain sevenOfNine ⟨0⟩ ⟨0⟩
-  let g := addPermanent g grayOgre ⟨1⟩ ⟨1⟩
-  let g := addPermanent g Catalog.treasureToken ⟨1⟩ ⟨1⟩
-  let g := insertObject g pineconeStrike ⟨0⟩ (.hand ⟨0⟩) none
-  let g := withRedMana g ⟨0⟩ 2
-  let ps := (g.objects.find? (fun o => o.name == "Pinecone Strike")).get!
-  let ogre := namedPermanent g "Gray Ogre"
-  let treas := namedPermanent g "Treasure"
-  let g := mustApply g ⟨0⟩ (.cast ps.id)
-  let g := mustApply g ⟨0⟩ (.chooseMode 0)
-  let g := mustApply g ⟨0⟩ (.chooseMode 1)
-  let g := mustApply g ⟨0⟩ (.target (.permanent ogre.id))
-  let g := mustApply g ⟨0⟩ (.target (.permanent treas.id))
-  let g := mustApply g ⟨0⟩ .pay
-  passBoth (passBoth g)
 
 #guard GameEvent.dilemmasFaced trkTwoModeDilemma.events trkTwoModeDilemma.turnNumber ⟨0⟩ == 1
 
@@ -370,18 +313,8 @@ def trkStrangeNewWorlds : Game :=
 
 /-! ### 8. TRK Static & Replacement Rules -/
 
-/-- *Georgiou, Terran Emperor*: controller does not lose the game at 0 or less life. -/
-def trkGeorgiouSurvives : Game :=
-  let g := addPermanent trkMain georgiouTerranEmperor ⟨0⟩ ⟨0⟩
-  (g.setLifeTotal ⟨0⟩ 0).checkSBA
-
 #guard !trkGeorgiouSurvives.over
 #guard (trkGeorgiouSurvives.player ⟨0⟩).life == 0
-
-/-- *Quark, Humble Proprietor*: controller cannot sacrifice a Treasure token for mana. -/
-def trkQuarkSetup : Game :=
-  let g := addPermanent trkMain quarkHumbleProprietor ⟨0⟩ ⟨0⟩
-  addPermanent g Catalog.treasureToken ⟨0⟩ ⟨0⟩
 
 #guard
   let treas := namedPermanent trkQuarkSetup "Treasure"

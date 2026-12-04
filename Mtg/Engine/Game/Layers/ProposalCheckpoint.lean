@@ -1,4 +1,5 @@
-import Mtg.Engine.Game.State
+import Mtg.Engine.Game.State.Core
+import Mtg.Engine.Game.State.Changes
 
 /-!
 # CR 734.1 Proposal Checkpoints & `EngineChange` Reducers (`Layers.ProposalCheckpoint`)
@@ -6,8 +7,10 @@ import Mtg.Engine.Game.State
 Pre-proposal checkpoint capture/restore (`captureProposalCheckpoint`,
 `remapTaskDepth`, `remapTaskInsertBase`, `restoreProposalCheckpoint`,
 `playersDepartedSinceCheckpoint`), `applyDelayedTriggerEvent`, and
-`applyEngineChange` — depending solely on `Mtg.Engine.Game.State` so this module
-compiles in parallel with `Layers/History` through `Layers/Layer7`.
+`applyEngineChange` — depending solely on `Mtg.Engine.Game.State.Core` and
+`Mtg.Engine.Game.State.Changes` so this module compiles in parallel with
+`Event.{Constructors,Queries}`, `State/*Reducers`, and `Layers/History` through
+`Layers/Layer7`.
 -/
 
 namespace Mtg.Engine
@@ -188,7 +191,7 @@ private def applyStackEntryChange (g : Game) (oid : ObjectId) (sc : StackEntryCh
     { g with stack := g.stack.set! i e' }
   | none => g
 
-private def applyObjectOrStackChange (g : Game) (c : EngineChange) (evIdx? : Option Nat) : Game :=
+@[noinline] private def applyObjectOrStackChange (g : Game) (c : EngineChange) (evIdx? : Option Nat) : Game :=
   match c with
   | .player p pc =>
     if h : p.idx < g.players.size then
@@ -209,7 +212,7 @@ private def applyObjectOrStackChange (g : Game) (c : EngineChange) (evIdx? : Opt
   | .stackEntry oid sc => applyStackEntryChange g oid sc
   | _ => g
 
-private def applyProposalOrScopeChange (g : Game) (c : EngineChange) : Game :=
+@[noinline] private def applyProposalOrScopeChange (g : Game) (c : EngineChange) : Game :=
   match c with
   | .proposedSpell v => { g with proposedSpell := v }
   | .proposal pc =>
@@ -257,7 +260,7 @@ private def applyProposalOrScopeChange (g : Game) (c : EngineChange) : Game :=
         proposalCheckpoints := nextCkpts }
   | _ => g
 
-private def applyTaskOrBatchChange (g : Game) (c : EngineChange) : Game :=
+@[noinline] private def applyTaskOrBatchChange (g : Game) (c : EngineChange) : Game :=
   match c with
   | .pushTask frame =>
     { g with tasks := g.tasks.push frame }
@@ -320,7 +323,7 @@ private def applyTaskOrBatchChange (g : Game) (c : EngineChange) : Game :=
     g.modifyTopFrame (applyContinuationChange · cc)
   | _ => g
 
-private def applyTurnMulliganMiscChange (g : Game) (c : EngineChange) : Game :=
+@[noinline] private def applyTurnPregameChange (g : Game) (c : EngineChange) : Game :=
   match c with
   | .priority v => { g with priority := v }
   | .pendingBlockerAssignments v => { g with pendingBlockerAssignments := v }
@@ -328,8 +331,6 @@ private def applyTurnMulliganMiscChange (g : Game) (c : EngineChange) : Game :=
   | .pending v => { g with pending := v }
   | .nextEffectId v => { g with nextEffectId := v }
   | .pregameRandom v => { g with pregameRandom := v }
-  | .log v => { g with log := v }
-  | .logMsg msg => { g with log := g.log.push msg }
   | .format v => { g with format := v }
   | .brawl v => { g with brawl := v }
   | .consecutivePasses v => { g with consecutivePasses := v }
@@ -340,6 +341,12 @@ private def applyTurnMulliganMiscChange (g : Game) (c : EngineChange) : Game :=
   | .pushWillMulligan p => { g with willMulligan := g.willMulligan.push p }
   | .mulliganToBottom v => { g with mulliganToBottom := v }
   | .blockersQueue v => { g with blockersQueue := v }
+  | _ => g
+
+@[noinline] private def applyQueueLogPfeChange (g : Game) (c : EngineChange) : Game :=
+  match c with
+  | .log v => { g with log := v }
+  | .logMsg msg => { g with log := g.log.push msg }
   | .waitingTriggers v => { g with waitingTriggers := v }
   | .enqueueWaitingTriggers wts =>
     if wts.isEmpty then g else { g with waitingTriggers := g.waitingTriggers ++ wts }
@@ -378,7 +385,13 @@ def applyEngineChange (g : Game) (c : EngineChange) (evIdx? : Option Nat := none
   | .pauseBatch .. | .setPausedBatchCause .. | .clearPausedBatch
   | .pushContinuationFrame .. | .popContinuationFrame | .continuation .. =>
     applyTaskOrBatchChange g c
-  | _ => applyTurnMulliganMiscChange g c
+  | .priority .. | .pendingBlockerAssignments .. | .startingPlayer ..
+  | .pending .. | .nextEffectId .. | .pregameRandom .. | .format ..
+  | .brawl .. | .consecutivePasses .. | .cleanupGivesPriority ..
+  | .awaitingOpeningBegin .. | .mulliganToDeclare .. | .willMulligan ..
+  | .pushWillMulligan .. | .mulliganToBottom .. | .blockersQueue .. =>
+    applyTurnPregameChange g c
+  | _ => applyQueueLogPfeChange g c
 
 
 end Game

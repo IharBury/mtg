@@ -3,9 +3,9 @@ import Mtg.Engine.Catalog
 import Mtg.Engine.Catalog.Hobbit
 import Mtg.Engine.Catalog.HobbitEternal
 import Mtg.Engine.Game
-import Mtg.Engine.Tests.Adventures
 import Mtg.Engine.Tests.Builders
 import Mtg.Engine.Tests.Common
+import Mtg.Engine.Tests.SharedFixtures
 
 /-!
 # Cast triggers, additional costs, and activated keyword grants.

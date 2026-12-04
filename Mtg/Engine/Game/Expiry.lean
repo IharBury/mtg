@@ -1199,33 +1199,6 @@ def expireWhileSourceEffects (g : Game) (srcId : ObjectId)
     controlLogStyle := if suppressReturnLog then .none else .returnsTo
   }
 
-/-- Cease every command-zone object referenced by an active `.gameRule (.commandEmblem id) d`
-matching `pred eid d` (plus transitive child emblems), recording `ceasedToExist` for all
-ending emblems before expiring their leaving effects simultaneously so stacked `.copy`
-effects across sibling emblems collapse into a single copy-end log (CR 114.5 / 611.2a). -/
-def ceaseEndingCommandEmblemsWhere (g : Game) (pred : EffectId → EffectDuration → Bool)
-    (cause : Option EventCause := none) (reconcileControl : Bool := false)
-    (preState? : Option Game := none)
-    (skipLogIds : Array ObjectId := #[]) : Game :=
-  g.expireEffectSet
-    (fun _ eid e =>
-      match e with
-      | .gameRule (.commandEmblem _) d => pred eid d
-      | _ => false)
-    { cause := cause
-      defaultCause := .gameRule .leavingZone
-      preState? := preState?
-      extraSkipIds := skipLogIds
-      computeCoDeparting := true
-      includePhasedOut := false
-      openBatch := false
-      reconcileControl := reconcileControl
-      flushLinkedExile := false
-      controlLogStyle := .none
-      expireCopy := false
-      expireControl := false
-      expireRemaining := false }
-
 /-- Expire a simultaneous group of `.copy` (`preExpire`, run with
 `reconcileControl := false`) and `.control` (`eids`) continuous effects against
 a single outer `pre := preState?.getD g` snapshot, then reconcile CR 506.4

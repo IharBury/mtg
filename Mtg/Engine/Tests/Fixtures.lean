@@ -1,5 +1,9 @@
 import Mtg.Engine.Tests.Common
+import Mtg.Engine.Tests.RulingLookup
 import Mtg.Engine.Tests.SharedFixtures
+import Mtg.Engine.Tests.RealityFractureFixtures
+import Mtg.Engine.Tests.StarTrekFixtures
+import Mtg.Engine.Tests.StarTrekCommanderFixtures
 import Mtg.Engine.Tests.DemoFixtures
 import Mtg.Engine.Tests.Helpers
 import Mtg.Engine.Tests.CardText

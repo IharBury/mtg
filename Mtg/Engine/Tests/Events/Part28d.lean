@@ -20,19 +20,31 @@ open Mtg.Engine.Tests
 section Phase20Regressions
 
 -- Block 1: Koloth, Aura untap self-locking, multiplayer The Black Gate, and indefinite clone ETBs
-#guard
-  let p0 : PlayerId := ⟨0⟩
-  let p1 : PlayerId := ⟨1⟩
-  let p2 : PlayerId := ⟨2⟩
-  let g0 := (emptyHand (emptyHand miniAfterDraw p0) p1).beginStep .precombatMain
-  let g0 := g0.change (.priority p0)
-  let g3 := g0.change (.addPlayer { id := p2, name := "P20 Third" })
-  let tribbleSub : CardSubtype := CardSubtype.ofOracleD "Tribble"
-  let spySub : CardSubtype := CardSubtype.ofOracleD "Spy"
-  let trillSub : CardSubtype := CardSubtype.ofOracleD "Trill"
-  let bear22 : CardDef := creature "P20 Bear" ManaCost.empty #[.bear] 2 2
-  let tribbleDef : CardDef := creature "P20 Tribble" ManaCost.empty #[tribbleSub] 1 1
+namespace Part28dG1
 
+private def p0 : PlayerId := ⟨0⟩
+
+private def p1 : PlayerId := ⟨1⟩
+
+private def p2 : PlayerId := ⟨2⟩
+
+private def g0__s3 := (emptyHand (emptyHand miniAfterDraw p0) p1).beginStep .precombatMain
+
+private def g0 := g0__s3.change (.priority p0)
+
+private def g3 := g0.change (.addPlayer { id := p2, name := "P20 Third" })
+
+private def bear22 : CardDef := creature "P20 Bear" ManaCost.empty #[.bear] 2 2
+
+-- 4. Live indefinite clone ETB cards:
+--    (a) `Catalog.dominionSaboteur`: copies legendary permanent with counters -> non-legendary, keeps counters.
+private def leg44Def : CardDef := {
+  creature "P20 Legend" ManaCost.empty #[.warrior] 4 4 with supertypes := #[.legendary]
+}
+
+#guard
+  let tribbleSub : CardSubtype := CardSubtype.ofOracleD "Tribble"
+  let tribbleDef : CardDef := creature "P20 Tribble" ManaCost.empty #[tribbleSub] 1 1
   -- 1. Live `Catalog.kolothTribbleHunter`:
   --    Tribbles get +1/+0 and are goaded by Koloth's controller; Koloth and non-Tribbles are NOT goaded;
   --    in 3-player combat on p1's turn, p1's Tribble must attack p2 (not stay home, not attack p0).
@@ -65,7 +77,10 @@ section Phase20Regressions
     gKol0.effectiveGoadersOf (gKol0.object! p1TribId) == #[p0] &&
     kolNoAtkErr && kolAtkGoaderErr &&
     (gKolAtkP2.object! p1TribId).status.attackingTarget == some (.player p2)
+  mustHold "p20_koloth" kolothOk &&
+  mustHold "p20.block1.replay" (replayOk #[gKolAtkP2])
 
+#guard
   -- 2. Aura untap self-locking (`Catalog.frozenInIce`, `Catalog.enchantedRiverSGrasp`, `Catalog.infiniteCoursework`):
   --    Enchanted creature is locked / skips untap step; the tapped Aura itself is NOT self-locked and untaps!
   let bearA : CardDef := creature "P20 BearA" ManaCost.empty #[.bear] 2 2
@@ -112,7 +127,12 @@ section Phase20Regressions
     !(gUntapStep.object! frozenId).status.tapped &&
     !(gUntapStep.object! graspId).status.tapped &&
     !(gUntapStep.object! courseId).status.tapped
+  mustHold "p20_auraUntap" auraUntapOk &&
+  mustHold "p20.block1.replay" (replayOk #[gTryUntapBearA]) &&
+  mustHold "p20.block1.replay" (replayOk #[gTryUntapFrozen]) &&
+  mustHold "p20.block1.replay" (replayOk #[gUntapStep])
 
+#guard
   -- 3. Multiplayer `Catalog.theBlackGate`:
   --    Two activations choosing tied players p1 and p2 keep BOTH restricted defenders on `cantBeBlockedByPlayer`,
   --    blocking creatures of both p1 and p2 in `canBlock`.
@@ -149,18 +169,12 @@ section Phase20Regressions
     bgRestricted.contains p2 &&
     !gBgAtkP1.canBlock (gBgAtkP1.object! bgP1BlkId) (gBgAtkP1.object! bgAtkId) &&
     !gBgAtkP2.canBlock (gBgAtkP2.object! bgP2BlkId) (gBgAtkP2.object! bgAtkId)
-
-  -- 4. Live indefinite clone ETB cards:
-  --    (a) `Catalog.dominionSaboteur`: copies legendary permanent with counters -> non-legendary, keeps counters.
-  let leg44Def : CardDef := {
-    creature "P20 Legend" ManaCost.empty #[.warrior] 4 4 with supertypes := #[.legendary]
-  }
-  let gSab0 :=
+  let gSab0__s53 :=
     insertObject (addPermanent g0 leg44Def p0 p0) Catalog.dominionSaboteur p0 (.hand p0)
-  let legId := (gSab0.permanentsOf p0).find? (·.name == "P20 Legend") |>.get!.id
-  let sabHandId := (gSab0.player p0).hand.back!
+  let legId := (gSab0__s53.permanentsOf p0).find? (·.name == "P20 Legend") |>.get!.id
+  let sabHandId := (gSab0__s53.player p0).hand.back!
   let gSab0 :=
-    (gSab0.putCountersCore legId .plusOnePlusOne 2 (cause := some testCause)).putCountersCore
+    (gSab0__s53.putCountersCore legId .plusOnePlusOne 2 (cause := some testCause)).putCountersCore
       legId .charge 1 (cause := some testCause)
   let (gSabPrompt, _) := gSab0.move sabHandId .battlefield (some p0) (cause := some testCause)
   let gSabDone := (mustApply gSabPrompt p0 (.choosePermanents #[legId])).receivePriority p0
@@ -174,7 +188,14 @@ section Phase20Regressions
       c.status.counterCount .plusOnePlusOne == 2 &&
       c.status.counterCount .charge == 1 &&
       gSabDone.power c == 6 && gSabDone.toughness c == 6)
+  mustHold "p20_blackGateMulti" blackGateMultiOk &&
+  mustHold "p20.block1.replay" (replayOk #[gBgAtkP1]) &&
+  mustHold "p20.block1.replay" (replayOk #[gBgAtkP2]) &&
+  mustHold "p20_dominionSaboteur" dominionSaboteurOk &&
+  mustHold "p20.block1.replay" (replayOk #[gSabDone])
 
+#guard
+  let spySub : CardSubtype := CardSubtype.ofOracleD "Spy"
   --    (b) `Catalog.colossalCloneMaster`: copies legendary creature -> non-legendary + land-variety P/T CDA!
   let plainsDef : CardDef := { name := "P20 Plains", types := #[.land], subtypes := #[.plains] }
   let islandDef : CardDef := { name := "P20 Island", types := #[.land], subtypes := #[.island] }
@@ -198,7 +219,6 @@ section Phase20Regressions
       gCcmDone.power c == 2 && gCcmDone.toughness c == 2 &&
       gCcm3Lands.power (gCcm3Lands.object! c.id) == 3 &&
       gCcm3Lands.toughness (gCcm3Lands.object! c.id) == 3)
-
   --    (c) `Catalog.voqTorchbearer`: offers creature cards in ANY graveyard (not battlefield), adds Klingon Spy + menace.
   let gyBeastDef : CardDef := creature "P20 GyBeast" ManaCost.empty #[.beast] 5 5
   let gVoq0 :=
@@ -225,7 +245,13 @@ section Phase20Regressions
       gVoqDone.hasSubtype c .klingon &&
       gVoqDone.hasSubtype c spySub &&
       gVoqDone.hasMenace c)
+  mustHold "p20_colossalClone" colossalCloneOk &&
+  mustHold "p20.block1.replay" (replayOk #[gCcm3Lands]) &&
+  mustHold "p20_voq" voqOk &&
+  mustHold "p20.block1.replay" (replayOk #[gVoqDone])
 
+#guard
+  let trillSub : CardSubtype := CardSubtype.ofOracleD "Trill"
   --    (d) `Catalog.ezriDaxNewlyJoined`: offers ONLY creature cards in YOUR graveyard put there from battlefield this turn;
   --        renames to "Ezri Dax, Newly Joined", adds legendary + Trill in addition to other types.
   let myDiedDef : CardDef := creature "P20 MyDied" ManaCost.empty #[.scout] 3 4
@@ -261,31 +287,31 @@ section Phase20Regressions
       gEzDone.hasSupertype c .legendary &&
       gEzDone.hasSubtype c trillSub &&
       gEzDone.hasSubtype c .scout)
-
-  mustHold "p20_koloth" kolothOk &&
-  mustHold "p20_auraUntap" auraUntapOk &&
-  mustHold "p20_blackGateMulti" blackGateMultiOk &&
-  mustHold "p20_dominionSaboteur" dominionSaboteurOk &&
-  mustHold "p20_colossalClone" colossalCloneOk &&
-  mustHold "p20_voq" voqOk &&
   mustHold "p20_ezri" ezriOk &&
-  mustHold "p20.block1.replay" (replayOk #[
-    gKolAtkP2, gTryUntapBearA, gTryUntapFrozen, gUntapStep,
-    gBgAtkP1, gBgAtkP2, gSabDone, gCcm3Lands, gVoqDone, gEzDone
-  ])
+  mustHold "p20.block1.replay" (replayOk #[gEzDone])
+
+end Part28dG1
 
 -- Block 2: Kira Nerys ETB attacking, Common Goal, Thorin Mountain-king, Quarrel `sequenceAllTargetsIllegal` & cross-slot `legalTargetsForSpec`
+namespace Part28dG2
+
+private def p0 : PlayerId := ⟨0⟩
+
+private def p1 : PlayerId := ⟨1⟩
+
+private def p2 : PlayerId := ⟨2⟩
+
+private def g0__s3 := (emptyHand (emptyHand miniAfterDraw p0) p1).beginStep .precombatMain
+
+private def g0 := g0__s3.change (.priority p0)
+
+private def g3 := g0.change (.addPlayer { id := p2, name := "P20 Third" })
+
+private def bear22 : CardDef := creature "P20 Bear" ManaCost.empty #[.bear] 2 2
+
 #guard
-  let p0 : PlayerId := ⟨0⟩
-  let p1 : PlayerId := ⟨1⟩
-  let p2 : PlayerId := ⟨2⟩
-  let g0 := (emptyHand (emptyHand miniAfterDraw p0) p1).beginStep .precombatMain
-  let g0 := g0.change (.priority p0)
-  let g3 := g0.change (.addPlayer { id := p2, name := "P20 Third" })
-  let bear22 : CardDef := creature "P20 Bear" ManaCost.empty #[.bear] 2 2
   let atkDef : CardDef := creature "P20 Attacker" ManaCost.empty #[.soldier] 2 2
   let enterCreaDef : CardDef := creature "P20 FlashScout" ManaCost.empty #[.scout] 2 2
-
   -- 5. Live `Catalog.kiraNerysFirebrand`:
   --    (a) 2-player token ETB & creature move ETB during combat while controlling an attacker ->
   --        enters tapped and attacking p1 AND emits `CombatEvent.becameAttacking`.
@@ -364,7 +390,13 @@ section Phase20Regressions
     gKira3MoveDone.pending == .none &&
     k3MoveObj?.any (fun o => o.status.tapped && o.status.attackingTarget == some (.player p2)) &&
     move3BecameAtk
+  mustHold "p20_kiraNerys" kiraOk &&
+  mustHold "p20.block2.replay" (replayOk #[gKira2Tok]) &&
+  mustHold "p20.block2.replay" (replayOk #[gKira2Move]) &&
+  mustHold "p20.block2.replay" (replayOk #[gKira3TokDone]) &&
+  mustHold "p20.block2.replay" (replayOk #[gKira3MoveDone])
 
+#guard
   -- 6. Live `Catalog.commonGoal`:
   --    (a) Partial variable-count live cast choosing 1 friendly creature + `.decline` (skipping flat pos 1) + 1 opponent creature -> 3 damage!
   --    (b) Full live cast choosing 2 friendly creatures + 1 opponent creature -> 7 damage!
@@ -392,7 +424,6 @@ section Phase20Regressions
     (gCgOneDone.object! cgOppId).status.damage == 3 &&
     gCgTwoDone.pending == .none &&
     (gCgTwoDone.object! cgOppId).status.damage == 7
-
   -- 7. Live `Catalog.thorinMountainKing`:
   --    (a) Live ETB choosing 1 Equipment (auto-skipping flat pos 1..99) + 1 creature (pos 100):
   --        attaches eq1 to ally and fires reflexive damage trigger dealing 4 damage to opp5!
@@ -439,7 +470,14 @@ section Phase20Regressions
     (gThZeroDone.object! thEq1Id).attachedTo.isNone &&
     (gThZeroDone.object! thEq2Id).attachedTo.isNone &&
     !(gThZeroDone.log.any (fun s => (s.splitOn "all its targets are illegal").length > 1))
+  mustHold "p20_commonGoal" commonGoalOk &&
+  mustHold "p20.block2.replay" (replayOk #[gCgOneDone]) &&
+  mustHold "p20.block2.replay" (replayOk #[gCgTwoDone]) &&
+  mustHold "p20_thorin" thorinOk &&
+  mustHold "p20.block2.replay" (replayOk #[gThOneDone]) &&
+  mustHold "p20.block2.replay" (replayOk #[gThZeroDone])
 
+#guard
   -- 8. Live `Catalog.quarrel` `sequenceAllTargetsIllegal` & cross-slot dependent `legalTargetsForSpec`:
   let gQ0 := addPermanent (addPermanent g0 bear22 p0 p0) bear22 p1 p1
   let qP0BearId := (gQ0.permanentsOf p0).find? (·.name == "P20 Bear") |>.get!.id
@@ -468,15 +506,10 @@ section Phase20Regressions
     depCandsEmpty.isEmpty &&
     depCandsP2.contains (.player p2) &&
     depCandsP2.contains (.permanent depP2BearId)
-
-  mustHold "p20_kiraNerys" kiraOk &&
-  mustHold "p20_commonGoal" commonGoalOk &&
-  mustHold "p20_thorin" thorinOk &&
   mustHold "p20_quarrelAndDep" quarrelAndDepOk &&
-  mustHold "p20.block2.replay" (replayOk #[
-    gKira2Tok, gKira2Move, gKira3TokDone, gKira3MoveDone,
-    gCgOneDone, gCgTwoDone, gThOneDone, gThZeroDone, gQSwap
-  ])
+  mustHold "p20.block2.replay" (replayOk #[gQSwap])
+
+end Part28dG2
 
 end Phase20Regressions
 
@@ -485,13 +518,19 @@ section Phase21Regressions
 
 -- Block 1: Live Hawkeye, Night Nurse, Commander Spock, Rules of Acquisition (Modes 1 & 2),
 -- Jace Multiverse Architect, and Winter Tormented Loner.
-#guard
-  let p0 : PlayerId := ⟨0⟩
-  let p1 : PlayerId := ⟨1⟩
-  let g0 := emptyHand miniAfterDraw p0
-  let bear22 : CardDef := creature "P21 Bear" (ManaCost.ofGeneric 2) #[.bear] 2 2
-  let bearB : CardDef := creature "P21 BearB" (ManaCost.ofGeneric 2) #[.bear] 2 2
+namespace Part28dG3
 
+private def p0 : PlayerId := ⟨0⟩
+
+private def p1 : PlayerId := ⟨1⟩
+
+private def g0 := emptyHand miniAfterDraw p0
+
+private def bear22 : CardDef := creature "P21 Bear" (ManaCost.ofGeneric 2) #[.bear] 2 2
+
+private def bearB : CardDef := creature "P21 BearB" (ManaCost.ofGeneric 2) #[.bear] 2 2
+
+#guard
   -- 1. Live `Catalog.hawkeyeMasterMarksman`:
   --    (a) Declining `{1}` queues NO reflexive trigger.
   --    (b) Paying `{1}` twice queues the CR 603.12 reflexive modal trigger with `maxModes = 2`;
@@ -515,7 +554,6 @@ section Phase21Regressions
     (gHawkDone.player p0).manaPool.red == 0 &&
     gHawkDone.cantBlockUntilEot (gHawkDone.object! hawkOppBearId) &&
     (gHawkDone.player p1).life == (gHawk0.player p1).life - 2
-
   -- 2. Live `Catalog.nightNurseHealerOfHeroes`:
   --    Only permanent cards put into your graveyard from anywhere THIS turn are legal targets
   --    (card discarded/moved from hand this turn is legal; card put into graveyard on a prior turn is rejected).
@@ -540,7 +578,6 @@ section Phase21Regressions
     gNnDone.pending == .none &&
     (gNnDone.player p0).hand.any (fun id => (gNnDone.object! id).name == "P21 BearB") &&
     (gNnDone.player p0).graveyard.any (fun id => (gNnDone.object! id).name == "P21 Bear")
-
   -- 3. Live `Catalog.commanderSpock`:
   --    (a) Nonland revealed (MV 2, 0 lands controlled) stays on top -> final `ifCond` sees it on top -> draws it!
   --    (b) Land revealed and put onto battlefield tapped -> no longer on top -> does NOT draw a card!
@@ -559,7 +596,16 @@ section Phase21Regressions
     gSpLandDone.pending == .none &&
     (gSpLandDone.permanentsOf p0).any (fun o => o.name == forest.name && o.status.tapped) &&
     (gSpLandDone.player p0).hand.size == (gSpLand0.player p0).hand.size
+  mustHold "p21_hawkeye" hawkeyeOk &&
+  mustHold "p21.block1.replay" (replayOk #[gHawkDeclined]) &&
+  mustHold "p21.block1.replay" (replayOk #[gHawkDone]) &&
+  mustHold "p21_nightNurse" nightNurseOk &&
+  mustHold "p21.block1.replay" (replayOk #[gNnDone]) &&
+  mustHold "p21_spock" spockOk &&
+  mustHold "p21.block1.replay" (replayOk #[gSpNonDone]) &&
+  mustHold "p21.block1.replay" (replayOk #[gSpLandDone])
 
+#guard
   -- 4. Live `Catalog.rulesOfAcquisition`:
   --    (a) Mode 1: p0 steals p1's nonland permanent AND p1 (the prior controller) draws 3 cards, p0 draws 0!
   --    (b) Mode 2 (both legal): p1 steals p0's nonland permanent AND p0 draws 3 cards!
@@ -595,7 +641,12 @@ section Phase21Regressions
     gRoaM2Done.controlledBy (gRoaM2Done.object! roaMyBearId) p1 &&
     (gRoaM2Done.player p0).hand.size == roaP0Hand0 + 3 &&
     (gRoaM2Fail.player p0).hand.size == roaP0Hand0
+  mustHold "p21_rulesOfAcq" rulesOfAcqOk &&
+  mustHold "p21.block1.replay" (replayOk #[gRoaM1Done]) &&
+  mustHold "p21.block1.replay" (replayOk #[gRoaM2Done]) &&
+  mustHold "p21.block1.replay" (replayOk #[gRoaM2Fail])
 
+#guard
   -- 5. Live `Catalog.jaceMultiverseArchitect`:
   --    Declining `{2}` stops p1's creatures from attacking Jaces p0 controls ONLY—NOT p0
   --    and NOT a non-Jace planeswalker p0 controls! Also verified for static & one-shot `.cantAttackPlayer ... false`.
@@ -663,7 +714,13 @@ section Phase21Regressions
     gYouOrChandra.creatureCantAttackDest (gYouOrChandra.object! yocLateBearId) p0 false none &&
     !gYouOrChandra.creatureCantAttackDest (gYouOrChandra.object! yocLateBearId) p0 true (some (gYouOrChandra.object! jaceId)) &&
     gYouOrChandra.creatureCantAttackDest (gYouOrChandra.object! yocLateBearId) p0 true (some (gYouOrChandra.object! otherPwId))
+  mustHold "p21_jace" jaceOk &&
+  mustHold "p21.block1.replay" (replayOk #[gJaceDecl]) &&
+  mustHold "p21.block1.replay" (replayOk #[gJaceNpRule]) &&
+  mustHold "p21.block1.replay" (replayOk #[gChandraRule]) &&
+  mustHold "p21.block1.replay" (replayOk #[gYouOrChandra])
 
+#guard
   -- 6. Live `Catalog.winterTormentedLoner`:
   --    Sacrificing a creature on ETB queues a CR 603.12 reflexive trigger onto the stack (leaving
   --    opponent's creature alive during the priority window) before resolving to force opponent sacrifice!
@@ -685,30 +742,28 @@ section Phase21Regressions
     gWinDone.pending == .none &&
     gWinDone.stack.isEmpty &&
     !(gWinDone.permanentsOf p1).any (·.name == "P21 BearB")
-
-  mustHold "p21_hawkeye" hawkeyeOk &&
-  mustHold "p21_nightNurse" nightNurseOk &&
-  mustHold "p21_spock" spockOk &&
-  mustHold "p21_rulesOfAcq" rulesOfAcqOk &&
-  mustHold "p21_jace" jaceOk &&
   mustHold "p21_winter" winterOk &&
-  mustHold "p21.block1.replay" (replayOk #[
-    gHawkDeclined, gHawkDone, gNnDone, gSpNonDone, gSpLandDone,
-    gRoaM1Done, gRoaM2Done, gRoaM2Fail, gJaceDecl, gJaceNpRule, gChandraRule, gYouOrChandra, gWinAfterSac, gWinDone
-  ])
+  mustHold "p21.block1.replay" (replayOk #[gWinAfterSac]) &&
+  mustHold "p21.block1.replay" (replayOk #[gWinDone])
+
+end Part28dG3
 
 -- Block 2: Live Ant-Man's Army, Super Hero Civil War Ch. III, Windcrag Siege stacking,
 -- Extrapolate the Impossible (2p + 3p interactive opponent choice), `Effect.beneficialHint` / Agent
 -- own-creature targeting on 4 live cards, and `isLandwalkUnblockable` via `EvalExpr`.
-#guard
-  let p0 : PlayerId := ⟨0⟩
-  let p1 : PlayerId := ⟨1⟩
-  let p2 : PlayerId := ⟨2⟩
-  let g0 := emptyHand miniAfterDraw p0
-  let g3 := (g0.change (.addPlayer { id := p2, name := "Liliana" }))
-  let bear22 : CardDef := creature "P21 Bear" (ManaCost.ofGeneric 2) #[.bear] 2 2
-  let bearB : CardDef := creature "P21 BearB" (ManaCost.ofGeneric 2) #[.bear] 2 2
+namespace Part28dG4
 
+private def p0 : PlayerId := ⟨0⟩
+
+private def p1 : PlayerId := ⟨1⟩
+
+private def g0 := emptyHand miniAfterDraw p0
+
+private def bear22 : CardDef := creature "P21 Bear" (ManaCost.ofGeneric 2) #[.bear] 2 2
+
+private def bearB : CardDef := creature "P21 BearB" (ManaCost.ofGeneric 2) #[.bear] 2 2
+
+#guard
   -- 7. Live `Catalog.antManSArmy`:
   --    ETB trigger stacks WITHOUT prompting at trigger announcement (CR 603.3c);
   --    mode choice happens ON RESOLUTION (CR 608.2d), creating the chosen Treasure token.
@@ -727,7 +782,6 @@ section Phase21Regressions
     gAntDone.pending == .none &&
     (gAntDone.permanentsOf p0).any (fun o => o.printed.isToken && gAntDone.hasSubtype o .treasure) &&
     !(gAntDone.permanentsOf p0).any (fun o => o.printed.isToken && gAntDone.hasSubtype o .food)
-
   -- 8. Live `Catalog.theSuperHeroCivilWar` Chapter III:
   --    `.distinct` cross-slot constraint rejects targeting the same creature twice and accepts two distinct creatures.
   let gCw0 :=
@@ -753,7 +807,6 @@ section Phase21Regressions
     cwSelfFightRejected &&
     gCwSlot1.pending == .none &&
     gCwSlot1.stack.size == 1
-
   -- 9. Live `Catalog.windcragSiege`:
   --    0 copies -> 1 attack trigger; 1 copy on Mardu -> 2 triggers;
   --    2 copies on Mardu -> 3 triggers (proving additive stacking rather than `.any` cap).
@@ -778,7 +831,16 @@ section Phase21Regressions
     runAttack gWsBase == 1 &&
     runAttack gWsOne == 2 &&
     runAttack gWsTwo == 3
+  mustHold "p21_antMan" antManOk &&
+  mustHold "p21.block2.replay" (replayOk #[gAntDone]) &&
+  mustHold "p21_civilWar" civilWarOk &&
+  mustHold "p21.block2.replay" (replayOk #[gCwSlot1]) &&
+  mustHold "p21_windcrag" windcragOk &&
+  mustHold "p21.block2.replay" (replayOk #[gWsTwo])
 
+#guard
+  let p2 : PlayerId := ⟨2⟩
+  let g3 := (g0.change (.addPlayer { id := p2, name := "Liliana" }))
   -- 10. Live `Catalog.extrapolateTheImpossible`:
   --     (a) 2-player: prompts sole opponent `p1` directly.
   --     (b) 3-player: prompts `p0` to choose an opponent (`#[p1, p2]`), and picking `p2` prompts `p2`!
@@ -814,7 +876,6 @@ section Phase21Regressions
      | _ => false) &&
     ex3P2Ids.size == 2 &&
     (gEx3Done.player p0).hand.any (fun id => (gEx3Done.object! id).name == crawWurm.name)
-
   -- 11. Live `Effect.beneficialHint` & `Agent.choose` own-creature targeting on live
   --     `academicAscent`, `rampartHunter`, `tethermagesAdvantage`, and `smaugsFury`.
   let gAgentBoard := addPermanent (addPermanent g0 bear22 p0 p0) bearB p1 p1
@@ -844,7 +905,12 @@ section Phase21Regressions
     agentTargetsOwn Catalog.tethermagesAdvantage #[{ mana := .colored .green }] &&
     agentTargetsOwn Catalog.smaugsFury #[{ mana := .colored .red }, { mana := .colorless }] &&
     rhPicksOwn
+  mustHold "p21_extrapolate" extrapolateOk &&
+  mustHold "p21.block2.replay" (replayOk #[gEx2Done]) &&
+  mustHold "p21.block2.replay" (replayOk #[gEx3Done]) &&
+  mustHold "p21_beneficialAgent" beneficialAgentOk
 
+#guard
   -- 12. `Game.isLandwalkUnblockable` delegated to `EvalExpr`:
   --     evaluates arbitrary land predicates (nonbasic landwalk & tapped landwalk).
   let nonbasicWalkDef : CardDef := {
@@ -867,16 +933,10 @@ section Phase21Regressions
     gLwNonbasic.isLandwalkUnblockable (gLwNonbasic.object! lwNbId) p1 &&
     !gLwBasic.isLandwalkUnblockable (gLwBasic.object! lwTapId) p1 &&
     gLwTapped.isLandwalkUnblockable (gLwTapped.object! lwTapId) p1
-
-  mustHold "p21_antMan" antManOk &&
-  mustHold "p21_civilWar" civilWarOk &&
-  mustHold "p21_windcrag" windcragOk &&
-  mustHold "p21_extrapolate" extrapolateOk &&
-  mustHold "p21_beneficialAgent" beneficialAgentOk &&
   mustHold "p21_landwalk" landwalkOk &&
-  mustHold "p21.block2.replay" (replayOk #[
-    gAntDone, gCwSlot1, gWsTwo, gEx2Done, gEx3Done, gLwTapped
-  ])
+  mustHold "p21.block2.replay" (replayOk #[gLwTapped])
+
+end Part28dG4
 
 end Phase21Regressions
 
@@ -890,15 +950,19 @@ section Phase22Regressions
 
 -- Block 1 (Tests 1–5): Mister Hyde Mode 2, Sylvia Tilly compound cost, Khan Noonien Singh
 -- non-mana `.unlessPays`, A.I.M. Scientists self-connive LKI, and Cloak & Dagger cross-slot retargeting.
-#guard
-  let p0 : PlayerId := ⟨0⟩
-  let p1 : PlayerId := ⟨1⟩
-  let p2 : PlayerId := ⟨2⟩
-  let g0 := emptyHand (emptyHand miniAfterDraw p0) p1
-  let g3 := g0.change (.addPlayer { id := p2, name := "Liliana" })
-  let bearA : CardDef := creature "P22 BearA" ManaCost.empty #[.bear] 2 2
-  let bearB : CardDef := creature "P22 BearB" ManaCost.empty #[.bear] 2 2
+namespace Part28dG5
 
+private def p0 : PlayerId := ⟨0⟩
+
+private def p1 : PlayerId := ⟨1⟩
+
+private def g0 := emptyHand (emptyHand miniAfterDraw p0) p1
+
+private def bearA : CardDef := creature "P22 BearA" ManaCost.empty #[.bear] 2 2
+
+private def bearB : CardDef := creature "P22 BearB" ManaCost.empty #[.bear] 2 2
+
+#guard
   -- 1. Live `Catalog.misterHydeMonsterWithin` Mode 2:
   --    (a) 1 creature with 1 counter kind -> auto-removes counter and draws a card;
   --    (b) 1 creature with 2 counter kinds (`+1/+1` + `shield`) -> opens `.counterModify`,
@@ -910,7 +974,6 @@ section Phase22Regressions
     let gUpk := gWithLib.beginStep .upkeep
     let gMode := mustApply gUpk p0 (.chooseMode 1)
     mustApply (mustApply gMode p0 .pass) p1 .pass
-
   let gHyde1Base :=
     addPermanent
       (addPermanent g0 Catalog.misterHydeMonsterWithin p0 p0)
@@ -918,7 +981,6 @@ section Phase22Regressions
   let hBear1Id := (gHyde1Base.permanentsOf p0).find? (·.name == "P22 BearA") |>.get!.id
   let gHyde1 := gHyde1Base.recordPutCounters hBear1Id .plusOnePlusOne 1 (byPlayer := some p0) (cause := some testCause)
   let gHyde1Done := runHydeMode2 gHyde1
-
   let gHydeMulti :=
     gHyde1.recordPutCounters hBear1Id .shield 1 (byPlayer := some p0) (cause := some testCause)
   let gHydeMultiPrompt := runHydeMode2 gHydeMulti
@@ -933,7 +995,6 @@ section Phase22Regressions
     | .ok _ => false
   let shieldIdx1 := (hydeMultiKinds.findIdx? (· == .shield)).getD 99
   let gHydeMultiDone := mustApply gHydeMultiPrompt p0 (.chooseMode shieldIdx1)
-
   let gHyde2Base := addPermanent gHydeMulti bearB p0 p0
   let hBear2Id := (gHyde2Base.permanentsOf p0).find? (·.name == "P22 BearB") |>.get!.id
   let gHyde2 := gHyde2Base.recordPutCounters hBear2Id .plusOnePlusOne 1 (byPlayer := some p0) (cause := some testCause)
@@ -950,7 +1011,6 @@ section Phase22Regressions
     | _ => #[]
   let shieldIdx2 := (hyde2Kinds.findIdx? (· == .shield)).getD 99
   let gHyde2Done := mustApply gHyde2PickKind p0 (.chooseMode shieldIdx2)
-
   let hydeOk :=
     gHyde1Done.pending == .none &&
     (gHyde1Done.object! hBear1Id).status.plusOnePlusOne == 0 &&
@@ -972,7 +1032,12 @@ section Phase22Regressions
     (gHyde2Done.object! hBear1Id).status.plusOnePlusOne == 1 &&
     (gHyde2Done.object! hBear2Id).status.plusOnePlusOne == 1 &&
     (gHyde2Done.player p0).hand.size == 1
+  mustHold "p22_hyde" hydeOk &&
+  mustHold "p22.block1.replay" (replayOk #[gHyde1Done]) &&
+  mustHold "p22.block1.replay" (replayOk #[gHydeMultiDone]) &&
+  mustHold "p22.block1.replay" (replayOk #[gHyde2Done])
 
+#guard
   -- 2. Live `Catalog.sylviaTillyJoyOfDiscovery` compound `.optional` (`{1}` + exile card from GY):
   --    (a) With `{1}` in pool and 0 GY cards: `.accept` errors and leaves `{1}` unspent; `.decline` resolves cleanly.
   --    (b) With `{1}` in pool and a GY card: `.accept` pays `{1}` and opens non-declinable `.chooseObjects`
@@ -989,7 +1054,6 @@ section Phase22Regressions
     | .error _ => true
     | .ok _ => false
   let gSylEmptyDeclined := mustApply gSylEmptyPrompt p0 .decline
-
   let gSylWithGy := insertObject gSylBase forest p0 (.graveyard p0)
   let sylGyId := (gSylWithGy.player p0).graveyard.back!
   let gSylGyPrompt :=
@@ -1020,7 +1084,11 @@ section Phase22Regressions
     gSylExiled.pending == .chooseTargets p0 &&
     gSylDone.pending == .none &&
     (gSylDone.object! sylBearId).status.plusOnePlusOne == 1
+  mustHold "p22_sylvia" sylviaOk &&
+  mustHold "p22.block1.replay" (replayOk #[gSylEmptyDeclined]) &&
+  mustHold "p22.block1.replay" (replayOk #[gSylDone])
 
+#guard
   -- 3. Live `Catalog.khanNoonienSingh` non-mana `.unlessPays` (`.or` sacrifice nonland or discard):
   --    (a) With a nonland permanent and hand card: opens `.chooseObjects` (not `.chooseBool`),
   --        sacrificing nonland prevents 3 life loss, discarding prevents 3 life loss, declining loses 3 life,
@@ -1032,7 +1100,6 @@ section Phase22Regressions
     let (gEnt, _) := gH.putOntoBattlefield kId p0 (cause := some testCause)
     let gTrig := gEnt.receivePriority p0
     mustApply (mustApply gTrig p0 .pass) p1 .pass
-
   let gKhanFullBase := insertObject (addPermanent g0 bearB p1 p1) forest p1 (.hand p1)
   let kBearId := (gKhanFullBase.permanentsOf p1).find? (·.name == "P22 BearB") |>.get!.id
   let kHandId := (gKhanFullBase.player p1).hand.back!
@@ -1044,7 +1111,6 @@ section Phase22Regressions
     match Agent.choose gKhanPrompt p1 with
     | some (.choosePermanents ids) => ids.size == 1 && (ids[0]! == kBearId || ids[0]! == kHandId)
     | _ => false
-
   let gKhanUnpayableBase := addPermanent g0 forest p1 p1
   let gKhanUnpayableDone := triggerKhan gKhanUnpayableBase
   let khanOk :=
@@ -1063,7 +1129,6 @@ section Phase22Regressions
     khanAgentPays &&
     gKhanUnpayableDone.pending == .none &&
     (gKhanUnpayableDone.player p1).life == 17
-
   -- 4. Live `Catalog.aIMScientists` self-connive LKI (CR 701.50a):
   --    `p0` enters `aIMScientists` (ETB trigger controlled by `p0`), `p1` gains control of it,
   --    then it dies before resolution -> `p1` (the LKI controller, not `p0`) draws 1 and discards 1.
@@ -1085,7 +1150,17 @@ section Phase22Regressions
     (match gConnRes.pending with
      | .resolutionChoice q (.chooseObjects { action := .discardChain .., .. }) => q == p1
      | _ => false)
+  mustHold "p22_khan" khanOk &&
+  mustHold "p22.block1.replay" (replayOk #[gKhanSac]) &&
+  mustHold "p22.block1.replay" (replayOk #[gKhanDisc]) &&
+  mustHold "p22.block1.replay" (replayOk #[gKhanDecl]) &&
+  mustHold "p22.block1.replay" (replayOk #[gKhanUnpayableDone]) &&
+  mustHold "p22_conniveLki" conniveLkiOk &&
+  mustHold "p22.block1.replay" (replayOk #[gConnRes])
 
+#guard
+  let p2 : PlayerId := ⟨2⟩
+  let g3 := g0.change (.addPlayer { id := p2, name := "Liliana" })
   -- 5. Live `Catalog.cloakAndDaggerEntwined` cross-slot retargeting legality (CR 115.7d / 707.10c):
   --    3-player game: ETB trigger targets `(p1, p1Bear)`.
   --    `validTargetArrayForEntry (allowUnchangedIllegal := true)` rejects `(p2, p1Bear)` and accepts `(p2, p2Bear)`;
@@ -1134,25 +1209,68 @@ section Phase22Regressions
     gCdRetUpdated.stack[0]!.targets == #[Target.player p2, Target.permanent cdP2BearId] &&
     gCdOfferUpdated.pending == .none &&
     gCdOfferUpdated.stack[0]!.targets == #[Target.player p2, Target.permanent cdP2BearId]
-
-  mustHold "p22_hyde" hydeOk &&
-  mustHold "p22_sylvia" sylviaOk &&
-  mustHold "p22_khan" khanOk &&
-  mustHold "p22_conniveLki" conniveLkiOk &&
   mustHold "p22_cloakRetarget" cloakRetargetOk &&
-  mustHold "p22.block1.replay" (replayOk #[
-    gHyde1Done, gHydeMultiDone, gHyde2Done, gSylEmptyDeclined, gSylDone,
-    gKhanSac, gKhanDisc, gKhanDecl, gKhanUnpayableDone, gConnRes,
-    gCdRetDeclined, gCdRetUpdated
-  ])
+  mustHold "p22.block1.replay" (replayOk #[gCdRetDeclined]) &&
+  mustHold "p22.block1.replay" (replayOk #[gCdRetUpdated])
+
+end Part28dG5
 
 -- Block 2 (Tests 6–10): Forsaken Monument reachability, `ProposalReversal` `linkedObjects` remapping,
 -- Countersculpt interactive behold, non-indestructible `.loseKeywords`, and `orderObjects` `onTop` library owner.
-#guard
-  let p0 : PlayerId := ⟨0⟩
-  let p1 : PlayerId := ⟨1⟩
-  let g0 := emptyHand (emptyHand miniAfterDraw p0) p1
+namespace Part28dG6
 
+private def p0 : PlayerId := ⟨0⟩
+
+private def p1 : PlayerId := ⟨1⟩
+
+private def g0 := emptyHand (emptyHand miniAfterDraw p0) p1
+
+-- 9. Non-indestructible `.loseKeywords` (`InstallEffect.lean` / `Layer56.lean`):
+--    (a) Losing flying removes flying while preserving vigilance (does not fall back to `.all`).
+--    (b) Losing keyword abilities with expanded triggers/activated abilities or specific ward costs
+--        drops only the removed keywords' derived triggers, activated abilities, and matching ward costs
+--        (preserving unrelated triggers, other ward costs like ward {1}, prowess, and cycling/equip).
+private def angelDef : CardDef := {
+  creature "P22 Angel" ManaCost.empty #[.angel] 3 3 with
+  keywords := #[Keyword.flying, Keyword.vigilance]
+}
+
+private def gKw0 := addPermanent g0 angelDef p0 p0
+
+private def angelId := (gKw0.permanentsOf p0).find? (·.name == "P22 Angel") |>.get!.id
+
+-- (d) Shared-trigger distinct-parameter keywords (`suspend`, `impending`):
+--     - Printed `suspend 3—{U}` + granted `suspend 3—{U}` + granted `suspend 5—{1}{U}` -> 2 keywords, 2 triggers;
+--       losing `suspend 3—{U}` leaves `suspend 5—{1}{U}` and 1 trigger; losing `suspend 5—{1}{U}` leaves 0 triggers.
+--     - Printed `impending 4—{2}` + granted `impending 2—{1}` -> 1 `impendingEndStep`;
+--       losing `impending 2—{1}` keeps `impending 4—{2}` and 1 `impendingEndStep`;
+--       losing `impending 4—{2}` leaves 0 `impendingEndStep`.
+private def susp3 := KeywordAbility.suspend 3 (CostSpec.ofMana (ManaCost.ofColor .blue))
+
+private def susp5 := KeywordAbility.suspend 5 (CostSpec.ofMana (ManaCost.ofGenericAndColor 1 .blue))
+
+private def suspDef : CardDef := {
+  creature "P22 Suspended" ManaCost.empty #[.illusion] 2 2 with
+  keywords := #[susp3]
+}
+
+private def gSusp0 := insertObject g0 suspDef p0 .exile
+
+private def suspId := (gSusp0.zoneObjects .exile).find? (·.name == "P22 Suspended") |>.get!.id
+
+private def gSuspDup :=
+  (gSusp0.createEffect
+    (.layered (.objects #[suspId]) (.abilities { keywords := #[susp3] } .none) .untilEndOfTurn)
+    (cause := some testCause)).createEffect
+    (.layered (.objects #[suspId]) (.abilities { keywords := #[susp5] } .none) .untilEndOfTurn)
+    (cause := some testCause)
+
+private def gSuspLost3 :=
+  gSuspDup.createEffect
+    (.layered (.objects #[suspId]) (.abilities {} (.loseKeywords #[susp3])) .untilEndOfTurn)
+    (cause := some testCause)
+
+#guard
   -- 6. Live `Catalog.forsakenMonument` reachability (`hasUsableNonPlainManaAbility`):
   --    A non-plain `{T}, Pay 1 life: Add {G}` source does NOT falsely gain `{C}` from Forsaken Monument
   --    for a proposed `{C}` spell, whereas `{T}, Pay 1 life: Add {C}` does satisfy it.
@@ -1191,7 +1309,9 @@ section Phase22Regressions
   let forsakenOk :=
     !gFmGreenProp.hasUsableNonPlainManaAbility p0 gFmGreenProp.proposedSpell &&
     gFmColorlessProp.hasUsableNonPlainManaAbility p0 gFmColorlessProp.proposedSpell
+  mustHold "p22_forsaken" forsakenOk
 
+#guard
   -- 7. `ProposalReversal` `GameObject.linkedObjects` & `ObjectChange.{linkedObjects, pushLinkedObject}` remapping:
   --    A reversible mana-ability sacrifice moves `sacBfId -> sacGyId` (`revMap` maps `sacGyId -> sacBfId`);
   --    an irreversible mana-ability action draws a card and records `sacGyId` on `GameObject.linkedObjects`,
@@ -1242,7 +1362,10 @@ section Phase22Regressions
     (gLkRev.object! h1Id).linkedObjects == #[sacBfId] &&
     (gLkRev.object! h2Id).linkedObjects == #[sacBfId] &&
     remappedMat?.any (fun o => o.linkedObjects == #[sacBfId])
+  mustHold "p22_linkedRemap" linkedRemapOk &&
+  mustHold "p22.block2.replay" (replayOk #[gLkRev])
 
+#guard
   -- 8. Live `Catalog.countersculpt` interactive behold (CR 701.4b):
   --    (a) 2 Jace candidates (1 on battlefield + 1 in hand): `.pay` opens `ProposalCostKind.beholdQuality .jace _`,
   --        rejects `.decline`; choosing hand Jace records `.revealed` + `.beheld` and casts Countersculpt;
@@ -1274,7 +1397,6 @@ section Phase22Regressions
     let gCs2 := mustApply gCs1 p0 (.target (.card shockStackId))
     let gCsPaid := mustApply gCs2 p0 .pay
     (gCsPaid, bfJaceId, handJaceId?)
-
   let (gCsTwoPrompt, csBfJaceId, csHandJaceId?) := mkCountersculptReady true
   let csHandJaceId := csHandJaceId?.get!
   let csDeclineErr :=
@@ -1313,18 +1435,14 @@ section Phase22Regressions
     gCsOneAuto.pending == .none &&
     gCsOneAuto.proposedSpell.isNone &&
     gCsOneAuto.stack.any (fun e => (gCsOneAuto.object! e.objectId).name == Catalog.countersculpt.name)
+  mustHold "p22_countersculpt" countersculptOk &&
+  mustHold "p22.block2.replay" (replayOk #[gCsHandChosen]) &&
+  mustHold "p22.block2.replay" (replayOk #[gCsBfChosen]) &&
+  mustHold "p22.block2.replay" (replayOk #[gCsOneAuto]) &&
+  mustHold "p22_loseKeywords" (gKw0.hasKeyword (gKw0.object! angelId) (· == Keyword.flying)) &&
+  mustHold "p22_loseKeywords" (gKw0.hasKeyword (gKw0.object! angelId) (· == Keyword.vigilance))
 
-  -- 9. Non-indestructible `.loseKeywords` (`InstallEffect.lean` / `Layer56.lean`):
-  --    (a) Losing flying removes flying while preserving vigilance (does not fall back to `.all`).
-  --    (b) Losing keyword abilities with expanded triggers/activated abilities or specific ward costs
-  --        drops only the removed keywords' derived triggers, activated abilities, and matching ward costs
-  --        (preserving unrelated triggers, other ward costs like ward {1}, prowess, and cycling/equip).
-  let angelDef : CardDef := {
-    creature "P22 Angel" ManaCost.empty #[.angel] 3 3 with
-    keywords := #[Keyword.flying, Keyword.vigilance]
-  }
-  let gKw0 := addPermanent g0 angelDef p0 p0
-  let angelId := (gKw0.permanentsOf p0).find? (·.name == "P22 Angel") |>.get!.id
+#guard
   let gKwLost := gKw0.applyEffect p0
     (Effect.mkSpell .anyTarget (Instruction.loseKeywords (.target 0) #[Keyword.flying]))
     #[Target.permanent angelId]
@@ -1373,18 +1491,41 @@ section Phase22Regressions
     gRichDupLost.createEffect
       (.layered (.objects #[richId]) (.abilities { keywords := #[Keyword.undying] } .none) .untilEndOfTurn)
       (cause := some testCause)
-  -- (d) Shared-trigger distinct-parameter keywords (`suspend`, `impending`):
-  --     - Printed `suspend 3—{U}` + granted `suspend 3—{U}` + granted `suspend 5—{1}{U}` -> 2 keywords, 2 triggers;
-  --       losing `suspend 3—{U}` leaves `suspend 5—{1}{U}` and 1 trigger; losing `suspend 5—{1}{U}` leaves 0 triggers.
-  --     - Printed `impending 4—{2}` + granted `impending 2—{1}` -> 1 `impendingEndStep`;
-  --       losing `impending 2—{1}` keeps `impending 4—{2}` and 1 `impendingEndStep`;
-  --       losing `impending 4—{2}` leaves 0 `impendingEndStep`.
-  let susp3 := KeywordAbility.suspend 3 (CostSpec.ofMana (ManaCost.ofColor .blue))
-  let susp5 := KeywordAbility.suspend 5 (CostSpec.ofMana (ManaCost.ofGenericAndColor 1 .blue))
-  let suspDef : CardDef := {
-    creature "P22 Suspended" ManaCost.empty #[.illusion] 2 2 with
-    keywords := #[susp3]
-  }
+  mustHold "p22_loseKeywords" (!gKwLost.hasKeyword (gKwLost.object! angelId) (· == Keyword.flying)) &&
+  mustHold "p22_loseKeywords" (gKwLost.hasKeyword (gKwLost.object! angelId) (· == Keyword.vigilance)) &&
+  mustHold "p22.block2.replay" (replayOk #[gKwLost]) &&
+  mustHold "p22_loseKeywords" ((gRich0.triggeredAbilities (gRich0.object! richId)).size == 2) &&
+  mustHold "p22_loseKeywords" ((gRich0.wardCostsOn (gRich0.object! richId)) == #[ward1, ward2]) &&
+  mustHold "p22_loseKeywords" ((gRich0.activatedAbilitiesOf (gRich0.object! richId)).size == 1) &&
+  mustHold "p22_loseKeywords" ((gRich0.prowessTriggers (gRich0.object! richId)).size == 1) &&
+  mustHold "p22_loseKeywords" (!gRichLostExW2.hasKeyword (gRichLostExW2.object! richId) (· == Keyword.exalted)) &&
+  mustHold "p22_loseKeywords" (gRichLostExW2.hasKeyword (gRichLostExW2.object! richId) (· == Keyword.undying)) &&
+  mustHold "p22_loseKeywords" ((gRichLostExW2.triggeredAbilities (gRichLostExW2.object! richId)).size == 1) &&
+  mustHold "p22_loseKeywords" ((gRichLostExW2.wardCostsOn (gRichLostExW2.object! richId)) == #[ward1]) &&
+  mustHold "p22_loseKeywords" ((gRichLostExW2.activatedAbilitiesOf (gRichLostExW2.object! richId)).size == 1) &&
+  mustHold "p22_loseKeywords" ((gRichLostExW2.prowessTriggers (gRichLostExW2.object! richId)).size == 1) &&
+  mustHold "p22_loseKeywords" ((gRichLostCyc.activatedAbilitiesOf (gRichLostCyc.object! richId)).isEmpty) &&
+  mustHold "p22.block2.replay" (replayOk #[gRichLostExW2]) &&
+  mustHold "p22.block2.replay" (replayOk #[gRichLostCyc]) &&
+  mustHold "p22_loseKeywords" ((gRich0.activatedAbilitiesOf (gRich0.object! eqId)).size == 1) &&
+  mustHold "p22_loseKeywords" (gRich0.liveObjectHasExtraKeyword (gRich0.object! eqId) (.param .equip)) &&
+  mustHold "p22_loseKeywords" (!gEqLost.hasKeyword (gEqLost.object! eqId) (· == eqKw)) &&
+  mustHold "p22_loseKeywords" ((gEqLost.activatedAbilitiesOf (gEqLost.object! eqId)).isEmpty) &&
+  mustHold "p22_loseKeywords" (!gEqLost.liveObjectHasExtraKeyword (gEqLost.object! eqId) (.param .equip)) &&
+  mustHold "p22.block2.replay" (replayOk #[gEqLost]) &&
+  mustHold "p22_loseKeywords" (!gRichDupLost.hasKeyword (gRichDupLost.object! richId) (· == Keyword.undying)) &&
+  mustHold "p22_loseKeywords" ((gRichDupLost.triggeredAbilities (gRichDupLost.object! richId)).size == 1) &&
+  mustHold "p22_loseKeywords" ((gRichDupLost.activatedAbilitiesOf (gRichDupLost.object! richId)).isEmpty) &&
+  mustHold "p22_loseKeywords" (!gRichDupLost.hasKeyword (gRichDupLost.object! eqId) (· == eqKw)) &&
+  mustHold "p22_loseKeywords" ((gRichDupLost.activatedAbilitiesOf (gRichDupLost.object! eqId)).isEmpty) &&
+  mustHold "p22_loseKeywords" (gRichDupRegranted.hasKeyword (gRichDupRegranted.object! richId) (· == Keyword.undying)) &&
+  mustHold "p22_loseKeywords" ((gRichDupRegranted.triggeredAbilities (gRichDupRegranted.object! richId)).size == 2) &&
+  mustHold "p22_loseKeywords" ((gSuspDup.currentKeywords (gSuspDup.object! suspId)) == #[susp3, susp5]) &&
+  mustHold "p22_loseKeywords" ((gSuspDup.triggeredAbilities (gSuspDup.object! suspId)).size == 2) &&
+  mustHold "p22_loseKeywords" ((gSuspLost3.currentKeywords (gSuspLost3.object! suspId)) == #[susp5]) &&
+  mustHold "p22_loseKeywords" ((gSuspLost3.triggeredAbilities (gSuspLost3.object! suspId)).size == 1)
+
+#guard
   let imp4 := KeywordAbility.impending 4 (CostSpec.ofGeneric 2)
   let imp2 := KeywordAbility.impending 2 (CostSpec.ofGeneric 1)
   let impDef : CardDef := {
@@ -1392,18 +1533,6 @@ section Phase22Regressions
     types := #[.enchantment, .creature]
     keywords := #[imp4]
   }
-  let gSusp0 := insertObject g0 suspDef p0 .exile
-  let suspId := (gSusp0.zoneObjects .exile).find? (·.name == "P22 Suspended") |>.get!.id
-  let gSuspDup :=
-    (gSusp0.createEffect
-      (.layered (.objects #[suspId]) (.abilities { keywords := #[susp3] } .none) .untilEndOfTurn)
-      (cause := some testCause)).createEffect
-      (.layered (.objects #[suspId]) (.abilities { keywords := #[susp5] } .none) .untilEndOfTurn)
-      (cause := some testCause)
-  let gSuspLost3 :=
-    gSuspDup.createEffect
-      (.layered (.objects #[suspId]) (.abilities {} (.loseKeywords #[susp3])) .untilEndOfTurn)
-      (cause := some testCause)
   let gSuspLostBoth :=
     gSuspLost3.createEffect
       (.layered (.objects #[suspId]) (.abilities {} (.loseKeywords #[susp5])) .untilEndOfTurn)
@@ -1422,47 +1551,16 @@ section Phase22Regressions
     gImpLost2.applyEffect p0
       (Effect.mkSpell .permanent (Instruction.loseKeywords (.target 0) #[imp4]))
       #[Target.permanent impId]
-  let loseKwOk :=
-    gKw0.hasKeyword (gKw0.object! angelId) (· == Keyword.flying) &&
-    gKw0.hasKeyword (gKw0.object! angelId) (· == Keyword.vigilance) &&
-    !gKwLost.hasKeyword (gKwLost.object! angelId) (· == Keyword.flying) &&
-    gKwLost.hasKeyword (gKwLost.object! angelId) (· == Keyword.vigilance) &&
-    (gRich0.triggeredAbilities (gRich0.object! richId)).size == 2 &&
-    (gRich0.wardCostsOn (gRich0.object! richId)) == #[ward1, ward2] &&
-    (gRich0.activatedAbilitiesOf (gRich0.object! richId)).size == 1 &&
-    (gRich0.prowessTriggers (gRich0.object! richId)).size == 1 &&
-    !gRichLostExW2.hasKeyword (gRichLostExW2.object! richId) (· == Keyword.exalted) &&
-    gRichLostExW2.hasKeyword (gRichLostExW2.object! richId) (· == Keyword.undying) &&
-    (gRichLostExW2.triggeredAbilities (gRichLostExW2.object! richId)).size == 1 &&
-    (gRichLostExW2.wardCostsOn (gRichLostExW2.object! richId)) == #[ward1] &&
-    (gRichLostExW2.activatedAbilitiesOf (gRichLostExW2.object! richId)).size == 1 &&
-    (gRichLostExW2.prowessTriggers (gRichLostExW2.object! richId)).size == 1 &&
-    (gRichLostCyc.activatedAbilitiesOf (gRichLostCyc.object! richId)).isEmpty &&
-    (gRich0.activatedAbilitiesOf (gRich0.object! eqId)).size == 1 &&
-    gRich0.liveObjectHasExtraKeyword (gRich0.object! eqId) (.param .equip) &&
-    !gEqLost.hasKeyword (gEqLost.object! eqId) (· == eqKw) &&
-    (gEqLost.activatedAbilitiesOf (gEqLost.object! eqId)).isEmpty &&
-    !gEqLost.liveObjectHasExtraKeyword (gEqLost.object! eqId) (.param .equip) &&
-    !gRichDupLost.hasKeyword (gRichDupLost.object! richId) (· == Keyword.undying) &&
-    (gRichDupLost.triggeredAbilities (gRichDupLost.object! richId)).size == 1 &&
-    (gRichDupLost.activatedAbilitiesOf (gRichDupLost.object! richId)).isEmpty &&
-    !gRichDupLost.hasKeyword (gRichDupLost.object! eqId) (· == eqKw) &&
-    (gRichDupLost.activatedAbilitiesOf (gRichDupLost.object! eqId)).isEmpty &&
-    gRichDupRegranted.hasKeyword (gRichDupRegranted.object! richId) (· == Keyword.undying) &&
-    (gRichDupRegranted.triggeredAbilities (gRichDupRegranted.object! richId)).size == 2 &&
-    (gSuspDup.currentKeywords (gSuspDup.object! suspId)) == #[susp3, susp5] &&
-    (gSuspDup.triggeredAbilities (gSuspDup.object! suspId)).size == 2 &&
-    (gSuspLost3.currentKeywords (gSuspLost3.object! suspId)) == #[susp5] &&
-    (gSuspLost3.triggeredAbilities (gSuspLost3.object! suspId)).size == 1 &&
-    (gSuspLostBoth.currentKeywords (gSuspLostBoth.object! suspId)).isEmpty &&
-    (gSuspLostBoth.triggeredAbilities (gSuspLostBoth.object! suspId)).isEmpty &&
-    (gImpGranted.triggeredAbilities (gImpGranted.object! impId)) == #[TriggeredAbility.impendingEndStep] &&
-    gImpLost2.hasKeyword (gImpLost2.object! impId) (· == imp4) &&
-    !gImpLost2.hasKeyword (gImpLost2.object! impId) (· == imp2) &&
-    (gImpLost2.triggeredAbilities (gImpLost2.object! impId)) == #[TriggeredAbility.impendingEndStep] &&
-    !gImpLostBoth.hasKeyword (gImpLostBoth.object! impId) (· == imp4) &&
-    (gImpLostBoth.triggeredAbilities (gImpLostBoth.object! impId)).isEmpty
+  mustHold "p22_loseKeywords" ((gSuspLostBoth.currentKeywords (gSuspLostBoth.object! suspId)).isEmpty) &&
+  mustHold "p22_loseKeywords" ((gSuspLostBoth.triggeredAbilities (gSuspLostBoth.object! suspId)).isEmpty) &&
+  mustHold "p22_loseKeywords" ((gImpGranted.triggeredAbilities (gImpGranted.object! impId)) == #[TriggeredAbility.impendingEndStep]) &&
+  mustHold "p22_loseKeywords" (gImpLost2.hasKeyword (gImpLost2.object! impId) (· == imp4)) &&
+  mustHold "p22_loseKeywords" (!gImpLost2.hasKeyword (gImpLost2.object! impId) (· == imp2)) &&
+  mustHold "p22_loseKeywords" ((gImpLost2.triggeredAbilities (gImpLost2.object! impId)) == #[TriggeredAbility.impendingEndStep]) &&
+  mustHold "p22_loseKeywords" (!gImpLostBoth.hasKeyword (gImpLostBoth.object! impId) (· == imp4)) &&
+  mustHold "p22_loseKeywords" ((gImpLostBoth.triggeredAbilities (gImpLostBoth.object! impId)).isEmpty)
 
+#guard
   -- 10. `orderObjects` (`onTop := true`) library owner when `chooser != p`:
   --     Inspecting opponent's top 2 cards with `chooser := .you`, `action := .none`, `rest := .topAnyOrder`
   --     targets `.library p1` and reorders `p1`'s library (leaving `p0`'s untouched) on both reorder and decline.
@@ -1498,7 +1596,6 @@ section Phase22Regressions
     p1LibReordered[p1LibReordered.size - 2]! == p1Top &&
     (gOrdDeclined.player p0).library == p0LibBefore &&
     p1LibDeclined == p1LibBefore
-
   -- 11. CR 101.4 / 121.2c / 805.6–7: Multi-player `.drawCards` uses `apnapOrder` (shared-turn team order).
   --     With interleaved 2HG seats `(p0, p2)` active team vs `(p1, p3)` opposing team, targeting `(p1, p2)`
   --     with `gleamingSplendor` draws active teammate `p2` BEFORE opponent `p1`.
@@ -1527,17 +1624,13 @@ section Phase22Regressions
     | .rules (.zone (.moved _ _ (.library _) (.hand pl) (.draw _) ..)) => some pl
     | _ => none
   let apnapDraw2hgOk := drawOrder2hg == #[p2, p1]
-
-  mustHold "p22_forsaken" forsakenOk &&
-  mustHold "p22_linkedRemap" linkedRemapOk &&
-  mustHold "p22_countersculpt" countersculptOk &&
-  mustHold "p22_loseKeywords" loseKwOk &&
   mustHold "p22_orderTopOwner" orderTopOwnerOk &&
+  mustHold "p22.block2.replay" (replayOk #[gOrdReordered]) &&
+  mustHold "p22.block2.replay" (replayOk #[gOrdDeclined]) &&
   mustHold "p22_apnapDraw2hg" apnapDraw2hgOk &&
-  mustHold "p22.block2.replay" (replayOk #[
-    gLkRev, gCsHandChosen, gCsBfChosen, gCsOneAuto, gKwLost,
-    gRichLostExW2, gRichLostCyc, gEqLost, gOrdReordered, gOrdDeclined, g2hgDrawn
-  ])
+  mustHold "p22.block2.replay" (replayOk #[g2hgDrawn])
+
+end Part28dG6
 
 end Phase22Regressions
 

@@ -3,10 +3,10 @@ import Mtg.Engine.Card.Ability
 import Mtg.Engine.Card.Parser.TextScan
 import Mtg.Engine.Card.Parser.Lexer
 import Mtg.Engine.Card.Parser.ExprNounValue
-import Mtg.Engine.Card.Parser.CostKeywordGrammar
+import Mtg.Engine.Card.Parser.KeywordGrammar
 import Mtg.Engine.Card.Parser.DiscourseBind
 import Mtg.Engine.Card.Parser.TokenEmblemGrammar
-import Mtg.Engine.Card.Parser.RefObjGrammar
+import Mtg.Engine.Card.Parser.RefObjCore
 
 /-!
 # Stage-4b-ii Continuous Modification Grammar (CR 611 / 613)

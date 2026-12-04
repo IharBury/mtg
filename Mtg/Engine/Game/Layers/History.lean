@@ -1,4 +1,5 @@
-import Mtg.Engine.Game.State
+import Mtg.Engine.Game.State.Core
+import Mtg.Engine.Game.Event.Queries
 
 /-!
 # Event-Index History, Phasing & Duration Queries (`Game.Layers.History`)

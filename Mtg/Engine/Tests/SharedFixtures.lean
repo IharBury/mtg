@@ -7,8 +7,9 @@ import Mtg.Engine.Tests.Common
 
 Reusable game-state and card-definition fixtures extracted from `#guard`-bearing
 test suites (`Turns`, `Auras`, `Elves`, `Equipment`, `Pathmaker`, `Combat`,
-`Removal`, and `Mulligans`) so those suites and downstream ruling/demo check
-modules elaborate in parallel instead of forming serial fixture chains.
+`Removal`, `Mulligans`, `Adventures`, `Effects`, `AttackTriggers`, and
+`Helpers`) so those suites and downstream ruling/demo check modules elaborate in
+parallel instead of forming serial fixture chains.
 -/
 
 namespace Mtg.Engine.Tests
@@ -193,5 +194,88 @@ def threeDrawnHands : Game :=
 
 /-- Three-player game after opening hands, ready for Chandra's first turn. -/
 def threeStarted : Game := keepOpeningHands threeDrawnHands 16
+
+/-! ### Adventure Fixtures -/
+
+/-- Smaug in hand, an opposing creature, and enough mana for either face. -/
+def smaugSetup : Game :=
+  let g := addPermanent afterDraw grizzlyBears ⟨1⟩ ⟨1⟩
+  withRedMana (addToHand g smaugTheGreatCalamity ⟨0⟩) ⟨0⟩ 7
+
+def proposedSpewFlame : Game :=
+  mustApply smaugSetup ⟨0⟩
+    (.castAdventure (handCardNamed smaugSetup ⟨0⟩ "Smaug, the Great Calamity").id)
+
+def targetedSpewFlame : Game :=
+  mustApply proposedSpewFlame ⟨0⟩
+    (.target (Target.permanent (namedPermanent proposedSpewFlame "Grizzly Bears").id))
+
+def paidSpewFlame : Game := mustApply targetedSpewFlame ⟨0⟩ .pay
+
+def resolvedSpewFlame : Game := passBoth paidSpewFlame
+
+def exiledSmaug (g : Game) : GameObject :=
+  match g.objects.find? (fun o => o.zone == .exile && o.name == "Smaug, the Great Calamity") with
+  | some o => o
+  | none => panic! "expected Smaug, the Great Calamity in exile"
+
+/-! ### Effects Fixtures -/
+
+/-- Recruit draws, then a nonland discard creates a Human Soldier token. -/
+def instructorEntered : Game :=
+  (addToHand started lightningBolt ⟨0⟩).beginRecruit ⟨0⟩
+
+def instructorRecruited : Game :=
+  mustApply instructorEntered ⟨0⟩
+    (.discard (handCardNamed instructorEntered ⟨0⟩ "Lightning Bolt").id)
+
+/-! ### Attack-Trigger Fixtures -/
+
+def galionAndElves : Game :=
+  addPermanent (addPermanent started galionElvenkingsButler ⟨0⟩ ⟨0⟩) llanowarElves ⟨0⟩ ⟨0⟩
+
+def galionAttackDeclared : Game :=
+  let g := passBoth (skipTo galionAndElves .beginningOfCombat 80)
+  mustApply g ⟨0⟩ (.declareAttackers #[(namedPermanent g "Galion, Elvenking's Butler").id])
+
+def galionTargeted : Game :=
+  mustApply galionAttackDeclared ⟨0⟩
+    (.target (Target.permanent (namedPermanent galionAttackDeclared "Llanowar Elves").id))
+
+def galionResolved : Game := passBoth galionTargeted
+
+/-- Counters on the target apply after the new base (CR 613.4c–d). -/
+def galionOnCounteredElves : Game :=
+  let g := galionAndElves
+  let elves := namedPermanent g "Llanowar Elves"
+  let g := g.recordPutCounters elves.id .plusOnePlusOne 1
+  let g := passBoth (skipTo g .beginningOfCombat 80)
+  let g := mustApply g ⟨0⟩
+    (.declareAttackers #[(namedPermanent g "Galion, Elvenking's Butler").id])
+  let g := mustApply g ⟨0⟩
+    (.target (Target.permanent (namedPermanent g "Llanowar Elves").id))
+  passBoth g
+
+/-- Uses Galion's actual P/T at resolution, including pumps (CR 613.4b ruling). -/
+def galionPumpedResolved : Game :=
+  let g := galionAndElves
+  let g := g.applyEffect ⟨0⟩ (Effect.pump 2 2)
+    #[Target.permanent (namedPermanent g "Galion, Elvenking's Butler").id]
+  let g := passBoth (skipTo g .beginningOfCombat 80)
+  let g := mustApply g ⟨0⟩
+    (.declareAttackers #[(namedPermanent g "Galion, Elvenking's Butler").id])
+  let g := mustApply g ⟨0⟩
+    (.target (Target.permanent (namedPermanent g "Llanowar Elves").id))
+  passBoth g
+
+/-- Later changes to Galion do not update the other creature. -/
+def galionPumpedAfterResolve : Game :=
+  galionResolved.applyEffect ⟨0⟩ (Effect.pump 3 0)
+    #[Target.permanent (namedPermanent galionResolved "Galion, Elvenking's Butler").id]
+
+/-! ### Helper Fixtures -/
+
+def withWarg : Game := addPermanent started raveningWarg ⟨0⟩ ⟨0⟩
+def withGollum : Game := addPermanent started gollumSilentSlinker ⟨0⟩ ⟨0⟩
 
 end Mtg.Engine.Tests

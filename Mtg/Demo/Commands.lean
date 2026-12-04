@@ -1,5 +1,4 @@
 import Mtg.Engine.Agent
-import Mtg.Demo.Cli
 
 /-!
 # Mtg.Demo.Commands
@@ -9,10 +8,11 @@ parsing, and one-shot `ManaSolver.planManaPayment` `autopay` execution.
 -/
 
 open Mtg.Engine
-open Mtg.Engine.Catalog
 open Mtg.Engine.Game
-open Mtg.Demo
-open Mtg.Demo.Render
+
+/-- Drop empty tokens from a command line. -/
+def commandTokens (tokens : List String) : List String :=
+  tokens.filter (fun t => !t.isEmpty)
 
 /-- Object ids print as `#12`; accept that form or a bare decimal. -/
 def parseObjectId? (token : String) : Option ObjectId :=

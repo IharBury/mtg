@@ -140,6 +140,8 @@ roots = [
   "Mtg.Engine.Game.Event.Constructors",
   "Mtg.Engine.Game.Event.Queries",
   "Mtg.Engine.Game.Event",
+  "Mtg.Engine.Game.State.Index",
+  "Mtg.Engine.Game.State.Changes",
   "Mtg.Engine.Game.State.Core",
   "Mtg.Engine.Game.State.PermanentReducers",
   "Mtg.Engine.Game.State.PlayerReducers",
@@ -287,11 +289,50 @@ name = "Mtg.Engine.Fixture"
 precompileModules = true
 globs = ["Mtg.Engine.Fixture"]
 
+# Precompiled `-O0` plugin for Catalog-free demo core modules (`Render`,
+# `Commands`, `Shortcuts`) above `Mtg.Engine.Game` and `Mtg.Engine.Agent` so
+# `RenderTests` and `Check0`–`Check9` run them natively.
+[[lean_lib]]
+name = "MtgDemoCore"
+precompileModules = true
+moreLeancArgs = ["-O0"]
+roots = [
+  "Mtg.Demo.Render",
+  "Mtg.Demo.Commands",
+  "Mtg.Demo.Shortcuts",
+]
+
+# Remaining demo modules (`Cli`, `Loop`, `DeckList`, `WelcomeDecks`) import
+# `Catalog` so they stay non-precompiled; explicit disjoint single-module globs
+# prevent Lake's `leanLibs.findSomeRev?` from shadowing `MtgDemoCore`.
 [[lean_lib]]
 name = "MtgDemo"
 moreLeancArgs = ["-O0"]
-roots = ["Mtg.Demo.WelcomeDecks", "Mtg.Demo.DeckList", "Mtg.Demo.Render", "Mtg.Demo.RenderTests"]
-globs = ["Mtg.Demo.*"]
+roots = [
+  "Mtg.Demo.WelcomeDecks",
+  "Mtg.Demo.DeckList",
+  "Mtg.Demo.DeckTests",
+  "Mtg.Demo.RenderTests",
+]
+globs = [
+  "Mtg.Demo",
+  "Mtg.Demo.Check0",
+  "Mtg.Demo.Check1",
+  "Mtg.Demo.Check2",
+  "Mtg.Demo.Check3",
+  "Mtg.Demo.Check4",
+  "Mtg.Demo.Check5",
+  "Mtg.Demo.Check6",
+  "Mtg.Demo.Check7",
+  "Mtg.Demo.Check8",
+  "Mtg.Demo.Check9",
+  "Mtg.Demo.Cli",
+  "Mtg.Demo.DeckList",
+  "Mtg.Demo.DeckTests",
+  "Mtg.Demo.Loop",
+  "Mtg.Demo.RenderTests",
+  "Mtg.Demo.WelcomeDecks",
+]
 
 [[lean_exe]]
 name = "mtg-demo"

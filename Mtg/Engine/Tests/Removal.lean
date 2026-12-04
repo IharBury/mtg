@@ -6,7 +6,6 @@ import Mtg.Engine.Game
 import Mtg.Engine.Tests.Builders
 import Mtg.Engine.Tests.Common
 import Mtg.Engine.Tests.SharedFixtures
-import Mtg.Engine.Tests.Helpers
 
 /-!
 # Unblockable, exile-instead, Ferocious, and draw-and-lose-life.

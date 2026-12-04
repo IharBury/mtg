@@ -149,7 +149,7 @@ This module re-exports the `Mtg.Engine.Game.*` files, one per abstraction:
 - `Pending`: Pending decisions
 - `Player`: Players, actions, and setup (CR 102 / 103)
 - `Event`: Game state changes recorded for the whole game (CR 603.2 / 614.1)
-- `State`: Core game state, `StateIndex`, parallel event reducers (`PermanentReducers`, `PlayerReducers`, `ZoneReducers`), and timestamps
+- `State`: Core game state (`State.Core`), `StateIndex` (`State.Index`), per-entity change helpers (`State.Changes`), parallel event reducers (`PermanentReducers`, `PlayerReducers`, `ZoneReducers`), and timestamps (`State.Queries`)
 - `Layers.Base`: CR 613 Layers 1–4, play permissions, and event-log queries
 - `Layers.EvalExpr`: Unified `CharacteristicOps`-parameterized pure expression evaluator
 - `Layers.Full`: CR 613 Layers 5–7d, combat queries, and single-pass `Game.snapshot`

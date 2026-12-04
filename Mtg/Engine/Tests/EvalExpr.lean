@@ -335,149 +335,159 @@ private def testSwamp : CardDef := {
   subtypes := #[.swamp]
 }
 
-#guard
-  let p0 : PlayerId := ⟨0⟩
-  let p1 : PlayerId := ⟨1⟩
-  let g0 := afterDraw
-  -- Build a rich board: p0 has Elf (2/2), Dragon (5/4 legendary), Relic (noncreature),
-  -- Jace (planeswalker w/ 4 loyalty counters), Mountain, Forest; p1 has Island, Swamp, Grizzly Bears.
-  let g1 := addPermanent g0 elf22 p0 p0
-  let elfId := (lastPermanent g1).id
-  let g2 := addPermanent g1 legendDragon p0 p0
-  let dragonId := (lastPermanent g2).id
-  let g3 := addPermanent g2 testArtifact p0 p0
-  let relicId := (lastPermanent g3).id
-  let g4 := insertObject g3 testPw p0 .battlefield (controller := some p0)
+namespace EvalExprG1
+
+private def p0 : PlayerId := ⟨0⟩
+private def p1 : PlayerId := ⟨1⟩
+
+-- Build a rich board: p0 has Elf (2/2), Dragon (5/4 legendary), Relic (noncreature),
+-- Jace (planeswalker w/ 4 loyalty counters), Mountain, Forest; p1 has Island, Swamp, Grizzly Bears.
+private def g1 : Game := addPermanent afterDraw elf22 p0 p0
+private def elfId : ObjectId := (lastPermanent g1).id
+private def g2 : Game := addPermanent g1 legendDragon p0 p0
+private def dragonId : ObjectId := (lastPermanent g2).id
+private def g3 : Game := addPermanent g2 testArtifact p0 p0
+private def relicId : ObjectId := (lastPermanent g3).id
+private def g4 : Game :=
+  insertObject g3 testPw p0 .battlefield (controller := some p0)
     (status := { counters := #[(.loyalty, 4)], chosenCreatureType := some .elf,
                  chosenColor := some .green, chosenName := some "Test Dragon",
                  chosenOdd := some true })
-  let pwId := (lastPermanent g4).id
-  let g5 := addPermanent g4 mountain p0 p0
-  let g6 := addPermanent g5 forest p0 p0
-  let g7 := addPermanent g6 testIsland p1 p1
-  let g8 := addPermanent g7 testSwamp p1 p1
-  let g9 := addPermanent g8 grizzlyBears p1 p1
-  let oppBearId := (lastPermanent g9).id
-  -- Put a +1/+1 counter on Elf (now 3/3) and tap Relic.
-  let g10 := g9.recordPutCounters elfId .plusOnePlusOne 1 (byPlayer := some p0)
-  let g11 := setTapped g10 relicId true
-  -- Put two cards in p0's graveyard (an instant and an artifact creature) for Delirium tests.
-  let g12 := insertObject g11 lightningBolt p0 (.graveyard p0)
-  let g13 := insertObject g12 { testArtifact with name := "GY Artifact Creature", types := #[.artifact, .creature] } p0 (.graveyard p0)
-  -- Make p0 the monarch and give p0 a commander color identity (B/R) and 2 poison counters.
-  let g14 := g13.becomeMonarch p0 |>.addPlayerCounters p0 .poison 2
-  let g15 := { g14 with
-    players := g14.players.modify 0 fun pl =>
-      { pl with hasCommander := true, commanderColorIdentity := ColorSet.ofList [.black, .red] }
-  }
-  -- Give p0 a Ring-bearer designation on Elf.
-  let g16 := g15.setRingBearer p0 (some elfId)
-  let env : EvalEnv := {
-    controller := p0
-    sourceId := some pwId
-    targetSlots := #[#[.permanent dragonId], #[.player p1]]
-    chosenX := 3
-    stepEnv := #[(⟨0⟩, { objects := #[elfId, dragonId], movedCount := 2, excessDamage := 4, succeeded := true })]
-  }
+private def pwId : ObjectId := (lastPermanent g4).id
+private def g5 : Game := addPermanent g4 mountain p0 p0
+private def g6 : Game := addPermanent g5 forest p0 p0
+private def g7 : Game := addPermanent g6 testIsland p1 p1
+private def g8 : Game := addPermanent g7 testSwamp p1 p1
+private def g9 : Game := addPermanent g8 grizzlyBears p1 p1
+private def oppBearId : ObjectId := (lastPermanent g9).id
+-- Put a +1/+1 counter on Elf (now 3/3) and tap Relic.
+private def g10 : Game := g9.recordPutCounters elfId .plusOnePlusOne 1 (byPlayer := some p0)
+private def g11 : Game := setTapped g10 relicId true
+-- Put two cards in p0's graveyard (an instant and an artifact creature) for Delirium tests.
+private def g12 : Game := insertObject g11 lightningBolt p0 (.graveyard p0)
+private def g13 : Game :=
+  insertObject g12 { testArtifact with name := "GY Artifact Creature", types := #[.artifact, .creature] } p0 (.graveyard p0)
+-- Make p0 the monarch and give p0 a commander color identity (B/R) and 2 poison counters.
+private def g14 : Game := g13.becomeMonarch p0 |>.addPlayerCounters p0 .poison 2
+private def g15 : Game := { g14 with
+  players := g14.players.modify 0 fun pl =>
+    { pl with hasCommander := true, commanderColorIdentity := ColorSet.ofList [.black, .red] }
+}
+-- Give p0 a Ring-bearer designation on Elf.
+private def g16 : Game := g15.setRingBearer p0 (some elfId)
 
-  -- Player queries
-  let playerOk :=
-    EvalExpr.evalPlayer g16 env .you == #[p0] &&
-    EvalExpr.evalPlayer g16 env .activePlayer == #[p0] &&
-    EvalExpr.evalPlayer g16 env .monarch == #[p0] &&
-    EvalExpr.evalPlayer g16 env (.target 1) == #[p1] &&
-    EvalExpr.evalPlayer g16 env (.controllerOf (.target 0)) == #[p0] &&
-    EvalExpr.evalPlayer g16 env (.matching .opponent .any) == #[p1] &&
-    EvalExpr.evalPlayer g16 env (.matching .anyPlayer .isMonarch) == #[p0]
+private def env : EvalEnv := {
+  controller := p0
+  sourceId := some pwId
+  targetSlots := #[#[.permanent dragonId], #[.player p1]]
+  chosenX := 3
+  stepEnv := #[(⟨0⟩, { objects := #[elfId, dragonId], movedCount := 2, excessDamage := 4, succeeded := true })]
+}
 
-  -- Object predicates: Layer 1–7d, CR 208.3 noncreature stat exclusion, chosenOnSource,
-  -- colorless never sharing a color (CR 105.2c), Ring-bearer designation, topOfLibrary order,
-  -- extremum, diff.
+-- Player queries
+#guard
+  EvalExpr.evalPlayer g16 env .you == #[p0] &&
+  EvalExpr.evalPlayer g16 env .activePlayer == #[p0] &&
+  EvalExpr.evalPlayer g16 env .monarch == #[p0] &&
+  EvalExpr.evalPlayer g16 env (.target 1) == #[p1] &&
+  EvalExpr.evalPlayer g16 env (.controllerOf (.target 0)) == #[p0] &&
+  EvalExpr.evalPlayer g16 env (.matching .opponent .any) == #[p1] &&
+  EvalExpr.evalPlayer g16 env (.matching .anyPlayer .isMonarch) == #[p0]
+
+-- Object predicates: Layer 1–7d, CR 208.3 noncreature stat exclusion, chosenOnSource, Ring-bearer.
+#guard
   let relicView := (EvalExpr.resolveObjectView? g16 env relicId).get!
   let elfView := (EvalExpr.resolveObjectView? g16 env elfId).get!
   let dragonView := (EvalExpr.resolveObjectView? g16 env dragonId).get!
   let pwView := (EvalExpr.resolveObjectView? g16 env pwId).get!
+  -- Noncreature without printed P/T fails power comparison (CR 208.3)
+  !EvalExpr.evalObjectPred g16 env relicView (.stat .power .le (.const 2)) &&
+  !EvalExpr.evalObjectPred g16 env relicView (.statParity .power .even) &&
+  -- Elf has 3/3 (2/2 + +1/+1 counter), vigilance, Ring-bearer, chosen subtype/color
+  EvalExpr.evalObjectPred g16 env elfView (.stat .power .eq (.const 3)) &&
+  EvalExpr.evalObjectPred g16 env elfView (.statParity .power .chosenOnSource) &&
+  EvalExpr.evalObjectPred g16 env elfView (.hasKeyword (.simple .vigilance)) &&
+  EvalExpr.evalObjectPred g16 env elfView (.hasDesignation .ringBearer) &&
+  EvalExpr.evalObjectPred g16 env elfView (.hasSubtype .chosenOnSource) &&
+  EvalExpr.evalObjectPred g16 env elfView (.hasColor .chosenOnSource) &&
+  EvalExpr.evalObjectPred g16 env elfView (.counterCount (some .plusOnePlusOne) .ge (.const 1)) &&
+  -- Dragon is legendary, flying, multicolored (2 colors), chosen name, commander identity match (red)
+  EvalExpr.evalObjectPred g16 env dragonView (.colorCount .ge 2) &&
+  EvalExpr.evalObjectPred g16 env dragonView (.hasKeyword (.simple .flying)) &&
+  EvalExpr.evalObjectPred g16 env dragonView (.named .chosenOnSource) &&
+  EvalExpr.evalObjectPred g16 env dragonView (.hasColor .commanderIdentity) &&
+  -- Planeswalker loyalty is counter count on battlefield (CR 209.2 / 306.5b)
+  EvalExpr.evalObjectPred g16 env pwView (.stat .loyalty .eq (.const 4))
+
+-- Colorless never sharing a color (CR 105.2c), tapped, topOfLibrary order, extremum, diff.
+#guard
+  let relicView := (EvalExpr.resolveObjectView? g16 env relicId).get!
+  let elfView := (EvalExpr.resolveObjectView? g16 env elfId).get!
   let oppBearView := (EvalExpr.resolveObjectView? g16 env oppBearId).get!
   let topCardExpected := (g16.player p0).library.back!
-  let predOk :=
-    -- Noncreature without printed P/T fails power comparison (CR 208.3)
-    !EvalExpr.evalObjectPred g16 env relicView (.stat .power .le (.const 2)) &&
-    !EvalExpr.evalObjectPred g16 env relicView (.statParity .power .even) &&
-    -- Elf has 3/3 (2/2 + +1/+1 counter), vigilance, Ring-bearer, chosen subtype/color
-    EvalExpr.evalObjectPred g16 env elfView (.stat .power .eq (.const 3)) &&
-    EvalExpr.evalObjectPred g16 env elfView (.statParity .power .chosenOnSource) &&
-    EvalExpr.evalObjectPred g16 env elfView (.hasKeyword (.simple .vigilance)) &&
-    EvalExpr.evalObjectPred g16 env elfView (.hasDesignation .ringBearer) &&
-    EvalExpr.evalObjectPred g16 env elfView (.hasSubtype .chosenOnSource) &&
-    EvalExpr.evalObjectPred g16 env elfView (.hasColor .chosenOnSource) &&
-    EvalExpr.evalObjectPred g16 env elfView (.counterCount (some .plusOnePlusOne) .ge (.const 1)) &&
-    -- Dragon is legendary, flying, multicolored (2 colors), chosen name, commander identity match (red)
-    EvalExpr.evalObjectPred g16 env dragonView (.colorCount .ge 2) &&
-    EvalExpr.evalObjectPred g16 env dragonView (.hasKeyword (.simple .flying)) &&
-    EvalExpr.evalObjectPred g16 env dragonView (.named .chosenOnSource) &&
-    EvalExpr.evalObjectPred g16 env dragonView (.hasColor .commanderIdentity) &&
-    -- Planeswalker loyalty is counter count on battlefield (CR 209.2 / 306.5b)
-    EvalExpr.evalObjectPred g16 env pwView (.stat .loyalty .eq (.const 4)) &&
-    -- Colorless objects do not share a color (CR 105.2c)
-    !EvalExpr.evalObjectPred g16 env relicView (.shares .color (.inZones .battlefield (.hasType .artifact))) &&
-    -- Elf and opponent's Bear share green
-    EvalExpr.evalObjectPred g16 env elfView (.shares .color (.inZones .battlefield (.controlledBy .opponent))) &&
-    -- Tapped status
-    EvalExpr.evalObjectPred g16 env relicView (.tapped true) &&
-    !EvalExpr.evalObjectPred g16 env elfView (.tapped true) &&
-    -- topOfLibrary returns top (`library.back!`), not bottom (`library[0]!`)
-    EvalExpr.evalObjectId? g16 env (.topOfLibrary .you (.const 1)) == some topCardExpected &&
-    -- extremum picks Dragon (power 5) as max and Elf (power 3) as min among p0's creatures
-    EvalExpr.evalObjectId? g16 env (.extremum .max .power ObjectExpr.creaturesYouControl) == some dragonId &&
-    EvalExpr.evalObjectId? g16 env (.extremum .min .power ObjectExpr.creaturesYouControl) == some elfId &&
-    -- diff removes Dragon from creaturesYouControl leaving only Elf
-    (EvalExpr.evalObjects g16 env (.diff ObjectExpr.creaturesYouControl (.target 0))).filterMap ObjectView.id? == #[elfId] &&
-    -- Opponent bear is controlled by opponent
-    EvalExpr.evalObjectPred g16 env oppBearView (.controlledBy .opponent)
+  -- Colorless objects do not share a color (CR 105.2c)
+  !EvalExpr.evalObjectPred g16 env relicView (.shares .color (.inZones .battlefield (.hasType .artifact))) &&
+  -- Elf and opponent's Bear share green
+  EvalExpr.evalObjectPred g16 env elfView (.shares .color (.inZones .battlefield (.controlledBy .opponent))) &&
+  -- Tapped status
+  EvalExpr.evalObjectPred g16 env relicView (.tapped true) &&
+  !EvalExpr.evalObjectPred g16 env elfView (.tapped true) &&
+  -- topOfLibrary returns top (`library.back!`), not bottom (`library[0]!`)
+  EvalExpr.evalObjectId? g16 env (.topOfLibrary .you (.const 1)) == some topCardExpected &&
+  -- extremum picks Dragon (power 5) as max and Elf (power 3) as min among p0's creatures
+  EvalExpr.evalObjectId? g16 env (.extremum .max .power ObjectExpr.creaturesYouControl) == some dragonId &&
+  EvalExpr.evalObjectId? g16 env (.extremum .min .power ObjectExpr.creaturesYouControl) == some elfId &&
+  -- diff removes Dragon from creaturesYouControl leaving only Elf
+  (EvalExpr.evalObjects g16 env (.diff ObjectExpr.creaturesYouControl (.target 0))).filterMap ObjectView.id? == #[elfId] &&
+  -- Opponent bear is controlled by opponent
+  EvalExpr.evalObjectPred g16 env oppBearView (.controlledBy .opponent)
 
-  -- ValueExpr queries: aggregates, countDistinct powers, Domain, Delirium, planeswalker types,
-  -- devotion/manaSymbols, player metrics, step metrics, binary arithmetic (incl. divFloor by 0).
-  let valOk :=
-    EvalExpr.evalValue g16 env .chosenX == 3 &&
-    EvalExpr.evalValue g16 env (.objectStat .power (.target 0)) == 5 &&
-    EvalExpr.evalValue g16 env (.counterCount (some .loyalty) .this) == 4 &&
-    EvalExpr.evalValue g16 env (.aggregate .count .one ObjectExpr.creaturesYouControl) == 2 &&
-    EvalExpr.evalValue g16 env (.aggregate .sum (.stat .power) ObjectExpr.creaturesYouControl) == 8 &&
-    EvalExpr.evalValue g16 env (.aggregate .max (.stat .power) ObjectExpr.creaturesYouControl) == 5 &&
-    EvalExpr.evalValue g16 env (.aggregate .min (.stat .power) ObjectExpr.creaturesYouControl) == 3 &&
-    EvalExpr.evalValue g16 env (.aggregate .countDistinct (.stat .power) ObjectExpr.creaturesYouControl) == 2 &&
-    EvalExpr.evalValue g16 env (.basicLandTypeCount ObjectExpr.landsYouControl) == 2 &&
-    EvalExpr.evalValue g16 env (.cardTypeCount (.inZones .yourGraveyard .anyObject)) == 3 &&
-    EvalExpr.evalValue g16 env (.subtypeCount .planeswalker (.inZones .battlefield (.controlledBy .you))) == 1 &&
-    EvalExpr.evalValue g16 env (.manaSymbols (some .green) (.inZones .battlefield (.controlledBy .you))) == 2 &&
-    EvalExpr.evalValue g16 env (.manaSymbols (some .blue) (.inZones .battlefield (.controlledBy .you))) == 2 &&
-    EvalExpr.evalValue g16 env (.playerMetric .life .you) == 20 &&
-    EvalExpr.evalValue g16 env (.playerMetric .graveyardSize .you) == 2 &&
-    EvalExpr.evalValue g16 env (.playerMetric .poisonCounters .you) == 2 &&
-    EvalExpr.evalValue g16 env (.playerMetric .opponentsCount .you) == 1 &&
-    EvalExpr.evalValue g16 env (.stepMetric .movedCount ⟨0⟩) == 2 &&
-    EvalExpr.evalValue g16 env (.stepMetric .excessDamage ⟨0⟩) == 4 &&
-    EvalExpr.evalValue g16 env (.binary .divFloor (.const 5) (.const 2)) == 2 &&
-    EvalExpr.evalValue g16 env (.binary .divFloor (.const 5) (.const 0)) == 0
+-- ValueExpr queries: aggregates, countDistinct powers, Domain, Delirium, planeswalker types.
+#guard
+  EvalExpr.evalValue g16 env .chosenX == 3 &&
+  EvalExpr.evalValue g16 env (.objectStat .power (.target 0)) == 5 &&
+  EvalExpr.evalValue g16 env (.counterCount (some .loyalty) .this) == 4 &&
+  EvalExpr.evalValue g16 env (.aggregate .count .one ObjectExpr.creaturesYouControl) == 2 &&
+  EvalExpr.evalValue g16 env (.aggregate .sum (.stat .power) ObjectExpr.creaturesYouControl) == 8 &&
+  EvalExpr.evalValue g16 env (.aggregate .max (.stat .power) ObjectExpr.creaturesYouControl) == 5 &&
+  EvalExpr.evalValue g16 env (.aggregate .min (.stat .power) ObjectExpr.creaturesYouControl) == 3 &&
+  EvalExpr.evalValue g16 env (.aggregate .countDistinct (.stat .power) ObjectExpr.creaturesYouControl) == 2 &&
+  EvalExpr.evalValue g16 env (.basicLandTypeCount ObjectExpr.landsYouControl) == 2 &&
+  EvalExpr.evalValue g16 env (.cardTypeCount (.inZones .yourGraveyard .anyObject)) == 3 &&
+  EvalExpr.evalValue g16 env (.subtypeCount .planeswalker (.inZones .battlefield (.controlledBy .you))) == 1
 
-  -- Condition & DurationExpr & LibraryPosSpec queries
-  let condDurOk :=
-    EvalExpr.evalCondition g16 env .isYourTurn &&
-    !EvalExpr.evalCondition g16 env .isNight &&
-    EvalExpr.evalCondition g16 env (.duringStep .precombatMain) &&
-    EvalExpr.evalCondition g16 env (.duringPhase .precombatMain) &&
-    EvalExpr.evalCondition g16 env (.playerPred .you .isMonarch) &&
-    EvalExpr.evalCondition g16 env (.stepSucceeded ⟨0⟩) &&
-    !EvalExpr.evalCondition g16 env (.turnHistory (.eventOccurredLastTurn .any (.permanentDied (.hasType .creature)))) &&
-    EvalExpr.evalDuration g16 env .untilEndOfTurn == some .untilEndOfTurn &&
-    EvalExpr.evalDuration g16 env (.untilNextTurnOf .you) == some (.untilNextTurnOf p0) &&
-    EvalExpr.evalDuration g16 env (.whileInZone .this .battlefield) == some (.whileSourceOnBattlefield pwId) &&
-    EvalExpr.evalDuration g16 env (.untilLeavesBattlefield (.target 0)) == some (.untilSourceLeaves dragonId) &&
-    EvalExpr.evalDuration g16 env (.whileHasCounter .this .loyalty) == some (.whileSourceHasCounter pwId .loyalty) &&
-    EvalExpr.evalDuration g16 env (.whileInZone (.target 0) .graveyard) == some (.whileInZone dragonId (.graveyard p0)) &&
-    EvalExpr.evalLibraryPos g16 env (.fromTop (.const 3)) == .fromTop 3
+-- ValueExpr queries: devotion/manaSymbols, player metrics, step metrics, binary arithmetic (incl. divFloor by 0).
+#guard
+  EvalExpr.evalValue g16 env (.manaSymbols (some .green) (.inZones .battlefield (.controlledBy .you))) == 2 &&
+  EvalExpr.evalValue g16 env (.manaSymbols (some .blue) (.inZones .battlefield (.controlledBy .you))) == 2 &&
+  EvalExpr.evalValue g16 env (.playerMetric .life .you) == 20 &&
+  EvalExpr.evalValue g16 env (.playerMetric .graveyardSize .you) == 2 &&
+  EvalExpr.evalValue g16 env (.playerMetric .poisonCounters .you) == 2 &&
+  EvalExpr.evalValue g16 env (.playerMetric .opponentsCount .you) == 1 &&
+  EvalExpr.evalValue g16 env (.stepMetric .movedCount ⟨0⟩) == 2 &&
+  EvalExpr.evalValue g16 env (.stepMetric .excessDamage ⟨0⟩) == 4 &&
+  EvalExpr.evalValue g16 env (.binary .divFloor (.const 5) (.const 2)) == 2 &&
+  EvalExpr.evalValue g16 env (.binary .divFloor (.const 5) (.const 0)) == 0
 
-  -- CR 603.10 / CR 608.2h LKI & GameSnapshot evaluation after Elf dies
+-- Condition & DurationExpr & LibraryPosSpec queries
+#guard
+  EvalExpr.evalCondition g16 env .isYourTurn &&
+  !EvalExpr.evalCondition g16 env .isNight &&
+  EvalExpr.evalCondition g16 env (.duringStep .precombatMain) &&
+  EvalExpr.evalCondition g16 env (.duringPhase .precombatMain) &&
+  EvalExpr.evalCondition g16 env (.playerPred .you .isMonarch) &&
+  EvalExpr.evalCondition g16 env (.stepSucceeded ⟨0⟩) &&
+  !EvalExpr.evalCondition g16 env (.turnHistory (.eventOccurredLastTurn .any (.permanentDied (.hasType .creature)))) &&
+  EvalExpr.evalDuration g16 env .untilEndOfTurn == some .untilEndOfTurn &&
+  EvalExpr.evalDuration g16 env (.untilNextTurnOf .you) == some (.untilNextTurnOf p0) &&
+  EvalExpr.evalDuration g16 env (.whileInZone .this .battlefield) == some (.whileSourceOnBattlefield pwId) &&
+  EvalExpr.evalDuration g16 env (.untilLeavesBattlefield (.target 0)) == some (.untilSourceLeaves dragonId) &&
+  EvalExpr.evalDuration g16 env (.whileHasCounter .this .loyalty) == some (.whileSourceHasCounter pwId .loyalty) &&
+  EvalExpr.evalDuration g16 env (.whileInZone (.target 0) .graveyard) == some (.whileInZone dragonId (.graveyard p0)) &&
+  EvalExpr.evalLibraryPos g16 env (.fromTop (.const 3)) == .fromTop 3
+
+-- CR 603.10 / CR 608.2h LKI & GameSnapshot evaluation after Elf dies
+#guard
   let (gAfterDie, _) := g16.move elfId (.graveyard p0) none (verb := some .destroy) (cause := some (.gameRule .leavingZone))
   let envLki : EvalEnv := { env with triggerSubjectId := some elfId }
   let envSnap : EvalEnv := { env with lookBackState? := some g16 }
@@ -494,24 +504,24 @@ private def testSwamp : CardDef := {
   let gWithExile := insertObject (insertObject g16 lightningBolt p0 .exile) grizzlyBears p1 .exile
   let yourExile : ObjectExpr :=
     .inZones { zones := #[.exile], owner := .ofPlayer .you } .anyObject
-  let lkiOk :=
-    -- Elf left the battlefield (CR 400.7), yet LKI preserves its 3 power and +1/+1 counter (CR 608.2h)
-    (gAfterDie.findObject? elfId).isNone &&
-    EvalExpr.evalValue gAfterDie envLki (.objectStat .power .triggerSubject) == 3 &&
-    EvalExpr.evalValue gAfterDie envLki (.counterCount (some .plusOnePlusOne) .triggerSubject) == 1 &&
-    EvalExpr.evalPlayer gAfterDie envLki (.controllerOf .triggerSubject) == #[p0] &&
-    EvalExpr.evalCondition gAfterDie envLki (.turnHistory (.eventOccurredThisTurn .you (.permanentDied (.hasType .creature)))) &&
-    -- Look-back snapshot sees pre-death board count (2 creatures) while post-death board has 1
-    EvalExpr.evalValue gAfterDie env (.aggregate .count .one ObjectExpr.creaturesYouControl) == 1 &&
-    EvalExpr.evalValue gAfterDie envSnap (.aggregate .count .one ObjectExpr.creaturesYouControl) == 2 &&
-    -- While Dragon is still live on the battlefield, read live Layer 1–7d power (5);
-    -- only after Dragon leaves its zone does the explicit LKI snapshot (9) apply (CR 113.7a / 608.2h).
-    EvalExpr.evalValue g16 envExplicitSnap (.objectStat .power .triggerSubject) == 5 &&
-    EvalExpr.evalValue gAfterDragonDies envExplicitSnap (.objectStat .power .triggerSubject) == 9 &&
-    -- Owner-scoped exile sees only p0's exiled card
-    (EvalExpr.evalObjects gWithExile env yourExile).size == 1
+  -- Elf left the battlefield (CR 400.7), yet LKI preserves its 3 power and +1/+1 counter (CR 608.2h)
+  (gAfterDie.findObject? elfId).isNone &&
+  EvalExpr.evalValue gAfterDie envLki (.objectStat .power .triggerSubject) == 3 &&
+  EvalExpr.evalValue gAfterDie envLki (.counterCount (some .plusOnePlusOne) .triggerSubject) == 1 &&
+  EvalExpr.evalPlayer gAfterDie envLki (.controllerOf .triggerSubject) == #[p0] &&
+  EvalExpr.evalCondition gAfterDie envLki (.turnHistory (.eventOccurredThisTurn .you (.permanentDied (.hasType .creature)))) &&
+  -- Look-back snapshot sees pre-death board count (2 creatures) while post-death board has 1
+  EvalExpr.evalValue gAfterDie env (.aggregate .count .one ObjectExpr.creaturesYouControl) == 1 &&
+  EvalExpr.evalValue gAfterDie envSnap (.aggregate .count .one ObjectExpr.creaturesYouControl) == 2 &&
+  -- While Dragon is still live on the battlefield, read live Layer 1–7d power (5);
+  -- only after Dragon leaves its zone does the explicit LKI snapshot (9) apply (CR 113.7a / 608.2h).
+  EvalExpr.evalValue g16 envExplicitSnap (.objectStat .power .triggerSubject) == 5 &&
+  EvalExpr.evalValue gAfterDragonDies envExplicitSnap (.objectStat .power .triggerSubject) == 9 &&
+  -- Owner-scoped exile sees only p0's exiled card
+  (EvalExpr.evalObjects gWithExile env yourExile).size == 1
 
-  -- Generalized `TokenSpec`: dynamic `ValueExpr` P/T & general `ObjectExpr` `copyOf`
+-- Generalized `TokenSpec`: dynamic `ValueExpr` P/T & general `ObjectExpr` `copyOf`
+#guard
   let dynTokenSpec : TokenSpec := .custom {
     name? := some "Pack Avatar"
     types := #[.creature]
@@ -524,19 +534,19 @@ private def testSwamp : CardDef := {
     .copyOf (.extremum .max .power ObjectExpr.creaturesYouControl) #[.removeSupertype .legendary]
   let gDynTok := g16.createKindTokens p0 dynTokenSpec 1
   let dynObj := lastPermanent gDynTok
-  let tokenOk :=
-    -- Context-independent `tokenPrinted?` returns `none` for dynamic `ValueExpr` P/T
-    (Game.tokenPrinted? dynTokenSpec).isNone &&
-    -- `resolveTokenPrinted?` & `createKindTokens` evaluate dynamic P/T = 2/2 (p0 controls 2 creatures)
-    (g16.resolveTokenPrinted? dynTokenSpec (controller := p0)).map (fun c => (c.power, c.toughness)) ==
-      some (some (.fixed 2), some (.fixed 2)) &&
-    dynObj.name == "Pack Avatar" && gDynTok.power dynObj == 2 && gDynTok.toughness dynObj == 2 &&
-    -- Generalized `.copyOf (.extremum .max .power .creaturesYouControl)` copies Dragon without legendary
-    (g16.resolveTokenPrinted? maxPowerCopySpec (controller := p0)).map
-      (fun c => (c.name, c.power, c.supertypes.contains .legendary, c.isToken)) ==
-      some ("Test Dragon", some (.fixed 5), false, true)
+  -- Context-independent `tokenPrinted?` returns `none` for dynamic `ValueExpr` P/T
+  (Game.tokenPrinted? dynTokenSpec).isNone &&
+  -- `resolveTokenPrinted?` & `createKindTokens` evaluate dynamic P/T = 2/2 (p0 controls 2 creatures)
+  (g16.resolveTokenPrinted? dynTokenSpec (controller := p0)).map (fun c => (c.power, c.toughness)) ==
+    some (some (.fixed 2), some (.fixed 2)) &&
+  dynObj.name == "Pack Avatar" && gDynTok.power dynObj == 2 && gDynTok.toughness dynObj == 2 &&
+  -- Generalized `.copyOf (.extremum .max .power .creaturesYouControl)` copies Dragon without legendary
+  (g16.resolveTokenPrinted? maxPowerCopySpec (controller := p0)).map
+    (fun c => (c.name, c.power, c.supertypes.contains .legendary, c.isToken)) ==
+    some ("Test Dragon", some (.fixed 5), false, true)
 
-  -- Generalized `ManaSpec` / `ManaPoolPalette` via `Game.evalManaSpec`
+-- Generalized `ManaSpec` / `ManaPoolPalette` via `Game.evalManaSpec`
+#guard
   let elfCountMana : ManaSpec :=
     .sequence #[(ManaType.colored .green, .aggregate .count .one (.controlledOfSubtype .elf))]
   let distinctPowerMana : ManaSpec :=
@@ -545,15 +555,14 @@ private def testSwamp : CardDef := {
   let moxAmberMana : ManaSpec := .colorAmong (.colorsAmong .legendaryCreaturesAndPlaneswalkersYouControl)
   let exoticOrchardMana : ManaSpec := .colorAmong (.typesLandsCouldProduce .landsOpponentsControl)
   let reflectingPoolMana : ManaSpec := .colorAmong (.typesLandsCouldProduce .otherLandsYouControl)
-  let manaSpecOk :=
-    g16.evalManaSpec env elfCountMana == .fixed #[.colored .green] &&
-    g16.evalManaSpec env distinctPowerMana == .oneOf anyColorMana 2 &&
-    g16.evalManaSpec env cmdIdMana == .colorAmong #[.colored .black, .colored .red] &&
-    g16.evalManaSpec env moxAmberMana == .colorAmong #[.colored .white, .colored .blue, .colored .red] &&
-    g16.evalManaSpec env exoticOrchardMana == .colorAmong #[.colored .blue, .colored .black] &&
-    g16.evalManaSpec env reflectingPoolMana == .colorAmong #[.colored .red, .colored .green]
+  g16.evalManaSpec env elfCountMana == .fixed #[.colored .green] &&
+  g16.evalManaSpec env distinctPowerMana == .oneOf anyColorMana 2 &&
+  g16.evalManaSpec env cmdIdMana == .colorAmong #[.colored .black, .colored .red] &&
+  g16.evalManaSpec env moxAmberMana == .colorAmong #[.colored .white, .colored .blue, .colored .red] &&
+  g16.evalManaSpec env exoticOrchardMana == .colorAmong #[.colored .blue, .colored .black] &&
+  g16.evalManaSpec env reflectingPoolMana == .colorAmong #[.colored .red, .colored .green]
 
-  playerOk && predOk && valOk && condDurOk && lkiOk && tokenOk && manaSpecOk
+end EvalExprG1
 
 /-! ### 3. Regression Tests for CR Edge Cases (208.3, 112.1, 108.2/111.6, 506.5, 509.1h, 707.2 Ties) -/
 
@@ -633,12 +642,14 @@ private def testColossus : CardDef := {
   creatureCardsMatched == #[elfObj.id] && !creatureCardsMatched.contains tokId
 
 -- CR 506.5 (LKI `attackingAlone`) & CR 509.1h (LKI `.blocked` / `.unblocked` via `becameBlocked`).
+namespace EvalExprG2
+
+private def p0 : PlayerId := ⟨0⟩
+private def p1 : PlayerId := ⟨1⟩
+
+-- Case A: Solo attacker declared, marked blocked via `Game.markBlocked`, then dies.
 #guard
-  let p0 : PlayerId := ⟨0⟩
-  let p1 : PlayerId := ⟨1⟩
-  let g0 := afterDraw
-  -- Case A: Solo attacker declared, marked blocked via `Game.markBlocked`, then dies.
-  let gA1 := addPermanent g0 elf22 p0 p0
+  let gA1 := addPermanent afterDraw elf22 p0 p0
   let soloId := (lastPermanent gA1).id
   let soloSnap := gA1.snapshot (gA1.findObject? soloId).get!
   let gA2 := gA1.record (GameEvent.attackersDeclared gA1.turnNumber p0 #[(soloSnap, .player p1)])
@@ -646,43 +657,45 @@ private def testColossus : CardDef := {
   let (gA4, _) := gA3.move soloId (.graveyard p0) none (verb := some .destroy) (cause := some (.gameRule .leavingZone))
   let envSolo : EvalEnv := { controller := p0, triggerSubjectId := some soloId }
   let soloLki := (EvalExpr.resolveObjectView? gA4 envSolo soloId).get!
-  let caseA :=
-    EvalExpr.evalObjectPred gA4 envSolo soloLki (.combatRole .attackingAlone) &&
-    EvalExpr.evalObjectPred gA4 envSolo soloLki (.combatRole .blocked) &&
-    !EvalExpr.evalObjectPred gA4 envSolo soloLki (.combatRole .unblocked)
+  EvalExpr.evalObjectPred gA4 envSolo soloLki (.combatRole .attackingAlone) &&
+  EvalExpr.evalObjectPred gA4 envSolo soloLki (.combatRole .blocked) &&
+  !EvalExpr.evalObjectPred gA4 envSolo soloLki (.combatRole .unblocked)
 
-  -- Case B: Two co-attackers declared; attacker 1 dies while attacker 2 stays on board (unblocked).
-  let gB1 := addPermanent (addPermanent g0 elf22 p0 p0) legendDragon p0 p0
-  let a1Id := (gB1.objects[gB1.objects.size - 2]!).id
-  let a2Id := (gB1.objects[gB1.objects.size - 1]!).id
-  let gB2 := gB1.record (GameEvent.attackersDeclared gB1.turnNumber p0 #[
+private def gB1 : Game := addPermanent (addPermanent afterDraw elf22 p0 p0) legendDragon p0 p0
+private def a1Id : ObjectId := (gB1.objects[gB1.objects.size - 2]!).id
+private def a2Id : ObjectId := (gB1.objects[gB1.objects.size - 1]!).id
+private def gB2 : Game :=
+  gB1.record (GameEvent.attackersDeclared gB1.turnNumber p0 #[
     (gB1.snapshot (gB1.findObject? a1Id).get!, .player p1),
     (gB1.snapshot (gB1.findObject? a2Id).get!, .player p1)
   ])
+
+-- Case B: Two co-attackers declared; attacker 1 dies while attacker 2 stays on board (unblocked).
+#guard
   let (gB3, _) := gB2.move a1Id (.graveyard p0) none (verb := some .destroy) (cause := some (.gameRule .leavingZone))
   let envB : EvalEnv := { controller := p0, triggerSubjectId := some a1Id }
   let a1LkiB := (EvalExpr.resolveObjectView? gB3 envB a1Id).get!
-  let caseB :=
-    !EvalExpr.evalObjectPred gB3 envB a1LkiB (.combatRole .attackingAlone) &&
-    !EvalExpr.evalObjectPred gB3 envB a1LkiB (.combatRole .blocked) &&
-    EvalExpr.evalObjectPred gB3 envB a1LkiB (.combatRole .unblocked)
+  !EvalExpr.evalObjectPred gB3 envB a1LkiB (.combatRole .attackingAlone) &&
+  !EvalExpr.evalObjectPred gB3 envB a1LkiB (.combatRole .blocked) &&
+  EvalExpr.evalObjectPred gB3 envB a1LkiB (.combatRole .unblocked)
 
-  -- Case C: Both co-attackers die simultaneously in the same batch (0 attackers left on board);
-  -- NEITHER was attacking alone!
+-- Case C: Both co-attackers die simultaneously in the same batch (0 attackers left on board);
+-- NEITHER was attacking alone!
+#guard
   let gC := gB2.withBatch (some (.gameRule .leavingZone)) fun g =>
     let (g, _) := g.move a1Id (.graveyard p0) none (verb := some .destroy) (cause := some (.gameRule .leavingZone))
     let (g, _) := g.move a2Id (.graveyard p0) none (verb := some .destroy) (cause := some (.gameRule .leavingZone))
     g
   let a1LkiC := (EvalExpr.resolveObjectView? gC { controller := p0 } a1Id).get!
   let a2LkiC := (EvalExpr.resolveObjectView? gC { controller := p0 } a2Id).get!
-  let caseC :=
-    !EvalExpr.evalObjectPred gC { controller := p0 } a1LkiC (.combatRole .attackingAlone) &&
-    !EvalExpr.evalObjectPred gC { controller := p0 } a2LkiC (.combatRole .attackingAlone)
+  !EvalExpr.evalObjectPred gC { controller := p0 } a1LkiC (.combatRole .attackingAlone) &&
+  !EvalExpr.evalObjectPred gC { controller := p0 } a2LkiC (.combatRole .attackingAlone)
 
-  -- Case D: Extra combat phase starts later on the same turn — earlier combat's LKI
-  -- `attackingAlone` and `becameBlocked` must remain anchored on the combat phase where
-  -- those creatures departed, while a solo unblocked attacker in combat 2 stays isolated.
-  let gD0 := addPermanent (addPermanent g0 elf22 p0 p0) legendDragon p0 p0
+-- Case D: Extra combat phase starts later on the same turn — earlier combat's LKI
+-- `attackingAlone` and `becameBlocked` must remain anchored on the combat phase where
+-- those creatures departed, while a solo unblocked attacker in combat 2 stays isolated.
+#guard
+  let gD0 := addPermanent (addPermanent afterDraw elf22 p0 p0) legendDragon p0 p0
   let d1Id := (gD0.objects[gD0.objects.size - 2]!).id
   let d2Id := (gD0.objects[gD0.objects.size - 1]!).id
   let gD1 := gD0.record (GameEvent.phaseBegan gD0.turnNumber .combat)
@@ -704,23 +717,23 @@ private def testColossus : CardDef := {
   let (gD7, _) := gD6.move d3Id (.graveyard p0) none (verb := some .destroy) (cause := some (.gameRule .leavingZone))
   let d1LkiD := (EvalExpr.resolveObjectView? gD7 { controller := p0 } d1Id).get!
   let d3LkiD := (EvalExpr.resolveObjectView? gD7 { controller := p0 } d3Id).get!
-  let caseD :=
-    -- `d1` from combat 1 was NOT attacking alone and WAS blocked, even after combat 2 started
-    !EvalExpr.evalObjectPred gD7 { controller := p0 } d1LkiD (.combatRole .attackingAlone) &&
-    EvalExpr.evalObjectPred gD7 { controller := p0 } d1LkiD (.combatRole .blocked) &&
-    !EvalExpr.evalObjectPred gD7 { controller := p0 } d1LkiD (.combatRole .unblocked) &&
-    -- `d3` from combat 2 WAS attacking alone and WAS unblocked
-    EvalExpr.evalObjectPred gD7 { controller := p0 } d3LkiD (.combatRole .attackingAlone) &&
-    !EvalExpr.evalObjectPred gD7 { controller := p0 } d3LkiD (.combatRole .blocked) &&
-    EvalExpr.evalObjectPred gD7 { controller := p0 } d3LkiD (.combatRole .unblocked)
+  -- `d1` from combat 1 was NOT attacking alone and WAS blocked, even after combat 2 started
+  !EvalExpr.evalObjectPred gD7 { controller := p0 } d1LkiD (.combatRole .attackingAlone) &&
+  EvalExpr.evalObjectPred gD7 { controller := p0 } d1LkiD (.combatRole .blocked) &&
+  !EvalExpr.evalObjectPred gD7 { controller := p0 } d1LkiD (.combatRole .unblocked) &&
+  -- `d3` from combat 2 WAS attacking alone and WAS unblocked
+  EvalExpr.evalObjectPred gD7 { controller := p0 } d3LkiD (.combatRole .attackingAlone) &&
+  !EvalExpr.evalObjectPred gD7 { controller := p0 } d3LkiD (.combatRole .blocked) &&
+  EvalExpr.evalObjectPred gD7 { controller := p0 } d3LkiD (.combatRole .unblocked)
 
-  -- Case E: Earlier-turn death (`.eventOccurredLastTurn` & direct LKI on the next turn):
-  -- `e1` attacks alongside co-attacker `e2`, becomes blocked via `Game.markBlocked`, and dies on
-  -- turn `T`; `e2` is removed from combat so turn `T + 1` has 0 live attackers. On turn `T + 1`,
-  -- both direct LKI evaluation and `.eventOccurredLastTurn` queries (including parsed Oracle text)
-  -- must still reconstruct `e1`'s turn-`T` combat window (NOT attacking alone, blocked, NOT
-  -- unblocked), even if a fresh solo unblocked creature `e3` attacks and dies on turn `T + 1`.
-  let gE0 := addPermanent (addPermanent g0 elf22 p0 p0) legendDragon p0 p0
+-- Case E: Earlier-turn death (`.eventOccurredLastTurn` & direct LKI on the next turn):
+-- `e1` attacks alongside co-attacker `e2`, becomes blocked via `Game.markBlocked`, and dies on
+-- turn `T`; `e2` is removed from combat so turn `T + 1` has 0 live attackers. On turn `T + 1`,
+-- both direct LKI evaluation and `.eventOccurredLastTurn` queries (including parsed Oracle text)
+-- must still reconstruct `e1`'s turn-`T` combat window (NOT attacking alone, blocked, NOT
+-- unblocked), even if a fresh solo unblocked creature `e3` attacks and dies on turn `T + 1`.
+#guard
+  let gE0 := addPermanent (addPermanent afterDraw elf22 p0 p0) legendDragon p0 p0
   let e1Id := (gE0.objects[gE0.objects.size - 2]!).id
   let e2Id := (gE0.objects[gE0.objects.size - 1]!).id
   let gE1 := gE0.record (GameEvent.phaseBegan gE0.turnNumber .combat)
@@ -755,87 +768,92 @@ private def testColossus : CardDef := {
     (gE7.snapshot (gE7.findObject? e3Id).get!, .player p1)
   ])
   let (gE9, _) := gE8.move e3Id (.graveyard p0) none (verb := some .destroy) (cause := some (.gameRule .leavingZone))
-  let caseE :=
-    caseEBase &&
-    !EvalExpr.evalCondition gE9 envE parsedAloneLastTurn &&
-    EvalExpr.evalCondition gE9 envE parsedBlockedLastTurn &&
-    EvalExpr.evalCondition gE9 envE (.turnHistory (.eventOccurredThisTurn .any (.permanentDied (.combatRole .attackingAlone)))) &&
-    !EvalExpr.evalCondition gE9 envE (.turnHistory (.eventOccurredThisTurn .any (.permanentDied (.combatRole .blocked)))) &&
-    EvalExpr.evalCondition gE9 envE (.turnHistory (.eventOccurredThisTurn .any (.permanentDied (.combatRole .unblocked))))
+  caseEBase &&
+  !EvalExpr.evalCondition gE9 envE parsedAloneLastTurn &&
+  EvalExpr.evalCondition gE9 envE parsedBlockedLastTurn &&
+  EvalExpr.evalCondition gE9 envE (.turnHistory (.eventOccurredThisTurn .any (.permanentDied (.combatRole .attackingAlone)))) &&
+  !EvalExpr.evalCondition gE9 envE (.turnHistory (.eventOccurredThisTurn .any (.permanentDied (.combatRole .blocked)))) &&
+  EvalExpr.evalCondition gE9 envE (.turnHistory (.eventOccurredThisTurn .any (.permanentDied (.combatRole .unblocked))))
 
-  caseA && caseB && caseC && caseD && caseE
+end EvalExprG2
 
 -- CR 707.2 / 707.9 / 508.4: tied `ObjectExpr.extremum` in `TokenSpec.copyOf` prompts
 -- controller to choose, and attacking copies continue through per-token `promptEnteringAttackItems`.
+namespace EvalExprG3
+
+private def p0 : PlayerId := ⟨0⟩
+private def p1 : PlayerId := ⟨1⟩
+private def g1 : Game := addPermanent afterDraw legendDragon p0 p0
+private def dragonId : ObjectId := (lastPermanent g1).id
+private def g2 : Game := addPermanent g1 testColossus p0 p0
+private def colossusId : ObjectId := (lastPermanent g2).id
+private def maxPowerCopySpec : TokenSpec :=
+  .copyOf (.extremum .max .power ObjectExpr.creaturesYouControl) #[.removeSupertype .legendary]
+private def gPaused : Game := g2.createKindTokens p0 maxPowerCopySpec 1
+
 #guard
-  let p0 : PlayerId := ⟨0⟩
-  let p1 : PlayerId := ⟨1⟩
-  let g0 := afterDraw
-  let g1 := addPermanent g0 legendDragon p0 p0
-  let dragonId := (lastPermanent g1).id
-  let g2 := addPermanent g1 testColossus p0 p0
-  let colossusId := (lastPermanent g2).id
-  let maxPowerCopySpec : TokenSpec :=
-    .copyOf (.extremum .max .power ObjectExpr.creaturesYouControl) #[.removeSupertype .legendary]
   let cands :=
     g2.resolveCopyTokenCandidates (.extremum .max .power ObjectExpr.creaturesYouControl)
       #[.removeSupertype .legendary] (controller := p0)
-  let gPaused := g2.createKindTokens p0 maxPowerCopySpec 1
   let pausedOk :=
     match gPaused.pending with
     | .resolutionChoice who (.chooseObjects { candidates := ids, action := .createTokenCopy _ 1 false false none .., .. }) =>
       who == p0 && ids == #[dragonId, colossusId]
     | _ => false
-  -- Choose the SECOND tied creature (`colossusId`), proving the player's choice (not board order) wins.
-  let chosenOk :=
-    match gPaused.answerResolutionChoice p0 (.objects #[colossusId]) with
-    | .ok gDone =>
-      let tok := lastPermanent gDone
-      gDone.pending == .none &&
-      tok.name == "Test Colossus" && tok.printed.isToken &&
-      gDone.power tok == 5 && gDone.toughness tok == 5
-    | .error _ => false
-  -- Tied attacking copies (`count := 2`) with an opponent planeswalker must offer per-token
-  -- CR 508.4 `chooseEnteringAttackTarget` prompts after choosing which tied creature to copy.
+  cands.size == 2 &&
+  (g2.resolveTokenPrinted? maxPowerCopySpec (controller := p0)).isNone &&
+  pausedOk
+
+-- Choose the SECOND tied creature (`colossusId`), proving the player's choice (not board order) wins.
+#guard
+  match gPaused.answerResolutionChoice p0 (.objects #[colossusId]) with
+  | .ok gDone =>
+    let tok := lastPermanent gDone
+    gDone.pending == .none &&
+    tok.name == "Test Colossus" && tok.printed.isToken &&
+    gDone.power tok == 5 && gDone.toughness tok == 5
+  | .error _ => false
+
+-- Tied attacking copies (`count := 2`) with an opponent planeswalker must offer per-token
+-- CR 508.4 `chooseEnteringAttackTarget` prompts after choosing which tied creature to copy.
+#guard
   let gWithOppPw := (insertObject g2 testPw p1 .battlefield (controller := some p1)
     (status := { counters := #[(.loyalty, 4)] })).beginStep .declareAttackers
   let oppPwId := (lastPermanent gWithOppPw).id
   let gAtkTie := gWithOppPw.createAndMarkTokensAttacking p0 maxPowerCopySpec 2
     (tapped := true) (holds := true)
-  let atkTieOk :=
-    match gAtkTie.pending with
-    | .resolutionChoice who (.chooseObjects { candidates := ids, action := .createTokenCopy _ 2 true true none .., .. }) =>
-      who == p0 && ids == #[dragonId, colossusId] &&
-      match gAtkTie.answerResolutionChoice p0 (.objects #[colossusId]) with
-      | .ok gNeedAtk1 =>
-        match gNeedAtk1.pending with
-        | .resolutionChoice who1 (.chooseEnteringAttackTarget rem1 _ _) =>
-          who1 == p0 && rem1.size == 2 &&
-          rem1[0]!.options.contains (.player p1) &&
-          rem1[0]!.options.contains (.planeswalker oppPwId) &&
-          -- Send token 1 at opponent's planeswalker, token 2 at opponent player
-          match gNeedAtk1.answerResolutionChoice p0 (.objects #[oppPwId]) with
-          | .ok gNeedAtk2 =>
-            match gNeedAtk2.pending with
-            | .resolutionChoice who2 (.chooseEnteringAttackTarget rem2 _ _) =>
-              who2 == p0 && rem2.size == 1 &&
-              match gNeedAtk2.answerResolutionChoice p0 (.mode 0) with
-              | .ok gDone =>
-                let toks := gDone.objects.filter fun o =>
-                  o.isOnBattlefield && o.printed.isToken && o.name == "Test Colossus"
-                gDone.pending == .none &&
-                toks.size == 2 &&
-                toks.any (fun t => t.status.attacking && t.status.attackingTarget == some (.planeswalker oppPwId)) &&
-                toks.any (fun t => t.status.attacking && t.status.attackingTarget == some (.player p1))
-              | .error _ => false
-            | _ => false
-          | .error _ => false
-        | _ => false
-      | .error _ => false
-    | _ => false
-  cands.size == 2 &&
-  (g2.resolveTokenPrinted? maxPowerCopySpec (controller := p0)).isNone &&
-  pausedOk && chosenOk && atkTieOk
+  match gAtkTie.pending with
+  | .resolutionChoice who (.chooseObjects { candidates := ids, action := .createTokenCopy _ 2 true true none .., .. }) =>
+    who == p0 && ids == #[dragonId, colossusId] &&
+    match gAtkTie.answerResolutionChoice p0 (.objects #[colossusId]) with
+    | .ok gNeedAtk1 =>
+      match gNeedAtk1.pending with
+      | .resolutionChoice who1 (.chooseEnteringAttackTarget rem1 _ _) =>
+        who1 == p0 && rem1.size == 2 &&
+        rem1[0]!.options.contains (.player p1) &&
+        rem1[0]!.options.contains (.planeswalker oppPwId) &&
+        -- Send token 1 at opponent's planeswalker, token 2 at opponent player
+        match gNeedAtk1.answerResolutionChoice p0 (.objects #[oppPwId]) with
+        | .ok gNeedAtk2 =>
+          match gNeedAtk2.pending with
+          | .resolutionChoice who2 (.chooseEnteringAttackTarget rem2 _ _) =>
+            who2 == p0 && rem2.size == 1 &&
+            match gNeedAtk2.answerResolutionChoice p0 (.mode 0) with
+            | .ok gDone =>
+              let toks := gDone.objects.filter fun o =>
+                o.isOnBattlefield && o.printed.isToken && o.name == "Test Colossus"
+              gDone.pending == .none &&
+              toks.size == 2 &&
+              toks.any (fun t => t.status.attacking && t.status.attackingTarget == some (.planeswalker oppPwId)) &&
+              toks.any (fun t => t.status.attacking && t.status.attackingTarget == some (.player p1))
+            | .error _ => false
+          | _ => false
+        | .error _ => false
+      | _ => false
+    | .error _ => false
+  | _ => false
+
+end EvalExprG3
 
 /-! ### 4. CR 2026-11-06 Regression Tests (Rules metadata, 208.3, 707.2, 701.27e/j, 712.11b/12a, 201.4f) -/
 
@@ -847,30 +865,47 @@ private def testColossus : CardDef := {
 -- (e.g. a Vehicle card in a graveyard) have that P/T, whereas noncreature cards without
 -- top-level printed P/T (e.g. a Spacecraft without printed P/T outside its abilities) do not;
 -- LKI `.defense` reads `eo.copiable` (CR 707.2) and masks face-down permanents.
+namespace EvalExprG4
+
+private def p0 : PlayerId := ⟨0⟩
+private def testSpacecraft : CardDef := {
+  name := "Test Spacecraft"
+  manaCost := ManaCost.ofGeneric 3
+  types := #[.artifact]
+  subtypes := #[.spacecraft]
+}
+private def testBattle : CardDef := {
+  name := "Test Siege"
+  manaCost := ManaCost.ofGeneric 3
+  types := #[.battle]
+  subtypes := #[.siege]
+  defense := some 5
+}
+private def g1 : Game := insertObject afterDraw testVehicle p0 (.graveyard p0)
+private def g2 : Game := insertObject g1 testSpacecraft p0 (.graveyard p0)
+
+-- Off-battlefield Vehicle has printed 4/4 (CR 208.3)
 #guard
-  let p0 : PlayerId := ⟨0⟩
-  let g0 := afterDraw
-  let testSpacecraft : CardDef := {
-    name := "Test Spacecraft"
-    manaCost := ManaCost.ofGeneric 3
-    types := #[.artifact]
-    subtypes := #[.spacecraft]
-  }
-  let testBattle : CardDef := {
-    name := "Test Siege"
-    manaCost := ManaCost.ofGeneric 3
-    types := #[.battle]
-    subtypes := #[.siege]
-    defense := some 5
-  }
-  let g1 := insertObject g0 testVehicle p0 (.graveyard p0)
   let gyVehId := (g1.player p0).graveyard.back!
   let gyVehLive := (EvalExpr.resolveObjectView? g1 { controller := p0 } gyVehId).get!
   let gyVehSnap : EventObject := g1.snapshot (g1.findObject? gyVehId).get!
-  let g2 := insertObject g1 testSpacecraft p0 (.graveyard p0)
+  EvalExpr.viewStat? g1 gyVehLive .power == some 4 &&
+  EvalExpr.viewStat? g1 gyVehLive .toughness == some 4 &&
+  EvalExpr.viewStat? g1 (.lki gyVehSnap) .power == some 4 &&
+  EvalExpr.viewStat? g1 (.lki gyVehSnap) .toughness == some 4
+
+-- Off-battlefield Spacecraft without top-level printed P/T has no P/T (CR 208.3)
+#guard
   let gyShipId := (g2.player p0).graveyard.back!
   let gyShipLive := (EvalExpr.resolveObjectView? g2 { controller := p0 } gyShipId).get!
   let gyShipSnap : EventObject := g2.snapshot (g2.findObject? gyShipId).get!
+  (EvalExpr.viewStat? g2 gyShipLive .power).isNone &&
+  (EvalExpr.viewStat? g2 gyShipLive .toughness).isNone &&
+  (EvalExpr.viewStat? g2 (.lki gyShipSnap) .power).isNone &&
+  (EvalExpr.viewStat? g2 (.lki gyShipSnap) .toughness).isNone
+
+-- Copiable defense is preserved in LKI (CR 707.2) and masked when face down
+#guard
   let g3 := addPermanent g2 testSpacecraft p0 p0
   let bfShip := lastPermanent g3
   let copyBattleSnap : EventObject := {
@@ -882,98 +917,96 @@ private def testColossus : CardDef := {
     copyBattleSnap with
     faceDown := true
   }
-  -- Off-battlefield Vehicle has printed 4/4 (CR 208.3)
-  EvalExpr.viewStat? g1 gyVehLive .power == some 4 &&
-  EvalExpr.viewStat? g1 gyVehLive .toughness == some 4 &&
-  EvalExpr.viewStat? g1 (.lki gyVehSnap) .power == some 4 &&
-  EvalExpr.viewStat? g1 (.lki gyVehSnap) .toughness == some 4 &&
-  -- Off-battlefield Spacecraft without top-level printed P/T has no P/T (CR 208.3)
-  (EvalExpr.viewStat? g2 gyShipLive .power).isNone &&
-  (EvalExpr.viewStat? g2 gyShipLive .toughness).isNone &&
-  (EvalExpr.viewStat? g2 (.lki gyShipSnap) .power).isNone &&
-  (EvalExpr.viewStat? g2 (.lki gyShipSnap) .toughness).isNone &&
-  -- Copiable defense is preserved in LKI (CR 707.2) and masked when face down
   EvalExpr.viewStat? g3 (.lki copyBattleSnap) .defense == some 5 &&
   (EvalExpr.viewStat? g3 (.lki faceDownBattleSnap) .defense).isNone
 
+end EvalExprG4
+
 -- CR 701.27e / 701.27j / 712.11b / 712.12a: DFC instant/sorcery face guards on
 -- transforming and entering the battlefield, and face-down transform guard.
+namespace EvalExprG5
+
+private def p0 : PlayerId := ⟨0⟩
+private def sorceryBack : CardDef := {
+  name := "Back Sorcery"
+  types := #[.sorcery]
+}
+private def creatureFront : CardDef := {
+  name := "Front Creature"
+  manaCost := ManaCost.ofGeneric 2
+  types := #[.creature]
+  power := some (.fixed 2)
+  toughness := some (.fixed 2)
+  otherFace := some sorceryBack
+}
+private def creatureBack : CardDef := {
+  name := "Back Creature"
+  types := #[.creature]
+  power := some (.fixed 3)
+  toughness := some (.fixed 3)
+}
+private def instantFrontMdfc : CardDef := {
+  name := "Front Instant"
+  manaCost := ManaCost.ofGeneric 1
+  types := #[.instant]
+  otherFace := some creatureBack
+}
+private def twoFaceCreature : CardDef := {
+  name := "Two-Face Creature"
+  manaCost := ManaCost.ofGeneric 2
+  types := #[.creature]
+  power := some (.fixed 2)
+  toughness := some (.fixed 2)
+  otherFace := some creatureBack
+}
+private def gSt1 : Game := insertObject afterDraw creatureFront p0 .stack (controller := some p0)
+private def stId : ObjectId := (gSt1.objects.back!).id
+
+-- 1. CR 701.27e: transforming into an instant/sorcery back face does nothing
 #guard
-  let p0 : PlayerId := ⟨0⟩
-  let g0 := afterDraw
-  let sorceryBack : CardDef := {
-    name := "Back Sorcery"
-    types := #[.sorcery]
-  }
-  let creatureFront : CardDef := {
-    name := "Front Creature"
-    manaCost := ManaCost.ofGeneric 2
-    types := #[.creature]
-    power := some (.fixed 2)
-    toughness := some (.fixed 2)
-    otherFace := some sorceryBack
-  }
-  let creatureBack : CardDef := {
-    name := "Back Creature"
-    types := #[.creature]
-    power := some (.fixed 3)
-    toughness := some (.fixed 3)
-  }
-  let instantFrontMdfc : CardDef := {
-    name := "Front Instant"
-    manaCost := ManaCost.ofGeneric 1
-    types := #[.instant]
-    otherFace := some creatureBack
-  }
-  let twoFaceCreature : CardDef := {
-    name := "Two-Face Creature"
-    manaCost := ManaCost.ofGeneric 2
-    types := #[.creature]
-    power := some (.fixed 2)
-    toughness := some (.fixed 2)
-    otherFace := some creatureBack
-  }
-  -- 1. CR 701.27e: transforming into an instant/sorcery back face does nothing
-  let gT1 := addPermanent g0 creatureFront p0 p0
+  let gT1 := addPermanent afterDraw creatureFront p0 p0
   let frontId := (lastPermanent gT1).id
   let gT2 := gT1.transformPermanent p0 (some frontId)
-  let t1Ok :=
-    (gT2.findObject? frontId).any fun o =>
-      gT2.name o == "Front Creature" && !o.status.transformed
-  -- 2. CR 712.12a: face-down DFC cannot transform
-  let gFd1 := insertObject g0 twoFaceCreature p0 .battlefield (controller := some p0)
+  (gT2.findObject? frontId).any fun o =>
+    gT2.name o == "Front Creature" && !o.status.transformed
+
+-- 2. CR 712.12a: face-down DFC cannot transform
+#guard
+  let gFd1 := insertObject afterDraw twoFaceCreature p0 .battlefield (controller := some p0)
     (status := { faceDown := true })
   let fdId := (lastPermanent gFd1).id
   let gFd2 := gFd1.transformPermanent p0 (some fdId)
-  let fdOk :=
-    (gFd2.findObject? fdId).any fun o =>
-      o.status.faceDown && !o.status.transformed
-  -- 3. CR 712.11b: DFC with sorcery back face put onto battlefield transformed from exile stays in exile
-  let gEx1 := insertObject g0 creatureFront p0 .exile
+  (gFd2.findObject? fdId).any fun o =>
+    o.status.faceDown && !o.status.transformed
+
+-- 3. CR 712.11b: DFC with sorcery back face put onto battlefield transformed from exile stays in exile
+#guard
+  let gEx1 := insertObject afterDraw creatureFront p0 .exile
   let exId := (gEx1.objects.back!).id
   let (gEx2, _) := gEx1.putOntoBattlefield exId p0 (nightBack := true)
-  let exOk :=
-    (gEx2.findObject? exId).any (·.zone == .exile) &&
-    !gEx2.battlefield.any (fun o => gEx2.name o == "Front Creature" || gEx2.name o == "Back Sorcery")
-  -- 4. CR 701.27j / 712.11b: DFC spell with sorcery back face entering transformed from stack goes to graveyard
-  let gSt1 := insertObject g0 creatureFront p0 .stack (controller := some p0)
-  let stId := (gSt1.objects.back!).id
+  (gEx2.findObject? exId).any (·.zone == .exile) &&
+  !gEx2.battlefield.any (fun o => gEx2.name o == "Front Creature" || gEx2.name o == "Back Sorcery")
+
+-- 4. CR 701.27j / 712.11b: DFC spell with sorcery back face entering transformed from stack goes to graveyard
+#guard
   let (gSt2, gyId) := gSt1.putOntoBattlefield stId p0 (nightBack := true)
-  let stOk :=
-    (gSt2.findObject? gyId).any (·.zone == .graveyard p0) &&
-    !gSt2.battlefield.any (fun o => gSt2.name o == "Front Creature" || gSt2.name o == "Back Sorcery")
-  -- 5. CR 712.11b: MDFC with instant front face stays in graveyard when put front-face-up,
-  --    but enters legally when put onto the battlefield transformed (creature back face up).
-  let gMd1 := insertObject g0 instantFrontMdfc p0 (.graveyard p0)
+  (gSt2.findObject? gyId).any (·.zone == .graveyard p0) &&
+  !gSt2.battlefield.any (fun o => gSt2.name o == "Front Creature" || gSt2.name o == "Back Sorcery")
+
+-- 5. CR 712.11b: MDFC with instant front face stays in graveyard when put front-face-up,
+--    but enters legally when put onto the battlefield transformed (creature back face up).
+#guard
+  let gMd1 := insertObject afterDraw instantFrontMdfc p0 (.graveyard p0)
   let mdId := (gMd1.player p0).graveyard.back!
   let (gMdStay, _) := gMd1.putOntoBattlefield mdId p0
   let (gMdBack, enteredId) := gMd1.putOntoBattlefield mdId p0 (nightBack := true)
-  let mdfcOk :=
-    (gMdStay.findObject? mdId).any (·.zone == .graveyard p0) &&
-    (gMdBack.findObject? enteredId).any (fun o => o.isOnBattlefield && gMdBack.name o == "Back Creature")
-  -- 6. CR 701.27j / 704.5e: copy of a DFC spell with a sorcery back face entering
-  --    transformed goes to its owner's graveyard first (recording the stack→graveyard
-  --    zone change), then ceases to exist when SBAs run (CR 704.5e).
+  (gMdStay.findObject? mdId).any (·.zone == .graveyard p0) &&
+  (gMdBack.findObject? enteredId).any (fun o => o.isOnBattlefield && gMdBack.name o == "Back Creature")
+
+-- 6. CR 701.27j / 704.5e: copy of a DFC spell with a sorcery back face entering
+--    transformed goes to its owner's graveyard first (recording the stack→graveyard
+--    zone change), then ceases to exist when SBAs run (CR 704.5e).
+#guard
   let (gCp1, copyId?) := gSt1.copyStackSpellWithId (gSt1.object! stId) p0
   let copyId := copyId?.getD ⟨0⟩
   let (gCp2, gyCopyId) := gCp1.putOntoBattlefield copyId p0 (nightBack := true)
@@ -991,14 +1024,14 @@ private def testColossus : CardDef := {
       | .rules _ (.zone (.ceasedToExist obj)) (.stateBased .copyOutsideStackOrBf) _ =>
         obj.id == some gyCopyId && obj.isCopy
       | _ => false
-  let stCopyOk :=
-    copyId?.isSome &&
-    (gCp2.findObject? gyCopyId).any (fun o => o.zone == .graveyard p0 && o.isCopy) &&
-    !gCp2.battlefield.any (fun o => gCp2.name o == "Front Creature" || gCp2.name o == "Back Sorcery") &&
-    copyMovedEvent &&
-    (gCp3.findObject? gyCopyId).isNone &&
-    copyCeasedEvent
-  t1Ok && fdOk && exOk && stOk && mdfcOk && stCopyOk
+  copyId?.isSome &&
+  (gCp2.findObject? gyCopyId).any (fun o => o.zone == .graveyard p0 && o.isCopy) &&
+  !gCp2.battlefield.any (fun o => gCp2.name o == "Front Creature" || gCp2.name o == "Back Sorcery") &&
+  copyMovedEvent &&
+  (gCp3.findObject? gyCopyId).isNone &&
+  copyCeasedEvent
+
+end EvalExprG5
 
 -- CR 201.4f: alternative names of adventurer (CR 716) and preparation (CR 723) cards are valid card names.
 #guard

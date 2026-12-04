@@ -159,8 +159,6 @@ def played : Game :=
 #guard (lastPermanent uncontrolledPermanent).owner == ⟨0⟩
 
 def withAttercop : Game := addPermanent started attercop ⟨0⟩ ⟨0⟩
-def withWarg : Game := addPermanent started raveningWarg ⟨0⟩ ⟨0⟩
-def withGollum : Game := addPermanent started gollumSilentSlinker ⟨0⟩ ⟨0⟩
 def withCrusher : Game := addPermanent started ologHaiCrusher ⟨0⟩ ⟨0⟩
 
 end Mtg.Engine.Tests

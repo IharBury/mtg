@@ -22,30 +22,58 @@ direct-`receivePriority` / `dealAssignedCombatDamage` / `announceCombatDamage` `
 `Actions.Game.apply` `currentInterpWait?` -/
 section Phase59Item1EventAlignment
 
-#guard
-  let p0 : PlayerId := ⟨0⟩
-  let p1 : PlayerId := ⟨1⟩
-  let p2 : PlayerId := ⟨2⟩
-  let g3 := miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })
-  let leyADef : CardDef := { name := "P59i1 LeyA", types := #[.enchantment] }
-  let leyBDef : CardDef := { name := "P59i1 LeyB", types := #[.enchantment] }
-  let gRep0 := addPermanent (addPermanent g3 leyADef p0 p0) leyBDef p0 p0
-  let qLeyA := (gRep0.permanentsOf p0).find? (·.name == leyADef.name) |>.get!.id
-  let qLeyB := (gRep0.permanentsOf p0).find? (·.name == leyBDef.name) |>.get!.id
-  let dRidA : ReplacementId := { kind := .addNoncombatDamage, object := some qLeyA }
-  let dRidB : ReplacementId := { kind := .multiplyDamage, object := some qLeyB }
-  let gRep :=
-    (gRep0.createEffect
-      (.replacement {
-        id := dRidA, source := some qLeyA, controller := some p0, affectedPlayer := p0,
-        kind := .addNoncombatDamage none 1 }) (cause := some testCause)).createEffect
-      (.replacement {
-        id := dRidB, source := some qLeyB, controller := some p0, affectedPlayer := p0,
-        kind := .multiplyDamage none 2 }) (cause := some testCause)
+namespace Part25G1
 
-  -- 1a. Pre-ordered `replacementOrder` drains `.work dmgStep` cleanly without spinning,
-  --     executing trailing drivers in exact LIFO stack order (`p1` before `p2`).
-  let dmgStep : WorkStep := .dealDamageToPlayer p0 1 none false (some testCause) false
+private def p0 : PlayerId := ⟨0⟩
+
+private def p1 : PlayerId := ⟨1⟩
+
+private def p2 : PlayerId := ⟨2⟩
+
+private def g3 := miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })
+
+private def leyADef : CardDef := { name := "P59i1 LeyA", types := #[.enchantment] }
+
+private def leyBDef : CardDef := { name := "P59i1 LeyB", types := #[.enchantment] }
+
+private def gRep0 := addPermanent (addPermanent g3 leyADef p0 p0) leyBDef p0 p0
+
+private def qLeyA := (gRep0.permanentsOf p0).find? (·.name == leyADef.name) |>.get!.id
+
+private def qLeyB := (gRep0.permanentsOf p0).find? (·.name == leyBDef.name) |>.get!.id
+
+private def dRidA : ReplacementId := { kind := .addNoncombatDamage, object := some qLeyA }
+
+private def dRidB : ReplacementId := { kind := .multiplyDamage, object := some qLeyB }
+
+private def gRep :=
+  (gRep0.createEffect
+    (.replacement {
+      id := dRidA, source := some qLeyA, controller := some p0, affectedPlayer := p0,
+      kind := .addNoncombatDamage none 1 }) (cause := some testCause)).createEffect
+    (.replacement {
+      id := dRidB, source := some qLeyB, controller := some p0, affectedPlayer := p0,
+      kind := .multiplyDamage none 2 }) (cause := some testCause)
+
+-- 1a. Pre-ordered `replacementOrder` drains `.work dmgStep` cleanly without spinning,
+--     executing trailing drivers in exact LIFO stack order (`p1` before `p2`).
+private def dmgStep : WorkStep := .dealDamageToPlayer p0 1 none false (some testCause) false
+
+-- 1h. Idle proposal reversal by a non-active caster (`p1`) with `.driver .finishResolution`
+--     underneath `.proposalScope` preserves priority for the non-active caster (`p1`).
+private def nonActiveSpell : CardDef := {
+  name := "P59i1 NonActiveInstant"
+  manaCost := { symbols := #[.colored .blue] }
+  types := #[.instant]
+  spellAbility := some { effect := Effect.gainLife 1 }
+}
+
+private def gNonAct0 :=
+  insertObject (g3.change (.priority p1)) nonActiveSpell p1 (.hand p1)
+
+private def naHandId := (gNonAct0.player p1).hand.back!
+
+#guard
   let gCyclePrio :=
     (gRep.change (.replacementOrder #[dRidA, dRidB])).pushTasks #[
       .work dmgStep,
@@ -82,7 +110,12 @@ section Phase59Item1EventAlignment
     gCycleTailDone.pending == .none &&
     gCycleTailDone.tasks.isEmpty &&
     gCycleTailDone.priority == p2
+  mustHold "1a_cycleTail" cycleTailOk &&
+  mustHold "1.replay" (replayOk #[gCyclePrioRun]) &&
+  mustHold "1.replay" (replayOk #[gCycleImplicitRun]) &&
+  mustHold "1.replay" (replayOk #[gCycleTailDone])
 
+#guard
   -- 1b. Replacement pauses do NOT leak into `replacementOrder`, and a `.work` step that pauses
   --     on `.chooseReplacement` ahead of `.driver (.receivePriority p2)` preserves `p2` until answered.
   let gDrainPauseAheadOfOuter :=
@@ -113,7 +146,6 @@ section Phase59Item1EventAlignment
     gDrainableQueuesDone.priority == p2 &&
     (match gNonDrainableDrained.pending with | .chooseReplacement q _ => q == p0 | _ => false) &&
     gNonDrainableDrained.replacementOrder.isEmpty
-
   -- 1c. `resumeAfterBecomeCast` respects `g.afterRandom == .none` and pops empty `{}` carrier frames.
   let gEmptyCarrier :=
     g3.changes #[.pushContinuationFrame {}, .pushContinuationFrame {}]
@@ -128,7 +160,15 @@ section Phase59Item1EventAlignment
     gAfterResumeEmpty.continuations.isEmpty &&
     gAfterResumeRand.tasks == #[.work (.logMessage "should-stay-while-afterRandom")] &&
     !gAfterResumeRand.log.contains "should-stay-while-afterRandom"
+  mustHold "1b_drainableProbe" drainableProbeOk &&
+  mustHold "1.replay" (replayOk #[gDrainPauseDone]) &&
+  mustHold "1.replay" (replayOk #[gDrainableQueuesDone]) &&
+  mustHold "1.replay" (replayOk #[gNonDrainableDrained]) &&
+  mustHold "1c_resumeAfterBecomeCast" resumeAfterBecomeCastOk &&
+  mustHold "1.replay" (replayOk #[gAfterResumeEmpty]) &&
+  mustHold "1.replay" (replayOk #[gAfterResumeRand])
 
+#guard
   -- 1d. `finishScry` drains leading pure-log + `.finishPostCast` work steps before `.interp` in LIFO order.
   let gScry0 := insertObject (insertObject g3 bear p0 (.library p0)) bear p0 (.library p0)
   let topLibId := (gScry0.player p0).library.back!
@@ -148,7 +188,6 @@ section Phase59Item1EventAlignment
     (gScryDone.player p0).life == (gScry0.player p0).life + 5 &&
     gScryDone.tasks.isEmpty &&
     gScryDone.topInterp?.isNone
-
   -- 1e. `Actions.Game.apply` drains suspended `.interp` frames on the trampoline when idle.
   let gActWait :=
     (g3.change (.pending (.resolutionChoice p0 (.chooseBool "may pay 2 life (accept or decline)"
@@ -158,7 +197,6 @@ section Phase59Item1EventAlignment
     gActWaitDone.pending == .none &&
     gActWaitDone.topInterp?.isNone &&
     (gActWaitDone.player p0).life == (g3.player p0).life + 5
-
   -- 1f. `.restorePending .none` followed by an `.unlessPays` `.interp` frame with `⟨999⟩` bound
   --     ahead of an outer `.work` opens the scry prompt cleanly, and `ensureControlOwner` while
   --     `sbaPaused` with `.driver (.receivePriority p2)` present does NOT duplicate `.receivePriority p1`!
@@ -187,7 +225,15 @@ section Phase59Item1EventAlignment
     gRestorePrioDedup.queuedPriorityRecipient? == some p2 &&
     gRestorePrioDone.pending == .none &&
     gRestorePrioDone.priority == p2
+  mustHold "1d_finishScryLogPrefix" finishScryLogPrefixOk &&
+  mustHold "1.replay" (replayOk #[gScryDone]) &&
+  mustHold "1e_actionsInterpWait" actionsInterpWaitOk &&
+  mustHold "1.replay" (replayOk #[gActWaitDone]) &&
+  mustHold "1f_restoreFlushParity" restoreFlushParityOk &&
+  mustHold "1.replay" (replayOk #[gFlushRuntime]) &&
+  mustHold "1.replay" (replayOk #[gRestorePrioDone])
 
+#guard
   -- 1g. Combat `declareAttackers` drains queued tasks via `finishAndGrantPriority`, and
   --     `dealAssignedCombatDamage` pausing on `.chooseReplacement` does not duplicate
   --     `.driver (.receivePriority ..)` when a control owner (`p2`) is already queued!
@@ -224,18 +270,6 @@ section Phase59Item1EventAlignment
     (match gCbtAssigned.pending with | .chooseReplacement .. => true | _ => false) &&
     gCbtAssigned.queuedPriorityRecipient? == some p2 &&
     cbtPrioDrivers == #[.driver (.receivePriority p2)]
-
-  -- 1h. Idle proposal reversal by a non-active caster (`p1`) with `.driver .finishResolution`
-  --     underneath `.proposalScope` preserves priority for the non-active caster (`p1`).
-  let nonActiveSpell : CardDef := {
-    name := "P59i1 NonActiveInstant"
-    manaCost := { symbols := #[.colored .blue] }
-    types := #[.instant]
-    spellAbility := some { effect := Effect.gainLife 1 }
-  }
-  let gNonAct0 :=
-    insertObject (g3.change (.priority p1)) nonActiveSpell p1 (.hand p1)
-  let naHandId := (gNonAct0.player p1).hand.back!
   let gNonActProp :=
     mustApply (gNonAct0.pushTask (.driver .finishResolution)) p1 (.cast naHandId)
   let gNonActRev :=
@@ -245,7 +279,13 @@ section Phase59Item1EventAlignment
     !gNonActRev.hasProposalScope &&
     gNonActRev.pending == .none &&
     gNonActRev.priority == p1
+  mustHold "1g_combatDrain" combatDrainOk &&
+  mustHold "1.replay" (replayOk #[gAtkDone]) &&
+  mustHold "1.replay" (replayOk #[gCbtAssigned]) &&
+  mustHold "1h_nonActiveRevPrio" nonActiveRevPrioOk &&
+  mustHold "1.replay" (replayOk #[gNonActRev])
 
+#guard
   -- 1i. Delimited `.proposalScope` reversal via `.resumeProposalCostAfterLeave` and deferred
   --     `.restorePending .none none #[p1] true` drops speculative tasks queued above `.proposalScope`,
   --     AND `finishActivateManaAbilityPostSac` preserves an existing `.driver (.receivePriority p2)`
@@ -288,21 +328,13 @@ section Phase59Item1EventAlignment
     gPostSacPrompt.queuedPriorityRecipient? == some p2 &&
     gPostSacImplicit.tasks == #[.driver (.receivePriority p1), .driver .finishResolution] &&
     gPostSacImplicit.queuedPriorityRecipient? == some p1
-
-  mustHold "1a_cycleTail" cycleTailOk &&
-  mustHold "1b_drainableProbe" drainableProbeOk &&
-  mustHold "1c_resumeAfterBecomeCast" resumeAfterBecomeCastOk &&
-  mustHold "1d_finishScryLogPrefix" finishScryLogPrefixOk &&
-  mustHold "1e_actionsInterpWait" actionsInterpWaitOk &&
-  mustHold "1f_restoreFlushParity" restoreFlushParityOk &&
-  mustHold "1g_combatDrain" combatDrainOk &&
-  mustHold "1h_nonActiveRevPrio" nonActiveRevPrioOk &&
   mustHold "1i_revAndPostSac" revAndPostSacOk &&
-  mustHold "1.replay"
-    (replayOk #[gCyclePrioRun, gCycleImplicitRun, gCycleTailDone, gDrainPauseDone,
-      gDrainableQueuesDone, gNonDrainableDrained, gAfterResumeEmpty, gAfterResumeRand,
-      gScryDone, gActWaitDone, gFlushRuntime, gRestorePrioDone, gAtkDone, gCbtAssigned,
-      gNonActRev, gRevSeqTrig, gRevRestorePop, gPostSacPrompt, gPostSacImplicit])
+  mustHold "1.replay" (replayOk #[gRevSeqTrig]) &&
+  mustHold "1.replay" (replayOk #[gRevRestorePop]) &&
+  mustHold "1.replay" (replayOk #[gPostSacPrompt]) &&
+  mustHold "1.replay" (replayOk #[gPostSacImplicit])
+
+end Part25G1
 
 end Phase59Item1EventAlignment
 
@@ -314,11 +346,13 @@ departure & simultaneous damage deferral, non-untap-step `untapPermanentsLoop` /
 cost `recordRemoveCounters` pauses, and remaining multi-object move loops -/
 section Phase59Item2EventAlignment
 
-#guard
-  let p0 : PlayerId := ⟨0⟩
-  let p1 : PlayerId := ⟨1⟩
-  let g0 := emptyHand miniAfterDraw p0
+namespace Part25G2
 
+private def p0 : PlayerId := ⟨0⟩
+
+private def g0 := emptyHand miniAfterDraw p0
+
+#guard
   -- 2a. `pendingPfeCheck` retains an expired card across `interpWait?` / `.chooseReplacement` pause
   --     while another permission remains, without emitting premature logs or touching outer continuations:
   let nonBatchWait : InterpState :=
@@ -346,7 +380,6 @@ section Phase59Item2EventAlignment
   let boundaryLeavesOk :=
     gPfeInterpExp.tasks == #[.work (.logMessage "outer-after-interp"), .interp nonBatchWait] &&
     gPfeInterpExp.pendingPfeCheck.contains exIdA
-
   -- 2b. `expireEffectById` emits `.playFromExile` expiry log immediately outside a batch,
   --     and `expireMatching` batches multiple expiring effects and logs once at end.
   let effIdA := (gExPerms.activeEffects.find? (fun (_, s) =>
@@ -359,7 +392,6 @@ section Phase59Item2EventAlignment
   let expirePfeOk :=
     logCount gExpOne == 1 &&
     logCount gExpBoth == 2
-
   -- 2c. Authoritative `pendingPfeCheck` across phasing of `mayCastExiledBySource` (Null Summoner):
   --     two same-named exiled cards `A, B`: Null Summoner starts phased out, both `.playFromExile` expire
   --     (logs 2), Null Summoner phases in then back out without emitting a duplicate 3rd log!
@@ -378,7 +410,6 @@ section Phase59Item2EventAlignment
       |>.flushPendingPfeCheck
   let ambigRetentionOk :=
     logCount g2cEmit == 2
-
   -- 2d. `Damage.markDamageOn` unpreventable damage on a creature with a `.shield` counter
   --     does not panic.
   let gSh0 := addPermanent g0 bear p0 p0
@@ -390,7 +421,18 @@ section Phase59Item2EventAlignment
   let markDamageShieldOk :=
     (gShDmg.object! shBearId).status.damage == 2 &&
     (gShDmg.object! shBearId).status.shield == 0
+  mustHold "2a_boundaryLeaves" boundaryLeavesOk &&
+  mustHold "2.replay" (replayOk #[gPfeInterpExp]) &&
+  mustHold "2b_expirePfe" expirePfeOk &&
+  mustHold "2.replay" (replayOk #[gExpOne]) &&
+  mustHold "2.replay" (replayOk #[gExpBoth]) &&
+  mustHold "2c_ambigRetention" ambigRetentionOk &&
+  mustHold "2.replay" (replayOk #[g2cEmit]) &&
+  mustHold "2d_markDamageShield" markDamageShieldOk &&
+  mustHold "2.replay" (replayOk #[gShDmg])
 
+#guard
+  let p1 : PlayerId := ⟨1⟩
   -- 2e. `Interpreter.execCounterOpStep` `.moveAll` preserves ALL removed counters across
   --     an actual CR 616.1 replacement pause via `InterpCont.afterMoveCountersPut`!
   let gMovC0 := addPermanent (addPermanent g0 bear p0 p0) hero p0 p0
@@ -427,7 +469,6 @@ section Phase59Item2EventAlignment
     (gMovCDone.object! srcCId).status.counterCount .flying == 0 &&
     (gMovCDone.object! dstCId).status.plusOnePlusOne > 2 &&
     (gMovCDone.object! dstCId).status.counterCount .flying == 1
-
   -- 2f. Non-untap-step simultaneous untaps (`Pumps.untapPermanentsLoop` & `Interpreter` `.setTapped false`)
   --     handle stun counters & defer `.playFromExile` logs across the batch.
   let gUnt0 := addPermanent (addPermanent g0 bear p0 p0) hero p0 p0
@@ -448,7 +489,6 @@ section Phase59Item2EventAlignment
     (gUntInterp.object! u1).status.tapped &&
     (gUntInterp.object! u1).status.stun == 0 &&
     !(gUntInterp.object! u2).status.tapped
-
   -- 2g. `theEaglesAreComing` kicked bounce+delayed trigger,
   --     `Choices.exileCardsLoop` & `ResolutionEffects.millOpponentsOnly` execute cleanly.
   let gEagles :=
@@ -462,17 +502,17 @@ section Phase59Item2EventAlignment
     (gEagles.player p0).hand.size == 2 &&
     (gMillOpps.player p1).graveyard.size == 1 &&
     (gExLoop.objects.filter (fun o => o.zone == .exile)).size == 2
-
-  mustHold "2a_boundaryLeaves" boundaryLeavesOk &&
-  mustHold "2b_expirePfe" expirePfeOk &&
-  mustHold "2c_ambigRetention" ambigRetentionOk &&
-  mustHold "2d_markDamageShield" markDamageShieldOk &&
   mustHold "2e_moveCounters" moveCountersOk &&
+  mustHold "2.replay" (replayOk #[gMovCDone]) &&
   mustHold "2f_untapLoop" untapLoopOk &&
+  mustHold "2.replay" (replayOk #[gUntDone]) &&
+  mustHold "2.replay" (replayOk #[gUntInterp]) &&
   mustHold "2g_multiLoops" multiLoopsOk &&
-  mustHold "2.replay"
-    (replayOk #[gPfeInterpExp, gExpOne, gExpBoth, g2cEmit, gShDmg, gMovCDone,
-      gUntDone, gUntInterp, gEagles, gMillOpps, gExLoop])
+  mustHold "2.replay" (replayOk #[gEagles]) &&
+  mustHold "2.replay" (replayOk #[gMillOpps]) &&
+  mustHold "2.replay" (replayOk #[gExLoop])
+
+end Part25G2
 
 end Phase59Item2EventAlignment
 
@@ -487,11 +527,31 @@ face-down non-battlefield/non-stack unmasked `copiableValues`, Layer-6 spell cos
 single-pass Layer-3 `TextChange`, and cross-controller / nested `.nthResolutionThisTurn` -/
 section Phase59Item3EventAlignment
 
-#guard
-  let p0 : PlayerId := ⟨0⟩
-  let p1 : PlayerId := ⟨1⟩
-  let g0 := emptyHand miniAfterDraw p0
+namespace Part25G3
 
+private def p0 : PlayerId := ⟨0⟩
+
+private def p1 : PlayerId := ⟨1⟩
+
+private def g0 := emptyHand miniAfterDraw p0
+
+private def plainInstant : CardDef := {
+  name := "P59i3 PlainInst"
+  manaCost := ManaCost.ofGeneric 2
+  types := #[.instant]
+  spellAbility := some { effect := Effect.gainLife 1 }
+}
+
+private def legRedBearDef : CardDef := {
+  creature "P59i3 LegRedBear" { symbols := #[.colored .red] } #[.bear] 2 2 with
+  supertypes := #[.legendary]
+}
+
+private def gAllTypes0 := addPermanent g0 legRedBearDef p0 p0
+
+private def atBearId := (gAllTypes0.permanentsOf p0).find? (·.name == legRedBearDef.name) |>.get!.id
+
+#guard
   -- 3a. Self-static on a permanent entering AFTER Humility/Dress Down (`.abilities {} .all`)
   --     is suppressed (`retainsBase` respected in `evalStaticsFast` & `evalLayer6Aux`);
   --     earlier `.loseIndestructible` vs later printed self-static `.indestructible` respects timestamp;
@@ -528,7 +588,12 @@ section Phase59Item3EventAlignment
     (gTsSelf1.currentKeywords (gTsSelf1.object! tsSelfId)).contains Keyword.indestructible &&
     (gSplit1.currentKeywords (gSplit1.object! spId)).contains Keyword.flying &&
     !(gSplit1.currentKeywords (gSplit1.object! spId)).contains Keyword.vigilance
+  mustHold "3a_selfStaticRetainsBase" selfStaticRetainsBaseOk &&
+  mustHold "3.replay" (replayOk #[gDressDown1]) &&
+  mustHold "3.replay" (replayOk #[gTsSelf1]) &&
+  mustHold "3.replay" (replayOk #[gSplit1])
 
+#guard
   -- 3b. CR 305.7 static `.modifyTypes .set #[.island]` on an attached Aura sets
   --     `hasActiveBasicLandSetEffect` and strips the land's printed abilities;
   --     AND peer attached-host keyword-dependent static (`hasKwDepAttStatic`) works across `P != o`!
@@ -596,7 +661,12 @@ section Phase59Item3EventAlignment
     !(gOffBf0.staticAbilities (gOffBf0.object! offHandId)).isEmpty &&
     gOffBf1.retainsPrintedAbilities (gOffBf1.object! offHandId) &&
     (gOffBf1.staticAbilities (gOffBf1.object! offHandId)).isEmpty
+  mustHold "3b_cr3057AndPeer" cr3057AndPeerOk &&
+  mustHold "3.replay" (replayOk #[gSeas1]) &&
+  mustHold "3.replay" (replayOk #[gPeer1]) &&
+  mustHold "3.replay" (replayOk #[gOffBf1])
 
+#guard
   -- 3c. Non-battlefield Layer 6 static grants a keyword to a card in hand, and
   --     expanded `Exalted`/`Decayed`/`Myriad`/`Undying` triggers + cumulative `.exalted` counters work!
   let handFlashLord : CardDef := {
@@ -620,7 +690,6 @@ section Phase59Item3EventAlignment
     (gNonBf.currentKeywords handBear).contains Keyword.flash &&
     ((gExa2.currentKeywords (gExa2.object! exaId)).filter (· == Keyword.exalted)).size == 3 &&
     (gExa2.triggeredAbilities (gExa2.object! exaId)).size ≥ 4
-
   -- 3d. Layer-6 Improvise (`Pumps.spellHasImprovise`) & Layer-4 `.addAllCreatureTypes` +
   --     `removeSubtypes`/`removeSupertypes`/`removeColors`:
   let impGrantDef : CardDef := {
@@ -631,20 +700,8 @@ section Phase59Item3EventAlignment
         (.grantKeywords #[Keyword.improvise])
     ]
   }
-  let plainInstant : CardDef := {
-    name := "P59i3 PlainInst"
-    manaCost := ManaCost.ofGeneric 2
-    types := #[.instant]
-    spellAbility := some { effect := Effect.gainLife 1 }
-  }
   let gImp0 := insertObject (addPermanent g0 impGrantDef p0 p0) plainInstant p0 .stack
   let impStackObj := (gImp0.objects.filter (fun o => o.zone == .stack)).back!
-  let legRedBearDef : CardDef := {
-    creature "P59i3 LegRedBear" { symbols := #[.colored .red] } #[.bear] 2 2 with
-    supertypes := #[.legendary]
-  }
-  let gAllTypes0 := addPermanent g0 legRedBearDef p0 p0
-  let atBearId := (gAllTypes0.permanentsOf p0).find? (·.name == legRedBearDef.name) |>.get!.id
   let gAllTypes1 :=
     gAllTypes0.applyUnified p0
       { targets := TargetSpec.creature
@@ -663,7 +720,14 @@ section Phase59Item3EventAlignment
     !(gAllTypes1.supertypes (gAllTypes1.object! atBearId)).contains .legendary &&
     !(gAllTypes1.colors (gAllTypes1.object! atBearId)).contains .red &&
     !(gAllTypes1.currentKeywords (gAllTypes1.object! atBearId)).contains Keyword.changeling
+  mustHold "3c_nonBfAndKeywordExpand" nonBfAndKeywordExpandOk &&
+  mustHold "3.replay" (replayOk #[gNonBf]) &&
+  mustHold "3.replay" (replayOk #[gExa2]) &&
+  mustHold "3d_improviseAndAllTypes" improviseAndAllTypesOk &&
+  mustHold "3.replay" (replayOk #[gImp0]) &&
+  mustHold "3.replay" (replayOk #[gAllTypes1])
 
+#guard
   -- 3e. Non-self `.lifeCantChange` expiry on `q'`'s turn, temporary `PlayerRule.hexproof`,
   --     and `Damage.replaceDamage` deduplicated `ReplacementId`s:
   let gLifeRule0 :=
@@ -689,7 +753,12 @@ section Phase59Item3EventAlignment
     !gHex0.playerHasHexproof p1 &&
     protDmgRes.amount == 0 &&
     protDmgRes.choice?.isNone
+  mustHold "3e_rulesAndProt" rulesAndProtOk &&
+  mustHold "3.replay" (replayOk #[gLifeRuleExp]) &&
+  mustHold "3.replay" (replayOk #[gHex0]) &&
+  mustHold "3.replay" (replayOk #[gProtDup])
 
+#guard
   -- 3f. Face-down exiled card is NOT masked as a 2/2 creature by `copiableValues` (CR 708.2 applies
   --     only on `.battlefield`/`.stack`), while battlefield face-down IS masked as 2/2;
   --     AND Layer-6 granted Affinity reduces spell cost + non-idempotent Layer-3 `TextChange` applies once!
@@ -742,7 +811,6 @@ section Phase59Item3EventAlignment
     gAff0.playManaCost { affHandObj with controller := some p0 } (gAff0.baseCard affHandObj) == ManaCost.ofGeneric 1 &&
     gTc1.playManaCost { gTc1.object! tcHandId with controller := some p0 } (gTc1.baseCard (gTc1.object! tcHandId)) == ManaCost.ofGeneric 2 &&
     gTcOrder.playManaCost { tcOrderObj with controller := some p0 } (gTcOrder.baseCard tcOrderObj) == ManaCost.ofGeneric 1
-
   -- 3g. Authoritative state & replay preserve `faceDown`, `tapped`, `isNight`, `isMonarch`:
   let gHist0 := addPermanent g0 bear p0 p0
   let hBearId := (gHist0.permanentsOf p0).find? (·.name == bear.name) |>.get!.id
@@ -760,7 +828,6 @@ section Phase59Item3EventAlignment
     gHist1.isNight &&
     (gHist1.player p0).isMonarch &&
     replayOk #[gHist0, gHist1]
-
   -- 3h. `GameEvent.resolutions` counts across control changes when `sourceId.isSome`, AND
   --     nested `.optional` `.nthResolutionThisTurn` records `GameEvent.resolved`:
   let snapBear := gHist0.snapshot (gHist0.object! hBearId)
@@ -775,18 +842,18 @@ section Phase59Item3EventAlignment
   let nthResOk :=
     GameEvent.resolutions #[resEv1, resEv2] 1 p1 (sourceId := some ⟨42⟩) == 2 &&
     gNestedNth.events.any (fun e => match e.change with | .rules (.stackObject (.resolved ..)) => true | _ => false)
-
-  mustHold "3a_selfStaticRetainsBase" selfStaticRetainsBaseOk &&
-  mustHold "3b_cr3057AndPeer" cr3057AndPeerOk &&
-  mustHold "3c_nonBfAndKeywordExpand" nonBfAndKeywordExpandOk &&
-  mustHold "3d_improviseAndAllTypes" improviseAndAllTypesOk &&
-  mustHold "3e_rulesAndProt" rulesAndProtOk &&
   mustHold "3f_faceDownAndLayer36" faceDownAndLayer36Ok &&
+  mustHold "3.replay" (replayOk #[gFdEx]) &&
+  mustHold "3.replay" (replayOk #[gFdBf]) &&
+  mustHold "3.replay" (replayOk #[gAff0]) &&
+  mustHold "3.replay" (replayOk #[gTc1]) &&
+  mustHold "3.replay" (replayOk #[gTcOrder]) &&
   mustHold "3g_histReplay" histReplayOk &&
+  mustHold "3.replay" (replayOk #[gHist1]) &&
   mustHold "3h_nthRes" nthResOk &&
-  mustHold "3.replay"
-    (replayOk #[gDressDown1, gTsSelf1, gSplit1, gSeas1, gPeer1, gOffBf1, gNonBf, gExa2, gImp0, gAllTypes1,
-      gLifeRuleExp, gHex0, gProtDup, gFdEx, gFdBf, gAff0, gTc1, gTcOrder, gHist1, gNestedNth])
+  mustHold "3.replay" (replayOk #[gNestedNth])
+
+end Part25G3
 
 end Phase59Item3EventAlignment
 
@@ -797,10 +864,17 @@ hand/graveyard reservations / `removeAnyNumberPlusOne` vs `prop.removePlusOneX` 
 `copyAndCast` / `asFlashback` `eligible` & graveyard `isDiscardableCard` guards -/
 section Phase59Item4EventAlignment
 
-#guard
-  let p0 : PlayerId := ⟨0⟩
-  let g0 := emptyHand miniAfterDraw p0
+namespace Part25G4
 
+private def p0 : PlayerId := ⟨0⟩
+
+private def g0 := emptyHand miniAfterDraw p0
+
+-- 4c. `PlayPermission.landsAllowed := false` (including `grantWidowCast`) prevents playing
+--     an exiled land (CR 305.9), while `landsAllowed := true` allows it.
+private def gLand0 := insertObject (insertObject g0 forest p0 .exile) forest p0 .exile
+
+#guard
   -- 4a. `ManaCost.afterReduction` and `Costs.playManaCost` on `{0}`, `{X}` (X=0),
   --     and no-mana-cost cards (normal = unpayable `empty`, alt cost = payable `zero`):
   let xCost : ManaCost := { symbols := #[.x] }
@@ -839,7 +913,6 @@ section Phase59Item4EventAlignment
     ManaCost.afterReduction xCost ((gCost0.playManaCost { xObj with controller := some p0 } xSpellDef).substituteX 0) == ManaCost.zero &&
     gCost0.playManaCost { noCostObj with controller := some p0 } noCostSpellDef == ManaCost.empty &&
     gCost0.playManaCost { noCostObj with controller := some p0 } noCostSpellDef (origPerm := some freePerm) == ManaCost.zero
-
   -- 4b. `solveHybridsPay` prefers the higher `spendOneUnit?`-tier color (spending restricted/rider/
   --     Treasure `{U}` over unrestricted `{W}` on `{W/U}`).
   let wuCost : ManaCost := { symbols := #[.hybrid .white .blue] }
@@ -855,10 +928,6 @@ section Phase59Item4EventAlignment
       spent.size == 1 && spent[0]!.fromTreasure && spent[0]!.mana == .colored .blue &&
       rem.units.size == 1 && rem.units[0]!.mana == .colored .white
     | none => false
-
-  -- 4c. `PlayPermission.landsAllowed := false` (including `grantWidowCast`) prevents playing
-  --     an exiled land (CR 305.9), while `landsAllowed := true` allows it.
-  let gLand0 := insertObject (insertObject g0 forest p0 .exile) forest p0 .exile
   let exLands := gLand0.objects.filter (fun o => o.zone == .exile && o.name == forest.name)
   let castOnlyLand := exLands[0]!
   let playAllowedLand := exLands[1]!
@@ -871,7 +940,13 @@ section Phase59Item4EventAlignment
     !(gLand1.apply p0 (.playLand castOnlyLand.id)).isOk &&
     gLand1.mayPlayLand p0 playAllowedLand &&
     (gLand1.apply p0 (.playLand playAllowedLand.id)).isOk
+  mustHold "4a_afterReductionAndPlayCost" afterReductionAndPlayCostOk &&
+  mustHold "4.replay" (replayOk #[gCost0]) &&
+  mustHold "4b_hybridTier" hybridTierOk &&
+  mustHold "4c_landsAllowed" landsAllowedOk &&
+  mustHold "4.replay" (replayOk #[gLand1])
 
+#guard
   -- 4d. Three `defaultChoiceAction` vs `answerResolutionChoice` panic fixes:
   --     (i) `.chooseCards ids max .creaturesToBattlefield` clamps to `max` without panicking;
   --     (ii) `.triggerModes` on missing `objId` handles cleanly without throwing `"Choose a mode"`;
@@ -925,7 +1000,12 @@ section Phase59Item4EventAlignment
     gTrigModesMissing.pending == .none &&
     gMayCastDone.proposedSpell.isSome &&
     !gMayCastDone.stack.isEmpty
+  mustHold "4d_defaultChoiceFixes" defaultChoiceFixesOk &&
+  mustHold "4.replay" (replayOk #[gChooseCardsClamped]) &&
+  mustHold "4.replay" (replayOk #[gTrigModesMissing]) &&
+  mustHold "4.replay" (replayOk #[gMayCastDone])
 
+#guard
   -- 4e. `copyAndCast` / `asFlashback` obey `eligible` (`landsAllowed := false`) and graveyard
   --     `isDiscardableCard` excludes non-card tokens in `drawPerSevenCardGraveyard` /
   --     `returnFromGyTappedAttackingFinality`.
@@ -950,7 +1030,6 @@ section Phase59Item4EventAlignment
   let eligibleAndGyNonCardOk :=
     (gDrawSeven.player p0).hand.isEmpty &&
     gExLandCopy.pending == .none
-
   -- 4f. `Agent.payManaOrTapFirstSource` pays colored and `.combination` Ward costs,
   --     `activateManaAbility` allows `.custom (.tapObjects ..)` tapping a non-tap-reserved
   --     proposed source!
@@ -991,16 +1070,14 @@ section Phase59Item4EventAlignment
        sid == bounceId && mana.contains (.colored .white) && mana.contains (.colored .blue)
      | _ => false) &&
     tapPickOk
-
-  mustHold "4a_afterReductionAndPlayCost" afterReductionAndPlayCostOk &&
-  mustHold "4b_hybridTier" hybridTierOk &&
-  mustHold "4c_landsAllowed" landsAllowedOk &&
-  mustHold "4d_defaultChoiceFixes" defaultChoiceFixesOk &&
   mustHold "4e_eligibleAndGyNonCard" eligibleAndGyNonCardOk &&
+  mustHold "4.replay" (replayOk #[gDrawSeven]) &&
+  mustHold "4.replay" (replayOk #[gExLandCopy]) &&
   mustHold "4f_wardAndManaRes" wardAndManaResOk &&
-  mustHold "4.replay"
-    (replayOk #[gCost0, gLand1, gChooseCardsClamped, gTrigModesMissing, gMayCastDone,
-      gDrawSeven, gExLandCopy, gWard0, gTapPickProp])
+  mustHold "4.replay" (replayOk #[gWard0]) &&
+  mustHold "4.replay" (replayOk #[gTapPickProp])
+
+end Part25G4
 
 end Phase59Item4EventAlignment
 

@@ -5,7 +5,6 @@ import Mtg.Engine.Catalog.HobbitEternal
 import Mtg.Engine.Game
 import Mtg.Engine.Tests.Builders
 import Mtg.Engine.Tests.Common
-import Mtg.Engine.Tests.Helpers
 import Mtg.Engine.Tests.RulingFixtures
 import Mtg.Engine.Tests.SharedFixtures
 

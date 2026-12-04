@@ -179,15 +179,6 @@ def colors (g : Game) (o : GameObject) : ColorSet :=
 def isColorlessNonland (g : Game) (o : GameObject) : Bool :=
   o.isOnBattlefield && !g.isLand o && (g.colors o).isColorless
 
-private def evalStaticPlayerPredL5 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
-    (p : PlayerId) (pred : PlayerPred) (ok : GameObject → Bool)
-    (ptOf? : Option (GameObject → Int × Int) := none)
-    (kwOf? : Option (GameObject → Array KeywordAbility) := none)
-    (triggerSubject? : Option GameObject := none)
-    (hasKwExtra? : Option (GameObject → KeywordTag → Bool) := none)
-    (eventIdx? : Option Nat := none) : Bool :=
-  g.evalStaticPlayerPredCore src srcCtrl p pred g.colors ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx?
-
 def matchStaticPlayerFilterL5 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
     (pf : PlayerFilter) (p : PlayerId) (ok : GameObject → Bool)
     (ptOf? : Option (GameObject → Int × Int) := none)

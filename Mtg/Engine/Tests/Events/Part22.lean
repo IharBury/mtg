@@ -13,17 +13,29 @@ mana-ability post-log priority grant, `.restorePending` `rewindProposal` / `.sba
 prompt ordering, and `putCardsOnBottom` / `supplyOrder` / `TaskFrame.interp` ordering -/
 section Phase56Item1EventAlignment
 
-#guard
-  let p0 : PlayerId := ⟨0⟩
-  let p1 : PlayerId := ⟨1⟩
-  let p2 : PlayerId := ⟨2⟩
-  let p3 : PlayerId := ⟨3⟩
-  let g4 :=
-    (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
-      (.addPlayer { id := p3, name := "Jace" })
-  let ridA : ReplacementId := { kind := .replaceDraw, player := some p0 }
-  let ridB : ReplacementId := { kind := .replaceDraw, player := some p1 }
+namespace Part22G1
 
+private def p0 : PlayerId := ⟨0⟩
+
+private def p1 : PlayerId := ⟨1⟩
+
+private def p2 : PlayerId := ⟨2⟩
+
+private def p3 : PlayerId := ⟨3⟩
+
+private def g4 :=
+  (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
+    (.addPlayer { id := p3, name := "Jace" })
+
+-- 1a(ii). `prevPending == .none` mana-ability work frame above a pure post-log tail runs the log and grants `p1` priority:
+private def gManaLog0 := addPermanent g4 forest p1 p1
+
+private def mForestId := (gManaLog0.permanentsOf p1)[0]!.id
+
+private def manaPicksWork : WorkStep :=
+  .finishActivateManaAbilityPicks p1 mForestId forest.name #[.colored .green] #[] #[] false false none none 0 false .none
+
+#guard
   -- 1a(i). `SacrificeDiscard.sacrificeForActivation`: resolution-cast spell with mandatory sacrifice
   --        and an enclosing `.driver (.receivePriority p2 .full)` on `g.tasks` must NOT stall with
   --        `pending == .none` and an undrained task stack!
@@ -55,12 +67,6 @@ section Phase56Item1EventAlignment
     gSacResDone.tasks.isEmpty &&
     gSacResDone.priority == p2 &&
     gSacResDone.stack.size == 1
-
-  -- 1a(ii). `prevPending == .none` mana-ability work frame above a pure post-log tail runs the log and grants `p1` priority:
-  let gManaLog0 := addPermanent g4 forest p1 p1
-  let mForestId := (gManaLog0.permanentsOf p1)[0]!.id
-  let manaPicksWork : WorkStep :=
-    .finishActivateManaAbilityPicks p1 mForestId forest.name #[.colored .green] #[] #[] false false none none 0 false .none
   let gManaLogRun :=
     (gManaLog0.changes #[
       .pushTask (.work (.logMessage "after-mana")),
@@ -73,7 +79,12 @@ section Phase56Item1EventAlignment
     gManaLogRun.tasks.isEmpty &&
     (gManaLogRun.player p1).manaPool.green == 1 &&
     gManaLogRun.log.contains "after-mana"
+  mustHold "1a_sacResOuter" sacResOuterOk &&
+  mustHold "1.replay" (replayOk #[gSacResDone]) &&
+  mustHold "1a_manaPostLog" manaPostLogOk &&
+  mustHold "1.replay" (replayOk #[gManaLogRun])
 
+#guard
   -- 1a(iii). `.restorePending` `rewindProposal := true` & `.sbaFixpoint` clearing a lost player's proposal
   --          preserve enclosing `.driver (.receivePriority ...)` frames beneath `.proposalScope`:
   let sorc1Def : CardDef := {
@@ -113,7 +124,13 @@ section Phase56Item1EventAlignment
     gLeaveThenPrioRun.proposedSpell.isNone &&
     !gLeaveThenPrioRun.hasProposalScope &&
     gLeaveThenPrioRun.priority == p3
+  mustHold "1a_seqRewindAndLeaveParity" seqRewindAndLeaveParityOk &&
+  mustHold "1.replay" (replayOk #[gRestoreWithRewindRun]) &&
+  mustHold "1.replay" (replayOk #[gLeaveThenPrioRun])
 
+#guard
+  let ridA : ReplacementId := { kind := .replaceDraw, player := some p0 }
+  let ridB : ReplacementId := { kind := .replaceDraw, player := some p1 }
   -- 1a(iv). `Casting.afterWardResolved` does NOT steal priority from `.driver (.receivePriority p2 .full)`
   --         (no duplicate priority change / priority theft to `p0`), and runs queued `.work` prompt frames first:
   let gWardPrio0 :=
@@ -151,7 +168,6 @@ section Phase56Item1EventAlignment
      | .resolutionChoice q (.chooseObjects { action := .discardChain #[] true 0 "", .. }) => q == p0
      | _ => false) &&
     gWardRecruitDone.tasks == #[.driver .afterWard]
-
   -- 1a(v). Atomic `.logMessage` and `.finishPostStep .markNonManaCostPaid` drain cleanly without stalling
   --        or inventing priority, while preserving any lower `.driver (.receivePriority p2 .full)`:
   let gLogDrain0 :=
@@ -181,7 +197,15 @@ section Phase56Item1EventAlignment
     gLogDrainPrioRun.priority == p2 &&
     gLogDrainPrioRun.tasks.isEmpty &&
     gLogDrainPrioRun.log.contains "probe-log"
+  mustHold "1a_afterWardNoDup" afterWardNoDupOk &&
+  mustHold "1.replay" (replayOk #[gWardPrioDone]) &&
+  mustHold "1.replay" (replayOk #[gWardDiscDone]) &&
+  mustHold "1.replay" (replayOk #[gWardRecruitDone]) &&
+  mustHold "1a_drainUnhandledLeaves" drainUnhandledLeavesOk &&
+  mustHold "1.replay" (replayOk #[gLogDrainRun]) &&
+  mustHold "1.replay" (replayOk #[gLogDrainPrioRun])
 
+#guard
   -- 1b(i). CR 117.3c priority-recipient parity:
   --        - `Casting.completeTurnFaceUp` grants priority to non-active `caster := p1` after draining
   --          intermediate work when no enclosing control owner exists;
@@ -269,7 +293,15 @@ section Phase56Item1EventAlignment
     gPostCastImpRun.priority == p1 &&
     gManaImpRun.pending == .none &&
     gManaImpRun.priority == p1
+  mustHold "1b_cr1173cParity" cr1173cParityOk &&
+  mustHold "1.replay" (replayOk #[gTfuDone]) &&
+  mustHold "1.replay" (replayOk #[gFpscDynRun]) &&
+  mustHold "1.replay" (replayOk #[gFpscLocalDynRun]) &&
+  mustHold "1.replay" (replayOk #[gFpscActDynRun]) &&
+  mustHold "1.replay" (replayOk #[gPostCastImpRun]) &&
+  mustHold "1.replay" (replayOk #[gManaImpRun])
 
+#guard
   -- 1b(ii). Blocking-head prompts stop before lower `.driver (.receivePriority ...)`, prompt-opening
   --         work frames open their prompts cleanly, and non-grant `.finishPostCast` + log drains to outer `p3`:
   let gBlockHeadRun :=
@@ -318,7 +350,15 @@ section Phase56Item1EventAlignment
     gLeftNestedPostCastRun.priority == p3 &&
     gLeftNestedPostCastRun.tasks.isEmpty &&
     gLeftNestedPostCastRun.log.contains "after"
+  mustHold "1b_queueAndSeqProbes" queueAndSeqProbesOk &&
+  mustHold "1.replay" (replayOk #[gBlockHeadRun]) &&
+  mustHold "1.replay" (replayOk #[gSeqNoopSettlingRun]) &&
+  mustHold "1.replay" (replayOk #[gDiscardStepRun]) &&
+  mustHold "1.replay" (replayOk #[gRecruitStepRun]) &&
+  mustHold "1.replay" (replayOk #[gShuffleStepRun]) &&
+  mustHold "1.replay" (replayOk #[gLeftNestedPostCastRun])
 
+#guard
   -- 1b(iii). `TaskFrame.interp` ordering above outer `.work (.restorePending (.scry p0 1))`
   --          (interpreter runs FIRST), in-game `putCardsOnBottom` non-mulligan cause, and
   --          `supplyOrder` `.orderInto` pause deferral:
@@ -372,26 +412,16 @@ section Phase56Item1EventAlignment
     (gInGameBot1.player p0).life == (g4.player p0).life + 2 &&
     gInGameBot1.pending == .scry p0 1 &&
     botMoveCauseNotMulligan
-
-  mustHold "1a_sacResOuter" sacResOuterOk &&
-  mustHold "1a_manaPostLog" manaPostLogOk &&
-  mustHold "1a_seqRewindAndLeaveParity" seqRewindAndLeaveParityOk &&
-  mustHold "1a_afterWardNoDup" afterWardNoDupOk &&
-  mustHold "1a_drainUnhandledLeaves" drainUnhandledLeavesOk &&
-  mustHold "1b_cr1173cParity" cr1173cParityOk &&
-  mustHold "1b_queueAndSeqProbes" queueAndSeqProbesOk &&
   mustHold "1b_interpOuterAndBot" interpOuterAndBotOk &&
+  mustHold "1.replay" (replayOk #[gInterpOuter1]) &&
+  mustHold "1.replay" (replayOk #[gInGameBot1]) &&
   mustHold "1b_ordPausedPending" (match gOrdPaused.pending with | .chooseReplacement q _ => q == p0 | _ => false) &&
   mustHold "1b_ordPausedNoLifeYet" ((gOrdPaused.player p0).life == (g4.player p0).life) &&
   mustHold "1b_ordDoneLife" ((gOrdDone.player p0).life == (g4.player p0).life + 3) &&
-  mustHold "1.replay"
-    (replayOk #[
-      gSacResDone, gManaLogRun, gRestoreWithRewindRun, gLeaveThenPrioRun,
-      gWardPrioDone, gWardDiscDone, gWardRecruitDone, gLogDrainRun, gLogDrainPrioRun,
-      gTfuDone, gFpscDynRun, gFpscLocalDynRun, gFpscActDynRun, gPostCastImpRun, gManaImpRun,
-      gBlockHeadRun, gSeqNoopSettlingRun, gDiscardStepRun, gRecruitStepRun,
-      gShuffleStepRun, gLeftNestedPostCastRun,
-      gInterpOuter1, gInGameBot1, gOrdPaused, gOrdDone ])
+  mustHold "1.replay" (replayOk #[gOrdPaused]) &&
+  mustHold "1.replay" (replayOk #[gOrdDone])
+
+end Part22G1
 
 end Phase56Item1EventAlignment
 
@@ -401,22 +431,35 @@ paused `.move`/`.destroyPermanent`/`.endControlExileLoop`/`.checkSBA` & `StateBa
 `chooseLegend` & `sacrificePermanentsLoop` deferral, and `.control`/`.copy` CR 800.4c log order -/
 section Phase56Item2EventAlignment
 
-#guard
-  let p0 : PlayerId := ⟨0⟩
-  let p1 : PlayerId := ⟨1⟩
-  let p2 : PlayerId := ⟨2⟩
-  let p3 : PlayerId := ⟨3⟩
-  let g4 :=
-    (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
-      (.addPlayer { id := p3, name := "Jace" })
-  let bearExpMsg := s!"{bear.name} can no longer be played from exile"
-  let countBearExpLogs (g : Game) := (g.log.filter (· == bearExpMsg)).size
-  let mayCastFromExileDef : CardDef := {
-    bear with
-    name := "P56i2 CastFromExileSrc"
-    staticAbilities := #[.ruleModifying none (.play (.mayPlayFrom .you .exile .anyObject true true false false))]
-  }
+namespace Part22G2
 
+private def p0 : PlayerId := ⟨0⟩
+
+private def p1 : PlayerId := ⟨1⟩
+
+private def p2 : PlayerId := ⟨2⟩
+
+private def p3 : PlayerId := ⟨3⟩
+
+private def g4 :=
+  (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
+    (.addPlayer { id := p3, name := "Jace" })
+
+private def bearExpMsg := s!"{bear.name} can no longer be played from exile"
+
+private def countBearExpLogs (g : Game) := (g.log.filter (· == bearExpMsg)).size
+
+private def mayCastFromExileDef : CardDef := {
+  bear with
+  name := "P56i2 CastFromExileSrc"
+  staticAbilities := #[.ruleModifying none (.play (.mayPlayFrom .you .exile .anyObject true true false false))]
+}
+
+-- `restoreCopiesWhere`: `cdKeepId` (stays on battlefield) logs copy-end BEFORE `cdRelicId` is exiled under CR 800.4c,
+-- while co-departing `cdRelicId` emits NO spurious `"is no longer a copy"` log:
+private def cloneCard : CardDef := { bear with name := "P56i2 ClonedFace" }
+
+#guard
   -- 2a(i). `Leaving.clearAbortedProposalPromptInFrame` clears aborted proposal `savedPending` across
   --        `.sbaFixpoint` and `.driver (.concedeTail _)` frames on `g.tasks` when `p1` concedes:
   let gClrBase := insertObject g4 bear p1 .stack (some p1)
@@ -449,7 +492,10 @@ section Phase56Item2EventAlignment
     (match (gClr1.tasks[0]? : Option TaskFrame) with
      | some (.driver (.concedeTail st)) => st.remaining == #[p3] && st.savedPending == none
      | _ => false)
+  mustHold "2a_clearAbortedPreservesFromIdx" clearPreservesIdxOk &&
+  mustHold "2.replay" (replayOk #[gClr1])
 
+#guard
   -- 2a(ii). Authoritative `pendingPfeCheck` pruning & reactivation inside batches:
   --         (a) Exiled card `idA` whose permission expired then left exile in the same batch is NOT logged,
   --             while sibling same-named `idB` logs once;
@@ -513,7 +559,11 @@ section Phase56Item2EventAlignment
     countBearExpLogs gAmb4 == 3 &&
     countBearExpLogs gAmbSingle1 == 1 &&
     countBearExpLogs gAmbSingle2 == 3
+  mustHold "2a_hasLoggedGhostAndClamp" hasLoggedGhostAndClampOk &&
+  mustHold "2.replay" (replayOk #[gGhost4]) &&
+  mustHold "2.replay" (replayOk #[gAmb4])
 
+#guard
   -- 2a(iii). While paused on `.chooseReplacement` or an open prompt with queued work and
   --          `mayCastExiledBySource` still live, `pendingPfeCheck` retains `outExId` across
   --          `flushPendingPfeCheck`, `finishAndGrantPriority`, `finishResolutionChoice`, and
@@ -557,7 +607,6 @@ section Phase56Item2EventAlignment
     gPromptPfeRecv.pendingPfeCheck.contains outExId &&
     countBearExpLogs gPromptPfeDone == 1 &&
     gPromptPfeDone.pendingPfeCheck.isEmpty
-
   -- 2b(i)–(ii). Simultaneous `sacrificePermanentsLoop` & `chooseLegend` `.playFromExile` deferral
   --             when a `.playFromExile` source moves BEFORE a `mayCastExiledBySource` permanent in the same batch:
   let gSacLoopBase := insertObject (addPermanent (addPermanent g4 bear p0 p0) mayCastFromExileDef p0 p0) bear p0 .exile
@@ -589,7 +638,13 @@ section Phase56Item2EventAlignment
   let sacAndLegendDeferOk :=
     countBearExpLogs gSacLoopDone == 1 &&
     countBearExpLogs gLegDefDone == 1
+  mustHold "2a_emitOuterPlace" outerPlaceOk &&
+  mustHold "2.replay" (replayOk #[gOutPlaceDef]) &&
+  mustHold "2b_sacAndLegendDefer" sacAndLegendDeferOk &&
+  mustHold "2.replay" (replayOk #[gSacLoopDone]) &&
+  mustHold "2.replay" (replayOk #[gLegDefDone])
 
+#guard
   -- 2b(iii). `.control` / `.copy` CR 800.4c co-departing reconciliation log order:
   --          `restoreControlUntilSourceLeaves` and `restoreCopiesWhere` skip spurious return/copy-end logs
   --          for co-departing CR 800.4c permanents, while logging non-co-departing copy ends BEFORE exile!
@@ -610,9 +665,6 @@ section Phase56Item2EventAlignment
   let noSpuriousReturnLog :=
     !ctrlNewLogs.any (fun s => s.contains hero.name && s.contains "returns to") &&
     (gCoDepCtrlDone.findObject? (gCoDepCtrlDone.followMoved cdPermId)).any (·.zone == .exile)
-  -- `restoreCopiesWhere`: `cdKeepId` (stays on battlefield) logs copy-end BEFORE `cdRelicId` is exiled under CR 800.4c,
-  -- while co-departing `cdRelicId` emits NO spurious `"is no longer a copy"` log:
-  let cloneCard : CardDef := { bear with name := "P56i2 ClonedFace" }
   let gCoCopyBase := addPermanent (addPermanent g4 relicDef p0 p2) bear p1 p1
   let cdRelicId := (gCoCopyBase.permanentsOf p2)[0]!.id
   let cdKeepId := (gCoCopyBase.permanentsOf p1)[0]!.id
@@ -636,28 +688,6 @@ section Phase56Item2EventAlignment
      | _, _ => false) &&
     (copyNewLogs.filter (fun s => s.contains "is no longer a copy")).size == 1 &&
     (gCoCopyDone.findObject? (gCoCopyDone.followMoved cdRelicId)).any (·.zone == .exile)
-
-  -- `expireEffectById` `.commandEmblem` skips spurious copy-end & control-return logs for CR 800.4c co-departing:
-  let embDef : CardDef := { name := "P56i2 Emb", types := #[] }
-  let gEmbCo0 := insertObject (addPermanent g4 hero p0 p2) embDef p1 .command (some p1)
-  let embCoPermId := (gEmbCo0.permanentsOf p2)[0]!.id
-  let embCoId := (gEmbCo0.objects.filter (·.zone == .command)).back!.id
-  let gEmbCo1 :=
-    mustApply
-      (((gEmbCo0.createEffect (.gameRule (.commandEmblem embCoId) .untilEndOfTurn) (cause := some testCause)).createEffect
-        (.layered (.objects #[embCoPermId]) (.control p1) (.whileInZone embCoId .command)) (cause := some testCause)).createEffect
-        (.layered (.objects #[embCoPermId]) (.copy cloneCard) (.whileInZone embCoId .command)) (cause := some testCause))
-      p2 .concede
-  let embEid :=
-    (gEmbCo1.activeEffects.find? fun (_, e) =>
-      match e with | .gameRule (.commandEmblem id) _ => id == embCoId | _ => false).get!.1
-  let logBeforeEmb := gEmbCo1.log.size
-  let gEmbCoDone := gEmbCo1.expireEffectById embEid (cause := some testCause) (reconcileControl := true)
-  let embNewLogs := gEmbCoDone.log.extract logBeforeEmb gEmbCoDone.log.size
-  let embCoDepartOk :=
-    !embNewLogs.any (fun s => s.contains "returns to" || s.contains "is no longer a copy") &&
-    (gEmbCoDone.findObject? (gEmbCoDone.followMoved embCoPermId)).any (·.zone == .exile)
-
   -- Paused `.move` (`deferPlayFromExileLogs := true`) & `.checkSBA (some fromIdx)` deferral across `.chooseReplacement`:
   let sbaReplA : ReplacementId := { kind := .exileOppDeath, player := some p1 }
   let sbaReplB : ReplacementId := { kind := .exileOppDeath, player := some p2 }
@@ -685,16 +715,39 @@ section Phase56Item2EventAlignment
     (match gSbaPaused.pending with | .chooseReplacement q _ => q == p0 | _ => false) &&
     countBearExpLogs gSbaPaused == 0 &&
     countBearExpLogs gSbaDone == 1
-
-  mustHold "2a_clearAbortedPreservesFromIdx" clearPreservesIdxOk &&
-  mustHold "2a_hasLoggedGhostAndClamp" hasLoggedGhostAndClampOk &&
-  mustHold "2a_emitOuterPlace" outerPlaceOk &&
-  mustHold "2b_sacAndLegendDefer" sacAndLegendDeferOk &&
   mustHold "2b_sbaPauseDefer" sbaPauseDeferOk &&
-  mustHold "2b_coDepartControlAndCopyOrder" (noSpuriousReturnLog && restoreCopyOrderOk && embCoDepartOk) &&
-  mustHold "2.replay"
-    (replayOk #[gClr1, gGhost4, gAmb4, gOutPlaceDef, gSacLoopDone, gLegDefDone,
-      gCoDepCtrlDone, gCoCopyDone, gEmbCoDone, gSbaPaused, gSbaDone])
+  mustHold "2.replay" (replayOk #[gSbaPaused]) &&
+  mustHold "2.replay" (replayOk #[gSbaDone]) &&
+  mustHold "2b_coDepartControlAndCopyOrder" noSpuriousReturnLog &&
+  mustHold "2.replay" (replayOk #[gCoDepCtrlDone]) &&
+  mustHold "2b_coDepartControlAndCopyOrder" restoreCopyOrderOk &&
+  mustHold "2.replay" (replayOk #[gCoCopyDone])
+
+#guard
+  -- `expireEffectById` `.commandEmblem` skips spurious copy-end & control-return logs for CR 800.4c co-departing:
+  let embDef : CardDef := { name := "P56i2 Emb", types := #[] }
+  let gEmbCo0 := insertObject (addPermanent g4 hero p0 p2) embDef p1 .command (some p1)
+  let embCoPermId := (gEmbCo0.permanentsOf p2)[0]!.id
+  let embCoId := (gEmbCo0.objects.filter (·.zone == .command)).back!.id
+  let gEmbCo1 :=
+    mustApply
+      (((gEmbCo0.createEffect (.gameRule (.commandEmblem embCoId) .untilEndOfTurn) (cause := some testCause)).createEffect
+        (.layered (.objects #[embCoPermId]) (.control p1) (.whileInZone embCoId .command)) (cause := some testCause)).createEffect
+        (.layered (.objects #[embCoPermId]) (.copy cloneCard) (.whileInZone embCoId .command)) (cause := some testCause))
+      p2 .concede
+  let embEid :=
+    (gEmbCo1.activeEffects.find? fun (_, e) =>
+      match e with | .gameRule (.commandEmblem id) _ => id == embCoId | _ => false).get!.1
+  let logBeforeEmb := gEmbCo1.log.size
+  let gEmbCoDone := gEmbCo1.expireEffectById embEid (cause := some testCause) (reconcileControl := true)
+  let embNewLogs := gEmbCoDone.log.extract logBeforeEmb gEmbCoDone.log.size
+  let embCoDepartOk :=
+    !embNewLogs.any (fun s => s.contains "returns to" || s.contains "is no longer a copy") &&
+    (gEmbCoDone.findObject? (gEmbCoDone.followMoved embCoPermId)).any (·.zone == .exile)
+  mustHold "2b_coDepartControlAndCopyOrder" embCoDepartOk &&
+  mustHold "2.replay" (replayOk #[gEmbCoDone])
+
+end Part22G2
 
 end Phase56Item2EventAlignment
 
@@ -705,11 +758,15 @@ Layer 5–6 evaluation (`Core.colors` face-down / CR 305.7 / `.modifyColors`, La
 self-flash `nth?` / `faceManaValue` & `playPermissionFor?` / Layer-4–5 CDAs in timing & costs -/
 section Phase56Item3EventAlignment
 
-#guard
-  let p0 : PlayerId := ⟨0⟩
-  let p1 : PlayerId := ⟨1⟩
-  let g0 := miniAfterDraw
+namespace Part22G3
 
+private def p0 : PlayerId := ⟨0⟩
+
+private def p1 : PlayerId := ⟨1⟩
+
+private def g0 := miniAfterDraw
+
+#guard
   -- 3a(i). `EventObject` designation LKI:
   --        - `entersPrepared` permanent (no `designation` event) snapshots `prepared := true` and survives
   --          `wasPreparedAtDeparture` / `viewHasDesignation` / `Damage.damageSourceFromSnapshot`;
@@ -742,7 +799,10 @@ section Phase56Item3EventAlignment
     EvalExpr.evalObjectPred gDesLeft { controller := p0 } lkiViewDes (.hasDesignation .goaded) &&
     EvalExpr.evalObjectPred gDesLeft { controller := p0 } lkiViewDes (.hasDesignation .ringBearer) &&
     (Game.damageSourceObjectFromLki snapDes (prepared := snapDes.prepared)).status.prepared
+  mustHold "3a_desigLki" desigLkiOk &&
+  mustHold "3.replay" (replayOk #[gDesLeft])
 
+#guard
   -- 3a(ii). Protection completeness:
   --         - `.protection .everything` blocks targeting with `sourceId == none`;
   --         - command-zone emblem granting `.player (.protectionFrom .you (.color (.literal .red)))` blocks
@@ -798,7 +858,12 @@ section Phase56Item3EventAlignment
     repLkiPerm.amount == 0 &&
     (gLkiPermDmg.object! protRedObj.id).status.damage == (0 : Int) &&
     gGrant3.protectedFrom (gGrant3.object! grantTgt.id) (gGrant3.permanentsOf p1)[0]!
+  mustHold "3a_protComplete" protCompleteOk &&
+  mustHold "3.replay" (replayOk #[gEmbDmg]) &&
+  mustHold "3.replay" (replayOk #[gLkiPermDmg]) &&
+  mustHold "3.replay" (replayOk #[gGrant3])
 
+#guard
   -- 3a(iii). Layer 5–6 evaluation:
   --          - `Core.colors` applies Layer-5 color-changing effects to face-down permanents;
   --          - `Core.colors` skips color CDA when Layer-4 `strippedRulesTextByBasicLandSet` holds (CR 305.7);
@@ -849,7 +914,6 @@ section Phase56Item3EventAlignment
     !(gL51.colors (gL51.object! cdaLandId)).contains .green &&
     gL60.hasFlying (gL60.object! swordId) &&
     !gL6Stripped.hasFlying (gL6Stripped.object! swordId)
-
   -- 3b(i). Multi-turn attacking / removedFromCombat resets cleanly across turns, plus
   --        `Core.evalStaticCondL5` `.firstResolutionThisTurn` & `EvalExpr` `lookBackState?`:
   let gCbt0 := addPermanent g0 bear p0 p0
@@ -878,7 +942,12 @@ section Phase56Item3EventAlignment
     !gFirstRes2.evalTriggerCond p0 (some (gFirstRes2.object! atkId)) none firstResCond &&
     EvalExpr.evalCondition gLbPost { controller := p0 } drewCond &&
     !EvalExpr.evalCondition gLbPost { controller := p0, lookBackState? := some gLbPre } drewCond
+  mustHold "3a_layer56" layer56Ok &&
+  mustHold "3.replay" (replayOk #[gL51]) &&
+  mustHold "3.replay" (replayOk #[gL6Stripped]) &&
+  mustHold "3b_combatAndHistory" combatAndHistoryOk
 
+#guard
   -- 3b(ii)–(iv). `.otherSpellsManaValueThisTurn` proposed-spell `ownFallback` guard, self-flash `nth?`,
   --              `faceManaValue` & `playPermissionFor?` Impending/Morph parity, and Layer-4/5 CDAs in timing/costs:
   let mv4SpellDef : CardDef := {
@@ -943,18 +1012,15 @@ section Phase56Item3EventAlignment
     (insertObject g0 cdaGreenCreatDef p0 (.hand p0)).createEffect
       (ContinuousEffectSpec.pendingFreeRGCreatureThisTurn p0) (cause := some testCause)
   let cdaGreenObj := gFreeRg.object! (gFreeRg.player p0).hand.back!
-  mustHold "3a_desigLki" desigLkiOk &&
-  mustHold "3a_protComplete" protCompleteOk &&
-  mustHold "3a_layer56" layer56Ok &&
-  mustHold "3b_combatAndHistory" combatAndHistoryOk &&
   mustHold "3b_ownMv" (ownMvDuringProposal == 3) &&
   mustHold "3b_selfFlash1" (gOppTurn.timingAllowsCast p0 selfFlashFirstDef) &&
   mustHold "3b_selfFlash2" (!gOppTurnCast1.timingAllowsCast p0 selfFlashFirstDef) &&
   mustHold "3b_impPerm" ((gImpPerm.playPermissionFor? p0 impExObj (face? := some impFace)).any (!·.payLifeEqualManaValue)) &&
   mustHold "3b_morphPerm" ((gImpPerm.playPermissionFor? p0 morphExObj (face? := some morphSpellFace)).any (·.payLifeEqualManaValue)) &&
   mustHold "3b_freeRgCda" (gFreeRg.playManaCost { cdaGreenObj with controller := some p0 } cdaGreenCreatDef == ManaCost.zero) &&
-  mustHold "3.replay"
-    (replayOk #[gDesLeft, gEmbDmg, gLkiPermDmg, gGrant3, gL51, gL6Stripped, gFreeRg])
+  mustHold "3.replay" (replayOk #[gFreeRg])
+
+end Part22G3
 
 end Phase56Item3EventAlignment
 
@@ -964,10 +1030,27 @@ end Phase56Item3EventAlignment
 `castAsPartOfResolution` stack invariant) -/
 section Phase56Item4EventAlignment
 
-#guard
-  let p0 : PlayerId := ⟨0⟩
-  let g0 := emptyHand miniAfterDraw p0
+namespace Part22G4
 
+private def p0 : PlayerId := ⟨0⟩
+
+private def g0 := emptyHand miniAfterDraw p0
+
+-- 4a(ii). Balin bounced-token discard count & `entersUntappedBehold` token filter:
+private def gobTokDef : CardDef := {
+  creature "P56i4 HandGobTok" ManaCost.empty #[.goblin] 1 1 with
+  isToken := true
+}
+
+private def _h22 := g0.createOneToken p0 gobTokDef (cause := some testCause)
+private def gBalin0 := _h22.1
+private def gtok := _h22.2
+
+private def _h23 := gBalin0.move gtok.id (.hand p0) none (cause := some testCause)
+private def gBalin1 := _h23.1
+private def gtokHandId := _h23.2
+
+#guard
   -- 4a(i). Zemo's Boast black-token graveyard non-reversal:
   --        A black token in the graveyard is ignored by Zemo's Boast candidate selection,
   --        so 2 real black cards (16 symbols) + a dead black token (10 symbols) still succeeds cleanly
@@ -1013,14 +1096,6 @@ section Phase56Item4EventAlignment
     !(gZemoPrompt.apply p0 (.choosePermanents #[realGyIds[0]!, btokGyId])).isOk &&
     gZemoPaid.stack.size == 1 &&
     !(gZemoShortAtk.apply p0 (.activate zemoS.id zemoIdx)).isOk
-
-  -- 4a(ii). Balin bounced-token discard count & `entersUntappedBehold` token filter:
-  let gobTokDef : CardDef := {
-    creature "P56i4 HandGobTok" ManaCost.empty #[.goblin] 1 1 with
-    isToken := true
-  }
-  let (gBalin0, gtok) := g0.createOneToken p0 gobTokDef (cause := some testCause)
-  let (gBalin1, gtokHandId) := gBalin0.move gtok.id (.hand p0) none (cause := some testCause)
   let gBalin2 := insertObject gBalin1 bear p0 (.hand p0)
   let libBefore := (gBalin2.player p0).library.size
   let gyBefore := (gBalin2.player p0).graveyard.size
@@ -1049,7 +1124,15 @@ section Phase56Item4EventAlignment
   let entersBeholdFilterOk :=
     gBeh1.pending == Pending.none &&
     (gBeh1.permanentsOf p0).any (fun o => o.name == beholdLandDef.name && o.status.tapped)
+  mustHold "4a_zemoTokenFiltered" zemoTokenFilteredOk &&
+  mustHold "4.replay" (replayOk #[gZemoPrompt]) &&
+  mustHold "4.replay" (replayOk #[gZemoPaid]) &&
+  mustHold "4a_balinCount" balinCountOk &&
+  mustHold "4.replay" (replayOk #[gBalinDone]) &&
+  mustHold "4a_entersBeholdFilter" entersBeholdFilterOk &&
+  mustHold "4.replay" (replayOk #[gBeh1])
 
+#guard
   -- 4a(iii). Mid-game `putCardsOnBottom` / `Mtg.Engine.applyIdle` / `castAsPartOfResolution` stack invariant:
   let gTokHandOnly := gBalin1
   let gBotTokPrompt := gTokHandOnly.change (.pending (.putOnBottom p0 1))
@@ -1071,13 +1154,11 @@ section Phase56Item4EventAlignment
     !(gIdleBot.player p0).hand.contains realBearHandId &&
     ((gIdleBot.player p0).library[0]?.bind gIdleBot.findObject?).any (·.name == bear.name) &&
     gCastTok2.stack.isEmpty
-
-  mustHold "4a_zemoTokenFiltered" zemoTokenFilteredOk &&
-  mustHold "4a_balinCount" balinCountOk &&
-  mustHold "4a_entersBeholdFilter" entersBeholdFilterOk &&
   mustHold "4a_tokGuardAndStack" tokGuardAndStackOk &&
-  mustHold "4.replay"
-    (replayOk #[gZemoPrompt, gZemoPaid, gBalinDone, gBeh1, gIdleBot, gCastTok2])
+  mustHold "4.replay" (replayOk #[gIdleBot]) &&
+  mustHold "4.replay" (replayOk #[gCastTok2])
+
+end Part22G4
 
 end Phase56Item4EventAlignment
 

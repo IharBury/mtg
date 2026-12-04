@@ -1,6 +1,7 @@
 import Mtg.Engine.Catalog
 import Mtg.Engine.Game
 import Mtg.Engine.Rules
+import Mtg.Demo.Commands
 import Mtg.Demo.DeckList
 import Mtg.Demo.Render
 import Mtg.Demo.WelcomeDecks
@@ -165,10 +166,6 @@ def demoConfig (seed : UInt64) (startingPlayer : Option Nat := some 0)
 def firstUsage (seats : Array Seat) : String :=
   let names := String.intercalate " or " (seats.toList.map (·.name))
   s!"usage: first <name> ({names})"
-
-/-- Drop empty tokens from a command line. -/
-def commandTokens (tokens : List String) : List String :=
-  tokens.filter (fun t => !t.isEmpty)
 
 /-- Seat index of a player name, ignoring case. -/
 def parsePlayerName (seats : Array Seat) (name : String) : Except String Nat :=

@@ -1,4 +1,5 @@
 import Mtg.Engine.Game.State.Core
+import Mtg.Engine.Game.State.Changes
 
 /-!
 # Permanent & Continuous-Effect Reducers (`Game.State.PermanentReducers`)

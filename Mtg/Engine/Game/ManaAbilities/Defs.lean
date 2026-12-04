@@ -1,5 +1,6 @@
 import Mtg.Engine.Card.ExprPrint
 import Mtg.Engine.Game.ActivationCosts.Search
+import Mtg.Engine.Game.Layers.Snapshot
 import Mtg.Engine.Game.Timing
 
 /-!
@@ -475,8 +476,8 @@ def canPayExileManaSymbols (g : Game) (p : PlayerId) (srcId : ObjectId)
     !eligible.isEmpty && total ≥ minSyms
 
 /-- Validate that `o` is in the activation zone required by `ab` for `p`
-(CR 113.6 / 602.5 / 605.3). Shared by `manaAbilitySourceZoneOk`,
-`validateActivationCore`, `activateManaAbility`, and `Activation.validateActivation`. -/
+(CR 113.6 / 602.5 / 605.3). Shared by `validateActivationCore`,
+`activateManaAbility`, and `Activation.validateActivation`. -/
 def validateActivationZone (g : Game) (p : PlayerId) (o : GameObject) (ab : ActivatedAbility)
     (isMana : Bool := false) : Except String Unit := do
   let oname := g.name o
@@ -566,10 +567,6 @@ def validateActivationRules (g : Game) (p : PlayerId) (o : GameObject)
         throw s!"{oname}'s ability can't be activated now (its \"Activate only if\" condition isn't met)"
       else
         throw s!"{oname}'s ability can be activated only if {ToOracle.toOracle { capitalize := false } cond}"
-
-/-- Whether `o` is in the activation zone required by `d` for `p` (CR 113.6 / 605.3). -/
-def manaAbilitySourceZoneOk (g : Game) (p : PlayerId) (o : GameObject) (d : ManaAbilityDef) : Bool :=
-  (g.validateActivationZone p o d.ability (isMana := true)).isOk
 
 /-- Whether `d` is a plain `{T}` mana ability after `activationManaCost`
 reductions on `o` for `p`. -/

@@ -16,17 +16,23 @@ probing, `Event.lean` 12 pure-log leaves & narrowed `isPurePriorityGrantLeaf`, u
 interactive `reattachOuterCont` `currentInterpWait?` ordering -/
 section Phase57Item1EventAlignment
 
+namespace Part23G1
+
+private def p0 : PlayerId := ⟨0⟩
+
+private def p1 : PlayerId := ⟨1⟩
+
+private def p2 : PlayerId := ⟨2⟩
+
+private def p3 : PlayerId := ⟨3⟩
+
+private def g4 :=
+  (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
+    (.addPlayer { id := p3, name := "Jace" })
+
 #guard
-  let p0 : PlayerId := ⟨0⟩
-  let p1 : PlayerId := ⟨1⟩
-  let p2 : PlayerId := ⟨2⟩
-  let p3 : PlayerId := ⟨3⟩
-  let g4 :=
-    (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
-      (.addPlayer { id := p3, name := "Jace" })
   let leyADef : CardDef := { name := "P57i1 LeyA", types := #[.enchantment] }
   let leyBDef : CardDef := { name := "P57i1 LeyB", types := #[.enchantment] }
-
   -- 1a(i). Top-level queue helpers: `.chooseReplacement` `openedNewPrompt` does NOT falsely
   --        settle `anyContinuationSettlesControlFlow`, and continues past `.chooseReplacement`
   --        to find remaining live queued priority grants (including `.finishResolutionChoice`)!
@@ -83,7 +89,12 @@ section Phase57Item1EventAlignment
     gQWithImplicitDone.pending == .none &&
     (gQWithImplicitDone.player p0).life == lifeBeforeQ - 4 &&
     gQWithImplicitDone.tasks.isEmpty
+  mustHold "1a_topLevelQueue" topLevelQueueOk &&
+  mustHold "1.replay" (replayOk #[gQNoGrantDone]) &&
+  mustHold "1.replay" (replayOk #[gQWithExplicitDone]) &&
+  mustHold "1.replay" (replayOk #[gQWithImplicitDone])
 
+#guard
   -- 1a(ii). 12 pure-log `WorkStep` leaves never invent control owners or prompts,
   --         and a mana ability (`prevPending == .none`) followed by a pure-log work step
   --         grants priority to the activating player (`p1`) on the trampoline:
@@ -118,7 +129,6 @@ section Phase57Item1EventAlignment
     gManaPlusRun.tasks.isEmpty &&
     gManaPlusRun.playersReceivePriority &&
     gManaPlusRun.priority == p1
-
   -- 1a(iii). Queued control-owner preservation & proposal-reversal truncation on the trampoline:
   -- (a) `.afterTriggerTargetsChosen` & `.resumeTriggerModesAfterLeave` preserve an enclosing
   --     `.driver (.receivePriority p2)` instead of defaulting to `activePlayer`:
@@ -159,6 +169,17 @@ section Phase57Item1EventAlignment
     gDrainRun.tasks.isEmpty &&
     (gDrainRun.permanentsOf p0).isEmpty &&
     gDrainRun.priority == p2
+  mustHold "1a_pureLogAndPrio" pureLogManaPrioOk &&
+  mustHold "1.replay" (replayOk #[gPureLog12Run]) &&
+  mustHold "1.replay" (replayOk #[gManaPlusRun]) &&
+  mustHold "1a_afterTrigWired" afterTrigWiredOk &&
+  mustHold "1.replay" (replayOk #[gAfterTrigRun]) &&
+  mustHold "1a_resumeTrigWired" resumeTrigWiredOk &&
+  mustHold "1.replay" (replayOk #[gResumeTrigRun]) &&
+  mustHold "1a_drainProbe" drainProbeOk &&
+  mustHold "1.replay" (replayOk #[gDrainRun])
+
+#guard
   -- (c) `.sbaFixpoint` delegating to a proposal-reversing `.restorePending` inside a delimited
   --     `.proposalScope` truncates subsequent work steps queued above `.proposalScope`!
   let sorc1Def : CardDef := {
@@ -183,7 +204,6 @@ section Phase57Item1EventAlignment
     gRevRun.proposedSpell.isNone &&
     !gRevRun.hasProposalScope &&
     !gRevRun.log.contains "should-not-run-after-leave-reverse"
-
   -- 1b(i). CR 117.3c non-active outer-work priority preservation:
   --        Non-active player `p1` (activePlayer is `p0`) completes a `.spell` cast while a
   --        non-priority outer `.work` task is queued beneath `.proposalScope`; priority MUST
@@ -210,7 +230,6 @@ section Phase57Item1EventAlignment
     gNonActDone.pending == .none &&
     gNonActDone.priority == p1 &&
     gNonActDone.log.contains "non-active-outer-log"
-
   -- 1b(ii). `SacrificeDiscard` `sourceId == none` with a suspended `.interp` frame resumes cleanly
   --         on the trampoline (never stalls!), and `Casting.afterWardResolved` does not execute
   --         queued outer work while a non-`sbaPaused` `pending` prompt is open:
@@ -232,6 +251,14 @@ section Phase57Item1EventAlignment
     gSacInterpDone.pending == .none &&
     gSacInterpDone.topInterp?.isNone &&
     (gSacInterpDone.player p0).life == lifeBeforeSi + 3
+  mustHold "1a_leaveDelegateRev" leaveDelegateRevOk &&
+  mustHold "1.replay" (replayOk #[gRevRun]) &&
+  mustHold "1b_nonActOuterPrio" nonActOuterPrioOk &&
+  mustHold "1.replay" (replayOk #[gNonActDone]) &&
+  mustHold "1b_sacInterpResume" sacInterpResumeOk &&
+  mustHold "1.replay" (replayOk #[gSacInterpDone])
+
+#guard
   -- `afterWardResolved` with a non-`sbaPaused` open prompt does NOT prematurely run queued tasks:
   let gWardOpen :=
     g4.changes #[
@@ -243,7 +270,6 @@ section Phase57Item1EventAlignment
     gWardAfter.pending == .scry p0 1 &&
     gWardAfter.tasks == #[.driver .afterWard, .work (.logMessage "keep-outer")] &&
     !gWardAfter.log.contains "keep-outer"
-
   -- 1b(iii). LIFO `Game.tasks` ordering runs inner `.interp` BEFORE outer `.work`:
   let gScryOrd0 := g4
   let interpAfterScry : InterpState := {
@@ -273,21 +299,12 @@ section Phase57Item1EventAlignment
     (match lifeIdx?, outerLogIdx? with
      | some li, some oi => li < oi
      | _, _ => false)
-
-  mustHold "1a_topLevelQueue" topLevelQueueOk &&
-  mustHold "1a_pureLogAndPrio" pureLogManaPrioOk &&
-  mustHold "1a_afterTrigWired" afterTrigWiredOk &&
-  mustHold "1a_resumeTrigWired" resumeTrigWiredOk &&
-  mustHold "1a_drainProbe" drainProbeOk &&
-  mustHold "1a_leaveDelegateRev" leaveDelegateRevOk &&
-  mustHold "1b_nonActOuterPrio" nonActOuterPrioOk &&
-  mustHold "1b_sacInterpResume" sacInterpResumeOk &&
   mustHold "1b_wardPendingOrder" wardPendingOrderOk &&
+  mustHold "1.replay" (replayOk #[gWardAfter]) &&
   mustHold "1b_reattachOrder" reattachOrderOk &&
-  mustHold "1.replay"
-    (replayOk #[gQNoGrantDone, gQWithExplicitDone, gQWithImplicitDone, gPureLog12Run, gManaPlusRun,
-      gAfterTrigRun, gResumeTrigRun, gDrainRun, gRevRun, gNonActDone, gSacInterpDone, gWardAfter,
-      gScryOrdDone])
+  mustHold "1.replay" (replayOk #[gScryOrdDone])
+
+end Part23G1
 
 end Phase57Item1EventAlignment
 
@@ -299,19 +316,27 @@ multi-permanent move loops (`destroyPermanentsLoop`, `exilePermanentsLoop`, `fli
 CR 800.4c reconciliation -/
 section Phase57Item2EventAlignment
 
-#guard
-  let p0 : PlayerId := ⟨0⟩
-  let p1 : PlayerId := ⟨1⟩
-  let p2 : PlayerId := ⟨2⟩
-  let g3 := miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })
-  let bearExpMsg := s!"{bear.name} can no longer be played from exile"
-  let countBearExpLogs (g : Game) := (g.log.filter (· == bearExpMsg)).size
-  let mayCastFromExileDef : CardDef := {
-    bear with
-    name := "P57i2 CastFromExileSrc"
-    staticAbilities := #[.ruleModifying none (.play (.mayPlayFrom .you .exile .anyObject true true false false))]
-  }
+namespace Part23G2
 
+private def p0 : PlayerId := ⟨0⟩
+
+private def p1 : PlayerId := ⟨1⟩
+
+private def p2 : PlayerId := ⟨2⟩
+
+private def g3 := miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })
+
+private def bearExpMsg := s!"{bear.name} can no longer be played from exile"
+
+private def countBearExpLogs (g : Game) := (g.log.filter (· == bearExpMsg)).size
+
+private def mayCastFromExileDef : CardDef := {
+  bear with
+  name := "P57i2 CastFromExileSrc"
+  staticAbilities := #[.ruleModifying none (.play (.mayPlayFrom .you .exile .anyObject true true false false))]
+}
+
+#guard
   -- 2a(i). `runEndControlExileLoop` & paused `ceaseToExist`:
   --        synchronous `runEndControlExileLoop` logs `.playFromExile` expiry once; real `.chooseReplacement`
   --        pause reached via `ceaseToExist` retains `pendingPfeCheck` until resumed, then exiles
@@ -359,7 +384,6 @@ section Phase57Item2EventAlignment
     countBearExpLogs gEcCeased == 0 &&
     countBearExpLogs gEcResumed == 1 &&
     (gEcResumed.findObject? (gEcResumed.followMoved ecPausePermId)).any (·.zone == .exile)
-
   -- 2a(ii). CR 704.5q counter annihilation removes `+1/+1` and `-1/-1` counters cleanly via
   --         `finishSbaSweep` `.counterAnnihilation` stage:
   let gAnnih0 := addPermanent g3 bear p0 p0
@@ -372,7 +396,13 @@ section Phase57Item2EventAlignment
   let sbaCounterAnnihOk :=
     annihObj.status.counters.count .plusOnePlusOne == 1 &&
     annihObj.status.counters.count .minusOneMinusOne == 0
+  mustHold "2a_endCtrlDefer" endCtrlDeferOk &&
+  mustHold "2.replay" (replayOk #[gEndCtrlEmitted]) &&
+  mustHold "2.replay" (replayOk #[gEcResumed]) &&
+  mustHold "2a_sbaCounterAnnih" sbaCounterAnnihOk &&
+  mustHold "2.replay" (replayOk #[gAnnih2])
 
+#guard
   -- 2a(iii). All 5 remaining simultaneous multi-permanent move loops defer `.playFromExile` logs
   --          across the full batch and emit ONCE when both source and `mayCastExiledBySource` leave:
   let mkBatchSetup : Game × ObjectId × ObjectId × ObjectId :=
@@ -397,7 +427,13 @@ section Phase57Item2EventAlignment
     countBearExpLogs gSimFlicker == 1 &&
     countBearExpLogs gSimReturn == 1 &&
     countBearExpLogs gSimInterp == 1
+  mustHold "2a_fiveLoopsDefer" fiveLoopsDeferOk &&
+  mustHold "2.replay" (replayOk #[gSimDestroy]) &&
+  mustHold "2.replay" (replayOk #[gSimFlicker]) &&
+  mustHold "2.replay" (replayOk #[gSimReturn]) &&
+  mustHold "2.replay" (replayOk #[gSimInterp])
 
+#guard
   -- 2b(i). Authoritative `pendingPfeCheck`:
   --        (a) Already-unplayable card's extra synthetic `.expired` event does NOT emit a spurious log;
   --        (b) Expiring `pa1`/`pa2` and then `pa3` emits all 3 logs cleanly;
@@ -456,7 +492,6 @@ section Phase57Item2EventAlignment
     gFrcPlaced.pendingPfeCheck.contains fdExId &&
     countBearExpLogs gFrcDone == 1 &&
     gFrcDone.pendingPfeCheck.isEmpty
-
   -- 2b(iii). `Core.restoreControlUntilSourceLeaves` keeps `"returns to"` log when a permanent
   --          loses a `srcId`-tied `.control` effect and stays under living owner's control;
   --          `Core.expireEffectById` `.commandEmblem` emits expired `.playFromExile` logs:
@@ -483,16 +518,15 @@ section Phase57Item2EventAlignment
   let embRuleEid := gEmb1.activeEffects[gEmb1.activeEffects.size - 2]!.1
   let gEmb2 := gEmb1.expireEffectById embRuleEid (cause := some testCause)
   let embExileLogOk := countBearExpLogs gEmb2 == 1
-
-  mustHold "2a_endCtrlDefer" endCtrlDeferOk &&
-  mustHold "2a_sbaCounterAnnih" sbaCounterAnnihOk &&
-  mustHold "2a_fiveLoopsDefer" fiveLoopsDeferOk &&
   mustHold "2b_sliceAndMultiFrame" sliceAndMultiFrameOk &&
+  mustHold "2.replay" (replayOk #[gPoison3]) &&
+  mustHold "2.replay" (replayOk #[gPreAmb4]) &&
   mustHold "2b_ctrlRevLog" ctrlRevLogOk &&
+  mustHold "2.replay" (replayOk #[gCtrlRev2]) &&
   mustHold "2b_embExileLog" embExileLogOk &&
-  mustHold "2.replay"
-    (replayOk #[gEndCtrlEmitted, gEcResumed, gAnnih2, gSimDestroy,
-      gSimFlicker, gSimReturn, gSimInterp, gPoison3, gPreAmb4, gCtrlRev2, gEmb2])
+  mustHold "2.replay" (replayOk #[gEmb2])
+
+end Part23G2
 
 end Phase57Item2EventAlignment
 
@@ -503,11 +537,15 @@ source-less `dealDamageFrom` protection / `replaceDamage` `effSrc?` / general pl
 opponent-exile `Costs.applyCastCostReductions` & Layer-3 affinity -/
 section Phase57Item3EventAlignment
 
-#guard
-  let p0 : PlayerId := ⟨0⟩
-  let p1 : PlayerId := ⟨1⟩
-  let g0 := miniAfterDraw
+namespace Part23G3
 
+private def p0 : PlayerId := ⟨0⟩
+
+private def p1 : PlayerId := ⟨1⟩
+
+private def g0 := miniAfterDraw
+
+#guard
   -- 3a(i). `Event.evalEventObjPred` `.hasDesignation` (all 4 designations), `isRingBearer` LKI,
   --        and `entersAsCopyCreatureUntilEot` (CR 707.2) not inheriting uncopied `entersPrepared`:
   let eoNone : EventObject := { id := some ⟨50⟩, types := #[.creature] }
@@ -553,7 +591,12 @@ section Phase57Item3EventAlignment
     gCopyPrep2.name enteredCloneObj == bear.name &&
     !enteredCloneObj.status.prepared &&
     !gCopyPrepDepart.wasPreparedAtDeparture enteredCloneObj.id
+  mustHold "3a_desigPred" desigPredOk &&
+  mustHold "3a_isRingBearerLki" isRingBearerLkiOk &&
+  mustHold "3a_copyPrep" copyPrepOk &&
+  mustHold "3.replay" (replayOk #[gCopyPrep2])
 
+#guard
   -- 3a(ii). Source-less `dealDamageFrom` protection, `replaceDamage` `effSrc?`, and general
   --         `(q, dur)` player protection via `Interpreter.applyRule`:
   let protColorlessDef : CardDef := {
@@ -655,7 +698,16 @@ section Phase57Item3EventAlignment
     (gPlProt2.player p0).life == lifeBeforeProt &&
     !gPlProtEot.playerProtectedFrom p0 (some p1RedSrc) &&
     (gPlProtAfterEot.player p0).life == lifeBeforeProt - 3
+  mustHold "3a_protComplete" protCompleteOk &&
+  mustHold "3.replay" (replayOk #[gProt2]) &&
+  mustHold "3.replay" (replayOk #[gProtPauseColDone]) &&
+  mustHold "3.replay" (replayOk #[gProtPauseAllDone]) &&
+  mustHold "3.replay" (replayOk #[gProtOpenDone]) &&
+  mustHold "3.replay" (replayOk #[gRepSrc3]) &&
+  mustHold "3.replay" (replayOk #[gPlProt2]) &&
+  mustHold "3.replay" (replayOk #[gPlProtAfterEot])
 
+#guard
   -- 3a(iii). Layer-5 non-battlefield `.colors` & Layer-6 peer/emblem fast paths & CR 305.7 `triggeredAbilities`:
   let gHandCol0 := insertObject g0 bear p0 (.hand p0)
   let handBearId := (gHandCol0.player p0).hand.back!
@@ -700,7 +752,6 @@ section Phase57Item3EventAlignment
     (gL6Peer0.triggeredAbilities tbObj).isEmpty &&
     (gL6Peer0.activatedAbilitiesOf tbObj).isEmpty &&
     (gBloodMoon1.triggeredAbilities (gBloodMoon1.object! tlObj.id)).isEmpty
-
   -- 3b(i). `.turnHistory` (`turnNumber > 1`, `noSourceSentinelId`) & `EvalExpr` `lookBackState?`:
   let gTurn1Ev :=
     g0.record (GameEvent.drew 0 p0 ⟨88⟩ 1 (cause := testCause))
@@ -715,7 +766,13 @@ section Phase57Item3EventAlignment
     !gTurn1Ev.evalTriggerCond p0 none none lastTurnDrewCond &&
     EvalExpr.evalCondition gLb1 { controller := p0 } recCtrCond &&
     !EvalExpr.evalCondition gLb1 { controller := p0, lookBackState? := some gLb0 } recCtrCond
+  mustHold "3a_layer56" layer56Ok &&
+  mustHold "3.replay" (replayOk #[gHandCol1]) &&
+  mustHold "3.replay" (replayOk #[gBloodMoon1]) &&
+  mustHold "3b_historyAndLb" historyAndLbOk &&
+  mustHold "3.replay" (replayOk #[gLb1])
 
+#guard
   -- 3b(ii). Layer-6 Flash in `Casting.timingAllowsCast`, opponent-exile `Costs.playManaCost`
   --         `caster` threading, and Layer-3 text changes on `affinityForSubtype`:
   let sorcFlashDef : CardDef := {
@@ -763,17 +820,11 @@ section Phase57Item3EventAlignment
     oppExCard.controller.isNone &&
     oppExCost == ManaCost.ofGeneric 1 &&
     oppExCostAfterL3 == ManaCost.ofGeneric 3
-
-  mustHold "3a_desigPred" desigPredOk &&
-  mustHold "3a_isRingBearerLki" isRingBearerLkiOk &&
-  mustHold "3a_copyPrep" copyPrepOk &&
-  mustHold "3a_protComplete" protCompleteOk &&
-  mustHold "3a_layer56" layer56Ok &&
-  mustHold "3b_historyAndLb" historyAndLbOk &&
   mustHold "3b_timingAndCosts" timingAndCostsOk &&
-  mustHold "3.replay"
-    (replayOk #[gCopyPrep2, gProt2, gProtPauseColDone, gProtPauseAllDone, gProtOpenDone,
-      gRepSrc3, gPlProt2, gPlProtAfterEot, gHandCol1, gBloodMoon1, gLb1, gFlashGranted, gAffL3])
+  mustHold "3.replay" (replayOk #[gFlashGranted]) &&
+  mustHold "3.replay" (replayOk #[gAffL3])
+
+end Part23G3
 
 end Phase57Item3EventAlignment
 
@@ -784,11 +835,39 @@ softlock & discard skip-logs, and `defaultChoiceAction` / `.mayCastUpToFromExile
 `Interpreter` non-card guards -/
 section Phase57Item4EventAlignment
 
-#guard
-  let p0 : PlayerId := ⟨0⟩
-  let p1 : PlayerId := ⟨1⟩
-  let g0 := emptyHand miniAfterDraw p0
+namespace Part23G4
 
+private def p0 : PlayerId := ⟨0⟩
+
+private def g0 := emptyHand miniAfterDraw p0
+
+-- 4a(ii). `.discardTwo` bounced-token softlock & discard skip-logs:
+private def gobTokDef : CardDef := {
+  creature "P57i4 HandTok" ManaCost.empty #[.goblin] 1 1 with
+  isToken := true
+}
+
+private def _h18 := g0.createOneToken p0 gobTokDef (cause := some testCause)
+private def gTokHand0 := _h18.1
+private def t1 := _h18.2
+
+private def _h19 := gTokHand0.move t1.id (.hand p0) none (cause := some testCause)
+private def gTokHand1 := _h19.1
+private def t1Id := _h19.2
+
+-- 4a(iii). `defaultChoiceAction` (`.mayCastCascade`, `.mayCastCards`, `.mayCastFromGraveyard`)
+--          skips uncastable tokens without panicking in `Mtg.Engine.applyIdle`, and
+--          `castFreeCopy` / `.mayCastUpToFromExile` / `mayCastFromLookedError` reject tokens/copies:
+private def _h25 := g0.createOneToken p0 gobTokDef (cause := some testCause)
+private def gExTok0 := _h25.1
+private def exTok := _h25.2
+
+private def _h26 := gExTok0.move exTok.id .exile none (cause := some testCause)
+private def gExTok1 := _h26.1
+private def exTokId := _h26.2
+
+#guard
+  let p1 : PlayerId := ⟨1⟩
   -- 4a(i). [Critical] `canPayFromSources` with `.colorAmong #[]` (Mox Amber with no legendary
   --        creature/planeswalker) does NOT collapse to `false` when Forest can pay `{G}`,
   --        AND `hasUsableZeroOutputTapManaAbility` is `true` for untapped Mox Amber!
@@ -831,14 +910,6 @@ section Phase57Item4EventAlignment
     gMox0.hasUsableZeroOutputTapManaAbility p0 &&
     moxDirectPayOk &&
     (match gMoxCast.pending with | .activateManaAbilities q => q == p0 | _ => false)
-
-  -- 4a(ii). `.discardTwo` bounced-token softlock & discard skip-logs:
-  let gobTokDef : CardDef := {
-    creature "P57i4 HandTok" ManaCost.empty #[.goblin] 1 1 with
-    isToken := true
-  }
-  let (gTokHand0, t1) := g0.createOneToken p0 gobTokDef (cause := some testCause)
-  let (gTokHand1, t1Id) := gTokHand0.move t1.id (.hand p0) none (cause := some testCause)
   let (gTokHand2, t2) := gTokHand1.createOneToken p0 gobTokDef (cause := some testCause)
   let (gTokHand3, _) := gTokHand2.move t2.id (.hand p0) none (cause := some testCause)
   let gTokHand4 := insertObject gTokHand3 bear p0 (.hand p0)
@@ -849,12 +920,12 @@ section Phase57Item4EventAlignment
     (gTokHand4.player p0).hand.size == 3 &&
     (gTokHand4.discardableHandIds p0).size == 1 &&
     gDiscTwoAfter.pending == .none
+  mustHold "4a_moxAndZeroOut" moxAndZeroOutOk &&
+  mustHold "4.replay" (replayOk #[gMoxCast]) &&
+  mustHold "4a_discardTwoToken" discardTwoTokenOk &&
+  mustHold "4.replay" (replayOk #[gDiscTwoAfter])
 
-  -- 4a(iii). `defaultChoiceAction` (`.mayCastCascade`, `.mayCastCards`, `.mayCastFromGraveyard`)
-  --          skips uncastable tokens without panicking in `Mtg.Engine.applyIdle`, and
-  --          `castFreeCopy` / `.mayCastUpToFromExile` / `mayCastFromLookedError` reject tokens/copies:
-  let (gExTok0, exTok) := g0.createOneToken p0 gobTokDef (cause := some testCause)
-  let (gExTok1, exTokId) := gExTok0.move exTok.id .exile none (cause := some testCause)
+#guard
   let gCascTokIdle :=
     Mtg.Engine.applyIdle
       (gExTok1.change (.pending (.resolutionChoice p0 (.castDuringResolution {
@@ -899,7 +970,12 @@ section Phase57Item4EventAlignment
     gMayCardsTokIdle.pending == .none && gMayCardsTokIdle.stack.isEmpty &&
     gGyCastTokIdle.pending == .none && gGyCastTokIdle.stack.isEmpty &&
     mayUpToRejectsTok && lookedRejectsTok && castFreeCopyRejectsNonExile
+  mustHold "4a_castGuards" castGuardsOk &&
+  mustHold "4.replay" (replayOk #[gCascTokIdle]) &&
+  mustHold "4.replay" (replayOk #[gMayCardsTokIdle]) &&
+  mustHold "4.replay" (replayOk #[gGyCastTokIdle])
 
+#guard
   -- 4a(iv). Remaining non-card leaks: `beginLibrarySearch` (`alsoGraveyard`), `Interpreter`
   --         `.reveal` / hand choice moves ignore bounced tokens, and `permSpec.copyAndCast` does
   --         NOT turn an exiled token into a castable copy:
@@ -943,14 +1019,14 @@ section Phase57Item4EventAlignment
     !newRevLogs.any (·.contains gobTokDef.name) &&
     gCopyCastTok.pending == .none &&
     gCopyCastTok.stack.isEmpty
-
-  mustHold "4a_moxAndZeroOut" moxAndZeroOutOk &&
-  mustHold "4a_discardTwoToken" discardTwoTokenOk &&
-  mustHold "4a_castGuards" castGuardsOk &&
   mustHold "4a_remainingNonCard" remainingNonCardOk &&
-  mustHold "4.replay"
-    (replayOk #[gMoxCast, gDiscTwoAfter, gCascTokIdle, gMayCardsTokIdle, gGyCastTokIdle,
-      gVqOffered, gVqDone, gVqAccepted, gRevTokDone, gCopyCastTok])
+  mustHold "4.replay" (replayOk #[gVqOffered]) &&
+  mustHold "4.replay" (replayOk #[gVqDone]) &&
+  mustHold "4.replay" (replayOk #[gVqAccepted]) &&
+  mustHold "4.replay" (replayOk #[gRevTokDone]) &&
+  mustHold "4.replay" (replayOk #[gCopyCastTok])
+
+end Part23G4
 
 end Phase57Item4EventAlignment
 

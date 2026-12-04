@@ -1,3 +1,4 @@
+import Mtg.Engine.Game.State
 import Mtg.Engine.Game.Layers.ProposalCheckpoint
 import Mtg.Engine.Game.Layers.PlayPermissions
 

@@ -1,0 +1,39 @@
+import Mtg.Engine.OracleData
+
+/-!
+# `#guard`-Free Oracle Ruling Lookup Helpers (`Mtg.Engine.Tests.RulingLookup`)
+
+Provides `fraRuling`, `trkRuling`, and `trcRuling` without pulling in any
+`#guard`-bearing ruling test modules, decoupling FRA, TRK, and TRC card and
+ruling test suites from `FraOracleTests3`, `TrkOracleTests`, and `TrcOracleTests`.
+-/
+
+namespace Mtg.Engine.FraRulingTests
+
+open Mtg.Engine
+
+/-- Look up a unique judge ruling by 1-based id in `uniqueOracleRulings`. -/
+def fraRuling (id : Nat) : OracleRuling :=
+  uniqueOracleRulings[id - 1]!
+
+end Mtg.Engine.FraRulingTests
+
+namespace Mtg.Engine.TrkRulingTests
+
+open Mtg.Engine
+
+/-- Look up a unique judge ruling by 1-based id in `uniqueOracleRulings`. -/
+def trkRuling (id : Nat) : OracleRuling :=
+  uniqueOracleRulings[id - 1]!
+
+end Mtg.Engine.TrkRulingTests
+
+namespace Mtg.Engine.TrcRulingTests
+
+open Mtg.Engine
+
+/-- Look up a unique judge ruling by 1-based id in `uniqueOracleRulings`. -/
+def trcRuling (id : Nat) : OracleRuling :=
+  uniqueOracleRulings[id - 1]!
+
+end Mtg.Engine.TrcRulingTests

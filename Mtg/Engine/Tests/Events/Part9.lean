@@ -9,43 +9,36 @@ open Mtg.Engine.Tests
 
 section Phase41Item1EventAlignment
 
-#guard
-  let p0 : PlayerId := ⟨0⟩
-  let p1 : PlayerId := ⟨1⟩
-  let p2 : PlayerId := ⟨2⟩
-  let p3 : PlayerId := ⟨3⟩
-  let g4 :=
-    (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
-      (.addPlayer { id := p3, name := "Jace" })
-  let legBearDef : CardDef := { bear with supertypes := #[.legendary] }
-  let legHeroDef : CardDef := { hero with supertypes := #[.legendary] }
-  let fragileLordDef : CardDef := creature "P41i1 FragileLord" ManaCost.empty #[.wizard] 1 0
-  let zeroToughDef : CardDef := creature "P41i1 ZeroTough" ManaCost.empty #[.human] 1 0
-  let p2LandDef : CardDef := { name := "P41i1 Forest", types := #[.land] }
-  let auraBaseDef : CardDef := {
-    name := "P41i1 PlainAura"
-    types := #[.enchantment]
-    subtypes := #[.aura]
-  }
-  let legAuraDef : CardDef := {
-    name := "P41i1 LegendAura"
-    types := #[.enchantment]
-    subtypes := #[.aura]
-    staticAbilities := #[.enchantedCreatureGetsHasAndTypes 1 1 {} #[.hero]]
-  }
-  let nonLegSubAuraDef : CardDef := {
-    name := "P41i1 SpiritAura"
-    types := #[.enchantment]
-    subtypes := #[.aura]
-    staticAbilities := #[.enchantedIsOnlySubtypeCantAttackOrBlock .spirit]
-  }
-  let constructAuraDef : CardDef := {
-    name := "P41i1 ConstructAura"
-    types := #[.enchantment]
-    subtypes := #[.aura]
-    staticAbilities := #[.enchantedIsConstruct55]
-  }
+namespace Part9G1
 
+private def p0 : PlayerId := ⟨0⟩
+
+private def p1 : PlayerId := ⟨1⟩
+
+private def p2 : PlayerId := ⟨2⟩
+
+private def p3 : PlayerId := ⟨3⟩
+
+private def g4 :=
+  (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
+    (.addPlayer { id := p3, name := "Jace" })
+
+private def legBearDef : CardDef := { bear with supertypes := #[.legendary] }
+
+private def p2LandDef : CardDef := { name := "P41i1 Forest", types := #[.land] }
+
+private def legAuraDef : CardDef := {
+  name := "P41i1 LegendAura"
+  types := #[.enchantment]
+  subtypes := #[.aura]
+  staticAbilities := #[.enchantedCreatureGetsHasAndTypes 1 1 {} #[.hero]]
+}
+
+-- 1b. Pass-1-before-Pass-2 SBA batch draining (`tokensOutsideBf` & `.closeBatch origBid` before Pass 2 batch),
+--     `savedIn` preservation, `wasPaused` / `.leavePlayersWhoLost`, `g.over`, and mid-flush second-group pause:
+private def tokDef : CardDef := { bear with name := "P41i1 GyToken", isToken := true }
+
+#guard
   -- 1a. Legend-affecting attachment departure (`ceasedToExist` & CR 800.4a `moved`) and
   --     expired `.copy` / `.text` / `.types` / `.abilities` on prompt attachments invalidate
   --     `Leaving.preBatchLegendSnapshotValid`, while non-legendary subtype/Construct Auras and
@@ -64,7 +57,6 @@ section Phase41Item1EventAlignment
     gAuraCeaseAfter.pending == .none &&
     gAuraCeaseAfter.currentBatch.isNone &&
     (gAuraCeaseAfter.permanentsOf p0).size == 2
-
   -- Legend-granting Aura leaving via CR 800.4a `.moved` to `.exile`:
   let gAuraMove0 :=
     addPermanent (addPermanent (addPermanent g4 bear p0 p0) legBearDef p0 p0) legAuraDef p0 p2
@@ -81,7 +73,30 @@ section Phase41Item1EventAlignment
     gAuraMoveAfter.pending == .none &&
     gAuraMoveAfter.currentBatch.isNone &&
     (gAuraMoveAfter.permanentsOf p0).size == 2
+  mustHold "1a.legendAttSnapshot" auraCeaseInvalidatedOk &&
+  mustHold "1.replay" (replayOk #[gAuraCeaseAfter]) &&
+  mustHold "1a.legendAttSnapshot" auraMoveInvalidatedOk &&
+  mustHold "1.replay" (replayOk #[gAuraMoveAfter])
 
+#guard
+  let fragileLordDef : CardDef := creature "P41i1 FragileLord" ManaCost.empty #[.wizard] 1 0
+  let auraBaseDef : CardDef := {
+    name := "P41i1 PlainAura"
+    types := #[.enchantment]
+    subtypes := #[.aura]
+  }
+  let nonLegSubAuraDef : CardDef := {
+    name := "P41i1 SpiritAura"
+    types := #[.enchantment]
+    subtypes := #[.aura]
+    staticAbilities := #[.enchantedIsOnlySubtypeCantAttackOrBlock .spirit]
+  }
+  let constructAuraDef : CardDef := {
+    name := "P41i1 ConstructAura"
+    types := #[.enchantment]
+    subtypes := #[.aura]
+    staticAbilities := #[.enchantedIsConstruct55]
+  }
   -- Helper setup where `b1` & `b2` are legendary only in Pass 1's pre-batch snapshot (`fragileLordDef` dies in Pass 1),
   -- with a `p0`-owned face-up Aura attached to `b1` and `p2`'s `p2LandDef` sourcing an attachment effect:
   let mkAttSnapGame (attEff : ObjectId → ObjectId → ContinuousEffect) : Game × ObjectId × ObjectId :=
@@ -105,7 +120,6 @@ section Phase41Item1EventAlignment
         (.layered (.objects #[b1.id, b2.id]) (.types .add #[] #[] #[.legendary]) (.whileSourceOnBattlefield lord.id))
         (cause := some testCause)).checkSBA
     (gReady, b1.id, b2.id)
-
   let (gAttCopy0, acp1, acp2) :=
     mkAttSnapGame (fun attId srcId =>
       .layered (.objects #[attId]) (.copy legAuraDef) (.whileSourceOnBattlefield srcId))
@@ -124,7 +138,7 @@ section Phase41Item1EventAlignment
         (.abilities { staticAbilities := #[.enchantedCreatureGetsHasAndTypes 1 1 {} #[.hero]] } .none)
         (.whileSourceOnBattlefield srcId))
   let gAttAbilAfter := mustApply gAttAbil0 p2 .concede
-  let (gAttL70, al71, al72) :=
+  let (gAttL70, _al71, _al72) :=
     mkAttSnapGame (fun attId srcId =>
       .layered (.objects #[attId]) (.ptModify 2 2) (.whileSourceOnBattlefield srcId))
   let gAttL7WithCol :=
@@ -154,8 +168,6 @@ section Phase41Item1EventAlignment
       (cause := some testCause)).checkSBA
   let l7Ids := match gAttL7WithCol.pending with | .chooseLegend _ _ ids => ids | _ => #[]
   let gAttL7After := mustApply gAttL7WithCol p2 .concede
-  let _ := (al71, al72)
-
   -- Non-legendary subtype Aura & Construct Aura owned by departing `p2` preserve `preBatchLegendSnapshotValid`:
   let mkP2AuraSnap (aDef : CardDef) : Game × Array ObjectId :=
     let g0 :=
@@ -177,7 +189,6 @@ section Phase41Item1EventAlignment
   let gSubAuraAfter := mustApply gSubAura0 p2 .concede
   let (gConAura0, conIds) := mkP2AuraSnap constructAuraDef
   let gConAuraAfter := mustApply gConAura0 p2 .concede
-
   let attEffectsAndAllowlistOk :=
     gAttCopy0.pending == .chooseLegend p0 bear.name #[acp1, acp2] &&
     gAttCopyAfter.pending == .none &&
@@ -193,11 +204,17 @@ section Phase41Item1EventAlignment
     gSubAuraAfter.pending == .chooseLegend p0 bear.name subIds &&
     gConAura0.pending == .chooseLegend p0 bear.name conIds &&
     gConAuraAfter.pending == .chooseLegend p0 bear.name conIds
-  let item1aOk := auraCeaseInvalidatedOk && auraMoveInvalidatedOk && attEffectsAndAllowlistOk
+  mustHold "1a.legendAttSnapshot" attEffectsAndAllowlistOk &&
+  mustHold "1.replay" (replayOk #[gAttCopyAfter]) &&
+  mustHold "1.replay" (replayOk #[gAttTextAfter]) &&
+  mustHold "1.replay" (replayOk #[gAttTypesAfter]) &&
+  mustHold "1.replay" (replayOk #[gAttAbilAfter]) &&
+  mustHold "1.replay" (replayOk #[gAttL7After]) &&
+  mustHold "1.replay" (replayOk #[gSubAuraAfter]) &&
+  mustHold "1.replay" (replayOk #[gConAuraAfter])
 
-  -- 1b. Pass-1-before-Pass-2 SBA batch draining (`tokensOutsideBf` & `.closeBatch origBid` before Pass 2 batch),
-  --     `savedIn` preservation, `wasPaused` / `.leavePlayersWhoLost`, `g.over`, and mid-flush second-group pause:
-  let tokDef : CardDef := { bear with name := "P41i1 GyToken", isToken := true }
+#guard
+  let zeroToughDef : CardDef := creature "P41i1 ZeroTough" ManaCost.empty #[.human] 1 0
   let gDrain0 :=
     insertObject
       (addPermanent
@@ -248,7 +265,6 @@ section Phase41Item1EventAlignment
      | _, _, _ => false) &&
     gDrainAfterConcede.currentBatch.isNone &&
     gDrainAfterConcede.pending == .none
-
   -- Direct `checkSBACounted` AND `checkSBACountedWithLeaves` with `savedIn := some savedPending` + `p1` at 0 life:
   let savedPending : Pending := .resolutionChoice p0 (.chooseBool "may pay" (some (CostSpec.ofGeneric 1)))
   let (gDirInv0, _) := gDrainPaused.move drB2.id .exile none (cause := some testCause) (suppressInteractive := true)
@@ -266,7 +282,14 @@ section Phase41Item1EventAlignment
     (gSavedLeaves.findObject? drTokId).isNone &&
     gSavedLeaves.pending == savedPending &&
     gSavedLeaves.tasks.isEmpty
+  mustHold "1b.sbaBatchDrain" pass1BeforePass2Ok &&
+  mustHold "1.replay" (replayOk #[gDrainAfterConcede]) &&
+  mustHold "1b.sbaBatchDrain" savedAndLeavesOk &&
+  mustHold "1.replay" (replayOk #[gDirCounted]) &&
+  mustHold "1.replay" (replayOk #[gSavedLeaves])
 
+#guard
+  let legHeroDef : CardDef := { hero with supertypes := #[.legendary] }
   -- `g.over` during flush in a 2-player game returns `(g, true)` without opening a post-game Pass 2 batch:
   let g2p0 :=
     insertObject
@@ -285,7 +308,6 @@ section Phase41Item1EventAlignment
     !(g2pFlushedOver.events.extract preOverEvIdx g2pFlushedOver.events.size).any fun ev =>
       (ev.batch.isSome && ev.batch != some g2pOrigBid) ||
         match ev with | .engine _ (.pauseBatch ..) _ => true | _ => false
-
   -- Mid-flush pause on a second legend group (`restGroups`) stays in `origBid` without opening a new batch:
   let gTwoGrp0 :=
     addPermanent
@@ -305,8 +327,11 @@ section Phase41Item1EventAlignment
     gTwoGrpMid.currentBatch.map Prod.fst == some twoGrpOrigBid &&
     (match gTwoGrpMid.pending with | .chooseLegend q nm ids => q == p0 && nm == secondGrpName && ids.size == 2 | _ => false) &&
     g2pFlushedOver.over && overDid && noPostOverOpenBatch
-  let item1bOk := pass1BeforePass2Ok && savedAndLeavesOk && midFlushPauseOk
+  mustHold "1b.sbaBatchDrain" midFlushPauseOk &&
+  mustHold "1.replay" (replayOk #[g2pFlushedOver]) &&
+  mustHold "1.replay" (replayOk #[gTwoGrpMid])
 
+#guard
   -- 1c. Enclosing control-owner preservation across LIFO `Game.tasks` and `WorkStep.restorePending`:
   let gManaSeqBase := (addPermanent g4 p2LandDef p0 p0).change (.priority p2)
   let seqLand := (gManaSeqBase.permanentsOf p0)[0]!
@@ -392,33 +417,39 @@ section Phase41Item1EventAlignment
     gRpRndDone.pending == .resolveRandom (.shuffleLibrary p0) &&
     gRpRndDone.tasks.back? == some (.work (.gainLife p0 8 (some testCause))) &&
     (gRpRndDone.player p0).life == baseP0Life
-
-  mustHold "1a.legendAttSnapshot" item1aOk &&
-  mustHold "1b.sbaBatchDrain" item1bOk &&
   mustHold "1c.hasFollowingSeq" item1cOk &&
-  mustHold "1.replay"
-    (replayOk #[gAuraCeaseAfter, gAuraMoveAfter, gAttCopyAfter, gAttTextAfter,
-      gAttTypesAfter, gAttAbilAfter, gAttL7After, gSubAuraAfter, gConAuraAfter,
-      gDrainAfterConcede, gDirCounted, gSavedLeaves, g2pFlushedOver, gTwoGrpMid,
-      gSeqWithPendingDone, gRpNoPromptDone, gRpSplitDone, gRpTailDone, gRpRndDone])
+  mustHold "1.replay" (replayOk #[gSeqWithPendingDone]) &&
+  mustHold "1.replay" (replayOk #[gRpNoPromptDone]) &&
+  mustHold "1.replay" (replayOk #[gRpSplitDone]) &&
+  mustHold "1.replay" (replayOk #[gRpTailDone]) &&
+  mustHold "1.replay" (replayOk #[gRpRndDone])
+
+end Part9G1
 
 end Phase41Item1EventAlignment
 
 section Phase41Item2EventAlignment
 
+namespace Part9G2
+
+private def p0 : PlayerId := ⟨0⟩
+
+private def p1 : PlayerId := ⟨1⟩
+
+private def p2 : PlayerId := ⟨2⟩
+
+private def p3 : PlayerId := ⟨3⟩
+
+private def g4 :=
+  (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
+    (.addPlayer { id := p3, name := "Jace" })
+
+private def p2Name := (g4.player p2).name
+
 #guard
-  let p0 : PlayerId := ⟨0⟩
-  let p1 : PlayerId := ⟨1⟩
-  let p2 : PlayerId := ⟨2⟩
-  let p3 : PlayerId := ⟨3⟩
-  let g4 :=
-    (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
-      (.addPlayer { id := p3, name := "Jace" })
   let stealerDef : CardDef := { name := "P41i2 Stealer", types := #[.artifact] }
   let leyADef : CardDef := { name := "P41i2 LeyA", types := #[.enchantment] }
   let leyBDef : CardDef := { name := "P41i2 LeyB", types := #[.enchantment] }
-  let embDef : CardDef := { name := "P41i2 FraEmblem", types := #[] }
-
   -- 2a. Simultaneous outer-`pre` `playerLeavesGameCore` owned-object + `.control` reconciliation:
   --     (i) Unchanged survivor controller keeps `.ringBearer` & combat without departed return logs;
   --     (ii) Empty `activeEids` / `ctrlEids` with `pre`-vs-post-`preExpire` control changes emits `"reverts to ..."`
@@ -444,7 +475,6 @@ section Phase41Item2EventAlignment
   let preSimLogIdx := gSim1.log.size
   let gSimAfter := mustApply gSim1 p2 .concede
   let simLogs := gSimAfter.log.extract preSimLogIdx gSimAfter.log.size
-  let p2Name := (g4.player p2).name
   let p0Name := (g4.player p0).name
   let simSurvivorOk :=
     (gSimAfter.player p0).ringBearerId == some rbBear.id &&
@@ -454,7 +484,6 @@ section Phase41Item2EventAlignment
     -- `revHero` was controlled ONLY via `.untilSourceLeaves p2Stealer.id` (`activeEids` is empty after `preExpire`!),
     -- yet `pre`-vs-post-`preExpire` diffing puts `revHero` in `candidates` and logs `"reverts to Chandra's control"`!
     simLogs.any (fun s => s == s!"{revHero.name} reverts to {p0Name}'s control")
-
   -- Empty `ctrlEids` (`c == p0 != p2`) where `p2`'s leaving source expires `.untilSourceLeaves` `.control p0`
   -- on departed `p1`'s permanent `p1Orph` -> exiled under CR 800.4c via `pre`-vs-post-`preExpire` `candidates`:
   let gEmptyCtrl0 :=
@@ -469,7 +498,6 @@ section Phase41Item2EventAlignment
   let emptyCtrlOrphExiledOk :=
     (gEmptyCtrl1.permanentsOf p0).any (·.id == p1Orph.id) &&
     (gEmptyCtrlAfterP2.followMovedToZone? p1Orph.id (· == .exile)).isSome
-
   -- Deduplicated `linkedExile` & `bodyExileCont?` CR 800.4c exile queues when replacement choice is open:
   let gDedup0 :=
     addPermanent
@@ -513,7 +541,14 @@ section Phase41Item2EventAlignment
     bearReturnLogs.size == 1 &&
     orphExileLogs.size == 1
   let item2aOk := simSurvivorOk && emptyCtrlOrphExiledOk && dedupQueuesOk
+  mustHold "2a.simLeaveAndDedup" item2aOk &&
+  mustHold "2.replay" (replayOk #[gSimAfter]) &&
+  mustHold "2.replay" (replayOk #[gEmptyCtrlAfterP2]) &&
+  mustHold "2.replay" (replayOk #[gDedupAfterP2]) &&
+  mustHold "2.replay" (replayOk #[gDedupRes2])
 
+#guard
+  let embDef : CardDef := { name := "P41i2 FraEmblem", types := #[] }
   -- 2b. Unified outer-`pre` `Turns.expireUntilTurnCommandEffects` (`skipControl := false`) with command-zone FRA emblem:
   let gFra0 :=
     insertObject (addPermanent g4 bear p0 p0) embDef p2 .command (some p2)
@@ -537,31 +572,36 @@ section Phase41Item2EventAlignment
     (gFraAfter.player p0).ringBearerId == some fraBear.id &&
     (gFraAfter.object! fraBear.id).status.attacking &&
     !fraLogs.any (fun s => (s.splitOn p2Name).length > 1)
-
-  mustHold "2a.simLeaveAndDedup" item2aOk &&
   mustHold "2b.unifiedFraUntilTurn" item2bOk &&
-  mustHold "2.replay"
-    (replayOk #[gSimAfter, gEmptyCtrlAfterP2, gDedupAfterP2, gDedupRes2, gFraAfter])
+  mustHold "2.replay" (replayOk #[gFraAfter])
+
+end Part9G2
 
 end Phase41Item2EventAlignment
 
 section Phase41Item3EventAlignment
 
-#guard
-  let p0 : PlayerId := ⟨0⟩
-  let p1 : PlayerId := ⟨1⟩
-  let p2 : PlayerId := ⟨2⟩
-  let p3 : PlayerId := ⟨3⟩
-  let g4 :=
-    (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
-      (.addPlayer { id := p3, name := "Jace" })
-  let srcDefA : CardDef := creature "P41i3 SrcA" ManaCost.empty #[.construct] 3 3
-  let srcDefB : CardDef := creature "P41i3 SrcB" ManaCost.empty #[.construct] 3 3
-  let cageDef : CardDef := { name := "P41i3 Cage", types := #[.artifact] }
-  let leyADef : CardDef := { name := "P41i3 LeyA", types := #[.enchantment] }
-  let leyBDef : CardDef := { name := "P41i3 LeyB", types := #[.enchantment] }
-  let noTrampleScope : ObjectScope := .creaturesWithout #[Keyword.trample]
+namespace Part9G3
 
+private def p0 : PlayerId := ⟨0⟩
+
+private def p1 : PlayerId := ⟨1⟩
+
+private def p2 : PlayerId := ⟨2⟩
+
+private def p3 : PlayerId := ⟨3⟩
+
+private def g4 :=
+  (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
+    (.addPlayer { id := p3, name := "Jace" })
+
+private def srcDefA : CardDef := creature "P41i3 SrcA" ManaCost.empty #[.construct] 3 3
+
+private def srcDefB : CardDef := creature "P41i3 SrcB" ManaCost.empty #[.construct] 3 3
+
+private def noTrampleScope : ObjectScope := .creaturesWithout #[Keyword.trample]
+
+#guard
   -- 3a. `Core.effectPhasingAllows` enforces `durationActiveAt` for `EventCause.oneShotEffect` dynamic durations
   --     (`.whileSourceOnBattlefield`, `.whileSourceHasCounter`) while preserving `.untilSourceLeaves`/clock durations & `lockOk`:
   let gDur0 :=
@@ -606,7 +646,6 @@ section Phase41Item3EventAlignment
     -- `lockOk` still excludes the non-explicit `oneShotEffect` `.ptModify 4 4` created while `phBear` was phased out:
     gBearPhIn.power bearIn == 3 &&
     gBearPhIn.toughness bearIn == 3
-
   -- 3b. Phasing-aware `Core.hasSummoningSickness` across initial (`o0At.status.phasedOut`) & forward (`oAt.status.phasedOut`) checks:
   let gSick0 := addPermanent (addPermanent g4 bear p1 p1) srcDefA p0 p0
   let stBear := (gSick0.permanentsOf p1)[0]!
@@ -620,7 +659,6 @@ section Phase41Item3EventAlignment
   let gSrcPhOut := gSick1.phaseOut (gSick1.object! stSrc.id) (cause := some testCause)
   let gSrcPhBackIn := gSrcPhOut.phaseIn (gSrcPhOut.object! stSrc.id) (cause := some testCause)
   let sickAfterSrcToggle := gSrcPhBackIn.hasSummoningSickness (gSrcPhBackIn.object! stBear.id)
-
   -- Forward check: `p0Bear` phases out mid-turn, `.control p1` is created & expires while `p0Bear` is phased out
   -- (never affecting phased-out `p0Bear`!), then `p0Bear` phases in -> NOT summoning sick!
   let gFwdPh0 := readyControlledForTurn (addPermanent g4 bear p0 p0) p0
@@ -632,7 +670,6 @@ section Phase41Item3EventAlignment
   let gFwdCtrlExpired := gFwdCtrlCreated.expireEffectById fwdCtrlEid (cause := some testCause)
   let gFwdBackIn := gFwdCtrlExpired.phaseIn (gFwdCtrlExpired.object! fwdBear.id) (cause := some testCause)
   let notSickAcrossPhasedOutCtrl := !gFwdBackIn.hasSummoningSickness (gFwdBackIn.object! fwdBear.id)
-
   -- Initial check (`effStartIdx? == none` via `quiet`): stolen creature already phased out at start of log
   -- (`o0At.status.phasedOut == true`, `g0At.initialControllerOf o0At == some p1 != some p0`) phases in under `p0` -> NOT summoning sick!
   let gInitPhQuiet := quiet (gSick1.phaseOut (gSick1.object! stBear.id) (cause := some testCause))
@@ -643,7 +680,14 @@ section Phase41Item3EventAlignment
     sickAfterSrcToggle &&
     notSickAcrossPhasedOutCtrl &&
     initPhasedSkipOk
+  mustHold "3a.phasingDurationActiveAt" item3aOk &&
+  mustHold "3.replay" (replayOk #[gActivatedWhileOut]) &&
+  mustHold "3.replay" (replayOk #[gBearPhIn]) &&
+  mustHold "3b.phasingSummoningSick" item3bOk &&
+  mustHold "3.replay" (replayOk #[gSrcPhBackIn]) &&
+  mustHold "3.replay" (replayOk #[gFwdBackIn])
 
+#guard
   -- 3c. `inProgressExtraSeats` queued-extra-turn phase-in in `Phasing.departedNextTurnWouldHaveBegunSince`
   --     and materialized / entered / token-created phased-out controller lookup in `Phasing.phaseInControlled`:
   let cfg3Teams : StartConfig := {
@@ -681,13 +725,15 @@ section Phase41Item3EventAlignment
   let queuedExtraPhaseInOk :=
     gNextAfterQueuedSkip.activePlayer == ⟨2⟩ &&
     !(gNextAfterQueuedSkip.object! qBear.id).status.phasedOut
+  mustHold "3c.queuedExtraAndMatPhaseIn" queuedExtraPhaseInOk &&
+  mustHold "3.replay" (replayOk #[gNextAfterQueuedSkip])
 
+#guard
   -- Materialized, `.moved`, and `.created` phased-out permanents phase in when departed phase-out controller `p1`'s turn would have begun:
   let gMat0 :=
     insertObject
       (insertObject g4 hero p0 .exile)
       bear p0 .battlefield (some p0) { summoningSick := false, phasedOut := false }
-  let preBear := (gMat0.permanentsOf p0)[0]!
   let exHero := (gMat0.objects.filter (·.zone == .exile))[0]!
   -- Create `.control p1` on all permanents of `p0`? Use `.creaturesWithout { trample := true }` `.control p1` (static) so newly materialized/entered/created creatures are controlled by `p1` when they arrive phased out!
   let gMatCtrl :=
@@ -720,7 +766,6 @@ section Phase41Item3EventAlignment
   }
   let gMat3 := gMat2.record (GameEvent.created gMat2.turnNumber p1 tokSnap (cause := testCause))
   let createdPhId := sampleTok.id
-  let _ := preBear
   -- Also materialize a `p1`-defaultController phased-out permanent and drop `p1` via `playerLost`+`playerLeftGame` so `g.controllerOf` is `none` (testing `fallbackCtrlOf`):
   let gMat4 :=
     insertObject gMat3 srcDefB p0 .battlefield (some p1) { summoningSick := false, phasedOut := true }
@@ -752,8 +797,13 @@ section Phase41Item3EventAlignment
     (gAfterSkipP1.findObject? createdPhId).isNone &&
     phasedInAndExiled8004c fallbackPhId &&
     (gAfterSkipP1.followMovedToZone? fallbackPhId (· == .exile)).isSome
-  let item3cOk := queuedExtraPhaseInOk && matMovedCreatedPhaseInOk
+  mustHold "3c.queuedExtraAndMatPhaseIn" matMovedCreatedPhaseInOk &&
+  mustHold "3.replay" (replayOk #[gAfterSkipP1])
 
+#guard
+  let cageDef : CardDef := { name := "P41i3 Cage", types := #[.artifact] }
+  let leyADef : CardDef := { name := "P41i3 LeyA", types := #[.enchantment] }
+  let leyBDef : CardDef := { name := "P41i3 LeyB", types := #[.enchantment] }
   -- 3d. Multi-extra-turn mid-pause departure expiry in `Turns.continueStartNextTurn`
   --     (both `nextExtra?.isSome` and `nextExtra?.isNone` with multiple dead extra turns):
   let mkPausedTurnStart (extraSeats : Array PlayerId) : Game × ReplacementId :=
@@ -786,7 +836,6 @@ section Phase41Item3EventAlignment
           id := tRidB, source := some tLeyB, controller := some p0, affectedPlayer := p0,
           kind := .entersWithExtraCounters none .plusOnePlusOne 2 }) (cause := some testCause))
     (g2, tRidA)
-
   -- Branch (i) `nextExtra?.isSome`: `extraTurns == #[p2, p3]`, `continueStartNextTurn p2 #[p1] true #[]` pauses on `p1`'s CR 800.4c `linkedExile` return;
   -- while paused, `p2` concedes (`!g.stillInGame p2`, `nextExtra? == some p3`), then `p0` resolves replacement -> `p2`'s effect expires AND `p3`'s extra turn begins!
   let (gExSome0, ridSome) := mkPausedTurnStart #[p2, p3]
@@ -801,7 +850,6 @@ section Phase41Item3EventAlignment
       match ev.change with
       | .rules (.continuousEffect (.expired ..)) => true
       | _ => false)
-
   -- Also verify with `runBeginTurn := false` so `p3`'s `.untilNextTurnOf p3` stays active while `p2`'s `.untilNextTurnOf p2` expires!
   let gExSomeNoBeginPaused := gExSome0.runTurnStep (.continueStartNextTurn p2 #[p1] false #[])
   let gExSomeNoBeginResumed :=
@@ -810,7 +858,6 @@ section Phase41Item3EventAlignment
     gExSomeNoBeginResumed.activePlayer == p3 &&
     !gExSomeNoBeginResumed.activeEffects.any (fun (_, e) => e.duration == .untilNextTurnOf p2) &&
     gExSomeNoBeginResumed.activeEffects.any (fun (_, e) => e.duration == .untilNextTurnOf p3)
-
   -- Branch (ii) `nextExtra?.isNone` with MULTIPLE dead extra turns (`extraTurns == #[p2, p3]`):
   -- Add a 5th player `p4` so the game doesn't end when `p1, p2, p3` all concede!
   let p4 : PlayerId := ⟨4⟩
@@ -824,25 +871,26 @@ section Phase41Item3EventAlignment
     !gExNoneResumed.activeEffects.any (fun (_, e) => e.duration == .untilNextTurnOf p2) &&
     !gExNoneResumed.activeEffects.any (fun (_, e) => e.duration == .untilNextTurnOf p3)
   let item3dOk := nextExtraSomeOk && nextExtraSomeExactOk && nextExtraNoneMultiOk
-
-  mustHold "3a.phasingDurationActiveAt" item3aOk &&
-  mustHold "3b.phasingSummoningSick" item3bOk &&
-  mustHold "3c.queuedExtraAndMatPhaseIn" item3cOk &&
   mustHold "3d.multiExtraMidPause" item3dOk &&
-  mustHold "3.replay"
-    (replayOk #[gActivatedWhileOut, gBearPhIn, gSrcPhBackIn, gFwdBackIn,
-      gNextAfterQueuedSkip, gAfterSkipP1, gExSomeResumed, gExSomeNoBeginResumed, gExNoneResumed])
+  mustHold "3.replay" (replayOk #[gExSomeResumed]) &&
+  mustHold "3.replay" (replayOk #[gExSomeNoBeginResumed]) &&
+  mustHold "3.replay" (replayOk #[gExNoneResumed])
+
+end Part9G3
 
 end Phase41Item3EventAlignment
 
 section Phase41Item4EventAlignment
 
-#guard
-  let p0 : PlayerId := ⟨0⟩
-  let p1 : PlayerId := ⟨1⟩
-  let p2 : PlayerId := ⟨2⟩
-  let g3 := miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })
+namespace Part9G4
 
+private def p0 : PlayerId := ⟨0⟩
+
+private def p2 : PlayerId := ⟨2⟩
+
+private def g3 := miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })
+
+#guard
   -- 4a. Proposal/activation `sinceIdx` + `CounterKind`-accurate `ActivationCosts.source*ForCost`
   --     and `resolvingForObj <|> sourceId` in `ResolutionChoices.mayPayPickThen`:
   let multiCntAb : ActivatedAbility := {
@@ -879,7 +927,6 @@ section Phase41Item4EventAlignment
     gMcPaidDirect.sourceCounterCostPaidFor mcObj.id (some mcObj.id) .removeCounters (some .plusOnePlusOne) &&
     !gMcPaidDirect.sourceCounterCostPaidFor mcObj.id (some mcObj.id) .removeCounters (some .loyalty) &&
     !gMcPaidDirect.sourceCounterCostPaidFor mcObj.id (some mcObj.id) .removeCounters (some .stun)
-
   -- Full proposal activation (`activate` -> `chooseX 2`) through `Choices` / `Casting` / `ActivationCosts`:
   let gMcAct := mustApply (mustApply gMcReady p0 (.activate mcObj.id 0)) p0 (.chooseX 2)
   let mcActObj := gMcAct.object! mcObj.id
@@ -888,7 +935,12 @@ section Phase41Item4EventAlignment
     mcActObj.status.counters.count .indestructible == 0 &&
     mcActObj.status.counters.count .plusOnePlusOne == 0 &&
     gMcAct.stack.size == 1
+  mustHold "4a.sinceIdxAndCounterKind" multiCounterDirectOk &&
+  mustHold "4.replay" (replayOk #[gMcPaidDirect]) &&
+  mustHold "4a.sinceIdxAndCounterKind" multiCounterProposalOk &&
+  mustHold "4.replay" (replayOk #[gMcAct])
 
+#guard
   -- Prior-turn `{T}` mana ability / cost payment on `sid` (`sinceIdx` bound across standalone `payActivationExtraCosts`,
   -- standalone `payCostPick`, `.turnFaceUp`, and `ResolutionChoices.mayPayPickThen` `resolvingForObj <|> sourceId`):
   let dorkManaAb : ActivatedAbility := {
@@ -912,7 +964,6 @@ section Phase41Item4EventAlignment
     gUntappedLater.sourceTappedForCost dorkObj.id (some dorkObj.id) 0 &&
     !gUntappedLater.sourceTappedForCost dorkObj.id (some dorkObj.id) gUntappedLater.events.size &&
     gUntappedLater.sourceTappedForCost dorkObj.id (some dorkObj.id) prePriorTapIdx
-
   -- (i) Standalone `payActivationExtraCosts` (`forObject? == none`, `proposedSpell == none`) taps `dorkObj`:
   let gStandaloneExtra : Game :=
     match gUntappedLater.payActivationExtraCosts p0 dorkObj.id true false with
@@ -947,8 +998,13 @@ section Phase41Item4EventAlignment
     (gStandalonePick.object! dorkObj.id).status.tapped &&
     (gFraPaid.object! dorkObj.id).status.tapped &&
     gFraPaid.pending == .none
-  let item4aOk := multiCounterDirectOk && multiCounterProposalOk && priorTapAndFraOk
+  mustHold "4a.sinceIdxAndCounterKind" priorTapAndFraOk &&
+  mustHold "4.replay" (replayOk #[gStandaloneExtra]) &&
+  mustHold "4.replay" (replayOk #[gStandalonePick]) &&
+  mustHold "4.replay" (replayOk #[gFraPaid])
 
+#guard
+  let p1 : PlayerId := ⟨1⟩
   -- 4b. Enclosing control-owner & task-order preservation on replacement-paused pain-mana abilities in `ManaAbilities.finishActivateManaAbilityPostSac`:
   let painLandDef : CardDef := {
     name := "P41i4 PainForge"
@@ -1006,12 +1062,13 @@ section Phase41Item4EventAlignment
     (gPmSeqResumed.player p1).life == 5 &&
     (gPmSeqResumed.log.filter (·.endsWith "after-pain-mana-seq")).size == 1 &&
     gPmStandaloneResumed.priority == p0
-
-  mustHold "4a.sinceIdxAndCounterKind" item4aOk &&
   mustHold "4b.painManaFollowingSeq" item4bOk &&
-  mustHold "4.replay"
-    (replayOk #[gMcPaidDirect, gMcAct, gStandaloneExtra, gStandalonePick, gFraPaid,
-      gPmSeqPaused, gPmSeqResumed, gPmStandalonePaused, gPmStandaloneResumed])
+  mustHold "4.replay" (replayOk #[gPmSeqPaused]) &&
+  mustHold "4.replay" (replayOk #[gPmSeqResumed]) &&
+  mustHold "4.replay" (replayOk #[gPmStandalonePaused]) &&
+  mustHold "4.replay" (replayOk #[gPmStandaloneResumed])
+
+end Part9G4
 
 end Phase41Item4EventAlignment
 

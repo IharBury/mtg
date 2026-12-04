@@ -229,16 +229,6 @@ def cantBeBlockedByMoreThan (n : Nat) : StaticAbility :=
 def cantBeBlockedIfPowerAtMost (n : Int) : StaticAbility :=
   .ruleModifying (some (.forAll .this (.stat .power .le (.const n)))) (.combat (.cantBeBlocked .self))
 
-/-- `Creatures you control with power or toughness 1 or less can't be blocked.` -/
-def smallCreaturesYouControlUnblockable : StaticAbility :=
-  .ruleModifying none (.combat (.cantBeBlocked (.matching {
-    zones := .battlefield
-    pred := .all #[
-      .hasType .creature,
-      .controlledBy .you,
-      .any #[.stat .power .le (.const 1), .stat .toughness .le (.const 1)]
-    ] })))
-
 /-- `This creature attacks each combat if able.` -/
 def attacksEachCombatIfAble : StaticAbility :=
   .ruleModifying none (.combat (.attacksEachCombatIfAble .self))

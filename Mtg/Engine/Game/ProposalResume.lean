@@ -5,7 +5,7 @@ import Mtg.Engine.Game.SpellResolution
 # Proposal Resumption, Reversal, and Mid-Choice Continuation Helpers
 
 CR 601.2 / 602.2 / 734.1 proposal cost continuation (`continueCostPicks`,
-`finishProposedSpellCosts`, `beginActivationPayment`, `beginResolutionCastTargets`,
+`finishProposedSpellCosts`, `beginActivationPayment`,
 `castAsPartOfResolution`), proposal reversal (`reverseProposedSpell?`,
 `reverseProposedSpell`, `proposalCostPromptStillPayable`), and post-prompt
 continuation helpers (`finishLibraryLook`, `surveilMoveLoop`,
@@ -1030,12 +1030,6 @@ def advanceProposalWindow (g : Game) (stage : ProposalStage)
             openPrompt (.chooseTargets p) s!"{pl.name} must choose {what} (CR 601.2c)"
         else
           finalizePayment g
-
-/-- Announce `{X}`, modes, additional/optional costs, and targets of a spell
-cast while an ability resolves (CR 601.2b–c), then finish casting it. -/
-def beginResolutionCastTargets (g : Game) (p : PlayerId) (prop : ProposedSpell) : Game :=
-  let _ := p
-  g.advanceProposalWindow .entry (prop? := some { prop with resolutionCast := true }) (drainResCast := false)
 
 /-- Continue after CR 601.2c: lock in target cost reductions, then open mana
 abilities (601.2g) or finish paying costs. -/

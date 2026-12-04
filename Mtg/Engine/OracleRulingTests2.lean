@@ -3,7 +3,6 @@ import Mtg.Engine.Catalog.Hobbit
 import Mtg.Engine.Catalog.HobbitEternal
 import Mtg.Engine.Game
 import Mtg.Engine.OracleData
-import Mtg.Engine.Tests.AttackTriggers
 import Mtg.Engine.Tests.Builders
 import Mtg.Engine.Tests.Common
 import Mtg.Engine.Tests.SharedFixtures

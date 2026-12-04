@@ -1,3 +1,4 @@
+import Mtg.Demo.Cli
 import Mtg.Demo.Shortcuts
 
 /-!

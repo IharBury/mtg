@@ -3,7 +3,7 @@ import Mtg.Engine.Game.Library
 /-!
 # Game-End Finality, Control-Effect Expiry & Departure Reconciliation (`Game.ProposalReversal.ControlCleanup`)
 
-`playerCantWin`, `decideGameIfFinished`, `changeControl`, `endControlEffectById`,
+`playerCantWin`, `decideGameIfFinished`, `changeControl`,
 `reconcilePostReplayDepartures`, and `isProposalReplayPaused`.
 -/
 
@@ -126,78 +126,6 @@ def runEndControlExileLoop (g : Game)
         else
           runLoop g
       (g, ())).1
-
-/-- End the Layer 2 control-changing effect recorded under `eid` across every
-battlefield permanent it applies to (singleton `.objects #[id]`, multi-target
-`.objects ids`, `.creaturesControlledBy`, `.permanentsOfSubtype`, or
-`.creaturesWithout`). Any other control-changing effects still applying to a
-permanent keep applying, and Layer 2 timestamp/dependency order decides its
-controller (CR 613.1b / 613.7 / 613.8). When none remain on an affected
-permanent and the player who would control it has left the game, the permanent
-is exiled (CR 800.4a / 800.4c). -/
-def endControlEffectById (g : Game) (eid : EffectId)
-    (cause : Option EventCause := none) (preState? : Option Game := none)
-    (extraSkipIds : Array ObjectId := #[])
-    (suppressInteractive : Bool := false) : Game :=
-  match g.activeEffect? eid with
-  | none => g
-  | some spec =>
-    let alreadyQueuedForExile (acc : Game) (oid : ObjectId) : Bool :=
-      acc.tasks.any (inActiveEndControlExile oid)
-    let explicitIds : Array ObjectId :=
-      match spec with
-      | .layered (.objects ids) (.control _) _ => ids
-      | _ => #[]
-    let pre := preState?.getD g
-    let coDepIds : Array ObjectId :=
-      let base := pre.coDepartingIds #[] (endingCtrlEids := #[eid]) (includePhasedOut := true)
-      extraSkipIds.foldl (fun acc x => if acc.contains x then acc else acc.push x) base
-    let candidates : Array (ObjectId × Option PlayerId × Bool) :=
-      pre.objects.filterMap fun o =>
-        if !o.isBattlefieldObject then none
-        else
-          let applied := pre.appliedControlEffectIds o
-          if applied.contains eid || explicitIds.contains o.id then
-            some (o.id, pre.controllerOf o, applied.contains eid)
-          else none
-    let g := g.expireEffectById eid (cause := cause) (reconcileControl := false) (preState? := preState?)
-    let g := removeFromCombatOnControlChange pre g (cause := cause)
-    let (g, exileQueue) :=
-      candidates.foldl (fun (acc, exiles) (oid, prevCtrl, hadControlChange) =>
-        match acc.findObject? oid with
-        | none => (acc, exiles)
-        | some cur =>
-          if !cur.isBattlefieldObject then (acc, exiles)
-          else
-            let othersRemain := !(acc.appliedControlEffectIds cur).isEmpty
-            let curCtrl := acc.controllerOf cur
-            let acc :=
-              match prevCtrl with
-              | some prev =>
-                if curCtrl != prevCtrl && (acc.player prev).ringBearerId == some oid then
-                  acc.record (GameEvent.designation acc.turnNumber
-                    { acc.snapshot cur with controller := some prev, ringBearer := true }
-                    .ringBearer false (cause := cause.getD (.gameRule .staticAbility)))
-                else acc
-              | none => acc
-            if othersRemain then
-              let acc :=
-                if curCtrl != prevCtrl && !coDepIds.contains oid then
-                  acc.logMsg s!"{acc.name cur} reverts to {(acc.player (curCtrl.getD cur.owner)).name}'s control"
-                else acc
-              (acc, exiles)
-            else if !hadControlChange then (acc, exiles)
-            else
-              let dest := (cur.defaultController.orElse (fun _ => cur.controller)).getD cur.owner
-              if (acc.player dest).leftTheGame && !alreadyQueuedForExile acc oid then
-                let exileCtrl := prevCtrl.orElse (fun _ => prePhaseOutLkiCtrl? pre ((pre.findObject? oid).getD cur) dest)
-                (acc, exiles.push (oid, s!"{acc.name cur} is exiled (CR 800.4c)", exileCtrl))
-              else if !(acc.player dest).leftTheGame && curCtrl != prevCtrl && !coDepIds.contains oid then
-                (acc.logMsg s!"{acc.name cur} reverts to {(acc.player dest).name}'s control", exiles)
-              else (acc, exiles)) (g, #[])
-    let skipIds := g.coDepartingIds (exileQueue.map (·.1) ++ coDepIds)
-    g.runEndControlExileLoop exileQueue (cause := some (.gameRule .playerLeftGame))
-      (extraSkipIds := skipIds) (suppressInteractive := suppressInteractive)
 
 /-- Reconcile game-over finality, departed Layer 2 `.control` effects, departed
 CR 724 `.controlsPlayer` effects (ended under CR 800.4a), departed non-card

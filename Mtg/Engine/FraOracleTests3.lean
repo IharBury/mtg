@@ -1,4 +1,4 @@
-import Mtg.Engine.OracleData
+import Mtg.Engine.Tests.RulingLookup
 
 /-!
 # Engine behavior for Reality Fracture (FRA) judge rulings (part 3)
@@ -20,10 +20,6 @@ verified natively in `Mtg/OracleRoundtrip.lean`.
 namespace Mtg.Engine.FraRulingTests
 
 open Mtg.Engine
-
-/-- Look up a unique judge ruling by 1-based id in `uniqueOracleRulings`. -/
-def fraRuling (id : Nat) : OracleRuling :=
-  uniqueOracleRulings[id - 1]!
 
 def fraEngineCheckedIds : List Nat := [
   32, 33, 37, 121, 388, 567, 568, 729, 730, 731, 732, 733, 734, 735, 736,

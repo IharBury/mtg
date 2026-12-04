@@ -1,4 +1,5 @@
 import Mtg.Engine.Game.Layers.Layer7
+import Mtg.Engine.Game.Event.Constructors
 
 /-!
 # Combat, Protection, Hexproof, Aura & Targeting Queries

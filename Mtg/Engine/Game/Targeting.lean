@@ -1,4 +1,5 @@
 import Mtg.Engine.Game.EvalExpr
+import Mtg.Engine.Game.Layers.CombatQueries
 
 /-!
 # Legal targets (CR 115)
@@ -77,11 +78,6 @@ def isOppStackSpellTarget (g : Game) (p : PlayerId) : Target → Bool
     (g.findObject? oid).any (fun o =>
       o.zone == .stack && (g.livingOpponents p).any (fun pl => g.controlledBy o pl.id))
   | _ => false
-
-/-- Whether `o` has card type `t`, counting type-changing effects on
-permanents. -/
-def objectHasCardType (g : Game) (o : GameObject) (t : CardType) : Bool :=
-  g.hasType o t
 
 /-- Whether the spell being cast or resolved paid its teamwork cost (CR 601.2 / 608.2 / 707.10).
 Checks an active `proposedSpell` first (including mid-resolution casts), then an

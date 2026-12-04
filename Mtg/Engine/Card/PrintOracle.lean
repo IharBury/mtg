@@ -26,9 +26,6 @@ private partial def mkPrintHooks (_ : Unit := ()) : PrintOracle.PrintOracleHooks
   renderStaticReplacement := fun ctx cond? spec tgts an0 => PrintOracle.renderStaticReplacementCore (mkPrintHooks ()) ctx cond? spec tgts an0
 }
 
-private def printCopyModPhrase? (cm : CopyModification) : Option String :=
-  PrintOracle.printCopyModPhraseCore? (mkPrintHooks ()) cm
-
 private def printTokenNoun (t : TokenSpec) : String :=
   PrintOracle.printTokenNounCore (mkPrintHooks ()) t
 
@@ -55,14 +52,6 @@ def printStaticAbility (ctx : PrintCtx) (ab : StaticAbility) : String :=
   PrintOracle.printStaticAbilityCore (mkPrintHooks ()) ctx ab
 
 /-! ### 6. Public Namespace Entry Points & `ToOracle` / `ToString` Instances -/
-
-namespace CopyModification
-
-/-- Render one `CopyModification` as an Oracle exception phrase (CR 707.9). -/
-def toOraclePhrase? (cm : CopyModification) : Option String :=
-  printCopyModPhrase? cm
-
-end CopyModification
 
 namespace TokenSpec
 
