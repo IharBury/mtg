@@ -139,13 +139,6 @@ def interveningClause (ab : TriggeredAbility) : String :=
     | _ =>
       s!", if {ToOracle.toOracle { selfRef := "this permanent", capitalize := false } cond}"
 
-/-- Oracle clause for putting `n` counters of `kind` on `noun`. -/
-def counterOn (noun : String) (kind : CounterKind) (n : Nat) : String :=
-  match kind with
-  | .plusOnePlusOne => s!"put {plusOnePlusOneCountersPhrase n} on {noun}"
-  | k => s!"put {k.countersPhrase n} on {noun}"
-
-
 end TriggeredAbility
 
 namespace PrintOracle

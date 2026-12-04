@@ -100,7 +100,7 @@ This module re-exports the `Mtg.Engine.Card.*` files, one per abstraction:
   ExprDurationHistory, ExprCondition, ExprGrammar, TargetGrammar,
   CostGrammar, KeywordGrammar, CostKeywordGrammar, TriggerGrammar, ManaGrammar,
   DiscourseBind, TokenEmblemGrammar, RefObjCore, RefObjDest, RefObjValue,
-  RefObjGrammar, InspectSearchGrammar, ContinuousModGrammar, StaticTables,
+  RefObjGrammar, SearchLibraryGrammar, InspectSearchGrammar, ContinuousModGrammar, StaticTables,
   StaticPlayCostRules, StaticBoardReplRules, StaticCoreRules, StaticGrammar,
   AtomicInstr.{ZoneMove, PermanentCounter, DamageLife, PlayerAction,
   DamageLifePlayer, ContinuousRule}, InstructionSpecialClauses,

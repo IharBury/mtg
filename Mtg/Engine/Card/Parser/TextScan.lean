@@ -106,11 +106,6 @@ termination_by min hi s.utf8ByteSize - i
   if lo' ≥ hi' then ""
   else String.Pos.Raw.extract s ⟨lo'⟩ ⟨hi'⟩
 
-/-- Extract `s[lo..hi)` directly if non-empty, without trimming. -/
-@[inline] def extractRaw (s : String) (lo hi : Nat) : String :=
-  if lo ≥ hi then ""
-  else String.Pos.Raw.extract s ⟨lo⟩ ⟨hi⟩
-
 /-- Clean leading/trailing whitespace and terminal sentence punctuation (`.`, `,`, `;`)
 and normalize typography + internal whitespace runs without reversing char lists. -/
 def cleanClause (s : String) : String :=

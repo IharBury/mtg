@@ -124,16 +124,6 @@ def onAttackMayMill (n : Nat) : GrantedAbility :=
     }
   }
 
-/-- `"Whenever this token attacks, surveil n."` -/
-def onAttackSurveil (n : Nat) : GrantedAbility :=
-  .triggered {
-    word := .whenever
-    pattern := .thisAttacks
-    effect := {
-      body := .player (.surveil .you (.const (Int.ofNat n)))
-    }
-  }
-
 /-- `"Whenever this token attacks, destroy target land."` -/
 def onAttackDestroyTargetLand : GrantedAbility :=
   .triggered {
@@ -337,14 +327,6 @@ def alien : TokenSpec :=
   creature #[.alien] 1 1 (ColorSet.singleton .red) #[Keyword.haste]
     (abilities := #[.attacksEachCombatIfAble])
 
-def sturdyShield : TokenSpec :=
-  .custom {
-    name? := some "Sturdy Shield"
-    types := #[.artifact]
-    subtypes := #[.equipment]
-    abilities := #[.equippedCreatureGets 1 2, .equipGeneric 2]
-  }
-
 def galactus : TokenSpec :=
   creature #[.elder, .alien] 16 16 (ColorSet.singleton .black)
     #[Keyword.flying, Keyword.trample]
@@ -365,9 +347,6 @@ def citizen : TokenSpec :=
 
 def warrior : TokenSpec :=
   creature #[.warrior] 1 1 (ColorSet.singleton .white)
-
-def insect21flying : TokenSpec :=
-  creature #[.insect] 2 1 (ColorSet.singleton .white) #[Keyword.flying]
 
 def myr : TokenSpec :=
   creature #[.myr] 1 1 ColorSet.empty (types := #[.artifact, .creature])
@@ -393,15 +372,6 @@ def gingerbrute : TokenSpec :=
 
 def angel44white : TokenSpec :=
   creature #[.angel] 4 4 (ColorSet.singleton .white) #[Keyword.flying]
-
-def human11white : TokenSpec :=
-  creature #[.human] 1 1 (ColorSet.singleton .white)
-
-def goblin11red : TokenSpec :=
-  creature #[.goblin] 1 1 (ColorSet.singleton .red)
-
-def rogue22black : TokenSpec :=
-  creature #[.rogue] 2 2 (ColorSet.singleton .black)
 
 def fish11blue : TokenSpec :=
   creature #[.fish] 1 1 (ColorSet.singleton .blue)

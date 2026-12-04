@@ -1,7 +1,7 @@
 import Mtg.Engine.Catalog.RealityFracture
-import Mtg.Engine.FraOracleTests3
 import Mtg.Engine.Tests.Builders
 import Mtg.Engine.Tests.Common
+import Mtg.Engine.Tests.RulingLookup
 
 /-!
 # Reality Fracture cards: spells

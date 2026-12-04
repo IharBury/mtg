@@ -3,8 +3,8 @@ import Mtg.Engine.Catalog.StarTrekCommander
 import Mtg.Engine.Game
 import Mtg.Engine.OracleData
 import Mtg.Engine.Tests.Common
-import Mtg.Engine.Tests.StarTrekCommander
-import Mtg.Engine.TrcOracleTests
+import Mtg.Engine.Tests.RulingLookup
+import Mtg.Engine.Tests.StarTrekCommanderFixtures
 
 /-!
 # Engine behavior for Star Trek Commander (TRC) judge rulings

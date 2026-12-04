@@ -1,11 +1,12 @@
-import Mtg.Engine.Game.Event
+import Mtg.Engine.Game.Event.Tasks
 
 /-!
 # Pure CR 734.1 Proposal Reversal ID-Remapping Tables (`Game.ProposalReversal.Remap`)
 
 Pure `ObjectId` / `EffectId` remapping tables (`resolveProposalRevId`,
 `resolveProposalEffId`, `remapProposal*`) applied to kept events and state
-frames during CR 734.1 illegal-proposal reversal, depending only on `Game.Event`.
+frames during CR 734.1 illegal-proposal reversal, depending only on
+`Game.Event.Tasks`.
 -/
 
 namespace Mtg.Engine

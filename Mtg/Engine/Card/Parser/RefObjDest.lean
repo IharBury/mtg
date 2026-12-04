@@ -1,6 +1,6 @@
 import Mtg.Engine.Card.Parser.RefObjCore
 import Mtg.Engine.Card.Parser.ExprGrammar
-import Mtg.Engine.Card.Parser.CostKeywordGrammar
+import Mtg.Engine.Card.Parser.KeywordGrammar
 import Mtg.Engine.Card.Parser.TokenEmblemGrammar
 
 /-!

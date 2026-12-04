@@ -18,11 +18,6 @@ open Mtg.Engine.Catalog
 
 /- Smaug, the Great Calamity // Spew Flame (CR 716). -/
 
-/-- Smaug in hand, an opposing creature, and enough mana for either face. -/
-def smaugSetup : Game :=
-  let g := addPermanent afterDraw grizzlyBears ⟨1⟩ ⟨1⟩
-  withRedMana (addToHand g smaugTheGreatCalamity ⟨0⟩) ⟨0⟩ 7
-
 #guard smaugTheGreatCalamity.hasAdventure
 #guard KeywordAbility.hasFlying smaugTheGreatCalamity.keywords
 #guard smaugSetup.canCast ⟨0⟩ (handCardNamed smaugSetup ⟨0⟩ "Smaug, the Great Calamity")
@@ -47,10 +42,6 @@ def smaugNoTarget : Game :=
   | .error msg => mentions msg "has no Adventure"
   | .ok _ => false
 
-def proposedSpewFlame : Game :=
-  mustApply smaugSetup ⟨0⟩
-    (.castAdventure (handCardNamed smaugSetup ⟨0⟩ "Smaug, the Great Calamity").id)
-
 #guard proposedSpewFlame.pending == .chooseTargets ⟨0⟩
 #guard (proposedSpewFlame.object! proposedSpewFlame.stack.back!.objectId).name == "Spew Flame"
 #guard (proposedSpewFlame.object! proposedSpewFlame.stack.back!.objectId).printed.isSorcery
@@ -71,21 +62,13 @@ def proposedSpewFlame : Game :=
     (proposedSpewFlame.object! tid).name == "Grizzly Bears"
   | _ => false
 
-def targetedSpewFlame : Game :=
-  mustApply proposedSpewFlame ⟨0⟩
-    (.target (Target.permanent (namedPermanent proposedSpewFlame "Grizzly Bears").id))
-
 #guard targetedSpewFlame.pending == .activateManaAbilities ⟨0⟩
 #guard targetedSpewFlame.stack.back!.targets ==
   #[Target.permanent (namedPermanent targetedSpewFlame "Grizzly Bears").id]
 
-def paidSpewFlame : Game := mustApply targetedSpewFlame ⟨0⟩ .pay
-
 #guard paidSpewFlame.hasPriority ⟨0⟩
 #guard paidSpewFlame.log.any (fun s => mentions s "casts Spew Flame")
 #guard (paidSpewFlame.object! paidSpewFlame.stack.back!.objectId).name == "Spew Flame"
-
-def resolvedSpewFlame : Game := passBoth paidSpewFlame
 
 #guard resolvedSpewFlame.stack.isEmpty
 #guard !(resolvedSpewFlame.battlefield.any (fun o => o.name == "Grizzly Bears"))
@@ -96,11 +79,6 @@ def resolvedSpewFlame : Game := passBoth paidSpewFlame
   (resolvedSpewFlame.object! id).name == "Smaug, the Great Calamity"))
 #guard resolvedSpewFlame.log.any (fun s => mentions s "is exiled")
 #guard resolvedSpewFlame.log.any (fun s => mentions s "may cast it for as long as it remains exiled")
-
-def exiledSmaug (g : Game) : GameObject :=
-  match g.objects.find? (fun o => o.zone == .exile && o.name == "Smaug, the Great Calamity") with
-  | some o => o
-  | none => panic! "expected Smaug, the Great Calamity in exile"
 
 #guard resolvedSpewFlame.mayPlayFromExile ⟨0⟩ (exiledSmaug resolvedSpewFlame)
 #guard !resolvedSpewFlame.canCastAdventure ⟨0⟩ (exiledSmaug resolvedSpewFlame)

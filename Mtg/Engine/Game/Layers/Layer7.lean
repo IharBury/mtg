@@ -646,27 +646,6 @@ def evalTriggerCond (g : Game) (controller : PlayerId) (source : Option GameObje
     EvalExpr.evalConditionWith (triggerOps srcObj (fun _ => true) cause) g
       (triggerEvalEnv srcObj controller cause mc) cond
 
-/-- Collect `sel` from graveyard cards matched by `.copyActivatedFrom` static abilities. -/
-def copiedFromGy {α : Type} (g : Game) (o : GameObject) (sel : CardDef → Array α) :
-    Array α :=
-  if !o.isOnBattlefield then #[]
-  else
-    match g.controllerOf o with
-    | none => #[]
-    | some p =>
-      (g.staticAbilities o).foldl (fun acc sa =>
-        match sa with
-        | .continuous cond? sc mod =>
-          if g.matchesStaticScopeFull o p o sc && cond?.all (fun c => g.evalStaticCondFull o p c) then
-            mod.flatten.foldl (fun acc m =>
-              match m with
-              | .copyActivatedFrom filter =>
-                (g.evalStaticObjsFull o p filter.toExpr).foldl
-                  (fun a card => a ++ sel (g.baseCard card)) acc
-              | _ => acc) acc
-          else acc
-        | _ => acc) #[]
-
 /-- Generic mana each creature must pay to attack `defender` (Dáin, CR 508.1d / 508.1h). -/
 def attackTaxPerCreature (g : Game) (defender : PlayerId) : Nat :=
   (g.permanentsOf defender).foldl (fun acc src =>
@@ -819,14 +798,6 @@ def replaceCountersPut (g : Game) (target : GameObject) (kind : CounterKind) (n 
       (entering := entering) (applied := applied) (cause := cause)
       (order := order) (preBattlefield := preBattlefield)
   (n', app', c')
-
-/-- Counters of one kind actually put on `o`. An enters-with replacement is
-put by the permanent's controller (ruling 517). Otherwise the explicit
-`putter`, the resolving spell or ability, or `o`'s controller. -/
-def countersYouPut (g : Game) (o : GameObject) (n : Nat)
-    (putter : Option PlayerId := none) (entersWith := false)
-    (kind : CounterKind := .charge) : Nat :=
-  (g.replaceCountersPut o kind n (putter := putter) (entersWith := entersWith)).1
 
 /-- True when a static `StaticSubject` on `src` (controlled by `srcCtrl`), with optional
 enclosing `.continuous` scope `outerScope?`, applies to `target`.

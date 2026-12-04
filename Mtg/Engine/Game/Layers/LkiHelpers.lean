@@ -4,7 +4,7 @@ import Mtg.Engine.Game.Layers.Layer13
 # Layer-1–5 Static AST, LKI & Copy-Modification Helpers (`Game.Layers.LkiHelpers`)
 
 Recursion-safe Layer-1–5 keyword/P/T AST predicates (`predMentionsKeyword`,
-`predReadsPT`), departed linked-exile/attachment queries, LKI `EventObject`
+`objFilterReadsPT`), departed linked-exile/attachment queries, LKI `EventObject`
 materialization (`lkiEventObjectAsGameObject`), shared face CDA evaluation
 (`FaceCdaBase`, `faceCdaBase`), and `applyGrantedAbility` / `applyCopyModification`,
 compiling in parallel with `Layers.Layer4`.
@@ -158,9 +158,6 @@ private def readsPTFold : ExprFold Bool := {
     | .aggregate _ (.stat .power) _ | .aggregate _ (.stat .toughness) _ => true
     | _ => false
 }
-
-def predReadsPT (p : ObjectPred) : Bool :=
-  readsPTFold.foldObjectPred false p
 
 def objFilterReadsPT (f : ObjectFilter) : Bool :=
   readsPTFold.foldObjectFilter false f

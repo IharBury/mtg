@@ -3,8 +3,8 @@ import Mtg.Engine.Catalog.StarTrek
 import Mtg.Engine.Game
 import Mtg.Engine.OracleData
 import Mtg.Engine.Tests.Common
-import Mtg.Engine.Tests.StarTrek
-import Mtg.Engine.TrkOracleTests
+import Mtg.Engine.Tests.RulingLookup
+import Mtg.Engine.Tests.StarTrekFixtures
 
 /-!
 # Engine behavior for Star Trek (TRK) judge rulings

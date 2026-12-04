@@ -216,12 +216,6 @@ def spellManaSpentInterest (g : Game) (spend : ManaSpend)
       | _ => pure ()
     return acc
 
-/-- Whether spending mana from a Treasure changes the outcome of paying for
-`prop?` (CR 106.6 / 111.10a). -/
-def treasureManaMatters (g : Game) (spend : ManaSpend)
-    (prop? : Option ProposedSpell := none) : Bool :=
-  (spellManaSpentInterest g spend prop?).fromTreasure
-
 /-- Whether spending mana from a *Path of Ancestry* source changes the outcome
 of paying for `prop?` by triggering its scry 1 (CR 106.6). -/
 def ancestryManaMatters (g : Game) (spend : ManaSpend)

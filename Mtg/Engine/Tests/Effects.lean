@@ -5,6 +5,7 @@ import Mtg.Engine.Catalog.HobbitEternal
 import Mtg.Engine.Game
 import Mtg.Engine.Tests.Builders
 import Mtg.Engine.Tests.Common
+import Mtg.Engine.Tests.SharedFixtures
 
 /-!
 # Tokens, sequenced resolution effects, and Sagas.
@@ -29,18 +30,10 @@ def hallsPlayed : Game :=
 #guard (namedPermanent hallsPlayed "Elvenking's Halls").printed.manaAbilities ==
   #[.colored .green, .colored .blue]
 
-/-- Recruit draws, then a nonland discard creates a Human Soldier token. -/
-def instructorEntered : Game :=
-  (addToHand started lightningBolt ⟨0⟩).beginRecruit ⟨0⟩
-
 #guard match instructorEntered.pending with
   | .resolutionChoice ⟨0⟩ (.chooseObjects { action := .discardChain _ true .., .. }) => true
   | _ => false
 #guard (instructorEntered.player ⟨0⟩).hand.size == (started.player ⟨0⟩).hand.size + 2
-
-def instructorRecruited : Game :=
-  mustApply instructorEntered ⟨0⟩
-    (.discard (handCardNamed instructorEntered ⟨0⟩ "Lightning Bolt").id)
 
 #guard instructorRecruited.pending == .none
 #guard instructorRecruited.battlefield.any (fun o =>

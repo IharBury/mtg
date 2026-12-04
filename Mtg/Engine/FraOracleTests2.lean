@@ -1,11 +1,11 @@
 import Mtg.Engine.Catalog
 import Mtg.Engine.Catalog.HobbitEternal
 import Mtg.Engine.Catalog.RealityFracture
-import Mtg.Engine.FraOracleTests3
 import Mtg.Engine.Game
 import Mtg.Engine.OracleData
 import Mtg.Engine.Tests.Builders
 import Mtg.Engine.Tests.Common
+import Mtg.Engine.Tests.RulingLookup
 
 /-!
 # Engine behavior for Reality Fracture (FRA) judge rulings (part 2)

@@ -5,6 +5,7 @@ import Mtg.Engine.Catalog.HobbitEternal
 import Mtg.Engine.Game
 import Mtg.Engine.Tests.Builders
 import Mtg.Engine.Tests.Common
+import Mtg.Engine.Tests.SharedFixtures
 
 /-!
 # Attack triggers that copy P/T, grant trample, or scry.
@@ -17,16 +18,9 @@ open Mtg.Engine.Catalog
 
 /- Galion, Elvenking's Butler: attack trigger sets another creature's base P/T. -/
 
-def galionAndElves : Game :=
-  addPermanent (addPermanent started galionElvenkingsButler ⟨0⟩ ⟨0⟩) llanowarElves ⟨0⟩ ⟨0⟩
-
 #guard galionElvenkingsButler.triggeredAbilities == #[.onAttackSetOtherBasePT]
 #guard galionAndElves.power (namedPermanent galionAndElves "Galion, Elvenking's Butler") == 4
 #guard galionAndElves.power (namedPermanent galionAndElves "Llanowar Elves") == 1
-
-def galionAttackDeclared : Game :=
-  let g := passBoth (skipTo galionAndElves .beginningOfCombat 80)
-  mustApply g ⟨0⟩ (.declareAttackers #[(namedPermanent g "Galion, Elvenking's Butler").id])
 
 #guard galionAttackDeclared.pending == .chooseTargets ⟨0⟩
 #guard galionAttackDeclared.stack.size == 1
@@ -63,18 +57,12 @@ def galionAttackDeclared : Game :=
     (galionAttackDeclared.object! tid).name == "Llanowar Elves"
   | _ => false
 
-def galionTargeted : Game :=
-  mustApply galionAttackDeclared ⟨0⟩
-    (.target (Target.permanent (namedPermanent galionAttackDeclared "Llanowar Elves").id))
-
 #guard galionTargeted.pending == .none
 #guard galionTargeted.hasPriority ⟨0⟩
 #guard galionTargeted.stack.back!.targets ==
   #[Target.permanent (namedPermanent galionTargeted "Llanowar Elves").id]
 #guard galionTargeted.stack.back!.targetsAnnounced
 #guard galionTargeted.log.any (fun s => mentions s "chooses Llanowar Elves as a target")
-
-def galionResolved : Game := passBoth galionTargeted
 
 #guard galionResolved.stack.isEmpty
 #guard galionResolved.basePower (namedPermanent galionResolved "Llanowar Elves") == 4
@@ -84,44 +72,15 @@ def galionResolved : Game := passBoth galionTargeted
 #guard galionResolved.log.any (fun s =>
   mentions s "base power and toughness become 4/4 until end of turn")
 
-/-- Counters on the target apply after the new base (CR 613.4c–d). -/
-def galionOnCounteredElves : Game :=
-  let g := galionAndElves
-  let elves := namedPermanent g "Llanowar Elves"
-  let g := g.recordPutCounters elves.id .plusOnePlusOne 1
-  let g := passBoth (skipTo g .beginningOfCombat 80)
-  let g := mustApply g ⟨0⟩
-    (.declareAttackers #[(namedPermanent g "Galion, Elvenking's Butler").id])
-  let g := mustApply g ⟨0⟩
-    (.target (Target.permanent (namedPermanent g "Llanowar Elves").id))
-  passBoth g
-
 #guard galionOnCounteredElves.basePower (namedPermanent galionOnCounteredElves "Llanowar Elves") == 4
 #guard galionOnCounteredElves.power (namedPermanent galionOnCounteredElves "Llanowar Elves") == 5
 #guard (namedPermanent galionOnCounteredElves "Llanowar Elves").status.plusOnePlusOne == 1
-
-/-- Uses Galion's actual P/T at resolution, including pumps (CR 613.4b ruling). -/
-def galionPumpedResolved : Game :=
-  let g := galionAndElves
-  let g := g.applyEffect ⟨0⟩ (Effect.pump 2 2)
-    #[Target.permanent (namedPermanent g "Galion, Elvenking's Butler").id]
-  let g := passBoth (skipTo g .beginningOfCombat 80)
-  let g := mustApply g ⟨0⟩
-    (.declareAttackers #[(namedPermanent g "Galion, Elvenking's Butler").id])
-  let g := mustApply g ⟨0⟩
-    (.target (Target.permanent (namedPermanent g "Llanowar Elves").id))
-  passBoth g
 
 #guard galionPumpedResolved.power
   (namedPermanent galionPumpedResolved "Galion, Elvenking's Butler") == 6
 #guard galionPumpedResolved.power (namedPermanent galionPumpedResolved "Llanowar Elves") == 6
 #guard galionPumpedResolved.log.any (fun s =>
   mentions s "base power and toughness become 6/6 until end of turn")
-
-/-- Later changes to Galion do not update the other creature. -/
-def galionPumpedAfterResolve : Game :=
-  galionResolved.applyEffect ⟨0⟩ (Effect.pump 3 0)
-    #[Target.permanent (namedPermanent galionResolved "Galion, Elvenking's Butler").id]
 
 #guard galionPumpedAfterResolve.power
   (namedPermanent galionPumpedAfterResolve "Galion, Elvenking's Butler") == 7

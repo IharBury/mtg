@@ -1,4 +1,5 @@
 import Mtg.Engine.Game.EvalExpr
+import Mtg.Engine.Game.Layers.PlayPermissions
 
 /-!
 # Priority and play timing (CR 117 / 116.2a)

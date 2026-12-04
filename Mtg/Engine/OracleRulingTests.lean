@@ -3,10 +3,8 @@ import Mtg.Engine.Catalog.Hobbit
 import Mtg.Engine.Catalog.HobbitEternal
 import Mtg.Engine.Game
 import Mtg.Engine.OracleData
-import Mtg.Engine.Tests.Adventures
 import Mtg.Engine.Tests.Builders
 import Mtg.Engine.Tests.Common
-import Mtg.Engine.Tests.Effects
 import Mtg.Engine.Tests.RulingFixtures
 import Mtg.Engine.Tests.SharedFixtures
 

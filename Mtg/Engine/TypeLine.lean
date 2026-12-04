@@ -814,59 +814,6 @@ def isNoncreatureSubtype (s : String) : Bool :=
   | some e => e.kind != .creature
   | none => false
 
-def formMatches (e : SubtypeEntry) (key : String) (plural : Bool) : Bool :=
-  let target := if plural then e.plural else e.name
-  subtypeKey target == key || subtypeKeyStripped target == subtypeKeyStripped key
-
-/-- Longest leading singular (`plural = false`) or plural spelling. -/
-def matchSubtypeForm (plural : Bool) (toks : List String) : Option (String × Nat) :=
-  let rec go : Nat → Option (String × Nat)
-    | 0 => none
-    | n + 1 =>
-      let got := toks.take (n + 1)
-      if got.length != n + 1 then go n
-      else
-        let raw := String.intercalate " " got
-        match CardSubtype.ofOracle? raw with
-        | some sub =>
-          let e := sub.entry
-          if formMatches e (subtypeKey raw) plural then some (e.name, n + 1) else go n
-        | none => go n
-  go (min 4 toks.length)
-
-/-- `non-Time Lord` is tokens `non-time` `lord` after normalization. -/
-def matchNonSubtype (toks : List String) : Option (String × Nat) :=
-  match toks with
-  | t :: rest =>
-    if t.startsWith "non-" && t.length > "non-".length then
-      let stem := (t.drop "non-".length).toString
-      match matchSubtypeForm false (stem :: rest) with
-      | some (name, n) => some (name, n)
-      | none => none
-    else none
-  | [] => none
-
-/-- `Forestcycling` or `Time Lordcycling` (cycling glued to the last word). -/
-def matchCyclingSubtype (toks : List String) : Option (String × Nat) :=
-  let rec go : Nat → Option (String × Nat)
-    | 0 => none
-    | n + 1 =>
-      let got := toks.take (n + 1)
-      if got.length != n + 1 then go n
-      else
-        match got.getLast? with
-        | some last =>
-          if last.endsWith "cycling" && last.length > "cycling".length then
-            let stem := (last.dropEnd "cycling".length).toString
-            let words := got.dropLast ++ [stem]
-            match matchSubtypeForm false words with
-            | some (name, w) =>
-              if w == words.length then some (name, n + 1) else go n
-            | none => go n
-          else go n
-        | none => go n
-  go (min 4 toks.length)
-
 def normalizeApostrophes (s : String) : String :=
   String.ofList (s.toList.map fun c =>
     if c == '\u2019' || c == '\u2018' then '\'' else c)

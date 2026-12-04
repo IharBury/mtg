@@ -159,11 +159,6 @@ def canUseEnteredOrBasicAdd (g : Game) (o : GameObject) : Bool :=
     | some p => g.controlsBasicLand p
     | none => false
 
-/-- Apply `f` to each living opponent of `controller`. -/
-def forEachOpponent (g : Game) (controller : PlayerId) (f : Game → PlayerId → Game) :
-    Game :=
-  g.livingOpponents controller |>.foldl (fun g pl => f g pl.id) g
-
 /-- Player targets for every member of `ps` who does not have protection
 from everything. -/
 def playerTargets (g : Game) (ps : Array Player) : Array Target :=
@@ -346,13 +341,6 @@ def nextLiving (g : Game) (p : PlayerId) : PlayerId :=
 /-- Player who receives priority in place of `p` when `p` has left (CR 800.4j). -/
 def priorityInstead (g : Game) (p : PlayerId) : PlayerId :=
   if !g.stillInGame p then g.nextLiving p else p
-
-/-- Player slated to receive priority once current tasks/pauses finish, derived
-from the nearest `.driver (.receivePriority p _)` frame on `g.tasks` (CR 117.3 / 800.4j). -/
-def pendingPriority (g : Game) : Option PlayerId :=
-  g.tasks.findSomeRev? fun
-    | .driver (.receivePriority p _) => some (g.priorityInstead p)
-    | _ => none
 
 /-- How many creatures `p` currently controls. -/
 def countCreaturesControlledBy (g : Game) (p : PlayerId) : Nat :=

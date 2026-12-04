@@ -1,4 +1,4 @@
-import Mtg.Engine.Game.Layers.Full
+import Mtg.Engine.Game.Layers.CombatQueries
 
 /-!
 # Enters-the-Battlefield Replacement Effects (CR 614.1c / 614.12 / 616.1a–g)

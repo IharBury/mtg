@@ -1,4 +1,5 @@
 import Mtg.Engine.Game.EvalExpr
+import Mtg.Engine.Game.Layers.CombatQueries
 
 /-!
 # Activation-Cost Search, Reservations & Payability (`Game.ActivationCosts.Search`)

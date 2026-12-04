@@ -180,119 +180,72 @@ private def normStaticCm : ContinuousModification → ContinuousModification
   | .all ms => .all (ms.attach.map fun ⟨m, _⟩ => normStaticCm m)
   | other => other
 
-/-- Unified Stage-4c compositional parser for `StaticAbility` lines
-(CR 113.3d / 604 / 613 / 614–616 / 722.2), accepting `QuotedAbilityParsers` for
-recursive quoted `"..."` granted abilities and CR 722.2 Station striations. -/
-partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
-    (cardName : String := "") : Option (Array StaticAbility) := Id.run do
-  -- 0. CR 722.2 Station striation (`N+ | [P/T] <abilities>[\n<more abilities>]`)
-  let rawTrim := raw.trimAscii.copy
+/-- Section 0: CR 722.2 Station striation (`N+ | [P/T] <abilities>[\n<more abilities>]`).
+Returns `some res` whenever `rawTrim` has a station-striation header (preserving committed
+`none` rejections without falling through), or `none` when not a station striation. -/
+private def parseStationStriationStatic? (qp : QuotedAbilityParsers)
+    (recParse : String → Option (Array StaticAbility)) (rawTrim cardName : String) :
+    Option (Option (Array StaticAbility)) := Id.run do
   let digits := (rawTrim.takeWhile Char.isDigit).copy
-  if !digits.isEmpty && ((rawTrim.drop digits.length).copy.startsWith "+ |") then
-    let n := digits.toNat!
-    if n > 0 then
-      let afterBar := ((rawTrim.drop (digits.length + 3)).copy).trimAscii.copy
-      let rawLines := afterBar.splitOn "\n" |>.map (fun l => (preprocessOracleLine l).trimAscii.copy) |>.filter (!·.isEmpty)
-      let mut mods : Array ContinuousModification := #[]
-      let mut abLines : List String := rawLines
-      -- Optional `[P/T]` header on the first line (CR 722.2c: becomes an artifact creature with base P/T)
-      match rawLines with
-      | first :: rest =>
-        if first.startsWith "[" then
-          match first.splitOn "]" with
-          | ptInner :: tailParts =>
-            let ptStr := (ptInner.drop 1).copy.trimAscii.copy
-            let tailStr := (String.intercalate "]" tailParts).trimAscii.copy
-            match ptStr.splitOn "/" with
-            | [pStr, tStr] =>
-              match parseNatWord? pStr.trimAscii.copy, parseNatWord? tStr.trimAscii.copy with
-              | some pv, some tv =>
-                mods := mods.push (.modifyTypes { mode := .add, types := #[.creature] })
-                mods := mods.push (.setBasePT (some (.const (Int.ofNat pv))) (some (.const (Int.ofNat tv))))
-                abLines := if tailStr.isEmpty then rest else tailStr :: rest
-              | _, _ => return none
-            | _ => return none
-          | _ => return none
-      | [] => pure ()
-      for abLine in abLines do
-        let (_, abBody) := extractLeadingLabel abLine
-        let abLow := lower abBody
-        if !hasTopLevelColon abBody && !abBody.contains '"' then
-          if let some kws := parseKeywordLine abBody then
-            if !kws.isEmpty then
-              mods := mods.push (.grantKeywords kws)
-              continue
-        if hasTopLevelColon abBody then
-          match qp.parseActivated abLine cardName with
-          | some ab => mods := mods.push (.grantActivated #[ab]); continue
-          | none => return none
-        if abLow.startsWith "when " || abLow.startsWith "whenever " || abLow.startsWith "at " then
-          match qp.parseTriggeredMany abLine cardName with
-          | some trs => mods := mods.push (.grantTriggered trs); continue
-          | none => return none
-        match parseStaticAbilityWith qp abLine cardName with
-        | some sas => mods := mods.push (.grantStatic sas); continue
-        | none => return none
-      if !mods.isEmpty then
-        let combined := if mods.size == 1 then mods[0]! else .all mods
-        let cond : Condition := .cmp .ge (.counterCount (some .charge) .this) (.const (Int.ofNat n))
-        return some #[.continuous (some cond) StaticAbility.scopeSelf combined]
-      return none
-
-  let pre := (preprocessOracleLine raw).trimAscii.copy
-  if pre.isEmpty then return none
-  let (lbl?, body0) := extractLeadingLabel pre
-  if let some (.anchor name) := lbl? then
-    let anchorCond : Condition := .exists (.filter .this (.chosenAnchorIs name))
-    let conjoinC : Option Condition → Option Condition
-      | none => some anchorCond
-      | some c => some (.all #[anchorCond, c])
-    let wrapAnchor : StaticAbility → StaticAbility
-      | .continuous c? sc m => .continuous (conjoinC c?) sc m
-      | .ruleModifying c? r => .ruleModifying (conjoinC c?) r
-      | .costModifier c? t m => .costModifier (conjoinC c?) t m
-      | .replacement c? s => .replacement (conjoinC c?) s
-      | other => other
-    return (parseStaticAbilityWith qp body0 cardName).map (·.map wrapAnchor)
-
-  -- Guard against triggered/activated lines (colon before first quote)
-  let b0Low := lower body0
-  if b0Low.startsWith "when " || b0Low.startsWith "whenever " || b0Low.startsWith "at the beginning" then
+  if !(!digits.isEmpty && ((rawTrim.drop digits.length).copy.startsWith "+ |")) then
     return none
-  let beforeQuote := (body0.splitOn "\"").headD body0
-  if beforeQuote.contains ':' then
-    return none
+  let n := digits.toNat!
+  if n == 0 then return none
+  let afterBar := ((rawTrim.drop (digits.length + 3)).copy).trimAscii.copy
+  let rawLines := afterBar.splitOn "\n" |>.map (fun l => (preprocessOracleLine l).trimAscii.copy) |>.filter (!·.isEmpty)
+  let mut mods : Array ContinuousModification := #[]
+  let mut abLines : List String := rawLines
+  -- Optional `[P/T]` header on the first line (CR 722.2c: becomes an artifact creature with base P/T)
+  match rawLines with
+  | first :: rest =>
+    if first.startsWith "[" then
+      match first.splitOn "]" with
+      | ptInner :: tailParts =>
+        let ptStr := (ptInner.drop 1).copy.trimAscii.copy
+        let tailStr := (String.intercalate "]" tailParts).trimAscii.copy
+        match ptStr.splitOn "/" with
+        | [pStr, tStr] =>
+          match parseNatWord? pStr.trimAscii.copy, parseNatWord? tStr.trimAscii.copy with
+          | some pv, some tv =>
+            mods := mods.push (.modifyTypes { mode := .add, types := #[.creature] })
+            mods := mods.push (.setBasePT (some (.const (Int.ofNat pv))) (some (.const (Int.ofNat tv))))
+            abLines := if tailStr.isEmpty then rest else tailStr :: rest
+          | _, _ => return some none
+        | _ => return some none
+      | _ => return some none
+  | [] => pure ()
+  for abLine in abLines do
+    let (_, abBody) := extractLeadingLabel abLine
+    let abLow := lower abBody
+    if !hasTopLevelColon abBody && !abBody.contains '"' then
+      if let some kws := parseKeywordLine abBody then
+        if !kws.isEmpty then
+          mods := mods.push (.grantKeywords kws)
+          continue
+    if hasTopLevelColon abBody then
+      match qp.parseActivated abLine cardName with
+      | some ab => mods := mods.push (.grantActivated #[ab]); continue
+      | none => return some none
+    if abLow.startsWith "when " || abLow.startsWith "whenever " || abLow.startsWith "at " then
+      match qp.parseTriggeredMany abLine cardName with
+      | some trs => mods := mods.push (.grantTriggered trs); continue
+      | none => return some none
+    match recParse abLine with
+    | some sas => mods := mods.push (.grantStatic sas); continue
+    | none => return some none
+  if !mods.isEmpty then
+    let combined := if mods.size == 1 then mods[0]! else .all mods
+    let cond : Condition := .cmp .ge (.counterCount (some .charge) .this) (.const (Int.ofNat n))
+    return some (some #[.continuous (some cond) StaticAbility.scopeSelf combined])
+  return some none
 
-  -- 1. Quoted `"..."` granted abilities (`<scope> have "..."` or
-  -- `Equipped/Enchanted creature gets ... and has "..."`), parsed recursively via `qp`!
-  if body0.contains '"' then
-    let (cond?, body1) := peelStaticCond body0 cardName
-    let b1Sl := LowerSlice.of body1
-    for (sepLow, verbW) in #[(" have ", "have"), (" has ", "has"), (" gets ", "gets"), (" get ", "get")] do
-      if let some (scopeStr, modRest) := b1Sl.splitFirstLow? sepLow then
-        if let some scope := parseStaticScope? scopeStr cardName then
-          if let some (cm, _) := parseContinuousMod? qp { cardName } (verbW ++ " " ++ modRest) then
-            return some #[.continuous cond? scope cm]
+private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticSubject :=
+  if DiscourseCtx.isSelfPhrase subjStr then some .self
+  else (parseStaticScope? subjStr cardName).map .matching
 
-  -- 2. Core unconditional rules (Enchant, cost modifiers, rules, ETB, scaling buffs)
-  if let some sas := parseCoreStaticRules pre cardName then
-    if !sas.isEmpty then return some sas
-  if body0 != pre then
-    if let some sas := parseCoreStaticRules body0 cardName then
-      if !sas.isEmpty then return some sas
-
-  -- 3. Conditional & extended compositional static forms:
-  let norm := cleanClause (replaceCardNameOutsideQuotes body0 cardName "this permanent")
-  let normSl := LowerSlice.of norm
-  let low := normSl.low
-  let (cond?, body1) := peelStaticCond norm cardName
-  let b1Sl := LowerSlice.of body1
-  let bLow := b1Sl.low
-
-  -- 3a. O(1) exact conditional/fixed rules
-  if let some mk := exactCondStaticMap.get? bLow then
-    return some (mk cond?)
-
+/-- Sections 3b–3e: CDAs, cast/hand/trigger rules, combat & untap rules, and ability cost modifiers. -/
+private def parseCdaAndRuleStatic? (cond? : Option Condition) (b1Sl : LowerSlice)
+    (cardName : String) : Option (Array StaticAbility) := Id.run do
   -- 3b. CDAs (`This power is equal to ...`, `power and toughness are each equal to ...`, Tarmogoyf CDA)
   if let some valStr := (b1Sl.dropPrefixLow? "this permanent's power and toughness are each equal to ").orElse
       (fun _ => b1Sl.dropPrefixLow? "this creature's power and toughness are each equal to ") then
@@ -343,41 +296,38 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
           if DiscourseCtx.isSelfPhrase subjStr then .self
           else match parseNounPhrase subjStr with | some np => .matching np.filter | none => .self
         return some #[.ruleModifying cond? (.combat (.maxAttackersPerPermanent subj n))]
-  let parseRuleSubject? (subjStr : String) : Option StaticSubject :=
-    if DiscourseCtx.isSelfPhrase subjStr then some .self
-    else (parseStaticScope? subjStr cardName).map .matching
   if let some subjStr := b1Sl.dropSuffixLow? " attacks each combat if able" then
-    if let some subj := parseRuleSubject? subjStr then
+    if let some subj := parseStaticRuleSubject? subjStr cardName then
       return some #[.ruleModifying cond? (.combat (.attacksEachCombatIfAble subj))]
   if let some subjStr := (b1Sl.dropSuffixLow? " can attack as though it didn't have defender").orElse
       (fun _ => b1Sl.dropSuffixLow? " can attack as though they didn't have defender") then
-    if let some subj := parseRuleSubject? subjStr then
+    if let some subj := parseStaticRuleSubject? subjStr cardName then
       return some #[.ruleModifying cond? (.combat (.attackDespiteDefender subj))]
   if let some subjStr := b1Sl.dropSuffixLow? " can't be blocked" then
-    if let some subj := parseRuleSubject? subjStr then
+    if let some subj := parseStaticRuleSubject? subjStr cardName then
       return some #[.ruleModifying cond? (.combat (.cantBeBlocked subj))]
   if let some (subjStr, byStr) := b1Sl.splitFirstLow? " can't be blocked by " then
-    if let some subj := parseRuleSubject? subjStr then
+    if let some subj := parseStaticRuleSubject? subjStr cardName then
       if let some np := parseNounPhrase byStr then
         return some #[.ruleModifying cond? (.combat (.cantBeBlockedBy subj np.filter.pred))]
   if let some (subjStr, excStr) := b1Sl.splitFirstLow? " can't be blocked except by " then
-    if let some subj := parseRuleSubject? subjStr then
+    if let some subj := parseStaticRuleSubject? subjStr cardName then
       let nWord := (splitWordsRaw excStr).getD 0 ""
       if let some n := parseNatWord? nWord then
         return some #[.ruleModifying cond? (.combat (.minBlockers subj n))]
   if let some (subjStr, uStr) := b1Sl.splitFirstLow? " can't attack unless " then
-    if let some subj := parseRuleSubject? subjStr then
+    if let some subj := parseStaticRuleSubject? subjStr cardName then
       if let some uCond := parseStaticOrInstrCond? uStr cardName then
         return some #[.ruleModifying cond? (.combat (.cantAttackUnless subj uCond))]
   if let some (subjStr, uStr) := b1Sl.splitFirstLow? " can't block unless " then
-    if let some subj := parseRuleSubject? subjStr then
+    if let some subj := parseStaticRuleSubject? subjStr cardName then
       if let some uCond := parseStaticOrInstrCond? uStr cardName then
         return some #[.ruleModifying cond? (.combat (.cantBlock subj (some uCond)))]
   if let some subjStr := b1Sl.dropSuffixLow? " can't block" then
-    if let some subj := parseRuleSubject? subjStr then
+    if let some subj := parseStaticRuleSubject? subjStr cardName then
       return some #[.ruleModifying cond? (.combat (.cantBlock subj none))]
   if let some (subjStr, tail) := b1Sl.splitFirstLow? " doesn't untap during " then
-    if let some subj := parseRuleSubject? subjStr then
+    if let some subj := parseStaticRuleSubject? subjStr cardName then
       let hasNoBeam := (lower tail).contains " and can't be beamed up"
       let tailClean := (splitFirstUnquotedCI? tail " and can't be beamed up").map Prod.fst |>.getD tail
       let uCond? : Option Condition :=
@@ -404,7 +354,13 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
           if let some scope := parseStaticScope? scopeStr cardName then
             return some #[.costModifier cond? (.abilities .you (some .powerUp) scope none none) (.reduceGeneric (.const (Int.ofNat mc.genericCount)))]
 
-  -- 3f. Replacements (damage mods, exert, as-enters copy, die-exile, token replacements)
+  return none
+
+/-- Section 3f: Extended replacements (damage mods, exert, as-enters copy, die-exile, token replacements). -/
+private def parseExtendedReplacementStatic? (qp : QuotedAbilityParsers) (cond? : Option Condition)
+    (normSl b1Sl : LowerSlice) (cardName : String) : Option (Array StaticAbility) := Id.run do
+  let low := normSl.low
+  let bLow := b1Sl.low
   if bLow.contains "would deal noncombat damage to an opponent or a permanent an opponent controls" then
     if bLow.contains "plus x" && bLow.contains "power" then
       return some #[StaticAbility.noncombatDamagePlusSourcePower]
@@ -417,11 +373,11 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
   if b1Sl.startsWithLow "if " && bLow.contains " hasn't been exerted this turn, you may exert it as it attacks" then
     if let some rest := b1Sl.dropPrefixLow? "if " then
       if let some (subjStr, _) := splitFirstUnquotedCI? rest " hasn't been exerted this turn" then
-        if let some subj := parseRuleSubject? subjStr then
+        if let some subj := parseStaticRuleSubject? subjStr cardName then
           return some #[.ruleModifying cond? (.combat (.mayExertAsItAttacks subj true))]
   if let some rest := b1Sl.dropPrefixLow? "you may exert " then
     if let some subjStr := dropSuffixCI? rest " as it attacks" then
-      if let some subj := parseRuleSubject? subjStr then
+      if let some subj := parseStaticRuleSubject? subjStr cardName then
         return some #[.ruleModifying cond? (.combat (.mayExertAsItAttacks subj false))]
   if (normSl.startsWithLow "as " && low.contains " enters, you may have it become a copy of ") ||
       (normSl.startsWithLow "you may have this " && low.contains " enter as a copy of ") then
@@ -486,7 +442,12 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
           let desc := String.intercalate " " (tws.extract 1 tws.size).toList
           if let some (tok, _, _) := parseTokenDesc? qp { cardName } desc parseObjWithCtx then
             return some #[.replacement none (.extraTokenWith .you fPred tok cnt)]
+  return none
 
+/-- Sections 3g–4: paired hexproof, graveyard-ability copy, general `<scope> <ContinuousMod>`,
+and novel fallback rules. -/
+private def parseContinuousTailStatic? (qp : QuotedAbilityParsers) (cond? : Option Condition)
+    (normSl b1Sl : LowerSlice) (body1 cardName : String) : Option (Array StaticAbility) := Id.run do
   -- 3g. `"You and <scope> have hexproof"` (`Captain America`)
   if let some r := b1Sl.dropPrefixLow? "you and " then
     if let some scopeStr := dropSuffixCI? r " have hexproof" then
@@ -529,6 +490,80 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
     if !sas.isEmpty then return some sas
 
   return none
+
+/-- Unified Stage-4c compositional parser for `StaticAbility` lines
+(CR 113.3d / 604 / 613 / 614–616 / 722.2), accepting `QuotedAbilityParsers` for
+recursive quoted `"..."` granted abilities and CR 722.2 Station striations. -/
+partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
+    (cardName : String := "") : Option (Array StaticAbility) := Id.run do
+  -- 0. CR 722.2 Station striation (`N+ | [P/T] <abilities>[\n<more abilities>]`)
+  let rawTrim := raw.trimAscii.copy
+  if let some stationRes := parseStationStriationStatic? qp
+      (fun abLine => parseStaticAbilityWith qp abLine cardName) rawTrim cardName then
+    return stationRes
+
+  let pre := (preprocessOracleLine raw).trimAscii.copy
+  if pre.isEmpty then return none
+  let (lbl?, body0) := extractLeadingLabel pre
+  if let some (.anchor name) := lbl? then
+    let anchorCond : Condition := .exists (.filter .this (.chosenAnchorIs name))
+    let conjoinC : Option Condition → Option Condition
+      | none => some anchorCond
+      | some c => some (.all #[anchorCond, c])
+    let wrapAnchor : StaticAbility → StaticAbility
+      | .continuous c? sc m => .continuous (conjoinC c?) sc m
+      | .ruleModifying c? r => .ruleModifying (conjoinC c?) r
+      | .costModifier c? t m => .costModifier (conjoinC c?) t m
+      | .replacement c? s => .replacement (conjoinC c?) s
+      | other => other
+    return (parseStaticAbilityWith qp body0 cardName).map (·.map wrapAnchor)
+
+  -- Guard against triggered/activated lines (colon before first quote)
+  let b0Low := lower body0
+  if b0Low.startsWith "when " || b0Low.startsWith "whenever " || b0Low.startsWith "at the beginning" then
+    return none
+  let beforeQuote := (body0.splitOn "\"").headD body0
+  if beforeQuote.contains ':' then
+    return none
+
+  -- 1. Quoted `"..."` granted abilities (`<scope> have "..."` or
+  -- `Equipped/Enchanted creature gets ... and has "..."`), parsed recursively via `qp`!
+  if body0.contains '"' then
+    let (cond?, body1) := peelStaticCond body0 cardName
+    let b1Sl := LowerSlice.of body1
+    for (sepLow, verbW) in #[(" have ", "have"), (" has ", "has"), (" gets ", "gets"), (" get ", "get")] do
+      if let some (scopeStr, modRest) := b1Sl.splitFirstLow? sepLow then
+        if let some scope := parseStaticScope? scopeStr cardName then
+          if let some (cm, _) := parseContinuousMod? qp { cardName } (verbW ++ " " ++ modRest) then
+            return some #[.continuous cond? scope cm]
+
+  -- 2. Core unconditional rules (Enchant, cost modifiers, rules, ETB, scaling buffs)
+  if let some sas := parseCoreStaticRules pre cardName then
+    if !sas.isEmpty then return some sas
+  if body0 != pre then
+    if let some sas := parseCoreStaticRules body0 cardName then
+      if !sas.isEmpty then return some sas
+
+  -- 3. Conditional & extended compositional static forms:
+  let norm := cleanClause (replaceCardNameOutsideQuotes body0 cardName "this permanent")
+  let normSl := LowerSlice.of norm
+  let (cond?, body1) := peelStaticCond norm cardName
+  let b1Sl := LowerSlice.of body1
+
+  -- 3a. O(1) exact conditional/fixed rules
+  if let some mk := exactCondStaticMap.get? b1Sl.low then
+    return some (mk cond?)
+
+  -- 3b–3e. CDAs, cast/hand/trigger rules, combat & untap rules, ability cost modifiers
+  if let some sas := parseCdaAndRuleStatic? cond? b1Sl cardName then
+    return some sas
+
+  -- 3f. Extended replacements (damage mods, exert, as-enters copy, die-exile, token replacements)
+  if let some sas := parseExtendedReplacementStatic? qp cond? normSl b1Sl cardName then
+    return some sas
+
+  -- 3g–4. Paired hexproof, graveyard-ability copy, general continuous mod, novel fallback
+  return parseContinuousTailStatic? qp cond? normSl b1Sl body1 cardName
 
 /-- Standalone static-ability line parser using `QuotedAbilityParsers.empty`. -/
 def parseStaticAbilityLine (raw : String) (cardName : String := "") : Option (Array StaticAbility) :=

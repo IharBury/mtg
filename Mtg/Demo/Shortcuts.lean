@@ -11,10 +11,7 @@ delegating legality and payment uniqueness to `Mtg.Engine.Game`.
 -/
 
 open Mtg.Engine
-open Mtg.Engine.Catalog
 open Mtg.Engine.Game
-open Mtg.Demo
-open Mtg.Demo.Render
 
 /-- Target a pass-until shortcut stops at. -/
 inductive PassUntilTarget where

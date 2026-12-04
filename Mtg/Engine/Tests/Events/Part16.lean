@@ -11,28 +11,59 @@ open Mtg.Engine.Tests
 
 section Phase50Item1EventAlignment
 
-#guard
-  let p0 : PlayerId := ⟨0⟩
-  let p1 : PlayerId := ⟨1⟩
-  let p2 : PlayerId := ⟨2⟩
-  let p3 : PlayerId := ⟨3⟩
-  let g4 :=
-    (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
-      (.addPlayer { id := p3, name := "Jace" })
-  let zeroToughDef : CardDef := creature "P50i1 Germ" ManaCost.empty #[.germ] 0 0
-  let legBearDef : CardDef := {
-    creature "P50i1 LegendBear" ManaCost.empty #[.bear] 2 2 with
-    supertypes := #[.legendary]
-  }
-  let oddEvenDef : CardDef := {
-    name := "P50i1 OddStatue"
-    types := #[.artifact]
-    staticAbilities := #[.asEntersChooseOddEven]
-  }
+namespace Part16G1
 
-  -- 1a(i). CR 800.4j `priorityInstead` normalization across trampoline execution when `p0`
-  --        (`g.activePlayer`) has left the game (`g.priorityInstead p0 == p1`):
-  let gP0Gone := (mustApply g4 p0 .concede).change (.pending .none)
+private def p0 : PlayerId := ⟨0⟩
+
+private def p1 : PlayerId := ⟨1⟩
+
+private def p2 : PlayerId := ⟨2⟩
+
+private def p3 : PlayerId := ⟨3⟩
+
+private def g4 :=
+  (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
+    (.addPlayer { id := p3, name := "Jace" })
+
+private def legBearDef : CardDef := {
+  creature "P50i1 LegendBear" ManaCost.empty #[.bear] 2 2 with
+  supertypes := #[.legendary]
+}
+
+private def oddEvenDef : CardDef := {
+  name := "P50i1 OddStatue"
+  types := #[.artifact]
+  staticAbilities := #[.asEntersChooseOddEven]
+}
+
+-- 1a(i). CR 800.4j `priorityInstead` normalization across trampoline execution when `p0`
+--        (`g.activePlayer`) has left the game (`g.priorityInstead p0 == p1`):
+private def gP0Gone := (mustApply g4 p0 .concede).change (.pending .none)
+
+private def mkNoBatchRepauseBase (lowerTasks : Array TaskFrame) : Game × Array ObjectId := Id.run do
+  let gA := insertObject (mustApply g4 p3 .concede) oddEvenDef p0 (.hand p0)
+  let batchStartIdx := gA.events.size
+  let (gPaused0, _) :=
+    gA.putOntoBattlefield (gA.player p0).hand.back! p0 (cause := some testCause)
+  let (bid, _) := gPaused0.currentBatch.get!
+  let gLeg :=
+    addPermanent (addPermanent (gPaused0.changes #[
+      .pending (.chooseLegend p3 legBearDef.name #[⟨99998⟩, ⟨99999⟩]),
+      .setTasks #[] ]) legBearDef p0 p0) legBearDef p0 p0
+  let legIds := ((gLeg.permanentsOf p0).filter (·.name == legBearDef.name)).map (·.id)
+  -- `flushDismissedPausedBatch` drains prefix tasks down to `indexBelowCloseBatch? bid`:
+  -- `.closeBatch ⟨99999⟩` clears `currentBatch` (`curBid? == none`), then `.restorePending (.chooseLegend p0)` repauses!
+  let gOut :=
+    gLeg.changes #[
+      .pushContinuationFrame {},
+      .setTasks (lowerTasks ++ #[
+        .work (.closeBatch bid batchStartIdx),
+        .work (.restorePending (.chooseLegend p0 legBearDef.name legIds)),
+        .work (.closeBatch ⟨99999⟩ gLeg.events.size) ]) ]
+  return (gOut, legIds)
+
+#guard
+  let zeroToughDef : CardDef := creature "P50i1 Germ" ManaCost.empty #[.germ] 0 0
   let gP0GoneSba := addPermanent gP0Gone zeroToughDef p1 p1
   let gCleanupRun := gP0GoneSba.runTurnStep .cleanupAfterClearEot
   let gStepUpkeepRun := gP0Gone.runTurnStep (.beginStepCont .upkeep)
@@ -79,36 +110,7 @@ section Phase50Item1EventAlignment
       .pushTask (.driver (.receivePriority p0)),
       .pushTask (.work (.finishPostLoyaltyActivated p2 "Src" none none none none none)) ]).runUntilIdleOrPrompt 0
   let gPostSbaCleanupRun := gP0Gone.runTurnStep (.postSbaCleanup true)
-
-  -- 1a(ii). `.beginTurnAfterStartExpiry` departed-active-player execution & untap phase-in draining:
-  let gExpTurnResumed := gP0Gone.runTurnStep .beginTurnAfterStartExpiry
-
-  -- Deferred `protectionFromEverything` turn-start expiry + `.untap` phase-in draining:
-  let gProtExp :=
-    gP0Gone.createEffect (.protectionFromEverything p0) (cause := some testCause)
-  let gProtExpResumed := gProtExp.runTurnStep .beginTurnAfterStartExpiry
-
-  -- Queued `.phaseInControlled p0` above `.beginTurnAfterStartExpiry` drains cleanly into `.upkeep` with priority `p1`:
-  let gUntapPausedRun :=
-    (gP0Gone.changes #[
-      .pushContinuationFrame {},
-      .pushTask (.driver (.turnStep .beginTurnAfterStartExpiry)),
-      .pushTask (.work (.phaseInControlled p0)) ]).runUntilIdleOrPrompt 0
-  let g2pOver := mustApply miniAfterDraw p0 .concede
-  let g2pOverRun := g2pOver.runTurnStep .beginTurnAfterStartExpiry
-
-  -- 1a(iii). `Decisions.keepLegend` enclosing-driver priority routing:
-  let gKeepBase := addPermanent (addPermanent g4 legBearDef p0 p0) legBearDef p0 p0
-  let keepLegIds := ((gKeepBase.permanentsOf p0).filter (·.name == legBearDef.name)).map (·.id)
-  let gKeepQueuedP2 :=
-    gKeepBase.changes #[
-      .pushContinuationFrame {},
-      .pushTask (.driver (.receivePriority p2)),
-      .pending (.chooseLegend p0 legBearDef.name keepLegIds) ]
-  let gKeepResumed := mustApply gKeepQueuedP2 p0 (.keepLegend keepLegIds[0]!)
-
-  let item1aOk :=
-    mustHold "1a_priorityInsteadExecution"
+  mustHold "1a.priorityInsteadAndKeepLegend" (mustHold "1a_priorityInsteadExecution"
       (gP0Gone.priorityInstead p0 == p1 &&
        gCleanupRun.cleanupGivesPriority && gCleanupRun.priority == p1 && gCleanupRun.pending == .none &&
        gStepUpkeepRun.step == .upkeep && gStepUpkeepRun.priority == p1 && gStepUpkeepRun.pending == .none &&
@@ -123,8 +125,37 @@ section Phase50Item1EventAlignment
        gCompActRun.priority == p1 && gCompActRun.pending == .none &&
        gBecomeActRun.priority == p1 && gBecomeActRun.pending == .none &&
        gLoyActRun.priority == p1 && gLoyActRun.pending == .none &&
-       gPostSbaCleanupRun.cleanupGivesPriority && gPostSbaCleanupRun.priority == p1 && gPostSbaCleanupRun.pending == .none) &&
-    mustHold "1a_beginTurnAfterStartExpiryParity"
+       gPostSbaCleanupRun.cleanupGivesPriority && gPostSbaCleanupRun.priority == p1 && gPostSbaCleanupRun.pending == .none)) &&
+  mustHold "1.replay" (replayOk #[gCleanupRun]) &&
+  mustHold "1.replay" (replayOk #[gStepUpkeepRun]) &&
+  mustHold "1.replay" (replayOk #[gPostCastRuntime]) &&
+  mustHold "1.replay" (replayOk #[gCompActRun])
+
+#guard
+  -- 1a(ii). `.beginTurnAfterStartExpiry` departed-active-player execution & untap phase-in draining:
+  let gExpTurnResumed := gP0Gone.runTurnStep .beginTurnAfterStartExpiry
+  -- Deferred `protectionFromEverything` turn-start expiry + `.untap` phase-in draining:
+  let gProtExp :=
+    gP0Gone.createEffect (.protectionFromEverything p0) (cause := some testCause)
+  let gProtExpResumed := gProtExp.runTurnStep .beginTurnAfterStartExpiry
+  -- Queued `.phaseInControlled p0` above `.beginTurnAfterStartExpiry` drains cleanly into `.upkeep` with priority `p1`:
+  let gUntapPausedRun :=
+    (gP0Gone.changes #[
+      .pushContinuationFrame {},
+      .pushTask (.driver (.turnStep .beginTurnAfterStartExpiry)),
+      .pushTask (.work (.phaseInControlled p0)) ]).runUntilIdleOrPrompt 0
+  let g2pOver := mustApply miniAfterDraw p0 .concede
+  let g2pOverRun := g2pOver.runTurnStep .beginTurnAfterStartExpiry
+  -- 1a(iii). `Decisions.keepLegend` enclosing-driver priority routing:
+  let gKeepBase := addPermanent (addPermanent g4 legBearDef p0 p0) legBearDef p0 p0
+  let keepLegIds := ((gKeepBase.permanentsOf p0).filter (·.name == legBearDef.name)).map (·.id)
+  let gKeepQueuedP2 :=
+    gKeepBase.changes #[
+      .pushContinuationFrame {},
+      .pushTask (.driver (.receivePriority p2)),
+      .pending (.chooseLegend p0 legBearDef.name keepLegIds) ]
+  let gKeepResumed := mustApply gKeepQueuedP2 p0 (.keepLegend keepLegIds[0]!)
+  mustHold "1a.priorityInsteadAndKeepLegend" (mustHold "1a_beginTurnAfterStartExpiryParity"
       (gExpTurnResumed.step == .upkeep &&
        gExpTurnResumed.priority == p1 &&
        gExpTurnResumed.pending == .none &&
@@ -135,11 +166,17 @@ section Phase50Item1EventAlignment
        gUntapPausedRun.priority == p1 &&
        gUntapPausedRun.pending == .none &&
        g2pOverRun.over &&
-       g2pOverRun.events.size == g2pOver.events.size) &&
-    mustHold "1a_keepLegendContinuationFirst"
+       g2pOverRun.events.size == g2pOver.events.size)) &&
+  mustHold "1.replay" (replayOk #[gP0Gone]) &&
+  mustHold "1.replay" (replayOk #[gExpTurnResumed]) &&
+  mustHold "1.replay" (replayOk #[gProtExpResumed]) &&
+  mustHold "1.replay" (replayOk #[gUntapPausedRun]) &&
+  mustHold "1a.priorityInsteadAndKeepLegend" (mustHold "1a_keepLegendContinuationFirst"
       (gKeepResumed.pending == .none &&
-       gKeepResumed.priority == p2)
+       gKeepResumed.priority == p2)) &&
+  mustHold "1.replay" (replayOk #[gKeepResumed])
 
+#guard
   -- 1b. `StateBasedActions.checkSBACountedWithLeaves` post-close repause restoration across BOTH
   --     `curBid? == none` (`g.currentBatch.isNone && g.sbaPaused`) and `curBid? == some newBid`
   --     (`newBid != origBid`), preserving lower queued prompts, work tails, and pending losers without double-chaining:
@@ -147,28 +184,6 @@ section Phase50Item1EventAlignment
     .resolutionChoice p1 (.chooseBool "may pay {2}"
       (cost? := some (CostSpec.ofGeneric 2))
       (defaultAns := .payManaForAgent) (kind := .interp true none))
-  let mkNoBatchRepauseBase (lowerTasks : Array TaskFrame) : Game × Array ObjectId := Id.run do
-    let gA := insertObject (mustApply g4 p3 .concede) oddEvenDef p0 (.hand p0)
-    let batchStartIdx := gA.events.size
-    let (gPaused0, _) :=
-      gA.putOntoBattlefield (gA.player p0).hand.back! p0 (cause := some testCause)
-    let (bid, _) := gPaused0.currentBatch.get!
-    let gLeg :=
-      addPermanent (addPermanent (gPaused0.changes #[
-        .pending (.chooseLegend p3 legBearDef.name #[⟨99998⟩, ⟨99999⟩]),
-        .setTasks #[] ]) legBearDef p0 p0) legBearDef p0 p0
-    let legIds := ((gLeg.permanentsOf p0).filter (·.name == legBearDef.name)).map (·.id)
-    -- `flushDismissedPausedBatch` drains prefix tasks down to `indexBelowCloseBatch? bid`:
-    -- `.closeBatch ⟨99999⟩` clears `currentBatch` (`curBid? == none`), then `.restorePending (.chooseLegend p0)` repauses!
-    let gOut :=
-      gLeg.changes #[
-        .pushContinuationFrame {},
-        .setTasks (lowerTasks ++ #[
-          .work (.closeBatch bid batchStartIdx),
-          .work (.restorePending (.chooseLegend p0 legBearDef.name legIds)),
-          .work (.closeBatch ⟨99999⟩ gLeg.events.size) ]) ]
-    return (gOut, legIds)
-
   -- (i) `curBid? == none` repause with lower `.work (.restorePending liveP1Prompt)` above `.gainLife p0 5`:
   let (gSbaPend0, sbaPendLegs) :=
     mkNoBatchRepauseBase #[
@@ -179,7 +194,6 @@ section Phase50Item1EventAlignment
     gSbaPend0.checkSBACountedWithLeaves (departedIn := #[p3])
   let gSbaPendAfterKeep := mustApply gSbaPend1 p0 (.keepLegend sbaPendLegs[0]!)
   let gSbaPendDone := mustApply gSbaPendAfterKeep p1 .decline
-
   -- (ii) `curBid? == none` repause with lower `.sbaFixpoint { savedPending := some liveP1Prompt }` above `.gainLife p0 5`:
   let (gSbaOuter0, sbaOuterLegs) :=
     mkNoBatchRepauseBase #[
@@ -189,7 +203,30 @@ section Phase50Item1EventAlignment
     gSbaOuter0.checkSBACountedWithLeaves (departedIn := #[p3])
   let gSbaOuterAfterKeep := mustApply gSbaOuter1 p0 (.keepLegend sbaOuterLegs[0]!)
   let gSbaOuterDone := mustApply gSbaOuterAfterKeep p1 .decline
+  mustHold "1b.sbaPostCloseRepause" (mustHold "1b_checkSBACountedFlushedFromPendingNoBatch"
+      (sbaPendChanged &&
+       gSbaPend1.currentBatch.isNone &&
+       (match gSbaPend1.pending with | .chooseLegend q _ _ => q == p0 | _ => false) &&
+       gSbaPendAfterKeep.pending == liveP1Prompt &&
+       (gSbaPendAfterKeep.player p0).life == 20 &&
+       gSbaPendDone.pending == .none &&
+       (gSbaPendDone.player p0).life == 25)) &&
+  mustHold "1.replay" (replayOk #[gSbaPend1]) &&
+  mustHold "1.replay" (replayOk #[gSbaPendAfterKeep]) &&
+  mustHold "1.replay" (replayOk #[gSbaPendDone]) &&
+  mustHold "1b.sbaPostCloseRepause" (mustHold "1b_checkSBACountedFlushedFromOuterNoBatch"
+      (sbaOuterChanged &&
+       gSbaOuter1.currentBatch.isNone &&
+       (match gSbaOuter1.pending with | .chooseLegend q _ _ => q == p0 | _ => false) &&
+       gSbaOuterAfterKeep.pending == liveP1Prompt &&
+       (gSbaOuterAfterKeep.player p0).life == 20 &&
+       gSbaOuterDone.pending == .none &&
+       (gSbaOuterDone.player p0).life == 25)) &&
+  mustHold "1.replay" (replayOk #[gSbaOuter1]) &&
+  mustHold "1.replay" (replayOk #[gSbaOuterAfterKeep]) &&
+  mustHold "1.replay" (replayOk #[gSbaOuterDone])
 
+#guard
   -- (iii) `curBid? == none` repause with lower `.gainLife p0 7` + `.gainLife p0 5` and pending loser `p2`:
   let (gCorePend0, corePendLegs) :=
     mkNoBatchRepauseBase #[
@@ -201,7 +238,17 @@ section Phase50Item1EventAlignment
   let (gCorePend1, corePendChanged, _) :=
     gCorePendLoser.checkSBACountedWithLeaves (departedIn := #[p3])
   let gCorePendDone := mustApply gCorePend1 p0 (.keepLegend corePendLegs[0]!)
+  mustHold "1b.sbaPostCloseRepause" (mustHold "1b_checkSBACountedWithLeavesNoBatchOuterAfterAndLoser"
+      (corePendChanged &&
+       gCorePend1.currentBatch.isNone &&
+       (match gCorePend1.pending with | .chooseLegend q _ _ => q == p0 | _ => false) &&
+       (gCorePendDone.player p2).leftTheGame &&
+       gCorePendDone.pending == .none &&
+       (gCorePendDone.player p0).life == 32)) &&
+  mustHold "1.replay" (replayOk #[gCorePend1]) &&
+  mustHold "1.replay" (replayOk #[gCorePendDone])
 
+#guard
   -- (iv) `curBid? == some newBid` (`newBid != origBid`) via `queuedLinkedExile` returning `oddEvenDef`
   --      on `.closeBatch bid`: verifies no double-chaining of lower `.gainLife 5` (`life == 32`, not `37`)
   --      while running `.gainLife 7` + loser `p2`:
@@ -232,50 +279,19 @@ section Phase50Item1EventAlignment
     gNewBid0.checkSBACountedWithLeaves (departedIn := #[p3])
   let gNewBidAfterMode := mustApply gNewBid1 p0 (.chooseMode 0)
   let gNewBidDone := mustApply gNewBidAfterMode p0 (.keepLegend newBidLegs[0]!)
-
-  let item1bOk :=
-    mustHold "1b_checkSBACountedFlushedFromPendingNoBatch"
-      (sbaPendChanged &&
-       gSbaPend1.currentBatch.isNone &&
-       (match gSbaPend1.pending with | .chooseLegend q _ _ => q == p0 | _ => false) &&
-       gSbaPendAfterKeep.pending == liveP1Prompt &&
-       (gSbaPendAfterKeep.player p0).life == 20 &&
-       gSbaPendDone.pending == .none &&
-       (gSbaPendDone.player p0).life == 25) &&
-    mustHold "1b_checkSBACountedFlushedFromOuterNoBatch"
-      (sbaOuterChanged &&
-       gSbaOuter1.currentBatch.isNone &&
-       (match gSbaOuter1.pending with | .chooseLegend q _ _ => q == p0 | _ => false) &&
-       gSbaOuterAfterKeep.pending == liveP1Prompt &&
-       (gSbaOuterAfterKeep.player p0).life == 20 &&
-       gSbaOuterDone.pending == .none &&
-       (gSbaOuterDone.player p0).life == 25) &&
-    mustHold "1b_checkSBACountedWithLeavesNoBatchOuterAfterAndLoser"
-      (corePendChanged &&
-       gCorePend1.currentBatch.isNone &&
-       (match gCorePend1.pending with | .chooseLegend q _ _ => q == p0 | _ => false) &&
-       (gCorePendDone.player p2).leftTheGame &&
-       gCorePendDone.pending == .none &&
-       (gCorePendDone.player p0).life == 32) &&
-    mustHold "1b_checkSBACountedWithLeavesNewBatchNoDoubleChain"
+  mustHold "1b.sbaPostCloseRepause" (mustHold "1b_checkSBACountedWithLeavesNewBatchNoDoubleChain"
       (newBidChanged &&
        gNewBid1.currentBatch.any (fun (b, _) => b != origBid) &&
        (match gNewBid1.pending with | .chooseReplacement q _ => q == p0 | _ => false) &&
        (gNewBidAfterMode.player p2).leftTheGame &&
        (match gNewBidAfterMode.pending with | .chooseLegend q _ _ => q == p0 | _ => false) &&
        gNewBidDone.pending == .none &&
-       (gNewBidDone.player p0).life == 32)
+       (gNewBidDone.player p0).life == 32)) &&
+  mustHold "1.replay" (replayOk #[gNewBid1]) &&
+  mustHold "1.replay" (replayOk #[gNewBidAfterMode]) &&
+  mustHold "1.replay" (replayOk #[gNewBidDone])
 
-  mustHold "1a.priorityInsteadAndKeepLegend" item1aOk &&
-  mustHold "1b.sbaPostCloseRepause" item1bOk &&
-  mustHold "1.replay"
-    (replayOk #[
-      gP0Gone, gCleanupRun, gStepUpkeepRun, gPostCastRuntime, gCompActRun, gExpTurnResumed,
-      gProtExpResumed, gUntapPausedRun, gKeepResumed,
-      gSbaPend1, gSbaPendAfterKeep, gSbaPendDone,
-      gSbaOuter1, gSbaOuterAfterKeep, gSbaOuterDone,
-      gCorePend1, gCorePendDone,
-      gNewBid1, gNewBidAfterMode, gNewBidDone ])
+end Part16G1
 
 end Phase50Item1EventAlignment
 
@@ -311,12 +327,32 @@ private def isAnnounceKicker (a : Option Action) (want : Bool) : Bool :=
   | some (.announceAlternativeCast v) => v == want
   | _ => false
 
-#guard
-  let p0 : PlayerId := ⟨0⟩
-  let p1 : PlayerId := ⟨1⟩
-  let p2 : PlayerId := ⟨2⟩
-  let g3 := miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })
+namespace Part16G2
 
+private def p0 : PlayerId := ⟨0⟩
+
+private def p1 : PlayerId := ⟨1⟩
+
+private def p2 : PlayerId := ⟨2⟩
+
+private def g3 := miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })
+
+-- 2b. Impending (`CR 702.176a`) castability & affordability across `Casting.canCastAndPayImpending`,
+--     `Agent` (`chooseCast`, `shouldActivate`, `.castDuringResolution`, `.chooseKicker`), and
+--     paid `ResolutionChoices.defaultChoiceAction` `.castDuringResolution` (both Morph and Impending):
+private def impendingOverlordDef : CardDef := {
+  creature "P50i2 MistOverlord" (ManaCost.ofGeneric 6) #[.avatar] 5 5 with
+  types := #[.enchantment, .creature]
+  keywords := #[.impending 4 (CostSpec.ofGeneric 2)]
+}
+
+private def gImpBase := emptyHand g3 p0
+
+private def gImpHand2 := (insertObject gImpBase impendingOverlordDef p0 (.hand p0)).addMana p0 .colorless 2
+
+private def impHand2Id := (gImpHand2.player p0).hand.back!
+
+#guard
   -- 2a. `Turns.expireUntilTurnCommandEffects` pre-copy-restore `preState?` snapshot across
   --     `expireUntilNextTurnEffects` (`!teamHasLiving`) and `beginTurn` (`isSharedTurnFirstSeat`):
   let nullSummonerCloneDef : CardDef := {
@@ -351,7 +387,6 @@ private def isAnnounceKicker (a : Option Action) (want : Bool) : Bool :=
         (.permission (some p2) (.playFromExile exId { player := p2 }) (.untilNextTurnOf p0))
         (cause := some testCause)
     return (g, exId)
-
   -- (i) `expireUntilNextTurnEffects p0` when `!teamHasLiving` (`p0` has left in a 4-player game):
   let p3 : PlayerId := ⟨3⟩
   let (gDepPre0, exDepId) := mkPreCopyExpiryGame
@@ -360,13 +395,11 @@ private def isAnnounceKicker (a : Option Action) (want : Bool) : Bool :=
   let preDepLogSize := gDepPre1.log.size
   let gDepExpired := gDepPre1.expireUntilNextTurnEffects p0
   let depLogs := gDepExpired.log.extract preDepLogSize gDepExpired.log.size
-
   -- (ii) `beginTurn` (`isSharedTurnFirstSeat` `preExpire` when `p0` begins their turn):
   let (gBeginPre0, exBeginId) := mkPreCopyExpiryGame
   let preBeginLogSize := gBeginPre0.log.size
   let gBeginExpired := gBeginPre0.beginTurn
   let beginLogs := gBeginExpired.log.extract preBeginLogSize gBeginExpired.log.size
-
   let item2aOk :=
     mustHold "2a_expireUntilNextTurnEffectsPreState"
       ((gDepExpired.findObject? exDepId).isSome &&
@@ -374,15 +407,20 @@ private def isAnnounceKicker (a : Option Action) (want : Bool) : Bool :=
     mustHold "2a_beginTurnSharedFirstSeatPreState"
       ((gBeginExpired.findObject? exBeginId).isSome &&
        beginLogs.any (· == s!"{exiledSpellDef.name} can no longer be played from exile"))
+  let gImpHand1 := (insertObject gImpBase impendingOverlordDef p0 (.hand p0)).addMana p0 .colorless 1
+  let impHand1Obj := gImpHand1.object! (gImpHand1.player p0).hand.back!
+  let impHand2Obj := gImpHand2.object! impHand2Id
+  let gImpGy2 := (insertObject gImpBase impendingOverlordDef p0 (.graveyard p0)).addMana p0 .colorless 2
+  let impGyObj := gImpGy2.object! (gImpGy2.player p0).graveyard.back!
+  mustHold "2a.expireFraUntilTurnEffectsPreState" item2aOk &&
+  mustHold "2.replay" (replayOk #[gDepExpired]) &&
+  mustHold "2.replay" (replayOk #[gBeginExpired]) &&
+  mustHold "2b.impendingParity" (mustHold "2b_canCastAndPayImpending"
+      (!gImpHand1.canCastAndPayImpending p0 impHand1Obj &&
+       gImpHand2.canCastAndPayImpending p0 impHand2Obj &&
+       !gImpGy2.canCastAndPayImpending p0 impGyObj))
 
-  -- 2b. Impending (`CR 702.176a`) castability & affordability across `Casting.canCastAndPayImpending`,
-  --     `Agent` (`chooseCast`, `shouldActivate`, `.castDuringResolution`, `.chooseKicker`), and
-  --     paid `ResolutionChoices.defaultChoiceAction` `.castDuringResolution` (both Morph and Impending):
-  let impendingOverlordDef : CardDef := {
-    creature "P50i2 MistOverlord" (ManaCost.ofGeneric 6) #[.avatar] 5 5 with
-    types := #[.enchantment, .creature]
-    keywords := #[.impending 4 (CostSpec.ofGeneric 2)]
-  }
+#guard
   let impendingCyclerDef : CardDef := {
     impendingOverlordDef with
     name := "P50i2 CyclingOverlord"
@@ -392,20 +430,6 @@ private def isAnnounceKicker (a : Option Action) (want : Bool) : Bool :=
       effect := Effect.draw 1
     }]
   }
-  let morphBehemothDef : CardDef := {
-    creature "P50i2 MorphBehemoth" (ManaCost.ofGeneric 7) #[.beast] 6 6 with
-    keywords := #[.morph (CostSpec.ofGeneric 3)]
-  }
-
-  let gImpBase := emptyHand g3 p0
-  let gImpHand1 := (insertObject gImpBase impendingOverlordDef p0 (.hand p0)).addMana p0 .colorless 1
-  let impHand1Obj := gImpHand1.object! (gImpHand1.player p0).hand.back!
-  let gImpHand2 := (insertObject gImpBase impendingOverlordDef p0 (.hand p0)).addMana p0 .colorless 2
-  let impHand2Id := (gImpHand2.player p0).hand.back!
-  let impHand2Obj := gImpHand2.object! impHand2Id
-  let gImpGy2 := (insertObject gImpBase impendingOverlordDef p0 (.graveyard p0)).addMana p0 .colorless 2
-  let impGyObj := gImpGy2.object! (gImpGy2.player p0).graveyard.back!
-
   -- `Agent.choose` casts `impHand2Id` from `morphOnlyPlayable`, then chooses `.announceKicker true`
   -- at `.chooseKicker` when front `{6}` is unaffordable (and `.announceKicker false` when `{6}` IS affordable):
   let agChooseCast2 := Agent.choose gImpHand2 p0
@@ -413,16 +437,32 @@ private def isAnnounceKicker (a : Option Action) (want : Bool) : Bool :=
   let agChooseKicker2 := Agent.choose gImpProposed2 p0
   let gImpCastPaid := mustApply (mustApply gImpProposed2 p0 (.announceAlternativeCast true)) p0 .pay
   let gImpEntered := mustApply (mustApply (mustApply gImpCastPaid p0 .pass) p1 .pass) p2 .pass
-
   let gImpHand6 := gImpHand2.addMana p0 .colorless 4
   let gImpProposed6 := mustApply gImpHand6 p0 (.cast impHand2Id)
   let agChooseKicker6 := Agent.choose gImpProposed6 p0
-
   -- `Agent` `shouldActivate` does not cycle `impendingCyclerDef` when Impending `{2}` is payable:
   let gCyc2 := (insertObject gImpBase impendingCyclerDef p0 (.hand p0)).addMana p0 .colorless 2
   let cycId := (gCyc2.player p0).hand.back!
   let agChooseCyc2 := Agent.choose gCyc2 p0
+  mustHold "2b.impendingParity" (mustHold "2b_agentCastKickerAndNoCycle"
+      (isCastAction agChooseCast2 impHand2Id &&
+       isAnnounceKicker agChooseKicker2 true &&
+       isAnnounceKicker agChooseKicker6 false &&
+       (gImpEntered.permanentsOf p0).any (fun o =>
+         o.name == impendingOverlordDef.name && o.status.time == 4 && !gImpEntered.isCreature o) &&
+       isCastAction agChooseCyc2 cycId)) &&
+  mustHold "2.replay" (replayOk #[gImpHand2]) &&
+  mustHold "2.replay" (replayOk #[gImpProposed2]) &&
+  mustHold "2.replay" (replayOk #[gImpCastPaid]) &&
+  mustHold "2.replay" (replayOk #[gImpEntered]) &&
+  mustHold "2.replay" (replayOk #[gImpProposed6]) &&
+  mustHold "2.replay" (replayOk #[gCyc2])
 
+#guard
+  let morphBehemothDef : CardDef := {
+    creature "P50i2 MorphBehemoth" (ManaCost.ofGeneric 7) #[.beast] 6 6 with
+    keywords := #[.morph (CostSpec.ofGeneric 3)]
+  }
   -- `Agent` `.castDuringResolution` (exiled-else-damage): casts exiled `impendingOverlordDef` with 2 mana, declines with 1 mana:
   let gExImp0 := insertObject gImpBase impendingOverlordDef p0 .exile
   let exImpId := (gExImp0.objects.filter (fun o => o.zone == .exile)).back!.id
@@ -442,7 +482,6 @@ private def isAnnounceKicker (a : Option Action) (want : Bool) : Bool :=
     (gExImp0.addMana p0 .colorless 2).change (.pending (.resolutionChoice p0 exElseChoice))
   let agExElse1 := Agent.choose gExElse1 p0
   let agExElse2 := Agent.choose gExElse2 p0
-
   -- `ResolutionChoices.defaultChoiceAction` `.castDuringResolution` (`withoutPaying := false`) handles both Impending & Morph:
   let paidCastChoice (id : ObjectId) : ResolutionChoice :=
     .castDuringResolution {
@@ -457,50 +496,40 @@ private def isAnnounceKicker (a : Option Action) (want : Bool) : Bool :=
   let gFraImp2 := gExImp0.addMana p0 .colorless 2
   let fraImp1Act := gFraImp1.defaultChoiceAction p0 (paidCastChoice exImpId)
   let fraImp2Act := gFraImp2.defaultChoiceAction p0 (paidCastChoice exImpId)
-
   let gExMorph0 := insertObject gImpBase morphBehemothDef p0 .exile
   let exMorphId := (gExMorph0.objects.filter (fun o => o.zone == .exile)).back!.id
   let gFraMorph2 := gExMorph0.addMana p0 .colorless 2
   let gFraMorph3 := gExMorph0.addMana p0 .colorless 3
   let fraMorph2Act := gFraMorph2.defaultChoiceAction p0 (paidCastChoice exMorphId)
   let fraMorph3Act := gFraMorph3.defaultChoiceAction p0 (paidCastChoice exMorphId)
-
-  let item2bOk :=
-    mustHold "2b_canCastAndPayImpending"
-      (!gImpHand1.canCastAndPayImpending p0 impHand1Obj &&
-       gImpHand2.canCastAndPayImpending p0 impHand2Obj &&
-       !gImpGy2.canCastAndPayImpending p0 impGyObj) &&
-    mustHold "2b_agentCastKickerAndNoCycle"
-      (isCastAction agChooseCast2 impHand2Id &&
-       isAnnounceKicker agChooseKicker2 true &&
-       isAnnounceKicker agChooseKicker6 false &&
-       (gImpEntered.permanentsOf p0).any (fun o =>
-         o.name == impendingOverlordDef.name && o.status.time == 4 && !gImpEntered.isCreature o) &&
-       isCastAction agChooseCyc2 cycId) &&
-    mustHold "2b_agentMayCastExiledElseDamageAndFraMayCastCards"
+  mustHold "2b.impendingParity" (mustHold "2b_agentMayCastExiledElseDamageAndFraMayCastCards"
       (isDeclineAction agExElse1 &&
        isCastAction agExElse2 exImpId &&
        isDeclineDirect fraImp1Act &&
        isCastDirect fraImp2Act exImpId &&
        isDeclineDirect fraMorph2Act &&
-       isCastDirect fraMorph3Act exMorphId)
+       isCastDirect fraMorph3Act exMorphId)) &&
+  mustHold "2.replay" (replayOk #[gExElse1]) &&
+  mustHold "2.replay" (replayOk #[gExElse2]) &&
+  mustHold "2.replay" (replayOk #[gFraImp2]) &&
+  mustHold "2.replay" (replayOk #[gFraMorph3])
 
-  mustHold "2a.expireFraUntilTurnEffectsPreState" item2aOk &&
-  mustHold "2b.impendingParity" item2bOk &&
-  mustHold "2.replay"
-    (replayOk #[
-      gDepExpired, gBeginExpired, gImpHand2, gImpProposed2, gImpCastPaid, gImpEntered,
-      gImpProposed6, gCyc2, gExElse1, gExElse2, gFraImp2, gFraMorph3 ])
+end Part16G2
 
 end Phase50Item2EventAlignment
 
 section Phase50Item3EventAlignment
 
+namespace Part16G3
+
+private def p0 : PlayerId := ⟨0⟩
+
+private def p2 : PlayerId := ⟨2⟩
+
+private def g3 := miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })
+
 #guard
-  let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
-  let p2 : PlayerId := ⟨2⟩
-  let g3 := miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })
   let equipDef : CardDef := {
     name := "P50i3 PhaseBlade"
     types := #[.artifact]
@@ -511,7 +540,6 @@ section Phase50Item3EventAlignment
     types := #[.artifact]
     staticAbilities := #[.asEntersChooseOddEven]
   }
-
   -- 3a(i). `Phasing.phaseInControlled` defers `targetIds` evaluation when `sbaPausedOnPhasing g`
   --        holds on entry: `p0`'s Equipment `eq` phased out indirectly with `p1`'s `host`
   --        (`phasedWith == some hostObj.id`), while an open replacement prompt precedes
@@ -535,7 +563,6 @@ section Phase50Item3EventAlignment
   -- `canPhaseInDirectly eq == true`), then `p0` resolves `.chooseMode 0`: `eq` phases in!
   let gIndP1Gone := mustApply gIndDeferred p1 .concede
   let gIndResumed := mustApply gIndP1Gone p0 (.chooseMode 0)
-
   -- 3a(ii). `WorkStep.phaseInControlledLoop` explicit `allowDirectSingle`:
   --         - `Game.indexBelowCloseBatch?` includes post-close `.phaseInControlledLoop #[] _ _ true _`
   --           for both `allowDirectSingle == false` and `allowDirectSingle == true`;
@@ -555,7 +582,6 @@ section Phase50Item3EventAlignment
       .work (.closeBatch testBid 0) ])
   let splitPreservesFalse := gSplitFalse.indexBelowCloseBatch? testBid == some 1
   let splitPreservesTrue := gSplitTrue.indexBelowCloseBatch? testBid == some 1
-
   let gLoopBlocked :=
     (gIndPhased.pushTask
       (.work (.phaseInControlledLoop #[eqObj0.id] (some (.turnBased .phaseInOut)) none false false))).runUntilIdleOrPrompt 0
@@ -564,7 +590,6 @@ section Phase50Item3EventAlignment
       (.work (.phaseInControlledLoop #[eqObj0.id] (some (.turnBased .phaseInOut)) none false true))).runUntilIdleOrPrompt 0
   let gDirectAllowed :=
     gIndPhased.phaseIn (gIndPhased.object! eqObj0.id) (cause := some testCause)
-
   let item3aOk :=
     mustHold "3a_deferredPhaseInControlledPostPause"
       (initiallyIndirect &&
@@ -575,7 +600,15 @@ section Phase50Item3EventAlignment
        (gLoopBlocked.object! eqObj0.id).status.phasedOut &&
        !(gLoopAllowed.object! eqObj0.id).status.phasedOut &&
        !(gDirectAllowed.object! eqObj0.id).status.phasedOut)
+  mustHold "3a.phasingPostPauseAndAllowDirectSingle" item3aOk &&
+  mustHold "3.replay" (replayOk #[gIndPhased]) &&
+  mustHold "3.replay" (replayOk #[gIndDeferred]) &&
+  mustHold "3.replay" (replayOk #[gIndP1Gone]) &&
+  mustHold "3.replay" (replayOk #[gIndResumed]) &&
+  mustHold "3.replay" (replayOk #[gLoopBlocked]) &&
+  mustHold "3.replay" (replayOk #[gDirectAllowed])
 
+#guard
   -- 3b(i). CR 702.26b `!phasedOut` counter/tap trigger suppression across `Event.countersPutInEvent`,
   --        `Event.matchesTrigger`, and `Core.matchTriggers`:
   let plusOneWatcherDef : CardDef := {
@@ -611,7 +644,6 @@ section Phase50Item3EventAlignment
   let gPoBatch :=
     gPo1.withBatch (some testCause) fun g =>
       (g.record phasedCtrEv).record phasedTapEv
-
   let phasedSuppressedOk :=
     phasedSnap.phasedOut &&
     phasedCtrEv.countersPutInEvent.isEmpty &&
@@ -620,7 +652,6 @@ section Phase50Item3EventAlignment
     !eventMatchesViaCore gPo1 phasedTapEv p0 (some ghObj0.id) .thisBecomesTapped &&
     !eventMatchesViaCore gPo1 phasedTapEv p0 (some ghObj0.id) .creaturesYouControlBecomeTapped &&
     gPoBatch.waitingTriggers.isEmpty
-
   -- 3b(ii). Intra-batch LKI fallback in `Core.matchTriggers` for `.youPutPlusOne` and
   --         `.youPutCountersOnGoblinOrcArmy`:
   --         (a) Mid-batch leave-battlefield (`eo.id.bind post.findObject? == none`):
@@ -634,7 +665,6 @@ section Phase50Item3EventAlignment
         g.putCountersDeferredLog midLeaveTargetId .plusOnePlusOne 1 (some p0) (.playerPutsOn p0)
           (cause := some testCause)
       (g.move midLeaveTargetId .exile none (cause := some testCause)).1
-
   --         (b) Mid-batch leave-battlefield AND mid-batch phase-out of a noncreature artifact
   --             animated into a Goblin Hero Creature (`eo.toCardDef` would return `plainRelicDef`
   --             if `eo.printed` were not cleared on LKI `causeForQueue`, and `post.findObject?`
@@ -665,29 +695,26 @@ section Phase50Item3EventAlignment
         g.putCountersDeferredLog relicId .plusOnePlusOne 1 (some p0) (.playerPutsOn p0)
           (cause := some testCause)
       g.phaseOut (g.object! relicId) (cause := some testCause)
-
-  let item3bOk :=
-    mustHold "3b_phasedOutCounterAndTapSuppressed"
-      phasedSuppressedOk &&
-    mustHold "3b_intraBatchLeaveBattlefieldLki"
+  mustHold "3b.phasedOutGuardsAndIntraBatchCounterLki" (mustHold "3b_phasedOutCounterAndTapSuppressed"
+      phasedSuppressedOk) &&
+  mustHold "3.replay" (replayOk #[gPoBatch]) &&
+  mustHold "3b.phasedOutGuardsAndIntraBatchCounterLki" (mustHold "3b_intraBatchLeaveBattlefieldLki"
       ((gMidLeaveBatch.findObject? midLeaveTargetId).isNone &&
        (gMidLeaveBatch.waitingTriggers.filter (·.pattern == .youPutPlusOneOnOtherHeroYouControl)).size == 1 &&
        (gMidLeaveBatch.waitingTriggers.filter (·.pattern == .youPutCountersOnGoblinOrcArmy)).size == 1 &&
        (gMidAnimLeaveBatch.findObject? relicId).isNone &&
        (gMidAnimLeaveBatch.waitingTriggers.filter (·.pattern == .youPutPlusOneOnOtherHeroYouControl)).size == 1 &&
-       (gMidAnimLeaveBatch.waitingTriggers.filter (·.pattern == .youPutCountersOnGoblinOrcArmy)).size == 1) &&
-    mustHold "3b_intraBatchAnimatedPhaseOutLki"
+       (gMidAnimLeaveBatch.waitingTriggers.filter (·.pattern == .youPutCountersOnGoblinOrcArmy)).size == 1)) &&
+  mustHold "3.replay" (replayOk #[gMidLeaveBatch]) &&
+  mustHold "3.replay" (replayOk #[gMidAnimLeaveBatch]) &&
+  mustHold "3b.phasedOutGuardsAndIntraBatchCounterLki" (mustHold "3b_intraBatchAnimatedPhaseOutLki"
       ((gMidPhaseBatch.object! relicId).status.phasedOut &&
        !gMidPhaseBatch.isCreature (gMidPhaseBatch.object! relicId) &&
        (gMidPhaseBatch.waitingTriggers.filter (·.pattern == .youPutPlusOneOnOtherHeroYouControl)).size == 1 &&
-       (gMidPhaseBatch.waitingTriggers.filter (·.pattern == .youPutCountersOnGoblinOrcArmy)).size == 1)
+       (gMidPhaseBatch.waitingTriggers.filter (·.pattern == .youPutCountersOnGoblinOrcArmy)).size == 1)) &&
+  mustHold "3.replay" (replayOk #[gMidPhaseBatch])
 
-  mustHold "3a.phasingPostPauseAndAllowDirectSingle" item3aOk &&
-  mustHold "3b.phasedOutGuardsAndIntraBatchCounterLki" item3bOk &&
-  mustHold "3.replay"
-    (replayOk #[
-      gIndPhased, gIndDeferred, gIndP1Gone, gIndResumed, gLoopBlocked, gDirectAllowed,
-      gPoBatch, gMidLeaveBatch, gMidAnimLeaveBatch, gMidPhaseBatch ])
+end Part16G3
 
 end Phase50Item3EventAlignment
 
@@ -708,21 +735,36 @@ private def isAcceptDirect4 (a : Action) : Bool :=
   | .accept => true
   | _ => false
 
-#guard
-  let p0 : PlayerId := ⟨0⟩
-  let p1 : PlayerId := ⟨1⟩
-  let p2 : PlayerId := ⟨2⟩
-  let g3 := miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })
+namespace Part16G4
 
-  -- 4a(i). `LandsAndMana.hasUsableNonPlainManaAbility` preserves post-mana sacrifice, discard,
-  --        `CostPick`, and `.crew` costs (both direct `d.picks` and `effCost` plain-source taps):
-  let sacSpellDef : CardDef := {
-    name := "P50i4 ShrapnelBlast"
-    manaCost := { symbols := #[.colored .green] }
-    types := #[.instant]
-    spellAbility := some { effect := Effect.gainLife 3, additionalCosts := #[AdditionalCostSpec.mandatory CostSpec.sacrificeArtifactOrCreature] }
-  }
-  let gBase := emptyHand g3 p0
+private def p0 : PlayerId := ⟨0⟩
+
+private def p1 : PlayerId := ⟨1⟩
+
+private def p2 : PlayerId := ⟨2⟩
+
+private def g3 := miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })
+
+-- 4a(i). `LandsAndMana.hasUsableNonPlainManaAbility` preserves post-mana sacrifice, discard,
+--        `CostPick`, and `.crew` costs (both direct `d.picks` and `effCost` plain-source taps):
+private def sacSpellDef : CardDef := {
+  name := "P50i4 ShrapnelBlast"
+  manaCost := { symbols := #[.colored .green] }
+  types := #[.instant]
+  spellAbility := some { effect := Effect.gainLife 3, additionalCosts := #[AdditionalCostSpec.mandatory CostSpec.sacrificeArtifactOrCreature] }
+}
+
+private def gBase := emptyHand g3 p0
+
+-- 4a(ii). `ResolutionChoices.defaultChoiceAction` (`.mayCastCascade`, `.mayCastCards`, `.mayCastFromGraveyard`)
+--         uses `currentKeywords`, `canPaySpellCostFromSources`, and `canPayAnnouncedAdditionalFromSources`:
+private def urComboLandDef : CardDef := {
+  name := "P50i4 SteamConduit"
+  types := #[.land]
+  activatedAbilities := #[ActivatedAbility.manaAbility (.combination (.explicit #[.colored .blue, .colored .red]) (.const 2))]
+}
+
+#guard
   let (gTr1a, _) :=
     (insertObject (addPermanent gBase forest p0 p0) sacSpellDef p0 (.hand p0)).createOneToken
       p0 Game.treasureToken (cause := some testCause)
@@ -735,7 +777,6 @@ private def isAcceptDirect4 (a : Action) : Bool :=
   let gTrProp2 := mustApply gTr2a p0 (.cast (gTr2a.player p0).hand.back!)
   let trExtraAllowed :=
     gTrProp2.hasUsableNonPlainManaAbility p0 (prop? := gTrProp2.proposedSpell)
-
   -- Springleaf Drum (`d.picks = #[.tapUntappedCreature]`) + Vehicle Crew 1 `{1}`:
   let drumDef : CardDef := {
     name := "P50i4 Drum"
@@ -764,7 +805,6 @@ private def isAcceptDirect4 (a : Action) : Bool :=
   let gDrumCrewProp2 := mustApply gDrumCrew2 p0 (.activate skiff1Id 0)
   let drumTwoCrewAllowed :=
     gDrumCrewProp2.hasUsableNonPlainManaAbility p0 (prop? := gDrumCrewProp2.proposedSpell)
-
   -- Filter artifact (`{1}, {T}: Add {U}{U}`) + Vehicle Crew 1 `{1}` when the ONLY plain mana source
   -- is a 1/1 haste mana Elf:
   let filterSignetDef : CardDef := {
@@ -792,14 +832,21 @@ private def isAcceptDirect4 (a : Action) : Bool :=
   let gEffCrewProp2 := mustApply gEffCrew2 p0 (.activate effSkiffId 0)
   let effWithForestAllowed :=
     gEffCrewProp2.hasUsableNonPlainManaAbility p0 (prop? := gEffCrewProp2.proposedSpell)
+  mustHold "4a.nonPlainCostPreservationAndFraDefaultActions" (mustHold "4a_nonPlainPreservesPostManaCosts"
+      (trLoneBlocked &&
+       trExtraAllowed &&
+       drumLoneCrewBlocked &&
+       drumTwoCrewAllowed &&
+       effLoneElfCrewBlocked &&
+       effWithForestAllowed)) &&
+  mustHold "4.replay" (replayOk #[gTrProp1]) &&
+  mustHold "4.replay" (replayOk #[gTrProp2]) &&
+  mustHold "4.replay" (replayOk #[gDrumCrewProp1]) &&
+  mustHold "4.replay" (replayOk #[gDrumCrewProp2]) &&
+  mustHold "4.replay" (replayOk #[gEffCrewProp1]) &&
+  mustHold "4.replay" (replayOk #[gEffCrewProp2])
 
-  -- 4a(ii). `ResolutionChoices.defaultChoiceAction` (`.mayCastCascade`, `.mayCastCards`, `.mayCastFromGraveyard`)
-  --         uses `currentKeywords`, `canPaySpellCostFromSources`, and `canPayAnnouncedAdditionalFromSources`:
-  let urComboLandDef : CardDef := {
-    name := "P50i4 SteamConduit"
-    types := #[.land]
-    activatedAbilities := #[ActivatedAbility.manaAbility (.combination (.explicit #[.colored .blue, .colored .red]) (.const 2))]
-  }
+#guard
   let urSpellDef : CardDef := {
     name := "P50i4 SteamBolt"
     manaCost := { symbols := #[.colored .blue, .colored .red] }
@@ -808,7 +855,6 @@ private def isAcceptDirect4 (a : Action) : Bool :=
   }
   let greenCreature2Def : CardDef :=
     creature "P50i4 SaprolingHost" { symbols := #[.generic 1, .colored .green] } #[.plant] 2 2
-
   let gComboEx := insertObject (addPermanent gBase urComboLandDef p0 p0) urSpellDef p0 .exile
   let comboExId := (gComboEx.objects.filter (fun o => o.zone == .exile)).back!.id
   let gComboGy0 := insertObject (addPermanent gBase urComboLandDef p0 p0) urSpellDef p0 (.graveyard p0)
@@ -816,7 +862,6 @@ private def isAcceptDirect4 (a : Action) : Bool :=
   let gComboGy :=
     gComboGy0.createEffect (.permission (some p0) (.flashback comboGyId) .untilEndOfTurn)
       (cause := some testCause)
-
   -- Layer-6 granted `flash` on an exiled `{1}{G}` creature with a timing-bound `withoutManaCost`
   -- `.playFromExile` grant for `p1` during `p0`'s turn (`priority == p1`, `0` mana): without `flash`,
   -- `timingAllowsCast` is `false` so `paidResolutionOrigPerm?` ignores the free grant (`.decline`);
@@ -850,6 +895,19 @@ private def isAcceptDirect4 (a : Action) : Bool :=
       filter := .fromGraveyardArtifactInstantOrSorcery
       prompt := "may cast an artifact, instant, or sorcery card from your graveyard, or decline"
     }
+  let flashNoKwAct := gFlash0.defaultChoiceAction p1 (paidCastChoice4 flashExId)
+  let flashGrantedAct := gFlashGranted.defaultChoiceAction p1 (paidCastChoice4 flashExId)
+  mustHold "4a.nonPlainCostPreservationAndFraDefaultActions" (mustHold "4a_1_availMana" (!(gComboEx.availableMana p0).canPay urSpellDef.manaCost)) &&
+  mustHold "4a.nonPlainCostPreservationAndFraDefaultActions" (mustHold "4a_2_comboEx" (isCastDirect4 (gComboEx.defaultChoiceAction p0 (paidCastChoice4 comboExId)) comboExId)) &&
+  mustHold "4.replay" (replayOk #[gComboEx]) &&
+  mustHold "4a.nonPlainCostPreservationAndFraDefaultActions" (mustHold "4a_3_comboGy" (isCastDirect4 (gComboGy.defaultChoiceAction p0 (gyCastChoice4 comboGyId) (forAgent := true)) comboGyId)) &&
+  mustHold "4.replay" (replayOk #[gComboGy]) &&
+  mustHold "4a.nonPlainCostPreservationAndFraDefaultActions" (mustHold "4a_4_flashLayer6"
+      (isDeclineDirect4 flashNoKwAct &&
+       isCastDirect4 flashGrantedAct flashExId)) &&
+  mustHold "4.replay" (replayOk #[gFlashGranted])
+
+#guard
   let cascadeChoice4 (id : ObjectId) : ResolutionChoice :=
     .castDuringResolution {
       eligible := #[id]
@@ -860,9 +918,6 @@ private def isAcceptDirect4 (a : Action) : Bool :=
       cleanup := .bottomExiledRandom p0 #[]
       prompt := "cascade: cast the exiled card without paying its mana cost (accept), or decline"
     }
-  let flashNoKwAct := gFlash0.defaultChoiceAction p1 (paidCastChoice4 flashExId)
-  let flashGrantedAct := gFlashGranted.defaultChoiceAction p1 (paidCastChoice4 flashExId)
-
   -- `canPayAnnouncedAdditionalFromSources` on cascade `.castDuringResolution`: a spell with
   -- `additionalCostDiscardOrPayGeneric := some 2` when `p0` has an empty hand and `1`
   -- `ManaOutput.combination` (`tapAddTwoAmong`) land (`availableMana` scores it as `0`, so
@@ -877,7 +932,6 @@ private def isAcceptDirect4 (a : Action) : Bool :=
   let gCascPay0 := insertObject gBase discardOrPay2CascDef p0 .exile
   let cascPayId := (gCascPay0.objects.filter (fun o => o.zone == .exile)).back!.id
   let gCascPayCombo := addPermanent gCascPay0 urComboLandDef p0 p0
-
   let sacCascadeDef : CardDef := {
     sacSpellDef with
     name := "P50i4 SacCascade"
@@ -885,27 +939,15 @@ private def isAcceptDirect4 (a : Action) : Bool :=
   let gCascNoSac := insertObject gBase sacCascadeDef p0 .exile
   let cascNoSacId := (gCascNoSac.objects.filter (fun o => o.zone == .exile)).back!.id
   let gCascWithSac := addPermanent gCascNoSac bear p0 p0
-
-  let item4aOk :=
-    mustHold "4a_nonPlainPreservesPostManaCosts"
-      (trLoneBlocked &&
-       trExtraAllowed &&
-       drumLoneCrewBlocked &&
-       drumTwoCrewAllowed &&
-       effLoneElfCrewBlocked &&
-       effWithForestAllowed) &&
-    mustHold "4a_1_availMana" (!(gComboEx.availableMana p0).canPay urSpellDef.manaCost) &&
-    mustHold "4a_2_comboEx" (isCastDirect4 (gComboEx.defaultChoiceAction p0 (paidCastChoice4 comboExId)) comboExId) &&
-    mustHold "4a_3_comboGy" (isCastDirect4 (gComboGy.defaultChoiceAction p0 (gyCastChoice4 comboGyId) (forAgent := true)) comboGyId) &&
-    mustHold "4a_4_flashLayer6"
-      (isDeclineDirect4 flashNoKwAct &&
-       isCastDirect4 flashGrantedAct flashExId) &&
-    mustHold "4a_5_cascComboPayExtra"
+  mustHold "4a.nonPlainCostPreservationAndFraDefaultActions" (mustHold "4a_5_cascComboPayExtra"
       (isDeclineDirect4 (gCascPay0.defaultChoiceAction p0 (cascadeChoice4 cascPayId)) &&
-       isAcceptDirect4 (gCascPayCombo.defaultChoiceAction p0 (cascadeChoice4 cascPayId))) &&
-    mustHold "4a_6_cascNoSac" (isDeclineDirect4 (gCascNoSac.defaultChoiceAction p0 (cascadeChoice4 cascNoSacId))) &&
-    mustHold "4a_7_cascWithSac" (isAcceptDirect4 (gCascWithSac.defaultChoiceAction p0 (cascadeChoice4 cascNoSacId)))
+       isAcceptDirect4 (gCascPayCombo.defaultChoiceAction p0 (cascadeChoice4 cascPayId)))) &&
+  mustHold "4.replay" (replayOk #[gCascPayCombo]) &&
+  mustHold "4a.nonPlainCostPreservationAndFraDefaultActions" (mustHold "4a_6_cascNoSac" (isDeclineDirect4 (gCascNoSac.defaultChoiceAction p0 (cascadeChoice4 cascNoSacId)))) &&
+  mustHold "4a.nonPlainCostPreservationAndFraDefaultActions" (mustHold "4a_7_cascWithSac" (isAcceptDirect4 (gCascWithSac.defaultChoiceAction p0 (cascadeChoice4 cascNoSacId)))) &&
+  mustHold "4.replay" (replayOk #[gCascWithSac])
 
+#guard
   -- 4b(i). `InterpCtx` preservation across `.unlessPays` -> `Decisions.decline`
   --        `.payOrLetCounter` AND payer `p2` conceding (CR 800.4a):
   let gUnlessB0 :=
@@ -949,7 +991,28 @@ private def isAcceptDirect4 (a : Action) : Bool :=
   -- reverts to `p1`, and the resumed `.unlessPays` continuation causes `p1` to lose `16` life (`20 -> 4`) and phases out
   -- BOTH `bearA` and `bearB` (`kicked == true`, whereas `kicked == false` would phase out only `bearA`)!
   let gUnlessFlushed := mustApply gUnless0 p2 .concede
+  let unlessCtxOk :=
+    match gUnless0.topInterp? with
+    | some st =>
+      st.ctx.castFromGraveyard && st.ctx.kicked && st.ctx.giftPromised &&
+        st.ctx.chosenX == 4 && st.ctx.lastKnownPower == some 5 && st.ctx.lastKnownToughness == some 7
+    | none => false
+  mustHold "4b.unlessPaysResCtxAndChosenXZero" (mustHold "4b_unlessPaysResCtxDeclineAndFlush"
+      (unlessCtxOk &&
+       (gUnlessDeclined.player p1).life == 4 &&
+       (gUnlessDeclined.player p2).life == 4 &&
+       (gUnlessDeclined.object! bearAId).status.phasedOut &&
+       (gUnlessDeclined.object! p2ExtraBearId).status.phasedOut &&
+       !(gUnlessDeclined.object! bearBId).status.phasedOut &&
+       (gUnlessFlushed.player p2).leftTheGame &&
+       (gUnlessFlushed.player p1).life == 4 &&
+       (gUnlessFlushed.object! bearAId).status.phasedOut &&
+       (gUnlessFlushed.object! bearBId).status.phasedOut)) &&
+  mustHold "4.replay" (replayOk #[gUnless0]) &&
+  mustHold "4.replay" (replayOk #[gUnlessDeclined]) &&
+  mustHold "4.replay" (replayOk #[gUnlessFlushed])
 
+#guard
   -- 4b(ii). Explicit `chosenX = some 0` precedence over permanent `sourceId` `chosenXOf? == some 5`
   --         across unified `Interpreter` (`warriorsX`, `applyUnifiedAbility`),
   --         `TaskFrame.interp`, `WorkStep.continueSpellModes`, `acceptMay`, `chooseMode`, and `Instruction.addMana`:
@@ -961,7 +1024,6 @@ private def isAcceptDirect4 (a : Action) : Bool :=
   let gXSrcBf := mustApply (mustApply (mustApply gXSrcCast p0 .pass) p1 .pass) p2 .pass
   let xSrcId := (gXSrcBf.permanentsOf p0).find? (·.name == xHydraPermDef.name) |>.get!.id
   let srcHasX5 := gXSrcBf.chosenXOf? xSrcId == some 5
-
   -- 1. Unified `Interpreter` (`createTokens` Warriors with `ValueExpr.chosenX`):
   let warriorsEff : Effect := {
     body := Instruction.createTokens .warrior .chosenX
@@ -970,7 +1032,6 @@ private def isAcceptDirect4 (a : Action) : Bool :=
   let gWarriorsFallback := gXSrcBf.applyEffect p0 warriorsEff #[] (chosenX := none) (sourceId := some xSrcId)
   let countWarriors (g : Game) : Nat :=
     ((g.permanentsOf p0).filter (fun o => g.hasSubtype o .warrior || o.name.contains "Warrior")).size
-
   -- 2. `applyUnifiedAbility`:
   let loseXEff : Effect := {
     body := Instruction.loseLife .chosenX .opponents
@@ -979,7 +1040,6 @@ private def isAcceptDirect4 (a : Action) : Bool :=
     gXSrcBf.applyAbilityEffect p0 loseXEff #[] (sourceId := some xSrcId) (chosenX := some 0)
   let gAbFallback :=
     gXSrcBf.applyAbilityEffect p0 loseXEff #[] (sourceId := some xSrcId) (chosenX := none)
-
   -- 3. `TaskFrame.interp` (`chosenX := 0`, `lastKnownToughness := some 7`):
   --    On-battlefield `xSrcId` (`3/3`) deals `0 + 3 = 3` (`20 -> 17`, proving `chosenX = 0` beats
   --    `xSrcId`'s `chosenXOf? = some 5` and is not swapped with `lastKnownToughness = some 7`), and
@@ -1003,12 +1063,10 @@ private def isAcceptDirect4 (a : Action) : Bool :=
         queue := loseXAndTghQueue
         stack := #[]
       })).runUntilIdleOrPrompt 0
-
   -- 4. `WorkStep.continueSpellModes` (`chosenX := some 0`, `sourceId := some xSrcId`):
   let gContModesZero :=
     (gXSrcBf.pushTask
       (.work (.continueSpellModes p0 #[loseXEff] #[] false false false (some 0) (some xSrcId)))).runUntilIdleOrPrompt 0
-
   -- 5. `acceptMay` & `chooseMode` (`chosenX := some 0`, `sourceId := some xSrcId`):
   let mayXEff : Effect := {
     body := Instruction.may .you none (Instruction.loseLife .chosenX .opponents)
@@ -1027,7 +1085,6 @@ private def isAcceptDirect4 (a : Action) : Bool :=
     match gOrPromptZero.apply p0 (.chooseMode 0) with
     | .ok g' => g'
     | .error msg => panic! s!"chooseMode failed: {msg}"
-
   -- 6. Unified `Instruction.addMana` (`chosenX := some 0` vs `chosenX := none` fallback):
   let addManaXEff : Effect := {
     body := Instruction.addMana { spec := .sequence #[(.colorless, .chosenX)] }
@@ -1036,26 +1093,7 @@ private def isAcceptDirect4 (a : Action) : Bool :=
     gXSrcBf.applyAbilityEffect p0 addManaXEff #[] (sourceId := some xSrcId) (chosenX := some 0)
   let gAddManaFallback :=
     gXSrcBf.applyAbilityEffect p0 addManaXEff #[] (sourceId := some xSrcId) (chosenX := none)
-
-  let unlessCtxOk :=
-    match gUnless0.topInterp? with
-    | some st =>
-      st.ctx.castFromGraveyard && st.ctx.kicked && st.ctx.giftPromised &&
-        st.ctx.chosenX == 4 && st.ctx.lastKnownPower == some 5 && st.ctx.lastKnownToughness == some 7
-    | none => false
-  let item4bOk :=
-    mustHold "4b_unlessPaysResCtxDeclineAndFlush"
-      (unlessCtxOk &&
-       (gUnlessDeclined.player p1).life == 4 &&
-       (gUnlessDeclined.player p2).life == 4 &&
-       (gUnlessDeclined.object! bearAId).status.phasedOut &&
-       (gUnlessDeclined.object! p2ExtraBearId).status.phasedOut &&
-       !(gUnlessDeclined.object! bearBId).status.phasedOut &&
-       (gUnlessFlushed.player p2).leftTheGame &&
-       (gUnlessFlushed.player p1).life == 4 &&
-       (gUnlessFlushed.object! bearAId).status.phasedOut &&
-       (gUnlessFlushed.object! bearBId).status.phasedOut) &&
-    mustHold "4b_chosenXZeroPrecedenceOverSourceId"
+  mustHold "4b.unlessPaysResCtxAndChosenXZero" (mustHold "4b_chosenXZeroPrecedenceOverSourceId"
       (srcHasX5 &&
        countWarriors gWarriorsZero == 0 &&
        countWarriors gWarriorsFallback == 5 &&
@@ -1067,17 +1105,21 @@ private def isAcceptDirect4 (a : Action) : Bool :=
        (gMayZero.player p1).life == 20 &&
        (gOrZero.player p1).life == 20 &&
        (gAddManaZero.player p0).manaPool.total == 0 &&
-       (gAddManaFallback.player p0).manaPool.total == 5)
+       (gAddManaFallback.player p0).manaPool.total == 5)) &&
+  mustHold "4.replay" (replayOk #[gXSrcBf]) &&
+  mustHold "4.replay" (replayOk #[gWarriorsZero]) &&
+  mustHold "4.replay" (replayOk #[gWarriorsFallback]) &&
+  mustHold "4.replay" (replayOk #[gAbZero]) &&
+  mustHold "4.replay" (replayOk #[gAbFallback]) &&
+  mustHold "4.replay" (replayOk #[gContAbZero]) &&
+  mustHold "4.replay" (replayOk #[gContAbLkiZero]) &&
+  mustHold "4.replay" (replayOk #[gContModesZero]) &&
+  mustHold "4.replay" (replayOk #[gMayZero]) &&
+  mustHold "4.replay" (replayOk #[gOrZero]) &&
+  mustHold "4.replay" (replayOk #[gAddManaZero]) &&
+  mustHold "4.replay" (replayOk #[gAddManaFallback])
 
-  mustHold "4a.nonPlainCostPreservationAndFraDefaultActions" item4aOk &&
-  mustHold "4b.unlessPaysResCtxAndChosenXZero" item4bOk &&
-  mustHold "4.replay"
-    (replayOk #[
-      gTrProp1, gTrProp2, gDrumCrewProp1, gDrumCrewProp2, gEffCrewProp1, gEffCrewProp2,
-      gComboEx, gComboGy, gFlashGranted, gCascPayCombo, gCascWithSac,
-      gUnless0, gUnlessDeclined, gUnlessFlushed,
-      gXSrcBf, gWarriorsZero, gWarriorsFallback, gAbZero, gAbFallback,
-      gContAbZero, gContAbLkiZero, gContModesZero, gMayZero, gOrZero, gAddManaZero, gAddManaFallback ])
+end Part16G4
 
 end Phase50Item4EventAlignment
 

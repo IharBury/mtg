@@ -10,20 +10,25 @@ open Mtg.Engine.Tests
 
 section Phase45Item1EventAlignment
 
-#guard
-  let p0 : PlayerId := ⟨0⟩
-  let p1 : PlayerId := ⟨1⟩
-  let p2 : PlayerId := ⟨2⟩
-  let p3 : PlayerId := ⟨3⟩
-  let g4 :=
-    (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
-      (.addPlayer { id := p3, name := "Jace" })
-  let legBearDef : CardDef := { bear with supertypes := #[.legendary] }
-  let legHeroDef : CardDef := { hero with supertypes := #[.legendary] }
-  let leyADef : CardDef := { name := "P45i1 LeyA", types := #[.enchantment] }
-  let leyBDef : CardDef := { name := "P45i1 LeyB", types := #[.enchantment] }
-  let p2AnchorDef : CardDef := { name := "P45i1 P2Anchor", types := #[.artifact] }
+namespace Part11G1
 
+private def p0 : PlayerId := ⟨0⟩
+
+private def p2 : PlayerId := ⟨2⟩
+
+private def p3 : PlayerId := ⟨3⟩
+
+private def g4 :=
+  (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
+    (.addPlayer { id := p3, name := "Jace" })
+
+private def legBearDef : CardDef := { bear with supertypes := #[.legendary] }
+
+private def legHeroDef : CardDef := { hero with supertypes := #[.legendary] }
+
+private def p2AnchorDef : CardDef := { name := "P45i1 P2Anchor", types := #[.artifact] }
+
+#guard
   -- 1a(i). Multi-group legend invalidation with `checkSBACountedWithLeaves` preserves
   --        LIFO post-batch task ordering (30 -> 40 -> 47):
   let gTwoGrp0 :=
@@ -49,7 +54,12 @@ section Phase45Item1EventAlignment
   let (gOrd1Mid, _, _) := gOrd1Inv.checkSBACountedWithLeaves
   let grp2KeepId := match gOrd1Mid.pending with | .chooseLegend _ _ ids => ids[0]! | _ => ⟨999998⟩
   let gOrd1Done := (mustApply gOrd1Mid p0 (.keepLegend grp2KeepId)).drainPendingContinuations
+  mustHold "1a.continuationOrderAndOpenBatchGuards" (mustHold "1a_i" ((gOrd1Done.player p0).life == 47)) &&
+  mustHold "1.replay" (replayOk #[gOrd1Done])
 
+#guard
+  let leyADef : CardDef := { name := "P45i1 LeyA", types := #[.enchantment] }
+  let leyBDef : CardDef := { name := "P45i1 LeyB", types := #[.enchantment] }
   -- 1a(ii). Multi-card `queuedLinkedExile` return re-pausing in `newBid` after `oldBid2` flushes
   --         sequences `ret2 enters -> 40 -> 47`:
   let gInner0 :=
@@ -105,7 +115,12 @@ section Phase45Item1EventAlignment
     | _ => false
   let o0Life40Idx? := gInnerAfter2.events.findIdx? fun ev =>
     ev.change == .engine (.logMsg "o0_2")
+  mustHold "1a.continuationOrderAndOpenBatchGuards" (mustHold "1a_ii"
+      ((gInnerAfter2.player p0).life == 47 &&
+       (match ret2MovedIdx?, o0Life40Idx? with | some rIdx, some oIdx => rIdx < oIdx | _, _ => false))) &&
+  mustHold "1.replay" (replayOk #[gInnerAfter2])
 
+#guard
   -- 1a(iii). `checkSBACountedWithLeaves` flushing a non-SBA batch ahead of outer tasks (`30 -> 35`),
   --          plus direct `checkSBACountedWithLeaves (savedIn := some (.mayPayGeneric p0 2))`:
   let oldFlushBid : BatchId := ⟨9451⟩
@@ -132,7 +147,12 @@ section Phase45Item1EventAlignment
       (defaultAns := .payManaForAgent) (kind := .interp true none))
   let (gDirectSba, _, _) := g4.checkSBACountedWithLeaves (savedIn := some (payGen2 p0))
   let gDirectDrained := gDirectSba.drainPendingContinuations
+  mustHold "1a.continuationOrderAndOpenBatchGuards" (mustHold "1a_iii"
+      ((gNonSbaDone.player p0).life == 35 && gDirectDrained.pending == payGen2 p0)) &&
+  mustHold "1.replay" (replayOk #[gNonSbaDone]) &&
+  mustHold "1.replay" (replayOk #[gDirectDrained])
 
+#guard
   -- 1a(iv). `openBatchAwaitedPausePrompt` protects an open resolving batch `preCkptBid` across
   --         both seats of a 2HG team concede (`p2` + `p3`), preventing premature `.closeBatch`
   --         and CR 704.3 mid-resolution SBA sweeps after `p2` unwinds `.proposalScope`:
@@ -213,7 +233,15 @@ section Phase45Item1EventAlignment
     !gFreshRes.openBatchAwaitedPausePrompt &&
     gFreshAfterSba.currentBatch.map Prod.fst == some freshResBid &&
     (gFreshAfterSba.findObject? wisp4pId).any (·.isOnBattlefield)
+  mustHold "1a.continuationOrderAndOpenBatchGuards" (mustHold "1a_iv"
+      ((g2hgAfterTeamB.player ⟨2⟩).leftTheGame &&
+       (g2hgAfterTeamB.player ⟨3⟩).leftTheGame &&
+       resBidProtectedAcrossTeamB &&
+       freshResSkipOk)) &&
+  mustHold "1.replay" (replayOk #[g2hgAfterTeamB]) &&
+  mustHold "1.replay" (replayOk #[gFreshAfterSba])
 
+#guard
   -- 1a(v). `!rewindAbortedProposal` preserves `pendingMayCastFromExile` and `pendingFreeCopies`
   --        when a third party `p2` departs and rewinds `p0`'s proposal (and does not rebuild a
   --        decremented prompt when `ckpt` did not carry that stash):
@@ -232,7 +260,6 @@ section Phase45Item1EventAlignment
     gMayEx0.change (.pending (.resolutionChoice p0 (.castDuringResolution (.exileCasts #[p2ExId, p0ExId] 2))))
   let gMayExProposed := mustApply gMayExPrompt p0 (.choosePermanents #[p2ExId])
   let gMayExAfterP2 := mustApply gMayExProposed p2 .concede
-
   let gNoStashBase :=
     (gMayEx0.createEffect (.permission p0 (.playFromExile p2ExId { player := p0 }) .untilEndOfTurn)
       (cause := some testCause))
@@ -244,7 +271,6 @@ section Phase45Item1EventAlignment
     (mustApply gNoStashBase p0 (.cast p2ExId)).change
       (.continuation (.pendingFreeCopies (some (p0, #[p2ExId, p0ExId], 5, 1))))
   let gNoStashCpAfterP2 := mustApply gNoStashCp p2 .concede
-
   let gCp0 := insertObject (insertObject g4 shock p2 .exile) drawDivDef p0 .exile
   let cpP2Id := (gCp0.objects.filter (fun o => o.zone == .exile && o.owner == p2))[0]!.id
   let cpP0Id := (gCp0.objects.filter (fun o => o.zone == .exile && o.owner == p0))[0]!.id
@@ -254,28 +280,21 @@ section Phase45Item1EventAlignment
       .pending (.resolutionChoice p0 (.castDuringResolution (.freeCopies #[cpP2Id, cpP0Id] 5 1))) ]
   let gCpProposed := mustApply gCp2 p0 (.cast cpP2Id)
   let gCpAfterP2 := mustApply gCpProposed p2 .concede
-
-  let item1aOk :=
-    mustHold "1a_i" ((gOrd1Done.player p0).life == 47) &&
-    mustHold "1a_ii"
-      ((gInnerAfter2.player p0).life == 47 &&
-       (match ret2MovedIdx?, o0Life40Idx? with | some rIdx, some oIdx => rIdx < oIdx | _, _ => false)) &&
-    mustHold "1a_iii"
-      ((gNonSbaDone.player p0).life == 35 && gDirectDrained.pending == payGen2 p0) &&
-    mustHold "1a_iv"
-      ((g2hgAfterTeamB.player ⟨2⟩).leftTheGame &&
-       (g2hgAfterTeamB.player ⟨3⟩).leftTheGame &&
-       resBidProtectedAcrossTeamB &&
-       freshResSkipOk) &&
-    mustHold "1a_v_mayEx"
+  mustHold "1a.continuationOrderAndOpenBatchGuards" (mustHold "1a_v_mayEx"
       (gMayExProposed.pendingMayCastFromExile == some (p0, #[p0ExId], 1) &&
        gMayExAfterP2.pending == .resolutionChoice p0 (.castDuringResolution (.exileCasts #[p0ExId] 2)) &&
-       gNoStashMayAfterP2.pending == .none) &&
-    mustHold "1a_v_freeCp"
+       gNoStashMayAfterP2.pending == .none)) &&
+  mustHold "1.replay" (replayOk #[gMayExAfterP2]) &&
+  mustHold "1.replay" (replayOk #[gNoStashMayAfterP2]) &&
+  mustHold "1a.continuationOrderAndOpenBatchGuards" (mustHold "1a_v_freeCp"
       ((gCpAfterP2.findObject? cpP0Id).any (·.zone == .exile) &&
        gCpAfterP2.pending == .resolutionChoice p0 (.castDuringResolution (.freeCopies #[cpP2Id, cpP0Id] 5 1)) &&
-       gNoStashCpAfterP2.pending == .none)
+       gNoStashCpAfterP2.pending == .none)) &&
+  mustHold "1.replay" (replayOk #[gCpAfterP2]) &&
+  mustHold "1.replay" (replayOk #[gNoStashCpAfterP2])
 
+#guard
+  let p1 : PlayerId := ⟨1⟩
   -- 1b. `Leaving.preBatchLegendSnapshotValid`:
   --     (i) `depBid?` excludes post-departure CR 610.3 `returnLinkedExileMoves` batch (`retBid != depBid`);
   --     (ii) `to_ != .battlefield` rejects battlefield-entering zone moves;
@@ -306,7 +325,6 @@ section Phase45Item1EventAlignment
       ((GameEvent.moved gDepBoundary1.turnNumber eoEx1b .exile .battlefield
         (after := some { eoEx1b with zone := .battlefield, controller := some p0, defaultController := some p0 })
         (cause := .gameRule .playerLeftGame)).withBatch depBid1b)
-
   -- Multi-chooser `effCtrls` (`p0` prompted first, `p1` also recorded in-batch; `p1`'s `.legendRuleOff` expires):
   let gMultiLeg0 :=
     addPermanent
@@ -335,7 +353,6 @@ section Phase45Item1EventAlignment
       .pending (.chooseLegend p1 legHeroDef.name p1LegIds),
       .pending (.chooseLegend p0 legBearDef.name p0LegIds) ]
   let gMultiAfterP2 := mustApply gMultiLegPaused p2 .concede
-
   let item1bOk :=
     mustHold "1b_i_retBatch"
       (gDepBoundary1.preBatchLegendSnapshotValid &&
@@ -348,7 +365,11 @@ section Phase45Item1EventAlignment
       (gMultiLegPaused.preBatchLegendSnapshotValid &&
        gMultiAfterP2.currentBatch.isSome &&
        !gMultiAfterP2.preBatchLegendSnapshotValid)
+  mustHold "1b.preBatchLegendSnapshotValid" item1bOk &&
+  mustHold "1.replay" (replayOk #[gDepBoundaryAfterP2]) &&
+  mustHold "1.replay" (replayOk #[gMultiAfterP2])
 
+#guard
   -- 1c. Explicit priority preservation across `finishAndGrantPriority`, `Trampoline.runUntilIdleOrPrompt`
   --     (`.finishPostCast` & `.proposalScope` unwind), `finishResolutionChoice`, and `Actions.applyAction` sacrifice:
   let gEntryExp0 :=
@@ -358,14 +379,12 @@ section Phase45Item1EventAlignment
   let gEntryExpPaused := gEntryExp0.finishAndGrantPriority p0
   let expBearKeep := match gEntryExpPaused.pending with | .chooseLegend _ _ ids => ids[0]! | _ => ⟨999995⟩
   let gEntryExpDone := mustApply gEntryExpPaused p0 (.keepLegend expBearKeep)
-
   let gPostCastExp :=
     (g4.changes #[
       .pushContinuationFrame {},
       .pushTask (.driver (.receivePriority p3)),
       .pushTask (.work (.gainLife p0 4 (some testCause))),
       .pushTask (.work (.finishPostCast p0 false)) ]).runUntilIdleOrPrompt 0
-
   -- Illegal resolution-cast reversal unwinding `.proposalScope`: discards speculative `.gainLife p0 9` above scope
   -- while preserving enclosing `.driver (.receivePriority p3)` below scope:
   let revSacSpellDef : CardDef := {
@@ -394,7 +413,6 @@ section Phase45Item1EventAlignment
       .proposedSpell (some revProp),
       .pushTask (.work (.gainLife p0 9 (some testCause))),
       .pushTask (.work (.restorePending (.resolutionChoice p0 (.payProposalCost revStackId .sacrificeArtifactOrCreature)))) ]).runUntilIdleOrPrompt 0
-
   -- `finishResolutionChoice` & resolution-cast sacrifice respecting enclosing `.driver (.receivePriority p3)`:
   let gOuterFra :=
     (g4.changes #[
@@ -414,7 +432,6 @@ section Phase45Item1EventAlignment
   let sacExSpell := (gSacRes0.objects.filter (·.zone == .exile))[0]!.id
   let gSacRes1 := gSacRes0.castAsPartOfResolution p0 sacExSpell
   let gSacRes2 := mustApply (mustApply gSacRes1 p0 .pay) p0 (.sacrifice sacFodder)
-
   let item1cOk :=
     mustHold "1c_i_entryExp"
       (gEntryExpPaused.queuedPriorityRecipient? == some p3 && gEntryExpDone.priority == p3) &&
@@ -428,29 +445,40 @@ section Phase45Item1EventAlignment
       (gOuterFra.priority == p3 &&
        gSacRes2.stack.size == 1 &&
        gSacRes2.priority == p3)
-
-  mustHold "1a.continuationOrderAndOpenBatchGuards" item1aOk &&
-  mustHold "1b.preBatchLegendSnapshotValid" item1bOk &&
   mustHold "1c.explicitPriorityPreservation" item1cOk &&
-  mustHold "1.replay"
-    (replayOk #[gOrd1Done, gInnerAfter2, gNonSbaDone, gDirectDrained,
-      g2hgAfterTeamB, gFreshAfterSba, gMayExAfterP2, gNoStashMayAfterP2,
-      gCpAfterP2, gNoStashCpAfterP2, gDepBoundaryAfterP2, gMultiAfterP2,
-      gEntryExpDone, gPostCastExp, gRevExp1, gOuterFra, gSacRes2])
+  mustHold "1.replay" (replayOk #[gEntryExpDone]) &&
+  mustHold "1.replay" (replayOk #[gPostCastExp]) &&
+  mustHold "1.replay" (replayOk #[gRevExp1]) &&
+  mustHold "1.replay" (replayOk #[gOuterFra]) &&
+  mustHold "1.replay" (replayOk #[gSacRes2])
+
+end Part11G1
 
 end Phase45Item1EventAlignment
 
 section Phase45Item2EventAlignment
 
-#guard
-  let p0 : PlayerId := ⟨0⟩
-  let p1 : PlayerId := ⟨1⟩
-  let p2 : PlayerId := ⟨2⟩
-  let p3 : PlayerId := ⟨3⟩
-  let g4 :=
-    (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
-      (.addPlayer { id := p3, name := "Jace" })
+namespace Part11G2
 
+private def p0 : PlayerId := ⟨0⟩
+
+private def p1 : PlayerId := ⟨1⟩
+
+private def p2 : PlayerId := ⟨2⟩
+
+private def p3 : PlayerId := ⟨3⟩
+
+private def g4 :=
+  (miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })).change
+    (.addPlayer { id := p3, name := "Jace" })
+
+-- 2b. Cease-first `Core.expireWhileSourceEffects` `.commandEmblem` ordering & `skipLogIds`,
+--     `pre.name` in `Attachments.ceaseEndingCommandEmblemsWhere`, and emblem-chain + exile-path `coDepartingIds`:
+private def eqDef2 : CardDef := { name := "P45i2 Eq", types := #[.artifact], subtypes := #[.equipment] }
+
+private def embDef2 : CardDef := { name := "P45i2 RawEmblem", types := #[] }
+
+#guard
   -- 2a. `!seatsExtra` CR 500.7 regular-turn ring resumption after a departed extra-turn team
   --     AND back-to-back 2HG departed-teammate CR 800.4i expiry:
   let cfg2hg2 : StartConfig := {
@@ -487,7 +515,6 @@ section Phase45Item2EventAlignment
   -- Resuming regular turns from `lastRegularTurnSeat == ⟨1⟩` skips departed Team B (`⟨2⟩, ⟨3⟩`) on the way to `⟨4⟩`:
   -- `!seatsExtra` ensures `.untilNextTurnOf ⟨2⟩` expires AND `ringPhasedId` phases in!
   let gAtTeamC := gTeamBGoneInExtra.startNextTurnAndBegin
-
   -- Back-to-back 2HG turns (`!sameShared`, Regular -> Extra) for surviving `⟨0⟩` after teammate `⟨1⟩` departed:
   let gBack0 := addPermanent g2hg0 bear ⟨0⟩ ⟨0⟩
   let backBearId := (gBack0.permanentsOf ⟨0⟩)[0]!.id
@@ -499,7 +526,6 @@ section Phase45Item2EventAlignment
       (cause := some testCause)).record
       (GameEvent.extraTurnAdded gA1Gone.turnNumber ⟨0⟩ (cause := testCause))
   let gBackExtra := gBack1.startNextTurnAndBegin
-
   let item2aOk :=
     gTeamBExtra0.activePlayer == ⟨2⟩ &&
     gTeamBExtra0.lastRegularTurnSeat == ⟨1⟩ &&
@@ -508,11 +534,11 @@ section Phase45Item2EventAlignment
     gAtTeamC.power (gAtTeamC.object! ringBuffId) == 2 &&
     gBackExtra.activePlayer == ⟨0⟩ &&
     gBackExtra.power (gBackExtra.object! backBearId) == 2
+  mustHold "2a.seatsExtraAndBackToBack2hg" item2aOk &&
+  mustHold "2.replay" (replayOk #[gAtTeamC]) &&
+  mustHold "2.replay" (replayOk #[gBackExtra])
 
-  -- 2b. Cease-first `Core.expireWhileSourceEffects` `.commandEmblem` ordering & `skipLogIds`,
-  --     `pre.name` in `Attachments.ceaseEndingCommandEmblemsWhere`, and emblem-chain + exile-path `coDepartingIds`:
-  let eqDef2 : CardDef := { name := "P45i2 Eq", types := #[.artifact], subtypes := #[.equipment] }
-  let embDef2 : CardDef := { name := "P45i2 RawEmblem", types := #[] }
+#guard
   let maskedEmbDef2 : CardDef := { name := "P45i2 MaskedEmblem", types := #[] }
   let gCeaseFirst0 :=
     insertObject (addPermanent (addPermanent g4 eqDef2 p0 p0) bear p1 p1) embDef2 p0 .command (some p0)
@@ -534,7 +560,6 @@ section Phase45Item2EventAlignment
     match ev.change with
     | .rules (.continuousEffect (.expired _ (some (.layered _ (.control _) _)))) => true
     | _ => false
-
   let gPreName0 := insertObject g4 embDef2 p0 .command (some p0)
   let pnEmb := (gPreName0.objects.filter (·.zone == .command))[0]!
   let gPreName1 :=
@@ -545,7 +570,6 @@ section Phase45Item2EventAlignment
   let prePnLog := gPreName1.log.size
   let gPreNameAfter := gPreName1.clearEOT
   let pnLogs := gPreNameAfter.log.extract prePnLog gPreNameAfter.log.size
-
   -- Emblem-chain + exile-path `coDepartingIds`: `srcB` -> `.commandEmblem embChain` -> `.whileInZone embChain .command` on `coEqC`:
   let gP3Gone2 := mustApply g4 p3 .concede
   let anchorBDef : CardDef := { name := "P45i2 SrcHost", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2) }
@@ -570,7 +594,6 @@ section Phase45Item2EventAlignment
   let preChainLog := gChain1.log.size
   let gChainAfter := gChain1.clearEOT
   let chainLogs := gChainAfter.log.extract preChainLog gChainAfter.log.size
-
   let item2bOk :=
     mustHold "2b_i"
       (match cfEmbCeasedPos?, cfCtrlExpPos? with | some cIdx, some eIdx => cIdx < eIdx | _, _ => false) &&
@@ -582,7 +605,12 @@ section Phase45Item2EventAlignment
        (gChainAfter.followMovedToZone? coEqC.id (· == .exile)).isSome &&
        !chainLogs.any (fun s => s.contains "is no longer a copy") &&
        !chainLogs.any (fun s => s.contains "becomes unattached"))
+  mustHold "2b.ceaseFirstEmblemAndCoDepartingChain" item2bOk &&
+  mustHold "2.replay" (replayOk #[gCeaseFirstAfter]) &&
+  mustHold "2.replay" (replayOk #[gPreNameAfter]) &&
+  mustHold "2.replay" (replayOk #[gChainAfter])
 
+#guard
   -- 2c. Owned-not-controlled `.command` emblem departure + CR 506.4 / CR 701.54a cease-pass reconciliation,
   --     CR 114.3 `"Elspeth emblem"`, and non-expired multi-entry `.playFromExile` permissions:
   let gOwnCmd0 :=
@@ -596,7 +624,6 @@ section Phase45Item2EventAlignment
       (GameEvent.attacked gOwnCmd0.turnNumber p0 (gOwnCmd0.snapshot ringAtkBear) p1)).record
       (GameEvent.ringTempted gOwnCmd0.turnNumber p0 (some ringAtkBear.id) 1 (cause := some testCause)))
   let gOwnCmdAfterP2 := mustApply gOwnCmd1 p2 .concede
-
   -- CR 114.3 `"Elspeth emblem"` (`types == #[]`):
   let gElsSrc := addPermanent g4 eqDef2 p0 p0
   let elspethAbSrc := (gElsSrc.permanentsOf p0).back!
@@ -607,7 +634,6 @@ section Phase45Item2EventAlignment
       })
   let gElsResolved := mustApply (mustApply (mustApply (mustApply gEls0 p0 .pass) p1 .pass) p2 .pass) p3 .pass
   let elsEmb? := gElsResolved.objects.find? (fun o => o.zone == .command && o.name == s!"{elspethAbSrc.name} Emblem")
-
   -- Multi-entry `.playFromExile` (`p0` free `.untilNextTurnOf p0` + later `p1` non-free `.untilEndOfTurn`):
   let gMultiPerm0 := insertObject g4 bear p1 .exile
   let sharedExId := (gMultiPerm0.objects.filter (·.zone == .exile))[0]!.id
@@ -628,7 +654,6 @@ section Phase45Item2EventAlignment
   let preNextTurnPermLog := gMultiPermAfterEot.log.size
   let gMultiPermAllExpired := gMultiPermAfterEot.expireUntilTurnCommandEffects p0
   let nextTurnPermLogs := gMultiPermAllExpired.log.extract preNextTurnPermLog gMultiPermAllExpired.log.size
-
   -- Off-zone `(g.findObject? id).isNone` fallback excludes `.expired` permission entries:
   let gOffPerm0 :=
     ((gMultiPerm0.createEffect
@@ -637,7 +662,6 @@ section Phase45Item2EventAlignment
       (.permission (some p0) (.playFromExile sharedExId { player := p0, withoutManaCost := false }) (.untilNextTurnOf p0))
       (cause := some testCause)
   let (gOffPermMoved, _) := gOffPerm0.move sharedExId (.hand p1) none (cause := some testCause)
-
   let item2cOk :=
     (gOwnCmdAfterP2.findObject? ownEmb.id).isNone &&
     gOwnCmdAfterP2.controllerOf (gOwnCmdAfterP2.object! ringAtkBear.id) == some p1 &&
@@ -651,24 +675,53 @@ section Phase45Item2EventAlignment
     nextTurnPermLogs.any (· == s!"{bear.name} can no longer be played from exile") &&
     (gOffPermMoved.playPermissionEntriesOf sharedExId).size == 1 &&
     (gOffPermMoved.playPermissionEntriesOf sharedExId).all (fun (_, _, perm, _) => !perm.withoutManaCost)
-
-  mustHold "2a.seatsExtraAndBackToBack2hg" item2aOk &&
-  mustHold "2b.ceaseFirstEmblemAndCoDepartingChain" item2bOk &&
   mustHold "2c.ownedCommandElspethAndMultiPlayPerm" item2cOk &&
-  mustHold "2.replay"
-    (replayOk #[gAtTeamC, gBackExtra, gCeaseFirstAfter, gPreNameAfter, gChainAfter,
-      gOwnCmdAfterP2, gElsResolved, gMultiPermAllExpired, gOffPermMoved])
+  mustHold "2.replay" (replayOk #[gOwnCmdAfterP2]) &&
+  mustHold "2.replay" (replayOk #[gElsResolved]) &&
+  mustHold "2.replay" (replayOk #[gMultiPermAllExpired]) &&
+  mustHold "2.replay" (replayOk #[gOffPermMoved])
+
+end Part11G2
 
 end Phase45Item2EventAlignment
 
 section Phase45Item3EventAlignment
 
-#guard
-  let p0 : PlayerId := ⟨0⟩
-  let p1 : PlayerId := ⟨1⟩
-  let p2 : PlayerId := ⟨2⟩
-  let g3 := miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })
+namespace Part11G3
 
+private def p0 : PlayerId := ⟨0⟩
+
+private def p1 : PlayerId := ⟨1⟩
+
+private def p2 : PlayerId := ⟨2⟩
+
+private def g3 := miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })
+
+-- `.created` with non-token `bear` (`adjustTokenCardDef`) + `printed := none` `toCardDef` fallback:
+private def _h33 := g3.createOneToken p0 bear (cause := some testCause)
+private def gTokCard0 := _h33.1
+private def tokFromBear := _h33.2
+
+private def synthId : ObjectId := ⟨gTokCard0.nextObjectId + 10⟩
+
+private def synthEo : EventObject := {
+  id := some synthId
+  name := "P45i3 SynthSpirit"
+  owner := p0
+  controller := some p0
+  defaultController := some p0
+  zone := .battlefield
+  token := true
+  types := #[.creature]
+  power := some 3
+  toughness := some 3
+  printed := none
+}
+
+private def gSynthCreated :=
+  gTokCard0.record (GameEvent.created gTokCard0.turnNumber p0 synthEo (cause := testCause))
+
+#guard
   -- 3a. `EngineChange.materializeObject` `isInitial`:
   --     (i) unmaterialized ETB replacement lookahead `ReplacementId.object` (`⟨99999⟩`) does NOT poison later `addPermanent`;
   --     (ii) `.payWard` `.sacrificePermanents` `chosen`, `.surveilMoveLoop` `remainingGy`, and `WorkStep` task frames:
@@ -682,14 +735,12 @@ section Phase45Item3EventAlignment
   let preLookIdx := gLook0.events.size
   let gLook1 := addPermanent gLook0 bear p0 p0
   let freshAfterLookId := (gLook1.permanentsOf p0)[0]!.id
-
   let gWardRef0 := quiet (addPermanent g3 bear p0 p0)
   let wardObj := (gWardRef0.permanentsOf p0)[0]!
   let gWardRef1 :=
     (gWardRef0.changes #[
       .pending (.payWard p0 ⟨1⟩ (CostSpec.sacrificePermanents 2) #[wardObj.id]),
       .pending .none ]).change (.materializeObject wardObj)
-
   let gSurvRef0 := quiet g3
   let survLibId := (gSurvRef0.player p0).library[0]!
   let survLibObj := gSurvRef0.object! survLibId
@@ -698,7 +749,6 @@ section Phase45Item3EventAlignment
       .pushContinuationFrame {},
       .pushTask (.work (.surveilMoveLoop p0 #[survLibId] (some testCause))),
       .popTask ]).change (.materializeObject survLibObj)
-
   let gMaxTs0 := quiet (addPermanent g3 bear p0 p0)
   let tsPerm := (gMaxTs0.permanentsOf p0)[0]!
   let hiTsSnapObj : GameObject := {
@@ -709,13 +759,11 @@ section Phase45Item3EventAlignment
       .pushContinuationFrame {},
       .pushTask (.work (.destroyPermanent ⟨1⟩ (some testCause) (some #[hiTsSnapObj]))),
       .popTask ]).change (.materializeObject tsPerm)
-
   let item3aOk :=
     gLook1.objectZoneAndPhasedOutAt? freshAfterLookId preLookIdx == none &&
     gWardRef1.objectZoneAndPhasedOutAt? wardObj.id 0 == some (.battlefield, false) &&
     gSurvRef1.objectZoneAndPhasedOutAt? survLibId 0 == some (.library p0, false) &&
     gMaxTs1.objectZoneAndPhasedOutAt? tsPerm.id 0 == some (.battlefield, false)
-
   -- 3b. Post-`bound` `eventObjectIsLiveSubject` guards, `EventObject.defaultController` preservation,
   --     and `.created` / `missingObjs` `adjustTokenCardDef` & `toCardDef` parity:
   let (gDeadTok0, deadTok) := g3.createOneToken p0 bear (extraCounters := #[(.plusOnePlusOne, 3)]) (cause := some testCause)
@@ -727,7 +775,6 @@ section Phase45Item3EventAlignment
       (GameEvent.rules gDeadTokGone.turnNumber
         (.triggerQueue (.triggered deadSnapWithCounters p0 default ⟨1⟩))
         testCause)
-
   -- `EventObject.defaultController` preserved across temporary `.control p1`:
   let gDefCtrl0 := addPermanent g3 bear p0 p0
   let dcBear := (gDefCtrl0.permanentsOf p0)[0]!
@@ -738,28 +785,7 @@ section Phase45Item3EventAlignment
   let (gDefCtrlExiled, _) := gDefCtrlStolen.move dcBear.id .exile none (cause := some testCause)
   let gDefCtrlAfterEot := gDefCtrlExiled.clearEOT
   let lkiAfterEotObj := Game.damageSourceObjectFromLki stolenSnap
-
-  -- `.created` with non-token `bear` (`adjustTokenCardDef`) + `printed := none` `toCardDef` fallback:
-  let (gTokCard0, tokFromBear) := g3.createOneToken p0 bear (cause := some testCause)
   let replayedTokCard := Game.replayEvents gTokCard0.events
-  let synthId : ObjectId := ⟨gTokCard0.nextObjectId + 10⟩
-  let synthEo : EventObject := {
-    id := some synthId
-    name := "P45i3 SynthSpirit"
-    owner := p0
-    controller := some p0
-    defaultController := some p0
-    zone := .battlefield
-    token := true
-    types := #[.creature]
-    power := some 3
-    toughness := some 3
-    printed := none
-  }
-  let gSynthCreated :=
-    gTokCard0.record (GameEvent.created gTokCard0.turnNumber p0 synthEo (cause := testCause))
-  let gSynthCeased := gSynthCreated.ceaseToExist synthId (cause := some testCause)
-
   let item3bOk :=
     gDeadTokPostTrig.objectZoneAndPhasedOutAt? deadTok.id deadBoundIdx == none &&
     gDeadTokPostTrig.objectCounterCountAt deadTok.id .plusOnePlusOne deadBoundIdx == 0 &&
@@ -771,7 +797,15 @@ section Phase45Item3EventAlignment
     (replayedTokCard.object! tokFromBear.id).printed.isToken &&
     (gSynthCreated.findObject? synthId).any (fun o =>
       o.name == "P45i3 SynthSpirit" && o.printed.isToken && gSynthCreated.isCreature o)
+  mustHold "3a.isInitialMaterializeLookaheadAndPayloads" item3aOk &&
+  mustHold "3.replay" (replayOk #[gLook1]) &&
+  mustHold "3b.liveSubjectDefaultCtrlAndCreatedToken" item3bOk &&
+  mustHold "3.replay" (replayOk #[gDeadTokPostTrig]) &&
+  mustHold "3.replay" (replayOk #[gDefCtrlAfterEot]) &&
+  mustHold "3.replay" (replayOk #[gTokCard0])
 
+#guard
+  let gSynthCeased := gSynthCreated.ceaseToExist synthId (cause := some testCause)
   -- 3c. Batch-end `Phasing.phaseOutPermanentsLoop` CR 800.4c / CR 702.26b reconciliation,
   --     hoisted general `phaseOutBatchStartIdx` across non-phasing rules events,
   --     and pre-log `.powerUpsForbidden` + inverted `extraTurns` reconstruction:
@@ -790,7 +824,6 @@ section Phase45Item3EventAlignment
   -- Also if `phDepB` is ALREADY phased out and `phAnchorA` leaves `.battlefield`, CR 702.26b keeps `phDepB` phased out!
   let gPhAlreadyB := gPhCo1.phaseOut (gPhCo1.object! phDepB.id) (cause := some testCause)
   let (gPhAfterAnchorExile, _) := gPhAlreadyB.move phAnchorA.id .exile none (cause := some testCause)
-
   -- Hoisted `phaseOutBatchStartIdx` stepping back across an earlier same-batch `.continuousEffect (.expired ..)` event:
   let gBatchIdx0 := addPermanent g3 bear p1 p1
   let biStolen := (gBatchIdx0.permanentsOf p1)[0]!
@@ -805,7 +838,6 @@ section Phase45Item3EventAlignment
       g.phaseOut (g.object! biStolen.id) (cause := some testCause) (reconcile := false)
   let gBatchIdxAfterP1 := gBatchIdxOut.phaseInControlled p1
   let gBatchIdxAfterP0 := gBatchIdxAfterP1.phaseInControlled p0
-
   -- Pre-log `.powerUpsForbidden` solo extra turn + inverted `.extraTurnAdded`:
   let gSoloEx0 := addPermanent gP2Gone3 bear p0 p0
   let soloPhId := (gSoloEx0.permanentsOf p0)[0]!.id
@@ -825,7 +857,6 @@ section Phase45Item3EventAlignment
   let gAfterP0ExtraToP1Reg := gQuietPreExtra.startNextTurnAndBegin
   -- After `p1`'s regular turn ends, `p1 -> p2 (departed!) -> p0` phases in `soloPhId`!
   let gAfterP1RegToP0 := gAfterP0ExtraToP1Reg.startNextTurnAndBegin
-
   let item3cOk :=
     (gPhBothOut.object! phAnchorA.id).status.phasedOut &&
     (gPhBothOut.object! phDepB.id).zone == .battlefield &&
@@ -840,24 +871,47 @@ section Phase45Item3EventAlignment
     (gAfterP0ExtraToP1Reg.object! soloPhId).status.phasedOut &&
     gAfterP1RegToP0.activePlayer == p0 &&
     !(gAfterP1RegToP0.object! soloPhId).status.phasedOut
-
-  mustHold "3a.isInitialMaterializeLookaheadAndPayloads" item3aOk &&
-  mustHold "3b.liveSubjectDefaultCtrlAndCreatedToken" item3bOk &&
   mustHold "3c.batchEndPhasingAndPreLogExtraTurns" item3cOk &&
-  mustHold "3.replay"
-    (replayOk #[gLook1, gDeadTokPostTrig, gDefCtrlAfterEot, gTokCard0, gSynthCeased,
-      gPhBothOut, gPhAfterAnchorExile, gBatchIdxAfterP0, gInP1SoloExtra])
+  mustHold "3.replay" (replayOk #[gPhBothOut]) &&
+  mustHold "3.replay" (replayOk #[gPhAfterAnchorExile]) &&
+  mustHold "3.replay" (replayOk #[gBatchIdxAfterP0]) &&
+  mustHold "3.replay" (replayOk #[gInP1SoloExtra]) &&
+  mustHold "3.replay" (replayOk #[gSynthCeased])
+
+end Part11G3
 
 end Phase45Item3EventAlignment
 
 section Phase45Item4EventAlignment
 
-#guard
-  let p0 : PlayerId := ⟨0⟩
-  let p1 : PlayerId := ⟨1⟩
-  let p2 : PlayerId := ⟨2⟩
-  let g3 := miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })
+namespace Part11G4
 
+private def p0 : PlayerId := ⟨0⟩
+
+private def p1 : PlayerId := ⟨1⟩
+
+private def p2 : PlayerId := ⟨2⟩
+
+private def g3 := miniAfterDraw.change (.addPlayer { id := p2, name := "Liliana" })
+
+private def loneArtDef : CardDef := { name := "P45i4 LoneCog", types := #[.artifact] }
+
+-- 4c. Disjoint combined activation costs (`needsSacrificeOther`, `.crew`, `.sacrificeEquipmentAttachedToSource`)
+--     and stack-resolved `ManaSpendRestriction` parity in `Interpreter`:
+private def sacComboEnchDef : CardDef := {
+  name := "P45i4 DoubleSacEnch"
+  types := #[.enchantment]
+  activatedAbilities := #[
+    { cost := CostSpec.ofItems #[.sacrifice (.exact 1) (.filter (.all #[.otherThan .this, .any #[.hasType .creature, .hasType .artifact]])), .sacrifice (.exact 1) (.filter (.all #[.otherThan .this, .hasType .creature]))]
+      effect := Effect.gainLife 2 }
+  ]
+}
+
+private def gDoubleSacOne := addPermanent (addPermanent g3 sacComboEnchDef p0 p0) bear p0 p0
+
+private def dsEnchObj1 := (gDoubleSacOne.permanentsOf p0).find? (·.name == sacComboEnchDef.name) |>.get!
+
+#guard
   -- 4a. CR 601.2h `Casting.preferredManaTap` tap-cost reservation & CR 302.6 live tap-mana partitioning:
   let dork22Def : CardDef := {
     creature "P45i4 ElfDork" ManaCost.empty #[.elf, .druid] 2 2 with
@@ -889,7 +943,6 @@ section Phase45Item4EventAlignment
     mustApply
       (mustApply (mustApply gPrefProp p0 (.tapForMana prefForestId (.colored .green))) p0 .pay)
       p0 (.choosePermanents #[prefDorkId])
-
   -- Summoning-sick `dork22Def` (`!canTapForPlainMana`) prioritized ahead of live `dork22Def` (`canTapForPlainMana`) for `Crew 2`:
   let gSickPart0 := addSickPermanent (addPermanent (addPermanent g3 crew1ManaVehDef p0 p0) dork22Def p0 p0) dork22Def p0 p0
   let spVehId := (gSickPart0.permanentsOf p0).find? (·.name == crew1ManaVehDef.name) |>.get!.id
@@ -902,7 +955,6 @@ section Phase45Item4EventAlignment
     | .choosePermanents ids => ids == #[sickDork.id]
     | _ => false
   let gSickCrewDone := mustApply gSickCrewProp p0 (.choosePermanents #[sickDork.id])
-
   -- Under-powered (`1/1` for `Crew 2`) and under-sized (`1` artifact for `.tapTwoUntappedArtifacts`) rejected by `Agent.chooseActivate`:
   let tiny11Def : CardDef := creature "P45i4 Tiny11" ManaCost.empty #[.scout] 1 1
   let tapTwoArtDef : CardDef := {
@@ -912,13 +964,11 @@ section Phase45Item4EventAlignment
       { cost := CostSpec.ofItems #[.tapObjects (.exact 2) (.all #[.hasType .artifact, .tapped false, .controlledBy .you])], effect := Effect.gainLife 2 }
     ]
   }
-  let loneArtDef : CardDef := { name := "P45i4 LoneCog", types := #[.artifact] }
   let gUnderCrew := mustApply (mustApply (addPermanent (addPermanent g3 crew1ManaVehDef p0 p0) tiny11Def p0 p0) p0 .pass) p1 .pass
   let gUnderTapTwo := mustApply (mustApply (addPermanent (addPermanent g3 tapTwoArtDef p0 p0) loneArtDef p0 p0) p0 .pass) p1 .pass
   let underRejected :=
     (match Agent.choose gUnderCrew p0 with | some (.activate _ _) => false | _ => true) &&
     (match Agent.choose gUnderTapTwo p0 with | some (.activate _ _) => false | _ => true)
-
   let item4aOk :=
     agentPreservesPilot &&
     gPrefDone.stack.size == 1 &&
@@ -927,7 +977,11 @@ section Phase45Item4EventAlignment
     defaultPicksSickDork &&
     gSickCrewDone.stack.size == 1 &&
     underRejected
+  mustHold "4a.preferredManaTapAndLiveSickPartition" item4aOk &&
+  mustHold "4.replay" (replayOk #[gPrefDone]) &&
+  mustHold "4.replay" (replayOk #[gSickCrewDone])
 
+#guard
   -- 4b. Stack-resolved permanent & stack-copy `Event.castEventBound == 0`,
   --     nested mana `targetProposalCheckpoint?`, and nested-stack `.clearProposalScope` abort cleanup:
   let treasureTokDef4 : CardDef := {
@@ -967,7 +1021,15 @@ section Phase45Item4EventAlignment
       (GameEvent.rules gMorphResolved.turnNumber
         (.stackObject (.copied stackMorphId copySnapEo p0))
         testCause)
+  mustHold "4b.castEventBoundAndNestedCheckpoints" (mustHold "4b_i"
+      (bfMorphObj.id != stackMorphId &&
+       GameEvent.castEventBound gMorphResolved.events stackMorphId < gMorphResolved.events.size &&
+       GameEvent.castEventBound gMorphResolved.events bfMorphObj.id == 0 &&
+       GameEvent.castEventBound gWithStackCopy.events copySnapEo.id.get! == 0)) &&
+  mustHold "4.replay" (replayOk #[gMorphResolved]) &&
+  mustHold "4.replay" (replayOk #[gWithStackCopy])
 
+#guard
   -- Nested mana `targetProposalCheckpoint?` & nested-stack no-rewind abort cleanup + third-party `rewindAbortedProp`:
   let sacSelfAbDef : CardDef := {
     name := "P45i4 SacPod"
@@ -1002,7 +1064,6 @@ section Phase45Item4EventAlignment
     gNestedManaOpen.sourceRemovedByCostSince p0 sacPodId outerCkptEvSize &&
     gNestedManaOpen.sourceStillPayable gNestedManaOpen.proposedSpell.get!
   let gNestedAbortedByP0 := mustApply gNestedManaOpen p0 .concede
-
   -- Third-party `p2` departure while `p0` is at `.chooseAdditionalCost p0` (formerly shadowed `clearProp` arm):
   let altSacSpellDef : CardDef := {
     name := "P45i4 AltCostBolt"
@@ -1019,38 +1080,23 @@ section Phase45Item4EventAlignment
   let gAltProposed := mustApply gAltRew0 p0 (.cast altExId)
   let atChooseAltCost := gAltProposed.pending == .chooseAdditionalCost p0
   let gAltAfterP2 := mustApply gAltProposed p2 .concede
-
-  let item4bOk :=
-    mustHold "4b_i"
-      (bfMorphObj.id != stackMorphId &&
-       GameEvent.castEventBound gMorphResolved.events stackMorphId < gMorphResolved.events.size &&
-       GameEvent.castEventBound gMorphResolved.events bfMorphObj.id == 0 &&
-       GameEvent.castEventBound gWithStackCopy.events copySnapEo.id.get! == 0) &&
-    mustHold "4b_ii"
+  let oneCreatureRejected :=
+    !gDoubleSacOne.canActivate p0 dsEnchObj1 dsEnchObj1.printed.activatedAbilities[0]! (idx? := some 0)
+  mustHold "4b.castEventBoundAndNestedCheckpoints" (mustHold "4b_ii"
       (nestedUsesOuterCkpt &&
        !gNestedAbortedByP0.hasProposalScope &&
-       gNestedAbortedByP0.proposalCheckpoints.isEmpty) &&
-    mustHold "4b_iii"
+       gNestedAbortedByP0.proposalCheckpoints.isEmpty)) &&
+  mustHold "4.replay" (replayOk #[gNestedAbortedByP0]) &&
+  mustHold "4b.castEventBoundAndNestedCheckpoints" (mustHold "4b_iii"
       (atChooseAltCost &&
        gAltAfterP2.proposedSpell.isNone &&
        !gAltAfterP2.hasProposalScope &&
        gAltAfterP2.proposalCheckpoints.isEmpty &&
-       gAltAfterP2.stack.isEmpty)
+       gAltAfterP2.stack.isEmpty)) &&
+  mustHold "4.replay" (replayOk #[gAltAfterP2]) &&
+  mustHold "4c.disjointCombinedCostsAndStackManaRestr" oneCreatureRejected
 
-  -- 4c. Disjoint combined activation costs (`needsSacrificeOther`, `.crew`, `.sacrificeEquipmentAttachedToSource`)
-  --     and stack-resolved `ManaSpendRestriction` parity in `Interpreter`:
-  let sacComboEnchDef : CardDef := {
-    name := "P45i4 DoubleSacEnch"
-    types := #[.enchantment]
-    activatedAbilities := #[
-      { cost := CostSpec.ofItems #[.sacrifice (.exact 1) (.filter (.all #[.otherThan .this, .any #[.hasType .creature, .hasType .artifact]])), .sacrifice (.exact 1) (.filter (.all #[.otherThan .this, .hasType .creature]))]
-        effect := Effect.gainLife 2 }
-    ]
-  }
-  let gDoubleSacOne := addPermanent (addPermanent g3 sacComboEnchDef p0 p0) bear p0 p0
-  let dsEnchObj1 := (gDoubleSacOne.permanentsOf p0).find? (·.name == sacComboEnchDef.name) |>.get!
-  let oneCreatureRejected :=
-    !gDoubleSacOne.canActivate p0 dsEnchObj1 dsEnchObj1.printed.activatedAbilities[0]! (idx? := some 0)
+#guard
   let gDoubleSacTwo := addPermanent gDoubleSacOne hero p0 p0
   let dsEnchId := dsEnchObj1.id
   let dsBearId := (gDoubleSacTwo.permanentsOf p0).find? (·.name == bear.name) |>.get!.id
@@ -1058,7 +1104,6 @@ section Phase45Item4EventAlignment
   let gDsStep1 := mustApply (mustApply gDoubleSacTwo p0 (.activate dsEnchId 0)) p0 .pay
   let gDsStep2 := mustApply gDsStep1 p0 (.choosePermanents #[dsBearId])
   let gDsStep3 := mustApply gDsStep2 p0 (.sacrifice dsHeroId)
-
   -- `.crew 2` + `.tapUntappedCreature` joint satisfiability:
   let crewPlusTapVehDef : CardDef := {
     name := "P45i4 CrewTapSkiff"
@@ -1081,7 +1126,13 @@ section Phase45Item4EventAlignment
     mustApply
       (mustApply (mustApply gCtTwo p0 (.activate ctVehObj1.id 0)) p0 (.choosePermanents #[ctBearId]))
       p0 (.choosePermanents #[ctHeroId])
+  mustHold "4c.disjointCombinedCostsAndStackManaRestr" (gDsStep3.stack.size == 1) &&
+  mustHold "4.replay" (replayOk #[gDsStep3]) &&
+  mustHold "4c.disjointCombinedCostsAndStackManaRestr" onePilotCrewTapRejected &&
+  mustHold "4c.disjointCombinedCostsAndStackManaRestr" (gCtDone.stack.size == 1) &&
+  mustHold "4.replay" (replayOk #[gCtDone])
 
+#guard
   -- `sacrificeEquipmentAttachedToSource`: `needsBattlefieldSource` reservation + `laterSacAttachedEquip` disjointness:
   let eqDef4 : CardDef := { name := "P45i4 Blade", types := #[.artifact], subtypes := #[.equipment] }
   let armedArtHeroDef : CardDef := {
@@ -1118,7 +1169,6 @@ section Phase45Item4EventAlignment
     | _ => false
   let gArmedAb1Done :=
     mustApply (mustApply gArmedAb1Step1 p0 (.choosePermanents #[spareId])) p0 (.choosePermanents #[bladeObj0.id])
-
   -- `Agent.choose` (`chooseActivate`) allows a lone 2/2 to satisfy both `.crew` and `sacrificeAnotherCreature`
   -- (CR 601.2h), while still rejecting non-disjoint `.crew` + `tapAnUntappedCreatureYouControl` on a lone 2/2:
   let crewSacVehDef : CardDef := {
@@ -1154,7 +1204,6 @@ section Phase45Item4EventAlignment
     (match Agent.choose gCrewSacOne p0 with | some (.activate id idx) => id == crewSacVehId && idx == 0 | _ => false) &&
     (match Agent.choose gCrewTapOne p0 with | some (.activate _ _) => false | _ => true) &&
     (match Agent.choose gCrewTapTwo p0 with | some (.activate id idx) => id == crewTapVehId && idx == 0 | _ => false)
-
   -- Stack-resolved `.addAnyColorSpendOnlyArtifactSpell` & `.addTwoAnyColorEquipment`:
   let anchor4 := (addPermanent g3 loneArtDef p0 p0).permanentsOf p0 |>.back!
   let (gArtMana0, _) :=
@@ -1167,30 +1216,22 @@ section Phase45Item4EventAlignment
       (abilityEffect := some { Effect.addTwoAnyColorEquipment with })
   let gEqManaRes := mustApply (mustApply (mustApply (mustApply gEqMana0 p0 .pass) p1 .pass) p2 .pass) p0 (.chooseMode 0)
   let eqPool := (gEqManaRes.player p0).manaPool
+  mustHold "4c.disjointCombinedCostsAndStackManaRestr" agentCrewSacDisjointOk &&
+  mustHold "4c.disjointCombinedCostsAndStackManaRestr" armedReservedAtMana &&
+  mustHold "4c.disjointCombinedCostsAndStackManaRestr" armedNoSpareRejected &&
+  mustHold "4c.disjointCombinedCostsAndStackManaRestr" defaultPicksSpare &&
+  mustHold "4c.disjointCombinedCostsAndStackManaRestr" (gArmedAb1Done.stack.size == 1) &&
+  mustHold "4.replay" (replayOk #[gArmedAb1Done]) &&
+  mustHold "4c.disjointCombinedCostsAndStackManaRestr" (artPool.restrictedEntries == #[(.colored .white, .artifactSpell)]) &&
+  mustHold "4c.disjointCombinedCostsAndStackManaRestr" (artPool.canPay (ManaCost.ofGeneric 1) (spend := { spell := true, types := #[.artifact] })) &&
+  mustHold "4c.disjointCombinedCostsAndStackManaRestr" (!artPool.canPay (ManaCost.ofGeneric 1) (spend := { spell := true, types := #[.creature] })) &&
+  mustHold "4.replay" (replayOk #[gArtManaRes]) &&
+  mustHold "4c.disjointCombinedCostsAndStackManaRestr" (eqPool.restrictedEntries == #[(.colored .white, .equipmentOrEquip), (.colored .white, .equipmentOrEquip)]) &&
+  mustHold "4c.disjointCombinedCostsAndStackManaRestr" (eqPool.canPay (ManaCost.ofGeneric 2) (spend := { equip := true })) &&
+  mustHold "4c.disjointCombinedCostsAndStackManaRestr" (!eqPool.canPay (ManaCost.ofGeneric 2) (spend := { spell := true, types := #[.artifact] })) &&
+  mustHold "4.replay" (replayOk #[gEqManaRes])
 
-  let item4cOk :=
-    oneCreatureRejected &&
-    gDsStep3.stack.size == 1 &&
-    onePilotCrewTapRejected &&
-    gCtDone.stack.size == 1 &&
-    agentCrewSacDisjointOk &&
-    armedReservedAtMana &&
-    armedNoSpareRejected &&
-    defaultPicksSpare &&
-    gArmedAb1Done.stack.size == 1 &&
-    artPool.restrictedEntries == #[(.colored .white, .artifactSpell)] &&
-    artPool.canPay (ManaCost.ofGeneric 1) (spend := { spell := true, types := #[.artifact] }) &&
-    !artPool.canPay (ManaCost.ofGeneric 1) (spend := { spell := true, types := #[.creature] }) &&
-    eqPool.restrictedEntries == #[(.colored .white, .equipmentOrEquip), (.colored .white, .equipmentOrEquip)] &&
-    eqPool.canPay (ManaCost.ofGeneric 2) (spend := { equip := true }) &&
-    !eqPool.canPay (ManaCost.ofGeneric 2) (spend := { spell := true, types := #[.artifact] })
-
-  mustHold "4a.preferredManaTapAndLiveSickPartition" item4aOk &&
-  mustHold "4b.castEventBoundAndNestedCheckpoints" item4bOk &&
-  mustHold "4c.disjointCombinedCostsAndStackManaRestr" item4cOk &&
-  mustHold "4.replay"
-    (replayOk #[gPrefDone, gSickCrewDone, gMorphResolved, gWithStackCopy,
-      gNestedAbortedByP0, gAltAfterP2, gDsStep3, gCtDone, gArmedAb1Done, gArtManaRes, gEqManaRes])
+end Part11G4
 
 end Phase45Item4EventAlignment
 

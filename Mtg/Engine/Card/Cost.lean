@@ -365,7 +365,6 @@ def solePoisonCounters? (c : CostSpec) : Option Nat :=
 def tapOnly : CostSpec := ofItem .tapSelf
 def discardCard : CostSpec := ofItem (.discard (.exact 1) .hand)
 def discardNonland : CostSpec := ofItem (.discard (.exact 1) (.matching (.not (.hasType .land))))
-def discardLegendaryCard : CostSpec := ofItem (.discard (.exact 1) (.matching (.hasSupertype .legendary)))
 def discardLegendarySameName : CostSpec :=
   ofItem (.discard (.exact 1) (.matching (.all #[
     .hasSupertype .legendary,
@@ -380,8 +379,6 @@ def sacrificeAnotherSubtype (sub : CardSubtype) : CostSpec :=
   ofItem (.sacrifice (.exact 1) (.filter (.all #[.otherThan .this, .hasSubtype (.literal sub)])))
 def sacrificeArtifact : CostSpec :=
   ofItem (.sacrifice (.exact 1) (.filter (.hasType .artifact)))
-def sacrificeAnotherArtifact : CostSpec :=
-  ofItem (.sacrifice (.exact 1) (.filter (.all #[.otherThan .this, .hasType .artifact])))
 def sacrificeLegendaryArtifactSpec : CostSpec :=
   ofItem (.sacrifice (.exact 1) (.filter (.all #[.hasSupertype .legendary, .hasType .artifact])))
 def sacrificeLegendaryArtifactOrCreature : CostSpec :=

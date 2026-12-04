@@ -68,13 +68,6 @@ abbrev detachDefense := Parser.detachDefense
 abbrev detachHandLife := Parser.detachHandLife
 abbrev parseLoyaltyAbilityLine := Parser.parseLoyaltyAbilityLine
 
-/-- Parse a CR 702 keyword line (including `Equip` and `Cycling`) via
-`Parser.parseKeywordLine`, stripping leading `{CHAOS}` and CR 207.2c ability
-words while retaining cumulative multiplicity (CR 702.83b / 702.85 / 702.108b). -/
-def keywordLineAbilities (_cardName line : String) : Option (Array KeywordAbility) :=
-  let cleaned := stripAbilityWords (stripChaosSymbol line)
-  Parser.parseKeywordLine cleaned
-
 /-! ### Full Compositional Card Parsing -/
 
 /-- Parse the full printed text of one card exclusively through Stages 1–5.

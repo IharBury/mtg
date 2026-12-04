@@ -1,4 +1,5 @@
 import Mtg.Engine.Game.Layers.History
+import Mtg.Engine.Game.State.Queries
 
 /-!
 # CR 613 Layers 1–3, Play Permissions & Effect Queries (`Game.Layers.Layer13`)
