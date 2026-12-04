@@ -31,12 +31,6 @@ namespace CardDef
 #guard CardDef.isKeywordRestatement #[Keyword.hexproof] "Hexproof"
 #guard toString Keyword.indestructible == "indestructible"
 #guard CardDef.isKeywordRestatement #[Keyword.indestructible] "Indestructible"
-#guard CardDef.isAdventureDelimiter "//ADV//"
-#guard CardDef.isAdventureDelimiter "//ADV// Spew Flame {4}{R}"
-#guard !CardDef.isAdventureDelimiter "Spew Flame {4}{R}"
-#guard CardDef.stripAdventureDelimiter "//ADV//" == none
-#guard CardDef.stripAdventureDelimiter "//ADV// Spew Flame {4}{R}" ==
-  some "Spew Flame {4}{R}"
 #guard (Effect.dealDamage 3).targetSpec == .anyTarget
 #guard (Effect.dealDamage 3).body == Instruction.dealDamageFixed (.targetSlot 0) 3
 #guard (Effect.dealDamage 3).toNotation == "this permanent deals 3 damage to any target"

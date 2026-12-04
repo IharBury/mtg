@@ -1,6 +1,5 @@
 import Mtg.Engine.Card.Primitives
 import Mtg.Engine.Card.TextChangeDerive
-import Mtg.Engine.Card.Text
 
 /-!
 # Runtime Mana Types and Spending Restrictions (Layer 0 — CR 106, 605)
@@ -163,28 +162,6 @@ inductive SpellRiderSpec where
   /-- "that creature enters with `n` additional +1/+1 counter(s) on it" (CR 106.6 / 614.1c). -/
   | entersWithPlusOneCounters (n : Nat := 1)
 deriving DecidableEq, Repr, Inhabited, BEq
-
-namespace SpellRiderSpec
-
-/-- Trailing clause appended inside a `Spend this mana only to cast ...` sentence. -/
-def toClause : SpellRiderSpec → String
-  | .cantBeCountered => ", and that spell can't be countered"
-  | .gainsHaste => ", and that creature gains haste"
-  | .entersWithPlusOneCounters 1 =>
-    ", and that creature enters with an additional +1/+1 counter on it"
-  | .entersWithPlusOneCounters n =>
-    s!", and that creature enters with {n} additional +1/+1 counters on it"
-
-/-- Standalone sentence for an unrestricted mana rider (CR 106.6). -/
-def toStandaloneSentence : SpellRiderSpec → String
-  | .cantBeCountered => "If that mana is spent on a spell, that spell can't be countered."
-  | .gainsHaste => "If that mana is spent on a creature spell, it gains haste."
-  | .entersWithPlusOneCounters 1 =>
-    "If that mana is spent to cast a creature spell, that creature enters with an additional +1/+1 counter on it."
-  | .entersWithPlusOneCounters n =>
-    s!"If that mana is spent to cast a creature spell, that creature enters with {n} additional +1/+1 counters on it."
-
-end SpellRiderSpec
 
 /-- Boolean predicate over an object's types, supertypes, and subtypes for
 compositional mana spending restrictions (CR 106.6). -/
@@ -435,39 +412,6 @@ def note : Option ManaSpendRestriction → String
   | none => ""
   | some r => s!" ({r.label})"
 
-/-- Canonical Oracle sentence for `r` (round-trips with `parseOracle?`, CR 106.6). -/
-def toOracleSentence (r : ManaSpendRestriction) : String :=
-  let riderText (rs : Array SpellRiderSpec) : String :=
-    String.join (rs.toList.map SpellRiderSpec.toClause)
-  match r with
-  | .onlyForSpells .isCommander rs =>
-    s!"Spend this mana only to cast your commander{riderText rs}."
-  | .onlyForSpells pred rs =>
-    let objPhrase :=
-      match pred with
-      | .or _ (.or _ _) => s!"{pred.label} spells"
-      | .hasSubtype _ =>
-        if rs.isEmpty then s!"{pred.label} spells"
-        else s!"{indefinite pred.label} {pred.label} spell"
-      | _ =>
-        s!"{indefinite pred.label} {pred.label} spell"
-    s!"Spend this mana only to cast {objPhrase}{riderText rs}."
-  | .onlyForAbilities pred =>
-    s!"Spend this mana only to activate {pred.label}."
-  | .onlyForSpellsOrAbilities sp ab rs =>
-    let abClause :=
-      match ab with
-      | .equip => "or activate equip abilities"
-      | .sourceMatches ap => s!"and activate abilities of {ap.label} sources"
-    s!"Spend this mana only to cast {sp.label} spells {abClause}{riderText rs}."
-  | .cantSpendOnSpells (.not (.hasType .artifact)) =>
-    "This mana can't be spent to cast a nonartifact spell."
-  | .cantSpendOnSpells pred =>
-    s!"This mana can't be spent to cast {indefinite pred.label} {pred.label} spell."
-  | .notFromZone .hand =>
-    "This mana can't be spent to cast spells from your hand."
-  | .notFromZone z =>
-    s!"This mana can't be spent to cast spells from your {z}."
 end ManaSpendRestriction
 
 end Mtg.Engine

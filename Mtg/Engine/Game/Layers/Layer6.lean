@@ -1,0 +1,678 @@
+import Mtg.Engine.Game.Layers.Layer6Helpers
+
+/-!
+# CR 613 Layer 6 Core Evaluator (`Layers.Layer6`)
+
+Authoritative single-path Layer 6 evaluator (`evalLayer6Aux`, `evalLayer6Fast`,
+`evalLayer6`) across keywords, static abilities, triggered abilities, ward costs,
+activated abilities, and mana grants.
+-/
+
+namespace Mtg.Engine
+namespace Game
+
+private inductive L6TsSource where
+  | fixed (ts : Nat × Nat)
+  | base
+  | counter (k : CounterKind)
+  | attachBase (att : GameObject)
+  | peerBase (src : GameObject)
+  | objEntry (emb : GameObject)
+  | eff (eid : EffectId) (pos : Nat)
+  | grantedOnTarget (inner : L6TsSource)
+deriving Inhabited
+
+/-- Authoritative single Layer 6 evaluator across keywords, static abilities,
+triggered abilities, prowess, Iron Fist tap grants, ward costs, graveyard-copied /
+loyalty activated abilities, and mana grants, ordered by CR 613.7 / 613.7a / 613.7e
+timestamps and CR 613.8 dependencies. Guarded by `g.layerSummary` and a single pass
+over `g.battlefield` + `g.zoneObjects .command`. -/
+def evalLayer6Aux (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode) :
+    Nat → GameObject → Layer6State
+  | peerFuel, o =>
+    if o.isLkiSnapshot then
+      let ts := if needStaticsTs then g.objectEntryTimestamp o else (0, 0)
+      let retains := (o.lkiLayer6.map (·.retainsPrintedAbilities)).getD (!isFaceDownMasked o)
+      let acts :=
+        match o.lkiLayer6 with
+        | some l6 => l6.activatedAbilities
+        | none => if isFaceDownMasked o then #[] else o.printed.allActivatedAbilities
+      { retainsBase := retains
+        kw := if mode == .statics then #[] else resolveProtectionKeywords o o.printed.keywords (dropUnchosen := false)
+        staticsWithTs := if mode == .keywords then #[] else o.printed.staticAbilities.map (·, ts)
+        triggers := if mode != .full then #[] else o.printed.triggeredAbilities
+        activated :=
+          if mode == .full then acts
+          else if mode == .keywords then acts.filter (·.isEquip)
+          else #[]
+        wards := if mode == .statics then #[] else (o.lkiLayer6.map (·.wardCosts)).getD #[]
+        prowessCount := if mode != .full then 0 else (o.lkiLayer6.map (·.prowessCount)).getD 0
+        ironFistCount := if mode != .full then 0 else (o.lkiLayer6.map (·.ironFistTapGrants)).getD 0
+        manaGrants := #[]
+        lanternGrant := false
+        colorlessGrant := false }
+    else
+    let ls := g.layerSummary
+    let hasCopy := ls.hasCopy
+    let bf := g.battlefield
+    let cmds := g.zoneObjects .command
+    let isStackAb := isStackAbilityObj o
+    let isFull : Bool := mode == .full
+    let isKwMode : Bool := mode == .keywords
+    -- Single pass over battlefield + command zone to collect attachments, emblems,
+    -- basic-land-set presence, Layer-6 static grant/strip presence, and kw-dependent L6 statics.
+    let (attachedHostIds, hasBoardBasicLandSet, hasBoardStaticGrant, hasPeerStaticOrStrip,
+         hasBoardStripOrGrant, hasBoardKwDepL6, hasBoardAnyL6, hasBoardKwL6, oAttachments, emblems) := Id.run do
+      if isStackAb then
+        return (#[], false, false, false, false, false, false, false, #[], #[])
+      let mut hostIds : Array ObjectId := #[]
+      let mut boardBasic := ls.hasBasicLandSet
+      let mut boardGrant := false
+      let mut peerGrantOrStrip := false
+      let mut boardStripOrGrant := false
+      let mut boardKwDep := ls.hasCwAbilities
+      let mut boardAnyL6 := false
+      let mut boardKwL6 := false
+      let mut oAtts : Array GameObject := #[]
+      let mut embs : Array GameObject := #[]
+      let checkBasic := !boardBasic
+      let checkKwDep := mode == .statics && !boardKwDep
+      if checkKwDep && ls.hasGrantedStaticAbilities then
+        for (_, s) in g.activeEffects do
+          match s with
+          | .layered _ (.abilities add _) d =>
+            if !boardKwDep && g.durationActive d && add.staticAbilities.any (isKwDepL6Static 3) then
+              boardKwDep := true
+          | _ => pure ()
+      for src in bf do
+        if let some hid := src.attachedTo then
+          if !hostIds.contains hid then hostIds := hostIds.push hid
+          if o.isOnBattlefield && hid == o.id && src.id != o.id then
+            oAtts := oAtts.push src
+        if !src.status.faceDown then
+          let srcBc := if hasCopy then g.baseCard src else src.printed
+          if !srcBc.staticAbilities.isEmpty then
+            for ab in srcBc.staticAbilities do
+              if let .continuous .. := ab then
+                if checkBasic && !boardBasic && staticIsBasicLandSet 3 ab then
+                  boardBasic := true
+                if !boardAnyL6 && staticAffectsAnyL6 ab then
+                  boardAnyL6 := true
+                if !boardKwL6 && staticAffectsKeywordsL6 ab then
+                  boardKwL6 := true
+                if !boardGrant && staticTransitivelyGrants staticAffectsAnyL6 3 ab then
+                  boardGrant := true
+                if !boardStripOrGrant && staticGrantsOrStripsStatic ab then
+                  boardStripOrGrant := true
+                if !peerGrantOrStrip &&
+                    ((!isAttachedHostStatic ab && staticGrantsOrStripsStatic ab) ||
+                      staticTransitivelyGrants staticGrantsOrStripsStatic 3 ab) then
+                  peerGrantOrStrip := true
+                if checkKwDep && !boardKwDep && isKwDepL6Static 3 ab then
+                  boardKwDep := true
+      for emb in cmds do
+        if !emb.printed.staticAbilities.isEmpty &&
+            (if hasCopy then g.baseCard emb else emb.printed).types.isEmpty then
+          embs := embs.push emb
+          for ab in emb.printed.staticAbilities do
+            if let .continuous .. := ab then
+              if checkBasic && !boardBasic && staticIsBasicLandSet 3 ab then
+                boardBasic := true
+              if !boardAnyL6 && staticAffectsAnyL6 ab then
+                boardAnyL6 := true
+              if !boardKwL6 && staticAffectsKeywordsL6 ab then
+                boardKwL6 := true
+              if !boardGrant && staticTransitivelyGrants staticAffectsAnyL6 3 ab then
+                boardGrant := true
+              if !boardStripOrGrant && staticGrantsOrStripsStatic ab then
+                boardStripOrGrant := true
+              if !peerGrantOrStrip &&
+                  (staticGrantsOrStripsStatic ab ||
+                    staticTransitivelyGrants staticGrantsOrStripsStatic 3 ab) then
+                peerGrantOrStrip := true
+              if checkKwDep && !boardKwDep && isKwDepL6Static 3 ab then
+                boardKwDep := true
+      return (hostIds, boardBasic, boardGrant, peerGrantOrStrip, boardStripOrGrant,
+        boardKwDep, boardAnyL6, boardKwL6, oAtts, embs)
+    let hasBasicLandSet := o.isOnBattlefield && hasBoardBasicLandSet
+    let trackKw : Bool := mode != .statics || hasBoardKwDepL6
+    let srcRelPred : StaticAbility → Bool :=
+      if isFull then staticAffectsAnyL6
+      else if trackKw then staticAffectsKeywordsL6
+      else staticGrantsOrStripsStatic
+    let effGrantsRelStatic : Bool :=
+      ls.hasGrantedStaticAbilities && g.activeEffects.any fun (_, s) =>
+        match s with
+        | .layered _ (.abilities add _) d =>
+          !add.staticAbilities.isEmpty && g.durationActive d &&
+            add.staticAbilities.any (fun ab => srcRelPred ab || staticTransitivelyGrants srcRelPred 3 ab)
+        | _ => false
+    let hasStaticEff := ls.hasAbilityRemovalAll || effGrantsRelStatic
+    let hasAnyStaticGrant := effGrantsRelStatic || hasBoardStaticGrant
+    let hasBoardRelL6 : Bool :=
+      if isFull then hasBoardAnyL6
+      else if trackKw then hasBoardKwL6
+      else hasBoardStripOrGrant
+    let pushUniqMana (acc xs : Array ManaType) : Array ManaType :=
+      xs.foldl (fun a t => if a.contains t then a else a.push t) acc
+    let peerL6Of (x : GameObject) : Layer6State :=
+      match peerFuel with
+      | fuel' + 1 => evalLayer6Aux g false .keywords fuel' x
+      | 0 =>
+        let stripped := x.isOnBattlefield && hasBoardBasicLandSet &&
+          (g.evalLayer4Full x (some ls)).strippedRulesTextByBasicLandSet
+        if isFaceDownMasked x || stripped then
+          let ckws := keywordCounterAbilities x
+          { kw := ckws, wards := KeywordAbility.wardCosts ckws }
+        else
+          let kws := g.baseKeywordsWithCounters x
+          { retainsBase := true
+            kw := kws
+            wards := KeywordAbility.wardCosts kws
+            activated := (g.baseCard x).allActivatedAbilities.filter (·.isEquip) }
+    let peerKwOf (x : GameObject) : Array KeywordAbility :=
+      if x.isLkiSnapshot then resolveProtectionKeywords x x.printed.keywords (dropUnchosen := false)
+      else match peerFuel with
+        | fuel' + 1 => (evalLayer6Aux g false .keywords fuel' x).kw
+        | 0 => (peerL6Of x).kw
+    let peerHasKwExtra (x : GameObject) (kw : KeywordTag) : Bool :=
+      match kw with
+      | .param .ward | .param .equip =>
+        if x.isLkiSnapshot then staticLkiHasKeyword x kw
+        else g.layer6StateHasExtraKeyword x (peerL6Of x) kw
+      | _ => false
+    let peerStaticsWithTs (x : GameObject) : Array (StaticAbility × (Nat × Nat)) :=
+      match peerFuel with
+      | fuel' + 1 => (evalLayer6Aux g true .statics fuel' x).staticsWithTs
+      | 0 =>
+        let xStripped := x.isOnBattlefield && hasBoardBasicLandSet &&
+          (g.evalLayer4Full x (some ls)).strippedRulesTextByBasicLandSet
+        if isFaceDownMasked x || xStripped then #[]
+        else
+          let (xBc, xTs) := g.baseCardWithTs x
+          if xBc.staticAbilities.isEmpty then #[]
+          else
+            let xTcs := g.evalLayer3 x
+            let sas := if xTcs.isEmpty then xBc.staticAbilities
+              else xBc.staticAbilities.map (TextChange.applyStaticAbility xTcs)
+            sas.map (·, xTs)
+    let grantedColorlessTwoAct : ActivatedAbility :=
+      ActivatedAbility.manaAbility (.fixed #[.colorless, .colorless])
+    let (bc, initBaseTs) :=
+      if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))
+    let oTcs := g.evalLayer3 o
+    let ctrl? := g.controllerOf o
+    let oCtrl := ctrl?.getD o.owner
+    let needL4 := hasBasicLandSet || (isFull && o.isOnBattlefield) || ls.hasAbilities
+    let l4 : Layer4Result :=
+      if !needL4 then { types := #[], subtypes := #[], supertypes := #[] }
+      else if o.isOnBattlefield then g.evalLayer4Full o (some ls)
+      else
+        let (ts, subs, sups) := g.evalLayer4 o
+        { types := ts, subtypes := subs, supertypes := sups }
+    let oIsCreature := o.isOnBattlefield && l4.types.contains .creature
+    let oIsLand := isFull && o.isOnBattlefield && l4.types.contains .land
+    let strippedByL4 := hasBasicLandSet && l4.strippedRulesTextByBasicLandSet
+    -- CR 305.6: A land on the battlefield with a basic land type has the intrinsic
+    -- mana ability `{T}: Add {color}` for each of its basic land types.
+    let intrinsicLandMana : Array ActivatedAbility :=
+      if oIsLand then
+        l4.subtypes.filterMap fun sub =>
+          sub.basicLandManaColor?.map ActivatedAbility.intrinsicBasicLandMana
+      else #[]
+    let mappedOwnStatics : Array StaticAbility :=
+      if isFaceDownMasked o || strippedByL4 || bc.staticAbilities.isEmpty then #[]
+      else if oTcs.isEmpty then bc.staticAbilities
+      else bc.staticAbilities.map (TextChange.applyStaticAbility oTcs)
+    let ownSelfDeltas : Array Layer6Delta :=
+      if !o.isOnBattlefield || mappedOwnStatics.isEmpty then #[]
+      else
+        mappedOwnStatics.filterMap fun ab =>
+          if srcRelPred ab then
+            g.extractContinuousL6 o oCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra)
+          else none
+    let initState : Layer6State :=
+      if isFaceDownMasked o || strippedByL4 then
+        { retainsLandMana := isFull && !intrinsicLandMana.isEmpty }
+      else if mode == .statics && !trackKw then
+        { retainsBase := true
+          staticsWithTs :=
+            if mappedOwnStatics.isEmpty then #[] else mappedOwnStatics.map (·, initBaseTs) }
+      else
+        let printedKw : Array KeywordAbility :=
+          let rawKw :=
+            if oTcs.isEmpty then bc.keywords
+            else HasTextChange.applyTextChanges oTcs bc.keywords
+          resolveProtectionKeywords o rawKw (dropUnchosen := false)
+        { retainsBase := true
+          retainsLandMana := isFull && !intrinsicLandMana.isEmpty
+          kw := printedKw
+          staticsWithTs :=
+            if isKwMode || mappedOwnStatics.isEmpty then #[]
+            else mappedOwnStatics.map (·, initBaseTs) }
+    let scopeMatchesL6 (cur : Layer6State) (sc : ObjectScope) : Bool :=
+      match sc with
+      | .objects ids => ids.contains o.id
+      | .creaturesControlledBy p => oIsCreature && g.controlledBy o p
+      | .creaturesWithout kw =>
+        oIsCreature && kw.any (fun k => !cur.kw.contains k)
+      | .permanentsOfSubtype p s => o.isOnBattlefield && g.controlledBy o p && l4.subtypes.contains s
+    let entryApplies (cur : Layer6State) (e : Layer6UnifiedEntry) : Bool :=
+      (!e.requiresRetainsBase || cur.retainsBase) &&
+      (match e.requiresGrantedIdx? with
+       | some gi => cur.activeGrantedIdx.contains gi
+       | none => true) &&
+      (match e.kwDepCheck? with | some f => f cur | none => true) &&
+      scopeMatchesL6 cur e.scope
+    let applyStep (cur : Layer6State) (e : Layer6UnifiedEntry) : Layer6State :=
+      let base : Layer6State :=
+        match e.rem with
+        | .none => cur
+        | .loseIndestructible =>
+          if o.isOnBattlefield && trackKw then
+            { cur with kw := cur.kw.filter (· != Keyword.indestructible) }
+          else cur
+        | .loseKeywords ks =>
+          if trackKw then
+            let kwMatchesRemoved (removed k : KeywordAbility) : Bool :=
+              match removed, k with
+              | .hexproof none, .hexproof _ => true
+              | .ward c1, .ward c2 => c1.items.isEmpty || c1 == c2
+              | a, b => a == b
+            { cur with kw := cur.kw.filter (fun k => !ks.any (fun r => kwMatchesRemoved r k)) }
+          else cur
+        | .all => {}
+      let nextGranted :=
+        if e.setsGrantedIdx then base.activeGrantedIdx.push e.idx else base.activeGrantedIdx
+      if isKwMode then
+        { retainsBase := base.retainsBase
+          activeGrantedIdx := nextGranted
+          kw := KeywordAbility.merge base.kw e.addKw
+          activated := base.activated ++ e.addActivated }
+      else if mode == .statics then
+        { retainsBase := base.retainsBase
+          activeGrantedIdx := nextGranted
+          kw := if trackKw then KeywordAbility.merge base.kw e.addKw else base.kw
+          staticsWithTs := base.staticsWithTs ++ e.addStatics
+          activated := if trackKw then base.activated ++ e.addActivated else base.activated }
+      else
+        { retainsBase := base.retainsBase
+          retainsLandMana := base.retainsLandMana
+          activeGrantedIdx := nextGranted
+          kw := KeywordAbility.merge base.kw e.addKw
+          staticsWithTs := base.staticsWithTs ++ e.addStatics
+          triggers := base.triggers ++ e.addTriggers
+          activated := base.activated ++ e.addActivated
+          ironFistCount := base.ironFistCount + e.addIronFist
+          manaGrants := pushUniqMana base.manaGrants e.addMana
+          lanternGrant := base.lanternGrant || e.addLantern
+          colorlessGrant := base.colorlessGrant || e.addColorlessGrant }
+    let rec pushDeltaAux : Nat → Array (L6TsSource × Layer6UnifiedEntry) →
+        L6TsSource → Layer6Delta → ObjectScope → Bool → Option Nat →
+        Array (L6TsSource × Layer6UnifiedEntry)
+      | depth, pending, tsSrc, d, sc, requiresRetainsBase, requiresGrantedIdx? =>
+        let grantedDeltas : Array Layer6Delta :=
+          match depth with
+          | 0 => #[]
+          | _ + 1 =>
+            if !o.isOnBattlefield || d.addStatics.isEmpty then #[]
+            else
+              d.addStatics.filterMap fun ab =>
+                if srcRelPred ab then
+                  g.extractContinuousL6 o oCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra)
+                else none
+        let hasSelf := !grantedDeltas.isEmpty
+        let hasDirect :=
+          d.rem != .none || !d.addKw.isEmpty || (!isKwMode && !d.addStatics.isEmpty) ||
+            !d.addTriggers.isEmpty || !d.addActivated.isEmpty || !d.addMana.isEmpty || d.addLantern
+        if !hasDirect && !hasSelf then pending
+        else
+          let gi := pending.size
+          let pending := pending.push (tsSrc, {
+            idx := gi
+            scope := sc
+            kwDepCheck? := d.kwDepCheck?
+            requiresRetainsBase := requiresRetainsBase
+            requiresGrantedIdx? := requiresGrantedIdx?
+            setsGrantedIdx := hasSelf
+            rem := d.rem
+            addKw := d.addKw
+            addStaticsRaw := if !isKwMode && needStaticsTs then d.addStatics else #[]
+            addStatics :=
+              if isKwMode || needStaticsTs || d.addStatics.isEmpty then #[]
+              else d.addStatics.map (·, (0, 0))
+            addTriggers := d.addTriggers
+            addActivated := d.addActivated
+            addMana := d.addMana
+            addLantern := d.addLantern
+          })
+          match depth with
+          | 0 => pending
+          | depth' + 1 =>
+            if hasSelf then
+              grantedDeltas.foldl (fun p dl =>
+                pushDeltaAux depth' p (.grantedOnTarget tsSrc) dl (.objects #[o.id]) false (some gi)) pending
+            else pending
+    let pushDelta (pending : Array (L6TsSource × Layer6UnifiedEntry)) (tsSrc : L6TsSource)
+        (d : Layer6Delta) (sc : ObjectScope := .objects #[o.id])
+        (requiresRetainsBase : Bool := false) (requiresGrantedIdx? : Option Nat := none) :
+        Array (L6TsSource × Layer6UnifiedEntry) :=
+      pushDeltaAux 3 pending tsSrc d sc requiresRetainsBase requiresGrantedIdx?
+    Id.run do
+      let mut pending : Array (L6TsSource × Layer6UnifiedEntry) := #[]
+      -- 0. Own printed self statics gated on `retainsBase` in CR 613.7 / 613.8 order.
+      for d in ownSelfDeltas do
+        pending := pushDelta pending .base d (requiresRetainsBase := true)
+      -- 1. All 15 CR 122.1b keyword counters (CR 613.7c), replicating cumulative counters.
+      if trackKw && !o.status.counters.isEmpty then
+        for (k, kw) in CounterKind.keywordCounters do
+          let cnt := o.status.counterCount k
+          if cnt > 0 then
+            let kwArr := if kw.isCumulative then Array.replicate cnt kw else #[kw]
+            pending := pending.push (.counter k, {
+              idx := pending.size
+              scope := .objects #[o.id]
+              addKw := kwArr
+            })
+      if !isStackAb && (hasAnyStaticGrant || hasBoardRelL6) then
+        let globalSimple := !hasStaticEff && !hasBoardBasicLandSet && !hasPeerStaticOrStrip
+        if o.isOnBattlefield then
+          -- 2. Attached Auras and Equipment at CR 613.7a / 613.7e timestamp (`max(attachmentTs, abTs)`).
+          for att in oAttachments do
+            let attBc := if hasCopy then g.baseCard att else att.printed
+            let attSkip :=
+              !hasAnyStaticGrant &&
+                (att.status.faceDown || attBc.staticAbilities.isEmpty ||
+                  !attBc.staticAbilities.any srcRelPred)
+            if !attSkip then
+              let attCtrl := g.controllerOf att |>.getD att.owner
+              let attSimple := globalSimple && !att.status.faceDown && !attachedHostIds.contains att.id
+              if attSimple then
+                let attTcs := g.evalLayer3 att
+                for ab0 in attBc.staticAbilities do
+                  if srcRelPred ab0 then
+                    let ab := if attTcs.isEmpty then ab0 else TextChange.applyStaticAbility attTcs ab0
+                    if let some d := g.extractContinuousL6 att attCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) then
+                      pending := pushDelta pending (.attachBase att) d
+              else
+                let attStatics := peerStaticsWithTs att
+                if !attStatics.isEmpty then
+                  let attAttachTs := g.attachmentTimestamp att o.id
+                  for (ab, abTs) in attStatics do
+                    if srcRelPred ab then
+                      if let some d := g.extractContinuousL6 att attCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) then
+                        pending := pushDelta pending (.fixed (maxTs attAttachTs abTs)) d
+          -- 3. Peer battlefield permanents and command-zone emblems (CR 114.4 / 613.7a / 613.7d).
+          for src in bf do
+            if src.id != o.id && src.attachedTo != some o.id then
+              let srcBc := if hasCopy then g.baseCard src else src.printed
+              let srcSkip :=
+                !hasAnyStaticGrant &&
+                  (src.status.faceDown || srcBc.staticAbilities.isEmpty ||
+                    !srcBc.staticAbilities.any (fun ab => !isAttachedHostStatic ab && srcRelPred ab))
+              if !srcSkip then
+                let srcCtrl := g.controllerOf src |>.getD src.owner
+                let srcSimple := globalSimple && !src.status.faceDown && !attachedHostIds.contains src.id
+                if srcSimple then
+                  let srcTcs := g.evalLayer3 src
+                  for ab0 in srcBc.staticAbilities do
+                    if !isAttachedHostStatic ab0 && srcRelPred ab0 then
+                      let ab := if srcTcs.isEmpty then ab0 else TextChange.applyStaticAbility srcTcs ab0
+                      if let some d := g.extractContinuousL6 src srcCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) then
+                        pending := pushDelta pending (.peerBase src) d
+                else
+                  let srcStatics := peerStaticsWithTs src
+                  for (ab, abTs) in srcStatics do
+                    if srcRelPred ab then
+                      if let some d := g.extractContinuousL6 src srcCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) then
+                        pending := pushDelta pending (.fixed abTs) d
+          for emb in emblems do
+            if emb.printed.staticAbilities.any srcRelPred then
+              let srcCtrl := g.controllerOf emb |>.getD emb.owner
+              for ab in emb.printed.staticAbilities do
+                if srcRelPred ab then
+                  if let some d := g.extractContinuousL6 emb srcCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) then
+                    pending := pushDelta pending (.objEntry emb) d
+        else
+          -- 3b. Non-battlefield non-stack-ability objects receiving abilities from battlefield
+          -- statics and command-zone emblems, preserving granted timestamps (CR 114.4 / 613.7a).
+          let zk := o.zone.kind
+          for src in bf do
+            let srcBc := if hasCopy then g.baseCard src else src.printed
+            let srcSkip :=
+              !hasAnyStaticGrant &&
+                (src.status.faceDown || srcBc.staticAbilities.isEmpty ||
+                  !srcBc.staticAbilities.any (fun ab => staticMayAffectZone zk ab && srcRelPred ab))
+            if !srcSkip then
+              let srcCtrl := g.controllerOf src |>.getD src.owner
+              let srcSimple := globalSimple && !src.status.faceDown && !attachedHostIds.contains src.id
+              if srcSimple then
+                let srcTcs := g.evalLayer3 src
+                for ab0 in srcBc.staticAbilities do
+                  if staticMayAffectZone zk ab0 && srcRelPred ab0 then
+                    let ab := if srcTcs.isEmpty then ab0 else TextChange.applyStaticAbility srcTcs ab0
+                    if let some d := g.extractContinuousL6 src srcCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) then
+                      pending := pushDelta pending (.peerBase src) d
+              else
+                let srcStatics := peerStaticsWithTs src
+                for (ab, abTs) in srcStatics do
+                  if staticMayAffectZone zk ab && srcRelPred ab then
+                    if let some d := g.extractContinuousL6 src srcCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) then
+                      pending := pushDelta pending (.fixed abTs) d
+          for emb in emblems do
+            if emb.printed.staticAbilities.any (fun ab => staticMayAffectZone zk ab && srcRelPred ab) then
+              let srcCtrl := g.controllerOf emb |>.getD emb.owner
+              for ab in emb.printed.staticAbilities do
+                if staticMayAffectZone zk ab && srcRelPred ab then
+                  if let some d := g.extractContinuousL6 emb srcCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) then
+                    pending := pushDelta pending (.objEntry emb) d
+      -- 4. Active Layer 6 continuous effects and Emrakul colorless mana grants (CR 613.7b).
+      if ls.hasAbilities || (isFull && ls.hasColorlessGrant) then
+        for pos in [0:g.activeEffects.size] do
+          let (eid, s) := g.activeEffects[pos]!
+          match s with
+          | .layered sc (.abilities add rem) d =>
+            if (isFull || trackKw || rem == .all || !add.staticAbilities.isEmpty ||
+                  !add.activatedAbilities.isEmpty) &&
+                g.durationActive d && g.effectPhasingAllows o eid sc d then
+              let grantedStatics := add.staticAbilities
+              let fsKw : Array KeywordAbility :=
+                if trackKw && add.firstStrikeOnYourTurn && ctrl?.any g.isOnActiveTeam then
+                  #[Keyword.firstStrike]
+                else #[]
+              let grantedDeltas : Array Layer6Delta :=
+                if !o.isOnBattlefield || grantedStatics.isEmpty then #[]
+                else
+                  grantedStatics.filterMap fun ab =>
+                    if srcRelPred ab then
+                      g.extractContinuousL6 o oCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra)
+                    else none
+              let splitGrantedDeltas := !grantedDeltas.isEmpty
+              let resolvedAddKw : Array KeywordAbility :=
+                if !trackKw || add.keywords.isEmpty then #[]
+                else if add.keywords.any isSourceBoundProtection then
+                  let durSrcId? : Option ObjectId :=
+                    match d with
+                    | .whileSourceOnBattlefield sid
+                    | .whileTapped sid
+                    | .untilSourceLeaves sid
+                    | .whileSourceHasCounter sid _
+                    | .whileInZone sid _ => some sid
+                    | _ => none
+                  let grantorId? : Option ObjectId :=
+                    ((g.effectCreatedInfo? eid).bind (fun (_, c) => oneShotCauseSourceId? c)).orElse
+                      (fun _ => durSrcId?)
+                  match grantorId?.bind g.damageSourceById? with
+                  | some grantor => resolveProtectionKeywords grantor add.keywords (dropUnchosen := true)
+                  | none => add.keywords.filter (!isSourceBoundProtection ·)
+                else add.keywords
+              let addKw := KeywordAbility.merge resolvedAddKw fsKw
+              let mut grantIdx? : Option Nat := none
+              if !isFull then
+                let addAct := add.activatedAbilities.filter (·.isEquip)
+                let keepStatics := !isKwMode && !grantedStatics.isEmpty
+                if rem != .none || !addKw.isEmpty || keepStatics || !addAct.isEmpty ||
+                    splitGrantedDeltas then
+                  let gi := pending.size
+                  if splitGrantedDeltas then grantIdx? := some gi
+                  pending := pending.push (.eff eid pos, {
+                    idx := gi
+                    scope := sc
+                    setsGrantedIdx := splitGrantedDeltas
+                    rem := rem
+                    addKw := addKw
+                    addStaticsRaw := if keepStatics && needStaticsTs then grantedStatics else #[]
+                    addStatics :=
+                      if !keepStatics || needStaticsTs then #[]
+                      else grantedStatics.map (·, (0, 0))
+                    addActivated := addAct
+                  })
+              else
+                let grantedTrigs := add.triggeredAbilities
+                let addAct := add.activatedAbilities
+                let addManaFromAct : Array ManaType :=
+                  add.activatedAbilities.foldl (fun ms act =>
+                    match act.manaProduction? with
+                    | some mp =>
+                      match mp.spec with
+                      | .oneOf .anyColor (.const 1) => ms ++ anyColorMana
+                      | .oneOf (.explicit ts) (.const 1) => ms ++ ts
+                      | .sequence items =>
+                        let fixedTs := items.filterMap fun (t, v) =>
+                          match v with | .const 1 => some t | _ => none
+                        ms ++ fixedTs
+                      | _ => ms
+                    | none => ms) #[]
+                if rem != .none || !addKw.isEmpty || !grantedStatics.isEmpty ||
+                    !grantedTrigs.isEmpty || !addAct.isEmpty ||
+                    add.ironFistTapGrants > 0 || splitGrantedDeltas then
+                  let gi := pending.size
+                  if splitGrantedDeltas then grantIdx? := some gi
+                  pending := pending.push (.eff eid pos, {
+                    idx := gi
+                    scope := sc
+                    setsGrantedIdx := splitGrantedDeltas
+                    rem := rem
+                    addKw := addKw
+                    addStaticsRaw := if needStaticsTs then grantedStatics else #[]
+                    addStatics :=
+                      if needStaticsTs || grantedStatics.isEmpty then #[]
+                      else grantedStatics.map (·, (0, 0))
+                    addTriggers := grantedTrigs
+                    addActivated := addAct
+                    addIronFist := add.ironFistTapGrants
+                    addMana := addManaFromAct
+                  })
+              if let some gi := grantIdx? then
+                for dl in grantedDeltas do
+                  pending := pushDelta pending (.grantedOnTarget (.eff eid pos)) dl (requiresGrantedIdx? := some gi)
+          | .permission _ (.colorlessGrant landId _) d =>
+            if isFull && o.isOnBattlefield && landId == o.id && g.durationActive d then
+              pending := pending.push (.eff eid pos, {
+                idx := pending.size
+                scope := .objects #[o.id]
+                addActivated := #[grantedColorlessTwoAct]
+                addColorlessGrant := true
+              })
+          | _ => pure ()
+      let finalize (st : Layer6State) : Layer6State :=
+        if mode == .statics && !trackKw then st
+        else if !isFull then
+          let kwEq :=
+            if st.kw.any (fun | .equip .. => true | _ => false) then
+              (KeywordAbility.expandAll st.kw).activatedAbilities.filter (·.isEquip)
+            else #[]
+          { st with
+            activated := if kwEq.isEmpty then st.activated else st.activated ++ kwEq
+            wards := KeywordAbility.wardCosts st.kw }
+        else
+          let baseTrigs : Array TriggeredAbility :=
+            if !st.retainsBase || bc.triggeredAbilities.isEmpty then #[]
+            else
+              let rawPrintedTrigs :=
+                if bc.isMarduOrJeskaiChoice && o.status.chosenAnchor != some "Jeskai" then
+                  bc.triggeredAbilities.filter fun ab =>
+                    match ab.effect.body with
+                    | .ifCond (.exists (.filter .this (.chosenAnchorIs "Jeskai"))) _ _ => false
+                    | _ => true
+                else bc.triggeredAbilities
+              if oTcs.isEmpty then rawPrintedTrigs
+              else rawPrintedTrigs.map (TextChange.applyTriggeredAbility oTcs)
+          let impTrig : Array TriggeredAbility :=
+            if st.kw.any (fun | .impending .. => true | _ => false) then
+              #[TriggeredAbility.impendingEndStep]
+            else #[]
+          let kwTrigs := expandedKeywordTriggers st.kw
+          let baseOwnAct : Array ActivatedAbility :=
+            if !st.retainsBase || bc.activatedAbilities.isEmpty then #[]
+            else if oTcs.isEmpty then bc.activatedAbilities
+            else bc.activatedAbilities.map (TextChange.applyActivatedAbility oTcs)
+          let kwActRaw :=
+            if st.kw.isEmpty then #[]
+            else (KeywordAbility.expandAll st.kw).activatedAbilities
+          let kwAct :=
+            if baseOwnAct.isEmpty then kwActRaw
+            else kwActRaw.filter fun ab => !baseOwnAct.contains ab
+          let baseLandMana : Array ActivatedAbility :=
+            if !st.retainsLandMana then #[]
+            else if baseOwnAct.isEmpty then intrinsicLandMana
+            else intrinsicLandMana.filter fun ab => !baseOwnAct.contains ab
+          { st with
+            triggers := baseTrigs ++ impTrig ++ kwTrigs ++ st.triggers
+            activated := baseOwnAct ++ kwAct ++ baseLandMana ++ st.activated
+            wards := KeywordAbility.wardCosts st.kw
+            prowessCount := KeywordAbility.prowessCount st.kw }
+      if pending.isEmpty then return finalize initState
+      if pending.size == 1 && !needStaticsTs then
+        let e := pending[0]!.2
+        if entryApplies initState e then return finalize (applyStep initState e)
+        else return finalize initState
+      let oObjTs := g.objectEntryTimestamp o
+      let baseTs := if needStaticsTs then initBaseTs else (g.baseCardWithTs o).2
+      let rec resolveTs : L6TsSource → Nat × Nat
+        | .fixed t => t
+        | .base => baseTs
+        | .counter k => g.counterTimestamp o.id k
+        | .attachBase att => maxTs (g.attachmentTimestamp att o.id) (g.baseCardWithTs att).2
+        | .peerBase peer => (g.baseCardWithTs peer).2
+        | .objEntry emb => g.objectEntryTimestamp emb
+        | .eff eid pos => g.effectTimestamp eid pos
+        | .grantedOnTarget inner => maxTs oObjTs (resolveTs inner)
+      let raw : Array Layer6UnifiedEntry := pending.map fun (src, e) =>
+        let ts := resolveTs src
+        let statics :=
+          if e.addStaticsRaw.isEmpty then e.addStatics
+          else
+            let grantTs := maxTs oObjTs ts
+            e.addStaticsRaw.map (·, grantTs)
+        { e with ts := ts, addStatics := statics }
+      let sorted := raw.qsort fun a b =>
+        if a.ts.1 != b.ts.1 then a.ts.1 < b.ts.1
+        else if a.ts.2 != b.ts.2 then a.ts.2 < b.ts.2
+        else a.idx < b.idx
+      let mut rem := sorted
+      let mut cur := initState
+      for _ in [0:sorted.size] do
+        let applicable := rem.filter (fun e => entryApplies cur e)
+        if applicable.isEmpty then break
+        let dependsOn (a b : Layer6UnifiedEntry) : Bool :=
+          a.idx != b.idx &&
+            entryApplies cur a != entryApplies (applyStep cur b) a
+        let chosen :=
+          (applicable.find? (fun a => !applicable.any (fun b => dependsOn a b))).getD applicable[0]!
+        cur := applyStep cur chosen
+        rem := rem.filter (fun e => e.idx != chosen.idx)
+      return finalize cur
+
+/-- Evaluate `o`'s Layer 6 state without computing static-ability timestamps when
+only triggers, activated abilities, wards, or flags are needed. -/
+def evalLayer6Fast (g : Game) (o : GameObject) : Layer6State :=
+  evalLayer6Aux g false .full 2 o
+
+/-- Evaluate `o`'s complete Layer 6 state including CR 613.7a static-ability
+timestamps (CR 613.1f / 613.7 / 613.8). -/
+def evalLayer6 (g : Game) (o : GameObject) : Layer6State :=
+  evalLayer6Aux g true .full 2 o
+
+end Game
+end Mtg.Engine

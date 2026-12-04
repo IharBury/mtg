@@ -1,5 +1,5 @@
 import Mtg.Engine.Card.ManaTypes
-import Mtg.Engine.Card.ExprPrint
+import Mtg.Engine.Card.Expr
 
 /-!
 # Symbolic Mana Specifications (Layer 1 — CR 106, 605)
@@ -37,27 +37,6 @@ def usesLandsCouldProduce : ManaPoolPalette → Bool
   | _ => false
 
 end ManaPoolPalette
-
-instance : ToOracle ManaPoolPalette where
-  toOracle ctx
-    | .explicit ts => manaSymbolsText ts " or "
-    | .anyColor => "any color"
-    | .chosenColorOnSource => "the chosen color"
-    | .commanderColorIdentity .you => "any color in your commander's color identity"
-    | .commanderColorIdentity who =>
-      s!"any color in {toOracleStr who { ctx with capitalize := false }}'s commander's color identity"
-    | .colorsAmong objs =>
-      if objs == .legendaryCreaturesAndPlaneswalkersYouControl then
-        "any color among legendary creatures and planeswalkers you control"
-      else
-        s!"any color among {toOracleStr objs { ctx with plural := true, capitalize := false }}"
-    | .typesLandsCouldProduce lands =>
-      if lands == .landsOpponentsControl then
-        "any color that a land an opponent controls could produce"
-      else if lands == .otherLandsYouControl || lands == .landsYouControl then
-        "any type that a land you control could produce"
-      else
-        s!"any type that {toOracleStr lands { ctx with plural := true, capitalize := false }} could produce"
 
 /-- Card-level declarative mana-production specification (CR 106.1 / 605). -/
 inductive ManaSpec where
@@ -132,65 +111,6 @@ def staticPossibleTypes : ManaSpec → Array ManaType
 
 end ManaSpec
 
-private def andOrJoin (xs : List String) : String :=
-  match xs with
-  | [] => ""
-  | [a] => a
-  | [a, b] => s!"{a} and/or {b}"
-  | _ =>
-    let init := xs.dropLast
-    let last := xs.getLastD ""
-    s!"{String.intercalate ", " init}, and/or {last}"
-
-instance : ToOracle ManaSpec where
-  toOracle ctx s :=
-    let res :=
-      match s with
-      | .sequence items =>
-        let parts := items.toList.map fun (t, amt) =>
-          match amt with
-          | .const 1 => s!"\{{t.letter}}"
-          | .const n =>
-            if n ≤ 0 then "" else String.join (List.replicate n.toNat s!"\{{t.letter}}")
-          | .aggregate .count _ objs =>
-            s!"\{{t.letter}} for each {toOracleStr objs { ctx with plural := false, capitalize := false }}"
-          | other =>
-            s!"{toOracleStr other { ctx with capitalize := false }} \{{t.letter}}"
-        String.intercalate "" (parts.filter (!·.isEmpty))
-      | .oneOf (.explicit ts) (.const 1) => manaSymbolsText ts " or "
-      | .oneOf .anyColor (.const 1) => "one mana of any color"
-      | .oneOf .anyColor (.const n) => s!"{englishNumber n.toNat} mana of any one color"
-      | .oneOf .anyColor amt =>
-        s!"X mana of any one color, where X is {toOracleStr amt { ctx with capitalize := false }}"
-      | .oneOf .chosenColorOnSource (.const 1) => "one mana of the chosen color"
-      | .oneOf pal (.const 1) =>
-        s!"one mana of {toOracleStr pal { ctx with capitalize := false }}"
-      | .oneOf pal (.const n) =>
-        s!"{englishNumber n.toNat} mana of {toOracleStr pal { ctx with capitalize := false }}"
-      | .oneOf pal amt =>
-        s!"X mana of {toOracleStr pal { ctx with capitalize := false }}, where X is {toOracleStr amt { ctx with capitalize := false }}"
-      | .combination .anyColor (.const n) =>
-        s!"{englishNumber n.toNat} mana in any combination of colors"
-      | .combination (.explicit ts) (.const n) =>
-        s!"{englishNumber n.toNat} mana in any combination of {andOrJoin (ts.toList.map fun t => s!"\{{t.letter}}")}"
-      | .combination pal (.const n) =>
-        s!"{englishNumber n.toNat} mana in any combination of {toOracleStr pal { ctx with capitalize := false }}"
-      | .combination pal amt =>
-        s!"{toOracleStr amt { ctx with capitalize := false }} mana in any combination of {toOracleStr pal { ctx with capitalize := false }}"
-      | .colorAmong (.typesLandsCouldProduce lands) false =>
-        if lands == .landsOpponentsControl then
-          "one mana of any color that a land an opponent controls could produce"
-        else
-          s!"one mana of any color that {toOracleStr lands { ctx with plural := true, capitalize := false }} could produce"
-      | .colorAmong (.typesLandsCouldProduce lands) true =>
-        if lands == .otherLandsYouControl || lands == .landsYouControl then
-          "one mana of any type that a land you control could produce"
-        else
-          s!"one mana of any type that {toOracleStr lands { ctx with plural := true, capitalize := false }} could produce"
-      | .colorAmong pal _ =>
-        s!"one mana of {toOracleStr pal { ctx with capitalize := false }}"
-    if ctx.capitalize then capitalizeAscii res else res
-
 /-- Complete declarative mana-production specification carried by an
 `ActivatedAbility` (CR 106.1 / 106.6 / 605.1a). Combines the symbolic
 `ManaSpec` with any spending restriction, spell riders, and resolution
@@ -214,29 +134,6 @@ def allRiders (m : ManaProductionSpec) : Array SpellRiderSpec :=
   let fromRestr := match m.restriction with | some r => r.riders | none => #[]
   m.riders.foldl (fun acc r => if acc.contains r then acc else acc.push r) fromRestr
 
-/-- Render the effect body of a mana ability (everything after `":"`), e.g.
-`"Add {G}."`, `"Add {U} or {B}. This land deals 1 damage to you."`, or
-`"Add one mana of any color. Spend this mana only to cast an instant or sorcery spell."`. -/
-def toOracleSentence (m : ManaProductionSpec) (ctx : PrintCtx := {}) : String :=
-  let addSentence := s!"Add {toOracleStr m.spec { ctx with capitalize := false }}."
-  let dmgSentence :=
-    if m.damageYou > 0 then [s!"{capitalizeAscii ctx.selfRef} deals {m.damageYou} damage to you."]
-    else []
-  let keepSentence :=
-    if m.dontLoseUntilEot then ["Until end of turn, you don't lose this mana as steps and phases end."]
-    else []
-  let restrSentence :=
-    match m.restriction with
-    | some r => [r.toOracleSentence]
-    | none => []
-  let restrRiders := match m.restriction with | some r => r.riders | none => #[]
-  let extraRiderSentences :=
-    (m.riders.filter fun r => !restrRiders.contains r).toList.map SpellRiderSpec.toStandaloneSentence
-  String.intercalate " " ([addSentence] ++ dmgSentence ++ keepSentence ++ restrSentence ++ extraRiderSentences)
-
 end ManaProductionSpec
-
-instance : ToOracle ManaProductionSpec where
-  toOracle ctx m := m.toOracleSentence ctx
 
 end Mtg.Engine

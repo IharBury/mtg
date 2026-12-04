@@ -1,0 +1,467 @@
+import Mtg.Engine.Card.Parser.RefObjCore
+import Mtg.Engine.Card.Parser.ExprGrammar
+import Mtg.Engine.Card.Parser.CostKeywordGrammar
+import Mtg.Engine.Card.Parser.TokenEmblemGrammar
+
+/-!
+# Stage-4b-ii-b Destination Zone, Move-Modifier & Play-Permission Grammar (`RefObjDest`)
+
+Compositional parsers for `DestZoneSpec`, `MoveMods`, and `GrantPlayPermSpec`
+(`parseDestZoneWithMods?`, `parseGrantPlayPermClause?`), compiling in parallel
+with `RefObjValue` above `RefObjCore`.
+-/
+
+namespace Mtg.Engine.Parser
+
+open Mtg.Engine
+open Mtg.Engine.OracleNorm
+
+/-! ### `DestZoneSpec`, `MoveMods`, `MoveChoiceSpec` & `GrantPlayPermSpec` Parsers -/
+
+/-- Parse a destination-zone phrase and trailing entry/move modifiers
+(`"onto the battlefield [under your/its owner's/its controller's control] [tapped] [and attacking] [transformed] [with N <k> counter(s) on it] [with haste] [with no abilities] [as <type> in addition to its other types] [as a Food token]"`,
+`"into your hand"`, `"to its owner's hand"`, `"into exile [linked to this permanent]"`,
+`"on top of your library"`, `"on the bottom of its owner's library [in a random order]"`, etc.). -/
+def parseDestZoneWithMods? (ctx : DiscourseCtx) (raw : String) :
+    Option (DestZoneSpec × MoveMods × DiscourseCtx) := Id.run do
+  let mut s := cleanClause raw
+  let mut mods : MoveMods := {}
+  let mut ctx' := ctx
+
+  -- Iteratively peel trailing entry/move modifiers
+  let mut progress := true
+  while progress do
+    progress := false
+    let sl := LowerSlice.of s
+    if let some b := (sl.dropSuffixLow? ", then shuffle").orElse (fun _ => sl.dropSuffixLow? " then shuffle") then
+      mods := { mods with shuffleAfter := true }; s := b; progress := true
+    else if let some b := sl.dropSuffixLow? " with no abilities" then
+      mods := { mods with enterLoseAllAbilities := true }; s := b; progress := true
+    else if let some (b, predefStr) := sl.splitLastLow? " as a " then
+      if let some pw := dropSuffixCI? predefStr " token" then
+        if let some pt := parsePredefinedTokenWord? pw then
+          mods := { mods with enterAsPredefined? := some pt }; s := b; progress := true
+    else if let some (b, tyModStr) := sl.splitLastLow? " as " then
+      if let some core := dropSuffixCI? tyModStr " in addition to its other types" then
+        let core := ((dropPrefixCI? core "a ").orElse fun _ => dropPrefixCI? core "an ") |>.getD core
+        let mut tys : Array CardType := #[]
+        let mut subs : Array CardSubtype := #[]
+        let mut ok := true
+        for w in splitWordsRaw core do
+          if let some t := CardType.ofOracle? (lower w) then tys := tys.push t
+          else if let some sb := CardSubtype.ofOracle? w then subs := subs.push sb
+          else ok := false
+        if ok && (!tys.isEmpty || !subs.isEmpty) then
+          mods := { mods with enterTypeMod? := some { mode := .add, types := tys, subtypes := subs } }
+          s := b; progress := true
+    else if let some (lhsIf, ifPredPart) := sl.splitLastLow? " on it if it's " then
+      if let some np := parseNounPhrase ifPredPart then
+        let mut cursor := lhsIf
+        let mut suffixAcc := ""
+        while !progress do
+          match splitLastUnquotedCI? cursor " with " with
+          | none => break
+          | some (b, tail) =>
+            let ctrPart0 := if suffixAcc.isEmpty then tail else tail ++ " with " ++ suffixAcc
+            let ctrClean := ctrPart0.replace " additional " " "
+            let parsedIfCtr? : Option (CounterKind × ValueExpr) :=
+              (parseCounterSpec? ctrClean).orElse fun _ => Id.run do
+                let cNoWord := ((dropSuffixCI? ctrClean " counters").orElse fun _ => dropSuffixCI? ctrClean " counter") |>.getD ""
+                if cNoWord.isEmpty then return none
+                let cws := splitWordsRaw cNoWord
+                if cws.size < 2 then return none
+                for kLen in #[1, 2] do
+                  if cws.size > kLen then
+                    let kWords := (cws.extract (cws.size - kLen) cws.size).toList.map lower
+                    if let some (k, consumed) := CounterKind.ofPrefix kWords then
+                      if consumed == kLen then
+                        let cntStr := String.intercalate " " (cws.extract 0 (cws.size - kLen)).toList
+                        if let some v := parseValueExpr cntStr then
+                          return some (k, v)
+                return none
+            if let some (k, v) := parsedIfCtr? then
+              mods := { mods with enterCountersIf := #[(np.filter.pred, k, v)] ++ mods.enterCountersIf }
+              s := b; progress := true
+            else
+              cursor := b
+              suffixAcc := ctrPart0
+    else if let some (b, after) := sl.splitLastLow? " with " then
+      if !progress then
+        let ctrClean0 :=
+          (dropSuffixCI? after " on it").orElse (fun _ =>
+          (dropSuffixCI? after " on them").orElse (fun _ => some after)) |>.getD after
+        let ctrClean := ctrClean0.replace " additional " " "
+        if let some (k, v) := parseCounterSpec? ctrClean then
+          mods := { mods with enterCounters := mods.enterCounters.push (k, v) }
+          s := b; progress := true
+        else if let some kws := parseKeywordList? ctrClean0 then
+          mods := { mods with enterKeywords := mods.enterKeywords ++ kws }
+          s := b; progress := true
+    else if let some b := (sl.dropSuffixLow? " tapped and attacking").orElse (fun _ => sl.dropSuffixLow? ", tapped and attacking") then
+      mods := { mods with tapped := true, attacking := true }; s := b; progress := true
+    else if let some b := (sl.dropSuffixLow? " tapped").orElse (fun _ => sl.dropSuffixLow? ", tapped") then
+      mods := { mods with tapped := true }; s := b; progress := true
+    else if let some b := (sl.dropSuffixLow? " attacking").orElse (fun _ => sl.dropSuffixLow? ", attacking") then
+      mods := { mods with attacking := true }; s := b; progress := true
+    else if let some b := sl.dropSuffixLow? " transformed" then
+      mods := { mods with mayTransformOnEnter := true }; s := b; progress := true
+    else if let some b := sl.dropSuffixLow? " face down" then
+      mods := { mods with enterFaceDown := true }; s := b; progress := true
+    else if let some b := sl.dropSuffixLow? " goaded" then
+      mods := { mods with goaded := true }; s := b; progress := true
+    else if let some b := sl.dropSuffixLow? " assimilated" then
+      mods := { mods with assimilateOnEnter := true }; s := b; progress := true
+    else if let some b := sl.dropSuffixLow? " linked to this permanent" then
+      mods := { mods with linkToSource := true }; s := b; progress := true
+    if !progress then
+      if let some (b, hostStr) := sl.splitLastLow? " attached to " then
+        if let some (hostObj, c2) := parseObjWithCtx ctx' hostStr then
+          mods := { mods with attachTo? := some hostObj }; ctx' := c2; s := b; progress := true
+
+  let sl := LowerSlice.of s
+  let low := sl.low
+  -- Battlefield (also handling `"to/onto the battlefield tapped [and attacking] under ... control"`)
+  if low == "onto the battlefield" || low == "to the battlefield" then
+    return some (.battlefield .controller, mods, ctx')
+  if let some (ctrlRest, midTap, midAtk) :=
+      ((sl.dropPrefixLow? "onto the battlefield tapped and attacking under ").map (·, true, true)).orElse fun _ =>
+      ((sl.dropPrefixLow? "to the battlefield tapped and attacking under ").map (·, true, true)).orElse fun _ =>
+      ((sl.dropPrefixLow? "onto the battlefield tapped under ").map (·, true, false)).orElse fun _ =>
+      ((sl.dropPrefixLow? "to the battlefield tapped under ").map (·, true, false)).orElse fun _ =>
+      ((sl.dropPrefixLow? "onto the battlefield under ").map (·, false, false)).orElse fun _ =>
+      ((sl.dropPrefixLow? "to the battlefield under ").map (·, false, false)) then
+    mods := { mods with tapped := mods.tapped || midTap, attacking := mods.attacking || midAtk }
+    let ctrlCore := (dropSuffixCI? ctrlRest " control").getD ctrlRest
+    let cl := lower ctrlCore
+    if cl == "your" then
+      return some (.battlefield .controller, mods, ctx')
+    else if cl == "its owner's" || cl == "their owners'" || cl == "their owner's" then
+      return some (.battlefield .owner, mods, ctx')
+    else if cl == "its controller's" || cl == "their controllers'" || cl == "their controller's" then
+      let obj := ctx'.lastSubject?.getD (if ctx'.isTrigger then .triggerSubject else .this)
+      return some (.battlefield (.player (.controllerOf obj)), mods, ctx')
+    else if let some (p, c2) := parsePossessivePlayerWithCtx ctx' ctrlCore then
+      return some (.battlefield (.player p), mods, c2)
+    return some (.battlefield .controller, mods, ctx')
+
+  -- Hand
+  if low == "into your hand" || low == "to your hand" then
+    return some (.hand .controller, mods, ctx')
+  if low == "to its owner's hand" || low == "into its owner's hand" ||
+      low == "to their owners' hands" || low == "into their owners' hands" ||
+      low == "to their owner's hand" then
+    return some (.hand .owner, mods, ctx')
+  if let some hRest := (sl.dropPrefixLow? "into ").orElse (fun _ => sl.dropPrefixLow? "to ") then
+    if let some whoStr := (dropSuffixCI? hRest " hand").orElse (fun _ => dropSuffixCI? hRest " hands") then
+      if let some (p, c2) := parsePossessivePlayerWithCtx ctx' whoStr then
+        return some (.hand (.player p), mods, c2)
+
+  -- Graveyard / Exile
+  if low == "into your graveyard" || low == "into its owner's graveyard" ||
+      low == "into their owners' graveyards" || low == "to your graveyard" ||
+      low == "into a graveyard" || low == "into the graveyard" || low == "into their graveyard" then
+    return some (.graveyard, mods, ctx')
+  if low == "into exile" || low == "to exile" || low == "exile" then
+    return some (.exile, mods, ctx')
+
+  -- Library (top / bottom / bottom random / offset / shuffle)
+  if low.contains "library" || low == "on top" ||
+      sl.startsWithLow "second from the top" || sl.startsWithLow "third from the top" then
+    if low == "on top" then
+      return some (.library .owner .top false, mods, ctx')
+    let whose : DestOwnerSpec :=
+      if low.contains "your library" || low.contains "its owner's library" ||
+          low.contains "their owners' libraries" || low.contains "their owner's library" ||
+          low.contains "their library" then .owner
+      else .owner
+    let orBot := low.contains "or on the bottom" || low.contains "or bottom"
+    if low.contains "second from the top" then
+      return some (.library whose (.fromTop (.const 1)) orBot, mods, ctx')
+    if low.contains "third from the top" then
+      return some (.library whose (.fromTop (.const 2)) orBot, mods, ctx')
+    if low.contains "top or bottom" || (low.contains "on top" && orBot) then
+      return some (.library whose .top true, mods, ctx')
+    if sl.startsWithLow "on top of " || sl.startsWithLow "to the top of " then
+      return some (.library whose .top false, mods, ctx')
+    if sl.startsWithLow "on the bottom of " || sl.startsWithLow "to the bottom of " then
+      let pos : LibraryPosSpec :=
+        if low.contains "random order" then .bottomRandom else .bottom
+      return some (.library whose pos false, mods, ctx')
+    if sl.startsWithLow "into " && low.contains "library" then
+      return some (.library whose .shuffledIn false, mods, ctx')
+
+  return none
+
+/-- Parse a `GrantPlayPermSpec` (`"[Until ...,] You may cast/play [up to N of] <objs> [now] [until end of turn / until the end of your next turn / for as long as it/this permanent remains exiled] [without paying its/their mana cost(s)], [and mana of any type can be spent to cast it/them]"). -/
+def parseGrantPlayPermClause? (ctx : DiscourseCtx) (raw : String) :
+    Option (ObjectExpr × GrantPlayPermSpec × DiscourseCtx) := Id.run do
+  let mut s := cleanClause raw
+  let mut anyColor := false
+  let mut free := false
+  let mut castNow := false
+  let mut allowLands := false
+  let mut asFlashback := false
+  let mut payLife := false
+  let mut copyAndCast := false
+  let mut exileOnResolve := false
+  let mut dur : DurationExpr := .untilEndOfTurn
+  let mut maxCasts? : Option Nat := none
+  let mut maxTotalMv? : Option ValueExpr := none
+  let mut cond? : Option Condition := none
+  let mut filter? : Option ObjectPred := none
+  let mut beneficiary? : Option PlayerExpr := none
+  let mut extraGenericCost : Nat := 0
+  let mut ctxWork := ctx
+
+  -- Peel `" (with flashback)"` / `" with flashback"`
+  if let some b := (dropSuffixCI? s " (with flashback)").orElse (fun _ => dropSuffixCI? s " with flashback") then
+    asFlashback := true; s := b
+
+  -- Peel leading duration (`"Until the end of your next turn, you may play ..."`, `"For as long as they remain exiled, ..."`)
+  let mut hasDur := false
+  let slLead := LowerSlice.of s
+  if let some r := slLead.dropPrefixLow? "until the end of your next turn, " then
+    dur := .untilEndOfNextTurnOf .you; hasDur := true; s := r
+  else if let some r := slLead.dropPrefixLow? "until your next turn, " then
+    dur := .untilNextTurnOf .you; hasDur := true; s := r
+  else if let some r := slLead.dropPrefixLow? "until end of turn, " then
+    dur := .untilEndOfTurn; hasDur := true; s := r
+  else if let some r := (slLead.dropPrefixLow? "for as long as it remains exiled, ").orElse
+      (fun _ => (slLead.dropPrefixLow? "for as long as they remain exiled, ").orElse
+        (fun _ => (slLead.dropPrefixLow? "for as long as that card remains exiled, ").orElse
+          (fun _ => slLead.dropPrefixLow? "for as long as this permanent remains exiled, "))) then
+    dur := .whileInZone .this .exile; hasDur := true; s := r
+
+  -- Peel `", and mana of any type can be spent to cast ..."`
+  if let some (b, _) := (splitFirstUnquotedCI? s ", and mana of any type can be spent").orElse
+      (fun _ => splitFirstUnquotedCI? s " and mana of any type can be spent") then
+    anyColor := true
+    s := b
+
+  -- Peel `"by paying life equal to their mana value rather than paying their mana cost"` (`Inside Information`)
+  if let some (b, _) := (splitFirstUnquotedCI? s " by paying life equal to ").orElse
+      (fun _ => splitFirstUnquotedCI? s " paying life equal to ") then
+    payLife := true; s := b
+
+  -- Peel trailing `" if that spell's/its mana value is equal to or less than <V>"` (`Commander Spock`)
+  -- or `" if <cond>"` (`Flameshape`: `"you may play them if you control a Wizard"`)
+  if let some (b, cStr) := splitLastUnquotedCI? s " if " then
+    let cSl := LowerSlice.of cStr
+    let mvTail? : Option String :=
+      (cSl.dropPrefixLow? "that spell's mana value is equal to or less than ").orElse fun _ =>
+      (cSl.dropPrefixLow? "that spell's mana value is less than or equal to ").orElse fun _ =>
+      (cSl.dropPrefixLow? "its mana value is equal to or less than ").orElse fun _ =>
+      cSl.dropPrefixLow? "its mana value is less than or equal to "
+    if let some mvStr := mvTail? then
+      if let some mv := parseValueExpr mvStr then
+        maxTotalMv? := some mv; s := b
+    else if let some c := parseCondition cStr then
+      cond? := some c; s := b
+
+  -- Peel `"without paying its/their mana cost(s)"`
+  for sfx in #[
+    " without paying its mana cost",
+    " without paying their mana costs",
+    " without paying their mana cost"
+  ] do
+    if let some b := dropSuffixCI? s sfx then
+      free := true; s := b
+    else if let some (a, b) := splitFirstUnquotedCI? s sfx then
+      free := true; s := (a ++ " " ++ b).trimAscii.copy
+
+  -- Peel trailing duration clauses
+  let slTrail := LowerSlice.of s
+  if let some b := slTrail.dropSuffixLow? " until the end of your next turn" then
+    dur := .untilEndOfNextTurnOf .you; hasDur := true; s := b
+  else if let some b := slTrail.dropSuffixLow? " until your next turn" then
+    dur := .untilNextTurnOf .you; hasDur := true; s := b
+  else if let some b := (slTrail.dropSuffixLow? " until end of turn").orElse
+      (fun _ => slTrail.dropSuffixLow? " this turn") then
+    dur := .untilEndOfTurn; hasDur := true; s := b
+  else if let some b := (slTrail.dropSuffixLow? " for the rest of the game").orElse
+      (fun _ => (slTrail.dropSuffixLow? " for as long as it remains exiled").orElse
+        (fun _ => (slTrail.dropSuffixLow? " for as long as they remain exiled").orElse
+          (fun _ => (slTrail.dropSuffixLow? " for as long as that card remains exiled").orElse
+            (fun _ => slTrail.dropSuffixLow? " for as long as this permanent remains exiled")))) then
+    dur := if slTrail.low.contains "for the rest of the game" then .indefinite else .whileInZone .this .exile
+    hasDur := true
+    s := b
+  else if let some b := slTrail.dropSuffixLow? " now" then
+    castNow := true; s := b
+
+  if let some b := dropSuffixCI? s " now" then
+    castNow := true; s := b
+
+  -- Peel `"<who> may play "` / `"<who> may cast "` (including `"you may play/cast"`)
+  let mut objRaw := ""
+  let slMay := LowerSlice.of s
+  if let some r := slMay.dropPrefixLow? "you may play " then
+    allowLands := true; objRaw := r
+  else if let some r := slMay.dropPrefixLow? "you may cast " then
+    objRaw := r
+  else if let some (whoStr, r) := slMay.splitFirstLow? " may play " then
+    if let some (who, c1) := parsePlayerWithCtx ctxWork whoStr then
+      allowLands := true; objRaw := r; ctxWork := { c1 with lastPlayer? := if who != .you then some who else c1.lastPlayer? }
+      if who != .you then beneficiary? := some who
+    else return none
+  else if let some (whoStr, r) := slMay.splitFirstLow? " may cast " then
+    if let some (who, c1) := parsePlayerWithCtx ctxWork whoStr then
+      objRaw := r; ctxWork := { c1 with lastPlayer? := if who != .you then some who else c1.lastPlayer? }
+      if who != .you then beneficiary? := some who
+    else return none
+  else
+    return none
+
+  -- Peel `"up to N of "` / `"up to N spells "` / `"any number of spells "`
+  if let some upRest := dropPrefixCI? objRaw "up to " then
+    let uws := splitWordsRaw upRest
+    if uws.size >= 3 && (lower uws[1]! == "of" || lower uws[1]! == "spells" || lower uws[1]! == "spell") then
+      if let some n := parseNatWord? uws[0]! then
+        maxCasts? := some n
+        objRaw := String.intercalate " " (uws.extract 2 uws.size).toList
+  else if let some anyRest := dropPrefixCI? objRaw "any number of " then
+    objRaw := anyRest
+
+  -- Peel `"<pred> [with total mana value <V> or less] from among <objs>"`
+  if let some fromAmong := dropPrefixCI? objRaw "from among " then
+    objRaw := fromAmong
+  else if let some (predPart0, fromAmong) := splitFirstUnquotedCI? objRaw " from among " then
+    let pLow0 := lower predPart0
+    if (pLow0.startsWith "a " || pLow0.startsWith "an ") && maxCasts?.isNone then
+      maxCasts? := some 1
+    let mut predPart := predPart0
+    if let some (b, mvPart) := splitFirstUnquotedCI? predPart " with total mana value " then
+      let mvStr := (dropSuffixCI? mvPart " or less").getD mvPart
+      if let some mv := parseValueExpr mvStr then
+        maxTotalMv? := some mv; predPart := b
+    let pCore := ((dropSuffixCI? predPart " spells").orElse fun _ =>
+      (dropSuffixCI? predPart " spell").orElse fun _ =>
+      (dropSuffixCI? predPart " cards").orElse fun _ =>
+      dropSuffixCI? predPart " card") |>.getD predPart
+    if !pCore.isEmpty && lower pCore != "spells" && lower pCore != "spell" then
+      if let some np := parseNounPhrase pCore then
+        filter? := some np.filter.pred
+    objRaw := fromAmong
+
+  -- Peel `"with total mana value <V> or less"` / `"with mana value less than or equal to <V>"`
+  if let some (b, mvPart) := splitFirstUnquotedCI? objRaw " with total mana value " then
+    let mvStr := (dropSuffixCI? mvPart " or less").getD mvPart
+    let mvLow := lower mvStr
+    let mvVal? : Option ValueExpr :=
+      if mvLow == "that much" || mvLow == "that damage" then some .eventAmount
+      else parseValueExpr mvStr
+    if let some mv := mvVal? then
+      maxTotalMv? := some mv
+      objRaw := b
+  else if let some (b, mvPart) := splitFirstUnquotedCI? objRaw " with mana value less than or equal to " then
+    let mvLow := lower mvPart
+    let mvVal? : Option ValueExpr :=
+      if mvLow == "that damage" || mvLow == "that much" then some .eventAmount
+      else parseValueExpr mvPart
+    if let some mv := mvVal? then
+      maxTotalMv? := some mv
+      objRaw := b
+
+  -- Normalize `"<type> spell from your graveyard"` -> `"<type> card in your graveyard"` (`Bilbo`)
+  -- and `"a spell from their/your hand"` -> `"card in their/your hand"` (`Cmdr. Troi`)
+  if let some pre := dropSuffixCI? objRaw " spell from your graveyard" then
+    objRaw := pre ++ " card in your graveyard"
+    castNow := true
+  if lower objRaw == "a spell from their hand" then
+    maxCasts? := maxCasts?.orElse (fun _ => some 1)
+    let handOwner := beneficiary?.getD (ctxWork.lastPlayer?.getD .you)
+    return some (.inZones (.handOf handOwner) .anyObject, {
+      duration := dur, landsAllowed := allowLands, freeCast := free, anyManaColor := anyColor
+      payLifeInsteadOfMana := payLife, copyAndCast, asFlashback, castNow := true
+      exileOnResolveInstead := exileOnResolve, maxCasts?, maxTotalManaValue? := maxTotalMv?
+      condition? := cond?, filter?, extraGenericCost, beneficiary?
+    }, ctxWork)
+  if lower objRaw == "a spell from your hand" then
+    maxCasts? := maxCasts?.orElse (fun _ => some 1)
+    return some (.inZones .yourHand .anyObject, {
+      duration := dur, landsAllowed := allowLands, freeCast := free, anyManaColor := anyColor
+      payLifeInsteadOfMana := payLife, copyAndCast, asFlashback, castNow := true
+      exileOnResolveInstead := exileOnResolve, maxCasts?, maxTotalManaValue? := maxTotalMv?
+      condition? := cond?, filter?, extraGenericCost, beneficiary?
+    }, ctxWork)
+  if let some handWhoRaw := dropPrefixCI? objRaw "card in " then
+    if let some whoRaw := dropSuffixCI? handWhoRaw " hand" then
+      if let some (handOwner, cH) := parsePossessivePlayerWithCtx ctxWork whoRaw then
+        return some (.inZones (.handOf handOwner) .anyObject, {
+          duration := dur, landsAllowed := allowLands, freeCast := free, anyManaColor := anyColor
+          payLifeInsteadOfMana := payLife, copyAndCast, asFlashback, castNow := !hasDur && !asFlashback && !copyAndCast
+          exileOnResolveInstead := exileOnResolve, maxCasts?, maxTotalManaValue? := maxTotalMv?
+          condition? := cond?, filter?, extraGenericCost, beneficiary?
+        }, cH)
+
+  -- Resolve object expression
+  let lObj := lower objRaw
+  if lObj == "the copies" || lObj == "those copies" then
+    copyAndCast := true
+  if !hasDur && !asFlashback && !copyAndCast then
+    castNow := true
+  if lObj == "a card that player milled this way" || lObj == "a card that player exiled this way" ||
+      lObj == "a card they milled this way" || lObj == "a card they exiled this way" then
+    maxCasts? := maxCasts?.orElse (fun _ => some 1)
+    let v := ctxWork.lastActionVar?.getD ⟨0⟩
+    let ownerP := ctxWork.lastPlayer?.getD (.triggerPlayer .actor)
+    let filtObj : ObjectExpr := .filter (.stepObjects v) (.ownedBy (.ofExpr ownerP))
+    return some (filtObj, {
+      duration := dur
+      landsAllowed := allowLands
+      freeCast := free
+      anyManaColor := anyColor
+      payLifeInsteadOfMana := payLife
+      copyAndCast := copyAndCast
+      asFlashback := asFlashback
+      castNow := castNow
+      exileOnResolveInstead := exileOnResolve
+      maxCasts? := maxCasts?
+      maxTotalManaValue? := maxTotalMv?
+      condition? := cond?
+      filter? := filter?
+      extraGenericCost := extraGenericCost
+      beneficiary? := beneficiary?
+    }, ctxWork)
+  let some (obj0, ctx') :=
+    (match parseObjWithCtx ctxWork objRaw with
+    | some res => some res
+    | none =>
+      if lObj == "the copy" || lObj == "that copy" || lObj == "the copies" || lObj == "those copies" ||
+          lObj == "cards exiled this way" || lObj == "a card exiled this way" then
+        some (ctxWork.lastActionVar?.map ObjectExpr.stepObjects |>.getD (if ctxWork.slots.isEmpty then .costPaidObjects else .triggerSubject), ctxWork)
+      else if lObj == "this card" || lObj == "this permanent" then
+        some (.this, ctxWork)
+      else if lObj.startsWith "the exiled " || lObj.startsWith "that " || lObj.startsWith "those " then
+        let base :=
+          match ctxWork.lastActionVar? with
+          | some v => ObjectExpr.stepObjects v
+          | none => ctxWork.lastSubject?.getD .triggerSubject
+        some (base, ctxWork)
+      else none)
+    | return none
+  let obj : ObjectExpr :=
+    match lObj, obj0, ctxWork.lastRevealUntilPred? with
+    | "that card", .stepObjects v, some pred => .filter (.stepObjects v) pred
+    | _, _, _ => obj0
+
+  return some (obj, {
+    duration := dur
+    landsAllowed := allowLands
+    freeCast := free
+    anyManaColor := anyColor
+    payLifeInsteadOfMana := payLife
+    copyAndCast
+    asFlashback
+    castNow
+    exileOnResolveInstead := exileOnResolve
+    maxCasts?
+    maxTotalManaValue? := maxTotalMv?
+    condition? := cond?
+    filter?
+    extraGenericCost
+    beneficiary?
+  }, ctx')
+
+
+end Mtg.Engine.Parser

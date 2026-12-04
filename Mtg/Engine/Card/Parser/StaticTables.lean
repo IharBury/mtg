@@ -1,0 +1,271 @@
+import Std.Data.HashMap
+import Mtg.Engine.Card.StaticAbility
+import Mtg.Engine.Card.Keywords
+import Mtg.Engine.Card.Parser.TextScan
+import Mtg.Engine.Card.Parser.Lexer
+import Mtg.Engine.Card.Parser.ExprGrammar
+import Mtg.Engine.Card.Parser.DiscourseBind
+import Mtg.Engine.Card.Parser.RefObjValue
+
+/-!
+# Stage-4c-i Exact Static Rule Tables & Scope/Condition Helpers (`StaticTables`)
+
+`Std.HashMap` exact static-scope and static-rule tables (`exactStaticScopeMap`,
+`exactCoreStaticMap`, `exactCondStaticMap`) plus `parseStaticScope?`,
+`parseStaticOrInstrCond?`, and `peelStaticCond`, compiling in parallel with
+`RefObjDest`, `TokenEmblemGrammar`, and `ContinuousModGrammar`.
+-/
+
+namespace Mtg.Engine.Parser
+
+open Mtg.Engine
+open Mtg.Engine.OracleNorm
+
+/-! ### Static Scope & Condition Helpers -/
+
+private def exactStaticScopeMap : Std.HashMap String ObjectFilter :=
+  Std.HashMap.ofList [
+    ("equipped creature", ObjectFilter.equippedCreature),
+    ("enchanted creature", ObjectFilter.enchantedCreature),
+    ("enchanted permanent", ObjectFilter.enchantedPermanent),
+    ("creatures you control", StaticAbility.scopeCreaturesYouControl),
+    ("other creatures you control", StaticAbility.scopeOtherCreaturesYouControl),
+    ("creatures your opponents control", StaticAbility.scopeOpponentsCreatures),
+    ("lands you control", StaticAbility.scopeLandsYouControl),
+    ("planeswalkers you control", StaticAbility.scopePlaneswalkersYouControl),
+    ("artifacts and creatures you control",
+      { zones := .battlefield, pred := .all #[.any #[.hasType .artifact, .hasType .creature], .controlledBy .you] }),
+    ("creatures you control that are equipped",
+      { zones := .battlefield, pred := .all #[.hasType .creature, .controlledBy .you, .hasAttachment { zones := .battlefield, pred := .hasSubtype (.literal .equipment) }] }),
+    ("each creature you control that you've put one or more +1/+1 counters on this turn",
+      { zones := .battlefield, pred := .all #[.hasType .creature, .controlledBy .you, .history (.receivedCounterThisTurn (some .plusOnePlusOne) (some .you))] }),
+    ("other heroes you control",
+      { zones := .battlefield, pred := .all #[.otherThan .this, .hasSubtype (.literal .hero), .controlledBy .you] })
+  ]
+
+/-- Parse the target/affected `ObjectFilter` scope of a static ability. -/
+def parseStaticScope? (raw : String) (cardName : String) : Option ObjectFilter :=
+  let s := cleanClause (replaceCardNameOutsideQuotes raw cardName "this permanent")
+  let sl := LowerSlice.of s
+  let l := sl.low
+  if DiscourseCtx.isSelfPhrase l || l == "this" || l == "it" then
+    some StaticAbility.scopeSelf
+  else if let some sc := exactStaticScopeMap.get? l then
+    some sc
+  else
+    let multiSub? : Option ObjectFilter :=
+      match sl.dropPrefixLow? "other " >>= fun r => dropSuffixCI? r " you control" with
+      | some mid =>
+        match splitFirstUnquotedCI? mid " and " with
+        | some (a, b) =>
+          match CardSubtype.ofOracle? a, CardSubtype.ofOracle? b with
+          | some sa, some sb => some (StaticAbility.scopeOtherCreaturesOfSubtypesYouControl #[sa, sb])
+          | _, _ => none
+        | none => none
+      | none => none
+    match multiSub? with
+    | some f => some f
+    | none =>
+      match parseNounPhrase s with
+      | some np =>
+        match np.filter.zones.zones.toList, np.filter.pred with
+        | [.battlefield], .all #[.otherThan .this, subPred@(.hasSubtype (.literal _)), .hasType .creature, .controlledBy .you] =>
+          some { zones := .battlefield, pred := .all #[.otherThan .this, .hasType .creature, subPred, .controlledBy .you] }
+        | [.battlefield], .all #[.otherThan .this, subPred@(.any _), .hasType .creature, .controlledBy .you] =>
+          some { zones := .battlefield, pred := .all #[.otherThan .this, .hasType .creature, subPred, .controlledBy .you] }
+        | _, _ => some np.filter
+      | none => none
+
+/-- Parse a static-ability or activated-restriction condition by trying unified
+`ExprGrammar.parseStaticCondition?` first and falling back to discourse-aware
+`RefObjGrammar.parseInstrCondition?`. -/
+def parseStaticOrInstrCond? (raw cardName : String) : Option Condition :=
+  (parseStaticCondition? raw cardName).orElse fun _ => parseInstrCondition? raw cardName
+
+/-- Peel a leading (`"During your turn, ..."`, `"As long as <cond>, ..."`) or trailing
+(`"... as long as <cond>"`, `"... if <cond>"`) condition from a static ability clause. -/
+def peelStaticCond (raw cardName : String) : Option Condition × String :=
+  let sl := LowerSlice.ofClean raw
+  if let some r := sl.dropPrefixLow? "during your turn, " then
+    (some .isYourTurn, r)
+  else if let some r := sl.dropPrefixLow? "as long as " then
+    match splitFirstUnquotedCI? r ", " with
+    | some (cStr, rest) =>
+      match parseStaticOrInstrCond? cStr cardName with
+      | some c => (some c, rest)
+      | none => (none, sl.orig)
+    | none => (none, sl.orig)
+  else if let some (body, cStr) := sl.splitLastLow? " as long as " then
+    match parseStaticOrInstrCond? cStr cardName with
+    | some c => (some c, body)
+    | none => (none, sl.orig)
+  else if let some (body, cStr) := sl.splitLastLow? " if " then
+    if !(lower body).startsWith "if " && lower cStr != "able" then
+      match parseStaticOrInstrCond? cStr cardName with
+      | some c => (some c, body)
+      | none => (none, sl.orig)
+    else (none, sl.orig)
+  else (none, sl.orig)
+
+/-! ### `Std.HashMap` Exact Static Rule Tables -/
+
+def exactCoreStaticMap : Std.HashMap String (Array StaticAbility) :=
+  Std.HashMap.ofList [
+    ("the first creature spell you cast each turn can be cast as though it had flash",
+      #[StaticAbility.firstCreatureHasFlash]),
+    ("this spell can't be countered",
+      #[StaticAbility.spellCantBeCountered]),
+    ("you may look at the top card of your library any time",
+      #[StaticAbility.mayLookAtTopAnytime]),
+    ("play with the top card of your library revealed",
+      #[.ruleModifying none (.play (.lookAtTopOfLibrary .you true))]),
+    ("you may play lands and cast creature spells from the top of your library",
+      #[StaticAbility.mayPlayLandsFromTop, StaticAbility.mayCastCreaturesFromTop]),
+    ("you may cast creature spells from the top of your library",
+      #[StaticAbility.mayCastCreaturesFromTop]),
+    ("you may play lands from the top of your library",
+      #[StaticAbility.mayPlayLandsFromTop]),
+    ("you may play lands from your graveyard",
+      #[StaticAbility.mayPlayLandsFromGraveyard]),
+    ("you may cast this card from exile",
+      #[.ruleModifying none (.play (.mayPlayFrom .you .exile (.sameAs .this) false))]),
+    ("you may cast this permanent from exile",
+      #[.ruleModifying none (.play (.mayPlayFrom .you .exile (.sameAs .this) false))]),
+    ("you may cast this card from your graveyard",
+      #[.ruleModifying none (.play (.mayPlayFrom .you .graveyard (.sameAs .this) false))]),
+    ("you may cast this permanent from your graveyard",
+      #[.ruleModifying none (.play (.mayPlayFrom .you .graveyard (.sameAs .this) false))]),
+    ("your opponents can't gain life",
+      #[StaticAbility.opponentsCantGainLife]),
+    ("you don't lose the game for having 0 or less life",
+      #[.ruleModifying none (.player (.dontLoseForZeroLife .you))]),
+    ("players can't activate planeswalkers' loyalty abilities",
+      #[.ruleModifying none (.player (.forbidAbilityActivation .any .loyalty))]),
+    ("players can't activate loyalty abilities",
+      #[.ruleModifying none (.player (.forbidAbilityActivation .any .loyalty))]),
+    ("this creature can't attack alone",
+      #[.ruleModifying none (.combat (.cantAttackAlone .self))]),
+    ("this permanent can't attack alone",
+      #[.ruleModifying none (.combat (.cantAttackAlone .self))]),
+    ("permanents can't phase in",
+      #[.ruleModifying none (.game (.cantPhaseIn { zones := .battlefield, pred := .anyObject }))]),
+    ("you can't lose the game",
+      #[.ruleModifying none (.player (.cantLoseGame .you))]),
+    ("your opponents can't win the game",
+      #[.ruleModifying none (.player (.cantWinGame .opponent))]),
+    ("during combat, players can't cast spells or activate abilities that aren't mana abilities",
+      #[StaticAbility.noSpellsOrAbilitiesDuringCombat]),
+    ("spells with the chosen name can't be cast",
+      #[StaticAbility.chosenNameSpellsCantBeCast]),
+    ("if you would draw a card, draw two cards instead",
+      #[.replacement none (.extraDraw .you 2 false)]),
+    ("if you would gain life, you gain twice that much life instead",
+      #[.replacement none (.modifyLifeGain .you 0 2)]),
+    ("this land enters tapped. as it enters, choose a color",
+      #[StaticAbility.entersTappedChooseColor]),
+    ("if you would lose unspent mana, that mana becomes colorless instead",
+      #[StaticAbility.unspentManaBecomesColorless]),
+    ("you and creatures you control have protection from the chosen card type",
+      #[StaticAbility.protectionFromChosenCardType]),
+    ("if a creature an opponent controls would die, exile it instead",
+      #[StaticAbility.exileOpponentsDyingCreatures])
+  ]
+
+def exactCondStaticMap : Std.HashMap String (Option Condition → Array StaticAbility) :=
+  Std.HashMap.ofList [
+    ("you may look at the top card of your library any time",
+      fun c => #[.ruleModifying c (.play (.lookAtTopOfLibrary .you))]),
+    ("you may cast creature spells from the top of your library",
+      fun c => #[.ruleModifying c (.play (.mayPlayFrom .you .library (.hasType .creature) false))]),
+    ("you may play lands from the top of your library",
+      fun c => #[.ruleModifying c (.play (.mayPlayFrom .you .library (.hasType .land) true))]),
+    ("you may play lands and cast creature spells from the top of your library",
+      fun c => #[
+        .ruleModifying c (.play (.mayPlayFrom .you .library (.hasType .land) true)),
+        .ruleModifying c (.play (.mayPlayFrom .you .library (.hasType .creature) false))
+      ]),
+    ("each creature you control with toughness greater than its power assigns combat damage equal to its toughness rather than its power",
+      fun c => #[.ruleModifying c (.combat (.assignCombatDamageByToughness StaticAbility.scopeCreaturesYouControl true))]),
+    ("creatures you control assign combat damage equal to toughness if greater",
+      fun c => #[.ruleModifying c (.combat (.assignCombatDamageByToughness StaticAbility.scopeCreaturesYouControl true))]),
+    ("you have no maximum hand size",
+      fun c => #[.ruleModifying c (.player (.maxHandSize .you none))]),
+    ("you have hexproof",
+      fun c => #[.ruleModifying c (.player (.hexproof .you none))]),
+    ("your opponents can't cast spells during your turn",
+      fun _ => #[StaticAbility.opponentsCantCastOnYourTurn]),
+    ("if this card is in your opening hand, you may begin the game with it on the battlefield",
+      fun _ => #[StaticAbility.mayBeginOnBattlefield]),
+    ("if this permanent is in your opening hand, you may begin the game with it on the battlefield",
+      fun _ => #[StaticAbility.mayBeginOnBattlefield]),
+    ("planeswalkers you control aren't put into their owners' graveyards for having 0 loyalty",
+      fun _ => #[StaticAbility.planeswalkersSurviveZeroLoyalty]),
+    ("during combat phase, players can't cast spells or activate abilities that aren't mana abilities",
+      fun _ => #[StaticAbility.noSpellsOrAbilitiesDuringCombat]),
+    ("during combat, players can't cast spells or activate abilities that aren't mana abilities",
+      fun _ => #[StaticAbility.noSpellsOrAbilitiesDuringCombat]),
+    ("you may activate abilities of creatures you control as though those creatures had haste",
+      fun _ => #[StaticAbility.activateCreaturesAsThoughHaste]),
+    ("each power-up ability of permanents you control can be activated an additional time",
+      fun _ => #[StaticAbility.extraPowerUpActivation]),
+    ("you may cast spells as though they had flash",
+      fun c => #[.ruleModifying c (.play (.castAsThoughFlash .you .anyObject false none))]),
+    ("you may cast spells with mana value less than or equal to the number of creatures you control from your hand without paying their mana costs",
+      fun _ => #[StaticAbility.castFromHandFreeUpToCreatures]),
+    ("artifacts and creatures entering the battlefield don't cause abilities to trigger",
+      fun _ => #[StaticAbility.enteringArtifactsCreaturesDontTrigger]),
+    ("noncreature spells you cast have improvise",
+      fun _ => #[StaticAbility.noncreatureSpellsHaveImprovise]),
+    ("instant and sorcery spells you control have split second",
+      fun _ => #[StaticAbility.instantSorcerySplitSecond]),
+    ("creatures with flying can't attack you or block creatures you control",
+      fun c => #[.ruleModifying c (.all #[
+        .combat (.cantAttackPlayer (.all #[.hasType .creature, .hasKeyword (.simple .flying)]) .you none),
+        .combat (.cantBlockMatching (.all #[.hasType .creature, .hasKeyword (.simple .flying)]) (.all #[.hasType .creature, .controlledBy .you]))
+      ])]),
+    ("you may pay {0} rather than pay the equip cost of the first equip ability you activate each turn",
+      fun _ => #[StaticAbility.firstEquipFreeIfEnduringStory]),
+    ("instant and sorcery spells you cast cost {x} less to cast, where x is equipped creature's power",
+      fun _ => #[StaticAbility.instantSorceryCostReductionEqualEquippedPower]),
+    ("instant and sorcery spells you cast with mana value 4 or greater cost {x} less to cast, where x is this permanent's power",
+      fun _ => #[StaticAbility.instantSorceryCostLessEqualPower]),
+    ("instant and sorcery spells you cast with mana value 4 or greater cost {x} less to cast, where x is this creature's power",
+      fun _ => #[StaticAbility.instantSorceryCostLessEqualPower]),
+    ("prevent all damage that would be dealt to this",
+      fun _ => #[StaticAbility.preventAllDamageToThis]),
+    ("prevent all damage that would be dealt to this permanent",
+      fun _ => #[StaticAbility.preventAllDamageToThis]),
+    ("double all damage equipped creature would deal",
+      fun _ => #[StaticAbility.equippedDealsDoubleDamage]),
+    ("if one or more +1/+1 counters would be put on a creature you control, that many plus one +1/+1 counters are put on it instead",
+      fun _ => #[StaticAbility.extraPlusOneCounter]),
+    ("if you would put one or more counters on a permanent you control, put that many plus one of each of those kinds of counters on that permanent instead",
+      fun _ => #[StaticAbility.extraCounterOnPermanents]),
+    ("if a creature you control would connive, instead you draw a card, then that creature connives",
+      fun _ => #[StaticAbility.extraDrawOnConnive]),
+    ("this permanent gets +2/+0 for every seven cards in your graveyard",
+      fun _ => #[StaticAbility.powerPerSevenInGraveyard]),
+    ("this creature gets +2/+0 for every seven cards in your graveyard",
+      fun _ => #[StaticAbility.powerPerSevenInGraveyard]),
+    ("this permanent gets +2/+0 for each graveyard with seven or more cards in it",
+      fun _ => #[StaticAbility.powerPerFatGraveyard 2]),
+    ("this creature gets +2/+0 for each graveyard with seven or more cards in it",
+      fun _ => #[StaticAbility.powerPerFatGraveyard 2]),
+    ("this permanent gets +1/+0 for each creature and planeswalker card in your graveyard",
+      fun _ => #[StaticAbility.powerPerCreatureAndPlaneswalkerCard]),
+    ("this creature gets +1/+0 for each creature and planeswalker card in your graveyard",
+      fun _ => #[StaticAbility.powerPerCreatureAndPlaneswalkerCard]),
+    ("equipped creature has first strike and gets +1/+0 for each instant and sorcery card in your graveyard",
+      fun c => #[.continuous c ObjectFilter.equippedCreature (.all #[
+        .grantKeywords #[Keyword.firstStrike],
+        .modifyPT (.aggregate .count .one (.inZones .yourGraveyard (.any #[.hasType .instant, .hasType .sorcery]))) (.const 0)
+      ])]),
+    ("equipped creature has first strike and gets +1/+0 for the number of instant or sorcery cards in your graveyard",
+      fun c => #[.continuous c ObjectFilter.equippedCreature (.all #[
+        .grantKeywords #[Keyword.firstStrike],
+        .modifyPT (.aggregate .count .one (.inZones .yourGraveyard (.any #[.hasType .instant, .hasType .sorcery]))) (.const 0)
+      ])])
+  ]
+
+
+end Mtg.Engine.Parser

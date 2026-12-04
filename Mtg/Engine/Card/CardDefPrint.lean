@@ -12,7 +12,86 @@ and Stage 1–5 parser modules do not wait on `PrintOracle`.
 -/
 
 namespace Mtg.Engine
+
+namespace PrintedStat
+
+/-- Canonical Oracle rendering of one side of a P/T box (CR 208.1 / 208.2a). -/
+def toOracleStr : PrintedStat → String
+  | .fixed n => toString n
+  | .star k => if k == 0 then "*" else s!"{k}+*"
+
+instance : ToString PrintedStat where
+  toString := toOracleStr
+
+instance : ToOracle PrintedStat where
+  toOracle _ s := s.toOracleStr
+
+end PrintedStat
+
+namespace DeckLimit
+
+/-- Canonical Oracle rules line for a deck-limit override (CR 100.2a). -/
+def toOracleLine (name : String := "this card") : DeckLimit → String
+  | .unlimited => s!"A deck can have any number of cards named {name}."
+  | .maxCopies n => s!"A deck can have up to {englishNumber n} cards named {name}."
+
+instance : ToOracle DeckLimit where
+  toOracle ctx d := d.toOracleLine ctx.selfRef
+
+end DeckLimit
+
 namespace CardDef
+
+/-- Drop a trailing Oracle reminder parenthetical, e.g. `Menace (This creature...)`. -/
+def stripReminderParenthetical (s : String) : String :=
+  match s.splitOn "(" with
+  | [] => s
+  | head :: _ => head.trimAscii.copy
+
+/-- True when `line` restates modeled keywords, e.g. `Haste` or `Reach, deathtouch`.
+A line that is only a parenthetical (e.g. basic-land `{T}: Add` reminder text)
+is not a keyword restatement. -/
+def isKeywordRestatement (k : Array KeywordAbility) (line : String) : Bool :=
+  let kw := KeywordAbility.toOracleList k
+  let cleaned := stripReminderParenthetical ((line.replace "." "").trimAscii.copy)
+  if cleaned.isEmpty then false
+  else
+    let parts := cleaned.splitOn "," |>.map (fun s => s.trimAscii.copy) |>.filter (fun s => !s.isEmpty)
+    !parts.isEmpty && parts.all (fun p => kw.any (fun w => w == p.map Char.toLower))
+
+
+/-- `({T}: Add {R}.)` for each basic land type on a land (CR 305.6). -/
+def basicLandReminderLines (c : CardDef) : List String :=
+  if !c.isLand then []
+  else c.basicLandMana.toList.map fun col => s!"(\{T}: Add \{{col.letter}}.)"
+
+
+/-- Additional cost lines printed on `c`. -/
+def additionalCostLines (c : CardDef) : List String :=
+  c.additionalCosts.toList.map AdditionalCostSpec.toOracleLine
+
+/-- Deck-limit rules line printed on `c`, if any (CR 100.2a). -/
+def deckLimitLines (c : CardDef) : List String :=
+  match c.deckLimitOverride with
+  | none => []
+  | some lim => [lim.toOracleLine c.name]
+
+
+/-- Printed `power/toughness`, if this object has one.
+A creature with neither a number nor a star prints `*/*`. Any other object
+with neither prints nothing (CR 208.3). -/
+def formatPowerToughness (power toughness : Option PrintedStat) (isCreature : Bool) : Option String :=
+  match power, toughness with
+  | none, none => if isCreature then some "*/*" else none
+  | p, t =>
+    let ps := match p with | some s => s.toOracleStr | none => "*"
+    let ts := match t with | some s => s.toOracleStr | none => "*"
+    some s!"{ps}/{ts}"
+
+def ptString (c : CardDef) : String :=
+  (formatPowerToughness c.power c.toughness c.isCreature).getD ""
+
+
 
 /-- Modal header string matching `parseModes` for round-trip Oracle rendering. -/
 abbrev modalHeader (ms : ModalSpec) : String :=

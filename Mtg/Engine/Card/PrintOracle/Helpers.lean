@@ -1,3 +1,5 @@
+import Mtg.Engine.Card.CostManaPrint
+import Mtg.Engine.Card.TargetTriggerPrint
 import Mtg.Engine.Card.Token
 import Mtg.Engine.Card.Effect
 import Mtg.Engine.Card.ActivatedAbility

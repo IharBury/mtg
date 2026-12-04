@@ -1,3 +1,4 @@
+import Mtg.Engine.Card.CostManaPrint
 import Mtg.Engine.Game.Entering
 import Mtg.Engine.Game.Timing
 
@@ -10,6 +11,13 @@ sacrificing, discarding, exiling, or tapping them.
 -/
 
 namespace Mtg.Engine
+
+/-- The cost phrase of `pick`, for prompts and logs. Relocated out of `-O1`
+`Mtg.Engine.GameCore` (`Pending.lean`) into `-O0` `Mtg.Engine.Game` so
+`GameCore` carries zero `ToOracle` dependencies. -/
+def CostPick.phrase : CostPick → String
+  | .custom item => ToOracle.toOracle { capitalize := false } item
+
 namespace Game
 
 /-- Forward reference to `ProposalResume.reverseProposedSpell` (resolved at link time via `@[export]`). -/

@@ -30,7 +30,10 @@ import Mtg.Engine.Tests.Events.Part24
 import Mtg.Engine.Tests.Events.Part25
 import Mtg.Engine.Tests.Events.Part26
 import Mtg.Engine.Tests.Events.Part27
-import Mtg.Engine.Tests.Events.Part28
+import Mtg.Engine.Tests.Events.Part28a
+import Mtg.Engine.Tests.Events.Part28b
+import Mtg.Engine.Tests.Events.Part28c
+import Mtg.Engine.Tests.Events.Part28d
 
 /-!
 # Game events
