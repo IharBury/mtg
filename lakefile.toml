@@ -25,10 +25,11 @@ moreLeancArgs = ["-O0"]
 globs = ["Mtg.Engine.OracleData"]
 
 # Precompiled plugin for the pure card/value AST and rules semantics up through
-# `CardDef` (zero `ToOracle` dependencies). Splitting all Layer-1/2/Ability/`CardDef`
-# printing into `-O0` `CardPrint` and the parser into `OracleParser` lets
+# `CardDef` (zero `ToOracle` or `Card/*` AST `Repr` dependencies). Splitting all
+# Layer-1/2/Ability/`CardDef` printing and structural AST `Repr` (`CardRepr`)
+# into `-O0` `CardPrint` and the parser into `OracleParser` lets
 # `Mtg.Engine.GameCore`, `Mtg.Engine.CardPrint`, and Stage 1–5 parser modules
-# compile in parallel with zero `ToOracle` wait.
+# compile in parallel with zero `ToOracle` or AST `Repr` wait.
 [[lean_lib]]
 name = "Mtg.Engine.CardModel"
 precompileModules = true
@@ -54,6 +55,8 @@ roots = [
   "Mtg.Engine.Card.AbilityResolution",
   "Mtg.Engine.Card.AbilityTypes",
   "Mtg.Engine.Card.Ability",
+  "Mtg.Engine.Card.AstFold",
+  "Mtg.Engine.Card.AstTransform",
   "Mtg.Engine.Card.AstTraverse",
   "Mtg.Engine.Card.Effect",
   "Mtg.Engine.Card.ActivatedAbility",
@@ -66,9 +69,10 @@ roots = [
 ]
 
 # Precompiled `-O0` plugin for all Layer-1, Layer-2, `Ability`-layer, and
-# `CardDef` `ToOracle` rendering and modelling diagnostics. Kept completely off
-# `-O1` `CardModel`, `GameCore`, and Stage 1–5 parser modules so none of them
-# wait on `ToOracle` C compilation.
+# `CardDef` `ToOracle` rendering, modelling diagnostics, and structural `Repr`
+# instances (`CardRepr`). Kept completely off `-O1` `CardModel`, `GameCore`,
+# and Stage 1–5 parser modules so none of them wait on `ToOracle` or AST `Repr`
+# C compilation.
 [[lean_lib]]
 name = "Mtg.Engine.CardPrint"
 precompileModules = true
@@ -83,6 +87,7 @@ roots = [
   "Mtg.Engine.Card.PrintOracle.Abilities",
   "Mtg.Engine.Card.PrintOracle",
   "Mtg.Engine.Card.CardDefPrint",
+  "Mtg.Engine.Card.CardRepr",
 ]
 
 # Precompiled plugin for the Oracle text normalizer, compositional parser, and
@@ -136,6 +141,8 @@ roots = [
   "Mtg.Engine.Game.Event.Queries",
   "Mtg.Engine.Game.Event",
   "Mtg.Engine.Game.State.Core",
+  "Mtg.Engine.Game.State.PermanentReducers",
+  "Mtg.Engine.Game.State.ZoneReducers",
   "Mtg.Engine.Game.State.Reducers",
   "Mtg.Engine.Game.State.Queries",
   "Mtg.Engine.Game.State",
@@ -203,6 +210,7 @@ globs = [
   "Mtg.Engine.Game.Interpreter.InstallEffect",
   "Mtg.Engine.Game.Interpreter.InstrStep",
   "Mtg.Engine.Game.Interpreter.MoveZone",
+  "Mtg.Engine.Game.Interpreter.OptionalStep",
   "Mtg.Engine.Game.Interpreter.Permanent",
   "Mtg.Engine.Game.Interpreter.Player",
   "Mtg.Engine.Game.Interpreter.Stack",
@@ -214,6 +222,7 @@ globs = [
   "Mtg.Engine.Game.Library",
   "Mtg.Engine.Game.LibrarySearch",
   "Mtg.Engine.Game.ManaAbilities",
+  "Mtg.Engine.Game.ManaAbilities.Defs",
   "Mtg.Engine.Game.ManaSolver",
   "Mtg.Engine.Game.ManaSolver.Flow",
   "Mtg.Engine.Game.ManaSolver.Plan",

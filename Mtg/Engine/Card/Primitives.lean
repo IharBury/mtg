@@ -35,7 +35,7 @@ inductive ZoneKind where
   | ante
   /-- Cards outside the game, e.g. sideboards (CR 400.11b). -/
   | outside
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 namespace ZoneKind
 
@@ -108,7 +108,7 @@ inductive ZoneVerb where
   | returnToHand
   | shuffleIntoLibrary
   | playLand
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Where an object is placed in a library when moving to `.library _` (CR 401). -/
 inductive LibraryPosition where
@@ -116,7 +116,7 @@ inductive LibraryPosition where
   | bottom
   | fromTop (offset : Nat)
   | shuffledIn
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Parameter-free designation tag for card-level predicates and filters
 (CR 400.7 / 701.15b / 701.54b). -/
@@ -125,7 +125,7 @@ inductive PermanentDesignationTag where
   | goaded
   | prepared
   | harnessed
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Designations a permanent can have on the battlefield (CR 400.7 / 701.15b / 701.54b). -/
 inductive PermanentDesignation where
@@ -133,7 +133,7 @@ inductive PermanentDesignation where
   | goaded (byPlayer : PlayerId) (untilNextTurn : Bool := true) -- CR 701.15b
   | prepared                                                    -- CR 723
   | harnessed                                                   -- CR 701.64
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Project a concrete `PermanentDesignation` to its parameter-free `PermanentDesignationTag`. -/
 def PermanentDesignation.tag : PermanentDesignation → PermanentDesignationTag
@@ -146,7 +146,7 @@ def PermanentDesignation.tag : PermanentDesignation → PermanentDesignationTag
 inductive PlayerDesignation where
   | citysBlessing
   | enduringStory
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- A cost payment kind (CR 118, 601.2h, 602.2b, 606.4). -/
 inductive CostKind where
@@ -174,7 +174,7 @@ inductive CostKind where
   | putCounters         -- CR 118.3 / 122.1
   | cycle               -- CR 702.29
   | reveal              -- CR 118.3 / 701.20 (reveal card(s) from hand as a cost)
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Priority tiers for choosing among multiple applicable replacement or
 prevention effects on the same event (CR 616.1a–e). -/
@@ -191,7 +191,7 @@ inductive ReplacementTier where
   | auraHost
   /-- CR 616.1e: Any other applicable replacement or prevention effect. -/
   | other
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Numeric priority rank for `ReplacementTier` (CR 616.1a–e): smaller ranks
 apply first. -/
@@ -213,7 +213,7 @@ inductive SetOrAdd where
   | addDedup
   /-- Replace existing creature subtypes with the given subtypes while keeping noncreature subtypes (CR 205.1a). -/
   | setAndKeepNoncreatureSubtypes
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Compositional Layer 4 type/subtype/supertype modification (CR 205.1a–b / 205.3d / 613.1d). -/
 structure TypeSetMod where
@@ -224,7 +224,7 @@ structure TypeSetMod where
   removeTypes : Array CardType := #[]
   removeSubtypes : Array CardSubtype := #[]
   removeSupertypes : Array Supertype := #[]
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 namespace TypeSetMod
 
@@ -282,7 +282,7 @@ structure ColorSetMod where
   mode : SetOrAdd := .add
   colors : ColorSet := ColorSet.empty
   removeColors : ColorSet := ColorSet.empty
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 namespace ColorSetMod
 
@@ -301,7 +301,7 @@ end ColorSetMod
 inductive TextChange where
   | replaceCreatureType (fromSub toSub : CardSubtype)
   | replaceColorWord (fromCol toCol : Color)
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Functorial Layer 3 text-change application (CR 612.2 / 613.1c).
 Every ability, filter, token spec, mana restriction, and expression AST node

@@ -13,6 +13,9 @@ import Mtg.Engine.Card.SpellResolution
 import Mtg.Engine.Card.AbilityResolution
 import Mtg.Engine.Card.AbilityTypes
 import Mtg.Engine.Card.Ability
+import Mtg.Engine.Card.AstFold
+import Mtg.Engine.Card.AstTransform
+import Mtg.Engine.Card.AstTraverse
 import Mtg.Engine.Card.Effect
 import Mtg.Engine.Card.ActivatedAbility
 import Mtg.Engine.Card.TriggerPattern
@@ -26,6 +29,7 @@ import Mtg.Engine.Card.CostManaPrint
 import Mtg.Engine.Card.TargetTriggerPrint
 import Mtg.Engine.Card.PrintOracle
 import Mtg.Engine.Card.CardDefPrint
+import Mtg.Engine.Card.CardRepr
 import Mtg.Engine.Card.OracleNorm
 import Mtg.Engine.Card.Parser.TextScan
 import Mtg.Engine.Card.Parser.FrameSplit
@@ -80,23 +84,29 @@ This module re-exports the `Mtg.Engine.Card.*` files, one per abstraction:
   and `ObjectExpr`.
 - `Targeting`: unified `TargetSpec` / `TargetSlot` / `TargetDomain` and
   `HasTargeting` (CR 115.1).
+- `AstFold` / `AstTransform` / `AstTraverse`: parallel total `AstFold` and
+  `AstTransform` traversals over Layer-2 and Layer-3 ASTs behind the thin
+  `AstTraverse` barrel (`Effect` and `CardDef` narrow onto `AstFold`).
 - `ExprPrint`, `CostManaPrint`, `TargetTriggerPrint`, `PrintOracle`
-  (`PrintOracle.{Helpers, RuleHelpers, Instruction, Abilities}`), &
-  `CardDefPrint`: separate `-O0` `Mtg.Engine.CardPrint` plugin providing
-  canonical `ToOracle` pretty-printers for Layer-1 expressions, Layer-2
-  costs/mana/keywords/targeting/trigger patterns, `TokenSpec`,
+  (`PrintOracle.{Helpers, RuleHelpers, Instruction, Abilities}`),
+  `CardDefPrint`, & `CardRepr`: separate `-O0` `Mtg.Engine.CardPrint` plugin
+  providing canonical `ToOracle` pretty-printers for Layer-1 expressions,
+  Layer-2 costs/mana/keywords/targeting/trigger patterns, `TokenSpec`,
   `Effect`/`Instruction`, `ActivatedAbility`, `TriggeredAbility`, and
   `StaticAbility`, plus `CardDef` formatting (`renderFullOracle`, `summary`,
-  `abilitiesText`, `ptString`) and `modellingError?`.
+  `abilitiesText`, `ptString`), `modellingError?`, and standalone structural
+  `Repr` instances (`CardRepr`).
 - `Parser.{TextScan, FrameSplit, Lexer, ExprAtoms, ExprNounValue,
   ExprDurationHistory, ExprCondition, ExprGrammar, TargetGrammar,
   CostKeywordGrammar, TriggerGrammar, ManaGrammar, DiscourseBind,
   TokenEmblemGrammar, RefObjCore, RefObjDest, RefObjValue, RefObjGrammar,
   InspectSearchGrammar, ContinuousModGrammar, StaticTables, StaticCoreRules,
-  StaticGrammar, AtomicInstr.*, InstructionClause, InstructionModal,
-  InstructionIdioms, InstructionCombinators, InstructionGrammar, AbilityGrammar,
-  ParagraphClass}`: five-stage parallel compositional Oracle parser
-  (CR 113.3 / 201–212 / 602–616 / 702).
+  StaticGrammar, AtomicInstr.{ZoneMove, PermanentCounter, DamageLife,
+  PlayerAction, DamageLifePlayer, ContinuousRule}, InstructionSpecialClauses,
+  InstructionClause, InstructionModal, InstructionIdioms,
+  InstructionCombinators, InstructionGrammar, AbilityGrammar, ParagraphClass}`:
+  five-stage parallel compositional Oracle parser (CR 113.3 / 201–212 /
+  602–616 / 702).
 - `ParseOracle`: public entry points (`parseOracleCard`, `renderFullOracle`,
   `formatPrintedCard`, `oracleRoundtripDiff`).
 - `SpellResolution` / `AbilityResolution`: demo-agent

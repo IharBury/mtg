@@ -691,7 +691,6 @@ private def slotMentionsTarget (s : TargetSlot) : Bool :=
 Returns `#[]` when required slots cannot all be filled simultaneously while
 respecting CR 115.3 distinctness, cross-slot `priorTargetSlots` dependencies,
 and `GroupTargetConstraint`s. -/
-@[export mtg_game_legal_targets_for_spec]
 def legalTargetsForSpec (g : Game) (caster : PlayerId) (spec : TargetSpec)
     (sourceId : Option ObjectId := none)
     (stackSelfId : Option ObjectId := none) : Array Target :=

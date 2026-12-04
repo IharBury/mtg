@@ -27,7 +27,7 @@ structure SpellManaOutcome where
   spentAmount : Nat := 0
   spentColorCount : Nat := 0
   explicitRiders : Array SpellRiderSpec := #[]
-deriving BEq, Repr, Inhabited
+deriving BEq, Inhabited
 
 /-- Summary of which `ManaSpentPred` / `ValueExpr.manaSpent` attributes are
 referenced by the proposed spell, live objects in active zones, or delayed
@@ -39,7 +39,7 @@ structure ManaSpentInterest where
   anyAmount : Bool := false
   anyColorCount : Bool := false
   riders : Array SpellRiderSpec := #[]
-deriving BEq, Repr, Inhabited
+deriving BEq, Inhabited
 
 def ManaSpentInterest.isEmpty (i : ManaSpentInterest) : Bool :=
   !i.fromTreasure && i.fromSourceIds.isEmpty && i.colors.isEmpty &&

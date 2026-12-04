@@ -585,20 +585,17 @@ structure SubFaceFrame where
   kind : SubFaceKind
   base : CardDef
   rules : List String
-deriving Repr
 
 /-- Parsed header, unparsed rules lines, and sub-faces of one card face (CR 201–212). -/
 structure FaceFrame where
   base : CardDef
   rules : List String
   subFaces : Array SubFaceFrame := #[]
-deriving Repr
 
 /-- Parsed frame of a full printed card (front face + optional `//` back face, CR 712). -/
 structure CardFrame where
   front : FaceFrame
   back? : Option FaceFrame := none
-deriving Repr
 
 /-- Stage-1 split of an Adventure (`//ADV//`) or Prepare (`//PREP//`) sub-face block. -/
 def splitSubFaceFrame (kind : SubFaceKind) (lines : List String) : Except String SubFaceFrame :=

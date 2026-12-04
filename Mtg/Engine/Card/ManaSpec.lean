@@ -26,7 +26,7 @@ inductive ManaPoolPalette where
   /-- Types of mana that lands matching `lands` could produce (CR 106.7, e.g.
   Exotic Orchard, Reflecting Pool). -/
   | typesLandsCouldProduce (lands : ObjectExpr)
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 namespace ManaPoolPalette
 
@@ -50,7 +50,7 @@ inductive ManaSpec where
   When `includeColorless` is `false` ("any color", e.g. Exotic Orchard), `{C}` is excluded;
   when `true` ("any type", e.g. Reflecting Pool), `{C}` is included. -/
   | colorAmong (palette : ManaPoolPalette) (includeColorless : Bool := false)
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 namespace ManaSpec
 
@@ -124,7 +124,7 @@ structure ManaProductionSpec where
   damageYou : Nat := 0
   /-- True when this mana isn't lost as steps and phases end until end of turn (CR 106.4 / 500.4). -/
   dontLoseUntilEot : Bool := false
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 namespace ManaProductionSpec
 

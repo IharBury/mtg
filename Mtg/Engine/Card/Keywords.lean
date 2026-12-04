@@ -35,7 +35,7 @@ inductive GiftKind where
   | treasure
   /-- CR 702.174i: Gift an Octopus. -/
   | octopus
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 namespace GiftKind
 
@@ -66,7 +66,7 @@ inductive QualityFilter where
   | subtype (s : SubtypeRef)
   | objectPred (pred : ObjectPred)
   | multicolored
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-- Quality protected against by `"protection from [quality]"` (CR 702.16). -/
 inductive ProtectionQuality where
@@ -78,7 +78,7 @@ inductive ProtectionQuality where
   | everything
   | allColors
   | colorless
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-- Unified, parameterized CR 702 keyword ability (23 constructors: `.simple` +
 22 parameterized keywords). Stored as `Array KeywordAbility` on `CardDef`,
@@ -130,7 +130,7 @@ inductive KeywordAbility where
   | replicate (cost : CostSpec)
   /-- Hideaway `count` (CR 702.75). -/
   | hideaway (count : Nat)
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-- All 15 CR 122.1b keyword counters mapped to the `KeywordAbility` they grant
 in Layer 6 (CR 613.1f / 613.7c). -/

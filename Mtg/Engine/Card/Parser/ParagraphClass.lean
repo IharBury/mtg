@@ -1,3 +1,4 @@
+import Mtg.Engine.Card.AstTransform
 import Mtg.Engine.Card.CardDef
 import Mtg.Engine.Card.Keywords
 import Mtg.Engine.Card.Parser.TextScan

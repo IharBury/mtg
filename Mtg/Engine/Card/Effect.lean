@@ -1,4 +1,4 @@
-import Mtg.Engine.Card.AstTraverse
+import Mtg.Engine.Card.AstFold
 import Mtg.Engine.Card.SpellResolution
 import Mtg.Engine.Card.Token
 

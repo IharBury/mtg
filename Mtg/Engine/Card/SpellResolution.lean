@@ -32,6 +32,6 @@ inductive SpellCastKind where
   | draw
   /-- Counter a spell. -/
   | counter
-deriving Repr, Inhabited, BEq, DecidableEq
+deriving Inhabited, BEq, DecidableEq
 
 end Mtg.Engine

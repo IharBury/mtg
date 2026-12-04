@@ -4,8 +4,9 @@ import Mtg.Engine.Card.AbilityTypes
 # Unified CR 113.3 Ability & One-Shot `Instruction` AST
 
 Defines the 16-type stratified `mutual` ability/instruction block
-(`GrantedAbility` through `StaticAbility`), single-tuple derived `BEq` / `Repr`
-/ `HasTextChange` instances, `SpellAbility`, and `flatten` helpers on top of
+(`GrantedAbility` through `StaticAbility`), single-tuple derived `BEq` /
+`HasTextChange` instances (`Repr` lives off `-O1` `CardModel` in `-O0`
+`Mtg.Engine.Card.CardRepr`), `SpellAbility`, and `flatten` helpers on top of
 the non-mutual leaf types in `Mtg/Engine/Card/AbilityTypes.lean`.
 -/
 
@@ -230,7 +231,7 @@ inductive StaticAbility where
 
 end
 
-/-! ### 5. Default Field Values, `Inhabited`, Single-Tuple `BEq` / `Repr`, and `HasTextChange` -/
+/-! ### 5. Default Field Values, `Inhabited`, Single-Tuple `BEq`, and `HasTextChange` -/
 
 -- Default values for structure fields whose types belong to the mutual block.
 def CustomTokenSpec.abilities._default : Array GrantedAbility := #[]
@@ -260,8 +261,9 @@ instance : Inhabited TriggeredAbility := ⟨{}⟩
 instance : Inhabited ContinuousModification := ⟨.all #[]⟩
 instance : Inhabited StaticAbility := ⟨.ruleModifying none (.all #[])⟩
 
--- Derive the 16-way mutual `BEq`, `Repr`, and `HasTextChange` instances ONCE.
-deriving instance BEq, Repr, HasTextChange for GrantedAbility
+-- Derive the 16-way mutual `BEq` and `HasTextChange` instances ONCE
+-- (`Repr` lives off `-O1` `CardModel` in `-O0` `Mtg.Engine.Card.CardRepr`).
+deriving instance BEq, HasTextChange for GrantedAbility
 
 instance : BEq CustomTokenSpec := ⟨instBEqGrantedAbility.beq_2⟩
 instance : BEq CopyModification := ⟨instBEqGrantedAbility.beq_3⟩
@@ -279,22 +281,6 @@ instance : BEq TriggeredAbility := ⟨instBEqGrantedAbility.beq_14⟩
 instance : BEq ContinuousModification := ⟨instBEqGrantedAbility.beq_15⟩
 instance : BEq StaticAbility := ⟨instBEqGrantedAbility.beq_16⟩
 
-instance : Repr CustomTokenSpec := ⟨instReprGrantedAbility.repr_2⟩
-instance : Repr CopyModification := ⟨instReprGrantedAbility.repr_3⟩
-instance : Repr TokenSpec := ⟨instReprGrantedAbility.repr_4⟩
-instance : Repr StaticReplacementSpec := ⟨instReprGrantedAbility.repr_5⟩
-instance : Repr EmblemSpec := ⟨instReprGrantedAbility.repr_6⟩
-instance : Repr CreateOp := ⟨instReprGrantedAbility.repr_7⟩
-instance : Repr DelayedTriggerSpec := ⟨instReprGrantedAbility.repr_8⟩
-instance : Repr ModalSpec := ⟨instReprGrantedAbility.repr_9⟩
-instance : Repr InstallEffectOp := ⟨instReprGrantedAbility.repr_10⟩
-instance : Repr Instruction := ⟨instReprGrantedAbility.repr_11⟩
-instance : Repr Effect := ⟨instReprGrantedAbility.repr_12⟩
-instance : Repr ActivatedAbility := ⟨instReprGrantedAbility.repr_13⟩
-instance : Repr TriggeredAbility := ⟨instReprGrantedAbility.repr_14⟩
-instance : Repr ContinuousModification := ⟨instReprGrantedAbility.repr_15⟩
-instance : Repr StaticAbility := ⟨instReprGrantedAbility.repr_16⟩
-
 /-- Spell ability on a card or sub-face, uniting the resolving `Effect` with
 spell-level additional casting costs (CR 113.3a / 118.8). Spell-casting
 restrictions and free-cast cost modifiers live on `StaticAbility`
@@ -303,7 +289,7 @@ alternative costs expand via `KeywordAbility.expand` (`ExpandedKeyword.alternati
 structure SpellAbility where
   effect : Effect := {}
   additionalCosts : Array AdditionalCostSpec := #[]
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 namespace StaticReplacementSpec
 

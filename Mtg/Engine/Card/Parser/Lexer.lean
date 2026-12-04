@@ -36,7 +36,7 @@ inductive MechanicLabel where
   | teamwork
   | infinity
   | anchor (name : String)
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Normalize gendered self-pronouns on named legendary creatures/planeswalkers
 (`he`/`she`/`him` → `it`, `he's`/`she's` → `it's`, `his` → `its`, `her` → `its`

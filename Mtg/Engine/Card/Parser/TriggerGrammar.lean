@@ -26,7 +26,7 @@ structure ParsedTriggerHeader where
   activeZones : Array ZoneKind := #[.battlefield]
   limit : TriggerLimit := .unlimited
   effectText : String
-deriving Repr, Inhabited, BEq
+deriving Inhabited, BEq
 
 /-- Lightweight single-symbol mana type check (`{W}`/`{U}`/`{B}`/`{R}`/`{G}`/`{C}`) so
 `TriggerGrammar` compiles in parallel with `CostKeywordGrammar` and `ManaGrammar`. -/

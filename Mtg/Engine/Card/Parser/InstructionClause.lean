@@ -1,4 +1,5 @@
 import Mtg.Engine.Card.Ability
+import Mtg.Engine.Card.AstTransform
 import Mtg.Engine.Card.Effect
 import Mtg.Engine.Card.Trigger
 import Mtg.Engine.Card.Parser.TextScan
@@ -13,6 +14,7 @@ import Mtg.Engine.Card.Parser.TokenEmblemGrammar
 import Mtg.Engine.Card.Parser.RefObjGrammar
 import Mtg.Engine.Card.Parser.InspectSearchGrammar
 import Mtg.Engine.Card.Parser.ContinuousModGrammar
+import Mtg.Engine.Card.Parser.InstructionSpecialClauses
 import Mtg.Engine.Card.Parser.AtomicInstr.ZoneMove
 import Mtg.Engine.Card.Parser.AtomicInstr.PermanentCounter
 import Mtg.Engine.Card.Parser.AtomicInstr.DamageLifePlayer
@@ -25,6 +27,8 @@ import Mtg.Engine.Card.Parser.AtomicInstr.ContinuousRule
 `parseAtomicInstr`, `parseSingleClause`, `EffectLoopState`, and shared combinator
 helpers (`parseMayUpToCost`, `condHasCastPred`, `applyInsteadStep`, `keepTypesOnAnim`)
 used by the parallel modal, multi-sentence idiom, and conditional/reflexive modules.
+One-shot replacement-effect and delayed-trigger clause branches live in
+`Mtg/Engine/Card/Parser/InstructionSpecialClauses.lean`.
 -/
 
 namespace Mtg.Engine.Parser
@@ -35,7 +39,7 @@ open Mtg.Engine.OracleNorm
 /-! ### Atomic Instruction Dispatcher (O(1) Lead-Verb Routing) -/
 
 /-- Parse one atomic one-shot instruction clause using `O(1)` lead-word dispatch
-across the four parallel `AtomicInstr/*` modules, updating `DiscourseCtx`.
+across the parallel `AtomicInstr/*` modules, updating `DiscourseCtx`.
 Returns `(Instruction × Bool_mayBind × DiscourseCtx)`. -/
 partial def parseAtomicInstr (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (raw : String) :
     Option (Instruction × Bool × DiscourseCtx) := Id.run do
@@ -99,12 +103,6 @@ partial def parseAtomicInstr (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (r
 
 /-! ### Intra-Sentence Combinator Parser -/
 
-private def substTriggerPatSubj (subj : ObjectRef) (pat : TriggerPattern) : TriggerPattern :=
-  ({ expr := { onObjectPred := fun | .sameAs .this => .sameAs subj | p => p } } : AstTransform).mapTriggerPattern pat
-
-private def rebindPatVar (v : VarId) (p : ObjectPred) : ObjectPred :=
-  ({ onObjectRef := fun | .stepVar _ => .stepVar v | r => r } : ExprTransform).mapObjectPred p
-
 private def replaceTargetSlotWithAll (slotIdx : Nat) (instr : Instruction) : Instruction :=
   ({ expr := { onObjectExpr := fun | .target i => if i == slotIdx then .allTargets else .target i | o => o }
      onRecipientExpr := fun | .targetSlot i => if i == slotIdx then .allTargets else .targetSlot i | r => r
@@ -120,136 +118,9 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
       | other => other
   } : AstTransform).mapInstruction instr
 
-/-- Parse one single-sentence clause (handling `", where X is ..."`, leading `"Then "`,
-`", then "`, `"unless <player> pays <cost>"`, `"For each ..., ..."`, `"You may ..."`,
-`"If <cond>, ..."`, `"When you do, ..."`, single-sentence search, compound `"A and B"`,
-and atomic instructions). -/
-partial def parseSingleClause (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (raw : String) :
-    Option (Instruction × Bool × DiscourseCtx) := Id.run do
-  let s0 := cleanClause raw
-  if s0.isEmpty then return none
-  let sl0 := LowerSlice.of s0
-  let s0Low := sl0.low
-
-  -- Peel optional leading `"Then "`
-  if let some rest := sl0.dropPrefixLow? "then " then
-    return parseSingleClause qp ctx rest
-
-  -- Scoped multi-step sequence joined by `"; "` (inside `ifCond` / `optional` / `Otherwise`)
-  if s0.contains ';' && !sl0.startsWithLow "if " && !sl0.startsWithLow "for each " &&
-      !sl0.startsWithLow "when you do, " && !sl0.startsWithLow "if you do, " &&
-      !sl0.startsWithLow "until end of turn, when" && !sl0.startsWithLow "until end of turn, at " &&
-      !sl0.startsWithLow "at the beginning of " then
-    let semiParts := (s0.splitOn ";").map cleanClause |>.filter (!·.isEmpty)
-    if semiParts.length >= 2 then
-      let mut sSteps : Array (Option VarId × Instruction) := #[]
-      let mut curCtx := ctx
-      let mut ok := true
-      for sp in semiParts do
-        match parseSingleClause qp curCtx sp with
-        | some (si, sb, cNext) =>
-          let (sv?, cAlloc) := if sb then let (v, c) := cNext.allocVar; (some v, c) else (none, cNext)
-          sSteps := sSteps.push (sv?, si)
-          curCtx := cAlloc
-        | none => ok := false; break
-      if ok && !sSteps.isEmpty then
-        return some (assembleBoundSteps sSteps, false, curCtx)
-
-  -- Split `", and that player ..."` before `", where X is "` (`Palantír of Orthanc`)
-  if let some (lhs, rhs) := sl0.splitFirstLow? ", and that player " then
-    if let some (i1, b1, ctx1) := parseSingleClause qp ctx lhs then
-      let (v1?, ctxMid) := if b1 then let (v, c) := ctx1.allocVar; (some v, c) else (none, ctx1)
-      if let some (i2, b2, ctx2) := parseSingleClause qp ctxMid ("that player " ++ rhs) then
-        return some (assembleBoundSteps #[(v1?, i1), (none, i2)], b2, ctx2)
-
-  -- Peel trailing `", where X is <ValueExpr>"` (or American-quote `," where X is <ValueExpr>`)
-  let whereXSplit? : Option (String × String) :=
-    match sl0.splitLastLow? ", where x is " with
-    | some pair => some pair
-    | none =>
-      let parts := s0.splitOn ",\" where X is "
-      if parts.length == 2 then some (parts[0]! ++ "\"", parts[1]!)
-      else
-        let partsLow := s0.splitOn ",\" where x is "
-        if partsLow.length == 2 then some (partsLow[0]! ++ "\"", partsLow[1]!)
-        else none
-  if let some (lhs, xStr0) := whereXSplit? then
-    let xStr := cleanClause (replaceCardNameOutsideQuotes xStr0 ctx.cardName "this permanent")
-    if let some (instr, bindable, ctx1) := parseSingleClause qp ctx lhs then
-      let xLow := lower xStr
-      let (xStrEff, ctxVal) : String × DiscourseCtx :=
-        if xLow.contains "target player's" then
-          let (idx, c2) := ctx1.pushTargetSlot { domain := .player .any }
-          (xStr.replace "target player's" "that player's", { c2 with lastPlayer? := some (.target idx) })
-        else if xLow.contains "target opponent's" then
-          let (idx, c2) := ctx1.pushTargetSlot { domain := .player .opponent }
-          (xStr.replace "target opponent's" "that player's", { c2 with lastPlayer? := some (.target idx) })
-        else (xStr, ctx1)
-      if let some xVal := parseValueWithCtx ctxVal xStrEff then
-        let slots' := substSlotsX xVal ctxVal.slots
-        return some (substInstrX xVal instr, bindable, { ctxVal with slots := slots', boundX? := some xVal })
-
-  -- Keep `"Put <obj> on top of its owner's library, then shuffle"` atomic
-  if sl0.startsWithLow "put " && sl0.endsWithLow "library, then shuffle" then
-    if let some res := parseAtomicInstr qp ctx s0 then
-      return some res
-
-  -- Single-sentence search library / inspect library inside combinators
-  if sl0.startsWithLow "search " || s0Low.contains " searches " then
-    if let some (instr, _, ctx1) := parseSearchLibrarySeq? ctx #[s0] 0 then
-      return some (instr, true, ctx1)
-  if sl0.startsWithLow "reveal cards from the top of " || sl0.startsWithLow "look at the top " ||
-      sl0.startsWithLow "reveal the top " then
-    if let some (instr, _, ctx1) := parseInspectLibrarySeq? ctx #[s0] 0 then
-      return some (instr, true, ctx1)
-
-  -- Replacement-effect one-shot sentences
-  if sl0.startsWithLow "if this spell would leave the stack, exile it instead" then
-    return some (.installEffect (.applyReplacement .untilEndOfTurn .exileOnLeaveStack), false, ctx)
-  if sl0.startsWithLow "if a spell cast this way would be put into a graveyard, exile it instead" then
-    return some (.installEffect (.applyReplacement .untilEndOfTurn (.exileInsteadOfDying { zones := .stack, pred := .anyObject } none)), false, ctx)
-  if let some ifRest := sl0.dropPrefixLow? "if " then
-    if let some (subjStr, _) := (splitFirstUnquotedCI? ifRest " would die this turn, exile it instead").orElse
-        (fun _ => splitFirstUnquotedCI? ifRest " would die, exile it instead") then
-      let subjLow := lower subjStr
-      let scope : ObjectFilter :=
-        if subjLow == "that creature" || subjLow == "it" then
-          { zones := .battlefield, pred := .sameAs (.target (ctx.lastTargetSlot?.getD 0)) }
-        else match parseNounPhrase subjStr with
-          | some np => np.filter
-          | none => { zones := .battlefield, pred := .hasType .creature }
-      return some (.installEffect (.applyReplacement .untilEndOfTurn (.exileInsteadOfDying scope none)), false, ctx)
-
-  -- `"If you do, when you do, <reflexive>"` (`Thorin, Mountain-king`)
-  if let some reflStr := sl0.dropPrefixLow? "if you do, when you do, " then
-    let reflCtx : DiscourseCtx := {
-      cardName := ctx.cardName
-      isTrigger := true
-      lastSubject? := none
-      lastPlayer? := ctx.lastPlayer?
-      lastActionVar? := none
-      nextVarIdx := ctx.nextVarIdx
-    }
-    if let some (reflBody, _, reflCtx') := parseSingleClause qp reflCtx reflStr then
-      let reflEff : Effect := { targets := reflCtx'.toTargetSpec, body := reflBody }
-      let cond := Condition.stepSucceeded (ctx.lastActionVar?.getD ⟨0⟩)
-      return some (.ifCond cond (mkReflexiveWhenYouDo reflEff) .noop, false, ctx)
-
-  -- `"When you do, <reflexive>"` (CR 603.12)
-  if let some reflStr := sl0.dropPrefixLow? "when you do, " then
-    let reflCtx : DiscourseCtx := {
-      cardName := ctx.cardName
-      isTrigger := true
-      lastSubject? := ctx.lastSubject?
-      lastPlayer? := ctx.lastPlayer?
-      lastActionVar? := ctx.lastActionVar?
-      nextVarIdx := ctx.nextVarIdx
-    }
-    if let some (reflBody, _, reflCtx') := parseSingleClause qp reflCtx reflStr then
-      let reflEff : Effect := { targets := reflCtx'.toTargetSpec, body := reflBody }
-      return some (mkReflexiveWhenYouDo reflEff, false, ctx)
-
-  -- `"For each <iter>, <body>"`
+private def parseForEachClause?
+    (parseSub : DiscourseCtx → String → Option (Instruction × Bool × DiscourseCtx))
+    (ctx : DiscourseCtx) (sl0 : LowerSlice) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
   if let some rest := sl0.dropPrefixLow? "for each " then
     if let some (iterStr0, bodyStr) := splitFirstUnquotedCI? rest ", " then
       let iterLow0 := lower iterStr0
@@ -258,7 +129,7 @@ partial def parseSingleClause (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (
         let isOpt := (lower bodyStr).startsWith "you may "
         return some (.permanent (.reselectAttackTarget subj isOpt), false, ctx)
       if iterLow0 == "opponent you attacked this turn" then
-        if let some (.create (.tokens who cnt sp mods), bC, ctxC) := parseSingleClause qp ctx bodyStr then
+        if let some (.create (.tokens who cnt sp mods), bC, ctxC) := parseSub ctx bodyStr then
           let mult := ValueExpr.playerMetric .opponentsAttackedThisTurn .you
           let total := if cnt == .const 1 then mult else .binary .mul cnt mult
           return some (.create (.tokens who total sp mods), bC, ctxC)
@@ -277,7 +148,7 @@ partial def parseSingleClause (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (
                 let mult : ValueExpr :=
                   if cleanedPred == .anyObject then .stepMetric .movedCount v
                   else .aggregate .count .one (.filter (.stepObjects v) cleanedPred)
-                if let some (innerB, bB, ctxB) := parseSingleClause qp ctx bodyStr then
+                if let some (innerB, bB, ctxB) := parseSub ctx bodyStr then
                   match innerB with
                   | .permanent (.modifyCounters (.put k c0) obj ch?) =>
                     let total := if c0 == .const 1 then mult else .binary .mul c0 mult
@@ -300,7 +171,7 @@ partial def parseSingleClause (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (
         if pfFilter == .opponent || pfFilter == .any then
           let slotsBefore := ctx.slots.size
           let probeCtx := { ctx with lastPlayer? := some (.matching .anyPlayer .thatPlayer) }
-          if let some (bodyT, bT, ctxT) := parseSingleClause qp probeCtx bodyStr then
+          if let some (bodyT, bT, ctxT) := parseSub probeCtx bodyStr then
             if ctxT.slots.size == slotsBefore + 1 then
               let slot := ctxT.slots[slotsBefore]!
               if slot.domain != slot.domain.substitutePlayerFilter .thatPlayer .you then
@@ -335,7 +206,7 @@ partial def parseSingleClause (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (
              | none =>
                if iterLow0 == "target" then some (.eachTargetSlot, ctx1)
                else none) then
-        if let some (body, _, ctx2) := parseSingleClause qp iterCtx bodyStr then
+        if let some (body, _, ctx2) := parseSub iterCtx bodyStr then
           let isOptPutFromHand :=
             match body with
             | .optional _ none (.moveZone (.inZones { zones := #[.hand], .. } _) (.battlefield _) .put _) .noop _ => true
@@ -343,10 +214,13 @@ partial def parseSingleClause (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (
           if isOptPutFromHand then
             return some (.forEach pf v body, false, { ctx2 with lastActionVar? := ctx.lastActionVar? })
           return some (.forEach pf v body, true, ctx2)
+  return none
 
-  -- `", then "` sequential split
+private def parseThenSplitClause?
+    (parseSub : DiscourseCtx → String → Option (Instruction × Bool × DiscourseCtx))
+    (ctx : DiscourseCtx) (sl0 : LowerSlice) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
   if let some (lhs, rhs0) := sl0.splitFirstLow? ", then " then
-    if let some (i1, b1, ctx1) := parseSingleClause qp ctx lhs then
+    if let some (i1, b1, ctx1) := parseSub ctx lhs then
       let (v1?, ctxMid0) := if b1 then let (v, c) := ctx1.allocVar; (some v, c) else (none, ctx1)
       let ctxMid :=
         match v1?, i1 with
@@ -360,7 +234,7 @@ partial def parseSingleClause (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (
             rl.startsWith "mills " || rl.startsWith "exiles " || rl.startsWith "shuffles " then
           "that player " ++ rhs0
         else rhs0
-      if let some (i2Raw, b2, ctx2) := parseSingleClause qp ctxMid rhs then
+      if let some (i2Raw, b2, ctx2) := parseSub ctxMid rhs then
         let i2 :=
           match ctx.isSpell, i1, v1?, i2Raw with
           | true, .create (.tokens ..), some v1, .permanent (.modifyCounters cm (.inZones zs (.all ps)) ch) =>
@@ -379,11 +253,14 @@ partial def parseSingleClause (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (
             if ctx2.lastActionVar? == some v then { ctx2 with lastActionVar? := none } else ctx2
           | none, _ => ctx2
         return some (combined, b2, ctxOut)
+  return none
 
-  -- `"<action> unless <player> pays <cost>"` / `"<action> unless <cond>"`
+private def parseUnlessClause?
+    (parseSub : DiscourseCtx → String → Option (Instruction × Bool × DiscourseCtx))
+    (ctx : DiscourseCtx) (sl0 : LowerSlice) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
   if let some (actStr, unlessTail) := sl0.splitFirstLow? " unless " then
     if let some (payerStr, costStr) := splitFirstUnquotedCI? unlessTail " pays " then
-      if let some (act, b1, ctx1) := parseSingleClause qp ctx actStr then
+      if let some (act, b1, ctx1) := parseSub ctx actStr then
         if let some (payer, ctx2) := parsePlayerWithCtx ctx1 payerStr then
           let costNorm := replaceCardNameOutsideQuotes costStr ctx.cardName "this permanent"
           if let some cost := parseCostSpec costNorm then
@@ -396,17 +273,20 @@ partial def parseSingleClause (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (
           let pf : PlayerFilter := if aLow.startsWith "each opponent " then .opponent else .any
           let restAct := (dropPrefixCI? actStr "each opponent ").orElse (fun _ => dropPrefixCI? actStr "each player ") |>.getD actStr
           let (v, ctx1) := ctx.allocLoopVar
-          if let some (act, b1, ctx2) := parseSingleClause qp { ctx1 with lastPlayer? := some (.stepPlayers v) } ("that player " ++ restAct) then
+          if let some (act, b1, ctx2) := parseSub { ctx1 with lastPlayer? := some (.stepPlayers v) } ("that player " ++ restAct) then
             return some (.forEach (.eachPlayer pf) v (.unlessPays (.stepPlayers v) cost act), b1, ctx2)
-        else if let some (act, b1, ctx1) := parseSingleClause qp ctx actStr then
+        else if let some (act, b1, ctx1) := parseSub ctx actStr then
           let payer := ctx1.lastPlayer?.getD .opponents
           return some (.unlessPays payer cost act, b1, ctx1)
     if !((lower actStr).startsWith "discard " && (lower unlessTail).startsWith "you discard ") then
       if let some cond := parseInstrCondition? unlessTail ctx.cardName (some ctx) then
-        if let some (act, b1, ctx1) := parseSingleClause qp ctx actStr then
+        if let some (act, b1, ctx1) := parseSub ctx actStr then
           return some (.ifCond (.not cond) act .noop, b1, ctx1)
+  return none
 
-  -- `"If <cond>, <then>"`
+private def parseIfCondClause?
+    (parseSub : DiscourseCtx → String → Option (Instruction × Bool × DiscourseCtx))
+    (ctx : DiscourseCtx) (sl0 : LowerSlice) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
   if let some ifRest := sl0.dropPrefixLow? "if " then
     for split? in #[splitFirstUnquotedCI? ifRest ", ", splitLastUnquotedCI? ifRest ", "] do
       if let some (condStr, thenStr) := split? then
@@ -415,7 +295,7 @@ partial def parseSingleClause (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (
             match cond with
             | .cmp _ (.counterCount (some k) _) _ => { ctx with lastCounterKind? := some k }
             | _ => ctx
-          if let some (tInstr, tb, ctx1) := parseSingleClause qp condCtx thenStr then
+          if let some (tInstr, tb, ctx1) := parseSub condCtx thenStr then
             let ctx2 :=
               match cond with
               | .castPred (.wasKicked _) | .castPred (.giftPromised _)
@@ -438,68 +318,16 @@ partial def parseSingleClause (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (
             if isOptMoveLastVar then
               return some (.ifCond cond tInstr .noop, false, { ctx2 with lastActionVar? := ctx.lastActionVar? })
             return some (.ifCond cond tInstr .noop, tb, ctx2)
+  return none
 
-  -- Delayed triggers
-  if sl0.startsWithLow "when you next " || sl0.startsWithLow "until end of turn, when" ||
-      sl0.startsWithLow "until end of turn, at " || sl0.startsWithLow "at the beginning of the next " ||
-      sl0.startsWithLow "at the beginning of your next " ||
-      sl0.startsWithLow "at the beginning of each " ||
-      ((sl0.startsWithLow "whenever " || sl0.startsWithLow "when ") && (s0Low.contains " until " || s0Low.contains " this turn,")) then
-    let (dur, trigStr0, oneShot) : DurationExpr × String × Bool :=
-      if let some r := sl0.dropPrefixLow? "until end of turn, " then
-        (.untilEndOfTurn, r, false)
-      else if let some r := sl0.dropPrefixLow? "when you next " then
-        (.untilEndOfTurn, "whenever you " ++ r.replace " this turn" "", true)
-      else if s0Low.contains " until your next turn," then
-        (.untilNextTurnOf .you, s0.replace " until your next turn" "", false)
-      else if s0Low.contains " until end of turn," then
-        (.untilEndOfTurn, s0.replace " until end of turn" "", false)
-      else if s0Low.contains " this turn," then
-        (.untilEndOfTurn, s0.replace " this turn," ",", false)
-      else if s0Low.contains " for the rest of the game," then
-        (.indefinite, s0.replace " for the rest of the game" "", false)
-      else (.untilEndOfTurn, s0, true)
-    let (trigStr, boundSubj?) : String × Option ObjectRef :=
-      match ctx.lastSubject? with
-      | some (.target i) =>
-        let ref : ObjectRef := .target i
-        let tSl := LowerSlice.of trigStr0
-        if let some r := tSl.dropPrefixLow? "when it " then ("when this permanent " ++ r, some ref)
-        else if let some r := tSl.dropPrefixLow? "whenever it " then ("whenever this permanent " ++ r, some ref)
-        else if let some r := tSl.dropPrefixLow? "when that creature " then ("when this permanent " ++ r, some ref)
-        else if let some r := tSl.dropPrefixLow? "whenever that creature " then ("whenever this permanent " ++ r, some ref)
-        else if let some r := tSl.dropPrefixLow? "when that permanent " then ("when this permanent " ++ r, some ref)
-        else if let some r := tSl.dropPrefixLow? "whenever that permanent " then ("whenever this permanent " ++ r, some ref)
-        else (trigStr0, none)
-      | _ => (trigStr0, none)
-    let hdrs := parseTriggerClauses trigStr ctx.cardName
-    if let some hdr := hdrs[0]? then
-      let pat0 := match boundSubj? with | some subj => substTriggerPatSubj subj hdr.pattern | none => hdr.pattern
-      let pat :=
-        match ctx.lastActionVar? with
-        | some v =>
-          match pat0 with
-          | .zoneChange pr f t vc ch => .zoneChange (rebindPatVar v pr) f t vc ch
-          | other => other
-        | none => pat0
-      let subCtx : DiscourseCtx := { cardName := ctx.cardName, isTrigger := true, lastSubject? := ctx.lastSubject?, lastActionVar? := ctx.lastActionVar?, nextVarIdx := ctx.nextVarIdx }
-      if let some (effBody, _, subCtx') := parseSingleClause qp subCtx hdr.effectText then
-        let eff : Effect := { targets := subCtx'.toTargetSpec, body := effBody }
-        return some (.installEffect (.createDelayedTrigger {
-          pattern := pat
-          grouping := hdr.grouping
-          duration := dur
-          oneShot
-          interveningIf? := hdr.interveningIf?
-          effect := eff
-        }), false, ctx)
-
-  -- `"You may <rest>"` / `"<player> may <rest>"`
+private def parseMayClause?
+    (parseSub : DiscourseCtx → String → Option (Instruction × Bool × DiscourseCtx))
+    (ctx : DiscourseCtx) (sl0 : LowerSlice) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
   if let some mayRest := sl0.dropPrefixLow? "you may " then
     let ml := lower mayRest
     if !ml.startsWith "cast " && !ml.startsWith "play " && !ml.startsWith "choose new targets" &&
         !ml.startsWith "activate loyalty abilities" && !ml.startsWith "reselect " then
-      if let some (inner, b, ctx1) := parseSingleClause qp ctx mayRest then
+      if let some (inner, b, ctx1) := parseSub ctx mayRest then
         match inner with
         | .permanent (.setTapped _ _ (some { count := .anyNumber, .. })) =>
           return some (inner, b, ctx1)
@@ -511,7 +339,7 @@ partial def parseSingleClause (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (
         | .matching rel pred =>
           let (v, ctx2) := ctx1.allocLoopVar
           let loopCtx : DiscourseCtx := { ctx2 with lastPlayer? := some (.stepPlayers v) }
-          if let some (inner0, b, ctx3) := parseSingleClause qp loopCtx mayRest0 then
+          if let some (inner0, b, ctx3) := parseSub loopCtx mayRest0 then
             let inner := bindLoopPlayerInstr v (lower mayRest0) inner0
             let isPutFromHand :=
               match inner with
@@ -522,9 +350,9 @@ partial def parseSingleClause (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (
             return some (.forEach (.eachPlayer { relation := rel, pred }) v (.optional (.stepPlayers v) none inner .noop), b, ctx3)
         | _ =>
           let tryInner :=
-            (parseSingleClause qp { ctx1 with lastPlayer? := some who } mayRest0).orElse fun _ =>
+            (parseSub { ctx1 with lastPlayer? := some who } mayRest0).orElse fun _ =>
               match dropPrefixCI? mayRest0 (whoStr ++ " ") with
-              | some r => parseSingleClause qp ctx1 r
+              | some r => parseSub ctx1 r
               | none => none
           if let some (inner0, b, ctx2) := tryInner then
             let inner :=
@@ -543,23 +371,16 @@ partial def parseSingleClause (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (
                 else inner0
               | other => other
             return some (.optional who none inner .noop, b, ctx2)
+  return none
 
-  -- Direct atomic parse
-  if let some res := parseAtomicInstr qp ctx s0 then
-    return some res
-
-  -- Trailing conditional (`"<clause> if <cond>"`)
-  if let some (bodyStr, condStr) := sl0.splitLastLow? " if " then
-    if !(lower bodyStr).startsWith "if " then
-      if let some cond := parseInstrCondition? condStr ctx.cardName (some ctx) then
-        if let some (inner, b, ctx1) := parseSingleClause qp ctx bodyStr then
-          return some (.ifCond cond inner .noop, b, ctx1)
-
+private def parseCompoundClause?
+    (parseAtom parseSub : DiscourseCtx → String → Option (Instruction × Bool × DiscourseCtx))
+    (ctx : DiscourseCtx) (sl0 : LowerSlice) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
   -- Compound `"<A>, <B>, and <C>"`
   if let some (headA, restBC) := sl0.splitFirstLow? ", " then
     if (lower restBC).contains ", and " then
       if let some (midB, tailC) := splitFirstUnquotedCI? restBC ", and " then
-        if let some (i1, b1, ctx1) := parseAtomicInstr qp ctx headA then
+        if let some (i1, b1, ctx1) := parseAtom ctx headA then
           let addPlayerSubj (s : String) : String :=
             let ml := lower s
             if ml.startsWith "lose " || ml.startsWith "gain " || ml.startsWith "draw " then "you " ++ s
@@ -569,13 +390,13 @@ partial def parseSingleClause (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (
               | some _ => "that player " ++ s
               | none => s
             else s
-          if let some (i2, b2, ctx2) := parseSingleClause qp ctx1 (addPlayerSubj midB) then
-            if let some (i3, b3, ctx3) := parseSingleClause qp ctx2 (addPlayerSubj tailC) then
+          if let some (i2, b2, ctx2) := parseSub ctx1 (addPlayerSubj midB) then
+            if let some (i3, b3, ctx3) := parseSub ctx2 (addPlayerSubj tailC) then
               return some (flattenInstrSeq #[i1, i2, i3], b1 || b2 || b3, ctx3)
 
   -- Compound `"<A> and <B>"`
   if let some (a, b) := sl0.splitFirstLow? " and " then
-    if let some (i1, b1, ctx1) := parseAtomicInstr qp ctx a then
+    if let some (i1, b1, ctx1) := parseAtom ctx a then
       let bCandidate :=
         let bl := lower b
         if bl.startsWith "lose " || bl.startsWith "gain " then "you " ++ b
@@ -586,7 +407,7 @@ partial def parseSingleClause (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (
         else if bl.startsWith "can't " then
           (if ctx1.lastSubject?.isSome then "it " else "this permanent ") ++ b
         else b
-      if let some (i2, b2, ctx2) := parseSingleClause qp ctx1 bCandidate then
+      if let some (i2, b2, ctx2) := parseSub ctx1 bCandidate then
         return some (flattenInstrSeq #[i1, i2], b1 || b2, ctx2)
 
   -- Compound `"<A>, <B>"`
@@ -594,9 +415,166 @@ partial def parseSingleClause (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (
     let al := lower a
     if !al.startsWith "if " && !al.startsWith "when " && !al.startsWith "whenever " &&
         !al.startsWith "at " && !al.startsWith "for " && !al.startsWith "until " then
-      if let some (i1, b1, ctx1) := parseAtomicInstr qp ctx a then
-        if let some (i2, b2, ctx2) := parseAtomicInstr qp ctx1 b then
+      if let some (i1, b1, ctx1) := parseAtom ctx a then
+        if let some (i2, b2, ctx2) := parseAtom ctx1 b then
           return some (flattenInstrSeq #[i1, i2], b1 || b2, ctx2)
+  return none
+
+/-- Parse one single-sentence clause (handling `", where X is ..."`, leading `"Then "`,
+`", then "`, `"unless <player> pays <cost>"`, `"For each ..., ..."`, `"You may ..."`,
+`"If <cond>, ..."`, `"When you do, ..."`, single-sentence search, compound `"A and B"`,
+and atomic instructions). -/
+partial def parseSingleClause (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (raw : String) :
+    Option (Instruction × Bool × DiscourseCtx) := Id.run do
+  let s0 := cleanClause raw
+  if s0.isEmpty then return none
+  let sl0 := LowerSlice.of s0
+  let s0Low := sl0.low
+  let recParse := parseSingleClause qp
+
+  -- Peel optional leading `"Then "`
+  if let some rest := sl0.dropPrefixLow? "then " then
+    return recParse ctx rest
+
+  -- Scoped multi-step sequence joined by `"; "` (inside `ifCond` / `optional` / `Otherwise`)
+  if s0.contains ';' && !sl0.startsWithLow "if " && !sl0.startsWithLow "for each " &&
+      !sl0.startsWithLow "when you do, " && !sl0.startsWithLow "if you do, " &&
+      !sl0.startsWithLow "until end of turn, when" && !sl0.startsWithLow "until end of turn, at " &&
+      !sl0.startsWithLow "at the beginning of " then
+    let semiParts := (s0.splitOn ";").map cleanClause |>.filter (!·.isEmpty)
+    if semiParts.length >= 2 then
+      let mut sSteps : Array (Option VarId × Instruction) := #[]
+      let mut curCtx := ctx
+      let mut ok := true
+      for sp in semiParts do
+        match recParse curCtx sp with
+        | some (si, sb, cNext) =>
+          let (sv?, cAlloc) := if sb then let (v, c) := cNext.allocVar; (some v, c) else (none, cNext)
+          sSteps := sSteps.push (sv?, si)
+          curCtx := cAlloc
+        | none => ok := false; break
+      if ok && !sSteps.isEmpty then
+        return some (assembleBoundSteps sSteps, false, curCtx)
+
+  -- Split `", and that player ..."` before `", where X is "` (`Palantír of Orthanc`)
+  if let some (lhs, rhs) := sl0.splitFirstLow? ", and that player " then
+    if let some (i1, b1, ctx1) := recParse ctx lhs then
+      let (v1?, ctxMid) := if b1 then let (v, c) := ctx1.allocVar; (some v, c) else (none, ctx1)
+      if let some (i2, b2, ctx2) := recParse ctxMid ("that player " ++ rhs) then
+        return some (assembleBoundSteps #[(v1?, i1), (none, i2)], b2, ctx2)
+
+  -- Peel trailing `", where X is <ValueExpr>"` (or American-quote `," where X is <ValueExpr>`)
+  let whereXSplit? : Option (String × String) :=
+    match sl0.splitLastLow? ", where x is " with
+    | some pair => some pair
+    | none =>
+      let parts := s0.splitOn ",\" where X is "
+      if parts.length == 2 then some (parts[0]! ++ "\"", parts[1]!)
+      else
+        let partsLow := s0.splitOn ",\" where x is "
+        if partsLow.length == 2 then some (partsLow[0]! ++ "\"", partsLow[1]!)
+        else none
+  if let some (lhs, xStr0) := whereXSplit? then
+    let xStr := cleanClause (replaceCardNameOutsideQuotes xStr0 ctx.cardName "this permanent")
+    if let some (instr, bindable, ctx1) := recParse ctx lhs then
+      let xLow := lower xStr
+      let (xStrEff, ctxVal) : String × DiscourseCtx :=
+        if xLow.contains "target player's" then
+          let (idx, c2) := ctx1.pushTargetSlot { domain := .player .any }
+          (xStr.replace "target player's" "that player's", { c2 with lastPlayer? := some (.target idx) })
+        else if xLow.contains "target opponent's" then
+          let (idx, c2) := ctx1.pushTargetSlot { domain := .player .opponent }
+          (xStr.replace "target opponent's" "that player's", { c2 with lastPlayer? := some (.target idx) })
+        else (xStr, ctx1)
+      if let some xVal := parseValueWithCtx ctxVal xStrEff then
+        let slots' := substSlotsX xVal ctxVal.slots
+        return some (substInstrX xVal instr, bindable, { ctxVal with slots := slots', boundX? := some xVal })
+
+  -- Keep `"Put <obj> on top of its owner's library, then shuffle"` atomic
+  if sl0.startsWithLow "put " && sl0.endsWithLow "library, then shuffle" then
+    if let some res := parseAtomicInstr qp ctx s0 then
+      return some res
+
+  -- Single-sentence search library / inspect library inside combinators
+  if sl0.startsWithLow "search " || s0Low.contains " searches " then
+    if let some (instr, _, ctx1) := parseSearchLibrarySeq? ctx #[s0] 0 then
+      return some (instr, true, ctx1)
+  if sl0.startsWithLow "reveal cards from the top of " || sl0.startsWithLow "look at the top " ||
+      sl0.startsWithLow "reveal the top " then
+    if let some (instr, _, ctx1) := parseInspectLibrarySeq? ctx #[s0] 0 then
+      return some (instr, true, ctx1)
+
+  -- Replacement-effect one-shot sentences
+  if let some res := parseOneShotReplacementClause? ctx sl0 then
+    return some res
+
+  -- `"If you do, when you do, <reflexive>"` (`Thorin, Mountain-king`)
+  if let some reflStr := sl0.dropPrefixLow? "if you do, when you do, " then
+    let reflCtx : DiscourseCtx := {
+      cardName := ctx.cardName
+      isTrigger := true
+      lastSubject? := none
+      lastPlayer? := ctx.lastPlayer?
+      lastActionVar? := none
+      nextVarIdx := ctx.nextVarIdx
+    }
+    if let some (reflBody, _, reflCtx') := recParse reflCtx reflStr then
+      let reflEff : Effect := { targets := reflCtx'.toTargetSpec, body := reflBody }
+      let cond := Condition.stepSucceeded (ctx.lastActionVar?.getD ⟨0⟩)
+      return some (.ifCond cond (mkReflexiveWhenYouDo reflEff) .noop, false, ctx)
+
+  -- `"When you do, <reflexive>"` (CR 603.12)
+  if let some reflStr := sl0.dropPrefixLow? "when you do, " then
+    let reflCtx : DiscourseCtx := {
+      cardName := ctx.cardName
+      isTrigger := true
+      lastSubject? := ctx.lastSubject?
+      lastPlayer? := ctx.lastPlayer?
+      lastActionVar? := ctx.lastActionVar?
+      nextVarIdx := ctx.nextVarIdx
+    }
+    if let some (reflBody, _, reflCtx') := recParse reflCtx reflStr then
+      let reflEff : Effect := { targets := reflCtx'.toTargetSpec, body := reflBody }
+      return some (mkReflexiveWhenYouDo reflEff, false, ctx)
+
+  -- `"For each <iter>, <body>"`
+  if let some res := parseForEachClause? recParse ctx sl0 then
+    return some res
+
+  -- `", then "` sequential split
+  if let some res := parseThenSplitClause? recParse ctx sl0 then
+    return some res
+
+  -- `"<action> unless <player> pays <cost>"` / `"<action> unless <cond>"`
+  if let some res := parseUnlessClause? recParse ctx sl0 then
+    return some res
+
+  -- `"If <cond>, <then>"`
+  if let some res := parseIfCondClause? recParse ctx sl0 then
+    return some res
+
+  -- Delayed triggers
+  if let some res := parseDelayedTriggerClause? recParse ctx s0 sl0 then
+    return some res
+
+  -- `"You may <rest>"` / `"<player> may <rest>"`
+  if let some res := parseMayClause? recParse ctx sl0 then
+    return some res
+
+  -- Direct atomic parse
+  if let some res := parseAtomicInstr qp ctx s0 then
+    return some res
+
+  -- Trailing conditional (`"<clause> if <cond>"`)
+  if let some (bodyStr, condStr) := sl0.splitLastLow? " if " then
+    if !(lower bodyStr).startsWith "if " then
+      if let some cond := parseInstrCondition? condStr ctx.cardName (some ctx) then
+        if let some (inner, b, ctx1) := recParse ctx bodyStr then
+          return some (.ifCond cond inner .noop, b, ctx1)
+
+  -- Compound `"<A>, <B>, and <C>"` / `"<A> and <B>"` / `"<A>, <B>"`
+  if let some res := parseCompoundClause? (parseAtomicInstr qp) recParse ctx sl0 then
+    return some res
 
   return none
 

@@ -1,5 +1,6 @@
 import Mtg.Engine.Card.CardDef
 import Mtg.Engine.Card.CardDefPrint
+import Mtg.Engine.Card.CardRepr
 import Mtg.Engine.Card.OracleNorm
 import Mtg.Engine.Card.Parser.ParagraphClass
 

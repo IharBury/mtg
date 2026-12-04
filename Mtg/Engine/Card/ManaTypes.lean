@@ -21,7 +21,7 @@ namespace Mtg.Engine
 inductive ManaType where
   | colored (color : Color)
   | colorless
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 namespace ManaType
 
@@ -56,7 +56,7 @@ inductive ManaOutput where
   Reflecting Pool, CR 106.7) among `allowed`; naming an absent type adds no
   mana (CR 106.1, e.g. Mox Amber, Arcane Signet, Exotic Orchard). -/
   | colorAmong (allowed : Array ManaType) (includeColorless : Bool := false)
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 namespace ManaOutput
 
@@ -161,7 +161,7 @@ inductive SpellRiderSpec where
   | gainsHaste
   /-- "that creature enters with `n` additional +1/+1 counter(s) on it" (CR 106.6 / 614.1c). -/
   | entersWithPlusOneCounters (n : Nat := 1)
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Boolean predicate over an object's types, supertypes, and subtypes for
 compositional mana spending restrictions (CR 106.6). -/
@@ -174,7 +174,7 @@ inductive ManaObjectPred where
   | not (pred : ManaObjectPred)
   | and (lhs rhs : ManaObjectPred)
   | or (lhs rhs : ManaObjectPred)
-deriving DecidableEq, Repr, Inhabited, BEq, HasTextChange
+deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 namespace ManaObjectPred
 
@@ -247,7 +247,7 @@ structure ManaSpend where
   abilitySourceSubtypes : Array CardSubtype := #[]
   /-- Activating an equip ability. -/
   equip : Bool := false
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 namespace ManaSpend
 
@@ -294,7 +294,7 @@ end ManaSpend
 inductive ManaAbilityPred where
   | equip
   | sourceMatches (pred : ManaObjectPred)
-deriving DecidableEq, Repr, Inhabited, BEq, HasTextChange
+deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 namespace ManaAbilityPred
 
@@ -324,7 +324,7 @@ inductive ManaSpendRestriction where
   | cantSpendOnSpells (pred : ManaObjectPred)
   /-- Cannot be spent to cast spells from `zone` (CR 106.6, e.g. from hand). -/
   | notFromZone (zone : ZoneKind)
-deriving DecidableEq, Repr, Inhabited, BEq, HasTextChange
+deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 namespace ManaSpendRestriction
 

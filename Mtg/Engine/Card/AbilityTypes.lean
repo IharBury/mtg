@@ -28,7 +28,7 @@ inductive ActivationTiming where
   /-- Loyalty ability timing (CR 606.3): main phase, empty stack, once per
   permanent per turn (subject to static exceptions such as instant-speed loyalty). -/
   | loyalty
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Keyword / mechanic tag carried by an `ActivatedAbility` so keyword-sensitive
 rules (Equip CR 702.6, Cycling CR 702.29, Boast CR 702.142a, Power-up
@@ -51,14 +51,14 @@ inductive ActivationMechanicTag where
   | station
   /-- Planeswalker loyalty ability (CR 606). -/
   | loyalty
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-- Declarative generic-mana cost reduction on an activated ability
 (CR 602.2b / 601.2f). -/
 structure ActivationCostReduction where
   amount : ValueExpr
   condition? : Option Condition := none
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-! ### 2. Static Ability Supporting Types (CR 601.2f / 604 / 613 / 614–616) -/
 
@@ -73,13 +73,13 @@ inductive CdaSpec where
   | allCreatureTypes
   /-- Layer 5 (CR 613.1e): defines colors in all zones. -/
   | setColors (colors : ColorSet)
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-- Subject of a combat, untap, or replacement static rule (2 constructors). -/
 inductive StaticSubject where
   | self
   | matching (filter : ObjectFilter)
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-- Rule-modifying static abilities affecting players (CR 104 / 119.7–8 / 305.2 /
 402.3 / 601.2 / 602.5 / 702.11c / 702.16j / 702.131b / 724; 17 constructors). -/
@@ -118,7 +118,7 @@ inductive StaticPlayerRule where
   | gainDesignation (who : PlayerFilter := .you) (designation : PlayerDesignation)
   /-- CR 724: you control matching player(s) during their next turn. -/
   | controlPlayer (who : PlayerFilter)
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-- Rule-modifying static abilities affecting play permissions, timing,
 counterability, opening-hand placement, and commander eligibility
@@ -160,7 +160,7 @@ inductive StaticPlayRule where
   time they could cast an instant (CR 606.3). -/
   | activateLoyaltyAsInstant (who : PlayerFilter := .you)
       (planeswalkerPred : ObjectPred := .hasType .planeswalker)
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-- Rule-modifying static abilities affecting combat declarations and combat damage
 assignment (CR 508 / 509 / 510 / 701.15 / 701.43; 19 constructors). -/
@@ -211,7 +211,7 @@ inductive StaticCombatRule where
   /-- If a matching creature's power is negative, it assigns combat damage as though
   its power were positive (CR 510.1a). -/
   | assignNegativePowerAsPositive (subject : StaticSubject := .self)
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-- Rule-modifying static abilities affecting triggered abilities (CR 603.2 / 603.2d;
 2 constructors). -/
@@ -223,7 +223,7 @@ inductive StaticTriggerRule where
   /-- Permanents matching `enteringScope` entering the battlefield don't cause abilities
   to trigger (CR 603.2 / 101.2). -/
   | suppressEnteringTriggers (enteringScope : ObjectFilter)
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-- Rule-modifying static abilities affecting untap rules, phase locks, state-based
 actions, beam me up, phasing, targeting, crew/station power scaling, and counter
@@ -259,7 +259,7 @@ inductive StaticGameRule where
   | cantHaveCountersPutOn (scope : ObjectFilter) (counterKind? : Option CounterKind)
   /-- The legend rule doesn't apply to permanents controlled by `who` (CR 704.5j). -/
   | legendRuleDisabled (who : PlayerFilter := .you)
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-- Target spells or activated abilities of a cost modifier
 (CR 601.2f / 602.2b / 113.6m; 3 constructors). -/
@@ -276,7 +276,7 @@ inductive CostTargetSpec where
       (sourceScope : ObjectFilter := { zones := .battlefield, pred := .anyObject })
       (targetPred? : Option ObjectPred := none)
       (nthEachTurn? : Option Nat := none)
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-- Cost modification applied by `StaticAbility.costModifier` or `RuleModification.costMod`
 (CR 601.2f / 602.2b / 118.9; 3 constructors). -/
@@ -287,7 +287,7 @@ inductive CostModification where
   | increaseGeneric (amount : ValueExpr)
   /-- Alternative cost `{0}` — cast or activate without paying mana / equip cost (CR 118.9). -/
   | alternativeFree
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-- Stratified rule-modifying static ability payload (CR 604 / 101.2; 7 constructors). -/
 inductive RuleModification where
@@ -299,7 +299,7 @@ inductive RuleModification where
   /-- Duration-scoped spell/ability cost modification (CR 601.2f / 118.9). -/
   | costMod (appliesTo : CostTargetSpec) (mod : CostModification) (nextOnly : Bool := false)
   | all (rules : Array RuleModification)
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 namespace RuleModification
 
@@ -319,7 +319,7 @@ inductive AsEntersChoiceKind where
   | oddOrEven
   | namedAnchors (options : Array String)
   | numberRange (lo hi : Nat)
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-! ### 3. Predefined Tokens & One-Shot Instruction Sub-Families (Every Enum ≤ 17 Ctors) -/
 
@@ -345,7 +345,7 @@ inductive PredefinedToken where
   | vibranium
   /-- CR 111.10x: Red and green Heartwood artifact token. -/
   | heartwood
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Whose zone, control, or choice a moved object uses (3 constructors). -/
 inductive DestOwnerSpec where
@@ -355,7 +355,7 @@ inductive DestOwnerSpec where
   | owner
   /-- The evaluated player (control, zone, or chooser). -/
   | player (who : PlayerExpr)
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-- Destination zone for `Instruction.moveZone` and library searches (5 constructors). -/
 inductive DestZoneSpec where
@@ -365,7 +365,7 @@ inductive DestZoneSpec where
   | exile
   | library (whose : DestOwnerSpec := .owner) (pos : LibraryPosSpec := .bottom)
       (ownerChoosesTopOrBottom : Bool := false)
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-- Play / cast permission granted to moved or referenced cards (CR 601.2 / 611.2b). -/
 structure GrantPlayPermSpec where
@@ -390,7 +390,7 @@ structure GrantPlayPermSpec where
   extraGenericCost : Nat := 0
   /-- Player granted the permission (`none` = controller of the resolving effect). -/
   beneficiary? : Option PlayerExpr := none
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-- Blink / temporary exile return specification on `MoveMods` (4 constructors). -/
 inductive DelayedReturnSpec where
@@ -403,7 +403,7 @@ inductive DelayedReturnSpec where
   /-- If moved object satisfies `cond`, return it immediately and exile it at the next end step. -/
   | returnIfThenExileAtEndStep (cond : ObjectPred) (tapped : Bool := false)
       (under : DestOwnerSpec := .controller)
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-- Dynamic count range for resolution choices, counter removal, and searches (4 constructors). -/
 inductive ExprCountRange where
@@ -411,7 +411,7 @@ inductive ExprCountRange where
   | upTo (n : ValueExpr)
   | between (lo hi : ValueExpr)
   | anyNumber
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-- Interactive selection parameters for `MoveMods.choice?`. -/
 structure MoveChoiceSpec where
@@ -427,7 +427,7 @@ structure MoveChoiceSpec where
   unlessMatching? : Option ObjectPred := none
   /-- Restrict choices to objects achieving the extremum (`true` = max, `false` = min) of `metric`. -/
   extremeMetric? : Option (Bool × ObjectMetric) := none
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-- Modifiers applied to objects moved by `Instruction.moveZone` (CR 608.2c / 610.3). -/
 structure MoveMods where
@@ -461,7 +461,7 @@ structure MoveMods where
   enterAsPredefined? : Option PredefinedToken := none
   enterKeywords : Array KeywordAbility := #[]
   enterLoseAllAbilities : Bool := false
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-- Delayed cleanup scheduled on tokens created by `CreateOp.tokens` (4 constructors). -/
 inductive DelayedTokenAction where
@@ -469,7 +469,7 @@ inductive DelayedTokenAction where
   | exileAtEndStep
   | exileAtEndOfCombat
   | sacrificeAtEndStepUnless (cond : Condition)
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-- Entry modifiers applied to tokens created by `CreateOp.tokens` (CR 111.3 / 508.4). -/
 structure EnterMods where
@@ -481,7 +481,7 @@ structure EnterMods where
   counters : Array (CounterKind × ValueExpr) := #[]
   grantKeywordsUntilEot : Array KeywordAbility := #[]
   delayedAction? : Option DelayedTokenAction := none
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-- Damage recipient expression for `DamageOp.deal` (CR 120; 5 constructors). -/
 inductive RecipientExpr where
@@ -493,28 +493,28 @@ inductive RecipientExpr where
   | both (objs : ObjectExpr) (players : PlayerExpr)
   /-- All announced targets across slots. -/
   | allTargets
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-- Modifier flags for `DamageOp.deal` (CR 120 / 601.2d). -/
 structure DamageFlags where
   divided : Bool := false
   trackExcess : Bool := false
   cantBePrevented : Bool := false
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Damage actions aligned with `RulesEvent.damage` (CR 120 / 701.14; 2 constructors). -/
 inductive DamageOp where
   | deal (source : ObjectExpr) (to : RecipientExpr) (amount : ValueExpr)
       (flags : DamageFlags := {})
   | fight (a b : ObjectExpr) (oneWay : Bool := false)
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-- Life actions aligned with `RulesEvent.life` (CR 119; 3 constructors). -/
 inductive LifeOp where
   | gain (who : PlayerExpr) (amount : ValueExpr)
   | lose (who : PlayerExpr) (amount : ValueExpr)
   | set (who : PlayerExpr) (amount : ValueExpr)
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-- Counter modification mode for `PermanentOp.modifyCounters` (CR 122; 9 constructors). -/
 inductive CounterModifyMode where
@@ -527,7 +527,7 @@ inductive CounterModifyMode where
   | copyMissingKeywords (fromObj : ObjectExpr)
   | double (kind? : Option CounterKind := none)
   | putAnotherOfChosen
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-- Permanent-state actions aligned with `RulesEvent.permanent` (CR 701; 10 constructors). -/
 inductive PermanentOp where
@@ -551,7 +551,7 @@ inductive PermanentOp where
   keyword, grant all concrete matching keywords to `toObjs` for `duration`. -/
   | shareKeywords (fromScope : ObjectFilter) (toObjs : ObjectExpr)
       (keywords : Array KeywordTag) (duration : DurationExpr := .untilEndOfTurn)
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-- Card source inspected by `PlayerOp.inspectLibrary` (5 constructors). -/
 inductive InspectSource where
@@ -561,7 +561,7 @@ inductive InspectSource where
   | millCards (who : PlayerExpr) (count : ValueExpr)
   | allButBottom (who : PlayerExpr)
   | outsideTheGame (who : PlayerExpr) (count : Nat)
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-- Where unchosen cards from `PlayerOp.inspectLibrary` go (7 constructors). -/
 inductive RestPlacement where
@@ -572,7 +572,7 @@ inductive RestPlacement where
   | graveyard
   | exile
   | shuffleIntoLibrary
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- What happens to inspected cards in `PlayerOp.inspectLibrary` (5 constructors). -/
 inductive InspectAction where
@@ -588,7 +588,7 @@ inductive InspectAction where
   | moveAll (dest : DestZoneSpec) (mods : MoveMods := {}) (filter : ObjectPred := .anyObject)
   /-- Just look/reveal (subsequent `.bind` inspects `stepObjects`). -/
   | none
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-- Declarative library/mill/wish inspection specification unifying look-at-top,
 reveal-until, mill-then-put, pile-splitting, and sideboard wishes. -/
@@ -597,7 +597,7 @@ structure InspectLibrarySpec where
   action : InspectAction
   rest : RestPlacement := .bottomRandom
   chooser : PlayerExpr := .you
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-- Declarative library (or library + graveyard/hand) search specification (CR 701.23). -/
 structure SearchLibrarySpec where
@@ -614,7 +614,7 @@ structure SearchLibrarySpec where
   shuffle : Bool := true
   /-- Optional condition checked after entering tapped to untap the found card. -/
   untapIf? : Option Condition := none
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-- Player status/designation granted by `PlayerOp.setStatus` (4 constructors). -/
 inductive PlayerStatusKind where
@@ -622,7 +622,7 @@ inductive PlayerStatusKind where
   | monarch
   | winGame
   | loseGame
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Resolution-time choice bound into `stepEnv` via `Instruction.bind` (5 constructors). -/
 inductive ResolutionChoiceKind where
@@ -631,7 +631,7 @@ inductive ResolutionChoiceKind where
   | oddOrEven
   | keyword (options : Array KeywordAbility)
   | playerWithMostLife
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-- Player actions aligned with `RulesEvent.player` (CR 106 / 121 / 701 / 726;
 17 constructors). -/
@@ -655,7 +655,7 @@ inductive PlayerOp where
   | setStatus (who : PlayerExpr) (kind : PlayerStatusKind)
       (condition? : Option Condition := none)
   | choose (who : PlayerExpr) (kind : ResolutionChoiceKind)
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 namespace PlayerOp
 
@@ -680,7 +680,7 @@ inductive TurnOp where
   /-- CR 725: End the current `phase` immediately (exile stack, perform SBAs,
   skip straight to the next phase/step; does nothing if not currently in `phase`). -/
   | endPhase (phase : Phase)
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-- Stack & mid-resolution cast actions aligned with `RulesEvent.stackObject` /
 `RulesEvent.cast` (CR 115.7d / 601 / 701.5 / 707.10; 4 constructors). -/
@@ -691,7 +691,7 @@ inductive StackOp where
       (mayChooseNewTargets : Bool := true)
   | chooseNewTargets (objs : ObjectExpr) (optional : Bool := true)
   | mayCastOrPlay (objs : ObjectExpr) (perm : GrantPlayPermSpec)
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-- Iteration domain for `Instruction.forEach` (4 constructors). -/
 inductive ForEachSpec where
@@ -699,7 +699,7 @@ inductive ForEachSpec where
   | eachObject (objs : ObjectExpr)
   | eachTargetSlot
   | repeatTimes (count : ValueExpr)
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 
 end Mtg.Engine

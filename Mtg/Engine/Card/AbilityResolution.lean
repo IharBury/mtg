@@ -14,6 +14,6 @@ inductive AbilityCastKind where
   | destroyColorless
   /-- Any other mode. -/
   | other
-deriving Repr, Inhabited, BEq, DecidableEq
+deriving Inhabited, BEq, DecidableEq
 
 end Mtg.Engine

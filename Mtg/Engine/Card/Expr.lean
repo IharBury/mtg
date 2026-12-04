@@ -30,12 +30,12 @@ namespace Mtg.Engine
 (CR 608.2c / 614.6). -/
 structure VarId where
   idx : Nat
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Comparison operator for numeric conditions and predicates (CR 107.1). -/
 inductive CmpOp where
   | eq | ne | lt | le | gt | ge
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 namespace CmpOp
 
@@ -53,7 +53,7 @@ end CmpOp
 /-- Binary arithmetic operator for `ValueExpr.binary` (CR 107.1a). -/
 inductive ArithOp where
   | add | sub | mul | divFloor | max | min
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 namespace ArithOp
 
@@ -71,7 +71,7 @@ end ArithOp
 /-- Aggregation operator over an evaluated set of objects (`ValueExpr.aggregate`). -/
 inductive AggOp where
   | count | sum | max | min | countDistinct
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Numeric object characteristic (CR 109.3 / 202.3 / 208 / 209 / 210). -/
 inductive StatKind where
@@ -80,7 +80,7 @@ inductive StatKind where
   | manaValue
   | loyalty
   | defense
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 namespace StatKind
 
@@ -107,7 +107,7 @@ inductive ObjectMetric where
   | counterCount (kind? : Option CounterKind := none)
   | colorCount
   | name
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Numeric metric queried on a player (`ValueExpr.playerMetric` / `PlayerPred.metric`). -/
 inductive PlayerMetric where
@@ -132,14 +132,14 @@ inductive PlayerMetric where
   | extraTurnsBegunThisGame
   | opponentsAttackedThisTurn
   | opponentsAttackedThisCombat
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Multiplicity kind queried by `ValueExpr.castCount` (CR 702.33c / 702.56 / 702.157). -/
 inductive CastCountKind where
   | kicked
   | squad
   | replicate
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Post-replacement numeric outcome read from a bound step (`ValueExpr.stepMetric`, CR 614.6). -/
 inductive StepMetric where
@@ -151,7 +151,7 @@ inductive StepMetric where
   | countersChanged
   | sumPower
   | chosenNumber
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Named player role carried by a triggering event (`PlayerExpr.triggerPlayer`). -/
 inductive TriggerPlayerRole where
@@ -161,7 +161,7 @@ inductive TriggerPlayerRole where
   | controllerOfSubject
   | ownerOfSubject
   | giftOpponent
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Relationship of a player to the evaluating controller (CR 102 / 810). -/
 inductive PlayerRelation where
@@ -169,7 +169,7 @@ inductive PlayerRelation where
   | opponent
   | teammate
   | anyPlayer
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Count / arity range for selections and target slots (CR 115.1 / 601.2c). -/
 inductive CountRange where
@@ -179,7 +179,7 @@ inductive CountRange where
   | upTo (n : Nat)
   | between (lo hi : Nat)
   | anyNumber
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Subtype reference: printed literal, creature type chosen on the source (CR 614.12),
 or creature type chosen by an earlier step (`VarId`). -/
@@ -187,7 +187,7 @@ inductive SubtypeRef where
   | literal (subtype : CardSubtype)
   | chosenOnSource
   | fromStep (v : VarId)
-deriving DecidableEq, Repr, Inhabited, BEq, HasTextChange
+deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 /-- Color reference: printed literal, color chosen on the source, commander color identity,
 or color chosen by an earlier step (`VarId`) (CR 105 / 614.12 / 903.4). -/
@@ -196,13 +196,13 @@ inductive ColorRef where
   | chosenOnSource
   | commanderIdentity
   | fromStep (v : VarId)
-deriving DecidableEq, Repr, Inhabited, BEq, HasTextChange
+deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 /-- Card name reference: printed literal or card name chosen on the source (CR 201.4 / 614.12). -/
 inductive NameRef where
   | literal (name : String)
   | chosenOnSource
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Parity reference: literal odd/even, parity chosen on the source (CR 614.12),
 or parity chosen by an earlier step (`VarId`). -/
@@ -211,7 +211,7 @@ inductive ParityRef where
   | even
   | chosenOnSource
   | fromStep (v : VarId)
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Parameter-free CR 702 keyword abilities (37 unit constructors). -/
 inductive SimpleKeyword where
@@ -289,7 +289,7 @@ inductive SimpleKeyword where
   | rebound
   /-- CR 702.125 -/
   | undaunted
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 namespace SimpleKeyword
 
@@ -421,7 +421,7 @@ inductive ParamKeywordTag where
   | suspend
   | replicate
   | hideaway
-deriving DecidableEq, Repr, Inhabited, BEq, HasTextChange
+deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 namespace ParamKeywordTag
 
@@ -491,7 +491,7 @@ end ParamKeywordTag
 inductive KeywordTag where
   | simple (k : SimpleKeyword)
   | param (k : ParamKeywordTag)
-deriving DecidableEq, Repr, Inhabited, BEq, HasTextChange
+deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 /-- Matching Layer-1 `KeywordTag` for `ObjectPred.hasKeyword`. -/
 @[inline] def SimpleKeyword.toTag (k : SimpleKeyword) : KeywordTag := .simple k
@@ -517,7 +517,7 @@ inductive ObjectRef where
   | attachedHost
   | triggerSubject
   | stepVar (v : VarId)
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Shared characteristic queried by `ObjectPred.shares` (CR 105.2c / 201.2a / 205). -/
 inductive SharedCharacteristic where
@@ -526,13 +526,13 @@ inductive SharedCharacteristic where
   | creatureType
   | subtype
   | name
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Direction for `ObjectExpr.extremum`. -/
 inductive ExtremumDir where
   | max
   | min
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 /-- Predicate over mana spent to cast a spell (`CastContextPred.manaSpentMatches`, CR 106.6 / 400.7d). -/
 inductive ManaSpentPred where
@@ -542,7 +542,7 @@ inductive ManaSpentPred where
   | amount (op : CmpOp) (n : Nat)
   | colorCount (op : CmpOp) (n : Nat)
   | withRider (rider : SpellRiderSpec)
-deriving DecidableEq, Repr, Inhabited, BEq, HasTextChange
+deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 /-- Predicate over a spell's CR 400.7d cast history (`Condition.castPred`). -/
 inductive CastContextPred where
@@ -555,7 +555,7 @@ inductive CastContextPred where
   | castFrom (zone : ZoneKind) (obj : ObjectRef := .this)
   | castDuringYourMainPhase (obj : ObjectRef := .this)
   | manaSpentMatches (pred : ManaSpentPred) (obj : ObjectRef := .this)
-deriving DecidableEq, Repr, Inhabited, BEq, HasTextChange
+deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 namespace CastContextPred
 
@@ -593,7 +593,7 @@ inductive ObjectCategory where
   | permanentCard
   /-- A spell on the stack (card or copy of a card on the stack, never an ability; CR 112.1). -/
   | spell
-deriving DecidableEq, Repr, Inhabited, BEq
+deriving DecidableEq, Inhabited, BEq
 
 mutual
 
@@ -785,8 +785,9 @@ instance : Inhabited ObjectFilter :=
 instance : Inhabited ObjectExpr := ⟨.this⟩
 instance : Inhabited ValueExpr := ⟨.const 0⟩
 
--- Derive the 13-way mutual `BEq`, `Repr`, and `HasTextChange` instances ONCE.
-deriving instance BEq, Repr, HasTextChange for PlayerFilter
+-- Derive the 13-way mutual `BEq` and `HasTextChange` instances ONCE
+-- (`Repr` lives off `-O1` `CardModel` in `-O0` `Mtg.Engine.Card.CardRepr`).
+deriving instance BEq, HasTextChange for PlayerFilter
 
 instance : BEq PlayerPred := ⟨instBEqPlayerFilter.beq_2⟩
 instance : BEq PlayerExpr := ⟨instBEqPlayerFilter.beq_3⟩
@@ -801,19 +802,6 @@ instance : BEq ObjectFilter := ⟨instBEqPlayerFilter.beq_11⟩
 instance : BEq ObjectExpr := ⟨instBEqPlayerFilter.beq_12⟩
 instance : BEq ValueExpr := ⟨instBEqPlayerFilter.beq_13⟩
 
-instance : Repr PlayerPred := ⟨instReprPlayerFilter.repr_2⟩
-instance : Repr PlayerExpr := ⟨instReprPlayerFilter.repr_3⟩
-instance : Repr CombatRolePred := ⟨instReprPlayerFilter.repr_4⟩
-instance : Repr ObjectOrPlayerExpr := ⟨instReprPlayerFilter.repr_5⟩
-instance : Repr RecipientFilter := ⟨instReprPlayerFilter.repr_6⟩
-instance : Repr ZoneOwnerSpec := ⟨instReprPlayerFilter.repr_7⟩
-instance : Repr ZoneSetSpec := ⟨instReprPlayerFilter.repr_8⟩
-instance : Repr ObjectHistoryPred := ⟨instReprPlayerFilter.repr_9⟩
-instance : Repr ObjectPred := ⟨instReprPlayerFilter.repr_10⟩
-instance : Repr ObjectFilter := ⟨instReprPlayerFilter.repr_11⟩
-instance : Repr ObjectExpr := ⟨instReprPlayerFilter.repr_12⟩
-instance : Repr ValueExpr := ⟨instReprPlayerFilter.repr_13⟩
-
 /-- Symbolic library placement position (CR 401; symbolic counterpart of Layer-0
 `LibraryPosition` where `.fromTop` takes a `ValueExpr`). -/
 inductive LibraryPosSpec where
@@ -822,7 +810,7 @@ inductive LibraryPosSpec where
   | bottomRandom
   | fromTop (offset : ValueExpr)
   | shuffledIn
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-- Turn-history event pattern matched by `EventHistoryPred` against `Game.events`
 (17 constructors). -/
@@ -844,7 +832,7 @@ inductive EventPattern where
   | proliferated
   | facedDilemma (minCount : Nat := 1)
   | exerted (pred : ObjectPred)
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-- Turn-history predicate evaluated over `Game.events` (`Condition.turnHistory`). -/
 inductive EventHistoryPred where
@@ -854,7 +842,7 @@ inductive EventHistoryPred where
   | eventOccurredLastTurn (who : PlayerFilter) (pattern : EventPattern)
   | nthResolutionThisTurn (n : Nat)
   | optionalOnceUnusedThisTurn
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-- Pure boolean condition (CR 603.4 / 608.2 / 611; 15 constructors). -/
 inductive Condition where
@@ -873,7 +861,7 @@ inductive Condition where
   | all (conds : Array Condition)
   | any (conds : Array Condition)
   | not (cond : Condition)
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-- Symbolic continuous-effect duration (CR 611.2a–b; `.whileInZone obj .battlefield`
 corresponds to `EffectDuration.whileSourceOnBattlefield`). -/
@@ -890,7 +878,7 @@ inductive DurationExpr where
   | whileInZone (obj : ObjectExpr) (zone : ZoneKind)
   | whileTapped (obj : ObjectExpr)
   | indefinite
-deriving Repr, Inhabited, BEq, HasTextChange
+deriving Inhabited, BEq, HasTextChange
 
 /-! ### Smart Constructors and Helpers -/
 

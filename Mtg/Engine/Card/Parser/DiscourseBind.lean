@@ -61,7 +61,7 @@ structure EffectParseOpts where
   isSpell : Bool := false
   initLastSubject? : Option ObjectExpr := none
   initNextVarIdx : Nat := 0
-deriving Repr, Inhabited
+deriving Inhabited
 
 /-- Cross-sentence discourse state threaded through Stage-4/5 instruction parsing. -/
 structure DiscourseCtx where
@@ -82,7 +82,7 @@ structure DiscourseCtx where
   lastRevealUntilPred? : Option ObjectPred := none
   lastActionWasLife : Bool := false
   lastCounterKind? : Option CounterKind := none
-deriving Repr, Inhabited
+deriving Inhabited
 
 /-- Recursive callbacks passed from `InstructionGrammar` into the four parallel
 `AtomicInstr/*` verb-dispatch modules so they compile independently. -/
