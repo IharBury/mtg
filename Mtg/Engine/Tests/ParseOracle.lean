@@ -1968,6 +1968,15 @@ private def roundTripsOracleCard (raw : String) : Bool :=
     farragutTxt.contains "put a creature card from your hand" && !farragutTxt.contains "put a from" &&
     allRoundTrip
 
+-- Committed Enchant and spell-cost failures in `parseCoreStaticRules` return `none`
+-- without falling through into later play/board/replacement static rules.
+#guard
+  (Parser.parseCoreStaticRules
+    "This spell costs less to cast except the first one you draw in each of your draw steps").isNone &&
+  (Parser.parseCoreStaticRules
+    "Enchant you can't lose the game and your opponents can't win the game").isNone &&
+  (Parser.parseCoreStaticRules "Enchant creature").isNone
+
 end Mtg.Engine.Tests
 
 

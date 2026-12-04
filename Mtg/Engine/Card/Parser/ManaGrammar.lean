@@ -4,7 +4,7 @@ import Mtg.Engine.Card.ActivatedAbility
 import Mtg.Engine.Card.Parser.TextScan
 import Mtg.Engine.Card.Parser.Lexer
 import Mtg.Engine.Card.Parser.ExprGrammar
-import Mtg.Engine.Card.Parser.CostKeywordGrammar
+import Mtg.Engine.Card.Parser.CostGrammar
 
 /-!
 # Stage-4 Compositional Mana-Production & Spending-Restriction Grammar (`ManaGrammar`)

@@ -4,9 +4,9 @@ import Mtg.Engine.Catalog.Hobbit
 import Mtg.Engine.Catalog.HobbitEternal
 import Mtg.Engine.Game
 import Mtg.Engine.Tests.Builders
-import Mtg.Engine.Tests.Combat
 import Mtg.Engine.Tests.Common
 import Mtg.Engine.Tests.RulingFixtures
+import Mtg.Engine.Tests.SharedFixtures
 
 /-!
 # Fight spells, landfall pumps, and APNAP dies triggers.

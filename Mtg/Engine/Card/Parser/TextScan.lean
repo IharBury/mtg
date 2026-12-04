@@ -382,24 +382,6 @@ def splitLastUnquotedCI? (s sep : String) : Option (String × String) := Id.run 
 @[inline] def pSplitLastCI? (s sep : String) : Option (String × String) :=
   splitLastUnquotedCI? s sep
 
-/-- Split `s` on `sep` (case-insensitive) only at parenthesis depth 0. -/
-def splitTopLevelCI? (s sep : String) : Option (String × String) := Id.run do
-  let nSz := sep.utf8ByteSize
-  let hSz := s.utf8ByteSize
-  if nSz == 0 || nSz > hSz then return none
-  let limit := hSz - nSz + 1
-  let mut depth : Nat := 0
-  for i in [0 : limit] do
-    if h : i < hSz then
-      have hs : (⟨i⟩ : String.Pos.Raw) < s.rawEndPos := by
-        simp [String.Pos.Raw.lt_iff, String.rawEndPos]; exact h
-      let b := s.getUTF8Byte ⟨i⟩ hs
-      if b == 40 then depth := depth + 1
-      else if b == 41 then depth := if depth == 0 then 0 else depth - 1
-      if depth == 0 && bytesMatchAtCI s i sep then
-        return some (extractTrimmed s 0 i, extractTrimmed s (i + nSz) hSz)
-  return none
-
 /-- Return all `(before, after)` splits of `haystack` on case-insensitive `needle`. -/
 def splitAllCI (haystack needle : String) : Array (String × String) := Id.run do
   let nSz := needle.utf8ByteSize

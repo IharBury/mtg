@@ -98,13 +98,15 @@ This module re-exports the `Mtg.Engine.Card.*` files, one per abstraction:
   `Repr` instances (`CardRepr`).
 - `Parser.{TextScan, FrameSplit, Lexer, ExprAtoms, ExprNounValue,
   ExprDurationHistory, ExprCondition, ExprGrammar, TargetGrammar,
-  CostKeywordGrammar, TriggerGrammar, ManaGrammar, DiscourseBind,
-  TokenEmblemGrammar, RefObjCore, RefObjDest, RefObjValue, RefObjGrammar,
-  InspectSearchGrammar, ContinuousModGrammar, StaticTables, StaticCoreRules,
-  StaticGrammar, AtomicInstr.{ZoneMove, PermanentCounter, DamageLife,
-  PlayerAction, DamageLifePlayer, ContinuousRule}, InstructionSpecialClauses,
+  CostGrammar, KeywordGrammar, CostKeywordGrammar, TriggerGrammar, ManaGrammar,
+  DiscourseBind, TokenEmblemGrammar, RefObjCore, RefObjDest, RefObjValue,
+  RefObjGrammar, InspectSearchGrammar, ContinuousModGrammar, StaticTables,
+  StaticPlayCostRules, StaticBoardReplRules, StaticCoreRules, StaticGrammar,
+  AtomicInstr.{ZoneMove, PermanentCounter, DamageLife, PlayerAction,
+  DamageLifePlayer, ContinuousRule}, InstructionSpecialClauses,
   InstructionClause, InstructionModal, InstructionIdioms,
-  InstructionCombinators, InstructionGrammar, AbilityGrammar, ParagraphClass}`:
+  InstructionPostModifiers, InstructionCombinators, InstructionGrammar,
+  AbilityGrammar, ParagraphClass}`:
   five-stage parallel compositional Oracle parser (CR 113.3 / 201–212 /
   602–616 / 702).
 - `ParseOracle`: public entry points (`parseOracleCard`, `renderFullOracle`,

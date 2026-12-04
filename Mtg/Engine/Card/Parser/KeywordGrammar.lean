@@ -1,0 +1,242 @@
+import Mtg.Engine.Card.Keywords
+import Mtg.Engine.Card.Parser.CostGrammar
+
+/-!
+# Stage-4 Compositional Keyword Grammar (`KeywordGrammar`)
+(CR 702)
+
+Compositional lowering of `QualityFilter`, `ProtectionQuality`, and all
+`KeywordAbility` forms (retaining multiplicity for cumulative keywords and
+keeping `"can't be blocked"` out of `KeywordAbility`), compiling in parallel
+with `ManaGrammar` and `StaticBoardReplRules` above `CostGrammar`.
+-/
+
+namespace Mtg.Engine.Parser
+
+open Mtg.Engine
+
+/-- Parse `"hexproof from <quality>"` quality filter (CR 702.11d). -/
+def parseQualityFilter? (raw : String) : Option QualityFilter := Id.run do
+  let s := stripTrailingPeriod (cleanClause raw)
+  let lowS := lower s
+  if lowS == "multicolored" then return some .multicolored
+  if lowS == "the chosen color" then return some (.color .chosenOnSource)
+  if let some col := parseColorWord? lowS then return some (.color (.literal col))
+  if let some ct := CardType.ofOracle? lowS then return some (.cardType ct)
+  if let some sub := CardSubtype.ofOracle? s then return some (.subtype (.literal sub))
+  if let some np := parseNounPhrase s then
+    return some (.objectPred np.filter.pred)
+  return none
+
+/-- Parse one `"protection from <quality>"` quality (CR 702.16). -/
+def parseProtectionQuality? (raw : String) : Option ProtectionQuality := Id.run do
+  let s := stripTrailingPeriod (cleanClause raw)
+  let lowS := lower s
+  if lowS == "everything" then return some .everything
+  if lowS == "all colors" then return some .allColors
+  if lowS == "colorless" then return some .colorless
+  if lowS == "the chosen card type" then return some .chosenCardType
+  if lowS == "the chosen color" then return some (.color .chosenOnSource)
+  if lowS == "the chosen type" then return some (.subtype .chosenOnSource)
+  if let some col := parseColorWord? lowS then return some (.color (.literal col))
+  if let some ct := CardType.ofOracle? lowS then return some (.cardType ct)
+  if let some sub := CardSubtype.ofOracle? s then return some (.subtype (.literal sub))
+  if let some np := parseNounPhrase s then
+    return some (.quality np.filter.pred)
+  return none
+
+/-- Helper for `<kw>—<cost>` / `<kw> - <cost>` / `<kw> <cost>` parameterized keywords. -/
+private def dropKeywordCostPrefix? (sl : LowerSlice) (kw : String) : Option String :=
+  (sl.dropPrefixLow? (kw ++ "—")).orElse fun _ =>
+  (sl.dropPrefixLow? (kw ++ " - ")).orElse fun _ =>
+  sl.dropPrefixLow? (kw ++ " ")
+
+/-- Parse a single keyword ability phrase into `KeywordAbility` (CR 702).
+Never accepts `"can't be blocked"` (CR 509.1b — a static ability, not a keyword). -/
+def parseKeywordAbility (raw : String) : Option KeywordAbility := Id.run do
+  let s := stripTrailingPeriod (stripReminderText raw)
+  if s.isEmpty then return none
+
+  if let some kw := KeywordAbility.ofSimpleName? s then
+    return some kw
+
+  let sl := LowerSlice.of s
+
+  if let some qStr := sl.dropPrefixLow? "hexproof from " then
+    if let some q := parseQualityFilter? qStr then
+      return some (.hexproof (some q))
+
+  if let some rest := dropKeywordCostPrefix? sl "ward" then
+    if let some cost := parseCostSpec rest then
+      return some (.ward cost)
+
+  if let some qStr := sl.dropPrefixLow? "protection from " then
+    if !((lower qStr).contains " and ") then
+      if let some q := parseProtectionQuality? qStr then
+        return some (.protection q)
+
+  -- Parameterized numeric keywords (`toxic N`, `crew N`, `teamwork N`, `hideaway N`).
+  if let some nStr := sl.dropPrefixLow? "toxic " then
+    if let some n := parseNatWord? nStr then return some (.toxic n)
+  if let some nStr := sl.dropPrefixLow? "crew " then
+    if let some n := parseNatWord? nStr then return some (.crew n)
+  if let some nStr := sl.dropPrefixLow? "teamwork " then
+    if let some n := parseNatWord? nStr then return some (.teamwork n)
+  if let some nStr := sl.dropPrefixLow? "hideaway " then
+    if let some n := parseNatWord? nStr then return some (.hideaway n)
+
+  if let some forStr := sl.dropPrefixLow? "affinity for " then
+    let cleanFor := stripTrailingPeriod forStr
+    let lowFor := lower cleanFor
+    if let some ct := CardType.ofOracle? lowFor then
+      return some (.affinity { zones := .battlefield, pred := .all #[.hasType ct, .controlledBy .you] })
+    if let some sub := CardSubtype.ofOracle? cleanFor then
+      return some (.affinity { zones := .battlefield, pred := .all #[.hasSubtype (.literal sub), .controlledBy .you] })
+    if let some np := parseNounPhrase cleanFor then
+      let pred :=
+        match np.filter.pred with
+        | .all ps =>
+          if ps.any (fun | .controlledBy _ => true | _ => false) then np.filter.pred
+          else .all (ps.push (.controlledBy .you))
+        | other => .all #[other, .controlledBy .you]
+      return some (.affinity { zones := .battlefield, pred })
+
+  if let some giftStr := sl.dropPrefixLow? "gift " then
+    if let some kind := GiftKind.ofOracle? giftStr then
+      return some (.gift kind)
+
+  -- Parameterized cost keywords (`kicker`, `flashback`, `morph`, `sneak`, `beam me up`, `squad`, `multikicker`, `replicate`).
+  for (kwName, ctor) in #[
+      ("kicker", KeywordAbility.kicker),
+      ("flashback", KeywordAbility.flashback),
+      ("morph", KeywordAbility.morph),
+      ("sneak", KeywordAbility.sneak),
+      ("beam me up", KeywordAbility.beamMeUp),
+      ("squad", KeywordAbility.squad),
+      ("multikicker", KeywordAbility.multikicker),
+      ("replicate", KeywordAbility.replicate)
+    ] do
+    if let some rest := dropKeywordCostPrefix? sl kwName then
+      if let some cost := parseCostSpec rest then
+        return some (ctor cost)
+
+  -- `Impending N—[cost]` and `Suspend N—[cost]`.
+  for (kwName, ctor) in #[("impending ", KeywordAbility.impending), ("suspend ", KeywordAbility.suspend)] do
+    if let some rest := sl.dropPrefixLow? kwName then
+      let split? := (splitFirstCI? rest "—").orElse fun _ => splitFirstCI? rest " - "
+      if let some (nStr, costStr) := split? then
+        if let some n := parseNatWord? nStr then
+          if let some cost := parseCostSpec costStr then
+            return some (ctor n cost)
+
+  -- Cycling / [Type]cycling [cost] (CR 702.29).
+  if let some rest := dropKeywordCostPrefix? sl "cycling" then
+    if let some cost := parseCostSpec rest then
+      return some (.cycling none cost)
+  if let some (lhs, rhs) := sl.splitFirstLow? "cycling " false then
+    let qual := lhs.trimAscii.copy
+    if !qual.isEmpty then
+      if let some cost := parseCostSpec rhs then
+        let filter? : Option ObjectPred :=
+          if lower qual == "basic land" then
+            some (.all #[.hasSupertype .basic, .hasType .land])
+          else if let some sub := CardSubtype.ofOracle? qual then
+            some (.hasSubtype (.literal sub))
+          else if let some sup := Supertype.ofOracle? (lower qual) then
+            some (.hasSupertype sup)
+          else if let some ct := CardType.ofOracle? (lower qual) then
+            some (.hasType ct)
+          else none
+        if let some f := filter? then
+          return some (.cycling (some f) cost)
+
+  -- Equip [quality] [cost] (CR 702.6).
+  if let some rest := (sl.dropPrefixLow? "equip—").orElse (fun _ => sl.dropPrefixLow? "equip - ") then
+    if let some cost := parseCostSpec rest then
+      return some (.equip (.all #[.hasType .creature, .controlledBy .you]) cost)
+  if let some rest := sl.dropPrefixLow? "equip " then
+    if let some cost := parseCostSpec rest then
+      return some (.equip (.all #[.hasType .creature, .controlledBy .you]) cost)
+    let qualAndCost? : Option (String × String) :=
+      match (splitFirstCI? rest "—").orElse (fun _ => splitFirstCI? rest " - ") with
+      | some (q, c) => some (q, c)
+      | none =>
+        let ws := splitWords rest
+        if ws.size ≥ 2 then Id.run do
+          let mut splitAt? : Option Nat := none
+          for i in [1 : ws.size] do
+            if ws[i]!.startsWith "{" then
+              splitAt? := some i
+              break
+          match splitAt? with
+          | some idx =>
+            let q := String.intercalate " " (ws.extract 0 idx).toList
+            let c := String.intercalate " " (ws.extract idx ws.size).toList
+            return some (q, c)
+          | none => return none
+        else none
+    if let some (qualStr, costStr) := qualAndCost? then
+      if let some cost := parseCostSpec costStr then
+        if lower qualStr == "worthy" then
+          return some (.equip ObjectPred.worthy cost)
+        if let some sub := CardSubtype.ofOracle? qualStr then
+          return some (.equip (.all #[.hasType .creature, .hasSubtype (.literal sub), .controlledBy .you]) cost)
+        if let some np := parseNounPhrase qualStr then
+          let pred :=
+            match np.filter.pred with
+            | .all ps =>
+              if ps.any (fun | .controlledBy _ => true | _ => false) then np.filter.pred
+              else .all (ps.push (.controlledBy .you))
+            | other => .all #[other, .controlledBy .you]
+          return some (.equip pred cost)
+
+  return none
+
+/-- Parse a single keyword line (e.g., `"Flying, vigilance"`, `"Prowess, prowess"`,
+`"Flying, protection from white and from black"`, `"Ward—Discard a card or pay {2}."`)
+into an array of `KeywordAbility`s, retaining multiplicity for cumulative keywords.
+Returns `none` if any clause on the line is not a keyword ability. -/
+def parseKeywordLine (raw : String) : Option (Array KeywordAbility) := Id.run do
+  let s := stripTrailingPeriod (stripReminderText raw)
+  if s.isEmpty then return none
+
+  if let some kw := parseKeywordAbility s then
+    return some #[kw]
+
+  let semiParts := (s.splitOn ";").map (fun p => p.trimAscii.copy) |>.filter (!·.isEmpty)
+  let mut out : Array KeywordAbility := #[]
+  for semi in semiParts do
+    if let some kw := parseKeywordAbility semi then
+      out := out.push kw
+    else
+      let commaParts := (semi.splitOn ",").map (fun p => p.trimAscii.copy) |>.filter (!·.isEmpty)
+      for part in commaParts do
+        if let some kw := parseKeywordAbility part then
+          out := out.push kw
+        else if let some qRest := dropPrefixCI? part "protection from " then
+          let pieces := (qRest.replace " and from " " and ").splitOn " and "
+          let mut parsedAny := false
+          for piece in pieces do
+            match parseProtectionQuality? piece with
+            | some q =>
+              out := out.push (.protection q)
+              parsedAny := true
+            | none => return none
+          if !parsedAny then return none
+        else
+          return none
+  if out.isEmpty then return none else return some out
+
+/-- Parse a comma/`and`-separated list of inline granted keywords (`"flying, trample, and haste"`),
+sorted by canonical `KeywordAbility.displayOrder`. -/
+def parseKeywordList? (raw : String) : Option (Array KeywordAbility) := Id.run do
+  let parts := splitTopLevelList ((cleanClause raw).replace " and from " ", protection from ")
+  if parts.isEmpty then return none
+  let mut out : Array KeywordAbility := #[]
+  for p in parts do
+    match parseKeywordAbility p with
+    | some k => out := out.push k
+    | none => return none
+  return some (out.qsort (fun a b => a.displayOrder < b.displayOrder))
+
+end Mtg.Engine.Parser

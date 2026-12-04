@@ -58,24 +58,56 @@ Verifies that `declareAttackers` batches `attackersDeclared` and non-vigilance
 `PermanentEvent.tapped` under one `BatchId`, and that 508.4 `becameAttacking`
 sets `attacking := true` and `attackingTarget` without firing "whenever …
 attacks" triggers (CR 508.3a). -/
+namespace Part1G2
+
+private def attackWatcher : CardDef :=
+  { (creature "Attack Watcher" ManaCost.empty #[.hero] 2 2) with
+    triggeredAbilities := #[TriggeredAbility.ofPattern .creatureYouControlAttacks (Instruction.drawFixed 1)] }
+
+private def oppWalker : CardDef :=
+  { name := "Opp Walker"
+    types := #[.planeswalker]
+    subtypes := #[.jace]
+    loyalty := some 4 }
+
+private def g0 :=
+  let g := addPermanent (addPermanent (addPermanent (addPermanent miniAfterDraw attackWatcher me me) bear me me) hero me me) oppWalker opp opp
+  let g := addPermanent g bear opp opp
+  let g := (g.record (GameEvent.stepBegan g.turnNumber .declareAttackers g.activePlayer)).change (.pending .declareAttackers)
+  quiet g
+
+private def bMe := (g0.battlefield.filter (fun o => o.name == bear.name && g0.controlledBy o me))[0]!
+
+private def hMe := (g0.battlefield.filter (fun o => o.name == hero.name && g0.controlledBy o me))[0]!
+
+private def pwOpp := (g0.battlefield.filter (·.name == "Opp Walker"))[0]!
+
+-- 2. declareAttackers with bMe attacking opp
+private def gAtk :=
+  match g0.declareAttackers me #[bMe.id] (each := #[some opp]) with
+  | .ok g => g
+  | .error _ => g0
+
+-- Andúril (ruling 181): when multiple legal attack targets exist (opp and pwOpp),
+-- each Spirit token is asked separately before entering and may attack a different target.
+private def gAnduril0 := (quiet g0).createAndMarkTokensAttacking me .spirit 2 true true (some hMe.id)
+
+private def gAnduril1 :=
+  match gAnduril0.apply me (.chooseMode 1) with
+  | .ok g1 => g1
+  | .error _ => gAnduril0
+
+private def gAnduril2 :=
+  match gAnduril1.apply me (.chooseMode 0) with
+  | .ok g2 => g2
+  | .error _ => gAnduril1
+
+private def andurilCreatedTargets := gAnduril2.events.filterMap (fun e =>
+  match e.change with
+  | .rules (.zone (.created obj _)) => some (obj.attacking, obj.attackingTarget, e.batch)
+  | _ => none)
+
 #guard
-  let attackWatcher : CardDef :=
-    { (creature "Attack Watcher" ManaCost.empty #[.hero] 2 2) with
-      triggeredAbilities := #[TriggeredAbility.ofPattern .creatureYouControlAttacks (Instruction.drawFixed 1)] }
-  let oppWalker : CardDef :=
-    { name := "Opp Walker"
-      types := #[.planeswalker]
-      subtypes := #[.jace]
-      loyalty := some 4 }
-  let g0 :=
-    let g := addPermanent (addPermanent (addPermanent (addPermanent miniAfterDraw attackWatcher me me) bear me me) hero me me) oppWalker opp opp
-    let g := addPermanent g bear opp opp
-    let g := (g.record (GameEvent.stepBegan g.turnNumber .declareAttackers g.activePlayer)).change (.pending .declareAttackers)
-    quiet g
-  let bMe := (g0.battlefield.filter (fun o => o.name == bear.name && g0.controlledBy o me))[0]!
-  let hMe := (g0.battlefield.filter (fun o => o.name == hero.name && g0.controlledBy o me))[0]!
-  let pwOpp := (g0.battlefield.filter (·.name == "Opp Walker"))[0]!
-  let bOpp := (g0.battlefield.filter (fun o => o.name == bear.name && g0.controlledBy o opp))[0]!
   -- 1. 508.4 becameAttacking (targeting planeswalker) does NOT fire attack triggers
   let gBecame := g0.record (GameEvent.becameAttacking g0.turnNumber (g0.snapshot hMe) (.planeswalker pwOpp.id)
     (cause := .oneShotEffect (some ⟨77⟩) none (some me)))
@@ -85,17 +117,30 @@ attacks" triggers (CR 508.3a). -/
     | .rules (.combat (.becameAttacking c (.planeswalker pid))) =>
       c.id == some hMe.id && pid == pwOpp.id
     | _ => false)
-  -- 2. declareAttackers with bMe attacking opp
-  let gAtk :=
-    match g0.declareAttackers me #[bMe.id] (each := #[some opp]) with
-    | .ok g => g
-    | .error _ => g0
   let bAfterAtk := gAtk.object! bMe.id
   let atkCombatAndTap := gAtk.events.filter (fun e =>
     match e.change with
     | .rules (.combat (.attackersDeclared _ _)) => true
     | .rules (.permanent (.tapped o _)) => o.id == some bMe.id
     | _ => false)
+  hAfterBecame.status.attacking &&
+  allRulesEventsClassified gBecame &&
+  hAfterBecame.status.attackingTarget == some (AttackTarget.planeswalker pwOpp.id) &&
+  !gBecame.declaredAsAttackerThisTurn hAfterBecame.id &&
+  gBecame.defendingPlayerOf hAfterBecame == opp &&
+  becameEvents.size == 1 &&
+  gBecame.waitingTriggers.isEmpty &&
+  bAfterAtk.status.attacking &&
+  allRulesEventsClassified gAtk &&
+  bAfterAtk.status.attackingTarget == some (AttackTarget.player opp) &&
+  gAtk.declaredAsAttackerThisTurn bAfterAtk.id &&
+  atkCombatAndTap.size == 2 &&
+  atkCombatAndTap[0]!.batch == atkCombatAndTap[1]!.batch &&
+  atkCombatAndTap[0]!.cause? == some (.turnBased .declareAttackers) &&
+  !gAtk.stack.isEmpty
+
+#guard
+  let bOpp := (g0.battlefield.filter (fun o => o.name == bear.name && g0.controlledBy o opp))[0]!
   -- 3. declareBlockers with bOpp blocking bMe while hMe (made attacking) remains unblocked
   let gBothAtk := (quiet gAtk).record (GameEvent.becameAttacking gAtk.turnNumber (gAtk.snapshot (gAtk.object! hMe.id)) (.player opp)
     (cause := .oneShotEffect (some ⟨78⟩) none (some me)))
@@ -126,6 +171,21 @@ attacks" triggers (CR 508.3a). -/
     (cause := some (.oneShotEffect (some ⟨79⟩) none (some me)))
   let bAfterRem := gRem.object! bMe.id
   let bOppAfterRem := gRem.object! bOpp.id
+  hasBlockersDeclared &&
+  allRulesEventsClassified gBlk &&
+  hasBecameBlocked &&
+  hasRemainedUnblocked &&
+  (gBlk.object! bMe.id).status.blocked &&
+  (gBlk.object! bOpp.id).status.blocking == #[bMe.id] &&
+  !bAfterRem.status.attacking &&
+  allRulesEventsClassified gRem &&
+  bAfterRem.status.attackingTarget.isNone &&
+  !bAfterRem.status.blocked &&
+  !bOppAfterRem.status.blocking.isEmpty &&
+  (gRem.creaturesBlockedBy bOppAfterRem).isEmpty &&
+  (gRem.blockersOf bMe.id).isEmpty
+
+#guard
   -- 5. Entering attacking (default defendingPlayer vs planeswalker target via Sneak / tokens)
   let gEnter0 := insertObject (quiet g0) bear me (.graveyard me)
   let gyBearId := (gEnter0.objects.filter (fun o => o.name == bear.name && o.zone == .graveyard me))[0]!.id
@@ -159,22 +219,24 @@ attacks" triggers (CR 508.3a). -/
     (attacking := true) (attackingTarget := some (.planeswalker pwOpp.id))
     (cause := some (.oneShotEffect (some ⟨82⟩) none (some me)))
   let tokPw? := gTokPw.battlefield.find? (·.printed.isToken)
-  -- Andúril (ruling 181): when multiple legal attack targets exist (opp and pwOpp),
-  -- each Spirit token is asked separately before entering and may attack a different target.
-  let gAnduril0 := (quiet g0).createAndMarkTokensAttacking me .spirit 2 true true (some hMe.id)
-  let gAnduril1 :=
-    match gAnduril0.apply me (.chooseMode 1) with
-    | .ok g1 => g1
-    | .error _ => gAnduril0
-  let gAnduril2 :=
-    match gAnduril1.apply me (.chooseMode 0) with
-    | .ok g2 => g2
-    | .error _ => gAnduril1
   let andurilSpirits := gAnduril2.battlefield.filter (·.printed.isToken)
-  let andurilCreatedTargets := gAnduril2.events.filterMap (fun e =>
-    match e.change with
-    | .rules (.zone (.created obj _)) => some (obj.attacking, obj.attackingTarget, e.batch)
-    | _ => none)
+  (gEnterDefault.object! enteredDefId).status.attackingTarget == some (AttackTarget.player gEnterDefault.defendingPlayer) &&
+  allRulesEventsClassified gEnterDefault &&
+  enteredDefMovedTarget == some (AttackTarget.player gEnterDefault.defendingPlayer) &&
+  enteredDefBecameTarget == some (AttackTarget.player gEnterDefault.defendingPlayer) &&
+  (sneakEntered?.map (·.status.attackingTarget)) == some (some (AttackTarget.planeswalker pwOpp.id)) &&
+  allRulesEventsClassified gSneak1 &&
+  (tokPw?.map (·.status.attackingTarget)) == some (some (AttackTarget.planeswalker pwOpp.id)) &&
+  allRulesEventsClassified gTokPw &&
+  !(gAnduril0.battlefield.any (·.printed.isToken)) &&
+  !(gAnduril1.battlefield.any (·.printed.isToken)) &&
+  andurilSpirits.size == 2 &&
+  allRulesEventsClassified gAnduril2 &&
+  andurilSpirits[0]!.status.attackingTarget == some (AttackTarget.planeswalker pwOpp.id) &&
+  andurilSpirits[1]!.status.attackingTarget == some (AttackTarget.player opp) &&
+  andurilCreatedTargets.size == 2
+
+#guard
   let andurilBecameTargets := gAnduril2.events.filterMap (fun e =>
     match e.change with
     | .rules (.combat (.becameAttacking _ tgt)) => some (tgt, e.batch)
@@ -198,61 +260,21 @@ attacks" triggers (CR 508.3a). -/
     match e.change with
     | .rules (.zone (.moved _ after _ .battlefield ..)) => after.attackingTarget
     | _ => none)
-  hAfterBecame.status.attacking &&
-    hAfterBecame.status.attackingTarget == some (AttackTarget.planeswalker pwOpp.id) &&
-    !gBecame.declaredAsAttackerThisTurn hAfterBecame.id &&
-    gBecame.defendingPlayerOf hAfterBecame == opp &&
-    becameEvents.size == 1 &&
-    gBecame.waitingTriggers.isEmpty &&
-    bAfterAtk.status.attacking &&
-    bAfterAtk.status.attackingTarget == some (AttackTarget.player opp) &&
-    gAtk.declaredAsAttackerThisTurn bAfterAtk.id &&
-    atkCombatAndTap.size == 2 &&
-    atkCombatAndTap[0]!.batch == atkCombatAndTap[1]!.batch &&
-    atkCombatAndTap[0]!.cause? == some (.turnBased .declareAttackers) &&
-    !gAtk.stack.isEmpty &&
-    hasBlockersDeclared &&
-    hasBecameBlocked &&
-    hasRemainedUnblocked &&
-    (gBlk.object! bMe.id).status.blocked &&
-    (gBlk.object! bOpp.id).status.blocking == #[bMe.id] &&
-    !bAfterRem.status.attacking &&
-    bAfterRem.status.attackingTarget.isNone &&
-    !bAfterRem.status.blocked &&
-    !bOppAfterRem.status.blocking.isEmpty &&
-    (gRem.creaturesBlockedBy bOppAfterRem).isEmpty &&
-    (gRem.blockersOf bMe.id).isEmpty &&
-    (gEnterDefault.object! enteredDefId).status.attackingTarget == some (AttackTarget.player gEnterDefault.defendingPlayer) &&
-    enteredDefMovedTarget == some (AttackTarget.player gEnterDefault.defendingPlayer) &&
-    enteredDefBecameTarget == some (AttackTarget.player gEnterDefault.defendingPlayer) &&
-    (sneakEntered?.map (·.status.attackingTarget)) == some (some (AttackTarget.planeswalker pwOpp.id)) &&
-    (tokPw?.map (·.status.attackingTarget)) == some (some (AttackTarget.planeswalker pwOpp.id)) &&
-    !(gAnduril0.battlefield.any (·.printed.isToken)) &&
-    !(gAnduril1.battlefield.any (·.printed.isToken)) &&
-    andurilSpirits.size == 2 &&
-    andurilSpirits[0]!.status.attackingTarget == some (AttackTarget.planeswalker pwOpp.id) &&
-    andurilSpirits[1]!.status.attackingTarget == some (AttackTarget.player opp) &&
-    andurilCreatedTargets.size == 2 &&
-    andurilBecameTargets.size == 2 &&
-    andurilCreatedTargets[0]!.1 &&
-    andurilCreatedTargets[0]!.2.1 == some (AttackTarget.planeswalker pwOpp.id) &&
-    andurilCreatedTargets[1]!.1 &&
-    andurilCreatedTargets[1]!.2.1 == some (AttackTarget.player opp) &&
-    andurilCreatedTargets[0]!.2.2 == andurilBecameTargets[0]!.2 &&
-    andurilCreatedTargets[0]!.2.2 == andurilCreatedTargets[1]!.2.2 &&
-    andurilCreatedTargets[0]!.2.2 == andurilBecameTargets[1]!.2 &&
-    (gReaper1.object! reaperGyId).zone == .graveyard me &&
-    (reaperBear?.map (·.status.attackingTarget)) == some (some (AttackTarget.planeswalker pwOpp.id)) &&
-    reaperMovedTarget == some (AttackTarget.planeswalker pwOpp.id) &&
-    allRulesEventsClassified gBecame &&
-    allRulesEventsClassified gAtk &&
-    allRulesEventsClassified gBlk &&
-    allRulesEventsClassified gRem &&
-    allRulesEventsClassified gEnterDefault &&
-    allRulesEventsClassified gSneak1 &&
-    allRulesEventsClassified gTokPw &&
-    allRulesEventsClassified gAnduril2 &&
-    allRulesEventsClassified gReaper2
+  andurilBecameTargets.size == 2 &&
+  andurilCreatedTargets[0]!.1 &&
+  andurilCreatedTargets[0]!.2.1 == some (AttackTarget.planeswalker pwOpp.id) &&
+  andurilCreatedTargets[1]!.1 &&
+  andurilCreatedTargets[1]!.2.1 == some (AttackTarget.player opp) &&
+  andurilCreatedTargets[0]!.2.2 == andurilBecameTargets[0]!.2 &&
+  andurilCreatedTargets[0]!.2.2 == andurilCreatedTargets[1]!.2.2 &&
+  andurilCreatedTargets[0]!.2.2 == andurilBecameTargets[1]!.2 &&
+  (gReaper1.object! reaperGyId).zone == .graveyard me &&
+  (reaperBear?.map (·.status.attackingTarget)) == some (some (AttackTarget.planeswalker pwOpp.id)) &&
+  allRulesEventsClassified gReaper2 &&
+  reaperMovedTarget == some (AttackTarget.planeswalker pwOpp.id)
+
+end Part1G2
+
 
 /- Phase 5.3 isolation: `CastEvent` (`proposed`, `announced`, `targeted`,
 `spellCast`, `abilityActivated`), `TriggerQueueEvent.putOnStack`,
@@ -272,6 +294,12 @@ copies `StackEntry` decisions (`targets`, `targetsAnnounced`, `chosenMode`,
     | .rules (.zone (.moved _ _ (.outside _) (.outside _) .playLand (some p) _ _)) =>
       p == me && e.cause? == some (.specialAction .playLand me)
     | _ => false)
+  gLand1.loggedLandsPlayed me == 1 &&
+  allRulesEventsClassified gLand1 &&
+  landMovedEvents.size == 1 &&
+  !(gLand1.events.any GameEvent.enteredBattlefield)
+
+#guard
   -- 2. CastEvent milestones via applyCastEvent
   let testModalSpell : CardDef :=
     { name := "Test Modal X Bolt"
@@ -343,6 +371,57 @@ copies `StackEntry` decisions (`targets`, `targetsAnnounced`, `chosenMode`,
     match e with
     | .rules _ (.stackObject (.copied orig copy ctrl)) c _ => some (orig, copy, ctrl, c)
     | _ => none)
+  gCast4.castFromGraveyard spObj.id &&
+  allRulesEventsClassified gCast4 &&
+  copiedEvents.any (fun (_, _, _, c) => c == lokiCause) &&
+  copiedEvents.any (fun (_, _, _, c) => c == cryoCause) &&
+  copiedEvents.all (fun (orig, _, ctrl, _) => orig == spId && ctrl == me) &&
+  copiedEvents.size == 2 &&
+  allRulesEventsClassified gCryoLoki &&
+  copy1Entry.targetsAnnounced &&
+  copy1Entry.dividedDamage == #[2] &&
+  copy1Entry.targets == #[Target.player opp] &&
+  copy1Entry.extraModes == #[1] &&
+  copy1Entry.chosenMode == some 0 &&
+  gCopy1.lastKnownToughnessOf? copy1Obj.id == some 6 &&
+  gCopy1.lastKnownPowerOf? copy1Obj.id == some 5 &&
+  gCopyTrig.lastKnownToughnessOf? copyTrigObj.id == some 6 &&
+  gCopyTrig.lastKnownPowerOf? copyTrigObj.id == some 5 &&
+  copyTrigObj.triggerCauseStatus == some { counters := #[(.plusOnePlusOne, 2)] } &&
+  copyTrigObj.triggerCausePower == some 4 &&
+  copyTrigObj.triggerCauseController == some opp &&
+  copyTrigObj.triggerCauseId == some ⟨71⟩ &&
+  copyTrigObj.isReflexive &&
+  copyTrigObj.abilityEffect == some { body := Instruction.drawFixed 2 } &&
+  copy1Obj.adventurerCard == some bear &&
+  gCopy1.sneakAttackTarget? copy1Obj.id == some (.player opp) &&
+  gCopy1.sneakAttackWhom? copy1Obj.id == some opp &&
+  gCopy1.sneakPaid copy1Obj.id &&
+  gCopy1.teamworkPaid copy1Obj.id &&
+  gCopy1.giftPromisedTo? copy1Obj.id == some opp &&
+  gCopy1.wasKicked copy1Obj.id &&
+  copy1Obj.chosenX == some 3 &&
+  (gCopy1.boastExiledOf copy1Obj.id).isEmpty &&
+  !gCopy1.isPreparedSpell copy1Obj.id &&
+  !gCopy1.treasureManaSpent copy1Obj.id &&
+  !gCopy1.exileInstantSorceryInstead copy1Obj &&
+  !gCopy1.castFromHand copy1Obj.id &&
+  !gCopy1.castFromGraveyard copy1Obj.id &&
+  !gCopy1.wasCast copy1Obj.id &&
+  copy1Obj.isCopy &&
+  allRulesEventsClassified gCopy1 &&
+  spEntry.targetsAnnounced &&
+  spEntry.dividedDamage == #[2] &&
+  spEntry.targets == #[Target.player opp] &&
+  spEntry.extraModes == #[1] &&
+  spEntry.chosenMode == some 0 &&
+  gCast4.teamworkPaid spObj.id &&
+  gCast4.giftPromisedTo? spObj.id == some opp &&
+  gCast4.wasKicked spObj.id &&
+  spObj.chosenX == some 3 &&
+  gCast4.wasCast spObj.id
+
+#guard
   -- 4. TriggerQueueEvent.putOnStack and StackObjectEvent.removedOnResolution (CR 608.2b)
   let gTrig0 := addPermanent (quiet miniAfterDraw) bear opp opp
   let oppBear := (gTrig0.battlefield.filter (fun o => o.name == bear.name && gTrig0.controlledBy o opp))[0]!
@@ -377,65 +456,13 @@ copies `StackEntry` decisions (`targets`, `targetsAnnounced`, `chosenMode`,
     | .rules (.stackObject (.removedOnResolution _)) =>
       e.cause? == some (.gameRule .instantOrSorceryFinishedResolving)
     | _ => false)
-  gLand1.loggedLandsPlayed me == 1 &&
-    landMovedEvents.size == 1 &&
-    !(gLand1.events.any GameEvent.enteredBattlefield) &&
-    gCast4.castFromGraveyard spObj.id &&
-    gCast4.wasCast spObj.id &&
-    spObj.chosenX == some 3 &&
-    gCast4.wasKicked spObj.id &&
-    gCast4.giftPromisedTo? spObj.id == some opp &&
-    gCast4.teamworkPaid spObj.id &&
-    spEntry.chosenMode == some 0 &&
-    spEntry.extraModes == #[1] &&
-    spEntry.targets == #[Target.player opp] &&
-    spEntry.dividedDamage == #[2] &&
-    spEntry.targetsAnnounced &&
-    copy1Obj.isCopy &&
-    !gCopy1.wasCast copy1Obj.id &&
-    !gCopy1.castFromGraveyard copy1Obj.id &&
-    !gCopy1.castFromHand copy1Obj.id &&
-    !gCopy1.exileInstantSorceryInstead copy1Obj &&
-    !gCopy1.treasureManaSpent copy1Obj.id &&
-    !gCopy1.isPreparedSpell copy1Obj.id &&
-    (gCopy1.boastExiledOf copy1Obj.id).isEmpty &&
-    copy1Obj.chosenX == some 3 &&
-    gCopy1.wasKicked copy1Obj.id &&
-    gCopy1.giftPromisedTo? copy1Obj.id == some opp &&
-    gCopy1.teamworkPaid copy1Obj.id &&
-    gCopy1.sneakPaid copy1Obj.id &&
-    gCopy1.sneakAttackWhom? copy1Obj.id == some opp &&
-    gCopy1.sneakAttackTarget? copy1Obj.id == some (.player opp) &&
-    copy1Obj.adventurerCard == some bear &&
-    copyTrigObj.abilityEffect == some { body := Instruction.drawFixed 2 } &&
-    copyTrigObj.isReflexive &&
-    copyTrigObj.triggerCauseId == some ⟨71⟩ &&
-    copyTrigObj.triggerCauseController == some opp &&
-    copyTrigObj.triggerCausePower == some 4 &&
-    copyTrigObj.triggerCauseStatus == some { counters := #[(.plusOnePlusOne, 2)] } &&
-    gCopyTrig.lastKnownPowerOf? copyTrigObj.id == some 5 &&
-    gCopyTrig.lastKnownToughnessOf? copyTrigObj.id == some 6 &&
-    gCopy1.lastKnownPowerOf? copy1Obj.id == some 5 &&
-    gCopy1.lastKnownToughnessOf? copy1Obj.id == some 6 &&
-    copy1Entry.chosenMode == some 0 &&
-    copy1Entry.extraModes == #[1] &&
-    copy1Entry.targets == #[Target.player opp] &&
-    copy1Entry.dividedDamage == #[2] &&
-    copy1Entry.targetsAnnounced &&
-    copiedEvents.size == 2 &&
-    copiedEvents.all (fun (orig, _, ctrl, _) => orig == spId && ctrl == me) &&
-    copiedEvents.any (fun (_, _, _, c) => c == cryoCause) &&
-    copiedEvents.any (fun (_, _, _, c) => c == lokiCause) &&
-    hasTrigPutOnStack &&
-    hasRemovedOnResolution &&
-    hasSpellRemovedOnResolution &&
-    allRulesEventsClassified gLand1 &&
-    allRulesEventsClassified gCast4 &&
-    allRulesEventsClassified gCopy1 &&
-    allRulesEventsClassified gCryoLoki &&
-    allRulesEventsClassified gTrig1 &&
-    allRulesEventsClassified gTrig3 &&
-    allRulesEventsClassified gFizzle2
+  hasTrigPutOnStack &&
+  allRulesEventsClassified gTrig1 &&
+  hasRemovedOnResolution &&
+  allRulesEventsClassified gTrig3 &&
+  hasSpellRemovedOnResolution &&
+  allRulesEventsClassified gFizzle2
+
 
 /- Phase 6: `matchTriggers (pre : GameSnapshot) (post : Game) (batch : Array GameEvent)`
 evaluates all triggers at outermost batch close, covers CR 603.10a–f look-back
@@ -510,6 +537,14 @@ triggers from the event log instead of `Status.firedOnceEachTurn`. -/
     gPhaseAndDie.waitingTriggers.size == 1 &&
     gPhaseAndDie.waitingTriggers[0]!.source.id == phaser.id &&
     gPhaseAndDie.waitingTriggers[0]!.ability == deathWatcherAb
+  simDeathsOk &&
+  allRulesEventsClassified gSim1 &&
+  phaseOutNoLeaveOk &&
+  allRulesEventsClassified gPhaseOnly &&
+  phaseLookBackOk &&
+  allRulesEventsClassified gPhaseAndDie
+
+#guard
   -- 4. Once-each-turn triggers are tracked via `TriggerQueueEvent.triggered`
   --    in `g.events` (`g.loggedTriggeredThisTurn`) rather than `Status`.
   let onceAb : TriggeredAbility :=
@@ -556,6 +591,11 @@ triggers from the event log instead of `Status.firedOnceEachTurn`. -/
   let hulkBatchOk :=
     gHulkBatch.waitingTriggers.size == 1 &&
     gHulkBatch.waitingTriggers[0]!.lastKnownPower == some 3
+  onceEachTurnOk &&
+  hulkBatchOk &&
+  allRulesEventsClassified gHulkBatch
+
+#guard
   let dmgAb1 : TriggeredAbility :=
     TriggeredAbility.mkTrigger .thisDealtDamage
       { body := Instruction.gainLifeFixed 1 }
@@ -592,17 +632,9 @@ triggers from the event log instead of `Status.firedOnceEachTurn`. -/
     (gDmgBatch.waitingTriggers.filter (·.ability == dmgAb2)).size == 2 &&
     gDmgBatch.waitingTriggers.all (·.lastKnownPower == some 2) &&
     dmgTrigEvents.size == 4
-  simDeathsOk &&
-    phaseOutNoLeaveOk &&
-    phaseLookBackOk &&
-    onceEachTurnOk &&
-    hulkBatchOk &&
-    dmgBatchCopiesOk &&
-    allRulesEventsClassified gSim1 &&
-    allRulesEventsClassified gPhaseOnly &&
-    allRulesEventsClassified gPhaseAndDie &&
-    allRulesEventsClassified gHulkBatch &&
-    allRulesEventsClassified gDmgBatch
+  dmgBatchCopiesOk &&
+  allRulesEventsClassified gDmgBatch
+
 
 /- Phase 7 isolation (CR 614.5): each `ReplacementId` in `applied` applies at
 most once to an event or any modified event that replaced it, even when
@@ -645,6 +677,25 @@ modification or share a `ReplacementId`. -/
 /- Phase 7 isolation (CR 614.6): a replaced event never happens (is never
 recorded in `g.events`), so abilities watching the replaced event do not
 trigger, and the modified event carries `EventCause.replaced`. -/
+namespace Part1G6
+
+-- 2d. Draw replaced by two draws (`drawTwoExceptFirstDrawStep`, CR 614.11 / 121.2).
+private def drawReplaceDef : CardDef :=
+  { bear with
+    name := "Draw Replacer"
+    staticAbilities := #[.drawTwoExceptFirstDrawStep] }
+
+private def gDrw0 := addPermanent (quiet miniAfterDraw) drawReplaceDef me me
+
+private def drwCause : EventCause := .oneShotEffect (some ⟨708⟩) none (some me)
+
+private def gDrw1 := (quiet gDrw0).draw me 1 (cause := some drwCause)
+
+private def drwMoves := gDrw1.events.filter (fun e =>
+  match e.change with
+  | .rules (.zone (.moved _ _ (.library _) (.hand _) (.draw _) _ _ _)) => true
+  | _ => false)
+
 #guard
   -- 2a. Death replaced by finality counter exile (CR 122.1h / 614.6).
   let diesWatcherAb : TriggeredAbility :=
@@ -705,20 +756,32 @@ trigger, and the modified event carries `EventCause.replaced`. -/
     | .rules (.permanent (.counters (.object o) .stun (.removed 1) _)) =>
       o.id == some stunBear0.id
     | _ => false)
-  -- 2d. Draw replaced by two draws (`drawTwoExceptFirstDrawStep`, CR 614.11 / 121.2).
-  let drawReplaceDef : CardDef :=
-    { bear with
-      name := "Draw Replacer"
-      staticAbilities := #[.drawTwoExceptFirstDrawStep] }
-  let gDrw0 := addPermanent (quiet miniAfterDraw) drawReplaceDef me me
+  !finHasGyMove &&
+  allRulesEventsClassified gFin2 &&
+  gFin2.waitingTriggers.isEmpty &&
+  finExileMoves.size == 1 &&
+  finExileMoves[0]!.cause? == some (.replaced finalityId finDeathCause) &&
+  gShd2.events.all (fun e =>
+      match e.change with
+      | .rules (.zone (.moved ..)) => false
+      | _ => true) &&
+  allRulesEventsClassified gShd2 &&
+  (gShd2.object! shdBear0.id).zone == .battlefield &&
+  (gShd2.object! shdBear0.id).status.shield == 0 &&
+  shdRemovedEvents.size == 1 &&
+  shdRemovedEvents[0]!.cause? == some (.replaced shdId shdDestroyCause) &&
+  stunUntapEvents.isEmpty &&
+  allRulesEventsClassified gStun2 &&
+  (gStun2.object! stunBear0.id).status.tapped &&
+  (gStun2.object! stunBear0.id).status.stun == 0 &&
+  stunRemovedEvents.size == 1 &&
+  stunRemovedEvents[0]!.cause? == some (.replaced stunId (.turnBased .untapAll)) &&
+  drwMoves.size == 2 &&
+  allRulesEventsClassified gDrw1
+
+#guard
   let drwReplacer := (gDrw0.battlefield.filter (·.name == "Draw Replacer"))[0]!
-  let drwCause : EventCause := .oneShotEffect (some ⟨708⟩) none (some me)
-  let gDrw1 := (quiet gDrw0).draw me 1 (cause := some drwCause)
   let drwRepId : ReplacementId := { kind := .drawTwoExceptFirstDrawStep, object := some drwReplacer.id }
-  let drwMoves := gDrw1.events.filter (fun e =>
-    match e.change with
-    | .rules (.zone (.moved _ _ (.library _) (.hand _) (.draw _) _ _ _)) => true
-    | _ => false)
   -- 2e. Damage prevented by a prevention effect (CR 615.1 / 615.6).
   let gPrev0 := addPermanent (quiet miniAfterDraw) bear me me
   let prevBear := (gPrev0.battlefield.filter (·.name == "Event Bear"))[0]!
@@ -738,34 +801,15 @@ trigger, and the modified event carries `EventCause.replaced`. -/
     match e.change with
     | .rules (.damage (.prevented _ (.permanent p) 3)) => p.id == prevBear.id
     | _ => false)
-  !finHasGyMove &&
-    gFin2.waitingTriggers.isEmpty &&
-    finExileMoves.size == 1 &&
-    finExileMoves[0]!.cause? == some (.replaced finalityId finDeathCause) &&
-    gShd2.events.all (fun e =>
-      match e.change with
-      | .rules (.zone (.moved ..)) => false
-      | _ => true) &&
-    (gShd2.object! shdBear0.id).zone == .battlefield &&
-    (gShd2.object! shdBear0.id).status.shield == 0 &&
-    shdRemovedEvents.size == 1 &&
-    shdRemovedEvents[0]!.cause? == some (.replaced shdId shdDestroyCause) &&
-    stunUntapEvents.isEmpty &&
-    (gStun2.object! stunBear0.id).status.tapped &&
-    (gStun2.object! stunBear0.id).status.stun == 0 &&
-    stunRemovedEvents.size == 1 &&
-    stunRemovedEvents[0]!.cause? == some (.replaced stunId (.turnBased .untapAll)) &&
-    drwMoves.size == 2 &&
-    drwMoves.all (fun e => e.cause? == some (.replaced drwRepId drwCause)) &&
-    prevDealtEvents.isEmpty &&
-    prevPreventedEvents.size == 1 &&
-    prevPreventedEvents[0]!.cause? == some (.replaced prevSpec.id prevCause) &&
-    (gPrev2.object! prevBear.id).status.damage == 0 &&
-    allRulesEventsClassified gFin2 &&
-    allRulesEventsClassified gShd2 &&
-    allRulesEventsClassified gStun2 &&
-    allRulesEventsClassified gDrw1 &&
-    allRulesEventsClassified gPrev2
+  drwMoves.all (fun e => e.cause? == some (.replaced drwRepId drwCause)) &&
+  prevDealtEvents.isEmpty &&
+  allRulesEventsClassified gPrev2 &&
+  prevPreventedEvents.size == 1 &&
+  prevPreventedEvents[0]!.cause? == some (.replaced prevSpec.id prevCause) &&
+  (gPrev2.object! prevBear.id).status.damage == 0
+
+end Part1G6
+
 
 /- Phase 7 isolation (CR 616.1a–e): priority ordering (`self` -> `control` ->
 `copy` -> `backFaceUp` -> `other`) applies in strict tier order even when
@@ -843,27 +887,55 @@ rejection of out-of-band `Action.chooseReplacement`, non-resolving `wrapReplaced
 preserving `nextEffectId`, `createAndMarkTokensAttacking` single-pass token
 replacements, single-pass `replaceDamage` in `dealDamageFrom` / `dealDamageToPermanent`,
 and Arwen + Doc Samson ETB counter replacement. -/
+namespace Part1G8
+
+private def gOrd0 := addPermanent (quiet miniAfterDraw) bear me me
+
+private def ordBear := (gOrd0.battlefield.filter (·.name == "Event Bear"))[0]!
+
+private def idAddDmg : ReplacementId := { kind := .addNoncombatDamage, object := some ordBear.id }
+
+private def idMulDmg : ReplacementId := { kind := .multiplyDamage, object := some ordBear.id }
+
+private def specAddDmg : ReplacementSpec :=
+  { id := idAddDmg, source := some ordBear.id, controller := some me,
+    affectedPlayer := opp, kind := .addNoncombatDamage (some ordBear.id) 2 }
+
+private def specMulDmg : ReplacementSpec :=
+  { id := idMulDmg, source := some ordBear.id, controller := some me,
+    affectedPlayer := opp, kind := .multiplyDamage (some ordBear.id) 2 }
+
+private def gOrd1 :=
+  (gOrd0.createEffect (.replacement specAddDmg)).createEffect
+    (.replacement specMulDmg)
+
+-- Live prompt: dealing 3 noncombat damage with both +2 and *2 active pauses on `.chooseReplacement`.
+private def dmgOrdCause : EventCause := .oneShotEffect (some ⟨711⟩) none (some me)
+
+-- Competing graveyard replacements (Finality counter exile vs Head of the Hunt exile + Wolf trigger) prompt `chooseReplacement`.
+private def gFinComp0 := addPermanent (addPermanent (quiet miniAfterDraw) bear me me)
+  { bear with name := "Head of the Hunt Test", staticAbilities := #[.exileOppDeathCreateWolf] } opp opp
+
+private def finCompBear := (gFinComp0.battlefield.filter (·.name == "Event Bear"))[0]!
+
+private def headSource := (gFinComp0.battlefield.filter (·.name == "Head of the Hunt Test"))[0]!
+
+private def idHeadWolf : ReplacementId := { kind := .exileOppDeath, object := some headSource.id }
+
+private def gFinComp1 :=
+  gFinComp0.recordPutCounters finCompBear.id .finality 1 (some me)
+    (cause := some (.oneShotEffect (some ⟨713⟩) none (some me)))
+
+private def arwCause : EventCause := .oneShotEffect (some ⟨717⟩) none (some me)
+
+private def drwSubCause : EventCause := .oneShotEffect (some ⟨719⟩) none (some me)
+
 #guard
-  let gOrd0 := addPermanent (quiet miniAfterDraw) bear me me
-  let ordBear := (gOrd0.battlefield.filter (·.name == "Event Bear"))[0]!
-  let idAddDmg : ReplacementId := { kind := .addNoncombatDamage, object := some ordBear.id }
-  let idMulDmg : ReplacementId := { kind := .multiplyDamage, object := some ordBear.id }
-  let specAddDmg : ReplacementSpec :=
-    { id := idAddDmg, source := some ordBear.id, controller := some me,
-      affectedPlayer := opp, kind := .addNoncombatDamage (some ordBear.id) 2 }
-  let specMulDmg : ReplacementSpec :=
-    { id := idMulDmg, source := some ordBear.id, controller := some me,
-      affectedPlayer := opp, kind := .multiplyDamage (some ordBear.id) 2 }
-  let gOrd1 :=
-    (gOrd0.createEffect (.replacement specAddDmg)).createEffect
-      (.replacement specMulDmg)
   -- Out-of-band `Action.chooseReplacement` is rejected when no `.chooseReplacement` is pending.
   let outOfBandRejected :=
     match gOrd1.apply opp (.chooseReplacement idAddDmg) with
     | .error _ => true
     | .ok _ => false
-  -- Live prompt: dealing 3 noncombat damage with both +2 and *2 active pauses on `.chooseReplacement`.
-  let dmgOrdCause : EventCause := .oneShotEffect (some ⟨711⟩) none (some me)
   let gDmgPaused :=
     (quiet gOrd1).dealDamageToPlayer opp 3
       (source := some (gOrd1.object! ordBear.id)) (cause := some dmgOrdCause)
@@ -880,16 +952,20 @@ and Arwen + Doc Samson ETB counter replacement. -/
   let gDmgSecondPaused :=
     (quiet gDmgAddFirst).dealDamageToPlayer opp 3
       (source := some (gDmgAddFirst.object! ordBear.id)) (cause := some dmgOrdCause)
-  -- Competing graveyard replacements (Finality counter exile vs Head of the Hunt exile + Wolf trigger) prompt `chooseReplacement`.
-  let gFinComp0 := addPermanent (addPermanent (quiet miniAfterDraw) bear me me)
-    { bear with name := "Head of the Hunt Test", staticAbilities := #[.exileOppDeathCreateWolf] } opp opp
-  let finCompBear := (gFinComp0.battlefield.filter (·.name == "Event Bear"))[0]!
-  let headSource := (gFinComp0.battlefield.filter (·.name == "Head of the Hunt Test"))[0]!
+  outOfBandRejected &&
+  pausedPromptOk &&
+  gDmgAddFirst.pending == Pending.none &&
+  allRulesEventsClassified gDmgAddFirst &&
+  gDmgAddFirst.replacementOrder.isEmpty &&
+  gDmgMulFirst.pending == Pending.none &&
+  allRulesEventsClassified gDmgMulFirst &&
+  gDmgMulFirst.replacementOrder.isEmpty &&
+  gDmgSecondPaused.pending == .chooseReplacement opp #[idAddDmg, idMulDmg] &&
+  (gOrd0.player opp).life - (gDmgAddFirst.player opp).life == 10 &&
+  (gOrd0.player opp).life - (gDmgMulFirst.player opp).life == 8
+
+#guard
   let idFinExile : ReplacementId := { kind := .finalityCounterExile, object := some finCompBear.id }
-  let idHeadWolf : ReplacementId := { kind := .exileOppDeath, object := some headSource.id }
-  let gFinComp1 :=
-    gFinComp0.recordPutCounters finCompBear.id .finality 1 (some me)
-      (cause := some (.oneShotEffect (some ⟨713⟩) none (some me)))
   let gFinCompPaused :=
     (quiet gFinComp1).moveToOwnerGraveyard (gFinComp1.object! finCompBear.id) "dies"
       (verb := some .destroy) (cause := some (.oneShotEffect (some ⟨714⟩) none (some me)))
@@ -947,6 +1023,15 @@ and Arwen + Doc Samson ETB counter replacement. -/
     (gShdFrom.object! shdVictim.id).status.damage == 0 &&
     shdFromRemoved.size == 1 &&
     shdFromRemoved[0]!.cause? == some (.replaced shdRepId shdDmgCause)
+  finChoiceOk &&
+  allRulesEventsClassified gFinChoseHead &&
+  allRulesEventsClassified gFinChoseExile &&
+  nonResolvingCauseOk &&
+  atkTokOk &&
+  singlePassDamageOk &&
+  allRulesEventsClassified gShdFrom
+
+#guard
   -- Arwen (`othersEnterWithPlusOneEqualToughness := true`) + Doc Samson (`.extraCounterOnPermanents`) ETB counter replacement.
   let samsonDef : CardDef :=
     { bear with name := "Doc Samson Test", staticAbilities := #[.extraCounterOnPermanents] }
@@ -958,7 +1043,6 @@ and Arwen + Doc Samson ETB counter replacement. -/
       { bear with name := "Newcomer Bear" } me (.hand me)
   let newcomerCardId :=
     ((gArw0.player me).hand.filter (fun id => (gArw0.object! id).name == "Newcomer Bear"))[0]!
-  let arwCause : EventCause := .oneShotEffect (some ⟨717⟩) none (some me)
   let (gArw1, newcomerPermId) :=
     (quiet gArw0).putOntoBattlefield newcomerCardId me (cause := some arwCause)
   let arwenMovedBagOk := gArw1.events.any (fun e =>
@@ -969,34 +1053,6 @@ and Arwen + Doc Samson ETB counter replacement. -/
   let arwenSamsonOk :=
     (gArw1.object! newcomerPermId).status.plusOnePlusOne == 3 &&
     arwenMovedBagOk
-  -- Life gain replacement choice (`+2` vs `*2`) and APNAP tie-breaking.
-  let idAddLife : ReplacementId := { kind := .addLifeGain, object := some ordBear.id }
-  let idMulLife : ReplacementId := { kind := .multiplyLifeGain, object := some ordBear.id }
-  let specAddLife : ReplacementSpec :=
-    { id := idAddLife, source := some ordBear.id, controller := some me,
-      affectedPlayer := me, kind := .modifyLifeGain me (add := 2) (mult := 1) }
-  let specMulLife : ReplacementSpec :=
-    { id := idMulLife, source := some ordBear.id, controller := some me,
-      affectedPlayer := me, kind := .modifyLifeGain me (add := 0) (mult := 2) }
-  let gLife0 :=
-    (gOrd0.createEffect (.replacement specAddLife)).createEffect
-      (.replacement specMulLife)
-  let lifeCause : EventCause := .oneShotEffect (some ⟨712⟩) none (some me)
-  let gLifePaused := (quiet gLife0).gainLife me 3 (cause := some lifeCause)
-  let gLifeAddFirst :=
-    ((quiet gLifePaused).apply me (.chooseReplacement idAddLife)).toOption.getD gLifePaused
-  let gLifeMulFirst :=
-    ((quiet gLifePaused).apply me (.chooseReplacement idMulLife)).toOption.getD gLifePaused
-  let idLifeMe : ReplacementId := { kind := .addLifeGain, player := some me }
-  let idLifeOpp : ReplacementId := { kind := .addLifeGain, player := some opp }
-  let candMe : ReplacementCandidate :=
-    (ReplacementOrPrevention.replacement {
-      id := idLifeMe, affectedPlayer := me, kind := .modifyLifeGain me 1 1 }).toCandidate
-  let candOpp : ReplacementCandidate :=
-    (ReplacementOrPrevention.replacement {
-      id := idLifeOpp, affectedPlayer := opp, kind := .modifyLifeGain opp 1 1 }).toCandidate
-  let gActiveMe := gOrd0.record (GameEvent.turnBegan gOrd0.turnNumber me)
-  let gActiveOpp := gOrd0.record (GameEvent.turnBegan (gOrd0.turnNumber + 1) opp)
   -- Simultaneous graveyard move and SBA sweep resumption across multiple dying creatures.
   let finSetupCause : EventCause := .oneShotEffect (some ⟨718⟩) none (some me)
   let gSim0 := addPermanent gFinComp1 { bear with name := "Sim Dying Two" } me me
@@ -1041,6 +1097,14 @@ and Arwen + Doc Samson ETB counter replacement. -/
     gSbaDone.pending == .none &&
     !gSbaDone.battlefield.any (fun o => o.id == simC1.id || o.id == simC2.id) &&
     sbaMoveBatches.size == 2 && sbaMoveBatches[0]! == sbaMoveBatches[1]!
+  arwenSamsonOk &&
+  allRulesEventsClassified gArw1 &&
+  simMoveOk &&
+  allRulesEventsClassified gSimDone &&
+  sbaResumeOk &&
+  allRulesEventsClassified gSbaDone
+
+#guard
   -- `fightCreatures` chains the second creature's fight damage after a replacement choice on the first.
   let gFight0 :=
     addPermanent (addPermanent gOrd0 { bear with name := "Fighter A" } me me)
@@ -1100,12 +1164,17 @@ and Arwen + Doc Samson ETB counter replacement. -/
     gEntAtkDone.pending == .none &&
     (gEntAtkDone.object! strikerId).status.plusOnePlusOne == 4 &&
     (gEntAtkDone.object! strikerId).status.shield == 1
+  fightResumeOk &&
+  allRulesEventsClassified gFightDone &&
+  entAtkOk &&
+  allRulesEventsClassified gEntAtkDone
+
+#guard
   -- Draw-step sub-draw pause: a `replaceDraw me 2 false` draws the first card of the draw step,
   -- then the second sub-draw pauses on competing `exceptFirst := true` replacements without restarting the first draw.
   let idDrwAll : ReplacementId := { kind := .replaceDraw, player := some me }
   let idDrwEx2 : ReplacementId := { kind := .drawTwoExceptFirstDrawStep, player := some me }
   let idDrwEx3 : ReplacementId := { kind := .drawTwoExceptFirstDrawStep, object := some ordBear.id, player := some me }
-  let drwSubCause : EventCause := .oneShotEffect (some ⟨719⟩) none (some me)
   let gDrwSub0 :=
     (((((quiet started).record (GameEvent.turnBegan started.turnNumber me)).record
       (GameEvent.stepBegan started.turnNumber .draw me)).createEffect
@@ -1171,6 +1240,30 @@ and Arwen + Doc Samson ETB counter replacement. -/
     gFraEntDone.pending == .none &&
     (gFraEntDone.object! entered2Id).status.chosenOdd == some true &&
     entAtkFraBatches.size == 2 && entAtkFraBatches[0]! == entAtkFraBatches[1]!
+  drwSubResumeOk &&
+  allRulesEventsClassified gDrwSubDone &&
+  entAtkFraOk &&
+  allRulesEventsClassified gFraEntDone
+
+#guard
+  -- Life gain replacement choice (`+2` vs `*2`) and APNAP tie-breaking.
+  let idAddLife : ReplacementId := { kind := .addLifeGain, object := some ordBear.id }
+  let idMulLife : ReplacementId := { kind := .multiplyLifeGain, object := some ordBear.id }
+  let specAddLife : ReplacementSpec :=
+    { id := idAddLife, source := some ordBear.id, controller := some me,
+      affectedPlayer := me, kind := .modifyLifeGain me (add := 2) (mult := 1) }
+  let specMulLife : ReplacementSpec :=
+    { id := idMulLife, source := some ordBear.id, controller := some me,
+      affectedPlayer := me, kind := .modifyLifeGain me (add := 0) (mult := 2) }
+  let gLife0 :=
+    (gOrd0.createEffect (.replacement specAddLife)).createEffect
+      (.replacement specMulLife)
+  let lifeCause : EventCause := .oneShotEffect (some ⟨712⟩) none (some me)
+  let gLifePaused := (quiet gLife0).gainLife me 3 (cause := some lifeCause)
+  let gLifeAddFirst :=
+    ((quiet gLifePaused).apply me (.chooseReplacement idAddLife)).toOption.getD gLifePaused
+  let gLifeMulFirst :=
+    ((quiet gLifePaused).apply me (.chooseReplacement idMulLife)).toOption.getD gLifePaused
   -- `dealAssignedCombatDamage` consumes `replacementOrder` per damage packet rather than leaking across blockers (CR 616.1).
   let cbtLifelinkDef : CardDef :=
     { bear with name := "Lifelink Striker", keywords := #[Keyword.lifelink] }
@@ -1221,46 +1314,29 @@ and Arwen + Doc Samson ETB counter replacement. -/
     (gCbtDone.player me).life - (gCbt1.player me).life == 12 &&
     (gCbtDone.object! cbtBlk.id).status.shield == 0 &&
     (gCbtDone.object! cbtBlk.id).status.damage == 0
-  outOfBandRejected &&
-    pausedPromptOk &&
-    gDmgAddFirst.pending == Pending.none &&
-    gDmgAddFirst.replacementOrder.isEmpty &&
-    gDmgMulFirst.pending == Pending.none &&
-    gDmgMulFirst.replacementOrder.isEmpty &&
-    gDmgSecondPaused.pending == .chooseReplacement opp #[idAddDmg, idMulDmg] &&
-    (gOrd0.player opp).life - (gDmgAddFirst.player opp).life == 10 &&
-    (gOrd0.player opp).life - (gDmgMulFirst.player opp).life == 8 &&
-    finChoiceOk &&
-    nonResolvingCauseOk &&
-    atkTokOk &&
-    singlePassDamageOk &&
-    arwenSamsonOk &&
-    simMoveOk &&
-    sbaResumeOk &&
-    fightResumeOk &&
-    entAtkOk &&
-    drwSubResumeOk &&
-    entAtkFraOk &&
-    cbtLifelinkOrderOk &&
-    (gLifeAddFirst.player me).life - (gOrd0.player me).life == 10 &&
-    (gLifeMulFirst.player me).life - (gOrd0.player me).life == 8 &&
-    (gActiveMe.selectNextReplacementStep #[candOpp, candMe] #[]) == .chosen candMe #[] &&
-    (gActiveOpp.selectNextReplacementStep #[candOpp, candMe] #[]) == .chosen candOpp #[] &&
-    allRulesEventsClassified gDmgAddFirst &&
-    allRulesEventsClassified gDmgMulFirst &&
-    allRulesEventsClassified gFinChoseHead &&
-    allRulesEventsClassified gFinChoseExile &&
-    allRulesEventsClassified gShdFrom &&
-    allRulesEventsClassified gArw1 &&
-    allRulesEventsClassified gSimDone &&
-    allRulesEventsClassified gSbaDone &&
-    allRulesEventsClassified gFightDone &&
-    allRulesEventsClassified gEntAtkDone &&
-    allRulesEventsClassified gDrwSubDone &&
-    allRulesEventsClassified gFraEntDone &&
-    allRulesEventsClassified gCbtDone &&
-    allRulesEventsClassified gLifeAddFirst &&
-    allRulesEventsClassified gLifeMulFirst
+  cbtLifelinkOrderOk &&
+  allRulesEventsClassified gCbtDone &&
+  (gLifeAddFirst.player me).life - (gOrd0.player me).life == 10 &&
+  allRulesEventsClassified gLifeAddFirst &&
+  (gLifeMulFirst.player me).life - (gOrd0.player me).life == 8 &&
+  allRulesEventsClassified gLifeMulFirst
+
+#guard
+  let idLifeMe : ReplacementId := { kind := .addLifeGain, player := some me }
+  let idLifeOpp : ReplacementId := { kind := .addLifeGain, player := some opp }
+  let candMe : ReplacementCandidate :=
+    (ReplacementOrPrevention.replacement {
+      id := idLifeMe, affectedPlayer := me, kind := .modifyLifeGain me 1 1 }).toCandidate
+  let candOpp : ReplacementCandidate :=
+    (ReplacementOrPrevention.replacement {
+      id := idLifeOpp, affectedPlayer := opp, kind := .modifyLifeGain opp 1 1 }).toCandidate
+  let gActiveMe := gOrd0.record (GameEvent.turnBegan gOrd0.turnNumber me)
+  let gActiveOpp := gOrd0.record (GameEvent.turnBegan (gOrd0.turnNumber + 1) opp)
+  (gActiveMe.selectNextReplacementStep #[candOpp, candMe] #[]) == .chosen candMe #[] &&
+  (gActiveOpp.selectNextReplacementStep #[candOpp, candMe] #[]) == .chosen candOpp #[]
+
+end Part1G8
+
 
 /- Phase 8 isolation (CR 611 / 613):
 1. `ContinuousEffectEvent` (`created` / `expired`) and `ContinuousEffectSpec`
@@ -1502,28 +1578,35 @@ count as a turn of `p` beginning, so both last until cleanup of `p`'s next turn.
    printed and counter keywords remain lost.
 3. Placing another counter of an earlier kind AFTER ability loss refreshes that
    counter kind's timestamp (CR 613.7c) and restores only that keyword. -/
+namespace Part1G13
+
+private def wingedDef : CardDef :=
+  creature "WingedGuard" ManaCost.empty #[.bird] 2 2 (keywords := #[Keyword.vigilance])
+
+private def freezeAura : CardDef :=
+  { (enchantment "FreezeAura" ManaCost.empty "") with
+    subtypes := #[.aura]
+    staticAbilities := #[.enchantedLosesAbilitiesCantUntap] }
+
+private def g0 := addPermanent (addPermanent (quiet miniAfterDraw) wingedDef me me) freezeAura me me
+
+private def w := (g0.battlefield.filter (·.name == "WingedGuard"))[0]!
+
+private def c1 : EventCause := .oneShotEffect (some ⟨931⟩) none (some me)
+
+private def c2 : EventCause := .oneShotEffect (some ⟨932⟩) none (some me)
+
+-- Put counters first, then lose all abilities until EOT
+private def gCountersFirst :=
+  (((((((g0.recordPutCounters w.id .flying 1 (some me) (cause := some c1)).recordPutCounters
+      w.id .shadow 1 (some me) (cause := some c1)).recordPutCounters
+      w.id .deathtouch 1 (some me) (cause := some c1)).recordPutCounters
+      w.id .lifelink 1 (some me) (cause := some c1)).recordPutCounters
+      w.id .trample 1 (some me) (cause := some c1)).recordPutCounters
+      w.id .indestructible 1 (some me) (cause := some c1)).createEffect
+      (.losesAbilitiesUntilEot w.id) (cause := some c2))
+
 #guard
-  let wingedDef : CardDef :=
-    creature "WingedGuard" ManaCost.empty #[.bird] 2 2 (keywords := #[Keyword.vigilance])
-  let freezeAura : CardDef :=
-    { (enchantment "FreezeAura" ManaCost.empty "") with
-      subtypes := #[.aura]
-      staticAbilities := #[.enchantedLosesAbilitiesCantUntap] }
-  let g0 := addPermanent (addPermanent (quiet miniAfterDraw) wingedDef me me) freezeAura me me
-  let w := (g0.battlefield.filter (·.name == "WingedGuard"))[0]!
-  let aura := (g0.battlefield.filter (·.name == "FreezeAura"))[0]!
-  let c1 : EventCause := .oneShotEffect (some ⟨931⟩) none (some me)
-  let c2 : EventCause := .oneShotEffect (some ⟨932⟩) none (some me)
-  let c3 : EventCause := .oneShotEffect (some ⟨933⟩) none (some me)
-  -- Put counters first, then lose all abilities until EOT
-  let gCountersFirst :=
-    (((((((g0.recordPutCounters w.id .flying 1 (some me) (cause := some c1)).recordPutCounters
-        w.id .shadow 1 (some me) (cause := some c1)).recordPutCounters
-        w.id .deathtouch 1 (some me) (cause := some c1)).recordPutCounters
-        w.id .lifelink 1 (some me) (cause := some c1)).recordPutCounters
-        w.id .trample 1 (some me) (cause := some c1)).recordPutCounters
-        w.id .indestructible 1 (some me) (cause := some c1)).createEffect
-        (.losesAbilitiesUntilEot w.id) (cause := some c2))
   let wLost := gCountersFirst.object! w.id
   let strippedOk :=
     !gCountersFirst.hasVigilance wLost &&
@@ -1534,6 +1617,11 @@ count as a turn of `p` beginning, so both last until cleanup of `p`'s next turn.
     !gCountersFirst.hasTrample wLost &&
     !gCountersFirst.hasIndestructible wLost &&
     gCountersFirst.effectiveKeywords wLost == (#[] : Array KeywordAbility)
+  strippedOk
+
+#guard
+  let aura := (g0.battlefield.filter (·.name == "FreezeAura"))[0]!
+  let c3 : EventCause := .oneShotEffect (some ⟨933⟩) none (some me)
   -- Refresh `.flying` counter timestamp (CR 613.7c) and add new `.haste` counter after ability loss
   let gRefreshed :=
     (gCountersFirst.recordPutCounters w.id .flying 1 (some me) (cause := some c3)).recordPutCounters
@@ -1562,18 +1650,27 @@ count as a turn of `p` beginning, so both last until cleanup of `p`'s next turn.
     !gBeforeAura.hasDeathtouch wAura &&
     gBeforeAura.hasLifelink wAura &&
     gBeforeAura.effectiveKeywords wAura == #[Keyword.lifelink]
-  strippedOk && refreshedOk && auraOk &&
-    allRulesEventsClassified gRefreshed &&
-    allRulesEventsClassified gBeforeAura
+  refreshedOk &&
+  allRulesEventsClassified gRefreshed &&
+  auraOk &&
+  allRulesEventsClassified gBeforeAura
+
+end Part1G13
+
 
 /- Layer 6 CR 613.1f / 613.7 timestamp ordering for `triggeredAbilities`,
 `matchTriggers` (including subtype-enter and combat-damage token arms),
 `hasCantBeBlocked` (Bilbo's Ring and My Precious), and `prowessTriggers`
 (printed and Equipment-granted prowess). -/
+namespace Part1G14
+
+private def c1 : EventCause := .oneShotEffect (some ⟨941⟩) none (some me)
+
+private def c2 : EventCause := .oneShotEffect (some ⟨942⟩) none (some me)
+
+private def c3 : EventCause := .oneShotEffect (some ⟨943⟩) none (some me)
+
 #guard
-  let c1 : EventCause := .oneShotEffect (some ⟨941⟩) none (some me)
-  let c2 : EventCause := .oneShotEffect (some ⟨942⟩) none (some me)
-  let c3 : EventCause := .oneShotEffect (some ⟨943⟩) none (some me)
   let c4 : EventCause := .oneShotEffect (some ⟨944⟩) none (some me)
   -- 1. Triggered abilities (printed, granted, attached Equipment, subtype-enter, combat-damage token)
   let subEnterAb : TriggeredAbility := .onThisOrAnotherSubtypeEntersCreateTokens "Dwarf" .treasure 1
@@ -1647,6 +1744,10 @@ count as a turn of `p` beginning, so both last until cleanup of `p`'s next turn.
     postTriggers.size == 2 &&
     postTriggers.contains postGrantAb &&
     gAtkPost.waitingTriggers.size == 2
+  triggersOk &&
+  allRulesEventsClassified gAtkPost
+
+#guard
   -- 2. `hasCantBeBlocked` with Bilbo's Ring and My Precious
   let ringDef : CardDef :=
     { name := "Test Ring"
@@ -1692,6 +1793,11 @@ count as a turn of `p` beginning, so both last until cleanup of `p`'s next turn.
     !gPrecLost.hasHexproof (gPrecLost.object! host.id) &&
     gPrecRe.hasCantBeBlocked (gPrecRe.object! host.id) &&
     gPrecRe.hasHexproof (gPrecRe.object! host.id)
+  unblockableOk &&
+  allRulesEventsClassified gRingRe &&
+  allRulesEventsClassified gPrecRe
+
+#guard
   -- 3. `prowessTriggers` with printed prowess and Wizard's Staff
   let mageDef : CardDef :=
     { (creature "ProwessMage" ManaCost.empty #[.wizard] 1 2 (keywords := #[Keyword.prowess])) with
@@ -1717,22 +1823,26 @@ count as a turn of `p` beginning, so both last until cleanup of `p`'s next turn.
     !KeywordAbility.hasProwess (gPwLost.effectiveKeywords (gPwLost.object! mage.id)) &&
     (gPwRe.prowessTriggers (gPwRe.object! mage.id)).size == 1 &&
     KeywordAbility.hasProwess (gPwRe.effectiveKeywords (gPwRe.object! mage.id))
-  triggersOk && unblockableOk && prowessOk &&
-    allRulesEventsClassified gAtkPost &&
-    allRulesEventsClassified gRingRe &&
-    allRulesEventsClassified gPrecRe &&
-    allRulesEventsClassified gPwRe
+  prowessOk &&
+  allRulesEventsClassified gPwRe
+
+end Part1G14
+
 
 /- Phase 8 (PR #584 review round 3): `combatDamageCreatesTreasure` (including
 attached Reaver Cleaver), `ironFistTapGrants`, `canBlock` (`printed.cantBlock`
 vs `.cantBlockUntilEot`), and `wardCostsOn` (printed ward, ward statics,
 attached ward Equipment, and lord ward) all evaluate in Layer 6 timestamp
 order (CR 613.1f / 613.7 / 702.21). -/
+namespace Part1G15
+
+private def c1 : EventCause := .oneShotEffect (some ⟨1001⟩) none (some me)
+
+private def c2 : EventCause := .oneShotEffect (some ⟨1002⟩) none (some me)
+
+private def c3 : EventCause := .oneShotEffect (some ⟨1003⟩) none (some me)
+
 #guard
-  let opp : PlayerId := ⟨1⟩
-  let c1 : EventCause := .oneShotEffect (some ⟨1001⟩) none (some me)
-  let c2 : EventCause := .oneShotEffect (some ⟨1002⟩) none (some me)
-  let c3 : EventCause := .oneShotEffect (some ⟨1003⟩) none (some me)
   let c4 : EventCause := .oneShotEffect (some ⟨1004⟩) none (some me)
   -- 1. `combatDamageCreatesTreasure` & Reaver Cleaver timestamp ordering
   let cleaverDef : CardDef :=
@@ -1793,6 +1903,13 @@ order (CR 613.1f / 613.7 / 702.21). -/
     gFistLost.ironFistTapGrants (gFistLost.object! fist.id) == 0 &&
     gFistPost.ironFistTapGrants (gFistPost.object! fist.id) == 1 &&
     gFistAuraLost.ironFistTapGrants (gFistAuraLost.object! fist.id) == 0
+  treasureOk &&
+  allRulesEventsClassified gTrReCombat &&
+  ironFistOk &&
+  allRulesEventsClassified gFistAuraLost
+
+#guard
+  let opp : PlayerId := ⟨1⟩
   -- 3. `canBlock`: `printed.cantBlock` is removed in Layer 6, `.cantBlockUntilEot` is not
   let cantBlockDef : CardDef :=
     { (creature "Reluctant Blocker" ManaCost.empty #[.human] 2 2) with
@@ -1858,10 +1975,12 @@ order (CR 613.1f / 613.7 / 702.21). -/
     reWards == #[CostSpec.ofGeneric 3, CostSpec.ofGeneric 4] &&
     lordLostWards.size == 3 &&
     !lordLostWards.contains (CostSpec.ofGeneric 4)
-  treasureOk && ironFistOk && canBlockOk && wardOk &&
-    allRulesEventsClassified gTrReCombat &&
-    allRulesEventsClassified gFistAuraLost &&
-    allRulesEventsClassified gWdRe
+  canBlockOk &&
+  wardOk &&
+  allRulesEventsClassified gWdRe
+
+end Part1G15
+
 
 /- Phase 8 (PR #584 review round 4): `cantLoseGame` (battlefield + command zone),
 `opponentsCantWin`, `unspentManaBecomesColorless`, `planeswalkersYouControlHave`
@@ -1869,10 +1988,14 @@ order (CR 613.1f / 613.7 / 702.21). -/
 (`otherSubtypeHaveTapAddOneOf` + `grantCreaturesTapAddAnyColor` in timestamp
 order), and `intrinsicLandMana` / `landsCouldProduce` (`grantLandsTapAnyColor` +
 land ability removal) all obey Layer 6 (CR 104.2a / 106.7 / 605.1a / 613.1f / 613.7). -/
+namespace Part1G16
+
+private def c1 : EventCause := .oneShotEffect (some ⟨1101⟩) none (some me)
+
+private def c2 : EventCause := .oneShotEffect (some ⟨1102⟩) none (some me)
+
 #guard
   let opp : PlayerId := ⟨1⟩
-  let c1 : EventCause := .oneShotEffect (some ⟨1101⟩) none (some me)
-  let c2 : EventCause := .oneShotEffect (some ⟨1102⟩) none (some me)
   -- 1. `cantLoseGame` & `opponentsCantWin` (battlefield + command zone)
   let angelDef : CardDef :=
     { (creature "Platinum Test" ManaCost.empty #[.angel] 4 4) with
@@ -1933,6 +2056,15 @@ land ability removal) all obey Layer 6 (CR 104.2a / 106.7 / 605.1a / 613.1f / 61
     (gPwLost.activatedAbilitiesOf (gPwLost.object! pw.id)).isEmpty &&
     (gPwRe.activatedAbilitiesOf (gPwRe.object! pw.id)).size == 1 &&
     (gPwFood.activatedAbilitiesOf (gPwFood.object! pw.id)).isEmpty
+  cantLoseWinOk &&
+  allRulesEventsClassified gAngelLost &&
+  unspentManaOk &&
+  allRulesEventsClassified gManaKept &&
+  allRulesEventsClassified gManaLost &&
+  pwGrantOk &&
+  allRulesEventsClassified gPwRe
+
+#guard
   -- 4. `grantedManaAbilities` (`otherSubtypeHaveTapAddOneOf` + `grantCreaturesTapAddAnyColor`)
   let elfDef : CardDef := creature "Test Elf" ManaCost.empty #[.elf] 1 1
   let subtypeLordDef : CardDef :=
@@ -1978,13 +2110,13 @@ land ability removal) all obey Layer 6 (CR 104.2a / 106.7 / 605.1a / 613.1f / 61
     (gMtnLost.manaAbilityDefs (gMtnLost.object! mtn.id)).isEmpty &&
     (gMtnReLantern.intrinsicLandMana (gMtnReLantern.object! mtn.id)).size == 5 &&
     (gMtnReLantern.manaAbilityDefs (gMtnReLantern.object! mtn.id)).size == 1
-  cantLoseWinOk && unspentManaOk && pwGrantOk && grantedManaOk && landManaOk &&
-    allRulesEventsClassified gAngelLost &&
-    allRulesEventsClassified gManaKept &&
-    allRulesEventsClassified gManaLost &&
-    allRulesEventsClassified gPwRe &&
-    allRulesEventsClassified gGrRe &&
-    allRulesEventsClassified gMtnReLantern
+  grantedManaOk &&
+  allRulesEventsClassified gGrRe &&
+  landManaOk &&
+  allRulesEventsClassified gMtnReLantern
+
+end Part1G16
+
 
 /- Phase 9 isolation suite (CR 613.1a–b / 707 / 800.4a): Layer 1 copy and
 Layer 2 control effects are purely derived from `g.activeEffects` without
@@ -2676,9 +2808,42 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
    stack (CR 115.5), handles mid-resolution self-exile without moving to the
    graveyard, emits `StackObjectEvent.resolved` on completion, and drains
    `g.continuations` back to `#[]`. -/
+namespace Part1G28
+
+private def p10Cause : EventCause := .oneShotEffect (some ⟨1001⟩) none (some me)
+
+-- 2. 0-card and 1-card `PlayerEvent.shuffled` (CR 701.24e) and `gainedDesignation` inside `closeBatch`
+private def gEmptyLib0 :=
+  quiet ((miniAfterDraw.player me).library.foldl (fun acc id => (acc.move id .exile none (cause := some p10Cause)).1) miniAfterDraw)
+
+private def gShuf0 := gEmptyLib0.shuffleLibrary me
+
+private def _sharedTuple15 := gEmptyLib0.allocObject bear me (.outside me) none
+private def gOneAlloc := _sharedTuple15.1
+private def oneRaw := _sharedTuple15.2
+
+private def _sharedTuple16 := gOneAlloc.move oneRaw.id (.library me) none (cause := some p10Cause)
+private def gOneLib0 := _sharedTuple16.1
+private def oneCardId := _sharedTuple16.2
+
+private def gShuf1 := (quiet gOneLib0).shuffleLibrary me
+
+-- 5. CR 608.2n / 608.2p / 608.3 mid-resolution stack residency, CR 115.5, self-exile, and `continuations == #[]`
+private def scrySpellDef : CardDef :=
+  { name := "Phase10 Scry Instant"
+    manaCost := ManaCost.empty
+    types := #[.instant]
+    spellAbility := some { effect := Effect.scry 2 }}
+
+private def _sharedTuple43 := (quiet miniAfterDraw).allocObject scrySpellDef me .stack (some me)
+private def gSp0 := _sharedTuple43.1
+private def spObj := _sharedTuple43.2
+
+private def gSpOnStack := gSp0.putStackEntry me spObj.id
+
+private def gSpMid := gSpOnStack.resolveTop
+
 #guard
-  let opp : PlayerId := ⟨1⟩
-  let p10Cause : EventCause := .oneShotEffect (some ⟨1001⟩) none (some me)
   -- 1. `ManaUnit` provenance across `manaAdded`, `manaEmptied` (`keptColorless := true`), and `manaSpent`
   let horizonDef : CardDef :=
     { (creature "Phase10 Horizon" ManaCost.empty #[.rogue] 3 3) with
@@ -2711,13 +2876,11 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
       | _ => false) &&
     GameEvent.treasureManaSpentOn gManaSpent.events targetSpellId &&
     GameEvent.legendaryManaSpentOn gManaSpent.events targetSpellId
-  -- 2. 0-card and 1-card `PlayerEvent.shuffled` (CR 701.24e) and `gainedDesignation` inside `closeBatch`
-  let gEmptyLib0 :=
-    quiet ((miniAfterDraw.player me).library.foldl (fun acc id => (acc.move id .exile none (cause := some p10Cause)).1) miniAfterDraw)
-  let gShuf0 := gEmptyLib0.shuffleLibrary me
-  let (gOneAlloc, oneRaw) := gEmptyLib0.allocObject bear me (.outside me) none
-  let (gOneLib0, oneCardId) := gOneAlloc.move oneRaw.id (.library me) none (cause := some p10Cause)
-  let gShuf1 := (quiet gOneLib0).shuffleLibrary me
+  manaProvenanceOk &&
+  allRulesEventsClassified gManaSpent
+
+#guard
+  let opp : PlayerId := ⟨1⟩
   let storiedDef : CardDef :=
     { name := "Phase10 Storied Relic"
       manaCost := ManaCost.empty
@@ -2771,6 +2934,13 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
       | _ => false) &&
     (gRing1.player me).ringBearerId == some ringBear.id &&
     gRing1.isRingBearer me (gRing1.object! ringBear.id)
+  shufAndDesigOk &&
+  allRulesEventsClassified gStoryDone &&
+  emblemAndRingOk &&
+  allRulesEventsClassified gEmbExpired &&
+  allRulesEventsClassified gRing1
+
+#guard
   -- 4. `DelayedTriggerEvent` (`created`, one-shot `consumed`, duration `expired`) + cause totality
   let gDt0 := addPermanent (addPermanent (quiet miniAfterDraw) bear me me) hero me me
   let dtBear := (gDt0.battlefield.filter (·.name == "Event Bear"))[0]!
@@ -2800,15 +2970,6 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
       | _ => false) &&
     gDtExpired.delayedTriggers.isEmpty &&
     allRulesEventsClassified gDtExpired
-  -- 5. CR 608.2n / 608.2p / 608.3 mid-resolution stack residency, CR 115.5, self-exile, and `continuations == #[]`
-  let scrySpellDef : CardDef :=
-    { name := "Phase10 Scry Instant"
-      manaCost := ManaCost.empty
-      types := #[.instant]
-      spellAbility := some { effect := Effect.scry 2 }}
-  let (gSp0, spObj) := (quiet miniAfterDraw).allocObject scrySpellDef me .stack (some me)
-  let gSpOnStack := gSp0.putStackEntry me spObj.id
-  let gSpMid := gSpOnStack.resolveTop
   let midStackOk :=
     (match gSpMid.pending with | .scry p 2 _ => p == me | _ => false) &&
     gSpMid.stack.any (·.objectId == spObj.id) &&
@@ -2820,6 +2981,10 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
       match e.change with
       | .rules (.stackObject (.resolved ..)) => true
       | _ => false)
+  delayedTriggerEventsOk &&
+  midStackOk
+
+#guard
   let keepScry2 (g : Game) : Game :=
     match g.apply me (.scry (g.scryLookedIds me 2) #[]) with
     | .ok g' => g'
@@ -2848,21 +3013,15 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
       | .rules (.stackObject (.resolved eo ..)) => eo.id == some spObj.id
       | _ => false) &&
     allRulesEventsClassified gSpSelfExileDone
-  manaProvenanceOk &&
-    shufAndDesigOk &&
-    emblemAndRingOk &&
-    delayedTriggerEventsOk &&
-    midStackOk &&
-    doneStackOk &&
-    selfExileOk &&
-    allRulesEventsClassified gManaSpent &&
-    noOneShotCauses gShuf0 &&
-    gShuf0.nextEffectId == gEmptyLib0.nextEffectId &&
-    noOneShotCauses gShuf1 &&
-    gShuf1.nextEffectId == gOneLib0.nextEffectId &&
-    allRulesEventsClassified gStoryDone &&
-    allRulesEventsClassified gEmbExpired &&
-    allRulesEventsClassified gRing1
+  doneStackOk &&
+  selfExileOk &&
+  noOneShotCauses gShuf0 &&
+  gShuf0.nextEffectId == gEmptyLib0.nextEffectId &&
+  noOneShotCauses gShuf1 &&
+  gShuf1.nextEffectId == gOneLib0.nextEffectId
+
+end Part1G28
+
 
 /- Phase 10 review-invariant suite:
 1. Painland `activateManaAbility` records `.gameRule .abilityActivated` on life loss without bumping `nextEffectId` (even inside `withResolvingContext`).
@@ -2872,6 +3031,24 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
 5. `beholdAndMaybeUntap` mints two distinct `EffectId`s across its two instructions ("Behold X. If you do, untap") when resolving and allocates zero `EffectId`s outside resolution.
 6. `becomePrepared`, `unprepare` (`.gameRule .spellCast`), and `phaseOut` (`.turnBased .phaseInOut`) allocate zero one-shot `EffectId`s outside `withResolvingContext` and share one `EffectId` inside `withResolvingContext`.
 7. `Start.start` and `allocObject` / `insertObject` materialize objects via `EngineChange.materializeObject` without emitting `ZoneEvent.created`, driving tier-3 `materializedAt` timestamps and `hasSummoningSickness`. -/
+namespace Part1G29
+
+-- 2. Direct permanent helpers and stun-counter `replaceUntap` outside resolution
+private def gAct0 :=
+  let g := addPermanent miniAfterDraw bear me me
+  let bid := (g.battlefield.filter (·.name == "Event Bear"))[0]!.id
+  quiet (setTapped (g.recordPutCounters bid .stun 1) bid true)
+
+private def actBear := (gAct0.battlefield.filter (·.name == "Event Bear"))[0]!
+
+private def roomDef : CardDef :=
+  { name := "Phase10 Room"
+    types := #[.land]
+    staticAbilities := #[.entersTappedChooseColor] }
+
+private def dragonCreatureDef : CardDef :=
+  creature "Phase10 Dragon" ManaCost.empty #[.dragon] 4 4
+
 #guard
   -- 1. Painland mana ability life-loss cause
   let painLandDef : CardDef :=
@@ -2902,12 +3079,6 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
     painCauses gPainRes == #[.gameRule .abilityActivated] &&
     noOneShotCauses gPainQuiet &&
     noOneShotCauses gPainRes
-  -- 2. Direct permanent helpers and stun-counter `replaceUntap` outside resolution
-  let gAct0 :=
-    let g := addPermanent miniAfterDraw bear me me
-    let bid := (g.battlefield.filter (·.name == "Event Bear"))[0]!.id
-    quiet (setTapped (g.recordPutCounters bid .stun 1) bid true)
-  let actBear := (gAct0.battlefield.filter (·.name == "Event Bear"))[0]!
   let gUntapStun := gAct0.untapPermanent actBear
   let gDbl := gAct0.recordPutCounters actBear.id .doubleStrike 1
   let gTapStun := (gAct0.becomeTapped actBear).recordPutCounters actBear.id .stun 1
@@ -2924,6 +3095,10 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
     noOneShotCauses gUntapStun &&
     noOneShotCauses gDbl &&
     noOneShotCauses gTapStun
+  painOk &&
+  permActionOk
+
+#guard
   -- 3. `temptWithTheRing`, `finishScry`, `finishSurveil`, `supplyOrder` outside vs inside resolution
   let gRingQuiet := gAct0.temptWithTheRing me
   let gRingRes := gAct0.withResolvingContext (some actBear.id) me (fun g => g.temptWithTheRing me)
@@ -2951,10 +3126,6 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
   -- 4. `shuffleLibrary` with `pending != .none` and `shuffleThen` behind an as-enters choice
   let gPending2 := gAct0.change (.pending (.scry me 1 1))
   let gShufWhilePending := gPending2.shuffleLibrary me
-  let roomDef : CardDef :=
-    { name := "Phase10 Room"
-      types := #[.land]
-      staticAbilities := #[.entersTappedChooseColor] }
   let gSearchAsEnters0 := quiet (insertObject miniAfterDraw roomDef me (.library me))
   let roomLibId := ((gSearchAsEnters0.player me).library.filter (fun id => (gSearchAsEnters0.object! id).name == "Phase10 Room"))[0]!
   let gSearchAsEntersMid :=
@@ -2978,12 +3149,14 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
       match e.change with | .rules (.player (.shuffled ..)) => true | _ => false) &&
     midNoPrematureShuffled &&
     gSearchAfterColor.pending == .resolveRandom (.shuffleLibrary me)
+  resolvingHelpersOk &&
+  shuffleGuardOk
+
+#guard
   -- 5. `beholdQuality` + `untapPermanent` mints two distinct `EffectId`s when resolving and zero outside resolution
   let dragonLandDef : CardDef :=
     { name := "Phase10 Dragon Roost"
       types := #[.land] }
-  let dragonCreatureDef : CardDef :=
-    creature "Phase10 Dragon" ManaCost.empty #[.dragon] 4 4
   let gBeh0 :=
     let g := addPermanent (addPermanent miniAfterDraw dragonLandDef me me) dragonCreatureDef me me
     let lid := (g.battlefield.filter (·.name == "Phase10 Dragon Roost"))[0]!.id
@@ -3001,6 +3174,9 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
     behResIds[0]! != behResIds[1]! &&
     noOneShotCauses gBehQuiet &&
     allRulesEventsClassified gBehRes
+  beholdUntapOk
+
+#guard
   -- 6. `becomePrepared`, `unprepare`, and `phaseOut` outside vs inside resolution
   let prepDef : CardDef :=
     { creature "Phase10 Prepared" ManaCost.empty #[.knight] 2 2 with
@@ -3039,6 +3215,9 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
     noOneShotCauses gUnprepQuiet &&
     noOneShotCauses gPhaseQuiet &&
     allRulesEventsClassified gPhaseRes
+  prepAndPhaseOk
+
+#guard
   -- 7. `allocObject` / `insertObject` materialize via `EngineChange.materializeObject` (0 `ZoneEvent.created`, tier-1 timestamps)
   let auraDef : CardDef := enchantment "Phase10 Aura" ManaCost.empty "Enchant creature"
   let gTs0 := insertObject (quiet started) bear me .battlefield (some me)
@@ -3056,6 +3235,9 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
     gTs1.hasSummoningSickness tsBear &&
     noOneShotCauses started &&
     noOneShotCauses gTs1
+  createdTsOk
+
+#guard
   -- 8. Round-2 continuation-frame & 0-card `shuffleThen` invariants:
   --    (a) `requestShuffle` with `after != .none` on a quiet board keeps `afterRandom` without minting `EffectId`
   --    (b) 0-card remaining library `shuffleThen` behind an as-enters choice waits for the choice before shuffling or running `onDone`
@@ -3117,18 +3299,25 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
     (gRestDone.object! restBear.id).status.plusOnePlusOne == 1 &&
     gRestDone.nextEffectId == gRestTech0.nextEffectId &&
     noOneShotCauses gRestDone
-  painOk &&
-    permActionOk &&
-    resolvingHelpersOk &&
-    shuffleGuardOk &&
-    beholdUntapOk &&
-    prepAndPhaseOk &&
-    createdTsOk &&
-    round2ContinuationOk
+  round2ContinuationOk
 
 -- Phase 11: Non-token materialization vs `ZoneEvent.created`, `Game.snapshot`
 -- Layer 1–7 snapshots, CR 614.12 / 702.34a replacements, `*/*` CDA creature
 -- spells on the stack, and CR 702.73a off-battlefield changeling search/behold.
+
+end Part1G29
+
+namespace Part1G30
+
+private def actBearDef : CardDef := {
+  bear with
+  activatedAbilities := #[{ cost := CostSpec.empty, effect := {} }]
+}
+
+private def gAb0 := quiet (addPermanent miniAfterDraw actBearDef me me)
+
+private def baseBear := (gAb0.battlefield.filter (·.name == "Event Bear"))[0]!
+
 #guard
   let hasCreated (evs : Array GameEvent) : Bool :=
     evs.any fun e => match e.change with | .rules (.zone (.created ..)) => true | _ => false
@@ -3138,12 +3327,6 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
   let gSb0 := quiet (miniAfterDraw.change (.player me (.sideboard #[bear])))
   let gSb1 := gSb0.materializeSideboard me
   let gEmb := (quiet miniAfterDraw).createCommandObject me { name := "Phase11 Emblem", types := #[] }
-  let actBearDef : CardDef := {
-    bear with
-    activatedAbilities := #[{ cost := CostSpec.empty, effect := {} }]
-  }
-  let gAb0 := quiet (addPermanent miniAfterDraw actBearDef me me)
-  let baseBear := (gAb0.battlefield.filter (·.name == "Event Bear"))[0]!
   let gAbStack := gAb0.putTriggeredAbilityOnStack me baseBear (.onEnterDraw 1) "enters"
   let gActStack :=
     match gAb0.activateAbility me baseBear.id 0 with
@@ -3181,6 +3364,10 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
         eo.id == some pwRock.id && p == me && eo.types.contains .planeswalker
       | _ => false) &&
     gPw2.waitingTriggers.any (·.pattern == .youPutLoyaltyCounters)
+  materializeIsolationOk &&
+  pwSnapOk
+
+#guard
   let eqDef : CardDef := { name := "Phase11 Blade", types := #[.artifact], subtypes := #[.equipment] }
   let bear2Def : CardDef := creature "Event Bear 2" ManaCost.empty #[.bear] 2 2
   let gEq0 := quiet (addPermanent (addPermanent gAb0 bear2Def me me) eqDef me me)
@@ -3216,7 +3403,10 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
     resolvedEvents[0]!.1 == 1 && resolvedEvents[0]!.2.2.1 == some baseBear.id && resolvedEvents[0]!.2.2.2 == some abA &&
     resolvedEvents[1]!.1 == 1 && resolvedEvents[1]!.2.2.1 == some baseBear.id && resolvedEvents[1]!.2.2.2 == some abB &&
     resolvedEvents[2]!.1 == 2 && resolvedEvents[2]!.2.2.1 == some baseBear.id && resolvedEvents[2]!.2.2.2 == some abA
-  let snapshotAlignmentOk := pwSnapOk && attachedPrevOk && perAbilityResolvedOk
+  attachedPrevOk &&
+  perAbilityResolvedOk
+
+#guard
   -- 3. CR 614.12 clone & Layer 6 ability-loss ETB lookahead + CR 702.34a `.flashbackUntilEot`
   let tappedPwDef : CardDef := {
     name := "Phase11 Tapped Walker"
@@ -3291,6 +3481,11 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
     !changelingDef.hasSubtype .equipment &&
     gChDragon.events.any (fun e => match e.change with | .rules (.player (.beheld p sub)) => p == me && sub == .dragon | _ => false) &&
     !gChForest.events.any (fun e => match e.change with | .rules (.player (.beheld ..)) => true | _ => false)
+  etbAndFlashbackOk &&
+  stackCdaOk &&
+  changelingOffBfOk
+
+#guard
   -- 6. Off-battlefield token-creation probe (Draconic Visitor ruling 782), CR 707.2
   --    `isToken` + arrival status preservation across `entersAsCopy` / `entersBackFaceUp`,
   --    and tier-1 timestamps for `TriggerQueueEvent.putOnStack` / `CastEvent.abilityActivated`.
@@ -3337,6 +3532,9 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
     probeAppPlain.isEmpty &&
     probeChoicePlain.isNone &&
     probeChoiceCopy.any (fun (p, cs) => p == me && cs.size == 2)
+  tokenProbeOk
+
+#guard
   let dfcNontokenTemplate : CardDef := {
     name := "Phase11 Siege Front"
     types := #[.enchantment]
@@ -3412,13 +3610,10 @@ continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and
     trigTs.1 == 1 && trigTs.2 > effTs.2 &&
     directActTs.1 == 1 && directActTs.2 > trigTs.2 &&
     bearBeforeBoastTs.1 == 1 && bearAfterBoastTs == bearBeforeBoastTs
-  materializeIsolationOk &&
-    snapshotAlignmentOk &&
-    etbAndFlashbackOk &&
-    stackCdaOk &&
-    changelingOffBfOk &&
-    tokenProbeOk &&
-    tokenCopyStatusOk &&
-    stackAbilityTsOk
+  tokenCopyStatusOk &&
+  stackAbilityTsOk
+
+end Part1G30
+
 
 end Mtg.Engine.EventTests

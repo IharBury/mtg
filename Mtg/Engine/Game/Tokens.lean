@@ -1,4 +1,5 @@
 import Mtg.Engine.Game.Allocation
+import Mtg.Engine.Game.EtbReplacements
 import Mtg.Engine.Game.EvalExpr
 
 /-!

@@ -322,21 +322,6 @@ def extractQuotedSpans (s : String) : Array String := Id.run do
       cur := cur.push c
   return out
 
-/-- Split `s` at the first top-level `"..."` span into `(beforeQuote, quotedInner, afterQuote)`. -/
-def splitFirstQuoted (s : String) : Option (String × String × String) := Id.run do
-  let cs := s.toList.toArray
-  let mut startIdx? : Option Nat := none
-  for i in [0 : cs.size] do
-    if cs[i]! == '"' then
-      match startIdx? with
-      | none => startIdx? := some i
-      | some st =>
-        let before := (String.ofList (cs.extract 0 st).toList).trimAscii.copy
-        let inner := (String.ofList (cs.extract (st + 1) i).toList).trimAscii.copy
-        let after := (String.ofList (cs.extract (i + 1) cs.size).toList).trimAscii.copy
-        return some (before, inner, after)
-  return none
-
 /-- CR 201.5c shortened card-name aliases: always includes full `cardName`, and
 only includes a shortened prefix before `", "` (e.g. `"Gandalf, Friend of the Shire"`
 → `"Gandalf"`), `" of "` (e.g. `"Bolg of the North"` → `"Bolg"`), `" the "`

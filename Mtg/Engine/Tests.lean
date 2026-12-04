@@ -19,6 +19,7 @@ keep working.
 - `CatalogHobbitGuards`: `Catalog/Hobbit.lean` & `Catalog/HobbitEternal.lean` parse `#guard`s (relocated so `Catalog/` has zero dependency on `Tests/Builders`)
 - `GameGuards`: `Mtg.Engine.Game` / `Deck` / `Rng` `#guard`s (relocated out of precompiled `Game`)
 - `Common`: `#guard`-free shared gameplay, FRA, MSH, and ruling helpers
+- `SharedFixtures`: `#guard`-free extracted test scenario fixtures decoupling test suites from sibling `#guard` files
 - `Helpers`: fixtures, start-of-game setup, and idle-action helpers
 - `CardText`: catalog summary and printed-text smoke tests
 - `Turns`: turn structure, cleanup, and basic combat or bolt smoke tests

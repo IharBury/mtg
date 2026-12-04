@@ -2,6 +2,7 @@ import Mtg.Engine.Agent
 import Mtg.Engine.Catalog
 import Mtg.Engine.Game
 import Mtg.Engine.Tests.Common
+import Mtg.Engine.Tests.SharedFixtures
 
 /-!
 # London mulligans, multiplayer combat, and Brawl.
@@ -148,23 +149,6 @@ def afterZeroHand : Game :=
 #guard !drawnHands.brawl
 #guard drawnHands.countedMulligans ⟨0⟩ == 0
 
-/-- Three constructed seats so CR 100.1b treats the game as multiplayer. -/
-def testThreeConfig : StartConfig := {
-  seats := #[
-    { name := "Chandra", deck := testRedDeck },
-    { name := "Nissa", deck := testGreenDeck },
-    { name := "Liliana", deck := testRedDeck }
-  ]
-  format := .constructed
-  seed := 1
-  startingPlayer := some 0
-}
-
-def threeDrawnHands : Game :=
-  match Start.start testThreeConfig with
-  | .ok g => g
-  | .error e => panic! e
-
 #guard threeDrawnHands.isMultiplayer
 #guard threeDrawnHands.freeFirstMulligan
 #guard !threeDrawnHands.skipsFirstDraw
@@ -214,9 +198,6 @@ def eighthMultiplayerMulligan : Game :=
 #guard eighthMultiplayerMulligan.pending == .putOnBottom ⟨0⟩ 7
 #guard (eighthMultiplayerMulligan.player ⟨0⟩).mulligansTaken == 8
 #guard eighthMultiplayerMulligan.countedMulligans ⟨0⟩ == 7
-
-/-- Three-player game after opening hands, ready for Chandra's first turn. -/
-def threeStarted : Game := keepOpeningHands threeDrawnHands 16
 
 #guard threeStarted.players.size == 3
 #guard threeStarted.activePlayer == ⟨0⟩

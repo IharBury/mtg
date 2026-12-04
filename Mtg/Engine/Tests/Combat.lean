@@ -5,6 +5,7 @@ import Mtg.Engine.Catalog.HobbitEternal
 import Mtg.Engine.Game
 import Mtg.Engine.Tests.Builders
 import Mtg.Engine.Tests.Common
+import Mtg.Engine.Tests.SharedFixtures
 
 /-!
 # Modal activation, combat damage assignment, and Warg Tactics.
@@ -451,10 +452,6 @@ def bearsAssignsToItself : Bool :=
 /-- Propose a modal spell, choose a 0-based mode, then announce its target. -/
 def proposeModal (g : Game) (p : PlayerId) (id : ObjectId) (mode : Nat) (t : Target) : Game :=
   mustApply (mustApply (mustApply g p (.cast id)) p (.chooseMode mode)) p (.target t)
-
-def hexproofFlyer : CardDef :=
-  creature "Hexproof Flyer" ManaCost.empty #[] 1 1
-    (keywords := #[Keyword.flying, Keyword.hexproof])
 
 /-- Warg Tactics in hand, Grizzly Bears you control, an opposing flyer, enough mana. -/
 def wargSetup : Game :=

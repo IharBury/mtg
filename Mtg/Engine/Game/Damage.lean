@@ -1,4 +1,4 @@
-import Mtg.Engine.Game.Leaving
+import Mtg.Engine.Game.Leaving.Permanent
 
 /-!
 # Damage, destruction, and life (CR 120 / 119)

@@ -5,7 +5,7 @@ import Mtg.Engine.Catalog.HobbitEternal
 import Mtg.Engine.Game
 import Mtg.Engine.Tests.Builders
 import Mtg.Engine.Tests.Common
-import Mtg.Engine.Tests.Turns
+import Mtg.Engine.Tests.SharedFixtures
 
 /-!
 # Adventurer cards and blocking restrictions.

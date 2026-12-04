@@ -104,12 +104,6 @@ A prepare spell is introduced by `//PREP//`. -/
 
 /-! ### Printed Card Formatting & Structural Round-Trip Diagnostics -/
 
-/-- Keyword line used when a card has no stored rules text. -/
-def renderKeywordLine (k : Array KeywordAbility) : Option String :=
-  match KeywordAbility.renderOracleLines k with
-  | [] => none
-  | lines => some (String.intercalate "\n" lines)
-
 def renderColors (cs : ColorSet) : String :=
   String.intercalate ", " (Color.all.filter cs.contains |>.map Color.englishName)
 

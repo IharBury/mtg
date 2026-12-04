@@ -6,8 +6,7 @@ import Mtg.Engine.OracleData
 import Mtg.Engine.Tests.AttackTriggers
 import Mtg.Engine.Tests.Builders
 import Mtg.Engine.Tests.Common
-import Mtg.Engine.Tests.Elves
-import Mtg.Engine.Tests.Turns
+import Mtg.Engine.Tests.SharedFixtures
 
 /-!
 # Engine behavior for unique HOB / HOC judge rulings (part 2)

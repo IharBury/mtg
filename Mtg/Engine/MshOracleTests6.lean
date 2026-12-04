@@ -14,222 +14,227 @@ open Mtg.Engine
 -- implements (copy, X, illegal targets, timing, reflexive triggers,
 -- controlling another player, and card-specific wording). Cite each id
 -- so a missing inventory entry fails this suite.
+private def remainingMshRulingWordings : Array (Nat × String) := #[
+  (375, "cast green spells"),
+  (389, "won't apply to copying"),
+  (391, "choices will be made separately"),
+  (394, "won't cause abilities that trigger"),
+  (395, "separate life-gaining event"),
+  (399, "won't be able to tap it again"),
+  (400, "division can't be changed"),
+  (401, "same value of X"),
+  (402, "same mode"),
+  (197, "can't choose to cast it for any alternative"),
+  (406, "triggers only once"),
+  (410, "Two-Headed Giant"),
+  (412, "won't cause its abilities to stop"),
+  (414, "same targets as the ability"),
+  (415, "resolve before the original"),
+  (419, "can't choose to pay any activation"),
+  (421, "normal timing rules"),
+  (437, "opening hand"),
+  (441, "replaces any existing creature types"),
+  (445, "enters abilities of each copied"),
+  (446, "enters abilities of the copied"),
+  (447, "Ares himself"),
+  (448, "won't trigger again that turn"),
+  (449, "Worlds Within Worlds"),
+  (450, "Kid Loki"),
+  (451, "second card"),
+  (452, "once for each player"),
+  (458, "as though they had flash"),
+  (459, "multiple instances"),
+  (460, "resolves before the spell"),
+  (461, "doesn't trigger multiple times"),
+  (462, "last time he was on the battlefield"),
+  (463, "second card"),
+  (465, "tracked even if he has indestructible"),
+  (468, "exactly what was printed"),
+  (469, "not just one with targets"),
+  (470, "doesn't cause any object to gain"),
+  (473, "exactly what was printed"),
+  (474, "exactly what was printed"),
+  (475, "exactly what was printed"),
+  (476, "doesn't trigger multiple times"),
+  (478, "reflexive"),
+  (479, "just once"),
+  (483, "doesn't have to attack"),
+  (484, "last existed on the battlefield"),
+  (485, "before their last ability resolves"),
+  (486, "same time as other Villains"),
+  (487, "stat comparison will happen again"),
+  (489, "last existed on the battlefield"),
+  (490, "won't be able to sacrifice it"),
+  (491, "won't trigger at all"),
+  (492, "You'll create the Robot"),
+  (493, "won't be exiled"),
+  (494, "won't be exiled"),
+  (495, "may still have her deal damage"),
+  (496, "won't gain control"),
+  (497, "doesn't attack"),
+  (498, "won't lose its abilities"),
+  (499, "won't receive a counter"),
+  (500, "last existed on the battlefield"),
+  (501, "last existed on the battlefield"),
+  (502, "won't be exiled"),
+  (503, "last existed on the battlefield"),
+  (504, "trigger only once"),
+  (508, "whatever that creature copied"),
+  (512, "total amount of damage"),
+  (521, "value chosen for X"),
+  (522, "doesn't target anything"),
+  (523, "linked to a second ability"),
+  (524, "linked to a second ability"),
+  (525, "won't also deal normal combat damage"),
+  (529, "chooses the order"),
+  (530, "chooses an order"),
+  (531, "divided or assigned before doubling"),
+  (535, "trigger multiple times"),
+  (539, "choose 0 as the value of X"),
+  (540, "won't have any effect"),
+  (541, "trigger only once"),
+  (542, "will keep that ability"),
+  (543, "daybound"),
+  (544, "front face up"),
+  (545, "original characteristics of that token"),
+  (546, "copy of whatever that permanent copied"),
+  (547, "whatever that artifact copied"),
+  (548, "original characteristics of that token"),
+  (549, "original characteristics of that token"),
+  (550, "copy of whatever that permanent copied"),
+  (551, "copy of whatever that creature copied"),
+  (552, "original characteristics of that token"),
+  (553, "copy of whatever that permanent copied"),
+  (556, "illegal target"),
+  (557, "remain attached"),
+  (558, "no damage will be dealt"),
+  (559, "won't resolve"),
+  (572, "reveal all the cards"),
+  (573, "next turn they actually take"),
+  (574, "doesn't become a 2/2"),
+  (575, "neither attacking creature is attacking alone"),
+  (577, "still do as much as it can"),
+  (578, "no damage is dealt to the illegal target"),
+  (579, "copy only the cards exiled"),
+  (580, "removed from the stack"),
+  (581, "tap that permanent"),
+  (582, "teamwork costs"),
+  (583, "Equipment won't move"),
+  (584, "must remove a counter"),
+  (585, "won't trigger"),
+  (586, "returns to their hand"),
+  (587, "last one to resolve"),
+  (588, "gain control of each player"),
+  (589, "multiplied by four"),
+  (591, "resolves before the spell"),
+  (593, "become unattached"),
+  (594, "artifact entered"),
+  (596, "second card"),
+  (597, "second card"),
+  (598, "second card"),
+  (599, "resolves before the ability"),
+  (600, "resolves before the spell"),
+  (601, "second card"),
+  (602, "resolves before the spell"),
+  (603, "resolves before the spell"),
+  (604, "printed order"),
+  (605, "doesn't allow you to activate"),
+  (606, "only one land per turn"),
+  (607, "second card"),
+  (608, "overwrite any previous effects"),
+  (610, "Multiple instances of lifelink"),
+  (611, "overwrite each other"),
+  (612, "resolves before the spell"),
+  (614, "won't cause him to become unblocked"),
+  (615, "won't cause her to become unblocked"),
+  (616, "won't be able to make that block illegal"),
+  (617, "no player may take actions"),
+  (618, "won't stop the ability from resolving"),
+  (619, "doesn't check again"),
+  (621, "resolves before the spell"),
+  (622, "doesn't count as playing a land"),
+  (623, "resolves before the spell"),
+  (624, "dealt damage this turn"),
+  (625, "must survive the damage"),
+  (627, "overwrite all previous effects"),
+  (628, "creature cards are put into your graveyard"),
+  (629, "second card"),
+  (630, "not just one with targets"),
+  (631, "doesn't cause any object to gain"),
+  (632, "doesn't grant haste"),
+  (634, "resolves before the spell"),
+  (635, "resolves before the spell"),
+  (637, "resolves before the spell"),
+  (638, "doesn't need to still be on the battlefield"),
+  (639, "doesn't actually change any creature's power"),
+  (643, "same source as the original"),
+  (644, "total amount of life lost"),
+  (645, "first time that state-based actions"),
+  (647, "Hero in addition to its other types"),
+  (648, "doesn't target any player"),
+  (649, "won't trigger at all"),
+  (650, "replacement effects"),
+  (651, "second from the top"),
+  (652, "still the active player"),
+  (654, "same as the source of the original"),
+  (655, "same as the source of the original"),
+  (656, "exactly what was printed"),
+  (657, "calculated at the time"),
+  (658, "calculated only once"),
+  (659, "calculated only once"),
+  (660, "calculated only once"),
+  (661, "calculated only once"),
+  (662, "determined only once"),
+  (663, "resolves before the spell"),
+  (664, "just once"),
+  (669, "Token creatures"),
+  (673, "checks Viv Vision's power only as it resolves"),
+  (674, "neither entering nor leaving"),
+  (675, "won't trigger at all"),
+  (677, "exactly what was printed"),
+  (678, "neither entering nor leaving"),
+  (679, "stat that's greater changes"),
+  (681, "neither entering nor leaving"),
+  (682, "neither entering nor leaving"),
+  (685, "You may play the exiled card"),
+  (686, "continue to make your own choices"),
+  (687, "you can see all cards"),
+  (688, "you make all choices"),
+  (691, "resolves before the spell"),
+  (695, "only affects the next"),
+  (698, "can't use your own"),
+  (700, "can't choose the same mode"),
+  (701, "sideboard"),
+  (702, "tournament rules"),
+  (703, "can't make any illegal decisions"),
+  (704, "can't make the player"),
+  (705, "while Baron Helmut Zemo's boast ability is resolving"),
+  (706, "Each target must receive at least 1 damage"),
+  (707, "doesn't have to be the same player"),
+  (708, "can't wait to cast one later"),
+  (709, "can't wait to cast them later"),
+  (710, "You don't control any of that player's permanents"),
+  (711, "reflexive"),
+  (712, "reflexive"),
+  (713, "reflexive"),
+  (714, "reflexive"),
+  (715, "reflexive"),
+  (716, "reflexive"),
+  (717, "reflexive"),
+  (718, "reflexive"),
+  (719, "reflexive"),
+  (720, "reflexive"),
+  (721, "reflexive"),
+  (722, "You may change any number of the targets"),
+  (723, "maximum of one time"),
+  (725, "normal timing rules"),
+  (726, "timing rules"),
+  (727, "even if those cards are no longer")
+]
+
 def remainingMshRulingWordingOk : Bool :=
-  (mshRuling 375).comment.contains "cast green spells" &&
-    (mshRuling 389).comment.contains "won't apply to copying" &&
-    (mshRuling 391).comment.contains "choices will be made separately" &&
-    (mshRuling 394).comment.contains "won't cause abilities that trigger" &&
-    (mshRuling 395).comment.contains "separate life-gaining event" &&
-    (mshRuling 399).comment.contains "won't be able to tap it again" &&
-    (mshRuling 400).comment.contains "division can't be changed" &&
-    (mshRuling 401).comment.contains "same value of X" &&
-    (mshRuling 402).comment.contains "same mode" &&
-    (mshRuling 197).comment.contains "can't choose to cast it for any alternative" &&
-    (mshRuling 406).comment.contains "triggers only once" &&
-    (mshRuling 410).comment.contains "Two-Headed Giant" &&
-    (mshRuling 412).comment.contains "won't cause its abilities to stop" &&
-    (mshRuling 414).comment.contains "same targets as the ability" &&
-    (mshRuling 415).comment.contains "resolve before the original" &&
-    (mshRuling 419).comment.contains "can't choose to pay any activation" &&
-    (mshRuling 421).comment.contains "normal timing rules" &&
-    (mshRuling 437).comment.contains "opening hand" &&
-    (mshRuling 441).comment.contains "replaces any existing creature types" &&
-    (mshRuling 445).comment.contains "enters abilities of each copied" &&
-    (mshRuling 446).comment.contains "enters abilities of the copied" &&
-    (mshRuling 447).comment.contains "Ares himself" &&
-    (mshRuling 448).comment.contains "won't trigger again that turn" &&
-    (mshRuling 449).comment.contains "Worlds Within Worlds" &&
-    (mshRuling 450).comment.contains "Kid Loki" &&
-    (mshRuling 451).comment.contains "second card" &&
-    (mshRuling 452).comment.contains "once for each player" &&
-    (mshRuling 458).comment.contains "as though they had flash" &&
-    (mshRuling 459).comment.contains "multiple instances" &&
-    (mshRuling 460).comment.contains "resolves before the spell" &&
-    (mshRuling 461).comment.contains "doesn't trigger multiple times" &&
-    (mshRuling 462).comment.contains "last time he was on the battlefield" &&
-    (mshRuling 463).comment.contains "second card" &&
-    (mshRuling 465).comment.contains "tracked even if he has indestructible" &&
-    (mshRuling 468).comment.contains "exactly what was printed" &&
-    (mshRuling 469).comment.contains "not just one with targets" &&
-    (mshRuling 470).comment.contains "doesn't cause any object to gain" &&
-    (mshRuling 473).comment.contains "exactly what was printed" &&
-    (mshRuling 474).comment.contains "exactly what was printed" &&
-    (mshRuling 475).comment.contains "exactly what was printed" &&
-    (mshRuling 476).comment.contains "doesn't trigger multiple times" &&
-    (mshRuling 478).comment.contains "reflexive" &&
-    (mshRuling 479).comment.contains "just once" &&
-    (mshRuling 483).comment.contains "doesn't have to attack" &&
-    (mshRuling 484).comment.contains "last existed on the battlefield" &&
-    (mshRuling 485).comment.contains "before their last ability resolves" &&
-    (mshRuling 486).comment.contains "same time as other Villains" &&
-    (mshRuling 487).comment.contains "stat comparison will happen again" &&
-    (mshRuling 489).comment.contains "last existed on the battlefield" &&
-    (mshRuling 490).comment.contains "won't be able to sacrifice it" &&
-    (mshRuling 491).comment.contains "won't trigger at all" &&
-    (mshRuling 492).comment.contains "You'll create the Robot" &&
-    (mshRuling 493).comment.contains "won't be exiled" &&
-    (mshRuling 494).comment.contains "won't be exiled" &&
-    (mshRuling 495).comment.contains "may still have her deal damage" &&
-    (mshRuling 496).comment.contains "won't gain control" &&
-    (mshRuling 497).comment.contains "doesn't attack" &&
-    (mshRuling 498).comment.contains "won't lose its abilities" &&
-    (mshRuling 499).comment.contains "won't receive a counter" &&
-    (mshRuling 500).comment.contains "last existed on the battlefield" &&
-    (mshRuling 501).comment.contains "last existed on the battlefield" &&
-    (mshRuling 502).comment.contains "won't be exiled" &&
-    (mshRuling 503).comment.contains "last existed on the battlefield" &&
-    (mshRuling 504).comment.contains "trigger only once" &&
-    (mshRuling 508).comment.contains "whatever that creature copied" &&
-    (mshRuling 512).comment.contains "total amount of damage" &&
-    (mshRuling 521).comment.contains "value chosen for X" &&
-    (mshRuling 522).comment.contains "doesn't target anything" &&
-    (mshRuling 523).comment.contains "linked to a second ability" &&
-    (mshRuling 524).comment.contains "linked to a second ability" &&
-    (mshRuling 525).comment.contains "won't also deal normal combat damage" &&
-    (mshRuling 529).comment.contains "chooses the order" &&
-    (mshRuling 530).comment.contains "chooses an order" &&
-    (mshRuling 531).comment.contains "divided or assigned before doubling" &&
-    (mshRuling 535).comment.contains "trigger multiple times" &&
-    (mshRuling 539).comment.contains "choose 0 as the value of X" &&
-    (mshRuling 540).comment.contains "won't have any effect" &&
-    (mshRuling 541).comment.contains "trigger only once" &&
-    (mshRuling 542).comment.contains "will keep that ability" &&
-    (mshRuling 543).comment.contains "daybound" &&
-    (mshRuling 544).comment.contains "front face up" &&
-    (mshRuling 545).comment.contains "original characteristics of that token" &&
-    (mshRuling 546).comment.contains "copy of whatever that permanent copied" &&
-    (mshRuling 547).comment.contains "whatever that artifact copied" &&
-    (mshRuling 548).comment.contains "original characteristics of that token" &&
-    (mshRuling 549).comment.contains "original characteristics of that token" &&
-    (mshRuling 550).comment.contains "copy of whatever that permanent copied" &&
-    (mshRuling 551).comment.contains "copy of whatever that creature copied" &&
-    (mshRuling 552).comment.contains "original characteristics of that token" &&
-    (mshRuling 553).comment.contains "copy of whatever that permanent copied" &&
-    (mshRuling 556).comment.contains "illegal target" &&
-    (mshRuling 557).comment.contains "remain attached" &&
-    (mshRuling 558).comment.contains "no damage will be dealt" &&
-    (mshRuling 559).comment.contains "won't resolve" &&
-    (mshRuling 572).comment.contains "reveal all the cards" &&
-    (mshRuling 573).comment.contains "next turn they actually take" &&
-    (mshRuling 574).comment.contains "doesn't become a 2/2" &&
-    (mshRuling 575).comment.contains "neither attacking creature is attacking alone" &&
-    (mshRuling 577).comment.contains "still do as much as it can" &&
-    (mshRuling 578).comment.contains "no damage is dealt to the illegal target" &&
-    (mshRuling 579).comment.contains "copy only the cards exiled" &&
-    (mshRuling 580).comment.contains "removed from the stack" &&
-    (mshRuling 581).comment.contains "tap that permanent" &&
-    (mshRuling 582).comment.contains "teamwork costs" &&
-    (mshRuling 583).comment.contains "Equipment won't move" &&
-    (mshRuling 584).comment.contains "must remove a counter" &&
-    (mshRuling 585).comment.contains "won't trigger" &&
-    (mshRuling 586).comment.contains "returns to their hand" &&
-    (mshRuling 587).comment.contains "last one to resolve" &&
-    (mshRuling 588).comment.contains "gain control of each player" &&
-    (mshRuling 589).comment.contains "multiplied by four" &&
-    (mshRuling 591).comment.contains "resolves before the spell" &&
-    (mshRuling 593).comment.contains "become unattached" &&
-    (mshRuling 594).comment.contains "artifact entered" &&
-    (mshRuling 596).comment.contains "second card" &&
-    (mshRuling 597).comment.contains "second card" &&
-    (mshRuling 598).comment.contains "second card" &&
-    (mshRuling 599).comment.contains "resolves before the ability" &&
-    (mshRuling 600).comment.contains "resolves before the spell" &&
-    (mshRuling 601).comment.contains "second card" &&
-    (mshRuling 602).comment.contains "resolves before the spell" &&
-    (mshRuling 603).comment.contains "resolves before the spell" &&
-    (mshRuling 604).comment.contains "printed order" &&
-    (mshRuling 605).comment.contains "doesn't allow you to activate" &&
-    (mshRuling 606).comment.contains "only one land per turn" &&
-    (mshRuling 607).comment.contains "second card" &&
-    (mshRuling 608).comment.contains "overwrite any previous effects" &&
-    (mshRuling 610).comment.contains "Multiple instances of lifelink" &&
-    (mshRuling 611).comment.contains "overwrite each other" &&
-    (mshRuling 612).comment.contains "resolves before the spell" &&
-    (mshRuling 614).comment.contains "won't cause him to become unblocked" &&
-    (mshRuling 615).comment.contains "won't cause her to become unblocked" &&
-    (mshRuling 616).comment.contains "won't be able to make that block illegal" &&
-    (mshRuling 617).comment.contains "no player may take actions" &&
-    (mshRuling 618).comment.contains "won't stop the ability from resolving" &&
-    (mshRuling 619).comment.contains "doesn't check again" &&
-    (mshRuling 621).comment.contains "resolves before the spell" &&
-    (mshRuling 622).comment.contains "doesn't count as playing a land" &&
-    (mshRuling 623).comment.contains "resolves before the spell" &&
-    (mshRuling 624).comment.contains "dealt damage this turn" &&
-    (mshRuling 625).comment.contains "must survive the damage" &&
-    (mshRuling 627).comment.contains "overwrite all previous effects" &&
-    (mshRuling 628).comment.contains "creature cards are put into your graveyard" &&
-    (mshRuling 629).comment.contains "second card" &&
-    (mshRuling 630).comment.contains "not just one with targets" &&
-    (mshRuling 631).comment.contains "doesn't cause any object to gain" &&
-    (mshRuling 632).comment.contains "doesn't grant haste" &&
-    (mshRuling 634).comment.contains "resolves before the spell" &&
-    (mshRuling 635).comment.contains "resolves before the spell" &&
-    (mshRuling 637).comment.contains "resolves before the spell" &&
-    (mshRuling 638).comment.contains "doesn't need to still be on the battlefield" &&
-    (mshRuling 639).comment.contains "doesn't actually change any creature's power" &&
-    (mshRuling 643).comment.contains "same source as the original" &&
-    (mshRuling 644).comment.contains "total amount of life lost" &&
-    (mshRuling 645).comment.contains "first time that state-based actions" &&
-    (mshRuling 647).comment.contains "Hero in addition to its other types" &&
-    (mshRuling 648).comment.contains "doesn't target any player" &&
-    (mshRuling 649).comment.contains "won't trigger at all" &&
-    (mshRuling 650).comment.contains "replacement effects" &&
-    (mshRuling 651).comment.contains "second from the top" &&
-    (mshRuling 652).comment.contains "still the active player" &&
-    (mshRuling 654).comment.contains "same as the source of the original" &&
-    (mshRuling 655).comment.contains "same as the source of the original" &&
-    (mshRuling 656).comment.contains "exactly what was printed" &&
-    (mshRuling 657).comment.contains "calculated at the time" &&
-    (mshRuling 658).comment.contains "calculated only once" &&
-    (mshRuling 659).comment.contains "calculated only once" &&
-    (mshRuling 660).comment.contains "calculated only once" &&
-    (mshRuling 661).comment.contains "calculated only once" &&
-    (mshRuling 662).comment.contains "determined only once" &&
-    (mshRuling 663).comment.contains "resolves before the spell" &&
-    (mshRuling 664).comment.contains "just once" &&
-    (mshRuling 669).comment.contains "Token creatures" &&
-    (mshRuling 673).comment.contains "checks Viv Vision's power only as it resolves" &&
-    (mshRuling 674).comment.contains "neither entering nor leaving" &&
-    (mshRuling 675).comment.contains "won't trigger at all" &&
-    (mshRuling 677).comment.contains "exactly what was printed" &&
-    (mshRuling 678).comment.contains "neither entering nor leaving" &&
-    (mshRuling 679).comment.contains "stat that's greater changes" &&
-    (mshRuling 681).comment.contains "neither entering nor leaving" &&
-    (mshRuling 682).comment.contains "neither entering nor leaving" &&
-    (mshRuling 685).comment.contains "You may play the exiled card" &&
-    (mshRuling 686).comment.contains "continue to make your own choices" &&
-    (mshRuling 687).comment.contains "you can see all cards" &&
-    (mshRuling 688).comment.contains "you make all choices" &&
-    (mshRuling 691).comment.contains "resolves before the spell" &&
-    (mshRuling 695).comment.contains "only affects the next" &&
-    (mshRuling 698).comment.contains "can't use your own" &&
-    (mshRuling 700).comment.contains "can't choose the same mode" &&
-    (mshRuling 701).comment.contains "sideboard" &&
-    (mshRuling 702).comment.contains "tournament rules" &&
-    (mshRuling 703).comment.contains "can't make any illegal decisions" &&
-    (mshRuling 704).comment.contains "can't make the player" &&
-    (mshRuling 705).comment.contains "while Baron Helmut Zemo's boast ability is resolving" &&
-    (mshRuling 706).comment.contains "Each target must receive at least 1 damage" &&
-    (mshRuling 707).comment.contains "doesn't have to be the same player" &&
-    (mshRuling 708).comment.contains "can't wait to cast one later" &&
-    (mshRuling 709).comment.contains "can't wait to cast them later" &&
-    (mshRuling 710).comment.contains "You don't control any of that player's permanents" &&
-    (mshRuling 711).comment.contains "reflexive" &&
-    (mshRuling 712).comment.contains "reflexive" &&
-    (mshRuling 713).comment.contains "reflexive" &&
-    (mshRuling 714).comment.contains "reflexive" &&
-    (mshRuling 715).comment.contains "reflexive" &&
-    (mshRuling 716).comment.contains "reflexive" &&
-    (mshRuling 717).comment.contains "reflexive" &&
-    (mshRuling 718).comment.contains "reflexive" &&
-    (mshRuling 719).comment.contains "reflexive" &&
-    (mshRuling 720).comment.contains "reflexive" &&
-    (mshRuling 721).comment.contains "reflexive" &&
-    (mshRuling 722).comment.contains "You may change any number of the targets" &&
-    (mshRuling 723).comment.contains "maximum of one time" &&
-    (mshRuling 725).comment.contains "normal timing rules" &&
-    (mshRuling 726).comment.contains "timing rules" &&
-    (mshRuling 727).comment.contains "even if those cards are no longer"
+  remainingMshRulingWordings.all fun (id, phrase) =>
+    (mshRuling id).comment.contains phrase
 
 #guard remainingMshRulingWordingOk
 

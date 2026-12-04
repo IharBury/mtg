@@ -1,5 +1,5 @@
 import Mtg.Engine.Game.EvalExpr
-import Mtg.Engine.Game.TriggerMatch
+import Mtg.Engine.Game.TriggerMatch.Tasks
 
 /-!
 # Combat damage assignment (CR 510.1)

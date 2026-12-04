@@ -702,12 +702,6 @@ structure CardManaSpentInterest where
   byNonBfZone : Array (ZoneKind × StaticManaSpentInterest) := #[]
 deriving BEq, Inhabited
 
-def CardManaSpentInterest.forNonBfZone (ci : CardManaSpentInterest) (zk : ZoneKind) :
-    StaticManaSpentInterest :=
-  match ci.byNonBfZone.find? (·.1 == zk) with
-  | some (_, i) => i
-  | none => {}
-
 private def manaSpentPredStaticInterest : ManaSpentPred → StaticManaSpentInterest
   | .fromTreasure => { fromTreasure := true }
   | .fromSource => { fromSource := true }

@@ -7,8 +7,8 @@ import Mtg.Engine.Tests.Adventures
 import Mtg.Engine.Tests.Builders
 import Mtg.Engine.Tests.Common
 import Mtg.Engine.Tests.Effects
-import Mtg.Engine.Tests.Equipment
 import Mtg.Engine.Tests.RulingFixtures
+import Mtg.Engine.Tests.SharedFixtures
 
 /-!
 # Engine behavior for unique HOB / HOC judge rulings (part 1)

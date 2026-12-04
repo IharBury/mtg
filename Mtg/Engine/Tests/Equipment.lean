@@ -5,6 +5,7 @@ import Mtg.Engine.Catalog.HobbitEternal
 import Mtg.Engine.Game
 import Mtg.Engine.Tests.Builders
 import Mtg.Engine.Tests.Common
+import Mtg.Engine.Tests.SharedFixtures
 
 /-!
 # Equipment, attach choices, and Beorn's Hospitality.
@@ -125,13 +126,6 @@ def spearEmptyHand : Game :=
 #guard spearEmptyHand.pending == .none
 #guard spearEmptyHand.log.any (fun s => mentions s "has no card to discard")
 
-/-- Equip {3} with a creature you control and enough mana. -/
-def spearReadyToEquip : Game :=
-  let g := addPermanent afterDraw grizzlyBears ⟨0⟩ ⟨0⟩
-  let g := addPermanent g raggedShortSpear ⟨0⟩ ⟨0⟩
-  let g := g.recordLandPlayed ⟨0⟩
-  withRedMana g ⟨0⟩ 3
-
 def spearEquipAbility : ActivatedAbility :=
   raggedShortSpear.allActivatedAbilities[0]!
 
@@ -179,10 +173,6 @@ def spearEquipAbility : ActivatedAbility :=
   | some (.activate id 0) =>
     (spearReadyToEquip.object! id).name == "Ragged Short Spear"
   | _ => false
-
-def proposedEquip : Game :=
-  mustApply spearReadyToEquip ⟨0⟩
-    (.activate (namedPermanent spearReadyToEquip "Ragged Short Spear").id 0)
 
 #guard
   match proposedEquip.pending with
@@ -790,19 +780,9 @@ def agentBladeOnly : Game :=
 
 /- Beorn's Hospitality: landfall +1/+1 and lasting Bear animation. -/
 
-/-- Hospitality and Grizzly Bears in play; a Forest in hand. -/
-def hospitalityLandfallSetup : Game :=
-  let g := addPermanent afterDraw beornsHospitality ⟨0⟩ ⟨0⟩
-  let g := addPermanent g grizzlyBears ⟨0⟩ ⟨0⟩
-  addToHand g forest ⟨0⟩
-
 #guard hospitalityLandfallSetup.canPlayLand ⟨0⟩
 #guard beornsHospitality.triggeredAbilities == #[.onLandYouControlEntersPlusOnePlusOne]
 #guard beornsHospitality.activatedAbilities[0]!.effect == Effect.becomeSubtypeWithLandsPT "Bear"
-
-def hospitalityLandPlayed : Game :=
-  mustApply hospitalityLandfallSetup ⟨0⟩
-    (.playLand (handCardNamed hospitalityLandfallSetup ⟨0⟩ "Forest").id)
 
 #guard hospitalityLandPlayed.pending == .chooseTargets ⟨0⟩
 #guard hospitalityLandPlayed.stack.size == 1
@@ -943,11 +923,6 @@ def hospitalityZeroLands : Game :=
 
 #guard !(hospitalityZeroLands.battlefield.any (fun o => o.name == "Beorn's Hospitality"))
 #guard hospitalityZeroLands.log.any (fun s => mentions s "dies (toughness 0)")
-
-/-- Pathmaker's printed setting ability uses lands you control. -/
-def pathmakerWithLands : Game :=
-  let g := addForests afterDraw ⟨0⟩ 2
-  addPermanent g mirkwoodPathmaker ⟨0⟩ ⟨0⟩
 
 #guard pathmakerWithLands.power (namedPermanent pathmakerWithLands "Mirkwood Pathmaker") == 2
 #guard pathmakerWithLands.toughness

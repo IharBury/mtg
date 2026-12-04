@@ -2,6 +2,7 @@ import Mtg.Engine.Agent
 import Mtg.Engine.Catalog
 import Mtg.Engine.Game
 import Mtg.Engine.Tests.Common
+import Mtg.Engine.Tests.SharedFixtures
 
 /-!
 # Turn structure, cleanup, zone helpers, and basic combat or bolt smoke tests.
@@ -11,12 +12,6 @@ namespace Mtg.Engine.Tests
 
 open Mtg.Engine
 open Mtg.Engine.Catalog
-
-def atEndStep : Game := skipTo started .end 80
-
-/-- CR 514.3: after both players pass in the end step, cleanup does not grant
-priority, so the next player's upkeep begins immediately. -/
-def afterSilentCleanup : Game := passBoth atEndStep
 
 #guard atEndStep.step == .end
 #guard atEndStep.turnNumber == 1
@@ -108,17 +103,6 @@ def afterCombatDamage : Game := attackingGoblin.combatDamage
 #guard (afterCombatDamage.player ⟨1⟩).life == 19
 #guard afterCombatDamage.log.any (fun s => mentions s "19 life")
 
-/-- CR 601.2: a player may begin casting without mana in their pool, then
-announce a target (601.2c), activate mana abilities (601.2g), then pay. -/
-def boltSetup : Game :=
-  addToHand (addUntappedLand started mountain) lightningBolt ⟨0⟩
-
-def boltInHand : GameObject :=
-  handCardNamed boltSetup ⟨0⟩ "Lightning Bolt"
-
-def boltMountain : GameObject :=
-  lastPermanent boltSetup
-
 #guard (boltSetup.player ⟨0⟩).manaPool.isEmpty
 #guard !(boltSetup.player ⟨0⟩).manaPool.canPay lightningBolt.manaCost
 #guard (boltSetup.availableMana ⟨0⟩).canPay lightningBolt.manaCost
@@ -132,9 +116,6 @@ def agentBeginsCast : Bool :=
   | _ => false
 
 #guard agentBeginsCast
-
-def proposedBolt : Game :=
-  mustApply boltSetup ⟨0⟩ (.cast boltInHand.id)
 
 #guard
   match proposedBolt.pending with
@@ -172,9 +153,6 @@ def agentChoosesTarget : Bool :=
 
 #guard agentChoosesTarget
 
-def targetedBolt : Game :=
-  mustApply proposedBolt ⟨0⟩ (.target (Target.player ⟨1⟩))
-
 #guard targetedBolt.pending == .activateManaAbilities ⟨0⟩
 #guard targetedBolt.stack.back!.targets == #[Target.player ⟨1⟩]
 #guard targetedBolt.canActivateManaAbility ⟨0⟩
@@ -197,9 +175,6 @@ def agentTapsInWindow : Bool :=
 
 #guard agentTapsInWindow
 
-def tappedForBolt : Game :=
-  mustApply targetedBolt ⟨0⟩ (.tapForMana boltMountain.id (.colored .red))
-
 #guard (tappedForBolt.player ⟨0⟩).manaPool.canPay lightningBolt.manaCost
 #guard tappedForBolt.pending == .activateManaAbilities ⟨0⟩
 #guard tappedForBolt.battlefield.any (·.status.tapped)
@@ -218,9 +193,6 @@ def passDuringWindowDenied : Bool :=
   | .ok _ => false
 
 #guard passDuringWindowDenied
-
-def paidBolt : Game :=
-  mustApply tappedForBolt ⟨0⟩ .pay
 
 #guard paidBolt.pending == .none
 #guard paidBolt.proposedSpell.isNone
@@ -311,28 +283,11 @@ def bothAttack : Game :=
 #guard (namedPermanent bothAttack "Grizzly Bears").status.attacking
 #guard (namedPermanent bothAttack "Gray Ogre").status.attacking
 
-/-- Chandra's Gray Ogre attacks; Nissa has Grizzly Bears to block. -/
-def ogreVsBears : Game :=
-  addPermanent (addPermanent started grayOgre ⟨0⟩ ⟨0⟩) grizzlyBears ⟨1⟩ ⟨1⟩
-
-def ogreDeclaredAttacker : Game :=
-  let g := passBoth (skipTo ogreVsBears .beginningOfCombat 80)
-  mustApply g ⟨0⟩ (.declareAttackers #[(namedPermanent g "Gray Ogre").id])
-
-def readyToDeclareBlockers : Game :=
-  passBoth ogreDeclaredAttacker
-
 #guard readyToDeclareBlockers.step == .declareBlockers
 #guard readyToDeclareBlockers.pending == .declareBlockers
 #guard readyToDeclareBlockers.actor == some ⟨1⟩
 #guard (namedPermanent readyToDeclareBlockers "Gray Ogre").status.attacking
 #guard (namedPermanent readyToDeclareBlockers "Grizzly Bears").status.blocking.isEmpty
-
-def bearsBlockOgre : Game :=
-  let g := readyToDeclareBlockers
-  mustApply g ⟨1⟩ (.declareBlockers #[(
-    (namedPermanent g "Grizzly Bears").id,
-    (namedPermanent g "Gray Ogre").id)])
 
 #guard (namedPermanent bearsBlockOgre "Grizzly Bears").status.blocking ==
   #[(namedPermanent bearsBlockOgre "Gray Ogre").id]

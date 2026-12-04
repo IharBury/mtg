@@ -333,11 +333,6 @@ def theVoid : TokenSpec :=
     (supertypes := #[.legendary]) (name? := some "The Void")
     (abilities := #[.attacksEachCombatIfAble])
 
-def redwing : TokenSpec :=
-  creature #[.bird, .scout] 1 1 (ColorSet.singleton .blue) #[Keyword.flying]
-    (supertypes := #[.legendary]) (name? := some "Redwing")
-    (abilities := #[.onAttackSurveil 1])
-
 def alien : TokenSpec :=
   creature #[.alien] 1 1 (ColorSet.singleton .red) #[Keyword.haste]
     (abilities := #[.attacksEachCombatIfAble])

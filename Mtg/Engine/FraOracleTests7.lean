@@ -4,7 +4,7 @@ import Mtg.Engine.FraOracleTests3
 import Mtg.Engine.Game
 import Mtg.Engine.OracleData
 import Mtg.Engine.Tests.Common
-import Mtg.Engine.Tests.Mulligans
+import Mtg.Engine.Tests.SharedFixtures
 
 /-!
 # Engine behavior for Reality Fracture (FRA) judge rulings (part 7)

@@ -1,4 +1,4 @@
-import Mtg.Engine.Game.Core
+import Mtg.Engine.Game.TriggerMatch.Batch
 
 /-!
 # Continuous-effect lifecycle, expiry, and control reconciliation (CR 611 / 613 / 800.4c)

@@ -820,6 +820,14 @@ and enters-tapped status are part of `ZoneEvent.moved.after` and `entersWith`
 with zero post-entry counter or tap events, and `GameEvent.countersPut` includes
 both `PermanentEvent.counters` and `ZoneEvent.moved.entersWith` (CR 122.6 /
 306.5b / 614.1c / 614.12 / 715.3a). -/
+namespace Part0G33
+
+private def testPlaneswalker : CardDef :=
+  { name := "Test Planeswalker"
+    types := #[.planeswalker]
+    subtypes := #[.jace]
+    loyalty := some 4 }
+
 #guard
   let tapPlusCreature : CardDef :=
     { bear with
@@ -830,11 +838,6 @@ both `PermanentEvent.counters` and `ZoneEvent.moved.entersWith` (CR 122.6 /
         .entersWithShield 1,
         .entersWithIndestructibleCounter
       ] }
-  let testPlaneswalker : CardDef :=
-    { name := "Test Planeswalker"
-      types := #[.planeswalker]
-      subtypes := #[.jace]
-      loyalty := some 4 }
   let testSaga : CardDef :=
     { name := "Test Saga"
       types := #[.enchantment]
@@ -876,36 +879,41 @@ both `PermanentEvent.counters` and `ZoneEvent.moved.entersWith` (CR 122.6 /
     | .rules (.permanent (.tapped _ _)) => true
     | _ => false)
   let putProjection := GameEvent.countersPut g1.events
+  moveEvents.size == 4 &&
+  putProjection.any (fun (o, k, n, _) => o.id == some impPermId && k == .time && n == 3) &&
+  putProjection.any (fun (o, k, n, _) => o.id == some sagaPermId && k == .lore && n == 1) &&
+  putProjection.any (fun (o, k, n, _) => o.id == some pwPermId && k == .loyalty && n == 4) &&
+  putProjection.any (fun (o, k, n, _) => o.id == some permId && k == .indestructible && n == 1) &&
+  putProjection.any (fun (o, k, n, _) => o.id == some permId && k == .shield && n == 1) &&
+  putProjection.any (fun (o, k, n, _) => o.id == some permId && k == .plusOnePlusOne && n == 2) &&
+  (let (_, after, _, _, entersWith) := moveEvents[3]!
+   after.counters.count .time == 3 &&
+     entersWith.count .time == 3) &&
+  (let (_, after, _, _, entersWith) := moveEvents[2]!
+   after.counters.count .lore == 1 &&
+     entersWith.count .lore == 1) &&
+  (let (_, after, _, _, entersWith) := moveEvents[1]!
+   after.counters.count .loyalty == 4 &&
+     entersWith.count .loyalty == 4) &&
+  (let (_, after, _, toZone, entersWith) := moveEvents[0]!
+   toZone == .battlefield &&
+     after.tapped &&
+     after.counters.count .plusOnePlusOne == 2 &&
+     after.counters.count .shield == 1 &&
+     after.counters.count .indestructible == 1 &&
+     entersWith.count .plusOnePlusOne == 2 &&
+     entersWith.count .shield == 1 &&
+     entersWith.count .indestructible == 1) &&
+  separateTapEvents.isEmpty &&
+  separateCounterEvents.isEmpty
+
+#guard
   let (gTok, pwTok) := (quiet miniAfterDraw).createToken me testPlaneswalker
   let gTok := gTok.afterPermanentEnters (gTok.object! pwTok.id)
-  moveEvents.size == 4 &&
-    separateCounterEvents.isEmpty &&
-    separateTapEvents.isEmpty &&
-    (let (_, after, _, toZone, entersWith) := moveEvents[0]!
-     toZone == .battlefield &&
-       after.tapped &&
-       after.counters.count .plusOnePlusOne == 2 &&
-       after.counters.count .shield == 1 &&
-       after.counters.count .indestructible == 1 &&
-       entersWith.count .plusOnePlusOne == 2 &&
-       entersWith.count .shield == 1 &&
-       entersWith.count .indestructible == 1) &&
-    (let (_, after, _, _, entersWith) := moveEvents[1]!
-     after.counters.count .loyalty == 4 &&
-       entersWith.count .loyalty == 4) &&
-    (let (_, after, _, _, entersWith) := moveEvents[2]!
-     after.counters.count .lore == 1 &&
-       entersWith.count .lore == 1) &&
-    (let (_, after, _, _, entersWith) := moveEvents[3]!
-     after.counters.count .time == 3 &&
-       entersWith.count .time == 3) &&
-    (gTok.object! pwTok.id).status.loyaltyCounters == 4 &&
-    putProjection.any (fun (o, k, n, _) => o.id == some permId && k == .plusOnePlusOne && n == 2) &&
-    putProjection.any (fun (o, k, n, _) => o.id == some permId && k == .shield && n == 1) &&
-    putProjection.any (fun (o, k, n, _) => o.id == some permId && k == .indestructible && n == 1) &&
-    putProjection.any (fun (o, k, n, _) => o.id == some pwPermId && k == .loyalty && n == 4) &&
-    putProjection.any (fun (o, k, n, _) => o.id == some sagaPermId && k == .lore && n == 1) &&
-    putProjection.any (fun (o, k, n, _) => o.id == some impPermId && k == .time && n == 3)
+  (gTok.object! pwTok.id).status.loyaltyCounters == 4
+
+end Part0G33
+
 
 /- Phase 2 isolation: `followMoved`, `lastKnownBefore?`, and `lastKnownCounters`
 are pure queries over `ZoneEvent.moved` in `g.events`, and `Game.snapshot`
@@ -989,89 +997,105 @@ chosen piles/targets; a resolving pump has cause `.oneShotEffect`; a cleanup
 (`beholdAndMaybeUntap`) has cause `.oneShotEffect` rather than `.costPayment`
 (CR 500.5 / 511.3 / 514.2 / 608 / 610 / 701.22 / 701.25 / 701.27 / 701.34 /
 701.4 / 702.26 / 704.5a–c). -/
+namespace Part0G36
+
+private def dfcBear : CardDef :=
+  { bear with
+    name := "Front Bear"
+    otherFace := some { hero with name := "Back Hero" } }
+
+private def g0 := quiet (addPermanent miniAfterDraw dfcBear me me)
+
+private def b := (g0.battlefield.filter (·.name == "Front Bear"))[0]!
+
+private def gPump := (quiet g0).withResolvingContext (some b.id) me (fun g =>
+  g.createEffect (.pump b.id 2 2))
+
+private def gScry0 := (quiet miniAfterDraw).beginScry me 2
+
+private def looked := gScry0.scryLookedIds me 2
+
+private def topChoice := #[looked[0]!]
+
+private def botChoice := #[looked[1]!]
+
+private def gScryDone :=
+  match gScry0.finishScry me topChoice botChoice with
+  | .ok g => g
+  | .error _ => gScry0
+
 #guard
-  let dfcBear : CardDef :=
-    { bear with
-      name := "Front Bear"
-      otherFace := some { hero with name := "Back Hero" } }
-  let g0 := quiet (addPermanent miniAfterDraw dfcBear me me)
-  let b := (g0.battlefield.filter (·.name == "Front Bear"))[0]!
   let g1 := g0.beholdQuality me .bear (cause := some (.costPayment .behold me (some b.id)))
   let g2 := g1.phaseOut (g1.object! b.id) (cause := some (.turnBased .phaseInOut))
   let g3 := g2.phaseInControlled me
   let g4 := g3.record (GameEvent.transformed g3.turnNumber (g3.snapshot (g3.object! b.id)) true
     (cause := .oneShotEffect (some ⟨g3.nextEffectId⟩) (some b.id) (some me)))
   let g5 := g4.record (GameEvent.resolved g4.turnNumber me 1 (g4.snapshot (g4.object! b.id)))
-  let gPump := (quiet g0).withResolvingContext (some b.id) me (fun g =>
-    g.createEffect (.pump b.id 2 2))
+  let libAfter := (gScryDone.player me).library
+  (g1.beheldQualities me).contains .bear &&
+  g1.beheldQualities me == #[.bear] &&
+  (g2.object! b.id).status.phasedOut &&
+  !(g3.object! b.id).status.phasedOut &&
+  (g4.object! b.id).status.transformed &&
+  (g4.object! b.id).name == "Back Hero" &&
+  g5.loggedResolutions me == 1 &&
+  gScryDone.loggedScried me &&
+  libAfter.back? == some topChoice[0]! &&
+  libAfter[0]? == some botChoice[0]! &&
+  g1.events.any (fun e =>
+      e.change == .rules (.player (.beheld me .bear)) &&
+        e.cause? == some (.costPayment .behold me (some b.id))) &&
+  g2.events.any (fun e =>
+      match e.change with
+      | .rules (.permanent (.phasedOut o false)) => o.id == some b.id && e.cause? == some (.turnBased .phaseInOut)
+      | _ => false) &&
+  g3.events.any (fun e =>
+      match e.change with
+      | .rules (.permanent (.phasedIn o false)) => o.id == some b.id && e.cause? == some (.turnBased .phaseInOut)
+      | _ => false) &&
+  gPump.events.any (fun e =>
+      match e.change, e.cause? with
+      | .rules (.continuousEffect (.created _ (.layered (.objects #[id]) (.ptModify 2 2) .untilEndOfTurn))),
+        some (.oneShotEffect _ (some sid) (some ctrl)) =>
+        id == b.id && sid == b.id && ctrl == me
+      | _, _ => false)
+
+#guard
   let gCleanup := ((quiet gPump).clearEOT).clearTurnActivations
   let gBeholdEff :=
     ((quiet g0).becomeTapped (g0.object! b.id)
       (cause := some (.oneShotEffect (some ⟨g0.nextEffectId⟩) (some b.id) (some me)))).withResolvingContext
       (some b.id) me (fun g => (g.beholdQuality me .bear).untapPermanent (g.object! b.id))
-  let gScry0 := (quiet miniAfterDraw).beginScry me 2
-  let looked := gScry0.scryLookedIds me 2
-  let topChoice := #[looked[0]!]
-  let botChoice := #[looked[1]!]
-  let gScryDone :=
-    match gScry0.finishScry me topChoice botChoice with
-    | .ok g => g
-    | .error _ => gScry0
-  let libAfter := (gScryDone.player me).library
   let gMana := ((quiet miniAfterDraw).addMana me (.colored .red) 2).emptyManaPools
   let gCombat := ((quiet g0).markAttacking b.id).clearCombat
-  (g1.beheldQualities me).contains .bear &&
-    g1.beheldQualities me == #[.bear] &&
-    (g2.object! b.id).status.phasedOut &&
-    !(g3.object! b.id).status.phasedOut &&
-    (g4.object! b.id).status.transformed &&
-    (g4.object! b.id).name == "Back Hero" &&
-    g5.loggedResolutions me == 1 &&
-    gScryDone.loggedScried me &&
-    libAfter.back? == some topChoice[0]! &&
-    libAfter[0]? == some botChoice[0]! &&
-    g1.events.any (fun e =>
-      e.change == .rules (.player (.beheld me .bear)) &&
-        e.cause? == some (.costPayment .behold me (some b.id))) &&
-    g2.events.any (fun e =>
-      match e.change with
-      | .rules (.permanent (.phasedOut o false)) => o.id == some b.id && e.cause? == some (.turnBased .phaseInOut)
-      | _ => false) &&
-    g3.events.any (fun e =>
-      match e.change with
-      | .rules (.permanent (.phasedIn o false)) => o.id == some b.id && e.cause? == some (.turnBased .phaseInOut)
-      | _ => false) &&
-    gPump.events.any (fun e =>
-      match e.change, e.cause? with
-      | .rules (.continuousEffect (.created _ (.layered (.objects #[id]) (.ptModify 2 2) .untilEndOfTurn))),
-        some (.oneShotEffect _ (some sid) (some ctrl)) =>
-        id == b.id && sid == b.id && ctrl == me
-      | _, _ => false) &&
-    gCleanup.events.any (fun e =>
+  gCleanup.events.any (fun e =>
       match e.change with
       | .rules (.continuousEffect (.expired ..)) =>
         e.cause? == some (.turnBased .cleanupClear)
       | _ => false) &&
-    gBeholdEff.events.any (fun e =>
+  gBeholdEff.events.any (fun e =>
       match e.change, e.cause? with
       | .rules (.player (.beheld p sub)), some (.oneShotEffect _ _ (some ctrl)) =>
         p == me && sub == .bear && ctrl == me
       | _, _ => false) &&
-    gScryDone.events.any (fun e =>
+  gScryDone.events.any (fun e =>
       match e.change with
       | .rules (.player (.scried p top bottom 2 2)) =>
         p == me && top == topChoice && bottom == botChoice
       | _ => false) &&
-    gMana.events.any (fun e =>
+  gMana.events.any (fun e =>
       e.change == .rules (.player (.manaEmptied me #[{ mana := .colored .red }, { mana := .colored .red }] false)) &&
         e.cause? == some (.turnBased .emptyManaPools)) &&
-    (gMana.player me).manaPool.isEmpty &&
-    gCombat.events.any (fun e =>
+  (gMana.player me).manaPool.isEmpty &&
+  gCombat.events.any (fun e =>
       match e.change with
       | .rules (.combat (.removedFromCombat o)) =>
         o.id == some b.id && e.cause? == some (.turnBased .removeFromCombatAtEndOfCombat)
       | _ => false) &&
-    !(gCombat.object! b.id).status.attacking
+  !(gCombat.object! b.id).status.attacking
+
+end Part0G36
+
 
 /- Phase 3: scry preserves printed `asked` count and resolving spell/ability
 controller; proliferate records `PermanentEvent.counters` for non-+1/+1
@@ -1295,6 +1319,34 @@ printed static abilities (CR 702.26b / 702.26f). -/
     match gPwInGy.apply me .pay with
     | .ok g => g
     | .error _ => gPwInGy
+  !gPwProposed.loggedActivatedLoyalty me &&
+  !gPwReversed.loggedActivatedLoyalty me &&
+  gPwProposed.waitingTriggers.isEmpty &&
+  gPwReversed.waitingTriggers.isEmpty &&
+  gPwReversed.stack.isEmpty &&
+  !gPwReversed.loyaltyActivatedThisTurn pw.id &&
+  (gPwReversed.object! pw.id).status.loyaltyCounters == 3 &&
+  !gPwReversed.log.any (fun s => mentions s "loyalty counter(s)") &&
+  !gPwReversed.events.any (fun e =>
+      match e.change with
+      | .rules (.cast (.abilityActivated ..)) | .rules (.permanent (.counters ..)) => true
+      | _ => false) &&
+  proposedAbId != pw.id &&
+  gPwPaid.events.any (fun e =>
+      match e.change, e.cause? with
+      | .rules (.permanent (.counters (.object o) .loyalty (.put 1) (some actor))),
+        some (.costPayment .loyalty payer (some forId)) =>
+        o.id == some pw.id && actor == me && payer == me && forId == proposedAbId
+      | _, _ => false) &&
+  !gPwInGy.sourceStillPayable gPwInGy.proposedSpell.get! &&
+  gPwInGyPaid.stack.isEmpty &&
+  !gPwInGyPaid.loggedActivatedLoyalty me &&
+  !gPwInGyPaid.events.any (fun e =>
+      match e.change with
+      | .rules (.cast (.abilityActivated ..)) | .rules (.permanent (.counters ..)) => true
+      | _ => false)
+
+#guard
   let baubleDef : CardDef :=
     { name := "Test Bauble"
       types := #[.artifact]
@@ -1352,51 +1404,26 @@ printed static abilities (CR 702.26b / 702.26f). -/
       | .rules (.permanent (.phasedOut o false)) =>
         if o.id == some sb.id then e.cause? else none
       | _ => none)
-  !gPwProposed.loggedActivatedLoyalty me &&
-    !gPwReversed.loggedActivatedLoyalty me &&
-    gPwProposed.waitingTriggers.isEmpty &&
-    gPwReversed.waitingTriggers.isEmpty &&
-    gPwReversed.stack.isEmpty &&
-    !gPwReversed.loyaltyActivatedThisTurn pw.id &&
-    (gPwReversed.object! pw.id).status.loyaltyCounters == 3 &&
-    !gPwReversed.log.any (fun s => mentions s "loyalty counter(s)") &&
-    !gPwReversed.events.any (fun e =>
-      match e.change with
-      | .rules (.cast (.abilityActivated ..)) | .rules (.permanent (.counters ..)) => true
-      | _ => false) &&
-    proposedAbId != pw.id &&
-    gPwPaid.events.any (fun e =>
-      match e.change, e.cause? with
-      | .rules (.permanent (.counters (.object o) .loyalty (.put 1) (some actor))),
-        some (.costPayment .loyalty payer (some forId)) =>
-        o.id == some pw.id && actor == me && payer == me && forId == proposedAbId
-      | _, _ => false) &&
-    !gPwInGy.sourceStillPayable gPwInGy.proposedSpell.get! &&
-    gPwInGyPaid.stack.isEmpty &&
-    !gPwInGyPaid.loggedActivatedLoyalty me &&
-    !gPwInGyPaid.events.any (fun e =>
-      match e.change with
-      | .rules (.cast (.abilityActivated ..)) | .rules (.permanent (.counters ..)) => true
-      | _ => false) &&
-    gWbPaid.events.any (fun e =>
+  gWbPaid.events.any (fun e =>
       match e.change with
       | .rules (.cast (.abilityActivated _ o p (.nonMana none false false false ..))) =>
         p == me && o.id == some wb.id && o.name == "Test Bauble" &&
           e.cause? == some (EventCause.gameRule .abilityActivated)
       | _ => false) &&
-    incAfter.status.transformed &&
-    incAfter.name == "Phyrexian" &&
-    incAfter.printed.power == some (.fixed 0) &&
-    incAfter.printed.toughness == some (.fixed 0) &&
-    gIncTransformed.events.any (fun e =>
+  incAfter.status.transformed &&
+  incAfter.name == "Phyrexian" &&
+  incAfter.printed.power == some (.fixed 0) &&
+  incAfter.printed.toughness == some (.fixed 0) &&
+  gIncTransformed.events.any (fun e =>
       match e.change, e.cause? with
       | .rules (.permanent (.transformed o true)), some (.oneShotEffect _ (some sid) (some ctrl)) =>
         o.id == some inc.id && sid == inc.id && ctrl == me
       | _, _ => false) &&
-    (match expiredCause?, phasedCause? with
+  (match expiredCause?, phasedCause? with
      | none, some (.oneShotEffect (some _) (some sid) (some ctrl)) =>
        sid == h.id && ctrl == me
      | _, _ => false)
+
 
 /- Phase 3: `expirePlayPermissions` uses `.turnBased .cleanupClear` when a turn
 ends (CR 514.2) and `.turnBased .expireAtStepBegin` when a left player's next
@@ -1409,10 +1436,15 @@ records `ZoneEvent.created` under `.turnBased (.dealCombatDamage false)` (CR 510
 does not emit `removedFromCombat`; multi-permanent `phaseOut` instructions share
 one `.oneShotEffect` cause (CR 610.1); and multiple `eaglesAreComing` delays
 before the next upkeep keep each batch's delayed `.oneShotEffect` cause (CR 603.7). -/
+namespace Part0G40
+
+private def g0 := quiet (addPermanent (addPermanent miniAfterDraw bear me me) hero me me)
+
+private def b := (g0.battlefield.filter (·.name == bear.name))[0]!
+
+private def h := (g0.battlefield.filter (·.name == hero.name))[0]!
+
 #guard
-  let g0 := quiet (addPermanent (addPermanent miniAfterDraw bear me me) hero me me)
-  let b := (g0.battlefield.filter (·.name == bear.name))[0]!
-  let h := (g0.battlefield.filter (·.name == hero.name))[0]!
   -- 1. expirePlayPermissions: .cleanupClear at end of turn vs. .expireAtStepBegin in expireUntilNextTurnEffects
   let gPermTurnEnd :=
     (quiet (g0.createEffect (.playPermission b.id { player := me } 1))).startNextTurn
@@ -1460,6 +1492,55 @@ before the next upkeep keep each batch's delayed `.oneShotEffect` cause (CR 603.
     (quiet ((g0.record (GameEvent.stepBegan g0.turnNumber .endOfCombat g0.activePlayer)).markAttacking b.id)).advanceStep
   let gCleanupCombat :=
     (quiet (g0.markAttacking b.id)).beginStep .cleanup
+  gPermTurnEnd.events.any (fun e =>
+    match e.change with
+    | .rules (.continuousEffect (.expired ..)) =>
+      e.cause? == some (EventCause.turnBased .cleanupClear)
+    | _ => false) &&
+  gPermNextTurn.events.any (fun e =>
+      match e.change with
+      | .rules (.continuousEffect (.expired ..)) =>
+        e.cause? == some (EventCause.turnBased .expireAtStepBegin)
+      | _ => false) &&
+  storedExtraCause? == some (EventCause.oneShotEffect (some ⟨effBeforeExtra⟩) (some h.id) (some me)) &&
+  gExtraStarted.events.any (fun e =>
+      match e.change with
+      | .rules (.continuousEffect (.created _ (.gameRule .powerUpsForbidden .untilEndOfTurn))) =>
+        e.cause? == storedExtraCause?
+      | _ => false) &&
+  gExtraClearedEot.events.any (fun e =>
+      match e.change with
+      | .rules (.continuousEffect (.expired ..)) =>
+        e.cause? == some (EventCause.turnBased .cleanupClear)
+      | _ => false) &&
+  gExtraEndedTurn.events.any (fun e =>
+      match e.change with
+      | .rules (.continuousEffect (.expired ..)) =>
+        e.cause? == some (EventCause.turnBased .cleanupClear)
+      | _ => false) &&
+  (gTreasPlayer.battlefield.filter (·.name == "Treasure")).size == 1 &&
+  gTreasPlayer.events.any (fun e =>
+      match e.change, e.cause? with
+      | .rules (.zone (.created o p)), some (.oneShotEffect (some _) (some src) (some ctrl)) =>
+        o.name == "Treasure" && p == me && src == b.id && ctrl == me
+      | _, _ => false) &&
+  (gTreasPw.battlefield.filter (·.name == "Treasure")).size == 2 &&
+  gTreasPw.events.any (fun e =>
+      match e.change, e.cause? with
+      | .rules (.zone (.created o p)), some (.oneShotEffect (some _) (some src) (some ctrl)) =>
+        o.name == "Treasure" && p == me && src == b.id && ctrl == me
+      | _, _ => false) &&
+  gEndCombat.events.any (fun e =>
+      match e.change with
+      | .rules (.combat (.removedFromCombat o)) =>
+        o.id == some b.id && e.cause? == some (EventCause.turnBased .removeFromCombatAtEndOfCombat)
+      | _ => false) &&
+  !gCleanupCombat.events.any (fun e =>
+      match e.change with
+      | .rules (.combat (.removedFromCombat _)) => true
+      | _ => false)
+
+#guard
   -- 5. Multi-permanent phaseOut shares a single .oneShotEffect id
   let gKickedPhase :=
     (quiet g0).applyUnified me { Effect.phaseOutKicker with targets := .player } #[Target.player me]
@@ -1476,66 +1557,22 @@ before the next upkeep keep each batch's delayed `.oneShotEffect` cause (CR 603.
   let causeEagles2 := gEagles2.delayedTriggers[1]!.cause
   let gEaglesUpkeep :=
     (mustApply ((quiet gEagles2).beginStep .upkeep) me (.stackTriggers #[0, 1])).resolveTop.resolveTop
-  gPermTurnEnd.events.any (fun e =>
-    match e.change with
-    | .rules (.continuousEffect (.expired ..)) =>
-      e.cause? == some (EventCause.turnBased .cleanupClear)
-    | _ => false) &&
-    gPermNextTurn.events.any (fun e =>
-      match e.change with
-      | .rules (.continuousEffect (.expired ..)) =>
-        e.cause? == some (EventCause.turnBased .expireAtStepBegin)
-      | _ => false) &&
-    storedExtraCause? == some (EventCause.oneShotEffect (some ⟨effBeforeExtra⟩) (some h.id) (some me)) &&
-    gExtraStarted.events.any (fun e =>
-      match e.change with
-      | .rules (.continuousEffect (.created _ (.gameRule .powerUpsForbidden .untilEndOfTurn))) =>
-        e.cause? == storedExtraCause?
-      | _ => false) &&
-    gExtraClearedEot.events.any (fun e =>
-      match e.change with
-      | .rules (.continuousEffect (.expired ..)) =>
-        e.cause? == some (EventCause.turnBased .cleanupClear)
-      | _ => false) &&
-    gExtraEndedTurn.events.any (fun e =>
-      match e.change with
-      | .rules (.continuousEffect (.expired ..)) =>
-        e.cause? == some (EventCause.turnBased .cleanupClear)
-      | _ => false) &&
-    (gTreasPlayer.battlefield.filter (·.name == "Treasure")).size == 1 &&
-    gTreasPlayer.events.any (fun e =>
-      match e.change, e.cause? with
-      | .rules (.zone (.created o p)), some (.oneShotEffect (some _) (some src) (some ctrl)) =>
-        o.name == "Treasure" && p == me && src == b.id && ctrl == me
-      | _, _ => false) &&
-    (gTreasPw.battlefield.filter (·.name == "Treasure")).size == 2 &&
-    gTreasPw.events.any (fun e =>
-      match e.change, e.cause? with
-      | .rules (.zone (.created o p)), some (.oneShotEffect (some _) (some src) (some ctrl)) =>
-        o.name == "Treasure" && p == me && src == b.id && ctrl == me
-      | _, _ => false) &&
-    gEndCombat.events.any (fun e =>
-      match e.change with
-      | .rules (.combat (.removedFromCombat o)) =>
-        o.id == some b.id && e.cause? == some (EventCause.turnBased .removeFromCombatAtEndOfCombat)
-      | _ => false) &&
-    !gCleanupCombat.events.any (fun e =>
-      match e.change with
-      | .rules (.combat (.removedFromCombat _)) => true
-      | _ => false) &&
-    kickedPhaseCauses.size == 2 &&
-    kickedPhaseCauses[0]! == kickedPhaseCauses[1]! &&
-    causeEagles1 != causeEagles2 &&
-    gEaglesUpkeep.events.any (fun e =>
+  kickedPhaseCauses.size == 2 &&
+  kickedPhaseCauses[0]! == kickedPhaseCauses[1]! &&
+  causeEagles1 != causeEagles2 &&
+  gEaglesUpkeep.events.any (fun e =>
       match e.change with
       | .rules (.zone (.created o p)) =>
         o.name == "Bird Soldier" && p == me && e.cause? == some causeEagles1
       | _ => false) &&
-    gEaglesUpkeep.events.any (fun e =>
+  gEaglesUpkeep.events.any (fun e =>
       match e.change with
       | .rules (.zone (.created o p)) =>
         o.name == "Bird Soldier" && p == me && e.cause? == some causeEagles2
       | _ => false)
+
+end Part0G40
+
 
 /- Phase 3: `createEffect` and `createEffects` inside a resolving context
 allocate a distinct `.oneShotEffect` `EffectId` before assigning each continuous
@@ -1552,16 +1589,66 @@ Incubator token with `otherFace` that transforms into a 0/0 Phyrexian via
 battlefield exiles and one distinct shared `revealCause` across `revealUntil`,
 `putHits`, and `restBottom`; and `.venserPerm` shares one cause across both token
 creations, both haste continuous effects, and both delayed end-step sacrifices. -/
+namespace Part0G41
+
+private def g0 := quiet (addPermanent (addPermanent miniAfterDraw bear me me) hero me me)
+
+private def b := (g0.battlefield.filter (·.name == bear.name))[0]!
+
+private def h := (g0.battlefield.filter (·.name == hero.name))[0]!
+
+private def srcCard : CardDef :=
+  { name := "Source Artifact"
+    types := #[.artifact]
+    triggeredAbilities := #[TriggeredAbility.resourcePlusOneCreateInsectOnce] }
+
+private def gWithSrc := quiet (addPermanent g0 srcCard me me)
+
+private def s := (gWithSrc.battlefield.filter (·.name == "Source Artifact"))[0]!
+
+private def gSunfall :=
+  (quiet gWithSrc).withResolvingContext (some s.id) me (fun g =>
+    g.applyEffect me sunfall.spellEffect.get! #[] (sourceId := some s.id))
+
+private def sunfallInc := (gSunfall.battlefield.filter (·.name == "Incubator"))[0]!
+
+private def gSunfallTransformed :=
+  (quiet gSunfall).withResolvingContext (some sunfallInc.id) me (fun g =>
+    g.applyAbilityEffect me { body := .permanent (.transform .this) } #[] (some sunfallInc.id))
+
+private def sunfallIncAfter := gSunfallTransformed.object! sunfallInc.id
+
+-- 6. .jhoira shares one cause across revealUntil, putHits, loseLife, and the
+--    deferred RandomRequest.orderInto library return when 2+ cards remain
+private def relicDef : CardDef :=
+  { name := "Historic Relic"
+    types := #[.artifact]
+    manaCost := ManaCost.ofGeneric 2 }
+
+private def gJhoiraSetup :=
+  let g := addPermanent gWithSrc relicDef me me
+  let r := (g.battlefield.filter (·.name == "Historic Relic"))[0]!
+  let g := (g.move r.id (.library me) none (libraryPosition := some .top)).1
+  let g := (g.move b.id (.library me) none (libraryPosition := some .top)).1
+  let g := (g.move h.id (.library me) none (libraryPosition := some .top)).1
+  quiet g
+
+private def gJhoiraPending :=
+  gJhoiraSetup.withResolvingContext (some s.id) me (fun g =>
+    g.applyAbilityEffect me { jhoiraWeatherlightCorsair.triggeredAbilities[0]!.effect with targets := .none } #[Target.player me] (some s.id))
+
+private def gJhoiraDone :=
+  match gJhoiraPending.supplyOrder #[] with
+  | .ok g' => g'
+  | .error _ => gJhoiraPending
+
+private def jhoiraMoveCauses :=
+  gJhoiraDone.events.filterMap (fun e =>
+    match e.change with
+    | .rules (.zone (.moved ..)) => e.cause?
+    | _ => none)
+
 #guard
-  let g0 := quiet (addPermanent (addPermanent miniAfterDraw bear me me) hero me me)
-  let b := (g0.battlefield.filter (·.name == bear.name))[0]!
-  let h := (g0.battlefield.filter (·.name == hero.name))[0]!
-  let srcCard : CardDef :=
-    { name := "Source Artifact"
-      types := #[.artifact]
-      triggeredAbilities := #[TriggeredAbility.resourcePlusOneCreateInsectOnce] }
-  let gWithSrc := quiet (addPermanent g0 srcCard me me)
-  let s := (gWithSrc.battlefield.filter (·.name == "Source Artifact"))[0]!
   -- 1. createEffect / createEffects inside resolving context: distinct one-shot vs. continuous EffectIds
   let eff0 := g0.nextEffectId
   let gEffBatch :=
@@ -1606,9 +1693,6 @@ creations, both haste continuous effects, and both delayed end-step sacrifices. 
       match e.change with
       | .rules (.zone (.moved _ _ .battlefield .exile ..)) => e.cause?
       | _ => none)
-  let gSunfall :=
-    (quiet gWithSrc).withResolvingContext (some s.id) me (fun g =>
-      g.applyEffect me sunfall.spellEffect.get! #[] (sourceId := some s.id))
   let sunfallExileCauses :=
     gSunfall.events.filterMap (fun e =>
       match e.change with
@@ -1620,11 +1704,32 @@ creations, both haste continuous effects, and both delayed end-step sacrifices. 
       | .rules _ (.zone (.created o p)) c _ =>
         if o.name == "Incubator" && p == me then some (o, c) else none
       | _ => none)
-  let sunfallInc := (gSunfall.battlefield.filter (·.name == "Incubator"))[0]!
-  let gSunfallTransformed :=
-    (quiet gSunfall).withResolvingContext (some sunfallInc.id) me (fun g =>
-      g.applyAbilityEffect me { body := .permanent (.transform .this) } #[] (some sunfallInc.id))
-  let sunfallIncAfter := gSunfallTransformed.object! sunfallInc.id
+  oneShotIds == #[⟨eff0⟩, ⟨eff0⟩] &&
+  createdIds == #[⟨eff0 + 1⟩, ⟨eff0 + 2⟩] &&
+  nextEndExileCauses.size == 2 &&
+  nextEndExileCauses[0]! == nextEndExileCauses[1]! &&
+  gNextEnd.delayedTriggers.size == 2 &&
+  gNextEnd.delayedTriggers[0]!.cause == nextEndExileCauses[0]! &&
+  gNextEnd.delayedTriggers[1]!.cause == nextEndExileCauses[0]! &&
+  blinkMoveCauses.size == 4 &&
+  blinkMoveCauses.all (· == blinkMoveCauses[0]!) &&
+  synthExileCauses.size == 2 &&
+  synthExileCauses.all (· == synthStoredCause) &&
+  sunfallExileCauses.size == 2 &&
+  sunfallExileCauses[0]! == sunfallExileCauses[1]! &&
+  (match sunfallCreated? with
+     | some (o, incCause) =>
+       o.counters == #[(.plusOnePlusOne, 2)] &&
+         incCause != sunfallExileCauses[0]! &&
+         !gSunfall.events.any (fun e =>
+           match e.change with
+           | .rules (.permanent (.counters ..)) => true
+           | _ => false)
+     | none => false) &&
+  gSunfall.waitingTriggers.isEmpty &&
+  sunfallIncAfter.status.transformed
+
+#guard
   -- 4. .massPolymorph shares one exileCause for battlefield exiles and one distinct
   --    revealCause across revealUntil, putHits, and restBottom
   let gMassPoly :=
@@ -1662,35 +1767,30 @@ creations, both haste continuous effects, and both delayed end-step sacrifices. 
       match e.change with
       | .rules (.continuousEffect (.created ..)) => e.cause?
       | _ => none)
-  -- 6. .jhoira shares one cause across revealUntil, putHits, loseLife, and the
-  --    deferred RandomRequest.orderInto library return when 2+ cards remain
-  let relicDef : CardDef :=
-    { name := "Historic Relic"
-      types := #[.artifact]
-      manaCost := ManaCost.ofGeneric 2 }
-  let gJhoiraSetup :=
-    let g := addPermanent gWithSrc relicDef me me
-    let r := (g.battlefield.filter (·.name == "Historic Relic"))[0]!
-    let g := (g.move r.id (.library me) none (libraryPosition := some .top)).1
-    let g := (g.move b.id (.library me) none (libraryPosition := some .top)).1
-    let g := (g.move h.id (.library me) none (libraryPosition := some .top)).1
-    quiet g
-  let gJhoiraPending :=
-    gJhoiraSetup.withResolvingContext (some s.id) me (fun g =>
-      g.applyAbilityEffect me { jhoiraWeatherlightCorsair.triggeredAbilities[0]!.effect with targets := .none } #[Target.player me] (some s.id))
   let jhoiraPendingOk :=
     match gJhoiraPending.pending with
     | .resolveRandom (.orderInto ids (.library p) (some _)) => p == me && ids.size == 2
     | _ => false
-  let gJhoiraDone :=
-    match gJhoiraPending.supplyOrder #[] with
-    | .ok g' => g'
-    | .error _ => gJhoiraPending
-  let jhoiraMoveCauses :=
-    gJhoiraDone.events.filterMap (fun e =>
-      match e.change with
-      | .rules (.zone (.moved ..)) => e.cause?
-      | _ => none)
+  sunfallIncAfter.name == "Phyrexian Token" &&
+  sunfallIncAfter.printed.power == some (.fixed 0) &&
+  sunfallIncAfter.printed.toughness == some (.fixed 0) &&
+  sunfallIncAfter.status.plusOnePlusOne == 2 &&
+  polyBfExiles.size == 2 &&
+  polyBfExiles[0]! == polyBfExiles[1]! &&
+  polyRestMoves.isEmpty &&
+  polyRevealMoves.size == 3 &&
+  polyRevealMoves.all (· == polyRevealMoves[0]!) &&
+  polyRevealMoves[0]! != polyBfExiles[0]! &&
+  venserCreateCauses.size == 2 &&
+  venserEffectCauses.size == 2 &&
+  gVenser.delayedTriggers.size == 2 &&
+  venserCreateCauses.all (· == venserCreateCauses[0]!) &&
+  venserEffectCauses.all (· == venserCreateCauses[0]!) &&
+  gVenser.delayedTriggers.all (fun dt => dt.cause == venserCreateCauses[0]!) &&
+  jhoiraPendingOk &&
+  jhoiraMoveCauses.size == 3
+
+#guard
   let jhoiraRestCauses :=
     gJhoiraDone.events.filterMap (fun e =>
       match e.change with
@@ -1701,52 +1801,13 @@ creations, both haste continuous effects, and both delayed end-step sacrifices. 
       match e.change with
       | .rules (.life (.lost _ 2 ..)) => e.cause?
       | _ => none)
-  oneShotIds == #[⟨eff0⟩, ⟨eff0⟩] &&
-    createdIds == #[⟨eff0 + 1⟩, ⟨eff0 + 2⟩] &&
-    nextEndExileCauses.size == 2 &&
-    nextEndExileCauses[0]! == nextEndExileCauses[1]! &&
-    gNextEnd.delayedTriggers.size == 2 &&
-    gNextEnd.delayedTriggers[0]!.cause == nextEndExileCauses[0]! &&
-    gNextEnd.delayedTriggers[1]!.cause == nextEndExileCauses[0]! &&
-    blinkMoveCauses.size == 4 &&
-    blinkMoveCauses.all (· == blinkMoveCauses[0]!) &&
-    synthExileCauses.size == 2 &&
-    synthExileCauses.all (· == synthStoredCause) &&
-    sunfallExileCauses.size == 2 &&
-    sunfallExileCauses[0]! == sunfallExileCauses[1]! &&
-    (match sunfallCreated? with
-     | some (o, incCause) =>
-       o.counters == #[(.plusOnePlusOne, 2)] &&
-         incCause != sunfallExileCauses[0]! &&
-         !gSunfall.events.any (fun e =>
-           match e.change with
-           | .rules (.permanent (.counters ..)) => true
-           | _ => false)
-     | none => false) &&
-    gSunfall.waitingTriggers.isEmpty &&
-    sunfallIncAfter.status.transformed &&
-    sunfallIncAfter.name == "Phyrexian Token" &&
-    sunfallIncAfter.printed.power == some (.fixed 0) &&
-    sunfallIncAfter.printed.toughness == some (.fixed 0) &&
-    sunfallIncAfter.status.plusOnePlusOne == 2 &&
-    polyBfExiles.size == 2 &&
-    polyBfExiles[0]! == polyBfExiles[1]! &&
-    polyRestMoves.isEmpty &&
-    polyRevealMoves.size == 3 &&
-    polyRevealMoves.all (· == polyRevealMoves[0]!) &&
-    polyRevealMoves[0]! != polyBfExiles[0]! &&
-    venserCreateCauses.size == 2 &&
-    venserEffectCauses.size == 2 &&
-    gVenser.delayedTriggers.size == 2 &&
-    venserCreateCauses.all (· == venserCreateCauses[0]!) &&
-    venserEffectCauses.all (· == venserCreateCauses[0]!) &&
-    gVenser.delayedTriggers.all (fun dt => dt.cause == venserCreateCauses[0]!) &&
-    jhoiraPendingOk &&
-    jhoiraMoveCauses.size == 3 &&
-    jhoiraRestCauses.size == 2 &&
-    jhoiraLifeCauses.size == 1 &&
-    jhoiraMoveCauses.all (· == jhoiraMoveCauses[0]!) &&
-    jhoiraLifeCauses[0]! == jhoiraMoveCauses[0]!
+  jhoiraRestCauses.size == 2 &&
+  jhoiraLifeCauses.size == 1 &&
+  jhoiraMoveCauses.all (· == jhoiraMoveCauses[0]!) &&
+  jhoiraLifeCauses[0]! == jhoiraMoveCauses[0]!
+
+end Part0G41
+
 
 /- Phase 3: `applyRevealLibrary` (`untilSaga` / `untilCreature` / `resolveRandomCreatureReveal`),
 `resolveCascade`, `applyExile` (`.landsYouControl .forLater .lands`, `.nextEndStep`,
@@ -1877,30 +1938,90 @@ generic `.inspectLibrary` (`.revealUntil`), and
 `exileTopPlayIfYouControlSubtype` each share a single `.oneShotEffect` cause
 across all constituent moves, transforms, and continuous-effect creations
 (CR 608.2c / 610.1 / 701.18 / 701.27a). -/
+namespace Part0G43
+
+private def landDef : CardDef :=
+  { name := "Test Plains", types := #[.land], subtypes := #[.plains] }
+
+private def shockDef : CardDef :=
+  { name := "Test Shock", manaCost := ManaCost.ofGeneric 2, types := #[.instant] }
+
+private def g0 :=
+  quiet (addPermanent (addPermanent (addPermanent (addPermanent miniAfterDraw bear me me) hero me me)
+    landDef me me) landDef me me)
+
+private def bs := g0.battlefield.filter (·.name == bear.name)
+
+private def hs := g0.battlefield.filter (·.name == hero.name)
+
+private def ls := g0.battlefield.filter (·.name == "Test Plains")
+
+private def b := bs[0]!
+
+private def h := hs[0]!
+
+private def l1 := ls[0]!
+
+private def l2 := ls[1]!
+
+private def gLibSetup :=
+  let g := (g0.move b.id (.library me) none (libraryPosition := some .top)).1
+  let g := (g.move l1.id (.library me) none (libraryPosition := some .top)).1
+  let g := (g.move l2.id (.library me) none (libraryPosition := some .top)).1
+  quiet g
+
+-- 3. `exileUntilInstantOrSorceryLoop` with `castTheCard := true`
+private def gGrima0 :=
+  insertObject g0 shockDef me (.library me)
+
+private def gGrimaSetup :=
+  let g := (gGrima0.move l1.id (.library me) none (libraryPosition := some .top)).1
+  let g := (g.move l2.id (.library me) none (libraryPosition := some .top)).1
+  quiet g
+
+-- 6. `exileHandDrawPlayUntilNext` shares one cause across hand exiles, play permissions, and draws
+private def handSize := (gLibSetup.player me).hand.size
+
+private def lifelinkHero : CardDef :=
+  { hero with name := "Lifelink Hero", keywords := #[Keyword.lifelink] }
+
+private def gDmgSetup0 := addPermanent (addPermanent g0 lifelinkHero me me) bear opp opp
+
+private def lh := (gDmgSetup0.battlefield.filter (·.name == "Lifelink Hero"))[0]!
+
+private def gDmgSetup := quiet gDmgSetup0
+
+private def gNivRaw0 := gDmgSetup.applyAbilityEffect me nivMizzetGhostCounsel.triggeredAbilities[0]!.effect #[] (some lh.id) (lastKnownPower := some 2)
+
+private def gNivRaw := mustApply gNivRaw0 me .accept
+
+private def nivRawCauses :=
+  gNivRaw.events.filterMap (fun e =>
+    match e.change with
+    | .rules _ => e.cause?
+    | _ => none)
+
+private def gSkrelvRes :=
+  gDmgSetup.withResolvingContext (some lh.id) me (fun g =>
+    g.applyAbilityEffect me skrelvsHive.triggeredAbilities[0]!.effect #[] (some lh.id))
+
+private def skrelvResCauses :=
+  gSkrelvRes.events.filterMap (fun e =>
+    match e.change with
+    | .rules _ => e.cause?
+    | _ => none)
+
+private def isClassifiedNonOneShot (c : EventCause) : Bool :=
+  c.oneShotEffectId?.isNone &&
+    match c with
+    | .oneShotEffect none _ _ => false
+    | _ => true
+
 #guard
-  let landDef : CardDef :=
-    { name := "Test Plains", types := #[.land], subtypes := #[.plains] }
   let dfcHero : CardDef :=
     { hero with
       name := "Front Hero"
       otherFace := some { bear with name := "Back Bear" } }
-  let shockDef : CardDef :=
-    { name := "Test Shock", manaCost := ManaCost.ofGeneric 2, types := #[.instant] }
-  let g0 :=
-    quiet (addPermanent (addPermanent (addPermanent (addPermanent miniAfterDraw bear me me) hero me me)
-      landDef me me) landDef me me)
-  let bs := g0.battlefield.filter (·.name == bear.name)
-  let hs := g0.battlefield.filter (·.name == hero.name)
-  let ls := g0.battlefield.filter (·.name == "Test Plains")
-  let b := bs[0]!
-  let h := hs[0]!
-  let l1 := ls[0]!
-  let l2 := ls[1]!
-  let gLibSetup :=
-    let g := (g0.move b.id (.library me) none (libraryPosition := some .top)).1
-    let g := (g.move l1.id (.library me) none (libraryPosition := some .top)).1
-    let g := (g.move l2.id (.library me) none (libraryPosition := some .top)).1
-    quiet g
   -- 1. `.mayRevealToHand` (`anyOrder := true`) + `.orderLibraryBottom`
   let gMayRev0 :=
     gLibSetup.withResolvingContext (some h.id) me (fun g =>
@@ -1962,13 +2083,12 @@ across all constituent moves, transforms, and continuous-effect creations
       | .rules (.zone (.moved ..)) => e.cause?
       | .rules (.permanent (.transformed ..)) => e.cause?
       | _ => none)
-  -- 3. `exileUntilInstantOrSorceryLoop` with `castTheCard := true`
-  let gGrima0 :=
-    insertObject g0 shockDef me (.library me)
-  let gGrimaSetup :=
-    let g := (gGrima0.move l1.id (.library me) none (libraryPosition := some .top)).1
-    let g := (g.move l2.id (.library me) none (libraryPosition := some .top)).1
-    quiet g
+  mayRevCauses.size == 3 &&
+  mayRevCauses.all (· == mayRevCauses[0]!) &&
+  nickCauses.size == 4 &&
+  nickCauses.all (· == nickCauses[0]!)
+
+#guard
   let gGrimaPending :=
     gGrimaSetup.withResolvingContext (some h.id) me (fun g =>
       let (g, c) := g.allocDelayedCause (some me)
@@ -2014,8 +2134,6 @@ across all constituent moves, transforms, and continuous-effect creations
       | .rules (.zone (.moved ..)) => e.cause?
       | .rules (.continuousEffect (.created _ (.permission _ (.playFromExile ..) _))) => e.cause?
       | _ => none)
-  -- 6. `exileHandDrawPlayUntilNext` shares one cause across hand exiles, play permissions, and draws
-  let handSize := (gLibSetup.player me).hand.size
   let gHex :=
     gLibSetup.withResolvingContext (some h.id) me (fun g =>
       g.applyAbilityEffect me Effect.exileHandDrawPlayUntilNext #[] (some h.id))
@@ -2038,6 +2156,21 @@ across all constituent moves, transforms, and continuous-effect creations
       match e.change with
       | .rules (.zone (.moved ..)) => e.cause?
       | _ => none)
+  grimaCauses.size == 6 &&
+  grimaCauses.all (· == grimaCauses[0]!) &&
+  trigRevCauses.size == 3 &&
+  trigRevCauses.all (· == trigRevCauses[0]!) &&
+  exTopCauses.size == 4 &&
+  exTopCauses.all (· == exTopCauses[0]!) &&
+  handSize > 0 &&
+  hexCauses.size == handSize * 3 &&
+  hexCauses.all (· == hexCauses[0]!) &&
+  echoMoveCauses.size == 4 &&
+  echoMoveCauses[0]! != echoMoveCauses[1]! &&
+  echoMoveCauses[1]! == echoMoveCauses[2]! &&
+  echoMoveCauses[2]! == echoMoveCauses[3]!
+
+#guard
   -- 8. `millThenChooseForHand` shares one cause across the mill and deferred `.chooseCards` `.toHand`,
   --    and only offers cards actually milled from the library even when `n` exceeds `library.size`
   let gShortLib :=
@@ -2109,6 +2242,24 @@ across all constituent moves, transforms, and continuous-effect creations
       match e.change with
       | .rules (.zone (.moved ..)) => e.cause?
       | _ => none)
+  offeredIds.size == 1 &&
+  !offeredIds.contains preExistingGyLand &&
+  millChooseCauses.size == 3 &&
+  millChooseCauses.all (· == millChooseCauses[0]!) &&
+  rawDrawCauses.size == 2 &&
+  rawDrawCauses.all isClassifiedNonOneShot &&
+  gRawDraw.nextEffectId == gLibSetup.nextEffectId &&
+  rawMillCauses.size == 2 &&
+  rawMillCauses.all isClassifiedNonOneShot &&
+  gRawMill.nextEffectId == gLibSetup.nextEffectId &&
+  drawLoseCauses.size == 3 &&
+  drawLoseCauses.all (· == drawLoseCauses[0]!) &&
+  (match drawLoseCauses[0]! with | .oneShotEffect (some _) (some _) (some _) => true | _ => false) &&
+  !lastMarchOffered.isEmpty &&
+  lastMarchCauses.size >= 3 &&
+  lastMarchCauses.all (· == lastMarchCauses[0]!)
+
+#guard
   let gTwoDraw :=
     gLibSetup.withResolvingContext (some h.id) me (fun g =>
       g.applyAbilityEffect me Effect.twoPlayersDraw #[Target.player me, Target.player opp] (sourceId := some h.id))
@@ -2169,12 +2320,21 @@ across all constituent moves, transforms, and continuous-effect creations
       match e.change with
       | .rules (.zone (.moved ..)) => e.cause?
       | _ => none)
-  let lifelinkHero : CardDef :=
-    { hero with name := "Lifelink Hero", keywords := #[Keyword.lifelink] }
-  let gDmgSetup0 := addPermanent (addPermanent g0 lifelinkHero me me) bear opp opp
-  let lh := (gDmgSetup0.battlefield.filter (·.name == "Lifelink Hero"))[0]!
+  twoDrawCauses.size == 2 &&
+  twoDrawCauses[0]! == twoDrawCauses[1]! &&
+  millSubtypeCauses.size == 4 &&
+  millSubtypeCauses.all (· == millSubtypeCauses[0]!) &&
+  palantirCauses.size == 4 &&
+  palantirCauses.all (· == palantirCauses[0]!) &&
+  balinResCauses.size == handSize * 2 &&
+  (balinResCauses.extract 0 handSize).all (· == balinResCauses[0]!) &&
+  (balinResCauses.extract handSize (handSize * 2)).all (· == balinResCauses[handSize]!) &&
+  balinResCauses[0]! != balinResCauses[handSize]! &&
+  armorEmptyMoves.isEmpty &&
+  gArmorEmptyDone.drewFromEmpty me
+
+#guard
   let oppBear := (gDmgSetup0.battlefield.filter (fun o => o.name == bear.name && gDmgSetup0.controlledBy o opp))[0]!
-  let gDmgSetup := quiet gDmgSetup0
   let gDmgPermRaw := gDmgSetup.dealDamageFrom lh.name oppBear 1 (source := some lh)
   let dmgPermRawCauses :=
     gDmgPermRaw.events.filterMap (fun e =>
@@ -2215,13 +2375,25 @@ across all constituent moves, transforms, and continuous-effect creations
       match e.change with
       | .rules _ => e.cause?
       | _ => none)
-  let gNivRaw0 := gDmgSetup.applyAbilityEffect me nivMizzetGhostCounsel.triggeredAbilities[0]!.effect #[] (some lh.id) (lastKnownPower := some 2)
-  let gNivRaw := mustApply gNivRaw0 me .accept
-  let nivRawCauses :=
-    gNivRaw.events.filterMap (fun e =>
-      match e.change with
-      | .rules _ => e.cause?
-      | _ => none)
+  dmgPermRawCauses.size == 3 &&
+  dmgPermRawCauses.all isClassifiedNonOneShot &&
+  gDmgPermRaw.nextEffectId == gDmgSetup.nextEffectId &&
+  dmgPermResCauses.size == 3 &&
+  dmgPermResCauses.all (· == dmgPermResCauses[0]!) &&
+  (match dmgPermResCauses[0]! with | .oneShotEffect (some _) (some _) (some _) => true | _ => false) &&
+  dmgPlayerRawCauses.size == 3 &&
+  dmgPlayerRawCauses.all isClassifiedNonOneShot &&
+  gDmgPlayerRaw.nextEffectId == gDmgSetup.nextEffectId &&
+  dmgPlayerResCauses.size == 3 &&
+  dmgPlayerResCauses.all (· == dmgPlayerResCauses[0]!) &&
+  (match dmgPlayerResCauses[0]! with | .oneShotEffect (some _) (some _) (some _) => true | _ => false) &&
+  sweepResCauses.size >= 9 &&
+  sweepResCauses.all (· == sweepResCauses[0]!) &&
+  (match sweepResCauses[0]! with | .oneShotEffect (some _) (some _) (some _) => true | _ => false) &&
+  nivRawCauses.size == 3 &&
+  nivRawCauses[0]! == .costPayment .life me none
+
+#guard
   let gNivRes0 :=
     gDmgSetup.withResolvingContext (some lh.id) me (fun g =>
       g.applyAbilityEffect me nivMizzetGhostCounsel.triggeredAbilities[0]!.effect #[] (some lh.id) (lastKnownPower := some 2))
@@ -2260,14 +2432,26 @@ across all constituent moves, transforms, and continuous-effect creations
       match e.change with
       | .rules _ => e.cause?
       | _ => none)
-  let gSkrelvRes :=
-    gDmgSetup.withResolvingContext (some lh.id) me (fun g =>
-      g.applyAbilityEffect me skrelvsHive.triggeredAbilities[0]!.effect #[] (some lh.id))
-  let skrelvResCauses :=
-    gSkrelvRes.events.filterMap (fun e =>
-      match e.change with
-      | .rules _ => e.cause?
-      | _ => none)
+  isClassifiedNonOneShot nivRawCauses[1]! &&
+  isClassifiedNonOneShot nivRawCauses[2]! &&
+  gNivRaw.nextEffectId == gDmgSetup.nextEffectId &&
+  nivResCauses.size == 3 &&
+  nivResCauses[0]! == .costPayment .life me (some lh.id) &&
+  nivResCauses[1]! == nivResCauses[2]! &&
+  (match nivResCauses[1]! with | .oneShotEffect (some _) (some _) (some _) => true | _ => false) &&
+  nivLockedEvents.isEmpty &&
+  dreadRawCauses.size == 3 &&
+  dreadRawCauses.all isClassifiedNonOneShot &&
+  gDreadRaw.nextEffectId == gDmgSetup.nextEffectId &&
+  dreadResCauses.size == 3 &&
+  dreadResCauses.all (· == dreadResCauses[0]!) &&
+  (match dreadResCauses[0]! with | .oneShotEffect (some _) (some _) (some _) => true | _ => false) &&
+  skrelvRawCauses.size == 2 &&
+  skrelvRawCauses.all isClassifiedNonOneShot &&
+  gSkrelvRaw.nextEffectId == gDmgSetup.nextEffectId &&
+  skrelvResCauses.size == 2
+
+#guard
   let gDrainPlanRaw :=
     gDmgSetup.applyTriggeredAbility me (.onVillainYouControlEntersDrainAndPlan 2) (some lh.id)
   let drainPlanRawCauses :=
@@ -2283,100 +2467,18 @@ across all constituent moves, transforms, and continuous-effect creations
       match e.change with
       | .rules _ => e.cause?
       | _ => none)
-  let isClassifiedNonOneShot (c : EventCause) : Bool :=
-    c.oneShotEffectId?.isNone &&
-      match c with
-      | .oneShotEffect none _ _ => false
-      | _ => true
-  mayRevCauses.size == 3 &&
-    mayRevCauses.all (· == mayRevCauses[0]!) &&
-    nickCauses.size == 4 &&
-    nickCauses.all (· == nickCauses[0]!) &&
-    grimaCauses.size == 6 &&
-    grimaCauses.all (· == grimaCauses[0]!) &&
-    trigRevCauses.size == 3 &&
-    trigRevCauses.all (· == trigRevCauses[0]!) &&
-    exTopCauses.size == 4 &&
-    exTopCauses.all (· == exTopCauses[0]!) &&
-    handSize > 0 &&
-    hexCauses.size == handSize * 3 &&
-    hexCauses.all (· == hexCauses[0]!) &&
-    echoMoveCauses.size == 4 &&
-    echoMoveCauses[0]! != echoMoveCauses[1]! &&
-    echoMoveCauses[1]! == echoMoveCauses[2]! &&
-    echoMoveCauses[2]! == echoMoveCauses[3]! &&
-    offeredIds.size == 1 &&
-    !offeredIds.contains preExistingGyLand &&
-    millChooseCauses.size == 3 &&
-    millChooseCauses.all (· == millChooseCauses[0]!) &&
-    rawDrawCauses.size == 2 &&
-    rawDrawCauses.all isClassifiedNonOneShot &&
-    gRawDraw.nextEffectId == gLibSetup.nextEffectId &&
-    rawMillCauses.size == 2 &&
-    rawMillCauses.all isClassifiedNonOneShot &&
-    gRawMill.nextEffectId == gLibSetup.nextEffectId &&
-    drawLoseCauses.size == 3 &&
-    drawLoseCauses.all (· == drawLoseCauses[0]!) &&
-    (match drawLoseCauses[0]! with | .oneShotEffect (some _) (some _) (some _) => true | _ => false) &&
-    !lastMarchOffered.isEmpty &&
-    lastMarchCauses.size >= 3 &&
-    lastMarchCauses.all (· == lastMarchCauses[0]!) &&
-    twoDrawCauses.size == 2 &&
-    twoDrawCauses[0]! == twoDrawCauses[1]! &&
-    millSubtypeCauses.size == 4 &&
-    millSubtypeCauses.all (· == millSubtypeCauses[0]!) &&
-    palantirCauses.size == 4 &&
-    palantirCauses.all (· == palantirCauses[0]!) &&
-    balinResCauses.size == handSize * 2 &&
-    (balinResCauses.extract 0 handSize).all (· == balinResCauses[0]!) &&
-    (balinResCauses.extract handSize (handSize * 2)).all (· == balinResCauses[handSize]!) &&
-    balinResCauses[0]! != balinResCauses[handSize]! &&
-    armorEmptyMoves.isEmpty &&
-    gArmorEmptyDone.drewFromEmpty me &&
-    dmgPermRawCauses.size == 3 &&
-    dmgPermRawCauses.all isClassifiedNonOneShot &&
-    gDmgPermRaw.nextEffectId == gDmgSetup.nextEffectId &&
-    dmgPermResCauses.size == 3 &&
-    dmgPermResCauses.all (· == dmgPermResCauses[0]!) &&
-    (match dmgPermResCauses[0]! with | .oneShotEffect (some _) (some _) (some _) => true | _ => false) &&
-    dmgPlayerRawCauses.size == 3 &&
-    dmgPlayerRawCauses.all isClassifiedNonOneShot &&
-    gDmgPlayerRaw.nextEffectId == gDmgSetup.nextEffectId &&
-    dmgPlayerResCauses.size == 3 &&
-    dmgPlayerResCauses.all (· == dmgPlayerResCauses[0]!) &&
-    (match dmgPlayerResCauses[0]! with | .oneShotEffect (some _) (some _) (some _) => true | _ => false) &&
-    sweepResCauses.size >= 9 &&
-    sweepResCauses.all (· == sweepResCauses[0]!) &&
-    (match sweepResCauses[0]! with | .oneShotEffect (some _) (some _) (some _) => true | _ => false) &&
-    nivRawCauses.size == 3 &&
-    nivRawCauses[0]! == .costPayment .life me none &&
-    isClassifiedNonOneShot nivRawCauses[1]! &&
-    isClassifiedNonOneShot nivRawCauses[2]! &&
-    gNivRaw.nextEffectId == gDmgSetup.nextEffectId &&
-    nivResCauses.size == 3 &&
-    nivResCauses[0]! == .costPayment .life me (some lh.id) &&
-    nivResCauses[1]! == nivResCauses[2]! &&
-    (match nivResCauses[1]! with | .oneShotEffect (some _) (some _) (some _) => true | _ => false) &&
-    nivLockedEvents.isEmpty &&
-    dreadRawCauses.size == 3 &&
-    dreadRawCauses.all isClassifiedNonOneShot &&
-    gDreadRaw.nextEffectId == gDmgSetup.nextEffectId &&
-    dreadResCauses.size == 3 &&
-    dreadResCauses.all (· == dreadResCauses[0]!) &&
-    (match dreadResCauses[0]! with | .oneShotEffect (some _) (some _) (some _) => true | _ => false) &&
-    skrelvRawCauses.size == 2 &&
-    skrelvRawCauses.all isClassifiedNonOneShot &&
-    gSkrelvRaw.nextEffectId == gDmgSetup.nextEffectId &&
-    skrelvResCauses.size == 2 &&
-    skrelvResCauses.all (· == skrelvResCauses[0]!) &&
-    (match skrelvResCauses[0]! with | .oneShotEffect (some _) (some _) (some _) => true | _ => false) &&
-    drainPlanRawCauses.size == 3 &&
-    drainPlanRawCauses.all isClassifiedNonOneShot &&
-    gDrainPlanRaw.nextEffectId == gDmgSetup.nextEffectId &&
-    drainPlanResCauses.size == 3 &&
-    drainPlanResCauses[0]! == drainPlanResCauses[1]! &&
-    drainPlanResCauses[1]! != drainPlanResCauses[2]! &&
-    (match drainPlanResCauses[0]! with | .oneShotEffect (some _) (some _) (some _) => true | _ => false)
+  skrelvResCauses.all (· == skrelvResCauses[0]!) &&
+  (match skrelvResCauses[0]! with | .oneShotEffect (some _) (some _) (some _) => true | _ => false) &&
+  drainPlanRawCauses.size == 3 &&
+  drainPlanRawCauses.all isClassifiedNonOneShot &&
+  gDrainPlanRaw.nextEffectId == gDmgSetup.nextEffectId &&
+  drainPlanResCauses.size == 3 &&
+  drainPlanResCauses[0]! == drainPlanResCauses[1]! &&
+  drainPlanResCauses[1]! != drainPlanResCauses[2]! &&
+  (match drainPlanResCauses[0]! with | .oneShotEffect (some _) (some _) (some _) => true | _ => false)
+
+end Part0G43
+
 
 /- `EffectId` `⟨0⟩` is a valid effect identifier (`Game.nextEffectId` starts at
 `0`), while `Option EffectId := none` on `EventCause.oneShotEffect` allocates a
@@ -2564,11 +2666,18 @@ triggers once, while sequential batches fire them once per batch. -/
    without suppressing counter-put triggers (`youPutCountersOnGoblinOrcArmy`,
    `youPutLoyaltyCounters`, `youPutPlusOneOnOtherHeroYouControl`) on entering permanents
    (CR 122.6). -/
+namespace Part0G49
+
+private def isYouPutPlusOne (wt : WaitingTrigger) : Bool :=
+  match wt.pattern with
+  | .putCounters (some .you) (some .plusOnePlusOne) _ => true
+  | _ => false
+
+private def entersHero : CardDef :=
+  { (creature "Enters Hero" ManaCost.empty #[.hero, .goblin] 1 1) with
+    staticAbilities := #[.entersWithPlusOneCounters 2] }
+
 #guard
-  let isYouPutPlusOne (wt : WaitingTrigger) : Bool :=
-    match wt.pattern with
-    | .putCounters (some .you) (some .plusOnePlusOne) _ => true
-    | _ => false
   -- 1. discardEntireHand batching and per-player discard
   let discardWatcher : CardDef :=
     { name := "Discard Watcher"
@@ -2596,9 +2705,6 @@ triggers once, while sequential batches fire them once per batch. -/
   let wallWatcher : CardDef :=
     { (creature "Wall Watcher" ManaCost.empty #[.hero] 1 4) with
       triggeredAbilities := #[TriggeredAbility.resourcePlusOneOnHeroesCreateWall] }
-  let entersHero : CardDef :=
-    { (creature "Enters Hero" ManaCost.empty #[.hero, .goblin] 1 1) with
-      staticAbilities := #[.entersWithPlusOneCounters 2] }
   let docSamsonDef : CardDef :=
     { (creature "Doc Samson Test" ManaCost.empty #[.hero] 3 3) with
       staticAbilities := #[.extraCounterOnPermanents] }
@@ -2627,6 +2733,17 @@ triggers once, while sequential batches fire them once per batch. -/
   let gExp1 := gExp0.applyAbilityEffect me { body := .player (.explore .this) } #[] (some explorer.id)
   let explorerAfter := gExp1.object! explorer.id
   let expTrigs := gExp1.waitingTriggers.filter isYouPutPlusOne
+  discEvents1.size >= 2 &&
+  discEvents1.all (·.batch == discEvents1[0]!.batch) &&
+  discTrig1.size == 1 &&
+  discTrigBoth.size == 2 &&
+  gPlusArt.waitingTriggers.isEmpty &&
+  plusTrigs1.size == 3 &&
+  plusTrigs2.size == 4 &&
+  explorerAfter.status.plusOnePlusOne == 2 &&
+  expTrigs.size == 1
+
+#guard
   -- 3. Karn suppresses tokenYouControlEnters but not counter-put triggers on entering permanents,
   --    and youPutCountersOnGoblinOrcArmy only triggers on a Goblin/Orc/Army you control
   let karnDef : CardDef :=
@@ -2665,19 +2782,13 @@ triggers once, while sequential batches fire them once per batch. -/
   let (gKarn1, _) := gKarnOppGob.putOntoBattlefield ehKarnHandId me
   let (gKarn2, _) := gKarn1.putOntoBattlefield awHandId me
   let (gKarn3, _) := gKarn2.createToken me bear
-  discEvents1.size >= 2 &&
-    discEvents1.all (·.batch == discEvents1[0]!.batch) &&
-    discTrig1.size == 1 &&
-    discTrigBoth.size == 2 &&
-    gPlusArt.waitingTriggers.isEmpty &&
-    plusTrigs1.size == 3 &&
-    plusTrigs2.size == 4 &&
-    explorerAfter.status.plusOnePlusOne == 2 &&
-    expTrigs.size == 1 &&
-    (gKarnOppGob.waitingTriggers.filter (·.pattern == .youPutCountersOnGoblinOrcArmy)).isEmpty &&
-    (gKarn3.waitingTriggers.filter (·.pattern == .tokenYouControlEnters)).isEmpty &&
-    (gKarn3.waitingTriggers.filter (·.pattern == .youPutCountersOnGoblinOrcArmy)).size == 1 &&
-    (gKarn3.waitingTriggers.filter (·.pattern == .youPutLoyaltyCounters)).size == 1 &&
-    (gKarn3.waitingTriggers.filter isYouPutPlusOne).size == 1
+  (gKarnOppGob.waitingTriggers.filter (·.pattern == .youPutCountersOnGoblinOrcArmy)).isEmpty &&
+  (gKarn3.waitingTriggers.filter (·.pattern == .tokenYouControlEnters)).isEmpty &&
+  (gKarn3.waitingTriggers.filter (·.pattern == .youPutCountersOnGoblinOrcArmy)).size == 1 &&
+  (gKarn3.waitingTriggers.filter (·.pattern == .youPutLoyaltyCounters)).size == 1 &&
+  (gKarn3.waitingTriggers.filter isYouPutPlusOne).size == 1
+
+end Part0G49
+
 
 end Mtg.Engine.EventTests

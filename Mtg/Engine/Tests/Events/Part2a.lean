@@ -15,39 +15,92 @@ second combat-damage step `TurnEvent`s (CR 510.4 / 702.7b / 500.9), Path of
 Ancestry scry via `ManaUnit.source`, `matchTriggers` cast / target / Ward
 triggers (CR 702.85a / 702.21a / 109.2), and `entersTappedUnlessPayLife` in the
 unified CR 614.12 / 616.1 ETB replacement pipeline. -/
+namespace Part2aG1
+
+-- 1. CR 734.1 proposal reversal: zero phantom events/triggers, intact `followMoved`,
+--    top-of-library exemption, `.crew` / `.zemoBoastExile` retraction, Chandra refund,
+--    and CR 734.1 library-visibility irreversibility guard.
+private def tapWatcherDef : CardDef := {
+  name := "Phase12 Tap Watcher"
+  types := #[.enchantment]
+  triggeredAbilities := #[
+    TriggeredAbility.ofPattern .creaturesYouControlBecomeTapped (Instruction.drawFixed 1) (grouping := .oncePerBatch),
+    TriggeredAbility.ofPattern .youCastNoncreature (Instruction.drawFixed 1)]
+}
+
+private def manaDorkDef : CardDef := {
+  name := "Phase12 Mana Dork"
+  types := #[.creature]
+  subtypes := #[.elf]
+  power := some (.fixed 1)
+  toughness := some (.fixed 1)
+  activatedAbilities := #[ActivatedAbility.manaAbility (.sequence #[(.colored .green, .const 1)])]
+}
+
+private def twoGenericSorcery : CardDef := {
+  name := "Phase12 Two-Mana Divination"
+  manaCost := ManaCost.ofGeneric 2
+  types := #[.sorcery]
+  spellAbility := some { effect := { body := Instruction.drawFixed 1 } }
+}
+
+private def gPropBase0 :=
+  let g := addPermanent (addPermanent miniAfterDraw tapWatcherDef me me) manaDorkDef me me
+  insertObject g twoGenericSorcery me (.hand me)
+
+private def spellHandId :=
+  ((gPropBase0.player me).hand.filter (fun id => (gPropBase0.object! id).name == "Phase12 Two-Mana Divination"))[0]!
+
+private def preEvCount := gPropBase0.events.size
+
+private def gProposed := mustApply gPropBase0 me (.cast spellHandId)
+
+-- Top-of-library cast (Elven Chorus) reverses cleanly (`toZone == .stack` is exempted by CR 734.1)
+private def chorusDef : CardDef := {
+  name := "Phase12 Chorus"
+  types := #[.enchantment]
+  staticAbilities := #[.mayCastCreaturesFromTop]
+}
+
+private def costlyElfDef : CardDef := {
+  name := "Phase12 Costly Elf"
+  manaCost := ManaCost.ofGeneric 3
+  types := #[.creature]
+  subtypes := #[.elf]
+  power := some (.fixed 2)
+  toughness := some (.fixed 2)
+}
+
+private def gTop0 :=
+  let g := addPermanent miniAfterDraw chorusDef me me
+  insertObject g costlyElfDef me (.library me)
+
+private def topCardId := (gTop0.player me).library.back!
+
+private def gTopProp := mustApply gTop0 me (.cast topCardId)
+
+-- 4. Second combat-damage step `TurnEvent`s (CR 510.4 / 702.7b / 500.9) and derived helpers
+private def fsAttackerDef : CardDef :=
+  { (creature "Phase12 First Striker" ManaCost.empty #[.knight] 2 2) with
+    keywords := #[Keyword.firstStrike] }
+
+private def gCbt0 :=
+  let g := addPermanent (addPermanent miniAfterDraw fsAttackerDef me me) bear me me
+  let fk := (g.battlefield.filter (·.name == "Phase12 First Striker"))[0]!
+  let br := (g.battlefield.filter (·.name == bear.name))[0]!
+  let g := g.beginStep .beginningOfCombat
+  let g := mustApply (mustApply g me .pass) opp .pass
+  let g := mustApply g me (.declareAttackers #[fk.id, br.id] none #[] #[])
+  let g := mustApply (mustApply g me .pass) opp .pass
+  let g := mustApply g opp (.declareBlockers #[])
+  g
+
+private def fkId := (gCbt0.battlefield.filter (·.name == "Phase12 First Striker"))[0]!.id
+
+private def gAfterFs := mustApply (mustApply gCbt0 me .pass) opp .pass
+
 #guard
-  -- 1. CR 734.1 proposal reversal: zero phantom events/triggers, intact `followMoved`,
-  --    top-of-library exemption, `.crew` / `.zemoBoastExile` retraction, Chandra refund,
-  --    and CR 734.1 library-visibility irreversibility guard.
-  let tapWatcherDef : CardDef := {
-    name := "Phase12 Tap Watcher"
-    types := #[.enchantment]
-    triggeredAbilities := #[
-      TriggeredAbility.ofPattern .creaturesYouControlBecomeTapped (Instruction.drawFixed 1) (grouping := .oncePerBatch),
-      TriggeredAbility.ofPattern .youCastNoncreature (Instruction.drawFixed 1)]
-  }
-  let manaDorkDef : CardDef := {
-    name := "Phase12 Mana Dork"
-    types := #[.creature]
-    subtypes := #[.elf]
-    power := some (.fixed 1)
-    toughness := some (.fixed 1)
-    activatedAbilities := #[ActivatedAbility.manaAbility (.sequence #[(.colored .green, .const 1)])]
-  }
-  let twoGenericSorcery : CardDef := {
-    name := "Phase12 Two-Mana Divination"
-    manaCost := ManaCost.ofGeneric 2
-    types := #[.sorcery]
-    spellAbility := some { effect := { body := Instruction.drawFixed 1 } }
-  }
-  let gPropBase0 :=
-    let g := addPermanent (addPermanent miniAfterDraw tapWatcherDef me me) manaDorkDef me me
-    insertObject g twoGenericSorcery me (.hand me)
-  let spellHandId :=
-    ((gPropBase0.player me).hand.filter (fun id => (gPropBase0.object! id).name == "Phase12 Two-Mana Divination"))[0]!
   let dorkId := (gPropBase0.battlefield.filter (·.name == "Phase12 Mana Dork"))[0]!.id
-  let preEvCount := gPropBase0.events.size
-  let gProposed := mustApply gPropBase0 me (.cast spellHandId)
   let midReplayOk := Game.replayEvents gProposed.events == gProposed
   let gTappedDuring := mustApply gProposed me (.tapForMana dorkId (.colored .green))
   let gRev := mustApply gTappedDuring me .pay
@@ -72,25 +125,9 @@ unified CR 614.12 / 616.1 ETB replacement pipeline. -/
     gRev.nextObjectId == gPropBase0.nextObjectId &&
     gRev.nextBatchId == gPropBase0.nextBatchId &&
     Game.replayEvents gRev.events == gRev
-  -- Top-of-library cast (Elven Chorus) reverses cleanly (`toZone == .stack` is exempted by CR 734.1)
-  let chorusDef : CardDef := {
-    name := "Phase12 Chorus"
-    types := #[.enchantment]
-    staticAbilities := #[.mayCastCreaturesFromTop]
-  }
-  let costlyElfDef : CardDef := {
-    name := "Phase12 Costly Elf"
-    manaCost := ManaCost.ofGeneric 3
-    types := #[.creature]
-    subtypes := #[.elf]
-    power := some (.fixed 2)
-    toughness := some (.fixed 2)
-  }
-  let gTop0 :=
-    let g := addPermanent miniAfterDraw chorusDef me me
-    insertObject g costlyElfDef me (.library me)
-  let topCardId := (gTop0.player me).library.back!
-  let gTopProp := mustApply gTop0 me (.cast topCardId)
+  spellRevOk
+
+#guard
   let gTopRev := mustApply gTopProp me .pay
   let topRevOk :=
     gTopProp.castingFromTop &&
@@ -120,6 +157,10 @@ unified CR 614.12 / 616.1 ETB replacement pipeline. -/
     gCrewDec.proposedSpell.isNone &&
     gCrewDec.nextObjectId == gCrew0.nextObjectId &&
     Game.replayEvents gCrewDec.events == gCrewDec
+  topRevOk &&
+  crewRevOk
+
+#guard
   let zemoDef : CardDef := {
     name := "Phase12 Zemo"
     types := #[.creature]
@@ -176,6 +217,10 @@ unified CR 614.12 / 616.1 ETB replacement pipeline. -/
     (gChandraRev.object! boltExId).zone == .exile &&
     gChandraRev.followMoved boltExId == boltExId &&
     Game.replayEvents gChandraRev.events == gChandraRev
+  zemoRevOk &&
+  chandraRevOk
+
+#guard
   -- CR 734.1–734.2 library-event preservation: reversing an illegal cast still
   -- reverses the spell and restores priority, undoing hand reveals while
   -- keeping mill, library shuffle, and library-card reveal events.
@@ -272,6 +317,9 @@ unified CR 614.12 / 616.1 ETB replacement pipeline. -/
     hasRevealOf gLibRevealRev libCardId &&
     Game.replayEvents gLibRevealRev.events == gLibRevealRev &&
     chronoRevealOk
+  libGuardOk
+
+#guard
   -- Failed may-cast (split second on stack) clears caller `proposalCheckpoint`,
   -- and a subsequent `castAsPartOfResolution` takes its own fresh checkpoint
   -- rather than truncating back across events recorded in between.
@@ -323,9 +371,6 @@ unified CR 614.12 / 616.1 ETB replacement pipeline. -/
     (gMayCastCkpt.2.1.player me).life == (25 : Int) &&
     ((gMayCastCkpt.2.1.player me).hand.contains gMayCastCkpt.2.2) &&
     Game.replayEvents gMayCastCkpt.2.1.events == gMayCastCkpt.2.1
-  let reversalAllOk :=
-    spellRevOk && topRevOk && crewRevOk && zemoRevOk && chandraRevOk && libGuardOk && mayCastCkptOk
-
   -- 2. Full-game `Game.replayEvents g.events == g` from `({} : Game)` and empty `withBatch` non-bump
   let gFull := Agent.play drawnHands 400
   let gNoopBatch := miniAfterDraw.withBatch none id
@@ -334,7 +379,10 @@ unified CR 614.12 / 616.1 ETB replacement pipeline. -/
     Game.replayEvents gFull.events == gFull &&
     gNoopBatch.nextBatchId == miniAfterDraw.nextBatchId &&
     Game.replayEvents gNoopBatch.events == gNoopBatch
+  mayCastCkptOk &&
+  replayAllOk
 
+#guard
   -- 3. `.exchangeControl` single-batch / single-cause & CR 701.12a–b guards
   let gExBase := quiet (addPermanent (addPermanent miniAfterDraw bear me me) hero opp opp)
   let exBear := (gExBase.battlefield.filter (·.name == bear.name))[0]!
@@ -401,22 +449,9 @@ unified CR 614.12 / 616.1 ETB replacement pipeline. -/
     hasNoCtrlChange gExSame &&
     hasNoCtrlChange gExLost &&
     hasNoCtrlChange gExMissing
+  exchangeAllOk
 
-  -- 4. Second combat-damage step `TurnEvent`s (CR 510.4 / 702.7b / 500.9) and derived helpers
-  let fsAttackerDef : CardDef :=
-    { (creature "Phase12 First Striker" ManaCost.empty #[.knight] 2 2) with
-      keywords := #[Keyword.firstStrike] }
-  let gCbt0 :=
-    let g := addPermanent (addPermanent miniAfterDraw fsAttackerDef me me) bear me me
-    let fk := (g.battlefield.filter (·.name == "Phase12 First Striker"))[0]!
-    let br := (g.battlefield.filter (·.name == bear.name))[0]!
-    let g := g.beginStep .beginningOfCombat
-    let g := mustApply (mustApply g me .pass) opp .pass
-    let g := mustApply g me (.declareAttackers #[fk.id, br.id] none #[] #[])
-    let g := mustApply (mustApply g me .pass) opp .pass
-    let g := mustApply g opp (.declareBlockers #[])
-    g
-  let fkId := (gCbt0.battlefield.filter (·.name == "Phase12 First Striker"))[0]!.id
+#guard
   -- Also check replacement pause mid-first-strike keeps derived flags `false`
   let gCbtPause0 :=
     let g := addPermanent (addPermanent (addPermanent miniAfterDraw fsAttackerDef me me) bear me me) hero opp opp
@@ -444,7 +479,6 @@ unified CR 614.12 / 616.1 ETB replacement pipeline. -/
     !gCbt0.firstStrikeDamageDone &&
     !gCbt0.pendingRegularCombatDamage &&
     gCbt0.firstStrikeAssignedThisCombat.isEmpty
-  let gAfterFs := mustApply (mustApply gCbt0 me .pass) opp .pass
   let afterFsOk :=
     gAfterFs.step == .combatDamage &&
     gAfterFs.firstStrikeDamageDone &&
@@ -455,6 +489,11 @@ unified CR 614.12 / 616.1 ETB replacement pipeline. -/
       match e.change with
       | .rules (.turn (.extraStepAdded .combatDamage .afterCurrent)) => true
       | _ => false)
+  pauseFlagsOk &&
+  preFsOk &&
+  afterFsOk
+
+#guard
   let preSecondStepIdx := gAfterFs.events.size
   let gAfterReg := mustApply (mustApply gAfterFs me .pass) opp .pass
   let regStepSlice := gAfterReg.events.extract preSecondStepIdx gAfterReg.events.size
@@ -467,8 +506,9 @@ unified CR 614.12 / 616.1 ETB replacement pipeline. -/
     regStepSlice.any (fun e => match e.change with | .rules (.turn (.stepEnded .combatDamage)) => true | _ => false) &&
     regStepSlice.any (fun e => match e.change with | .rules (.turn (.stepBegan .combatDamage _)) => true | _ => false) &&
     Game.replayEvents gAfterReg.events == gAfterReg
-  let combatStepAllOk := pauseFlagsOk && preFsOk && afterFsOk && afterRegOk
+  afterRegOk
 
+#guard
   -- 5. Path of Ancestry scry via `ManaUnit.source` (tapped during proposal, floated before proposal,
   --    and LKI when Path of Ancestry left the battlefield before `becomeCast`)
   let poaDef : CardDef := {
@@ -599,7 +639,9 @@ unified CR 614.12 / 616.1 ETB replacement pipeline. -/
     Game.replayEvents gPoaCopyMiss.events == gPoaCopyMiss &&
     Game.replayEvents gPoaPhased.events == gPoaPhased &&
     Game.replayEvents gPoaPhasedCopyMiss.events == gPoaPhasedCopyMiss
+  ancestryAllOk
 
+#guard
   -- 6. `matchTriggers`: `.onCastCascade` + CR 109.2 battlefield-doubler guard,
   --    Photon Blast Barrage `.copySourceSpellXTimes`, `.youTargetSomething` on targeted
   --    `.abilityActivated`, and Ward triggers on `WaitingTrigger` / `g.stack`.
@@ -793,7 +835,9 @@ unified CR 614.12 / 616.1 ETB replacement pipeline. -/
     wardCounterCauseOk &&
     wardUncPrompted &&
     wardUncSurvived
+  triggersAllOk
 
+#guard
   -- 7. `CardDef.entersTappedUnlessPayLife` (The Black Gate) through CR 614.12 / 616.1
   let blackGateDef : CardDef := {
     name := "Phase12 Black Gate"
@@ -848,13 +892,9 @@ unified CR 614.12 / 616.1 ETB replacement pipeline. -/
     gBgLocked.pending == .none && bgLockedPerm.status.tapped &&
     Game.replayEvents gBgPaid.events == gBgPaid &&
     Game.replayEvents gBgDeclined.events == gBgDeclined
+  blackGateAllOk
 
-  reversalAllOk &&
-    replayAllOk &&
-    exchangeAllOk &&
-    combatStepAllOk &&
-    ancestryAllOk &&
-    triggersAllOk &&
-    blackGateAllOk
+end Part2aG1
+
 
 end Mtg.Engine.EventTests

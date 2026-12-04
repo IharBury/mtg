@@ -421,27 +421,6 @@ private def substXTransform (xVal : ValueExpr) : AstTransform := {
 def substValueX (xVal : ValueExpr) (v : ValueExpr) : ValueExpr :=
   (substXTransform xVal).expr.mapValueExpr v
 
-/-- Replace `ValueExpr.chosenX` with `xVal` inside an `ObjectExpr`. -/
-def substObjExprX (xVal : ValueExpr) (o : ObjectExpr) : ObjectExpr :=
-  (substXTransform xVal).expr.mapObjectExpr o
-
-/-- Replace `ValueExpr.chosenX` with `xVal` inside an `ObjectPred`. -/
-def substObjPredX (xVal : ValueExpr) (p : ObjectPred) : ObjectPred :=
-  (substXTransform xVal).expr.mapObjectPred p
-
-def substPlayerExprX (xVal : ValueExpr) (p : PlayerExpr) : PlayerExpr :=
-  (substXTransform xVal).expr.mapPlayerExpr p
-
-def substPlayerFilterX (xVal : ValueExpr) (pf : PlayerFilter) : PlayerFilter :=
-  (substXTransform xVal).expr.mapPlayerFilter pf
-
-def substPlayerPredX (xVal : ValueExpr) (p : PlayerPred) : PlayerPred :=
-  (substXTransform xVal).expr.mapPlayerPred p
-
-/-- Replace `ValueExpr.chosenX` with `xVal` inside a `TargetDomain`. -/
-def substTargetDomainX (xVal : ValueExpr) (d : TargetDomain) : TargetDomain :=
-  (substXTransform xVal).mapTargetDomain d
-
 /-- Substitute `ValueExpr.chosenX` inside target slots (both `TargetDomain` predicates
 like `mana value X or less` and `xBound?` on `.exactX`/`.upToX` counts). -/
 def substSlotsX (xVal : ValueExpr) (slots : Array TargetSlot) : Array TargetSlot :=
@@ -455,10 +434,6 @@ def substSlotsX (xVal : ValueExpr) (slots : Array TargetSlot) : Array TargetSlot
 /-- Replace `ValueExpr.chosenX` with `xVal` inside a `ContinuousModification`. -/
 def substXContinuousMod (xVal : ValueExpr) (cm : ContinuousModification) : ContinuousModification :=
   (substXTransform xVal).mapContinuousModification cm
-
-/-- Replace `ValueExpr.chosenX` with `xVal` inside a `Condition`. -/
-def substCondX (xVal : ValueExpr) (c : Condition) : Condition :=
-  (substXTransform xVal).expr.mapCondition c
 
 /-- Replace `ValueExpr.chosenX` with `xVal` across an entire `Instruction` tree
 (used when binding trailing `", where X is <ValueExpr>"` clauses). -/

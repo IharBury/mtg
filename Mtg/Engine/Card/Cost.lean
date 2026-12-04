@@ -390,10 +390,6 @@ def sacrificeArtifactOrCreature : CostSpec :=
   ofItem (.sacrifice (.exact 1) (.filter (.any #[.hasType .artifact, .hasType .creature])))
 def sacrificeAnotherCreatureOrArtifactSpec : CostSpec :=
   ofItem (.sacrifice (.exact 1) (.filter (.all #[.otherThan .this, .any #[.hasType .creature, .hasType .artifact]])))
-def sacrificeAnotherCreatureOrPlaneswalker : CostSpec :=
-  ofItem (.sacrifice (.exact 1) (.filter (.all #[.otherThan .this, .any #[.hasType .creature, .hasType .planeswalker]])))
-def sacrificeArtifactOrLand : CostSpec :=
-  ofItem (.sacrifice (.exact 1) (.filter (.any #[.hasType .artifact, .hasType .land])))
 def sacrificeEquipmentAttached : CostSpec :=
   ofItem (.sacrifice (.exact 1) (.filter (.all #[.hasSubtype (.literal .equipment), .attachedTo .this])))
 def sacrificeArtifactOrDiscardNonland : CostSpec :=
@@ -404,8 +400,6 @@ def tapUntappedCreature : CostSpec :=
   ofItem (.tapObjects (.exact 1) (.all #[.hasType .creature, .tapped false, .controlledBy .you]))
 def tapTwoUntappedArtifacts : CostSpec :=
   ofItem (.tapObjects (.exact 2) (.all #[.hasType .artifact, .tapped false, .controlledBy .you]))
-def exileAnotherCreatureCardFromGraveyard : CostSpec :=
-  ofItem (.exile (.exact 1) .yourGraveyard (.filter (.all #[.otherThan .this, .hasType .creature, .isKind .card])))
 
 /-- Crew `n` cost: tap any number of other untapped creatures you control with
 total power `n` or more (CR 702.122a). -/

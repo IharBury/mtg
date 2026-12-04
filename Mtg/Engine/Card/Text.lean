@@ -61,14 +61,6 @@ battlefield tapped, then shuffle” clause. -/
 def searchBasicLandTappedPhrase (whose : String) : String :=
   s!"search {whose} library for a basic land card, put it onto the battlefield tapped, then shuffle"
 
-/-- Oracle sentence for leaving the unpicked cards after a library dig. -/
-def restOnBottomRandomPhrase : String :=
-  "Put the rest on the bottom of your library in a random order"
-
-/-- Oracle sentence granting play of a card exiled by the current effect. -/
-def playThatCardUntilNextTurnPhrase : String :=
-  "Until the end of your next turn, you may play that card"
-
 /-- Signed power/toughness bonus for Oracle-style reminders (`+1` vs `-1`). -/
 def signedStat (n : Int) : String :=
   if n < 0 then toString n else s!"+{n}"
