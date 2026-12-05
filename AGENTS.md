@@ -27,12 +27,12 @@ Write documentation so routine code edits do not force mechanical doc updates. T
 
 ## Acyclic Lean modules (no `@[extern]` / `@[export]` forward hooks)
 
-Do not use `@[extern]` or `@[export]` attributes in `Mtg/` to work around circular module dependencies or forward-reference declarations defined in downstream modules.
+Do not use `@[extern]`, `@[export]`, `attribute [extern]`, or `attribute [export]` attributes in `Mtg/` to work around circular module dependencies or forward-reference declarations defined in downstream modules.
 
 - **Why**: Lake builds precompiled libraries (`precompileModules = true`) as per-module native shared libraries. On Windows (PE/COFF DLLs), every symbol referenced by a module DLL must be resolved when that DLL is linked; forward `@[extern]` symbols exported only by a downstream module cause unresolved external symbol linker errors, even when ELF/Mach-O builds tolerate lazy symbol lookup.
 - **What to do instead**:
   1. **Split or reorder modules statically** so lower modules only import what they need (for example, `Mtg/Engine/Game/ActivationCosts/Reservations.lean` and `Mtg/Engine/Game/ManaAbilities/PlainTap.lean`, or `Mtg/Engine/Game/Leaving/Permanent.lean` below `Entering.lean` with `Leaving/Redirect.lean` and `StateBasedActions.lean` above `ProposalResume.lean`).
-  2. **Tie cross-module recursion purely in Lean** by parameterizing lower-module helpers with an explicit callback record or function type (`*With` variants) and closing the knot in a downstream `mutual` block alongside hook-free wrappers (for example, `MovementHooks` in `Mtg/Engine/Game/Expiry/Core.lean` / `Mtg/Engine/Game/Movement.lean`, and `TrampolineDrain` in `Mtg/Engine/Game/TriggerMatch/Batch.lean` / `Mtg/Engine/Game/Trampoline.lean`).
+  2. **Tie cross-module recursion purely in Lean** by parameterizing lower-module helpers with an explicit callback record or function type (`*With` variants), closing the recursive knot inside a downstream `mutual` block, and defining the hook record/callback and hook-free wrappers after the block's `end` (for example, `MovementHooks` in `Mtg/Engine/Game/Expiry/Core.lean` / `Mtg/Engine/Game/Movement.lean`, and `TrampolineDrain` in `Mtg/Engine/Game/TriggerMatch/Batch.lean` / `Mtg/Engine/Game/Trampoline.lean`).
   3. **Yield via explicit trampoline frames** (`TaskFrame` / `WorkStep` / `PostStep`) instead of making synchronous downward-to-upward calls (for example, chaining `.sbaFixpoint` from `Interpreter/DamageLife.lean` instead of calling `StateBasedActions.checkSBA` directly).
-- **Enforcement**: `scripts/ci-lake-build.sh` rejects any `@[extern]` or `@[export]` attribute under `Mtg/` before invoking `lake build`.
+- **Enforcement**: `scripts/ci-lake-build.sh` rejects any `extern` or `export` attribute (both `@[...]` and `attribute [...]`, including same-line and multi-line forms) under `Mtg/` before invoking `lake build`.
 

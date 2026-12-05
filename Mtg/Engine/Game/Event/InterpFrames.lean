@@ -164,6 +164,7 @@ inductive PostStep where
   | finishInspectLibraryRest (p : PlayerId) (restSpec : RestPlacement)
       (rest : Array ObjectId) (cause : EventCause)
   | fightCreatures (srcId destId : ObjectId) (cause : Option EventCause := none)
+  | turnPermanentsFaceUp (actor : PlayerId) (remainingIds : Array ObjectId) (cause : EventCause)
 deriving Inhabited, BEq
 
 /-- Stage of `StateBasedActions.finishSbaSweep` across `Pending.chooseReplacement` pauses. -/

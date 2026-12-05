@@ -294,6 +294,8 @@ partial def stepPostStepWith (g : Game) (drain : TrampolineDrain) (step : PostSt
     g.runInGameAfterRandomWith drain after (guardDeparted := true)
   | .finishEndCombatPhase rem actor cause sbaDone =>
     g.endCombatPhaseContinue rem actor cause sbaDone
+  | .turnPermanentsFaceUp actor remainingIds cause =>
+    g.turnPermanentsFaceUp actor remainingIds cause
   | .grantAdventureExilePermission controller cardId cause =>
     match g.followMovedToZone? cardId (· == .exile) with
     | some o =>

@@ -1634,4 +1634,140 @@ end Part28dG6
 
 end Phase22Regressions
 
+/-! ### Acyclic Refactor Regressions: CR 725.2c/d Scoped SBA Yielding & Multi-Object `.turnFaceUp` Pauses -/
+section AcyclicRefactorRegressions
+
+namespace Part28dG7
+
+private def p0 : PlayerId := ⟨0⟩
+private def p1 : PlayerId := ⟨1⟩
+private def g0 := emptyHand miniAfterDraw p0
+private def bearA : CardDef := creature "Acyclic Bear A" (ManaCost.ofGeneric 2) #[.bear] 2 2
+private def bearB : CardDef := creature "Acyclic Bear B" (ManaCost.ofGeneric 2) #[.bear] 2 2
+private def leyDef : CardDef := { name := "Acyclic Repl", types := #[.enchantment] }
+
+#guard
+  -- 1. CR 725.2c/d: `resumeInterpreter` and `runSpellModesAndEmpower` yield whenever
+  --    `endCombatPhaseContinue` queues `.sbaFixpoint` anywhere above `taskInsertBase`
+  --    (even when earlier work sits on top of `g.tasks`), keeping later instructions
+  --    and later spell modes below both `.sbaFixpoint` and `finishEndCombatPhase (sbaDone := true)`
+  --    so 725.2c still sees attacking creatures and `.untilEndOfCombat` effects.
+  let gC0 := readyControlledForTurn (addPermanent g0 bearA p0 p0) p0
+  let doomedId := (gC0.permanentsOf p0).find? (·.name == bearA.name) |>.get!.id
+  let gC2 := mustApply (gC0.beginStep .declareAttackers) p0 (.declareAttackers #[doomedId] (some p1))
+  -- Apply an `.untilEndOfCombat` -0/-2 debuff without an intervening SBA check.
+  let gCReady := gC2.createEffect
+    (.layered (.objects #[doomedId]) (.ptModify 0 (-2)) .untilEndOfCombat)
+  let lifeBefore := (gCReady.player p0).life
+  -- (a) Multi-instruction `.seq` with earlier queued work sitting at `g.tasks.back?`:
+  let (gSeqYielded, _) := gCReady.withFreshTaskScope fun g =>
+    let g := g.chainWork (.logMessage "PRE_END_COMBAT")
+    (g.runInstruction { controller := p0 }
+      (.seq #[.turn (.endPhase .combat), .life (.gain .you (.const 5))]), ())
+  let gSeqDone := gSeqYielded.runUntilIdleOrPrompt 0
+  let seqStepIdx? := gSeqDone.events.findIdx? fun e =>
+    match e.change with
+    | .rules (.turn (.stepBegan .postcombatMain _)) => true
+    | _ => false
+  let seqLifeIdx? := gSeqDone.events.findIdx? fun e =>
+    match e.change with
+    | .rules (.life (.gained q 5)) => q == p0
+    | _ => false
+  let seqDiedAttacking := gSeqDone.events.any fun e =>
+    match e.change with
+    | .rules (.zone (.moved before _ .battlefield (.graveyard _) _ _)) =>
+      before.id == doomedId && before.attacking
+    | _ => false
+  let seqOk :=
+    gSeqYielded.step == .declareAttackers &&
+    (gSeqYielded.player p0).life == lifeBefore &&
+    gSeqDone.step == .postcombatMain &&
+    !gSeqDone.battlefield.any (·.id == doomedId) &&
+    seqDiedAttacking &&
+    (gSeqDone.player p0).life == lifeBefore + 5 &&
+    (match seqStepIdx?, seqLifeIdx? with
+     | some si, some li => si < li
+     | _, _ => false)
+  -- (b) Multi-mode `runSpellModesAndEmpower` with earlier queued work sitting at `g.tasks.back?`:
+  let modeEnd : Effect := { body := .turn (.endPhase .combat) }
+  let modeGain : Effect := { body := .life (.gain .you (.const 4)) }
+  let (gModeYielded, _) := gCReady.withFreshTaskScope fun g =>
+    let g := g.chainWork (.logMessage "PRE_END_MODE")
+    (g.runSpellModesAndEmpower p0 #[modeEnd, modeGain] #[] false false false none none, ())
+  let gModeDone := gModeYielded.runUntilIdleOrPrompt 0
+  let modeStepIdx? := gModeDone.events.findIdx? fun e =>
+    match e.change with
+    | .rules (.turn (.stepBegan .postcombatMain _)) => true
+    | _ => false
+  let modeLifeIdx? := gModeDone.events.findIdx? fun e =>
+    match e.change with
+    | .rules (.life (.gained q 4)) => q == p0
+    | _ => false
+  let modeDiedAttacking := gModeDone.events.any fun e =>
+    match e.change with
+    | .rules (.zone (.moved before _ .battlefield (.graveyard _) _ _)) =>
+      before.id == doomedId && before.attacking
+    | _ => false
+  let modeOk :=
+    gModeYielded.step == .declareAttackers &&
+    (gModeYielded.player p0).life == lifeBefore &&
+    gModeDone.step == .postcombatMain &&
+    !gModeDone.battlefield.any (·.id == doomedId) &&
+    modeDiedAttacking &&
+    (gModeDone.player p0).life == lifeBefore + 4 &&
+    (match modeStepIdx?, modeLifeIdx? with
+     | some si, some li => si < li
+     | _, _ => false)
+  -- 2. Multi-object `.turnFaceUp` pauses when turning the first permanent face up opens
+  --    `Pending.chooseReplacement` (leaving the second permanent face down and later
+  --    instructions suspended until the replacement resolves).
+  let gTfu0 := addPermanent (addPermanent (addPermanent (addPermanent g0 bearA p0 p0) bearB p0 p0) leyDef p0 p0) leyDef p0 p0
+  let fd1Id := (gTfu0.permanentsOf p0).find? (·.name == bearA.name) |>.get!.id
+  let fd2Id := (gTfu0.permanentsOf p0).find? (·.name == bearB.name) |>.get!.id
+  let leys := (gTfu0.permanentsOf p0).filter (·.name == leyDef.name)
+  let leyAId := leys[0]!.id
+  let leyBId := leys[1]!.id
+  let gTfu1 := insertObject gTfu0 bearA p0 .exile
+  let exiledRetId := (gTfu1.zoneObjects .exile).back!.id
+  let ridA : ReplacementId := { kind := .entersWithExtraCounters, object := some leyAId, counterKind := some .plusOnePlusOne }
+  let ridB : ReplacementId := { kind := .entersWithExtraCounters, object := some leyBId, counterKind := some .plusOnePlusOne }
+  let gTfuReady :=
+    (((((setFaceDown (setFaceDown gTfu1 fd1Id true) fd2Id true).createEffect
+      (.replacement {
+        id := ridA, source := some leyAId, controller := some p0, affectedPlayer := p0,
+        kind := .entersWithExtraCounters none .plusOnePlusOne 1 }) (cause := some testCause)).createEffect
+      (.replacement {
+        id := ridB, source := some leyBId, controller := some p0, affectedPlayer := p0,
+        kind := .entersWithExtraCounters none .plusOnePlusOne 2 }) (cause := some testCause)).change
+      (.queueLinkedExile #[exiledRetId])))
+  let tfuLifeBefore := (gTfuReady.player p0).life
+  let tfuInstr : Instruction := .seq #[
+    .permanent (.turnFaceUp (.inZones .battlefield (.controlledBy .you))),
+    .life (.gain .you (.const 3))
+  ]
+  let gTfuPaused :=
+    (gTfuReady.runInstruction { controller := p0 } tfuInstr).runUntilIdleOrPrompt 0
+  let gTfuDone := mustApply gTfuPaused p0 (.chooseReplacement ridA)
+  let multiTurnFaceUpOk :=
+    (match gTfuPaused.pending with | .chooseReplacement q cs => q == p0 && cs.size == 2 | _ => false) &&
+    !(gTfuPaused.object! fd1Id).status.faceDown &&
+    (gTfuPaused.object! fd2Id).status.faceDown &&
+    (gTfuPaused.player p0).life == tfuLifeBefore &&
+    gTfuDone.pending == .none &&
+    !(gTfuDone.object! fd1Id).status.faceDown &&
+    !(gTfuDone.object! fd2Id).status.faceDown &&
+    (gTfuDone.followMovedToZone? exiledRetId (· == .battlefield)).isSome &&
+    (gTfuDone.player p0).life == tfuLifeBefore + 3
+  mustHold "acyclic_cr725_seq" seqOk &&
+  mustHold "acyclic_cr725_modes" modeOk &&
+  mustHold "acyclic_multiTurnFaceUp" multiTurnFaceUpOk &&
+  mustHold "acyclic.replay" (replayOk #[gSeqDone]) &&
+  mustHold "acyclic.replay" (replayOk #[gModeDone]) &&
+  mustHold "acyclic.replay" (replayOk #[gTfuPaused]) &&
+  mustHold "acyclic.replay" (replayOk #[gTfuDone])
+
+end Part28dG7
+
+end AcyclicRefactorRegressions
+
 end Mtg.Engine.EventTests

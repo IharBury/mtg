@@ -223,6 +223,7 @@ partial def runSpellModesAndEmpower (g : Game) (controller : PlayerId)
     (skippedOptionalSlots : Array Nat := #[])
     (lastKnownPower : Option Int := none)
     (lastKnownToughness : Option Int := none) : Game :=
+  g.withTaskScope fun g =>
   match modeEffects[0]? with
   | none => g
   | some e =>
@@ -246,7 +247,7 @@ partial def runSpellModesAndEmpower (g : Game) (controller : PlayerId)
       else g.change (.resolvingSkippedSlots curSkipped)
     let pendingBefore := g.pending
     let randomBefore := g.afterRandom
-    let tasksBefore := g.tasks.size
+    let sbaBefore := g.scopedSbaFixpointCount
     let g :=
       if g.resolvingAbility.isSome then
         g.applyUnifiedAbility controller e curTargets sourceId lastKnownPower
@@ -263,7 +264,7 @@ partial def runSpellModesAndEmpower (g : Game) (controller : PlayerId)
     if restModes.isEmpty then g
     else if (g.pending != pendingBefore && g.pending != .none) ||
         (g.afterRandom != randomBefore && g.afterRandom != .none) ||
-        (g.tasks.size > tasksBefore && g.tasks.back?.any (fun | .sbaFixpoint _ => true | _ => false)) then
+        g.scopedSbaFixpointCount > sbaBefore then
       g.chainWork
         (.continueSpellModes controller restModes restTargets
           castFromGraveyard kicked giftPromised chosenX sourceId

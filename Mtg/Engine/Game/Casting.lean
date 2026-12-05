@@ -1501,6 +1501,26 @@ def turnPermanentFaceUp (g : Game) (actor : PlayerId) (id : ObjectId)
     let g := g.logMsg s!"{(g.player actor).name} turns {objName} face up"
     (reconcileControlAfterTransition pre g (cause := some cause)).flushQueuedLinkedExile
 
+/-- Turn each face-down permanent in `ids` face up in order, pausing and
+chaining `.finishPostStep (.turnPermanentsFaceUp ...)` if a CR 616.1
+replacement is already open or opens during the loop (CR 708.8 / 708.10). -/
+def turnPermanentsFaceUp (g : Game) (actor : PlayerId) (ids : Array ObjectId)
+    (cause : EventCause) : Game := Id.run do
+  let mut g := g
+  for i in [0:ids.size] do
+    if g.over then return g
+    if g.sbaPaused then
+      let rem := ids.extract i ids.size
+      return g.chainWork (.finishPostStep (.turnPermanentsFaceUp actor rem cause))
+    let prevPending := g.pending
+    g := g.turnPermanentFaceUp actor ids[i]! (cause := cause)
+    if g.sbaPaused || (g.pending != prevPending && g.pending != .none) then
+      let rem := ids.extract (i + 1) ids.size
+      if !rem.isEmpty then
+        g := g.chainWork (.finishPostStep (.turnPermanentsFaceUp actor rem cause))
+      return g
+  return g
+
 /-- Finish turning a face-down permanent face up once all morph/megamorph/disguise
 costs have been paid, deferring `GameEvent.turnedFaceUp`, clearing proposal state,
 and granting priority across `Pending.chooseReplacement` (CR 116.2b / 708.8). -/
