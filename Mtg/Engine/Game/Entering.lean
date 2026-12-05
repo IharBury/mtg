@@ -1,4 +1,4 @@
-import Mtg.Engine.Game.StateBasedActions
+import Mtg.Engine.Game.Leaving.Permanent
 import Mtg.Engine.Game.Triggers
 
 /-!
@@ -528,7 +528,7 @@ def stepReceivePriority (g : Game) (p : PlayerId) (stage : PriorityStage) : Game
 actions, put waiting triggers on the stack in APNAP order, recheck SBAs, and
 grant priority to `p`. `recheckSba` is false while still placing the current
 CR 603.3b batch. -/
-def receivePriority (g : Game) (p : PlayerId) (recheckSba := true) : Game :=
+def receivePriorityWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (recheckSba := true) : Game :=
   let p := g.priorityInstead p
   let stage : PriorityStage := if recheckSba then .full else .stackingTriggers
   if g.over then g.completeActiveResolutions
@@ -537,7 +537,7 @@ def receivePriority (g : Game) (p : PlayerId) (recheckSba := true) : Game :=
     else g.insertBottomDriver (.receivePriority p stage)
   else
     let base := g.tasks.size
-    let g := (g.pushTask (.driver (.receivePriority p stage))).runUntilIdleOrPromptFwd base
+    let g := drain (g.pushTask (.driver (.receivePriority p stage))) base
     if g.over && !g.suppressInteractiveReplay then g.completeActiveResolutions else g
 
 /-- Run `putCountersCore` on `oid` with post-replacement log `logKind`. -/

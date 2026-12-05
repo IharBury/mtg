@@ -46,17 +46,23 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
   let mut g := g
   let mut prevPending := g.pending
   let mut prevRandom := g.afterRandom
+  let mut prevSbaCount := g.scopedSbaFixpointCount
   let mut ctx := st.ctx
   let mut queue := st.queue
   let mut pc := st.pc
   let mut stack := st.stack
   let mut fuel : Nat := 2000
   let mut stepped : Bool := false
-  let shouldPause (g : Game) (curSt : InterpState) (pBefore : Pending) (rBefore : AfterRandom) :
-      Game × Bool :=
-    if g.pending == .none && g.afterRandom == .none then (g, false)
+  let shouldPause (g : Game) (curSt : InterpState) (pBefore : Pending) (rBefore : AfterRandom)
+      (sbaBefore : Nat) : Game × Bool :=
+    let sbaQueued := g.scopedSbaFixpointCount > sbaBefore
+    if g.pending == .none && g.afterRandom == .none then
+      if sbaQueued then
+        if curSt.isQueueEmpty && curSt.stack.isEmpty then (g, true)
+        else (g.chainTask (.interp curSt), true)
+      else (g, false)
     else if curSt.isQueueEmpty && curSt.stack.isEmpty then
-      if g.pending != pBefore || g.afterRandom != rBefore then (g, true)
+      if g.pending != pBefore || g.afterRandom != rBefore || sbaQueued then (g, true)
       else (g, false)
     else if g.sbaPaused then
       (g.chainTask (.interp curSt), true)
@@ -70,15 +76,18 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
         (g.chainTask (.interp curSt), true)
     else if g.afterRandom != rBefore && g.afterRandom != .none then
       (g.chainTask (.interp curSt), true)
+    else if sbaQueued then
+      (g.chainTask (.interp curSt), true)
     else (g, false)
   while fuel > 0 do
     fuel := fuel - 1
     if stepped then
-      let (gPaused, didPause) := shouldPause g { ctx, queue, pc, stack } prevPending prevRandom
+      let (gPaused, didPause) := shouldPause g { ctx, queue, pc, stack } prevPending prevRandom prevSbaCount
       if didPause then return gPaused
     stepped := true
     prevPending := g.pending
     prevRandom := g.afterRandom
+    prevSbaCount := g.scopedSbaFixpointCount
     match queue[pc]? with
     | none =>
       -- Pop the top continuation frame on `stack`.

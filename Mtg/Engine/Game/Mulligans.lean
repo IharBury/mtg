@@ -67,7 +67,7 @@ def openingBeginCandidates (g : Game) : Array ObjectId :=
 
 /-- Ask about the next “you may begin the game with this on the battlefield”
 card, or start the first turn when that was why the game was waiting. -/
-partial def continueOpeningBegin (g : Game) (rest : Array ObjectId) : Game :=
+partial def continueOpeningBeginWith (g : Game) (drain : TrampolineDrain) (rest : Array ObjectId) : Game :=
   if rest.isEmpty then
     if g.awaitingOpeningBegin then
       let sp := if g.stillInGame g.startingPlayer then g.startingPlayer else g.nextLiving g.startingPlayer
@@ -77,23 +77,23 @@ partial def continueOpeningBegin (g : Game) (rest : Array ObjectId) : Game :=
         else
           g.change (.awaitingOpeningBegin false)
       g.logMsg s!"{g.player g.startingPlayer |>.name} takes the first turn"
-        |>.beginTurn
+        |>.beginTurnWith drain
     else g
   else
     match g.findObject? rest[0]! with
     | some o =>
       if !g.stillInGame o.owner || o.zone != .hand o.owner then
-        g.continueOpeningBegin (rest.extract 1 rest.size)
+        g.continueOpeningBeginWith drain (rest.extract 1 rest.size)
       else
         g.change (.pending (.resolutionChoice o.owner
           (.chooseBool s!"may begin the game with it on the battlefield ({rest.size} left): accept, or decline"
             (defaultAns := .decline) (kind := .beginOnBattlefield rest))))
           |>.logMsg s!"{(g.player o.owner).name} may begin the game with {g.name o} on the battlefield"
-    | none => g.continueOpeningBegin (rest.extract 1 rest.size)
+    | none => g.continueOpeningBeginWith drain (rest.extract 1 rest.size)
 
 /-- Finish putting an opening-hand card onto the battlefield (`fromId`), then
-advance to `continueOpeningBegin remainingIds` (CR 103.6 / MSH 84). -/
-def finishBeginOnBattlefield (g : Game) (fromId : ObjectId) (remainingIds : Array ObjectId) : Game :=
+advance to `continueOpeningBeginWith drain remainingIds` (CR 103.6 / MSH 84). -/
+def finishBeginOnBattlefieldWith (g : Game) (drain : TrampolineDrain) (fromId : ObjectId) (remainingIds : Array ObjectId) : Game :=
   let g :=
     match g.followMovedToZone? fromId (· == Zone.battlefield) with
     | some newObj =>
@@ -104,32 +104,32 @@ def finishBeginOnBattlefield (g : Game) (fromId : ObjectId) (remainingIds : Arra
   if let .chooseReplacement .. := g.pending then
     g.chainWork (.finishPostStep (.continueOpeningBegin remainingIds))
   else
-    g.continueOpeningBegin remainingIds
+    g.continueOpeningBeginWith drain remainingIds
 
 /-- After mulligans, the starting player takes opening-hand actions first,
 then each other player in turn order (MSH 84). -/
-def applyOpeningHandActions (g : Game) : Game :=
-  g.continueOpeningBegin g.openingBeginCandidates
+def applyOpeningHandActionsWith (g : Game) (drain : TrampolineDrain) : Game :=
+  g.continueOpeningBeginWith drain g.openingBeginCandidates
 
 /-- After every remaining player has kept, opening-hand actions resolve,
 then the starting player takes their first turn (CR 103.8 / MSH 84). -/
-def finishOpeningHands (g : Game) : Game :=
+def finishOpeningHandsWith (g : Game) (drain : TrampolineDrain) : Game :=
   let g := g.changes #[
     .pending .none,
     .mulliganToDeclare #[],
     .willMulligan #[],
     .mulliganToBottom #[],
     .awaitingOpeningBegin true ]
-  g.applyOpeningHandActions
+  g.applyOpeningHandActionsWith drain
 
 /-- Start (or restart) a CR 103.5 round: eligible players declare in turn
 order. When nobody remains, the game begins. -/
-def beginMulliganRound (g : Game) : Game :=
+def beginMulliganRoundWith (g : Game) (drain : TrampolineDrain) : Game :=
   if g.over then g
   else
     let remaining := g.playersStillDecidingMulligan
     if remaining.isEmpty then
-      g.finishOpeningHands
+      g.finishOpeningHandsWith drain
     else
       promptMulligan
         (g.changes #[
@@ -189,40 +189,40 @@ def skipFreeMulliganBottoms (g : Game) : Game :=
 
 /-- Take remaining declared mulligans, pausing if `--norandom` needs a
 library order. `mulliganToBottom` is the original simultaneous group. -/
-partial def executeMulliganQueue (g : Game) (rest : Array PlayerId) : Game :=
+partial def executeMulliganQueueWith (g : Game) (drain : TrampolineDrain) (rest : Array PlayerId) : Game :=
   match rest[0]? with
   | none =>
     let g := g.skipFreeMulliganBottoms
     if g.mulliganToBottom.isEmpty then
-      g.beginMulliganRound
+      g.beginMulliganRoundWith drain
     else
       promptBottom g g.mulliganToBottom[0]!
   | some p =>
     let more := rest.extract 1 rest.size
     if !g.stillInGame p then
-      executeMulliganQueue g more
+      executeMulliganQueueWith g drain more
     else
       let g := g.executeOneMulligan p
       match g.pendingRandom? with
       | some _ =>
         g.change (.pregameRandom (.mulliganQueue p more))
       | none =>
-        executeMulliganQueue g more
+        executeMulliganQueueWith g drain more
 
 /-- After every remaining player has declared, those who chose to mulligan
 do so at the same time (CR 103.5). -/
-def resolveDeclaredMulligans (g : Game) : Game :=
+def resolveDeclaredMulligansWith (g : Game) (drain : TrampolineDrain) : Game :=
   if g.willMulligan.isEmpty then
-    g.beginMulliganRound
+    g.beginMulliganRoundWith drain
   else
     let order := g.playersStillDecidingMulligan.filter (fun p => g.willMulligan.contains p)
     let g := g.logMsg
       "Players who chose to mulligan do so at the same time (CR 103.5)"
     if order.isEmpty then
-      g.beginMulliganRound
+      g.beginMulliganRoundWith drain
     else
       let g := g.changes #[.pending .none, .willMulligan #[], .mulliganToBottom order]
-      executeMulliganQueue g order
+      executeMulliganQueueWith g drain order
 
 /-- Remove `who` from a sequential CR 103.5 queue, then finish or prompt the
 next player. -/
@@ -238,17 +238,17 @@ def advancePlayerQueue (g : Game) (who : PlayerId) (queue : Array PlayerId)
 /-- After `who` has declared keep or mulligan, the next declarer in this round
 acts. When the round's declarations are complete, pending mulligans are taken
 together. -/
-def afterDeclaration (g : Game) (who : PlayerId) : Game :=
+def afterDeclarationWith (g : Game) (drain : TrampolineDrain) (who : PlayerId) : Game :=
   g.advancePlayerQueue who g.mulliganToDeclare
     (fun g rest => g.change (.mulliganToDeclare rest))
-    (·.resolveDeclaredMulligans) (·.promptMulligan)
+    (·.resolveDeclaredMulligansWith drain) (·.promptMulligan)
 
 /-- After `who` has put cards on the bottom, the next such player acts, or a
 new declaration round begins. -/
-def afterBottom (g : Game) (who : PlayerId) : Game :=
+def afterBottomWith (g : Game) (drain : TrampolineDrain) (who : PlayerId) : Game :=
   g.advancePlayerQueue who g.mulliganToBottom
     (fun g rest => g.change (.mulliganToBottom rest))
-    (·.beginMulliganRound) (·.promptBottom)
+    (·.beginMulliganRoundWith drain) (·.promptBottom)
 
 end Game
 end Mtg.Engine

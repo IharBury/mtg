@@ -1,4 +1,4 @@
-import Mtg.Engine.Game.Expiry
+import Mtg.Engine.Game.Expiry.Core
 
 /-!
 # Attach and unattach (CR 701.3)
@@ -40,10 +40,10 @@ def attachSourceTo (g : Game) (src host : GameObject)
       g.logMsg s!"{g.name (g.object! src.id)} attaches to {g.name (g.object! host.id)}"
   | _, _ => g
 
-/-- An object ceases to exist (CR 111.7 / 704.5d / 704.5e).
-The object is deleted and its id is removed from the zone it occupied, so a
-graveyard, hand, library, or stack keeps nothing of it. -/
-def ceaseToExist (g : Game) (id : ObjectId) (cause : Option EventCause := none)
+/-- An object ceases to exist (CR 111.7 / 704.5d / 704.5e), parameterized by
+`MovementHooks` so `Movement` can tie the `Expiry.Core` ↔ `Movement` cycle. -/
+def ceaseToExistWith (g : Game) (hooks : MovementHooks) (id : ObjectId)
+    (cause : Option EventCause := none)
     (reconcileControl : Bool := true) (suppressReturnLog : Bool := false)
     (preState? : Option Game := none)
     (skipLogIds : Array ObjectId := #[])
@@ -71,12 +71,12 @@ def ceaseToExist (g : Game) (id : ObjectId) (cause : Option EventCause := none)
     let allEmbIds :=
       let base := if old.zone == .command then g.expandTransitiveCommandEmblems #[id] else #[]
       coLeavingIds.foldl (fun acc cid => if acc.contains cid then acc else acc.push cid) base
-    let g := g.expireLeavingObjectEffectsWithLogs old (cause := expCause)
+    let g := g.expireLeavingObjectEffectsWithLogsWith hooks old (cause := expCause)
       (preState? := some pre) (suppressEmblemLog := suppressEmblemLog)
       (suppressReturnLog := suppressReturnLog) (skipLogIds := effSkipLogIds)
       (coLeavingIds := allEmbIds) (includeWhileSource := old.zone == .battlefield)
     if reconcileControl then
-      reconcileControlAfterTransition pre g (cause := expCause)
+      reconcileControlAfterTransitionWith pre g hooks (cause := expCause)
     else g
   | none =>
     g.record (GameEvent.ceasedToExist g.turnNumber { id := some id } (cause := effCause))

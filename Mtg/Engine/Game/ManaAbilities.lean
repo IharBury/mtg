@@ -49,7 +49,7 @@ private def departedSinceOptionalCkpt (g : Game) (ckpt? : Option ProposalCheckpo
     g.players.foldl (fun acc pl =>
       if pl.leftTheGame && !acc.contains pl.id then acc.push pl.id else acc) seed
 
-private def abortDepartedManaAbilityContCore (g : Game) (p : PlayerId) (prevPending : Pending)
+private def abortDepartedManaAbilityContCore (g : Game) (drain : TrampolineDrain) (p : PlayerId) (prevPending : Pending)
     (wasPaused : Bool := true) : Game × Bool :=
   Id.run do
     let mut g := g
@@ -57,7 +57,7 @@ private def abortDepartedManaAbilityContCore (g : Game) (p : PlayerId) (prevPend
     let manaCkpt? := if g.hasActiveManaProposalScope then g.currentProposalCheckpoint? else none
     let preDeparted := departedSinceOptionalCkpt g manaCkpt?
     if g.hasActiveManaProposalScope then
-      match g.reverseToProposalCheckpoint? with
+      match g.reverseToProposalCheckpoint?With drain with
       | .ok g' =>
         g := g'
         didReverseManaCkpt := true
@@ -87,16 +87,16 @@ private def abortDepartedManaAbilityContCore (g : Game) (p : PlayerId) (prevPend
       let hadOuterProp := prevPending != .none && g.proposedSpell.isSome
       if shouldRestorePrev then
         let rBase := g.tasks.size
-        g := (g.pushTask (.work (.restorePending prevPending none allDeparted))).runUntilIdleOrPromptFwd rBase
+        g := drain (g.pushTask (.work (.restorePending prevPending none allDeparted))) rBase
       let reversedOuter := shouldRestorePrev && hadOuterProp && g.proposedSpell.isNone
       if !reversedOuter && !g.over && g.pending == .none && g.afterRandom == .none && !g.sbaPaused then
         let prio := if g.stillInGame p then g.priorityInstead p else g.priorityInstead g.activePlayer
         g := g.ensureControlOwner prio
     return (g, false)
 
-private def abortDepartedManaAbilityCont (g : Game) (p : PlayerId) (prevPending : Pending)
+private def abortDepartedManaAbilityCont (g : Game) (drain : TrampolineDrain) (p : PlayerId) (prevPending : Pending)
     (wasPaused : Bool := true) : Game :=
-  (abortDepartedManaAbilityContCore g p prevPending (wasPaused := wasPaused)).1
+  (abortDepartedManaAbilityContCore g drain p prevPending (wasPaused := wasPaused)).1
 
 private def manaSourceTapPaidSinceCkpt (g : Game) (p : PlayerId) (id : ObjectId) : Bool :=
   let rec unwrapReplaced : EventCause → EventCause
@@ -117,7 +117,7 @@ private def manaSourceTapPaidSinceCkpt (g : Game) (p : PlayerId) (id : ObjectId)
 /-- Finish the post-sacrifice steps (`abilityActivated`, `manaAdded`, pain-land
 damage, modal/extra non-mana effect, Mountain extra mana, and CR 734.1 / priority
 cleanup) of a mana ability. -/
-def finishActivateManaAbilityPostSac (g : Game) (p : PlayerId) (id : ObjectId) (oname : String)
+def finishActivateManaAbilityPostSacWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (id : ObjectId) (oname : String)
     (srcSnap : EventObject) (mana : Array ManaType) (tap : Bool)
     (activatedIdx : Option Nat) (restriction : Option ManaSpendRestriction)
     (damageYou : Nat) (isMountain : Bool) (prevPending : Pending)
@@ -128,7 +128,7 @@ def finishActivateManaAbilityPostSac (g : Game) (p : PlayerId) (id : ObjectId) (
     (wasPaused : Bool := true) : Game := Id.run do
   let mut g := g
   if g.over || !g.stillInGame p then
-    return abortDepartedManaAbilityCont g p prevPending (wasPaused := wasPaused)
+    return abortDepartedManaAbilityCont g drain p prevPending (wasPaused := wasPaused)
   g := g.record (GameEvent.abilityActivated g.turnNumber id srcSnap p (.mana activatedIdx powerUp exhaust))
   let isTreasure := srcSnap.subtypes.contains .treasure
   let verb := if tap then "taps" else "activates"
@@ -167,7 +167,7 @@ def finishActivateManaAbilityPostSac (g : Game) (p : PlayerId) (id : ObjectId) (
       deferredExtraEff? := some eff
     else
       let modalBase := g.tasks.size
-      g := (g.pushTask (.work (.runModalManaEffect p id eff))).runUntilIdleOrPromptFwd modalBase
+      g := drain (g.pushTask (.work (.runModalManaEffect p id eff))) modalBase
   let allDeparted := departedSinceOptionalCkpt g g.currentProposalCheckpoint?
   if g.pending != .none && g.pending != prevPending then
     if let some eff := deferredExtraEff? then
@@ -199,7 +199,7 @@ def finishActivateManaAbilityPostSac (g : Game) (p : PlayerId) (id : ObjectId) (
       g := g.chainWork (.restorePending prevPending none allDeparted)
     return g
 
-private def finishActivateManaAbilityPicksCore (g : Game) (p : PlayerId) (id : ObjectId) (oname : String)
+private def finishActivateManaAbilityPicksCore (g : Game) (drain : TrampolineDrain) (p : PlayerId) (id : ObjectId) (oname : String)
     (mana : Array ManaType) (picks : Array CostPick) (costIds : Array ObjectId)
     (tap sacrificeSelf : Bool) (activatedIdx : Option Nat) (restriction : Option ManaSpendRestriction)
     (damageYou : Nat) (isMountain : Bool) (prevPending : Pending)
@@ -213,7 +213,7 @@ private def finishActivateManaAbilityPicksCore (g : Game) (p : PlayerId) (id : O
     (keepUntilEot : Bool := false)
     (wasPaused : Bool := true) : Game × Bool := Id.run do
   let abortNow (g0 : Game) : Game × Bool :=
-    abortDepartedManaAbilityContCore g0 p prevPending (wasPaused := wasPaused)
+    abortDepartedManaAbilityContCore g0 drain p prevPending (wasPaused := wasPaused)
   let sacOrExileSelf := sacrificeSelf || exileSelf
   let discOrExileHand := discardSelf || exileFromZone? == some .hand
   if g.over || !g.stillInGame p then
@@ -319,7 +319,7 @@ private def finishActivateManaAbilityPicksCore (g : Game) (p : PlayerId) (id : O
       if let some cur := g.findObject? id then
         if cur.isOnBattlefield && !cur.status.tapped then
           g := g.becomeTapped cur (cause := some (.costPayment .tap p (some id)))
-    let (g', pickPaid) := g.payCostPickItemsChecked p (some id) (some id) pick slice
+    let (g', pickPaid) := g.payCostPickItemsCheckedCore p (some id) (some id) pick slice
     g := g'
     if let .chooseReplacement .. := g.pending then
       let remPicks := picks.extract (i + 1) picks.size
@@ -386,14 +386,14 @@ private def finishActivateManaAbilityPicksCore (g : Game) (p : PlayerId) (id : O
         (.finishActivateManaAbilityPostSac p id oname srcSnap mana tap activatedIdx
           restriction damageYou isMountain prevPending powerUp exhaust riders extraEffect? keepUntilEot)
       return (g, false)
-  return (g.finishActivateManaAbilityPostSac p id oname srcSnap mana tap activatedIdx
+  return (g.finishActivateManaAbilityPostSacWith drain p id oname srcSnap mana tap activatedIdx
     restriction damageYou isMountain prevPending powerUp exhaust riders
     (extraEffect? := extraEffect?) (keepUntilEot := keepUntilEot) (wasPaused := wasPaused), false)
 
 /-- Execute the remaining `picks`, `exileSymIds`, `{T}`, and self-removal steps
-of a mana ability before `finishActivateManaAbilityPostSac`, chaining
+of a mana ability before `finishActivateManaAbilityPostSacWith`, chaining
 continuations if any cost step pauses on `Pending.chooseReplacement`. -/
-def finishActivateManaAbilityPicks (g : Game) (p : PlayerId) (id : ObjectId) (oname : String)
+def finishActivateManaAbilityPicksWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (id : ObjectId) (oname : String)
     (mana : Array ManaType) (picks : Array CostPick) (costIds : Array ObjectId)
     (tap sacrificeSelf : Bool) (activatedIdx : Option Nat) (restriction : Option ManaSpendRestriction)
     (damageYou : Nat) (isMountain : Bool) (prevPending : Pending)
@@ -406,7 +406,7 @@ def finishActivateManaAbilityPicks (g : Game) (p : PlayerId) (id : ObjectId) (on
     (crewPower? : Option Nat := none)
     (keepUntilEot : Bool := false)
     (wasPaused : Bool := true) : Game :=
-  (finishActivateManaAbilityPicksCore g p id oname mana picks costIds tap sacrificeSelf
+  (finishActivateManaAbilityPicksCore g drain p id oname mana picks costIds tap sacrificeSelf
     activatedIdx restriction damageYou isMountain prevPending
     (exileSelf := exileSelf) (powerUp := powerUp) (exhaust := exhaust) (riders := riders)
     (exileFromZone? := exileFromZone?) (discardSelf := discardSelf)
@@ -419,7 +419,7 @@ def finishActivateManaAbilityPicks (g : Game) (p : PlayerId) (id : ObjectId) (on
 /-- Validate tap/summoning-sickness, battlefield/non-battlefield proposal
 reservations, activation rules (when `checkFull` is true), and
 story/indestructible counter reservations for `d` on `o` (CR 302.6 / 605.3).
-Shared by `activateManaAbility` and `tapForMana`'s error-reporting fallback. -/
+Shared by `activateManaAbilityWith` and `tapForManaWith`'s error-reporting fallback. -/
 private def validateManaAbilityCostReservations (g : Game) (p : PlayerId) (o : GameObject)
     (d : ManaAbilityDef) (sinceIdx : Nat) (propBfRemReserved : Array ObjectId)
     (propNonBfReserved : Array ObjectId := #[]) (checkFull : Bool := true) :
@@ -467,7 +467,7 @@ private def validateManaAbilityCostReservations (g : Game) (p : PlayerId) (o : G
 /-- Activate mana ability `idx` of `id` (CR 605.3), adding `mana`, paying
 choice costs with `costIds` in order. The mana is added immediately; the
 ability doesn't use the stack (CR 605.3b). -/
-def activateManaAbility (g : Game) (p : PlayerId) (id : ObjectId) (idx : Nat)
+def activateManaAbilityWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (id : ObjectId) (idx : Nat)
     (mana : Array ManaType) (costIds : Array ObjectId := #[]) : Except String Game := do
   if !g.canActivateManaAbility p then
     throw "You can't activate a mana ability now (CR 605.3a)"
@@ -657,7 +657,7 @@ def activateManaAbility (g : Game) (p : PlayerId) (id : ObjectId) (idx : Nat)
             rem.removeIndestructible (rem.removePlusOnes?.getD 0) rem.crewIds rem.putStun rem.crewPower? effKeepUntilEot)
         return g
     let (gAfter, cleanSyncAbort) :=
-      finishActivateManaAbilityPicksCore g p id oname mana d.picks pickIds d.tap d.sacrificeSelf
+      finishActivateManaAbilityPicksCore g drain p id oname mana d.picks pickIds d.tap d.sacrificeSelf
         d.activatedIdx effRestriction effDamageYou isMountain prevPending
         (exileSelf := d.exileSelf) (powerUp := d.isPowerUp) (exhaust := d.isExhaust) (riders := effRiders)
         (exileFromZone? := d.exileFromZone?) (discardSelf := d.discardSelf)
@@ -676,13 +676,13 @@ def activateManaAbility (g : Game) (p : PlayerId) (id : ObjectId) (idx : Nat)
     let g2 := { g1 with taskInsertBase := prevTaskBase.map (Game.remapTaskInsertBase preTasks g1.tasks) }
     return (g2, ())
   if !g.over && g.pending == .none && g.afterRandom == .none && !g.sbaPaused then
-    return g.runUntilIdleOrPromptFwd stop
+    return drain g stop
   else
     return g
 
 /-- Tap `id` for `mana` with the best currently usable mana ability that can add
-it (CR 605.3). Abilities that need other choices use `activateManaAbility`. -/
-def tapForMana (g : Game) (p : PlayerId) (id : ObjectId) (mana : ManaType) : Except String Game := do
+it (CR 605.3). Abilities that need other choices use `activateManaAbilityWith`. -/
+def tapForManaWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (id : ObjectId) (mana : ManaType) : Except String Game := do
   let some o := g.findObject? id | throw "no such object"
   let defs := g.manaAbilityDefs o
   let some i :=
@@ -712,7 +712,7 @@ def tapForMana (g : Game) (p : PlayerId) (id : ObjectId) (mana : ManaType) : Exc
       throw s!"{g.nameWithToken o} cannot produce {mana}"
   let some d := defs[i]? | throw s!"{g.nameWithToken o} cannot produce {mana}"
   let some added := d.output.withType mana | throw s!"{g.nameWithToken o} cannot produce {mana}"
-  g.activateManaAbility p id i added
+  g.activateManaAbilityWith drain p id i added
 
 end Game
 end Mtg.Engine

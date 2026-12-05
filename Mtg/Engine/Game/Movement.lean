@@ -1,5 +1,7 @@
+import Mtg.Engine.Game.Allocation
 import Mtg.Engine.Game.Attachments
-import Mtg.Engine.Game.Tokens
+import Mtg.Engine.Game.EtbReplacements
+import Mtg.Engine.Game.EvalExpr
 
 /-!
 # Zone changes (CR 400)
@@ -12,54 +14,15 @@ graveyard, and putting cards onto the battlefield (CR 611.3 / 603.6).
 namespace Mtg.Engine
 namespace Game
 
-/-- The exiled copy of `srcId`'s prepare spell ceases to exist. -/
-def removePreparedCopy (g : Game) (srcId : ObjectId)
+/-- The exiled copy of `srcId`'s prepare spell ceases to exist, parameterized by
+`MovementHooks` for use inside `Movement.move`. -/
+private def removePreparedCopyWith (g : Game) (hooks : MovementHooks) (srcId : ObjectId)
     (cause : Option EventCause := some (.stateBased .copyOutsideStackOrBf)) : Game :=
   match g.preparedCopyOf? srcId with
   | some c =>
     let cName := g.name c
-    (g.ceaseToExist c.id (cause := cause)).logMsg s!"The copy of {cName} in exile ceases to exist"
+    (g.ceaseToExistWith hooks c.id (cause := cause)).logMsg s!"The copy of {cName} in exile ceases to exist"
   | none => g
-
-/-- `o` becomes prepared: its controller creates a copy of its prepare spell
-in exile and may cast that copy while `o` stays prepared (ruling 742). A
-creature without a prepare spell can't become prepared (ruling 747), and a
-prepared creature can't become prepared again (ruling 743). Only the printed
-prepare spell is copied, so copy exceptions on `o` don't apply (ruling 741). -/
-def becomePrepared (g : Game) (o : GameObject) (cause : Option EventCause := none) : Game :=
-  let oName := g.name o
-  match (g.baseCard o).prepareFace with
-  | none => g.logMsg s!"{oName} has no prepare spell and can't become prepared"
-  | some face =>
-    if o.status.prepared then g.logMsg s!"{oName} is already prepared"
-    else
-      let p := (g.controllerOf o).getD o.owner
-      let srcFallback := (g.currentResolvingContext?.bind Prod.fst).orElse (fun _ => some o.id)
-      let batchCause :=
-        g.resolveOptionalCause cause (fallbackSrc := srcFallback) (fallbackCtrl := some p)
-          (defaultCause := .gameRule .spellCast)
-      let hadOpenBatch := g.currentBatch.isSome
-      let g := g.withBatchCore (some batchCause) fun g =>
-        let g := g.createPreparedCopy o face (cause := cause)
-        let prepCause :=
-          g.resolveOptionalCause cause (fallbackSrc := srcFallback) (fallbackCtrl := some p)
-            (defaultCause := .gameRule .spellCast)
-        g.record (GameEvent.designation g.turnNumber (g.snapshot o) .prepared true (cause := prepCause))
-      let g := if !hadOpenBatch then g.flushQueuedLinkedExileFwd else g
-      g.logMsg s!"{oName} becomes prepared. A copy of {face.name} is exiled"
-
-/-- `o` stops being prepared and the copy of its prepare spell in exile
-ceases to exist. Nothing happens if it isn't prepared (ruling 737). -/
-def unprepare (g : Game) (o : GameObject) (cause : Option EventCause := none) : Game :=
-  if !o.status.prepared then g
-  else
-    let oName := g.name o
-    let srcFallback := (g.currentResolvingContext?.bind Prod.fst).orElse (fun _ => some o.id)
-    let resolvedCause :=
-      g.resolveOptionalCause cause (fallbackSrc := srcFallback) (fallbackCtrl := g.controllerOf o)
-        (defaultCause := .gameRule .spellCast)
-    let g := g.record (GameEvent.designation g.turnNumber (g.snapshot o) .prepared false (cause := resolvedCause))
-    (g.removePreparedCopy o.id).logMsg s!"{oName} is no longer prepared"
 
 /-- True when `o` also creates a Wolf after that replacement (Head of the Hunt). -/
 def createsWolfOnOppExileDeath? (g : Game) (o : GameObject) : Bool :=
@@ -105,10 +68,13 @@ private def installArrivalEffects (g : Game) (newId : ObjectId)
     (record : Bool)
     (baseCause : Option EventCause := none)
     (dedupSubtypeObj? : Option GameObject := none)
-    (betweenBaseAndMods : Game → Game := id) : Game := Id.run do
+    (betweenBaseAndMods : Game → Game := id)
+    (hooks? : Option MovementHooks := none) : Game := Id.run do
   let addEff (st : Game) (eff : ContinuousEffectSpec) (c : Option EventCause) : Game :=
     if record then
-      st.createEffect eff (cause := c)
+      match hooks? with
+      | some hooks => st.createEffectWith hooks eff (cause := c)
+      | none => st.createEffectNoReconcile eff (cause := c)
     else
       { st with
         activeEffects := st.activeEffects.push (⟨st.nextEffectId⟩, eff)
@@ -532,11 +498,15 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
           (g.logMsg s!"{oldName} remains in its current zone (instant or sorcery face can't enter the battlefield; CR 712.11b)",
            (id, none, false))
       else if preCheckStayNoAuraHost then
+        let localHooks : MovementHooks := {
+          runEndControlExileLoop := fun st rem c pl sk sup => st.runEndControlExileLoop rem c pl sk sup
+          flushQueuedLinkedExile := fun st sup => st.flushQueuedLinkedExile sup
+        }
         let g := g.consumeReplacementOrder preCheckAllApplied
         let oldName := g.name old
         if old.zone == .stack then
           if old.isCopy then
-            (g.ceaseToExist old.id (cause := some (.stateBased .copyOutsideStackOrBf))
+            (g.ceaseToExistWith localHooks old.id (cause := some (.stateBased .copyOutsideStackOrBf))
               |>.logMsg s!"{oldName} ceases to exist (can't be attached legally; CR 303.4g / 704.5e)",
              (old.id, none, false))
           else
@@ -560,6 +530,10 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
           (g.logMsg s!"{oldName} remains in its current zone (can't be attached legally; CR 303.4f)",
            (id, none, false))
       else
+      let localHooks : MovementHooks := {
+        runEndControlExileLoop := fun st rem c pl sk sup => st.runEndControlExileLoop rem c pl sk sup
+        flushQueuedLinkedExile := fun st sup => st.flushQueuedLinkedExile sup
+      }
       let exileInstead := moveRep.exileInstead
       let finalityExile := moveRep.finalityExile
       let headSource := moveRep.headSource
@@ -587,7 +561,7 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
       -- The copy of a prepare spell stays in exile only while its permanent is
       -- on the battlefield (ruling 742).
       let g :=
-        if old.zone == .battlefield then g.removePreparedCopy id else g
+        if old.zone == .battlefield then g.removePreparedCopyWith localHooks id else g
       let asOf := g.timestamp
       -- Reuse `preCheckArrival?` whenever `old.zone != .battlefield` (no unattach/unprepare
       -- mutated `g` or `g.timestamp` between the pre-check and arrival).
@@ -676,7 +650,7 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
               (cause := baseHappenedCause))
           else g
         | _, _ => g
-      let g := g.expireLeavingObjectEffectsWithLogs old (preState? := some preMove)
+      let g := g.expireLeavingObjectEffectsWithLogsWith localHooks old (preState? := some preMove)
         (skipLogIds := effSkipIds) (includeWhileSource := old.zone == .battlefield)
       let g :=
         match g.findObject? newId with
@@ -685,11 +659,12 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
             installArrivalEffects g newId tempCopyUntilEot impendingNotCreature
               returnedAsArtifact onlyFoodArtifact enterMods
               (record := true) (baseCause := some baseHappenedCause)
+              (hooks? := some localHooks)
               (betweenBaseAndMods := fun g =>
                 let g : Game :=
                   if old.zone == .stack && preMove.isCreature old &&
                       GameEvent.riderManaSpentOn g.events old.id .gainsHaste then
-                    g.createEffect
+                    g.createEffectWith localHooks
                       (.layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none) .indefinite)
                       (cause := some baseHappenedCause)
                   else g
@@ -706,9 +681,9 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
                       else none
                     | _ => none) with
                   | some (oldEid, ctrl) =>
-                    let g := g.expireEffectById oldEid (cause := some baseHappenedCause)
+                    let g := g.expireEffectByIdWith localHooks oldEid (cause := some baseHappenedCause)
                     if (g.findObject? newId).any (fun o => o.isOnBattlefield && g.controllerOf o == some ctrl) then
-                      g.createEffect
+                      g.createEffectWith localHooks
                         (.layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none)
                           (.whileControlledBy newId ctrl))
                         (cause := some baseHappenedCause)
@@ -733,7 +708,7 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
         if weaverBonus > 0 then
           g.logMsg s!"{g.nameWithToken (g.object! newId)} enters with {weaverBonus} additional +1/+1 counter(s)"
         else g
-      let g := reconcileControlAfterTransition preMove g (cause := some baseHappenedCause)
+      let g := reconcileControlAfterTransitionWith preMove g localHooks (cause := some baseHappenedCause)
       (g, (newId, headSource, true))
   if !didMove then (g, newId)
   else
@@ -870,7 +845,6 @@ partial def runLinkedExileBatch (g : Game) (ids : Array ObjectId)
 
 /-- Flush any CR 610.3 `linkedExile` returns queued while an enclosing departure
 batch was open once the outermost batch has closed. -/
-@[export mtg_game_flush_queued_linked_exile]
 partial def flushQueuedLinkedExile (g : Game) (suppressInteractive : Bool := false) : Game :=
   if g.currentBatch.isSome || g.queuedLinkedExile.isEmpty then g
   else
@@ -896,7 +870,205 @@ partial def returnLinkedExileMoves (g : Game) (ids : Array ObjectId)
         (suppressInteractive := suppressInteractive)
     g.flushQueuedLinkedExile (suppressInteractive := suppressInteractive)
 
+/-- Exile each `(oid, logLine, prevCtrl)` in `remaining` sequentially (CR 800.4a /
+800.4c), pausing and chaining `.endControlExileLoop` if a CR 616.1 replacement
+choice opens and emitting `logLine` only once the permanent has arrived in
+`.exile` (CR 614.6). -/
+partial def runEndControlExileLoop (g : Game)
+    (remaining : Array (ObjectId × String × Option PlayerId))
+    (cause : Option EventCause := none)
+    (pendingLog : Option (ObjectId × String) := none)
+    (extraSkipIds : Array ObjectId := #[])
+    (suppressInteractive : Bool := false) : Game :=
+  let quiet :=
+    suppressInteractive || g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay
+  if remaining.isEmpty && pendingLog.isNone then g
+  else if !quiet && g.sbaPaused then
+    g.chainWork
+      (.endControlExileLoop remaining cause pendingLog extraSkipIds)
+  else
+    (g.withFreshTaskScope fun g =>
+      let runLoop (g : Game) : Game := Id.run do
+        let mut g := g
+        if let some (fromId, logLine) := pendingLog then
+          if (g.followMovedToZone? fromId (· == .exile)).isSome then
+            g := g.logMsg logLine
+        for i in [0:remaining.size] do
+          let (oid, logLine, prevCtrl) := remaining[i]!
+          if let some cur := g.findObject? oid then
+            if cur.isBattlefieldObject || cur.zone == .stack || cur.zone == .command then
+              let remExileIds := (remaining.extract i remaining.size).map (·.1)
+              let skipIds := g.coDepartingIds (remExileIds ++ extraSkipIds)
+              let (g', _) := g.move oid .exile none (cause := cause)
+                (lkiController? := prevCtrl) (skipUnattachIds := skipIds)
+                (suppressInteractive := suppressInteractive)
+              g := g'
+              let nowQuiet :=
+                suppressInteractive || g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay
+              if !nowQuiet && g.sbaPaused then
+                let rem := remaining.extract (i + 1) remaining.size
+                g := g.chainWork
+                  (.endControlExileLoop rem cause (some (oid, logLine)) skipIds)
+                return g
+              if (g.followMovedToZone? oid (· == .exile)).isSome then
+                g := g.logMsg logLine
+        return g
+      let g :=
+        if remaining.size > 1 && g.currentBatch.isNone then
+          (g.withBatchCore (cause.orElse (fun _ => some (.gameRule .playerLeftGame)))
+            runLoop (suppressInteractive := suppressInteractive)).flushQueuedLinkedExile
+            (suppressInteractive := suppressInteractive)
+        else
+          runLoop g
+      (g, ())).1
+
 end
+
+/-- Concrete `MovementHooks` tying `Expiry.Core` and `Attachments` back to
+`Movement.runEndControlExileLoop` and `Movement.flushQueuedLinkedExile` without
+`@[extern]` / `@[export]` forward hooks. -/
+def movementHooks : MovementHooks := {
+  runEndControlExileLoop := fun g rem cause pendingLog extraSkipIds suppressInteractive =>
+    g.runEndControlExileLoop rem cause pendingLog extraSkipIds suppressInteractive
+  flushQueuedLinkedExile := fun g suppressInteractive =>
+    g.flushQueuedLinkedExile suppressInteractive
+}
+
+/-- An object ceases to exist (CR 111.7 / 704.5d / 704.5e). -/
+def ceaseToExist (g : Game) (id : ObjectId) (cause : Option EventCause := none)
+    (reconcileControl : Bool := true) (suppressReturnLog : Bool := false)
+    (preState? : Option Game := none)
+    (skipLogIds : Array ObjectId := #[])
+    (suppressEmblemLog : Bool := false)
+    (coLeavingIds : Array ObjectId := #[]) : Game :=
+  g.ceaseToExistWith movementHooks id cause reconcileControl suppressReturnLog
+    preState? skipLogIds suppressEmblemLog coLeavingIds
+
+/-- The exiled copy of `srcId`'s prepare spell ceases to exist. -/
+def removePreparedCopy (g : Game) (srcId : ObjectId)
+    (cause : Option EventCause := some (.stateBased .copyOutsideStackOrBf)) : Game :=
+  g.removePreparedCopyWith movementHooks srcId cause
+
+/-- `o` becomes prepared: its controller creates a copy of its prepare spell
+in exile and may cast that copy while `o` stays prepared (ruling 742). A
+creature without a prepare spell can't become prepared (ruling 747), and a
+prepared creature can't become prepared again (ruling 743). Only the printed
+prepare spell is copied, so copy exceptions on `o` don't apply (ruling 741). -/
+def becomePrepared (g : Game) (o : GameObject) (cause : Option EventCause := none) : Game :=
+  let oName := g.name o
+  match (g.baseCard o).prepareFace with
+  | none => g.logMsg s!"{oName} has no prepare spell and can't become prepared"
+  | some face =>
+    if o.status.prepared then g.logMsg s!"{oName} is already prepared"
+    else
+      let p := (g.controllerOf o).getD o.owner
+      let srcFallback := (g.currentResolvingContext?.bind Prod.fst).orElse (fun _ => some o.id)
+      let batchCause :=
+        g.resolveOptionalCause cause (fallbackSrc := srcFallback) (fallbackCtrl := some p)
+          (defaultCause := .gameRule .spellCast)
+      let hadOpenBatch := g.currentBatch.isSome
+      let g := g.withBatchCore (some batchCause) fun g =>
+        let g := g.createPreparedCopy o face (cause := cause)
+        let prepCause :=
+          g.resolveOptionalCause cause (fallbackSrc := srcFallback) (fallbackCtrl := some p)
+            (defaultCause := .gameRule .spellCast)
+        g.record (GameEvent.designation g.turnNumber (g.snapshot o) .prepared true (cause := prepCause))
+      let g := if !hadOpenBatch then g.flushQueuedLinkedExile else g
+      g.logMsg s!"{oName} becomes prepared. A copy of {face.name} is exiled"
+
+/-- `o` stops being prepared and the copy of its prepare spell in exile
+ceases to exist. Nothing happens if it isn't prepared (ruling 737). -/
+def unprepare (g : Game) (o : GameObject) (cause : Option EventCause := none) : Game :=
+  if !o.status.prepared then g
+  else
+    let oName := g.name o
+    let srcFallback := (g.currentResolvingContext?.bind Prod.fst).orElse (fun _ => some o.id)
+    let resolvedCause :=
+      g.resolveOptionalCause cause (fallbackSrc := srcFallback) (fallbackCtrl := g.controllerOf o)
+        (defaultCause := .gameRule .spellCast)
+    let g := g.record (GameEvent.designation g.turnNumber (g.snapshot o) .prepared false (cause := resolvedCause))
+    (g.removePreparedCopy o.id).logMsg s!"{oName} is no longer prepared"
+
+/-- Hook-free wrapper around `reconcileControlWithSnapshotWith`. -/
+def reconcileControlWithSnapshot (preCtrls : Array PreControlEntry) (post : Game)
+    (cause : Option EventCause := none)
+    (includePhasedOut : Bool := false)
+    (extraSkipIds : Array ObjectId := #[])
+    (suppressInteractive : Bool := false)
+    (combatCause? : Option EventCause := none) : Game :=
+  reconcileControlWithSnapshotWith preCtrls post movementHooks
+    cause includePhasedOut extraSkipIds suppressInteractive combatCause?
+
+/-- Hook-free wrapper around `reconcileControlAfterTransitionWith`. -/
+def reconcileControlAfterTransition (pre post : Game)
+    (cause : Option EventCause := none)
+    (includePhasedOut : Bool := false)
+    (extraSkipIds : Array ObjectId := #[])
+    (suppressInteractive : Bool := false) : Game :=
+  reconcileControlAfterTransitionWith pre post movementHooks
+    cause includePhasedOut extraSkipIds suppressInteractive
+
+/-- Hook-free wrapper around `expireEffectByIdWith`. -/
+def expireEffectById (g : Game) (eid : EffectId)
+    (cause : Option EventCause := none) (reconcileControl : Bool := true)
+    (preState? : Option Game := none) (suppressEmblemLog : Bool := false)
+    (suppressReturnLog : Bool := false) (skipLogIds : Array ObjectId := #[]) : Game :=
+  g.expireEffectByIdWith movementHooks eid cause reconcileControl
+    preState? suppressEmblemLog suppressReturnLog skipLogIds
+
+/-- Hook-free wrapper around `restoreCopiesWhereWith`. -/
+def restoreCopiesWhere (g : Game)
+    (sel : Game → EffectId → Option GameObject → EffectDuration → Bool)
+    (cause : Option EventCause := none)
+    (reconcileControl : Bool := true)
+    (suppressLog : Bool := false)
+    (skipLogIds : Array ObjectId := #[])
+    (preState? : Option Game := none) : Game :=
+  g.restoreCopiesWhereWith movementHooks sel cause reconcileControl
+    suppressLog skipLogIds preState?
+
+/-- Hook-free wrapper around `createEffectWith`. -/
+def createEffect (g : Game) (eff : ContinuousEffect)
+    (cause : Option EventCause := none) (reconcileControl : Bool := true) : Game :=
+  g.createEffectWith movementHooks eff cause reconcileControl
+
+/-- Hook-free wrapper around `expireMatchingWith`. -/
+def expireMatching (g : Game) (pred : ContinuousEffect → Bool)
+    (cause : Option EventCause := none) (reconcileControl : Bool := true)
+    (preState? : Option Game := none) (suppressEmblemLog : Bool := false)
+    (suppressReturnLog : Bool := false) (skipLogIds : Array ObjectId := #[]) : Game :=
+  g.expireMatchingWith movementHooks pred cause reconcileControl
+    preState? suppressEmblemLog suppressReturnLog skipLogIds
+
+/-- Hook-free wrapper around `expireAllWith`. -/
+def expireAll (g : Game) (eff : ContinuousEffect)
+    (cause : Option EventCause := none) : Game :=
+  g.expireAllWith movementHooks eff cause
+
+/-- Hook-free wrapper around `syncImpendingNotACreatureWith`. -/
+def syncImpendingNotACreature (g : Game) (id : ObjectId)
+    (cause : Option EventCause := none) : Game :=
+  g.syncImpendingNotACreatureWith movementHooks id cause
+
+/-- Hook-free wrapper around `changeObjectWith`. -/
+def changeObject (g : Game) (id : ObjectId) (c : ObjectChange) : Game :=
+  g.changeObjectWith movementHooks id c
+
+/-- Hook-free wrapper around `expireEffectSetWith`. -/
+def expireEffectSet (g : Game)
+    (pred : Game → EffectId → ContinuousEffect → Bool)
+    (opts : ExpireEffectSetOpts := {}) : Game :=
+  g.expireEffectSetWith movementHooks pred opts
+
+/-- Hook-free wrapper around `expireLeavingObjectEffectsWithLogsWith`. -/
+def expireLeavingObjectEffectsWithLogs (g : Game) (old : GameObject)
+    (cause : Option EventCause := some (.gameRule .leavingZone))
+    (preState? : Option Game := none) (suppressEmblemLog : Bool := false)
+    (suppressReturnLog : Bool := false) (skipLogIds : Array ObjectId := #[])
+    (coLeavingIds : Array ObjectId := #[])
+    (includeWhileSource : Bool := false) : Game :=
+  g.expireLeavingObjectEffectsWithLogsWith movementHooks old cause
+    preState? suppressEmblemLog suppressReturnLog skipLogIds coLeavingIds includeWhileSource
 
 /-- Run `f` inside an event batch (`Core.withBatchCoreReturn`), then flush any
 CR 610.3 `linkedExile` returns queued while the batch was open once the
@@ -1116,59 +1288,6 @@ def nextActorWithHandCard (g : Game) (players : Array PlayerId) :
     Option (PlayerId × Array PlayerId) :=
   g.nextActorWhere players (fun p =>
     g.stillInGame p && !(g.discardableHandIds p).isEmpty)
-
-/-- Sacrifice each `(actor, oid)` in `remaining` sequentially inside an open or
-standalone batch, pausing on `Pending.chooseReplacement` or `sbaPaused` and
-optionally creating a 4/4 Beast token if `createBeastFor` is set. -/
-def sacrificePermanentsLoop (g : Game) (remaining : Array (PlayerId × ObjectId))
-    (preBattlefield : Option (Array GameObject) := none)
-    (cause : Option EventCause := none)
-    (createBeastFor : Option PlayerId := none)
-    (passiveLog : Bool := false) : Game :=
-  if g.sbaPaused then
-    g.chainWork
-      (.sacrificePermanentsLoop remaining preBattlefield cause createBeastFor passiveLog)
-  else
-    let runLoop (g : Game) : Game := Id.run do
-      let mut g := g
-      let preBf := preBattlefield.getD g.battlefield
-      for i in [0:remaining.size] do
-        let (who, id) := remaining[i]!
-        match g.findObject? id with
-        | some o =>
-          if o.isOnBattlefield then
-            let msg :=
-              if passiveLog then s!"{g.name o} is sacrificed"
-              else s!"{(g.player who).name} sacrifices {g.name o}"
-            g := g.sacrificeToGraveyard o msg
-              (cause := cause) (preBattlefield := some preBf)
-            if g.sbaPaused then
-              let rem := remaining.extract (i + 1) remaining.size
-              g := g.chainWork
-                (.sacrificePermanentsLoop rem (some preBf) cause createBeastFor passiveLog)
-              return g
-        | none => pure ()
-      if let some ctrl := createBeastFor then
-        g := g.createKindTokens ctrl .beast44trample 1 (cause := cause)
-      return g
-    if remaining.size > 1 && g.currentBatch.isNone then
-      g.withBatch cause runLoop
-    else
-      runLoop g
-
-/-- Sacrifice the chosen creatures simultaneously. -/
-def finishChosenSacrifices (g : Game) (chosen : Array ObjectId) : Game :=
-  let pairs := chosen.filterMap (fun id =>
-    match g.findObject? id with
-    | some o =>
-      if o.isOnBattlefield && g.isCreature o then
-        some ((g.controllerOf o).getD o.owner, id)
-      else none
-    | none => none)
-  let preBf := g.battlefield
-  let g := if g.pending != .none then g.change (.pending .none) else g
-  g.withBatch none fun g =>
-    g.sacrificePermanentsLoop pairs (preBattlefield := some preBf)
 
 /-- Log `msg` for each player in `ps`. -/
 def logForPlayers (g : Game) (ps : Array PlayerId) (msg : PlayerId → String) : Game :=

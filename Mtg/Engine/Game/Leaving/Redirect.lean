@@ -1,5 +1,5 @@
 import Mtg.Engine.Game.Leaving.Permanent
-import Mtg.Engine.Game.Targeting
+import Mtg.Engine.Game.ProposalResume
 
 /-!
 # CR 800.4 Pending & Resolution-Choice Redirection (`Game.Leaving.Redirect`)
@@ -10,26 +10,6 @@ pruning, or transferring open prompts when a player leaves a multiplayer game.
 
 namespace Mtg.Engine
 namespace Game
-
-@[extern "mtg_game_amass"]
-private opaque amass (g : Game) (controller : PlayerId) (subtype : CardSubtype) (n : Nat)
-    (attach : Option ObjectId := none) (cause : Option EventCause := none) : Game := g
-
-@[extern "mtg_game_finish_amass_on"]
-private opaque finishAmassOn (g : Game) (controller : PlayerId) (armyId : ObjectId)
-    (subtype : CardSubtype) (n : Nat) (attach : Option ObjectId := none)
-    (stage : AmassStage := .putCounters) (cause : Option EventCause := none) : Game := g
-
-@[extern "mtg_game_finish_choose_cards"]
-private opaque finishChooseCards (g : Game) (p : PlayerId) (chosen : Array ObjectId)
-    (purpose : ObjectChoiceAction) (cause : Option EventCause := none) : Game := g
-
-@[extern "mtg_game_sequence_all_targets_illegal"]
-private opaque sequenceAllTargetsIllegal (g : Game) (controller : PlayerId) (effect : Effect)
-    (targets : Array Target) (sourceId : Option ObjectId := none) : Bool := false
-
-@[extern "mtg_game_auto_resolve_choose_object"]
-private opaque autoResolveSingleChooseObject (g : Game) (id : ObjectId) : Game := g
 
 /-- Redirect one of the eight declarative `ResolutionChoice` primitives after `p` leaves
 the game (CR 800.4f–h). -/
@@ -742,7 +722,7 @@ and other pending choices they would make are skipped or passed on
 `.pending` for the redirected prompt so `playerLeavesGameCore` can restore it
 after the departure batch, control-loss exiles, and linked-exile returns.
 Does not grant priority. -/
-def redirectPendingAfterLeave (g : Game) (p : PlayerId)
+def redirectPendingAfterLeaveWith (g : Game) (drain : TrampolineDrain) (p : PlayerId)
     (abortedProposal : Bool := false) (pending : Pending := g.pending)
     (alreadyClearedProposalCkpt : Bool := false) : Game × Pending :=
   let abortedProp := abortedProposal || g.isProposalAbortedByLeave p
@@ -977,13 +957,13 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
             match g.tasks.back? with
             | some (.interp st) =>
               if st.stack.back?.any (fun | .afterRandomObject .. => true | _ => false) then
-                g.withFreshScope fun g => g.runUntilIdleOrPromptFwd (g.tasks.size - 1)
+                g.withFreshScope fun g => drain g (g.tasks.size - 1)
               else g.change (.stashedCause none)
             | _ => g.change (.stashedCause none)
           (g, g.pending)
         else if liveIds.size == 1 then
           let g := g.withFreshScope fun g =>
-            g.autoResolveSingleChooseObject liveIds[0]!
+            g.autoResolveSingleChooseObjectWith drain liveIds[0]!
           (g, g.pending)
         else if liveIds != ids then
           (g, .resolveRandom (.chooseObject liveIds))

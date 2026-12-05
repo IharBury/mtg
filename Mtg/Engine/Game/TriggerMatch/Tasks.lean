@@ -282,6 +282,17 @@ def chainTask (g : Game) (frame : TaskFrame) : Game :=
 def chainWork (g : Game) (step : WorkStep) : Game :=
   g.chainTask (.work step)
 
+/-- Count `.sbaFixpoint` frames queued at or above the active task-chaining base
+(`g.taskInsertBase.getD g.tasks.size`). -/
+def scopedSbaFixpointCount (g : Game) : Nat :=
+  let base := min (g.taskInsertBase.getD g.tasks.size) g.tasks.size
+  Id.run do
+    let mut n := 0
+    for i in [base:g.tasks.size] do
+      if let .sbaFixpoint _ := g.tasks[i]! then
+        n := n + 1
+    return n
+
 /-- Current active protected-prefix depth on `g.tasks` (`0` when no enclosing
 trampoline or protected scope is active). -/
 @[inline] def activeStopDepth (g : Game) : Nat :=
@@ -553,6 +564,10 @@ def appendDepartedManyToTasks (g : Game) (dep : Array PlayerId) : Game :=
     let nextTasks := g.tasks.map (TaskFrame.appendDepartedMany dep)
     if nextTasks == g.tasks then g
     else g.change (.setTasks nextTasks)
+
+/-- Whether any triggered abilities are waiting to be placed onto the stack (CR 603.3b). -/
+def hasWaitingTriggers (g : Game) : Bool :=
+  !g.waitingTriggers.isEmpty
 
 end Game
 end Mtg.Engine

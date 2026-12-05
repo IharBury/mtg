@@ -1,4 +1,4 @@
-import Mtg.Engine.Game.Allocation
+import Mtg.Engine.Game.Expiry
 import Mtg.Engine.Game.EtbReplacements
 import Mtg.Engine.Game.EvalExpr
 
@@ -212,7 +212,7 @@ def createOneToken (g : Game) (controller : PlayerId) (printed : CardDef)
         (g.findObject? newId).orElse (fun _ => g.followMovedToZone? newId (fun _ => true))
           |>.getD (noTokenCreated controller printed)
       (g, retObj)
-    if !hadOpenBatch then (g.flushQueuedLinkedExileFwd, tok) else (g, tok)
+    if !hadOpenBatch then (g.flushQueuedLinkedExile, tok) else (g, tok)
 
 /-- A 0/0 black Army creature token of the given subtype (amass). -/
 def armyToken (subtype : CardSubtype) : CardDef := {
@@ -703,7 +703,7 @@ def createTokenBatches (g : Game) (batches : Array ProposedTokenBatch)
       let fallbackCard := (batches[0]?.map (·.printed)).getD { name := "", types := #[], isToken := true }
       (g, noTokenCreated fallbackCtrl fallbackCard)
   if !hadOpenBatch then
-    let g := g.flushQueuedLinkedExileFwd
+    let g := g.flushQueuedLinkedExile
     (g, (g.findObject? tok.id).getD tok)
   else
     (g, tok)
@@ -1162,7 +1162,7 @@ def makeTokenSpecBatched (g : Game) (p : PlayerId) (k : TokenSpec) (n : Nat := 1
     let batchCause := cause.orElse (fun _ => g.resolvingBatchCause p none)
     (g.withBatchCore batchCause fun g =>
       g.createKindTokens p k n (resetRecent := false) (cause := cause)
-        (copyEnv := envWithX) (x := x) (extraCounters := extraCounters)).flushQueuedLinkedExileFwd
+        (copyEnv := envWithX) (x := x) (extraCounters := extraCounters)).flushQueuedLinkedExile
 
 end Game
 end Mtg.Engine

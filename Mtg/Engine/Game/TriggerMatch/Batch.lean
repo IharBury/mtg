@@ -428,24 +428,21 @@ def withProposalActionM {ε : Type} (g : Game) (kind : ProposalActionKind)
     else
       return g1.change .endProposalAction
 
-/-- Forward reference to `Movement.flushQueuedLinkedExile` (resolved at link time via `@[export]`). -/
-@[extern "mtg_game_flush_queued_linked_exile"]
-opaque flushQueuedLinkedExileFwd (g : Game) (suppressInteractive : Bool := false) : Game := g
-
-/-- Forward reference to `Trampoline.runUntilIdleOrPrompt` (resolved at link time via `@[export]`). -/
-@[extern "mtg_game_run_until_idle_or_prompt"]
-opaque runUntilIdleOrPromptFwd (g : Game) (stopDepth : Nat := 0) : Game := g
+/-- Pure callback type for `Trampoline.runUntilIdleOrPrompt`, threaded from
+`Trampoline.lean` into lower modules to eliminate cross-module `@[extern]`
+forward declarations. -/
+abbrev TrampolineDrain := Game → Nat → Game
 
 /-- Ensure a bottom-most priority owner for `p`; if `g.tasks` was empty before
 ensuring the owner and no prompt is open, drain the newly inserted priority
 driver immediately without popping pre-existing frames from an enclosing stack. -/
-def ensureControlOwnerAndDrainIfIdle (g : Game) (p : PlayerId) : Game :=
+def ensureControlOwnerAndDrainIfIdleWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) : Game :=
   if g.over then g
   else
     let wasEmpty := g.tasks.isEmpty
     let g := g.ensureControlOwner p
     if wasEmpty && g.pending == .none && g.afterRandom == .none && !g.sbaPaused then
-      g.runUntilIdleOrPromptFwd 0
+      drain g 0
     else g
 
 

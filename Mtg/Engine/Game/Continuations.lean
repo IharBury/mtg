@@ -12,7 +12,7 @@ namespace Game
 
 /-- Execute a deferred `PostStep` continuation after a CR 616.1
 `Pending.chooseReplacement` pause finishes. -/
-partial def stepPostStep (g : Game) (step : PostStep) : Game :=
+partial def stepPostStepWith (g : Game) (drain : TrampolineDrain) (step : PostStep) : Game :=
   match step with
   | .enteredBattlefieldPutRestBottomRandom p cardId rest cause =>
     let g :=
@@ -94,7 +94,7 @@ partial def stepPostStep (g : Game) (step : PostStep) : Game :=
   | .putRestOnBottomRandom p rest cause =>
     g.putRestOnBottomRandom p rest (cause := cause)
   | .continueOpeningBegin remainingIds =>
-    g.continueOpeningBegin remainingIds
+    g.continueOpeningBeginWith drain remainingIds
   | .resumeChooseModeAfterLeave p =>
     let promptIfTriggersNeedTargets (g : Game) : Game :=
       if !g.over && g.pending == .none && g.continuations.isEmpty &&
@@ -105,14 +105,14 @@ partial def stepPostStep (g : Game) (step : PostStep) : Game :=
       let g :=
         if g.proposedSpell.any (fun prop =>
             !g.stillInGame prop.caster || (g.findObject? prop.spellId).isNone) then
-          (if g.pending == .none then g else g.change (.pending .none)).reverseProposedSpell
+          (if g.pending == .none then g else g.change (.pending .none)).reverseProposedSpellWith drain
             (resumeContinuation := true) (alwaysGrantPriority := true)
         else g
       g.completeActiveResolutions
     else if !g.stillInGame p then
       if g.proposedSpell.any (·.caster == p) then
         promptIfTriggersNeedTargets
-          (g.reverseProposedSpell (resumeContinuation := true) (alwaysGrantPriority := true))
+          (g.reverseProposedSpellWith drain (resumeContinuation := true) (alwaysGrantPriority := true))
       else g
     else
       match g.proposedSpell with
@@ -128,16 +128,16 @@ partial def stepPostStep (g : Game) (step : PostStep) : Game :=
               g.change (.pending (.chooseMode p))
             else
               promptIfTriggersNeedTargets
-                (g.reverseProposedSpell (resumeContinuation := true) (alwaysGrantPriority := true))
+                (g.reverseProposedSpellWith drain (resumeContinuation := true) (alwaysGrantPriority := true))
           | .spell =>
             match g.findObject? prop.spellId with
             | none =>
               promptIfTriggersNeedTargets
-                (g.reverseProposedSpell (resumeContinuation := true) (alwaysGrantPriority := true))
+                (g.reverseProposedSpellWith drain (resumeContinuation := true) (alwaysGrantPriority := true))
             | some spell =>
               if spell.zone != .stack || !g.sourceStillPayable prop then
                 promptIfTriggersNeedTargets
-                  (g.reverseProposedSpell (resumeContinuation := true) (alwaysGrantPriority := true))
+                  (g.reverseProposedSpellWith drain (resumeContinuation := true) (alwaysGrantPriority := true))
               else
                 let face := g.baseCard spell
                 let effModes := g.evalSpellModes p spell
@@ -156,17 +156,17 @@ partial def stepPostStep (g : Game) (step : PostStep) : Game :=
                 if validChosen.size < g.maxModesFor p face && more then
                   g.change (.pending (.chooseMode p))
                 else if !validChosen.isEmpty && validChosen.size ≥ minModes then
-                  g.afterModesChosen p
+                  g.afterModesChosenWith drain p
                 else if validChosen.isEmpty && minModes == 0 then
                   g.change (.pending (.chooseMode p))
                 else
                   promptIfTriggersNeedTargets
-                    (g.reverseProposedSpell (resumeContinuation := true) (alwaysGrantPriority := true))
+                    (g.reverseProposedSpellWith drain (resumeContinuation := true) (alwaysGrantPriority := true))
           | .turnFaceUp =>
             if g.sourceStillPayable prop && (g.findObject? prop.spellId).any (·.isOnBattlefield) then g
             else
               promptIfTriggersNeedTargets
-                (g.reverseProposedSpell (resumeContinuation := true) (alwaysGrantPriority := true))
+                (g.reverseProposedSpellWith drain (resumeContinuation := true) (alwaysGrantPriority := true))
   | .resumeChooseTargetsAfterLeave p =>
     let promptIfTriggersNeedTargets (g : Game) : Game :=
       if !g.over && g.pending == .none && g.continuations.isEmpty &&
@@ -179,7 +179,7 @@ partial def stepPostStep (g : Game) (step : PostStep) : Game :=
           (!g.stillInGame p || (g.findObject? prop.spellId).isNone || !g.sourceStillPayable prop))
     let g :=
       if ownPropNeedsReverse then
-        (if g.pending == .none then g else g.change (.pending .none)).reverseProposedSpell
+        (if g.pending == .none then g else g.change (.pending .none)).reverseProposedSpellWith drain
           (resumeContinuation := true) (alwaysGrantPriority := true)
       else g
     let pendingBlocksTargets :=
@@ -188,7 +188,7 @@ partial def stepPostStep (g : Game) (step : PostStep) : Game :=
       | _ => true
     if g.over then
       if ownPropNeedsReverse then g
-      else g.afterTriggerTargetsChosen
+      else g.afterTriggerTargetsChosenWith drain
     else if ownPropNeedsReverse && (pendingBlocksTargets || g.afterRandom != .none) then
       g
     else
@@ -197,7 +197,7 @@ partial def stepPostStep (g : Game) (step : PostStep) : Game :=
         if ownPropNeedsReverse then
           promptIfTriggersNeedTargets g
         else
-          g.afterTriggerTargetsChosen
+          g.afterTriggerTargetsChosenWith drain
       | some obj =>
         let isPropSpell := g.proposedSpell.any (·.spellId == obj.id)
         let caster :=
@@ -210,9 +210,9 @@ partial def stepPostStep (g : Game) (step : PostStep) : Game :=
         if !g.stillInGame caster then
           if isPropSpell then
             promptIfTriggersNeedTargets
-              (g.reverseProposedSpell (resumeContinuation := true) (alwaysGrantPriority := true))
+              (g.reverseProposedSpellWith drain (resumeContinuation := true) (alwaysGrantPriority := true))
           else
-            (g.ceaseToExist obj.id (cause := some (.gameRule .triggeredAbility))).afterTriggerTargetsChosen
+            (g.ceaseToExist obj.id (cause := some (.gameRule .triggeredAbility))).afterTriggerTargetsChosenWith drain
         else
           let hasLegal := !(g.legalProposedTargets caster obj).isEmpty
           let allowZero :=
@@ -230,14 +230,14 @@ partial def stepPostStep (g : Game) (step : PostStep) : Game :=
             else g.change (.pending (.chooseTargets caster))
           else if isPropSpell then
             promptIfTriggersNeedTargets
-              (g.reverseProposedSpell (resumeContinuation := true)
+              (g.reverseProposedSpellWith drain (resumeContinuation := true)
                 (extraLog := some s!"{g.name obj} has no legal target and can't be cast")
                 (alwaysGrantPriority := true))
           else
             let objName := g.name obj
             let g := g.ceaseToExist obj.id (cause := some (.gameRule .triggeredAbility))
               |>.logMsg s!"{objName}'s triggered ability has no legal target and is removed from the stack (CR 603.3d)"
-            g.afterTriggerTargetsChosen
+            g.afterTriggerTargetsChosenWith drain
   | .resumeTriggerModesAfterLeave p objectId minTotal maxTotal chosen =>
     let finishMode (g1 : Game) : Game := g1.ensureControlOwner g1.activePlayer
     if g.over || !g.stillInGame p then finishMode g
@@ -282,7 +282,7 @@ partial def stepPostStep (g : Game) (step : PostStep) : Game :=
     if g.proposalCostPromptStillPayable p savedP then
       g.change (.pending savedP)
     else if g.proposedSpell.any (·.caster == p) then
-      let g := g.reverseProposedSpell (resumeContinuation := true) (alwaysGrantPriority := true)
+      let g := g.reverseProposedSpellWith drain (resumeContinuation := true) (alwaysGrantPriority := true)
       if !g.over && g.pending == .none && g.continuations.isEmpty &&
           g.triggerNeedingTargets.isSome then
         g.promptTriggerTargetsIfNeeded
@@ -291,9 +291,11 @@ partial def stepPostStep (g : Game) (step : PostStep) : Game :=
       g.completeActiveResolutions
     else g
   | .runAfterRandom after =>
-    g.runInGameAfterRandom after (guardDeparted := true)
+    g.runInGameAfterRandomWith drain after (guardDeparted := true)
   | .finishEndCombatPhase rem actor cause sbaDone =>
     g.endCombatPhaseContinue rem actor cause sbaDone
+  | .turnPermanentsFaceUp actor remainingIds cause =>
+    g.turnPermanentsFaceUp actor remainingIds cause
   | .grantAdventureExilePermission controller cardId cause =>
     match g.followMovedToZone? cardId (· == .exile) with
     | some o =>
@@ -376,7 +378,7 @@ partial def stepPostStep (g : Game) (step : PostStep) : Game :=
   | .logIfCountersIncreased targetId before msg =>
     g.logIfCountersIncreased targetId before msg
   | .afterTriggerTargetsChosen =>
-    g.afterTriggerTargetsChosen
+    g.afterTriggerTargetsChosenWith drain
   | .finishAbilityResolution snap controller sourceId sagaChapter ab? alreadyResolved =>
     g.finishAbilityResolutionTail snap controller sourceId sagaChapter ab? alreadyResolved
   | .finishInspectLibraryRest p restSpec rest cause =>
@@ -389,7 +391,7 @@ partial def stepPostStep (g : Game) (step : PostStep) : Game :=
 /-- Restore a saved `Pending` decision (and optional deferred aborted-proposal
 rewind) once a departure or replacement pause completes (CR 616.1 / 734.1 /
 800.4a). Uses `Game.tasks` and delimited `.proposalScope` frames directly. -/
-private def stepRestorePending (g : Game) (p : Pending)
+private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending)
     (promptLog : Option String) (departed : Array PlayerId)
     (rewindProposal : Bool) : Game :=
   let g := g.popEmptyTopContinuationFrames
@@ -413,7 +415,7 @@ private def stepRestorePending (g : Game) (p : Pending)
     if validReplForDefer then
       (g.insertRestoreAfterOpenBatch (.work (.restorePending .none none departed true)), p, false)
     else if rewindProposal then
-      let g := g.rewindAbortedProposalOnLeave departed
+      let g := g.rewindAbortedProposalOnLeaveWith drain departed
       let g := g.popEmptyTopContinuationFrames
       if g.sbaPaused then
         let g := if p != .none then g.chainWork (.restorePending p promptLog departed false) else g
@@ -439,7 +441,7 @@ private def stepRestorePending (g : Game) (p : Pending)
   let openPrompt (g : Game) : Game := openPromptWith g p
   let reverseIfProposed (g : Game) : Game :=
     if g.proposedSpell.isSome then
-      g.reverseProposedSpell (resumeContinuation := true)
+      g.reverseProposedSpellWith drain (resumeContinuation := true)
     else g
   match p with
   | .none => g
@@ -537,11 +539,11 @@ private def stepRestorePending (g : Game) (p : Pending)
             match g.tasks.back? with
             | some (.interp st) =>
               if st.stack.back?.any (fun | .afterRandomObject .. => true | _ => false) then
-                g.runUntilIdleOrPromptFwd (g.tasks.size - 1)
+                drain g (g.tasks.size - 1)
               else g.change (.stashedCause none)
             | _ => g.change (.stashedCause none)
           else if liveIds.size == 1 then
-            g.autoResolveSingleChooseObjectCore liveIds[0]!
+            g.autoResolveSingleChooseObjectCoreWith drain liveIds[0]!
           else
             openPromptWith g (.resolveRandom (.chooseObject liveIds))
         else
@@ -550,13 +552,13 @@ private def stepRestorePending (g : Game) (p : Pending)
     else
       let (g, nextP) := effectiveDeparted.foldl (fun (g, curP) dep =>
         if curP == .none then (g, .none)
-        else g.redirectPendingAfterLeave dep (pending := curP)) (g, p)
+        else g.redirectPendingAfterLeaveWith drain dep (pending := curP)) (g, p)
       if nextP != .none then
         openPromptWith g nextP
       else g
 
 /-- Single-step executor for `TaskFrame.work step` on the trampoline. -/
-def stepWorkStep (g : Game) (step : WorkStep) : Game :=
+def stepWorkStepWith (g : Game) (drain : TrampolineDrain) (step : WorkStep) : Game :=
   match step with
   | .shuffleThen p onDone =>
     g.shuffleThen p onDone
@@ -599,7 +601,7 @@ def stepWorkStep (g : Game) (step : WorkStep) : Game :=
         (cause := cause) (skipReplace := skipReplace)
     | none => g
   | .dealAssignedCombatDamage startIdx =>
-    g.dealAssignedCombatDamage startIdx (isResume := true)
+    g.dealAssignedCombatDamageWith drain startIdx (isResume := true)
   | .gainLife p n cause =>
     g.gainLife p n (cause := cause)
   | .putCounters targetId kind n byPlayer cause log? entersWith requireSaga =>
@@ -708,7 +710,7 @@ def stepWorkStep (g : Game) (step : WorkStep) : Game :=
   | .finishManaAbilityMountainTrigger player sourceId =>
     g.finishManaAbilityMountainTrigger player sourceId
   | .restorePending p promptLog departed rewindProposal =>
-    g.stepRestorePending p promptLog departed rewindProposal
+    g.stepRestorePending drain p promptLog departed rewindProposal
   | .closeBatch batchId startIdx =>
     g.finishOpenBatchAndLinkedExile batchId startIdx
   | .restorePausedBatch batchId startIdx wasDiscard cause snapshot closeIfOrphaned queuedLinkedExile =>
@@ -717,11 +719,11 @@ def stepWorkStep (g : Game) (step : WorkStep) : Game :=
     match g.proposedSpell with
     | none => g
     | some prop =>
-      match g.completeActivation prop with
+      match g.completeActivationWith drain prop with
       | .ok g' => g'
-      | .error _ => g.reverseProposedSpell (resumeContinuation := true)
+      | .error _ => g.reverseProposedSpellWith drain (resumeContinuation := true)
   | .finishBecomeActivated caster srcName srcId act abId srcSnap srcOrig =>
-    g.becomeActivated caster srcName srcId act
+    g.becomeActivatedWith drain caster srcName srcId act
       (abilityId := abId) (sourceSnapshot := srcSnap) (sourceOriginal := srcOrig)
   | .finishBecomeCast caster spellId grantPriority =>
     if g.sbaPaused then
@@ -731,9 +733,9 @@ def stepWorkStep (g : Game) (step : WorkStep) : Game :=
           !g.proposedSpell.any (fun prop =>
             prop.spellId == spellId &&
               prop.maxCastManaValue?.any (fun mx => g.objectManaValue sp > mx))) then
-      g.becomeCast caster (g.object! spellId) (grantPriority := grantPriority)
+      g.becomeCastWith drain caster (g.object! spellId) (grantPriority := grantPriority)
     else if g.proposedSpell.isSome && g.hasProposalScope then
-      g.reverseProposedSpell (resumeContinuation := true)
+      g.reverseProposedSpellWith drain (resumeContinuation := true)
     else
       let clearChanges : Array EngineChange :=
         (if g.proposedSpell.isSome then #[EngineChange.proposedSpell none] else #[]) ++
@@ -743,29 +745,29 @@ def stepWorkStep (g : Game) (step : WorkStep) : Game :=
       else if grantPriority then g.ensureControlOwner caster
       else g
   | .finishPostCast caster grantPriority =>
-    g.finishPostCast caster (grantPriority := grantPriority)
+    g.finishPostCastWith drain caster (grantPriority := grantPriority)
   | .finishProposedSpellCosts stage grantPriority =>
-    match g.finishProposedSpellCosts stage grantPriority with
+    match g.finishProposedSpellCostsWith drain stage grantPriority with
     | .ok g' => g'
-    | .error _ => g.reverseProposedSpell (resumeContinuation := true)
+    | .error _ => g.reverseProposedSpellWith drain (resumeContinuation := true)
   | .finishTurnFaceUp caster spellId =>
-    g.completeTurnFaceUp caster spellId
+    g.completeTurnFaceUpWith drain caster spellId
   | .endProposalAction clearScope =>
     let g := if clearScope && g.hasProposalScope then g.change .clearProposalScope else g
     if g.hasProposalScope then g.change .endProposalAction else g
   | .payCostPickItems p abilityId sourceId pick remainingIds counterKinds =>
-    g.payCostPickItems p abilityId sourceId pick remainingIds (counterKinds := counterKinds)
+    g.payCostPickItemsWith drain p abilityId sourceId pick remainingIds (counterKinds := counterKinds)
   | .finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource stage sinceIdx removeIndestructible removePlusOnes? loyaltyDelta? putStun =>
-    g.finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource stage
+    g.finishActivationExtraCostsWith drain p sourceId forObject sacrificeSource exileSource stage
       (sinceIdx := sinceIdx)
       (removeIndestructible := removeIndestructible)
       (removePlusOnes := removePlusOnes?)
       (loyaltyDelta := loyaltyDelta?)
       (putStun := putStun)
   | .finishPostLoyaltyActivated caster srcName srcId act abId srcSnap srcOrig =>
-    g.finishPostLoyaltyActivated caster srcName srcId act abId srcSnap srcOrig
+    g.finishPostLoyaltyActivatedWith drain caster srcName srcId act abId srcSnap srcOrig
   | .finishActivateManaAbilityPicks p id oname mana remainingPicks remainingCostIds tap sacrificeSelf activatedIdx restriction damageYou isMountain prevPending exileSelf powerUp exhaust riders exileFromZone? discardSelf exileSymIds extraEffect? removeIndestructible removePlusOnesCount crewIds putStunOnSource crewPower? keepUntilEot =>
-    g.finishActivateManaAbilityPicks p id oname mana remainingPicks remainingCostIds tap sacrificeSelf activatedIdx restriction damageYou isMountain prevPending
+    g.finishActivateManaAbilityPicksWith drain p id oname mana remainingPicks remainingCostIds tap sacrificeSelf activatedIdx restriction damageYou isMountain prevPending
       (exileSelf := exileSelf) (powerUp := powerUp) (exhaust := exhaust) (riders := riders)
       (exileFromZone? := exileFromZone?) (discardSelf := discardSelf) (exileSymIds := exileSymIds)
       (extraEffect? := extraEffect?) (removeIndestructible := removeIndestructible)
@@ -773,7 +775,7 @@ def stepWorkStep (g : Game) (step : WorkStep) : Game :=
       (putStunOnSource := putStunOnSource) (crewPower? := crewPower?)
       (keepUntilEot := keepUntilEot)
   | .finishActivateManaAbilityPostSac p id oname srcSnap mana tap activatedIdx restriction damageYou isMountain prevPending powerUp exhaust riders extraEffect? keepUntilEot =>
-    g.finishActivateManaAbilityPostSac p id oname srcSnap mana tap activatedIdx restriction damageYou isMountain prevPending
+    g.finishActivateManaAbilityPostSacWith drain p id oname srcSnap mana tap activatedIdx restriction damageYou isMountain prevPending
       (powerUp := powerUp) (exhaust := exhaust) (riders := riders) (extraEffect? := extraEffect?)
       (keepUntilEot := keepUntilEot)
   | .runModalManaEffect p sourceId eff =>
@@ -809,7 +811,7 @@ def stepWorkStep (g : Game) (step : WorkStep) : Game :=
   | .finishRecruitDiscard p isLand =>
     g.finishRecruitDiscard p isLand
   | .finishBeginOnBattlefield fromId remainingIds =>
-    g.finishBeginOnBattlefield fromId remainingIds
+    g.finishBeginOnBattlefieldWith drain fromId remainingIds
   | .loseLifeAfterDraw p life cause =>
     g.loseLife p life (cause := cause)
   | .continueSpellModes controller modeEffects remainingTargets castFromGraveyard kicked giftPromised chosenX sourceId skippedOptionalSlots lastKnownPower lastKnownToughness =>
@@ -869,7 +871,7 @@ def stepWorkStep (g : Game) (step : WorkStep) : Game :=
         else (fun preId _ => matchedPreIds.contains preId)
       g.finishMillChooseForHand p preIds pred max mustOne (cause := cause)
   | .finishPostStep step =>
-    g.stepPostStep step
+    g.stepPostStepWith drain step
   | .setLife p life msg cause =>
     g.setLife p life msg (cause := cause)
   | .logMessage msg =>
@@ -893,11 +895,11 @@ def stepWorkStep (g : Game) (step : WorkStep) : Game :=
       let g := if g.continuations.isEmpty then g.change (.pushContinuationFrame {}) else g
       let (g, stop, _) := g.withProtectedTaskPrefix fun g =>
         ((g.change (.postCastCleanup (some cleanup))).runPostCastCleanup, ())
-      let g := g.runUntilIdleOrPromptFwd stop
+      let g := drain g stop
       if g.pending == .none && g.afterRandom == .none then g.popEmptyTopContinuationFrames else g
   | .continueCheckpointReplay st =>
     let quiet := st.suppressInteractive || g.over || g.suppressInteractiveReplay
-    let g := g.replayKeptStreamCore { st with suppressInteractive := quiet }
+    let g := g.replayKeptStreamCoreWith drain { st with suppressInteractive := quiet }
       (runBatch := if quiet then
         (fun g0 f =>
           let (g1, res) := g0.withBatchCoreReturn none f (suppressInteractive := true)

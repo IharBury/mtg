@@ -1,0 +1,298 @@
+import Mtg.Engine.Game.EvalExpr
+import Mtg.Engine.Game.Layers.CombatQueries
+
+/-!
+# Activation-Cost Reservations & Cost-Item Predicates (`Game.ActivationCosts.Reservations`)
+
+Pure `Game.EvalExpr`-only reservation predicates, counter-kind resolution,
+`CostPick` object-matching predicates, and `CostSpec` helpers, kept below
+`ManaAbilities.PlainTap` so plain-`{T}` mana queries stay strictly acyclic
+with `ActivationCosts.Search`.
+-/
+
+namespace Mtg.Engine
+namespace Game
+
+/-- Default order for paying a cost with permanents: tokens first, then the
+lowest mana value. -/
+def cheapestFirst (g : Game) (cands : Array GameObject) : Array GameObject :=
+  let key (x : GameObject) : Nat := (if x.printed.isToken then 0 else 1000) + g.objectManaValue x
+  cands.qsort (fun a b => key a < key b)
+
+/-- Whether `sid` was already sacrificed from the battlefield as a cost for
+`forObject` (CR 601.2h). -/
+def sourceSacrificedForCost (g : Game) (sid : ObjectId) (forObject : Option ObjectId)
+    (sinceIdx : Nat := 0) : Bool :=
+  match forObject with
+  | none => false
+  | some fid =>
+    let slice := g.events.extract (min sinceIdx g.events.size) g.events.size
+    slice.any fun
+      | .rules _ (.zone (.moved before _ .battlefield _ ..)) cause _ =>
+        before.id == some sid &&
+          match cause.unreplaced with
+          | .costPayment .sacrifice _ (some f) => f == fid
+          | _ => false
+      | _ => false
+
+/-- Whether `sid` was already discarded from its owner's hand as a cost for
+`forObject` (CR 601.2h). -/
+def sourceDiscardedFromHandForCost (g : Game) (sid : ObjectId) (forObject : Option ObjectId)
+    (sinceIdx : Nat := 0) : Bool :=
+  match forObject with
+  | none => false
+  | some fid =>
+    let slice := g.events.extract (min sinceIdx g.events.size) g.events.size
+    slice.any fun
+      | .rules _ (.zone (.moved before _ (.hand _) _ ..)) cause _ =>
+        before.id == some sid &&
+          match cause.unreplaced with
+          | .costPayment .discard _ (some f) => f == fid
+          | _ => false
+      | _ => false
+
+/-- Whether `sid` was already tapped to pay `{T}` for `forObject` (CR 601.2h). -/
+def sourceTappedForCost (g : Game) (sid : ObjectId) (forObject : Option ObjectId)
+    (sinceIdx : Nat := 0) : Bool :=
+  match forObject with
+  | none => false
+  | some fid =>
+    let slice := g.events.extract (min sinceIdx g.events.size) g.events.size
+    slice.any fun
+      | .rules _ (.permanent (.tapped snap _)) cause _ =>
+        snap.id == some sid &&
+          match cause.unreplaced with
+          | .costPayment .tap _ (some f) => f == fid
+          | _ => false
+      | _ => false
+
+/-- Whether `sid` already paid a counter cost of `costKind` (and optional
+`counterKind?`) for `forObject` (CR 601.2h). -/
+def sourceCounterCostPaidFor (g : Game) (sid : ObjectId) (forObject : Option ObjectId)
+    (costKind : CostKind) (counterKind? : Option CounterKind := none)
+    (sinceIdx : Nat := 0) : Bool :=
+  match forObject with
+  | none => false
+  | some fid =>
+    let slice := g.events.extract (min sinceIdx g.events.size) g.events.size
+    slice.any fun
+      | .rules _ (.permanent (.counters (.object snap) ck ..)) cause _ =>
+        snap.id == some sid && counterKind?.all (· == ck) &&
+          match cause.unreplaced with
+          | .costPayment k _ (some f) => k == costKind && f == fid
+          | _ => false
+      | _ => false
+
+/-- Whether `sid` left the battlefield after `sinceIdx` as part of a cost paid
+by `p` (e.g. sacrificing or exiling `sid` to a CR 601.2g mana ability). -/
+def sourceRemovedByCostSince (g : Game) (p : PlayerId) (sid : ObjectId)
+    (sinceIdx : Nat := 0) : Bool :=
+  let slice := g.events.extract (min sinceIdx g.events.size) g.events.size
+  slice.any fun
+    | .rules _ (.zone (.moved before _ .battlefield _ ..)) cause _ =>
+      before.id == some sid &&
+        match cause.unreplaced with
+        | .costPayment .sacrifice q _ | .costPayment .exile q _ => q == p
+        | _ => false
+    | _ => false
+
+/-- Whether `prop` still requires its `sourceId` to remain on the battlefield
+for an unpaid battlefield-source cost (CR 601.2g / 601.2h / 602.2b). -/
+def proposedNeedsBattlefieldSource (g : Game) (prop : ProposedSpell)
+    (sinceIdx : Nat := (g.targetProposalCheckpoint?.map (·.eventsSize)).getD g.events.size) : Bool :=
+  match prop.sourceId with
+  | none => false
+  | some sid =>
+    if prop.kind == .turnFaceUp then true
+    else if prop.kind != .activatedAbility then false
+    else
+      let forObj := some prop.spellId
+      (prop.tapSource && !g.sourceTappedForCost sid forObj sinceIdx) ||
+        ((prop.sacrificeSource || prop.activation.any (·.cost.sacrificeSource)) &&
+          !g.sourceSacrificedForCost sid forObj sinceIdx) ||
+        prop.activation.any (·.cost.exileSourceFromBattlefield) ||
+        (prop.activation.any (·.cost.isLoyalty) && !prop.loyaltyPaid &&
+          !g.sourceCounterCostPaidFor sid forObj .loyalty (some .loyalty) sinceIdx) ||
+        (prop.removePlusOneX &&
+          !g.sourceCounterCostPaidFor sid forObj .removeCounters (some .plusOnePlusOne) sinceIdx) ||
+        (prop.activation.any (·.cost.removeStoryCounter) &&
+          !g.sourceCounterCostPaidFor sid forObj .removeCounters (some .story) sinceIdx) ||
+        (prop.activation.any (·.cost.removeIndestructibleCounter) &&
+          !g.sourceCounterCostPaidFor sid forObj .removeCounters (some .indestructible) sinceIdx) ||
+        (prop.activation.any (fun a =>
+          (a.cost.putStunCounterOnSource &&
+            !g.sourceCounterCostPaidFor sid forObj .putCounters (some .stun) sinceIdx) ||
+          (a.cost.sacrificeEquipmentAttachedToSource && g.pending == .activateManaAbilities prop.caster)))
+
+/-- Permanents currently reserved to tap for `prop` (`tapSource` if unpaid, plus
+`teamworkCreatures`; CR 601.2g–h). -/
+def proposedTapReservedIds (g : Game) (prop : ProposedSpell)
+    (sinceIdx : Nat := (g.targetProposalCheckpoint?.map (·.eventsSize)).getD g.events.size) :
+    Array ObjectId :=
+  let srcTap :=
+    match prop.sourceId with
+    | some sid =>
+      if prop.tapSource && !g.sourceTappedForCost sid (some prop.spellId) sinceIdx then #[sid]
+      else #[]
+    | none => #[]
+  srcTap ++ prop.teamworkCreatures
+
+/-- Permanents currently reserved to remain on the battlefield for `prop`
+(`sourceId` when `proposedNeedsBattlefieldSource`, `teamworkCreatures`, unpaid
+`sneakAttacker`, and unpaid `beamMeUpCreature`; CR 601.2g–h / 702.196a). -/
+def proposedBattlefieldRemovalReservedIds (g : Game) (prop : ProposedSpell)
+    (sinceIdx : Nat := (g.targetProposalCheckpoint?.map (·.eventsSize)).getD g.events.size) :
+    Array ObjectId :=
+  let srcSac :=
+    match prop.sourceId with
+    | some sid => if g.proposedNeedsBattlefieldSource prop sinceIdx then #[sid] else #[]
+    | none => #[]
+  let sneakSac :=
+    match prop.sneakAttacker with
+    | some aid => if !g.sneakPaid prop.spellId then #[aid] else #[]
+    | none => #[]
+  let beamCostPaid : Bool :=
+    g.events.any fun e =>
+      match e.change with
+      | .rules (.cast (.announced obj _ _ costs)) =>
+        obj == prop.spellId && costs.any (fun | .beamMeUp _ => true | _ => false)
+      | _ => false
+  let beamSac :=
+    match prop.beamMeUpCreature with
+    | some cid => if !beamCostPaid then #[cid] else #[]
+    | none => #[]
+  srcSac ++ prop.teamworkCreatures ++ sneakSac ++ beamSac
+
+/-- Non-battlefield objects (hand or graveyard) currently reserved for `prop`'s
+activation cost (CR 601.2g–h). -/
+def proposedNonBfRemovalReservedIds (prop : ProposedSpell) : Array ObjectId :=
+  match prop.sourceId with
+  | some sid =>
+    if prop.kind == .activatedAbility &&
+        (prop.discardSource ||
+          prop.activation.any (fun a =>
+            a.cost.discardSource || a.cost.exileSourceFromHand || a.isFromHand || a.isFromGraveyard)) then
+      #[sid]
+    else #[]
+  | none => #[]
+
+/-- Whether `prop` still has activation costs remaining to be paid after a
+CR 601.2h chosen-object cost step (`.crew`, `.zemoBoast`, or `CostPick`). -/
+def propHasRemainingExtraCosts (g : Game) (prop : ProposedSpell)
+    (remainingPicks : Array CostPick := (prop.activation.map costPicksOf).getD #[])
+    (sinceIdx : Nat := (g.targetProposalCheckpoint?.map (·.eventsSize)).getD g.events.size) : Bool :=
+  prop.kind != .activatedAbility ||
+    prop.sourceId.isNone ||
+    !remainingPicks.isEmpty ||
+    prop.needsSacrificeOther ||
+    prop.payLife > 0 ||
+    prop.discardSource ||
+    g.proposedNeedsBattlefieldSource prop sinceIdx ||
+    prop.activation.any (fun a =>
+      a.isFromGraveyard || a.isFromHand || a.isFromExile || a.cost.removeAnyNumberPlusOne)
+
+def matchingCounterCount (o : GameObject) (kind? : Option CounterKind) : Nat :=
+  match kind? with
+  | some k => o.status.counterCount k
+  | none => o.status.toCounterBag.foldl (fun acc (_, n) => acc + n) 0
+
+/-- Walk `remIds` in order, auto-resolving any object whose remaining counter
+removal is unambiguous (only one counter kind left, or all remaining counters
+on that object are being removed) and pausing with `.inl` at the first
+ambiguous object so the player can choose which counter kind to remove. -/
+def resolveCostCounterKinds (g : Game) (remIds : Array ObjectId)
+    (chosen : Array (ObjectId × CounterKind) := #[]) :
+    Sum (ObjectId × Array CounterKind × Array ObjectId × Array (ObjectId × CounterKind))
+        (Array (ObjectId × CounterKind)) := Id.run do
+  let mut acc := chosen
+  for i in [0:remIds.size] do
+    let tid := remIds[i]!
+    let tail := remIds.extract (i + 1) remIds.size
+    let bag :=
+      match g.findObject? tid with
+      | some o => o.status.toCounterBag
+      | none => #[]
+    let remBag := bag.filterMap fun (k, n) =>
+      let used := (acc.filter (fun (id, ck) => id == tid && ck == k)).size
+      if n > used then some (k, n - used) else none
+    let remTotal := remBag.foldl (fun s (_, n) => s + n) 0
+    let remNeedOnTid := 1 + (tail.filter (· == tid)).size
+    if remBag.isEmpty then
+      return .inr acc
+    else if remBag.size == 1 || remTotal ≤ remNeedOnTid then
+      acc := acc.push (tid, remBag[0]!.1)
+    else
+      return .inl (tid, remBag.map Prod.fst, tail, acc)
+  return .inr acc
+
+private partial def costItemAllowsObject (g : Game) (p : PlayerId) (sourceId : Option ObjectId)
+    (item : CostItem) (o : GameObject)
+    (tapSource sacrificeOrExileSource discardOrExileHandSource : Bool) : Bool :=
+  let perm := o.isOnBattlefield && g.controlledBy o p
+  let inHand := o.owner == p && o.zone == .hand p && isDiscardableCard o
+  let other := sourceId.all (o.id != ·)
+  let env : EvalEnv := { controller := p, sourceId }
+  match item with
+  | .sacrifice _ (.filter pred) =>
+    perm && !g.cantSacrificeObject p o && (!sacrificeOrExileSource || other) && EvalExpr.evalObjectPred g env (.live o) pred
+  | .discard _ .hand =>
+    inHand && (!discardOrExileHandSource || other)
+  | .discard _ (.matching pred) =>
+    inHand && (!discardOrExileHandSource || other) && EvalExpr.evalObjectPred g env (.live o) pred
+  | .exile _ zones (.filter pred) _ =>
+    let inZone :=
+      (zones.zones.contains .graveyard && o.owner == p && o.zone == .graveyard p && isDiscardableCard o) ||
+      (zones.zones.contains .hand && inHand && (!discardOrExileHandSource || other)) ||
+      (zones.zones.contains .battlefield && perm && (!sacrificeOrExileSource || other))
+    inZone && EvalExpr.evalObjectPred g env (.live o) pred
+  | .putOnLibrary _ zones (.filter pred) _ =>
+    let inZone :=
+      (zones.zones.contains .graveyard && o.owner == p && o.zone == .graveyard p && isDiscardableCard o) ||
+      (zones.zones.contains .hand && inHand && (!discardOrExileHandSource || other)) ||
+      (zones.zones.contains .battlefield && perm && (!sacrificeOrExileSource || other))
+    inZone && EvalExpr.evalObjectPred g env (.live o) pred
+  | .removeCounters _ kind? .self =>
+    perm && sourceId == some o.id && matchingCounterCount o kind? > 0
+  | .removeCounters _ kind? (.filter pred) =>
+    perm && EvalExpr.evalObjectPred g env (.live o) pred && matchingCounterCount o kind? > 0
+  | .tapObjects _ pred =>
+    perm && (!tapSource || other) && !o.status.tapped && EvalExpr.evalObjectPred g env (.live o) pred
+  | .returnToHand _ (.filter pred) =>
+    perm && (!sacrificeOrExileSource || other) && EvalExpr.evalObjectPred g env (.live o) pred
+  | .or choices =>
+    choices.any fun c =>
+      c.items.any fun sub =>
+        costItemAllowsObject g p sourceId sub o tapSource sacrificeOrExileSource discardOrExileHandSource
+  | _ => false
+
+/-- Whether `o` can pay `pick` for `p`'s ability of `sourceId`. -/
+def costPickAllows (g : Game) (p : PlayerId) (sourceId : Option ObjectId) (pick : CostPick)
+    (o : GameObject)
+    (tapSource : Bool := false)
+    (sacrificeOrExileSource : Bool := false)
+    (discardOrExileHandSource : Bool := false) : Bool :=
+  match pick with
+  | .custom item =>
+    costItemAllowsObject g p sourceId item o tapSource sacrificeOrExileSource discardOrExileHandSource
+
+
+/-- Append `CostPick.sacrificeAnotherCreatureOrArtifact` when `needsSacrificeOther`
+holds so disjointness is checked across all non-mana object picks (CR 118.10 / 602.2b). -/
+def costPicksWithSacrificeOther (picks : Array CostPick) (needsSacrificeOther : Bool) :
+    Array CostPick :=
+  if needsSacrificeOther then picks.push .sacrificeAnotherCreatureOrArtifact else picks
+
+/-- Whether a `.tapObjects (.totalPowerAtLeast ..)` cost item excludes the
+source permanent itself (`.otherThan .this`, CR 702.122a). -/
+def crewExcludesSelf (c : CostSpec) : Bool :=
+  c.items.any fun
+    | .tapObjects (.totalPowerAtLeast _) pred =>
+      match pred with
+      | .all ps => ps.contains (.otherThan .this)
+      | .otherThan .this => true
+      | _ => false
+    | _ => false
+
+
+end Game
+end Mtg.Engine

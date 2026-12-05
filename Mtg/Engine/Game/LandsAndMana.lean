@@ -40,7 +40,7 @@ def finishPlayLand (g : Game) (p : PlayerId) (id : ObjectId) (tapped : Bool := f
           g.afterLandEnters entered
       | none => g
 
-def playLand (g : Game) (p : PlayerId) (id : ObjectId) : Except String Game := do
+def playLandWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (id : ObjectId) : Except String Game := do
   if !g.canPlayLand p then
     throw "Can't play a land now (CR 116.2a / 305.3)"
   let some card := g.findObject? id | throw "no such object"
@@ -52,7 +52,7 @@ def playLand (g : Game) (p : PlayerId) (id : ObjectId) : Except String Game := d
     throw (g.playLandZoneError p card)
   let (g, stop, _) := g.withProtectedTaskPrefix fun g =>
     (g.withPushedTask (.driver (.receivePriority p)) fun g => g.finishPlayLand p id, ())
-  return g.runUntilIdleOrPromptFwd stop
+  return drain g stop
 
 def manaSources (g : Game) (p : PlayerId) : Array (GameObject × Array ManaType) :=
   g.permanentsOf p |>.filterMap (fun o =>

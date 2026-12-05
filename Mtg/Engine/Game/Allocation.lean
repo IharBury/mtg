@@ -1,4 +1,4 @@
-import Mtg.Engine.Game.Expiry
+import Mtg.Engine.Game.Expiry.Core
 
 /-!
 # Object allocation
@@ -81,7 +81,7 @@ def createPreparedCopy (g : Game) (o : GameObject) (face : SubFace)
   }
   let resolvedCause := g.resolveOptionalCause cause (fallbackSrc := some o.id) (fallbackCtrl := some p)
   let g := g.record (GameEvent.created g.turnNumber p (g.snapshot copyObj) (cause := resolvedCause))
-  g.createEffect (.playPermission copyId {
+  g.createEffectNoReconcile (.playPermission copyId {
     player := p
     whileExiled := true
     prepareSource := some o.id }) (cause := some resolvedCause)

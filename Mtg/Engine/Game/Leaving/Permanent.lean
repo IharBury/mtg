@@ -910,5 +910,160 @@ def reopenPendingFreeCopies (g : Game)
         (g.change (.pendingFreeCopies none)).beginResolutionChoice q
           (.castDuringResolution (.freeCopies alive budget castsLeft))
 
+/-- Alias of `apnapPlayers` (CR 101.4). -/
+def apnapOrder (g : Game) : Array PlayerId :=
+  g.apnapPlayers
+
+/-- Insert `frame` into the pre-leave layer — below `.work (.closeBatch curBid _)`
+when `g.currentBatch` holds an open batch in `g.tasks`, and below the current
+scope's `taskInsertBase` so any subsequent `.sbaFixpoint` runs before `frame`
+(CR 616.1 / 800.4a). -/
+def insertRestoreAfterOpenBatch (g : Game) (frame : TaskFrame) : Game :=
+  let base := g.taskInsertBase.getD g.tasks.size
+  let idx : Nat :=
+    match g.currentBatch with
+    | some (curBid, _) =>
+      match g.indexBelowCloseBatch? curBid with
+      | some cbIdx => min cbIdx base
+      | none => base
+    | none => base
+  let g' := g.change (.insertTask idx frame)
+  match g.taskInsertBase with
+  | some b =>
+    if idx == b then { g' with taskInsertBase := some (b + 1) } else g'
+  | none => g'
+
+/-- Reconstruct the pre-batch board state when `o.id` already existed on the
+battlefield at the start of an enclosing simultaneous batch (CR 608.2c / 701.8b). -/
+private def preBatchDestroyCheck (g : Game) (o : GameObject) : Game × GameObject :=
+  if g.currentBatch.isSome && !g.openBatch.objects.isEmpty then
+    let preG : Game :=
+      { g.withObjects g.openBatch.objects with
+        players := g.openBatch.players
+        activeEffects := g.openBatch.effects
+        stack := g.openBatch.stack }
+    match preG.findObject? o.id with
+    | some preO =>
+      if preO.isOnBattlefield then (preG, preO) else (g, o)
+    | none => (g, o)
+  else (g, o)
+
+/-- Destroy a permanent (CR 701.8). Indestructible permanents aren't destroyed
+(CR 702.12b). A shield counter replaces destruction with removing a
+shield counter via the CR 616.1 replacement loop (CR 122.1c / 614.6). If it
+would die this turn under an exile replacement, `move` sends it to exile instead
+of the graveyard (CR 614.1). -/
+def destroyPermanent (g : Game) (o : GameObject)
+    (cause : Option EventCause := none)
+    (preBattlefield : Option (Array GameObject) := none)
+    (reason : Option String := none) : Game :=
+  if g.sbaPaused then
+    g.chainWork (.destroyPermanent o.id cause preBattlefield reason)
+  else
+  let (checkG, checkO) := g.preBatchDestroyCheck o
+  if checkG.hasIndestructible checkO then
+    g.logMsg s!"{g.name o} is indestructible and isn't destroyed"
+  else
+  let ctrl := g.controllerOf o
+  let affected := ctrl.getD o.owner
+  let mutSpecs : Array ReplacementSpec := Id.run do
+    let mut s : Array ReplacementSpec := #[]
+    if o.status.shield > 0 then
+      s := s.push {
+        id := { kind := .shieldCounterDestroy, object := some o.id }
+        source := some o.id
+        controller := ctrl
+        affectedPlayer := affected
+        kind := .shieldCounterDestroy o.id
+      }
+    if let some k := g.saveFromDestroyCounterKind? o then
+      s := s.push {
+        id := { kind := .saveFromDestroyRemoveCounters k, object := some o.id }
+        source := some o.id
+        controller := ctrl
+        affectedPlayer := affected
+        kind := .saveFromDestroyRemoveCounters o.id k
+      }
+    for (_, eff) in g.activeEffects do
+      match eff with
+      | .replacement spec d =>
+        if g.durationActive d then
+          match spec.kind with
+          | .shieldCounterDestroy tid =>
+            if tid == o.id && o.status.shield > 0 then
+              s := s.push { spec with affectedPlayer := affected }
+          | .saveFromDestroyRemoveCounters tid k =>
+            if tid == o.id && o.status.counterCount k > 0 then
+              s := s.push { spec with affectedPlayer := affected }
+          | _ => pure ()
+      | _ => pure ()
+    return s
+  let pairs := mutSpecs.map fun s => ((ReplacementOrPrevention.replacement s).toCandidate, ())
+  let res :=
+    g.runReplacementLoopPure (none : Option ReplacementId)
+      (fun _ => pairs)
+      (fun _ chosen _ => some chosen.id)
+      (maxSteps := 1)
+  match res.choice?, res.state with
+  | some (chooser, choices), _ =>
+    g.promptChooseReplacement chooser choices
+      (.destroyPermanent o.id cause preBattlefield reason)
+  | none, some chosenId =>
+    let g := g.consumeReplacementOrder #[chosenId]
+    let cause' := g.wrapReplacedCause chosenId cause ctrl
+    let finalCause := g.resolveOptionalCause cause' (fallbackCtrl := ctrl)
+    let oName := g.name o
+    let (remKind, remAll, healDmg, remMsg) : CounterKind × Bool × Bool × String :=
+      match chosenId.kind with
+      | .saveFromDestroyRemoveCounters k =>
+        (k, true, true, s!"All {k.oracleName} counters are removed from {oName} and all damage is healed instead of destroying it")
+      | _ =>
+        (.shield, false, false, s!"A shield counter is removed from {oName} instead of destroying it")
+    let remAmt := if remAll then o.status.counterCount remKind else 1
+    let g := g.recordRemoveCounters o.id remKind remAmt (byPlayer := ctrl) (noActor := ctrl.isNone)
+      (cause := some finalCause)
+    let g :=
+      if healDmg then
+        g.record (GameEvent.damageMarkedCleared g.turnNumber #[o.id] (cause := finalCause))
+      else g
+    g.logMsg remMsg
+  | none, none =>
+    g.moveToOwnerGraveyard o (reason.getD s!"{g.name o} is destroyed") (verb := some .destroy)
+      (preBattlefield := preBattlefield) (cause := cause)
+
+/-- Empty unspent mana from every living player's mana pool at step/phase end (CR 106.4 / 500.4). -/
+def emptyManaPools (g : Game) : Game :=
+  if !g.players.any (fun pl => g.stillInGame pl.id && !pl.manaPool.isEmpty) then g
+  else
+    let cause := some (EventCause.turnBased .emptyManaPools)
+    g.withBatch cause fun g =>
+      Id.run do
+        let mut g := g
+        for pl in g.players do
+          if g.stillInGame pl.id && !pl.manaPool.isEmpty then
+            let colorless :=
+              g.battlefield.any fun o =>
+                let srcCtrl := (g.controllerOf o).getD o.owner
+                g.stillInGame srcCtrl &&
+                  let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
+                  (g.staticAbilities o).any fun ab =>
+                    ab.anyReplacement fun cond? sp =>
+                      match sp with
+                      | .unspentManaBecomesColorless who =>
+                        cond?.all (EvalExpr.evalCondition g env) &&
+                          EvalExpr.matchesPlayerFilter g env who pl.id
+                      | _ => false
+            let units :=
+              if g.step == .cleanup then pl.manaPool.toUnits
+              else pl.manaPool.toUnits.filter (fun u => !u.keepUntilEndOfTurn)
+            if units.isEmpty then pure ()
+            else if colorless then
+              g := g.record (GameEvent.manaEmptied g.turnNumber pl.id units true (cause := cause))
+              g := g.logMsg s!"{pl.name}'s unspent mana becomes colorless"
+            else
+              g := g.logMsg s!"{pl.name} empties mana pool ({pl.manaPool})"
+              g := g.record (GameEvent.manaEmptied g.turnNumber pl.id units false (cause := cause))
+        return g
+
 end Game
 end Mtg.Engine

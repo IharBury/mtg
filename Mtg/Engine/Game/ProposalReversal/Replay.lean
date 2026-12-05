@@ -707,7 +707,7 @@ from `st.cursor`, draining local non-paused tasks immediately after each
 `Pending.chooseLegend` opens, chaining any remaining slice via
 `WorkStep.continueCheckpointReplay` (CR 603.2c / 610.3 / 616.1 / 734.1–734.2 /
 800.4a). -/
-def replayKeptStreamCore (g : Game) (st : CheckpointReplayState)
+def replayKeptStreamCoreWith (g : Game) (drain : TrampolineDrain) (st : CheckpointReplayState)
     (runBatch : {α : Type} → Game → (Game → Game × α) → Game × α :=
       fun g0 f => g0.withBatchCoreReturn none f) : Game := Id.run do
   let fullKeptStream := st.fullKeptStream
@@ -776,7 +776,7 @@ def replayKeptStreamCore (g : Game) (st : CheckpointReplayState)
       mutEffMap := e1
       materializedIds := m1
       if !(suppressInteractive || gAcc.over || gAcc.suppressInteractiveReplay) then
-        gAcc := gAcc.runUntilIdleOrPromptFwd stop
+        gAcc := drain gAcc stop
       idx := idx + 1
     | .rules _ _ _ (some bid) =>
       let mut grp : Array (Nat × Bool × CheckpointReplayEvent) := #[(fullIdx0, fromAct0, ev0)]
@@ -819,7 +819,7 @@ def replayKeptStreamCore (g : Game) (st : CheckpointReplayState)
       mutEffMap := e1
       materializedIds := m1
       if !(suppressInteractive || gAcc.over || gAcc.suppressInteractiveReplay) then
-        gAcc := gAcc.runUntilIdleOrPromptFwd stop
+        gAcc := drain gAcc stop
   if isProposalReplayPaused gAcc &&
       (idx < fullKeptStream.size || gAcc.players.any (·.leftTheGame)) then
     gAcc := gAcc.chainWork

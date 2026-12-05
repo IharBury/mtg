@@ -74,59 +74,6 @@ def changeControl (g : Game) (o : GameObject) (p : PlayerId)
     g.createEffect (.control o.id p untilEot turnEndsLeft untilSourceLeaves) (cause := cause)
       |>.logMsg s!"{(g.player p).name} gains control of {g.name o}"
 
-/-- Exile each `(oid, logLine, prevCtrl)` in `remaining` sequentially (CR 800.4a /
-800.4c), pausing and chaining `.endControlExileLoop` if a CR 616.1 replacement
-choice opens and emitting `logLine` only once the permanent has arrived in
-`.exile` (CR 614.6). -/
-@[export mtg_game_run_end_control_exile_loop]
-def runEndControlExileLoop (g : Game)
-    (remaining : Array (ObjectId × String × Option PlayerId))
-    (cause : Option EventCause := none)
-    (pendingLog : Option (ObjectId × String) := none)
-    (extraSkipIds : Array ObjectId := #[])
-    (suppressInteractive : Bool := false) : Game :=
-  let quiet :=
-    suppressInteractive || g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay
-  if remaining.isEmpty && pendingLog.isNone then g
-  else if !quiet && g.sbaPaused then
-    g.chainWork
-      (.endControlExileLoop remaining cause pendingLog extraSkipIds)
-  else
-    (g.withFreshTaskScope fun g =>
-      let runLoop (g : Game) : Game := Id.run do
-        let mut g := g
-        if let some (fromId, logLine) := pendingLog then
-          if (g.followMovedToZone? fromId (· == .exile)).isSome then
-            g := g.logMsg logLine
-        for i in [0:remaining.size] do
-          let (oid, logLine, prevCtrl) := remaining[i]!
-          if let some cur := g.findObject? oid then
-            if cur.isBattlefieldObject || cur.zone == .stack || cur.zone == .command then
-              let remExileIds := (remaining.extract i remaining.size).map (·.1)
-              let skipIds := g.coDepartingIds (remExileIds ++ extraSkipIds)
-              let (g', _) := g.move oid .exile none (cause := cause)
-                (lkiController? := prevCtrl) (skipUnattachIds := skipIds)
-                (suppressInteractive := suppressInteractive)
-              g := g'
-              let nowQuiet :=
-                suppressInteractive || g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay
-              if !nowQuiet && g.sbaPaused then
-                let rem := remaining.extract (i + 1) remaining.size
-                g := g.chainWork
-                  (.endControlExileLoop rem cause (some (oid, logLine)) skipIds)
-                return g
-              if (g.followMovedToZone? oid (· == .exile)).isSome then
-                g := g.logMsg logLine
-        return g
-      let g :=
-        if remaining.size > 1 && g.currentBatch.isNone then
-          (g.withBatchCore (cause.orElse (fun _ => some (.gameRule .playerLeftGame)))
-            runLoop (suppressInteractive := suppressInteractive)).flushQueuedLinkedExile
-            (suppressInteractive := suppressInteractive)
-        else
-          runLoop g
-      (g, ())).1
-
 /-- Reconcile game-over finality, departed Layer 2 `.control` effects, departed
 CR 724 `.controlsPlayer` effects (ended under CR 800.4a), departed non-card
 `.stack` / `.command` objects, and unqueued CR 800.4c orphan battlefield

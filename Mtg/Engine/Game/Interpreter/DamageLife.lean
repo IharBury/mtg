@@ -295,13 +295,11 @@ def endCombatPhaseContinue (g : Game) (remainingStackIds : Array ObjectId)
               return g.chainWork
                 (.finishPostStep (.finishEndCombatPhase rest actor cause false))
     -- CR 725.2c: check state-based actions while creatures/planeswalkers are still
-    -- in combat and "until end of combat" effects are still active.
-    g := g.checkSBA
-    if g.over then
-      return g
-    if let .chooseReplacement .. := g.pending then
-      return g.chainWork
-        (.finishPostStep (.finishEndCombatPhase #[] actor cause false))
+    -- in combat and "until end of combat" effects are still active, yielding to
+    -- the trampoline's `.sbaFixpoint` driver before finishing CR 725.2d.
+    g := g.chainTask (.sbaFixpoint {})
+    return g.chainWork
+      (.finishPostStep (.finishEndCombatPhase #[] actor cause true))
   -- CR 725.2d: remove all creatures and planeswalkers from combat, expire
   -- "until end of combat" effects, empty mana pools, and skip straight to the
   -- next phase (an extra combat if queued, otherwise postcombat main).
