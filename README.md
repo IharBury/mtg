@@ -115,7 +115,7 @@ player view. With `--interactive`, that player is the first named player; with
 
 | Path | Purpose |
 | --- | --- |
-| `docs/` | Architecture documentation covering the system overview, card/ability AST, compositional Oracle parser, and runtime evaluation. |
+| `docs/` | Architecture documentation covering the system overview, card/ability AST, compositional Oracle parser, event-sourcing model, and runtime evaluation. |
 | `lakefile.toml` | Lake package (`Mtg.Engine` library with the precompiled `Mtg.Engine.OracleData`, `Mtg.Engine.CardModel`, `Mtg.Engine.OracleParser`, `Mtg.Engine.Game`, and `Mtg.Engine.Fixture` plugins, `MtgDemo` demo library, `mtg-demo` and `oracle-roundtrip` executables). |
 | `lean-toolchain` | Pinned Lean toolchain version. |
 | `Mtg/Engine.lean`, `Mtg/Engine/` | The `Mtg.Engine` library. |
@@ -130,6 +130,7 @@ player view. With `--interactive`, that player is the first named player; with
 - [`docs/architecture.md`](docs/architecture.md) — system overview, Comprehensive Rules (6 November 2026) mapping, Lake plugin hierarchy, Lean 4 build invariants, verification gates, and non-goals
 - [`docs/card-and-ability-model.md`](docs/card-and-ability-model.md) — layered `Mtg.Engine.Card` AST (interned `CardSubtype`, `Primitives`, `deriving HasTextChange`, `Expr`, total `ExprFold`/`AstFold` traversals, `Targeting`, `Cost`, `ManaSpec`, `TokenSpec`, `Instruction`, CR 113.3 abilities, `KeywordAbility`, and `CardDef`)
 - [`docs/oracle-parser.md`](docs/oracle-parser.md) — five-stage compositional Oracle parser (`Mtg/Engine/Card/Parser/*`), recursive quoted-ability parsing, discourse/anaphora binding, canonical `ToOracle` rendering, and full-catalog round-trip verification
+- [`docs/event-architecture.md`](docs/event-architecture.md) — CR-aligned event-sourcing architecture (`RulesEvent` vs. `EngineChange`, `EventCause`, `EventObject` LKI snapshots, simultaneous batches & deterministic replay, CR 614–616 replacement/prevention loops, CR 603.10 look-back, CR 703.4/704.3 turn/TBA/SBA pipelines, CR 734.1 proposal checkpoints, and authoritative state ownership)
 - [`docs/game-evaluation.md`](docs/game-evaluation.md) — runtime evaluation in `Mtg.Engine.Game` (`EvalExpr` & LKI, CR 613 layers, targeting legality, resumable `Instruction` interpreter & `stepEnv`, two-pass trigger matching, and mana/cost/replacement/Demo/Agent integration)
 
 ## Current coverage

@@ -10,7 +10,7 @@ Every phase is designed to be independently mergeable and verified against all r
 
 ## 1. Root Causes of Incidental Complexity
 
-Recent work in [`EVENT_ALIGNMENT_PLAN.md`](EVENT_ALIGNMENT_PLAN.md) repeatedly surfaced regressions in the same clusters: continuation probing, `.playFromExile` log deferral, simultaneous `.copy`/`.control`/emblem expiry, CR 613 layer fast paths / LKI reconstruction, and `Demo.hasUniqueManaPayment` / spell-cost parity. A full audit of the codebase traces those recurring issues—along with compile and execution overhead—to seven structural root causes:
+Earlier event-alignment work (whose resulting architecture is documented in [`docs/event-architecture.md`](docs/event-architecture.md)) repeatedly surfaced regressions in the same clusters: continuation probing, `.playFromExile` log deferral, simultaneous `.copy`/`.control`/emblem expiry, CR 613 layer fast paths / LKI reconstruction, and `Demo.hasUniqueManaPayment` / spell-cost parity. A full audit of the codebase traces those recurring issues—along with compile and execution overhead—to seven structural root causes:
 
 | # | Root Cause | Where It Lives | Impact Across the Five Goals |
 |---:|---|---|---|
