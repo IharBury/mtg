@@ -119,7 +119,8 @@ globs = [
 # `parseOracleCard!` stays native via `Mtg.Engine.OracleParser`.
 # Keep the default single root (leaf `plugin` classification) so
 # `isBuildableModule` claims all `Mtg.Engine.Catalog.*` submodules without
-# enumerating them; no `dynlib` library may depend on `Catalog`.
+# enumerating them; no reachable `:shared` `dynlib` library may depend on
+# `Catalog`.
 [[lean_lib]]
 name = "Mtg.Engine.Catalog"
 globs = ["Mtg.Engine.Catalog"]
