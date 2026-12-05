@@ -1,0 +1,13 @@
+/-!
+# Formal Proof Suites (`Mtg.Engine.Proofs`)
+
+Umbrella module aggregating non-precompiled Tier-B kernel-checked post-condition
+and invariant-preservation proof suites under `Mtg/Engine/Proofs/`.
+
+Domain proof modules (`Mtg/Engine/Proofs/<Domain>.lean`) are added here as
+contract phases land. Because `Mtg.Engine.Proofs` and its submodules belong to
+non-precompiled `Mtg.Engine` (`precompileModules = false`), deep proof
+elaboration emits zero C/DLL compilation work, compiles in parallel with
+`Mtg.Engine.Tests`, and keeps `mtg-demo` and `oracle-roundtrip` decoupled from
+proof suites.
+-/

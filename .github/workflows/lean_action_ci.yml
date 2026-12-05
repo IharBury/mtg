@@ -56,8 +56,9 @@ jobs:
           use-github-cache: "false"
 
       - name: Build
-        # `--wfail` fails the build on warnings (for example deprecations).
-        # The script also checks extern/export attributes, Windows-safe Lake
+        # `--wfail` fails the build on warnings (for example `sorry` or deprecations).
+        # The script also checks extern/export attributes, soundness guards
+        # (`axiom`/`admit`/warning-suppression options), Windows-safe Lake
         # shared-library load order, and runtime panics.
         run: bash scripts/ci-lake-build.sh --wfail
 

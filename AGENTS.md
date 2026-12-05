@@ -46,3 +46,17 @@ Never allow a Lake `dynlib` library (`LeanLib.isPlugin = false`) to depend direc
   - Never set `roots = []` on a prefix-owning library (such as `Mtg.Engine.Catalog`) without enumerating all of its submodules in `globs`, or ownership of those submodules silently falls back to an earlier library.
   - Never convert `Mtg.Engine.Fixture` to a `dynlib` (`roots = []`) while `Mtg.Engine.Catalog` remains a `plugin`—`Fixture` imports `Catalog`, so doing so would introduce a `dynlib` → `plugin` error `126` on `mtg_Mtg_Engine_Fixture.dll`.
 - **Enforcement**: `scripts/check-lake-dynlib-order.py` (invoked by `scripts/ci-lake-build.sh` before `lake build`) statically enforces this invariant and shared-library hygiene on every build, and the `windows-latest` matrix job in `.github/workflows/lean_action_ci.yml` verifies full native Windows builds, Oracle round-trips, and example replays in CI.
+
+## Function contracts, naming conventions & proof soundness
+
+Explicit function pre-conditions (proof-carrying `Prop` arguments) and post-conditions (extrinsic kernel-checked `theorem`s) follow a uniform naming, placement, and soundness policy across `Mtg/` (see [`FUNCTION_CONTRACTS_PLAN.md`](FUNCTION_CONTRACTS_PLAN.md)):
+
+- **Naming conventions**:
+  - **Pre-condition predicates**: name type/state invariant predicates consistently—for example `<Type>.Valid`, `Game.HasPlayer`, `Game.HasObject`, `Game.CoreInv`, `StateIndex.ObjectsValid`, `StateIndex.EventsValid`, `StateIndex.Valid`, `DeckValid`, and `CounterBag.Canonical`.
+  - **Proof arguments**: use descriptive `h`-prefixed binders (`hvalid`, `hplayer`, `hobj`, `hi`, `hid`, `hzone`, `hne`, `hle`) with explicit types (respecting `autoImplicit = false` and `relaxedAutoImplicit = false` in `lakefile.toml`). Reserve auto-discharged defaults (`:= by decide`, `:= by omega`) for leaf constant-time obligations only.
+  - **Post-condition theorems**: name theorems `<fn>_<property>`—for example `*_lt`, `*_size`, `*_mem`, `*_valid`, `*_ne_zero`, `*_perm`, `*_sound`, `*_complete`, `*_iff`, `*_preserves_<inv>`, `*_id`, and `*_zone`.
+  - **Companion proof modules**: place Tier-B behavioral, algebraic, and multi-step proof suites in `Mtg/Engine/Proofs/<Domain>.lean` and re-export them from `Mtg/Engine/Proofs.lean` (imported by `Mtg/Engine.lean`). Keep Tier-A pre-condition predicates and lightweight composable post-condition lemmas needed by downstream callers co-located in the defining module.
+- **Non-precompiled proof topology**: `Mtg.Engine.Proofs` and `Mtg.Engine.Proofs.*` belong to non-precompiled `Mtg.Engine` (`precompileModules = false`) so deep proof elaboration emits zero C/DLL compilation work and compiles in parallel with `Mtg.Engine.Tests`. Never import `Mtg.Engine.Proofs` (or any submodule) from any reachable `:shared` library (`dynlib` or `plugin`) or from `MtgDemo` / `mtg-demo` / `oracle-roundtrip`.
+- **Zero `sorry`, zero `axiom`, zero `admit`**:
+  - Do not introduce `sorry`, `admit`, bare `axiom` declarations, or soundness-weakening options (`warningAsError false`, `warn.sorry false`, `debug.skipKernelTC true`, `debug.proofAsSorry true`, `debug.byAsSorry true`, `debug.terminalTacticsAsSorry true`) in `Mtg/` or `lakefile.toml`.
+  - **Enforcement**: `scripts/ci-lake-build.sh` runs `scripts/check-lean-soundness.py` before invoking `lake build` to statically reject bare `axiom` declarations, `admit`, and soundness-weakening `set_option` / `lakefile.toml` overrides, and CI invokes `scripts/ci-lake-build.sh --wfail` so any `sorry` warning or runtime panic fails the build.
