@@ -189,7 +189,7 @@ def assignDecider (players : Array DemoPlayer) (seed : UInt64) (specified : Opti
     match players.size with
     | 0 => 0
     | n =>
-      let (_, r) := (Rng.ofSeed seed).next
+      let (_, r) := (Rng.ofSeed seed).next (Rng.ofSeed_ne_zero seed)
       r.toNat % n
 
 /-- True when the console user issues `first <name>` for this decider. -/
@@ -380,12 +380,13 @@ def loadSeats (players : Array DemoPlayer) : IO (Except String (Array Seat)) := 
 /-- Create the demo game and RNG after the starting player is known (CR 103.1). -/
 def startGameWithRng (seed : UInt64) (startingPlayer : Option Nat := some 0)
     (seats : Array Seat := demoSeats) (norandom : Bool := false)
-    (constructed : Bool := false) : IO (Game × Rng) := do
-  match Start.startWithRng { seats, format := demoFormat constructed, seed, startingPlayer, norandom } with
+    (constructed : Bool := false) : IO (Game × { r : Rng // r.state ≠ 0 }) := do
+  match h : Start.startWithRng { seats, format := demoFormat constructed, seed, startingPlayer, norandom } with
   | .error e =>
     IO.eprintln s!"Failed to start game: {e}"
     throw (IO.userError e)
-  | .ok (g, rng) => return (g, rng)
+  | .ok (g, rng) =>
+    return (g, ⟨rng, Start.startWithRng_ok_rng_ne_zero _ g rng h⟩)
 
 /-- Print the opening log and board after the game has started. -/
 def printOpening (g : Game) (viewer : Option PlayerId := none) : IO Unit := do
@@ -397,7 +398,7 @@ def printOpening (g : Game) (viewer : Option PlayerId := none) : IO Unit := do
 def startDemoWithRng (seed : UInt64) (startingPlayer : Option Nat := some 0)
     (viewer : Option PlayerId := none)
     (seats : Array Seat := demoSeats) (norandom : Bool := false)
-    (constructed : Bool := false) : IO (Game × Rng) := do
+    (constructed : Bool := false) : IO (Game × { r : Rng // r.state ≠ 0 }) := do
   let (g, rng) ← startGameWithRng seed startingPlayer seats norandom constructed
   printOpening g viewer
   return (g, rng)

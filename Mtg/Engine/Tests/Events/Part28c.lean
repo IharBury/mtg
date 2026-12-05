@@ -100,7 +100,7 @@ private def bqId := (gBq0.permanentsOf p0).find? (·.name == theBorgQueen.name) 
 
 private def gBqMid := gBq0.applyTriggeredAbility p0 theBorgQueen.triggeredAbilities[0]! (some bqId) #[.player p1]
 
-private def gBqDone := (gBqMid.resolvePendingRandom (Rng.ofSeed 16)).2
+private def gBqDone := (gBqMid.resolvePendingRandom (Rng.ofSeed 16) (Rng.ofSeed_ne_zero 16)).2
 
 private def mpExileEff : Effect := {
   body := .player (.inspectLibrary {
@@ -131,7 +131,7 @@ private def gJhPaused := gJhPause0.applyTriggeredAbility p0 jhoiraWeatherlightCo
 
 private def gJhAfterRepl := mustApply gJhPaused p0 .decline -- enter tapped
 
-private def gJhResumed := (gJhAfterRepl.resolvePendingRandom (Rng.ofSeed 16)).2
+private def gJhResumed := (gJhAfterRepl.resolvePendingRandom (Rng.ofSeed 16) (Rng.ofSeed_ne_zero 16)).2
 
 -- *Will Riker* paused on `shockLand` (plus second land `landB`): both lands enter,
 -- `.bindClose` captures both, and the `.stepBegins .end (.player .you)` delayed trigger
@@ -148,7 +148,7 @@ private def gWrPaused := gWrOppTurn0.applyTriggeredAbility p0 willRikerFirstInTh
 
 private def gWrAfterRepl := mustApply gWrPaused p0 .decline
 
-private def gWrDone := (gWrAfterRepl.resolvePendingRandom (Rng.ofSeed 16)).2
+private def gWrDone := (gWrAfterRepl.resolvePendingRandom (Rng.ofSeed 16) (Rng.ofSeed_ne_zero 16)).2
 
 private def gWrOppEnd := gWrDone.beginStep .end
 
