@@ -139,6 +139,22 @@ if [ ${#extern_candidates[@]} -gt 0 ]; then
   fi
 fi
 
+# Verify Windows-safe Lake shared-library (dynlib/plugin) load order before
+# building. Probe `python3` then `python` with stdlib `tomllib` so Windows Git
+# Bash skips any Microsoft Store `python3` alias stub.
+python_bin=""
+for cand in python3 python; do
+  if command -v "$cand" >/dev/null 2>&1 && "$cand" -c 'import tomllib' >/dev/null 2>&1; then
+    python_bin="$cand"
+    break
+  fi
+done
+if [ -z "$python_bin" ]; then
+  echo "::error::Python 3.11+ (with stdlib tomllib) is required to run scripts/check-lake-dynlib-order.py."
+  exit 1
+fi
+"$python_bin" scripts/check-lake-dynlib-order.py
+
 export LEAN_ABORT_ON_PANIC=1
 # The panic line already names the declaration, file, and message.
 export LEAN_BACKTRACE="${LEAN_BACKTRACE:-0}"

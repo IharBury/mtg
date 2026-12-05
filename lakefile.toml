@@ -17,11 +17,15 @@ name = "Mtg.Engine"
 # Official Oracle judge rulings table. Zero dependencies, so it compiles in
 # parallel with `Color` and `CardModel` and initializes once per process instead
 # of being reconstructed in bytecode across every ruling `#guard`. `-O0` avoids
-# Clang spending time optimizing the large flat data initializer.
+# Clang spending time optimizing the large flat data initializer. `roots = []`
+# with explicit `globs` keeps Lake classifying it as a `dynlib` (not a `plugin`)
+# so any future multi-root `dynlib` importing it loads after
+# `mtg_Mtg_Engine_OracleData.dll` on Windows.
 [[lean_lib]]
 name = "Mtg.Engine.OracleData"
 precompileModules = true
 moreLeancArgs = ["-O0"]
+roots = []
 globs = ["Mtg.Engine.OracleData"]
 
 # Precompiled plugin for the pure card/value AST and rules semantics up through
@@ -113,6 +117,10 @@ globs = [
 # Each downstream `lake` job reloads that library and parses the catalog
 # again, which dominates build time. Leave the library interpreted.
 # `parseOracleCard!` stays native via `Mtg.Engine.OracleParser`.
+# Keep the default single root (leaf `plugin` classification) so
+# `isBuildableModule` claims all `Mtg.Engine.Catalog.*` submodules without
+# enumerating them; no reachable `:shared` `dynlib` library may depend on
+# `Catalog`.
 [[lean_lib]]
 name = "Mtg.Engine.Catalog"
 globs = ["Mtg.Engine.Catalog"]
@@ -276,17 +284,25 @@ globs = [
 ]
 
 # Heuristic agent depends only on `Mtg.Engine.Game` (zero `Catalog`/`OracleData`
-# dependencies). Precompiling it as its own `-O0` plugin lets every `#guard`
-# suite calling `Agent.choose` run natively while keeping `Game`-only consumers
-# independent of `Agent` and dropping `Agent:c.o` off `-O1`.
+# dependencies). Precompiling it as its own `-O0` shared library (`dynlib`) lets
+# every `#guard` suite calling `Agent.choose` run natively while keeping
+# `Game`-only consumers independent of `Agent` and dropping `Agent:c.o` off
+# `-O1`. `roots = []` with explicit `globs` keeps Lake classifying it as a
+# `dynlib` (not a `plugin`) so downstream multi-root `dynlib` libraries such as
+# `MtgDemoCore` load after `mtg_Mtg_Engine_Agent.dll` on Windows.
 [[lean_lib]]
 name = "Mtg.Engine.Agent"
 precompileModules = true
 moreLeancArgs = ["-O0"]
+roots = []
 globs = ["Mtg.Engine.Agent"]
 
-# Opening hands and other reused test games. One plugin, so `#guard` reads the
-# stored values instead of replaying start-of-game for every check.
+# Opening hands and other reused test games. One leaf `plugin`, so `#guard`
+# reads the stored values instead of replaying start-of-game for every check.
+# Because `Mtg.Engine.Fixture` imports `Mtg.Engine.Catalog` (also a leaf
+# `plugin`), do not switch `Mtg.Engine.Fixture` to `roots = []` (`dynlib`)
+# unless `Mtg.Engine.Catalog` is also classified as a `dynlib` without losing
+# `Mtg.Engine.Catalog.*` submodule ownership.
 [[lean_lib]]
 name = "Mtg.Engine.Fixture"
 precompileModules = true
