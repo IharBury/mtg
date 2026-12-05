@@ -20,18 +20,22 @@ shortcuts stay active: other players' pass sequences do not cancel them,
 and `ignore` is never cancelled. -/
 def replayCompleteGameGo (g : Game) (commands : List String)
     (goals : Array PassUntilGoal) (fuel : Nat)
-    (norandom : Bool := false) (rng : Rng := Rng.ofSeed 1) : Except String Game :=
+    (norandom : Bool) (rng : Rng) (hrng : rng.state ≠ 0) : Except String Game :=
   match fuel with
   | 0 => .error "Could not finish replay"
   | n + 1 =>
-    let (rng, g) := if norandom then (rng, g) else g.resolvePendingRandom rng
+    let (rng1, g) : { r : Rng // r.state ≠ 0 } × Game :=
+      if norandom then (⟨rng, hrng⟩, g)
+      else
+        let res := g.resolvePendingRandom rng hrng
+        (⟨res.1, g.resolvePendingRandom_ne_zero rng hrng⟩, res.2)
     let goals := activePassUntilGoals g goals
     if g.over then
       match commands with
       | [] => .ok g
       | line :: rest =>
         if isCheckSkipCommand ((line.splitOn " ").headD "") then
-          replayCompleteGameGo g rest goals n norandom rng
+          replayCompleteGameGo g rest goals n norandom rng1.1 rng1.2
         else
           .error s!"Unused command after the game ended: {line}"
     else
@@ -44,8 +48,12 @@ def replayCompleteGameGo (g : Game) (commands : List String)
         match applyPassUntilLine g line with
         | .error e => .error s!"Invalid command `{line}`: {e}"
         | .ok g' =>
-          let (rng, g') := if norandom then (rng, g') else g'.resolvePendingRandom rng
-          replayCompleteGameGo g' commands goals n norandom rng
+          let (rng2, g') : { r : Rng // r.state ≠ 0 } × Game :=
+            if norandom then (rng1, g')
+            else
+              let res := g'.resolvePendingRandom rng1.1 rng1.2
+              (⟨res.1, g'.resolvePendingRandom_ne_zero rng1.1 rng1.2⟩, res.2)
+          replayCompleteGameGo g' commands goals n norandom rng2.1 rng2.2
       | none =>
         match commands with
         | [] => .error "Game is not complete"
@@ -53,7 +61,7 @@ def replayCompleteGameGo (g : Game) (commands : List String)
           let cmd := (line.splitOn " ").headD ""
           let args := (line.splitOn " ").drop 1
           if isCheckSkipCommand cmd then
-            replayCompleteGameGo g rest goals n norandom rng
+            replayCompleteGameGo g rest goals n norandom rng1.1 rng1.2
           else if cmd == "quit" || cmd == "exit" then
             .error "Game is not complete"
           else if cmd == "first" then
@@ -66,15 +74,24 @@ def replayCompleteGameGo (g : Game) (commands : List String)
               match applyLoggedAction g cmd args line accept with
               | .error e => .error s!"Invalid command `{line}`: {e}"
               | .ok (g', _) =>
-                let (rng, g') := if norandom then (rng, g') else g'.resolvePendingRandom rng
+                let (rng2, g') : { r : Rng // r.state ≠ 0 } × Game :=
+                  if norandom then (rng1, g')
+                  else
+                    let res := g'.resolvePendingRandom rng1.1 rng1.2
+                    (⟨res.1, g'.resolvePendingRandom_ne_zero rng1.1 rng1.2⟩, res.2)
                 replayCompleteGameGo g' rest
-                  (goalsAfterCommand g g' actor cmd args goals) n norandom rng
+                  (goalsAfterCommand g g' actor cmd args goals) n norandom rng2.1 rng2.2
+
+/-- Replay scripted game-state commands using an explicit non-zero `rng`. -/
+def replayCompleteGameWithRng (g : Game) (commands : List String)
+    (norandom : Bool) (rng : Rng) (hrng : rng.state ≠ 0) : Except String Game :=
+  replayCompleteGameGo g commands #[] (commands.length * 8 + passUntilFuel) norandom rng hrng
 
 /-- Replay scripted game-state commands. Fails on an illegal command, leftover
 commands after the game ends, `quit`, or an unfinished game. -/
 def replayCompleteGame (g : Game) (commands : List String)
-    (norandom : Bool := false) (rng : Rng := Rng.ofSeed 1) : Except String Game :=
-  replayCompleteGameGo g commands #[] (commands.length * 8 + passUntilFuel) norandom rng
+    (norandom : Bool := false) (seed : UInt64 := 1) : Except String Game :=
+  replayCompleteGameWithRng g commands norandom (Rng.ofSeed seed) (Rng.ofSeed_ne_zero seed)
 
 /-- Shared REPL for `first <name>` / `decides <name>` prompts. -/
 partial def promptUntilChosen (prompt helpText usage verb : String)
@@ -142,13 +159,20 @@ partial def chooseStartingPlayer (seats : Array Seat) (decider : Nat)
     "Choose who takes the first turn (CR 103.1): first <name>"
     "first" (parseFirstPlayer seats) pending output sameFile
 
-partial def interactiveLoop (g : Game) (startVisible : Bool := false)
-    (controlAll : Bool := false) (pending : List String := [])
-    (output : Option IO.FS.Handle := none) (sameFile : Bool := false)
-    (norandom : Bool := false) (rng : Rng := Rng.ofSeed 1) :
+private def resolveRngStep (norandom : Bool) (g : Game)
+    (rng : { r : Rng // r.state ≠ 0 }) : { r : Rng // r.state ≠ 0 } × Game :=
+  if norandom then (rng, g)
+  else
+    let res := g.resolvePendingRandom rng.1 rng.2
+    (⟨res.1, g.resolvePendingRandom_ne_zero rng.1 rng.2⟩, res.2)
+
+partial def interactiveLoop (g : Game) (startVisible : Bool)
+    (controlAll : Bool) (pending : List String)
+    (output : Option IO.FS.Handle) (sameFile : Bool)
+    (norandom : Bool) (rng : Rng) (hrng : rng.state ≠ 0) :
     IO Unit := do
   let mut g := g
-  let mut rng := rng
+  let mut rng : { r : Rng // r.state ≠ 0 } := ⟨rng, hrng⟩
   let mut seen := g.log.size
   let mut playerView := startVisible
   let mut lastActor : Option PlayerId := g.actor
@@ -159,7 +183,7 @@ partial def interactiveLoop (g : Game) (startVisible : Bool := false)
   IO.println (helpInteractive controlAll youName)
   while !g.over do
     if !norandom && g.pendingRandom?.isSome then
-      let (rng', g') := g.resolvePendingRandom rng
+      let (rng', g') := resolveRngStep false g rng
       rng := rng'
       seen ← refreshAfterStep g g' seen (currentView g' playerView controlAll)
       g := g'
@@ -190,7 +214,7 @@ partial def interactiveLoop (g : Game) (startVisible : Bool := false)
           IO.println s!"{actorName} could not act: {e}"
           break
         | .ok g' =>
-          let (rng', g') := if norandom then (rng, g') else g'.resolvePendingRandom rng
+          let (rng', g') := resolveRngStep norandom g' rng
           rng := rng'
           seen ← refreshAfterStep g g' seen (humanView playerView)
           g := g'
@@ -208,7 +232,7 @@ partial def interactiveLoop (g : Game) (startVisible : Bool := false)
       | .error e =>
         IO.println s!"{actorDisplayName g} could not automatically target: {e}"
       | .ok (g', line) =>
-        let (rng', g') := if norandom then (rng, g') else g'.resolvePendingRandom rng
+        let (rng', g') := resolveRngStep norandom g' rng
         rng := rng'
         seen ← recordAndRefresh output sameFile g g' seen playerView controlAll #[line]
         g := g'
@@ -218,7 +242,7 @@ partial def interactiveLoop (g : Game) (startVisible : Bool := false)
       | .error e =>
         IO.println s!"{actorDisplayName g} could not automatically pay: {e}"
       | .ok (g', cmds) =>
-        let (rng', g') := if norandom then (rng, g') else g'.resolvePendingRandom rng
+        let (rng', g') := resolveRngStep norandom g' rng
         rng := rng'
         seen ← recordAndRefresh output sameFile g g' seen playerView controlAll cmds
         g := g'
@@ -228,7 +252,7 @@ partial def interactiveLoop (g : Game) (startVisible : Bool := false)
       match applyAutoAction g p (.declareAttackers #[]) "declare no attackers" with
       | .error e => IO.println e
       | .ok g' =>
-        let (rng', g') := if norandom then (rng, g') else g'.resolvePendingRandom rng
+        let (rng', g') := resolveRngStep norandom g' rng
         rng := rng'
         seen ← recordAndRefresh output sameFile g g' seen playerView controlAll #["noattack"]
         g := g'
@@ -238,7 +262,7 @@ partial def interactiveLoop (g : Game) (startVisible : Bool := false)
       match applyAutoAction g p (.declareBlockers #[]) "declare no blockers" with
       | .error e => IO.println e
       | .ok g' =>
-        let (rng', g') := if norandom then (rng, g') else g'.resolvePendingRandom rng
+        let (rng', g') := resolveRngStep norandom g' rng
         rng := rng'
         seen ← recordAndRefresh output sameFile g g' seen playerView controlAll #["noblock"]
         g := g'
@@ -252,7 +276,7 @@ partial def interactiveLoop (g : Game) (startVisible : Bool := false)
         passUntilGoals := passUntilGoals.filter (fun existing => existing != goal)
       | .ok r =>
         if !r.commands.isEmpty then
-          let (rng', g') := if norandom then (rng, r.game) else r.game.resolvePendingRandom rng
+          let (rng', g') := resolveRngStep norandom r.game rng
           rng := rng'
           seen ← recordAndRefresh output sameFile g g' seen playerView controlAll r.commands
           g := g'
@@ -263,7 +287,7 @@ partial def interactiveLoop (g : Game) (startVisible : Bool := false)
       match applyAutoAction g p .pass "pass" with
       | .error e => IO.println e
       | .ok g' =>
-        let (rng', g') := if norandom then (rng, g') else g'.resolvePendingRandom rng
+        let (rng', g') := resolveRngStep norandom g' rng
         rng := rng'
         seen ← recordAndRefresh output sameFile g g' seen playerView controlAll #["pass"]
         g := g'
@@ -318,7 +342,7 @@ partial def interactiveLoop (g : Game) (startVisible : Bool := false)
         match applyLoggedAction g cmd args line accept with
         | .error e => IO.println s!"! {e}"
         | .ok (g', recorded) =>
-          let (rng', g') := if norandom then (rng, g') else g'.resolvePendingRandom rng
+          let (rng', g') := resolveRngStep norandom g' rng
           rng := rng'
           for rec in recorded do
             recordAcceptedCommand output sameFile fromInput rec
@@ -332,18 +356,18 @@ partial def interactiveLoop (g : Game) (startVisible : Bool := false)
 /-- Heuristic game. When `--norandom` leaves a random event pending, the host
 supplies the result from `--input` or the console. -/
 partial def runAuto (g : Game) (fuel : Nat)
-    (pending : List String := [])
-    (output : Option IO.FS.Handle := none)
-    (sameFile : Bool := false)
-    (norandom : Bool := false) (rng : Rng := Rng.ofSeed 1) : IO Unit := do
+    (pending : List String)
+    (output : Option IO.FS.Handle)
+    (sameFile : Bool)
+    (norandom : Bool) (rng : Rng) (hrng : rng.state ≠ 0) : IO Unit := do
   let mut g := g
-  let mut rng := rng
+  let mut rng : { r : Rng // r.state ≠ 0 } := ⟨rng, hrng⟩
   let mut seen := g.log.size
   let mut remaining := fuel
   let mut pending := pending
   while remaining > 0 && !g.over do
     if !norandom && g.pendingRandom?.isSome then
-      let (rng', g') := g.resolvePendingRandom rng
+      let (rng', g') := resolveRngStep false g rng
       rng := rng'
       seen ← refreshAfterStep g g' seen
       g := g'
@@ -379,7 +403,7 @@ partial def runAuto (g : Game) (fuel : Nat)
       IO.println s!"Agent stopped: {e}"
       break
     | .ok g' =>
-      let (rng', g') := if norandom then (rng, g') else g'.resolvePendingRandom rng
+      let (rng', g') := resolveRngStep norandom g' rng
       rng := rng'
       seen ← refreshAfterStep g g' seen
       g := g'
@@ -396,13 +420,16 @@ def checkCompleteGame (opt : DemoOptions) (seats : Array Seat) (commands : List 
   let decider := assignDecider opt.players opt.seed opt.decides
   let humanChooses := humanChoosesFirst opt.interactive opt.multiplayer decider
   let (startIdx, rest) ← takeStartingPlayer seats humanChooses decider commands
-  let (g, rng) ← Start.startWithRng {
+  let cfg : StartConfig := {
     seats
     format := demoFormat opt.constructed
     seed := opt.seed
     startingPlayer := some startIdx
     norandom := opt.norandom }
-  replayCompleteGame g rest opt.norandom rng
+  match h : Start.startWithRng cfg with
+  | .error e => .error e
+  | .ok (g, rng) =>
+    replayCompleteGameWithRng g rest opt.norandom rng (Start.startWithRng_ok_rng_ne_zero cfg g rng h)
 
 /-- `--norandom` without `--decides`: ask who the random CR 103.1 chooser was. -/
 partial def chooseDecider (players : Array DemoPlayer) (pending : List String)

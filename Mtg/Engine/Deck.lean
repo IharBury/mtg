@@ -51,17 +51,52 @@ instance : ToString DeckError where
 
 end DeckError
 
+/-- Increment the copy count of `name` in an association list, appending
+`(name, 1)` when `name` is not yet present. -/
+def incName (acc : List (String × Nat)) (name : String) : List (String × Nat) :=
+  match acc with
+  | [] => [(name, 1)]
+  | (k, n) :: rest =>
+    if k == name then (k, n + 1) :: rest
+    else (k, n) :: incName rest name
+
 /-- Count copies of each English name. -/
 def countNames (cards : Array CardDef) : List (String × Nat) :=
-  Id.run do
-    let mut acc : List (String × Nat) := []
-    for c in cards do
-      acc :=
-        match acc.findIdx? (fun p => p.fst == c.name) with
-        | none => acc ++ [(c.name, 1)]
-        | some i =>
-          acc.set i (c.name, acc[i]!.snd + 1)
-    return acc
+  cards.foldl (fun acc c => incName acc c.name) []
+
+/-- Maximum copies of `c` permitted in a constructed deck, or `none` when
+unlimited (basic lands and cards with an unlimited deck-limit override; CR 100.2a). -/
+def cardDeckCopyLimit? (c : CardDef) : Option Nat :=
+  if isBasicLandCard c then none
+  else
+    match c.deckLimitOverride with
+    | some .unlimited => none
+    | some (.maxCopies k) => some k
+    | none => some 4
+
+/-- Validate constructed copy-count entries against `cards` (CR 100.2a). -/
+def checkConstructedCounts (cards : Array CardDef) :
+    List (String × Nat) → Except DeckError Unit
+  | [] => .ok ()
+  | (name, n) :: rest =>
+    let limit? : Option Nat :=
+      match cards.find? (fun c => c.name == name) with
+      | some c => cardDeckCopyLimit? c
+      | none => some 4
+    match limit? with
+    | some maxAllowed =>
+      if n > maxAllowed then .error (.tooManyCopies name n)
+      else checkConstructedCounts cards rest
+    | none => checkConstructedCounts cards rest
+
+/-- Declarative validity specification for a deck in format `fmt` (CR 100.2). -/
+def DeckValid (fmt : Format) (cards : Array CardDef) : Prop :=
+  fmt.minDeckSize ≤ cards.size ∧
+  (fmt = .constructed →
+    ∀ (name : String) (c : CardDef) (maxAllowed : Nat),
+      cards.find? (fun card => card.name == name) = some c →
+      cardDeckCopyLimit? c = some maxAllowed →
+      cards.toList.countP (fun card => card.name == name) ≤ maxAllowed)
 
 /-- Validate a deck against format construction rules (CR 100.2). Basic
 lands and cards saying a deck can have any number of them are not limited to
@@ -71,23 +106,7 @@ def validateDeck (fmt : Format) (cards : Array CardDef) : Except DeckError Unit 
   if cards.size < need then
     throw (.tooSmall cards.size need)
   if fmt == .constructed then
-    for (name, n) in countNames cards do
-      let sample := cards.find? (fun c => c.name == name)
-      let limit? : Option Nat :=
-        match sample with
-        | some c =>
-          if isBasicLandCard c then none
-          else
-            match c.deckLimitOverride with
-            | some .unlimited => none
-            | some (.maxCopies k) => some k
-            | none => some 4
-        | none => some 4
-      match limit? with
-      | some maxAllowed =>
-        if n > maxAllowed then
-          throw (.tooManyCopies name n)
-      | none => pure ()
+    checkConstructedCounts cards (countNames cards)
   return ()
 
 def isLegalDeck (fmt : Format) (cards : Array CardDef) : Bool :=

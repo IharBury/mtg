@@ -67,12 +67,12 @@ def main (args : List String) : IO UInt32 := do
                       opt.constructed
                     printOpening g (currentView g opt.playerView opt.multiplayer)
                     interactiveLoop g opt.playerView opt.multiplayer pending output sameFile
-                      opt.norandom rng
+                      opt.norandom rng.1 rng.2
                     return 0
                 else
                   let (g, rng) ←
                     startDemoWithRng opt.seed (some decider) (seats := seats)
                       (norandom := opt.norandom)
                       (constructed := opt.constructed)
-                  runAuto g opt.fuel pending output sameFile opt.norandom rng
+                  runAuto g opt.fuel pending output sameFile opt.norandom rng.1 rng.2
                   return 0

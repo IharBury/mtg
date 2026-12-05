@@ -735,47 +735,85 @@ def supplyIndex (g : Game) (i : Nat) : Except String Game := do
   | _ => throw "No random event is waiting for a result"
 
 /-- Supply one random answer from `rng` when `g` is waiting on `Pending.resolveRandom`. -/
-def resolveOneRandom (g : Game) (rng : Rng) : Rng × Game :=
+def resolveOneRandom (g : Game) (rng : Rng) (hrng : rng.state ≠ 0) : Rng × Game :=
   match g.pending with
   | .resolveRandom (.shuffleLibrary p) =>
-    let (rng, ordered) := rng.shuffle (g.player p).library
-    match g.supplyOrder ordered with
-    | .ok g' => (rng, g')
-    | .error _ => (rng, g)
+    let sh := rng.shuffle hrng (g.player p).library
+    match g.supplyOrder sh.2 with
+    | .ok g' => (sh.1, g')
+    | .error _ => (sh.1, g)
   | .resolveRandom (.orderInto ids _ _) =>
-    let (rng, ordered) := rng.shuffle ids
-    match g.supplyOrder ordered with
-    | .ok g' => (rng, g')
-    | .error _ => (rng, g)
+    let sh := rng.shuffle hrng ids
+    match g.supplyOrder sh.2 with
+    | .ok g' => (sh.1, g')
+    | .error _ => (sh.1, g)
   | .resolveRandom (.chooseObject choices) =>
-    if choices.isEmpty then (rng, g)
+    if hsz : choices.size = 0 then (rng, g)
     else
-      let (rng, r) := rng.next
-      let chosen := choices[(r.toNat % choices.size)]!
+      let nxt := rng.next hrng
+      let chosen := choices[nxt.2.toNat % choices.size]'(Nat.mod_lt _ (Nat.pos_of_ne_zero hsz))
       match g.supplyOrder #[chosen] with
-      | .ok g' => (rng, g')
-      | .error _ => (rng, g)
+      | .ok g' => (nxt.1, g')
+      | .error _ => (nxt.1, g)
   | .resolveRandom (.chooseIndex n) =>
     if n == 0 then (rng, g)
     else
-      let (rng, r) := rng.next
-      match g.supplyIndex (r.toNat % n) with
-      | .ok g' => (rng, g')
-      | .error _ => (rng, g)
+      let nxt := rng.next hrng
+      match g.supplyIndex (nxt.2.toNat % n) with
+      | .ok g' => (nxt.1, g')
+      | .error _ => (nxt.1, g)
   | _ => (rng, g)
 
-/-- Resolve all chained `Pending.resolveRandom` requests using `rng`. -/
-partial def resolvePendingRandom (g : Game) (rng : Rng) : Rng × Game :=
+theorem resolveOneRandom_ne_zero (g : Game) (rng : Rng) (hrng : rng.state ≠ 0) :
+    (g.resolveOneRandom rng hrng).1.state ≠ 0 := by
+  unfold resolveOneRandom
+  cases g.pending with
+  | resolveRandom req =>
+    cases req with
+    | shuffleLibrary p =>
+      dsimp only
+      cases g.supplyOrder _ <;> exact Rng.shuffle_ne_zero rng hrng _
+    | orderInto ids _ _ =>
+      dsimp only
+      cases g.supplyOrder _ <;> exact Rng.shuffle_ne_zero rng hrng _
+    | chooseObject choices =>
+      dsimp only
+      split
+      · exact hrng
+      · cases g.supplyOrder _ <;> exact Rng.next_ne_zero rng hrng
+    | chooseIndex n =>
+      dsimp only
+      split
+      · exact hrng
+      · cases g.supplyIndex _ <;> exact Rng.next_ne_zero rng hrng
+  | _ => exact hrng
+
+private instance : Inhabited { r : Rng // r.state ≠ 0 } where
+  default := ⟨Rng.ofSeed 1, Rng.ofSeed_ne_zero 1⟩
+
+private partial def resolvePendingRandomAux (g : Game) (rng : Rng) (hrng : rng.state ≠ 0) :
+    { r : Rng // r.state ≠ 0 } × Game :=
   match g.pending with
   | .resolveRandom _ =>
-    let (rng', g') := g.resolveOneRandom rng
-    if g'.pending == g.pending then (rng', g')
-    else g'.resolvePendingRandom rng'
-  | _ => (rng, g)
+    let step := g.resolveOneRandom rng hrng
+    let hrng' := g.resolveOneRandom_ne_zero rng hrng
+    if step.2.pending == g.pending then (⟨step.1, hrng'⟩, step.2)
+    else step.2.resolvePendingRandomAux step.1 hrng'
+  | _ => (⟨rng, hrng⟩, g)
 
-/-- Resolve all chained `Pending.resolveRandom` requests using `rng` (defaulting to seed 1). -/
-def resolveRandom (g : Game) (rng : Rng := Rng.ofSeed 1) : Game :=
-  (g.resolvePendingRandom rng).2
+/-- Resolve all chained `Pending.resolveRandom` requests using `rng`. -/
+def resolvePendingRandom (g : Game) (rng : Rng) (hrng : rng.state ≠ 0) : Rng × Game :=
+  let res := g.resolvePendingRandomAux rng hrng
+  (res.1.1, res.2)
+
+theorem resolvePendingRandom_ne_zero (g : Game) (rng : Rng) (hrng : rng.state ≠ 0) :
+    (g.resolvePendingRandom rng hrng).1.state ≠ 0 :=
+  (g.resolvePendingRandomAux rng hrng).1.2
+
+/-- Resolve all chained `Pending.resolveRandom` requests using a deterministic
+RNG seeded from `seed` (defaulting to `1`). -/
+def resolveRandom (g : Game) (seed : UInt64 := 1) : Game :=
+  (g.resolvePendingRandom (Rng.ofSeed seed) (Rng.ofSeed_ne_zero seed)).2
 
 /-- Choose which applicable replacement or prevention effect to apply next (CR 616.1). -/
 def chooseReplacement (g : Game) (p : PlayerId) (id : ReplacementId) : Except String Game := do

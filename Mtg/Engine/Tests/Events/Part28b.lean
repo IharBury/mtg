@@ -1831,7 +1831,7 @@ private def hasRevealEventSince (g : Game) (startIdx : Nat) : Bool :=
   let gGopP := gGop0.applyEffect p0 giftOfPerfection.spellEffect.get! #[]
   let gopRejectsDecline := !(gGopP.applyAction p0 .decline).isOk
   let gGopMid := mustApply gGopP p0 (.choosePermanents #[p2CrId])
-  let gGopDone := (gGopMid.resolvePendingRandom (Rng.ofSeed 15)).2
+  let gGopDone := (gGopMid.resolvePendingRandom (Rng.ofSeed 15) (Rng.ofSeed_ne_zero 15)).2
   let gopAssim? := gGopDone.followMovedToZone? p2CrId (· == .battlefield)
   let giftOfPerfectionOk :=
     (match gGopP.pending with
@@ -2149,7 +2149,7 @@ private def hasRevealEventSince (g : Game) (startIdx : Nat) : Bool :=
   let jhLib := (gJh0.player p1).library
   let jhHit := jhLib[jhLib.size - 3]!
   let gJhAsk := gJh0.applyTriggeredAbility p0 jhoiraWeatherlightCorsair.triggeredAbilities[0]! (some jhId) #[.player p1]
-  let gJhDone := (gJhAsk.resolvePendingRandom (Rng.ofSeed 15)).2
+  let gJhDone := (gJhAsk.resolvePendingRandom (Rng.ofSeed 15) (Rng.ofSeed_ne_zero 15)).2
   let jhHitBf? := gJhDone.followMovedToZone? jhHit (· == .battlefield)
   let jhoiraOppOk :=
     (match gJhAsk.pending with

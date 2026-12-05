@@ -82,7 +82,7 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
 -- condition so controlling an Elf reduces the spell's cost by `{2}` while controlling
 -- a Dragon does not.
 #guard
-  let spellCard := mkCreature "P6 Dragon-Scaled Spell" #[CardSubtype.ofName! "Spellshaper"]
+  let spellCard := mkCreature "P6 Dragon-Scaled Spell" #[CardSubtype.ofName "Spellshaper"]
     (ManaCost.ofGenericAndColor 3 .red) 3 3
     (statics := #[.costReductionIfYouControl 2 .dragon])
   let dragonCard := mkCreature "P6 Test Dragon" #[.dragon]

@@ -286,8 +286,8 @@ namespace Mtg.Engine
 #guard splitPrintedSubtypes #[.creature] "Shi'ar" == #["Shi'ar"]
 #guard CardSubtype.all.length == 597
 #guard CardSubtype.all.all fun s =>
-  reprStr s == s!"CardSubtype.ofName! {reprStr s.englishName}" &&
-    CardSubtype.ofName! s.englishName == s &&
+  reprStr s == s!"CardSubtype.ofName {reprStr s.englishName}" &&
+    CardSubtype.ofName? s.englishName == some s &&
     CardSubtype.ofOracle? s.englishName == some s &&
     (s.englishName == "Urza" || CardSubtype.ofOracle? s.pluralName == some s)
 #guard CardSubtype.ofOracle? "ELVES" == some .elf
@@ -582,8 +582,8 @@ namespace Mtg.Engine
 #guard ActivatedAbility.zemoBoastAbility.cost.bindVar? == some ⟨0⟩
 
 -- Interned `CardSubtype` & unified `SubtypeCategory.matchesSubtype`.
-#guard CardSubtype.ofName! "Elf" == .elf
-#guard reprStr CardSubtype.elf == "CardSubtype.ofName! \"Elf\""
+#guard CardSubtype.ofName "Elf" == .elf
+#guard reprStr CardSubtype.elf == "CardSubtype.ofName \"Elf\""
 #guard SubtypeCategory.basicLand.matchesSubtype .plains
 #guard !SubtypeCategory.basicLand.matchesSubtype .cave
 #guard SubtypeCategory.land.matchesSubtype .cave
