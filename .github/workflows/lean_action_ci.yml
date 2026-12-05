@@ -14,8 +14,20 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            timeout: 15
+          - os: windows-latest
+            timeout: 40
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ matrix.timeout }}
+
+    defaults:
+      run:
+        shell: bash
 
     env:
       # `panic!` during elaboration is an information diagnostic unless this
@@ -49,7 +61,8 @@ jobs:
 
       - name: Build
         # `--wfail` fails the build on warnings (for example deprecations).
-        # The script also fails when Lean logs a runtime panic.
+        # The script also checks extern/export attributes, Windows-safe Lake
+        # shared-library load order, and runtime panics.
         run: bash scripts/ci-lake-build.sh --wfail
 
       # Save before the oracle and example checks. A combined `actions/cache`
@@ -64,7 +77,12 @@ jobs:
           key: ${{ steps.lake-cache.outputs.cache-primary-key }}
 
       - name: Check Oracle parsing
-        run: .lake/build/bin/oracle-roundtrip
+        run: |
+          exe_ext=""
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            exe_ext=".exe"
+          fi
+          ".lake/build/bin/oracle-roundtrip${exe_ext}"
 
       - name: Check example games
         run: |
@@ -75,14 +93,26 @@ jobs:
             echo "No example game files found in examples/"
             exit 1
           fi
-          demo=.lake/build/bin/mtg-demo
+          exe_ext=""
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            exe_ext=".exe"
+          fi
+          demo=".lake/build/bin/mtg-demo${exe_ext}"
           if [[ ! -x "$demo" ]]; then
             echo "Built demo not found at $demo"
             exit 1
           fi
+          max_jobs=$(nproc 2>/dev/null || echo 4)
+          if ! [[ "$max_jobs" =~ ^[0-9]+$ ]] || [ "$max_jobs" -lt 1 ]; then
+            max_jobs=4
+          fi
+          if [ "${{ runner.os }}" = "Windows" ] && [ "$max_jobs" -gt 4 ]; then
+            max_jobs=4
+          fi
           tmp=$(mktemp -d)
           trap 'rm -rf "$tmp"' EXIT
           pids=()
+          status=0
           for f in "${files[@]}"; do
             name=$(basename "$f")
             (
@@ -93,8 +123,13 @@ jobs:
               fi
             ) >"$tmp/$name.log" 2>&1 &
             pids+=($!)
+            if [ "${#pids[@]}" -ge "$max_jobs" ]; then
+              if ! wait "${pids[0]}"; then
+                status=1
+              fi
+              pids=("${pids[@]:1}")
+            fi
           done
-          status=0
           for pid in "${pids[@]}"; do
             if ! wait "$pid"; then
               status=1
