@@ -499,8 +499,10 @@ def _strip_weak_prefix(name: str) -> str:
     return name
 
 
-_LEAN_NOARG_SHORT_FLAGS = frozenset("hvVgq")
-_LEAN_ARG_SHORT_FLAGS = frozenset("oicbRtMTjE")
+# Short flags from Lean 4.36.0's `getopt_long` optstring
+# (`PdD:o:i:b:c:C:qgvVht:012j:012rR:M:012T:012ap:eE:Y:Z:H:s:012`).
+_LEAN_NOARG_SHORT_FLAGS = frozenset("adeghqvPV")
+_LEAN_ARG_SHORT_FLAGS = frozenset("bcCijopstEHMRTYZ")
 
 
 def _check_lean_args(args: Any, source_label: str, hits: list[str]) -> None:
