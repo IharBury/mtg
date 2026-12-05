@@ -486,7 +486,10 @@ def printRuleModOne (ctx : PrintCtx) (targets : TargetSpec := .none)
         | _, _ => fin s!"activated abilities of {subj} can be activated {englishNumber n} additional time(s)"
       else
         fin s!"activate {activationTagWord tag} abilities of {toOracleStr sc { ctx with capitalize := false }} {n} additional time(s)"
-    | .lifeTotalCantChange w => fin s!"{pRef w}'s life total can't change"
+    | .lifeTotalCantChange w =>
+      let whoS := pRef w
+      let poss := if whoS == "you" then "your" else s!"{whoS}'s"
+      fin s!"{poss} life total can't change"
     | .forbidAbilityActivation w tag =>
       if isStatic then
         match tag with
@@ -505,28 +508,46 @@ def printRuleModOne (ctx : PrintCtx) (targets : TargetSpec := .none)
     | .controlPlayer w =>
       if isStatic then fin s!"you control {pRef w}"
       else fin s!"you control {pRef w} during their next turn"
+    | .cantActivateAbilities w =>
+      fin s!"{pRefPl w} can't activate abilities"
+    | .playWithHandRevealed w =>
+      if w == .you then fin "play with your hand revealed"
+      else fin s!"{pRef w} plays with their hand revealed"
   | .play pr =>
     match pr with
     | .lookAtTopOfLibrary _ true => fin "play with the top card of your library revealed"
     | .lookAtTopOfLibrary _ false => fin "you may look at the top card of your library any time"
-    | .mayPlayFrom _ .graveyard (.hasType .land) true false false false false none none false _ =>
+    | .mayPlayFrom _ .graveyard (.hasType .land) true false false false false none none false _ none =>
       fin "you may play lands from your graveyard"
-    | .mayPlayFrom _ .library (.hasType .creature) false false false false false none none false _ =>
+    | .mayPlayFrom _ .library (.hasType .creature) false false false false false none none false _ none =>
       if isStatic then fin "you may cast creature spells from the top of your library"
       else fin "you may cast creature from library"
-    | .mayPlayFrom _ .library (.hasType .land) true false false false false none none false _ =>
+    | .mayPlayFrom _ .library (.hasType .land) true false false false false none none false _ none =>
       if isStatic then fin "you may play lands from the top of your library"
       else fin "you may play land from library"
-    | .mayPlayFrom _ .exile _ false true true false false none none false _ =>
+    | .mayPlayFrom _ .exile _ false true true false false none none false _ none =>
       if isStatic then fin "you may cast the exiled card, and mana of any type can be spent to cast that spell"
       else fin "you may cast any from exile exiled with this using mana of any type"
-    | .mayPlayFrom _ z p lands linked anyC free once z2? enterCtr? asBeam cantRetSrc =>
+    | .mayPlayFrom _ z p lands linked anyC free once z2? enterCtr? asBeam cantRetSrc zo? =>
       if asBeam then
         if isStatic then
           let what := if p == .anyObject then "each card" else s!"each {toOracleStr p { ctx with plural := false, capitalize := false }} card"
           let tail := if cantRetSrc then s!" {capitalizeAscii ctx.selfRef} can't be beamed up to cast a spell this way." else ""
           s!"{capitalizeAscii what} in your graveyard has beam me up. The beam me up cost is equal to that spell's mana cost.{tail}"
         else "each card in your graveyard has beam me up"
+      else if let some ownerPf := zo? then
+        let ownerS := s!"{pRef ownerPf}'s"
+        let zPhrase := match z with
+          | .hand => s!"{ownerS} hand"
+          | .graveyard => s!"{ownerS} graveyard"
+          | .library => s!"the top of {ownerS} library"
+          | _ => z.englishName
+        let whatS :=
+          if p == .anyObject && lands then "play lands and cast spells"
+          else if p == .anyObject then "cast spells"
+          else if lands then s!"play {toOracleStr p { ctx with plural := true, capitalize := false }}"
+          else s!"cast {toOracleStr p { ctx with plural := true, capitalize := false }}"
+        fin s!"you may {whatS} from {zPhrase}"
       else if isStatic then
         if z == .hand && !lands && !linked && !anyC && free && !once && z2?.isNone && enterCtr?.isNone &&
             p == .stat .manaValue .le (.aggregate .count .one (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .you]))) then
@@ -704,6 +725,10 @@ def printRuleModOne (ctx : PrintCtx) (targets : TargetSpec := .none)
           let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
           let atkS := toOracleStr pred { ctx with plural := false, capitalize := false }
           fin s!"if {indefinite atkS} {atkS} attacking causes a triggered ability of {indefinite noun} {noun} to trigger, that ability triggers an additional time"
+        | some (.permanentDied pred _) =>
+          let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
+          let diedS := toOracleStr pred { ctx with plural := false, capitalize := false }
+          fin s!"if {indefinite diedS} {diedS} dying causes a triggered ability of {indefinite noun} {noun} to trigger, that ability triggers an additional time"
         | some ev =>
           let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
           let evS := toOracleStr (Condition.turnHistory (.eventOccurredThisTurn .you ev)) { ctx with capitalize := false }
@@ -826,6 +851,7 @@ def printRuleModOne (ctx : PrintCtx) (targets : TargetSpec := .none)
     | .increaseGeneric (.const n) => fin s!"{subjS} cost \{{n.toNat}} more to cast"
     | .increaseGeneric v => fin s!"{subjS} cost \{{printVal ctx v}} more to cast"
     | .alternativeFree => fin s!"{subjS} can be cast without paying its mana cost"
+    | .alternativeCost cs => fin s!"you may {lowerFirstAscii cs.toNotation} rather than pay {subjS}'s mana cost"
   | .all _ => ""
 
 def printRuleMod (ctx : PrintCtx) (targets : TargetSpec)
@@ -897,6 +923,11 @@ def renderCostMod (ctx : PrintCtx) (cond? : Option Condition) (tgt : CostTargetS
     match cond? with
     | some c => s!"If {renderConditionClause ctx c}, you may cast this spell without paying its mana cost."
     | none => "You may cast this spell without paying its mana cost."
+  | .thisSpell, .alternativeCost cs =>
+    let costStr := lowerFirstAscii cs.toNotation
+    match cond? with
+    | some c => s!"If {renderConditionClause ctx c}, you may {costStr} rather than pay this spell's mana cost."
+    | none => s!"You may {costStr} rather than pay this spell's mana cost."
   | .thisSpell, .reduceGeneric amt =>
     let (amtSym, whereClause) :=
       match amt with
@@ -922,6 +953,7 @@ def renderCostMod (ctx : PrintCtx) (cond? : Option Condition) (tgt : CostTargetS
       | .reduceGeneric _ => "less"
       | .increaseGeneric _ => "more"
       | .alternativeFree => "free"
+      | .alternativeCost _ => "alternative"
     let (amtSym, whereClause) :=
       match mod with
       | .reduceGeneric (.const n) | .increaseGeneric (.const n) => (s!"\{{n.toNat}}", "")
@@ -932,6 +964,7 @@ def renderCostMod (ctx : PrintCtx) (cond? : Option Condition) (tgt : CostTargetS
       | .reduceGeneric v | .increaseGeneric v =>
         ("{X}", s!", where X is {toOracleStr v { ctx with capitalize := false }}")
       | .alternativeFree => ("{0}", "")
+      | .alternativeCost cs => (cs.toNotation, "")
     let whoS :=
       match caster with
       | { relation := .you, pred := .any } => "you cast"
@@ -1013,6 +1046,8 @@ def renderCostMod (ctx : PrintCtx) (cond? : Option Condition) (tgt : CostTargetS
         | .alternativeFree =>
           if isSing then "may be activated without paying its activation cost."
           else "may be activated without paying their activation costs."
+        | .alternativeCost cs =>
+          s!"may be activated by paying {cs.toNotation}."
       wrapCond s!"{head}{tgtS}{turnS} {tail}"
 
 def renderEnchant (ctx : PrintCtx) (slot : TargetSlot) : String :=

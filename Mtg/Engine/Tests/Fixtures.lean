@@ -78,6 +78,7 @@ import Mtg.Engine.Tests.TriggeredAbilities
 import Mtg.Engine.Tests.Interpreter
 import Mtg.Engine.Tests.StarTrek
 import Mtg.Engine.Tests.StarTrekCommander
+import Mtg.Engine.Tests.StarTrekStardates
 
 /-!
 # Engine Test Fixtures

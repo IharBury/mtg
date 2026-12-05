@@ -464,7 +464,7 @@ partial def canExtraPlainSourcesChangeOutcome (g : Game) (initPool : ManaPool)
       let neededTypesInit : Array ManaType :=
         cost.symbols.foldl (fun acc sym =>
           match sym with
-          | .colored c => acc.push (.colored c)
+          | .colored c | .phyrexian c => acc.push (.colored c)
           | .colorless => acc.push .colorless
           | .hybrid a b => acc.push (.colored a) |>.push (.colored b)
           | .twobrid c => acc.push (.colored c)

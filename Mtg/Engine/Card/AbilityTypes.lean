@@ -118,6 +118,10 @@ inductive StaticPlayerRule where
   | gainDesignation (who : PlayerFilter := .you) (designation : PlayerDesignation)
   /-- CR 724: you control matching player(s) during their next turn. -/
   | controlPlayer (who : PlayerFilter)
+  /-- Matching players can't activate abilities (including mana abilities; CR 101.2 / 602.5). -/
+  | cantActivateAbilities (who : PlayerFilter)
+  /-- Matching players play with their hands revealed (CR 402.2 / 701.16). -/
+  | playWithHandRevealed (who : PlayerFilter)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Rule-modifying static abilities affecting play permissions, timing,
@@ -128,8 +132,8 @@ inductive StaticPlayRule where
   the top card of their library any time (CR 401.2 / 401.5). -/
   | lookAtTopOfLibrary (who : PlayerFilter := .you) (revealedToAll : Bool := false)
   /-- Players may play lands (`landsAllowed`) or cast matching spells from `fromZone`
-  (and optionally `secondZone?`), optionally once each turn, with an entry counter,
-  or via beam me up (CR 702.196). -/
+  (and optionally `secondZone?`), optionally from another player's zone (`zoneOwner?`),
+  once each turn, with an entry counter, or via beam me up (CR 702.196). -/
   | mayPlayFrom (who : PlayerFilter := .you) (fromZone : ZoneKind)
       (pred : ObjectPred := .anyObject) (landsAllowed : Bool := false)
       (linkedExile : Bool := false) (castAnyColorMana : Bool := false)
@@ -137,6 +141,7 @@ inductive StaticPlayRule where
       (secondZone? : Option ZoneKind := none)
       (enterCounter? : Option CounterKind := none)
       (asBeamMeUp : Bool := false) (cantReturnSource : Bool := false)
+      (zoneOwner? : Option PlayerFilter := none)
   /-- Players may cast matching spells (or this spell when `thisSpell := true`) as though
   they had flash (CR 601.3b). -/
   | castAsThoughFlash (who : PlayerFilter := .you) (spellPred : ObjectPred := .anyObject)
@@ -279,7 +284,7 @@ inductive CostTargetSpec where
 deriving Inhabited, BEq, HasTextChange
 
 /-- Cost modification applied by `StaticAbility.costModifier` or `RuleModification.costMod`
-(CR 601.2f / 602.2b / 118.9; 3 constructors). -/
+(CR 601.2f / 602.2b / 118.9; 4 constructors). -/
 inductive CostModification where
   /-- Reduce generic mana cost by `amount` (CR 601.2f / 118.7a). -/
   | reduceGeneric (amount : ValueExpr)
@@ -287,6 +292,8 @@ inductive CostModification where
   | increaseGeneric (amount : ValueExpr)
   /-- Alternative cost `{0}` — cast or activate without paying mana / equip cost (CR 118.9). -/
   | alternativeFree
+  /-- Alternative cost `cost` paid rather than the spell's mana cost (CR 118.9). -/
+  | alternativeCost (cost : CostSpec)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Stratified rule-modifying static ability payload (CR 604 / 101.2; 7 constructors). -/

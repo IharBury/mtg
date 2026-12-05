@@ -475,14 +475,19 @@ def renderContinuousRegularCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
       | .addAllCreatureTypes =>
         out := out ++ [s!"{isVerb} all creature types"]
       | .modifyTypes tm =>
-        let supStr := String.intercalate " " (tm.supertypes.toList.map Supertype.oracleWord)
-        let subStr := String.intercalate " " (tm.subtypes.toList.map CardSubtype.englishName)
-        let typStr := String.intercalate " " (tm.types.toList.map CardType.oracleWord)
-        let desc := String.intercalate " " ([supStr, subStr, typStr].filter (!·.isEmpty))
-        let inAdd := match tm.mode with
-          | .add | .addDedup => " in addition to its other types"
-          | .set | .setAndKeepNoncreatureSubtypes => ""
-        out := out ++ [s!"{isVerb} {indefinite desc} {desc}{inAdd}"]
+        if tm.supertypes.isEmpty && tm.subtypes.isEmpty && tm.types.isEmpty && !tm.removeTypes.isEmpty then
+          let remStr := String.intercalate " or " (tm.removeTypes.toList.map CardType.oracleWord)
+          let verb := if isPl then "aren't" else "isn't"
+          out := out ++ [s!"{verb} {indefinite remStr} {remStr}"]
+        else
+          let supStr := String.intercalate " " (tm.supertypes.toList.map Supertype.oracleWord)
+          let subStr := String.intercalate " " (tm.subtypes.toList.map CardSubtype.englishName)
+          let typStr := String.intercalate " " (tm.types.toList.map CardType.oracleWord)
+          let desc := String.intercalate " " ([supStr, subStr, typStr].filter (!·.isEmpty))
+          let inAdd := match tm.mode with
+            | .add | .addDedup => " in addition to its other types"
+            | .set | .setAndKeepNoncreatureSubtypes => ""
+          out := out ++ [s!"{isVerb} {indefinite desc} {desc}{inAdd}"]
       | .modifyColors cm =>
         let names := Color.all.filter cm.colors.contains |>.map Color.englishName
         let desc := if names.isEmpty then "colorless" else String.intercalate " and " names

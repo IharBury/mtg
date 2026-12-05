@@ -661,6 +661,12 @@ private partial def parseGeneralCondition? (raw : String) : Option Condition := 
       if let some (op, v) := parseCmpBound? boundStr then
         return some (.cmp op (.playerMetric .handSize .you) v)
 
+  if let some rest := (sl.dropPrefixLow? "you've cast ").orElse (fun _ => sl.dropPrefixLow? "you cast ") then
+    if let some boundStr := (dropSuffixCI? rest " spells this turn").orElse
+        (fun _ => dropSuffixCI? rest " spell this turn") then
+      if let some (op, v) := parseCmpBound? boundStr then
+        return some (.cmp op (.playerMetric .spellsCastThisTurn .you) v)
+
   -- General numeric comparison (`<lhs> is <cmpBound>`).
   if let some (lhs, rhs) := sl.splitFirstLow? " is " false then
     match parseValueExpr lhs, parseCmpBound? rhs with

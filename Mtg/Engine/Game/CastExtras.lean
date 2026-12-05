@@ -179,6 +179,8 @@ def applyAlternativeCastToProposed (g : Game) (choice : AlternativeCastChoice) (
       return g.changeProposals #[.morphAnnounced true]
     | .impending =>
       return g.changeProposals #[.impendingAnnounced true]
+    | .costSpec =>
+      return g.changeProposals #[.altCostAnnounced true]
   if prop.chosenAltCast.isSome || prop.sneakAttacker.isSome || prop.beamMeUpCreature.isSome ||
       GameEvent.castWithFlashback g.events prop.spellId ||
       (prop.origPerm.bind (·.prepareSource)).isSome ||
@@ -241,6 +243,27 @@ def applyAlternativeCastToProposed (g : Game) (choice : AlternativeCastChoice) (
     return g.changeProposals
       #[.chosenAltCast (some .impending), .impendingAnnounced true, .cost cost, .payLife 0,
         .alternativeCost true, .origPerm impPerm]
+  | .costSpec =>
+    let some cs := g.spellStaticAltCostSpec? prop.caster spell rawFace
+      | throw "That spell has no alternative cost"
+    let altFace : CardDef := { rawFace with manaCost := cs.mana }
+    let some altPerm := g.proposalAltCleanPerm? prop altFace
+      | checkCleanPermError s!"{rawFace.name} can't be cast for its alternative cost"
+        return g
+    if !g.canPayStaticAltCostNonMana prop.caster prop.spellId cs then
+      throw s!"{(g.player prop.caster).name} cannot pay {cs.toNotation}"
+    let prop' : ProposedSpell :=
+      { prop with
+        chosenAltCast := some .costSpec
+        altCostAnnounced := true
+        altCostSpec? := some cs
+        payLife := cs.payLife
+        alternativeCost := true
+        origPerm := altPerm }
+    let (_, cost) := prop'.effectiveFaceAndCost g spell
+    return g.changeProposals
+      #[.chosenAltCast (some .costSpec), .altCostAnnounced true, .altCostSpec (some cs),
+        .cost cost, .payLife cs.payLife, .alternativeCost true, .origPerm altPerm]
 
 /-- Mark the proposed spell kicked and add the kicker cost. Cannot kick twice. -/
 def applyKickerToProposed (g : Game) (kick : Bool) : Except String Game := do

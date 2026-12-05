@@ -68,6 +68,11 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
       return (g.logMsg s!"{(g.player p).name} leaves {cName} on top of their library").finishResolutionChoice
     | .riddlesChoosePile controller faceUp faceDown =>
       return (g.applyRiddlesPiles controller faceUp faceDown true (alreadyRevealed := true)).finishResolutionChoice
+    | .phyrexian _ =>
+      let some prop := g.proposedSpell | return g.change (.pending .none)
+      let nextCost := prop.cost.resolveFirstPhyrexian false
+      let g := g.changes #[.pending .none, .proposal (.cost nextCost)]
+      return g.advanceProposalWindow .afterPhyrexian
   let acceptPath (g : Game) (times : Nat) : Except String Game := do
     if times == 0 then return (← declinePath g)
     if times > maxTimes then throw s!"Pay at most {maxTimes} times"
@@ -193,10 +198,14 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
       let g := g.deliverBoolChoice costOk (if costOk then times else 0)
       return g.finishResolutionChoice
     | .maySearch searchSpec _ sKind _ =>
-      if searchSpec.candidates.isEmpty && (g.player p).library.isEmpty then
+      let libOwner :=
         match searchSpec.action with
-        | .finishSearch dest after k _ shuffles =>
-          return (g.finishLibrarySearch p #[] dest after k (noneEligible := true) (shufflesLibrary := shuffles)).finishResolutionChoice
+        | .finishSearch _ _ _ _ _ lo? => lo?.getD p
+        | _ => p
+      if searchSpec.candidates.isEmpty && (g.player libOwner).library.isEmpty then
+        match searchSpec.action with
+        | .finishSearch dest after k _ shuffles lo? =>
+          return (g.finishLibrarySearch p #[] dest after k (noneEligible := true) (shufflesLibrary := shuffles) (libraryOwner? := lo?)).finishResolutionChoice
         | _ => return g.finishResolutionChoice
       else
         return (g.change (.pending (.resolutionChoice p (.chooseObjects searchSpec)))).logMsg
@@ -249,6 +258,14 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
         return g.finishResolutionChoice
     | .riddlesChoosePile controller faceUp faceDown =>
       return (g.applyRiddlesPiles controller faceUp faceDown false (alreadyRevealed := true)).finishResolutionChoice
+    | .phyrexian col =>
+      let some prop := g.proposedSpell | return g.change (.pending .none)
+      if !g.canPayLife p (prop.payLife + 2) then
+        throw s!"{(g.player p).name} cannot pay 2 life for \{{col.letter}/P}"
+      let nextCost := prop.cost.resolveFirstPhyrexian true
+      let nextLife := prop.payLife + 2
+      let g := g.changes #[.pending .none, .proposal (.cost nextCost), .proposal (.payLife nextLife)]
+      return g.advanceProposalWindow .afterPhyrexian
   match answer with
   | .accept => acceptPath g 1
   | .decline => declinePath g
@@ -479,8 +496,8 @@ def answerChooseObjects (g : Game) (p : PlayerId) (resolvingForObj : Option Obje
     | .resumeInterp =>
       let g := match spec.declineLog? with | some msg => g.logMsg msg | none => g
       return (g.deliverObjectsChoice #[]).finishResolutionChoice
-    | .finishSearch dest after kind noneEligible shufflesLibrary =>
-      return (g.finishLibrarySearch p #[] dest after kind (noneEligible := noneEligible) (shufflesLibrary := shufflesLibrary)).finishResolutionChoice
+    | .finishSearch dest after kind noneEligible shufflesLibrary libraryOwner? =>
+      return (g.finishLibrarySearch p #[] dest after kind (noneEligible := noneEligible) (shufflesLibrary := shufflesLibrary) (libraryOwner? := libraryOwner?)).finishResolutionChoice
     | .toHand | .creaturesToBattlefield | .landsTappedGainLife _
     | .keepDestroyRest | .amassArmy .. | .putCounters .. =>
       let cause := g.stashedCause.orElse (fun _ => spec.candidates[0]?.bind g.lastMoveCauseOf?)
@@ -533,8 +550,8 @@ def answerChooseObjects (g : Game) (p : PlayerId) (resolvingForObj : Option Obje
     match spec.action with
     | .resumeInterp =>
       return (g.deliverObjectsChoice ids).finishResolutionChoice
-    | .finishSearch dest after kind noneEligible shufflesLibrary =>
-      return (g.finishLibrarySearch p ids dest after kind (noneEligible := noneEligible) (shufflesLibrary := shufflesLibrary)).finishResolutionChoice
+    | .finishSearch dest after kind noneEligible shufflesLibrary libraryOwner? =>
+      return (g.finishLibrarySearch p ids dest after kind (noneEligible := noneEligible) (shufflesLibrary := shufflesLibrary) (libraryOwner? := libraryOwner?)).finishResolutionChoice
     | .toHand | .creaturesToBattlefield | .landsTappedGainLife _
     | .keepDestroyRest | .amassArmy .. | .putCounters .. =>
       let cause := g.stashedCause.orElse (fun _ => spec.candidates[0]?.bind g.lastMoveCauseOf?)

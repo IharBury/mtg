@@ -67,7 +67,10 @@ def parseSearchLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : Na
               | none =>
                 match pSplitFirstCI? restFor " and put " with
                 | some (a, b) => (a, "put " ++ b)
-                | none => (restFor, "")
+                | none =>
+                  match pSplitFirstCI? restFor " and exile " with
+                  | some (a, b) => (a, "unlinked_exile " ++ b)
+                  | none => (restFor, "")
 
   let mut specCore := pClean specPart
   let mut gc? : Option GroupTargetConstraint := none
@@ -107,9 +110,10 @@ def parseSearchLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : Na
         | none => (.upTo (.const 1), specCore)
       else (.upTo (.const 1), specCore)
 
-  -- Clean trailing `" card"` / `" cards"` / `" card card"` (keeping `"permanent card"` intact)
+  -- Clean trailing `" card"` / `" cards"` (keeping `"permanent card(s)"` intact)
   let mut filterRaw := filterRaw0.trimAscii.copy
-  if pLower filterRaw != "permanent card" && pLower filterRaw != "permanent cards" then
+  let flLow := pLower filterRaw
+  if !flLow.endsWith "permanent card" && !flLow.endsWith "permanent cards" then
     if let some b := (pDropSuffixCI? filterRaw " cards").orElse (fun _ => pDropSuffixCI? filterRaw " card") then
       filterRaw := b
   -- Parse object predicate (also handling `"basic Plains, Island, or Swamp land"` list)
@@ -159,7 +163,9 @@ def parseSearchLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : Na
         (fun _ => (pDropSuffixCI? after ", then shuffle your library").orElse
           (fun _ => pDropSuffixCI? after " then shuffle")) then
       shuffle := true; after := b
-    if pLower after == "exile them" || pLower after == "exile it" then
+    if pLower after == "unlinked_exile them" || pLower after == "unlinked_exile it" then
+      dest := .exile
+    else if pLower after == "exile them" || pLower after == "exile it" then
       dest := .exile
       mods := { mods with linkToSource := true }
     else

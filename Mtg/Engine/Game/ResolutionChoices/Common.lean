@@ -222,7 +222,7 @@ def finishProposalCostPick (g : Game) (p : PlayerId) (prop : ProposedSpell)
     else
       (gCur.findObject? prop.spellId).any (·.zone == .stack)
   let restPicks := picks.extract 1 picks.size
-  if !g.propHasRemainingExtraCosts prop (remainingPicks := restPicks) then
+  if prop.kind != .spell && !g.propHasRemainingExtraCosts prop (remainingPicks := restPicks) then
     let fallbackName :=
       if prop.originalSnapshot.name.isEmpty then g.name prop.original
       else prop.originalSnapshot.name

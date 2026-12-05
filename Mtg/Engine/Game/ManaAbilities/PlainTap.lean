@@ -505,6 +505,8 @@ counter legality checks across CR 605 mana abilities (`manaAbilityDefUsable` /
 def validateActivationRules (g : Game) (p : PlayerId) (o : GameObject)
     (ab : ActivatedAbility) (resolvedIdx? : Option Nat)
     (isMana : Bool := false) : Except String Unit := do
+  if g.cantActivateAbilitiesThisTurn p then
+    throw s!"{(g.player p).name} can't activate abilities this turn"
   let oname := g.name o
   if ab.isBoast then
     let boastUsed :=

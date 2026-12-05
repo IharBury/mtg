@@ -607,6 +607,8 @@ def stepWorkStepWith (g : Game) (drain : TrampolineDrain) (step : WorkStep) : Ga
     g.dealAssignedCombatDamageWith drain startIdx (isResume := true)
   | .gainLife p n cause =>
     g.gainLife p n (cause := cause)
+  | .mill p n cause =>
+    g.mill p n (cause := cause)
   | .putCounters targetId kind n byPlayer cause log? entersWith requireSaga =>
     g.putCountersCore targetId kind n (byPlayer := byPlayer) (cause := cause)
       (log? := log?) (entersWith := entersWith) (requireSaga := requireSaga)
@@ -795,8 +797,8 @@ def stepWorkStepWith (g : Game) (drain : TrampolineDrain) (step : WorkStep) : Ga
     g.finishFreshAmass controller subtype n attach (cause := cause) (startEventIdx := startEventIdx)
   | .finishPlaceSearched p fromId name tapped _ =>
     g.finishPlaceSearched p fromId name tapped
-  | .finishSearchAfterPlace p fromId dest after fromLibrary handRest cause =>
-    g.finishSearchAfterPlace p fromId dest after fromLibrary handRest cause
+  | .finishSearchAfterPlace p fromId dest after fromLibrary handRest cause libraryOwner? =>
+    g.finishSearchAfterPlace p fromId dest after fromLibrary handRest cause libraryOwner?
   | .surveilMoveLoop p remainingGy cause =>
     g.surveilMoveLoop p remainingGy cause
   | .finishSurveilPostMove p card fromId remainingGy cause =>

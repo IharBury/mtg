@@ -284,7 +284,8 @@ def foldStaticSubject {α : Type} (f : AstFold α) (acc : α) : StaticSubject �
 def foldStaticPlayerRule {α : Type} (f : AstFold α) (acc : α) : StaticPlayerRule → α
   | .maxHandSize w _ | .additionalLands w _ | .cantGainLife w | .cantLoseGame w
   | .dontLoseForZeroLife w | .cantWinGame w | .cantAttack w | .lifeTotalCantChange w
-  | .gainDesignation w _ | .controlPlayer w => f.expr.foldPlayerFilter acc w
+  | .gainDesignation w _ | .controlPlayer w
+  | .cantActivateAbilities w | .playWithHandRevealed w => f.expr.foldPlayerFilter acc w
   | .hexproof w q? =>
     let acc := f.expr.foldPlayerFilter acc w
     f.foldOption f.foldQualityFilter acc q?
@@ -306,7 +307,11 @@ def foldStaticPlayerRule {α : Type} (f : AstFold α) (acc : α) : StaticPlayerR
 
 def foldStaticPlayRule {α : Type} (f : AstFold α) (acc : α) : StaticPlayRule → α
   | .lookAtTopOfLibrary w _ => f.expr.foldPlayerFilter acc w
-  | .mayPlayFrom w _ p _ _ _ _ _ _ _ _ _ | .castAsThoughFlash w p _ _
+  | .mayPlayFrom w _ p _ _ _ _ _ _ _ _ _ zo? =>
+    let acc := f.expr.foldPlayerFilter acc w
+    let acc := if f.sc acc then acc else f.expr.foldObjectPred acc p
+    f.foldOption f.expr.foldPlayerFilter acc zo?
+  | .castAsThoughFlash w p _ _
   | .nextSpellCantBeCountered w p | .activateLoyaltyAsInstant w p =>
     let acc := f.expr.foldPlayerFilter acc w
     if f.sc acc then acc else f.expr.foldObjectPred acc p
@@ -384,6 +389,7 @@ def foldCostTargetSpec {α : Type} (f : AstFold α) (acc : α) : CostTargetSpec 
 def foldCostModification {α : Type} (f : AstFold α) (acc : α) : CostModification → α
   | .reduceGeneric v | .increaseGeneric v => f.expr.foldValueExpr acc v
   | .alternativeFree => acc
+  | .alternativeCost cs => f.foldCostSpec acc cs
 
 partial def foldRuleModification {α : Type} (f : AstFold α) (acc : α) : RuleModification → α
   | .player r => f.foldStaticPlayerRule acc r
@@ -664,7 +670,8 @@ partial def foldStaticReplacementSpec {α : Type} (f : AstFold α) (acc : α) :
     let acc := f.expr.foldObjectFilter acc sc
     f.foldOption (foldTokenSpec f) acc tok?
   | .multiplyTokens w _ | .extraDraw w _ _ | .unspentManaBecomesColorless w
-  | .modifyLifeGain w _ _ | .replaceDrawWithRevealUntil w _ => f.expr.foldPlayerFilter acc w
+  | .modifyLifeGain w _ _ | .replaceDrawWithRevealUntil w _
+  | .modifyMill w _ _ => f.expr.foldPlayerFilter acc w
   | .extraTokenWith w tp tok _ | .replaceTokens w tp tok =>
     let acc := f.expr.foldPlayerFilter acc w
     let acc := if f.sc acc then acc else f.expr.foldObjectPred acc tp

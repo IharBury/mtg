@@ -48,6 +48,9 @@ def parseManaSymbol (s : String) : Option (ManaSymbol × String) :=
         | [a, b] =>
           match color? a, color? b with
           | some ca, some cb => some (.hybrid ca cb, after)
+          | some ca, none =>
+            if b == "P" then some (.phyrexian ca, after)
+            else none
           | none, some cb =>
             if a.all Char.isDigit && !a.isEmpty then some (.twobrid cb, after)
             else none

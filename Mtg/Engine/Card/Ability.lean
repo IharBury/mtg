@@ -98,6 +98,9 @@ inductive StaticReplacementSpec where
   reveal cards from the top of their library until they reveal a card of the chosen kind,
   put it into their hand, and put the rest on the bottom in a random order. -/
   | replaceDrawWithRevealUntil (who : PlayerFilter := .you) (optional : Bool := true)
+  /-- CR 701.13 / 614.1a: If `who` would mill one or more cards, they mill
+  `multFactor * amt + addCount` cards instead. -/
+  | modifyMill (who : PlayerFilter := .opponent) (addCount : Nat := 0) (multFactor : Nat := 2)
   | all (specs : Array StaticReplacementSpec)
 
 /-- Emblem specification (CR 114; functions in the command zone). -/

@@ -43,7 +43,7 @@ def mayCastExiledBySource (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
           ab.anyRule fun cond? r =>
             cond?.all (fun c => g.evalStaticCondFull src p c) &&
               match r with
-              | .play (.mayPlayFrom who .exile pred _ true _ _ _ _ _ _ _) =>
+              | .play (.mayPlayFrom who .exile pred _ true _ _ _ _ _ _ _ _) =>
                 g.matchStaticPlayerFilterFull src p who p &&
                   g.evalStaticPredFull src p o pred
               | _ => false

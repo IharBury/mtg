@@ -379,9 +379,12 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
           for sp in flatSelfReps do
             match sp with
             | .entersWithCounters .self k amtExpr false =>
+              let xFromSpell : Nat :=
+                ((cur.chosenX.orElse (fun _ => g.chosenXOf? cur.id)).orElse
+                  (fun _ => originStackId?.bind g.chosenXOf?)).getD 0
               let (ridKind, cnt) : ReplacementEffectKind × Nat :=
                 if k == .plusOnePlusOne && amtExpr == .chosenX then
-                  (.entersWithXPlusOne, (cur.chosenX.orElse (fun _ => g.chosenXOf? cur.id)).getD 0)
+                  (.entersWithXPlusOne, xFromSpell)
                 else if k == .hope && amtExpr == StaticAbility.countBf (.all #[.hasType .creature, .controlledBy .you]) then
                   let others := ((board.creaturesControlledBy ctrl).filter preBfOk).size
                   let selfCount := if board.isCreature curBf then 1 else 0
@@ -389,12 +392,14 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
                 else
                   let n :=
                     match amtExpr with
+                    | .chosenX => xFromSpell
                     | .castCount kind .this =>
                       let sid := originStackId?.getD cur.id
                       match kind with
                       | .kicked => GameEvent.timesKicked g.events sid
                       | .squad => GameEvent.timesSquad g.events sid
                       | .replicate => GameEvent.timesReplicate g.events sid
+                      | .modesChosen => GameEvent.modesChosenCount g.events sid
                     | .manaSpent .this distinctColors =>
                       let sid := originStackId?.getD cur.id
                       let units := EvalExpr.manaUnitsSpentOn g.events sid

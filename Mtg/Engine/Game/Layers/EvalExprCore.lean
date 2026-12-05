@@ -276,6 +276,7 @@ partial def evalObjectPredWith (ops : CharacteristicOps) (g : Game) (env : EvalE
   | .isKind .card => viewIsCard st v
   | .isKind .permanentCard => viewIsPermanentCard st v
   | .isKind .spell => viewIsSpell st v
+  | .isKind .modalSpell => viewIsModalSpell st v
   | .tapped want => viewTapped v == want
   | .phasedOut want => viewPhasedOut v == want
   | .combatRole role => evalCombatRoleWith ops g env v role
@@ -858,19 +859,11 @@ partial def evalValueWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
                   if evalObjectPredWith ops g env (.live o) pred hoist then
                     counts := counts.set! pi (counts[pi]! + 1)
           return Int.ofNat (counts.foldl max 0)
-  | .manaSymbols col? objsExpr =>
+  | .manaSymbols cols objsExpr =>
     let views := evalObjectsWith ops g env objsExpr
     let total : Nat := views.foldl (fun acc v =>
       let mc := viewManaCost st v
-      let contrib : Nat :=
-        match col? with
-        | some c => mc.symbolsIncludingColor c
-        | none =>
-          mc.symbols.foldl (fun n s =>
-            match s with
-            | .colored _ | .colorless | .hybrid _ _ | .twobrid _ => n + 1
-            | .generic _ | .x => n) 0
-      acc + contrib) 0
+      acc + mc.symbolsIncludingColors cols) 0
     Int.ofNat total
   | .manaSpent objsExpr distinctColors =>
     let oid? :=
@@ -921,6 +914,12 @@ partial def evalValueWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
           else match st.proposedSpell with
             | some prop => if prop.spellId == oid then prop.timesReplicate else 0
             | none => 0
+        | .modesChosen =>
+          match st.stack.find? (·.objectId == oid) with
+          | some e =>
+            let cnt := e.chosenMode.toArray.size + e.extraModes.size
+            if cnt > 0 then cnt else GameEvent.modesChosenCount st.events oid
+          | none => GameEvent.modesChosenCount st.events oid
       Int.ofNat n
   | .stepMetric m v =>
     match env.stepOutcome? v with

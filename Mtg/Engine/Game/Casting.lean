@@ -444,6 +444,38 @@ def proposalCanChooseImpending (g : Game) (prop : ProposedSpell) : Bool :=
           (g.proposalAltCleanPerm? prop { rawFace with manaCost := alt }).isSome
         | none => false
 
+/-- Active static `CostModification.alternativeCost` on `spell` (`face`), if any (CR 118.9a). -/
+def spellStaticAltCostSpec? (g : Game) (p : PlayerId) (spell : GameObject) (face : CardDef) : Option CostSpec :=
+  let env : EvalEnv := { controller := p, sourceId := some spell.id }
+  face.staticAbilities.findSome? fun
+    | .costModifier cond? .thisSpell (.alternativeCost cs) =>
+      if cond?.all (EvalExpr.evalCondition g env) then some cs else none
+    | _ => none
+
+/-- Whether `p` can currently pay the non-mana picks and life of static alternative `CostSpec` `cs`. -/
+def canPayStaticAltCostNonMana (g : Game) (p : PlayerId) (spellId : ObjectId) (cs : CostSpec) : Bool :=
+  let picks := costPicksOfCostSpec cs
+  g.canPayLife p cs.payLife &&
+    (picks.isEmpty || g.costPicksPayable p (some spellId) picks)
+
+/-- Whether `prop` may legally offer choosing a static `CostModification.alternativeCost` at CR 601.2b. -/
+def proposalCanChooseAltCostSpec (g : Game) (prop : ProposedSpell) : Bool :=
+  !prop.altCostAnnounced && prop.chosenAltCast.isNone &&
+    prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone &&
+    !GameEvent.castWithFlashback g.events prop.spellId &&
+    (prop.origPerm.bind (·.prepareSource)).isNone &&
+    !g.isForcedWithoutManaCostProposal prop &&
+    match g.findObject? prop.spellId with
+    | none => false
+    | some spell =>
+      !spell.isAdventureSpell &&
+        let rawFace := g.baseCard spell
+        match g.spellStaticAltCostSpec? prop.caster spell rawFace with
+        | some cs =>
+          (g.proposalAltCleanPerm? prop { rawFace with manaCost := cs.mana }).isSome &&
+            g.canPayStaticAltCostNonMana prop.caster prop.spellId cs
+        | none => false
+
 /-- Total mana from all announced optional/repeatable additional costs on `prop`
 (`additionalGeneric`, `kicker`, `multikicker`, `squad`, and `replicate`). -/
 def announcedExtraManaCost (prop : ProposedSpell) (kwFace : CardDef) : ManaCost :=
@@ -468,7 +500,7 @@ def announcedExtraManaCost (prop : ProposedSpell) (kwFace : CardDef) : ManaCost 
   ((extraGen.addCost kExtra).addCost sqExtra).addCost repExtra
 
 /-- Unified CR 601.2b / 601.2f effective `(costFace, totalManaCost)` for a
-proposed spell, consistently applying Morph, Impending, Sneak, Beam Me Up,
+proposed spell, consistently applying Morph, Impending, static `CostSpec`, Sneak, Beam Me Up,
 Flashback, `origPerm` (including synthetic `withoutManaCost` fallback), `{X}`,
 and all announced additional costs (`additionalGeneric`, kicker, multikicker,
 squad, replicate, plus any `extraIncrease`). -/
@@ -522,6 +554,16 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
         (explicitAltCost := true)
         (useImplicitPermissions := false)
     (impFace, cost)
+  | some .costSpec =>
+    let altMana := (prop.altCostSpec?.map (·.mana)).getD ManaCost.empty
+    let altFace : CardDef := { rawFace with manaCost := altMana }
+    let cost :=
+      g.playManaCost basePreSpell altFace totalExtra
+        (origPerm := effPerm)
+        (flashback := some isFb)
+        (explicitAltCost := true)
+        (useImplicitPermissions := false)
+    (altFace, cost)
   | none =>
     let bmuCost? :=
       prop.beamMeUpCreature.bind fun cid =>

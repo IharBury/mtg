@@ -798,17 +798,33 @@ def printSearchLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : SearchLib
       let zs := String.intercalate " and/or " (spec.zones.zones.toList.map ZoneKind.englishName)
       s!"{printPossessivePlayer ctx targets libOwner seenSearcher} {zs}"
   let isAnyCard := spec.filter == .all #[] || spec.filter == .isKind .card
-  let filterS := if isAnyCard then "" else toOracleStr spec.filter { ctx with capitalize := false }
   let isSingle :=
     match spec.count with
     | .upTo (.const 1) | .exact (.const 1) => true
     | _ => false
+  let hasPermCardPred : Bool :=
+    match spec.filter with
+    | .isKind .permanentCard => true
+    | .all ps => ps.any (· == .isKind .permanentCard)
+    | _ => false
+  let isTopAny : Bool :=
+    match spec.filter with
+    | .any _ => true
+    | _ => false
+  let filterAndCard :=
+    if isAnyCard then (if isSingle then "card" else "cards")
+    else if hasPermCardPred then
+      toOracleStr spec.filter { ctx with plural := !isSingle, capitalize := false }
+    else if isTopAny then
+      let filterS := toOracleStr spec.filter { ctx with capitalize := false }
+      s!"{filterS} {if isSingle then "card" else "cards"}"
+    else
+      toOracleStr (ObjectPred.andAll #[spec.filter, .isKind .card])
+        { ctx with plural := !isSingle, capitalize := false }
   let cntS :=
-    if isSingle then indefinite (if filterS.isEmpty then "card" else filterS)
+    if isSingle then indefinite filterAndCard
     else printExprCount ctx spec.count
-  let cardWord := if isSingle then "card" else "cards"
   let pronWord := if isSingle then "it" else "them"
-  let filterAndCard := if filterS.isEmpty then cardWord else s!"{filterS} {cardWord}"
   let gcS := match spec.groupConstraint? with
     | some .distinctNames => " with different names"
     | some (.totalManaValueAtMost v) => s!" with total mana value {printVal ctx v} or less"
@@ -877,8 +893,11 @@ def ModalSpec.modalHeader (ctx : PrintCtx := { capitalize := true }) (ms : Modal
         | .const 1, .const 1 => "choose one —"
         | .const 1, .const 2 => "choose one or both —"
         | .const 2, .const 2 => "choose two —"
+        | .const 0, .const 1 => "choose up to one —"
         | .const 0, .const n => s!"choose up to {englishNumber n.toNat} —"
         | .const 0, .eventAmount => "choose up to that many —"
+        | .const 0, maxV =>
+          s!"choose up to X, where X is {PrintOracle.printVal { ctx with capitalize := false } maxV} —"
         | _, _ =>
           s!"choose {PrintOracle.printVal ctx ms.minModes} to {PrintOracle.printVal ctx ms.maxModes} —"
   if ctx.capitalize then capitalizeAscii raw else raw

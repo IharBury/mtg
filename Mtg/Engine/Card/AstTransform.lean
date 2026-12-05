@@ -320,12 +320,14 @@ def mapStaticPlayerRule (tr : AstTransform) : StaticPlayerRule → StaticPlayerR
     .forbidAbilityActivation (tr.expr.mapPlayerFilter w) (tr.mapActivationMechanicTag tag)
   | .gainDesignation w d => .gainDesignation (tr.expr.mapPlayerFilter w) d
   | .controlPlayer w => .controlPlayer (tr.expr.mapPlayerFilter w)
+  | .cantActivateAbilities w => .cantActivateAbilities (tr.expr.mapPlayerFilter w)
+  | .playWithHandRevealed w => .playWithHandRevealed (tr.expr.mapPlayerFilter w)
 
 def mapStaticPlayRule (tr : AstTransform) : StaticPlayRule → StaticPlayRule
   | .lookAtTopOfLibrary w rev => .lookAtTopOfLibrary (tr.expr.mapPlayerFilter w) rev
-  | .mayPlayFrom w z p la le anyC free once z2? ec? bmu crs =>
+  | .mayPlayFrom w z p la le anyC free once z2? ec? bmu crs zo? =>
     .mayPlayFrom (tr.expr.mapPlayerFilter w) z (tr.expr.mapObjectPred p)
-      la le anyC free once z2? ec? bmu crs
+      la le anyC free once z2? ec? bmu crs (zo?.map tr.expr.mapPlayerFilter)
   | .castAsThoughFlash w p ts nth =>
     .castAsThoughFlash (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p) ts nth
   | .spellCantBeCountered p? => .spellCantBeCountered (p?.map tr.expr.mapObjectPred)
@@ -402,6 +404,7 @@ def mapCostModification (tr : AstTransform) : CostModification → CostModificat
   | .reduceGeneric v => .reduceGeneric (tr.expr.mapValueExpr v)
   | .increaseGeneric v => .increaseGeneric (tr.expr.mapValueExpr v)
   | .alternativeFree => .alternativeFree
+  | .alternativeCost cs => .alternativeCost (tr.mapCostSpec cs)
 
 partial def mapRuleModification (tr : AstTransform) : RuleModification → RuleModification
   | .player r => .player (tr.mapStaticPlayerRule r)
@@ -692,6 +695,7 @@ partial def mapStaticReplacementSpec (tr : AstTransform) :
   | .modifyLifeGain w add mult => .modifyLifeGain (tr.expr.mapPlayerFilter w) add mult
   | .replaceDrawWithRevealUntil w opt =>
     .replaceDrawWithRevealUntil (tr.expr.mapPlayerFilter w) opt
+  | .modifyMill w add mult => .modifyMill (tr.expr.mapPlayerFilter w) add mult
   | .all specs => .all (specs.map (mapStaticReplacementSpec tr))
 
 partial def mapEmblemSpec (tr : AstTransform) (e : EmblemSpec) : EmblemSpec :=

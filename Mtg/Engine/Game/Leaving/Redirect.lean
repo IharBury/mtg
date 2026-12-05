@@ -89,6 +89,9 @@ private def redirectResolutionChoiceAfterLeave (g : Game) (p q : PlayerId)
               g.moveCardsToGraveyardLoop faceDown
           (g, g.pending)
       else (g, pending)
+    | .phyrexian _ =>
+      if q == p then (clearPendingAnd g clearProp, .none)
+      else (g, pending)
     | .maySearch searchSpec declineSpec? sKind sZones =>
       if q == p then
         declineAndClear g clearProp (some p)

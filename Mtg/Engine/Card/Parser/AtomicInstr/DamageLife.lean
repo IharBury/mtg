@@ -295,7 +295,8 @@ def parseSubjectDamageFight? (hooks : AtomicInstrHooks) (ctx : DiscourseCtx)
                 return some (.damage (.fight src recObj true), true, ctx2)
           if let some amt := parseValueWithCtx ctxForVal eqStr then
             if let some (rec, ctx2) := parseRecipientWithCtx ctxForRec recStr then
-              return some (.damage (.deal src rec amt), true, ctx2)
+              let ctxOut := match rec with | .players p => if p != .you then { ctx2 with lastPlayer? := some p } else ctx2 | _ => ctx2
+              return some (.damage (.deal src rec amt), true, ctxOut)
         | none => pure ()
     if let some afterDmgTo := tSl.dropPrefixLow? "damage to " then
       if let some (recStr, eqStr) := splitFirstUnquotedCI? afterDmgTo " equal to " then
@@ -303,7 +304,8 @@ def parseSubjectDamageFight? (hooks : AtomicInstrHooks) (ctx : DiscourseCtx)
           let ctxForVal := { ctx1 with lastSubject? := some src }
           if let some amt := parseValueWithCtx ctxForVal eqStr then
             if let some (rec, ctx2) := parseRecipientWithCtx ctx1 recStr then
-              return some (.damage (.deal src rec amt), true, ctx2)
+              let ctxOut := match rec with | .players p => if p != .you then { ctx2 with lastPlayer? := some p } else ctx2 | _ => ctx2
+              return some (.damage (.deal src rec amt), true, ctxOut)
     if let some (amtStr, recStr) := tSl.splitLastLow? " damage to " then
       let recLow := lower (cleanClause recStr)
       let isSelfDmgToAnaphor :=
@@ -316,7 +318,8 @@ def parseSubjectDamageFight? (hooks : AtomicInstrHooks) (ctx : DiscourseCtx)
       if let some (src, ctx1) := srcRes? then
         if let some amt := parseValueWithCtx ctx1 amtStr then
           if let some (rec, ctx2) := parseRecipientWithCtx ctx1 recStr then
-            return some (.damage (.deal src rec amt), true, ctx2)
+            let ctxOut := match rec with | .players p => if p != .you then { ctx2 with lastPlayer? := some p } else ctx2 | _ => ctx2
+            return some (.damage (.deal src rec amt), true, ctxOut)
 
   -- 15b. `"<a> fights <b>"` / `"<obj> connives"`
   if let some (aStr, bStr) := sl.splitFirstLow? " fights " then

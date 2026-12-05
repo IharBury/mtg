@@ -253,6 +253,15 @@ The first slice of the engine models the two-player game:
   additional combat and main phases, ending a phase (CR 725), life-gain and
   draw replacements, triggered mana abilities, and its official Gatherer
   Oracle rulings
+- *Magic: The Gathering | Star Trek Stardates* (SDS): every SDS card is parsed
+  from official Gatherer Oracle text and modeled, including Phyrexian mana
+  symbols and life-or-mana payment (CR 107.4f), static `CostSpec` alternative
+  casting costs (CR 118.9a), dual-color devotion and Layer 4 / CR 614.12
+  type-changing God thresholds with CR 506.4 combat removal, mill-count
+  replacement effects, modal spell mode-count triggers, opponent-hand reveal,
+  play-from-opponent's-hand permissions, and ability-activation locks,
+  opponent-library search and exile play, and its official Gatherer Oracle
+  rulings
 - cleanup without priority except the CR 514.3a state-based-action window
 - a console demo with a heuristic opponent or multiplayer interactive play,
   including choosing the starting player (CR 103.1), `autopay` to activate

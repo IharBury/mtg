@@ -104,6 +104,10 @@ partial def parseContinuousModAtom? (qp : QuotedAbilityParsers) (ctx : Discourse
           if eachLow.startsWith "card looked at while scrying" ||
               eachLow.startsWith "card looked at while surveiling" then
             some .eventAmount
+          else if let some amongStr := (dropPrefixCI? eachStr "color among ").orElse
+              (fun _ => dropPrefixCI? eachStr "colors among ") then
+            (parseNounPhrase amongStr).map fun np =>
+              ValueExpr.colorCountAmong (.inZones np.filter.zones np.filter.pred)
           else (parseNounPhrase eachStr).map fun np =>
             let pred :=
               if ctx.isTrigger && !ctx.isSelfTrigger then rebindSharedTriggerTr.mapObjectPred np.filter.pred
@@ -113,6 +117,13 @@ partial def parseContinuousModAtom? (qp : QuotedAbilityParsers) (ctx : Discourse
           let pv := if p == 0 then .const 0 else if p == 1 then cnt else .binary .mul (.const p) cnt
           let tv := if t == 0 then .const 0 else if t == 1 then cnt else .binary .mul (.const t) cnt
           return some (.modifyPT pv tv, ctx)
+  -- `"isn't a(n) <type>"` / `"aren't <types>"` (CR 205.1a / 613.1d, e.g. Mogis)
+  if let some negRest := (sl.dropPrefixLow? "isn't ").orElse (fun _ => sl.dropPrefixLow? "aren't ") then
+    let core := (dropPrefixCI? negRest "an ").orElse (fun _ => dropPrefixCI? negRest "a ") |>.getD negRest
+    let parts := (core.splitOn " or ").map (·.trimAscii.copy) |>.filter (!·.isEmpty)
+    let tys := parts.filterMap CardType.ofOracle?
+    if !tys.isEmpty && tys.length == parts.length then
+      return some (.modifyTypes { mode := .add, removeTypes := tys.toArray }, ctx)
   -- `"has/have base power and toughness P/T"` / `"base power and toughness become(s) P/T"`
   if let some ptRest := (sl.dropPrefixLow? "has base power and toughness ").orElse fun _ =>
       (sl.dropPrefixLow? "have base power and toughness ").orElse fun _ =>

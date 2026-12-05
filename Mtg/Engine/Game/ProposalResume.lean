@@ -235,13 +235,60 @@ def resumeAfterBecomeCastWith (g : Game) (drain : TrampolineDrain) : Game :=
     drain g g.activeStopDepth
   else g
 
+/-- Finalize a proposed spell or face-up action after optional/alternative non-mana
+pick costs have been paid (CR 601.2h). -/
+def finalizeSpellProposalCoreWith (g : Game) (drain : TrampolineDrain)
+    (prop : ProposedSpell) (grantPriority : Bool) (drainResCast : Bool := true) :
+    Except String Game := do
+  if prop.kind == .spell &&
+      !(g.stillInGame prop.caster && (g.findObject? prop.spellId).any (fun sp =>
+        sp.zone == .stack && prop.maxCastManaValue?.all (fun mx => g.objectManaValue sp ≤ mx))) then
+    return (← g.reverseProposedSpell?With drain (resumeContinuation := true))
+  if prop.needsSacrificeOther then
+    let excludeId := prop.sourceId.getD prop.spellId
+    if (g.sacrificeCreatureOrArtifactChoices prop.caster excludeId).isEmpty then
+      return (← g.reverseProposedSpell?With drain (resumeContinuation := true))
+    let g := g.changes #[.pending (.resolutionChoice prop.caster (.payProposalCost excludeId .sacrificeArtifactOrCreature)), .consecutivePasses 0]
+    return g.logMsg s!"{(g.player prop.caster).name} must sacrifice an artifact or creature"
+  else if prop.needsDiscardCard then
+    if (g.discardableHandIds prop.caster).isEmpty then
+      return (← g.reverseProposedSpell?With drain (resumeContinuation := true))
+    let g := g.changes #[.pending (.resolutionChoice prop.caster (.payProposalCost prop.spellId .discardCard)), .consecutivePasses 0]
+    return g.logMsg s!"{(g.player prop.caster).name} must discard a card"
+  else if prop.kind == .turnFaceUp then
+    if !(g.stillInGame prop.caster &&
+        (g.findObject? prop.spellId).any (fun o =>
+          o.isOnBattlefield && o.status.faceDown && g.controlledBy o prop.caster)) then
+      return (← g.reverseProposedSpell?With drain (resumeContinuation := true))
+    let g := g.changes #[.pending .none, .consecutivePasses 0]
+    return g.completeTurnFaceUpWith drain prop.caster prop.spellId
+  else
+    if !(g.stillInGame prop.caster && (g.findObject? prop.spellId).any (fun sp =>
+        sp.zone == .stack && prop.maxCastManaValue?.all (fun mx => g.objectManaValue sp ≤ mx))) then
+      return (← g.reverseProposedSpell?With drain (resumeContinuation := true))
+    let isResCast := prop.resolutionCast
+    let pausedPreCast := match g.pending with | .chooseReplacement .. => true | _ => false
+    let g :=
+      if isResCast && !drainResCast then
+        if pausedPreCast then g else g.change (.pending .none)
+      else
+        g.changes #[.pending .none, .consecutivePasses 0]
+    let g := g.becomeCastWith drain prop.caster (g.object! prop.spellId) (grantPriority := grantPriority)
+    if g.pending != .none || g.afterRandom != .none || g.over then
+      return g
+    else if isResCast then
+      return if drainResCast then drain (g.ensureControlOwner g.activePlayer) 0 else g
+    else
+      return g.resumeAfterBecomeCastWith drain
+
 /-- Ask `prop.caster` to choose what pays the first of `picks` (reversing under
 CR 734.1 if unpayable), or finish the activation / face-up special action when
 none remain. -/
 partial def continueCostPicksWith (g : Game) (drain : TrampolineDrain) (prop : ProposedSpell) (picks : Array CostPick)
     (paid : Bool) : Except String Game := do
-  match picks[0]?, prop.sourceId with
-  | some pick, some sid =>
+  match picks[0]? with
+  | some pick =>
+    let sid := prop.sourceId.getD prop.spellId
     let sacSrc :=
       prop.sacrificeSource ||
         prop.activation.any (fun a => a.cost.sacrificeSource || a.cost.exileSourceFromBattlefield)
@@ -280,7 +327,7 @@ partial def continueCostPicksWith (g : Game) (drain : TrampolineDrain) (prop : P
           if g.proposedSpell.isNone then
             return g
           let restPicks := picks.extract 1 picks.size
-          if !g.propHasRemainingExtraCosts prop (remainingPicks := restPicks) then
+          if prop.kind != .spell && !g.propHasRemainingExtraCosts prop (remainingPicks := restPicks) then
             let fallbackName :=
               if prop.originalSnapshot.name.isEmpty then g.name prop.original
               else prop.originalSnapshot.name
@@ -295,8 +342,12 @@ partial def continueCostPicksWith (g : Game) (drain : TrampolineDrain) (prop : P
       | _ =>
         let g := g.changes #[.pending (.resolutionChoice prop.caster (.payProposalCost sid (.costPicks picks paid))), .consecutivePasses 0]
         return g.logMsg s!"{(g.player prop.caster).name} chooses how to {pick.phrase}"
-  | _, _ =>
-    if prop.kind == .turnFaceUp then
+  | none =>
+    if prop.kind == .spell then
+      let g := if prop.altCostSpec?.isSome then g.changeProposal (.altCostSpec none) else g
+      let curProp := g.proposedSpell.getD { prop with altCostSpec? := none }
+      g.finalizeSpellProposalCoreWith drain curProp (!curProp.resolutionCast)
+    else if prop.kind == .turnFaceUp then
       if let .chooseReplacement .. := g.pending then
         return (g.change (.consecutivePasses 0)).chainWork
           (.finishTurnFaceUp prop.caster prop.spellId)
@@ -666,46 +717,11 @@ partial def finishProposedSpellCostsWith (g : Game) (drain : TrampolineDrain) (s
       | none, none =>
         g.finishProposedSpellCostsWith drain .finalize grantPriority (drainResCast := drainResCast)
     | .finalize =>
-      if prop.kind == .spell &&
-          !(g.stillInGame prop.caster && (g.findObject? prop.spellId).any (fun sp =>
-            sp.zone == .stack && prop.maxCastManaValue?.all (fun mx => g.objectManaValue sp ≤ mx))) then
-        return (← g.reverseProposedSpell?With drain (resumeContinuation := true))
-      if prop.needsSacrificeOther then
-        let excludeId := prop.sourceId.getD prop.spellId
-        if (g.sacrificeCreatureOrArtifactChoices prop.caster excludeId).isEmpty then
-          return (← g.reverseProposedSpell?With drain (resumeContinuation := true))
-        let g := g.changes #[.pending (.resolutionChoice prop.caster (.payProposalCost excludeId .sacrificeArtifactOrCreature)), .consecutivePasses 0]
-        return g.logMsg s!"{(g.player prop.caster).name} must sacrifice an artifact or creature"
-      else if prop.needsDiscardCard then
-        if (g.discardableHandIds prop.caster).isEmpty then
-          return (← g.reverseProposedSpell?With drain (resumeContinuation := true))
-        let g := g.changes #[.pending (.resolutionChoice prop.caster (.payProposalCost prop.spellId .discardCard)), .consecutivePasses 0]
-        return g.logMsg s!"{(g.player prop.caster).name} must discard a card"
-      else if prop.kind == .turnFaceUp then
-        if !(g.stillInGame prop.caster &&
-            (g.findObject? prop.spellId).any (fun o =>
-              o.isOnBattlefield && o.status.faceDown && g.controlledBy o prop.caster)) then
-          return (← g.reverseProposedSpell?With drain (resumeContinuation := true))
-        let g := g.changes #[.pending .none, .consecutivePasses 0]
-        return g.completeTurnFaceUpWith drain prop.caster prop.spellId
-      else
-        if !(g.stillInGame prop.caster && (g.findObject? prop.spellId).any (fun sp =>
-            sp.zone == .stack && prop.maxCastManaValue?.all (fun mx => g.objectManaValue sp ≤ mx))) then
-          return (← g.reverseProposedSpell?With drain (resumeContinuation := true))
-        let isResCast := prop.resolutionCast
-        let pausedPreCast := match g.pending with | .chooseReplacement .. => true | _ => false
-        let g :=
-          if isResCast && !drainResCast then
-            if pausedPreCast then g else g.change (.pending .none)
-          else
-            g.changes #[.pending .none, .consecutivePasses 0]
-        let g := g.becomeCastWith drain prop.caster (g.object! prop.spellId) (grantPriority := grantPriority)
-        if g.pending != .none || g.afterRandom != .none || g.over then
-          return g
-        else if isResCast then
-          return if drainResCast then drain (g.ensureControlOwner g.activePlayer) 0 else g
-        else
-          return g.resumeAfterBecomeCastWith drain
+      if let some cs := prop.altCostSpec? then
+        let picks := costPicksOfCostSpec cs
+        if !picks.isEmpty then
+          return (← g.continueCostPicksWith drain prop picks false)
+      g.finalizeSpellProposalCoreWith drain prop grantPriority (drainResCast := drainResCast)
   let g1 ← runStage { g with taskInsertBase := prevBase.orElse (fun _ => some g.tasks.size) }
   return { g1 with taskInsertBase := prevBase.map (min · g1.tasks.size) }
 
@@ -835,18 +851,20 @@ def beginActivationPaymentWith (g : Game) (drain : TrampolineDrain) (prop : Prop
 
 /-- Stage of the CR 601.2b–g proposal announcement window (`Game.advanceProposalWindowWith`). -/
 inductive ProposalStage where
-  /-- Fresh entry (Morph → X → Mode → AdditionalCost → Impending → Kicker → Repeatable → Gift → Teamwork → Targets → Payment). -/
+  /-- Fresh entry (Morph → X → Mode → AdditionalCost → Impending → AltCost → Kicker → Repeatable → Gift → Teamwork → Targets → Phyrexian → Payment). -/
   | entry
   /-- After declining Morph (X → Mode → AdditionalCost → ...). -/
   | afterMorph
   /-- After announcing `{X}` (Mode → AdditionalCost → ...). -/
   | afterX
-  /-- After announcing mode(s) (AdditionalCost → Impending → Kicker → ...). -/
+  /-- After announcing mode(s) (AdditionalCost → Impending → AltCost → Kicker → ...). -/
   | afterModes
-  /-- After announcing additional or optional/alternative costs (Impending → Kicker → Repeatable → Gift → Teamwork → Targets → Payment). -/
+  /-- After announcing additional or optional/alternative costs (Impending → AltCost → Kicker → Repeatable → Gift → Teamwork → Targets → Phyrexian → Payment). -/
   | afterAdditionalCost
-  /-- After announcing targets (lock in target cost mods → ManaAbilities or immediate payment). -/
+  /-- After announcing targets (lock in target cost mods → Phyrexian → ManaAbilities or immediate payment). -/
   | afterTargets
+  /-- After resolving one Phyrexian mana symbol (remaining Phyrexian → ManaAbilities or immediate payment). -/
+  | afterPhyrexian
 deriving DecidableEq, Inhabited, BEq
 
 private def ProposalStage.rank : ProposalStage → Nat
@@ -856,6 +874,7 @@ private def ProposalStage.rank : ProposalStage → Nat
   | .afterModes => 3
   | .afterAdditionalCost => 4
   | .afterTargets => 5
+  | .afterPhyrexian => 6
 
 /-- Single CR 601.2b–g proposal state machine replacing the duplicated stage ladders
 across `CastSpell`, `ProposalResume`, `Decisions`, `PriorityActions`, and `Activation`. -/
@@ -877,12 +896,31 @@ def advanceProposalWindowWith (g : Game) (drain : TrampolineDrain) (stage : Prop
       g.logMsg msg
     let ensureStoredProp (g : Game) : Game :=
       if prop?.isSome then g.change (.proposedSpell (some prop)) else g
-    let finalizePayment (g : Game) : Game :=
+    let finalizePayment (g : Game) : Game := Id.run do
+      let mut g := ensureStoredProp g
+      if stage == .afterTargets then
+        g := g.lockInTargetCostReduction
+      let mut prop := g.proposedSpell.getD prop
+      -- CR 107.4f: Resolve any Phyrexian mana symbols (`{C/P}`) before mana payment.
+      while prop.cost.hasPhyrexian do
+        match prop.cost.firstPhyrexian? with
+        | none => break
+        | some col =>
+          if !g.canPayLife p (prop.payLife + 2) then
+            let nextCost := prop.cost.resolveFirstPhyrexian false
+            g := g.changeProposals #[.cost nextCost]
+            prop := g.proposedSpell.getD { prop with cost := nextCost }
+          else
+            g := match beginCastingLog? with | some l => g.logMsg l | none => g
+            let prompt := s!"pay 2 life instead of \{{col.letter}} (Phyrexian mana): accept to pay 2 life, or decline to pay \{{col.letter}}"
+            return (g.change (.pending (.resolutionChoice p
+              (.chooseBool prompt (defaultAns := .accept) (kind := .phyrexian col))))).logMsg
+              s!"{pl.name} chooses how to pay \{{col.letter}/P} (CR 107.4f)"
       if prop.kind == .spell && !prop.resolutionCast && stage == .entry && prop?.isSome &&
           !prop.cost.includesManaPayment && prop.payLife == 0 &&
           !prop.needsSacrificeOther && !prop.needsDiscardCard &&
           prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone &&
-          !prop.teamworkPaid && prop.needsBehold.isNone then
+          !prop.teamworkPaid && prop.needsBehold.isNone && prop.altCostSpec?.isNone then
         match g.findObject? prop.spellId with
         | some spellObj => (g.becomeCastWith drain p spellObj).resumeAfterBecomeCastWith drain
         | none => g.reverseProposedSpellWith drain (resumeContinuation := true)
@@ -890,9 +928,6 @@ def advanceProposalWindowWith (g : Game) (drain : TrampolineDrain) (stage : Prop
           (prop.sneakAttacker.isSome || prop.beamMeUpCreature.isSome) then
         openPrompt (.activateManaAbilities p) s!"{pl.name} may activate mana abilities (CR 601.2g)"
       else
-        let g := ensureStoredProp g
-        let g := if stage == .afterTargets then g.lockInTargetCostReduction else g
-        let prop := g.proposedSpell.getD prop
         let needsManaWindow : Bool :=
           if prop.kind == .activatedAbility && stage != .afterTargets then
             prop.cost.includesManaPayment || prop.needsSacrificeOther
@@ -900,7 +935,7 @@ def advanceProposalWindowWith (g : Game) (drain : TrampolineDrain) (stage : Prop
             prop.cost.includesManaPayment || prop.payLife > 0 ||
               prop.needsSacrificeOther || prop.needsDiscardCard
         if needsManaWindow then
-          let g := match beginCastingLog? with | some l => g.logMsg l | none => g
+          g := match beginCastingLog? with | some l => g.logMsg l | none => g
           (g.change (.pending (.activateManaAbilities p))).logMsg
             s!"{pl.name} may activate mana abilities (CR 601.2g)"
         else if prop.kind == .activatedAbility then
@@ -927,7 +962,7 @@ def advanceProposalWindowWith (g : Game) (drain : TrampolineDrain) (stage : Prop
         openPrompt (.chooseTargets p) s!"{pl.name} must choose a target (CR 601.2c)"
       else
         finalizePayment g
-    else if stage == .afterTargets then
+    else if stage == .afterTargets || stage == .afterPhyrexian then
       finalizePayment g
     else
       match g.findObject? prop.spellId with
@@ -962,6 +997,9 @@ def advanceProposalWindowWith (g : Game) (drain : TrampolineDrain) (stage : Prop
         else if g.proposalCanChooseImpending prop then
           openPrompt (.chooseAlternativeCast p .impending)
             s!"{pl.name} may cast the spell for its impending cost (CR 702.176 / 601.2b)"
+        else if g.proposalCanChooseAltCostSpec prop then
+          openPrompt (.chooseAlternativeCast p .costSpec)
+            s!"{pl.name} may pay the spell's alternative cost (CR 118.9a / 601.2b)"
         else if !prop.kickerAnnounced && kwFace.kicker.isSome then
           openPrompt (.chooseKicker p)
             s!"{pl.name} may kick the spell (CR 702.33 / 601.2b)"

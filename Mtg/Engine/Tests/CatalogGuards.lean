@@ -4,6 +4,7 @@ import Mtg.Engine.Catalog.MarvelSuperHeroes
 import Mtg.Engine.Catalog.RealityFracture
 import Mtg.Engine.Catalog.StarTrek
 import Mtg.Engine.Catalog.StarTrekCommander
+import Mtg.Engine.Catalog.StarTrekStardates
 
 /-!
 # Catalog helper and single-card parse guards
@@ -123,5 +124,13 @@ open Mtg.Engine.Catalog
 #guard
   let c := queensDiamond
   c.name == "Queen's Diamond" && c.hasSimpleKeyword .station && c.hasSubtype .spacecraft
+
+#guard drivnodCarnageDominus.name == "Drivnod, Carnage Dominus" &&
+  drivnodCarnageDominus.activatedAbilities.any (·.cost.mana.hasPhyrexian)
+#guard flareOfFortitude.name == "Flare of Fortitude" && flareOfFortitude.modellingError?.isNone
+#guard mogisGodOfSlaughter.name == "Mogis, God of Slaughter" && mogisGodOfSlaughter.modellingError?.isNone
+#guard rikuOfManyPaths.name == "Riku of Many Paths" && rikuOfManyPaths.modellingError?.isNone
+#guard senTriplets.name == "Sen Triplets" && senTriplets.modellingError?.isNone
+#guard talonGatesOfMadara.name == "Talon Gates of Madara" && talonGatesOfMadara.modellingError?.isNone
 
 end Mtg.Engine.Tests.CatalogGuards

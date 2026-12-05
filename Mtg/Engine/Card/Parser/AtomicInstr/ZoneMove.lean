@@ -406,7 +406,10 @@ def parseZoneMoveLead? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) (
           let ch : MoveChoiceSpec := { chooser := .player .you, count := .anyNumber, filter? := some np.filter.pred }
           return some (wrapSac (.moveZone pool .graveyard .sacrifice { choice? := some ch }) ctx)
       if let some (obj, ctx1) := parseObjWithCtx ctx rest then
-        let ctx2 := if obj == .this then { ctx1 with lastSubject? := some .this } else ctx1
+        let ctx2 :=
+          match obj with
+          | .this | .target _ => { ctx1 with lastSubject? := some obj }
+          | _ => ctx1
         return some (wrapSac (.moveZone obj .graveyard .sacrifice {}) ctx2)
       let restClean := (dropPrefixCI? rest "a ").orElse (fun _ => dropPrefixCI? rest "an ") |>.getD rest
       if let some np := parseNounPhrase restClean then

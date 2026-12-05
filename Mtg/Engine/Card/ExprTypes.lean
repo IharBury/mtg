@@ -122,11 +122,12 @@ inductive PlayerMetric where
   | opponentsAttackedThisCombat
 deriving DecidableEq, Inhabited, BEq
 
-/-- Multiplicity kind queried by `ValueExpr.castCount` (CR 702.33c / 702.56 / 702.157). -/
+/-- Multiplicity kind queried by `ValueExpr.castCount` (CR 700.2 / 702.33c / 702.56 / 702.157). -/
 inductive CastCountKind where
   | kicked
   | squad
   | replicate
+  | modesChosen
 deriving DecidableEq, Inhabited, BEq
 
 /-- Post-replacement numeric outcome read from a bound step (`ValueExpr.stepMetric`, CR 614.6). -/
@@ -578,6 +579,8 @@ inductive ObjectCategory where
   | permanentCard
   /-- A spell on the stack (card or copy of a card on the stack, never an ability; CR 112.1). -/
   | spell
+  /-- A modal spell on the stack (CR 700.2). -/
+  | modalSpell
 deriving DecidableEq, Inhabited, BEq
 
 end Mtg.Engine

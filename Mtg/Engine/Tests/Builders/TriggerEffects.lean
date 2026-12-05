@@ -1460,7 +1460,7 @@ def castingVillainToken : Effect :=
   { body := Instruction.createTokensFixed .villain21menace 1 }
 
 def castingMerfolkFromBlue : Effect :=
-  { body := Instruction.createTokens .merfolk (.manaSymbols (some .blue) .triggerSubject) }
+  { body := Instruction.createTokens .merfolk (.manaSymbols (ColorSet.singleton .blue) .triggerSubject) }
 
 def castingMayPayHasteUnblockable : Effect :=
   { body := Instruction.may .you (some (CostSpec.ofGeneric 1))

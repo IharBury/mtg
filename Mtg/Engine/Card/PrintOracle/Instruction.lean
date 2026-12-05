@@ -204,10 +204,29 @@ partial def printReplSpecCore (h : PrintOracleHooks) (ctx : PrintCtx) (targets :
         "If a source you control would deal noncombat damage to an opponent or a permanent an opponent controls, it deals that much damage plus 1 instead."
       | _, true, .playerOrObject { relation := .opponent, pred := .any } _, 1, .objectStat .power .this =>
         "If a source you control would deal noncombat damage to an opponent or a permanent an opponent controls, instead it deals that much damage plus X, where X is this creature's power."
-      | _, nc, _, mult, add =>
+      | sc, nc, rec, mult, add =>
         let dmg := if nc then "noncombat damage" else "damage"
-        if mult > 1 then s!"If a source you control would deal {dmg}, it deals {timesPhrase mult} that much instead."
-        else s!"If a source you control would deal {dmg}, it deals that much plus {toOracleStr add { ctx with capitalize := false }} instead."
+        let srcS :=
+          match sc.pred with
+          | .all #[.hasColor (.literal c), .controlledBy { relation := .you, pred := .any }] =>
+            s!"{indefinite c.englishName} {c.englishName} source you control"
+          | .controlledBy { relation := .you, pred := .any } => "a source you control"
+          | _ =>
+            let s := toOracleStr sc { ctx with plural := false, capitalize := false }
+            s!"{indefinite s} {s}"
+        let recS :=
+          match rec with
+          | .any => ""
+          | .player pf => s!" to {toOracleStr pf { ctx with capitalize := false }}"
+          | .object f =>
+            let s := toOracleStr f { ctx with plural := false, capitalize := false }
+            s!" to {indefinite s} {s}"
+          | .playerOrObject pf f =>
+            let ps := toOracleStr pf { ctx with capitalize := false }
+            let fs := toOracleStr f { ctx with plural := false, capitalize := false }
+            s!" to {ps} or {indefinite fs} {fs}"
+        if mult > 1 then s!"If {srcS} would deal {dmg}{recS}, it deals {timesPhrase mult} that much damage instead."
+        else s!"If {srcS} would deal {dmg}{recS}, it deals that much damage plus {toOracleStr add { ctx with capitalize := false }} instead."
     else s!"{if noncombat then "noncombat " else ""}damage from {toOracleStr sc { ctx with capitalize := false }} is multiplied by {mult} plus {printVal ctx add}"
   | .healOtherDamageWhenDealt _ =>
     if isStatic then
@@ -233,6 +252,16 @@ partial def printReplSpecCore (h : PrintOracleHooks) (ctx : PrintCtx) (targets :
     if isStatic then
       s!"{capitalizeAscii base}. Put that card into your hand and put all other cards revealed this way on the bottom of your library in a random order."
     else base
+  | .modifyMill who add mult =>
+    let whoS :=
+      if who == .opponent then "an opponent"
+      else if who == .you then "you"
+      else toOracleStr who { ctx with capitalize := false }
+    let pron := if who == .you then "you" else "they"
+    if mult > 1 && add == 0 then
+      fin s!"if {whoS} would mill one or more cards, {pron} mill {timesPhrase mult} that many cards instead"
+    else
+      fin s!"if {whoS} would mill one or more cards, {pron} mill that many cards plus {add} instead"
   | .all xs =>
     let sep := if isStatic then " " else ". "
     String.intercalate sep (xs.toList.map fun x => printReplSpecCore h ctx targets x anaphor0 isStatic)

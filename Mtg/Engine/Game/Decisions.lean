@@ -47,6 +47,7 @@ def announceAlternativeCast (g : Game) (p : PlayerId) (pay : Bool) : Except Stri
       (match choice, pay with
        | .morph, true => s!"{(g.player p).name} casts the spell face down"
        | .impending, true => s!"{(g.player p).name} casts the spell for its impending cost"
+       | .costSpec, true => s!"{(g.player p).name} pays the spell's alternative cost"
        | _, false => s!"{(g.player p).name} pays the printed cost")
     if choice == .morph && !pay then
       return g.advanceProposalWindow .afterMorph

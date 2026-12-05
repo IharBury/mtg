@@ -53,6 +53,7 @@ optional additional costs such as Kicker, CR 118.9a / 702.37a / 702.176a). -/
 inductive AlternativeCastChoice where
   | morph
   | impending
+  | costSpec
 deriving DecidableEq, Inhabited, BEq
 
 /-- Snapshot of a spell or activated ability whose total cost is being paid
@@ -85,12 +86,16 @@ structure ProposedSpell where
   abilityModes : Array Effect := #[]
   /-- Override the announced targeting specification (e.g. Equip Human). -/
   targetSpecOverride : Option TargetSpec := none
-  /-- Alternative cast choice chosen during CR 601.2b (Morph or Impending). -/
+  /-- Alternative cast choice chosen during CR 601.2b (Morph, Impending, or static `CostSpec`). -/
   chosenAltCast : Option AlternativeCastChoice := none
   /-- Morph face-down choice has been announced (chosen or declined). -/
   morphAnnounced : Bool := false
   /-- Impending alternative cost has been announced (chosen or declined). -/
   impendingAnnounced : Bool := false
+  /-- Static `CostModification.alternativeCost` choice has been announced (chosen or declined). -/
+  altCostAnnounced : Bool := false
+  /-- Chosen non-mana/mana `CostSpec` alternative cost to pay at CR 601.2h (e.g. Flare of Fortitude). -/
+  altCostSpec? : Option CostSpec := none
   /-- The proposed spell will be kicked if this is true. -/
   kicked : Bool := false
   /-- Kicker has been announced (paid or declined). -/

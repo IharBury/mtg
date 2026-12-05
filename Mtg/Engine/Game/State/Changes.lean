@@ -68,6 +68,8 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .chosenAltCast v => { p with chosenAltCast := v }
   | .morphAnnounced v => { p with morphAnnounced := v }
   | .impendingAnnounced v => { p with impendingAnnounced := v }
+  | .altCostAnnounced v => { p with altCostAnnounced := v }
+  | .altCostSpec v => { p with altCostSpec? := v }
   | .kicked v => { p with kicked := v }
   | .kickerAnnounced v => { p with kickerAnnounced := v }
   | .timesKicked n => { p with timesKicked := n, kicked := n > 0 }

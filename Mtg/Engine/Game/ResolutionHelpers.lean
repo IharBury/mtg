@@ -135,27 +135,91 @@ def millCardsLoop (g : Game) (p : PlayerId) (remainingIds : Array ObjectId)
     g := g.logMsg s!"{(g.player p).name} mills nothing (empty library)"
   return g
 
-/-- Put the top `n` cards of `p`'s library into their graveyard (CR 701.17). -/
+/-- Evaluate CR 616.1 mill-modifying replacement effects (e.g., Bruvac the Grandiloquent)
+on `p` milling `n` cards. Milling 0 cards does not trigger mill replacements (CR 701.17). -/
+def replaceMillCount (g : Game) (p : PlayerId) (n : Nat) (cause : Option EventCause := none) :
+    Nat × Option EventCause × Array ReplacementId × Option (PlayerId × Array ReplacementId) :=
+  if n == 0 then (0, cause, #[], none)
+  else
+    let loop :=
+      g.runReplacementLoopPure (α := Nat × Option EventCause) (β := Nat × Nat)
+        (init := (n, cause))
+        (maxSteps := 32)
+        (collectCandidates := fun (curN, _) =>
+          if curN == 0 then #[]
+          else Id.run do
+            let mut specs : Array (ReplacementCandidate × (Nat × Nat)) := #[]
+            for o in g.battlefield do
+              let srcCtrl := (g.controllerOf o).getD o.owner
+              if g.stillInGame srcCtrl then
+                let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
+                for ab in g.staticAbilities o do
+                  match ab with
+                  | .replacement cond? rspec =>
+                    if cond?.all (EvalExpr.evalCondition g env) then
+                      for sp in rspec.flatten do
+                        match sp with
+                        | .modifyMill who add mult =>
+                          if EvalExpr.matchesPlayerFilter g env who p then
+                            let rid : ReplacementId :=
+                              { kind := if mult > 1 then .multiplyMill else .addMill
+                                object := some o.id }
+                            let spec : ReplacementSpec :=
+                              { id := rid
+                                source := some o.id
+                                controller := some srcCtrl
+                                affectedPlayer := p
+                                kind := .modifyMill p add mult }
+                            specs := specs.push
+                              ((ReplacementOrPrevention.replacement spec).toCandidate, (add, mult))
+                        | _ => pure ()
+                  | _ => pure ()
+            for (_, eff) in g.activeEffects do
+              match eff with
+              | .replacement spec d =>
+                if g.durationActive d then
+                  match spec.kind with
+                  | .modifyMill who add mult =>
+                    if who == p then
+                      specs := specs.push
+                        ((ReplacementOrPrevention.replacement { spec with affectedPlayer := p }).toCandidate,
+                         (add, mult))
+                  | _ => pure ()
+              | _ => pure ()
+            return specs)
+        (applyChosen := fun (curN, curCause) chosen (add, mult) =>
+          (curN * mult + add, g.wrapReplacedCause chosen.id curCause (some p)))
+    let (finalN, cause') := loop.state
+    (finalN, cause', loop.applied, loop.choice?)
+
+/-- Put the top `n` cards of `p`'s library into their graveyard (CR 701.17),
+applying CR 616.1 mill-modifying replacement effects (e.g., Bruvac). -/
 def mill (g : Game) (p : PlayerId) (n : Nat) (cause : Option EventCause := none) : Game :=
   if !g.stillInGame p then g
   else
-    let defaultCause :=
-      cause.orElse (fun _ =>
-        if n == 0 || (g.player p).library.isEmpty then none
-        else g.currentResolvingContext?.map fun (src, ctrl) =>
-          .oneShotEffect none src (ctrl.orElse (fun _ => some p)))
-    if g.sbaPaused then
-      if n == 0 then g
-      else g.chainWork (.millCardsLoop p #[] false defaultCause none (some n))
-    else
-      g.withBatch defaultCause fun g =>
-        let pl := g.player p
-        if n > 0 && pl.library.isEmpty then
-          g.logMsg s!"{pl.name} mills nothing (empty library)"
-        else
-          let count := min n pl.library.size
-          let tops := (pl.library.extract (pl.library.size - count) pl.library.size).reverse
-          g.millCardsLoop p tops (emptyTail := count < n) (cause := defaultCause)
+    let (finalN, cause', applied, choice?) := g.replaceMillCount p n cause
+    match choice? with
+    | some (chooser, choices) =>
+      g.promptChooseReplacement chooser choices (.mill p n cause)
+    | none =>
+      let g := g.consumeReplacementOrder applied
+      let defaultCause :=
+        cause'.orElse (fun _ =>
+          if finalN == 0 || (g.player p).library.isEmpty then none
+          else g.currentResolvingContext?.map fun (src, ctrl) =>
+            .oneShotEffect none src (ctrl.orElse (fun _ => some p)))
+      if g.sbaPaused then
+        if finalN == 0 then g
+        else g.chainWork (.millCardsLoop p #[] false defaultCause none (some finalN))
+      else
+        g.withBatch defaultCause fun g =>
+          let pl := g.player p
+          if finalN > 0 && pl.library.isEmpty then
+            g.logMsg s!"{pl.name} mills nothing (empty library)"
+          else
+            let count := min finalN pl.library.size
+            let tops := (pl.library.extract (pl.library.size - count) pl.library.size).reverse
+            g.millCardsLoop p tops (emptyTail := count < finalN) (cause := defaultCause)
 
 /-- Move up to `maxLeft` public cards from `remainingIds` into `p`'s hand inside
 an open or standalone batch, pausing on `Pending.chooseReplacement` or
@@ -189,11 +253,12 @@ matches). -/
 def millThenPutFromGy (g : Game) (p : PlayerId) (n : Nat)
     (pred : GameObject → Bool) (maxPut : Option Nat := none)
     (types : Array CardType := #[]) : Game :=
+  let (effN, _, _, _) := g.replaceMillCount p n none
   let lib := (g.player p).library
-  let count := min n lib.size
+  let count := min effN lib.size
   let tops := (lib.extract (lib.size - count) lib.size).reverse
   let (g, cause?) : Game × Option EventCause :=
-    if n == 0 || lib.isEmpty then (g, none)
+    if effN == 0 || lib.isEmpty then (g, none)
     else
       match g.currentResolvingContext? with
       | some (src, ctrl) =>
@@ -629,12 +694,13 @@ def finishMillChooseForHand (g : Game) (p : PlayerId) (preIds : Array ObjectId)
 def millThenChooseForHand (g : Game) (p : PlayerId) (n : Nat)
     (pred : GameObject → Bool) (max : Nat) (mustOne : Bool)
     (types : Array CardType := #[]) : Game :=
+  let (effN, _, _, _) := g.replaceMillCount p n none
   let lib := (g.player p).library
-  let count := min n lib.size
+  let count := min effN lib.size
   let tops := (lib.extract (lib.size - count) lib.size).reverse
   let matchedPreIds := tops.filter (fun id => (g.findObject? id).any pred)
   let (g, cause?) : Game × Option EventCause :=
-    if n == 0 || lib.isEmpty then (g, none)
+    if effN == 0 || lib.isEmpty then (g, none)
     else
       match g.currentResolvingContext? with
       | some (src, ctrl) =>

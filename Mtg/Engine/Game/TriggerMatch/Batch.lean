@@ -72,6 +72,14 @@ def closeBatch (g : Game) (pre : GameSnapshot) (batchId : BatchId)
               pushInBatch g (GameEvent.designation g.turnNumber
                 { g.snapshot o with controller := some pl.id, ringBearer := true }
                 .ringBearer false (cause := .gameRule .staticAbility))) g
+    -- CR 506.4: An attacking or blocking creature that stops being a creature is removed from combat.
+    let g :=
+      g.battlefield.foldl (fun acc o =>
+        if (o.status.attacking || !o.status.blocking.isEmpty) && !acc.isCreature o &&
+            (pre.findObject? o.id).any (fun prev => prev.isOnBattlefield && pre.isCreature prev) then
+          pushInBatch acc (GameEvent.removedFromCombat acc.turnNumber (acc.snapshot o)
+            (cause := .gameRule .staticAbility))
+        else acc) g
     let wts :=
       (matchTriggers pre g batchEvents).filter (fun wt =>
         g.stillInGame wt.controller)

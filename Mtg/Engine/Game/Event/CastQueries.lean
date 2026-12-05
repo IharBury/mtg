@@ -216,6 +216,19 @@ def timesReplicate (events : Array GameEvent) (spell : ObjectId) : Nat :=
       else none
     | _ => none).getD 0
 
+/-- Total number of mode occurrences chosen for `spell` (CR 700.2 / Riku of Many Paths).
+Counts every time a mode was chosen, including repeated modes. -/
+def modesChosenCount (events : Array GameEvent) (spell : ObjectId) : Nat :=
+  let sid := stackSpellIdOf events spell
+  let root := rootCopiedSpellId events spell
+  (events.findSomeRev? fun e =>
+    match e.change with
+    | .rules (.cast (.announced obj modes _ _)) =>
+      if (obj == spell || obj == sid || obj == root) && !modes.isEmpty then
+        some modes.size
+      else none
+    | _ => none).getD 0
+
 /-- `spell` was kicked (or copied from a kicked spell, CR 702.33 / 707.10 / 400.7d). -/
 def wasKicked (events : Array GameEvent) (spell : ObjectId) : Bool :=
   timesKicked events spell > 0

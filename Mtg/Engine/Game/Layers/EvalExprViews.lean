@@ -316,6 +316,19 @@ def viewIsSpell (st : Game) : ObjectView → Bool
   | .lki eo =>
     eo.zone == .stack && !eo.types.isEmpty
 
+/-- Whether `v` is a modal spell on the stack (CR 700.2 / Riku of Many Paths). -/
+def viewIsModalSpell (st : Game) (v : ObjectView) : Bool :=
+  viewIsSpell st v &&
+    match v with
+    | .live o => (st.baseCard o).isModal
+    | .lki eo =>
+      match eo.copiable with
+      | some c => c.isModal
+      | none =>
+        match eo.id.bind st.findObject? with
+        | some o => (st.baseCard o).isModal
+        | none => false
+
 def viewTapped : ObjectView → Bool
   | .live o => o.status.tapped
   | .lki eo => eo.tapped

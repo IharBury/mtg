@@ -224,9 +224,13 @@ def optionalCostPickOfItem? : CostItem → Option CostPick
     some (.custom item)
   | item => costPickOfItem? item
 
+/-- Parts of `cs` the player chooses what to pay with (CR 601.2h). -/
+def costPicksOfCostSpec (cs : CostSpec) : Array CostPick :=
+  cs.items.filterMap costPickOfItem?
+
 /-- Parts of `ab`'s cost the player chooses what to pay with (CR 601.2h). -/
 def costPicksOf (ab : ActivatedAbility) : Array CostPick :=
-  ab.cost.items.filterMap costPickOfItem?
+  costPicksOfCostSpec ab.cost
 
 /-- How to log a permanent after it enters the battlefield via `EnteringAttackItem.card`. -/
 inductive EnteringAttackLog where
@@ -322,6 +326,7 @@ inductive ObjectChoiceAction where
   | resumeInterp
   | finishSearch (dest : SearchDest) (after : Option Instruction := none)
       (kind : String := "a card") (noneEligible : Bool := false) (shufflesLibrary : Bool := true)
+      (libraryOwner? : Option PlayerId := none)
   | toHand
   | creaturesToBattlefield
   | landsTappedGainLife (life : Nat)
@@ -379,6 +384,8 @@ inductive BoolChoiceKind where
   | exploreGraveyard (cardId : ObjectId) (cause? : Option EventCause := none)
   /-- Opponent pile choice for Riddles in the Dark (CR 800.4h redirects if opponent leaves). -/
   | riddlesChoosePile (controller : PlayerId) (faceUp faceDown : Array ObjectId)
+  /-- CR 107.4f Phyrexian mana payment choice during proposal (`accept` = pay 2 life, `decline` = pay `{color}`). -/
+  | phyrexian (color : Color)
 deriving Inhabited, BEq
 
 /-- Target of a `OptionChoiceKind.mode` choice. -/
