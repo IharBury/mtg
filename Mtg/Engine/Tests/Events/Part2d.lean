@@ -179,7 +179,7 @@ private def mustHold (label : String) (ok : Bool) : Bool :=
   mustHold "standaloneManaAndPrioOk" standaloneManaAndPrioOk
 
 #guard
-  -- 3. CR 601.2b/f/h teamwork tap ordering & paid `castDuringResolution` CR 601.2g mana unlock.
+  -- 3a. CR 601.2b/f/h teamwork tap ordering.
   let whiteDorkDef : CardDef := {
     name := "Phase15 White Dork"
     manaCost := ManaCost.empty
@@ -195,74 +195,73 @@ private def mustHold (label : String) (ok : Bool) : Bool :=
     manaCost := ⟨#[.colored .white]⟩
     keywords := #[.teamwork 2]
   }
-  let (gTwTarget, gTwReverted, gPaidCardsDone, gPaidGyDone, teamworkAndPaidCastOk) :=
-    let g0 := addPermanent miniAfterDraw whiteDorkDef me me
-    let dorkId := (g0.battlefield.filter (·.name == "Phase15 White Dork"))[0]!.id
-    let g0 := insertObject g0 bear opp .battlefield (some opp) { attackingTarget := some (.player me), summoningSick := false }
-    let ogreId := (g0.battlefield.filter (fun o => o.name == bear.name && o.controller == some opp))[0]!.id
-    let g0 := insertObject g0 teamworkStrikeDef me (.hand me)
-    let hsId := (g0.player me).hand.back!
-    let gPreCast := g0
-    let g1 := mustApply g0 me (.cast hsId)
-    let g2 := mustApply g1 me (.announceTeamwork true)
-    let g3 := mustApply g2 me (.choosePermanents #[dorkId])
-    let g4 := mustApply g3 me (.target (.permanent ogreId))
-    -- At CR 601.2b (`g3`) and CR 601.2c (`g4`), `dorkId` is STILL untapped on the battlefield,
-    -- yet `tapForMana` rejects tapping `dorkId` because it is already chosen for teamwork!
-    -- With 0 `{W}`, `.pay` reverses the proposal via CR 734.1 (`hsId` back in hand, `dorkId` untapped);
-    -- with `{W}` in pool, `.pay` taps `dorkId` at CR 601.2h!
-    let tapDorkRejected :=
-      match g4.applyAction me (.tapForMana dorkId (.colored .white)) with
-      | .error _ => true
-      | .ok _ => false
-    let gRev := mustApply g4 me .pay
-    let gTwPaid := mustApply (g4.addMana me (.colored .white) 1) me .pay
-    -- Paid `castDuringResolution` (`withoutPaying := false`) unlocks `tapForMana` during CR 601.2g:
-    let gMc0 := addPermanent (insertObject miniAfterDraw wDrawDef me .exile) plains me me
-    let pId1 := (gMc0.battlefield.filter (·.name == "Plains"))[0]!.id
-    let exCardId := (gMc0.objects.filter (fun o => o.name == "Phase15 Paid Draw" && o.zone == .exile))[0]!.id
-    let gMc1 := (gMc0.change (.pushContinuationFrame {})).change
-      (.pending (.resolutionChoice me (.castDuringResolution { eligible := #[exCardId], withoutPaying := false })))
-    let gMc2 := mustApply gMc1 me (.cast exCardId)
-    let gMc3 := mustApply gMc2 me (.tapForMana pId1 (.colored .white))
-    let gMc4 := mustApply gMc3 me .pay
-    -- Paid graveyard `castDuringResolution` unlocks `tapForMana` during CR 601.2g:
-    let gGy0 := addPermanent (insertObject miniAfterDraw wDrawDef me (.graveyard me)) plains me me
-    let pId2 := (gGy0.battlefield.filter (·.name == "Plains"))[0]!.id
-    let gyCardId := ((gGy0.player me).graveyard.filter (fun id => (gGy0.object! id).name == "Phase15 Paid Draw"))[0]!
-    let gGy1 := (gGy0.change (.pushContinuationFrame {})).change
-      (.pending (.resolutionChoice me (.castDuringResolution {
-        eligible := #[gyCardId]
-        withoutPaying := false
-        exileInstantSorceryInstead := true
-        defaultTryCast := false
-        agentTryCast := true
-        filter := .fromGraveyardArtifactInstantOrSorcery
-      })))
-    let gGy2 := mustApply gGy1 me (.cast gyCardId)
-    let gGy3 := mustApply gGy2 me (.tapForMana pId2 (.colored .white))
-    let gGy4 := mustApply gGy3 me .pay
-    let ok :=
-      !(g3.object! dorkId).status.tapped &&
-      !(g4.object! dorkId).status.tapped &&
-      tapDorkRejected &&
-      !(gRev.object! dorkId).status.tapped &&
-      (gRev.player me).manaPool.white == (gPreCast.player me).manaPool.white &&
-      (gRev.player me).hand.contains hsId &&
-      (gTwPaid.object! dorkId).status.tapped &&
-      gTwPaid.stack.size == 1 &&
-      gMc4.pending == .none &&
-      gMc4.stack.size == 1 &&
-      (gMc4.object! pId1).status.tapped &&
-      gGy4.pending == .none &&
-      gGy4.stack.size == 1 &&
-      (gGy4.object! pId2).status.tapped
-    (gTwPaid, gRev, gMc4, gGy4, ok)
-  let twAndPaidAllOk :=
-    teamworkAndPaidCastOk &&
-    [gTwTarget, gTwReverted, gPaidCardsDone, gPaidGyDone].all (fun g =>
-      Game.replayEvents g.events == g && allRulesEventsClassified g)
-  mustHold "twAndPaidAllOk" twAndPaidAllOk
+  let g0 := addPermanent miniAfterDraw whiteDorkDef me me
+  let dorkId := (g0.battlefield.filter (·.name == "Phase15 White Dork"))[0]!.id
+  let g0 := insertObject g0 bear opp .battlefield (some opp) { attackingTarget := some (.player me), summoningSick := false }
+  let ogreId := (g0.battlefield.filter (fun o => o.name == bear.name && o.controller == some opp))[0]!.id
+  let g0 := insertObject g0 teamworkStrikeDef me (.hand me)
+  let hsId := (g0.player me).hand.back!
+  let gPreCast := g0
+  let g1 := mustApply g0 me (.cast hsId)
+  let g2 := mustApply g1 me (.announceTeamwork true)
+  let g3 := mustApply g2 me (.choosePermanents #[dorkId])
+  let g4 := mustApply g3 me (.target (.permanent ogreId))
+  -- At CR 601.2b (`g3`) and CR 601.2c (`g4`), `dorkId` is STILL untapped on the battlefield,
+  -- yet `tapForMana` rejects tapping `dorkId` because it is already chosen for teamwork!
+  -- With 0 `{W}`, `.pay` reverses the proposal via CR 734.1 (`hsId` back in hand, `dorkId` untapped);
+  -- with `{W}` in pool, `.pay` taps `dorkId` at CR 601.2h!
+  let tapDorkRejected :=
+    match g4.applyAction me (.tapForMana dorkId (.colored .white)) with
+    | .error _ => true
+    | .ok _ => false
+  let gRev := mustApply g4 me .pay
+  let gTwPaid := mustApply (g4.addMana me (.colored .white) 1) me .pay
+  let ok :=
+    !(g3.object! dorkId).status.tapped &&
+    !(g4.object! dorkId).status.tapped &&
+    tapDorkRejected &&
+    !(gRev.object! dorkId).status.tapped &&
+    (gRev.player me).manaPool.white == (gPreCast.player me).manaPool.white &&
+    (gRev.player me).hand.contains hsId &&
+    (gTwPaid.object! dorkId).status.tapped &&
+    gTwPaid.stack.size == 1 &&
+    [gTwPaid, gRev].all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
+  mustHold "twTapOrderingOk" ok
+
+#guard
+  -- 3b. Paid `castDuringResolution` (`withoutPaying := false`) CR 601.2g mana unlock (exile & graveyard).
+  let gMc0 := addPermanent (insertObject miniAfterDraw wDrawDef me .exile) plains me me
+  let pId1 := (gMc0.battlefield.filter (·.name == "Plains"))[0]!.id
+  let exCardId := (gMc0.objects.filter (fun o => o.name == "Phase15 Paid Draw" && o.zone == .exile))[0]!.id
+  let gMc1 := (gMc0.change (.pushContinuationFrame {})).change
+    (.pending (.resolutionChoice me (.castDuringResolution { eligible := #[exCardId], withoutPaying := false })))
+  let gMc2 := mustApply gMc1 me (.cast exCardId)
+  let gMc3 := mustApply gMc2 me (.tapForMana pId1 (.colored .white))
+  let gMc4 := mustApply gMc3 me .pay
+  let gGy0 := addPermanent (insertObject miniAfterDraw wDrawDef me (.graveyard me)) plains me me
+  let pId2 := (gGy0.battlefield.filter (·.name == "Plains"))[0]!.id
+  let gyCardId := ((gGy0.player me).graveyard.filter (fun id => (gGy0.object! id).name == "Phase15 Paid Draw"))[0]!
+  let gGy1 := (gGy0.change (.pushContinuationFrame {})).change
+    (.pending (.resolutionChoice me (.castDuringResolution {
+      eligible := #[gyCardId]
+      withoutPaying := false
+      exileInstantSorceryInstead := true
+      defaultTryCast := false
+      agentTryCast := true
+      filter := .fromGraveyardArtifactInstantOrSorcery
+    })))
+  let gGy2 := mustApply gGy1 me (.cast gyCardId)
+  let gGy3 := mustApply gGy2 me (.tapForMana pId2 (.colored .white))
+  let gGy4 := mustApply gGy3 me .pay
+  let ok :=
+    gMc4.pending == .none &&
+    gMc4.stack.size == 1 &&
+    (gMc4.object! pId1).status.tapped &&
+    gGy4.pending == .none &&
+    gGy4.stack.size == 1 &&
+    (gGy4.object! pId2).status.tapped &&
+    [gMc4, gGy4].all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
+  mustHold "paidCastDuringResolutionOk" ok
 
 #guard
   -- 4. CR 603.3b shared-source distinct trigger ordering vs. truly identical auto-stacking.
@@ -413,13 +412,104 @@ private def mustHold (label : String) (ok : Bool) : Bool :=
   mustHold "lkiAndMultiSbaAllOk" lkiAndMultiSbaAllOk
 
 #guard
-  -- 7. CR 510.4 / 122.1c / 702.19b–f / 802.5 / 506.4 combat alignment.
+  -- 7a. CR 510.4: first-strike attacker deals 2 in FS step; granting `Event Bear` first strike AFTER FS step does NOT
+  --     exclude `Event Bear` from regular combat damage, while granting `FS Bear` double strike AFTER FS step lets `FS Bear`
+  --     deal regular combat damage too!
   let fsBearDef : CardDef := { bear with name := "Phase15 FS Bear", keywords := #[Keyword.firstStrike] }
+  let g0 := addPermanent (addPermanent miniAfterDraw fsBearDef me me) bear me me
+  let fsId := (g0.battlefield.filter (·.name == "Phase15 FS Bear"))[0]!.id
+  let brId := (g0.battlefield.filter (·.name == bear.name))[0]!.id
+  let g1 := g0.beginStep .beginningOfCombat
+  let g1 := mustApply (mustApply g1 me .pass) opp .pass
+  let g1 := mustApply g1 me (.declareAttackers #[fsId, brId] none #[] #[])
+  let g1 := mustApply (mustApply g1 me .pass) opp .pass
+  let g1 := mustApply g1 opp (.declareBlockers #[])
+  let gFs := mustApply (mustApply g1 me .pass) opp .pass
+  let gGrant := (gFs.createEffect (.keywordsUntilEot fsId #[Keyword.doubleStrike]) (cause := some testCause)).createEffect
+    (.keywordsUntilEot brId #[Keyword.firstStrike]) (cause := some testCause)
+  let gReg := mustApply (mustApply gGrant me .pass) opp .pass
+  mustHold "cbt5104Ok"
+    ((gFs.player opp).life == 18 && (gReg.player opp).life == 14 &&
+     Game.replayEvents gReg.events == gReg && allRulesEventsClassified gReg)
+
+#guard
+  -- 7b. CR 122.1c simultaneous shield counter in combat vs. TWO deathtouch+lifelink blockers +
+  --     `.creatureYouControlDealtDamage` single trigger on simultaneous combat damage to two creatures.
   let dtLifeDef : CardDef := {
     bear with
     name := "Phase15 DT Lifelinker"
     keywords := #[Keyword.deathtouch, Keyword.lifelink]
   }
+  let dmgOnceWatcherDef : CardDef := {
+    name := "Phase15 Batch Damage Watcher"
+    manaCost := ManaCost.empty
+    types := #[.enchantment]
+    triggeredAbilities := #[TriggeredAbility.watchSheHulkRedirectOnce]
+  }
+  let g0 := addPermanent (addPermanent (addPermanent miniAfterDraw bear me me) dtLifeDef opp opp)
+    { dtLifeDef with name := "Phase15 DT Lifelinker 2" } opp opp
+  let atkId := (g0.battlefield.filter (·.name == bear.name))[0]!.id
+  let blk1 := (g0.battlefield.filter (·.name == "Phase15 DT Lifelinker"))[0]!.id
+  let blk2 := (g0.battlefield.filter (·.name == "Phase15 DT Lifelinker 2"))[0]!.id
+  let g0 := g0.recordPutCounters atkId .shield 1 (some me) (cause := some testCause)
+  let oppLifePre := (g0.player opp).life
+  let g1 := g0.beginStep .beginningOfCombat
+  let g1 := mustApply (mustApply g1 me .pass) opp .pass
+  let g1 := mustApply g1 me (.declareAttackers #[atkId] none #[] #[])
+  let g1 := mustApply (mustApply g1 me .pass) opp .pass
+  let g1 := mustApply g1 opp (.declareBlockers #[(blk1, atkId), (blk2, atkId)])
+  let g1 := mustApply (mustApply g1 me .pass) opp .pass
+  let gDmg := mustApply g1 me (.assignCombatDamage #[{ source := atkId, toCreatures := #[(blk1, 2)], toPlayer := 0 }])
+  let shieldOk :=
+    gDmg.battlefield.any (·.id == atkId) &&
+    (gDmg.object! atkId).status.shield == 0 &&
+    (gDmg.object! atkId).status.damage == 0 &&
+    (gDmg.player opp).life == oppLifePre
+  let gW0 := addPermanent (addPermanent (addPermanent (addPermanent (addPermanent miniAfterDraw bear me me) hero me me)
+    { bear with name := "Opp Wall 1", toughness := some (.fixed 4) } opp opp)
+    { bear with name := "Opp Wall 2", toughness := some (.fixed 4) } opp opp) dmgOnceWatcherDef opp opp
+  let a1 := (gW0.battlefield.filter (fun o => o.name == bear.name && o.controller == some me))[0]!.id
+  let a2 := (gW0.battlefield.filter (fun o => o.name == hero.name && o.controller == some me))[0]!.id
+  let w1 := (gW0.battlefield.filter (·.name == "Opp Wall 1"))[0]!.id
+  let w2 := (gW0.battlefield.filter (·.name == "Opp Wall 2"))[0]!.id
+  let gW1 := gW0.beginStep .beginningOfCombat
+  let gW1 := mustApply (mustApply gW1 me .pass) opp .pass
+  let gW1 := mustApply gW1 me (.declareAttackers #[a1, a2] none #[] #[])
+  let gW1 := mustApply (mustApply gW1 me .pass) opp .pass
+  let gW1 := mustApply gW1 opp (.declareBlockers #[(w1, a1), (w2, a2)])
+  let gWDmg := mustApply (mustApply gW1 me .pass) opp .pass
+  let gWDmg2 := mustApply gWDmg opp (.target (Target.player me))
+  let gS0 := addPermanent (addPermanent (addPermanent (addPermanent miniAfterDraw
+    { bear with name := "Phase15 Big Attacker", toughness := some (.fixed 5) } me me)
+    dmgOnceWatcherDef me me) bear opp opp) hero opp opp
+  let sAtk := (gS0.battlefield.filter (·.name == "Phase15 Big Attacker"))[0]!.id
+  let sb1 := (gS0.battlefield.filter (fun o => o.name == bear.name && o.controller == some opp))[0]!.id
+  let sb2 := (gS0.battlefield.filter (fun o => o.name == hero.name && o.controller == some opp))[0]!.id
+  let gS1 := gS0.beginStep .beginningOfCombat
+  let gS1 := mustApply (mustApply gS1 me .pass) opp .pass
+  let gS1 := mustApply gS1 me (.declareAttackers #[sAtk] none #[] #[])
+  let gS1 := mustApply (mustApply gS1 me .pass) opp .pass
+  let gS1 := mustApply gS1 opp (.declareBlockers #[(sb1, sAtk), (sb2, sAtk)])
+  let gS1 := mustApply (mustApply gS1 me .pass) opp .pass
+  let gSDmg := mustApply gS1 me (.assignCombatDamage #[{ source := sAtk, toCreatures := #[(sb1, 2)], toPlayer := 0 }])
+  let batchTrigOk :=
+    gWDmg.pending == .chooseTargets opp &&
+    gWDmg.stack.size == 1 &&
+    gWDmg.waitingTriggers.size == 1 &&
+    gWDmg.waitingTriggers[0]!.ordered &&
+    gWDmg2.pending == .chooseTargets opp &&
+    gWDmg2.stack.size == 2 &&
+    gWDmg2.waitingTriggers.isEmpty &&
+    gSDmg.pending == .chooseTargets me &&
+    gSDmg.stack.size == 1 &&
+    gSDmg.waitingTriggers.isEmpty &&
+    gSDmg.stack[0]!.lastKnownPower == some 4
+  mustHold "shieldAndBatchTrigOk"
+    (shieldOk && batchTrigOk &&
+     [gDmg, gWDmg, gWDmg2, gSDmg].all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g))
+
+#guard
+  -- 7c1. CR 702.19b / 702.19f trample onto departed planeswalker & CR 506.4 control change removes from combat.
   let trampler4Def : CardDef := {
     bear with
     name := "Phase15 Trampler"
@@ -434,204 +524,104 @@ private def mustHold (label : String) (ok : Bool) : Bool :=
     subtypes := #[.jace]
     loyalty := some 3
   }
-  let dmgOnceWatcherDef : CardDef := {
-    name := "Phase15 Batch Damage Watcher"
-    manaCost := ManaCost.empty
-    types := #[.enchantment]
-    triggeredAbilities := #[TriggeredAbility.watchSheHulkRedirectOnce]
+  let mkPwCombat (blocked : Bool) : Game :=
+    let g0 := addPermanent (addPermanent miniAfterDraw trampler4Def me me) pwVictimDef opp opp
+    let g0 := if blocked then addPermanent g0 bear opp opp else g0
+    let trId := (g0.battlefield.filter (·.name == "Phase15 Trampler"))[0]!.id
+    let pwId := (g0.battlefield.filter (·.name == "Phase15 Target PW"))[0]!.id
+    let g0 := g0.recordPutCounters pwId .loyalty 3 (some opp) (cause := some testCause)
+    let g1 := g0.beginStep .beginningOfCombat
+    let g1 := mustApply (mustApply g1 me .pass) opp .pass
+    let g1 := mustApply g1 me (.declareAttackers #[trId] none #[] #[some pwId])
+    let g1 := mustApply (mustApply g1 me .pass) opp .pass
+    let g1 :=
+      if blocked then
+        let blkId := (g1.battlefield.filter (fun o => o.name == bear.name && o.controller == some opp))[0]!.id
+        let gB := mustApply g1 opp (.declareBlockers #[(blkId, trId)])
+        let (gB, _) := gB.move blkId .exile none (cause := some testCause)
+        gB
+      else
+        mustApply g1 opp (.declareBlockers #[])
+    let (g2, _) := g1.move pwId .exile none (cause := some testCause)
+    mustApply (mustApply g2 me .pass) opp .pass
+  let gU := mkPwCombat false
+  let gB := mkPwCombat true
+  let gC0 := addPermanent miniAfterDraw bear me me
+  let cAtk := (gC0.battlefield.filter (·.name == bear.name))[0]!.id
+  let gC1 := gC0.beginStep .beginningOfCombat
+  let gC1 := mustApply (mustApply gC1 me .pass) opp .pass
+  let gC1 := mustApply gC1 me (.declareAttackers #[cAtk] none #[] #[])
+  let gC2 := gC1.createEffect (.layered (.objects #[cAtk]) (.control opp) .untilEndOfTurn) (cause := some testCause)
+  mustHold "trampleAndCtrlRemOk"
+    ((gU.player opp).life == 20 &&
+     (gB.player opp).life == 20 &&
+     !(gC2.object! cAtk).status.attacking &&
+     gC2.events.any (fun e => match e.change with | .rules (.combat (.removedFromCombat eo)) => eo.id == some cAtk | _ => false) &&
+     [gU, gB, gC2].all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g))
+
+#guard
+  -- 7c2. CR 802.5: 3-player APNAP multi-defender blocker combat damage assignment.
+  let threeCfg15 : StartConfig := {
+    seats := #[
+      { name := "Chandra", deck := testRedDeck },
+      { name := "Nissa", deck := testGreenDeck },
+      { name := "Liliana", deck := testRedDeck }
+    ]
+    format := .constructed
+    seed := 15
+    startingPlayer := some 0
   }
-  -- 7a. CR 510.4: first-strike attacker deals 2 in FS step; granting `Event Bear` first strike AFTER FS step does NOT
-  --     exclude `Event Bear` from regular combat damage, while granting `FS Bear` double strike AFTER FS step lets `FS Bear`
-  --     deal regular combat damage too!
-  let (gCbt5104, cbt5104Ok) :=
-    let g0 := addPermanent (addPermanent miniAfterDraw fsBearDef me me) bear me me
-    let fsId := (g0.battlefield.filter (·.name == "Phase15 FS Bear"))[0]!.id
-    let brId := (g0.battlefield.filter (·.name == bear.name))[0]!.id
-    let g1 := g0.beginStep .beginningOfCombat
-    let g1 := mustApply (mustApply g1 me .pass) opp .pass
-    let g1 := mustApply g1 me (.declareAttackers #[fsId, brId] none #[] #[])
-    let g1 := mustApply (mustApply g1 me .pass) opp .pass
-    let g1 := mustApply g1 opp (.declareBlockers #[])
-    let gFs := mustApply (mustApply g1 me .pass) opp .pass
-    -- After FS step (`opp` at 18): grant `fsId` double strike and `brId` first strike, then advance to regular combat damage:
-    -- `fsId` (now double strike) deals 2 AND `brId` (didn't have FS at FS step) deals 2 => `opp` at 14!
-    let gGrant := (gFs.createEffect (.keywordsUntilEot fsId #[Keyword.doubleStrike]) (cause := some testCause)).createEffect
-      (.keywordsUntilEot brId #[Keyword.firstStrike]) (cause := some testCause)
-    let gReg := mustApply (mustApply gGrant me .pass) opp .pass
-    (gReg, (gFs.player opp).life == 18 && (gReg.player opp).life == 14)
-  -- 7b. CR 122.1c simultaneous shield counter in combat vs. TWO deathtouch+lifelink blockers +
-  --     `.creatureYouControlDealtDamage` single trigger on simultaneous combat damage to two creatures.
-  let (gShieldSim, gBatchDmgTrig, shieldAndBatchTrigOk) :=
-    let g0 := addPermanent (addPermanent (addPermanent miniAfterDraw bear me me) dtLifeDef opp opp)
-      { dtLifeDef with name := "Phase15 DT Lifelinker 2" } opp opp
-    let atkId := (g0.battlefield.filter (·.name == bear.name))[0]!.id
-    let blk1 := (g0.battlefield.filter (·.name == "Phase15 DT Lifelinker"))[0]!.id
-    let blk2 := (g0.battlefield.filter (·.name == "Phase15 DT Lifelinker 2"))[0]!.id
-    let g0 := g0.recordPutCounters atkId .shield 1 (some me) (cause := some testCause)
-    let oppLifePre := (g0.player opp).life
-    let g1 := g0.beginStep .beginningOfCombat
-    let g1 := mustApply (mustApply g1 me .pass) opp .pass
-    let g1 := mustApply g1 me (.declareAttackers #[atkId] none #[] #[])
-    let g1 := mustApply (mustApply g1 me .pass) opp .pass
-    let g1 := mustApply g1 opp (.declareBlockers #[(blk1, atkId), (blk2, atkId)])
-    let g1 := mustApply (mustApply g1 me .pass) opp .pass
-    let gDmg := mustApply g1 me (.assignCombatDamage #[{ source := atkId, toCreatures := #[(blk1, 2)], toPlayer := 0 }])
-    let shieldOk :=
-      gDmg.battlefield.any (·.id == atkId) &&
-      (gDmg.object! atkId).status.shield == 0 &&
-      (gDmg.object! atkId).status.damage == 0 &&
-      (gDmg.player opp).life == oppLifePre
-    -- Simultaneous combat damage to TWO creatures controlled by `opp` under `dmgOnceWatcherDef`:
-    let gW0 := addPermanent (addPermanent (addPermanent (addPermanent (addPermanent miniAfterDraw bear me me) hero me me)
-      { bear with name := "Opp Wall 1", toughness := some (.fixed 4) } opp opp)
-      { bear with name := "Opp Wall 2", toughness := some (.fixed 4) } opp opp) dmgOnceWatcherDef opp opp
-    let a1 := (gW0.battlefield.filter (fun o => o.name == bear.name && o.controller == some me))[0]!.id
-    let a2 := (gW0.battlefield.filter (fun o => o.name == hero.name && o.controller == some me))[0]!.id
-    let w1 := (gW0.battlefield.filter (·.name == "Opp Wall 1"))[0]!.id
-    let w2 := (gW0.battlefield.filter (·.name == "Opp Wall 2"))[0]!.id
-    let gW1 := gW0.beginStep .beginningOfCombat
-    let gW1 := mustApply (mustApply gW1 me .pass) opp .pass
-    let gW1 := mustApply gW1 me (.declareAttackers #[a1, a2] none #[] #[])
-    let gW1 := mustApply (mustApply gW1 me .pass) opp .pass
-    let gW1 := mustApply gW1 opp (.declareBlockers #[(w1, a1), (w2, a2)])
-    let gWDmg := mustApply (mustApply gW1 me .pass) opp .pass
-    -- Two creatures dealt damage triggers `watchSheHulkRedirectOnce` twice; under CR 603.3b–d,
-    -- the first copy is placed on `g.stack` and prompts `opp` for targets while the second stays
-    -- in `waitingTriggers` (`ordered := true`) until `opp` announces the first copy's target.
-    let gWDmg2 := mustApply gWDmg opp (.target (Target.player me))
-    -- Single creature dealt simultaneous combat damage by two blockers triggers ONCE with summed `batchTotal == 4` (MSH 512):
-    let gS0 := addPermanent (addPermanent (addPermanent (addPermanent miniAfterDraw
-      { bear with name := "Phase15 Big Attacker", toughness := some (.fixed 5) } me me)
-      dmgOnceWatcherDef me me) bear opp opp) hero opp opp
-    let sAtk := (gS0.battlefield.filter (·.name == "Phase15 Big Attacker"))[0]!.id
-    let sb1 := (gS0.battlefield.filter (fun o => o.name == bear.name && o.controller == some opp))[0]!.id
-    let sb2 := (gS0.battlefield.filter (fun o => o.name == hero.name && o.controller == some opp))[0]!.id
-    let gS1 := gS0.beginStep .beginningOfCombat
-    let gS1 := mustApply (mustApply gS1 me .pass) opp .pass
-    let gS1 := mustApply gS1 me (.declareAttackers #[sAtk] none #[] #[])
-    let gS1 := mustApply (mustApply gS1 me .pass) opp .pass
-    let gS1 := mustApply gS1 opp (.declareBlockers #[(sb1, sAtk), (sb2, sAtk)])
-    let gS1 := mustApply (mustApply gS1 me .pass) opp .pass
-    let gSDmg := mustApply gS1 me (.assignCombatDamage #[{ source := sAtk, toCreatures := #[(sb1, 2)], toPlayer := 0 }])
-    let batchTrigOk :=
-      gWDmg.pending == .chooseTargets opp &&
-      gWDmg.stack.size == 1 &&
-      gWDmg.waitingTriggers.size == 1 &&
-      gWDmg.waitingTriggers[0]!.ordered &&
-      gWDmg2.pending == .chooseTargets opp &&
-      gWDmg2.stack.size == 2 &&
-      gWDmg2.waitingTriggers.isEmpty &&
-      gSDmg.pending == .chooseTargets me &&
-      gSDmg.stack.size == 1 &&
-      gSDmg.waitingTriggers.isEmpty &&
-      gSDmg.stack[0]!.lastKnownPower == some 4 &&
-      Game.replayEvents gWDmg2.events == gWDmg2 && allRulesEventsClassified gWDmg2 &&
-      Game.replayEvents gSDmg.events == gSDmg && allRulesEventsClassified gSDmg
-    (gDmg, gWDmg, shieldOk && batchTrigOk)
-  -- 7c. CR 702.19b / 702.19f: unblocked & blocked tramplers attacking a planeswalker that left combat deal 0 to defending player;
-  --     plus CR 506.4 control change removes creature from combat, and CR 802.5 APNAP multi-defender blocker assignment.
-  let (gTrUnblk, gTrBlk, gCtrlRem, gMultiBlkDone, trampleCtrlAndApnapBlkOk) :=
-    let mkPwCombat (blocked : Bool) : Game :=
-      let g0 := addPermanent (addPermanent miniAfterDraw trampler4Def me me) pwVictimDef opp opp
-      let g0 := if blocked then addPermanent g0 bear opp opp else g0
-      let trId := (g0.battlefield.filter (·.name == "Phase15 Trampler"))[0]!.id
-      let pwId := (g0.battlefield.filter (·.name == "Phase15 Target PW"))[0]!.id
-      let g0 := g0.recordPutCounters pwId .loyalty 3 (some opp) (cause := some testCause)
-      let g1 := g0.beginStep .beginningOfCombat
-      let g1 := mustApply (mustApply g1 me .pass) opp .pass
-      let g1 := mustApply g1 me (.declareAttackers #[trId] none #[] #[some pwId])
-      let g1 := mustApply (mustApply g1 me .pass) opp .pass
-      let g1 :=
-        if blocked then
-          let blkId := (g1.battlefield.filter (fun o => o.name == bear.name && o.controller == some opp))[0]!.id
-          let gB := mustApply g1 opp (.declareBlockers #[(blkId, trId)])
-          let (gB, _) := gB.move blkId .exile none (cause := some testCause)
-          gB
-        else
-          mustApply g1 opp (.declareBlockers #[])
-      let (g2, _) := g1.move pwId .exile none (cause := some testCause)
-      mustApply (mustApply g2 me .pass) opp .pass
-    let gU := mkPwCombat false
-    let gB := mkPwCombat true
-    -- CR 506.4: gaining control of an attacking creature removes it from combat.
-    let gC0 := addPermanent miniAfterDraw bear me me
-    let cAtk := (gC0.battlefield.filter (·.name == bear.name))[0]!.id
-    let gC1 := gC0.beginStep .beginningOfCombat
-    let gC1 := mustApply (mustApply gC1 me .pass) opp .pass
-    let gC1 := mustApply gC1 me (.declareAttackers #[cAtk] none #[] #[])
-    let gC2 := gC1.createEffect (.layered (.objects #[cAtk]) (.control opp) .untilEndOfTurn) (cause := some testCause)
-    -- CR 802.5: 3-player game where defenders `⟨1⟩` and `⟨2⟩` each control a 3/3 blocker blocking 2 attackers;
-    -- combat damage prompts `⟨1⟩` then `⟨2⟩` in APNAP order!
-    let threeCfg15 : StartConfig := {
-      seats := #[
-        { name := "Chandra", deck := testRedDeck },
-        { name := "Nissa", deck := testGreenDeck },
-        { name := "Liliana", deck := testRedDeck }
-      ]
-      format := .constructed
-      seed := 15
-      startingPlayer := some 0
-    }
-    let g3Base :=
-      match Start.start threeCfg15 with
-      | .ok g => keepOpeningHands g 12
-      | .error e => panic! e
-    let bigBlkDef : CardDef := { bear with name := "Phase15 Multi Blocker", power := some (.fixed 3), toughness := some (.fixed 5) }
-    let gM0 :=
-      addPermanent (addPermanent (addPermanent (addPermanent (addPermanent (addPermanent g3Base
-        bear ⟨0⟩ ⟨0⟩) { bear with name := "Atk1B" } ⟨0⟩ ⟨0⟩)
-        { bear with name := "Atk2A" } ⟨0⟩ ⟨0⟩) { bear with name := "Atk2B" } ⟨0⟩ ⟨0⟩)
-        bigBlkDef ⟨1⟩ ⟨1⟩) { bigBlkDef with name := "Phase15 Multi Blocker 2" } ⟨2⟩ ⟨2⟩
-    let a1a := (gM0.battlefield.filter (fun o => o.name == bear.name && o.controller == some ⟨0⟩))[0]!.id
-    let a1b := (gM0.battlefield.filter (·.name == "Atk1B"))[0]!.id
-    let a2a := (gM0.battlefield.filter (·.name == "Atk2A"))[0]!.id
-    let a2b := (gM0.battlefield.filter (·.name == "Atk2B"))[0]!.id
-    let mb1 := (gM0.battlefield.filter (·.name == "Phase15 Multi Blocker"))[0]!.id
-    let mb2 := (gM0.battlefield.filter (·.name == "Phase15 Multi Blocker 2"))[0]!.id
-    let gM1 :=
-      (((gM0.record (GameEvent.attackersDeclared gM0.turnNumber ⟨0⟩
-        #[(gM0.snapshot (gM0.object! a1a), .player ⟨1⟩),
-          (gM0.snapshot (gM0.object! a1b), .player ⟨1⟩),
-          (gM0.snapshot (gM0.object! a2a), .player ⟨2⟩),
-          (gM0.snapshot (gM0.object! a2b), .player ⟨2⟩)]
-        (cause := some (.turnBased .declareAttackers)))).record
-        (GameEvent.blockersDeclared gM0.turnNumber ⟨1⟩
-          #[(gM0.snapshot (gM0.object! mb1), a1a), (gM0.snapshot (gM0.object! mb1), a1b)]
-          (cause := some (.turnBased .declareBlockers)))).record
-        (GameEvent.becameBlocked gM0.turnNumber (gM0.snapshot (gM0.object! a1a)) #[mb1]
-          (cause := some (.turnBased .declareBlockers)))).record
-        (GameEvent.becameBlocked gM0.turnNumber (gM0.snapshot (gM0.object! a1b)) #[mb1]
-          (cause := some (.turnBased .declareBlockers)))
-    let gM1 :=
-      ((gM1.record
-        (GameEvent.blockersDeclared gM1.turnNumber ⟨2⟩
-          #[(gM1.snapshot (gM1.object! mb2), a2a), (gM1.snapshot (gM1.object! mb2), a2b)]
-          (cause := some (.turnBased .declareBlockers)))).record
-        (GameEvent.becameBlocked gM1.turnNumber (gM1.snapshot (gM1.object! a2a)) #[mb2]
-          (cause := some (.turnBased .declareBlockers)))).record
-        (GameEvent.becameBlocked gM1.turnNumber (gM1.snapshot (gM1.object! a2b)) #[mb2]
-          (cause := some (.turnBased .declareBlockers)))
-    let gMStart := gM1.combatDamage
-    let gMAfter1 := mustApply gMStart ⟨1⟩ (.assignCombatDamage #[{ source := mb1, toCreatures := #[(a1a, 2), (a1b, 1)], toPlayer := 0 }])
-    let gMAfter2 := mustApply gMAfter1 ⟨2⟩ (.assignCombatDamage #[{ source := mb2, toCreatures := #[(a2a, 1), (a2b, 2)], toPlayer := 0 }])
-    let ok :=
-      (gU.player opp).life == 20 &&
-      (gB.player opp).life == 20 &&
-      !(gC2.object! cAtk).status.attacking &&
-      gC2.events.any (fun e => match e.change with | .rules (.combat (.removedFromCombat eo)) => eo.id == some cAtk | _ => false) &&
-      gMStart.pending == .assignCombatDamage ⟨1⟩ false &&
-      gMAfter1.pending == .assignCombatDamage ⟨2⟩ false &&
-      gMAfter2.pending == .none &&
-      !(gMAfter2.battlefield.any (·.id == a1a)) &&
-      gMAfter2.battlefield.any (·.id == a1b) &&
-      gMAfter2.battlefield.any (·.id == a2a) &&
-      !(gMAfter2.battlefield.any (·.id == a2b))
-    (gU, gB, gC2, gMAfter2, ok)
-  let combatAlignmentAllOk :=
-    cbt5104Ok && shieldAndBatchTrigOk && trampleCtrlAndApnapBlkOk &&
-    [gCbt5104, gShieldSim, gBatchDmgTrig, gTrUnblk, gTrBlk, gCtrlRem, gMultiBlkDone].all (fun g =>
-      Game.replayEvents g.events == g && allRulesEventsClassified g)
-  mustHold "combatAlignmentAllOk" combatAlignmentAllOk
+  let g3Base :=
+    match Start.start threeCfg15 with
+    | .ok g => keepOpeningHands g 12
+    | .error e => panic! e
+  let bigBlkDef : CardDef := { bear with name := "Phase15 Multi Blocker", power := some (.fixed 3), toughness := some (.fixed 5) }
+  let gM0 :=
+    addPermanent (addPermanent (addPermanent (addPermanent (addPermanent (addPermanent g3Base
+      bear ⟨0⟩ ⟨0⟩) { bear with name := "Atk1B" } ⟨0⟩ ⟨0⟩)
+      { bear with name := "Atk2A" } ⟨0⟩ ⟨0⟩) { bear with name := "Atk2B" } ⟨0⟩ ⟨0⟩)
+      bigBlkDef ⟨1⟩ ⟨1⟩) { bigBlkDef with name := "Phase15 Multi Blocker 2" } ⟨2⟩ ⟨2⟩
+  let a1a := (gM0.battlefield.filter (fun o => o.name == bear.name && o.controller == some ⟨0⟩))[0]!.id
+  let a1b := (gM0.battlefield.filter (·.name == "Atk1B"))[0]!.id
+  let a2a := (gM0.battlefield.filter (·.name == "Atk2A"))[0]!.id
+  let a2b := (gM0.battlefield.filter (·.name == "Atk2B"))[0]!.id
+  let mb1 := (gM0.battlefield.filter (·.name == "Phase15 Multi Blocker"))[0]!.id
+  let mb2 := (gM0.battlefield.filter (·.name == "Phase15 Multi Blocker 2"))[0]!.id
+  let gM1 :=
+    (((gM0.record (GameEvent.attackersDeclared gM0.turnNumber ⟨0⟩
+      #[(gM0.snapshot (gM0.object! a1a), .player ⟨1⟩),
+        (gM0.snapshot (gM0.object! a1b), .player ⟨1⟩),
+        (gM0.snapshot (gM0.object! a2a), .player ⟨2⟩),
+        (gM0.snapshot (gM0.object! a2b), .player ⟨2⟩)]
+      (cause := some (.turnBased .declareAttackers)))).record
+      (GameEvent.blockersDeclared gM0.turnNumber ⟨1⟩
+        #[(gM0.snapshot (gM0.object! mb1), a1a), (gM0.snapshot (gM0.object! mb1), a1b)]
+        (cause := some (.turnBased .declareBlockers)))).record
+      (GameEvent.becameBlocked gM0.turnNumber (gM0.snapshot (gM0.object! a1a)) #[mb1]
+        (cause := some (.turnBased .declareBlockers)))).record
+      (GameEvent.becameBlocked gM0.turnNumber (gM0.snapshot (gM0.object! a1b)) #[mb1]
+        (cause := some (.turnBased .declareBlockers)))
+  let gM1 :=
+    ((gM1.record
+      (GameEvent.blockersDeclared gM1.turnNumber ⟨2⟩
+        #[(gM1.snapshot (gM1.object! mb2), a2a), (gM1.snapshot (gM1.object! mb2), a2b)]
+        (cause := some (.turnBased .declareBlockers)))).record
+      (GameEvent.becameBlocked gM1.turnNumber (gM1.snapshot (gM1.object! a2a)) #[mb2]
+        (cause := some (.turnBased .declareBlockers)))).record
+      (GameEvent.becameBlocked gM1.turnNumber (gM1.snapshot (gM1.object! a2b)) #[mb2]
+        (cause := some (.turnBased .declareBlockers)))
+  let gMStart := gM1.combatDamage
+  let gMAfter1 := mustApply gMStart ⟨1⟩ (.assignCombatDamage #[{ source := mb1, toCreatures := #[(a1a, 2), (a1b, 1)], toPlayer := 0 }])
+  let gMAfter2 := mustApply gMAfter1 ⟨2⟩ (.assignCombatDamage #[{ source := mb2, toCreatures := #[(a2a, 1), (a2b, 2)], toPlayer := 0 }])
+  mustHold "apnapMultiBlockerOk"
+    (gMStart.pending == .assignCombatDamage ⟨1⟩ false &&
+     gMAfter1.pending == .assignCombatDamage ⟨2⟩ false &&
+     gMAfter2.pending == .none &&
+     !(gMAfter2.battlefield.any (·.id == a1a)) &&
+     gMAfter2.battlefield.any (·.id == a1b) &&
+     gMAfter2.battlefield.any (·.id == a2a) &&
+     !(gMAfter2.battlefield.any (·.id == a2b)) &&
+     Game.replayEvents gMAfter2.events == gMAfter2 && allRulesEventsClassified gMAfter2)
 
 #guard
   -- 8. CR 514.2 cleanup expiry (`"until end of turn"` ability grants & phased-out marked damage clearing).

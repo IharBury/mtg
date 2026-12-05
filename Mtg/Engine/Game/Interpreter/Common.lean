@@ -1,6 +1,8 @@
 import Mtg.Engine.Game.CastExtras
 import Mtg.Engine.Game.ModeledTriggers
 import Mtg.Engine.Game.Phasing
+import Mtg.Engine.Game.ResolutionEffects
+import Mtg.Engine.Game.SacrificeDiscard
 
 /-!
 # Interpreter Shared Helpers & `StepOutcome` Summarization

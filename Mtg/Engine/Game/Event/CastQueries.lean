@@ -1,0 +1,410 @@
+import Mtg.Engine.Game.Event.Tasks
+
+/-!
+# Cast, Stack & LKI `GameEvent` Queries (`Game.Event.CastQueries`)
+
+Stack/cast-history queries (`stackSpellIdOf` through `expiredEffects`), compiling
+in parallel with `Event.TurnQueries` and `Event.Constructors`.
+-/
+
+namespace Mtg.Engine
+namespace GameEvent
+
+/-- If `id` is a permanent that entered the battlefield from the stack (or later
+left the battlefield), return the stack `ObjectId` it resolved from (CR 400.7d);
+otherwise `id`. -/
+def stackSpellIdOf (events : Array GameEvent) (id : ObjectId) : ObjectId :=
+  events.foldr (fun e cur =>
+    match e.change with
+    | .rules (.zone (.moved before after .stack .battlefield ..)) =>
+      if after.id == some cur then before.id.getD cur else cur
+    | .rules (.zone (.moved before after .battlefield _ ..)) =>
+      if after.id == some cur then before.id.getD cur else cur
+    | _ => cur) id
+
+/-- Resolve `spell` back through `ZoneEvent.moved` (`.stack → .battlefield`) and
+`StackObjectEvent.copied` to the root spell id on the stack (CR 400.7d / 707.10). -/
+def rootCopiedSpellId (events : Array GameEvent) (spell : ObjectId) : ObjectId :=
+  let sid := stackSpellIdOf events spell
+  events.foldr (fun e cur =>
+    match e.change with
+    | .rules (.stackObject (.copied original copy _)) =>
+      if copy.id == some cur then original else cur
+    | _ => cur) sid
+
+/-- Last known targets of stack object `oid` from `events`, walking backward through
+`CastEvent.targeted` and `StackObjectEvent.copied` ancestry so copied stack spells
+retain their inherited (or retargeted) targets after leaving the stack
+(CR 608.2h / 707.10c). -/
+def lastKnownTargetsOf? (events : Array GameEvent) (oid : ObjectId) : Option (Array Target) :=
+  if oid == noSourceSentinelId then none
+  else Id.run do
+    let mut curId := oid
+    for revIdx in [0:events.size] do
+      let idx := events.size - 1 - revIdx
+      match events[idx]!.change with
+      | .rules (.cast (.targeted tid ts _ _)) =>
+        if tid == curId then return some ts
+      | .rules (.stackObject (.copied original copy _)) =>
+        if copy.id == some curId then
+          curId := original
+      | _ => pure ()
+    return none
+
+/-- Whether `id` (or the spell `id` resolved from, CR 400.7d) is an uncast stack
+copy created directly on `.stack` via `StackObjectEvent.copied` (CR 707.10), as
+opposed to a cast card-copy (`CR 707.12` / Ruling 742). -/
+def isUncastStackCopy (events : Array GameEvent) (id : ObjectId) : Bool :=
+  let sid := stackSpellIdOf events id
+  let createdViaStackCopy :=
+    events.any fun e =>
+      match e.change with
+      | .rules (.stackObject (.copied _ copy _)) =>
+        copy.id == some sid || copy.id == some id
+      | .rules (.zone (.moved _ after _ .stack ..)) =>
+        after.isCopy && (after.id == some sid || after.id == some id)
+      | _ => false
+  let hasCastEvent :=
+    events.any fun e =>
+      match e.change with
+      | .rules (.cast (.spellCast s _ _)) => s.id == some sid || s.id == some id
+      | .rules (.cast (.proposed obj _ _ _)) => obj == sid || obj == id
+      | _ => false
+  createdViaStackCopy && !hasCastEvent
+
+/-- Whether `id` (or the spell it resolved from, CR 400.7d) was cast and is not
+an uncast stack copy (CR 707.10 / 707.12). -/
+def wasCast (events : Array GameEvent) (id : ObjectId) (isCopy : Bool := false) : Bool :=
+  if isCopy || isUncastStackCopy events id then false
+  else
+    let sid := stackSpellIdOf events id
+    events.any fun e =>
+      match e.change with
+      | .rules (.cast (.spellCast s _ _)) => s.id == some sid || s.id == some id
+      | .rules (.cast (.proposed obj _ _ _)) => obj == sid || obj == id
+      | .rules (.zone (.moved before after .stack .battlefield ..)) =>
+        (after.id == some id || after.id == some sid) && !before.isCopy && !after.isCopy
+      | .rules (.zone (.moved _ after _ .stack .cast ..)) =>
+        after.id == some sid || after.id == some id
+      | _ => false
+
+/-- The cast of `spell` (or the spell `spell` resolved from, CR 400.7d) was from a graveyard. -/
+def castFromGraveyard (events : Array GameEvent) (spell : ObjectId) (isCopy : Bool := false) : Bool :=
+  if isCopy || isUncastStackCopy events spell then false
+  else
+    let sid := stackSpellIdOf events spell
+    events.any fun e =>
+      match e.change with
+      | .rules (.cast (.spellCast s _ (.graveyard _))) => s.id == some sid || s.id == some spell
+      | .rules (.cast (.proposed obj _ (.graveyard _) _)) => obj == sid || obj == spell
+      | .rules (.cast (.proposed obj _ _ (.alternative "flashback"))) => obj == sid || obj == spell
+      | .rules (.zone (.moved _ after (.graveyard _) .stack .cast ..)) =>
+        after.id == some sid || after.id == some spell
+      | _ => false
+
+/-- The cast of `spell` (or the spell `spell` resolved from, CR 400.7d) was from a hand. -/
+def castFromHand (events : Array GameEvent) (spell : ObjectId) (isCopy : Bool := false) : Bool :=
+  if isCopy || isUncastStackCopy events spell then false
+  else
+    let sid := stackSpellIdOf events spell
+    events.any fun e =>
+      match e.change with
+      | .rules (.cast (.spellCast s _ (.hand _))) => s.id == some sid || s.id == some spell
+      | .rules (.cast (.proposed obj _ (.hand _) _)) => obj == sid || obj == spell
+      | .rules (.zone (.moved _ after (.hand _) .stack .cast ..)) =>
+        after.id == some sid || after.id == some spell
+      | _ => false
+
+/-- The cast of `spell` was from its controller's own hand (CR 702.88a Rebound). -/
+def castFromControllersHand (events : Array GameEvent) (spell : ObjectId)
+    (isCopy : Bool := false) : Bool :=
+  if isCopy || isUncastStackCopy events spell then false
+  else
+    let sid := stackSpellIdOf events spell
+    events.any fun e =>
+      match e.change with
+      | .rules (.cast (.spellCast s caster (.hand owner))) =>
+        (s.id == some sid || s.id == some spell) && owner == caster
+      | .rules (.cast (.proposed obj caster (.hand owner) _)) =>
+        (obj == sid || obj == spell) && owner == caster
+      | _ => false
+
+/-- The cast of `spell` happened during its controller's main phase (CR 601.2i, e.g. Return to Dust).
+Copies of spells are never cast and return `false`. -/
+def castDuringControllersMainPhase (events : Array GameEvent) (spell : ObjectId)
+    (isCopy : Bool := false) : Bool :=
+  if isCopy || isUncastStackCopy events spell then false
+  else
+    let sid := stackSpellIdOf events spell
+    events.any fun e =>
+      match e.change with
+      | .rules (.cast (.spellCast s _ _)) =>
+        (s.id == some sid || s.id == some spell) && s.castDuringMainPhase
+      | _ => false
+
+/-- `spell` was proposed as a prepared spell copy (`way == .alternative "prepare"`). -/
+def isPreparedSpell (events : Array GameEvent) (spell : ObjectId) : Bool :=
+  let sid := stackSpellIdOf events spell
+  events.any fun e =>
+    match e.change with
+    | .rules (.cast (.proposed obj _ _ (.alternative "prepare"))) => obj == sid || obj == spell
+    | _ => false
+
+/-- `spell` was proposed for its flashback cost (`way == .alternative "flashback"`, CR 702.34a). -/
+def castWithFlashback (events : Array GameEvent) (spell : ObjectId) : Bool :=
+  let sid := stackSpellIdOf events spell
+  events.any fun e =>
+    match e.change with
+    | .rules (.cast (.proposed obj _ _ (.alternative "flashback"))) => obj == sid || obj == spell
+    | _ => false
+
+/-- Pre-cast `ObjectId` that moved onto `.stack` to become `spell` (CR 400.7), or `spell` itself. -/
+def castOriginIdOf (events : Array GameEvent) (spell : ObjectId) : ObjectId :=
+  let sid := stackSpellIdOf events spell
+  events.foldr (fun e cur =>
+    match e.change with
+    | .rules (.zone (.moved before after _ .stack ..)) =>
+      if after.id == some cur then before.id.getD cur else cur
+    | _ => cur) sid
+
+/-- Number of times `spell` (or the spell it resolved/copied from) was kicked (CR 702.33a,c / 707.10). -/
+def timesKicked (events : Array GameEvent) (spell : ObjectId) : Nat :=
+  let sid := stackSpellIdOf events spell
+  let root := rootCopiedSpellId events spell
+  (events.findSomeRev? fun e =>
+    match e.change with
+    | .rules (.cast (.announced obj _ _ costs)) =>
+      if obj == spell || obj == sid || obj == root then
+        let total := costs.foldl (fun acc c =>
+          match c with
+          | .kicker => acc + 1
+          | .multikicker n => acc + n
+          | _ => acc) 0
+        if total > 0 then some total else none
+      else none
+    | _ => none).getD 0
+
+/-- Number of times `spell`'s squad cost was paid (CR 702.157a / 707.10). -/
+def timesSquad (events : Array GameEvent) (spell : ObjectId) : Nat :=
+  let sid := stackSpellIdOf events spell
+  let root := rootCopiedSpellId events spell
+  (events.findSomeRev? fun e =>
+    match e.change with
+    | .rules (.cast (.announced obj _ _ costs)) =>
+      if obj == spell || obj == sid || obj == root then
+        let total := costs.foldl (fun acc c =>
+          match c with
+          | .squad n => acc + n
+          | _ => acc) 0
+        if total > 0 then some total else none
+      else none
+    | _ => none).getD 0
+
+/-- Number of times `spell`'s replicate cost was paid (CR 702.56a / 707.10). -/
+def timesReplicate (events : Array GameEvent) (spell : ObjectId) : Nat :=
+  let sid := stackSpellIdOf events spell
+  let root := rootCopiedSpellId events spell
+  (events.findSomeRev? fun e =>
+    match e.change with
+    | .rules (.cast (.announced obj _ _ costs)) =>
+      if obj == spell || obj == sid || obj == root then
+        let total := costs.foldl (fun acc c =>
+          match c with
+          | .replicate n => acc + n
+          | _ => acc) 0
+        if total > 0 then some total else none
+      else none
+    | _ => none).getD 0
+
+/-- `spell` was kicked (or copied from a kicked spell, CR 702.33 / 707.10 / 400.7d). -/
+def wasKicked (events : Array GameEvent) (spell : ObjectId) : Bool :=
+  timesKicked events spell > 0
+
+/-- Recipient promised a gift as `spell` was cast (or copied, CR 707.10 / 400.7d). -/
+def giftPromisedTo? (events : Array GameEvent) (spell : ObjectId) : Option PlayerId :=
+  let sid := stackSpellIdOf events spell
+  let root := rootCopiedSpellId events spell
+  events.findSomeRev? fun e =>
+    match e.change with
+    | .rules (.cast (.announced obj _ _ costs)) =>
+      if obj == spell || obj == sid || obj == root then
+        costs.findSome? (fun | .gift p => some p | _ => none)
+      else none
+    | _ => none
+
+/-- A gift was promised as `spell` was cast (or copied, CR 707.10). -/
+def giftPromised (events : Array GameEvent) (spell : ObjectId) : Bool :=
+  (giftPromisedTo? events spell).isSome
+
+/-- `spell` was cast using teamwork (or copied from a teamwork spell, CR 707.10). -/
+def teamwork (events : Array GameEvent) (spell : ObjectId) : Bool :=
+  let sid := stackSpellIdOf events spell
+  let root := rootCopiedSpellId events spell
+  events.any fun e =>
+    match e.change with
+    | .rules (.cast (.announced obj _ _ costs)) =>
+      (obj == spell || obj == sid || obj == root) &&
+        costs.any (fun | .teamwork _ => true | _ => false)
+    | _ => false
+
+/-- Sneak attack target recorded when `spell` was cast (or copied, CR 707.10).
+Returns `some atkTarget?` when sneak was paid, or `none` when sneak was not paid. -/
+def sneakAttackTarget? (events : Array GameEvent) (spell : ObjectId) : Option (Option AttackTarget) :=
+  let sid := stackSpellIdOf events spell
+  let root := rootCopiedSpellId events spell
+  events.findSomeRev? fun e =>
+    match e.change with
+    | .rules (.cast (.announced obj _ _ costs)) =>
+      if obj == spell || obj == sid || obj == root then
+        costs.findSome? (fun | .sneak _ atk => some atk | _ => none)
+      else none
+    | _ => none
+
+/-- `spell` was cast for its beam me up cost (or copied from a beam-me-up spell, CR 702.196a / 707.10). -/
+def beamMeUpPaid (events : Array GameEvent) (spell : ObjectId) : Bool :=
+  let sid := stackSpellIdOf events spell
+  let root := rootCopiedSpellId events spell
+  events.any fun e =>
+    match e.change with
+    | .rules (.cast (.announced obj _ _ costs)) =>
+      (obj == spell || obj == sid || obj == root) &&
+        costs.any (fun | .beamMeUp _ => true | _ => false)
+    | .rules (.cast (.proposed obj _ _ (.alternative "beam me up"))) =>
+      obj == spell || obj == sid || obj == root
+    | _ => false
+
+/-- Value of X announced for `id` (or the spell `id` resolved/moved/copied from, CR 107.3a / 400.7d / 707.10). -/
+def chosenXOf? (events : Array GameEvent) (id : ObjectId) : Option Nat :=
+  let moveOrigin :=
+    events.foldr (fun e cur =>
+      match e.change with
+      | .rules (.zone (.moved before after .stack _ ..)) =>
+        if after.id == some cur then before.id.getD cur else cur
+      | _ => cur) id
+  let root := rootCopiedSpellId events moveOrigin
+  events.findSomeRev? fun e =>
+    match e.change with
+    | .rules (.cast (.announced obj _ (some x) _)) =>
+      if obj == id || obj == moveOrigin || obj == root then some x else none
+    | .rules (.zone (.moved before after .stack _ ..)) =>
+      if after.id == some id || before.id == some moveOrigin || before.id == some root then
+        before.chosenX.orElse (fun _ => after.chosenX)
+      else none
+    | .rules (.stackObject (.copied orig copy _)) =>
+      if copy.id == some id || orig == moveOrigin || orig == root then copy.chosenX else none
+    | _ => none
+
+/-- Cards exiled from a graveyard to pay the boast activation cost of `abilityId` (MSH 227). -/
+def boastExiledOf (events : Array GameEvent) (abilityId : ObjectId) : Array ObjectId :=
+  events.foldl (fun acc e =>
+    match e.change, e.cause? with
+    | .rules (.zone (.moved _ after _ .exile ..)), some (.costPayment .exile _ (some aid)) =>
+      if aid == abilityId then
+        match after.id with
+        | some id => acc.push id
+        | none => acc
+      else acc
+    | _, _ => acc) #[]
+
+/-- Last-known `before` snapshot for `id` from `ZoneEvent.moved`,
+`ZoneEvent.ceasedToExist`, or `PermanentEvent.phasedOut` (CR 113.7a / 608.2h /
+702.26b). Stops at `PermanentEvent.phasedIn` (so stale pre-phase-out LKI is
+never returned after phasing back in), prefers a prior `!before.phasedOut`
+`PermanentEvent.phasedOut` snapshot over a phased-out `.moved`/`.ceasedToExist`
+`before` snapshot, and matches `before.id == some id` only so post-departure
+moves under a new `ObjectId` never overwrite an earlier life's departure
+snapshot (CR 400.7). -/
+def lastKnownBefore? (events : Array GameEvent) (id : ObjectId) : Option EventObject := Id.run do
+  let mut phasedOutFallback? : Option EventObject := none
+  let mut i := events.size
+  while i > 0 do
+    i := i - 1
+    match events[i]!.change with
+    | .rules (.permanent (.phasedIn eo _)) =>
+      if eo.id == some id then
+        return phasedOutFallback?
+    | .rules (.zone (.moved before _ ..)) =>
+      if before.id == some id then
+        if before.zone == .battlefield && before.phasedOut then
+          phasedOutFallback? := phasedOutFallback?.orElse (fun _ => some before)
+        else
+          return some before
+    | .rules (.zone (.ceasedToExist before)) =>
+      if before.id == some id then
+        if before.zone == .battlefield && before.phasedOut then
+          phasedOutFallback? := phasedOutFallback?.orElse (fun _ => some before)
+        else
+          return some before
+    | .rules (.permanent (.phasedOut before _)) =>
+      if before.id == some id then
+        if !before.phasedOut then
+          return some before
+        else
+          phasedOutFallback? := phasedOutFallback?.orElse (fun _ => some before)
+    | _ => pure ()
+  return phasedOutFallback?
+
+/-- `id` entered from a spell cast for its impending cost (or a copy of one on
+the stack, CR 702.176 / 707.10, ruling 970). -/
+def castForImpending (events : Array GameEvent) (id : ObjectId) : Bool :=
+  let announcedImpending (spellId : ObjectId) : Bool :=
+    let rootId := rootCopiedSpellId events spellId
+    events.any fun e =>
+      match e.change with
+      | .rules (.cast (.announced oid _ _ costs)) =>
+        (oid == spellId || oid == rootId) && costs.any (fun | .impending _ => true | _ => false)
+      | _ => false
+  events.any fun e =>
+    match e.change with
+    | .rules (.continuousEffect (.created _ eff)) => eff == .notACreature id
+    | .rules (.zone (.moved before after .stack .battlefield ..)) =>
+      after.id == some id && before.id.any announcedImpending
+    | _ => false
+
+/-- All rules events caused by a one-shot effect in `events`, paired with their
+`EffectId`s, in chronological order (CR 610). -/
+def oneShotEffectsWithId (events : Array GameEvent) : Array (EffectId × RulesEvent) :=
+  events.foldl (fun acc e =>
+    match e.cause?.bind EventCause.oneShotEffectId?, e.change with
+    | some id, .rules r =>
+      match r with
+      | .continuousEffect .. | .delayedTrigger .. => acc
+      | _ => acc.push (id, r)
+    | _, _ => acc) #[]
+
+/-- All continuous effects created in `events` with their `EffectId`s, in chronological order (CR 611). -/
+def createdEffectsWithId (events : Array GameEvent) : Array (EffectId × ContinuousEffectSpec) :=
+  events.foldl (fun acc e =>
+    match e.change with
+    | .rules (.continuousEffect (.created id eff)) => acc.push (id, eff)
+    | _ => acc) #[]
+
+/-- All continuous effects created in `events`, in chronological order (CR 611). -/
+def createdEffects (events : Array GameEvent) : Array ContinuousEffectSpec :=
+  events.foldl (fun acc e =>
+    match e.change with
+    | .rules (.continuousEffect (.created _ eff)) => acc.push eff
+    | _ => acc) #[]
+
+/-- All continuous effects that expired in `events` with their `EffectId`s, in chronological order (CR 611). -/
+def expiredEffectsWithId (events : Array GameEvent) : Array (EffectId × ContinuousEffectSpec) :=
+  events.foldl (fun acc e =>
+    match e.change with
+    | .rules (.continuousEffect (.expired id spec?)) =>
+      let eff? := spec?.orElse fun _ =>
+        events.findSomeRev? (fun ev =>
+          match ev.change with
+          | .rules (.continuousEffect (.created cid eff)) =>
+            if cid == id then some eff else none
+          | _ => none)
+      match eff? with
+      | some eff => acc.push (id, eff)
+      | none => acc
+    | _ => acc) #[]
+
+/-- All continuous effects that expired in `events`, in chronological order (CR 611). -/
+def expiredEffects (events : Array GameEvent) : Array ContinuousEffectSpec :=
+  (expiredEffectsWithId events).map (·.2)
+
+end GameEvent
+end Mtg.Engine

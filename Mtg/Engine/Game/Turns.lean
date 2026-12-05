@@ -13,29 +13,6 @@ the next turn, `beginStep`, and step advancement.
 namespace Mtg.Engine
 namespace Game
 
-/-- Duration of a continuous effect (CR 611.2). -/
-private def effectDuration : ContinuousEffect → EffectDuration
-  | .layered _ _ d | .playerRule _ _ d | .gameRule _ d
-  | .replacement _ d | .prevention _ d | .permission _ _ d => d
-
-/-- Expire every active continuous effect whose duration satisfies `pred`,
-routing `.copy`, `.commandEmblem`, `.control`, and remaining effects through
-`expireEffectSet` (CR 611.2a). -/
-def expireEffectsByDuration (g : Game) (pred : EffectId → EffectDuration → Bool)
-    (cause : Option EventCause) : Game :=
-  g.expireEffectSet
-    (fun _ eid e =>
-      pred eid (effectDuration e) &&
-        match e with
-        | .permission _ (.playFromExile _ perm) _ => !perm.fromAdventure && !perm.whileExiled
-        | _ => true)
-    { cause := cause
-      includePhasedOut := true
-      openBatch := true
-      reconcileControl := true
-      flushLinkedExile := true
-      controlLogStyle := .revertsTo }
-
 /-- Expire effects lasting until the end of `st` (CR 500.5). -/
 def expireAtStepEnd (g : Game) (st : Step) : Game :=
   g.expireEffectsByDuration (fun _ d => d == .untilEndOfStepOrPhase (.step st))
@@ -74,7 +51,7 @@ def recordPhaseEnded (g : Game) (ph : Phase) : Game :=
 
 /-- Record `TurnEvent.phaseBegan ph` and expire effects lasting until `ph` begins (CR 500.4). -/
 def recordPhaseBegan (g : Game) (ph : Phase) : Game :=
-  let hasExpiry := g.activeEffects.any (fun (_, e) => effectDuration e == .untilStepOrPhase (.phase ph))
+  let hasExpiry := g.activeEffects.any (fun (_, e) => e.duration == .untilStepOrPhase (.phase ph))
   let body (g : Game) : Game :=
     (g.record (GameEvent.phaseBegan g.turnNumber ph
       (cause := some (.gameRule .stepAdvance)))).expireAtPhaseBegin ph
@@ -82,7 +59,7 @@ def recordPhaseBegan (g : Game) (ph : Phase) : Game :=
 
 /-- Record `TurnEvent.stepBegan st` and expire effects lasting until `st` begins (CR 500.4). -/
 def recordStepBegan (g : Game) (st : Step) : Game :=
-  let hasExpiry := g.activeEffects.any (fun (_, e) => effectDuration e == .untilStepOrPhase (.step st))
+  let hasExpiry := g.activeEffects.any (fun (_, e) => e.duration == .untilStepOrPhase (.step st))
   let body (g : Game) : Game :=
     (g.record (GameEvent.stepped g.turnNumber st g.activePlayer)).expireAtStepBegin st
   if hasExpiry then g.withBatch none body else body g
@@ -192,7 +169,7 @@ def clearEOT (g : Game) : Game :=
               (q == pre.activePlayer || pre.areTeammates q pre.activePlayer) &&
                 pre.isSharedTurnFinalSeat && pre.hasTurnBegunSince eid q
             | _ => false
-        g := g.expireEffectSet (fun _ eid e => endsAtEot eid (effectDuration e)) {
+        g := g.expireEffectSet (fun _ eid e => endsAtEot eid (e.duration)) {
           cause := cause
           preState? := some pre
           includePhasedOut := true
@@ -216,7 +193,7 @@ def clearEOT (g : Game) : Game :=
           | .layered _ (.copy ..) _ | .layered _ (.control _) _
           | .permission _ (.playFromExile ..) _ => acc
           | _ =>
-            match effectDuration e with
+            match e.duration with
             | .untilEndOfNextTurnOf q =>
               if (q == acc.activePlayer || acc.areTeammates q acc.activePlayer) &&
                   acc.isSharedTurnFinalSeat && acc.hasTurnBegunSince eid q then
@@ -313,7 +290,7 @@ def expireUntilTurnCommandEffects (g : Game) (p : PlayerId) (includeTeammates : 
     | .permission _ (.playFromExile _ perm) (.untilNextTurnOf q) =>
       !perm.fromAdventure && !perm.whileExiled && matchesTurnOf q
     | e =>
-      match effectDuration e with
+      match e.duration with
       | .untilNextTurnOf q => matchesTurnOf q
       | _ => false
   let g := g.expireEffectSet pred {
@@ -374,7 +351,7 @@ def expireUntilNextTurnEffects (g : Game) (p : PlayerId) : Game :=
             !perm.fromAdventure && !perm.whileExiled && matchesDeparted q
           | .permission _ (.playFromExile ..) _ => false
           | e =>
-            match effectDuration e with
+            match e.duration with
             | .untilNextTurnOf q | .untilEndOfNextTurnOf q => matchesDeparted q
             | _ => false
         let expireSelfProtAndLife (g0 : Game) (_ : Game) (_ : Array ObjectId) : Game :=
@@ -449,8 +426,7 @@ private def isPhaseStartStep : Step → Bool
 when competing `.stunCounterUntap` replacement effects tie (CR 122.1d / 616.1) or
 when removing a stun counter opens a CR 800.4c pause. -/
 def untapStepPermanents (g : Game) (ids : Array ObjectId) : Game :=
-  if ids.isEmpty then g
-  else if g.sbaPaused then
+  if g.sbaPaused then
     g.chainWork (.untapStepPermanents ids)
   else
   let ap := g.activePlayer
@@ -499,8 +475,13 @@ def untapStepPermanents (g : Game) (ids : Array ObjectId) : Game :=
               let ctrlName := (g.player ((g.controllerOf o).getD ap)).name
               g := g.logMsg s!"{ctrlName} untaps {g.name o}"
               if untap.watches .wouldUntap then
+                let preUntap := g
                 g := g.record untap
-                g := g.expireWhileTappedEffects o.id (cause := some baseCause)
+                g := g.expireWhileTappedEffects o.id (cause := some baseCause) (preState? := some preUntap)
+                if g.sbaPaused then
+                  let rest := ids.extract idx ids.size
+                  g := g.chainWork (.untapStepPermanents rest)
+                  return g
     -- CR 701.43a: exert's skip-next-untap effect for `ap` expires at the end of `ap`'s untap step
     -- (even for creatures that were already untapped or changed controllers).
     for o in g.battlefield do
@@ -690,7 +671,7 @@ def beginTurnStartExpiryPrefix (g : Game) : Game :=
           | .permission _ (.playFromExile _ perm) (.untilNextTurnOf q) =>
             !perm.fromAdventure && !perm.whileExiled && matchesTurn q
           | e =>
-            match effectDuration e with
+            match e.duration with
             | .untilNextTurnOf q => matchesTurn q
             | _ => false
         let g := g.expireEffectSet pred {
@@ -976,14 +957,7 @@ def stepTurnMachineWith (g : Game) (drain : TrampolineDrain) (st : TurnMachineSt
         (g.battlefield.filter (fun o => g.untapsDuringOtherUntapStep o ap && !ownIds.contains o.id)).map (·.id)
       let ids := ownIds ++ otherIds
       let g := g.withBatch (some (.turnBased .untapAll)) fun g =>
-        if ids.isEmpty then
-          let baseCause := EventCause.turnBased .untapAll
-          g.battlefield.foldl (fun acc o =>
-            if o.status.exertedUntilNextUntapOf.contains ap then
-              acc.record (GameEvent.exertCleared acc.turnNumber (acc.snapshot o) ap (cause := baseCause))
-            else acc) g
-        else
-          g.untapStepPermanents ids
+        g.untapStepPermanents ids
       if g.over then g
       else g.chainTask (.driver (.turnStep .recordUntapStepEnded))
     | .recordUntapStepEnded =>

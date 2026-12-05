@@ -1,4 +1,5 @@
 import Mtg.Engine.Game.Concede
+import Mtg.Engine.Game.ManaAbilities
 
 /-!
 # Atomic WorkStep & PostStep Dispatch
@@ -292,10 +293,12 @@ partial def stepPostStepWith (g : Game) (drain : TrampolineDrain) (step : PostSt
     else g
   | .runAfterRandom after =>
     g.runInGameAfterRandomWith drain after (guardDeparted := true)
-  | .finishEndCombatPhase rem actor cause sbaDone =>
-    g.endCombatPhaseContinue rem actor cause sbaDone
+  | .finishEndCombatPhase rem actor cause stage =>
+    g.endCombatPhaseContinue rem actor cause stage
   | .turnPermanentsFaceUp actor remainingIds cause =>
     g.turnPermanentsFaceUp actor remainingIds cause
+  | .transformPermanents actor remainingIds cause =>
+    g.transformPermanents actor remainingIds cause
   | .grantAdventureExilePermission controller cardId cause =>
     match g.followMovedToZone? cardId (· == .exile) with
     | some o =>

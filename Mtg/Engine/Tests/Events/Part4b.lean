@@ -1,4 +1,3 @@
-import Mtg.Engine.Catalog.Hobbit
 import Mtg.Engine.Catalog.HobbitEternal
 import Mtg.Engine.Tests.Builders
 import Mtg.Engine.Tests.Events.Common

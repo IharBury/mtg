@@ -1770,4 +1770,264 @@ end Part28dG7
 
 end AcyclicRefactorRegressions
 
+/-! ### Phase 28 Regressions: pause-safe multi-object `.transform`, 4-stage CR 725.2b–d
+`endCombatPhaseContinue`, simultaneous `.whileTapped` expiry, and pause-safe
+`untapStepPermanents` + `exertCleared` -/
+section Phase28Regressions
+
+namespace Part28dG8
+
+private def p0 : PlayerId := ⟨0⟩
+private def p1 : PlayerId := ⟨1⟩
+private def p2 : PlayerId := ⟨2⟩
+private def g0 := emptyHand miniAfterDraw p0
+private def g3Base := emptyHand (emptyHand (emptyHand miniThreePlayer p0) p1) p2
+private def bearA : CardDef := creature "P28 Bear A" (ManaCost.ofGeneric 2) #[.bear] 2 2
+private def bearB : CardDef := creature "P28 Bear B" (ManaCost.ofGeneric 2) #[.bear] 2 2
+private def wolfBack : CardDef := creature "P28 Wolf Back" (ManaCost.ofGeneric 0) #[.wolf] 3 3
+private def dfcA : CardDef := { bearA with name := "P28 DFC A", otherFace := some wolfBack }
+private def dfcB : CardDef := { bearB with name := "P28 DFC B", otherFace := some wolfBack }
+private def copyBear1 : CardDef := creature "P28 Copy Alpha" (ManaCost.ofGeneric 2) #[.bear] 4 4
+private def copyBear2 : CardDef := creature "P28 Copy Beta" (ManaCost.ofGeneric 2) #[.bear] 5 5
+private def leyDef : CardDef := { name := "P28 Repl", types := #[.enchantment] }
+private def hostDef : CardDef := creature "P28 Host" (ManaCost.ofGeneric 2) #[.bear] 2 2
+
+/-- Add two competing `.entersWithExtraCounters` replacements on `p0`'s battlefield
+plus an exiled creature card, returning `(g, ridA, ridB, exiledRetId)`. -/
+private def setupCompetingEtbRepls (g : Game) : Game × ReplacementId × ReplacementId × ObjectId :=
+  let g1 := addPermanent (addPermanent g leyDef p0 p0) leyDef p0 p0
+  let leys := (g1.permanentsOf p0).filter (·.name == leyDef.name)
+  let leyAId := leys[0]!.id
+  let leyBId := leys[1]!.id
+  let g2 := insertObject g1 bearA p0 .exile
+  let exiledRetId := (g2.zoneObjects .exile).back!.id
+  let ridA : ReplacementId := { kind := .entersWithExtraCounters, object := some leyAId, counterKind := some .plusOnePlusOne }
+  let ridB : ReplacementId := { kind := .entersWithExtraCounters, object := some leyBId, counterKind := some .plusOnePlusOne }
+  let g3 :=
+    (g2.createEffect
+      (.replacement {
+        id := ridA, source := some leyAId, controller := some p0, affectedPlayer := p0,
+        kind := .entersWithExtraCounters none .plusOnePlusOne 1 }) (cause := some testCause)).createEffect
+      (.replacement {
+        id := ridB, source := some leyBId, controller := some p0, affectedPlayer := p0,
+        kind := .entersWithExtraCounters none .plusOnePlusOne 2 }) (cause := some testCause)
+  (g3, ridA, ridB, exiledRetId)
+
+/-- Set up a 3-player board where `p2` has left the game, leaving behind a permanent
+`hostId` owned by `p1` (default controller `p2`) that is controlled by `p0` via a
+continuous `.control p0` effect of duration `dur` and carries `linkedExile := #[exiledRetId]`
+plus two competing `.entersWithExtraCounters` replacements so expiring `dur` exiles
+`hostId` under CR 800.4c and opens `Pending.chooseReplacement`. -/
+private def setupDepartedControlLinkedExile (gBase : Game) (dur : EffectDuration) :
+    Game × ObjectId × ReplacementId × ReplacementId × ObjectId :=
+  let (g1, ridA, ridB, exiledRetId) := setupCompetingEtbRepls gBase
+  let g2 := addPermanent g1 hostDef p1 p2
+  let hostId := (g2.permanentsOf p2).find? (·.name == hostDef.name) |>.get!.id
+  let g3 := (g2.changeObject hostId (.linkedExile #[exiledRetId])).createEffect
+    (.layered (.objects #[hostId]) (.control p0) dur) (cause := some testCause)
+  let g4 := g3.playerLeavesGame p2
+  (g4, hostId, ridA, ridB, exiledRetId)
+
+#guard
+  -- 1. Pause-safe multi-object `.transform`: pauses after transforming the first permanent
+  --    when `Pending.chooseReplacement` opens, keeping the second permanent untransformed
+  --    and later `.seq` instructions suspended until the replacement resolves.
+  let g1 := addPermanent (addPermanent g0 dfcA p0 p0) dfcB p0 p0
+  let dfcAId := (g1.permanentsOf p0).find? (·.name == dfcA.name) |>.get!.id
+  let dfcBId := (g1.permanentsOf p0).find? (·.name == dfcB.name) |>.get!.id
+  let (g2, ridA, _, exiledRetId) := setupCompetingEtbRepls g1
+  let gReady := g2.change (.queueLinkedExile #[exiledRetId])
+  let lifeBefore := (gReady.player p0).life
+  let instr : Instruction := .seq #[
+    .permanent (.transform (.inZones .battlefield (.controlledBy .you))),
+    .life (.gain .you (.const 3))
+  ]
+  let gPaused := (gReady.runInstruction { controller := p0 } instr).runUntilIdleOrPrompt 0
+  let gDone := mustApply gPaused p0 (.chooseReplacement ridA)
+  let ok :=
+    (match gPaused.pending with | .chooseReplacement q cs => q == p0 && cs.size == 2 | _ => false) &&
+    (gPaused.object! dfcAId).status.transformed &&
+    !(gPaused.object! dfcBId).status.transformed &&
+    (gPaused.player p0).life == lifeBefore &&
+    gDone.pending == .none &&
+    (gDone.object! dfcAId).status.transformed &&
+    (gDone.object! dfcBId).status.transformed &&
+    (gDone.followMovedToZone? exiledRetId (· == .battlefield)).isSome &&
+    (gDone.player p0).life == lifeBefore + 3
+  mustHold "p28_multiTransformPause" ok &&
+  mustHold "p28_multiTransformPause.replay" (replayOk #[gPaused, gDone])
+
+#guard
+  -- 2. CR 725.2b pause-safe stack `ceaseToExist`: pausing during `ceaseToExist` of a
+  --    non-card stack object suspends exiling the remaining stack card and `.sbaFixpoint`
+  --    until the replacement resolves.
+  let g1 := (g3Base.beginStep .declareAttackers).change (.pending .none)
+  let (g2, spellObj) := g1.allocObject bearA p0 .stack (some p0)
+  let g3 := g2.change (.pushStack { objectId := spellObj.id, controller := p0, targets := #[] })
+  let (g4, copyObj) := g3.allocObject bearB p0 .stack (some p0) (abilityEffect := some { body := .noop })
+  let g5 := g4.change (.pushStack { objectId := copyObj.id, controller := p0, targets := #[] })
+  let (g6, _, ridA, _, exiledRetId) := setupDepartedControlLinkedExile g5 (.whileInZone copyObj.id .stack)
+  let lifeBefore := (g6.player p0).life
+  let instr : Instruction := .seq #[
+    .turn (.endPhase .combat),
+    .life (.gain .you (.const 2))
+  ]
+  let gPaused := (g6.runInstruction { controller := p0 } instr).runUntilIdleOrPrompt 0
+  let gDone := mustApply gPaused p0 (.chooseReplacement ridA)
+  let ok :=
+    g6.pending == .none &&
+    (match gPaused.pending with | .chooseReplacement q cs => q == p0 && cs.size == 2 | _ => false) &&
+    (gPaused.findObject? copyObj.id).isNone &&
+    (gPaused.findObject? spellObj.id).any (·.zone == .stack) &&
+    gPaused.step == .declareAttackers &&
+    (gPaused.player p0).life == lifeBefore &&
+    gDone.pending == .none &&
+    (gDone.followMovedToZone? spellObj.id (· == .exile)).isSome &&
+    (gDone.followMovedToZone? exiledRetId (· == .battlefield)).isSome &&
+    gDone.step == .postcombatMain &&
+    (gDone.player p0).life == lifeBefore + 2
+  mustHold "p28_cr725_ceaseToExistPause" ok &&
+  mustHold "p28_cr725_ceaseToExistPause.replay" (replayOk #[gPaused, gDone])
+
+#guard
+  -- 3. CR 725.2d simultaneous combat-end expiry: `.untilEndOfCombat`,
+  --    `.untilEndOfStepOrPhase (.phase .combat)`, and `.untilEndOfStepOrPhase (.step g.step)`
+  --    all expire simultaneously (collapsing stacked copy logs and including phased-out
+  --    permanents), preserving adventure/whileExiled play-from-exile permissions, and pausing
+  --    before `emptyManaPools` / phase-step transition when expiry opens `g.sbaPaused`.
+  let g1 := ((g3Base.beginStep .declareAttackers).change (.pending .none)).addMana p0 .colorless 2
+  let g2 := addPermanent (addPermanent g1 bearA p0 p0) bearB p0 p0
+  let copyTargetId := (g2.permanentsOf p0).find? (·.name == bearA.name) |>.get!.id
+  let phasedId := (g2.permanentsOf p0).find? (·.name == bearB.name) |>.get!.id
+  let g3 := g2.phaseOut (g2.object! phasedId) (cause := some testCause)
+  let (g4, exNorm) := g3.allocObject bearA p0 .exile
+  let (g5, exAdv) := g4.allocObject bearA p0 .exile
+  let (g6, exWhile) := g5.allocObject bearA p0 .exile
+  let (g7, _, ridA, _, exiledRetId) := setupDepartedControlLinkedExile g6 .untilEndOfCombat
+  let gReady :=
+    ((((((g7.createEffect (.layered (.objects #[copyTargetId]) (.copy copyBear1) .untilEndOfCombat) (cause := some testCause))
+      |>.createEffect (.layered (.objects #[copyTargetId]) (.copy copyBear2) (.untilEndOfStepOrPhase (.phase .combat))) (cause := some testCause))
+      |>.createEffect (.layered (.objects #[phasedId]) (.ptModify 3 0) (.untilEndOfStepOrPhase (.step .declareAttackers))) (cause := some testCause))
+      |>.createEffect (.permission (some p0) (.playFromExile exNorm.id { player := p0 }) .untilEndOfCombat) (cause := some testCause))
+      |>.createEffect (.permission (some p0) (.playFromExile exAdv.id { player := p0, fromAdventure := true }) .untilEndOfCombat) (cause := some testCause))
+      |>.createEffect (.permission (some p0) (.playFromExile exWhile.id { player := p0, whileExiled := true }) .untilEndOfCombat) (cause := some testCause))
+  let logBefore := gReady.log.size
+  let gPaused := (gReady.runInstruction { controller := p0 } (.turn (.endPhase .combat))).runUntilIdleOrPrompt 0
+  let gDone := mustApply gPaused p0 (.chooseReplacement ridA)
+  let copyEndLogs := (gDone.log.extract logBefore gDone.log.size).filter (fun s => s.contains "is no longer a copy")
+  let ok :=
+    gReady.pending == .none &&
+    (match gPaused.pending with | .chooseReplacement q cs => q == p0 && cs.size == 2 | _ => false) &&
+    !(gPaused.player p0).manaPool.units.isEmpty &&
+    gPaused.step == .declareAttackers &&
+    !gPaused.hasActiveCopy (gPaused.object! copyTargetId) &&
+    !gPaused.activeEffects.any (fun (_, e) => e.duration == .untilEndOfStepOrPhase (.step .declareAttackers)) &&
+    (gPaused.playPermissionOf? (gPaused.object! exNorm.id)).isNone &&
+    (gPaused.playPermissionOf? (gPaused.object! exAdv.id)).isSome &&
+    (gPaused.playPermissionOf? (gPaused.object! exWhile.id)).isSome &&
+    gDone.pending == .none &&
+    (gDone.player p0).manaPool.units.isEmpty &&
+    gDone.step == .postcombatMain &&
+    copyEndLogs.size == 1 &&
+    (gDone.followMovedToZone? exiledRetId (· == .battlefield)).isSome &&
+    (gDone.playPermissionOf? (gDone.object! exAdv.id)).isSome &&
+    (gDone.playPermissionOf? (gDone.object! exWhile.id)).isSome
+  mustHold "p28_cr725_simultaneousCombatExpiry" ok &&
+  mustHold "p28_cr725_simultaneousCombatExpiry.replay" (replayOk #[gPaused, gDone])
+
+#guard
+  -- 4. CR 725.2d phase-begin expiry yielding before `stepped` (preserving `nextStep`
+  --    across `phaseBegan` decrementing `additionalCombatPhases`) and step-begin expiry
+  --    on `nextStep`.
+  let g1a := (g3Base.beginStep .declareAttackers).change (.pending .none)
+  let g1 := g1a.record (GameEvent.extraPhaseAdded g1a.turnNumber .combat .current (cause := testCause))
+  let g2 := addPermanent g1 bearA p0 p0
+  let buffId := (g2.permanentsOf p0).find? (·.name == bearA.name) |>.get!.id
+  let (g3, _, ridA, _, exiledRetId) := setupDepartedControlLinkedExile g2 (.untilStepOrPhase (.phase .combat))
+  let gReady := g3.createEffect
+    (.layered (.objects #[buffId]) (.ptModify 4 0) (.untilStepOrPhase (.step .beginningOfCombat)))
+    (cause := some testCause)
+  let gPaused := (gReady.runInstruction { controller := p0 } (.turn (.endPhase .combat))).runUntilIdleOrPrompt 0
+  let gDone := mustApply gPaused p0 (.chooseReplacement ridA)
+  let ok :=
+    gReady.pending == .none &&
+    (match gPaused.pending with | .chooseReplacement q cs => q == p0 && cs.size == 2 | _ => false) &&
+    gPaused.additionalCombatPhases == 0 &&
+    gPaused.step == .declareAttackers &&
+    !gPaused.activeEffects.any (fun (_, e) => e.duration == .untilStepOrPhase (.phase .combat)) &&
+    gPaused.activeEffects.any (fun (_, e) => e.duration == .untilStepOrPhase (.step .beginningOfCombat)) &&
+    gDone.pending == .none &&
+    gDone.step == .beginningOfCombat &&
+    !gDone.activeEffects.any (fun (_, e) => e.duration == .untilStepOrPhase (.step .beginningOfCombat)) &&
+    (gDone.followMovedToZone? exiledRetId (· == .battlefield)).isSome
+  mustHold "p28_cr725_phaseAndStepBeginExpiry" ok &&
+  mustHold "p28_cr725_phaseAndStepBeginExpiry.replay" (replayOk #[gPaused, gDone])
+
+#guard
+  -- 5. Simultaneous `.whileTapped` expiry & pause-safe `untapStepPermanents` + `exertCleared`:
+  --    (a) stacked `.whileTapped` copies collapse to one log and mid-list pause suspends
+  --        remaining untaps and `exertCleared`;
+  --    (b) last-permanent untap-expiry pause still runs `exertCleared` on resume (`ids = #[]`);
+  --    (c) last-permanent stun-counter post-removal pause still runs `exertCleared` on resume.
+  let mkUntapBoard :=
+    let g1 := addPermanent (addPermanent (addPermanent g3Base bearA p0 p0) bearB p0 p0)
+      (creature "P28 Exerted" (ManaCost.ofGeneric 2) #[.bear] 2 2) p0 p0
+    let srcId := (g1.permanentsOf p0).find? (·.name == bearA.name) |>.get!.id
+    let otherId := (g1.permanentsOf p0).find? (·.name == bearB.name) |>.get!.id
+    let exertId := (g1.permanentsOf p0).find? (·.name == "P28 Exerted") |>.get!.id
+    let g2a := g1.becomeTapped (g1.object! srcId) (cause := some testCause)
+    let g2b := g2a.becomeTapped (g2a.object! otherId) (cause := some testCause)
+    let g2 := g2b.record (GameEvent.exerted g2b.turnNumber (g2b.snapshot (g2b.object! exertId)) p0 (cause := testCause))
+    (g2, srcId, otherId, exertId)
+  -- (a) mid-list untap-expiry pause + simultaneous stacked `.whileTapped` copy collapse:
+  let (gA0, srcA, otherA, exertA) := mkUntapBoard
+  let (gA1, _, ridA, _, exRetA) := setupDepartedControlLinkedExile gA0 (.whileTapped srcA)
+  let gAReady :=
+    (gA1.createEffect (.layered (.objects #[otherA]) (.copy copyBear1) (.whileTapped srcA)) (cause := some testCause))
+      |>.createEffect (.layered (.objects #[otherA]) (.copy copyBear2) (.whileTapped srcA)) (cause := some testCause)
+  let logA0 := gAReady.log.size
+  let gAPaused := (gAReady.untapStepPermanents #[srcA, otherA]).runUntilIdleOrPrompt 0
+  let gADone := mustApply gAPaused p0 (.chooseReplacement ridA)
+  let copyLogsA := (gADone.log.extract logA0 gADone.log.size).filter (fun s => s.contains "is no longer a copy")
+  let okA :=
+    (match gAPaused.pending with | .chooseReplacement q cs => q == p0 && cs.size == 2 | _ => false) &&
+    !(gAPaused.object! srcA).status.tapped &&
+    (gAPaused.object! otherA).status.tapped &&
+    (gAPaused.object! exertA).status.exertedUntilNextUntapOf.contains p0 &&
+    gADone.pending == .none &&
+    !(gADone.object! otherA).status.tapped &&
+    !(gADone.object! exertA).status.exertedUntilNextUntapOf.contains p0 &&
+    copyLogsA.size == 1 &&
+    (gADone.followMovedToZone? exRetA (· == .battlefield)).isSome
+  -- (b) last-permanent untap-expiry pause still clears exert on resume (`rest = #[]`):
+  let (gB0, srcB, _, exertB) := mkUntapBoard
+  let (gB1, _, ridB, _, _) := setupDepartedControlLinkedExile gB0 (.whileTapped srcB)
+  let gBPaused := (gB1.untapStepPermanents #[srcB]).runUntilIdleOrPrompt 0
+  let gBDone := mustApply gBPaused p0 (.chooseReplacement ridB)
+  let okB :=
+    (match gBPaused.pending with | .chooseReplacement q cs => q == p0 && cs.size == 2 | _ => false) &&
+    (gBPaused.object! exertB).status.exertedUntilNextUntapOf.contains p0 &&
+    gBDone.pending == .none &&
+    !(gBDone.object! exertB).status.exertedUntilNextUntapOf.contains p0
+  -- (c) last-permanent stun-counter post-removal pause still clears exert on resume (`rest = #[]`):
+  let (gC0, srcC, _, exertC) := mkUntapBoard
+  let gC1 := gC0.recordPutCounters srcC .stun 1 (byPlayer := some p0) (cause := some testCause)
+  let (gC2, _, ridC, _, _) := setupDepartedControlLinkedExile gC1 (.whileSourceHasCounter srcC .stun)
+  let gCPaused := (gC2.untapStepPermanents #[srcC]).runUntilIdleOrPrompt 0
+  let gCDone := mustApply gCPaused p0 (.chooseReplacement ridC)
+  let okC :=
+    (match gCPaused.pending with | .chooseReplacement q cs => q == p0 && cs.size == 2 | _ => false) &&
+    (gCPaused.object! srcC).status.stun == 0 &&
+    (gCPaused.object! exertC).status.exertedUntilNextUntapOf.contains p0 &&
+    gCDone.pending == .none &&
+    !(gCDone.object! exertC).status.exertedUntilNextUntapOf.contains p0
+  mustHold "p28_whileTappedAndUntapMidPause" okA &&
+  mustHold "p28_untapLastExpiryClearsExert" okB &&
+  mustHold "p28_untapLastStunClearsExert" okC &&
+  mustHold "p28_untap.replay" (replayOk #[gAPaused, gADone, gBPaused, gBDone, gCPaused, gCDone])
+
+end Part28dG8
+
+end Phase28Regressions
+
 end Mtg.Engine.EventTests

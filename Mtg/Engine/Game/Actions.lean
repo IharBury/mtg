@@ -1,4 +1,4 @@
-import Mtg.Engine.Game.Activation
+import Mtg.Engine.Game.CastSpell
 import Mtg.Engine.Game.ResolutionChoices
 
 /-!

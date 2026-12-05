@@ -1,0 +1,869 @@
+import Mtg.Engine.Game.Casting
+import Mtg.Engine.Game.ActivationCosts
+import Mtg.Engine.Game.ProposalReversal
+import Mtg.Engine.Game.Entering
+
+/-!
+# Casting, Activation & Face-Up Completion (`Game.Casting.Completion`, CR 601 / 602 / 702.21 / 708 / 734.1)
+
+Trampoline-draining proposal reversal (`reverseProposedSpell*With`), cost-pick
+and activation extra-cost payment (`payCostPick*With`, `payActivationExtraCostsWith`),
+ward driver (`stepAfterWardWith`, `afterWardResolvedWith`), face-up turning
+(`turnPermanentFaceUp`, `turnPermanentsFaceUp`, `completeTurnFaceUpWith`), and
+spell/ability completion (`becomeCastWith`, `becomeActivatedWith`,
+`completeActivationWith`).
+-/
+
+namespace Mtg.Engine
+namespace Game
+
+/-- Core proposal reversal: unwinds the delimited `.proposalScope` checkpoint,
+reapplies CR 734.1 irreversible library actions, runs deferred `postCastCleanup`,
+and reports `(g, shouldDrainTasks, needsIdlePriority)` (CR 601.2 / 602.2 /
+734.1–734.2). -/
+def reverseProposedSpellCore?With (g : Game) (drain : TrampolineDrain) (resumeContinuation : Bool := false)
+    (extraLog : Option String := none)
+    (alwaysGrantPriority : Bool := false)
+    (skipDepartureReconcile : Bool := false)
+    (suppressPriorityGrant : Bool := false) : Except String (Game × Bool × Bool) := do
+  match g.proposedSpell with
+  | none => return (g, false, false)
+  | some prop =>
+    let g := g.popNestedManaProposalScope
+    let name := (g.player prop.caster).name
+    let ckpt? := g.currentProposalCheckpoint?
+    let baseTriggers := (ckpt?.map (·.state.waitingTriggers.size)).getD 0
+    let baseEventSize := (ckpt?.map (·.eventsSize)).getD g.events.size
+    let allDeparted : Array PlayerId :=
+      match ckpt? with
+      | some ckpt => g.playersDepartedSinceCheckpoint ckpt
+      | none => #[]
+    let doReconcileDep := !skipDepartureReconcile && !allDeparted.isEmpty
+    let ckptPending : Pending := (ckpt?.map (·.state.pending)).getD .none
+    let postScopeDepFrames : Array TaskFrame :=
+      if !doReconcileDep then #[]
+      else
+        match g.currentProposalScope? with
+        | none => #[]
+        | some (scopeEvSz, _, _) => Id.run do
+          let mut scopeIdx := g.tasks.size
+          for i in [0:g.tasks.size] do
+            if g.tasks[i]!.proposalScopeEventsSize? == some scopeEvSz then
+              scopeIdx := i
+          let mut out : Array TaskFrame := #[]
+          for i in [scopeIdx + 1 : g.tasks.size] do
+            let f := g.tasks[i]!
+            match f with
+            | .sbaFixpoint _ | .driver (.concedeTail _) =>
+              out := out.push (f.appendDepartedMany allDeparted)
+            | _ => pure ()
+          return out
+    let reversed :=
+      match prop.kind with
+      | .spell => "the casting is reversed (CR 601.2 / 734.1)"
+      | .activatedAbility => "the activation is reversed (CR 602.2 / 734.1)"
+      | .turnFaceUp => "turning it face up is reversed (CR 116.2b / 702.37e / 734.1)"
+    let wasSuppressed := g.suppressInteractiveReplay
+    let g ← g.reverseToProposalCheckpoint?With drain
+    let quiet := wasSuppressed || g.suppressInteractiveReplay
+    let hasUnreversedActions := g.events.size > baseEventSize
+    let g := g.logMsg s!"{name} cannot pay {prop.cost}; {reversed}"
+    let g :=
+      match extraLog with
+      | some msg => g.logMsg msg
+      | none => g
+    let g := if g.over || quiet then g else g.runPostCastCleanup
+    let g :=
+      if !doReconcileDep || g.over then g
+      else Id.run do
+        let mut g := g
+        if !g.over && g.afterRandom.player?.any (fun r => allDeparted.contains r || !g.stillInGame r) then
+          g := g.change (.afterRandom .none)
+        g := g.appendDepartedManyToTasks allDeparted
+        let restoreCkpt := !g.sbaPaused && ckptPending != .none && g.pending == ckptPending
+        if restoreCkpt then
+          g := g.change (.pending .none)
+          let ckptWasRandom : Bool :=
+            match ckptPending with | .resolveRandom _ => true | _ => false
+          if !quiet && (g.afterRandom == .none || ckptWasRandom) then
+            let rBase := g.tasks.size
+            g := drain (g.pushTask (.work (.restorePending ckptPending none allDeparted))) rBase
+          else
+            g := g.chainWork (.restorePending ckptPending none allDeparted)
+        for f in postScopeDepFrames do
+          g :=
+            if g.sbaPaused then
+              match g.currentBatch with
+              | some (curBid, _) =>
+                match g.indexBelowCloseBatch? curBid with
+                | some _ => g.insertRestoreAfterOpenBatch f
+                | none => g.chainTask f
+              | none => g.chainTask f
+            else g.pushTask f
+        return g
+    if quiet || g.suppressInteractiveReplay then
+      return (g, false, false)
+    let prio := g.priorityInstead prop.caster
+    if g.over then
+      return (if suppressPriorityGrant then g else g.completeActiveResolutions, false, false)
+    if g.pending != .none || g.afterRandom != .none then
+      let g :=
+        if !suppressPriorityGrant && !prop.resolutionCast then g.ensureControlOwner prio else g
+      return (g, false, false)
+    if (resumeContinuation || doReconcileDep) && (!g.continuations.isEmpty || !g.tasks.isEmpty) then
+      let g :=
+        if !suppressPriorityGrant && !prop.resolutionCast then g.ensureControlOwner prio else g
+      return (g, true, false)
+    if g.continuations.isEmpty && g.tasks.isEmpty then
+      let needsIdlePrio :=
+        alwaysGrantPriority || g.waitingTriggers.size > baseTriggers ||
+          hasUnreversedActions || (!g.over && g.triggerNeedingTargets.isSome)
+      if suppressPriorityGrant then
+        return (g, false, needsIdlePrio)
+      else if needsIdlePrio then
+        if !g.over && g.triggerNeedingTargets.isSome then
+          let g := g.ensureControlOwner prio
+          return (if alwaysGrantPriority then g else g.promptTriggerTargetsIfNeeded, false, false)
+        else
+          return (g.receivePriorityWith drain prio, false, false)
+      else
+        let g := if g.priority != prio then g.change (.priority prio) else g
+        return (g, false, false)
+    else
+      return (g, false, false)
+
+/-- Reverse a proposed spell or activated ability to its pre-proposal checkpoint,
+preserving CR 734.1 irreversible library actions, running any deferred post-cast
+cleanup, and draining enclosing tasks on the trampoline when requested
+(CR 601.2 / 602.2 / 734.1–734.2). -/
+def reverseProposedSpell?With (g : Game) (drain : TrampolineDrain) (resumeContinuation : Bool := false)
+    (extraLog : Option String := none)
+    (alwaysGrantPriority : Bool := false)
+    (skipDepartureReconcile : Bool := false)
+    (suppressPriorityGrant : Bool := false) : Except String Game := do
+  let (g, shouldDrain, _) ← g.reverseProposedSpellCore?With drain
+    (resumeContinuation := resumeContinuation) (extraLog := extraLog)
+    (alwaysGrantPriority := alwaysGrantPriority)
+    (skipDepartureReconcile := skipDepartureReconcile)
+    (suppressPriorityGrant := suppressPriorityGrant)
+  if !shouldDrain then
+    return g
+  else
+    let g := if suppressPriorityGrant then g else g.ensureControlOwner g.activePlayer
+    return drain g g.activeStopDepth
+
+/-- Non-monadic wrapper around `reverseProposedSpell?With`. -/
+def reverseProposedSpellWith (g : Game) (drain : TrampolineDrain) (resumeContinuation : Bool := false)
+    (extraLog : Option String := none)
+    (alwaysGrantPriority : Bool := false)
+    (skipDepartureReconcile : Bool := false)
+    (suppressPriorityGrant : Bool := false) : Game :=
+  match g.reverseProposedSpell?With drain (resumeContinuation := resumeContinuation)
+      (extraLog := extraLog) (alwaysGrantPriority := alwaysGrantPriority)
+      (skipDepartureReconcile := skipDepartureReconcile)
+      (suppressPriorityGrant := suppressPriorityGrant) with
+  | .ok g' => g'
+  | .error msg => g.logMsg msg
+
+/-- Pay one or more already-validated `ids` for `pick` on `abilityId` / `sourceId`,
+chaining `.payCostPickItems` if an earlier move or sacrifice pauses on
+`Pending.chooseReplacement` (`pick.count >= 2`), reversing any active non-mana
+proposal on failure, and returning whether every item in `ids` was paid or
+queued across a replacement pause. -/
+def payCostPickItemsCheckedWith (g : Game) (drain : TrampolineDrain) (p : PlayerId)
+    (abilityId sourceId : Option ObjectId) (pick : CostPick) (ids : Array ObjectId)
+    (counterKinds : Array CounterKind := #[]) : Game × Bool :=
+  g.payCostPickItemsCheckedCore p abilityId sourceId pick ids
+    (counterKinds := counterKinds)
+    (onAbort := fun g0 =>
+      if !g0.hasActiveManaProposalScope && g0.proposedSpell.isSome then
+        g0.reverseProposedSpellWith drain (resumeContinuation := true)
+      else g0)
+
+/-- Pay one or more already-validated `ids` for `pick` on `abilityId` / `sourceId`,
+chaining `.payCostPickItems` if an earlier move or sacrifice pauses on
+`Pending.chooseReplacement` (`pick.count >= 2`) and reversing any active
+non-mana proposal if payment fails. -/
+def payCostPickItemsWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (abilityId sourceId : Option ObjectId)
+    (pick : CostPick) (ids : Array ObjectId)
+    (counterKinds : Array CounterKind := #[]) : Game :=
+  (g.payCostPickItemsCheckedWith drain p abilityId sourceId pick ids
+    (counterKinds := counterKinds)).1
+
+/-- Pay `pick` with `ids` for the ability `abilityId` of `sourceId`
+(CR 601.2h). The power of a creature sacrificed for an ability that refers
+to it is recorded on the ability (Tom, Bert, and William). -/
+def payCostPickWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (abilityId sourceId : Option ObjectId) (pick : CostPick)
+    (ids : Array ObjectId)
+    (tapSource : Bool := false)
+    (sacrificeOrExileSource : Bool := false)
+    (discardOrExileHandSource : Bool := false)
+    (counterKinds : Array CounterKind := #[]) : Except String Game :=
+  g.withProposalActionM .costAction fun g =>
+  g.withFreshTaskScopeM fun g => do
+  if let .custom (.removeCounters _ kind? _) := pick then
+    g.validateRemoveCountersPick p sourceId pick kind? ids
+      (tapSource := tapSource)
+      (sacrificeOrExileSource := sacrificeOrExileSource)
+      (discardOrExileHandSource := discardOrExileHandSource)
+      (counterKinds := counterKinds)
+  else
+    if ids.size != pick.count || ids.toList.eraseDups.length != ids.size then
+      throw s!"Choose {pick.count} to {pick.phrase}"
+    for id in ids do
+      let some o := g.findObject? id | throw "no such object"
+      if !g.costPickAllows p sourceId pick o
+          (tapSource := tapSource)
+          (sacrificeOrExileSource := sacrificeOrExileSource)
+          (discardOrExileHandSource := discardOrExileHandSource) then
+        throw s!"{g.name o} can't be used to {pick.phrase}"
+  let sinceIdx := (g.targetProposalCheckpoint?.map (·.eventsSize)).getD g.events.size
+  let abortMissingSource (g0 : Game) : Game :=
+    if !g0.hasActiveManaProposalScope && g0.proposedSpell.isSome then
+      g0.reverseProposedSpellWith drain (resumeContinuation := true)
+    else g0
+  let mut g := g
+  if !sacrificeOrExileSource && pick.isBfSacRemoval then
+    if let some sid := sourceId then
+      if ids.contains sid then
+        if let some src := g.findObject? sid then
+          if src.isOnBattlefield then
+            let effTap :=
+              tapSource ||
+                g.proposedSpell.any (fun prop =>
+                  prop.sourceId == some sid &&
+                    (abilityId.isNone || abilityId == some prop.spellId) && prop.tapSource)
+            let effAb? :=
+              g.proposedSpell.bind fun prop =>
+                if prop.sourceId == some sid &&
+                    (abilityId.isNone || abilityId == some prop.spellId) then
+                  prop.activation
+                else none
+            let effX := (abilityId.bind g.findObject? |>.bind (·.chosenX)).getD 0
+            let effRemovePlusOnes :=
+              if g.proposedSpell.any (fun prop =>
+                  prop.sourceId == some sid &&
+                    (abilityId.isNone || abilityId == some prop.spellId) && prop.removePlusOneX) then
+                effX
+              else 0
+            let forObj := abilityId <|> some sid
+            let tapNeeded := effTap && !g.sourceTappedForCost sid forObj sinceIdx
+            if !g.controlledBy src p then
+              throw "You don't control that permanent"
+            if tapNeeded && src.status.tapped then
+              throw s!"{g.name src} is already tapped"
+            if let some a := effAb? then
+              g.validateSourceBattlefieldCounters src forObj a effX effRemovePlusOnes sinceIdx
+            if tapNeeded then
+              match g.findObject? sid with
+              | some curSrc =>
+                if !curSrc.isOnBattlefield || !g.controlledBy curSrc p || curSrc.status.tapped then
+                  return abortMissingSource g
+                g := g.becomeTapped curSrc (cause := some (.costPayment .tap p forObj))
+              | none => return abortMissingSource g
+            if let some a := effAb? then
+              let plan := g.sourceCounterPlanForAbility sid forObj a effX effRemovePlusOnes sinceIdx
+              match g.paySourceCounterSteps p sid forObj plan with
+              | .done g' => g := g'
+              | .failed g' _ => return abortMissingSource g'
+              | .paused g' rem =>
+                let mut g' := g'
+                if rem.hasAny then
+                  g' := g'.chainWork
+                    (.finishActivationExtraCosts p sid forObj false false rem.toExtraCostStage sinceIdx
+                      rem.removeIndestructible rem.removePlusOnes? rem.loyaltyDelta? rem.putStun)
+                g' := g'.chainWork (.payCostPickItems p abilityId sourceId pick ids counterKinds)
+                return g'
+  return g.payCostPickItemsWith drain p abilityId sourceId pick ids (counterKinds := counterKinds)
+
+/-- Finish the remaining steps of `payActivationExtraCosts` after an earlier
+counter or sacrifice step paused on `Pending.chooseReplacement` or `sbaPaused`. -/
+def finishActivationExtraCostsWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (sourceId : ObjectId)
+    (forObject : Option ObjectId) (sacrificeSource exileSource : Bool)
+    (stage : ActivationExtraCostStage := .sacrificeAndExile)
+    (sinceIdx : Nat := 0)
+    (removeIndestructible : Bool := false)
+    (removePlusOnes : Option Nat := none)
+    (loyaltyDelta : Option Int := none)
+    (putStun : Bool := false) : Game := Id.run do
+  if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
+    return g.chainWork
+      (.finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource stage sinceIdx
+        removeIndestructible removePlusOnes loyaltyDelta putStun)
+  let abortOrNoop (g0 : Game) : Game :=
+    if !g0.hasActiveManaProposalScope && g0.proposedSpell.isSome then
+      g0.reverseProposedSpellWith drain (resumeContinuation := true)
+    else g0
+  if g.over || !g.stillInGame p then
+    return abortOrNoop g
+  let mut g := g
+  let counterPlan : SourceCounterPlan :=
+    match stage with
+    | .removeCounters =>
+      { removeIndestructible
+        removePlusOnes? := removePlusOnes
+        logZeroPlusOnes := true
+        loyaltyDelta? := loyaltyDelta
+        putStun
+        checkAlreadyPaidSince? := some sinceIdx }
+    | .stunAndSacrifice =>
+      { putStun := true, checkAlreadyPaidSince? := some sinceIdx }
+    | .sacrificeAndExile | .exileOnly => {}
+  if counterPlan.hasAny then
+    match g.paySourceCounterSteps p sourceId forObject counterPlan with
+    | .done g' => g := g'
+    | .failed g' _ => return abortOrNoop g'
+    | .paused g' rem =>
+      if rem.hasAny || sacrificeSource || exileSource then
+        return g'.chainWork
+          (.finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource
+            rem.toExtraCostStage sinceIdx rem.removeIndestructible rem.removePlusOnes?
+            rem.loyaltyDelta? rem.putStun)
+      return g'
+  if g.over || !g.stillInGame p then
+    return abortOrNoop g
+  if (stage == .removeCounters || stage == .stunAndSacrifice || stage == .sacrificeAndExile) && sacrificeSource then
+    let (g', ok) := g.paySourceZoneRemoval p sourceId forObject .sacrificeBf
+    if !ok then return abortOrNoop g'
+    g := g'
+    if let .chooseReplacement .. := g.pending then
+      if exileSource then
+        g := g.chainWork
+          (.finishActivationExtraCosts p sourceId forObject false exileSource .exileOnly sinceIdx)
+      return g
+  if g.over || !g.stillInGame p then
+    return abortOrNoop g
+  if exileSource then
+    let (g', ok) := g.paySourceZoneRemoval p sourceId forObject .exileBf
+    if !ok then
+      return if !sacrificeSource then abortOrNoop g' else g'
+    g := g'
+  return g
+
+/-- Pay `{T}`, life, discard, and/or sacrifice the source, and the source's
+counter costs, as part of an activation cost (CR 601.2h / 118.3b / 702.29).
+Costs paid with chosen objects are paid by `payCostPickWith`. -/
+def payActivationExtraCostsWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (sourceId : ObjectId)
+    (tapSource sacrificeSource : Bool) (payLife : Nat := 0)
+    (discardSource : Bool := false)
+    (ab : Option ActivatedAbility := none) (removePlusOnes : Nat := 0)
+    (forObject? : Option ObjectId := none) :
+    Except String Game :=
+  g.withProposalActionM .costAction fun g =>
+  g.withFreshTaskScopeM fun g => do
+  let sinceIdx := (g.targetProposalCheckpoint?.map (·.eventsSize)).getD g.events.size
+  let forObject := forObject? <|> g.proposedSpell.map (·.spellId) <|> some sourceId
+  let exileSource := ab.any (·.cost.exileSourceFromBattlefield)
+  let sacrificeOrExileSource :=
+    sacrificeSource || exileSource || ab.any (·.cost.sacrificeSource)
+  let rawFromGy := ab.any (·.isFromGraveyard)
+  let rawFromHand := discardSource || ab.any (·.isFromHand)
+  let rawFromExile := ab.any (·.isFromExile)
+  let needsBfSource :=
+    tapSource || sacrificeOrExileSource || removePlusOnes > 0 || ab.any (·.needsBattlefieldSource)
+  if (rawFromGy && rawFromHand) || (rawFromGy && rawFromExile) || (rawFromHand && rawFromExile) ||
+      ((rawFromGy || rawFromHand || rawFromExile) && needsBfSource) then
+    throw "Ability cost cannot be paid from that zone"
+  let hasUnpaidBfSourceCost : Bool :=
+    (tapSource && !g.sourceTappedForCost sourceId forObject sinceIdx) ||
+      (sacrificeOrExileSource && !g.sourceSacrificedForCost sourceId forObject sinceIdx) ||
+      exileSource ||
+      (ab.any (·.cost.isLoyalty) &&
+        !(g.proposedSpell.any (·.loyaltyPaid) ||
+          g.sourceCounterCostPaidFor sourceId forObject .loyalty (some .loyalty) sinceIdx)) ||
+      ((removePlusOnes > 0 || ab.any (·.cost.removeAnyNumberPlusOne)) &&
+        !g.sourceCounterCostPaidFor sourceId forObject .removeCounters (some .plusOnePlusOne) sinceIdx) ||
+      (ab.any (·.cost.removeStoryCounter) &&
+        !g.sourceCounterCostPaidFor sourceId forObject .removeCounters (some .story) sinceIdx) ||
+      (ab.any (·.cost.removeIndestructibleCounter) &&
+        !g.sourceCounterCostPaidFor sourceId forObject .removeCounters (some .indestructible) sinceIdx) ||
+      (ab.any (fun a =>
+        a.cost.putStunCounterOnSource &&
+          !g.sourceCounterCostPaidFor sourceId forObject .putCounters (some .stun) sinceIdx))
+  let alreadySacrificedForCost :=
+    !sacrificeOrExileSource && !discardSource && !rawFromGy && !rawFromHand && !rawFromExile &&
+      (g.sourceSacrificedForCost sourceId forObject sinceIdx ||
+        (!hasUnpaidBfSourceCost && g.sourceRemovedByCostSince p sourceId sinceIdx))
+  let alreadyDiscardedFromHandForCost :=
+    !sacrificeOrExileSource && !discardSource && !rawFromGy && !rawFromExile && !needsBfSource &&
+      ab.any (·.isFromHand) &&
+      !ab.any (·.cost.exileSourceFromHand) &&
+      g.sourceDiscardedFromHandForCost sourceId forObject sinceIdx
+  let abortMissingSource (g0 : Game) : Game :=
+    if !g0.hasActiveManaProposalScope && g0.proposedSpell.isSome then
+      g0.reverseProposedSpellWith drain (resumeContinuation := true)
+    else g0
+  let some src := g.findObject? sourceId | do
+    if alreadySacrificedForCost || alreadyDiscardedFromHandForCost then
+      if !g.canPayLife p payLife then
+        throw s!"{(g.player p).name} cannot pay {payLife} life"
+      return (← g.payLifeCost p payLife (forObject := forObject))
+    throw "The source is no longer in play"
+  if ab.any (·.cost.exileSourceFromHand) then
+    if !(src.zone == .hand src.owner && src.owner == p && isDiscardableCard src) then
+      throw s!"{g.name src} is not in your hand"
+    let g ← g.payLifeCost p payLife (forObject := forObject)
+    let (g', ok) := g.paySourceZoneRemoval p sourceId forObject .exileHand
+    return if ok then g' else abortMissingSource g'
+  if discardSource then
+    if !(src.zone == .hand src.owner && src.owner == p && isDiscardableCard src) then
+      throw s!"{g.name src} is not in your hand"
+    let g ← g.payLifeCost p payLife (forObject := forObject)
+    let (g', ok) := g.paySourceZoneRemoval p sourceId forObject (.discardHand (ab.any (·.isCycling)))
+    return if ok then g' else abortMissingSource g'
+  let fromGraveyardAb := rawFromGy && !rawFromHand && !rawFromExile && !needsBfSource
+  if fromGraveyardAb then
+    if !(src.zone == .graveyard src.owner && src.owner == p && isDiscardableCard src) then
+      throw s!"{g.name src} is not in your graveyard"
+    let g ← g.payLifeCost p payLife (forObject := forObject)
+    if ab.any (·.cost.exileSourceFromGraveyard) then
+      let (g', ok) := g.paySourceZoneRemoval p sourceId forObject .exileGraveyard
+      return if ok then g' else abortMissingSource g'
+    return g
+  let fromHandAb :=
+    !discardSource && !ab.any (·.cost.exileSourceFromHand) &&
+      ab.any (·.isFromHand) && !rawFromGy && !rawFromExile && !needsBfSource
+  if fromHandAb && !alreadyDiscardedFromHandForCost then
+    if !(src.zone == .hand src.owner && src.owner == p && isDiscardableCard src) then
+      throw s!"{g.name src} is not in your hand"
+    if !g.canPayLife p payLife then
+      throw s!"{(g.player p).name} cannot pay {payLife} life"
+    return (← g.payLifeCost p payLife (forObject := forObject))
+  let fromExileAb := rawFromExile && !rawFromGy && !rawFromHand && !needsBfSource
+  if fromExileAb then
+    if !(src.zone == .exile && src.owner == p && isDiscardableCard src) then
+      throw s!"{g.name src} is not in exile"
+    if !g.canPayLife p payLife then
+      throw s!"{(g.player p).name} cannot pay {payLife} life"
+    return (← g.payLifeCost p payLife (forObject := forObject))
+  if !src.isOnBattlefield then
+    if alreadySacrificedForCost || alreadyDiscardedFromHandForCost then
+      if !g.canPayLife p payLife then
+        throw s!"{(g.player p).name} cannot pay {payLife} life"
+      return (← g.payLifeCost p payLife (forObject := forObject))
+    throw "The source is no longer on the battlefield"
+  if !g.controlledBy src p && !alreadySacrificedForCost then
+    throw "You don't control that permanent"
+  let tapNeeded := tapSource && !g.sourceTappedForCost sourceId forObject sinceIdx
+  if tapNeeded && src.status.tapped then
+    throw s!"{g.name src} is already tapped"
+  if !g.canPayLife p payLife then
+    throw s!"{(g.player p).name} cannot pay {payLife} life"
+  let chosenX := ((forObject.bind g.findObject?).bind (·.chosenX)).getD 0
+  if let some a := ab then
+    g.validateSourceBattlefieldCounters src forObject a chosenX removePlusOnes sinceIdx
+  let mut g := g
+  if tapNeeded then
+    match g.findObject? sourceId with
+    | some curSrc =>
+      if !curSrc.isOnBattlefield || !g.controlledBy curSrc p || curSrc.status.tapped then
+        return abortMissingSource g
+      g := g.becomeTapped curSrc (cause := some (.costPayment .tap p forObject))
+    | none => return abortMissingSource g
+  g := (← g.payLifeCost p payLife (forObject := forObject))
+  if let some a := ab then
+    let plan := g.sourceCounterPlanForAbility sourceId forObject a chosenX removePlusOnes sinceIdx
+    if plan.hasAny then
+      match g.paySourceCounterSteps p sourceId forObject plan with
+      | .done g' => g := g'
+      | .failed g' _ => return abortMissingSource g'
+      | .paused g' rem =>
+        if rem.hasAny || sacrificeSource || exileSource then
+          g := g'.chainWork
+            (.finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource
+              rem.toExtraCostStage sinceIdx rem.removeIndestructible rem.removePlusOnes?
+              rem.loyaltyDelta? rem.putStun)
+        else
+          g := g'
+        return g
+  return g.finishActivationExtraCostsWith drain p sourceId forObject sacrificeSource exileSource
+    .sacrificeAndExile (sinceIdx := sinceIdx)
+
+private def insertAfterWardDriver (g : Game) : Game :=
+  let scopeFloor : Nat := Id.run do
+    let mut i := g.tasks.size
+    while i > 0 do
+      i := i - 1
+      if g.tasks[i]!.isProposalScope then return i + 1
+    return 0
+  let hasAfterWardAboveScope : Bool :=
+    (g.tasks.extract scopeFloor g.tasks.size).any fun
+      | .driver .afterWard => true
+      | _ => false
+  if hasAfterWardAboveScope then g
+  else
+    let insertAt : Nat := Id.run do
+      for i in [scopeFloor : g.tasks.size] do
+        if !g.tasks[i]!.isDriver then return i
+      return g.tasks.size
+    let g' := g.change (.insertTask insertAt (.driver .afterWard))
+    match g.taskInsertBase with
+    | some b => if insertAt <= b then { g' with taskInsertBase := some (b + 1) } else g'
+    | none => g'
+
+/-- Trampoline step for `ControlDriver.afterWard` (CR 702.21a / 608.2n):
+complete active resolutions, reopen deferred exile/free-copy casts, reverse any
+orphaned proposal, prompt trigger targets, and hand off to priority once idle. -/
+def stepAfterWardWith (g : Game) (drain : TrampolineDrain) : Game :=
+  let g :=
+    match g.pending with
+    | .payWard .. => g.change (.pending .none)
+    | _ => g
+  if g.over then
+    let g :=
+      if g.proposedSpell.any (fun prop =>
+          !g.stillInGame prop.caster || (g.findObject? prop.spellId).isNone) then
+        (if g.pending == .none then g else g.change (.pending .none)).reverseProposedSpellWith drain
+          (resumeContinuation := true) (alwaysGrantPriority := true)
+      else g
+    g.completeActiveResolutions
+  else if g.pending != .none || g.afterRandom != .none then
+    if g.proposedSpell.isSome then g.insertAfterWardDriver
+    else if g.hasControlOwner then g else g.insertBottomDriver .afterWard
+  else if g.proposedSpell.isNone &&
+      (g.pendingMayCastFromExile.isSome || g.pendingFreeCopies.isSome) then
+    let g := g.reopenDeferredExileCasts
+    if g.over then g.completeActiveResolutions
+    else g.chainTask (.driver .afterWard)
+  else
+    let g := g.completeActiveResolutions
+    if g.over then g
+    else if g.pending != .none || g.afterRandom != .none || !g.continuations.isEmpty then
+      if g.proposedSpell.isSome then g.insertAfterWardDriver
+      else if g.hasControlOwner then g else g.insertBottomDriver .afterWard
+    else if g.triggerNeedingTargets.isSome then
+      let g := g.ensureControlOwner g.activePlayer
+      g.promptTriggerTargetsIfNeeded
+    else if g.proposedSpell.any (fun prop =>
+        !g.stillInGame prop.caster || (g.findObject? prop.spellId).isNone) then
+      let g :=
+        (if g.pending == .none then g else g.change (.pending .none)).reverseProposedSpellWith drain
+          (resumeContinuation := true) (alwaysGrantPriority := true)
+      if !g.over && g.pending == .none && g.continuations.isEmpty &&
+          g.triggerNeedingTargets.isSome then
+        g.promptTriggerTargetsIfNeeded
+      else g
+    else if g.proposedSpell.isSome then g
+    else
+      g.ensureControlOwner g.activePlayer
+
+/-- Clear `.payWard` once a ward cost is paid or declined, queueing
+`ControlDriver.afterWard` above any active `.proposalScope` boundary and below
+active `.work`/`.interp` frames, then draining the trampoline (CR 702.21a / 608.2n). -/
+def afterWardResolvedWith (g : Game) (drain : TrampolineDrain) : Game :=
+  let g :=
+    match g.pending with
+    | .payWard .. => g.change (.pending .none)
+    | _ => g
+  let g := g.insertAfterWardDriver
+  drain g 0
+
+/-- Run post-cast cleanup, offer any remaining `pendingMayCastFromExile` or
+`pendingFreeCopies` casts, and ensure an enclosing priority driver runs when
+`grantPriority` is true (CR 601.2i / 117.3c). -/
+def finishPostCastWith (g : Game) (drain : TrampolineDrain) (p : PlayerId)
+    (grantPriority : Bool := true) : Game :=
+  let g := g.runPostCastCleanup
+  -- Reopen multi-cast resolution offer after this cast finishes (preserving saved spec).
+  let g : Game := g.reopenPendingMayCastFromExile (restrictToPlayer? := some p)
+  -- Uldaros Theorix: offer the remaining copies until none can be cast.
+  let g : Game := g.reopenPendingFreeCopies (restrictToPlayer? := some p)
+  if !grantPriority || g.over then g
+  else g.ensureControlOwnerAndDrainIfIdleWith drain p
+
+def becomeCastWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (spell : GameObject)
+    (grantPriority : Bool := true) : Game :=
+  if let .chooseReplacement .. := g.pending then
+    g.chainWork (.finishBecomeCast p spell.id grantPriority)
+  else
+    let grantSuspendHaste :=
+      g.proposedSpell.any (fun prop => prop.spellId == spell.id && prop.grantHasteWhileControlled)
+    let clearProp := if g.proposedSpell.isSome then #[EngineChange.proposedSpell none] else #[]
+    let clearCkpt := if g.hasProposalScope then #[EngineChange.clearProposalScope] else #[]
+    let g := g.changes (clearProp ++ clearCkpt ++ #[EngineChange.castingFromTop false])
+    let g :=
+      if grantSuspendHaste && g.isCreature spell then
+        g.createEffect
+          (.layered (.objects #[spell.id]) (.abilities { keywords := #[Keyword.haste] } .none)
+            (.whileControlledBy spell.id p))
+          (cause := some (.gameRule .spellCast))
+      else g
+    let g := g.logMsg s!"{(g.player p).name} casts {g.name spell}"
+    -- Emrakul, the Exigent Doom: the granted mana ability lasts until the card
+    -- is cast from exile, so it can help pay for that spell (ruling 729).
+    let g := g.battlefield.foldl (fun g land =>
+      (g.colorlessGrantUntilCast land).foldl (fun g cid =>
+        if g.followMoved cid == spell.id then
+          g.expireEffect (.colorlessGrantUntilCast land.id cid)
+        else g) g) g
+    -- Theorist's Proxy: the next spell this player casts this turn.
+    let g :=
+      if g.nextSpellCantBeCountered p && !GameEvent.isUncastStackCopy g.events spell.id then
+        let g := g.expireEffect (.nextSpellCantBeCounteredThisTurn p)
+        (g.createEffect (.uncounterableThisCast spell.id)).logMsg
+          s!"{g.name spell} can't be countered"
+      else g
+    let g := g.putCastTriggersOnStack p spell
+    let liveCmds := g.objects.filter (fun o => o.owner == p && o.isCommander)
+    let cmdTypes :=
+      if !liveCmds.isEmpty then
+        liveCmds.foldl (fun acc o => acc ++ (g.subtypes o).filter CardSubtype.isCreatureType) #[]
+      else
+        (g.player p).commanderCreatureTypes
+    let g :=
+      if g.pending == .none && g.isCreature spell &&
+          g.ancestryManaSpentOn spell.id &&
+          (g.subtypes spell).any (fun sub => sub.isCreatureType && cmdTypes.contains sub) then
+        g.beginScry p 1
+      else g
+    if let .scry .. := g.pending then
+      let g := if grantPriority then g.ensureControlOwner p else g
+      let needsDeferredPostCast :=
+        g.postCastCleanup.isSome || g.pendingMayCastFromExile.isSome ||
+          g.pendingFreeCopies.isSome
+      if needsDeferredPostCast then
+        g.chainWork (.finishPostCast p grantPriority)
+      else g
+    else
+      g.finishPostCastWith drain p grantPriority
+
+/-- Finish the post-loyalty steps (`clearProposalScope`, `abilityActivated`,
+and priority / control-flow resumption) of `becomeActivated`. -/
+def finishPostLoyaltyActivatedWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (sourceName : String)
+    (sourceId : Option ObjectId := none) (activation : Option ActivatedAbility := none)
+    (abilityId : Option ObjectId := none)
+    (sourceSnap : Option EventObject := none)
+    (srcObj? : Option GameObject := none) : Game :=
+  if g.over || !g.stillInGame p ||
+      !abilityId.all (fun aid =>
+        sourceId == some aid || (g.findObject? aid).any (·.zone == .stack)) then
+    if g.proposedSpell.isSome && g.hasProposalScope then
+      g.reverseProposedSpellWith drain (resumeContinuation := true)
+    else
+      let clearProp := if g.proposedSpell.isSome then #[EngineChange.proposedSpell none] else #[]
+      let clearCkpt := if g.hasProposalScope then #[EngineChange.clearProposalScope] else #[]
+      let g := g.changes (clearProp ++ clearCkpt)
+      if !g.over && g.pending == .none && g.afterRandom == .none then
+        g.ensureControlOwnerAndDrainIfIdleWith drain p
+      else g
+  else
+    let chosenX :=
+      ((abilityId.bind g.findObject?).bind (·.chosenX)).getD 0
+    let isEquip := activation.any (·.isEquip)
+    let source : EventObject :=
+      match (sourceId.bind g.findObject?).map g.snapshot <|> sourceSnap with
+      | some src => src
+      | none =>
+        if isEquip then
+          { id := sourceId, name := sourceName, controller := some p, owner := p,
+            types := #[.artifact], subtypes := #[.equipment] }
+        else
+          { id := sourceId, name := sourceName, controller := some p, owner := p }
+    let abilityObjId := abilityId.orElse (fun _ => sourceId) |>.getD noSourceSentinelId
+    let loyaltyDelta : Option Int :=
+      activation.bind (·.cost.netLoyaltyDelta chosenX)
+    let isPowerUp : Bool :=
+      match activation with
+      | some ab => ab.isPowerUp
+      | none => srcObj?.any (fun src => (g.baseCard src).activatedAbilities.any (·.isPowerUp))
+    let isBoast :=
+      activation.any (·.isBoast)
+    let abilityIdx : Option Nat :=
+      (g.proposedSpell.bind (·.abilityIdx)).orElse fun _ =>
+        match srcObj?, activation with
+        | some src, some ab => (g.activatedAbilitiesOf src).findIdx? (· == ab)
+        | _, _ => none
+    let isExhaust : Bool := activation.any (·.isExhaust)
+    let clearProp := if g.proposedSpell.isSome then #[EngineChange.proposedSpell none] else #[]
+    let clearCkpt := if g.hasProposalScope then #[EngineChange.clearProposalScope] else #[]
+    let g := g.changes (clearProp ++ clearCkpt)
+    let g := g.record (GameEvent.abilityActivated g.turnNumber abilityObjId source p
+      (.nonMana loyaltyDelta isEquip isPowerUp isBoast abilityIdx isExhaust))
+    let g := g.logMsg s!"{(g.player p).name} activates {sourceName}"
+    g.ensureControlOwnerAndDrainIfIdleWith drain p
+
+/-- Turn face-down permanent `id` face up and reconcile control/linked-exile
+state without touching proposal or priority state (CR 708.8 / 708.10). -/
+def turnPermanentFaceUp (g : Game) (actor : PlayerId) (id : ObjectId)
+    (cause : EventCause := .specialAction .turnFaceUp actor) : Game :=
+  match (g.findObject? id).filter (fun o => o.isOnBattlefield && o.status.faceDown) with
+  | none => g
+  | some o =>
+    let pre := g
+    let g := g.record (GameEvent.turnedFaceUp g.turnNumber (g.snapshot o) (cause := cause))
+    let objName := (g.findObject? id).map g.name |>.getD (g.name o)
+    let g := g.logMsg s!"{(g.player actor).name} turns {objName} face up"
+    (reconcileControlAfterTransition pre g (cause := some cause)).flushQueuedLinkedExile
+
+/-- Turn each face-down permanent in `ids` face up in order, pausing and
+chaining `.finishPostStep (.turnPermanentsFaceUp ...)` if a CR 616.1
+replacement is already open or opens during the loop (CR 708.8 / 708.10). -/
+def turnPermanentsFaceUp (g : Game) (actor : PlayerId) (ids : Array ObjectId)
+    (cause : EventCause) : Game := Id.run do
+  let mut g := g
+  for i in [0:ids.size] do
+    if g.over then return g
+    if g.sbaPaused then
+      let rem := ids.extract i ids.size
+      return g.chainWork (.finishPostStep (.turnPermanentsFaceUp actor rem cause))
+    let prevPending := g.pending
+    g := g.turnPermanentFaceUp actor ids[i]! (cause := cause)
+    if g.sbaPaused || (g.pending != prevPending && g.pending != .none) then
+      let rem := ids.extract (i + 1) ids.size
+      if !rem.isEmpty then
+        g := g.chainWork (.finishPostStep (.turnPermanentsFaceUp actor rem cause))
+      return g
+  return g
+
+/-- Finish turning a face-down permanent face up once all morph/megamorph/disguise
+costs have been paid, deferring `GameEvent.turnedFaceUp`, clearing proposal state,
+and granting priority across `Pending.chooseReplacement` (CR 116.2b / 708.8). -/
+def completeTurnFaceUpWith (g : Game) (drain : TrampolineDrain) (caster : PlayerId) (spellId : ObjectId) : Game :=
+  if g.over || !g.stillInGame caster then
+    if !g.over && g.proposedSpell.isSome && g.hasProposalScope then
+      g.reverseProposedSpellWith drain (resumeContinuation := true)
+    else if g.over then
+      g
+    else
+      let clearPending : Array EngineChange :=
+        if isProposalPromptFor caster g.pending then #[.pending .none] else #[]
+      let clearProp : Array EngineChange :=
+        if g.proposedSpell.isSome then #[.proposedSpell none] else #[]
+      let clearCkpt : Array EngineChange :=
+        if g.hasProposalScope then #[.clearProposalScope] else #[]
+      let changes := clearPending ++ clearProp ++ clearCkpt
+      let g := if changes.isEmpty then g else g.changes changes
+      if g.over || g.pending != .none || g.afterRandom != .none then g
+      else g.ensureControlOwnerAndDrainIfIdleWith drain caster
+  else if let .chooseReplacement .. := g.pending then
+    g.chainWork (.finishTurnFaceUp caster spellId)
+  else
+    match (g.findObject? spellId).filter (fun o =>
+        o.isOnBattlefield && o.status.faceDown && g.controlledBy o caster) with
+    | none =>
+      if g.proposedSpell.isSome && g.hasProposalScope then
+        g.reverseProposedSpellWith drain (resumeContinuation := true)
+      else
+        let clearPending : Array EngineChange :=
+          if isProposalPromptFor caster g.pending then #[.pending .none] else #[]
+        let clearCkpt : Array EngineChange :=
+          if g.hasProposalScope then #[.clearProposalScope] else #[]
+        let g := g.changes (clearPending ++ #[.proposedSpell none, .consecutivePasses 0] ++ clearCkpt)
+        if g.over || g.pending != .none || g.afterRandom != .none then g
+        else g.ensureControlOwnerAndDrainIfIdleWith drain caster
+    | some _ =>
+      let clearPending : Array EngineChange :=
+        if isProposalPromptFor caster g.pending then #[.pending .none] else #[]
+      let clearCkpt : Array EngineChange :=
+        if g.hasProposalScope then #[.clearProposalScope] else #[]
+      let g := g.changes (clearPending ++ #[.proposedSpell none, .consecutivePasses 0] ++ clearCkpt)
+      let g := g.turnPermanentFaceUp caster spellId (cause := .specialAction .turnFaceUp caster)
+      g.ensureControlOwnerAndDrainIfIdleWith drain caster
+
+def becomeActivatedWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (sourceName : String)
+    (sourceId : Option ObjectId := none) (activation : Option ActivatedAbility := none)
+    (abilityId : Option ObjectId := none)
+    (sourceSnapshot : Option EventObject := none)
+    (sourceOriginal : Option GameObject := none) : Game :=
+  let activation := activation <|> g.proposedSpell.bind (·.activation)
+  let abilityId := abilityId <|> g.proposedSpell.map (·.spellId) <|> g.stack.back?.map (·.objectId)
+  let sourceSnap :=
+    (sourceId.bind g.findObject?).map g.snapshot <|> sourceSnapshot <|>
+      g.proposedSpell.map (·.originalSnapshot)
+  let srcObj? : Option GameObject :=
+    (sourceId.bind g.findObject?) <|> sourceOriginal <|> g.proposedSpell.map (·.original)
+  if let .chooseReplacement .. := g.pending then
+    g.chainWork (.finishBecomeActivated p sourceName sourceId activation
+      abilityId sourceSnap srcObj?)
+  else
+    let chosenX :=
+      ((abilityId.bind g.findObject?).bind (·.chosenX)).getD 0
+    let sinceIdx := (g.targetProposalCheckpoint?.map (·.eventsSize)).getD 0
+    let unpaidLoyaltyUnpayable : Bool :=
+      match activation.bind (·.cost.netLoyaltyDelta chosenX) with
+      | none => false
+      | some k =>
+        if g.proposedSpell.any ProposedSpell.loyaltyPaid ||
+            sourceId.any (fun sid =>
+              g.sourceCounterCostPaidFor sid abilityId .loyalty (some .loyalty) sinceIdx) then
+          false
+        else
+          match sourceId.bind g.findObject? with
+          | none => true
+          | some src =>
+            !src.isOnBattlefield || !g.controlledBy src p ||
+              g.loyaltyActivatedThisTurn src.id ||
+              (k < 0 && (src.status.loyaltyCounters : Int) < -k)
+    if unpaidLoyaltyUnpayable then
+      if g.proposedSpell.isSome && g.hasProposalScope then
+        g.reverseProposedSpellWith drain (resumeContinuation := true)
+      else
+        let clearProp := if g.proposedSpell.isSome then #[EngineChange.proposedSpell none] else #[]
+        let clearCkpt := if g.hasProposalScope then #[EngineChange.clearProposalScope] else #[]
+        let g := g.changes (clearProp ++ clearCkpt)
+        if !g.over && g.pending == .none && g.afterRandom == .none then
+          g.ensureControlOwnerAndDrainIfIdleWith drain p
+        else g
+    else
+      (g.withFreshTaskScope fun g =>
+        let g :=
+          match activation.bind (·.cost.netLoyaltyDelta chosenX) with
+          | some k =>
+            match sourceId.bind g.findObject? with
+            | some src =>
+              if !(g.proposedSpell.any ProposedSpell.loyaltyPaid) &&
+                  !g.sourceCounterCostPaidFor src.id abilityId .loyalty (some .loyalty) sinceIdx then
+                g.payLoyaltyDelta p src k (forObject := abilityId)
+              else g
+            | none => g
+          | none => g
+        if let .chooseReplacement .. := g.pending then
+          (g.chainWork (.finishPostLoyaltyActivated p sourceName sourceId
+            activation abilityId sourceSnap srcObj?), ())
+        else
+          (g.finishPostLoyaltyActivatedWith drain p sourceName sourceId activation abilityId sourceSnap
+            srcObj?, ())).1
+
+/-- Finish paying the proposed activation once its mana is paid and every
+chosen cost is paid: tap, life, and the source's own costs, then put it on
+the stack (CR 601.2h–i / 602.2b). -/
+def completeActivationWith (g : Game) (drain : TrampolineDrain) (prop : ProposedSpell) : Except String Game := do
+  if let .chooseReplacement .. := g.pending then
+    return (g.change (.consecutivePasses 0)).chainWork .completeActivation
+  let some sid := prop.sourceId | throw "The ability has no source"
+  let x := ((g.findObject? prop.spellId).bind (·.chosenX)).getD 0
+  let srcSnap := (g.findObject? sid).map g.snapshot |>.orElse (fun _ => some prop.originalSnapshot)
+  let fallbackName :=
+    if prop.originalSnapshot.name.isEmpty then g.name prop.original
+    else prop.originalSnapshot.name
+  let srcName := (g.findObject? sid).map g.name |>.getD fallbackName
+  let prevBase := g.taskInsertBase
+  let runBody (g : Game) : Except String Game := do
+    let g ← g.payActivationExtraCostsWith drain prop.caster sid prop.tapSource prop.sacrificeSource
+      prop.payLife prop.discardSource prop.activation (if prop.removePlusOneX then x else 0)
+    if g.proposedSpell.isNone then
+      return g
+    if prop.needsSacrificeOther then
+      let prompt := s!"{(g.player prop.caster).name} must sacrifice another creature or artifact"
+      let sacPending := Pending.resolutionChoice prop.caster (.payProposalCost sid .sacrificeArtifactOrCreature)
+      if let .chooseReplacement .. := g.pending then
+        return (g.change (.consecutivePasses 0)).chainWork
+          (.restorePending sacPending (promptLog := some prompt))
+      else
+        if (g.sacrificeCreatureOrArtifactChoices prop.caster sid).isEmpty then
+          throw "No creature or artifact to sacrifice"
+        let g := g.changes #[.pending sacPending, .consecutivePasses 0]
+        return g.logMsg prompt
+    let paused := match g.pending with | .chooseReplacement .. => true | _ => false
+    let clearPending : Array EngineChange :=
+      if paused then #[] else #[.pending .none]
+    let g := g.changes (clearPending ++ #[.consecutivePasses 0])
+    return g.becomeActivatedWith drain prop.caster srcName prop.sourceId prop.activation
+      (abilityId := some prop.spellId)
+      (sourceSnapshot := srcSnap)
+      (sourceOriginal := some prop.original)
+  let g1 ← runBody { g with taskInsertBase := some g.tasks.size }
+  return { g1 with taskInsertBase := prevBase.map (min · g1.tasks.size) }
+
+end Game
+end Mtg.Engine

@@ -1082,10 +1082,7 @@ private def copyLifeSpell : CardDef := {
   mustHold "4a_fbNoStack" fbNoStackOk
 
 #guard
-  -- 4b. Layer-6 Morph/Kicker/Gift/Teamwork across `announceKicker`, `announceTeamwork`, `announceX`,
-  --     `afterModesChosen`, `afterAdditionalCostAnnounced`, and `afterOptionalAdditionalCost`!
-  --     (i) Layer-6 Morph on a `{X}` spell: accepting logs `"face down"` (not `"kicks"`),
-  --         declining opens `.chooseX p0`!
+  -- 4b(i)–(ii). Layer-6 Morph & Teamwork on a `{X}` spell across `announceKicker`, `announceX`, `announceTeamwork`:
   let xCreatureDef : CardDef := {
     creature "P61i4 XBear" { symbols := #[.x, .colored .green] } #[.bear] 2 2 with
     types := #[.creature]
@@ -1104,8 +1101,6 @@ private def copyLifeSpell : CardDef := {
   let gMorphXCast := mustApply gMorphX0 p0 (.cast (gMorphX0.player p0).hand.back!)
   let gMorphXAccept := mustApply gMorphXCast p0 (.announceAlternativeCast true)
   let gMorphXDecline := mustApply gMorphXCast p0 (.announceAlternativeCast false)
-  --     (ii) Layer-6 Teamwork on a `{X}` spell: `announceX` opens `.chooseTeamwork`, AND
-  --          `announceTeamwork` accepts Layer-6 granted Teamwork cleanly!
   let twLordDef : CardDef := {
     name := "P61i4 TwStackLord", types := #[.enchantment]
     staticAbilities := #[
@@ -1120,8 +1115,16 @@ private def copyLifeSpell : CardDef := {
   let gTwXChosen := mustApply gTwXCast p0 (.chooseX 1)
   let gTwXAnnounced :=
     mustApply (mustApply gTwXChosen p0 (.announceTeamwork true)) p0 (.choosePermanents #[twBearId])
-  --     (iii) Layer-6 Kicker after modal choice (`afterModesChosen`) & mandatory additional cost
-  --           (`afterAdditionalCostAnnounced`) & optional additional cost (`afterOptionalAdditionalCost`)!
+  mustHold "4b_morphCastPending" (gMorphXCast.pending == .chooseAlternativeCast p0 .morph) &&
+  mustHold "4b_morphAcceptLog" (gMorphXAccept.log.any (fun s => (s.splitOn "face down").length > 1)) &&
+  mustHold "4b_morphNoKicksLog" (!gMorphXAccept.log.any (fun s => (s.splitOn "kicks").length > 1)) &&
+  mustHold "4b_morphDeclineChooseX" (gMorphXDecline.pending == .chooseX p0) &&
+  mustHold "4b_twXChosen" (gTwXChosen.pending == .chooseTeamwork p0) &&
+  mustHold "4b_twXAnnounced" (gTwXAnnounced.proposedSpell.any (fun pr => pr.teamworkCreatures == #[twBearId])) &&
+  mustHold "4.replay" (replayOk #[gMorphXAccept, gMorphXDecline, gTwXAnnounced])
+
+#guard
+  -- 4b(iii). Layer-6 Kicker/Teamwork after `afterModesChosen`, `afterAdditionalCostAnnounced`, `afterOptionalAdditionalCost`:
   let kickStackLord : CardDef := {
     name := "P61i4 KickStackLord", types := #[.enchantment]
     staticAbilities := #[
@@ -1165,23 +1168,10 @@ private def copyLifeSpell : CardDef := {
   let gOptK0 := addPermanent (insertObject (addPermanent g0 twSorcLordDef p0 p0) optCostSorcDef p0 (.hand p0)) bear p0 p0
   let gOptKCast := mustApply gOptK0 p0 (.cast (gOptK0.player p0).hand.back!)
   let gOptKAfter := mustApply gOptKCast p0 (.announceKicker false)
-  let layer6PropContsOk :=
-    mustHold "4b_morphCastPending" (gMorphXCast.pending == .chooseAlternativeCast p0 .morph) &&
-    mustHold "4b_morphAcceptLog" (gMorphXAccept.log.any (fun s => (s.splitOn "face down").length > 1)) &&
-    mustHold "4b_morphNoKicksLog" (!gMorphXAccept.log.any (fun s => (s.splitOn "kicks").length > 1)) &&
-    mustHold "4b_morphDeclineChooseX" (gMorphXDecline.pending == .chooseX p0) &&
-    mustHold "4b_twXChosen" (gTwXChosen.pending == .chooseTeamwork p0) &&
-    mustHold "4b_twXAnnounced" (gTwXAnnounced.proposedSpell.any (fun pr => pr.teamworkCreatures == #[twBearId])) &&
-    mustHold "4b_modKChosen" (gModKChosen.pending == .chooseKicker p0) &&
-    mustHold "4b_addKAfter" (gAddKAfter.pending == .chooseKicker p0) &&
-    mustHold "4b_optKAfter" (gOptKAfter.pending == .chooseTeamwork p0)
-  mustHold "4b_layer6PropConts" layer6PropContsOk &&
-  mustHold "4.replay" (replayOk #[gMorphXAccept]) &&
-  mustHold "4.replay" (replayOk #[gMorphXDecline]) &&
-  mustHold "4.replay" (replayOk #[gTwXAnnounced]) &&
-  mustHold "4.replay" (replayOk #[gModKChosen]) &&
-  mustHold "4.replay" (replayOk #[gAddKAfter]) &&
-  mustHold "4.replay" (replayOk #[gOptKAfter])
+  mustHold "4b_modKChosen" (gModKChosen.pending == .chooseKicker p0) &&
+  mustHold "4b_addKAfter" (gAddKAfter.pending == .chooseKicker p0) &&
+  mustHold "4b_optKAfter" (gOptKAfter.pending == .chooseTeamwork p0) &&
+  mustHold "4.replay" (replayOk #[gModKChosen, gAddKAfter, gOptKAfter])
 
 #guard
   -- 4c. `castExiledAsAbilityResolves` & `mayCastExiledElseDamage` Morph-land & `!forcedPerm`,

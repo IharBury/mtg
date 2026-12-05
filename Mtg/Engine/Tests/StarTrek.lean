@@ -1,4 +1,3 @@
-import Mtg.Engine.Catalog.Hobbit
 import Mtg.Engine.Catalog.StarTrek
 import Mtg.Engine.Game
 import Mtg.Engine.Tests.Common

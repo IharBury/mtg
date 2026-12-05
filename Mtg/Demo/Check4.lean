@@ -1,10 +1,12 @@
-import Mtg.Demo
+import Mtg.Demo.Render
+import Mtg.Demo.Shortcuts
+import Mtg.Engine.Catalog.RealityFracture
+import Mtg.Engine.Catalog.StarTrek
 import Mtg.Engine.Tests.DemoFixtures
 
 open Mtg.Engine
 open Mtg.Engine.Catalog
 open Mtg.Engine.Game
-open Mtg.Demo
 open Mtg.Demo.Render
 
 #guard !isPassSequenceCommand "cast" ["3"]

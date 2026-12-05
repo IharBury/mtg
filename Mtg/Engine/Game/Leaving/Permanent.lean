@@ -1,5 +1,5 @@
 import Mtg.Engine.Game.CombatAssignment
-import Mtg.Engine.Game.ProposalReversal
+import Mtg.Engine.Game.Expiry
 
 /-!
 # Permanent LTB, Counter Removal & Leave-Classification Helpers (`Game.Leaving.Permanent`)

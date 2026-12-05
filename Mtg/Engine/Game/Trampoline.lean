@@ -1,4 +1,5 @@
 import Mtg.Engine.Game.Continuations
+import Mtg.Engine.Game.LandsAndMana
 
 /-!
 # Unified `TaskFrame` Stack Trampoline
@@ -124,21 +125,6 @@ def trampolineDrain : TrampolineDrain :=
 
 /-! ### Hook-Free Public Wrappers for Lower-Module Trampoline Callers -/
 
-def ensureControlOwnerAndDrainIfIdle (g : Game) (p : PlayerId) : Game :=
-  g.ensureControlOwnerAndDrainIfIdleWith trampolineDrain p
-
-def replayKeptStreamCore (g : Game) (st : CheckpointReplayState)
-    (runBatch : {α : Type} → Game → (Game → Game × α) → Game × α :=
-      fun g0 f => g0.withBatchCoreReturn none f) : Game :=
-  g.replayKeptStreamCoreWith trampolineDrain st (runBatch := runBatch)
-
-def reverseToProposalCheckpointCore? (g : Game)
-    (runBatch : {α : Type} → Game → (Game → Game × α) → Game × α :=
-      fun g0 f => g0.withBatchCoreReturn none f)
-    (flushLinked : Game → Game := id) : Except String Game :=
-  g.reverseToProposalCheckpointCore?With trampolineDrain
-    (runBatch := runBatch) (flushLinked := flushLinked)
-
 def reverseToProposalCheckpoint? (g : Game) : Except String Game :=
   g.reverseToProposalCheckpoint?With trampolineDrain
 
@@ -247,9 +233,6 @@ def payActivationExtraCosts (g : Game) (p : PlayerId) (sourceId : ObjectId)
   g.payActivationExtraCostsWith trampolineDrain p sourceId tapSource sacrificeSource
     payLife discardSource ab removePlusOnes forObject?
 
-def stepAfterWard (g : Game) : Game :=
-  g.stepAfterWardWith trampolineDrain
-
 def afterWardResolved (g : Game) : Game :=
   g.afterWardResolvedWith trampolineDrain
 
@@ -298,24 +281,12 @@ def declareBlockers (g : Game) (p : PlayerId) (assignments : Array (ObjectId × 
 def dealAssignedCombatDamage (g : Game) (startIdx : Nat := 0) (isResume : Bool := false) : Game :=
   g.dealAssignedCombatDamageWith trampolineDrain startIdx isResume
 
-def continueBlockerCombatAssignment (g : Game) : Game :=
-  g.continueBlockerCombatAssignmentWith trampolineDrain
-
-def finishAttackerCombatAssignment (g : Game) : Game :=
-  g.finishAttackerCombatAssignmentWith trampolineDrain
-
-def beginCombatDamageAssignment (g : Game) : Game :=
-  g.beginCombatDamageAssignmentWith trampolineDrain
-
 def combatDamage (g : Game) : Game :=
   g.combatDamageWith trampolineDrain
 
 def announceCombatDamage (g : Game) (p : PlayerId)
     (listed : Array CreatureCombatAssignment) : Except String Game :=
   g.announceCombatDamageWith trampolineDrain p listed
-
-def stepTurnMachine (g : Game) (st : TurnMachineState) : Game :=
-  g.stepTurnMachineWith trampolineDrain st
 
 def runTurnStep (g : Game) (st : TurnMachineState) : Game :=
   g.runTurnStepWith trampolineDrain st
@@ -358,18 +329,6 @@ def finishBeginOnBattlefield (g : Game) (fromId : ObjectId) (remainingIds : Arra
 
 def applyOpeningHandActions (g : Game) : Game :=
   g.applyOpeningHandActionsWith trampolineDrain
-
-def finishOpeningHands (g : Game) : Game :=
-  g.finishOpeningHandsWith trampolineDrain
-
-def beginMulliganRound (g : Game) : Game :=
-  g.beginMulliganRoundWith trampolineDrain
-
-def executeMulliganQueue (g : Game) (rest : Array PlayerId) : Game :=
-  g.executeMulliganQueueWith trampolineDrain rest
-
-def resolveDeclaredMulligans (g : Game) : Game :=
-  g.resolveDeclaredMulligansWith trampolineDrain
 
 def afterDeclaration (g : Game) (who : PlayerId) : Game :=
   g.afterDeclarationWith trampolineDrain who
@@ -435,13 +394,6 @@ def castAsPartOfResolution (g : Game) (p : PlayerId) (id : ObjectId)
 def finishHostRandom (g : Game) : Game :=
   g.finishHostRandomWith trampolineDrain
 
-def runInGameAfterRandom (g : Game) (after : AfterRandom)
-    (guardDeparted : Bool := false) : Game :=
-  g.runInGameAfterRandomWith trampolineDrain after guardDeparted
-
-def autoResolveSingleChooseObjectCore (g : Game) (id : ObjectId) : Game :=
-  g.autoResolveSingleChooseObjectCoreWith trampolineDrain id
-
 def finishAfterRandom (g : Game) (grantPriority : Bool) : Game :=
   g.finishAfterRandomWith trampolineDrain grantPriority
 
@@ -452,17 +404,6 @@ def redirectPendingAfterLeave (g : Game) (p : PlayerId)
     (abortedProposal : Bool := false) (pending : Pending := g.pending)
     (alreadyClearedProposalCkpt : Bool := false) : Game × Pending :=
   g.redirectPendingAfterLeaveWith trampolineDrain p abortedProposal pending alreadyClearedProposalCkpt
-
-def rewindAbortedProposalOnLeave (g : Game) (departed : Array PlayerId := #[]) : Game :=
-  g.rewindAbortedProposalOnLeaveWith trampolineDrain departed
-
-def applyDeferredProposalRewind (g : Game) (saved? : Option Pending)
-    (departed : Array PlayerId) : Game × Option Pending :=
-  g.applyDeferredProposalRewindWith trampolineDrain saved? departed
-
-def flushDismissedPausedBatch (g : Game) (saved? : Option Pending)
-    (hasDeferredRewind : Bool := false) : Game :=
-  g.flushDismissedPausedBatchWith trampolineDrain saved? hasDeferredRewind
 
 def restoreSavedPostLeave (g : Game) (saved? : Option Pending)
     (departed : Array PlayerId := #[]) (rewindProposal : Bool := false) : Game :=
@@ -494,9 +435,6 @@ def leavePlayersWhoLost (g : Game)
 def runSbaFixpointCore (g : Game) (st : SbaFixpointState) :
     Game × SbaFixpointState × Bool :=
   g.runSbaFixpointCoreWith trampolineDrain st
-
-def stepSbaFixpoint (g : Game) (st : SbaFixpointState) : Game :=
-  g.stepSbaFixpointWith trampolineDrain st
 
 def checkSBACountedWithLeaves (g : Game)
     (savedIn : Option Pending := none)

@@ -1,4 +1,5 @@
-import Mtg.Engine.Game.ManaAbilities
+import Mtg.Engine.Game.Entering
+import Mtg.Engine.Game.ManaAbilities.Defs
 
 /-!
 # Playing lands and mana abilities (CR 305 / 605)

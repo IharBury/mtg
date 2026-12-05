@@ -1,4 +1,4 @@
-import Mtg.Engine.Game.Expiry
+import Mtg.Engine.Game.Movement
 
 /-!
 # Attachments in play and phasing (CR 702.26)

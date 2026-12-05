@@ -1,5 +1,6 @@
+import Mtg.Engine.Game.ActivationCosts
+import Mtg.Engine.Game.Library
 import Mtg.Engine.Game.Pumps
-import Mtg.Engine.Game.SacrificeDiscard
 
 /-!
 # Searching the library (CR 701.23)
