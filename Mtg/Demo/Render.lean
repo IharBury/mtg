@@ -521,7 +521,7 @@ rendered separately by `battlefieldBlock`. -/
 def playerBlock (g : Game) (pl : Player) (viewer : Option PlayerId := none) : String :=
   let marker := if pl.id == g.activePlayer then " (active)" else ""
   let handText :=
-    if canSeeZoneFaces viewer (.hand pl.id) then
+    if canSeeZoneFaces viewer (.hand pl.id) || g.handRevealedThisTurn pl.id then
       let hand := pl.hand.toList.map (handLine g)
       if hand.isEmpty then "  (empty)" else String.intercalate "\n  " hand
     else
@@ -889,6 +889,7 @@ def header (g : Game) (viewer : Option PlayerId := none) : String :=
         match choice with
         | .morph => "morph (CR 702.37)"
         | .impending => "impending (CR 702.176)"
+        | .costSpec => "alternative cost (CR 118.9a)"
       s!" [announce {label}, {g.player p |>.name}]"
     | .chooseKicker p =>
       s!" [announce kicker (CR 702.33, {g.player p |>.name})]"
@@ -1372,7 +1373,8 @@ def zoneBlock (g : Game) (z : Zone) (viewer : Option PlayerId := none) : String 
       let lines := looked.toList.map (scryCardLine g)
       title ++ ":\n  looking at (top last):\n  " ++ String.intercalate "\n  " lines
   | _ =>
-    if !canSeeZoneFaces viewer z then
+    let handRevealed := match z with | .hand owner => g.handRevealedThisTurn owner | _ => false
+    if !canSeeZoneFaces viewer z && !handRevealed then
       title
     else if shown.isEmpty then
       s!"{title}: (empty)"

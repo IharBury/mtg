@@ -137,7 +137,9 @@ def placeSearchedBatch (g : Game) (p : PlayerId) (ids : Array ObjectId) (tapped 
 optionally shuffling) of `finishLibrarySearch`. -/
 def finishSearchAfterPlace (g : Game) (p : PlayerId) (_fromId : Option ObjectId)
     (dest : SearchDest) (after : Option Instruction) (shufflesLibrary : Bool)
-    (handRest : Array ObjectId := #[]) (cause : Option EventCause := none) : Game :=
+    (handRest : Array ObjectId := #[]) (cause : Option EventCause := none)
+    (libraryOwner? : Option PlayerId := none) : Game :=
+  let libOwner := libraryOwner?.getD p
   let g :=
     match dest with
     | .battlefieldTappedThenHand =>
@@ -145,14 +147,16 @@ def finishSearchAfterPlace (g : Game) (p : PlayerId) (_fromId : Option ObjectId)
       else g.withBatch cause fun g =>
         g.placeSearchedHandLoop p handRest (cause := cause)
     | _ => g
-  if shufflesLibrary then g.shuffleSearch p after else g
+  if shufflesLibrary then g.shuffleSearch libOwner after else g
 
 /-- Send the chosen cards to `dest`, optionally shuffle, then do `after`. An empty `ids`
 is "chooses not to find" (CR 701.23b), or "finds no ..." when `noneEligible`
 is set. -/
 def finishLibrarySearch (g : Game) (p : PlayerId) (ids : Array ObjectId)
     (dest : SearchDest) (after : Option Instruction) (kind : String)
-    (noneEligible : Bool := false) (shufflesLibrary : Bool := true) : Game :=
+    (noneEligible : Bool := false) (shufflesLibrary : Bool := true)
+    (libraryOwner? : Option PlayerId := none) : Game :=
+  let libOwner := libraryOwner?.getD p
   let allocSearchStepCause (g : Game) (source : Option ObjectId := none) : Game × EventCause :=
     match g.currentResolvingContext? with
     | some _ => g.allocDelayedCause (some p) source
@@ -162,17 +166,17 @@ def finishLibrarySearch (g : Game) (p : PlayerId) (ids : Array ObjectId)
     let msg :=
       if noneEligible then s!"{(g.player p).name} finds no {noun}"
       else s!"{(g.player p).name} chooses not to find a {noun}"
-    if !shufflesLibrary then g.logMsg msg
-    else
-      let g := g.record (GameEvent.searched g.turnNumber p p #[] (cause := some (g.resolvingOrRuleCause p)))
-      let g := g.logMsg msg
-      g.shuffleSearch p after
+    let g :=
+      if shufflesLibrary || libraryOwner?.isSome then
+        g.record (GameEvent.searched g.turnNumber p libOwner #[] (cause := some (g.resolvingOrRuleCause p)))
+      else g
+    let g := g.logMsg msg
+    if shufflesLibrary then g.shuffleSearch libOwner after else g
   else
     let recordSearchIfNeeded (g : Game) (cause : EventCause) : Game :=
-      if !shufflesLibrary then g
-      else
-        let libIds := ids.filter fun id => (g.findObject? id).any (·.zone == .library p)
-        g.record (GameEvent.searched g.turnNumber p p libIds (cause := some cause))
+      let libIds := ids.filter fun id => (g.findObject? id).any (·.zone == .library libOwner)
+      if !shufflesLibrary && libIds.isEmpty then g
+      else g.record (GameEvent.searched g.turnNumber p libOwner libIds (cause := some cause))
     match dest with
     | .battlefield tapped extraCounters =>
       let (g, cause) := allocSearchStepCause g
@@ -180,24 +184,24 @@ def finishLibrarySearch (g : Game) (p : PlayerId) (ids : Array ObjectId)
       let g := g.placeSearchedBatch p ids tapped (cause := some cause)
         (extraEntersWith := extraCounters)
       if g.pending != .none then
-        g.chainWork (.finishSearchAfterPlace p none dest after shufflesLibrary #[] (some cause))
+        g.chainWork (.finishSearchAfterPlace p none dest after shufflesLibrary #[] (some cause) libraryOwner?)
       else
-        g.finishSearchAfterPlace p none dest after shufflesLibrary #[] (some cause)
+        g.finishSearchAfterPlace p none dest after shufflesLibrary #[] (some cause) libraryOwner?
     | .hand =>
       let (g, cause) := allocSearchStepCause g
       let g := recordSearchIfNeeded g cause
       let g := g.withBatch (some cause) fun g =>
         g.placeSearchedHandLoop p ids (cause := some cause)
-      if shufflesLibrary then g.shuffleSearch p after else g
+      if shufflesLibrary then g.shuffleSearch libOwner after else g
     | .graveyard =>
       let (g, cause) := allocSearchStepCause g
       let g := recordSearchIfNeeded g cause
       let g := g.withBatch (some cause) fun g =>
         g.placeSearchedGraveyardLoop ids (cause := some cause)
       if g.pending != .none then
-        g.chainWork (.finishSearchAfterPlace p none dest after shufflesLibrary #[] (some cause))
+        g.chainWork (.finishSearchAfterPlace p none dest after shufflesLibrary #[] (some cause) libraryOwner?)
       else
-        g.finishSearchAfterPlace p none dest after shufflesLibrary #[] (some cause)
+        g.finishSearchAfterPlace p none dest after shufflesLibrary #[] (some cause) libraryOwner?
     | .topAfterShuffle =>
       let (g, cause) := allocSearchStepCause g
       let g := recordSearchIfNeeded g cause
@@ -206,13 +210,13 @@ def finishLibrarySearch (g : Game) (p : PlayerId) (ids : Array ObjectId)
         match g.findObject? id with
         | some o => g.logMsg s!"{(g.player p).name} reveals {g.name o}"
         | none => g) g
-      g.shuffleThen p (.putOnTop p ids)
+      g.shuffleThen libOwner (.putOnTop libOwner ids)
     | .exileLinked source =>
       let (g, linkCause) := allocSearchStepCause g source
       let g := recordSearchIfNeeded g linkCause
       let g := g.withBatch (some linkCause) fun g =>
         g.exileSearchedLinkedLoop p ids source (cause := some linkCause)
-      if shufflesLibrary then g.shuffleSearch p after else g
+      if shufflesLibrary then g.shuffleSearch libOwner after else g
     | .battlefieldTappedThenHand =>
       let (g, cause) := allocSearchStepCause g
       let g := recordSearchIfNeeded g cause
@@ -223,14 +227,15 @@ def finishLibrarySearch (g : Game) (p : PlayerId) (ids : Array ObjectId)
         | none => g
       if g.pending != .none then
         g.chainWork
-          (.finishSearchAfterPlace p ids[0]? dest after shufflesLibrary handRest (some cause))
+          (.finishSearchAfterPlace p ids[0]? dest after shufflesLibrary handRest (some cause) libraryOwner?)
       else
-        g.finishSearchAfterPlace p ids[0]? dest after shufflesLibrary handRest (some cause)
+        g.finishSearchAfterPlace p ids[0]? dest after shufflesLibrary handRest (some cause) libraryOwner?
 
 /-- Construct the declarative `ObjectChoiceSpec` for a CR 701.23 zone search. -/
 def mkSearchObjectSpec (eligible : Array ObjectId) (count : Nat) (dest : SearchDest)
     (after : Option Instruction) (kind : String) (zones : Array ZoneKind := #[.library])
-    (shufflesLibrary : Bool := true) (distinctNames : Bool := false) : ObjectChoiceSpec :=
+    (shufflesLibrary : Bool := true) (distinctNames : Bool := false)
+    (libraryOwner? : Option PlayerId := none) : ObjectChoiceSpec :=
   let tappedThenHand := dest == .battlefieldTappedThenHand
   let defaultPick : ObjectChoiceDefault :=
     if distinctNames then .distinctNames count
@@ -239,10 +244,10 @@ def mkSearchObjectSpec (eligible : Array ObjectId) (count : Nat) (dest : SearchD
     prompt := s!"search for {kind}"
     policy := .range 0 count true distinctNames
     defaultPick
-    action := .finishSearch dest after kind eligible.isEmpty shufflesLibrary
+    action := .finishSearch dest after kind eligible.isEmpty shufflesLibrary libraryOwner?
     searchDisplay? := some { kind, zones, shufflesLibrary, tappedThenHand, distinctNames } }
 
-/-- Search `p`'s library for up to `count` cards matching live-object predicate
+/-- Search `p`'s (or `libraryOwner?`'s) library for up to `count` cards matching live-object predicate
 `pred` (CR 701.23). The player looks at all cards in the library (CR 701.23a)
 and chooses which matching cards to find, or none (CR 701.23b). `optional` (or a
 hand/graveyard-and/or-library search) offers a choice to skip searching the
@@ -251,21 +256,25 @@ def beginLibrarySearchObj (g : Game) (p : PlayerId) (pred : GameObject → Bool)
     (dest : SearchDest) (count : Nat := 1) (after : Option Instruction := none)
     (alsoHand : Bool := false) (optional : Bool := false)
     (alsoGraveyard : Bool := false) (includeLibrary : Bool := true)
-    (distinctNames : Bool := false) : Game :=
-  if !g.stillInGame p then g
+    (distinctNames : Bool := false) (libraryOwner? : Option PlayerId := none)
+    (shufflesLibrary? : Option Bool := none) : Game :=
+  let libOwner := libraryOwner?.getD p
+  let shuffles := shufflesLibrary?.getD includeLibrary
+  if !g.stillInGame p || !g.stillInGame libOwner then g
   else
     let keep (id : ObjectId) := (g.findObject? id).any (fun o => isDiscardableCard o && pred o)
     let pl := g.player p
-    let handElig := if count > 0 && alsoHand then pl.hand.filter keep else #[]
-    let gyElig := if count > 0 && alsoGraveyard then pl.graveyard.filter keep else #[]
-    let libElig := if count > 0 && includeLibrary then pl.library.filter keep else #[]
+    let libPl := g.player libOwner
+    let handElig := if count > 0 && alsoHand then libPl.hand.filter keep else #[]
+    let gyElig := if count > 0 && alsoGraveyard then libPl.graveyard.filter keep else #[]
+    let libElig := if count > 0 && includeLibrary then libPl.library.filter keep else #[]
     let eligible := handElig ++ gyElig ++ libElig
     let searchZones : Array ZoneKind :=
       (if alsoHand then #[.hand] else #[]) ++
       (if alsoGraveyard then #[.graveyard] else #[]) ++
       (if includeLibrary then #[.library] else #[])
     let fullSpec := mkSearchObjectSpec eligible count dest after kind searchZones
-      (shufflesLibrary := includeLibrary) (distinctNames := distinctNames)
+      (shufflesLibrary := shuffles) (distinctNames := distinctNames) (libraryOwner? := libraryOwner?)
     if optional then
       g.beginResolutionChoice p
         (.chooseBool s!"may search for {kind}: accept, or decline"
@@ -274,7 +283,7 @@ def beginLibrarySearchObj (g : Game) (p : PlayerId) (pred : GameObject → Bool)
         s!"{pl.name} may search for {kind}"
     else if includeLibrary && alsoHand then
       let handSpec := mkSearchObjectSpec handElig count dest after kind #[.hand]
-        (shufflesLibrary := false) (distinctNames := distinctNames)
+        (shufflesLibrary := false) (distinctNames := distinctNames) (libraryOwner? := libraryOwner?)
       g.beginResolutionChoice p
         (.chooseBool s!"may search library as well as hand for {kind}: accept, or decline for hand only"
           (defaultAns := if !handElig.isEmpty || eligible.isEmpty then .decline else .accept)
@@ -282,7 +291,7 @@ def beginLibrarySearchObj (g : Game) (p : PlayerId) (pred : GameObject → Bool)
         s!"{pl.name} may search their hand and/or library for {kind}"
     else if includeLibrary && alsoGraveyard then
       let gySpec := mkSearchObjectSpec gyElig count dest after kind #[.graveyard]
-        (shufflesLibrary := false) (distinctNames := distinctNames)
+        (shufflesLibrary := false) (distinctNames := distinctNames) (libraryOwner? := libraryOwner?)
       g.beginResolutionChoice p
         (.chooseBool s!"may search library as well as graveyard for {kind}: accept, or decline for graveyard only"
           (defaultAns := if !gyElig.isEmpty || eligible.isEmpty then .decline else .accept)
@@ -300,10 +309,10 @@ def beginLibrarySearchObj (g : Game) (p : PlayerId) (pred : GameObject → Bool)
       else
         g.beginResolutionChoice p (.chooseObjects fullSpec)
           s!"{pl.name} searches their hand for {kind}"
-    else if eligible.isEmpty && pl.library.isEmpty then
-      let g := g.record (GameEvent.searched g.turnNumber p p #[] (cause := some (g.resolvingOrRuleCause p)))
+    else if eligible.isEmpty && libPl.library.isEmpty then
+      let g := g.record (GameEvent.searched g.turnNumber p libOwner #[] (cause := some (g.resolvingOrRuleCause p)))
       let g := g.logMsg s!"{pl.name} finds no {searchNoun kind}"
-      g.shuffleSearch p after
+      if shuffles then g.shuffleSearch libOwner after else g
     else
       g.beginResolutionChoice p (.chooseObjects fullSpec)
         s!"{pl.name} searches for {kind}"

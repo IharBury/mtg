@@ -189,7 +189,7 @@ def parseManaCost (cost : ManaCost) : ParsedManaCost := Id.run do
   let mut minU : Nat := 0
   for s in cost.symbols do
     match s with
-    | .colored c =>
+    | .colored c | .phyrexian c =>
       let i := manaTypeIdx (.colored c)
       fixed := fixed.set! i (fixed[i]! + 1)
       minU := minU + 1

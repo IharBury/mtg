@@ -48,6 +48,8 @@ inductive ProposalChange where
   | chosenAltCast (v : Option AlternativeCastChoice)
   | morphAnnounced (v : Bool)
   | impendingAnnounced (v : Bool)
+  | altCostAnnounced (v : Bool)
+  | altCostSpec (v : Option CostSpec)
   | kicked (v : Bool)
   | kickerAnnounced (v : Bool)
   | timesKicked (n : Nat)
@@ -144,6 +146,8 @@ inductive ReplacementKind where
   | multiplyDamage (source : Option ObjectId) (factor : Nat := 2)
   /-- CR 616.1e / 119: Modifies life gained by `player` (`amount * mult + add`). -/
   | modifyLifeGain (player : PlayerId) (add : Nat := 0) (mult : Nat := 1)
+  /-- CR 616.1e / 701.17: Modifies cards milled by `player` (`count * mult + add`). -/
+  | modifyMill (player : PlayerId) (add : Nat := 0) (mult : Nat := 1)
   /-- CR 616.1e / 111: Creates `extraCount` extra `extraToken`s alongside each token
   matching `triggerPred` created by `player`. -/
   | createExtraTokenWithFood (player : PlayerId) (extraToken : CardDef)
@@ -357,6 +361,9 @@ inductive PlayerRule where
   | hexproof (from? : Option QualityFilter := none) (sourceId? : Option ObjectId := none)
       (controller? : Option PlayerId := none)
   | maxHandSize (limit? : Option Nat)
+  | cantActivateAbilities
+  | handRevealed
+  | mayPlayFromHandOf (owner : PlayerId) (landsAllowed : Bool := true)
 deriving Inhabited, BEq
 
 /-- Continuous rule or restriction effect affecting game rules or objects (CR 611.2c / 613.11). -/

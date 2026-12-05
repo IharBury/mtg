@@ -186,7 +186,7 @@ open Mtg.Engine.Tests
 #guard parseValueExpr "the number of planeswalker types among planeswalkers you control" ==
   some (.subtypeCount .planeswalker (.inZones .battlefield (.all #[.hasType .planeswalker, .controlledBy .you])))
 #guard parseValueExpr "your devotion to blue" ==
-  some (.manaSymbols (some .blue) (.inZones .battlefield (.controlledBy .you)))
+  some (.manaSymbols (ColorSet.singleton .blue) (.inZones .battlefield (.controlledBy .you)))
 #guard parseValueExpr "the number of +1/+1 counters on this permanent plus 2" ==
   some (.binary .add (.counterCount (some .plusOnePlusOne) .this) (.const 2))
 #guard parseValueExpr "this permanent's power" == some (.objectStat .power .this)
@@ -212,7 +212,7 @@ open Mtg.Engine.Tests
     .playerMetric .spellsCastThisTurn .you,
     .playerMetric .lifeGainedThisTurn .you,
     .playerMetric .poisonCounters .you,
-    .manaSymbols (some .black) (.inZones .battlefield (.controlledBy .you)),
+    .manaSymbols (ColorSet.singleton .black) (.inZones .battlefield (.controlledBy .you)),
     .binary .mul (.const 2) (.objectStat .power .this),
     .binary .divFloor (.playerMetric .life .you) (.const 2)
   ]
@@ -458,8 +458,8 @@ private def env : EvalEnv := {
 
 -- ValueExpr queries: devotion/manaSymbols, player metrics, step metrics, binary arithmetic (incl. divFloor by 0).
 #guard
-  EvalExpr.evalValue g16 env (.manaSymbols (some .green) (.inZones .battlefield (.controlledBy .you))) == 2 &&
-  EvalExpr.evalValue g16 env (.manaSymbols (some .blue) (.inZones .battlefield (.controlledBy .you))) == 2 &&
+  EvalExpr.evalValue g16 env (.manaSymbols (ColorSet.singleton .green) (.inZones .battlefield (.controlledBy .you))) == 2 &&
+  EvalExpr.evalValue g16 env (.manaSymbols (ColorSet.singleton .blue) (.inZones .battlefield (.controlledBy .you))) == 2 &&
   EvalExpr.evalValue g16 env (.playerMetric .life .you) == 20 &&
   EvalExpr.evalValue g16 env (.playerMetric .graveyardSize .you) == 2 &&
   EvalExpr.evalValue g16 env (.playerMetric .poisonCounters .you) == 2 &&

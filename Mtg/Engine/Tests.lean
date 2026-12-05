@@ -113,4 +113,5 @@ keep working.
 - `Events`: the game event log, conditions read from it, and trigger and replacement matching
 - `StarTrek`: Star Trek (TRK) Station/Spacecraft, Beam me up, facing a dilemma, Assimilate, Discover, Sunburst, strange new worlds, and TRK static/replacement rules
 - `StarTrekCommander`: Star Trek Commander (TRC) rebound, suspend, manifest, exert, goad, hideaway, multikicker, squad, replicate, undaunted, battle cry, melee, shroud, fear, extra phases, ending a phase, and TRC static/replacement rules
+- `StarTrekStardates`: Star Trek Stardates (SDS) Phyrexian mana payment, static alternative costs, dual-color devotion, mill replacements, modal spell counts, opponent-hand play/reveal/ability-lock, and SDS card checks
 -/

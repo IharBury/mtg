@@ -123,6 +123,19 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
           | some atkNp, some scNp =>
             return some #[.ruleModifying none (.trigger (.extraTrigger scNp.filter 1 (some (.attackedWith atkNp.filter.pred 1))))]
           | _, _ => pure ()
+  if sl.startsWithLow "if " && selfLow.contains " dying causes a triggered ability of " &&
+      sl.endsWithLow " to trigger, that ability triggers an additional time" then
+    if let some rest := sl.dropPrefixLow? "if " then
+      if let some (diedStr, afterDied) := splitFirstCI? rest " dying causes a triggered ability of " then
+        if let some scStr := dropSuffixCI? afterDied " to trigger, that ability triggers an additional time" then
+          match parseNounPhrase diedStr, parseNounPhrase scStr with
+          | some diedNp, some scNp =>
+            return some #[.ruleModifying none (.trigger (.extraTrigger scNp.filter 1 (some (.permanentDied diedNp.filter.pred 1))))]
+          | _, _ => pure ()
+  if let some rest := sl.dropPrefixLow? "you may " then
+    if let some costStr := dropSuffixCI? rest " rather than pay this spell's mana cost" then
+      if let some cs := parseCostSpec costStr then
+        return some #[.costModifier none .thisSpell (.alternativeCost cs)]
   if selfLow.contains "you can't lose the game" && selfLow.contains "your opponents can't win the game" then
     return some #[StaticAbility.cantLoseAndOpponentsCantWin]
   if selfLow.contains "creatures you control can't have -1/-1 counters put on them" then
@@ -153,6 +166,58 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
       if let some nStr := dropSuffixCI? addStr " instead" then
         if let some n := parseNatWord? nStr then
           return some #[.replacement none (.modifyLifeGain .you n 1)]
+  if let some rest := sl.dropPrefixLow? "if " then
+    if let some (whoStr, millTail) := splitFirstCI? rest " would mill one or more cards, " then
+      if let some who := parsePlayerFilter? whoStr then
+        if let some (_, afterMill) := splitFirstCI? millTail " mill " then
+          if let some multPart := dropSuffixCI? afterMill " that many cards instead" then
+            let mult? : Option Nat :=
+              if lower multPart == "twice" then some 2
+              else if let some mStr := dropSuffixCI? multPart " times" then parseNatWord? mStr
+              else none
+            if let some m := mult? then
+              return some #[.replacement none (.modifyMill who 0 m)]
+          if let some addStr := dropPrefixCI? afterMill "that many cards plus " then
+            if let some nStr := dropSuffixCI? addStr " instead" then
+              if let some n := parseNatWord? nStr then
+                return some #[.replacement none (.modifyMill who n 1)]
+    if let some (srcStr, dmgTail) := (splitFirstCI? rest " would deal noncombat damage").orElse
+        (fun _ => splitFirstCI? rest " would deal damage") then
+      let noncombat := selfLow.contains " would deal noncombat damage"
+      if let some (recPart, replPart) := splitFirstCI? dmgTail ", " then
+        let rec? : Option RecipientFilter :=
+          let rClean := recPart.trimAscii.copy
+          if rClean.isEmpty then some .any
+          else if let some toStr := dropPrefixCI? rClean "to " then
+            let tl := lower toStr
+            if tl == "an opponent or a permanent an opponent controls" then
+              some (.playerOrObject .opponent { zones := .battlefield, pred := .controlledBy .opponent })
+            else if let some (pPart, oPart) := splitFirstCI? toStr " or " then
+              match parsePlayerFilter? pPart, parseNounPhrase oPart with
+              | some pf, some np => some (.playerOrObject pf np.filter)
+              | _, _ => none
+            else if let some pf := parsePlayerFilter? toStr then some (.player pf)
+            else if let some np := parseNounPhrase toStr then some (.object np.filter)
+            else none
+          else none
+        let srcSc? : Option ObjectFilter := (parseNounPhrase srcStr).map (·.filter)
+        if let (some srcSc, some rec) := (srcSc?, rec?) then
+          let rLow := lower replPart
+          if let some (_, afterPlus) := splitFirstCI? replPart "that much damage plus " then
+            if let some amtStr := dropSuffixCI? afterPlus " instead" then
+              if let some amt := parseValueExpr amtStr then
+                return some #[.replacement none (.modifyDamage srcSc noncombat rec 1 amt)]
+          else if let some (_, afterDeals) := splitFirstCI? replPart " deals " then
+            if let some multPart := (dropSuffixCI? afterDeals " that much damage instead").orElse
+                (fun _ => dropSuffixCI? afterDeals " that much instead") then
+              let mult? : Option Nat :=
+                if lower multPart == "twice" then some 2
+                else if let some mStr := dropSuffixCI? multPart " times" then parseNatWord? mStr
+                else none
+              if let some m := mult? then
+                return some #[.replacement none (.modifyDamage srcSc noncombat rec m (.const 0))]
+          else if rLow.contains "double" then
+            return some #[.replacement none (.modifyDamage srcSc noncombat rec 2 (.const 0))]
   if sl.startsWithLow "if you would draw a card, you " &&
       selfLow.contains "choose land or nonland and reveal cards from the top of your library until you reveal a card of the chosen kind" then
     let opt := selfLow.contains "may instead"

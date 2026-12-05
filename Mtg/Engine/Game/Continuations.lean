@@ -607,6 +607,8 @@ def stepWorkStepWith (g : Game) (drain : TrampolineDrain) (step : WorkStep) : Ga
     g.dealAssignedCombatDamageWith drain startIdx (isResume := true)
   | .gainLife p n cause =>
     g.gainLife p n (cause := cause)
+  | .mill p n cause followUp? =>
+    g.millWithFollowUp p n (cause := cause) (followUp? := followUp?)
   | .putCounters targetId kind n byPlayer cause log? entersWith requireSaga =>
     g.putCountersCore targetId kind n (byPlayer := byPlayer) (cause := cause)
       (log? := log?) (entersWith := entersWith) (requireSaga := requireSaga)
@@ -795,8 +797,8 @@ def stepWorkStepWith (g : Game) (drain : TrampolineDrain) (step : WorkStep) : Ga
     g.finishFreshAmass controller subtype n attach (cause := cause) (startEventIdx := startEventIdx)
   | .finishPlaceSearched p fromId name tapped _ =>
     g.finishPlaceSearched p fromId name tapped
-  | .finishSearchAfterPlace p fromId dest after fromLibrary handRest cause =>
-    g.finishSearchAfterPlace p fromId dest after fromLibrary handRest cause
+  | .finishSearchAfterPlace p fromId dest after fromLibrary handRest cause libraryOwner? =>
+    g.finishSearchAfterPlace p fromId dest after fromLibrary handRest cause libraryOwner?
   | .surveilMoveLoop p remainingGy cause =>
     g.surveilMoveLoop p remainingGy cause
   | .finishSurveilPostMove p card fromId remainingGy cause =>
@@ -863,16 +865,8 @@ def stepWorkStepWith (g : Game) (drain : TrampolineDrain) (step : WorkStep) : Ga
     g.resumeFlickerLoop remainingIds exiledPreIds enteredFromIds logText stage
       tapped onlyLandTapped clearExileFields cause preBattlefield
   | .finishMillChooseForHand p preIds types matchedPreIds max mustOne allMatches maxPut cause =>
-    if allMatches then
-      let pred : GameObject → Bool :=
-        if types.isEmpty then (g.isPermanentCard ·)
-        else (fun o => types.any (g.hasType o ·))
-      g.finishMillThenPutFromPublic p preIds pred maxPut cause
-    else
-      let pred : ObjectId → GameObject → Bool :=
-        if !types.isEmpty then (fun _ o => types.any (g.hasType o ·))
-        else (fun preId _ => matchedPreIds.contains preId)
-      g.finishMillChooseForHand p preIds pred max mustOne (cause := cause)
+    g.runMillFollowUp p preIds
+      { types, matchedPreIds, max, mustOne, allMatches, maxPut } cause
   | .finishPostStep step =>
     g.stepPostStepWith drain step
   | .setLife p life msg cause =>

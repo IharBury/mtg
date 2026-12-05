@@ -186,7 +186,7 @@ inductive ValueExpr where
   | colorCountAmong (objs : ObjectExpr)
   | playerMetric (metric : PlayerMetric) (who : PlayerExpr)
   | maxControlled (who : PlayerFilter) (pred : ObjectPred)
-  | manaSymbols (color? : Option Color) (objs : ObjectExpr)
+  | manaSymbols (colors : ColorSet) (objs : ObjectExpr)
   | manaSpent (obj : ObjectExpr) (distinctColors : Bool := false)
   | castCount (kind : CastCountKind) (obj : ObjectExpr)
   | stepMetric (metric : StepMetric) (v : VarId)

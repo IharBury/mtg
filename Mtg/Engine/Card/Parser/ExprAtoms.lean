@@ -603,6 +603,13 @@ def scanNounTokens (toks : Array String) (idx0 : Nat) (otherBeforeTarget : Bool)
       else if tok == "permanent" || tok == "permanents" || tok == "source" || tok == "sources" then
         if tok == "permanents" || tok == "sources" then sawPluralHead := true
         sawAnyNounOrMod := true; idx := idx + 1
+      else if tok == "modal" && idx + 1 < toks.size &&
+          (lower (stripTrailingComma toks[idx + 1]!) == "spell" ||
+           lower (stripTrailingComma toks[idx + 1]!) == "spells") then
+        let nextW := lower (stripTrailingComma toks[idx + 1]!)
+        if nextW == "spells" then sawPluralHead := true
+        preds := preds.push (.isKind .modalSpell)
+        sawSpellHead := true; sawAnyNounOrMod := true; idx := idx + 2
       else if tok == "spell" || tok == "spells" then
         if tok == "spells" then sawPluralHead := true
         preds := preds.push (.isKind .spell)

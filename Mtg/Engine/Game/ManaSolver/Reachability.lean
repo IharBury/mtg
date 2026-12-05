@@ -31,6 +31,7 @@ private def convokeImproviseStepCosts (cost : ManaCost) (colors? : Option ColorS
         | .colored c => colors.contains c
         | .hybrid a b => colors.contains a || colors.contains b
         | .twobrid c => colors.contains c
+        | .phyrexian c => colors.contains c
         | _ => false
       if matchesCol && !seenSyms.contains s then
         seenSyms := seenSyms.push s

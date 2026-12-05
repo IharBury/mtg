@@ -253,7 +253,8 @@ def parseRulesCompositional (base : CardDef) (rules : List String) : Except Stri
         bLow.startsWith "this spell can't be countered" ||
         bLow.startsWith "you can't cast this spell" ||
         bLow.startsWith "you may cast this spell as though it had flash" ||
-        (bLow.contains "you may cast this spell without paying its mana cost")
+        (bLow.contains "you may cast this spell without paying its mana cost") ||
+        (bLow.contains " rather than pay this spell's mana cost")
       if looksLikeSpellStatic then
         if let some sas := parseStaticAbilityComp pre c.name then
           c := { c with staticAbilities := c.staticAbilities ++ sas }

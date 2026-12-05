@@ -130,7 +130,7 @@ private def evalSpellCostMods (g : Game) (card : GameObject) (face : CardDef) (c
             if !amt.mentionsTarget then (inc + (EvalExpr.evalValue g selfEnv amt).toNat, red) else (inc, red)
           | .reduceGeneric amt =>
             if !amt.mentionsTarget then (inc, red + (EvalExpr.evalValue g selfEnv amt).toNat) else (inc, red)
-          | .alternativeFree => (inc, red)
+          | .alternativeFree | .alternativeCost _ => (inc, red)
         else (inc, red)
       | _ => (inc, red)) (0, 0)
   let peerObjs := g.battlefield ++ g.zoneObjects .command
@@ -156,13 +156,13 @@ private def evalSpellCostMods (g : Game) (card : GameObject) (face : CardDef) (c
             | .reduceGeneric amt =>
               if !amt.mentionsTarget then (inc, red + (EvalExpr.evalValue g env amt).toNat, omni)
               else (inc, red, omni)
-            | .alternativeFree => (inc, red, omni)
+            | .alternativeFree | .alternativeCost _ => (inc, red, omni)
           else (inc, red, omni)
         | _ =>
           if checkOmnipresent && !omni && isBfOrEmblem then
             let matched := ab.anyRule fun cond? r =>
               match r with
-              | .play (.mayPlayFrom who .hand pred _ _ _ true _ _ _ _ _) =>
+              | .play (.mayPlayFrom who .hand pred _ _ _ true _ _ _ _ _ _) =>
                 EvalExpr.matchesPlayerFilter g env who caster &&
                   cond?.all (EvalExpr.evalCondition g env) &&
                   EvalExpr.evalObjectPred g env spellView pred

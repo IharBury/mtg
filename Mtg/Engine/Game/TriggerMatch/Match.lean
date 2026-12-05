@@ -38,7 +38,7 @@ CR 603.2d `extraTriggerCopies`, and Windcrag Siege Mardu attack doubling. -/
       else
         ((post.findObject? source.id).filter fun o =>
           !(o.zone == .battlefield && o.status.phasedOut && !source.status.phasedOut)).getD source
-    let copies := board.extraTriggerCopies controller source (causeEv? := causeEv?) + 1
+    let copies := board.extraTriggerCopies controller source (causeEv? := causeEv?) (matchedPat? := some matchedPat) + 1
     let wt : WaitingTrigger :=
       { controller, source := curSource, ability := ab, pattern := matchedPat,
         lastKnownPower, lastKnownToughness,

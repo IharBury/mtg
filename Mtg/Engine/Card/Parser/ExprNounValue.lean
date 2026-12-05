@@ -586,10 +586,17 @@ partial def parseValueExpr (raw : String) : Option ValueExpr := Id.run do
     | some va, some vb => return some (.binary .divFloor va vb)
     | _, _ => pure ()
 
-  -- Devotion shorthand (`your devotion to <color>`).
+  -- Devotion shorthand (`your devotion to <color>` / `your devotion to <c1> and <c2>`).
   if let some colStr := sl.dropPrefixLow? "your devotion to " then
-    if let some c := parseColorWord? colStr then
-      return some (.manaSymbols (some c) (.inZones .battlefield (.controlledBy .you)))
+    let parts := ((colStr.replace ", and " " and ").splitOn " and ").map (·.trimAscii.copy) |>.filter (!·.isEmpty)
+    let cols := parts.filterMap parseColorWord?
+    if !cols.isEmpty && cols.length == parts.length then
+      return some (.manaSymbols (ColorSet.ofList cols) (.inZones .battlefield (.controlledBy .you)))
+
+  -- Modal spell mode-count query (`the number of times you chose a mode for <obj>`).
+  if let some objStr := sl.dropPrefixLow? "the number of times you chose a mode for " then
+    if let some obj := parseObjectExpr? objStr then
+      return some (.castCount .modesChosen obj)
 
   -- Player metrics (`<who>'s life total`, `the number of cards in <who> hand/library/graveyard`, etc.).
   if let some pre := sl.dropSuffixLow? " life total" then
@@ -623,18 +630,27 @@ partial def parseValueExpr (raw : String) : Option ValueExpr := Id.run do
       if let some who := parsePlayerExpr? whoStr then
         return some (.playerMetric .lifeLostThisTurn who)
 
-  -- Mana symbols (`the number of [<color>] mana symbols in the mana costs of <objs>`).
+  -- Mana symbols (`the number of [<colors>] mana symbols in the mana costs of <objs>`).
   if let some rest := sl.dropPrefixLow? "the number of " then
     if let some (pre, objStr) := splitFirstCI? rest "mana symbols in the mana costs of " then
       if let some objs := parseObjectExpr? objStr then
-        if pre.isEmpty then return some (.manaSymbols none objs)
-        else if let some c := parseColorWord? pre then return some (.manaSymbols (some c) objs)
+        let preT := pre.trimAscii.copy
+        if preT.isEmpty then return some (.manaSymbols ColorSet.empty objs)
+        else
+          let parts := ((preT.replace ", and " " and ").splitOn " and ").map (·.trimAscii.copy) |>.filter (!·.isEmpty)
+          let cols := parts.filterMap parseColorWord?
+          if !cols.isEmpty && cols.length == parts.length then
+            return some (.manaSymbols (ColorSet.ofList cols) objs)
 
-  -- Domain / Delirium / subtype counts.
+  -- Domain / Delirium / colors-among / subtype counts.
   if let some rest := sl.dropPrefixLow? "the number of basic land types among " then
     return (parseObjectExpr? rest).map ValueExpr.basicLandTypeCount
   if let some rest := sl.dropPrefixLow? "the number of card types among " then
     return (parseObjectExpr? rest).map ValueExpr.cardTypeCount
+  if let some rest := (sl.dropPrefixLow? "the number of colors among ").orElse
+      (fun _ => (sl.dropPrefixLow? "the number of color among ").orElse
+        (fun _ => sl.dropPrefixLow? "for each color among ")) then
+    return (parseObjectExpr? rest).map ValueExpr.colorCountAmong
   if let some rest := sl.dropPrefixLow? "the number of differently named " then
     return (parseObjectExpr? rest).map fun objs => .aggregate .countDistinct .name objs
   if let some rest := sl.dropPrefixLow? "the number of different " then

@@ -94,6 +94,12 @@ def validateActivation (g : Game) (p : PlayerId) (o : GameObject) (ab : Activate
     throw s!"{g.name o} doesn't have a story counter to remove"
   if ab.cost.removeIndestructibleCounter && o.status.indestructibleCounters == 0 then
     throw s!"{g.name o} doesn't have an indestructible counter to remove"
+  let fixedPlusOnes : Nat := ab.cost.items.foldl (fun acc item =>
+    match item with
+    | .removeCounters (.count (.const n)) (some .plusOnePlusOne) .self => acc + n.toNat
+    | _ => acc) 0
+  if fixedPlusOnes > 0 && o.status.plusOnePlusOne < fixedPlusOnes then
+    throw s!"{g.name o} doesn't have {fixedPlusOnes} +1/+1 counters to remove"
   if ab.cost.removeAnyNumberPlusOne && ab.cost.tap && o.status.tapped then
     throw s!"{g.name o} is already tapped"
   if !g.canPayLife p ab.cost.payLife then
@@ -182,6 +188,12 @@ def activateAbility (g : Game) (p : PlayerId) (id : ObjectId) (abilityIdx : Nat)
     (abilityEffect := if ab.isModal then none else some effect)
   let newId := abilityObj.id
   let g := g.logMsg s!"{pl.name} begins activating {g.name o}"
+  let g :=
+    if o.zone == .hand p && !ab.cost.discardSource && !ab.cost.exileSourceFromHand then
+      (g.record (GameEvent.revealed g.turnNumber p #[o.id]
+        (cause := some (.gameRule .abilityActivated)))).logMsg
+        s!"{pl.name} reveals {g.name o} from their hand"
+    else g
   let manaCost := g.activationManaCost p ab (some o)
   let prop : ProposedSpell := {
     caster := p

@@ -395,10 +395,11 @@ partial def parseObjWithCtx (ctx : DiscourseCtx) (raw : String) :
       DiscourseCtx.isSelfPhrase lhsLow || lhsLow == "it" || lhsLow == "that creature" ||
       lhsLow == "that permanent" || lhsLow == "target"
     let lhsIsInZone := lhsLow.contains " in " && !lhsLow.contains "target "
+    let lhsIsTarget := lhsLow.contains "target " && rhsLow.contains "target "
     let rhsIsObjUnion :=
       rhsLow.contains "target " || rhsLow == "that creature" || rhsLow == "that permanent" ||
       rhsLow == "it" || DiscourseCtx.isSelfPhrase rhsLow
-    if (lhsIsSelfOrAnaph || lhsIsInZone) && rhsIsObjUnion then
+    if (lhsIsSelfOrAnaph || lhsIsInZone || lhsIsTarget) && rhsIsObjUnion then
       let lhsRes? : Option (ObjectExpr × DiscourseCtx) :=
         if DiscourseCtx.isSelfPhrase lhsLow then some (.this, ctx)
         else if lhsLow == "it" && ctx.lastSubject?.isNone then some (.this, ctx)

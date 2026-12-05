@@ -259,9 +259,13 @@ def sourceCounterPlanForAbility (g : Game) (sourceId : ObjectId) (forObject : Op
       a.cost.removeIndestructibleCounter &&
         !g.sourceCounterCostPaidFor sourceId forObject .removeCounters (some .indestructible) sinceIdx
     removePlusOnes? :=
-      if a.cost.removeAnyNumberPlusOne &&
+      let fixedPlusOnes : Nat := a.cost.items.foldl (fun acc item =>
+        match item with
+        | .removeCounters (.count (.const n)) (some .plusOnePlusOne) .self => acc + n.toNat
+        | _ => acc) 0
+      if (a.cost.removeAnyNumberPlusOne || fixedPlusOnes > 0) &&
           !g.sourceCounterCostPaidFor sourceId forObject .removeCounters (some .plusOnePlusOne) sinceIdx then
-        some removePlusOnes
+        some (if a.cost.removeAnyNumberPlusOne then removePlusOnes else fixedPlusOnes)
       else none
     logZeroPlusOnes := true
     loyaltyDelta? := a.cost.netLoyaltyDelta chosenX
@@ -282,10 +286,15 @@ def validateSourceBattlefieldCounters (g : Game) (src : GameObject) (forObject :
       !g.sourceCounterCostPaidFor src.id forObject .removeCounters (some .indestructible) sinceIdx &&
       src.status.indestructibleCounters == 0 then
     throw s!"{g.name src} has no indestructible counter"
-  if a.cost.removeAnyNumberPlusOne &&
-      !g.sourceCounterCostPaidFor src.id forObject .removeCounters (some .plusOnePlusOne) sinceIdx &&
-      src.status.plusOnePlusOne < removePlusOnes then
-    throw s!"{g.name src} doesn't have {removePlusOnes} +1/+1 counters"
+  let fixedPlusOnes : Nat := a.cost.items.foldl (fun acc item =>
+    match item with
+    | .removeCounters (.count (.const n)) (some .plusOnePlusOne) .self => acc + n.toNat
+    | _ => acc) 0
+  if (a.cost.removeAnyNumberPlusOne || fixedPlusOnes > 0) &&
+      !g.sourceCounterCostPaidFor src.id forObject .removeCounters (some .plusOnePlusOne) sinceIdx then
+    let need := if a.cost.removeAnyNumberPlusOne then removePlusOnes else fixedPlusOnes
+    if src.status.plusOnePlusOne < need then
+      throw s!"{g.name src} doesn't have {need} +1/+1 counters"
   if let some k := a.cost.netLoyaltyDelta chosenX then
     let loyaltyAlreadyPaid :=
       g.proposedSpell.any (·.loyaltyPaid) ||

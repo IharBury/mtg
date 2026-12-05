@@ -475,7 +475,8 @@ private def parseContinuousTailStatic? (qp : QuotedAbilityParsers) (cond? : Opti
   let bmSl := LowerSlice.of bodyMain
   for (sepLow, verbW) in #[
     (" gets ", "gets"), (" get ", "get"), (" has ", "has"), (" have ", "have"),
-    (" loses ", "loses"), (" lose ", "lose"), (" is ", "is"), (" are ", "are")
+    (" loses ", "loses"), (" lose ", "lose"), (" isn't ", "isn't"), (" aren't ", "aren't"),
+    (" is ", "is"), (" are ", "are")
   ] do
     if let some (scopeStr, modRest) := bmSl.splitFirstLow? sepLow then
       if let some scope := parseStaticScope? scopeStr cardName then

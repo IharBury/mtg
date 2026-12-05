@@ -172,14 +172,20 @@ private abbrev AtomicTriggerResult :=
     return some (.castSpell who .anyObject (manaSymbolColor? := manaSymColor?), .perOccurrence, .unlimited, #[.battlefield])
   if cLow == "a prepare spell" || cLow == "a prepared spell" then
     return some (.castSpell who .anyObject (mustBePrepared := true) (manaSymbolColor? := manaSymColor?), .perOccurrence, .unlimited, #[.battlefield])
-  let (spellCore, fromZ?) : String × Option ZoneKind :=
+  let (spellCore0, fromZ?) : String × Option ZoneKind :=
     match cSl.dropSuffixLow? " from your hand" with
     | some pre => (pre, some .hand)
     | none =>
       match cSl.dropSuffixLow? " from a graveyard" with
       | some pre => (pre, some .graveyard)
-      | none => (castBody, none)
-  let spellCore := (dropSuffixCI? spellCore " spell").getD spellCore
+      | none =>
+        match cSl.dropSuffixLow? " from exile" with
+        | some pre => (pre, some .exile)
+        | none => (castBody, none)
+  if lower spellCore0 == "a modal spell" || lower spellCore0 == "modal spell" then
+    return some (.castSpell who (.isKind .modalSpell) (fromZone? := fromZ?) (manaSymbolColor? := manaSymColor?),
+      .perOccurrence, .unlimited, #[.battlefield])
+  let spellCore := (dropSuffixCI? spellCore0 " spell").getD spellCore0
   if lower spellCore == "a noncreature" then
     return some (.castSpell who (.not (.hasType .creature)) (fromZone? := fromZ?) (manaSymbolColor? := manaSymColor?),
       .perOccurrence, .unlimited, #[.battlefield])
@@ -240,6 +246,13 @@ private abbrev AtomicTriggerResult :=
 
 @[noinline] private def parsePlayerLedVerbTrigger? (who : PlayerFilter)
     (rSl : LowerSlice) (cardName : String) : Option AtomicTriggerResult := Id.run do
+  if let some playStr := (rSl.dropPrefixLow? "play a card from ").orElse
+      (fun _ => rSl.dropPrefixLow? "plays a card from ") then
+    if let some z := parseZoneKind? playStr then
+      let pat := TriggerPattern.or
+        (.castSpell who .anyObject (fromZone? := some z))
+        (.zoneChange (.hasType .land) (.ofZone z) (.ofZone .battlefield) (some .playLand) (some who))
+      return some (pat, .perOccurrence, .unlimited, #[.battlefield])
   if let some exStr := (rSl.dropPrefixLow? "exert ").orElse (fun _ => rSl.dropPrefixLow? "exerts ") then
     if let some (pred, isBatch) := parseTriggerSubjectPred? exStr cardName then
       return some (.exerts pred, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])

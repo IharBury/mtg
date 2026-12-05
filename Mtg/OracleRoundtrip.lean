@@ -9,8 +9,8 @@ Native full-catalog verification gate:
   card names, `modellingError? == none`, FRA prepare-face completeness, and
   structural `parseOracleCard (renderFullOracle c) == .ok c` round-trips across
   all cards in `supportedCatalogCards`.
-- Verifies catalog-to-ruling card-name coverage across MSH, FRA, FRC, TRK, and
-  TRC against `uniqueOracleRulings`.
+- Verifies catalog-to-ruling card-name coverage across MSH, FRA, FRC, TRK, TRC,
+  and SDS against `uniqueOracleRulings`.
 -/
 
 open Mtg.Engine
@@ -89,7 +89,7 @@ def main : IO UInt32 := do
       KeywordAbility.hasDeathtouch c.keywords && KeywordAbility.hasLifelink c.keywords))
 
   -- Full-catalog set sizes and per-set name uniqueness
-  fails := fails + (← checkInvariant "supportedCatalogCards.size == 1643" (supportedCatalogCards.size == 1643))
+  fails := fails + (← checkInvariant "supportedCatalogCards.size == 1673" (supportedCatalogCards.size == 1673))
   fails := fails + (← checkInvariant "hobbitCards.size == 193" (hobbitCards.size == 193))
   fails := fails + (← checkInvariant "hobbitEternalCards.size == 117" (hobbitEternalCards.size == 117))
   fails := fails + (← checkInvariant "mshCards.size == 286" (mshCards.size == 286))
@@ -97,6 +97,7 @@ def main : IO UInt32 := do
   fails := fails + (← checkInvariant "realityFractureCommanderCards.size == 87" (realityFractureCommanderCards.size == 87))
   fails := fails + (← checkInvariant "starTrekCards.size == 311" (starTrekCards.size == 311))
   fails := fails + (← checkInvariant "starTrekCommanderCards.size == 351" (starTrekCommanderCards.size == 351))
+  fails := fails + (← checkInvariant "starTrekStardatesCards.size == 30" (starTrekStardatesCards.size == 30))
 
   let (hobNames, hobDups) := nameSetOf hobbitCards
   let (hocNames, hocDups) := nameSetOf hobbitEternalCards
@@ -105,10 +106,12 @@ def main : IO UInt32 := do
   let (frcNames, frcDups) := nameSetOf realityFractureCommanderCards
   let (trkNames, trkDups) := nameSetOf starTrekCards
   let (trcNames, trcDups) := nameSetOf starTrekCommanderCards
+  let (sdsNames, sdsDups) := nameSetOf starTrekStardatesCards
   let _ := (hobNames, hocNames)
   for (setLabel, dups) in [
     ("HOB", hobDups), ("HOC", hocDups), ("MSH", mshDups),
-    ("FRA", fraDups), ("FRC", frcDups), ("TRK", trkDups), ("TRC", trcDups)
+    ("FRA", fraDups), ("FRC", frcDups), ("TRK", trkDups), ("TRC", trcDups),
+    ("SDS", sdsDups)
   ] do
     if !dups.isEmpty then
       IO.println s!"DUPLICATE NAMES [{setLabel}]: {dups.toList}"
@@ -124,7 +127,10 @@ def main : IO UInt32 := do
     "All Good Things . . .", "Hit It!",
     "Hugh, First of Many", "Võx, Child of the Collective",
     "Sulu, Heroic Helmsman", "World at War", "Own the Day",
-    "The Best of Both Worlds"
+    "The Best of Both Worlds",
+    "Drivnod, Carnage Dominus", "Flare of Fortitude",
+    "Mogis, God of Slaughter", "Riku of Many Paths",
+    "Sen Triplets", "Talon Gates of Madara"
   ] do
     fails := fails + (← checkInvariant s!"supported catalog contains {nm}" (allNames.contains nm))
 
@@ -135,7 +141,7 @@ def main : IO UInt32 := do
       | some face => face.spellEffect.isSome
       | none => true))
 
-  -- Catalog-to-ruling card-name coverage across MSH, FRA, FRC, TRK, and TRC
+  -- Catalog-to-ruling card-name coverage across MSH, FRA, FRC, TRK, TRC, and SDS
   fails := fails + (← checkInvariant "MSH ruling cards in mshCards"
     (uniqueMshOracleRulings.all fun r =>
       r.cards.any fun n => mshNames.contains n || n == "T'Challa, the Black Panther"))
@@ -179,6 +185,20 @@ def main : IO UInt32 := do
     (trcRuledCards.size == 214))
   fails := fails + (← checkInvariant s!"TRC ruling-card associations == 829 (got {trcAssocCount})"
     (trcAssocCount == 829))
+
+  fails := fails + (← checkInvariant "SDS ruling cards in starTrekStardatesCards"
+    (uniqueSdsOracleRulings.all fun r =>
+      r.cards.any sdsNames.contains &&
+        (if r.sets.all (· == "sds") then r.cards.all sdsNames.contains else true)))
+  let (sdsRuledCards, sdsAssocCount) :=
+    uniqueSdsOracleRulings.foldl (init := ((Std.HashSet.emptyWithCapacity 64 : Std.HashSet String), 0))
+      fun (seen, cnt) r =>
+        r.cards.foldl (init := (seen, cnt)) fun (s, k) n =>
+          if sdsNames.contains n then (s.insert n, k + 1) else (s, k)
+  fails := fails + (← checkInvariant s!"SDS unique ruled cards == 24 (got {sdsRuledCards.size})"
+    (sdsRuledCards.size == 24))
+  fails := fails + (← checkInvariant s!"SDS ruling-card associations == 102 (got {sdsAssocCount})"
+    (sdsAssocCount == 102))
 
   -- Single pass over supportedCatalogCards: non-empty name, modellingError?, and structural round-trip
   let mut catalogChecked : Nat := 0

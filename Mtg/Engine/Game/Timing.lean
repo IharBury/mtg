@@ -454,7 +454,7 @@ Cycling and other activated abilities of those cards are still illegal. -/
 def controlsPlayLandsFromGraveyard (g : Game) (p : PlayerId) : Bool :=
   g.anyControlledPlayRule p fun _ env pr =>
     match pr with
-    | .mayPlayFrom who z pred true false _ _ _ z2? _ false _ =>
+    | .mayPlayFrom who z pred true false _ _ _ z2? _ false _ _ =>
       (z == .graveyard || z2? == some .graveyard) &&
         (pred == .hasType .land || pred == .anyObject) &&
         EvalExpr.matchesPlayerFilter g env who p
@@ -465,7 +465,7 @@ play or cast `o` from zone `zk` (CR 601.3 / 305.1). -/
 def controlsStaticPlayFromZone (g : Game) (p : PlayerId) (o : GameObject) (zk : ZoneKind) : Bool :=
   g.anyControlledPlayRule p fun _ env pr =>
     match pr with
-    | .mayPlayFrom who z pred landsAllowed false _ _ _ z2? _ false _ =>
+    | .mayPlayFrom who z pred landsAllowed false _ _ _ z2? _ false _ _ =>
       (z == zk || z2? == some zk) &&
         EvalExpr.matchesPlayerFilter g env who p &&
         (!g.isLand o || landsAllowed) &&
@@ -486,7 +486,7 @@ def effectiveBeamMeUpCostFor? (g : Game) (p : PlayerId) (o : GameObject)
     else
       let granted := g.anyControlledPlayRule p fun src env pr =>
         match pr with
-        | .mayPlayFrom who z pred _ false _ _ _ z2? _ true cantRetSrc =>
+        | .mayPlayFrom who z pred _ false _ _ _ z2? _ true cantRetSrc _ =>
           (z == .graveyard || z2? == some .graveyard) &&
             (!cantRetSrc || returnedId?.all (· != src.id)) &&
             EvalExpr.matchesPlayerFilter g env who p &&
@@ -531,7 +531,7 @@ the top of their library. Does not grant flash or change timing. -/
 def controlsCastCreaturesFromTop (g : Game) (p : PlayerId) : Bool :=
   g.anyControlledPlayRule p fun _ env pr =>
     match pr with
-    | .mayPlayFrom who .library (.hasType .creature) false false _ _ _ _ _ _ _ =>
+    | .mayPlayFrom who .library (.hasType .creature) false false _ _ _ _ _ _ _ _ =>
       EvalExpr.matchesPlayerFilter g env who p
     | _ => false
 
@@ -540,7 +540,7 @@ a creature spell from there. Timing is still checked by `canCast`. -/
 def controlsPlayLandsFromTop (g : Game) (p : PlayerId) : Bool :=
   g.anyControlledPlayRule p fun _ env pr =>
     match pr with
-    | .mayPlayFrom who .library (.hasType .land) true false _ _ _ _ _ _ _ =>
+    | .mayPlayFrom who .library (.hasType .land) true false _ _ _ _ _ _ _ _ =>
       EvalExpr.matchesPlayerFilter g env who p
     | _ => false
 
@@ -578,6 +578,22 @@ def mayPlayLandFromLibraryTop (g : Game) (p : PlayerId) (o : GameObject) : Bool 
     (g.player p).library.back? == some o.id &&
     g.isLand o && g.controlsPlayLandsFromTop p
 
+/-- Whether `p` may play or cast `o` from another player's hand (e.g. Sen Triplets, CR 601.3 / 305.1). -/
+def mayPlayFromOtherHand (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
+  match o.zone with
+  | .hand owner =>
+    owner != p && isDiscardableCard o &&
+      g.mayPlayFromHandOfThisTurn p owner (g.isLand o)
+  | _ => false
+
+/-- Whether `p` may play `o` as a land from another player's hand (e.g. Sen Triplets, CR 305.1). -/
+def mayPlayLandFromOtherHand (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
+  match o.zone with
+  | .hand owner =>
+    owner != p && isDiscardableCard o && g.isLand o &&
+      g.mayPlayFromHandOfThisTurn p owner true
+  | _ => false
+
 /-- Whether `p` may play `o` as a land from its current zone (CR 305.9), excluding
 cast-only permissions (Elven Chorus creature-only library top, flashback,
 `mayCastExiledBySource`, and exile permissions that only allow casting such as
@@ -585,12 +601,14 @@ cast-only permissions (Elven Chorus creature-only library top, flashback,
 def mayPlayLand (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   isDiscardableCard o && g.isLand o &&
     ((g.player p).hand.contains o.id || g.mayPlayLandFromExile p o ||
-      g.mayPlayLandFromGraveyard p o || g.mayPlayLandFromLibraryTop p o)
+      g.mayPlayLandFromGraveyard p o || g.mayPlayLandFromLibraryTop p o ||
+      g.mayPlayLandFromOtherHand p o)
 
 def mayPlay (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   isCastableObject o &&
     ((g.player p).hand.contains o.id || g.mayPlayFromExile p o || g.mayCastExiledBySource p o ||
-      g.mayPlayFromGraveyard p o || g.mayPlayFromLibraryTop p o)
+      g.mayPlayFromGraveyard p o || g.mayPlayFromLibraryTop p o ||
+      g.mayPlayFromOtherHand p o)
 
 def playZoneError (g : Game) (p : PlayerId) (o : GameObject) : String :=
   if o.zone == .exile && !g.mayPlayFromExile p o && !g.mayCastExiledBySource p o then

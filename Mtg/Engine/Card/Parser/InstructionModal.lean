@@ -59,11 +59,17 @@ private def parseModalHeader? (header : String) : Option ModalSpec := Id.run do
     return some { minModes := .const 1, maxModes := .const 1, unusedThisTurn := true, modes := #[] }
   if hl.contains "choose one that hasn't been chosen" then
     return some { minModes := .const 1, maxModes := .const 1, unusedEver := true, modes := #[] }
+  if let some (_, valPart) := sl.splitFirstLow? "choose up to x, where x is " then
+    let valClean := (valPart.replace "—" "").trimAscii.copy
+    if let some v := parseValueExpr valClean then
+      return some { minModes := .const 0, maxModes := v, modes := #[] }
   if hl.contains "choose up to x" then
     return some { minModes := .const 0, maxModes := .chosenX, modes := #[] }
   if hl.contains "choose up to that many" then
     return some { minModes := .const 0, maxModes := .eventAmount, modes := #[] }
-  if hl.contains "choose up to two" then
+  if hl.contains "choose up to one" || hl.contains "choose up to 1" then
+    return some { minModes := .const 0, maxModes := .const 1, modes := #[] }
+  if hl.contains "choose up to two" || hl.contains "choose up to 2" then
     return some { minModes := .const 0, maxModes := .const 2, modes := #[] }
   if hl.contains "choose one or both" then
     return some { minModes := .const 1, maxModes := .const 2, modes := #[] }

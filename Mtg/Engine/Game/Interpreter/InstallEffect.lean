@@ -313,6 +313,14 @@ private partial def applyRuleMod (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           | none => s!"{(g.player p).name} has no maximum hand size"
           | some n => s!"{(g.player p).name}'s maximum hand size is {n}"
         (g.createEffect (.playerRule p (.maxHandSize limit?) dur) (cause := some cause)).logMsg msg) g
+    | .cantActivateAbilities who =>
+      (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+        (g.createEffect (.playerRule p .cantActivateAbilities dur) (cause := some cause)).logMsg
+          s!"{(g.player p).name} can't activate abilities this turn") g
+    | .playWithHandRevealed who =>
+      (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+        let g := g.createEffect (.playerRule p .handRevealed dur) (cause := some cause)
+        (g.revealHand p).logMsg s!"{(g.player p).name} plays with their hand revealed this turn") g
     | _ => g
   | .play pr =>
     match pr with
@@ -327,6 +335,12 @@ private partial def applyRuleMod (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     | .grantKeywordToSpells who spellPred kw true =>
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
         g.createEffect (.playerRule p (.nextSpellHasKeyword spellPred kw) dur) (cause := some cause)) g
+    | .mayPlayFrom who .hand _ landsAllowed _ _ _ _ _ _ _ _ (some ownerFilter) =>
+      let owners := EvalExpr.evalPlayerFilter g env ownerFilter
+      (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+        owners.foldl (fun g owner =>
+          (g.createEffect (.playerRule p (.mayPlayFromHandOf owner landsAllowed) dur) (cause := some cause)).logMsg
+            s!"{(g.player p).name} may play lands and cast spells from {(g.player owner).name}'s hand this turn") g) g
     | _ => g
   | .combat cr =>
     match cr with

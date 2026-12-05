@@ -15,7 +15,8 @@ namespace Game
 /-- Extra times a trigger of `source` fires from Bifur / Chief / Wizard's Staff /
 Dr. Beverly Crusher statics (CR 603.2d). Each such ability adds its extra count; they stack. -/
 def extraTriggerCopies (g : Game) (controller : PlayerId) (source : GameObject)
-    (causeEv? : Option GameEvent := none) : Nat :=
+    (causeEv? : Option GameEvent := none)
+    (matchedPat? : Option TriggerPattern := none) : Nat :=
   if !source.isOnBattlefield then 0
   else
   let story :=
@@ -50,7 +51,11 @@ def extraTriggerCopies (g : Game) (controller : PlayerId) (source : GameObject)
                     obj.zone == .battlefield && !obj.phasedOut &&
                       g.evalStaticPredFull o controller (lkiEventObjectAsGameObject obj) pred
                   | .permanentDied pred _, .rules (.zone (.moved before _ .battlefield (.graveyard _) ..)) =>
-                    !before.phasedOut &&
+                    let patOk :=
+                      match matchedPat? with
+                      | none | some (.zoneChange ..) => true
+                      | _ => false
+                    patOk && !before.phasedOut &&
                       g.evalStaticPredFull o controller (lkiEventObjectAsGameObject before) pred
                   | .permanentLeftBattlefield pred, .rules (.zone (.moved before _ .battlefield toZ ..)) =>
                     toZ != .battlefield && !before.phasedOut &&

@@ -318,19 +318,23 @@ def parseSubjectPlayerAction? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
         return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.player (.protectionFrom { relation := .anyPlayer, pred := .matchesExpr who } q))), false, ctx1p)
   if let some (whoStr, tail) := (sl.splitFirstLow? "'s life total can't change").orElse
       (fun _ => sl.splitFirstLow? " life total can't change") then
-    let (_, dur?) := peelTrailingDuration ("x " ++ tail) (some ctx)
+    let tailClean := tail.trimAscii.copy
+    let (core, dur?) := peelTrailingDuration ("x " ++ tailClean) (some ctx)
     if let some (who, ctx1) := parsePossessivePlayerWithCtx ctx whoStr then
-      let dur :=
-        match dropPrefixCI? tail.trimAscii.copy "until " with
+      let nextTurnDur? : Option DurationExpr :=
+        match dropPrefixCI? tailClean "until " with
         | some r =>
           match dropSuffixCI? r " next turn" with
           | some wS =>
             match parsePossessivePlayerWithCtx ctx1 wS with
-            | some (p, _) => DurationExpr.untilNextTurnOf p
-            | none => dur?.getD .untilEndOfTurn
-          | none => dur?.getD .untilEndOfTurn
-        | none => dur?.getD .untilEndOfTurn
-      return some (.installEffect (.applyRule dur (.player (.lifeTotalCantChange { relation := .anyPlayer, pred := .matchesExpr who }))), false, ctx1)
+            | some (p, _) => some (.untilNextTurnOf p)
+            | none => none
+          | none => none
+        | none => none
+      if let some dur := nextTurnDur? then
+        return some (.installEffect (.applyRule dur (.player (.lifeTotalCantChange { relation := .anyPlayer, pred := .matchesExpr who }))), false, ctx1)
+      if tailClean.isEmpty || cleanClause core == "x" then
+        return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.player (.lifeTotalCantChange { relation := .anyPlayer, pred := .matchesExpr who }))), false, ctx1)
   if let some (whoStr, tail) := (sl.splitFirstLow? " reveals ").orElse (fun _ => sl.splitFirstLow? " reveal ") then
     if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
       let ctxR := { ctx1 with lastPlayer? := some who }
@@ -424,6 +428,12 @@ def parseSubjectPlayerAction? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
             return some (.create (.tokens who cnt spec mods), true, ctx2)
   if let some (whoStr, tail0) := sl.splitFirstLow? " sacrifices " then
     let tail := (dropSuffixCI? tail0 " of their choice").getD tail0
+    if let some objStr := dropSuffixCI? whoStr "'s controller" then
+      let tl := lower tail
+      if tl == "it" || tl == "them" || tl == "that creature" || tl == "that permanent" then
+        if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+          return some (.moveZone obj .graveyard .sacrifice {}, true,
+            { ctx1 with lastSubject? := some obj, lastPlayer? := some (.controllerOf obj) })
     if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
       if let some basePart := (splitFirstUnquotedCI? tail " with the least power among ").map Prod.fst
           |>.orElse (fun _ => dropSuffixCI? tail " with the least power") then

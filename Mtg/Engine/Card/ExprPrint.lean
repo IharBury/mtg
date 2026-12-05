@@ -214,10 +214,11 @@ private partial def printObjectPredParts (ctx : PrintCtx) (pred : ObjectPred)
   let isStack := zones.zones == #[.stack]
   let hasCard := atoms.any (· == .isKind .card)
   let hasPermCard := atoms.any (· == .isKind .permanentCard)
-  let hasSpell := atoms.any (· == .isKind .spell)
+  let hasModalSpell := atoms.any (· == .isKind .modalSpell)
+  let hasSpell := atoms.any (· == .isKind .spell) || hasModalSpell
   let hasToken := atoms.any (· == .isToken true)
   let typeIsHead := !hasCard && !hasPermCard && !hasSpell && !hasToken && isBf
-  let mut preMods : List String := []
+  let mut preMods : List String := if hasModalSpell then ["modal"] else []
   let mut colorMods : List String := []
   let mut nonTypeMods : List String := []
   let mut superMods : List String := []
@@ -613,10 +614,12 @@ private partial def printValueExpr (ctx : PrintCtx) : ValueExpr → String
     let whoS := printPlayerFilter { ctx with plural := false, capitalize := false } who
     let noun := printObjectPredParts { ctx with plural := true, capitalize := false } pred .battlefield
     s!"the greatest number of {noun} {whoS} controls"
-  | .manaSymbols (some c) objs =>
-    s!"the number of {c.englishName} mana symbols in the mana costs of {printObjectExpr { ctx with plural := true, capitalize := false } objs}"
-  | .manaSymbols none objs =>
-    s!"the number of mana symbols in the mana costs of {printObjectExpr { ctx with plural := true, capitalize := false } objs}"
+  | .manaSymbols cols objs =>
+    if cols.isColorless then
+      s!"the number of mana symbols in the mana costs of {printObjectExpr { ctx with plural := true, capitalize := false } objs}"
+    else
+      let colNames := String.intercalate " and " (cols.toList.map Color.englishName)
+      s!"the number of {colNames} mana symbols in the mana costs of {printObjectExpr { ctx with plural := true, capitalize := false } objs}"
   | .manaSpent obj false =>
     s!"the amount of mana spent to cast {printObjectExpr { ctx with plural := false, capitalize := false } obj}"
   | .manaSpent obj true =>
@@ -627,6 +630,8 @@ private partial def printValueExpr (ctx : PrintCtx) : ValueExpr → String
     s!"the number of times {printObjectExpr { ctx with plural := false, capitalize := false } obj}'s squad cost was paid"
   | .castCount .replicate obj =>
     s!"the number of times {printObjectExpr { ctx with plural := false, capitalize := false } obj}'s replicate cost was paid"
+  | .castCount .modesChosen obj =>
+    s!"the number of times you chose a mode for {printObjectExpr { ctx with plural := false, capitalize := false } obj}"
   | .stepMetric .movedCount _ => "the number of cards moved this way"
   | .stepMetric .createdCount _ => "the number of tokens created this way"
   | .stepMetric .damageDealt _ => "the amount of damage dealt this way"

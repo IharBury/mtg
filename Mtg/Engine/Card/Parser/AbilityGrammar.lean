@@ -88,6 +88,8 @@ private def exactActRestrMap : Std.HashMap String (ActRestrictions → ActRestri
       fun r => { r with timing := .sorcery, turnLimit? := some 1 }),
     ("activate only if this card is in your graveyard", fun r => { r with extraZones? := some #[.graveyard] }),
     ("activate only from your graveyard", fun r => { r with extraZones? := some #[.graveyard] }),
+    ("activate only if this card is in your hand", fun r => { r with extraZones? := some #[.hand] }),
+    ("activate only from your hand", fun r => { r with extraZones? := some #[.hand] }),
     ("activate only if this card is exiled", fun r => { r with extraZones? := some #[.exile] }),
     ("activate only from exile", fun r => { r with extraZones? := some #[.exile] }),
     ("activate only during your turn and only if this card is exiled",
@@ -323,8 +325,13 @@ partial def parseActivatedAbilityComp (raw : String) (cardName : String := "") :
   let effLow := lower effBodyText
   let effGyZone : Bool :=
     effLow.contains "this card from your graveyard" || effLow.contains "this permanent from your graveyard"
+  let effHandZone : Bool :=
+    effLow.contains "this card from your hand" || effLow.contains "this permanent from your hand"
   let activeZones :=
-    restr.extraZones?.getD (if effGyZone then #[.graveyard] else inferActiveZonesFromCost cost costNorm)
+    restr.extraZones?.getD
+      (if effGyZone then #[.graveyard]
+       else if effHandZone then #[.hand]
+       else inferActiveZonesFromCost cost costNorm)
 
   match lbl? with
   | some .powerUp =>

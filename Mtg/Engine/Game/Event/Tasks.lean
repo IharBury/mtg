@@ -207,6 +207,18 @@ inductive ControlDriver where
   | concedeTail (state : ConcedeTailState)
 deriving Inhabited, BEq
 
+/-- Optional post-mill hand-selection follow-up (CR 701.17c) carried across
+CR 616.1 mill-count replacement pauses (`WorkStep.mill`) so the milled library
+slice is captured only once `replaceMillCount` resolves to its final count. -/
+structure MillFollowUp where
+  types : Array CardType := #[]
+  matchedPreIds : Array ObjectId := #[]
+  max : Nat := 0
+  mustOne : Bool := false
+  allMatches : Bool := false
+  maxPut : Option Nat := none
+  deriving BEq
+
 /-- Atomic rules action, batch close, or loop/completion continuation stored
 inside `TaskFrame.work` when an operation pauses on `Pending.chooseReplacement`
 or `Pending.chooseLegend` (CR 616.1 / 704.5j). Keeps top-level control-flow
@@ -234,6 +246,8 @@ inductive WorkStep where
       (skipReplace : Bool := false)
   | dealAssignedCombatDamage (startIdx : Nat := 0)
   | gainLife (p : PlayerId) (n : Nat) (cause : Option EventCause)
+  | mill (p : PlayerId) (n : Nat) (cause : Option EventCause)
+      (followUp? : Option MillFollowUp := none)
   | putCounters (targetId : ObjectId) (kind : CounterKind) (n : Nat)
       (byPlayer : Option PlayerId := none) (cause : Option EventCause := none)
       (log? : Option PutCounterLog := none) (entersWith : Bool := false)
@@ -387,6 +401,7 @@ inductive WorkStep where
   | finishSearchAfterPlace (p : PlayerId) (fromId : Option ObjectId)
       (dest : SearchDest) (after : Option Instruction) (fromLibrary : Bool)
       (handRest : Array ObjectId := #[]) (cause : Option EventCause := none)
+      (libraryOwner? : Option PlayerId := none)
   | surveilMoveLoop (p : PlayerId) (remainingGy : Array ObjectId) (cause : Option EventCause)
   | finishSurveilPostMove (p : PlayerId) (card : GameObject) (fromId : ObjectId)
       (remainingGy : Array ObjectId) (cause : Option EventCause)

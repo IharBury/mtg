@@ -380,6 +380,8 @@ inductive ReplacementEffectKind where
   | multiplyDamage                       -- 614.1a
   | addLifeGain                          -- 119 / 614.1a
   | multiplyLifeGain                     -- 119 / 614.1a
+  | addMill                              -- 701.17 / 614.1a
+  | multiplyMill                         -- 701.17 / 614.1a
   | stunCounterUntap                     -- 122.1d
 deriving DecidableEq, Inhabited, BEq
 

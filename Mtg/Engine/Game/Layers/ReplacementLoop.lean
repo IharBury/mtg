@@ -77,6 +77,25 @@ def cantCastSpellsThisTurn (g : Game) (p : PlayerId) : Bool :=
     | .playerRule q .cantCastSpells d => q == p && g.durationActive d
     | _ => false
 
+def cantActivateAbilitiesThisTurn (g : Game) (p : PlayerId) : Bool :=
+  g.activeEffects.any fun (_, s) =>
+    match s with
+    | .playerRule q .cantActivateAbilities d => q == p && g.durationActive d
+    | _ => false
+
+def handRevealedThisTurn (g : Game) (p : PlayerId) : Bool :=
+  g.activeEffects.any fun (_, s) =>
+    match s with
+    | .playerRule q .handRevealed d => q == p && g.durationActive d
+    | _ => false
+
+def mayPlayFromHandOfThisTurn (g : Game) (p : PlayerId) (owner : PlayerId) (isLand : Bool) : Bool :=
+  g.activeEffects.any fun (_, s) =>
+    match s with
+    | .playerRule q (.mayPlayFromHandOf who landsAllowed) d =>
+      q == p && who == owner && (!isLand || landsAllowed) && g.durationActive d
+    | _ => false
+
 def lifeLocked (g : Game) (p : PlayerId) : Bool :=
   g.activeEffects.any fun (_, s) =>
     match s with
@@ -533,6 +552,8 @@ def replacementPairCommutes (a b : ReplacementOrPrevention) : Bool :=
       | .addNoncombatDamage _ _, .addNoncombatDamage _ _ => true
       | .multiplyDamage _ _, .multiplyDamage _ _ => true
       | .modifyLifeGain _ addA multA, .modifyLifeGain _ addB multB =>
+        (multA == 1 && multB == 1) || (addA == 0 && addB == 0)
+      | .modifyMill _ addA multA, .modifyMill _ addB multB =>
         (multA == 1 && multB == 1) || (addA == 0 && addB == 0)
       | .replaceDraw _ fA exA, .replaceDraw _ fB exB => fA == fB && exA == exB
       | .extraDrawOnConnive _ _, .extraDrawOnConnive _ _ => true

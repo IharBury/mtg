@@ -176,6 +176,7 @@ private partial def evalObjPredL4 (g : Game) (src : GameObject) (srcCtrl : Playe
   | .isKind .card => isDiscardableCard cand
   | .isKind .permanentCard => isDiscardableCard cand && candL4.1.any CardType.isPermanentType
   | .isKind .spell => cand.zone == .stack && !(g.baseCard cand).types.isEmpty
+  | .isKind .modalSpell => false
   | .hasDesignation .prepared => cand.status.prepared
   | .hasDesignation .harnessed => cand.status.harnessed
   | .hasDesignation .goaded => cand.status.goaded || cand.lkiLayer6.any (·.goaded)
@@ -229,6 +230,24 @@ private partial def evalCondL4 (g : Game) (src : GameObject) (srcCtrl : PlayerId
       | some k => src.status.counterCount k
       | none => src.status.toCounterBag.foldl (fun a (_, c) => a + c) 0
     cmpOpEvalL4 op (Int.ofNat cnt) n
+  | .cmp op (.manaSymbols cols (.inZones zs pred)) (.const n) =>
+    if !zs.zones.isEmpty && !zs.zones.contains .battlefield then false
+    else
+      let total : Nat := g.battlefield.foldl (fun acc x =>
+        let ownerOk :=
+          match zs.owner with
+          | .any => true
+          | .matching pf => matchPlayerFilterL4 g srcCtrl pf x.owner
+          | .ofPlayer .you => x.owner == srcCtrl
+          | _ => true
+        if !ownerOk || x.status.faceDown then acc
+        else
+          let xBc := g.baseCard x
+          let xL4 := if x.id == o.id then cur else (xBc.types, xBc.subtypes, xBc.supertypes)
+          if evalObjPredL4 g src srcCtrl x xL4 pred then
+            acc + xBc.manaCost.symbolsIncludingColors cols
+          else acc) 0
+      cmpOpEvalL4 op (Int.ofNat total) n
   | .playerPred .you (.hasDesignation .citysBlessing) => (g.player srcCtrl).citysBlessing
   | .playerPred .you (.hasDesignation .enduringStory) => (g.player srcCtrl).enduringStory
   | .playerPred .you .isMonarch => (g.player srcCtrl).isMonarch
@@ -354,6 +373,12 @@ def evalLayer4Full (g : Game) (o : GameObject) (ls? : Option LayerSummary := non
       for src in g.battlefield do
         if !src.status.faceDown then
           pending := collectSource pending src true false
+      -- CR 614.12: When evaluating Layer 4 on a synthetic entering permanent (`curBf` in
+      -- `EtbReplacements`) not yet on `g.battlefield`, include its own self-scoped static
+      -- abilities (e.g., Theros Gods checking devotion before entering without counting
+      -- themselves in `g.battlefield`).
+      if !o.status.faceDown && !g.battlefield.any (·.id == o.id) then
+        pending := collectSource pending o true false
       for src in g.zoneObjects .command do
         if !src.printed.staticAbilities.isEmpty &&
             (if hasCopy then g.baseCard src else src.printed).types.isEmpty then
@@ -464,7 +489,7 @@ attached Aura (including conditional), peer battlefield permanent, or command-zo
 emblem carries a Layer 4 static ability matching `modPred`. -/
 private def hasAnyL4StaticMatching (g : Game) (o : GameObject)
     (modPred : ContinuousModification → Bool) (hasCopy : Bool := g.layerSummary.hasCopy) : Bool :=
-  g.battlefield.any (fun src =>
+  let srcMatches (src : GameObject) : Bool :=
     !src.status.faceDown &&
       let bc := if hasCopy then g.baseCard src else src.printed
       !bc.staticAbilities.isEmpty &&
@@ -478,7 +503,9 @@ private def hasAnyL4StaticMatching (g : Game) (o : GameObject)
               (if StaticAbility.isScopeSelf sc then src.id == o.id
                else if StaticAbility.isAttachedHostScope sc then src.attachedTo == some o.id
                else sc.zones.zones.isEmpty || sc.zones.zones.contains .battlefield)
-          | _ => false) ||
+          | _ => false
+  g.battlefield.any srcMatches ||
+  (!g.battlefield.any (·.id == o.id) && srcMatches o) ||
   (g.zoneObjects .command).any (fun src =>
     !src.printed.staticAbilities.isEmpty &&
       (if hasCopy then g.baseCard src else src.printed).types.isEmpty &&

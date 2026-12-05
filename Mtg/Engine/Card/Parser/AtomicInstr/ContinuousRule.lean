@@ -164,7 +164,8 @@ def parseLeadingDurationRule? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHo
                 return some (.installEffect (.applyContinuous dur obj cm), false, ctx2)
         if let some (inner, b, ctx1) := hooks.parseAtomic ctx bodyStr then
           return some (patchInstrDur dur inner, b, ctx1)
-        if let some (c1Str, c2Str) := bSl.splitFirstLow? " and " then
+        if let some (c1Str, c2Str) := (bSl.splitFirstLow? ", and ").orElse
+            (fun _ => bSl.splitFirstLow? " and ") then
           if let some (i1, b1, ctx1) := hooks.parseAtomic ctx c1Str then
             if let some (i2, b2, ctx2) := hooks.parseAtomic ctx1 c2Str then
               return some (.seq #[patchInstrDur dur i1, patchInstrDur dur i2], b1 || b2, ctx2)
@@ -176,6 +177,12 @@ def parseLeadingDurationRule? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHo
           if let some (i1, b1, ctx1) := hooks.parseAtomic ctx c1Str then
             if let some (i2, b2, ctx2) := hooks.parseAtomic ctx1 ("they " ++ c2Str) then
               return some (.seq #[patchInstrDur dur i1, patchInstrDur dur i2], b1 || b2, ctx2)
+    return none
+
+  | "this" =>
+    if let some bodyStr := sl.dropPrefixLow? "this turn, " then
+      if let some (inner, b, ctx1) := hooks.parseAtomic ctx bodyStr then
+        return some (patchInstrDur .untilEndOfTurn inner, b, ctx1)
     return none
 
   | _ => return none
@@ -201,6 +208,7 @@ def parseStandaloneRuleEffect? (ctx : DiscourseCtx) (_norm : String) (sl : Lower
 
 /-- Subject-verb rule-modifying clauses (Sections 15d2, 15d3, 15e):
 shared keywords, protection from chosen color, `can't attack`, `can't cast`,
+`can't activate abilities`, `plays with their hand revealed`, `may play lands and cast spells from ...`,
 `assign combat damage equal to toughness`, `can't attack you [or ...]`. -/
 def parseSubjectRuleMod? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
     Option (Instruction × Bool × DiscourseCtx) := Id.run do
@@ -232,7 +240,7 @@ def parseSubjectRuleMod? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice)
       let colRef : ColorRef := match ctx1.lastActionVar? with | some v => .fromStep v | none => .chosenOnSource
       return some (.installEffect (.applyContinuous (dur?.getD .untilEndOfTurn) obj (.grantKeywords #[.protection (.color colRef)])), false, ctx1)
 
-  -- 15e. `"<player> can't attack [dur]"` / `"<player> can't cast <pred> spells [dur]"` / `"<creatures> can't attack you..."`
+  -- 15e. `"<player> can't attack [dur]"` / `"<player> can't cast ..."` / `"<player> can't activate abilities"` / `"<player> plays with their hand revealed"` / `"you may play lands and cast spells from <player>'s hand"`
   if let some (whoStr, tail) := sl.splitFirstLow? " can't attack" then
     let (core, dur?) := peelTrailingDuration ("x " ++ tail) (some ctx)
     if cleanClause core == "x" then
@@ -240,12 +248,54 @@ def parseSubjectRuleMod? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice)
       if wl == "they" || wl == "that player" || wl == "that opponent" || wl == "target player" || wl == "target opponent" || wl == "the active player" then
         if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
           return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.player (.cantAttack { relation := .anyPlayer, pred := .matchesExpr who }))), false, ctx1)
+  if let some (whoStr, tail) := sl.splitFirstLow? " can't cast spells or activate abilities and plays with their hand revealed" then
+    let (_, dur?) := peelTrailingDuration ("x " ++ tail) (some ctx)
+    if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+      let pf : PlayerFilter := { relation := .anyPlayer, pred := .matchesExpr who }
+      let dur := dur?.getD .untilEndOfTurn
+      return some (.seq #[
+        .installEffect (.applyRule dur (.player (.cantCastSpells pf .anyObject))),
+        .installEffect (.applyRule dur (.player (.cantActivateAbilities pf))),
+        .installEffect (.applyRule dur (.player (.playWithHandRevealed pf)))
+      ], false, { ctx1 with lastPlayer? := some who })
   if let some (whoStr, tail) := sl.splitFirstLow? " can't cast " then
     let (core, dur?) := peelTrailingDuration tail (some ctx)
-    if let some pStr := (dropSuffixCI? core " spells").orElse (fun _ => dropSuffixCI? core " spell") then
-      let pf := (parsePlayerFilter? whoStr).getD .any
+    if let some pStr := (dropSuffixCI? core " spells").orElse
+        (fun _ => (dropSuffixCI? core " spell").orElse
+          (fun _ => if lower core == "spells" then some "" else none)) then
+      let (pf, ctx1) : PlayerFilter × DiscourseCtx :=
+        match parsePlayerFilter? whoStr with
+        | some pf0 => (pf0, ctx)
+        | none =>
+          match parsePlayerWithCtx ctx whoStr with
+          | some (who, c1) => ({ relation := .anyPlayer, pred := .matchesExpr who }, { c1 with lastPlayer? := some who })
+          | none => (.any, ctx)
       let pred := if pStr.isEmpty then .anyObject else (parseNounPhrase (pStr ++ " spell")).map (·.filter.pred) |>.getD .anyObject
-      return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.player (.cantCastSpells pf pred))), false, ctx)
+      return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.player (.cantCastSpells pf pred))), false, ctx1)
+  if let some (whoStr, tail) := sl.splitFirstLow? " can't activate abilities" then
+    let (_, dur?) := peelTrailingDuration ("x " ++ tail) (some ctx)
+    let (pf, ctx1) : PlayerFilter × DiscourseCtx :=
+      match parsePlayerFilter? whoStr with
+      | some pf0 => (pf0, ctx)
+      | none =>
+        match parsePlayerWithCtx ctx whoStr with
+        | some (who, c1) => ({ relation := .anyPlayer, pred := .matchesExpr who }, { c1 with lastPlayer? := some who })
+        | none => (.any, ctx)
+    return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.player (.cantActivateAbilities pf))), false, ctx1)
+  if let some (whoStr, tail) := sl.splitFirstLow? " plays with their hand revealed" then
+    let (_, dur?) := peelTrailingDuration ("x " ++ tail) (some ctx)
+    if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+      let pf : PlayerFilter := { relation := .anyPlayer, pred := .matchesExpr who }
+      return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.player (.playWithHandRevealed pf))), false, { ctx1 with lastPlayer? := some who })
+  if let some restPlay := (sl.dropPrefixLow? "you may play lands and cast spells from ").orElse
+      (fun _ => sl.dropPrefixLow? "you may play cards from ") then
+    let (core, dur?) := peelTrailingDuration restPlay (some ctx)
+    if let some whoRaw := dropSuffixCI? core " hand" then
+      if let some (who, ctx1) := parsePossessivePlayerWithCtx ctx whoRaw then
+        let pf : PlayerFilter := { relation := .anyPlayer, pred := .matchesExpr who }
+        return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn)
+          (.play (.mayPlayFrom .you .hand .anyObject (landsAllowed := true) (zoneOwner? := some pf)))),
+          false, { ctx1 with lastPlayer? := some who })
   if let some (scopeStr, tail) := sl.splitFirstLow? " assign combat damage equal to toughness if greater" then
     let (_, dur?) := peelTrailingDuration ("x" ++ tail) (some ctx)
     if let some np := parseNounPhrase scopeStr then

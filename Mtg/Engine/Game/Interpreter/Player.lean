@@ -898,7 +898,9 @@ private def execInspectLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           let types : Array CardType :=
             match filter with
             | .hasType ty => #[ty]
-            | .any ps => ps.filterMap fun | .hasType ty => some ty | _ => none
+            | .any ps =>
+              let ts := ps.filterMap fun | .hasType ty => some ty | _ => none
+              if ts.size == ps.size then ts else #[]
             | _ => #[]
           match cnt with
           | .anyNumber =>
@@ -942,7 +944,13 @@ def execSearchLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     match searcherOverride? with
     | some p => p
     | none => (EvalExpr.evalPlayer g env spec.searcher)[0]?.getD ctx.controller
-  if !g.stillInGame searcher then g
+  let libraryOwner? : Option PlayerId :=
+    match spec.zones.owner with
+    | .ofPlayer pe => (EvalExpr.evalPlayer g env pe)[0]?
+    | .matching pf => (EvalExpr.evalPlayerFilter g env pf)[0]?
+    | .any => none
+  let libOwner := libraryOwner?.getD searcher
+  if !g.stillInGame searcher || !g.stillInGame libOwner then g
   else
     let alsoHand := spec.zones.zones.contains .hand
     let alsoGraveyard := spec.zones.zones.contains .graveyard
@@ -951,9 +959,9 @@ def execSearchLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     let count :=
       match spec.count with
       | .anyNumber =>
-        (if includeLibrary then (g.player searcher).library.size else 0) +
-          (if alsoHand then (g.player searcher).hand.size else 0) +
-          (if alsoGraveyard then (g.player searcher).graveyard.size else 0)
+        (if includeLibrary then (g.player libOwner).library.size else 0) +
+          (if alsoHand then (g.player libOwner).hand.size else 0) +
+          (if alsoGraveyard then (g.player libOwner).graveyard.size else 0)
       | _ => (evalInterpCountRange g env spec.count).2
     let pred (o : GameObject) : Bool :=
       EvalExpr.evalObjectPred g env (.live o) spec.filter
@@ -979,6 +987,8 @@ def execSearchLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       (alsoGraveyard := alsoGraveyard)
       (includeLibrary := includeLibrary)
       (distinctNames := distinctNames)
+      (libraryOwner? := if libOwner == searcher then none else some libOwner)
+      (shufflesLibrary? := some (includeLibrary && spec.shuffle))
 
 def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
     Game × Option StepOutcome × Array InterpCont :=

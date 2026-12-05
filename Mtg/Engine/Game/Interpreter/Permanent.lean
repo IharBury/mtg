@@ -133,7 +133,9 @@ def execCreate (g : Game) (ctx : InterpCtx) (op : CreateOp) : Game × Array Inte
     let n := (EvalExpr.evalValue g env countExpr).toNat
     if n == 0 then
       match countExpr with
-      | .manaSymbols (some .blue) _ => (g.logMsg "No blue mana symbols", #[])
+      | .manaSymbols cols _ =>
+        if cols == ColorSet.singleton .blue then (g.logMsg "No blue mana symbols", #[])
+        else (g, #[])
       | _ => (g, #[])
     else
       let pids := EvalExpr.evalPlayer g env whoExpr

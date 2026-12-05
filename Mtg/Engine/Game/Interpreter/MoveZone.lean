@@ -466,7 +466,8 @@ def execMoveZone (g : Game) (ctx : InterpCtx) (objs : ObjectExpr) (dest : DestZo
             | some o => #[o]
             | none => #[]
           | .this =>
-            if dest == .exile && verb == .exile then #[]
+            let fromHand := ctx.sourceSnapshot.any (fun s => match s.zone with | .hand _ => true | _ => false)
+            if (dest == .exile && verb == .exile) || fromHand then #[]
             else
               match ctx.sourceId.bind (fun id =>
                 g.followMovedToZone? id (fun | .graveyard _ | .exile => true | _ => false)) with

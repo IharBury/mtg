@@ -694,6 +694,21 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
       "enchanted creature attacks or blocks"
     | .playerAction who .scry, .playerAction _ .surveil =>
       s!"{playerClause ctx who} scry or surveil"
+    | .castSpell who (.all #[]) (some z) none false none none none,
+      .zoneChange (.hasType .land) (.inZones { zones := #[z'], owner := .any })
+        (.inZones { zones := #[.battlefield], owner := .any }) (some .playLand) (some who') =>
+      if z == z' && who == who' then
+        let w := playerClause ctx who
+        let v := pluralVerb who "plays" "play"
+        let fromS := match z with
+          | .exile => "from exile"
+          | .graveyard => "from a graveyard"
+          | .hand => "from your hand"
+          | .library => "from a library"
+          | _ => s!"from {z.englishName}"
+        s!"{w} {v} a card {fromS}"
+      else
+        s!"{a.renderClause ctx grouping limit} or {b.renderClause ctx grouping limit}"
     | _, _ =>
       let isStepB := match b with | .stepBegins _ _ => true | _ => false
       if isStepB then
