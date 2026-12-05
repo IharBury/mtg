@@ -12,7 +12,7 @@ error: Mtg/Demo/Cli.lean:1:0: error loading library E:\Repositories\mtg\.lake\bu
 error: Mtg/Demo/RenderTests.lean:1:0: error loading library E:\Repositories\mtg\.lake\build\lib\mtg_MtgDemoCore.dll: 126
 ```
 
-- **Same failure affects Windows IDEs**: The Lean Language Server (`lean --server` via `Lean/Server/FileWorker/SetupFile.lean` and `Lean/Server/FileWorker.lean`) loads `setup.dynlibs` before `setup.plugins` in the same order, so opening any `MtgDemo` file importing `MtgDemoCore` in VS Code / Cursor / Antigravity on Windows hits the identical Win32 error `126`.
+- **Scope of the failure (`lake build` vs. `lake serve`)**: Win32 error `126` is specifically a `lake build` (and bare `lean --setup` without `.lake/build/lib` on `PATH`) failure. Although the Lean Language Server's file worker (`Lean/Server/FileWorker/SetupFile.lean`) also loads `setup.dynlibs` before `setup.plugins`, `Lake.serve` (`Lake/CLI/Serve.lean`) spawns `lean --server` with `Workspace.augmentedEnvVars`, which on Windows sets `PATH` to `Workspace.augmentedPath` (including `.lake/build/lib` via `sharedLibPath`), and `Watchdog.startFileWorker` (`Lean/Server/Watchdog.lean`) inherits that environment—so `LoadLibrary` finds `mtg_Mtg_Engine_Agent.dll` on `PATH` under `lake serve` and masks the broken topology.
 
 ---
 
@@ -29,7 +29,7 @@ flowchart TD
     DemoCfg["MtgDemoCore: multiple roots (Render, Commands, Shortcuts)"] --> DemoDynlib["LeanLib.isPlugin = false (dynlib)"]
     AgentPlugin --> Split["Lake computeModuleDeps partitions mkLoadOrder into separate dynlibs and plugins arrays"]
     DemoDynlib --> Split
-    Split --> DynFirst["Lean runFrontend / SetupFile loads setup.dynlibs first (including mtg_MtgDemoCore.dll)"]
+    Split --> DynFirst["Lean runFrontend loads setup.dynlibs first (including mtg_MtgDemoCore.dll)"]
     Split --> PlugLater["Lean importModules loads setup.plugins later (including mtg_Mtg_Engine_Agent.dll)"]
     PE --> Err126["LoadLibrary(mtg_MtgDemoCore.dll) cannot find unloaded mtg_Mtg_Engine_Agent.dll (not on PATH) -> Win32 error 126"]
     DynFirst --> Err126
@@ -52,10 +52,10 @@ Four verified Lean/Lake behaviors combine to produce the failure:
 
    That partition breaks topological order whenever any `dynlib` (`isPlugin = false`) depends directly or transitively on a `plugin` (`isPlugin = true`).
 
-4. **Lean loads all `setup.dynlibs` before any `setup.plugins`, without `.lake/build/lib` on `PATH`**:
-   - In `Lean/Elab/Frontend.lean` (`runFrontend`) and `Lean/Server/FileWorker/SetupFile.lean`, Lean executes `setup.dynlibs.forM Lean.loadDynlib` before `Lean/Environment.lean` (`importModules`) executes `plugins.forM ... Lean.loadPlugin`.
-   - In `Lake/Build/Actions.lean` (`compileLeanModule`), Lake invokes `lean` with `env := #[("LEAN_PATH", ...)]` and does **not** augment `PATH` with `Workspace.augmentedSharedLibPath` (`.lake/build/lib`).
-   - On Windows, `LoadLibrary` resolves a DLL's imported sibling DLLs in `.lake/build/lib` only if they are already loaded in the process or on `PATH`. Because `mtg_Mtg_Engine_Agent.dll` has not yet been loaded when `Lean.loadDynlib` calls `LoadLibrary` on `mtg_MtgDemoCore.dll`, Windows returns error `126`.
+4. **Lean loads all `setup.dynlibs` before any `setup.plugins`, and `lake build` does not put `.lake/build/lib` on `PATH`**:
+   - In `Lean/Elab/Frontend.lean` (`runFrontend`), Lean executes `setup.dynlibs.forM Lean.loadDynlib` before `Lean/Environment.lean` (`importModules`) executes `plugins.forM ... Lean.loadPlugin`.
+   - In `Lake/Build/Actions.lean` (`compileLeanModule`), Lake invokes `lean` with `env := #[("LEAN_PATH", ...)]` and does **not** set `PATH` to `Workspace.augmentedPath` (the Windows `PATH` value `Workspace.augmentedEnvVars` installs for `lake env` and `lake serve`, prepending `binPath` and `sharedLibPath` = `.lake/build/lib`; `Workspace.augmentedSharedLibPath` is only exported as `LD_LIBRARY_PATH` / `DYLD_LIBRARY_PATH` off Windows because `sharedLibPathEnvVar` is `"PATH"` on Windows). A normal developer shell does not have `.lake/build/lib` on `PATH` either.
+   - On Windows, `LoadLibrary` resolves a DLL's imported sibling DLLs in `.lake/build/lib` only if they are already loaded in the process or on `PATH`. Because `mtg_Mtg_Engine_Agent.dll` has not yet been loaded when `Lean.loadDynlib` calls `LoadLibrary` on `mtg_MtgDemoCore.dll`, Windows returns error `126`. (Under `lake serve`, `Lake.serve` passes `Workspace.augmentedEnvVars` to `lean --server` and `Watchdog.startFileWorker` inherits it, so `SetupFile`'s `setup.dynlibs.forM loadDynlib` incidentally finds `mtg_Mtg_Engine_Agent.dll` via `PATH`.)
 
 ### 1.2 Why Linux Succeeds and Why Every Other Library Works on Windows
 
@@ -102,7 +102,7 @@ Add `roots = []` alongside the existing explicit `globs` on `Mtg.Engine.Agent` a
 
 - **Option 2 — Turn `MtgDemoCore` into a single-root `plugin`**: Would require introducing an artificial umbrella module (for example `Mtg/Demo/Core.lean`), renaming `MtgDemoCore` or adjusting `libName`, and updating existing docs/plans referencing `MtgDemoCore`, while still leaving `Agent` (and the new `Mtg.Demo.Core`) as `plugin`s that break the next time any multi-root `dynlib` imports them.
 - **Option 3 — Set `precompileModules = false` on `MtgDemoCore`**: Regresses Phase 27 native test execution speed across `RenderTests` and `Check0`–`Check9` without enforcing the underlying Lake load-order invariant.
-- **Option 4 — Prepend `.lake/build/lib` to `PATH` inside [`scripts/ci-lake-build.sh`](scripts/ci-lake-build.sh)**: Masks the misconfigured library graph only inside the CI script while leaving plain `lake build` and the Lean Language Server (`lean --server` via `SetupFile.lean`) broken on Windows developer machines.
+- **Option 4 — Prepend `.lake/build/lib` to `PATH` inside [`scripts/ci-lake-build.sh`](scripts/ci-lake-build.sh)**: Masks the misconfigured library graph only inside the CI wrapper while leaving plain `lake build` (and direct `lean --setup` invocations outside `lake env` / `lake serve`) broken on Windows developer machines.
 
 ---
 
@@ -114,9 +114,10 @@ Add `roots = []` alongside the existing explicit `globs` on `Mtg.Engine.Agent` a
 2. Proactively add `roots = []` to `Mtg.Engine.OracleData` (keeping `globs = ["Mtg.Engine.OracleData"]`) and update its header comment for the same reason, since it is also a zero-submodule single-module precompiled library.
 3. Add a brief comment on `Mtg.Engine.Fixture` (and/or `Mtg.Engine.Catalog`) noting that both remain leaf `plugin`s—`Fixture` imports `Catalog`, so `Fixture` must not be switched to `roots = []` unless `Catalog` is also classified as a `dynlib` without losing `Mtg.Engine.Catalog.*` ownership.
 
-**Resulting Windows load order for [`Mtg/Demo/Cli.lean`](Mtg/Demo/Cli.lean) and [`Mtg/Demo/RenderTests.lean`](Mtg/Demo/RenderTests.lean)**:
-- `setup.dynlibs`: `mtg_Mtg_Engine_CardModel.dll` → `mtg_Mtg_Engine_CardPrint.dll` → `mtg_Mtg_Engine_OracleParser.dll` → `mtg_Mtg_Engine_GameCore.dll` → `mtg_Mtg_Engine_Game.dll` → **`mtg_Mtg_Engine_Agent.dll`** → **`mtg_MtgDemoCore.dll`** (every PE dependency is already loaded before its dependent).
-- `setup.plugins`: `mtg_Mtg_Engine_Catalog.dll` → `mtg_Mtg_Engine_Fixture.dll` (only when `Fixture` is imported, after all `setup.dynlibs` are loaded).
+**Resulting Windows load order after adding `roots = []` on `Mtg.Engine.Agent`**:
+- **`setup.dynlibs`** (for both [`Mtg/Demo/Cli.lean`](Mtg/Demo/Cli.lean) and [`Mtg/Demo/RenderTests.lean`](Mtg/Demo/RenderTests.lean)): `mtg_Mtg_Engine_CardModel.dll` → `mtg_Mtg_Engine_CardPrint.dll` → `mtg_Mtg_Engine_OracleParser.dll` → `mtg_Mtg_Engine_GameCore.dll` → `mtg_Mtg_Engine_Game.dll` → **`mtg_Mtg_Engine_Agent.dll`** → **`mtg_MtgDemoCore.dll`** (every PE dependency is already loaded before its dependent; `OracleParser` is included because `Mtg.Engine.Catalog` imports precompiled `Mtg.Engine.Card`).
+- **`setup.plugins` for [`Mtg/Demo/Cli.lean`](Mtg/Demo/Cli.lean)**: empty (`[]`). `Catalog`, `DeckList`, and `WelcomeDecks` are not `precompileModules`, and no library in `MtgDemoCore`'s cross-library closure imports `Catalog` or `Fixture`, so `Module.fetchImportLibs` loads neither `Catalog:shared` nor `Fixture:shared`.
+- **`setup.plugins` for [`Mtg/Demo/RenderTests.lean`](Mtg/Demo/RenderTests.lean)**: `mtg_Mtg_Engine_Catalog.dll` → `mtg_Mtg_Engine_Fixture.dll` (loaded after all `setup.dynlibs`, with `Catalog` before `Fixture`, because `Mtg.Engine.Tests.DemoFixtures` → `Mtg.Engine.Tests.Common` imports precompiled `Mtg.Engine.Fixture`, whose `Fixture:shared` dependencies include `Catalog:shared`).
 
 ### Step 2: Add Static Pre-Build Lake Shared-Library Topology Guard
 
@@ -201,7 +202,7 @@ Following [`AGENTS.md`](AGENTS.md)'s documentation policy (no source line number
 
 1. **[`AGENTS.md`](AGENTS.md)**:
    - Add a new section **`Windows-safe Lake shared library topology (no dynlib → plugin dependencies)`** immediately following `Acyclic Lean modules (no @[extern] / @[export] forward hooks)`:
-     - Explain **why**: Lake classifies a `[[lean_lib]]` as a `plugin` (`LeanLib.isPlugin`) iff it has a single root whose initialization stem matches `libName`, and as a `dynlib` otherwise. `computeModuleDeps` separates `mkLoadOrder` outputs into `setup.dynlibs` and `setup.plugins`; Lean loads all `setup.dynlibs` before any `setup.plugins` without `.lake/build/lib` on `PATH`. On Windows (`linkDeps := Platform.isWindows`), any `dynlib` depending on a `plugin` fails `LoadLibrary` with Win32 error `126` (`ERROR_MOD_NOT_FOUND`) in both `lake build` and the Lean Language Server.
+     - Explain **why**: Lake classifies a `[[lean_lib]]` as a `plugin` (`LeanLib.isPlugin`) iff it has a single root whose initialization stem matches `libName`, and as a `dynlib` otherwise. `computeModuleDeps` separates `mkLoadOrder` outputs into `setup.dynlibs` and `setup.plugins`; Lean loads all `setup.dynlibs` before any `setup.plugins`, and `lake build` (`compileLeanModule`) does not put `.lake/build/lib` on `PATH`. On Windows (`linkDeps := Platform.isWindows`), any `dynlib` depending on a `plugin` fails `LoadLibrary` with Win32 error `126` (`ERROR_MOD_NOT_FOUND`) during `lake build` (even if `lake serve` masks it via `Workspace.augmentedPath`).
      - State **what to do**: Never let a `dynlib` library depend (directly or transitively) on a `plugin` library. For single-module precompiled libraries with no submodules (such as `Mtg.Engine.Agent` and `Mtg.Engine.OracleData`), set `roots = []` alongside explicit `globs` (matching `Mtg.Engine.Game`) so they remain `dynlib`s. Never set `roots = []` on a prefix-owning library (such as `Mtg.Engine.Catalog`) without enumerating its submodules, and never convert `Mtg.Engine.Fixture` to a `dynlib` while `Mtg.Engine.Catalog` remains a `plugin`.
      - Document **enforcement**: `scripts/check-lake-dynlib-order.py` (invoked by [`scripts/ci-lake-build.sh`](scripts/ci-lake-build.sh)) and the `windows-latest` job in [`.github/workflows/lean_action_ci.yml`](.github/workflows/lean_action_ci.yml).
 2. **[`docs/architecture.md`](docs/architecture.md)**:
@@ -214,7 +215,7 @@ Following [`AGENTS.md`](AGENTS.md)'s documentation policy (no source line number
 ### Step 5: Optional Upstream Lean 4 / Lake Follow-Up (Non-Blocking)
 
 Independently of this repository's fix, the underlying issue can optionally be reported upstream to `leanprover/lean4`:
-- `Lake.computeModuleDeps` (`Lake/Build/Module.lean`) breaks topological dependency order when partitioning `mkLoadOrder impLibs` into separate `dynlibs` and `plugins` lists, while `Lean.Elab.runFrontend` (`Lean/Elab/Frontend.lean`) and `Lean.Server.FileWorker.SetupFile` (`Lean/Server/FileWorker/SetupFile.lean`) load all `setup.dynlibs` before `Lean.importModules` loads `setup.plugins`—and `Lake.compileLeanModule` (`Lake/Build/Actions.lean`) does not place `.lake/build/lib` on `PATH` on Windows.
+- `Lake.computeModuleDeps` (`Lake/Build/Module.lean`) breaks topological dependency order when partitioning `mkLoadOrder impLibs` into separate `dynlibs` and `plugins` lists, while `Lean.Elab.runFrontend` (`Lean/Elab/Frontend.lean`) loads all `setup.dynlibs` before `Lean.importModules` loads `setup.plugins`, and `Lake.compileLeanModule` (`Lake/Build/Actions.lean`) does not set `PATH` to `Workspace.augmentedPath` (`.lake/build/lib`) on Windows—so `lake build` hits Win32 error `126` whenever a `dynlib` depends on a `plugin` (`Lean.Server.FileWorker.SetupFile` performs the same `dynlibs`-before-`plugins` load, but `Lake.serve` incidentally masks it on Windows via `Workspace.augmentedEnvVars` / `Workspace.augmentedPath`).
 - This plan does **not** depend on any upstream toolchain change; Steps 1–4 fully resolve and prevent the issue on Lean `v4.36.0` and future toolchains.
 
 ---
@@ -226,7 +227,7 @@ Independently of this repository's fix, the underlying issue can optionally be r
      - `extern`/`export` attribute check passes (`0` hits).
      - `scripts/check-lake-dynlib-order.py` passes (`0` `dynlib` → `plugin` violations).
      - `lake build --wfail` completes with exit code `0`, `0` warnings, and `0` panics—specifically building `Mtg.Demo.Cli`, `Mtg.Demo.RenderTests`, `Mtg.Demo.Loop`, `Mtg.Demo`, `Mtg.Demo.Check*`, and `.lake/build/bin/mtg-demo.exe`.
-   - Inspect `.lake/build/ir/Mtg/Demo/Cli.setup.json` and `.lake/build/ir/Mtg/Demo/RenderTests.setup.json` to confirm `mtg_Mtg_Engine_Agent.dll` appears in `"dynlibs"` **before** `mtg_MtgDemoCore.dll`.
+   - Inspect `.lake/build/ir/Mtg/Demo/Cli.setup.json` and `.lake/build/ir/Mtg/Demo/RenderTests.setup.json` to confirm `mtg_Mtg_Engine_Agent.dll` appears in `"dynlibs"` **before** `mtg_MtgDemoCore.dll`, with `"plugins"` empty (`[]`) in `Cli.setup.json` and `[mtg_Mtg_Engine_Catalog.dll, mtg_Mtg_Engine_Fixture.dll]` in `RenderTests.setup.json`.
    - Run Gate 2: `.lake/build/bin/oracle-roundtrip.exe` (`model_fails 0 roundtrip_fails 0 fails 0`).
    - Run Gate 3: replay all `examples/*.txt` against `.lake/build/bin/mtg-demo.exe --check --input <file>`.
 2. **Negative tests of `scripts/check-lake-dynlib-order.py`**:
