@@ -10,10 +10,6 @@ APNAP order (CR 101.4), the legend rule and its choice prompt
 namespace Mtg.Engine
 namespace Game
 
-/-- Alias of `apnapPlayers` (CR 101.4). -/
-def apnapOrder (g : Game) : Array PlayerId :=
-  g.apnapPlayers
-
 /-- Legendary permanents `p` currently controls. -/
 def legendaryPermanentsOf (g : Game) (p : PlayerId) : Array GameObject :=
   (g.permanentsOf p).filter (g.treatedAsLegendary)
@@ -70,104 +66,6 @@ def defaultLegendToKeep (g : Game) (ids : Array ObjectId) : ObjectId :=
     | some a, some b => if b.timestamp ≥ a.timestamp then id else best
     | _, some _ => id
     | _, none => best) (ids[0]!)
-
-/-- Reconstruct the pre-batch board state when `o.id` already existed on the
-battlefield at the start of an enclosing simultaneous batch (CR 608.2c / 701.8b). -/
-private def preBatchDestroyCheck (g : Game) (o : GameObject) : Game × GameObject :=
-  if g.currentBatch.isSome && !g.openBatch.objects.isEmpty then
-    let preG : Game :=
-      { g.withObjects g.openBatch.objects with
-        players := g.openBatch.players
-        activeEffects := g.openBatch.effects
-        stack := g.openBatch.stack }
-    match preG.findObject? o.id with
-    | some preO =>
-      if preO.isOnBattlefield then (preG, preO) else (g, o)
-    | none => (g, o)
-  else (g, o)
-
-/-- Destroy a permanent (CR 701.8). Indestructible permanents aren't destroyed
-(CR 702.12b). A shield counter replaces destruction with removing a
-shield counter via the CR 616.1 replacement loop (CR 122.1c / 614.6). If it
-would die this turn under an exile replacement, `move` sends it to exile instead
-of the graveyard (CR 614.1). -/
-def destroyPermanent (g : Game) (o : GameObject)
-    (cause : Option EventCause := none)
-    (preBattlefield : Option (Array GameObject) := none)
-    (reason : Option String := none) : Game :=
-  if g.sbaPaused then
-    g.chainWork (.destroyPermanent o.id cause preBattlefield reason)
-  else
-  let (checkG, checkO) := g.preBatchDestroyCheck o
-  if checkG.hasIndestructible checkO then
-    g.logMsg s!"{g.name o} is indestructible and isn't destroyed"
-  else
-  let ctrl := g.controllerOf o
-  let affected := ctrl.getD o.owner
-  let mutSpecs : Array ReplacementSpec := Id.run do
-    let mut s : Array ReplacementSpec := #[]
-    if o.status.shield > 0 then
-      s := s.push {
-        id := { kind := .shieldCounterDestroy, object := some o.id }
-        source := some o.id
-        controller := ctrl
-        affectedPlayer := affected
-        kind := .shieldCounterDestroy o.id
-      }
-    if let some k := g.saveFromDestroyCounterKind? o then
-      s := s.push {
-        id := { kind := .saveFromDestroyRemoveCounters k, object := some o.id }
-        source := some o.id
-        controller := ctrl
-        affectedPlayer := affected
-        kind := .saveFromDestroyRemoveCounters o.id k
-      }
-    for (_, eff) in g.activeEffects do
-      match eff with
-      | .replacement spec d =>
-        if g.durationActive d then
-          match spec.kind with
-          | .shieldCounterDestroy tid =>
-            if tid == o.id && o.status.shield > 0 then
-              s := s.push { spec with affectedPlayer := affected }
-          | .saveFromDestroyRemoveCounters tid k =>
-            if tid == o.id && o.status.counterCount k > 0 then
-              s := s.push { spec with affectedPlayer := affected }
-          | _ => pure ()
-      | _ => pure ()
-    return s
-  let pairs := mutSpecs.map fun s => ((ReplacementOrPrevention.replacement s).toCandidate, ())
-  let res :=
-    g.runReplacementLoopPure (none : Option ReplacementId)
-      (fun _ => pairs)
-      (fun _ chosen _ => some chosen.id)
-      (maxSteps := 1)
-  match res.choice?, res.state with
-  | some (chooser, choices), _ =>
-    g.promptChooseReplacement chooser choices
-      (.destroyPermanent o.id cause preBattlefield reason)
-  | none, some chosenId =>
-    let g := g.consumeReplacementOrder #[chosenId]
-    let cause' := g.wrapReplacedCause chosenId cause ctrl
-    let finalCause := g.resolveOptionalCause cause' (fallbackCtrl := ctrl)
-    let oName := g.name o
-    let (remKind, remAll, healDmg, remMsg) : CounterKind × Bool × Bool × String :=
-      match chosenId.kind with
-      | .saveFromDestroyRemoveCounters k =>
-        (k, true, true, s!"All {k.oracleName} counters are removed from {oName} and all damage is healed instead of destroying it")
-      | _ =>
-        (.shield, false, false, s!"A shield counter is removed from {oName} instead of destroying it")
-    let remAmt := if remAll then o.status.counterCount remKind else 1
-    let g := g.recordRemoveCounters o.id remKind remAmt (byPlayer := ctrl) (noActor := ctrl.isNone)
-      (cause := some finalCause)
-    let g :=
-      if healDmg then
-        g.record (GameEvent.damageMarkedCleared g.turnNumber #[o.id] (cause := finalCause))
-      else g
-    g.logMsg remMsg
-  | none, none =>
-    g.moveToOwnerGraveyard o (reason.getD s!"{g.name o} is destroyed") (verb := some .destroy)
-      (preBattlefield := preBattlefield) (cause := cause)
 
 /-- Execute the remaining permanent-removal and unattachment actions of a
 single CR 704.3 state-based action pass inside the currently open batch using
@@ -638,7 +536,7 @@ fixpoint. Does NOT push `.sbaFixpoint` on pause and does NOT call
 `restoreSavedPostLeave` at fixpoint — callers (`stepSbaFixpoint`,
 `stepConcedeTail`, `checkSBACountedWithLeaves`) decide what frame to chain on
 pause and how to finish at fixpoint. Returns `(g, stOut, reachedFixpoint)`. -/
-partial def runSbaFixpointCore (g : Game) (st : SbaFixpointState) :
+partial def runSbaFixpointCoreWith (g : Game) (drain : TrampolineDrain) (st : SbaFixpointState) :
     Game × SbaFixpointState × Bool :=
   if g.over then (g, st, true)
   else
@@ -650,7 +548,7 @@ partial def runSbaFixpointCore (g : Game) (st : SbaFixpointState) :
       let flushSaved? := if clearedInvalidLegend then none else st.savedPending
       let prevBatch := g.currentBatch
       let prevEvSize := g.events.size
-      let g := g.flushDismissedPausedBatch flushSaved? (hasDeferredRewind := st.rewindProposal)
+      let g := g.flushDismissedPausedBatchWith drain flushSaved? (hasDeferredRewind := st.rewindProposal)
       let g := popSubsumedBareSbaFixpoint g prevBatch.isSome
       let didFlush := g.currentBatch != prevBatch || g.events.size != prevEvSize
       let st := { st with didSba := st.didSba || didFlush }
@@ -658,11 +556,11 @@ partial def runSbaFixpointCore (g : Game) (st : SbaFixpointState) :
       else if g.sbaPaused then (g, st, false)
       else if st.rewindProposal &&
           (g.currentBatch.isNone || g.isPreProposalCheckpointBatch) then
-        let (g', s') := g.applyDeferredProposalRewind st.savedPending st.departed
+        let (g', s') := g.applyDeferredProposalRewindWith drain st.savedPending st.departed
         let st' := { st with savedPending := s', rewindProposal := false }
         if g'.over then (g', st', true)
         else if g'.sbaPaused then (g', st', false)
-        else g'.runSbaFixpointCore st'
+        else g'.runSbaFixpointCoreWith drain st'
       else if g.pending != .none then
         let moreWork := st.savedPending.isSome || st.rewindProposal || st.forCleanup ||
           g.players.any (fun r => r.lost && !r.leftTheGame)
@@ -684,7 +582,7 @@ partial def runSbaFixpointCore (g : Game) (st : SbaFixpointState) :
         else
           let leftBefore := (g.players.filter (·.leftTheGame)).size
           let (g, saved?, departed, rewindProposal) :=
-            g.leavePlayersWhoLostCore st.savedPending st.departed st.rewindProposal
+            g.leavePlayersWhoLostCoreWith drain st.savedPending st.departed st.rewindProposal
               (flushDismissed := false)
           let anyLeft := (g.players.filter (·.leftTheGame)).size > leftBefore
           let st := { st with
@@ -700,13 +598,13 @@ partial def runSbaFixpointCore (g : Game) (st : SbaFixpointState) :
               g.players.any (fun r => r.lost && !r.leftTheGame)
             (g, st, !moreWork)
           else if didSba || anyLeft || hasPendingLosers then
-            g.runSbaFixpointCore st
+            g.runSbaFixpointCoreWith drain st
           else
             (g, st, true)
 
 /-- Trampoline step for `TaskFrame.sbaFixpoint` (CR 704.3 / 800.4a / 514.3a). -/
-def stepSbaFixpoint (g : Game) (st : SbaFixpointState) : Game :=
-  let (g, stOut, done) := g.runSbaFixpointCore st
+def stepSbaFixpointWith (g : Game) (drain : TrampolineDrain) (st : SbaFixpointState) : Game :=
+  let (g, stOut, done) := g.runSbaFixpointCoreWith drain st
   if g.over then g
   else if !done then
     g.chainSbaFixpoint stOut
@@ -717,14 +615,14 @@ def stepSbaFixpoint (g : Game) (st : SbaFixpointState) : Game :=
       else g
     if stOut.deferRestore then g
     else
-      g.restoreSavedPostLeave stOut.savedPending
+      g.restoreSavedPostLeaveWith drain stOut.savedPending
         (departed := stOut.departed) (rewindProposal := stOut.rewindProposal)
 
-/-- Repeat `runSingleSbaPass` and `leavePlayersWhoLostCore` until neither
+/-- Repeat `runSingleSbaPass` and `leavePlayersWhoLostCoreWith` until neither
 performs an action or the game ends / pauses on a pending choice, chaining
 `TaskFrame.sbaFixpoint` on pause and restoring any deferred saved pending
 decision once at fixpoint (CR 704.3 / 800.4a). -/
-def checkSBACountedWithLeaves (g : Game)
+def checkSBACountedWithLeavesWith (g : Game) (drain : TrampolineDrain)
     (savedIn : Option Pending := none)
     (departedIn : Array PlayerId := #[])
     (rewindProposalIn : Bool := false) : Game × Bool × Array PlayerId :=
@@ -747,7 +645,7 @@ def checkSBACountedWithLeaves (g : Game)
         let hadBatch := g.currentBatch.isSome
         let g :=
           if clearedInvalidLegend then
-            let g := g.flushDismissedPausedBatch none (hasDeferredRewind := rewindProposalIn)
+            let g := g.flushDismissedPausedBatchWith drain none (hasDeferredRewind := rewindProposalIn)
             popSubsumedBareSbaFixpoint g hadBatch
           else g
         let initSt : SbaFixpointState := {
@@ -758,40 +656,35 @@ def checkSBACountedWithLeaves (g : Game)
         let (g, stOut, done) :=
           if g.over then (g, initSt, true)
           else if g.sbaPaused then (g, initSt, false)
-          else g.runSbaFixpointCore initSt
+          else g.runSbaFixpointCoreWith drain initSt
         let g :=
           if !g.over && !done then g.chainSbaFixpoint stOut
           else g
         (g, (stOut, done))
       if g.over || !done then (g, stOut.didSba, stOut.departed)
       else
-        let g := g.restoreSavedPostLeave stOut.savedPending
+        let g := g.restoreSavedPostLeaveWith drain stOut.savedPending
           (departed := stOut.departed) (rewindProposal := stOut.rewindProposal)
         (g, stOut.didSba, stOut.departed)
 
 /-- Perform a single pass of state-based actions and return `(g, didAnyAction)` (CR 704.3).
-Use `checkSBACountedWithLeaves` / `checkSBA` for the full SBA + player-departure fixpoint. -/
-def checkSBACounted (g : Game) : Game × Bool :=
+Use `checkSBACountedWithLeavesWith` / `checkSBAWith` for the full SBA + player-departure fixpoint. -/
+def checkSBACountedWith (g : Game) (drain : TrampolineDrain) : Game × Bool :=
   if g.over then (g, false)
   else
     let (g, returnEarly, clearedInvalidLegend) := g.normalizePendingLegendChoice
     if returnEarly || g.sbaPaused then (g, clearedInvalidLegend)
     else
       let g :=
-        if clearedInvalidLegend then g.flushDismissedPausedBatch none false
+        if clearedInvalidLegend then g.flushDismissedPausedBatchWith drain none false
         else g
       if g.over || g.sbaPaused then (g, clearedInvalidLegend)
       else
         let (g, didSba) := g.runSingleSbaPass
         (g, didSba || clearedInvalidLegend)
 
-def checkSBA (g : Game) : Game :=
-  (g.checkSBACountedWithLeaves).1
-
-/-- Triggered abilities waiting to be put onto the stack (CR 603.3 / 603.3b,
-514.3a). All triggered abilities wait until a player would receive priority. -/
-def hasWaitingTriggers (g : Game) : Bool :=
-  !g.waitingTriggers.isEmpty
+def checkSBAWith (g : Game) (drain : TrampolineDrain) : Game :=
+  (g.checkSBACountedWithLeavesWith drain).1
 
 end Game
 end Mtg.Engine

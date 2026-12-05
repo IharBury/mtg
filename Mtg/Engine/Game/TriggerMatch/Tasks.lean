@@ -554,5 +554,9 @@ def appendDepartedManyToTasks (g : Game) (dep : Array PlayerId) : Game :=
     if nextTasks == g.tasks then g
     else g.change (.setTasks nextTasks)
 
+/-- Whether any triggered abilities are waiting to be placed onto the stack (CR 603.3b). -/
+def hasWaitingTriggers (g : Game) : Bool :=
+  !g.waitingTriggers.isEmpty
+
 end Game
 end Mtg.Engine

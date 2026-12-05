@@ -30,16 +30,16 @@ private def withPhasingBatch (g : Game) (batchCause : Option EventCause)
   if !reconcile then
     g.withBatchCore batchCause (runBody false)
   else if hadOpenBatch then
-    (g.withBatchCore batchCause (runBody true)).flushQueuedLinkedExileFwd
+    (g.withBatchCore batchCause (runBody true)).flushQueuedLinkedExile
   else
     let gPost := g.withBatchCore batchCause (runBody false)
     if sbaPausedOnPhasing gPost then
       onPaused gPost
     else if shouldReconcile gPost then
       (reconcileControlWithSnapshot preCtrls gPost
-        (cause := reconcileCause gPost)).flushQueuedLinkedExileFwd
+        (cause := reconcileCause gPost)).flushQueuedLinkedExile
     else if flushWhenNoReconcile then
-      gPost.flushQueuedLinkedExileFwd
+      gPost.flushQueuedLinkedExile
     else
       gPost
 
@@ -255,7 +255,7 @@ partial def phaseOutPermanentsLoop (g : Game) (remainingIds : Array ObjectId)
     let stepCause := g.resolveOptionalCause cause (defaultCause := .turnBased .phaseInOut)
     g := reconcileControlWithSnapshot snapCtrls g (cause := some stepCause)
     if g.currentBatch.isNone then
-      g := g.flushQueuedLinkedExileFwd
+      g := g.flushQueuedLinkedExile
   return g
 
 /-- Phase out all currently phased-in battlefield permanents in `targets`
@@ -382,7 +382,7 @@ partial def phaseInControlledLoop (g : Game) (remainingIds : Array ObjectId)
     let stepCause := g.resolveOptionalCause cause (defaultCause := .turnBased .phaseInOut)
     g := reconcileControlWithSnapshot snapCtrls g (cause := some stepCause)
     if g.currentBatch.isNone then
-      g := g.flushQueuedLinkedExileFwd
+      g := g.flushQueuedLinkedExile
   return g
 
 /-- Whether departed player `dep`'s next turn would have begun in `g.events`

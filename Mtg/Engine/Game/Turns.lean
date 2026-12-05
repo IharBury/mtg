@@ -821,7 +821,7 @@ private def stepContinueStartNextTurn (g : Game) (nextP : PlayerId)
 (`TaskFrame.driver (.turnStep st)`). Each stage executes synchronously and chains
 its next `TurnMachineState`, `.sbaFixpoint`, or `.receivePriority` onto `g.tasks`
 so every replacement, legend-rule, or player-choice pause suspends uniformly. -/
-def stepTurnMachine (g : Game) (st : TurnMachineState) : Game :=
+def stepTurnMachineWith (g : Game) (drain : TrampolineDrain) (st : TurnMachineState) : Game :=
   if g.over then g
   else
     match st with
@@ -936,7 +936,7 @@ def stepTurnMachine (g : Game) (st : TurnMachineState) : Game :=
           else
             g.changes #[.pending .declareBlockers, .blockersQueue teamQueue]
       | .combatDamage =>
-        g.beginCombatDamageAssignment
+        g.beginCombatDamageAssignmentWith drain
       | .upkeep =>
         g.chainTask (.driver (.receivePriority g.activePlayer))
       | .beginningOfCombat =>
@@ -1101,40 +1101,14 @@ def stepTurnMachine (g : Game) (st : TurnMachineState) : Game :=
 
 /-- Step `st` synchronously inside a fresh task scope and drive the trampoline
 until idle, a prompt opens, or `g.tasks` returns to its prior depth. -/
-def runTurnStep (g : Game) (st : TurnMachineState) : Game :=
+def runTurnStepWith (g : Game) (drain : TrampolineDrain) (st : TurnMachineState) : Game :=
   let (g1, stop, _) := g.withProtectedTaskPrefix fun g =>
-    g.withFreshTaskScope fun g => (g.stepTurnMachine st, ())
-  g1.runUntilIdleOrPromptFwd stop
+    g.withFreshTaskScope fun g => (g.stepTurnMachineWith drain st, ())
+  drain g1 stop
 
 /-- Begin the active player's turn (CR 500.4 / 502). -/
-def beginTurn (g : Game) : Game :=
-  g.runTurnStep .beginTurn
-
-/-- Begin step `st` of the current turn. -/
-def beginStep (g : Game) (st : Step) : Game :=
-  g.runTurnStep (.beginStep st)
-
-/-- Advance after all living players pass with an empty stack (CR 500.2). -/
-def advanceStep (g : Game) : Game :=
-  g.runTurnStep .advanceStep
-
-/-- Advance to the next living player's turn after a cleanup step ends.
-A player who has left does not begin a turn (CR 800.4k); effects that last
-until that turn expire when it would have begun (CR 800.4m). -/
-def startNextTurn (g : Game) : Game :=
-  g.runTurnStep (.startNextTurn false)
-
-/-- Advance to the next living player's turn after a cleanup step ends, and begin that turn. -/
-def startNextTurnAndBegin (g : Game) : Game :=
-  g.runTurnStep (.startNextTurn true)
-
-/-- Run `clearEOT` and cleanup SBAs once `discardToMaxHandSize` finishes (CR 514.2–514.3). -/
-def finishCleanupStepAfterDiscard (g : Game) : Game :=
-  g.runTurnStep .cleanupAfterDiscard
-
-/-- Complete `.cleanup` once cleanup SBAs finish (CR 514.3 / 514.3a). -/
-def finishPostSbaCleanup (g : Game) (sba : Bool) : Game :=
-  g.runTurnStep (.postSbaCleanup sba)
+def beginTurnWith (g : Game) (drain : TrampolineDrain) : Game :=
+  g.runTurnStepWith drain .beginTurn
 
 end Game
 end Mtg.Engine

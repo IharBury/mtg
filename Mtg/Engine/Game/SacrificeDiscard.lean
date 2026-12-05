@@ -1,4 +1,5 @@
 import Mtg.Engine.Game.Choices
+import Mtg.Engine.Game.Tokens
 
 /-!
 # Sacrifice and discard prompts (CR 701.21 / 701.9)
@@ -9,6 +10,59 @@ connive (CR 701.50), and sacrifices paid for activations.
 
 namespace Mtg.Engine
 namespace Game
+
+/-- Sacrifice each `(actor, oid)` in `remaining` sequentially inside an open or
+standalone batch, pausing on `Pending.chooseReplacement` or `sbaPaused` and
+optionally creating a 4/4 Beast token if `createBeastFor` is set. -/
+def sacrificePermanentsLoop (g : Game) (remaining : Array (PlayerId × ObjectId))
+    (preBattlefield : Option (Array GameObject) := none)
+    (cause : Option EventCause := none)
+    (createBeastFor : Option PlayerId := none)
+    (passiveLog : Bool := false) : Game :=
+  if g.sbaPaused then
+    g.chainWork
+      (.sacrificePermanentsLoop remaining preBattlefield cause createBeastFor passiveLog)
+  else
+    let runLoop (g : Game) : Game := Id.run do
+      let mut g := g
+      let preBf := preBattlefield.getD g.battlefield
+      for i in [0:remaining.size] do
+        let (who, id) := remaining[i]!
+        match g.findObject? id with
+        | some o =>
+          if o.isOnBattlefield then
+            let msg :=
+              if passiveLog then s!"{g.name o} is sacrificed"
+              else s!"{(g.player who).name} sacrifices {g.name o}"
+            g := g.sacrificeToGraveyard o msg
+              (cause := cause) (preBattlefield := some preBf)
+            if g.sbaPaused then
+              let rem := remaining.extract (i + 1) remaining.size
+              g := g.chainWork
+                (.sacrificePermanentsLoop rem (some preBf) cause createBeastFor passiveLog)
+              return g
+        | none => pure ()
+      if let some ctrl := createBeastFor then
+        g := g.createKindTokens ctrl .beast44trample 1 (cause := cause)
+      return g
+    if remaining.size > 1 && g.currentBatch.isNone then
+      g.withBatch cause runLoop
+    else
+      runLoop g
+
+/-- Sacrifice the chosen creatures simultaneously. -/
+def finishChosenSacrifices (g : Game) (chosen : Array ObjectId) : Game :=
+  let pairs := chosen.filterMap (fun id =>
+    match g.findObject? id with
+    | some o =>
+      if o.isOnBattlefield && g.isCreature o then
+        some ((g.controllerOf o).getD o.owner, id)
+      else none
+    | none => none)
+  let preBf := g.battlefield
+  let g := if g.pending != .none then g.change (.pending .none) else g
+  g.withBatch none fun g =>
+    g.sacrificePermanentsLoop pairs (preBattlefield := some preBf)
 
 /-- Close `g.discardBatch` when it owns `g.currentBatch`, evaluating batch-level
 discard and graveyard-arrival triggers once (CR 603.2c / 701.9b). -/
@@ -234,7 +288,7 @@ def villainConniveTarget? (g : Game) (controller : PlayerId) (sourceId : ObjectI
           if x.timestamp > acc.timestamp then x else acc) cands[0]!).id
 
 /-- Sacrifice a permanent to pay a pending `.payWard` sacrifice cost (CR 702.21). -/
-def sacrificeForActivation (g : Game) (p : PlayerId) (id : ObjectId) : Except String Game := do
+def sacrificeForActivationWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (id : ObjectId) : Except String Game := do
   match g.pending with
   | .payWard q spellId cost chosen =>
     if p != q then
@@ -259,7 +313,7 @@ def sacrificeForActivation (g : Game) (p : PlayerId) (id : ObjectId) : Except St
           ((g.change (.pending .none)).sacrificeToGraveyard sac
             s!"{(g.player p).name} sacrifices {g.name sac} (ward)"
             (cause := some (.costPayment .ward p (some spellId))), ())).1
-        return g.afterWardResolved
+        return g.afterWardResolvedWith drain
       else
         let preBf := g.battlefield
         let wardCause := EventCause.costPayment .ward p (some spellId)
@@ -270,7 +324,7 @@ def sacrificeForActivation (g : Game) (p : PlayerId) (id : ObjectId) : Except St
               (preBattlefield := some preBf)
               (cause := some wardCause)
           (g, ())).1
-        return g.afterWardResolved
+        return g.afterWardResolvedWith drain
     | _ =>
       throw "Not time to sacrifice a permanent"
   | _ => throw "Not time to sacrifice a permanent"

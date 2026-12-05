@@ -38,7 +38,7 @@ def planeswalkerAttackedByOneAtMost (g : Game) (pw : GameObject) : Bool :=
               | _ => false
         | _ => false
 
-def declareAttackers (g : Game) (p : PlayerId) (ids : Array ObjectId)
+def declareAttackersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ids : Array ObjectId)
     (defender : Option PlayerId := none) (each : Array (Option PlayerId) := #[])
     (planeswalkers : Array (Option ObjectId) := #[])
     (exertAttackers : Array ObjectId := #[]) :
@@ -187,9 +187,9 @@ def declareAttackers (g : Game) (p : PlayerId) (ids : Array ObjectId)
     g := g.promptTriggerTargetsIfNeeded
     if g.pending != .none then
       return g.ensureControlOwner p
-  return (g.ensureControlOwner p).runUntilIdleOrPromptFwd 0
+  return drain (g.ensureControlOwner p) 0
 
-def declareBlockers (g : Game) (p : PlayerId) (assignments : Array (ObjectId × ObjectId)) :
+def declareBlockersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (assignments : Array (ObjectId × ObjectId)) :
     Except String Game := do
   if g.pending != .declareBlockers then
     throw "Not time to declare blockers"
@@ -247,7 +247,7 @@ def declareBlockers (g : Game) (p : PlayerId) (assignments : Array (ObjectId × 
   if assignments.isEmpty then
     g := g.logMsg s!"{g.player p |>.name} does not block"
   if rest.isEmpty then
-    return (g.changes #[.pending .none, .blockersQueue #[]] |>.ensureControlOwner g.activePlayer).runUntilIdleOrPromptFwd 0
+    return drain (g.changes #[.pending .none, .blockersQueue #[]] |>.ensureControlOwner g.activePlayer) 0
   else
     return g.changes #[.pending .declareBlockers, .blockersQueue rest]
 
@@ -437,7 +437,7 @@ private def recordBatchCombatDamageSlice (evs : Array GameEvent) (bid : BatchId)
   return acc
 
 /-- Apply assigned combat damage simultaneously (CR 510.2 / 702.15b). -/
-def dealAssignedCombatDamage (g : Game) (startIdx : Nat := 0)
+def dealAssignedCombatDamageWith (g : Game) (drain : TrampolineDrain) (startIdx : Nat := 0)
     (isResume : Bool := false) : Game :=
   let fs := (g.combatHasFirstStrike || g.hasFirstStrikeAssignmentInCurrentStep) && !g.firstStrikeDamageDone
   let combatCause := some (EventCause.turnBased (.dealCombatDamage fs))
@@ -588,7 +588,7 @@ def dealAssignedCombatDamage (g : Game) (startIdx : Nat := 0)
         g.record (GameEvent.extraStepAdded g.turnNumber .combatDamage .afterCurrent
           (cause := .gameRule .stepAdvance))
       else g
-    g.ensureControlOwnerAndDrainIfIdle g.activePlayer
+    g.ensureControlOwnerAndDrainIfIdleWith drain g.activePlayer
   else g
 
 /-- Record a legal assignment batch and append it for later dealing. -/
@@ -602,7 +602,7 @@ def storeCombatAssignments (g : Game) (forAttackers : Bool)
 /-- Prompt the next defending player in APNAP order who controls a multi-attacker
 blocking creature, or finalize blocker assignments and deal combat damage once
 all defending players have chosen (CR 510.1d / 802.5). -/
-def continueBlockerCombatAssignment (g : Game) : Game :=
+def continueBlockerCombatAssignmentWith (g : Game) (drain : TrampolineDrain) : Game :=
   let already := g.pendingBlockerAssignments.map (·.source)
   let assigning := g.creaturesAssigningCombatDamage false
   let nextP? := g.apnapOrder.find? (fun p =>
@@ -619,36 +619,36 @@ def continueBlockerCombatAssignment (g : Game) : Game :=
       assigning.any (·.id == a.source))
     let g := g.change (.pendingBlockerAssignments #[])
     match g.storeCombatAssignments false accum with
-    | .ok g' => g'.dealAssignedCombatDamage
+    | .ok g' => g'.dealAssignedCombatDamageWith drain
     | .error e => g.logMsg s!"Combat damage assignment failed: {e}"
 
 /-- After attackers have assigned, each defending player in APNAP order assigns
 blocking creatures (CR 510.1d / 802.5) or damage is dealt if none have a
 division to announce. -/
-def finishAttackerCombatAssignment (g : Game) : Game :=
-  (g.change (.pendingBlockerAssignments #[])).continueBlockerCombatAssignment
+def finishAttackerCombatAssignmentWith (g : Game) (drain : TrampolineDrain) : Game :=
+  (g.change (.pendingBlockerAssignments #[])).continueBlockerCombatAssignmentWith drain
 
 /-- Start CR 510.1: the active player assigns attacking creatures first. -/
-def beginCombatDamageAssignment (g : Game) : Game :=
+def beginCombatDamageAssignmentWith (g : Game) (drain : TrampolineDrain) : Game :=
   let g := g.changes #[.pending .none, .pendingBlockerAssignments #[]]
   if (g.creaturesAssigningCombatDamage true).isEmpty &&
       (g.creaturesAssigningCombatDamage false).isEmpty then
-    g.ensureControlOwnerAndDrainIfIdle g.activePlayer
+    g.ensureControlOwnerAndDrainIfIdleWith drain g.activePlayer
   else if g.needsCombatDamageChoice true then
     g.change (.pending (.assignCombatDamage g.activePlayer true))
       |>.logMsg s!"{(g.player g.activePlayer).name} assigns combat damage (CR 510.1c)"
   else
     (g.withFreshTaskScope fun g =>
       match g.storeCombatAssignments true #[] with
-      | .ok g' => (g'.finishAttackerCombatAssignment, ())
+      | .ok g' => (g'.finishAttackerCombatAssignmentWith drain, ())
       | .error e => (g.logMsg s!"Combat damage assignment failed: {e}", ())).1
 
 /-- Assign and deal combat damage (CR 510.1–510.2). -/
-def combatDamage (g : Game) : Game :=
-  g.beginCombatDamageAssignment
+def combatDamageWith (g : Game) (drain : TrampolineDrain) : Game :=
+  g.beginCombatDamageAssignmentWith drain
 
 /-- Announce how attacking or blocking creatures assign combat damage (CR 510.1). -/
-def announceCombatDamage (g : Game) (p : PlayerId)
+def announceCombatDamageWith (g : Game) (drain : TrampolineDrain) (p : PlayerId)
     (listed : Array CreatureCombatAssignment) : Except String Game := do
   match g.pending with
   | .assignCombatDamage q forAttackers =>
@@ -658,7 +658,7 @@ def announceCombatDamage (g : Game) (p : PlayerId)
     let runBody (g : Game) : Except String Game := do
       if forAttackers then
         let g ← g.storeCombatAssignments true listed
-        return g.finishAttackerCombatAssignment
+        return g.finishAttackerCombatAssignmentWith drain
       else
         let assigning := g.creaturesAssigningCombatDamage false
         let mine := assigning.filter (g.controlledBy · p)
@@ -684,11 +684,11 @@ def announceCombatDamage (g : Game) (p : PlayerId)
           if mine.any (·.id == a.source) then
             let _ ← checkCombatAssignment g a false acc
         let g := g.change (.pendingBlockerAssignments acc)
-        return g.continueBlockerCombatAssignment
+        return g.continueBlockerCombatAssignmentWith drain
     let g1 ← runBody { g with taskInsertBase := some g.tasks.size }
     let g := { g1 with taskInsertBase := prevBase.map (min · g1.tasks.size) }
     if !g.over && g.pending == .none && g.afterRandom == .none && !g.sbaPaused then
-      return g.runUntilIdleOrPromptFwd 0
+      return drain g 0
     else
       return g
   | _ => throw "Not time to assign combat damage (CR 510.1)"

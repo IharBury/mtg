@@ -749,6 +749,18 @@ def targetsAllIllegalForSpec (g : Game) (controller : PlayerId)
       else
         (survivingPairs.filter fun (s, _) => !badConstraintPositions.contains s).isEmpty
 
+/-- Whether every target of resolving sequence `effect` is currently illegal (CR 608.2b). -/
+def sequenceAllTargetsIllegal (g : Game) (controller : PlayerId) (effect : Effect)
+    (targets : Array Target) (sourceId : Option ObjectId := none) : Bool :=
+  let spec := effect.effectiveTargetSpec
+  let stackSelf := g.resolvingAbility.orElse (fun _ => g.resolvingSpell)
+  effect.requiresTarget &&
+    !((effect.allowsZeroTargets || spec.allowsZero) && targets.isEmpty) &&
+    (targets.isEmpty ||
+      g.targetsAllIllegalForSpec controller spec targets
+        (skippedOptionalSlots := g.resolvingSkippedSlots)
+        (sourceId := sourceId) (stackSelfId := stackSelf))
+
 /-- Whether `candidate` is a legal complete target array for stack entry `e` /
 `obj` with targeting shape `spec` (CR 115.3 / 115.7a,d / 707.10c): preserves
 target count, satisfies each non-skipped slot's `slotAtPos`, enforces CR 115.3

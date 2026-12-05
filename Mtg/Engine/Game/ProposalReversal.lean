@@ -22,7 +22,7 @@ to any zone other than `.stack`, shuffled a library, revealed cards from a libra
 or reordered library cards via scry/surveil, plus upstream mana abilities whose
 FIFO mana paid for an unreversed mana ability), as well as any unbracketed
 irreversible library events (CR 734.1–734.2). -/
-def reverseToProposalCheckpointCore? (g : Game)
+def reverseToProposalCheckpointCore?With (g : Game) (drain : TrampolineDrain)
     (runBatch : {α : Type} → Game → (Game → Game × α) → Game × α :=
       fun g0 f => g0.withBatchCoreReturn none f)
     (flushLinked : Game → Game := id) :
@@ -422,7 +422,7 @@ def reverseToProposalCheckpointCore? (g : Game)
   return (gAcc.withFreshTaskScope fun gAcc => Id.run do
     let mut gAcc := gAcc
     if !keptStream.isEmpty then
-      gAcc := gAcc.replayKeptStreamCore
+      gAcc := gAcc.replayKeptStreamCoreWith drain
         { cursor := 0
           fullKeptStream := finalKeptStream
           revMap := finalRevMap
@@ -432,7 +432,7 @@ def reverseToProposalCheckpointCore? (g : Game)
         (runBatch := if quietReplay then
           (fun g0 f =>
             let (g1, res) := g0.withBatchCoreReturn none f (suppressInteractive := true)
-            (g1.flushQueuedLinkedExileFwd (suppressInteractive := true), res))
+            (g1.flushQueuedLinkedExile (suppressInteractive := true), res))
         else runBatch)
       if !wasGameOver && !isProposalReplayPaused gAcc && gAcc.players.any (·.leftTheGame) then
         gAcc := gAcc.reconcilePostReplayDepartures (suppressInteractive := quietReplay)
@@ -462,10 +462,10 @@ def reverseToProposalCheckpointCore? (g : Game)
     if ckptPausedBatch?.isNone && !ckptQueuedLinkedExile.isEmpty then
       gAcc := gAcc.change (.queueLinkedExile ckptQueuedLinkedExile)
       if nowSuppressed then
-        gAcc := gAcc.flushQueuedLinkedExileFwd (suppressInteractive := true)
+        gAcc := gAcc.flushQueuedLinkedExile (suppressInteractive := true)
       else
         let (gAcc1, stop, _) := gAcc.withProtectedTaskPrefix fun g0 => (flushLinked g0, ())
-        gAcc := gAcc1.runUntilIdleOrPromptFwd stop
+        gAcc := drain gAcc1 stop
     if gAcc.over then
       return (gAcc, ())
     let ckptDeparted := gAcc.playersDepartedSinceCheckpoint ckpt ckptDeparted
@@ -481,7 +481,7 @@ def reverseToProposalCheckpointCore? (g : Game)
       return (gAcc, ())
     if !nowSuppressed && !gAcc.over then
       let (gAcc1, stop, _) := gAcc.withProtectedTaskPrefix fun g0 => (g0.runPostCastCleanup, ())
-      gAcc := gAcc1.runUntilIdleOrPromptFwd stop
+      gAcc := drain gAcc1 stop
     if gAcc.over then
       return (gAcc, ())
     let ckptDeparted := gAcc.playersDepartedSinceCheckpoint ckpt ckptDeparted
@@ -509,9 +509,9 @@ def reverseToProposalCheckpointCore? (g : Game)
 
 /-- Reverse to the saved CR 734.1–734.2 proposal checkpoint, re-running batches
 and flushing any CR 610.3 `linkedExile` returns from kept irreversible moves. -/
-def reverseToProposalCheckpoint? (g : Game) : Except String Game :=
+def reverseToProposalCheckpoint?With (g : Game) (drain : TrampolineDrain) : Except String Game :=
   let wasOver := g.over || g.suppressInteractiveReplay
-  (g.reverseToProposalCheckpointCore?
+  (g.reverseToProposalCheckpointCore?With drain
     (runBatch := fun g0 f => g0.withBatchReturn none f)
     (flushLinked := fun g0 => g0.flushQueuedLinkedExile (suppressInteractive := wasOver))).map
     (fun g0 => g0.flushQueuedLinkedExile (suppressInteractive := wasOver))

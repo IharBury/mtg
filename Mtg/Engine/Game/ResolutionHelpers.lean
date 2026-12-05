@@ -491,7 +491,6 @@ def chooseCardsToHandLoop (g : Game) (p : PlayerId) (remainingIds : Array Object
     Game :=
   g.runMoveBatch remainingIds (.chosenToOwnerHand p) cause pendingCard
 
-@[export mtg_game_finish_choose_cards]
 def finishChooseCards (g : Game) (p : PlayerId) (chosen : Array ObjectId)
     (action : ObjectChoiceAction) (cause : Option EventCause := none) : Game :=
   let stashed := cause.orElse (fun _ => g.stashedCause.orElse (fun _ => chosen[0]?.bind g.lastMoveCauseOf?))
@@ -647,18 +646,6 @@ def millThenChooseForHand (g : Game) (p : PlayerId) (n : Nat)
       (.finishMillChooseForHand p tops types matchedPreIds max mustOne false none cause?)
   else
     g.finishMillChooseForHand p tops (fun _ o => pred o) max mustOne (cause := cause?)
-
-@[export mtg_game_sequence_all_targets_illegal]
-def sequenceAllTargetsIllegal (g : Game) (controller : PlayerId) (effect : Effect)
-    (targets : Array Target) (sourceId : Option ObjectId := none) : Bool :=
-  let spec := effect.effectiveTargetSpec
-  let stackSelf := g.resolvingAbility.orElse (fun _ => g.resolvingSpell)
-  effect.requiresTarget &&
-    !((effect.allowsZeroTargets || spec.allowsZero) && targets.isEmpty) &&
-    (targets.isEmpty ||
-      g.targetsAllIllegalForSpec controller spec targets
-        (skippedOptionalSlots := g.resolvingSkippedSlots)
-        (sourceId := sourceId) (stackSelfId := stackSelf))
 
 def logIllegalSequenceTargets (g : Game) (targets : Array Target) : Game :=
   if targets.isEmpty then

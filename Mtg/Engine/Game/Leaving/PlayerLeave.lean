@@ -103,30 +103,11 @@ def openBatchAwaitedPausePrompt (g : Game) : Bool :=
         | _ => pure ()
       return lastNonNone?.any isPausePrompt
 
-/-- Insert `frame` into the pre-leave layer — below `.work (.closeBatch curBid _)`
-when `g.currentBatch` holds an open batch in `g.tasks`, and below the current
-scope's `taskInsertBase` so any subsequent `.sbaFixpoint` runs before `frame`
-(CR 616.1 / 800.4a). -/
-def insertRestoreAfterOpenBatch (g : Game) (frame : TaskFrame) : Game :=
-  let base := g.taskInsertBase.getD g.tasks.size
-  let idx : Nat :=
-    match g.currentBatch with
-    | some (curBid, _) =>
-      match g.indexBelowCloseBatch? curBid with
-      | some cbIdx => min cbIdx base
-      | none => base
-    | none => base
-  let g' := g.change (.insertTask idx frame)
-  match g.taskInsertBase with
-  | some b =>
-    if idx == b then { g' with taskInsertBase := some (b + 1) } else g'
-  | none => g'
-
 /-- Roll back an active proposal aborted by a player's departure using
-`reverseToProposalCheckpoint?`, the reversal log, and `runPostCastCleanup`
+`reverseToProposalCheckpoint?With`, the reversal log, and `runPostCastCleanup`
 without granting priority or resuming outer tasks early (CR 601.2 / 602.2 /
 734.1 / 800.4a). -/
-def rewindAbortedProposalOnLeave (g : Game)
+def rewindAbortedProposalOnLeaveWith (g : Game) (drain : TrampolineDrain)
     (departed : Array PlayerId := #[]) : Game :=
   match g.proposedSpell with
   | none => g
@@ -157,7 +138,7 @@ def rewindAbortedProposalOnLeave (g : Game)
           | _ => pure ()
         return out
     let wasSuppressed := g.suppressInteractiveReplay
-    match g.reverseToProposalCheckpoint? with
+    match g.reverseToProposalCheckpoint?With drain with
     | .error _ => g
     | .ok g =>
       let name := (g.player prop.caster).name
@@ -191,7 +172,7 @@ def rewindAbortedProposalOnLeave (g : Game)
           | none => acc.chainTask f
         else acc.pushTask f) g
 
-/-- If `rewindAbortedProposalOnLeave` opened a non-replacement prompt (such as
+/-- If `rewindAbortedProposalOnLeaveWith` opened a non-replacement prompt (such as
 `.resolveRandom (.orderInto …)` from `runPostCastCleanup`), capture it into
 `saved?` and queue any prior saved prompt `oldP` onto `g.tasks` so neither
 prompt is dropped (CR 608.2 / 800.4a). -/
@@ -214,10 +195,10 @@ def stashPostRewindPending (g : Game)
 /-- Apply a deferred aborted-proposal rewind once a departure's replacement
 pause finishes, capturing any restored post-cast cleanup prompt into `saved?`
 (CR 734.1 / 800.4a). -/
-def applyDeferredProposalRewind (g : Game)
+def applyDeferredProposalRewindWith (g : Game) (drain : TrampolineDrain)
     (saved? : Option Pending) (departed : Array PlayerId) :
     Game × Option Pending :=
-  let g := g.rewindAbortedProposalOnLeave departed
+  let g := g.rewindAbortedProposalOnLeaveWith drain departed
   g.stashPostRewindPending saved? departed
 
 /-- If `g.currentBatch` holds a restored paused batch `curBid` whose awaiting
@@ -226,7 +207,7 @@ pause prompt was already dismissed (`!g.sbaPaused && g.pending == .none` and
 through `.closeBatch curBid _` so `curBid` closes cleanly before any deferred
 proposal rewind or post-departure SBA pass runs (CR 616.1 / 704.5j / 734.1 /
 800.4a). -/
-def flushDismissedPausedBatch (g : Game) (saved? : Option Pending)
+def flushDismissedPausedBatchWith (g : Game) (drain : TrampolineDrain) (saved? : Option Pending)
     (hasDeferredRewind : Bool := false) : Game :=
   if g.over || g.sbaPaused || g.pending != .none then g
   else if hasDeferredRewind && g.isPreProposalCheckpointBatch then g
@@ -238,40 +219,40 @@ def flushDismissedPausedBatch (g : Game) (saved? : Option Pending)
     | some (curBid, _) =>
       match g.indexBelowCloseBatch? curBid with
       | none => g
-      | some stopDepth => g.runUntilIdleOrPromptFwd stopDepth
+      | some stopDepth => drain g stopDepth
 
-/-- Restore a non-SBA pending decision saved across `playerLeavesGameCore` once
+/-- Restore a non-SBA pending decision saved across `playerLeavesGameCoreWith` once
 any leave pause completes (CR 800.4a). -/
-def restoreSavedPostLeave (g : Game) (saved? : Option Pending)
+def restoreSavedPostLeaveWith (g : Game) (drain : TrampolineDrain) (saved? : Option Pending)
     (departed : Array PlayerId := #[]) (rewindProposal : Bool := false) : Game :=
   match saved? with
   | none =>
     if !rewindProposal then
-      let g := g.flushDismissedPausedBatch none false
+      let g := g.flushDismissedPausedBatchWith drain none false
       if !g.over && g.pending == .none && g.afterRandom == .none then
         match g.tasks.back? with
         | some (.work (.restorePending ..)) | some (.interp _) =>
-          g.runUntilIdleOrPromptFwd (g.tasks.size - 1)
+          drain g (g.tasks.size - 1)
         | _ => g
       else g
     else if g.sbaPaused then
       g.chainWork (.restorePending .none none departed true)
     else
       let base := g.tasks.size
-      (g.pushTask (.work (.restorePending .none none departed true))).runUntilIdleOrPromptFwd base
+      drain (g.pushTask (.work (.restorePending .none none departed true))) base
   | some saved =>
     if g.sbaPaused then
       g.chainWork (.restorePending saved none departed rewindProposal)
     else
       let base := g.tasks.size
-      (g.pushTask (.work (.restorePending saved none departed rewindProposal))).runUntilIdleOrPromptFwd base
+      drain (g.pushTask (.work (.restorePending saved none departed rewindProposal))) base
 
-/-- Core implementation of `playerLeavesGame` (CR 800.4 / 800.4a). When
+/-- Core implementation of `playerLeavesGameWith` (CR 800.4 / 800.4a). When
 `deferRestore` is `true`, returns `(g, savedPreLeavePending?, deferredRewind)`
 instead of chaining `.restorePending` immediately so multi-player departure
-loops (`leavePlayersWhoLost`, `concede`) can finish remaining departures and
+loops (`leavePlayersWhoLostWith`, `concede`) can finish remaining departures and
 post-departure SBAs before restoring `savedPreLeavePending?`. -/
-def playerLeavesGameCore (g : Game) (p : PlayerId)
+def playerLeavesGameCoreWith (g : Game) (drain : TrampolineDrain) (p : PlayerId)
     (deferRestore : Bool := false)
     (pendingIn : Option Pending := none)
     (departedIn : Array PlayerId := #[])
@@ -773,7 +754,7 @@ def playerLeavesGameCore (g : Game) (p : PlayerId)
           | .chooseLegend q name ids,
               some (origBid, origStartIdx, _, origCause, origSnap) =>
             if q == p then
-              g.redirectPendingAfterLeave p (abortedProposal := wasAbortedProposal)
+              g.redirectPendingAfterLeaveWith drain p (abortedProposal := wasAbortedProposal)
                 (pending := preBodyPending) (alreadyClearedProposalCkpt := clearedAbortedCkpt0)
             else
               let gView : Game :=
@@ -790,7 +771,7 @@ def playerLeavesGameCore (g : Game) (p : PlayerId)
               else
                 (g, preBodyPending)
           | _, _ =>
-            g.redirectPendingAfterLeave p (abortedProposal := wasAbortedProposal)
+            g.redirectPendingAfterLeaveWith drain p (abortedProposal := wasAbortedProposal)
               (pending := preBodyPending) (alreadyClearedProposalCkpt := clearedAbortedCkpt0)
         let redirClearedCkpt :=
           clearedAbortedCkpt0 ||
@@ -846,7 +827,7 @@ def playerLeavesGameCore (g : Game) (p : PlayerId)
     let (g, savedPreLeavePending?, deferredRewind) :=
       if shouldRewindProposal then
         if !depPaused then
-          let g := g.rewindAbortedProposalOnLeave departed
+          let g := g.rewindAbortedProposalOnLeaveWith drain departed
           let (g, savedPreLeavePending?) := g.stashPostRewindPending savedPreLeavePending? departed
           (g, savedPreLeavePending?, false)
         else
@@ -862,7 +843,7 @@ def playerLeavesGameCore (g : Game) (p : PlayerId)
       (g, savedPreLeavePending?, deferredRewind)
     else
       let g :=
-        g.restoreSavedPostLeave savedPreLeavePending?
+        g.restoreSavedPostLeaveWith drain savedPreLeavePending?
           (departed := departed) (rewindProposal := deferredRewind)
       let g := { g with taskInsertBase := prevBase.map (min · g.tasks.size) }
       (g, none, false)
@@ -871,14 +852,14 @@ def playerLeavesGameCore (g : Game) (p : PlayerId)
 immediately (until-leaves one-shots return); control-changing effects that
 gave them control end; their non-card stack objects cease; remaining objects
 they control are exiled. This is not a state-based action. -/
-def playerLeavesGame (g : Game) (p : PlayerId) : Game :=
-  (g.playerLeavesGameCore p false).1
+def playerLeavesGameWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) : Game :=
+  (g.playerLeavesGameCoreWith drain p false).1
 
-/-- Core of `leavePlayersWhoLost`: returns `(g, saved?, departed, rewindProposal)`
-without immediately restoring `saved?`, so `stepSbaFixpoint` / `checkSBACounted`
+/-- Core of `leavePlayersWhoLostWith`: returns `(g, saved?, departed, rewindProposal)`
+without immediately restoring `saved?`, so `stepSbaFixpointWith` / `checkSBACountedWith`
 can thread them across the post-departure SBA pass and only restore after all
 SBAs finish (CR 104.5 / 800.4a). -/
-def leavePlayersWhoLostCore (g : Game)
+def leavePlayersWhoLostCoreWith (g : Game) (drain : TrampolineDrain)
     (savedIn : Option Pending := none)
     (departedIn : Array PlayerId := #[])
     (rewindProposalIn : Bool := false)
@@ -893,14 +874,14 @@ def leavePlayersWhoLostCore (g : Game)
     let mut departed := departedIn
     let mut rewindProposal := rewindProposalIn
     if flushDismissed then
-      g := g.flushDismissedPausedBatch saved? (hasDeferredRewind := rewindProposal)
+      g := g.flushDismissedPausedBatchWith drain saved? (hasDeferredRewind := rewindProposal)
     if g.over then
       return (g, none, departed, false)
     if g.sbaPaused then
       return (g, saved?, departed, rewindProposal)
     if rewindProposal then
       if !g.sbaPaused && (g.currentBatch.isNone || g.isPreProposalCheckpointBatch) then
-        let (g', s') := g.applyDeferredProposalRewind saved? departed
+        let (g', s') := g.applyDeferredProposalRewindWith drain saved? departed
         g := g'
         saved? := s'
         rewindProposal := false
@@ -911,14 +892,14 @@ def leavePlayersWhoLostCore (g : Game)
         return (g, none, departed, false)
       if pl.lost && !(g.player pl.id).leftTheGame then
         if flushDismissed then
-          g := g.flushDismissedPausedBatch saved? (hasDeferredRewind := rewindProposal)
+          g := g.flushDismissedPausedBatchWith drain saved? (hasDeferredRewind := rewindProposal)
         if g.over then
           return (g, none, departed, false)
         if g.sbaPaused then
           return (g, saved?, departed, rewindProposal)
         if rewindProposal then
           if !g.sbaPaused && (g.currentBatch.isNone || g.isPreProposalCheckpointBatch) then
-            let (g', s') := g.applyDeferredProposalRewind saved? departed
+            let (g', s') := g.applyDeferredProposalRewindWith drain saved? departed
             g := g'
             saved? := s'
             rewindProposal := false
@@ -932,7 +913,7 @@ def leavePlayersWhoLostCore (g : Game)
             if saved?.any (isProposalPromptFor prop.caster) then
               saved? := none
         let (g', newlySaved?, rw) :=
-          g.playerLeavesGameCore pl.id (deferRestore := true) (pendingIn := pendingIn)
+          g.playerLeavesGameCoreWith drain pl.id (deferRestore := true) (pendingIn := pendingIn)
             (departedIn := departed) (rewindProposalIn := rewindProposal)
         g := g'
         departed := if departed.contains pl.id then departed else departed.push pl.id
@@ -948,14 +929,14 @@ def leavePlayersWhoLostCore (g : Game)
         if g.sbaPaused then
           return (g, saved?, departed, rewindProposal)
     if flushDismissed then
-      g := g.flushDismissedPausedBatch saved? (hasDeferredRewind := rewindProposal)
+      g := g.flushDismissedPausedBatchWith drain saved? (hasDeferredRewind := rewindProposal)
     if g.over then
       return (g, none, departed, false)
     if g.sbaPaused then
       return (g, saved?, departed, rewindProposal)
     if rewindProposal then
       if !g.sbaPaused && (g.currentBatch.isNone || g.isPreProposalCheckpointBatch) then
-        let (g', s') := g.applyDeferredProposalRewind saved? departed
+        let (g', s') := g.applyDeferredProposalRewindWith drain saved? departed
         g := g'
         saved? := s'
         rewindProposal := false
@@ -973,13 +954,13 @@ Skipped when the game has already ended (two-player games, CR 104.2a). If a
 departing player's departure pauses on `Pending.chooseReplacement`, chains
 `.sbaFixpoint` for any remaining losers, post-departure SBAs, and deferred
 `savedPending` (CR 104.5 / 800.4a). -/
-def leavePlayersWhoLost (g : Game)
+def leavePlayersWhoLostWith (g : Game) (drain : TrampolineDrain)
     (savedIn : Option Pending := none)
     (departedIn : Array PlayerId := #[])
     (rewindProposalIn : Bool := false) : Game :=
   let (g, (saved?, departed, rewindProposal)) := g.withTaskScopeReturn fun g =>
     let (g, saved?, departed, rewindProposal) :=
-      g.leavePlayersWhoLostCore savedIn departedIn rewindProposalIn
+      g.leavePlayersWhoLostCoreWith drain savedIn departedIn rewindProposalIn
     let g :=
       if g.sbaPaused then
         if g.players.any (fun r => r.lost && !r.leftTheGame) || saved?.isSome ||
@@ -995,40 +976,7 @@ def leavePlayersWhoLost (g : Game)
   if g.sbaPaused then g
   else
     let g := g.flushPendingPfeCheck (keepStillPlayable := g.hasPendingPfeWork)
-    g.restoreSavedPostLeave saved? (departed := departed) (rewindProposal := rewindProposal)
-
-def emptyManaPools (g : Game) : Game :=
-  if !g.players.any (fun pl => g.stillInGame pl.id && !pl.manaPool.isEmpty) then g
-  else
-    let cause := some (EventCause.turnBased .emptyManaPools)
-    g.withBatch cause fun g =>
-      Id.run do
-        let mut g := g
-        for pl in g.players do
-          if g.stillInGame pl.id && !pl.manaPool.isEmpty then
-            let colorless :=
-              g.battlefield.any fun o =>
-                let srcCtrl := (g.controllerOf o).getD o.owner
-                g.stillInGame srcCtrl &&
-                  let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
-                  (g.staticAbilities o).any fun ab =>
-                    ab.anyReplacement fun cond? sp =>
-                      match sp with
-                      | .unspentManaBecomesColorless who =>
-                        cond?.all (EvalExpr.evalCondition g env) &&
-                          EvalExpr.matchesPlayerFilter g env who pl.id
-                      | _ => false
-            let units :=
-              if g.step == .cleanup then pl.manaPool.toUnits
-              else pl.manaPool.toUnits.filter (fun u => !u.keepUntilEndOfTurn)
-            if units.isEmpty then pure ()
-            else if colorless then
-              g := g.record (GameEvent.manaEmptied g.turnNumber pl.id units true (cause := cause))
-              g := g.logMsg s!"{pl.name}'s unspent mana becomes colorless"
-            else
-              g := g.logMsg s!"{pl.name} empties mana pool ({pl.manaPool})"
-              g := g.record (GameEvent.manaEmptied g.turnNumber pl.id units false (cause := cause))
-        return g
+    g.restoreSavedPostLeaveWith drain saved? (departed := departed) (rewindProposal := rewindProposal)
 
 end Game
 end Mtg.Engine

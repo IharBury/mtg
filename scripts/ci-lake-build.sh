@@ -9,6 +9,13 @@
 # also rejects a panic that was only replayed from cache.
 set -euo pipefail
 
+extern_hits=$(grep -rnE --include='*.lean' '^[[:space:]]*(@\[[^]]*\][[:space:]]*)*@\[([^]]*[^[:alnum:]_])?(extern|export)([^[:alnum:]_]|$)' Mtg || true)
+if [ -n "$extern_hits" ]; then
+  echo "::error::Found forbidden @[extern] or @[export] attribute(s) under Mtg/. Cross-module extern/export forward hooks break precompiled Windows PE/COFF DLL linking; see AGENTS.md."
+  echo "$extern_hits"
+  exit 1
+fi
+
 export LEAN_ABORT_ON_PANIC=1
 # The panic line already names the declaration, file, and message.
 export LEAN_BACKTRACE="${LEAN_BACKTRACE:-0}"

@@ -46,15 +46,20 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
   let mut g := g
   let mut prevPending := g.pending
   let mut prevRandom := g.afterRandom
+  let mut prevTasksSize := g.tasks.size
   let mut ctx := st.ctx
   let mut queue := st.queue
   let mut pc := st.pc
   let mut stack := st.stack
   let mut fuel : Nat := 2000
   let mut stepped : Bool := false
-  let shouldPause (g : Game) (curSt : InterpState) (pBefore : Pending) (rBefore : AfterRandom) :
-      Game × Bool :=
-    if g.pending == .none && g.afterRandom == .none then (g, false)
+  let shouldPause (g : Game) (curSt : InterpState) (pBefore : Pending) (rBefore : AfterRandom)
+      (tBefore : Nat) : Game × Bool :=
+    if g.pending == .none && g.afterRandom == .none then
+      if g.tasks.size > tBefore && g.tasks.back?.any (fun | .sbaFixpoint _ => true | _ => false) then
+        if curSt.isQueueEmpty && curSt.stack.isEmpty then (g, true)
+        else (g.chainTask (.interp curSt), true)
+      else (g, false)
     else if curSt.isQueueEmpty && curSt.stack.isEmpty then
       if g.pending != pBefore || g.afterRandom != rBefore then (g, true)
       else (g, false)
@@ -74,11 +79,12 @@ partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
   while fuel > 0 do
     fuel := fuel - 1
     if stepped then
-      let (gPaused, didPause) := shouldPause g { ctx, queue, pc, stack } prevPending prevRandom
+      let (gPaused, didPause) := shouldPause g { ctx, queue, pc, stack } prevPending prevRandom prevTasksSize
       if didPause then return gPaused
     stepped := true
     prevPending := g.pending
     prevRandom := g.afterRandom
+    prevTasksSize := g.tasks.size
     match queue[pc]? with
     | none =>
       -- Pop the top continuation frame on `stack`.

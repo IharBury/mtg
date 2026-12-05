@@ -8,25 +8,33 @@ across atomic `WorkStep` frames, suspended `Instruction` interpreter frames,
 CR 704.3 / 800.4a SBA + player-departure fixpoints, and explicit control-flow
 drivers (`ControlDriver`), stopping at delimited `.proposalScope` boundaries,
 open prompts, or `stopDepth`.
+
+Lower modules parameterize their trampoline-draining entry points by
+`TrampolineDrain` (`*With` variants); this module ties the recursive knot in
+pure Lean (`mutual`) and exposes the standard hook-free entry points with zero
+`@[extern]` / `@[export]` declarations.
 -/
 
 namespace Mtg.Engine
 namespace Game
 
+mutual
+
 /-- Execute one popped `TaskFrame` inside a fresh synchronous task-chaining scope. -/
-def stepTaskFrame (g : Game) (frame : TaskFrame) : Game :=
+partial def stepTaskFrame (g : Game) (frame : TaskFrame) : Game :=
+  let drain : TrampolineDrain := fun st depth => runUntilIdleOrPrompt st depth
   match frame with
-  | .work step => g.stepWorkStep step
+  | .work step => g.stepWorkStepWith drain step
   | .interp st => g.stepInterpreter st
   | .proposalScope .. => g
-  | .sbaFixpoint st => g.stepSbaFixpoint st
+  | .sbaFixpoint st => g.stepSbaFixpointWith drain st
   | .driver owner =>
     match owner with
     | .receivePriority p stage => g.stepReceivePriority p stage
     | .finishResolution => g.stepFinishResolution
-    | .turnStep st => g.stepTurnMachine st
-    | .afterWard => g.stepAfterWard
-    | .concedeTail st => g.stepConcedeTail st
+    | .turnStep st => g.stepTurnMachineWith drain st
+    | .afterWard => g.stepAfterWardWith drain
+    | .concedeTail st => g.stepConcedeTailWith drain st
 
 /-- Tail-recursive core trampoline loop: steps `Game.tasks` in LIFO order until
 the game ends (after finishing any pending checkpoint replay), a player/random
@@ -34,6 +42,7 @@ prompt opens, a delimited `.proposalScope` boundary is reached, or
 `g.tasks.size ≤ g.activeStopDepth`. Compiles to a constant-space loop with no
 artificial step cap. -/
 private partial def runTrampolineLoop (g : Game) : Game :=
+  let drain : TrampolineDrain := fun st depth => runUntilIdleOrPrompt st depth
   let stop := g.activeStopDepth
   if g.over then
     match g.tasks.back? with
@@ -41,7 +50,7 @@ private partial def runTrampolineLoop (g : Game) : Game :=
       if g.tasks.size > stop && g.pending == .none && g.afterRandom == .none then
         let g := g.change .popTask
         let (g, _) := g.withFreshTaskScope fun g =>
-          (g.stepWorkStep (.continueCheckpointReplay st), ())
+          (g.stepWorkStepWith drain (.continueCheckpointReplay st), ())
         runTrampolineLoop g
       else g
     | _ =>
@@ -49,7 +58,7 @@ private partial def runTrampolineLoop (g : Game) : Game :=
         if !g.suppressInteractiveReplay &&
             g.proposedSpell.any (fun prop =>
               !g.stillInGame prop.caster || (g.findObject? prop.spellId).isNone) then
-          (if g.pending == .none then g else g.change (.pending .none)).reverseProposedSpell
+          (if g.pending == .none then g else g.change (.pending .none)).reverseProposedSpellWith drain
             (resumeContinuation := true) (alwaysGrantPriority := true)
         else g
       if g.activeStopDepth == 0 && !g.suppressInteractiveReplay &&
@@ -64,7 +73,7 @@ private partial def runTrampolineLoop (g : Game) : Game :=
     | some frame =>
       let gBefore := g
       let g := g.popEmptyTopContinuationFrames.change .popTask
-      let (g, _) := g.withFreshTaskScope fun g => (g.stepTaskFrame frame, ())
+      let (g, _) := g.withFreshTaskScope fun g => (stepTaskFrame g frame, ())
       let newlyDeparted :=
         g.players.foldl (fun acc pl =>
           if pl.leftTheGame && !(gBefore.player pl.id).leftTheGame && !acc.contains pl.id then
@@ -79,8 +88,8 @@ Tracks `stopDepth` live on `Game.taskStopDepths` (clamped at or above any
 enclosing stop depth), saves and restores `Game.taskInsertBase`, propagates
 newly departed players to lower waiting frames, and flushes `pendingPfeCheck` at
 the top-level exit boundary. -/
-@[export mtg_game_run_until_idle_or_prompt]
 partial def runUntilIdleOrPrompt (g : Game) (stopDepth : Nat := 0) : Game :=
+  let drain : TrampolineDrain := fun st depth => runUntilIdleOrPrompt st depth
   let prevBase := g.taskInsertBase
   let preTasks := g.tasks
   let g := ({ g with taskInsertBase := none }).pushStopDepth stopDepth
@@ -97,14 +106,423 @@ partial def runUntilIdleOrPrompt (g : Game) (stopDepth : Nat := 0) : Game :=
     if !g.over && g.pending == .none && g.afterRandom == .none &&
         g.proposedSpell.any (fun prop =>
           !g.stillInGame prop.caster || (g.findObject? prop.spellId).isNone) then
-      let g' := g.reverseProposedSpell (resumeContinuation := true) (alwaysGrantPriority := true)
+      let g' := g.reverseProposedSpellWith drain (resumeContinuation := true) (alwaysGrantPriority := true)
       if !g'.over && g'.pending == .none && g'.afterRandom == .none &&
           !g'.tasks.isEmpty && !(g'.tasks.back?.any TaskFrame.isProposalScope) then
-        g'.runUntilIdleOrPrompt 0
+        runUntilIdleOrPrompt g' 0
       else
         g'.flushPendingPfeCheck (keepStillPlayable := g'.hasPendingPfeWork)
     else
       g.flushPendingPfeCheck (keepStillPlayable := g.hasPendingPfeWork)
+
+end
+
+/-- Concrete `TrampolineDrain` callback tying lower-module `*With` helpers to
+`runUntilIdleOrPrompt` without cross-module `@[extern]` / `@[export]` hooks. -/
+def trampolineDrain : TrampolineDrain :=
+  fun st depth => st.runUntilIdleOrPrompt depth
+
+/-! ### Hook-Free Public Wrappers for Lower-Module Trampoline Callers -/
+
+def ensureControlOwnerAndDrainIfIdle (g : Game) (p : PlayerId) : Game :=
+  g.ensureControlOwnerAndDrainIfIdleWith trampolineDrain p
+
+def replayKeptStreamCore (g : Game) (st : CheckpointReplayState)
+    (runBatch : {α : Type} → Game → (Game → Game × α) → Game × α :=
+      fun g0 f => g0.withBatchCoreReturn none f) : Game :=
+  g.replayKeptStreamCoreWith trampolineDrain st (runBatch := runBatch)
+
+def reverseToProposalCheckpointCore? (g : Game)
+    (runBatch : {α : Type} → Game → (Game → Game × α) → Game × α :=
+      fun g0 f => g0.withBatchCoreReturn none f)
+    (flushLinked : Game → Game := id) : Except String Game :=
+  g.reverseToProposalCheckpointCore?With trampolineDrain
+    (runBatch := runBatch) (flushLinked := flushLinked)
+
+def reverseToProposalCheckpoint? (g : Game) : Except String Game :=
+  g.reverseToProposalCheckpoint?With trampolineDrain
+
+def receivePriority (g : Game) (p : PlayerId) (recheckSba := true) : Game :=
+  g.receivePriorityWith trampolineDrain p (recheckSba := recheckSba)
+
+def finishActivateManaAbilityPostSac (g : Game) (p : PlayerId) (id : ObjectId) (oname : String)
+    (srcSnap : EventObject) (mana : Array ManaType) (tap : Bool)
+    (activatedIdx : Option Nat) (restriction : Option ManaSpendRestriction)
+    (damageYou : Nat) (isMountain : Bool) (prevPending : Pending)
+    (powerUp : Bool := false) (exhaust : Bool := false)
+    (riders : Array SpellRiderSpec := #[])
+    (extraEffect? : Option Effect := none)
+    (keepUntilEot : Bool := false)
+    (wasPaused : Bool := true) : Game :=
+  g.finishActivateManaAbilityPostSacWith trampolineDrain p id oname srcSnap mana tap activatedIdx
+    restriction damageYou isMountain prevPending powerUp exhaust riders extraEffect? keepUntilEot wasPaused
+
+def finishActivateManaAbilityPicks (g : Game) (p : PlayerId) (id : ObjectId) (oname : String)
+    (mana : Array ManaType) (picks : Array CostPick) (costIds : Array ObjectId)
+    (tap sacrificeSelf : Bool) (activatedIdx : Option Nat) (restriction : Option ManaSpendRestriction)
+    (damageYou : Nat) (isMountain : Bool) (prevPending : Pending)
+    (exileSelf : Bool := false) (powerUp : Bool := false) (exhaust : Bool := false)
+    (riders : Array SpellRiderSpec := #[])
+    (exileFromZone? : Option ZoneKind := none) (discardSelf : Bool := false)
+    (exileSymIds : Array ObjectId := #[]) (extraEffect? : Option Effect := none)
+    (removeIndestructible : Bool := false) (removePlusOnesCount : Nat := 0)
+    (crewIds : Array ObjectId := #[]) (putStunOnSource : Bool := false)
+    (crewPower? : Option Nat := none)
+    (keepUntilEot : Bool := false)
+    (wasPaused : Bool := true) : Game :=
+  g.finishActivateManaAbilityPicksWith trampolineDrain p id oname mana picks costIds tap sacrificeSelf
+    activatedIdx restriction damageYou isMountain prevPending exileSelf powerUp exhaust riders
+    exileFromZone? discardSelf exileSymIds extraEffect? removeIndestructible removePlusOnesCount
+    crewIds putStunOnSource crewPower? keepUntilEot wasPaused
+
+def activateManaAbility (g : Game) (p : PlayerId) (id : ObjectId) (idx : Nat)
+    (mana : Array ManaType) (costIds : Array ObjectId := #[]) : Except String Game :=
+  g.activateManaAbilityWith trampolineDrain p id idx mana costIds
+
+def tapForMana (g : Game) (p : PlayerId) (id : ObjectId) (mana : ManaType) : Except String Game :=
+  g.tapForManaWith trampolineDrain p id mana
+
+def playLand (g : Game) (p : PlayerId) (id : ObjectId) : Except String Game :=
+  g.playLandWith trampolineDrain p id
+
+def reverseProposedSpellCore? (g : Game) (resumeContinuation : Bool := false)
+    (extraLog : Option String := none)
+    (alwaysGrantPriority : Bool := false)
+    (skipDepartureReconcile : Bool := false)
+    (suppressPriorityGrant : Bool := false) : Except String (Game × Bool × Bool) :=
+  g.reverseProposedSpellCore?With trampolineDrain resumeContinuation extraLog
+    alwaysGrantPriority skipDepartureReconcile suppressPriorityGrant
+
+def reverseProposedSpell? (g : Game) (resumeContinuation : Bool := false)
+    (extraLog : Option String := none)
+    (alwaysGrantPriority : Bool := false)
+    (skipDepartureReconcile : Bool := false)
+    (suppressPriorityGrant : Bool := false) : Except String Game :=
+  g.reverseProposedSpell?With trampolineDrain resumeContinuation extraLog
+    alwaysGrantPriority skipDepartureReconcile suppressPriorityGrant
+
+def reverseProposedSpell (g : Game) (resumeContinuation : Bool := false)
+    (extraLog : Option String := none)
+    (alwaysGrantPriority : Bool := false)
+    (skipDepartureReconcile : Bool := false)
+    (suppressPriorityGrant : Bool := false) : Game :=
+  g.reverseProposedSpellWith trampolineDrain resumeContinuation extraLog
+    alwaysGrantPriority skipDepartureReconcile suppressPriorityGrant
+
+def payCostPickItemsChecked (g : Game) (p : PlayerId) (abilityId sourceId : Option ObjectId)
+    (pick : CostPick) (ids : Array ObjectId)
+    (counterKinds : Array CounterKind := #[]) : Game × Bool :=
+  g.payCostPickItemsCheckedWith trampolineDrain p abilityId sourceId pick ids counterKinds
+
+def payCostPickItems (g : Game) (p : PlayerId) (abilityId sourceId : Option ObjectId)
+    (pick : CostPick) (ids : Array ObjectId)
+    (counterKinds : Array CounterKind := #[]) : Game :=
+  g.payCostPickItemsWith trampolineDrain p abilityId sourceId pick ids counterKinds
+
+def payCostPick (g : Game) (p : PlayerId) (abilityId sourceId : Option ObjectId) (pick : CostPick)
+    (ids : Array ObjectId)
+    (tapSource : Bool := false)
+    (sacrificeOrExileSource : Bool := false)
+    (discardOrExileHandSource : Bool := false)
+    (counterKinds : Array CounterKind := #[]) : Except String Game :=
+  g.payCostPickWith trampolineDrain p abilityId sourceId pick ids
+    tapSource sacrificeOrExileSource discardOrExileHandSource counterKinds
+
+def finishActivationExtraCosts (g : Game) (p : PlayerId) (sourceId : ObjectId)
+    (forObject : Option ObjectId) (sacrificeSource exileSource : Bool)
+    (stage : ActivationExtraCostStage := .sacrificeAndExile)
+    (sinceIdx : Nat := 0)
+    (removeIndestructible : Bool := false)
+    (removePlusOnes : Option Nat := none)
+    (loyaltyDelta : Option Int := none)
+    (putStun : Bool := false) : Game :=
+  g.finishActivationExtraCostsWith trampolineDrain p sourceId forObject sacrificeSource exileSource
+    stage sinceIdx removeIndestructible removePlusOnes loyaltyDelta putStun
+
+def payActivationExtraCosts (g : Game) (p : PlayerId) (sourceId : ObjectId)
+    (tapSource sacrificeSource : Bool) (payLife : Nat := 0)
+    (discardSource : Bool := false)
+    (ab : Option ActivatedAbility := none) (removePlusOnes : Nat := 0)
+    (forObject? : Option ObjectId := none) : Except String Game :=
+  g.payActivationExtraCostsWith trampolineDrain p sourceId tapSource sacrificeSource
+    payLife discardSource ab removePlusOnes forObject?
+
+def stepAfterWard (g : Game) : Game :=
+  g.stepAfterWardWith trampolineDrain
+
+def afterWardResolved (g : Game) : Game :=
+  g.afterWardResolvedWith trampolineDrain
+
+def finishPostCast (g : Game) (p : PlayerId) (grantPriority : Bool := true) : Game :=
+  g.finishPostCastWith trampolineDrain p grantPriority
+
+def becomeCast (g : Game) (p : PlayerId) (spell : GameObject)
+    (grantPriority : Bool := true) : Game :=
+  g.becomeCastWith trampolineDrain p spell grantPriority
+
+def finishPostLoyaltyActivated (g : Game) (p : PlayerId) (sourceName : String)
+    (sourceId : Option ObjectId := none) (activation : Option ActivatedAbility := none)
+    (abilityId : Option ObjectId := none)
+    (sourceSnap : Option EventObject := none)
+    (srcObj? : Option GameObject := none) : Game :=
+  g.finishPostLoyaltyActivatedWith trampolineDrain p sourceName sourceId activation
+    abilityId sourceSnap srcObj?
+
+def completeTurnFaceUp (g : Game) (caster : PlayerId) (spellId : ObjectId) : Game :=
+  g.completeTurnFaceUpWith trampolineDrain caster spellId
+
+def becomeActivated (g : Game) (p : PlayerId) (sourceName : String)
+    (sourceId : Option ObjectId := none) (activation : Option ActivatedAbility := none)
+    (abilityId : Option ObjectId := none)
+    (sourceSnapshot : Option EventObject := none)
+    (sourceOriginal : Option GameObject := none) : Game :=
+  g.becomeActivatedWith trampolineDrain p sourceName sourceId activation
+    abilityId sourceSnapshot sourceOriginal
+
+def completeActivation (g : Game) (prop : ProposedSpell) : Except String Game :=
+  g.completeActivationWith trampolineDrain prop
+
+def sacrificeForActivation (g : Game) (p : PlayerId) (id : ObjectId) : Except String Game :=
+  g.sacrificeForActivationWith trampolineDrain p id
+
+def declareAttackers (g : Game) (p : PlayerId) (ids : Array ObjectId)
+    (defender : Option PlayerId := none) (each : Array (Option PlayerId) := #[])
+    (planeswalkers : Array (Option ObjectId) := #[])
+    (exertAttackers : Array ObjectId := #[]) : Except String Game :=
+  g.declareAttackersWith trampolineDrain p ids defender each planeswalkers exertAttackers
+
+def declareBlockers (g : Game) (p : PlayerId) (assignments : Array (ObjectId × ObjectId)) :
+    Except String Game :=
+  g.declareBlockersWith trampolineDrain p assignments
+
+def dealAssignedCombatDamage (g : Game) (startIdx : Nat := 0) (isResume : Bool := false) : Game :=
+  g.dealAssignedCombatDamageWith trampolineDrain startIdx isResume
+
+def continueBlockerCombatAssignment (g : Game) : Game :=
+  g.continueBlockerCombatAssignmentWith trampolineDrain
+
+def finishAttackerCombatAssignment (g : Game) : Game :=
+  g.finishAttackerCombatAssignmentWith trampolineDrain
+
+def beginCombatDamageAssignment (g : Game) : Game :=
+  g.beginCombatDamageAssignmentWith trampolineDrain
+
+def combatDamage (g : Game) : Game :=
+  g.combatDamageWith trampolineDrain
+
+def announceCombatDamage (g : Game) (p : PlayerId)
+    (listed : Array CreatureCombatAssignment) : Except String Game :=
+  g.announceCombatDamageWith trampolineDrain p listed
+
+def stepTurnMachine (g : Game) (st : TurnMachineState) : Game :=
+  g.stepTurnMachineWith trampolineDrain st
+
+def runTurnStep (g : Game) (st : TurnMachineState) : Game :=
+  g.runTurnStepWith trampolineDrain st
+
+/-- Begin the active player's turn (CR 500.4 / 502). -/
+def beginTurn (g : Game) : Game :=
+  g.runTurnStep .beginTurn
+
+/-- Begin step `st` of the current turn. -/
+def beginStep (g : Game) (st : Step) : Game :=
+  g.runTurnStep (.beginStep st)
+
+/-- Advance after all living players pass with an empty stack (CR 500.2). -/
+def advanceStep (g : Game) : Game :=
+  g.runTurnStep .advanceStep
+
+/-- Advance to the next living player's turn after a cleanup step ends.
+A player who has left does not begin a turn (CR 800.4k); effects that last
+until that turn expire when it would have begun (CR 800.4m). -/
+def startNextTurn (g : Game) : Game :=
+  g.runTurnStep (.startNextTurn false)
+
+/-- Advance to the next living player's turn after a cleanup step ends, and begin that turn. -/
+def startNextTurnAndBegin (g : Game) : Game :=
+  g.runTurnStep (.startNextTurn true)
+
+/-- Run `clearEOT` and cleanup SBAs once `discardToMaxHandSize` finishes (CR 514.2–514.3). -/
+def finishCleanupStepAfterDiscard (g : Game) : Game :=
+  g.runTurnStep .cleanupAfterDiscard
+
+/-- Complete `.cleanup` once cleanup SBAs finish (CR 514.3 / 514.3a). -/
+def finishPostSbaCleanup (g : Game) (sba : Bool) : Game :=
+  g.runTurnStep (.postSbaCleanup sba)
+
+def continueOpeningBegin (g : Game) (rest : Array ObjectId) : Game :=
+  g.continueOpeningBeginWith trampolineDrain rest
+
+def finishBeginOnBattlefield (g : Game) (fromId : ObjectId) (remainingIds : Array ObjectId) : Game :=
+  g.finishBeginOnBattlefieldWith trampolineDrain fromId remainingIds
+
+def applyOpeningHandActions (g : Game) : Game :=
+  g.applyOpeningHandActionsWith trampolineDrain
+
+def finishOpeningHands (g : Game) : Game :=
+  g.finishOpeningHandsWith trampolineDrain
+
+def beginMulliganRound (g : Game) : Game :=
+  g.beginMulliganRoundWith trampolineDrain
+
+def executeMulliganQueue (g : Game) (rest : Array PlayerId) : Game :=
+  g.executeMulliganQueueWith trampolineDrain rest
+
+def resolveDeclaredMulligans (g : Game) : Game :=
+  g.resolveDeclaredMulligansWith trampolineDrain
+
+def afterDeclaration (g : Game) (who : PlayerId) : Game :=
+  g.afterDeclarationWith trampolineDrain who
+
+def afterBottom (g : Game) (who : PlayerId) : Game :=
+  g.afterBottomWith trampolineDrain who
+
+def resolveTop (g : Game) : Game :=
+  g.resolveTopWith trampolineDrain
+
+def continueOpeningShuffles (g : Game) (next : Nat) : Game :=
+  g.continueOpeningShufflesWith trampolineDrain next
+
+def resumeAfterBecomeCast (g : Game) : Game :=
+  g.resumeAfterBecomeCastWith trampolineDrain
+
+def continueCostPicks (g : Game) (prop : ProposedSpell) (picks : Array CostPick)
+    (paid : Bool) : Except String Game :=
+  g.continueCostPicksWith trampolineDrain prop picks paid
+
+def finishLibraryLook (g : Game) : Game :=
+  g.finishLibraryLookWith trampolineDrain
+
+def finishProposedSpellCosts (g : Game) (stage : ProposedSpellCostStage)
+    (grantPriority : Bool) (drainResCast : Bool := true) : Except String Game :=
+  g.finishProposedSpellCostsWith trampolineDrain stage grantPriority drainResCast
+
+def afterTriggerTargetsChosen (g : Game) : Game :=
+  g.afterTriggerTargetsChosenWith trampolineDrain
+
+def beginActivationPayment (g : Game) (prop : ProposedSpell) : Except String Game :=
+  g.beginActivationPaymentWith trampolineDrain prop
+
+def advanceProposalWindow (g : Game) (stage : ProposalStage)
+    (prop? : Option ProposedSpell := none)
+    (drainResCast : Bool := true)
+    (beginCastingLog? : Option String := none) : Game :=
+  g.advanceProposalWindowWith trampolineDrain stage prop? drainResCast beginCastingLog?
+
+def afterTargetsChosen (g : Game) : Game :=
+  g.afterTargetsChosenWith trampolineDrain
+
+def afterAdditionalCostAnnounced (g : Game) : Game :=
+  g.afterAdditionalCostAnnouncedWith trampolineDrain
+
+def afterModesChosen (g : Game) (p : PlayerId) : Game :=
+  g.afterModesChosenWith trampolineDrain p
+
+def beginSpellProposal (g : Game) (spec : SpellProposalSpec) : Except String (Game × ObjectId) :=
+  g.beginSpellProposalWith trampolineDrain spec
+
+def castAsPartOfResolution (g : Game) (p : PlayerId) (id : ObjectId)
+    (ignoreTiming := true) (withoutManaCost := true)
+    (exileInstantSorceryInstead := false) (callerCheckpoint := false)
+    (maxManaValue? : Option Nat := none) (onlyExplicitPerm : Bool := false)
+    (grantHasteWhileControlled : Bool := false)
+    (payLifeInsteadOfMana : Bool := false) (anyMana : Bool := false)
+    (extraGenericCost : Nat := 0) : Game :=
+  g.castAsPartOfResolutionWith trampolineDrain p id ignoreTiming withoutManaCost
+    exileInstantSorceryInstead callerCheckpoint maxManaValue? onlyExplicitPerm
+    grantHasteWhileControlled payLifeInsteadOfMana anyMana extraGenericCost
+
+def finishHostRandom (g : Game) : Game :=
+  g.finishHostRandomWith trampolineDrain
+
+def runInGameAfterRandom (g : Game) (after : AfterRandom)
+    (guardDeparted : Bool := false) : Game :=
+  g.runInGameAfterRandomWith trampolineDrain after guardDeparted
+
+def autoResolveSingleChooseObjectCore (g : Game) (id : ObjectId) : Game :=
+  g.autoResolveSingleChooseObjectCoreWith trampolineDrain id
+
+def finishAfterRandom (g : Game) (grantPriority : Bool) : Game :=
+  g.finishAfterRandomWith trampolineDrain grantPriority
+
+def autoResolveSingleChooseObject (g : Game) (id : ObjectId) : Game :=
+  g.autoResolveSingleChooseObjectWith trampolineDrain id
+
+def redirectPendingAfterLeave (g : Game) (p : PlayerId)
+    (abortedProposal : Bool := false) (pending : Pending := g.pending)
+    (alreadyClearedProposalCkpt : Bool := false) : Game × Pending :=
+  g.redirectPendingAfterLeaveWith trampolineDrain p abortedProposal pending alreadyClearedProposalCkpt
+
+def rewindAbortedProposalOnLeave (g : Game) (departed : Array PlayerId := #[]) : Game :=
+  g.rewindAbortedProposalOnLeaveWith trampolineDrain departed
+
+def applyDeferredProposalRewind (g : Game) (saved? : Option Pending)
+    (departed : Array PlayerId) : Game × Option Pending :=
+  g.applyDeferredProposalRewindWith trampolineDrain saved? departed
+
+def flushDismissedPausedBatch (g : Game) (saved? : Option Pending)
+    (hasDeferredRewind : Bool := false) : Game :=
+  g.flushDismissedPausedBatchWith trampolineDrain saved? hasDeferredRewind
+
+def restoreSavedPostLeave (g : Game) (saved? : Option Pending)
+    (departed : Array PlayerId := #[]) (rewindProposal : Bool := false) : Game :=
+  g.restoreSavedPostLeaveWith trampolineDrain saved? departed rewindProposal
+
+def playerLeavesGameCore (g : Game) (p : PlayerId)
+    (deferRestore : Bool := false)
+    (pendingIn : Option Pending := none)
+    (departedIn : Array PlayerId := #[])
+    (rewindProposalIn : Bool := false) : Game × Option Pending × Bool :=
+  g.playerLeavesGameCoreWith trampolineDrain p deferRestore pendingIn departedIn rewindProposalIn
+
+def playerLeavesGame (g : Game) (p : PlayerId) : Game :=
+  g.playerLeavesGameWith trampolineDrain p
+
+def leavePlayersWhoLostCore (g : Game)
+    (savedIn : Option Pending := none)
+    (departedIn : Array PlayerId := #[])
+    (rewindProposalIn : Bool := false)
+    (flushDismissed : Bool := true) : Game × Option Pending × Array PlayerId × Bool :=
+  g.leavePlayersWhoLostCoreWith trampolineDrain savedIn departedIn rewindProposalIn flushDismissed
+
+def leavePlayersWhoLost (g : Game)
+    (savedIn : Option Pending := none)
+    (departedIn : Array PlayerId := #[])
+    (rewindProposalIn : Bool := false) : Game :=
+  g.leavePlayersWhoLostWith trampolineDrain savedIn departedIn rewindProposalIn
+
+def runSbaFixpointCore (g : Game) (st : SbaFixpointState) :
+    Game × SbaFixpointState × Bool :=
+  g.runSbaFixpointCoreWith trampolineDrain st
+
+def stepSbaFixpoint (g : Game) (st : SbaFixpointState) : Game :=
+  g.stepSbaFixpointWith trampolineDrain st
+
+def checkSBACountedWithLeaves (g : Game)
+    (savedIn : Option Pending := none)
+    (departedIn : Array PlayerId := #[])
+    (rewindProposalIn : Bool := false) : Game × Bool × Array PlayerId :=
+  g.checkSBACountedWithLeavesWith trampolineDrain savedIn departedIn rewindProposalIn
+
+def checkSBACounted (g : Game) : Game × Bool :=
+  g.checkSBACountedWith trampolineDrain
+
+def checkSBA (g : Game) : Game :=
+  g.checkSBAWith trampolineDrain
+
+def stepConcedeTail (g : Game) (st : ConcedeTailState) : Game :=
+  g.stepConcedeTailWith trampolineDrain st
+
+def runConcedeTail (g : Game) (st : ConcedeTailState) : Game :=
+  g.runConcedeTailWith trampolineDrain st
+
+def stepPostStep (g : Game) (step : PostStep) : Game :=
+  g.stepPostStepWith trampolineDrain step
+
+def stepWorkStep (g : Game) (step : WorkStep) : Game :=
+  g.stepWorkStepWith trampolineDrain step
+
+/-! ### Top-Level Trampoline Entry Points -/
 
 /-- Drain all ready task frames on `g.tasks` until idle or a prompt opens. -/
 def drainPendingContinuations (g : Game) : Game :=

@@ -770,7 +770,7 @@ def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) : Game × Arra
     (live.foldl (fun g o => g.transformPermanent ctx.controller (some o.id) (cause := some cause)) g, #[])
   | .turnFaceUp objs =>
     let live := (resolveLiveObjects g env objs).filter (fun o => o.isOnBattlefield && o.status.faceDown)
-    (live.foldl (fun g o => g.completeTurnFaceUp ctx.controller o.id) g, #[])
+    (live.foldl (fun g o => g.turnPermanentFaceUp ctx.controller o.id (cause := cause)) g, #[])
   | .phaseOut objs _ =>
     let live := (resolveLiveObjects g env objs).filter (fun o => o.isOnBattlefield && !o.status.phasedOut)
     (if live.isEmpty then g else g.phaseOutPermanents live (cause := some cause), #[])

@@ -246,6 +246,7 @@ partial def runSpellModesAndEmpower (g : Game) (controller : PlayerId)
       else g.change (.resolvingSkippedSlots curSkipped)
     let pendingBefore := g.pending
     let randomBefore := g.afterRandom
+    let tasksBefore := g.tasks.size
     let g :=
       if g.resolvingAbility.isSome then
         g.applyUnifiedAbility controller e curTargets sourceId lastKnownPower
@@ -261,7 +262,8 @@ partial def runSpellModesAndEmpower (g : Game) (controller : PlayerId)
           (lastKnownToughness := lastKnownToughness)
     if restModes.isEmpty then g
     else if (g.pending != pendingBefore && g.pending != .none) ||
-        (g.afterRandom != randomBefore && g.afterRandom != .none) then
+        (g.afterRandom != randomBefore && g.afterRandom != .none) ||
+        (g.tasks.size > tasksBefore && g.tasks.back?.any (fun | .sbaFixpoint _ => true | _ => false)) then
       g.chainWork
         (.continueSpellModes controller restModes restTargets
           castFromGraveyard kicked giftPromised chosenX sourceId
@@ -271,7 +273,7 @@ partial def runSpellModesAndEmpower (g : Game) (controller : PlayerId)
         castFromGraveyard kicked giftPromised chosenX sourceId
         restSkipped lastKnownPower lastKnownToughness
 
-def resolveTop (g : Game) : Game :=
+def resolveTopWith (g : Game) (drain : TrampolineDrain) : Game :=
   if g.stack.isEmpty then g
   else
     let runWithResolutionFrame (g : Game) (frame : ContinuationFrame) (body : Game → Game) : Game :=
@@ -279,7 +281,7 @@ def resolveTop (g : Game) : Game :=
         let g := g.change (.pushContinuationFrame frame)
         let g := g.pushTask (.driver .finishResolution)
         g.withFreshTaskScope fun g => (body g, ())
-      g.runUntilIdleOrPromptFwd stop
+      drain g stop
     let entry := g.stack.back!
     match g.findObject? entry.objectId with
     | none => (g.change .popStack).logMsg "The spell left the stack unexpectedly"

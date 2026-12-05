@@ -1,4 +1,4 @@
-import Mtg.Engine.Game.ProposalResume
+import Mtg.Engine.Game.StateBasedActions
 
 /-!
 # Concession Tail Driver (CR 104.3a / 800.4a / 810.8a)
@@ -20,23 +20,23 @@ def queuedPriorityRecipient? (g : Game) : Option PlayerId :=
 /-- Complete the post-departure SBA / restore / combat-assignment / priority tail
 of a concession once all conceding players in `st.remaining` have left the game
 (CR 104.3a / 704.3 / 800.4a). -/
-private def finishConcedeTail (g : Game) (st : ConcedeTailState)
+private def finishConcedeTail (g : Game) (drain : TrampolineDrain) (st : ConcedeTailState)
     (saved? : Option Pending) (departed : Array PlayerId)
     (rewindProposal : Bool) (runSba : Bool) : Game :=
   let g := g.popEmptyContinuationFrames
   let g :=
     if runSba && !g.over then g
-    else g.flushDismissedPausedBatch saved? (hasDeferredRewind := rewindProposal)
+    else g.flushDismissedPausedBatchWith drain saved? (hasDeferredRewind := rewindProposal)
   let (g, saved?, rewindProposal) :=
     if rewindProposal && !g.sbaPaused &&
         (g.currentBatch.isNone || g.isPreProposalCheckpointBatch) then
-      let (g', s') := g.applyDeferredProposalRewind saved? departed
+      let (g', s') := g.applyDeferredProposalRewindWith drain saved? departed
       (g', s', false)
     else
       (g, saved?, rewindProposal)
   let (g, saved?, departed, rewindProposal, sbaDone) :=
     if runSba && !g.over then
-      let (g', stSba, done) := g.runSbaFixpointCore {
+      let (g', stSba, done) := g.runSbaFixpointCoreWith drain {
         savedPending := saved?
         departed := departed
         rewindProposal := rewindProposal
@@ -55,11 +55,11 @@ private def finishConcedeTail (g : Game) (st : ConcedeTailState)
       didSba := false }))
   else
     let g := g.flushPendingPfeCheck (keepStillPlayable := g.hasPendingPfeWork)
-    let g := g.restoreSavedPostLeave saved? (departed := departed) (rewindProposal := rewindProposal)
+    let g := g.restoreSavedPostLeaveWith drain saved? (departed := departed) (rewindProposal := rewindProposal)
     if g.over then g.completeActiveResolutions
     else if g.pending != .none then g
     else if let some fa := st.wasAssigningCombatDamage then
-      if fa then g.beginCombatDamageAssignment else g.continueBlockerCombatAssignment
+      if fa then g.beginCombatDamageAssignmentWith drain else g.continueBlockerCombatAssignmentWith drain
     else
       let g := g.popEmptyContinuationFrames
       let hasDeferredCasts :=
@@ -73,7 +73,7 @@ private def finishConcedeTail (g : Game) (st : ConcedeTailState)
           g.consecutivePasses ≥ g.livingPlayers.size then
         let g := g.change (.consecutivePasses 0)
         if !g.stack.isEmpty then
-          (g.resolveTop).ensureControlOwner g.activePlayer
+          (g.resolveTopWith drain).ensureControlOwner g.activePlayer
         else
           g.chainTask (.driver (.turnStep .advanceStep))
       else if g.playersReceivePriority then
@@ -88,7 +88,7 @@ restoration of non-departed players' prompts until all departing teammates and
 post-departure SBAs finish, and hands control cleanly back to pregame, active
 resolution, combat assignment, or priority (CR 104.3a / 608.2c / 704.3–4 /
 800.4a,f / 810.8a). -/
-def stepConcedeTail (g : Game) (st : ConcedeTailState) : Game := Id.run do
+def stepConcedeTailWith (g : Game) (drain : TrampolineDrain) (st : ConcedeTailState) : Game := Id.run do
   if g.over then
     return g.completeActiveResolutions
   let mut g := g
@@ -101,7 +101,7 @@ def stepConcedeTail (g : Game) (st : ConcedeTailState) : Game := Id.run do
     let pid := st.remaining[i]!
     if !(g.player pid).leftTheGame then
       let wasSbaPaused := g.sbaPaused
-      g := g.flushDismissedPausedBatch saved? (hasDeferredRewind := rewindProposal)
+      g := g.flushDismissedPausedBatchWith drain saved? (hasDeferredRewind := rewindProposal)
       if g.over then
         return g.completeActiveResolutions
       if !wasSbaPaused then
@@ -117,7 +117,7 @@ def stepConcedeTail (g : Game) (st : ConcedeTailState) : Game := Id.run do
         | _ => pure ()
       if rewindProposal && !g.sbaPaused &&
           (g.currentBatch.isNone || g.isPreProposalCheckpointBatch) then
-        let (g', s') := g.applyDeferredProposalRewind saved? departed
+        let (g', s') := g.applyDeferredProposalRewindWith drain saved? departed
         g := g'
         saved? := s'
         rewindProposal := false
@@ -139,7 +139,7 @@ def stepConcedeTail (g : Game) (st : ConcedeTailState) : Game := Id.run do
           if saved?.any (isProposalPromptFor prop.caster) then
             saved? := none
       let (g', newlySaved?, rw) :=
-        g.playerLeavesGameCore pid (deferRestore := true) (pendingIn := pendingIn)
+        g.playerLeavesGameCoreWith drain pid (deferRestore := true) (pendingIn := pendingIn)
           (departedIn := departed) (rewindProposalIn := rewindProposal)
       g := g'
       departed := if departed.contains pid then departed else departed.push pid
@@ -165,12 +165,12 @@ def stepConcedeTail (g : Game) (st : ConcedeTailState) : Game := Id.run do
             departed := departed
             rewindProposal := rewindProposal }))
       | _ => pure ()
-  g := g.flushDismissedPausedBatch saved? (hasDeferredRewind := rewindProposal)
+  g := g.flushDismissedPausedBatchWith drain saved? (hasDeferredRewind := rewindProposal)
   if g.over then
     return g.completeActiveResolutions
   if rewindProposal && !g.sbaPaused &&
       (g.currentBatch.isNone || g.isPreProposalCheckpointBatch) then
-    let (g', s') := g.applyDeferredProposalRewind saved? departed
+    let (g', s') := g.applyDeferredProposalRewindWith drain saved? departed
     g := g'
     saved? := s'
     rewindProposal := false
@@ -185,15 +185,15 @@ def stepConcedeTail (g : Game) (st : ConcedeTailState) : Game := Id.run do
         departed := departed
         rewindProposal := rewindProposal }))
     g := g.flushPendingPfeCheck (keepStillPlayable := g.hasPendingPfeWork)
-    g := g.restoreSavedPostLeave saved? (departed := departed) (rewindProposal := rewindProposal)
+    g := g.restoreSavedPostLeaveWith drain saved? (departed := departed) (rewindProposal := rewindProposal)
     if g.over then return g.completeActiveResolutions
     else if g.pending != .none then return g
-    else if g.pregameRandom != .none then return finishAfterRandom g true
+    else if g.pregameRandom != .none then return finishAfterRandomWith g drain true
     else if !g.mulliganToDeclare.isEmpty then return g.promptMulligan g.mulliganToDeclare[0]!
-    else if !g.willMulligan.isEmpty then return g.resolveDeclaredMulligans
+    else if !g.willMulligan.isEmpty then return g.resolveDeclaredMulligansWith drain
     else if !g.mulliganToBottom.isEmpty then return g.promptBottom g.mulliganToBottom[0]!
-    else if g.awaitingOpeningBegin then return g.continueOpeningBegin #[]
-    else return g.beginMulliganRound
+    else if g.awaitingOpeningBegin then return g.continueOpeningBeginWith drain #[]
+    else return g.beginMulliganRoundWith drain
   else if st.midResolutionOrBatch then
     if g.sbaPaused then
       return g.chainTask (.driver (.concedeTail { st with
@@ -202,14 +202,14 @@ def stepConcedeTail (g : Game) (st : ConcedeTailState) : Game := Id.run do
         departed := departed
         rewindProposal := rewindProposal }))
     g := g.flushPendingPfeCheck (keepStillPlayable := g.hasPendingPfeWork)
-    g := g.restoreSavedPostLeave saved? (departed := departed) (rewindProposal := rewindProposal)
+    g := g.restoreSavedPostLeaveWith drain saved? (departed := departed) (rewindProposal := rewindProposal)
     if g.over then return g.completeActiveResolutions
     else if g.pending != .none then
       return g.flushPendingPfeCheck (keepStillPlayable := g.hasPendingPfeWork)
     else
       g := g.popEmptyContinuationFrames
       let runSba := g.continuations.isEmpty && g.currentBatch.isNone && g.tasks.isEmpty
-      return g.finishConcedeTail st none departed false (runSba := runSba)
+      return g.finishConcedeTail drain st none departed false (runSba := runSba)
   else if g.sbaPaused then
     return g.chainTask (.driver (.concedeTail { st with
       remaining := #[]
@@ -219,14 +219,14 @@ def stepConcedeTail (g : Game) (st : ConcedeTailState) : Game := Id.run do
       rewindProposal := rewindProposal
       didSba := false }))
   else
-    return g.finishConcedeTail st saved? departed rewindProposal (runSba := !st.didSba)
+    return g.finishConcedeTail drain st saved? departed rewindProposal (runSba := !st.didSba)
 
 /-- Step `st` synchronously inside a fresh task scope (handling concessions even
 while a `Pending` prompt is open) and drive the trampoline until idle or a
 prompt opens (CR 104.3a / 800.4a / 810.8a). -/
-def runConcedeTail (g : Game) (st : ConcedeTailState) : Game :=
-  let (g1, _) := g.withFreshTaskScope fun g => (g.stepConcedeTail st, ())
-  g1.runUntilIdleOrPromptFwd 0
+def runConcedeTailWith (g : Game) (drain : TrampolineDrain) (st : ConcedeTailState) : Game :=
+  let (g1, _) := g.withFreshTaskScope fun g => (g.stepConcedeTailWith drain st, ())
+  drain g1 0
 
 end Game
 end Mtg.Engine
