@@ -11,7 +11,8 @@ All printed cards in the catalog are parsed from their printed Oracle text into 
 | **System Overview** *(this document)* | End-to-end architecture, Comprehensive Rules mapping, Lake plugin hierarchy, Lean 4 build/CI invariants, verification gates, and non-goals. |
 | [`card-and-ability-model.md`](./card-and-ability-model.md) | The five-layer `Mtg.Engine.Card` AST: shared CR primitives, pure `Expr` algebra, `TargetSpec` / `CostSpec` / `ManaSpec` / `TokenSpec`, unified `Instruction` & `Effect`, CR 113.3 four-category abilities, `KeywordAbility` expansion, and `CardDef`. |
 | [`oracle-parser.md`](./oracle-parser.md) | The five-stage compositional Oracle parser under `Mtg/Engine/Card/Parser/`, recursive quoted-ability parsing, discourse/anaphora binding, canonical `ToOracle` rendering, and full-catalog structural `BEq CardDef` round-trip verification. |
-| [`game-evaluation.md`](./game-evaluation.md) | Runtime evaluation in `Mtg.Engine.Game`, `Agent`, and `Demo`: pure `EvalExpr` & LKI snapshots, CR 613 Layers 1–7d, targeting legality, the resumable `Instruction` interpreter & `stepEnv`, pattern-driven two-pass trigger matching, and unified mana/cost/replacement pipelines. |
+| [`event-architecture.md`](./event-architecture.md) | CR-aligned event-sourcing architecture in `Mtg.Engine.Game`: single-writer `RulesEvent` vs. `EngineChange` journal, `EventCause` taxonomy, `EventObject` LKI snapshots, simultaneous batches & deterministic replay, CR 614–616 replacement/prevention loops, CR 603.10 look-back, CR 703.4/704.3 turn/TBA/SBA pipelines, CR 734.1 proposal checkpoints, and authoritative state ownership. |
+| [`game-evaluation.md`](./game-evaluation.md) | Runtime evaluation in `Mtg.Engine.Game`, `Agent`, and `Demo`: pure `EvalExpr` & LKI snapshots, CR 613 Layers 1–7d, targeting legality, the resumable `Instruction` interpreter & `stepEnv`, the typed `TaskFrame` trampoline, pattern-driven two-pass trigger matching, and unified mana/cost/replacement/expiry pipelines. |
 
 ## End-to-End Architecture
 
@@ -57,6 +58,7 @@ Every type, parser production, and runtime rule follows the **6 November 2026** 
 | Static abilities, layers, text, combat, replacement & prevention | **506.2**, **506.3a–b**, **506.5**, **508.4**, **509.1b**, **509.1h**, **604.1–3**, **611.2–3**, **612**, **613.1–8**, **614**, **615**, **616**, **805.10a** | Maps `StaticAbility` directly to CDAs (**604.3**), [`LayerEffect`](../Mtg/Engine/Game/Event/Specs.lean) (Layers 1–7d), [`PlayerRule`](../Mtg/Engine/Game/Event/Specs.lean), [`GameRule`](../Mtg/Engine/Game/Event/Specs.lean), [`ReplacementSpec`](../Mtg/Engine/Game/Event/Specs.lean), and [`PreventionSpec`](../Mtg/Engine/Game/Event/Specs.lean). |
 | Resolution & one-shot effects | **608** (incl. **608.2g**), **609**, **610.1–3**, **701** (incl. **701.44a,c**) | Compositional [`Instruction`](../Mtg/Engine/Card/Ability.lean) AST with lexical [`VarId`](../Mtg/Engine/Card/Expr.lean) bindings backed by post-replacement `RulesEvent` slices (**614.6**) and single-effect banishing (**610.3**). |
 | Keywords, tokens, copies, faces, Sagas, Adventures | **108.2**, **110.4a**, **111.5–6**, **111.10a–x**, **111.11–12**, **112.1**, **304.4**, **307.4**, **702**, **707**, **708**, **712**, **715.2b/d**, **715.4**, **716**, **723** | Parameterized [`KeywordAbility`](../Mtg/Engine/Card/Keywords.lean) with pure [`KeywordAbility.expand`](../Mtg/Engine/Card/KeywordExpand.lean) (**702.1**); CR **111.10a–x** predefined tokens, CR **111.11** custom tokens, CR **707.9** copy tokens; unified [`SubFace`](../Mtg/Engine/Card/CardDef.lean) (Adventure **716** / Prepare **723**); Saga chapters (**715.2b/d**) as `TriggeredAbility`s. |
+| Event journal, TBAs, SBAs, reversal & multiplayer | **116.2**, **500–514**, **703.4**, **704.3**, **704.5**, **734.1–2**, **800.4**, **805**, **810** | Single-writer [`GameEvent`](../Mtg/Engine/Game/Event/Tasks.lean) (`RulesEvent` + `EventCause` vs. `EngineChange`), re-entrant simultaneous batches & [`Game.replayEvents`](../Mtg/Engine/Game/TriggerMatch/Replay.lean), [`TurnMachineState`](../Mtg/Engine/Game/Event/Tasks.lean) (**703.4**), [`SbaFixpointState`](../Mtg/Engine/Game/Event/Tasks.lean) (**704.3** / **704.5**), delimited [`ProposalCheckpoint`](../Mtg/Engine/Game/State/Core.lean) reversal (**734.1–2**), and policy-driven player departure (**800.4**) / 2HG shared turns (**805** / **810**); see [`event-architecture.md`](./event-architecture.md). |
 
 ## Lake Plugin Hierarchy & Build Architecture
 
@@ -129,10 +131,10 @@ Every change is verified against three gates:
 
 ## Non-Goals (Unmodeled CR Subsystems)
 
-Consistent with [§0.2 of `EVENT_ALIGNMENT_PLAN.md`](../EVENT_ALIGNMENT_PLAN.md#02-non-goals-for-this-plan), the following CR subsystems are intentionally left unmodeled as gameplay rules today, though the AST and event model preserve algebraic slots for future additions:
+The following CR subsystems are intentionally left unmodeled as gameplay rules today, though the AST and event model preserve algebraic slots for future additions (see [`event-architecture.md`](./event-architecture.md)):
 
-- Battles as attack targets and defense-counter combat loss (CR 508.1b, 120.3h, 704.5v–y; battles exist as card types and valid targets)
-- Infect and wither (CR 120.3b/d) and regeneration (CR 701.19)
+- Battles as attack targets and defense-counter combat loss (CR 508.1b, 120.3h, 704.5v–y; battles exist as card types and valid targets, and [`AttackTarget.battle`](../Mtg/Engine/Game/Status.lean) / [`DamageRecipient.battle`](../Mtg/Engine/Game/Event/Rules.lean) / `StateBasedAction.{zeroDefenseBattle,illegalBattleProtector,siegeCompleted}` slots are reserved)
+- Infect and wither (CR 120.3b/d) and regeneration (CR 701.19; the CR 120.3 damage-result batch design and CR 614–616 replacement pipeline accommodate them directly)
 - The Initiative (CR 727), Attractions (CR 701.52 / 703.4g), Archenemy schemes (CR 703.4e), stickers, and planeswalking (CR 603.10g)
 - Disguise (CR 702.168) and cloak (Morph CR 702.37, manifest CR 701.40, and face-down permanents CR 708 are modeled)
-- Active day/night transitions (CR 502.2 / 703.4b / 732.2; `Game.isNight` exists and daybound cards inspect it)
+- Active day/night transitions (CR 502.2 / 703.4b / 732.2; `Game.isNight` exists, daybound cards inspect it, and [`TurnEvent.dayNightChanged`](../Mtg/Engine/Game/Event/Rules.lean) / [`TurnBasedAction.dayNightCheck`](../Mtg/Engine/Game/Object.lean) reserve its slot)
