@@ -898,7 +898,9 @@ private def execInspectLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           let types : Array CardType :=
             match filter with
             | .hasType ty => #[ty]
-            | .any ps => ps.filterMap fun | .hasType ty => some ty | _ => none
+            | .any ps =>
+              let ts := ps.filterMap fun | .hasType ty => some ty | _ => none
+              if ts.size == ps.size then ts else #[]
             | _ => #[]
           match cnt with
           | .anyNumber =>

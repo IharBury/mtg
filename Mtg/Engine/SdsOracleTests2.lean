@@ -166,6 +166,98 @@ unaffected; non-mill graveyard moves (like discarding) are unaffected. -/
   let discOk := (gDisc.player ⟨1⟩).graveyard.size == gyBefore + 1
   oneOk && twoOk && threeOk && discOk
 
+/- CR 616.1 + CR 701.17c: `millThenPutFromGy` and `millThenChooseForHand` must
+defer slicing the library until non-commuting mill replacements (Bruvac's ×2
+plus an additive +1 mill replacement) are ordered by the affected player, so
+cards milled only because of the chosen order (including cards redirected to a
+public zone such as exile) are still eligible to move to hand. -/
+#guard
+  let land5 : CardDef := { island with name := "SDS Mill Land 5" }
+  let land6 : CardDef := { island with name := "SDS Mill Land 6" }
+  let g0 := addPermanent sdsMain bruvacTheGrandiloquent ⟨0⟩ ⟨0⟩
+  let g0 :=
+    [land6, land5, grizzlyBears, grizzlyBears, grizzlyBears, grizzlyBears].foldl
+      (fun g c => addToLibraryTop g c ⟨1⟩) g0
+  let addMillId : ReplacementId := { kind := .addMill, object := none }
+  let bruvacId : ReplacementId :=
+    { kind := .multiplyMill, object := some (namedPermanent g0 "Bruvac the Grandiloquent").id }
+  let g0 := g0.createEffect
+    (.replacement { id := addMillId, affectedPlayer := ⟨1⟩, kind := .modifyMill ⟨1⟩ 1 1 })
+  -- 1. `millThenPutFromGy` with `types := #[.land]` and `types := #[]` under both CR 616.1 orders.
+  let gPutTyped := g0.millThenPutFromGy ⟨1⟩ 2 (fun o => o.printed.isLand) (types := #[.land])
+  let putTypedPaused :=
+    match gPutTyped.pending with
+    | .chooseReplacement p cs => p == ⟨1⟩ && cs.size == 2
+    | _ => false
+  -- Additive first: (2 + 1) * 2 = 6 -> both Land 5 and Land 6 move to hand.
+  let gPutAdd := mustApply gPutTyped ⟨1⟩ (.chooseReplacement addMillId)
+  let putAddOk :=
+    gPutAdd.pending == .none &&
+    (gPutAdd.handObjects ⟨1⟩).any (·.name == "SDS Mill Land 5") &&
+    (gPutAdd.handObjects ⟨1⟩).any (·.name == "SDS Mill Land 6") &&
+    Game.replayEvents gPutAdd.events == gPutAdd
+  -- Bruvac first: 2 * 2 + 1 = 5 -> Land 5 moves to hand, Land 6 stays in library.
+  let gPutMult := mustApply gPutTyped ⟨1⟩ (.chooseReplacement bruvacId)
+  let putMultOk :=
+    gPutMult.pending == .none &&
+    (gPutMult.handObjects ⟨1⟩).any (·.name == "SDS Mill Land 5") &&
+    !(gPutMult.handObjects ⟨1⟩).any (·.name == "SDS Mill Land 6") &&
+    (gPutMult.player ⟨1⟩).library.any (fun id => (gPutMult.object! id).name == "SDS Mill Land 6") &&
+    Game.replayEvents gPutMult.events == gPutMult
+  -- Same check with `types := #[]` (custom predicate matched via `matchedPreIds`).
+  let gPutUntyped := g0.millThenPutFromGy ⟨1⟩ 2 (fun o => o.printed.isLand)
+  let gPutUntypedAdd := mustApply gPutUntyped ⟨1⟩ (.chooseReplacement addMillId)
+  let putUntypedOk :=
+    gPutUntypedAdd.pending == .none &&
+    (gPutUntypedAdd.handObjects ⟨1⟩).any (·.name == "SDS Mill Land 5") &&
+    (gPutUntypedAdd.handObjects ⟨1⟩).any (·.name == "SDS Mill Land 6")
+  -- 2. `millThenChooseForHand` (`types := #[]`) combined with graveyard-to-exile redirect (CR 701.17c).
+  let exileId : ReplacementId := { kind := .exileOppDeath, object := none }
+  let gEx := g0.createEffect
+    (.replacement { id := exileId, affectedPlayer := ⟨1⟩, kind := .exileInsteadOfGraveyard none false })
+  let gChoose := gEx.millThenChooseForHand ⟨1⟩ 2 (fun o => o.printed.isLand) 2 false
+  let choosePaused :=
+    match gChoose.pending with
+    | .chooseReplacement p cs => p == ⟨1⟩ && cs.size == 2
+    | _ => false
+  -- Additive first (6 milled to exile): both Land 5 and Land 6 offered and moved to hand.
+  let gChooseAddPrompt := mustApply gChoose ⟨1⟩ (.chooseReplacement addMillId)
+  let offeredAdd :=
+    match gChooseAddPrompt.pending with
+    | .resolutionChoice p (.chooseObjects { candidates := ids, .. }) =>
+      if p == ⟨1⟩ then ids else #[]
+    | _ => #[]
+  let gChooseAddDone :=
+    match gChooseAddPrompt.answerResolutionChoice ⟨1⟩ (.objects offeredAdd) with
+    | .ok g' => g'
+    | .error _ => gChooseAddPrompt
+  let chooseAddOk :=
+    offeredAdd.size == 2 &&
+    gChooseAddDone.pending == .none &&
+    (gChooseAddDone.handObjects ⟨1⟩).any (·.name == "SDS Mill Land 5") &&
+    (gChooseAddDone.handObjects ⟨1⟩).any (·.name == "SDS Mill Land 6") &&
+    Game.replayEvents gChooseAddDone.events == gChooseAddDone
+  -- Bruvac first (5 milled to exile): only Land 5 offered; Land 6 stays in library.
+  let gChooseMultPrompt := mustApply gChoose ⟨1⟩ (.chooseReplacement bruvacId)
+  let offeredMult :=
+    match gChooseMultPrompt.pending with
+    | .resolutionChoice p (.chooseObjects { candidates := ids, .. }) =>
+      if p == ⟨1⟩ then ids else #[]
+    | _ => #[]
+  let gChooseMultDone :=
+    match gChooseMultPrompt.answerResolutionChoice ⟨1⟩ (.objects offeredMult) with
+    | .ok g' => g'
+    | .error _ => gChooseMultPrompt
+  let chooseMultOk :=
+    offeredMult.size == 1 &&
+    gChooseMultDone.pending == .none &&
+    (gChooseMultDone.handObjects ⟨1⟩).any (·.name == "SDS Mill Land 5") &&
+    !(gChooseMultDone.handObjects ⟨1⟩).any (·.name == "SDS Mill Land 6") &&
+    (gChooseMultDone.player ⟨1⟩).library.any (fun id => (gChooseMultDone.object! id).name == "SDS Mill Land 6") &&
+    Game.replayEvents gChooseMultDone.events == gChooseMultDone
+  putTypedPaused && putAddOk && putMultOk && putUntypedOk &&
+    choosePaused && chooseAddOk && chooseMultOk
+
 /-!
 ## 94 — Captain Sisay
 -/

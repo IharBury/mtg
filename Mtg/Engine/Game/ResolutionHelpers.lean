@@ -192,35 +192,6 @@ def replaceMillCount (g : Game) (p : PlayerId) (n : Nat) (cause : Option EventCa
     let (finalN, cause') := loop.state
     (finalN, cause', loop.applied, loop.choice?)
 
-/-- Put the top `n` cards of `p`'s library into their graveyard (CR 701.17),
-applying CR 616.1 mill-modifying replacement effects (e.g., Bruvac). -/
-def mill (g : Game) (p : PlayerId) (n : Nat) (cause : Option EventCause := none) : Game :=
-  if !g.stillInGame p then g
-  else
-    let (finalN, cause', applied, choice?) := g.replaceMillCount p n cause
-    match choice? with
-    | some (chooser, choices) =>
-      g.promptChooseReplacement chooser choices (.mill p n cause)
-    | none =>
-      let g := g.consumeReplacementOrder applied
-      let defaultCause :=
-        cause'.orElse (fun _ =>
-          if finalN == 0 || (g.player p).library.isEmpty then none
-          else g.currentResolvingContext?.map fun (src, ctrl) =>
-            .oneShotEffect none src (ctrl.orElse (fun _ => some p)))
-      if g.sbaPaused then
-        if finalN == 0 then g
-        else g.chainWork (.millCardsLoop p #[] false defaultCause none (some finalN))
-      else
-        g.withBatch defaultCause fun g =>
-          let pl := g.player p
-          if finalN > 0 && pl.library.isEmpty then
-            g.logMsg s!"{pl.name} mills nothing (empty library)"
-          else
-            let count := min finalN pl.library.size
-            let tops := (pl.library.extract (pl.library.size - count) pl.library.size).reverse
-            g.millCardsLoop p tops (emptyTail := count < finalN) (cause := defaultCause)
-
 /-- Move up to `maxLeft` public cards from `remainingIds` into `p`'s hand inside
 an open or standalone batch, pausing on `Pending.chooseReplacement` or
 `sbaPaused` and logging arrival only if each card enters `.hand p`
@@ -231,46 +202,6 @@ def movePublicCardsToHandLoop (g : Game) (p : PlayerId) (remainingIds : Array Ob
     (requirePublicZone : Bool := true) : Game :=
   g.runMoveBatch remainingIds (.publicToHand p maxLeft playerPutsStyle requirePublicZone)
     cause (pendingCard.map fun (cid, nm) => (cid, p, nm))
-
-/-- Move milled cards matching `pred` from the public zone they entered into
-`p`'s hand (CR 701.17c). -/
-def finishMillThenPutFromPublic (g : Game) (p : PlayerId) (preIds : Array ObjectId)
-    (pred : GameObject → Bool) (maxPut : Option Nat := none)
-    (cause : Option EventCause := none) : Game :=
-  let milled :=
-    preIds.filterMap fun id =>
-      match g.followMilledPublic? id with
-      | some o => if isPublicZone o.zone && pred o then some o.id else none
-      | none => none
-  if milled.isEmpty then g
-  else
-    g.withBatch cause fun g =>
-      g.movePublicCardsToHandLoop p milled (maxPut.getD milled.size) true cause
-
-/-- Mill `n`, then put matching milled cards from the public zone they entered
-into hand (CR 701.17c). `maxPut` limits how many are returned (`none` means all
-matches). -/
-def millThenPutFromGy (g : Game) (p : PlayerId) (n : Nat)
-    (pred : GameObject → Bool) (maxPut : Option Nat := none)
-    (types : Array CardType := #[]) : Game :=
-  let (effN, _, _, _) := g.replaceMillCount p n none
-  let lib := (g.player p).library
-  let count := min effN lib.size
-  let tops := (lib.extract (lib.size - count) lib.size).reverse
-  let (g, cause?) : Game × Option EventCause :=
-    if effN == 0 || lib.isEmpty then (g, none)
-    else
-      match g.currentResolvingContext? with
-      | some (src, ctrl) =>
-        let (g, c) := g.allocDelayedCause (ctrl.orElse (fun _ => some p)) src
-        (g, some c)
-      | none => (g, none)
-  let g := g.mill p n (cause := cause?)
-  if g.sbaPaused then
-    g.chainWork
-      (.finishMillChooseForHand p tops types #[] 0 false true maxPut cause?)
-  else
-    g.finishMillThenPutFromPublic p tops pred maxPut cause?
 
 /-- True when permanent `id` was actually destroyed (CR 701.8a–c): its departure
 `ZoneEvent.moved` moved it from `.battlefield` with verb `.destroy`. Indestructible
@@ -676,6 +607,21 @@ def offerCardChoice (g : Game) (p : PlayerId) (ids : Array ObjectId) (max : Nat)
     | some c => g.change (.stashedCause (some c))
     | none => g
 
+/-- Move milled cards matching `pred` from the public zone they entered into
+`p`'s hand (CR 701.17c). -/
+def finishMillThenPutFromPublic (g : Game) (p : PlayerId) (preIds : Array ObjectId)
+    (pred : ObjectId → GameObject → Bool) (maxPut : Option Nat := none)
+    (cause : Option EventCause := none) : Game :=
+  let milled :=
+    preIds.filterMap fun id =>
+      match g.followMilledPublic? id with
+      | some o => if isPublicZone o.zone && pred id o then some o.id else none
+      | none => none
+  if milled.isEmpty then g
+  else
+    g.withBatch cause fun g =>
+      g.movePublicCardsToHandLoop p milled (maxPut.getD milled.size) true cause
+
 def finishMillChooseForHand (g : Game) (p : PlayerId) (preIds : Array ObjectId)
     (pred : ObjectId → GameObject → Bool) (max : Nat) (mustOne : Bool)
     (cause : Option EventCause := none) : Game :=
@@ -691,28 +637,111 @@ def finishMillChooseForHand (g : Game) (p : PlayerId) (preIds : Array ObjectId)
       s!"{(g.player p).name} chooses cards to put into their hand"
       (cause := cause) (minCount := if mustOne then 1 else 0)
 
+/-- Execute a post-mill CR 701.17c hand-selection follow-up once all cards in
+`preIds` have been milled into their public destination zones. -/
+def runMillFollowUp (g : Game) (p : PlayerId) (preIds : Array ObjectId)
+    (fu : MillFollowUp) (cause : Option EventCause := none)
+    (syncPred? : Option (GameObject → Bool) := none) : Game :=
+  let pred : ObjectId → GameObject → Bool :=
+    match syncPred? with
+    | some f => fun _ o => f o
+    | none =>
+      if !fu.types.isEmpty then fun _ o => fu.types.any (g.hasType o ·)
+      else fun preId _ => fu.matchedPreIds.contains preId
+  if fu.allMatches then
+    g.finishMillThenPutFromPublic p preIds pred fu.maxPut cause
+  else
+    g.finishMillChooseForHand p preIds pred fu.max fu.mustOne (cause := cause)
+
+/-- Put the top `n` cards of `p`'s library into their graveyard (CR 701.17),
+applying CR 616.1 mill-modifying replacement effects (e.g., Bruvac) and
+optionally running a post-mill CR 701.17c follow-up using the exact cards
+milled after all mill-count replacement choices have resolved. -/
+def millWithFollowUp (g : Game) (p : PlayerId) (n : Nat)
+    (cause : Option EventCause := none)
+    (followUp? : Option MillFollowUp := none)
+    (syncPred? : Option (GameObject → Bool) := none) : Game :=
+  if g.sbaPaused then
+    if n == 0 then g
+    else g.chainWork (.mill p n cause followUp?)
+  else if !g.stillInGame p then g
+  else
+    let (finalN, cause', applied, choice?) := g.replaceMillCount p n cause
+    match choice? with
+    | some (chooser, choices) =>
+      g.promptChooseReplacement chooser choices (.mill p n cause followUp?)
+    | none =>
+      let g := g.consumeReplacementOrder applied
+      let (g, baseCause?) : Game × Option EventCause :=
+        match cause, followUp? with
+        | some c, _ => (g, some c)
+        | none, some _ =>
+          if finalN == 0 || (g.player p).library.isEmpty then (g, none)
+          else
+            match g.currentResolvingContext? with
+            | some (src, ctrl) =>
+              let (g, c) := g.allocDelayedCause (ctrl.orElse (fun _ => some p)) src
+              (g, some c)
+            | none => (g, none)
+        | none, none => (g, none)
+      let replacedCause :=
+        match cause, baseCause? with
+        | none, some bc =>
+          applied.foldl (fun cur rid => g.wrapReplacedCause rid cur (some p)) (some bc)
+        | _, _ => cause'
+      let defaultCause :=
+        replacedCause.orElse (fun _ =>
+          if finalN == 0 || (g.player p).library.isEmpty then none
+          else g.currentResolvingContext?.map fun (src, ctrl) =>
+            .oneShotEffect none src (ctrl.orElse (fun _ => some p)))
+      let pl := g.player p
+      let count := min finalN pl.library.size
+      let tops := (pl.library.extract (pl.library.size - count) pl.library.size).reverse
+      let g :=
+        g.withBatch defaultCause fun g =>
+          if finalN > 0 && pl.library.isEmpty then
+            g.logMsg s!"{pl.name} mills nothing (empty library)"
+          else
+            g.millCardsLoop p tops (emptyTail := count < finalN) (cause := defaultCause)
+      match followUp? with
+      | none => g
+      | some fu =>
+        if g.sbaPaused then
+          g.chainWork
+            (.finishMillChooseForHand p tops fu.types fu.matchedPreIds fu.max fu.mustOne
+              fu.allMatches fu.maxPut baseCause?)
+        else
+          g.runMillFollowUp p tops fu baseCause? syncPred?
+
+/-- Put the top `n` cards of `p`'s library into their graveyard (CR 701.17),
+applying CR 616.1 mill-modifying replacement effects (e.g., Bruvac). -/
+def mill (g : Game) (p : PlayerId) (n : Nat) (cause : Option EventCause := none) : Game :=
+  g.millWithFollowUp p n (cause := cause)
+
+/-- Mill `n`, then put matching milled cards from the public zone they entered
+into hand (CR 701.17c). `maxPut` limits how many are returned (`none` means all
+matches). -/
+def millThenPutFromGy (g : Game) (p : PlayerId) (n : Nat)
+    (pred : GameObject → Bool) (maxPut : Option Nat := none)
+    (types : Array CardType := #[]) : Game :=
+  let matchedPreIds :=
+    if types.isEmpty then
+      (g.player p).library.filter (fun id => (g.findObject? id).any pred)
+    else #[]
+  let fu : MillFollowUp :=
+    { types, matchedPreIds, allMatches := true, maxPut }
+  g.millWithFollowUp p n (followUp? := some fu) (syncPred? := some pred)
+
 def millThenChooseForHand (g : Game) (p : PlayerId) (n : Nat)
     (pred : GameObject → Bool) (max : Nat) (mustOne : Bool)
     (types : Array CardType := #[]) : Game :=
-  let (effN, _, _, _) := g.replaceMillCount p n none
-  let lib := (g.player p).library
-  let count := min effN lib.size
-  let tops := (lib.extract (lib.size - count) lib.size).reverse
-  let matchedPreIds := tops.filter (fun id => (g.findObject? id).any pred)
-  let (g, cause?) : Game × Option EventCause :=
-    if effN == 0 || lib.isEmpty then (g, none)
-    else
-      match g.currentResolvingContext? with
-      | some (src, ctrl) =>
-        let (g, c) := g.allocDelayedCause (ctrl.orElse (fun _ => some p)) src
-        (g, some c)
-      | none => (g, none)
-  let g := g.mill p n (cause := cause?)
-  if g.sbaPaused then
-    g.chainWork
-      (.finishMillChooseForHand p tops types matchedPreIds max mustOne false none cause?)
-  else
-    g.finishMillChooseForHand p tops (fun _ o => pred o) max mustOne (cause := cause?)
+  let matchedPreIds :=
+    if types.isEmpty then
+      (g.player p).library.filter (fun id => (g.findObject? id).any pred)
+    else #[]
+  let fu : MillFollowUp :=
+    { types, matchedPreIds, max, mustOne, allMatches := false }
+  g.millWithFollowUp p n (followUp? := some fu) (syncPred? := some pred)
 
 def logIllegalSequenceTargets (g : Game) (targets : Array Target) : Game :=
   if targets.isEmpty then
