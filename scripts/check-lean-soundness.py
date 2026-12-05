@@ -466,11 +466,41 @@ def _flatten_lean_options(table: dict[str, Any], prefix: str = "") -> list[tuple
     return items
 
 
+def _decode_lean_options(lean_opts: Any) -> list[tuple[str, Any]]:
+    """Mirror `Lake.decodeLeanOptions` (`Lake/Load/Toml.lean`).
+
+    Supports both:
+    - TOML tables (`[leanOptions]`, `[leanOptions.weak]`, inline `{ ... }`),
+      recursively flattening nested tables with `.`-joined keys; and
+    - TOML arrays (`leanOptions = [[name, value], ...]`, `[[leanOptions]]`
+      tables with `name` and `value` keys).
+    """
+    if isinstance(lean_opts, dict):
+        return _flatten_lean_options(lean_opts)
+    if isinstance(lean_opts, list):
+        items: list[tuple[str, Any]] = []
+        for entry in lean_opts:
+            if isinstance(entry, list) and len(entry) == 2 and isinstance(entry[0], str):
+                items.append((entry[0], entry[1]))
+            elif (
+                isinstance(entry, dict)
+                and isinstance(entry.get("name"), str)
+                and "value" in entry
+            ):
+                items.append((entry["name"], entry["value"]))
+        return items
+    return []
+
+
 def _strip_weak_prefix(name: str) -> str:
     """Mirror `Lean.Language.Lean.reparseOptions` (`name.replacePrefix `weak Name.anonymous`)."""
     if name.startswith("weak."):
         return name[len("weak.") :]
     return name
+
+
+_LEAN_NOARG_SHORT_FLAGS = frozenset("hvVgq")
+_LEAN_ARG_SHORT_FLAGS = frozenset("oicbRtMTjE")
 
 
 def _check_lean_args(args: Any, source_label: str, hits: list[str]) -> None:
@@ -485,12 +515,26 @@ def _check_lean_args(args: Any, source_label: str, hits: list[str]) -> None:
     while idx < len(arg_list):
         arg = arg_list[idx]
         spec: str | None = None
-        if arg == "-D" and idx + 1 < len(arg_list):
-            spec = arg_list[idx + 1]
-            idx += 2
-        elif arg.startswith("-D") and len(arg) > 2:
-            spec = arg[2:]
-            idx += 1
+        if arg.startswith("-") and not arg.startswith("--") and len(arg) >= 2:
+            pos = 1
+            while pos < len(arg) and arg[pos] in _LEAN_NOARG_SHORT_FLAGS:
+                pos += 1
+            if pos < len(arg) and arg[pos] == "D":
+                if pos + 1 < len(arg):
+                    spec = arg[pos + 1 :]
+                    idx += 1
+                elif idx + 1 < len(arg_list):
+                    spec = arg_list[idx + 1]
+                    idx += 2
+                else:
+                    idx += 1
+                    continue
+            elif pos < len(arg) and arg[pos] in _LEAN_ARG_SHORT_FLAGS:
+                idx += 2 if pos + 1 == len(arg) and idx + 1 < len(arg_list) else 1
+                continue
+            else:
+                idx += 1
+                continue
         else:
             idx += 1
             continue
@@ -517,17 +561,16 @@ def scan_lakefile(lakefile_path: Path, path_label: str) -> list[str]:
 
     def inspect_table(tbl: dict[str, Any], scope: str) -> None:
         lean_opts = tbl.get("leanOptions")
-        if isinstance(lean_opts, dict):
-            for opt_name, raw_val in _flatten_lean_options(lean_opts):
-                clean_name = opt_name.replace("«", "").replace("»", "")
-                lookup_name = _strip_weak_prefix(clean_name)
-                val = _normalize_option_value(raw_val)
-                forbidden_val = FORBIDDEN_SET_OPTIONS.get(lookup_name)
-                if forbidden_val is not None and val == forbidden_val:
-                    hits.append(
-                        f"{path_label} ({scope}): forbidden leanOptions entry "
-                        f"`{clean_name} = {forbidden_val}`"
-                    )
+        for opt_name, raw_val in _decode_lean_options(lean_opts):
+            clean_name = opt_name.strip().replace("«", "").replace("»", "")
+            lookup_name = _strip_weak_prefix(clean_name)
+            val = _normalize_option_value(raw_val)
+            forbidden_val = FORBIDDEN_SET_OPTIONS.get(lookup_name)
+            if forbidden_val is not None and val == forbidden_val:
+                hits.append(
+                    f"{path_label} ({scope}): forbidden leanOptions entry "
+                    f"`{clean_name} = {forbidden_val}`"
+                )
         for field in ("moreLeanArgs", "weakLeanArgs"):
             if field in tbl:
                 _check_lean_args(tbl[field], f"{path_label} ({scope} {field})", hits)
