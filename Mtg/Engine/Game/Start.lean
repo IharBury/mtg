@@ -73,17 +73,11 @@ def materializeSeat (g : Game) (seatIdx : Nat) (seat : Seat) (teamSize : Nat := 
       g := g'
     return g
 
-def startWithRng (cfg : StartConfig) : Except String (Game × Rng) := do
-  if cfg.seats.size < 2 then
-    throw "A game needs at least two players (CR 100.1)"
-  let mut g : Game := ({} : Game).changes #[
-    .format cfg.format,
-    .brawl cfg.brawl ]
-  for i in [0:cfg.seats.size] do
-    g ← materializeSeat g i cfg.seats[i]! (teamSize := seatTeamSize cfg.seats i)
-  let rng := Rng.ofSeed cfg.seed
+private def startAfterSeats (cfg : StartConfig) (g : Game) : Game × Rng :=
+  let rng0 := Rng.ofSeed cfg.seed
+  let hrng0 : rng0.state ≠ 0 := Rng.ofSeed_ne_zero cfg.seed
   -- Determine starting player (CR 103.1).
-  let (rng, g1) :=
+  let (rng1, g1) : { r : Rng // r.state ≠ 0 } × Game :=
     match cfg.startingPlayer with
     | none =>
       if cfg.norandom then
@@ -93,30 +87,75 @@ def startWithRng (cfg : StartConfig) : Except String (Game × Rng) := do
           .pregameRandom (.setStartingPlayer 0) ]
         let g1 := g1.logMsg
           "Choose who takes the first turn (CR 103.1); the engine will not roll"
-        (rng, g1)
+        (⟨rng0, hrng0⟩, g1)
       else
-        let (rng, r) := rng.next
+        let nextRes := rng0.next hrng0
         let teamFirstSeats : Array PlayerId :=
           g.players.foldl (fun reps pl =>
             if reps.any (fun rep => rep == pl.id || g.areTeammates rep pl.id) then reps
             else reps.push pl.id) #[]
-        let sp : PlayerId := teamFirstSeats[r.toNat % teamFirstSeats.size]!
+        let sp : PlayerId := teamFirstSeats[nextRes.2.toNat % teamFirstSeats.size]!
         let g1 := g.changes #[.startingPlayer sp, .priority sp]
         let g1 := g1.logMsg s!"Rules: {Mtg.Engine.Rules.identification}"
         let g1 := g1.logMsg s!"Starting player: {g1.player sp |>.name}"
-        (rng, g1.continueOpeningShuffles 0)
+        (⟨nextRes.1, Rng.next_ne_zero rng0 hrng0⟩, g1.continueOpeningShuffles 0)
     | some i =>
       let startIdx := i % g.players.size
       let sp : PlayerId := ((g.teamMembers ⟨startIdx⟩).find? g.stillInGame).getD ⟨startIdx⟩
       let g1 := g.changes #[.startingPlayer sp, .priority sp]
       let g1 := g1.logMsg s!"Rules: {Mtg.Engine.Rules.identification}"
       let g1 := g1.logMsg s!"Starting player: {g1.player sp |>.name}"
-      (rng, g1.continueOpeningShuffles 0)
+      (⟨rng0, hrng0⟩, g1.continueOpeningShuffles 0)
   if cfg.norandom then
-    return (g1, rng)
+    (g1, rng1.1)
   else
-    let (rng, g2) := g1.resolvePendingRandom rng
-    return (g2, rng)
+    let (rng2, g2) := g1.resolvePendingRandom rng1.1 rng1.2
+    (g2, rng2)
+
+private theorem startAfterSeats_rng_ne_zero (cfg : StartConfig) (g : Game) :
+    (startAfterSeats cfg g).2.state ≠ 0 := by
+  unfold startAfterSeats
+  dsimp only
+  split
+  · cases cfg.startingPlayer with
+    | none =>
+      exact Rng.ofSeed_ne_zero cfg.seed
+    | some _ =>
+      exact Rng.ofSeed_ne_zero cfg.seed
+  · exact Game.resolvePendingRandom_ne_zero _ _ _
+
+private def materializeAllSeats (cfg : StartConfig) (g : Game) : Except String Game := do
+  let mut g := g
+  for i in [0:cfg.seats.size] do
+    g ← materializeSeat g i cfg.seats[i]! (teamSize := seatTeamSize cfg.seats i)
+  return g
+
+def startWithRng (cfg : StartConfig) : Except String (Game × Rng) := do
+  if cfg.seats.size < 2 then
+    throw "A game needs at least two players (CR 100.1)"
+  let g0 : Game := ({} : Game).changes #[
+    .format cfg.format,
+    .brawl cfg.brawl ]
+  let g ← materializeAllSeats cfg g0
+  return startAfterSeats cfg g
+
+theorem startWithRng_ok_rng_ne_zero (cfg : StartConfig) (g : Game) (rng : Rng)
+    (h : startWithRng cfg = .ok (g, rng)) : rng.state ≠ 0 := by
+  unfold startWithRng at h
+  by_cases hlt : cfg.seats.size < 2
+  · simp [hlt, throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at h
+  · simp only [hlt, ↓reduceIte, bind, Except.bind] at h
+    cases hm : materializeAllSeats cfg (({} : Game).changes #[.format cfg.format, .brawl cfg.brawl]) with
+    | error e =>
+      rw [hm] at h
+      cases h
+    | ok g' =>
+      rw [hm] at h
+      simp only [pure, Except.pure, Except.ok.injEq] at h
+      have hrng : rng = (startAfterSeats cfg g').2 := by
+        simpa using (congrArg Prod.snd h).symm
+      rw [hrng]
+      exact startAfterSeats_rng_ne_zero cfg g'
 
 def start (cfg : StartConfig) : Except String Game :=
   (·.1) <$> startWithRng cfg

@@ -547,19 +547,33 @@ open OracleNorm
       (.costMod (.spells .you (.hasType .planeswalker)) (.reduceGeneric (.const 2)))))
 
 #guard artifactTypes.all fun s =>
-  (parseTypeLine s!"Artifact — {s}").toOption == some (#[], #[.artifact], #[CardSubtype.ofName! s])
+  match CardSubtype.ofName? s with
+  | some sub => (parseTypeLine s!"Artifact — {s}").toOption == some (#[], #[.artifact], #[sub])
+  | none => false
 #guard enchantmentTypes.all fun s =>
-  (parseTypeLine s!"Enchantment — {s}").toOption == some (#[], #[.enchantment], #[CardSubtype.ofName! s])
+  match CardSubtype.ofName? s with
+  | some sub => (parseTypeLine s!"Enchantment — {s}").toOption == some (#[], #[.enchantment], #[sub])
+  | none => false
 #guard landTypes.all fun s =>
-  (parseTypeLine s!"Land — {s}").toOption == some (#[], #[.land], #[CardSubtype.ofName! s])
+  match CardSubtype.ofName? s with
+  | some sub => (parseTypeLine s!"Land — {s}").toOption == some (#[], #[.land], #[sub])
+  | none => false
 #guard planeswalkerTypes.all fun s =>
-  (parseTypeLine s!"Planeswalker — {s}").toOption == some (#[], #[.planeswalker], #[CardSubtype.ofName! s])
+  match CardSubtype.ofName? s with
+  | some sub => (parseTypeLine s!"Planeswalker — {s}").toOption == some (#[], #[.planeswalker], #[sub])
+  | none => false
 #guard spellTypes.all fun s =>
-  (parseTypeLine s!"Instant — {s}").toOption == some (#[], #[.instant], #[CardSubtype.ofName! s])
+  match CardSubtype.ofName? s with
+  | some sub => (parseTypeLine s!"Instant — {s}").toOption == some (#[], #[.instant], #[sub])
+  | none => false
 #guard creatureTypes.all fun s =>
-  (parseTypeLine s!"Creature — {s}").toOption == some (#[], #[.creature], #[CardSubtype.ofName! s])
+  match CardSubtype.ofName? s with
+  | some sub => (parseTypeLine s!"Creature — {s}").toOption == some (#[], #[.creature], #[sub])
+  | none => false
 #guard planarTypes.all fun s =>
-  (parseTypeLine s!"Plane — {s}").toOption == some (#[], #[.plane], #[CardSubtype.ofName! s])
+  match CardSubtype.ofName? s with
+  | some sub => (parseTypeLine s!"Plane — {s}").toOption == some (#[], #[.plane], #[sub])
+  | none => false
 #guard (parseTypeLine "Dungeon — Undercity").toOption ==
   some (#[], #[.dungeon], #[.undercity])
 #guard (parseTypeLine "Battle — Siege").toOption ==

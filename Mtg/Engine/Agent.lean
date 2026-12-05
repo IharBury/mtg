@@ -841,21 +841,29 @@ def step (g : Game) : Except String Game := do
     | none => g.apply p .pass
     | some a => g.apply p a
 
-/-- Run the heuristic until the game ends or `fuel` actions have been taken. -/
-def play (g : Game) (fuel : Nat := 400) (rng : Rng := Rng.ofSeed 1) : Game :=
-  let (rng, g) := g.resolvePendingRandom rng
+/-- Run the heuristic until the game ends or `fuel` actions have been taken,
+threading a non-zero `rng`. -/
+def playWithRng (g : Game) (fuel : Nat) (rng : Rng) (hrng : rng.state ≠ 0) : Game :=
+  let resolved := g.resolvePendingRandom rng hrng
+  let rng1 := resolved.1
+  let hrng1 : rng1.state ≠ 0 := g.resolvePendingRandom_ne_zero rng hrng
+  let g := resolved.2
   match fuel with
   | 0 => g.logMsg "Stopped: action limit reached"
   | n + 1 =>
     if g.over then g
     else if !g.playersReceivePriority && g.pending == .none then
       -- Untap, or a cleanup with no CR 514.3a exception: recover by advancing.
-      play (g.advanceStep) n rng
+      playWithRng (g.advanceStep) n rng1 hrng1
     else
       match step g with
       | .ok g' =>
-        let (rng', g') := g'.resolvePendingRandom rng
-        play g' n rng'
+        let resolved' := g'.resolvePendingRandom rng1 hrng1
+        playWithRng resolved'.2 n resolved'.1 (g'.resolvePendingRandom_ne_zero rng1 hrng1)
       | .error e => g.logMsg s!"Agent error: {e}"
+
+/-- Run the heuristic until the game ends or `fuel` actions have been taken. -/
+def play (g : Game) (fuel : Nat := 400) (seed : UInt64 := 1) : Game :=
+  playWithRng g fuel (Rng.ofSeed seed) (Rng.ofSeed_ne_zero seed)
 
 end Mtg.Engine.Agent

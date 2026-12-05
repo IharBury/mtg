@@ -130,7 +130,8 @@ def matchPhrase (toks : List String) : Option (Nat × CounterKind × Nat) :=
   | article :: rest =>
     let counted : Option (Nat × List String) :=
       if article == "a" || article == "an" then some (1, rest)
-      else if !article.isEmpty && article.all Char.isDigit then some (article.toNat!, rest)
+      else if !article.isEmpty && article.all Char.isDigit then
+        article.toNat?.map (·, rest)
       else none
     match counted with
     | none => none
@@ -164,6 +165,13 @@ def canonical (bag : CounterBag) : CounterBag :=
     let n := bag.count k
     if n > 0 then acc.push (k, n) else acc) #[]
 
+/-- A `CounterBag` is canonical when its counter kinds form a sublist of
+`CounterKind.all` (hence ordered by `CounterKind.all` with no duplicates) and
+every entry carries a positive count. -/
+def Canonical (bag : CounterBag) : Prop :=
+  (bag.toList.map Prod.fst).Sublist CounterKind.all ∧
+  ∀ p ∈ bag.toList, 0 < p.2
+
 /-- Add `n` counters of kind `k` to `bag` (no-op when `n == 0`). -/
 def add (bag : CounterBag) (k : CounterKind) (n : Nat) : CounterBag :=
   if n == 0 then canonical bag
@@ -192,6 +200,79 @@ def set (bag : CounterBag) (k : CounterKind) (n : Nat) : CounterBag :=
 /-- Merge two counter bags by summing counts for each kind. -/
 def merge (a b : CounterBag) : CounterBag :=
   canonical (b.foldl (fun acc (k, n) => acc.add k n) a)
+
+private theorem canonicalFold_toList (bag : CounterBag) (ks : List CounterKind)
+    (acc : CounterBag) :
+    (ks.foldl (fun acc k =>
+      let n := bag.count k
+      if n > 0 then acc.push (k, n) else acc) acc).toList =
+    acc.toList ++ ks.filterMap (fun k =>
+      if bag.count k > 0 then some (k, bag.count k) else none) := by
+  induction ks generalizing acc with
+  | nil => simp
+  | cons k rest ih =>
+    simp only [List.foldl_cons, List.filterMap_cons]
+    by_cases hpos : bag.count k > 0
+    · simp only [hpos, ↓reduceIte]
+      rw [ih]
+      simp [Array.toList_push, List.append_assoc]
+    · simp only [hpos, ↓reduceIte]
+      rw [ih]
+
+theorem canonical_toList (bag : CounterBag) :
+    bag.canonical.toList =
+      CounterKind.all.filterMap (fun k =>
+        if bag.count k > 0 then some (k, bag.count k) else none) := by
+  simpa [canonical] using canonicalFold_toList bag CounterKind.all #[]
+
+private theorem map_fst_filterMap_sublist (bag : CounterBag) (ks : List CounterKind) :
+    ((ks.filterMap (fun k =>
+        if bag.count k > 0 then some (k, bag.count k) else none)).map Prod.fst).Sublist ks := by
+  induction ks with
+  | nil => simp
+  | cons k rest ih =>
+    simp only [List.filterMap_cons]
+    by_cases hpos : bag.count k > 0
+    · simp only [hpos, ↓reduceIte, List.map_cons]
+      exact List.Sublist.cons_cons k ih
+    · simp only [hpos, ↓reduceIte]
+      exact List.Sublist.cons k ih
+
+theorem canonical_isCanonical (bag : CounterBag) : bag.canonical.Canonical := by
+  refine ⟨?_, ?_⟩
+  · rw [canonical_toList]
+    exact map_fst_filterMap_sublist bag CounterKind.all
+  · intro p hp
+    rw [canonical_toList, List.mem_filterMap] at hp
+    rcases hp with ⟨k, _, hk⟩
+    by_cases hpos : bag.count k > 0
+    · simp only [hpos, ↓reduceIte, Option.some.injEq] at hk
+      rw [← hk]
+      exact hpos
+    · simp [hpos] at hk
+
+theorem add_isCanonical (bag : CounterBag) (k : CounterKind) (n : Nat) :
+    (bag.add k n).Canonical := by
+  unfold add
+  split
+  · exact canonical_isCanonical bag
+  · exact canonical_isCanonical _
+
+theorem sub_isCanonical (bag : CounterBag) (k : CounterKind) (n : Nat) :
+    (bag.sub k n).Canonical := by
+  unfold sub
+  split
+  · exact canonical_isCanonical bag
+  · exact canonical_isCanonical _
+
+theorem set_isCanonical (bag : CounterBag) (k : CounterKind) (n : Nat) :
+    (bag.set k n).Canonical := by
+  unfold set
+  exact canonical_isCanonical _
+
+theorem merge_isCanonical (a b : CounterBag) : (a.merge b).Canonical := by
+  unfold merge
+  exact canonical_isCanonical _
 
 end CounterBag
 
