@@ -144,15 +144,47 @@ def restoreControlUntilSourceLeaves (g : Game) (srcId : ObjectId)
     expireRemaining := false
   }
 
-/-- Expire continuous effects whose duration is `.whileTapped srcId` (when `srcId` untaps, CR 611.2b). -/
+/-- Expire every active continuous effect whose duration satisfies `pred`,
+routing `.copy`, `.commandEmblem`, `.control`, and remaining effects through
+`expireEffectSet` (CR 611.2a). -/
+def expireEffectsByDuration (g : Game) (pred : EffectId → EffectDuration → Bool)
+    (cause : Option EventCause) : Game :=
+  g.expireEffectSet
+    (fun _ eid e =>
+      pred eid e.duration &&
+        match e with
+        | .permission _ (.playFromExile _ perm) _ => !perm.fromAdventure && !perm.whileExiled
+        | _ => true)
+    { cause := cause
+      includePhasedOut := true
+      openBatch := true
+      reconcileControl := true
+      flushLinkedExile := true
+      controlLogStyle := .revertsTo }
+
+/-- Expire continuous effects whose duration is `.whileTapped srcId` (when `srcId`
+untaps, CR 611.2b), routing copies, emblems, control changes, and CR 800.4c
+reconciliation simultaneously through `expireEffectSet`. Callers that record the
+untap event first pass the pre-untap state via `preState?` so copy-end logs,
+control-reversion logs, and CR 800.4c reconciliation observe `.whileTapped`
+effects as active before the untap transition. -/
 def expireWhileTappedEffects (g : Game) (srcId : ObjectId)
-    (cause : Option EventCause := some (.gameRule .leavingZone)) : Game :=
-  let matchingEids :=
-    g.activeEffects.foldl (fun acc (eid, e) =>
-      match e.duration with
-      | .whileTapped s => if s == srcId then acc.push eid else acc
-      | _ => acc) (#[] : Array EffectId)
-  matchingEids.foldl (fun acc eid => acc.expireEffectById eid (cause := cause)) g
+    (cause : Option EventCause := some (.gameRule .leavingZone))
+    (preState? : Option Game := none) : Game :=
+  let pred (_ : Game) (_ : EffectId) (e : ContinuousEffect) : Bool :=
+    match e.duration with
+    | .whileTapped s => s == srcId
+    | _ => false
+  g.expireEffectSet pred {
+    cause := cause
+    defaultCause := .gameRule .leavingZone
+    preState? := preState?
+    includePhasedOut := false
+    openBatch := true
+    reconcileControl := true
+    flushLinkedExile := true
+    controlLogStyle := .returnsTo
+  }
 
 /-- Expire all continuous effects that last for as long as `srcId` remains on
 the battlefield or until `srcId` leaves the battlefield (CR 611.2a / 611.2b),

@@ -175,8 +175,9 @@ def untapPermanent (g : Game) (o : GameObject)
             (cause := some (cause'.getD defaultCause))
           g.logMsg s!"A stun counter is removed from {oName} instead of untapping it (CR 122.1d)"
         else
+          let preUntap := g
           let g := g.record untap
-          let g := g.expireWhileTappedEffects o.id (cause := some defaultCause)
+          let g := g.expireWhileTappedEffects o.id (cause := some defaultCause) (preState? := some preUntap)
           if logUntap then g.logMsg s!"{g.name o} untaps" else g
 
 /-- Untap each permanent in `ids` sequentially inside an open or standalone

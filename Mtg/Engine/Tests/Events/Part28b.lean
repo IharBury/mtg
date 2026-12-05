@@ -554,23 +554,23 @@ private def eaSrcId := (gEa0.permanentsOf p0).find? (·.name == crA.name) |>.get
 
 private def eaOppCrId := (gEa0.permanentsOf p1).find? (·.name == crB.name) |>.get!.id
 
+private def p13ArtB : CardDef := { name := "P13 Relic B", types := #[.artifact], manaCost := ManaCost.ofGeneric 5 }
+private def gP13Hand0 :=
+  insertObject (insertObject (insertObject (insertObject g0 landA p0 (.hand p0)) crA p0 (.hand p0)) crB p0 (.hand p0)) p13ArtB p0 (.hand p0)
+
 #guard
-  let artB : CardDef := { name := "P13 Relic B", types := #[.artifact], manaCost := ManaCost.ofGeneric 5 }
   -- 1a. Filtered discard (`ch.filter?`, non-trivial `objs` pred, and `ch.extremeMetric?`)
   --     when `cands.size > lo`: prompts via `chooseObjects` over matching candidates only,
   --     rejects non-matching hand cards, and accepts `.discard` alias.
-  let gHand0 :=
-    insertObject (insertObject (insertObject (insertObject g0 landA p0 (.hand p0)) crA p0 (.hand p0)) crB p0 (.hand p0)) artB p0 (.hand p0)
-  let hLand := (gHand0.player p0).hand[0]!
-  let hCrA := (gHand0.player p0).hand[1]!
-  let hCrB := (gHand0.player p0).hand[2]!
-  let hArtB := (gHand0.player p0).hand[3]!
-  -- Via `ch.filter?`: discard 1 creature card.
+  let hLand := (gP13Hand0.player p0).hand[0]!
+  let hCrA := (gP13Hand0.player p0).hand[1]!
+  let hCrB := (gP13Hand0.player p0).hand[2]!
+  let hArtB := (gP13Hand0.player p0).hand[3]!
   let filtDiscEff : Effect := {
     body := .moveZone (.inZones .yourHand .anyObject) .graveyard .discard
       { choice? := some { chooser := .controller, count := .exact (.const 1), filter? := some (.hasType .creature) } }
   }
-  let gFiltP := gHand0.applyEffect p0 filtDiscEff #[]
+  let gFiltP := gP13Hand0.applyEffect p0 filtDiscEff #[]
   let filtSpecOk :=
     match gFiltP.pending with
     | .resolutionChoice who (.chooseObjects spec) =>
@@ -585,12 +585,11 @@ private def eaOppCrId := (gEa0.permanentsOf p1).find? (·.name == crB.name) |>.g
     (gFiltDone.followMovedToZone? hCrB (· == .graveyard p0)).isSome &&
     (gFiltDone.findObject? hCrA).any (·.zone == .hand p0) &&
     (gFiltDone.findObject? hLand).any (·.zone == .hand p0)
-  -- Via non-trivial `objs` predicate: discard 1 creature card with `ch.filter? == none`.
   let objPredDiscEff : Effect := {
     body := .moveZone (.inZones .yourHand (.hasType .creature)) .graveyard .discard
       { choice? := some { chooser := .controller, count := .exact (.const 1) } }
   }
-  let gObjPredP := gHand0.applyEffect p0 objPredDiscEff #[]
+  let gObjPredP := gP13Hand0.applyEffect p0 objPredDiscEff #[]
   let objPredRejectLand := !(gObjPredP.apply p0 (.discard hLand)).isOk
   let gObjPredDone := mustApply gObjPredP p0 (.discard hCrA)
   let objPredOk :=
@@ -599,9 +598,8 @@ private def eaOppCrId := (gEa0.permanentsOf p1).find? (·.name == crB.name) |>.g
      | _ => false) &&
     objPredRejectLand &&
     (gObjPredDone.followMovedToZone? hCrA (· == .graveyard p0)).isSome
-  -- Via `ch.extremeMetric?`: discard card with highest mana value (tie between two 5-MV cards).
-  let artB2 : CardDef := { artB with name := "P13 Relic B2" }
-  let gExt0 := insertObject gHand0 artB2 p0 (.hand p0)
+  let artB2 : CardDef := { p13ArtB with name := "P13 Relic B2" }
+  let gExt0 := insertObject gP13Hand0 artB2 p0 (.hand p0)
   let hArtB2 := (gExt0.player p0).hand[4]!
   let extDiscEff : Effect := {
     body := .moveZone (.inZones .yourHand .anyObject) .graveyard .discard
@@ -616,12 +614,19 @@ private def eaOppCrId := (gEa0.permanentsOf p1).find? (·.name == crB.name) |>.g
      | _ => false) &&
     extRejectLow &&
     (gExtDone.followMovedToZone? hArtB2 (· == .graveyard p0)).isSome
+  mustHold "p13_filteredDiscard" (filtSpecOk && filtRejectLand && filtRejectArt && filtDoneOk && objPredOk && extOk) &&
+  mustHold "p13.replay" (replayOk #[gFiltDone, gObjPredDone, gExtDone])
+
+#guard
   -- 1b. Single-player range discard (`upTo` and `between`): honors `lo`/`hi` bounds and decline.
+  let hLand := (gP13Hand0.player p0).hand[0]!
+  let hCrA := (gP13Hand0.player p0).hand[1]!
+  let hCrB := (gP13Hand0.player p0).hand[2]!
   let upToDiscEff : Effect := {
     body := .moveZone (.inZones .yourHand .anyObject) .graveyard .discard
       { choice? := some { chooser := .controller, count := .upTo (.const 2) } }
   }
-  let gUpToDiscP := gHand0.applyEffect p0 upToDiscEff #[]
+  let gUpToDiscP := gP13Hand0.applyEffect p0 upToDiscEff #[]
   let upToRejectThree := !(gUpToDiscP.apply p0 (.choosePermanents #[hLand, hCrA, hCrB])).isOk
   let gUpToDiscDecl := mustApply gUpToDiscP p0 .decline
   let gUpToDiscTwo := mustApply gUpToDiscP p0 (.choosePermanents #[hLand, hCrB])
@@ -629,25 +634,18 @@ private def eaOppCrId := (gEa0.permanentsOf p1).find? (·.name == crB.name) |>.g
     body := .moveZone (.inZones .yourHand .anyObject) .graveyard .discard
       { choice? := some { chooser := .controller, count := .between (.const 1) (.const 2) } }
   }
-  let gBetDiscP := gHand0.applyEffect p0 betweenDiscEff #[]
+  let gBetDiscP := gP13Hand0.applyEffect p0 betweenDiscEff #[]
   let betRejectDecl := !(gBetDiscP.apply p0 .decline).isOk
   let betRejectThree := !(gBetDiscP.apply p0 (.choosePermanents #[hLand, hCrA, hCrB])).isOk
   let gBetDiscOne := mustApply gBetDiscP p0 (.discard hCrA)
-  let filteredAndRangeDiscardOk :=
-    filtSpecOk && filtRejectLand && filtRejectArt && filtDoneOk &&
-    objPredOk && extOk &&
+  let ok :=
     upToRejectThree &&
     gUpToDiscDecl.pending == .none && (gUpToDiscDecl.player p0).hand.size == 4 &&
     gUpToDiscTwo.pending == .none && (gUpToDiscTwo.player p0).hand.size == 2 &&
     betRejectDecl && betRejectThree &&
     gBetDiscOne.pending == .none && (gBetDiscOne.followMovedToZone? hCrA (· == .graveyard p0)).isSome
-  mustHold "p13_filteredAndRangeDiscard" filteredAndRangeDiscardOk &&
-  mustHold "p13.replay" (replayOk #[gFiltDone]) &&
-  mustHold "p13.replay" (replayOk #[gObjPredDone]) &&
-  mustHold "p13.replay" (replayOk #[gExtDone]) &&
-  mustHold "p13.replay" (replayOk #[gUpToDiscDecl]) &&
-  mustHold "p13.replay" (replayOk #[gUpToDiscTwo]) &&
-  mustHold "p13.replay" (replayOk #[gBetDiscOne])
+  mustHold "p13_rangeDiscard" ok &&
+  mustHold "p13.replay" (replayOk #[gUpToDiscDecl, gUpToDiscTwo, gBetDiscOne])
 
 #guard
   let ohLand := (gOppHand0.player p1).hand[0]!
@@ -1198,8 +1196,7 @@ private def gExactLife2 := g0.loseLife p0 18 (cause := some testCause)
   mustHold "p14.replay" (replayOk #[gMpRngDone])
 
 #guard
-  -- 4. Live `altCountIf?` trigger bounds (*Captain James T. Kirk*), parser-produced constant-range
-  --    (`0..2` and `1..2`) modal triggers + leave-revalidation, and `.eventAmount`/`.chosenX` parity.
+  -- 4a. Live `altCountIf?` trigger bounds (*Captain James T. Kirk*).
   let kirkAb := captainJamesTKirk.triggeredAbilities[0]!
   let gKirkFull0 := insertObject (addPermanent g0 captainJamesTKirk p0 p0) landA p0 (.hand p0)
   let kirkFullSrc := (gKirkFull0.permanentsOf p0).find? (·.name == captainJamesTKirk.name) |>.get!
@@ -1235,7 +1232,11 @@ private def gExactLife2 := g0.loseLife p0 18 (cause := some testCause)
       o.printed.isToken && o.name == "Officer" && gKirkEmptyRes.power o == 2 && gKirkEmptyRes.toughness o == 1) &&
     (gKirkEmptyRes.permanentsOf p0).any (fun o =>
       o.name == captainJamesTKirk.name && gKirkEmptyRes.power o == 3 && gKirkEmptyRes.toughness o == 2)
-  -- Constant-range `0..2` trigger.
+  mustHold "p14_modalTriggersKirk" (kirkFullOk && kirkEmptyOk) &&
+  mustHold "p14.replay" (replayOk #[gKirkFullRes, gKirkEmptyDecl1, gKirkEmptyRes])
+
+#guard
+  -- 4b. Constant-range `0..2` trigger & up-to `.chosenX` / `.eventAmount` parity under unified `(0, cap)`.
   let upTo2Ab : TriggeredAbility := TriggeredAbility.mkModal .thisEnters #[
     { body := Instruction.gainLifeFixed 2 },
     { body := Instruction.drawFixed 1 }
@@ -1261,7 +1262,29 @@ private def gExactLife2 := g0.loseLife p0 18 (cause := some testCause)
     gRng02Both.pending == .none &&
     (gRng02Res.player p0).life == (gRng02Src0.player p0).life + 2 &&
     (gRng02Res.player p0).hand.size == 1
-  -- Constant-range `1..2` trigger + leave-revalidation.
+  let upToXAb := TriggeredAbility.mkTrigger .thisEnters Effect.enterChooseUpToXModes
+  let x2Src := { rng02Src with chosenX := some 2 }
+  let gUpToXP := gRng02Src0.putTriggeredAbilityOnStack p0 x2Src upToXAb "enters" (eventCause := some testCause)
+  let gUpToXDecl := mustApply gUpToXP p0 .decline
+  let gEvtAmtP := gRng02Src0.putReflexiveTrigger p0 (some rng02Src.id)
+    { body := .chooseModes { minModes := .const 0, maxModes := .eventAmount, modes := Effect.hawkeyeModeEffects } }
+    (lastKnownPower := some 2)
+  let gEvtAmtDecl := mustApply gEvtAmtP p0 .decline
+  let ok :=
+    rng02Ok &&
+    (match gUpToXP.pending with
+     | .resolutionChoice who (.chooseOption (.mode (.stackTrigger _ 0 2 #[]) ..)) => who == p0
+     | _ => false) &&
+    gUpToXDecl.pending == .none &&
+    (match gEvtAmtP.pending with
+     | .resolutionChoice who (.chooseOption (.mode (.stackTrigger _ 0 2 #[]) ..)) => who == p0
+     | _ => false) &&
+    gEvtAmtDecl.pending == .none
+  mustHold "p14_modalTriggersRange02" ok &&
+  mustHold "p14.replay" (replayOk #[gRng02Decl0, gRng02Decl1, gRng02Res, gUpToXDecl, gEvtAmtDecl])
+
+#guard
+  -- 4c. Constant-range `1..2` trigger + leave-revalidation.
   let oneOrBothAb : TriggeredAbility := TriggeredAbility.mkModal .thisEnters #[
     { body := Instruction.gainLifeFixed 2 },
     { targets := .ofDomain (.object .battlefield (.isToken true))
@@ -1294,36 +1317,8 @@ private def gExactLife2 := g0.loseLife p0 18 (cause := some testCause)
     rng12ReopenRejectDecl &&
     g12ReopenDone.pending == .none &&
     g12ReopenDone.chosenModesOf (g12ReopenDone.object! obj12Id) == #[0]
-  -- Up-to `.chosenX` & `.eventAmount` parity under unified `(0, cap)`.
-  let upToXAb := TriggeredAbility.mkTrigger .thisEnters Effect.enterChooseUpToXModes
-  let x2Src := { rng02Src with chosenX := some 2 }
-  let gUpToXP := gRng02Src0.putTriggeredAbilityOnStack p0 x2Src upToXAb "enters" (eventCause := some testCause)
-  let gUpToXDecl := mustApply gUpToXP p0 .decline
-  let gEvtAmtP := gRng02Src0.putReflexiveTrigger p0 (some rng02Src.id)
-    { body := .chooseModes { minModes := .const 0, maxModes := .eventAmount, modes := Effect.hawkeyeModeEffects } }
-    (lastKnownPower := some 2)
-  let gEvtAmtDecl := mustApply gEvtAmtP p0 .decline
-  let modalTriggersOk :=
-    kirkFullOk && kirkEmptyOk && rng02Ok && rng12LeaveOk &&
-    (match gUpToXP.pending with
-     | .resolutionChoice who (.chooseOption (.mode (.stackTrigger _ 0 2 #[]) ..)) => who == p0
-     | _ => false) &&
-    gUpToXDecl.pending == .none &&
-    (match gEvtAmtP.pending with
-     | .resolutionChoice who (.chooseOption (.mode (.stackTrigger _ 0 2 #[]) ..)) => who == p0
-     | _ => false) &&
-    gEvtAmtDecl.pending == .none
-  mustHold "p14_modalTriggers" modalTriggersOk &&
-  mustHold "p14.replay" (replayOk #[gKirkFullRes]) &&
-  mustHold "p14.replay" (replayOk #[gKirkEmptyDecl1]) &&
-  mustHold "p14.replay" (replayOk #[gKirkEmptyRes]) &&
-  mustHold "p14.replay" (replayOk #[gRng02Decl0]) &&
-  mustHold "p14.replay" (replayOk #[gRng02Decl1]) &&
-  mustHold "p14.replay" (replayOk #[gRng02Res]) &&
-  mustHold "p14.replay" (replayOk #[g12FinAfterLeave]) &&
-  mustHold "p14.replay" (replayOk #[g12ReopenDone]) &&
-  mustHold "p14.replay" (replayOk #[gUpToXDecl]) &&
-  mustHold "p14.replay" (replayOk #[gEvtAmtDecl])
+  mustHold "p14_modalTriggersRange12Leave" rng12LeaveOk &&
+  mustHold "p14.replay" (replayOk #[g12FinAfterLeave, g12ReopenDone])
 
 #guard
   let gNiv0 := addPermanent gExactLife2 nivMizzetGhostCounsel p0 p0

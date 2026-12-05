@@ -266,18 +266,92 @@ def execLife (g : Game) (ctx : InterpCtx) (op : LifeOp) : Game :=
 
 /-! ### Action Family 7: `turn` -/
 
-/-- Continue ending the combat phase per CR 725.2b–d, resuming after any
-`.chooseReplacement` paused during stack exile (725.2b) or state-based actions
-(725.2c). Triggered abilities waiting before CR 725.2 began were already cleared
-by the caller (CR 725.2a); abilities that trigger during 725.2b–d remain in
+private def endCombatPhaseAfterPhaseBegin (g : Game) (actor : PlayerId)
+    (cause : EventCause) (nextStep : Step) : Game :=
+  if g.over then g
+  else if g.sbaPaused then
+    g.chainWork (.finishPostStep (.finishEndCombatPhase #[] actor cause (.afterPhaseBegin nextStep)))
+  else
+    let hasStepBeginExpiry :=
+      g.activeEffects.any (fun (_, e) => e.duration == .untilStepOrPhase (.step nextStep))
+    let beginStep (g : Game) : Game :=
+      let g := g.record (GameEvent.stepped g.turnNumber nextStep g.activePlayer)
+      let g := g.changes #[.consecutivePasses 0, .blockersQueue #[]]
+      let g := g.logMsg "The combat phase ends (CR 725.2)"
+      g.expireEffectsByDuration
+        (fun _ d => d == .untilStepOrPhase (.step nextStep))
+        (some (.turnBased .expireAtStepBegin))
+    if hasStepBeginExpiry then g.withBatch none beginStep else beginStep g
+
+private def endCombatPhaseAfterCombatExpiry (g : Game) (actor : PlayerId)
+    (cause : EventCause) : Game :=
+  if g.over then g
+  else if g.sbaPaused then
+    g.chainWork (.finishPostStep (.finishEndCombatPhase #[] actor cause .afterCombatExpiry))
+  else
+    let g := g.emptyManaPools
+    let nextStep : Step :=
+      if g.additionalCombatPhases > 0 then .beginningOfCombat else .postcombatMain
+    let g := g.record (GameEvent.stepEnded g.turnNumber g.step (cause := some cause))
+    let g := g.record (GameEvent.phaseEnded g.turnNumber .combat (cause := some cause))
+    let hasPhaseBeginExpiry :=
+      g.activeEffects.any (fun (_, e) => e.duration == .untilStepOrPhase (.phase nextStep.phase))
+    let beginPhase (g : Game) : Game :=
+      (g.record (GameEvent.phaseBegan g.turnNumber nextStep.phase (cause := some cause)))
+        |>.expireEffectsByDuration
+          (fun _ d => d == .untilStepOrPhase (.phase nextStep.phase))
+          (some (.turnBased .expireAtStepBegin))
+    let g := if hasPhaseBeginExpiry then g.withBatch none beginPhase else beginPhase g
+    if g.over then g
+    else if g.sbaPaused then
+      g.chainWork (.finishPostStep (.finishEndCombatPhase #[] actor cause (.afterPhaseBegin nextStep)))
+    else
+      endCombatPhaseAfterPhaseBegin g actor cause nextStep
+
+private def endCombatPhaseAfterSba (g : Game) (actor : PlayerId) (cause : EventCause) : Game :=
+  if g.over then g
+  else if g.sbaPaused then
+    g.chainWork (.finishPostStep (.finishEndCombatPhase #[] actor cause .afterSba))
+  else
+    -- CR 725.2d: remove all creatures and planeswalkers from combat and
+    -- simultaneously expire "until end of combat", current combat-phase, and
+    -- current combat-step effects (preserving adventure and while-exiled
+    -- play-from-exile permissions and honoring `includePhasedOut := true`).
+    let g := g.battlefield.foldl (fun acc o => acc.removeFromCombat o (cause := some cause)) g
+    let curStep := g.step
+    let g := g.expireEffectsByDuration
+      (fun _ d =>
+        d == .untilEndOfCombat ||
+          d == .untilEndOfStepOrPhase (.phase .combat) ||
+          d == .untilEndOfStepOrPhase (.step curStep))
+      (some cause)
+    if g.over then g
+    else if g.sbaPaused then
+      g.chainWork (.finishPostStep (.finishEndCombatPhase #[] actor cause .afterCombatExpiry))
+    else
+      endCombatPhaseAfterCombatExpiry g actor cause
+
+/-- Continue ending the combat phase per CR 725.2b–d, resuming across any
+`sbaPaused` (`Pending.chooseReplacement` / `Pending.chooseLegend`) pause during
+stack exile (725.2b), state-based actions (725.2c), simultaneous combat-end
+expiry, or next-phase-begin / next-step-begin expiry (725.2d / 500.4–5).
+Triggered abilities waiting before CR 725.2 began were already cleared by the
+caller (CR 725.2a); abilities that trigger during 725.2b–d remain in
 `waitingTriggers` to go on the stack in the next phase (CR 725.2f). -/
 def endCombatPhaseContinue (g : Game) (remainingStackIds : Array ObjectId)
-    (actor : PlayerId) (cause : EventCause) (sbaDone : Bool) : Game := Id.run do
-  let mut g := g
-  if !sbaDone then
+    (actor : PlayerId) (cause : EventCause)
+    (stage : EndCombatPhaseStage := .exileStack) : Game := Id.run do
+  match stage with
+  | .exileStack =>
+    let mut g := g
     -- CR 725.2b: exile every object on the stack (including the resolving spell);
     -- non-card objects cease to exist.
     for i in [:remainingStackIds.size] do
+      if g.over then return g
+      if g.sbaPaused then
+        let rest := remainingStackIds.extract i remainingStackIds.size
+        return g.chainWork
+          (.finishPostStep (.finishEndCombatPhase rest actor cause .exileStack))
       let sid := remainingStackIds[i]!
       match g.findObject? sid with
       | none => pure ()
@@ -290,33 +364,20 @@ def endCombatPhaseContinue (g : Game) (remainingStackIds : Array ObjectId)
           else
             g := (g.move sid .exile none (verb := some .exile) (actor := some actor)
               (cause := some cause)).1
-            if let .chooseReplacement .. := g.pending then
-              let rest := remainingStackIds.extract (i + 1) remainingStackIds.size
-              return g.chainWork
-                (.finishPostStep (.finishEndCombatPhase rest actor cause false))
+          if g.sbaPaused then
+            let rest := remainingStackIds.extract (i + 1) remainingStackIds.size
+            return g.chainWork
+              (.finishPostStep (.finishEndCombatPhase rest actor cause .exileStack))
+    if g.over then return g
     -- CR 725.2c: check state-based actions while creatures/planeswalkers are still
     -- in combat and "until end of combat" effects are still active, yielding to
     -- the trampoline's `.sbaFixpoint` driver before finishing CR 725.2d.
     g := g.chainTask (.sbaFixpoint {})
     return g.chainWork
-      (.finishPostStep (.finishEndCombatPhase #[] actor cause true))
-  -- CR 725.2d: remove all creatures and planeswalkers from combat, expire
-  -- "until end of combat" effects, empty mana pools, and skip straight to the
-  -- next phase (an extra combat if queued, otherwise postcombat main).
-  g := g.battlefield.foldl (fun acc o => acc.removeFromCombat o (cause := some cause)) g
-  g := g.activeEffects.foldl (fun acc (eid, e) =>
-    match e.duration with
-    | .untilEndOfCombat => acc.expireEffectById eid (cause := some cause)
-    | _ => acc) g
-  g := g.emptyManaPools
-  let nextStep : Step :=
-    if g.additionalCombatPhases > 0 then .beginningOfCombat else .postcombatMain
-  g := g.record (GameEvent.stepEnded g.turnNumber g.step (cause := some cause))
-  g := g.record (GameEvent.phaseEnded g.turnNumber .combat (cause := some cause))
-  g := g.record (GameEvent.phaseBegan g.turnNumber nextStep.phase (cause := some cause))
-  g := g.record (GameEvent.stepped g.turnNumber nextStep g.activePlayer)
-  g := g.changes #[.consecutivePasses 0, .blockersQueue #[]]
-  return g.logMsg "The combat phase ends (CR 725.2)"
+      (.finishPostStep (.finishEndCombatPhase #[] actor cause .afterSba))
+  | .afterSba => endCombatPhaseAfterSba g actor cause
+  | .afterCombatExpiry => endCombatPhaseAfterCombatExpiry g actor cause
+  | .afterPhaseBegin nextStep => endCombatPhaseAfterPhaseBegin g actor cause nextStep
 
 def execTurn (g : Game) (ctx : InterpCtx) (op : TurnOp) : Game :=
   let env := interpEnv g ctx
@@ -367,7 +428,7 @@ def execTurn (g : Game) (ctx : InterpCtx) (op : TurnOp) : Game :=
       -- and haven't been put onto the stack yet cease to exist.
       let g := g.change (.waitingTriggers #[])
       let stackIds := g.stack.reverse.map (·.objectId)
-      g.endCombatPhaseContinue stackIds ctx.controller cause false
+      g.endCombatPhaseContinue stackIds ctx.controller cause .exileStack
   | .extraPhase _ _ _ _ _ | .extraStep _ _ => g
 
 end Game

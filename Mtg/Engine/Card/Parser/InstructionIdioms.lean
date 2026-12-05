@@ -14,12 +14,11 @@ namespace Mtg.Engine.Parser
 open Mtg.Engine
 open Mtg.Engine.OracleNorm
 
-/-- Multi-sentence idioms, library inspect/search sequences, multi-sentence
-reflexive/delayed triggers, and `instead choose` target alt-domains (Sections 2a0–2e). -/
-def tryParseMultiSentenceIdiom? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
-    (recParse : String → EffectParseOpts → Option Effect)
-    (sents : Array String) (sent : String) (sl : LowerSlice) (st : EffectLoopState) :
-    Option EffectLoopState := Id.run do
+/-- Sections 2a0–2a6: standalone spell self-exile, multi-sentence mana spend,
+Parley, surveil-reveal, shared keywords, Promise of Loyalty, Troi, and T'Pring. -/
+@[noinline] private def tryParseLeadMultiSentenceIdiom? (qp : QuotedAbilityParsers)
+    (opts : EffectParseOpts) (sents : Array String) (sent : String) (sl : LowerSlice)
+    (st : EffectLoopState) : Option EffectLoopState := Id.run do
   let ctx := st.ctx
   let steps := st.steps
   let idx := st.idx
@@ -159,6 +158,17 @@ def tryParseMultiSentenceIdiom? (qp : QuotedAbilityParsers) (opts : EffectParseO
           steps := steps.push (none, .optional .you none (.bind vFight (.damage (.fight (.target 0) (.target 1) false)) (.installEffect (.createDelayedTrigger dt))) .noop)
           idx := idx + 2
         }
+  return none
+
+/-- Sections 2b–2c1: multi-sentence `InspectLibrarySpec`, `SearchLibrarySpec`,
+and `", then reveal/exile/look"` library sequences. -/
+@[noinline] private def tryParseLibrarySeqIdiom? (qp : QuotedAbilityParsers)
+    (sents : Array String) (sl : LowerSlice) (st : EffectLoopState) :
+    Option EffectLoopState := Id.run do
+  let ctx := st.ctx
+  let steps := st.steps
+  let idx := st.idx
+  let sLow := sl.low
 
   -- 2b. Multi-sentence `InspectLibrarySpec` (also allowing leading `"Then "`)
   let inspRes? :=
@@ -229,6 +239,17 @@ def tryParseMultiSentenceIdiom? (qp : QuotedAbilityParsers) (opts : EffectParseO
             | .player (.inspectLibrary { source := .revealUntil _ pred _ _, action := .none, .. }) => some pred
             | _ => none
           return some { ctx := { ctx3 with lastRevealUntilPred? := revPred? }, steps := steps.push (v1?, i1) |>.push (some v2, inspI), idx := idx + consumed }
+  return none
+
+/-- Sections 2c2–2d: Cloak and Dagger, Super-Adaptoid, choose-a-counter,
+Salt Vampire, Vulcan Mind-Meld, Pavel Chekov, and opponent-reveal discard/exile. -/
+@[noinline] private def tryParseHandAndCounterMultiIdiom?
+    (sents : Array String) (sl : LowerSlice) (st : EffectLoopState) :
+    Option EffectLoopState := Id.run do
+  let ctx := st.ctx
+  let steps := st.steps
+  let idx := st.idx
+  let sLow := sl.low
 
   -- 2c2. 3-sentence `Cloak and Dagger`
   if sLow == "choose target opponent and up to one target creature they control" && idx + 2 < sents.size then
@@ -371,6 +392,19 @@ def tryParseMultiSentenceIdiom? (qp : QuotedAbilityParsers) (opts : EffectParseO
         let ch : MoveChoiceSpec := { chooser := .player .you, count := .exact (.const 1), revealFirst := true }
         let (dest, verb) := if isExile then (DestZoneSpec.exile, ZoneVerb.exile) else (DestZoneSpec.graveyard, ZoneVerb.discard)
         return some { ctx := ctx1, steps := steps.push (none, .moveZone (.inZones (.handOf who) pred) dest verb { choice? := some ch }), idx := idx + 3 }
+  return none
+
+/-- Sections 2d2–2e: multi-sentence reflexive/delayed triggers, multi-sentence
+`for each`, discard-count follow-ups, and `instead choose` target alt-domains. -/
+@[noinline] private def tryParseTailTriggerAndForEachIdiom? (qp : QuotedAbilityParsers)
+    (opts : EffectParseOpts) (recParse : String → EffectParseOpts → Option Effect)
+    (sents : Array String) (sent : String) (sl : LowerSlice) (st : EffectLoopState) :
+    Option EffectLoopState := Id.run do
+  let ctx := st.ctx
+  let steps := st.steps
+  let idx := st.idx
+  let sLow := sl.low
+  let cardName := opts.cardName
 
   -- 2d2. Multi-sentence reflexive trigger
   let reflPrefix? : Option (Option ObjectPred × String) :=
@@ -490,7 +524,17 @@ def tryParseMultiSentenceIdiom? (qp : QuotedAbilityParsers) (opts : EffectParseO
               ctx := { ctx with slots := ctx.slots.set! lastI { ctx.slots[lastI]! with altDomainIf? := some (cond, altSlot.domain) } }
               idx := idx + 1
             }
-
   return none
+
+/-- Multi-sentence idioms, library inspect/search sequences, multi-sentence
+reflexive/delayed triggers, and `instead choose` target alt-domains (Sections 2a0–2e). -/
+def tryParseMultiSentenceIdiom? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
+    (recParse : String → EffectParseOpts → Option Effect)
+    (sents : Array String) (sent : String) (sl : LowerSlice) (st : EffectLoopState) :
+    Option EffectLoopState :=
+  (tryParseLeadMultiSentenceIdiom? qp opts sents sent sl st).orElse fun _ =>
+  (tryParseLibrarySeqIdiom? qp sents sl st).orElse fun _ =>
+  (tryParseHandAndCounterMultiIdiom? sents sl st).orElse fun _ =>
+  tryParseTailTriggerAndForEachIdiom? qp opts recParse sents sent sl st
 
 end Mtg.Engine.Parser

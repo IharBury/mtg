@@ -767,7 +767,7 @@ def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) : Game × Arra
             | _, _ => g) g, #[])
   | .transform objs =>
     let live := (resolveLiveObjects g env objs).filter (·.isOnBattlefield)
-    (live.foldl (fun g o => g.transformPermanent ctx.controller (some o.id) (cause := some cause)) g, #[])
+    (g.transformPermanents ctx.controller (live.map (·.id)) cause, #[])
   | .turnFaceUp objs =>
     let live := (resolveLiveObjects g env objs).filter (fun o => o.isOnBattlefield && o.status.faceDown)
     (g.turnPermanentsFaceUp ctx.controller (live.map (·.id)) cause, #[])

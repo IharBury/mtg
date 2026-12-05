@@ -271,8 +271,7 @@ private def isLegendPromptFor (g : Game) (who : PlayerId) : Bool :=
   mustHold "1.replay"
     (replayOk #[gFrcGrantsRun])
 
-#guard
-  -- Resolution-cast proposed spell on stack (`prop.resolutionCast == true`, `grantPriority == false`):
+private def resPropSetup : Game × ProposedSpell :=
   let gRes0 := insertObject (emptyHand g4 p0) zeroInstDef p0 (.hand p0)
   let resOrigId := (gRes0.player p0).hand.back!
   let resOrig := gRes0.object! resOrigId
@@ -287,7 +286,11 @@ private def isLegendPromptFor (g : Game) (who : PlayerId) : Bool :=
     cost := ManaCost.empty
     resolutionCast := true
   }
-  let gResPropClean := gResOnStack.change (.proposedSpell (some resProp))
+  (gResOnStack.change (.proposedSpell (some resProp)), resProp)
+
+#guard
+  -- Resolution-cast proposed spell on stack (`prop.resolutionCast == true`, `grantPriority == false`):
+  let gResPropClean := resPropSetup.1
   let gResPropCleanRun :=
     ((gResPropClean.change (.priority p1)).pushTask (.work (.finishProposedSpellCosts .finalize false))).runUntilIdleOrPrompt 0
   let gResPropCleanOuterRun :=
@@ -301,7 +304,27 @@ private def isLegendPromptFor (g : Game) (who : PlayerId) : Bool :=
       .pendingMayCastFromExile (some (p2, #[resExId], 1)) ]
   let gResPropWithExileRun :=
     (gResPropWithExile.pushTask (.work (.finishProposedSpellCosts .finalize false))).runUntilIdleOrPrompt 0
-  -- Pre-`.finalize` stage failures (`.teamwork` tapped, `.behold` missing Dragon, `.sneak` blocked/not-declare-blockers):
+  mustHold "1b_resolutionCastFinishProposedSpellCosts"
+    (gResPropCleanRun.pending == .none &&
+     gResPropCleanRun.proposedSpell.isNone &&
+     !gResPropCleanRun.hasProposalScope &&
+     gResPropCleanRun.stack.size == 1 &&
+     gResPropCleanRun.priority == p0 &&
+     gResPropCleanOuterRun.pending == .none &&
+     gResPropCleanOuterRun.proposedSpell.isNone &&
+     !gResPropCleanOuterRun.hasProposalScope &&
+     gResPropCleanOuterRun.stack.size == 1 &&
+     gResPropCleanOuterRun.priority == p2 &&
+     gResPropWithExileRun.pending == .resolutionChoice p2 (.castDuringResolution (.exileCasts #[resExId] 1)) &&
+     gResPropWithExileRun.proposedSpell.isNone &&
+     !gResPropWithExileRun.hasProposalScope &&
+     gResPropWithExileRun.stack.size == 1 &&
+     gResPropWithExileRun.queuedPriorityRecipient? == some p0) &&
+  mustHold "1.replay" (replayOk #[gResPropCleanRun, gResPropCleanOuterRun, gResPropWithExileRun])
+
+#guard
+  -- Pre-`.finalize` stage failures (`.teamwork` tapped, `.behold` missing Dragon, `.sneak` blocked/unpaid):
+  let (gResPropClean, resProp) := resPropSetup
   let gTw0 := addPermanent gResPropClean bear p0 p0
   let twBearId := (gTw0.permanentsOf p0)[0]!.id
   let gTwTapped :=
@@ -321,7 +344,6 @@ private def isLegendPromptFor (g : Game) (who : PlayerId) : Bool :=
       (.proposedSpell (some { resProp with resolutionCast := false, sneakAttacker := some twBearId }))
   let gSneakBlockedRun :=
     (gSneakBlocked.pushTask (.work (.finishProposedSpellCosts .sneak true))).runUntilIdleOrPrompt 0
-  -- Unpaid `sneakAttacker` excluded from `sacrificeCreatureOrArtifactChoices` on `.finishProposedSpellCosts .sneak true`:
   let gSneakSoleSac0 :=
     let g := addPermanent (insertObject g4 zeroInstDef p0 (.hand p0)) bear p0 p0
     let atkId := (g.permanentsOf p0)[0]!.id
@@ -348,64 +370,33 @@ private def isLegendPromptFor (g : Game) (who : PlayerId) : Bool :=
   let gSneakWithExtraSac := addPermanent gSneakSoleSac0 hero p0 p0
   let gSneakWithExtraSacRun :=
     (gSneakWithExtraSac.pushTask (.work (.finishProposedSpellCosts .sneak true))).runUntilIdleOrPrompt 0
-  mustHold "1b.resolutionCastAndStageProbes" (mustHold "1b_resolutionCastFinishProposedSpellCosts"
-      (gResPropCleanRun.pending == .none &&
-       gResPropCleanRun.proposedSpell.isNone &&
-       !gResPropCleanRun.hasProposalScope &&
-       gResPropCleanRun.stack.size == 1 &&
-       gResPropCleanRun.priority == p0 &&
-       gResPropCleanOuterRun.pending == .none &&
-       gResPropCleanOuterRun.proposedSpell.isNone &&
-       !gResPropCleanOuterRun.hasProposalScope &&
-       gResPropCleanOuterRun.stack.size == 1 &&
-       gResPropCleanOuterRun.priority == p2 &&
-       gResPropWithExileRun.pending == .resolutionChoice p2 (.castDuringResolution (.exileCasts #[resExId] 1)) &&
-       gResPropWithExileRun.proposedSpell.isNone &&
-       !gResPropWithExileRun.hasProposalScope &&
-       gResPropWithExileRun.stack.size == 1 &&
-       gResPropWithExileRun.queuedPriorityRecipient? == some p0)) &&
-  mustHold "1.replay"
-    (replayOk #[gResPropCleanRun]) &&
-  mustHold "1.replay"
-    (replayOk #[gResPropCleanOuterRun]) &&
-  mustHold "1.replay"
-    (replayOk #[gResPropWithExileRun]) &&
-  mustHold "1b.resolutionCastAndStageProbes" (mustHold "1b_preFinalizeStageAndUnpaidSneakAttacker"
-      (gTwTappedRun.pending == .none &&
-       gTwTappedRun.proposedSpell.isNone &&
-       !gTwTappedRun.hasProposalScope &&
-       gTwTappedRun.stack.isEmpty &&
-       gTwTappedRun.priority == p0 &&
-       !(gTwTappedNoCkpt.finishProposedSpellCosts .teamwork true).isOk &&
-       gBeholdMissingRun.pending == .none &&
-       gBeholdMissingRun.proposedSpell.isNone &&
-       !gBeholdMissingRun.hasProposalScope &&
-       gBeholdMissingRun.stack.isEmpty &&
-       gBeholdMissingRun.priority == p0 &&
-       !(gBeholdMissingNoCkpt.finishProposedSpellCosts .behold true).isOk &&
-       gSneakBlockedRun.pending == .none &&
-       gSneakBlockedRun.proposedSpell.isNone &&
-       !gSneakBlockedRun.hasProposalScope &&
-       gSneakBlockedRun.stack.isEmpty &&
-       gSneakBlockedRun.priority == p0 &&
-       gSneakSoleSacRun.pending == .none &&
-       gSneakSoleSacRun.proposedSpell.isNone &&
-       !gSneakSoleSacRun.hasProposalScope &&
-       gSneakSoleSacRun.stack.isEmpty &&
-       gSneakSoleSacRun.priority == p0 &&
-       !(gSneakSoleSacNoCkpt.finishProposedSpellCosts .sneak true).isOk &&
-       (match gSneakWithExtraSacRun.pending with | .resolutionChoice q (.payProposalCost _ .sacrificeArtifactOrCreature) => q == p0 | _ => false) &&
-       gSneakWithExtraSacRun.proposedSpell.isSome)) &&
-  mustHold "1.replay"
-    (replayOk #[gTwTappedRun]) &&
-  mustHold "1.replay"
-    (replayOk #[gBeholdMissingRun]) &&
-  mustHold "1.replay"
-    (replayOk #[gSneakBlockedRun]) &&
-  mustHold "1.replay"
-    (replayOk #[gSneakSoleSacRun]) &&
-  mustHold "1.replay"
-    (replayOk #[gSneakWithExtraSacRun])
+  mustHold "1b_preFinalizeStageAndUnpaidSneakAttacker"
+    (gTwTappedRun.pending == .none &&
+     gTwTappedRun.proposedSpell.isNone &&
+     !gTwTappedRun.hasProposalScope &&
+     gTwTappedRun.stack.isEmpty &&
+     gTwTappedRun.priority == p0 &&
+     !(gTwTappedNoCkpt.finishProposedSpellCosts .teamwork true).isOk &&
+     gBeholdMissingRun.pending == .none &&
+     gBeholdMissingRun.proposedSpell.isNone &&
+     !gBeholdMissingRun.hasProposalScope &&
+     gBeholdMissingRun.stack.isEmpty &&
+     gBeholdMissingRun.priority == p0 &&
+     !(gBeholdMissingNoCkpt.finishProposedSpellCosts .behold true).isOk &&
+     gSneakBlockedRun.pending == .none &&
+     gSneakBlockedRun.proposedSpell.isNone &&
+     !gSneakBlockedRun.hasProposalScope &&
+     gSneakBlockedRun.stack.isEmpty &&
+     gSneakBlockedRun.priority == p0 &&
+     gSneakSoleSacRun.pending == .none &&
+     gSneakSoleSacRun.proposedSpell.isNone &&
+     !gSneakSoleSacRun.hasProposalScope &&
+     gSneakSoleSacRun.stack.isEmpty &&
+     gSneakSoleSacRun.priority == p0 &&
+     !(gSneakSoleSacNoCkpt.finishProposedSpellCosts .sneak true).isOk &&
+     (match gSneakWithExtraSacRun.pending with | .resolutionChoice q (.payProposalCost _ .sacrificeArtifactOrCreature) => q == p0 | _ => false) &&
+     gSneakWithExtraSacRun.proposedSpell.isSome) &&
+  mustHold "1.replay" (replayOk #[gTwTappedRun, gBeholdMissingRun, gSneakBlockedRun, gSneakSoleSacRun, gSneakWithExtraSacRun])
 
 #guard
   -- (3) `finishProposedSpellCosts .sneak` -> `.finalize` after `paySneak`:
@@ -496,11 +487,8 @@ private def copy1Def : CardDef := { bear with name := "P52i2 CopyOne" }
 private def relicDef : CardDef := { name := "P52i2 Relic", types := #[.artifact] }
 
 #guard
-  let copy2Def : CardDef := { bear with name := "P52i2 CopyTwo" }
   let embDef : CardDef := { name := "P52i2 BaseEmb", types := #[.enchantment] }
-  -- 2a(i). `Turns.beginTurn` passes `preTurnExp` (not post-copy `g0`) to `expireUntilTurnCommandEffects`:
-  --        A `.command` emblem copying `copy1Def` (`.untilNextTurnOf p0`) ceasing at `beginTurn` keeps
-  --        `copy1Def.name` in `GameEvent.ceasedToExist`!
+  -- 2a(i)-(ii). `Turns.beginTurn` `preTurnExp` copy-emblem & `Leaving.recordRemoveCountersMulti` pre-removal `coDepartingIds`:
   let gEmbCopy0 := insertObject g4 embDef p1 .command (some p1)
   let embCopyId := (gEmbCopy0.objects.filter (·.zone == .command)).back!.id
   let gEmbCopy1 :=
@@ -516,10 +504,6 @@ private def relicDef : CardDef := { name := "P52i2 Relic", types := #[.artifact]
       | .rules (.zone (.ceasedToExist eo)) =>
         eo.id == some embCopyId && eo.name == copy1Def.name
       | _ => false
-  -- 2a(ii). `Leaving.recordRemoveCountersMulti` computes `coDepartingIds` on pre-removal `pre`:
-  --         Phased-out permanent controlled via `.whileSourceHasCounter src .charge` (owned by departed `p3`)
-  --         plus `.copy copy1Def` (`.whileSourceHasCounter src .charge`): removing the last `.charge` counter
-  --         exiles it under CR 800.4c WITHOUT logging `"is no longer a copy of"`!
   let gCtr0 := addPermanent (addPermanent g4 relicDef p2 p2) bear p0 p3
   let ctrSrcId := (gCtr0.permanentsOf p2)[0]!.id
   let ctrDepId := (gCtr0.permanentsOf p3)[0]!.id
@@ -534,8 +518,16 @@ private def relicDef : CardDef := { name := "P52i2 Relic", types := #[.artifact]
   let preCtrLog := gCtr1.log.size
   let gCtrAfter := gCtr1.recordRemoveCountersMulti ctrSrcId #[(.charge, 1)] (byPlayer := some p2) (cause := some testCause)
   let ctrLogs := gCtrAfter.log.extract preCtrLog gCtrAfter.log.size
-  -- 2a(iii). Multi-step `Core.restoreCopiesWhere` (`expireWhileSourceEffects` combining direct + emblem copies,
-  --          and `preRef` live-copy-chain filtering across sequential calls sharing `preRef`):
+  mustHold "2a_beginTurnPreTurnExpCopyEmblem" embCeasedWithCopyName &&
+  mustHold "2a_preRemovalCounterCoDepartingPhased"
+    ((gCtrAfter.followMovedToZone? ctrDepId (· == .exile)).isSome &&
+     !ctrLogs.any (·.contains "is no longer a copy of")) &&
+  mustHold "2.replay" (replayOk #[gEmbCopyAfter, gCtrAfter])
+
+#guard
+  let copy2Def : CardDef := { bear with name := "P52i2 CopyTwo" }
+  let embDef : CardDef := { name := "P52i2 BaseEmb", types := #[.enchantment] }
+  -- 2a(iii)-(iv). Multi-step `Core.restoreCopiesWhere` & `.copy`-aware `Leaving.coDepartingIds`:
   let gComb0 := insertObject (addPermanent (addPermanent g4 bear p0 p0) relicDef p2 p2) embDef p2 .command (some p2)
   let combTgtId := (gComb0.permanentsOf p0)[0]!.id
   let combSrcId := (gComb0.permanentsOf p2)[0]!.id
@@ -559,11 +551,6 @@ private def relicDef : CardDef := { name := "P52i2 Relic", types := #[.artifact]
   let gTwoStep1 := gTwoStep0.restoreCopiesWhere (fun _ _ _ d => d == .untilEndOfTurn) (preState? := some gTwoStep0)
   let gTwoStep2 := gTwoStep1.restoreCopiesWhere (fun _ _ _ d => d == .untilNextTurnOf p1) (preState? := some gTwoStep0)
   let twoStepLogs := gTwoStep2.log.extract preTwoStepLog gTwoStep2.log.size
-  -- 2a(iv). `.copy`-aware `Leaving.coDepartingIds`:
-  --         Non-creature `relicDef` (`defaultController := p3`, owned by `p0`) copies `bear` (`.untilEndOfTurn`)
-  --         so `.creaturesWithout (some .flying)` gives `p1` control (persisting across `p3`'s concession).
-  --         At `clearEOT`, expiring `.copy bear` drops `p1`'s control -> CR 800.4c exile WITHOUT
-  --         `"is no longer a copy of"`, and phased-out `coDepartingIds` with `endingCopyEids` also includes it:
   let gCopyCtrl0 := addPermanent g4 relicDef p0 p3
   let copyCtrlId := (gCopyCtrl0.permanentsOf p3)[0]!.id
   let gCopyCtrlWithCopy :=
@@ -581,43 +568,18 @@ private def relicDef : CardDef := { name := "P52i2 Relic", types := #[.artifact]
   let gCopyCtrlPhased := gCopyCtrl1.phaseOut (gCopyCtrl1.object! copyCtrlId) (cause := some testCause)
   let phasedCopyCoDep :=
     gCopyCtrlPhased.coDepartingIds #[] (endingCopyEids := #[copyCtrlEid]) (includePhasedOut := true)
-  let item2aOk :=
-    mustHold "2a_beginTurnPreTurnExpCopyEmblem" embCeasedWithCopyName &&
-    mustHold "2a_preRemovalCounterCoDepartingPhased"
-      ((gCtrAfter.followMovedToZone? ctrDepId (· == .exile)).isSome &&
-       !ctrLogs.any (·.contains "is no longer a copy of")) &&
-    mustHold "2a_multiStepRestoreCopiesWhere"
-      ((combLogs.filter (· == s!"{bear.name} is no longer a copy of {copy2Def.name}")).size == 1 &&
-       !combLogs.any (·.contains copy1Def.name) &&
-       twoStepLogs.any (· == s!"{copy1Def.name} is no longer a copy of {copy2Def.name}") &&
-       twoStepLogs.any (· == s!"{bear.name} is no longer a copy of {copy1Def.name}")) &&
-    mustHold "2a_copyAwareCoDepartingIds"
-      ((gCopyCtrlAfter.followMovedToZone? copyCtrlId (· == .exile)).isSome &&
-       !copyCtrlLogs.any (·.contains "is no longer a copy of") &&
-       phasedCopyCoDep.contains copyCtrlId)
-  mustHold "2a.simultaneousExpiryAndCoDeparting" item2aOk &&
-  mustHold "2.replay"
-    (replayOk #[gEmbCopyAfter]) &&
-  mustHold "2.replay"
-    (replayOk #[gCtrAfter]) &&
-  mustHold "2.replay"
-    (replayOk #[gCombAfter]) &&
-  mustHold "2.replay"
-    (replayOk #[gTwoStep2]) &&
-  mustHold "2.replay"
-    (replayOk #[gCopyCtrlAfter])
+  mustHold "2a_multiStepRestoreCopiesWhere"
+    ((combLogs.filter (· == s!"{bear.name} is no longer a copy of {copy2Def.name}")).size == 1 &&
+     !combLogs.any (·.contains copy1Def.name) &&
+     twoStepLogs.any (· == s!"{copy1Def.name} is no longer a copy of {copy2Def.name}") &&
+     twoStepLogs.any (· == s!"{bear.name} is no longer a copy of {copy1Def.name}")) &&
+  mustHold "2a_copyAwareCoDepartingIds"
+    ((gCopyCtrlAfter.followMovedToZone? copyCtrlId (· == .exile)).isSome &&
+     !copyCtrlLogs.any (·.contains "is no longer a copy of") &&
+     phasedCopyCoDep.contains copyCtrlId) &&
+  mustHold "2.replay" (replayOk #[gCombAfter, gTwoStep2, gCopyCtrlAfter])
 
 #guard
-  let exSpellDef : CardDef := {
-    name := "P52i2 ExSpell"
-    manaCost := ManaCost.ofGeneric 1
-    types := #[.instant]
-    spellAbility := some { effect := Effect.gainLife 1 }
-  }
-  let nullSummonerDef : CardDef := {
-    creature "P52i2 NullSummoner" ManaCost.empty #[.wizard] 2 3 with
-    staticAbilities := #[.castExiledWithSevenInGraveyard]
-  }
   -- 2b(i). 2HG departed-team `Phasing.phaseInControlled` indirect phase-in:
   let eq2hgDef : CardDef := { name := "P52i2 2HGBlade", types := #[.artifact], subtypes := #[.equipment] }
   let cfg2hg : StartConfig := {
@@ -646,7 +608,29 @@ private def relicDef : CardDef := { name := "P52i2 Relic", types := #[.artifact]
   let (g2hgHostGone, _) := g2hgTeamB.move host2hgId .exile none (cause := some testCause)
   let g2hgOppUntap := g2hgHostGone.startNextTurnAndBegin
   let g2hgTeamBNext := (g2hgOppUntap.startNextTurnAndBegin).startNextTurnAndBegin
-  -- 2b(ii). Non-`Turns` `.playFromExile` logs & deferred `.logExpiredPlayFromExile` behind paused `endControlExileLoop`:
+  mustHold "2b_2hgDepartedTeamIndirectPhaseIn"
+    ((g2hgTeamB.object! att2hgId).status.phasedOut &&
+     g2hgOppUntap.activePlayer == ⟨0⟩ &&
+     (g2hgOppUntap.object! att2hgId).status.phasedOut &&
+     g2hgTeamBNext.activePlayer == ⟨2⟩ &&
+     (g2hgTeamBNext.events.extract g2hgOppUntap.events.size g2hgTeamBNext.events.size).any (fun ev =>
+       match ev.change with
+       | .rules (.permanent (.phasedIn eo _)) => eo.id == some att2hgId
+       | _ => false)) &&
+  mustHold "2.replay" (replayOk #[g2hgOppUntap, g2hgTeamBNext])
+
+#guard
+  let exSpellDef : CardDef := {
+    name := "P52i2 ExSpell"
+    manaCost := ManaCost.ofGeneric 1
+    types := #[.instant]
+    spellAbility := some { effect := Effect.gainLife 1 }
+  }
+  let nullSummonerDef : CardDef := {
+    creature "P52i2 NullSummoner" ManaCost.empty #[.wizard] 2 3 with
+    staticAbilities := #[.castExiledWithSevenInGraveyard]
+  }
+  -- 2b(ii)-(iii). Non-`Turns` `.playFromExile` logs, deferred `.logExpiredPlayFromExile`, and `.whileInZone` expiry logs:
   let gExMove0 := insertObject (addPermanent g4 relicDef p0 p0) exSpellDef p0 .exile
   let exMoveSrcId := (gExMove0.permanentsOf p0)[0]!.id
   let exMoveCardId := (gExMove0.objects.filter (·.zone == .exile)).back!.id
@@ -685,7 +669,6 @@ private def relicDef : CardDef := { name := "P52i2 Relic", types := #[.artifact]
   let prePauseLog := gPauseEx0.log.size
   let gPauseExResumed := (gPauseEx0.change (.pending .none)).runUntilIdleOrPrompt 0
   let pauseExLogs := gPauseExResumed.log.extract prePauseLog gPauseExResumed.log.size
-  -- 2b(iii). `.whileInZone` `.copy` / `.control` expiry logs in `Movement.move` (exile -> graveyard) and non-`.command` `ceaseToExist`:
   let gWiz0 := insertObject (addPermanent g4 bear p0 p0) exSpellDef p1 .exile
   let wizTgtId := (gWiz0.permanentsOf p0)[0]!.id
   let wizSrcId := (gWiz0.objects.filter (·.zone == .exile)).back!.id
@@ -700,41 +683,17 @@ private def relicDef : CardDef := { name := "P52i2 Relic", types := #[.artifact]
   let preWizCeaseLog := gWiz1.log.size
   let gWizAfterCease := gWiz1.ceaseToExist wizSrcId (cause := some testCause)
   let wizCeaseLogs := gWizAfterCease.log.extract preWizCeaseLog gWizAfterCease.log.size
-  let item2bOk :=
-    mustHold "2b_2hgDepartedTeamIndirectPhaseIn"
-      ((g2hgTeamB.object! att2hgId).status.phasedOut &&
-       g2hgOppUntap.activePlayer == ⟨0⟩ &&
-       (g2hgOppUntap.object! att2hgId).status.phasedOut &&
-       g2hgTeamBNext.activePlayer == ⟨2⟩ &&
-       (g2hgTeamBNext.events.extract g2hgOppUntap.events.size g2hgTeamBNext.events.size).any (fun ev =>
-         match ev.change with
-         | .rules (.permanent (.phasedIn eo _)) => eo.id == some att2hgId
-         | _ => false)) &&
-    mustHold "2b_playFromExileDeferredAndNonTurnsLogs"
-      (exMoveLogs.any (· == s!"{exSpellDef.name} can no longer be played from exile") &&
-       exCtrLogs.any (· == s!"{exSpellDef.name} can no longer be played from exile") &&
-       !gPauseEx0.log.any (· == s!"{exSpellDef.name} can no longer be played from exile") &&
-       pauseExLogs.any (· == s!"{exSpellDef.name} can no longer be played from exile")) &&
-    mustHold "2b_whileInZoneCopyAndControlLogs"
-      (wizMoveLogs.any (· == s!"{bear.name} is no longer a copy of {copy1Def.name}") &&
-       wizMoveLogs.any (· == s!"{bear.name} returns to {(gWiz1.player p0).name}'s control") &&
-       wizCeaseLogs.any (· == s!"{bear.name} is no longer a copy of {copy1Def.name}") &&
-       wizCeaseLogs.any (· == s!"{bear.name} returns to {(gWiz1.player p0).name}'s control"))
-  mustHold "2b.2hgPhasingAndExpiryLogs" item2bOk &&
-  mustHold "2.replay"
-    (replayOk #[g2hgOppUntap]) &&
-  mustHold "2.replay"
-    (replayOk #[g2hgTeamBNext]) &&
-  mustHold "2.replay"
-    (replayOk #[gExMoveAfter]) &&
-  mustHold "2.replay"
-    (replayOk #[gExCtrAfter]) &&
-  mustHold "2.replay"
-    (replayOk #[gPauseExResumed]) &&
-  mustHold "2.replay"
-    (replayOk #[gWizAfterMove]) &&
-  mustHold "2.replay"
-    (replayOk #[gWizAfterCease])
+  mustHold "2b_playFromExileDeferredAndNonTurnsLogs"
+    (exMoveLogs.any (· == s!"{exSpellDef.name} can no longer be played from exile") &&
+     exCtrLogs.any (· == s!"{exSpellDef.name} can no longer be played from exile") &&
+     !gPauseEx0.log.any (· == s!"{exSpellDef.name} can no longer be played from exile") &&
+     pauseExLogs.any (· == s!"{exSpellDef.name} can no longer be played from exile")) &&
+  mustHold "2b_whileInZoneCopyAndControlLogs"
+    (wizMoveLogs.any (· == s!"{bear.name} is no longer a copy of {copy1Def.name}") &&
+     wizMoveLogs.any (· == s!"{bear.name} returns to {(gWiz1.player p0).name}'s control") &&
+     wizCeaseLogs.any (· == s!"{bear.name} is no longer a copy of {copy1Def.name}") &&
+     wizCeaseLogs.any (· == s!"{bear.name} returns to {(gWiz1.player p0).name}'s control")) &&
+  mustHold "2.replay" (replayOk #[gExMoveAfter, gExCtrAfter, gPauseExResumed, gWizAfterMove, gWizAfterCease])
 
 end Part18G2
 
@@ -874,8 +833,7 @@ private def fdId := (gFdDown.permanentsOf p0)[0]!.id
     (replayOk #[gFdGranted])
 
 #guard
-  let p1 : PlayerId := ⟨1⟩
-  -- 3b(i). `.phasedIn` & `!before.phasedOut` LKI boundaries in `Event.lastKnownBefore?` & `isTreasureSourceInLog`:
+  -- 3b(i)-(ii). `.phasedIn` & `!before.phasedOut` LKI boundaries & `findLiveSourceObject?` trigger-queue snapshots:
   let trDef : CardDef := { name := "P52i3 GoldBox", types := #[.artifact], subtypes := #[.treasure] }
   let gPhBound0 := addPermanent g2 trDef p0 p0
   let trId := (gPhBound0.permanentsOf p0)[0]!.id
@@ -885,7 +843,6 @@ private def fdId := (gFdDown.permanentsOf p0)[0]!.id
   let gPhInNotTr :=
     gPhBoundIn.createEffect (.layered (.objects #[trId]) (.types .set #[.artifact] #[] #[]) .untilEndOfTurn)
       (cause := some testCause)
-  -- 3b(ii). `findLiveSourceObject?` trigger-queue snapshots (`putTriggeredAbilityOnStack` & `putWaitingTrigger`):
   let anthemDef : CardDef := {
     name := "P52i3 Banner", types := #[.artifact],
     staticAbilities := #[.creaturesYouControlGet 3 3]
@@ -921,8 +878,17 @@ private def fdId := (gFdDown.permanentsOf p0)[0]!.id
       | .rules (.triggerQueue (.triggered srcSnap _ _ _)) =>
         srcSnap.id == some tqBearId && srcSnap.power == some 5 && !srcSnap.phasedOut
       | _ => false
-  -- 3b(iii). `EvalExpr.resolveObjectView?`, `Core` (`evalTriggerCond`) & `EvalExpr` `.hasAttachment` / `.attachedTo` /
-  --          `.inZones .battlefield` co-phased Equipment LKI:
+  mustHold "3b_phasedInAndNonPhasedOutLkiBoundaries"
+    ((GameEvent.lastKnownBefore? gPhBoundIn.events trId).isNone &&
+     (GameEvent.lastKnownBefore? gPhOutThenExiled.events trId).any (fun eo => !eo.phasedOut && eo.subtypes.contains .treasure) &&
+     GameEvent.isTreasureSourceInLog gPhOutThenExiled.events trId &&
+     !GameEvent.isTreasureSourceInLog gPhInNotTr.events trId) &&
+  mustHold "3b_triggerQueueFindLiveSourceLki" (tqPutSnapOk && tqWaitSnapOk) &&
+  mustHold "3.replay" (replayOk #[gPhOutThenExiled, gPhBoundIn, gPhInNotTr, gTqStacked, gTqWait])
+
+#guard
+  let p1 : PlayerId := ⟨1⟩
+  -- 3b(iii)-(iv). Phased-out attachment / `EvalExpr` LKI & pre-`removeFromCombat` `Phasing.phaseOut` combat LKI:
   let bladeDef : CardDef := { name := "P52i3 Blade", types := #[.artifact], subtypes := #[.equipment] }
   let gAtt0 := addPermanent (addPermanent g2 bear p0 p0) bladeDef p0 p0
   let attHostId := (gAtt0.permanentsOf p0).find? (·.name == bear.name) |>.get!.id
@@ -950,7 +916,6 @@ private def fdId := (gFdDown.permanentsOf p0)[0]!.id
     match EvalExpr.resolveObjectView? gAttPhased bladeEnv attBladeId with
     | some v => EvalExpr.evalObjectPred gAttPhased attEnv v (.attachedTo .this)
     | none => false
-  -- 3b(iv). Pre-`removeFromCombat` `Phasing.phaseOut` combat LKI (Enrage / attacking creature phasing out):
   let gCbt0 := addPermanent g2 bear p0 p0
   let cbtBearId := (gCbt0.permanentsOf p0)[0]!.id
   let gCbtAtk := mustApply (gCbt0.beginStep .declareAttackers) p0 (.declareAttackers #[cbtBearId] none #[] #[])
@@ -964,43 +929,21 @@ private def fdId := (gFdDown.permanentsOf p0)[0]!.id
       (.exists (.filter .this (.combatRole .attacking)))
   let cbtDefendingPlayer :=
     EvalExpr.evalPlayerPred gCbtPhased cbtEnv p1 .isDefendingPlayer
-  let item3bOk :=
-    mustHold "3b_phasedInAndNonPhasedOutLkiBoundaries"
-      ((GameEvent.lastKnownBefore? gPhBoundIn.events trId).isNone &&
-       (GameEvent.lastKnownBefore? gPhOutThenExiled.events trId).any (fun eo => !eo.phasedOut && eo.subtypes.contains .treasure) &&
-       GameEvent.isTreasureSourceInLog gPhOutThenExiled.events trId &&
-       !GameEvent.isTreasureSourceInLog gPhInNotTr.events trId) &&
-    mustHold "3b_triggerQueueFindLiveSourceLki"
-      (tqPutSnapOk && tqWaitSnapOk) &&
-    mustHold "3b_phasedOutAttachmentAndEvalExprLki"
-      ((match phHostView? with | some (.lki _) => true | _ => false) &&
-       phEqCount == 1 &&
-       phHasAttEval &&
-       phCoreHasAtt &&
-       phEvalAttachedTo &&
-       phCoreAttachedHost &&
-       EvalExpr.evalValue gAttPhased { controller := p0, sourceId := some attHostId }
-         (.count (.inZones .battlefield (.all #[.hasSubtype (.literal .equipment), .attachedTo .this]))) == 1) &&
-    mustHold "3b_phaseOutPreRemoveFromCombatLki"
-      (cbtPhasedSnap?.any (fun eo => eo.attacking && eo.attackingTarget == some (.player p1)) &&
-       cbtEvalAttacking &&
-       cbtCoreAttacking &&
-       cbtDefendingPlayer)
-  mustHold "3b.phasedOutLkiAndCombat" item3bOk &&
-  mustHold "3.replay"
-    (replayOk #[gPhOutThenExiled]) &&
-  mustHold "3.replay"
-    (replayOk #[gPhBoundIn]) &&
-  mustHold "3.replay"
-    (replayOk #[gPhInNotTr]) &&
-  mustHold "3.replay"
-    (replayOk #[gTqStacked]) &&
-  mustHold "3.replay"
-    (replayOk #[gTqWait]) &&
-  mustHold "3.replay"
-    (replayOk #[gAttPhased]) &&
-  mustHold "3.replay"
-    (replayOk #[gCbtPhased])
+  mustHold "3b_phasedOutAttachmentAndEvalExprLki"
+    ((match phHostView? with | some (.lki _) => true | _ => false) &&
+     phEqCount == 1 &&
+     phHasAttEval &&
+     phCoreHasAtt &&
+     phEvalAttachedTo &&
+     phCoreAttachedHost &&
+     EvalExpr.evalValue gAttPhased { controller := p0, sourceId := some attHostId }
+       (.count (.inZones .battlefield (.all #[.hasSubtype (.literal .equipment), .attachedTo .this]))) == 1) &&
+  mustHold "3b_phaseOutPreRemoveFromCombatLki"
+    (cbtPhasedSnap?.any (fun eo => eo.attacking && eo.attackingTarget == some (.player p1)) &&
+     cbtEvalAttacking &&
+     cbtCoreAttacking &&
+     cbtDefendingPlayer) &&
+  mustHold "3.replay" (replayOk #[gAttPhased, gCbtPhased])
 
 end Part18G3
 
@@ -1026,7 +969,8 @@ private def p0 : PlayerId := ⟨0⟩
 private def gBase := emptyHand miniAfterDraw p0
 
 #guard
-  -- 4a(i). `ManaAbilities.addRestrictedMana` / `addTapManaToPool` / `TapManaChoice.applyToPool` provenance:
+  -- 4a(i) & 4a(iv)(a). `ManaAbilities.addTapManaToPool` / `TapManaChoice.applyToPool` provenance
+  --                    & `Casting.tapPreservesPostManaCosts` unpaid `prop.tapSource`:
   let trLandDef : CardDef := {
     name := "P52i4 TreasureLand"
     types := #[.artifact, .land]
@@ -1038,8 +982,6 @@ private def gBase := emptyHand miniAfterDraw p0
   let poolFromAddTap := gTrTap0.addTapManaToPool ManaPool.empty trLandObj (.colored .red)
   let tapChoicesTr := gTrTap0.tapChoicesForSource trLandObj #[.colored .red] (ManaCost.ofColor .red)
   let poolFromChoice := (tapChoicesTr[0]!).applyToPool ManaPool.empty
-  -- 4a(iv). `Casting.tapPreservesPostManaCosts` unpaid `prop.tapSource` when `allPicks.isEmpty && crewN?.isNone`,
-  --         and `Casting.hasCostPreservingPaymentSubset` non-creature `prop.sourceId` + `teamworkCreatures`:
   let tapEnchDef : CardDef := {
     name := "P52i4 ManaEnch"
     types := #[.enchantment]
@@ -1064,6 +1006,21 @@ private def gBase := emptyHand miniAfterDraw p0
   }
   let enchSourcesAll := #[(enchObj, #[ManaType.colorless]), (forestObj, #[ManaType.colored .green])]
   let enchSourcesOnly := #[(enchObj, #[ManaType.colorless])]
+  mustHold "4a_addTapManaAndChoiceProvenance"
+    (poolFromAddTap.units.size == 1 &&
+     poolFromAddTap.units[0]!.source == some trLandObj.id &&
+     poolFromAddTap.units[0]!.fromTreasure &&
+     poolFromChoice.units.size == 1 &&
+     poolFromChoice.units[0]!.source == some trLandObj.id &&
+     poolFromChoice.units[0]!.fromTreasure) &&
+  mustHold "4a_enchTapPreservesEmpty" (gEnch0.tapPreservesPostManaCosts p0 propEnch #[]) &&
+  mustHold "4a_enchTapPreservesSelfFalse" (!gEnch0.tapPreservesPostManaCosts p0 propEnch #[enchObj.id]) &&
+  mustHold "4a_enchSubsetAllTrue" (gEnch0.hasCostPreservingPaymentSubset ManaPool.empty (ManaCost.ofGeneric 1) enchSourcesAll {} (some (p0, propEnch))) &&
+  mustHold "4a_enchSubsetOnlyFalse" (!gEnch0.hasCostPreservingPaymentSubset ManaPool.empty (ManaCost.ofGeneric 1) enchSourcesOnly {} (some (p0, propEnch))) &&
+  mustHold "4.replay" (replayOk #[gTrTap0, gEnch0])
+
+#guard
+  -- 4a(iv)(b). `Casting.hasCostPreservingPaymentSubset` `.tapObjects` + `teamworkCreatures`:
   let tapEnchPickAb : ActivatedAbility := {
     cost := CostSpec.ofItems #[
       .mana (ManaCost.ofGeneric 1),
@@ -1105,36 +1062,14 @@ private def gBase := emptyHand miniAfterDraw p0
   let gDorkProp := mustApply gDork1 p0 (.cast (gDork1.player p0).hand.back!)
   let propTwDork := { gDorkProp.proposedSpell.get! with teamworkPaid := true, teamworkCreatures := #[dorkA.id] }
   let dorkSources := #[(dorkA, #[ManaType.colored .green]), (dorkB, #[ManaType.colored .green])]
-  let item4aOk :=
-    mustHold "4a_addTapManaAndChoiceProvenance"
-      (poolFromAddTap.units.size == 1 &&
-       poolFromAddTap.units[0]!.source == some trLandObj.id &&
-       poolFromAddTap.units[0]!.fromTreasure &&
-       poolFromChoice.units.size == 1 &&
-       poolFromChoice.units[0]!.source == some trLandObj.id &&
-       poolFromChoice.units[0]!.fromTreasure) &&
-    mustHold "4a_enchTapPreservesEmpty" (gEnch0.tapPreservesPostManaCosts p0 propEnch #[]) &&
-    mustHold "4a_enchTapPreservesSelfFalse" (!gEnch0.tapPreservesPostManaCosts p0 propEnch #[enchObj.id]) &&
-    mustHold "4a_enchSubsetAllTrue" (gEnch0.hasCostPreservingPaymentSubset ManaPool.empty (ManaCost.ofGeneric 1) enchSourcesAll {} (some (p0, propEnch))) &&
-    mustHold "4a_enchSubsetOnlyFalse" (!gEnch0.hasCostPreservingPaymentSubset ManaPool.empty (ManaCost.ofGeneric 1) enchSourcesOnly {} (some (p0, propEnch))) &&
-    mustHold "4a_enchTapObjectsOnlyFalse" (!gEnchPick1.hasCostPreservingPaymentSubset ManaPool.empty (ManaCost.ofGeneric 1) #[(enchPickA, #[ManaType.colorless])] {} (some (p0, propEnchPick1))) &&
-    mustHold "4a_enchTapObjectsTwoTrue" (gEnchPick2.hasCostPreservingPaymentSubset ManaPool.empty (ManaCost.ofGeneric 1) #[(enchPickA, #[ManaType.colorless]), (enchPickB, #[ManaType.colorless])] {} (some (p0, propEnchPick1))) &&
-    mustHold "4a_dorkTwSubsetTrue" (gDorkProp.hasCostPreservingPaymentSubset ManaPool.empty (ManaCost.ofColor .green) dorkSources {} (some (p0, propTwDork))) &&
-    mustHold "4a_dorkTwOnlyFalse" (!gDorkProp.hasCostPreservingPaymentSubset ManaPool.empty (ManaCost.ofColor .green) #[(dorkA, #[ManaType.colored .green])] {} (some (p0, propTwDork)))
-  mustHold "4a.provenanceAndCostPreservingSubsets" item4aOk &&
-  mustHold "4.replay"
-    (replayOk #[gTrTap0]) &&
-  mustHold "4.replay"
-    (replayOk #[gEnch0]) &&
-  mustHold "4.replay"
-    (replayOk #[gDorkProp])
+  mustHold "4a_enchTapObjectsOnlyFalse" (!gEnchPick1.hasCostPreservingPaymentSubset ManaPool.empty (ManaCost.ofGeneric 1) #[(enchPickA, #[ManaType.colorless])] {} (some (p0, propEnchPick1))) &&
+  mustHold "4a_enchTapObjectsTwoTrue" (gEnchPick2.hasCostPreservingPaymentSubset ManaPool.empty (ManaCost.ofGeneric 1) #[(enchPickA, #[ManaType.colorless]), (enchPickB, #[ManaType.colorless])] {} (some (p0, propEnchPick1))) &&
+  mustHold "4a_dorkTwSubsetTrue" (gDorkProp.hasCostPreservingPaymentSubset ManaPool.empty (ManaCost.ofColor .green) dorkSources {} (some (p0, propTwDork))) &&
+  mustHold "4a_dorkTwOnlyFalse" (!gDorkProp.hasCostPreservingPaymentSubset ManaPool.empty (ManaCost.ofColor .green) #[(dorkA, #[ManaType.colored .green])] {} (some (p0, propTwDork))) &&
+  mustHold "4.replay" (replayOk #[gDorkProp])
 
 #guard
-  let p1 : PlayerId := ⟨1⟩
-  -- 4b(i). `Decisions.castAsPartOfResolution` clean-permission `canMorph` gate:
-  --        Exiled Morph sorcery-speed card with ONLY a non-clean `withoutManaCost` permission while `firstCreatureHasFlash`
-  --        is on the battlefield and `p0` does NOT have sorcery timing (during `p1`'s priority / non-empty stack, or
-  --        front face is a sorcery with Morph creature face):
+  -- 4b(i)-(ii). `Decisions.castAsPartOfResolution` clean-permission `canMorph` gate & `.chooseX` resolution additional cost:
   let morphSorcDef : CardDef := {
     name := "P52i4 ResMorphSorc"
     manaCost := ManaCost.ofGeneric 5
@@ -1146,7 +1081,6 @@ private def gBase := emptyHand miniAfterDraw p0
     creature "P52i4 FlashGrant" ManaCost.empty #[.wizard] 2 2 with
     staticAbilities := #[StaticAbility.firstCreatureHasFlash]
   }
-  -- Put a dummy spell on stack so sorcery front face fails timing, while creature `morphSpellFace` passes via `firstCreatureHasFlash`!
   let dummyStackInst : CardDef := {
     name := "P52i4 StackDummy"
     manaCost := ManaCost.zero
@@ -1164,7 +1098,6 @@ private def gBase := emptyHand miniAfterDraw p0
   let resMorphExId := (gResMorph0.objects.filter (·.zone == .exile)).back!.id
   let gResMorphCast :=
     gResMorph0.castAsPartOfResolution p0 resMorphExId (ignoreTiming := false) (withoutManaCost := false)
-  -- 4b(ii). `Agent.choose` `.chooseX` for resolution casts with unannounced additional cost (`Pay {2} or sac creature/artifact`):
   let xChoiceSpellDef : CardDef := {
     name := "P52i4 XChoice"
     manaCost := ⟨#[.x, .colored .red]⟩
@@ -1180,7 +1113,17 @@ private def gBase := emptyHand miniAfterDraw p0
   let gResXPrompt :=
     gResX0.castAsPartOfResolution p0 resXExId (ignoreTiming := true) (withoutManaCost := false)
   let agResXChoice := Agent.choose gResXPrompt p0
-  -- 4b(iii). `Agent.choose` `.chooseKicker` `preSpell` affordability (`notFrom? := some .hand` reduction must NOT fire for a hand cast!):
+  mustHold "4b_castAsPartOfResolutionCleanPermMorph"
+    (gResMorphCast.stack.size == 2 &&
+     gResMorphCast.proposedSpell.isSome) &&
+  mustHold "4b_agentChooseXResolutionCastAdditionalCost"
+    (gResXPrompt.pending == .chooseX p0 &&
+     isOptChooseX52 agResXChoice 2) &&
+  mustHold "4.replay" (replayOk #[gResMorphCast, gResXPrompt])
+
+#guard
+  let p1 : PlayerId := ⟨1⟩
+  -- 4b(iii)-(iv). `Agent.choose` `.chooseKicker` `preSpell` affordability & Sneak `sneakAttacker` sacrifice exclusion:
   let notFromHandRedDef : CardDef := {
     name := "P52i4 ExileDiscount"
     types := #[.enchantment]
@@ -1199,7 +1142,6 @@ private def gBase := emptyHand miniAfterDraw p0
     (addPermanent (insertObject gBase morphChoiceHandDef p0 (.hand p0)) notFromHandRedDef p0 p0).addMana p0 .colorless 3
   let gPreSpellKicker := mustApply gPreSpell0 p0 (.cast (gPreSpell0.player p0).hand.back!)
   let agPreSpellChoice := Agent.choose gPreSpellKicker p0
-  -- 4b(iv). Sneak `sneakAttacker` mandatory-sacrifice exclusion across `Casting`, `PriorityActions`, and `Agent`:
   let sneakMandSacDef : CardDef := {
     bear with
     name := "P52i4 SneakMandSac"
@@ -1230,30 +1172,15 @@ private def gBase := emptyHand miniAfterDraw p0
   let gSnkChoicePrompt := mustApply gSnkBase p0 (.castWithSneak snkChoiceId snkAtkId)
   let snkChoiceProp := gSnkChoicePrompt.proposedSpell.get!
   let snkAnnounceSacRejected := !(gSnkChoicePrompt.apply p0 (.chooseAdditionalCost false)).isOk
-  let item4bOk :=
-    mustHold "4b_castAsPartOfResolutionCleanPermMorph"
-      (gResMorphCast.stack.size == 2 &&
-       gResMorphCast.proposedSpell.isSome) &&
-    mustHold "4b_agentChooseXResolutionCastAdditionalCost"
-      (gResXPrompt.pending == .chooseX p0 &&
-       isOptChooseX52 agResXChoice 2) &&
-    mustHold "4b_agentChooseKickerPreSpellNotFromHand"
-      (gPreSpellKicker.pending == .chooseAlternativeCast p0 .morph &&
-       isOptAnnounceKickerTrue52 agPreSpellChoice) &&
-    mustHold "4b_sneakAttackerSacrificeExclusion"
-      (snkMandRejected &&
-       gSnkChoicePrompt.additionalCostChoosesGeneric p0 snkChoiceProp &&
-       snkAnnounceSacRejected &&
-       (gSnkBase.mandatorySacrificeError? p0 snkMandId sneakMandSacDef (excludeExtra? := some snkAtkId)).isSome)
-  mustHold "4b.resolutionMorphAgentAndSneakExclusion" item4bOk &&
-  mustHold "4.replay"
-    (replayOk #[gResMorphCast]) &&
-  mustHold "4.replay"
-    (replayOk #[gResXPrompt]) &&
-  mustHold "4.replay"
-    (replayOk #[gPreSpellKicker]) &&
-  mustHold "4.replay"
-    (replayOk #[gSnkChoicePrompt])
+  mustHold "4b_agentChooseKickerPreSpellNotFromHand"
+    (gPreSpellKicker.pending == .chooseAlternativeCast p0 .morph &&
+     isOptAnnounceKickerTrue52 agPreSpellChoice) &&
+  mustHold "4b_sneakAttackerSacrificeExclusion"
+    (snkMandRejected &&
+     gSnkChoicePrompt.additionalCostChoosesGeneric p0 snkChoiceProp &&
+     snkAnnounceSacRejected &&
+     (gSnkBase.mandatorySacrificeError? p0 snkMandId sneakMandSacDef (excludeExtra? := some snkAtkId)).isSome) &&
+  mustHold "4.replay" (replayOk #[gPreSpellKicker, gSnkChoicePrompt])
 
 end Part18G4
 

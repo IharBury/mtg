@@ -78,27 +78,14 @@ private def tokDef : CardDef := { bear with name := "P41i1 GyToken", isToken := 
   mustHold "1a.legendAttSnapshot" auraMoveInvalidatedOk &&
   mustHold "1.replay" (replayOk #[gAuraMoveAfter])
 
+private def fragileLordDef : CardDef := creature "P41i1 FragileLord" ManaCost.empty #[.wizard] 1 0
+
 #guard
-  let fragileLordDef : CardDef := creature "P41i1 FragileLord" ManaCost.empty #[.wizard] 1 0
   let auraBaseDef : CardDef := {
     name := "P41i1 PlainAura"
     types := #[.enchantment]
     subtypes := #[.aura]
   }
-  let nonLegSubAuraDef : CardDef := {
-    name := "P41i1 SpiritAura"
-    types := #[.enchantment]
-    subtypes := #[.aura]
-    staticAbilities := #[.enchantedIsOnlySubtypeCantAttackOrBlock .spirit]
-  }
-  let constructAuraDef : CardDef := {
-    name := "P41i1 ConstructAura"
-    types := #[.enchantment]
-    subtypes := #[.aura]
-    staticAbilities := #[.enchantedIsConstruct55]
-  }
-  -- Helper setup where `b1` & `b2` are legendary only in Pass 1's pre-batch snapshot (`fragileLordDef` dies in Pass 1),
-  -- with a `p0`-owned face-up Aura attached to `b1` and `p2`'s `p2LandDef` sourcing an attachment effect:
   let mkAttSnapGame (attEff : ObjectId → ObjectId → ContinuousEffect) : Game × ObjectId × ObjectId :=
     let g0 :=
       addPermanent
@@ -138,13 +125,36 @@ private def tokDef : CardDef := { bear with name := "P41i1 GyToken", isToken := 
         (.abilities { staticAbilities := #[.enchantedCreatureGetsHasAndTypes 1 1 {} #[.hero]] } .none)
         (.whileSourceOnBattlefield srcId))
   let gAttAbilAfter := mustApply gAttAbil0 p2 .concede
-  let (gAttL70, _al71, _al72) :=
-    mkAttSnapGame (fun attId srcId =>
-      .layered (.objects #[attId]) (.ptModify 2 2) (.whileSourceOnBattlefield srcId))
+  mustHold "1a.legendAttSnapshotLayers1to6"
+    (gAttCopy0.pending == .chooseLegend p0 bear.name #[acp1, acp2] &&
+     gAttCopyAfter.pending == .none &&
+     gAttText0.pending == .chooseLegend p0 bear.name #[atx1, atx2] &&
+     gAttTextAfter.pending == .none &&
+     gAttTypes0.pending == .chooseLegend p0 bear.name #[aty1, aty2] &&
+     gAttTypesAfter.pending == .none &&
+     gAttAbil0.pending == .chooseLegend p0 bear.name #[aab1, aab2] &&
+     gAttAbilAfter.pending == .none) &&
+  mustHold "1.replay" (replayOk #[gAttCopyAfter, gAttTextAfter, gAttTypesAfter, gAttAbilAfter])
+
+#guard
+  let auraBaseDef : CardDef := {
+    name := "P41i1 PlainAura"
+    types := #[.enchantment]
+    subtypes := #[.aura]
+  }
+  let nonLegSubAuraDef : CardDef := {
+    name := "P41i1 SpiritAura"
+    types := #[.enchantment]
+    subtypes := #[.aura]
+    staticAbilities := #[.enchantedIsOnlySubtypeCantAttackOrBlock .spirit]
+  }
+  let constructAuraDef : CardDef := {
+    name := "P41i1 ConstructAura"
+    types := #[.enchantment]
+    subtypes := #[.aura]
+    staticAbilities := #[.enchantedIsConstruct55]
+  }
   let gAttL7WithCol :=
-    let src := (gAttL70.permanentsOf p2)[0]!
-    let att := (gAttL70.permanentsOf p0).find? (·.name == auraBaseDef.name) |>.get!
-    -- Add `.colors` before `checkSBA` on a fresh fixture so it is in `openBatchEffects`:
     let g0 :=
       addPermanent
         (addPermanent
@@ -158,7 +168,6 @@ private def tokDef : CardDef := { bear with name := "P41i1 GyToken", isToken := 
     let lord := (g0.permanentsOf p0).find? (·.name == fragileLordDef.name) |>.get!
     let att0 := (g0.permanentsOf p0).find? (·.name == auraBaseDef.name) |>.get!
     let src0 := (g0.permanentsOf p2)[0]!
-    let _ := (src, att)
     ((((g0.record (GameEvent.attached g0.turnNumber (g0.snapshot att0) b1.id (cause := testCause))).createEffect
       (.layered (.objects #[att0.id]) (.ptModify 2 2) (.whileSourceOnBattlefield src0.id))
       (cause := some testCause)).createEffect
@@ -168,7 +177,6 @@ private def tokDef : CardDef := { bear with name := "P41i1 GyToken", isToken := 
       (cause := some testCause)).checkSBA
   let l7Ids := match gAttL7WithCol.pending with | .chooseLegend _ _ ids => ids | _ => #[]
   let gAttL7After := mustApply gAttL7WithCol p2 .concede
-  -- Non-legendary subtype Aura & Construct Aura owned by departing `p2` preserve `preBatchLegendSnapshotValid`:
   let mkP2AuraSnap (aDef : CardDef) : Game × Array ObjectId :=
     let g0 :=
       addPermanent
@@ -189,29 +197,14 @@ private def tokDef : CardDef := { bear with name := "P41i1 GyToken", isToken := 
   let gSubAuraAfter := mustApply gSubAura0 p2 .concede
   let (gConAura0, conIds) := mkP2AuraSnap constructAuraDef
   let gConAuraAfter := mustApply gConAura0 p2 .concede
-  let attEffectsAndAllowlistOk :=
-    gAttCopy0.pending == .chooseLegend p0 bear.name #[acp1, acp2] &&
-    gAttCopyAfter.pending == .none &&
-    gAttText0.pending == .chooseLegend p0 bear.name #[atx1, atx2] &&
-    gAttTextAfter.pending == .none &&
-    gAttTypes0.pending == .chooseLegend p0 bear.name #[aty1, aty2] &&
-    gAttTypesAfter.pending == .none &&
-    gAttAbil0.pending == .chooseLegend p0 bear.name #[aab1, aab2] &&
-    gAttAbilAfter.pending == .none &&
-    l7Ids.size == 2 &&
-    gAttL7After.pending == .chooseLegend p0 bear.name l7Ids &&
-    gSubAura0.pending == .chooseLegend p0 bear.name subIds &&
-    gSubAuraAfter.pending == .chooseLegend p0 bear.name subIds &&
-    gConAura0.pending == .chooseLegend p0 bear.name conIds &&
-    gConAuraAfter.pending == .chooseLegend p0 bear.name conIds
-  mustHold "1a.legendAttSnapshot" attEffectsAndAllowlistOk &&
-  mustHold "1.replay" (replayOk #[gAttCopyAfter]) &&
-  mustHold "1.replay" (replayOk #[gAttTextAfter]) &&
-  mustHold "1.replay" (replayOk #[gAttTypesAfter]) &&
-  mustHold "1.replay" (replayOk #[gAttAbilAfter]) &&
-  mustHold "1.replay" (replayOk #[gAttL7After]) &&
-  mustHold "1.replay" (replayOk #[gSubAuraAfter]) &&
-  mustHold "1.replay" (replayOk #[gConAuraAfter])
+  mustHold "1a.legendAttSnapshotAllowlist"
+    (l7Ids.size == 2 &&
+     gAttL7After.pending == .chooseLegend p0 bear.name l7Ids &&
+     gSubAura0.pending == .chooseLegend p0 bear.name subIds &&
+     gSubAuraAfter.pending == .chooseLegend p0 bear.name subIds &&
+     gConAura0.pending == .chooseLegend p0 bear.name conIds &&
+     gConAuraAfter.pending == .chooseLegend p0 bear.name conIds) &&
+  mustHold "1.replay" (replayOk #[gAttL7After, gSubAuraAfter, gConAuraAfter])
 
 #guard
   let zeroToughDef : CardDef := creature "P41i1 ZeroTough" ManaCost.empty #[.human] 1 0
@@ -331,14 +324,16 @@ private def tokDef : CardDef := { bear with name := "P41i1 GyToken", isToken := 
   mustHold "1.replay" (replayOk #[g2pFlushedOver]) &&
   mustHold "1.replay" (replayOk #[gTwoGrpMid])
 
+private def gManaSeqBase := (addPermanent g4 p2LandDef p0 p0).change (.priority p2)
+
+private def seqLand := (gManaSeqBase.permanentsOf p0)[0]!
+
+private def manaPostSac : WorkStep :=
+  .finishActivateManaAbilityPostSac p0 seqLand.id seqLand.printed.name
+    (gManaSeqBase.snapshot seqLand) #[.colorless] false (some 0) .none 0 false .none
+
 #guard
-  -- 1c. Enclosing control-owner preservation across LIFO `Game.tasks` and `WorkStep.restorePending`:
-  let gManaSeqBase := (addPermanent g4 p2LandDef p0 p0).change (.priority p2)
-  let seqLand := (gManaSeqBase.permanentsOf p0)[0]!
-  let manaPostSac : WorkStep :=
-    .finishActivateManaAbilityPostSac p0 seqLand.id seqLand.printed.name
-      (gManaSeqBase.snapshot seqLand) #[.colorless] false (some 0) .none 0 false .none
-  -- (i) `manaPostSac` with enclosing `.driver (.receivePriority p2)` and outer `.gainLife` tasks does NOT grant priority to `p0`!
+  -- 1c(i)-(iii). Enclosing control-owner preservation across LIFO `Game.tasks` and `WorkStep.restorePending`:
   let gSeqWithPending0 :=
     gManaSeqBase.changes #[
       .pushContinuationFrame {},
@@ -347,7 +342,6 @@ private def tokDef : CardDef := { bear with name := "P41i1 GyToken", isToken := 
       .pushTask (.work (.gainLife p0 4 (some testCause))),
       .pushTask (.work manaPostSac) ]
   let gSeqWithPendingDone := gSeqWithPending0.runUntilIdleOrPrompt 0
-  -- (ii) `.restorePending .none` before `manaPostSac` and `.gainLife p0 5`:
   let gRpNoPrompt0 :=
     gManaSeqBase.changes #[
       .pushContinuationFrame {},
@@ -356,7 +350,6 @@ private def tokDef : CardDef := { bear with name := "P41i1 GyToken", isToken := 
       .pushTask (.work manaPostSac),
       .pushTask (.work (.restorePending .none)) ]
   let gRpNoPromptDone := gRpNoPrompt0.runUntilIdleOrPrompt 0
-  -- (iii) `.restorePending .none` (`shouldSplitBatch` below `.closeBatch`) before `manaPostSac` and `.gainLife p0 6`:
   let splitBid : BatchId := ⟨gManaSeqBase.nextBatchId⟩
   let gRpSplit0 :=
     gManaSeqBase.changes #[
@@ -370,7 +363,20 @@ private def tokDef : CardDef := { bear with name := "P41i1 GyToken", isToken := 
       .pushTask (.work (.closeBatch splitBid gManaSeqBase.events.size)),
       .pushTask (.work (.restorePending .none)) ]
   let gRpSplitDone := gRpSplit0.runUntilIdleOrPrompt 0
-  -- (iv) `.restorePending` proposal reversal unwinding `.proposalScope` to enclosing `manaPostSac`, `.gainLife p0 7`, and `.receivePriority p2`:
+  let baseP0Life := (gManaSeqBase.player p0).life
+  mustHold "1c.hasFollowingSeqBasic"
+    (gSeqWithPendingDone.priority == p2 &&
+     (gSeqWithPendingDone.player p0).life == baseP0Life + 4 &&
+     (gSeqWithPendingDone.player p1).life == (gManaSeqBase.player p1).life + 2 &&
+     gRpNoPromptDone.priority == p2 &&
+     (gRpNoPromptDone.player p0).life == baseP0Life + 5 &&
+     gRpSplitDone.priority == p2 &&
+     gRpSplitDone.currentBatch.isNone &&
+     (gRpSplitDone.player p0).life == baseP0Life + 6) &&
+  mustHold "1.replay" (replayOk #[gSeqWithPendingDone, gRpNoPromptDone, gRpSplitDone])
+
+#guard
+  -- 1c(iv)-(v). `.restorePending` proposal reversal unwinding `.proposalScope` & `.resolveRandom` checkpoint:
   let (gRpTail0, rpAb) := gManaSeqBase.putStackAbility seqLand p0 (abilityEffect := some (Effect.gainLife 1))
   let rpProp : ProposedSpell := {
     caster := p0, cost := ManaCost.ofGeneric 1, spellId := rpAb.id, original := rpAb
@@ -386,7 +392,6 @@ private def tokDef : CardDef := { bear with name := "P41i1 GyToken", isToken := 
       .proposedSpell (some rpProp),
       .pushTask (.work (.restorePending (.activateManaAbilities p1) none #[p1])) ]
   let gRpTailDone := gRpTailReady.runUntilIdleOrPrompt 0
-  -- (v) `.restorePending` reversing to `.resolveRandom` checkpoint preserves outer `.gainLife p0 8` without premature execution:
   let gRpRnd0 :=
     gManaSeqBase.changes #[
       .pushContinuationFrame { afterRandom := .gainLife p0 1 },
@@ -402,27 +407,14 @@ private def tokDef : CardDef := { bear with name := "P41i1 GyToken", isToken := 
     (gRpRnd1.changes #[.pending .none, .proposedSpell (some rndProp)]).stepWorkStep
       (.restorePending (.activateManaAbilities p1) none #[p1])
   let baseP0Life := (gManaSeqBase.player p0).life
-  let item1cOk :=
-    gSeqWithPendingDone.priority == p2 &&
-    (gSeqWithPendingDone.player p0).life == baseP0Life + 4 &&
-    (gSeqWithPendingDone.player p1).life == (gManaSeqBase.player p1).life + 2 &&
-    gRpNoPromptDone.priority == p2 &&
-    (gRpNoPromptDone.player p0).life == baseP0Life + 5 &&
-    gRpSplitDone.priority == p2 &&
-    gRpSplitDone.currentBatch.isNone &&
-    (gRpSplitDone.player p0).life == baseP0Life + 6 &&
-    gRpTailDone.priority == p2 &&
-    gRpTailDone.proposedSpell.isNone &&
-    (gRpTailDone.player p0).life == baseP0Life + 7 &&
-    gRpRndDone.pending == .resolveRandom (.shuffleLibrary p0) &&
-    gRpRndDone.tasks.back? == some (.work (.gainLife p0 8 (some testCause))) &&
-    (gRpRndDone.player p0).life == baseP0Life
-  mustHold "1c.hasFollowingSeq" item1cOk &&
-  mustHold "1.replay" (replayOk #[gSeqWithPendingDone]) &&
-  mustHold "1.replay" (replayOk #[gRpNoPromptDone]) &&
-  mustHold "1.replay" (replayOk #[gRpSplitDone]) &&
-  mustHold "1.replay" (replayOk #[gRpTailDone]) &&
-  mustHold "1.replay" (replayOk #[gRpRndDone])
+  mustHold "1c.hasFollowingSeqProposalRewind"
+    (gRpTailDone.priority == p2 &&
+     gRpTailDone.proposedSpell.isNone &&
+     (gRpTailDone.player p0).life == baseP0Life + 7 &&
+     gRpRndDone.pending == .resolveRandom (.shuffleLibrary p0) &&
+     gRpRndDone.tasks.back? == some (.work (.gainLife p0 8 (some testCause))) &&
+     (gRpRndDone.player p0).life == baseP0Life) &&
+  mustHold "1.replay" (replayOk #[gRpTailDone, gRpRndDone])
 
 end Part9G1
 
@@ -448,13 +440,7 @@ private def p2Name := (g4.player p2).name
 
 #guard
   let stealerDef : CardDef := { name := "P41i2 Stealer", types := #[.artifact] }
-  let leyADef : CardDef := { name := "P41i2 LeyA", types := #[.enchantment] }
-  let leyBDef : CardDef := { name := "P41i2 LeyB", types := #[.enchantment] }
-  -- 2a. Simultaneous outer-`pre` `playerLeavesGameCore` owned-object + `.control` reconciliation:
-  --     (i) Unchanged survivor controller keeps `.ringBearer` & combat without departed return logs;
-  --     (ii) Empty `activeEids` / `ctrlEids` with `pre`-vs-post-`preExpire` control changes emits `"reverts to ..."`
-  --          and exiles CR 800.4c orphans;
-  --     (iii) `linkedExile` & `bodyExileCont?` CR 800.4c exile queues are deduplicated.
+  -- 2a(i)-(ii). Simultaneous outer-`pre` `playerLeavesGameCore` owned-object + `.control` reconciliation:
   let gSim0 :=
     addPermanent
       (addPermanent (addPermanent g4 bear p0 p0) hero p0 p0)
@@ -481,11 +467,7 @@ private def p2Name := (g4.player p2).name
     (gSimAfter.object! rbBear.id).status.attacking &&
     !simLogs.any (fun s => (s.splitOn s!"returns to {p2Name}'s control").length > 1) &&
     !simLogs.any (fun s => (s.splitOn rbBear.name).length > 1) &&
-    -- `revHero` was controlled ONLY via `.untilSourceLeaves p2Stealer.id` (`activeEids` is empty after `preExpire`!),
-    -- yet `pre`-vs-post-`preExpire` diffing puts `revHero` in `candidates` and logs `"reverts to Chandra's control"`!
     simLogs.any (fun s => s == s!"{revHero.name} reverts to {p0Name}'s control")
-  -- Empty `ctrlEids` (`c == p0 != p2`) where `p2`'s leaving source expires `.untilSourceLeaves` `.control p0`
-  -- on departed `p1`'s permanent `p1Orph` -> exiled under CR 800.4c via `pre`-vs-post-`preExpire` `candidates`:
   let gEmptyCtrl0 :=
     addPermanent (addPermanent g4 bear p0 p1) stealerDef p2 p2
   let p1Orph := (gEmptyCtrl0.permanentsOf p1)[0]!
@@ -498,7 +480,14 @@ private def p2Name := (g4.player p2).name
   let emptyCtrlOrphExiledOk :=
     (gEmptyCtrl1.permanentsOf p0).any (·.id == p1Orph.id) &&
     (gEmptyCtrlAfterP2.followMovedToZone? p1Orph.id (· == .exile)).isSome
-  -- Deduplicated `linkedExile` & `bodyExileCont?` CR 800.4c exile queues when replacement choice is open:
+  mustHold "2a.simLeaveSurvivorAndOrphan" (simSurvivorOk && emptyCtrlOrphExiledOk) &&
+  mustHold "2.replay" (replayOk #[gSimAfter, gEmptyCtrlAfterP2])
+
+#guard
+  let stealerDef : CardDef := { name := "P41i2 Stealer", types := #[.artifact] }
+  let leyADef : CardDef := { name := "P41i2 LeyA", types := #[.enchantment] }
+  let leyBDef : CardDef := { name := "P41i2 LeyB", types := #[.enchantment] }
+  -- 2a(iii). Deduplicated `linkedExile` & `bodyExileCont?` CR 800.4c exile queues when replacement choice is open:
   let gDedup0 :=
     addPermanent
       (addPermanent
@@ -523,29 +512,22 @@ private def p2Name := (g4.player p2).name
       (.replacement {
         id := dRidB, source := some dLeyB, controller := some p0, affectedPlayer := p0,
         kind := .entersWithExtraCounters none .plusOnePlusOne 2 }) (cause := some testCause))
-  -- Open a `.chooseReplacement` pause on `p0`, then have `p2` concede while paused:
   let (gDedupOpen, _) := gDedup1.createOneToken p0 hero (cause := some testCause)
   let preDedupLogIdx := gDedupOpen.log.size
   let gDedupAfterP2 := mustApply gDedupOpen p2 .concede
-  -- Resolve token's replacement choice AND `cagedBear`'s `linkedExile` return replacement choice:
   let gDedupRes1 := mustApply gDedupAfterP2 p0 (.chooseReplacement dRidA)
   let gDedupRes2 := mustApply gDedupRes1 p0 (.chooseReplacement dRidA)
   let dedupLogs := gDedupRes2.log.extract preDedupLogIdx gDedupRes2.log.size
   let bearReturnLogs := dedupLogs.filter (· == s!"{bear.name} returns to the battlefield")
   let orphExileLogs := dedupLogs.filter (fun s => (s.splitOn bodyOrph.name).length > 1 && (s.splitOn "is exiled").length > 1)
-  let dedupQueuesOk :=
-    gDedupRes2.pending == .none &&
-    gDedupRes2.queuedLinkedExile.isEmpty &&
-    ((gDedupRes2.permanentsOf p0).filter (·.name == bear.name)).size == 1 &&
-    (gDedupRes2.followMovedToZone? bodyOrph.id (· == .exile)).isSome &&
-    bearReturnLogs.size == 1 &&
-    orphExileLogs.size == 1
-  let item2aOk := simSurvivorOk && emptyCtrlOrphExiledOk && dedupQueuesOk
-  mustHold "2a.simLeaveAndDedup" item2aOk &&
-  mustHold "2.replay" (replayOk #[gSimAfter]) &&
-  mustHold "2.replay" (replayOk #[gEmptyCtrlAfterP2]) &&
-  mustHold "2.replay" (replayOk #[gDedupAfterP2]) &&
-  mustHold "2.replay" (replayOk #[gDedupRes2])
+  mustHold "2a.dedupQueues"
+    (gDedupRes2.pending == .none &&
+     gDedupRes2.queuedLinkedExile.isEmpty &&
+     ((gDedupRes2.permanentsOf p0).filter (·.name == bear.name)).size == 1 &&
+     (gDedupRes2.followMovedToZone? bodyOrph.id (· == .exile)).isSome &&
+     bearReturnLogs.size == 1 &&
+     orphExileLogs.size == 1) &&
+  mustHold "2.replay" (replayOk #[gDedupAfterP2, gDedupRes2])
 
 #guard
   let embDef : CardDef := { name := "P41i2 FraEmblem", types := #[] }
@@ -614,7 +596,6 @@ private def noTrampleScope : ObjectScope := .creaturesWithout #[Keyword.trample]
   let phHero := (gDur0.permanentsOf p0).find? (·.name == hero.name) |>.get!
   let srcA := (gDur0.permanentsOf p0).find? (·.name == srcDefA.name) |>.get!
   let srcB := (gDur0.permanentsOf p0).find? (·.name == srcDefB.name) |>.get!
-  -- Phase `srcA` out FIRST (`srcA` is phased out when `phBear` & `phHero` phase out at `pIdx`; `srcB` has 0 `.charge` counters at `pIdx`):
   let gSrcAOut := gDur0.phaseOut srcA (cause := some testCause)
   let gDurCreated :=
     (((gSrcAOut.createEffect
@@ -627,7 +608,6 @@ private def noTrampleScope : ObjectScope := .creaturesWithout #[Keyword.trample]
   let gBothPhOut :=
     (gDurCreated.phaseOut (gDurCreated.object! phBear.id) (cause := some testCause)).phaseOut
       (gDurCreated.object! phHero.id) (cause := some testCause)
-  -- Activate `srcA` (phase in) and `srcB` (add `.charge` counter) + create a one-shot non-explicit effect while `phBear` is phased out:
   let gActivatedWhileOut :=
     (((gBothPhOut.phaseIn (gBothPhOut.object! srcA.id) (cause := some testCause)).recordPutCounters
       srcB.id .charge 1 (some p0) (cause := some testCause)).createEffect
@@ -635,17 +615,18 @@ private def noTrampleScope : ObjectScope := .creaturesWithout #[Keyword.trample]
   let excludedWhilePhasedOut :=
     gActivatedWhileOut.controllerOf (gActivatedWhileOut.object! phBear.id) == some p0 &&
     gActivatedWhileOut.name (gActivatedWhileOut.object! phBear.id) == bear.name &&
-    -- `.untilSourceLeaves` (`isTimedResolvingDuration == true`) keeps its short-circuit:
     gActivatedWhileOut.controllerOf (gActivatedWhileOut.object! phHero.id) == some p1
   let gBearPhIn := gActivatedWhileOut.phaseIn (gActivatedWhileOut.object! phBear.id) (cause := some testCause)
   let bearIn := gBearPhIn.object! phBear.id
-  let item3aOk :=
-    excludedWhilePhasedOut &&
-    gBearPhIn.controllerOf bearIn == some p2 &&
-    gBearPhIn.name bearIn == srcDefB.name &&
-    -- `lockOk` still excludes the non-explicit `oneShotEffect` `.ptModify 4 4` created while `phBear` was phased out:
-    gBearPhIn.power bearIn == 3 &&
-    gBearPhIn.toughness bearIn == 3
+  mustHold "3a.phasingDurationActiveAt"
+    (excludedWhilePhasedOut &&
+     gBearPhIn.controllerOf bearIn == some p2 &&
+     gBearPhIn.name bearIn == srcDefB.name &&
+     gBearPhIn.power bearIn == 3 &&
+     gBearPhIn.toughness bearIn == 3) &&
+  mustHold "3.replay" (replayOk #[gActivatedWhileOut, gBearPhIn])
+
+#guard
   -- 3b. Phasing-aware `Core.hasSummoningSickness` across initial (`o0At.status.phasedOut`) & forward (`oAt.status.phasedOut`) checks:
   let gSick0 := addPermanent (addPermanent g4 bear p1 p1) srcDefA p0 p0
   let stBear := (gSick0.permanentsOf p1)[0]!
@@ -655,12 +636,9 @@ private def noTrampleScope : ObjectScope := .creaturesWithout #[Keyword.trample]
       (gSick0.createEffect (.layered (.objects #[stBear.id]) (.control p0) (.whileSourceOnBattlefield stSrc.id))
         (cause := some testCause)) p0
   let readyBeforePhaseToggle := !gSick1.hasSummoningSickness (gSick1.object! stBear.id)
-  -- Phasing `stSrc` out and back in mid-turn briefly returns `stBear` to `p1` and re-steals it -> summoning sick!
   let gSrcPhOut := gSick1.phaseOut (gSick1.object! stSrc.id) (cause := some testCause)
   let gSrcPhBackIn := gSrcPhOut.phaseIn (gSrcPhOut.object! stSrc.id) (cause := some testCause)
   let sickAfterSrcToggle := gSrcPhBackIn.hasSummoningSickness (gSrcPhBackIn.object! stBear.id)
-  -- Forward check: `p0Bear` phases out mid-turn, `.control p1` is created & expires while `p0Bear` is phased out
-  -- (never affecting phased-out `p0Bear`!), then `p0Bear` phases in -> NOT summoning sick!
   let gFwdPh0 := readyControlledForTurn (addPermanent g4 bear p0 p0) p0
   let fwdBear := (gFwdPh0.permanentsOf p0)[0]!
   let gFwdOut := gFwdPh0.phaseOut fwdBear (cause := some testCause)
@@ -670,22 +648,15 @@ private def noTrampleScope : ObjectScope := .creaturesWithout #[Keyword.trample]
   let gFwdCtrlExpired := gFwdCtrlCreated.expireEffectById fwdCtrlEid (cause := some testCause)
   let gFwdBackIn := gFwdCtrlExpired.phaseIn (gFwdCtrlExpired.object! fwdBear.id) (cause := some testCause)
   let notSickAcrossPhasedOutCtrl := !gFwdBackIn.hasSummoningSickness (gFwdBackIn.object! fwdBear.id)
-  -- Initial check (`effStartIdx? == none` via `quiet`): stolen creature already phased out at start of log
-  -- (`o0At.status.phasedOut == true`, `g0At.initialControllerOf o0At == some p1 != some p0`) phases in under `p0` -> NOT summoning sick!
   let gInitPhQuiet := quiet (gSick1.phaseOut (gSick1.object! stBear.id) (cause := some testCause))
   let gInitPhIn := gInitPhQuiet.phaseIn (gInitPhQuiet.object! stBear.id) (cause := some testCause)
   let initPhasedSkipOk := !gInitPhIn.hasSummoningSickness (gInitPhIn.object! stBear.id)
-  let item3bOk :=
-    readyBeforePhaseToggle &&
-    sickAfterSrcToggle &&
-    notSickAcrossPhasedOutCtrl &&
-    initPhasedSkipOk
-  mustHold "3a.phasingDurationActiveAt" item3aOk &&
-  mustHold "3.replay" (replayOk #[gActivatedWhileOut]) &&
-  mustHold "3.replay" (replayOk #[gBearPhIn]) &&
-  mustHold "3b.phasingSummoningSick" item3bOk &&
-  mustHold "3.replay" (replayOk #[gSrcPhBackIn]) &&
-  mustHold "3.replay" (replayOk #[gFwdBackIn])
+  mustHold "3b.phasingSummoningSick"
+    (readyBeforePhaseToggle &&
+     sickAfterSrcToggle &&
+     notSickAcrossPhasedOutCtrl &&
+     initPhasedSkipOk) &&
+  mustHold "3.replay" (replayOk #[gSrcPhBackIn, gFwdBackIn])
 
 #guard
   -- 3c. `inProgressExtraSeats` queued-extra-turn phase-in in `Phasing.departedNextTurnWouldHaveBegunSince`

@@ -1,4 +1,5 @@
 import Mtg.Engine.Game.TriggerMatch.Patterns
+import Mtg.Engine.Game.Layers.CombatQueries
 
 /-!
 # Two-Pass Trigger Matching & Deduplication (`Game.TriggerMatch.Match`)

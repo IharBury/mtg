@@ -1,4 +1,5 @@
 import Mtg.Engine.Game.EvalExpr
+import Mtg.Engine.Game.Layers.CombatQueries
 import Mtg.Engine.Game.TriggerMatch.Tasks
 
 /-!

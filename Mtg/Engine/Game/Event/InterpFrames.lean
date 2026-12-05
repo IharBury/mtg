@@ -88,6 +88,15 @@ inductive MoveBatchKind where
   | discard (pairs : Array (PlayerId × ObjectId)) (logEach : Bool)
 deriving Inhabited, BEq
 
+/-- Stage of `Interpreter.DamageLife.endCombatPhaseContinue` across
+`Pending.chooseReplacement` / `sbaPaused` / `.sbaFixpoint` pauses (CR 725.2b–d). -/
+inductive EndCombatPhaseStage where
+  | exileStack
+  | afterSba
+  | afterCombatExpiry
+  | afterPhaseBegin (nextStep : Step)
+deriving DecidableEq, Inhabited, BEq
+
 /-- Deferred post-step continuation (`Continuations.runPostStep`) resumed after a CR 616.1
 `Pending.chooseReplacement` pause finishes. -/
 inductive PostStep where
@@ -118,7 +127,7 @@ inductive PostStep where
   | resumeProposalCostAfterLeave (p : PlayerId) (savedP : Pending)
   | runAfterRandom (after : AfterRandom)
   | finishEndCombatPhase (remainingStackIds : Array ObjectId) (actor : PlayerId)
-      (cause : EventCause) (sbaDone : Bool)
+      (cause : EventCause) (stage : EndCombatPhaseStage)
   | grantAdventureExilePermission (controller : PlayerId) (cardId : ObjectId)
       (cause : Option EventCause)
   | finishExileUntilSourceLeaves (sourceId : Option ObjectId) (fromId : ObjectId)
@@ -165,6 +174,7 @@ inductive PostStep where
       (rest : Array ObjectId) (cause : EventCause)
   | fightCreatures (srcId destId : ObjectId) (cause : Option EventCause := none)
   | turnPermanentsFaceUp (actor : PlayerId) (remainingIds : Array ObjectId) (cause : EventCause)
+  | transformPermanents (actor : PlayerId) (remainingIds : Array ObjectId) (cause : EventCause)
 deriving Inhabited, BEq
 
 /-- Stage of `StateBasedActions.finishSbaSweep` across `Pending.chooseReplacement` pauses. -/

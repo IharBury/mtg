@@ -1,4 +1,4 @@
-import Mtg.Engine.Game.CastSpell
+import Mtg.Engine.Game.Trampoline
 
 /-!
 # Activating abilities (CR 602)

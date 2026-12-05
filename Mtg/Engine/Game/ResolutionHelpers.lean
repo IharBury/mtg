@@ -1,3 +1,4 @@
+import Mtg.Engine.Game.Choices
 import Mtg.Engine.Game.LibrarySearch
 
 /-!
@@ -709,6 +710,27 @@ def transformPermanent (g : Game) (controller : PlayerId) (sourceId : Option Obj
                 (cause := fallback))
             let g := g.logMsg s!"{oldName} transforms into {face.name}"
             reconcileControlAfterTransition pre g (cause := some fallback)
+
+/-- Transform each permanent in `ids` in order, pausing and chaining
+`.finishPostStep (.transformPermanents ...)` whenever `g.sbaPaused` or
+`Pending.chooseReplacement` is open before or after transforming a permanent
+(CR 701.27 / 712). -/
+def transformPermanents (g : Game) (actor : PlayerId) (ids : Array ObjectId)
+    (cause : EventCause) : Game := Id.run do
+  let mut g := g
+  for i in [0:ids.size] do
+    if g.over then return g
+    if g.sbaPaused then
+      let rem := ids.extract i ids.size
+      return g.chainWork (.finishPostStep (.transformPermanents actor rem cause))
+    let prevPending := g.pending
+    g := g.transformPermanent actor (some ids[i]!) (cause := some cause)
+    if g.sbaPaused || (g.pending != prevPending && g.pending != .none) then
+      let rem := ids.extract (i + 1) ids.size
+      if !rem.isEmpty then
+        g := g.chainWork (.finishPostStep (.transformPermanents actor rem cause))
+      return g
+  return g
 
 /-- Cards `p` owns outside the game. -/
 def outsideCards (g : Game) (p : PlayerId) : Array GameObject :=

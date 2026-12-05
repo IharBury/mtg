@@ -1,4 +1,5 @@
 import Mtg.Engine.Game.Layers.Layer13
+import Mtg.Engine.Game.Event.CastQueries
 
 /-!
 # Layer-1–5 Static AST, LKI & Copy-Modification Helpers (`Game.Layers.LkiHelpers`)
@@ -7,7 +8,7 @@ Recursion-safe Layer-1–5 keyword/P/T AST predicates (`predMentionsKeyword`,
 `objFilterReadsPT`), departed linked-exile/attachment queries, LKI `EventObject`
 materialization (`lkiEventObjectAsGameObject`), shared face CDA evaluation
 (`FaceCdaBase`, `faceCdaBase`), and `applyGrantedAbility` / `applyCopyModification`,
-compiling in parallel with `Layers.Layer4`.
+compiling in three-way parallel with `Layers.Layer4` and `Layers.EffectQueries`.
 -/
 
 namespace Mtg.Engine

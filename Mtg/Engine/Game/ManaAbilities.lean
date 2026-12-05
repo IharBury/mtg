@@ -1,6 +1,7 @@
 import Mtg.Engine.Game.ActivationCosts
 import Mtg.Engine.Game.ManaAbilities.Defs
 import Mtg.Engine.Game.Damage
+import Mtg.Engine.Game.ProposalReversal
 
 /-!
 # Mana Ability Execution & Payment (`Game.ManaAbilities`)

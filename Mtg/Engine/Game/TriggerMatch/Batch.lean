@@ -1,4 +1,5 @@
 import Mtg.Engine.Game.TriggerMatch.Match
+import Mtg.Engine.Game.Layers.Snapshot
 
 /-!
 # Atomic Batch Lifecycle & Combat/Mana Recording (`Game.TriggerMatch.Batch`)

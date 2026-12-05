@@ -249,14 +249,35 @@ private def gAfterFs := mustApply (mustApply gCbt0 me .pass) opp .pass
       match e.change with
       | .rules (.player (.revealed p ids)) => p == me && ids == #[cid]
       | _ => false)
+  baseRestored gHandRev &&
+  !hasRevealOf gHandRev handCardId &&
+  Game.replayEvents gHandRev.events == gHandRev &&
+  baseRestored gMillRev &&
+  (gMillRev.object! (gMillRev.followMoved topLibId)).zone == .graveyard me &&
+  (gMillRev.player me).graveyard.size == (gPropBase0.player me).graveyard.size + 1 &&
+  Game.replayEvents gMillRev.events == gMillRev &&
+  baseRestored gShuffleRev &&
+  (gShuffleRev.player me).library == shuffledOrder &&
+  Game.replayEvents gShuffleRev.events == gShuffleRev &&
+  baseRestored gLibRevealRev &&
+  hasRevealOf gLibRevealRev libCardId &&
+  Game.replayEvents gLibRevealRev.events == gLibRevealRev
+
+#guard
+  -- Chronological zone-at-reveal checks (CR 734.1):
+  let handCardId := (gProposed.player me).hand[0]!
+  let topLibId := (gProposed.player me).library.back!
+  let hasRevealOf (g : Game) (cid : ObjectId) : Bool :=
+    (g.events.extract preEvCount g.events.size).any (fun e =>
+      match e.change with
+      | .rules (.player (.revealed p ids)) => p == me && ids == #[cid]
+      | _ => false)
   let hasAnyRevealAfter (startIdx : Nat) (g : Game) : Bool :=
     (g.events.extract startIdx g.events.size).any (fun e =>
       match e.change with
       | .rules (.player (.revealed ..)) => true
       | _ => false)
-  -- Chronological zone-at-reveal checks (CR 734.1):
-  -- (i) Graveyard reveal of a card that is only *later* put into a library (even
-  --     reusing the same `ObjectId` so `g.objects` ends with it in `.library`) is undone.
+  -- (i) Graveyard reveal of a card that is only *later* put into a library is undone.
   let gPropGy0 := insertObject gPropBase0 bear me (.graveyard me)
   let gyCardId := (gPropGy0.player me).graveyard.back!
   let preGyEv := gPropGy0.events.size
@@ -269,16 +290,14 @@ private def gAfterFs := mustApply (mustApply gCbt0 me .pass) opp .pass
     let g := g.record (GameEvent.moved g.turnNumber gySnap (.graveyard me) (.library me)
       (after := some libAfterSnap) (libraryPosition := some .top) (cause := .gameRule .spellCast))
     g.reverseProposedSpell
-  -- (ii) Card that started in `.library`, moved to `.hand` earlier in the slice,
-  --      and was then revealed is NOT kept as a library reveal.
+  -- (ii) Card that started in `.library`, moved to `.hand` earlier, then revealed is NOT kept.
   let gDrawnThenRev :=
     let g := gProposed.draw me 1
     let drawnHandId := (g.player me).hand.back!
     let g := g.record (GameEvent.revealed g.turnNumber me #[topLibId, drawnHandId]
       (cause := some (.gameRule .spellCast)))
     g.reverseProposedSpell
-  -- (iii) Top-of-library spell (`.library -> .stack`) revealed after moving to `.stack`
-  --       is NOT kept as a library reveal.
+  -- (iii) Top-of-library spell revealed after moving to `.stack` is NOT kept.
   let preTopEv := gTop0.events.size
   let topStackId := gTopProp.stack.back!.objectId
   let gTopStackRev :=
@@ -291,33 +310,16 @@ private def gAfterFs := mustApply (mustApply gCbt0 me .pass) opp .pass
   let gPutLibThenRev :=
     (gPutLibMid.record (GameEvent.revealed gPutLibMid.turnNumber me #[putLibId]
       (cause := some (.gameRule .spellCast)))).reverseProposedSpell
-  let chronoRevealOk :=
-    !hasAnyRevealAfter preGyEv gGyThenLibRev &&
-    (gGyThenLibRev.player me).library.contains gyCardId &&
-    Game.replayEvents gGyThenLibRev.events == gGyThenLibRev &&
-    !hasAnyRevealAfter preEvCount gDrawnThenRev &&
-    Game.replayEvents gDrawnThenRev.events == gDrawnThenRev &&
-    !hasAnyRevealAfter preTopEv gTopStackRev &&
-    (gTopStackRev.player me).library.back? == some topCardId &&
-    Game.replayEvents gTopStackRev.events == gTopStackRev &&
-    hasRevealOf gPutLibThenRev putLibId &&
-    Game.replayEvents gPutLibThenRev.events == gPutLibThenRev
-  let libGuardOk :=
-    baseRestored gHandRev &&
-    !hasRevealOf gHandRev handCardId &&
-    Game.replayEvents gHandRev.events == gHandRev &&
-    baseRestored gMillRev &&
-    (gMillRev.object! (gMillRev.followMoved topLibId)).zone == .graveyard me &&
-    (gMillRev.player me).graveyard.size == (gPropBase0.player me).graveyard.size + 1 &&
-    Game.replayEvents gMillRev.events == gMillRev &&
-    baseRestored gShuffleRev &&
-    (gShuffleRev.player me).library == shuffledOrder &&
-    Game.replayEvents gShuffleRev.events == gShuffleRev &&
-    baseRestored gLibRevealRev &&
-    hasRevealOf gLibRevealRev libCardId &&
-    Game.replayEvents gLibRevealRev.events == gLibRevealRev &&
-    chronoRevealOk
-  libGuardOk
+  !hasAnyRevealAfter preGyEv gGyThenLibRev &&
+  (gGyThenLibRev.player me).library.contains gyCardId &&
+  Game.replayEvents gGyThenLibRev.events == gGyThenLibRev &&
+  !hasAnyRevealAfter preEvCount gDrawnThenRev &&
+  Game.replayEvents gDrawnThenRev.events == gDrawnThenRev &&
+  !hasAnyRevealAfter preTopEv gTopStackRev &&
+  (gTopStackRev.player me).library.back? == some topCardId &&
+  Game.replayEvents gTopStackRev.events == gTopStackRev &&
+  hasRevealOf gPutLibThenRev putLibId &&
+  Game.replayEvents gPutLibThenRev.events == gPutLibThenRev
 
 #guard
   -- Failed may-cast (split second on stack) clears caller `proposalCheckpoint`,
@@ -508,81 +510,94 @@ private def gAfterFs := mustApply (mustApply gCbt0 me .pass) opp .pass
     Game.replayEvents gAfterReg.events == gAfterReg
   afterRegOk
 
+namespace Part2aPoa
+
+private def poaDef : CardDef := {
+  name := "Phase12 Path of Ancestry"
+  types := #[.land]
+  staticAbilities := #[.entersTapped]
+  activatedAbilities := #[ActivatedAbility.manaAbility (.colorAmong (.commanderColorIdentity .you) false)]
+  triggeredAbilities := #[TriggeredAbility.onManaSpentCastCommanderTypeScry]
+}
+
+private def elfCmdrDef : CardDef := {
+  name := "Phase12 Elf Commander"
+  manaCost := ⟨#[.colored .green]⟩
+  types := #[.creature]
+  supertypes := #[.legendary]
+  subtypes := #[.elf]
+  power := some (.fixed 2)
+  toughness := some (.fixed 2)
+}
+
+private def oneGreenElf : CardDef := {
+  name := "Phase12 Llanowar Scout"
+  manaCost := ⟨#[.colored .green]⟩
+  types := #[.creature]
+  subtypes := #[.elf]
+  power := some (.fixed 1)
+  toughness := some (.fixed 1)
+}
+
+private def oneGreenGoblin : CardDef := {
+  name := "Phase12 Goblin Scout"
+  manaCost := ⟨#[.colored .green]⟩
+  types := #[.creature]
+  subtypes := #[.goblin]
+  power := some (.fixed 1)
+  toughness := some (.fixed 1)
+}
+
+private def ancestryBase : Game :=
+  match Start.start {
+    seats := #[
+      { name := "Chandra", deck := testRedDeck, commanders := #[elfCmdrDef] },
+      { name := "Nissa", deck := testGreenDeck }
+    ]
+    format := .constructed
+    seed := 1
+    startingPlayer := some 0
+  } with
+  | .ok g => passBoth (keepOpeningHands g 8)
+  | .error e => panic! e
+
+private def mkAncestryGame (spellDef : CardDef) : Game × ObjectId × ObjectId :=
+  let g := addPermanent ancestryBase poaDef me me
+  let poa := (g.battlefield.filter (·.name == "Phase12 Path of Ancestry"))[0]!
+  let g := insertObject g spellDef me (.hand me)
+  let spId := ((g.player me).hand.filter (fun id => (g.object! id).name == spellDef.name))[0]!
+  (g, poa.id, spId)
+
+private def hasScryPendingOrQueued (g : Game) : Bool :=
+  (match g.pending with | .scry p 1 1 => p == me | _ => false) ||
+    g.stack.any (fun e => (g.object! e.objectId).triggeredAbility.any (fun ab =>
+      ab.effect.body == Instruction.scryFixed 1))
+
 #guard
-  -- 5. Path of Ancestry scry via `ManaUnit.source` (tapped during proposal, floated before proposal,
-  --    and LKI when Path of Ancestry left the battlefield before `becomeCast`)
-  let poaDef : CardDef := {
-    name := "Phase12 Path of Ancestry"
-    types := #[.land]
-    staticAbilities := #[.entersTapped]
-    activatedAbilities := #[ActivatedAbility.manaAbility (.colorAmong (.commanderColorIdentity .you) false)]
-    triggeredAbilities := #[TriggeredAbility.onManaSpentCastCommanderTypeScry]
-  }
-  let elfCmdrDef : CardDef := {
-    name := "Phase12 Elf Commander"
-    manaCost := ⟨#[.colored .green]⟩
-    types := #[.creature]
-    supertypes := #[.legendary]
-    subtypes := #[.elf]
-    power := some (.fixed 2)
-    toughness := some (.fixed 2)
-  }
-  let oneGreenElf : CardDef := {
-    name := "Phase12 Llanowar Scout"
-    manaCost := ⟨#[.colored .green]⟩
-    types := #[.creature]
-    subtypes := #[.elf]
-    power := some (.fixed 1)
-    toughness := some (.fixed 1)
-  }
-  let oneGreenGoblin : CardDef := {
-    name := "Phase12 Goblin Scout"
-    manaCost := ⟨#[.colored .green]⟩
-    types := #[.creature]
-    subtypes := #[.goblin]
-    power := some (.fixed 1)
-    toughness := some (.fixed 1)
-  }
-  let ancestryBase : Game :=
-    match Start.start {
-      seats := #[
-        { name := "Chandra", deck := testRedDeck, commanders := #[elfCmdrDef] },
-        { name := "Nissa", deck := testGreenDeck }
-      ]
-      format := .constructed
-      seed := 1
-      startingPlayer := some 0
-    } with
-    | .ok g => passBoth (keepOpeningHands g 8)
-    | .error e => panic! e
-  let mkAncestryGame (spellDef : CardDef) : Game × ObjectId × ObjectId :=
-    let g := addPermanent ancestryBase poaDef me me
-    let poa := (g.battlefield.filter (·.name == "Phase12 Path of Ancestry"))[0]!
-    let g := insertObject g spellDef me (.hand me)
-    let spId := ((g.player me).hand.filter (fun id => (g.object! id).name == spellDef.name))[0]!
-    (g, poa.id, spId)
-  -- (a) Tapped during proposal
+  -- 5(a)-(c). Path of Ancestry tapped during proposal, LKI after destruction, and non-matching subtype.
   let (gPoaDuring0, poaIdA, elfIdA) := mkAncestryGame oneGreenElf
   let gPoaDuring :=
     let g := mustApply gPoaDuring0 me (.cast elfIdA)
     let g := mustApply g me (.tapForMana poaIdA (.colored .green))
     mustApply g me .pay
-  -- (b) Floated before proposal, Path of Ancestry destroyed before `becomeCast` (LKI resolution)
   let (gPoaLki0, poaIdB, elfIdB) := mkAncestryGame oneGreenElf
   let gPoaLki :=
     let g := mustApply gPoaLki0 me (.tapForMana poaIdB (.colored .green))
     let g := g.destroyPermanent (g.object! poaIdB)
     let g := mustApply g me (.cast elfIdB)
     mustApply g me .pay
-  -- (c) Non-matching creature subtype does not scry
   let (gPoaMiss0, poaIdC, gobIdC) := mkAncestryGame oneGreenGoblin
   let gPoaMiss :=
     let g := mustApply gPoaMiss0 me (.tapForMana poaIdC (.colored .green))
     let g := mustApply g me (.cast gobIdC)
     mustApply g me .pay
-  -- (d) Copy-land LKI (CR 707.2 / 608.2h): a Forest copying `poaDef` under an
-  --     exception name (`"Thespian's Stage"`) scries after dying, whereas a
-  --     printed `poaDef` copying a basic Forest does NOT scry after dying.
+  hasScryPendingOrQueued gPoaDuring &&
+  hasScryPendingOrQueued gPoaLki &&
+  !hasScryPendingOrQueued gPoaMiss &&
+  Game.replayEvents gPoaLki.events == gPoaLki
+
+#guard
+  -- 5(d)-(e). Path of Ancestry copy-land LKI & phased-out CR 702.26d.
   let (gPoaCopyHit0, poaTemplateId, elfIdD) := mkAncestryGame oneGreenElf
   let gPoaCopyHit :=
     let g := addPermanent gPoaCopyHit0 forest me me
@@ -601,9 +616,6 @@ private def gAfterFs := mustApply (mustApply gCbt0 me .pass) opp .pass
     let g := g.destroyPermanent (g.object! poaOverwrittenId)
     let g := mustApply g me (.cast elfIdE)
     mustApply g me .pay
-  -- (e) Phased-out Path of Ancestry (CR 702.26d): tapping for `{G}` and phasing out
-  --     before casting the creature spell still resolves the live `.battlefield` object
-  --     (`isBattlefieldObject`) and scries; a phased-out copy overwritten onto Forest does not.
   let (gPoaPhased0, poaPhasedId, elfIdF) := mkAncestryGame oneGreenElf
   let gPoaPhased :=
     let g := mustApply gPoaPhased0 me (.tapForMana poaPhasedId (.colored .green))
@@ -619,32 +631,39 @@ private def gAfterFs := mustApply (mustApply gCbt0 me .pass) opp .pass
     let g := g.phaseOut (g.object! poaPhasedCopyId)
     let g := mustApply g me (.cast elfIdG)
     mustApply g me .pay
-  let hasScryPendingOrQueued (g : Game) : Bool :=
-    (match g.pending with | .scry p 1 1 => p == me | _ => false) ||
-      g.stack.any (fun e => (g.object! e.objectId).triggeredAbility.any (fun ab =>
-        ab.effect.body == Instruction.scryFixed 1))
-  let ancestryAllOk :=
-    hasScryPendingOrQueued gPoaDuring &&
-    hasScryPendingOrQueued gPoaLki &&
-    !hasScryPendingOrQueued gPoaMiss &&
-    hasScryPendingOrQueued gPoaCopyHit &&
-    !hasScryPendingOrQueued gPoaCopyMiss &&
-    (gPoaPhased.object! poaPhasedId).status.phasedOut &&
-    !(gPoaPhased.object! poaPhasedId).isOnBattlefield &&
-    (gPoaPhased.object! poaPhasedId).isBattlefieldObject &&
-    hasScryPendingOrQueued gPoaPhased &&
-    !hasScryPendingOrQueued gPoaPhasedCopyMiss &&
-    Game.replayEvents gPoaLki.events == gPoaLki &&
-    Game.replayEvents gPoaCopyHit.events == gPoaCopyHit &&
-    Game.replayEvents gPoaCopyMiss.events == gPoaCopyMiss &&
-    Game.replayEvents gPoaPhased.events == gPoaPhased &&
-    Game.replayEvents gPoaPhasedCopyMiss.events == gPoaPhasedCopyMiss
-  ancestryAllOk
+  hasScryPendingOrQueued gPoaCopyHit &&
+  !hasScryPendingOrQueued gPoaCopyMiss &&
+  (gPoaPhased.object! poaPhasedId).status.phasedOut &&
+  !(gPoaPhased.object! poaPhasedId).isOnBattlefield &&
+  (gPoaPhased.object! poaPhasedId).isBattlefieldObject &&
+  hasScryPendingOrQueued gPoaPhased &&
+  !hasScryPendingOrQueued gPoaPhasedCopyMiss &&
+  Game.replayEvents gPoaCopyHit.events == gPoaCopyHit &&
+  Game.replayEvents gPoaCopyMiss.events == gPoaCopyMiss &&
+  Game.replayEvents gPoaPhased.events == gPoaPhased &&
+  Game.replayEvents gPoaPhasedCopyMiss.events == gPoaPhasedCopyMiss
+
+end Part2aPoa
+
+namespace Part2aTriggers
+
+private def pingerDef : CardDef := {
+  name := "Phase12 Pinger"
+  types := #[.artifact]
+  activatedAbilities := #[{
+    cost := CostSpec.ofItems #[.tapSelf]
+    effect := { targets := .creature, body := Instruction.tap .allTargets }
+  }]
+}
+
+private def wardTwoBear : CardDef := { bear with name := "Phase12 Ward Bear", keywords := #[.ward (CostSpec.ofGeneric 2)] }
+private def gWardBase := addPermanent (addPermanent miniAfterDraw pingerDef me me) wardTwoBear opp opp
+private def wardBearId := (gWardBase.battlefield.filter (·.name == "Phase12 Ward Bear"))[0]!.id
+private def wardPingerId := (gWardBase.battlefield.filter (·.name == "Phase12 Pinger"))[0]!.id
 
 #guard
-  -- 6. `matchTriggers`: `.onCastCascade` + CR 109.2 battlefield-doubler guard,
-  --    Photon Blast Barrage `.copySourceSpellXTimes`, `.youTargetSomething` on targeted
-  --    `.abilityActivated`, and Ward triggers on `WaitingTrigger` / `g.stack`.
+  -- 6a. `matchTriggers`: `.onCastCascade` + CR 109.2 battlefield-doubler guard,
+  --     Photon Blast Barrage `.copySourceSpellXTimes`, and `.youTargetSomething` on `.abilityActivated`.
   let doublerDef : CardDef := {
     name := "Phase12 Trigger Doubler"
     types := #[.enchantment]
@@ -666,7 +685,6 @@ private def gAfterFs := mustApply (mustApply gCbt0 me .pass) opp .pass
   let gCascCast := mustApply (mustApply gCasc0 me (.cast cascId)) me .pay
   let cascadeStackItems := gCascCast.stack.filter (fun se =>
     (gCascCast.object! se.objectId).triggeredAbility == some .onCastCascade)
-  -- Photon Blast Barrage X=2 cast trigger via `matchTriggers`
   let pbbDef : CardDef := {
     name := "Phase12 Barrage"
     manaCost := { symbols := #[.x, .colored .red, .colored .red] }
@@ -687,20 +705,11 @@ private def gAfterFs := mustApply (mustApply gCbt0 me .pass) opp .pass
     mustApply g me .pay
   let pbbTriggerOnStack := gPbbCast.stack.any (fun se =>
     ((gPbbCast.object! se.objectId).triggeredAbility.map (·.effect.body)) == some (.stack (.copyStackObject .this .chosenX true)))
-  -- `.youTargetSomething` on targeted `.abilityActivated`
   let youTargetTrig : TriggeredAbility := TriggeredAbility.watchYouTargetDrawOnce
   let targetWatcherDef : CardDef := {
     name := "Phase12 Target Watcher"
     types := #[.enchantment]
     triggeredAbilities := #[youTargetTrig]
-  }
-  let pingerDef : CardDef := {
-    name := "Phase12 Pinger"
-    types := #[.artifact]
-    activatedAbilities := #[{
-      cost := CostSpec.ofItems #[.tapSelf]
-      effect := { targets := .creature, body := Instruction.tap .allTargets }
-    }]
   }
   let gTgtAct0 :=
     addPermanent (addPermanent (addPermanent miniAfterDraw targetWatcherDef me me) pingerDef me me) bear opp opp
@@ -711,19 +720,15 @@ private def gAfterFs := mustApply (mustApply gCbt0 me .pass) opp .pass
     mustApply g me (.target (.permanent oppBearTgt))
   let youTargetActOk := gTgtAct1.stack.any (fun se =>
     (gTgtAct1.object! se.objectId).triggeredAbility == some youTargetTrig)
-  -- Ward triggers: activated ability, triggered ability, retarget, fizzle when spell gone,
-  -- decline counter cause, and uncounterable spell still prompting `.payWard`.
-  let wardTwoBear : CardDef := { bear with name := "Phase12 Ward Bear", keywords := #[.ward (CostSpec.ofGeneric 2)] }
-  let gWardBase := addPermanent (addPermanent miniAfterDraw pingerDef me me) wardTwoBear opp opp
-  let wardBearId := (gWardBase.battlefield.filter (·.name == "Phase12 Ward Bear"))[0]!.id
-  let wardPingerId := (gWardBase.battlefield.filter (·.name == "Phase12 Pinger"))[0]!.id
-  -- (a) Activated ability targeting opponent's Ward creature queues Ward on stack
+  cascadeStackItems.size == 1 && pbbTriggerOnStack && youTargetActOk
+
+#guard
+  -- 6b. Ward triggers: activated ability, triggered ability, retarget, and copy retarget delta.
   let gWardAct :=
     let g := mustApply gWardBase me (.activate wardPingerId 0)
     mustApply g me (.target (.permanent wardBearId))
   let wardActOnStack := gWardAct.stack.any (fun se =>
     (gWardAct.object! se.objectId).triggeredAbility == some (.onWard (CostSpec.ofGeneric 2)))
-  -- (b) Triggered ability choosing opponent's Ward creature as target queues Ward
   let etbTapTrigger : TriggeredAbility :=
     TriggeredAbility.mkTrigger .thisEnters { targets := .creature, body := Instruction.tap .allTargets }
   let gWardTrig :=
@@ -733,7 +738,6 @@ private def gAfterFs := mustApply (mustApply gCbt0 me .pass) opp .pass
   let wardTrigQueued :=
     gWardTrig.stack.any (fun se => (gWardTrig.object! se.objectId).triggeredAbility == some (.onWard (CostSpec.ofGeneric 2))) ||
       gWardTrig.waitingTriggers.any (·.ability == .onWard (CostSpec.ofGeneric 2))
-  -- (c) Retargeting a spell onto opponent's Ward creature queues Ward
   let gWardRetarget0 :=
     let g := addPermanent gWardBase hero opp opp
     let oppHeroId := (g.battlefield.filter (·.name == hero.name))[0]!.id
@@ -748,8 +752,6 @@ private def gAfterFs := mustApply (mustApply gCbt0 me .pass) opp .pass
   let wardRetargetQueued :=
     gWardRetarget1.stack.any (fun se => (gWardRetarget1.object! se.objectId).triggeredAbility == some (.onWard (CostSpec.ofGeneric 2))) ||
       gWardRetarget1.waitingTriggers.any (·.ability == .onWard (CostSpec.ofGeneric 2))
-  -- (c2) Retargeting one slot of a copied two-target spell does not re-ward a
-  --      permanent that was already targeted on the copy (CR 702.21a / 603.2).
   let twoTargetTap : CardDef := {
     name := "Phase12 Twin Frost"
     manaCost := ManaCost.empty
@@ -770,7 +772,6 @@ private def gAfterFs := mustApply (mustApply gCbt0 me .pass) opp .pass
     let g := mustApply g me (.cast twinId)
     let g := mustApply g me (.target (.permanent wardBearId))
     let g := mustApply g me (.target (.permanent oppHeroId))
-    -- Clear initial cast Ward trigger so we measure only the copy's retarget delta
     let g := g.change (.waitingTriggers #[])
     let origStackId := (g.stack.filter (fun se => (g.object! se.objectId).name == "Phase12 Twin Frost"))[0]!.objectId
     let gCopied := (g.copyStackSpellWithId (g.object! origStackId) me).1
@@ -784,12 +785,11 @@ private def gAfterFs := mustApply (mustApply gCbt0 me .pass) opp .pass
       g.waitingTriggers.map (·.ability) ++
         (g.stack.extract baseStackSize g.stack.size).filterMap fun se => (g.object! se.objectId).triggeredAbility
     (newTriggers gRetargetNonWard, newTriggers gRetargetSecondWard)
-  let copyRetargetDeltaOk :=
-    gCopyDelta.1.isEmpty &&
-    gCopyDelta.2 == #[.onWard (CostSpec.ofGeneric 3)]
-  -- (d) Spell leaves stack before Ward resolves -> Ward resolves as no-op;
-  --     Declining Ward counters with `.oneShotEffect` cause;
-  --     Uncounterable spell still prompts `.payWard` and survives decline.
+  wardActOnStack && wardTrigQueued && wardRetargetQueued &&
+    gCopyDelta.1.isEmpty && gCopyDelta.2 == #[.onWard (CostSpec.ofGeneric 3)]
+
+#guard
+  -- 6c. Ward fizzle when spell gone, decline counter cause, and uncounterable spell prompting `.payWard`.
   let uncounterableBolt : CardDef :=
     { lightningBolt with name := "Phase12 Inescapable Bolt", staticAbilities := #[.spellCantBeCountered] }
   let castAtWard (spellDef : CardDef) : Game :=
@@ -823,19 +823,9 @@ private def gAfterFs := mustApply (mustApply gCbt0 me .pass) opp .pass
   let gWardUncDeclined := mustApply gWardUnc me .decline
   let wardUncSurvived := gWardUncDeclined.stack.any (fun se =>
     (gWardUncDeclined.object! se.objectId).name == "Phase12 Inescapable Bolt")
-  let triggersAllOk :=
-    cascadeStackItems.size == 1 &&
-    pbbTriggerOnStack &&
-    youTargetActOk &&
-    wardActOnStack &&
-    wardTrigQueued &&
-    wardRetargetQueued &&
-    copyRetargetDeltaOk &&
-    wardFizzledOk &&
-    wardCounterCauseOk &&
-    wardUncPrompted &&
-    wardUncSurvived
-  triggersAllOk
+  wardFizzledOk && wardCounterCauseOk && wardUncPrompted && wardUncSurvived
+
+end Part2aTriggers
 
 #guard
   -- 7. `CardDef.entersTappedUnlessPayLife` (The Black Gate) through CR 614.12 / 616.1

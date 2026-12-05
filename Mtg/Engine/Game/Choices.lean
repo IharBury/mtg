@@ -1,4 +1,6 @@
 import Mtg.Engine.Game.Casting
+import Mtg.Engine.Game.Entering
+import Mtg.Engine.Game.Library
 
 /-!
 # Resolution choices

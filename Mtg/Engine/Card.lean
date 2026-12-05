@@ -2,6 +2,7 @@ import Mtg.Engine.Card.Primitives
 import Mtg.Engine.Card.ManaTypes
 import Mtg.Engine.Card.Text
 import Mtg.Engine.Card.Counter
+import Mtg.Engine.Card.ExprTypes
 import Mtg.Engine.Card.Expr
 import Mtg.Engine.Card.ExprTraverse
 import Mtg.Engine.Card.Cost
@@ -70,10 +71,11 @@ This module re-exports the `Mtg.Engine.Card.*` files, one per abstraction:
 - `Text`: shared Oracle-text phrase helpers.
 - `Counter`: counter kinds a permanent can carry (CR 122, incl. all 15 CR 122.1b
   keyword counters).
-- `Expr` / `ExprTraverse`: Layer-1 pure expression algebra (`VarId`,
-  `LibraryPosSpec`, `PlayerFilter`/`PlayerExpr`, `ObjectPred`/`ObjectFilter`/
-  `ObjectExpr`, `ValueExpr`, `Condition`, `DurationExpr`), `HasTextChange`, and
-  `ExprFold`/`ExprTransform` traversals.
+- `ExprTypes` / `Expr` / `ExprTraverse`: Layer-1 pure expression algebra
+  (non-mutual leaf types `VarId`–`ObjectCategory` in `ExprTypes`, mutual
+  `PlayerFilter`/`PlayerExpr`/`ObjectPred`/`ObjectFilter`/`ObjectExpr`/
+  `ValueExpr` plus `LibraryPosSpec`/`Condition`/`DurationExpr` in `Expr`),
+  `HasTextChange`, and `ExprFold`/`ExprTransform` traversals.
 - `Cost`: Layer-2 compositional `CostSpec`/`CostItem`, `LoyaltySymbol`,
   `AdditionalCostSpec`, and `AlternativeCostSpec` (CR 118, 606.2–6).
 - `Keywords`: Layer-2 parameterized `KeywordAbility` / `SimpleKeyword` and

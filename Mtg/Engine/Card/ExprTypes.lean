@@ -1,0 +1,583 @@
+import Mtg.Engine.Card.Primitives
+import Mtg.Engine.Card.TextChangeDerive
+import Mtg.Engine.Card.ManaTypes
+import Mtg.Engine.Mana
+import Mtg.Engine.Card.Counter
+
+/-!
+# Pure Expression Algebra Leaf Types (`Card.ExprTypes`)
+
+Non-mutual Layer-1 expression leaf enums, operators, keyword tags, cast-context
+predicates, and scalar helpers (`VarId` through `ObjectCategory`) compiled ahead
+of `Mtg.Engine.Card.Expr`'s mutually recursive expression core.
+-/
+
+namespace Mtg.Engine
+
+/-- Lexical binding slot for an earlier step's post-replacement outcome
+(CR 608.2c / 614.6). -/
+structure VarId where
+  idx : Nat
+deriving DecidableEq, Inhabited, BEq
+
+/-- Comparison operator for numeric conditions and predicates (CR 107.1). -/
+inductive CmpOp where
+  | eq | ne | lt | le | gt | ge
+deriving DecidableEq, Inhabited, BEq
+
+namespace CmpOp
+
+/-- Evaluate `op` on two integers. -/
+def eval : CmpOp → Int → Int → Bool
+  | .eq, a, b => a == b
+  | .ne, a, b => a != b
+  | .lt, a, b => a < b
+  | .le, a, b => a ≤ b
+  | .gt, a, b => a > b
+  | .ge, a, b => a ≥ b
+
+end CmpOp
+
+/-- Binary arithmetic operator for `ValueExpr.binary` (CR 107.1a). -/
+inductive ArithOp where
+  | add | sub | mul | divFloor | max | min
+deriving DecidableEq, Inhabited, BEq
+
+namespace ArithOp
+
+/-- Evaluate `op` on two integers. Floor division by zero yields `0` (CR 107.1a). -/
+def eval : ArithOp → Int → Int → Int
+  | .add, a, b => a + b
+  | .sub, a, b => a - b
+  | .mul, a, b => a * b
+  | .divFloor, a, b => if b == 0 then 0 else Int.fdiv a b
+  | .max, a, b => Max.max a b
+  | .min, a, b => Min.min a b
+
+end ArithOp
+
+/-- Aggregation operator over an evaluated set of objects (`ValueExpr.aggregate`). -/
+inductive AggOp where
+  | count | sum | max | min | countDistinct
+deriving DecidableEq, Inhabited, BEq
+
+/-- Numeric object characteristic (CR 109.3 / 202.3 / 208 / 209 / 210). -/
+inductive StatKind where
+  | power
+  | toughness
+  | manaValue
+  | loyalty
+  | defense
+deriving DecidableEq, Inhabited, BEq
+
+namespace StatKind
+
+def oracleWord : StatKind → String
+  | .power => "power"
+  | .toughness => "toughness"
+  | .manaValue => "mana value"
+  | .loyalty => "loyalty"
+  | .defense => "defense"
+
+def pluralOracleWord : StatKind → String
+  | .power => "powers"
+  | .toughness => "toughnesses"
+  | .manaValue => "mana values"
+  | .loyalty => "loyalties"
+  | .defense => "defenses"
+
+end StatKind
+
+/-- Per-object numeric or distinctness metric aggregated by `ValueExpr.aggregate`. -/
+inductive ObjectMetric where
+  | one
+  | stat (kind : StatKind)
+  | counterCount (kind? : Option CounterKind := none)
+  | colorCount
+  | name
+deriving DecidableEq, Inhabited, BEq
+
+/-- Numeric metric queried on a player (`ValueExpr.playerMetric` / `PlayerPred.metric`). -/
+inductive PlayerMetric where
+  | one
+  | life
+  | handSize
+  | librarySize
+  | graveyardSize
+  | landsPlayedThisTurn
+  | spellsCastThisTurn
+  | cardsDrawnThisTurn
+  | cardsDiscardedThisTurn
+  | cardsMilledThisTurn
+  | otherSpellsManaValueThisTurn
+  | lifeGainedThisTurn
+  | lifeLostThisTurn
+  | unspentMana
+  | poisonCounters
+  | opponentsCount
+  | dilemmasFacedThisTurn
+  | spellsCastThisGame
+  | extraTurnsBegunThisGame
+  | opponentsAttackedThisTurn
+  | opponentsAttackedThisCombat
+deriving DecidableEq, Inhabited, BEq
+
+/-- Multiplicity kind queried by `ValueExpr.castCount` (CR 702.33c / 702.56 / 702.157). -/
+inductive CastCountKind where
+  | kicked
+  | squad
+  | replicate
+deriving DecidableEq, Inhabited, BEq
+
+/-- Post-replacement numeric outcome read from a bound step (`ValueExpr.stepMetric`, CR 614.6). -/
+inductive StepMetric where
+  | movedCount
+  | createdCount
+  | damageDealt
+  | excessDamage
+  | lifeChanged
+  | countersChanged
+  | sumPower
+  | chosenNumber
+deriving DecidableEq, Inhabited, BEq
+
+/-- Named player role carried by a triggering event (`PlayerExpr.triggerPlayer`). -/
+inductive TriggerPlayerRole where
+  | actor
+  | caster
+  | damagedPlayer
+  | controllerOfSubject
+  | ownerOfSubject
+  | giftOpponent
+deriving DecidableEq, Inhabited, BEq
+
+/-- Relationship of a player to the evaluating controller (CR 102 / 810). -/
+inductive PlayerRelation where
+  | you
+  | opponent
+  | teammate
+  | anyPlayer
+deriving DecidableEq, Inhabited, BEq
+
+/-- Count / arity range for selections and target slots (CR 115.1 / 601.2c). -/
+inductive CountRange where
+  | exact (n : Nat)
+  | exactX
+  | upToX
+  | upTo (n : Nat)
+  | between (lo hi : Nat)
+  | anyNumber
+deriving DecidableEq, Inhabited, BEq
+
+/-- Subtype reference: printed literal, creature type chosen on the source (CR 614.12),
+or creature type chosen by an earlier step (`VarId`). -/
+inductive SubtypeRef where
+  | literal (subtype : CardSubtype)
+  | chosenOnSource
+  | fromStep (v : VarId)
+deriving DecidableEq, Inhabited, BEq, HasTextChange
+
+/-- Color reference: printed literal, color chosen on the source, commander color identity,
+or color chosen by an earlier step (`VarId`) (CR 105 / 614.12 / 903.4). -/
+inductive ColorRef where
+  | literal (color : Color)
+  | chosenOnSource
+  | commanderIdentity
+  | fromStep (v : VarId)
+deriving DecidableEq, Inhabited, BEq, HasTextChange
+
+/-- Card name reference: printed literal or card name chosen on the source (CR 201.4 / 614.12). -/
+inductive NameRef where
+  | literal (name : String)
+  | chosenOnSource
+deriving DecidableEq, Inhabited, BEq
+
+/-- Parity reference: literal odd/even, parity chosen on the source (CR 614.12),
+or parity chosen by an earlier step (`VarId`). -/
+inductive ParityRef where
+  | odd
+  | even
+  | chosenOnSource
+  | fromStep (v : VarId)
+deriving DecidableEq, Inhabited, BEq
+
+/-- Parameter-free CR 702 keyword abilities (37 unit constructors). -/
+inductive SimpleKeyword where
+  /-- CR 702.9 -/
+  | flying
+  /-- CR 702.7 -/
+  | firstStrike
+  /-- CR 702.4 -/
+  | doubleStrike
+  /-- CR 702.2 -/
+  | deathtouch
+  /-- CR 702.147: can't block; when it attacks, sacrifice it at end of combat. -/
+  | decayed
+  /-- CR 702.3 -/
+  | defender
+  /-- CR 702.83: whenever a creature you control attacks alone, it gets +1/+1 until EOT. -/
+  | exalted
+  /-- CR 702.8 -/
+  | flash
+  /-- CR 702.10 -/
+  | haste
+  /-- CR 702.12 -/
+  | indestructible
+  /-- CR 702.15 -/
+  | lifelink
+  /-- CR 702.111 -/
+  | menace
+  /-- CR 702.17 -/
+  | reach
+  /-- CR 702.19 -/
+  | trample
+  /-- CR 702.20 -/
+  | vigilance
+  /-- CR 702.28 -/
+  | shadow
+  /-- CR 702.73 -/
+  | changeling
+  /-- CR 702.61 -/
+  | splitSecond
+  /-- CR 702.51 -/
+  | convoke
+  /-- CR 702.126 -/
+  | improvise
+  /-- CR 702.131 -/
+  | ascend
+  /-- HOB keyword ability granting `PlayerDesignation.enduringStory`. -/
+  | storied
+  /-- CR 702.145 -/
+  | daybound
+  /-- CR 702.145 -/
+  | nightbound
+  /-- CR 702.108 -/
+  | prowess
+  /-- CR 702.85 -/
+  | cascade
+  /-- CR 702.116 -/
+  | myriad
+  /-- CR 702.93 -/
+  | undying
+  /-- CR 702.101 -/
+  | extort
+  /-- CR 702.184 -/
+  | station
+  /-- CR 702.44 -/
+  | sunburst
+  /-- CR 702.18 -/
+  | shroud
+  /-- CR 702.36 -/
+  | fear
+  /-- CR 702.91 -/
+  | battleCry
+  /-- CR 702.121 -/
+  | melee
+  /-- CR 702.88 -/
+  | rebound
+  /-- CR 702.125 -/
+  | undaunted
+deriving DecidableEq, Inhabited, BEq
+
+namespace SimpleKeyword
+
+/-- Lowercase Oracle name of `kw`. -/
+def oracleName : SimpleKeyword → String
+  | .flying => "flying"
+  | .firstStrike => "first strike"
+  | .doubleStrike => "double strike"
+  | .deathtouch => "deathtouch"
+  | .decayed => "decayed"
+  | .defender => "defender"
+  | .exalted => "exalted"
+  | .flash => "flash"
+  | .haste => "haste"
+  | .indestructible => "indestructible"
+  | .lifelink => "lifelink"
+  | .menace => "menace"
+  | .reach => "reach"
+  | .trample => "trample"
+  | .vigilance => "vigilance"
+  | .shadow => "shadow"
+  | .changeling => "changeling"
+  | .splitSecond => "split second"
+  | .convoke => "convoke"
+  | .improvise => "improvise"
+  | .ascend => "ascend"
+  | .storied => "storied"
+  | .daybound => "daybound"
+  | .nightbound => "nightbound"
+  | .prowess => "prowess"
+  | .cascade => "cascade"
+  | .myriad => "myriad"
+  | .undying => "undying"
+  | .extort => "extort"
+  | .station => "station"
+  | .sunburst => "sunburst"
+  | .shroud => "shroud"
+  | .fear => "fear"
+  | .battleCry => "battle cry"
+  | .melee => "melee"
+  | .rebound => "rebound"
+  | .undaunted => "undaunted"
+
+/-- Every `SimpleKeyword` in canonical display order. -/
+def all : List SimpleKeyword := [
+  .flash, .haste, .vigilance, .flying, .menace, .shroud, .indestructible, .reach,
+  .trample, .deathtouch, .decayed, .defender, .exalted, .lifelink,
+  .firstStrike, .doubleStrike, .fear, .storied, .prowess, .ascend, .shadow,
+  .changeling, .splitSecond, .convoke, .improvise, .daybound, .nightbound,
+  .cascade, .myriad, .undying, .extort, .station, .sunburst,
+  .battleCry, .melee, .rebound, .undaunted
+]
+
+/-- Parse a case-insensitive Oracle name into a `SimpleKeyword`. -/
+def ofName? (s : String) : Option SimpleKeyword :=
+  match s.trimAscii.copy.map Char.toLower with
+  | "flying" => some .flying
+  | "first strike" => some .firstStrike
+  | "double strike" => some .doubleStrike
+  | "deathtouch" => some .deathtouch
+  | "decayed" => some .decayed
+  | "defender" => some .defender
+  | "exalted" => some .exalted
+  | "flash" => some .flash
+  | "haste" => some .haste
+  | "indestructible" => some .indestructible
+  | "lifelink" => some .lifelink
+  | "menace" => some .menace
+  | "reach" => some .reach
+  | "trample" => some .trample
+  | "vigilance" => some .vigilance
+  | "shadow" => some .shadow
+  | "changeling" => some .changeling
+  | "split second" => some .splitSecond
+  | "convoke" => some .convoke
+  | "improvise" => some .improvise
+  | "ascend" => some .ascend
+  | "storied" => some .storied
+  | "daybound" => some .daybound
+  | "nightbound" => some .nightbound
+  | "prowess" => some .prowess
+  | "cascade" => some .cascade
+  | "myriad" => some .myriad
+  | "undying" => some .undying
+  | "extort" => some .extort
+  | "station" => some .station
+  | "sunburst" => some .sunburst
+  | "shroud" => some .shroud
+  | "fear" => some .fear
+  | "battle cry" => some .battleCry
+  | "melee" => some .melee
+  | "rebound" => some .rebound
+  | "undaunted" => some .undaunted
+  | _ => none
+
+/-- True when multiple instances of `kw` trigger or apply separately
+(CR 702.44d / 702.83b / 702.85 / 702.91b / 702.101b / 702.108b / 702.116b /
+702.121b / 702.125b). -/
+def isCumulative : SimpleKeyword → Bool
+  | .sunburst | .prowess | .cascade | .exalted | .myriad | .extort
+  | .battleCry | .melee | .undaunted => true
+  | _ => false
+
+instance : ToString SimpleKeyword := ⟨oracleName⟩
+
+end SimpleKeyword
+
+/-- Parameterized CR 702 keyword tag matched by `KeywordTag.param`. -/
+inductive ParamKeywordTag where
+  | hexproof
+  | ward
+  | toxic
+  | protection
+  | landwalk (subtype? : Option CardSubtype := none)
+  | affinity
+  | equip
+  | cycling
+  | kicker
+  | gift
+  | flashback
+  | morph
+  | impending
+  | sneak
+  | crew
+  | teamwork
+  | beamMeUp
+  | squad
+  | multikicker
+  | suspend
+  | replicate
+  | hideaway
+deriving DecidableEq, Inhabited, BEq, HasTextChange
+
+namespace ParamKeywordTag
+
+def oracleName : ParamKeywordTag → String
+  | .hexproof => "hexproof"
+  | .ward => "ward"
+  | .toxic => "toxic"
+  | .protection => "protection"
+  | .landwalk (some sub) => s!"{sub.englishName.map Char.toLower}walk"
+  | .landwalk none => "landwalk"
+  | .affinity => "affinity"
+  | .equip => "equip"
+  | .cycling => "cycling"
+  | .kicker => "kicker"
+  | .gift => "gift"
+  | .flashback => "flashback"
+  | .morph => "morph"
+  | .impending => "impending"
+  | .sneak => "sneak"
+  | .crew => "crew"
+  | .teamwork => "teamwork"
+  | .beamMeUp => "beam me up"
+  | .squad => "squad"
+  | .multikicker => "multikicker"
+  | .suspend => "suspend"
+  | .replicate => "replicate"
+  | .hideaway => "hideaway"
+
+/-- Parse a case-insensitive Oracle keyword name into its `ParamKeywordTag`. -/
+def ofOracle? (raw : String) : Option ParamKeywordTag :=
+  let low := raw.trimAscii.copy.map Char.toLower
+  match low with
+  | "hexproof" => some .hexproof
+  | "ward" => some .ward
+  | "toxic" => some .toxic
+  | "protection" => some .protection
+  | "landwalk" => some (.landwalk none)
+  | "affinity" => some .affinity
+  | "equip" => some .equip
+  | "cycling" => some .cycling
+  | "kicker" => some .kicker
+  | "gift" => some .gift
+  | "flashback" => some .flashback
+  | "morph" => some .morph
+  | "impending" => some .impending
+  | "sneak" => some .sneak
+  | "crew" => some .crew
+  | "teamwork" => some .teamwork
+  | "beam me up" => some .beamMeUp
+  | "squad" => some .squad
+  | "multikicker" => some .multikicker
+  | "suspend" => some .suspend
+  | "replicate" => some .replicate
+  | "hideaway" => some .hideaway
+  | _ =>
+    if low.endsWith "walk" && low.length > 4 then
+      let stem := (low.dropEnd 4).copy
+      match CardSubtype.ofOracle? stem with
+      | some sub => if sub.kind == .land then some (.landwalk (some sub)) else none
+      | none => none
+    else none
+
+end ParamKeywordTag
+
+/-- Keyword identity tested by `ObjectPred.hasKeyword` (CR 702), wrapping
+`SimpleKeyword` and `ParamKeywordTag` without duplicating keyword constructors. -/
+inductive KeywordTag where
+  | simple (k : SimpleKeyword)
+  | param (k : ParamKeywordTag)
+deriving DecidableEq, Inhabited, BEq, HasTextChange
+
+namespace KeywordTag
+
+def oracleName : KeywordTag → String
+  | .simple k => k.oracleName
+  | .param k => k.oracleName
+
+/-- Parse an Oracle keyword name into its `KeywordTag` (case-insensitive). -/
+def ofOracle? (raw : String) : Option KeywordTag :=
+  match SimpleKeyword.ofName? raw with
+  | some k => some (.simple k)
+  | none => (ParamKeywordTag.ofOracle? raw).map .param
+
+end KeywordTag
+
+/-- Bound single-object reference for `ObjectPred.sameAs` / `ObjectPred.otherThan`. -/
+inductive ObjectRef where
+  | this
+  | target (slot : Nat := 0)
+  | attachedHost
+  | triggerSubject
+  | stepVar (v : VarId)
+deriving DecidableEq, Inhabited, BEq
+
+/-- Shared characteristic queried by `ObjectPred.shares` (CR 105.2c / 201.2a / 205). -/
+inductive SharedCharacteristic where
+  | color
+  | cardType
+  | creatureType
+  | subtype
+  | name
+deriving DecidableEq, Inhabited, BEq
+
+/-- Direction for `ObjectExpr.extremum`. -/
+inductive ExtremumDir where
+  | max
+  | min
+deriving DecidableEq, Inhabited, BEq
+
+/-- Predicate over mana spent to cast a spell (`CastContextPred.manaSpentMatches`, CR 106.6 / 400.7d). -/
+inductive ManaSpentPred where
+  | fromTreasure
+  | fromSource
+  | ofColor (color : Color)
+  | amount (op : CmpOp) (n : Nat)
+  | colorCount (op : CmpOp) (n : Nat)
+  | withRider (rider : SpellRiderSpec)
+deriving DecidableEq, Inhabited, BEq, HasTextChange
+
+/-- Predicate over a spell's CR 400.7d cast history (`Condition.castPred`). -/
+inductive CastContextPred where
+  | wasKicked (obj : ObjectRef := .this)
+  | giftPromised (obj : ObjectRef := .this)
+  | impendingPaid (obj : ObjectRef := .this)
+  | teamworkPaid (obj : ObjectRef := .this)
+  | sneakPaid (obj : ObjectRef := .this)
+  | beamMeUpPaid (obj : ObjectRef := .this)
+  | castFrom (zone : ZoneKind) (obj : ObjectRef := .this)
+  | castDuringYourMainPhase (obj : ObjectRef := .this)
+  | manaSpentMatches (pred : ManaSpentPred) (obj : ObjectRef := .this)
+deriving DecidableEq, Inhabited, BEq, HasTextChange
+
+namespace CastContextPred
+
+/-- Object reference inspected by `pred` (exhaustive across all variants). -/
+def objRef : CastContextPred → ObjectRef
+  | .wasKicked obj => obj
+  | .giftPromised obj => obj
+  | .impendingPaid obj => obj
+  | .teamworkPaid obj => obj
+  | .sneakPaid obj => obj
+  | .beamMeUpPaid obj => obj
+  | .castFrom _ obj => obj
+  | .castDuringYourMainPhase obj => obj
+  | .manaSpentMatches _ obj => obj
+
+/-- Replace the `ObjectRef` carried by `pred` (exhaustive across all variants). -/
+def mapObjRef (f : ObjectRef → ObjectRef) : CastContextPred → CastContextPred
+  | .wasKicked obj => .wasKicked (f obj)
+  | .giftPromised obj => .giftPromised (f obj)
+  | .impendingPaid obj => .impendingPaid (f obj)
+  | .teamworkPaid obj => .teamworkPaid (f obj)
+  | .sneakPaid obj => .sneakPaid (f obj)
+  | .beamMeUpPaid obj => .beamMeUpPaid (f obj)
+  | .castFrom z obj => .castFrom z (f obj)
+  | .castDuringYourMainPhase obj => .castDuringYourMainPhase (f obj)
+  | .manaSpentMatches mp obj => .manaSpentMatches mp (f obj)
+
+end CastContextPred
+
+/-- Object category tested by `ObjectPred.isKind` (CR 108.2 / 110.4a / 111.6 / 112.1). -/
+inductive ObjectCategory where
+  /-- Represented by a card (not a token, stack ability, emblem, or non-card copy; CR 108.2 / 111.6). -/
+  | card
+  /-- A card with at least one permanent card type (CR 110.4a / 111.6). -/
+  | permanentCard
+  /-- A spell on the stack (card or copy of a card on the stack, never an ability; CR 112.1). -/
+  | spell
+deriving DecidableEq, Inhabited, BEq
+
+end Mtg.Engine

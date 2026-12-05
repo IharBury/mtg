@@ -1,4 +1,4 @@
-import Mtg.Engine.Game.ResolutionEffects
+import Mtg.Engine.Game.Casting
 
 /-!
 # Modeled trigger helpers

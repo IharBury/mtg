@@ -808,8 +808,7 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
     g1.power (namedPerm g1 defAvatar.name) == 17
 
 -- Exhaustive `ObjectPred` atoms: `.statParity` (with counter-aware Layer 7c `predReadsPT`),
--- `.attackedThisTurn`, `.wasCast`/`.castFrom`, `.combatRole` (`attackingAlone`/`attackingPlayer`/
--- `blockingObject`), `.shares`, general `.attachedTo`, and `.hasColor .commanderIdentity`.
+-- `.attackedThisTurn`, and `.combatRole` (`attackingAlone`/`attackingPlayer`/`blockingObject`).
 #guard
   let evenPump : CardDef := {
     name := "P6 Even Power Anthem"
@@ -827,7 +826,6 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
   let gPar1 := gPar0.record (GameEvent.rules gPar0.turnNumber
     (.permanent (.counters (.object (gPar0.snapshot (gPar0.object! parBearId))) .plusOnePlusOne (.put 1) none))
     (.gameRule .staticAbility))
-  -- `.attackedThisTurn` and `.combatRole .attackingAlone` / `.attackingPlayer` / `.blockingObject`:
   let atkBuff : CardDef := {
     name := "P6 Attack Tracker"
     types := #[.enchantment]
@@ -850,13 +848,10 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
     objects := gAtk0.objects.map fun (o : GameObject) =>
       if o.id == a1Id then { o with status := { o.status with attackingTarget := some (.player p1) } }
       else o }
-  -- a1 attacked alone targeting p1: +1 (attackedThisTurn) +2 (attackingAlone) +1 (attackingPlayer) = 2 + 4 = 6.
   let gAtk2 : Game := { gAtk1 with
     objects := gAtk1.objects.map fun (o : GameObject) =>
       if o.id == a2Id then { o with status := { o.status with attackingTarget := some (.player p1) } }
       else o }
-  -- With a2 also attacking, a1 is no longer attacking alone: 2 + 1 + 1 = 4.
-  -- `.combatRole (.blockingObject ...)`:
   let blkBuff : CardDef := {
     name := "P6 Blocker Tracker"
     types := #[.enchantment]
@@ -872,7 +867,18 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
     objects := gBlk0.objects.map fun (o : GameObject) =>
       if o.id == blkId then { o with status := { o.status with blocking := #[a1Id] } }
       else o }
-  -- `.shares .creatureType .this`, general `.attachedTo`, `.castFrom .exile` / `.wasCast`, and `.hasColor .commanderIdentity`:
+  gPar0.power (gPar0.object! parBearId) == 4 &&
+    gPar1.power (gPar1.object! parBearId) == 3 &&
+    gAtk0.power (gAtk0.object! a1Id) == 2 &&
+    gAtk1.power (gAtk1.object! a1Id) == 6 &&
+    gAtk2.power (gAtk2.object! a1Id) == 4 &&
+    gBlk0.power (gBlk0.object! blkId) == 1 &&
+    gBlk1.power (gBlk1.object! blkId) == 4
+
+-- Exhaustive `ObjectPred` atoms: `.shares`, `.wasCast`/`.castFrom`, general `.attachedTo`,
+-- and `.hasColor .commanderIdentity`.
+#guard
+  let bear := mkCreature "P6 Parity Bear" #[.bear] (p := 2) (t := 2)
   let tribalElf := mkCreature "P6 Tribal Elf" #[.elf] (p := 1) (t := 1)
     (statics := #[
       .continuous none (.onBattlefield (.all #[.hasType .creature, .controlledBy .you, .otherThan .this, .shares .creatureType .this]))
@@ -921,14 +927,7 @@ private def addToZone (g : Game) (card : CardDef) (owner : PlayerId) (z : Zone)
   let gCmd1 : Game := { gCmd0 with
     players := gCmd0.players.map fun (pl : Player) =>
       if pl.id == p0 then { pl with hasCommander := true, commanderColorIdentity := ColorSet.singleton .red } else pl }
-  gPar0.power (gPar0.object! parBearId) == 4 &&
-    gPar1.power (gPar1.object! parBearId) == 3 &&
-    gAtk0.power (gAtk0.object! a1Id) == 2 &&
-    gAtk1.power (gAtk1.object! a1Id) == 6 &&
-    gAtk2.power (gAtk2.object! a1Id) == 4 &&
-    gBlk0.power (gBlk0.object! blkId) == 1 &&
-    gBlk1.power (gBlk1.object! blkId) == 4 &&
-    gTri.power (namedPerm gTri peerElf.name) == 3 &&
+  gTri.power (namedPerm gTri peerElf.name) == 3 &&
     gTri.power (namedPerm gTri bear.name) == 2 &&
     gEx0.power exBear == 2 &&
     gEx1.power (gEx1.object! exBear.id) == 4 &&

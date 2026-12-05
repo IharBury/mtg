@@ -778,27 +778,6 @@ def replaceCountersPutChoice (g : Game) (target : GameObject) (kind : CounterKin
         (applied := applied) (order := order) (maxSteps := 32)
     (res.state.1, res.applied, res.state.2, res.choice?, res.remainingOrder)
 
-/-- CR 616.1 replacement loop for putting `n` counters of `kind` on `target`
-(CR 122.6 / 614.1a / 614.12). Supports printed static abilities
-(`.extraCounterOnPermanents`, `.extraPlusOneCounter`) on battlefield permanents
-(excluding `entering` itself per CR 614.12),
-as well as active `ContinuousEffect.replacement` specs with `.modifyCountersPut`.
-Returns the modified count, the updated `applied` list (CR 614.5), and the
-updated `EventCause` (CR 614.6). -/
-def replaceCountersPut (g : Game) (target : GameObject) (kind : CounterKind) (n : Nat)
-    (putter : Option PlayerId := none) (entersWith : Bool := false)
-    (entering : Option GameObject := none)
-    (applied : Array ReplacementId := #[])
-    (cause : Option EventCause := none)
-    (order : Array ReplacementId := g.replacementOrder)
-    (preBattlefield : Option (Array GameObject) := none) :
-    Nat × Array ReplacementId × Option EventCause :=
-  let (n', app', c', _, _) :=
-    g.replaceCountersPutChoice target kind n (putter := putter) (entersWith := entersWith)
-      (entering := entering) (applied := applied) (cause := cause)
-      (order := order) (preBattlefield := preBattlefield)
-  (n', app', c')
-
 /-- True when a static `StaticSubject` on `src` (controlled by `srcCtrl`), with optional
 enclosing `.continuous` scope `outerScope?`, applies to `target`.
 For `.ruleModifying` (`outerScope? = none`), `.self` matches `src` itself;

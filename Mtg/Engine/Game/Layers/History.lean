@@ -1,5 +1,5 @@
 import Mtg.Engine.Game.State.Core
-import Mtg.Engine.Game.Event.Queries
+import Mtg.Engine.Game.Event.TurnQueries
 
 /-!
 # Event-Index History, Phasing & Duration Queries (`Game.Layers.History`)

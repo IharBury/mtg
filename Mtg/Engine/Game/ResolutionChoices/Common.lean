@@ -1,4 +1,4 @@
-import Mtg.Engine.Game.PriorityActions
+import Mtg.Engine.Game.Decisions
 
 /-!
 # Shared Resolution-Choice Types & Chaining Helpers (`Game.ResolutionChoices.Common`)

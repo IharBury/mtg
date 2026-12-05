@@ -1,4 +1,4 @@
-import Mtg.Engine.Game.Leaving
+import Mtg.Engine.Game.Leaving.PlayerLeave
 
 /-!
 # State-based actions (CR 704)

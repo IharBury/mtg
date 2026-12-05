@@ -1,4 +1,3 @@
-import Mtg.Engine.Agent
 import Mtg.Engine.Tests.Builders
 import Mtg.Engine.Tests.Events.Common
 

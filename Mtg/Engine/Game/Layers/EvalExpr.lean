@@ -452,17 +452,6 @@ def evalStaticCastPred (g : Game) (src : GameObject) (pred : CastContextPred)
   EvalExpr.evalCastPredWith ops g
     (staticEvalEnv src ((g.controllerOf src).getD src.owner) triggerSubject?) pred
 
-def evalStaticPlayerPredCore (g : Game) (src : GameObject) (srcCtrl : PlayerId)
-    (p : PlayerId) (pred : PlayerPred) (colorOf : GameObject → ColorSet) (ok : GameObject → Bool)
-    (ptOf? : Option (GameObject → Int × Int) := none)
-    (kwOf? : Option (GameObject → Array KeywordAbility) := none)
-    (triggerSubject? : Option GameObject := none)
-    (hasKwExtra? : Option (GameObject → KeywordTag → Bool) := none)
-    (eventIdx? : Option Nat := none) : Bool :=
-  EvalExpr.evalPlayerPredWith
-    (staticOps src colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra?)
-    g (staticEvalEnv src srcCtrl triggerSubject? eventIdx?) p pred
-
 def matchStaticPlayerFilterCore (g : Game) (src : GameObject) (srcCtrl : PlayerId)
     (pf : PlayerFilter) (p : PlayerId) (colorOf : GameObject → ColorSet) (ok : GameObject → Bool)
     (ptOf? : Option (GameObject → Int × Int) := none)

@@ -32,6 +32,7 @@ import Mtg.Engine.Game.LandsAndMana
 import Mtg.Engine.Game.SpellTargets
 import Mtg.Engine.Game.Costs
 import Mtg.Engine.Game.Casting
+import Mtg.Engine.Game.Casting.Completion
 import Mtg.Engine.Game.ManaSolver
 import Mtg.Engine.Game.Choices
 import Mtg.Engine.Game.SacrificeDiscard
@@ -151,9 +152,9 @@ This module re-exports the `Mtg.Engine.Game.*` files, one per abstraction:
 - `Stack`: Stack entries and proposed casts (CR 405 / 601)
 - `Pending`: Pending decisions
 - `Player`: Players, actions, and setup (CR 102 / 103)
-- `Event`: Game state changes recorded for the whole game (CR 603.2 / 614.1)
+- `Event`: Game state changes recorded for the whole game (CR 603.2 / 614.1; decomposed across `Event.{Specs, Rules, InterpFrames, Tasks, Constructors, TurnQueries, CastQueries, Queries}`)
 - `State`: Core game state (`State.Core`), `StateIndex` (`State.Index`), per-entity change helpers (`State.Changes`), parallel event reducers (`PermanentReducers`, `PlayerReducers`, `ZoneReducers`), and timestamps (`State.Queries`)
-- `Layers.Base`: CR 613 Layers 1–4, play permissions, and event-log queries
+- `Layers.Base`: CR 613 Layers 1–4, active-effect queries (`Layers.EffectQueries`), LKI helpers, and event-log history queries
 - `Layers.EvalExpr`: Unified `CharacteristicOps`-parameterized pure expression evaluator
 - `Layers.Full`: CR 613 Layers 5–7d, combat queries, and single-pass `Game.snapshot`
 - `EtbReplacements`: Enters-the-battlefield replacement loop (CR 614.1c / 616.1a–g)
@@ -165,6 +166,7 @@ This module re-exports the `Mtg.Engine.Game.*` files, one per abstraction:
 - `Tokens`: Tokens (CR 111)
 - `Attachments`: Attach and unattach (CR 701.3)
 - `Movement`: Zone changes (CR 400)
+- `Expiry.Core` / `Expiry`: Transactional continuous-effect expiry (CR 611 / 613 / 800.4c) and counter placement
 - `Library`: Draws, shuffles, and library order (CR 121)
 - `ProposalReversal`: CR 734.1–734.2 proposal checkpoint reversal and post-replay departure reconciliation
 - `Leaving`: Game end and leaving the game (CR 104 / 800.4)
@@ -176,7 +178,7 @@ This module re-exports the `Mtg.Engine.Game.*` files, one per abstraction:
 - `Entering`: Cast and enters triggers (CR 601.2i / 603.6a)
 - `LandsAndMana`: Playing lands and mana abilities (CR 305 / 605)
 - `SpellTargets`: Announcing targets and modes (CR 601.2b–d)
-- `Casting`: Casting legality and payment (CR 601)
+- `Casting` / `Casting.Completion`: Pure casting legality, face/cost/mode/target helpers (`Casting`) and trampoline-draining proposal/activation/face-up completion (`Casting.Completion`) (CR 601)
 - `Choices`: Resolution choices
 - `Costs`: Total costs (CR 601.2f–h)
 - `CastSpell`: The casting process (CR 601.2)

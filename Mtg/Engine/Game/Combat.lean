@@ -1,4 +1,5 @@
 import Mtg.Engine.Game.Choices
+import Mtg.Engine.Game.Damage
 
 /-!
 # Combat (CR 506–510)

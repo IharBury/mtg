@@ -49,11 +49,6 @@ def englishName : Step → String
 instance : ToString Step where
   toString := englishName
 
-/-- Beginning phase: untap, upkeep, draw (CR 501.1). -/
-def isBeginningPhase : Step → Bool
-  | .untap | .upkeep | .draw => true
-  | _ => false
-
 /-- Combat phase steps (CR 506). -/
 def isCombatPhase : Step → Bool
   | .beginningOfCombat | .declareAttackers | .declareBlockers
@@ -63,11 +58,6 @@ def isCombatPhase : Step → Bool
 /-- Either main phase (CR 505). -/
 def isMainPhase : Step → Bool
   | .precombatMain | .postcombatMain => true
-  | _ => false
-
-/-- Ending phase: end step and cleanup step (CR 512). -/
-def isEndingPhase : Step → Bool
-  | .end | .cleanup => true
   | _ => false
 
 /-- Players do not normally receive priority during the untap step (CR 502.4)
