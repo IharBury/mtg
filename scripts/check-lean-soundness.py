@@ -5,7 +5,9 @@ Rejects:
 1. Bare `axiom` declarations under `Mtg/`.
 2. Bare `admit` tactic uses under `Mtg/`.
 3. Soundness-weakening `set_option` overrides under `Mtg/` and matching
-   `leanOptions` / `moreLeanArgs` / `weakLeanArgs` entries in `lakefile.toml`:
+   `leanOptions` / `moreLeanArgs` / `weakLeanArgs` entries in `lakefile.toml`
+   (stripping one leading `weak.` component in `lakefile.toml` / `-D` args to
+   mirror `Lean.Language.Lean.reparseOptions`):
    - `warningAsError false` (would allow `sorry` warnings under `--wfail`)
    - `warn.sorry false` (silences `declaration uses sorry` even under `--wfail`)
    - `debug.skipKernelTC true` (bypasses Lean kernel type checking)
@@ -464,6 +466,13 @@ def _flatten_lean_options(table: dict[str, Any], prefix: str = "") -> list[tuple
     return items
 
 
+def _strip_weak_prefix(name: str) -> str:
+    """Mirror `Lean.Language.Lean.reparseOptions` (`name.replacePrefix `weak Name.anonymous`)."""
+    if name.startswith("weak."):
+        return name[len("weak.") :]
+    return name
+
+
 def _check_lean_args(args: Any, source_label: str, hits: list[str]) -> None:
     if isinstance(args, str):
         arg_list = [args]
@@ -489,12 +498,13 @@ def _check_lean_args(args: Any, source_label: str, hits: list[str]) -> None:
         if "=" not in spec:
             continue
         raw_name, raw_val = spec.split("=", 1)
-        name = raw_name.strip().replace("«", "").replace("»", "")
+        clean_name = raw_name.strip().replace("«", "").replace("»", "")
+        lookup_name = _strip_weak_prefix(clean_name)
         val = raw_val.strip()
-        forbidden_val = FORBIDDEN_SET_OPTIONS.get(name)
+        forbidden_val = FORBIDDEN_SET_OPTIONS.get(lookup_name)
         if forbidden_val is not None and val == forbidden_val:
             hits.append(
-                f"{source_label}: forbidden Lean CLI override `-D{name}={forbidden_val}`"
+                f"{source_label}: forbidden Lean CLI override `-D{clean_name}={forbidden_val}`"
             )
 
 
@@ -510,8 +520,9 @@ def scan_lakefile(lakefile_path: Path, path_label: str) -> list[str]:
         if isinstance(lean_opts, dict):
             for opt_name, raw_val in _flatten_lean_options(lean_opts):
                 clean_name = opt_name.replace("«", "").replace("»", "")
+                lookup_name = _strip_weak_prefix(clean_name)
                 val = _normalize_option_value(raw_val)
-                forbidden_val = FORBIDDEN_SET_OPTIONS.get(clean_name)
+                forbidden_val = FORBIDDEN_SET_OPTIONS.get(lookup_name)
                 if forbidden_val is not None and val == forbidden_val:
                     hits.append(
                         f"{path_label} ({scope}): forbidden leanOptions entry "
