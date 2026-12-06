@@ -1,6 +1,5 @@
 import Mtg.Engine.Card.CostManaPrint
 import Mtg.Engine.Card.Counter
-import Mtg.Engine.Game.Damage
 import Mtg.Engine.Game.Entering
 import Mtg.Engine.Game.Tokens
 

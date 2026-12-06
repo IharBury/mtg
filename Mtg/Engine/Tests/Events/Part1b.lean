@@ -777,9 +777,8 @@ substitutions vs mana-derived colors):
 3. Layer 3 `.replaceColorWord` rewrites color words in rules-text abilities
    (protection, cast-color triggers, target filters) without altering colors
    derived from `manaCost` or `colorIndicator` (CR 202.2 / 612.1 / 612.2). -/
+-- 1. Peer static abilities preserved under `hasCwStaticEff && !needStaticsTs`
 #guard
-  let opp : PlayerId := ⟨1⟩
-  -- 1. Peer static abilities preserved under `hasCwStaticEff && !needStaticsTs`
   let lordCard : CardDef :=
     { creature "Phase9 Trample Lord" ManaCost.empty #[.beast] 3 3 with
       staticAbilities := #[.creaturesYouControlHave #[Keyword.trample]] }
@@ -801,13 +800,15 @@ substitutions vs mana-derived colors):
       (.layered (.creaturesWithout #[Keyword.flying])
         (.abilities { staticAbilities := #[.noMaximumHandSize] } .none) .untilEndOfTurn)
   let grantBear := (gGrantPeer.battlefield.filter (·.name == "Event Bear"))[0]!
-  let peerStaticsOk :=
-    gCw.hasTrample (gCw.object! peerBear.id) &&
+  gCw.hasTrample (gCw.object! peerBear.id) &&
     (gCw.staticAbilities (gCw.object! lord.id)).contains (.creaturesYouControlHave #[Keyword.trample]) &&
     (gCw.staticAbilities (gCw.object! lord.id)).contains .noMaximumHandSize &&
     !gCwPhased.hasTrample (gCwPhased.object! peerBear.id) &&
     gGrantPeer.hasTrample grantBear
-  -- 2. `untilSourceLeaves` vs `whileSourceOnBattlefield` across phasing
+
+-- 2. `untilSourceLeaves` vs `whileSourceOnBattlefield` across phasing
+#guard
+  let opp : PlayerId := ⟨1⟩
   let invCard : CardDef :=
     { name := "Phase9 Secret Invasion", manaCost := ManaCost.empty, types := #[.enchantment] }
   let gPh0 :=
@@ -828,8 +829,7 @@ substitutions vs mana-derived colors):
     (gPh0.createEffect (.controlWhileSource host.id opp inv.id)).createEffect
       (.hexproofWhileSource host.id inv.id)
   let gWhilePhased := gWhile.phaseOut (gWhile.object! inv.id)
-  let phasingDurationOk :=
-    (gUntilPhased.object! inv.id).status.phasedOut &&
+  (gUntilPhased.object! inv.id).status.phasedOut &&
     gUntilPhased.name (gUntilPhased.object! host.id) == "Event Hero" &&
     gUntilPhased.controllerOf (gUntilPhased.object! host.id) == some opp &&
     gUntilLeft.name (gUntilLeft.object! host.id) == "Event Bear" &&
@@ -838,7 +838,10 @@ substitutions vs mana-derived colors):
     gWhile.hasHexproof (gWhile.object! host.id) &&
     gWhilePhased.controllerOf (gWhilePhased.object! host.id) == some me &&
     !gWhilePhased.hasHexproof (gWhilePhased.object! host.id)
-  -- 3. Layer 3 text substitutions vs mana-cost/color-indicator colors
+
+-- 3. Layer 3 text substitutions vs mana-cost/color-indicator colors
+#guard
+  let opp : PlayerId := ⟨1⟩
   let blueMage : CardDef :=
     { bear with
       name := "Phase9 Blue Mage"
@@ -876,8 +879,7 @@ substitutions vs mana-derived colors):
       (.layered (.objects #[u.id]) (.text (.replaceColorWord .blue .red)) .untilEndOfTurn)).createEffect
       (.layered (.objects #[crit.id]) (.text (.replaceColorWord .blue .white)) .untilEndOfTurn)
   let critTargets := gTxt.legalSpellTargets me (gTxt.object! crit.id)
-  let textColorOk :=
-    gTxt.colors (gTxt.object! u.id) == ColorSet.singleton .blue &&
+  gTxt.colors (gTxt.object! u.id) == ColorSet.singleton .blue &&
     gTxt.protectedFrom (gTxt.object! u.id) (gTxt.object! rSrc.id) &&
     !gTxt.protectedFrom (gTxt.object! u.id) (gTxt.object! bSrc.id) &&
     gTxt.triggeredAbilities (gTxt.object! u.id) == #[.onCastColorScry .red 2] &&
@@ -885,7 +887,6 @@ substitutions vs mana-derived colors):
     critTargets.contains (.permanent wSrc.id) &&
     critTargets.contains (.permanent rSrc.id) &&
     !critTargets.contains (.permanent bSrc.id)
-  peerStaticsOk && phasingDurationOk && textColorOk
 
 /- Phase 9 isolation suite (summoning sickness across phasing and arrival zone
 continuity, plus `post.snapshot` in `.creatureYouControlDealtDamage` and

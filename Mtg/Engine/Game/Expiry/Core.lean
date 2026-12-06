@@ -60,6 +60,7 @@ def coDepartingIds (g : Game) (seedIds : Array ObjectId)
           let matchesSrc :=
             match d with
             | .whileSourceOnBattlefield src
+            | .whileTapped src
             | .untilSourceLeaves src
             | .whileSourceHasCounter src _
             | .whileInZone src _ => out.contains src
@@ -78,14 +79,17 @@ def coDepartingIds (g : Game) (seedIds : Array ObjectId)
         !(allSrcs.any (fun sid => effectObject? e == some sid)) &&
         match e with
         | .gameRule (.commandEmblem _) (.whileSourceOnBattlefield src)
+        | .gameRule (.commandEmblem _) (.whileTapped src)
         | .gameRule (.commandEmblem _) (.untilSourceLeaves src)
         | .gameRule (.commandEmblem _) (.whileSourceHasCounter src _)
         | .gameRule (.commandEmblem _) (.whileInZone src _)
         | .layered _ (.control _) (.whileSourceOnBattlefield src)
+        | .layered _ (.control _) (.whileTapped src)
         | .layered _ (.control _) (.untilSourceLeaves src)
         | .layered _ (.control _) (.whileSourceHasCounter src _)
         | .layered _ (.control _) (.whileInZone src _)
         | .layered _ (.copy _) (.whileSourceOnBattlefield src)
+        | .layered _ (.copy _) (.whileTapped src)
         | .layered _ (.copy _) (.untilSourceLeaves src)
         | .layered _ (.copy _) (.whileSourceHasCounter src _)
         | .layered _ (.copy _) (.whileInZone src _) =>
@@ -116,6 +120,7 @@ def coDepartingIds (g : Game) (seedIds : Array ObjectId)
       else
         match e with
         | .layered _ (.control _) (.whileSourceOnBattlefield src)
+        | .layered _ (.control _) (.whileTapped src)
         | .layered _ (.control _) (.untilSourceLeaves src)
         | .layered _ (.control _) (.whileSourceHasCounter src _) =>
           if cmdInitSeeds.contains src then some eid else none
@@ -131,6 +136,7 @@ def coDepartingIds (g : Game) (seedIds : Array ObjectId)
       else
         match e with
         | .layered _ (.copy _) (.whileSourceOnBattlefield src)
+        | .layered _ (.copy _) (.whileTapped src)
         | .layered _ (.copy _) (.untilSourceLeaves src)
         | .layered _ (.copy _) (.whileSourceHasCounter src _) =>
           if cmdInitSeeds.contains src then some eid else none

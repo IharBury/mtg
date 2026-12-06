@@ -43,6 +43,17 @@ def drawOneCard (g : Game) (p : PlayerId)
       let pl := g.player p
       g.logMsg s!"{pl.name} draws {cardName}"
 
+/-- Whether a card draw is currently paused awaiting a replacement/legend prompt
+(`sbaPaused`) or a reveal-until draw replacement choice
+(`ModeChoiceTarget.replaceDraw`, e.g. *Abundance*). Unlike `g.pending != .none`,
+this avoids false pauses when direct `g.draw` calls run while an unrelated
+`.priority` or proposal prompt is open. -/
+def drawPaused (g : Game) : Bool :=
+  g.sbaPaused ||
+    match g.pending with
+    | .resolutionChoice _ (.chooseOption (.mode (.replaceDraw ..) _ _)) => true
+    | _ => false
+
 mutual
 /-- Run the CR 616.1 replacement loop for a single card draw by `p`
 (CR 121.2 / 614.5 / 614.6 / 616.1; ruling 193). Each selected draw replacement
@@ -148,8 +159,7 @@ partial def drawOneWithReplacements (g : Game) (p : PlayerId)
           s!"{(g.player p).name} may choose land (mode 0) or nonland (mode 1) to replace the draw, or decline"
 
 /-- Execute `remaining` replacement-expanded sub-draws for `p` carrying `applied`
-and `cause`, chaining `.drawSubDraws` if any sub-draw pauses on
-`Pending.chooseReplacement`. -/
+and `cause`, chaining `.drawSubDraws` if any sub-draw pauses (`drawPaused`). -/
 partial def drawSubDraws (g : Game) (p : PlayerId) (remaining : Nat)
     (applied : Array ReplacementId) (cause : Option EventCause := none) : Game := Id.run do
   let mut g := g
@@ -157,7 +167,7 @@ partial def drawSubDraws (g : Game) (p : PlayerId) (remaining : Nat)
     if !g.stillInGame p || g.drewFromEmpty p then
       return g
     g := g.drawOneWithReplacements p (applied := applied) (cause := cause)
-    if g.pending != .none then
+    if g.drawPaused then
       let rem := remaining - (i + 1)
       if rem > 0 then
         g := g.chainWork (.drawSubDraws p rem applied cause)
@@ -168,7 +178,7 @@ end
 def draw (g : Game) (p : PlayerId) (n : Nat := 1)
     (cause : Option EventCause := none) : Game :=
   if !g.stillInGame p then g
-  else if g.sbaPaused then
+  else if g.drawPaused then
     if n == 0 then g else g.chainWork (.draw p n cause)
   else
   let (g0, cause?) : Game × Option EventCause :=
@@ -198,7 +208,7 @@ def draw (g : Game) (p : PlayerId) (n : Nat := 1)
       if !g.stillInGame p || g.drewFromEmpty p then
         return g
       g := g.drawOneWithReplacements p (cause := cause?)
-      if g.pending != .none then
+      if g.drawPaused then
         let rem := n - (i + 1)
         if rem > 0 then
           g := g.chainWork (.draw p rem cause?)
@@ -226,7 +236,7 @@ def finishBeginRecruit (g : Game) (p : PlayerId) : Game :=
 1/1 white Human Soldier (the Recruit keyword action). -/
 def beginRecruit (g : Game) (p : PlayerId) : Game :=
   let g := g.draw p 1
-  if g.sbaPaused then
+  if g.drawPaused then
     g.chainWork (.finishBeginRecruit p)
   else
     g.finishBeginRecruit p

@@ -1,5 +1,7 @@
 import Mtg.Engine.Card.AstTransform
 import Mtg.Engine.Game.Interpreter.Common
+import Mtg.Engine.Game.ResolutionEffects
+import Mtg.Engine.Game.ResolutionHelpers
 
 /-!
 # Interpreter Action Family 9: `installEffect`

@@ -1,4 +1,9 @@
+import Mtg.Engine.Game.Casting.Completion
+import Mtg.Engine.Game.Designations
 import Mtg.Engine.Game.Interpreter.Common
+import Mtg.Engine.Game.Phasing
+import Mtg.Engine.Game.ResolutionEffects
+import Mtg.Engine.Game.ResolutionHelpers
 
 /-!
 # Interpreter Action Families 2 & 3: `create` and `permanent`

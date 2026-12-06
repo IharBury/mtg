@@ -599,9 +599,7 @@ private def mustHold (label : String) (ok : Bool) : Bool :=
   mustHold "morphAndResCastOk" morphAndResCastOk
 
 #guard
-  -- 5. Single-writer `entersWith`, Cursed Mirror EOT `isCopy == false`, `PendingReplacement.move`
-  --    `attachedTo` preservation, replaced `ZoneVerb.discard` / `.sacrifice`,
-  --    `recordPutCounters` replaced count `n'`, and CR 119.5 `setLife` life gain.
+  -- 5a. Single-writer `entersWith` and Cursed Mirror EOT `isCopy == false`.
   let (gSingleWriter, swStartIdx, swNewId) :=
     let g := addPermanent miniAfterDraw samsonDef14 me me
     let g := insertObject g pwPlusDef14 me (.hand me)
@@ -641,6 +639,19 @@ private def mustHold (label : String) (ok : Bool) : Bool :=
     let mPerm := (gCopy.battlefield.filter (fun (o : GameObject) => o.printed.name == "Phase14 Cursed Mirror"))[0]!.id
     let gClean := gCopy.clearEOT
     (gCopy, gClean, mPerm)
+  let singleWriterAndMirrorOk :=
+    (gSingleWriter.object! swNewId).status.loyaltyCounters == 5 &&
+    swHasLoyalty5 && swZeroCounterEvents &&
+    (gMirrorCopy14.snapshot (gMirrorCopy14.object! mirrorPermId)).isCopy &&
+    gMirrorCopy14.name (gMirrorCopy14.object! mirrorPermId) == hero.name &&
+    !(gMirrorClean14.snapshot (gMirrorClean14.object! mirrorPermId)).isCopy &&
+    gMirrorClean14.name (gMirrorClean14.object! mirrorPermId) == "Phase14 Cursed Mirror" &&
+    [gSingleWriter, gMirrorCopy14, gMirrorClean14].all
+      (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
+  mustHold "singleWriterAndMirrorOk" singleWriterAndMirrorOk
+
+#guard
+  -- 5b. `PendingReplacement.move` `attachedTo` preservation across parity-choice Aura entry.
   let auraOddEvenDef : CardDef := {
     name := "Phase14 Parity Aura"
     types := #[.enchantment]
@@ -656,6 +667,17 @@ private def mustHold (label : String) (ok : Bool) : Bool :=
     let gA := mustApply gP me (.chooseMode 1)
     let aPerm := (gA.battlefield.filter (fun (o : GameObject) => o.name == "Phase14 Parity Aura"))[0]!.id
     (gP, gA, hostId, aPerm)
+  let auraAttachedOk :=
+    (match gAuraPaused.pending with | Pending.chooseReplacement p _ => p == me | _ => false) &&
+    (gAuraAttached.object! auraPermId).attachedTo == some auraHostId &&
+    (gAuraAttached.object! auraPermId).status.chosenOdd == some true &&
+    [gAuraPaused, gAuraAttached].all
+      (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
+  mustHold "auraAttachedOk" auraAttachedOk
+
+#guard
+  -- 5c. Replaced `ZoneVerb.discard` / `.sacrifice`, `recordPutCounters` replaced count `n'`,
+  --     and CR 119.5 `setLife` life gain.
   let discardVerbPreserved :=
     let gD0 := insertObject miniAfterDraw bear me (.hand me)
     let hid := ((gD0.player me).hand.filter (fun id => (gD0.object! id).name == bear.name))[0]!
@@ -693,20 +715,11 @@ private def mustHold (label : String) (ok : Bool) : Bool :=
       (g3.player me).life == 25 &&
       g3.loggedLifeGained me == 5
     (g3, ok)
-  let singleWriterAndMirrorOk :=
-    (gSingleWriter.object! swNewId).status.loyaltyCounters == 5 &&
-    swHasLoyalty5 && swZeroCounterEvents &&
-    (gMirrorCopy14.snapshot (gMirrorCopy14.object! mirrorPermId)).isCopy &&
-    gMirrorCopy14.name (gMirrorCopy14.object! mirrorPermId) == hero.name &&
-    !(gMirrorClean14.snapshot (gMirrorClean14.object! mirrorPermId)).isCopy &&
-    gMirrorClean14.name (gMirrorClean14.object! mirrorPermId) == "Phase14 Cursed Mirror" &&
-    (match gAuraPaused.pending with | Pending.chooseReplacement p _ => p == me | _ => false) &&
-    (gAuraAttached.object! auraPermId).attachedTo == some auraHostId &&
-    (gAuraAttached.object! auraPermId).status.chosenOdd == some true &&
+  let verbsCountersLifeOk :=
     discardVerbPreserved && sacExileVerbOk && countersAndLifeSubOk &&
-    [gSingleWriter, gMirrorCopy14, gMirrorClean14, gAuraPaused, gAuraAttached, gSacExile, gCountersAndLife].all
+    [gSacExile, gCountersAndLife].all
       (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g)
-  mustHold "singleWriterAndMirrorOk" singleWriterAndMirrorOk
+  mustHold "verbsCountersLifeOk" verbsCountersLifeOk
 
 #guard
   -- 6. Combat `replaceDamage` CR 616.1 chooser, `DamageEvent.prevented`, and planeswalker shield + loyalty.
@@ -768,12 +781,7 @@ private def mustHold (label : String) (ok : Bool) : Bool :=
   mustHold "combatDmgAndShieldPwOk" combatDmgAndShieldPwOk
 
 #guard
-  let planDef14 : CardDef := {
-    name := "Phase14 Plan"
-    types := #[.enchantment]
-  }
-  -- 7. Simultaneous batch `preBattlefield` look-back, `.attackPumpPerPlains` `DelayedTrigger`
-  --    & CR 608.2b fizzle, reflexive trigger CR 608.2b fizzle, and flicker `followMovedToZone?`.
+  -- 7a. Simultaneous batch `preBattlefield` look-back and flicker `followMovedToZone?`.
   let diesWatcherDef : CardDef := {
     bear with
     name := "Phase14 Dies Watcher"
@@ -791,82 +799,6 @@ private def mustHold (label : String) (ok : Bool) : Bool :=
       let g := g.destroyPermanent (g.object! w1) (cause := some testCause) (preBattlefield := some preBf)
       g.destroyPermanent (g.object! w2) (cause := some testCause) (preBattlefield := some preBf)
     (g1, g1.waitingTriggers.size == 2)
-  let (gDtFizzle, gDtLki, dtFizzleOk) :=
-    let g0 := addPermanent miniAfterDraw bear me me
-    let card0Present := (g0.findObject? ⟨0⟩).isSome
-    let bId := (g0.battlefield.filter (fun (o : GameObject) => o.name == "Event Bear"))[0]!.id
-    let (g1, dtCause) := g0.allocDelayedCause (some me) none
-    let g1 := g1.registerDelayedTrigger {
-      controller := me
-      source := none
-      kind := .onAttackThisTurn Effect.triggerPumpTargetPerPlains
-      cause := dtCause
-    }
-    let regOk := g1.delayedTriggers.any (fun (dt : DelayedTrigger) =>
-      dt.kind == DelayedTriggerKind.onAttackThisTurn Effect.triggerPumpTargetPerPlains && dt.source.isNone)
-    let g2 := g1.record (GameEvent.attackersDeclared g1.turnNumber me #[(g1.snapshot (g1.object! bId), .player opp)])
-    let g2 := g2.receivePriority me
-    let sourcelessOk :=
-      card0Present &&
-      (match g2.stack.back?.bind (fun se => g2.findObject? se.objectId) with
-       | some stObj => stObj.sourceId.isNone && stObj.name == "Delayed Trigger's ability"
-       | none => false) &&
-      g2.events.any (fun e =>
-        match e.change with
-        | .rules (.triggerQueue (.triggered src _ ab _)) =>
-          ab == TriggeredAbility.onYouAttackPumpTargetPerPlains &&
-          src.id.isNone && src.name == "Delayed Trigger"
-        | _ => false)
-    let g3 := mustApply g2 me (.target (Target.permanent bId))
-    let (g4, _) := g3.move bId (.graveyard me) none (cause := some testCause)
-    let preRes := g4.events.size
-    let g5 := g4.resolveTop
-    let fizzled :=
-      g5.stack.isEmpty &&
-      (g5.events.extract preRes g5.events.size).any (fun e =>
-        match e.change with
-        | .rules (.stackObject (.removedOnResolution _)) => true
-        | _ => false)
-    -- Also verify stored Saga LKI (`dt.source == some sagaLki`) preserves `sourceId == some sagaId`.
-    let sagaPlaceholderDef : CardDef := {
-      name := "Roads Go Ever, Ever On"
-      types := #[.enchantment]
-      subtypes := #[.saga]
-    }
-    let gS0 := addPermanent (addPermanent miniAfterDraw bear me me) sagaPlaceholderDef me me
-    let sbId := (gS0.battlefield.filter (fun (o : GameObject) => o.name == "Event Bear"))[0]!.id
-    let sagaId := (gS0.battlefield.filter (fun (o : GameObject) => o.name == "Roads Go Ever, Ever On"))[0]!.id
-    let (gS1, _) := gS0.move sagaId (.graveyard me) none (cause := some testCause)
-    let (gS1, dtCauseS) := gS1.allocDelayedCause (some me) (some sagaId)
-    let gS1 := gS1.registerDelayedTrigger {
-      controller := me
-      source := gS1.damageSourceById? sagaId
-      kind := .onAttackThisTurn Effect.triggerPumpTargetPerPlains
-      cause := dtCauseS
-    }
-    let gS2 := (gS1.record (GameEvent.attackersDeclared gS1.turnNumber me
-      #[(gS1.snapshot (gS1.object! sbId), .player opp)])).receivePriority me
-    let lkiSourceOk :=
-      match gS2.stack.back?.bind (fun se => gS2.findObject? se.objectId) with
-      | some stObj => stObj.sourceId == some sagaId && stObj.name == "Roads Go Ever, Ever On's ability"
-      | none => false
-    (g5, gS2, regOk && sourcelessOk && fizzled && lkiSourceOk)
-  let (gReflFizzle, reflFizzleOk) :=
-    let g0 := addPermanent (addPermanent miniAfterDraw planDef14 me me) bear opp opp
-    let planId := (g0.battlefield.filter (fun (o : GameObject) => o.name == "Phase14 Plan"))[0]!.id
-    let bId := (g0.battlefield.filter (fun (o : GameObject) => o.name == "Event Bear" && o.controller == some opp))[0]!.id
-    let g1 := mustApply (g0.applyTriggeredAbility me .onFourthPlanDividedDamage (some planId)) me
-      (.divideDamage #[(Target.permanent bId, 7)])
-    let (g2, _) := g1.move bId .exile none (cause := some testCause)
-    let preRes := g2.events.size
-    let g3 := g2.resolveTop
-    let fizzled :=
-      g3.stack.isEmpty &&
-      (g3.events.extract preRes g3.events.size).any (fun e =>
-        match e.change with
-        | .rules (.stackObject (.removedOnResolution _)) => true
-        | _ => false)
-    (g3, fizzled)
   let (gFlickerIso, flickerIsoOk) :=
     let g0 := addPermanent miniAfterDraw bear me me
     let origId := (g0.battlefield.filter (fun (o : GameObject) => o.name == "Event Bear"))[0]!.id
@@ -877,11 +809,95 @@ private def mustHold (label : String) (ok : Bool) : Bool :=
       (g2.followMovedToZone? origId (fun (z : Zone) => z == Zone.exile)).isNone &&
       (g2.followMovedToZone? exId (fun (z : Zone) => z == Zone.hand me)).map (fun (o : GameObject) => o.id) == some handId
     (g2, ok)
-  let batchLookbackAndFlickerOk :=
-    simDiesOk && dtFizzleOk && reflFizzleOk && flickerIsoOk &&
-    [gSimDies, gDtFizzle, gDtLki, gReflFizzle, gFlickerIso].all (fun g =>
-      Game.replayEvents g.events == g && allRulesEventsClassified g)
-  mustHold "batchLookbackAndFlickerOk" batchLookbackAndFlickerOk
+  mustHold "simDiesAndFlickerOk"
+    (simDiesOk && flickerIsoOk &&
+     [gSimDies, gFlickerIso].all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g))
+
+#guard
+  -- 7b. `.attackPumpPerPlains` `DelayedTrigger` sourceless & LKI source + CR 608.2b fizzle.
+  let g0 := addPermanent miniAfterDraw bear me me
+  let card0Present := (g0.findObject? ⟨0⟩).isSome
+  let bId := (g0.battlefield.filter (fun (o : GameObject) => o.name == "Event Bear"))[0]!.id
+  let (g1, dtCause) := g0.allocDelayedCause (some me) none
+  let g1 := g1.registerDelayedTrigger {
+    controller := me
+    source := none
+    kind := .onAttackThisTurn Effect.triggerPumpTargetPerPlains
+    cause := dtCause
+  }
+  let regOk := g1.delayedTriggers.any (fun (dt : DelayedTrigger) =>
+    dt.kind == DelayedTriggerKind.onAttackThisTurn Effect.triggerPumpTargetPerPlains && dt.source.isNone)
+  let g2 := (g1.record (GameEvent.attackersDeclared g1.turnNumber me
+    #[(g1.snapshot (g1.object! bId), .player opp)])).receivePriority me
+  let sourcelessOk :=
+    card0Present &&
+    (match g2.stack.back?.bind (fun se => g2.findObject? se.objectId) with
+     | some stObj => stObj.sourceId.isNone && stObj.name == "Delayed Trigger's ability"
+     | none => false) &&
+    g2.events.any (fun e =>
+      match e.change with
+      | .rules (.triggerQueue (.triggered src _ ab _)) =>
+        ab == TriggeredAbility.onYouAttackPumpTargetPerPlains &&
+        src.id.isNone && src.name == "Delayed Trigger"
+      | _ => false)
+  let g3 := mustApply g2 me (.target (Target.permanent bId))
+  let (g4, _) := g3.move bId (.graveyard me) none (cause := some testCause)
+  let preRes := g4.events.size
+  let gDtFizzle := g4.resolveTop
+  let fizzled :=
+    gDtFizzle.stack.isEmpty &&
+    (gDtFizzle.events.extract preRes gDtFizzle.events.size).any (fun e =>
+      match e.change with
+      | .rules (.stackObject (.removedOnResolution _)) => true
+      | _ => false)
+  let sagaPlaceholderDef : CardDef := {
+    name := "Roads Go Ever, Ever On"
+    types := #[.enchantment]
+    subtypes := #[.saga]
+  }
+  let gS0 := addPermanent (addPermanent miniAfterDraw bear me me) sagaPlaceholderDef me me
+  let sbId := (gS0.battlefield.filter (fun (o : GameObject) => o.name == "Event Bear"))[0]!.id
+  let sagaId := (gS0.battlefield.filter (fun (o : GameObject) => o.name == "Roads Go Ever, Ever On"))[0]!.id
+  let (gS1, _) := gS0.move sagaId (.graveyard me) none (cause := some testCause)
+  let (gS1, dtCauseS) := gS1.allocDelayedCause (some me) (some sagaId)
+  let gS1 := gS1.registerDelayedTrigger {
+    controller := me
+    source := gS1.damageSourceById? sagaId
+    kind := .onAttackThisTurn Effect.triggerPumpTargetPerPlains
+    cause := dtCauseS
+  }
+  let gDtLki := (gS1.record (GameEvent.attackersDeclared gS1.turnNumber me
+    #[(gS1.snapshot (gS1.object! sbId), .player opp)])).receivePriority me
+  let lkiSourceOk :=
+    match gDtLki.stack.back?.bind (fun se => gDtLki.findObject? se.objectId) with
+    | some stObj => stObj.sourceId == some sagaId && stObj.name == "Roads Go Ever, Ever On's ability"
+    | none => false
+  mustHold "dtFizzleAndLkiOk"
+    (regOk && sourcelessOk && fizzled && lkiSourceOk &&
+     [gDtFizzle, gDtLki].all (fun g => Game.replayEvents g.events == g && allRulesEventsClassified g))
+
+#guard
+  -- 7c. Reflexive trigger CR 608.2b fizzle.
+  let planDef14 : CardDef := {
+    name := "Phase14 Plan"
+    types := #[.enchantment]
+  }
+  let g0 := addPermanent (addPermanent miniAfterDraw planDef14 me me) bear opp opp
+  let planId := (g0.battlefield.filter (fun (o : GameObject) => o.name == "Phase14 Plan"))[0]!.id
+  let bId := (g0.battlefield.filter (fun (o : GameObject) => o.name == "Event Bear" && o.controller == some opp))[0]!.id
+  let g1 := mustApply (g0.applyTriggeredAbility me .onFourthPlanDividedDamage (some planId)) me
+    (.divideDamage #[(Target.permanent bId, 7)])
+  let (g2, _) := g1.move bId .exile none (cause := some testCause)
+  let preRes := g2.events.size
+  let gReflFizzle := g2.resolveTop
+  let fizzled :=
+    gReflFizzle.stack.isEmpty &&
+    (gReflFizzle.events.extract preRes gReflFizzle.events.size).any (fun e =>
+      match e.change with
+      | .rules (.stackObject (.removedOnResolution _)) => true
+      | _ => false)
+  mustHold "reflFizzleOk"
+    (fizzled && Game.replayEvents gReflFizzle.events == gReflFizzle && allRulesEventsClassified gReflFizzle)
 
 #guard
   -- 8. CR 800.4a/c/d/i/j multiplayer `concede` cleanup & replay determinism.

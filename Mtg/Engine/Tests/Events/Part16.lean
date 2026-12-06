@@ -1012,67 +1012,76 @@ private def urComboLandDef : CardDef := {
   mustHold "4.replay" (replayOk #[gUnlessDeclined]) &&
   mustHold "4.replay" (replayOk #[gUnlessFlushed])
 
-#guard
-  -- 4b(ii). Explicit `chosenX = some 0` precedence over permanent `sourceId` `chosenXOf? == some 5`
-  --         across unified `Interpreter` (`warriorsX`, `applyUnifiedAbility`),
-  --         `TaskFrame.interp`, `WorkStep.continueSpellModes`, `acceptMay`, `chooseMode`, and `Instruction.addMana`:
-  let xHydraPermDef : CardDef :=
-    creature "P50i4 XSourceHydra" { symbols := #[.x] } #[.hydra] 3 3
-  let gXSrc0 := (insertObject gBase xHydraPermDef p0 (.hand p0)).addMana p0 .colorless 5
+private def xHydraPermDef16 : CardDef :=
+  creature "P50i4 XSourceHydra" { symbols := #[.x] } #[.hydra] 3 3
+
+private def gXSrcBf16 : Game :=
+  let gXSrc0 := (insertObject gBase xHydraPermDef16 p0 (.hand p0)).addMana p0 .colorless 5
   let gXSrcCast :=
     mustApply (mustApply (mustApply gXSrc0 p0 (.cast (gXSrc0.player p0).hand.back!)) p0 (.chooseX 5)) p0 .pay
-  let gXSrcBf := mustApply (mustApply (mustApply gXSrcCast p0 .pass) p1 .pass) p2 .pass
-  let xSrcId := (gXSrcBf.permanentsOf p0).find? (·.name == xHydraPermDef.name) |>.get!.id
-  let srcHasX5 := gXSrcBf.chosenXOf? xSrcId == some 5
-  -- 1. Unified `Interpreter` (`createTokens` Warriors with `ValueExpr.chosenX`):
+  mustApply (mustApply (mustApply gXSrcCast p0 .pass) p1 .pass) p2 .pass
+
+private def xSrcId16 : ObjectId :=
+  (gXSrcBf16.permanentsOf p0).find? (·.name == xHydraPermDef16.name) |>.get!.id
+
+private def loseXEff16 : Effect := {
+  body := Instruction.loseLife .chosenX .opponents
+}
+
+#guard
+  -- 4b(ii-a). Explicit `chosenX = some 0` precedence over permanent `sourceId` `chosenXOf? == some 5`
+  --           across unified `Interpreter` (`createTokens`), `applyAbilityEffect`, and `TaskFrame.interp`.
+  let srcHasX5 := gXSrcBf16.chosenXOf? xSrcId16 == some 5
   let warriorsEff : Effect := {
     body := Instruction.createTokens .warrior .chosenX
   }
-  let gWarriorsZero := gXSrcBf.applyEffect p0 warriorsEff #[] (chosenX := some 0) (sourceId := some xSrcId)
-  let gWarriorsFallback := gXSrcBf.applyEffect p0 warriorsEff #[] (chosenX := none) (sourceId := some xSrcId)
+  let gWarriorsZero := gXSrcBf16.applyEffect p0 warriorsEff #[] (chosenX := some 0) (sourceId := some xSrcId16)
+  let gWarriorsFallback := gXSrcBf16.applyEffect p0 warriorsEff #[] (chosenX := none) (sourceId := some xSrcId16)
   let countWarriors (g : Game) : Nat :=
     ((g.permanentsOf p0).filter (fun o => g.hasSubtype o .warrior || o.name.contains "Warrior")).size
-  -- 2. `applyUnifiedAbility`:
-  let loseXEff : Effect := {
-    body := Instruction.loseLife .chosenX .opponents
-  }
   let gAbZero :=
-    gXSrcBf.applyAbilityEffect p0 loseXEff #[] (sourceId := some xSrcId) (chosenX := some 0)
+    gXSrcBf16.applyAbilityEffect p0 loseXEff16 #[] (sourceId := some xSrcId16) (chosenX := some 0)
   let gAbFallback :=
-    gXSrcBf.applyAbilityEffect p0 loseXEff #[] (sourceId := some xSrcId) (chosenX := none)
-  -- 3. `TaskFrame.interp` (`chosenX := 0`, `lastKnownToughness := some 7`):
-  --    On-battlefield `xSrcId` (`3/3`) deals `0 + 3 = 3` (`20 -> 17`, proving `chosenX = 0` beats
-  --    `xSrcId`'s `chosenXOf? = some 5` and is not swapped with `lastKnownToughness = some 7`), and
-  --    off-battlefield (`sourceId := none`) deals `0 + 7 = 7` (`20 -> 13`, proving `lastKnownToughness`
-  --    is preserved in its own slot):
+    gXSrcBf16.applyAbilityEffect p0 loseXEff16 #[] (sourceId := some xSrcId16) (chosenX := none)
   let loseXAndTghQueue : Array Instruction := #[
     Instruction.loseLife .chosenX .opponents,
     Instruction.loseLife (.objectStat .toughness .this) .opponents
   ]
   let gContAbZero :=
-    (gXSrcBf.pushTask
+    (gXSrcBf16.pushTask
       (.interp {
-        ctx := { controller := p0, sourceId := some xSrcId, chosenX := 0, lastKnownPower := some 4, lastKnownToughness := some 7 }
+        ctx := { controller := p0, sourceId := some xSrcId16, chosenX := 0, lastKnownPower := some 4, lastKnownToughness := some 7 }
         queue := loseXAndTghQueue
         stack := #[]
       })).runUntilIdleOrPrompt 0
   let gContAbLkiZero :=
-    (gXSrcBf.pushTask
+    (gXSrcBf16.pushTask
       (.interp {
         ctx := { controller := p0, sourceId := none, chosenX := 0, lastKnownPower := some 4, lastKnownToughness := some 7 }
         queue := loseXAndTghQueue
         stack := #[]
       })).runUntilIdleOrPrompt 0
-  -- 4. `WorkStep.continueSpellModes` (`chosenX := some 0`, `sourceId := some xSrcId`):
+  mustHold "4b_chosenXZeroCore"
+    (srcHasX5 &&
+     countWarriors gWarriorsZero == 0 &&
+     countWarriors gWarriorsFallback == 5 &&
+     (gAbZero.player p1).life == 20 &&
+     (gAbFallback.player p1).life == 15 &&
+     (gContAbZero.player p1).life == 17 &&
+     (gContAbLkiZero.player p1).life == 13) &&
+  mustHold "4.replay" (replayOk #[gXSrcBf16, gWarriorsZero, gWarriorsFallback, gAbZero, gAbFallback, gContAbZero, gContAbLkiZero])
+
+#guard
+  -- 4b(ii-b). Explicit `chosenX = some 0` precedence across `WorkStep.continueSpellModes`,
+  --           `acceptMay`, `chooseMode`, and `Instruction.addMana`.
   let gContModesZero :=
-    (gXSrcBf.pushTask
-      (.work (.continueSpellModes p0 #[loseXEff] #[] false false false (some 0) (some xSrcId)))).runUntilIdleOrPrompt 0
-  -- 5. `acceptMay` & `chooseMode` (`chosenX := some 0`, `sourceId := some xSrcId`):
+    (gXSrcBf16.pushTask
+      (.work (.continueSpellModes p0 #[loseXEff16] #[] false false false (some 0) (some xSrcId16)))).runUntilIdleOrPrompt 0
   let mayXEff : Effect := {
     body := Instruction.may .you none (Instruction.loseLife .chosenX .opponents)
   }
   let gMayZero :=
-    mustApply (gXSrcBf.applyEffect p0 mayXEff #[] (chosenX := some 0) (sourceId := some xSrcId)) p0 .accept
+    mustApply (gXSrcBf16.applyEffect p0 mayXEff #[] (chosenX := some 0) (sourceId := some xSrcId16)) p0 .accept
   let orXEff : Effect := {
     body := .chooseModes {
       modes := #[{ body := Instruction.loseLife .chosenX .opponents }, { body := Instruction.gainLifeFixed 1 }]
@@ -1080,44 +1089,25 @@ private def urComboLandDef : CardDef := {
     }
   }
   let gOrPromptZero :=
-    gXSrcBf.applyEffect p0 orXEff #[] (chosenX := some 0) (sourceId := some xSrcId)
+    gXSrcBf16.applyEffect p0 orXEff #[] (chosenX := some 0) (sourceId := some xSrcId16)
   let gOrZero :=
     match gOrPromptZero.apply p0 (.chooseMode 0) with
     | .ok g' => g'
     | .error msg => panic! s!"chooseMode failed: {msg}"
-  -- 6. Unified `Instruction.addMana` (`chosenX := some 0` vs `chosenX := none` fallback):
   let addManaXEff : Effect := {
     body := Instruction.addMana { spec := .sequence #[(.colorless, .chosenX)] }
   }
   let gAddManaZero :=
-    gXSrcBf.applyAbilityEffect p0 addManaXEff #[] (sourceId := some xSrcId) (chosenX := some 0)
+    gXSrcBf16.applyAbilityEffect p0 addManaXEff #[] (sourceId := some xSrcId16) (chosenX := some 0)
   let gAddManaFallback :=
-    gXSrcBf.applyAbilityEffect p0 addManaXEff #[] (sourceId := some xSrcId) (chosenX := none)
-  mustHold "4b.unlessPaysResCtxAndChosenXZero" (mustHold "4b_chosenXZeroPrecedenceOverSourceId"
-      (srcHasX5 &&
-       countWarriors gWarriorsZero == 0 &&
-       countWarriors gWarriorsFallback == 5 &&
-       (gAbZero.player p1).life == 20 &&
-       (gAbFallback.player p1).life == 15 &&
-       (gContAbZero.player p1).life == 17 &&
-       (gContAbLkiZero.player p1).life == 13 &&
-       (gContModesZero.player p1).life == 20 &&
-       (gMayZero.player p1).life == 20 &&
-       (gOrZero.player p1).life == 20 &&
-       (gAddManaZero.player p0).manaPool.total == 0 &&
-       (gAddManaFallback.player p0).manaPool.total == 5)) &&
-  mustHold "4.replay" (replayOk #[gXSrcBf]) &&
-  mustHold "4.replay" (replayOk #[gWarriorsZero]) &&
-  mustHold "4.replay" (replayOk #[gWarriorsFallback]) &&
-  mustHold "4.replay" (replayOk #[gAbZero]) &&
-  mustHold "4.replay" (replayOk #[gAbFallback]) &&
-  mustHold "4.replay" (replayOk #[gContAbZero]) &&
-  mustHold "4.replay" (replayOk #[gContAbLkiZero]) &&
-  mustHold "4.replay" (replayOk #[gContModesZero]) &&
-  mustHold "4.replay" (replayOk #[gMayZero]) &&
-  mustHold "4.replay" (replayOk #[gOrZero]) &&
-  mustHold "4.replay" (replayOk #[gAddManaZero]) &&
-  mustHold "4.replay" (replayOk #[gAddManaFallback])
+    gXSrcBf16.applyAbilityEffect p0 addManaXEff #[] (sourceId := some xSrcId16) (chosenX := none)
+  mustHold "4b_chosenXZeroModesAndMana"
+    ((gContModesZero.player p1).life == 20 &&
+     (gMayZero.player p1).life == 20 &&
+     (gOrZero.player p1).life == 20 &&
+     (gAddManaZero.player p0).manaPool.total == 0 &&
+     (gAddManaFallback.player p0).manaPool.total == 5) &&
+  mustHold "4.replay" (replayOk #[gContModesZero, gMayZero, gOrZero, gAddManaZero, gAddManaFallback])
 
 end Part16G4
 

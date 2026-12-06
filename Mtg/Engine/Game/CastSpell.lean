@@ -1,5 +1,5 @@
 import Mtg.Engine.Card.PrintOracle
-import Mtg.Engine.Game.Decisions
+import Mtg.Engine.Game.Trampoline
 
 /-!
 # The casting process (CR 601.2)

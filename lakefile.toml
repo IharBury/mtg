@@ -315,7 +315,7 @@ globs = ["Mtg.Engine.Fixture"]
 
 # Precompiled `-O0` plugin for Catalog-free demo core modules (`Render`,
 # `Commands`, `Shortcuts`) above `Mtg.Engine.Game` and `Mtg.Engine.Agent` so
-# `RenderTests` and `Check0`–`Check9` run them natively.
+# `RenderTestsA`/`RenderTestsB` and `Check0`–`Check9` run them natively.
 [[lean_lib]]
 name = "MtgDemoCore"
 precompileModules = true
@@ -336,7 +336,8 @@ roots = [
   "Mtg.Demo.WelcomeDecks",
   "Mtg.Demo.DeckList",
   "Mtg.Demo.DeckTests",
-  "Mtg.Demo.RenderTests",
+  "Mtg.Demo.RenderTestsA",
+  "Mtg.Demo.RenderTestsB",
 ]
 globs = [
   "Mtg.Demo",
@@ -356,7 +357,8 @@ globs = [
   "Mtg.Demo.DeckList",
   "Mtg.Demo.DeckTests",
   "Mtg.Demo.Loop",
-  "Mtg.Demo.RenderTests",
+  "Mtg.Demo.RenderTestsA",
+  "Mtg.Demo.RenderTestsB",
   "Mtg.Demo.WelcomeDecks",
 ]
 

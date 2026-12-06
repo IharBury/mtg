@@ -1,4 +1,4 @@
-import Mtg.Engine.Game.Decisions
+import Mtg.Engine.Game.Trampoline
 
 /-!
 # Shared Resolution-Choice Types & Chaining Helpers (`Game.ResolutionChoices.Common`)

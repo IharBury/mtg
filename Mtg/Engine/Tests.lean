@@ -21,7 +21,7 @@ keep working.
 - `Common`: `#guard`-free shared gameplay, FRA, MSH, and ruling helpers
 - `RulingLookup`: `#guard`-free FRA, TRK, and TRC ruling lookup helpers (`fraRuling`, `trkRuling`, `trcRuling`)
 - `SharedFixtures`: `#guard`-free extracted Hobbit scenario fixtures decoupling test suites from sibling `#guard` files
-- `RealityFractureFixtures`, `StarTrekFixtures`, `StarTrekCommanderFixtures`: `#guard`-free per-set scenario fixtures decoupling FRA/TRK/TRC ruling suites and `Demo/RenderTests` from `#guard`-bearing set suites
+- `RealityFractureFixtures`, `StarTrekFixtures`, `StarTrekCommanderFixtures`: `#guard`-free per-set scenario fixtures decoupling FRA/TRK/TRC ruling suites and `Demo/RenderTestsB` from `#guard`-bearing set suites
 - `Helpers`: fixtures, start-of-game setup, and idle-action helpers
 - `CardText`: catalog summary and printed-text smoke tests
 - `Turns`: turn structure, cleanup, and basic combat or bolt smoke tests
@@ -44,7 +44,7 @@ keep working.
 - `Effects`: tokens, sequenced resolution effects, and Sagas
 - `Leaving`: a player leaving a multiplayer game (CR 800.4)
 - `Marvel`: MSH connive, teamwork, Power-up, and wards
-- `ParseOracle`: printed-card parsing, Oracle normalization, and argument reading
+- `ParseOracleA`, `ParseOracleB`, `ParseOracleC`: printed-card parsing, Oracle normalization, Stage 4/5 round-trips, and catalog AST checks
 - `MayCast`: casting from a graveyard, from hand, and from an impulse
 - `Draw`: fixed draws, counted draws, mana spent, and the opponent's draw offer
 - `ReturnToHand`: graveyard cards, permanents, milled subtypes, and the source

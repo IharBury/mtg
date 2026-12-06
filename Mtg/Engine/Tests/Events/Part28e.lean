@@ -859,24 +859,7 @@ private def targetedPingAb : ActivatedAbility := {
   mustHold "p6r.replay" (replayOk #[gOvDone])
 
 #guard
-  let untargetedGainAb : ActivatedAbility := {
-    cost := CostSpec.tapOnly
-    effect := { body := .life (.gain .you (.objectStat .power (.target 0))) }
-  }
-  let targetedTrigAb : TriggeredAbility := {
-    word := .when
-    pattern := diePat0
-    effect := {
-      targets := TargetSpec.single creTargetSlot
-      body := .damage (.deal .this (.targetSlot 0) (.const 2))
-    }
-  }
-  let untargetedTrigAb : TriggeredAbility := {
-    word := .when
-    pattern := diePat0
-    effect := { body := .life (.gain .you (.objectStat .power (.target 0))) }
-  }
-  let shiftAstOk :=
+  let shiftAstCoreOk :=
     -- (a) `TriggeredAbility.pattern` + targeted vs untargeted body + reflexive `xBound?`:
     (match shiftInstrTargetSlots 1 (.queueReflexiveTrigger {
         word := .when, pattern := diePat0
@@ -931,7 +914,28 @@ private def targetedPingAb : ActivatedAbility := {
         { grantKeywordsUntilEot := #[.landwalk (.sameAs (.target 0))] })) with
       | .create (.tokens _ _ _ em) =>
         em.grantKeywordsUntilEot == #[.landwalk (.sameAs (.target 1))]
-      | _ => false) &&
+      | _ => false)
+  mustHold "p6r_shiftAstCore" shiftAstCoreOk
+
+#guard
+  let untargetedGainAb : ActivatedAbility := {
+    cost := CostSpec.tapOnly
+    effect := { body := .life (.gain .you (.objectStat .power (.target 0))) }
+  }
+  let targetedTrigAb : TriggeredAbility := {
+    word := .when
+    pattern := diePat0
+    effect := {
+      targets := TargetSpec.single creTargetSlot
+      body := .damage (.deal .this (.targetSlot 0) (.const 2))
+    }
+  }
+  let untargetedTrigAb : TriggeredAbility := {
+    word := .when
+    pattern := diePat0
+    effect := { body := .life (.gain .you (.objectStat .power (.target 0))) }
+  }
+  let shiftAstGrantsOk :=
     -- (f) `ContinuousModification.grantActivated` / `grantTriggered` / `grantStatic` / `grantKeywords`,
     --     preserving own `.target 0` on targeted granted abilities while shifting outer references:
     (match shiftInstrTargetSlots 1 (.installEffect (.applyContinuous .untilEndOfTurn (.target 0)
@@ -966,7 +970,7 @@ private def targetedPingAb : ActivatedAbility := {
         emb.activatedAbilities[1]?.map (·.effect.body) ==
           some (.life (.gain .you (.objectStat .power (.target 1))))
       | _ => false)
-  mustHold "p6r_shiftAst" shiftAstOk
+  mustHold "p6r_shiftAstGrants" shiftAstGrantsOk
 
 #guard
   -- End-to-end 2-mode spell resolution (`chosenModes := #[0, 1]`):

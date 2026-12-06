@@ -252,14 +252,10 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
         return some (.playerPred (.matching .opponent (.metric .poisonCounters .ge (.const n))) .any)
   return none
 
-/-- Instruction-mode discourse-aware conditions (checked before general fallback so
-discourse bindings `lastActionVar?`, `lastSubject?`, `lastPlayer?`, `parseObj?` win). -/
-private def parseInstrModeCondition? (opts : CondParseOpts)
-    (recCond : String → Option Condition) (s0 : String) : Option Condition := Id.run do
-  let slI := LowerSlice.of s0
+@[noinline] private def parseInstrStepAndRoleCond? (opts : CondParseOpts)
+    (recCond : String → Option Condition) (slI : LowerSlice) (stepVar : VarId)
+    (actorP : PlayerExpr) : Option Condition := Id.run do
   let l := slI.low
-  let stepVar : VarId := opts.lastActionVar?.getD ⟨0⟩
-  let actorP : PlayerExpr := opts.lastPlayer?.getD (opts.triggerPlayerRole?.getD (.triggerPlayer .actor))
   if l == "not" || l == "not " || l == "not (you do)" || l == "you don't" then
     return some (.not (.stepSucceeded stepVar))
   if let some inner := slI.dropPrefixLow? "not (" then
@@ -342,6 +338,11 @@ private def parseInstrModeCondition? (opts : CondParseOpts)
       match opts.parseObj? oStr, parseNatWord? nStr with
       | some obj, some n => return some (.cmp .ge (.objectStat .manaValue obj) (.const (Int.ofNat n)))
       | _, _ => pure ()
+  return none
+
+@[noinline] private def parseInstrCtrlAndCombinatorCond? (opts : CondParseOpts)
+    (recCond : String → Option Condition) (slI : LowerSlice) : Option Condition := Id.run do
+  let l := slI.low
   if let some ctrlObjStr := slI.dropPrefixLow? "you controlled " then
     if let some obj := opts.parseObj? ctrlObjStr then
       return some (.exists (.filter obj (.controlledBy .you)))
@@ -373,34 +374,39 @@ private def parseInstrModeCondition? (opts : CondParseOpts)
   if let some oStr := slI.dropSuffixLow? "'s controller is you" then
     if let some obj := opts.parseObj? oStr then
       return some (.playerPred (.controllerOf obj) (.matchesExpr .you))
+  return none
 
-  let parseCondVal (vRaw : String) : Option ValueExpr :=
-    let vl := lower (cleanClause vRaw)
-    if vl == "x" then some .chosenX
-    else if let some sm := opts.resolveStepMetric? vRaw then some sm
-    else if vl == "its mana value" || vl == "that card's mana value" then
-      let o := match opts.lastActionVar? with | some v => .stepObjects v | none => opts.lastSubject?.getD .triggerSubject
-      some (.objectStat .manaValue o)
-    else if vl == "that player's number of cards in hand" then
-      some (.playerMetric .handSize actorP)
-    else if let some ofRest := dropPrefixCI? vRaw "the number of " then
-      if let some handStr := dropPrefixCI? ofRest "cards in " then
-        let byPoss? : Option ValueExpr :=
-          match dropSuffixCI? handStr " hand" with
-          | some wRaw => (opts.parsePossessivePlayer? wRaw).map fun p => ValueExpr.playerMetric .handSize p
-          | none => none
-        byPoss?.orElse fun _ =>
-          (parseValueExpr vRaw).orElse (fun _ => (opts.parseObj? ofRest).map fun o => .aggregate .count .one o)
-      else
-        (opts.parseObj? ofRest).map (fun o => .aggregate .count .one o)
-          |>.orElse (fun _ => parseValueExpr vRaw)
+@[noinline] private def parseInstrCondVal (opts : CondParseOpts) (actorP : PlayerExpr)
+    (vRaw : String) : Option ValueExpr :=
+  let vl := lower (cleanClause vRaw)
+  if vl == "x" then some .chosenX
+  else if let some sm := opts.resolveStepMetric? vRaw then some sm
+  else if vl == "its mana value" || vl == "that card's mana value" then
+    let o := match opts.lastActionVar? with | some v => .stepObjects v | none => opts.lastSubject?.getD .triggerSubject
+    some (.objectStat .manaValue o)
+  else if vl == "that player's number of cards in hand" then
+    some (.playerMetric .handSize actorP)
+  else if let some ofRest := dropPrefixCI? vRaw "the number of " then
+    if let some handStr := dropPrefixCI? ofRest "cards in " then
+      let byPoss? : Option ValueExpr :=
+        match dropSuffixCI? handStr " hand" with
+        | some wRaw => (opts.parsePossessivePlayer? wRaw).map fun p => ValueExpr.playerMetric .handSize p
+        | none => none
+      byPoss?.orElse fun _ =>
+        (parseValueExpr vRaw).orElse (fun _ => (opts.parseObj? ofRest).map fun o => .aggregate .count .one o)
     else
-      if vl == "a" || vl == "an" then some (.const 1)
-      else if vl == "that many" || vl == "that much" then some .eventAmount
-      else match parseNatWord? vRaw with
-        | some n => some (.const (Int.ofNat n))
-        | none => parseValueExpr vRaw
+      (opts.parseObj? ofRest).map (fun o => .aggregate .count .one o)
+        |>.orElse (fun _ => parseValueExpr vRaw)
+  else
+    if vl == "a" || vl == "an" then some (.const 1)
+    else if vl == "that many" || vl == "that much" then some .eventAmount
+    else match parseNatWord? vRaw with
+      | some n => some (.const (Int.ofNat n))
+      | none => parseValueExpr vRaw
 
+@[noinline] private def parseInstrCmpCond? (opts : CondParseOpts) (slI : LowerSlice)
+    (stepVar : VarId) (actorP : PlayerExpr) : Option Condition := Id.run do
+  let parseCondVal := parseInstrCondVal opts actorP
   if let some (lhsStr, rhsStr) := slI.splitFirstLow? " is less than or equal to " then
     match parseCondVal lhsStr, parseCondVal rhsStr with
     | some v1, some v2 => return some (.cmp .le v1 v2)
@@ -443,55 +449,18 @@ private def parseInstrModeCondition? (opts : CondParseOpts)
     return some (.cmp .ge (.stepMetric .excessDamage stepVar) (.const 1))
   return none
 
-/-- General condition grammar (shared fallback across all modes). -/
-private partial def parseGeneralCondition? (raw : String) : Option Condition := Id.run do
-  let s0 := cleanClause raw
-  if s0.isEmpty then return none
-  let mut s := s0
-  if let some rest := dropPrefixCI? s "unless " then
-    return (parseGeneralCondition? rest).map Condition.not
-  if let some rest := dropPrefixCI? s "if " then s := rest
-  else if let some rest := dropPrefixCI? s "as long as " then s := rest
+/-- Instruction-mode discourse-aware conditions (checked before general fallback so
+discourse bindings `lastActionVar?`, `lastSubject?`, `lastPlayer?`, `parseObj?` win). -/
+private def parseInstrModeCondition? (opts : CondParseOpts)
+    (recCond : String → Option Condition) (s0 : String) : Option Condition :=
+  let slI := LowerSlice.of s0
+  let stepVar : VarId := opts.lastActionVar?.getD ⟨0⟩
+  let actorP : PlayerExpr := opts.lastPlayer?.getD (opts.triggerPlayerRole?.getD (.triggerPlayer .actor))
+  (parseInstrStepAndRoleCond? opts recCond slI stepVar actorP).orElse fun _ =>
+    (parseInstrCtrlAndCombinatorCond? opts recCond slI).orElse fun _ =>
+      parseInstrCmpCond? opts slI stepVar actorP
 
-  let sl := LowerSlice.of s
-  if let some rest := sl.dropPrefixLow? "not (" then
-    if rest.endsWith ")" then
-      let inner := (rest.take (rest.length - 1)).trimAscii.copy
-      return (parseGeneralCondition? inner).map Condition.not
-
-  let low := sl.low
-  if low == "you've scried or surveilled this turn" ||
-      low == "you have scried or surveilled this turn" then
-    return some condScriedOrSurveilled
-
-  -- Top-level `" and "` / `" or "` splitting at paren depth 0.
-  if let some (lhs, rhs) := sl.splitTopLevelParenLow? " and " then
-    match parseGeneralCondition? lhs, parseGeneralCondition? rhs with
-    | some c1, some c2 =>
-      let flat :=
-        match c1, c2 with
-        | .all a, .all b => a ++ b
-        | .all a, b => a.push b
-        | a, .all b => #[a] ++ b
-        | a, b => #[a, b]
-      return some (.all flat)
-    | _, _ => pure ()
-  if let some (lhs, rhs) := sl.splitTopLevelParenLow? " or " then
-    match parseGeneralCondition? lhs, parseGeneralCondition? rhs with
-    | some c1, some c2 =>
-      let flat :=
-        match c1, c2 with
-        | .any a, .any b => a ++ b
-        | .any a, b => a.push b
-        | a, .any b => #[a] ++ b
-        | a, b => #[a, b]
-      return some (.any flat)
-    | _, _ => pure ()
-
-  -- `O(1)` exact-string condition table (covers ~90 general idioms).
-  if let some c := generalExactCondMap.get? low then
-    return some c
-
+@[noinline] private def parseGeneralMidCond? (s : String) (sl : LowerSlice) : Option Condition := Id.run do
   if let some (subjStr, hasRest) := sl.splitFirstLow? " has " false then
     if parseSimpleObjectExpr? subjStr == some .this then
       if let some (cntStr, ctrTail) := splitFirstCI? hasRest " or more " then
@@ -522,7 +491,6 @@ private partial def parseGeneralCondition? (raw : String) : Option Condition := 
     if let some nStr := (dropSuffixCI? rest " cards in hand").orElse (fun _ => dropSuffixCI? rest " cards in your hand") then
       if let some n := parseNatWord? nStr then
         return some (.cmp .lt (.playerMetric .handSize .you) (.const (Int.ofNat n)))
-
   -- Step / phase checks.
   for pfx in #["it's the ", "during the ", "during "] do
     if let some rest := sl.dropPrefixLow? pfx then
@@ -530,7 +498,6 @@ private partial def parseGeneralCondition? (raw : String) : Option Condition := 
       | some (.step st) => return some (.duringStep st)
       | some (.phase ph) => return some (.duringPhase ph)
       | none => pure ()
-
   -- Cast context (`<color> mana was spent to cast this spell`, `cast from <zone>`).
   if let some pre := sl.dropSuffixLow? " mana was spent to cast this spell" then
     if let some c := parseColorWord? pre then
@@ -544,11 +511,12 @@ private partial def parseGeneralCondition? (raw : String) : Option Condition := 
       dropPrefixCI? zStr0 "the "))) |>.getD zStr0
     if let some z := parseZoneKind? zStr then
       return some (.castPred (.castFrom z .this))
-
   -- Turn history (`... this turn` / `... last turn`).
   if let some hp := parseTurnHistory? s then
     return some (.turnHistory hp)
+  return none
 
+@[noinline] private def parseGeneralControlAndExistsCond? (sl : LowerSlice) : Option Condition := Id.run do
   -- Player control / existence checks (`you control ...`, `there is ...`, `every ... is ...`).
   if let some rest := sl.dropPrefixLow? "you don't control " then
     if let some np := parseNounPhrase s!"{rest} you control" then
@@ -639,7 +607,9 @@ private partial def parseGeneralCondition? (raw : String) : Option Condition := 
           let obj? := if isSelfOrIt then some ObjectExpr.this else parseObjectExpr? objStr
           if let some obj := obj? then
             return some (.cmp .ge (.counterCount kind? obj) (.const (Int.ofNat n)))
+  return none
 
+@[noinline] private def parseGeneralPlayerAndCmpCond? (sl : LowerSlice) : Option Condition := Id.run do
   -- Player shortcuts (`you have N or less life`, `you have N or more opponents`, etc.).
   if let some rest := sl.dropPrefixLow? "you have " then
     let rSl := LowerSlice.of rest
@@ -660,20 +630,70 @@ private partial def parseGeneralCondition? (raw : String) : Option Condition := 
     if let some boundStr := rSl.dropSuffixLow? " cards in hand" then
       if let some (op, v) := parseCmpBound? boundStr then
         return some (.cmp op (.playerMetric .handSize .you) v)
-
   if let some rest := (sl.dropPrefixLow? "you've cast ").orElse (fun _ => sl.dropPrefixLow? "you cast ") then
     if let some boundStr := (dropSuffixCI? rest " spells this turn").orElse
         (fun _ => dropSuffixCI? rest " spell this turn") then
       if let some (op, v) := parseCmpBound? boundStr then
         return some (.cmp op (.playerMetric .spellsCastThisTurn .you) v)
-
   -- General numeric comparison (`<lhs> is <cmpBound>`).
   if let some (lhs, rhs) := sl.splitFirstLow? " is " false then
     match parseValueExpr lhs, parseCmpBound? rhs with
     | some vl, some (op, vr) => return some (.cmp op vl vr)
     | _, _ => pure ()
-
   return none
+
+/-- General condition grammar (shared fallback across all modes). -/
+private partial def parseGeneralCondition? (raw : String) : Option Condition := Id.run do
+  let s0 := cleanClause raw
+  if s0.isEmpty then return none
+  let mut s := s0
+  if let some rest := dropPrefixCI? s "unless " then
+    return (parseGeneralCondition? rest).map Condition.not
+  if let some rest := dropPrefixCI? s "if " then s := rest
+  else if let some rest := dropPrefixCI? s "as long as " then s := rest
+
+  let sl := LowerSlice.of s
+  if let some rest := sl.dropPrefixLow? "not (" then
+    if rest.endsWith ")" then
+      let inner := (rest.take (rest.length - 1)).trimAscii.copy
+      return (parseGeneralCondition? inner).map Condition.not
+
+  let low := sl.low
+  if low == "you've scried or surveilled this turn" ||
+      low == "you have scried or surveilled this turn" then
+    return some condScriedOrSurveilled
+
+  -- Top-level `" and "` / `" or "` splitting at paren depth 0.
+  if let some (lhs, rhs) := sl.splitTopLevelParenLow? " and " then
+    match parseGeneralCondition? lhs, parseGeneralCondition? rhs with
+    | some c1, some c2 =>
+      let flat :=
+        match c1, c2 with
+        | .all a, .all b => a ++ b
+        | .all a, b => a.push b
+        | a, .all b => #[a] ++ b
+        | a, b => #[a, b]
+      return some (.all flat)
+    | _, _ => pure ()
+  if let some (lhs, rhs) := sl.splitTopLevelParenLow? " or " then
+    match parseGeneralCondition? lhs, parseGeneralCondition? rhs with
+    | some c1, some c2 =>
+      let flat :=
+        match c1, c2 with
+        | .any a, .any b => a ++ b
+        | .any a, b => a.push b
+        | a, .any b => #[a] ++ b
+        | a, b => #[a, b]
+      return some (.any flat)
+    | _, _ => pure ()
+
+  -- `O(1)` exact-string condition table (covers ~90 general idioms).
+  if let some c := generalExactCondMap.get? low then
+    return some c
+
+  if let some c := parseGeneralMidCond? s sl then return some c
+  if let some c := parseGeneralControlAndExistsCond? sl then return some c
+  parseGeneralPlayerAndCmpCond? sl
 
 /-- Unified compositional Oracle condition parser (`Condition`), consolidating
 general (`mode := .general`), static-ability (`mode := .static`), and

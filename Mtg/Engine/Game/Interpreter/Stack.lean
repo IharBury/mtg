@@ -1,4 +1,6 @@
 import Mtg.Engine.Game.Interpreter.MoveZoneHelpers
+import Mtg.Engine.Game.ModeledTriggers
+import Mtg.Engine.Game.ResolutionEffects
 
 /-!
 # Interpreter Action Family 8: `stack`
