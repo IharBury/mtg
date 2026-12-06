@@ -1,5 +1,5 @@
 import Mtg.Engine.Card.Parser.RefObjCore
-import Mtg.Engine.Card.Parser.ExprGrammar
+import Mtg.Engine.Card.Parser.ExprCondition
 import Mtg.Engine.Card.Parser.KeywordGrammar
 import Mtg.Engine.Card.Parser.TokenEmblemGrammar
 
@@ -192,56 +192,41 @@ def parseDestZoneWithMods? (ctx : DiscourseCtx) (raw : String) :
 
   return none
 
-/-- Parse a `GrantPlayPermSpec` (`"[Until ...,] You may cast/play [up to N of] <objs> [now] [until end of turn / until the end of your next turn / for as long as it/this permanent remains exiled] [without paying its/their mana cost(s)], [and mana of any type can be spent to cast it/them]"). -/
-def parseGrantPlayPermClause? (ctx : DiscourseCtx) (raw : String) :
-    Option (ObjectExpr × GrantPlayPermSpec × DiscourseCtx) := Id.run do
+private structure GrantPlayPeelState where
+  spec : GrantPlayPermSpec := { duration := .untilEndOfTurn, landsAllowed := false }
+  hasDur : Bool := false
+
+@[noinline] private def peelGrantPlayModifiers (raw : String) : String × GrantPlayPeelState := Id.run do
   let mut s := cleanClause raw
-  let mut anyColor := false
-  let mut free := false
-  let mut castNow := false
-  let mut allowLands := false
-  let mut asFlashback := false
-  let mut payLife := false
-  let mut copyAndCast := false
-  let mut exileOnResolve := false
-  let mut dur : DurationExpr := .untilEndOfTurn
-  let mut maxCasts? : Option Nat := none
-  let mut maxTotalMv? : Option ValueExpr := none
-  let mut cond? : Option Condition := none
-  let mut filter? : Option ObjectPred := none
-  let mut beneficiary? : Option PlayerExpr := none
-  let mut extraGenericCost : Nat := 0
-  let mut ctxWork := ctx
+  let mut st : GrantPlayPeelState := {}
 
   -- Peel `" (with flashback)"` / `" with flashback"`
   if let some b := (dropSuffixCI? s " (with flashback)").orElse (fun _ => dropSuffixCI? s " with flashback") then
-    asFlashback := true; s := b
+    st := { st with spec := { st.spec with asFlashback := true } }; s := b
 
   -- Peel leading duration (`"Until the end of your next turn, you may play ..."`, `"For as long as they remain exiled, ..."`)
-  let mut hasDur := false
   let slLead := LowerSlice.of s
   if let some r := slLead.dropPrefixLow? "until the end of your next turn, " then
-    dur := .untilEndOfNextTurnOf .you; hasDur := true; s := r
+    st := { spec := { st.spec with duration := .untilEndOfNextTurnOf .you }, hasDur := true }; s := r
   else if let some r := slLead.dropPrefixLow? "until your next turn, " then
-    dur := .untilNextTurnOf .you; hasDur := true; s := r
+    st := { spec := { st.spec with duration := .untilNextTurnOf .you }, hasDur := true }; s := r
   else if let some r := slLead.dropPrefixLow? "until end of turn, " then
-    dur := .untilEndOfTurn; hasDur := true; s := r
+    st := { spec := { st.spec with duration := .untilEndOfTurn }, hasDur := true }; s := r
   else if let some r := (slLead.dropPrefixLow? "for as long as it remains exiled, ").orElse
       (fun _ => (slLead.dropPrefixLow? "for as long as they remain exiled, ").orElse
         (fun _ => (slLead.dropPrefixLow? "for as long as that card remains exiled, ").orElse
           (fun _ => slLead.dropPrefixLow? "for as long as this permanent remains exiled, "))) then
-    dur := .whileInZone .this .exile; hasDur := true; s := r
+    st := { spec := { st.spec with duration := .whileInZone .this .exile }, hasDur := true }; s := r
 
   -- Peel `", and mana of any type can be spent to cast ..."`
   if let some (b, _) := (splitFirstUnquotedCI? s ", and mana of any type can be spent").orElse
       (fun _ => splitFirstUnquotedCI? s " and mana of any type can be spent") then
-    anyColor := true
-    s := b
+    st := { st with spec := { st.spec with anyManaColor := true } }; s := b
 
   -- Peel `"by paying life equal to their mana value rather than paying their mana cost"` (`Inside Information`)
   if let some (b, _) := (splitFirstUnquotedCI? s " by paying life equal to ").orElse
       (fun _ => splitFirstUnquotedCI? s " paying life equal to ") then
-    payLife := true; s := b
+    st := { st with spec := { st.spec with payLifeInsteadOfMana := true } }; s := b
 
   -- Peel trailing `" if that spell's/its mana value is equal to or less than <V>"` (`Commander Spock`)
   -- or `" if <cond>"` (`Flameshape`: `"you may play them if you control a Wizard"`)
@@ -254,9 +239,9 @@ def parseGrantPlayPermClause? (ctx : DiscourseCtx) (raw : String) :
       cSl.dropPrefixLow? "its mana value is less than or equal to "
     if let some mvStr := mvTail? then
       if let some mv := parseValueExpr mvStr then
-        maxTotalMv? := some mv; s := b
+        st := { st with spec := { st.spec with maxTotalManaValue? := some mv } }; s := b
     else if let some c := parseCondition cStr then
-      cond? := some c; s := b
+      st := { st with spec := { st.spec with condition? := some c } }; s := b
 
   -- Peel `"without paying its/their mana cost(s)"`
   for sfx in #[
@@ -265,49 +250,53 @@ def parseGrantPlayPermClause? (ctx : DiscourseCtx) (raw : String) :
     " without paying their mana cost"
   ] do
     if let some b := dropSuffixCI? s sfx then
-      free := true; s := b
+      st := { st with spec := { st.spec with freeCast := true } }; s := b
     else if let some (a, b) := splitFirstUnquotedCI? s sfx then
-      free := true; s := (a ++ " " ++ b).trimAscii.copy
+      st := { st with spec := { st.spec with freeCast := true } }; s := (a ++ " " ++ b).trimAscii.copy
 
   -- Peel trailing duration clauses
   let slTrail := LowerSlice.of s
   if let some b := slTrail.dropSuffixLow? " until the end of your next turn" then
-    dur := .untilEndOfNextTurnOf .you; hasDur := true; s := b
+    st := { spec := { st.spec with duration := .untilEndOfNextTurnOf .you }, hasDur := true }; s := b
   else if let some b := slTrail.dropSuffixLow? " until your next turn" then
-    dur := .untilNextTurnOf .you; hasDur := true; s := b
+    st := { spec := { st.spec with duration := .untilNextTurnOf .you }, hasDur := true }; s := b
   else if let some b := (slTrail.dropSuffixLow? " until end of turn").orElse
       (fun _ => slTrail.dropSuffixLow? " this turn") then
-    dur := .untilEndOfTurn; hasDur := true; s := b
+    st := { spec := { st.spec with duration := .untilEndOfTurn }, hasDur := true }; s := b
   else if let some b := (slTrail.dropSuffixLow? " for the rest of the game").orElse
       (fun _ => (slTrail.dropSuffixLow? " for as long as it remains exiled").orElse
         (fun _ => (slTrail.dropSuffixLow? " for as long as they remain exiled").orElse
           (fun _ => (slTrail.dropSuffixLow? " for as long as that card remains exiled").orElse
             (fun _ => slTrail.dropSuffixLow? " for as long as this permanent remains exiled")))) then
-    dur := if slTrail.low.contains "for the rest of the game" then .indefinite else .whileInZone .this .exile
-    hasDur := true
-    s := b
+    let dur := if slTrail.low.contains "for the rest of the game" then DurationExpr.indefinite else .whileInZone .this .exile
+    st := { spec := { st.spec with duration := dur }, hasDur := true }; s := b
   else if let some b := slTrail.dropSuffixLow? " now" then
-    castNow := true; s := b
+    st := { st with spec := { st.spec with castNow := true } }; s := b
 
   if let some b := dropSuffixCI? s " now" then
-    castNow := true; s := b
+    st := { st with spec := { st.spec with castNow := true } }; s := b
 
-  -- Peel `"<who> may play "` / `"<who> may cast "` (including `"you may play/cast"`)
+  return (s, st)
+
+@[noinline] private def peelGrantPlaySubjectAndFilter (ctx : DiscourseCtx) (s : String)
+    (st0 : GrantPlayPeelState) : Option (String × GrantPlayPeelState × DiscourseCtx) := Id.run do
+  let mut st := st0
+  let mut ctxWork := ctx
   let mut objRaw := ""
   let slMay := LowerSlice.of s
   if let some r := slMay.dropPrefixLow? "you may play " then
-    allowLands := true; objRaw := r
+    st := { st with spec := { st.spec with landsAllowed := true } }; objRaw := r
   else if let some r := slMay.dropPrefixLow? "you may cast " then
     objRaw := r
   else if let some (whoStr, r) := slMay.splitFirstLow? " may play " then
     if let some (who, c1) := parsePlayerWithCtx ctxWork whoStr then
-      allowLands := true; objRaw := r; ctxWork := { c1 with lastPlayer? := if who != .you then some who else c1.lastPlayer? }
-      if who != .you then beneficiary? := some who
+      st := { st with spec := { st.spec with landsAllowed := true, beneficiary? := if who != .you then some who else st.spec.beneficiary? } }
+      objRaw := r; ctxWork := { c1 with lastPlayer? := if who != .you then some who else c1.lastPlayer? }
     else return none
   else if let some (whoStr, r) := slMay.splitFirstLow? " may cast " then
     if let some (who, c1) := parsePlayerWithCtx ctxWork whoStr then
+      st := { st with spec := { st.spec with beneficiary? := if who != .you then some who else st.spec.beneficiary? } }
       objRaw := r; ctxWork := { c1 with lastPlayer? := if who != .you then some who else c1.lastPlayer? }
-      if who != .you then beneficiary? := some who
     else return none
   else
     return none
@@ -317,7 +306,7 @@ def parseGrantPlayPermClause? (ctx : DiscourseCtx) (raw : String) :
     let uws := splitWordsRaw upRest
     if uws.size >= 3 && (lower uws[1]! == "of" || lower uws[1]! == "spells" || lower uws[1]! == "spell") then
       if let some n := parseNatWord? uws[0]! then
-        maxCasts? := some n
+        st := { st with spec := { st.spec with maxCasts? := some n } }
         objRaw := String.intercalate " " (uws.extract 2 uws.size).toList
   else if let some anyRest := dropPrefixCI? objRaw "any number of " then
     objRaw := anyRest
@@ -327,20 +316,20 @@ def parseGrantPlayPermClause? (ctx : DiscourseCtx) (raw : String) :
     objRaw := fromAmong
   else if let some (predPart0, fromAmong) := splitFirstUnquotedCI? objRaw " from among " then
     let pLow0 := lower predPart0
-    if (pLow0.startsWith "a " || pLow0.startsWith "an ") && maxCasts?.isNone then
-      maxCasts? := some 1
+    if (pLow0.startsWith "a " || pLow0.startsWith "an ") && st.spec.maxCasts?.isNone then
+      st := { st with spec := { st.spec with maxCasts? := some 1 } }
     let mut predPart := predPart0
     if let some (b, mvPart) := splitFirstUnquotedCI? predPart " with total mana value " then
       let mvStr := (dropSuffixCI? mvPart " or less").getD mvPart
       if let some mv := parseValueExpr mvStr then
-        maxTotalMv? := some mv; predPart := b
+        st := { st with spec := { st.spec with maxTotalManaValue? := some mv } }; predPart := b
     let pCore := ((dropSuffixCI? predPart " spells").orElse fun _ =>
       (dropSuffixCI? predPart " spell").orElse fun _ =>
       (dropSuffixCI? predPart " cards").orElse fun _ =>
       dropSuffixCI? predPart " card") |>.getD predPart
     if !pCore.isEmpty && lower pCore != "spells" && lower pCore != "spell" then
       if let some np := parseNounPhrase pCore then
-        filter? := some np.filter.pred
+        st := { st with spec := { st.spec with filter? := some np.filter.pred } }
     objRaw := fromAmong
 
   -- Peel `"with total mana value <V> or less"` / `"with mana value less than or equal to <V>"`
@@ -351,7 +340,7 @@ def parseGrantPlayPermClause? (ctx : DiscourseCtx) (raw : String) :
       if mvLow == "that much" || mvLow == "that damage" then some .eventAmount
       else parseValueExpr mvStr
     if let some mv := mvVal? then
-      maxTotalMv? := some mv
+      st := { st with spec := { st.spec with maxTotalManaValue? := some mv } }
       objRaw := b
   else if let some (b, mvPart) := splitFirstUnquotedCI? objRaw " with mana value less than or equal to " then
     let mvLow := lower mvPart
@@ -359,69 +348,50 @@ def parseGrantPlayPermClause? (ctx : DiscourseCtx) (raw : String) :
       if mvLow == "that damage" || mvLow == "that much" then some .eventAmount
       else parseValueExpr mvPart
     if let some mv := mvVal? then
-      maxTotalMv? := some mv
+      st := { st with spec := { st.spec with maxTotalManaValue? := some mv } }
       objRaw := b
+
+  return some (objRaw, st, ctxWork)
+
+@[noinline] private def finishGrantPlayObj (ctxWork : DiscourseCtx) (objRaw0 : String)
+    (st0 : GrantPlayPeelState) : Option (ObjectExpr × GrantPlayPermSpec × DiscourseCtx) := Id.run do
+  let mut objRaw := objRaw0
+  let mut spec := st0.spec
 
   -- Normalize `"<type> spell from your graveyard"` -> `"<type> card in your graveyard"` (`Bilbo`)
   -- and `"a spell from their/your hand"` -> `"card in their/your hand"` (`Cmdr. Troi`)
   if let some pre := dropSuffixCI? objRaw " spell from your graveyard" then
     objRaw := pre ++ " card in your graveyard"
-    castNow := true
+    spec := { spec with castNow := true }
   if lower objRaw == "a spell from their hand" then
-    maxCasts? := maxCasts?.orElse (fun _ => some 1)
-    let handOwner := beneficiary?.getD (ctxWork.lastPlayer?.getD .you)
+    let handOwner := spec.beneficiary?.getD (ctxWork.lastPlayer?.getD .you)
     return some (.inZones (.handOf handOwner) .anyObject, {
-      duration := dur, landsAllowed := allowLands, freeCast := free, anyManaColor := anyColor
-      payLifeInsteadOfMana := payLife, copyAndCast, asFlashback, castNow := true
-      exileOnResolveInstead := exileOnResolve, maxCasts?, maxTotalManaValue? := maxTotalMv?
-      condition? := cond?, filter?, extraGenericCost, beneficiary?
+      spec with maxCasts? := spec.maxCasts?.orElse (fun _ => some 1), castNow := true
     }, ctxWork)
   if lower objRaw == "a spell from your hand" then
-    maxCasts? := maxCasts?.orElse (fun _ => some 1)
     return some (.inZones .yourHand .anyObject, {
-      duration := dur, landsAllowed := allowLands, freeCast := free, anyManaColor := anyColor
-      payLifeInsteadOfMana := payLife, copyAndCast, asFlashback, castNow := true
-      exileOnResolveInstead := exileOnResolve, maxCasts?, maxTotalManaValue? := maxTotalMv?
-      condition? := cond?, filter?, extraGenericCost, beneficiary?
+      spec with maxCasts? := spec.maxCasts?.orElse (fun _ => some 1), castNow := true
     }, ctxWork)
   if let some handWhoRaw := dropPrefixCI? objRaw "card in " then
     if let some whoRaw := dropSuffixCI? handWhoRaw " hand" then
       if let some (handOwner, cH) := parsePossessivePlayerWithCtx ctxWork whoRaw then
         return some (.inZones (.handOf handOwner) .anyObject, {
-          duration := dur, landsAllowed := allowLands, freeCast := free, anyManaColor := anyColor
-          payLifeInsteadOfMana := payLife, copyAndCast, asFlashback, castNow := !hasDur && !asFlashback && !copyAndCast
-          exileOnResolveInstead := exileOnResolve, maxCasts?, maxTotalManaValue? := maxTotalMv?
-          condition? := cond?, filter?, extraGenericCost, beneficiary?
+          spec with castNow := !st0.hasDur && !spec.asFlashback && !spec.copyAndCast
         }, cH)
 
   -- Resolve object expression
   let lObj := lower objRaw
   if lObj == "the copies" || lObj == "those copies" then
-    copyAndCast := true
-  if !hasDur && !asFlashback && !copyAndCast then
-    castNow := true
+    spec := { spec with copyAndCast := true }
+  if !st0.hasDur && !spec.asFlashback && !spec.copyAndCast then
+    spec := { spec with castNow := true }
   if lObj == "a card that player milled this way" || lObj == "a card that player exiled this way" ||
       lObj == "a card they milled this way" || lObj == "a card they exiled this way" then
-    maxCasts? := maxCasts?.orElse (fun _ => some 1)
     let v := ctxWork.lastActionVar?.getD ⟨0⟩
     let ownerP := ctxWork.lastPlayer?.getD (.triggerPlayer .actor)
     let filtObj : ObjectExpr := .filter (.stepObjects v) (.ownedBy (.ofExpr ownerP))
     return some (filtObj, {
-      duration := dur
-      landsAllowed := allowLands
-      freeCast := free
-      anyManaColor := anyColor
-      payLifeInsteadOfMana := payLife
-      copyAndCast := copyAndCast
-      asFlashback := asFlashback
-      castNow := castNow
-      exileOnResolveInstead := exileOnResolve
-      maxCasts? := maxCasts?
-      maxTotalManaValue? := maxTotalMv?
-      condition? := cond?
-      filter? := filter?
-      extraGenericCost := extraGenericCost
-      beneficiary? := beneficiary?
+      spec with maxCasts? := spec.maxCasts?.orElse (fun _ => some 1)
     }, ctxWork)
   let some (obj0, ctx') :=
     (match parseObjWithCtx ctxWork objRaw with
@@ -444,24 +414,15 @@ def parseGrantPlayPermClause? (ctx : DiscourseCtx) (raw : String) :
     match lObj, obj0, ctxWork.lastRevealUntilPred? with
     | "that card", .stepObjects v, some pred => .filter (.stepObjects v) pred
     | _, _, _ => obj0
+  return some (obj, spec, ctx')
 
-  return some (obj, {
-    duration := dur
-    landsAllowed := allowLands
-    freeCast := free
-    anyManaColor := anyColor
-    payLifeInsteadOfMana := payLife
-    copyAndCast
-    asFlashback
-    castNow
-    exileOnResolveInstead := exileOnResolve
-    maxCasts?
-    maxTotalManaValue? := maxTotalMv?
-    condition? := cond?
-    filter?
-    extraGenericCost
-    beneficiary?
-  }, ctx')
+/-- Parse a `GrantPlayPermSpec` (`"[Until ...,] You may cast/play [up to N of] <objs> [now] [until end of turn / until the end of your next turn / for as long as it/this permanent remains exiled] [without paying its/their mana cost(s)], [and mana of any type can be spent to cast it/them]"). -/
+def parseGrantPlayPermClause? (ctx : DiscourseCtx) (raw : String) :
+    Option (ObjectExpr × GrantPlayPermSpec × DiscourseCtx) :=
+  let (s, st0) := peelGrantPlayModifiers raw
+  match peelGrantPlaySubjectAndFilter ctx s st0 with
+  | none => none
+  | some (objRaw, st1, ctxWork) => finishGrantPlayObj ctxWork objRaw st1
 
 
 end Mtg.Engine.Parser

@@ -14,9 +14,8 @@ frames popped by `Trampoline.runUntilIdleOrPrompt` (CR 616.1 / 704.5j / 800.4a).
 namespace Mtg.Engine
 namespace Game
 
-/-- Execute a deferred `PostStep` continuation after a CR 616.1
-`Pending.chooseReplacement` pause finishes. -/
-partial def stepPostStepWith (g : Game) (drain : TrampolineDrain) (step : PostStep) : Game :=
+@[noinline] private def stepPostStepEntryAndDiscard (g : Game) (drain : TrampolineDrain)
+    (step : PostStep) : Game :=
   match step with
   | .enteredBattlefieldPutRestBottomRandom p cardId rest cause =>
     let g :=
@@ -99,6 +98,11 @@ partial def stepPostStepWith (g : Game) (drain : TrampolineDrain) (step : PostSt
     g.putRestOnBottomRandom p rest (cause := cause)
   | .continueOpeningBegin remainingIds =>
     g.continueOpeningBeginWith drain remainingIds
+  | _ => g
+
+@[noinline] private def stepPostStepLeaveResume (g : Game) (drain : TrampolineDrain)
+    (step : PostStep) : Game :=
+  match step with
   | .resumeChooseModeAfterLeave p =>
     let promptIfTriggersNeedTargets (g : Game) : Game :=
       if !g.over && g.pending == .none && g.continuations.isEmpty &&
@@ -310,14 +314,10 @@ partial def stepPostStepWith (g : Game) (drain : TrampolineDrain) (step : PostSt
         else g
       else g
     else g
-  | .runAfterRandom after =>
-    g.runInGameAfterRandomWith drain after (guardDeparted := true)
-  | .finishEndCombatPhase rem actor cause stage =>
-    g.endCombatPhaseContinue rem actor cause stage
-  | .turnPermanentsFaceUp actor remainingIds cause =>
-    g.turnPermanentsFaceUp actor remainingIds cause
-  | .transformPermanents actor remainingIds cause =>
-    g.transformPermanents actor remainingIds cause
+  | _ => g
+
+@[noinline] private def stepPostStepExileAndLogs (g : Game) (step : PostStep) : Game :=
+  match step with
   | .grantAdventureExilePermission controller cardId cause =>
     match g.followMovedToZone? cardId (· == .exile) with
     | some o =>
@@ -381,6 +381,19 @@ partial def stepPostStepWith (g : Game) (drain : TrampolineDrain) (step : PostSt
       match g.findObject? sourceId with
       | some src => g.logMsg s!"{g.name src}'s boast ability is activated"
       | none => g
+  | _ => g
+
+@[noinline] private def stepPostStepMisc (g : Game) (drain : TrampolineDrain)
+    (step : PostStep) : Game :=
+  match step with
+  | .runAfterRandom after =>
+    g.runInGameAfterRandomWith drain after (guardDeparted := true)
+  | .finishEndCombatPhase rem actor cause stage =>
+    g.endCombatPhaseContinue rem actor cause stage
+  | .turnPermanentsFaceUp actor remainingIds cause =>
+    g.turnPermanentsFaceUp actor remainingIds cause
+  | .transformPermanents actor remainingIds cause =>
+    g.transformPermanents actor remainingIds cause
   | .markNonManaCostPaid =>
     if g.proposedSpell.isSome then g.changeProposal (.choiceCostPaid true) else g
   | .moveIdsInOrderLoop ids dest log cause placedCount prevMoved =>
@@ -409,6 +422,31 @@ partial def stepPostStepWith (g : Game) (drain : TrampolineDrain) (step : PostSt
     match g.findObject? srcId, g.findObject? destId with
     | some src, some dest => g.fightCreatures src dest (cause := cause)
     | _, _ => g
+  | _ => g
+
+/-- Execute a deferred `PostStep` continuation after a CR 616.1
+`Pending.chooseReplacement` pause finishes. -/
+partial def stepPostStepWith (g : Game) (drain : TrampolineDrain) (step : PostStep) : Game :=
+  match step with
+  | .enteredBattlefieldPutRestBottomRandom .. | .enteredBattlefieldSilent ..
+  | .returnedBattlefieldEndStep .. | .returnedToBattlefield .. | .shuffleThenGainLife ..
+  | .discardCleanupIds .. | .beginDiscardCardsStep .. | .continueAfterDiscardStep ..
+  | .closeDiscardBatchStep | .logPutsIntoHand .. | .logInfluenceThenScryTwo ..
+  | .logCreatedTokensSummary .. | .putRestOnBottomRandom .. | .continueOpeningBegin .. =>
+    stepPostStepEntryAndDiscard g drain step
+  | .resumeChooseModeAfterLeave .. | .resumeChooseTargetsAfterLeave ..
+  | .resumeTriggerModesAfterLeave .. | .resumeProposalCostAfterLeave ..
+  | .resumeAssistPayAfterLeave .. =>
+    stepPostStepLeaveResume g drain step
+  | .grantAdventureExilePermission .. | .finishExileUntilSourceLeaves ..
+  | .finishExileUntilNextEndStep .. | .logGiftTreasureGiven ..
+  | .resolveCascadeLoop .. | .exileUntilInstantOrSorceryLoop ..
+  | .logExiledIfInExile .. | .recordCostSacrificedPower .. | .logReturnedToHand ..
+  | .finishBounceCost .. | .finishMoveToOwnerGraveyardLog ..
+  | .finishSurveilHandMove .. | .logPutOnOwnerLibrary .. | .finishZemoBoastExileLogs .. =>
+    stepPostStepExileAndLogs g step
+  | _ =>
+    stepPostStepMisc g drain step
 
 /-- Restore a saved `Pending` decision (and optional deferred aborted-proposal
 rewind) once a departure or replacement pause completes (CR 616.1 / 734.1 /

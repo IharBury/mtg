@@ -71,7 +71,8 @@ private def replayEffObjId? : ContinuousEffectSpec → Option ObjectId
          | .whileSourceOnBattlefield wid
          | .whileTapped wid
          | .untilSourceLeaves wid
-         | .whileSourceHasCounter wid _ => wid == origId
+         | .whileSourceHasCounter wid _
+         | .whileControlledBy wid _ => wid == origId
          | _ => false) ||
         (match eff with
          | .gameRule (.cantUntap _ src) _ => src == origId

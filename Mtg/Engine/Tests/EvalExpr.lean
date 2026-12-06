@@ -1,3 +1,4 @@
+import Mtg.Engine.Rules
 import Mtg.Engine.Tests.Common
 
 /-!

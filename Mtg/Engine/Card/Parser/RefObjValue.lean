@@ -1,5 +1,5 @@
 import Mtg.Engine.Card.Parser.RefObjCore
-import Mtg.Engine.Card.Parser.ExprGrammar
+import Mtg.Engine.Card.Parser.ExprCondition
 
 /-!
 # Stage-4b-ii-c Duration Peeling, Discourse Conditions, Values & Divided Targets (`RefObjValue`)

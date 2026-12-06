@@ -16,7 +16,7 @@ open Mtg.Engine.OracleNorm
 
 /-- Sections 2a0–2a6: standalone spell self-exile, multi-sentence mana spend,
 Parley, surveil-reveal, shared keywords, Promise of Loyalty, Troi, and T'Pring. -/
-@[noinline] private def tryParseLeadMultiSentenceIdiom? (qp : QuotedAbilityParsers)
+@[noinline] private def tryParseLeadMultiSentenceIdiomA? (qp : QuotedAbilityParsers)
     (opts : EffectParseOpts) (sents : Array String) (sent : String) (sl : LowerSlice)
     (st : EffectLoopState) : Option EffectLoopState := Id.run do
   let ctx := st.ctx
@@ -158,6 +158,17 @@ Parley, surveil-reveal, shared keywords, Promise of Loyalty, Troi, and T'Pring. 
           steps := steps.push (none, .optional .you none (.bind vFight (.damage (.fight (.target 0) (.target 1) false)) (.installEffect (.createDelayedTrigger dt))) .noop)
           idx := idx + 2
         }
+
+  return none
+
+/-- Sections 2a7–2a12: Miss Highwater, Olinda, Itazura, Zagorka, Chaos Warp, and Massimo. -/
+@[noinline] private def tryParseLeadMultiSentenceIdiomB? (qp : QuotedAbilityParsers)
+    (sents : Array String) (sl : LowerSlice) (st : EffectLoopState) :
+    Option EffectLoopState := Id.run do
+  let ctx := st.ctx
+  let steps := st.steps
+  let idx := st.idx
+  let sLow := sl.low
 
   -- 2a7. `Miss Highwater`: `"For as long as they have a <k> counter, when they lose the game, ..."`
   -- and canonical `"Whenever that player loses the game for as long as that player has a <k> counter, ..."`
@@ -321,6 +332,12 @@ Parley, surveil-reveal, shared keywords, Promise of Loyalty, Troi, and T'Pring. 
       return some { ctx := ctx1, steps := steps1.push (none, body), idx := idx + 1 }
 
   return none
+
+@[noinline] private def tryParseLeadMultiSentenceIdiom? (qp : QuotedAbilityParsers)
+    (opts : EffectParseOpts) (sents : Array String) (sent : String) (sl : LowerSlice)
+    (st : EffectLoopState) : Option EffectLoopState :=
+  (tryParseLeadMultiSentenceIdiomA? qp opts sents sent sl st).orElse fun _ =>
+  tryParseLeadMultiSentenceIdiomB? qp sents sl st
 
 /-- Sections 2b–2c1: multi-sentence `InspectLibrarySpec`, `SearchLibrarySpec`,
 and `", then reveal/exile/look"` library sequences. -/

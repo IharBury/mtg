@@ -460,32 +460,38 @@ private def durationActiveCore (g : Game) (d : EffectDuration) : Bool :=
   | .whileSourceHasCounter src k =>
     (g.findObject? src).any (fun o => o.isOnBattlefield && o.status.counterCount k > 0)
   | .whilePlayerHasCounter p k =>
-    (g.players[p.idx]?).any (·.counterCount k > 0)
+    (g.players[p.idx]?).any (fun pl => !pl.lost && !pl.leftTheGame && pl.counterCount k > 0)
   | .whileInZone oid z =>
     (g.findObject? oid).any (fun o => o.zone == z)
   | _ => true
+
+private def durationActiveFuel : Nat → Game → EffectDuration → Bool
+  | 0, g, d => g.durationActiveCore d
+  | fuel + 1, g, .whileControlledBy src ctrl =>
+    if (g.players[ctrl.idx]?).any (·.leftTheGame) then false
+    else
+      match g.findObject? src with
+      | none => false
+      | some o =>
+        if o.zone == .stack then
+          o.controller == some ctrl
+        else if !o.isOnBattlefield then false
+        else
+          let baseCtrl := o.defaultController.orElse (fun _ => o.controller)
+          let effCtrl := g.activeEffects.foldl (fun cur (_, eff) =>
+            match eff with
+            | .layered (.objects ids) (.control q) d' =>
+              if ids.contains src && durationActiveFuel fuel g d' then some q else cur
+            | _ => cur) baseCtrl
+          effCtrl == some ctrl
+  | _, g, d => g.durationActiveCore d
 
 /-- Whether `d` is currently active in `g` (e.g. `.whileSourceOnBattlefield src`
 requires `src` to be phased in on the battlefield per CR 611.2b / 702.26f,
 whereas `.untilSourceLeaves src` stays active through phasing as long as `src`
 has not left the battlefield per CR 611.2a / 702.26d). -/
 def durationActive (g : Game) (d : EffectDuration) : Bool :=
-  match d with
-  | .whileControlledBy src ctrl =>
-    match g.findObject? src with
-    | none => false
-    | some o =>
-      if o.zone == .stack then
-        o.controller == some ctrl
-      else if !o.isOnBattlefield then false
-      else
-        let effCtrl := g.activeEffects.foldl (fun cur (_, eff) =>
-          match eff with
-          | .layered (.objects ids) (.control q) d' =>
-            if ids.contains src && g.durationActiveCore d' then some q else cur
-          | _ => cur) o.controller
-        effCtrl == some ctrl
-  | _ => g.durationActiveCore d
+  durationActiveFuel (g.activeEffects.size + 1) g d
 
 /-- Whether an active continuous effect has exactly the payload `eff` (CR 611.2b / 702.26f). -/
 def hasActiveEffect (g : Game) (eff : ContinuousEffectSpec) : Bool :=

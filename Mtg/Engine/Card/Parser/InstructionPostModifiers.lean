@@ -14,7 +14,7 @@ namespace Mtg.Engine.Parser
 open Mtg.Engine
 open Mtg.Engine.OracleNorm
 
-private def tryFoldEnterCountersIf? (steps : Array (Option VarId × Instruction))
+@[noinline] private def tryFoldEnterCountersIf? (steps : Array (Option VarId × Instruction))
     (v? : Option VarId) (prev : Instruction) (sl : LowerSlice) (st : EffectLoopState) :
     Option EffectLoopState := Id.run do
   let rest0 := (sl.dropPrefixLow? "it enters with ").getD ""
@@ -61,7 +61,7 @@ private def tryFoldEnterCountersIf? (steps : Array (Option VarId × Instruction)
       return some { st with steps := steps.set! (steps.size - 1) (v?, pI), idx := st.idx + 1 }
   return none
 
-private def tryFoldRestPlacement? (steps : Array (Option VarId × Instruction))
+@[noinline] private def tryFoldRestPlacement? (steps : Array (Option VarId × Instruction))
     (sl : LowerSlice) (st : EffectLoopState) : Option EffectLoopState := Id.run do
   let sLow := sl.low
   let sLowRestCore :=
@@ -104,7 +104,7 @@ private def tryFoldRestPlacement? (steps : Array (Option VarId × Instruction))
     return some { st with steps := steps.push (none, .moveZone (.stepObjects v) dest .put mods), idx := st.idx + 1 }
   return none
 
-private def tryFoldExtraGenericCost? (steps : Array (Option VarId × Instruction))
+@[noinline] private def tryFoldExtraGenericCost? (steps : Array (Option VarId × Instruction))
     (v? : Option VarId) (prev : Instruction) (costTail : String) (st : EffectLoopState) :
     Option EffectLoopState := do
   let manaStr ← dropSuffixCI? costTail " more to cast"
@@ -125,7 +125,7 @@ private def tryFoldExtraGenericCost? (steps : Array (Option VarId × Instruction
     | _ => none
   return { st with steps := steps.set! (steps.size - 1) (v?, pInstr), idx := st.idx + 1 }
 
-private def tryFoldCantFallback? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
+@[noinline] private def tryFoldCantFallback? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
     (steps : Array (Option VarId × Instruction)) (v? : Option VarId) (prev : Instruction)
     (fbStr : String) (st : EffectLoopState) : Option EffectLoopState := do
   let (vBind, ctxA, needPatch) :=
@@ -139,7 +139,7 @@ private def tryFoldCantFallback? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx
   let (vFb?, ctx2) := if fbBind then let (v, c) := ctx1.allocVar; (some v, c) else (none, ctx1)
   return { ctx := ctx2, steps := steps1.push (vFb?, .ifCond (.not (.stepSucceeded vBind)) fbInstr .noop), idx := st.idx + 1 }
 
-private def tryFoldDelayedTokenAction? (ctx : DiscourseCtx) (cardName : String)
+@[noinline] private def tryFoldDelayedTokenAction? (ctx : DiscourseCtx) (cardName : String)
     (steps : Array (Option VarId × Instruction)) (sl : LowerSlice) (st : EffectLoopState) :
     Option EffectLoopState := Id.run do
   let sLow := sl.low
@@ -214,7 +214,7 @@ private def tryFoldDelayedTokenAction? (ctx : DiscourseCtx) (cardName : String)
     }
   return none
 
-private def tryFoldDelayedExileReturn? (sents : Array String) (sl : LowerSlice)
+@[noinline] private def tryFoldDelayedExileReturn? (sents : Array String) (sl : LowerSlice)
     (steps : Array (Option VarId × Instruction)) (v? : Option VarId) (prev : Instruction)
     (st : EffectLoopState) : Option EffectLoopState := Id.run do
   let idx := st.idx
@@ -280,7 +280,7 @@ private def tryFoldDelayedExileReturn? (sents : Array String) (sl : LowerSlice)
 
   return none
 
-private def tryFoldTrailingPlayPerm? (ctx : DiscourseCtx) (sents : Array String) (sent : String)
+@[noinline] private def tryFoldTrailingPlayPerm? (ctx : DiscourseCtx) (sents : Array String) (sent : String)
     (steps : Array (Option VarId × Instruction)) (v? : Option VarId) (prev : Instruction)
     (st : EffectLoopState) : Option EffectLoopState := Id.run do
   let idx := st.idx
@@ -317,7 +317,7 @@ private def tryFoldTrailingPlayPerm? (ctx : DiscourseCtx) (sents : Array String)
   | _, _ => pure ()
   return none
 
-private def tryFoldCopyOrMayCastPair? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
+@[noinline] private def tryFoldCopyOrMayCastPair? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
     (sents : Array String) (sent : String) (sLow : String)
     (steps : Array (Option VarId × Instruction)) (idx : Nat) : Option EffectLoopState := Id.run do
   -- 2l0. `"Copy those [exiled] cards. You may cast ..."` -> `copyAndCast := true`
@@ -345,6 +345,182 @@ private def tryFoldCopyOrMayCastPair? (qp : QuotedAbilityParsers) (ctx : Discour
 
   return none
 
+@[noinline] private def tryFoldInlinePostStepA? (steps : Array (Option VarId × Instruction))
+    (v? : Option VarId) (prev : Instruction) (sl : LowerSlice) (st : EffectLoopState) :
+    Option EffectLoopState := Id.run do
+  let idx := st.idx
+  let sLow := sl.low
+  -- `"During that turn, power-up abilities can't be activated."`
+  if sLow == "during that turn, power-up abilities can't be activated" then
+    match prev with
+    | .turn (.extraTurn who _) =>
+      return some { st with steps := steps.set! (steps.size - 1) (v?, .turn (.extraTurn who (some (.player (.forbidAbilityActivation .any .powerUp))))), idx := idx + 1 }
+    | _ => pure ()
+
+  -- `"It's still a land."`
+  if sLow == "it's still a land" then
+    let steps' := match prev with
+      | .installEffect (.applyContinuous dur o mod) =>
+        steps.set! (steps.size - 1) (v?, .installEffect (.applyContinuous dur o (keepTypesOnAnim mod)))
+      | _ => steps
+    return some { st with steps := steps', idx := idx + 1 }
+
+  -- `"The flashback cost is equal to its mana cost."`
+  if sLow == "the flashback cost is equal to its mana cost" then
+    return some { st with idx := idx + 1 }
+
+  -- `"It/They can't be regenerated."`
+  if sLow == "it can't be regenerated" || sLow == "they can't be regenerated" then
+    match prev with
+    | .moveZone obj .graveyard .destroy mods =>
+      return some { st with steps := steps.set! (steps.size - 1) (v?, .moveZone obj .graveyard .destroy { mods with cantBeRegenerated := true }), idx := idx + 1 }
+    | _ => pure ()
+
+  -- `"At the beginning of that combat, untap all creatures that attacked this turn."`
+  if sLow == "at the beginning of that combat, untap all creatures that attacked this turn" then
+    match prev with
+    | .turn (.extraPhase .combat ac ap fm _) =>
+      return some { st with steps := steps.set! (steps.size - 1) (v?, .turn (.extraPhase .combat ac ap fm true)), idx := idx + 1 }
+    | _ => pure ()
+
+  -- `"It enters with X additional <c1> on it if it's <p1>..."`
+  if sl.startsWithLow "it enters with " && sLow.contains " on it if it's " then
+    if let some st' := tryFoldEnterCountersIf? steps v? prev sl st then
+      return some st'
+
+  -- `"If you search your library this way, shuffle."`
+  if sLow == "if you search your library this way, shuffle" || sLow == "if you searched your library this way, shuffle" then
+    for k in [0 : steps.size] do
+      let j := steps.size - 1 - k
+      let (vj?, stj) := steps[j]!
+      match stj with
+      | .player (.searchLibrary spec) =>
+        return some { st with steps := steps.set! j (vj?, .player (.searchLibrary { spec with shuffle := true })), idx := idx + 1 }
+      | .optional who cost? (.player (.searchLibrary spec)) onNo =>
+        return some { st with steps := steps.set! j (vj?, .optional who cost? (.player (.searchLibrary { spec with shuffle := true })) onNo), idx := idx + 1 }
+      | _ => pure ()
+
+  -- `"pay life equal to its mana value rather than pay its mana cost"`
+  if sLow.contains "pay life equal to its mana value rather than pay its mana cost" then
+    match prev with
+    | .stack (.mayCastOrPlay o gpp) =>
+      return some { st with steps := steps.set! (steps.size - 1) (v?, .stack (.mayCastOrPlay o { gpp with payLifeInsteadOfMana := true })), idx := idx + 1 }
+    | .moveZone obj .exile .exile mods =>
+      if let some gpp := mods.grantPlayPerm? then
+        return some { st with steps := steps.set! (steps.size - 1) (v?, .moveZone obj .exile .exile { mods with grantPlayPerm? := some { gpp with payLifeInsteadOfMana := true } }), idx := idx + 1 }
+    | _ => pure ()
+
+  -- `"If an instant or sorcery spell cast this way would be put into your graveyard, exile it instead."`
+  if sLow.contains "spell cast this way would be put into" && sLow.contains "exile it instead" then
+    match prev with
+    | .stack (.mayCastOrPlay o gpp) =>
+      return some { st with steps := steps.set! (steps.size - 1) (v?, .stack (.mayCastOrPlay o { gpp with exileOnResolveInstead := true })), idx := idx + 1 }
+    | _ => pure ()
+
+  return none
+
+@[noinline] private def tryFoldInlinePostStepB? (qp : QuotedAbilityParsers)
+    (steps : Array (Option VarId × Instruction)) (v? : Option VarId) (prev : Instruction)
+    (sl : LowerSlice) (st : EffectLoopState) : Option EffectLoopState := Id.run do
+  let idx := st.idx
+  let sLow := sl.low
+  -- `"Damage can't be prevented."`
+  if sLow == "damage can't be prevented" then
+    match prev with
+    | .damage (.deal src to amt fl) =>
+      return some { st with steps := steps.set! (steps.size - 1) (v?, .damage (.deal src to amt { fl with cantBePrevented := true })), idx := idx + 1 }
+    | _ => pure ()
+
+  -- `"You may choose new targets for the copy/copies."`
+  if sLow == "you may choose new targets for the copy" || sLow == "you may choose new targets for the copies" then
+    match prev with
+    | .stack (.copyStackObject o n _) =>
+      return some { st with steps := steps.set! (steps.size - 1) (v?, .stack (.copyStackObject o n true)), idx := idx + 1 }
+    | .installEffect (.createDelayedTrigger spec) =>
+      match spec.effect.body with
+      | .stack (.copyStackObject o n _) =>
+        let spec' := { spec with effect := { spec.effect with body := .stack (.copyStackObject o n true) } }
+        return some { st with steps := steps.set! (steps.size - 1) (v?, .installEffect (.createDelayedTrigger spec')), idx := idx + 1 }
+      | _ => pure ()
+    | _ => pure ()
+
+  -- Counter-exile / counter-free-cast modifiers
+  if sl.startsWithLow "if that spell is countered this way, exile it" ||
+      sl.startsWithLow "if a permanent spell is countered this way, exile it" then
+    match prev with
+    | .stack (.counterStack o _ fc) =>
+      return some { st with steps := steps.set! (steps.size - 1) (v?, .stack (.counterStack o true fc)), idx := idx + 1 }
+    | _ => pure ()
+  if sLow == "if it's a permanent card, you may cast it without paying its mana cost" ||
+      sLow == "if it is a permanent card, you may cast it without paying its mana cost" ||
+      sLow == "you may cast that card without paying its mana cost for as long as it remains exiled" then
+    match prev with
+    | .stack (.counterStack o ex _) =>
+      return some { st with steps := steps.set! (steps.size - 1) (v?, .stack (.counterStack o ex true)), idx := idx + 1 }
+    | _ => pure ()
+
+  -- Balefang: `"The token is goaded for the rest of the game."`
+  if sLow == "the token is goaded for the rest of the game" || sLow == "that token is goaded for the rest of the game" then
+    match prev with
+    | .create (.tokens w c sp m) =>
+      return some { st with steps := steps.set! (steps.size - 1) (v?, .create (.tokens w c sp { m with goadIndefinitely := true })), idx := idx + 1 }
+    | _ => pure ()
+
+  -- Selenia: `"The token has <abilities>."` folding into preceding custom `CreateOp.tokens`
+  if let some abRest := sl.dropPrefixLow? "the token has " then
+    match prev with
+    | .create (.tokens w c (.custom cs) m) =>
+      let items := splitTopLevelList abRest
+      if !items.isEmpty then
+        let tokNm := cs.name?.getD ""
+        let mut kws := cs.keywords
+        let mut abs := cs.abilities
+        let mut allOk := true
+        for it in items do
+          let itTrim := it.trimAscii.copy
+          if itTrim.startsWith "\"" then
+            match parseGrantedAbility? qp itTrim tokNm with
+            | some ga => abs := abs.push ga
+            | none => allOk := false; break
+          else if let some kw := parseKeywordAbility itTrim then
+            kws := kws.push kw
+          else
+            match parseGrantedAbility? qp itTrim tokNm with
+            | some ga => abs := abs.push ga
+            | none => allOk := false; break
+        if allOk then
+          let cs' := { cs with keywords := kws, abilities := abs }
+          return some { st with steps := steps.set! (steps.size - 1) (v?, .create (.tokens w c (.custom cs') m)), idx := idx + 1 }
+    | _ => pure ()
+
+  -- Madcap Jester: `"Mana of any type can be spent to cast spells this way."`
+  if sl.startsWithLow "mana of any type can be spent to cast " then
+    match prev with
+    | .stack (.mayCastOrPlay o gpp) =>
+      return some { st with steps := steps.set! (steps.size - 1) (v?, .stack (.mayCastOrPlay o { gpp with anyManaColor := true })), idx := idx + 1 }
+    | .moveZone obj .exile .exile mods =>
+      if let some gpp := mods.grantPlayPerm? then
+        return some { st with steps := steps.set! (steps.size - 1) (v?, .moveZone obj .exile .exile { mods with grantPlayPerm? := some { gpp with anyManaColor := true } }), idx := idx + 1 }
+    | _ => pure ()
+
+  -- `"It gains <kws>[ until end of turn]."` folding into preceding `CreateOp.tokens`
+  let kwGrantTail? : Option String :=
+    (sl.dropPrefixLow? "they gain ").orElse fun _ =>
+    (sl.dropPrefixLow? "it gains ").orElse fun _ =>
+    (sl.dropPrefixLow? "those tokens gain ").orElse fun _ =>
+    sl.dropPrefixLow? "that token gains "
+  if let some kwTail0 := kwGrantTail? then
+    let kwTail := (dropSuffixCI? kwTail0 " until end of turn").getD kwTail0
+    if let some kws := parseKeywordList? kwTail then
+      match prev with
+      | .create (.tokens w c sp m) =>
+        return some { st with steps := steps.set! (steps.size - 1) (v?, .create (.tokens w c sp { m with grantKeywordsUntilEot := m.grantKeywordsUntilEot ++ kws })), idx := idx + 1 }
+      | .forEach it fv (.create (.tokens w c sp m)) =>
+        return some { st with steps := steps.set! (steps.size - 1) (v?, .forEach it fv (.create (.tokens w c sp { m with grantKeywordsUntilEot := m.grantKeywordsUntilEot ++ kws }))), idx := idx + 1 }
+      | _ => pure ()
+
+  return none
+
 /-- Post-step sentence modifiers that fold into the immediately preceding step,
 plus `copyAndCast` and `mayCastOrPlay` + `If you don't` pairs (Sections 2k, 2l0, 2l0b). -/
 def tryFoldPostStepModifier? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
@@ -358,112 +534,9 @@ def tryFoldPostStepModifier? (qp : QuotedAbilityParsers) (opts : EffectParseOpts
 
   if !steps.isEmpty then
     let (v?, prev) := steps[steps.size - 1]!
-
-    -- `"During that turn, power-up abilities can't be activated."`
-    if sLow == "during that turn, power-up abilities can't be activated" then
-      match prev with
-      | .turn (.extraTurn who _) =>
-        return some { st with steps := steps.set! (steps.size - 1) (v?, .turn (.extraTurn who (some (.player (.forbidAbilityActivation .any .powerUp))))), idx := idx + 1 }
-      | _ => pure ()
-
-    -- `"It's still a land."`
-    if sLow == "it's still a land" then
-      let steps' := match prev with
-        | .installEffect (.applyContinuous dur o mod) =>
-          steps.set! (steps.size - 1) (v?, .installEffect (.applyContinuous dur o (keepTypesOnAnim mod)))
-        | _ => steps
-      return some { st with steps := steps', idx := idx + 1 }
-
-    -- `"The flashback cost is equal to its mana cost."`
-    if sLow == "the flashback cost is equal to its mana cost" then
-      return some { st with idx := idx + 1 }
-
-    -- `"It/They can't be regenerated."`
-    if sLow == "it can't be regenerated" || sLow == "they can't be regenerated" then
-      match prev with
-      | .moveZone obj .graveyard .destroy mods =>
-        return some { st with steps := steps.set! (steps.size - 1) (v?, .moveZone obj .graveyard .destroy { mods with cantBeRegenerated := true }), idx := idx + 1 }
-      | _ => pure ()
-
-    -- `"At the beginning of that combat, untap all creatures that attacked this turn."`
-    if sLow == "at the beginning of that combat, untap all creatures that attacked this turn" then
-      match prev with
-      | .turn (.extraPhase .combat ac ap fm _) =>
-        return some { st with steps := steps.set! (steps.size - 1) (v?, .turn (.extraPhase .combat ac ap fm true)), idx := idx + 1 }
-      | _ => pure ()
-
-    -- `"It enters with X additional <c1> on it if it's <p1>..."`
-    if sl.startsWithLow "it enters with " && sLow.contains " on it if it's " then
-      if let some st' := tryFoldEnterCountersIf? steps v? prev sl st then
-        return some st'
-
-    -- `"If you search your library this way, shuffle."`
-    if sLow == "if you search your library this way, shuffle" || sLow == "if you searched your library this way, shuffle" then
-      for k in [0 : steps.size] do
-        let j := steps.size - 1 - k
-        let (vj?, stj) := steps[j]!
-        match stj with
-        | .player (.searchLibrary spec) =>
-          return some { st with steps := steps.set! j (vj?, .player (.searchLibrary { spec with shuffle := true })), idx := idx + 1 }
-        | .optional who cost? (.player (.searchLibrary spec)) onNo =>
-          return some { st with steps := steps.set! j (vj?, .optional who cost? (.player (.searchLibrary { spec with shuffle := true })) onNo), idx := idx + 1 }
-        | _ => pure ()
-
-    -- `"pay life equal to its mana value rather than pay its mana cost"`
-    if sLow.contains "pay life equal to its mana value rather than pay its mana cost" then
-      match prev with
-      | .stack (.mayCastOrPlay o gpp) =>
-        return some { st with steps := steps.set! (steps.size - 1) (v?, .stack (.mayCastOrPlay o { gpp with payLifeInsteadOfMana := true })), idx := idx + 1 }
-      | .moveZone obj .exile .exile mods =>
-        if let some gpp := mods.grantPlayPerm? then
-          return some { st with steps := steps.set! (steps.size - 1) (v?, .moveZone obj .exile .exile { mods with grantPlayPerm? := some { gpp with payLifeInsteadOfMana := true } }), idx := idx + 1 }
-      | _ => pure ()
-
-    -- `"If an instant or sorcery spell cast this way would be put into your graveyard, exile it instead."`
-    if sLow.contains "spell cast this way would be put into" && sLow.contains "exile it instead" then
-      match prev with
-      | .stack (.mayCastOrPlay o gpp) =>
-        return some { st with steps := steps.set! (steps.size - 1) (v?, .stack (.mayCastOrPlay o { gpp with exileOnResolveInstead := true })), idx := idx + 1 }
-      | _ => pure ()
-
-    -- Trailing `"put/shuffle the rest ..."`
-    if let some st' := tryFoldRestPlacement? steps sl st then
-      return some st'
-
-    -- `"Damage can't be prevented."`
-    if sLow == "damage can't be prevented" then
-      match prev with
-      | .damage (.deal src to amt fl) =>
-        return some { st with steps := steps.set! (steps.size - 1) (v?, .damage (.deal src to amt { fl with cantBePrevented := true })), idx := idx + 1 }
-      | _ => pure ()
-
-    -- `"You may choose new targets for the copy/copies."`
-    if sLow == "you may choose new targets for the copy" || sLow == "you may choose new targets for the copies" then
-      match prev with
-      | .stack (.copyStackObject o n _) =>
-        return some { st with steps := steps.set! (steps.size - 1) (v?, .stack (.copyStackObject o n true)), idx := idx + 1 }
-      | .installEffect (.createDelayedTrigger spec) =>
-        match spec.effect.body with
-        | .stack (.copyStackObject o n _) =>
-          let spec' := { spec with effect := { spec.effect with body := .stack (.copyStackObject o n true) } }
-          return some { st with steps := steps.set! (steps.size - 1) (v?, .installEffect (.createDelayedTrigger spec')), idx := idx + 1 }
-        | _ => pure ()
-      | _ => pure ()
-
-    -- Counter-exile / counter-free-cast modifiers
-    if sl.startsWithLow "if that spell is countered this way, exile it" ||
-        sl.startsWithLow "if a permanent spell is countered this way, exile it" then
-      match prev with
-      | .stack (.counterStack o _ fc) =>
-        return some { st with steps := steps.set! (steps.size - 1) (v?, .stack (.counterStack o true fc)), idx := idx + 1 }
-      | _ => pure ()
-    if sLow == "if it's a permanent card, you may cast it without paying its mana cost" ||
-        sLow == "if it is a permanent card, you may cast it without paying its mana cost" ||
-        sLow == "you may cast that card without paying its mana cost for as long as it remains exiled" then
-      match prev with
-      | .stack (.counterStack o ex _) =>
-        return some { st with steps := steps.set! (steps.size - 1) (v?, .stack (.counterStack o ex true)), idx := idx + 1 }
-      | _ => pure ()
+    if let some st' := tryFoldInlinePostStepA? steps v? prev sl st then return some st'
+    if let some st' := tryFoldRestPlacement? steps sl st then return some st'
+    if let some st' := tryFoldInlinePostStepB? qp steps v? prev sl st then return some st'
 
     -- `"A spell cast this way costs {N} more to cast."`
     if let some costTail := sl.dropPrefixLow? "a spell cast this way costs " then
@@ -479,66 +552,6 @@ def tryFoldPostStepModifier? (qp : QuotedAbilityParsers) (opts : EffectParseOpts
     if let some fbStr := cantRest? then
       if let some st' := tryFoldCantFallback? qp ctx steps v? prev fbStr st then
         return some st'
-
-    -- Balefang: `"The token is goaded for the rest of the game."`
-    if sLow == "the token is goaded for the rest of the game" || sLow == "that token is goaded for the rest of the game" then
-      match prev with
-      | .create (.tokens w c sp m) =>
-        return some { st with steps := steps.set! (steps.size - 1) (v?, .create (.tokens w c sp { m with goadIndefinitely := true })), idx := idx + 1 }
-      | _ => pure ()
-
-    -- Selenia: `"The token has <abilities>."` folding into preceding custom `CreateOp.tokens`
-    if let some abRest := sl.dropPrefixLow? "the token has " then
-      match prev with
-      | .create (.tokens w c (.custom cs) m) =>
-        let items := splitTopLevelList abRest
-        if !items.isEmpty then
-          let tokNm := cs.name?.getD ""
-          let mut kws := cs.keywords
-          let mut abs := cs.abilities
-          let mut allOk := true
-          for it in items do
-            let itTrim := it.trimAscii.copy
-            if itTrim.startsWith "\"" then
-              match parseGrantedAbility? qp itTrim tokNm with
-              | some ga => abs := abs.push ga
-              | none => allOk := false; break
-            else if let some kw := parseKeywordAbility itTrim then
-              kws := kws.push kw
-            else
-              match parseGrantedAbility? qp itTrim tokNm with
-              | some ga => abs := abs.push ga
-              | none => allOk := false; break
-          if allOk then
-            let cs' := { cs with keywords := kws, abilities := abs }
-            return some { st with steps := steps.set! (steps.size - 1) (v?, .create (.tokens w c (.custom cs') m)), idx := idx + 1 }
-      | _ => pure ()
-
-    -- Madcap Jester: `"Mana of any type can be spent to cast spells this way."`
-    if sl.startsWithLow "mana of any type can be spent to cast " then
-      match prev with
-      | .stack (.mayCastOrPlay o gpp) =>
-        return some { st with steps := steps.set! (steps.size - 1) (v?, .stack (.mayCastOrPlay o { gpp with anyManaColor := true })), idx := idx + 1 }
-      | .moveZone obj .exile .exile mods =>
-        if let some gpp := mods.grantPlayPerm? then
-          return some { st with steps := steps.set! (steps.size - 1) (v?, .moveZone obj .exile .exile { mods with grantPlayPerm? := some { gpp with anyManaColor := true } }), idx := idx + 1 }
-      | _ => pure ()
-
-    -- `"It gains <kws>[ until end of turn]."` folding into preceding `CreateOp.tokens`
-    let kwGrantTail? : Option String :=
-      (sl.dropPrefixLow? "they gain ").orElse fun _ =>
-      (sl.dropPrefixLow? "it gains ").orElse fun _ =>
-      (sl.dropPrefixLow? "those tokens gain ").orElse fun _ =>
-      sl.dropPrefixLow? "that token gains "
-    if let some kwTail0 := kwGrantTail? then
-      let kwTail := (dropSuffixCI? kwTail0 " until end of turn").getD kwTail0
-      if let some kws := parseKeywordList? kwTail then
-        match prev with
-        | .create (.tokens w c sp m) =>
-          return some { st with steps := steps.set! (steps.size - 1) (v?, .create (.tokens w c sp { m with grantKeywordsUntilEot := m.grantKeywordsUntilEot ++ kws })), idx := idx + 1 }
-        | .forEach it fv (.create (.tokens w c sp m)) =>
-          return some { st with steps := steps.set! (steps.size - 1) (v?, .forEach it fv (.create (.tokens w c sp { m with grantKeywordsUntilEot := m.grantKeywordsUntilEot ++ kws }))), idx := idx + 1 }
-        | _ => pure ()
 
     -- Delayed token sacrifice/exile folding
     if let some st' := tryFoldDelayedTokenAction? ctx cardName steps sl st then

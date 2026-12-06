@@ -1,3 +1,5 @@
+import Mtg.Engine.Rng
+import Mtg.Engine.Rules
 import Mtg.Engine.Game.Status
 import Mtg.Engine.Game.Object
 import Mtg.Engine.Game.Stack

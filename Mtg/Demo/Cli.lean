@@ -708,124 +708,92 @@ structure DemoFlagValues where
   /-- True when `--auto`, `--interactive`, or `--multiplayer` was given. -/
   modeSet : Bool
 
+private def defaultFlagValues : DemoFlagValues :=
+  {
+    interactive := false
+    multiplayer := false
+    playerView := false
+    norandom := false
+    constructed := false
+    seed := none
+    fuel := none
+    inputFile := none
+    outputFile := none
+    check := false
+    names := #[]
+    decks := #[]
+    decidesName := none
+    modeSet := false
+  }
+
+@[noinline] private def parseFlagBoolOrModeStep (v : DemoFlagValues) :
+    List String → Option (Except String (DemoFlagValues × List String))
+  | "--" :: xs => some (.ok (v, xs))
+  | "--help" :: _ => some (.error "help")
+  | "--auto" :: xs =>
+    some (.ok ({ v with interactive := false, multiplayer := false, modeSet := true }, xs))
+  | "--interactive" :: xs =>
+    some (.ok ({ v with interactive := true, multiplayer := false, modeSet := true }, xs))
+  | "--multiplayer" :: xs =>
+    some (.ok ({ v with interactive := true, multiplayer := true, modeSet := true }, xs))
+  | "--visible" :: xs => some (.ok ({ v with playerView := true }, xs))
+  | "--norandom" :: xs => some (.ok ({ v with norandom := true }, xs))
+  | "--constructed" :: xs => some (.ok ({ v with constructed := true }, xs))
+  | "--check" :: xs => some (.ok ({ v with check := true }, xs))
+  | _ => none
+
+@[noinline] private def parseFlagValueStep (v : DemoFlagValues) :
+    List String → Except String (DemoFlagValues × List String)
+  | "--decides" :: name :: xs =>
+    if name.startsWith "--" then .error "Missing player name for --decides"
+    else .ok ({ v with decidesName := some name }, xs)
+  | "--decides" :: [] => .error "Missing player name for --decides"
+  | "--input" :: path :: xs =>
+    if path.startsWith "--" then .error "Missing input file path"
+    else .ok ({ v with inputFile := some path }, xs)
+  | "--input" :: [] => .error "Missing input file path"
+  | "--output" :: path :: xs =>
+    if path.startsWith "--" then .error "Missing output file path"
+    else .ok ({ v with outputFile := some path }, xs)
+  | "--output" :: [] => .error "Missing output file path"
+  | "--seed" :: n :: xs =>
+    match n.toNat? with
+    | none => .error s!"Bad seed: {n}"
+    | some s => .ok ({ v with seed := some (UInt64.ofNat s) }, xs)
+  | "--fuel" :: n :: xs =>
+    match n.toNat? with
+    | none => .error s!"Bad fuel: {n}"
+    | some f => .ok ({ v with fuel := some f }, xs)
+  | "--name" :: name :: xs =>
+    if name.startsWith "--" then .error "Missing player name"
+    else .ok ({ v with names := v.names.push name }, xs)
+  | "--name" :: [] => .error "Missing player name"
+  | "--deck" :: token :: xs =>
+    if token.startsWith "--" then
+      .error "Missing Welcome Deck color or deck list file"
+    else
+      match parseDemoDeck token with
+      | .error e => .error e
+      | .ok d => .ok ({ v with decks := v.decks.push d }, xs)
+  | "--deck" :: [] => .error "Missing Welcome Deck color or deck list file"
+  | x :: _ => .error s!"Unknown argument: {x}"
+  | [] => .ok (v, [])
+
+private partial def parseFlagListAux (v : DemoFlagValues) :
+    List String → Except String DemoFlagValues
+  | [] => .ok v
+  | args =>
+    let stepRes :=
+      match parseFlagBoolOrModeStep v args with
+      | some res => res
+      | none => parseFlagValueStep v args
+    match stepRes with
+    | .error e => .error e
+    | .ok (v', rest) => parseFlagListAux v' rest
+
 /-- Parse flag tokens without checking that `--input` / `--visible` have a mode. -/
 def parseFlagList (args : List String) : Except String DemoFlagValues :=
-  Id.run do
-    let mut interactive := false
-    let mut multiplayer := false
-    let mut playerView := false
-    let mut norandom := false
-    let mut constructed := false
-    let mut seed : Option UInt64 := none
-    let mut fuel : Option Nat := none
-    let mut inputFile : Option String := none
-    let mut outputFile : Option String := none
-    let mut check := false
-    let mut names : Array String := #[]
-    let mut decks : Array DemoDeck := #[]
-    let mut decidesName : Option String := none
-    let mut modeSet := false
-    let mut rest := args
-    while !rest.isEmpty do
-      match rest with
-      | "--" :: xs =>
-        rest := xs
-      | "--help" :: _ => return .error "help"
-      | "--auto" :: xs =>
-        interactive := false
-        multiplayer := false
-        modeSet := true
-        rest := xs
-      | "--interactive" :: xs =>
-        interactive := true
-        multiplayer := false
-        modeSet := true
-        rest := xs
-      | "--multiplayer" :: xs =>
-        interactive := true
-        multiplayer := true
-        modeSet := true
-        rest := xs
-      | "--visible" :: xs =>
-        playerView := true
-        rest := xs
-      | "--norandom" :: xs =>
-        norandom := true
-        rest := xs
-      | "--constructed" :: xs =>
-        constructed := true
-        rest := xs
-      | "--decides" :: name :: xs =>
-        if name.startsWith "--" then
-          return .error "Missing player name for --decides"
-        else
-          decidesName := some name
-          rest := xs
-      | "--decides" :: [] => return .error "Missing player name for --decides"
-      | "--input" :: path :: xs =>
-        if path.startsWith "--" then
-          return .error "Missing input file path"
-        else
-          inputFile := some path
-          rest := xs
-      | "--input" :: [] => return .error "Missing input file path"
-      | "--output" :: path :: xs =>
-        if path.startsWith "--" then
-          return .error "Missing output file path"
-        else
-          outputFile := some path
-          rest := xs
-      | "--output" :: [] => return .error "Missing output file path"
-      | "--check" :: xs =>
-        check := true
-        rest := xs
-      | "--seed" :: n :: xs =>
-        match n.toNat? with
-        | none => return .error s!"Bad seed: {n}"
-        | some v =>
-          seed := some (UInt64.ofNat v)
-          rest := xs
-      | "--fuel" :: n :: xs =>
-        match n.toNat? with
-        | none => return .error s!"Bad fuel: {n}"
-        | some v =>
-          fuel := some v
-          rest := xs
-      | "--name" :: name :: xs =>
-        if name.startsWith "--" then
-          return .error "Missing player name"
-        else
-          names := names.push name
-          rest := xs
-      | "--name" :: [] => return .error "Missing player name"
-      | "--deck" :: token :: xs =>
-        if token.startsWith "--" then
-          return .error "Missing Welcome Deck color or deck list file"
-        else
-          match parseDemoDeck token with
-          | .error e => return .error e
-          | .ok d =>
-            decks := decks.push d
-            rest := xs
-      | "--deck" :: [] => return .error "Missing Welcome Deck color or deck list file"
-      | x :: _ => return .error s!"Unknown argument: {x}"
-      | [] => break
-    return .ok {
-      interactive := interactive
-      multiplayer := multiplayer
-      playerView := playerView
-      norandom := norandom
-      constructed := constructed
-      seed := seed
-      fuel := fuel
-      inputFile := inputFile
-      outputFile := outputFile
-      check := check
-      names := names
-      decks := decks
-      decidesName := decidesName
-      modeSet := modeSet
-    }
+  parseFlagListAux defaultFlagValues args
 
 /-- Merge CLI flags with additional flags from `--input`. File flags override
 mode, seed, fuel, players, and `--decides` when present. `--visible`,

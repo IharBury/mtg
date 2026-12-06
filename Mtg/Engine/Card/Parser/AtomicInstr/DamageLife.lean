@@ -7,7 +7,8 @@ import Mtg.Engine.Card.Parser.TargetGrammar
 import Mtg.Engine.Card.Parser.KeywordGrammar
 import Mtg.Engine.Card.Parser.DiscourseBind
 import Mtg.Engine.Card.Parser.TokenEmblemGrammar
-import Mtg.Engine.Card.Parser.RefObjGrammar
+import Mtg.Engine.Card.Parser.RefObjDest
+import Mtg.Engine.Card.Parser.RefObjValue
 
 /-!
 # Stage-4b Atomic Instruction Grammar — Damage, Life & Control (`AtomicInstr/DamageLife`)
@@ -23,11 +24,8 @@ namespace Mtg.Engine.Parser
 open Mtg.Engine
 open Mtg.Engine.OracleNorm
 
-/-- Lead-verb dispatcher for `"gain"` (control + life), `"exchange"`, `"lose"`,
-`"prevent"`, `"deals"`, and `"you"` clauses. -/
-def parseDamageLifeLead? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHooks)
-    (ctx : DiscourseCtx) (norm : String) (sl : LowerSlice) (lead : String) :
-    Option (Instruction × Bool × DiscourseCtx) := Id.run do
+@[noinline] private def parseGainExchangeLoseLead? (ctx : DiscourseCtx)
+    (sl : LowerSlice) (lead : String) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
   match lead with
   | "gain" =>
     if let some ctrlRest := sl.dropPrefixLow? "gain control of " then
@@ -40,7 +38,6 @@ def parseDamageLifeLead? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHooks)
         if let some v := parseValueWithCtx ctx nStr then
           return some (.life (.gain .you v), true, ctx)
     return none
-
   | "exchange" =>
     if let some rest := sl.dropPrefixLow? "exchange control of " then
       let (exCore, dur?) := peelTrailingDuration rest (some ctx)
@@ -57,171 +54,185 @@ def parseDamageLifeLead? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHooks)
         let (_, ctx1) := ctx.pushTargetSlot slot
         return some (.installEffect (.applyContinuous (dur?.getD .indefinite) (.target 0) (.exchangeControl (.target 1))), false, ctx1)
     return none
-
   | "lose" =>
     if let some rest := sl.dropPrefixLow? "lose " then
       if let some nStr := dropSuffixCI? rest " life" then
         if let some v := parseValueWithCtx ctx nStr then
           return some (.life (.lose .you v), true, ctx)
     return none
+  | _ => return none
 
-  | "prevent" =>
-    if sl.startsWithLow "prevent all combat damage that would be dealt this turn" then
-      return some (.installEffect (.applyReplacement .untilEndOfTurn (.preventDamage (.matching { zones := .battlefield, pred := .hasType .creature }) none)), false, ctx)
-    if let some rest := sl.dropPrefixLow? "prevent all damage that would be dealt to " then
-      let (whoStr, dur?) := peelTrailingDuration rest (some ctx)
-      let pf : PlayerFilter :=
-        if lower whoStr == "you" then .you
-        else (parsePlayerFilter? whoStr).getD .you
-      return some (.installEffect (.applyReplacement (dur?.getD .untilEndOfTurn) (.preventDamageToPlayer pf none)), false, ctx)
-    if let some rest := sl.dropPrefixLow? "prevent all damage that would be dealt by " then
-      let (subjStr, dur?) := peelTrailingDuration rest (some ctx)
-      let (subj, ctxOut) : StaticSubject × DiscourseCtx :=
-        if DiscourseCtx.isSelfPhrase subjStr then (.self, ctx)
-        else if (lower subjStr).contains "target " then
-          match parseObjWithCtx ctx subjStr with
-          | some (.target idx, c1) => (.matching { zones := .battlefield, pred := .sameAs (.target idx) }, c1)
-          | some (.allTargets, c1) => (.matching { zones := .battlefield, pred := .sameAs (.target (c1.lastTargetSlot?.getD 0)) }, c1)
-          | _ => (.self, ctx)
-        else match parseNounPhrase subjStr with
-          | some np => (.matching np.filter, ctx)
-          | none => (.self, ctx)
-      return some (.installEffect (.applyReplacement (dur?.getD .untilEndOfTurn) (.preventDamage subj none)), false, ctxOut)
-    if let some rest := sl.dropPrefixLow? "prevent the next " then
-      if let some (amtStr, toPart) := splitFirstUnquotedCI? rest " damage that would be dealt to " then
-        let (subjStr, dur?) := peelTrailingDuration toPart (some ctx)
-        if let some amt := parseValueWithCtx ctx amtStr then
-          let subj : StaticSubject :=
-            if DiscourseCtx.isSelfPhrase subjStr then .self
-            else match parseNounPhrase subjStr with
-              | some np => .matching np.filter
-              | none => .self
-          return some (.installEffect (.applyReplacement (dur?.getD .untilEndOfTurn) (.preventDamage subj (some amt))), false, ctx)
-    return none
+@[noinline] private def parsePreventLead? (ctx : DiscourseCtx)
+    (sl : LowerSlice) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
+  if sl.startsWithLow "prevent all combat damage that would be dealt this turn" then
+    return some (.installEffect (.applyReplacement .untilEndOfTurn (.preventDamage (.matching { zones := .battlefield, pred := .hasType .creature }) none)), false, ctx)
+  if let some rest := sl.dropPrefixLow? "prevent all damage that would be dealt to " then
+    let (whoStr, dur?) := peelTrailingDuration rest (some ctx)
+    let pf : PlayerFilter :=
+      if lower whoStr == "you" then .you
+      else (parsePlayerFilter? whoStr).getD .you
+    return some (.installEffect (.applyReplacement (dur?.getD .untilEndOfTurn) (.preventDamageToPlayer pf none)), false, ctx)
+  if let some rest := sl.dropPrefixLow? "prevent all damage that would be dealt by " then
+    let (subjStr, dur?) := peelTrailingDuration rest (some ctx)
+    let (subj, ctxOut) : StaticSubject × DiscourseCtx :=
+      if DiscourseCtx.isSelfPhrase subjStr then (.self, ctx)
+      else if (lower subjStr).contains "target " then
+        match parseObjWithCtx ctx subjStr with
+        | some (.target idx, c1) => (.matching { zones := .battlefield, pred := .sameAs (.target idx) }, c1)
+        | some (.allTargets, c1) => (.matching { zones := .battlefield, pred := .sameAs (.target (c1.lastTargetSlot?.getD 0)) }, c1)
+        | _ => (.self, ctx)
+      else match parseNounPhrase subjStr with
+        | some np => (.matching np.filter, ctx)
+        | none => (.self, ctx)
+    return some (.installEffect (.applyReplacement (dur?.getD .untilEndOfTurn) (.preventDamage subj none)), false, ctxOut)
+  if let some rest := sl.dropPrefixLow? "prevent the next " then
+    if let some (amtStr, toPart) := splitFirstUnquotedCI? rest " damage that would be dealt to " then
+      let (subjStr, dur?) := peelTrailingDuration toPart (some ctx)
+      if let some amt := parseValueWithCtx ctx amtStr then
+        let subj : StaticSubject :=
+          if DiscourseCtx.isSelfPhrase subjStr then .self
+          else match parseNounPhrase subjStr with
+            | some np => .matching np.filter
+            | none => .self
+        return some (.installEffect (.applyReplacement (dur?.getD .untilEndOfTurn) (.preventDamage subj (some amt))), false, ctx)
+  return none
 
-  | "deals" =>
-    return hooks.parseAtomic ctx ("this permanent " ++ norm)
-
-  | "you" =>
-    if let some rest := sl.dropPrefixLow? "you may reselect which player or permanent " then
-      if let some objStr := (dropSuffixCI? rest " is attacking").orElse (fun _ => dropSuffixCI? rest " are attacking") then
-        if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
-          return some (.permanent (.reselectAttackTarget obj true), false, ctx1)
-    if sl.low == "you may have the chosen creatures fight each other" && ctx.slots.size >= 2 then
-      return some (.optional .you none (.damage (.fight (.target 0) (.target 1) false)) .noop, true, ctx)
-    if let some rest := sl.dropPrefixLow? "you create " then
-      if let some res := hooks.parseAtomic ctx ("create " ++ rest) then return some res
-    if let some rest := sl.dropPrefixLow? "you put " then
-      if let some res := hooks.parseAtomic ctx ("put " ++ rest) then return some res
-    if let some rest := sl.dropPrefixLow? "you surveil " then
-      if let some res := hooks.parseAtomic ctx ("surveil " ++ rest) then return some res
-    if let some rest := sl.dropPrefixLow? "you scry " then
-      if let some res := hooks.parseAtomic ctx ("scry " ++ rest) then return some res
-    if let some rest := sl.dropPrefixLow? "you copy " then
-      if let some res := hooks.parseAtomic ctx ("copy " ++ rest) then return some res
-    if let some rest := sl.dropPrefixLow? "you gain " then
-      if let some (lifePart, eachPart) := splitFirstUnquotedCI? rest " life for each " then
-        if let some baseV := parseValueWithCtx ctx lifePart then
-          let eLow := lower eachPart
-          let mult :=
-            if let some amongStr := dropPrefixCI? eachPart "card type among " then
-              match parseObjWithCtx ctx amongStr with
-              | some (obj, _) => ValueExpr.cardTypeCount obj
-              | none => .const 1
-            else if let some amongStr := dropPrefixCI? eachPart "color among " then
-              match parseObjWithCtx ctx amongStr with
-              | some (obj, _) => ValueExpr.colorCountAmong obj
-              | none => .const 1
-            else if eLow.endsWith " destroyed this way" ||
-                eLow.endsWith " exiled this way" ||
-                eLow.endsWith " tapped this way" ||
-                eLow.endsWith " discarded this way" then
-              match ctx.lastActionVar? with | some v => ValueExpr.stepMetric .movedCount v | none => .eventAmount
-            else if let some np := parseNounPhrase eachPart then
+@[noinline] private def parseYouActionLead? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHooks)
+    (ctx : DiscourseCtx) (sl : LowerSlice) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
+  if let some rest := sl.dropPrefixLow? "you may reselect which player or permanent " then
+    if let some objStr := (dropSuffixCI? rest " is attacking").orElse (fun _ => dropSuffixCI? rest " are attacking") then
+      if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+        return some (.permanent (.reselectAttackTarget obj true), false, ctx1)
+  if sl.low == "you may have the chosen creatures fight each other" && ctx.slots.size >= 2 then
+    return some (.optional .you none (.damage (.fight (.target 0) (.target 1) false)) .noop, true, ctx)
+  if let some rest := sl.dropPrefixLow? "you create " then
+    if let some res := hooks.parseAtomic ctx ("create " ++ rest) then return some res
+  if let some rest := sl.dropPrefixLow? "you put " then
+    if let some res := hooks.parseAtomic ctx ("put " ++ rest) then return some res
+  if let some rest := sl.dropPrefixLow? "you surveil " then
+    if let some res := hooks.parseAtomic ctx ("surveil " ++ rest) then return some res
+  if let some rest := sl.dropPrefixLow? "you scry " then
+    if let some res := hooks.parseAtomic ctx ("scry " ++ rest) then return some res
+  if let some rest := sl.dropPrefixLow? "you copy " then
+    if let some res := hooks.parseAtomic ctx ("copy " ++ rest) then return some res
+  if let some rest := sl.dropPrefixLow? "you gain " then
+    if let some (lifePart, eachPart) := splitFirstUnquotedCI? rest " life for each " then
+      if let some baseV := parseValueWithCtx ctx lifePart then
+        let eLow := lower eachPart
+        let mult :=
+          if let some amongStr := dropPrefixCI? eachPart "card type among " then
+            match parseObjWithCtx ctx amongStr with
+            | some (obj, _) => ValueExpr.cardTypeCount obj
+            | none => .const 1
+          else if let some amongStr := dropPrefixCI? eachPart "color among " then
+            match parseObjWithCtx ctx amongStr with
+            | some (obj, _) => ValueExpr.colorCountAmong obj
+            | none => .const 1
+          else if eLow.endsWith " destroyed this way" ||
+              eLow.endsWith " exiled this way" ||
+              eLow.endsWith " tapped this way" ||
+              eLow.endsWith " discarded this way" then
+            match ctx.lastActionVar? with | some v => ValueExpr.stepMetric .movedCount v | none => .eventAmount
+          else if let some np := parseNounPhrase eachPart then
+            ValueExpr.aggregate .count .one (.inZones np.filter.zones np.filter.pred)
+          else (parseValueWithCtx ctx eachPart).getD (.const 1)
+        let amt := if baseV == .const 1 then mult else .binary .mul baseV mult
+        return some (.life (.gain .you amt), true, ctx)
+    if let some eqPart := dropPrefixCI? rest "life equal to " then
+      if let some v := parseValueWithCtx ctx eqPart then
+        return some (.life (.gain .you v), true, ctx)
+    if let some nStr := dropSuffixCI? rest " life" then
+      if let some v := parseValueWithCtx ctx nStr then
+        return some (.life (.gain .you v), true, ctx)
+  if let some rest := sl.dropPrefixLow? "you lose " then
+    if let some (lifePart, eachPart) := splitFirstUnquotedCI? rest " life for each " then
+      if let some baseV := parseValueWithCtx ctx lifePart then
+        let mult :=
+          match splitFirstUnquotedCI? eachPart " counter on " with
+          | some (kPart, srcPart) =>
+            match CounterKind.ofPrefix ((splitWordsRaw kPart).toList.map lower), parseObjWithCtx ctx srcPart with
+            | some (ek, _), some (srcObj, _) => ValueExpr.counterCount (some ek) srcObj
+            | _, _ => .const 1
+          | none =>
+            if let some np := parseNounPhrase eachPart then
               ValueExpr.aggregate .count .one (.inZones np.filter.zones np.filter.pred)
             else (parseValueWithCtx ctx eachPart).getD (.const 1)
-          let amt := if baseV == .const 1 then mult else .binary .mul baseV mult
-          return some (.life (.gain .you amt), true, ctx)
-      if let some eqPart := dropPrefixCI? rest "life equal to " then
-        if let some v := parseValueWithCtx ctx eqPart then
-          return some (.life (.gain .you v), true, ctx)
-      if let some nStr := dropSuffixCI? rest " life" then
-        if let some v := parseValueWithCtx ctx nStr then
-          return some (.life (.gain .you v), true, ctx)
-    if let some rest := sl.dropPrefixLow? "you lose " then
-      if let some (lifePart, eachPart) := splitFirstUnquotedCI? rest " life for each " then
-        if let some baseV := parseValueWithCtx ctx lifePart then
-          let mult :=
-            match splitFirstUnquotedCI? eachPart " counter on " with
-            | some (kPart, srcPart) =>
-              match CounterKind.ofPrefix ((splitWordsRaw kPart).toList.map lower), parseObjWithCtx ctx srcPart with
-              | some (ek, _), some (srcObj, _) => ValueExpr.counterCount (some ek) srcObj
-              | _, _ => .const 1
-            | none =>
-              if let some np := parseNounPhrase eachPart then
-                ValueExpr.aggregate .count .one (.inZones np.filter.zones np.filter.pred)
-              else (parseValueWithCtx ctx eachPart).getD (.const 1)
-          let amt := if baseV == .const 1 then mult else .binary .mul baseV mult
-          return some (.life (.lose .you amt), true, ctx)
-      if let some eqPart := dropPrefixCI? rest "life equal to " then
-        if let some v := parseValueWithCtx ctx eqPart then
-          return some (.life (.lose .you v), true, ctx)
-      if let some nStr := dropSuffixCI? rest " life" then
-        if let some v := parseValueWithCtx ctx nStr then
-          return some (.life (.lose .you v), true, ctx)
-    if let some rest := sl.dropPrefixLow? "you mill " then
-      if let some res := hooks.parseAtomic ctx ("mill " ++ rest) then return some res
-    if let some rest := sl.dropPrefixLow? "you sacrifice " then
-      if let some res := hooks.parseAtomic ctx ("sacrifice " ++ rest) then return some res
-    if let some rest := sl.dropPrefixLow? "you draw " then
-      if let some nStr := (dropSuffixCI? rest " cards").orElse (fun _ => dropSuffixCI? rest " card") then
-        if let some v := parseValueWithCtx ctx nStr then
-          return some (.player (.drawCards .you v), true, ctx)
-    if let some rest := sl.dropPrefixLow? "you get " then
-      if let some emb := parseEmblemSpec? qp rest then
-        return some (.create (.emblem .you emb), false, ctx)
-    if let some rest := sl.dropPrefixLow? "you control " then
-      let (ctrlCore, dur?) := peelTrailingDuration rest (some ctx)
-      if let some whoStr := dropSuffixCI? ctrlCore " during their next turn" then
-        if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
-          return some (.installEffect (.applyRule (dur?.getD (.untilNextTurnOf who)) (.player (.controlPlayer { relation := .anyPlayer, pred := .matchesExpr who }))), false, ctx1)
-    if let some rest := sl.dropPrefixLow? "you may activate loyalty abilities of " then
-      let (loyCore, dur?) := peelTrailingDuration rest (some ctx)
-      if let some subPart0 := (dropSuffixCI? loyCore " on any player's turn any time you could cast an instant").orElse
-          (fun _ => dropSuffixCI? loyCore " any time you could cast an instant") then
-        let subPart := (dropSuffixCI? subPart0 " you control").getD subPart0
-        let subPart := (dropSuffixCI? subPart " planeswalkers").getD subPart
-        let pred : ObjectPred :=
-          match CardSubtype.ofOracle? subPart with
-          | some sub => .hasSubtype (.literal sub)
-          | none => (parseNounPhrase subPart).map (·.filter.pred) |>.getD (.hasType .planeswalker)
-        return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.play (.activateLoyaltyAsInstant .you pred))), false, ctx)
-    if let some rest := sl.dropPrefixLow? "you may choose new targets for " then
-      if let some (obj, ctx1) := parseObjWithCtx ctx rest then
-        return some (.stack (.chooseNewTargets obj true), false, ctx1)
-    if let some (obj, perm, ctx1) := parseGrantPlayPermClause? ctx norm then
-      return some (.stack (.mayCastOrPlay obj perm), false, ctx1)
-    if let some rest := (sl.dropPrefixLow? "you have protection from ").orElse
-        (fun _ => (sl.dropPrefixLow? "you has protection from ").orElse
-          (fun _ => sl.dropPrefixLow? "you gain protection from ")) then
-      let (qStr, dur?) := peelTrailingDuration rest (some ctx)
-      if let some q := parseProtectionQuality? qStr then
-        return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.player (.protectionFrom .you q))), false, ctx)
-    if let some rest := (sl.dropPrefixLow? "you have hexproof").orElse
-        (fun _ => sl.dropPrefixLow? "you gain hexproof") then
-      let (_, dur?) := peelTrailingDuration rest (some ctx)
-      return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.player (.hexproof .you none))), false, ctx)
-    if let some rest := sl.dropPrefixLow? "you have no maximum hand size" then
-      let (_, dur?) := peelTrailingDuration ("x " ++ rest) (some ctx)
-      return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.player (.maxHandSize .you none))), false, ctx)
-    if let some haveRest := sl.dropPrefixLow? "you may have " then
-      let normalizedHave :=
-        haveRest.replace " deal " " deals " |>.replace " connive" " connives" |>.replace " fight " " fights "
-      if let some (inner, b, ctx1) := hooks.parseAtomic ctx normalizedHave then
-        return some (.optional .you none inner .noop, b, ctx1)
-    return none
+        let amt := if baseV == .const 1 then mult else .binary .mul baseV mult
+        return some (.life (.lose .you amt), true, ctx)
+    if let some eqPart := dropPrefixCI? rest "life equal to " then
+      if let some v := parseValueWithCtx ctx eqPart then
+        return some (.life (.lose .you v), true, ctx)
+    if let some nStr := dropSuffixCI? rest " life" then
+      if let some v := parseValueWithCtx ctx nStr then
+        return some (.life (.lose .you v), true, ctx)
+  if let some rest := sl.dropPrefixLow? "you mill " then
+    if let some res := hooks.parseAtomic ctx ("mill " ++ rest) then return some res
+  if let some rest := sl.dropPrefixLow? "you sacrifice " then
+    if let some res := hooks.parseAtomic ctx ("sacrifice " ++ rest) then return some res
+  if let some rest := sl.dropPrefixLow? "you draw " then
+    if let some nStr := (dropSuffixCI? rest " cards").orElse (fun _ => dropSuffixCI? rest " card") then
+      if let some v := parseValueWithCtx ctx nStr then
+        return some (.player (.drawCards .you v), true, ctx)
+  if let some rest := sl.dropPrefixLow? "you get " then
+    if let some emb := parseEmblemSpec? qp rest then
+      return some (.create (.emblem .you emb), false, ctx)
+  return none
 
-  | _ => return none
+@[noinline] private def parseYouRuleLead? (hooks : AtomicInstrHooks)
+    (ctx : DiscourseCtx) (norm : String) (sl : LowerSlice) :
+    Option (Instruction × Bool × DiscourseCtx) := Id.run do
+  if let some rest := sl.dropPrefixLow? "you control " then
+    let (ctrlCore, dur?) := peelTrailingDuration rest (some ctx)
+    if let some whoStr := dropSuffixCI? ctrlCore " during their next turn" then
+      if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+        return some (.installEffect (.applyRule (dur?.getD (.untilNextTurnOf who)) (.player (.controlPlayer { relation := .anyPlayer, pred := .matchesExpr who }))), false, ctx1)
+  if let some rest := sl.dropPrefixLow? "you may activate loyalty abilities of " then
+    let (loyCore, dur?) := peelTrailingDuration rest (some ctx)
+    if let some subPart0 := (dropSuffixCI? loyCore " on any player's turn any time you could cast an instant").orElse
+        (fun _ => dropSuffixCI? loyCore " any time you could cast an instant") then
+      let subPart := (dropSuffixCI? subPart0 " you control").getD subPart0
+      let subPart := (dropSuffixCI? subPart " planeswalkers").getD subPart
+      let pred : ObjectPred :=
+        match CardSubtype.ofOracle? subPart with
+        | some sub => .hasSubtype (.literal sub)
+        | none => (parseNounPhrase subPart).map (·.filter.pred) |>.getD (.hasType .planeswalker)
+      return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.play (.activateLoyaltyAsInstant .you pred))), false, ctx)
+  if let some rest := sl.dropPrefixLow? "you may choose new targets for " then
+    if let some (obj, ctx1) := parseObjWithCtx ctx rest then
+      return some (.stack (.chooseNewTargets obj true), false, ctx1)
+  if let some (obj, perm, ctx1) := parseGrantPlayPermClause? ctx norm then
+    return some (.stack (.mayCastOrPlay obj perm), false, ctx1)
+  if let some rest := (sl.dropPrefixLow? "you have protection from ").orElse
+      (fun _ => (sl.dropPrefixLow? "you has protection from ").orElse
+        (fun _ => sl.dropPrefixLow? "you gain protection from ")) then
+    let (qStr, dur?) := peelTrailingDuration rest (some ctx)
+    if let some q := parseProtectionQuality? qStr then
+      return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.player (.protectionFrom .you q))), false, ctx)
+  if let some rest := (sl.dropPrefixLow? "you have hexproof").orElse
+      (fun _ => sl.dropPrefixLow? "you gain hexproof") then
+    let (_, dur?) := peelTrailingDuration rest (some ctx)
+    return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.player (.hexproof .you none))), false, ctx)
+  if let some rest := sl.dropPrefixLow? "you have no maximum hand size" then
+    let (_, dur?) := peelTrailingDuration ("x " ++ rest) (some ctx)
+    return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.player (.maxHandSize .you none))), false, ctx)
+  if let some haveRest := sl.dropPrefixLow? "you may have " then
+    let normalizedHave :=
+      haveRest.replace " deal " " deals " |>.replace " connive" " connives" |>.replace " fight " " fights "
+    if let some (inner, b, ctx1) := hooks.parseAtomic ctx normalizedHave then
+      return some (.optional .you none inner .noop, b, ctx1)
+  return none
+
+/-- Lead-verb dispatcher for `"gain"` (control + life), `"exchange"`, `"lose"`,
+`"prevent"`, `"deals"`, and `"you"` clauses. -/
+def parseDamageLifeLead? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHooks)
+    (ctx : DiscourseCtx) (norm : String) (sl : LowerSlice) (lead : String) :
+    Option (Instruction × Bool × DiscourseCtx) :=
+  match lead with
+  | "gain" | "exchange" | "lose" => parseGainExchangeLoseLead? ctx sl lead
+  | "prevent" => parsePreventLead? ctx sl
+  | "deals" => hooks.parseAtomic ctx ("this permanent " ++ norm)
+  | "you" => (parseYouActionLead? qp hooks ctx sl).orElse fun _ => parseYouRuleLead? hooks ctx norm sl
+  | _ => none
 
 private def predHasPlaneswalkerFold : ExprFold Bool := {
   shortCircuit := id

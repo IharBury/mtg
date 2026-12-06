@@ -124,7 +124,8 @@ def restoreControlUntilSourceLeaves (g : Game) (srcId : ObjectId)
     | .layered _ (.control _) (.whileSourceOnBattlefield s)
     | .layered _ (.control _) (.whileTapped s)
     | .layered _ (.control _) (.untilSourceLeaves s)
-    | .layered _ (.control _) (.whileSourceHasCounter s _) => s == srcId
+    | .layered _ (.control _) (.whileSourceHasCounter s _)
+    | .layered _ (.control _) (.whileControlledBy s _) => s == srcId
     | _ => false
   g.expireEffectSet pred {
     cause := cause
@@ -198,7 +199,8 @@ def expireWhileSourceEffects (g : Game) (srcId : ObjectId)
     (suppressEmblemLog : Bool := false) : Game :=
   let pred (_ : Game) (_ : EffectId) (e : ContinuousEffect) : Bool :=
     match e.duration with
-    | .whileSourceOnBattlefield src | .whileTapped src | .untilSourceLeaves src | .whileSourceHasCounter src _ =>
+    | .whileSourceOnBattlefield src | .whileTapped src | .untilSourceLeaves src
+    | .whileSourceHasCounter src _ | .whileControlledBy src _ =>
       src == srcId
     | _ => false
   g.expireEffectSet pred {

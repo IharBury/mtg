@@ -37,7 +37,7 @@ private def withPhasingBatch (g : Game) (batchCause : Option EventCause)
       onPaused gPost
     else if shouldReconcile gPost then
       (reconcileControlWithSnapshot preCtrls gPost
-        (cause := reconcileCause gPost)).flushQueuedLinkedExile
+        (cause := reconcileCause gPost) (preState? := some g)).flushQueuedLinkedExile
     else if flushWhenNoReconcile then
       gPost.flushQueuedLinkedExile
     else

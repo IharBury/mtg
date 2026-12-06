@@ -16,35 +16,6 @@ namespace Game
 
 -- Object / status rule and permission queries (CR 611.2 / 613)
 
-private def playerStillInGameAt (g : Game) (p : PlayerId) (evIdx : Nat) : Bool := Id.run do
-  let hasAddPlayer :=
-    g.events.any fun e =>
-      match e.change with
-      | .engine (.addPlayer pl) => pl.id == p
-      | _ => false
-  let hasDepartureInLog :=
-    g.events.any fun e =>
-      match e.change with
-      | .rules (.player (.lost q _)) | .rules (.player (.leftGame q)) => q == p
-      | _ => false
-  let mut alive : Bool :=
-    if hasAddPlayer then false
-    else
-      match g.players[p.idx]? with
-      | some pl => (!pl.lost && !pl.leftTheGame) || hasDepartureInLog
-      | none => false
-  let bound := min evIdx g.events.size
-  for i in [0:bound] do
-    match g.events[i]!.change with
-    | .engine (.addPlayer pl) =>
-      if pl.id == p then
-        alive := !pl.lost && !pl.leftTheGame
-    | .rules (.player (.lost q _)) | .rules (.player (.leftGame q)) =>
-      if q == p then
-        alive := false
-    | _ => pure ()
-  return alive
-
 def playPermissionEntriesOf (g : Game) (id : ObjectId) :
     Array (EffectId × PlayerId × PlayPermission × EffectDuration) :=
   let active :=
@@ -106,36 +77,13 @@ def playPermissionEntriesOf (g : Game) (id : ObjectId) :
       match depIdx? with
       | none => #[]
       | some depIdx =>
-        let preLogEffs : Array (EffectId × ContinuousEffectSpec) := Id.run do
-          let mut createdEids : Array EffectId := #[]
-          let mut init : Array (EffectId × ContinuousEffectSpec) := #[]
-          for ev in g.events do
-            match ev.change with
-            | .rules (.continuousEffect (.created eid _)) =>
-              if !createdEids.contains eid then createdEids := createdEids.push eid
-            | .rules (.continuousEffect (.expired eid (some sp))) =>
-              if !createdEids.contains eid && !init.any (·.1 == eid) then
-                init := init.push (eid, sp)
-            | _ => pure ()
-          for (eid, sp) in g.activeEffects do
-            if !createdEids.contains eid && !init.any (·.1 == eid) then
-              init := init.push (eid, sp)
-          return init
-        let effsAtDep : Array (EffectId × ContinuousEffectSpec) :=
-          (g.events.extract 0 depIdx).foldl (fun acc ev =>
-            match ev.change with
-            | .rules (.continuousEffect (.created eid sp)) =>
-              (acc.filter (·.1 != eid)).push (eid, sp)
-            | .rules (.continuousEffect (.expired eid _)) =>
-              acc.filter (·.1 != eid)
-            | _ => acc) preLogEffs
-        effsAtDep.foldl (fun acc (eid, sp) =>
+        (g.activeEffectsAt depIdx).foldl (fun acc (eid, sp) =>
           match sp with
           | .permission p (.playFromExile oid perm) d =>
             let grantee := p.getD perm.player
             if oid == targetId &&
                 g.durationActiveAt d depIdx &&
-                (perm.prepareSource.isSome || playerStillInGameAt g grantee depIdx) then
+                (perm.prepareSource.isSome || g.playerStillInGameAt grantee depIdx) then
               acc.push (eid, grantee, { perm with player := grantee }, d)
             else acc
           | _ => acc) #[]
@@ -402,12 +350,14 @@ def controlUntilSourceLeaves (g : Game) (o : GameObject) : Option ObjectId :=
     match s with
     | .layered (.objects ids) (.control _) d =>
       match d with
-      | .whileSourceOnBattlefield src | .whileTapped src | .untilSourceLeaves src | .whileSourceHasCounter src _ =>
+      | .whileSourceOnBattlefield src | .whileTapped src | .untilSourceLeaves src
+      | .whileSourceHasCounter src _ | .whileControlledBy src _ =>
         if g.durationActive d && ids.contains o.id then some src else acc
       | _ => acc
     | .layered _ (.control _) d =>
       match d with
-      | .whileSourceOnBattlefield src | .whileTapped src | .untilSourceLeaves src | .whileSourceHasCounter src _ =>
+      | .whileSourceOnBattlefield src | .whileTapped src | .untilSourceLeaves src
+      | .whileSourceHasCounter src _ | .whileControlledBy src _ =>
         if g.durationActive d && applied.contains eid then some src else acc
       | _ => acc
     | _ => acc) none
@@ -452,7 +402,8 @@ def copyUntilSourceLeaves (g : Game) (o : GameObject) : Option ObjectId :=
       match s with
       | .layered (.objects #[id]) (.copy _) d =>
         match d with
-        | .untilSourceLeaves src | .whileSourceOnBattlefield src | .whileTapped src | .whileSourceHasCounter src _ =>
+        | .untilSourceLeaves src | .whileSourceOnBattlefield src | .whileTapped src
+        | .whileSourceHasCounter src _ | .whileControlledBy src _ =>
           if id == o.id && g.durationActive d then some src else acc
         | _ => acc
       | _ => acc) none
