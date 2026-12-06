@@ -140,6 +140,7 @@ def clearTurnActivations (g : Game) : Game :=
          | .onAttackThisTurn _
          | .copyNextInstantSorceryThisTurn _
          | .generic _ _ _ _ _ .untilEndOfTurn _ _ => true
+         | .generic _ _ _ _ _ (.whilePlayerHasCounter p k) _ _ => (g.player p).counterCount k == 0
          | _ => false))
       for dt in expiredDt do
         g := g.record (GameEvent.delayedTriggerExpired g.turnNumber dt (.turnBased .cleanupClear))
@@ -209,6 +210,10 @@ def clearEOT (g : Game) : Game :=
           (g.objects.filter (fun o => o.zone == .battlefield && o.status.damage != 0)).map (·.id)
         if !damagedIds.isEmpty then
           g := g.record (GameEvent.damageMarkedCleared g.turnNumber damagedIds
+            (cause := .turnBased .cleanupClear))
+        -- CR 514.2 / 702.171b: clear saddled designation on all battlefield permanents at cleanup.
+        for o in g.objects.filter (fun o => o.zone == .battlefield && o.status.saddled) do
+          g := g.record (GameEvent.designation g.turnNumber (g.snapshot o) .saddled false
             (cause := .turnBased .cleanupClear))
         return g
 

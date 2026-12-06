@@ -62,13 +62,14 @@ def createOneToken (g : Game) (controller : PlayerId) (printed : CardDef)
     (attackingTarget : Option AttackTarget := none)
     (extraCounters : CounterBag := #[])
     (recordRecent : Bool := false)
-    (cause : Option EventCause := none) : Game × GameObject :=
+    (cause : Option EventCause := none)
+    (attachToPlayer : Option PlayerId := none) : Game × GameObject :=
   if g.sbaPaused then
     let resolvedAttackTarget : Option AttackTarget :=
       g.resolveEnteringAttackTarget? controller attacking attackingTarget
     let isAttacking := resolvedAttackTarget.isSome
     (g.chainWork
-      (.createToken controller printed tapped isAttacking resolvedAttackTarget false extraCounters recordRecent cause),
+      (.createToken controller printed tapped isAttacking resolvedAttackTarget false extraCounters recordRecent cause 1 attachToPlayer),
      noTokenCreated controller printed)
   else if !g.stillInGame controller then
     (g.logMsg "no token is created (CR 800.4b)", noTokenCreated controller printed)
@@ -91,6 +92,7 @@ def createOneToken (g : Game) (controller : PlayerId) (printed : CardDef)
         controller := some controller
         defaultController := some controller
         zone := .battlefield
+        attachedToPlayer := attachToPlayer
         status := {
           tapped := tapped
           summoningSick := true
@@ -105,7 +107,7 @@ def createOneToken (g : Game) (controller : PlayerId) (printed : CardDef)
       match etb.choice? with
       | some (chooser, choices) =>
         (g.promptChooseReplacement chooser choices
-          (.createToken controller printed tapped isAttacking resolvedAttackTarget false extraCounters recordRecent cause),
+          (.createToken controller printed tapped isAttacking resolvedAttackTarget false extraCounters recordRecent cause 1 attachToPlayer),
          noTokenCreated controller printed)
       | none =>
       let g := g.consumeReplacementOrder etb.applied
@@ -327,11 +329,26 @@ def pridemateToken : CardDef :=
   { creatureToken "Ajani's Pridemate" #[.cat, .soldier] 2 2 (some .white) with
     triggeredAbilities := #[TriggeredAbility.onGainLifePlusOne] }
 
+/-- A Powerstone artifact token (CR 111.10h). `{T}: Add {C}. This mana can't be spent to cast a nonartifact spell.` -/
+def powerstoneToken : CardDef := {
+  name := "Powerstone"
+  types := #[.artifact]
+  subtypes := #[.powerstone]
+  activatedAbilities := #[ActivatedAbility.manaSimple .colorless (some .cantNonartifact)]
+  isToken := true
+}
+
+/-- Realize a named Oracle-card token (CR 111.11 / MBC), delegating to
+`NamedCardToken.toCardDef` as the single source of truth. -/
+def namedCardTokenPrinted : NamedCardToken → CardDef :=
+  NamedCardToken.toCardDef
+
 /-- Realize a CR 111.10a–x predefined token into its printed `CardDef`. -/
 def predefinedTokenPrinted : PredefinedToken → CardDef
   | .treasure => treasureToken
   | .food => foodToken
   | .clue => clueToken
+  | .powerstone => powerstoneToken
   | .incubator => {
       name := "Incubator"
       types := #[.artifact]
@@ -440,6 +457,7 @@ private def resolveReplacementTokenCard (g : Game) (env : EvalEnv) (tok : TokenS
   match tok with
   | .predefined p => predefinedTokenPrinted p
   | .custom s => resolveCustomTokenPrinted g env s
+  | .namedCard nc => namedCardTokenPrinted nc
   | .copyOf _ _ => fallback
 
 /-- Synthetic off-battlefield token probe reflecting active wildcard
@@ -515,11 +533,11 @@ def replaceTokenBatchesChoice (g : Game) (initialBatches : Array ProposedTokenBa
       g.openBatch.objects.any (fun pre => pre.id == o.id && pre.isOnBattlefield)
   let ctrlPerms := (g.permanentsOf ctrl).filter preBatchPermOk
   let res :=
-    g.runReplacementLoopPure nonEmpty
-      (fun batches =>
+    g.runReplacementLoop nonEmpty
+      (fun batches curApplied _ =>
         let probed := batches.map (fun b => (b, g.tokenBatchProbe b.controller b.printed))
         let anyWatch := probed.any (fun (b, pr) => g.tokenProbeWatchesCreation b.controller pr)
-        if !anyWatch then #[]
+        if !anyWatch then (batches, #[])
         else Id.run do
           let hasFood := probed.any (fun (_, pr) => g.hasSubtype pr .food)
           let hasArtifact := probed.any (fun (_, pr) => g.isArtifact pr)
@@ -548,10 +566,11 @@ def replaceTokenBatchesChoice (g : Game) (initialBatches : Array ProposedTokenBa
                             affectedPlayer := ctrl
                             kind := .createExtraTokenWithFood ctrl extraCard extraCount triggerPred
                           }
-                    | .replaceTokens who fromPred toTok =>
+                    | .replaceTokens who fromPred toTok optional =>
                       if includeKindReplacements && EvalExpr.matchesPlayerFilter g env who ctrl then
                         let matchesBatch :=
                           if fromPred == .hasType .artifact then hasArtifact
+                          else if fromPred == .anyObject then true
                           else probed.any fun (_, pr) =>
                             EvalExpr.evalObjectPred g env (.live pr) fromPred
                         if matchesBatch then
@@ -559,13 +578,32 @@ def replaceTokenBatchesChoice (g : Game) (initialBatches : Array ProposedTokenBa
                           let kindId : ReplacementEffectKind :=
                             if fromPred == .hasType .artifact then .artifactTokensBecomeDragons
                             else .artifactTokensBecome
-                          specs := specs.push {
-                            id := { kind := kindId, object := some o.id }
-                            source := some o.id
-                            controller := some ctrl
-                            affectedPlayer := ctrl
-                            kind := .artifactTokensBecome ctrl newCard fromPred
-                          }
+                          let acceptId : ReplacementId := { kind := kindId, object := some o.id }
+                          let declineId : ReplacementId := { kind := .declineReplaceTokens, object := some o.id }
+                          if optional then
+                            if !curApplied.contains acceptId && !curApplied.contains declineId then
+                              specs := specs.push {
+                                id := declineId
+                                source := some o.id
+                                controller := some ctrl
+                                affectedPlayer := ctrl
+                                kind := .declineReplaceTokens ctrl
+                              }
+                              specs := specs.push {
+                                id := acceptId
+                                source := some o.id
+                                controller := some ctrl
+                                affectedPlayer := ctrl
+                                kind := .artifactTokensBecome ctrl newCard fromPred
+                              }
+                          else
+                            specs := specs.push {
+                              id := acceptId
+                              source := some o.id
+                              controller := some ctrl
+                              affectedPlayer := ctrl
+                              kind := .artifactTokensBecome ctrl newCard fromPred
+                            }
                     | .multiplyTokens who factor =>
                       if includeMultiplier && factor > 1 && EvalExpr.matchesPlayerFilter g env who ctrl then
                         specs := specs.push {
@@ -592,6 +630,7 @@ def replaceTokenBatchesChoice (g : Game) (initialBatches : Array ProposedTokenBa
                 | .artifactTokensBecome p _ fromPred =>
                   let matchesBatch :=
                     if fromPred == .hasType .artifact then hasArtifact
+                    else if fromPred == .anyObject then true
                     else probed.any fun (_, pr) =>
                       EvalExpr.evalObjectPred g { controller := ctrl, sourceId := spec.source } (.live pr) fromPred
                   if includeKindReplacements && p == ctrl && matchesBatch then
@@ -601,7 +640,7 @@ def replaceTokenBatchesChoice (g : Game) (initialBatches : Array ProposedTokenBa
                     specs := specs.push { spec with affectedPlayer := ctrl }
                 | _ => pure ()
             | _ => pure ()
-          return specs.map fun s => ((ReplacementOrPrevention.replacement s).toCandidate, s))
+          return (batches, specs.map fun s => ((ReplacementOrPrevention.replacement s).toCandidate, s)))
       (fun batches chosen spec =>
         match spec.kind with
         | .createExtraTokenWithFood _ extraCard extraCount triggerPred => Id.run do
@@ -629,24 +668,40 @@ def replaceTokenBatchesChoice (g : Game) (initialBatches : Array ProposedTokenBa
                 }
             else
               updated := updated.push b
-          return updated ++ bonuses
+          return (updated ++ bonuses, #[], false)
         | .artifactTokensBecome _ newCard fromPred =>
-          batches.map (fun b =>
+          let nextBatches := batches.map (fun b =>
             let pr := g.tokenBatchProbe b.controller b.printed
             let matchesB :=
               if fromPred == .hasType .artifact then g.isArtifact pr
+              else if fromPred == .anyObject then true
               else EvalExpr.evalObjectPred g { controller := b.controller, sourceId := spec.source } (.live pr) fromPred
             if matchesB then
+              let keepAttachPlayer := if newCard.subtypes.contains .aura then b.attachToPlayer else none
               { b with
                 printed := newCard
+                attachToPlayer := keepAttachPlayer
                 cause := g.wrapReplacedCause chosen.id b.cause (some b.controller) }
             else b)
+          let extraApplied : Array ReplacementId :=
+            match chosen.id.object with
+            | some oid => #[{ kind := .declineReplaceTokens, object := some oid }]
+            | none => #[]
+          (nextBatches, extraApplied, false)
+        | .declineReplaceTokens _ =>
+          let extraApplied : Array ReplacementId :=
+            match chosen.id.object with
+            | some oid =>
+              #[{ kind := .artifactTokensBecome, object := some oid },
+                { kind := .artifactTokensBecomeDragons, object := some oid }]
+            | none => #[]
+          (batches, extraApplied, false)
         | .multiplyTokenCreation _ factor =>
-          batches.map (fun b =>
+          (batches.map (fun b =>
             { b with
               count := b.count * factor
-              cause := g.wrapReplacedCause chosen.id b.cause (some b.controller) })
-        | _ => batches)
+              cause := g.wrapReplacedCause chosen.id b.cause (some b.controller) }), #[], false)
+        | _ => (batches, #[], false))
       (applied := applied) (maxSteps := 32)
   return (res.state, res.applied, res.choice?)
 
@@ -683,7 +738,7 @@ def createTokenBatches (g : Game) (batches : Array ProposedTokenBatch)
         (attacking := b.attacking)
         (attackingTarget := b.attackingTarget)
         (extraCounters := b.extraCounters) (recordRecent := recordRecent)
-        (cause := b.cause)
+        (cause := b.cause) (attachToPlayer := b.attachToPlayer)
       g := g'
       if obj.zone == .battlefield then
         if isPrimary then
@@ -709,7 +764,7 @@ def createTokenBatches (g : Game) (batches : Array ProposedTokenBatch)
     (g, tok)
 
 /-- Create `count` tokens under `controller` in a single CR 616.1 token-creation
-event (Food/Treasure, Draconic Visitor, token-doubling). -/
+event (Food/Treasure, Draconic Visitor, Flitwing, token-doubling). -/
 def createToken (g : Game) (controller : PlayerId) (printed : CardDef)
     (tapped := false) (_batch := false) (attacking := false)
     (attackingTarget : Option AttackTarget := none)
@@ -717,12 +772,13 @@ def createToken (g : Game) (controller : PlayerId) (printed : CardDef)
     (extraCounters : CounterBag := #[])
     (recordRecent : Bool := false)
     (cause : Option EventCause := none)
-    (count : Nat := 1) : Game × GameObject :=
+    (count : Nat := 1)
+    (attachToPlayer : Option PlayerId := none) : Game × GameObject :=
   if count == 0 then
     (g, noTokenCreated controller printed)
   else if g.sbaPaused then
     (g.chainWork
-      (.createToken controller printed tapped attacking attackingTarget applyFoodBonus extraCounters recordRecent cause count),
+      (.createToken controller printed tapped attacking attackingTarget applyFoodBonus extraCounters recordRecent cause count attachToPlayer),
      noTokenCreated controller printed)
   else if !g.stillInGame controller then
     (g.logMsg "no token is created (CR 800.4b)", noTokenCreated controller printed)
@@ -732,6 +788,7 @@ def createToken (g : Game) (controller : PlayerId) (printed : CardDef)
         (attacking := attacking)
         (attackingTarget := attackingTarget)
         (extraCounters := extraCounters) (recordRecent := recordRecent) (cause := cause)
+        (attachToPlayer := attachToPlayer)
     else
       let batches := (List.replicate count {
         controller := controller
@@ -741,6 +798,7 @@ def createToken (g : Game) (controller : PlayerId) (printed : CardDef)
         attacking := attacking
         attackingTarget := attackingTarget
         extraCounters := extraCounters
+        attachToPlayer := attachToPlayer
         cause := cause
       }).toArray
       g.createTokenBatches batches (attacking := attacking)
@@ -755,12 +813,13 @@ def createToken (g : Game) (controller : PlayerId) (printed : CardDef)
       attacking := attacking
       attackingTarget := attackingTarget
       extraCounters := extraCounters
+      attachToPlayer := attachToPlayer
       cause := cause
     }] (applyFoodBonus := applyFoodBonus)
     match choice? with
     | some (chooser, choices) =>
       (g.promptChooseReplacement chooser choices
-        (.createToken controller printed tapped attacking attackingTarget true extraCounters recordRecent cause count),
+        (.createToken controller printed tapped attacking attackingTarget true extraCounters recordRecent cause count attachToPlayer),
        noTokenCreated controller printed)
     | none =>
     let g := g.consumeReplacementOrder applied
@@ -869,7 +928,8 @@ private def hydrateCopyEnv (g : Game) (copyEnv : StoredEvalEnv) (x : Nat)
     controller := evalCtrl
     chosenX := if x > 0 then x else copyEnv.chosenX
     triggerSubjectId := effectiveSubjId
-    stepEnv := if copyEnv.stepEnv.isEmpty then g.currentStepEnv else copyEnv.stepEnv }
+    stepEnv := if copyEnv.stepEnv.isEmpty then g.currentStepEnv else copyEnv.stepEnv
+    lkiObjects := if copyEnv.lkiObjects.isEmpty then g.currentTriggerLkiObjects else copyEnv.lkiObjects }
 
 /-- Printed characteristics for a context-independent `TokenSpec` (CR 111).
 Returns `none` for `.copyOf` or dynamic `ValueExpr` P/T specs requiring game state
@@ -877,6 +937,7 @@ via `Game.resolveTokenPrinted?`. -/
 def tokenPrinted? (spec : TokenSpec) (x : Nat := 0) : Option CardDef :=
   match spec with
   | .predefined p => some (predefinedTokenPrinted p)
+  | .namedCard c => some (namedCardTokenPrinted c)
   | .custom s =>
     match customTokenPrinted? s x with
     | some printed => if printed.isInstantOrSorcery then none else some printed
@@ -904,7 +965,11 @@ def resolveCopyTokenForObject? (g : Game) (oid : ObjectId)
   let cv? : Option CardDef :=
     match g.findLiveSourceObject? oid with
     | some src => some (g.copiableValues src)
-    | none => (g.lastKnownBefore? oid).map (fun eo => eo.copiable.getD eo.toCardDef)
+    | none =>
+      let lki? :=
+        ((g.currentTriggerLkiObjects.find? (·.1 == oid)).map Prod.snd).orElse
+          (fun _ => g.lastKnownBefore? oid)
+      lki?.map (fun eo => eo.copiable.getD eo.toCardDef)
   cv?.bind (finalizeCopyTokenPrinted · mods)
 
 /-- Evaluate every legal copy candidate for `TokenSpec.copyOf ref mods` in
@@ -917,6 +982,9 @@ def resolveCopyTokenCandidates (g : Game) (ref : ObjectExpr)
     (copyEnv : StoredEvalEnv := {}) (controller : PlayerId := ⟨0⟩) :
     Array (Option ObjectId × CardDef) :=
   let env := g.hydrateCopyEnv copyEnv x controller
+  let lookupLki (oid : ObjectId) : Option EventObject :=
+    ((env.lkiObjects.find? (·.1 == oid)).map Prod.snd).orElse
+      (fun _ => g.lastKnownBefore? oid)
   let singleWithLki (oid? : Option ObjectId) (preferBfOrStack : Bool) :
       Array (Option ObjectId × CardDef) :=
     let cv? : Option CardDef :=
@@ -925,10 +993,10 @@ def resolveCopyTokenCandidates (g : Game) (ref : ObjectExpr)
         if !preferBfOrStack || src.isOnBattlefield || src.zone == .stack then
           some (g.copiableValues src)
         else
-          (oid?.bind g.lastKnownBefore?).map (fun eo => eo.copiable.getD eo.toCardDef)
+          (oid?.bind lookupLki).map (fun eo => eo.copiable.getD eo.toCardDef)
             |>.orElse (fun _ => some (g.copiableValues src))
       | none =>
-        (oid?.bind g.lastKnownBefore?).map (fun eo => eo.copiable.getD eo.toCardDef)
+        (oid?.bind lookupLki).map (fun eo => eo.copiable.getD eo.toCardDef)
     match cv?.bind (finalizeCopyTokenPrinted · mods) with
     | some c => #[(oid?, c)]
     | none => #[]
@@ -961,6 +1029,7 @@ def resolveTokenPrinted? (g : Game) (spec : TokenSpec) (x : Nat := 0)
   let env := g.hydrateCopyEnv copyEnv x controller
   match spec with
   | .predefined p => some (predefinedTokenPrinted p)
+  | .namedCard c => some (namedCardTokenPrinted c)
   | .custom s =>
     let printed := resolveCustomTokenPrinted g env s
     if printed.isInstantOrSorcery then none else some printed
@@ -1047,7 +1116,8 @@ def createKindTokens (g : Game) (controller : PlayerId) (kind : TokenSpec)
     (cause : Option EventCause := none)
     (copyEnv : StoredEvalEnv := {})
     (x : Nat := 0)
-    (extraCounters : CounterBag := #[]) : Game :=
+    (extraCounters : CounterBag := #[])
+    (attachToPlayer : Option PlayerId := none) : Game :=
   let envWithX := if x > 0 then { copyEnv with chosenX := x } else copyEnv
   if g.sbaPaused then
     if n == 0 then g
@@ -1055,13 +1125,13 @@ def createKindTokens (g : Game) (controller : PlayerId) (kind : TokenSpec)
       match g.resolveTokenPrinted? kind x envWithX (controller := controller) with
       | some printed =>
         g.chainWork
-          (.createToken controller printed tapped attacking attackingTarget true extraCounters true cause n)
+          (.createToken controller printed tapped attacking attackingTarget true extraCounters true cause n attachToPlayer)
       | none =>
         g.chainWork
-          (.createKindTokens controller kind n tapped attacking attackingTarget resetRecent cause envWithX)
+          (.createKindTokens controller kind n tapped attacking attackingTarget resetRecent cause envWithX attachToPlayer)
     else
       g.chainWork
-        (.createKindTokens controller kind n tapped attacking attackingTarget resetRecent cause envWithX)
+        (.createKindTokens controller kind n tapped attacking attackingTarget resetRecent cause envWithX attachToPlayer)
   else if !g.stillInGame controller then
     let g := if resetRecent then g.change (.recentTokenIds #[]) else g
     if n == 0 then g
@@ -1094,7 +1164,7 @@ def createKindTokens (g : Game) (controller : PlayerId) (kind : TokenSpec)
               (attacking := isAttacking)
               (attackingTarget := resolvedTarget) (extraCounters := extraCounters)
               (recordRecent := true) (cause := cause)
-              (count := n)).1
+              (count := n) (attachToPlayer := attachToPlayer)).1
         else
           let resolvedTarget := g.resolveEnteringAttackTarget? controller attacking attackingTarget
           let isAttacking := resolvedTarget.isSome
@@ -1102,7 +1172,7 @@ def createKindTokens (g : Game) (controller : PlayerId) (kind : TokenSpec)
             (attacking := isAttacking)
             (attackingTarget := resolvedTarget) (extraCounters := extraCounters)
             (recordRecent := true) (cause := cause)
-            (count := n)).1
+            (count := n) (attachToPlayer := attachToPlayer)).1
       | _ =>
         match g.resolveTokenPrinted? kind x envWithX (controller := controller) with
         | none => g.logMsg "no token is created (CR 111.5 / 111.12)"
@@ -1113,7 +1183,7 @@ def createKindTokens (g : Game) (controller : PlayerId) (kind : TokenSpec)
             (attacking := isAttacking)
             (attackingTarget := resolvedTarget) (extraCounters := extraCounters)
             (recordRecent := true) (cause := cause)
-            (count := n)).1
+            (count := n) (attachToPlayer := attachToPlayer)).1
 
 /-- Create one token copy per snapshot in `snapshots` as a single simultaneous
 batched token-creation event (CR 111 / 616.1). -/
@@ -1151,18 +1221,20 @@ partial def copyNontokenCreaturesStep (g : Game) (p : PlayerId)
 /-- Create `n` tokens of `k` in a single rules-event batch using `createKindTokens`. -/
 def makeTokenSpecBatched (g : Game) (p : PlayerId) (k : TokenSpec) (n : Nat := 1) (x : Nat := 0)
     (extraCounters : CounterBag := #[]) (cause : Option EventCause := none)
-    (copyEnv : StoredEvalEnv := {}) : Game :=
+    (copyEnv : StoredEvalEnv := {}) (attachToPlayer : Option PlayerId := none) : Game :=
   let envWithX := if x > 0 then { copyEnv with chosenX := x } else copyEnv
   if g.sbaPaused then
     if n == 0 || !g.stillInGame p then g
-    else g.createKindTokens p k n (cause := cause) (copyEnv := envWithX) (x := x) (extraCounters := extraCounters)
+    else g.createKindTokens p k n (cause := cause) (copyEnv := envWithX) (x := x)
+      (extraCounters := extraCounters) (attachToPlayer := attachToPlayer)
   else if n == 0 || !g.stillInGame p then g.change (.recentTokenIds #[])
   else
     let g := g.change (.recentTokenIds #[])
     let batchCause := cause.orElse (fun _ => g.resolvingBatchCause p none)
     (g.withBatchCore batchCause fun g =>
       g.createKindTokens p k n (resetRecent := false) (cause := cause)
-        (copyEnv := envWithX) (x := x) (extraCounters := extraCounters)).flushQueuedLinkedExile
+        (copyEnv := envWithX) (x := x) (extraCounters := extraCounters)
+        (attachToPlayer := attachToPlayer)).flushQueuedLinkedExile
 
 end Game
 end Mtg.Engine

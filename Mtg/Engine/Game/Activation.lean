@@ -94,6 +94,8 @@ def validateActivation (g : Game) (p : PlayerId) (o : GameObject) (ab : Activate
     throw s!"{g.name o} doesn't have a story counter to remove"
   if ab.cost.removeIndestructibleCounter && o.status.indestructibleCounters == 0 then
     throw s!"{g.name o} doesn't have an indestructible counter to remove"
+  if ab.cost.removesCounterFromSelf .charge && o.status.charge == 0 then
+    throw s!"{g.name o} doesn't have a charge counter to remove"
   let fixedPlusOnes : Nat := ab.cost.items.foldl (fun acc item =>
     match item with
     | .removeCounters (.count (.const n)) (some .plusOnePlusOne) .self => acc + n.toNat

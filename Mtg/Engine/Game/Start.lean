@@ -59,6 +59,7 @@ def materializeSeat (g : Game) (seatIdx : Nat) (seat : Seat) (teamSize : Nat := 
     hasCommander := hasCommander
     commanderColorIdentity := commanderColorIdentity
     commanderCreatureTypes := commanderCreatureTypes
+    startingDeckSize := seat.deck.size + seat.commanders.size
     sideboard := seat.sideboard
     teammate := seat.teammate
   }

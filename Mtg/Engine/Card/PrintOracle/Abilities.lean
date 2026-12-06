@@ -139,6 +139,7 @@ def printCustomTokenNounCore (h : PrintOracleHooks) (s : CustomTokenSpec) : Stri
 
 def printTokenNounCore (h : PrintOracleHooks) : TokenSpec → String
   | .predefined p => p.oracleNoun
+  | .namedCard c => c.oracleNoun
   | .custom s => printCustomTokenNounCore h s
   | .copyOf ref mods =>
     let refS := toOracleStr ref { capitalize := false }
@@ -216,6 +217,13 @@ def printTriggeredAbilityCore (h : PrintOracleHooks) (ab : TriggeredAbility) : S
       if ab.onceEachTurn then " This ability triggers only once each turn."
       else if ab.optionalOnceEachTurn then " Do this only once each turn."
       else ""
+    let eminencePrefix :=
+      if ab.activeZones.contains .command && ab.activeZones.contains .battlefield then "Eminence — "
+      else ""
+    let eminenceSuffix :=
+      if ab.activeZones.contains .command && ab.activeZones.contains .battlefield then
+        " This ability triggers only if this creature is in the command zone or on the battlefield."
+      else ""
     let clause0 :=
       match ab.interveningIf?, ab.effect.body with
       | none, .ifCond cond t .noop =>
@@ -230,12 +238,13 @@ def printTriggeredAbilityCore (h : PrintOracleHooks) (ab : TriggeredAbility) : S
       else clause0
     let inter := TriggeredAbility.interveningClause ab
     let dot := if clause.endsWith "." then "" else "."
-    s!"{TriggeredAbility.eventPrefix ab}{inter}, {clause}{dot}{once}"
+    s!"{eminencePrefix}{TriggeredAbility.eventPrefix ab}{inter}, {clause}{dot}{once}{eminenceSuffix}"
 
 
 def printActivatedAbilityCore (h : PrintOracleHooks) (ctx : PrintCtx) (ab : ActivatedAbility) : String :=
   match ab.tag? with
   | some (.crew n) => s!"Crew {n}"
+  | some (.saddle n) => s!"Saddle {n}"
   | some .station => "Station"
   | _ =>
   if ab.isEquip then
@@ -305,7 +314,12 @@ def printActivatedAbilityCore (h : PrintOracleHooks) (ctx : PrintCtx) (ab : Acti
       for r in ab.costReductions do
         let rs := renderCostReduction ctx r
         if !rs.isEmpty then clauses := clauses ++ [rs]
-      if ab.timing == .sorcery && !ab.isPowerUp then
+      if ab.anyPlayerCanActivate then
+        if ab.timing == .sorcery && !ab.isPowerUp then
+          clauses := clauses ++ ["Any player may activate this ability but only as a sorcery."]
+        else
+          clauses := clauses ++ ["Any player may activate this ability."]
+      else if ab.timing == .sorcery && !ab.isPowerUp then
         clauses := clauses ++ ["Activate only as a sorcery."]
       let isYourTurnExile := ab.condition? == some .isYourTurn && ab.activeZones == #[.exile]
       if let some cond := ab.condition? then
@@ -557,6 +571,8 @@ def renderContinuousRegularCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
       | [] => ""
       | ch :: cs => String.ofList (ch.toLower :: cs)
     s!"During your turn, {lowBody}"
+  | some (.cmp .ge (.playerMetric .speed .you) (.const 4)) =>
+    s!"Max speed — {body}"
   | some c =>
     -- Trailing "as long as ..." for threshold / other-subtype / Jace / hexproof-until-combat / power+flying
     let trailing :=

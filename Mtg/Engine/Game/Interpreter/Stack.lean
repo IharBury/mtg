@@ -192,6 +192,26 @@ def execStack (g : Game) (ctx : InterpCtx) (op : StackOp) : Game :=
             permSpec.condition?.all (EvalExpr.evalCondition g env) then
           offerResolutionCastOrPlay g env ctx (eligible.filterMap g.findObject?) permSpec cause
         else g
+  | .setChosenX objsExpr valExpr =>
+    let newX := (EvalExpr.evalValue g env valExpr).toNat
+    let objs := resolveLiveObjects g env objsExpr
+    objs.foldl (fun g o =>
+      if o.zone == .stack then
+        (g.change (.object o.id (.chosenX (some newX))))
+          |>.logMsg s!"The value of X for {g.name o} becomes {newX}"
+      else g) g
+  | .demonstrateCopy objsExpr =>
+    let objs := resolveLiveObjects g env objsExpr
+    match objs[0]? with
+    | some spell =>
+      if spell.zone == .stack then
+        g.beginResolutionChoice ctx.controller
+          (.chooseBool s!"may copy {g.name spell} (demonstrate), or decline"
+            (kind := .demonstrateCopy spell.id))
+          s!"{(g.player ctx.controller).name} may copy {g.name spell} (demonstrate)"
+      else
+        g.logMsg s!"{g.name spell} is no longer on the stack"
+    | none => g
 
 end Game
 end Mtg.Engine

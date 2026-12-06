@@ -93,6 +93,10 @@ structure Status where
   chosenCardType : Option CardType := none
   /-- Number chosen as this permanent entered (CR 614.12). -/
   chosenNumber : Option Int := none
+  /-- Saddled designation (CR 702.171b); cleared during cleanup, not copiable. -/
+  saddled : Bool := false
+  /-- Last noted mana type paid for an activation cost (e.g. Jeweled Amulet). -/
+  notedManaType : Option ManaType := none
 deriving Inhabited, BEq
 
 namespace Status

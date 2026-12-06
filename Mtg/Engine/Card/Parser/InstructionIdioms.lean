@@ -158,6 +158,168 @@ Parley, surveil-reveal, shared keywords, Promise of Loyalty, Troi, and T'Pring. 
           steps := steps.push (none, .optional .you none (.bind vFight (.damage (.fight (.target 0) (.target 1) false)) (.installEffect (.createDelayedTrigger dt))) .noop)
           idx := idx + 2
         }
+
+  -- 2a7. `Miss Highwater`: `"For as long as they have a <k> counter, when they lose the game, ..."`
+  -- and canonical `"Whenever that player loses the game for as long as that player has a <k> counter, ..."`
+  if let some (whoStr, ctrStr, bodyStr) :=
+      (match sl.dropPrefixLow? "for as long as " with
+       | some r =>
+         match splitFirstUnquotedCI? r ", when " with
+         | some (durPart, afterWhen) =>
+           match (splitFirstUnquotedCI? durPart " have ").orElse (fun _ => splitFirstUnquotedCI? durPart " has "),
+                 splitFirstUnquotedCI? afterWhen " lose the game, " |>.orElse (fun _ => splitFirstUnquotedCI? afterWhen " loses the game, ") with
+           | some (wS, cS), some (_, bS) => some (wS, cS, bS)
+           | _, _ => none
+         | none => none
+       | none =>
+         match sl.dropPrefixLow? "whenever " with
+         | some r =>
+           match splitFirstUnquotedCI? r " loses the game for as long as " with
+           | some (wS, afterAs) =>
+             match splitFirstUnquotedCI? afterAs ", " with
+             | some (durPart, bS) =>
+               match (splitFirstUnquotedCI? durPart " has ").orElse (fun _ => splitFirstUnquotedCI? durPart " have ") with
+               | some (_, cS) => some (wS, cS, bS)
+               | none => none
+             | none => none
+           | none => none
+         | none => none) then
+    if let some (k, _) := parseCounterSpec? ctrStr then
+      let who := (parsePlayerWithCtx ctx whoStr).map Prod.fst |>.getD (ctx.lastPlayer?.getD (.triggerPlayer .damagedPlayer))
+      let bodyNorm := bodyStr.replace "artifact and creature they controlled" "artifact or creature that player controls"
+      let (bodyInstr?, _) : Option Instruction × DiscourseCtx :=
+        match parseSingleClause qp { ctx with lastPlayer? := some who } bodyNorm with
+        | some (bi, _, c1) => (some bi, c1)
+        | none => (none, ctx)
+      if let some bodyI := bodyInstr? then
+        let dt : DelayedTriggerSpec := {
+          pattern := .playerAction (.ofExpr who) .losesGame
+          duration := .whilePlayerHasCounter who k
+          oneShot := false
+          effect := { targets := .none, body := bodyI }
+        }
+        return some { st with steps := steps.push (none, .installEffect (.createDelayedTrigger dt)), idx := idx + 1 }
+
+  -- 2a8. `Olinda the Oblivious`: `"Each of those creatures has \"...\" for as long as it has an odor counter on it."`
+  if let some restEach := sl.dropPrefixLow? "each of those creatures has " then
+    if !steps.isEmpty then
+      let (vPrev?, prevInstr) := steps[steps.size - 1]!
+      let (vBind, steps1, ctx1) :=
+        match vPrev? with
+        | some v => (v, steps, ctx)
+        | none =>
+          let (v, c) := ctx.allocVar
+          (v, steps.set! (steps.size - 1) (some v, prevInstr), c)
+      let (vLoop, ctx2) := ctx1.allocLoopVar
+      let loopCtx : DiscourseCtx := { ctx2 with lastSubject? := some (.stepObjects vLoop) }
+      if let some (innerI, _, ctx3) := parseSingleClause qp loopCtx ("it has " ++ restEach) then
+        return some {
+          ctx := ctx3
+          steps := steps1.push (none, .forEach (.eachObject (.stepObjects vBind)) vLoop innerI)
+          idx := idx + 1
+        }
+
+  -- 2a9. `Itazura, Lingering Wick` (Gatherer 6-sentence & canonical 7-sentence rendered sequence)
+  if (sLow == "exile the top three cards of your library" || sLow == "exile the top 3 cards of your library") && idx + 5 < sents.size then
+    let s1 := lower (cleanClause sents[idx + 1]!)
+    let s2 := lower (cleanClause sents[idx + 2]!)
+    let s3 := lower (cleanClause sents[idx + 3]!)
+    if s1 == "each opponent secretly chooses a number 0 or greater" &&
+        s2 == "then those numbers are revealed" &&
+        s3 == "choose an opponent with the highest number" then
+      let (vEx, ctx1) := ctx.allocVar
+      let (vBid, ctx2) := ctx1.allocVar
+      let (vCast, ctx3) := ctx2.allocVar
+      let exI := Instruction.moveZone (.topOfLibrary .you (.const 3)) .exile .exile {}
+      let bidI := Instruction.player (.secretNumberBid .opponent)
+      let dmgI := Instruction.damage (.deal .this (.players (.stepPlayers vBid)) (.stepMetric .chosenNumber vBid) {})
+      let castI := Instruction.stack (.mayCastOrPlay (.stepObjects vEx) {
+        duration := .untilEndOfTurn, landsAllowed := false, freeCast := true
+        castNow := true, maxCasts? := some 1, beneficiary? := some (.stepPlayers vBid)
+      })
+      let handI := Instruction.moveZone (.diff (.stepObjects vEx) (.stepObjects vCast)) (.hand .controller) .put
+        { choice? := some { chooser := .controller, count := .exact (.const 1) } }
+      let consumed := if idx + 6 < sents.size && !(lower (cleanClause sents[idx + 4]!)).contains ", then " then 7 else 6
+      return some {
+        ctx := ctx3
+        steps := steps.push (some vEx, exI)
+                      |>.push (some vBid, bidI)
+                      |>.push (none, dmgI)
+                      |>.push (some vCast, castI)
+                      |>.push (none, handI)
+        idx := idx + consumed
+      }
+
+  -- 2a10. `Zagorka, Mother of Sanctum` (2-sentence Gatherer & canonical `forEach` form)
+  if let some tokDesc0 :=
+      (sl.dropPrefixLow? "each player may create ").orElse fun _ =>
+      (sl.dropPrefixLow? "for each a player, that player may create ").orElse fun _ =>
+      sl.dropPrefixLow? "for each player, that player may create " then
+    if idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1]!)
+      if s1 == "each opponent who does can't attack you during their next turn" ||
+          s1 == "if that player does, if that player is each opponent, creature that player controls can't attack you until the end of that player's next turn" then
+        let tokDescClean := ((dropPrefixCI? tokDesc0 "a ").orElse fun _ => dropPrefixCI? tokDesc0 "an ") |>.getD tokDesc0
+        if let some (spec, mods, ctx0) := parseTokenDesc? qp ctx tokDescClean parseObjWithCtx then
+          let (vPl, ctx1) := ctx0.allocLoopVar
+          let tokI := Instruction.create (.tokens (.stepPlayers vPl) (.const 1) spec mods)
+          let cantAtkI := Instruction.installEffect (.applyRule (.untilEndOfNextTurnOf (.stepPlayers vPl))
+            (.combat (.cantAttackPlayer (.all #[.hasType .creature, .controlledBy (.ofExpr (.stepPlayers vPl))]) .you none true)))
+          let body := Instruction.optional (.stepPlayers vPl) none
+            (.seq #[tokI, .ifCond (.playerPred (.stepPlayers vPl) (.matchesExpr .opponents)) cantAtkI .noop]) .noop
+          return some { ctx := ctx1, steps := steps.push (none, .forEach (.eachPlayer .any) vPl body), idx := idx + 2 }
+
+  -- 2a11. `Chaos Warp` (Gatherer 2-sentence & canonical 3-sentence rendered form)
+  if (sLow == "the owner of target permanent shuffles it into their library, then reveals the top card of their library" && idx + 1 < sents.size) ||
+      (sLow == "shuffle target permanent into its owner's library" && idx + 2 < sents.size &&
+        (lower (cleanClause sents[idx + 1]!)).startsWith "its owner reveals the top card of " &&
+        (lower (cleanClause sents[idx + 2]!)).startsWith "if there is those objects matching permanent card, ") then
+    let isCanon := sLow.startsWith "shuffle "
+    let (slotIdx, ctx1) := ctx.pushTargetSlot { domain := .object .battlefield .anyObject }
+    let tgt : ObjectExpr := .target slotIdx
+    let own : PlayerExpr := .ownerOf tgt
+    let (vRev, ctx2) := ctx1.allocVar
+    let shufI := Instruction.moveZone tgt (.library .owner .shuffledIn false) .shuffleIntoLibrary {}
+    let revI := Instruction.player (.reveal own (.topOfLibrary own (.const 1)))
+    let putI := Instruction.ifCond (.exists (.filter (.stepObjects vRev) (.isKind .permanentCard)))
+      (.moveZone (.stepObjects vRev) (.battlefield (.player own)) .put {}) .noop
+    let consumed := if isCanon then 3 else 2
+    return some {
+      ctx := { ctx2 with lastSubject? := some tgt, lastPlayer? := some own }
+      steps := steps.push (none, shufI) |>.push (some vRev, revI) |>.push (none, putI)
+      idx := idx + consumed
+    }
+
+  -- 2a12. `Massimo, the Magician`: grant combat-damage copy-and-cast trigger to `.triggerSubject`
+  -- referencing the bound exile `VarId` (Gatherer & canonical rendered forms)
+  if sLow == "if a card is exiled this way, that creature gains \"whenever this creature deals combat damage to a player, copy the exiled card. you may cast the copy without paying its mana cost\"" ||
+      sLow == "if you do, that permanent gains \"whenever this deals combat damage to a player, copy the objects from step 0. you may cast the objects from step 0 now without paying their mana costs.\" for the rest of the game" then
+    if !steps.isEmpty then
+      let (vPrev?, prevInstr) := steps[steps.size - 1]!
+      let (vExile, steps1, ctx1) :=
+        match vPrev? with
+        | some v => (v, steps, ctx)
+        | none =>
+          let (v, c) := ctx.allocVar
+          (v, steps.set! (steps.size - 1) (some v, prevInstr), c)
+      let grantTr : TriggeredAbility := {
+        word := .whenever
+        pattern := .damageDealt (.sameAs .this) (.player .any) true
+        effect := {
+          targets := .none
+          body := .stack (.mayCastOrPlay (.stepObjects vExile) {
+            duration := .untilEndOfTurn
+            landsAllowed := false
+            freeCast := true
+            copyAndCast := true
+            castNow := true
+          })
+        }
+      }
+      let body := Instruction.ifCond (.stepSucceeded vExile)
+        (.installEffect (.applyContinuous .indefinite .triggerSubject (.grantTriggered #[grantTr]))) .noop
+      return some { ctx := ctx1, steps := steps1.push (none, body), idx := idx + 1 }
+
   return none
 
 /-- Sections 2b–2c1: multi-sentence `InspectLibrarySpec`, `SearchLibrarySpec`,

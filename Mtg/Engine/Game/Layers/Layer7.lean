@@ -326,12 +326,13 @@ resolving P/T-dependent statics in CR 613.8 dependency and CR 613.7 timestamp or
 private partial def staticContinuousPTBonusAux (g : Game)
     (visited : Array (ObjectId × (Int × Int))) (o : GameObject)
     (baseBeforeStatics : Int × Int) : Int × Int :=
-  if !o.isOnBattlefield || visited.any (·.1 == o.id) then (0, 0)
+  if (o.zone == .battlefield && o.status.phasedOut) || visited.any (·.1 == o.id) then (0, 0)
   else
+    let onBf := o.isOnBattlefield
     let kwOf := some g.currentKeywords
     let kwExtra := some g.liveObjectHasExtraKeyword
     let untilTurn :=
-      if !g.layerSummary.hasPtModify then (0, 0)
+      if !onBf || !g.layerSummary.hasPtModify then (0, 0)
       else
         g.activeEffects.foldl (fun acc (eid, s) =>
           match s with
@@ -345,7 +346,7 @@ private partial def staticContinuousPTBonusAux (g : Game)
       let mut depEntries : Array Layer7cDepEntry := #[]
       for src in g.battlefieldAndEmblems do
         let isEmblem := src.zone == .command
-        if !isEmblem && src.attachedTo == some o.id && src.status.hone > 0 then
+        if onBf && !isEmblem && src.attachedTo == some o.id && src.status.hone > 0 then
           indepBonus := addStats indepBonus ((src.status.hone : Int), 0)
         let sas :=
           if isEmblem then src.printed.staticAbilities
@@ -355,12 +356,13 @@ private partial def staticContinuousPTBonusAux (g : Game)
           let hasReadsPT :=
             !isEmblem && sas.any fun
               | .continuous cond? sc mod =>
-                let ptExprs := mod.flatten.filterMap fun
-                  | .modifyPT pExpr tExpr => some (pExpr, tExpr)
-                  | _ => none
-                !ptExprs.isEmpty &&
-                  (objFilterReadsPT sc || cond?.any condReadsPT ||
-                    ptExprs.any (fun (p, t) => valExprReadsPT p || valExprReadsPT t))
+                sc.zones.zones.contains o.zone.kind &&
+                  let ptExprs := mod.flatten.filterMap fun
+                    | .modifyPT pExpr tExpr => some (pExpr, tExpr)
+                    | _ => none
+                  !ptExprs.isEmpty &&
+                    (objFilterReadsPT sc || cond?.any condReadsPT ||
+                      ptExprs.any (fun (p, t) => valExprReadsPT p || valExprReadsPT t))
               | _ => false
           let sasWithTs : Array (StaticAbility × (Nat × Nat)) :=
             if isEmblem then
@@ -373,26 +375,27 @@ private partial def staticContinuousPTBonusAux (g : Game)
           for (ab, abTs) in sasWithTs do
             match ab with
             | .continuous cond? sc mod =>
-              let ptExprs : Array (ValueExpr × ValueExpr) := mod.flatten.filterMap fun
-                | .modifyPT pExpr tExpr => some (pExpr, tExpr)
-                | _ => none
-              if !ptExprs.isEmpty then
-                let readsPT :=
-                  objFilterReadsPT sc || cond?.any condReadsPT ||
-                    ptExprs.any (fun (p, t) => valExprReadsPT p || valExprReadsPT t)
-                if !readsPT then
-                  if g.matchesStaticScopeL5 src srcCtrl o sc none kwOf (hasKwExtra? := kwExtra) &&
-                      cond?.all (fun c => g.evalStaticCondL5 src srcCtrl c (fun _ => true) none kwOf (hasKwExtra? := kwExtra)) then
-                    for (pExpr, tExpr) in ptExprs do
-                      indepBonus := addStats indepBonus
-                        (g.evalStaticValL5 src srcCtrl pExpr (fun _ => true) none kwOf (hasKwExtra? := kwExtra),
-                         g.evalStaticValL5 src srcCtrl tExpr (fun _ => true) none kwOf (hasKwExtra? := kwExtra))
-                else
-                  let ts : Nat × Nat :=
-                    if !isEmblem && src.attachedTo == some o.id then
-                      maxTs (g.attachmentTimestamp src o.id) abTs
-                    else abTs
-                  depEntries := depEntries.push {
+              if sc.zones.zones.contains o.zone.kind then
+                let ptExprs : Array (ValueExpr × ValueExpr) := mod.flatten.filterMap fun
+                  | .modifyPT pExpr tExpr => some (pExpr, tExpr)
+                  | _ => none
+                if !ptExprs.isEmpty then
+                  let readsPT :=
+                    objFilterReadsPT sc || cond?.any condReadsPT ||
+                      ptExprs.any (fun (p, t) => valExprReadsPT p || valExprReadsPT t)
+                  if !readsPT then
+                    if g.matchesStaticScopeL5 src srcCtrl o sc none kwOf (hasKwExtra? := kwExtra) &&
+                        cond?.all (fun c => g.evalStaticCondL5 src srcCtrl c (fun _ => true) none kwOf (hasKwExtra? := kwExtra)) then
+                      for (pExpr, tExpr) in ptExprs do
+                        indepBonus := addStats indepBonus
+                          (g.evalStaticValL5 src srcCtrl pExpr (fun _ => true) none kwOf (hasKwExtra? := kwExtra),
+                           g.evalStaticValL5 src srcCtrl tExpr (fun _ => true) none kwOf (hasKwExtra? := kwExtra))
+                  else
+                    let ts : Nat × Nat :=
+                      if onBf && !isEmblem && src.attachedTo == some o.id then
+                        maxTs (g.attachmentTimestamp src o.id) abTs
+                      else abTs
+                    depEntries := depEntries.push {
                     idx := depEntries.size
                     ts := ts
                     src := src

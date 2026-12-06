@@ -40,6 +40,7 @@ def applyChange (o : GameObject) (c : ObjectChange) : GameObject :=
     if o.linkedObjects.contains id then o
     else { o with linkedObjects := o.linkedObjects.push id }
   | .exiledBy v => { o with exiledBy := v }
+  | .chosenX v => { o with chosenX := v }
 
 end GameObject
 
@@ -90,6 +91,10 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .origPerm v => { p with origPerm := v }
   | .loyaltyPaid v => { p with loyaltyPaid := v }
   | .choiceCostPaid v => { p with choiceCostPaid := v }
+  | .assistAnnounced v => { p with assistAnnounced := v }
+  | .assistPaymentDone v => { p with assistPaymentDone := v }
+  | .assistPaidGeneric n => { p with assistPaidGeneric := n }
+  | .assistedBy v => { p with assistedBy? := v }
 
 end ProposedSpell
 

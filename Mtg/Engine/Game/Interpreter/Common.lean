@@ -292,8 +292,9 @@ def resolvePlayPerm (g : Game) (env : EvalEnv) (spec : GrantPlayPermSpec) :
     anyMana := spec.anyManaColor
     requireSubtype := reqSub?
     requireCondition? := reqCond?
-    ignoreTiming := spec.freeCast
+    ignoreTiming := spec.castNow || (spec.freeCast && !spec.landsAllowed)
     landsAllowed := spec.landsAllowed
+    allowLandsWithoutManaCost := spec.landsAllowed && spec.freeCast
     extraGenericCost := spec.extraGenericCost
   }
   (perm, dur)
@@ -407,7 +408,7 @@ def applyAfterTokensEnter (g : Game) (env : EvalEnv) (ctx : InterpCtx)
               |>.logMsg s!"{g.name tok} gains {KeywordAbility.joinedAnd mods.grantKeywordsUntilEot} until end of turn"
           else g
         let g :=
-          if mods.goaded then
+          if mods.goaded || mods.goadIndefinitely then
             g.record (GameEvent.designation g.turnNumber (g.snapshot tok)
               (.goaded ctx.controller false) true (cause := cause))
           else g

@@ -62,6 +62,7 @@ def applyZoneEvent (g : Game) (e : ZoneEvent) (evIdx? : Option Nat := none) : Ga
         if toZone == .stack then after.chosenX.orElse (fun _ => existing?.bind (·.chosenX))
         else none
       let attachedTo := if toZone == .battlefield then after.attachedTo else none
+      let attachedToPlayer := if toZone == .battlefield then after.attachedToPlayer else none
       { id := newId
         printed := printed
         owner := after.owner
@@ -85,6 +86,7 @@ def applyZoneEvent (g : Game) (e : ZoneEvent) (evIdx? : Option Nat := none) : Ga
           | some idx => GameObject.initCounterEventIdx status.counters idx
           | none => #[]
         attachedTo := attachedTo
+        attachedToPlayer := attachedToPlayer
         adventurerCard := if toZone == .stack then after.adventurerCard else none
         chosenX := chosenX
         isCopy := after.isCopy
@@ -181,6 +183,7 @@ def applyZoneEvent (g : Game) (e : ZoneEvent) (evIdx? : Option Nat := none) : Ga
         object.controller.orElse (fun _ => some controller)
       else object.controller
     let attachedTo := if object.zone == Zone.battlefield then object.attachedTo else none
+    let attachedToPlayer := if object.zone == Zone.battlefield then object.attachedToPlayer else none
     let fresh : GameObject :=
       { id := newId
         printed := printed
@@ -203,6 +206,7 @@ def applyZoneEvent (g : Game) (e : ZoneEvent) (evIdx? : Option Nat := none) : Ga
           | some idx => GameObject.initCounterEventIdx status.counters idx
           | none => #[]
         attachedTo := attachedTo
+        attachedToPlayer := attachedToPlayer
         adventurerCard := object.adventurerCard
         isCopy := object.isCopy
         isCommander := object.isCommander

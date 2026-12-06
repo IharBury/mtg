@@ -179,6 +179,7 @@ namespace ManaAbilityDef
 @[inline] def discardSelf (d : ManaAbilityDef) : Bool := d.ability.cost.discardSource
 @[inline] def removeStoryCounter (d : ManaAbilityDef) : Bool := d.ability.cost.removeStoryCounter
 @[inline] def removeIndestructibleCounter (d : ManaAbilityDef) : Bool := d.ability.cost.removeIndestructibleCounter
+@[inline] def removeChargeCounter (d : ManaAbilityDef) : Bool := d.ability.cost.removesCounterFromSelf .charge
 @[inline] def removeAnyNumberPlusOne (d : ManaAbilityDef) : Bool := d.ability.cost.removeAnyNumberPlusOne
 @[inline] def putStunCounterOnSource (d : ManaAbilityDef) : Bool := d.ability.cost.putStunCounterOnSource
 @[inline] def crewPower? (d : ManaAbilityDef) : Option Nat := d.ability.cost.crewPower?
@@ -228,7 +229,7 @@ def isPlainTapWithCost (d : ManaAbilityDef) (effCost : ManaCost) : Bool :=
       | _ => false
   d.tap && onlyTapOrMana && !d.hasUnmodeledCostItem && !d.fromHand && !d.fromGraveyard &&
     !d.removesSource && !d.hasExtraInteractiveCost &&
-    !d.removeStoryCounter && !d.removeIndestructibleCounter && !d.putStunCounterOnSource &&
+    !d.removeStoryCounter && !d.removeIndestructibleCounter && !d.removeChargeCounter && !d.putStunCounterOnSource &&
     d.picks.isEmpty && d.modeChoices.isEmpty && d.extraEffect?.isNone &&
     !effCost.includesManaPayment && !effCost.containsX && d.payLife == 0 && d.damageYou == 0 &&
     d.turnLimit?.isNone && d.lifetimeLimit?.isNone &&
@@ -272,6 +273,7 @@ private def manaAbilityCostItemModeled : CostItem → Bool
         pred == .all #[.hasType .creature, .otherThan .this, .tapped false, .controlledBy .you])
   | .removeCounters (.count (.const 1)) (some .story) .self => true
   | .removeCounters (.count (.const 1)) (some .indestructible) .self => true
+  | .removeCounters (.count (.const 1)) (some .charge) .self => true
   | .removeCounters (.count (.const 1)) (some _) (.filter _) => true
   | .removeCounters .anyNumber (some .plusOnePlusOne) .self => true
   | .putCounters (.const 1) .stun .self => true
@@ -300,6 +302,7 @@ private def manaAbilityCostHasUnmodeledItems (c : CostSpec) : Bool :=
       cnt (fun | .exile (.totalManaSymbolsAtLeast _ _) _ _ _ => true | _ => false) > 1 ||
       cnt (fun | .removeCounters (.count (.const 1)) (some .story) .self => true | _ => false) > 1 ||
       cnt (fun | .removeCounters (.count (.const 1)) (some .indestructible) .self => true | _ => false) > 1 ||
+      cnt (fun | .removeCounters (.count (.const 1)) (some .charge) .self => true | _ => false) > 1 ||
       cnt (fun | .removeCounters .anyNumber (some .plusOnePlusOne) .self => true | _ => false) > 1 ||
       cnt (fun | .putCounters (.const 1) .stun .self => true | _ => false) > 1 ||
       cnt isSacOtherCreatArt > 1
@@ -349,8 +352,13 @@ def evalActivatedManaMode (g : Game) (o : GameObject) (p : PlayerId)
   match mode.manaProduction? with
   | some mp =>
     let env : EvalEnv := { controller := p, sourceId := some o.id, chosenX := chosenX }
+    let rawOut := g.evalManaSpec env mp.spec
+    let normOut :=
+      match rawOut with
+      | .colorAmong _ _ => rawOut
+      | _ => if rawOut.amount == 0 then .fixed #[] else rawOut
     { effect := mode
-      output? := some (g.evalManaSpec env mp.spec)
+      output? := some normOut
       restriction := mp.restriction
       riders := mp.allRiders
       damageYou := mp.damageYou
@@ -476,6 +484,7 @@ def canPayExileManaSymbols (g : Game) (p : PlayerId) (srcId : ObjectId)
 `activateManaAbility`, and `Activation.validateActivation`. -/
 def validateActivationZone (g : Game) (p : PlayerId) (o : GameObject) (ab : ActivatedAbility)
     (isMana : Bool := false) : Except String Unit := do
+  let _ := isMana
   let oname := g.name o
   let fromGy := ab.isFromGraveyard
   let fromHand := ab.isFromHand
@@ -494,9 +503,9 @@ def validateActivationZone (g : Game) (p : PlayerId) (o : GameObject) (ab : Acti
     if !(o.zone == .exile && o.owner == p && isDiscardableCard o) then
       throw s!"{oname}'s ability can be activated only while it is exiled"
   else
-    if !isMana && !o.isOnBattlefield then
+    if !o.isOnBattlefield then
       throw s!"{oname} is not on the battlefield"
-    if !g.controlledBy o p || !o.isOnBattlefield then
+    if !ab.anyPlayerCanActivate && !g.controlledBy o p then
       throw "You don't control that permanent"
 
 /-- Shared timing, boast, condition, turn/lifetime-limit, self-sacrifice, and

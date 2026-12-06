@@ -165,6 +165,11 @@ def remapProposalPlayPermSpec (ro : ObjectId → ObjectId) :
 
 def remapProposalEffSpec (ro : ObjectId → ObjectId) :
     ContinuousEffectSpec → ContinuousEffectSpec
+  | .layered sc (.abilities add rem) d =>
+    let add' := { add with
+      boundStepEnv := add.boundStepEnv.map fun (vid, out) =>
+        (vid, { out with objects := out.objects.map ro }) }
+    .layered (remapProposalScope ro sc) (.abilities add' rem) (remapProposalDuration ro d)
   | .layered sc e d => .layered (remapProposalScope ro sc) e (remapProposalDuration ro d)
   | .playerRule p (.protectionFrom q srcId? ctrl?) d =>
     .playerRule p (.protectionFrom q (srcId?.map ro) ctrl?) (remapProposalDuration ro d)

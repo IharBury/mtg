@@ -82,6 +82,7 @@ def putTriggeredAbilityOnStack (g : Game) (controller : PlayerId) (source : Game
     (eventCause : Option EventCause := none)
     (delayedTrigger : Option (DelayedTriggerKind × EventCause) := none)
     (delayedStepEnv : Array (VarId × StepOutcome) := #[])
+    (triggerLkiObjects : Array (ObjectId × EventObject) := #[])
     (abilityEffectOverride : Option Effect := none)
     (isReflexive : Bool := false) : Game :=
   if !g.stillInGame controller then g
@@ -118,6 +119,7 @@ def putTriggeredAbilityOnStack (g : Game) (controller : PlayerId) (source : Game
       abilityName := some s!"{if srcIdOpt.isSome then srcSnap.name else g.name source}'s ability"
       delayedTrigger := delayedTrigger
       delayedStepEnv := delayedStepEnv
+      triggerLkiObjects := triggerLkiObjects
       lastKnownPower := lastKnownPower
       lastKnownToughness := lastKnownToughness
       triggerCauseId := (cause.map (·.id)).orElse (fun _ => causeId)
@@ -220,6 +222,7 @@ def putTriggerOrFizzle (g : Game) (controller : PlayerId) (source : GameObject)
     (eventCause : Option EventCause := none)
     (delayedTrigger : Option (DelayedTriggerKind × EventCause) := none)
     (delayedStepEnv : Array (VarId × StepOutcome) := #[])
+    (triggerLkiObjects : Array (ObjectId × EventObject) := #[])
     (abilityEffectOverride : Option Effect := none)
     (isReflexive : Bool := false) : Game :=
   if g.triggerHasNoLegalTarget controller ab source.id abilityEffectOverride then
@@ -238,6 +241,7 @@ def putTriggerOrFizzle (g : Game) (controller : PlayerId) (source : GameObject)
       (eventCause := eventCause)
       (delayedTrigger := delayedTrigger)
       (delayedStepEnv := delayedStepEnv)
+      (triggerLkiObjects := triggerLkiObjects)
       (abilityEffectOverride := abilityEffectOverride)
       (isReflexive := isReflexive)
 
@@ -251,6 +255,7 @@ def putQueuedTrigger (g : Game) (controller : PlayerId) (source : GameObject)
     (eventCause : Option EventCause := none)
     (delayedTrigger : Option (DelayedTriggerKind × EventCause) := none)
     (delayedStepEnv : Array (VarId × StepOutcome) := #[])
+    (triggerLkiObjects : Array (ObjectId × EventObject) := #[])
     (abilityEffectOverride : Option Effect := none)
     (isReflexive : Bool := false) : Game :=
   if !g.stillInGame controller then g
@@ -264,6 +269,7 @@ def putQueuedTrigger (g : Game) (controller : PlayerId) (source : GameObject)
         (eventCause := eventCause)
         (delayedTrigger := delayedTrigger)
         (delayedStepEnv := delayedStepEnv)
+        (triggerLkiObjects := triggerLkiObjects)
         (abilityEffectOverride := abilityEffectOverride)
         (isReflexive := isReflexive)
     else
@@ -273,6 +279,7 @@ def putQueuedTrigger (g : Game) (controller : PlayerId) (source : GameObject)
         (causeIds := causeIds)
         (eventCause := eventCause) (delayedTrigger := delayedTrigger)
         (delayedStepEnv := delayedStepEnv)
+        (triggerLkiObjects := triggerLkiObjects)
         (abilityEffectOverride := abilityEffectOverride)
         (isReflexive := isReflexive)
 
@@ -389,6 +396,7 @@ def removeWaitingTrigger (g : Game) (wt : WaitingTrigger) : Game :=
       w.causeController == wt.causeController &&
       w.delayedTrigger == wt.delayedTrigger &&
       w.delayedStepEnv == wt.delayedStepEnv &&
+      w.triggerLkiObjects == wt.triggerLkiObjects &&
       w.abilityEffect == wt.abilityEffect &&
       w.isReflexive == wt.isReflexive) with
   | none => g
@@ -407,6 +415,7 @@ def putWaitingTrigger (g : Game) (wt : WaitingTrigger) (pattern : TriggerPattern
       (causeIds := wt.causeIds)
       (eventCause := wt.eventCause) (delayedTrigger := wt.delayedTrigger)
       (delayedStepEnv := wt.delayedStepEnv)
+      (triggerLkiObjects := wt.triggerLkiObjects)
       (abilityEffectOverride := wt.abilityEffect)
       (isReflexive := wt.isReflexive)
   if wt.checked then (put g).promptTriggerTargetsIfNeeded

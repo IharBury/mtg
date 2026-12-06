@@ -63,6 +63,7 @@ private structure ActRestrictions where
   condition? : Option Condition := none
   extraZones? : Option (Array ZoneKind) := none
   costReductions : Array ActivationCostReduction := #[]
+  anyPlayerCanActivate : Bool := false
 
 private def conjoinCond? (prev? : Option Condition) (next : Condition) : Option Condition :=
   match prev? with
@@ -79,6 +80,9 @@ private def conjoinCond? (prev? : Option Condition) (next : Condition) : Option 
 private def exactActRestrMap : Std.HashMap String (ActRestrictions → ActRestrictions) :=
   Std.HashMap.ofList [
     ("activate only as a sorcery", fun r => { r with timing := .sorcery }),
+    ("any player may activate this ability", fun r => { r with anyPlayerCanActivate := true }),
+    ("any player may activate this ability but only as a sorcery",
+      fun r => { r with anyPlayerCanActivate := true, timing := .sorcery }),
     ("activate only during your turn", fun r => { r with condition? := conjoinCond? r.condition? .isYourTurn }),
     ("activate only once each turn", fun r => { r with turnLimit? := some 1 }),
     ("activate only once", fun r => { r with lifetimeLimit? := some 1 }),
@@ -161,17 +165,17 @@ private def peelActivatedRestrictions (sents : Array String) (cardName : String)
 /-! ### Trigger Pattern Classification Helpers -/
 
 private def isSelfTriggerPattern : TriggerPattern → Bool
-  | .zoneChange (.sameAs .this) _ _ _ _ => true
-  | .attacks (.sameAs .this) _ _ _ _ => true
+  | .zoneChange (.sameAs .this) .. => true
+  | .attacks (.sameAs .this) .. => true
   | .blocks (.sameAs .this) => true
   | .becomesBlocked (.sameAs .this) => true
-  | .becomesTapped (.sameAs .this) _ _ _ => true
+  | .becomesTapped (.sameAs .this) .. => true
   | .becomesUntapped (.sameAs .this) => true
   | .exerts (.sameAs .this) => true
   | .phasesOut (.sameAs .this) => true
-  | .becomesTarget (.object (.sameAs .this)) _ _ => true
-  | .damageDealt (.sameAs .this) _ _ _ _ => true
-  | .damageDealt _ (.object { pred := .sameAs .this, .. }) _ _ _ => true
+  | .becomesTarget (.object (.sameAs .this)) .. => true
+  | .damageDealt (.sameAs .this) .. => true
+  | .damageDealt _ (.object { pred := .sameAs .this, .. }) .. => true
   | .putCounters _ _ (.sameAs .this) => true
   | .discard _ (.sameAs .this) _ => true
   | .stepBegins _ _ => true
@@ -180,30 +184,32 @@ private def isSelfTriggerPattern : TriggerPattern → Bool
   | _ => false
 
 private def isAttachedHostTriggerPattern : TriggerPattern → Bool
-  | .zoneChange (.sameAs .attachedHost) _ _ _ _ => true
-  | .attacks (.sameAs .attachedHost) _ _ _ _ => true
+  | .zoneChange (.sameAs .attachedHost) .. => true
+  | .attacks (.sameAs .attachedHost) .. => true
   | .blocks (.sameAs .attachedHost) => true
   | .becomesBlocked (.sameAs .attachedHost) => true
-  | .becomesTapped (.sameAs .attachedHost) _ _ _ => true
+  | .becomesTapped (.sameAs .attachedHost) .. => true
   | .becomesUntapped (.sameAs .attachedHost) => true
   | .phasesOut (.sameAs .attachedHost) => true
-  | .damageDealt (.sameAs .attachedHost) _ _ _ _ => true
+  | .damageDealt (.sameAs .attachedHost) .. => true
   | .whenCond inner _ => isAttachedHostTriggerPattern inner
   | .or l r => isAttachedHostTriggerPattern l && isAttachedHostTriggerPattern r
   | _ => false
 
 private def triggerPlayerRoleOf : TriggerPattern → Option PlayerExpr
-  | .damageDealt _ (.player _) _ _ _ => some (.triggerPlayer .damagedPlayer)
-  | .damageDealt _ (.playerOrObject _ _) _ _ _ => some (.triggerPlayer .damagedPlayer)
+  | .damageDealt _ (.player _) .. => some (.triggerPlayer .damagedPlayer)
+  | .damageDealt _ (.playerOrObject _ _) .. => some (.triggerPlayer .damagedPlayer)
   | .stepBegins _ (.controllerOf obj) => some (.controllerOf obj)
   | .stepBegins _ (.player pf) =>
     if pf.pred == .matchesExpr (.controllerOf .attachedHost) then some (.controllerOf .attachedHost)
     else some .activePlayer
-  | .zoneChange pred _ _ _ _ =>
+  | .zoneChange pred .. =>
     if pred == .sameAs .this then none else some (.controllerOf .triggerSubject)
-  | .attacks pred _ _ _ _ | .blocks pred | .becomesBlocked pred
-  | .becomesTapped pred _ _ _ | .becomesUntapped pred | .phasesOut pred =>
+  | .attacks pred .. | .blocks pred | .becomesBlocked pred
+  | .becomesTapped pred .. | .becomesUntapped pred | .phasesOut pred =>
     if pred == .sameAs .this then none else some (.controllerOf .triggerSubject)
+  | .castSpell _ _ _ (some .byAnotherPlayer) .. =>
+    some (.triggerPlayer .assistingPlayer)
   | .castSpell .. | .activateAbility .. | .playerAction ..
   | .drawCard .. | .discard .. | .sacrifice .. | .gainLife .. | .loseLife .. | .createTokens .. =>
     some (.triggerPlayer .actor)
@@ -356,6 +362,7 @@ partial def parseActivatedAbilityComp (raw : String) (cardName : String := "") :
     condition?
     costReductions := restr.costReductions
     tag?
+    anyPlayerCanActivate := restr.anyPlayerCanActivate
   }
 
 /-- Stage-4c compositional parser for `TriggeredAbility` lines (CR 113.3c / 603 / 715.2b),
@@ -399,7 +406,7 @@ partial def parseTriggeredAbilityComp (raw : String) (cardName : String := "") :
     -- On `"Whenever you cast a spell that targets one or more <pred>, those creatures ..."`,
     -- `"those creatures"` refers to the targeted objects of the triggering spell, not the spell itself.
     match hdr.pattern, eff.body with
-    | .castSpell _ _ _ _ _ _ (some (.object tgtFilter)) _, .installEffect (.applyContinuous dur .triggerSubject mod) =>
+    | .castSpell _ _ _ _ _ _ (some (.object tgtFilter)) .., .installEffect (.applyContinuous dur .triggerSubject mod) =>
       if (lower hdr.effectText).contains "those creatures" then
         eff := { eff with body := .installEffect (.applyContinuous dur (.filter (.targetsOf .triggerSubject) tgtFilter.pred) mod) }
     | _, _ => pure ()

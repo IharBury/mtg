@@ -178,6 +178,13 @@ partial def renderCostItem (ctx : PrintCtx) (item : CostItem) : String :=
     | .reveal cnt pred => s!"reveal {renderCountedNoun cnt pred true ctx} from your hand"
     | .waterbend (.const n) => s!"waterbend \{{n}}"
     | .waterbend e => s!"waterbend {ToOracle.toOracle { ctx with capitalize := false } e}"
+    | .havePlayerDraw who cnt =>
+      let cardsS :=
+        match cnt with
+        | .const 1 => "a card"
+        | .const n => s!"{englishNumber n.toNat} cards"
+        | _ => s!"{ToOracle.toOracle { ctx with capitalize := false } cnt} cards"
+      s!"have {ToOracle.toOracle { ctx with capitalize := false } who} draw {cardsS}"
     | .or choices =>
       let parts := choices.toList.map fun c =>
         match c.items.toList with
@@ -314,6 +321,7 @@ instance : ToOracle ManaPoolPalette where
     | .explicit ts => manaSymbolsText ts " or "
     | .anyColor => "any color"
     | .chosenColorOnSource => "the chosen color"
+    | .lastNotedManaType => "this artifact's last noted type"
     | .commanderColorIdentity .you => "any color in your commander's color identity"
     | .commanderColorIdentity who =>
       s!"any color in {toOracleStr who { ctx with capitalize := false }}'s commander's color identity"
@@ -362,6 +370,7 @@ instance : ToOracle ManaSpec where
       | .oneOf .anyColor amt =>
         s!"X mana of any one color, where X is {toOracleStr amt { ctx with capitalize := false }}"
       | .oneOf .chosenColorOnSource (.const 1) => "one mana of the chosen color"
+      | .oneOf .lastNotedManaType (.const 1) => "one mana of this artifact's last noted type"
       | .oneOf pal (.const 1) =>
         s!"one mana of {toOracleStr pal { ctx with capitalize := false }}"
       | .oneOf pal (.const n) =>
@@ -552,6 +561,11 @@ def toOracleStr (ctx : PrintCtx) (kw : KeywordAbility) : String :=
       if cost.isManaOnly && !cost.isEmpty then s!"replicate {cost.manaCost}"
       else s!"replicate—{cost.toNotation}."
     | .hideaway n => s!"hideaway {n}"
+    | .livingWeapon => "living weapon"
+    | .assist => "assist"
+    | .demonstrate => "demonstrate"
+    | .saddle n => s!"saddle {n}"
+    | .startYourEngines => "start your engines!"
   if ctx.capitalize then capitalizeAscii raw else raw
 
 instance : ToOracle KeywordAbility := ⟨toOracleStr⟩

@@ -130,6 +130,19 @@ inductive KeywordAbility where
   | replicate (cost : CostSpec)
   /-- Hideaway `count` (CR 702.75). -/
   | hideaway (count : Nat)
+  /-- Living weapon (CR 702.92): when this Equipment enters, create a 0/0 black Phyrexian Germ
+  creature token, then attach this Equipment to it. -/
+  | livingWeapon
+  /-- Assist (CR 702.132): another player may pay some or all of the generic mana in this spell's cost. -/
+  | assist
+  /-- Demonstrate (CR 702.144): when you cast this spell, you may copy it; if you do, choose an
+  opponent to also copy it. -/
+  | demonstrate
+  /-- Saddle `power` (CR 702.171): tap other untapped creatures with total power ≥ `power` as a sorcery
+  to make this permanent saddled until end of turn. -/
+  | saddle (power : Nat)
+  /-- Start your engines! (CR 702.179): if you have no speed, it starts at 1 as a state-based action. -/
+  | startYourEngines
 deriving Inhabited, BEq, HasTextChange
 
 /-- All 15 CR 122.1b keyword counters mapped to the `KeywordAbility` they grant
@@ -175,23 +188,28 @@ def snowLandwalk : KeywordAbility :=
   .landwalk (.all #[.hasType .land, .hasSupertype .snow])
 
 /-- True when multiple instances of `kw` are cumulative and must retain
-multiplicity (CR 702.21b / 702.33c / 702.41b / 702.44d / 702.56b / 702.75a /
-702.83b / 702.85 / 702.91b / 702.101b / 702.108b / 702.116b / 702.121b /
-702.125c / 702.157b / 702.164b). -/
+multiplicity (CR 113.2c; 702.21b / 702.33c / 702.41b / 702.44d / 702.56b /
+702.75a / 702.83b / 702.85 / 702.91b / 702.92a / 702.101b / 702.108b /
+702.116b / 702.121b / 702.125c / 702.144a / 702.157b / 702.164b). -/
 def isCumulative : KeywordAbility → Bool
   | .simple s => s.isCumulative
-  | .ward _ | .toxic _ | .affinity _ | .squad _ | .multikicker _ | .replicate _ | .hideaway _ => true
+  | .ward _ | .toxic _ | .affinity _ | .squad _ | .multikicker _ | .replicate _ | .hideaway _
+  | .livingWeapon | .demonstrate => true
   | _ => false
 
 /-- Parse a single lowercase/mixed-case inline keyword name (all `SimpleKeyword`s,
-bare `hexproof`, or `<land-subtype>walk` / `nonbasic landwalk` / `legendary landwalk` /
-`snow landwalk`). -/
+bare `hexproof`, `living weapon`, `assist`, `demonstrate`, `start your engines!`,
+or `<land-subtype>walk` / `nonbasic landwalk` / `legendary landwalk` / `snow landwalk`). -/
 def ofSimpleName? (s : String) : Option KeywordAbility :=
   let low := s.trimAscii.copy.map Char.toLower
   match SimpleKeyword.ofName? low with
   | some sk => some (.simple sk)
   | none =>
     if low == "hexproof" then some (.hexproof none)
+    else if low == "living weapon" then some .livingWeapon
+    else if low == "assist" then some .assist
+    else if low == "demonstrate" then some .demonstrate
+    else if low == "start your engines!" || low == "start your engines" then some .startYourEngines
     else if low == "nonbasic landwalk" then some nonbasicLandwalk
     else if low == "legendary landwalk" then some legendaryLandwalk
     else if low == "snow landwalk" then some snowLandwalk
@@ -234,6 +252,11 @@ def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
   | .suspend _ _, .param .suspend => true
   | .replicate _, .param .replicate => true
   | .hideaway _, .param .hideaway => true
+  | .livingWeapon, .param .livingWeapon => true
+  | .assist, .param .assist => true
+  | .demonstrate, .param .demonstrate => true
+  | .saddle _, .param .saddle => true
+  | .startYourEngines, .param .startYourEngines => true
   | _, _ => false
 
 /-- Extract the ward `CostSpec`, if `kw` is `.ward`. -/
@@ -302,6 +325,11 @@ def displayOrder : KeywordAbility → Nat
   | .suspend _ _ => 56
   | .replicate _ => 57
   | .hideaway _ => 58
+  | .livingWeapon => 59
+  | .assist => 60
+  | .demonstrate => 61
+  | .saddle _ => 62
+  | .startYourEngines => 63
 
 /-- Append `k` to `ks`, retaining multiplicity when `k.isCumulative` and
 deduplicating otherwise. -/

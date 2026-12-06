@@ -207,11 +207,13 @@ def parseCopyModifications? (qp : QuotedAbilityParsers) (raw : String)
       if !kws.isEmpty then mods := mods.push (.addKeywords kws)
       if !abs.isEmpty then mods := mods.push (.addAbilities abs)
       continue
-    -- `"it's / he's / she's ... [in addition to its/his/her other types/colors]"`
+    -- `"it's / he's / she's / they're ... [in addition to its/his/her other types/colors]"`
     if let some isRest := (sl.dropPrefixLow? "it's ").orElse
         (fun _ => (sl.dropPrefixLow? "he's ").orElse
           (fun _ => (sl.dropPrefixLow? "she's ").orElse
-            (fun _ => sl.dropPrefixLow? "it is "))) then
+            (fun _ => (sl.dropPrefixLow? "they're ").orElse
+              (fun _ => (sl.dropPrefixLow? "they are ").orElse
+                (fun _ => sl.dropPrefixLow? "it is "))))) then
       let (inAddTypes, core1) :=
         match (dropSuffixCI? isRest " in addition to its other types").orElse
             (fun _ => (dropSuffixCI? isRest " in addition to his other types").orElse
@@ -265,7 +267,7 @@ def parseCopyModifications? (qp : QuotedAbilityParsers) (raw : String)
 /-! ### `TokenSpec` + `EnterMods` Parser (CR 111 / 707.9) -/
 
 /-- Parse a predefined token word (`Treasure`, `Food`, `Clue`, `Incubator`, `Map`,
-`Junk`, `Lander`, `Mutagen`, `Vibranium`, `Heartwood`). -/
+`Junk`, `Lander`, `Mutagen`, `Vibranium`, `Heartwood`, `Powerstone`). -/
 def parsePredefinedTokenWord? (raw : String) : Option PredefinedToken :=
   match lower (cleanClause raw) with
   | "treasure" => some .treasure
@@ -278,15 +280,15 @@ def parsePredefinedTokenWord? (raw : String) : Option PredefinedToken :=
   | "mutagen" => some .mutagen
   | "vibranium" => some .vibranium
   | "heartwood" => some .heartwood
+  | "powerstone" => some .powerstone
   | _ => none
 
-/-- Parse card-name-shorthand tokens (`Lotus`, `Gingerbrute`) whose full rules live in
-`TokenSpec` definitions (CR 111.11 / card-named predefined tokens). -/
+/-- Parse card-name-shorthand tokens (`Lotus`, `Gingerbrute`, and CR 111.11 named-card tokens). -/
 private def parseCardShorthandToken? (raw : String) : Option TokenSpec :=
   match lower (cleanClause raw) with
   | "lotus" => some .lotus
   | "gingerbrute" => some .gingerbrute
-  | _ => none
+  | _ => (NamedCardToken.ofOracle? (cleanClause raw)).map TokenSpec.namedCard
 
 /-- Split a custom token tail `"with <kws/abilities> [named <Name>] [with <abilities>]"`
 into `(keywords, abilities, name?)`. -/
@@ -353,6 +355,24 @@ def parseTokenDesc? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
   if s.isEmpty then return none
   let mut mods : EnterMods := {}
   let mut body := s
+  let mut ctx := ctx
+
+  -- Peel trailing `"attached to <player/obj>"` outside quotes (e.g. Selenia's Curse)
+  if let some (beforeAtt, attTarget) := splitLastUnquotedCI? body " attached to " then
+    let attLow := lower attTarget
+    if attLow == "target opponent" || attLow == "target player" then
+      let pf : PlayerFilter := if attLow == "target opponent" then .opponent else .any
+      let (slotIdx, ctx1) := ctx.pushTargetSlot { domain := .player pf }
+      mods := { mods with attachToPlayer? := some (.target slotIdx) }
+      ctx := { ctx1 with lastPlayer? := some (.target slotIdx) }
+      body := beforeAtt
+    else if let some p := parsePlayerExpr? attTarget then
+      mods := { mods with attachToPlayer? := some p }
+      body := beforeAtt
+    else if let some (hostObj, ctx1) := parseRefObj ctx attTarget then
+      mods := { mods with attachTo? := some hostObj }
+      ctx := ctx1
+      body := beforeAtt
 
   -- Peel trailing `"with <kws> until end of turn"` (e.g. `with haste until end of turn`, `with haste and lifelink until end of turn`)
   if let some beforeEot := dropSuffixCI? body " until end of turn" then

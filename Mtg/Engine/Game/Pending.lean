@@ -386,6 +386,8 @@ inductive BoolChoiceKind where
   | riddlesChoosePile (controller : PlayerId) (faceUp faceDown : Array ObjectId)
   /-- CR 107.4f Phyrexian mana payment choice during proposal (`accept` = pay 2 life, `decline` = pay `{color}`). -/
   | phyrexian (color : Color)
+  /-- CR 702.144a Demonstrate choice: accept to copy `spellId` (and choose an opponent to also copy it). -/
+  | demonstrateCopy (spellId : ObjectId)
 deriving Inhabited, BEq
 
 /-- Target of a `OptionChoiceKind.mode` choice. -/
@@ -462,6 +464,20 @@ inductive OptionChoiceKind where
   | counterModify (targetId : ObjectId) (kinds : Array CounterKind) (mode : CounterChoiceMode)
   | attackTarget (remaining : Array ObjectId) (optional : Bool := true)
       (cause : Option EventCause := none)
+  /-- CR 702.132a Assist: caster chooses another player to help pay generic mana, or declines. -/
+  | assistPlayer (candidates : Array PlayerId)
+  /-- CR 702.132a Assist: chosen helper's mana-ability window, before the caster's CR 601.2g window. -/
+  | assistManaWindow
+  /-- CR 702.132a Assist: after both players' mana-ability windows finish, chosen helper pays `0..maxGeneric` generic mana before the caster pays the remaining cost. -/
+  | assistPay (maxGeneric : Nat)
+  /-- Secret number bid (Itazura, Lingering Wick): each remaining bidder chooses a Nat ≥ 0. -/
+  | secretBid (remaining : Array PlayerId) (bids : Array (PlayerId × Nat)) (controller : PlayerId)
+  /-- Tie-breaker for `secretBid`: controller chooses one opponent among those tied for `winningBid`. -/
+  | secretBidWinner (tied : Array PlayerId) (winningBid : Nat)
+  /-- CR 702.144a Demonstrate: choose an opponent to also copy `spellId`. -/
+  | demonstrateOpponent (spellId : ObjectId) (opponents : Array PlayerId)
+  /-- CR 303.4d (The Unluckiest Planeswalker): choose an opponent to attach `auraId` to. -/
+  | attachAuraToPlayer (auraId : ObjectId) (opponents : Array PlayerId) (remainingAuras : Array ObjectId)
 deriving Inhabited, BEq
 
 /-- Post-cast or decline cleanup for `ResolutionChoice.castDuringResolution`. -/

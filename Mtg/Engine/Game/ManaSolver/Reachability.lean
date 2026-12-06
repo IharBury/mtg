@@ -124,7 +124,7 @@ private def zeroOutputManaAbilityChangesState (o : GameObject) (d : ManaAbilityD
     (effCost : ManaCost) : Bool :=
   d.tap || d.removesSource || d.payLife > 0 || d.damageYou > 0 ||
     d.modeChoices.any (fun m => (m.output?.isNone || m.output?.any (·.allows #[])) && m.damageYou > 0) ||
-    d.removeStoryCounter || d.removeIndestructibleCounter || d.putStunCounterOnSource ||
+    d.removeStoryCounter || d.removeIndestructibleCounter || d.removeChargeCounter || d.putStunCounterOnSource ||
     !d.picks.isEmpty || d.crewPower?.isSome || d.exileManaSymbols?.isSome ||
     d.extraEffect?.isSome || d.modeChoices.any (·.output?.isNone) ||
     effCost.includesManaPayment || effCost.containsX || d.hasUnmodeledCostItem ||

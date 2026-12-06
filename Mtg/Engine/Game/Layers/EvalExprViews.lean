@@ -38,7 +38,8 @@ def ofInterpCtx (g : Game) (ctx : InterpCtx) : EvalEnv :=
     triggerPlayers := ctx.triggerPlayers
     chosenX := ctx.chosenX
     eventAmount := ctx.lastKnownPower.getD (Int.ofNat ctx.chosenX)
-    stepEnv := g.currentStepEnv }
+    stepEnv := g.currentStepEnv
+    lkiObjects := g.currentTriggerLkiObjects }
 
 /-- Look up a bound `StepOutcome` by `VarId`. -/
 def stepOutcome? (env : EvalEnv) (v : VarId) : Option StepOutcome :=
@@ -131,16 +132,20 @@ def dedupViews (views : Array ObjectView) : Array ObjectView :=
 /-- Resolve an `ObjectId` to a live `GameObject` in `boardState`, falling back
 to explicit LKI snapshots in `env` (`sourceSnapshot`, `triggerSubjectSnapshot`,
 `lkiObjects`) or `lastKnownBefore?` only when the object is no longer in
-`boardState` (CR 113.7a / 400.7 / 608.2h). `lookBackState?` selects the
-CR 603.10 pre-event board. -/
+`boardState` (CR 113.7a / 400.7 / 608.2h). When explicit `env.lkiObjects` carries
+a frozen trigger-time snapshot for `oid` (e.g. a losing player's permanents),
+prefer it so copiable values and controller match the triggering moment. -/
 def resolveObjectView? (g : Game) (env : EvalEnv) (oid : ObjectId) : Option ObjectView :=
-  let st := boardState g env
-  match st.findLiveSourceObject? oid with
-  | some o => some (.live o)
+  match (env.lkiObjects.find? (·.1 == oid)).map Prod.snd with
+  | some eo => some (.lki eo)
   | none =>
-    match env.lkiOf? oid with
-    | some eo => some (.lki eo)
-    | none => (st.lastKnownBefore? oid).map ObjectView.lki
+    let st := boardState g env
+    match st.findLiveSourceObject? oid with
+    | some o => some (.live o)
+    | none =>
+      match env.lkiOf? oid with
+      | some eo => some (.lki eo)
+      | none => (st.lastKnownBefore? oid).map ObjectView.lki
 
 /-- Resolve an `ObjectRef` to its `ObjectView`s under `ops`. -/
 def resolveRefViewsWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv) (ref : ObjectRef) :
@@ -341,6 +346,14 @@ def viewAttachedTo? : ObjectView → Option ObjectId
   | .live o => o.attachedTo
   | .lki eo => eo.attachedTo
 
+def viewAttachedToPlayer? : ObjectView → Option PlayerId
+  | .live o => o.attachedToPlayer
+  | .lki eo => eo.attachedToPlayer
+
+def viewNotedManaType? : ObjectView → Option ManaType
+  | .live o => o.status.notedManaType
+  | .lki eo => eo.notedManaType
+
 def viewChosenSubtype? : ObjectView → Option CardSubtype
   | .live o => o.status.chosenCreatureType
   | .lki eo => eo.chosenCreatureType
@@ -486,6 +499,8 @@ def viewHasDesignation (st : Game) (v : ObjectView) (tag : PermanentDesignationT
     | none => eo.prepared
   | .live o, .harnessed => o.status.harnessed
   | .lki eo, .harnessed => eo.harnessed
+  | .live o, .saddled => o.status.saddled
+  | .lki eo, .saddled => eo.saddled
 
 /-- Whether `pred` explicitly requests phased-out permanents (CR 702.26b). -/
 partial def predMentionsPhasedOut : ObjectPred → Bool
@@ -526,6 +541,33 @@ def manaUnitsSpentOn (events : Array GameEvent) (oid : ObjectId) : Array ManaUni
       | .rules (.player (.manaSpent _ units forObj)), _ =>
         if forObj == some spellId then acc ++ units else acc
       | _, _ => acc) #[]
+
+/-- Another player (distinct from the spell's caster) who spent mana to cast `oid`
+via Assist (CR 702.132 / Yume, Chronicler of Valor), if any. -/
+def manaSpentByAnotherPlayer? (events : Array GameEvent) (oid : ObjectId)
+    (caster? : Option PlayerId := none) : Option PlayerId :=
+  let spellId := GameEvent.stackSpellIdOf events oid
+  if GameEvent.isUncastStackCopy events spellId || GameEvent.isUncastStackCopy events oid then none
+  else
+    let resolvedCaster? : Option PlayerId :=
+      caster?.orElse fun _ =>
+        events.findSomeRev? fun e =>
+          match e.change with
+          | .rules (.cast (.spellCast s p _)) => if s.id == some spellId then some p else none
+          | .rules (.cast (.proposed obj p _ _)) => if obj == spellId then some p else none
+          | _ => none
+    let bound := GameEvent.castEventBound events spellId
+    (events.extract 0 bound).findSomeRev? fun e =>
+      match e.change, e.cause? with
+      | .rules (.player (.manaSpent payer units forObj)), some (.costPayment .mana _ oid?) =>
+        if !units.isEmpty && (forObj == some spellId || oid? == some spellId) &&
+            resolvedCaster?.all (· != payer) then some payer
+        else none
+      | .rules (.player (.manaSpent payer units forObj)), _ =>
+        if !units.isEmpty && forObj == some spellId &&
+            resolvedCaster?.all (· != payer) then some payer
+        else none
+      | _, _ => none
 
 /-- Evaluate a `PlayerMetric` for a single player `p` using per-turn event bounds. -/
 def evalPlayerMetricSingleWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
@@ -592,6 +634,9 @@ def evalPlayerMetricSingleWith (ops : CharacteristicOps) (g : Game) (env : EvalE
   | .opponentsCount => Int.ofNat (st.livingOpponents p).size
   | .opponentsAttackedThisTurn => Int.ofNat (st.opponentsAttackedThisTurn p)
   | .opponentsAttackedThisCombat => Int.ofNat (st.opponentsAttackedThisCombat p)
+  | .speed => Int.ofNat pl.speedValue
+  | .startingDeckSize => Int.ofNat pl.startingDeckSize
+  | .counterCount k => Int.ofNat (pl.counterCount k)
   | .one => 1
 
 /-- Pre-resolved `.sameAs`/`.otherThan`/`.attachedTo` lookup tables hoisted once

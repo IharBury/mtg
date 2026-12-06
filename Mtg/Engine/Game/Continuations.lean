@@ -294,6 +294,22 @@ partial def stepPostStepWith (g : Game) (drain : TrampolineDrain) (step : PostSt
     else if g.over then
       g.completeActiveResolutions
     else g
+  | .resumeAssistPayAfterLeave p =>
+    if g.over then
+      g.completeActiveResolutions
+    else if let some prop := g.proposedSpell then
+      if prop.caster == p && g.stillInGame p then
+        let g :=
+          match g.payAndFinishProposedSpellWith drain prop (alwaysGrantPriorityOnReverse := true) with
+          | .ok g' => g'
+          | .error _ =>
+            g.reverseProposedSpellWith drain (resumeContinuation := true) (alwaysGrantPriority := true)
+        if !g.over && g.pending == .none && g.continuations.isEmpty &&
+            g.triggerNeedingTargets.isSome then
+          g.promptTriggerTargetsIfNeeded
+        else g
+      else g
+    else g
   | .runAfterRandom after =>
     g.runInGameAfterRandomWith drain after (guardDeparted := true)
   | .finishEndCombatPhase rem actor cause stage =>
@@ -638,20 +654,20 @@ def stepWorkStepWith (g : Game) (drain : TrampolineDrain) (step : WorkStep) : Ga
     | some tgt =>
       g.destroyPermanent tgt (preBattlefield := preBattlefield) (cause := cause) (reason := reason)
     | none => g
-  | .createToken controller card tapped attacking attackingTarget applyFoodBonus extraCounters recordRecent cause count =>
+  | .createToken controller card tapped attacking attackingTarget applyFoodBonus extraCounters recordRecent cause count attachToPlayer =>
     (g.createToken controller card (tapped := tapped) (attacking := attacking)
       (attackingTarget := attackingTarget) (applyFoodBonus := applyFoodBonus)
       (extraCounters := extraCounters) (recordRecent := recordRecent)
-      (cause := cause) (count := count)).1
+      (cause := cause) (count := count) (attachToPlayer := attachToPlayer)).1
   | .createTokenBatches batches attacking attackingTarget extraCounters recordRecent cause =>
     (g.createTokenBatches batches (attacking := attacking) (attackingTarget := attackingTarget)
       (extraCounters := extraCounters) (recordRecent := recordRecent) (cause := cause)).1
   | .createTreasureTokens controller n tapped cause =>
     g.createTreasureTokens controller n (tapped := tapped) (cause := cause)
-  | .createKindTokens controller kind n tapped attacking attackingTarget resetRecent cause copyEnv =>
+  | .createKindTokens controller kind n tapped attacking attackingTarget resetRecent cause copyEnv attachToPlayer =>
     g.createKindTokens controller kind n (tapped := tapped) (attacking := attacking)
       (attackingTarget := attackingTarget) (resetRecent := resetRecent) (cause := cause)
-      (copyEnv := copyEnv)
+      (copyEnv := copyEnv) (attachToPlayer := attachToPlayer)
   | .createAndMarkTokensAttacking controller kind n tapped holds sourceId cause copyEnv extraCounters attackTargetOptions =>
     g.createAndMarkTokensAttacking controller kind n tapped holds (sourceId := sourceId)
       (cause := cause) (copyEnv := copyEnv) (extraCounters := extraCounters)

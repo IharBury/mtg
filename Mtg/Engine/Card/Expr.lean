@@ -58,6 +58,7 @@ inductive PlayerExpr where
   | matching (rel : PlayerRelation) (pred : PlayerPred)
   | chosenBy (chooser : PlayerExpr) (count : CountRange) (filter : PlayerFilter)
   | randomPlayer (filter : PlayerFilter)
+  | enchantedPlayer
 
 /-- Combat role predicate for `ObjectPred.combatRole` (CR 508 / 509; 7 constructors). -/
 inductive CombatRolePred where
@@ -104,9 +105,10 @@ inductive ObjectHistoryPred where
   | receivedCounterThisTurn (kind? : Option CounterKind) (byPlayer? : Option PlayerFilter)
   | putIntoGraveyardFromBattlefieldThisTurn
   | putIntoGraveyardFromAnywhereThisTurn
+  | putIntoGraveyardFromLibraryThisTurn
 
 /-- Pure predicate over an object's Layer 1–7d characteristics, status, relations,
-and turn/cast history (34 constructors, < 40 tag budget). -/
+and turn/cast history (35 constructors, < 40 tag budget). -/
 inductive ObjectPred where
   -- Boolean combinators (3)
   | all (preds : Array ObjectPred)
@@ -133,12 +135,13 @@ inductive ObjectPred where
   | combatRole (role : CombatRolePred)
   | hasDesignation (tag : PermanentDesignationTag)
   | counterCount (kind? : Option CounterKind) (op : CmpOp) (rhs : ValueExpr)
-  -- Relations (8)
+  -- Relations (9)
   | sameAs (ref : ObjectRef)
   | otherThan (ref : ObjectRef)
   | controlledBy (filter : PlayerFilter)
   | ownedBy (filter : PlayerFilter)
   | attachedTo (host : ObjectExpr)
+  | attachedToPlayer (who : PlayerFilter)
   | hasAttachment (filter : ObjectFilter)
   | targets (target : ObjectOrPlayerExpr)
   | shares (char : SharedCharacteristic) (withObj : ObjectExpr)
@@ -301,6 +304,7 @@ inductive DurationExpr where
   | whileControlledBy (obj : ObjectExpr) (who : PlayerExpr)
   | untilLeavesBattlefield (obj : ObjectExpr)
   | whileHasCounter (obj : ObjectExpr) (kind : CounterKind)
+  | whilePlayerHasCounter (who : PlayerExpr) (kind : CounterKind)
   | whileInZone (obj : ObjectExpr) (zone : ZoneKind)
   | whileTapped (obj : ObjectExpr)
   | indefinite

@@ -114,4 +114,5 @@ keep working.
 - `StarTrek`: Star Trek (TRK) Station/Spacecraft, Beam me up, facing a dilemma, Assimilate, Discover, Sunburst, strange new worlds, and TRK static/replacement rules
 - `StarTrekCommander`: Star Trek Commander (TRC) rebound, suspend, manifest, exert, goad, hideaway, multikicker, squad, replicate, undaunted, battle cry, melee, shroud, fear, extra phases, ending a phase, and TRC static/replacement rules
 - `StarTrekStardates`: Star Trek Stardates (SDS) Phyrexian mana payment, static alternative costs, dual-color devotion, mill replacements, modal spell counts, opponent-hand play/reveal/ability-lock, and SDS card checks
+- `MysteryBoosterCommander`: Mystery Booster Commander Edition (MBC) Rulebreaker Commander deck validation, Demonstrate, Assist, Saddle, Start your engines! / max speed, Living Weapon, player-attached Auras, named-card tokens, secret bidding, and unruled MBC card checks
 -/

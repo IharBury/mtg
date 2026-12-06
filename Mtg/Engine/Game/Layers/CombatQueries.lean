@@ -414,10 +414,31 @@ def staticSpellKeywordGrants (g : Game) (p : PlayerId) (spell : GameObject) : Ar
         if cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) then
           for r in rule.flatten do
             match r with
-            | .play (.grantKeywordToSpells who spellPred kw false) =>
-              if g.matchStaticPlayerFilterFull src srcCtrl who p &&
+            | .play (.grantKeywordToSpells who spellPred kw false nthEachTurn? duringYourTurnOnly) =>
+              let turnOk := !duringYourTurnOnly || g.isOnActiveTeam srcCtrl
+              if turnOk && g.matchStaticPlayerFilterFull src srcCtrl who p &&
                   g.evalStaticPredFull src srcCtrl spell spellPred then
-                out := out.push kw
+                let nthOk :=
+                  match nthEachTurn? with
+                  | none => true
+                  | some n =>
+                    let (lo, hi) := g.turnEventRange g.turnNumber
+                    let prevCnt := Id.run do
+                      let mut cnt : Nat := 0
+                      for i in [lo:hi] do
+                        match g.events[i]!.change with
+                        | .rules (.cast (.spellCast eo q _)) =>
+                          if eo.id == some spell.id then break
+                          if q == p &&
+                              !(eo.name.isEmpty && !eo.faceDown) &&
+                              !GameEvent.isUncastStackCopy g.events (eo.id.getD ⟨0⟩) &&
+                              g.evalStaticPredFull src srcCtrl (lkiEventObjectAsGameObject eo) spellPred then
+                            cnt := cnt + 1
+                        | _ => pure ()
+                      return cnt
+                    prevCnt + 1 == n
+                if nthOk then
+                  out := out.push kw
             | _ => pure ()
       | _ => pure ()
   return out
@@ -841,6 +862,26 @@ def playerProtectedFrom (g : Game) (target : PlayerId) (src? : Option GameObject
   g.protectionFromEverything target ||
     g.playerProtectedFromStatic target src? ||
     g.playerProtectedFromRule target src?
+
+/-- Whether battlefield Aura `auraObj` may enchant player `p` after Layer 4 and
+Layer 6 evaluation, including player protection and CR 303.4a `enchantRestriction`
+(CR 303.4 / 702.16c / 704.5m). -/
+def auraObjCanEnchantPlayer (g : Game) (p : PlayerId) (auraObj : GameObject) : Bool :=
+  let statics := g.staticAbilities auraObj
+  let auraCtrl := g.you auraObj
+  g.stillInGame p && !g.isCreature auraObj && !g.isBattle auraObj &&
+    !g.playerProtectedFrom p (some auraObj) &&
+    match statics.findSome? StaticAbility.enchantRestriction? with
+    | none => false
+    | some slot =>
+      let matchesDom (dom : TargetDomain) : Bool :=
+        match dom with
+        | .player pf => g.matchStaticPlayerFilterFull auraObj auraCtrl pf p
+        | .anyOf ds => ds.any fun
+            | .player pf => g.matchStaticPlayerFilterFull auraObj auraCtrl pf p
+            | _ => false
+        | _ => false
+      matchesDom slot.domain
 
 /-- Hexproof and player protection stop targeting a player (CR 702.11c / 702.16j). -/
 def playerCanBeTargetedBy (g : Game) (caster target : PlayerId)

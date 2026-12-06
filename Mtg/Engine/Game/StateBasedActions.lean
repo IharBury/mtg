@@ -419,9 +419,11 @@ def runSingleSbaPass (g : Game) : Game × Bool :=
           if !g.isAura o then none
           else
             let legal :=
-              match o.attachedTo.bind g.findObject? with
-              | some host => g.auraObjCanEnchant host o
-              | none => false
+              if let some host := o.attachedTo.bind g.findObject? then
+                g.auraObjCanEnchant host o
+              else if let some attachedP := o.attachedToPlayer then
+                g.auraObjCanEnchantPlayer attachedP o
+              else false
             if !legal then some o.id else none)
       let illegalEquips : Array (ObjectId × ObjectId) :=
         preBf.filterMap (fun o =>
@@ -444,6 +446,19 @@ def runSingleSbaPass (g : Game) : Game × Bool :=
             if g.isCreature o || g.isBattle o || (!g.isAura o && !g.isEquipment o) then
               some (o.id, hostId)
             else none)
+      -- CR 704.5aa (Start your engines!): a player with no speed who controls a
+      -- permanent with start your engines! gets speed 1.
+      for pl in g.players do
+        let curPl := g.player pl.id
+        if g.stillInGame pl.id && curPl.speed.isNone then
+          let hasSye := preBf.any fun o =>
+            g.controlledBy o pl.id &&
+              KeywordAbility.hasTag (g.currentKeywords o) (.param .startYourEngines)
+          if hasSye then
+            g := g.record (GameEvent.speedSet g.turnNumber pl.id 1
+              (cause := .stateBased .startYourEngines))
+            g := g.logMsg s!"{curPl.name}'s speed becomes 1 (Start your engines!, CR 704.5aa)"
+            changed := true
       -- Players losing (CR 704.5a–c / 704.6a–b / 810.8a,c,d / 810.11). They
       -- leave after this SBA pass if the game continues (CR 800.4 / 800.4a).
       let hasCantLose (g : Game) (pid : PlayerId) : Bool :=

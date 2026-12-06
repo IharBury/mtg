@@ -364,12 +364,17 @@ def sourceStillPayable (g : Game) (prop : ProposedSpell) : Bool :=
           g.sourceCounterCostPaidFor sid forObj .removeCounters (some .indestructible) sinceIdx ||
           (src.isOnBattlefield && g.controlledBy src prop.caster &&
            src.status.indestructibleCounters > 0)
+      let removeChargePayable :=
+        !prop.activation.any (·.cost.removesCounterFromSelf .charge) ||
+          g.sourceCounterCostPaidFor sid forObj .removeCounters (some .charge) sinceIdx ||
+          (src.isOnBattlefield && g.controlledBy src prop.caster && src.status.charge > 0)
+      let anyPlayerAb := prop.activation.any (·.anyPlayerCanActivate)
       loyaltyPayable && removePlusOneXPayable &&
-      removeStoryPayable && removeIndestructiblePayable &&
+      removeStoryPayable && removeIndestructiblePayable && removeChargePayable &&
       (!prop.activation.any (·.cost.putStunCounterOnSource) ||
         g.sourceCounterCostPaidFor sid forObj .putCounters (some .stun) sinceIdx ||
         (src.isOnBattlefield && g.controlledBy src prop.caster)) &&
-      (((src.isOnBattlefield && (g.controlledBy src prop.caster || alreadySacrificedForCost)) &&
+      (((src.isOnBattlefield && (g.controlledBy src prop.caster || alreadySacrificedForCost || anyPlayerAb)) &&
         !fromGyAb && !fromHandAb && !fromExileAb &&
         (!prop.tapSource || !src.status.tapped || g.sourceTappedForCost sid forObj sinceIdx)) ||
       (fromGyAb && !fromHandAb && !fromExileAb && !needsBfSource &&

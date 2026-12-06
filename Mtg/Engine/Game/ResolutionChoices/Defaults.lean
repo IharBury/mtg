@@ -232,6 +232,13 @@ def defaultChoiceAction (g : Game) (p : PlayerId) (choice : ResolutionChoice)
             .chooseMode 0
           else .decline
         | none => .decline
+    | .assistPlayer _ => .decline
+    | .assistManaWindow => .decline
+    | .assistPay _ => .decline
+    | .secretBid .. => .chooseMode 0
+    | .secretBidWinner tied _ => if tied.isEmpty then .decline else .chooseMode 0
+    | .demonstrateOpponent _ opps => if opps.isEmpty then .decline else .chooseMode 0
+    | .attachAuraToPlayer _ opps _ => if opps.isEmpty then .decline else .chooseMode 0
 
   -- 5. castDuringResolution
   | .castDuringResolution spec =>

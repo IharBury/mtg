@@ -19,7 +19,7 @@ open Mtg.Engine.OracleNorm
 
 /-! ### Novel Fallback Rules (Spell Cost Modifiers, Additional Lands, Lord Buffs) -/
 
-private def parseNovelStaticFallback (cond? : Option Condition) (body : String) (cardName : String) :
+private partial def parseNovelStaticFallback (cond? : Option Condition) (body : String) (cardName : String) :
     Option (Array StaticAbility) := Id.run do
   let bSl := LowerSlice.of body
 
@@ -119,9 +119,32 @@ private def parseNovelStaticFallback (cond? : Option Condition) (body : String) 
         if let some kw := parseKeywordAbility kwStr then
           return some #[.ruleModifying cond? (.play (.grantKeywordToSpells caster sp kw false))]
 
-  -- Continuous `<scope> get(s) +P/+T [and are goaded | for each <val> | and have/has <kws>]`
+  -- Meatsqueak: `"For every <N> <objs>, <scope> get(s) +P/+T"`
+  if let some everyRest := bSl.dropPrefixLow? "for every " then
+    if let some (everyPart, bodyPart) := splitFirstUnquotedCI? everyRest ", " then
+      let b2Sl := LowerSlice.of bodyPart
+      if let some (subjStr, ptStr) := (b2Sl.splitFirstLow? " get " false).orElse (fun _ => b2Sl.splitFirstLow? " gets " false) then
+        match parseStaticScope? subjStr cardName, parsePTBonus? ptStr, parseValueExpr ("for every " ++ everyPart) with
+        | some sc, some (p, t), some q =>
+          let scale (k : Int) : ValueExpr :=
+            if k == 0 then .const 0
+            else if k == 1 then q
+            else .binary .mul (.const k) q
+          return some #[.continuous cond? sc (.modifyPT (scale p) (scale t))]
+        | _, _, _ => pure ()
+
+  -- Continuous `<scope> get(s) +P/+T [and are goaded | for every N <objs> | for each <val> | and have/has <kws>]`
   let splitGets? := (bSl.splitFirstLow? " get " false).orElse (fun _ => bSl.splitFirstLow? " gets " false)
   if let some (subjStr, afterGets) := splitGets? then
+    -- Muckslinger compound scopes: `"<scope1> and <scope2> get +P/+T"`
+    if let some (sc1Str, sc2Str) := splitFirstUnquotedCI? subjStr " and " then
+      if let (some sc1, some sc2, some (p, t)) :=
+          (parseStaticScope? sc1Str cardName, parseStaticScope? sc2Str cardName, parsePTBonus? afterGets) then
+        if sc1.zones != sc2.zones then
+          return some #[
+            .continuous cond? sc1 (.modifyPT (.const p) (.const t)),
+            .continuous cond? sc2 (.modifyPT (.const p) (.const t))
+          ]
     if let some sc := parseStaticScope? subjStr cardName then
       if let some ptStr := dropSuffixCI? afterGets " and are goaded" then
         if let some (p, t) := parsePTBonus? ptStr then
@@ -129,7 +152,21 @@ private def parseNovelStaticFallback (cond? : Option Condition) (body : String) 
             .continuous cond? sc (.modifyPT (.const p) (.const t)),
             .ruleModifying cond? (.combat (.goaded (.matching sc)))
           ]
-      if let some (ptStr, eachStr) := splitFirstCI? afterGets " for each " then
+      if let some (ptStr, everyStr) := splitFirstCI? afterGets " for every " then
+        if let (some (p, t), some q) := (parsePTBonus? ptStr, parseValueExpr ("for every " ++ everyStr)) then
+          let scale (k : Int) : ValueExpr :=
+            if k == 0 then .const 0
+            else if k == 1 then q
+            else .binary .mul (.const k) q
+          return some #[.continuous cond? sc (.modifyPT (scale p) (scale t))]
+      if let some (ptStr, eachStr0) := splitFirstCI? afterGets " for each " then
+        let (eachStr, cantBlockBy?) : String × Option ObjectPred :=
+          match splitFirstCI? eachStr0 " and can't be blocked by " with
+          | some (ePart, blkPart) =>
+            match parseNounPhrase blkPart with
+            | some blkNp => (ePart, some blkNp.filter.pred)
+            | none => (eachStr0, none)
+          | none => (eachStr0, none)
         if let some (p, t) := parsePTBonus? ptStr then
           let val? := (parseValueExpr ("the number of " ++ eachStr)).orElse
             (fun _ => parseValueExpr ("for each " ++ eachStr))
@@ -138,7 +175,12 @@ private def parseNovelStaticFallback (cond? : Option Condition) (body : String) 
               if k == 0 then .const 0
               else if k == 1 then v
               else .binary .mul (.const k) v
-            return some #[.continuous cond? sc (.modifyPT (scale p) (scale t))]
+            let buff : StaticAbility := .continuous cond? sc (.modifyPT (scale p) (scale t))
+            match cantBlockBy? with
+            | some bp =>
+              return some #[buff, .ruleModifying cond? (.combat (.cantBeBlockedBy (.matching sc) bp))]
+            | none =>
+              return some #[buff]
       let splitAndHas? := (splitFirstCI? afterGets " and have ").orElse
         (fun _ => splitFirstCI? afterGets " and has ")
       match splitAndHas? with
@@ -156,6 +198,14 @@ private def parseNovelStaticFallback (cond? : Option Condition) (body : String) 
       return some #[.ruleModifying cond? (.combat (.goaded .self))]
     else if let some sc := parseStaticScope? subjStr cardName then
       return some #[.ruleModifying cond? (.combat (.goaded (.matching sc)))]
+
+  -- Tsagan: `"<scope1> has <kws1> and <scope2> have <kws2>"`
+  if let some (lhsClause, rhsClause) := bSl.splitFirstLow? " and " false then
+    if ((lower lhsClause).contains " has " || (lower lhsClause).contains " have ") &&
+        ((lower rhsClause).contains " has " || (lower rhsClause).contains " have ") then
+      match parseNovelStaticFallback cond? lhsClause cardName, parseNovelStaticFallback cond? rhsClause cardName with
+      | some a, some b => return some (a ++ b)
+      | _, _ => pure ()
 
   -- `"<self> and <scope> have <kws>"` / `"<scope> have/has <kws>"`
   let splitHas? := (bSl.splitFirstLow? " have " false).orElse (fun _ => bSl.splitFirstLow? " has " false)
@@ -323,6 +373,9 @@ private def parseCdaAndRuleStatic? (cond? : Option Condition) (b1Sl : LowerSlice
     if let some subj := parseStaticRuleSubject? subjStr cardName then
       if let some uCond := parseStaticOrInstrCond? uStr cardName then
         return some #[.ruleModifying cond? (.combat (.cantBlock subj (some uCond)))]
+  if let some subjStr := b1Sl.dropSuffixLow? " can't attack or block" then
+    if let some subj := parseStaticRuleSubject? subjStr cardName then
+      return some #[.ruleModifying cond? (.all #[.combat (.cantAttack subj), .combat (.cantBlock subj none)])]
   if let some subjStr := b1Sl.dropSuffixLow? " can't block" then
     if let some subj := parseStaticRuleSubject? subjStr cardName then
       return some #[.ruleModifying cond? (.combat (.cantBlock subj none))]
@@ -426,6 +479,16 @@ private def parseExtendedReplacementStatic? (qp : QuotedAbilityParsers) (cond? :
         if let some np := parseNounPhrase fromStr then
           if let some (tok, _, _) := parseTokenDesc? qp { cardName } replStr parseObjWithCtx then
             return some #[.replacement none (.replaceTokens .you np.filter.pred tok)]
+  if let some ifRest := normSl.dropPrefixLow? "if you would create one or more " then
+    if let some afterTok := dropPrefixCI? ifRest "tokens, you may create that many " then
+      if let some replStr := dropSuffixCI? afterTok " instead" then
+        if let some (tok, _, _) := parseTokenDesc? qp { cardName } replStr parseObjWithCtx then
+          return some #[.replacement cond? (.replaceTokens .you .anyObject tok true)]
+    if let some (fromStr, afterTok) := splitFirstUnquotedCI? ifRest " tokens, you may create that many " then
+      if let some replStr := dropSuffixCI? afterTok " instead" then
+        if let some np := parseNounPhrase fromStr then
+          if let some (tok, _, _) := parseTokenDesc? qp { cardName } replStr parseObjWithCtx then
+            return some #[.replacement cond? (.replaceTokens .you np.filter.pred tok true)]
   if let some ifRest := normSl.dropPrefixLow? "if you would create " then
     if let some (fromStr, afterCreate) := splitFirstUnquotedCI? ifRest ", create " then
       if let some tokPart := dropSuffixCI? afterCreate " in addition" then
@@ -484,7 +547,15 @@ private def parseContinuousTailStatic? (qp : QuotedAbilityParsers) (cond? : Opti
           let cm := match staticBoundX? with
             | some v => substXContinuousMod v cm0
             | none => cm0
-          return some #[.continuous cond? scope (normStaticCm cm)]
+          let cmNorm := normStaticCm cm
+          match cmNorm with
+          | .all #[m1, .applyRule (.combat (.cantBeBlockedBy .self bp))] =>
+            return some #[
+              .continuous cond? scope m1,
+              .ruleModifying cond? (.combat (.cantBeBlockedBy (.matching scope) bp))
+            ]
+          | _ =>
+            return some #[.continuous cond? scope cmNorm]
 
   -- 4. Novel fallback rules (spell cost modifiers, additional lands, player protection, compound lord buffs)
   if let some sas := parseNovelStaticFallback cond? body1 cardName then
@@ -506,18 +577,22 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
   let pre := (preprocessOracleLine raw).trimAscii.copy
   if pre.isEmpty then return none
   let (lbl?, body0) := extractLeadingLabel pre
-  if let some (.anchor name) := lbl? then
-    let anchorCond : Condition := .exists (.filter .this (.chosenAnchorIs name))
+  let wrapLabelCond (extraCond : Condition) : StaticAbility → StaticAbility :=
     let conjoinC : Option Condition → Option Condition
-      | none => some anchorCond
-      | some c => some (.all #[anchorCond, c])
-    let wrapAnchor : StaticAbility → StaticAbility
+      | none => some extraCond
+      | some c => some (.all #[extraCond, c])
+    fun
       | .continuous c? sc m => .continuous (conjoinC c?) sc m
       | .ruleModifying c? r => .ruleModifying (conjoinC c?) r
       | .costModifier c? t m => .costModifier (conjoinC c?) t m
       | .replacement c? s => .replacement (conjoinC c?) s
       | other => other
-    return (parseStaticAbilityWith qp body0 cardName).map (·.map wrapAnchor)
+  if let some (.anchor name) := lbl? then
+    let anchorCond : Condition := .exists (.filter .this (.chosenAnchorIs name))
+    return (parseStaticAbilityWith qp body0 cardName).map (·.map (wrapLabelCond anchorCond))
+  if lbl? == some .maxSpeed then
+    let speedCond : Condition := .cmp .ge (.playerMetric .speed .you) (.const 4)
+    return (parseStaticAbilityWith qp body0 cardName).map (·.map (wrapLabelCond speedCond))
 
   -- Guard against triggered/activated lines (colon before first quote)
   let b0Low := lower body0
@@ -548,6 +623,18 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
   -- 3. Conditional & extended compositional static forms:
   let norm := cleanClause (replaceCardNameOutsideQuotes body0 cardName "this permanent")
   let normSl := LowerSlice.of norm
+  -- Muckslinger: `"<scope> gets +P/+T as long as it's not attacking or blocking"`
+  if let some preNotCombat := (normSl.dropSuffixLow? " as long as it's not attacking or blocking").orElse
+      (fun _ => normSl.dropSuffixLow? " as long as they're not attacking or blocking") then
+    if let some sas := parseStaticAbilityWith qp preNotCombat cardName then
+      let extraPred : ObjectPred := .not (.any #[.combatRole .attacking, .combatRole .blocking])
+      let addNotCombat : StaticAbility → StaticAbility
+        | .continuous c? sc m =>
+          let flat := match sc.pred with | .all ps => ps | p => #[p]
+          let pred' := ObjectPred.andAll (rankObjectPreds (flat.push extraPred))
+          .continuous c? { sc with pred := pred' } m
+        | other => other
+      return some (sas.map addNotCombat)
   let (cond?, body1) := peelStaticCond norm cardName
   let b1Sl := LowerSlice.of body1
 

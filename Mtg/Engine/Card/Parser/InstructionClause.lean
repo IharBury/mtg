@@ -77,7 +77,7 @@ partial def parseAtomicInstr (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (r
         parseMoveZone? ctx norm sl
     | "create" | "distribute" | "remove" | "double"
     | "assimilate" | "tap" | "untap" | "attach"
-    | "transform" | "turn" | "goad" | "harness" =>
+    | "transform" | "turn" | "goad" | "harness" | "note" =>
       parsePermCounterLead? qp hooks ctx norm sl lead
     | "reselect" | "add" | "draw" | "scry" | "surveil"
     | "discover" | "proliferate" | "amass" | "empower"
@@ -260,6 +260,23 @@ private def parseUnlessClause?
     (parseSub : DiscourseCtx → String → Option (Instruction × Bool × DiscourseCtx))
     (ctx : DiscourseCtx) (sl0 : LowerSlice) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
   if let some (actStr, unlessTail) := sl0.splitFirstLow? " unless " then
+    -- Tresserhorn's Lord: `"<act> unless you <compound cost>"` (including `have target opponent draw ...`)
+    if let some costStr := dropPrefixCI? unlessTail "you " then
+      let costNorm := replaceCardNameOutsideQuotes costStr ctx.cardName "this permanent"
+      if let some cost0 := parseCostSpec costNorm then
+        if let some (act, b1, ctx1) := parseSub ctx actStr then
+          let mut ctx2 := ctx1
+          let mut items' : Array CostItem := #[]
+          for it in cost0.items do
+            match it with
+            | .havePlayerDraw (.target _) cnt =>
+              let pf : PlayerFilter :=
+                if (lower costStr).contains "target opponent" then .opponent else .any
+              let (slotIdx, cNext) := ctx2.pushTargetSlot { domain := .player pf }
+              ctx2 := cNext
+              items' := items'.push (.havePlayerDraw (.target slotIdx) cnt)
+            | other => items' := items'.push other
+          return some (.unlessPays .you { cost0 with items := items' } act, b1, ctx2)
     if let some (payerStr, costStr) := splitFirstUnquotedCI? unlessTail " pays " then
       if let some (act, b1, ctx1) := parseSub ctx actStr then
         if let some (payer, ctx2) := parsePlayerWithCtx ctx1 payerStr then
@@ -358,6 +375,7 @@ private def parseMayClause?
           if let some (inner0, b, ctx2) := tryInner then
             let inner :=
               match inner0 with
+              | .player (.drawCards .you n) => .player (.drawCards who n)
               | .player (.searchLibrary spec) =>
                 if spec.searcher == .you then
                   let zones' :=
@@ -401,7 +419,8 @@ private def parseCompoundClause?
       let bCandidate :=
         let bl := lower b
         if bl.startsWith "lose " || bl.startsWith "gain " then "you " ++ b
-        else if bl.startsWith "loses " || bl.startsWith "gains " || bl.startsWith "discards " || bl.startsWith "draws " then
+        else if bl.startsWith "loses " || bl.startsWith "gains " || bl.startsWith "discards " || bl.startsWith "draws " ||
+            bl.startsWith "gets " || bl.startsWith "get " then
           match ctx1.lastPlayer? with
           | some _ => "that player " ++ b
           | none => b

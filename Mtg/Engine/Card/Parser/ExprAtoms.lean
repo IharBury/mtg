@@ -146,6 +146,10 @@ def parsePlayerExpr? (raw : String) : Option PlayerExpr :=
   | "the active player" | "active player" => some .activePlayer
   | "the defending player" | "defending player" => some .defendingPlayer
   | "the monarch" | "monarch" => some .monarch
+  | "enchanted player" => some .enchantedPlayer
+  | "an opponent of your choice" | "a player of your choice" =>
+    if s.contains "opponent" then some (.chosenBy .you (.exact 1) .opponent)
+    else some (.chosenBy .you (.exact 1) .any)
   | "target player" => some (.target 0)
   | "target opponent" => some (.target 0)
   | "that player" | "they" | "their" => some (.triggerPlayer .actor)
@@ -177,12 +181,43 @@ def parsePlayerExpr? (raw : String) : Option PlayerExpr :=
 
 /-- Parse a `PlayerFilter` from a short Oracle phrase. -/
 def parsePlayerFilter? (raw : String) : Option PlayerFilter :=
-  match lower (cleanClause raw) with
+  let low := lower (cleanClause raw)
+  match low with
   | "you" | "your" => some .you
+  | "enchanted player" => some (.ofExpr .enchantedPlayer)
   | "an opponent" | "opponent" | "opponents" | "each opponent" | "any opponent" => some .opponent
   | "a teammate" | "teammate" | "teammates" | "each teammate" => some .teammate
   | "a player" | "player" | "players" | "each player" | "any player" => some .any
-  | _ => none
+  | _ =>
+    match splitFirstCI? low " who " with
+    | some (head, predStr) =>
+      let rel? : Option PlayerRelation :=
+        match head.trimAscii.copy with
+        | "a player" | "player" | "players" | "any player" => some .anyPlayer
+        | "an opponent" | "opponent" | "opponents" | "any opponent" => some .opponent
+        | "a teammate" | "teammate" | "teammates" => some .teammate
+        | _ => none
+      match rel? with
+      | some rel =>
+        if let some rest := (dropPrefixCI? predStr "doesn't have ").orElse (fun _ => dropPrefixCI? predStr "don't have ") then
+          let ws := (splitWords rest).toList.map lower
+          match CounterKind.matchPhrase ws with
+          | some (_, k, consumed) =>
+            if consumed == ws.length then
+              some { relation := rel, pred := .metric (.counterCount k) .eq (.const 0) }
+            else none
+          | none => none
+        else if let some rest := (dropPrefixCI? predStr "has ").orElse (fun _ => dropPrefixCI? predStr "have ") then
+          let ws := (splitWords rest).toList.map lower
+          match CounterKind.matchPhrase ws with
+          | some (n, k, consumed) =>
+            if consumed == ws.length then
+              some { relation := rel, pred := .metric (.counterCount k) .ge (.const (Int.ofNat n)) }
+            else none
+          | none => none
+        else none
+      | none => none
+    | none => none
 
 /-- Parse a simple object reference phrase into an `ObjectExpr`. -/
 def parseSimpleObjectExpr? (raw : String) : Option ObjectExpr :=
@@ -239,6 +274,8 @@ def nounZoneSuffixes : Array (String × ZoneSetSpec) := #[
   (" on the stack", .stack),
   (" in exile", .exile),
   (" in the command zone", .command),
+  (" in any zone other than the battlefield or the stack",
+    { zones := #[.library, .hand, .graveyard, .exile, .command], owner := .any }),
   (" in your hand or graveyard", { zones := #[.hand, .graveyard], owner := .matching .you }),
   (" from your hand or graveyard", { zones := #[.hand, .graveyard], owner := .matching .you }),
   (" in that player's hand or graveyard", { zones := #[.hand, .graveyard], owner := .ofPlayer (.triggerPlayer .actor) }),
@@ -276,6 +313,7 @@ def nounZoneSuffixes : Array (String × ZoneSetSpec) := #[
 /-- Pre-lowercased controller/owner suffix table for `LowerSlice`-backed peeling. -/
 def nounCtrlSuffixes : Array (String × Array ObjectPred) := #[
   (" you own and control", #[.ownedBy .you, .controlledBy .you]),
+  (" you control but don't own", #[.controlledBy .you, .not (.ownedBy .you)]),
   (" you already control", #[.controlledBy .you]),
   (" you don't control", #[.not (.controlledBy .you)]),
   (" you control", #[.controlledBy .you]),
@@ -290,6 +328,7 @@ def nounCtrlSuffixes : Array (String × Array ObjectPred) := #[
   (" target opponent controls", #[.controlledBy { relation := .opponent, pred := .matchesExpr (.target 0) }]),
   (" that player controls", #[.controlledBy .thatPlayer]),
   (" they control", #[.controlledBy .thatPlayer]),
+  (" they controlled", #[.controlledBy .thatPlayer]),
   (" a teammate controls", #[.controlledBy .teammate]),
   (" a player controls", #[.controlledBy .any]),
   (" you own", #[.ownedBy .you]),
@@ -323,6 +362,7 @@ def nounModifierMap : Std.HashMap String (ObjectPred × Bool) :=
     ("goaded", (.hasDesignation .goaded, false)),
     ("prepared", (.hasDesignation .prepared, false)),
     ("harnessed", (.hasDesignation .harnessed, false)),
+    ("saddled", (.hasDesignation .saddled, false)),
     ("colorless", (.colorCount .eq 0, false)),
     ("monocolored", (.colorCount .eq 1, false)),
     ("multicolored", (.colorCount .ge 2, false)),
@@ -341,7 +381,8 @@ private def predRank (p : ObjectPred) : Nat :=
     | .tapped _ | .combatRole .attacking | .combatRole .blocking
     | .combatRole .blocked | .combatRole .unblocked
     | .isFaceDown _ | .isCommander
-    | .hasDesignation .goaded | .hasDesignation .prepared | .hasDesignation .harnessed => 2
+    | .hasDesignation .goaded | .hasDesignation .prepared | .hasDesignation .harnessed
+    | .hasDesignation .saddled => 2
     | .any #[.combatRole .attacking, .combatRole .blocking] => 2
     | .colorCount .eq 0 | .colorCount .eq 1 | .colorCount .ge 2 => 3
     | .not (.hasType _) => 4
@@ -350,6 +391,7 @@ private def predRank (p : ObjectPred) : Nat :=
     | .any xs =>
       if !xs.isEmpty && xs.all (fun | .hasColor (.literal _) => true | _ => false) then 6
       else if !xs.isEmpty && xs.all (fun | .hasSubtype (.literal _) => true | _ => false) then 8
+      else if !xs.isEmpty && xs.all (fun | .hasKeyword _ => true | _ => false) then 12
       else if xs.size == 2 &&
           (match xs[0]!, xs[1]! with
            | .stat .power _ _, .stat .toughness _ _ => true
@@ -359,7 +401,7 @@ private def predRank (p : ObjectPred) : Nat :=
     | .hasSubtype (.literal _) | .not (.hasSubtype (.literal _)) => 8
     | .hasType _ => 9
     | .isKind _ | .isToken true => 10
-    | .controlledBy _ | .ownedBy _ => 11
+    | .controlledBy _ | .ownedBy _ | .not (.ownedBy _) => 11
     | .hasKeyword _ | .stat _ _ _ | .statParity _ _
     | .counterCount _ _ _ | .hasAttachment _ => 12
     | .not (.hasKeyword _) => 13

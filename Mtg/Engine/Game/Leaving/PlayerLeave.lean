@@ -404,13 +404,14 @@ def playerLeavesGameCoreWith (g : Game) (drain : TrampolineDrain) (p : PlayerId)
               expireEmblems := false
               expireRemaining := false }
         let g1 :=
-          owned.foldl (fun acc o =>
+          (owned.foldl (fun acc o =>
             match acc.findObject? o.id with
             | none => acc
             | some o =>
               acc.objectLeavesTheGame o p (reconcileControl := false)
                 (returnLinkedExile := false) (preState? := some preLeave)
-                (skipUnattachIds := coDepartingIds)) g0
+                (skipUnattachIds := coDepartingIds)) g0).unattachFromPlayer p
+            (skipIds := coDepartingIds) (preState? := some preLeave)
         let g2 := expireControlsPlayers g1
         let g3 :=
           g2.objects.foldl (fun acc o =>

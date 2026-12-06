@@ -253,7 +253,7 @@ private def parseInspectMillSource? (ctx : DiscourseCtx) (sents : Array String) 
   if !(l0.startsWith "mill " || l0.contains " mills ") then return none
   let hasFromAmong (t : String) : Bool :=
     t.contains "from among them" || t.contains "from among the milled cards" ||
-    t.contains "from among those cards"
+    t.contains "from among those cards" || t.contains "revealed this way"
   let hasNextFromAmong :=
     idx + 1 < sents.size && hasFromAmong (pLower sents[idx + 1]!)
   if !(hasNextFromAmong || hasFromAmong l0) then return none
@@ -375,14 +375,17 @@ private def parseInspectActionSent? (rawSent : String) (c : DiscourseCtx) :
       if let some (d, m0, c2) := parseDestZoneWithMods? c dStr then
         let m := if (pLower tail).contains "goaded" then { m0 with goaded := true } else m0
         return some (.distributeEachOpponent (adjustDest dStr d) m, extraRest?, loseMvLife, c2)
-  -- Filtered `"Put all <pred> revealed this way <dest>"` (e.g. `Branching Timeline`)
+  -- Filtered `"Put all <pred> revealed this way / from among them <dest>"` (e.g. `Branching Timeline`, `Greensleeves`)
   if let some rAllRev := pDropPrefixCI? s "put all " then
-    if let some (predPart, destPart) := pSplitFirstCI? rAllRev " revealed this way " then
+    let allSplit? :=
+      (pSplitFirstCI? rAllRev " revealed this way ").orElse fun _ =>
+      pSplitFirstCI? rAllRev " from among them "
+    if let some (predPart, destPart) := allSplit? then
       let pLow := pLower predPart
       if pLow != "cards" && pLow != "card" && !pLow.contains "creature" then
         if let some np := parseNounPhrase predPart then
           if let some (d, m, c2) := parseDestZoneWithMods? c destPart then
-            return some (.moveAll (adjustDest destPart d) m np.filter.pred, extraRest?, loseMvLife, c2)
+            return some (.moveAll (adjustDest destPart d) m (stripCardKindPred np.filter.pred), extraRest?, loseMvLife, c2)
   -- `"Put all of them <dest>"` / `"Put all [creature] cards revealed this way <dest>"` / `"Put that card <dest>"` / `"Put those creature/land cards <dest>"`
   let moveAllRest? : Option String :=
     (pDropPrefixCI? s "put all of them ").orElse fun _ =>
@@ -446,7 +449,7 @@ private def parseInspectActionSent? (rawSent : String) (c : DiscourseCtx) :
       let cnt := if isMay then match cnt0 with | .exact v => .upTo v | other => other else cnt0
       let mut fRaw := fRaw0
       for sfx in #[" card card(s)", " card(s)", " cards", " card"] do
-        if pLower fRaw == "permanent card" then break
+        if pLower fRaw == "permanent card" || pLower fRaw == "permanent cards" then break
         if let some b := pDropSuffixCI? fRaw sfx then
           fRaw := if (sfx == " card card(s)" || sfx == " card(s)") && pLower b == "permanent" then "permanent card" else b
           break

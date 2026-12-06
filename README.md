@@ -262,6 +262,18 @@ The first slice of the engine models the two-player game:
   play-from-opponent's-hand permissions, and ability-activation locks,
   opponent-library search and exile play, and its official Gatherer Oracle
   rulings
+- *Mystery Booster Commander Edition* (MBC): every official Gatherer MBC card
+  is parsed from official Gatherer Oracle text and modeled, including
+  Rulebreaker Commander deck-construction validation
+  (`validateCommanderDeck`), Demonstrate (CR 702.144), Assist (CR 702.132),
+  Saddle (CR 702.171), Start your engines! and max speed (CR 702.179), Living
+  Weapon (CR 702.92), legendary sorcery cast restrictions (CR 205.4e),
+  player-attached Auras, named-card tokens (such as *Akroma, Angel of Wrath*,
+  *Baneslayer Angel*, *Black Lotus*, *Feroz's Ban*, *Giant Badger*,
+  *Lord of the Pit*, *Scryb Sprites*, and *Selenia's Curse*), Powerstone
+  tokens, secret number bidding, any-player activated abilities, play-from-exile
+  alternative costs, charge-counter noted mana types, and its official Gatherer
+  Oracle rulings
 - cleanup without priority except the CR 514.3a state-based-action window
 - a console demo with a heuristic opponent or multiplayer interactive play,
   including choosing the starting player (CR 103.1), `autopay` to activate

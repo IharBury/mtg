@@ -71,6 +71,7 @@ private def trailingDurationSuffixes : Array (String × DurationExpr) := #[
   (" until this artifact leaves the battlefield", .whileInZone .this .battlefield),
   (" until this enchantment leaves the battlefield", .whileInZone .this .battlefield),
   (" until this leaves the battlefield", .whileInZone .this .battlefield),
+  (" this combat", .untilEndOfCombat),
   (" this turn", .untilEndOfTurn)
 ]
 
@@ -104,6 +105,12 @@ def peelTrailingDuration (raw : String) (ctx? : Option DiscourseCtx := none) : S
         let ctx := ctx?.getD {}
         let obj := (parseObjWithCtx ctx objStr).map Prod.fst |>.getD (.target (ctx.lastTargetSlot?.getD 0))
         return (before, some (.whileHasCounter obj k))
+  -- `" until the end of <player>'s next turn"`
+  if let some (before, after) := (sl.splitLastLow? " until the end of ").orElse (fun _ => sl.splitLastLow? " until end of ") then
+    if let some whoRaw := dropSuffixCI? after " next turn" then
+      let ctx := ctx?.getD {}
+      if let some (p, _) := parsePossessivePlayerWithCtx ctx whoRaw then
+        return (before, some (.untilEndOfNextTurnOf p))
   -- `" until <player>'s next turn"` (`Construct a Cosmic Cube`, `Teferi's Reproach`)
   if let some (before, after) := sl.splitLastLow? " until " then
     if let some whoRaw := dropSuffixCI? after " next turn" then
@@ -199,7 +206,9 @@ partial def parseValueWithCtx (ctx : DiscourseCtx) (raw : String) : Option Value
     let obj := statObjFor (l != "its toughness")
     return some (.objectStat .toughness obj)
   if l == "its mana value" || l == "that creature's mana value" || l == "that permanent's mana value" ||
-      l == "that spell's mana value" || l == "that card's mana value" || l == "that object's mana value" then
+      l == "that spell's mana value" || l == "that card's mana value" || l == "that object's mana value" ||
+      l == "that artifact's mana value" || l == "that enchantment's mana value" ||
+      l == "that land's mana value" || l == "that planeswalker's mana value" then
     let obj := statObjFor (l != "its mana value")
     return some (.objectStat .manaValue obj)
   if l == "the amount of mana spent to cast that spell" ||

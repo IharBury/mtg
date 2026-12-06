@@ -214,7 +214,10 @@ def tryParseOptionalPair? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
       else if let some (_, afterIfDo) := (nxtSl.splitFirstLow? " does, ").orElse (fun _ => nxtSl.splitFirstLow? " do, ") then
         if nxtSl.startsWithLow "if " then
           if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
-            if let some (actInstr, b1, ctx2) := parseSingleClause qp { ctx1 with lastPlayer? := some who } mayAct then
+            if let some (actInstr0, b1, ctx2) := parseSingleClause qp { ctx1 with lastPlayer? := some who } mayAct then
+              let actInstr := match actInstr0 with
+                | .player (.drawCards .you n) => .player (.drawCards who n)
+                | other => other
               let (v1?, ctxMid) := if b1 then let (v, c) := ctx2.allocVar; (some v, c) else (none, ctx2)
               if let some (onYes, _, ctx3) := parseSingleClause qp ctxMid afterIfDo then
                 let mut onNo : Instruction := .noop
@@ -225,6 +228,8 @@ def tryParseOptionalPair? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
                   let s2Sl := LowerSlice.of s2
                   let eStr? : Option String :=
                     (s2Sl.dropPrefixLow? "otherwise, ").orElse fun _ =>
+                    (s2Sl.dropPrefixLow? "if they don't, ").orElse fun _ =>
+                    (s2Sl.dropPrefixLow? "if that player doesn't, ").orElse fun _ =>
                     if s2Sl.startsWithLow "if they didn't " || s2Sl.startsWithLow "if that player didn't " then
                       (s2Sl.splitFirstLow? ", ").map Prod.snd
                     else none

@@ -88,9 +88,9 @@ deriving instance Repr for SpellCastKind, AbilityCastKind
 
 deriving instance Repr for
   ActivationTiming, ActivationMechanicTag, ActivationCostReduction, CdaSpec,
-  StaticSubject, StaticPlayerRule, StaticPlayRule, StaticCombatRule,
+  StaticSubject, StaticPlayerRule, RulebreakerSpec, StaticPlayRule, StaticCombatRule,
   StaticTriggerRule, StaticGameRule, CostTargetSpec, CostModification,
-  RuleModification, AsEntersChoiceKind, PredefinedToken, DestOwnerSpec,
+  RuleModification, AsEntersChoiceKind, PredefinedToken, NamedCardToken, DestOwnerSpec,
   DestZoneSpec, GrantPlayPermSpec, DelayedReturnSpec, ExprCountRange,
   MoveChoiceSpec, MoveMods, DelayedTokenAction, EnterMods, RecipientExpr,
   DamageFlags, DamageOp, LifeOp, CounterModifyMode, PermanentOp,

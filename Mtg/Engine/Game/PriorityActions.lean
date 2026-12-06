@@ -17,58 +17,35 @@ need an artifact or creature sacrificed, or a card discarded, wait for
 that action. -/
 def finishProposedSpell (g : Game) : Except String Game := do
   let some prop := g.proposedSpell | throw "No spell or ability is waiting to be paid for"
+  -- CR 702.132a: After both players finish activating mana abilities and before
+  -- the caster begins paying the total cost, the chosen assisting player may pay
+  -- any amount of the generic mana in the spell's total cost.
+  if prop.kind == .spell then
+    if !prop.assistPaymentDone then
+      if let some helper := prop.assistedBy? then
+        if g.stillInGame helper then
+          if let some spell := g.findObject? prop.spellId then
+            let cap := g.assistMaxGeneric prop spell
+            if cap > 0 then
+              return (g.change (.pending (.resolutionChoice helper
+                (.chooseOption (.assistPay cap))))).logMsg
+                s!"{(g.player helper).name} may pay up to {cap} generic mana to assist (CR 702.132a)"
+    return (← g.payAndFinishProposedSpell prop)
   let spend := g.proposedManaSpend prop
   if !(g.player prop.caster).manaPool.canPay prop.cost spend ||
       !g.sourceStillPayable prop ||
       !g.canPayLife prop.caster prop.payLife then
     return (← g.reverseProposedSpell? (resumeContinuation := true))
-  let gSneak := if prop.kind == .spell then g.probeAfterUnpaidSneak prop else g
   if prop.needsSacrificeOther then
     let excludeId := prop.sourceId.getD prop.spellId
-    if (gSneak.sacrificeCreatureOrArtifactChoices prop.caster excludeId).isEmpty then
+    if (g.sacrificeCreatureOrArtifactChoices prop.caster excludeId).isEmpty then
       return (← g.reverseProposedSpell? (resumeContinuation := true))
-  if prop.needsDiscardCard && (gSneak.discardableHandIds prop.caster).isEmpty then
+  if prop.needsDiscardCard && (g.discardableHandIds prop.caster).isEmpty then
     return (← g.reverseProposedSpell? (resumeContinuation := true))
-  if prop.teamworkPaid && !prop.teamworkCreatures.isEmpty then
-    let need? :=
-      prop.teamworkNeed.orElse fun () =>
-        ((g.findObject? prop.spellId).bind fun sp =>
-          ({ g.baseCard sp with keywords := g.proposedSpellKeywords prop sp }).teamwork)
-        |>.orElse fun () => (g.baseCard prop.original).teamwork
-    let (teamworkOk, totalPower) := prop.teamworkCreatures.foldl (init := (true, (0 : Int)))
-      fun (ok, acc) id =>
-        match g.findObject? id with
-        | some o =>
-          if o.isOnBattlefield && g.isCreature o && g.controlledBy o prop.caster && !o.status.tapped then
-            (ok, acc + g.power o)
-          else (false, acc)
-        | none => (false, acc)
-    let powerOk := need?.all fun need => totalPower ≥ (need : Int)
-    if !teamworkOk || !powerOk then
-      return (← g.reverseProposedSpell? (resumeContinuation := true))
-  if let some quality := prop.needsBehold then
-    let hasPerm := (g.permanentsOf prop.caster).any (fun o => g.hasSubtype o quality)
-    let hasHand :=
-      (g.player prop.caster).hand.any (fun id =>
-        (g.findObject? id).any (fun card => isDiscardableCard card && g.hasSubtype card quality))
-    if !(hasPerm || hasHand) then
-      return (← g.reverseProposedSpell? (resumeContinuation := true))
-  let countCantBeCountered (g : Game) :=
-    ((g.player prop.caster).manaPool.units.filter (·.hasRider .cantBeCountered)).size
   let g ← g.withProposalActionM .costAction fun g0 => do
     let paid ← g0.payCost prop.caster prop.cost spend (forObject := some prop.spellId)
-    let paid ←
-      if prop.kind == .activatedAbility then pure paid
-      else paid.payLifeCost prop.caster prop.payLife (forObject := some prop.spellId)
-    let spentCantBeCountered := countCantBeCountered paid < countCantBeCountered g0
-    pure <|
-      match prop.kind, paid.findObject? prop.spellId with
-      | .spell, some o =>
-        if spentCantBeCountered then
-          paid.createEffect (.uncounterableThisCast o.id)
-            |>.logMsg s!"{paid.name o} can't be countered (Delighted Halfling)"
-        else paid
-      | _, _ => paid
+    if prop.kind == .activatedAbility then pure paid
+    else paid.payLifeCost prop.caster prop.payLife (forObject := some prop.spellId)
   if prop.kind == .turnFaceUp && !prop.needsSacrificeOther && !prop.needsDiscardCard then
     return g.completeTurnFaceUp prop.caster prop.spellId
   if prop.kind == .activatedAbility then
@@ -83,6 +60,12 @@ def pay (g : Game) (p : PlayerId) : Except String Game := do
     if caster != p then
       throw s!"Only {(g.player caster).name} may pay (CR 601.2h)"
     g.finishProposedSpell
+  | .resolutionChoice q (.chooseOption .assistManaWindow) =>
+    if q != p then
+      throw s!"Only {(g.player q).name} may finish activating mana abilities for assist (CR 702.132a)"
+    let g := (g.change (.pending .none)).logMsg
+      s!"{(g.player p).name} finishes activating mana abilities (CR 702.132a)"
+    return g.advanceProposalWindow .afterPhyrexian
   | .chooseMode _ =>
     throw "Choose a mode first (CR 601.2b)"
   | .chooseX _ =>

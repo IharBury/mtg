@@ -49,7 +49,12 @@ private def applyActionFor (g : Game) (p : PlayerId) : Action → Except String 
         | some id => g.chooseReplacement p id
         | none => throw "No such choice"
     | _ => g.announceMode p idx
-  | .chooseX n => g.announceX p n
+  | .chooseX n =>
+    match g.pending with
+    | .resolutionChoice _ (.chooseOption (.assistPay _))
+    | .resolutionChoice _ (.chooseOption (.secretBid ..)) =>
+      g.answerResolutionChoice p (.mode n)
+    | _ => g.announceX p n
   | .target t => g.announceTarget p t
   | .targets ts =>
     match g.pending with
@@ -107,7 +112,8 @@ private def applyActionFor (g : Game) (p : PlayerId) : Action → Except String 
       match choices.find? (fun c =>
           match c.kind with
           | .entersTappedDeclinePayLife | .entersTappedDeclineBehold
-          | .entersTappedDeclineRevealHand | .declineEntersAsCopy => true
+          | .entersTappedDeclineRevealHand | .declineEntersAsCopy
+          | .declineReplaceTokens => true
           | _ => false) with
       | some id => g.chooseReplacement p id
       | none => g.decline p
@@ -121,6 +127,7 @@ private def applyActionFor (g : Game) (p : PlayerId) : Action → Except String 
           | .entersUntappedPayLife _ | .entersUntappedBehold _ _
           | .entersUntappedRevealHand _ | .entersAsCopyCreatureUntilEot _ => true
           | .entersAsCopy => c.grantor.isSome
+          | .artifactTokensBecome => choices.any (·.kind == .declineReplaceTokens)
           | _ => false) with
       | some id => g.chooseReplacement p id
       | none => throw "Nothing to accept now"

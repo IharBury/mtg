@@ -97,6 +97,10 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
   | .phyrexian _ =>
     if q == p then (clearPendingAndLocal g clearProp, .none)
     else (g, pending)
+  | .demonstrateCopy spellId =>
+    if q == p then (clearPendingAndLocal g clearProp, .none)
+    else if !(g.findObject? spellId).any (·.zone == .stack) then (clearPendingLocal g, .none)
+    else (g, pending)
   | .maySearch searchSpec declineSpec? sKind sZones =>
     if q == p then
       declineAndClearLocal g p q clearProp (some p)
@@ -533,6 +537,91 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
       else (g, pending)
   | .subtype .. | .parity .. | .color .. =>
     if q == p then declineAndClearLocal g p q clearProp (some p) else (g, pending)
+  | .assistPlayer candidates =>
+    if q == p then (clearPendingAndLocal g clearProp, .none)
+    else
+      let cands' := candidates.filter g.stillInGame
+      if cands'.isEmpty then (clearPendingLocal g, .none)
+      else if cands' != candidates then (g, .resolutionChoice q (.chooseOption (.assistPlayer cands')))
+      else (g, pending)
+  | .assistManaWindow =>
+    if q == p then
+      let g := clearPendingAndLocal g #[
+        .proposal (.assistAnnounced true),
+        .proposal (.assistedBy none),
+        .proposal (.assistPaymentDone true)]
+      if let some prop := g.proposedSpell then
+        if g.stillInGame prop.caster then
+          (g, .activateManaAbilities prop.caster)
+        else (g, .none)
+      else (g, .none)
+    else (g, pending)
+  | .assistPay _ =>
+    if q == p then
+      -- CR 702.132a: the caster's CR 601.2g mana-ability window already closed
+      -- before `assistPay` opened; the departing helper pays nothing, so
+      -- continue straight into CR 601.2h caster payment without reopening 601.2g.
+      let g := clearPendingAndLocal g #[
+        .proposal (.assistAnnounced true),
+        .proposal (.assistedBy none),
+        .proposal (.assistPaymentDone true)]
+      if let some prop := g.proposedSpell then
+        if g.stillInGame prop.caster then
+          let g := g.withFreshScope fun g =>
+            g.chainWork (.finishPostStep (.resumeAssistPayAfterLeave prop.caster))
+          (g, .none)
+        else (g, .none)
+      else (g, .none)
+    else (g, pending)
+  | .secretBid remaining bids controller =>
+    let rem' := remaining.filter g.stillInGame
+    let bids' := bids.filter (fun (bp, _) => g.stillInGame bp)
+    if p == controller then
+      declineAndClearLocal g p q (if q == p then clearProp else #[]) (some p)
+    else if q == p then
+      if let some nextBidder := rem'[0]? then
+        (g, .resolutionChoice nextBidder (.chooseOption (.secretBid (rem'.extract 1 rem'.size) bids' controller)))
+      else if bids'.isEmpty then
+        declineAndClearLocal g p q clearProp (some p)
+      else
+        let maxBid := bids'.foldl (fun m (_, b) => max m b) 0
+        let winners := (bids'.filter (fun (_, b) => b == maxBid)).map Prod.fst
+        if winners.size == 1 then
+          let gClear := clearPendingAndLocal g clearProp
+          match gClear.deliverStepOutcomeToInterp? { players := winners, chosenNumber := Int.ofNat maxBid, succeeded := true } with
+          | some g' => (g', .none)
+          | none => (gClear, .none)
+        else
+          (clearPendingAndLocal g clearProp, .resolutionChoice controller (.chooseOption (.secretBidWinner winners maxBid)))
+    else if rem' != remaining || bids' != bids then
+      (g, .resolutionChoice q (.chooseOption (.secretBid rem' bids' controller)))
+    else (g, pending)
+  | .secretBidWinner tied winningBid =>
+    let tied' := tied.filter g.stillInGame
+    if q == p then declineAndClearLocal g p q clearProp (some p)
+    else if tied'.isEmpty then declineAndClearLocal g p q #[] none
+    else if tied'.size == 1 then
+      let gClear := clearPendingLocal g
+      match gClear.deliverStepOutcomeToInterp? { players := tied', chosenNumber := Int.ofNat winningBid, succeeded := true } with
+      | some g' => (g', .none)
+      | none => (gClear, .none)
+    else if tied' != tied then
+      (g, .resolutionChoice q (.chooseOption (.secretBidWinner tied' winningBid)))
+    else (g, pending)
+  | .demonstrateOpponent spellId opponents =>
+    let opps' := opponents.filter g.stillInGame
+    if q == p then (clearPendingAndLocal g clearProp, .none)
+    else if opps'.isEmpty || !(g.findObject? spellId).any (·.zone == .stack) then (clearPendingLocal g, .none)
+    else if opps' != opponents then
+      (g, .resolutionChoice q (.chooseOption (.demonstrateOpponent spellId opps')))
+    else (g, pending)
+  | .attachAuraToPlayer auraId opponents remainingAuras =>
+    let opps' := opponents.filter g.stillInGame
+    if q == p then (clearPendingAndLocal g clearProp, .none)
+    else if opps'.isEmpty then (clearPendingLocal g, .none)
+    else if opps' != opponents then
+      (g, .resolutionChoice q (.chooseOption (.attachAuraToPlayer auraId opps' remainingAuras)))
+    else (g, pending)
 
 @[noinline] private def redirectCastDuringResolutionAfterLeave (g : Game) (p q : PlayerId)
     (pending : Pending) (clearProp : Array EngineChange) (spec : ResolutionCastSpec) :

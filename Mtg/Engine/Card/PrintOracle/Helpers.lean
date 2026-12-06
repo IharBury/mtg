@@ -72,6 +72,7 @@ def printPermDesignationTag : PermanentDesignationTag → String
   | .harnessed => "harnessed"
   | .goaded => "goaded"
   | .ringBearer => "as your Ring-bearer"
+  | .saddled => "saddled"
 
 def printAsEntersChoicePhrase : AsEntersChoiceKind → String
   | .color => "a color"
@@ -175,6 +176,7 @@ def printPlayerRef (ctx : PrintCtx) (targets : TargetSpec) (p : PlayerExpr)
   | .activePlayer => "the active player"
   | .defendingPlayer => "defending player"
   | .monarch => "the monarch"
+  | .enchantedPlayer => "enchanted player"
   | .target i => if anaphor0.contains i then "that player" else printSlotRef targets i "target player"
   | .controllerOf (.target 0) => "its controller"
   | .controllerOf .triggerSubject => "its controller"
@@ -187,6 +189,7 @@ def printPlayerRef (ctx : PrintCtx) (targets : TargetSpec) (p : PlayerExpr)
   | .triggerPlayer .giftOpponent => "the opponent who was promised a gift"
   | .triggerPlayer .controllerOfSubject => "its controller"
   | .triggerPlayer .ownerOfSubject => "its owner"
+  | .triggerPlayer .assistingPlayer => "that player"
   | .triggerPlayer _ => "that player"
   | .stepPlayers v => if v.idx == 0 then "that player" else s!"the player from step {v.idx}"
   | .matching .opponent .any => "each opponent"
@@ -624,16 +627,21 @@ def printMoveZone (ctx : PrintCtx) (targets : TargetSpec)
     | _, _ => s!"move {subj} {printDestZone ctx targets dest}{sfx}"
   applyCap ctx base
 
-def printEnterMods (ctx : PrintCtx) (targets : TargetSpec) (mods : EnterMods) : String := Id.run do
+def printEnterMods (ctx : PrintCtx) (targets : TargetSpec) (mods : EnterMods)
+    (anaphor0 : Array Nat := #[]) : String := Id.run do
   let mut parts : List String := []
   match mods.attacking, mods.attackingPlayer? with
   | _, some pe =>
-    parts := parts ++ [s!"attacking {printPlayerRef ctx targets pe} or a planeswalker they control"]
+    parts := parts ++ [s!"attacking {printPlayerRef ctx targets pe anaphor0} or a planeswalker they control"]
   | true, none => parts := parts ++ ["attacking"]
   | false, none => pure ()
   if mods.goaded then parts := parts ++ ["goaded"]
   if let some host := mods.attachTo? then
-    parts := parts ++ [s!"attached to {printObjRef ctx targets host}"]
+    parts := parts ++ [s!"attached to {printObjRef ctx targets host anaphor0}"]
+  if let some p := mods.attachToPlayer? then
+    parts := parts ++ [s!"attached to {printPlayerRef ctx targets p anaphor0}"]
+  if mods.goadIndefinitely then
+    parts := parts ++ [". The token is goaded for the rest of the game"]
   for (k, v) in mods.counters do
     let cnt := match printCountInt v with | some n => k.countersPhrase n | none => s!"{printVal ctx v} {k.oracleName} counters"
     parts := parts ++ [s!"with {cnt} on it"]

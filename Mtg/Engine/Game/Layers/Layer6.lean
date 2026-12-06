@@ -178,12 +178,23 @@ private structure Layer6BoardScan where
       staticsWithTs := base.staticsWithTs ++ e.addStatics
       activated := if trackKw then base.activated ++ e.addActivated else base.activated }
   else
+    let nextTrigEnvs : Array (Array (VarId × StepOutcome)) :=
+      if base.triggerEnvs.isEmpty && e.addTriggerEnvs.isEmpty then #[]
+      else
+        let padBase :=
+          if base.triggerEnvs.size == base.triggers.size then base.triggerEnvs
+          else Array.replicate base.triggers.size #[]
+        let padAdd :=
+          if e.addTriggerEnvs.size == e.addTriggers.size then e.addTriggerEnvs
+          else Array.replicate e.addTriggers.size #[]
+        padBase ++ padAdd
     { retainsBase := base.retainsBase
       retainsLandMana := base.retainsLandMana
       activeGrantedIdx := nextGranted
       kw := KeywordAbility.merge base.kw e.addKw
       staticsWithTs := base.staticsWithTs ++ e.addStatics
       triggers := base.triggers ++ e.addTriggers
+      triggerEnvs := nextTrigEnvs
       activated := base.activated ++ e.addActivated
       ironFistCount := base.ironFistCount + e.addIronFist
       manaGrants := pushUniqMana base.manaGrants e.addMana
@@ -268,8 +279,13 @@ private structure Layer6BoardScan where
       if !st.retainsLandMana then #[]
       else if baseOwnAct.isEmpty then intrinsicLandMana
       else intrinsicLandMana.filter fun ab => !baseOwnAct.contains ab
+    let prefixTrigs := baseTrigs ++ impTrig ++ kwTrigs
+    let finalTrigEnvs : Array (Array (VarId × StepOutcome)) :=
+      if st.triggerEnvs.isEmpty then #[]
+      else Array.replicate prefixTrigs.size #[] ++ st.triggerEnvs
     { st with
-      triggers := baseTrigs ++ impTrig ++ kwTrigs ++ st.triggers
+      triggers := prefixTrigs ++ st.triggers
+      triggerEnvs := finalTrigEnvs
       activated := baseOwnAct ++ kwAct ++ baseLandMana ++ st.activated
       wards := KeywordAbility.wardCosts st.kw
       prowessCount := KeywordAbility.prowessCount st.kw }
@@ -658,6 +674,9 @@ def evalLayer6Aux (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode) :
                       if needStaticsTs || grantedStatics.isEmpty then #[]
                       else grantedStatics.map (·, (0, 0))
                     addTriggers := grantedTrigs
+                    addTriggerEnvs :=
+                      if add.boundStepEnv.isEmpty then #[]
+                      else Array.replicate grantedTrigs.size add.boundStepEnv
                     addActivated := addAct
                     addIronFist := add.ironFistTapGrants
                     addMana := addManaFromAct

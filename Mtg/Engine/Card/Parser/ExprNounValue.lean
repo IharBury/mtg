@@ -50,6 +50,13 @@ private def exactValueMap : Std.HashMap String ValueExpr :=
     ("the number of colors of mana spent to cast this spell", .manaSpent .this true),
     ("the number of colors of mana spent to cast this permanent", .manaSpent .this true),
     ("the number of colors of mana spent to cast it", .manaSpent .this true),
+    ("the amount of mana spent to cast this spell", .manaSpent .this false),
+    ("the amount of mana spent to cast this permanent", .manaSpent .this false),
+    ("the amount of mana spent to cast it", .manaSpent .this false),
+    ("the amount of mana spent to cast that spell", .manaSpent .triggerSubject false),
+    ("your speed", .playerMetric .speed .you),
+    ("your starting deck size", .playerMetric .startingDeckSize .you),
+    ("the number of cards in your starting deck", .playerMetric .startingDeckSize .you),
     ("the number of times this permanent was kicked", .castCount .kicked .this),
     ("the number of times this spell was kicked", .castCount .kicked .this),
     ("the number of times it was kicked", .castCount .kicked .this),
@@ -386,8 +393,20 @@ private partial def parseThatClause? (raw : String) : Option ObjectPred :=
   else if low == "was put there from anywhere this turn" ||
       low == "were put there from anywhere this turn" then
     some (.history .putIntoGraveyardFromAnywhereThisTurn)
+  else if low == "was put there from their library this turn" ||
+      low == "were put there from their library this turn" ||
+      low == "was put there from a library this turn" ||
+      low == "was put into a graveyard from their library this turn" then
+    some (.history .putIntoGraveyardFromLibraryThisTurn)
+  else if low == "wasn't cast from your hand" || low == "weren't cast from your hand" then
+    some (.not (.castFrom .hand))
+  else if let some zStr := (sl.dropPrefixLow? "wasn't cast from ").orElse (fun _ => sl.dropPrefixLow? "weren't cast from ") then
+    (parseZoneKind? zStr).map fun z => .not (.castFrom z)
   else if let some zStr := (sl.dropPrefixLow? "was cast from ").orElse (fun _ => sl.dropPrefixLow? "were cast from ") then
     (parseZoneKind? zStr).map ObjectPred.castFrom
+  else if low == "isn't attacking or blocking" || low == "aren't attacking or blocking" ||
+      low == "is not attacking or blocking" || low == "are not attacking or blocking" then
+    some (.not (.any #[.combatRole .attacking, .combatRole .blocking]))
   else if low == "entered this turn" || low == "entered the battlefield this turn" then
     some (.history .enteredThisTurn)
   else if low == "attacked this turn" then
@@ -441,7 +460,9 @@ private partial def parseThatClause? (raw : String) : Option ObjectPred :=
     | some p => some (.targets (.player p))
     | none => (parseObjectExpr? tgtStr).map fun o => .targets (.object o)
   else if let some hostStr := (sl.dropPrefixLow? "is attached to ").orElse (fun _ => sl.dropPrefixLow? "are attached to ") then
-    (parseObjectExpr? hostStr).map ObjectPred.attachedTo
+    match parsePlayerFilter? hostStr with
+    | some pf => some (.attachedToPlayer pf)
+    | none => (parseObjectExpr? hostStr).map ObjectPred.attachedTo
   else if let some innerStr := (sl.dropPrefixLow? "isn't ").orElse (fun _ => (sl.dropPrefixLow? "is not ").orElse (fun _ => sl.dropPrefixLow? "isnt ")) then
     (parseNounPhrase innerStr).map fun np => .not np.filter.pred
   else none
@@ -557,7 +578,9 @@ private partial def peelNounTrailingClauses (s0 : String) :
     if !progress then
       if let some (lhs, rhs) := sl.splitLastLow? " attached to " false then
         if !(lower rhs == "it" && (lower lhs).contains " with ") then
-          if let some host := parseObjectExpr? rhs then
+          if let some pf := parsePlayerFilter? rhs then
+            extraPreds := #[.attachedToPlayer pf] ++ extraPreds; s := lhs; progress := true
+          else if let some host := parseObjectExpr? rhs then
             extraPreds := #[.attachedTo host] ++ extraPreds; s := lhs; progress := true
     if !progress then
       if let some (lhs, rhs) := sl.splitLastLow? " named " false then
@@ -598,6 +621,8 @@ private partial def peelNounTrailingClauses (s0 : String) :
         let mut ok := !items.isEmpty
         for item in items do
           match parseWithClauseAtom? item with
+          | some (.counterCount k? .ge (.const 1)) =>
+            parsed := parsed.push (.counterCount k? .eq (.const 0))
           | some p => parsed := parsed.push (.not p)
           | none => ok := false
         if ok then
@@ -617,6 +642,17 @@ private partial def peelNounTrailingClauses (s0 : String) :
             | none => ok := false
           if ok then
             extraPreds := parsed ++ extraPreds; s := lhs; progress := true
+          else
+            let orItems := rhs.splitOn " or " |>.map cleanClause |>.filter (!·.isEmpty)
+            if orItems.length >= 2 then
+              let mut orParsed : Array ObjectPred := #[]
+              let mut orOk := true
+              for item in orItems do
+                match parseWithClauseAtom? item with
+                | some p => orParsed := orParsed.push p
+                | none => orOk := false
+              if orOk then
+                extraPreds := #[.any orParsed] ++ extraPreds; s := lhs; progress := true
     if !progress && !explicitZone then
       for (sfx, zSpec) in nounZoneSuffixes do
         if let some pre := sl.dropSuffixLow? sfx then
@@ -667,8 +703,10 @@ partial def parseNounPhrase (raw : String) : Option ParsedNounPhrase := Id.run d
           filter := { zones := np1.filter.zones, pred := .all #[.any #[p1, p2], .isKind .card] }
         }
     | _, _ => pure ()
-  if let some (lhs, rhs) := (sl0.splitFirstLow? "basic land or " false).map (fun (pre, r) => (pre ++ "basic land", r)) |>.orElse
-      (fun _ => (sl0.splitFirstLow? "plains or nonland " false).map (fun (pre, r) => (pre ++ "Plains", "nonland " ++ r))) then
+  if let some (lhs, rhs) :=
+      (sl0.splitFirstLow? "basic land or " false).map (fun (pre, r) => (pre ++ "basic land", r))
+      |>.orElse (fun _ => (sl0.splitFirstLow? "plains or nonland " false).map (fun (pre, r) => (pre ++ "Plains", "nonland " ++ r)))
+      |>.orElse (fun _ => (sl0.splitFirstLow? " or basic " false).map (fun (pre, r) => (pre, "basic " ++ r))) then
     match parseNounPhrase lhs, parseNounPhrase rhs with
     | some np1, some np2 =>
       let p1 := stripPlainCard np1.filter.pred

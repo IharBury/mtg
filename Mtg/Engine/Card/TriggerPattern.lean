@@ -169,6 +169,7 @@ inductive PlayerActionTrigger where
   | manaAdded
   | losesGame
   | faceDilemma
+  | randomAction
 deriving DecidableEq, Inhabited, BEq
 
 /-- Activated-ability category watched by `TriggerPattern.activateAbility`. -/
@@ -202,6 +203,7 @@ inductive TriggerPattern where
   /-- An object moves between zones (CR 603.6a, 603.6c, 603.10a, 700.4). -/
   | zoneChange (subject : ObjectPred) (fromZone toZone : ZoneEndpointSpec)
       (verb? : Option ZoneVerb := none) (actor? : Option PlayerFilter := none)
+      (causedBySpellOrAbilityOf? : Option PlayerFilter := none)
   /-- A player creates one or more matching tokens (CR 111 / 701.7). -/
   | createTokens (who : PlayerFilter) (tokenPred : ObjectPred := .anyObject)
   /-- A player sacrifices a matching permanent (CR 603.10a / 701.21). -/
@@ -240,27 +242,30 @@ inductive TriggerPattern where
   /-- Damage is dealt from `source` to `recipient` (CR 120 / 510.2). -/
   | damageDealt (source : ObjectPred := .anyObject) (recipient : RecipientFilter := .any)
       (combatOnly : Bool := false) (noncombatOnly : Bool := false)
-      (duringYourTurn : Bool := false)
+      (duringYourTurn : Bool := false) (exactAmount? : Option Nat := none)
   /-- A player gains life (CR 119). -/
   | gainLife (who : PlayerFilter)
   /-- A player loses life (CR 119). -/
-  | loseLife (who : PlayerFilter)
+  | loseLife (who : PlayerFilter) (exactAmount? : Option Nat := none)
+      (fromSpellOrAbilityOf? : Option PlayerFilter := none)
   /-- A player casts a matching spell (CR 601.2i). -/
   | castSpell (caster : PlayerFilter) (spell : ObjectPred := .anyObject)
       (fromZone? : Option ZoneKind := none) (manaSpent? : Option ManaSpentPred := none)
       (mustBePrepared : Bool := false) (nthOfFilter? : Option Nat := none)
       (targets? : Option RecipientFilter := none)
       (manaSymbolColor? : Option Color := none)
+      (duringTurnOf? : Option PlayerFilter := none)
+      (hasXInManaCost : Bool := false)
   /-- A player activates an ability of a matching source (CR 602 / 605.1b). -/
   | activateAbility (activator : PlayerFilter) (source : ObjectPred := .anyObject)
-      (kind : ActivatedTriggerKind := .any)
+      (kind : ActivatedTriggerKind := .any) (hasXInManaCost : Bool := false)
   /-- A permanent or player becomes the target of a spell or ability (CR 603.2). -/
   | becomesTarget (subject : TargetSubjectFilter) (byController : PlayerFilter)
       (sourceKind : TargetingSourceKind := .spellOrAbility)
   /-- A spell is countered (CR 603.10e). -/
   | spellCountered (spell : ObjectPred := .anyObject)
   /-- A player performs a keyword/resource action (scry, surveil, proliferate, Ring,
-  mana added, or loses the game per CR 603.10f). -/
+  mana added, loses the game per CR 603.10f, faces a dilemma, or random action). -/
   | playerAction (who : PlayerFilter) (action : PlayerActionTrigger)
   /-- Beginning of a step on a matching player's turn (CR 500 / 603.1). -/
   | stepBegins (step : Step) (whoseTurn : TurnOwnerSpec)
@@ -295,7 +300,7 @@ drawing/discarding cards, and casting spells are **not** look-back triggers and
 evaluate `post`. For `.or a b`, callers should flatten disjuncts via `flattenOr`
 so each disjunct evaluates on `pre` or `post` independently. -/
 def usesLookBack : TriggerPattern → Bool
-  | .zoneChange _ fromZ toZ verb? _ =>
+  | .zoneChange _ fromZ toZ verb? _ _ =>
     verb? == some .sacrifice ||
       (fromZ.isBattlefieldOnly && !toZ.isBattlefieldOnly) ||
       (fromZ.isGraveyardOnly && !toZ.isGraveyardOnly) ||
@@ -314,8 +319,8 @@ def usesLookBack : TriggerPattern → Bool
 from the activation or resolution of an activated mana ability or from mana
 being added to a player's mana pool. -/
 def triggersOnActivatedManaAbilityOrManaAdded : TriggerPattern → Bool
-  | .activateAbility _ _ .manaAbility => true
-  | .activateAbility _ _ (.tappedForMana _) => true
+  | .activateAbility _ _ .manaAbility false => true
+  | .activateAbility _ _ (.tappedForMana _) false => true
   | .playerAction _ .manaAdded => true
   | .whenCond inner _ => inner.triggersOnActivatedManaAbilityOrManaAdded
   | .or a b =>
@@ -363,10 +368,10 @@ def flattenOr : TriggerPattern → Array TriggerPattern
 /-- Default leading trigger word for canonical Oracle rendering (CR 603.1). -/
 def defaultWord : TriggerPattern → TriggerWord
   | .stepBegins _ _ => .at
-  | .zoneChange (.sameAs .this) _ _ _ _
-  | .zoneChange (.all #[.sameAs .this, .hasType .creature]) _ _ _ _
-  | .zoneChange (.sameAs .attachedHost) _ (.inZones { zones := #[.graveyard], .. }) _ _
-  | .castSpell _ (.sameAs .this) _ _ _ _ _ _
+  | .zoneChange (.sameAs .this) _ _ _ _ _
+  | .zoneChange (.all #[.sameAs .this, .hasType .creature]) _ _ _ _ _
+  | .zoneChange (.sameAs .attachedHost) _ (.inZones { zones := #[.graveyard], .. }) _ _ _
+  | .castSpell _ (.sameAs .this) _ _ _ _ _ _ _ _
   | .spellCountered (.sameAs .this)
   | .discard _ (.sameAs .this) _
   | .putCounters none (some .lore) (.sameAs .this)
@@ -380,7 +385,7 @@ def defaultWord : TriggerPattern → TriggerWord
 
 /-- Human-readable stack log label for this trigger pattern. -/
 def label : TriggerPattern → String
-  | .zoneChange subj fromZ toZ _ _ =>
+  | .zoneChange subj fromZ toZ _ _ _ =>
     if toZ.isBattlefieldOnly then
       match subj with
       | .sameAs .this => "enters trigger"
@@ -428,17 +433,17 @@ def label : TriggerPattern → String
   | .attacks _ _ _ _ _ => "attack trigger"
   | .blocks _ => "blocks trigger"
   | .becomesBlocked _ => "becomes-blocked trigger"
-  | .damageDealt _ (.object { pred := .sameAs .this, .. }) false true _ => "noncombat-damage trigger"
-  | .damageDealt _ (.object _) _ _ _ => "dealt-damage trigger"
-  | .damageDealt _ _ true _ _ => "combat-damage trigger"
-  | .damageDealt _ _ _ _ _ => "damage trigger"
+  | .damageDealt _ (.object { pred := .sameAs .this, .. }) false true _ _ => "noncombat-damage trigger"
+  | .damageDealt _ (.object _) _ _ _ _ => "dealt-damage trigger"
+  | .damageDealt _ _ true _ _ _ => "combat-damage trigger"
+  | .damageDealt _ _ _ _ _ _ => "damage trigger"
   | .gainLife _ => "gain-life trigger"
-  | .loseLife _ => "lose-life trigger"
-  | .castSpell _ (.sameAs .this) _ _ _ _ _ _ => "cast trigger"
-  | .castSpell _ _ _ (some .fromTreasure) _ _ _ _ => "treasure-cast trigger"
-  | .castSpell _ _ _ _ _ _ _ _ => "cast trigger"
-  | .activateAbility _ _ (.loyalty _) => "loyalty trigger"
-  | .activateAbility _ _ _ => "activate-ability trigger"
+  | .loseLife _ _ _ => "lose-life trigger"
+  | .castSpell _ (.sameAs .this) _ _ _ _ _ _ _ _ => "cast trigger"
+  | .castSpell _ _ _ (some .fromTreasure) _ _ _ _ _ _ => "treasure-cast trigger"
+  | .castSpell _ _ _ _ _ _ _ _ _ _ => "cast trigger"
+  | .activateAbility _ _ (.loyalty _) _ => "loyalty trigger"
+  | .activateAbility _ _ _ _ => "activate-ability trigger"
   | .becomesTarget .playerOrPermanent _ _ => "you-target trigger"
   | .becomesTarget _ _ _ => "becomes-target trigger"
   | .spellCountered _ => "countered-spell trigger"
@@ -450,6 +455,7 @@ def label : TriggerPattern → String
   | .playerAction _ .manaAdded => "mana trigger"
   | .playerAction _ .losesGame => "player-loses trigger"
   | .playerAction _ .faceDilemma => "face-dilemma trigger"
+  | .playerAction _ .randomAction => "random-action trigger"
   | .stepBegins .upkeep _ => "upkeep trigger"
   | .stepBegins .draw _ => "draw-step trigger"
   | .stepBegins .precombatMain _ => "main-phase trigger"

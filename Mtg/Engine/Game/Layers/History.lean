@@ -365,6 +365,20 @@ def objectTappedAt (g : Game) (oid : ObjectId) (evIdx : Nat) : Bool :=
             return eo.zone == .battlefield && eo.tapped
     return (g.findObject? oid).any (fun o => o.zone == .battlefield && o.status.tapped)
 
+def playerCounterCountAt (g : Game) (p : PlayerId) (k : CounterKind)
+    (evIdx : Nat) : Nat :=
+  let bound := min evIdx g.events.size
+  Id.run do
+    let mut cnt : Nat := 0
+    for i in [0:bound] do
+      match g.events[i]!.change with
+      | .rules (.permanent (.counters (.player q) k' (.put n) _)) =>
+        if q == p && k' == k then cnt := cnt + n
+      | .rules (.permanent (.counters (.player q) k' (.removed n) _)) =>
+        if q == p && k' == k then cnt := cnt - n
+      | _ => pure ()
+    return cnt
+
 def durationActiveAt (g : Game) (d : EffectDuration) (evIdx : Nat) : Bool :=
   match d with
   | .whileSourceOnBattlefield src =>
@@ -377,6 +391,8 @@ def durationActiveAt (g : Game) (d : EffectDuration) (evIdx : Nat) : Bool :=
   | .whileSourceHasCounter src k =>
     (g.objectZoneAndPhasedOutAt? src evIdx).any (fun (z, ph) => z == .battlefield && !ph) &&
       g.objectCounterCountAt src k evIdx > 0
+  | .whilePlayerHasCounter p k =>
+    g.playerCounterCountAt p k evIdx > 0
   | .whileControlledBy src ctrl =>
     (g.objectZoneAndPhasedOutAt? src evIdx).any (fun (z, ph) => (z == .battlefield && !ph) || z == .stack) &&
       g.durationActive (.whileControlledBy src ctrl)
@@ -457,6 +473,21 @@ def durationActiveContinuouslySince (g : Game) (d : EffectDuration) (pIdx : Nat)
             if obj.id == src then
               if obj.zone != .battlefield || obj.status.phasedOut then return false
               cnt := obj.status.counters.count k
+              if cnt == 0 then return false
+          | _ => pure ()
+        return g.durationActive d
+    | .whilePlayerHasCounter p k =>
+      Id.run do
+        let mut cnt := g.playerCounterCountAt p k start
+        if cnt == 0 then return false
+        for i in [start : g.events.size] do
+          match g.events[i]!.change with
+          | .rules (.permanent (.counters (.player q) k' (.put n) _)) =>
+            if q == p && k' == k then
+              cnt := cnt + n
+          | .rules (.permanent (.counters (.player q) k' (.removed n) _)) =>
+            if q == p && k' == k then
+              cnt := cnt - n
               if cnt == 0 then return false
           | _ => pure ()
         return g.durationActive d
@@ -678,7 +709,7 @@ def abilitiesActivatedThisTurn (g : Game) (id : ObjectId) : Array Nat :=
   let (lo, hi) := g.turnEventRange g.turnNumber
   GameEvent.foldTurnRange g.events g.turnNumber #[] (fun acc e =>
     match e.change with
-    | .rules (.cast (.abilityActivated _ src _ (.nonMana _ _ _ _ (some idx) _)))
+    | .rules (.cast (.abilityActivated _ src _ (.nonMana _ _ _ _ (some idx) _ _)))
     | .rules (.cast (.abilityActivated _ src _ (.mana (some idx) ..))) =>
       if src.id == some id then acc.push idx else acc
     | _ => acc) lo hi
@@ -698,7 +729,7 @@ def abilityActivationsThisTurn (g : Game) (id : ObjectId) (idx : Nat)
         | none =>
           if isBoast then
             match kind with
-            | .nonMana _ _ _ true _ _ => n + 1
+            | .nonMana _ _ _ true _ _ _ => n + 1
             | _ => n
           else n
     | _ => n) lo hi
@@ -721,7 +752,7 @@ def abilityActivationsSinceEntered (g : Game) (id : ObjectId) (idx : Nat)
         | some k => if k == idx then n + 1 else n
         | none =>
           match kind with
-          | .nonMana _ _ pu _ _ ex =>
+          | .nonMana _ _ pu _ _ ex _ =>
             if (isPowerUp && pu) || (isExhaust && ex) then n + 1 else n
           | .mana _ pu ex =>
             if (isPowerUp && pu) || (isExhaust && ex) then n + 1 else n
@@ -770,7 +801,7 @@ def exhaustUsed (g : Game) (id : ObjectId) : Bool :=
       if after.id == some id then false else used
     | .rules (.zone (.created obj _)) =>
       if obj.zone == .battlefield && obj.id == some id then false else used
-    | .rules (.cast (.abilityActivated _ src _ (.nonMana _ _ _ _ _ true)))
+    | .rules (.cast (.abilityActivated _ src _ (.nonMana _ _ _ _ _ true _)))
     | .rules (.cast (.abilityActivated _ src _ (.mana _ _ true))) =>
       used || src.id == some id
     | _ => used) false

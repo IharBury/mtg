@@ -431,6 +431,13 @@ def parseCostItem (raw : String) : Option CostItem := Id.run do
   if let some rest0 := sl.dropPrefixLow? "reveal " then
     if let some item := parseRevealCostItem? rest0 then return some item
 
+  if let some rest := sl.dropPrefixLow? "have " then
+    if let some (whoStr, drawTail) := splitFirstCI? rest " draw " then
+      if let some nStr := (dropSuffixCI? drawTail " cards").orElse (fun _ => dropSuffixCI? drawTail " card") then
+        if let some who := parsePlayerExpr? whoStr then
+          if let some amt := parseCountVal? nStr then
+            return some (.havePlayerDraw who amt)
+
   return none
 
 /-- Parse a compositional `CostSpec` (comma-separated items, `"sacrifice this and ..."`,
@@ -469,7 +476,8 @@ partial def parseCostSpec (raw : String) : Option CostSpec := Id.run do
   if parts.length ≥ 2 then
     let mut items : Array CostItem := #[]
     let mut ok := true
-    for part in parts do
+    for part0 in parts do
+      let part := (dropPrefixCI? part0 "and ").getD part0
       match parseCostSpec part with
       | some sub => items := items ++ sub.items
       | none =>

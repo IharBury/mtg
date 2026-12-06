@@ -140,6 +140,9 @@ inductive CostItem where
   | reveal (count : CostCountSpec) (filter : ObjectPred)
   /-- Waterbend `{amount}` (CR 701.67). -/
   | waterbend (amount : ValueExpr)
+  /-- Resolution-time action inside an `unless` clause: have `who` draw `count` cards
+  (e.g. Tresserhorn's Lord, Returned). -/
+  | havePlayerDraw (who : PlayerExpr) (count : ValueExpr)
   /-- Choice combinator: pay any one of `choices` (CR 118.8 / 601.2b). -/
   | or (choices : Array CostSpec)
 
@@ -184,12 +187,14 @@ def costKind? : CostItem → Option CostKind
   | .behold _ => some .behold
   | .reveal _ _ => some .reveal
   | .waterbend _ => some .waterbend
+  | .havePlayerDraw _ _ => none
   | .or _ => none
 
 /-- True when paying this item moves an object to or from a library (CR 605.1a). -/
 partial def movesToOrFromLibrary : CostItem → Bool
   | .exile _ zones _ _ => zones.zones.contains .library
   | .putOnLibrary _ _ _ _ => true
+  | .havePlayerDraw _ _ => true
   | .or cs => cs.any (fun c => c.items.any movesToOrFromLibrary)
   | _ => false
 

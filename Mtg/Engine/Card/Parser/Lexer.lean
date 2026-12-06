@@ -35,6 +35,7 @@ inductive MechanicLabel where
   | threshold
   | teamwork
   | infinity
+  | maxSpeed
   | anchor (name : String)
 deriving DecidableEq, Inhabited, BEq
 
@@ -144,6 +145,7 @@ def classifyMechanicLabel? (raw : String) : Option MechanicLabel :=
   | "threshold" => some .threshold
   | "teamwork" => some .teamwork
   | "∞" => some .infinity
+  | "max speed" => some .maxSpeed
   | "jeskai" => some (.anchor "Jeskai")
   | "mardu" => some (.anchor "Mardu")
   | _ => none
@@ -405,7 +407,8 @@ private def replaceSafeShortAlias (seg alias replacement : String) : String := I
   ]
   let badNext : Array String := #[
     "token", "tokens", "planeswalker", "planeswalkers", "creature", "creatures",
-    "artifact", "artifacts", "enchantment", "enchantments", "card", "cards", "spell", "spells"
+    "artifact", "artifacts", "enchantment", "enchantments", "card", "cards", "spell", "spells",
+    "you"
   ]
   let mut out : String := ""
   let mut i : Nat := 0

@@ -26,6 +26,8 @@ inductive ManaPoolPalette where
   /-- Types of mana that lands matching `lands` could produce (CR 106.7, e.g.
   Exotic Orchard, Reflecting Pool). -/
   | typesLandsCouldProduce (lands : ObjectExpr)
+  /-- Mana type last noted on this source permanent (e.g. Jeweled Amulet). -/
+  | lastNotedManaType
 deriving Inhabited, BEq, HasTextChange
 
 namespace ManaPoolPalette
@@ -106,6 +108,8 @@ def staticPossibleTypes : ManaSpec → Array ManaType
   | .colorAmong (.commanderColorIdentity _) _
   | .oneOf (.colorsAmong _) _ | .combination (.colorsAmong _) _
   | .colorAmong (.colorsAmong _) _ => anyColorMana
+  | .oneOf .lastNotedManaType _ | .combination .lastNotedManaType _
+  | .colorAmong .lastNotedManaType _ => anyColorMana.push .colorless
   | .oneOf (.typesLandsCouldProduce _) _ | .combination (.typesLandsCouldProduce _) _
   | .colorAmong (.typesLandsCouldProduce _) _ => #[]
 

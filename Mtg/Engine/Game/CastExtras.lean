@@ -247,7 +247,8 @@ def applyAlternativeCastToProposed (g : Game) (choice : AlternativeCastChoice) (
       #[.chosenAltCast (some .impending), .impendingAnnounced true, .cost cost, .payLife 0,
         .alternativeCost true, .origPerm impPerm]
   | .costSpec =>
-    let some cs := g.spellStaticAltCostSpec? prop.caster spell rawFace
+    let some (cs, onceSrc?) := g.spellStaticAltCostWithSource? prop.caster spell rawFace
+        (origZoneKind := prop.original.zone.kind)
       | throw "That spell has no alternative cost"
     let altFace : CardDef := { rawFace with manaCost := cs.mana }
     let some altPerm := g.proposalAltCleanPerm? prop altFace
@@ -255,6 +256,15 @@ def applyAlternativeCastToProposed (g : Game) (choice : AlternativeCastChoice) (
         return g
     if !g.canPayStaticAltCostNonMana prop.caster prop.spellId cs then
       throw s!"{(g.player prop.caster).name} cannot pay {cs.toNotation}"
+    let g :=
+      match onceSrc? with
+      | some srcId => g.record (GameEvent.optionalOnceActed g.turnNumber prop.caster srcId)
+      | none => g
+    let g :=
+      if !cs.mana.containsX && spell.chosenX.isSome then
+        g.changeObject spell.id (.chosenX (some 0))
+      else g
+    let spell' := (g.findObject? prop.spellId).getD spell
     let prop' : ProposedSpell :=
       { prop with
         chosenAltCast := some .costSpec
@@ -263,7 +273,7 @@ def applyAlternativeCastToProposed (g : Game) (choice : AlternativeCastChoice) (
         payLife := cs.payLife
         alternativeCost := true
         origPerm := altPerm }
-    let (_, cost) := prop'.effectiveFaceAndCost g spell
+    let (_, cost) := prop'.effectiveFaceAndCost g spell'
     return g.changeProposals
       #[.chosenAltCast (some .costSpec), .altCostAnnounced true, .altCostSpec (some cs),
         .cost cost, .payLife cs.payLife, .alternativeCost true, .origPerm altPerm]

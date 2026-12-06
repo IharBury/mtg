@@ -83,6 +83,7 @@ def snapshot (g : Game) (o : GameObject) : EventObject :=
     transformed := o.status.transformed
     prepared := o.status.prepared
     harnessed := o.status.harnessed
+    saddled := o.status.saddled
     goaded := o.status.goaded || o.lkiLayer6.any (·.goaded)
     goadedBy := o.status.goadedBy
     goadedUntilNextTurnOf := o.status.goadedUntilNextTurnOf
@@ -91,6 +92,8 @@ def snapshot (g : Game) (o : GameObject) : EventObject :=
       else o.isOnBattlefield &&
         g.players.any (fun pl => pl.ringBearerId == some o.id && ctrl? == some pl.id)
     attachedTo := o.attachedTo
+    attachedToPlayer := o.attachedToPlayer
+    notedManaType := o.status.notedManaType
     counters := o.status.toCounterBag
     token := o.printed.isToken
     isCopy := o.isCopy || (g.layerSummary.hasCopy && g.hasActiveCopy o)

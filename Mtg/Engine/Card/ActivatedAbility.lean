@@ -234,6 +234,17 @@ def crewAbility (n : Nat) : ActivatedAbility :=
     }
     tag? := some (.crew n) }
 
+/-- The saddle ability of a Mount with Saddle `n` (CR 702.171a):
+`"Tap any number of other untapped creatures you control with total power N or greater:
+This permanent becomes saddled until end of turn. Activate only as a sorcery."` -/
+def saddleAbility (n : Nat) : ActivatedAbility :=
+  { cost := CostSpec.crewCost n
+    effect := {
+      body := .permanent (.setDesignation .this .saddled true)
+    }
+    timing := .sorcery
+    tag? := some (.saddle n) }
+
 /-- The station ability of a station card (CR 702.184a):
 `"Tap another untapped creature you control: Put a number of charge counters on
 this permanent equal to the tapped creature's power. Activate only as a sorcery."` -/

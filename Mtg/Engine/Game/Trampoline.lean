@@ -357,6 +357,10 @@ def finishProposedSpellCosts (g : Game) (stage : ProposedSpellCostStage)
     (grantPriority : Bool) (drainResCast : Bool := true) : Except String Game :=
   g.finishProposedSpellCostsWith trampolineDrain stage grantPriority drainResCast
 
+def payAndFinishProposedSpell (g : Game) (prop : ProposedSpell)
+    (alwaysGrantPriorityOnReverse : Bool := false) : Except String Game :=
+  g.payAndFinishProposedSpellWith trampolineDrain prop alwaysGrantPriorityOnReverse
+
 def afterTriggerTargetsChosen (g : Game) : Game :=
   g.afterTriggerTargetsChosenWith trampolineDrain
 

@@ -408,6 +408,153 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
         let g := g.record (GameEvent.becameAttacking g.turnNumber snap tgt (cause := effCause))
           |>.logMsg s!"{g.name o} is now attacking {who}"
         return nextChoice g rest
+  | .assistPlayer candidates =>
+    match answer with
+    | .decline =>
+      let g := g.changes #[
+        .pending .none,
+        .proposal (.assistAnnounced true),
+        .proposal (.assistedBy none),
+        .proposal (.assistPaymentDone true)]
+      let g := g.logMsg s!"{(g.player p).name} does not choose a player to assist"
+      return g.advanceProposalWindow .afterPhyrexian
+    | .mode idx =>
+      let some helper := candidates[idx]? | throw "Choose another player to assist, or decline"
+      if !g.stillInGame helper || helper == p then
+        throw "Choose another player to assist"
+      let g := g.changes #[
+        .proposal (.assistAnnounced true),
+        .proposal (.assistedBy (some helper)),
+        .proposal (.assistPaymentDone false),
+        .pending (.resolutionChoice helper (.chooseOption .assistManaWindow))]
+      return g.logMsg
+        s!"{(g.player p).name} chooses {(g.player helper).name} to assist (CR 702.132a); {(g.player helper).name} may activate mana abilities"
+    | _ => throw "Choose another player to assist (mode), or decline"
+  | .assistManaWindow =>
+    match answer with
+    | .accept | .decline =>
+      let g := (g.change (.pending .none)).logMsg
+        s!"{(g.player p).name} finishes activating mana abilities (CR 702.132a)"
+      return g.advanceProposalWindow .afterPhyrexian
+    | _ => throw "Activate mana abilities, or pay/decline when done (CR 702.132a)"
+  | .assistPay maxGeneric =>
+    let amt? : Option Nat :=
+      match answer with
+      | .decline => some 0
+      | .mode k => some k
+      | _ => none
+    let some k := amt? | throw s!"Choose 0 to {maxGeneric} generic mana to pay (chooseX/mode), or decline"
+    if k > maxGeneric then
+      throw s!"You can pay at most {maxGeneric} generic mana with assist (CR 702.132a)"
+    let some prop := g.proposedSpell | return g.change (.pending .none)
+    let mut g := g
+    if k > 0 then
+      let spend := g.proposedManaSpend prop
+      g ← g.withProposalActionM .costAction fun g0 =>
+        g0.payCost p (ManaCost.ofGeneric k) (spend := spend) (forObject := some prop.spellId)
+      g := g.logMsg s!"{(g.player p).name} pays \{{k}} to assist casting (CR 702.132a)"
+    else
+      g := g.logMsg s!"{(g.player p).name} pays 0 mana to assist"
+    let newCost := if k > 0 then prop.cost.reduceGeneric k else prop.cost
+    g := g.changes #[
+      .pending .none,
+      .proposal (.cost newCost),
+      .proposal (.assistPaymentDone true),
+      .proposal (.assistPaidGeneric k)]
+    let some prop' := g.proposedSpell | return g
+    g.payAndFinishProposedSpell prop'
+  | .secretBid remaining bids controller =>
+    let bid? : Option Nat :=
+      match answer with
+      | .mode n => some n
+      | .decline => some 0
+      | _ => none
+    let some bid := bid? | throw "Choose a number 0 or greater (chooseX or mode)"
+    let bids' := bids.push (p, bid)
+    let rem' := remaining.filter g.stillInGame
+    if let some nextBidder := rem'[0]? then
+      let rest := rem'.extract 1 rem'.size
+      return (g.change (.pending (.resolutionChoice nextBidder
+        (.chooseOption (.secretBid rest bids' controller))))).logMsg
+        s!"{(g.player nextBidder).name} secretly chooses a number"
+    else
+      let liveBids := bids'.filter (fun (bp, _) => g.stillInGame bp)
+      let revealStr := String.intercalate ", "
+        (liveBids.toList.map fun (bp, b) => s!"{(g.player bp).name}: {b}")
+      let g := g.logMsg s!"Secret numbers revealed ({revealStr})"
+      if liveBids.isEmpty then
+        return g.deliverInterpDecline.finishResolutionChoice
+      let maxBid := liveBids.foldl (fun m (_, b) => max m b) 0
+      let winners := (liveBids.filter (fun (_, b) => b == maxBid)).map Prod.fst
+      if winners.size == 1 then
+        let w := winners[0]!
+        let g := g.logMsg s!"{(g.player w).name} has the highest number ({maxBid})"
+        match g.deliverStepOutcomeToInterp? { players := #[w], chosenNumber := Int.ofNat maxBid, succeeded := true } with
+        | some g' => return g'.finishResolutionChoice
+        | none => return g.finishResolutionChoice
+      else
+        return (g.change (.pending (.resolutionChoice controller
+          (.chooseOption (.secretBidWinner winners maxBid))))).logMsg
+          s!"{(g.player controller).name} chooses an opponent tied for the highest number ({maxBid})"
+  | .secretBidWinner tied winningBid =>
+    match answer with
+    | .mode idx =>
+      let some w := tied[idx]? | throw "Choose one of the tied opponents"
+      let g := g.logMsg s!"{(g.player p).name} chooses {(g.player w).name} (highest number {winningBid})"
+      match g.deliverStepOutcomeToInterp? { players := #[w], chosenNumber := Int.ofNat winningBid, succeeded := true } with
+      | some g' => return g'.finishResolutionChoice
+      | none => return g.finishResolutionChoice
+    | .decline =>
+      if tied.isEmpty then return g.deliverInterpDecline.finishResolutionChoice
+      else throw "Choose one of the tied opponents"
+    | _ => throw "Choose one of the tied opponents"
+  | .demonstrateOpponent spellId opponents =>
+    match answer with
+    | .mode idx =>
+      let some opp := opponents[idx]? | throw "Choose an opponent to copy the spell"
+      let some spell := g.findObject? spellId | return g.finishResolutionChoice
+      if spell.zone != .stack then return g.finishResolutionChoice
+      let cause := some (g.resolvingOrRuleCause p)
+      let (g, oppCopy?) := g.copyStackSpellWithId spell opp (cause := cause)
+      let g := g.logMsg s!"{(g.player p).name} chooses {(g.player opp).name} to copy {g.name spell} (demonstrate)"
+      let targeted := oppCopy?.any fun cid =>
+        ((g.stackEntry? cid).map (!·.targets.isEmpty)).getD false
+      if targeted then
+        if let some cid := oppCopy? then
+          return g.beginResolutionChoice opp (.retargetStackObjects #[cid] 0 #[] true)
+            s!"{(g.player opp).name} may choose new targets for the copy"
+      return g.finishResolutionChoice
+    | .decline =>
+      if opponents.isEmpty then return g.finishResolutionChoice
+      else throw "Choose an opponent to copy the spell"
+    | _ => throw "Choose an opponent to copy the spell"
+  | .attachAuraToPlayer auraId opponents remainingAuras =>
+    match answer with
+    | .mode idx =>
+      let some opp := opponents[idx]? | throw "Choose an opponent to attach the Aura to"
+      let cause := some (g.resolvingOrRuleCause p)
+      let mut g := g
+      if let some aura := g.findObject? auraId then
+        if aura.isOnBattlefield then
+          if !g.auraObjCanEnchantPlayer opp aura then
+            throw s!"{g.name aura} can't legally enchant {(g.player opp).name}"
+          g := g.attachAuraToPlayer aura opp (cause := cause)
+      for i in [0:remainingAuras.size] do
+        let nextId := remainingAuras[i]!
+        if let some nextAura := g.findObject? nextId then
+          if nextAura.isOnBattlefield then
+            let legal := ((g.livingOpponents p).map (·.id)).filter (fun q => g.auraObjCanEnchantPlayer q nextAura)
+            if legal.size == 1 then
+              g := g.attachAuraToPlayer nextAura legal[0]! (cause := cause)
+            else if legal.size > 1 then
+              let rest := remainingAuras.extract (i + 1) remainingAuras.size
+              return g.beginResolutionChoice p (.chooseOption (.attachAuraToPlayer nextId legal rest))
+                s!"{(g.player p).name} chooses a player to attach {g.name nextAura} to"
+      return g.finishResolutionChoice
+    | .decline =>
+      if opponents.isEmpty then return g.finishResolutionChoice
+      else throw "Choose an opponent to attach the Aura to"
+    | _ => throw "Choose an opponent to attach the Aura to"
 
 end Game
 end Mtg.Engine

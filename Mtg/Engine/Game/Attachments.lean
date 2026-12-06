@@ -105,5 +105,43 @@ def unattachFrom (g : Game) (hostId : ObjectId) (skipIds : Array ObjectId := #[]
         g := g.logMsg s!"{oName} becomes unattached"
     return g
 
+/-- Attach Aura `src` to player `p` (CR 303.4 / 701.3a–b). Does nothing if `src` is not
+a phased-in Aura on the battlefield, is already attached to `p`, or cannot legally enchant `p`
+(e.g. protection from `src`, CR 702.16c). -/
+def attachAuraToPlayer (g : Game) (src : GameObject) (p : PlayerId)
+    (cause : Option EventCause := none) : Game :=
+  match g.findObject? src.id with
+  | some src =>
+    if !src.isOnBattlefield || !g.isAura src || src.attachedToPlayer == some p ||
+        !g.auraObjCanEnchantPlayer p src then
+      g
+    else
+      let effCause := g.resolveOptionalCause cause (fallbackSrc := some src.id) (fallbackCtrl := g.controllerOf src)
+      let g := g.record (GameEvent.attachedToPlayer g.turnNumber (g.snapshot src) p
+        (previousObj := src.attachedTo) (previousPlayer := src.attachedToPlayer) (cause := effCause))
+      g.logMsg s!"{g.name (g.object! src.id)} attaches to {(g.player p).name}"
+  | none => g
+
+/-- Unattach all Auras attached to leaving player `p` (CR 800.4a / 704.5m). -/
+def unattachFromPlayer (g : Game) (p : PlayerId) (skipIds : Array ObjectId := #[])
+    (preState? : Option Game := none) : Game :=
+  let pre := preState?.getD g
+  Id.run do
+    let mut g := g
+    for o in g.objects.filter (·.isBattlefieldObject) do
+      if o.attachedToPlayer == some p && !skipIds.contains o.id then
+        let preObj := (pre.findObject? o.id).getD o
+        let oName := pre.name preObj
+        let snap :=
+          { (pre.snapshot preObj) with
+            id := some o.id
+            zone := o.zone
+            attachedToPlayer := o.attachedToPlayer
+            counters := o.status.toCounterBag }
+        g := g.record (GameEvent.unattachedFromPlayer g.turnNumber snap p
+          (cause := .gameRule .unattachOnHostLeave))
+        g := g.logMsg s!"{oName} becomes unattached"
+    return g
+
 end Game
 end Mtg.Engine

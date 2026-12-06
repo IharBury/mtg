@@ -58,9 +58,17 @@ structure Player where
   isMonarch : Bool := false
   /-- Creature types of this player's commander, for Path of Ancestry. -/
   commanderCreatureTypes : Array CardSubtype := #[]
+  /-- Player's speed (CR 702.179 / Start your engines!): `none` = no speed (treated as 0), `some 1..4`. -/
+  speed : Option Nat := none
+  /-- Number of cards in this player's starting deck (Whtz, the Bibliophile). -/
+  startingDeckSize : Nat := 0
 deriving Inhabited, BEq
 
 namespace Player
+
+/-- Numeric speed of `pl` (`0` when `pl` has no speed; CR 702.179 / MBC ruling). -/
+@[inline] def speedValue (pl : Player) : Nat :=
+  pl.speed.getD 0
 
 /-- Number of counters of `kind` on `pl` (CR 122.1). -/
 def counterCount (pl : Player) (kind : CounterKind) : Nat :=

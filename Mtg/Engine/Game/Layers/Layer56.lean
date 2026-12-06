@@ -154,6 +154,14 @@ def hasSummoningSickness (g : Game) (o : GameObject) : Bool :=
 def triggeredAbilities (g : Game) (o : GameObject) : Array TriggeredAbility :=
   (g.evalLayer6Fast o).triggers
 
+/-- Evaluated triggered abilities of `o` paired with any lexical `boundStepEnv`
+captured when granted by a continuous effect (e.g. Massimo, the Magician). -/
+def triggeredAbilitiesWithEnv (g : Game) (o : GameObject) :
+    Array (TriggeredAbility × Array (VarId × StepOutcome)) :=
+  let st := g.evalLayer6Fast o
+  if st.triggerEnvs.isEmpty then st.triggers.map (·, #[])
+  else st.triggers.mapIdx fun i ab => (ab, st.triggerEnvs[i]?.getD #[])
+
 /-- Greatest chapter number among the Layer-6 chapter abilities currently on `o`
 (CR 715.2d / 613.1f). Returns `0` when `o` has no chapter abilities (including
 after Layer-6 ability removal or while face down). -/

@@ -21,6 +21,7 @@ structure ProposedTokenBatch where
   attacking : Bool := false
   attackingTarget : Option AttackTarget := none
   extraCounters : CounterBag := #[]
+  attachToPlayer : Option PlayerId := none
   cause : Option EventCause := none
   isBonus : Bool := false
 deriving Inhabited, BEq
@@ -125,6 +126,7 @@ inductive PostStep where
   | resumeTriggerModesAfterLeave (p : PlayerId) (objectId : ObjectId)
       (minTotal maxTotal : Nat) (chosen : Array Nat)
   | resumeProposalCostAfterLeave (p : PlayerId) (savedP : Pending)
+  | resumeAssistPayAfterLeave (p : PlayerId)
   | runAfterRandom (after : AfterRandom)
   | finishEndCombatPhase (remainingStackIds : Array ObjectId) (actor : PlayerId)
       (cause : EventCause) (stage : EndCombatPhaseStage)
@@ -344,6 +346,8 @@ inductive InterpObjectsAction where
       (cause : EventCause)
   /-- Apply counter modification `mode` to the chosen permanents. -/
   | modifyCountersObjects (mode : CounterModifyMode) (cause : EventCause)
+  /-- Attach `attId` to the chosen host permanent (e.g. Living Weapon with doubled Germs, Ruling 1781). -/
+  | attachObjectToChosen (attId : ObjectId)
 deriving Inhabited, BEq
 
 /-- APNAP simultaneous multi-player choice mode for `InterpCont.collectPlayersChoice` (CR 101.4). -/

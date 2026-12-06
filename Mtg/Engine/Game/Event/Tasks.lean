@@ -279,7 +279,7 @@ inductive WorkStep where
       (attacking : Bool) (attackingTarget : Option AttackTarget)
       (applyFoodBonus : Bool) (extraCounters : CounterBag)
       (recordRecent : Bool := false) (cause : Option EventCause)
-      (count : Nat := 1)
+      (count : Nat := 1) (attachToPlayer : Option PlayerId := none)
   | createTokenBatches (batches : Array ProposedTokenBatch)
       (attacking : Bool) (attackingTarget : Option AttackTarget)
       (extraCounters : CounterBag) (recordRecent : Bool)
@@ -289,7 +289,7 @@ inductive WorkStep where
   | createKindTokens (controller : PlayerId) (kind : TokenSpec) (n : Nat)
       (tapped : Bool) (attacking : Bool) (attackingTarget : Option AttackTarget)
       (resetRecent : Bool) (cause : Option EventCause)
-      (copyEnv : StoredEvalEnv := {})
+      (copyEnv : StoredEvalEnv := {}) (attachToPlayer : Option PlayerId := none)
   | createAndMarkTokensAttacking (controller : PlayerId) (kind : TokenSpec)
       (n : Nat) (tapped holds : Bool) (sourceId : Option ObjectId)
       (cause : Option EventCause := none)
@@ -588,6 +588,8 @@ structure ContinuationFrame where
   pendingResolvedEvent : Option (EventObject × PlayerId × EventCause) := none
   /-- Lexical `stepEnv` bindings from bound `Instruction.bind` steps and interactive choices (CR 608.2c / 614.6). -/
   stepEnv : Array (VarId × StepOutcome) := #[]
+  /-- LKI snapshots captured when a trigger fired (e.g. losing player's battlefield permanents). -/
+  triggerLkiObjects : Array (ObjectId × EventObject) := #[]
 deriving Inhabited, BEq
 
 /-- Internal engine state mutations that are not rules-level occurrences. -/

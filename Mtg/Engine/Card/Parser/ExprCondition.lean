@@ -174,6 +174,8 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("it was cast using beam me up", .castPred (.beamMeUpPaid .this)),
     ("mana from a treasure was spent to cast this spell", .castPred (.manaSpentMatches .fromTreasure .this)),
     ("mana from a treasure was spent to cast it", .castPred (.manaSpentMatches .fromTreasure .this)),
+    ("mana produced by this permanent was spent to cast this spell", .castPred (.manaSpentMatches .fromSource .this)),
+    ("mana produced by this permanent was spent to cast it", .castPred (.manaSpentMatches .fromSource .this)),
     ("uncounterable mana was spent to cast this spell", .castPred (.manaSpentMatches (.withRider .cantBeCountered) .this)),
     ("this spell wasn't cast from your hand", .not (.castPred (.castFrom .hand .this))),
     ("it wasn't cast from your hand", .not (.castPred (.castFrom .hand .this))),
@@ -181,6 +183,10 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("it was cast from a graveyard", .castPred (.castFrom .graveyard .this)),
     ("this spell was cast from exile", .castPred (.castFrom .exile .this)),
     ("it was cast from exile", .castPred (.castFrom .exile .this)),
+    ("you have max speed", .cmp .ge (.playerMetric .speed .you) (.const 4)),
+    ("another player spent mana to cast it", .castPred (.manaSpentMatches .byAnotherPlayer .this)),
+    ("another player spent mana to cast this spell", .castPred (.manaSpentMatches .byAnotherPlayer .this)),
+    ("this spell has {x} in its mana cost", .castPred (.hasXInManaCost .this)),
     ("this optional effect hasn't been used this turn", .not (.turnHistory (.nthResolutionThisTurn 1))),
     ("this is the first time this ability has resolved this turn", .turnHistory (.nthResolutionThisTurn 1)),
     ("this is the second time this ability has resolved this turn", .turnHistory (.nthResolutionThisTurn 2)),
@@ -298,7 +304,8 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
     return some (.not (.exists (.filter .this (.hasType .creature))))
   if l.contains "excess damage was dealt" && l.contains "this way" then
     return some (.cmp .gt (.stepMetric .excessDamage stepVar) (.const 0))
-  if l == "you do" || l == "they do" || l == "that player does" || l == "that opponent does" then
+  if l == "you do" || l == "they do" || l == "that player does" || l == "that opponent does" ||
+      l == "a card is exiled this way" || l == "a card was exiled this way" then
     return some (.stepSucceeded stepVar)
   if let some drawRest := slI.dropPrefixLow? "you draw " then
     if let some nStr := dropSuffixCI? drawRest " or more cards this way" then
@@ -548,6 +555,15 @@ private def parseInstrModeCondition? (opts : CondParseOpts)
     if let some np := parseNounPhrase s!"{rest} you control" then
       return some (.exists np.filter.toExpr)
   if let some rest := sl.dropPrefixLow? "there are no " then
+    if let some (ctrStr, objStr) := splitFirstCI? rest " counters on " then
+      let ctrWords := (splitWords ctrStr).toList.map lower
+      let ol := lower objStr
+      let obj? := if ol == "it" || ol == "this" || ol.startsWith "this " then some ObjectExpr.this else parseObjectExpr? objStr
+      match CounterKind.ofPrefix ctrWords, obj? with
+      | some (k, consumed), some obj =>
+        if consumed == ctrWords.length then
+          return some (.cmp .eq (.counterCount (some k) obj) (.const 0))
+      | _, _ => pure ()
     if let some np := parseNounPhrase rest then
       return some (.not (.exists np.filter.toExpr))
   if let some rest := sl.dropPrefixLow? "there are " then
@@ -610,7 +626,11 @@ private def parseInstrModeCondition? (opts : CondParseOpts)
   return none
 
 @[noinline] private def parseGeneralPlayerAndCmpCond? (sl : LowerSlice) : Option Condition := Id.run do
-  -- Player shortcuts (`you have N or less life`, `you have N or more opponents`, etc.).
+  -- Player shortcuts (`you have N or less life`, `you had N or more cards in your starting deck`, etc.).
+  if let some rest := sl.dropPrefixLow? "you had " then
+    if let some boundStr := dropSuffixCI? rest " cards in your starting deck" then
+      if let some (op, v) := parseCmpBound? boundStr then
+        return some (.cmp op (.playerMetric .startingDeckSize .you) v)
   if let some rest := sl.dropPrefixLow? "you have " then
     let rSl := LowerSlice.of rest
     if rSl.low == "no cards in hand" || rSl.low == "no cards in your hand" then

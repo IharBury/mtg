@@ -1008,6 +1008,25 @@ def header (g : Game) (viewer : Option PlayerId := none) : String :=
               | some atkId => ((g.findObject? atkId).map g.name).getD s!"#{atkId.raw}"
               | none => "the attacking creature"
             s!"choose what {atkName} is attacking ({remaining.size} left): choose <id> or mode"
+          | .assistPlayer candidates =>
+            let names := (List.range candidates.size).map fun i => s!"{i} {(g.player candidates[i]!).name}"
+            s!"choose another player to assist (or decline): {String.intercalate ", " names}"
+          | .assistManaWindow =>
+            "may activate mana abilities to assist (CR 702.132a), then pay or decline"
+          | .assistPay maxGeneric =>
+            s!"choose 0–{maxGeneric} generic mana to pay with assist (chooseX/mode), or decline"
+          | .secretBid .. =>
+            "secretly choose a number 0 or greater (chooseX/mode)"
+          | .secretBidWinner tied winningBid =>
+            let names := (List.range tied.size).map fun i => s!"{i} {(g.player tied[i]!).name}"
+            s!"choose an opponent tied for highest bid ({winningBid}): {String.intercalate ", " names}"
+          | .demonstrateOpponent _ opponents =>
+            let names := (List.range opponents.size).map fun i => s!"{i} {(g.player opponents[i]!).name}"
+            s!"choose an opponent to also copy the spell (demonstrate): {String.intercalate ", " names}"
+          | .attachAuraToPlayer auraId opponents _ =>
+            let aName := ((g.findObject? auraId).map g.name).getD "the Aura"
+            let names := (List.range opponents.size).map fun i => s!"{i} {(g.player opponents[i]!).name}"
+            s!"choose an opponent to attach {aName} to: {String.intercalate ", " names}"
         -- 5. castDuringResolution
         | .castDuringResolution spec =>
           if spec.isLookedLibrary then

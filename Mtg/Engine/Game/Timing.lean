@@ -83,6 +83,7 @@ def _root_.Mtg.Engine.ActivatedAbility.needsBattlefieldSource (ab : ActivatedAbi
     ab.cost.sacrificeEquipmentAttachedToSource ||
     ab.cost.isLoyalty ||
     ab.cost.removeStoryCounter || ab.cost.removeIndestructibleCounter ||
+    ab.cost.removesCounterFromSelf .charge ||
     ab.cost.removeAnyNumberPlusOne || ab.cost.putStunCounterOnSource ||
     ab.cost.exileSourceFromBattlefield || ab.cost.crewPower?.isSome ||
     ab.cost.exileManaSymbols?.isSome
@@ -559,7 +560,7 @@ def mayPlayLandFromExile (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
       perm.player == p &&
         perm.landsAllowed &&
         !perm.fromAdventure &&
-        !perm.withoutManaCost &&
+        (!perm.withoutManaCost || perm.allowLandsWithoutManaCost) &&
         !perm.payLifeEqualManaValue &&
         perm.prepareSource.isNone &&
         match perm.requireSubtype with

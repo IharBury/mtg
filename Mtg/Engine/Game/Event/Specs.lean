@@ -28,6 +28,7 @@ inductive ObjectChange where
   | linkedObjects (v : Array ObjectId)
   | pushLinkedObject (id : ObjectId)
   | exiledBy (v : Option ObjectId)
+  | chosenX (v : Option Nat)
 deriving Inhabited, BEq
 
 /-- One pregame or format-setup change on a `Player` (CR 102 / 103). -/
@@ -70,6 +71,10 @@ inductive ProposalChange where
   | origPerm (v : Option PlayPermission)
   | loyaltyPaid (v : Bool)
   | choiceCostPaid (v : Bool)
+  | assistAnnounced (v : Bool)
+  | assistPaymentDone (v : Bool)
+  | assistPaidGeneric (n : Nat)
+  | assistedBy (v : Option PlayerId)
 deriving Inhabited, BEq
 
 /-- The kind of replacement effect (CR 614 / 616.1a–e). -/
@@ -146,6 +151,8 @@ inductive ReplacementKind where
   | multiplyDamage (source : Option ObjectId) (factor : Nat := 2)
   /-- CR 616.1e / 119: Modifies life gained by `player` (`amount * mult + add`). -/
   | modifyLifeGain (player : PlayerId) (add : Nat := 0) (mult : Nat := 1)
+  /-- CR 616.1e / 119.3: Modifies life lost by `player` (`amount * mult + add`). -/
+  | modifyLifeLoss (player : PlayerId) (add : Nat := 0) (mult : Nat := 2)
   /-- CR 616.1e / 701.17: Modifies cards milled by `player` (`count * mult + add`). -/
   | modifyMill (player : PlayerId) (add : Nat := 0) (mult : Nat := 1)
   /-- CR 616.1e / 111: Creates `extraCount` extra `extraToken`s alongside each token
@@ -154,6 +161,8 @@ inductive ReplacementKind where
       (extraCount : Nat := 1) (triggerPred : ObjectPred := .hasSubtype (.literal .food))
   /-- CR 616.1e / 111: Replaces tokens matching `fromPred` created under `player`'s control with `newToken`. -/
   | artifactTokensBecome (player : PlayerId) (newToken : CardDef) (fromPred : ObjectPred := .hasType .artifact)
+  /-- CR 616.1e / 111: Decline optional token replacement (e.g. Flitwing, Lyev Detective). -/
+  | declineReplaceTokens (player : PlayerId)
   /-- CR 616.1e / 111: Multiplies the number of tokens created under `player`'s control by `factor`. -/
   | multiplyTokenCreation (player : PlayerId) (factor : Nat := 2)
   /-- CR 616.1e / 122.1d: Removes a stun counter from `object` instead of untapping it. -/
@@ -261,6 +270,8 @@ inductive EffectDuration where
   | untilSourceLeaves (src : ObjectId)
   /-- Lasts for as long as `src` has at least one `k` counter (CR 611.2b). -/
   | whileSourceHasCounter (src : ObjectId) (k : CounterKind)
+  /-- Lasts for as long as `player` has at least one `k` counter (CR 611.2b, Miss Highwater). -/
+  | whilePlayerHasCounter (player : PlayerId) (k : CounterKind)
   /-- Lasts for as long as `controller` controls `src` on the battlefield (CR 611.2b). -/
   | whileControlledBy (src : ObjectId) (controller : PlayerId)
   /-- Lasts for as long as `obj` remains in `z` (CR 611.2b / 400.7). -/
@@ -275,6 +286,7 @@ def EffectDuration.isTimedResolvingDuration : EffectDuration → Bool
   | .untilEndOfTurn | .untilEndOfCombat | .untilEndOfStepOrPhase _ | .untilStepOrPhase _
   | .untilNextTurnOf _ | .untilEndOfNextTurnOf _ | .untilSourceLeaves _ => true
   | .whileSourceOnBattlefield _ | .whileTapped _ | .whileSourceHasCounter _ _
+  | .whilePlayerHasCounter _ _
   | .whileControlledBy _ _ | .whileInZone _ _ | .indefinite => false
 
 /-- Whether this duration ends in the cleanup step of the current turn (CR 514.2). -/
@@ -302,6 +314,9 @@ structure AbilitySet where
   triggeredAbilities : Array TriggeredAbility := #[]
   activatedAbilities : Array ActivatedAbility := #[]
   ironFistTapGrants : Nat := 0
+  /-- Lexical `stepEnv` captured when triggered/activated abilities were granted
+  inside a bound step (e.g. Massimo, the Magician linking the exiled card). -/
+  boundStepEnv : Array (VarId × StepOutcome) := #[]
 deriving Inhabited, BEq
 
 /-- Abilities removed by a Layer 6 effect (CR 613.1f). -/
@@ -725,11 +740,12 @@ deriving DecidableEq, Inhabited, BEq
 inductive ActivationKind where
   | nonMana (loyalty : Option Int) (equip : Bool) (powerUp : Bool) (boast : Bool)
       (abilityIdx : Option Nat := none) (exhaust : Bool := false)
+      (hasXInManaCost : Bool := false)
   | mana (abilityIdx : Option Nat := none) (powerUp : Bool := false) (exhaust : Bool := false)
 deriving DecidableEq, Inhabited, BEq
 
 def ActivationKind.abilityIdx? : ActivationKind → Option Nat
-  | .nonMana _ _ _ _ idx _ => idx
+  | .nonMana _ _ _ _ idx _ _ => idx
   | .mana idx _ _ => idx
 
 end Mtg.Engine

@@ -107,7 +107,11 @@ def graveyardCastThresholdMet (g : Game) (p : PlayerId) (cardId : ObjectId) (fac
 /-- Error message when `face`'s `castRestriction` prevents `p` from casting `cardId`. -/
 def castRestrictionError? (g : Game) (p : PlayerId) (cardId : ObjectId) (face : CardDef) :
     Option String :=
-  if g.graveyardCastThresholdMet p cardId face then none
+  if face.isLegendarySorcery &&
+      !(g.permanentsOf p).any (fun x =>
+        g.treatedAsLegendary x && (g.isCreature x || g.isPlaneswalker x)) then
+    some s!"{face.name} is a legendary sorcery and can be cast only if you control a legendary creature or planeswalker (CR 205.4e)"
+  else if g.graveyardCastThresholdMet p cardId face then none
   else
     match castOnlyIfGraveyardAtLeast? face with
     | some n => some s!"{face.name} can be cast only with {n} or more other cards in your graveyard"
@@ -444,13 +448,53 @@ def proposalCanChooseImpending (g : Game) (prop : ProposedSpell) : Bool :=
           (g.proposalAltCleanPerm? prop { rawFace with manaCost := alt }).isSome
         | none => false
 
+/-- Active static `CostModification.alternativeCost` / `.alternativeFree` on `spell` (`face`)
+or on a battlefield/command permanent (e.g. Dragon's Smile), paired with `some srcId` when
+subject to a `onceEachTurn` cap (CR 118.9a). -/
+def spellStaticAltCostWithSource? (g : Game) (p : PlayerId) (spell : GameObject) (face : CardDef)
+    (origZoneKind : ZoneKind := spell.zone.kind) : Option (CostSpec × Option ObjectId) :=
+  let selfEnv : EvalEnv := { controller := p, sourceId := some spell.id }
+  let selfMatch :=
+    face.staticAbilities.findSome? fun
+      | .costModifier cond? .thisSpell (.alternativeCost cs) =>
+        if cond?.all (EvalExpr.evalCondition g selfEnv) then some (cs, none) else none
+      | _ => none
+  match selfMatch with
+  | some hit => some hit
+  | none =>
+    let mv := g.actualCastManaValue spell face
+    let spellView := EvalExpr.spellFaceView g spell face p mv
+    let peerObjs := g.battlefield ++ g.zoneObjects .command
+    peerObjs.findSome? fun o =>
+      let srcCtrl := (g.controllerOf o).getD o.owner
+      if !g.stillInGame srcCtrl then none
+      else
+        let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
+        (g.staticAbilities o).findSome? fun ab =>
+          match ab with
+          | .costModifier cond? (.spells casterFilter spellPred nth? notFrom? activeZones fromZone? duringYourTurnOnly onceEachTurn) mod =>
+            if activeZones.contains o.zone.kind &&
+                EvalExpr.matchesPlayerFilter g env casterFilter p &&
+                (!duringYourTurnOnly || g.isOnActiveTeam srcCtrl) &&
+                (!onceEachTurn || !g.optionalOnceUsedThisTurn o.id) &&
+                notFrom?.all (fun zk => origZoneKind != zk) &&
+                fromZone?.all (fun zk => origZoneKind == zk) &&
+                nth?.all (fun n => g.countMatchingSpellsCastThisTurn p env spellPred + 1 == n) &&
+                cond?.all (EvalExpr.evalCondition g env) &&
+                EvalExpr.evalObjectPred g env spellView spellPred then
+              match mod with
+              | .alternativeFree =>
+                some (CostSpec.ofMana ManaCost.zero, if onceEachTurn then some o.id else none)
+              | .alternativeCost cs =>
+                some (cs, if onceEachTurn then some o.id else none)
+              | _ => none
+            else none
+          | _ => none
+
 /-- Active static `CostModification.alternativeCost` on `spell` (`face`), if any (CR 118.9a). -/
-def spellStaticAltCostSpec? (g : Game) (p : PlayerId) (spell : GameObject) (face : CardDef) : Option CostSpec :=
-  let env : EvalEnv := { controller := p, sourceId := some spell.id }
-  face.staticAbilities.findSome? fun
-    | .costModifier cond? .thisSpell (.alternativeCost cs) =>
-      if cond?.all (EvalExpr.evalCondition g env) then some cs else none
-    | _ => none
+def spellStaticAltCostSpec? (g : Game) (p : PlayerId) (spell : GameObject) (face : CardDef)
+    (origZoneKind : ZoneKind := spell.zone.kind) : Option CostSpec :=
+  (g.spellStaticAltCostWithSource? p spell face origZoneKind).map Prod.fst
 
 /-- Whether `p` can currently pay the non-mana picks and life of static alternative `CostSpec` `cs`. -/
 def canPayStaticAltCostNonMana (g : Game) (p : PlayerId) (spellId : ObjectId) (cs : CostSpec) : Bool :=
@@ -470,7 +514,7 @@ def proposalCanChooseAltCostSpec (g : Game) (prop : ProposedSpell) : Bool :=
     | some spell =>
       !spell.isAdventureSpell &&
         let rawFace := g.baseCard spell
-        match g.spellStaticAltCostSpec? prop.caster spell rawFace with
+        match g.spellStaticAltCostSpec? prop.caster spell rawFace (origZoneKind := prop.original.zone.kind) with
         | some cs =>
           (g.proposalAltCleanPerm? prop { rawFace with manaCost := cs.mana }).isSome &&
             g.canPayStaticAltCostNonMana prop.caster prop.spellId cs
@@ -580,6 +624,26 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
         (explicitAltCost := hasExplicitAlt)
         (useImplicitPermissions := false)
     (costFace, cost)
+
+/-- Maximum generic mana another player may pay toward `prop` via Assist (CR 702.132a).
+If an effect lets mana of any type be spent to cast the spell (Ruling 1813), the
+non-generic symbols in the spell's cost do not become generic for Assist. -/
+def assistMaxGeneric (g : Game) (prop : ProposedSpell) (spell : GameObject) : Nat :=
+  let hasAnyMana :=
+    prop.origPerm.any (·.anyMana) ||
+      (prop.origPerm.isNone && prop.original.zone == .exile &&
+        g.mayCastExiledBySource prop.caster prop.original)
+  if !hasAnyMana then
+    prop.cost.genericCount
+  else
+    let nonAnyProp : ProposedSpell :=
+      { prop with origPerm := some { (prop.origPerm.getD { player := prop.caster }) with anyMana := false } }
+    let (_, nonAnyCost) := nonAnyProp.effectiveFaceAndCost g spell
+    let nonGenCount := nonAnyCost.symbols.foldl (fun acc s =>
+      match s with
+      | .generic _ | .x => acc
+      | _ => acc + 1) 0
+    prop.cost.genericCount - nonGenCount
 
 
 /-- Validate front-face timing, prohibitions, targets, and mandatory additional

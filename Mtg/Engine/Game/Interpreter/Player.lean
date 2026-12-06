@@ -1215,6 +1215,26 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
       (g.beginResolutionChoice chooser
         (.chooseOption (.color 0 none "choose a color: 0 white, 1 blue, 2 black, 3 red, 4 green"))
         s!"{(g.player chooser).name} chooses a color", none, #[])
+  | .giveCounters whoExpr kind amtExpr =>
+    let n := (EvalExpr.evalValue g env amtExpr).toNat
+    if n == 0 then (g, none, #[])
+    else
+      let ps := (EvalExpr.evalPlayer g env whoExpr).filter g.stillInGame
+      let g := ps.foldl (fun g p =>
+        (g.record (GameEvent.playerCounters g.turnNumber p kind (.put n) (byPlayer := some ctx.controller) (cause := cause)))
+          |>.logMsg s!"{(g.player p).name} gets {kind.countersPhrase n}") g
+      (g, some { players := ps, countersChanged := Int.ofNat (n * ps.size), succeeded := !ps.isEmpty }, #[])
+  | .secretNumberBid biddersExpr =>
+    let ordered := g.apnapOrder.filter fun q =>
+      g.stillInGame q && EvalExpr.matchesPlayerFilter g env biddersExpr q
+    if ordered.isEmpty then
+      (g, some { succeeded := false }, #[])
+    else
+      let first := ordered[0]!
+      let rest := ordered.extract 1 ordered.size
+      (g.beginResolutionChoice first
+        (.chooseOption (.secretBid rest #[] ctx.controller))
+        s!"{(g.player first).name} secretly chooses a number", none, #[])
 
 end Game
 end Mtg.Engine
