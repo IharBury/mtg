@@ -12,6 +12,42 @@ compiling in parallel with `State.PermanentReducers` and `State.Queries`.
 namespace Mtg.Engine
 namespace Game
 
+/-- Remap `oldId -> newId` in active `.perpetual` continuous effects when an object
+changes zones (Pearl Collector ruling #3: perpetual modifications persist across all
+zone changes until the end of the game). -/
+private def remapPerpetualEffects (g : Game) (oldId newId : ObjectId) : Game :=
+  if oldId == newId then g
+  else if !g.activeEffects.any (fun (_, e) =>
+      match e with
+      | .layered (.objects ids) _ .perpetual => ids.contains oldId
+      | _ => false) then g
+  else
+    { g with
+      activeEffects := g.activeEffects.map fun (eid, e) =>
+        match e with
+        | .layered (.objects ids) le .perpetual =>
+          if ids.contains oldId then
+            (eid, .layered (.objects (ids.map (fun x => if x == oldId then newId else x))) le .perpetual)
+          else (eid, e)
+        | _ => (eid, e) }
+
+/-- Remove `id` from active `.perpetual` continuous effects when the object ceases to exist. -/
+private def prunePerpetualEffects (g : Game) (id : ObjectId) : Game :=
+  if !g.activeEffects.any (fun (_, e) =>
+      match e with
+      | .layered (.objects ids) _ .perpetual => ids.contains id
+      | _ => false) then g
+  else
+    { g with
+      activeEffects := g.activeEffects.filterMap fun (eid, e) =>
+        match e with
+        | .layered (.objects ids) le .perpetual =>
+          if ids.contains id then
+            let ids' := ids.filter (· != id)
+            if ids'.isEmpty then none else some (eid, .layered (.objects ids') le .perpetual)
+          else some (eid, e)
+        | _ => some (eid, e) }
+
 /-- Apply one `ZoneEvent` in isolation (CR 400.6, 400.7, 111.10, 704.5d–e). -/
 def applyZoneEvent (g : Game) (e : ZoneEvent) (evIdx? : Option Nat := none) : Game :=
   match e with
@@ -121,6 +157,7 @@ def applyZoneEvent (g : Game) (e : ZoneEvent) (evIdx? : Option Nat := none) : Ga
       let printed : CardDef := adjustTokenCardDef after.token printed0
       let fresh := materialize printed (some existing)
       let g := g.replaceObjectMoved existing.id fresh
+      let g := g.remapPerpetualEffects existing.id newId
       let g :=
         { g with
           nextObjectId := max g.nextObjectId (newId.raw + 1)
@@ -141,6 +178,10 @@ def applyZoneEvent (g : Game) (e : ZoneEvent) (evIdx? : Option Nat := none) : Ga
         let printed := adjustTokenCardDef after.token printed0
         let fresh := materialize printed none
         let g := g.putObject fresh
+        let g :=
+          match before.id with
+          | some bid => g.remapPerpetualEffects bid newId
+          | none => g
         let g :=
           { g with
             nextObjectId := max g.nextObjectId (newId.raw + 1)
@@ -226,7 +267,7 @@ def applyZoneEvent (g : Game) (e : ZoneEvent) (evIdx? : Option Nat := none) : Ga
         | some cur => g.stripFromZoneList id cur.zone
         | none => g
       let g := g.stripFromZoneList id object.zone
-      g.removeObjectById id
+      (g.prunePerpetualEffects id).removeObjectById id
 
 /-- The object a moved object became, following `ZoneEvent.moved` records in
 `g.events` (CR 400.7). -/

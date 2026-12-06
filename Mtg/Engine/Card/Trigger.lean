@@ -91,6 +91,10 @@ def dividedDamage? (ab : TriggeredAbility) : Option (Nat × Nat) :=
 def onceEachTurn (ab : TriggeredAbility) : Bool :=
   ab.limit == .onceEachTurn
 
+/-- True when this ability has `"This ability triggers only once."` (lifetime cap per permanent). -/
+def onceEver (ab : TriggeredAbility) : Bool :=
+  ab.limit == .once
+
 /-- True when this ability has `"Do this only once each turn."` (MSH 69). -/
 def optionalOnceEachTurn (ab : TriggeredAbility) : Bool :=
   ab.limit == .optionalOnceEachTurn

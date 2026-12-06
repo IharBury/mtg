@@ -54,6 +54,7 @@ inductive CounterKind where
   | contract
   | odor
   | tide
+  | acorn
 deriving Inhabited, BEq, DecidableEq
 
 namespace CounterKind
@@ -100,6 +101,7 @@ def oracleName : CounterKind → String
   | .contract => "contract"
   | .odor => "odor"
   | .tide => "tide"
+  | .acorn => "acorn"
 
 /-- Every counter kind, in constructor order. -/
 def all : List CounterKind := [
@@ -108,7 +110,7 @@ def all : List CounterKind := [
   .indestructible, .lifelink, .hone, .shadow, .lore, .story, .time, .haste,
   .vigilance, .flying, .menace, .reach, .deathtouch, .firstStrike, .doubleStrike,
   .decayed, .exalted, .hexproof, .poison, .peace, .promotion, .vow,
-  .contract, .odor, .tide
+  .contract, .odor, .tide, .acorn
 ]
 
 private def words (s : String) : List String :=

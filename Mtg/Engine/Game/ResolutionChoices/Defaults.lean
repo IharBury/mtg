@@ -239,6 +239,19 @@ def defaultChoiceAction (g : Game) (p : PlayerId) (choice : ResolutionChoice)
     | .secretBidWinner tied _ => if tied.isEmpty then .decline else .chooseMode 0
     | .demonstrateOpponent _ opps => if opps.isEmpty then .decline else .chooseMode 0
     | .attachAuraToPlayer _ opps _ => if opps.isEmpty then .decline else .chooseMode 0
+    | .flashbackCost options =>
+      if options.isEmpty then .decline
+      else
+        let playableIdxs := (List.range options.size).filter fun i =>
+          !Game.flashbackRequiresDiscard options[i]! || !(g.discardableHandIds p).isEmpty
+        let idxs := if playableIdxs.isEmpty then List.range options.size else playableIdxs
+        if forAgent then
+          let best := idxs.foldl (fun best i =>
+            if options[i]!.mana.manaValue < options[best]!.mana.manaValue then i else best)
+            (idxs.headD 0)
+          .chooseMode best
+        else
+          .chooseMode (idxs.headD 0)
 
   -- 5. castDuringResolution
   | .castDuringResolution spec =>

@@ -6,6 +6,7 @@ import Mtg.Engine.Catalog.StarTrek
 import Mtg.Engine.Catalog.StarTrekCommander
 import Mtg.Engine.Catalog.StarTrekStardates
 import Mtg.Engine.Catalog.MysteryBoosterCommander
+import Mtg.Engine.Catalog.MysteryBoosterCommanderAcorn
 
 /-!
 # Catalog helper and single-card parse guards
@@ -145,5 +146,17 @@ open Mtg.Engine.Catalog
 #guard theUnluckiestPlaneswalker.name == "The Unluckiest Planeswalker" &&
   theUnluckiestPlaneswalker.canBeCommander && theUnluckiestPlaneswalker.modellingError?.isNone
 #guard yumeChroniclerOfValor.name == "Yume, Chronicler of Valor" && yumeChroniclerOfValor.modellingError?.isNone
+
+#guard rubyCollector.name == "Ruby Collector" && rubyCollector.modellingError?.isNone
+#guard caseOfTheLostWitness.name == "Case of the Lost Witness" &&
+  caseOfTheLostWitness.hasSubtype .«case» && caseOfTheLostWitness.modellingError?.isNone
+#guard emeraldCollector.name == "Emerald Collector" && emeraldCollector.modellingError?.isNone
+#guard oracleOfTheAlpha.name == "Oracle of the Alpha" && oracleOfTheAlpha.modellingError?.isNone
+#guard pearlCollector.name == "Pearl Collector" && pearlCollector.modellingError?.isNone
+#guard perforatorCrocodile.name == "Perforator Crocodile" && perforatorCrocodile.modellingError?.isNone
+#guard overcooked.name == "Overcooked" && overcooked.modellingError?.isNone
+#guard sapphireCollector.name == "Sapphire Collector" && sapphireCollector.modellingError?.isNone
+#guard jetCollector.name == "Jet Collector" && jetCollector.modellingError?.isNone
+#guard euruAcornScrounger.name == "Euru, Acorn Scrounger" && euruAcornScrounger.modellingError?.isNone
 
 end Mtg.Engine.Tests.CatalogGuards

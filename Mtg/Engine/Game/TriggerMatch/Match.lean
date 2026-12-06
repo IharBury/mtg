@@ -37,9 +37,12 @@ CR 603.2d `extraTriggerCopies`, and Windcrag Siege Mardu attack doubling. -/
   else if ab.onceEachTurn &&
       (post.loggedTriggeredThisTurn source.id ab ||
         fs.any (fun (sid, a) => sid == source.id && a == ab)) then (w, fs)
+  else if ab.onceEver &&
+      (post.loggedTriggeredEver source.id ab ||
+        fs.any (fun (sid, a) => sid == source.id && a == ab)) then (w, fs)
   else if ab.optionalOnceEachTurn && post.optionalOnceUsedThisTurn source.id then (w, fs)
   else
-    let fs := if ab.onceEachTurn then fs.push (source.id, ab) else fs
+    let fs := if ab.onceEachTurn || ab.onceEver then fs.push (source.id, ab) else fs
     let curSource :=
       if source.isLkiSnapshot || board.findObject? source.id == some source then source
       else

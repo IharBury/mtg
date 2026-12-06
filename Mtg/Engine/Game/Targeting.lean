@@ -126,8 +126,8 @@ checked so it cannot target itself under CR 115.5. -/
 partial def legalTargetsForDomain (g : Game) (caster : PlayerId) (domain : TargetDomain)
     (sourceId : Option ObjectId := none)
     (stackSelfId : Option ObjectId := none)
-    (priorTargetSlots : Array (Array Target) := #[]) : Array Target :=
-  let env : EvalEnv := { controller := caster, sourceId, targetSlots := priorTargetSlots }
+    (priorTargetSlots : Array (Array Target) := #[])
+    (chosenXOverride : Option Nat := none) : Array Target :=
   let selfStackId : Option ObjectId :=
     stackSelfId.orElse fun _ =>
       let stackSource? := sourceId.bind fun sid =>
@@ -139,6 +139,24 @@ partial def legalTargetsForDomain (g : Game) (caster : PlayerId) (domain : Targe
         | some prop =>
           if sourceId.isNone || prop.sourceId == sourceId then some prop.spellId else none
         | none => none
+  let chosenXSourceId : Option ObjectId :=
+    selfStackId.orElse fun _ =>
+      g.resolvingSpell.bind fun rid =>
+        match g.findObject? rid with
+        | some ro =>
+          if sourceId.isNone || some rid == sourceId || ro.sourceId == sourceId then some rid
+          else none
+        | none => none
+  let chosenXVal : Nat :=
+    match chosenXOverride with
+    | some x => x
+    | none =>
+      match chosenXSourceId.bind fun sid => (g.findObject? sid).bind fun o =>
+          o.chosenX.orElse (fun _ => g.chosenXOf? o.id) with
+      | some x => x
+      | none => 0
+  let env : EvalEnv :=
+    { controller := caster, sourceId, targetSlots := priorTargetSlots, chosenX := chosenXVal }
   match domain with
   | .player pf =>
     let ps := g.livingPlayers.filter fun pl =>
@@ -241,24 +259,29 @@ partial def legalTargetsForDomain (g : Game) (caster : PlayerId) (domain : Targe
       (collectZone zk).foldl pushUniqueTarget acc) #[]
   | .anyOf ds =>
     ds.foldl (fun acc d =>
-      (g.legalTargetsForDomain caster d sourceId stackSelfId priorTargetSlots).foldl pushUniqueTarget acc) #[]
+      (g.legalTargetsForDomain caster d sourceId stackSelfId priorTargetSlots chosenXOverride).foldl pushUniqueTarget acc) #[]
 
 /-- Legal single-target candidates for one `TargetSlot`, accounting for
 conditional domain overrides (`altDomainIf?`) and gating (`onlyIf?`). -/
 def legalTargetsForSlot (g : Game) (caster : PlayerId) (slot : TargetSlot)
     (sourceId : Option ObjectId := none)
     (stackSelfId : Option ObjectId := none)
-    (priorTargetSlots : Array (Array Target) := #[]) : Array Target :=
+    (priorTargetSlots : Array (Array Target) := #[])
+    (chosenXOverride : Option Nat := none) : Array Target :=
   let condOk :=
     match slot.onlyIf? with
     | none => true
     | some cond =>
       let effSource := sourceId.orElse fun _ => (g.proposedSpell.map (·.spellId)).orElse fun _ => g.resolvingSpell
-      EvalExpr.evalCondition g { controller := caster, sourceId := effSource, targetSlots := priorTargetSlots } cond
+      let chosenXVal :=
+        chosenXOverride.getD
+          ((stackSelfId.orElse fun _ => g.proposedSpell.map (·.spellId)).bind (fun sid =>
+            (g.findObject? sid).bind fun o => o.chosenX.orElse (fun _ => g.chosenXOf? o.id)) |>.getD 0)
+      EvalExpr.evalCondition g { controller := caster, sourceId := effSource, targetSlots := priorTargetSlots, chosenX := chosenXVal } cond
   if !condOk then #[]
   else
     g.legalTargetsForDomain caster
-      (g.effectiveSlotDomain caster slot sourceId priorTargetSlots) sourceId stackSelfId priorTargetSlots
+      (g.effectiveSlotDomain caster slot sourceId priorTargetSlots) sourceId stackSelfId priorTargetSlots chosenXOverride
 
 private def canAssignDistinctCardTypes : List (Array CardType) → Array CardType → Bool
   | [], _ => true
@@ -689,12 +712,13 @@ respecting CR 115.3 distinctness, cross-slot `priorTargetSlots` dependencies,
 and `GroupTargetConstraint`s. -/
 def legalTargetsForSpec (g : Game) (caster : PlayerId) (spec : TargetSpec)
     (sourceId : Option ObjectId := none)
-    (stackSelfId : Option ObjectId := none) : Array Target :=
+    (stackSelfId : Option ObjectId := none)
+    (chosenXOverride : Option Nat := none) : Array Target :=
   let spec := g.expandForEachSpec caster spec (stackObjId := stackSelfId) (sourceId := sourceId)
   match spec.slots.toList with
   | [] => #[]
   | [slot] =>
-    let raw := g.legalTargetsForSlot caster slot sourceId stackSelfId
+    let raw := g.legalTargetsForSlot caster slot sourceId stackSelfId (chosenXOverride := chosenXOverride)
     let cands :=
       match slot.groupConstraint? with
       | some gc => raw.filter fun t => g.satisfiesGroupConstraint caster sourceId gc #[t]
@@ -711,7 +735,7 @@ def legalTargetsForSpec (g : Game) (caster : PlayerId) (spec : TargetSpec)
     if !spec.slots.any slotMentionsTarget then
       let slotCands : Array (Array Target) :=
         spec.slots.map fun s =>
-          let raw := g.legalTargetsForSlot caster s sourceId stackSelfId
+          let raw := g.legalTargetsForSlot caster s sourceId stackSelfId (chosenXOverride := chosenXOverride)
           match s.groupConstraint? with
           | some gc => raw.filter fun t => g.satisfiesGroupConstraint caster sourceId gc #[t]
           | none => raw
@@ -726,7 +750,7 @@ def legalTargetsForSpec (g : Game) (caster : PlayerId) (spec : TargetSpec)
         spec.slots.map fun s =>
           if slotMentionsTarget s then #[]
           else
-            let raw := g.legalTargetsForSlot caster s sourceId stackSelfId
+            let raw := g.legalTargetsForSlot caster s sourceId stackSelfId (chosenXOverride := chosenXOverride)
             match s.groupConstraint? with
             | some gc => raw.filter fun t => g.satisfiesGroupConstraint caster sourceId gc #[t]
             | none => raw
@@ -734,7 +758,7 @@ def legalTargetsForSpec (g : Game) (caster : PlayerId) (spec : TargetSpec)
         let s := spec.slots[si]!
         if !slotMentionsTarget s then staticSlotCands[si]!
         else
-          let raw := g.legalTargetsForSlot caster s sourceId stackSelfId priorSlots
+          let raw := g.legalTargetsForSlot caster s sourceId stackSelfId priorSlots chosenXOverride
           match s.groupConstraint? with
           | some gc => raw.filter fun t => g.satisfiesGroupConstraint caster sourceId gc #[t]
           | none => raw
@@ -813,16 +837,39 @@ def expandEachOpponentEffect (g : Game) (p : PlayerId) (e : Effect)
     let expandedSpec := g.expandForEachSpec p e.targets e.allowsZeroTargets stackObjId sourceId
     { e with targets := expandedSpec }
 
+private def astMentionsChosenX : AstFold Bool :=
+  { expr := { shortCircuit := id, onValueExpr := fun v acc => acc || v == .chosenX } }
+
+/-- True when any target slot in `spec` references `ValueExpr.chosenX` (e.g.,
+`"target creature card with mana value X"`). -/
+def targetSpecMentionsChosenX (spec : TargetSpec) : Bool :=
+  astMentionsChosenX.foldTargetSpec false spec
+
 /-- Whether enough distinct legal targets exist for `e` (CR 115.3 / 115.5 / 601.2c):
 delegates directly to `legalTargetsForSpec` over `e.effectiveTargetSpec` after
-expanding `forEach?` slots. -/
+expanding `forEach?` slots. When checking pre-announcement legality for a target
+filter that references `ValueExpr.chosenX`, checks whether some non-negative `X`
+admits legal targets (e.g., Jet Collector returning a creature card with MV X). -/
 def effectHasEnoughTargets (g : Game) (p : PlayerId) (e : Effect)
     (sourceId : Option ObjectId := none)
     (stackSelfId : Option ObjectId := none) : Bool :=
   let e := g.expandEachOpponentEffect p e stackSelfId (sourceId := sourceId)
   let spec := e.effectiveTargetSpec
   if spec.isEmpty || e.allowsZeroTargets || spec.allowsZero then true
-  else !(g.legalTargetsForSpec p spec sourceId stackSelfId).isEmpty
+  else if !(g.legalTargetsForSpec p spec sourceId stackSelfId).isEmpty then true
+  else if stackSelfId.isNone && g.proposedSpell.isNone && targetSpecMentionsChosenX spec then
+    let candidateXs : Array Nat := Id.run do
+      let mut xs : Array Nat := #[]
+      for o in g.objects do
+        let mv := g.objectManaValue o
+        if mv > 0 && !xs.contains mv then xs := xs.push mv
+        if o.isOnBattlefield && g.isCreature o then
+          let pw := (max 0 (g.power o)).toNat
+          if pw > 0 && !xs.contains pw then xs := xs.push pw
+      return xs
+    candidateXs.any fun x =>
+      !(g.legalTargetsForSpec p spec sourceId stackSelfId (chosenXOverride := some x)).isEmpty
+  else false
 
 /-- Legal targets for a triggered ability (CR 603.3d / 601.2c). `sourceId` is
 the object that generated the ability, used to exclude “another” creature. -/

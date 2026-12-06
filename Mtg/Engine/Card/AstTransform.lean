@@ -108,6 +108,7 @@ partial def mapCostItem (tr : AstTransform) : CostItem → CostItem
   | .reveal cnt flt => .reveal (tr.mapCostCountSpec cnt) (tr.expr.mapObjectPred flt)
   | .waterbend amt => .waterbend (tr.expr.mapValueExpr amt)
   | .havePlayerDraw who cnt => .havePlayerDraw (tr.expr.mapPlayerExpr who) (tr.expr.mapValueExpr cnt)
+  | .forage => .forage
   | .or choices => .or (choices.map (mapCostSpec tr))
 
 partial def mapCostSpec (tr : AstTransform) (cs : CostSpec) : CostSpec :=
@@ -244,7 +245,7 @@ partial def mapTriggerPattern (tr : AstTransform) : TriggerPattern → TriggerPa
     .createTokens (tr.expr.mapPlayerFilter who) (tr.expr.mapObjectPred tp)
   | .sacrifice who subj =>
     .sacrifice (tr.expr.mapPlayerFilter who) (tr.expr.mapObjectPred subj)
-  | .drawCard who ex => .drawCard (tr.expr.mapPlayerFilter who) ex
+  | .drawCard who ex nth? => .drawCard (tr.expr.mapPlayerFilter who) ex nth?
   | .discard who cp cyc =>
     .discard (tr.expr.mapPlayerFilter who) (tr.expr.mapObjectPred cp) cyc
   | .becomesTapped subj yt ft ck => .becomesTapped (tr.expr.mapObjectPred subj) yt ft ck
@@ -737,6 +738,9 @@ partial def mapCreateOp (tr : AstTransform) : CreateOp → CreateOp
     .tokens (tr.expr.mapPlayerExpr who) (tr.expr.mapValueExpr cnt)
       (mapTokenSpec tr spec) (tr.mapEnterMods mods)
   | .emblem who emb => .emblem (tr.expr.mapPlayerExpr who) (mapEmblemSpec tr emb)
+  | .conjure who cnt spec dest mods shuf =>
+    .conjure (tr.expr.mapPlayerExpr who) (tr.expr.mapValueExpr cnt) spec
+      (tr.mapDestZoneSpec dest) (tr.mapEnterMods mods) shuf
 
 partial def mapDelayedTriggerSpec (tr : AstTransform)
     (d : DelayedTriggerSpec) : DelayedTriggerSpec :=

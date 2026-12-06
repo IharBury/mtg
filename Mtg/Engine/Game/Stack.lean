@@ -98,6 +98,10 @@ structure ProposedSpell where
   altCostAnnounced : Bool := false
   /-- Chosen non-mana/mana `CostSpec` alternative cost to pay at CR 601.2h (e.g. Flare of Fortitude). -/
   altCostSpec? : Option CostSpec := none
+  /-- Flashback cost choice has been announced when multiple flashback abilities exist (CR 702.34a). -/
+  flashbackCostAnnounced : Bool := false
+  /-- Chosen flashback `CostSpec` when casting via flashback (CR 702.34a). -/
+  flashbackCostSpec? : Option CostSpec := none
   /-- The proposed spell will be kicked if this is true. -/
   kicked : Bool := false
   /-- Kicker has been announced (paid or declined). -/

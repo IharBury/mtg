@@ -25,22 +25,30 @@ open Mtg.Engine.OracleNorm
     return (parseNounPhrase npStr).map fun np => wrap .any (.permanentDied np.filter.pred 1)
   if let some npStr := bSl.dropSuffixLow? " left the battlefield" then
     return (parseNounPhrase npStr).map fun np => wrap .any (.permanentLeftBattlefield np.filter.pred)
+  let parseEnteredCounted (npStr : String) : Option (ObjectPred × Nat) :=
+    match splitFirstCI? npStr " or more " with
+    | some (cntStr, restNp) =>
+      match parseNatWord? cntStr, parseNounPhrase restNp with
+      | some n, some np => some (np.filter.pred, n)
+      | _, _ => none
+    | none =>
+      (parseNounPhrase npStr).map fun np => (np.filter.pred, 1)
   if let some (npStr, underStr) := bSl.splitFirstLow? " entered under " false then
     let whoStr := (dropSuffixCI? underStr "'s control").getD
       ((dropSuffixCI? underStr " control").getD underStr)
-    match parseNounPhrase npStr, parsePlayerFilter? whoStr with
-    | some np, some pf => return some (wrap pf (.permanentEntered np.filter.pred))
+    match parseEnteredCounted npStr, parsePlayerFilter? whoStr with
+    | some (pred, n), some pf => return some (wrap pf (.permanentEntered pred n))
     | _, _ => pure ()
   if let some (npStr, underStr) := bSl.splitFirstLow? " entered the battlefield under " false then
     let whoStr := (dropSuffixCI? underStr "'s control").getD
       ((dropSuffixCI? underStr " control").getD underStr)
-    match parseNounPhrase npStr, parsePlayerFilter? whoStr with
-    | some np, some pf => return some (wrap pf (.permanentEntered np.filter.pred))
+    match parseEnteredCounted npStr, parsePlayerFilter? whoStr with
+    | some (pred, n), some pf => return some (wrap pf (.permanentEntered pred n))
     | _, _ => pure ()
   if let some npStr := bSl.dropSuffixLow? " entered the battlefield" then
-    return (parseNounPhrase npStr).map fun np => wrap .any (.permanentEntered np.filter.pred)
+    return (parseEnteredCounted npStr).map fun (pred, n) => wrap .any (.permanentEntered pred n)
   if let some npStr := bSl.dropSuffixLow? " entered" then
-    return (parseNounPhrase npStr).map fun np => wrap .any (.permanentEntered np.filter.pred)
+    return (parseEnteredCounted npStr).map fun (pred, n) => wrap .any (.permanentEntered pred n)
   return none
 
 @[noinline] private def parseTurnHistoryPlayerAction? (bSl : LowerSlice)

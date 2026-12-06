@@ -545,6 +545,7 @@ structure EventObject where
   prepared        : Bool                 := false
   harnessed       : Bool                 := false
   saddled         : Bool                 := false
+  solved          : Bool                 := false
   goaded                : Bool                 := false
   goadedBy              : Array PlayerId       := #[]
   goadedUntilNextTurnOf : Array PlayerId       := #[]

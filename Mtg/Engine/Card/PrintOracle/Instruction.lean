@@ -405,6 +405,36 @@ private def printCreateOp (h : PrintOracleHooks) (ctx : PrintCtx) (targets : Tar
     let bodyS := if parts.isEmpty then "" else s!" with \"{String.intercalate " " parts}\""
     let whoS := match who with | .you => "you get" | p => s!"{printPlayerRef ctx targets p anaphor0} gets"
     applyCap ctx s!"{whoS} an emblem{bodyS}"
+  | .conjure who count spec dest mods shuffleAfter =>
+    let itemS :=
+      match spec with
+      | .powerNine => "the Power Nine"
+      | .namedCard c =>
+        match printCountInt count with
+        | some 1 => s!"a card named {c.name}"
+        | some n => s!"{englishNumber n} cards named {c.name}"
+        | none => s!"{printVal ctx count} cards named {c.name}"
+    let destS :=
+      match dest with
+      | .hand .controller => "into your hand"
+      | .hand (.player p) => s!"into {printPossessivePlayer ctx targets p anaphor0} hand"
+      | .hand .owner => "into your hand"
+      | .library .controller _ _ => "into your library"
+      | .library (.player p) _ _ => s!"into {printPossessivePlayer ctx targets p anaphor0} library"
+      | .library .owner _ _ => "into your library"
+      | .battlefield _ => "onto the battlefield"
+      | .graveyard => "into your graveyard"
+      | .exile => "into exile"
+    let attachS :=
+      match mods.attachTo? with
+      | some host => s!" attached to {printObjRef ctx targets host anaphor0}"
+      | none => ""
+    let shufS := if shuffleAfter then ", then shuffle" else ""
+    let base :=
+      match who with
+      | .you => s!"conjure {itemS} {destS}{attachS}{shufS}"
+      | p => s!"{printPlayerRef ctx targets p anaphor0} conjures {itemS} {destS}{attachS}{shufS}"
+    applyCap ctx base
 
 private def printPermanentOp (ctx : PrintCtx) (targets : TargetSpec)
     (op : PermanentOp) (anaphor0 : Array Nat) : String :=
@@ -485,6 +515,8 @@ private def printPermanentOp (ctx : PrintCtx) (targets : TargetSpec)
       | .ringBearer, _ => s!"{subj} becomes your Ring-bearer"
       | .saddled, true => s!"{subj} becomes saddled"
       | .saddled, false => s!"{subj} is no longer saddled"
+      | .solved, true => s!"{subj} becomes solved"
+      | .solved, false => s!"{subj} is no longer solved"
     applyCap ctx base
   | .removeFromCombat objs =>
     applyCap ctx s!"remove {printObjRef ctx targets objs anaphor0} from combat"
@@ -887,6 +919,7 @@ private partial def printInstallEffectOp (h : PrintOracleHooks) (ctx : PrintCtx)
         s!"{subj} can't become untapped{durSp}"
       | _, .applyRule (.game (.doesntUntapDuringUntapStep .self none)) =>
         s!"{subj} doesn't untap during its controller's untap step{durSp}"
+      | .perpetual, _ => s!"{subj} perpetually {renderMod mod}"
       | _, _ => s!"{subj} {renderMod mod}{durSp}"
     applyCap ctx base
   | .applyRule dur rule =>

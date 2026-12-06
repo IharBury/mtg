@@ -122,6 +122,9 @@ private partial def applyContinuousModToObj (g : Game) (env : EvalEnv) (ctx : In
     else
       match dur with
       | .untilEndOfTurn => g.grantUntilEotLogged o effKs
+      | .perpetual =>
+        (g.createEffect (.layered (.objects #[o.id]) (.abilities { keywords := effKs } .none) dur) (cause := some cause)).logMsg
+          s!"{g.name o} perpetually gains {KeywordAbility.joinedAnd effKs}"
       | _ =>
         (g.createEffect (.layered (.objects #[o.id]) (.abilities { keywords := effKs } .none) dur) (cause := some cause)).logMsg
           s!"{g.name o} gains {KeywordAbility.joinedAnd effKs}"

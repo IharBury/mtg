@@ -167,6 +167,55 @@ def execCreate (g : Game) (ctx : InterpCtx) (op : CreateOp) : Game × Array Inte
       else
         (g.createCommandObject p emblemCard).logMsg s!"{(g.player p).name} gets an emblem") g
     (g, #[])
+  | .conjure whoExpr countExpr spec dest mods shuffleAfter =>
+    let n := (EvalExpr.evalValue g env countExpr).toNat
+    if n == 0 then (g, #[])
+    else
+      let pids := EvalExpr.evalPlayer g env whoExpr
+      let baseCards := spec.toCardDefs
+      let cards : Array CardDef :=
+        if n == 1 then baseCards
+        else Id.run do
+          let mut acc : Array CardDef := Array.mkEmpty (baseCards.size * n)
+          for _ in [0:n] do
+            acc := acc ++ baseCards
+          return acc
+      let extraCounters : CounterBag := mods.counters.filterMap fun (k, ve) =>
+        let c := (EvalExpr.evalValue g env ve).toNat
+        if c > 0 then some (k, c) else none
+      let attachHost? : Option ObjectId :=
+        mods.attachTo?.bind fun oe => (resolveLiveObjects g env oe)[0]?.map (·.id)
+      let attachPl? : Option PlayerId :=
+        mods.attachToPlayer?.bind fun pe => (EvalExpr.evalPlayer g env pe)[0]?
+      let resolveDestOwner (ownerSpec : DestOwnerSpec) (defaultP : PlayerId) : PlayerId :=
+        match ownerSpec with
+        | .owner | .controller => defaultP
+        | .player pe => (EvalExpr.evalPlayer g env pe)[0]?.getD defaultP
+      let g' := Id.run do
+        let mut g := g
+        for p in pids do
+          if g.stillInGame p then
+            let (destZone, enterCtrl?) : Zone × Option PlayerId :=
+              match dest with
+              | .battlefield dOwner => (.battlefield, some (resolveDestOwner dOwner p))
+              | .hand dOwner => (.hand (resolveDestOwner dOwner p), none)
+              | .library dOwner _ _ => (.library (resolveDestOwner dOwner p), none)
+              | .graveyard => (.graveyard p, none)
+              | .exile => (.exile, none)
+            let (g1, _) := g.conjureCards p cards destZone
+              (enteringController? := enterCtrl?)
+              (tapped := mods.tapped)
+              (extraCounters := extraCounters)
+              (attachToHost? := attachHost?)
+              (attachToPlayer? := attachPl?)
+              (cause := some cause)
+            g := g1
+            if shuffleAfter then
+              match destZone with
+              | .library libP => g := g.shuffleLibrary libP
+              | _ => pure ()
+        return g
+      (g', #[])
 
 /-! ### Action Family 3: `permanent` -/
 
@@ -819,6 +868,9 @@ def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) : Game × Arra
       | .saddled =>
         let g := g.record (GameEvent.designation g.turnNumber (g.snapshot o) .saddled value (cause := cause))
         if value then g.logMsg s!"{g.name o} becomes saddled" else g
+      | .solved =>
+        let g := g.record (GameEvent.designation g.turnNumber (g.snapshot o) .solved value (cause := cause))
+        if value then g.logMsg s!"{g.name o} becomes solved" else g
       | .ringBearer =>
         if value then g.setRingBearer ctx.controller (some o.id) (cause := some cause) else g) g, #[])
   | .removeFromCombat objs =>

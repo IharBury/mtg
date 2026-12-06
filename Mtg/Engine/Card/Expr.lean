@@ -106,6 +106,7 @@ inductive ObjectHistoryPred where
   | putIntoGraveyardFromBattlefieldThisTurn
   | putIntoGraveyardFromAnywhereThisTurn
   | putIntoGraveyardFromLibraryThisTurn
+  | enteredFrom (zone : ZoneKind) (yourZone : Bool := false)
 
 /-- Pure predicate over an object's Layer 1–7d characteristics, status, relations,
 and turn/cast history (35 constructors, < 40 tag budget). -/
@@ -244,7 +245,7 @@ deriving Inhabited, BEq, HasTextChange
 /-- Turn-history event pattern matched by `EventHistoryPred` against `Game.events`
 (17 constructors). -/
 inductive EventPattern where
-  | permanentEntered (pred : ObjectPred)
+  | permanentEntered (pred : ObjectPred) (minCount : Nat := 1)
   | permanentDied (pred : ObjectPred) (minCount : Nat := 1)
   | permanentLeftBattlefield (pred : ObjectPred)
   | permanentReturnedToHand (pred : ObjectPred)
@@ -308,6 +309,7 @@ inductive DurationExpr where
   | whileInZone (obj : ObjectExpr) (zone : ZoneKind)
   | whileTapped (obj : ObjectExpr)
   | indefinite
+  | perpetual
 deriving Inhabited, BEq, HasTextChange
 
 /-! ### Smart Constructors and Helpers -/

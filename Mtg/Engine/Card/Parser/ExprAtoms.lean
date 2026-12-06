@@ -225,7 +225,7 @@ def parseSimpleObjectExpr? (raw : String) : Option ObjectExpr :=
   match s with
   | "this" | "this permanent" | "this creature" | "this artifact" | "this enchantment"
   | "this land" | "this planeswalker" | "this spell" | "this card" | "this token"
-  | "this saga" | "this spacecraft" | "this equipment" | "this aura" | "this vehicle"
+  | "this saga" | "this case" | "this spacecraft" | "this equipment" | "this aura" | "this vehicle"
   | "it" | "~" => some .this
   | "target" | "target permanent" | "target creature" | "target spell" | "target card" =>
     some (.target 0)
@@ -363,6 +363,7 @@ def nounModifierMap : Std.HashMap String (ObjectPred × Bool) :=
     ("prepared", (.hasDesignation .prepared, false)),
     ("harnessed", (.hasDesignation .harnessed, false)),
     ("saddled", (.hasDesignation .saddled, false)),
+    ("solved", (.hasDesignation .solved, false)),
     ("colorless", (.colorCount .eq 0, false)),
     ("monocolored", (.colorCount .eq 1, false)),
     ("multicolored", (.colorCount .ge 2, false)),
@@ -382,7 +383,7 @@ private def predRank (p : ObjectPred) : Nat :=
     | .combatRole .blocked | .combatRole .unblocked
     | .isFaceDown _ | .isCommander
     | .hasDesignation .goaded | .hasDesignation .prepared | .hasDesignation .harnessed
-    | .hasDesignation .saddled => 2
+    | .hasDesignation .saddled | .hasDesignation .solved => 2
     | .any #[.combatRole .attacking, .combatRole .blocking] => 2
     | .colorCount .eq 0 | .colorCount .eq 1 | .colorCount .ge 2 => 3
     | .not (.hasType _) => 4

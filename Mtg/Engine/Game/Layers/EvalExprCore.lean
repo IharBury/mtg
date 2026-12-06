@@ -558,6 +558,16 @@ partial def evalObjectPredWith (ops : CharacteristicOps) (g : Game) (env : EvalE
           | .rules (.zone (.moved _ after (.library _) (.graveyard _) _ _ _ _)) =>
             after.id == some oid
           | _ => false) lo hi
+    | .enteredFrom zk yourZone =>
+      match v.id? with
+      | none => false
+      | some oid =>
+        let owner? := if yourZone then some env.controller else none
+        st.events.any fun e =>
+          match e.change with
+          | .rules (.zone (.moved _ after fromZ .battlefield _ _ _ _)) =>
+            after.id == some oid && zoneMatchesKindAndOwner fromZ zk owner?
+          | _ => false
   | .chosenAnchorIs anchor =>
     viewChosenAnchor? v == some anchor
 

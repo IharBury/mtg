@@ -186,6 +186,13 @@ def exactCondStaticMap : Std.HashMap String (Option Condition → Array StaticAb
         .ruleModifying c (.play (.mayPlayFrom .you .library (.hasType .land) true)),
         .ruleModifying c (.play (.mayPlayFrom .you .library (.hasType .creature) false))
       ]),
+    ("you may play lands and cast spells from the top of your library",
+      fun c => #[.ruleModifying c (.play (.mayPlayFrom .you .library .anyObject true))]),
+    ("you may look at the top card of your library any time and you may play lands and cast spells from the top of your library",
+      fun c => #[.ruleModifying c (.all #[
+        .play (.lookAtTopOfLibrary .you false),
+        .play (.mayPlayFrom .you .library .anyObject true)
+      ])]),
     ("each creature you control with toughness greater than its power assigns combat damage equal to its toughness rather than its power",
       fun c => #[.ruleModifying c (.combat (.assignCombatDamageByToughness StaticAbility.scopeCreaturesYouControl true))]),
     ("creatures you control assign combat damage equal to toughness if greater",

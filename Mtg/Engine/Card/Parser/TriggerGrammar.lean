@@ -83,6 +83,9 @@ private def stepClauseMap : Std.HashMap String TriggerPattern :=
     ("each draw step", .stepBegins .draw (.player .any)),
     ("your first main phase", .stepYourFirstMain),
     ("your precombat main phase", .stepYourFirstMain),
+    ("your second main phase", .stepBegins .postcombatMain (.player .you)),
+    ("your postcombat main phase", .stepBegins .postcombatMain (.player .you)),
+    ("each second main phase", .stepBegins .postcombatMain (.player .any)),
     ("combat on your turn", .stepYourBeginCombat),
     ("your combat phase", .stepYourBeginCombat),
     ("combat on each opponent's turn", .stepOpponentBeginCombat),
@@ -175,6 +178,7 @@ private abbrev AtomicTriggerResult :=
     (cSl.dropSuffixLow? " during each of your turns").map (·, some .you)
     |>.orElse (fun _ => (cSl.dropSuffixLow? " during each opponent's turn").map (·, some .opponent))
     |>.orElse (fun _ => (cSl.dropSuffixLow? " each turn").map (·, none))
+    |>.orElse (fun _ => (cSl.dropSuffixLow? " in a turn").map (·, none))
   if let some (coreTurn, duringTurn?) := turnSplit? then
     let afterPoss? := (dropPrefixCI? coreTurn "your ").orElse (fun _ => dropPrefixCI? coreTurn "their ")
     if let some afterPoss := afterPoss? then
@@ -281,6 +285,12 @@ private abbrev AtomicTriggerResult :=
 
 @[noinline] private def parsePlayerLedVerbTrigger? (who : PlayerFilter)
     (rSl : LowerSlice) (cardName : String) : Option AtomicTriggerResult := Id.run do
+  if let some drawStr := (rSl.dropPrefixLow? "draw ").orElse (fun _ => rSl.dropPrefixLow? "draws ") then
+    if let some coreTurn := (dropSuffixCI? drawStr " in a turn").orElse (fun _ => dropSuffixCI? drawStr " each turn") then
+      if let some afterPoss := (dropPrefixCI? coreTurn "your ").orElse (fun _ => dropPrefixCI? coreTurn "their ") then
+        if let some ordStr := dropSuffixCI? afterPoss " card" then
+          if let some ord := parseOrdinalWord? ordStr then
+            return some (.drawCard who false (some ord), .perOccurrence, .unlimited, #[.battlefield])
   if let some playStr := (rSl.dropPrefixLow? "play a card from ").orElse
       (fun _ => rSl.dropPrefixLow? "plays a card from ") then
     if let some z := parseZoneKind? playStr then
@@ -335,12 +345,19 @@ private abbrev AtomicTriggerResult :=
         if let some n := parseNatWord? nStr then
           return some (.attacks (.all #[.hasType .creature, .controlledBy who]) .any false 1 (some (Int.ofNat n)),
             .oncePerBatch, firstTimeLimit, #[.battlefield])
-    if let some (pred, _) := parseTriggerSubjectPred? atkRest cardName then
+    let (atkRest1, minN) : String × Nat :=
+      match splitFirstCI? atkRest " or more " with
+      | some (nStr, restS) =>
+        match parseNatWord? nStr with
+        | some n => (restS, n)
+        | none => (atkRest, 1)
+      | none => (atkRest, 1)
+    if let some (pred, _) := parseTriggerSubjectPred? atkRest1 cardName then
       let fullPred :=
         match pred with
         | .all ps => .all (ps.push (.controlledBy who))
         | p => .all #[p, .controlledBy who]
-      return some (.attacks fullPred, .oncePerBatch, firstTimeLimit, #[.battlefield])
+      return some (.attacks fullPred .any false minN, .oncePerBatch, firstTimeLimit, #[.battlefield])
   if let some putRest := (rSl.dropPrefixLow? "put ").orElse (fun _ => rSl.dropPrefixLow? "puts ") then
     if let some (ctrPart, subjPart) := splitFirstCI? putRest " on " then
       let ctrLow := lower ctrPart
@@ -816,6 +833,10 @@ def parseTriggerClauses (raw : String) (cardName : String := "") : Array ParsedT
       (cleanClause pre, .onceEachTurn)
     else if let some pre := slC.dropSuffixLow? " this ability triggers only once each turn" then
       (cleanClause pre, .onceEachTurn)
+    else if let some pre := slC.dropSuffixLow? " this ability triggers only once." then
+      (cleanClause pre, .once)
+    else if let some pre := slC.dropSuffixLow? " this ability triggers only once" then
+      (cleanClause pre, .once)
     else if let some pre := slC.dropSuffixLow? " do this only once each turn." then
       (cleanClause pre, .optionalOnceEachTurn)
     else if let some pre := slC.dropSuffixLow? " do this only once each turn" then

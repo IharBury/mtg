@@ -381,8 +381,17 @@ partial def parseTriggeredAbilityComp (raw : String) (cardName : String := "") :
     if let some eff := parseCompositionalEffect qp bodyClean { cardName, isTrigger := true } then
       return some #[TriggeredAbility.sagaChapters (parseChapterNumbers roman) eff]
 
-  -- 2. Extract optional mechanic label (`Mardu —`, `Jeskai —`, `Eminence —`, `Threshold —`, `Corrupted —`)
+  -- 2. Extract optional mechanic label (`Mardu —`, `Jeskai —`, `Eminence —`, `Threshold —`, `Corrupted —`, `To solve —`)
   let (lbl?, body0) := extractLeadingLabel pre
+  if lbl? == some .toSolve then
+    if let some solveCond := parseStaticCondition? body0 cardName then
+      return some #[{
+        word := .at
+        pattern := TriggerPattern.stepYourEndStep
+        interveningIf? := some (.all #[solveCond, .not (Condition.thisMatches (.hasDesignation .solved))])
+        effect := { body := .permanent (.setDesignation .this .solved true) }
+      }]
+    return none
   let hdrs := parseTriggerClauses body0 cardName
   if hdrs.isEmpty then return none
 

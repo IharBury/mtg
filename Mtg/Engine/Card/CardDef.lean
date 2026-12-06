@@ -199,6 +199,10 @@ def kicker (c : CardDef) : Option ManaCost :=
 def teamwork (c : CardDef) : Option Nat :=
   c.keywords.findSome? fun | .teamwork n => some n | _ => none
 
+/-- All printed Flashback `CostSpec`s on `c` (CR 702.34). -/
+def flashbackCosts (c : CardDef) : Array CostSpec :=
+  c.keywords.filterMap fun | .flashback cost => some cost | _ => none
+
 /-- Printed Flashback `CostSpec`, if any (CR 702.34). -/
 def flashbackCost? (c : CardDef) : Option CostSpec :=
   c.keywords.findSome? fun | .flashback cost => some cost | _ => none
@@ -610,115 +614,6 @@ def spellLikeEffects (c : CardDef) : Array Effect :=
   modes ++ subEffs
 
 end CardDef
-
-namespace NamedCardToken
-
-/-- Printed Oracle characteristics of a CR 111.11 named-card reference token
-(with `isToken := true`, retaining mana cost, colors, supertypes, types, subtypes,
-P/T, keywords, and abilities). -/
-def toCardDef : NamedCardToken → CardDef
-  | .akromaAngelOfWrath => {
-      name := "Akroma, Angel of Wrath"
-      manaCost := ManaCost.ofGenericAndColors 5 [.white, .white, .white]
-      supertypes := #[.legendary]
-      types := #[.creature]
-      subtypes := #[.angel]
-      isToken := true
-      power := some (.fixed 6)
-      toughness := some (.fixed 6)
-      keywords := #[
-        Keyword.flying, Keyword.firstStrike, Keyword.vigilance,
-        Keyword.trample, Keyword.haste,
-        .protection (.color (.literal .black)),
-        .protection (.color (.literal .red))
-      ]
-    }
-  | .scrybSprites => {
-      name := "Scryb Sprites"
-      manaCost := ManaCost.ofGenericAndColors 0 [.green]
-      types := #[.creature]
-      subtypes := #[.faerie]
-      isToken := true
-      power := some (.fixed 1)
-      toughness := some (.fixed 1)
-      keywords := #[Keyword.flying]
-    }
-  | .lordOfThePit => {
-      name := "Lord of the Pit"
-      manaCost := ManaCost.ofGenericAndColors 4 [.black, .black, .black]
-      types := #[.creature]
-      subtypes := #[.demon]
-      isToken := true
-      power := some (.fixed 7)
-      toughness := some (.fixed 7)
-      keywords := #[Keyword.flying, Keyword.trample]
-      triggeredAbilities := #[{
-        word := .at
-        pattern := .stepBegins .upkeep (.player .you)
-        effect := {
-          body := .bind ⟨0⟩
-            (.moveZone
-              (.inZones .battlefield (.all #[.otherThan .this, .hasType .creature, .controlledBy .you]))
-              .graveyard .sacrifice
-              { choice? := some { chooser := .controller, count := .exact (.const 1) } })
-            (Instruction.ifThen (.not (.stepSucceeded ⟨0⟩))
-              (.damage (.deal .this (.players .you) (.const 7))))
-        }
-      }]
-    }
-  | .baneslayerAngel => {
-      name := "Baneslayer Angel"
-      manaCost := ManaCost.ofGenericAndColors 3 [.white, .white]
-      types := #[.creature]
-      subtypes := #[.angel]
-      isToken := true
-      power := some (.fixed 5)
-      toughness := some (.fixed 5)
-      keywords := #[
-        Keyword.flying, Keyword.firstStrike, Keyword.lifelink,
-        .protection (.subtype (.literal .demon)),
-        .protection (.subtype (.literal .dragon))
-      ]
-    }
-  | .giantBadger => {
-      name := "Giant Badger"
-      manaCost := ManaCost.ofGenericAndColors 1 [.green, .green]
-      types := #[.creature]
-      subtypes := #[(CardSubtype.ofName? "Badger").getD .beast]
-      isToken := true
-      power := some (.fixed 2)
-      toughness := some (.fixed 2)
-      triggeredAbilities := #[{
-        word := .whenever
-        pattern := .blocks (.sameAs .this)
-        effect := {
-          body := Instruction.pumpFixed .this 2 2
-        }
-      }]
-    }
-  | .blackLotus => {
-      name := "Black Lotus"
-      manaCost := ManaCost.zero
-      types := #[.artifact]
-      isToken := true
-      activatedAbilities := #[{
-        cost := CostSpec.ofItems #[.tapSelf, .sacrifice (.exact 1) .self]
-        effect := {
-          body := .player (.addMana .you { spec := .oneOf .anyColor (.const 3) })
-        }
-      }]
-    }
-  | .ferozsBan => {
-      name := "Feroz's Ban"
-      manaCost := ManaCost.ofGeneric 6
-      types := #[.artifact]
-      isToken := true
-      staticAbilities := #[
-        .costModifier none (.spells .any (.hasType .creature)) (.increaseGeneric (.const 2))
-      ]
-    }
-
-end NamedCardToken
 
 namespace SubFace
 

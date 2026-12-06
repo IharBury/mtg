@@ -390,6 +390,31 @@ inductive NamedCardToken where
   | ferozsBan
 deriving DecidableEq, Inhabited, BEq
 
+/-- Named non-token card created by conjure effects (MBA; 13 constructors). -/
+inductive NamedConjuredCard where
+  | moxRuby
+  | moxEmerald
+  | moxPearl
+  | moxSapphire
+  | moxJet
+  | ancestralRecall
+  | blackLotus
+  | timetwister
+  | timeWalk
+  | fblthpTheLost
+  | stabWound
+  | foodFight
+  | chitterspitter
+deriving DecidableEq, Inhabited, BEq
+
+/-- Specification of card(s) conjured into the game (MBA; 2 constructors). -/
+inductive ConjureSpec where
+  /-- One (or `count`) copy of a specific named card. -/
+  | namedCard (card : NamedConjuredCard)
+  /-- All nine cards of the Power Nine (Oracle of the Alpha). -/
+  | powerNine
+deriving DecidableEq, Inhabited, BEq
+
 /-- Whose zone, control, or choice a moved object uses (3 constructors). -/
 inductive DestOwnerSpec where
   /-- The resolving ability/spell's controller (control, zone, or chooser). -/

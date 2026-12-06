@@ -51,6 +51,8 @@ inductive ProposalChange where
   | impendingAnnounced (v : Bool)
   | altCostAnnounced (v : Bool)
   | altCostSpec (v : Option CostSpec)
+  | flashbackCostAnnounced (v : Bool)
+  | flashbackCostSpec (v : Option CostSpec)
   | kicked (v : Bool)
   | kickerAnnounced (v : Bool)
   | timesKicked (n : Nat)
@@ -278,6 +280,8 @@ inductive EffectDuration where
   | whileInZone (obj : ObjectId) (z : Zone)
   /-- Lasts indefinitely (until the affected object leaves its zone, CR 400.7 / 611.2a). -/
   | indefinite
+  /-- Lasts perpetually across all zone changes until the end of the game (Alchemy / MBA). -/
+  | perpetual
 deriving DecidableEq, Inhabited, BEq
 
 /-- Whether this duration is a resolving-effect timed or `untilSourceLeaves`
@@ -287,7 +291,7 @@ def EffectDuration.isTimedResolvingDuration : EffectDuration → Bool
   | .untilNextTurnOf _ | .untilEndOfNextTurnOf _ | .untilSourceLeaves _ => true
   | .whileSourceOnBattlefield _ | .whileTapped _ | .whileSourceHasCounter _ _
   | .whilePlayerHasCounter _ _
-  | .whileControlledBy _ _ | .whileInZone _ _ | .indefinite => false
+  | .whileControlledBy _ _ | .whileInZone _ _ | .indefinite | .perpetual => false
 
 /-- Whether this duration ends in the cleanup step of the current turn (CR 514.2). -/
 @[inline] def EffectDuration.endsAtCleanup : EffectDuration → Bool

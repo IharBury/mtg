@@ -15,12 +15,12 @@ namespace Game
     (target : ModeChoiceTarget) (available : Array Nat) (answer : ChoiceAnswer) :
     Except String Game := do
   match target with
-  | .interp isLibrary _ cardId? recordDilemma _ _ =>
+  | .interp isLibrary topLabel cardId? recordDilemma _ _ =>
     let idx? : Option Nat :=
       match answer with
       | .mode i => some i
       | .accept => if isLibrary then some 0 else none
-      | .decline => if isLibrary then some 1 else none
+      | .decline => if isLibrary then some 1 else if topLabel == "forage" then some 2 else none
       | _ => none
     match idx? with
     | none =>
@@ -575,6 +575,32 @@ namespace Game
     | _ => throw "Choose an opponent to attach the Aura to"
   | _ => return g
 
+@[noinline] private def answerChooseOptionFlashbackCost (g : Game) (p : PlayerId)
+    (options : Array CostSpec) (answer : ChoiceAnswer) : Except String Game := do
+  match answer with
+  | .mode idx =>
+    let some chosen := options[idx]? | throw "Choose a flashback cost (CR 702.34a)"
+    let some prop := g.proposedSpell | return g.change (.pending .none)
+    let some spell := g.findObject? prop.spellId | return g.change (.pending .none)
+    let needsDisc := Game.flashbackRequiresDiscard chosen
+    if needsDisc && (g.discardableHandIds p).isEmpty then
+      throw s!"{g.name spell}'s flashback cost requires discarding a card"
+    let prop' : ProposedSpell :=
+      { prop with
+        flashbackCostAnnounced := true
+        flashbackCostSpec? := some chosen
+        needsDiscardCard := needsDisc }
+    let (_, newCost) := prop'.effectiveFaceAndCost g spell
+    let g := g.changes #[
+      .pending .none,
+      .proposal (.flashbackCostAnnounced true),
+      .proposal (.flashbackCostSpec (some chosen)),
+      .proposal (.needsDiscardCard needsDisc),
+      .proposal (.cost newCost)]
+    let g := g.logMsg s!"{(g.player p).name} chooses flashback cost {chosen.toNotation} (CR 702.34a)"
+    return g.advanceProposalWindow .entry
+  | _ => throw "Choose a flashback cost (mode)"
+
 /-- Handle `ResolutionChoice.chooseOption`. -/
 def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectId)
     (kind : OptionChoiceKind) (answer : ChoiceAnswer) : Except String Game :=
@@ -588,6 +614,8 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
     answerChooseOptionCombatAssist g p kind answer
   | .secretBid .. | .secretBidWinner .. | .demonstrateOpponent .. | .attachAuraToPlayer .. =>
     answerChooseOptionBidDemoAura g p kind answer
+  | .flashbackCost options =>
+    answerChooseOptionFlashbackCost g p options answer
 
 end Game
 end Mtg.Engine

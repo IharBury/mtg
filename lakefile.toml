@@ -93,6 +93,7 @@ roots = [
   "Mtg.Engine.Card.PrintOracle",
   "Mtg.Engine.Card.CardDefPrint",
   "Mtg.Engine.Card.CardRepr",
+  "Mtg.Engine.Card.NamedCards",
 ]
 
 # Precompiled plugin for the Oracle text normalizer, compositional parser, and
