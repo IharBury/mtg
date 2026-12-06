@@ -597,8 +597,7 @@ private def g0 := miniAfterDraw
   mustHold "3.replay" (replayOk #[gCopyPrep2])
 
 #guard
-  -- 3a(ii). Source-less `dealDamageFrom` protection, `replaceDamage` `effSrc?`, and general
-  --         `(q, dur)` player protection via `Interpreter.applyRule`:
+  -- 3a(ii-a). Source-less `dealDamageFrom` protection (sync and across `.chooseReplacement`).
   let protColorlessDef : CardDef := {
     creature "P57i3 ProtColorless" ManaCost.empty #[.knight] 3 5 with
     keywords := #[.protection .colorless]
@@ -610,9 +609,6 @@ private def g0 := miniAfterDraw
   let gProt0 := addPermanent (addPermanent g0 protColorlessDef p0 p0) protAllDef p0 p0
   let pColObj := (gProt0.permanentsOf p0).find? (·.name == protColorlessDef.name) |>.get!
   let pAllObj := (gProt0.permanentsOf p0).find? (·.name == protAllDef.name) |>.get!
-  -- Source-less (`source := none`, `sourceSnap := none`) damage IS dealt to `.protection .colorless`
-  -- and IS prevented by `.protection .everything` — including when interrupted by `.chooseReplacement`
-  -- (both opening a replacement choice itself AND entering while `.chooseReplacement` is already open)!
   let gProt1 := gProt0.dealDamageFrom "Nameless" pColObj 2 (source := none) (sourceSnap := none) (cause := some testCause)
   let gProt2 := gProt1.dealDamageFrom "Nameless" pAllObj 2 (source := none) (sourceSnap := none) (cause := some testCause)
   let protRepA : ReplacementId := { kind := .addNoncombatDamage, object := some pColObj.id }
@@ -623,7 +619,6 @@ private def g0 := miniAfterDraw
       (cause := some testCause)).createEffect
       (.replacement { id := protRepB, affectedPlayer := p0, kind := .multiplyDamage none 2 })
       (cause := some testCause)
-  -- (a) Source-less `dealDamageFrom` itself opens `.chooseReplacement` on `pColObj`:
   let gProtPauseCol :=
     gProtRep0.dealDamageFrom "Nameless" pColObj 1 (source := none) (sourceSnap := none) (cause := some testCause)
   let pauseColSrcNone :=
@@ -631,14 +626,12 @@ private def g0 := miniAfterDraw
       | .work (.dealDamageFrom _ none tid _ _ _ _) => tid == pColObj.id
       | _ => false
   let gProtPauseColDone := mustApply gProtPauseCol p0 (.chooseReplacement protRepA)
-  -- Same replacement-paused call on `pAllObj` (`.protection .everything`) is prevented (`0` damage):
   let gProtPauseAll :=
     gProtRep0.dealDamageFrom "Nameless" pAllObj 1 (source := none) (sourceSnap := none) (cause := some testCause)
   let gProtPauseAllDone : Game :=
     match gProtPauseAll.pending with
     | .chooseReplacement .. => mustApply gProtPauseAll p0 (.chooseReplacement protRepA)
     | _ => gProtPauseAll
-  -- (b) Source-less `dealDamageFrom` entered while an unrelated `.chooseReplacement` is ALREADY open:
   let openRepA : ReplacementId := { kind := .addNoncombatDamage, object := some pAllObj.id }
   let openRepB : ReplacementId := { kind := .multiplyDamage, object := some pAllObj.id }
   let gProtOpen0 :=
@@ -654,8 +647,19 @@ private def g0 := miniAfterDraw
     | .work (.dealDamageFrom _ none id _ _ _ _) => id == tid
     | _ => false
   let gProtOpenDone := mustApply gProtOpen2 p1 (.chooseReplacement openRepA)
-  -- Active `.replacement` `multiplyDamage` with `some redSrcObj.id` matches `effSrc?` from `srcEvent?`
-  -- even when `source := none` (e.g. departed LKI source):
+  let protSrcLessOk :=
+    (gProt2.object! pColObj.id).status.damage == 2 &&
+    (gProt2.object! pAllObj.id).status.damage == 0 &&
+    pauseColSrcNone &&
+    (gProtPauseColDone.object! pColObj.id).status.damage == 4 &&
+    (gProtPauseAllDone.object! pAllObj.id).status.damage == 0 &&
+    gProtOpen2.tasks.any (hasSrcLessDealFrom pColObj.id) &&
+    (gProtOpenDone.object! pColObj.id).status.damage == 2
+  mustHold "3a_protSrcLess" protSrcLessOk &&
+  mustHold "3.replay" (replayOk #[gProt2, gProtPauseColDone, gProtPauseAllDone, gProtOpenDone])
+
+#guard
+  -- 3a(ii-b). `replaceDamage` `effSrc?` from `srcEvent?` (departed LKI) and general player protection via `Interpreter.applyRule`.
   let redSrcDef : CardDef := {
     creature "P57i3 RedSrc" { symbols := #[.colored .red] } #[.goblin] 1 1 with
   }
@@ -675,7 +679,6 @@ private def g0 := miniAfterDraw
   let gRepSrc3 :=
     gRepSrc2.dealDamageFrom redSrcDef.name (gRepSrc2.object! tgtBear.id) 1
       (source := none) (sourceSnap := some redSnap) (cause := some testCause)
-  -- General player protection `(q, dur)` via `Interpreter`: protection from red until EOT!
   let gPlProt0 := addPermanent g0 redSrcDef p1 p1
   let p1RedSrc := (gPlProt0.permanentsOf p1)[0]!
   let gPlProt1 :=
@@ -685,27 +688,14 @@ private def g0 := miniAfterDraw
   let gPlProt2 := gPlProt1.dealDamageToPlayer p0 3 (source := some p1RedSrc) (cause := some testCause)
   let gPlProtEot := gPlProt2.clearTurnActivations
   let gPlProtAfterEot := gPlProtEot.dealDamageToPlayer p0 3 (source := some p1RedSrc) (cause := some testCause)
-  let protCompleteOk :=
-    (gProt2.object! pColObj.id).status.damage == 2 &&
-    (gProt2.object! pAllObj.id).status.damage == 0 &&
-    pauseColSrcNone &&
-    (gProtPauseColDone.object! pColObj.id).status.damage == 4 &&
-    (gProtPauseAllDone.object! pAllObj.id).status.damage == 0 &&
-    gProtOpen2.tasks.any (hasSrcLessDealFrom pColObj.id) &&
-    (gProtOpenDone.object! pColObj.id).status.damage == 2 &&
+  let protReplAndPlayerOk :=
     (gRepSrc3.object! tgtBear.id).status.damage == 2 &&
     gPlProt1.playerProtectedFrom p0 (some p1RedSrc) &&
     (gPlProt2.player p0).life == lifeBeforeProt &&
     !gPlProtEot.playerProtectedFrom p0 (some p1RedSrc) &&
     (gPlProtAfterEot.player p0).life == lifeBeforeProt - 3
-  mustHold "3a_protComplete" protCompleteOk &&
-  mustHold "3.replay" (replayOk #[gProt2]) &&
-  mustHold "3.replay" (replayOk #[gProtPauseColDone]) &&
-  mustHold "3.replay" (replayOk #[gProtPauseAllDone]) &&
-  mustHold "3.replay" (replayOk #[gProtOpenDone]) &&
-  mustHold "3.replay" (replayOk #[gRepSrc3]) &&
-  mustHold "3.replay" (replayOk #[gPlProt2]) &&
-  mustHold "3.replay" (replayOk #[gPlProtAfterEot])
+  mustHold "3a_protReplAndPlayer" protReplAndPlayerOk &&
+  mustHold "3.replay" (replayOk #[gRepSrc3, gPlProt2, gPlProtAfterEot])
 
 #guard
   -- 3a(iii). Layer-5 non-battlefield `.colors` & Layer-6 peer/emblem fast paths & CR 305.7 `triggeredAbilities`:

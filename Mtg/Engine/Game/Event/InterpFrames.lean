@@ -126,6 +126,7 @@ inductive PostStep where
   | resumeTriggerModesAfterLeave (p : PlayerId) (objectId : ObjectId)
       (minTotal maxTotal : Nat) (chosen : Array Nat)
   | resumeProposalCostAfterLeave (p : PlayerId) (savedP : Pending)
+  | resumeAssistPayAfterLeave (p : PlayerId)
   | runAfterRandom (after : AfterRandom)
   | finishEndCombatPhase (remainingStackIds : Array ObjectId) (actor : PlayerId)
       (cause : EventCause) (stage : EndCombatPhaseStage)

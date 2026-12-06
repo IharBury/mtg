@@ -5,7 +5,7 @@ import Mtg.Engine.Tests.Common
 # `#guard`-Free Reality Fracture (FRA) Fixtures (`Mtg.Engine.Tests.RealityFractureFixtures`)
 
 Shared Reality Fracture game-state fixtures extracted from
-`Mtg.Engine.Tests.RealityFracture` so `FraOracleTests` and `Mtg.Demo.RenderTests`
+`Mtg.Engine.Tests.RealityFracture` so `FraOracleTests` and `Mtg.Demo.RenderTestsB`
 elaborate in parallel without importing `#guard`-bearing sibling test suites.
 -/
 

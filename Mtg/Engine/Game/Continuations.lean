@@ -1,5 +1,8 @@
-import Mtg.Engine.Game.Concede
+import Mtg.Engine.Game.Combat
 import Mtg.Engine.Game.ManaAbilities
+import Mtg.Engine.Game.Mulligans
+import Mtg.Engine.Game.SpellResolution
+import Mtg.Engine.Game.StateBasedActions
 
 /-!
 # Atomic WorkStep & PostStep Dispatch
@@ -290,6 +293,22 @@ partial def stepPostStepWith (g : Game) (drain : TrampolineDrain) (step : PostSt
       else g
     else if g.over then
       g.completeActiveResolutions
+    else g
+  | .resumeAssistPayAfterLeave p =>
+    if g.over then
+      g.completeActiveResolutions
+    else if let some prop := g.proposedSpell then
+      if prop.caster == p && g.stillInGame p then
+        let g :=
+          match g.payAndFinishProposedSpellWith drain prop (alwaysGrantPriorityOnReverse := true) with
+          | .ok g' => g'
+          | .error _ =>
+            g.reverseProposedSpellWith drain (resumeContinuation := true) (alwaysGrantPriority := true)
+        if !g.over && g.pending == .none && g.continuations.isEmpty &&
+            g.triggerNeedingTargets.isSome then
+          g.promptTriggerTargetsIfNeeded
+        else g
+      else g
     else g
   | .runAfterRandom after =>
     g.runInGameAfterRandomWith drain after (guardDeparted := true)

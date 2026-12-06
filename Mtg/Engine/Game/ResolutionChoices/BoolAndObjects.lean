@@ -1,4 +1,4 @@
-import Mtg.Engine.Game.PriorityActions
+import Mtg.Engine.Game.Decisions
 import Mtg.Engine.Game.ResolutionChoices.Common
 
 /-!

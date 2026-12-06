@@ -1,5 +1,4 @@
 import Mtg.Engine.Card.PrintOracle
-import Mtg.Engine.Game.PriorityActions
 import Mtg.Engine.Game.ResolutionChoices.Common
 
 /-!
@@ -462,7 +461,8 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
       .proposal (.cost newCost),
       .proposal (.assistPaymentDone true),
       .proposal (.assistPaidGeneric k)]
-    g.finishProposedSpell
+    let some prop' := g.proposedSpell | return g
+    g.payAndFinishProposedSpell prop'
   | .secretBid remaining bids controller =>
     let bid? : Option Nat :=
       match answer with

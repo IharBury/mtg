@@ -29,7 +29,9 @@ import Mtg.Engine.Tests.Leaving
 import Mtg.Engine.Tests.Marvel
 import Mtg.Engine.Tests.RealityFracture
 import Mtg.Engine.Tests.RealityFractureCommander
-import Mtg.Engine.Tests.ParseOracle
+import Mtg.Engine.Tests.ParseOracleA
+import Mtg.Engine.Tests.ParseOracleB
+import Mtg.Engine.Tests.ParseOracleC
 import Mtg.Engine.Tests.MayCast
 import Mtg.Engine.Tests.Draw
 import Mtg.Engine.Tests.ReturnToHand

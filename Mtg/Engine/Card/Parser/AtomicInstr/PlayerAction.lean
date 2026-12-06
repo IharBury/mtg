@@ -107,11 +107,91 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
   return none
 
 
-/-- Lead-verb dispatcher for `"reselect"`, `"add"`, `"draw"`, `"scry"`, `"surveil"`,
-`"discover"`, `"proliferate"`, `"amass"`, `"empower"`, `"look"`, `"counter"`,
-`"copy"`, `"choose"`, and `"take"` clauses. -/
-def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSlice)
-    (lead : String) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
+@[noinline] private def parseDrawLead? (ctx : DiscourseCtx) (sl : LowerSlice) :
+    Option (Instruction × Bool × DiscourseCtx) := Id.run do
+  let some rest := sl.dropPrefixLow? "draw " | return none
+  let rSl := LowerSlice.of rest
+  if rSl.low == "an additional card" then
+    return some (.player (.drawCards .you (.const 1)), false, ctx)
+  if let some eqStr := rSl.dropPrefixLow? "cards equal to " then
+    if lower eqStr == "the difference" then
+      return some (.player (.drawCards .you (.binary .max (.const 0) (.binary .sub (.const 10) (.playerMetric .handSize .you)))), true, ctx)
+    if let some v := parseValueWithCtx ctx eqStr then
+      return some (.player (.drawCards .you v), true, ctx)
+  if let some everyStr := rSl.dropPrefixLow? "a card for every " then
+    if let some v := parseValueExpr ("for every " ++ everyStr) then
+      return some (.player (.drawCards .you v), true, ctx)
+  if let some eachStr := rSl.dropPrefixLow? "a card for each " then
+    let eSl := LowerSlice.of eachStr
+    if eSl.low == "card you've discarded this turn" || eSl.low == "card you discarded this turn" then
+      return some (.player (.drawCards .you (.playerMetric .cardsDiscardedThisTurn .you)), true, ctx)
+    if let some amongStr := eSl.dropPrefixLow? "color among " then
+      if let some (obj, ctx1) := parseObjWithCtx ctx amongStr then
+        return some (.player (.drawCards .you (.colorCountAmong obj)), true, ctx1)
+    if let some amongStr := eSl.dropPrefixLow? "card type among " then
+      if let some (obj, ctx1) := parseObjWithCtx ctx amongStr then
+        return some (.player (.drawCards .you (.cardTypeCount obj)), true, ctx1)
+    if let some gyRest := eSl.dropPrefixLow? "graveyard with " then
+      if let some nStr := dropSuffixCI? gyRest " or more cards in it" then
+        if let some n := parseNatWord? nStr then
+          let amt := ValueExpr.playerMetric .one (.matching .anyPlayer (.metric .graveyardSize .ge (.const (Int.ofNat n))))
+          return some (.player (.drawCards .you amt), false, ctx)
+    if eSl.endsWithLow " tapped this way" || eSl.endsWithLow " destroyed this way" ||
+        eSl.endsWithLow " exiled this way" || eSl.endsWithLow " sacrificed this way" ||
+        eSl.endsWithLow " discarded this way" then
+      let amt := match ctx.lastActionVar? with | some v => ValueExpr.stepMetric .movedCount v | none => .eventAmount
+      return some (.player (.drawCards .you amt), false, ctx)
+    if let some (kPart, srcPart) := eSl.splitFirstLow? " counter on " then
+      match CounterKind.ofPrefix ((splitWordsRaw kPart).toList.map lower), parseObjWithCtx ctx srcPart with
+      | some (ek, _), some (srcObj, ctx1) =>
+        return some (.player (.drawCards .you (.counterCount (some ek) srcObj)), true, ctx1)
+      | _, _ => pure ()
+    if let some np := parseNounPhrase eachStr then
+      let amt := ValueExpr.aggregate .count .one (.inZones np.filter.zones np.filter.pred)
+      return some (.player (.drawCards .you amt), false, ctx)
+  if let some nStr0 := (rSl.dropSuffixLow? " cards").orElse (fun _ => rSl.dropSuffixLow? " card") then
+    let n0Low := lower nStr0
+    let (nStr, ctxD) : String × DiscourseCtx :=
+      if n0Low.contains "target player's" then
+        let (idx, c1) := ctx.pushTargetSlot { domain := .player .any }
+        (nStr0.replace "target player's" "that player's", { c1 with lastPlayer? := some (.target idx) })
+      else if n0Low.contains "target opponent's" then
+        let (idx, c1) := ctx.pushTargetSlot { domain := .player .opponent }
+        (nStr0.replace "target opponent's" "that player's", { c1 with lastPlayer? := some (.target idx) })
+      else (nStr0, ctx)
+    if let some v := parseValueWithCtx ctxD nStr then
+      let isBindable := match v with | .const 1 | .stepMetric _ _ => false | _ => true
+      return some (.player (.drawCards .you v), isBindable, ctxD)
+  return none
+
+@[noinline] private def parseChooseLead? (ctx : DiscourseCtx) (sl : LowerSlice) :
+    Option (Instruction × Bool × DiscourseCtx) := Id.run do
+  let some rest := sl.dropPrefixLow? "choose " | return none
+  if let some (pickStr, _) := splitFirstUnquotedCI? rest ", then destroy the rest" then
+    if let some (cntR, predRaw) := parseExprCountRange? pickStr then
+      if let some np := parseNounPhrase predRaw then
+        let ch : MoveChoiceSpec := { chooser := .controller, count := cntR, invertSelection := true }
+        return some (.moveZone (.inZones .battlefield np.filter.pred) .graveyard .destroy { choice? := some ch }, true, ctx)
+  if let some (lhs, rhs) := splitFirstUnquotedCI? rest " and " then
+    if (lower lhs).contains "target " && (lower rhs).contains "target " then
+      match parseTargetSlot lhs, parseTargetSlot rhs with
+      | some s1, some s2 =>
+        let (_, ctx1) := ctx.pushTargetSlot s1
+        let (_, ctx2) := ctx1.pushTargetSlot s2
+        return some (.noop, false, ctx2)
+      | _, _ => pure ()
+  if (lower rest).contains "target " then
+    if let some slot := parseTargetSlot rest then
+      let (idx, ctx1) := ctx.pushTargetSlot slot
+      let ctx2 :=
+        match slot.domain with
+        | .player _ => { ctx1 with lastPlayer? := some (.target idx) }
+        | _ => { ctx1 with lastSubject? := some (if slot.count == .exact 1 || slot.count == .upTo 1 then .target idx else .allTargets) }
+      return some (.noop, false, ctx2)
+  return none
+
+@[noinline] private def parseOtherPlayerStackLead? (ctx : DiscourseCtx) (norm : String)
+    (sl : LowerSlice) (lead : String) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
   match lead with
   | "reselect" =>
     if let some rest := sl.dropPrefixLow? "reselect which player or permanent " then
@@ -119,7 +199,6 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
         if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
           return some (.permanent (.reselectAttackTarget obj false), false, ctx1)
     return none
-
   | "add" =>
     let addNorm :=
       match sl.dropPrefixLow? "add an additional " with
@@ -128,81 +207,21 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
     if let some mp := parseManaProductionSpec #[addNorm] ctx.cardName then
       return some (.player (.addMana .you mp), false, ctx)
     return none
-
-  | "draw" =>
-    if let some rest := sl.dropPrefixLow? "draw " then
-      let rSl := LowerSlice.of rest
-      if rSl.low == "an additional card" then
-        return some (.player (.drawCards .you (.const 1)), false, ctx)
-      if let some eqStr := rSl.dropPrefixLow? "cards equal to " then
-        if lower eqStr == "the difference" then
-          return some (.player (.drawCards .you (.binary .max (.const 0) (.binary .sub (.const 10) (.playerMetric .handSize .you)))), true, ctx)
-        if let some v := parseValueWithCtx ctx eqStr then
-          return some (.player (.drawCards .you v), true, ctx)
-      if let some everyStr := rSl.dropPrefixLow? "a card for every " then
-        if let some v := parseValueExpr ("for every " ++ everyStr) then
-          return some (.player (.drawCards .you v), true, ctx)
-      if let some eachStr := rSl.dropPrefixLow? "a card for each " then
-        let eSl := LowerSlice.of eachStr
-        if eSl.low == "card you've discarded this turn" || eSl.low == "card you discarded this turn" then
-          return some (.player (.drawCards .you (.playerMetric .cardsDiscardedThisTurn .you)), true, ctx)
-        if let some amongStr := eSl.dropPrefixLow? "color among " then
-          if let some (obj, ctx1) := parseObjWithCtx ctx amongStr then
-            return some (.player (.drawCards .you (.colorCountAmong obj)), true, ctx1)
-        if let some amongStr := eSl.dropPrefixLow? "card type among " then
-          if let some (obj, ctx1) := parseObjWithCtx ctx amongStr then
-            return some (.player (.drawCards .you (.cardTypeCount obj)), true, ctx1)
-        if let some gyRest := eSl.dropPrefixLow? "graveyard with " then
-          if let some nStr := dropSuffixCI? gyRest " or more cards in it" then
-            if let some n := parseNatWord? nStr then
-              let amt := ValueExpr.playerMetric .one (.matching .anyPlayer (.metric .graveyardSize .ge (.const (Int.ofNat n))))
-              return some (.player (.drawCards .you amt), false, ctx)
-        if eSl.endsWithLow " tapped this way" || eSl.endsWithLow " destroyed this way" ||
-            eSl.endsWithLow " exiled this way" || eSl.endsWithLow " sacrificed this way" ||
-            eSl.endsWithLow " discarded this way" then
-          let amt := match ctx.lastActionVar? with | some v => ValueExpr.stepMetric .movedCount v | none => .eventAmount
-          return some (.player (.drawCards .you amt), false, ctx)
-        if let some (kPart, srcPart) := eSl.splitFirstLow? " counter on " then
-          match CounterKind.ofPrefix ((splitWordsRaw kPart).toList.map lower), parseObjWithCtx ctx srcPart with
-          | some (ek, _), some (srcObj, ctx1) =>
-            return some (.player (.drawCards .you (.counterCount (some ek) srcObj)), true, ctx1)
-          | _, _ => pure ()
-        if let some np := parseNounPhrase eachStr then
-          let amt := ValueExpr.aggregate .count .one (.inZones np.filter.zones np.filter.pred)
-          return some (.player (.drawCards .you amt), false, ctx)
-      if let some nStr0 := (rSl.dropSuffixLow? " cards").orElse (fun _ => rSl.dropSuffixLow? " card") then
-        let n0Low := lower nStr0
-        let (nStr, ctxD) : String × DiscourseCtx :=
-          if n0Low.contains "target player's" then
-            let (idx, c1) := ctx.pushTargetSlot { domain := .player .any }
-            (nStr0.replace "target player's" "that player's", { c1 with lastPlayer? := some (.target idx) })
-          else if n0Low.contains "target opponent's" then
-            let (idx, c1) := ctx.pushTargetSlot { domain := .player .opponent }
-            (nStr0.replace "target opponent's" "that player's", { c1 with lastPlayer? := some (.target idx) })
-          else (nStr0, ctx)
-        if let some v := parseValueWithCtx ctxD nStr then
-          let isBindable := match v with | .const 1 | .stepMetric _ _ => false | _ => true
-          return some (.player (.drawCards .you v), isBindable, ctxD)
-    return none
-
   | "scry" =>
     if let some nStr := sl.dropPrefixLow? "scry " then
       if let some v := parseValueWithCtx ctx nStr then
         return some (.player (.scry .you v), false, ctx)
     return none
-
   | "surveil" =>
     if let some nStr := sl.dropPrefixLow? "surveil " then
       if let some v := parseValueWithCtx ctx nStr then
         return some (.player (.surveil .you v), true, ctx)
     return none
-
   | "discover" =>
     if let some nStr := sl.dropPrefixLow? "discover " then
       if let some v := parseValueWithCtx ctx nStr then
         return some (.player (.discover .you v), true, ctx)
     return none
-
   | "proliferate" =>
     if let some rest := sl.dropPrefixLow? "proliferate " then
       if let some (cntStr, tgtStr?) :=
@@ -216,7 +235,6 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
             if let some (obj, ctx1) := parseObjWithCtx ctx ts then
               return some (.player (.proliferate .you v (some obj)), false, ctx1)
     return none
-
   | "amass" =>
     if let some rest := sl.dropPrefixLow? "amass " then
       let aws := splitWordsRaw rest
@@ -227,7 +245,6 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
         | some sub, some amt => return some (.player (.amass .you sub amt), true, ctx)
         | _, _ => pure ()
     return none
-
   | "empower" =>
     if let some rest := sl.dropPrefixLow? "empower " then
       let ews := splitWordsRaw rest
@@ -237,20 +254,17 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
         | some sub, some amt => return some (.player (.empowerPlaneswalker sub amt), true, ctx)
         | _, _ => pure ()
     return none
-
   | "look" =>
     if let some rest := sl.dropPrefixLow? "look at " then
       if let some whoRaw := dropSuffixCI? rest " hand" then
         if let some (who, ctx1) := parsePossessivePlayerWithCtx ctx whoRaw then
           return some (.player (.reveal who (.inZones (.handOf who) .anyObject)), false, { ctx1 with lastPlayer? := some who })
     return none
-
   | "counter" =>
     if let some rest := sl.dropPrefixLow? "counter " then
       if let some (obj, ctx1) := parseObjWithCtx ctx rest then
         return some (.stack (.counterStack obj false false), false, ctx1)
     return none
-
   | "copy" =>
     if let some rest := sl.dropPrefixLow? "copy " then
       let (objStr, copies) : String × ValueExpr :=
@@ -269,32 +283,6 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
       if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
         return some (.stack (.copyStackObject obj copies false), true, ctx1)
     return none
-
-  | "choose" =>
-    if let some rest := sl.dropPrefixLow? "choose " then
-      if let some (pickStr, _) := splitFirstUnquotedCI? rest ", then destroy the rest" then
-        if let some (cntR, predRaw) := parseExprCountRange? pickStr then
-          if let some np := parseNounPhrase predRaw then
-            let ch : MoveChoiceSpec := { chooser := .controller, count := cntR, invertSelection := true }
-            return some (.moveZone (.inZones .battlefield np.filter.pred) .graveyard .destroy { choice? := some ch }, true, ctx)
-      if let some (lhs, rhs) := splitFirstUnquotedCI? rest " and " then
-        if (lower lhs).contains "target " && (lower rhs).contains "target " then
-          match parseTargetSlot lhs, parseTargetSlot rhs with
-          | some s1, some s2 =>
-            let (_, ctx1) := ctx.pushTargetSlot s1
-            let (_, ctx2) := ctx1.pushTargetSlot s2
-            return some (.noop, false, ctx2)
-          | _, _ => pure ()
-      if (lower rest).contains "target " then
-        if let some slot := parseTargetSlot rest then
-          let (idx, ctx1) := ctx.pushTargetSlot slot
-          let ctx2 :=
-            match slot.domain with
-            | .player _ => { ctx1 with lastPlayer? := some (.target idx) }
-            | _ => { ctx1 with lastSubject? := some (if slot.count == .exact 1 || slot.count == .upTo 1 then .target idx else .allTargets) }
-          return some (.noop, false, ctx2)
-    return none
-
   | "take" =>
     if sl.startsWithLow "take an extra turn" then
       let rule? : Option RuleModification :=
@@ -303,14 +291,20 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
         else none
       return some (.turn (.extraTurn .you rule?), false, ctx)
     return none
-
   | _ => return none
 
-/-- Subject-verb player action clauses (Section 15d):
-protection, life total, reveals, draws, discards, mills, gains, loses, creates,
-sacrifices, amasses, scries, surveils, shuffles. -/
-def parseSubjectPlayerAction? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
-    (_norm : String) (sl : LowerSlice) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
+/-- Lead-verb dispatcher for `"reselect"`, `"add"`, `"draw"`, `"scry"`, `"surveil"`,
+`"discover"`, `"proliferate"`, `"amass"`, `"empower"`, `"look"`, `"counter"`,
+`"copy"`, `"choose"`, and `"take"` clauses. -/
+def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSlice)
+    (lead : String) : Option (Instruction × Bool × DiscourseCtx) :=
+  match lead with
+  | "draw" => parseDrawLead? ctx sl
+  | "choose" => parseChooseLead? ctx sl
+  | _ => parseOtherPlayerStackLead? ctx norm sl lead
+
+@[noinline] private def parseSubjectPlayerProtLifeReveal? (ctx : DiscourseCtx) (sl : LowerSlice) :
+    Option (Instruction × Bool × DiscourseCtx) := Id.run do
   if let some (whoStr, tail) := (sl.splitFirstLow? " has protection from ").orElse
       (fun _ => (sl.splitFirstLow? " gains protection from ").orElse
         (fun _ => sl.splitFirstLow? " gain protection from ")) then
@@ -392,6 +386,10 @@ def parseSubjectPlayerAction? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
       if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
         if let some v := parseValueWithCtx ctx1 nStr then
           return some (Instruction.mill v who, true, ctx1)
+  return none
+
+@[noinline] private def parseSubjectPlayerGainLoseCreate? (qp : QuotedAbilityParsers)
+    (ctx : DiscourseCtx) (sl : LowerSlice) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
   if let some (whoStr, tail) := sl.splitFirstLow? " gains " then
     if let some ctrlRest := dropPrefixCI? tail "control of " then
       let (objStr, dur?) := peelTrailingDuration ctrlRest (some ctx)
@@ -444,6 +442,10 @@ def parseSubjectPlayerAction? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
           let descStr := String.intercalate " " (tws.extract 1 tws.size).toList
           if let some (spec, mods, ctx2) := parseTokenDesc? qp ctx1 descStr parseObjWithCtx then
             return some (.create (.tokens who cnt spec mods), true, ctx2)
+  return none
+
+@[noinline] private def parseSubjectPlayerSacAndMisc? (ctx : DiscourseCtx) (sl : LowerSlice) :
+    Option (Instruction × Bool × DiscourseCtx) := Id.run do
   if let some (whoStr, tail0) := sl.splitFirstLow? " sacrifices " then
     let tail := (dropSuffixCI? tail0 " of their choice").getD tail0
     if let some objStr := dropSuffixCI? whoStr "'s controller" then
@@ -513,5 +515,14 @@ def parseSubjectPlayerAction? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
     if let some v := parseValueWithCtx ctx valStr then
       return some (.life (.set .you v), false, ctx)
   return none
+
+/-- Subject-verb player action clauses (Section 15d):
+protection, life total, reveals, draws, discards, mills, gains, loses, creates,
+sacrifices, amasses, scries, surveils, shuffles. -/
+def parseSubjectPlayerAction? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
+    (_norm : String) (sl : LowerSlice) : Option (Instruction × Bool × DiscourseCtx) :=
+  (parseSubjectPlayerProtLifeReveal? ctx sl).orElse fun _ =>
+    (parseSubjectPlayerGainLoseCreate? qp ctx sl).orElse fun _ =>
+      parseSubjectPlayerSacAndMisc? ctx sl
 
 end Mtg.Engine.Parser

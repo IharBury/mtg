@@ -1,5 +1,9 @@
+import Mtg.Engine.Game.Casting.Completion
+import Mtg.Engine.Game.Interpreter
+import Mtg.Engine.Game.ManaAbilities.Defs
 import Mtg.Engine.Game.Mulligans
-import Mtg.Engine.Game.SpellResolution
+import Mtg.Engine.Game.ProposalReversal.Replay
+import Mtg.Engine.Game.SacrificeDiscard
 
 /-!
 # Proposal Resumption, Reversal, and Mid-Choice Continuation Helpers
@@ -1393,6 +1397,70 @@ end
 
 def autoResolveSingleChooseObjectWith (g : Game) (drain : TrampolineDrain) (id : ObjectId) : Game :=
   g.autoResolveSingleChooseObjectCoreWith drain id
+
+/-- Execute the CR 601.2h payment step for a proposed spell (`prop.kind == .spell`)
+whose mana-ability windows (and any CR 702.132a Assist payment) have finished.
+Shared by `PriorityActions.finishProposedSpell`, `ResolutionChoices.Option`
+(`.assistPay`), and `Continuations.stepPostStepWith` (`.resumeAssistPayAfterLeave`). -/
+def payAndFinishProposedSpellWith (g : Game) (drain : TrampolineDrain)
+    (prop : ProposedSpell) (alwaysGrantPriorityOnReverse : Bool := false) :
+    Except String Game := do
+  let spend := g.proposedManaSpend prop
+  let doReverse : Except String Game :=
+    if alwaysGrantPriorityOnReverse then
+      pure (g.reverseProposedSpellWith drain (resumeContinuation := true) (alwaysGrantPriority := true))
+    else
+      g.reverseProposedSpell?With drain (resumeContinuation := true)
+  if !(g.player prop.caster).manaPool.canPay prop.cost spend ||
+      !g.sourceStillPayable prop ||
+      !g.canPayLife prop.caster prop.payLife then
+    return (← doReverse)
+  let gSneak := g.probeAfterUnpaidSneak prop
+  if prop.needsSacrificeOther then
+    let excludeId := prop.sourceId.getD prop.spellId
+    if (gSneak.sacrificeCreatureOrArtifactChoices prop.caster excludeId).isEmpty then
+      return (← doReverse)
+  if prop.needsDiscardCard && (gSneak.discardableHandIds prop.caster).isEmpty then
+    return (← doReverse)
+  if prop.teamworkPaid && !prop.teamworkCreatures.isEmpty then
+    let need? :=
+      prop.teamworkNeed.orElse fun () =>
+        ((g.findObject? prop.spellId).bind fun sp =>
+          ({ g.baseCard sp with keywords := g.proposedSpellKeywords prop sp }).teamwork)
+        |>.orElse fun () => (g.baseCard prop.original).teamwork
+    let (teamworkOk, totalPower) := prop.teamworkCreatures.foldl (init := (true, (0 : Int)))
+      fun (ok, acc) id =>
+        match g.findObject? id with
+        | some o =>
+          if o.isOnBattlefield && g.isCreature o && g.controlledBy o prop.caster && !o.status.tapped then
+            (ok, acc + g.power o)
+          else (false, acc)
+        | none => (false, acc)
+    let powerOk := need?.all fun need => totalPower ≥ (need : Int)
+    if !teamworkOk || !powerOk then
+      return (← doReverse)
+  if let some quality := prop.needsBehold then
+    let hasPerm := (g.permanentsOf prop.caster).any (fun o => g.hasSubtype o quality)
+    let hasHand :=
+      (g.player prop.caster).hand.any (fun id =>
+        (g.findObject? id).any (fun card => isDiscardableCard card && g.hasSubtype card quality))
+    if !(hasPerm || hasHand) then
+      return (← doReverse)
+  let countCantBeCountered (g : Game) :=
+    ((g.player prop.caster).manaPool.units.filter (·.hasRider .cantBeCountered)).size
+  let g ← g.withProposalActionM .costAction fun g0 => do
+    let paid ← g0.payCost prop.caster prop.cost spend (forObject := some prop.spellId)
+    let paid ← paid.payLifeCost prop.caster prop.payLife (forObject := some prop.spellId)
+    let spentCantBeCountered := countCantBeCountered paid < countCantBeCountered g0
+    pure <|
+      match paid.findObject? prop.spellId with
+      | some o =>
+        if spentCantBeCountered then
+          paid.createEffect (.uncounterableThisCast o.id)
+            |>.logMsg s!"{paid.name o} can't be countered (Delighted Halfling)"
+        else paid
+      | none => paid
+  g.finishProposedSpellCostsWith drain .teamwork (!prop.resolutionCast)
 
 end Game
 end Mtg.Engine

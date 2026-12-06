@@ -160,7 +160,7 @@ def finishConniveDraws (g : Game) (controller : PlayerId)
     (extraDraws : Array (Nat × ReplacementId))
     (conniveDrawCause : Option EventCause)
     (stage : ConniveDrawStage := .draws) : Game := Id.run do
-  if let .chooseReplacement .. := g.pending then
+  if g.drawPaused then
     return g.chainWork
       (.finishConniveDraws controller extraDraws conniveDrawCause stage)
   if !g.stillInGame controller then
@@ -171,12 +171,12 @@ def finishConniveDraws (g : Game) (controller : PlayerId)
       let (n, rid) := extraDraws[i]!
       let c := g.wrapReplacedCause rid none (some controller)
       g := g.draw controller n (cause := c)
-      if let .chooseReplacement .. := g.pending then
+      if g.drawPaused then
         let rem := extraDraws.extract (i + 1) extraDraws.size
         return g.chainWork
           (.finishConniveDraws controller rem conniveDrawCause .draws)
     g := g.draw controller 1 (cause := conniveDrawCause)
-    if let .chooseReplacement .. := g.pending then
+    if g.drawPaused then
       return g.chainWork
         (.finishConniveDraws controller #[] conniveDrawCause .discardOnly)
   if (g.discardableHandIds controller).isEmpty then
@@ -189,7 +189,7 @@ def finishConniveDraws (g : Game) (controller : PlayerId)
 the battlefield, put a +1/+1 counter on it. The creature still connives if it
 has left (MSH / CR 701.50). -/
 def applyConnive (g : Game) (controller : PlayerId) (sourceId : Option ObjectId) : Game :=
-  if let .chooseReplacement .. := g.pending then
+  if g.drawPaused then
     g.chainWork (.connive controller sourceId)
   else if !g.stillInGame controller then g
   else

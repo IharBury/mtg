@@ -1,5 +1,6 @@
 import Mtg.Engine.Game.Choices
 import Mtg.Engine.Game.LibrarySearch
+import Mtg.Engine.Game.Pumps
 
 /-!
 # Resolution target helpers (CR 608.2b)

@@ -277,6 +277,45 @@ remaining cost, CR 734.1 reversal restores the helper's mana too. -/
     casterWindowOpen && assistCapIs2 && noManaInPayStep && rejects3 && bothDrew &&
     genOk && anyManaCapIs2
 
+/- CR 702.132a / 800.4: when the assisting player leaves the game during
+`assistManaWindow` (before CR 601.2g), the caster still gets their CR 601.2g
+mana-ability window; when the assisting player leaves during `assistPay`
+(after CR 601.2g already closed), the cast proceeds straight into CR 601.2h
+caster payment without reopening `.activateManaAbilities` (completing if caster
+already has the mana, or reversing under CR 734.1 even if caster still has
+untapped lands). -/
+#guard
+  let genSpell := fromOracle ["Solo Relic Test", "{2}", "Artifact"]
+  let gBase := skipTo threeStarted .precombatMain 40
+  let gBase := addPermanent gBase yumeChroniclerOfValor ⟨0⟩ ⟨0⟩
+  let gBase := addPermanent gBase mountain ⟨0⟩ ⟨0⟩
+  let gBase := addPermanent gBase mountain ⟨0⟩ ⟨0⟩
+  let gBase := addToHand gBase genSpell ⟨0⟩
+  -- Case 1: helper concedes during assistManaWindow -> caster still gets CR 601.2g window!
+  let gMW := mustApply gBase ⟨0⟩ (.cast (handCardNamed gBase ⟨0⟩ "Solo Relic Test").id)
+  let gMW := mustApply gMW ⟨0⟩ (.chooseMode 0) -- choose player 1
+  let gMW := mustApply gMW ⟨1⟩ .concede
+  let mwOpensCasterWindow := gMW.pending == .activateManaAbilities ⟨0⟩
+  -- Case 2a: helper concedes during assistPay after caster floated {2} -> casts immediately without reopening 601.2g!
+  let gPaid := withWhiteMana gBase ⟨0⟩ 2
+  let gPaid := mustApply gPaid ⟨0⟩ (.cast (handCardNamed gPaid ⟨0⟩ "Solo Relic Test").id)
+  let gPaid := mustApply gPaid ⟨0⟩ (.chooseMode 0)
+  let gPaid := mustApply gPaid ⟨1⟩ .decline
+  let gPaid := mustApply gPaid ⟨0⟩ .pay -- caster finishes 601.2g -> assistPay opens for player 1
+  let gPaid := mustApply gPaid ⟨1⟩ .concede
+  let payLeaveCastOk := gPaid.pending == .none && gPaid.proposedSpell.isNone &&
+    gPaid.stack.any (fun e => (gPaid.findObject? e.objectId).any (·.name == "Solo Relic Test"))
+  -- Case 2b: helper concedes during assistPay when caster floated 0 mana (even with 2 untapped Mountains)
+  -- -> reverses under CR 734.1 instead of reopening CR 601.2g!
+  let gRev := mustApply gBase ⟨0⟩ (.cast (handCardNamed gBase ⟨0⟩ "Solo Relic Test").id)
+  let gRev := mustApply gRev ⟨0⟩ (.chooseMode 0)
+  let gRev := mustApply gRev ⟨1⟩ .decline
+  let gRev := mustApply gRev ⟨0⟩ .pay
+  let gRev := mustApply gRev ⟨1⟩ .concede
+  let payLeaveReverseOk := gRev.pending == .none && gRev.proposedSpell.isNone &&
+    gRev.stack.isEmpty && ((gRev.player ⟨0⟩).hand.any fun id => (gRev.findObject? id).any (·.name == "Solo Relic Test"))
+  mwOpensCasterWindow && payLeaveCastOk && payLeaveReverseOk
+
 /-!
 ## 1791–1792 — Flitwing, Lyev Detective
 -/

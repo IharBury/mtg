@@ -1,4 +1,6 @@
+import Mtg.Engine.Game.Damage
 import Mtg.Engine.Game.Interpreter.Common
+import Mtg.Engine.Game.ResolutionHelpers
 
 /-!
 # Interpreter Action Families 4, 5 & 7: `damage`, `life`, and `turn`

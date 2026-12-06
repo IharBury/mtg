@@ -4,11 +4,11 @@ import Mtg.Engine.Game.Event.TurnQueries
 /-!
 # Event-Index History, Phasing & Duration Queries (`Game.Layers.History`)
 
-Event-index phasing/zone/counter/duration look-back queries
+Event-index phasing/zone/counter/tapped/duration look-back queries
 (`effectCreatedInfo?`, `objectZoneAndPhasedOutAt?`, `objectCounterCountAt`,
-`durationActiveAt`, `durationActiveContinuouslySince`, `effectPhasingAllows`),
-logged turn/activation/combat history queries, and player/defending-player
-helpers.
+`objectTappedAt`, `durationActiveAt`, `durationActiveContinuouslySince`,
+`effectPhasingAllows`), logged turn/activation/combat history queries, and
+player/defending-player helpers.
 -/
 
 namespace Mtg.Engine
@@ -299,6 +299,72 @@ def objectCounterCountAt (g : Game) (oid : ObjectId) (k : CounterKind)
             return eo.counters.count k
     return ((g.findObject? oid).map (·.status.counters.count k)).getD 0
 
+/-- Whether `oid` was tapped on the battlefield immediately before event `evIdx`
+in `g.events` (CR 611.2b–c / 702.26e). -/
+def objectTappedAt (g : Game) (oid : ObjectId) (evIdx : Nat) : Bool :=
+  let bound := min evIdx g.events.size
+  Id.run do
+    let mut tapped? : Option Bool := none
+    let mut departed : Bool := false
+    for i in [0:bound] do
+      let ch := g.events[i]!.change
+      match ch with
+      | .rules (.permanent (.tapped eo _)) =>
+        if eo.id == some oid then
+          tapped? := some true
+          departed := false
+      | .rules (.permanent (.untapped eo)) =>
+        if eo.id == some oid then
+          tapped? := some false
+          departed := false
+      | .rules (.zone (.moved before after _ toZone ..)) =>
+        if before.id == some oid && after.id != some oid then
+          tapped? := some false
+          departed := true
+        if after.id == some oid then
+          tapped? := some (toZone == .battlefield && after.tapped)
+          departed := false
+      | .rules (.zone (.created eo _)) =>
+        if eo.id == some oid then
+          tapped? := some (eo.zone == .battlefield && eo.tapped)
+          departed := false
+      | .rules (.zone (.ceasedToExist eo)) =>
+        if eo.id == some oid then
+          tapped? := some false
+          departed := true
+      | .engine (.materializeObject obj _ _) =>
+        if obj.id == oid then
+          tapped? := some (obj.zone == .battlefield && obj.status.tapped)
+          departed := false
+      | _ =>
+        if tapped?.isNone then
+          if let some eo := eventObjectPreSnapshotOf? ch oid then
+            if !departed && eventObjectIsLiveSubject g i ch oid then
+              tapped? := some (eo.zone == .battlefield && eo.tapped)
+    if let some t := tapped? then
+      return t
+    for i in [bound : g.events.size] do
+      let ch := g.events[i]!.change
+      match ch with
+      | .rules (.permanent (.tapped eo _)) =>
+        if eo.id == some oid then return false
+      | .rules (.permanent (.untapped eo)) =>
+        if eo.id == some oid then return true
+      | .rules (.zone (.moved before after fromZone _ ..)) =>
+        if before.id == some oid then return fromZone == .battlefield && before.tapped
+        else if after.id == some oid then return false
+      | .rules (.zone (.created eo _)) =>
+        if eo.id == some oid then return false
+      | .rules (.zone (.ceasedToExist eo)) =>
+        if eo.id == some oid then return eo.zone == .battlefield && eo.tapped
+      | .engine (.materializeObject obj _ isInitial) =>
+        if obj.id == oid && isInitial then return false
+      | _ =>
+        if eventObjectIsLiveSubject g i ch oid then
+          if let some eo := eventObjectPreSnapshotOf? ch oid then
+            return eo.zone == .battlefield && eo.tapped
+    return (g.findObject? oid).any (fun o => o.zone == .battlefield && o.status.tapped)
+
 def playerCounterCountAt (g : Game) (p : PlayerId) (k : CounterKind)
     (evIdx : Nat) : Nat :=
   let bound := min evIdx g.events.size
@@ -319,7 +385,7 @@ def durationActiveAt (g : Game) (d : EffectDuration) (evIdx : Nat) : Bool :=
     (g.objectZoneAndPhasedOutAt? src evIdx).any (fun (z, ph) => z == .battlefield && !ph)
   | .whileTapped src =>
     (g.objectZoneAndPhasedOutAt? src evIdx).any (fun (z, ph) => z == .battlefield && !ph) &&
-      ((g.findObject? src).any (·.status.tapped))
+      g.objectTappedAt src evIdx
   | .untilSourceLeaves src =>
     (g.objectZoneAndPhasedOutAt? src evIdx).any (fun (z, _) => z == .battlefield)
   | .whileSourceHasCounter src k =>
