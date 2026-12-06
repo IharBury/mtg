@@ -1,4 +1,5 @@
 import Std.Data.HashSet
+import Mtg.Engine.Card.NamedCards
 import Mtg.Engine.Catalog.Supported
 import Mtg.Engine.OracleData
 

@@ -92,17 +92,6 @@ def ofOracle? (s : String) : Option NamedConjuredCard :=
   | "chitterspitter" => some .chitterspitter
   | _ => none
 
-def all : Array NamedConjuredCard := #[
-  .moxRuby, .moxEmerald, .moxPearl, .moxSapphire, .moxJet,
-  .ancestralRecall, .blackLotus, .timetwister, .timeWalk,
-  .fblthpTheLost, .stabWound, .foodFight, .chitterspitter
-]
-
-def powerNine : Array NamedConjuredCard := #[
-  .ancestralRecall, .blackLotus, .moxEmerald, .moxJet, .moxPearl,
-  .moxRuby, .moxSapphire, .timeWalk, .timetwister
-]
-
 end NamedConjuredCard
 
 namespace ConjureSpec

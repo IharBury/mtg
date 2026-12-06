@@ -1,3 +1,4 @@
+import Mtg.Engine.Card.NamedCards
 import Mtg.Engine.Game.Expiry
 import Mtg.Engine.Game.EtbReplacements
 import Mtg.Engine.Game.EvalExpr
