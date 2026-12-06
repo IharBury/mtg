@@ -404,20 +404,29 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
     let w := playerClause ctx who
     let v := pluralVerb who "sacrifices" "sacrifice"
     s!"{w} {v} {subjPhrase ctx subj}"
-  | .drawCard who exceptFirst =>
+  | .drawCard who exceptFirst nth? =>
     let w := playerClause ctx who
     let v := pluralVerb who "draws" "draw"
     if exceptFirst then
       s!"{w} {v} a card except the first one they draw in each of their draw steps"
     else
-      match limit with
-      | .nthEachTurn 2 =>
+      match nth? with
+      | some n =>
         let poss := if who == .you then "your" else "their"
-        s!"{w} {v} {poss} second card each turn"
-      | .nthEachTurn n =>
-        let poss := if who == .you then "your" else "their"
-        s!"{w} {v} {poss} {n}th card each turn"
-      | _ => s!"{w} {v} a card"
+        let ord :=
+          match n with
+          | 1 => "first" | 2 => "second" | 3 => "third" | 4 => "fourth"
+          | _ => s!"{n}th"
+        s!"{w} {v} {poss} {ord} card in a turn"
+      | none =>
+        match limit with
+        | .nthEachTurn 2 =>
+          let poss := if who == .you then "your" else "their"
+          s!"{w} {v} {poss} second card each turn"
+        | .nthEachTurn n =>
+          let poss := if who == .you then "your" else "their"
+          s!"{w} {v} {poss} {n}th card each turn"
+        | _ => s!"{w} {v} a card"
   | .discard who cp mustBeCycle =>
     let w := playerClause ctx who
     if mustBeCycle then
@@ -481,7 +490,10 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
           | 2 => "two"
           | 3 => "three"
           | n => toString n
-        s!"{nWord} or more {subjPhrase ctx att (plural := true)} attack a player"
+        if tgt == .any && att == .all #[.hasType .creature, .controlledBy .you] then
+          s!"you attack with {nWord} or more creatures"
+        else
+          s!"{nWord} or more {subjPhrase ctx att (plural := true)} attack a player"
       else if grouping == .oncePerBatch || grouping == .perPlayerInBatch then
         let suffix :=
           match tgt with
@@ -714,6 +726,9 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
     | .precombatMain, .player pf =>
       if pf == .you then "the beginning of your first main phase"
       else "the beginning of each first main phase"
+    | .postcombatMain, .player pf =>
+      if pf == .you then "the beginning of your second main phase"
+      else "the beginning of each second main phase"
     | .beginningOfCombat, .player pf =>
       if pf == .you then "the beginning of combat on your turn"
       else if pf == .opponent then "the beginning of combat on each opponent's turn"

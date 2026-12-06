@@ -230,7 +230,7 @@ def interveningClause (ab : TriggeredAbility) : String :=
       else s!", if {ToOracle.toOracle { selfRef := "this permanent", capitalize := false } cond}"
     | .any #[
         .turnHistory (.eventOccurredThisTurn _ (.attackedWith (.hasSubtype (.literal sub)) 1)),
-        .turnHistory (.eventOccurredThisTurn _ (.permanentEntered (.hasSubtype (.literal _))))] =>
+        .turnHistory (.eventOccurredThisTurn _ (.permanentEntered (.hasSubtype (.literal _)) _))] =>
       let a := if sub == .hero then "a Hero" else s!"a {sub}"
       s!", if you attacked with {a} this turn or {a} entered the battlefield under your control this turn"
     | _ =>
@@ -281,6 +281,8 @@ def renderConditionClause (ctx : PrintCtx) (c : Condition) : String :=
       else s!"there are {n.toNat} or more creature cards in your graveyard"
     | .exists (.inZones .battlefield (.all #[.otherThan .this, .hasSubtype (.literal sub), .controlledBy .you])) =>
       s!"you control another {sub}"
+    | .exists (.inZones .battlefield (.all #[.hasSupertype .legendary, .hasSubtype (.literal sub), .controlledBy .you])) =>
+      s!"you control a legendary {sub}"
     | .exists (.inZones .battlefield (.all #[.hasSubtype (.literal sub), .controlledBy .you])) =>
       s!"you control {indefinite sub.englishName} {sub}"
     | .exists (.inZones .battlefield (.all #[.hasType .planeswalker, .hasSubtype (.literal sub), .controlledBy .you])) =>
@@ -649,6 +651,9 @@ def activationTagWord : ActivationMechanicTag → String
   | .mayPlayFrom _ .library (.hasType .land) true false false false false none none false _ none =>
     if isStatic then fin "you may play lands from the top of your library"
     else fin "you may play land from library"
+  | .mayPlayFrom _ .library .anyObject true false false false false none none false _ none =>
+    if isStatic then fin "you may play lands and cast spells from the top of your library"
+    else fin "you may play lands and cast spells from library"
   | .mayPlayFrom _ .exile _ false true true false false none none false _ none =>
     if isStatic then fin "you may cast the exiled card, and mana of any type can be spent to cast that spell"
     else fin "you may cast any from exile exiled with this using mana of any type"
@@ -883,7 +888,7 @@ def activationTagWord : ActivationMechanicTag → String
       | some (.gainedLife _) =>
         let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
         fin s!"if you gaining life causes a triggered ability of {indefinite noun} {noun} to trigger, that ability triggers an additional time"
-      | some (.permanentEntered pred) =>
+      | some (.permanentEntered pred _) =>
         let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
         let entS := toOracleStr pred { ctx with plural := false, capitalize := false }
         fin s!"if {indefinite entS} {entS} entering causes a triggered ability of {indefinite noun} {noun} to trigger, that ability triggers an additional time"
@@ -1074,6 +1079,9 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
   let special? : Option String :=
     if flat == #[.player (.cantLoseGame .you), .player (.cantWinGame .opponent)] then
       some "You can't lose the game and your opponents can't win the game."
+    else if flat == #[.play (.lookAtTopOfLibrary .you false),
+        .play (.mayPlayFrom .you .library .anyObject true false false false false none none false false none)] then
+      some "You may look at the top card of your library any time and you may play lands and cast spells from the top of your library."
     else if flat.size == 2 then
       match flat[0]!, flat[1]! with
       | .combat (.cantAttackPlayer (.all #[.hasType .creature, .hasKeyword (.simple .flying)]) .you none true),
@@ -1109,6 +1117,8 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
     s!"During your main phase, {lowerFirstAscii body}"
   | some (.exists (.filter .this (.chosenAnchorIs anchor))) =>
     s!"{anchor} — {body}"
+  | some (.all #[.exists .this, .forAll .this (.hasDesignation .solved)]) =>
+    s!"Solved — {body}"
   | some c =>
     match rule with
     | .play (.castAsThoughFlash _ _ true _) =>

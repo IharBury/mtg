@@ -523,6 +523,16 @@ def abilityTriggeredThisTurn (events : Array GameEvent) (turn : Nat)
       source.id == some sourceId && ability == ab
     | _ => false) lo hi
 
+/-- `ab` on `sourceId` has already triggered at any time during this game in `events`
+(for `"This ability triggers only once."`, CR 603.2h / 400.7). -/
+def abilityTriggeredEver (events : Array GameEvent)
+    (sourceId : ObjectId) (ab : TriggeredAbility) : Bool :=
+  events.any fun e =>
+    match e.change with
+    | .rules (.triggerQueue (.triggered source _ ability _)) =>
+      source.id == some sourceId && ability == ab
+    | _ => false
+
 /-- An ability on `sourceId` has triggered on `turn` in `events` (CR 603.2h). -/
 def sourceTriggeredThisTurn (events : Array GameEvent) (turn : Nat)
     (sourceId : ObjectId) (lo : Nat := 0) (hi : Nat := events.size) : Bool :=

@@ -1236,5 +1236,121 @@ def makeTokenSpecBatched (g : Game) (p : PlayerId) (k : TokenSpec) (n : Nat := 1
         (copyEnv := envWithX) (x := x) (extraCounters := extraCounters)
         (attachToPlayer := attachToPlayer)).flushQueuedLinkedExile
 
+/-- Conjure one or more non-token cards (`cards`) into `destZone` owned by `owner`
+(MBA / Alchemy conjure rules: conjured cards are not tokens, persist across zone
+changes, and their owner is the player instructed to conjure them).
+When entering the battlefield, runs CR 616.1 ETB replacements and verifies
+CR 303.4f Aura attachment legality when `attachToHost?` is supplied.
+Returns `(g', createdIds)`. -/
+def conjureCards (g : Game) (owner : PlayerId) (cards : Array CardDef)
+    (destZone : Zone) (enteringController? : Option PlayerId := none)
+    (tapped : Bool := false)
+    (extraCounters : CounterBag := #[])
+    (attachToHost? : Option ObjectId := none)
+    (attachToPlayer? : Option PlayerId := none)
+    (cause : Option EventCause := none) : Game × Array ObjectId :=
+  if cards.isEmpty || !g.stillInGame owner then (g, #[])
+  else
+    let ctrl := enteringController?.getD owner
+    let hadOpenBatch := g.currentBatch.isSome
+    let (g, ids) := g.withBatchCoreReturn cause fun g => Id.run do
+      let mut g := g
+      let mut createdIds : Array ObjectId := #[]
+      for rawCard in cards do
+        let printed := { rawCard with
+          isToken := false
+          otherFace := rawCard.otherFace.map (fun f => { f with isToken := false }) }
+        let newId : ObjectId := ⟨g.nextObjectId⟩
+        let ts := g.timestamp + 1
+        match destZone with
+        | .battlefield =>
+          if !g.stillInGame ctrl then
+            g := g.logMsg s!"{printed.name} is not conjured onto the battlefield (CR 800.4b)"
+          else
+            -- CR 303.4f: if conjured attached to a specific host, verify legality without targeting.
+            let auraOk : Bool :=
+              match attachToHost? with
+              | none => true
+              | some hid =>
+                match (g.findObject? hid).filter (·.isOnBattlefield) with
+                | none => false
+                | some host =>
+                  let probeAura : GameObject := {
+                    id := newId
+                    printed := printed
+                    owner := owner
+                    controller := some ctrl
+                    defaultController := some ctrl
+                    zone := .battlefield
+                    attachedTo := some hid
+                    timestamp := ts
+                  }
+                  !probeAura.printed.subtypes.contains .aura || g.auraObjCanEnchant host probeAura
+            if !auraOk then
+              g := g.logMsg s!"{printed.name} can't be attached legally and isn't conjured onto the battlefield (CR 303.4f)"
+            else
+              let asOf := g.timestamp
+              let baseObj : GameObject := {
+                id := newId
+                printed := printed
+                owner := owner
+                controller := some ctrl
+                defaultController := some ctrl
+                zone := .battlefield
+                attachedTo := attachToHost?
+                attachedToPlayer := attachToPlayer?
+                status := {
+                  tapped := tapped
+                  summoningSick := true
+                  prepared := printed.entersPrepared
+                }
+                timestamp := ts
+              }
+              let etb :=
+                g.applyEtbReplacements baseObj (asOf := asOf) (extraCounters := extraCounters)
+                  (cause := cause) (nonCastBattlefield := true)
+              let g1 := g.consumeReplacementOrder etb.applied
+              let obj := etb.candidate
+              if etb.stayInOriginNoAuraHost then
+                g := g1.logMsg s!"{g1.name obj} can't be attached legally and isn't conjured (CR 303.4f)"
+              else if etb.stayInOriginInstantOrSorceryDfc then
+                g := g1.logMsg s!"{g1.name obj} can't enter with an instant or sorcery face up and isn't conjured"
+              else
+                let resolvedCause := g1.resolveOptionalCause etb.cause (fallbackCtrl := some owner)
+                let snapObj := g1.snapshot obj
+                let g2 := g1.record (GameEvent.created g1.turnNumber ctrl snapObj (cause := resolvedCause))
+                let g3 := g2.logMsg s!"{(g2.player owner).name} conjures {printed.name} onto the battlefield"
+                let g4 :=
+                  match g3.findObject? newId with
+                  | some curObj => if curObj.isOnBattlefield then g3.ensurePreparedCopy curObj else g3
+                  | none => g3
+                g := g4
+                createdIds := createdIds.push newId
+        | _ =>
+          let baseObj : GameObject := {
+            id := newId
+            printed := printed
+            owner := owner
+            controller := none
+            defaultController := none
+            zone := destZone
+            status := {}
+            timestamp := ts
+          }
+          let resolvedCause := g.resolveOptionalCause cause (fallbackCtrl := some owner)
+          let snapObj := g.snapshot baseObj
+          let g1 := g.record (GameEvent.created g.turnNumber owner snapObj (cause := resolvedCause))
+          let zoneStr :=
+            match destZone with
+            | .hand _ => "into their hand"
+            | .library _ => "into their library"
+            | .graveyard _ => "into their graveyard"
+            | .exile => "into exile"
+            | _ => s!"into {destZone}"
+          g := g1.logMsg s!"{(g1.player owner).name} conjures {printed.name} {zoneStr}"
+          createdIds := createdIds.push newId
+      return (g, createdIds)
+    if !hadOpenBatch then (g.flushQueuedLinkedExile, ids) else (g, ids)
+
 end Game
 end Mtg.Engine

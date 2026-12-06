@@ -193,19 +193,17 @@ def canCastMorphFaceDown (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
 /-- Whether `p` may begin to cast `o` using its front-face characteristics (CR 601.3). -/
 def canCastFrontFace (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   let rawFace := g.baseCard o
-  let kwFace := { rawFace with keywords := g.currentKeywords o }
   let fromGraveyard := o.zone == .graveyard o.owner
   let hadFlashbackPerm := fromGraveyard && g.flashbackUntilEot o
-  let hasPlayableFb :=
-    kwFace.flashback.any (fun mc => !mc.symbols.isEmpty) ||
-      (hadFlashbackPerm && !rawFace.manaCost.symbols.isEmpty)
+  let fbCosts := if fromGraveyard then g.playableFlashbackCosts o rawFace hadFlashbackPerm else #[]
+  let hasPlayableFb := !fbCosts.isEmpty
   let isFlashbackCast := fromGraveyard && hasPlayableFb
   let perms := g.playPermissionsFor p o
   !g.isLand o && !g.splitSecondOnStack && !g.combatLocksNonManaAbilities &&
   !g.opponentsCantCastOnActiveTurn p && !g.spellNameForbidden (g.name o) &&
   !g.cantCastSpellsThisTurn p &&
   (!fromGraveyard || isFlashbackCast || g.controlsStaticPlayFromZone p o .graveyard) &&
-  (o.zone != .library p || g.isCreature o) &&
+  (o.zone != .library p || g.isCreature o || g.controlsStaticPlayFromZone p o .library) &&
   g.mayPlay p o &&
   g.graveyardCastThresholdMet p o.id rawFace &&
   (if perms.isEmpty then
@@ -216,7 +214,7 @@ def canCastFrontFace (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
         (!perm.payLifeEqualManaValue || g.canPayLife p (g.objectManaValue o))) ||
       (g.mayCastExiledBySource p o && g.timingAllowsCast p rawFace (card? := some o))) &&
   (g.mandatorySacrificeError? p o.id rawFace).isNone &&
-  (!(isFlashbackCast && kwFace.flashbackDiscard) || (g.discardableHandIds p).any (· != o.id)) &&
+  (!isFlashbackCast || fbCosts.any (fun cs => !Game.flashbackRequiresDiscard cs || (g.discardableHandIds p).any (· != o.id))) &&
   -- Untargeted permanents, and untargeted instants/sorceries with a modeled
   -- effect (e.g. Night's Whisper), may be proposed (CR 601.3).
   if rawFace.isModal then
@@ -612,15 +610,16 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
     let bmuCost? :=
       prop.beamMeUpCreature.bind fun cid =>
         g.effectiveBeamMeUpCostFor? prop.caster prop.original (some cid)
-    let (costFace, hasExplicitAlt) : CardDef × Bool :=
-      match prop.sneakAttacker, kwFace.sneakCost, prop.beamMeUpCreature, bmuCost? with
-      | some _, some sc, _, _ => ({ rawFace with manaCost := sc }, true)
-      | _, _, some _, some bmu => ({ rawFace with manaCost := bmu.mana }, true)
-      | _, _, _, _ => (rawFace, prop.sneakAttacker.isSome || prop.beamMeUpCreature.isSome)
+    let (costFace, hasExplicitAlt, fbFlag) : CardDef × Bool × Bool :=
+      match prop.sneakAttacker, kwFace.sneakCost, prop.beamMeUpCreature, bmuCost?, (if isFb then prop.flashbackCostSpec? else none) with
+      | some _, some sc, _, _, _ => ({ rawFace with manaCost := sc }, true, isFb)
+      | _, _, some _, some bmu, _ => ({ rawFace with manaCost := bmu.mana }, true, false)
+      | _, _, _, _, some fbCs => ({ rawFace with manaCost := fbCs.mana }, true, false)
+      | _, _, _, _, none => (rawFace, prop.sneakAttacker.isSome || prop.beamMeUpCreature.isSome, isFb)
     let cost :=
       g.playManaCost basePreSpell costFace totalExtra
         (origPerm := effPerm)
-        (flashback := some isFb)
+        (flashback := some fbFlag)
         (explicitAltCost := hasExplicitAlt)
         (useImplicitPermissions := false)
     (costFace, cost)
@@ -658,8 +657,10 @@ def validateFrontFaceCast (g : Game) (p : PlayerId) (card : GameObject) (face : 
   let checkId := excludeIdOverride.getD card.id
   -- CR 601.3e / 716.3a: an Adventure is cast with only its alternative (Instant /
   -- Sorcery) characteristics, so a creature-only top-of-library permission (Elven Chorus)
-  -- can't cast it.
-  if card.zone == .library p && !face.isCreature then
+  -- can't cast it, whereas an all-spells top-of-library permission (solved Case of the
+  -- Lost Witness) allows casting noncreature spells and Adventures.
+  if card.zone == .library p && !face.isCreature &&
+      !g.controlsStaticPlayFromZone p { card with printed := face } .library then
     throw "You may only cast creature spells from the top of your library"
   if g.spellNameForbidden face.name then
     throw s!"Spells named {face.name} can't be cast"
@@ -721,7 +722,8 @@ def canCastAdventure (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
     (!fromGraveyard || isFlashbackCast || g.controlsStaticPlayFromZone p o .graveyard) &&
     -- CR 601.3e / 716.3a: the Adventure's own (Instant / Sorcery) characteristics decide
     -- whether a creature-only library-top permission applies.
-    (o.zone != .library p || face.isCreature) &&
+    (o.zone != .library p || face.isCreature ||
+      g.controlsStaticPlayFromZone p { o with printed := face } .library) &&
     g.mayPlay p o &&
     g.graveyardCastThresholdMet p o.id face &&
     (if perms.isEmpty then

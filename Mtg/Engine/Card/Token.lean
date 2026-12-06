@@ -58,6 +58,61 @@ def ofOracle? (s : String) : Option NamedCardToken :=
 
 end NamedCardToken
 
+namespace NamedConjuredCard
+
+def name : NamedConjuredCard → String
+  | .moxRuby => "Mox Ruby"
+  | .moxEmerald => "Mox Emerald"
+  | .moxPearl => "Mox Pearl"
+  | .moxSapphire => "Mox Sapphire"
+  | .moxJet => "Mox Jet"
+  | .ancestralRecall => "Ancestral Recall"
+  | .blackLotus => "Black Lotus"
+  | .timetwister => "Timetwister"
+  | .timeWalk => "Time Walk"
+  | .fblthpTheLost => "Fblthp, the Lost"
+  | .stabWound => "Stab Wound"
+  | .foodFight => "Food Fight"
+  | .chitterspitter => "Chitterspitter"
+
+def ofOracle? (s : String) : Option NamedConjuredCard :=
+  match s.trimAscii.copy.map Char.toLower with
+  | "mox ruby" => some .moxRuby
+  | "mox emerald" => some .moxEmerald
+  | "mox pearl" => some .moxPearl
+  | "mox sapphire" => some .moxSapphire
+  | "mox jet" => some .moxJet
+  | "ancestral recall" => some .ancestralRecall
+  | "black lotus" => some .blackLotus
+  | "timetwister" => some .timetwister
+  | "time walk" => some .timeWalk
+  | "fblthp, the lost" => some .fblthpTheLost
+  | "stab wound" => some .stabWound
+  | "food fight" => some .foodFight
+  | "chitterspitter" => some .chitterspitter
+  | _ => none
+
+def all : Array NamedConjuredCard := #[
+  .moxRuby, .moxEmerald, .moxPearl, .moxSapphire, .moxJet,
+  .ancestralRecall, .blackLotus, .timetwister, .timeWalk,
+  .fblthpTheLost, .stabWound, .foodFight, .chitterspitter
+]
+
+def powerNine : Array NamedConjuredCard := #[
+  .ancestralRecall, .blackLotus, .moxEmerald, .moxJet, .moxPearl,
+  .moxRuby, .moxSapphire, .timeWalk, .timetwister
+]
+
+end NamedConjuredCard
+
+namespace ConjureSpec
+
+def oraclePhrase : ConjureSpec → String
+  | .namedCard c => s!"a card named {c.name}"
+  | .powerNine => "the Power Nine"
+
+end ConjureSpec
+
 namespace GrantedAbility
 
 /-- `Toxic n` (CR 702.164). -/

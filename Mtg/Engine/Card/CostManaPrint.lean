@@ -185,6 +185,7 @@ partial def renderCostItem (ctx : PrintCtx) (item : CostItem) : String :=
         | .const n => s!"{englishNumber n.toNat} cards"
         | _ => s!"{ToOracle.toOracle { ctx with capitalize := false } cnt} cards"
       s!"have {ToOracle.toOracle { ctx with capitalize := false } who} draw {cardsS}"
+    | .forage => "forage"
     | .or choices =>
       let parts := choices.toList.map fun c =>
         match c.items.toList with

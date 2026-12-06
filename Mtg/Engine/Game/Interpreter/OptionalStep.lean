@@ -112,6 +112,40 @@ namespace Game
           })
           s!"{(g.player chooser).name} may behold a {sub}"
         (g1, { ctx, queue := #[], pc := 0, stack := stack1 })
+  | [.forage] =>
+    if !g.stillInGame chooser then (g, { ctx, queue, pc, stack })
+    else
+      let exileCost : CostSpec :=
+        CostSpec.ofItem (.exile (.exact 3) .yourGraveyard (.filter .anyObject))
+      let sacFoodCost : CostSpec :=
+        CostSpec.ofItem (.sacrifice (.exact 1) (.filter (.hasSubtype (.literal .food))))
+      let exilePick : CostPick := .custom (.exile (.exact 3) .yourGraveyard (.filter .anyObject))
+      let sacFoodPick : CostPick := .custom (.sacrifice (.exact 1) (.filter (.hasSubtype (.literal .food))))
+      let canExile := (g.costPickCandidates chooser ctx.sourceId exilePick).size ≥ 3
+      let canSacFood := (g.costPickCandidates chooser ctx.sourceId sacFoodPick).size ≥ 1
+      if !canExile && !canSacFood then
+        let g1 := g.logMsg s!"{(g.player chooser).name} can't forage"
+        if onNo != .noop then
+          let stack1 := if pc < queue.size then stack.push (.seqRest queue pc) else stack
+          (g1, { ctx, queue := #[onNo], pc := 0, stack := stack1 })
+        else (g1, { ctx, queue, pc, stack })
+      else if canExile && !canSacFood then
+        stepInterpOptionalNonManaPicks g ctx queue pc stack whoExpr chooser exileCost onYes onNo maxTimes #[exilePick]
+      else if !canExile && canSacFood then
+        stepInterpOptionalNonManaPicks g ctx queue pc stack whoExpr chooser sacFoodCost onYes onNo maxTimes #[sacFoodPick]
+      else
+        let branches : Array Instruction := #[
+          .optional whoExpr (some exileCost) onYes onNo maxTimes,
+          .optional whoExpr (some sacFoodCost) onYes onNo maxTimes,
+          onNo
+        ]
+        let stack1 := (if pc < queue.size then stack.push (.seqRest queue pc) else stack).push
+          (.chooseBranch branches false)
+        let prompt := "may forage: exile three cards from your graveyard (mode 1), sacrifice a Food (mode 2), or decline (mode 3)"
+        let g1 := g.beginResolutionChoice chooser
+          (.chooseOption (.mode (.interp false "forage" none false 2) #[0, 1, 2] prompt))
+          s!"{(g.player chooser).name} may forage"
+        (g1, { ctx, queue := #[], pc := 0, stack := stack1 })
   | [.mana mc] =>
     let isUltron := match onYes with
       | .bind _ (.create (.tokens _ (.const 1) (.copyOf .triggerSubject _) _)) _ => true

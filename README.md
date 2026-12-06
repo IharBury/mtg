@@ -274,6 +274,16 @@ The first slice of the engine models the two-player game:
   tokens, secret number bidding, any-player activated abilities, play-from-exile
   alternative costs, charge-counter noted mana types, and its official Gatherer
   Oracle rulings
+- *Mystery Booster Commander Edition (Acorn)* (MBA): every official Gatherer
+  MBA card is parsed from official Gatherer Oracle text and modeled, including
+  Conjure (creating non-token cards with full Gatherer Oracle text across hand,
+  library, and battlefield—including the Power Nine, *Fblthp, the Lost*,
+  *Stab Wound*, *Food Fight*, and *Chitterspitter*), Cases (`To solve`
+  intervening-if triggers and `Solved` static abilities, CR 719), perpetual
+  modifiers persisting across zone changes, Forage (CR 701.61), Celebration,
+  once-ever triggers, second-main-phase-only triggers, multiple Flashback cost
+  selection (CR 702.34a), acorn counters, and its official Gatherer Oracle
+  rulings
 - cleanup without priority except the CR 514.3a state-based-action window
 - a console demo with a heuristic opponent or multiplayer interactive play,
   including choosing the starting player (CR 103.1), `autopay` to activate

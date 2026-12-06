@@ -558,7 +558,7 @@ inductive CastContextPred where
   | teamworkPaid (obj : ObjectRef := .this)
   | sneakPaid (obj : ObjectRef := .this)
   | beamMeUpPaid (obj : ObjectRef := .this)
-  | castFrom (zone : ZoneKind) (obj : ObjectRef := .this)
+  | castFrom (zone : ZoneKind) (obj : ObjectRef := .this) (yourZone : Bool := false)
   | castDuringYourMainPhase (obj : ObjectRef := .this)
   | manaSpentMatches (pred : ManaSpentPred) (obj : ObjectRef := .this)
   | hasXInManaCost (obj : ObjectRef := .this)
@@ -574,7 +574,7 @@ def objRef : CastContextPred → ObjectRef
   | .teamworkPaid obj => obj
   | .sneakPaid obj => obj
   | .beamMeUpPaid obj => obj
-  | .castFrom _ obj => obj
+  | .castFrom _ obj _ => obj
   | .castDuringYourMainPhase obj => obj
   | .manaSpentMatches _ obj => obj
   | .hasXInManaCost obj => obj
@@ -587,7 +587,7 @@ def mapObjRef (f : ObjectRef → ObjectRef) : CastContextPred → CastContextPre
   | .teamworkPaid obj => .teamworkPaid (f obj)
   | .sneakPaid obj => .sneakPaid (f obj)
   | .beamMeUpPaid obj => .beamMeUpPaid (f obj)
-  | .castFrom z obj => .castFrom z (f obj)
+  | .castFrom z obj yourZ => .castFrom z (f obj) yourZ
   | .castDuringYourMainPhase obj => .castDuringYourMainPhase (f obj)
   | .manaSpentMatches mp obj => .manaSpentMatches mp (f obj)
   | .hasXInManaCost obj => .hasXInManaCost (f obj)

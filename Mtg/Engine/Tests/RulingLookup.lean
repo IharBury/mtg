@@ -57,3 +57,13 @@ def mbcRuling (id : Nat) : OracleRuling :=
   uniqueOracleRulings[id - 1]!
 
 end Mtg.Engine.MbcRulingTests
+
+namespace Mtg.Engine.MbaRulingTests
+
+open Mtg.Engine
+
+/-- Look up a unique judge ruling by 1-based id in `uniqueOracleRulings`. -/
+def mbaRuling (id : Nat) : OracleRuling :=
+  uniqueOracleRulings[id - 1]!
+
+end Mtg.Engine.MbaRulingTests

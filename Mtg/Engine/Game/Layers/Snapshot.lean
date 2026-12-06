@@ -84,6 +84,7 @@ def snapshot (g : Game) (o : GameObject) : EventObject :=
     prepared := o.status.prepared
     harnessed := o.status.harnessed
     saddled := o.status.saddled
+    solved := o.status.solved
     goaded := o.status.goaded || o.lkiLayer6.any (·.goaded)
     goadedBy := o.status.goadedBy
     goadedUntilNextTurnOf := o.status.goadedUntilNextTurnOf

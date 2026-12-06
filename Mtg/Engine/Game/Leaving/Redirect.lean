@@ -622,6 +622,8 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     else if opps' != opponents then
       (g, .resolutionChoice q (.chooseOption (.attachAuraToPlayer auraId opps' remainingAuras)))
     else (g, pending)
+  | .flashbackCost _ =>
+    if q == p then (clearPendingAndLocal g clearProp, .none) else (g, pending)
 
 @[noinline] private def redirectCastDuringResolutionAfterLeave (g : Game) (p q : PlayerId)
     (pending : Pending) (clearProp : Array EngineChange) (spec : ResolutionCastSpec) :

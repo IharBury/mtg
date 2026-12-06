@@ -226,6 +226,7 @@ def applyPermanentEvent (g : Game) (e : PermanentEvent) (evIdx? : Option Nat := 
         | .prepared => (g, { o with status := { o.status with prepared := gained } })
         | .harnessed => (g, { o with status := { o.status with harnessed := gained } })
         | .saddled => (g, { o with status := { o.status with saddled := gained } })
+        | .solved => (g, { o with status := { o.status with solved := gained } })
       g.setObjectAt i o'
     | none =>
       match d, gained, object.id with

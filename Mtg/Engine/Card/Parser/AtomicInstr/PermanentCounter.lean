@@ -465,7 +465,60 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
     return none
   | _ => return none
 
-/-- Lead-verb dispatcher for token/permanent/counter verbs (`create`, `distribute`,
+@[noinline] private def parseConjureLead? (ctx : DiscourseCtx) (sl : LowerSlice) :
+    Option (Instruction × Bool × DiscourseCtx) := Id.run do
+  let some rest0 := sl.dropPrefixLow? "conjure " | return none
+  let r0Sl := LowerSlice.of rest0
+  let (rest1, shuffleAfter) :=
+    match r0Sl.dropSuffixLow? ", then shuffle" with
+    | some pre => (pre, true)
+    | none =>
+      match r0Sl.dropSuffixLow? " then shuffle" with
+      | some pre => (pre, true)
+      | none => (rest0, false)
+  let r1Sl := LowerSlice.of rest1
+  let (rest2, attachTo?, ctx1) : String × Option ObjectExpr × DiscourseCtx :=
+    match r1Sl.splitLastLow? " attached to " false with
+    | some (pre, hostStr) =>
+      match parseObjWithCtx ctx hostStr with
+      | some (host, c1) => (pre, some host, c1)
+      | none => (rest1, none, ctx)
+    | none => (rest1, none, ctx)
+  let r2Sl := LowerSlice.of rest2
+  let destAndCore? : Option (String × DestZoneSpec × DiscourseCtx) :=
+    (r2Sl.dropSuffixLow? " into your hand").map (fun pre => (pre, .hand .controller, ctx1))
+    |>.orElse (fun _ => (r2Sl.dropSuffixLow? " into your library").map (fun pre => (pre, .library .controller .shuffledIn false, ctx1)))
+    |>.orElse (fun _ => (r2Sl.dropSuffixLow? " onto the battlefield").map (fun pre => (pre, .battlefield .controller, ctx1)))
+    |>.orElse (fun _ => (r2Sl.dropSuffixLow? " into your graveyard").map (fun pre => (pre, .graveyard, ctx1)))
+    |>.orElse (fun _ => (r2Sl.dropSuffixLow? " into exile").map (fun pre => (pre, .exile, ctx1)))
+    |>.orElse fun _ =>
+      match r2Sl.splitLastLow? " into " false with
+      | some (pre, destTail) =>
+        if let some whoStr := dropSuffixCI? destTail " hand" then
+          (parsePossessivePlayerWithCtx ctx1 whoStr).map fun (p, c2) => (pre, .hand (.player p), c2)
+        else if let some whoStr := dropSuffixCI? destTail " library" then
+          (parsePossessivePlayerWithCtx ctx1 whoStr).map fun (p, c2) => (pre, .library (.player p) .shuffledIn false, c2)
+        else none
+      | none => none
+  let some (core, dest, ctx2) := destAndCore? | return none
+  let cLow := lower (cleanClause core)
+  let mods : EnterMods := { attachTo? }
+  if cLow == "the power nine" then
+    return some (.create (.conjure .you (.const 1) .powerNine dest mods shuffleAfter), true, ctx2)
+  if let some (cntPart, namePart) := splitFirstCI? core " named " then
+    if let some card := NamedConjuredCard.ofOracle? namePart then
+      let cntLow := lower (cleanClause cntPart)
+      let cnt? : Option ValueExpr :=
+        if cntLow == "a card" || cntLow == "an card" || cntLow == "one card" || cntLow == "1 card" then
+          some (.const 1)
+        else
+          let nStr := ((dropSuffixCI? cntPart " cards").orElse fun _ => dropSuffixCI? cntPart " card") |>.getD cntPart
+          parseValueWithCtx ctx2 nStr
+      if let some cnt := cnt? then
+        return some (.create (.conjure .you cnt (.namedCard card) dest mods shuffleAfter), true, ctx2)
+  return none
+
+/-- Lead-verb dispatcher for token/permanent/counter verbs (`create`, `conjure`, `distribute`,
 `remove`, `double`, `assimilate`, `tap`, `untap`, `attach`, `transform`, `turn`,
 `goad`, `harness`, `note`). -/
 def parsePermCounterLead? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHooks) (ctx : DiscourseCtx)
@@ -473,6 +526,7 @@ def parsePermCounterLead? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHooks)
     Option (Instruction × Bool × DiscourseCtx) :=
   match lead with
   | "create" => parseCreateLead? qp hooks ctx norm sl
+  | "conjure" => parseConjureLead? ctx sl
   | "remove" => parseRemoveLead? ctx sl
   | "tap" | "untap" | "attach" => parseTapUntapAttachLead? ctx sl lead
   | "distribute" | "double" | "assimilate" | "transform" | "turn" | "goad" | "harness" | "note" =>
@@ -481,7 +535,7 @@ def parsePermCounterLead? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHooks)
 
 /-- Subject-verb permanent operations (Section 15f):
 `"<obj> explores"`, `"<obj> connives"`, `"<obj> phases out [until ...]"`,
-`"<obj> becomes prepared/unprepared/your Ring-bearer"`. -/
+`"<obj> becomes prepared/unprepared/solved/your Ring-bearer"`. -/
 def parseSubjectPermOp? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
     Option (Instruction × Bool × DiscourseCtx) := Id.run do
   if let some objStr := (sl.dropSuffixLow? " explores").orElse (fun _ => sl.dropSuffixLow? " explore") then
@@ -505,6 +559,12 @@ def parseSubjectPermOp? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) 
   if let some objStr := sl.dropSuffixLow? " becomes unprepared" then
     if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
       return some (.permanent (.setDesignation obj .prepared false), false, ctx1)
+  if let some objStr := sl.dropSuffixLow? " becomes solved" then
+    if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+      return some (.permanent (.setDesignation obj .solved true), false, ctx1)
+  if let some objStr := sl.dropSuffixLow? " is no longer solved" then
+    if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+      return some (.permanent (.setDesignation obj .solved false), false, ctx1)
   if let some objStr := sl.dropSuffixLow? " becomes your ring-bearer" then
     if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
       return some (.permanent (.setDesignation obj .ringBearer true), false, ctx1)

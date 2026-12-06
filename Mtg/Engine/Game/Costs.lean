@@ -85,6 +85,27 @@ def playCostStart (g : Game) (card : GameObject) (face : CardDef)
     kwFace.flashback.getD face.manaCost
   else face.manaCost
 
+/-- All playable flashback costs on `card` (`face`) when cast via Flashback (CR 702.34a),
+combining printed/Layer-6 `.flashback` keywords and any active `flashbackUntilEot`
+permission (whose cost equals `face.manaCost`), deduplicated and excluding unpayable
+empty mana costs (CR 118.6). -/
+def playableFlashbackCosts (g : Game) (card : GameObject) (face : CardDef)
+    (hadFlashbackPerm : Bool) : Array CostSpec := Id.run do
+  let kwFace := { face with keywords := g.currentKeywords card }
+  let mut out : Array CostSpec := #[]
+  for cs in kwFace.flashbackCosts do
+    if !cs.mana.symbols.isEmpty && !out.contains cs then
+      out := out.push cs
+  if hadFlashbackPerm && !face.manaCost.symbols.isEmpty then
+    let permCs := CostSpec.ofMana face.manaCost
+    if !out.contains permCs then
+      out := out.push permCs
+  return out
+
+/-- Whether flashback `CostSpec` `cs` includes discarding a card (CR 702.34a). -/
+@[inline] def flashbackRequiresDiscard (cs : CostSpec) : Bool :=
+  cs.items.any fun | .discard _ _ => true | _ => false
+
 /-- Result of a single-pass evaluation of spell cost modifiers and free-cast rules
 across the spell itself, the battlefield, and the command zone (CR 601.2f / 118.7 / 118.9a). -/
 private structure SpellCostMods where

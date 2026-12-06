@@ -17,7 +17,9 @@ Cards from Magic: The Gathering | Star Trek (TRK) live in
 Commander (TRC) live in `Mtg.Engine.Catalog.StarTrekCommander`. Cards from
 Magic: The Gathering | Star Trek Stardates (SDS) live in
 `Mtg.Engine.Catalog.StarTrekStardates`. Cards from Mystery Booster Commander
-Edition (MBC) live in `Mtg.Engine.Catalog.MysteryBoosterCommander`.
+Edition (MBC) live in `Mtg.Engine.Catalog.MysteryBoosterCommander`. Cards from
+Mystery Booster Commander Edition (Acorn) (MBA) live in
+`Mtg.Engine.Catalog.MysteryBoosterCommanderAcorn`.
 Catalog Oracle text follows official Gatherer Oracle text; when Scryfall does
 not match Gatherer, Gatherer is authoritative.
 Decklists that use them live in `Mtg.Demo`.

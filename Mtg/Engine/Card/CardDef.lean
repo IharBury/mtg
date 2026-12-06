@@ -199,6 +199,10 @@ def kicker (c : CardDef) : Option ManaCost :=
 def teamwork (c : CardDef) : Option Nat :=
   c.keywords.findSome? fun | .teamwork n => some n | _ => none
 
+/-- All printed Flashback `CostSpec`s on `c` (CR 702.34). -/
+def flashbackCosts (c : CardDef) : Array CostSpec :=
+  c.keywords.filterMap fun | .flashback cost => some cost | _ => none
+
 /-- Printed Flashback `CostSpec`, if any (CR 702.34). -/
 def flashbackCost? (c : CardDef) : Option CostSpec :=
   c.keywords.findSome? fun | .flashback cost => some cost | _ => none
@@ -723,6 +727,217 @@ def toCardDef : NamedCardToken → CardDef
     }
 
 end NamedCardToken
+
+namespace NamedConjuredCard
+
+/-- Printed Oracle characteristics of a conjured non-token card (`isToken := false`),
+matching official Gatherer Oracle text for all 13 cards conjured by MBA. -/
+def toCardDef : NamedConjuredCard → CardDef
+  | .moxRuby => {
+      name := "Mox Ruby"
+      manaCost := ManaCost.zero
+      types := #[.artifact]
+      activatedAbilities := #[{
+        cost := CostSpec.ofItem .tapSelf
+        effect := { body := .player (.addMana .you { spec := .sequence #[(.colored .red, .const 1)] }) }
+      }]
+    }
+  | .moxEmerald => {
+      name := "Mox Emerald"
+      manaCost := ManaCost.zero
+      types := #[.artifact]
+      activatedAbilities := #[{
+        cost := CostSpec.ofItem .tapSelf
+        effect := { body := .player (.addMana .you { spec := .sequence #[(.colored .green, .const 1)] }) }
+      }]
+    }
+  | .moxPearl => {
+      name := "Mox Pearl"
+      manaCost := ManaCost.zero
+      types := #[.artifact]
+      activatedAbilities := #[{
+        cost := CostSpec.ofItem .tapSelf
+        effect := { body := .player (.addMana .you { spec := .sequence #[(.colored .white, .const 1)] }) }
+      }]
+    }
+  | .moxSapphire => {
+      name := "Mox Sapphire"
+      manaCost := ManaCost.zero
+      types := #[.artifact]
+      activatedAbilities := #[{
+        cost := CostSpec.ofItem .tapSelf
+        effect := { body := .player (.addMana .you { spec := .sequence #[(.colored .blue, .const 1)] }) }
+      }]
+    }
+  | .moxJet => {
+      name := "Mox Jet"
+      manaCost := ManaCost.zero
+      types := #[.artifact]
+      activatedAbilities := #[{
+        cost := CostSpec.ofItem .tapSelf
+        effect := { body := .player (.addMana .you { spec := .sequence #[(.colored .black, .const 1)] }) }
+      }]
+    }
+  | .ancestralRecall => {
+      name := "Ancestral Recall"
+      manaCost := ManaCost.ofGenericAndColors 0 [.blue]
+      types := #[.instant]
+      spellAbility := some {
+        effect := {
+          targets := TargetSpec.player
+          body := .player (.drawCards (.target 0) (.const 3))
+        }
+      }
+    }
+  | .blackLotus => {
+      name := "Black Lotus"
+      manaCost := ManaCost.zero
+      types := #[.artifact]
+      activatedAbilities := #[{
+        cost := CostSpec.ofItems #[.tapSelf, .sacrifice (.exact 1) .self]
+        effect := {
+          body := .player (.addMana .you { spec := .oneOf .anyColor (.const 3) })
+        }
+      }]
+    }
+  | .timetwister => {
+      name := "Timetwister"
+      manaCost := ManaCost.ofGenericAndColors 2 [.blue]
+      types := #[.sorcery]
+      spellAbility := some {
+        effect := {
+          body := .seq #[
+            .forEach (.eachPlayer .any) ⟨0⟩
+              (.moveZone
+                (.inZones { zones := #[.hand, .graveyard], owner := .ofPlayer (.stepPlayers ⟨0⟩) } .anyObject)
+                (.library .owner .shuffledIn false) .shuffleIntoLibrary {}),
+            .player (.drawCards (.matching .anyPlayer .any) (.const 7))
+          ]
+        }
+      }
+    }
+  | .timeWalk => {
+      name := "Time Walk"
+      manaCost := ManaCost.ofGenericAndColors 1 [.blue]
+      types := #[.sorcery]
+      spellAbility := some {
+        effect := {
+          body := .turn (.extraTurn .you none)
+        }
+      }
+    }
+  | .fblthpTheLost => {
+      name := "Fblthp, the Lost"
+      manaCost := ManaCost.ofGenericAndColors 1 [.blue]
+      supertypes := #[.legendary]
+      types := #[.creature]
+      subtypes := #[.homunculus]
+      power := some (.fixed 1)
+      toughness := some (.fixed 1)
+      triggeredAbilities := #[
+        {
+          word := .when
+          pattern := TriggerPattern.thisEnters
+          effect := {
+            body := .ifCond
+              (.any #[
+                .thisMatches (.history (.enteredFrom .library true)),
+                .castPred (.castFrom .library .this true)
+              ])
+              (.player (.drawCards .you (.const 2)))
+              (.player (.drawCards .you (.const 1)))
+          }
+        },
+        {
+          word := .when
+          pattern := .becomesTarget (.object (.sameAs .this)) .any .spell
+          effect := {
+            body := .moveZone .this (.library .owner .shuffledIn false) .shuffleIntoLibrary {}
+          }
+        }
+      ]
+    }
+  | .stabWound => {
+      name := "Stab Wound"
+      manaCost := ManaCost.ofGenericAndColors 2 [.black]
+      types := #[.enchantment]
+      subtypes := #[.aura]
+      staticAbilities := #[
+        .continuous none ObjectFilter.enchantedCreature (.modifyPT (.const (-2)) (.const (-2)))
+      ]
+      triggeredAbilities := #[{
+        word := .at
+        pattern := TriggerPattern.stepEnchantedControllerUpkeep
+        effect := {
+          body := .life (.lose (.controllerOf .attachedHost) (.const 2))
+        }
+      }]
+    }
+  | .foodFight => {
+      name := "Food Fight"
+      manaCost := ManaCost.ofGenericAndColors 1 [.red]
+      types := #[.enchantment]
+      staticAbilities := #[
+        .continuous none
+          { zones := .battlefield, pred := .all #[.hasType .artifact, .controlledBy .you] }
+          (.grantActivated #[{
+            cost := CostSpec.ofItems #[.mana (ManaCost.ofGeneric 2), .sacrifice (.exact 1) .self]
+            effect := {
+              targets := TargetSpec.anyTarget
+              body := .damage (.deal .this (.targetSlot 0)
+                (.binary .add (.const 1)
+                  (.aggregate .count .one
+                    (.inZones .battlefield
+                      (.all #[.controlledBy .you, .named (.literal "Food Fight")])))))
+            }
+          }])
+      ]
+    }
+  | .chitterspitter => {
+      name := "Chitterspitter"
+      manaCost := ManaCost.ofGenericAndColors 2 [.green]
+      types := #[.artifact]
+      activatedAbilities := #[{
+        cost := CostSpec.ofItems #[.mana (ManaCost.ofGenericAndColors 0 [.green]), .tapSelf]
+        effect := {
+          body := .create (.tokens .you (.const 1)
+            (TokenSpec.creature #[.squirrel] 1 1 (ColorSet.singleton .green)))
+        }
+      }]
+      triggeredAbilities := #[{
+        word := .at
+        pattern := TriggerPattern.stepYourUpkeep
+        effect := {
+          body := .optional .you
+            (some (CostSpec.ofItem (.sacrifice (.exact 1) (.filter (.isToken true)))))
+            (.permanent (.modifyCounters (.put .acorn (.const 1)) .this))
+            .noop
+        }
+      }]
+      staticAbilities := #[
+        .continuous none
+          { zones := .battlefield, pred := .all #[.hasSubtype (.literal .squirrel), .controlledBy .you] }
+          (.modifyPT (.counterCount (some .acorn) .this) (.counterCount (some .acorn) .this))
+      ]
+    }
+
+end NamedConjuredCard
+
+namespace ConjureSpec
+
+/-- Resolve a `ConjureSpec` (with repeat count `count`) into the array of conjured `CardDef`s. -/
+def toCardDefs (spec : ConjureSpec) (count : Nat := 1) : Array CardDef :=
+  match spec with
+  | .namedCard c => Array.replicate count c.toCardDef
+  | .powerNine =>
+    Id.run do
+      let mut acc : Array CardDef := #[]
+      for _ in [:count] do
+        for c in NamedConjuredCard.powerNine do
+          acc := acc.push c.toCardDef
+      return acc
+
+end ConjureSpec
 
 namespace SubFace
 

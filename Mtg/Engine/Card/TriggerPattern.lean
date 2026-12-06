@@ -91,6 +91,8 @@ inductive TriggerLimit where
   | unlimited
   /-- "This ability triggers only once each turn." -/
   | onceEachTurn
+  /-- "This ability triggers only once." (once for this permanent's lifetime on the battlefield). -/
+  | once
   /-- "Do this only once each turn." (keeps triggering until the controller chooses
   to perform the optional action, MSH 69). -/
   | optionalOnceEachTurn
@@ -209,8 +211,10 @@ inductive TriggerPattern where
   /-- A player sacrifices a matching permanent (CR 603.10a / 701.21). -/
   | sacrifice (who : PlayerFilter) (subject : ObjectPred)
   /-- A player draws a card (CR 121). `exceptFirstDrawStep` excludes the first
-  card drawn in each of that player's draw steps. -/
+  card drawn in each of that player's draw steps. `nthEachTurn?` restricts to
+  the Nth card drawn by that player in a turn (e.g. Emerald Collector). -/
   | drawCard (who : PlayerFilter) (exceptFirstDrawStep : Bool := false)
+      (nthEachTurn? : Option Nat := none)
   /-- A player discards a matching card (CR 701.9). `mustBeCycle := true` matches
   only discards paying a cycling cost (CR 702.29a). -/
   | discard (who : PlayerFilter) (cardPred : ObjectPred := .anyObject)
@@ -413,7 +417,7 @@ def label : TriggerPattern → String
     else "zone-change trigger"
   | .createTokens _ _ => "token-creation trigger"
   | .sacrifice _ _ => "sacrifice trigger"
-  | .drawCard _ _ => "draw trigger"
+  | .drawCard _ _ _ => "draw trigger"
   | .discard _ _ true => "cycle trigger"
   | .discard _ _ false => "discard trigger"
   | .becomesTapped _ _ _ (some .teamwork) => "teamwork-tap trigger"
@@ -459,6 +463,7 @@ def label : TriggerPattern → String
   | .stepBegins .upkeep _ => "upkeep trigger"
   | .stepBegins .draw _ => "draw-step trigger"
   | .stepBegins .precombatMain _ => "main-phase trigger"
+  | .stepBegins .postcombatMain _ => "second-main-phase trigger"
   | .stepBegins .beginningOfCombat _ => "begin-combat trigger"
   | .stepBegins .end _ => "end-step trigger"
   | .stepBegins _ _ => "step trigger"

@@ -71,6 +71,8 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .impendingAnnounced v => { p with impendingAnnounced := v }
   | .altCostAnnounced v => { p with altCostAnnounced := v }
   | .altCostSpec v => { p with altCostSpec? := v }
+  | .flashbackCostAnnounced v => { p with flashbackCostAnnounced := v }
+  | .flashbackCostSpec v => { p with flashbackCostSpec? := v }
   | .kicked v => { p with kicked := v }
   | .kickerAnnounced v => { p with kickerAnnounced := v }
   | .timesKicked n => { p with timesKicked := n, kicked := n > 0 }

@@ -358,6 +358,7 @@ def parseCostItem (raw : String) : Option CostItem := Id.run do
 
   if lowS == "{t}" then return some .tapSelf
   if lowS == "{q}" then return some .untapSelf
+  if lowS == "forage" then return some .forage
   if let some sym := parseLoyaltySymbol? s then return some (.loyalty sym)
   if let some mc := parseManaCost? s then return some (.mana mc)
   if let some rest := sl.dropPrefixLow? "pay " then

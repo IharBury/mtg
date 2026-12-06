@@ -160,7 +160,7 @@ def parseRulesCompositional (base : CardDef) (rules : List String) : Except Stri
   for para in paras do
     let pre := para.trimAscii.copy
     if pre.isEmpty then continue
-    let (_, body) := extractLeadingLabel pre
+    let (lbl?, body) := extractLeadingLabel pre
     let bLow := pLower body
 
     -- 1. Redundant basic land mana reminder (`({T}: Add {W}.)` already dropped, handle unparenthesized too)
@@ -190,6 +190,14 @@ def parseRulesCompositional (base : CardDef) (rules : List String) : Except Stri
         c := { c with triggeredAbilities := c.triggeredAbilities ++ trs }
         continue
       | none => return .error s!"unrecognized chapter on {c.name}: {pre}"
+
+    -- 4a. CR 719.3a Case `To solve — <condition>` triggered ability
+    if lbl? == some .toSolve then
+      match parseTriggeredAbilityComp pre c.name with
+      | some trs =>
+        c := { c with triggeredAbilities := c.triggeredAbilities ++ trs }
+        continue
+      | none => return .error s!"unrecognized Case solve condition on {c.name}: {pre}"
 
     -- 4b. CR 722.2 Station striation (`N+ | [P/T] <abilities>`)
     if isStationStriationHeader pre then

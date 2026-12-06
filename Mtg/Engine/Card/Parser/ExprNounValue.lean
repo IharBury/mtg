@@ -584,7 +584,9 @@ private partial def peelNounTrailingClauses (s0 : String) :
             extraPreds := #[.attachedTo host] ++ extraPreds; s := lhs; progress := true
     if !progress then
       if let some (lhs, rhs) := sl.splitLastLow? " named " false then
-        if !rhs.isEmpty then
+        let rhsLow := lower rhs
+        let hasCtrlTail := ctrlPreds.isEmpty && nounCtrlSuffixes.any fun (sfx, _) => rhsLow.endsWith sfx
+        if !rhs.isEmpty && !hasCtrlTail then
           extraPreds := #[.named (.literal rhs)] ++ extraPreds; s := lhs; progress := true
     if !progress then
       if let some pre := sl.dropSuffixLow? " other than enchanted creature" then

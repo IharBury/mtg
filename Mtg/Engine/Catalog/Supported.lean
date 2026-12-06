@@ -8,6 +8,7 @@ import Mtg.Engine.Catalog.StarTrek
 import Mtg.Engine.Catalog.StarTrekCommander
 import Mtg.Engine.Catalog.StarTrekStardates
 import Mtg.Engine.Catalog.MysteryBoosterCommander
+import Mtg.Engine.Catalog.MysteryBoosterCommanderAcorn
 
 /-!
 # Supported catalog
@@ -34,5 +35,6 @@ open Catalog
     ++ Catalog.starTrekCommanderCards
     ++ Catalog.starTrekStardatesCards
     ++ Catalog.mysteryBoosterCommanderCards
+    ++ Catalog.mysteryBoosterCommanderAcornCards
 
 end Mtg.Engine

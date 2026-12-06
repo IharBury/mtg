@@ -83,7 +83,7 @@ def foldCounterCostTarget {α : Type} (f : AstFold α) (acc : α) : CounterCostT
 mutual
 
 partial def foldCostItem {α : Type} (f : AstFold α) (acc : α) : CostItem → α
-  | .mana _ | .loyalty _ | .tapSelf | .untapSelf | .behold _ => acc
+  | .mana _ | .loyalty _ | .tapSelf | .untapSelf | .behold _ | .forage => acc
   | .tapObjects cnt flt | .reveal cnt flt =>
     let acc := f.foldCostCountSpec acc cnt
     if f.sc acc then acc else f.expr.foldObjectPred acc flt
@@ -228,7 +228,7 @@ partial def foldTriggerPattern {α : Type} (f : AstFold α) (acc : α) : Trigger
   | .activateAbility who tp _ _ =>
     let acc := f.expr.foldPlayerFilter acc who
     if f.sc acc then acc else f.expr.foldObjectPred acc tp
-  | .drawCard who _ | .gainLife who | .playerAction who _ =>
+  | .drawCard who _ _ | .gainLife who | .playerAction who _ =>
     f.expr.foldPlayerFilter acc who
   | .loseLife who _ fromCtrl? =>
     let acc := f.expr.foldPlayerFilter acc who
@@ -731,6 +731,11 @@ partial def foldCreateOp {α : Type} (f : AstFold α) (acc : α) : CreateOp → 
   | .emblem who emb =>
     let acc := f.expr.foldPlayerExpr acc who
     if f.sc acc then acc else foldEmblemSpec f acc emb
+  | .conjure who cnt _ dest mods _ =>
+    let acc := f.expr.foldPlayerExpr acc who
+    let acc := if f.sc acc then acc else f.expr.foldValueExpr acc cnt
+    let acc := if f.sc acc then acc else f.foldDestZoneSpec acc dest
+    if f.sc acc then acc else f.foldEnterMods acc mods
 
 partial def foldDelayedTriggerSpec {α : Type} (f : AstFold α) (acc : α)
     (d : DelayedTriggerSpec) : α :=
