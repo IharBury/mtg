@@ -75,7 +75,7 @@ partial def parseAtomicInstr (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (r
     | "move" =>
       (parseMoveCounters? ctx norm sl).orElse fun _ =>
         parseMoveZone? ctx norm sl
-    | "create" | "distribute" | "remove" | "double"
+    | "create" | "conjure" | "distribute" | "remove" | "double"
     | "assimilate" | "tap" | "untap" | "attach"
     | "transform" | "turn" | "goad" | "harness" | "note" =>
       parsePermCounterLead? qp hooks ctx norm sl lead
@@ -510,8 +510,8 @@ partial def parseSingleClause (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (
         let slots' := substSlotsX xVal ctxVal.slots
         return some (substInstrX xVal instr, bindable, { ctxVal with slots := slots', boundX? := some xVal })
 
-  -- Keep `"Put <obj> on top of its owner's library, then shuffle"` atomic
-  if sl0.startsWithLow "put " && sl0.endsWithLow "library, then shuffle" then
+  -- Keep `"Put <obj> on top of its owner's library, then shuffle"` and `"Conjure ... library, then shuffle"` atomic
+  if (sl0.startsWithLow "put " || sl0.startsWithLow "conjure ") && sl0.endsWithLow "library, then shuffle" then
     if let some res := parseAtomicInstr qp ctx s0 then
       return some res
 

@@ -139,7 +139,7 @@ def isSelfPhrase (phrase : String) : Bool :=
   match cleanLow phrase with
   | "this" | "this permanent" | "this creature" | "this artifact" | "this enchantment"
   | "this equipment" | "this aura" | "this land" | "this planeswalker" | "this card"
-  | "this spell" | "this saga" | "this token" | "this tokens" | "this vehicle"
+  | "this spell" | "this saga" | "this case" | "this token" | "this tokens" | "this vehicle"
   | "this spacecraft" | "this emblem" => true
   | _ => false
 

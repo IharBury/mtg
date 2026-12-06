@@ -403,6 +403,7 @@ private partial def printObjectPredParts (ctx : PrintCtx) (pred : ObjectPred)
     | .hasDesignation .prepared => preMods := preMods ++ ["prepared"]
     | .hasDesignation .harnessed => preMods := preMods ++ ["harnessed"]
     | .hasDesignation .saddled => preMods := preMods ++ ["saddled"]
+    | .hasDesignation .solved => preMods := preMods ++ ["solved"]
     | .sameAs .this => thatClauses := thatClauses ++ [s!"that is {ctx.selfRef}"]
     | .sameAs (.stepVar _) => thatClauses := thatClauses ++ ["that is one of those objects"]
     | .sameAs _ => thatClauses := thatClauses ++ ["that is that object"]
@@ -446,6 +447,9 @@ private partial def printObjectPredParts (ctx : PrintCtx) (pred : ObjectPred)
     | .not (.any #[.combatRole .attacking, .combatRole .blocking]) =>
       thatClauses := thatClauses ++ ["that isn't attacking or blocking"]
     | .history .enteredThisTurn => thatClauses := thatClauses ++ ["that entered this turn"]
+    | .history (.enteredFrom z yourZ) =>
+      let zS := if yourZ then s!"your {z.englishName}" else renderZonePhrase z
+      thatClauses := thatClauses ++ [s!"that entered from {zS}"]
     | .history .attackedThisTurn => thatClauses := thatClauses ++ ["that attacked this turn"]
     | .history (.dealtDamageThisTurn combatOnly rec? thisTurnOnly) =>
       let dmg := if combatOnly then "combat damage" else "damage"
@@ -743,7 +747,7 @@ where
       | { relation := .you, pred := .any } => "you"
       | pf => printPlayerFilter { ctx with capitalize := false } pf
     match pat with
-    | .permanentEntered pred =>
+    | .permanentEntered pred 1 =>
       let noun := printObjectPredParts { ctx with plural := false, capitalize := false } pred .battlefield
       let under :=
         match who with
@@ -751,6 +755,14 @@ where
         | { relation := .you, pred := .any } => " under your control"
         | pf => s!" under {printPlayerFilter { ctx with capitalize := false } pf}'s control"
       s!"{indefinite noun} {noun} entered{under} {whenS}"
+    | .permanentEntered pred n =>
+      let noun := printObjectPredParts { ctx with plural := true, capitalize := false } pred .battlefield
+      let under :=
+        match who with
+        | { relation := .anyPlayer, pred := .any } => ""
+        | { relation := .you, pred := .any } => " under your control"
+        | pf => s!" under {printPlayerFilter { ctx with capitalize := false } pf}'s control"
+      s!"{englishNumber n} or more {noun} entered the battlefield{under} {whenS}"
     | .permanentDied pred 1 =>
       let noun := printObjectPredParts { ctx with plural := false, capitalize := false } pred .battlefield
       s!"{indefinite noun} {noun} died {whenS}"
@@ -809,7 +821,9 @@ private def printCastPred : CastContextPred → String
   | .teamworkPaid _ => "its teamwork cost was paid"
   | .sneakPaid _ => "its sneak cost was paid"
   | .beamMeUpPaid _ => "its beam me up cost was paid"
-  | .castFrom z _ => s!"this spell was cast from {renderZonePhrase z}"
+  | .castFrom z _ yourZ =>
+    let zS := if yourZ then s!"your {z.englishName}" else renderZonePhrase z
+    s!"this spell was cast from {zS}"
   | .castDuringYourMainPhase _ => "you cast this spell during your main phase"
   | .manaSpentMatches .fromTreasure _ => "mana from a Treasure was spent to cast this spell"
   | .manaSpentMatches .fromSource _ => "mana produced by this permanent was spent to cast this spell"
@@ -864,12 +878,24 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
   | .duringPhase p => s!"it's the {p.englishName}"
   | .isYourTurn => "it's your turn"
   | .isNight => "it's night"
+  | .all #[.exists .this, .forAll .this (.history (.enteredFrom z yourZ))] =>
+    let zS := if yourZ then s!"your {z.englishName}" else renderZonePhrase z
+    s!"it entered from {zS}"
+  | .all #[.exists .this, .forAll .this (.hasDesignation .solved)] =>
+    s!"{ctx.selfRef} is solved"
   | .all cs =>
     String.intercalate " and " (cs.toList.map (printCondition { ctx with capitalize := false }))
+  | .any #[.all #[.exists .this, .forAll .this (.history (.enteredFrom z yourZ))],
+           .castPred (.castFrom z2 .this yourZ2)] =>
+    let zS1 := if yourZ then s!"your {z.englishName}" else renderZonePhrase z
+    let zS2 := if yourZ2 then s!"your {z2.englishName}" else renderZonePhrase z2
+    s!"it entered from {zS1} or was cast from {zS2}"
   | .any cs =>
     String.intercalate " or " (cs.toList.map (printCondition { ctx with capitalize := false }))
   | .not .isYourTurn => "it's not your turn"
   | .not .isNight => "it's day"
+  | .not (.all #[.exists .this, .forAll .this (.hasDesignation .solved)]) =>
+    s!"{ctx.selfRef} isn't solved"
   | .not c => s!"not ({printCondition { ctx with capitalize := false } c})"
 
 instance : ToOracle Condition where
@@ -908,6 +934,7 @@ instance : ToOracle DurationExpr where
       | .whileTapped obj =>
         s!"for as long as {printObjectExpr { ctx with capitalize := false } obj} remains tapped"
       | .indefinite => "for the rest of the game"
+      | .perpetual => "perpetually"
     applyCap ctx s
 
 end Mtg.Engine

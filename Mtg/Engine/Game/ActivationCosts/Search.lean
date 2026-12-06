@@ -306,6 +306,11 @@ def canPayResolutionNonManaCost (g : Game) (p : PlayerId) (cost : CostSpec)
       let approaches := (g.player p).graveyard.filter fun id =>
         (g.findObject? id).any (fun o => g.name o == "Sphinx's Approach")
       (if onStack then 1 else 0) + approaches.size ≥ 5
+    | [.forage] =>
+      let exilePick : CostPick := .custom (.exile (.exact 3) .yourGraveyard (.filter .anyObject))
+      let sacFoodPick : CostPick := .custom (.sacrifice (.exact 1) (.filter (.hasSubtype (.literal .food))))
+      (g.costPickCandidates p sourceId exilePick).size ≥ 3 * times ||
+        (g.costPickCandidates p sourceId sacFoodPick).size ≥ times
     | _ =>
       match splitResolutionNonManaCost cost with
       | none => false

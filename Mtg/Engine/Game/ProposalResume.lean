@@ -992,6 +992,10 @@ def advanceProposalWindowWith (g : Game) (drain : TrampolineDrain) (stage : Prop
         if r == 0 && g.proposalCanChooseMorph prop then
           openPrompt (.chooseAlternativeCast p .morph)
             s!"{pl.name} may cast the spell face down (CR 702.37 / 601.2b)"
+        else if r == 0 && !prop.flashbackCostAnnounced && GameEvent.castWithFlashback g.events prop.spellId then
+          let fbOpts := g.playableFlashbackCosts spell face (g.hasFlashbackPermission spell)
+          openPrompt (.resolutionChoice p (.chooseOption (.flashbackCost fbOpts)))
+            s!"{pl.name} must choose a flashback cost (CR 702.34a)"
         else if r ≤ 1 && prop.cost.containsX then
           openPrompt (.chooseX p)
             s!"{pl.name} must choose a value for X (CR 107.3a / 601.2b)"
@@ -1082,6 +1086,8 @@ structure SpellProposalSpec where
   maxCastManaValue? : Option Nat := none
   isFlashbackCast : Bool := false
   hadFlashbackPerm : Bool := false
+  flashbackCostAnnounced : Bool := true
+  flashbackCostSpec? : Option CostSpec := none
   exileInstantSorceryInstead : Bool := false
   fromTop : Bool := false
   sneakAttacker : Option ObjectId := none
@@ -1149,10 +1155,11 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
       exiledBy := original.exiledBy
       controller := some p }
     let (costFace, hasExplicitAlt, fbFlag) : CardDef × Bool × Bool :=
-      match spec.sneakCost, spec.beamMeUpCost with
-      | some c, _ => ({ stackFace with manaCost := c }, true, spec.isFlashbackCast)
-      | _, some c => ({ stackFace with manaCost := c }, true, false)
-      | none, none => (stackFace, false, spec.isFlashbackCast)
+      match spec.sneakCost, spec.beamMeUpCost, spec.flashbackCostSpec? with
+      | some c, _, _ => ({ stackFace with manaCost := c }, true, spec.isFlashbackCast)
+      | _, some c, _ => ({ stackFace with manaCost := c }, true, false)
+      | none, none, some fbCs => ({ stackFace with manaCost := fbCs.mana }, true, false)
+      | none, none, none => (stackFace, false, spec.isFlashbackCast)
     let cost := g.playManaCost preSpell costFace
       (origPerm := spec.origPerm)
       (flashback := some fbFlag)
@@ -1172,6 +1179,8 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
       origPerm := spec.origPerm
       needsSacrificeOther := needsSacrifice
       needsDiscardCard := spec.needsDiscardCard
+      flashbackCostAnnounced := !spec.isFlashbackCast || spec.flashbackCostAnnounced
+      flashbackCostSpec? := spec.flashbackCostSpec?
       payLife := lifeInstead
       sneakAttacker := spec.sneakAttacker
       beamMeUpCreature := spec.beamMeUpCreature

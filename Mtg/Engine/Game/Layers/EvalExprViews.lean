@@ -501,6 +501,8 @@ def viewHasDesignation (st : Game) (v : ObjectView) (tag : PermanentDesignationT
   | .lki eo, .harnessed => eo.harnessed
   | .live o, .saddled => o.status.saddled
   | .lki eo, .saddled => eo.saddled
+  | .live o, .solved => o.status.solved
+  | .lki eo, .solved => eo.solved
 
 /-- Whether `pred` explicitly requests phased-out permanents (CR 702.26b). -/
 partial def predMentionsPhasedOut : ObjectPred → Bool
@@ -508,10 +510,17 @@ partial def predMentionsPhasedOut : ObjectPred → Bool
   | .all ps | .any ps => ps.any predMentionsPhasedOut
   | _ => false
 
+/-- Whether concrete zone `z` has kind `zk` and, when `owner?` is specified, belongs to that player. -/
+def zoneMatchesKindAndOwner (z : Zone) (zk : ZoneKind) (owner? : Option PlayerId := none) : Bool :=
+  z.kind == zk &&
+    match owner? with
+    | none => true
+    | some p => z == zk.toZone p
+
 /-- Whether `oid` (or the stack spell it resolved from, CR 400.7d) was cast from a zone
-of kind `zk` (and is not an uncast stack copy, CR 707.10). -/
+of kind `zk` (optionally owned by `owner?`, and not an uncast stack copy, CR 707.10). -/
 def objectCastFrom (events : Array GameEvent) (oid : ObjectId) (zk : ZoneKind)
-    (isCopy : Bool := false) : Bool :=
+    (isCopy : Bool := false) (owner? : Option PlayerId := none) : Bool :=
   if isCopy || GameEvent.isUncastStackCopy events oid then false
   else
     let sid := GameEvent.stackSpellIdOf events oid
@@ -520,12 +529,13 @@ def objectCastFrom (events : Array GameEvent) (oid : ObjectId) (zk : ZoneKind)
       events.any fun e =>
         match e.change with
         | .rules (.cast (.spellCast s _ fromZ)) =>
-          (s.id == some sid || s.id == some oid) && fromZ.kind == zk
+          (s.id == some sid || s.id == some oid) && zoneMatchesKindAndOwner fromZ zk owner?
         | .rules (.cast (.proposed obj _ fromZ way)) =>
           (obj == sid || obj == oid) &&
-            (fromZ.kind == zk || (zk == .graveyard && way == .alternative "flashback"))
+            (zoneMatchesKindAndOwner fromZ zk owner? ||
+              (owner?.isNone && zk == .graveyard && way == .alternative "flashback"))
         | .rules (.zone (.moved _ after fromZ .stack .cast ..)) =>
-          (after.id == some sid || after.id == some oid) && fromZ.kind == zk
+          (after.id == some sid || after.id == some oid) && zoneMatchesKindAndOwner fromZ zk owner?
         | _ => false
 
 /-- Mana units recorded as spent to cast `oid` (or the spell it resolved from, CR 400.7d). -/

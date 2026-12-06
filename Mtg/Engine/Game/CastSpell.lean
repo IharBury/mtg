@@ -100,9 +100,11 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
   | none => pure ()
   let fromGraveyard := card.zone == .graveyard card.owner
   let hadFlashbackPerm := fromGraveyard && beamMeUpCost.isNone && g.flashbackUntilEot card
-  let hasPlayableFb :=
-    kwFace.flashback.any (fun mc => !mc.symbols.isEmpty) ||
-      (hadFlashbackPerm && !rawFace.manaCost.symbols.isEmpty)
+  let fbCosts :=
+    if fromGraveyard && beamMeUpCost.isNone then
+      g.playableFlashbackCosts card rawFace hadFlashbackPerm
+    else #[]
+  let hasPlayableFb := !fbCosts.isEmpty
   let hasStaticGy := fromGraveyard && g.controlsStaticPlayFromZone p card .graveyard
   let isFlashbackCast :=
     fromGraveyard && beamMeUpCost.isNone &&
@@ -144,10 +146,17 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     morphCandidateOk && (origPerm.bind (·.prepareSource)).isNone
   if !hasMorphChoice then
     g.validateFrontFaceCast p card rawFace (sneakCost := sneakCost) (sneakAttacker := sneakAttacker) (origPermOverride := origPerm)
-  -- CR 702.34a: a flashback cost that includes discarding a card.
-  let needsFlashbackDiscard := isFlashbackCast && kwFace.flashbackDiscard
-  if needsFlashbackDiscard && (g.discardableHandIds p).isEmpty then
+  -- CR 702.34a: a flashback cost that includes discarding a card; when multiple flashback
+  -- instances exist, casting is legal if at least one flashback cost's discard is payable.
+  if isFlashbackCast && !fbCosts.any (fun cs => !Game.flashbackRequiresDiscard cs || !(g.discardableHandIds p).isEmpty) then
     throw s!"{rawFace.name}'s flashback cost requires discarding a card"
+  let (fbAnnounced, fbSpec?, needsFlashbackDiscard) : Bool × Option CostSpec × Bool :=
+    if !isFlashbackCast then (true, none, false)
+    else if fbCosts.size == 1 then
+      let cs := fbCosts[0]!
+      (true, some cs, Game.flashbackRequiresDiscard cs)
+    else
+      (false, none, false)
   let fromTop :=
     card.zone == .library p && (g.player p).library.back? == some id
   let prepSrc := origPerm.bind (·.prepareSource)
@@ -172,6 +181,8 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     resolutionCast := false
     isFlashbackCast
     hadFlashbackPerm
+    flashbackCostAnnounced := fbAnnounced
+    flashbackCostSpec? := fbSpec?
     fromTop
     sneakAttacker
     sneakCost

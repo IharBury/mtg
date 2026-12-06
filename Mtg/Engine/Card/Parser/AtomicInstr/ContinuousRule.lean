@@ -350,6 +350,14 @@ def parseSubjectRuleMod? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice)
 `<obj> <ContinuousMod> [dur]`. -/
 def parseSubjectContinuousMod? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
     (norm : String) (sl : LowerSlice) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
+  if let some (objStr, perpTail) := sl.splitFirstLow? " perpetually " then
+    if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+      if let some (cm, ctx2) := parseContinuousMod? qp ctx1 perpTail then
+        let lastSubj' :=
+          match obj with
+          | .target _ | .attachedHost | .this | .triggerSubject | .allTargets => some obj
+          | _ => ctx2.lastSubject?
+        return some (.installEffect (.applyContinuous .perpetual obj cm), false, { ctx2 with lastSubject? := lastSubj' })
   if let some (objStr, untapTail) := sl.splitFirstLow? " can't become untapped" then
     let (_, dur?) := peelTrailingDuration ("x " ++ untapTail) (some ctx)
     if let some (obj, ctx1) := parseObjWithCtx ctx objStr then

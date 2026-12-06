@@ -56,10 +56,11 @@ def evalCastPredWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
         (match st.proposedSpell with
          | some prop => prop.spellId == oid && prop.beamMeUpCreature.isSome
          | none => false)
-  | .castFrom zk ref =>
+  | .castFrom zk ref yourZone =>
+    let owner? := if yourZone then some env.controller else none
     (resolveRefViewsWith ops g env ref).any fun v =>
       match v.id? with
-      | some oid => objectCastFrom st.events oid zk (viewIsCopy st v)
+      | some oid => objectCastFrom st.events oid zk (viewIsCopy st v) owner?
       | none => false
   | .castDuringYourMainPhase ref =>
     (resolveRefViewsWith ops g env ref).any fun v =>
@@ -145,19 +146,27 @@ def evalEventPatternOnTurnWith (ops : CharacteristicOps) (g : Game) (env : EvalE
           (anyPlayer || pids.contains actor) &&
             evalObjectPredWith ops g { env with eventIdx? := some i } (.lki eo) pred
         | _ => false
-    | .permanentEntered pred =>
-      anyEventOnTurn fun i e =>
-        let eEnv : EvalEnv := { env with eventIdx? := some i }
-        match e.change with
-        | .rules (.zone (.moved _ after fromZ .battlefield _ _ _ _)) =>
-          fromZ != .battlefield && !after.phasedOut &&
-            matchesOwnerOrCtrl after.controller &&
-            evalObjectPredWith ops g eEnv (.lki after) pred
-        | .rules (.zone (.created obj ctrl)) =>
-          obj.zone == .battlefield && !obj.phasedOut &&
-            pids.contains (obj.controller.getD ctrl) &&
-            evalObjectPredWith ops g eEnv (.lki obj) pred
-        | _ => false
+    | .permanentEntered pred minCount =>
+      let count : Nat := Id.run do
+        let mut n := 0
+        for i in [lo:hi'] do
+          let e := st.events[i]!
+          if e.turn == targetTurn then
+            let eEnv : EvalEnv := { env with eventIdx? := some i }
+            match e.change with
+            | .rules (.zone (.moved _ after fromZ .battlefield _ _ _ _)) =>
+              if fromZ != .battlefield && !after.phasedOut &&
+                  matchesOwnerOrCtrl after.controller &&
+                  evalObjectPredWith ops g eEnv (.lki after) pred then
+                n := n + 1
+            | .rules (.zone (.created obj ctrl)) =>
+              if obj.zone == .battlefield && !obj.phasedOut &&
+                  pids.contains (obj.controller.getD ctrl) &&
+                  evalObjectPredWith ops g eEnv (.lki obj) pred then
+                n := n + 1
+            | _ => pure ()
+        return n
+      count >= minCount
     | .permanentDied pred minCount =>
       let count : Nat := Id.run do
         let mut n := 0
@@ -365,6 +374,7 @@ def evalDurationWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
       | none => none
     | none => none
   | .indefinite => some .indefinite
+  | .perpetual => some .perpetual
 
 /-- Evaluate a symbolic `LibraryPosSpec` into a concrete `LibraryPosition` (CR 401). -/
 def evalLibraryPosWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)

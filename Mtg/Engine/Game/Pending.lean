@@ -478,6 +478,8 @@ inductive OptionChoiceKind where
   | demonstrateOpponent (spellId : ObjectId) (opponents : Array PlayerId)
   /-- CR 303.4d (The Unluckiest Planeswalker): choose an opponent to attach `auraId` to. -/
   | attachAuraToPlayer (auraId : ObjectId) (opponents : Array PlayerId) (remainingAuras : Array ObjectId)
+  /-- CR 702.34a: choose which flashback cost to pay when a card has multiple instances of flashback. -/
+  | flashbackCost (options : Array CostSpec)
 deriving Inhabited, BEq
 
 /-- Post-cast or decline cleanup for `ResolutionChoice.castDuringResolution`. -/

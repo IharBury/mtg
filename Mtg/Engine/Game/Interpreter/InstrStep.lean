@@ -24,9 +24,9 @@ private partial def evalCondWithCtx (g : Game) (env : EvalEnv) (ctx : InterpCtx)
   match cond with
   | .exists .this =>
     (ctx.sourceId.bind g.findObject?).any (·.isOnBattlefield)
-  | .castPred (.castFrom .graveyard .this) =>
+  | .castPred (.castFrom .graveyard .this _) =>
     ctx.castFromGraveyard || EvalExpr.evalCondition g env cond
-  | .castPred (.castFrom .hand .this) =>
+  | .castPred (.castFrom .hand .this _) =>
     if ctx.castFromGraveyard then false else EvalExpr.evalCondition g env cond
   | .castPred (.wasKicked .this) =>
     ctx.kicked || EvalExpr.evalCondition g env cond

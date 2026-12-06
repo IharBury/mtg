@@ -185,6 +185,8 @@ def coDepartingIds (g : Game) (seedIds : Array ObjectId)
 (with `coLeavingIds` simultaneously leaving or ceasing to exist, CR 400.7 / 611). -/
 def effectExpiresWithLeavingObj (g : Game) (oid : ObjectId) (z : Zone)
     (coLeavingIds : Array ObjectId := #[]) (e : ContinuousEffect) : Bool :=
+  if e.duration == .perpetual then false
+  else
   effectObject? e == some oid ||
     (match e.duration with
      | .whileInZone did dz => did == oid && (z == dz || !(g.findObject? did).any (·.zone == dz))

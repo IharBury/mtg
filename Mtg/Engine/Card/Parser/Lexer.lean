@@ -36,6 +36,8 @@ inductive MechanicLabel where
   | teamwork
   | infinity
   | maxSpeed
+  | toSolve
+  | solved
   | anchor (name : String)
 deriving DecidableEq, Inhabited, BEq
 
@@ -146,6 +148,8 @@ def classifyMechanicLabel? (raw : String) : Option MechanicLabel :=
   | "teamwork" => some .teamwork
   | "∞" => some .infinity
   | "max speed" => some .maxSpeed
+  | "to solve" => some .toSolve
+  | "solved" => some .solved
   | "jeskai" => some (.anchor "Jeskai")
   | "mardu" => some (.anchor "Mardu")
   | _ => none
@@ -374,27 +378,45 @@ private def safeShortAlias? (cardName : String) : Option String :=
       if s.isEmpty || s == cn || sl == "the" || sl == "a" || sl == "an" || sl == "this" ||
           sl == "way" || sl == "eye" || sl == "call" || sl == "dawn" || sl == "path" ||
           sl == "staff" || sl == "part" || sl == "last" || sl == "mount" || sl == "clash" ||
-          sl == "enchanted" || sl == "equipped" then
+          sl == "case" || sl == "enchanted" || sl == "equipped" then
         none
       else some s
 
 /-- Replace `alias` as a whole word in `seg` with `replacement`, skipping occurrences
 that sit in a non-self-reference syntactic context (preceded by `named`, `empower`,
-`a`, `an`, `another`, `other`, `each`, or a color word; or followed by `token(s)`,
-`planeswalker(s)`, `creature`, `artifact`, `enchantment`). -/
+`this`, `a`, `an`, `another`, `other`, `each`, or a color word; inside a multi-word
+`named <Card Name>` phrase; or followed by `token(s)`, `planeswalker(s)`, `creature`,
+`artifact`, `enchantment`). -/
 private def replaceSafeShortAlias (seg alias replacement : String) : String := Id.run do
   if alias.isEmpty || !seg.contains alias then return seg
   let cs := seg.toList.toArray
   let al := alias.toList.toArray
   if al.isEmpty || cs.size < al.size then return seg
   let isWordChar (c : Char) : Bool := c.isAlphanum || c == '\'' || c == '-'
-  let prevWord (startIdx : Nat) : String := Id.run do
-    if startIdx == 0 then return ""
+  let prevWordSpan (startIdx : Nat) : Nat × String := Id.run do
+    if startIdx == 0 then return (0, "")
     let mut j := startIdx
     while j > 0 && cs[j - 1]! == ' ' do j := j - 1
     let endW := j
     while j > 0 && isWordChar cs[j - 1]! do j := j - 1
-    return lowerAscii (String.ofList (cs.extract j endW).toList)
+    return (j, String.ofList (cs.extract j endW).toList)
+  let prevWord (startIdx : Nat) : String :=
+    lowerAscii (prevWordSpan startIdx).2
+  let inNamedPhrase (startIdx : Nat) : Bool := Id.run do
+    let mut pos := startIdx
+    for _ in [0 : 6] do
+      let (wStart, wRaw) := prevWordSpan pos
+      if wRaw.isEmpty then return false
+      let wLow := lowerAscii wRaw
+      if wLow == "named" then return true
+      let isNameConnector :=
+        wLow == "of" || wLow == "the" || wLow == "and" || wLow == "in" ||
+        wLow == "on" || wLow == "to" || wLow == "a" || wLow == "an"
+      let isCap := wRaw.front?.map Char.isUpper |>.getD false
+      if !isCap && !isNameConnector then return false
+      if wStart == 0 then return false
+      pos := wStart
+    return false
   let nextWord (afterIdx : Nat) : String := Id.run do
     let mut j := afterIdx
     while j < cs.size && cs[j]! == ' ' do j := j + 1
@@ -402,7 +424,7 @@ private def replaceSafeShortAlias (seg alias replacement : String) : String := I
     while j < cs.size && isWordChar cs[j]! do j := j + 1
     return lowerAscii (String.ofList (cs.extract st j).toList)
   let badPrev : Array String := #[
-    "named", "empower", "the", "a", "an", "another", "other", "each", "your",
+    "named", "empower", "this", "the", "a", "an", "another", "other", "each", "your",
     "white", "blue", "black", "red", "green", "colorless", "legendary"
   ]
   let badNext : Array String := #[
@@ -431,7 +453,7 @@ private def replaceSafeShortAlias (seg alias replacement : String) : String := I
         if rightOk then
           let pw := prevWord i
           let nw := nextWord (if isPoss then afterA + 2 else afterA)
-          if !badPrev.contains pw && !badNext.contains nw then
+          if !badPrev.contains pw && !badNext.contains nw && !inNamedPhrase i then
             if isPoss then
               out := out ++ replacement ++ "'s"
               i := afterA + 2

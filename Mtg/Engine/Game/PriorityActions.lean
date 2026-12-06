@@ -472,13 +472,24 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                      (useImplicitPermissions := false)) nullPerm)
              else
                let fromGy := o.zone == .graveyard o.owner
-               let isPlayableFb :=
-                 fromGy &&
-                   (kwFace.flashback.any (fun mc => !mc.symbols.isEmpty) ||
-                     (g.flashbackUntilEot o && !rawFace.manaCost.symbols.isEmpty))
-               payOk (g.playManaCost casterObj rawFace
-                 (flashback := some isPlayableFb) (useImplicitPermissions := false))
-                 (fb? := some isPlayableFb))
+               let fbCosts :=
+                 if fromGy then g.playableFlashbackCosts o rawFace (g.flashbackUntilEot o)
+                 else #[]
+               if !fbCosts.isEmpty then
+                 fbCosts.any fun cs =>
+                   (!Game.flashbackRequiresDiscard cs || (g.discardableHandIds p).any (· != o.id)) &&
+                     let fbFace := { rawFace with manaCost := cs.mana }
+                     let fbCost := g.playManaCost casterObj fbFace
+                       (flashback := some false) (explicitAltCost := true) (useImplicitPermissions := false)
+                     canPayManaOrPhyrexian g o fbFace (fbCost.reduceGeneric targetRed)
+                       (o.zone == .hand p) (some o.zone.kind) &&
+                       canPayAdd g o fbFace targetRed (explicitAltCost := true) (flashback := some false)
+                         (fromHand := o.zone == .hand p) (castFromZone := some o.zone.kind)
+                         (faceOverride? := some fbFace)
+               else
+                 payOk (g.playManaCost casterObj rawFace
+                   (flashback := some false) (useImplicitPermissions := false))
+                   (fb? := some false))
         let sneakOk :=
           if unblockedAttackers.isEmpty || g.splitSecondOnStack || g.combatLocksNonManaAbilities ||
               g.opponentsCantCastOnActiveTurn p || g.cantCastSpellsThisTurn p then

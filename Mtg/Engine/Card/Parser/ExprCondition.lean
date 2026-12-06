@@ -88,6 +88,12 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("this creature isn't prepared", .not (.exists (.filter .this (.hasDesignation .prepared)))),
     ("this permanent isn't prepared", .not (.exists (.filter .this (.hasDesignation .prepared)))),
     ("it isn't prepared", .not (.exists (.filter .this (.hasDesignation .prepared)))),
+    ("this case is solved", Condition.thisMatches (.hasDesignation .solved)),
+    ("this permanent is solved", Condition.thisMatches (.hasDesignation .solved)),
+    ("it is solved", Condition.thisMatches (.hasDesignation .solved)),
+    ("this case isn't solved", .not (Condition.thisMatches (.hasDesignation .solved))),
+    ("this permanent isn't solved", .not (Condition.thisMatches (.hasDesignation .solved))),
+    ("it isn't solved", .not (Condition.thisMatches (.hasDesignation .solved))),
     ("it isn't a token", .not (.exists (.filter .this .isToken))),
     ("they're not a token", .not (.exists (.filter .this .isToken))),
     ("this creature isn't a token", .not (.exists (.filter .this .isToken))),
@@ -509,15 +515,30 @@ private def parseInstrModeCondition? (opts : CondParseOpts)
   if let some pre := sl.dropSuffixLow? " mana was spent to cast this spell" then
     if let some c := parseColorWord? pre then
       return some (.castPred (.manaSpentMatches (.ofColor c) .this))
-  if let some zStr0 := (sl.dropPrefixLow? "this spell was cast from ").orElse
-      (fun _ => sl.dropPrefixLow? "it was cast from ") then
-    let zStr :=
-      (dropPrefixCI? zStr0 "a ").orElse (fun _ =>
-      (dropPrefixCI? zStr0 "an ").orElse (fun _ =>
-      (dropPrefixCI? zStr0 "your ").orElse (fun _ =>
-      dropPrefixCI? zStr0 "the "))) |>.getD zStr0
+  if let some zStr0 := (sl.dropPrefixLow? "it entered from ").orElse
+      (fun _ => (sl.dropPrefixLow? "this permanent entered from ").orElse
+      (fun _ => sl.dropPrefixLow? "this creature entered from ")) then
+    let (zStr, yourZ) :=
+      match dropPrefixCI? zStr0 "your " with
+      | some r => (r, true)
+      | none =>
+        ((dropPrefixCI? zStr0 "a ").orElse (fun _ =>
+         (dropPrefixCI? zStr0 "an ").orElse (fun _ =>
+         dropPrefixCI? zStr0 "the ")) |>.getD zStr0, false)
     if let some z := parseZoneKind? zStr then
-      return some (.castPred (.castFrom z .this))
+      return some (Condition.thisMatches (.history (.enteredFrom z yourZ)))
+  if let some zStr0 := (sl.dropPrefixLow? "this spell was cast from ").orElse
+      (fun _ => (sl.dropPrefixLow? "it was cast from ").orElse
+      (fun _ => sl.dropPrefixLow? "was cast from ")) then
+    let (zStr, yourZ) :=
+      match dropPrefixCI? zStr0 "your " with
+      | some r => (r, true)
+      | none =>
+        ((dropPrefixCI? zStr0 "a ").orElse (fun _ =>
+         (dropPrefixCI? zStr0 "an ").orElse (fun _ =>
+         dropPrefixCI? zStr0 "the ")) |>.getD zStr0, false)
+    if let some z := parseZoneKind? zStr then
+      return some (.castPred (.castFrom z .this yourZ))
   -- Turn history (`... this turn` / `... last turn`).
   if let some hp := parseTurnHistory? s then
     return some (.turnHistory hp)

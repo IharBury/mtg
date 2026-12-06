@@ -10,24 +10,26 @@ authoritative) for unique cards in `The Hobbit` (HOB),
 `Magic: The Gathering | Reality Fracture Commander` (FRC),
 `Magic: The Gathering | Star Trek` (TRK),
 `Magic: The Gathering | Star Trek Commander` (TRC),
-`Magic: The Gathering | Star Trek Stardates` (SDS), and
-`Mystery Booster Commander Edition` (MBC). These are
+`Magic: The Gathering | Star Trek Stardates` (SDS),
+`Mystery Booster Commander Edition` (MBC), and
+`Mystery Booster Commander Edition (Acorn)` (MBA). These are
 not the rules text printed on the cards and are not Comprehensive
 Rules citations. They are clarifications published by Wizards for
 judges and players. Shared comments that appear on many cards
 (Adventure, amass, landfall, Power-up, Teamwork, flashback, Station,
-Beam me up, facing a dilemma, rebound, suspend, squad, and so on) are
+Beam me up, facing a dilemma, rebound, suspend, squad, conjure, and so on) are
 kept once, even when those cards come from different sets.
 
 Engine behavior for each entry is checked by `#guard`s in
 `Mtg.Engine.RulingTests`, `Mtg.Engine.MshRulingTests`,
 `Mtg.Engine.FraRulingTests`, `Mtg.Engine.FrcRulingTests`,
 `Mtg.Engine.TrkRulingTests`, `Mtg.Engine.TrcRulingTests`,
-`Mtg.Engine.SdsRulingTests`, and `Mtg.Engine.MbcRulingTests`.
+`Mtg.Engine.SdsRulingTests`, `Mtg.Engine.MbcRulingTests`, and
+`Mtg.Engine.MbaRulingTests`.
 
-Collected 1923 unique comments across HOB, HOC, MSH, FRA, FRC, TRK, TRC, SDS, and MBC
-(including 199 unique MBC comments — 221 distinct card-ruling pairs from
-221 official Gatherer rows — across 61 unique ruled MBC cards).
+Collected 1963 unique comments across HOB, HOC, MSH, FRA, FRC, TRK, TRC, SDS, MBC, and MBA
+(including 45 unique MBA comments — 88 distinct card-ruling pairs from
+88 official Gatherer rows — across 10 unique ruled MBA cards).
 -/
 
 namespace Mtg.Engine
@@ -45,17 +47,18 @@ structure OracleRuling where
   /-- Cards this comment applies to. Rulings are issued by judges; they
   are not printed on the cards. -/
   cards : Array String
-  /-- Distinct set codes among those cards (`hob` / `hoc` / `msh` / `fra` / `frc` / `trk` / `trc` / `sds` / `mbc`). -/
+  /-- Distinct set codes among those cards (`hob` / `hoc` / `msh` / `fra` / `frc` / `trk` / `trc` / `sds` / `mbc` / `mba`). -/
   sets : Array String
 deriving Repr, Inhabited, BEq
 
 set_option maxRecDepth 16384
 
-/-- Unique official Oracle rulings across HOB, HOC, MSH, FRA, FRC, TRK, TRC, SDS, and MBC.
+/-- Unique official Oracle rulings across HOB, HOC, MSH, FRA, FRC, TRK, TRC, SDS, MBC, and MBA.
 HOB/HOC comments keep their original ids (1–359). MSH-only comments
 follow (360–728), then FRA-only comments (729–893), then FRC-only
 comments (894–1057), then TRK-only comments (1058–1329), then TRC-only
-comments (1330–1694), then SDS-only comments (1695–1777), then MBC-only comments (1778–1923). A comment shared by more than one set is a single
+comments (1330–1694), then SDS-only comments (1695–1777), then MBC-only
+comments (1778–1923), then MBA-only comments (1924–1963). A comment shared by more than one set is a single
 entry whose `cards` and `sets` list every card it applies to. -/
 @[irreducible, noinline] def uniqueOracleRulings : Array OracleRuling := #[
   { id := 1, comment := "Some cards refer to the \"amassed Army.\" That means the Army creature you chose to receive counters, even if no counters were placed on it for some reason.",
@@ -1205,20 +1208,20 @@ entry whose `cards` and `sets` list every card it applies to. -/
     cards := #["Construct a Cosmic Cube", "Political Triumph", "Rewrite History", "Doom Reigns Supreme", "Robot Domination", "Death to Our Enemies", "Claim the Kingdom"],
     sets := #["msh"] },
   { id := 383, comment := "Finality counters aren't keyword counters, and a finality counter doesn't give any abilities to the permanent it's on. If that permanent loses its abilities and then would go to a graveyard, it will still be exiled instead.",
-    cards := #["Grim Reaper, Lethal Legionnaire", "Thunderbolts Conspiracy", "Winter Soldier, Icy Assassin", "Overflow Submatrix", "Storied Veteran"],
-    sets := #["msh", "trk"] },
+    cards := #["Grim Reaper, Lethal Legionnaire", "Thunderbolts Conspiracy", "Winter Soldier, Icy Assassin", "Overflow Submatrix", "Storied Veteran", "Jet Collector"],
+    sets := #["msh", "trk", "mba"] },
   { id := 384, comment := "Finality counters don't stop permanents from going to zones other than the graveyard from the battlefield. For example, if a permanent with a finality counter on it would be put into its owner's hand from the battlefield, it does so normally.",
-    cards := #["Grim Reaper, Lethal Legionnaire", "Thunderbolts Conspiracy", "Winter Soldier, Icy Assassin", "Overflow Submatrix", "Storied Veteran"],
-    sets := #["msh", "trk"] },
+    cards := #["Grim Reaper, Lethal Legionnaire", "Thunderbolts Conspiracy", "Winter Soldier, Icy Assassin", "Overflow Submatrix", "Storied Veteran", "Jet Collector"],
+    sets := #["msh", "trk", "mba"] },
   { id := 385, comment := "Finality counters work on any permanent, not only creatures. If a permanent with a finality counter on it would be put into a graveyard from the battlefield, exile it instead.",
-    cards := #["Grim Reaper, Lethal Legionnaire", "Thunderbolts Conspiracy", "Winter Soldier, Icy Assassin", "Overflow Submatrix", "Storied Veteran"],
-    sets := #["msh", "trk"] },
+    cards := #["Grim Reaper, Lethal Legionnaire", "Thunderbolts Conspiracy", "Winter Soldier, Icy Assassin", "Overflow Submatrix", "Storied Veteran", "Jet Collector"],
+    sets := #["msh", "trk", "mba"] },
   { id := 386, comment := "If the top card of your library changes while you're casting a spell, playing a land, activating an ability, or taking a special action, you can't look at the new top card until you finish doing so. This means that if you cast the top card of your library, you can't look at the next one until you're done paying for that spell.",
-    cards := #["Daredevil, Man Without Fear", "Iron Lad, Diverging Destiny", "Ka-Zar of the Savage Land"],
-    sets := #["msh"] },
+    cards := #["Daredevil, Man Without Fear", "Iron Lad, Diverging Destiny", "Ka-Zar of the Savage Land", "Case of the Lost Witness"],
+    sets := #["msh", "mba"] },
   { id := 387, comment := "Multiple finality counters on a single permanent are redundant.",
-    cards := #["Grim Reaper, Lethal Legionnaire", "Thunderbolts Conspiracy", "Winter Soldier, Icy Assassin", "Overflow Submatrix", "Storied Veteran"],
-    sets := #["msh", "trk"] },
+    cards := #["Grim Reaper, Lethal Legionnaire", "Thunderbolts Conspiracy", "Winter Soldier, Icy Assassin", "Overflow Submatrix", "Storied Veteran", "Jet Collector"],
+    sets := #["msh", "trk", "mba"] },
   { id := 388, comment := "You pay all costs and follow all normal timing rules for a card played this way. For example, if the exiled card is a land card, you may play it only during your main phase while the stack is empty.",
     cards := #["Blazing Crescendo", "Crimson Operative", "Daredevil, Man Without Fear"],
     sets := #["msh", "fra"] },
@@ -5826,7 +5829,127 @@ entry whose `cards` and `sets` list every card it applies to. -/
     sets := #["mbc"] },
   { id := 1923, comment := "Charge counters are indistinguishable from one another. If some other spell or ability (such as Power Conduit's ability) puts a charge counter on Jeweled Amulet, activating Jeweled Amulet's second ability will still check the type of mana last noted by its first ability. If there is no type of mana noted by its first ability (because it hasn't been activated by that point), the second ability will produce no mana.",
     cards := #["Jeweled Amulet"],
-    sets := #["mbc"] }
+    sets := #["mbc"] },
+  { id := 1924, comment := "To conjure a card in a game of tabletop Magic, use the Gatherer card database at Gatherer.Wizards.com to find the official text for the card you're conjuring. Then put the appropriate conjured card into the appropriate zone.",
+    cards := #["Ruby Collector", "Case of the Lost Witness", "Emerald Collector", "Oracle of the Alpha", "Pearl Collector", "Perforator Crocodile", "Overcooked", "Sapphire Collector", "Jet Collector", "Euru, Acorn Scrounger"],
+    sets := #["mba"] },
+  { id := 1925, comment := "A conjured card's owner is the player who was instructed to conjure it.",
+    cards := #["Ruby Collector", "Case of the Lost Witness", "Emerald Collector", "Oracle of the Alpha", "Pearl Collector", "Perforator Crocodile", "Overcooked", "Sapphire Collector", "Jet Collector", "Euru, Acorn Scrounger"],
+    sets := #["mba"] },
+  { id := 1926, comment := "You do not need to own an actual copy of a card in order to conjure it, and a conjured card does not need to obey format legality or deckbuilding restrictions. For example, in a game of Mystery Booster Commander Edition Limited, Overcooked can conjure Food Fight onto the battlefield, even though the card Food Fight isn't found in Mystery Booster Commander Edition and isn't normally legal in the Limited format.",
+    cards := #["Ruby Collector", "Case of the Lost Witness", "Emerald Collector", "Pearl Collector", "Perforator Crocodile", "Overcooked", "Sapphire Collector", "Jet Collector", "Euru, Acorn Scrounger"],
+    sets := #["mba"] },
+  { id := 1927, comment := "Conjured cards are not tokens. Treat conjured cards just as you would treat regular cards. They can move between zones just like any other card and continue to exist for the duration of the game. At the end of the game, make sure to remove all conjured cards from your deck.",
+    cards := #["Ruby Collector", "Case of the Lost Witness", "Emerald Collector", "Oracle of the Alpha", "Pearl Collector", "Perforator Crocodile", "Overcooked", "Sapphire Collector", "Jet Collector", "Euru, Acorn Scrounger"],
+    sets := #["mba"] },
+  { id := 1928, comment := "You can represent conjured cards using objects from outside the game so long as the game state remains clear and understandable to all players. You might need to get creative. For example, while a conjured card is in a public zone, you can represent it by writing on a piece of paper or using some kind of token. But if a conjured card is put into a hidden zone, you must add a card to that zone which, while face down, is indistinguishable from other cards in your deck.",
+    cards := #["Ruby Collector", "Case of the Lost Witness", "Emerald Collector", "Pearl Collector", "Perforator Crocodile", "Overcooked", "Sapphire Collector", "Jet Collector", "Euru, Acorn Scrounger"],
+    sets := #["mba"] },
+  { id := 1929, comment := "\"To Solve — [condition]\" means \"At the beginning of your end step, if [condition] and this Case is not solved, it becomes solved.\"",
+    cards := #["Case of the Lost Witness"],
+    sets := #["mba"] },
+  { id := 1930, comment := "\"Solved — [static ability]\" means \"As long as this Case is solved, [static ability].\" Static abilities are written as statements, such as \"Creatures you control get +1/+1\" or \"Instant and sorcery spells you cast cost {1} less to cast.\"",
+    cards := #["Case of the Lost Witness"],
+    sets := #["mba"] },
+  { id := 1931, comment := "\"To solve\" abilities will check for their condition twice: once when the ability would trigger, and once when it resolves. If the condition isn't true at the beginning of your end step, the ability won't trigger at all. If the condition isn't true when the ability resolves, the Case won't become solved.",
+    cards := #["Case of the Lost Witness"],
+    sets := #["mba"] },
+  { id := 1932, comment := "Once a Case becomes solved, it stays solved until it leaves the battlefield.",
+    cards := #["Case of the Lost Witness"],
+    sets := #["mba"] },
+  { id := 1933, comment := "Cases don't lose their other abilities when they become solved.",
+    cards := #["Case of the Lost Witness"],
+    sets := #["mba"] },
+  { id := 1934, comment := "Being solved is not part of a permanent's copiable values. A permanent that becomes a copy of a solved Case is not solved. A solved Case that somehow becomes a copy of a different Case stays solved.",
+    cards := #["Case of the Lost Witness"],
+    sets := #["mba"] },
+  { id := 1935, comment := "Case of the Lost Witness's solved ability lets you look at the top card of your library whenever you want (with one restriction—see below), even if you don't have priority. This action doesn't use the stack. Knowing what that card is becomes part of the information you have access to, just like you can look at the cards in your hand.",
+    cards := #["Case of the Lost Witness"],
+    sets := #["mba"] },
+  { id := 1936, comment := "You pay all costs and follow all timing restrictions for cards played from the top of your library with the permission granted by Case of the Lost Witness's solved ability. For example, if the top card of your library is a land card, you may play it only during your main phase while the stack is empty.",
+    cards := #["Case of the Lost Witness"],
+    sets := #["mba"] },
+  { id := 1937, comment := "For the purposes of Emerald Collector's second ability, it doesn't matter whether Emerald Collector was on the battlefield when the first or second card was drawn. If it's not on the battlefield when the third card is drawn, the ability can't trigger at all that turn.",
+    cards := #["Emerald Collector"],
+    sets := #["mba"] },
+  { id := 1938, comment := "If an effect instructs you to draw multiple cards, the ability triggers after you draw whichever is the third one for the turn. It goes on the stack after you've drawn and looked at all the cards and finished resolving the spell or ability that caused you to draw them.",
+    cards := #["Emerald Collector"],
+    sets := #["mba"] },
+  { id := 1939, comment := "If a card or ability instructs you to put cards into your hand without specifically using the word \"draw,\" it's not a card drawn.",
+    cards := #["Emerald Collector"],
+    sets := #["mba"] },
+  { id := 1940, comment := "Emerald Collector's last ability overwrites all previous effects that set its power or toughness to specific values. Other effects that set its power and/or toughness to a specific value that start to apply after the ability resolves will overwrite that part of the ability.",
+    cards := #["Emerald Collector"],
+    sets := #["mba"] },
+  { id := 1941, comment := "Effects that modify Emerald Collector's power and/or toughness without setting those values will apply no matter when they started to take effect. The same is true for counters that change its power and/or toughness.",
+    cards := #["Emerald Collector"],
+    sets := #["mba"] },
+  { id := 1942, comment := "The \"Power Nine\" are Ancestral Recall, Black Lotus, Mox Emerald, Mox Jet, Mox Pearl, Mox Ruby, Mox Sapphire, Timetwister, and Time Walk.",
+    cards := #["Oracle of the Alpha"],
+    sets := #["mba"] },
+  { id := 1943, comment := "You might think Yargle, Glutton of Urborg is part of the \"Power Nine\" because he has a power of 9. You would be wrong, but we encourage you not to debate this in front of Yargle.",
+    cards := #["Oracle of the Alpha"],
+    sets := #["mba"] },
+  { id := 1944, comment := "You do not need to own an actual copy of a card in order to conjure it, and a conjured card does not need to obey format legality or deckbuilding restrictions. For example, in a game of Mystery Booster 2 Limited, Toralf's Disciple can conjure Lightning Bolts into your deck, even though the card Lightning Bolt isn't found in Mystery Booster 2 and isn't normally legal in the Limited format.",
+    cards := #["Oracle of the Alpha"],
+    sets := #["mba"] },
+  { id := 1945, comment := "You can represent conjured cards using objects from outside the game so long as the game state remains clear and understandable to all players. You might need to get creative. For example, while a conjured card is in a public zone, you can represent it by writing on a piece of paper or using some kind of token. But if a conjured card is put into a hidden zone, you must add an object to that zone which, while face down, is indistinguishable from other cards in your deck.",
+    cards := #["Oracle of the Alpha"],
+    sets := #["mba"] },
+  { id := 1946, comment := "Pearl Collector's triggered ability will trigger only at the beginning of the second main phase you have in a turn. It won't trigger during your third, fourth, or other additional main phases in a single turn in cases where effects somehow cause you to have more than two main phases.",
+    cards := #["Pearl Collector"],
+    sets := #["mba"] },
+  { id := 1947, comment := "If you haven't gained 4 or more life this turn when your second main phase begins, the ability won't trigger at all. You won't be able to gain life during your second main phase in time to have that ability trigger.",
+    cards := #["Pearl Collector"],
+    sets := #["mba"] },
+  { id := 1948, comment := "Perpetual modifications persist beyond zone changes. It doesn't matter if a card is discarded, dies, bounced to hand, or even exiled and returned to the game later. Perpetual effects last until the end of the game.",
+    cards := #["Pearl Collector"],
+    sets := #["mba"] },
+  { id := 1949, comment := "Multiple instances of lifelink on a single object are redundant.",
+    cards := #["Pearl Collector"],
+    sets := #["mba"] },
+  { id := 1950, comment := "Spells and abilities that cause players to gain life still resolve while Overcooked is on the battlefield. No player will gain life, but any other effects of that spell or ability will happen.",
+    cards := #["Overcooked"],
+    sets := #["mba"] },
+  { id := 1951, comment := "If an effect says to set a player's life total to a number that's higher than the player's current life total while Overcooked is on the battlefield, the player's life total doesn't change.",
+    cards := #["Overcooked"],
+    sets := #["mba"] },
+  { id := 1952, comment := "Celebration abilities only care if two or more nonland permanents entered the battlefield under your control in a turn. They won't get more powerful if more than two permanents entered the battlefield under your control in a turn.",
+    cards := #["Overcooked"],
+    sets := #["mba"] },
+  { id := 1953, comment := "The permanents that entered the battlefield don't need to remain on the battlefield or under your control. Celebration abilities are checking for past events, not the current game state.",
+    cards := #["Overcooked"],
+    sets := #["mba"] },
+  { id := 1954, comment := "For the purposes of Sapphire Collector's second ability, it doesn't matter whether Sapphire Collector was on the battlefield when your first noncreature spell was cast that turn. If it's not on the battlefield when your second noncreature spell of the turn is cast, the ability can't trigger at all that turn.",
+    cards := #["Sapphire Collector"],
+    sets := #["mba"] },
+  { id := 1955, comment := "If you cast an instant or sorcery spell with {X} in its mana cost with flashback, you still choose the value of X as part of casting the spell and pay that cost.",
+    cards := #["Sapphire Collector"],
+    sets := #["mba"] },
+  { id := 1956, comment := "If you cast a spell with flashback, you can't pay any alternative costs. You can pay additional costs such as kicker costs. If the spell has any mandatory additional costs, you must pay those to cast the spell with flashback.",
+    cards := #["Sapphire Collector"],
+    sets := #["mba"] },
+  { id := 1957, comment := "If a card has multiple instances of flashback, you may choose any of its flashback costs to pay.",
+    cards := #["Sapphire Collector"],
+    sets := #["mba"] },
+  { id := 1958, comment := "If a card with no mana cost gains flashback, it has no flashback cost. It can't be cast this way.",
+    cards := #["Sapphire Collector"],
+    sets := #["mba"] },
+  { id := 1959, comment := "Jet Collector's first ability will trigger only at the beginning of the second main phase you have in a turn. It won't trigger during your third, fourth, or other additional main phases in a single turn in cases where effects somehow cause you to have more than two main phases.",
+    cards := #["Jet Collector"],
+    sets := #["mba"] },
+  { id := 1960, comment := "If there aren't four or more cards in your graveyard when your second main phase begins, the ability won't trigger at all. You won't be able to put more cards into your graveyard during your second main phase in time to have that ability trigger.",
+    cards := #["Jet Collector"],
+    sets := #["mba"] },
+  { id := 1961, comment := "If there aren't four or more cards in your graveyard when Jet Collector's first ability tries to resolve, the ability won't do anything. In that case, since the ability already triggered, it won't trigger again in your future second main phases.",
+    cards := #["Jet Collector"],
+    sets := #["mba"] },
+  { id := 1962, comment := "If a creature card in your graveyard has {X} in its mana cost, X is 0 for the purpose of determining its mana value.",
+    cards := #["Jet Collector"],
+    sets := #["mba"] },
+  { id := 1963, comment := "If you don't have enough cards in your graveyard or a Food on the battlefield, you can't choose to forage.",
+    cards := #["Euru, Acorn Scrounger"],
+    sets := #["mba"] }
 ]
 
 /-- Number of unique Oracle ruling comments across every modeled set. -/
@@ -5888,6 +6011,13 @@ def uniqueSdsOracleRulingCount : Nat := uniqueSdsOracleRulings.size
 
 /-- Number of unique Oracle ruling comments that apply to an MBC card. -/
 def uniqueMbcOracleRulingCount : Nat := uniqueMbcOracleRulings.size
+
+/-- Rulings that apply to at least one MBA card. -/
+@[irreducible, noinline] def uniqueMbaOracleRulings : Array OracleRuling :=
+  uniqueOracleRulings.filter (fun r => r.sets.any (· == "mba"))
+
+/-- Number of unique Oracle ruling comments that apply to an MBA card. -/
+def uniqueMbaOracleRulingCount : Nat := uniqueMbaOracleRulings.size
 
 /-- Look up a unique judge ruling by 1-based id in `uniqueOracleRulings`. -/
 def mshRuling (id : Nat) : OracleRuling :=

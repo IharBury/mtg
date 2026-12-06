@@ -143,6 +143,8 @@ inductive CostItem where
   /-- Resolution-time action inside an `unless` clause: have `who` draw `count` cards
   (e.g. Tresserhorn's Lord, Returned). -/
   | havePlayerDraw (who : PlayerExpr) (count : ValueExpr)
+  /-- Forage (CR 701.61): exile three cards from your graveyard or sacrifice a Food. -/
+  | forage
   /-- Choice combinator: pay any one of `choices` (CR 118.8 / 601.2b). -/
   | or (choices : Array CostSpec)
 
@@ -167,8 +169,8 @@ instance : BEq CostSpec := ⟨instBEqCostItem.beq_2⟩
 namespace CostItem
 
 /-- Primary `CostKind` lowered into `EventCause.costPayment` for this item
-(CR 118.3 / 601.2h / 602.2b / 606.4). `.or` has no `CostKind` of its own:
-the chosen branch emits its items' `CostKind`s. -/
+(CR 118.3 / 601.2h / 602.2b / 606.4). `.or` and `.forage` have no single
+`CostKind` of their own: the chosen branch emits its own `CostKind`(s). -/
 def costKind? : CostItem → Option CostKind
   | .mana _ => some .mana
   | .loyalty _ => some .loyalty
@@ -188,6 +190,7 @@ def costKind? : CostItem → Option CostKind
   | .reveal _ _ => some .reveal
   | .waterbend _ => some .waterbend
   | .havePlayerDraw _ _ => none
+  | .forage => none
   | .or _ => none
 
 /-- True when paying this item moves an object to or from a library (CR 605.1a). -/
@@ -207,6 +210,8 @@ def empty : CostSpec := {}
 def isEmpty (c : CostSpec) : Bool := c.items.isEmpty
 
 def ofItem (item : CostItem) : CostSpec := { items := #[item] }
+
+def forage : CostSpec := ofItem .forage
 
 def ofItems (items : Array CostItem) : CostSpec := { items := items }
 

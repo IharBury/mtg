@@ -541,8 +541,9 @@ a creature spell from there. Timing is still checked by `canCast`. -/
 def controlsPlayLandsFromTop (g : Game) (p : PlayerId) : Bool :=
   g.anyControlledPlayRule p fun _ env pr =>
     match pr with
-    | .mayPlayFrom who .library (.hasType .land) true false _ _ _ _ _ _ _ _ =>
-      EvalExpr.matchesPlayerFilter g env who p
+    | .mayPlayFrom who .library pred true false _ _ _ _ _ _ _ _ =>
+      (pred == .hasType .land || pred == .anyObject) &&
+        EvalExpr.matchesPlayerFilter g env who p
     | _ => false
 
 def mayPlayFromLibraryTop (g : Game) (p : PlayerId) (o : GameObject) : Bool :=

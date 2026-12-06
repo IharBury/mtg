@@ -113,10 +113,13 @@ structure EmblemSpec where
   triggeredAbilities : Array TriggeredAbility
   activatedAbilities : Array ActivatedAbility
 
-/-- Creation actions aligned with `RulesEvent.zone` / `ZoneEvent.created` (2 constructors). -/
+/-- Creation actions aligned with `RulesEvent.zone` / `ZoneEvent.created` (3 constructors). -/
 inductive CreateOp where
   | tokens (who : PlayerExpr) (count : ValueExpr) (spec : TokenSpec) (mods : EnterMods := {})
   | emblem (who : PlayerExpr) (emblem : EmblemSpec)
+  /-- Conjure non-token card(s) into a zone (MBA). -/
+  | conjure (who : PlayerExpr) (count : ValueExpr) (spec : ConjureSpec)
+      (dest : DestZoneSpec) (mods : EnterMods := {}) (shuffleAfter : Bool := false)
 
 /-- Delayed triggered ability specification (CR 603.7). -/
 structure DelayedTriggerSpec where

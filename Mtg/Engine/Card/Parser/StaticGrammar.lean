@@ -593,6 +593,9 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
   if lbl? == some .maxSpeed then
     let speedCond : Condition := .cmp .ge (.playerMetric .speed .you) (.const 4)
     return (parseStaticAbilityWith qp body0 cardName).map (·.map (wrapLabelCond speedCond))
+  if lbl? == some .solved then
+    let solvedCond : Condition := Condition.thisMatches (.hasDesignation .solved)
+    return (parseStaticAbilityWith qp body0 cardName).map (·.map (wrapLabelCond solvedCond))
 
   -- Guard against triggered/activated lines (colon before first quote)
   let b0Low := lower body0

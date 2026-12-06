@@ -44,10 +44,10 @@ def extraTriggerCopies (g : Game) (controller : PlayerId) (source : GameObject)
                   match pat, ev.change with
                   | .gainedLife minAmt, .rules (.life (.gained _ amt)) => amt ≥ minAmt
                   | .lostLife minAmt, .rules (.life (.lost _ amt _ _)) => amt ≥ minAmt
-                  | .permanentEntered pred, .rules (.zone (.moved _ after fromZ .battlefield ..)) =>
+                  | .permanentEntered pred _, .rules (.zone (.moved _ after fromZ .battlefield ..)) =>
                     fromZ != .battlefield && !after.phasedOut &&
                       g.evalStaticPredFull o controller (lkiEventObjectAsGameObject after) pred
-                  | .permanentEntered pred, .rules (.zone (.created obj _)) =>
+                  | .permanentEntered pred _, .rules (.zone (.created obj _)) =>
                     obj.zone == .battlefield && !obj.phasedOut &&
                       g.evalStaticPredFull o controller (lkiEventObjectAsGameObject obj) pred
                   | .permanentDied pred _, .rules (.zone (.moved before _ .battlefield (.graveyard _) ..)) =>
@@ -523,15 +523,18 @@ and spell countered (CR 603.6a/c / 603.10a,e / 701.6 / 701.9 / 701.21 / 702.29a)
             eventIdx := eIdx, cause := some beforeObj, causeController := some sacPlayer,
             lastKnownPower := some (pre.snapshotPower beforeObj),
             groupPlayer? := some sacPlayer, groupSourceId? := some beforeObj.id }
-    | .drawCard who exceptFirstDrawStep,
+    | .drawCard who exceptFirstDrawStep nth?,
         .rules (.zone (.moved _ _ (.library libP) (.hand handP) (.draw drawIdx inDrawStep) _ _ _)) =>
       if libP == handP && (post.player handP).keptOpeningHand &&
           post.matchTriggerPlayerFilter src srcCtrl who handP (matchCtx? := matchCtx?) &&
           (!exceptFirstDrawStep || !(inDrawStep && drawIdx == 1)) then
         let nthOk :=
-          match limit with
-          | .nthEachTurn n => drawIdx == n
-          | _ => true
+          (match nth? with
+           | some n => drawIdx == n
+           | none => true) &&
+          (match limit with
+           | .nthEachTurn n => drawIdx == n
+           | _ => true)
         if nthOk then
           hits := hits.push {
             eventIdx := eIdx, causeController := some handP, groupPlayer? := some handP }
@@ -1191,6 +1194,14 @@ and ability-triggers-ability (CR 500 / 603.1 / 603.3b / 603.10f). -/
                 | .rules (.turn (.turnBegan _ _)) => some false
                 | _ => none).getD false
             post.isSharedTurnFirstSeat || isExtraCombat
+          | .postcombatMain =>
+            let (lo, hi) := post.turnEventRange post.turnNumber
+            let postMainCount :=
+              GameEvent.foldTurnRange post.events post.turnNumber 0 (fun n ev =>
+                match ev.change with
+                | .rules (.turn (.stepBegan .postcombatMain _)) => n + 1
+                | _ => n) lo hi
+            post.isSharedTurnFirstSeat && postMainCount == 1
           | .end => post.isSharedTurnFinalSeat
           | _ => true
         if seatOk then

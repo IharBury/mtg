@@ -193,8 +193,22 @@ def printTriggeredAbilityCore (h : PrintOracleHooks) (ab : TriggeredAbility) : S
       | .player (.scry _ (.const k)) => k.toNat
       | _ => 1
     s!"When that mana is spent to cast a creature spell that shares a creature type with your commander, scry {n}."
+  else if ab.pattern == TriggerPattern.stepYourEndStep && ab.effect.targets.isEmpty &&
+      ab.effect.body == .permanent (.setDesignation .this .solved true) && ab.limit == .unlimited then
+    match ab.interveningIf? with
+    | some (.all #[solveCond, .not (.all #[.exists .this, .forAll .this (.hasDesignation .solved)])]) =>
+      let condS := renderConditionClause { selfRef := "this Case", capitalize := false } solveCond
+      s!"To solve — {capitalizeAscii condS}."
+    | _ =>
+      let clause0 := printEffectCore h { capitalize := false } ab.effect
+      let inter := TriggeredAbility.interveningClause ab
+      let dot := if clause0.endsWith "." then "" else "."
+      s!"{TriggeredAbility.eventPrefix ab}{inter}, {clause0}{dot}"
   else if ab.isModal then
-    let once := if ab.onceEachTurn then " This ability triggers only once each turn." else ""
+    let once :=
+      if ab.onceEachTurn then " This ability triggers only once each turn."
+      else if ab.onceEver then " This ability triggers only once."
+      else ""
     match ab.effect.body with
     | .chooseModes spec =>
       if spec.chooseAtResolution && spec.modes.size == 2 && ab.effect.targets.isEmpty then
@@ -215,6 +229,7 @@ def printTriggeredAbilityCore (h : PrintOracleHooks) (ab : TriggeredAbility) : S
   else
     let once :=
       if ab.onceEachTurn then " This ability triggers only once each turn."
+      else if ab.onceEver then " This ability triggers only once."
       else if ab.optionalOnceEachTurn then " Do this only once each turn."
       else ""
     let eminencePrefix :=
@@ -573,6 +588,8 @@ def renderContinuousRegularCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
     s!"During your turn, {lowBody}"
   | some (.cmp .ge (.playerMetric .speed .you) (.const 4)) =>
     s!"Max speed — {body}"
+  | some (.all #[.exists .this, .forAll .this (.hasDesignation .solved)]) =>
+    s!"Solved — {body}"
   | some c =>
     -- Trailing "as long as ..." for threshold / other-subtype / Jace / hexproof-until-combat / power+flying
     let trailing :=

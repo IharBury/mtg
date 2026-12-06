@@ -72,7 +72,7 @@ def foldCastContextPred {α : Type} (f : ExprFold α) (acc : α) (cp : CastConte
     match cp with
     | .manaSpentMatches mp _ => f.onManaSpentPred mp acc
     | .wasKicked _ | .giftPromised _ | .impendingPaid _ | .teamworkPaid _
-    | .sneakPaid _ | .beamMeUpPaid _ | .castFrom _ _ | .castDuringYourMainPhase _
+    | .sneakPaid _ | .beamMeUpPaid _ | .castFrom _ _ _ | .castDuringYourMainPhase _
     | .hasXInManaCost _ => acc
 
 mutual
@@ -138,7 +138,7 @@ partial def foldZoneSetSpec {α : Type} (f : ExprFold α) (acc : α) (zs : ZoneS
   foldZoneOwnerSpec f acc zs.owner
 
 partial def foldObjectHistoryPred {α : Type} (f : ExprFold α) (acc : α) : ObjectHistoryPred → α
-  | .enteredThisTurn | .attackedThisTurn | .wasDealtDamageThisTurn
+  | .enteredThisTurn | .enteredFrom _ _ | .attackedThisTurn | .wasDealtDamageThisTurn
   | .putIntoGraveyardFromBattlefieldThisTurn | .putIntoGraveyardFromAnywhereThisTurn
   | .putIntoGraveyardFromLibraryThisTurn => acc
   | .dealtDamageThisTurn _ rec? _ => f.foldOption (foldRecipientFilter f) acc rec?
@@ -222,7 +222,7 @@ def foldLibraryPosSpec {α : Type} (f : ExprFold α) (acc : α) : LibraryPosSpec
   | .fromTop v => f.foldValueExpr acc v
 
 def foldEventPattern {α : Type} (f : ExprFold α) (acc : α) : EventPattern → α
-  | .permanentEntered p | .permanentDied p _ | .permanentLeftBattlefield p
+  | .permanentEntered p _ | .permanentDied p _ | .permanentLeftBattlefield p
   | .permanentReturnedToHand p | .attackedWith p _ | .castSpell p
   | .discardedCard p | .exerted p => f.foldObjectPred acc p
   | .drewCard _ | .milledCard _ | .gainedLife _ | .lostLife _ | .dealtDamage _ _
@@ -263,7 +263,7 @@ partial def foldCondition {α : Type} (f : ExprFold α) (acc : α) (c : Conditio
 
 def foldDurationExpr {α : Type} (f : ExprFold α) (acc : α) : DurationExpr → α
   | .untilEndOfTurn | .untilEndOfCombat | .untilEndOfStepOrPhase _
-  | .untilStepOrPhase _ | .indefinite => acc
+  | .untilStepOrPhase _ | .indefinite | .perpetual => acc
   | .untilNextTurnOf w | .untilEndOfNextTurnOf w | .whilePlayerHasCounter w _ =>
     f.foldPlayerExpr acc w
   | .whileControlledBy o w =>
@@ -403,6 +403,7 @@ partial def mapZoneSetSpec (tr : ExprTransform) (zs : ZoneSetSpec) : ZoneSetSpec
 
 partial def mapObjectHistoryPred (tr : ExprTransform) : ObjectHistoryPred → ObjectHistoryPred
   | .enteredThisTurn => .enteredThisTurn
+  | .enteredFrom z yourZ => .enteredFrom z yourZ
   | .attackedThisTurn => .attackedThisTurn
   | .dealtDamageThisTurn co rec? tto =>
     .dealtDamageThisTurn co (rec?.map (mapRecipientFilter tr)) tto
@@ -510,7 +511,7 @@ def mapLibraryPosSpec (tr : ExprTransform) : LibraryPosSpec → LibraryPosSpec
   | .shuffledIn => .shuffledIn
 
 def mapEventPattern (tr : ExprTransform) : EventPattern → EventPattern
-  | .permanentEntered p => .permanentEntered (tr.mapObjectPred p)
+  | .permanentEntered p n => .permanentEntered (tr.mapObjectPred p) n
   | .permanentDied p n => .permanentDied (tr.mapObjectPred p) n
   | .permanentLeftBattlefield p => .permanentLeftBattlefield (tr.mapObjectPred p)
   | .permanentReturnedToHand p => .permanentReturnedToHand (tr.mapObjectPred p)
@@ -572,6 +573,7 @@ def mapDurationExpr (tr : ExprTransform) : DurationExpr → DurationExpr
   | .whileInZone o z => .whileInZone (tr.mapObjectExpr o) z
   | .whileTapped o => .whileTapped (tr.mapObjectExpr o)
   | .indefinite => .indefinite
+  | .perpetual => .perpetual
 
 end ExprTransform
 
