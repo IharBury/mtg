@@ -1,3 +1,4 @@
+import Mtg.Engine.Game.SpellResolution
 import Mtg.Engine.Game.StateBasedActions
 
 /-!

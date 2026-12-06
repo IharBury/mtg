@@ -1,6 +1,6 @@
-import Mtg.Engine.Game.ActivationCosts
+import Mtg.Engine.Game.Damage
+import Mtg.Engine.Game.Entering
 import Mtg.Engine.Game.Library
-import Mtg.Engine.Game.Pumps
 
 /-!
 # Searching the library (CR 701.23)

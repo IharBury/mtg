@@ -2,7 +2,6 @@ import Mtg.Engine.Game.ResolutionChoices.Common
 import Mtg.Engine.Game.ResolutionChoices.CastAndProposal
 import Mtg.Engine.Game.ResolutionChoices.BoolAndObjects
 import Mtg.Engine.Game.ResolutionChoices.Option
-import Mtg.Engine.Game.ResolutionChoices.Defaults
 
 /-!
 # Interactive resolution choices (`Game.ResolutionChoices`)

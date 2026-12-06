@@ -1,4 +1,8 @@
+import Mtg.Engine.Game.CastExtras
 import Mtg.Engine.Game.Interpreter.Common
+import Mtg.Engine.Game.ResolutionEffects
+import Mtg.Engine.Game.ResolutionHelpers
+import Mtg.Engine.Game.SacrificeDiscard
 
 /-!
 # Interpreter `moveZone` Post-Move, Flicker & Exile-Cast Helpers (`Game.Interpreter.MoveZoneHelpers`)

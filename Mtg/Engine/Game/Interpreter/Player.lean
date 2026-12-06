@@ -1,4 +1,11 @@
+import Mtg.Engine.Game.CastExtras
+import Mtg.Engine.Game.Damage
+import Mtg.Engine.Game.Designations
 import Mtg.Engine.Game.Interpreter.MoveZoneHelpers
+import Mtg.Engine.Game.LibrarySearch
+import Mtg.Engine.Game.ResolutionEffects
+import Mtg.Engine.Game.ResolutionHelpers
+import Mtg.Engine.Game.SacrificeDiscard
 
 /-!
 # Interpreter Action Family 6: `player`

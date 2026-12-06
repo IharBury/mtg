@@ -1,4 +1,3 @@
-import Mtg.Engine.Game.CombatAssignment
 import Mtg.Engine.Game.Expiry
 
 /-!

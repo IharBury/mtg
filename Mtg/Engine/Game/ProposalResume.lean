@@ -1,5 +1,8 @@
+import Mtg.Engine.Game.Casting.Completion
+import Mtg.Engine.Game.Interpreter
 import Mtg.Engine.Game.Mulligans
-import Mtg.Engine.Game.SpellResolution
+import Mtg.Engine.Game.ProposalReversal.Replay
+import Mtg.Engine.Game.SacrificeDiscard
 
 /-!
 # Proposal Resumption, Reversal, and Mid-Choice Continuation Helpers

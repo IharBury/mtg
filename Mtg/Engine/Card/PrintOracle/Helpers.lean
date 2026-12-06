@@ -444,6 +444,156 @@ def printPutChoicePhrase (ctx : PrintCtx) (targets : TargetSpec) (objs : ObjectE
     | _ => s!"{printMoveChoice ctx targets ch} from {subj}"
   else s!"{printMoveChoice ctx targets ch} from {subj}"
 
+@[noinline] private def printRevealOppHand? (ctx : PrintCtx) (targets : TargetSpec)
+    (objs : ObjectExpr) (ch : MoveChoiceSpec) (sfx : String) (actionSentence : String)
+    (anaphor0 : Array Nat) : Option String :=
+  if !ch.revealFirst then none
+  else
+    match objs with
+    | .inZones zs pred =>
+      if zs.zones == #[.hand] then
+        match zs.owner with
+        | .ofPlayer who =>
+          if who != .you then
+            let pS := toOracleStr pred { ctx with capitalize := false }
+            let cardS :=
+              if pred == .anyObject then "a card"
+              else if pS.endsWith " card" then s!"{indefinite pS} {pS}"
+              else s!"{indefinite pS} {pS} card"
+            some s!"{printPlayerRef ctx targets who anaphor0} reveals their hand. You choose {cardS} from it. {actionSentence}{sfx}"
+          else none
+        | _ => none
+      else none
+    | _ => none
+
+@[noinline] private def printMoveZoneExile (ctx : PrintCtx) (targets : TargetSpec)
+    (objs : ObjectExpr) (mods : MoveMods) (subj sfx : String) (anaphor0 : Array Nat) : String :=
+  match mods.choice? with
+  | some ch =>
+    match printRevealOppHand? ctx targets objs ch sfx "Exile that card" anaphor0 with
+    | some s => s
+    | none => s!"exile {printMoveChoice ctx targets ch} from {subj}{sfx}"
+  | none => s!"exile {subj}{sfx}"
+
+@[noinline] private def printMoveZoneReturn (ctx : PrintCtx) (targets : TargetSpec)
+    (objs : ObjectExpr) (destOwner : DestOwnerSpec) (mods : MoveMods) (subj sfx : String) : String :=
+  match destOwner with
+  | .owner =>
+    match mods.choice? with
+    | some ch => s!"return {printMoveChoice ctx targets ch} from {subj} to its owner's hand{sfx}"
+    | none => s!"return {subj} to its owner's hand{sfx}"
+  | .controller =>
+    let altDom? : Option (Condition × TargetDomain) :=
+      targets.slots[0]?.bind (·.altDomainIf?)
+    match objs, mods.choice?, altDom? with
+    | .target 0, none, some (.castPred (.wasKicked .this), .object _ altPred) =>
+      let altS := toOracleStr altPred { ctx with plural := true, capitalize := false }
+      s!"choose {subj}. If this spell was kicked, instead choose any number of target {altS}. Return it to your hand{sfx}"
+    | _, some ch, _ => s!"return {printMoveChoice ctx targets ch} from {subj} to your hand{sfx}"
+    | _, none, _ => s!"return {subj} to your hand{sfx}"
+  | .player w =>
+    s!"return {subj} to {printPossessivePlayer ctx targets w} hand{sfx}"
+
+@[noinline] private def printMoveZoneSacrifice (ctx : PrintCtx) (targets : TargetSpec)
+    (mods : MoveMods) (subj sfx : String) (anaphor0 : Array Nat) : String :=
+  match mods.choice? with
+  | some ch =>
+    match ch.chooser with
+    | .player w =>
+      let whoS := printPlayerRef ctx targets w anaphor0
+      let verbS := if w == .you then "sacrifice" else "sacrifices"
+      let fS := match ch.filter? with
+        | some p => toOracleStr p { ctx with capitalize := false }
+        | none => subj
+      let extS := match ch.extremeMetric? with
+        | some (true, m) => s!" with the greatest {printObjectMetric m}"
+        | some (false, m) => s!" with the least {printObjectMetric m}"
+        | none => ""
+      s!"{whoS} {verbS} {printExprCount ctx ch.count} {fS}{extS}{sfx}"
+    | _ => s!"sacrifice {printMoveChoice ctx targets ch} among {subj}{sfx}"
+  | none => s!"sacrifice {subj}{sfx}"
+
+@[noinline] private def printMoveZoneDiscard (ctx : PrintCtx) (targets : TargetSpec)
+    (objs : ObjectExpr) (mods : MoveMods) (subj sfx : String) (anaphor0 : Array Nat) : String :=
+  match mods.choice? with
+  | some ch =>
+    match printRevealOppHand? ctx targets objs ch sfx "That player discards that card" anaphor0 with
+    | some s => s
+    | none =>
+      let whoPfx :=
+        match ch.chooser with
+        | .controller => ""
+        | .owner => "its owner "
+        | .player .you => ""
+        | .player w => s!"{printPlayerRef ctx targets w anaphor0} "
+      let discVerb := if whoPfx.isEmpty then "discard" else "discards"
+      let cardsS :=
+        match ch.count, ch.filter? with
+        | .exact v, none =>
+          match printCountInt v with
+          | some n => cardPhrase n
+          | none => s!"{printVal ctx v} cards"
+        | _, some p => s!"{printExprCount ctx ch.count} {toOracleStr p { ctx with capitalize := false }} card"
+        | _, none => s!"{printExprCount ctx ch.count} cards"
+      let randS := if ch.atRandom then " at random" else ""
+      let revS := if ch.revealFirst then " (reveal hand)" else ""
+      let unlessS := match ch.unlessMatching? with
+        | some p =>
+          let pS := toOracleStr p { ctx with capitalize := false }
+          let cardS := if pS.endsWith " card" then s!"{indefinite pS} {pS}" else s!"{indefinite pS} {pS} card"
+          s!" unless you discard {cardS}"
+        | none => ""
+      s!"{whoPfx}{discVerb} {cardsS}{randS}{revS}{unlessS}{sfx}"
+  | none =>
+    match objs with
+    | .inZones zs .anyObject =>
+      if zs == .handOf .you then s!"discard your hand{sfx}"
+      else if zs.zones == #[.hand] then
+        match zs.owner with
+        | .ofPlayer w => s!"{printPlayerRef ctx targets w anaphor0} discards their hand{sfx}"
+        | _ => s!"discard {subj}{sfx}"
+      else s!"discard {subj}{sfx}"
+    | _ => s!"discard {subj}{sfx}"
+
+@[noinline] private def printMoveZonePut (ctx : PrintCtx) (targets : TargetSpec)
+    (objs : ObjectExpr) (dest : DestZoneSpec) (mods : MoveMods) (subj sfx : String)
+    (anaphor0 : Array Nat) : String :=
+  match dest with
+  | .battlefield _ =>
+    if mods.enterAsManifest then
+      match objs with
+      | .topOfLibrary w (.const 1) =>
+        if w == .you then "manifest the top card of your library"
+        else s!"{printPlayerRef ctx targets w anaphor0} manifests the top card of their library"
+      | _ => s!"manifest {subj}"
+    else
+      let destS := printDestZone ctx targets dest
+      let altDom? : Option (Condition × TargetDomain) :=
+        targets.slots[0]?.bind (·.altDomainIf?)
+      match objs, mods.choice?, altDom? with
+      | .target 0, none, some (.castPred (.teamworkPaid .this), altDom) =>
+        let altTargets : TargetSpec :=
+          { targets with slots := targets.slots.set! 0 { targets.slots[0]! with domain := altDom, altDomainIf? := none } }
+        s!"choose {printSlotRef targets 0 "target card"}. If this spell was cast using teamwork, instead choose {printSlotRef altTargets 0 "target card"}. Return the chosen card {destS}{sfx}"
+      | _, some ch, _ => s!"put {printPutChoicePhrase ctx targets objs ch subj anaphor0} {destS}{sfx}"
+      | _, none, _ => s!"return {subj} {destS}{sfx}"
+  | .library whose pos opt =>
+    let destS := printDestZone ctx targets (.library whose pos opt)
+    match mods.choice? with
+    | some ch => s!"put {printPutChoicePhrase ctx targets objs ch subj anaphor0} {destS}{sfx}"
+    | none =>
+      if opt && pos == .top then s!"{subj}'s owner puts it on their choice of the top or bottom of their library{sfx}"
+      else if opt then s!"{subj}'s owner puts it {destS}{sfx}"
+      else s!"put {subj} {destS}{sfx}"
+  | .hand _ | .graveyard =>
+    let destS := printDestZone ctx targets dest
+    match mods.choice?, objs with
+    | some { chooser := .controller, count := .exact (.const 1), .. }, .linkedExile _ =>
+      s!"put {subj} {destS}{sfx}"
+    | some ch, _ => s!"put {printPutChoicePhrase ctx targets objs ch subj anaphor0} {destS}{sfx}"
+    | none, _ => s!"put {subj} {destS}{sfx}"
+  | _ => s!"move {subj} {printDestZone ctx targets dest}{sfx}"
+
 def printMoveZone (ctx : PrintCtx) (targets : TargetSpec)
     (objs : ObjectExpr) (dest : DestZoneSpec) (verb : ZoneVerb) (mods : MoveMods)
     (anaphor0 : Array Nat := #[]) : String :=
@@ -455,108 +605,10 @@ def printMoveZone (ctx : PrintCtx) (targets : TargetSpec)
       match mods.choice? with
       | some ch => s!"destroy {printMoveChoice ctx targets ch} among {subj}{sfx}"
       | none => s!"destroy {subj}{sfx}"
-    | .exile, .exile =>
-      match mods.choice? with
-      | some ch =>
-        let revealOppHand? : Option String :=
-          if ch.revealFirst then
-            match objs with
-            | .inZones { zones := #[.hand], owner := .ofPlayer who } pred =>
-              if who != .you then
-                let pS := toOracleStr pred { ctx with capitalize := false }
-                let cardS :=
-                  if pred == .anyObject then "a card"
-                  else if pS.endsWith " card" then s!"{indefinite pS} {pS}"
-                  else s!"{indefinite pS} {pS} card"
-                some s!"{printPlayerRef ctx targets who anaphor0} reveals their hand. You choose {cardS} from it. Exile that card{sfx}"
-              else none
-            | _ => none
-          else none
-        match revealOppHand? with
-        | some s => s
-        | none => s!"exile {printMoveChoice ctx targets ch} from {subj}{sfx}"
-      | none => s!"exile {subj}{sfx}"
-    | .returnToHand, .hand .owner =>
-      match mods.choice? with
-      | some ch => s!"return {printMoveChoice ctx targets ch} from {subj} to its owner's hand{sfx}"
-      | none => s!"return {subj} to its owner's hand{sfx}"
-    | .returnToHand, .hand .controller =>
-      let altDom? : Option (Condition × TargetDomain) :=
-        targets.slots[0]?.bind (·.altDomainIf?)
-      match objs, mods.choice?, altDom? with
-      | .target 0, none, some (.castPred (.wasKicked .this), .object _ altPred) =>
-        let altS := toOracleStr altPred { ctx with plural := true, capitalize := false }
-        s!"choose {subj}. If this spell was kicked, instead choose any number of target {altS}. Return it to your hand{sfx}"
-      | _, some ch, _ => s!"return {printMoveChoice ctx targets ch} from {subj} to your hand{sfx}"
-      | _, none, _ => s!"return {subj} to your hand{sfx}"
-    | .returnToHand, .hand (.player w) =>
-      s!"return {subj} to {printPossessivePlayer ctx targets w} hand{sfx}"
-    | .sacrifice, .graveyard =>
-      match mods.choice? with
-      | some ch =>
-        match ch.chooser with
-        | .player w =>
-          let whoS := printPlayerRef ctx targets w anaphor0
-          let verbS := if w == .you then "sacrifice" else "sacrifices"
-          let fS := match ch.filter? with
-            | some p => toOracleStr p { ctx with capitalize := false }
-            | none => subj
-          let extS := match ch.extremeMetric? with
-            | some (true, m) => s!" with the greatest {printObjectMetric m}"
-            | some (false, m) => s!" with the least {printObjectMetric m}"
-            | none => ""
-          s!"{whoS} {verbS} {printExprCount ctx ch.count} {fS}{extS}{sfx}"
-        | _ => s!"sacrifice {printMoveChoice ctx targets ch} among {subj}{sfx}"
-      | none => s!"sacrifice {subj}{sfx}"
-    | .discard, .graveyard =>
-      match mods.choice? with
-      | some ch =>
-        let revealOppHand? : Option String :=
-          if ch.revealFirst then
-            match objs with
-            | .inZones { zones := #[.hand], owner := .ofPlayer who } pred =>
-              if who != .you then
-                let pS := toOracleStr pred { ctx with capitalize := false }
-                let cardS :=
-                  if pred == .anyObject then "a card"
-                  else if pS.endsWith " card" then s!"{indefinite pS} {pS}"
-                  else s!"{indefinite pS} {pS} card"
-                some s!"{printPlayerRef ctx targets who anaphor0} reveals their hand. You choose {cardS} from it. That player discards that card{sfx}"
-              else none
-            | _ => none
-          else none
-        match revealOppHand? with
-        | some s => s
-        | none =>
-          let whoPfx :=
-            match ch.chooser with
-            | .controller => ""
-            | .owner => "its owner "
-            | .player .you => ""
-            | .player w => s!"{printPlayerRef ctx targets w anaphor0} "
-          let discVerb := if whoPfx.isEmpty then "discard" else "discards"
-          let cardsS :=
-            match ch.count, ch.filter? with
-            | .exact v, none =>
-              match printCountInt v with
-              | some n => cardPhrase n
-              | none => s!"{printVal ctx v} cards"
-            | _, some p => s!"{printExprCount ctx ch.count} {toOracleStr p { ctx with capitalize := false }} card"
-            | _, none => s!"{printExprCount ctx ch.count} cards"
-          let randS := if ch.atRandom then " at random" else ""
-          let revS := if ch.revealFirst then " (reveal hand)" else ""
-          let unlessS := match ch.unlessMatching? with
-            | some p =>
-              let pS := toOracleStr p { ctx with capitalize := false }
-              let cardS := if pS.endsWith " card" then s!"{indefinite pS} {pS}" else s!"{indefinite pS} {pS} card"
-              s!" unless you discard {cardS}"
-            | none => ""
-          s!"{whoPfx}{discVerb} {cardsS}{randS}{revS}{unlessS}{sfx}"
-      | none =>
-        match objs with
-        | .inZones (.handOf .you) .anyObject => s!"discard your hand{sfx}"
-        | .inZones (.handOf w) .anyObject => s!"{printPlayerRef ctx targets w anaphor0} discards their hand{sfx}"
-        | _ => s!"discard {subj}{sfx}"
+    | .exile, .exile => printMoveZoneExile ctx targets objs mods subj sfx anaphor0
+    | .returnToHand, .hand destOwner => printMoveZoneReturn ctx targets objs destOwner mods subj sfx
+    | .sacrifice, .graveyard => printMoveZoneSacrifice ctx targets mods subj sfx anaphor0
+    | .discard, .graveyard => printMoveZoneDiscard ctx targets objs mods subj sfx anaphor0
     | .mill, .graveyard =>
       match objs with
       | .topOfLibrary w v =>
@@ -567,39 +619,7 @@ def printMoveZone (ctx : PrintCtx) (targets : TargetSpec)
         | .you => s!"mill {cardsS}{sfx}"
         | _ => s!"{printPlayerRef ctx targets w anaphor0} mills {cardsS}{sfx}"
       | _ => s!"mill {subj}{sfx}"
-    | .put, .battlefield _ =>
-      if mods.enterAsManifest then
-        match objs with
-        | .topOfLibrary w (.const 1) =>
-          if w == .you then "manifest the top card of your library"
-          else s!"{printPlayerRef ctx targets w anaphor0} manifests the top card of their library"
-        | _ => s!"manifest {subj}"
-      else
-        let destS := printDestZone ctx targets dest
-        let altDom? : Option (Condition × TargetDomain) :=
-          targets.slots[0]?.bind (·.altDomainIf?)
-        match objs, mods.choice?, altDom? with
-        | .target 0, none, some (.castPred (.teamworkPaid .this), altDom) =>
-          let altTargets : TargetSpec :=
-            { targets with slots := targets.slots.set! 0 { targets.slots[0]! with domain := altDom, altDomainIf? := none } }
-          s!"choose {printSlotRef targets 0 "target card"}. If this spell was cast using teamwork, instead choose {printSlotRef altTargets 0 "target card"}. Return the chosen card {destS}{sfx}"
-        | _, some ch, _ => s!"put {printPutChoicePhrase ctx targets objs ch subj anaphor0} {destS}{sfx}"
-        | _, none, _ => s!"return {subj} {destS}{sfx}"
-    | .put, .library whose pos opt =>
-      let destS := printDestZone ctx targets (.library whose pos opt)
-      match mods.choice? with
-      | some ch => s!"put {printPutChoicePhrase ctx targets objs ch subj anaphor0} {destS}{sfx}"
-      | none =>
-        if opt && pos == .top then s!"{subj}'s owner puts it on their choice of the top or bottom of their library{sfx}"
-        else if opt then s!"{subj}'s owner puts it {destS}{sfx}"
-        else s!"put {subj} {destS}{sfx}"
-    | .put, .hand _ | .put, .graveyard =>
-      let destS := printDestZone ctx targets dest
-      match mods.choice?, objs with
-      | some { chooser := .controller, count := .exact (.const 1), .. }, .linkedExile _ =>
-        s!"put {subj} {destS}{sfx}"
-      | some ch, _ => s!"put {printPutChoicePhrase ctx targets objs ch subj anaphor0} {destS}{sfx}"
-      | none, _ => s!"put {subj} {destS}{sfx}"
+    | .put, _ => printMoveZonePut ctx targets objs dest mods subj sfx anaphor0
     | .shuffleIntoLibrary, _ => s!"shuffle {subj} into its owner's library{sfx}"
     | _, _ => s!"move {subj} {printDestZone ctx targets dest}{sfx}"
   applyCap ctx base
@@ -865,41 +885,58 @@ def printDividedAmong (maxTargets : Nat) : String :=
 
 end PrintOracle
 
+@[noinline] private def modalAltSubtype? (c : Condition) : Option CardSubtype :=
+  match c with
+  | .playerPred .you (.controls { zones := zs, pred := .hasSubtype (.literal sub) } (.const 1)) =>
+    if zs == .battlefield then some sub else none
+  | .exists (.inZones zs (.all ps)) =>
+    if zs.zones == #[.battlefield] && ps.size == 2 then
+      match ps[0]!, ps[1]! with
+      | .hasSubtype (.literal sub), .controlledBy _ => some sub
+      | _, _ => none
+    else none
+  | _ => none
+
+@[noinline] private def modalHeaderFallback (ctx : PrintCtx) (ms : ModalSpec) : String :=
+  if ms.minModes == .const 0 && ms.maxModes == .chosenX then
+    "choose up to X —"
+  else if ms.unusedThisTurn then
+    "choose one that hasn't been chosen this turn —"
+  else if ms.unusedEver then
+    "choose one that hasn't been chosen —"
+  else
+    match ms.minModes, ms.maxModes with
+    | .const 1, .const 1 => "choose one —"
+    | .const 1, .const 2 => "choose one or both —"
+    | .const 2, .const 2 => "choose two —"
+    | .const 0, .const 1 => "choose up to one —"
+    | .const 0, .const n => s!"choose up to {englishNumber n.toNat} —"
+    | .const 0, .eventAmount => "choose up to that many —"
+    | .const 0, maxV =>
+      s!"choose up to X, where X is {PrintOracle.printVal { ctx with capitalize := false } maxV} —"
+    | _, _ =>
+      s!"choose {PrintOracle.printVal ctx ms.minModes} to {PrintOracle.printVal ctx ms.maxModes} —"
+
 /-- Shared modal header string used by spell, activated, triggered, and `CardDef` printing. -/
 def ModalSpec.modalHeader (ctx : PrintCtx := { capitalize := true }) (ms : ModalSpec) : String :=
   let raw :=
     match ms.altCountIf? with
     | some (.castPred (.teamworkPaid .this), _, _) =>
       "choose one. If this spell was cast using teamwork, choose both instead —"
-    | some (.playerPred .you (.controls { zones := .battlefield, pred := .hasSubtype (.literal sub) } (.const 1)), _, _)
-    | some (.exists (.inZones { zones := #[.battlefield], .. } (.all #[.hasSubtype (.literal sub), .controlledBy _])), _, _) =>
-      s!"choose one. If you control a {sub}, you may choose two instead —"
-    | some (cond, .const 1, .const n) =>
-      if n >= 3 then
-        s!"choose one. If {toOracleStr cond { ctx with capitalize := false }}, choose one or more instead —"
+    | some (cond, minM, maxM) =>
+      if let some sub := modalAltSubtype? cond then
+        s!"choose one. If you control a {sub}, you may choose two instead —"
       else
-        s!"choose one. If {toOracleStr cond { ctx with capitalize := false }}, you may choose two instead —"
-    | some (cond, _, .const 2) =>
-      s!"choose one. If {toOracleStr cond { ctx with capitalize := false }}, you may choose two instead —"
-    | _ =>
-      if ms.minModes == .const 0 && ms.maxModes == .chosenX then
-        "choose up to X —"
-      else if ms.unusedThisTurn then
-        "choose one that hasn't been chosen this turn —"
-      else if ms.unusedEver then
-        "choose one that hasn't been chosen —"
-      else
-        match ms.minModes, ms.maxModes with
-        | .const 1, .const 1 => "choose one —"
-        | .const 1, .const 2 => "choose one or both —"
-        | .const 2, .const 2 => "choose two —"
-        | .const 0, .const 1 => "choose up to one —"
-        | .const 0, .const n => s!"choose up to {englishNumber n.toNat} —"
-        | .const 0, .eventAmount => "choose up to that many —"
-        | .const 0, maxV =>
-          s!"choose up to X, where X is {PrintOracle.printVal { ctx with capitalize := false } maxV} —"
-        | _, _ =>
-          s!"choose {PrintOracle.printVal ctx ms.minModes} to {PrintOracle.printVal ctx ms.maxModes} —"
+        match minM, maxM with
+        | .const 1, .const n =>
+          if n >= 3 then
+            s!"choose one. If {toOracleStr cond { ctx with capitalize := false }}, choose one or more instead —"
+          else
+            s!"choose one. If {toOracleStr cond { ctx with capitalize := false }}, you may choose two instead —"
+        | _, .const 2 =>
+          s!"choose one. If {toOracleStr cond { ctx with capitalize := false }}, you may choose two instead —"
+        | _, _ => modalHeaderFallback ctx ms
+    | none => modalHeaderFallback ctx ms
   if ctx.capitalize then capitalizeAscii raw else raw
 
 end Mtg.Engine

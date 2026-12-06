@@ -1,5 +1,7 @@
 import Mtg.Engine.Game.CastSpell
+import Mtg.Engine.Game.PriorityActions
 import Mtg.Engine.Game.ResolutionChoices
+import Mtg.Engine.Game.ResolutionChoices.Defaults
 
 /-!
 # Applying player actions

@@ -25,6 +25,51 @@ namespace Mtg.Engine.Parser
 open Mtg.Engine
 open Mtg.Engine.OracleNorm
 
+@[noinline] private def resolvePutCountersCount (ctx1 : DiscourseCtx) (baseCnt : ValueExpr)
+    (divEvery? : Option (Nat × ValueExpr)) (eachMult? : Option String) :
+    ValueExpr × DiscourseCtx :=
+  match divEvery?, eachMult? with
+  | some (d, numV), _ =>
+    let q := ValueExpr.binary .divFloor numV (.const (Int.ofNat d))
+    (if baseCnt == .const 1 then q else .binary .mul baseCnt q, ctx1)
+  | none, none => (baseCnt, ctx1)
+  | none, some eachStr =>
+    let eLow := lower eachStr
+    let (mult, cMult) : ValueExpr × DiscourseCtx :=
+      if eLow == "card you've discarded this turn" || eLow == "card you discarded this turn" then
+        (ValueExpr.playerMetric .cardsDiscardedThisTurn .you, ctx1)
+      else
+        match splitFirstUnquotedCI? eachStr " counter on " with
+        | some (kPart, srcPart) =>
+          match CounterKind.ofPrefix ((splitWordsRaw kPart).toList.map lower), parseObjWithCtx ctx1 srcPart with
+          | some (ek, _), some (srcObj, cS) => (ValueExpr.counterCount (some ek) srcObj, cS)
+          | _, _ => (.const 1, ctx1)
+        | none =>
+          match parseObjWithCtx ctx1 eachStr with
+          | some (eachObj, cE) => (ValueExpr.aggregate .count .one eachObj, cE)
+          | none =>
+            if let some np := parseNounPhrase eachStr then
+              (ValueExpr.aggregate .count .one (.inZones np.filter.zones np.filter.pred), ctx1)
+            else ((parseValueWithCtx ctx1 eachStr).getD (.const 1), ctx1)
+    (if baseCnt == .const 1 then mult else .binary .mul baseCnt mult, cMult)
+
+@[noinline] private def parsePutCounterSpecWithCtx? (ctx : DiscourseCtx) (ctrPart : String) :
+    Option (CounterKind × ValueExpr) :=
+  (parseCounterSpec? ctrPart).orElse fun _ => Id.run do
+    let cNoWord := ((dropSuffixCI? ctrPart " counters").orElse fun _ => dropSuffixCI? ctrPart " counter") |>.getD ""
+    if cNoWord.isEmpty then return none
+    let cws := splitWordsRaw cNoWord
+    if cws.size < 2 then return none
+    for kLen in #[1, 2] do
+      if cws.size > kLen then
+        let kWords := (cws.extract (cws.size - kLen) cws.size).toList.map lower
+        if let some (k, consumed) := CounterKind.ofPrefix kWords then
+          if consumed == kLen then
+            let cntStr := String.intercalate " " (cws.extract 0 (cws.size - kLen)).toList
+            if let some v := parseValueWithCtx ctx cntStr then
+              return some (k, v)
+    return none
+
 /-- Counter-placement portion of `"put ..."` (runs before `parsePutZoneMove?`). -/
 def parsePutCounters? (hooks : AtomicInstrHooks) (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
     Option (Instruction × Bool × DiscourseCtx) := Id.run do
@@ -103,49 +148,10 @@ def parsePutCounters? (hooks : AtomicInstrHooks) (ctx : DiscourseCtx) (_norm : S
           .permanent (.modifyCounters (.put k2 v2) obj)
         ], true, ctx1)
     | _, _ => pure ()
-  let parsedCtr? : Option (CounterKind × ValueExpr) :=
-    (parseCounterSpec? ctrPart).orElse fun _ => Id.run do
-      let cNoWord := ((dropSuffixCI? ctrPart " counters").orElse fun _ => dropSuffixCI? ctrPart " counter") |>.getD ""
-      if cNoWord.isEmpty then return none
-      let cws := splitWordsRaw cNoWord
-      if cws.size < 2 then return none
-      for kLen in #[1, 2] do
-        if cws.size > kLen then
-          let kWords := (cws.extract (cws.size - kLen) cws.size).toList.map lower
-          if let some (k, consumed) := CounterKind.ofPrefix kWords then
-            if consumed == kLen then
-              let cntStr := String.intercalate " " (cws.extract 0 (cws.size - kLen)).toList
-              if let some v := parseValueWithCtx ctx cntStr then
-                return some (k, v)
-      return none
-  if let some (kind, baseCnt) := parsedCtr? then
+  if let some (kind, baseCnt) := parsePutCounterSpecWithCtx? ctx ctrPart then
     let onTarget := (dropPrefixCI? onRest "each of ").getD onRest
     if let some (obj, ctx1) := parseObjWithCtx ctx onTarget then
-      let (finalCnt, ctxOut) : ValueExpr × DiscourseCtx :=
-        match divEvery?, eachMult? with
-        | some (d, numV), _ =>
-          let q := ValueExpr.binary .divFloor numV (.const (Int.ofNat d))
-          (if baseCnt == .const 1 then q else .binary .mul baseCnt q, ctx1)
-        | none, none => (baseCnt, ctx1)
-        | none, some eachStr =>
-          let eLow := lower eachStr
-          let (mult, cMult) : ValueExpr × DiscourseCtx :=
-            if eLow == "card you've discarded this turn" || eLow == "card you discarded this turn" then
-              (ValueExpr.playerMetric .cardsDiscardedThisTurn .you, ctx1)
-            else
-              match splitFirstUnquotedCI? eachStr " counter on " with
-              | some (kPart, srcPart) =>
-                match CounterKind.ofPrefix ((splitWordsRaw kPart).toList.map lower), parseObjWithCtx ctx1 srcPart with
-                | some (ek, _), some (srcObj, cS) => (ValueExpr.counterCount (some ek) srcObj, cS)
-                | _, _ => (.const 1, ctx1)
-              | none =>
-                match parseObjWithCtx ctx1 eachStr with
-                | some (eachObj, cE) => (ValueExpr.aggregate .count .one eachObj, cE)
-                | none =>
-                  if let some np := parseNounPhrase eachStr then
-                    (ValueExpr.aggregate .count .one (.inZones np.filter.zones np.filter.pred), ctx1)
-                  else ((parseValueWithCtx ctx1 eachStr).getD (.const 1), ctx1)
-          (if baseCnt == .const 1 then mult else .binary .mul baseCnt mult, cMult)
+      let (finalCnt, ctxOut) := resolvePutCountersCount ctx1 baseCnt divEvery? eachMult?
       let lastSubj' :=
         match obj with
         | .this | .target _ | .attachedHost => some obj
@@ -178,184 +184,148 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
       | _, _ => pure ()
   return none
 
-/-- Lead-verb dispatcher for token/permanent/counter verbs (`create`, `distribute`,
-`remove`, `double`, `assimilate`, `tap`, `untap`, `attach`, `transform`, `turn`,
-`goad`, `harness`). -/
-def parsePermCounterLead? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHooks) (ctx : DiscourseCtx)
-    (norm : String) (sl : LowerSlice) (lead : String) :
+@[noinline] private def applyCreateTokenEachMult (eachMult? : Option String) (baseCnt : ValueExpr)
+    (c : DiscourseCtx) : ValueExpr :=
+  match eachMult? with
+  | none => baseCnt
+  | some eachStr =>
+    let eLow := lower eachStr
+    let mult :=
+      if eLow.contains "of that type" then
+        let v := c.lastActionVar?.getD ⟨0⟩
+        ValueExpr.aggregate .count .one (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .you, .hasSubtype (.fromStep v)]))
+      else if eLow == "dilemma you've faced this turn" || eLow == "dilemma you faced this turn" then
+        ValueExpr.playerMetric .dilemmasFacedThisTurn .you
+      else if let some amongStr := dropPrefixCI? eachStr "card type among " then
+        match parseObjWithCtx c amongStr with
+        | some (obj, _) => ValueExpr.cardTypeCount obj
+        | none => .const 1
+      else if let some amongStr := dropPrefixCI? eachStr "color among " then
+        match parseObjWithCtx c amongStr with
+        | some (obj, _) => ValueExpr.colorCountAmong obj
+        | none => .const 1
+      else if eLow.endsWith " this way" then
+        match c.lastActionVar? with | some v => .stepMetric .movedCount v | none => .eventAmount
+      else if let some (kPart, srcPart) := splitFirstUnquotedCI? eachStr " counter on " then
+        match CounterKind.ofPrefix ((splitWordsRaw kPart).toList.map lower), parseObjWithCtx c srcPart with
+        | some (ek, _), some (srcObj, _) => ValueExpr.counterCount (some ek) srcObj
+        | _, _ => (parseValueWithCtx c ("the number of " ++ eachStr)).orElse (fun _ => parseValueWithCtx c eachStr) |>.getD (.const 1)
+      else if let some np := parseNounPhrase eachStr then
+        ValueExpr.aggregate .count .one (.inZones np.filter.zones np.filter.pred)
+      else (parseValueWithCtx c ("the number of " ++ eachStr)).orElse (fun _ => parseValueWithCtx c eachStr) |>.getD (.const 1)
+    if baseCnt == .const 1 then mult else .binary .mul baseCnt mult
+
+@[noinline] private def parseCreateLead? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHooks)
+    (ctx : DiscourseCtx) (norm : String) (sl : LowerSlice) :
     Option (Instruction × Bool × DiscourseCtx) := Id.run do
-  match lead with
-  | "create" =>
-    if let some copyObjStr := sl.dropPrefixLow? "create a copy of " then
-      if let some (obj, ctx1) := parseObjWithCtx ctx copyObjStr then
-        return some (.stack (.copyStackObject obj (.const 1) false), true, ctx1)
-    if let some numRest := sl.dropPrefixLow? "create a number of " then
-      if let some (tokPart, eqValPart) := splitLastUnquotedCI? numRest " equal to " then
-        if let some cnt := parseValueWithCtx ctx eqValPart then
-          if let some (spec, mods, ctx1) := parseTokenDesc? qp ctx tokPart parseObjWithCtx then
-            return some (.create (.tokens .you cnt spec mods), true, ctx1)
-    if let some (lhsC, rhsC) := sl.splitFirstLow? " or create " then
-      match hooks.parseAtomic ctx lhsC, hooks.parseAtomic ctx ("create " ++ rhsC) with
-      | some (i1, _, c1), some (i2, _, _) =>
-        return some (.chooseModes {
-          minModes := .const 1
-          maxModes := .const 1
-          modes := #[{ targets := c1.toTargetSpec, body := i1 }, { targets := .none, body := i2 }]
-          chooseAtResolution := true
-        }, true, ctx)
-      | _, _ => pure ()
-    if let some (lhsC, rhsC) := (sl.splitFirstLow? " token or a ").orElse (fun _ => sl.splitFirstLow? " token or an ") then
-      let rhsTok := (if norm.contains " token or an " then "create an " else "create a ") ++ rhsC
-      match hooks.parseAtomic ctx (lhsC ++ " token"), hooks.parseAtomic ctx rhsTok with
-      | some (i1, _, c1), some (i2, _, _) =>
-        return some (.chooseModes {
-          minModes := .const 1
-          maxModes := .const 1
-          modes := #[{ targets := c1.toTargetSpec, body := i1 }, { targets := .none, body := i2 }]
-          chooseAtResolution := true
-        }, true, ctx)
-      | _, _ => pure ()
-    if let some rest0 := sl.dropPrefixLow? "create " then
-      let (rest, eachMult?) :=
-        match splitLastUnquotedCI? rest0 " for each " with
-        | some (a, b) => (a, some b)
-        | none => (rest0, none)
-      let applyMult (baseCnt : ValueExpr) (c : DiscourseCtx) : ValueExpr :=
-        match eachMult? with
-        | none => baseCnt
-        | some eachStr =>
-          let eLow := lower eachStr
-          let mult :=
-            if eLow.contains "of that type" then
-              let v := c.lastActionVar?.getD ⟨0⟩
-              ValueExpr.aggregate .count .one (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .you, .hasSubtype (.fromStep v)]))
-            else if eLow == "dilemma you've faced this turn" || eLow == "dilemma you faced this turn" then
-              ValueExpr.playerMetric .dilemmasFacedThisTurn .you
-            else if let some amongStr := dropPrefixCI? eachStr "card type among " then
-              match parseObjWithCtx c amongStr with
-              | some (obj, _) => ValueExpr.cardTypeCount obj
-              | none => .const 1
-            else if let some amongStr := dropPrefixCI? eachStr "color among " then
-              match parseObjWithCtx c amongStr with
-              | some (obj, _) => ValueExpr.colorCountAmong obj
-              | none => .const 1
-            else if eLow.endsWith " this way" then
-              match c.lastActionVar? with | some v => .stepMetric .movedCount v | none => .eventAmount
-            else if let some (kPart, srcPart) := splitFirstUnquotedCI? eachStr " counter on " then
-              match CounterKind.ofPrefix ((splitWordsRaw kPart).toList.map lower), parseObjWithCtx c srcPart with
-              | some (ek, _), some (srcObj, _) => ValueExpr.counterCount (some ek) srcObj
-              | _, _ => (parseValueWithCtx c ("the number of " ++ eachStr)).orElse (fun _ => parseValueWithCtx c eachStr) |>.getD (.const 1)
-            else if let some np := parseNounPhrase eachStr then
-              ValueExpr.aggregate .count .one (.inZones np.filter.zones np.filter.pred)
-            else (parseValueWithCtx c ("the number of " ++ eachStr)).orElse (fun _ => parseValueWithCtx c eachStr) |>.getD (.const 1)
-          if baseCnt == .const 1 then mult else .binary .mul baseCnt mult
-      if let some (spec, mods, ctx1) := parseTokenDesc? qp ctx rest parseObjWithCtx then
-        return some (.create (.tokens .you (applyMult (.const 1) ctx1) spec mods), true, ctx1)
-      let rws := splitWordsRaw rest
-      if rws.size >= 2 then
-        if let some cnt := parseCountVal? rws[0]! then
-          let descStr := String.intercalate " " (rws.extract 1 rws.size).toList
+  if let some copyObjStr := sl.dropPrefixLow? "create a copy of " then
+    if let some (obj, ctx1) := parseObjWithCtx ctx copyObjStr then
+      return some (.stack (.copyStackObject obj (.const 1) false), true, ctx1)
+  if let some numRest := sl.dropPrefixLow? "create a number of " then
+    if let some (tokPart, eqValPart) := splitLastUnquotedCI? numRest " equal to " then
+      if let some cnt := parseValueWithCtx ctx eqValPart then
+        if let some (spec, mods, ctx1) := parseTokenDesc? qp ctx tokPart parseObjWithCtx then
+          return some (.create (.tokens .you cnt spec mods), true, ctx1)
+  if let some (lhsC, rhsC) := sl.splitFirstLow? " or create " then
+    match hooks.parseAtomic ctx lhsC, hooks.parseAtomic ctx ("create " ++ rhsC) with
+    | some (i1, _, c1), some (i2, _, _) =>
+      return some (.chooseModes {
+        minModes := .const 1
+        maxModes := .const 1
+        modes := #[{ targets := c1.toTargetSpec, body := i1 }, { targets := .none, body := i2 }]
+        chooseAtResolution := true
+      }, true, ctx)
+    | _, _ => pure ()
+  if let some (lhsC, rhsC) := (sl.splitFirstLow? " token or a ").orElse (fun _ => sl.splitFirstLow? " token or an ") then
+    let rhsTok := (if norm.contains " token or an " then "create an " else "create a ") ++ rhsC
+    match hooks.parseAtomic ctx (lhsC ++ " token"), hooks.parseAtomic ctx rhsTok with
+    | some (i1, _, c1), some (i2, _, _) =>
+      return some (.chooseModes {
+        minModes := .const 1
+        maxModes := .const 1
+        modes := #[{ targets := c1.toTargetSpec, body := i1 }, { targets := .none, body := i2 }]
+        chooseAtResolution := true
+      }, true, ctx)
+    | _, _ => pure ()
+  if let some rest0 := sl.dropPrefixLow? "create " then
+    let (rest, eachMult?) :=
+      match splitLastUnquotedCI? rest0 " for each " with
+      | some (a, b) => (a, some b)
+      | none => (rest0, none)
+    let applyMult := applyCreateTokenEachMult eachMult?
+    if let some (spec, mods, ctx1) := parseTokenDesc? qp ctx rest parseObjWithCtx then
+      return some (.create (.tokens .you (applyMult (.const 1) ctx1) spec mods), true, ctx1)
+    let rws := splitWordsRaw rest
+    if rws.size >= 2 then
+      if let some cnt := parseCountVal? rws[0]! then
+        let descStr := String.intercalate " " (rws.extract 1 rws.size).toList
+        if let some (spec, mods, ctx1) := parseTokenDesc? qp ctx descStr parseObjWithCtx then
+          return some (.create (.tokens .you (applyMult cnt ctx1) spec mods), true, ctx1)
+      for off in [0 : rws.size - 2] do
+        let splitIdx := rws.size - 1 - off
+        let cntStr := String.intercalate " " (rws.extract 0 splitIdx).toList
+        let cntLow := lower cntStr
+        if cntStr.contains '/' || (cntLow.contains "this way" && !cntLow.endsWith "this way") then
+          continue
+        let descStr := String.intercalate " " (rws.extract splitIdx rws.size).toList
+        if let some cnt := parseValueWithCtx ctx cntStr then
           if let some (spec, mods, ctx1) := parseTokenDesc? qp ctx descStr parseObjWithCtx then
             return some (.create (.tokens .you (applyMult cnt ctx1) spec mods), true, ctx1)
-        for off in [0 : rws.size - 2] do
-          let splitIdx := rws.size - 1 - off
-          let cntStr := String.intercalate " " (rws.extract 0 splitIdx).toList
-          let cntLow := lower cntStr
-          if cntStr.contains '/' || (cntLow.contains "this way" && !cntLow.endsWith "this way") then
-            continue
-          let descStr := String.intercalate " " (rws.extract splitIdx rws.size).toList
-          if let some cnt := parseValueWithCtx ctx cntStr then
-            if let some (spec, mods, ctx1) := parseTokenDesc? qp ctx descStr parseObjWithCtx then
-              return some (.create (.tokens .you (applyMult cnt ctx1) spec mods), true, ctx1)
-    return none
+  return none
 
-  | "distribute" =>
-    if let some rest := sl.dropPrefixLow? "distribute " then
-      if let some (ctrPart, amongPart) := splitFirstUnquotedCI? rest " among " then
-        if let some (k, amt) := parseCounterSpec? ctrPart then
-          if let some slot := parseTargetSlot amongPart then
-            let (_, ctx1) := ctx.pushTargetSlot { slot with division? := some (.counters k, amt) }
-            return some (.permanent (.modifyCounters (.distribute k amt) .allTargets), true, ctx1)
-    return none
+@[noinline] private def parseRemoveLead? (ctx : DiscourseCtx) (sl : LowerSlice) :
+    Option (Instruction × Bool × DiscourseCtx) := Id.run do
+  if sl.low == "remove those counters" then
+    let host := ctx.lastSubject?.getD .this
+    return some (.permanent (.modifyCounters (.remove ctx.lastCounterKind? .anyNumber) host), false, { ctx with lastSubject? := some host })
+  let some rest := sl.dropPrefixLow? "remove " | return none
+  if let some (ctrPart, fromPart0) := splitFirstUnquotedCI? rest " from " then
+    let (ch?, fromPart) : Option MoveChoiceSpec × String :=
+      match splitFirstUnquotedCI? fromPart0 " among " with
+      | some (chS, poolS) =>
+        let cntR := (parseExprCountRange? (chS ++ " card")).map Prod.fst |>.getD (.exact (.const 1))
+        (some { chooser := .controller, count := cntR }, poolS)
+      | none => (none, fromPart0)
+    if let some (obj0, ctx1) := parseObjWithCtx ctx fromPart then
+      let ctx1 := { ctx1 with lastSubject? := some obj0 }
+      let fl := lower fromPart
+      let isSingleIndefPool := ch?.isNone && (fl.startsWith "a " || fl.startsWith "an ") && !fl.contains "target "
+      let refinePool (kind? : Option CounterKind) : ObjectExpr × Option MoveChoiceSpec :=
+        if isSingleIndefPool then
+          match obj0 with
+          | .inZones zs pred =>
+            let ctrPred := ObjectPred.counterCount kind? .ge (.const 1)
+            let pred' :=
+              match pred with
+              | .all ps => if ps.contains ctrPred then pred else .all (ps.push ctrPred)
+              | p => if p == ctrPred then p else .all #[p, ctrPred]
+            (.inZones zs pred', some { chooser := .controller, count := .exact (.const 1) })
+          | _ => (obj0, ch?)
+        else (obj0, ch?)
+      if lower ctrPart == "all counters" then
+        let (obj, ch) := refinePool none
+        return some (.permanent (.modifyCounters (.remove none .anyNumber) obj ch), true, ctx1)
+      if let some allRest := dropPrefixCI? ctrPart "all " then
+        let kCore := ((dropSuffixCI? allRest " counters").orElse fun _ => dropSuffixCI? allRest " counter") |>.getD allRest
+        if let some (k, _) := CounterKind.ofPrefix ((splitWordsRaw kCore).toList.map lower) then
+          let (obj, ch) := refinePool (some k)
+          return some (.permanent (.modifyCounters (.remove (some k) .anyNumber) obj ch), true, ctx1)
+      if let some (k, v) := parseCounterSpec? ctrPart then
+        let (obj, ch) := refinePool (some k)
+        return some (.permanent (.modifyCounters (.remove (some k) (.exact v)) obj ch), true, ctx1)
+      if let some (cntR, kindRest) := parseExprCountRange? ctrPart then
+        let kCore := ((dropSuffixCI? kindRest " counter(s)").orElse fun _ =>
+          (dropSuffixCI? kindRest " counters").orElse fun _ => dropSuffixCI? kindRest " counter") |>.getD kindRest
+        let kind? :=
+          if kCore.isEmpty then none
+          else (CounterKind.ofPrefix ((splitWordsRaw kCore).toList.map lower)).map Prod.fst
+        let (obj, ch) := refinePool kind?
+        return some (.permanent (.modifyCounters (.remove kind? cntR) obj ch), true, ctx1)
+  return none
 
-  | "remove" =>
-    if sl.low == "remove those counters" then
-      let host := ctx.lastSubject?.getD .this
-      return some (.permanent (.modifyCounters (.remove ctx.lastCounterKind? .anyNumber) host), false, { ctx with lastSubject? := some host })
-    if let some rest := sl.dropPrefixLow? "remove " then
-      if let some (ctrPart, fromPart0) := splitFirstUnquotedCI? rest " from " then
-        let (ch?, fromPart) : Option MoveChoiceSpec × String :=
-          match splitFirstUnquotedCI? fromPart0 " among " with
-          | some (chS, poolS) =>
-            let cntR := (parseExprCountRange? (chS ++ " card")).map Prod.fst |>.getD (.exact (.const 1))
-            (some { chooser := .controller, count := cntR }, poolS)
-          | none => (none, fromPart0)
-        if let some (obj0, ctx1) := parseObjWithCtx ctx fromPart then
-          let ctx1 := { ctx1 with lastSubject? := some obj0 }
-          let fl := lower fromPart
-          let isSingleIndefPool := ch?.isNone && (fl.startsWith "a " || fl.startsWith "an ") && !fl.contains "target "
-          let refinePool (kind? : Option CounterKind) : ObjectExpr × Option MoveChoiceSpec :=
-            if isSingleIndefPool then
-              match obj0 with
-              | .inZones zs pred =>
-                let ctrPred := ObjectPred.counterCount kind? .ge (.const 1)
-                let pred' :=
-                  match pred with
-                  | .all ps => if ps.contains ctrPred then pred else .all (ps.push ctrPred)
-                  | p => if p == ctrPred then p else .all #[p, ctrPred]
-                (.inZones zs pred', some { chooser := .controller, count := .exact (.const 1) })
-              | _ => (obj0, ch?)
-            else (obj0, ch?)
-          if lower ctrPart == "all counters" then
-            let (obj, ch) := refinePool none
-            return some (.permanent (.modifyCounters (.remove none .anyNumber) obj ch), true, ctx1)
-          if let some allRest := dropPrefixCI? ctrPart "all " then
-            let kCore := ((dropSuffixCI? allRest " counters").orElse fun _ => dropSuffixCI? allRest " counter") |>.getD allRest
-            if let some (k, _) := CounterKind.ofPrefix ((splitWordsRaw kCore).toList.map lower) then
-              let (obj, ch) := refinePool (some k)
-              return some (.permanent (.modifyCounters (.remove (some k) .anyNumber) obj ch), true, ctx1)
-          if let some (k, v) := parseCounterSpec? ctrPart then
-            let (obj, ch) := refinePool (some k)
-            return some (.permanent (.modifyCounters (.remove (some k) (.exact v)) obj ch), true, ctx1)
-          if let some (cntR, kindRest) := parseExprCountRange? ctrPart then
-            let kCore := ((dropSuffixCI? kindRest " counter(s)").orElse fun _ =>
-              (dropSuffixCI? kindRest " counters").orElse fun _ => dropSuffixCI? kindRest " counter") |>.getD kindRest
-            let kind? :=
-              if kCore.isEmpty then none
-              else (CounterKind.ofPrefix ((splitWordsRaw kCore).toList.map lower)).map Prod.fst
-            let (obj, ch) := refinePool kind?
-            return some (.permanent (.modifyCounters (.remove kind? cntR) obj ch), true, ctx1)
-    return none
-
-  | "double" =>
-    if let some rest := sl.dropPrefixLow? "double the number of " then
-      if let some (ctrPart, onPart) := splitFirstUnquotedCI? rest " on " then
-        if let some (obj, ctx1) := parseObjWithCtx ctx onPart then
-          let kCore := ((dropSuffixCI? ctrPart " counters").orElse fun _ => dropSuffixCI? ctrPart " counter") |>.getD ctrPart
-          let kind? := if kCore.isEmpty then none else (CounterKind.ofPrefix ((splitWordsRaw kCore).toList.map lower)).map Prod.fst
-          return some (.permanent (.modifyCounters (.double kind?) obj), false, ctx1)
-    return none
-
-  | "assimilate" =>
-    if let some rest0 := sl.dropPrefixLow? "assimilate " then
-      let (rest, linkSrc) :=
-        match (dropSuffixCI? rest0 " (linked to this permanent)").orElse
-            (fun _ => dropSuffixCI? rest0 " linked to this permanent") with
-        | some b => (b, true)
-        | none => (rest0, false)
-      if let some (chPart, poolPart) := splitFirstUnquotedCI? rest " among " then
-        if let some (poolObj, ctx1) := parseObjWithCtx ctx poolPart then
-          let cntR := (parseExprCountRange? (chPart ++ " card")).map Prod.fst |>.getD (.exact (.const 1))
-          let ch : MoveChoiceSpec := { chooser := .controller, count := cntR }
-          return some (.permanent (.assimilate poolObj (some ch) linkSrc), true, ctx1)
-      let rl := lower rest
-      let isIndef := !rl.contains "target " && (rl.startsWith "a " || rl.startsWith "an ")
-      if let some (obj, ctx1) := parseObjWithCtx ctx rest then
-        let ch? : Option MoveChoiceSpec :=
-          if isIndef then some { chooser := .controller, count := .exact (.const 1) } else none
-        return some (.permanent (.assimilate obj ch? linkSrc), true, ctx1)
-    return none
-
+@[noinline] private def parseTapUntapAttachLead? (ctx : DiscourseCtx) (sl : LowerSlice)
+    (lead : String) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
+  match lead with
   | "tap" =>
     if let some rest := sl.dropPrefixLow? "tap " then
       if let some anyRest0 := dropPrefixCI? rest "any number of " then
@@ -370,7 +340,6 @@ def parsePermCounterLead? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHooks)
           | _ => ctx1
         return some (Instruction.tap obj, false, ctx2)
     return none
-
   | "untap" =>
     if let some rest := sl.dropPrefixLow? "untap " then
       if !(lower rest).contains "target " then
@@ -388,7 +357,6 @@ def parsePermCounterLead? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHooks)
       if let some (obj, ctx1) := parseObjWithCtx ctx rest then
         return some (Instruction.untap obj, false, ctx1)
     return none
-
   | "attach" =>
     if let some rest := sl.dropPrefixLow? "attach " then
       let attachSplit? : Option (String × String) :=
@@ -416,33 +384,82 @@ def parsePermCounterLead? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHooks)
             let choosePool := explicitPool || (match aObj with | .inZones _ _ => true | _ => false)
             return some (.permanent (.attach aObj bObj choosePool), true, ctx2)
     return none
+  | _ => return none
 
+@[noinline] private def parseSimplePermLead? (ctx : DiscourseCtx) (sl : LowerSlice)
+    (lead : String) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
+  match lead with
+  | "distribute" =>
+    if let some rest := sl.dropPrefixLow? "distribute " then
+      if let some (ctrPart, amongPart) := splitFirstUnquotedCI? rest " among " then
+        if let some (k, amt) := parseCounterSpec? ctrPart then
+          if let some slot := parseTargetSlot amongPart then
+            let (_, ctx1) := ctx.pushTargetSlot { slot with division? := some (.counters k, amt) }
+            return some (.permanent (.modifyCounters (.distribute k amt) .allTargets), true, ctx1)
+    return none
+  | "double" =>
+    if let some rest := sl.dropPrefixLow? "double the number of " then
+      if let some (ctrPart, onPart) := splitFirstUnquotedCI? rest " on " then
+        if let some (obj, ctx1) := parseObjWithCtx ctx onPart then
+          let kCore := ((dropSuffixCI? ctrPart " counters").orElse fun _ => dropSuffixCI? ctrPart " counter") |>.getD ctrPart
+          let kind? := if kCore.isEmpty then none else (CounterKind.ofPrefix ((splitWordsRaw kCore).toList.map lower)).map Prod.fst
+          return some (.permanent (.modifyCounters (.double kind?) obj), false, ctx1)
+    return none
+  | "assimilate" =>
+    if let some rest0 := sl.dropPrefixLow? "assimilate " then
+      let (rest, linkSrc) :=
+        match (dropSuffixCI? rest0 " (linked to this permanent)").orElse
+            (fun _ => dropSuffixCI? rest0 " linked to this permanent") with
+        | some b => (b, true)
+        | none => (rest0, false)
+      if let some (chPart, poolPart) := splitFirstUnquotedCI? rest " among " then
+        if let some (poolObj, ctx1) := parseObjWithCtx ctx poolPart then
+          let cntR := (parseExprCountRange? (chPart ++ " card")).map Prod.fst |>.getD (.exact (.const 1))
+          let ch : MoveChoiceSpec := { chooser := .controller, count := cntR }
+          return some (.permanent (.assimilate poolObj (some ch) linkSrc), true, ctx1)
+      let rl := lower rest
+      let isIndef := !rl.contains "target " && (rl.startsWith "a " || rl.startsWith "an ")
+      if let some (obj, ctx1) := parseObjWithCtx ctx rest then
+        let ch? : Option MoveChoiceSpec :=
+          if isIndef then some { chooser := .controller, count := .exact (.const 1) } else none
+        return some (.permanent (.assimilate obj ch? linkSrc), true, ctx1)
+    return none
   | "transform" =>
     if let some rest := sl.dropPrefixLow? "transform " then
       if let some (obj, ctx1) := parseObjWithCtx ctx rest then
         return some (.permanent (.transform obj), false, ctx1)
     return none
-
   | "turn" =>
     if let some rest := sl.dropPrefixLow? "turn " then
       if let some objStr := dropSuffixCI? rest " face up" then
         if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
           return some (.permanent (.turnFaceUp obj), false, ctx1)
     return none
-
   | "goad" =>
     if let some rest := sl.dropPrefixLow? "goad " then
       if let some (obj, ctx1) := parseObjWithCtx ctx rest then
         return some (.permanent (.setDesignation obj .goaded true), false, ctx1)
     return none
-
   | "harness" =>
     if let some rest := sl.dropPrefixLow? "harness " then
       if let some (obj, ctx1) := parseObjWithCtx ctx rest then
         return some (.permanent (.setDesignation obj .harnessed true), false, ctx1)
     return none
-
   | _ => return none
+
+/-- Lead-verb dispatcher for token/permanent/counter verbs (`create`, `distribute`,
+`remove`, `double`, `assimilate`, `tap`, `untap`, `attach`, `transform`, `turn`,
+`goad`, `harness`). -/
+def parsePermCounterLead? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHooks) (ctx : DiscourseCtx)
+    (norm : String) (sl : LowerSlice) (lead : String) :
+    Option (Instruction × Bool × DiscourseCtx) :=
+  match lead with
+  | "create" => parseCreateLead? qp hooks ctx norm sl
+  | "remove" => parseRemoveLead? ctx sl
+  | "tap" | "untap" | "attach" => parseTapUntapAttachLead? ctx sl lead
+  | "distribute" | "double" | "assimilate" | "transform" | "turn" | "goad" | "harness" =>
+    parseSimplePermLead? ctx sl lead
+  | _ => none
 
 /-- Subject-verb permanent operations (Section 15f):
 `"<obj> explores"`, `"<obj> connives"`, `"<obj> phases out [until ...]"`,
