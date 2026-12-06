@@ -616,9 +616,30 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
       (g, .resolutionChoice q (.chooseOption (.demonstrateOpponent spellId opps')))
     else (g, pending)
   | .attachAuraToPlayer auraId opponents remainingAuras =>
-    let opps' := opponents.filter g.stillInGame
+    let opps' := opponents.filter fun opp =>
+      g.stillInGame opp &&
+        (g.findObject? auraId).any (fun a => a.isOnBattlefield && g.auraObjCanEnchantPlayer opp a)
     if q == p then (clearPendingAndLocal g clearProp, .none)
-    else if opps'.isEmpty then (clearPendingLocal g, .none)
+    else if opps'.isEmpty then
+      let cause := some (g.resolvingOrRuleCause q)
+      let rec advance (g : Game) (i : Nat) : Game × Pending :=
+        if h : i < remainingAuras.size then
+          let nextId := remainingAuras[i]
+          match g.findObject? nextId with
+          | some nextAura =>
+            if nextAura.isOnBattlefield then
+              let legal := ((g.livingOpponents q).map (·.id)).filter (fun opp => g.auraObjCanEnchantPlayer opp nextAura)
+              if legal.size == 1 then
+                advance (g.attachAuraToPlayer nextAura legal[0]! (cause := cause)) (i + 1)
+              else if legal.size > 1 then
+                let rest := remainingAuras.extract (i + 1) remainingAuras.size
+                (g.logMsg s!"{(g.player q).name} chooses a player to attach {g.name nextAura} to",
+                 .resolutionChoice q (.chooseOption (.attachAuraToPlayer nextId legal rest)))
+              else advance g (i + 1)
+            else advance g (i + 1)
+          | none => advance g (i + 1)
+        else (g, .none)
+      advance (clearPendingLocal g) 0
     else if opps' != opponents then
       (g, .resolutionChoice q (.chooseOption (.attachAuraToPlayer auraId opps' remainingAuras)))
     else (g, pending)

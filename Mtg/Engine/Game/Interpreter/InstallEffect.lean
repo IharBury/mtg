@@ -474,6 +474,23 @@ private partial def objExprExileScoped (targetSpec : TargetSpec) : ObjectExpr �
   | .union es => es.any (objExprExileScoped targetSpec)
   | _ => false
 
+private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
+  match dur with
+  | .whileSourceOnBattlefield sid | .untilSourceLeaves sid =>
+    (g.findObject? sid).any (·.isOnBattlefield)
+  | .whileTapped sid =>
+    (g.findObject? sid).any (fun o => o.isOnBattlefield && o.status.tapped)
+  | .whileControlledBy sid p =>
+    g.stillInGame p &&
+      (g.findObject? sid).any (fun o =>
+        (o.isOnBattlefield && g.controlledBy o p) ||
+          (o.zone == .stack && o.controller == some p))
+  | .whileSourceHasCounter sid k =>
+    (g.findObject? sid).any (fun o => o.isOnBattlefield && o.status.counterCount k > 0)
+  | .whilePlayerHasCounter q k =>
+    g.stillInGame q && decide ((g.player q).counterCount k > 0)
+  | _ => true
+
 private def execInstallEffectNonContinuous (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (cause : EventCause) (op : InstallEffectOp) : Game :=
   match op with
@@ -482,14 +499,7 @@ private def execInstallEffectNonContinuous (g : Game) (env : EvalEnv) (ctx : Int
     match EvalExpr.evalDuration g env durExpr with
     | none => g
     | some dur =>
-      let durStillValid : Bool :=
-        match dur with
-        | .whileSourceOnBattlefield sid | .untilSourceLeaves sid =>
-          (g.findObject? sid).any (·.isOnBattlefield)
-        | .whileTapped sid =>
-          (g.findObject? sid).any (fun o => o.isOnBattlefield && o.status.tapped)
-        | _ => true
-      if !durStillValid then g
+      if !effectDurationStillValid g dur then g
       else applyRuleMod g env ctx dur rule cause
   | .applyReplacement durExpr spec =>
     match EvalExpr.evalDuration g env durExpr with
@@ -630,10 +640,14 @@ private def execInstallEffectNonContinuous (g : Game) (env : EvalEnv) (ctx : Int
               | some q => .whilePlayerHasCounter q k
               | none => .indefinite
             | _ => .indefinite
+      let isWhilePlayerCounter : Bool :=
+        match spec.duration with
+        | .whilePlayerHasCounter _ _ => true
+        | _ => false
       let activeNow : Bool :=
         match expiry with
-        | .whilePlayerHasCounter q k => decide ((g.player q).counterCount k > 0)
-        | _ => true
+        | .whilePlayerHasCounter q k => g.stillInGame q && decide ((g.player q).counterCount k > 0)
+        | _ => !isWhilePlayerCounter
       if !activeNow then g
       else
       let resolveOuterPlayerPred : PlayerPred → PlayerPred
@@ -773,20 +787,7 @@ def execInstallEffect (g : Game) (ctx : InterpCtx) (op : InstallEffectOp) :
          some {})
       | _ => (g, none)
     | some dur =>
-      let durStillValid : Bool :=
-        match dur with
-        | .whileSourceOnBattlefield sid | .untilSourceLeaves sid =>
-          (g.findObject? sid).any (·.isOnBattlefield)
-        | .whileTapped sid =>
-          (g.findObject? sid).any (fun o => o.isOnBattlefield && o.status.tapped)
-        | .whileControlledBy sid p =>
-          (g.findObject? sid).any (fun o => o.isOnBattlefield && g.controlledBy o p)
-        | .whileSourceHasCounter sid k =>
-          (g.findObject? sid).any (fun o => o.isOnBattlefield && o.status.counterCount k > 0)
-        | .whilePlayerHasCounter q k =>
-          decide ((g.player q).counterCount k > 0)
-        | _ => true
-      if !durStillValid then
+      if !effectDurationStillValid g dur then
         match mod with
         | .gainControl _ =>
           (g.logMsg s!"{g.effectSourceName ctx.sourceId} has left the battlefield. You won't gain control.",

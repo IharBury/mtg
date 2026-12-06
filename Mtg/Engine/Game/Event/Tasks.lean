@@ -494,12 +494,14 @@ inductive WorkStep where
       (preSnaps : Array (ObjectId × EventObject) := #[])
       (preCtrls : Option (Array PreControlEntry) := none)
       (reconcile : Bool := true)
+      (preStateSnap : Option OpenBatchSnapshot := none)
   | phaseInControlled (p : PlayerId) (includeTeammates : Bool := false)
   | phaseInControlledLoop (remainingIds : Array ObjectId)
       (cause : Option EventCause := none)
       (preCtrls : Option (Array PreControlEntry) := none)
       (reconcile : Bool := true)
       (allowDirectSingle : Bool := false)
+      (preStateSnap : Option OpenBatchSnapshot := none)
 deriving Inhabited, BEq
 
 /-- One frame on the unified LIFO `Game.tasks` stack stepped by

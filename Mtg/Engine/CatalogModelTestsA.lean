@@ -1,0 +1,629 @@
+import Mtg.Engine.Catalog.Hobbit
+import Mtg.Engine.Catalog.HobbitEternal
+import Mtg.Engine.Catalog.MarvelSuperHeroes
+import Mtg.Engine.Catalog.RealityFracture
+import Mtg.Engine.Tests.Builders
+import Mtg.Engine.Tests.Common
+
+/-!
+# Catalog cards: abilities that used to have no effect (Part A)
+
+Game-state checks for abilities of HOB, HOC, and MSH cards (ETB, cast, combat,
+tapping, leaving/draw/discard, Crew, modal spells, activation costs, and mana abilities).
+-/
+
+namespace Mtg.Engine.CatalogModelTestsA
+
+open Mtg.Engine
+open Mtg.Engine.Catalog
+open Mtg.Engine.Tests
+open Mtg.Engine.FraRulingTests
+open Mtg.Engine.FraCardTests
+open Mtg.Engine.FraCardTests2
+open Mtg.Engine.FraCardTests3
+
+def creatureTokens (g : Game) (p : PlayerId) : Nat :=
+  ((g.permanentsOf p).filter (fun o => g.isCreature o && o.printed.isToken)).size
+
+def treasures (g : Game) (p : PlayerId) : Nat :=
+  ((g.permanentsOf p).filter (fun o => g.hasSubtype o .treasure)).size
+
+/-! ## “This or another [subtype] you control enters” -/
+
+/- Fíli the Pathfinder makes a Dwarf for a nontoken Dwarf, not for other
+permanents. -/
+#guard
+  let g := addPermanent afterDraw filiThePathfinder me me
+  let g := settle (enterPermanent g grizzlyBears me)
+  creatureTokens g me == 0
+#guard
+  let g := addPermanent afterDraw filiThePathfinder me me
+  let g := settle (enterPermanent g bofurReliableGuardian me)
+  creatureTokens g me == 1
+
+/- Thorin, King of Durin's Folk makes a Treasure for himself and other
+Dwarves only. -/
+#guard
+  let g := settle (enterPermanent afterDraw thorinKingOfDurinsFolk me)
+  let one := treasures g me == 1
+  let g := settle (enterPermanent g grizzlyBears me)
+  let g := settle (enterPermanent g bofurReliableGuardian me)
+  one && treasures g me == 2
+
+/- Kíli the Resourceful draws for another Dwarf or an Equipment. -/
+#guard
+  let g := addPermanent afterDraw kiliTheResourceful me me
+  let before := handSize g me
+  let g := settle (enterPermanent g grizzlyBears me)
+  let none_ := handSize g me == before
+  let g := settle (enterPermanent g dunedainBlade me)
+  none_ && handSize g me == before + 1
+
+/-! ## Cast triggers -/
+
+/- Necklace of Girion: casting a green spell puts a +1/+1 counter on target
+creature you control. -/
+#guard
+  let g := addPermanent (addPermanent afterDraw necklaceOfGirion me me) grizzlyBears me me
+  let g := settle (castFra g giantGrowth [tgt g "Grizzly Bears"])
+  counters g "Grizzly Bears" == 1
+
+/- Smaug, Wicked Worm: a spell paid with Treasure mana draws a card and loses
+1 life. -/
+#guard
+  let g := addPermanent afterDraw smaugWickedWorm me me
+  let g := g.createKindTokens me .treasure 1
+  let g := mustApply g me (.tapForMana (namedPermanent g "Treasure").id (.colored .red))
+  let before := handSize g me
+  let g := addToHand g shock me
+  let g := mustApply g me (.cast (handObj g me "Shock").id)
+  let g := mustApply g me (.target (.player opp))
+  let g := settle (mustApply g me .pay)
+  handSize g me == before + 1 && life g me == 19 && life g opp == 18
+/- Without Treasure mana, nothing happens. -/
+#guard
+  let g := addPermanent afterDraw smaugWickedWorm me me
+  let g := settle (castFra g shock [.target (.player opp)])
+  life g me == 20
+
+/- Baron Helmut Zemo connives when you cast a black spell from your hand. -/
+#guard
+  let g := addPermanent afterDraw baronHelmutZemo me me
+  let before := (g.player me).graveyard.size
+  let g := settle (castFra g nightsWhisper)
+  (g.player me).graveyard.size ≥ before + 2
+
+/-! ## Combat, upkeep, and tapping -/
+
+/- Bolg, Erebor's Reckoning: at the beginning of each combat, other Goblins and
+Orcs you control get +2/+2 and opponents' creatures shrink by one. Bolg
+himself and a non-Goblin you control are unchanged. An opposing Goblin
+shrinks rather than growing. -/
+#guard
+  let g := addPermanent (addPermanent withBears bolgEreborsReckoning me me) bolgsCompany me me
+  let g := addPermanent (addPermanent g hillGiant me me) frontPorchSentries opp opp
+  let g := settle (passBoth (skipTo g .beginningOfCombat 80))
+  power g "Bolg's Company" == 4 && toughness g "Bolg's Company" == 4 &&
+    power g "Grizzly Bears" == 1 && toughness g "Grizzly Bears" == 1 &&
+    power g "Bolg, Erebor's Reckoning" == 6 &&
+    toughness g "Bolg, Erebor's Reckoning" == 6 &&
+    power g "Hill Giant" == 3 && toughness g "Hill Giant" == 3 &&
+    power g "Front Porch Sentries" == 1 && toughness g "Front Porch Sentries" == 1
+
+/- Rewrite History: tapping creatures loots and adds a plan counter. -/
+#guard
+  let g := addPermanent (addPermanent afterDraw rewriteHistory me me) grizzlyBears me me
+  let g := g.becomeTapped (namedPermanent g "Grizzly Bears")
+  let g := settle g
+  (namedPermanent g "Rewrite History").status.plan == 1
+
+/- Super Intelligence: the enchanted creature's controller draws at their
+upkeep. -/
+#guard
+  let g := addPermanent (addPermanent afterDraw grizzlyBears me me) superIntelligence me me
+  let g := equip g "Super Intelligence" "Grizzly Bears"
+  let g := skipTo (skipTo g .end 300) .upkeep 300
+  let g := skipTo (skipTo (applyIdle g) .end 300) .upkeep 300
+  let before := handSize g me
+  let g := settle g
+  g.activePlayer == me && handSize g me == before + 1
+
+/- Super-Soldier Serum attaches your Equipment when the creature attacks. -/
+#guard
+  let g := addPermanent (addPermanent afterDraw grizzlyBears me me) superSoldierSerum me me
+  let g := addPermanent g dunedainBlade me me
+  let g := equip g "Super-Soldier Serum" "Grizzly Bears"
+  let g := passBoth (skipTo g .beginningOfCombat 80)
+  let g := mustApply g me (.declareAttackers #[(namedPermanent g "Grizzly Bears").id])
+  let g := stackTriggers g
+  let g := mustApply g me (.targets #[perm g "Dúnedain Blade"])
+  let g := settle g
+  (namedPermanent g "Dúnedain Blade").attachedTo == some (namedPermanent g "Grizzly Bears").id
+
+/- The Thing, Ben Grimm gets two counters when Heroes you control deal damage
+to a player. -/
+#guard
+  let g := addPermanent (addPermanent afterDraw theThingBenGrimm me me) braveBrawler me me
+  let g := attackThen g #["Brave Brawler"]
+  counters g "The Thing, Ben Grimm" == 2
+
+/-! ## Leaving the battlefield, drawing, and discarding -/
+
+/- Thunderbolts Conspiracy returns a dying Villain with a finality counter as
+a Hero. -/
+#guard
+  let g := addPermanent (addPermanent afterDraw thunderboltsConspiracy me me) aerialDoombot me me
+  let g := settle (g.sacrificeToGraveyard (namedPermanent g "Aerial Doombot") "sacrificed")
+  let bot := namedPermanent g "Aerial Doombot"
+  bot.status.finality == 1 && g.hasSubtype bot .hero
+
+/- Justice, Vance Astrovik gets a counter when another nonland permanent you
+control returns to hand. -/
+#guard
+  let g := addPermanent (addPermanent afterDraw justiceVanceAstrovik me me) grizzlyBears me me
+  let g := settle (g.returnToHand (namedPermanent g "Grizzly Bears").id me)
+  counters g "Justice, Vance Astrovik" == 1
+
+/- King T'Challa: when any player draws their second card each turn, you draw. -/
+#guard
+  let g := addPermanent afterDraw kingTChalla me me
+  let before := handSize g me
+  let g := settle (g.draw opp 2)
+  handSize g me == before + 1
+
+/- Moonstone, Harsh Mistress may exile a discarded card. Accepting exiles it
+and lets you play it; the idle answer declines. -/
+#guard
+  let g := addPermanent (addToHand afterDraw shock me) moonstoneHarshMistress me me
+  let g := g.discardFromHand me (handObj g me "Shock").id
+  let g := g.receivePriority me
+  let g := applyIdle (applyIdle g)
+  match g.pending with
+  | .resolutionChoice _ (.chooseBool _ none 1 .decline (.interp ..) _ _) =>
+    let declined := settle g
+    let accepted := mustApply g me .accept
+    inGraveyard declined me "Shock" && !inExile declined "Shock" &&
+      inExile accepted "Shock" &&
+      accepted.canCast me
+        ((accepted.objects.find? (fun o => o.zone == .exile && o.name == "Shock")).get!)
+  | _ => false
+
+/-! ## Crew -/
+
+/- Dependable Quinjet (Crew 4) becomes an artifact creature after tapping
+creatures with total power 4 or more; not enough power can't crew it. -/
+#guard
+  let g := addPermanent (addPermanent afterDraw dependableQuinjet me me) grizzlyBears me me
+  let quinjet := namedPermanent g "Dependable Quinjet"
+  !g.isCreature quinjet && activationRejected g quinjet "Crew"
+#guard
+  let g := addPermanent afterDraw dependableQuinjet me me
+  let g := addPermanent (addPermanent g grizzlyBears me me) grayOgre me me
+  let quinjet := namedPermanent g "Dependable Quinjet"
+  let g := mustApply g me (.activate quinjet.id (abIdx g quinjet "Crew"))
+  let g := mustApply g me (.choosePermanents #[(namedPermanent g "Grizzly Bears").id,
+    (namedPermanent g "Gray Ogre").id])
+  let g := resolved g
+  let quinjet := namedPermanent g "Dependable Quinjet"
+  g.isCreature quinjet && g.power quinjet == 3 && (namedPermanent g "Gray Ogre").status.tapped &&
+    g.canAttack quinjet
+
+/-! ## Modal spells with more than one mode -/
+
+/- Pinecone Strike (choose one or both): 3 damage to a creature and destroy an
+artifact token, each with its own target. -/
+#guard
+  let g := withGiant.createKindTokens opp .treasure 1
+  let g := resolved (castFra g pineconeStrike
+    [.chooseMode 0, .chooseMode 1, tgt g "Hill Giant", tgt g "Treasure"])
+  inExile g "Hill Giant" && treasures g opp == 0
+/- Choosing just one mode still works; declining stops after the first mode,
+and a mode with no legal target isn't offered. -/
+#guard
+  let g := withGiant.createKindTokens opp .treasure 1
+  let g := resolved (castFra g pineconeStrike [.chooseMode 0, .decline, tgt g "Hill Giant"])
+  inExile g "Hill Giant" && treasures g opp == 1
+#guard
+  let g := resolved (castFra withGiant pineconeStrike [.chooseMode 0, tgt withGiant "Hill Giant"])
+  inExile g "Hill Giant"
+
+/- Flame of Anor: two modes only while you control a Wizard. -/
+#guard
+  let g := addPermanent withGiant gandalfSparkStarter me me
+  let before := handSize g me
+  let g := resolved (castFra g flameOfAnor
+    [.chooseMode 0, .chooseMode 2, .target (.player me), tgt g "Hill Giant"])
+  !onBattlefield g "Hill Giant" && handSize g me == before + 2
+#guard
+  let g := everyColor (addToHand withGiant flameOfAnor me) me
+  let g := mustApply g me (.cast (handObj g me "Flame of Anor").id)
+  let g := mustApply g me (.chooseMode 2)
+  match g.pending with
+  | .chooseTargets _ => true
+  | _ => false
+
+/- Murdock's Crusade: paying teamwork chooses both modes. -/
+#guard
+  let g := addPermanent (addPermanent afterDraw hillGiant me me) grizzlyBears me me
+  let g := addPermanent (addPermanent g crawWurm opp opp) wayOfTheWildspeaker opp opp
+  let g := everyColor (addToHand g murdockSCrusade me) me
+  let g := mustApply g me (.cast (handObj g me "Murdock's Crusade").id)
+  let g := mustApply g me (.chooseMode 0)
+  let g := mustApply g me (.announceTeamwork true)
+  let g := mustApply g me (.choosePermanents #[(namedPermanent g "Hill Giant").id,
+    (namedPermanent g "Grizzly Bears").id])
+  let g := mustApply g me (tgt g "Craw Wurm")
+  let g := mustApply g me (tgt g "Way of the Wildspeaker")
+  let g := resolved (mustApply g me .pay)
+  inExile g "Craw Wurm" && inExile g "Way of the Wildspeaker"
+
+/-! ## Activation costs paid with chosen objects (CR 601.2h / 602.2b) -/
+
+def pick (g : Game) (ids : Array ObjectId) : Game := mustApply g me (.choosePermanents ids)
+
+def pickRejected (g : Game) (ids : Array ObjectId) : Bool :=
+  match g.apply me (.choosePermanents ids) with
+  | .error _ => true
+  | .ok _ => false
+
+def choosingCost (g : Game) : Bool :=
+  match g.pending with
+  | .resolutionChoice q (.payProposalCost _ (.costPicks ..)) => q == me
+  | _ => false
+
+def idOf (g : Game) (name : String) : ObjectId := (namedPermanent g name).id
+
+def choosingPick (g : Game) : Bool :=
+  match g.pending with
+  | .resolutionChoice q (.chooseObjects { action := .payPickThen .., .. }) => q == me
+  | _ => false
+
+/- Kingpin's Enforcers: the player chooses the artifact or creature to
+sacrifice. -/
+def enforcersBoard : Game :=
+  let g := addPermanent (addPermanent afterDraw kingpinSEnforcers me me) grizzlyBears me me
+  addPermanent g murmuringVolume me me
+#guard
+  let g := activateNamed enforcersBoard "Kingpin's Enforcers" "Draw"
+  let before := handSize g me
+  let g := resolved (pick g #[idOf g "Grizzly Bears"])
+  choosingCost (activateNamed enforcersBoard "Kingpin's Enforcers" "Draw") &&
+    !onBattlefield g "Grizzly Bears" && onBattlefield g "Murmuring Volume" &&
+    handSize g me == before + 1
+/- A land can't pay it, voluntary declining is rejected once mana has been paid
+while a legal sacrifice exists (CR 602.2b), and if no legal sacrifice remains
+declining reverses the unpayable activation and returns the mana (CR 734.1). -/
+#guard
+  let g := addPermanent enforcersBoard forest me me
+  let g := activateNamed g "Kingpin's Enforcers" "Draw"
+  let pool := (g.player me).manaPool.total
+  let gNoSac :=
+    #["Kingpin's Enforcers", "Grizzly Bears", "Murmuring Volume"].foldl
+      (fun acc nm => (acc.move (idOf acc nm) .exile none).1) g
+  let undone := mustApply gNoSac me .decline
+  pickRejected g #[idOf g "Forest"] && !(g.apply me .decline).isOk && g.stack.size == 1 &&
+    undone.stack.isEmpty && (undone.player me).manaPool.total == pool + 3 &&
+    undone.pending == .none && onBattlefield undone "Grizzly Bears"
+
+/- Bullseye, Death Dealer: discard a nonland card instead of sacrificing an
+artifact. A land card can't be discarded for it. -/
+#guard
+  let g := addPermanent (addPermanent afterDraw bullseyeDeathDealer me me) murmuringVolume me me
+  let g := addToHand (addToHand g shock me) forest me
+  let g := activateNamed g "Bullseye, Death Dealer" "2 damage" [.target (.player opp)]
+  let forestId := (handObj g me "Forest").id
+  let g' := resolved (pick g #[(handObj g me "Shock").id])
+  pickRejected g #[forestId] && life g' opp == 18 && inGraveyard g' me "Shock" &&
+    onBattlefield g' "Murmuring Volume"
+
+/- The Astonishing Ant-Man removes the chosen number of +1/+1 counters and
+creates that many Insects. -/
+#guard
+  let g := plusOnes (addPermanent afterDraw theAstonishingAntMan me me) "The Astonishing Ant-Man" 3
+  let g := resolved (activateNamed g "The Astonishing Ant-Man" "Insect" [.chooseX 2])
+  creatureTokens g me == 2 && counters g "The Astonishing Ant-Man" == 1
+#guard
+  let g := plusOnes (addPermanent afterDraw theAstonishingAntMan me me) "The Astonishing Ant-Man" 3
+  activationRejected g (namedPermanent g "The Astonishing Ant-Man") "Insect" [.chooseX 4]
+
+/- Jessica Jones, Private Eye gets a stun counter as the cost is paid. -/
+#guard
+  let g := addPermanent afterDraw jessicaJonesPrivateEye me me
+  let g := activateNamed g "Jessica Jones, Private Eye" "Exile the top"
+  (namedPermanent g "Jessica Jones, Private Eye").status.stun == 1 && g.stack.size == 1
+
+/- Ronin, Shadow Stalker sacrifices an Equipment attached to it, not another
+Equipment. -/
+def roninBoard : Game :=
+  let g := addPermanent (addPermanent afterDraw roninShadowStalker me me) dunedainBlade me me
+  let g := equip g "Dúnedain Blade" "Ronin, Shadow Stalker"
+  addPermanent (addPermanent g huntersAxe me me) grizzlyBears opp opp
+#guard
+  let g := activateNamed roninBoard "Ronin, Shadow Stalker" "Target creature gets" [tgt roninBoard "Grizzly Bears"]
+  let g' := resolved (pick g #[idOf g "Dúnedain Blade"])
+  pickRejected g #[idOf g "Hunter's Axe"] && !onBattlefield g' "Grizzly Bears" &&
+    !onBattlefield g' "Dúnedain Blade" && onBattlefield g' "Hunter's Axe"
+#guard
+  let g := addPermanent (addPermanent afterDraw roninShadowStalker me me) huntersAxe me me
+  let g := addPermanent g grizzlyBears opp opp
+  activationRejected g (namedPermanent g "Ronin, Shadow Stalker") "Target creature gets"
+
+/- The Shire taps the chosen untapped creature. -/
+#guard
+  let g := addPermanent (addPermanent (addPermanent afterDraw theShire me me) grizzlyBears me me) hillGiant me me
+  let g := activateNamed g "The Shire" "Food"
+  let g := resolved (pick g #[idOf g "Hill Giant"])
+  (namedPermanent g "Hill Giant").status.tapped && !(namedPermanent g "Grizzly Bears").status.tapped &&
+    (g.permanentsOf me).any (fun o => g.hasSubtype o .food)
+
+/- Tom, Bert, and William sacrifice another creature (not themselves) and draw
+cards equal to its power, then discard a card. -/
+#guard
+  let g := addPermanent (addPermanent afterDraw tomBertAndWilliam me me) hillGiant me me
+  let g := addPermanent g grizzlyBears me me
+  let g := activateNamed g "Tom, Bert, and William" "Draw cards"
+  let before := handSize g me
+  let g' := resolved (pick g #[idOf g "Hill Giant"])
+  pickRejected g #[idOf g "Tom, Bert, and William"] && !onBattlefield g' "Hill Giant" &&
+    onBattlefield g' "Grizzly Bears" && handSize g' me == before + 3 - 1
+
+/- Misty Knight, Hero for Hire discards the chosen card. -/
+#guard
+  let g := addPermanent afterDraw mistyKnightHeroForHire me me
+  let g := addToHand (addToHand g shock me) giantGrowth me
+  let g := activateNamed g "Misty Knight, Hero for Hire" "Draw a card"
+  let g := resolved (pick g #[(handObj g me "Giant Growth").id])
+  inGraveyard g me "Giant Growth" && inHand g me "Shock"
+
+/- Key to the Side-Door discards a legendary card with the same name as a
+legendary permanent you control. -/
+#guard
+  let g := addPermanent (addPermanent afterDraw keyToTheSideDoor me me) mistyKnightHeroForHire me me
+  let g := addToHand (addToHand g mistyKnightHeroForHire me) roninShadowStalker me
+  let g := activateNamed g "Key to the Side-Door" "Draw 2"
+  let before := handSize g me
+  let g' := resolved (pick g #[(handObj g me "Misty Knight, Hero for Hire").id])
+  pickRejected g #[(handObj g me "Ronin, Shadow Stalker").id] &&
+    inGraveyard g' me "Misty Knight, Hero for Hire" && handSize g' me == before + 1
+
+/-- Mana `p` spends activating ability `idx` of `id` with `steps`. -/
+def manaSpent (g : Game) (id : ObjectId) (idx : Nat) (steps : List Action) : Nat :=
+  let g := everyColor g me 6
+  let before := (g.player me).manaPool.total
+  let g := mustApply g me (.activate id idx)
+  let g := steps.foldl (fun g a => mustApply g me a) g
+  let g := match g.pending with
+    | .activateManaAbilities _ => mustApply g me .pay
+    | _ => g
+  before - (g.player me).manaPool.total
+
+/- Raft Security Officer costs {1} less if it targets a creature with power 3
+or less. -/
+#guard
+  let g := addPermanent (addPermanent afterDraw raftSecurityOfficer me me) grizzlyBears opp opp
+  let g := addPermanent g crawWurm opp opp
+  let o := namedPermanent g "Raft Security Officer"
+  manaSpent g o.id 0 [tgt g "Grizzly Bears"] == 1 && manaSpent g o.id 0 [tgt g "Craw Wurm"] == 2
+
+/- Minas Tirith: two creatures attacked this turn, even after combat ends. -/
+#guard
+  let g := addPermanent (addPermanent afterDraw minasTirith me me) grizzlyBears me me
+  let g := addPermanent g hillGiant me me
+  let g := attackThen g #["Grizzly Bears", "Hill Giant"]
+  let before := handSize g me
+  handSize (resolved (activateNamed g "Minas Tirith" "Draw a card")) me == before + 1
+#guard
+  let g := addPermanent (addPermanent afterDraw minasTirith me me) grizzlyBears me me
+  let g := addPermanent g hillGiant me me
+  let g := attackThen g #["Grizzly Bears"]
+  activationRejected g (namedPermanent g "Minas Tirith") "Draw a card"
+
+/- Dwarven Mauler: equip abilities targeting it cost {2} less. -/
+#guard
+  let g := addPermanent (addPermanent afterDraw dwarvenMauler me me) grizzlyBears me me
+  let g := addPermanent g huntersAxe me me
+  let axe := namedPermanent g "Hunter's Axe"
+  manaSpent g axe.id (abIdx g axe "Attach") [tgt g "Dwarven Mauler"] == 0 &&
+    manaSpent g axe.id (abIdx g axe "Attach") [tgt g "Grizzly Bears"] == 2
+
+/- Kíli the Resourceful: with an enduring story, the first equip ability each
+turn costs {0}; the next one costs its equip cost. -/
+#guard
+  let g := addPermanent (addPermanent afterDraw kiliTheResourceful me me) grizzlyBears me me
+  let g := addPermanent (addPermanent g huntersAxe me me) huntersAxe me me
+  let g := g.record (GameEvent.gainedDesignation g.turnNumber me .enduringStory
+    (cause := some (.gameRule .staticAbility)))
+  let axes := ((g.permanentsOf me).filter (·.name == "Hunter's Axe")).map (·.id)
+  let idx := abIdx g (g.object! axes[0]!) "Attach"
+  let first := manaSpent g axes[0]! idx [tgt g "Grizzly Bears"]
+  let g := resolved (activateId g axes[0]! idx [tgt g "Grizzly Bears"])
+  let second := manaSpent g axes[1]! idx [tgt g "Grizzly Bears"]
+  first == 0 && second == 2
+#guard
+  let g := addPermanent (addPermanent afterDraw kiliTheResourceful me me) grizzlyBears me me
+  let g := addPermanent g huntersAxe me me
+  let axe := namedPermanent g "Hunter's Axe"
+  manaSpent g axe.id (abIdx g axe "Attach") [tgt g "Grizzly Bears"] == 2
+
+/- Allure of Power (My Precious's Adventure) sacrifices a creature as an
+additional cost; an artifact can't pay it. -/
+#guard
+  let g := addPermanent (addPermanent afterDraw grizzlyBears me me) murmuringVolume me me
+  let g := everyColor (addToHand g myPrecious me) me
+  let before := handSize g me
+  let g := mustApply g me (.castAdventure (handObj g me "My Precious").id)
+  let g := mustApply g me .pay
+  let rejected :=
+    match g.apply me (.sacrifice (idOf g "Murmuring Volume")) with
+    | .error _ => true
+    | .ok _ => false
+  let g := resolved (mustApply g me (.sacrifice (idOf g "Grizzly Bears")))
+  rejected && !onBattlefield g "Grizzly Bears" && onBattlefield g "Murmuring Volume" &&
+    handSize g me == before - 1 + 2
+#guard
+  let g := addPermanent afterDraw murmuringVolume me me
+  let g := everyColor (addToHand g myPrecious me) me
+  match g.apply me (.castAdventure (handObj g me "My Precious").id) with
+  | .error _ => true
+  | .ok _ => false
+
+/- Bullseye, Death Dealer: when it enters, you may discard a nonland card;
+when you do, it deals 2 damage to any target. Declining deals no damage. -/
+#guard
+  let g := addToHand (addToHand afterDraw shock me) forest me
+  let g := stackTriggers (enterPermanent g bullseyeDeathDealer me)
+  let g := resolveTop g
+  let offered := choosingPick g
+  let g := mustApply g me (.choosePermanents #[(handObj g me "Shock").id])
+  let g := mustApply (stackTriggers g) me (.target (.player opp))
+  let g := settle g
+  offered && life g opp == 18 && inGraveyard g me "Shock" && inHand g me "Forest"
+#guard
+  let g := addToHand afterDraw shock me
+  let g := resolveTop (stackTriggers (enterPermanent g bullseyeDeathDealer me))
+  let g := settle (mustApply g me .decline)
+  life g opp == 20 && inHand g me "Shock"
+
+/-! ## Mana abilities (CR 605) -/
+
+def pool (g : Game) : ManaPool := (g.player me).manaPool
+
+def manaIdx (g : Game) (name : String) (pred : Game.ManaAbilityDef → Bool) : Nat :=
+  let defs := g.manaAbilityDefs (namedPermanent g name)
+  ((List.range defs.size).find? (fun i => pred defs[i]!)).getD 0
+
+def tapFor (g : Game) (name : String) (m : ManaType) : Game :=
+  mustApply g me (.tapForMana (idOf g name) m)
+
+def manaRejected (g : Game) (a : Action) : Bool :=
+  match g.apply me a with
+  | .error _ => true
+  | .ok _ => false
+
+/- Arc Reactor adds {C}{C}{C} immediately, without using the stack. -/
+#guard
+  let g := tapFor (addPermanent afterDraw arcReactor me me) "Arc Reactor" .colorless
+  (pool g).colorless == 3 && g.stack.isEmpty
+
+/- Bolg's Company sacrifices the chosen other Goblin and adds {B}{R}. -/
+#guard
+  let g := addPermanent (addPermanent afterDraw bolgsCompany me me) bolgsCompany me me
+  let ids := ((g.permanentsOf me).filter (·.name == "Bolg's Company")).map (·.id)
+  let o := g.object! ids[0]!
+  let i := manaIdx g "Bolg's Company" (!·.picks.isEmpty)
+  let g' := mustApply g me (.activateManaAbility o.id i #[.colored .black, .colored .red] #[ids[1]!])
+  (pool g').black == 1 && (pool g').red == 1 && g'.stack.isEmpty &&
+    (g'.object! o.id).status.tapped && !(g'.findObject? ids[1]!).any (·.isOnBattlefield) &&
+    manaRejected g (.tapForMana o.id (.colored .black)) &&
+    manaRejected g (.activateManaAbility o.id i #[.colored .black, .colored .red] #[o.id])
+
+/- Mount Doom: {T}, Pay 1 life: Add {B} or {R}. -/
+#guard
+  let g := tapFor (addPermanent afterDraw mountDoom me me) "Mount Doom" (.colored .red)
+  (pool g).red == 1 && life g me == 19
+
+/- Fíli and Kíli, Joyous add {R}{R} spendable only on Dwarf, Equipment, and
+Saga spells. -/
+#guard
+  let g := tapFor (addPermanent afterDraw filiAndKiliJoyous me me) "Fíli and Kíli, Joyous" (.colored .red)
+  (pool g).red == 2 &&
+    (pool g).restrictedEntries == #[(.colored .red, .dwarfEquipmentSagaSpell), (.colored .red, .dwarfEquipmentSagaSpell)]
+
+/- Relic of Sauron adds two mana in any combination of {U}, {B}, and {R}. -/
+#guard
+  let g := addPermanent afterDraw relicOfSauron me me
+  let o := namedPermanent g "Relic of Sauron"
+  let g' := mustApply g me (.activateManaAbility o.id 0 #[.colored .blue, .colored .black])
+  (pool g').blue == 1 && (pool g').black == 1 &&
+    manaRejected g (.activateManaAbility o.id 0 #[.colored .green, .colored .blue])
+
+/- Giant's Boulder spends {1} from the pool to add one mana of any color. -/
+#guard
+  let g := withMana (addPermanent afterDraw giantsBoulder me me) me .white 1
+  let g := tapFor g "Giant's Boulder" (.colored .green)
+  (pool g).green == 1 && (pool g).white == 0 && g.stack.isEmpty
+
+/- Baxter Building: {4}, {T}: four mana in any combination of colors. -/
+#guard
+  let g := withMana (addPermanent afterDraw baxterBuilding me me) me .green 4
+  let o := namedPermanent g "Baxter Building"
+  let i := manaIdx g "Baxter Building" (·.cost.includesManaPayment)
+  let g := mustApply g me (.activateManaAbility o.id i
+    #[.colored .white, .colored .blue, .colored .black, .colored .red])
+  (pool g).white == 1 && (pool g).blue == 1 && (pool g).black == 1 && (pool g).red == 1 &&
+    (pool g).green == 0
+
+/- Ronin, Shadow Stalker: Pay 2 life for two mana of one color spendable on
+Equipment; only once each turn. -/
+#guard
+  let g := addPermanent afterDraw roninShadowStalker me me
+  let o := namedPermanent g "Ronin, Shadow Stalker"
+  let i := manaIdx g "Ronin, Shadow Stalker" (·.payLife == 2)
+  let g := mustApply g me (.activateManaAbility o.id i #[.colored .black, .colored .black])
+  (pool g).black == 2 && life g me == 18 && !(namedPermanent g "Ronin, Shadow Stalker").status.tapped &&
+    (pool g).restrictedEntries.all (·.2 == .equipmentOrEquip) &&
+    manaRejected g (.activateManaAbility o.id i #[.colored .black, .colored .black])
+
+/- Doc Samson adds X mana of one color, X = its power. -/
+#guard
+  let g := addPermanent afterDraw docSamsonSuperPsychiatrist me me
+  let pw := power g "Doc Samson, Super Psychiatrist"
+  let g := tapFor g "Doc Samson, Super Psychiatrist" (.colored .blue)
+  ((pool g).blue : Int) == pw && pw > 0
+
+/- Hydraulic Helper's {U} can't be spent on a nonartifact spell. -/
+#guard
+  let g := tapFor (addPermanent afterDraw hydraulicHelper me me) "Hydraulic Helper" (.colored .blue)
+  (pool g).cantNonartifactBlue == 1
+
+/- Castle Doom's colored mana may be spent only to cast an artifact spell. -/
+#guard
+  let g := addPermanent afterDraw castleDoom me me
+  let o := namedPermanent g "Castle Doom"
+  let i := manaIdx g "Castle Doom" (·.restriction == some .artifactSpell)
+  let g := mustApply g me (.activateManaAbility o.id i #[.colored .red])
+  (pool g).restrictedEntries == #[(.colored .red, .artifactSpell)]
+
+/- Chandra, Torch of Defiance's +1 that adds {R}{R} is a loyalty ability, so it
+uses the stack (CR 605.1a). -/
+#guard
+  let g := pw chandraTorchOfDefiance 4
+  let o := namedPermanent g "Chandra, Torch of Defiance"
+  let g := mustApply g me (.activate o.id (abIdx g o "Add"))
+  g.stack.size == 1 && (pool g).red == 0 && (pool (passBoth g)).red == 2
+
+/- The Black Gate: pay 3 life as it enters, or it enters tapped. -/
+#guard
+  let g := addToHand afterDraw theBlackGate me
+  let g := mustApply g me (.playLand (handObj g me "The Black Gate").id)
+  let paid := mustApply g me .accept
+  let tapped := mustApply g me .decline
+  life paid me == 17 && !(namedPermanent paid "The Black Gate").status.tapped &&
+    life tapped me == 20 && (namedPermanent tapped "The Black Gate").status.tapped
+
+/- Delighted Halfling's legendary-only mana makes the spell uncounterable. -/
+#guard
+  let g := withMana (addPermanent afterDraw delightedHalfling me me) me .white 3
+  let g := tapFor g "Delighted Halfling" (.colored .green)
+  let g := addToHand g celebornTheWise me
+  let g := mustApply g me (.cast (handObj g me "Celeborn the Wise").id)
+  let g := mustApply g me .pay
+  let spell := (g.stack.back?.map (·.objectId)).getD ⟨0⟩
+  let g := g.counterStackSpell spell
+  (g.findObject? spell).any (·.zone == .stack)
+/- Its colored mana can't pay for a nonlegendary spell. -/
+#guard
+  let g := tapFor (addPermanent afterDraw delightedHalfling me me) "Delighted Halfling" (.colored .red)
+  (pool g).restrictedEntries == #[(.colored .red, .legendarySpell)]
+
+/- Desolation of Smaug: the player chooses the colors of four mana that can be
+spent only on Dragon spells. -/
+#guard
+  let g := castFra afterDraw desolationOfSmaug
+  let g := passBoth g
+  let g := [3, 3, 0, 4].foldl (fun g i => mustApply g me (.chooseMode i)) g
+  let restricted := (pool g).restrictedEntries.filter (·.2 == .dragonSpell)
+  restricted.size == 4 && (restricted.filter (·.1 == .colored .red)).size == 2
+
+
+end Mtg.Engine.CatalogModelTestsA

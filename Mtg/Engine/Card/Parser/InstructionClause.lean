@@ -18,7 +18,8 @@ import Mtg.Engine.Card.Parser.ContinuousModGrammar
 import Mtg.Engine.Card.Parser.InstructionSpecialClauses
 import Mtg.Engine.Card.Parser.AtomicInstr.ZoneMove
 import Mtg.Engine.Card.Parser.AtomicInstr.PermanentCounter
-import Mtg.Engine.Card.Parser.AtomicInstr.DamageLifePlayer
+import Mtg.Engine.Card.Parser.AtomicInstr.DamageLife
+import Mtg.Engine.Card.Parser.AtomicInstr.PlayerAction
 import Mtg.Engine.Card.Parser.AtomicInstr.ContinuousRule
 
 
@@ -81,10 +82,11 @@ partial def parseAtomicInstr (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (r
       parsePermCounterLead? qp hooks ctx norm sl lead
     | "reselect" | "add" | "draw" | "scry" | "surveil"
     | "discover" | "proliferate" | "amass" | "empower"
-    | "look" | "counter" | "copy" | "choose"
-    | "gain" | "exchange" | "lose" | "take"
+    | "look" | "counter" | "copy" | "choose" | "take" =>
+      parsePlayerStackTurnLead? ctx norm sl lead
+    | "gain" | "exchange" | "lose"
     | "prevent" | "deals" | "you" =>
-      parseDamageLifePlayerLead? qp hooks ctx norm sl lead
+      parseDamageLifeLead? qp hooks ctx norm sl lead
     | "for" | "until" | "this" =>
       parseLeadingDurationRule? qp hooks ctx norm sl lead
     | _ => none

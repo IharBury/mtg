@@ -226,28 +226,13 @@ private def remapObjPredTarget0 (idx : Nat) (p : ObjectPred) : ObjectPred :=
 private def remapZoneSetTarget0 (idx : Nat) (zs : ZoneSetSpec) : ZoneSetSpec :=
   (remapTarget0Transform idx).mapZoneSetSpec zs
 
-/-- Parse an `ObjectExpr` with `DiscourseCtx`:
-- Self-references (`"this permanent"`, `"this creature"`, ...) -> `.this`
-- Discourse anaphora (`"it"`, `"them"`, `"that creature"`, `"those cards"`, `"the cards exiled this way"`, `"equipped creature"`, `"enchanted creature"`)
-- Target phrases (`"target ..."`, `"up to N target ..."`, `"another target ..."`, `"a second target ..."`, `"target <N>"`)
-- Quantified / filtered sets (`"all creatures"`, `"each creature you control"`, `"creatures you control"`, `"creature you control"`, `"each opponent's creatures"`, `"cards in your graveyard"`, `"the exiled card(s)"`, `"cards exiled with this permanent"`, `"those cards matching <pred>"`). -/
-partial def parseObjWithCtx (ctx : DiscourseCtx) (raw : String) :
-    Option (ObjectExpr × DiscourseCtx) := Id.run do
-  let sl := LowerSlice.ofClean raw
-  let s := sl.orig
+@[noinline] private def parseObjLinkedAndSpecial? (ctx : DiscourseCtx)
+    (sl : LowerSlice) : Option (ObjectExpr × DiscourseCtx) := Id.run do
   let l := sl.low
-  if l.isEmpty then return none
   -- Explicit self-from-zone (`"this card from your graveyard"`, `"this card from your hand"`)
   if l == "this card from your graveyard" || l == "this card from your hand" ||
       l == "this card in your graveyard" || l == "this permanent from your graveyard" then
     return some (.this, ctx)
-  -- Set difference (`"<A> other than <B>"`, e.g. `"Wizard token you control other than those cards"`)
-  if let some (aStr, bStr) := sl.splitFirstLow? " other than " then
-    let bLow := lower bStr
-    if bLow == "those cards" || bLow == "it" || bLow == "them" || bLow == "that token" || bLow == "that creature" then
-      if let some (aObj, ctx1) := parseObjWithCtx ctx aStr then
-        if let some (bObj, ctx2) := parseObjWithCtx ctx1 bStr then
-          return some (.diff aObj bObj, ctx2)
   -- Explicit linked objects (`"the Borg assimilated with this Saga"`, `"objects linked with this permanent"`)
   if !l.contains " matching " &&
       (l.contains "assimilated with this" || sl.endsWithLow "assimilated with it" ||
@@ -339,75 +324,12 @@ partial def parseObjWithCtx (ctx : DiscourseCtx) (raw : String) :
     | some np, some excNp =>
       return some (.inZones np.filter.zones (.all #[np.filter.pred, .not excNp.filter.pred]), ctx)
     | _, _ => pure ()
-  -- `"<base> matching <pred>"` (`"those cards matching ..."`, `"this permanent matching ..."`, `"a card exiled with this permanent matching ..."`, `"the top card of your library matching ..."`, etc.)
-  if let some (baseStr, predStr) := sl.splitFirstLow? " matching " then
-    let bLow := lower baseStr
-    let baseObj? : Option ObjectExpr :=
-      if bLow == "those cards" || bLow == "those objects" then
-        some (match ctx.lastActionVar? with | some v => .stepObjects v | none => ctx.lastSubject?.getD .triggerSubject)
-      else if bLow == "a card exiled with this permanent" || bLow == "cards exiled with this permanent" then
-        some (.linkedExile .this)
-      else if DiscourseCtx.isSelfPhrase bLow then some .this
-      else if bLow == "target" then some (.target (ctx.lastTargetSlot?.getD 0))
-      else if bLow.startsWith "the top " then (parseObjWithCtx ctx baseStr).map Prod.fst
-      else ctx.resolveObjectAnaphor? baseStr
-    if let some baseObj := baseObj? then
-      if let some np := parseNounPhrase predStr then
-        let pred' :=
-          if ctx.lastActionVar?.isNone && ctx.lastPlayer?.isNone then np.filter.pred
-          else
-            let tr : ExprTransform := {
-              onObjectPred := fun (p : ObjectPred) =>
-                let p : ObjectPred :=
-                  match p, ctx.lastActionVar? with
-                  | .sameAs (.stepVar _), some v => .sameAs (.stepVar v)
-                  | _, _ => p
-                match p, ctx.lastPlayer? with
-                | .ownedBy { relation := .anyPlayer, pred := .thatPlayer }, some lp => .ownedBy (.ofExpr lp)
-                | _, _ => p
-            }
-            tr.mapObjectPred np.filter.pred
-        return some (.filter baseObj pred', ctx)
-  -- `"<np> other than those cards/objects"` (`Command the Stage`) — skip target phrases (`Secret Invasion`)
-  if !l.contains "target " then
-    if let some (npStr, exclStr) := sl.splitLastLow? " other than " then
-      if let some exclObj := ctx.resolveObjectAnaphor? exclStr then
-        let exclRef : ObjectRef :=
-          match exclObj with
-          | .this => .this
-          | .stepObjects v => .stepVar v
-          | .triggerSubject => .triggerSubject
-          | .attachedHost => .attachedHost
-          | .target i => .target i
-          | _ => .this
-        if let some np := parseNounPhrase npStr then
-          return some (.inZones np.filter.zones (.all #[np.filter.pred, .otherThan exclRef]), ctx)
-  -- `"for each opponent, up to one target creature that player controls"` (`Hapatra`, `Celebrate the Mountain-king`)
-  if sl.startsWithLow "for each opponent, " || sl.startsWithLow "for each player, " then
-    if let some slot := parseTargetSlot s then
-      let (_, ctx1) := ctx.pushTargetSlot slot
-      return some (.allTargets, ctx1)
-  -- Union `"<self/anaph/in-zone> and <target/anaph>"` (`U.S.S. Defiant`: `"it and up to one target creature you control"`, `Kang`: `"this permanent and that creature"`, `Cloak and Dagger`: `"nonland card in that player's hand and up to one target creature target opponent controls"`)
-  if let some (lhsU, rhsU) := sl.splitFirstLow? " and " then
-    let lhsLow := lower lhsU
-    let rhsLow := lower rhsU
-    let lhsIsSelfOrAnaph :=
-      DiscourseCtx.isSelfPhrase lhsLow || lhsLow == "it" || lhsLow == "that creature" ||
-      lhsLow == "that permanent" || lhsLow == "target"
-    let lhsIsInZone := lhsLow.contains " in " && !lhsLow.contains "target "
-    let lhsIsTarget := lhsLow.contains "target " && rhsLow.contains "target "
-    let rhsIsObjUnion :=
-      rhsLow.contains "target " || rhsLow == "that creature" || rhsLow == "that permanent" ||
-      rhsLow == "it" || DiscourseCtx.isSelfPhrase rhsLow
-    if (lhsIsSelfOrAnaph || lhsIsInZone || lhsIsTarget) && rhsIsObjUnion then
-      let lhsRes? : Option (ObjectExpr × DiscourseCtx) :=
-        if DiscourseCtx.isSelfPhrase lhsLow then some (.this, ctx)
-        else if lhsLow == "it" && ctx.lastSubject?.isNone then some (.this, ctx)
-        else if lhsIsSelfOrAnaph then (ctx.resolveObjectAnaphor? lhsU).map (·, ctx)
-        else parseObjWithCtx ctx lhsU
-      if let some (aObj, ctx0) := lhsRes? then
-        if let some (bObj, ctx1) := parseObjWithCtx ctx0 rhsU then
-          return some (.union #[aObj, bObj], ctx1)
+  return none
+
+@[noinline] private def parseObjTargetAndNounPhrase? (ctx : DiscourseCtx)
+    (sl : LowerSlice) : Option (ObjectExpr × DiscourseCtx) := Id.run do
+  let s := sl.orig
+  let l := sl.low
   -- Check `"all <X>"` / `"each <X>"` / `"other <X>"` vs anaphora vs targets
   if let some anaph := ctx.resolveObjectAnaphor? s then
     return some (anaph, ctx)
@@ -490,6 +412,101 @@ partial def parseObjWithCtx (ctx : DiscourseCtx) (raw : String) :
         else np.filter.pred
       return some (.inZones zs0 pred0, ctx)
   return none
+
+/-- Parse an `ObjectExpr` with `DiscourseCtx`:
+- Self-references (`"this permanent"`, `"this creature"`, ...) -> `.this`
+- Discourse anaphora (`"it"`, `"them"`, `"that creature"`, `"those cards"`, `"the cards exiled this way"`, `"equipped creature"`, `"enchanted creature"`)
+- Target phrases (`"target ..."`, `"up to N target ..."`, `"another target ..."`, `"a second target ..."`, `"target <N>"`)
+- Quantified / filtered sets (`"all creatures"`, `"each creature you control"`, `"creatures you control"`, `"creature you control"`, `"each opponent's creatures"`, `"cards in your graveyard"`, `"the exiled card(s)"`, `"cards exiled with this permanent"`, `"those cards matching <pred>"`). -/
+partial def parseObjWithCtx (ctx : DiscourseCtx) (raw : String) :
+    Option (ObjectExpr × DiscourseCtx) := Id.run do
+  let sl := LowerSlice.ofClean raw
+  let s := sl.orig
+  let l := sl.low
+  if l.isEmpty then return none
+  -- Explicit self-from-zone (checked before `"other than"` so nothing interferes)
+  if l == "this card from your graveyard" || l == "this card from your hand" ||
+      l == "this card in your graveyard" || l == "this permanent from your graveyard" then
+    return some (.this, ctx)
+  -- Set difference (`"<A> other than <B>"`, e.g. `"Wizard token you control other than those cards"`)
+  if let some (aStr, bStr) := sl.splitFirstLow? " other than " then
+    let bLow := lower bStr
+    if bLow == "those cards" || bLow == "it" || bLow == "them" || bLow == "that token" || bLow == "that creature" then
+      if let some (aObj, ctx1) := parseObjWithCtx ctx aStr then
+        if let some (bObj, ctx2) := parseObjWithCtx ctx1 bStr then
+          return some (.diff aObj bObj, ctx2)
+  if let some res := parseObjLinkedAndSpecial? ctx sl then
+    return some res
+  -- `"<base> matching <pred>"` (`"those cards matching ..."`, `"this permanent matching ..."`, `"a card exiled with this permanent matching ..."`, `"the top card of your library matching ..."`, etc.)
+  if let some (baseStr, predStr) := sl.splitFirstLow? " matching " then
+    let bLow := lower baseStr
+    let baseObj? : Option ObjectExpr :=
+      if bLow == "those cards" || bLow == "those objects" then
+        some (match ctx.lastActionVar? with | some v => .stepObjects v | none => ctx.lastSubject?.getD .triggerSubject)
+      else if bLow == "a card exiled with this permanent" || bLow == "cards exiled with this permanent" then
+        some (.linkedExile .this)
+      else if DiscourseCtx.isSelfPhrase bLow then some .this
+      else if bLow == "target" then some (.target (ctx.lastTargetSlot?.getD 0))
+      else if bLow.startsWith "the top " then (parseObjWithCtx ctx baseStr).map Prod.fst
+      else ctx.resolveObjectAnaphor? baseStr
+    if let some baseObj := baseObj? then
+      if let some np := parseNounPhrase predStr then
+        let pred' :=
+          if ctx.lastActionVar?.isNone && ctx.lastPlayer?.isNone then np.filter.pred
+          else
+            let tr : ExprTransform := {
+              onObjectPred := fun (p : ObjectPred) =>
+                let p : ObjectPred :=
+                  match p, ctx.lastActionVar? with
+                  | .sameAs (.stepVar _), some v => .sameAs (.stepVar v)
+                  | _, _ => p
+                match p, ctx.lastPlayer? with
+                | .ownedBy { relation := .anyPlayer, pred := .thatPlayer }, some lp => .ownedBy (.ofExpr lp)
+                | _, _ => p
+            }
+            tr.mapObjectPred np.filter.pred
+        return some (.filter baseObj pred', ctx)
+  -- `"<np> other than those cards/objects"` (`Command the Stage`) — skip target phrases (`Secret Invasion`)
+  if !l.contains "target " then
+    if let some (npStr, exclStr) := sl.splitLastLow? " other than " then
+      if let some exclObj := ctx.resolveObjectAnaphor? exclStr then
+        let exclRef : ObjectRef :=
+          match exclObj with
+          | .this => .this
+          | .stepObjects v => .stepVar v
+          | .triggerSubject => .triggerSubject
+          | .attachedHost => .attachedHost
+          | .target i => .target i
+          | _ => .this
+        if let some np := parseNounPhrase npStr then
+          return some (.inZones np.filter.zones (.all #[np.filter.pred, .otherThan exclRef]), ctx)
+  -- `"for each opponent, up to one target creature that player controls"` (`Hapatra`, `Celebrate the Mountain-king`)
+  if sl.startsWithLow "for each opponent, " || sl.startsWithLow "for each player, " then
+    if let some slot := parseTargetSlot s then
+      let (_, ctx1) := ctx.pushTargetSlot slot
+      return some (.allTargets, ctx1)
+  -- Union `"<self/anaph/in-zone> and <target/anaph>"` (`U.S.S. Defiant`: `"it and up to one target creature you control"`, `Kang`: `"this permanent and that creature"`, `Cloak and Dagger`: `"nonland card in that player's hand and up to one target creature target opponent controls"`)
+  if let some (lhsU, rhsU) := sl.splitFirstLow? " and " then
+    let lhsLow := lower lhsU
+    let rhsLow := lower rhsU
+    let lhsIsSelfOrAnaph :=
+      DiscourseCtx.isSelfPhrase lhsLow || lhsLow == "it" || lhsLow == "that creature" ||
+      lhsLow == "that permanent" || lhsLow == "target"
+    let lhsIsInZone := lhsLow.contains " in " && !lhsLow.contains "target "
+    let lhsIsTarget := lhsLow.contains "target " && rhsLow.contains "target "
+    let rhsIsObjUnion :=
+      rhsLow.contains "target " || rhsLow == "that creature" || rhsLow == "that permanent" ||
+      rhsLow == "it" || DiscourseCtx.isSelfPhrase rhsLow
+    if (lhsIsSelfOrAnaph || lhsIsInZone || lhsIsTarget) && rhsIsObjUnion then
+      let lhsRes? : Option (ObjectExpr × DiscourseCtx) :=
+        if DiscourseCtx.isSelfPhrase lhsLow then some (.this, ctx)
+        else if lhsLow == "it" && ctx.lastSubject?.isNone then some (.this, ctx)
+        else if lhsIsSelfOrAnaph then (ctx.resolveObjectAnaphor? lhsU).map (·, ctx)
+        else parseObjWithCtx ctx lhsU
+      if let some (aObj, ctx0) := lhsRes? then
+        if let some (bObj, ctx1) := parseObjWithCtx ctx0 rhsU then
+          return some (.union #[aObj, bObj], ctx1)
+  return parseObjTargetAndNounPhrase? ctx sl
 
 /-- Parse a damage recipient (`"any target"`, `"any other target"`, `"each opponent"`,
 `"each creature"`, `"each creature and each player"`, `"target ..."`, `"it"`, etc.). -/
