@@ -223,33 +223,23 @@ def reduceGeneric (cost : ManaCost) (n : Nat) : ManaCost :=
 
 /-- Remove up to `n` symbols of color `c`. Returns the leftover count. -/
 def stripColored (cost : ManaCost) (c : Color) (n : Nat) : ManaCost × Nat :=
-  Id.run do
-    let mut left := n
-    let mut out : Array ManaSymbol := #[]
-    for s in cost.symbols do
-      match s with
-      | .colored d =>
-        if d == c && left > 0 then
-          left := left - 1
-        else
-          out := out.push s
-      | _ => out := out.push s
-    return ({ symbols := out }, left)
+  let (out, left) := cost.symbols.foldl (fun (acc : Array ManaSymbol × Nat) s =>
+    match s with
+    | .colored d =>
+      if d == c && acc.2 > 0 then (acc.1, acc.2 - 1)
+      else (acc.1.push s, acc.2)
+    | _ => (acc.1.push s, acc.2)) (#[], n)
+  ({ symbols := out }, left)
 
 /-- Remove up to `n` `{C}` symbols. Returns the leftover count. -/
 def stripColorless (cost : ManaCost) (n : Nat) : ManaCost × Nat :=
-  Id.run do
-    let mut left := n
-    let mut out : Array ManaSymbol := #[]
-    for s in cost.symbols do
-      match s with
-      | .colorless =>
-        if left > 0 then
-          left := left - 1
-        else
-          out := out.push s
-      | _ => out := out.push s
-    return ({ symbols := out }, left)
+  let (out, left) := cost.symbols.foldl (fun (acc : Array ManaSymbol × Nat) s =>
+    match s with
+    | .colorless =>
+      if acc.2 > 0 then (acc.1, acc.2 - 1)
+      else (acc.1.push s, acc.2)
+    | _ => (acc.1.push s, acc.2)) (#[], n)
+  ({ symbols := out }, left)
 
 /-- Reduce `cost` by `byCost` as a power-up discount (CR 702.193b). Generic
 mana in `byCost` reduces generic mana. Colored and colorless mana reduce the
@@ -288,10 +278,11 @@ def addCost (a b : ManaCost) : ManaCost :=
 def addGeneric (cost : ManaCost) (n : Nat) : ManaCost :=
   if n == 0 then cost
   else
-    match cost.symbols.findIdx? (fun s => match s with | .generic _ => true | _ => false) with
+    match h : cost.symbols.findIdx? (fun s => match s with | .generic _ => true | _ => false) with
     | some i =>
-      match cost.symbols[i]! with
-      | .generic g => { symbols := cost.symbols.set! i (.generic (g + n)) }
+      have hi : i < cost.symbols.size := (Array.findIdx?_eq_some_iff_getElem.mp h).1
+      match cost.symbols[i]'hi with
+      | .generic g => { symbols := cost.symbols.set i (.generic (g + n)) hi }
       | _ => cost
     | none => { symbols := #[.generic n] ++ cost.symbols }
 
@@ -311,20 +302,15 @@ def phyrexianCount (cost : ManaCost) : Nat :=
 if `payLife` is true, drop that symbol (paid with 2 life, preserving `{0}` if
 all symbols are dropped); otherwise convert it to `.colored c`. -/
 def resolveFirstPhyrexian (cost : ManaCost) (payLife : Bool) : ManaCost :=
-  Id.run do
-    let mut out : Array ManaSymbol := #[]
-    let mut resolved := false
-    for s in cost.symbols do
-      if !resolved then
-        match s with
-        | .phyrexian c =>
-          resolved := true
-          if !payLife then
-            out := out.push (.colored c)
-        | _ => out := out.push s
-      else
-        out := out.push s
-    return afterReduction cost { symbols := out }
+  let (out, _) := cost.symbols.foldl (fun (acc : Array ManaSymbol × Bool) s =>
+    if !acc.2 then
+      match s with
+      | .phyrexian c =>
+        (if !payLife then acc.1.push (.colored c) else acc.1, true)
+      | _ => (acc.1.push s, false)
+    else
+      (acc.1.push s, true)) (#[], false)
+  afterReduction cost { symbols := out }
 
 /-- Convert every `.phyrexian c` symbol to `.colored c` (CR 107.4f). -/
 def phyrexianAsColored (cost : ManaCost) : ManaCost :=
@@ -364,12 +350,13 @@ def convokePayOne (cost : ManaCost) (colors : ColorSet) : Option ManaCost :=
   match colored with
   | some i => some { symbols := without i }
   | none =>
-    match syms.findIdx? (fun s => match s with | .generic n => n > 0 | _ => false) with
+    match h : syms.findIdx? (fun s => match s with | .generic n => n > 0 | _ => false) with
     | some i =>
-      match syms[i]! with
+      have hi : i < syms.size := (Array.findIdx?_eq_some_iff_getElem.mp h).1
+      match syms[i]'hi with
       | .generic n =>
         if n == 1 then some { symbols := without i }
-        else some { symbols := syms.set! i (.generic (n - 1)) }
+        else some { symbols := syms.set i (.generic (n - 1)) hi }
       | _ => none
     | none => none
 
@@ -440,13 +427,12 @@ def total (p : ManaPool) : Nat :=
 private def countWhere (p : ManaPool) (pred : ManaUnit → Bool) : Nat :=
   p.units.foldl (fun acc u => if pred u then acc + 1 else acc) 0
 
-private def eraseFirst? {α : Type} (xs : Array α) (pred : α → Bool) : Option (Array α × α) :=
-  match xs.findIdx? pred with
+/-- Remove and return the first element of `xs` satisfying `pred`. -/
+def eraseFirst? {α : Type} (xs : Array α) (pred : α → Bool) : Option (Array α × α) :=
+  match h : xs.findIdx? pred with
   | some i =>
-    if h : i < xs.size then
-      some (xs.eraseIdx i h, xs[i])
-    else
-      none
+    have hi : i < xs.size := (Array.findIdx?_eq_some_iff_getElem.mp h).1
+    some (xs.eraseIdx i hi, xs[i]'hi)
   | none => none
 
 def get (p : ManaPool) (t : ManaType) : Nat :=
@@ -562,11 +548,8 @@ def spendAnyUnit? (p : ManaPool) (spend : ManaSpend := {}) :
     [.colored .white, .colored .blue, .colored .black, .colored .red, .colored .green]
   let order : List ManaType := [.colorless] ++ colored
   let takeFirst (pred : ManaUnit → Bool) : Option (ManaPool × ManaUnit) :=
-    Id.run do
-      for t in order do
-        if let some (us, u) := eraseFirst? p.units (fun u => u.mana == t && pred u) then
-          return some ({ units := us }, u)
-      return none
+    order.findSome? fun t =>
+      (eraseFirst? p.units (fun u => u.mana == t && pred u)).map fun (us, u) => ({ units := us }, u)
   (takeFirst fun u => match u.restriction with | some r => r.isNarrow && r.allows spend | none => false)
     <|> (takeFirst fun u => match u.restriction with | some r => !r.isNarrow && r.allows spend | none => false)
     <|> (takeFirst fun u => u.restriction.isNone && spend.spell && !u.riders.isEmpty)
@@ -574,21 +557,22 @@ def spendAnyUnit? (p : ManaPool) (spend : ManaSpend := {}) :
     <|> (takeFirst fun u => u.restriction.isNone && u.riders.isEmpty)
     <|> (takeFirst fun u => u.restriction.isNone)
 
-private structure ColorCounts where
+/-- Per-color available mana counts used by `coveredMana` backtracking. -/
+structure ColorCounts where
   w : Nat := 0
   u : Nat := 0
   b : Nat := 0
   r : Nat := 0
   g : Nat := 0
 
-private def ColorCounts.get (cc : ColorCounts) : Color → Nat
+def ColorCounts.get (cc : ColorCounts) : Color → Nat
   | .white => cc.w
   | .blue => cc.u
   | .black => cc.b
   | .red => cc.r
   | .green => cc.g
 
-private def ColorCounts.sub (cc : ColorCounts) (c : Color) (n : Nat) : ColorCounts :=
+def ColorCounts.sub (cc : ColorCounts) (c : Color) (n : Nat) : ColorCounts :=
   match c with
   | .white => { cc with w := cc.w - n }
   | .blue => { cc with u := cc.u - n }
@@ -605,29 +589,30 @@ private def usableColorCounts (p : ManaPool) (spend : ManaSpend) : ColorCounts �
   let c := p.usable .colorless spend
   ({ w, u, b, r, g }, w + u + b + r + g + c)
 
-private def groupFlexibleSymbols (cost : ManaCost) :
-    Array (Color × Nat) × Array (Color × Color × Nat) × Nat := Id.run do
-  let mut twobrids : Array (Color × Nat) := #[]
-  let mut hybrids : Array (Color × Color × Nat) := #[]
-  let mut genericNeed : Nat := 0
-  for s in cost.symbols do
+/-- Group `.twobrid`, non-degenerate `.hybrid`, and `.generic` symbols of `cost`
+for flexible payment and coverage backtracking. -/
+def groupFlexibleSymbols (cost : ManaCost) :
+    Array (Color × Nat) × Array (Color × Color × Nat) × Nat :=
+  cost.symbols.foldl (fun (twobrids, hybrids, genericNeed) s =>
     match s with
     | .twobrid c =>
-      match twobrids.findIdx? (fun (c', _) => c' == c) with
+      match h : twobrids.findIdx? (fun (c', _) => c' == c) with
       | some i =>
-        let (_, k) := twobrids[i]!
-        twobrids := twobrids.set! i (c, k + 1)
-      | none => twobrids := twobrids.push (c, 1)
+        have hi : i < twobrids.size := (Array.findIdx?_eq_some_iff_getElem.mp h).1
+        let (_, k) := twobrids[i]'hi
+        (twobrids.set i (c, k + 1) hi, hybrids, genericNeed)
+      | none => (twobrids.push (c, 1), hybrids, genericNeed)
     | .hybrid a b =>
       if a != b then
-        match hybrids.findIdx? (fun (a', b', _) => a' == a && b' == b) with
+        match h : hybrids.findIdx? (fun (a', b', _) => a' == a && b' == b) with
         | some i =>
-          let (_, _, k) := hybrids[i]!
-          hybrids := hybrids.set! i (a, b, k + 1)
-        | none => hybrids := hybrids.push (a, b, 1)
-    | .generic n => genericNeed := genericNeed + n
-    | _ => pure ()
-  return (twobrids, hybrids, genericNeed)
+          have hi : i < hybrids.size := (Array.findIdx?_eq_some_iff_getElem.mp h).1
+          let (_, _, k) := hybrids[i]'hi
+          (twobrids, hybrids.set i (a, b, k + 1) hi, genericNeed)
+        | none => (twobrids, hybrids.push (a, b, 1), genericNeed)
+      else (twobrids, hybrids, genericNeed)
+    | .generic n => (twobrids, hybrids, genericNeed + n)
+    | _ => (twobrids, hybrids, genericNeed)) (#[], #[], 0)
 
 /-- Spending priority tier of `u` for `spend` (`none` if forbidden by restriction;
 lower tier number is spent first: narrow positive restriction, broad negative
@@ -696,23 +681,28 @@ private def usableColorTiers (p : ManaPool) (spend : ManaSpend) : ColorTiers × 
 
 private abbrev TierCounts := Nat × Nat × Nat × Nat × Nat
 
-private def singleColorTierCounts (tiers : Array Nat) (k : Nat) : TierCounts := Id.run do
-  let mut c0 := 0; let mut c1 := 0; let mut c2 := 0; let mut c3 := 0; let mut c4 := 0
-  for i in [0 : k] do
-    match tiers[i]! with
-    | 0 => c0 := c0 + 1
-    | 1 => c1 := c1 + 1
-    | 2 => c2 := c2 + 1
-    | 3 => c3 := c3 + 1
-    | 4 => c4 := c4 + 1
-    | _ => pure ()
-  return (c0, c1, c2, c3, c4)
+private def singleColorTierCounts (tiers : Array Nat) (k : Nat) (hk : k ≤ tiers.size) : TierCounts :=
+  let rec go (i c0 c1 c2 c3 c4 : Nat) : TierCounts :=
+    if h : i < k then
+      have hi : i < tiers.size := Nat.lt_of_lt_of_le h hk
+      match tiers[i]'hi with
+      | 0 => go (i + 1) (c0 + 1) c1 c2 c3 c4
+      | 1 => go (i + 1) c0 (c1 + 1) c2 c3 c4
+      | 2 => go (i + 1) c0 c1 (c2 + 1) c3 c4
+      | 3 => go (i + 1) c0 c1 c2 (c3 + 1) c4
+      | 4 => go (i + 1) c0 c1 c2 c3 (c4 + 1)
+      | _ => go (i + 1) c0 c1 c2 c3 c4
+    else
+      (c0, c1, c2, c3, c4)
+  termination_by k - i
+  go 0 0 0 0 0 0
 
 private def addTierCounts (x y : TierCounts) : TierCounts :=
   (x.1 + y.1, x.2.1 + y.2.1, x.2.2.1 + y.2.2.1, x.2.2.2.1 + y.2.2.2.1, x.2.2.2.2 + y.2.2.2.2)
 
-private def hybridTierCounts (tiersA tiersB : Array Nat) (ka kb : Nat) : TierCounts :=
-  addTierCounts (singleColorTierCounts tiersA ka) (singleColorTierCounts tiersB kb)
+private def hybridTierCounts (tiersA tiersB : Array Nat) (ka kb : Nat)
+    (hka : ka ≤ tiersA.size) (hkb : kb ≤ tiersB.size) : TierCounts :=
+  addTierCounts (singleColorTierCounts tiersA ka hka) (singleColorTierCounts tiersB kb hkb)
 
 private def genericTierCounts (ct : ColorTiers) (genNeed : Nat) : TierCounts := Id.run do
   if genNeed == 0 then return (0, 0, 0, 0, 0)
@@ -759,9 +749,10 @@ private def flexiblePayScoreGt (x y : FlexiblePayScore) : Bool :=
   else if xt4 != yt4 then xt4 > yt4
   else tierCountsGt x.flex y.flex
 
-private def hybridTierScore (tiersA tiersB : Array Nat) (ka kb : Nat) :
+private def hybridTierScore (tiersA tiersB : Array Nat) (ka kb : Nat)
+    (hka : ka ≤ tiersA.size) (hkb : kb ≤ tiersB.size) :
     Nat × Nat × Nat × Nat × Nat × Nat :=
-  let (c0, c1, c2, c3, c4) := hybridTierCounts tiersA tiersB ka kb
+  let (c0, c1, c2, c3, c4) := hybridTierCounts tiersA tiersB ka kb hka hkb
   (c0, c1, c2, c3, c4, ka)
 
 private def hybridScoreGt (x y : Nat × Nat × Nat × Nat × Nat × Nat) : Bool :=
@@ -774,6 +765,37 @@ private def hybridScoreGt (x y : Nat × Nat × Nat × Nat × Nat × Nat) : Bool 
   else if x4 != y4 then x4 > y4
   else x5 > y5
 
+private def foldRange {α : Type} (n : Nat) (init : α) (f : (i : Nat) → i < n → α → α) : α :=
+  let rec go (i : Nat) (acc : α) : α :=
+    if h : i < n then go (i + 1) (f i h acc) else acc
+  termination_by n - i
+  go 0 init
+
+private theorem foldRange_inv {α : Type} {P : α → Prop} (n : Nat) (init : α)
+    (f : (i : Nat) → i < n → α → α)
+    (hinit : P init) (hstep : ∀ i (hi : i < n) a, P a → P (f i hi a)) :
+    P (foldRange n init f) := by
+  let rec goInv (i : Nat) (acc : α) (hacc : P acc) : P (foldRange.go n f i acc) := by
+    unfold foldRange.go
+    split
+    · next hi => exact goInv (i + 1) (f i hi acc) (hstep i hi acc hacc)
+    · exact hacc
+  termination_by n - i
+  exact goInv 0 init hinit
+
+private theorem array_foldl_inv {α β : Type} {P : β → Prop} (xs : Array α) (f : β → α → β)
+    (init : β) (hinit : P init) (hstep : ∀ b a, P b → P (f b a)) :
+    P (xs.foldl f init) := by
+  rw [← Array.foldl_toList]
+  have hgo : ∀ (l : List α) (acc : β), P acc → P (l.foldl f acc) := by
+    intro l
+    induction l with
+    | nil => intro acc h; exact h
+    | cons x rest ih =>
+      intro acc h
+      exact ih (f acc x) (hstep acc x h)
+  exact hgo xs.toList init hinit
+
 private def solveHybridsPayAux (hybrids : List (Color × Color × Nat))
     (ct : ColorTiers) (genericNeed : Nat) : Option (List Nat × TierCounts × TierCounts) :=
   match hybrids with
@@ -783,34 +805,103 @@ private def solveHybridsPayAux (hybrids : List (Color × Color × Nat))
     let tiersB := ct.get b
     let availA := tiersA.size
     let availB := tiersB.size
-    if availA + availB < k then none
+    if hlt : availA + availB < k then none
     else
       let maxA := Nat.min k availA
       let minA := k - Nat.min k availB
-      let candidates : Array Nat := Id.run do
-        let mut arr : Array Nat := #[]
-        for off in [0 : maxA - minA + 1] do
-          arr := arr.push (maxA - off)
-        return arr.qsort fun ka1 ka2 =>
-          hybridScoreGt (hybridTierScore tiersA tiersB ka1 (k - ka1))
-            (hybridTierScore tiersA tiersB ka2 (k - ka2))
-      Id.run do
-        let mut best? : Option (List Nat × TierCounts × TierCounts) := none
-        for ka in candidates do
-          let kb := k - ka
-          let ct' := (ct.sub a ka).sub b kb
-          if let some (restA, restTot, restFlex) := solveHybridsPayAux rest ct' genericNeed then
-            let stepCounts := hybridTierCounts tiersA tiersB ka kb
-            let tot := addTierCounts stepCounts restTot
-            let flex := addTierCounts stepCounts restFlex
-            match best? with
-            | none => best? := some (ka :: restA, tot, flex)
-            | some (_, bestTot, bestFlex) =>
-              let curScore : FlexiblePayScore := { tot, sumJs := 0, flex }
-              let bestScore : FlexiblePayScore := { tot := bestTot, sumJs := 0, flex := bestFlex }
-              if flexiblePayScoreGt curScore bestScore then
-                best? := some (ka :: restA, tot, flex)
-        return best?
+      let Cand := { ka : Nat // ka ≤ k ∧ ka ≤ tiersA.size ∧ k - ka ≤ tiersB.size }
+      have hmax : maxA ≤ k ∧ maxA ≤ tiersA.size ∧ k - maxA ≤ tiersB.size := by
+        refine ⟨Nat.min_le_left _ _, Nat.min_le_right _ _, ?_⟩
+        simp only [maxA, availA, availB, Nat.min_def] at *
+        split <;> omega
+      letI : Inhabited Cand := ⟨⟨maxA, hmax⟩⟩
+      let arr := foldRange (maxA - minA + 1) (#[] : Array Cand) fun off hoff acc =>
+        let ka := maxA - off
+        have hka : ka ≤ k ∧ ka ≤ tiersA.size ∧ k - ka ≤ tiersB.size := by
+          have h1 : maxA ≤ k := Nat.min_le_left _ _
+          have h2 : maxA ≤ tiersA.size := Nat.min_le_right _ _
+          have h3 : k - minA ≤ tiersB.size := by
+            simp only [minA, availB, Nat.min_def]
+            split <;> omega
+          have hminle : minA ≤ maxA := by
+            simp only [minA, maxA, availA, availB, Nat.min_def] at *
+            split <;> split <;> omega
+          refine ⟨by omega, by omega, by omega⟩
+        acc.push ⟨ka, hka⟩
+      let candidates := arr.qsort fun c1 c2 =>
+        hybridScoreGt
+          (hybridTierScore tiersA tiersB c1.val (k - c1.val) c1.2.2.1 c1.2.2.2)
+          (hybridTierScore tiersA tiersB c2.val (k - c2.val) c2.2.2.1 c2.2.2.2)
+      candidates.foldl (fun best? cand =>
+        let ka := cand.val
+        let kb := k - ka
+        let ct' := (ct.sub a ka).sub b kb
+        match solveHybridsPayAux rest ct' genericNeed with
+        | none => best?
+        | some (restA, restTot, restFlex) =>
+          let stepCounts := hybridTierCounts tiersA tiersB ka kb cand.2.2.1 cand.2.2.2
+          let tot := addTierCounts stepCounts restTot
+          let flex := addTierCounts stepCounts restFlex
+          match best? with
+          | none => some (ka :: restA, tot, flex)
+          | some (_, bestTot, bestFlex) =>
+            let curScore : FlexiblePayScore := { tot, sumJs := 0, flex }
+            let bestScore : FlexiblePayScore := { tot := bestTot, sumJs := 0, flex := bestFlex }
+            if flexiblePayScoreGt curScore bestScore then
+              some (ka :: restA, tot, flex)
+            else
+              best?) none
+
+private theorem solveHybridsPayAux_spec (hybrids : List (Color × Color × Nat))
+    (ct : ColorTiers) (genericNeed : Nat)
+    (hybAs : List Nat) (tot flex : TierCounts)
+    (h : solveHybridsPayAux hybrids ct genericNeed = some (hybAs, tot, flex)) :
+    ∃ (hlen : hybAs.length = hybrids.length),
+      ∀ (i : Nat) (hi : i < hybrids.length), hybAs[i]'(hlen ▸ hi) ≤ hybrids[i].2.2 := by
+  induction hybrids generalizing ct hybAs tot flex with
+  | nil =>
+    simp only [solveHybridsPayAux, Option.some.injEq, Prod.mk.injEq] at h
+    rcases h with ⟨rfl, _, _⟩
+    exact ⟨rfl, fun _ hi => nomatch hi⟩
+  | cons hd rest ih =>
+    rcases hd with ⟨a, b, k⟩
+    unfold solveHybridsPayAux at h
+    dsimp only at h
+    split at h
+    · cases h
+    · let P : Option (List Nat × TierCounts × TierCounts) → Prop := fun res =>
+        ∀ hs t f, res = some (hs, t, f) →
+          ∃ (hlen : hs.length = ((a, b, k) :: rest).length),
+            ∀ (i : Nat) (hi : i < ((a, b, k) :: rest).length),
+              hs[i]'(hlen ▸ hi) ≤ ((a, b, k) :: rest)[i].2.2
+      suffices hP : P (some (hybAs, tot, flex)) from hP hybAs tot flex rfl
+      rw [← h]
+      apply array_foldl_inv (P := P)
+      · intro _ _ _ hnone; cases hnone
+      · intro best? cand hbest
+        cases hrec : solveHybridsPayAux rest ((ct.sub a cand.val).sub b (k - cand.val)) genericNeed with
+        | none => exact hbest
+        | some r =>
+          rcases r with ⟨restA, restTot, restFlex⟩
+          rcases ih _ _ _ _ hrec with ⟨hlenRest, hleRest⟩
+          have hcand : ∀ t' f', P (some (cand.val :: restA, t', f')) := by
+            intro t' f' hs t f hEq
+            cases hEq
+            refine ⟨by simp [hlenRest], ?_⟩
+            intro i hi
+            cases i with
+            | zero => exact cand.2.1
+            | succ i' =>
+              have hi' : i' < rest.length := by simp at hi; omega
+              exact hleRest i' hi'
+          cases best? with
+          | none => exact hcand _ _
+          | some prev =>
+            rcases prev with ⟨_, bestTot, bestFlex⟩
+            dsimp only
+            split
+            · exact hcand _ _
+            · exact hbest
 
 private def solveTwobridsPayAux (twobrids : List (Color × Nat))
     (hybrids : List (Color × Color × Nat)) (totalHybrids : Nat)
@@ -831,26 +922,95 @@ private def solveTwobridsPayAux (twobrids : List (Color × Nat))
       let minTotalNeeded := 2 * k + restMinUnits + totalHybrids + genericNeed
       let minJ := if totalRem ≥ minTotalNeeded then 0 else minTotalNeeded - totalRem
       if minJ > maxJ then none
-      else Id.run do
-        let mut best? : Option (List Nat × List Nat × Nat × FlexiblePayScore) := none
-        for off in [0 : maxJ - minJ + 1] do
+      else
+        foldRange (maxJ - minJ + 1) none fun off _ best? =>
           let j := maxJ - off
+          have hj : j ≤ tiersC.size := Nat.le_trans (Nat.sub_le _ _) (Nat.min_le_right _ _)
           let genericAdded := 2 * (k - j)
-          if let some (restJs, hybAs, finalGen, restScore) :=
-              solveTwobridsPayAux rest hybrids totalHybrids (ct.sub c j) (totalRem - j)
-                (genericNeed + genericAdded) then
-            let stepCounts := singleColorTierCounts tiersC j
+          match solveTwobridsPayAux rest hybrids totalHybrids (ct.sub c j) (totalRem - j)
+              (genericNeed + genericAdded) with
+          | none => best?
+          | some (restJs, hybAs, finalGen, restScore) =>
+            let stepCounts := singleColorTierCounts tiersC j hj
             let score : FlexiblePayScore := {
               tot := addTierCounts stepCounts restScore.tot
               sumJs := j + restScore.sumJs
               flex := addTierCounts stepCounts restScore.flex
             }
             match best? with
-            | none => best? := some (j :: restJs, hybAs, finalGen, score)
+            | none => some (j :: restJs, hybAs, finalGen, score)
             | some (_, _, _, bestScore) =>
               if flexiblePayScoreGt score bestScore then
-                best? := some (j :: restJs, hybAs, finalGen, score)
-        return best?
+                some (j :: restJs, hybAs, finalGen, score)
+              else
+                best?
+
+private theorem solveTwobridsPayAux_spec (twobrids : List (Color × Nat))
+    (hybrids : List (Color × Color × Nat)) (totalHybrids : Nat)
+    (ct : ColorTiers) (totalRem genericNeed : Nat)
+    (twobridJs hybridAs : List Nat) (finalGen : Nat) (score : FlexiblePayScore)
+    (h : solveTwobridsPayAux twobrids hybrids totalHybrids ct totalRem genericNeed =
+      some (twobridJs, hybridAs, finalGen, score)) :
+    twobridJs.length = twobrids.length ∧
+    ∃ (hlen : hybridAs.length = hybrids.length),
+      ∀ (i : Nat) (hi : i < hybrids.length), hybridAs[i]'(hlen ▸ hi) ≤ hybrids[i].2.2 := by
+  induction twobrids generalizing ct totalRem genericNeed twobridJs hybridAs finalGen score with
+  | nil =>
+    unfold solveTwobridsPayAux at h
+    split at h
+    · cases h
+    · rw [Option.map_eq_some_iff] at h
+      rcases h with ⟨⟨hybAs', tot, flex⟩, hhyb, hEq⟩
+      cases hEq
+      have hspec := solveHybridsPayAux_spec hybrids ct genericNeed hybridAs tot flex hhyb
+      exact ⟨rfl, hspec⟩
+  | cons hd rest ih =>
+    rcases hd with ⟨c, k⟩
+    unfold solveTwobridsPayAux at h
+    dsimp only at h
+    by_cases hrem : totalRem < k + rest.foldl (fun acc (_, rk) => acc + rk) 0 + totalHybrids + genericNeed
+    · simp only [hrem, ↓reduceIte] at h
+      cases h
+    · simp only [hrem, ↓reduceIte] at h
+      by_cases hmin :
+          (if totalRem ≥ 2 * k + rest.foldl (fun acc (_, rk) => acc + rk) 0 + totalHybrids + genericNeed
+           then 0
+           else 2 * k + rest.foldl (fun acc (_, rk) => acc + rk) 0 + totalHybrids + genericNeed - totalRem) >
+          Nat.min k (ct.get c).size
+      · simp only [hmin, ↓reduceIte] at h
+        cases h
+      · simp only [hmin, ↓reduceIte] at h
+        let P : Option (List Nat × List Nat × Nat × FlexiblePayScore) → Prop := fun res =>
+          ∀ js hs fg sc, res = some (js, hs, fg, sc) →
+            js.length = ((c, k) :: rest).length ∧
+            ∃ (hlen : hs.length = hybrids.length),
+              ∀ (i : Nat) (hi : i < hybrids.length), hs[i]'(hlen ▸ hi) ≤ hybrids[i].2.2
+        suffices hP : P (some (twobridJs, hybridAs, finalGen, score)) from
+          hP twobridJs hybridAs finalGen score rfl
+        rw [← h]
+        apply foldRange_inv (P := P)
+        · intro _ _ _ _ hnone; cases hnone
+        · intro off _ best? hbest
+          cases hrec : solveTwobridsPayAux rest hybrids totalHybrids
+              (ct.sub c (Nat.min k (ct.get c).size - off))
+              (totalRem - (Nat.min k (ct.get c).size - off))
+              (genericNeed + 2 * (k - (Nat.min k (ct.get c).size - off))) with
+          | none => exact hbest
+          | some r =>
+            rcases r with ⟨restJs, hybAs, fGen, restScore⟩
+            rcases ih _ _ _ _ _ _ _ hrec with ⟨htbLen, hhybSpec⟩
+            have hcand : ∀ sc, P (some ((Nat.min k (ct.get c).size - off) :: restJs, hybAs, fGen, sc)) := by
+              intro sc js hs fg sc' hEq
+              cases hEq
+              exact ⟨by simp [htbLen], hhybSpec⟩
+            cases best? with
+            | none => exact hcand _
+            | some prev =>
+              rcases prev with ⟨_, _, _, bestScore⟩
+              dsimp only
+              split
+              · exact hcand _
+              · exact hbest
 
 private def solveTwobridsPay (twobrids : List (Color × Nat))
     (hybrids : List (Color × Color × Nat)) (totalHybrids : Nat)
@@ -859,7 +1019,70 @@ private def solveTwobridsPay (twobrids : List (Color × Nat))
   (solveTwobridsPayAux twobrids hybrids totalHybrids ct totalRem genericNeed).map
     fun (js, hybAs, finalGen, _) => (js, hybAs, finalGen)
 
-private def solveHybridsCover (hybrids : List (Color × Color × Nat))
+private theorem solveTwobridsPay_spec (twobrids : List (Color × Nat))
+    (hybrids : List (Color × Color × Nat)) (totalHybrids : Nat)
+    (ct : ColorTiers) (totalRem genericNeed : Nat)
+    (twobridJs hybridAs : List Nat) (finalGen : Nat)
+    (h : solveTwobridsPay twobrids hybrids totalHybrids ct totalRem genericNeed =
+      some (twobridJs, hybridAs, finalGen)) :
+    twobridJs.length = twobrids.length ∧
+    ∃ (hlen : hybridAs.length = hybrids.length),
+      ∀ (i : Nat) (hi : i < hybrids.length), hybridAs[i]'(hlen ▸ hi) ≤ hybrids[i].2.2 := by
+  unfold solveTwobridsPay at h
+  rw [Option.map_eq_some_iff] at h
+  rcases h with ⟨⟨js, hs, fg, sc⟩, haux, hEq⟩
+  cases hEq
+  exact solveTwobridsPayAux_spec twobrids hybrids totalHybrids ct totalRem genericNeed
+    twobridJs hybridAs finalGen sc haux
+
+private theorem solveTwobridsPay_twobridJs_length (twobrids : List (Color × Nat))
+    (hybrids : List (Color × Color × Nat)) (totalHybrids : Nat)
+    (ct : ColorTiers) (totalRem genericNeed : Nat)
+    (twobridJs hybridAs : List Nat) (finalGen : Nat)
+    (h : solveTwobridsPay twobrids hybrids totalHybrids ct totalRem genericNeed =
+      some (twobridJs, hybridAs, finalGen)) :
+    twobridJs.length = twobrids.length :=
+  (solveTwobridsPay_spec twobrids hybrids totalHybrids ct totalRem genericNeed
+    twobridJs hybridAs finalGen h).1
+
+private theorem solveTwobridsPay_hybridAs_length (twobrids : List (Color × Nat))
+    (hybrids : List (Color × Color × Nat)) (totalHybrids : Nat)
+    (ct : ColorTiers) (totalRem genericNeed : Nat)
+    (twobridJs hybridAs : List Nat) (finalGen : Nat)
+    (h : solveTwobridsPay twobrids hybrids totalHybrids ct totalRem genericNeed =
+      some (twobridJs, hybridAs, finalGen)) :
+    hybridAs.length = hybrids.length :=
+  (solveTwobridsPay_spec twobrids hybrids totalHybrids ct totalRem genericNeed
+    twobridJs hybridAs finalGen h).2.1
+
+private theorem solveTwobridsPay_hybridAs_le (twobrids : List (Color × Nat))
+    (hybrids : List (Color × Color × Nat)) (totalHybrids : Nat)
+    (ct : ColorTiers) (totalRem genericNeed : Nat)
+    (twobridJs hybridAs : List Nat) (finalGen : Nat)
+    (h : solveTwobridsPay twobrids hybrids totalHybrids ct totalRem genericNeed =
+      some (twobridJs, hybridAs, finalGen))
+    (i : Nat) (hi : i < hybrids.length) :
+    hybridAs[i]'(solveTwobridsPay_hybridAs_length twobrids hybrids totalHybrids ct
+      totalRem genericNeed twobridJs hybridAs finalGen h ▸ hi) ≤ hybrids[i].2.2 :=
+  (solveTwobridsPay_spec twobrids hybrids totalHybrids ct totalRem genericNeed
+    twobridJs hybridAs finalGen h).2.2 i hi
+
+/-- Early-exit offset loop for `solveHybridsCover`. -/
+def solveHybridsCoverLoop (limit paidSoFar remCap maxA m : Nat) (a b : Color)
+    (cc : ColorCounts) (step : ColorCounts → Nat → Nat)
+    (off curBest : Nat) : Nat :=
+  if off < limit then
+    if paidSoFar + remCap ≤ curBest then curBest
+    else
+      let ka := maxA - off
+      let kb := m - ka
+      let cc' := (cc.sub a ka).sub b kb
+      solveHybridsCoverLoop limit paidSoFar remCap maxA m a b cc step (off + 1) (step cc' curBest)
+  else curBest
+termination_by limit - off
+
+/-- Backtracking hybrid mana coverage solver used by `coveredMana`. -/
+def solveHybridsCover (hybrids : List (Color × Color × Nat))
     (cc : ColorCounts) (paidSoFar : Nat) (remCap : Nat) (best : Nat) : Nat :=
   if paidSoFar + remCap ≤ best then best
   else
@@ -875,17 +1098,23 @@ private def solveHybridsCover (hybrids : List (Color × Color × Nat))
       else
         let maxA := Nat.min m availA
         let minA := m - Nat.min m availB
-        Id.run do
-          let mut curBest := best
-          for off in [0 : maxA - minA + 1] do
-            if paidSoFar + remCap ≤ curBest then break
-            let ka := maxA - off
-            let kb := m - ka
-            let cc' := (cc.sub a ka).sub b kb
-            curBest := solveHybridsCover rest cc' (paidSoFar + m) restCap curBest
-          return curBest
+        solveHybridsCoverLoop (maxA - minA + 1) paidSoFar remCap maxA m a b cc
+          (fun cc' curBest => solveHybridsCover rest cc' (paidSoFar + m) restCap curBest)
+          0 best
 
-private def solveTwobridsCover (twobrids : List (Color × Nat))
+/-- Early-exit offset loop for `solveTwobridsCover`. -/
+def solveTwobridsCoverLoop (limit maxPossible maxJ : Nat)
+    (step : Nat → Nat → Nat) (off curBest : Nat) : Nat :=
+  if off < limit then
+    if curBest ≥ maxPossible then curBest
+    else
+      let j := maxJ - off
+      solveTwobridsCoverLoop limit maxPossible maxJ step (off + 1) (step j curBest)
+  else curBest
+termination_by limit - off
+
+/-- Backtracking twobrid/hybrid mana coverage solver used by `coveredMana`. -/
+def solveTwobridsCover (twobrids : List (Color × Nat))
     (hybrids : List (Color × Color × Nat)) (totalHybrids : Nat)
     (cc : ColorCounts) (totalRem : Nat) (paidSoFar : Nat) (genericNeed : Nat)
     (maxPossible : Nat) (best : Nat) : Nat :=
@@ -898,89 +1127,158 @@ private def solveTwobridsCover (twobrids : List (Color × Nat))
       Nat.max best (paidSoFar + extra)
     | (c, k) :: rest =>
       let maxJ := Nat.min k (cc.get c)
-      Id.run do
-        let mut curBest := best
-        for off in [0 : maxJ + 1] do
-          if curBest ≥ maxPossible then break
-          let j := maxJ - off
+      solveTwobridsCoverLoop (maxJ + 1) maxPossible maxJ
+        (fun j curBest =>
           let genericAdded := 2 * (k - j)
-          curBest :=
-            solveTwobridsCover rest hybrids totalHybrids (cc.sub c j) (totalRem - j)
-              (paidSoFar + 2 * j) (genericNeed + genericAdded) maxPossible curBest
-        return curBest
+          solveTwobridsCover rest hybrids totalHybrids (cc.sub c j) (totalRem - j)
+            (paidSoFar + 2 * j) (genericNeed + genericAdded) maxPossible curBest)
+        0 best
+
+/-- Pass 1 of `payUnits?`: spend fixed colored, colorless, Phyrexian, and
+degenerate `{c/c}` hybrid symbols. -/
+def payFixedPass (syms : Array ManaSymbol) (idx : Nat) (spend : ManaSpend)
+    (pool : ManaPool) (units : Array ManaUnit) : Option (ManaPool × Array ManaUnit) :=
+  if hidx : idx < syms.size then
+    match syms[idx]'hidx with
+    | .colored c | .phyrexian c =>
+      match pool.spendOneUnit? (.colored c) spend with
+      | some (p', u) => payFixedPass syms (idx + 1) spend p' (units.push u)
+      | none => none
+    | .colorless =>
+      match pool.spendOneUnit? .colorless spend with
+      | some (p', u) => payFixedPass syms (idx + 1) spend p' (units.push u)
+      | none => none
+    | .hybrid a b =>
+      if a == b then
+        match pool.spendOneUnit? (.colored a) spend with
+        | some (p', u) => payFixedPass syms (idx + 1) spend p' (units.push u)
+        | none => none
+      else
+        payFixedPass syms (idx + 1) spend pool units
+    | .twobrid _ | .generic _ | .x =>
+      payFixedPass syms (idx + 1) spend pool units
+  else
+    some (pool, units)
+termination_by syms.size - idx
+
+/-- Pass 2 of `payUnits?`: spend the chosen colored units for `.twobrid` and
+non-degenerate `.hybrid` symbols using bounds-proven remaining-count tables. -/
+def payFlexiblePass (syms : Array ManaSymbol) (idx : Nat)
+    (twobrids : Array (Color × Nat)) (hybrids : Array (Color × Color × Nat))
+    (spend : ManaSpend) (pool : ManaPool) (units : Array ManaUnit)
+    (tbRem hybARem hybBRem : Array Nat)
+    (htb : tbRem.size = twobrids.size)
+    (hhybA : hybARem.size = hybrids.size)
+    (hhybB : hybBRem.size = hybrids.size) : Option (ManaPool × Array ManaUnit) :=
+  if hidx : idx < syms.size then
+    match syms[idx]'hidx with
+    | .twobrid c =>
+      match hf : twobrids.findIdx? (fun (c', _) => c' == c) with
+      | some i =>
+        have hi : i < twobrids.size := (Array.findIdx?_eq_some_iff_getElem.mp hf).1
+        have hti : i < tbRem.size := htb ▸ hi
+        if tbRem[i]'hti > 0 then
+          let tbRem' := tbRem.set i ((tbRem[i]'hti) - 1) hti
+          have htb' : tbRem'.size = twobrids.size := by simp [tbRem', htb]
+          match pool.spendOneUnit? (.colored c) spend with
+          | some (p', u) =>
+            payFlexiblePass syms (idx + 1) twobrids hybrids spend p' (units.push u)
+              tbRem' hybARem hybBRem htb' hhybA hhybB
+          | none => none
+        else
+          payFlexiblePass syms (idx + 1) twobrids hybrids spend pool units
+            tbRem hybARem hybBRem htb hhybA hhybB
+      | none =>
+        payFlexiblePass syms (idx + 1) twobrids hybrids spend pool units
+          tbRem hybARem hybBRem htb hhybA hhybB
+    | .hybrid a b =>
+      if a != b then
+        match hf : hybrids.findIdx? (fun (a', b', _) => a' == a && b' == b) with
+        | some i =>
+          have hi : i < hybrids.size := (Array.findIdx?_eq_some_iff_getElem.mp hf).1
+          have hai : i < hybARem.size := hhybA ▸ hi
+          have hbi : i < hybBRem.size := hhybB ▸ hi
+          if hybARem[i]'hai > 0 then
+            let hybARem' := hybARem.set i ((hybARem[i]'hai) - 1) hai
+            have hhybA' : hybARem'.size = hybrids.size := by simp [hybARem', hhybA]
+            match pool.spendOneUnit? (.colored a) spend with
+            | some (p', u) =>
+              payFlexiblePass syms (idx + 1) twobrids hybrids spend p' (units.push u)
+                tbRem hybARem' hybBRem htb hhybA' hhybB
+            | none => none
+          else if hybBRem[i]'hbi > 0 then
+            let hybBRem' := hybBRem.set i ((hybBRem[i]'hbi) - 1) hbi
+            have hhybB' : hybBRem'.size = hybrids.size := by simp [hybBRem', hhybB]
+            match pool.spendOneUnit? (.colored b) spend with
+            | some (p', u) =>
+              payFlexiblePass syms (idx + 1) twobrids hybrids spend p' (units.push u)
+                tbRem hybARem hybBRem' htb hhybA hhybB'
+            | none => none
+          else
+            none
+        | none =>
+          payFlexiblePass syms (idx + 1) twobrids hybrids spend pool units
+            tbRem hybARem hybBRem htb hhybA hhybB
+      else
+        payFlexiblePass syms (idx + 1) twobrids hybrids spend pool units
+          tbRem hybARem hybBRem htb hhybA hhybB
+    | _ =>
+      payFlexiblePass syms (idx + 1) twobrids hybrids spend pool units
+        tbRem hybARem hybBRem htb hhybA hhybB
+  else
+    some (pool, units)
+termination_by syms.size - idx
+
+/-- Pass 3 of `payUnits?`: spend `rem` units of any usable mana for generic costs. -/
+def payGenericPass (rem : Nat) (spend : ManaSpend)
+    (pool : ManaPool) (units : Array ManaUnit) : Option (ManaPool × Array ManaUnit) :=
+  match rem with
+  | 0 => some (pool, units)
+  | rem' + 1 =>
+    match pool.spendAnyUnit? spend with
+    | some (p', u) => payGenericPass rem' spend p' (units.push u)
+    | none => none
 
 /-- Pay a mana cost, paying fixed colored/colorless symbols first, then
 backtracking over hybrid/twobrid symbols, then paying generic mana (CR 107.4e / 202),
 returning the updated pool and the `ManaUnit`s spent. -/
 def payUnits? (p : ManaPool) (cost : ManaCost) (spend : ManaSpend := {}) :
-    Option (ManaPool × Array ManaUnit) :=
-  Id.run do
-    let mut pool := p
-    let mut units : Array ManaUnit := #[]
-    -- Pass 1: fixed colored/colorless/Phyrexian symbols (including degenerate `{c/c}` hybrids).
-    for s in cost.symbols do
-      match s with
-      | .colored c | .phyrexian c =>
-        match pool.spendOneUnit? (.colored c) spend with
-        | some (p', u) => pool := p'; units := units.push u
-        | none => return none
-      | .colorless =>
-        match pool.spendOneUnit? .colorless spend with
-        | some (p', u) => pool := p'; units := units.push u
-        | none => return none
-      | .hybrid a b =>
-        if a == b then
-          match pool.spendOneUnit? (.colored a) spend with
-          | some (p', u) => pool := p'; units := units.push u
-          | none => return none
-      | .twobrid _ | .generic _ | .x => pure () -- CR 107.3g: unpaid `{X}` is 0
-    -- Pass 2: backtrack over `.twobrid` and `.hybrid` symbols before `.generic`.
-    let (twobrids, hybrids, baseGeneric) := groupFlexibleSymbols cost
-    let finalGeneric ←
-      if twobrids.isEmpty && hybrids.isEmpty then
-        pure baseGeneric
-      else
-        let (ct, totalRem) := usableColorTiers pool spend
-        let totalHybrids := hybrids.foldl (fun acc (_, _, k) => acc + k) 0
-        match solveTwobridsPay twobrids.toList hybrids.toList totalHybrids ct totalRem baseGeneric with
-        | none => return none
-        | some (twobridJs, hybridAs, genNeed) =>
-          let mut tbRem := twobridJs.toArray
-          let mut hybARem := hybridAs.toArray
-          let mut hybBRem :=
-            (List.zip hybrids.toList hybridAs).toArray.map fun ((_, _, k), ka) => k - ka
-          for s in cost.symbols do
-            match s with
-            | .twobrid c =>
-              if let some i := twobrids.findIdx? (fun (c', _) => c' == c) then
-                if tbRem[i]! > 0 then
-                  tbRem := tbRem.set! i (tbRem[i]! - 1)
-                  match pool.spendOneUnit? (.colored c) spend with
-                  | some (p', u) => pool := p'; units := units.push u
-                  | none => return none
-            | .hybrid a b =>
-              if a != b then
-                if let some i := hybrids.findIdx? (fun (a', b', _) => a' == a && b' == b) then
-                  if hybARem[i]! > 0 then
-                    hybARem := hybARem.set! i (hybARem[i]! - 1)
-                    match pool.spendOneUnit? (.colored a) spend with
-                    | some (p', u) => pool := p'; units := units.push u
-                    | none => return none
-                  else if hybBRem[i]! > 0 then
-                    hybBRem := hybBRem.set! i (hybBRem[i]! - 1)
-                    match pool.spendOneUnit? (.colored b) spend with
-                    | some (p', u) => pool := p'; units := units.push u
-                    | none => return none
-                  else
-                    return none
-            | _ => pure ()
-          pure genNeed
-    -- Pass 3: generic mana (including twobrid `{2}` payments).
-    for _ in [0:finalGeneric] do
-      match pool.spendAnyUnit? spend with
-      | some (p', u) => pool := p'; units := units.push u
-      | none => return none
-    return some (pool, units)
+    Option (ManaPool × Array ManaUnit) := do
+  -- Pass 1: fixed colored/colorless/Phyrexian symbols (including degenerate `{c/c}` hybrids).
+  let (pool, units) ← payFixedPass cost.symbols 0 spend p #[]
+  -- Pass 2: backtrack over `.twobrid` and `.hybrid` symbols before `.generic`.
+  let (twobrids, hybrids, baseGeneric) := groupFlexibleSymbols cost
+  let (pool, units, finalGeneric) ←
+    if twobrids.isEmpty && hybrids.isEmpty then
+      some (pool, units, baseGeneric)
+    else
+      let (ct, totalRem) := usableColorTiers pool spend
+      let totalHybrids := hybrids.foldl (fun acc (_, _, k) => acc + k) 0
+      match hsol : solveTwobridsPay twobrids.toList hybrids.toList totalHybrids ct totalRem baseGeneric with
+      | none => none
+      | some (twobridJs, hybridAs, genNeed) =>
+        have htbLen : twobridJs.length = twobrids.size := by
+          simpa using solveTwobridsPay_twobridJs_length twobrids.toList hybrids.toList
+            totalHybrids ct totalRem baseGeneric twobridJs hybridAs genNeed hsol
+        have hhybLen : hybridAs.length = hybrids.size := by
+          simpa using solveTwobridsPay_hybridAs_length twobrids.toList hybrids.toList
+            totalHybrids ct totalRem baseGeneric twobridJs hybridAs genNeed hsol
+        let tbRem := twobridJs.toArray
+        let hybARem := hybridAs.toArray
+        let hybBRem :=
+          (List.zip hybrids.toList hybridAs).toArray.map fun ((_, _, k), ka) => k - ka
+        have htb : tbRem.size = twobrids.size := by
+          simp [tbRem, htbLen]
+        have hhybA : hybARem.size = hybrids.size := by
+          simp [hybARem, hhybLen]
+        have hhybB : hybBRem.size = hybrids.size := by
+          simp [hybBRem, List.length_zip, hhybLen]
+        match payFlexiblePass cost.symbols 0 twobrids hybrids spend pool units
+            tbRem hybARem hybBRem htb hhybA hhybB with
+        | none => none
+        | some (pool', units') => some (pool', units', genNeed)
+  -- Pass 3: generic mana (including twobrid `{2}` payments).
+  payGenericPass finalGeneric spend pool units
 
 /-- Pay a mana cost, requiring colored/colorless symbols first, then hybrid/twobrid,
 then generic (CR 107.4e / 202 / 106.6). -/
@@ -990,45 +1288,48 @@ def pay? (p : ManaPool) (cost : ManaCost) (spend : ManaSpend := {}) : Option Man
 def canPay (p : ManaPool) (cost : ManaCost) (spend : ManaSpend := {}) : Bool :=
   (p.pay? cost spend).isSome
 
+/-- Pass 1 of `coveredMana`: greedily cover fixed colored, colorless, Phyrexian,
+and degenerate `{c/c}` hybrid symbols. -/
+def coverFixedPass (syms : Array ManaSymbol) (idx : Nat) (spend : ManaSpend)
+    (pool : ManaPool) (fixedPaid : Nat) : ManaPool × Nat :=
+  if hidx : idx < syms.size then
+    match syms[idx]'hidx with
+    | .colored c | .phyrexian c =>
+      match pool.spendOne? (.colored c) spend with
+      | some p' => coverFixedPass syms (idx + 1) spend p' (fixedPaid + 1)
+      | none => coverFixedPass syms (idx + 1) spend pool fixedPaid
+    | .colorless =>
+      match pool.spendOne? .colorless spend with
+      | some p' => coverFixedPass syms (idx + 1) spend p' (fixedPaid + 1)
+      | none => coverFixedPass syms (idx + 1) spend pool fixedPaid
+    | .hybrid a b =>
+      if a == b then
+        match pool.spendOne? (.colored a) spend with
+        | some p' => coverFixedPass syms (idx + 1) spend p' (fixedPaid + 1)
+        | none => coverFixedPass syms (idx + 1) spend pool fixedPaid
+      else
+        coverFixedPass syms (idx + 1) spend pool fixedPaid
+    | .twobrid _ | .generic _ | .x =>
+      coverFixedPass syms (idx + 1) spend pool fixedPaid
+  else
+    (pool, fixedPaid)
+termination_by syms.size - idx
+
 /-- How much of `cost` this pool can cover, in mana (CR 202.3). Fixed
 colored/colorless symbols are covered first, then hybrid/twobrid symbols are
 matched via backtracking before generic slots. -/
 def coveredMana (p : ManaPool) (cost : ManaCost) (spend : ManaSpend := {}) : Nat :=
-  Id.run do
-    let mut pool := p
-    let mut fixedPaid := 0
-    -- Pass 1: cover fixed colored/colorless/Phyrexian symbols first.
-    for s in cost.symbols do
-      match s with
-      | .colored c | .phyrexian c =>
-        match pool.spendOne? (.colored c) spend with
-        | some p' =>
-          pool := p'
-          fixedPaid := fixedPaid + 1
-        | none => pure ()
-      | .colorless =>
-        match pool.spendOne? .colorless spend with
-        | some p' =>
-          pool := p'
-          fixedPaid := fixedPaid + 1
-        | none => pure ()
-      | .hybrid a b =>
-        if a == b then
-          match pool.spendOne? (.colored a) spend with
-          | some p' =>
-            pool := p'
-            fixedPaid := fixedPaid + 1
-          | none => pure ()
-      | .twobrid _ | .generic _ | .x => pure ()
-    -- Pass 2: backtrack over `.twobrid` and `.hybrid` symbols before `.generic`.
-    let (twobrids, hybrids, baseGeneric) := groupFlexibleSymbols cost
-    let (cc, totalRem) := usableColorCounts pool spend
-    if twobrids.isEmpty && hybrids.isEmpty then
-      return fixedPaid + Nat.min totalRem baseGeneric
-    else
-      let totalHybrids := hybrids.foldl (fun acc (_, _, k) => acc + k) 0
-      return solveTwobridsCover twobrids.toList hybrids.toList totalHybrids
-        cc totalRem fixedPaid baseGeneric cost.manaValue fixedPaid
+  -- Pass 1: cover fixed colored/colorless/Phyrexian symbols first.
+  let (pool, fixedPaid) := coverFixedPass cost.symbols 0 spend p 0
+  -- Pass 2: backtrack over `.twobrid` and `.hybrid` symbols before `.generic`.
+  let (twobrids, hybrids, baseGeneric) := groupFlexibleSymbols cost
+  let (cc, totalRem) := usableColorCounts pool spend
+  if twobrids.isEmpty && hybrids.isEmpty then
+    fixedPaid + Nat.min totalRem baseGeneric
+  else
+    let totalHybrids := hybrids.foldl (fun acc (_, _, k) => acc + k) 0
+    solveTwobridsCover twobrids.toList hybrids.toList totalHybrids
+      cc totalRem fixedPaid baseGeneric cost.manaValue fixedPaid
 
 /-- One `{C}×n` fragment, plus optional restriction labels. -/
 def poolPart (letter : String) (free elf inst : Nat) (hero := 0) (villain := 0)

@@ -94,19 +94,28 @@ def withType (out : ManaOutput) (t : ManaType) : Option (Array ManaType) :=
       if includeColorless then some (if allowed.contains .colorless then #[.colorless] else #[])
       else none
 
+/-- Index-bounded loop helper for `multisetChoicesGo`. -/
+def multisetChoicesLoop (ts : Array ManaType) (acc : Array ManaType)
+    (go : Nat → Array ManaType → Array (Array ManaType))
+    (idx : Nat) (out : Array (Array ManaType)) : Array (Array ManaType) :=
+  if hidx : idx < ts.size then
+    multisetChoicesLoop ts acc go (idx + 1) (out ++ go idx (acc.push (ts[idx]'hidx)))
+  else
+    out
+termination_by ts.size - idx
+
+/-- Recursive accumulator helper for `multisetChoices`. -/
+def multisetChoicesGo (ts : Array ManaType) :
+    Nat → Nat → Array ManaType → Array (Array ManaType)
+  | _, 0, acc => #[acc]
+  | startIdx, rem' + 1, acc =>
+    multisetChoicesLoop ts acc (fun idx acc' => multisetChoicesGo ts idx rem' acc') startIdx #[]
+
 /-- Distinct multisets of `n` mana types chosen from `ts` in `ts` index order. -/
 def multisetChoices (ts : Array ManaType) (n : Nat) : Array (Array ManaType) :=
-  let rec go (startIdx rem : Nat) (acc : Array ManaType) : Array (Array ManaType) :=
-    match rem with
-    | 0 => #[acc]
-    | rem' + 1 => Id.run do
-      let mut out : Array (Array ManaType) := #[]
-      for idx in [startIdx : ts.size] do
-        out := out ++ go idx rem' (acc.push ts[idx]!)
-      return out
   if n == 0 then #[#[]]
   else if ts.isEmpty then #[]
-  else go 0 n #[]
+  else multisetChoicesGo ts 0 n #[]
 
 /-- All distinct non-empty mana tuples this output can add (including mixed-color
 tuples for `.combination ts n`, CR 106.1). -/
