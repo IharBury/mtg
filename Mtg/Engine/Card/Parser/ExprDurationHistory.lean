@@ -13,39 +13,10 @@ namespace Mtg.Engine.Parser
 open Mtg.Engine
 open Mtg.Engine.OracleNorm
 
-/-- Parse a turn-history condition clause ending in `"this turn"` or `"last turn"`. -/
-def parseTurnHistory? (raw : String) : Option EventHistoryPred := Id.run do
-  let sl := LowerSlice.ofClean raw
-  let low := sl.low
-  if low == "you've scried this turn" || low == "you scried this turn" then
-    return some (.scriedThisTurn .you)
-  if low == "you've surveilled this turn" || low == "you surveilled this turn" then
-    return some (.surveilledThisTurn .you)
-  if let some pre := sl.dropSuffixLow? " scried this turn" then
-    if let some pf := parsePlayerFilter? pre then return some (.scriedThisTurn pf)
-  if let some pre := sl.dropSuffixLow? " surveilled this turn" then
-    if let some pf := parsePlayerFilter? pre then return some (.surveilledThisTurn pf)
-
-  let (body0, isLastTurn) ←
-    match sl.dropSuffixLow? " last turn" with
-    | some b => (b, true)
-    | none =>
-      match sl.dropSuffixLow? " this turn" with
-      | some b => (b, false)
-      | none => return none
-  let body :=
-    let b1 :=
-      match dropPrefixCI? body0 "you've " with
-      | some r => "you " ++ r
-      | none =>
-        match dropPrefixCI? body0 "you have " with
-        | some r => "you " ++ r
-        | none => body0
-    b1.replace " drawn " " drew "
-  let bSl := LowerSlice.of body
+@[noinline] private def parseTurnHistoryZoneChange? (bSl : LowerSlice)
+    (isLastTurn : Bool) : Option EventHistoryPred := Id.run do
   let wrap (who : PlayerFilter) (pat : EventPattern) : EventHistoryPred :=
     if isLastTurn then .eventOccurredLastTurn who pat else .eventOccurredThisTurn who pat
-
   if let some npStr := bSl.dropSuffixLow? " died" then
     if let some (cntStr, restNp) := splitFirstCI? npStr " or more " then
       match parseNatWord? cntStr, parseNounPhrase restNp with
@@ -78,7 +49,12 @@ def parseTurnHistory? (raw : String) : Option EventHistoryPred := Id.run do
     return (parseEnteredCounted npStr).map fun (pred, n) => wrap .any (.permanentEntered pred n)
   if let some npStr := bSl.dropSuffixLow? " entered" then
     return (parseEnteredCounted npStr).map fun (pred, n) => wrap .any (.permanentEntered pred n)
+  return none
 
+@[noinline] private def parseTurnHistoryPlayerAction? (bSl : LowerSlice)
+    (isLastTurn : Bool) : Option EventHistoryPred := Id.run do
+  let wrap (who : PlayerFilter) (pat : EventPattern) : EventHistoryPred :=
+    if isLastTurn then .eventOccurredLastTurn who pat else .eventOccurredThisTurn who pat
   if let some (whoStr, npStr) := bSl.splitFirstLow? " attacked with " false then
     if let some pf := parsePlayerFilter? whoStr then
       if let some (cntStr, restNp) := splitFirstCI? npStr " or more " then
@@ -133,6 +109,12 @@ def parseTurnHistory? (raw : String) : Option EventHistoryPred := Id.run do
       if let some cntStr := dropSuffixCI? rest " or more life" then
         if let some n := parseNatWord? cntStr then return some (wrap pf (.lostLife n))
 
+  return none
+
+@[noinline] private def parseTurnHistoryDamageMisc? (bSl : LowerSlice)
+    (isLastTurn : Bool) : Option EventHistoryPred := Id.run do
+  let wrap (who : PlayerFilter) (pat : EventPattern) : EventHistoryPred :=
+    if isLastTurn then .eventOccurredLastTurn who pat else .eventOccurredThisTurn who pat
   for (sfx, combatOnly, noncombatOnly) in
       [(" were dealt combat damage", true, false),
        (" was dealt combat damage", true, false),
@@ -179,6 +161,40 @@ def parseTurnHistory? (raw : String) : Option EventHistoryPred := Id.run do
         return some (wrap pf (.beheld sub))
 
   return none
+
+/-- Parse a turn-history condition clause ending in `"this turn"` or `"last turn"`. -/
+def parseTurnHistory? (raw : String) : Option EventHistoryPred := Id.run do
+  let sl := LowerSlice.ofClean raw
+  let low := sl.low
+  if low == "you've scried this turn" || low == "you scried this turn" then
+    return some (.scriedThisTurn .you)
+  if low == "you've surveilled this turn" || low == "you surveilled this turn" then
+    return some (.surveilledThisTurn .you)
+  if let some pre := sl.dropSuffixLow? " scried this turn" then
+    if let some pf := parsePlayerFilter? pre then return some (.scriedThisTurn pf)
+  if let some pre := sl.dropSuffixLow? " surveilled this turn" then
+    if let some pf := parsePlayerFilter? pre then return some (.surveilledThisTurn pf)
+
+  let (body0, isLastTurn) ←
+    match sl.dropSuffixLow? " last turn" with
+    | some b => (b, true)
+    | none =>
+      match sl.dropSuffixLow? " this turn" with
+      | some b => (b, false)
+      | none => return none
+  let body :=
+    let b1 :=
+      match dropPrefixCI? body0 "you've " with
+      | some r => "you " ++ r
+      | none =>
+        match dropPrefixCI? body0 "you have " with
+        | some r => "you " ++ r
+        | none => body0
+    b1.replace " drawn " " drew "
+  let bSl := LowerSlice.of body
+  if let some r := parseTurnHistoryZoneChange? bSl isLastTurn then return some r
+  if let some r := parseTurnHistoryPlayerAction? bSl isLastTurn then return some r
+  return parseTurnHistoryDamageMisc? bSl isLastTurn
 
 /-- Stage-4 compositional Oracle duration parser (`DurationExpr`, CR 611.2a–b). -/
 def parseDuration (raw : String) : Option DurationExpr := Id.run do

@@ -38,7 +38,9 @@ import Mtg.Engine.MbcOracleTests3
 import Mtg.Engine.MbcOracleTests4
 import Mtg.Engine.MbaOracleTests
 import Mtg.Engine.MbaOracleTests2
-import Mtg.Engine.CatalogModelTests
+import Mtg.Engine.CatalogModelTestsA
+import Mtg.Engine.CatalogModelTestsB
+import Mtg.Engine.CatalogModelTestsC
 
 /-!
 # Unique Oracle rulings

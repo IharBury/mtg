@@ -569,10 +569,6 @@ def rulebreaker? (c : CardDef) : Option RulebreakerSpec :=
 def isLegendarySorcery (c : CardDef) : Bool :=
   c.hasSupertype .legendary && c.isSorcery
 
-/-- True when `c` has printed `Start your engines!` (CR 702.179). -/
-def hasStartYourEngines (c : CardDef) : Bool :=
-  c.keywords.contains .startYourEngines
-
 /-- True when this card has an opening-hand battlefield placement static ability (CR 103.6). -/
 def mayBeginOnBattlefield (c : CardDef) : Bool :=
   c.staticAbilities.any fun ab =>

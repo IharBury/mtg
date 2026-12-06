@@ -1,5 +1,7 @@
 import Mtg.Engine.Proofs.Primitives
-import Mtg.Engine.Proofs.TypeLineDeck
+import Mtg.Engine.Proofs.TypeLine
+import Mtg.Engine.Proofs.Deck
+import Mtg.Engine.Proofs.ColorMana
 
 /-!
 # Formal Proof Suites (`Mtg.Engine.Proofs`)

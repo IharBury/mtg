@@ -266,6 +266,302 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
       (applied := applied) (maxSteps := 32)
   return { res.state with applied := res.applied, choice? := res.choice? }
 
+private structure MoveArrivalResult where
+  fresh : GameObject
+  entersWith : CounterBag
+  weaverBonus : Nat
+  impendingNotCreature : Bool
+  faceDown : Bool
+  allApplied : Array ReplacementId
+  finalCause : Option EventCause
+  choice? : Option (PlayerId × Array ReplacementId)
+  tempCopyUntilEot : Option (CardDef × CardDef)
+  stayNoAuraHost : Bool
+  stayInstantSorceryDfc : Bool
+
+@[noinline] private def buildMoveArrival (g : Game) (old : GameObject) (targetZone : Zone)
+    (asOf : Nat) (controller : Option PlayerId) (tapped summoningSick : Bool)
+    (attachedTo : Option ObjectId) (applyHope : Bool)
+    (resolvedAttackTarget : Option AttackTarget)
+    (returnedAsArtifact onlyFoodArtifact nightBack : Bool)
+    (extraEntersWith : CounterBag) (preBattlefield : Option (Array GameObject))
+    (isCopy : Option Bool) (overridePrinted adventurerCard : Option CardDef)
+    (faceDown? : Option Bool) (fromStackTime? : Option Nat)
+    (enterMods : Array EnterMod) (quietMove : Bool)
+    (applied : Array ReplacementId) (curCause : Option EventCause) : MoveArrivalResult :=
+  let newId : ObjectId := ⟨g.nextObjectId⟩
+  let ts := g.timestamp + 1
+  let leavingPlay :=
+    (old.zone == .battlefield || old.zone == .stack) &&
+      targetZone != .battlefield && targetZone != .stack
+  let printed0 :=
+    match overridePrinted with
+    | some p => p
+    | none =>
+      if old.zone == .stack && targetZone != .stack then
+        match old.adventurerCard with
+        | some advOrig => advOrig
+        | none =>
+          if leavingPlay && old.status.transformed then
+            match old.printed.otherFace with
+            | some front =>
+              let keepToken := old.printed.isToken
+              { front with
+                isToken := keepToken
+                otherFace := some { old.printed with isToken := keepToken, otherFace := none } }
+            | none => old.printed
+          else old.printed
+      else if leavingPlay && old.status.transformed then
+        match old.printed.otherFace with
+        | some front =>
+          let keepToken := old.printed.isToken
+          { front with
+            isToken := keepToken
+            otherFace := some { old.printed with isToken := keepToken, otherFace := none } }
+        | none => old.printed
+      else old.printed
+  -- CR 608.3f / 707.10f: a resolving or entering copy of a permanent becomes
+  -- a token as it enters the battlefield.
+  let printed :=
+    if (isCopy.getD old.isCopy) && targetZone == .battlefield && !printed0.isToken then
+      { printed0 with
+        isToken := true
+        otherFace := printed0.otherFace.map fun f => { f with isToken := true } }
+    else printed0
+  let isManifest := targetZone == .battlefield && enterMods.contains .manifest
+  let faceDown := isManifest || faceDown?.getD (targetZone == .battlefield && old.zone == .stack && old.status.faceDown)
+  let fromStackTime :=
+    fromStackTime?.getD (if targetZone == .battlefield && old.zone == .stack then old.status.time else 0)
+  let prepared :=
+    targetZone == .battlefield && !faceDown && printed.entersPrepared
+  let preImpendingNotCreature :=
+    (old.zone == .stack || fromStackTime?.isSome) && targetZone == .battlefield &&
+      printed.impending.isSome && fromStackTime > 0
+  let baseStatus : Status :=
+    if targetZone == .battlefield then
+      { faceDown := faceDown
+        manifested := isManifest
+        tapped := tapped
+        summoningSick := summoningSick
+        attackingTarget := resolvedAttackTarget
+        prepared := prepared }
+    else if targetZone == .stack || targetZone == .exile then
+      { faceDown := faceDown }
+    else {}
+  let candidate : GameObject := {
+    id := newId
+    printed
+    owner := old.owner
+    controller := controller
+    defaultController := if targetZone == .battlefield then controller else none
+    zone := targetZone
+    status := baseStatus
+    timestamp := ts
+    -- CR 704.5e / 707.10a / 707.12: preserve `isCopy` across any non-battlefield
+    -- zone transition so countered/bounced copies moved again before SBAs run
+    -- still cease to exist via `ceasedToExist`, while playable exiled card copies
+    -- remain copies on `.exile → .stack` and become tokens on `.battlefield`.
+    isCopy := isCopy.getD
+      (if targetZone != .battlefield then old.isCopy else false)
+    isCommander := old.isCommander
+    adventurerCard := if targetZone == .stack then adventurerCard.orElse (fun _ => old.adventurerCard) else none
+    attachedTo := if targetZone == .battlefield then attachedTo else none
+    chosenX := if targetZone == .stack then old.chosenX else none
+  }
+  if targetZone == .battlefield then
+    let gForArrival :=
+      installArrivalEffects g newId none preImpendingNotCreature
+        returnedAsArtifact onlyFoodArtifact enterMods (record := false)
+    let manaRiderPlusOnes : Nat :=
+      if old.zone == .stack && g.isCreature old then
+        GameEvent.plusOneCounterManaRidersSpentOn g.events old.id
+      else 0
+    let effectiveExtraCounters : CounterBag :=
+      if manaRiderPlusOnes > 0 then
+        extraEntersWith.add .plusOnePlusOne manaRiderPlusOnes
+      else extraEntersWith
+    let etb :=
+      gForArrival.applyEtbReplacements candidate
+        (fromStackTime := fromStackTime)
+        (applyHope := applyHope)
+        (asOf := asOf)
+        (extraCounters := effectiveExtraCounters)
+        (leavingPlay := leavingPlay)
+        (forceBackFace := nightBack)
+        (applied := applied)
+        (cause := curCause)
+        (nonCastBattlefield := old.zone != .stack || attachedTo.isNone)
+        (preBattlefield := preBattlefield)
+        (originStackId? := if old.zone == .stack then some old.id else none)
+    let postImpendingNotCreature :=
+      preImpendingNotCreature && ((!quietMove && etb.choice?.isSome) || etb.entersWith.count .time > 0)
+    { fresh := etb.candidate
+      entersWith := etb.entersWith
+      weaverBonus := etb.weaverBonus
+      impendingNotCreature := postImpendingNotCreature
+      faceDown
+      allApplied := etb.applied
+      finalCause := etb.cause
+      choice? := etb.choice?
+      tempCopyUntilEot := etb.tempCopyUntilEot
+      stayNoAuraHost := etb.stayInOriginNoAuraHost
+      stayInstantSorceryDfc := etb.stayInOriginInstantOrSorceryDfc }
+  else
+    let candidate' :=
+      if targetZone == .exile && !extraEntersWith.isEmpty then
+        { candidate with status := candidate.status.withCounterBag extraEntersWith }
+      else candidate
+    let entersExile := if targetZone == .exile then extraEntersWith else #[]
+    { fresh := candidate'
+      entersWith := entersExile
+      weaverBonus := 0
+      impendingNotCreature := preImpendingNotCreature
+      faceDown
+      allApplied := applied
+      finalCause := curCause
+      choice? := none
+      tempCopyUntilEot := none
+      stayNoAuraHost := false
+      stayInstantSorceryDfc := false }
+
+@[noinline] private def buildMoveRecordEvent (g : Game) (old : GameObject) (beforeSnap : EventObject)
+    (dest : Zone) (controller : Option PlayerId) (verb : Option ZoneVerb) (actor : Option PlayerId)
+    (libraryPosition : Option LibraryPosition) (returnedAsArtifact onlyFoodArtifact : Bool)
+    (enterMods : Array EnterMod) (exileInstead finalDiscarded : Bool)
+    (arr : MoveArrivalResult) : GameEvent × EventCause :=
+  let fresh := arr.fresh
+  let newId := fresh.id
+  let freshForSnap : GameObject :=
+    match arr.tempCopyUntilEot with
+    | some (_, copyCard) =>
+      let copyCard' := if fresh.printed.isToken then { copyCard with isToken := true } else copyCard
+      { fresh with printed := copyCard' }
+    | none => fresh
+  let needsSnapSwap : Bool :=
+    dest == .battlefield || old.zone == .battlefield ||
+      !freshForSnap.printed.staticAbilities.isEmpty ||
+      !freshForSnap.printed.power.all (fun | .fixed _ => true | _ => false) ||
+      !freshForSnap.printed.toughness.all (fun | .fixed _ => true | _ => false)
+  let gWithFresh : Game :=
+    let gBase := if needsSnapSwap then g.swapObjectById old.id freshForSnap else g
+    if dest == .battlefield then
+      installArrivalEffects gBase newId arr.tempCopyUntilEot arr.impendingNotCreature
+        returnedAsArtifact onlyFoodArtifact enterMods
+        (record := false) (dedupSubtypeObj? := some freshForSnap)
+    else gBase
+  let afterSnap : EventObject :=
+    match arr.tempCopyUntilEot with
+    | some (origPrinted, _) =>
+      { gWithFresh.snapshot freshForSnap with
+        printed := some origPrinted
+        isCopy := fresh.isCopy }
+    | none => gWithFresh.snapshot freshForSnap
+  let finalVerb : Option ZoneVerb :=
+    if verb == some .sacrifice then some .sacrifice
+    else if finalDiscarded || verb == some .discard then some .discard
+    else if verb == some .mill then some .mill
+    else if verb == some .destroy then some .destroy
+    else if exileInstead then some .exile
+    else verb
+  let resolvedFinalCause :=
+    g.resolveOptionalCause arr.finalCause
+      (fallbackCtrl := actor.orElse (fun _ =>
+        controller.orElse (fun _ => (g.controllerOf old).orElse (fun _ => some old.owner))))
+  let happened :=
+    GameEvent.moved g.turnNumber beforeSnap old.zone dest
+      (discarded := finalDiscarded)
+      (after := some afterSnap)
+      (verb := finalVerb)
+      (actor := actor)
+      (entersWith := arr.entersWith)
+      (libraryPosition := libraryPosition)
+      (cause := resolvedFinalCause)
+  (happened, resolvedFinalCause)
+
+@[noinline] private def finishMovePostRecord (preMove g : Game) (localHooks : MovementHooks)
+    (old : GameObject) (oldName : String) (dest : Zone)
+    (returnedAsArtifact onlyFoodArtifact : Bool) (enterMods : Array EnterMod)
+    (effSkipIds : Array ObjectId) (moveRep : ZoneMoveReplacementResult)
+    (arr : MoveArrivalResult) (resolvedFinalCause : EventCause) : Game :=
+  let fresh := arr.fresh
+  let newId := fresh.id
+  let happenedCause :=
+    (g.events.findSomeRev? (·.cause?)).getD resolvedFinalCause
+  let baseHappenedCause := happenedCause.unreplaced
+  let g : Game :=
+    match (if dest == .battlefield then fresh.status.attackingTarget else none), g.findObject? newId with
+    | some tgt, some curObj =>
+      if curObj.isOnBattlefield then
+        let alone := !g.battlefield.any (fun x => x.id != curObj.id && x.status.attacking)
+        let atkSnap :=
+          { (g.snapshot curObj) with
+            attacking := true
+            attackingTarget := some tgt
+            attackingAlone := alone }
+        g.record (GameEvent.becameAttacking g.turnNumber atkSnap tgt
+          (cause := baseHappenedCause))
+      else g
+    | _, _ => g
+  let g := g.expireLeavingObjectEffectsWithLogsWith localHooks old (preState? := some preMove)
+    (skipLogIds := effSkipIds) (includeWhileSource := old.zone == .battlefield)
+  let g :=
+    match g.findObject? newId with
+    | some _ =>
+      if dest == Zone.battlefield then
+        installArrivalEffects g newId arr.tempCopyUntilEot arr.impendingNotCreature
+          returnedAsArtifact onlyFoodArtifact enterMods
+          (record := true) (baseCause := some baseHappenedCause)
+          (hooks? := some localHooks)
+          (betweenBaseAndMods := fun g =>
+            let g : Game :=
+              if old.zone == .stack && preMove.isCreature old &&
+                  GameEvent.riderManaSpentOn g.events old.id .gainsHaste then
+                g.createEffectWith localHooks
+                  (.layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none) .indefinite)
+                  (cause := some baseHappenedCause)
+              else g
+            -- CR 702.62a: A creature spell cast via suspend gains haste until its
+            -- controller loses control of the spell or the permanent it becomes.
+            if old.zone == .stack then
+              match preMove.activeEffects.findSome? (fun (eid, eff) =>
+                match eff with
+                | .layered (.objects ids) (.abilities ab _) (.whileControlledBy sid ctrl) =>
+                  if sid == old.id && ids.contains old.id && ab.keywords.contains Keyword.haste &&
+                      preMove.controllerOf old == some ctrl &&
+                      preMove.durationActive (.whileControlledBy sid ctrl) then
+                    some (eid, ctrl)
+                  else none
+                | _ => none) with
+              | some (oldEid, ctrl) =>
+                let g := g.expireEffectByIdWith localHooks oldEid (cause := some baseHappenedCause)
+                if (g.findObject? newId).any (fun o => o.isOnBattlefield && g.controllerOf o == some ctrl) then
+                  g.createEffectWith localHooks
+                    (.layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none)
+                      (.whileControlledBy newId ctrl))
+                    (cause := some baseHappenedCause)
+                else g
+              | none => g
+            else g)
+      else g
+    | none => g
+  let g :=
+    match moveRep.reboundController? with
+    | some rbCtrl =>
+      if dest == .exile then
+        g.registerDelayedTrigger
+          { controller := rbCtrl
+            source := g.findObject? newId
+            kind := .reboundCast newId
+            cause := baseHappenedCause }
+          |>.logMsg s!"{oldName} is exiled with rebound (CR 702.88a)"
+      else g
+    | none => g
+  let g :=
+    if arr.weaverBonus > 0 then
+      g.logMsg s!"{g.nameWithToken (g.object! newId)} enters with {arr.weaverBonus} additional +1/+1 counter(s)"
+    else g
+  reconcileControlAfterTransitionWith preMove g localHooks (cause := some baseHappenedCause)
+
 mutual
 
 /-- `partial` because linked-exile returns recurse into `move` (CR 610.3). -/
@@ -334,121 +630,11 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
         else rawBeforeSnap
       let buildArrival (g : Game) (targetZone : Zone) (asOf : Nat)
           (applied : Array ReplacementId := #[]) (curCause : Option EventCause := cause) :
-          GameObject × CounterBag × Nat × Bool × Bool × Array ReplacementId × Option EventCause × Option (PlayerId × Array ReplacementId) × Option (CardDef × CardDef) × (Bool × Bool) :=
-        let newId : ObjectId := ⟨g.nextObjectId⟩
-        let ts := g.timestamp + 1
-        let leavingPlay :=
-          (old.zone == .battlefield || old.zone == .stack) &&
-            targetZone != .battlefield && targetZone != .stack
-        let printed0 :=
-          match overridePrinted with
-          | some p => p
-          | none =>
-            if old.zone == .stack && targetZone != .stack then
-              match old.adventurerCard with
-              | some advOrig => advOrig
-              | none =>
-                if leavingPlay && old.status.transformed then
-                  match old.printed.otherFace with
-                  | some front =>
-                    let keepToken := old.printed.isToken
-                    { front with
-                      isToken := keepToken
-                      otherFace := some { old.printed with isToken := keepToken, otherFace := none } }
-                  | none => old.printed
-                else old.printed
-            else if leavingPlay && old.status.transformed then
-              match old.printed.otherFace with
-              | some front =>
-                let keepToken := old.printed.isToken
-                { front with
-                  isToken := keepToken
-                  otherFace := some { old.printed with isToken := keepToken, otherFace := none } }
-              | none => old.printed
-            else old.printed
-        -- CR 608.3f / 707.10f: a resolving or entering copy of a permanent becomes
-        -- a token as it enters the battlefield.
-        let printed :=
-          if (isCopy.getD old.isCopy) && targetZone == .battlefield && !printed0.isToken then
-            { printed0 with
-              isToken := true
-              otherFace := printed0.otherFace.map fun f => { f with isToken := true } }
-          else printed0
-        let isManifest := targetZone == .battlefield && enterMods.contains .manifest
-        let faceDown := isManifest || faceDown?.getD (targetZone == .battlefield && old.zone == .stack && old.status.faceDown)
-        let fromStackTime :=
-          fromStackTime?.getD (if targetZone == .battlefield && old.zone == .stack then old.status.time else 0)
-        let prepared :=
-          targetZone == .battlefield && !faceDown && printed.entersPrepared
-        let preImpendingNotCreature :=
-          (old.zone == .stack || fromStackTime?.isSome) && targetZone == .battlefield &&
-            printed.impending.isSome && fromStackTime > 0
-        let baseStatus : Status :=
-          if targetZone == .battlefield then
-            { faceDown := faceDown
-              manifested := isManifest
-              tapped := tapped
-              summoningSick := summoningSick
-              attackingTarget := resolvedAttackTarget
-              prepared := prepared }
-          else if targetZone == .stack || targetZone == .exile then
-            { faceDown := faceDown }
-          else {}
-        let candidate : GameObject := {
-          id := newId
-          printed
-          owner := old.owner
-          controller := controller
-          defaultController := if targetZone == .battlefield then controller else none
-          zone := targetZone
-          status := baseStatus
-          timestamp := ts
-          -- CR 704.5e / 707.10a / 707.12: preserve `isCopy` across any non-battlefield
-          -- zone transition so countered/bounced copies moved again before SBAs run
-          -- still cease to exist via `ceasedToExist`, while playable exiled card copies
-          -- remain copies on `.exile → .stack` and become tokens on `.battlefield`.
-          isCopy := isCopy.getD
-            (if targetZone != .battlefield then old.isCopy else false)
-          isCommander := old.isCommander
-          adventurerCard := if targetZone == .stack then adventurerCard.orElse (fun _ => old.adventurerCard) else none
-          attachedTo := if targetZone == .battlefield then attachedTo else none
-          chosenX := if targetZone == .stack then old.chosenX else none
-        }
-        if targetZone == .battlefield then
-          let gForArrival :=
-            installArrivalEffects g newId none preImpendingNotCreature
-              returnedAsArtifact onlyFoodArtifact enterMods (record := false)
-          let manaRiderPlusOnes : Nat :=
-            if old.zone == .stack && g.isCreature old then
-              GameEvent.plusOneCounterManaRidersSpentOn g.events old.id
-            else 0
-          let effectiveExtraCounters : CounterBag :=
-            if manaRiderPlusOnes > 0 then
-              extraEntersWith.add .plusOnePlusOne manaRiderPlusOnes
-            else extraEntersWith
-          let etb :=
-            gForArrival.applyEtbReplacements candidate
-              (fromStackTime := fromStackTime)
-              (applyHope := applyHope)
-              (asOf := asOf)
-              (extraCounters := effectiveExtraCounters)
-              (leavingPlay := leavingPlay)
-              (forceBackFace := nightBack)
-              (applied := applied)
-              (cause := curCause)
-              (nonCastBattlefield := old.zone != .stack || attachedTo.isNone)
-              (preBattlefield := preBattlefield)
-              (originStackId? := if old.zone == .stack then some old.id else none)
-          let postImpendingNotCreature :=
-            preImpendingNotCreature && ((!quietMove && etb.choice?.isSome) || etb.entersWith.count .time > 0)
-          (etb.candidate, etb.entersWith, etb.weaverBonus, postImpendingNotCreature, faceDown, etb.applied, etb.cause, etb.choice?, etb.tempCopyUntilEot, (etb.stayInOriginNoAuraHost, etb.stayInOriginInstantOrSorceryDfc))
-        else
-          let candidate' :=
-            if targetZone == .exile && !extraEntersWith.isEmpty then
-              { candidate with status := candidate.status.withCounterBag extraEntersWith }
-            else candidate
-          let entersExile := if targetZone == .exile then extraEntersWith else #[]
-          (candidate', entersExile, 0, preImpendingNotCreature, faceDown, applied, curCause, none, none, (false, false))
+          MoveArrivalResult :=
+        buildMoveArrival g old targetZone asOf controller tapped summoningSick attachedTo applyHope
+          resolvedAttackTarget returnedAsArtifact onlyFoodArtifact nightBack extraEntersWith
+          preBattlefield isCopy overridePrinted adventurerCard faceDown? fromStackTime? enterMods
+          quietMove applied curCause
       -- Run the CR 616.1 replacement loop for leaving/destination replacements (CR 614.6).
       let origDest := dest
       let moveRep :=
@@ -462,8 +648,8 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
         else none
       let (preCheckArrivalChoice?, preCheckStayNoAuraHost, preCheckStayInstantSorceryDfc, preCheckAllApplied) :=
         match preCheckArrival? with
-        | some (_, _, _, _, _, app, _, ch?, _, (stayNoHost, stayInstSorcDfc)) =>
-          (ch?, stayNoHost, stayInstSorcDfc, app)
+        | some arr =>
+          (arr.choice?, arr.stayNoAuraHost, arr.stayInstantSorceryDfc, arr.allApplied)
         | none => (none, false, false, moveRep.applied)
       match (if quietMove then none else moveRep.choice?.orElse (fun _ => preCheckArrivalChoice?)) with
       | some (chooser, choices) =>
@@ -565,12 +751,12 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
       let asOf := g.timestamp
       -- Reuse `preCheckArrival?` whenever `old.zone != .battlefield` (no unattach/unprepare
       -- mutated `g` or `g.timestamp` between the pre-check and arrival).
-      let (fresh, entersWith, weaverBonus, impendingNotCreature, _faceDown, allApplied, finalCause, _, tempCopyUntilEot, _) :=
+      let arr :=
         match (if old.zone != .battlefield && !finalityExile then preCheckArrival? else none) with
         | some cached => cached
         | none => buildArrival g dest asOf moveRep.applied moveRep.cause
-      let g := g.consumeReplacementOrder allApplied
-      let newId := fresh.id
+      let g := g.consumeReplacementOrder arr.allApplied
+      let newId := arr.fresh.id
       let g :=
         if exileInstead then
           -- CR 700.4: only a battlefield-to-graveyard move is "dying".
@@ -584,131 +770,15 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
               -- CR 702.34a: a stack-leave replacement to a non-graveyard zone.
               g.logMsg s!"{oldName} is exiled instead of leaving the stack (CR 614.6)"
         else g
-      let freshForSnap : GameObject :=
-        match tempCopyUntilEot with
-        | some (_, copyCard) =>
-          let copyCard' := if fresh.printed.isToken then { copyCard with isToken := true } else copyCard
-          { fresh with printed := copyCard' }
-        | none => fresh
-      let needsSnapSwap : Bool :=
-        dest == .battlefield || old.zone == .battlefield ||
-          !freshForSnap.printed.staticAbilities.isEmpty ||
-          !freshForSnap.printed.power.all (fun | .fixed _ => true | _ => false) ||
-          !freshForSnap.printed.toughness.all (fun | .fixed _ => true | _ => false)
-      let gWithFresh : Game :=
-        let gBase := if needsSnapSwap then g.swapObjectById id freshForSnap else g
-        if dest == .battlefield then
-          installArrivalEffects gBase newId tempCopyUntilEot impendingNotCreature
-            returnedAsArtifact onlyFoodArtifact enterMods
-            (record := false) (dedupSubtypeObj? := some freshForSnap)
-        else gBase
-      let afterSnap : EventObject :=
-        match tempCopyUntilEot with
-        | some (origPrinted, _) =>
-          { gWithFresh.snapshot freshForSnap with
-            printed := some origPrinted
-            isCopy := fresh.isCopy }
-        | none => gWithFresh.snapshot freshForSnap
-      let finalVerb : Option ZoneVerb :=
-        if verb == some .sacrifice then some .sacrifice
-        else if finalDiscarded || verb == some .discard then some .discard
-        else if verb == some .mill then some .mill
-        else if verb == some .destroy then some .destroy
-        else if exileInstead then some .exile
-        else verb
-      let resolvedFinalCause :=
-        g.resolveOptionalCause finalCause
-          (fallbackCtrl := actor.orElse (fun _ =>
-            controller.orElse (fun _ => (g.controllerOf old).orElse (fun _ => some old.owner))))
-      let happened :=
-        GameEvent.moved g.turnNumber beforeSnap old.zone dest
-          (discarded := finalDiscarded)
-          (after := some afterSnap)
-          (verb := finalVerb)
-          (actor := actor)
-          (entersWith := entersWith)
-          (libraryPosition := libraryPosition)
-          (cause := resolvedFinalCause)
+      let (happened, resolvedFinalCause) :=
+        buildMoveRecordEvent g old beforeSnap dest controller verb actor libraryPosition
+          returnedAsArtifact onlyFoodArtifact enterMods exileInstead finalDiscarded arr
       -- The object that arrives has a new id (CR 400.7). `applyZoneEvent` updates
       -- `g.objects`, zone lists, `nextObjectId`, and `timestamp`.
       let preMove := g
       let g := g.record happened
-      let happenedCause :=
-        (g.events.findSomeRev? (·.cause?)).getD resolvedFinalCause
-      let baseHappenedCause := happenedCause.unreplaced
-      let g : Game :=
-        match (if dest == .battlefield then fresh.status.attackingTarget else none), g.findObject? newId with
-        | some tgt, some curObj =>
-          if curObj.isOnBattlefield then
-            let alone := !g.battlefield.any (fun x => x.id != curObj.id && x.status.attacking)
-            let atkSnap :=
-              { (g.snapshot curObj) with
-                attacking := true
-                attackingTarget := some tgt
-                attackingAlone := alone }
-            g.record (GameEvent.becameAttacking g.turnNumber atkSnap tgt
-              (cause := baseHappenedCause))
-          else g
-        | _, _ => g
-      let g := g.expireLeavingObjectEffectsWithLogsWith localHooks old (preState? := some preMove)
-        (skipLogIds := effSkipIds) (includeWhileSource := old.zone == .battlefield)
-      let g :=
-        match g.findObject? newId with
-        | some _ =>
-          if dest == Zone.battlefield then
-            installArrivalEffects g newId tempCopyUntilEot impendingNotCreature
-              returnedAsArtifact onlyFoodArtifact enterMods
-              (record := true) (baseCause := some baseHappenedCause)
-              (hooks? := some localHooks)
-              (betweenBaseAndMods := fun g =>
-                let g : Game :=
-                  if old.zone == .stack && preMove.isCreature old &&
-                      GameEvent.riderManaSpentOn g.events old.id .gainsHaste then
-                    g.createEffectWith localHooks
-                      (.layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none) .indefinite)
-                      (cause := some baseHappenedCause)
-                  else g
-                -- CR 702.62a: A creature spell cast via suspend gains haste until its
-                -- controller loses control of the spell or the permanent it becomes.
-                if old.zone == .stack then
-                  match preMove.activeEffects.findSome? (fun (eid, eff) =>
-                    match eff with
-                    | .layered (.objects ids) (.abilities ab _) (.whileControlledBy sid ctrl) =>
-                      if sid == old.id && ids.contains old.id && ab.keywords.contains Keyword.haste &&
-                          preMove.controllerOf old == some ctrl &&
-                          preMove.durationActive (.whileControlledBy sid ctrl) then
-                        some (eid, ctrl)
-                      else none
-                    | _ => none) with
-                  | some (oldEid, ctrl) =>
-                    let g := g.expireEffectByIdWith localHooks oldEid (cause := some baseHappenedCause)
-                    if (g.findObject? newId).any (fun o => o.isOnBattlefield && g.controllerOf o == some ctrl) then
-                      g.createEffectWith localHooks
-                        (.layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none)
-                          (.whileControlledBy newId ctrl))
-                        (cause := some baseHappenedCause)
-                    else g
-                  | none => g
-                else g)
-          else g
-        | none => g
-      let g :=
-        match moveRep.reboundController? with
-        | some rbCtrl =>
-          if dest == .exile then
-            g.registerDelayedTrigger
-              { controller := rbCtrl
-                source := g.findObject? newId
-                kind := .reboundCast newId
-                cause := baseHappenedCause }
-              |>.logMsg s!"{oldName} is exiled with rebound (CR 702.88a)"
-          else g
-        | none => g
-      let g :=
-        if weaverBonus > 0 then
-          g.logMsg s!"{g.nameWithToken (g.object! newId)} enters with {weaverBonus} additional +1/+1 counter(s)"
-        else g
-      let g := reconcileControlAfterTransitionWith preMove g localHooks (cause := some baseHappenedCause)
+      let g := finishMovePostRecord preMove g localHooks old oldName dest returnedAsArtifact
+        onlyFoodArtifact enterMods effSkipIds moveRep arr resolvedFinalCause
       (g, (newId, headSource, true))
   if !didMove then (g, newId)
   else
@@ -995,9 +1065,10 @@ def reconcileControlWithSnapshot (preCtrls : Array PreControlEntry) (post : Game
     (includePhasedOut : Bool := false)
     (extraSkipIds : Array ObjectId := #[])
     (suppressInteractive : Bool := false)
-    (combatCause? : Option EventCause := none) : Game :=
+    (combatCause? : Option EventCause := none)
+    (preState? : Option Game := none) : Game :=
   reconcileControlWithSnapshotWith preCtrls post movementHooks
-    cause includePhasedOut extraSkipIds suppressInteractive combatCause?
+    cause includePhasedOut extraSkipIds suppressInteractive combatCause? preState?
 
 /-- Hook-free wrapper around `reconcileControlAfterTransitionWith`. -/
 def reconcileControlAfterTransition (pre post : Game)

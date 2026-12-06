@@ -1,6 +1,6 @@
 import Mtg.Engine.Card.Counter
 import Mtg.Engine.Card.TriggerPattern
-import Mtg.Engine.Game.Player
+import Mtg.Engine.Game.Stack
 import Mtg.Engine.Turn
 import Mtg.Engine.TypeLine
 import Mtg.Engine.Zone

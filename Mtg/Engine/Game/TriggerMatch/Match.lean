@@ -481,7 +481,7 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
       if let .generic pat grp intIf? eff oneShot expiry capTgts capSlots := dt.kind then
         let expiryOk : Bool :=
           match expiry with
-          | .whilePlayerHasCounter q k => decide ((pre.player q).counterCount k > 0)
+          | .whilePlayerHasCounter q k => pre.stillInGame q && decide ((pre.player q).counterCount k > 0)
           | _ => true
         if expiryOk then
         let mc : TriggerMatchCtx :=

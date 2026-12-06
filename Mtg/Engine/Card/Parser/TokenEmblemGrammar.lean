@@ -3,7 +3,7 @@ import Mtg.Engine.Card.Token
 import Mtg.Engine.Card.Parser.TextScan
 import Mtg.Engine.Card.Parser.Lexer
 import Mtg.Engine.Card.Parser.ExprNounValue
-import Mtg.Engine.Card.Parser.CostKeywordGrammar
+import Mtg.Engine.Card.Parser.KeywordGrammar
 import Mtg.Engine.Card.Parser.DiscourseBind
 
 /-!

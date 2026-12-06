@@ -11,152 +11,154 @@ import Mtg.Engine.Game.ResolutionChoices.Common
 namespace Mtg.Engine
 namespace Game
 
-/-- Handle `ResolutionChoice.chooseOption`. -/
-def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectId)
-    (kind : OptionChoiceKind) (answer : ChoiceAnswer) : Except String Game := do
-  match kind with
-  | .mode target available _ =>
-    match target with
-    | .interp isLibrary topLabel cardId? recordDilemma _ _ =>
-      let idx? : Option Nat :=
-        match answer with
-        | .mode i => some i
-        | .accept => if isLibrary then some 0 else none
-        | .decline => if isLibrary then some 1 else if topLabel == "forage" then some 2 else none
-        | _ => none
-      match idx? with
-      | none =>
-        if answer == .decline && available.isEmpty then
-          return g.deliverInterpDecline.finishResolutionChoice
-        throw (if isLibrary then "Choose top or bottom" else "Choose a mode")
-      | some idx =>
-        if !available.isEmpty && !available.contains idx then
-          throw "That mode cannot be chosen"
-        let g := if recordDilemma then g.record (GameEvent.facedDilemma g.turnNumber p) else g
-        let hasBranch := g.topInterp?.any fun st =>
-          match st.stack.back? with
-          | some (.chooseBranch ..) | some (.afterLibraryTopBottom ..) => true
-          | _ => false
-        if hasBranch then
-          return (g.deliverModeChoice idx).finishResolutionChoice
-        else if isLibrary then
-          match cardId?.bind g.findObject? with
-          | some o =>
-            if o.isOnBattlefield then
-              let pos : LibraryPosition := if idx == 0 then .top else .bottom
-              let side := if idx == 0 then "top" else "the bottom"
-              let (g, _) := g.move o.id (.library o.owner) none (libraryPosition := some pos)
-              let g :=
-                if (g.followMovedToZone? o.id (· == .library o.owner)).isSome then
-                  g.logMsg s!"{(g.player o.owner).name} puts {g.name o} on {side} of their library"
-                else g
-              return g.finishResolutionChoice
-            else return g.finishResolutionChoice
-          | none => return g.finishResolutionChoice
-        else
-          return g.finishResolutionChoice
-    | .stackTrigger objId minTotal maxTotal chosen =>
-      let commitModes (g : Game) (obj : GameObject) (modes : Array Effect) (picked : Array Nat) : Game :=
-        if picked.isEmpty then
-          let noop : Effect := { body := .noop }
-          let g := g.record (GameEvent.announced g.turnNumber obj.id (modes := #[]))
-          let g := g.changes #[
-            .object obj.id (.abilityEffect (some noop)),
-            .stackEntry obj.id (.targetsAnnounced true)]
-          g.finishResolutionChoice
-        else
-          let sorted := picked.qsort (· < ·)
-          let g := g.record (GameEvent.announced g.turnNumber obj.id (modes := sorted))
-          let g := g.record (GameEvent.facedDilemma g.turnNumber p (source? := some obj.id))
-          match combineTriggerModes (modes.map (fun m => g.expandEachOpponentEffect p m (some obj.id) (sourceId := obj.sourceId))) sorted with
-          | none => g.finishResolutionChoice
-          | some eff =>
-            let g := g.changeObject obj.id (.abilityEffect (some eff))
-            let g := if !eff.requiresTarget then g.change (.stackEntry obj.id (.targetsAnnounced true)) else g
-            g.finishResolutionChoice
+@[noinline] private def answerChooseOptionMode (g : Game) (p : PlayerId)
+    (target : ModeChoiceTarget) (available : Array Nat) (answer : ChoiceAnswer) :
+    Except String Game := do
+  match target with
+  | .interp isLibrary topLabel cardId? recordDilemma _ _ =>
+    let idx? : Option Nat :=
       match answer with
-      | .mode idx =>
-        let some obj := g.findObject? objId | return g.finishResolutionChoice
-        let modes := g.triggerModesOf obj
-        let some e := modes[idx]? |
-          throw "No such mode (CR 700.2)"
-        if chosen.contains idx then throw "That mode was already chosen (CR 700.2d)"
-        if !g.triggerModeChoosable p obj e then
-          throw "That mode has no legal target (CR 603.3c / 700.2b)"
-        let g := g.logMsg s!"{(g.player p).name} chooses mode {idx + 1} ({e.toNotation})"
-        let chosen := chosen.push idx
-        let maxEff := Nat.min maxTotal modes.size
+      | .mode i => some i
+      | .accept => if isLibrary then some 0 else none
+      | .decline => if isLibrary then some 1 else if topLabel == "forage" then some 2 else none
+      | _ => none
+    match idx? with
+    | none =>
+      if answer == .decline && available.isEmpty then
+        return g.deliverInterpDecline.finishResolutionChoice
+      throw (if isLibrary then "Choose top or bottom" else "Choose a mode")
+    | some idx =>
+      if !available.isEmpty && !available.contains idx then
+        throw "That mode cannot be chosen"
+      let g := if recordDilemma then g.record (GameEvent.facedDilemma g.turnNumber p) else g
+      let hasBranch := g.topInterp?.any fun st =>
+        match st.stack.back? with
+        | some (.chooseBranch ..) | some (.afterLibraryTopBottom ..) => true
+        | _ => false
+      if hasBranch then
+        return (g.deliverModeChoice idx).finishResolutionChoice
+      else if isLibrary then
+        match cardId?.bind g.findObject? with
+        | some o =>
+          if o.isOnBattlefield then
+            let pos : LibraryPosition := if idx == 0 then .top else .bottom
+            let side := if idx == 0 then "top" else "the bottom"
+            let (g, _) := g.move o.id (.library o.owner) none (libraryPosition := some pos)
+            let g :=
+              if (g.followMovedToZone? o.id (· == .library o.owner)).isSome then
+                g.logMsg s!"{(g.player o.owner).name} puts {g.name o} on {side} of their library"
+              else g
+            return g.finishResolutionChoice
+          else return g.finishResolutionChoice
+        | none => return g.finishResolutionChoice
+      else
+        return g.finishResolutionChoice
+  | .stackTrigger objId minTotal maxTotal chosen =>
+    let commitModes (g : Game) (obj : GameObject) (modes : Array Effect) (picked : Array Nat) : Game :=
+      if picked.isEmpty then
+        let noop : Effect := { body := .noop }
+        let g := g.record (GameEvent.announced g.turnNumber obj.id (modes := #[]))
+        let g := g.changes #[
+          .object obj.id (.abilityEffect (some noop)),
+          .stackEntry obj.id (.targetsAnnounced true)]
+        g.finishResolutionChoice
+      else
+        let sorted := picked.qsort (· < ·)
+        let g := g.record (GameEvent.announced g.turnNumber obj.id (modes := sorted))
+        let g := g.record (GameEvent.facedDilemma g.turnNumber p (source? := some obj.id))
+        match combineTriggerModes (modes.map (fun m => g.expandEachOpponentEffect p m (some obj.id) (sourceId := obj.sourceId))) sorted with
+        | none => g.finishResolutionChoice
+        | some eff =>
+          let g := g.changeObject obj.id (.abilityEffect (some eff))
+          let g := if !eff.requiresTarget then g.change (.stackEntry obj.id (.targetsAnnounced true)) else g
+          g.finishResolutionChoice
+    match answer with
+    | .mode idx =>
+      let some obj := g.findObject? objId | return g.finishResolutionChoice
+      let modes := g.triggerModesOf obj
+      let some e := modes[idx]? |
+        throw "No such mode (CR 700.2)"
+      if chosen.contains idx then throw "That mode was already chosen (CR 700.2d)"
+      if !g.triggerModeChoosable p obj e then
+        throw "That mode has no legal target (CR 603.3c / 700.2b)"
+      let g := g.logMsg s!"{(g.player p).name} chooses mode {idx + 1} ({e.toNotation})"
+      let chosen := chosen.push idx
+      let maxEff := Nat.min maxTotal modes.size
+      let choosableLeft :=
+        ((List.range modes.size).filter fun i =>
+          !chosen.contains i && modes[i]?.any (g.triggerModeChoosable p obj)).length
+      let stillNeeded := minTotal - chosen.size
+      if stillNeeded > choosableLeft then
+        let g := g.ceaseToExist objId (cause := some (.gameRule .noLegalMode))
+        let g := g.logMsg
+          s!"{g.name obj} has fewer than {minTotal} modes that can be chosen and is removed from the stack (CR 603.3c / 700.2b)"
+        return g.finishResolutionChoice
+      else if chosen.size < maxEff && choosableLeft > 0 then
+        return g.change (.pending (.resolutionChoice p (.chooseOption (.mode
+          (.stackTrigger objId minTotal maxEff chosen) #[]
+          (ModeChoiceTarget.triggerModePrompt minTotal maxEff chosen.size)))))
+      else
+        return commitModes g obj modes chosen
+    | .decline =>
+      let some obj := g.findObject? objId | return g.finishResolutionChoice
+      let modes := g.triggerModesOf obj
+      if chosen.size ≥ minTotal then
+        return commitModes g obj modes chosen
+      else
         let choosableLeft :=
           ((List.range modes.size).filter fun i =>
             !chosen.contains i && modes[i]?.any (g.triggerModeChoosable p obj)).length
-        let stillNeeded := minTotal - chosen.size
-        if stillNeeded > choosableLeft then
-          let g := g.ceaseToExist objId (cause := some (.gameRule .noLegalMode))
-          let g := g.logMsg
-            s!"{g.name obj} has fewer than {minTotal} modes that can be chosen and is removed from the stack (CR 603.3c / 700.2b)"
-          return g.finishResolutionChoice
-        else if chosen.size < maxEff && choosableLeft > 0 then
-          return g.change (.pending (.resolutionChoice p (.chooseOption (.mode
-            (.stackTrigger objId minTotal maxEff chosen) #[]
-            (ModeChoiceTarget.triggerModePrompt minTotal maxEff chosen.size)))))
-        else
-          return commitModes g obj modes chosen
-      | .decline =>
-        let some obj := g.findObject? objId | return g.finishResolutionChoice
-        let modes := g.triggerModesOf obj
-        if chosen.size ≥ minTotal then
-          return commitModes g obj modes chosen
-        else
-          let choosableLeft :=
-            ((List.range modes.size).filter fun i =>
-              !chosen.contains i && modes[i]?.any (g.triggerModeChoosable p obj)).length
-          if choosableLeft ≥ minTotal - chosen.size then
-            throw "Choose a mode"
-          let g := g.ceaseToExist objId (cause := some (.gameRule .noLegalMode))
-          let g := g.logMsg
-            s!"{g.name obj} has no remaining choosable modes and is removed from the stack (CR 603.3c / 700.2b)"
-          return g.finishResolutionChoice
-      | _ =>
-        throw (if chosen.size ≥ minTotal then "Choose a mode, or decline to finish" else "Choose a mode")
-    | .stackTriggerUnused objId srcIdOpt lifetime =>
-      match answer with
-      | .mode idx =>
-        if !available.contains idx then
-          throw (if lifetime then "That mode has already been chosen"
-            else "That mode has already been chosen this turn")
-        let g :=
-          match srcIdOpt with
-          | some sid => g.record (GameEvent.triggerModeChosen g.turnNumber sid idx (lifetime := lifetime))
-          | none => g
-        let g :=
-          match g.findObject? objId with
-          | some obj =>
-            let g := g.record (GameEvent.announced g.turnNumber objId (modes := #[idx]))
-            match (g.triggerModesOf obj)[idx]? with
-            | some m =>
-              if m.requiresTarget then
-                let eff := g.expandEachOpponentEffect p m (some obj.id) (sourceId := obj.sourceId)
-                g.changeObject obj.id (.abilityEffect (some eff))
-              else g
-            | none => g
-          | none => g
-        let g := g.record (GameEvent.facedDilemma g.turnNumber p (source? := some objId))
-        let g := g.logMsg s!"{(g.player p).name} chooses mode {idx + 1}"
+        if choosableLeft ≥ minTotal - chosen.size then
+          throw "Choose a mode"
+        let g := g.ceaseToExist objId (cause := some (.gameRule .noLegalMode))
+        let g := g.logMsg
+          s!"{g.name obj} has no remaining choosable modes and is removed from the stack (CR 603.3c / 700.2b)"
         return g.finishResolutionChoice
-      | .decline =>
-        if available.isEmpty then return g.finishResolutionChoice
-        else throw "Choose an unused mode"
-      | _ => throw "Choose an unused mode"
-    | .replaceDraw optional applied firstOfYourDrawStep origCause replCause =>
-      match answer with
-      | .mode 0 => return (g.applyReplaceDrawRevealUntil p true replCause).finishResolutionChoice
-      | .mode 1 => return (g.applyReplaceDrawRevealUntil p false replCause).finishResolutionChoice
-      | .decline =>
-        if optional then
-          return (g.drawOneWithReplacements p (applied := applied)
-            (firstOfYourDrawStep? := some firstOfYourDrawStep) (cause := origCause)).finishResolutionChoice
-        else throw "Choose land (mode 0) or nonland (mode 1)"
-      | _ => throw "Choose land (mode 0), nonland (mode 1), or decline"
+    | _ =>
+      throw (if chosen.size ≥ minTotal then "Choose a mode, or decline to finish" else "Choose a mode")
+  | .stackTriggerUnused objId srcIdOpt lifetime =>
+    match answer with
+    | .mode idx =>
+      if !available.contains idx then
+        throw (if lifetime then "That mode has already been chosen"
+          else "That mode has already been chosen this turn")
+      let g :=
+        match srcIdOpt with
+        | some sid => g.record (GameEvent.triggerModeChosen g.turnNumber sid idx (lifetime := lifetime))
+        | none => g
+      let g :=
+        match g.findObject? objId with
+        | some obj =>
+          let g := g.record (GameEvent.announced g.turnNumber objId (modes := #[idx]))
+          match (g.triggerModesOf obj)[idx]? with
+          | some m =>
+            if m.requiresTarget then
+              let eff := g.expandEachOpponentEffect p m (some obj.id) (sourceId := obj.sourceId)
+              g.changeObject obj.id (.abilityEffect (some eff))
+            else g
+          | none => g
+        | none => g
+      let g := g.record (GameEvent.facedDilemma g.turnNumber p (source? := some objId))
+      let g := g.logMsg s!"{(g.player p).name} chooses mode {idx + 1}"
+      return g.finishResolutionChoice
+    | .decline =>
+      if available.isEmpty then return g.finishResolutionChoice
+      else throw "Choose an unused mode"
+    | _ => throw "Choose an unused mode"
+  | .replaceDraw optional applied firstOfYourDrawStep origCause replCause =>
+    match answer with
+    | .mode 0 => return (g.applyReplaceDrawRevealUntil p true replCause).finishResolutionChoice
+    | .mode 1 => return (g.applyReplaceDrawRevealUntil p false replCause).finishResolutionChoice
+    | .decline =>
+      if optional then
+        return (g.drawOneWithReplacements p (applied := applied)
+          (firstOfYourDrawStep? := some firstOfYourDrawStep) (cause := origCause)).finishResolutionChoice
+      else throw "Choose land (mode 0) or nonland (mode 1)"
+    | _ => throw "Choose land (mode 0), nonland (mode 1), or decline"
+
+@[noinline] private def answerChooseOptionBasic (g : Game) (p : PlayerId)
+    (kind : OptionChoiceKind) (answer : ChoiceAnswer) : Except String Game := do
+  match kind with
   | .subtype types mustBeInList _ =>
     match answer with
     | .mode idx =>
@@ -271,6 +273,12 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
         | some g' => return g'.finishResolutionChoice
         | none => return g.finishResolutionChoice
       | _ => throw "Choose a color (mode 0-4 or color name)"
+  | _ => return g
+
+@[noinline] private def answerChooseOptionCounters (g : Game) (p : PlayerId)
+    (resolvingForObj : Option ObjectId) (kind : OptionChoiceKind)
+    (answer : ChoiceAnswer) : Except String Game := do
+  match kind with
   | .counterKind tid kinds remIds chosen pick sourceId? nextInstr? restPicks paidTimes canDecline =>
     match answer with
     | .mode idx =>
@@ -366,6 +374,11 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
         if kinds.all (fun k => o.status.counterCount k == 0) then return g.finishResolutionChoice
         else throw "Choose a counter kind"
       | _ => throw "Choose a counter kind"
+  | _ => return g
+
+@[noinline] private def answerChooseOptionCombatAssist (g : Game) (p : PlayerId)
+    (kind : OptionChoiceKind) (answer : ChoiceAnswer) : Except String Game := do
+  match kind with
   | .attackTarget remaining optional cause =>
     let nextChoice (g : Game) (rest : Array ObjectId) : Game :=
       let liveRest := rest.filter fun id =>
@@ -463,6 +476,11 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
       .proposal (.assistPaidGeneric k)]
     let some prop' := g.proposedSpell | return g
     g.payAndFinishProposedSpell prop'
+  | _ => return g
+
+@[noinline] private def answerChooseOptionBidDemoAura (g : Game) (p : PlayerId)
+    (kind : OptionChoiceKind) (answer : ChoiceAnswer) : Except String Game := do
+  match kind with
   | .secretBid remaining bids controller =>
     let bid? : Option Nat :=
       match answer with
@@ -555,30 +573,49 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
       if opponents.isEmpty then return g.finishResolutionChoice
       else throw "Choose an opponent to attach the Aura to"
     | _ => throw "Choose an opponent to attach the Aura to"
+  | _ => return g
+
+@[noinline] private def answerChooseOptionFlashbackCost (g : Game) (p : PlayerId)
+    (options : Array CostSpec) (answer : ChoiceAnswer) : Except String Game := do
+  match answer with
+  | .mode idx =>
+    let some chosen := options[idx]? | throw "Choose a flashback cost (CR 702.34a)"
+    let some prop := g.proposedSpell | return g.change (.pending .none)
+    let some spell := g.findObject? prop.spellId | return g.change (.pending .none)
+    let needsDisc := Game.flashbackRequiresDiscard chosen
+    if needsDisc && (g.discardableHandIds p).isEmpty then
+      throw s!"{g.name spell}'s flashback cost requires discarding a card"
+    let prop' : ProposedSpell :=
+      { prop with
+        flashbackCostAnnounced := true
+        flashbackCostSpec? := some chosen
+        needsDiscardCard := needsDisc }
+    let (_, newCost) := prop'.effectiveFaceAndCost g spell
+    let g := g.changes #[
+      .pending .none,
+      .proposal (.flashbackCostAnnounced true),
+      .proposal (.flashbackCostSpec (some chosen)),
+      .proposal (.needsDiscardCard needsDisc),
+      .proposal (.cost newCost)]
+    let g := g.logMsg s!"{(g.player p).name} chooses flashback cost {chosen.toNotation} (CR 702.34a)"
+    return g.advanceProposalWindow .entry
+  | _ => throw "Choose a flashback cost (mode)"
+
+/-- Handle `ResolutionChoice.chooseOption`. -/
+def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectId)
+    (kind : OptionChoiceKind) (answer : ChoiceAnswer) : Except String Game :=
+  match kind with
+  | .mode target available _ => answerChooseOptionMode g p target available answer
+  | .subtype .. | .parity .. | .keyword .. | .player .. | .color .. =>
+    answerChooseOptionBasic g p kind answer
+  | .counterKind .. | .counterModify .. =>
+    answerChooseOptionCounters g p resolvingForObj kind answer
+  | .attackTarget .. | .assistPlayer .. | .assistManaWindow | .assistPay .. =>
+    answerChooseOptionCombatAssist g p kind answer
+  | .secretBid .. | .secretBidWinner .. | .demonstrateOpponent .. | .attachAuraToPlayer .. =>
+    answerChooseOptionBidDemoAura g p kind answer
   | .flashbackCost options =>
-    match answer with
-    | .mode idx =>
-      let some chosen := options[idx]? | throw "Choose a flashback cost (CR 702.34a)"
-      let some prop := g.proposedSpell | return g.change (.pending .none)
-      let some spell := g.findObject? prop.spellId | return g.change (.pending .none)
-      let needsDisc := Game.flashbackRequiresDiscard chosen
-      if needsDisc && (g.discardableHandIds p).isEmpty then
-        throw s!"{g.name spell}'s flashback cost requires discarding a card"
-      let prop' : ProposedSpell :=
-        { prop with
-          flashbackCostAnnounced := true
-          flashbackCostSpec? := some chosen
-          needsDiscardCard := needsDisc }
-      let (_, newCost) := prop'.effectiveFaceAndCost g spell
-      let g := g.changes #[
-        .pending .none,
-        .proposal (.flashbackCostAnnounced true),
-        .proposal (.flashbackCostSpec (some chosen)),
-        .proposal (.needsDiscardCard needsDisc),
-        .proposal (.cost newCost)]
-      let g := g.logMsg s!"{(g.player p).name} chooses flashback cost {chosen.toNotation} (CR 702.34a)"
-      return g.advanceProposalWindow .entry
-    | _ => throw "Choose a flashback cost (mode)"
+    answerChooseOptionFlashbackCost g p options answer
 
 end Game
 end Mtg.Engine

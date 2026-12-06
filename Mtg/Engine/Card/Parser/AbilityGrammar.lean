@@ -2,6 +2,7 @@ import Std.Data.HashMap
 import Mtg.Engine.Card.Ability
 import Mtg.Engine.Card.Effect
 import Mtg.Engine.Card.Trigger
+import Mtg.Engine.Card.TriggeredAbility
 import Mtg.Engine.Card.ActivatedAbility
 import Mtg.Engine.Card.StaticAbility
 import Mtg.Engine.Card.Keywords

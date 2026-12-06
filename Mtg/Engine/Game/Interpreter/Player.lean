@@ -100,6 +100,48 @@ def execExploreLoopStep (g : Game) (ctx : InterpCtx) (remainingIds : Array Objec
         return (g, cs)
   return (g, #[])
 
+/-- Pause-safe multi-creature CR 701.50 Connive loop. Pauses cleanly whenever
+an earlier creature's draw or discard opens `g.pending` (including
+`Pending.resolutionChoice` for connive discard or Abundance `replaceDraw`)
+or `g.sbaPaused`, preventing `g.conniveSource` or `g.pending` clobbering. -/
+def execConniveLoopStep (g : Game) (remaining : Array (PlayerId × ObjectId)) :
+    Game × Array InterpCont := Id.run do
+  let mut g := g
+  for i in [0:remaining.size] do
+    let (fallbackCtrl, oid) := remaining[i]!
+    let rem := remaining.extract (i + 1) remaining.size
+    let ctrl : PlayerId :=
+      match g.findObject? oid with
+      | some cur =>
+        if cur.isOnBattlefield then (g.controllerOf cur).getD fallbackCtrl
+        else fallbackCtrl
+      | none =>
+        match g.lastKnownBefore? oid with
+        | some lki => (lki.controller.orElse (fun _ => some lki.owner)).getD fallbackCtrl
+        | none => fallbackCtrl
+    if g.stillInGame ctrl then
+      g := g.applyConnive ctrl (some oid)
+      if (g.pending != .none || g.sbaPaused) && !rem.isEmpty then
+        return (g, #[.afterConniveLoop rem])
+  return (g, #[])
+
+/-- Pause-safe multi-player CR 701.47 Amass loop. Pauses cleanly whenever a
+player's amass opens `Pending.resolutionChoice` (e.g. `ObjectChoiceAction.amassArmy`
+when they control more than one Army) or `g.sbaPaused`, preventing `g.pending`
+or `g.stashedCause` from being clobbered by subsequent players. -/
+def execAmassLoopStep (g : Game) (remainingPids : Array PlayerId)
+    (subtype : CardSubtype) (n : Nat) (cause : EventCause) :
+    Game × Array InterpCont := Id.run do
+  let mut g := g
+  for i in [0:remainingPids.size] do
+    let p := remainingPids[i]!
+    let rem := remainingPids.extract (i + 1) remainingPids.size
+    if g.stillInGame p then
+      g := g.amass p subtype n (cause := some cause)
+      if (g.pending != .none || g.sbaPaused) && !rem.isEmpty then
+        return (g, #[.afterAmassLoop rem subtype n cause])
+  return (g, #[])
+
 /-- Pause-safe multi-player `.addMana` loop prompting interactively whenever
 `.oneOf`, `.combination`, or `.colorAmong` offers multiple producible mana types,
 preserving restrictions, spell riders, `dontLoseUntilEot`, and `damageYou`. -/
@@ -1097,7 +1139,12 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
       (g', none, cs)
   | .amass whoExpr subtype amtExpr =>
     let n := (EvalExpr.evalValue g env amtExpr).toNat
-    ((EvalExpr.evalPlayer g env whoExpr).foldl (fun g p => g.amass p subtype n (cause := some cause)) g, none, #[])
+    let rawPids := (EvalExpr.evalPlayer g env whoExpr).filter g.stillInGame
+    let pids :=
+      if rawPids.size > 1 then g.apnapOrder.filter rawPids.contains
+      else rawPids
+    let (g', cs) := execAmassLoopStep g pids subtype n cause
+    (g', none, cs)
   | .connive objsExpr =>
     let live := (resolveLiveObjects g env objsExpr).filter (·.isOnBattlefield)
     if live.isEmpty then
@@ -1114,7 +1161,16 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
       else
         (g, none, #[])
     else
-      (live.foldl (fun g o => g.applyConnive ((g.controllerOf o).getD ctx.controller) (some o.id)) g, none, #[])
+      let rawEntries := live.map fun o => ((g.controllerOf o).getD ctx.controller, o.id)
+      let entries :=
+        if rawEntries.size > 1 then
+          let order := g.apnapOrder
+          order.foldl (fun acc pid =>
+            rawEntries.foldl (fun a pair => if pair.1 == pid then a.push pair else a) acc) #[]
+            ++ rawEntries.filter (fun pair => !order.contains pair.1)
+        else rawEntries
+      let (g', cs) := execConniveLoopStep g entries
+      (g', none, cs)
   | .empowerPlaneswalker _ amtExpr =>
     let n := (EvalExpr.evalValue g env amtExpr).toNat
     (g.empowerJace ctx.controller n (cause := some cause), none, #[])

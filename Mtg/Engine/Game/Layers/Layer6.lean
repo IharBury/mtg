@@ -210,6 +210,7 @@ private structure Layer6BoardScan where
       | .whileTapped sid
       | .untilSourceLeaves sid
       | .whileSourceHasCounter sid _
+      | .whileControlledBy sid _
       | .whileInZone sid _ => some sid
       | _ => none
     let grantorId? : Option ObjectId :=

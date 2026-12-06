@@ -653,6 +653,14 @@ namespace Game
     let (g1, cs) := execAddManaLoop g ctx remainingPids out mp cause
     g := g1
     if !cs.isEmpty then stack := stack ++ cs
+  | .afterConniveLoop remaining =>
+    let (g1, cs) := execConniveLoopStep g remaining
+    g := g1
+    if !cs.isEmpty then stack := stack ++ cs
+  | .afterAmassLoop remainingPids subtype n cause =>
+    let (g1, cs) := execAmassLoopStep g remainingPids subtype n cause
+    g := g1
+    if !cs.isEmpty then stack := stack ++ cs
   | .afterRevealUntil p rest shuffle dackTargets cause restPlacement? =>
     if !dackTargets.isEmpty then
       g := applyDackOnHits g p dackTargets cause

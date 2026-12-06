@@ -23,21 +23,27 @@ private def withPhasingBatch (g : Game) (batchCause : Option EventCause)
     (reconcile : Bool) (preCtrls : Array PreControlEntry)
     (shouldReconcile : Game → Bool)
     (flushWhenNoReconcile : Bool)
-    (onPaused : Game → Game)
+    (onPaused : Game → OpenBatchSnapshot → Game)
     (reconcileCause : Game → Option EventCause)
-    (runBody : Bool → Game → Game) : Game :=
+    (runBody : Bool → OpenBatchSnapshot → Game → Game)
+    (preStateSnap? : Option OpenBatchSnapshot := none) : Game :=
   let hadOpenBatch := g.currentBatch.isSome
+  let preSnap := preStateSnap?.getD g.captureOpenBatchSnapshot
   if !reconcile then
-    g.withBatchCore batchCause (runBody false)
+    g.withBatchCore batchCause (runBody false preSnap)
   else if hadOpenBatch then
-    (g.withBatchCore batchCause (runBody true)).flushQueuedLinkedExile
+    (g.withBatchCore batchCause (runBody true preSnap)).flushQueuedLinkedExile
   else
-    let gPost := g.withBatchCore batchCause (runBody false)
+    let preStateG : Game :=
+      match preStateSnap? with
+      | some snap => g.withOpenBatchSnapshot snap snap.startIdx?
+      | none => g
+    let gPost := g.withBatchCore batchCause (runBody false preSnap)
     if sbaPausedOnPhasing gPost then
-      onPaused gPost
+      onPaused gPost preSnap
     else if shouldReconcile gPost then
       (reconcileControlWithSnapshot preCtrls gPost
-        (cause := reconcileCause gPost)).flushQueuedLinkedExile
+        (cause := reconcileCause gPost) (preState? := some preStateG)).flushQueuedLinkedExile
     else if flushWhenNoReconcile then
       gPost.flushQueuedLinkedExile
     else
@@ -137,9 +143,10 @@ def phaseOut (g : Game) (o : GameObject) (cause : Option EventCause := none)
           (defaultCause := .turnBased .phaseInOut)
       let preCtrls := if reconcile then g.capturePreControlSnapshot else #[]
       g.withPhasingBatch (some batchCause) reconcile preCtrls (fun _ => true) false
-        (fun gPost => gPost.chainWork (.phaseOutPermanentsLoop #[] cause preSnaps (some preCtrls) true))
+        (fun gPost preSnap =>
+          gPost.chainWork (.phaseOutPermanentsLoop #[] cause preSnaps (some preCtrls) true (some preSnap)))
         (fun _ => some batchCause)
-        fun inOpenBatch g =>
+        fun inOpenBatch _ g =>
           let pre := g
           let stepCause (g : Game) : EventCause :=
             g.resolveOptionalCause cause (fallbackCtrl := fallbackCtrl)
@@ -196,10 +203,11 @@ partial def phaseOutPermanentsLoop (g : Game) (remainingIds : Array ObjectId)
     (cause : Option EventCause := none)
     (preSnaps : Array (ObjectId × EventObject) := #[])
     (preCtrls : Option (Array PreControlEntry) := none)
-    (reconcile : Bool := true) : Game := Id.run do
+    (reconcile : Bool := true)
+    (preStateSnap : Option OpenBatchSnapshot := none) : Game := Id.run do
   if sbaPausedOnPhasing g then
     if remainingIds.isEmpty && !reconcile then return g
-    else return g.chainWork (.phaseOutPermanentsLoop remainingIds cause preSnaps preCtrls reconcile)
+    else return g.chainWork (.phaseOutPermanentsLoop remainingIds cause preSnaps preCtrls reconcile preStateSnap)
   let entryEvLen := g.events.size
   let liveObjs :=
     if remainingIds.isEmpty then #[]
@@ -225,11 +233,13 @@ partial def phaseOutPermanentsLoop (g : Game) (remainingIds : Array ObjectId)
           (defaultCause := .turnBased .phaseInOut)
       return g.withPhasingBatch (some batchCause) reconcile snapCtrls
         (fun gPost => preCtrls.isSome || entryEvLen < gPost.events.size) false
-        (fun gPost => gPost.chainWork (.phaseOutPermanentsLoop #[] cause preSnaps (some snapCtrls) true))
+        (fun gPost preSnap =>
+          gPost.chainWork (.phaseOutPermanentsLoop #[] cause preSnaps (some snapCtrls) true (some preSnap)))
         (fun _ => some batchCause)
-        fun _ g =>
+        (fun _ preSnap g =>
           g.phaseOutPermanentsLoop orderedIds (cause := cause) (preSnaps := preSnaps)
-            (preCtrls := some snapCtrls) (reconcile := false)
+            (preCtrls := some snapCtrls) (reconcile := false) (preStateSnap := some preSnap))
+        (preStateSnap? := preStateSnap)
   let (remainingIds, preSnaps) :=
     if preCtrls.isNone && !liveObjs.isEmpty then
       let ps :=
@@ -241,6 +251,8 @@ partial def phaseOutPermanentsLoop (g : Game) (remainingIds : Array ObjectId)
       (sorted, ps)
     else (remainingIds, preSnaps)
   let snapCtrls := preCtrls.getD g.capturePreControlSnapshot
+  let snapState := preStateSnap.getD g.captureOpenBatchSnapshot
+  let preLoopGame := g
   let mut g := g
   for i in [0:remainingIds.size] do
     let id := remainingIds[i]!
@@ -249,11 +261,15 @@ partial def phaseOutPermanentsLoop (g : Game) (remainingIds : Array ObjectId)
         g := g.phaseOut o (cause := cause) (preSnaps := preSnaps) (reconcile := false)
         if sbaPausedOnPhasing g then
           let rem := remainingIds.extract (i + 1) remainingIds.size
-          g := g.chainWork (.phaseOutPermanentsLoop rem cause preSnaps (some snapCtrls) reconcile)
+          g := g.chainWork (.phaseOutPermanentsLoop rem cause preSnaps (some snapCtrls) reconcile (some snapState))
           return g
   if reconcile && (preCtrls.isSome || entryEvLen < g.events.size) then
     let stepCause := g.resolveOptionalCause cause (defaultCause := .turnBased .phaseInOut)
-    g := reconcileControlWithSnapshot snapCtrls g (cause := some stepCause)
+    let preStateG : Game :=
+      match preStateSnap with
+      | some snap => g.withOpenBatchSnapshot snap snap.startIdx?
+      | none => preLoopGame
+    g := reconcileControlWithSnapshot snapCtrls g (cause := some stepCause) (preState? := some preStateG)
     if g.currentBatch.isNone then
       g := g.flushQueuedLinkedExile
   return g
@@ -282,11 +298,12 @@ def phaseOutPermanents (g : Game) (targets : Array GameObject)
     let preCtrls := g.capturePreControlSnapshot
     g.withPhasingBatch (some batchCause) true preCtrls
       (fun gPost => startIdx < gPost.events.size) false
-      (fun gPost => gPost.chainWork (.phaseOutPermanentsLoop #[] cause preSnaps (some preCtrls) true))
+      (fun gPost preSnap =>
+        gPost.chainWork (.phaseOutPermanentsLoop #[] cause preSnaps (some preCtrls) true (some preSnap)))
       (fun _ => some batchCause)
-      fun inOpenBatch g =>
+      fun inOpenBatch preSnap g =>
         g.phaseOutPermanentsLoop sortedIds (cause := cause) (preSnaps := preSnaps)
-          (preCtrls := some preCtrls) (reconcile := inOpenBatch)
+          (preCtrls := some preCtrls) (reconcile := inOpenBatch) (preStateSnap := some preSnap)
 
 /-- Phase `o` in, along with anything that phased out attached to it.
 Counters and “as this enters” choices are kept. Does not trigger enters (CR 702.26c / 702.26d / 702.26g). -/
@@ -305,9 +322,10 @@ def phaseIn (g : Game) (o : GameObject) (cause : Option EventCause := none)
           (defaultCause := .turnBased .phaseInOut)
       let preCtrls := if reconcile then g.capturePreControlSnapshot else #[]
       g.withPhasingBatch (some resolvedCause) reconcile preCtrls (fun _ => true) false
-        (fun gPost => gPost.chainWork (.phaseInControlledLoop #[] cause (some preCtrls) true))
+        (fun gPost preSnap =>
+          gPost.chainWork (.phaseInControlledLoop #[] cause (some preCtrls) true false (some preSnap)))
         (fun _ => some resolvedCause)
-        fun inOpenBatch g =>
+        fun inOpenBatch _ g =>
           let pre := g
           let g := g.record (GameEvent.phasedIn g.turnNumber (g.snapshot live) false (cause := resolvedCause))
           let oName := g.name (g.object! live.id)
@@ -338,12 +356,13 @@ partial def phaseInControlledLoop (g : Game) (remainingIds : Array ObjectId)
     (cause : Option EventCause := none)
     (preCtrls : Option (Array PreControlEntry) := none)
     (reconcile : Bool := true)
-    (allowDirectSingle : Bool := false) : Game := Id.run do
+    (allowDirectSingle : Bool := false)
+    (preStateSnap : Option OpenBatchSnapshot := none) : Game := Id.run do
   if sbaPausedOnPhasing g then
     if remainingIds.isEmpty && !reconcile then return g
     else
       return g.chainWork
-        (.phaseInControlledLoop remainingIds cause preCtrls reconcile allowDirectSingle)
+        (.phaseInControlledLoop remainingIds cause preCtrls reconcile allowDirectSingle preStateSnap)
   let singleDirectPhaseIn :=
     allowDirectSingle && remainingIds.size == 1 &&
       (g.findObject? remainingIds[0]!).any (fun o => o.zone == .battlefield && o.status.phasedOut)
@@ -361,13 +380,17 @@ partial def phaseInControlledLoop (g : Game) (remainingIds : Array ObjectId)
           (defaultCause := .turnBased .phaseInOut)
       return g.withPhasingBatch (some batchCause) reconcile snapCtrls
         (fun gPost => preCtrls.isSome || entryEvLen < gPost.events.size) true
-        (fun gPost => gPost.chainWork (.phaseInControlledLoop #[] cause (some snapCtrls) true))
+        (fun gPost preSnap =>
+          gPost.chainWork (.phaseInControlledLoop #[] cause (some snapCtrls) true false (some preSnap)))
         (fun gPost => some (gPost.resolveOptionalCause cause (defaultCause := .turnBased .phaseInOut)))
-        fun _ g =>
+        (fun _ preSnap g =>
           g.phaseInControlledLoop remainingIds (cause := cause)
             (preCtrls := some snapCtrls) (reconcile := false)
-            (allowDirectSingle := singleDirectPhaseIn)
+            (allowDirectSingle := singleDirectPhaseIn) (preStateSnap := some preSnap))
+        (preStateSnap? := preStateSnap)
   let snapCtrls := preCtrls.getD g.capturePreControlSnapshot
+  let snapState := preStateSnap.getD g.captureOpenBatchSnapshot
+  let preLoopGame := g
   let mut g := g
   for i in [0:remainingIds.size] do
     let id := remainingIds[i]!
@@ -376,11 +399,15 @@ partial def phaseInControlledLoop (g : Game) (remainingIds : Array ObjectId)
         g := g.phaseIn o (cause := cause) (reconcile := false)
         if sbaPausedOnPhasing g then
           let rem := remainingIds.extract (i + 1) remainingIds.size
-          g := g.chainWork (.phaseInControlledLoop rem cause (some snapCtrls) reconcile)
+          g := g.chainWork (.phaseInControlledLoop rem cause (some snapCtrls) reconcile false (some snapState))
           return g
   if reconcile && (preCtrls.isSome || entryEvLen < g.events.size) then
     let stepCause := g.resolveOptionalCause cause (defaultCause := .turnBased .phaseInOut)
-    g := reconcileControlWithSnapshot snapCtrls g (cause := some stepCause)
+    let preStateG : Game :=
+      match preStateSnap with
+      | some snap => g.withOpenBatchSnapshot snap snap.startIdx?
+      | none => preLoopGame
+    g := reconcileControlWithSnapshot snapCtrls g (cause := some stepCause) (preState? := some preStateG)
     if g.currentBatch.isNone then
       g := g.flushQueuedLinkedExile
   return g
@@ -454,11 +481,12 @@ def phaseInControlled (g : Game) (p : PlayerId) (includeTeammates : Bool := fals
     let preCtrls := g.capturePreControlSnapshot
     g.withPhasingBatch cause true preCtrls
       (fun gPost => startIdx < gPost.events.size) true
-      (fun gPost => gPost.chainWork (.phaseInControlledLoop #[] cause (some preCtrls) true))
+      (fun gPost preSnap =>
+        gPost.chainWork (.phaseInControlledLoop #[] cause (some preCtrls) true false (some preSnap)))
       (fun gPost => some (gPost.resolveOptionalCause cause (defaultCause := .turnBased .phaseInOut)))
-      fun inOpenBatch g =>
+      fun inOpenBatch preSnap g =>
         g.phaseInControlledLoop targetIds (cause := cause)
-          (preCtrls := some preCtrls) (reconcile := inOpenBatch)
+          (preCtrls := some preCtrls) (reconcile := inOpenBatch) (preStateSnap := some preSnap)
 
 end Game
 end Mtg.Engine
