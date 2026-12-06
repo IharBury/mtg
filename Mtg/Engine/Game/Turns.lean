@@ -140,7 +140,8 @@ def clearTurnActivations (g : Game) : Game :=
          | .onAttackThisTurn _
          | .copyNextInstantSorceryThisTurn _
          | .generic _ _ _ _ _ .untilEndOfTurn _ _ => true
-         | .generic _ _ _ _ _ (.whilePlayerHasCounter p k) _ _ => (g.player p).counterCount k == 0
+         | .generic _ _ _ _ _ (.whilePlayerHasCounter p k) _ _ =>
+           (g.player p).counterCount k == 0 || !g.stillInGame p
          | _ => false))
       for dt in expiredDt do
         g := g.record (GameEvent.delayedTriggerExpired g.turnNumber dt (.turnBased .cleanupClear))

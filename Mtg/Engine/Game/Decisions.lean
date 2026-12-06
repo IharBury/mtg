@@ -1,3 +1,4 @@
+import Mtg.Engine.Rng
 import Mtg.Engine.Game.Trampoline
 
 /-!

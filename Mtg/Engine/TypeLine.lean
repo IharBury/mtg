@@ -884,9 +884,9 @@ def ofName? (name : String) : Option CardSubtype :=
 
 private theorem find?_subtypeEntries_isSome_of_isCanonicalName (name : String)
     (h : isCanonicalName name = true) :
-    (subtypeEntries.find? (fun e => e.name == name)).isSome = true := by
+    (subtypeEntries.find? (fun (e : SubtypeEntry) => e.name == name)).isSome = true := by
   have ⟨e, he, hname⟩ := (mem_subtypeEntries_name_iff name).mpr h
-  cases hfind : subtypeEntries.find? (fun e => e.name == name) with
+  cases hfind : subtypeEntries.find? (fun (e : SubtypeEntry) => e.name == name) with
   | some _ => rfl
   | none =>
     have hnone := Array.find?_eq_none.mp hfind e he
@@ -895,7 +895,7 @@ private theorem find?_subtypeEntries_isSome_of_isCanonicalName (name : String)
 /-- Intern a known subtype by its exact canonical CR 205.3 printed name,
 discharging membership at compile time without `panic!`. -/
 def ofName (name : String) (h : isCanonicalName name = true := by decide) : CardSubtype :=
-  ((subtypeEntries.find? (fun e => e.name == name)).get
+  ((subtypeEntries.find? (fun (e : SubtypeEntry) => e.name == name)).get
     (find?_subtypeEntries_isSome_of_isCanonicalName name h)).subtype
 
 /-- Known `CardSubtype`s in `subtypes`, in order. -/
@@ -1013,10 +1013,10 @@ private theorem subtypeByStrippedApostrophe_mem_subtypeEntries (k : String) (e :
 theorem ofName_valid (name : String) (h : isCanonicalName name = true) :
     (ofName name h).Valid := by
   unfold ofName
-  have hsome : subtypeEntries.find? (fun e => e.name == name) =
-      some ((subtypeEntries.find? (fun e => e.name == name)).get
-        (find?_subtypeEntries_isSome_of_isCanonicalName name h)) := by
-    simp
+  have hsome : subtypeEntries.find? (fun (e : SubtypeEntry) => e.name == name) =
+      some ((subtypeEntries.find? (fun (e : SubtypeEntry) => e.name == name)).get
+        (find?_subtypeEntries_isSome_of_isCanonicalName name h)) :=
+    (Option.some_get (find?_subtypeEntries_isSome_of_isCanonicalName name h)).symm
   exact mem_subtypeEntries_valid (Array.mem_of_find?_eq_some hsome)
 
 theorem ofName_englishName (name : String) (h : isCanonicalName name = true) :
@@ -1024,14 +1024,14 @@ theorem ofName_englishName (name : String) (h : isCanonicalName name = true) :
   have hvalid : (ofName name h).Valid := ofName_valid name h
   unfold englishName
   simp only [hvalid, ↓reduceDIte, entry]
-  let e := (subtypeEntries.find? (fun e => e.name == name)).get
-    (find?_subtypeEntries_isSome_of_isCanonicalName name h)
-  have hsome : subtypeEntries.find? (fun e => e.name == name) = some e := by
-    simp [e]
+  let hsomeIs := find?_subtypeEntries_isSome_of_isCanonicalName name h
+  let e : SubtypeEntry :=
+    (subtypeEntries.find? (fun (e : SubtypeEntry) => e.name == name)).get hsomeIs
+  have hsome : subtypeEntries.find? (fun (e : SubtypeEntry) => e.name == name) = some e :=
+    (Option.some_get hsomeIs).symm
   have hmem : e ∈ subtypeEntries := Array.mem_of_find?_eq_some hsome
-  have hname : e.name = name := by
-    have hp := Array.find?_some hsome
-    simpa using hp
+  have hname : e.name = name :=
+    eq_of_beq (Array.find?_some (p := fun (e : SubtypeEntry) => e.name == name) hsome)
   rcases Array.mem_iff_getElem.mp hmem with ⟨i, hi, he⟩
   have hid : (ofName name h).id.toNat = i := by
     change e.subtype.id.toNat = i
@@ -1103,303 +1103,282 @@ theorem ofSubtypes_valid (subtypes : Array String) (s : CardSubtype)
 
 /-! ### Fast compile-time `isCanonicalName` witnesses for built-in constants -/
 
-local syntax "find_in_subtype_list" : tactic
-local macro_rules
-  | `(tactic| find_in_subtype_list) =>
-    `(tactic| (first | exact List.mem_cons_self | (apply List.mem_cons_of_mem; find_in_subtype_list)))
+private theorem isCanonicalName_of_chunk_getElem? {ch : List String}
+    (hch : ch ∈ subtypeNameChunks) {i : Nat} {s : String} (hs : ch[i]? = some s) :
+    isCanonicalName s = true :=
+  (isCanonicalName_iff_mem_chunks s).mpr ⟨ch, hch, List.mem_of_getElem? hs⟩
 
-private theorem isCanon_artifact {s : String} (h : s ∈ artifactTypes) : isCanonicalName s = true := by
-  simp [isCanonicalName, List.contains_eq_mem, h]
-private theorem isCanon_enchantment {s : String} (h : s ∈ enchantmentTypes) : isCanonicalName s = true := by
-  simp [isCanonicalName, List.contains_eq_mem, h]
-private theorem isCanon_land {s : String} (h : s ∈ landTypes) : isCanonicalName s = true := by
-  simp [isCanonicalName, List.contains_eq_mem, h]
-private theorem isCanon_pw1 {s : String} (h : s ∈ planeswalkerTypes1) : isCanonicalName s = true := by
-  simp [isCanonicalName, planeswalkerTypes, List.contains_eq_mem, h]
-private theorem isCanon_pw2 {s : String} (h : s ∈ planeswalkerTypes2) : isCanonicalName s = true := by
-  simp [isCanonicalName, planeswalkerTypes, List.contains_eq_mem, h]
-private theorem isCanon_pw3 {s : String} (h : s ∈ planeswalkerTypes3) : isCanonicalName s = true := by
-  simp [isCanonicalName, planeswalkerTypes, List.contains_eq_mem, h]
-private theorem isCanon_spell {s : String} (h : s ∈ spellTypes) : isCanonicalName s = true := by
-  simp [isCanonicalName, List.contains_eq_mem, h]
-private theorem isCanon_cr01 {s : String} (h : s ∈ creatureTypes01) : isCanonicalName s = true := by
-  simp [isCanonicalName, creatureTypes, List.contains_eq_mem, h]
-private theorem isCanon_cr02 {s : String} (h : s ∈ creatureTypes02) : isCanonicalName s = true := by
-  simp [isCanonicalName, creatureTypes, List.contains_eq_mem, h]
-private theorem isCanon_cr03 {s : String} (h : s ∈ creatureTypes03) : isCanonicalName s = true := by
-  simp [isCanonicalName, creatureTypes, List.contains_eq_mem, h]
-private theorem isCanon_cr04 {s : String} (h : s ∈ creatureTypes04) : isCanonicalName s = true := by
-  simp [isCanonicalName, creatureTypes, List.contains_eq_mem, h]
-private theorem isCanon_cr05 {s : String} (h : s ∈ creatureTypes05) : isCanonicalName s = true := by
-  simp [isCanonicalName, creatureTypes, List.contains_eq_mem, h]
-private theorem isCanon_cr06 {s : String} (h : s ∈ creatureTypes06) : isCanonicalName s = true := by
-  simp [isCanonicalName, creatureTypes, List.contains_eq_mem, h]
-private theorem isCanon_cr07 {s : String} (h : s ∈ creatureTypes07) : isCanonicalName s = true := by
-  simp [isCanonicalName, creatureTypes, List.contains_eq_mem, h]
-private theorem isCanon_cr08 {s : String} (h : s ∈ creatureTypes08) : isCanonicalName s = true := by
-  simp [isCanonicalName, creatureTypes, List.contains_eq_mem, h]
-private theorem isCanon_cr09 {s : String} (h : s ∈ creatureTypes09) : isCanonicalName s = true := by
-  simp [isCanonicalName, creatureTypes, List.contains_eq_mem, h]
-private theorem isCanon_cr10 {s : String} (h : s ∈ creatureTypes10) : isCanonicalName s = true := by
-  simp [isCanonicalName, creatureTypes, List.contains_eq_mem, h]
-private theorem isCanon_cr11 {s : String} (h : s ∈ creatureTypes11) : isCanonicalName s = true := by
-  simp [isCanonicalName, creatureTypes, List.contains_eq_mem, h]
-private theorem isCanon_cr12 {s : String} (h : s ∈ creatureTypes12) : isCanonicalName s = true := by
-  simp [isCanonicalName, creatureTypes, List.contains_eq_mem, h]
-private theorem isCanon_cr13 {s : String} (h : s ∈ creatureTypes13) : isCanonicalName s = true := by
-  simp [isCanonicalName, creatureTypes, List.contains_eq_mem, h]
-private theorem isCanon_cr14 {s : String} (h : s ∈ creatureTypes14) : isCanonicalName s = true := by
-  simp [isCanonicalName, creatureTypes, List.contains_eq_mem, h]
-private theorem isCanon_pl1 {s : String} (h : s ∈ planarTypes1) : isCanonicalName s = true := by
-  simp [isCanonicalName, planarTypes, List.contains_eq_mem, h]
-private theorem isCanon_pl2 {s : String} (h : s ∈ planarTypes2) : isCanonicalName s = true := by
-  simp [isCanonicalName, planarTypes, List.contains_eq_mem, h]
-private theorem isCanon_pl3 {s : String} (h : s ∈ planarTypes3) : isCanonicalName s = true := by
-  simp [isCanonicalName, planarTypes, List.contains_eq_mem, h]
-private theorem isCanon_dungeon {s : String} (h : s ∈ dungeonTypes) : isCanonicalName s = true := by
-  simp [isCanonicalName, List.contains_eq_mem, h]
-private theorem isCanon_battle {s : String} (h : s ∈ battleTypes) : isCanonicalName s = true := by
-  simp [isCanonicalName, List.contains_eq_mem, h]
+private theorem chunk_mem (i : Nat) {ch : List String}
+    (h : subtypeNameChunks[i]? = some ch) : ch ∈ subtypeNameChunks :=
+  List.mem_of_getElem? h
 
-local macro "ofChunk " lem:ident lst:ident s:str : term =>
-  `(ofName $s ($lem (by unfold $lst; find_in_subtype_list)))
+private theorem chunk_artifact    : artifactTypes      ∈ subtypeNameChunks := chunk_mem 0 rfl
+private theorem chunk_enchantment : enchantmentTypes   ∈ subtypeNameChunks := chunk_mem 1 rfl
+private theorem chunk_land        : landTypes          ∈ subtypeNameChunks := chunk_mem 2 rfl
+private theorem chunk_pw1         : planeswalkerTypes1 ∈ subtypeNameChunks := chunk_mem 3 rfl
+private theorem chunk_pw2         : planeswalkerTypes2 ∈ subtypeNameChunks := chunk_mem 4 rfl
+private theorem chunk_pw3         : planeswalkerTypes3 ∈ subtypeNameChunks := chunk_mem 5 rfl
+private theorem chunk_spell       : spellTypes         ∈ subtypeNameChunks := chunk_mem 6 rfl
+private theorem chunk_cr01        : creatureTypes01    ∈ subtypeNameChunks := chunk_mem 7 rfl
+private theorem chunk_cr02        : creatureTypes02    ∈ subtypeNameChunks := chunk_mem 8 rfl
+private theorem chunk_cr03        : creatureTypes03    ∈ subtypeNameChunks := chunk_mem 9 rfl
+private theorem chunk_cr04        : creatureTypes04    ∈ subtypeNameChunks := chunk_mem 10 rfl
+private theorem chunk_cr05        : creatureTypes05    ∈ subtypeNameChunks := chunk_mem 11 rfl
+private theorem chunk_cr06        : creatureTypes06    ∈ subtypeNameChunks := chunk_mem 12 rfl
+private theorem chunk_cr07        : creatureTypes07    ∈ subtypeNameChunks := chunk_mem 13 rfl
+private theorem chunk_cr08        : creatureTypes08    ∈ subtypeNameChunks := chunk_mem 14 rfl
+private theorem chunk_cr09        : creatureTypes09    ∈ subtypeNameChunks := chunk_mem 15 rfl
+private theorem chunk_cr10        : creatureTypes10    ∈ subtypeNameChunks := chunk_mem 16 rfl
+private theorem chunk_cr11        : creatureTypes11    ∈ subtypeNameChunks := chunk_mem 17 rfl
+private theorem chunk_cr12        : creatureTypes12    ∈ subtypeNameChunks := chunk_mem 18 rfl
+private theorem chunk_cr13        : creatureTypes13    ∈ subtypeNameChunks := chunk_mem 19 rfl
+private theorem chunk_cr14        : creatureTypes14    ∈ subtypeNameChunks := chunk_mem 20 rfl
+private theorem chunk_pl1         : planarTypes1       ∈ subtypeNameChunks := chunk_mem 21 rfl
+private theorem chunk_pl2         : planarTypes2       ∈ subtypeNameChunks := chunk_mem 22 rfl
+private theorem chunk_pl3         : planarTypes3       ∈ subtypeNameChunks := chunk_mem 23 rfl
+private theorem chunk_dungeon     : dungeonTypes       ∈ subtypeNameChunks := chunk_mem 24 rfl
+private theorem chunk_battle      : battleTypes        ∈ subtypeNameChunks := chunk_mem 25 rfl
+
+private def ofChunk {ch : List String} (hch : ch ∈ subtypeNameChunks)
+    (i : Nat) (name : String) (hs : ch[i]? = some name) : CardSubtype :=
+  ofName name (isCanonicalName_of_chunk_getElem? hch hs)
 
 /-! ### Named `CardSubtype` constants referenced directly in Lean code -/
 
 -- Artifact subtypes (CR 205.3g)
-def attraction : CardSubtype := ofChunk isCanon_artifact artifactTypes "Attraction"
-def blood : CardSubtype := ofChunk isCanon_artifact artifactTypes "Blood"
-def clue : CardSubtype := ofChunk isCanon_artifact artifactTypes "Clue"
-def communicator : CardSubtype := ofChunk isCanon_artifact artifactTypes "Communicator"
-def equipment : CardSubtype := ofChunk isCanon_artifact artifactTypes "Equipment"
-def food : CardSubtype := ofChunk isCanon_artifact artifactTypes "Food"
-def gold : CardSubtype := ofChunk isCanon_artifact artifactTypes "Gold"
-def heartwood : CardSubtype := ofChunk isCanon_artifact artifactTypes "Heartwood"
-def incubator : CardSubtype := ofChunk isCanon_artifact artifactTypes "Incubator"
-def junk : CardSubtype := ofChunk isCanon_artifact artifactTypes "Junk"
-def lander : CardSubtype := ofChunk isCanon_artifact artifactTypes "Lander"
-def map : CardSubtype := ofChunk isCanon_artifact artifactTypes "Map"
-def mutagen : CardSubtype := ofChunk isCanon_artifact artifactTypes "Mutagen"
-def powerstone : CardSubtype := ofChunk isCanon_artifact artifactTypes "Powerstone"
-def spacecraft : CardSubtype := ofChunk isCanon_artifact artifactTypes "Spacecraft"
-def treasure : CardSubtype := ofChunk isCanon_artifact artifactTypes "Treasure"
-def vehicle : CardSubtype := ofChunk isCanon_artifact artifactTypes "Vehicle"
-def vibranium : CardSubtype := ofChunk isCanon_artifact artifactTypes "Vibranium"
+def attraction : CardSubtype := ofChunk chunk_artifact 0 "Attraction" rfl
+def blood : CardSubtype := ofChunk chunk_artifact 1 "Blood" rfl
+def clue : CardSubtype := ofChunk chunk_artifact 4 "Clue" rfl
+def communicator : CardSubtype := ofChunk chunk_artifact 5 "Communicator" rfl
+def equipment : CardSubtype := ofChunk chunk_artifact 7 "Equipment" rfl
+def food : CardSubtype := ofChunk chunk_artifact 8 "Food" rfl
+def gold : CardSubtype := ofChunk chunk_artifact 10 "Gold" rfl
+def heartwood : CardSubtype := ofChunk chunk_artifact 11 "Heartwood" rfl
+def incubator : CardSubtype := ofChunk chunk_artifact 12 "Incubator" rfl
+def junk : CardSubtype := ofChunk chunk_artifact 14 "Junk" rfl
+def lander : CardSubtype := ofChunk chunk_artifact 15 "Lander" rfl
+def map : CardSubtype := ofChunk chunk_artifact 16 "Map" rfl
+def mutagen : CardSubtype := ofChunk chunk_artifact 17 "Mutagen" rfl
+def powerstone : CardSubtype := ofChunk chunk_artifact 18 "Powerstone" rfl
+def spacecraft : CardSubtype := ofChunk chunk_artifact 19 "Spacecraft" rfl
+def treasure : CardSubtype := ofChunk chunk_artifact 21 "Treasure" rfl
+def vehicle : CardSubtype := ofChunk chunk_artifact 22 "Vehicle" rfl
+def vibranium : CardSubtype := ofChunk chunk_artifact 23 "Vibranium" rfl
 
 -- Enchantment subtypes (CR 205.3h)
-def aura : CardSubtype := ofChunk isCanon_enchantment enchantmentTypes "Aura"
-def «class» : CardSubtype := ofChunk isCanon_enchantment enchantmentTypes "Class"
-def curse : CardSubtype := ofChunk isCanon_enchantment enchantmentTypes "Curse"
-def plan : CardSubtype := ofChunk isCanon_enchantment enchantmentTypes "Plan"
-def role : CardSubtype := ofChunk isCanon_enchantment enchantmentTypes "Role"
-def room : CardSubtype := ofChunk isCanon_enchantment enchantmentTypes "Room"
-def rune : CardSubtype := ofChunk isCanon_enchantment enchantmentTypes "Rune"
-def saga : CardSubtype := ofChunk isCanon_enchantment enchantmentTypes "Saga"
-def shrine : CardSubtype := ofChunk isCanon_enchantment enchantmentTypes "Shrine"
+def aura : CardSubtype := ofChunk chunk_enchantment 0 "Aura" rfl
+def «class» : CardSubtype := ofChunk chunk_enchantment 4 "Class" rfl
+def curse : CardSubtype := ofChunk chunk_enchantment 5 "Curse" rfl
+def plan : CardSubtype := ofChunk chunk_enchantment 6 "Plan" rfl
+def role : CardSubtype := ofChunk chunk_enchantment 7 "Role" rfl
+def room : CardSubtype := ofChunk chunk_enchantment 8 "Room" rfl
+def rune : CardSubtype := ofChunk chunk_enchantment 9 "Rune" rfl
+def saga : CardSubtype := ofChunk chunk_enchantment 10 "Saga" rfl
+def shrine : CardSubtype := ofChunk chunk_enchantment 12 "Shrine" rfl
 
 -- Land subtypes (CR 205.3i)
-def cave : CardSubtype := ofChunk isCanon_land landTypes "Cave"
-def desert : CardSubtype := ofChunk isCanon_land landTypes "Desert"
-def forest : CardSubtype := ofChunk isCanon_land landTypes "Forest"
-def gate : CardSubtype := ofChunk isCanon_land landTypes "Gate"
-def island : CardSubtype := ofChunk isCanon_land landTypes "Island"
-def lair : CardSubtype := ofChunk isCanon_land landTypes "Lair"
-def locus : CardSubtype := ofChunk isCanon_land landTypes "Locus"
-def mine : CardSubtype := ofChunk isCanon_land landTypes "Mine"
-def mountain : CardSubtype := ofChunk isCanon_land landTypes "Mountain"
-def plains : CardSubtype := ofChunk isCanon_land landTypes "Plains"
-def planet : CardSubtype := ofChunk isCanon_land landTypes "Planet"
-def powerPlant : CardSubtype := ofChunk isCanon_land landTypes "Power-Plant"
-def sphere : CardSubtype := ofChunk isCanon_land landTypes "Sphere"
-def swamp : CardSubtype := ofChunk isCanon_land landTypes "Swamp"
-def tower : CardSubtype := ofChunk isCanon_land landTypes "Tower"
-def town : CardSubtype := ofChunk isCanon_land landTypes "Town"
-def urzas : CardSubtype := ofChunk isCanon_land landTypes "Urza's"
+def cave : CardSubtype := ofChunk chunk_land 0 "Cave" rfl
+def desert : CardSubtype := ofChunk chunk_land 1 "Desert" rfl
+def forest : CardSubtype := ofChunk chunk_land 2 "Forest" rfl
+def gate : CardSubtype := ofChunk chunk_land 3 "Gate" rfl
+def island : CardSubtype := ofChunk chunk_land 4 "Island" rfl
+def lair : CardSubtype := ofChunk chunk_land 5 "Lair" rfl
+def locus : CardSubtype := ofChunk chunk_land 6 "Locus" rfl
+def mine : CardSubtype := ofChunk chunk_land 7 "Mine" rfl
+def mountain : CardSubtype := ofChunk chunk_land 8 "Mountain" rfl
+def plains : CardSubtype := ofChunk chunk_land 9 "Plains" rfl
+def planet : CardSubtype := ofChunk chunk_land 10 "Planet" rfl
+def powerPlant : CardSubtype := ofChunk chunk_land 11 "Power-Plant" rfl
+def sphere : CardSubtype := ofChunk chunk_land 12 "Sphere" rfl
+def swamp : CardSubtype := ofChunk chunk_land 13 "Swamp" rfl
+def tower : CardSubtype := ofChunk chunk_land 14 "Tower" rfl
+def town : CardSubtype := ofChunk chunk_land 15 "Town" rfl
+def urzas : CardSubtype := ofChunk chunk_land 16 "Urza's" rfl
 
 -- Planeswalker subtypes (CR 205.3j)
-def ajani : CardSubtype := ofChunk isCanon_pw1 planeswalkerTypes1 "Ajani"
-def arzakon : CardSubtype := ofChunk isCanon_pw1 planeswalkerTypes1 "Arzakon"
-def bolas : CardSubtype := ofChunk isCanon_pw1 planeswalkerTypes1 "Bolas"
-def chandra : CardSubtype := ofChunk isCanon_pw1 planeswalkerTypes1 "Chandra"
-def elspeth : CardSubtype := ofChunk isCanon_pw1 planeswalkerTypes1 "Elspeth"
-def garruk : CardSubtype := ofChunk isCanon_pw1 planeswalkerTypes1 "Garruk"
-def gideon : CardSubtype := ofChunk isCanon_pw1 planeswalkerTypes1 "Gideon"
-def greensleeves : CardSubtype := ofChunk isCanon_pw1 planeswalkerTypes1 "Greensleeves"
-def jace : CardSubtype := ofChunk isCanon_pw2 planeswalkerTypes2 "Jace"
-def karn : CardSubtype := ofChunk isCanon_pw2 planeswalkerTypes2 "Karn"
-def liliana : CardSubtype := ofChunk isCanon_pw2 planeswalkerTypes2 "Liliana"
-def nissa : CardSubtype := ofChunk isCanon_pw2 planeswalkerTypes2 "Nissa"
-def ral : CardSubtype := ofChunk isCanon_pw3 planeswalkerTypes3 "Ral"
-def teferi : CardSubtype := ofChunk isCanon_pw3 planeswalkerTypes3 "Teferi"
-def ugin : CardSubtype := ofChunk isCanon_pw3 planeswalkerTypes3 "Ugin"
-def urza : CardSubtype := ofChunk isCanon_pw3 planeswalkerTypes3 "Urza"
+def ajani : CardSubtype := ofChunk chunk_pw1 0 "Ajani" rfl
+def arzakon : CardSubtype := ofChunk chunk_pw1 4 "Arzakon" rfl
+def bolas : CardSubtype := ofChunk chunk_pw1 8 "Bolas" rfl
+def chandra : CardSubtype := ofChunk chunk_pw1 10 "Chandra" rfl
+def elspeth : CardSubtype := ofChunk chunk_pw1 23 "Elspeth" rfl
+def garruk : CardSubtype := ofChunk chunk_pw1 27 "Garruk" rfl
+def gideon : CardSubtype := ofChunk chunk_pw1 28 "Gideon" rfl
+def greensleeves : CardSubtype := ofChunk chunk_pw1 29 "Greensleeves" rfl
+def jace : CardSubtype := ofChunk chunk_pw2 1 "Jace" rfl
+def karn : CardSubtype := ofChunk chunk_pw2 6 "Karn" rfl
+def liliana : CardSubtype := ofChunk chunk_pw2 11 "Liliana" rfl
+def nissa : CardSubtype := ofChunk chunk_pw2 19 "Nissa" rfl
+def ral : CardSubtype := ofChunk chunk_pw3 1 "Ral" rfl
+def teferi : CardSubtype := ofChunk chunk_pw3 13 "Teferi" rfl
+def ugin : CardSubtype := ofChunk chunk_pw3 19 "Ugin" rfl
+def urza : CardSubtype := ofChunk chunk_pw3 20 "Urza" rfl
 
 -- Spell subtypes (CR 205.3k)
-def adventure : CardSubtype := ofChunk isCanon_spell spellTypes "Adventure"
-def arcane : CardSubtype := ofChunk isCanon_spell spellTypes "Arcane"
-def lesson : CardSubtype := ofChunk isCanon_spell spellTypes "Lesson"
-def omen : CardSubtype := ofChunk isCanon_spell spellTypes "Omen"
-def trap : CardSubtype := ofChunk isCanon_spell spellTypes "Trap"
+def adventure : CardSubtype := ofChunk chunk_spell 0 "Adventure" rfl
+def arcane : CardSubtype := ofChunk chunk_spell 1 "Arcane" rfl
+def lesson : CardSubtype := ofChunk chunk_spell 2 "Lesson" rfl
+def omen : CardSubtype := ofChunk chunk_spell 3 "Omen" rfl
+def trap : CardSubtype := ofChunk chunk_spell 4 "Trap" rfl
 
 -- Creature subtypes (CR 205.3m)
-def advisor : CardSubtype := ofChunk isCanon_cr01 creatureTypes01 "Advisor"
-def alien : CardSubtype := ofChunk isCanon_cr01 creatureTypes01 "Alien"
-def ally : CardSubtype := ofChunk isCanon_cr01 creatureTypes01 "Ally"
-def andorian : CardSubtype := ofChunk isCanon_cr01 creatureTypes01 "Andorian"
-def angel : CardSubtype := ofChunk isCanon_cr01 creatureTypes01 "Angel"
-def ape : CardSubtype := ofChunk isCanon_cr01 creatureTypes01 "Ape"
-def archer : CardSubtype := ofChunk isCanon_cr01 creatureTypes01 "Archer"
-def army : CardSubtype := ofChunk isCanon_cr01 creatureTypes01 "Army"
-def artificer : CardSubtype := ofChunk isCanon_cr01 creatureTypes01 "Artificer"
-def assassin : CardSubtype := ofChunk isCanon_cr01 creatureTypes01 "Assassin"
-def assemblyWorker : CardSubtype := ofChunk isCanon_cr01 creatureTypes01 "Assembly-Worker"
-def avatar : CardSubtype := ofChunk isCanon_cr01 creatureTypes01 "Avatar"
-def bard : CardSubtype := ofChunk isCanon_cr02 creatureTypes02 "Bard"
-def bat : CardSubtype := ofChunk isCanon_cr02 creatureTypes02 "Bat"
-def bear : CardSubtype := ofChunk isCanon_cr02 creatureTypes02 "Bear"
-def beast : CardSubtype := ofChunk isCanon_cr02 creatureTypes02 "Beast"
-def berserker : CardSubtype := ofChunk isCanon_cr02 creatureTypes02 "Berserker"
-def bird : CardSubtype := ofChunk isCanon_cr02 creatureTypes02 "Bird"
-def boar : CardSubtype := ofChunk isCanon_cr02 creatureTypes02 "Boar"
-def borg : CardSubtype := ofChunk isCanon_cr02 creatureTypes02 "Borg"
-def cat : CardSubtype := ofChunk isCanon_cr03 creatureTypes03 "Cat"
-def centaur : CardSubtype := ofChunk isCanon_cr03 creatureTypes03 "Centaur"
-def citizen : CardSubtype := ofChunk isCanon_cr03 creatureTypes03 "Citizen"
-def cleric : CardSubtype := ofChunk isCanon_cr03 creatureTypes03 "Cleric"
-def construct : CardSubtype := ofChunk isCanon_cr03 creatureTypes03 "Construct"
-def ctan : CardSubtype := ofChunk isCanon_cr03 creatureTypes03 "C'tan"
-def demon : CardSubtype := ofChunk isCanon_cr04 creatureTypes04 "Demon"
-def detective : CardSubtype := ofChunk isCanon_cr04 creatureTypes04 "Detective"
-def devil : CardSubtype := ofChunk isCanon_cr04 creatureTypes04 "Devil"
-def dinosaur : CardSubtype := ofChunk isCanon_cr04 creatureTypes04 "Dinosaur"
-def doctor : CardSubtype := ofChunk isCanon_cr04 creatureTypes04 "Doctor"
-def dog : CardSubtype := ofChunk isCanon_cr04 creatureTypes04 "Dog"
-def dragon : CardSubtype := ofChunk isCanon_cr04 creatureTypes04 "Dragon"
-def drake : CardSubtype := ofChunk isCanon_cr04 creatureTypes04 "Drake"
-def drone : CardSubtype := ofChunk isCanon_cr04 creatureTypes04 "Drone"
-def druid : CardSubtype := ofChunk isCanon_cr04 creatureTypes04 "Druid"
-def dryad : CardSubtype := ofChunk isCanon_cr04 creatureTypes04 "Dryad"
-def dwarf : CardSubtype := ofChunk isCanon_cr04 creatureTypes04 "Dwarf"
-def elAurian : CardSubtype := ofChunk isCanon_cr05 creatureTypes05 "El-Aurian"
-def elder : CardSubtype := ofChunk isCanon_cr05 creatureTypes05 "Elder"
-def eldrazi : CardSubtype := ofChunk isCanon_cr05 creatureTypes05 "Eldrazi"
-def elemental : CardSubtype := ofChunk isCanon_cr05 creatureTypes05 "Elemental"
-def elephant : CardSubtype := ofChunk isCanon_cr05 creatureTypes05 "Elephant"
-def elf : CardSubtype := ofChunk isCanon_cr05 creatureTypes05 "Elf"
-def faerie : CardSubtype := ofChunk isCanon_cr05 creatureTypes05 "Faerie"
-def fish : CardSubtype := ofChunk isCanon_cr05 creatureTypes05 "Fish"
-def fox : CardSubtype := ofChunk isCanon_cr05 creatureTypes05 "Fox"
-def frog : CardSubtype := ofChunk isCanon_cr05 creatureTypes05 "Frog"
-def fungus : CardSubtype := ofChunk isCanon_cr05 creatureTypes05 "Fungus"
-def germ : CardSubtype := ofChunk isCanon_cr06 creatureTypes06 "Germ"
-def giant : CardSubtype := ofChunk isCanon_cr06 creatureTypes06 "Giant"
-def gnome : CardSubtype := ofChunk isCanon_cr06 creatureTypes06 "Gnome"
-def goblin : CardSubtype := ofChunk isCanon_cr06 creatureTypes06 "Goblin"
-def god : CardSubtype := ofChunk isCanon_cr06 creatureTypes06 "God"
-def golem : CardSubtype := ofChunk isCanon_cr06 creatureTypes06 "Golem"
-def gorgon : CardSubtype := ofChunk isCanon_cr06 creatureTypes06 "Gorgon"
-def griffin : CardSubtype := ofChunk isCanon_cr06 creatureTypes06 "Griffin"
-def halfling : CardSubtype := ofChunk isCanon_cr06 creatureTypes06 "Halfling"
-def hero : CardSubtype := ofChunk isCanon_cr06 creatureTypes06 "Hero"
-def horror : CardSubtype := ofChunk isCanon_cr06 creatureTypes06 "Horror"
-def horse : CardSubtype := ofChunk isCanon_cr06 creatureTypes06 "Horse"
-def human : CardSubtype := ofChunk isCanon_cr06 creatureTypes06 "Human"
-def hydra : CardSubtype := ofChunk isCanon_cr06 creatureTypes06 "Hydra"
-def illusion : CardSubtype := ofChunk isCanon_cr07 creatureTypes07 "Illusion"
-def imp : CardSubtype := ofChunk isCanon_cr07 creatureTypes07 "Imp"
-def insect : CardSubtype := ofChunk isCanon_cr07 creatureTypes07 "Insect"
-def jemHadar : CardSubtype := ofChunk isCanon_cr07 creatureTypes07 "Jem'Hadar"
-def klingon : CardSubtype := ofChunk isCanon_cr07 creatureTypes07 "Klingon"
-def knight : CardSubtype := ofChunk isCanon_cr07 creatureTypes07 "Knight"
-def kobold : CardSubtype := ofChunk isCanon_cr07 creatureTypes07 "Kobold"
-def kraken : CardSubtype := ofChunk isCanon_cr07 creatureTypes07 "Kraken"
-def leviathan : CardSubtype := ofChunk isCanon_cr07 creatureTypes07 "Leviathan"
-def lizard : CardSubtype := ofChunk isCanon_cr07 creatureTypes07 "Lizard"
-def merfolk : CardSubtype := ofChunk isCanon_cr08 creatureTypes08 "Merfolk"
-def minion : CardSubtype := ofChunk isCanon_cr08 creatureTypes08 "Minion"
-def minotaur : CardSubtype := ofChunk isCanon_cr08 creatureTypes08 "Minotaur"
-def mite : CardSubtype := ofChunk isCanon_cr08 creatureTypes08 "Mite"
-def monk : CardSubtype := ofChunk isCanon_cr08 creatureTypes08 "Monk"
-def mouse : CardSubtype := ofChunk isCanon_cr08 creatureTypes08 "Mouse"
-def mutant : CardSubtype := ofChunk isCanon_cr08 creatureTypes08 "Mutant"
-def myr : CardSubtype := ofChunk isCanon_cr08 creatureTypes08 "Myr"
-def nakuhl : CardSubtype := ofChunk isCanon_cr09 creatureTypes09 "Na'kuhl"
-def ninja : CardSubtype := ofChunk isCanon_cr09 creatureTypes09 "Ninja"
-def noble : CardSubtype := ofChunk isCanon_cr09 creatureTypes09 "Noble"
-def octopus : CardSubtype := ofChunk isCanon_cr09 creatureTypes09 "Octopus"
-def officer : CardSubtype := ofChunk isCanon_cr09 creatureTypes09 "Officer"
-def ogre : CardSubtype := ofChunk isCanon_cr09 creatureTypes09 "Ogre"
-def ooze : CardSubtype := ofChunk isCanon_cr09 creatureTypes09 "Ooze"
-def orc : CardSubtype := ofChunk isCanon_cr09 creatureTypes09 "Orc"
-def ox : CardSubtype := ofChunk isCanon_cr09 creatureTypes09 "Ox"
-def pegasus : CardSubtype := ofChunk isCanon_cr10 creatureTypes10 "Pegasus"
-def phoenix : CardSubtype := ofChunk isCanon_cr10 creatureTypes10 "Phoenix"
-def phyrexian : CardSubtype := ofChunk isCanon_cr10 creatureTypes10 "Phyrexian"
-def pilot : CardSubtype := ofChunk isCanon_cr10 creatureTypes10 "Pilot"
-def pirate : CardSubtype := ofChunk isCanon_cr10 creatureTypes10 "Pirate"
-def plant : CardSubtype := ofChunk isCanon_cr10 creatureTypes10 "Plant"
-def q : CardSubtype := ofChunk isCanon_cr10 creatureTypes10 "Q"
-def rabbit : CardSubtype := ofChunk isCanon_cr10 creatureTypes10 "Rabbit"
-def ranger : CardSubtype := ofChunk isCanon_cr10 creatureTypes10 "Ranger"
-def rat : CardSubtype := ofChunk isCanon_cr10 creatureTypes10 "Rat"
-def rebel : CardSubtype := ofChunk isCanon_cr10 creatureTypes10 "Rebel"
-def rhino : CardSubtype := ofChunk isCanon_cr10 creatureTypes10 "Rhino"
-def robot : CardSubtype := ofChunk isCanon_cr10 creatureTypes10 "Robot"
-def rogue : CardSubtype := ofChunk isCanon_cr10 creatureTypes10 "Rogue"
-def romulan : CardSubtype := ofChunk isCanon_cr10 creatureTypes10 "Romulan"
-def samurai : CardSubtype := ofChunk isCanon_cr11 creatureTypes11 "Samurai"
-def saproling : CardSubtype := ofChunk isCanon_cr11 creatureTypes11 "Saproling"
-def satyr : CardSubtype := ofChunk isCanon_cr11 creatureTypes11 "Satyr"
-def scientist : CardSubtype := ofChunk isCanon_cr11 creatureTypes11 "Scientist"
-def scout : CardSubtype := ofChunk isCanon_cr11 creatureTypes11 "Scout"
-def sculpture : CardSubtype := ofChunk isCanon_cr11 creatureTypes11 "Sculpture"
-def serpent : CardSubtype := ofChunk isCanon_cr11 creatureTypes11 "Serpent"
-def servo : CardSubtype := ofChunk isCanon_cr11 creatureTypes11 "Servo"
-def shade : CardSubtype := ofChunk isCanon_cr11 creatureTypes11 "Shade"
-def shaman : CardSubtype := ofChunk isCanon_cr11 creatureTypes11 "Shaman"
-def shapeshifter : CardSubtype := ofChunk isCanon_cr11 creatureTypes11 "Shapeshifter"
-def shark : CardSubtype := ofChunk isCanon_cr11 creatureTypes11 "Shark"
-def shiar : CardSubtype := ofChunk isCanon_cr11 creatureTypes11 "Shi'ar"
-def skeleton : CardSubtype := ofChunk isCanon_cr11 creatureTypes11 "Skeleton"
-def sliver : CardSubtype := ofChunk isCanon_cr11 creatureTypes11 "Sliver"
-def snake : CardSubtype := ofChunk isCanon_cr12 creatureTypes12 "Snake"
-def soldier : CardSubtype := ofChunk isCanon_cr12 creatureTypes12 "Soldier"
-def sorcerer : CardSubtype := ofChunk isCanon_cr12 creatureTypes12 "Sorcerer"
-def sphinx : CardSubtype := ofChunk isCanon_cr12 creatureTypes12 "Sphinx"
-def spider : CardSubtype := ofChunk isCanon_cr12 creatureTypes12 "Spider"
-def spirit : CardSubtype := ofChunk isCanon_cr12 creatureTypes12 "Spirit"
-def squirrel : CardSubtype := ofChunk isCanon_cr12 creatureTypes12 "Squirrel"
-def survivor : CardSubtype := ofChunk isCanon_cr12 creatureTypes12 "Survivor"
-def symbiote : CardSubtype := ofChunk isCanon_cr12 creatureTypes12 "Symbiote"
-def tentacle : CardSubtype := ofChunk isCanon_cr13 creatureTypes13 "Tentacle"
-def thopter : CardSubtype := ofChunk isCanon_cr13 creatureTypes13 "Thopter"
-def timeLord : CardSubtype := ofChunk isCanon_cr01 creatureTypes01 "Time Lord"
-def treefolk : CardSubtype := ofChunk isCanon_cr13 creatureTypes13 "Treefolk"
-def troll : CardSubtype := ofChunk isCanon_cr13 creatureTypes13 "Troll"
-def turtle : CardSubtype := ofChunk isCanon_cr13 creatureTypes13 "Turtle"
-def unicorn : CardSubtype := ofChunk isCanon_cr13 creatureTypes13 "Unicorn"
-def vampire : CardSubtype := ofChunk isCanon_cr13 creatureTypes13 "Vampire"
-def vauNakat : CardSubtype := ofChunk isCanon_cr13 creatureTypes13 "Vau-N'Akat"
-def vedalken : CardSubtype := ofChunk isCanon_cr13 creatureTypes13 "Vedalken"
-def villain : CardSubtype := ofChunk isCanon_cr13 creatureTypes13 "Villain"
-def vulcan : CardSubtype := ofChunk isCanon_cr13 creatureTypes13 "Vulcan"
-def wall : CardSubtype := ofChunk isCanon_cr14 creatureTypes14 "Wall"
-def warlock : CardSubtype := ofChunk isCanon_cr14 creatureTypes14 "Warlock"
-def warrior : CardSubtype := ofChunk isCanon_cr14 creatureTypes14 "Warrior"
-def werewolf : CardSubtype := ofChunk isCanon_cr14 creatureTypes14 "Werewolf"
-def wizard : CardSubtype := ofChunk isCanon_cr14 creatureTypes14 "Wizard"
-def wolf : CardSubtype := ofChunk isCanon_cr14 creatureTypes14 "Wolf"
-def wraith : CardSubtype := ofChunk isCanon_cr14 creatureTypes14 "Wraith"
-def wurm : CardSubtype := ofChunk isCanon_cr14 creatureTypes14 "Wurm"
-def zombie : CardSubtype := ofChunk isCanon_cr14 creatureTypes14 "Zombie"
+def advisor : CardSubtype := ofChunk chunk_cr01 1 "Advisor" rfl
+def alien : CardSubtype := ofChunk chunk_cr01 4 "Alien" rfl
+def ally : CardSubtype := ofChunk chunk_cr01 5 "Ally" rfl
+def andorian : CardSubtype := ofChunk chunk_cr01 6 "Andorian" rfl
+def angel : CardSubtype := ofChunk chunk_cr01 8 "Angel" rfl
+def ape : CardSubtype := ofChunk chunk_cr01 10 "Ape" rfl
+def archer : CardSubtype := ofChunk chunk_cr01 11 "Archer" rfl
+def army : CardSubtype := ofChunk chunk_cr01 14 "Army" rfl
+def artificer : CardSubtype := ofChunk chunk_cr01 15 "Artificer" rfl
+def assassin : CardSubtype := ofChunk chunk_cr01 16 "Assassin" rfl
+def assemblyWorker : CardSubtype := ofChunk chunk_cr01 17 "Assembly-Worker" rfl
+def avatar : CardSubtype := ofChunk chunk_cr01 21 "Avatar" rfl
+def bard : CardSubtype := ofChunk chunk_cr02 4 "Bard" rfl
+def bat : CardSubtype := ofChunk chunk_cr02 6 "Bat" rfl
+def bear : CardSubtype := ofChunk chunk_cr02 7 "Bear" rfl
+def beast : CardSubtype := ofChunk chunk_cr02 8 "Beast" rfl
+def berserker : CardSubtype := ofChunk chunk_cr02 12 "Berserker" rfl
+def bird : CardSubtype := ofChunk chunk_cr02 14 "Bird" rfl
+def boar : CardSubtype := ofChunk chunk_cr02 17 "Boar" rfl
+def borg : CardSubtype := ofChunk chunk_cr02 19 "Borg" rfl
+def cat : CardSubtype := ofChunk chunk_cr03 7 "Cat" rfl
+def centaur : CardSubtype := ofChunk chunk_cr03 8 "Centaur" rfl
+def citizen : CardSubtype := ofChunk chunk_cr03 11 "Citizen" rfl
+def cleric : CardSubtype := ofChunk chunk_cr03 12 "Cleric" rfl
+def construct : CardSubtype := ofChunk chunk_cr03 15 "Construct" rfl
+def ctan : CardSubtype := ofChunk chunk_cr03 20 "C'tan" rfl
+def demon : CardSubtype := ofChunk chunk_cr04 3 "Demon" rfl
+def detective : CardSubtype := ofChunk chunk_cr04 6 "Detective" rfl
+def devil : CardSubtype := ofChunk chunk_cr04 7 "Devil" rfl
+def dinosaur : CardSubtype := ofChunk chunk_cr04 8 "Dinosaur" rfl
+def doctor : CardSubtype := ofChunk chunk_cr04 10 "Doctor" rfl
+def dog : CardSubtype := ofChunk chunk_cr04 11 "Dog" rfl
+def dragon : CardSubtype := ofChunk chunk_cr04 12 "Dragon" rfl
+def drake : CardSubtype := ofChunk chunk_cr04 13 "Drake" rfl
+def drone : CardSubtype := ofChunk chunk_cr04 16 "Drone" rfl
+def druid : CardSubtype := ofChunk chunk_cr04 17 "Druid" rfl
+def dryad : CardSubtype := ofChunk chunk_cr04 18 "Dryad" rfl
+def dwarf : CardSubtype := ofChunk chunk_cr04 19 "Dwarf" rfl
+def elAurian : CardSubtype := ofChunk chunk_cr05 4 "El-Aurian" rfl
+def elder : CardSubtype := ofChunk chunk_cr05 5 "Elder" rfl
+def eldrazi : CardSubtype := ofChunk chunk_cr05 6 "Eldrazi" rfl
+def elemental : CardSubtype := ofChunk chunk_cr05 7 "Elemental" rfl
+def elephant : CardSubtype := ofChunk chunk_cr05 8 "Elephant" rfl
+def elf : CardSubtype := ofChunk chunk_cr05 9 "Elf" rfl
+def faerie : CardSubtype := ofChunk chunk_cr05 15 "Faerie" rfl
+def fish : CardSubtype := ofChunk chunk_cr05 18 "Fish" rfl
+def fox : CardSubtype := ofChunk chunk_cr05 20 "Fox" rfl
+def frog : CardSubtype := ofChunk chunk_cr05 22 "Frog" rfl
+def fungus : CardSubtype := ofChunk chunk_cr05 23 "Fungus" rfl
+def germ : CardSubtype := ofChunk chunk_cr06 3 "Germ" rfl
+def giant : CardSubtype := ofChunk chunk_cr06 4 "Giant" rfl
+def gnome : CardSubtype := ofChunk chunk_cr06 9 "Gnome" rfl
+def goblin : CardSubtype := ofChunk chunk_cr06 11 "Goblin" rfl
+def god : CardSubtype := ofChunk chunk_cr06 12 "God" rfl
+def golem : CardSubtype := ofChunk chunk_cr06 13 "Golem" rfl
+def gorgon : CardSubtype := ofChunk chunk_cr06 14 "Gorgon" rfl
+def griffin : CardSubtype := ofChunk chunk_cr06 18 "Griffin" rfl
+def halfling : CardSubtype := ofChunk chunk_cr06 21 "Halfling" rfl
+def hero : CardSubtype := ofChunk chunk_cr06 26 "Hero" rfl
+def horror : CardSubtype := ofChunk chunk_cr06 32 "Horror" rfl
+def horse : CardSubtype := ofChunk chunk_cr06 33 "Horse" rfl
+def human : CardSubtype := ofChunk chunk_cr06 34 "Human" rfl
+def hydra : CardSubtype := ofChunk chunk_cr06 35 "Hydra" rfl
+def illusion : CardSubtype := ofChunk chunk_cr07 1 "Illusion" rfl
+def imp : CardSubtype := ofChunk chunk_cr07 3 "Imp" rfl
+def insect : CardSubtype := ofChunk chunk_cr07 8 "Insect" rfl
+def jemHadar : CardSubtype := ofChunk chunk_cr07 11 "Jem'Hadar" rfl
+def klingon : CardSubtype := ofChunk chunk_cr07 18 "Klingon" rfl
+def knight : CardSubtype := ofChunk chunk_cr07 19 "Knight" rfl
+def kobold : CardSubtype := ofChunk chunk_cr07 20 "Kobold" rfl
+def kraken : CardSubtype := ofChunk chunk_cr07 22 "Kraken" rfl
+def leviathan : CardSubtype := ofChunk chunk_cr07 31 "Leviathan" rfl
+def lizard : CardSubtype := ofChunk chunk_cr07 34 "Lizard" rfl
+def merfolk : CardSubtype := ofChunk chunk_cr08 6 "Merfolk" rfl
+def minion : CardSubtype := ofChunk chunk_cr08 8 "Minion" rfl
+def minotaur : CardSubtype := ofChunk chunk_cr08 9 "Minotaur" rfl
+def mite : CardSubtype := ofChunk chunk_cr08 10 "Mite" rfl
+def monk : CardSubtype := ofChunk chunk_cr08 14 "Monk" rfl
+def mouse : CardSubtype := ofChunk chunk_cr08 19 "Mouse" rfl
+def mutant : CardSubtype := ofChunk chunk_cr08 20 "Mutant" rfl
+def myr : CardSubtype := ofChunk chunk_cr08 21 "Myr" rfl
+def nakuhl : CardSubtype := ofChunk chunk_cr09 0 "Na'kuhl" rfl
+def ninja : CardSubtype := ofChunk chunk_cr09 6 "Ninja" rfl
+def noble : CardSubtype := ofChunk chunk_cr09 7 "Noble" rfl
+def octopus : CardSubtype := ofChunk chunk_cr09 12 "Octopus" rfl
+def officer : CardSubtype := ofChunk chunk_cr09 13 "Officer" rfl
+def ogre : CardSubtype := ofChunk chunk_cr09 14 "Ogre" rfl
+def ooze : CardSubtype := ofChunk chunk_cr09 15 "Ooze" rfl
+def orc : CardSubtype := ofChunk chunk_cr09 17 "Orc" rfl
+def ox : CardSubtype := ofChunk chunk_cr09 22 "Ox" rfl
+def pegasus : CardSubtype := ofChunk chunk_cr10 3 "Pegasus" rfl
+def phoenix : CardSubtype := ofChunk chunk_cr10 8 "Phoenix" rfl
+def phyrexian : CardSubtype := ofChunk chunk_cr10 9 "Phyrexian" rfl
+def pilot : CardSubtype := ofChunk chunk_cr10 10 "Pilot" rfl
+def pirate : CardSubtype := ofChunk chunk_cr10 12 "Pirate" rfl
+def plant : CardSubtype := ofChunk chunk_cr10 13 "Plant" rfl
+def q : CardSubtype := ofChunk chunk_cr10 21 "Q" rfl
+def rabbit : CardSubtype := ofChunk chunk_cr10 23 "Rabbit" rfl
+def ranger : CardSubtype := ofChunk chunk_cr10 25 "Ranger" rfl
+def rat : CardSubtype := ofChunk chunk_cr10 26 "Rat" rfl
+def rebel : CardSubtype := ofChunk chunk_cr10 27 "Rebel" rfl
+def rhino : CardSubtype := ofChunk chunk_cr10 29 "Rhino" rfl
+def robot : CardSubtype := ofChunk chunk_cr10 31 "Robot" rfl
+def rogue : CardSubtype := ofChunk chunk_cr10 32 "Rogue" rfl
+def romulan : CardSubtype := ofChunk chunk_cr10 33 "Romulan" rfl
+def samurai : CardSubtype := ofChunk chunk_cr11 2 "Samurai" rfl
+def saproling : CardSubtype := ofChunk chunk_cr11 4 "Saproling" rfl
+def satyr : CardSubtype := ofChunk chunk_cr11 5 "Satyr" rfl
+def scientist : CardSubtype := ofChunk chunk_cr11 7 "Scientist" rfl
+def scout : CardSubtype := ofChunk chunk_cr11 10 "Scout" rfl
+def sculpture : CardSubtype := ofChunk chunk_cr11 11 "Sculpture" rfl
+def serpent : CardSubtype := ofChunk chunk_cr11 14 "Serpent" rfl
+def servo : CardSubtype := ofChunk chunk_cr11 15 "Servo" rfl
+def shade : CardSubtype := ofChunk chunk_cr11 16 "Shade" rfl
+def shaman : CardSubtype := ofChunk chunk_cr11 17 "Shaman" rfl
+def shapeshifter : CardSubtype := ofChunk chunk_cr11 18 "Shapeshifter" rfl
+def shark : CardSubtype := ofChunk chunk_cr11 19 "Shark" rfl
+def shiar : CardSubtype := ofChunk chunk_cr11 21 "Shi'ar" rfl
+def skeleton : CardSubtype := ofChunk chunk_cr11 23 "Skeleton" rfl
+def sliver : CardSubtype := ofChunk chunk_cr11 27 "Sliver" rfl
+def snake : CardSubtype := ofChunk chunk_cr12 1 "Snake" rfl
+def soldier : CardSubtype := ofChunk chunk_cr12 2 "Soldier" rfl
+def sorcerer : CardSubtype := ofChunk chunk_cr12 4 "Sorcerer" rfl
+def sphinx : CardSubtype := ofChunk chunk_cr12 8 "Sphinx" rfl
+def spider : CardSubtype := ofChunk chunk_cr12 9 "Spider" rfl
+def spirit : CardSubtype := ofChunk chunk_cr12 11 "Spirit" rfl
+def squirrel : CardSubtype := ofChunk chunk_cr12 16 "Squirrel" rfl
+def survivor : CardSubtype := ofChunk chunk_cr12 19 "Survivor" rfl
+def symbiote : CardSubtype := ofChunk chunk_cr12 20 "Symbiote" rfl
+def tentacle : CardSubtype := ofChunk chunk_cr13 4 "Tentacle" rfl
+def thopter : CardSubtype := ofChunk chunk_cr13 8 "Thopter" rfl
+def timeLord : CardSubtype := ofChunk chunk_cr01 0 "Time Lord" rfl
+def treefolk : CardSubtype := ofChunk chunk_cr13 13 "Treefolk" rfl
+def troll : CardSubtype := ofChunk chunk_cr13 18 "Troll" rfl
+def turtle : CardSubtype := ofChunk chunk_cr13 19 "Turtle" rfl
+def unicorn : CardSubtype := ofChunk chunk_cr13 21 "Unicorn" rfl
+def vampire : CardSubtype := ofChunk chunk_cr13 23 "Vampire" rfl
+def vauNakat : CardSubtype := ofChunk chunk_cr13 25 "Vau-N'Akat" rfl
+def vedalken : CardSubtype := ofChunk chunk_cr13 26 "Vedalken" rfl
+def villain : CardSubtype := ofChunk chunk_cr13 27 "Villain" rfl
+def vulcan : CardSubtype := ofChunk chunk_cr13 30 "Vulcan" rfl
+def wall : CardSubtype := ofChunk chunk_cr14 0 "Wall" rfl
+def warlock : CardSubtype := ofChunk chunk_cr14 2 "Warlock" rfl
+def warrior : CardSubtype := ofChunk chunk_cr14 3 "Warrior" rfl
+def werewolf : CardSubtype := ofChunk chunk_cr14 6 "Werewolf" rfl
+def wizard : CardSubtype := ofChunk chunk_cr14 8 "Wizard" rfl
+def wolf : CardSubtype := ofChunk chunk_cr14 9 "Wolf" rfl
+def wraith : CardSubtype := ofChunk chunk_cr14 13 "Wraith" rfl
+def wurm : CardSubtype := ofChunk chunk_cr14 14 "Wurm" rfl
+def zombie : CardSubtype := ofChunk chunk_cr14 17 "Zombie" rfl
 
 -- Planar, dungeon, and battle subtypes (CR 205.3n–q)
-def bolassMeditationRealm : CardSubtype := ofChunk isCanon_pl1 planarTypes1 "Bolas's Meditation Realm"
-def kamigawa : CardSubtype := ofChunk isCanon_pl2 planarTypes2 "Kamigawa"
-def theAbyss : CardSubtype := ofChunk isCanon_pl1 planarTypes1 "The Abyss"
-def zendikar : CardSubtype := ofChunk isCanon_pl3 planarTypes3 "Zendikar"
-def undercity : CardSubtype := ofChunk isCanon_dungeon dungeonTypes "Undercity"
-def siege : CardSubtype := ofChunk isCanon_battle battleTypes "Siege"
+def bolassMeditationRealm : CardSubtype := ofChunk chunk_pl1 12 "Bolas's Meditation Realm" rfl
+def kamigawa : CardSubtype := ofChunk chunk_pl2 7 "Kamigawa" rfl
+def theAbyss : CardSubtype := ofChunk chunk_pl1 0 "The Abyss" rfl
+def zendikar : CardSubtype := ofChunk chunk_pl3 24 "Zendikar" rfl
+def undercity : CardSubtype := ofChunk chunk_dungeon 0 "Undercity" rfl
+def siege : CardSubtype := ofChunk chunk_battle 0 "Siege" rfl
 
 /-- Canonical `CardSubtype` for `s`, or `fallback` when `s` is not a subtype. -/
 def ofOracleD (s : String) (fallback : CardSubtype := goblin) : CardSubtype :=

@@ -1,9 +1,6 @@
 import Mtg.Engine.Card.CardDef
 import Mtg.Engine.Card.Counter
-import Mtg.Engine.Deck
 import Mtg.Engine.Mana
-import Mtg.Engine.Rng
-import Mtg.Engine.Rules
 import Mtg.Engine.Turn
 import Mtg.Engine.Zone
 

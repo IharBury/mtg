@@ -89,8 +89,13 @@ def reconcilePostReplayDepartures (g : Game) (suppressInteractive : Bool := fals
     let ctrlEids :=
       g.activeEffects.filterMap fun (eid, e) =>
         match e with
-        | .layered _ (.control c) _ =>
-          if (g.player c).leftTheGame then some eid else none
+        | .layered _ (.control c) d =>
+          let durDeparts :=
+            match d with
+            | .whileControlledBy _ ctrl => (g.player ctrl).leftTheGame
+            | .whilePlayerHasCounter q _ => !g.stillInGame q
+            | _ => false
+          if (g.player c).leftTheGame || durDeparts then some eid else none
         | _ => none
     let withoutDepartingCtrl (g0 : Game) : Game :=
       if ctrlEids.isEmpty then g0

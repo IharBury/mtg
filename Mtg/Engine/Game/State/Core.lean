@@ -460,32 +460,180 @@ private def durationActiveCore (g : Game) (d : EffectDuration) : Bool :=
   | .whileSourceHasCounter src k =>
     (g.findObject? src).any (fun o => o.isOnBattlefield && o.status.counterCount k > 0)
   | .whilePlayerHasCounter p k =>
-    (g.players[p.idx]?).any (·.counterCount k > 0)
+    (g.players[p.idx]?).any (fun pl => !pl.lost && !pl.leftTheGame && pl.counterCount k > 0)
   | .whileInZone oid z =>
     (g.findObject? oid).any (fun o => o.zone == z)
   | _ => true
+
+private structure LiveL1Entry where
+  idx : Nat
+  ts : Nat × Nat
+  scope : ObjectScope
+  card : CardDef
+deriving Inhabited
+
+private structure LiveL2Entry where
+  idx : Nat
+  ts : Nat × Nat
+  scope : ObjectScope
+  ctrl : PlayerId
+deriving Inhabited
+
+private def liveEffectTs (g : Game) (eid : EffectId) (pos : Nat) : Nat × Nat :=
+  let ix := g.stateIndex
+  match ix.effectCreatedIdx? eid with
+  | some i =>
+    if h : i < g.events.size then
+      match g.events[i].change with
+      | .rules (.continuousEffect (.created id _)) =>
+        if id == eid then (1, i) else (0, 1000000 + pos)
+      | _ => (0, 1000000 + pos)
+    else (0, 1000000 + pos)
+  | none =>
+    if ix.indexedEventsSize == g.events.size then (0, 1000000 + pos)
+    else Id.run do
+      for rev in [0:g.events.size] do
+        let i := g.events.size - 1 - rev
+        match g.events[i]!.change with
+        | .rules (.continuousEffect (.created id _)) =>
+          if id == eid then return (1, i)
+        | _ => pure ()
+      return (0, 1000000 + pos)
+
+@[noinline] private def evalLiveBaseCard (oid : ObjectId) (initCtrl : Option PlayerId)
+    (printed : CardDef) (faceDown : Bool) (copyRaw : Array LiveL1Entry) : CardDef :=
+  if faceDown then
+    { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2) }
+  else if copyRaw.isEmpty then printed
+  else
+    let scopeMatchesL1 (cur : CardDef) (sc : ObjectScope) : Bool :=
+      match sc with
+      | .objects ids => ids.contains oid
+      | .creaturesControlledBy p =>
+        initCtrl == some p && cur.types.contains .creature
+      | .creaturesWithout kw =>
+        cur.types.contains .creature && kw.any (fun k => !cur.keywords.contains k)
+      | .permanentsOfSubtype p s =>
+        initCtrl == some p &&
+          (cur.subtypes.contains s ||
+            (cur.hasSimpleKeyword .changeling &&
+              (cur.types.contains .creature || cur.types.contains .kindred) && !s.isNoncreature))
+    let sorted :=
+      if copyRaw.size < 2 then copyRaw
+      else copyRaw.qsort fun a b =>
+        if a.ts.1 != b.ts.1 then a.ts.1 < b.ts.1
+        else if a.ts.2 != b.ts.2 then a.ts.2 < b.ts.2
+        else a.idx < b.idx
+    Id.run do
+      let mut rem := sorted
+      let mut cur := printed
+      for _ in [0:sorted.size] do
+        let applicable := rem.filter (fun e => scopeMatchesL1 cur e.scope)
+        if applicable.isEmpty then break
+        let dependsOn (a b : LiveL1Entry) : Bool :=
+          a.idx != b.idx &&
+            scopeMatchesL1 cur a.scope != scopeMatchesL1 b.card a.scope
+        let chosen :=
+          (applicable.find? (fun a => !applicable.any (fun b => dependsOn a b))).getD applicable[0]!
+        cur := chosen.card
+        rem := rem.filter (fun e => e.idx != chosen.idx)
+      return cur
+
+@[noinline] private def evalLiveLayer2Ctrl (oid : ObjectId) (initCtrl : Option PlayerId)
+    (bc : CardDef) (raw : Array LiveL2Entry) : Option PlayerId :=
+  let scopeMatchesL2 (cur : Option PlayerId) (sc : ObjectScope) : Bool :=
+    match sc with
+    | .objects ids => ids.contains oid
+    | .creaturesControlledBy p =>
+      cur == some p && bc.types.contains .creature
+    | .creaturesWithout kw =>
+      bc.types.contains .creature && kw.any (fun k => !bc.keywords.contains k)
+    | .permanentsOfSubtype p s =>
+      cur == some p &&
+        (bc.subtypes.contains s ||
+          (bc.hasSimpleKeyword .changeling &&
+            (bc.types.contains .creature || bc.types.contains .kindred) && !s.isNoncreature))
+  let sorted :=
+    if raw.size < 2 then raw
+    else raw.qsort fun a b =>
+      if a.ts.1 != b.ts.1 then a.ts.1 < b.ts.1
+      else if a.ts.2 != b.ts.2 then a.ts.2 < b.ts.2
+      else a.idx < b.idx
+  Id.run do
+    let mut rem := sorted
+    let mut cur := initCtrl
+    for _ in [0:sorted.size] do
+      let applicable := rem.filter (fun e => scopeMatchesL2 cur e.scope)
+      if applicable.isEmpty then break
+      let dependsOn (a b : LiveL2Entry) : Bool :=
+        a.idx != b.idx &&
+          scopeMatchesL2 cur a.scope != scopeMatchesL2 (some b.ctrl) a.scope
+      let chosen :=
+        (applicable.find? (fun a => !applicable.any (fun b => dependsOn a b))).getD applicable[0]!
+      cur := some chosen.ctrl
+      rem := rem.filter (fun e => e.idx != chosen.idx)
+    return cur
+
+private def durationActiveFuel : Nat → Game → EffectDuration → Array ObjectId → Bool
+  | 0, g, d, _ => g.durationActiveCore d
+  | fuel + 1, g, .whileControlledBy src ctrl, visiting =>
+    if visiting.contains src then false
+    else if (g.players[ctrl.idx]?).any (·.leftTheGame) then false
+    else
+      match g.findObject? src with
+      | none => false
+      | some o =>
+        if o.zone == .stack then
+          o.controller == some ctrl
+        else if !o.isOnBattlefield then false
+        else
+          let visiting' := visiting.push src
+          let defP := (o.defaultController.orElse (fun _ => o.controller)).getD o.owner
+          let initCtrl : Option PlayerId :=
+            if (g.players[defP.idx]?).any (·.leftTheGame) then none else some defP
+          let (ctrlRaw, needBc) : Array LiveL2Entry × Bool := Id.run do
+            let mut raw : Array LiveL2Entry := #[]
+            let mut need := false
+            for pos in [0:g.activeEffects.size] do
+              let (eid, eff) := g.activeEffects[pos]!
+              match eff with
+              | .layered sc (.control q) d' =>
+                let scopeMayMatch := match sc with | .objects ids => ids.contains src | _ => true
+                if scopeMayMatch && durationActiveFuel fuel g d' visiting' then
+                  raw := raw.push { idx := raw.size, ts := liveEffectTs g eid pos, scope := sc, ctrl := q }
+                  match sc with
+                  | .objects _ => pure ()
+                  | _ => need := true
+              | _ => pure ()
+            return (raw, need)
+          if ctrlRaw.isEmpty then initCtrl == some ctrl
+          else
+            let bc : CardDef :=
+              if !needBc then { name := "" }
+              else
+                let copyRaw : Array LiveL1Entry :=
+                  if o.status.faceDown then #[]
+                  else Id.run do
+                    let mut raw : Array LiveL1Entry := #[]
+                    for pos in [0:g.activeEffects.size] do
+                      let (eid, eff) := g.activeEffects[pos]!
+                      match eff with
+                      | .layered sc (.copy card) d' =>
+                        let scopeMayMatch := match sc with | .objects ids => ids.contains src | _ => true
+                        if scopeMayMatch && durationActiveFuel fuel g d' visiting' then
+                          raw := raw.push { idx := raw.size, ts := liveEffectTs g eid pos, scope := sc, card := card }
+                      | _ => pure ()
+                    return raw
+                evalLiveBaseCard src initCtrl o.printed o.status.faceDown copyRaw
+            evalLiveLayer2Ctrl src initCtrl bc ctrlRaw == some ctrl
+  | _, g, d, _ => g.durationActiveCore d
 
 /-- Whether `d` is currently active in `g` (e.g. `.whileSourceOnBattlefield src`
 requires `src` to be phased in on the battlefield per CR 611.2b / 702.26f,
 whereas `.untilSourceLeaves src` stays active through phasing as long as `src`
 has not left the battlefield per CR 611.2a / 702.26d). -/
 def durationActive (g : Game) (d : EffectDuration) : Bool :=
-  match d with
-  | .whileControlledBy src ctrl =>
-    match g.findObject? src with
-    | none => false
-    | some o =>
-      if o.zone == .stack then
-        o.controller == some ctrl
-      else if !o.isOnBattlefield then false
-      else
-        let effCtrl := g.activeEffects.foldl (fun cur (_, eff) =>
-          match eff with
-          | .layered (.objects ids) (.control q) d' =>
-            if ids.contains src && g.durationActiveCore d' then some q else cur
-          | _ => cur) o.controller
-        effCtrl == some ctrl
-  | _ => g.durationActiveCore d
+  durationActiveFuel (g.activeEffects.size + 4) g d #[]
 
 /-- Whether an active continuous effect has exactly the payload `eff` (CR 611.2b / 702.26f). -/
 def hasActiveEffect (g : Game) (eff : ContinuousEffectSpec) : Bool :=

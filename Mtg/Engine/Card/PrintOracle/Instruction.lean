@@ -11,19 +11,17 @@ with `PrintOracle.Abilities`.
 namespace Mtg.Engine
 namespace PrintOracle
 
-/-- Unified `StaticReplacementSpec` renderer shared between one-shot
-`Instruction.installEffect (.applyReplacement ...)` (`isStatic := false`, lowercase
-clause without trailing period) and static `StaticAbility.replacement` / emblem /
-granted static replacements (`isStatic := true`, capitalized sentence ending with `.`). -/
-partial def printReplSpecCore (h : PrintOracleHooks) (ctx : PrintCtx) (targets : TargetSpec)
-    (spec : StaticReplacementSpec) (anaphor0 : Array Nat := #[])
-    (isStatic : Bool := false) : String :=
+@[noinline] private def printReplSubject (ctx : PrintCtx) (targets : TargetSpec)
+    (anaphor0 : Array Nat) (s : StaticSubject) : String :=
+  match s with
+  | .self => ctx.selfRef
+  | .matching { pred := .sameAs (.target i), .. } => printObjRef ctx targets (.target i) anaphor0
+  | .matching f => toOracleStr f { ctx with capitalize := false }
+
+@[noinline] private def printReplEnters (h : PrintOracleHooks) (ctx : PrintCtx) (targets : TargetSpec)
+    (spec : StaticReplacementSpec) (anaphor0 : Array Nat) (isStatic : Bool) : String :=
   let fin := finishRuleClause isStatic
-  let subjStr (s : StaticSubject) : String :=
-    match s with
-    | .self => ctx.selfRef
-    | .matching { pred := .sameAs (.target i), .. } => printObjRef ctx targets (.target i) anaphor0
-    | .matching f => toOracleStr f { ctx with capitalize := false }
+  let subjStr := printReplSubject ctx targets anaphor0
   match spec with
   | .entersTapped s c? =>
     let condS := match c? with
@@ -112,6 +110,15 @@ partial def printReplSpecCore (h : PrintOracleHooks) (ctx : PrintCtx) (targets :
           else ""
         s!"As this permanent enters, you may have it become a copy of {toOracleStr f { ctx with plural := false, capitalize := false }}{excS}.{ccS}"
     else s!"as {ctx.selfRef} enters, you may have it enter as a copy of {toOracleStr f { ctx with capitalize := false }}"
+  | .entersTappedAndAttackingSameDefender =>
+    if isStatic then "This creature enters tapped and attacking the same defender."
+    else "enters tapped and attacking the same defender"
+  | _ => ""
+
+@[noinline] private def printReplDeathTokensDraw (h : PrintOracleHooks) (ctx : PrintCtx) (targets : TargetSpec)
+    (spec : StaticReplacementSpec) (anaphor0 : Array Nat) (isStatic : Bool) : String :=
+  let fin := finishRuleClause isStatic
+  match spec with
   | .exileInsteadOfDying sc bonus? =>
     if !isStatic && sc == { zones := .battlefield, pred := .sameAs (.target 0) } then
       let bS := match bonus? with | some tok => s!" and {h.printTokenCreatePhrase tok 1 false}" | none => ""
@@ -159,26 +166,22 @@ partial def printReplSpecCore (h : PrintOracleHooks) (ctx : PrintCtx) (targets :
     if isStatic then
       "If a creature you control would connive, instead you draw a card, then that creature connives."
     else s!"when {toOracleStr sc { ctx with capitalize := false }} connives, draw {n} extra card(s)"
-  | .modifyCountersPut sc k? bp? add mult =>
-    let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
-    let art := if noun.startsWith "another " then "" else s!"{indefinite noun} "
-    let kS := match k? with | some k => s!"{k.oracleName} " | none => ""
-    if isStatic && k?.isNone && bp? == some .you && add == 1 && mult == 1 then
-      "If you would put one or more counters on a permanent you control, put that many plus one of each of those kinds of counters on that permanent instead."
-    else if mult > 1 && add == 0 then
-      let eachS :=
-        if !isStatic then ""
-        else if k?.isSome then s!" {kS}counters" else " of each of those kinds of counters"
-      let onItS := if isStatic then " on it" else ""
-      if isStatic && bp?.isSome then
-        fin s!"if you would put one or more {kS}counters on {art}{noun}, put {timesPhrase mult} that many{eachS}{onItS} instead"
-      else
-        fin s!"if one or more {kS}counters would be put on {art}{noun}, put {timesPhrase mult} that many{eachS}{onItS} instead"
-    else if k?.isNone && add == 1 && mult == 1 then
-      fin s!"if one or more counters would be put on {art}{noun}, that many plus one of each of those kinds of counters are put on it instead"
-    else
-      let addS := if add == 1 then "one" else englishNumber add
-      fin s!"if one or more {kS}counters would be put on {art}{noun}, that many plus {addS} {kS}counters are put on it instead"
+  | .exileOnLeaveStack =>
+    if isStatic then "If this spell would leave the stack, exile it instead of putting it anywhere else."
+    else "if this spell would leave the stack, exile it instead"
+  | .replaceDrawWithRevealUntil _ opt =>
+    let mayS := if opt then "may instead" else "instead"
+    let base := s!"if you would draw a card, you {mayS} choose land or nonland and reveal cards from the top of your library until you reveal a card of the chosen kind"
+    if isStatic then
+      s!"{capitalizeAscii base}. Put that card into your hand and put all other cards revealed this way on the bottom of your library in a random order."
+    else base
+  | _ => ""
+
+@[noinline] private def printReplDamage (ctx : PrintCtx) (targets : TargetSpec)
+    (spec : StaticReplacementSpec) (anaphor0 : Array Nat) (isStatic : Bool) : String :=
+  let fin := finishRuleClause isStatic
+  let subjStr := printReplSubject ctx targets anaphor0
+  match spec with
   | .preventDamage s none srcPred? =>
     let byS := match srcPred? with
       | some p => s!" by {toOracleStr p { ctx with plural := true, capitalize := false }}"
@@ -241,15 +244,35 @@ partial def printReplSpecCore (h : PrintOracleHooks) (ctx : PrintCtx) (targets :
     if isStatic then
       "If damage would be dealt to this creature, instead that damage is dealt, but all other damage already dealt to it is healed."
     else "prevent damage and gain that much life"
+  | _ => ""
+
+@[noinline] private def printReplCountersLifeMill (ctx : PrintCtx)
+    (spec : StaticReplacementSpec) (isStatic : Bool) : String :=
+  let fin := finishRuleClause isStatic
+  match spec with
+  | .modifyCountersPut sc k? bp? add mult =>
+    let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
+    let art := if noun.startsWith "another " then "" else s!"{indefinite noun} "
+    let kS := match k? with | some k => s!"{k.oracleName} " | none => ""
+    if isStatic && k?.isNone && bp? == some .you && add == 1 && mult == 1 then
+      "If you would put one or more counters on a permanent you control, put that many plus one of each of those kinds of counters on that permanent instead."
+    else if mult > 1 && add == 0 then
+      let eachS :=
+        if !isStatic then ""
+        else if k?.isSome then s!" {kS}counters" else " of each of those kinds of counters"
+      let onItS := if isStatic then " on it" else ""
+      if isStatic && bp?.isSome then
+        fin s!"if you would put one or more {kS}counters on {art}{noun}, put {timesPhrase mult} that many{eachS}{onItS} instead"
+      else
+        fin s!"if one or more {kS}counters would be put on {art}{noun}, put {timesPhrase mult} that many{eachS}{onItS} instead"
+    else if k?.isNone && add == 1 && mult == 1 then
+      fin s!"if one or more counters would be put on {art}{noun}, that many plus one of each of those kinds of counters are put on it instead"
+    else
+      let addS := if add == 1 then "one" else englishNumber add
+      fin s!"if one or more {kS}counters would be put on {art}{noun}, that many plus {addS} {kS}counters are put on it instead"
   | .unspentManaBecomesColorless _ =>
     if isStatic then "If you would lose unspent mana, that mana becomes colorless instead."
     else "you don't lose unspent mana; it becomes colorless"
-  | .exileOnLeaveStack =>
-    if isStatic then "If this spell would leave the stack, exile it instead of putting it anywhere else."
-    else "if this spell would leave the stack, exile it instead"
-  | .entersTappedAndAttackingSameDefender =>
-    if isStatic then "This creature enters tapped and attacking the same defender."
-    else "enters tapped and attacking the same defender"
   | .modifyLifeGain _ 0 2 =>
     fin "if you would gain life, you gain twice that much life instead"
   | .modifyLifeGain _ add mult =>
@@ -262,12 +285,6 @@ partial def printReplSpecCore (h : PrintOracleHooks) (ctx : PrintCtx) (targets :
       fin s!"if {whoS} would lose life, {pron} lose {timesPhrase mult} that much life instead"
     else
       fin s!"if {whoS} would lose life, {pron} lose that much life plus {add} instead"
-  | .replaceDrawWithRevealUntil _ opt =>
-    let mayS := if opt then "may instead" else "instead"
-    let base := s!"if you would draw a card, you {mayS} choose land or nonland and reveal cards from the top of your library until you reveal a card of the chosen kind"
-    if isStatic then
-      s!"{capitalizeAscii base}. Put that card into your hand and put all other cards revealed this way on the bottom of your library in a random order."
-    else base
   | .modifyMill who add mult =>
     let whoS :=
       if who == .opponent then "an opponent"
@@ -278,6 +295,30 @@ partial def printReplSpecCore (h : PrintOracleHooks) (ctx : PrintCtx) (targets :
       fin s!"if {whoS} would mill one or more cards, {pron} mill {timesPhrase mult} that many cards instead"
     else
       fin s!"if {whoS} would mill one or more cards, {pron} mill that many cards plus {add} instead"
+  | _ => ""
+
+/-- Unified `StaticReplacementSpec` renderer shared between one-shot
+`Instruction.installEffect (.applyReplacement ...)` (`isStatic := false`, lowercase
+clause without trailing period) and static `StaticAbility.replacement` / emblem /
+granted static replacements (`isStatic := true`, capitalized sentence ending with `.`). -/
+partial def printReplSpecCore (h : PrintOracleHooks) (ctx : PrintCtx) (targets : TargetSpec)
+    (spec : StaticReplacementSpec) (anaphor0 : Array Nat := #[])
+    (isStatic : Bool := false) : String :=
+  match spec with
+  | .entersTapped .. | .entersTappedUnlessPay .. | .entersUntapped ..
+  | .entersTappedAndAttacking .. | .entersWithCounters .. | .entersWithDesignation ..
+  | .asEntersChoose .. | .asEntersMayCopy .. | .entersTappedAndAttackingSameDefender =>
+    printReplEnters h ctx targets spec anaphor0 isStatic
+  | .exileInsteadOfDying .. | .saveFromDestroyRemoveCounters .. | .multiplyTokens ..
+  | .extraTokenWith .. | .replaceTokens .. | .extraDraw .. | .extraDrawOnConnive ..
+  | .exileOnLeaveStack | .replaceDrawWithRevealUntil .. =>
+    printReplDeathTokensDraw h ctx targets spec anaphor0 isStatic
+  | .preventDamage .. | .preventDamageToPlayer .. | .modifyDamage ..
+  | .healOtherDamageWhenDealt .. =>
+    printReplDamage ctx targets spec anaphor0 isStatic
+  | .modifyCountersPut .. | .unspentManaBecomesColorless .. | .modifyLifeGain ..
+  | .modifyLifeLoss .. | .modifyMill .. =>
+    printReplCountersLifeMill ctx spec isStatic
   | .all xs =>
     let sep := if isStatic then " " else ". "
     String.intercalate sep (xs.toList.map fun x => printReplSpecCore h ctx targets x anaphor0 isStatic)

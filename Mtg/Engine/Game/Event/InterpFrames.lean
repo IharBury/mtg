@@ -1,3 +1,4 @@
+import Mtg.Engine.Game.Player
 import Mtg.Engine.Game.Event.Specs
 
 /-!
@@ -483,6 +484,11 @@ inductive InterpCont where
   /-- Remaining players in a multi-player interactive `.addMana` loop. -/
   | afterAddManaLoop (remainingPids : Array PlayerId) (out : ManaOutput)
       (mp : ManaProductionSpec) (cause : EventCause)
+  /-- Remaining creatures in a multi-creature CR 701.50 Connive loop. -/
+  | afterConniveLoop (remaining : Array (PlayerId × ObjectId))
+  /-- Remaining players in a multi-player CR 701.47 Amass loop. -/
+  | afterAmassLoop (remainingPids : Array PlayerId) (subtype : CardSubtype) (n : Nat)
+      (cause : EventCause)
   /-- Put non-matching revealed/looked-at cards into `restPlacement?` (or bottom/shuffle when `none`,
   and optionally apply Dack hits). -/
   | afterRevealUntil (p : PlayerId) (rest : Array ObjectId) (shuffle : Bool)

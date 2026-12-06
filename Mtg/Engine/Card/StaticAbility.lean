@@ -1,5 +1,4 @@
 import Mtg.Engine.Card.ActivatedAbility
-import Mtg.Engine.Card.TriggeredAbility
 import Mtg.Engine.Card.Targeting
 import Mtg.Engine.Card.Token
 

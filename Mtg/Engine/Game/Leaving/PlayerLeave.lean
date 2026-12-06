@@ -311,7 +311,10 @@ def playerLeavesGameCoreWith (g : Game) (drain : TrampolineDrain) (p : PlayerId)
     let startTaskSize := g.tasks.size
     let g := { g with taskInsertBase := some startTaskSize }
     let (g, savedPreLeavePending?) := g.withBatchCoreReturn cause fun g =>
-      let preLeave := g
+      let preLeave : Game :=
+        if (g.player p).lost then
+          { g with players := g.players.modify p.idx (fun pl => { pl with lost := false }) }
+        else g
       let g := g.record (GameEvent.playerLeftGame g.turnNumber p (cause := cause))
       let g := g.logMsg s!"{(g.player p).name} leaves the game"
       let g :=
@@ -330,7 +333,13 @@ def playerLeavesGameCoreWith (g : Game) (drain : TrampolineDrain) (p : PlayerId)
       let ctrlEids :=
         g.activeEffects.filterMap fun (eid, e) =>
           match e with
-          | .layered _ (.control c) _ => if c == p then some eid else none
+          | .layered _ (.control c) d =>
+            let durDeparts :=
+              match d with
+              | .whileControlledBy _ ctrl => ctrl == p
+              | .whilePlayerHasCounter q _ => q == p
+              | _ => false
+            if c == p || durDeparts then some eid else none
           | _ => none
       let withoutDepartingCtrl (g0 : Game) : Game :=
         if ctrlEids.isEmpty then g0
@@ -366,12 +375,18 @@ def playerLeavesGameCoreWith (g : Game) (drain : TrampolineDrain) (p : PlayerId)
           g0.activeEffects.foldl (fun acc (_, s) =>
             match s with
             | .gameRule (.commandEmblem embId) d =>
+              let matchesPlayer :=
+                match d with
+                | .whileControlledBy _ ctrl => ctrl == p
+                | .whilePlayerHasCounter q _ => q == p
+                | _ => false
               let matchesAny :=
+                matchesPlayer ||
                 allLeavingObjs.any fun o =>
                   (o.zone == .battlefield &&
                     match d with
                     | .whileSourceOnBattlefield src | .whileTapped src | .untilSourceLeaves src
-                    | .whileSourceHasCounter src _ => src == o.id
+                    | .whileSourceHasCounter src _ | .whileControlledBy src _ => src == o.id
                     | _ => false) ||
                   g0.effectExpiresWithLeavingObj o.id o.zone (ownedIds ++ stackCmdCeaseIds) s
               if matchesAny && !acc.contains embId then acc.push embId else acc
@@ -383,11 +398,15 @@ def playerLeavesGameCoreWith (g : Game) (drain : TrampolineDrain) (p : PlayerId)
         let g0 :=
           g0.expireEffectSet
             (fun acc _ ce =>
+              (match ce.duration with
+               | .whileControlledBy _ ctrl => ctrl == p
+               | .whilePlayerHasCounter q _ => q == p
+               | _ => false) ||
               allLeavingObjs.any (fun o =>
                 (o.zone == .battlefield &&
                   match ce.duration with
                   | .whileSourceOnBattlefield src | .whileTapped src | .untilSourceLeaves src
-                  | .whileSourceHasCounter src _ => src == o.id
+                  | .whileSourceHasCounter src _ | .whileControlledBy src _ => src == o.id
                   | _ => false) ||
                 acc.effectExpiresWithLeavingObj o.id o.zone allCoLeaving ce) ||
               (!allEmbs.isEmpty &&
@@ -420,14 +439,33 @@ def playerLeavesGameCoreWith (g : Game) (drain : TrampolineDrain) (p : PlayerId)
                 (suppressReturnLog := true) (preState? := some preLeave)
                 (skipLogIds := coDepartingIds) (coLeavingIds := allCoLeaving)
             else acc) g2
-        g3.objects.foldl (fun acc o =>
-          if o.zone == .command &&
-              (o.owner == p || (withoutDepartingCtrl acc).controlledBy o p) &&
-              !representedByCard o then
-            acc.ceaseToExist o.id (cause := cause) (reconcileControl := false)
-              (suppressReturnLog := true) (preState? := some preLeave)
-              (skipLogIds := coDepartingIds) (coLeavingIds := allCoLeaving)
-          else acc) g3
+        let g4 :=
+          g3.objects.foldl (fun acc o =>
+            if o.zone == .command &&
+                (o.owner == p || (withoutDepartingCtrl acc).controlledBy o p) &&
+                !representedByCard o then
+              acc.ceaseToExist o.id (cause := cause) (reconcileControl := false)
+                (suppressReturnLog := true) (preState? := some preLeave)
+                (skipLogIds := coDepartingIds) (coLeavingIds := allCoLeaving)
+            else acc) g3
+        g4.expireEffectSet
+          (fun _ _ ce =>
+            match ce.duration with
+            | .whileControlledBy _ ctrl => ctrl == p
+            | .whilePlayerHasCounter q _ => q == p
+            | _ => false)
+          { cause := cause
+            preState? := some preLeave
+            extraSkipIds := coDepartingIds
+            computeCoDeparting := false
+            openBatch := false
+            reconcileControl := false
+            flushLinkedExile := false
+            controlLogStyle := .none
+            expireCopy := false
+            expireControl := false
+            expireEmblems := true
+            expireRemaining := true }
       let g :=
         g.endControlEffectsSimultaneously ctrlEids (cause := cause)
           (preExpire := preExpireLeave) (preState? := some preLeave)

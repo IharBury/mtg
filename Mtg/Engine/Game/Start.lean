@@ -1,3 +1,5 @@
+import Mtg.Engine.Rng
+import Mtg.Engine.Rules
 import Mtg.Engine.Game.Allocation
 import Mtg.Engine.Game.Decisions
 

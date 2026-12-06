@@ -1,5 +1,7 @@
 import Std.Data.HashSet
-import Mtg.Engine.Game.Layers.Base
+import Mtg.Engine.Game.Layers.Layer4
+import Mtg.Engine.Game.Layers.LkiHelpers
+import Mtg.Engine.Game.Layers.EffectQueries
 
 /-!
 # Unified `CharacteristicOps`-Parameterized Pure Expression Evaluator

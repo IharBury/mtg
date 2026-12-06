@@ -24,7 +24,8 @@ import Mtg.Engine.Tests.Removal
 import Mtg.Engine.Tests.Abilities
 import Mtg.Engine.Tests.Cycling
 import Mtg.Engine.Tests.Targets
-import Mtg.Engine.Tests.Effects
+import Mtg.Engine.Tests.EffectsA
+import Mtg.Engine.Tests.EffectsB
 import Mtg.Engine.Tests.Leaving
 import Mtg.Engine.Tests.Marvel
 import Mtg.Engine.Tests.RealityFracture

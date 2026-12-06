@@ -1,4 +1,4 @@
-import Mtg.Engine.Game.Event.Tasks
+import Mtg.Engine.Game.Event.Specs
 import Mtg.Engine.Game.Player
 
 /-!
