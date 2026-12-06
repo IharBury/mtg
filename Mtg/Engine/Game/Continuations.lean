@@ -966,14 +966,15 @@ def stepWorkStepWith (g : Game) (drain : TrampolineDrain) (step : WorkStep) : Ga
     if g.players.any (·.leftTheGame) && !g.sbaPaused && !hasMoreReplay then
       g.reconcilePostReplayDepartures (suppressInteractive := quiet)
     else g
-  | .phaseOutPermanentsLoop remainingIds cause preSnaps preCtrls reconcile =>
+  | .phaseOutPermanentsLoop remainingIds cause preSnaps preCtrls reconcile preStateSnap =>
     g.phaseOutPermanentsLoop remainingIds (cause := cause) (preSnaps := preSnaps)
-      (preCtrls := preCtrls) (reconcile := reconcile)
+      (preCtrls := preCtrls) (reconcile := reconcile) (preStateSnap := preStateSnap)
   | .phaseInControlled p includeTeammates =>
     g.phaseInControlled p (includeTeammates := includeTeammates)
-  | .phaseInControlledLoop remainingIds cause preCtrls reconcile allowDirectSingle =>
+  | .phaseInControlledLoop remainingIds cause preCtrls reconcile allowDirectSingle preStateSnap =>
     g.phaseInControlledLoop remainingIds (cause := cause) (preCtrls := preCtrls)
       (reconcile := reconcile) (allowDirectSingle := allowDirectSingle)
+      (preStateSnap := preStateSnap)
 
 end Game
 end Mtg.Engine

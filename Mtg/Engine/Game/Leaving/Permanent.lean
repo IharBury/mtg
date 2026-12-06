@@ -260,8 +260,8 @@ def indexBelowCloseBatch? (g : Game) (target : BatchId) : Option Nat := Id.run d
       if b == target then
         let isPostCloseTail : TaskFrame → Bool
           | .work (.finishLinkedExileMove ..) => true
-          | .work (.phaseOutPermanentsLoop #[] _ _ _ true) => true
-          | .work (.phaseInControlledLoop #[] _ _ true _) => true
+          | .work (.phaseOutPermanentsLoop #[] _ _ _ true _) => true
+          | .work (.phaseInControlledLoop #[] _ _ true _ _) => true
           | _ => false
         if i > 0 && isPostCloseTail g.tasks[i - 1]! then
           return some (i - 1)

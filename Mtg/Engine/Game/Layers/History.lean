@@ -442,31 +442,41 @@ private def playerNotLeftAt (g : Game) (p : PlayerId) (evIdx : Nat) : Bool := Id
   return present
 
 /-- Continuous effects present in `g.activeEffects` immediately before event
-`evIdx` in `g.events` (CR 611). -/
-def activeEffectsAt (g : Game) (evIdx : Nat) : Array (EffectId × ContinuousEffectSpec) :=
+`evIdx` in `g.events`, paired with their pre-`evIdx` creation index and cause
+when created within `g.events[0..evIdx)` (CR 611 / 613.7). -/
+private def activeEffectsWithCreatedAt (g : Game) (evIdx : Nat) :
+    Array (EffectId × ContinuousEffectSpec × Option (Nat × EventCause)) :=
   let bound := min evIdx g.events.size
-  let preLogEffs : Array (EffectId × ContinuousEffectSpec) := Id.run do
+  let preLogEffs : Array (EffectId × ContinuousEffectSpec × Option (Nat × EventCause)) := Id.run do
     let mut createdEids : Array EffectId := #[]
-    let mut init : Array (EffectId × ContinuousEffectSpec) := #[]
+    let mut init : Array (EffectId × ContinuousEffectSpec × Option (Nat × EventCause)) := #[]
     for ev in g.events do
       match ev.change with
       | .rules (.continuousEffect (.created eid _)) =>
         if !createdEids.contains eid then createdEids := createdEids.push eid
       | .rules (.continuousEffect (.expired eid (some sp))) =>
         if !createdEids.contains eid && !init.any (·.1 == eid) then
-          init := init.push (eid, sp)
+          init := init.push (eid, sp, none)
       | _ => pure ()
     for (eid, sp) in g.activeEffects do
       if !createdEids.contains eid && !init.any (·.1 == eid) then
-        init := init.push (eid, sp)
+        init := init.push (eid, sp, none)
     return init
-  (g.events.extract 0 bound).foldl (fun acc ev =>
-    match ev.change with
-    | .rules (.continuousEffect (.created eid sp)) =>
-      (acc.filter (·.1 != eid)).push (eid, sp)
-    | .rules (.continuousEffect (.expired eid _)) =>
-      acc.filter (·.1 != eid)
-    | _ => acc) preLogEffs
+  Id.run do
+    let mut acc := preLogEffs
+    for i in [0:bound] do
+      match g.events[i]! with
+      | .rules _ (.continuousEffect (.created eid sp)) cause _ =>
+        acc := (acc.filter (·.1 != eid)).push (eid, sp, some (i, cause))
+      | .rules _ (.continuousEffect (.expired eid _)) _ _ =>
+        acc := acc.filter (·.1 != eid)
+      | _ => pure ()
+    return acc
+
+/-- Continuous effects present in `g.activeEffects` immediately before event
+`evIdx` in `g.events` (CR 611). -/
+def activeEffectsAt (g : Game) (evIdx : Nat) : Array (EffectId × ContinuousEffectSpec) :=
+  (activeEffectsWithCreatedAt g evIdx).map fun (eid, sp, _) => (eid, sp)
 
 private def objectBaseControllerAt? (g : Game) (oid : ObjectId) (evIdx : Nat) : Option PlayerId :=
   let bound := min evIdx g.events.size
@@ -543,6 +553,269 @@ private def objectBaseControllerAt? (g : Game) (oid : ObjectId) (evIdx : Nat) : 
     return (g.findObject? oid).map fun o =>
       (o.defaultController.orElse (fun _ => o.controller)).getD o.owner
 
+private def flipPrintedFace (c : CardDef) : CardDef :=
+  match c.otherFace with
+  | some face =>
+    let keepToken := c.isToken
+    { face with
+      isToken := keepToken
+      otherFace := some { c with isToken := keepToken, otherFace := none } }
+  | none => c
+
+private def cardOfEventObject (eo : EventObject) : CardDef :=
+  match eo.printed with
+  | some c => c
+  | none =>
+    let kws :=
+      if eo.changeling && !eo.keywords.contains (.simple .changeling) then
+        eo.keywords.push (.simple .changeling)
+      else eo.keywords
+    { name := eo.name
+      types := eo.types
+      subtypes := eo.subtypes
+      keywords := kws }
+
+/-- Reconstruct `(printed, faceDown)` of `oid` immediately before `evIdx`
+in `g.events`, tracking zone arrivals, transforms, and face-up/face-down flips. -/
+@[noinline] private def objectPrintedAndFaceDownAt? (g : Game) (oid : ObjectId)
+    (evIdx : Nat) : Option (CardDef × Bool) :=
+  let bound := min evIdx g.events.size
+  Id.run do
+    let mut cur? : Option (CardDef × Bool × Bool) := none
+    let mut departed : Bool := false
+    for i in [0:bound] do
+      match g.events[i]!.change with
+      | .rules (.zone (.moved before after ..)) =>
+        if before.id == some oid && after.id != some oid then
+          cur? := none
+          departed := true
+        if after.id == some oid then
+          cur? := some (cardOfEventObject after, after.transformed, after.faceDown)
+          departed := false
+      | .rules (.zone (.created eo _)) =>
+        if eo.id == some oid then
+          cur? := some (cardOfEventObject eo, eo.transformed, eo.faceDown)
+          departed := false
+      | .rules (.zone (.ceasedToExist eo)) =>
+        if eo.id == some oid then
+          cur? := none
+          departed := true
+      | .engine (.materializeObject obj _ _) =>
+        if obj.id == oid then
+          cur? := some (obj.printed, obj.status.transformed, obj.status.faceDown)
+          departed := false
+      | .rules (.permanent (.transformed eo nowBackFace)) =>
+        if eo.id == some oid then
+          match cur? with
+          | some (c, tr, fd) =>
+            cur? := some (if tr != nowBackFace then flipPrintedFace c else c, nowBackFace, fd)
+          | none =>
+            let c0 := cardOfEventObject eo
+            cur? := some (if eo.transformed != nowBackFace then flipPrintedFace c0 else c0,
+              nowBackFace, eo.faceDown)
+          departed := false
+      | .rules (.permanent (.turnedFaceUp eo)) =>
+        if eo.id == some oid then
+          match cur? with
+          | some (c, tr, _) => cur? := some (c, tr, false)
+          | none => cur? := some (cardOfEventObject eo, eo.transformed, false)
+          departed := false
+      | .rules (.permanent (.turnedFaceDown eo)) =>
+        if eo.id == some oid then
+          match cur? with
+          | some (c, tr, _) => cur? := some (c, tr, true)
+          | none => cur? := some (cardOfEventObject eo, eo.transformed, true)
+          departed := false
+      | _ => pure ()
+    if cur?.isSome || departed then
+      return cur?.map fun (c, _, fd) => (c, fd)
+    let mut back? : Option (CardDef × Bool × Bool) :=
+      (g.findObject? oid).map fun o => (o.printed, o.status.transformed, o.status.faceDown)
+    for rev in [0 : g.events.size - bound] do
+      let i := g.events.size - 1 - rev
+      let ch := g.events[i]!.change
+      match ch with
+      | .rules (.permanent (.transformed eo _)) =>
+        if eo.id == some oid then
+          match back? with
+          | some (c, tr, fd) =>
+            back? := some (if tr != eo.transformed then flipPrintedFace c else c, eo.transformed, fd)
+          | none =>
+            back? := some (cardOfEventObject eo, eo.transformed, eo.faceDown)
+      | .rules (.permanent (.turnedFaceUp eo)) =>
+        if eo.id == some oid then
+          match back? with
+          | some (c, tr, _) => back? := some (c, tr, true)
+          | none => back? := some (cardOfEventObject eo, eo.transformed, true)
+      | .rules (.permanent (.turnedFaceDown eo)) =>
+        if eo.id == some oid then
+          match back? with
+          | some (c, tr, _) => back? := some (c, tr, false)
+          | none => back? := some (cardOfEventObject eo, eo.transformed, false)
+      | .rules (.zone (.moved before after ..)) =>
+        if before.id == some oid then
+          back? := some (cardOfEventObject before, before.transformed, before.faceDown)
+        else if after.id == some oid then
+          back? := none
+      | .rules (.zone (.created eo _)) =>
+        if eo.id == some oid then back? := none
+      | .rules (.zone (.ceasedToExist eo)) =>
+        if eo.id == some oid then
+          back? := some (cardOfEventObject eo, eo.transformed, eo.faceDown)
+      | .engine (.materializeObject obj _ isInitial) =>
+        if obj.id == oid && isInitial then back? := none
+      | _ =>
+        if back?.isNone && eventObjectIsLiveSubject g i ch oid then
+          if let some eo := eventObjectPreSnapshotOf? ch oid then
+            back? := some (cardOfEventObject eo, eo.transformed, eo.faceDown)
+    return back?.map fun (c, _, fd) => (c, fd)
+
+/-- Latest phase-out (or phased-out arrival/materialization) index strictly before
+`evIdx` for `oid`, matching `latestPhaseOutIdxOf?` at `evIdx` (CR 702.26b,e). -/
+private def objectLatestPhaseOutIdxAt? (g : Game) (oid : ObjectId) (evIdx : Nat) : Option Nat :=
+  let bound := min evIdx g.events.size
+  Id.run do
+    for rev in [0:bound] do
+      let i := bound - 1 - rev
+      match g.events[i]!.change with
+      | .rules (.permanent (.phasedOut eo _)) =>
+        if eo.id == some oid then return some i
+      | .rules (.permanent (.phasedIn eo _)) =>
+        if eo.id == some oid then return none
+      | .rules (.zone (.moved _ after _ toZone ..)) =>
+        if after.id == some oid then
+          return if toZone == .battlefield && after.phasedOut then some i else none
+      | .rules (.zone (.created eo _)) =>
+        if eo.id == some oid then
+          return if eo.zone == .battlefield && eo.phasedOut then some i else none
+      | .engine (.materializeObject obj _ _) =>
+        if obj.id == oid then
+          return if obj.zone == .battlefield && obj.status.phasedOut then some i else none
+      | _ => pure ()
+    return none
+
+private structure HistLayer1Entry where
+  idx : Nat
+  ts : Nat × Nat
+  scope : ObjectScope
+  card : CardDef
+deriving Inhabited
+
+private structure HistLayer2Entry where
+  idx : Nat
+  ts : Nat × Nat
+  scope : ObjectScope
+  ctrl : PlayerId
+deriving Inhabited
+
+/-- Historical Layer 1 copiable values of `oid` at `evIdx` after Layer 1a copy
+effects (CR 613.7 timestamp + CR 613.8 dependency) and Layer 1b face-down
+masking, matching `Layer13.copiableValues`. -/
+@[noinline] private def histBaseCardAt (oid : ObjectId) (initCtrl : Option PlayerId)
+    (printed : CardDef) (faceDown : Bool) (copyRaw : Array HistLayer1Entry) : CardDef :=
+  if faceDown then
+    { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2) }
+  else if copyRaw.isEmpty then printed
+  else
+    let scopeMatchesL1 (cur : CardDef) (sc : ObjectScope) : Bool :=
+      match sc with
+      | .objects ids => ids.contains oid
+      | .creaturesControlledBy p =>
+        initCtrl == some p && cur.types.contains .creature
+      | .creaturesWithout kw =>
+        cur.types.contains .creature && kw.any (fun k => !cur.keywords.contains k)
+      | .permanentsOfSubtype p s =>
+        initCtrl == some p &&
+          (cur.subtypes.contains s ||
+            (cur.hasSimpleKeyword .changeling &&
+              (cur.types.contains .creature || cur.types.contains .kindred) && !s.isNoncreature))
+    let sorted :=
+      if copyRaw.size < 2 then copyRaw
+      else copyRaw.qsort fun a b =>
+        if a.ts.1 != b.ts.1 then a.ts.1 < b.ts.1
+        else if a.ts.2 != b.ts.2 then a.ts.2 < b.ts.2
+        else a.idx < b.idx
+    Id.run do
+      let mut rem := sorted
+      let mut cur := printed
+      for _ in [0:sorted.size] do
+        let applicable := rem.filter (fun e => scopeMatchesL1 cur e.scope)
+        if applicable.isEmpty then break
+        let dependsOn (a b : HistLayer1Entry) : Bool :=
+          a.idx != b.idx &&
+            scopeMatchesL1 cur a.scope != scopeMatchesL1 b.card a.scope
+        let chosen :=
+          (applicable.find? (fun a => !applicable.any (fun b => dependsOn a b))).getD applicable[0]!
+        cur := chosen.card
+        rem := rem.filter (fun e => e.idx != chosen.idx)
+      return cur
+
+/-- Historical Layer 2 control evaluation for battlefield permanent `oid` using
+CR 613.7 timestamp sorting and CR 613.8 dependency selection against Layer 1
+characteristics `bc`, matching `Layer13.effectiveControllerWithApplied`. -/
+@[noinline] private def histEvalLayer2 (oid : ObjectId) (initCtrl : Option PlayerId)
+    (bc : CardDef) (raw : Array HistLayer2Entry) : Option PlayerId :=
+  let scopeMatchesL2 (cur : Option PlayerId) (sc : ObjectScope) : Bool :=
+    match sc with
+    | .objects ids => ids.contains oid
+    | .creaturesControlledBy p =>
+      cur == some p && bc.types.contains .creature
+    | .creaturesWithout kw =>
+      bc.types.contains .creature && kw.any (fun k => !bc.keywords.contains k)
+    | .permanentsOfSubtype p s =>
+      cur == some p &&
+        (bc.subtypes.contains s ||
+          (bc.hasSimpleKeyword .changeling &&
+            (bc.types.contains .creature || bc.types.contains .kindred) && !s.isNoncreature))
+  let sorted :=
+    if raw.size < 2 then raw
+    else raw.qsort fun a b =>
+      if a.ts.1 != b.ts.1 then a.ts.1 < b.ts.1
+      else if a.ts.2 != b.ts.2 then a.ts.2 < b.ts.2
+      else a.idx < b.idx
+  Id.run do
+    let mut rem := sorted
+    let mut cur := initCtrl
+    for _ in [0:sorted.size] do
+      let applicable := rem.filter (fun e => scopeMatchesL2 cur e.scope)
+      if applicable.isEmpty then break
+      let dependsOn (a b : HistLayer2Entry) : Bool :=
+        a.idx != b.idx &&
+          scopeMatchesL2 cur a.scope != scopeMatchesL2 (some b.ctrl) a.scope
+      let chosen :=
+        (applicable.find? (fun a => !applicable.any (fun b => dependsOn a b))).getD applicable[0]!
+      cur := some chosen.ctrl
+      rem := rem.filter (fun e => e.idx != chosen.idx)
+    return cur
+
+/-- Historical CR 611.2b–c resolving-effect phasing lock-in and CR 702.26b,e
+phased-out continuity check at `evIdx`, matching `effectPhasingAllows`. -/
+private def effectPhasingAllowsAt (g : Game) (oid : ObjectId)
+    (sc : ObjectScope) (d : EffectDuration)
+    (created? : Option (Nat × EventCause))
+    (phaseOutIdx? : Option Nat)
+    (contActive : EffectDuration → Nat → Bool) : Bool :=
+  let isExplicitObjects := match sc with | .objects _ => true | _ => false
+  if isExplicitObjects && phaseOutIdx?.isNone then true
+  else
+    let lockOk :=
+      match created? with
+      | none => true
+      | some (createdIdx, createdCause) =>
+        let isLocked := d.isTimedResolvingDuration || isOneShotEffectCause createdCause
+        isExplicitObjects || !isLocked ||
+          !(g.objectZoneAndPhasedOutAt? oid createdIdx).any (fun (z, ph) => z == .battlefield && ph)
+    let curPhaseOutOk :=
+      match phaseOutIdx? with
+      | none => true
+      | some pIdx =>
+        let createdBefore :=
+          match created? with
+          | none => true
+          | some (createdIdx, _) => createdIdx < pIdx
+        createdBefore && (d.isTimedResolvingDuration || contActive d pIdx)
+    lockOk && curPhaseOutOk
+
 private def durationActiveCoreAt (g : Game) (d : EffectDuration) (evIdx : Nat) : Bool :=
   match d with
   | .whileSourceOnBattlefield src =>
@@ -561,8 +834,197 @@ private def durationActiveCoreAt (g : Game) (d : EffectDuration) (evIdx : Nat) :
     (g.objectZoneAndPhasedOutAt? oid evIdx).any (fun (z', _) => z' == z)
   | _ => true
 
-private def objectControllerAtFuel : Nat → Game → ObjectId → Nat → Option PlayerId
-  | 0, g, oid, evIdx =>
+/-- Check whether non-`.whileControlledBy` duration `d` remained uninterrupted
+across `[startIdx, endIdx)` in `g.events`. -/
+@[noinline] private def durationCoreContinuousRange (g : Game) (d : EffectDuration)
+    (startIdx endIdx : Nat) : Bool :=
+  let start := min startIdx g.events.size
+  let stop := min endIdx g.events.size
+  match d with
+  | .whileSourceOnBattlefield src =>
+    Id.run do
+      for i in [start : stop] do
+        match g.events[i]!.change with
+        | .rules (.permanent (.phasedOut eo _)) =>
+          if eo.id == some src then return false
+        | .rules (.zone (.ceasedToExist eo)) =>
+          if eo.id == some src then return false
+        | .rules (.zone (.moved before ..)) =>
+          if before.id == some src then return false
+        | .engine (.materializeObject obj _ _) =>
+          if obj.id == src && (obj.zone != .battlefield || obj.status.phasedOut) then
+            return false
+        | _ => pure ()
+      return true
+  | .whileTapped src =>
+    Id.run do
+      for i in [start : stop] do
+        match g.events[i]!.change with
+        | .rules (.permanent (.untapped eo)) =>
+          if eo.id == some src then return false
+        | .rules (.permanent (.phasedOut eo _)) =>
+          if eo.id == some src then return false
+        | .rules (.zone (.ceasedToExist eo)) =>
+          if eo.id == some src then return false
+        | .rules (.zone (.moved before ..)) =>
+          if before.id == some src then return false
+        | .engine (.materializeObject obj _ _) =>
+          if obj.id == src && (obj.zone != .battlefield || obj.status.phasedOut || !obj.status.tapped) then
+            return false
+        | _ => pure ()
+      return true
+  | .untilSourceLeaves src =>
+    Id.run do
+      for i in [start : stop] do
+        match g.events[i]!.change with
+        | .rules (.zone (.ceasedToExist eo)) =>
+          if eo.id == some src then return false
+        | .rules (.zone (.moved before ..)) =>
+          if before.id == some src then return false
+        | .engine (.materializeObject obj _ _) =>
+          if obj.id == src && obj.zone != .battlefield then
+            return false
+        | _ => pure ()
+      return true
+  | .whileSourceHasCounter src k =>
+    Id.run do
+      let mut cnt := g.objectCounterCountAt src k start
+      if cnt == 0 then return false
+      for i in [start : stop] do
+        match g.events[i]!.change with
+        | .rules (.permanent (.phasedOut eo _)) =>
+          if eo.id == some src then return false
+        | .rules (.zone (.ceasedToExist eo)) =>
+          if eo.id == some src then return false
+        | .rules (.zone (.moved before ..)) =>
+          if before.id == some src then return false
+        | .rules (.permanent (.counters (.object eo) k' (.put n) _)) =>
+          if eo.id == some src && k' == k then cnt := cnt + n
+        | .rules (.permanent (.counters (.object eo) k' (.removed n) _)) =>
+          if eo.id == some src && k' == k then
+            cnt := cnt - n
+            if cnt == 0 then return false
+        | .engine (.materializeObject obj _ _) =>
+          if obj.id == src then
+            if obj.zone != .battlefield || obj.status.phasedOut then return false
+            cnt := obj.status.counters.count k
+            if cnt == 0 then return false
+        | _ => pure ()
+      return true
+  | .whilePlayerHasCounter p k =>
+    Id.run do
+      if !g.playerStillInGameAt p start then return false
+      let mut cnt := g.playerCounterCountAt p k start
+      if cnt == 0 then return false
+      for i in [start : stop] do
+        match g.events[i]!.change with
+        | .rules (.player (.lost q _)) | .rules (.player (.leftGame q)) =>
+          if q == p then return false
+        | .rules (.permanent (.counters (.player q) k' (.put n) _)) =>
+          if q == p && k' == k then cnt := cnt + n
+        | .rules (.permanent (.counters (.player q) k' (.removed n) _)) =>
+          if q == p && k' == k then
+            cnt := cnt - n
+            if cnt == 0 then return false
+        | _ => pure ()
+      return true
+  | .whileInZone oid z =>
+    Id.run do
+      for i in [start : stop] do
+        match g.events[i]!.change with
+        | .rules (.zone (.ceasedToExist eo)) =>
+          if eo.id == some oid then return false
+        | .rules (.zone (.moved before after _ toZone ..)) =>
+          if before.id == some oid && !(after.id == some oid && toZone == z) then
+            return false
+        | .engine (.materializeObject obj _ _) =>
+          if obj.id == oid && obj.zone != z then
+            return false
+        | _ => pure ()
+      return true
+  | _ => true
+
+/-- Check whether `.whileControlledBy src ctrl` remained uninterrupted across
+`[startIdx, endIdx)` using `ctrlAt` to evaluate `src`'s Layer 2 controller after
+any event that can change Layer 1/Layer 2 characteristics or control effects. -/
+@[noinline] private def whileControlledContinuousRange (g : Game) (src : ObjectId)
+    (ctrl : PlayerId) (startIdx endIdx : Nat) (ctrlAt : Nat → Option PlayerId) : Bool :=
+  let start := min startIdx g.events.size
+  let stop := min endIdx g.events.size
+  Id.run do
+    for i in [start : stop] do
+      match g.events[i]!.change with
+      | .rules (.permanent (.phasedOut eo _)) =>
+        if eo.id == some src then return false
+        else if ctrlAt (i + 1) != some ctrl then return false
+      | .rules (.zone (.ceasedToExist eo)) =>
+        if eo.id == some src then return false
+        else if ctrlAt (i + 1) != some ctrl then return false
+      | .rules (.zone (.moved before ..)) =>
+        if before.id == some src then return false
+        else if ctrlAt (i + 1) != some ctrl then return false
+      | .rules (.player (.leftGame q)) =>
+        if q == ctrl then return false
+        else if ctrlAt (i + 1) != some ctrl then return false
+      | .rules (.player (.lost ..))
+      | .rules (.permanent (.phasedIn ..))
+      | .rules (.permanent (.tapped ..))
+      | .rules (.permanent (.untapped ..))
+      | .rules (.permanent (.transformed ..))
+      | .rules (.permanent (.turnedFaceUp ..))
+      | .rules (.permanent (.turnedFaceDown ..))
+      | .rules (.permanent (.counters ..))
+      | .rules (.zone (.created ..))
+      | .rules (.continuousEffect (.created _ (.layered _ (.control _) _)))
+      | .rules (.continuousEffect (.created _ (.layered _ (.copy _) _)))
+      | .rules (.continuousEffect (.expired _ _)) =>
+        if ctrlAt (i + 1) != some ctrl then return false
+      | .engine (.materializeObject obj _ _) =>
+        if obj.id == src then
+          if !((obj.zone == .battlefield && !obj.status.phasedOut) || obj.zone == .stack) then
+            return false
+          if ctrlAt (i + 1) != some ctrl then return false
+      | _ => pure ()
+    return true
+
+mutual
+
+private def durationActiveAtFuel : Nat → Game → EffectDuration → Nat →
+    Option (Array (EffectId × ContinuousEffectSpec × Option (Nat × EventCause))) →
+    Array ObjectId → Bool
+  | 0, g, d, evIdx, _, _ => durationActiveCoreAt g d evIdx
+  | fuel + 1, g, .whileControlledBy src ctrl, evIdx, effs?, visiting =>
+    if visiting.contains src then false
+    else if !playerNotLeftAt g ctrl evIdx then false
+    else
+      (g.objectZoneAndPhasedOutAt? src evIdx).any (fun (z, ph) => (z == .battlefield && !ph) || z == .stack) &&
+        objectControllerAtFuel fuel g src evIdx effs? visiting == some ctrl
+  | _, g, d, evIdx, _, _ => durationActiveCoreAt g d evIdx
+
+private def durationContinuousBetweenFuel : Nat → Game → EffectDuration → Nat → Nat →
+    Array ObjectId → Bool
+  | 0, g, d, pIdx, evIdx, _ =>
+    durationActiveCoreAt g d pIdx &&
+      durationCoreContinuousRange g d pIdx evIdx &&
+      durationActiveCoreAt g d evIdx
+  | fuel + 1, g, d, pIdx, evIdx, visiting =>
+    if !durationActiveAtFuel fuel g d pIdx none visiting then false
+    else
+      match d with
+      | .whileControlledBy src ctrl =>
+        if visiting.contains src then false
+        else
+          whileControlledContinuousRange g src ctrl pIdx evIdx
+            (fun idx => objectControllerAtFuel fuel g src idx none visiting) &&
+            durationActiveAtFuel fuel g d evIdx none visiting
+      | _ =>
+        durationCoreContinuousRange g d pIdx evIdx &&
+          durationActiveCoreAt g d evIdx
+
+private def objectControllerAtFuel : Nat → Game → ObjectId → Nat →
+    Option (Array (EffectId × ContinuousEffectSpec × Option (Nat × EventCause))) →
+    Array ObjectId → Option PlayerId
+  | 0, g, oid, evIdx, _, _ =>
     match g.objectZoneAndPhasedOutAt? oid evIdx with
     | none => none
     | some (z, _) =>
@@ -571,10 +1033,10 @@ private def objectControllerAtFuel : Nat → Game → ObjectId → Nat → Optio
         match objectBaseControllerAt? g oid evIdx with
         | some p => if playerNotLeftAt g p evIdx then some p else none
         | none => none
-  | fuel + 1, g, oid, evIdx =>
+  | fuel + 1, g, oid, evIdx, effs?, visiting =>
     match g.objectZoneAndPhasedOutAt? oid evIdx with
     | none => none
-    | some (z, _) =>
+    | some (z, phasedOut) =>
       if z != .battlefield && z != .stack then none
       else
         let initCtrl : Option PlayerId :=
@@ -583,26 +1045,67 @@ private def objectControllerAtFuel : Nat → Game → ObjectId → Nat → Optio
           | none => none
         if z == .stack then initCtrl
         else
-          let effs := g.activeEffectsAt evIdx
-          effs.foldl (fun cur (_, sp) =>
-            match sp with
-            | .layered (.objects ids) (.control q) d' =>
-              if ids.contains oid && durationActiveAtFuel fuel g d' evIdx then some q else cur
-            | _ => cur) initCtrl
-where
-  durationActiveAtFuel : Nat → Game → EffectDuration → Nat → Bool
-  | 0, g, d, evIdx => durationActiveCoreAt g d evIdx
-  | fuel + 1, g, .whileControlledBy src ctrl, evIdx =>
-    if !playerNotLeftAt g ctrl evIdx then false
-    else
-      (g.objectZoneAndPhasedOutAt? src evIdx).any (fun (z, ph) => (z == .battlefield && !ph) || z == .stack) &&
-        objectControllerAtFuel fuel g src evIdx == some ctrl
-  | _, g, d, evIdx => durationActiveCoreAt g d evIdx
+          let visiting' := visiting.push oid
+          let effs := effs?.getD (activeEffectsWithCreatedAt g evIdx)
+          let phaseOutIdx? : Option Nat :=
+            if phasedOut then some ((objectLatestPhaseOutIdxAt? g oid evIdx).getD 0) else none
+          let contActive (d : EffectDuration) (pIdx : Nat) : Bool :=
+            durationContinuousBetweenFuel fuel g d pIdx evIdx visiting'
+          let effsSome := some effs
+          let (ctrlRaw, needBaseCard) : Array HistLayer2Entry × Bool := Id.run do
+            let mut raw : Array HistLayer2Entry := #[]
+            let mut needBc := false
+            for pos in [0:effs.size] do
+              let (_, sp, created?) := effs[pos]!
+              match sp with
+              | .layered sc (.control c) d' =>
+                let scopeMayMatch := match sc with | .objects ids => ids.contains oid | _ => true
+                if scopeMayMatch &&
+                    durationActiveAtFuel fuel g d' evIdx effsSome visiting' &&
+                    effectPhasingAllowsAt g oid sc d' created? phaseOutIdx? contActive then
+                  let ts := match created? with
+                    | some (ci, _) => (1, ci)
+                    | none => (0, 1000000 + pos)
+                  raw := raw.push { idx := raw.size, ts := ts, scope := sc, ctrl := c }
+                  match sc with
+                  | .objects _ => pure ()
+                  | _ => needBc := true
+              | _ => pure ()
+            return (raw, needBc)
+          if ctrlRaw.isEmpty then initCtrl
+          else
+            let bc : CardDef :=
+              if !needBaseCard then { name := "" }
+              else
+                let (printed, faceDown) := (objectPrintedAndFaceDownAt? g oid evIdx).getD ({ name := "" }, false)
+                let copyRaw : Array HistLayer1Entry :=
+                  if faceDown then #[]
+                  else Id.run do
+                    let mut raw : Array HistLayer1Entry := #[]
+                    for pos in [0:effs.size] do
+                      let (_, sp, created?) := effs[pos]!
+                      match sp with
+                      | .layered sc (.copy card) d' =>
+                        let scopeMayMatch := match sc with | .objects ids => ids.contains oid | _ => true
+                        if scopeMayMatch &&
+                            durationActiveAtFuel fuel g d' evIdx effsSome visiting' &&
+                            effectPhasingAllowsAt g oid sc d' created? phaseOutIdx? contActive then
+                          let ts := match created? with
+                            | some (ci, _) => (1, ci)
+                            | none => (0, 1000000 + pos)
+                          raw := raw.push { idx := raw.size, ts := ts, scope := sc, card := card }
+                      | _ => pure ()
+                    return raw
+                histBaseCardAt oid initCtrl printed faceDown copyRaw
+            histEvalLayer2 oid initCtrl bc ctrlRaw
+
+end
 
 /-- Historical controller of `oid` on the battlefield or stack immediately
-before event `evIdx` in `g.events` (CR 611.2b / 613.1b). -/
+before event `evIdx` in `g.events` (CR 611.2b / 613.1a–b / 613.7–8). -/
 def objectControllerAt? (g : Game) (oid : ObjectId) (evIdx : Nat) : Option PlayerId :=
-  objectControllerAtFuel (g.activeEffects.size + 4) g oid evIdx
+  let effs := activeEffectsWithCreatedAt g evIdx
+  objectControllerAtFuel (effs.size + 4) g oid evIdx (some effs) #[]
 
 def durationActiveAt (g : Game) (d : EffectDuration) (evIdx : Nat) : Bool :=
   match d with
@@ -618,139 +1121,12 @@ def durationActiveContinuouslySince (g : Game) (d : EffectDuration) (pIdx : Nat)
   else
     let start := min pIdx g.events.size
     match d with
-    | .whileSourceOnBattlefield src =>
-      Id.run do
-        for i in [start : g.events.size] do
-          match g.events[i]!.change with
-          | .rules (.permanent (.phasedOut eo _)) =>
-            if eo.id == some src then return false
-          | .rules (.zone (.ceasedToExist eo)) =>
-            if eo.id == some src then return false
-          | .rules (.zone (.moved before ..)) =>
-            if before.id == some src then return false
-          | .engine (.materializeObject obj _ _) =>
-            if obj.id == src && (obj.zone != .battlefield || obj.status.phasedOut) then
-              return false
-          | _ => pure ()
-        return g.durationActive d
-    | .whileTapped src =>
-      Id.run do
-        for i in [start : g.events.size] do
-          match g.events[i]!.change with
-          | .rules (.permanent (.untapped eo)) =>
-            if eo.id == some src then return false
-          | .rules (.permanent (.phasedOut eo _)) =>
-            if eo.id == some src then return false
-          | .rules (.zone (.ceasedToExist eo)) =>
-            if eo.id == some src then return false
-          | .rules (.zone (.moved before ..)) =>
-            if before.id == some src then return false
-          | .engine (.materializeObject obj _ _) =>
-            if obj.id == src && (obj.zone != .battlefield || obj.status.phasedOut || !obj.status.tapped) then
-              return false
-          | _ => pure ()
-        return g.durationActive d
-    | .untilSourceLeaves src =>
-      Id.run do
-        for i in [start : g.events.size] do
-          match g.events[i]!.change with
-          | .rules (.zone (.ceasedToExist eo)) =>
-            if eo.id == some src then return false
-          | .rules (.zone (.moved before ..)) =>
-            if before.id == some src then return false
-          | .engine (.materializeObject obj _ _) =>
-            if obj.id == src && obj.zone != .battlefield then
-              return false
-          | _ => pure ()
-        return g.durationActive d
-    | .whileSourceHasCounter src k =>
-      Id.run do
-        let mut cnt := g.objectCounterCountAt src k start
-        if cnt == 0 then return false
-        for i in [start : g.events.size] do
-          match g.events[i]!.change with
-          | .rules (.permanent (.phasedOut eo _)) =>
-            if eo.id == some src then return false
-          | .rules (.zone (.ceasedToExist eo)) =>
-            if eo.id == some src then return false
-          | .rules (.zone (.moved before ..)) =>
-            if before.id == some src then return false
-          | .rules (.permanent (.counters (.object eo) k' (.put n) _)) =>
-            if eo.id == some src && k' == k then
-              cnt := cnt + n
-          | .rules (.permanent (.counters (.object eo) k' (.removed n) _)) =>
-            if eo.id == some src && k' == k then
-              cnt := cnt - n
-              if cnt == 0 then return false
-          | .engine (.materializeObject obj _ _) =>
-            if obj.id == src then
-              if obj.zone != .battlefield || obj.status.phasedOut then return false
-              cnt := obj.status.counters.count k
-              if cnt == 0 then return false
-          | _ => pure ()
-        return g.durationActive d
-    | .whilePlayerHasCounter p k =>
-      Id.run do
-        if !g.playerStillInGameAt p start then return false
-        let mut cnt := g.playerCounterCountAt p k start
-        if cnt == 0 then return false
-        for i in [start : g.events.size] do
-          match g.events[i]!.change with
-          | .rules (.player (.lost q _)) | .rules (.player (.leftGame q)) =>
-            if q == p then return false
-          | .rules (.permanent (.counters (.player q) k' (.put n) _)) =>
-            if q == p && k' == k then
-              cnt := cnt + n
-          | .rules (.permanent (.counters (.player q) k' (.removed n) _)) =>
-            if q == p && k' == k then
-              cnt := cnt - n
-              if cnt == 0 then return false
-          | _ => pure ()
-        return g.durationActive d
     | .whileControlledBy src ctrl =>
-      Id.run do
-        for i in [start : g.events.size] do
-          match g.events[i]!.change with
-          | .rules (.permanent (.phasedOut eo _)) =>
-            if eo.id == some src then return false
-            else if g.objectControllerAt? src (i + 1) != some ctrl then return false
-          | .rules (.zone (.ceasedToExist eo)) =>
-            if eo.id == some src then return false
-            else if g.objectControllerAt? src (i + 1) != some ctrl then return false
-          | .rules (.zone (.moved before ..)) =>
-            if before.id == some src then return false
-            else if g.objectControllerAt? src (i + 1) != some ctrl then return false
-          | .rules (.player (.leftGame q)) =>
-            if q == ctrl then return false
-            else if g.objectControllerAt? src (i + 1) != some ctrl then return false
-          | .rules (.player (.lost ..))
-          | .rules (.permanent (.untapped ..))
-          | .rules (.permanent (.counters _ _ (.removed _) _))
-          | .rules (.continuousEffect (.created _ (.layered _ (.control _) _)))
-          | .rules (.continuousEffect (.expired _ _)) =>
-            if g.objectControllerAt? src (i + 1) != some ctrl then return false
-          | .engine (.materializeObject obj _ _) =>
-            if obj.id == src then
-              if !((obj.zone == .battlefield && !obj.status.phasedOut) || obj.zone == .stack) then
-                return false
-              if g.objectControllerAt? src (i + 1) != some ctrl then return false
-          | _ => pure ()
-        return g.durationActive d
-    | .whileInZone oid z =>
-      Id.run do
-        for i in [start : g.events.size] do
-          match g.events[i]!.change with
-          | .rules (.zone (.ceasedToExist eo)) =>
-            if eo.id == some oid then return false
-          | .rules (.zone (.moved before after _ toZone ..)) =>
-            if before.id == some oid && !(after.id == some oid && toZone == z) then
-              return false
-          | .engine (.materializeObject obj _ _) =>
-            if obj.id == oid && obj.zone != z then
-              return false
-          | _ => pure ()
-        return g.durationActive d
-    | _ => g.durationActive d
+      whileControlledContinuousRange g src ctrl start g.events.size (g.objectControllerAt? src) &&
+        g.durationActiveAt d g.events.size
+    | _ =>
+      durationCoreContinuousRange g d start g.events.size &&
+        g.durationActive d
 
 /-- Whether continuous effect `(eid, sc, d)` is eligible to affect `o` under
 CR 611.2b–c resolving-effect scope lock-in (Layers 1–7) and, when `phaseOutIdx?`

@@ -428,6 +428,159 @@ private def copyWolf2 : CardDef := creature "P30 Wolf Two" (ManaCost.ofGeneric 4
   mustHold "p30_multiPlayerAmass" ok &&
   mustHold "p30_multiPlayerAmass.replay" (replayOk #[gPaused, gDone])
 
+#guard
+  -- 9. Scoped Layer 2 control parity across `objectControllerAt?`, `durationActive`,
+  --    `durationActiveAt`, and `durationActiveContinuouslySince` (CR 613.1a–b / 613.7–8):
+  --    (a) CR 613.8 dependency: `.creaturesControlledBy p0 -> .control p1` created BEFORE
+  --        `.objects #[id] -> .control p2` yields `p2` (matching live `controllerOf`).
+  --    (b) `.creaturesWithout #[Keyword.flying] -> .control p1` with Layer 1a copy and
+  --        Layer 1b face-down masking (turning face up or copying a flyer breaks continuous
+  --        `.whileControlledBy` control).
+  --    (c) `.permanentsOfSubtype p0 .bear -> .control p1` matching a Changeling creature.
+  --    (d) Stack object stays on its base controller even while scoped battlefield control
+  --        effects are active.
+  let flyerDef : CardDef :=
+    { creature "P30 Flyer" (ManaCost.ofGeneric 2) #[.bird] 2 2 with keywords := #[Keyword.flying] }
+  let changelingDef : CardDef :=
+    { creature "P30 Shapeshifter" (ManaCost.ofGeneric 2) #[.shapeshifter] 2 2 with
+        keywords := #[.simple .changeling] }
+  -- (a) CR 613.8 dependency: scoped `.creaturesControlledBy p0 -> .control p1` waits on `.objects -> .control p2`
+  let gDep0 := addPermanent g3Base bearA p0 p0
+  let depId := (gDep0.permanentsOf p0).find? (·.name == bearA.name) |>.get!.id
+  let gDep1 := gDep0.createEffect (.layered (.creaturesControlledBy p0) (.control p1) .indefinite) (cause := some testCause)
+  let idxDep1 := gDep1.events.size
+  let gDep2 := gDep1.createEffect (.layered (.objects #[depId]) (.control p2) .indefinite) (cause := some testCause)
+  let idxDep2 := gDep2.events.size
+  -- (b) `.creaturesWithout #[Keyword.flying]` + Layer 1a copy + Layer 1b face-down
+  let gCw0 := addPermanent g3Base bearB p0 p0
+  let cwId := (gCw0.permanentsOf p0).find? (·.name == bearB.name) |>.get!.id
+  let gCw1 := gCw0.createEffect (.layered (.creaturesWithout #[Keyword.flying]) (.control p1) .indefinite) (cause := some testCause)
+  let idxCwP1 := gCw1.events.size
+  let gCwCopy := gCw1.createEffect (.layered (.objects #[cwId]) (.copy flyerDef) .indefinite) (cause := some testCause)
+  let idxCwCopy := gCwCopy.events.size
+  let copyEid := gCwCopy.activeEffects.back!.1
+  let gCwRestored := gCwCopy.expireEffectById copyEid (cause := some testCause)
+  let gFd0 := addPermanent g3Base flyerDef p0 p0
+  let fdId := (gFd0.permanentsOf p0).find? (·.name == flyerDef.name) |>.get!.id
+  let gFdDown := gFd0.record (GameEvent.turnedFaceDown gFd0.turnNumber (gFd0.snapshot (gFd0.object! fdId)) (cause := testCause))
+  let gFdCtrl := gFdDown.createEffect (.layered (.creaturesWithout #[Keyword.flying]) (.control p1) .indefinite) (cause := some testCause)
+  let idxFdDown := gFdCtrl.events.size
+  let gFdUp := gFdCtrl.record (GameEvent.turnedFaceUp gFdCtrl.turnNumber (gFdCtrl.snapshot (gFdCtrl.object! fdId)) (cause := testCause))
+  let idxFdUp := gFdUp.events.size
+  -- (c) `.permanentsOfSubtype p0 .bear` matching Changeling creature
+  let gSub0 := addPermanent g3Base changelingDef p0 p0
+  let chId := (gSub0.permanentsOf p0).find? (·.name == changelingDef.name) |>.get!.id
+  let gSub1 := gSub0.createEffect (.layered (.permanentsOfSubtype p0 .bear) (.control p1) .indefinite) (cause := some testCause)
+  -- (d) Stack object stays on base controller despite scoped battlefield control effect
+  let gStk0 := insertObject g3Base bearC p0 .stack (some p0)
+  let stkId := (gStk0.zoneObjects .stack).find? (·.name == bearC.name) |>.get!.id
+  let gStk1 := gStk0.createEffect (.layered (.creaturesWithout #[Keyword.flying]) (.control p1) .indefinite) (cause := some testCause)
+  let ok :=
+    -- (a) dependency checks
+    gDep2.controllerOf (gDep2.object! depId) == some p2 &&
+    gDep2.objectControllerAt? depId idxDep1 == some p1 &&
+    gDep2.objectControllerAt? depId idxDep2 == some p2 &&
+    gDep2.durationActive (.whileControlledBy depId p2) &&
+    !gDep2.durationActive (.whileControlledBy depId p1) &&
+    gDep2.durationActiveAt (.whileControlledBy depId p1) idxDep1 &&
+    gDep2.durationActiveAt (.whileControlledBy depId p2) idxDep2 &&
+    !gDep2.durationActiveContinuouslySince (.whileControlledBy depId p1) idxDep1 &&
+    -- (b) `.creaturesWithout` + Layer 1a copy + Layer 1b face-down
+    gCw1.controllerOf (gCw1.object! cwId) == some p1 &&
+    gCw1.durationActive (.whileControlledBy cwId p1) &&
+    gCwRestored.objectControllerAt? cwId idxCwP1 == some p1 &&
+    gCwRestored.objectControllerAt? cwId idxCwCopy == some p0 &&
+    gCwRestored.objectControllerAt? cwId gCwRestored.events.size == some p1 &&
+    gCwRestored.durationActive (.whileControlledBy cwId p1) &&
+    !gCwRestored.durationActiveContinuouslySince (.whileControlledBy cwId p1) idxCwP1 &&
+    gFdCtrl.controllerOf (gFdCtrl.object! fdId) == some p1 &&
+    gFdCtrl.durationActive (.whileControlledBy fdId p1) &&
+    gFdUp.controllerOf (gFdUp.object! fdId) == some p0 &&
+    gFdUp.objectControllerAt? fdId idxFdDown == some p1 &&
+    gFdUp.objectControllerAt? fdId idxFdUp == some p0 &&
+    !gFdUp.durationActiveContinuouslySince (.whileControlledBy fdId p1) idxFdDown &&
+    -- (c) `.permanentsOfSubtype` + Changeling
+    gSub1.controllerOf (gSub1.object! chId) == some p1 &&
+    gSub1.objectControllerAt? chId gSub1.events.size == some p1 &&
+    gSub1.durationActive (.whileControlledBy chId p1) &&
+    -- (d) Stack object stays on base controller
+    gStk1.controllerOf (gStk1.object! stkId) == some p0 &&
+    gStk1.objectControllerAt? stkId gStk1.events.size == some p0 &&
+    gStk1.durationActive (.whileControlledBy stkId p0)
+  mustHold "p30_scopedLayer2ControlHistory" ok &&
+  mustHold "p30_scopedLayer2ControlHistory.replay" (replayOk #[gDep2, gCwRestored, gFdUp, gSub1, gStk1])
+
+#guard
+  -- 10. Paused phasing reconciliation preserves pre-batch `Game` via `preStateSnap` so
+  --     `.phaseOutPermanentsLoop #[]` / `.phaseInControlledLoop #[]` resuming after a
+  --     `.chooseReplacement` / `.chooseLegend` pause still emits pre-batch copy-end logs,
+  --     control-return logs, and CR 800.4c co-departure cleanup for `.whileControlledBy`.
+  let g0 := addPermanent (addPermanent (addPermanent g3Base bearA p0 p0) bearB p0 p0) bearC p1 p1
+  let srcId := (g0.permanentsOf p0).find? (·.name == bearA.name) |>.get!.id
+  let copyHostId := (g0.permanentsOf p0).find? (·.name == bearB.name) |>.get!.id
+  let stolenId := (g0.permanentsOf p1).find? (·.name == bearC.name) |>.get!.id
+  let g1 :=
+    (g0.createEffect (.layered (.objects #[copyHostId]) (.copy copyWolf1) (.whileControlledBy srcId p0))
+      (cause := some testCause)).createEffect
+      (.layered (.objects #[stolenId]) (.control p0) (.whileControlledBy srcId p0))
+      (cause := some testCause)
+  -- Capture pre-batch snapshot & pre-control snapshot, phase out `srcId` without reconciling,
+  -- simulate an interactive pause, then resume via `.phaseOutPermanentsLoop #[] ... (some preSnap)`.
+  let preCtrls := g1.capturePreControlSnapshot
+  let preSnap := g1.captureOpenBatchSnapshot
+  let logBefore := g1.log.size
+  let gPhasedOnly := g1.phaseOut (g1.object! srcId) (cause := some testCause) (reconcile := false)
+  let gResumed :=
+    (gPhasedOnly.pushTask (.work (.phaseOutPermanentsLoop #[] (some testCause) #[] (some preCtrls) true (some preSnap))))
+      |>.runUntilIdleOrPrompt 0
+  let resumedLogs := gResumed.log.extract logBefore gResumed.log.size
+  -- Also verify `phaseInControlled` pausing on `.chooseReplacement` threads `preStateSnap`
+  -- through `.phaseInControlledLoop` when a `.whileControlledBy` effect loses control during phase-in:
+  let leyADef : CardDef := { name := "P30 LeyA", types := #[.enchantment] }
+  let leyBDef : CardDef := { name := "P30 LeyB", types := #[.enchantment] }
+  let flyerDef : CardDef :=
+    { creature "P30 InFlyer" (ManaCost.ofGeneric 2) #[.bird] 2 2 with keywords := #[Keyword.flying] }
+  let g4 := g3Base.change (.addPlayer { id := ⟨3⟩, name := "Dana", life := 20 })
+  let gIn0 :=
+    addPermanent (addPermanent (addPermanent (addPermanent (addPermanent (addPermanent g4
+      bearA p0 p0) bearB p0 p0) bearC ⟨3⟩ p1) bearD p0 p0) leyADef p0 p0) leyBDef p0 p0
+  let phSrcId := (gIn0.permanentsOf p0).find? (·.name == bearA.name) |>.get!.id
+  let inCopyHostId := (gIn0.permanentsOf p0).find? (·.name == bearB.name) |>.get!.id
+  let inJailId := (gIn0.permanentsOf p1).find? (·.name == bearC.name) |>.get!.id
+  let inVicId := (gIn0.permanentsOf p0).find? (·.name == bearD.name) |>.get!.id
+  let leyAId := (gIn0.permanentsOf p0).find? (·.name == leyADef.name) |>.get!.id
+  let leyBId := (gIn0.permanentsOf p0).find? (·.name == leyBDef.name) |>.get!.id
+  let ridA : ReplacementId := { kind := .entersWithExtraCounters, object := some leyAId, counterKind := some .plusOnePlusOne }
+  let ridB : ReplacementId := { kind := .entersWithExtraCounters, object := some leyBId, counterKind := some .plusOnePlusOne }
+  let gIn1 :=
+    ((((((((gIn0.exileUntilSourceLeaves (some inJailId) (gIn0.object! inVicId) (cause := some testCause)).createEffect
+      (.layered (.creaturesWithout #[Keyword.flying]) (.control p0) .indefinite) (cause := some testCause)).concede p1).createEffect
+      (.layered (.objects #[inCopyHostId]) (.copy copyWolf1) (.whileControlledBy inJailId p0)) (cause := some testCause)).phaseOut
+      (gIn0.object! phSrcId) (cause := some testCause)).createEffect
+      (.layered (.objects #[inJailId]) (.copy flyerDef) (.whileSourceOnBattlefield phSrcId)) (cause := some testCause)).createEffect
+      (.replacement {
+        id := ridA, source := some leyAId, controller := some p0, affectedPlayer := p0,
+        kind := .entersWithExtraCounters none .plusOnePlusOne 1 }) (cause := some testCause)).createEffect
+      (.replacement {
+        id := ridB, source := some leyBId, controller := some p0, affectedPlayer := p0,
+        kind := .entersWithExtraCounters none .plusOnePlusOne 2 }) (cause := some testCause))
+  let inLogBefore := gIn1.log.size
+  let gInPaused := gIn1.phaseInControlled p0
+  let gInDone := (mustApply gInPaused p0 (.chooseReplacement ridA)).drainPendingContinuations
+  let inLogs := gInDone.log.extract inLogBefore gInDone.log.size
+  let ok :=
+    -- Resumed `.phaseOutPermanentsLoop #[]` with `preStateSnap` emits both pre-batch copy-end & control-return logs:
+    !gResumed.hasActiveCopy (gResumed.object! copyHostId) &&
+    gResumed.controllerOf (gResumed.object! stolenId) == some p1 &&
+    resumedLogs.any (fun s => s.contains "P30 Bear B is no longer a copy of P30 Wolf One") &&
+    resumedLogs.any (fun s => s.contains "P30 Bear C returns to") &&
+    -- Paused `phaseInControlled` preserves pre-batch copy-end log & completes linked-exile return:
+    gInPaused.sbaPaused &&
+    !gInDone.hasActiveCopy (gInDone.object! inCopyHostId) &&
+    inLogs.any (fun s => s.contains "P30 Bear B is no longer a copy of P30 Wolf One")
+  mustHold "p30_pausedPhasingPreStateSnap" ok &&
+  mustHold "p30_pausedPhasingPreStateSnap.replay" (replayOk #[gResumed, gInPaused, gInDone])
+
 end Part30G1
 
 end Phase30Regressions
