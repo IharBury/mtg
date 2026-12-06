@@ -581,6 +581,60 @@ private def copyWolf2 : CardDef := creature "P30 Wolf Two" (ManaCost.ofGeneric 4
   mustHold "p30_pausedPhasingPreStateSnap" ok &&
   mustHold "p30_pausedPhasingPreStateSnap.replay" (replayOk #[gResumed, gInPaused, gInDone])
 
+#guard
+  -- 11. CR 611.2c creation-time phasing lock parity across `controllerOf`, live `durationActive`,
+  --     `objectControllerAt?`, and `durationActiveAt` for phased-in permanents:
+  --     (a) A timed/one-shot scoped `.control` effect created while `src` was phased out does NOT
+  --         apply to `src` once `src` phases in (`durationActive (.whileControlledBy src p0)` stays true).
+  --     (b) A timed/one-shot scoped `.copy flyerDef` effect created while `src` was phased out does NOT
+  --         mask `src` from a static `.creaturesWithout #[Keyword.flying] (.control p1)` once `src`
+  --         phases in (`controllerOf`, `durationActive`, and `objectControllerAt?` all report `p1`).
+  let flyerDef : CardDef :=
+    { creature "P30 LockFlyer" (ManaCost.ofGeneric 2) #[.bird] 2 2 with keywords := #[Keyword.flying] }
+  let gA0 := addPermanent (addPermanent g3Base bearA p0 p0) bearB p0 p0
+  let srcA := (gA0.permanentsOf p0).find? (·.name == bearA.name) |>.get!.id
+  let hostA := (gA0.permanentsOf p0).find? (·.name == bearB.name) |>.get!.id
+  let gAOut := gA0.phaseOut (gA0.object! srcA) (cause := some testCause)
+  -- Create a one-shot `.creaturesControlledBy p0 -> .control p1` effect while `srcA` is phased out:
+  let gALocked := gAOut.createEffect
+    (.layered (.creaturesControlledBy p0) (.control p1) .indefinite)
+    (cause := some testCause)
+  -- Phase `srcA` back in and anchor a `.whileControlledBy srcA p0` flying effect on `hostA`:
+  let gAIn := (gALocked.phaseIn (gALocked.object! srcA) (cause := some testCause)).createEffect
+    (.layered (.objects #[hostA]) (.abilities { keywords := #[Keyword.flying] } .none) (.whileControlledBy srcA p0))
+    (cause := some testCause)
+  -- (b) Scoped timed `.copy flyerDef` created while `srcB` is phased out, plus static `.creaturesWithout`:
+  let gB0 := addPermanent (addPermanent g3Base bearC p0 p0) bearD p0 p0
+  let srcB := (gB0.permanentsOf p0).find? (·.name == bearC.name) |>.get!.id
+  let hostB := (gB0.permanentsOf p0).find? (·.name == bearD.name) |>.get!.id
+  let gBOut := gB0.phaseOut (gB0.object! srcB) (cause := some testCause)
+  let gBLocked :=
+    (gBOut.createEffect (.layered (.creaturesControlledBy p0) (.copy flyerDef) .untilEndOfTurn)
+      (cause := some (.gameRule .staticAbility))).createEffect
+      (.layered (.creaturesWithout #[Keyword.flying]) (.control p1) .indefinite)
+      (cause := some (.gameRule .staticAbility))
+  let gBIn := (gBLocked.phaseIn (gBLocked.object! srcB) (cause := some testCause)).createEffect
+    (.layered (.objects #[hostB]) (.abilities { keywords := #[Keyword.flying] } .none) (.whileControlledBy srcB p1))
+    (cause := some testCause)
+  let ok :=
+    -- (a) Locked-out scoped `.control p1` does not affect `srcA` after phase-in:
+    gAIn.controllerOf (gAIn.object! srcA) == some p0 &&
+    gAIn.durationActive (.whileControlledBy srcA p0) &&
+    !gAIn.durationActive (.whileControlledBy srcA p1) &&
+    gAIn.objectControllerAt? srcA gAIn.events.size == some p0 &&
+    gAIn.durationActiveAt (.whileControlledBy srcA p0) gAIn.events.size &&
+    gAIn.hasKeyword (gAIn.object! hostA) (· == Keyword.flying) &&
+    -- (b) Locked-out scoped `.copy flyerDef` does not block static `.creaturesWithout #[flying] -> .control p1`:
+    !gBIn.hasActiveCopy (gBIn.object! srcB) &&
+    gBIn.controllerOf (gBIn.object! srcB) == some p1 &&
+    gBIn.durationActive (.whileControlledBy srcB p1) &&
+    !gBIn.durationActive (.whileControlledBy srcB p0) &&
+    gBIn.objectControllerAt? srcB gBIn.events.size == some p1 &&
+    gBIn.durationActiveAt (.whileControlledBy srcB p1) gBIn.events.size &&
+    gBIn.hasKeyword (gBIn.object! hostB) (· == Keyword.flying)
+  mustHold "p30_liveDurationPhasingLock" ok &&
+  mustHold "p30_liveDurationPhasingLock.replay" (replayOk #[gAIn, gBIn])
+
 end Part30G1
 
 end Phase30Regressions

@@ -14,213 +14,6 @@ player/defending-player helpers.
 namespace Mtg.Engine
 namespace Game
 
-private def isOneShotEffectCause : EventCause → Bool
-  | .oneShotEffect .. => true
-  | .replaced _ orig => isOneShotEffectCause orig
-  | _ => false
-
-/-- `(createdIdx, cause)` recorded on `ContinuousEffectEvent.created` for `eid` (CR 611.2b–c). -/
-def effectCreatedInfo? (g : Game) (eid : EffectId) : Option (Nat × EventCause) :=
-  let ix := g.stateIndex
-  match ix.effectCreatedIdx? eid with
-  | some i =>
-    if h : i < g.events.size then
-      match g.events[i] with
-      | .rules _ (.continuousEffect (.created id _)) cause _ =>
-        if id == eid then some (i, cause) else none
-      | _ => none
-    else none
-  | none =>
-    if ix.indexedEventsSize == g.events.size then none
-    else Id.run do
-      for rev in [0:g.events.size] do
-        let i := g.events.size - 1 - rev
-        match g.events[i]! with
-        | .rules _ (.continuousEffect (.created id _)) cause _ =>
-          if id == eid then return some (i, cause)
-        | _ => pure ()
-      return none
-
-/-- Pre-event `EventObject` snapshot recorded for `oid` on `ch`, if any (CR 113.7a). -/
-private def eventObjectPreSnapshotOf? (ch : GameChange) (oid : ObjectId) : Option EventObject :=
-  match ch with
-  | .rules (.permanent (.counters (.object eo) ..))
-  | .rules (.permanent (.tapped eo _))
-  | .rules (.permanent (.untapped eo))
-  | .rules (.permanent (.phasedOut eo _))
-  | .rules (.permanent (.phasedIn eo _))
-  | .rules (.permanent (.transformed eo _))
-  | .rules (.permanent (.turnedFaceUp eo))
-  | .rules (.permanent (.turnedFaceDown eo))
-  | .rules (.permanent (.attached eo _ _))
-  | .rules (.permanent (.unattached eo _))
-  | .rules (.permanent (.designation eo _ _))
-  | .rules (.combat (.becameAttacking eo _))
-  | .rules (.combat (.becameBlocked eo _))
-  | .rules (.combat (.remainedUnblocked eo))
-  | .rules (.combat (.removedFromCombat eo))
-  | .rules (.cast (.spellCast eo ..))
-  | .rules (.cast (.abilityActivated _ eo ..))
-  | .rules (.triggerQueue (.triggered eo ..))
-  | .rules (.triggerQueue (.putOnStack _ eo ..))
-  | .rules (.stackObject (.resolved eo ..))
-  | .rules (.stackObject (.removedOnResolution eo))
-  | .rules (.zone (.ceasedToExist eo)) =>
-    if eo.id == some oid then some eo else none
-  | .rules (.zone (.moved before _ ..)) =>
-    if before.id == some oid then some before else none
-  | .rules (.combat (.attackersDeclared _ decls)) =>
-    decls.findSome? (fun (eo, _) => if eo.id == some oid then some eo else none)
-  | .rules (.combat (.blockersDeclared _ decls)) =>
-    decls.findSome? (fun (eo, _) => if eo.id == some oid then some eo else none)
-  | .rules (.damage (.dealt pkts)) =>
-    (pkts.findSome? fun pkt =>
-      match pkt.recipient with
-      | .permanent eo | .battle eo => if eo.id == some oid then some eo else none
-      | .player _ => none).orElse fun _ =>
-      pkts.findSome? (fun pkt => if pkt.source.id == some oid then some pkt.source else none)
-  | .rules (.damage (.prevented src rec _)) =>
-    match rec with
-    | .permanent eo | .battle eo =>
-      if eo.id == some oid then some eo
-      else if src.id == some oid then some src
-      else none
-    | .player _ =>
-      if src.id == some oid then some src else none
-  | _ => none
-
-private def abilitySourceLiveAt (g : Game) (evIdx : Nat) (eo : EventObject)
-    (oid : ObjectId) : Bool := Id.run do
-  if eo.id != some oid then return false
-  match eo.zone with
-  | .outside _ => return false
-  | _ => pure ()
-  if eo.zone == .battlefield && eo.name.isEmpty && eo.types.isEmpty &&
-      eo.printed.isNone && !eo.faceDown then
-    return false
-  let mut b := min evIdx g.events.size
-  while b > 0 do
-    b := b - 1
-    match g.events[b]!.change with
-    | .rules (.zone (.ceasedToExist x)) =>
-      if x.id == some oid then return false
-    | .rules (.zone (.moved before after _ toZ ..)) =>
-      if after.id == some oid then return toZ == eo.zone
-      if before.id == some oid then return false
-    | .rules (.zone (.created x _)) =>
-      if x.id == some oid then return x.zone == eo.zone
-    | .engine (.materializeObject obj _ _) =>
-      if obj.id == oid then return obj.zone == eo.zone
-    | .rules (.cast (.proposed obj ..)) =>
-      if obj == oid then return eo.zone == .stack
-    | .rules (.triggerQueue (.putOnStack stObj src ..)) =>
-      if stObj == oid && src.id != some oid then return eo.zone == .stack
-    | .rules (.cast (.abilityActivated ab src _ (.nonMana ..))) =>
-      if ab == oid && src.id != some oid then return eo.zone == .stack
-    | .rules (.stackObject (.copied orig copy _)) =>
-      if copy.id == some oid && copy.id != some orig then return eo.zone == .stack
-    | _ => pure ()
-  for k in [evIdx + 1 : g.events.size] do
-    match g.events[k]!.change with
-    | .rules (.zone (.ceasedToExist x)) =>
-      if x.id == some oid then return x.zone == eo.zone
-    | .rules (.zone (.moved before after fromZ ..)) =>
-      if before.id == some oid then return fromZ == eo.zone
-      if after.id == some oid then return false
-    | .rules (.zone (.created x _)) =>
-      if x.id == some oid then return false
-    | .engine (.materializeObject obj _ isInitial) =>
-      if obj.id == oid then
-        return !isInitial
-    | _ => pure ()
-  return (g.findObject? oid).any (fun cur => cur.zone == eo.zone)
-
-private def eventObjectIsLiveSubject (g : Game) (evIdx : Nat) (ch : GameChange)
-    (oid : ObjectId) : Bool :=
-  match ch with
-  | .rules (.permanent (.designation eo .ringBearer false)) =>
-    abilitySourceLiveAt g evIdx eo oid
-  | .rules (.permanent _)
-  | .rules (.combat _)
-  | .rules (.cast (.spellCast ..)) => true
-  | .rules (.stackObject (.resolved eo ..))
-  | .rules (.stackObject (.removedOnResolution eo)) =>
-    abilitySourceLiveAt g evIdx eo oid
-  | .rules (.stackObject _) => true
-  | .rules (.cast (.abilityActivated _ eo ..)) => abilitySourceLiveAt g evIdx eo oid
-  | .rules (.damage (.dealt pkts)) =>
-    pkts.any fun pkt =>
-      match pkt.recipient with
-      | .permanent eo | .battle eo => eo.id == some oid
-      | .player _ => false
-  | .rules (.damage (.prevented _ rec _)) =>
-    match rec with
-    | .permanent eo | .battle eo => eo.id == some oid
-    | .player _ => false
-  | _ => false
-
-def objectZoneAndPhasedOutAt? (g : Game) (oid : ObjectId) (evIdx : Nat) :
-    Option (Zone × Bool) :=
-  let bound := min evIdx g.events.size
-  Id.run do
-    let mut seenPhased? : Option Bool := none
-    for rev in [0:bound] do
-      let i := bound - 1 - rev
-      match g.events[i]!.change with
-      | .rules (.permanent (.phasedOut eo _)) =>
-        if eo.id == some oid && seenPhased?.isNone then seenPhased? := some true
-      | .rules (.permanent (.phasedIn eo _)) =>
-        if eo.id == some oid && seenPhased?.isNone then seenPhased? := some false
-      | .rules (.zone (.ceasedToExist eo)) =>
-        if eo.id == some oid then return none
-      | .rules (.zone (.moved before after _ toZone ..)) =>
-        if after.id == some oid then
-          return some (toZone, toZone == .battlefield && seenPhased?.getD after.phasedOut)
-        if before.id == some oid then return none
-      | .rules (.zone (.created eo _)) =>
-        if eo.id == some oid then
-          return some (eo.zone, eo.zone == .battlefield && seenPhased?.getD eo.phasedOut)
-      | .engine (.materializeObject obj _ _) =>
-        if obj.id == oid then
-          return some (obj.zone, obj.zone == .battlefield && seenPhased?.getD obj.status.phasedOut)
-      | _ => pure ()
-    if let some ph := seenPhased? then
-      return some (.battlefield, ph)
-    let mut cur? : Option (Zone × Bool) :=
-      (g.findObject? oid).map fun obj => (obj.zone, obj.zone == .battlefield && obj.status.phasedOut)
-    for rev in [0 : g.events.size - bound] do
-      let i := g.events.size - 1 - rev
-      let ch := g.events[i]!.change
-      match ch with
-      | .rules (.permanent (.phasedOut eo _)) =>
-        if eo.id == some oid then cur? := some (.battlefield, false)
-      | .rules (.permanent (.phasedIn eo _)) =>
-        if eo.id == some oid then cur? := some (.battlefield, true)
-      | .rules (.zone (.ceasedToExist eo)) =>
-        if eo.id == some oid then
-          cur? := some (eo.zone, eo.zone == .battlefield && eo.phasedOut)
-      | .rules (.zone (.moved before after fromZone _ ..)) =>
-        if before.id == some oid then
-          cur? := some (fromZone, fromZone == .battlefield && before.phasedOut)
-        else if after.id == some oid then
-          cur? := none
-      | .rules (.zone (.created eo _)) =>
-        if eo.id == some oid then
-          cur? := none
-      | .engine (.materializeObject obj _ isInitial) =>
-        if obj.id == oid && isInitial then
-          cur? := none
-      | _ =>
-        if eventObjectIsLiveSubject g i ch oid then
-          if let some eo := eventObjectPreSnapshotOf? ch oid then
-            cur? := some (eo.zone, eo.zone == .battlefield && eo.phasedOut)
-    return cur?
-
-/-- Whether `o` was phased out on the battlefield immediately before event
-`evIdx` in `g.events` (CR 611.2b–c / 702.26b,e). -/
-def objectWasPhasedOutAt (g : Game) (o : GameObject) (evIdx : Nat) : Bool :=
-  (g.objectZoneAndPhasedOutAt? o.id evIdx).any (fun (z, ph) => z == .battlefield && ph)
-
 /-- Latest `PermanentEvent.phasedOut` (or phased-out `.materializeObject` /
 arrival) index for `o` in `g.events` when currently phased out (CR 702.26b,e). -/
 def latestPhaseOutIdxOf? (g : Game) (o : GameObject) : Option Nat :=
@@ -798,13 +591,7 @@ private def effectPhasingAllowsAt (g : Game) (oid : ObjectId)
   let isExplicitObjects := match sc with | .objects _ => true | _ => false
   if isExplicitObjects && phaseOutIdx?.isNone then true
   else
-    let lockOk :=
-      match created? with
-      | none => true
-      | some (createdIdx, createdCause) =>
-        let isLocked := d.isTimedResolvingDuration || isOneShotEffectCause createdCause
-        isExplicitObjects || !isLocked ||
-          !(g.objectZoneAndPhasedOutAt? oid createdIdx).any (fun (z, ph) => z == .battlefield && ph)
+    let lockOk := g.effectPhasingLockAllowsWith oid sc d created?
     let curPhaseOutOk :=
       match phaseOutIdx? with
       | none => true
@@ -1141,19 +928,18 @@ def effectPhasingAllows (g : Game) (o : GameObject) (eid : EffectId)
   else
     let contActive (pIdx : Nat) : Bool :=
       ignoreDuration || d.isTimedResolvingDuration || g.durationActiveContinuouslySince d pIdx
-    match g.effectCreatedInfo? eid with
-    | none =>
+    let created? := g.effectCreatedInfo? eid
+    let lockOk := g.effectPhasingLockAllowsWith o.id sc d created?
+    let curPhaseOutOk :=
       match phaseOutIdx? with
       | none => true
-      | some pIdx => contActive pIdx
-    | some (createdIdx, createdCause) =>
-      let isLocked := d.isTimedResolvingDuration || isOneShotEffectCause createdCause
-      let lockOk := isExplicitObjects || !isLocked || !g.objectWasPhasedOutAt o createdIdx
-      let curPhaseOutOk :=
-        match phaseOutIdx? with
-        | none => true
-        | some pIdx => createdIdx < pIdx && contActive pIdx
-      lockOk && curPhaseOutOk
+      | some pIdx =>
+        let createdBefore :=
+          match created? with
+          | none => true
+          | some (createdIdx, _) => createdIdx < pIdx
+        createdBefore && contActive pIdx
+    lockOk && curPhaseOutOk
 
 /-- The `EventCause` recorded on the most recent zone-change event that moved
 an object into `id`. Used to thread a one-shot instruction's `EffectId` across
