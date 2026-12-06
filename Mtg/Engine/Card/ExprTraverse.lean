@@ -72,7 +72,8 @@ def foldCastContextPred {α : Type} (f : ExprFold α) (acc : α) (cp : CastConte
     match cp with
     | .manaSpentMatches mp _ => f.onManaSpentPred mp acc
     | .wasKicked _ | .giftPromised _ | .impendingPaid _ | .teamworkPaid _
-    | .sneakPaid _ | .beamMeUpPaid _ | .castFrom _ _ | .castDuringYourMainPhase _ => acc
+    | .sneakPaid _ | .beamMeUpPaid _ | .castFrom _ _ | .castDuringYourMainPhase _
+    | .hasXInManaCost _ => acc
 
 mutual
 
@@ -95,7 +96,8 @@ partial def foldPlayerExpr {α : Type} (f : ExprFold α) (acc : α) (pe : Player
   if f.shortCircuit acc then acc
   else
     match pe with
-    | .you | .activePlayer | .defendingPlayer | .monarch | .target _ | .triggerPlayer _ => acc
+    | .you | .activePlayer | .defendingPlayer | .monarch | .target _ | .triggerPlayer _
+    | .enchantedPlayer => acc
     | .stepPlayers v => f.onVar v acc
     | .controllerOf obj | .ownerOf obj => foldObjectExpr f acc obj
     | .matching _ pred => foldPlayerPred f acc pred
@@ -137,7 +139,8 @@ partial def foldZoneSetSpec {α : Type} (f : ExprFold α) (acc : α) (zs : ZoneS
 
 partial def foldObjectHistoryPred {α : Type} (f : ExprFold α) (acc : α) : ObjectHistoryPred → α
   | .enteredThisTurn | .attackedThisTurn | .wasDealtDamageThisTurn
-  | .putIntoGraveyardFromBattlefieldThisTurn | .putIntoGraveyardFromAnywhereThisTurn => acc
+  | .putIntoGraveyardFromBattlefieldThisTurn | .putIntoGraveyardFromAnywhereThisTurn
+  | .putIntoGraveyardFromLibraryThisTurn => acc
   | .dealtDamageThisTurn _ rec? _ => f.foldOption (foldRecipientFilter f) acc rec?
   | .receivedCounterThisTurn _ byPlayer? => f.foldOption (foldPlayerFilter f) acc byPlayer?
 
@@ -160,7 +163,7 @@ partial def foldObjectPred {α : Type} (f : ExprFold α) (acc : α) (op : Object
       | .statParity _ pr => f.foldParityRef acc pr
       | .combatRole r => foldCombatRolePred f acc r
       | .sameAs r | .otherThan r => f.foldObjectRef acc r
-      | .controlledBy pf | .ownedBy pf => foldPlayerFilter f acc pf
+      | .controlledBy pf | .ownedBy pf | .attachedToPlayer pf => foldPlayerFilter f acc pf
       | .attachedTo host | .shares _ host => foldObjectExpr f acc host
       | .hasAttachment flt => foldObjectFilter f acc flt
       | .targets tgt => foldObjectOrPlayerExpr f acc tgt
@@ -261,7 +264,8 @@ partial def foldCondition {α : Type} (f : ExprFold α) (acc : α) (c : Conditio
 def foldDurationExpr {α : Type} (f : ExprFold α) (acc : α) : DurationExpr → α
   | .untilEndOfTurn | .untilEndOfCombat | .untilEndOfStepOrPhase _
   | .untilStepOrPhase _ | .indefinite => acc
-  | .untilNextTurnOf w | .untilEndOfNextTurnOf w => f.foldPlayerExpr acc w
+  | .untilNextTurnOf w | .untilEndOfNextTurnOf w | .whilePlayerHasCounter w _ =>
+    f.foldPlayerExpr acc w
   | .whileControlledBy o w =>
     let acc := f.foldObjectExpr acc o
     if f.shortCircuit acc then acc else f.foldPlayerExpr acc w
@@ -366,6 +370,7 @@ partial def mapPlayerExpr (tr : ExprTransform) (pe : PlayerExpr) : PlayerExpr :=
     | .matching rel pred => .matching rel (mapPlayerPred tr pred)
     | .chosenBy ch cnt flt => .chosenBy (mapPlayerExpr tr ch) cnt (mapPlayerFilter tr flt)
     | .randomPlayer flt => .randomPlayer (mapPlayerFilter tr flt)
+    | .enchantedPlayer => .enchantedPlayer
   tr.onPlayerExpr pe'
 
 partial def mapCombatRolePred (tr : ExprTransform) : CombatRolePred → CombatRolePred
@@ -406,6 +411,7 @@ partial def mapObjectHistoryPred (tr : ExprTransform) : ObjectHistoryPred → Ob
     .receivedCounterThisTurn k? (bp?.map (mapPlayerFilter tr))
   | .putIntoGraveyardFromBattlefieldThisTurn => .putIntoGraveyardFromBattlefieldThisTurn
   | .putIntoGraveyardFromAnywhereThisTurn => .putIntoGraveyardFromAnywhereThisTurn
+  | .putIntoGraveyardFromLibraryThisTurn => .putIntoGraveyardFromLibraryThisTurn
 
 partial def mapObjectPred (tr : ExprTransform) (op : ObjectPred) : ObjectPred :=
   let op' :=
@@ -437,6 +443,7 @@ partial def mapObjectPred (tr : ExprTransform) (op : ObjectPred) : ObjectPred :=
     | .controlledBy pf => .controlledBy (mapPlayerFilter tr pf)
     | .ownedBy pf => .ownedBy (mapPlayerFilter tr pf)
     | .attachedTo host => .attachedTo (mapObjectExpr tr host)
+    | .attachedToPlayer pf => .attachedToPlayer (mapPlayerFilter tr pf)
     | .hasAttachment flt => .hasAttachment (mapObjectFilter tr flt)
     | .targets tgt => .targets (mapObjectOrPlayerExpr tr tgt)
     | .shares ch o => .shares ch (mapObjectExpr tr o)
@@ -561,6 +568,7 @@ def mapDurationExpr (tr : ExprTransform) : DurationExpr → DurationExpr
   | .whileControlledBy o w => .whileControlledBy (tr.mapObjectExpr o) (tr.mapPlayerExpr w)
   | .untilLeavesBattlefield o => .untilLeavesBattlefield (tr.mapObjectExpr o)
   | .whileHasCounter o k => .whileHasCounter (tr.mapObjectExpr o) k
+  | .whilePlayerHasCounter w k => .whilePlayerHasCounter (tr.mapPlayerExpr w) k
   | .whileInZone o z => .whileInZone (tr.mapObjectExpr o) z
   | .whileTapped o => .whileTapped (tr.mapObjectExpr o)
   | .indefinite => .indefinite

@@ -105,8 +105,15 @@ private def parsePlayerPredClause? (raw : String) : Option PlayerPred := Id.run 
       if let some (op, v) := parseCmpBound? b then return some (.metric .handSize op v)
     if let some b := (rSl.dropSuffixLow? " cards in their graveyard").orElse (fun _ => rSl.dropSuffixLow? " cards in graveyard") then
       if let some (op, v) := parseCmpBound? b then return some (.metric .graveyardSize op v)
-    if let some b := rSl.dropSuffixLow? " poison counters" then
+    if let some b := (rSl.dropSuffixLow? " poison counters").orElse (fun _ => rSl.dropSuffixLow? " poison counter") then
       if let some (op, v) := parseCmpBound? b then return some (.metric .poisonCounters op v)
+    if let some (n, k, consumed) := CounterKind.matchPhrase ((splitWords rest).toList.map lower) then
+      if consumed == (splitWords rest).size then
+        return some (.metric (.counterCount k) .ge (.const (Int.ofNat n)))
+  if let some rest := (sl.dropPrefixLow? "doesn't have ").orElse (fun _ => sl.dropPrefixLow? "don't have ") then
+    if let some (_, k, consumed) := CounterKind.matchPhrase ((splitWords rest).toList.map lower) then
+      if consumed == (splitWords rest).size then
+        return some (.metric (.counterCount k) .eq (.const 0))
   return none
 
 /-- Parse a player-target phrase after stripping `"target "` (e.g. `"player"`,

@@ -1,5 +1,6 @@
 import Mtg.Engine.Card.Parser.StaticTables
 import Mtg.Engine.Card.Parser.TargetGrammar
+import Mtg.Engine.Card.Parser.KeywordGrammar
 
 /-!
 # Stage-4c-ii Enchant, Cost-Modifier & Play-Rule Static Rules (`StaticPlayCostRules`)
@@ -24,7 +25,8 @@ private def parseEnchantStatic? (cleanSl : LowerSlice) : Option (Array StaticAbi
       return some #[StaticAbility.enchantArtifactOrNonAuraEnchantment]
     if rLow == "creature you control" then
       return some #[StaticAbility.enchantCreatureYouControl]
-    if let some slot := parseTargetSlot ("target " ++ rest) then
+    let restCore := ((dropPrefixCI? rest "a ").orElse fun _ => dropPrefixCI? rest "an ") |>.getD rest
+    if let some slot := parseTargetSlot ("target " ++ restCore) then
       return some #[.enchantRestriction { slot with count := .exact 1 }]
     return none
   return none
@@ -167,6 +169,77 @@ private def parsePlayRuleStatic? (cleaned : String) (sl : LowerSlice) (cardName 
           return some #[.ruleModifying none (.play (.mayPlayFrom .you z1 (stripSpellCard np.filter.pred) landsAllowed
             (onceEachTurn := true) (secondZone? := z2?) (enterCounter? := enterCtr?)))]
         | _, _ => pure ()
+  -- Rulebreaker abilities (MBC)
+  if let some rbRest := sl.dropPrefixLow? "a deck with this commander " then
+    let rbSl := LowerSlice.of rbRest
+    if rbSl.low == "has no maximum deck size" then
+      return some #[.ruleModifying none (.play (.rulebreaker .noMaxDeckSize))]
+    if rbSl.low == "can have any land cards" then
+      return some #[.ruleModifying none (.play (.rulebreaker (.anyColorIdentity (.hasType .land) false)))]
+    if let some canHave := rbSl.dropPrefixLow? "can have " then
+      let (core0, anyBasic) :=
+        match dropSuffixCI? canHave " and any basic land cards" with
+        | some pre => (pre, true)
+        | none => (canHave, false)
+      if let some predStr0 := dropSuffixCI? core0 " of any color identity" then
+        let pLow := lower predStr0
+        let pred? : Option ObjectPred :=
+          if pLow == "artifact creature and equipment cards" then
+            some (.any #[.all #[.hasType .artifact, .hasType .creature], .hasSubtype (.literal .equipment)])
+          else if let some mvStr := dropPrefixCI? predStr0 "creature cards with mana value " then
+            match dropSuffixCI? mvStr " or greater" >>= parseNatWord? with
+            | some n => some (.all #[.hasType .creature, .stat .manaValue .ge (.const (Int.ofNat n))])
+            | none => none
+          else if let some stem := dropSuffixCI? predStr0 " cards" then
+            if let some sub := CardSubtype.ofOracle? stem then some (.hasSubtype (.literal sub))
+            else if let some ty := CardType.ofOracle? stem then some (.hasType ty)
+            else (parseNounPhrase predStr0).map (·.filter.pred)
+          else (parseNounPhrase predStr0).map (·.filter.pred)
+        if let some pred := pred? then
+          return some #[.ruleModifying none (.play (.rulebreaker (.anyColorIdentity pred anyBasic)))]
+  if sl.startsWithLow "if " && selfLow.contains "is your commander, the color identity of " &&
+      selfLow.contains "in your deck can include one color of your choice not in your commander's color identity" then
+    if let some (_, afterOf) := splitFirstCI? cleaned "the color identity of " then
+      if let some (predStr0, tail) := splitFirstCI? afterOf " in your deck can include" then
+        let anyBasic := (lower tail).contains "any basic land cards"
+        let pred? : Option ObjectPred :=
+          if lower predStr0 == "instant and sorcery cards" then
+            some (.any #[.hasType .instant, .hasType .sorcery])
+          else (parseNounPhrase predStr0).map fun np =>
+            match np.filter.pred with
+            | .isKind .card => .anyObject
+            | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+            | other => other
+        if let some pred := pred? then
+          return some #[.ruleModifying none (.play (.rulebreaker (.extraColorFor pred anyBasic)))]
+
+  -- First-spell keyword grant (`"The first [pred] spell you cast [during each of your turns | each turn] has <kw>"`, Yume / Elda)
+  if let some firstRest := sl.dropPrefixLow? "the first " then
+    if let some (spellTurnPart, kwStr) := splitFirstCI? firstRest " has " then
+      if let some kw := parseKeywordAbility kwStr then
+        let stSl := LowerSlice.of spellTurnPart
+        let (spellPart?, yourTurn) : Option String × Bool :=
+          if let some pre := stSl.dropSuffixLow? " you cast during each of your turns" then (some pre, true)
+          else if let some pre := stSl.dropSuffixLow? " you cast each turn" then (some pre, false)
+          else (none, false)
+        if let some spellPart := spellPart? then
+          let spLow := lower spellPart
+          let pred? : Option ObjectPred :=
+            if spLow == "spell" then some .anyObject
+            else if let some stem := dropSuffixCI? spellPart " spell" then
+              (parseNounPhrase ("a " ++ stem)).map fun np =>
+                match np.filter.pred with
+                | .isKind .spell => .anyObject
+                | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
+                | other => other
+            else none
+          if let some pred := pred? then
+            return some #[.ruleModifying none (.play (.grantKeywordToSpells .you pred kw false (some 1) yourTurn))]
+
+  -- Dragon's Smile: `"Once during each of your turns, you may pay {0} rather than pay the mana cost for a spell you cast from exile."`
+  if sl.low == "once during each of your turns, you may pay {0} rather than pay the mana cost for a spell you cast from exile" then
+    return some #[.costModifier none (.spells .you .anyObject none none #[.battlefield] (some .exile) true true) .alternativeFree]
+
   if sl.startsWithLow "during your main phase, each card in your graveyard has beam me up" then
     let mainCond : Condition := .all #[.isYourTurn, .any #[.duringPhase .precombatMain, .duringPhase .postcombatMain]]
     let exclSelf := selfLow.contains "can't be beamed up"

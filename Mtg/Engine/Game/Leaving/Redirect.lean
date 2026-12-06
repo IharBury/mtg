@@ -92,6 +92,10 @@ private def redirectResolutionChoiceAfterLeave (g : Game) (p q : PlayerId)
     | .phyrexian _ =>
       if q == p then (clearPendingAnd g clearProp, .none)
       else (g, pending)
+    | .demonstrateCopy spellId =>
+      if q == p then (clearPendingAnd g clearProp, .none)
+      else if !(g.findObject? spellId).any (·.zone == .stack) then (clearPending g, .none)
+      else (g, pending)
     | .maySearch searchSpec declineSpec? sKind sZones =>
       if q == p then
         declineAndClear g clearProp (some p)
@@ -549,6 +553,67 @@ private def redirectResolutionChoiceAfterLeave (g : Game) (p q : PlayerId)
         else (g, pending)
     | .subtype .. | .parity .. | .color .. =>
       if q == p then declineAndClear g clearProp (some p) else (g, pending)
+    | .assistPlayer candidates =>
+      if q == p then (clearPendingAnd g clearProp, .none)
+      else
+        let cands' := candidates.filter g.stillInGame
+        if cands'.isEmpty then (clearPending g, .none)
+        else if cands' != candidates then (g, .resolutionChoice q (.chooseOption (.assistPlayer cands')))
+        else (g, pending)
+    | .assistPay _ =>
+      if q == p then
+        let g := clearPendingAnd g #[.proposal (.assistAnnounced true), .proposal (.assistedBy none)]
+        (g, .none)
+      else (g, pending)
+    | .secretBid remaining bids controller =>
+      let rem' := remaining.filter g.stillInGame
+      let bids' := bids.filter (fun (bp, _) => g.stillInGame bp)
+      if p == controller then
+        declineAndClear g (if q == p then clearProp else #[]) (some p)
+      else if q == p then
+        if let some nextBidder := rem'[0]? then
+          (g, .resolutionChoice nextBidder (.chooseOption (.secretBid (rem'.extract 1 rem'.size) bids' controller)))
+        else if bids'.isEmpty then
+          declineAndClear g clearProp (some p)
+        else
+          let maxBid := bids'.foldl (fun m (_, b) => max m b) 0
+          let winners := (bids'.filter (fun (_, b) => b == maxBid)).map Prod.fst
+          if winners.size == 1 then
+            let gClear := clearPendingAnd g clearProp
+            match gClear.deliverStepOutcomeToInterp? { players := winners, chosenNumber := Int.ofNat maxBid, succeeded := true } with
+            | some g' => (g', .none)
+            | none => (gClear, .none)
+          else
+            (clearPendingAnd g clearProp, .resolutionChoice controller (.chooseOption (.secretBidWinner winners maxBid)))
+      else if rem' != remaining || bids' != bids then
+        (g, .resolutionChoice q (.chooseOption (.secretBid rem' bids' controller)))
+      else (g, pending)
+    | .secretBidWinner tied winningBid =>
+      let tied' := tied.filter g.stillInGame
+      if q == p then declineAndClear g clearProp (some p)
+      else if tied'.isEmpty then declineAndClear g #[] none
+      else if tied'.size == 1 then
+        let gClear := clearPending g
+        match gClear.deliverStepOutcomeToInterp? { players := tied', chosenNumber := Int.ofNat winningBid, succeeded := true } with
+        | some g' => (g', .none)
+        | none => (gClear, .none)
+      else if tied' != tied then
+        (g, .resolutionChoice q (.chooseOption (.secretBidWinner tied' winningBid)))
+      else (g, pending)
+    | .demonstrateOpponent spellId opponents =>
+      let opps' := opponents.filter g.stillInGame
+      if q == p then (clearPendingAnd g clearProp, .none)
+      else if opps'.isEmpty || !(g.findObject? spellId).any (·.zone == .stack) then (clearPending g, .none)
+      else if opps' != opponents then
+        (g, .resolutionChoice q (.chooseOption (.demonstrateOpponent spellId opps')))
+      else (g, pending)
+    | .attachAuraToPlayer auraId opponents remainingAuras =>
+      let opps' := opponents.filter g.stillInGame
+      if q == p then (clearPendingAnd g clearProp, .none)
+      else if opps'.isEmpty then (clearPending g, .none)
+      else if opps' != opponents then
+        (g, .resolutionChoice q (.chooseOption (.attachAuraToPlayer auraId opps' remainingAuras)))
+      else (g, pending)
 
   -- 5. castDuringResolution
   | .castDuringResolution spec =>

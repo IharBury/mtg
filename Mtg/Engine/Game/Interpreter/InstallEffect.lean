@@ -175,7 +175,8 @@ private partial def applyContinuousModToObj (g : Game) (env : EvalEnv) (ctx : In
     let msg :=
       if abs.any (·.pattern == .landYouControlEnters) then s!"{g.name o} gains landfall"
       else s!"{g.name o} gains a triggered ability"
-    (g.createEffect (.layered (.objects #[o.id]) (.abilities { triggeredAbilities := abs } .none) dur)
+    (g.createEffect (.layered (.objects #[o.id])
+      (.abilities { triggeredAbilities := abs, boundStepEnv := g.currentStepEnv } .none) dur)
       (cause := some cause)).logMsg msg
   | .grantStatic abs =>
     g.createEffect (.layered (.objects #[o.id]) (.abilities { staticAbilities := abs } .none) dur)
@@ -614,6 +615,7 @@ private def execInstallEffectNonContinuous (g : Game) (env : EvalEnv) (ctx : Int
           match resolvedDur? with
           | some .untilEndOfTurn => .untilEndOfTurn
           | some (.untilNextTurnOf q) => .untilNextTurnOf q
+          | some (.whilePlayerHasCounter q k) => .whilePlayerHasCounter q k
           | _ =>
             match spec.duration with
             | .untilEndOfTurn => .untilEndOfTurn
@@ -621,11 +623,32 @@ private def execInstallEffectNonContinuous (g : Game) (env : EvalEnv) (ctx : Int
               match (EvalExpr.evalPlayer g env pe)[0]? with
               | some q => .untilNextTurnOf q
               | none => .indefinite
+            | .whilePlayerHasCounter pe k =>
+              match (EvalExpr.evalPlayer g env pe)[0]? with
+              | some q => .whilePlayerHasCounter q k
+              | none => .indefinite
             | _ => .indefinite
+      let activeNow : Bool :=
+        match expiry with
+        | .whilePlayerHasCounter q k => decide ((g.player q).counterCount k > 0)
+        | _ => true
+      if !activeNow then g
+      else
+      let resolveOuterPlayerPred : PlayerPred → PlayerPred
+        | .matchesExpr (pe@(.triggerPlayer _)) =>
+          match (EvalExpr.evalPlayer g env pe)[0]? with
+          | some q => .isSeat q.idx
+          | none => .matchesExpr pe
+        | .matchesExpr (pe@(.stepPlayers _)) =>
+          match (EvalExpr.evalPlayer g env pe)[0]? with
+          | some q => .isSeat q.idx
+          | none => .matchesExpr pe
+        | other => other
+      let boundPat := ({ expr := { onPlayerPred := resolveOuterPlayerPred } } : AstTransform).mapTriggerPattern spec.pattern
       g.registerDelayedTrigger {
         controller := ctx.controller
         source := src
-        kind := .generic spec.pattern spec.grouping spec.interveningIf? eff spec.oneShot
+        kind := .generic boundPat spec.grouping spec.interveningIf? eff spec.oneShot
           expiry ctx.targets ctx.targetSlots
         cause
         stepEnv
@@ -684,7 +707,7 @@ private def execInstallEffectNonContinuous (g : Game) (env : EvalEnv) (ctx : Int
           cause, stepEnv, instruction? := some spec.effect.body }
           |>.logMsg s!"The next instant or sorcery with mana value {pw} or less will be copied"
       else registerGenericDelayed g
-    | .activateAbility .you (.all #[.hasSubtype (.literal st), .controlledBy .you]) .manaAbility =>
+    | .activateAbility .you (.all #[.hasSubtype (.literal st), .controlledBy .you]) .manaAbility _ =>
       if st == .mountain && !spec.oneShot && spec.duration == .untilEndOfTurn &&
           spec.interveningIf?.isNone &&
           spec.effect.body == .player (.addMana .you { spec := .sequence #[(.colored .red, .const 1)] }) then
@@ -758,6 +781,8 @@ def execInstallEffect (g : Game) (ctx : InterpCtx) (op : InstallEffectOp) :
           (g.findObject? sid).any (fun o => o.isOnBattlefield && g.controlledBy o p)
         | .whileSourceHasCounter sid k =>
           (g.findObject? sid).any (fun o => o.isOnBattlefield && o.status.counterCount k > 0)
+        | .whilePlayerHasCounter q k =>
+          decide ((g.player q).counterCount k > 0)
         | _ => true
       if !durStillValid then
         match mod with

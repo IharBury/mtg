@@ -17,8 +17,10 @@ def execCreateTokensLoop (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (extraCounters : CounterBag) (copyEnv : StoredEvalEnv) (cause : EventCause) :
     Game × Array InterpCont := Id.run do
   let hasPostMods : Bool :=
-    !mods.grantKeywordsUntilEot.isEmpty || mods.goaded ||
+    !mods.grantKeywordsUntilEot.isEmpty || mods.goaded || mods.goadIndefinitely ||
       mods.attachTo?.isSome || mods.delayedAction?.isSome
+  let attachPl? : Option PlayerId :=
+    mods.attachToPlayer?.bind fun pe => (EvalExpr.evalPlayer g env pe)[0]?
   let mut g := g
   for i in [0:pids.size] do
     let p := pids[i]!
@@ -46,7 +48,7 @@ def execCreateTokensLoop (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           g := g.createKindTokens p spec n (tapped := mods.tapped)
             (attacking := oppTargets.size == 1) (attackingTarget := oppTargets[0]?)
             (cause := some cause) (copyEnv := copyEnv) (x := ctx.chosenX)
-            (extraCounters := extraCounters)
+            (extraCounters := extraCounters) (attachToPlayer := attachPl?)
         else
           let envWithX := if ctx.chosenX > 0 then { copyEnv with chosenX := ctx.chosenX } else copyEnv
           let tiedCopyIds? : Option (Array ObjectId × Array CopyModification) :=
@@ -81,6 +83,7 @@ def execCreateTokensLoop (g : Game) (env : EvalEnv) (ctx : InterpCtx)
                 tapped := mods.tapped
                 attacking := true
                 extraCounters := extraCounters
+                attachToPlayer := attachPl?
                 cause := some cause
               }
               match choice? with
@@ -106,9 +109,9 @@ def execCreateTokensLoop (g : Game) (env : EvalEnv) (ctx : InterpCtx)
         if mods.tapped || mods.attacking then
           g := g.createKindTokens p spec n (tapped := mods.tapped) (attacking := mods.attacking)
             (cause := some cause) (copyEnv := copyEnv) (x := ctx.chosenX)
-            (extraCounters := extraCounters)
+            (extraCounters := extraCounters) (attachToPlayer := attachPl?)
         else
-          g := g.makeTokenSpecBatched p spec n ctx.chosenX extraCounters (some cause) copyEnv
+          g := g.makeTokenSpecBatched p spec n ctx.chosenX extraCounters (some cause) copyEnv attachPl?
           if spec == .clue && n == 1 then g := g.logMsg s!"{(g.player p).name} investigates"
       if requeued then
         let remThis := pids.extract i pids.size
@@ -735,7 +738,27 @@ def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) : Game × Arra
         (g.logMsg "The Equipment won't move", #[])
       else (g, #[])
     | some host =>
-      if chooseFromPool then
+      if chooseFromPool && attExpr == .this then
+        let atts := (resolveLiveObjects g env attExpr).filter (·.isOnBattlefield)
+        match atts[0]? with
+        | none => (g, #[])
+        | some att =>
+          if hosts.size == 1 then
+            (g.attachSourceTo att host, #[])
+          else
+            let hostIds := hosts.map (·.id)
+            (g.beginResolutionChoice ctx.controller
+              (.chooseObjects {
+                candidates := hostIds
+                prompt := s!"choose a creature to attach {g.name att} to"
+                policy := .range 1 1 false
+                defaultPick := .first 1
+                action := .resumeInterp
+                liveZone? := some .battlefield
+              })
+              s!"{(g.player ctx.controller).name} chooses a creature to attach {g.name att} to",
+             #[.onObjectsChoice (.attachObjectToChosen att.id)])
+      else if chooseFromPool then
         let atts := (resolveLiveObjects g env attExpr).filter (·.isOnBattlefield)
         if atts.isEmpty then (g, #[])
         else
@@ -788,8 +811,61 @@ def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) : Game × Arra
         if value then g.logMsg s!"{g.name o} is harnessed" else g
       | .goaded =>
         g.record (GameEvent.designation g.turnNumber (g.snapshot o) (.goaded ctx.controller true) value (cause := cause))
+      | .saddled =>
+        let g := g.record (GameEvent.designation g.turnNumber (g.snapshot o) .saddled value (cause := cause))
+        if value then g.logMsg s!"{g.name o} becomes saddled" else g
       | .ringBearer =>
         if value then g.setRingBearer ctx.controller (some o.id) (cause := some cause) else g) g, #[])
+  | .removeFromCombat objs =>
+    let live := (resolveLiveObjects g env objs).filter (fun o =>
+      o.isOnBattlefield && (o.status.attacking || o.status.blocking.size > 0 || o.status.blocked))
+    (live.foldl (fun g o =>
+      (g.record (GameEvent.removedFromCombat g.turnNumber (g.snapshot o) (cause := cause)))
+        |>.logMsg s!"{g.name o} is removed from combat (CR 506.4)") g, #[])
+  | .attachToPlayer attExpr whoExpr =>
+    let atts := (resolveLiveObjects g env attExpr).filter (fun o => o.isOnBattlefield && g.isAura o)
+    let (chooser, candidates) :=
+      match whoExpr with
+      | .chosenBy chooserExpr _ filter =>
+        let ch := (EvalExpr.evalPlayer g env chooserExpr)[0]?.getD ctx.controller
+        (ch, EvalExpr.evalPlayer g env (.matching filter.relation filter.pred))
+      | _ => (ctx.controller, EvalExpr.evalPlayer g env whoExpr)
+    Id.run do
+      let mut g := g
+      for idx in [0:atts.size] do
+        let att := atts[idx]!
+        if let some liveAtt := (g.findObject? att.id).filter (·.isOnBattlefield) then
+          let legal := candidates.filter (fun q => g.auraObjCanEnchantPlayer q liveAtt)
+          if legal.size == 1 then
+            g := g.attachAuraToPlayer liveAtt legal[0]! (cause := some cause)
+          else if legal.size > 1 then
+            let rest := (atts.extract (idx + 1) atts.size).map (·.id)
+            g := g.beginResolutionChoice chooser
+              (.chooseOption (.attachAuraToPlayer liveAtt.id legal rest))
+              s!"{(g.player chooser).name} chooses a player to attach {g.name liveAtt} to"
+            return (g, #[])
+      return (g, #[])
+  | .noteActivationManaType objs =>
+    let abId? := g.resolvingAbility
+    let noted? : Option ManaType :=
+      g.events.findSomeRev? fun e =>
+        match e.change, e.cause? with
+        | .rules (.player (.manaSpent _ units forObj)), some (.costPayment .mana _ oid?) =>
+          if !units.isEmpty && (abId?.any (fun aid => forObj == some aid || oid? == some aid)) then
+            units[0]?.map (·.mana)
+          else none
+        | .rules (.player (.manaSpent _ units forObj)), _ =>
+          if !units.isEmpty && abId?.any (fun aid => forObj == some aid) then
+            units[0]?.map (·.mana)
+          else none
+        | _, _ => none
+    match noted? with
+    | none => (g, #[])
+    | some mt =>
+      let live := (resolveLiveObjects g env objs).filter (·.isOnBattlefield)
+      (live.foldl (fun g o =>
+        (g.record (GameEvent.notedManaType g.turnNumber (g.snapshot o) mt (cause := cause)))
+          |>.logMsg s!"{g.name o} notes {toString mt}") g, #[])
   | .assimilate objs choice? linkToSource =>
     -- CR 701.72a–b: Assimilate a permanent on the battlefield (gain control + +1/+1 counter + Borg artifact creature)
     -- or a permanent card in another zone (put onto battlefield under your control with a +1/+1 counter; Borg artifact creature).

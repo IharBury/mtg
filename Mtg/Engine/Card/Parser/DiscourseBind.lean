@@ -195,7 +195,19 @@ def resolveObjectAnaphor? (ctx : DiscourseCtx) (phrase : String) : Option Object
         ctx.isTrigger && ctx.lastSubject?.isNone) ||
       ((l == "that permanent" || l == "that creature" || l == "that artifact" ||
         l == "that enchantment" || l == "that land" || l == "that spell" || l == "that object") &&
-        ctx.isTrigger && !ctx.isSelfTrigger && !ctx.attachedHostCtx && ctx.lastSubject? == some .this) then
+        ctx.isTrigger && !ctx.isSelfTrigger && !ctx.attachedHostCtx && ctx.lastSubject? == some .this) ||
+      ((l == "that permanent" || l == "that creature" || l == "that artifact" ||
+        l == "that enchantment" || l == "that land" || l == "that planeswalker") &&
+        ctx.isTrigger && !ctx.isSelfTrigger && !ctx.attachedHostCtx &&
+        match ctx.lastSubject? with
+        | some (.target slotIdx) =>
+          match ctx.slots[slotIdx]? with
+          | some slot =>
+            match slot.domain with
+            | .object z _ => !z.zones.contains .battlefield
+            | _ => false
+          | none => false
+        | _ => false) then
     some .triggerSubject
   else if l == "it" || l == "them" || l == "they" ||
       l == "that object" || l == "that creature" || l == "that permanent" ||
@@ -515,12 +527,14 @@ private partial def normalizeBoundVarsAux (depth : Nat) (env : List (VarId × Va
         costReductions := ab.costReductions.map trEnv.mapActivationCostReduction
         tag? := ab.tag?.map trEnv.mapActivationMechanicTag }
     onTriggeredAbility? := fun ab =>
+      let usesOuter := env.any fun (v, _) => instrMentionsVar v ab.effect.body
       some { ab with
         pattern := trEnv.mapTriggerPattern ab.pattern
         interveningIf? := ab.interveningIf?.map trEnv.expr.mapCondition
         effect := {
           targets := trEnv.mapTargetSpec ab.effect.targets
-          body := normalizeBoundVarsAux 0 [] ab.effect.body
+          body := if usesOuter then normalizeBoundVarsAux depth env ab.effect.body
+                  else normalizeBoundVarsAux 0 [] ab.effect.body
         } }
   }
   tr.mapInstruction instr

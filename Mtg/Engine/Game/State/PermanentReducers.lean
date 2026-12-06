@@ -142,6 +142,7 @@ def applyPermanentEvent (g : Game) (e : PermanentEvent) (evIdx? : Option Nat := 
       let ts := g.timestamp + 1
       { g.setObjectAt i { o with
           attachedTo := some host
+          attachedToPlayer := none
           timestamp := ts
           attachedEventIdx := evIdx?.map (host, ·) } with
         timestamp := ts }
@@ -151,6 +152,30 @@ def applyPermanentEvent (g : Game) (e : PermanentEvent) (evIdx? : Option Nat := 
     | some i =>
       let o := g.objects[i]!
       g.setObjectAt i { o with attachedTo := none, attachedEventIdx := none }
+    | none => g
+  | .attachedToPlayer attachment pl _ _ =>
+    match findEventIdx? attachment with
+    | some i =>
+      let o := g.objects[i]!
+      let ts := g.timestamp + 1
+      { g.setObjectAt i { o with
+          attachedTo := none
+          attachedToPlayer := some pl
+          timestamp := ts
+          attachedEventIdx := none } with
+        timestamp := ts }
+    | none => g
+  | .unattachedFromPlayer attachment _ =>
+    match findEventIdx? attachment with
+    | some i =>
+      let o := g.objects[i]!
+      g.setObjectAt i { o with attachedToPlayer := none }
+    | none => g
+  | .notedManaType object mana =>
+    match findEventIdx? object with
+    | some i =>
+      let o := g.objects[i]!
+      g.setObjectAt i { o with status := { o.status with notedManaType := some mana } }
     | none => g
   | .designation object d gained =>
     match findEventIdx? object with
@@ -200,6 +225,7 @@ def applyPermanentEvent (g : Game) (e : PermanentEvent) (evIdx? : Option Nat := 
           (g, { o with status := { o.status with goadedBy, goadedUntilNextTurnOf } })
         | .prepared => (g, { o with status := { o.status with prepared := gained } })
         | .harnessed => (g, { o with status := { o.status with harnessed := gained } })
+        | .saddled => (g, { o with status := { o.status with saddled := gained } })
       g.setObjectAt i o'
     | none =>
       match d, gained, object.id with

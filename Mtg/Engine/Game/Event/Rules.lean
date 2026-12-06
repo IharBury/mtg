@@ -35,6 +35,11 @@ inductive PermanentEvent where
   | attached (attachment : EventObject) (host : ObjectId)
       (previous : Option ObjectId := none)                                   -- 701.3a / 303.4 / 301.5
   | unattached (attachment : EventObject) (fromHost : ObjectId)              -- 701.3d / 704.5n / 704.5p
+  | attachedToPlayer (attachment : EventObject) (player : PlayerId)
+      (previousObj : Option ObjectId := none)
+      (previousPlayer : Option PlayerId := none)                             -- 303.4d / 701.3a
+  | unattachedFromPlayer (attachment : EventObject) (fromPlayer : PlayerId)  -- 303.4d / 701.3d
+  | notedManaType (object : EventObject) (mana : ManaType)                   -- Jeweled Amulet
   | designation (object : EventObject) (d : PermanentDesignation) (gained : Bool)
   | exerted (object : EventObject) (actor : PlayerId)                        -- 701.43a
   | exertCleared (object : EventObject) (player : PlayerId)                  -- 701.43a
@@ -159,6 +164,10 @@ inductive PlayerEvent where
   | gainedDesignation (player : PlayerId) (d : PlayerDesignation)
   /-- `player` faced a dilemma by choosing modes for a modal spell or ability (CR 700.17). -/
   | facedDilemma (player : PlayerId)
+  /-- `player`'s speed changed to `speed` (CR 702.179 / Start your engines!). -/
+  | speedSet (player : PlayerId) (speed : Nat)
+  /-- `player` performed a random action (coin flip, die roll, random discard/target/mode; Chira). -/
+  | randomAction (player : PlayerId)
   /-- `player` lost the game (CR 104.3 / 704.5a–c). -/
   | lost (player : PlayerId) (reason : LossReason := .lifeZeroOrLess)
   /-- `player` left the game (CR 104.5 / 800.4a). -/
@@ -213,6 +222,7 @@ structure StackTriggerSpec where
   abilityName : Option String := none
   delayedTrigger : Option (DelayedTriggerKind × EventCause) := none
   delayedStepEnv : Array (VarId × StepOutcome) := #[]
+  triggerLkiObjects : Array (ObjectId × EventObject) := #[]
   lastKnownPower : Option Int := none
   lastKnownToughness : Option Int := none
   triggerCauseId : Option ObjectId := none

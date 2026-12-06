@@ -33,10 +33,24 @@ def abilityTargetsAllIllegal (g : Game) (controller : PlayerId) (obj : GameObjec
 def resolveDelayedTrigger (g : Game) (controller : PlayerId) (kind : DelayedTriggerKind)
     (cause : EventCause) (causeId : Option ObjectId := none)
     (sourceId : Option ObjectId := none) (targets : Array Target := #[])
-    (stepEnv : Array (VarId × StepOutcome) := #[]) : Game :=
+    (stepEnv : Array (VarId × StepOutcome) := #[])
+    (triggerLkiObjects : Array (ObjectId × EventObject) := #[]) : Game :=
   let restoreStepEnv (g : Game) (entries : Array (VarId × StepOutcome)) : Game :=
-    entries.foldl (fun acc (v, out) => acc.change (.bindStepOutcome v out)) g
+    let g := entries.foldl (fun acc (v, out) => acc.change (.bindStepOutcome v out)) g
+    if triggerLkiObjects.isEmpty then g
+    else g.modifyTopFrame fun f => { f with triggerLkiObjects := triggerLkiObjects }
   match kind with
+  | .speedIncrease p =>
+    if !g.stillInGame p then g
+    else
+      match (g.player p).speed with
+      | some s =>
+        if s < 4 then
+          let next := s + 1
+          (g.record (GameEvent.speedSet g.turnNumber p next (cause := .gameRule .speedIncrease)))
+            |>.logMsg s!"{(g.player p).name}'s speed increases to {next} (CR 702.179d)"
+        else g
+      | none => g
   | .atNextStep _ eff | .onAttackThisTurn eff =>
     if !g.stillInGame controller then g
     else
@@ -305,6 +319,10 @@ def resolveTopWith (g : Game) (drain : TrampolineDrain) : Game :=
           | _ => false
         let dtInterveningFails : Bool :=
           match dtKind with
+          | .speedIncrease p =>
+            match (g.player p).speed with
+            | some s => !(s < 4)
+            | none => true
           | .generic _ _ (some cond) _ _ _ capTgts capSlots =>
             let mc : TriggerMatchCtx := {
               targets := if !entry.targets.isEmpty then entry.targets else capTgts
@@ -337,10 +355,12 @@ def resolveTopWith (g : Game) (drain : TrampolineDrain) : Game :=
             resolvingAbility := some obj.id
             resolvingSkippedSlots := entry.skippedOptionalSlots
             resolvingModes := resolvingModes?
+            stepEnv := entry.delayedStepEnv
+            triggerLkiObjects := entry.triggerLkiObjects
             resolutionFinish := some (.ability obj.id snap entry.controller obj.sourceId) } fun g =>
               g.withBatch (some dtCause) (fun g =>
                 g.resolveDelayedTrigger entry.controller dtKind dtCause obj.triggerCauseId obj.sourceId
-                  entry.targets entry.delayedStepEnv)
+                  entry.targets entry.delayedStepEnv entry.triggerLkiObjects)
       else if let some e0 := obj.abilityEffect then
         let e := g.expandEachOpponentEffect entry.controller e0 (some obj.id) (sourceId := obj.sourceId)
         let runAbilityBody (g : Game) : Game :=
@@ -381,6 +401,8 @@ def resolveTopWith (g : Game) (drain : TrampolineDrain) : Game :=
               resolvingDivision := entry.dividedDamage
               resolvingSkippedSlots := entry.skippedOptionalSlots
               resolvingModes := resolvingModes?
+              stepEnv := entry.delayedStepEnv
+              triggerLkiObjects := entry.triggerLkiObjects
               resolutionFinish := some (.ability obj.id snap entry.controller obj.sourceId) } runAbilityBody
         | none =>
           if g.abilityTargetsAllIllegal entry.controller obj (some e) none entry.targets
@@ -398,6 +420,8 @@ def resolveTopWith (g : Game) (drain : TrampolineDrain) : Game :=
               resolvingDivision := entry.dividedDamage
               resolvingSkippedSlots := entry.skippedOptionalSlots
               resolvingModes := resolvingModes?
+              stepEnv := entry.delayedStepEnv
+              triggerLkiObjects := entry.triggerLkiObjects
               resolutionFinish := some (.ability obj.id snap entry.controller obj.sourceId) } runAbilityBody
       else if let some t := obj.triggeredAbility then
         if g.abilityTargetsAllIllegal entry.controller obj none (some t) entry.targets
@@ -424,6 +448,8 @@ def resolveTopWith (g : Game) (drain : TrampolineDrain) : Game :=
             resolvingDivision := entry.dividedDamage
             resolvingSkippedSlots := entry.skippedOptionalSlots
             resolvingModes := resolvingModes?
+            stepEnv := entry.delayedStepEnv
+            triggerLkiObjects := entry.triggerLkiObjects
             resolutionFinish := some (.ability obj.id snap entry.controller obj.sourceId sagaChapter) } fun g =>
               g.applyTriggeredAbility entry.controller t obj.sourceId
                 entry.targets entry.dividedDamage entry.lastKnownPower entry.lastKnownToughness srcName

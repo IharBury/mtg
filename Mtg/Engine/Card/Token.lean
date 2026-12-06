@@ -17,6 +17,7 @@ def name : PredefinedToken → String
   | .treasure => "Treasure"
   | .food => "Food"
   | .clue => "Clue"
+  | .powerstone => "Powerstone"
   | .incubator => "Incubator"
   | .map => "Map"
   | .junk => "Junk"
@@ -29,6 +30,33 @@ def oracleNoun (p : PredefinedToken) : String :=
   s!"{p.name} token"
 
 end PredefinedToken
+
+namespace NamedCardToken
+
+def name : NamedCardToken → String
+  | .akromaAngelOfWrath => "Akroma, Angel of Wrath"
+  | .scrybSprites => "Scryb Sprites"
+  | .lordOfThePit => "Lord of the Pit"
+  | .baneslayerAngel => "Baneslayer Angel"
+  | .giantBadger => "Giant Badger"
+  | .blackLotus => "Black Lotus"
+  | .ferozsBan => "Feroz's Ban"
+
+def oracleNoun (c : NamedCardToken) : String :=
+  s!"{c.name} token"
+
+def ofOracle? (s : String) : Option NamedCardToken :=
+  match s.trimAscii.copy.map Char.toLower with
+  | "akroma, angel of wrath" => some .akromaAngelOfWrath
+  | "scryb sprites" => some .scrybSprites
+  | "lord of the pit" => some .lordOfThePit
+  | "baneslayer angel" => some .baneslayerAngel
+  | "giant badger" => some .giantBadger
+  | "black lotus" => some .blackLotus
+  | "feroz's ban" => some .ferozsBan
+  | _ => none
+
+end NamedCardToken
 
 namespace GrantedAbility
 
@@ -163,6 +191,7 @@ namespace TokenSpec
 def treasure : TokenSpec := .predefined .treasure
 def food : TokenSpec := .predefined .food
 def clue : TokenSpec := .predefined .clue
+def powerstone : TokenSpec := .predefined .powerstone
 def incubator : TokenSpec := .predefined .incubator
 def map : TokenSpec := .predefined .map
 def junk : TokenSpec := .predefined .junk
@@ -185,6 +214,10 @@ def creature (subtypes : Array CardSubtype) (power toughness : Int)
     toughness? := some (.const toughness)
     keywords, abilities
   }
+
+/-- CR 702.92a: 0/0 black Phyrexian Germ creature token created by living weapon. -/
+def phyrexianGerm : TokenSpec :=
+  creature #[.phyrexian, .germ] 0 0 (ColorSet.singleton .black)
 
 -- Canonical custom token definitions (CR 111.3 / 111.11).
 def humanSoldier : TokenSpec :=

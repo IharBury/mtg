@@ -56,6 +56,7 @@ structure Layer6State where
   kw : Array KeywordAbility := #[]
   staticsWithTs : Array (StaticAbility × (Nat × Nat)) := #[]
   triggers : Array TriggeredAbility := #[]
+  triggerEnvs : Array (Array (VarId × StepOutcome)) := #[]
   activated : Array ActivatedAbility := #[]
   wards : Array CostSpec := #[]
   prowessCount : Nat := 0
@@ -83,14 +84,15 @@ def isSourceBoundProtection : KeywordAbility → Bool
   | .hexproof (some (.subtype .chosenOnSource)) => true
   | _ => false
 
-/-- Expand keyword-defined triggered abilities (`exalted`, `decayed`, `myriad`, `undying`)
+/-- Expand keyword-defined triggered abilities (`exalted`, `decayed`, `myriad`, `undying`,
+`battleCry`, `melee`, `demonstrate`, `squad`, `hideaway`, `suspend`, `replicate`)
 that do not have separate dedicated trigger pipelines, preserving multiplicity for
-cumulative keywords (CR 702.83 / 702.93 / 702.116 / 702.147). -/
+cumulative keywords (CR 702.83 / 702.93 / 702.116 / 702.144 / 702.147). -/
 def expandedKeywordTriggers (ks : Array KeywordAbility) : Array TriggeredAbility :=
   ks.foldl (fun acc k =>
     match k with
     | .simple .exalted | .simple .decayed | .simple .myriad | .simple .undying
-    | .simple .battleCry | .simple .melee
+    | .simple .battleCry | .simple .melee | .demonstrate | .livingWeapon
     | .squad _ | .hideaway _ | .suspend _ _ | .replicate _ =>
       acc ++ (KeywordAbility.expand k).triggeredAbilities
     | _ => acc) #[]
@@ -404,6 +406,7 @@ structure Layer6UnifiedEntry where
   addStaticsRaw : Array StaticAbility := #[]
   addStatics : Array (StaticAbility × (Nat × Nat)) := #[]
   addTriggers : Array TriggeredAbility := #[]
+  addTriggerEnvs : Array (Array (VarId × StepOutcome)) := #[]
   addActivated : Array ActivatedAbility := #[]
   addIronFist : Nat := 0
   addMana : Array ManaType := #[]

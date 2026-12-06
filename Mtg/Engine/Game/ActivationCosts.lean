@@ -1,5 +1,6 @@
 import Mtg.Engine.Card.CostManaPrint
 import Mtg.Engine.Game.ActivationCosts.Search
+import Mtg.Engine.Game.Damage
 import Mtg.Engine.Game.Entering
 import Mtg.Engine.Game.Timing
 
@@ -47,9 +48,10 @@ def payLifeCost (g : Game) (p : PlayerId) (n : Nat)
   let effCause :=
     g.resolveOptionalCause cause (fallbackCtrl := some p)
       (defaultCause := .costPayment .life p forObject)
-  return (g.record (GameEvent.life g.turnNumber p n false false false
-    (cause := effCause))).logMsg
-    s!"{pl.name} pays {n} life ({pl.life - (n : Int)} life)"
+  let (lossAmt, lossCause) := g.replaceLifeLossAmount p n effCause
+  return (g.record (GameEvent.life g.turnNumber p lossAmt false false false
+    (cause := lossCause))).logMsg
+    s!"{pl.name} pays {n} life ({pl.life - (lossAmt : Int)} life)"
 
 /-- Pay one or more already-validated `ids` for `pick` on `abilityId` / `sourceId`,
 chaining `.payCostPickItems` if an earlier move or sacrifice pauses on
@@ -185,13 +187,20 @@ def payCostPickItemsCheckedCore (g : Game) (p : PlayerId) (abilityId sourceId : 
                   (.payCostPickItems p abilityId sourceId pick rem remKinds)
               return (g, true)
         return (g, true)
-      if pick.isTapPick then
-        if g.currentBatch.isSome || ids.size ≤ 1 then run g
-        else
-          let (gAfter, ok) := g.withBatchReturn (some (.costPayment .tap p forObj)) run
-          if !ok && gAfter.currentBatch.isNone then (abortOrNoop gAfter, false)
-          else (gAfter, ok)
-      else run g
+      if g.currentBatch.isSome || ids.size ≤ 1 then run g
+      else
+        let batchCostKind : CostKind :=
+          match pick with
+          | .custom (.tapObjects ..) => .tap
+          | .custom (.putOnLibrary ..) => .putOnLibrary
+          | .custom (.exile ..) => .exile
+          | .custom (.returnToHand ..) => .returnToHand
+          | .custom (.removeCounters ..) => .removeCounters
+          | .custom (.discard ..) => .discard
+          | _ => .sacrifice
+        let (gAfter, ok) := g.withBatchReturn (some (.costPayment batchCostKind p forObj)) run
+        if !ok && gAfter.currentBatch.isNone then (abortOrNoop gAfter, false)
+        else (gAfter, ok)
 
 /-- Pay a combined net loyalty delta `k` on `o` (CR 606.3 / 606.4 / 606.5 / 606.6 / 118.11). -/
 def payLoyaltyDelta (g : Game) (p : PlayerId) (o : GameObject) (k : Int)
@@ -225,6 +234,7 @@ def payLoyaltyCost (g : Game) (p : PlayerId) (o : GameObject) (sym : LoyaltySymb
 structure SourceCounterPlan where
   removeStory : Bool := false
   removeIndestructible : Bool := false
+  removeCharge : Bool := false
   removePlusOnes? : Option Nat := none
   /-- Log `removes 0 +1/+1 counters` when `removePlusOnes? == some 0` (activation path). -/
   logZeroPlusOnes : Bool := true
@@ -238,11 +248,11 @@ structure SourceCounterPlan where
 deriving Inhabited
 
 def SourceCounterPlan.hasAny (plan : SourceCounterPlan) : Bool :=
-  plan.removeStory || plan.removeIndestructible || plan.removePlusOnes?.isSome ||
+  plan.removeStory || plan.removeIndestructible || plan.removeCharge || plan.removePlusOnes?.isSome ||
     plan.loyaltyDelta?.isSome || plan.crewPower?.isSome || !plan.crewIds.isEmpty || plan.putStun
 
 def SourceCounterPlan.toExtraCostStage (plan : SourceCounterPlan) : ActivationExtraCostStage :=
-  if plan.removeIndestructible || plan.removePlusOnes?.isSome || plan.loyaltyDelta?.isSome then
+  if plan.removeIndestructible || plan.removeCharge || plan.removePlusOnes?.isSome || plan.loyaltyDelta?.isSome then
     .removeCounters
   else if plan.putStun then
     .stunAndSacrifice
@@ -258,6 +268,9 @@ def sourceCounterPlanForAbility (g : Game) (sourceId : ObjectId) (forObject : Op
     removeIndestructible :=
       a.cost.removeIndestructibleCounter &&
         !g.sourceCounterCostPaidFor sourceId forObject .removeCounters (some .indestructible) sinceIdx
+    removeCharge :=
+      a.cost.removesCounterFromSelf .charge &&
+        !g.sourceCounterCostPaidFor sourceId forObject .removeCounters (some .charge) sinceIdx
     removePlusOnes? :=
       let fixedPlusOnes : Nat := a.cost.items.foldl (fun acc item =>
         match item with
@@ -286,6 +299,10 @@ def validateSourceBattlefieldCounters (g : Game) (src : GameObject) (forObject :
       !g.sourceCounterCostPaidFor src.id forObject .removeCounters (some .indestructible) sinceIdx &&
       src.status.indestructibleCounters == 0 then
     throw s!"{g.name src} has no indestructible counter"
+  if a.cost.removesCounterFromSelf .charge &&
+      !g.sourceCounterCostPaidFor src.id forObject .removeCounters (some .charge) sinceIdx &&
+      src.status.charge == 0 then
+    throw s!"{g.name src} has no charge counter"
   let fixedPlusOnes : Nat := a.cost.items.foldl (fun acc item =>
     match item with
     | .removeCounters (.count (.const n)) (some .plusOnePlusOne) .self => acc + n.toNat
@@ -352,6 +369,17 @@ def paySourceCounterSteps (g : Game) (p : PlayerId) (sourceId : ObjectId)
     g := g.logMsg s!"{srcName} loses an indestructible counter"
     if g.sbaPaused then
       return .paused g { plan with removeStory := false, removeIndestructible := false }
+  if plan.removeCharge && !alreadyPaid .removeCounters .charge then
+    if g.over || !g.stillInGame p then return .failed g missingErr
+    let some curSrc := liveSource g | return .failed g missingErr
+    if curSrc.status.charge == 0 then
+      return .failed g s!"{g.name curSrc} doesn't have a charge counter to remove"
+    let srcName := g.name curSrc
+    g := g.recordRemoveCounters sourceId .charge 1 (byPlayer := some p)
+      (cause := some (.costPayment .removeCounters p forObject))
+    g := g.logMsg s!"{(g.player p).name} removes a charge counter from {srcName}"
+    if g.sbaPaused then
+      return .paused g { plan with removeStory := false, removeIndestructible := false, removeCharge := false }
   if let some cnt := plan.removePlusOnes? then
     if (cnt > 0 || plan.logZeroPlusOnes) && !alreadyPaid .removeCounters .plusOnePlusOne then
       if g.over || !g.stillInGame p then return .failed g missingErr

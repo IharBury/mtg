@@ -916,6 +916,17 @@ def advanceProposalWindowWith (g : Game) (drain : TrampolineDrain) (stage : Prop
             return (g.change (.pending (.resolutionChoice p
               (.chooseBool prompt (defaultAns := .accept) (kind := .phyrexian col))))).logMsg
               s!"{pl.name} chooses how to pay \{{col.letter}/P} (CR 107.4f)"
+      -- CR 702.132a: Assist (after targets & total cost determination, before mana payment).
+      if prop.kind == .spell && !prop.assistAnnounced && prop.cost.genericCount > 0 then
+        if let some spell := g.findObject? prop.spellId then
+          if (g.proposedSpellKeywords prop spell).contains .assist then
+            let cap := g.assistMaxGeneric prop spell
+            let others := (g.livingPlayers.map (·.id)).filter (· != p)
+            if cap > 0 && !others.isEmpty then
+              g := match beginCastingLog? with | some l => g.logMsg l | none => g
+              return (g.change (.pending (.resolutionChoice p
+                (.chooseOption (.assistPlayer others))))).logMsg
+                s!"{pl.name} may choose another player to assist paying up to {cap} generic mana (CR 702.132a)"
       if prop.kind == .spell && !prop.resolutionCast && stage == .entry && prop?.isSome &&
           !prop.cost.includesManaPayment && prop.payLife == 0 &&
           !prop.needsSacrificeOther && !prop.needsDiscardCard &&

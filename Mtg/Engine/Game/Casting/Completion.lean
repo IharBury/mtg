@@ -248,7 +248,7 @@ def payCostPickWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ability
               else 0
             let forObj := abilityId <|> some sid
             let tapNeeded := effTap && !g.sourceTappedForCost sid forObj sinceIdx
-            if !g.controlledBy src p then
+            if !g.controlledBy src p && !effAb?.any (·.anyPlayerCanActivate) then
               throw "You don't control that permanent"
             if tapNeeded && src.status.tapped then
               throw s!"{g.name src} is already tapped"
@@ -442,7 +442,7 @@ def payActivationExtraCostsWith (g : Game) (drain : TrampolineDrain) (p : Player
         throw s!"{(g.player p).name} cannot pay {payLife} life"
       return (← g.payLifeCost p payLife (forObject := forObject))
     throw "The source is no longer on the battlefield"
-  if !g.controlledBy src p && !alreadySacrificedForCost then
+  if !g.controlledBy src p && !alreadySacrificedForCost && !ab.any (·.anyPlayerCanActivate) then
     throw "You don't control that permanent"
   let tapNeeded := tapSource && !g.sourceTappedForCost sourceId forObject sinceIdx
   if tapNeeded && src.status.tapped then
@@ -674,11 +674,12 @@ def finishPostLoyaltyActivatedWith (g : Game) (drain : TrampolineDrain) (p : Pla
         | some src, some ab => (g.activatedAbilitiesOf src).findIdx? (· == ab)
         | _, _ => none
     let isExhaust : Bool := activation.any (·.isExhaust)
+    let hasXInManaCost : Bool := activation.any (·.cost.mana.containsX)
     let clearProp := if g.proposedSpell.isSome then #[EngineChange.proposedSpell none] else #[]
     let clearCkpt := if g.hasProposalScope then #[EngineChange.clearProposalScope] else #[]
     let g := g.changes (clearProp ++ clearCkpt)
     let g := g.record (GameEvent.abilityActivated g.turnNumber abilityObjId source p
-      (.nonMana loyaltyDelta isEquip isPowerUp isBoast abilityIdx isExhaust))
+      (.nonMana loyaltyDelta isEquip isPowerUp isBoast abilityIdx isExhaust hasXInManaCost))
     let g := g.logMsg s!"{(g.player p).name} activates {sourceName}"
     g.ensureControlOwnerAndDrainIfIdleWith drain p
 

@@ -246,13 +246,16 @@ def parseRulesCompositional (base : CardDef) (rules : List String) : Except Stri
 
     -- 9. Spell-modifying static abilities on Instants/Sorceries (`"This spell costs..."`,
     -- `"This spell can't be countered"`, `"You may cast this spell as though it had flash..."`,
-    -- `"You can't cast this spell unless..."`, `"If you control a commander, you may cast this spell without paying its mana cost"`)
+    -- `"You can't cast this spell unless..."`, `"If you control a commander, you may cast this spell without paying its mana cost"`,
+    -- `"<This> can be your commander."`)
     if isSpell then
       let looksLikeSpellStatic :=
         bLow.startsWith "this spell costs " ||
         bLow.startsWith "this spell can't be countered" ||
         bLow.startsWith "you can't cast this spell" ||
         bLow.startsWith "you may cast this spell as though it had flash" ||
+        bLow.endsWith " can be your commander." ||
+        bLow.endsWith " can be your commander" ||
         (bLow.contains "you may cast this spell without paying its mana cost") ||
         (bLow.contains " rather than pay this spell's mana cost")
       if looksLikeSpellStatic then
@@ -269,6 +272,17 @@ def parseRulesCompositional (base : CardDef) (rules : List String) : Except Stri
       if let some (exertSent, whenDoRest) := pSplitFirstCI? body ". when you do, " then
         match parseStaticAbilityComp exertSent c.name,
               parseTriggeredAbilityComp ("Whenever you exert this creature, " ++ whenDoRest) c.name with
+        | some sas, some trs =>
+          c := { c with staticAbilities := c.staticAbilities ++ sas,
+                        triggeredAbilities := c.triggeredAbilities ++ trs }
+          continue
+        | _, _ => pure ()
+
+    -- 9c. Combined first-spell-assist static + `"When you cast that spell, ..."` trigger (`Yume, Chronicler of Valor`)
+    if !isSpell && bLow.startsWith "the first spell you cast during each of your turns has assist. when you cast that spell, " then
+      if let some (statSent, trigRest) := pSplitFirstCI? body ". when you cast that spell, " then
+        match parseStaticAbilityComp statSent c.name,
+              parseTriggeredAbilityComp ("Whenever you cast your first spell during each of your turns, " ++ trigRest) c.name with
         | some sas, some trs =>
           c := { c with staticAbilities := c.staticAbilities ++ sas,
                         triggeredAbilities := c.triggeredAbilities ++ trs }

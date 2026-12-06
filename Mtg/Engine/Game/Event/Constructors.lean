@@ -555,5 +555,30 @@ def delayedTriggerExpired (turn : Nat) (dt : DelayedTrigger)
     (cause : EventCause) (batch : Option BatchId := none) : GameEvent :=
   rules turn (.delayedTrigger (.expired dt)) cause batch
 
+/-- `attachment` became attached to `player` (CR 303.4d / 701.3a). -/
+def attachedToPlayer (turn : Nat) (attachment : EventObject) (player : PlayerId)
+    (previousObj : Option ObjectId := none) (previousPlayer : Option PlayerId := none)
+    (cause : EventCause) : GameEvent :=
+  rules turn (.permanent (.attachedToPlayer attachment player previousObj previousPlayer)) cause
+
+/-- `attachment` became unattached from `fromPlayer` (CR 303.4d / 701.3d). -/
+def unattachedFromPlayer (turn : Nat) (attachment : EventObject) (fromPlayer : PlayerId)
+    (cause : EventCause) : GameEvent :=
+  rules turn (.permanent (.unattachedFromPlayer attachment fromPlayer)) cause
+
+/-- `object` noted `mana` as the type of mana spent to pay its activation cost (Jeweled Amulet). -/
+def notedManaType (turn : Nat) (object : EventObject) (mana : ManaType)
+    (cause : EventCause) : GameEvent :=
+  rules turn (.permanent (.notedManaType object mana)) cause
+
+/-- `player`'s speed became `speed` (CR 702.179). -/
+def speedSet (turn : Nat) (player : PlayerId) (speed : Nat)
+    (cause : EventCause) : GameEvent :=
+  rules turn (.player (.speedSet player speed)) cause
+
+/-- `player` performed a random action (Chira, All In). -/
+def randomAction (turn : Nat) (player : PlayerId) (cause : EventCause) : GameEvent :=
+  rules turn (.player (.randomAction player)) cause
+
 end GameEvent
 end Mtg.Engine

@@ -167,6 +167,20 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
         if let some n := parseNatWord? nStr then
           return some #[.replacement none (.modifyLifeGain .you n 1)]
   if let some rest := sl.dropPrefixLow? "if " then
+    if let some (whoStr, loseTail) := splitFirstCI? rest " would lose life, " then
+      if let some who := parsePlayerFilter? whoStr then
+        if let some (_, afterLose) := splitFirstCI? loseTail " lose " then
+          if let some multPart := dropSuffixCI? afterLose " that much life instead" then
+            let mult? : Option Nat :=
+              if lower multPart == "twice" then some 2
+              else if let some mStr := dropSuffixCI? multPart " times" then parseNatWord? mStr
+              else none
+            if let some m := mult? then
+              return some #[.replacement none (.modifyLifeLoss who 0 m)]
+          if let some addStr := dropPrefixCI? afterLose "that much life plus " then
+            if let some nStr := dropSuffixCI? addStr " instead" then
+              if let some n := parseNatWord? nStr then
+                return some #[.replacement none (.modifyLifeLoss who n 1)]
     if let some (whoStr, millTail) := splitFirstCI? rest " would mill one or more cards, " then
       if let some who := parsePlayerFilter? whoStr then
         if let some (_, afterMill) := splitFirstCI? millTail " mill " then
@@ -328,7 +342,15 @@ private def parseEtbReplStatic? (cleaned : String) (sl : LowerSlice) (cardName :
     return some #[StaticAbility.entersWithHopePerCreature]
   if selfLow.contains "additional +1/+1 counters" && selfLow.contains "toughness" then
     return some #[StaticAbility.othersEnterWithPlusOneEqualToughness]
-  if let some (scopeStr, afterWith) := sl.splitFirstLow? " enter with " false then
+  if let some rest := sl.dropPrefixLow? "prevent all damage that would be dealt to " then
+    if let some (subjStr, byStr) := splitFirstCI? rest " by " then
+      let subj? : Option StaticSubject :=
+        if isSelfObjectPhrase subjStr then some .self
+        else (parseNounPhrase subjStr).map fun np => .matching np.filter
+      if let (some subj, some np) := (subj?, parseNounPhrase byStr) then
+        return some #[.replacement none (.preventDamage subj none (some np.filter.pred))]
+  if let some (scopeStr, afterWith) := (sl.splitFirstLow? " enter with " false).orElse
+      (fun _ => sl.splitFirstLow? " enters with " false) then
     if !isSelfObjectPhrase scopeStr then
       let (ctrBase0, perEach?) :=
         match splitFirstCI? afterWith " for each " with

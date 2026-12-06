@@ -96,6 +96,9 @@ def evalCastPredWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
           | .colorless => acc) #[]
         op.eval (Int.ofNat cols.size) (Int.ofNat n)
       | .withRider r => units.any (·.hasRider r)
+      | .byAnotherPlayer => (manaSpentByAnotherPlayer? st.events oid).isSome
+  | .hasXInManaCost ref =>
+    (resolveRefViewsWith ops g env ref).any fun v => (viewManaCost st v).containsX
 
 /-- Players matching `who` for historical turn-event checks, recognizing players
 who later left the game when `who.pred == .any` (CR 800.4i / Ruling 226). -/
@@ -346,6 +349,8 @@ def evalDurationWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
     (evalObjectIdWith? ops g env obj).map EffectDuration.untilSourceLeaves
   | .whileHasCounter obj k =>
     (evalObjectIdWith? ops g env obj).map (fun oid => EffectDuration.whileSourceHasCounter oid k)
+  | .whilePlayerHasCounter who k =>
+    ((evalPlayerWith ops g env who)[0]?).map (fun p => EffectDuration.whilePlayerHasCounter p k)
   | .whileControlledBy obj who =>
     match evalObjectIdWith? ops g env obj, (evalPlayerWith ops g env who)[0]? with
     | some oid, some p => some (.whileControlledBy oid p)
@@ -394,6 +399,10 @@ def evalManaPaletteWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
   | .typesLandsCouldProduce lands =>
     let liveLands := (evalObjectsWith ops g env lands).filterMap ObjectView.live?
     landsCouldProduce st liveLands
+  | .lastNotedManaType =>
+    match (sourceViewWith? ops g env).bind viewNotedManaType? with
+    | some t => #[t]
+    | none => #[]
 
 /-- Evaluate a symbolic `ManaSpec` into a concrete `ManaOutput` under `ops` (CR 106.1 / 605). -/
 def evalManaSpecWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)

@@ -1,5 +1,6 @@
 import Mtg.Engine.Game.TriggerMatch.Patterns
 import Mtg.Engine.Game.Layers.CombatQueries
+import Mtg.Engine.Game.Layers.Snapshot
 
 /-!
 # Two-Pass Trigger Matching & Deduplication (`Game.TriggerMatch.Match`)
@@ -21,10 +22,16 @@ CR 603.2d `extraTriggerCopies`, and Windcrag Siege Mardu attack doubling. -/
     (cause : Option GameObject := none) (causeController : Option PlayerId := none)
     (eventCause : Option EventCause := none) (causeIds : Array ObjectId := #[])
     (causeEv? : Option GameEvent := none)
+    (delayedStepEnv : Array (VarId × StepOutcome) := #[])
+    (triggerLkiObjects : Array (ObjectId × EventObject) := #[])
     (w : Array WaitingTrigger) (fs : Array (ObjectId × TriggeredAbility)) :
     Array WaitingTrigger × Array (ObjectId × TriggeredAbility) :=
   if !post.stillInGame controller then (w, fs)
-  else if ab.isManaAbility && (match matchedPat with | .activateAbility _ _ (.tappedForMana _) => true | _ => false) then (w, fs)
+  else if ab.isManaAbility &&
+      (match matchedPat with
+       | .activateAbility _ _ (.tappedForMana _) _ => true
+       | .activateAbility _ _ .manaAbility _ => true
+       | _ => false) then (w, fs)
   else if !whenConds.all (board.evalTriggerCond controller (some source) cause ·) then (w, fs)
   else if !board.triggerConditionHolds controller ab cause (some source) then (w, fs)
   else if ab.onceEachTurn &&
@@ -43,6 +50,7 @@ CR 603.2d `extraTriggerCopies`, and Windcrag Siege Mardu attack doubling. -/
       { controller, source := curSource, ability := ab, pattern := matchedPat,
         lastKnownPower, lastKnownToughness,
         causeId := cause.map (·.id), causeIds, cause, causeController,
+        delayedStepEnv, triggerLkiObjects,
         checked := true, eventCause }
     (w ++ Array.replicate copies wt, fs)
 
@@ -177,6 +185,49 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
               pattern := .combatDamageToYou,
               causeId := sid?, cause := srcObj?, causeController := some attCtrl,
               checked := true }
+  -- Inherent Start your engines! speed-increase trigger (CR 702.179d):
+  -- "Whenever one or more opponents lose life during your turn, if your speed is less
+  -- than 4, your speed increases by 1. This ability triggers only once each turn."
+  if mask.hasLifeLoss then
+    let ap := post.activePlayer
+    if post.stillInGame ap then
+      if let some curSp := (post.player ap).speed then
+        if curSp ≥ 1 && curSp < 4 then
+          let oppLostLife := batch.any fun ev =>
+            match ev.change with
+            | .rules (.life (.lost p amt _ _)) =>
+              amt > 0 && p != ap && !post.areTeammates p ap
+            | _ => false
+          let (lo, hi) := post.turnEventRange post.turnNumber
+          let alreadyIncreasedOrQueued := Id.run do
+            for i in [lo:hi] do
+              let ev := post.events[i]!
+              match ev.change with
+              | .rules (.player (.speedSet q _)) =>
+                if q == ap && ev.cause? == some (.gameRule .speedIncrease) then return true
+              | .rules (.triggerQueue (.putOnStack _ _ ctrl spec)) =>
+                if ctrl == ap &&
+                    (spec.delayedTrigger.map Prod.fst == some (.speedIncrease ap)) then
+                  return true
+              | _ => pure ()
+            if post.waitingTriggers.any (fun wt =>
+                wt.controller == ap && wt.delayedTrigger.map Prod.fst == some (.speedIncrease ap)) then
+              return true
+            return waiting.any (fun wt =>
+              wt.controller == ap && wt.delayedTrigger.map Prod.fst == some (.speedIncrease ap))
+          if oppLostLife && !alreadyIncreasedOrQueued then
+            let src : GameObject :=
+              { printed := { name := "Start your engines!", types := #[] }
+                id := noSourceSentinelId, owner := ap,
+                controller := some ap, zone := .command }
+            let pat : TriggerPattern := .loseLife .opponent
+            let ab : TriggeredAbility := TriggeredAbility.mkTrigger pat { body := .noop }
+            waiting := waiting.push
+              { controller := ap, source := src, ability := ab,
+                pattern := pat,
+                eventCause := some (.gameRule .speedIncrease),
+                delayedTrigger := some (.speedIncrease ap, .gameRule .speedIncrease),
+                checked := true }
   for e in batch do
     match e.change with
     | .rules (.permanent (.counters (.object eo) .time (.removed n) _)) =>
@@ -424,7 +475,12 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
   -- General pattern-driven CR 603.7 delayed triggered abilities (`.generic`).
   for dt in post.delayedTriggers do
     if post.stillInGame dt.controller then
-      if let .generic pat grp intIf? eff oneShot _ capTgts capSlots := dt.kind then
+      if let .generic pat grp intIf? eff oneShot expiry capTgts capSlots := dt.kind then
+        let expiryOk : Bool :=
+          match expiry with
+          | .whilePlayerHasCounter q k => decide ((pre.player q).counterCount k > 0)
+          | _ => true
+        if expiryOk then
         let mc : TriggerMatchCtx :=
           { targets := capTgts, targetSlots := capSlots, stepEnv := dt.stepEnv }
         let defaultSrc : GameObject :=
@@ -453,6 +509,11 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
                   let whenOk := whenConds.all (board.evalTriggerCond dt.controller (some src) h.cause · (matchCtx? := some mc))
                   let intIfOk := intIf?.all (board.evalTriggerCond dt.controller (some src) h.cause · (matchCtx? := some mc))
                   if whenOk && intIfOk then
+                    let lkiSnaps : Array (ObjectId × EventObject) :=
+                      match atomicPat, h.causeController with
+                      | .playerAction _ .losesGame, some lostP =>
+                        (pre.permanentsOf lostP).map fun o => (o.id, pre.snapshot o)
+                      | _, _ => #[]
                     waiting := waiting.push
                       { controller := dt.controller
                         source := src
@@ -467,6 +528,7 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
                         eventCause := some dt.cause
                         delayedTrigger := some (dt.kind, dt.cause)
                         delayedStepEnv := dt.stepEnv
+                        triggerLkiObjects := lkiSnaps
                         checked := true }
                     disjSt := disjSt.record h
             if disjSt.firedOnce then
@@ -666,16 +728,16 @@ def matchTriggers (pre : GameSnapshot) (post : Game)
       let mut ds := ds0
       let cands := collectTriggerCandidates pre post batch lookBackPass
       for (src, ctrl, srcBoard, fromDisc) in cands do
-        let baseAbs := srcBoard.triggeredAbilities src
+        let baseAbs := srcBoard.triggeredAbilitiesWithEnv src
         let abs :=
           if !lookBackPass && mask.hasCast && src.isOnBattlefield then
-            baseAbs ++ srcBoard.prowessTriggers src
+            baseAbs ++ (srcBoard.prowessTriggers src).map (·, #[])
           else baseAbs
         if !abs.isEmpty then
           let isEmblem := src.zone == .command && (srcBoard.baseCard src).types.isEmpty
           let srcZoneKind : ZoneKind := if isEmblem then .battlefield else src.zone.kind
           let mut seenAbCounts : Array (TriggeredAbility × Nat) := #[]
-          for ab in abs do
+          for (ab, boundEnv) in abs do
             let mut occIdx : Nat := 0
             match seenAbCounts.findIdx? (fun (a, _) => a == ab) with
             | some idx =>
@@ -711,6 +773,11 @@ def matchTriggers (pre : GameSnapshot) (post : Game)
                       if !dupForOr then
                         let abToQueue := h.overrideAbility.getD ab
                         let prevLen := w.size
+                        let lkiSnaps : Array (ObjectId × EventObject) :=
+                          match atomicPat, h.causeController with
+                          | .playerAction _ .losesGame, some lostP =>
+                            (pre.permanentsOf lostP).map fun o => (o.id, pre.snapshot o)
+                          | _, _ => #[]
                         let (w', fs') :=
                           queueTriggerAb post srcBoard ctrl src abToQueue atomicPat whenConds
                             (lastKnownPower := h.lastKnownPower)
@@ -720,6 +787,8 @@ def matchTriggers (pre : GameSnapshot) (post : Game)
                             (eventCause := h.eventCause)
                             (causeIds := h.causeIds)
                             (causeEv? := batch[h.eventIdx]?)
+                            (delayedStepEnv := boundEnv)
+                            (triggerLkiObjects := lkiSnaps)
                             (w := w) (fs := fs)
                         w := w'; fs := fs'
                         if w.size > prevLen && isMultiDisj then

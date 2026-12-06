@@ -71,7 +71,7 @@ def parseDelayedTriggerClause?
       else if s0Low.contains " until end of turn," then
         (.untilEndOfTurn, s0.replace " until end of turn" "", false)
       else if s0Low.contains " this turn," then
-        (.untilEndOfTurn, s0.replace " this turn," ",", false)
+        (.untilEndOfTurn, s0.replace " this turn," ",", sl0.startsWithLow "when you ")
       else if s0Low.contains " for the rest of the game," then
         (.indefinite, s0.replace " for the rest of the game" "", false)
       else (.untilEndOfTurn, s0, true)

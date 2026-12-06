@@ -125,14 +125,16 @@ inductive PermanentDesignationTag where
   | goaded
   | prepared
   | harnessed
+  | saddled
 deriving DecidableEq, Inhabited, BEq
 
-/-- Designations a permanent can have on the battlefield (CR 400.7 / 701.15b / 701.54b). -/
+/-- Designations a permanent can have on the battlefield (CR 400.7 / 701.15b / 701.54b / 702.171b). -/
 inductive PermanentDesignation where
   | ringBearer                                                  -- CR 701.54a
   | goaded (byPlayer : PlayerId) (untilNextTurn : Bool := true) -- CR 701.15b
   | prepared                                                    -- CR 723
   | harnessed                                                   -- CR 701.64
+  | saddled                                                     -- CR 702.171b
 deriving DecidableEq, Inhabited, BEq
 
 /-- Project a concrete `PermanentDesignation` to its parameter-free `PermanentDesignationTag`. -/
@@ -141,6 +143,7 @@ def PermanentDesignation.tag : PermanentDesignation → PermanentDesignationTag
   | .goaded _ _ => .goaded
   | .prepared => .prepared
   | .harnessed => .harnessed
+  | .saddled => .saddled
 
 /-- Lasting player designations (CR 702.131). -/
 inductive PlayerDesignation where

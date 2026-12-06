@@ -346,6 +346,16 @@ def renderDynamicModifyPT (ctx : PrintCtx) (verb : String) (p t : ValueExpr) : S
     s!"{verb} +1/+1 for each unspent mana you have"
   | .binary .mul (.const 2) (.binary .divFloor (.playerMetric .graveyardSize .you) (.const 7)), .const 0 =>
     s!"{verb} +2/+0 for every seven cards in your graveyard"
+  | .binary .mul (.const pk) (.binary .divFloor inner1 (.const d1)),
+    .binary .mul (.const tk) (.binary .divFloor inner2 (.const d2)) =>
+    if inner1 == inner2 && d1 == d2 && d1 > 0 then
+      let innerS :=
+        match inner1 with
+        | .aggregate .count .one objs => toOracleStr objs { ctx with plural := true, capitalize := false }
+        | _ => toOracleStr inner1 { ctx with capitalize := false }
+      s!"{verb} {signedStat pk}/{signedStat tk} for every {englishNumber d1.toNat} {innerS}"
+    else
+      s!"{verb} {printSignedValExpr ctx p}/{printSignedValExpr ctx t}"
   | pExpr, .const 0 =>
     let (k, inner) := unwrapScaled pExpr
     let perPhrase :=
@@ -366,6 +376,8 @@ def renderDynamicModifyPT (ctx : PrintCtx) (verb : String) (p t : ValueExpr) : S
         "each creature and planeswalker card in your graveyard"
       | .playerMetric .one (.matching .anyPlayer (.metric .graveyardSize .ge (.const 7))) =>
         "each graveyard with seven or more cards in it"
+      | .counterCount (some k) .this =>
+        s!"each {k.oracleName} counter on {ctx.selfRef}"
       | other => toOracleStr other { ctx with capitalize := false }
     s!"{verb} {signedStat k}/+0 for {perPhrase}"
   | pExpr, tExpr =>
@@ -405,7 +417,7 @@ def finishRuleClause (isStatic : Bool) (s : String) : String :=
 def activationTagWord : ActivationMechanicTag → String
   | .powerUp => "power-up" | .exhaust => "exhaust" | .boast => "boast"
   | .equip _ => "equip" | .cycling _ => "cycling" | .crew _ => "crew"
-  | .station => "station" | .loyalty => "loyalty"
+  | .saddle _ => "saddle" | .station => "station" | .loyalty => "loyalty"
 
 /-- Unified single-clause `RuleModification` renderer shared between one-shot
 `Instruction.installEffect (.applyRule ...)` (`isStatic := false`, lowercase clause
@@ -612,10 +624,14 @@ def printRuleModOne (ctx : PrintCtx) (targets : TargetSpec := .none)
     | .nextSpellCantBeCountered _ p =>
       if isStatic then fin "the next spell you cast can't be countered"
       else fin s!"the next {toOracleStr p { ctx with capitalize := false }} spell you cast can't be countered"
-    | .grantKeywordToSpells _ p kw nextOnly =>
+    | .grantKeywordToSpells _ p kw nextOnly nth? duringYourTurn =>
       let kwS := KeywordAbility.toOracleStr { capitalize := false } kw
       let pS := if p == .anyObject then "" else s!"{toOracleStr p { ctx with plural := false, capitalize := false }} "
-      if nextOnly then fin s!"the next {pS}spell you cast has {kwS}"
+      if let some n := nth? then
+        let ord := if n == 1 then "first" else if n == 2 then "second" else s!"{n}th"
+        let turnS := if duringYourTurn then "during each of your turns" else "each turn"
+        fin s!"the {ord} {pS}spell you cast {turnS} has {kwS}"
+      else if nextOnly then fin s!"the next {pS}spell you cast has {kwS}"
       else fin s!"{pS}spells you cast have {kwS}"
     | .castRestriction c =>
       if isStatic then fin s!"you can't cast this spell unless {renderConditionClause ctx c}"
@@ -626,6 +642,34 @@ def printRuleModOne (ctx : PrintCtx) (targets : TargetSpec := .none)
     | .canBeCommander =>
       if isStatic then fin "this planeswalker can be your commander"
       else "this card can be your commander"
+    | .rulebreaker spec =>
+      let body :=
+        match spec with
+        | .noMaxDeckSize =>
+          "Rulebreaker — A deck with this commander has no maximum deck size"
+        | .anyColorIdentity (.hasType .land) false =>
+          "Rulebreaker — A deck with this commander can have any land cards"
+        | .anyColorIdentity pred anyBasic =>
+          let predS :=
+            match pred with
+            | .any #[.all #[.hasType .artifact, .hasType .creature], .hasSubtype (.literal sub)] =>
+              if sub == CardSubtype.equipment then "artifact creature and Equipment cards"
+              else s!"artifact creature and {sub.englishName} cards"
+            | .all #[.hasType .creature, .stat .manaValue .ge (.const n)] =>
+              s!"creature cards with mana value {n} or greater"
+            | .hasSubtype (.literal sub) => s!"{sub.englishName} cards"
+            | .hasType t => s!"{t.oracleWord} cards"
+            | _ => s!"{toOracleStr pred { ctx with plural := false, capitalize := false }} cards"
+          let basicS := if anyBasic then " and any basic land cards" else ""
+          s!"Rulebreaker — A deck with this commander can have {predS} of any color identity{basicS}"
+        | .extraColorFor pred anyBasic =>
+          let predS :=
+            match pred with
+            | .any #[.hasType .instant, .hasType .sorcery] => "instant and sorcery cards"
+            | _ => s!"{toOracleStr pred { ctx with plural := false, capitalize := false }} cards"
+          let basicS := if anyBasic then ", and your deck can have any basic land cards" else ""
+          s!"Rulebreaker — If this card is your commander, the color identity of {predS} in your deck can include one color of your choice not in your commander's color identity{basicS}"
+      fin body
     | .activateLoyaltyAsInstant _ p =>
       if isStatic then fin "you may activate loyalty abilities of planeswalkers you control on any player's turn any time you could cast an instant"
       else s!"you may activate loyalty abilities of {toOracleStr p { ctx with capitalize := false }} any time you could cast an instant"
@@ -827,7 +871,7 @@ def printRuleModOne (ctx : PrintCtx) (targets : TargetSpec := .none)
     let subjS :=
       match appliesTo with
       | .thisSpell => "this spell"
-      | .spells _ p nth notFrom _ =>
+      | .spells _ p nth notFrom _ fromZ? yourTurn once =>
         let pS :=
           match p with
           | .hasSupertype s => s.oracleWord
@@ -839,8 +883,13 @@ def printRuleModOne (ctx : PrintCtx) (targets : TargetSpec := .none)
         let pref := if nextOnly then "the next " else ""
         let nthS := match nth with | some n => s!" (nth={n})" | none => ""
         let nfS := match notFrom with | some z => s!" not from {z.englishName}" | none => ""
-        let turnS := if dur? == some DurationExpr.untilEndOfTurn then " this turn" else ""
-        s!"{pref}{pS} spells you cast{turnS}{nthS}{nfS}"
+        let fzS := match fromZ? with | some z => s!" from {z.englishName}" | none => ""
+        let turnS :=
+          if dur? == some DurationExpr.untilEndOfTurn then " this turn"
+          else if yourTurn then " during each of your turns"
+          else ""
+        let onceS := if once then " (once)" else ""
+        s!"{pref}{pS} spells you cast{fzS}{turnS}{nthS}{nfS}{onceS}"
       | .abilities _ tag? sc _ nth =>
         let tS := match tag? with | some (.equip _) => "equip" | _ => "activated"
         let nthS := match nth with | some n => s!" (nth={n})" | none => ""
@@ -948,7 +997,12 @@ def renderCostMod (ctx : PrintCtx) (cond? : Option Condition) (tgt : CostTargetS
       | none => ""
       | some c => s!" if {renderConditionClause ctx c}"
     s!"This spell costs {amtSym} more to cast{condClause}{whereClause}."
-  | .spells caster pred nth? notFrom? az, mod =>
+  | .spells caster pred nth? notFrom? az fromZ? yourTurn once, mod =>
+    if once && yourTurn && fromZ? == some .exile && mod == .alternativeFree &&
+        pred == .anyObject && caster == .you && nth?.isNone && notFrom?.isNone &&
+        az == #[.battlefield] then
+      wrapCond "Once during each of your turns, you may pay {0} rather than pay the mana cost for a spell you cast from exile."
+    else
     let dir := match mod with
       | .reduceGeneric _ => "less"
       | .increaseGeneric _ => "more"
@@ -971,25 +1025,28 @@ def renderCostMod (ctx : PrintCtx) (cond? : Option Condition) (tgt : CostTargetS
       | { relation := .opponent, pred := .any } => "your opponents cast"
       | pf => s!"{toOracleStr pf { ctx with capitalize := false }} casts"
     let isEminence := az.contains .command
+    let fromZS := match fromZ? with
+      | some z => s!" from {z.englishName}"
+      | none => ""
     let (subj, isSing) :=
       match nth?, notFrom?, pred with
-      | some 1, none, .hasType .creature => (s!"The first creature spell {whoS} each turn", true)
+      | some 1, none, .hasType .creature => (s!"The first creature spell {whoS}{fromZS} each turn", true)
       | none, some .hand, .all #[] => (s!"Spells {whoS} from anywhere other than your hand", false)
-      | none, none, .all #[] => (s!"Spells {whoS}", false)
+      | none, none, .all #[] => (s!"Spells {whoS}{fromZS}", false)
       | none, none, .all #[.otherThan .this, .hasSubtype (.literal s)] =>
-        (s!"Other {s} spells {whoS}", false)
-      | none, none, .hasSubtype (.literal s) => (s!"{s} spells {whoS}", false)
-      | none, none, .hasType t => (s!"{t} spells {whoS}", false)
-      | none, none, .hasSupertype s => (s!"{s} spells {whoS}", false)
-      | none, none, .not (.hasType .creature) => (s!"Noncreature spells {whoS}", false)
+        (s!"Other {s} spells {whoS}{fromZS}", false)
+      | none, none, .hasSubtype (.literal s) => (s!"{s} spells {whoS}{fromZS}", false)
+      | none, none, .hasType t => (s!"{t} spells {whoS}{fromZS}", false)
+      | none, none, .hasSupertype s => (s!"{s} spells {whoS}{fromZS}", false)
+      | none, none, .not (.hasType .creature) => (s!"Noncreature spells {whoS}{fromZS}", false)
       | none, none, .any #[.hasType .instant, .hasType .sorcery] =>
-        (s!"Instant and sorcery spells {whoS}", false)
+        (s!"Instant and sorcery spells {whoS}{fromZS}", false)
       | none, none, .all #[.any #[.hasType .instant, .hasType .sorcery], .stat .manaValue .ge (.const n)] =>
-        (s!"Instant and sorcery spells {whoS} with mana value {n} or greater", false)
+        (s!"Instant and sorcery spells {whoS}{fromZS} with mana value {n} or greater", false)
       | _, _, _ =>
         let fromS := match notFrom? with
           | some z => s!" from anywhere other than your {z.englishName}"
-          | none => ""
+          | none => fromZS
         let predEmpty := pred == ObjectPred.all #[] || pred == ObjectPred.anyObject
         match nth? with
         | some n =>
@@ -1060,6 +1117,8 @@ def renderEnchant (ctx : PrintCtx) (slot : TargetSlot) : String :=
     "Enchant creature you control"
   | .object zs pred =>
     s!"Enchant {toOracleStr ({ zones := zs, pred } : ObjectFilter) { ctx with plural := false, capitalize := false }}"
+  | .player { relation := .anyPlayer, pred := .any } =>
+    "Enchant player"
   | .player pf =>
     s!"Enchant {toOracleStr pf { ctx with plural := false, capitalize := false }}"
   | other => s!"Enchant {toOracleStr other { ctx with capitalize := false }}"

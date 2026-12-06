@@ -216,11 +216,16 @@ def parseDuration (raw : String) : Option DurationExpr := Id.run do
       match parsePlayerExpr? whoStr, parseObjectExpr? objStr with
       | some who, some obj => return some (.whileControlledBy obj who)
       | _, _ => pure ()
-    if let some (objStr, cntStr) := rSl.splitFirstLow? " has " false then
+    if let some (subjStr, cntStr) := (rSl.splitFirstLow? " has " false).orElse
+        (fun _ => rSl.splitFirstLow? " have " false) then
+      let hasOnIt := (lower cntStr).endsWith " on it"
       let cntCore := (dropSuffixCI? cntStr " on it").getD cntStr
-      match parseObjectExpr? objStr, CounterKind.matchPhrase ((splitWords cntCore).toList.map lower) with
-      | some obj, some (_, k, _) => return some (.whileHasCounter obj k)
-      | _, _ => pure ()
+      if let some (_, k, _) := CounterKind.matchPhrase ((splitWords cntCore).toList.map lower) then
+        if !hasOnIt then
+          if let some who := parsePlayerExpr? subjStr then
+            return some (.whilePlayerHasCounter who k)
+        if let some obj := parseObjectExpr? subjStr then
+          return some (.whileHasCounter obj k)
 
   return none
 

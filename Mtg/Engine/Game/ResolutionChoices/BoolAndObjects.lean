@@ -73,6 +73,8 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
       let nextCost := prop.cost.resolveFirstPhyrexian false
       let g := g.changes #[.pending .none, .proposal (.cost nextCost)]
       return g.advanceProposalWindow .afterPhyrexian
+    | .demonstrateCopy _ =>
+      return (g.logMsg s!"{(g.player p).name} declines to copy the spell (demonstrate)").finishResolutionChoice
   let acceptPath (g : Game) (times : Nat) : Except String Game := do
     if times == 0 then return (← declinePath g)
     if times > maxTimes then throw s!"Pay at most {maxTimes} times"
@@ -173,6 +175,18 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
                     s!"{ck.countersPhrase n} removed from {oName}"
                 else throw s!"{g.name o} doesn't have enough {ck.oracleName} counters"
               | none => throw "The source is gone"
+            | .havePlayerDraw who amtExpr =>
+              let drawEnv : EvalEnv :=
+                match g.topInterp? with
+                | some st =>
+                  { controller := p, sourceId := st.ctx.sourceId <|> sourceId,
+                    targetSlots := st.ctx.targetSlots, chosenX := st.ctx.chosenX }
+                | none => { controller := p, sourceId }
+              let n := (EvalExpr.evalValue g drawEnv amtExpr).toNat * times
+              if n > 0 then
+                let targets := (EvalExpr.evalPlayer g drawEnv who).filter g.stillInGame
+                for t in targets do
+                  g := g.draw t n
             | _ => throw s!"{(g.player p).name} cannot pay {cost.toNotation}"
           let allPicks :=
             if times == 1 then basePicks
@@ -266,6 +280,36 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
       let nextLife := prop.payLife + 2
       let g := g.changes #[.pending .none, .proposal (.cost nextCost), .proposal (.payLife nextLife)]
       return g.advanceProposalWindow .afterPhyrexian
+    | .demonstrateCopy spellId =>
+      let some spell := g.findObject? spellId | return g.finishResolutionChoice
+      if spell.zone != .stack then return g.finishResolutionChoice
+      let cause := some (g.resolvingOrRuleCause p)
+      let (g, copyId?) := g.copyStackSpellWithId spell p (cause := cause)
+      let opponents := (g.livingOpponents p).map (·.id)
+      let targeted := copyId?.any fun cid =>
+        ((g.stackEntry? cid).map (!·.targets.isEmpty)).getD false
+      if opponents.isEmpty then
+        if targeted then
+          if let some cid := copyId? then
+            return g.beginResolutionChoice p (.retargetStackObjects #[cid] 0 #[] true)
+              s!"{(g.player p).name} may choose new targets for the copy"
+        return g.finishResolutionChoice
+      else if targeted then
+        -- CR 702.144a / Ruling 1869: caster retargets their copy before chosen opponent copies and retargets.
+        let g := g.chainWork (.restorePending
+          (.resolutionChoice p (.chooseOption (.demonstrateOpponent spellId opponents)))
+          (promptLog := some s!"{(g.player p).name} chooses an opponent to copy {g.name spell} (demonstrate)"))
+        if let some cid := copyId? then
+          return g.beginResolutionChoice p (.retargetStackObjects #[cid] 0 #[] true)
+            s!"{(g.player p).name} may choose new targets for the copy"
+        return g.finishResolutionChoice
+      else if opponents.size == 1 then
+        let opp := opponents[0]!
+        let (g, _) := g.copyStackSpellWithId spell opp (cause := cause)
+        return (g.logMsg s!"{(g.player opp).name} copies {g.name spell} (demonstrate)").finishResolutionChoice
+      else
+        return g.beginResolutionChoice p (.chooseOption (.demonstrateOpponent spellId opponents))
+          s!"{(g.player p).name} chooses an opponent to copy {g.name spell} (demonstrate)"
   match answer with
   | .accept => acceptPath g 1
   | .decline => declinePath g

@@ -480,6 +480,50 @@ def tryFoldPostStepModifier? (qp : QuotedAbilityParsers) (opts : EffectParseOpts
       if let some st' := tryFoldCantFallback? qp ctx steps v? prev fbStr st then
         return some st'
 
+    -- Balefang: `"The token is goaded for the rest of the game."`
+    if sLow == "the token is goaded for the rest of the game" || sLow == "that token is goaded for the rest of the game" then
+      match prev with
+      | .create (.tokens w c sp m) =>
+        return some { st with steps := steps.set! (steps.size - 1) (v?, .create (.tokens w c sp { m with goadIndefinitely := true })), idx := idx + 1 }
+      | _ => pure ()
+
+    -- Selenia: `"The token has <abilities>."` folding into preceding custom `CreateOp.tokens`
+    if let some abRest := sl.dropPrefixLow? "the token has " then
+      match prev with
+      | .create (.tokens w c (.custom cs) m) =>
+        let items := splitTopLevelList abRest
+        if !items.isEmpty then
+          let tokNm := cs.name?.getD ""
+          let mut kws := cs.keywords
+          let mut abs := cs.abilities
+          let mut allOk := true
+          for it in items do
+            let itTrim := it.trimAscii.copy
+            if itTrim.startsWith "\"" then
+              match parseGrantedAbility? qp itTrim tokNm with
+              | some ga => abs := abs.push ga
+              | none => allOk := false; break
+            else if let some kw := parseKeywordAbility itTrim then
+              kws := kws.push kw
+            else
+              match parseGrantedAbility? qp itTrim tokNm with
+              | some ga => abs := abs.push ga
+              | none => allOk := false; break
+          if allOk then
+            let cs' := { cs with keywords := kws, abilities := abs }
+            return some { st with steps := steps.set! (steps.size - 1) (v?, .create (.tokens w c (.custom cs') m)), idx := idx + 1 }
+      | _ => pure ()
+
+    -- Madcap Jester: `"Mana of any type can be spent to cast spells this way."`
+    if sl.startsWithLow "mana of any type can be spent to cast " then
+      match prev with
+      | .stack (.mayCastOrPlay o gpp) =>
+        return some { st with steps := steps.set! (steps.size - 1) (v?, .stack (.mayCastOrPlay o { gpp with anyManaColor := true })), idx := idx + 1 }
+      | .moveZone obj .exile .exile mods =>
+        if let some gpp := mods.grantPlayPerm? then
+          return some { st with steps := steps.set! (steps.size - 1) (v?, .moveZone obj .exile .exile { mods with grantPlayPerm? := some { gpp with anyManaColor := true } }), idx := idx + 1 }
+      | _ => pure ()
+
     -- `"It gains <kws>[ until end of turn]."` folding into preceding `CreateOp.tokens`
     let kwGrantTail? : Option String :=
       (sl.dropPrefixLow? "they gain ").orElse fun _ =>

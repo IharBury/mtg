@@ -464,6 +464,14 @@ private def validateManaAbilityCostReservations (g : Game) (p : PlayerId) (o : G
           !g.sourceCounterCostPaidFor id (some prop.spellId) .removeCounters (some .indestructible) sinceIdx &&
           o.status.indestructibleCounters ≤ 1 then
         throw s!"{oname}'s indestructible counter is needed for the proposed ability"
+  if d.removeChargeCounter then
+    if checkFull && o.status.charge == 0 then
+      throw s!"{oname} doesn't have a charge counter to remove"
+    if let some prop := g.proposedSpell then
+      if prop.sourceId == some id && prop.activation.any (·.cost.removesCounterFromSelf .charge) &&
+          !g.sourceCounterCostPaidFor id (some prop.spellId) .removeCounters (some .charge) sinceIdx &&
+          o.status.charge ≤ 1 then
+        throw s!"{oname}'s charge counter is needed for the proposed ability"
 
 /-- Activate mana ability `idx` of `id` (CR 605.3), adding `mana`, paying
 choice costs with `costIds` in order. The mana is added immediately; the
@@ -625,7 +633,7 @@ def activateManaAbilityWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) 
   let isMountain := o.isOnBattlefield && g.hasSubtype o .mountain && d.tap && !mana.isEmpty
   let needsManaCkpt :=
     !d.picks.isEmpty || d.removesSource || d.removeStoryCounter ||
-      d.removeIndestructibleCounter || d.removeAnyNumberPlusOne ||
+      d.removeIndestructibleCounter || d.removeChargeCounter || d.removeAnyNumberPlusOne ||
       d.putStunCounterOnSource || !crewIds.isEmpty || !exileSymIds.isEmpty
   let hadOuterCkpt := g.hasProposalScope
   let prevTaskBase := g.taskInsertBase
@@ -639,6 +647,7 @@ def activateManaAbilityWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) 
     let counterPlan : SourceCounterPlan := {
       removeStory := d.removeStoryCounter
       removeIndestructible := d.removeIndestructibleCounter
+      removeCharge := d.removeChargeCounter
       removePlusOnes? := if remPlusOnes > 0 then some remPlusOnes else none
       logZeroPlusOnes := false
       crewPower? := d.crewPower?

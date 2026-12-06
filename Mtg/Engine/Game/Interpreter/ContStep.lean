@@ -442,6 +442,12 @@ def stepInterpCont (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
         g := g1
         if !cs.isEmpty then
           stack := stack ++ cs
+    | .attachObjectToChosen attId =>
+      match ids[0]?.bind g.findObject?, g.findObject? attId with
+      | some liveHost, some liveAtt =>
+        if liveAtt.isOnBattlefield && liveHost.isOnBattlefield then
+          g := g.attachSourceTo liveAtt liveHost
+      | _, _ => pure ()
   | .afterChoosePileSplitter pileChooser looked chosenDest otherDest cause chosenSplitter? =>
     let liveLooked := looked.filter fun id => (g.findObject? id).isSome
     if !liveLooked.isEmpty then

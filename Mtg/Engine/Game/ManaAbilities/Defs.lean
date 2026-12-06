@@ -48,6 +48,7 @@ def manaAbilityDefUsable (g : Game) (p : PlayerId) (o : GameObject) (d : ManaAbi
     (g.validateActivationRules p o d.ability d.activatedIdx (isMana := true)).isOk &&
     !(d.removeStoryCounter && o.status.story == 0) &&
     !(d.removeIndestructibleCounter && o.status.indestructibleCounters == 0) &&
+    !(d.removeChargeCounter && o.status.charge == 0) &&
     g.canPayLife p d.payLife &&
     crewOk &&
     exileSymsOk
@@ -71,6 +72,8 @@ def canActivateManaAbility (g : Game) (p : PlayerId) : Bool :=
       caster == p && g.proposedSpell.all (·.cost.includesManaPayment)
     | .resolutionChoice q (.chooseBool _ cost? ..) =>
       q == p && cost?.any (·.hasMana)
+    | .resolutionChoice q (.chooseOption (.assistPay _)) =>
+      q == p
     | .resolutionChoice q (.castDuringResolution spec) =>
       q == p && !spec.withoutPaying
     | .declareAttackers =>
@@ -99,7 +102,12 @@ def triggeredTapForManaUnits (g : Game) (p : PlayerId) (srcSnap : EventObject)
       for ab in g.triggeredAbilities trigSrc do
         if ab.isManaAbility then
           match ab.pattern with
-          | .activateAbility who srcPred (.tappedForMana mType?) =>
+          | .activateAbility who srcPred (.tappedForMana _) _
+          | .activateAbility who srcPred .manaAbility _ =>
+            let mType? : Option ManaType :=
+              match ab.pattern with
+              | .activateAbility _ _ (.tappedForMana mt) _ => mt
+              | _ => none
             if EvalExpr.matchesPlayerFilter g env who p &&
                 mType?.all (fun mt => baseMana.contains mt) &&
                 EvalExpr.evalObjectPred g env (.lki srcSnap) srcPred &&
@@ -225,7 +233,11 @@ def manaAbilityIndexForWithDefs (g : Game) (o : GameObject) (defs : Array ManaAb
               (!d.removeIndestructibleCounter ||
                 !(prop.sourceId == some o.id && prop.activation.any (·.cost.removeIndestructibleCounter) &&
                   !g.sourceCounterCostPaidFor o.id (some prop.spellId) .removeCounters (some .indestructible) sinceIdx &&
-                  o.status.indestructibleCounters ≤ 1))
+                  o.status.indestructibleCounters ≤ 1)) &&
+              (!d.removeChargeCounter ||
+                !(prop.sourceId == some o.id && prop.activation.any (·.cost.removesCounterFromSelf .charge) &&
+                  !g.sourceCounterCostPaidFor o.id (some prop.spellId) .removeCounters (some .charge) sinceIdx &&
+                  o.status.charge ≤ 1))
           if tapOk && costOk && propOk then
             let nonEmpty := !added.isEmpty
             let spendable :=

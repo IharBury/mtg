@@ -16,27 +16,29 @@ mutual
 
 /-- Check whether player `p` satisfies `PlayerRelation` relative to `env.controller` (CR 102 / 810). -/
 private partial def matchesPlayerRelation (st : Game) (env : EvalEnv)
-    (rel : PlayerRelation) (p : PlayerId) : Bool :=
-  if !st.stillInGame p then false
+    (rel : PlayerRelation) (p : PlayerId) (allowLost : Bool := false) : Bool :=
+  if !allowLost && !st.stillInGame p then false
   else
     match rel with
     | .you => p == env.controller
-    | .opponent => st.isLivingOpponentOf env.controller p
+    | .opponent =>
+      if allowLost then !st.areTeammates env.controller p
+      else st.isLivingOpponentOf env.controller p
     | .teammate => st.areTeammates env.controller p
     | .anyPlayer => true
 
 /-- Evaluate `PlayerPred` on a specific player `p` under `ops`. -/
 partial def evalPlayerPredWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
-    (p : PlayerId) (pred : PlayerPred) : Bool :=
+    (p : PlayerId) (pred : PlayerPred) (allowLost : Bool := false) : Bool :=
   let st := boardState g env
-  if !st.stillInGame p then false
+  if !allowLost && !st.stillInGame p then false
   else
     let pl := st.player p
     match pred with
     | .any => true
-    | .all ps => ps.all (evalPlayerPredWith ops g env p)
-    | .anyOf ps => ps.any (evalPlayerPredWith ops g env p)
-    | .not inner => !evalPlayerPredWith ops g env p inner
+    | .all ps => ps.all (evalPlayerPredWith ops g env p · allowLost)
+    | .anyOf ps => ps.any (evalPlayerPredWith ops g env p · allowLost)
+    | .not inner => !evalPlayerPredWith ops g env p inner allowLost
     | .hasDesignation .citysBlessing => pl.citysBlessing
     | .hasDesignation .enduringStory => pl.enduringStory
     | .isMonarch => pl.isMonarch
@@ -57,13 +59,14 @@ partial def evalPlayerPredWith (ops : CharacteristicOps) (g : Game) (env : EvalE
       | none => true
     | .matchesExpr who => (evalPlayerWith ops g env who).contains p
 
-/-- Whether living player `p` satisfies `pf` under `(ops, env)`. -/
+/-- Whether living player `p` (or a departed player when `allowLost` is set for
+LKI permanent queries) satisfies `pf` under `(ops, env)`. -/
 partial def matchesPlayerFilterWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
-    (pf : PlayerFilter) (p : PlayerId) : Bool :=
+    (pf : PlayerFilter) (p : PlayerId) (allowLost : Bool := false) : Bool :=
   let st := boardState g env
-  st.stillInGame p &&
-    matchesPlayerRelation st env pf.relation p &&
-    evalPlayerPredWith ops g env p pf.pred
+  (allowLost || st.stillInGame p) &&
+    matchesPlayerRelation st env pf.relation p allowLost &&
+    evalPlayerPredWith ops g env p pf.pred allowLost
 
 /-- Evaluate a `PlayerFilter` to living players in APNAP turn order (CR 101.4 / 800.4). -/
 partial def evalPlayerFilterWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
@@ -140,6 +143,11 @@ partial def evalPlayerWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
           match st.proposedSpell.bind (·.giftTo) with
           | some p => if st.stillInGame p then #[p] else #[]
           | none => #[]
+      | .assistingPlayer =>
+        let subjId? := env.triggerSubjectId.orElse (fun _ => env.sourceId)
+        match subjId?.bind (fun oid => manaSpentByAnotherPlayer? st.events oid) with
+        | some p => if st.stillInGame p then #[p] else #[]
+        | none => #[]
       | _ => #[]
   | .stepPlayers v =>
     (env.stepOutcome? v).map (·.players) |>.getD #[]
@@ -156,6 +164,10 @@ partial def evalPlayerWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
       let chosen := env.chosenPlayers.filter legal.contains
       if !chosen.isEmpty then chosen
       else #[legal[st.events.size % legal.size]!]
+  | .enchantedPlayer =>
+    match (sourceViewWith? ops g env).bind viewAttachedToPlayer? with
+    | some p => if st.stillInGame p then #[p] else #[]
+    | none => #[]
 
 /-- Evaluate a `CombatRolePred` against `v` (CR 506 / 508 / 509). -/
 private partial def evalCombatRoleWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
@@ -303,9 +315,13 @@ partial def evalObjectPredWith (ops : CharacteristicOps) (g : Game) (env : EvalE
     | none => true
   | .controlledBy pf =>
     match viewController? st v with
-    | some ctrl => matchesPlayerFilterWith ops g env pf ctrl
+    | some ctrl =>
+      let allowLost := match v with | .lki _ => true | .live _ => false
+      matchesPlayerFilterWith ops g env pf ctrl (allowLost := allowLost)
     | none => false
-  | .ownedBy pf => matchesPlayerFilterWith ops g env pf v.owner
+  | .ownedBy pf =>
+    let allowLost := match v with | .lki _ => true | .live _ => false
+    matchesPlayerFilterWith ops g env pf v.owner (allowLost := allowLost)
   | .attachedTo hostExpr =>
     let hostIds :=
       match hoist.attachedHostIds.find? (·.1 == hostExpr) with
@@ -330,6 +346,10 @@ partial def evalObjectPredWith (ops : CharacteristicOps) (g : Game) (env : EvalE
             !(st.findObject? hid).any (·.isOnBattlefield) &&
               (st.departedOrPhasedOutAttachments? hid).any (fun atts =>
                 atts.any (·.id == some attId))
+  | .attachedToPlayer pf =>
+    match viewAttachedToPlayer? v with
+    | some p => matchesPlayerFilterWith ops g env pf p
+    | none => false
   | .hasAttachment attFilter =>
     match v.id? with
     | none => false
@@ -528,6 +548,16 @@ partial def evalObjectPredWith (ops : CharacteristicOps) (g : Game) (env : EvalE
             after.id == some oid &&
               (match fromZ with | .graveyard _ => false | _ => true)
           | _ => false) lo hi
+    | .putIntoGraveyardFromLibraryThisTurn =>
+      match v.id? with
+      | none => false
+      | some oid =>
+        let (lo, hi) := st.turnEventRange st.turnNumber
+        GameEvent.anyTurnRange st.events st.turnNumber (fun e =>
+          match e.change with
+          | .rules (.zone (.moved _ after (.library _) (.graveyard _) _ _ _ _)) =>
+            after.id == some oid
+          | _ => false) lo hi
   | .chosenAnchorIs anchor =>
     viewChosenAnchor? v == some anchor
 
@@ -587,14 +617,25 @@ partial def evalObjectsWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
                             if !idsOut.contains aid then
                               idsOut := idsOut.push aid
               return (attsOut, idsOut)
+          let lkiEnvBf : Array (ObjectId × EventObject) :=
+            env.lkiObjects.filter fun (_, eo) =>
+              eo.zone == .battlefield && (!eo.phasedOut || allowPhased) &&
+                (!restrictOwner || owners.contains eo.owner) &&
+                ops.ok (Game.lkiEventObjectAsGameObject eo)
           let bf := if allowPhased then st.zoneObjects .battlefield else st.battlefield
           for o in bf do
-            if ops.ok o && ownerOk o && !(o.attachedTo.isNone && lkiAttIds.contains o.id) then
+            if ops.ok o && ownerOk o &&
+                !(o.attachedTo.isNone && lkiAttIds.contains o.id) &&
+                !lkiEnvBf.any (·.1 == o.id) then
               acc := acc.push (.live o)
           if !lkiAtts.isEmpty then
             lkiAdded := true
             for att in lkiAtts do
               acc := acc.push (.lki att)
+          if !lkiEnvBf.isEmpty then
+            lkiAdded := true
+            for (_, eo) in lkiEnvBf do
+              acc := acc.push (.lki eo)
         | .stack =>
           for o in st.zoneObjects .stack do
             if ownerOk o then acc := acc.push (.live o)
@@ -685,7 +726,7 @@ partial def evalObjectsWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
         | .player _ => a) acc) #[])
   | .linkedExile srcExpr =>
     let srcs := evalObjectsWith ops g env srcExpr
-    dedupViews (srcs.foldl (fun acc sv =>
+    let raw := dedupViews (srcs.foldl (fun acc sv =>
       match sv.id? with
       | none => acc
       | some sid =>
@@ -693,6 +734,16 @@ partial def evalObjectsWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
           match st.findObject? eid with
           | some eo => if eo.zone == .exile then a.push (.live eo) else a
           | none => a) acc) #[])
+    if !raw.isEmpty then raw
+    else if srcExpr == .this then
+      match env.stepOutcome? ⟨0⟩ with
+      | some out =>
+        dedupViews (out.objects.foldl (fun a eid =>
+          match st.findObject? eid with
+          | some eo => if eo.zone == .exile then a.push (.live eo) else a
+          | none => a) #[])
+      | none => #[]
+    else #[]
   | .linkedObjects srcExpr =>
     let srcs := evalObjectsWith ops g env srcExpr
     dedupViews (srcs.foldl (fun acc sv =>

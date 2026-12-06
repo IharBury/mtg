@@ -47,6 +47,8 @@ inductive ActivationMechanicTag where
   | exhaust
   /-- Crew N (CR 702.122a). -/
   | crew (minPower : Nat)
+  /-- Saddle N (CR 702.171a). -/
+  | saddle (minPower : Nat)
   /-- Station (CR 702.184a). -/
   | station
   /-- Planeswalker loyalty ability (CR 606). -/
@@ -82,7 +84,7 @@ inductive StaticSubject where
 deriving Inhabited, BEq, HasTextChange
 
 /-- Rule-modifying static abilities affecting players (CR 104 / 119.7–8 / 305.2 /
-402.3 / 601.2 / 602.5 / 702.11c / 702.16j / 702.131b / 724; 17 constructors). -/
+402.3 / 601.2 / 602.5 / 702.11c / 702.16j / 702.131b / 724; 19 constructors). -/
 inductive StaticPlayerRule where
   /-- Maximum hand size: `none` = no maximum hand size; `some n` = `n` (CR 402.3). -/
   | maxHandSize (who : PlayerFilter := .you) (limit? : Option Nat)
@@ -124,9 +126,22 @@ inductive StaticPlayerRule where
   | playWithHandRevealed (who : PlayerFilter)
 deriving Inhabited, BEq, HasTextChange
 
+/-- Pre-game Commander deckbuilding rulebreaker exception (MBC; 3 constructors). -/
+inductive RulebreakerSpec where
+  /-- A deck with this commander can have cards matching `cardPred` of any color
+  identity (and any basic land cards when `anyBasicLands := true`). -/
+  | anyColorIdentity (cardPred : ObjectPred) (anyBasicLands : Bool := true)
+  /-- If this card is your commander, the color identity of cards matching `cardPred`
+  in your deck can include one color of your choice not in your commander's color
+  identity (and your deck can have any basic land cards when `anyBasicLands := true`). -/
+  | extraColorFor (cardPred : ObjectPred) (anyBasicLands : Bool := true)
+  /-- A deck with this commander has no maximum deck size. -/
+  | noMaxDeckSize
+deriving Inhabited, BEq, HasTextChange
+
 /-- Rule-modifying static abilities affecting play permissions, timing,
 counterability, opening-hand placement, and commander eligibility
-(CR 101.2 / 103.6 / 401.2 / 601.2–3 / 606.3 / 903.3; 10 constructors). -/
+(CR 101.2 / 103.6 / 401.2 / 601.2–3 / 606.3 / 903.3; 11 constructors). -/
 inductive StaticPlayRule where
   /-- Players may look at (or play with revealed when `revealedToAll := true`)
   the top card of their library any time (CR 401.2 / 401.5). -/
@@ -150,10 +165,13 @@ inductive StaticPlayRule where
   | spellCantBeCountered (spellPred : Option ObjectPred := none)
   /-- The next matching spell cast by `who` can't be countered (CR 101.2 / 701.6). -/
   | nextSpellCantBeCountered (who : PlayerFilter := .you) (spellPred : ObjectPred := .anyObject)
-  /-- Matching spells cast by `who` (or only the next matching spell when `nextOnly := true`)
-  have keyword `kw` (e.g. replicate CR 702.56 or undaunted CR 702.125). -/
+  /-- Matching spells cast by `who` (or only the next matching spell when `nextOnly := true`,
+  or the `nthEachTurn?` matching spell each turn, optionally `duringYourTurnOnly`)
+  have keyword `kw` (e.g. replicate CR 702.56, undaunted CR 702.125, assist CR 702.132,
+  demonstrate CR 702.144). -/
   | grantKeywordToSpells (who : PlayerFilter := .you) (spellPred : ObjectPred := .anyObject)
       (kw : KeywordAbility) (nextOnly : Bool := false)
+      (nthEachTurn? : Option Nat := none) (duringYourTurnOnly : Bool := false)
   /-- This spell can't be cast unless `unlessCond` holds (CR 601.2 / 101.2). -/
   | castRestriction (unlessCond : Condition)
   /-- If this card is in your opening hand, you may begin the game with it on the
@@ -161,6 +179,8 @@ inductive StaticPlayRule where
   | mayBeginOnBattlefield
   /-- This card can be your commander (CR 903.3). -/
   | canBeCommander
+  /-- Pre-game Commander deckbuilding rulebreaker exception (MBC). -/
+  | rulebreaker (spec : RulebreakerSpec)
   /-- Loyalty abilities of matching planeswalkers `who` controls may be activated any
   time they could cast an instant (CR 606.3). -/
   | activateLoyaltyAsInstant (who : PlayerFilter := .you)
@@ -275,6 +295,9 @@ inductive CostTargetSpec where
   | spells (caster : PlayerFilter := .you) (spellPred : ObjectPred := .anyObject)
       (nthEachTurn? : Option Nat := none) (notFromZone? : Option ZoneKind := none)
       (activeZones : Array ZoneKind := #[.battlefield])
+      (fromZone? : Option ZoneKind := none)
+      (duringYourTurnOnly : Bool := false)
+      (onceEachTurn : Bool := false)
   /-- Activated abilities matching `tag?` on sources matching `sourceScope`. -/
   | abilities (activator : PlayerFilter := .you)
       (tag? : Option ActivationMechanicTag := none)
@@ -328,9 +351,9 @@ inductive AsEntersChoiceKind where
   | numberRange (lo hi : Nat)
 deriving DecidableEq, Inhabited, BEq
 
-/-! ### 3. Predefined Tokens & One-Shot Instruction Sub-Families (Every Enum ≤ 17 Ctors) -/
+/-! ### 3. Predefined Tokens & One-Shot Instruction Sub-Families (Every Enum ≤ 19 Ctors) -/
 
-/-- Predefined tokens defined directly by CR 111.10a–x (6 November 2026; 10 constructors). -/
+/-- Predefined tokens defined directly by CR 111.10a–x (6 November 2026; 11 constructors). -/
 inductive PredefinedToken where
   /-- CR 111.10a: Colorless Treasure artifact token. -/
   | treasure
@@ -338,6 +361,8 @@ inductive PredefinedToken where
   | food
   /-- CR 111.10f: Colorless Clue artifact token. -/
   | clue
+  /-- CR 111.10g: Colorless Powerstone artifact token. -/
+  | powerstone
   /-- CR 111.10i: Transforming colorless Incubator artifact token. -/
   | incubator
   /-- CR 111.10s: Colorless Map artifact token. -/
@@ -352,6 +377,17 @@ inductive PredefinedToken where
   | vibranium
   /-- CR 111.10x: Red and green Heartwood artifact token. -/
   | heartwood
+deriving DecidableEq, Inhabited, BEq
+
+/-- Named-card reference token (CR 111.11; 7 constructors). -/
+inductive NamedCardToken where
+  | akromaAngelOfWrath
+  | scrybSprites
+  | lordOfThePit
+  | baneslayerAngel
+  | giantBadger
+  | blackLotus
+  | ferozsBan
 deriving DecidableEq, Inhabited, BEq
 
 /-- Whose zone, control, or choice a moved object uses (3 constructors). -/
@@ -484,7 +520,9 @@ structure EnterMods where
   attacking : Bool := false
   attackingPlayer? : Option PlayerExpr := none
   goaded : Bool := false
+  goadIndefinitely : Bool := false
   attachTo? : Option ObjectExpr := none
+  attachToPlayer? : Option PlayerExpr := none
   counters : Array (CounterKind × ValueExpr) := #[]
   grantKeywordsUntilEot : Array KeywordAbility := #[]
   delayedAction? : Option DelayedTokenAction := none
@@ -536,16 +574,22 @@ inductive CounterModifyMode where
   | putAnotherOfChosen
 deriving Inhabited, BEq, HasTextChange
 
-/-- Permanent-state actions aligned with `RulesEvent.permanent` (CR 701; 10 constructors). -/
+/-- Permanent-state actions aligned with `RulesEvent.permanent` (CR 701; 13 constructors). -/
 inductive PermanentOp where
   | setTapped (objs : ObjectExpr) (tapped : Bool) (choice? : Option MoveChoiceSpec := none)
   | modifyCounters (mode : CounterModifyMode) (objs : ObjectExpr)
       (choice? : Option MoveChoiceSpec := none)
   | attach (attachment : ObjectExpr) (toObj : ObjectExpr) (chooseFromPool : Bool := false)
+  /-- CR 303.4d / 701.3: Attach a player-enchanting Aura to player `who`. -/
+  | attachToPlayer (attachment : ObjectExpr) (who : PlayerExpr)
   | transform (objs : ObjectExpr)
   | turnFaceUp (objs : ObjectExpr)
   | phaseOut (objs : ObjectExpr) (untilPlayerNextTurn? : Option PlayerExpr := none)
   | setDesignation (objs : ObjectExpr) (tag : PermanentDesignationTag) (value : Bool := true)
+  /-- CR 506.4: Remove matching permanents from combat. -/
+  | removeFromCombat (objs : ObjectExpr)
+  /-- Record the `ManaType` spent on the current activation cost on `obj` (Jeweled Amulet). -/
+  | noteActivationManaType (obj : ObjectExpr)
   /-- CR 701.72: Assimilate permanent(s) or permanent card(s) (put onto battlefield /
   gain control with a +1/+1 counter; becomes a Borg artifact creature). When
   `linkToSource := true`, links assimilated object(s) to the source (CR 607). -/
@@ -641,7 +685,7 @@ inductive ResolutionChoiceKind where
 deriving Inhabited, BEq, HasTextChange
 
 /-- Player actions aligned with `RulesEvent.player` (CR 106 / 121 / 701 / 726;
-17 constructors). -/
+19 constructors). -/
 inductive PlayerOp where
   | drawCards (who : PlayerExpr) (amount : ValueExpr)
   | scry (who : PlayerExpr) (amount : ValueExpr)
@@ -662,6 +706,12 @@ inductive PlayerOp where
   | setStatus (who : PlayerExpr) (kind : PlayerStatusKind)
       (condition? : Option Condition := none)
   | choose (who : PlayerExpr) (kind : ResolutionChoiceKind)
+  /-- Give `amount` counters of `kind` to each player evaluated from `who` (CR 122.1). -/
+  | giveCounters (who : PlayerExpr) (kind : CounterKind) (amount : ValueExpr)
+  /-- Each player matching `bidders` secretly chooses a number 0 or greater; numbers are
+  revealed and controller chooses a bidder tied for the highest number (binding
+  `stepPlayers` to that player and `stepMetric .chosenNumber` to that number). -/
+  | secretNumberBid (bidders : PlayerFilter)
 deriving Inhabited, BEq, HasTextChange
 
 namespace PlayerOp
@@ -690,7 +740,7 @@ inductive TurnOp where
 deriving Inhabited, BEq, HasTextChange
 
 /-- Stack & mid-resolution cast actions aligned with `RulesEvent.stackObject` /
-`RulesEvent.cast` (CR 115.7d / 601 / 701.5 / 707.10; 4 constructors). -/
+`RulesEvent.cast` (CR 115.7d / 601 / 701.5 / 707.10 / 702.144; 6 constructors). -/
 inductive StackOp where
   | counterStack (objs : ObjectExpr) (exileInstead : Bool := false)
       (ifPermanentMayCastFree : Bool := false)
@@ -698,6 +748,11 @@ inductive StackOp where
       (mayChooseNewTargets : Bool := true)
   | chooseNewTargets (objs : ObjectExpr) (optional : Bool := true)
   | mayCastOrPlay (objs : ObjectExpr) (perm : GrantPlayPermSpec)
+  /-- Modify the value of `X` on matching stack objects to `value` (Glava). -/
+  | setChosenX (objs : ObjectExpr) (value : ValueExpr)
+  /-- CR 702.144a: Demonstrate copy — caster may copy the spell; if they do,
+  choose an opponent who also copies the spell (opponent's copy goes on top). -/
+  | demonstrateCopy (objs : ObjectExpr)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Iteration domain for `Instruction.forEach` (4 constructors). -/

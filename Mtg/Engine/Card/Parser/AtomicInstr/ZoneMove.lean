@@ -97,13 +97,26 @@ def parsePutZoneMove? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
               | none => (parseExprCountRange? (choicePart ++ " card")).map Prod.fst |>.getD (.exact (.const 1))
             some (poolObj, cntR, ctx1)
           | none =>
-            match parseZoneSetWithCtx ctx0 poolPart with
+            let (poolZonePart, extraPred?) : String × Option ObjectPred :=
+              match (splitFirstUnquotedCI? poolPart " that was put there from their library this turn").orElse
+                  (fun _ => splitFirstUnquotedCI? poolPart " that was put there from its owner's library this turn") with
+              | some (zPart, _) => (zPart, some (.history .putIntoGraveyardFromLibraryThisTurn))
+              | none => (poolPart, none)
+            match parseZoneSetWithCtx ctx0 poolZonePart with
             | some (zs, ctx1) =>
               let (cntR, fStr) : ExprCountRange × String :=
                 if let some r := dropPrefixCI? choicePart "any number of " then (.anyNumber, r)
                 else (parseExprCountRange? choicePart).getD (.exact (.const 1), choicePart)
               let rawPred : ObjectPred := (parseNounPhrase fStr).map (fun np => np.filter.pred) |>.getD .anyObject
-              let pred : ObjectPred := if rawPred == .isKind .card then .anyObject else rawPred
+              let basePred : ObjectPred := if rawPred == .isKind .card then .anyObject else rawPred
+              let pred : ObjectPred :=
+                match extraPred? with
+                | some ep =>
+                  if basePred == .anyObject then ep
+                  else match basePred with
+                    | .all ps => ObjectPred.andAll (rankObjectPreds (ps.push ep))
+                    | p => ObjectPred.andAll (rankObjectPreds #[p, ep])
+                | none => basePred
               some (.inZones zs pred, cntR, ctx1)
             | none => none
         if let some (poolObj, cntR, ctx1) := poolAndCount? then
@@ -222,6 +235,13 @@ def parseZoneMoveLead? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) (
         if let some (cntStr, libStr) := (splitFirstUnquotedCI? topRest " cards of ").orElse
             (fun _ => splitFirstUnquotedCI? topRest " card of ") then
           let cnt := if cntStr.isEmpty then .const 1 else (parseValueWithCtx ctx cntStr).getD (.const 1)
+          let whoRaw := (dropSuffixCI? libStr " library").getD libStr
+          if let some (who, ctx1) := parsePossessivePlayerWithCtx ctx whoRaw then
+            return some (.moveZone (.topOfLibrary who cnt) .exile .exile { enterFaceDown := faceDown, linkToSource := linkedSrc, enterCounters := exCounters }, true, ctx1)
+      -- Dragon's Smile: `"exile <N> card(s) from the top of <player>'s library"`
+      if let some (cntStr, libStr) := (oSl.splitFirstLow? " cards from the top of ").orElse
+          (fun _ => oSl.splitFirstLow? " card from the top of ") then
+        if let some cnt := parseValueWithCtx ctx cntStr then
           let whoRaw := (dropSuffixCI? libStr " library").getD libStr
           if let some (who, ctx1) := parsePossessivePlayerWithCtx ctx whoRaw then
             return some (.moveZone (.topOfLibrary who cnt) .exile .exile { enterFaceDown := faceDown, linkToSource := linkedSrc, enterCounters := exCounters }, true, ctx1)

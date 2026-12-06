@@ -210,7 +210,12 @@ def replaceDamage (g : Game) (n : Int)
                 (g.staticAbilities o).any fun ab =>
                   ab.anyReplacement fun cond? sp =>
                     match sp with
-                    | .preventDamage .self none => cond?.all (EvalExpr.evalCondition g oEnv)
+                    | .preventDamage .self none srcPred? =>
+                      cond?.all (EvalExpr.evalCondition g oEnv) &&
+                        srcPred?.all (fun pred =>
+                          match srcView? with
+                          | some sv => EvalExpr.evalObjectPred g oEnv sv pred
+                          | none => false)
                     | _ => false
               if oSelfPrevent then
                 items := items.push (.prevention {
@@ -262,10 +267,14 @@ def replaceDamage (g : Game) (n : Int)
                   if cond?.all (EvalExpr.evalCondition g bEnv) then
                     for sp in spec.flatten do
                       match sp with
-                      | .preventDamage (.matching sc) none =>
+                      | .preventDamage (.matching sc) none srcPred? =>
                         if checkPeerPrev && !peerPrevPushed then
                           if let some o := recipientPerm? then
-                            if EvalExpr.evalObjectPred g bEnv (.live o) sc.pred then
+                            if EvalExpr.evalObjectPred g bEnv (.live o) sc.pred &&
+                                srcPred?.all (fun pred =>
+                                  match srcView? with
+                                  | some sv => EvalExpr.evalObjectPred g bEnv sv pred
+                                  | none => false) then
                               peerPrevPushed := true
                               items := items.push (.prevention {
                                 id := { kind := .preventAllDamageToPermanent, object := some bObj.id }
@@ -713,6 +722,46 @@ def gainLife (g : Game) (p : PlayerId) (n : Nat)
           (g.record happened).logMsg
             s!"{pl.name} gains {finalN} life ({before + (finalN : Int)} life)"
 
+/-- Apply any active `.modifyLifeLoss` replacement effects (e.g. Selenia's Curse:
+"If enchanted player would lose life, they lose twice that much life instead",
+CR 119.3 / 614.1a / 616.1) to a proposed loss of `n` life by `p`. Does NOT modify
+damage dealt (so lifelink still gains only the damage dealt). -/
+def replaceLifeLossAmount (g : Game) (p : PlayerId) (n : Nat)
+    (cause : EventCause) : Nat × EventCause :=
+  if n == 0 then (0, cause)
+  else Id.run do
+    let mut curN := n
+    let mut curCause := cause
+    for o in g.battlefield do
+      let srcCtrl := (g.controllerOf o).getD o.owner
+      if g.stillInGame srcCtrl then
+        let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
+        for ab in g.staticAbilities o do
+          match ab with
+          | .replacement cond? rspec =>
+            if cond?.all (EvalExpr.evalCondition g env) then
+              for sp in rspec.flatten do
+                match sp with
+                | .modifyLifeLoss who add mult =>
+                  if EvalExpr.matchesPlayerFilter g env who p then
+                    let rid : ReplacementId := { kind := .modifyLifeLoss, object := some o.id }
+                    curN := curN * mult + add
+                    curCause := g.wrapReplacedCause rid (some curCause) (some p) |>.getD curCause
+                | _ => pure ()
+          | _ => pure ()
+    for (_, eff) in g.activeEffects do
+      match eff with
+      | .replacement spec d =>
+        if g.durationActive d then
+          match spec.kind with
+          | .modifyLifeLoss who add mult =>
+            if who == p then
+              curN := curN * mult + add
+              curCause := g.wrapReplacedCause spec.id (some curCause) (some p) |>.getD curCause
+          | _ => pure ()
+      | _ => pure ()
+    return (curN, curCause)
+
 /-- Shared permanent-damage pipeline backing both `dealDamageToPermanent`
 (`namedSource? := none`) and `dealDamageFrom` (`namedSource? := some sourceName`). -/
 private def dealDamageToPermanentCore (g : Game) (o : GameObject) (n : Int)
@@ -934,8 +983,9 @@ def dealDamageToPlayer (g : Game) (pid : PlayerId) (n : Int)
       if (g.lifeLocked pid || g.lifeCantChange pid) && n != 0 then
         g.logMsg s!"{pl.name}'s life total can't change"
       else if n > 0 then
-        (g.record (GameEvent.life g.turnNumber pid n.toNat false true false (cause := dmgCause))).logMsg
-          s!"{pl.name} is dealt {n} damage ({pl.life - n} life)"
+        let (lossAmt, lossCause) := g.replaceLifeLossAmount pid n.toNat dmgCause
+        (g.record (GameEvent.life g.turnNumber pid lossAmt false true false (cause := lossCause))).logMsg
+          s!"{pl.name} is dealt {n} damage ({pl.life - (lossAmt : Int)} life)"
       else
         g.logMsg s!"{pl.name} is dealt {n} damage ({pl.life - n} life)"
     if suppressLifelink || n <= 0 then g
@@ -1073,12 +1123,13 @@ def loseLife (g : Game) (p : PlayerId) (n : Nat)
       g.logMsg s!"{pl.name}'s life total can't change"
     else
       let effCause := g.resolveOptionalCause cause (fallbackCtrl := some p)
-      (g.record (GameEvent.life g.turnNumber p n false (cause := effCause))).logMsg
-        s!"{pl.name} loses {n} life ({pl.life - (n : Int)} life)"
+      let (lossAmt, lossCause) := g.replaceLifeLossAmount p n effCause
+      (g.record (GameEvent.life g.turnNumber p lossAmt false (cause := lossCause))).logMsg
+        s!"{pl.name} loses {lossAmt} life ({pl.life - (lossAmt : Int)} life)"
 
 /-- Set `p`'s life total to `life` and log `msg` (CR 119.5): if `life` is
 greater than `p`'s current life total, `p` gains the difference via `gainLife`;
-if less, `p` loses the difference. -/
+if less, `p` loses the difference (subject to life-loss replacement effects). -/
 def setLife (g : Game) (p : PlayerId) (life : Int) (msg : String)
     (cause : Option EventCause := none) : Game :=
   if g.sbaPaused then
@@ -1096,7 +1147,8 @@ def setLife (g : Game) (p : PlayerId) (life : Int) (msg : String)
         g.logMsg msg
     else if life < pl.life then
       let effCause := g.resolveOptionalCause cause (fallbackCtrl := some p)
-      (g.record (GameEvent.life g.turnNumber p (pl.life - life).toNat false (cause := effCause))).logMsg msg
+      let (lossAmt, lossCause) := g.replaceLifeLossAmount p (pl.life - life).toNat effCause
+      (g.record (GameEvent.life g.turnNumber p lossAmt false (cause := lossCause))).logMsg msg
     else
       g.logMsg msg
 

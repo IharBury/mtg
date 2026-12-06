@@ -637,10 +637,13 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
           if !pendingCtrlCopyFace then
             return ({ st with stayInOriginInstantOrSorceryDfc := true }, #[])
         -- CR 303.4f–g,i: non-cast Aura (or untargeted Aura spell / copy) entering
-        -- `.battlefield` must attach to an object it can legally enchant (or remain in
+        -- `.battlefield` must attach to an object or player it can legally enchant (or remain in
         -- its origin zone / go to graveyard / cease to exist if none exists).
-        if nonCastBattlefield && !cur.status.faceDown &&
-            cur.attachedTo.isNone && board.isAura curBf then
+        if nonCastBattlefield && !cur.status.faceDown && board.isAura curBf then
+          if let some attachedP := cur.attachedToPlayer then
+            if !board.auraObjCanEnchantPlayer attachedP curBf then
+              return ({ st with stayInOriginNoAuraHost := true }, #[])
+          else if cur.attachedTo.isNone then
           let pendingCtrlCopyFace :=
             specs.any (fun s => !curApplied.contains s.id && s.tier.rank < ReplacementTier.auraHost.rank)
           let hostDecided :=

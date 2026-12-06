@@ -142,10 +142,12 @@ private def evalSpellCostMods (g : Game) (card : GameObject) (face : CardDef) (c
       let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
       (g.staticAbilities o).foldl (fun (inc, red, omni) ab =>
         match ab with
-        | .costModifier cond? (.spells casterFilter spellPred nth? notFrom? activeZones) mod =>
+        | .costModifier cond? (.spells casterFilter spellPred nth? notFrom? activeZones fromZone? duringYourTurnOnly _) mod =>
           if inGame && activeZones.contains o.zone.kind &&
               EvalExpr.matchesPlayerFilter g env casterFilter caster &&
+              (!duringYourTurnOnly || g.isOnActiveTeam srcCtrl) &&
               notFrom?.all (fun zk => card.zone.kind != zk) &&
+              fromZone?.all (fun zk => card.zone.kind == zk) &&
               nth?.all (fun n => g.countMatchingSpellsCastThisTurn caster env spellPred + 1 == n) &&
               cond?.all (EvalExpr.evalCondition g env) &&
               EvalExpr.evalObjectPred g env spellView spellPred then

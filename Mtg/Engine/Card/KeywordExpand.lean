@@ -433,6 +433,28 @@ def expand : KeywordAbility → ExpandedKeyword
   -- CR 702.122a: Crew N (activated ability)
   | .crew power =>
     { activatedAbilities := #[ActivatedAbility.crewAbility power] }
+  -- CR 702.171a: Saddle N (sorcery-speed activated ability)
+  | .saddle power =>
+    { activatedAbilities := #[ActivatedAbility.saddleAbility power] }
+  -- CR 702.92a: Living weapon (ETB trigger creating 0/0 black Phyrexian Germ and attaching)
+  | .livingWeapon =>
+    { triggeredAbilities := #[{
+        word := .when
+        pattern := TriggerPattern.thisEnters
+        effect := {
+          body := .bind ⟨0⟩
+            (.create (.tokens .you (.const 1) TokenSpec.phyrexianGerm {}))
+            (.permanent (.attach .this (.stepObjects ⟨0⟩) true))
+        } }] }
+  -- CR 702.144a: Demonstrate (cast trigger optionally copying spell for you and an opponent)
+  | .demonstrate =>
+    { triggeredAbilities := #[{
+        word := .when
+        pattern := .castSpell .you (.sameAs .this)
+        activeZones := #[.stack]
+        effect := {
+          body := .stack (.demonstrateCopy .this)
+        } }] }
   -- CR 702.184a: Station (sorcery-speed activated ability)
   | .simple .station =>
     { activatedAbilities := #[ActivatedAbility.stationAbility] }
@@ -448,7 +470,8 @@ def expand : KeywordAbility → ExpandedKeyword
   | .teamwork count =>
     { additionalCosts := #[AdditionalCostSpec.opt (CostSpec.teamworkCost count) (some .teamwork)] }
   -- Evergreen combat / evasion / targeting / cast-timing / mana-assist / sunburst / rebound
-  -- keywords are evaluated directly from `CardDef.keywords` / `effectiveKeywords`.
+  -- / assist / start your engines! keywords are evaluated directly from `CardDef.keywords` /
+  -- `effectiveKeywords`.
   | _ => {}
 
 /-- Pure CR 702.1 expansion of an entire keyword array, preserving multiplicity. -/

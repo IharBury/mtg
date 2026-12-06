@@ -114,4 +114,217 @@ def isLegalDeck (fmt : Format) (cards : Array CardDef) : Bool :=
   | .ok _ => true
   | .error _ => false
 
+/-! ### Commander deck construction & Rulebreaker exceptions (CR 903 / MBC) -/
+
+private def colorSetSubset (sub sup : ColorSet) : Bool :=
+  Color.all.all fun c => !sub.contains c || sup.contains c
+
+private def manaTypeColors (t : ManaType) : ColorSet :=
+  match t with
+  | .colored c => ColorSet.singleton c
+  | .colorless => ColorSet.empty
+
+private partial def costSpecColors (cs : CostSpec) : ColorSet :=
+  cs.items.foldl (fun acc item =>
+    match item with
+    | .mana mc => acc.union mc.colors
+    | .or branches => branches.foldl (fun a b => a.union (costSpecColors b)) acc
+    | _ => acc) ColorSet.empty
+
+private def manaSpecColors : ManaSpec → ColorSet
+  | .sequence items =>
+    items.foldl (fun acc (t, _) => acc.union (manaTypeColors t)) ColorSet.empty
+  | .oneOf (.explicit ts) _ | .combination (.explicit ts) _ | .colorAmong (.explicit ts) _ =>
+    ts.foldl (fun acc t => acc.union (manaTypeColors t)) ColorSet.empty
+  | _ => ColorSet.empty
+
+private def keywordColors : KeywordAbility → ColorSet
+  | .ward c | .equip _ c | .cycling _ c | .kicker c | .flashback c
+  | .morph c | .impending _ c | .sneak c | .beamMeUp c | .squad c
+  | .multikicker c | .suspend _ c | .replicate c => costSpecColors c
+  | _ => ColorSet.empty
+
+private def instructionManaColors : AstFold ColorSet := {
+  onKeyword := fun kw acc => acc.union (keywordColors kw)
+  onInstruction := fun instr acc =>
+    match instr with
+    | .player (.addMana _ mp) => acc.union (manaSpecColors mp.spec)
+    | .unlessPays _ cs _ => acc.union (costSpecColors cs)
+    | .optional _ (some opt) _ _ => acc.union (costSpecColors opt)
+    | _ => acc
+}
+
+private def faceFullColorIdentity (c : CardDef) : ColorSet :=
+  let s0 := c.faceColorIdentity
+  let s1 := c.keywords.foldl (fun acc kw => acc.union (keywordColors kw)) s0
+  let s2 := c.additionalCosts.foldl (fun acc ac => acc.union (costSpecColors ac.cost)) s1
+  let s4 := c.activatedAbilities.foldl (fun acc ab =>
+    let a1 := acc.union (costSpecColors ab.cost)
+    instructionManaColors.foldEffect a1 ab.effect) s2
+  let s5 := c.triggeredAbilities.foldl (fun acc ab =>
+    instructionManaColors.foldEffect acc ab.effect) s4
+  let s6 := c.staticAbilities.foldl (fun acc ab =>
+    instructionManaColors.foldStaticAbility acc ab) s5
+  let s7 := match c.spellEffect with
+    | some eff => instructionManaColors.foldEffect s6 eff
+    | none => s6
+  let s8 := match c.adventure with
+    | some adv =>
+      let a0 := s7.union adv.manaCost.colors
+      match adv.spellEffect with
+      | some eff => instructionManaColors.foldEffect a0 eff
+      | none => a0
+    | none => s7
+  match c.prepareFace with
+  | some pf =>
+    let a0 := s8.union pf.manaCost.colors
+    match pf.spellEffect with
+    | some eff => instructionManaColors.foldEffect a0 eff
+    | none => a0
+  | none => s8
+
+/-- Full CR 903.4 color identity of `c`, including mana cost, color indicator,
+basic land subtypes, and colored mana symbols in rules text and alternate faces. -/
+def cardFullColorIdentity (c : CardDef) : ColorSet :=
+  match c.otherFace with
+  | none => faceFullColorIdentity c
+  | some back => (faceFullColorIdentity c).union (faceFullColorIdentity back)
+
+/-- True when `c` can be designated as a commander (CR 903.3): a legendary
+creature or a card whose text says it can be your commander. -/
+def isEligibleCommander (c : CardDef) : Bool :=
+  (c.hasSupertype .legendary && c.isCreature) || c.canBeCommander
+
+/-- Pure printed-card evaluation of a pre-game `RulebreakerSpec` predicate.
+Per CR 202.3e, `{X}` in a card's mana cost is 0 in a deck. -/
+partial def cardMatchesDeckPred (c : CardDef) : ObjectPred → Bool
+  | .all ps => ps.all (cardMatchesDeckPred c)
+  | .any ps => ps.any (cardMatchesDeckPred c)
+  | .not inner => !cardMatchesDeckPred c inner
+  | .hasType t => c.types.contains t
+  | .hasSupertype s => c.supertypes.contains s
+  | .hasSubtype (.literal s) => c.subtypes.contains s
+  | .stat .manaValue op (.const n) => op.eval (Int.ofNat c.manaValue) n
+  | .isKind .permanentCard => c.isPermanentCard
+  | .isKind .card => true
+  | _ => false
+
+inductive CommanderDeckError where
+  | noCommander
+  | invalidCommander (cardName : String)
+  | wrongDeckSize (got required : Nat) (allowLarger : Bool := false)
+  | duplicateCard (cardName : String) (got : Nat)
+  | invalidColorIdentity (cardName : String)
+  | invalidExtraColorChoice (color : Color)
+deriving DecidableEq, Repr, BEq
+
+namespace CommanderDeckError
+
+def message : CommanderDeckError → String
+  | .noCommander => "Commander deck must have at least one commander"
+  | .invalidCommander name => s!"{name} cannot be your commander (CR 903.3)"
+  | .wrongDeckSize got req false =>
+    s!"Commander deck has {got} cards (including commanders); must be exactly {req} (CR 903.5a)"
+  | .wrongDeckSize got req true =>
+    s!"Commander deck has {got} cards (including commanders); minimum is {req}"
+  | .duplicateCard name got =>
+    s!"Commander deck has {got} copies of {name}; singleton maximum is 1 (CR 903.5b)"
+  | .invalidColorIdentity name =>
+    s!"{name} is outside the commander's color identity (CR 903.5c)"
+  | .invalidExtraColorChoice col =>
+    s!"Chosen extra color {col.englishName} is already in the commander's color identity"
+
+instance : ToString CommanderDeckError where
+  toString := message
+
+end CommanderDeckError
+
+/-- Validate a Commander deck (`commanders` + main-deck `cards`) under CR 903.5
+and any `RulebreakerSpec` carried by the designated `commanders`.
+Rulebreaker abilities on cards in `cards` (not designated as commanders) do NOT apply. -/
+def validateCommanderDeck (commanders : Array CardDef) (cards : Array CardDef)
+    (extraColor? : Option Color := none) : Except CommanderDeckError Unit := do
+  if commanders.isEmpty then
+    throw .noCommander
+  for cmd in commanders do
+    if !isEligibleCommander cmd then
+      throw (.invalidCommander cmd.name)
+  let rbs : Array RulebreakerSpec := commanders.filterMap CardDef.rulebreaker?
+  let hasNoMaxSize := rbs.any fun | .noMaxDeckSize => true | _ => false
+  let totalSize := commanders.size + cards.size
+  if hasNoMaxSize then
+    if totalSize < 100 then
+      throw (.wrongDeckSize totalSize 100 true)
+  else
+    if totalSize != 100 then
+      throw (.wrongDeckSize totalSize 100 false)
+  -- CR 903.5b: Singleton across commanders + main deck (except basic lands & deck-limit overrides).
+  let allCards := commanders ++ cards
+  for (name, cnt) in countNames allCards do
+    let maxAllowed? : Option Nat :=
+      match allCards.find? (fun c => c.name == name) with
+      | some c =>
+        if isBasicLandCard c then none
+        else
+          match c.deckLimitOverride with
+          | some .unlimited => none
+          | some (.maxCopies k) => some k
+          | none => some 1
+      | none => some 1
+    if let some maxAllowed := maxAllowed? then
+      if cnt > maxAllowed then
+        throw (.duplicateCard name cnt)
+  -- CR 903.5c–d + Rulebreaker color-identity exceptions.
+  let cmdCI : ColorSet :=
+    commanders.foldl (fun acc c => acc.union (cardFullColorIdentity c)) ColorSet.empty
+  let anyBasicLandsAllowed : Bool :=
+    rbs.any fun
+      | .anyColorIdentity _ true | .extraColorFor _ true => true
+      | _ => false
+  let extraColorSpecs : Array ObjectPred :=
+    rbs.filterMap fun
+      | .extraColorFor pred _ => some pred
+      | _ => none
+  -- Validate explicit extraColor? if supplied for an `extraColorFor` rulebreaker.
+  if let some ec := extraColor? then
+    if !extraColorSpecs.isEmpty && cmdCI.contains ec then
+      throw (.invalidExtraColorChoice ec)
+  let cardAllowedByAnyColor (c : CardDef) : Bool :=
+    rbs.any fun
+      | .anyColorIdentity pred _ => cardMatchesDeckPred c pred
+      | _ => false
+  -- Collect cards that need an `extraColorFor` allowance beyond `cmdCI`.
+  let mut extraCandidates : Array CardDef := #[]
+  for card in cards do
+    let ci := cardFullColorIdentity card
+    if colorSetSubset ci cmdCI then
+      pure ()
+    else if anyBasicLandsAllowed && isBasicLandCard card then
+      pure ()
+    else if cardAllowedByAnyColor card then
+      pure ()
+    else if extraColorSpecs.any (cardMatchesDeckPred card) then
+      extraCandidates := extraCandidates.push card
+    else
+      throw (.invalidColorIdentity card.name)
+  if !extraCandidates.isEmpty then
+    match extraColor? with
+    | some ec =>
+      let expanded := cmdCI.insert ec
+      for card in extraCandidates do
+        if !colorSetSubset (cardFullColorIdentity card) expanded then
+          throw (.invalidColorIdentity card.name)
+    | none =>
+      let validColors := Color.all.filter fun col =>
+        !cmdCI.contains col &&
+          let expanded := cmdCI.insert col
+          extraCandidates.all fun card => colorSetSubset (cardFullColorIdentity card) expanded
+      if validColors.isEmpty then
+        throw (.invalidColorIdentity extraCandidates[0]!.name)
+  return ()
+
+def isLegalCommanderDeck (commanders : Array CardDef) (cards : Array CardDef)
+    (extraColor? : Option Color := none) : Bool :=
+  (validateCommanderDeck commanders cards extraColor?).isOk
+
 end Mtg.Engine

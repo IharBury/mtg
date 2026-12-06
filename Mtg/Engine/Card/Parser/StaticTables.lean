@@ -137,6 +137,8 @@ def exactCoreStaticMap : Std.HashMap String (Array StaticAbility) :=
       #[.ruleModifying none (.play (.mayPlayFrom .you .graveyard (.sameAs .this) false))]),
     ("your opponents can't gain life",
       #[StaticAbility.opponentsCantGainLife]),
+    ("players can't gain life",
+      #[.ruleModifying none (.player (.cantGainLife .any))]),
     ("you don't lose the game for having 0 or less life",
       #[.ruleModifying none (.player (.dontLoseForZeroLife .you))]),
     ("players can't activate planeswalkers' loyalty abilities",

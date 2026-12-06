@@ -370,6 +370,10 @@ def parseManaSpec (raw : String) (cardName : String := "") : Option ManaSpec := 
 
   if lowS == "one mana of the chosen color" then
     return some (.oneOf .chosenColorOnSource (.const 1))
+  if lowS == "one mana of this artifact's last noted type" ||
+      lowS == "one mana of this permanent's last noted type" ||
+      lowS == "one mana of this creature's last noted type" then
+    return some (.oneOf .lastNotedManaType (.const 1))
   if let some cntStr := sl.dropSuffixLow? " mana of the chosen color" then
     if let some n := parseNatWord? cntStr then
       return some (.oneOf .chosenColorOnSource (.const (Int.ofNat n)))

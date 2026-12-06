@@ -50,13 +50,14 @@ inductive CopyModification where
   | addKeywords (keywords : Array KeywordAbility)
   | addAbilities (abilities : Array GrantedAbility)
 
-/-- Unified, parameterized token specification (CR 111 / 707.9; 3 constructors). -/
+/-- Unified, parameterized token specification (CR 111 / 707.9; 4 constructors). -/
 inductive TokenSpec where
   | predefined (kind : PredefinedToken)
   | custom (spec : CustomTokenSpec)
   | copyOf (ref : ObjectExpr) (mods : Array CopyModification)
+  | namedCard (card : NamedCardToken)
 
-/-- Static replacement or prevention effect specification (CR 614 / 615; 26 constructors). -/
+/-- Static replacement or prevention effect specification (CR 614 / 615; 27 constructors). -/
 inductive StaticReplacementSpec where
   | entersTapped (subject : StaticSubject := .self) (unlessCond? : Option Condition := none)
   | entersTappedUnlessPay (cost : CostSpec)
@@ -74,7 +75,7 @@ inductive StaticReplacementSpec where
   | extraTokenWith (who : PlayerFilter := .you) (triggerPred : ObjectPred)
       (extraToken : TokenSpec) (count : Nat := 1)
   | replaceTokens (who : PlayerFilter := .you) (fromPred : ObjectPred)
-      (replacement : TokenSpec)
+      (replacement : TokenSpec) (optional : Bool := false)
   | extraDraw (who : PlayerFilter := .you) (drawCount : Nat := 2)
       (exceptFirstDrawStep : Bool := false)
   | extraDrawOnConnive (who : PlayerFilter := .you) (scope : ObjectFilter)
@@ -82,6 +83,7 @@ inductive StaticReplacementSpec where
   | modifyCountersPut (scope : ObjectFilter) (kind? : Option CounterKind := none)
       (byPlayer? : Option PlayerFilter := none) (addCount : Nat := 1) (multFactor : Nat := 1)
   | preventDamage (subject : StaticSubject := .self) (amount? : Option ValueExpr := none)
+      (sourcePred? : Option ObjectPred := none)
   | preventDamageToPlayer (who : PlayerFilter) (amount? : Option ValueExpr := none)
   | modifyDamage (sourceScope : ObjectFilter) (noncombatOnly : Bool := false)
       (recipient : RecipientFilter := .any) (multiplier : Nat := 1)
@@ -94,6 +96,8 @@ inductive StaticReplacementSpec where
   | entersTappedAndAttackingSameDefender
   /-- CR 119.5 / 614.1a: If `who` would gain life, they gain `multFactor * amt + addCount` instead. -/
   | modifyLifeGain (who : PlayerFilter := .you) (addCount : Nat := 0) (multFactor : Nat := 2)
+  /-- CR 119.3 / 614.1a: If `who` would lose life, they lose `multFactor * amt + addCount` instead. -/
+  | modifyLifeLoss (who : PlayerFilter := .you) (addCount : Nat := 0) (multFactor : Nat := 2)
   /-- CR 121.6 / 614.1a: If `who` would draw a card, they may instead choose land or nonland,
   reveal cards from the top of their library until they reveal a card of the chosen kind,
   put it into their hand, and put the rest on the bottom in a random order. -/
@@ -190,6 +194,7 @@ structure ActivatedAbility where
   condition? : Option Condition := none
   costReductions : Array ActivationCostReduction := #[]
   tag? : Option ActivationMechanicTag := none
+  anyPlayerCanActivate : Bool := false
 
 /-- Unified triggered ability (CR 113.3c / 603 / 605.1b / 700.1 / 715.2b,d).
 Multiple modes (`Instruction.chooseModes`) live directly in `effect.body`. -/

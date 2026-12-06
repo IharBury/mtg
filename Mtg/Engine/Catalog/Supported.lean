@@ -7,6 +7,7 @@ import Mtg.Engine.Catalog.RealityFractureCommander
 import Mtg.Engine.Catalog.StarTrek
 import Mtg.Engine.Catalog.StarTrekCommander
 import Mtg.Engine.Catalog.StarTrekStardates
+import Mtg.Engine.Catalog.MysteryBoosterCommander
 
 /-!
 # Supported catalog
@@ -32,5 +33,6 @@ open Catalog
     ++ Catalog.starTrekCards
     ++ Catalog.starTrekCommanderCards
     ++ Catalog.starTrekStardatesCards
+    ++ Catalog.mysteryBoosterCommanderCards
 
 end Mtg.Engine

@@ -72,6 +72,14 @@ def parsePutCounters? (hooks : AtomicInstrHooks) (ctx : DiscourseCtx) (_norm : S
       if aLow.endsWith "each of" || aLow.isEmpty then (onRest1, none)
       else (a, some b)
     | none => (onRest1, none)
+  -- Joven and Chandler: `"put a number of <k> counters equal to <val> on <obj>"`
+  if let some (ctrHead, vStr) := splitFirstUnquotedCI? ctrPart0 " equal to " then
+    if let some kindPart := dropPrefixCI? ctrHead "a number of " then
+      let kCore := ((dropSuffixCI? kindPart " counters").orElse fun _ => dropSuffixCI? kindPart " counter") |>.getD kindPart
+      if let some (kind, _) := CounterKind.ofPrefix ((splitWordsRaw kCore).toList.map lower) then
+        if let some (obj, ctx1) := parseObjWithCtx ctx onRest0 then
+          if let some amt := parseValueWithCtx ctx1 vStr then
+            return some (.permanent (.modifyCounters (.put kind amt) obj), true, { ctx1 with lastCounterKind? := some kind })
   let (ctrPart, eqVal?) :=
     match splitFirstUnquotedCI? onRest " equal to " with
     | some (o1, vStr) => (ctrPart0, some (o1, vStr))
@@ -180,7 +188,7 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
 
 /-- Lead-verb dispatcher for token/permanent/counter verbs (`create`, `distribute`,
 `remove`, `double`, `assimilate`, `tap`, `untap`, `attach`, `transform`, `turn`,
-`goad`, `harness`). -/
+`goad`, `harness`, `note`). -/
 def parsePermCounterLead? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHooks) (ctx : DiscourseCtx)
     (norm : String) (sl : LowerSlice) (lead : String) :
     Option (Instruction × Bool × DiscourseCtx) := Id.run do
@@ -279,10 +287,14 @@ def parsePermCounterLead? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHooks)
     return none
 
   | "remove" =>
-    if sl.low == "remove those counters" then
+    if sl.low == "remove those counters" || (sl.low == "remove them" && ctx.lastCounterKind?.isSome) then
       let host := ctx.lastSubject?.getD .this
       return some (.permanent (.modifyCounters (.remove ctx.lastCounterKind? .anyNumber) host), false, { ctx with lastSubject? := some host })
     if let some rest := sl.dropPrefixLow? "remove " then
+      -- Nivea: `"remove <obj> from combat"`
+      if let some objStr := dropSuffixCI? rest " from combat" then
+        if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+          return some (.permanent (.removeFromCombat obj), false, ctx1)
       if let some (ctrPart, fromPart0) := splitFirstUnquotedCI? rest " from " then
         let (ch?, fromPart) : Option MoveChoiceSpec × String :=
           match splitFirstUnquotedCI? fromPart0 " among " with
@@ -409,6 +421,8 @@ def parsePermCounterLead? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHooks)
         let prevSlotCount := ctx.slots.size
         if let some (aObj0, ctx1) := parseObjWithCtx ctx aRaw then
           let bCtx := { ctx1 with lastSubject? := ctx.lastSubject?, attachedHostCtx := ctx.attachedHostCtx }
+          if let some (bPlayer, ctx2) := parsePlayerWithCtx bCtx bRaw then
+            return some (.permanent (.attachToPlayer aObj0 bPlayer), true, ctx2)
           if let some (bObj, ctx2) := parseObjWithCtx bCtx bRaw then
             let aObj :=
               if aObj0 == .allTargets && ctx2.slots.size > ctx1.slots.size then .target prevSlotCount
@@ -440,6 +454,11 @@ def parsePermCounterLead? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHooks)
     if let some rest := sl.dropPrefixLow? "harness " then
       if let some (obj, ctx1) := parseObjWithCtx ctx rest then
         return some (.permanent (.setDesignation obj .harnessed true), false, ctx1)
+    return none
+
+  | "note" =>
+    if sl.low == "note the type of mana spent to pay this activation cost" then
+      return some (.permanent (.noteActivationManaType .this), false, ctx)
     return none
 
   | _ => return none

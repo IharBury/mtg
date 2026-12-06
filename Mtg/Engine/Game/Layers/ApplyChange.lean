@@ -191,7 +191,7 @@ def applyCastEvent (g : Game) (e : CastEvent) (evIdx? : Option Nat := none) : Ga
   | .spellCast .. => g
   | .abilityActivated ability source player kind =>
     match kind with
-    | .nonMana _ _ _ _ abilityIdx _ =>
+    | .nonMana _ _ _ _ abilityIdx _ _ =>
       if (g.findObject? ability).isSome then g
       else
         let ts : Nat := g.timestamp + 1

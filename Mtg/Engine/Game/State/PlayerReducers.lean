@@ -140,10 +140,16 @@ def applyPlayerEvent (g : Game) (e : PlayerEvent) : Game :=
     { g with
       waitingTriggers := g.waitingTriggers.filter (·.controller != p)
       delayedTriggers := g.delayedTriggers.filter (·.controller != p) }
+  | .speedSet p spd =>
+    if h : p.idx < g.players.size then
+      let pl := g.players[p.idx]
+      { g with players := g.players.set! p.idx { pl with speed := some spd } }
+    else g
   | .gameEnded res =>
     { g with result := some res }
   | .proliferated .. | .sheHulkDealtDamage .. | .beheld ..
   | .optionalOnceActed .. | .drawFromEmptyAttempted .. | .facedDilemma ..
+  | .randomAction ..
   | .lookedAt .. | .revealed .. | .searched .. => g
 
 /-- Apply a `TriggerQueueEvent` to `g` (CR 603.2 / 603.3). -/
@@ -177,6 +183,7 @@ def applyTriggerQueueEvent (g : Game) (e : TriggerQueueEvent) (evIdx? : Option N
           targets := #[]
           delayedTrigger := spec.delayedTrigger
           delayedStepEnv := spec.delayedStepEnv
+          triggerLkiObjects := spec.triggerLkiObjects
           lastKnownPower := spec.lastKnownPower
           lastKnownToughness := spec.lastKnownToughness }
       let g := g.putObject fresh

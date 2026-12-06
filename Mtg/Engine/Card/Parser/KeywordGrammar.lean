@@ -75,11 +75,19 @@ def parseKeywordAbility (raw : String) : Option KeywordAbility := Id.run do
       if let some q := parseProtectionQuality? qStr then
         return some (.protection q)
 
-  -- Parameterized numeric keywords (`toxic N`, `crew N`, `teamwork N`, `hideaway N`).
+  -- Zero-argument MBC keywords (`living weapon`, `assist`, `demonstrate`, `start your engines!`).
+  if sl.low == "living weapon" then return some .livingWeapon
+  if sl.low == "assist" then return some .assist
+  if sl.low == "demonstrate" then return some .demonstrate
+  if sl.low == "start your engines!" || sl.low == "start your engines" then return some .startYourEngines
+
+  -- Parameterized numeric keywords (`toxic N`, `crew N`, `saddle N`, `teamwork N`, `hideaway N`).
   if let some nStr := sl.dropPrefixLow? "toxic " then
     if let some n := parseNatWord? nStr then return some (.toxic n)
   if let some nStr := sl.dropPrefixLow? "crew " then
     if let some n := parseNatWord? nStr then return some (.crew n)
+  if let some nStr := sl.dropPrefixLow? "saddle " then
+    if let some n := parseNatWord? nStr then return some (.saddle n)
   if let some nStr := sl.dropPrefixLow? "teamwork " then
     if let some n := parseNatWord? nStr then return some (.teamwork n)
   if let some nStr := sl.dropPrefixLow? "hideaway " then

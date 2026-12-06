@@ -80,6 +80,9 @@ structure PlayPermission where
   /-- Whether playing a land is permitted (CR 305.9: "You may play" allows lands,
   "You may cast" sets this to `false`). -/
   landsAllowed : Bool := true
+  /-- Whether playing a land is explicitly allowed even when `withoutManaCost` is set
+  (e.g. "you may play cards exiled this way without paying their mana costs", Sifa Grent). -/
+  allowLandsWithoutManaCost : Bool := false
   /-- Additional generic mana required when casting this exiled card (CR 601.2f). -/
   extraGenericCost : Nat := 0
 deriving Inhabited, BEq
@@ -121,6 +124,8 @@ structure GameObject where
   sourceId : Option ObjectId := none
   /-- Object this Aura or Equipment is attached to (CR 303.4 / 301.5). -/
   attachedTo : Option ObjectId := none
+  /-- Player this Aura is attached to (CR 303.4d, e.g. Selenia's Curse). -/
+  attachedToPlayer : Option PlayerId := none
   /-- Normal characteristics of an adventurer card, set while the spell is on
   the stack as an Adventure (CR 716.3b). -/
   adventurerCard : Option CardDef := none
@@ -249,6 +254,7 @@ inductive GameRuleKind where
   | leavingZone
   | impending             -- 702.176
   | noLegalMode           -- 603.3c / 700.2b
+  | speedIncrease         -- 702.179d inherent triggered ability
 deriving DecidableEq, Inhabited, BEq
 
 /-- A turn-based action (CR 703.4). -/
@@ -296,6 +302,7 @@ inductive StateBasedAction where
   | illegalBattleProtector -- 704.5x–y / 310.11
   | siegeCompleted      -- 704.5v / 310.7
   | roleLimit           -- 704.5z
+  | startYourEngines    -- 702.179a / 704.5z
 deriving DecidableEq, Inhabited, BEq
 
 /-- A special action (CR 116.2). -/
@@ -354,6 +361,7 @@ inductive ReplacementEffectKind where
   | foodAlsoCreatesTreasure              -- 111 / 614.1a (Bilbo, Fellow Conspirator)
   | artifactTokensBecomeDragons          -- 111 / 614.1a (Draconic Visitor)
   | artifactTokensBecome                 -- 111 / 614.1a
+  | declineReplaceTokens                 -- 111 / 614.1a (Flitwing optional replacement)
   | tokenDoubling                        -- 111 / 614.1a (Bard, King of Dale)
   | multiplyTokenCreation                -- 111 / 614.1a
   | flashbackExile                       -- 616.1e / 702.34a
@@ -380,6 +388,7 @@ inductive ReplacementEffectKind where
   | multiplyDamage                       -- 614.1a
   | addLifeGain                          -- 119 / 614.1a
   | multiplyLifeGain                     -- 119 / 614.1a
+  | modifyLifeLoss                       -- 119.3 / 614.1a (Selenia's Curse)
   | addMill                              -- 701.17 / 614.1a
   | multiplyMill                         -- 701.17 / 614.1a
   | stunCounterUntap                     -- 122.1d
@@ -439,6 +448,7 @@ inductive DelayedTriggerExpiry where
   | indefinite
   | untilEndOfTurn
   | untilNextTurnOf (player : PlayerId)
+  | whilePlayerHasCounter (player : PlayerId) (kind : CounterKind)
 deriving DecidableEq, Inhabited, BEq
 
 /-- Delayed triggered ability kinds created by resolving effects (CR 603.7). -/
@@ -469,6 +479,8 @@ inductive DelayedTriggerKind where
   | reboundCast (objectId : ObjectId)
   /-- When the last time counter is removed from `objectId` in exile, `controller` may cast it without paying its mana cost; if it's a creature spell, it gains haste until `controller` loses control of the spell or the permanent it becomes (CR 702.62a Suspend). -/
   | suspendCast (objectId : ObjectId)
+  /-- Inherent Start your engines! speed-increase triggered ability (CR 702.179d). -/
+  | speedIncrease (player : PlayerId)
   /-- General CR 603.7 delayed triggered ability matching `pattern`, optionally gated by
   `interveningIf?`, executing `effect` with frozen `capturedTargets`/`capturedTargetSlots`
   (and lexical `DelayedTrigger.stepEnv`). -/
@@ -495,49 +507,6 @@ structure DelayedTrigger where
   stepEnv : Array (VarId × StepOutcome) := #[]
   /-- Optional unified Phase-8 `Instruction` payload for generic delayed triggers. -/
   instruction? : Option Instruction := none
-deriving Inhabited, BEq
-
-/-- A triggered ability waiting to be put onto the stack the next time a
-player would receive priority (CR 603.3 / 603.3b). `source` is a snapshot of
-the permanent as it existed when the trigger event occurred. `lastKnownPower`
-is last-known power for dies triggers (CR 113.7a) and the number of cards
-looked at for “whenever you scry” (CR 701.22). `lastKnownToughness` is
-last-known toughness for attack triggers that copy P/T (CR 113.7a). -/
-structure WaitingTrigger where
-  controller : PlayerId
-  source : GameObject
-  ability : TriggeredAbility
-  /-- Pattern this ability is waiting to be put on the stack for. -/
-  pattern : TriggerPattern := .thisDies
-  lastKnownPower : Option Int := none
-  lastKnownToughness : Option Int := none
-  /-- Object that caused this trigger, if any (the entering Villain for
-  Baron Strucker; MSH 422). -/
-  causeId : Option ObjectId := none
-  /-- All causing object IDs when a batch-level trigger tracks multiple causing
-  objects (e.g. Tamiyo, Upriser Crowned). -/
-  causeIds : Array ObjectId := #[]
-  /-- The causing object as it was when the ability triggered. -/
-  cause : Option GameObject := none
-  /-- Explicit causing player override (e.g. the attacked opponent for
-  `creaturesAttackYourOpponent`). -/
-  causeController : Option PlayerId := none
-  /-- Rules cause for putting this trigger onto the stack (CR 603.3). -/
-  eventCause : Option EventCause := none
-  /-- Delayed trigger payload when this waiting trigger came from a CR 603.7 delayed triggered ability. -/
-  delayedTrigger : Option (DelayedTriggerKind × EventCause) := none
-  /-- Lexical `stepEnv` propagated from a CR 603.7 `DelayedTrigger` into stack resolution. -/
-  delayedStepEnv : Array (VarId × StepOutcome) := #[]
-  /-- Explicit one-shot `Effect` payload for reflexive triggers (CR 603.12). -/
-  abilityEffect : Option Effect := none
-  /-- True when this waiting trigger is a CR 603.12 reflexive triggered ability. -/
-  isReflexive : Bool := false
-  /-- “Only once each turn” and extra trigger copies were already applied
-  when this was queued. -/
-  checked : Bool := false
-  /-- True once the controller has chosen the relative stack order for this
-  trigger in the current APNAP batch (CR 603.3b). -/
-  ordered : Bool := false
 deriving Inhabited, BEq
 
 /-- The object a `GameEvent` is about, as it existed when the change happened
@@ -575,11 +544,14 @@ structure EventObject where
   transformed     : Bool                 := false
   prepared        : Bool                 := false
   harnessed       : Bool                 := false
+  saddled         : Bool                 := false
   goaded                : Bool                 := false
   goadedBy              : Array PlayerId       := #[]
   goadedUntilNextTurnOf : Array PlayerId       := #[]
   ringBearer            : Bool                 := false
   attachedTo      : Option ObjectId      := none
+  attachedToPlayer : Option PlayerId     := none
+  notedManaType   : Option ManaType      := none
   counters        : CounterBag           := #[]
   token              : Bool                        := false
   isCopy             : Bool                        := false
@@ -608,6 +580,51 @@ structure EventObject where
   ironFistTapGrants  : Nat                         := 0
   wardCosts          : Array CostSpec              := #[]
   activatedAbilities : Option (Array ActivatedAbility) := none
+deriving Inhabited, BEq
+
+/-- A triggered ability waiting to be put onto the stack the next time a
+player would receive priority (CR 603.3 / 603.3b). `source` is a snapshot of
+the permanent as it existed when the trigger event occurred. `lastKnownPower`
+is last-known power for dies triggers (CR 113.7a) and the number of cards
+looked at for “whenever you scry” (CR 701.22). `lastKnownToughness` is
+last-known toughness for attack triggers that copy P/T (CR 113.7a). -/
+structure WaitingTrigger where
+  controller : PlayerId
+  source : GameObject
+  ability : TriggeredAbility
+  /-- Pattern this ability is waiting to be put on the stack for. -/
+  pattern : TriggerPattern := .thisDies
+  lastKnownPower : Option Int := none
+  lastKnownToughness : Option Int := none
+  /-- Object that caused this trigger, if any (the entering Villain for
+  Baron Strucker; MSH 422). -/
+  causeId : Option ObjectId := none
+  /-- All causing object IDs when a batch-level trigger tracks multiple causing
+  objects (e.g. Tamiyo, Upriser Crowned). -/
+  causeIds : Array ObjectId := #[]
+  /-- The causing object as it was when the ability triggered. -/
+  cause : Option GameObject := none
+  /-- Explicit causing player override (e.g. the attacked opponent for
+  `creaturesAttackYourOpponent`). -/
+  causeController : Option PlayerId := none
+  /-- Rules cause for putting this trigger onto the stack (CR 603.3). -/
+  eventCause : Option EventCause := none
+  /-- Delayed trigger payload when this waiting trigger came from a CR 603.7 delayed triggered ability. -/
+  delayedTrigger : Option (DelayedTriggerKind × EventCause) := none
+  /-- Lexical `stepEnv` propagated from a CR 603.7 `DelayedTrigger` into stack resolution. -/
+  delayedStepEnv : Array (VarId × StepOutcome) := #[]
+  /-- LKI snapshots captured when the trigger fired (e.g. losing player's battlefield permanents for Miss Highwater). -/
+  triggerLkiObjects : Array (ObjectId × EventObject) := #[]
+  /-- Explicit one-shot `Effect` payload for reflexive triggers (CR 603.12). -/
+  abilityEffect : Option Effect := none
+  /-- True when this waiting trigger is a CR 603.12 reflexive triggered ability. -/
+  isReflexive : Bool := false
+  /-- “Only once each turn” and extra trigger copies were already applied
+  when this was queued. -/
+  checked : Bool := false
+  /-- True once the controller has chosen the relative stack order for this
+  trigger in the current APNAP batch (CR 603.3b). -/
+  ordered : Bool := false
 deriving Inhabited, BEq
 
 namespace EventObject

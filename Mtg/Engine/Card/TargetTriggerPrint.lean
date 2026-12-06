@@ -343,7 +343,21 @@ incorporating `BatchGrouping` and `TriggerLimit` where they belong in the clause
 (e.g. `"one or more"`, `"their second card"`, `"the Nth plan counter"`). -/
 def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
     (limit : TriggerLimit := .unlimited) : TriggerPattern → String
-  | .zoneChange subj fromZ toZ _ _ =>
+  | .zoneChange subj fromZ toZ _ _ (some causedBy) =>
+    let batch := grouping == .oncePerBatch
+    let ctrlS := if causedBy == .you then "you control" else s!"{playerClause ctx causedBy} controls"
+    let cardsS := if batch then "one or more cards" else "a card"
+    let fromLib :=
+      match subj with
+      | .ownedBy { relation := .opponent, pred := .any } => "an opponent's library"
+      | .ownedBy { relation := .you, pred := .any } => "your library"
+      | .ownedBy pf => s!"{playerClause ctx pf}'s library"
+      | _ => "a library"
+    if toZ == .exile && fromZ == .library then
+      s!"a spell or ability {ctrlS} causes {cardsS} to be exiled from {fromLib}"
+    else
+      s!"a spell or ability {ctrlS} causes {cardsS} to change zones"
+  | .zoneChange subj fromZ toZ _ _ none =>
     let batch := grouping == .oncePerBatch
     let s :=
       if batch then s!"one or more {subjPhrase ctx subj (plural := true)}"
@@ -351,7 +365,10 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
     if toZ.isBattlefieldOnly then
       if batch then s!"{s} enter" else s!"{s} enters"
     else if fromZ.isBattlefieldOnly && toZ.isGraveyardOnly then
-      if batch then s!"{s} die" else s!"{s} dies"
+      if subj == .hasType .artifact then
+        if batch then "one or more artifacts are put into a graveyard from the battlefield"
+        else "an artifact is put into a graveyard from the battlefield"
+      else if batch then s!"{s} die" else s!"{s} dies"
     else if fromZ.isBattlefieldOnly && toZ == .hand then
       if batch then s!"{s} are returned to their owners' hands"
       else s!"{s} is returned to its owner's hand"
@@ -494,39 +511,55 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
   | .blocks b => s!"{subjPhrase ctx b} blocks"
   | .becomesBlocked a => s!"{subjPhrase ctx a} becomes blocked"
   | .exerts s => s!"you exert {subjPhrase ctx s}"
-  | .damageDealt src rec combatOnly noncombatOnly duringYourTurn =>
+  | .damageDealt src rec combatOnly noncombatOnly duringYourTurn exactAmt? =>
     let dmg :=
       if combatOnly then "combat damage"
       else if noncombatOnly then "noncombat damage"
       else "damage"
     let turnS := if duringYourTurn then " during your turn" else ""
-    match src, rec with
-    | .anyObject, .object objFilter =>
-      s!"{subjPhrase ctx objFilter.pred (zone := objFilter.zones)} is dealt {dmg}{turnS}"
-    | .anyObject, .player pf =>
-      if grouping == .oncePerBatch then
-        let who := if pf == .opponent then "one or more of your opponents" else s!"one or more {playerClause ctx pf}"
-        s!"{who} are dealt {dmg}{turnS}"
-      else s!"{playerClause ctx pf} is dealt {dmg}{turnS}"
-    | _, _ =>
-      let batch := grouping == .oncePerBatch || grouping == .perPlayerInBatch
-      let s :=
-        if batch then s!"one or more {subjPhrase ctx src (plural := true)}"
-        else if src == .sameAs .attachedHost then "equipped creature"
+    if let (some n, .perSourceInBatch) := (exactAmt?, grouping) then
+      let srcS :=
+        if src == .controlledBy .you then "a source you control"
         else subjPhrase ctx src
-      let v := if batch then "deal" else "deals"
-      let recS :=
-        match rec with
-        | .any => "a player or permanent"
-        | .player pf => playerClause ctx pf
-        | .object f => subjPhrase ctx f.pred (zone := f.zones)
-        | .playerOrObject pf f =>
-          let objS := ToOracle.toOracle { ctx with capitalize := false } f
-          s!"{playerClause ctx pf} or {objS}"
-      s!"{s} {v} {dmg} to {recS}{turnS}"
+      s!"{srcS} deals {dmg}, if at least one permanent or player was dealt exactly {n} of that damage"
+    else
+      let amtS := match exactAmt? with | some n => s!"exactly {n} {dmg}" | none => dmg
+      match src, rec with
+      | .anyObject, .object objFilter =>
+        s!"{subjPhrase ctx objFilter.pred (zone := objFilter.zones)} is dealt {amtS}{turnS}"
+      | .anyObject, .player pf =>
+        if grouping == .oncePerBatch then
+          let who := if pf == .opponent then "one or more of your opponents" else s!"one or more {playerClause ctx pf}"
+          s!"{who} are dealt {amtS}{turnS}"
+        else s!"{playerClause ctx pf} is dealt {amtS}{turnS}"
+      | _, _ =>
+        let batch := grouping == .oncePerBatch || grouping == .perPlayerInBatch
+        let s :=
+          if batch then s!"one or more {subjPhrase ctx src (plural := true)}"
+          else if src == .sameAs .attachedHost then "equipped creature"
+          else if src == .controlledBy .you then "a source you control"
+          else subjPhrase ctx src
+        let v := if batch then "deal" else "deals"
+        let recS :=
+          match rec with
+          | .any => "a player or permanent"
+          | .player pf => playerClause ctx pf
+          | .object f => subjPhrase ctx f.pred (zone := f.zones)
+          | .playerOrObject pf f =>
+            let objS := ToOracle.toOracle { ctx with capitalize := false } f
+            s!"{playerClause ctx pf} or {objS}"
+        s!"{s} {v} {amtS} to {recS}{turnS}"
   | .gainLife who => s!"{playerClause ctx who} {pluralVerb who "gains" "gain"} life"
-  | .loseLife who => s!"{playerClause ctx who} {pluralVerb who "loses" "lose"} life"
-  | .castSpell caster sp fromZ? manaSpent? prep nth? tgt? manaSym? =>
+  | .loseLife who exactAmt? (some fromCtrl) =>
+    let amtS := match exactAmt? with | some n => s!"exactly {n} life" | none => "life"
+    let ctrlS := if fromCtrl == .you then "you control" else s!"{playerClause ctx fromCtrl} controls"
+    let whoObj := if who == .you then "you" else playerClause ctx who
+    s!"a spell or ability {ctrlS} causes {whoObj} to lose {amtS}"
+  | .loseLife who (some n) none =>
+    s!"{playerClause ctx who} {pluralVerb who "loses" "lose"} exactly {n} life"
+  | .loseLife who none none =>
+    s!"{playerClause ctx who} {pluralVerb who "loses" "lose"} life"
+  | .castSpell caster sp fromZ? manaSpent? prep nth? tgt? manaSym? duringTurnOf? hasX =>
     let w := playerClause ctx caster
     let v := pluralVerb caster "casts" "cast"
     if sp == .sameAs .this then s!"{w} {v} this spell"
@@ -542,6 +575,7 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
           | .hasType .enchantment => "an enchantment spell"
           | .hasType .instant => "an instant spell"
           | .hasType .sorcery => "a sorcery spell"
+          | .isKind .permanentCard => "a permanent spell"
           | .any #[.hasType .instant, .hasType .sorcery] => "an instant or sorcery spell"
           | .any #[.hasType .artifact, .hasType .creature] => "an artifact or creature spell"
           | .hasColor (.literal c) => s!"{indefinite c.englishName} {c.englishName} spell"
@@ -556,21 +590,31 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
               if base == "spell" || base.startsWith "spell " || base.endsWith " spell" then base
               else s!"{base} spell"
             s!"{indefinite base} {base}"
+      let turnTail :=
+        match duringTurnOf? with
+        | some { relation := .opponent, pred := .any } => " during each opponent's turn"
+        | some { relation := .you, pred := .any } => " during each of your turns"
+        | some pf => s!" during {playerClause ctx pf}'s turn"
+        | none => ""
       let spS :=
         match nth? with
         | some 1 =>
           let poss := if caster == PlayerFilter.you then "your" else "their"
           let stripped := if spS.startsWith "a " then (spS.drop 2).copy else if spS.startsWith "an " then (spS.drop 3).copy else spS
-          s!"{poss} first {stripped} each turn"
+          if duringTurnOf?.isSome then s!"{poss} first {stripped}{turnTail}"
+          else s!"{poss} first {stripped} each turn"
         | some 2 =>
           let poss := if caster == PlayerFilter.you then "your" else "their"
           let stripped := if spS.startsWith "a " then (spS.drop 2).copy else if spS.startsWith "an " then (spS.drop 3).copy else spS
-          s!"{poss} second {stripped} each turn"
+          if duringTurnOf?.isSome then s!"{poss} second {stripped}{turnTail}"
+          else s!"{poss} second {stripped} each turn"
         | some n =>
           let poss := if caster == PlayerFilter.you then "your" else "their"
           let stripped := if spS.startsWith "a " then (spS.drop 2).copy else if spS.startsWith "an " then (spS.drop 3).copy else spS
-          s!"{poss} {n}th {stripped} each turn"
-        | none => spS
+          if duringTurnOf?.isSome then s!"{poss} {n}th {stripped}{turnTail}"
+          else s!"{poss} {n}th {stripped} each turn"
+        | none => s!"{spS}{turnTail}"
+      let xS := if hasX then " with {X} in its mana cost" else ""
       let manaSymS :=
         match manaSym? with
         | some c => s!" with one or more {c.englishName} mana symbols in its mana cost"
@@ -597,18 +641,20 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
         | some .fromTreasure => ", if mana from a Treasure was spent to cast it"
         | some .fromSource => ", if mana produced by this permanent was spent to cast it"
         | some (.ofColor c) => s!", if {c.englishName} mana was spent to cast it"
+        | some .byAnotherPlayer => ", if another player spent mana to cast it"
         | _ => ""
-      s!"{w} {v} {spS}{manaSymS}{fromS}{tgtS}{manaS}"
-  | .activateAbility act src kind =>
+      s!"{w} {v} {spS}{xS}{manaSymS}{fromS}{tgtS}{manaS}"
+  | .activateAbility act src kind hasX =>
     let w := playerClause ctx act
     let v := pluralVerb act "activates" "activate"
+    let xS := if hasX then " with {X} in its activation cost" else ""
     match kind with
     | .loyalty minRem =>
-      if minRem == 0 then s!"{w} {v} a loyalty ability"
-      else s!"{w} {v} a loyalty ability, if you removed {minRem} or more loyalty counters to activate it"
+      if minRem == 0 then s!"{w} {v} a loyalty ability{xS}"
+      else s!"{w} {v} a loyalty ability{xS}, if you removed {minRem} or more loyalty counters to activate it"
     | .manaAbility =>
-      if src == .anyObject then s!"{w} {v} a mana ability"
-      else s!"{w} {v} a mana ability of {subjPhrase ctx src}"
+      if src == .anyObject then s!"{w} {v} a mana ability{xS}"
+      else s!"{w} {v} a mana ability{xS} of {subjPhrase ctx src}"
     | .tappedForMana (some mt) =>
       let tapVerb := pluralVerb act "taps" "tap"
       let subj := if src == .anyObject then "a permanent" else subjPhrase ctx src
@@ -618,11 +664,11 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
       let subj := if src == .anyObject then "a permanent" else subjPhrase ctx src
       s!"{w} {tapVerb} {subj} for mana"
     | .nonMana =>
-      if src == .anyObject then s!"{w} {v} an ability that isn't a mana ability"
-      else s!"{w} {v} a non-mana ability of {subjPhrase ctx src}"
+      if src == .anyObject then s!"{w} {v} an ability{xS} that isn't a mana ability"
+      else s!"{w} {v} a non-mana ability{xS} of {subjPhrase ctx src}"
     | .any =>
-      if src == .anyObject then s!"{w} {v} an ability"
-      else s!"{w} {v} an ability of {subjPhrase ctx src}"
+      if src == .anyObject then s!"{w} {v} an ability{xS}"
+      else s!"{w} {v} an ability{xS} of {subjPhrase ctx src}"
   | .becomesTarget subj byCtrl srcKind =>
     let what :=
       match srcKind with
@@ -651,6 +697,8 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
     | .manaAdded => s!"{w} {pluralVerb who "adds" "add"} mana"
     | .losesGame => s!"{w} {pluralVerb who "loses" "lose"} the game"
     | .faceDilemma => s!"{w} {pluralVerb who "faces" "face"} a dilemma"
+    | .randomAction =>
+      s!"{w} {pluralVerb who "discards" "discard"} one or more cards at random, select one or more targets at random, choose one or more modes at random, flip one or more coins, or roll one or more dice"
   | .stepBegins step who =>
     match step, who with
     | .upkeep, .player pf =>
@@ -683,20 +731,20 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
     s!"{inner.renderClause ctx grouping limit} while {ToOracle.toOracle { ctx with capitalize := false } cond}"
   | .or a b =>
     match a, b with
-    | .zoneChange (.sameAs .this) (.notIn .battlefield) (.inZones { zones := #[.battlefield], .. }) none none,
+    | .zoneChange (.sameAs .this) (.notIn .battlefield) (.inZones { zones := #[.battlefield], .. }) none none none,
       .attacks (.sameAs .this) .any false 1 none =>
       s!"{ctx.selfRef} enters or attacks"
-    | .zoneChange (.sameAs .this) (.notIn .battlefield) (.inZones { zones := #[.battlefield], .. }) none none,
-      .zoneChange (.sameAs .this) (.inZones { zones := #[.battlefield], .. }) (.inZones { zones := #[.graveyard], .. }) none none =>
+    | .zoneChange (.sameAs .this) (.notIn .battlefield) (.inZones { zones := #[.battlefield], .. }) none none none,
+      .zoneChange (.sameAs .this) (.inZones { zones := #[.battlefield], .. }) (.inZones { zones := #[.graveyard], .. }) none none none =>
       s!"{ctx.selfRef} enters or dies"
     | .attacks (.sameAs .attachedHost) .any false 1 none,
       .blocks (.sameAs .attachedHost) =>
       "enchanted creature attacks or blocks"
     | .playerAction who .scry, .playerAction _ .surveil =>
       s!"{playerClause ctx who} scry or surveil"
-    | .castSpell who (.all #[]) (some z) none false none none none,
+    | .castSpell who (.all #[]) (some z) none false none none none none false,
       .zoneChange (.hasType .land) (.inZones { zones := #[z'], owner := .any })
-        (.inZones { zones := #[.battlefield], owner := .any }) (some .playLand) (some who') =>
+        (.inZones { zones := #[.battlefield], owner := .any }) (some .playLand) (some who') none =>
       if z == z' && who == who' then
         let w := playerClause ctx who
         let v := pluralVerb who "plays" "play"
@@ -709,6 +757,8 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
         s!"{w} {v} a card {fromS}"
       else
         s!"{a.renderClause ctx grouping limit} or {b.renderClause ctx grouping limit}"
+    | .damageDealt .., .loseLife .. =>
+      s!"{a.renderClause ctx grouping limit} and whenever {b.renderClause ctx grouping limit}"
     | _, _ =>
       let isStepB := match b with | .stepBegins _ _ => true | _ => false
       if isStepB then

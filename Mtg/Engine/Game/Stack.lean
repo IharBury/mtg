@@ -34,6 +34,8 @@ structure StackEntry where
   delayedTrigger : Option (DelayedTriggerKind × EventCause) := none
   /-- Lexical `stepEnv` propagated from a fired CR 603.7 `DelayedTrigger`. -/
   delayedStepEnv : Array (VarId × StepOutcome) := #[]
+  /-- LKI snapshots captured when a trigger fired (e.g. losing player's battlefield permanents). -/
+  triggerLkiObjects : Array (ObjectId × EventObject) := #[]
   /-- Trigger or activation parameter / last-known power carried by this stack entry (CR 113.7a / 608.2h). -/
   lastKnownPower : Option Int := none
   /-- Trigger parameter / last-known toughness carried by this stack entry (CR 113.7a / 608.2h). -/
@@ -166,6 +168,12 @@ structure ProposedSpell where
   choiceCostPaid : Bool := false
   /-- Upper bound on the resulting spell's mana value (CR 701.57a / 702.85a). -/
   maxCastManaValue? : Option Nat := none
+  /-- Whether Assist (CR 702.132) has been offered/resolved for this spell. -/
+  assistAnnounced : Bool := false
+  /-- Generic mana paid by an assisting player via Assist (CR 702.132). -/
+  assistPaidGeneric : Nat := 0
+  /-- Assisting player who helped pay for this spell via Assist (CR 702.132). -/
+  assistedBy? : Option PlayerId := none
 deriving Inhabited, BEq
 
 end Mtg.Engine

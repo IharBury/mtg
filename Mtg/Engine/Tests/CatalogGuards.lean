@@ -5,6 +5,7 @@ import Mtg.Engine.Catalog.RealityFracture
 import Mtg.Engine.Catalog.StarTrek
 import Mtg.Engine.Catalog.StarTrekCommander
 import Mtg.Engine.Catalog.StarTrekStardates
+import Mtg.Engine.Catalog.MysteryBoosterCommander
 
 /-!
 # Catalog helper and single-card parse guards
@@ -132,5 +133,17 @@ open Mtg.Engine.Catalog
 #guard rikuOfManyPaths.name == "Riku of Many Paths" && rikuOfManyPaths.modellingError?.isNone
 #guard senTriplets.name == "Sen Triplets" && senTriplets.modellingError?.isNone
 #guard talonGatesOfMadara.name == "Talon Gates of Madara" && talonGatesOfMadara.modellingError?.isNone
+
+#guard ashayasEnduringBond.name == "Ashaya's Enduring Bond" && ashayasEnduringBond.isLegendarySorcery &&
+  ashayasEnduringBond.canBeCommander && ashayasEnduringBond.modellingError?.isNone
+#guard dragonsSmile.name == "Dragon's Smile" && dragonsSmile.modellingError?.isNone
+#guard eldaConjurerOfSpectacle.name == "Elda, Conjurer of Spectacle" && eldaConjurerOfSpectacle.modellingError?.isNone
+#guard itazuraLingeringWick.name == "Itazura, Lingering Wick" && itazuraLingeringWick.modellingError?.isNone
+#guard jeweledAmulet.name == "Jeweled Amulet" && jeweledAmulet.modellingError?.isNone
+#guard missHighwater.name == "Miss Highwater" && missHighwater.modellingError?.isNone
+#guard seleniaTheCursedHeart.name == "Selenia, the Cursed Heart" && seleniaTheCursedHeart.modellingError?.isNone
+#guard theUnluckiestPlaneswalker.name == "The Unluckiest Planeswalker" &&
+  theUnluckiestPlaneswalker.canBeCommander && theUnluckiestPlaneswalker.modellingError?.isNone
+#guard yumeChroniclerOfValor.name == "Yume, Chronicler of Valor" && yumeChroniclerOfValor.modellingError?.isNone
 
 end Mtg.Engine.Tests.CatalogGuards

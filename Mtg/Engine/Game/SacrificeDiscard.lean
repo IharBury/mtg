@@ -347,8 +347,16 @@ def discardFromHand (g : Game) (p : PlayerId) (id : ObjectId) (chooser : Option 
         | some c => s!"{(g.player c).name} chooses {g.name card}. {(g.player p).name} discards it"
         | none => s!"{(g.player p).name} discards {g.name card}"
       let randomMsg := s!"{(g.player p).name} discards a card at random"
-      let (g, _) := g.move id (.graveyard owner) none (verb := some .discard)
-        (actor := some p) (cause := cause)
+      let (g, _) :=
+        if atRandom then
+          g.withBatchReturn cause fun g =>
+            let effCause := g.resolveOptionalCause cause (fallbackCtrl := some p)
+            let (g, res) := g.move id (.graveyard owner) none (verb := some .discard)
+              (actor := some p) (cause := cause)
+            (g.record (GameEvent.randomAction g.turnNumber p (cause := effCause)), res)
+        else
+          g.move id (.graveyard owner) none (verb := some .discard)
+            (actor := some p) (cause := cause)
       if let .chooseReplacement .. := g.pending then
         let g :=
           if atRandom then

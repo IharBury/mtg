@@ -307,6 +307,7 @@ def topInterp? (g : Game) : Option InterpState :=
 @[inline] def resolutionFinish (g : Game) := g.topFrame.resolutionFinish
 @[inline] def pendingResolvedEvent (g : Game) := g.topFrame.pendingResolvedEvent
 @[inline] def currentStepEnv (g : Game) : Array (VarId × StepOutcome) := g.topFrame.stepEnv
+@[inline] def currentTriggerLkiObjects (g : Game) : Array (ObjectId × EventObject) := g.topFrame.triggerLkiObjects
 @[inline] def extraTurnPlayers (g : Game) : Array PlayerId := g.extraTurns.map (·.player)
 
 /-- Update `p` in place if `p` is in `g.players`. -/
@@ -458,6 +459,8 @@ private def durationActiveCore (g : Game) (d : EffectDuration) : Bool :=
     (g.findObject? src).any (fun o => o.zone == .battlefield)
   | .whileSourceHasCounter src k =>
     (g.findObject? src).any (fun o => o.isOnBattlefield && o.status.counterCount k > 0)
+  | .whilePlayerHasCounter p k =>
+    (g.players[p.idx]?).any (·.counterCount k > 0)
   | .whileInZone oid z =>
     (g.findObject? oid).any (fun o => o.zone == z)
   | _ => true

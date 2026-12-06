@@ -120,6 +120,9 @@ inductive PlayerMetric where
   | extraTurnsBegunThisGame
   | opponentsAttackedThisTurn
   | opponentsAttackedThisCombat
+  | speed
+  | startingDeckSize
+  | counterCount (kind : CounterKind)
 deriving DecidableEq, Inhabited, BEq
 
 /-- Multiplicity kind queried by `ValueExpr.castCount` (CR 700.2 / 702.33c / 702.56 / 702.157). -/
@@ -150,6 +153,7 @@ inductive TriggerPlayerRole where
   | controllerOfSubject
   | ownerOfSubject
   | giftOpponent
+  | assistingPlayer
 deriving DecidableEq, Inhabited, BEq
 
 /-- Relationship of a player to the evaluating controller (CR 102 / 810). -/
@@ -410,6 +414,11 @@ inductive ParamKeywordTag where
   | suspend
   | replicate
   | hideaway
+  | livingWeapon
+  | assist
+  | demonstrate
+  | saddle
+  | startYourEngines
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 namespace ParamKeywordTag
@@ -438,6 +447,11 @@ def oracleName : ParamKeywordTag → String
   | .suspend => "suspend"
   | .replicate => "replicate"
   | .hideaway => "hideaway"
+  | .livingWeapon => "living weapon"
+  | .assist => "assist"
+  | .demonstrate => "demonstrate"
+  | .saddle => "saddle"
+  | .startYourEngines => "start your engines!"
 
 /-- Parse a case-insensitive Oracle keyword name into its `ParamKeywordTag`. -/
 def ofOracle? (raw : String) : Option ParamKeywordTag :=
@@ -465,6 +479,11 @@ def ofOracle? (raw : String) : Option ParamKeywordTag :=
   | "suspend" => some .suspend
   | "replicate" => some .replicate
   | "hideaway" => some .hideaway
+  | "living weapon" => some .livingWeapon
+  | "assist" => some .assist
+  | "demonstrate" => some .demonstrate
+  | "saddle" => some .saddle
+  | "start your engines!" | "start your engines" => some .startYourEngines
   | _ =>
     if low.endsWith "walk" && low.length > 4 then
       let stem := (low.dropEnd 4).copy
@@ -528,6 +547,7 @@ inductive ManaSpentPred where
   | amount (op : CmpOp) (n : Nat)
   | colorCount (op : CmpOp) (n : Nat)
   | withRider (rider : SpellRiderSpec)
+  | byAnotherPlayer
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 /-- Predicate over a spell's CR 400.7d cast history (`Condition.castPred`). -/
@@ -541,6 +561,7 @@ inductive CastContextPred where
   | castFrom (zone : ZoneKind) (obj : ObjectRef := .this)
   | castDuringYourMainPhase (obj : ObjectRef := .this)
   | manaSpentMatches (pred : ManaSpentPred) (obj : ObjectRef := .this)
+  | hasXInManaCost (obj : ObjectRef := .this)
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 namespace CastContextPred
@@ -556,6 +577,7 @@ def objRef : CastContextPred → ObjectRef
   | .castFrom _ obj => obj
   | .castDuringYourMainPhase obj => obj
   | .manaSpentMatches _ obj => obj
+  | .hasXInManaCost obj => obj
 
 /-- Replace the `ObjectRef` carried by `pred` (exhaustive across all variants). -/
 def mapObjRef (f : ObjectRef → ObjectRef) : CastContextPred → CastContextPred
@@ -568,6 +590,7 @@ def mapObjRef (f : ObjectRef → ObjectRef) : CastContextPred → CastContextPre
   | .castFrom z obj => .castFrom z (f obj)
   | .castDuringYourMainPhase obj => .castDuringYourMainPhase (f obj)
   | .manaSpentMatches mp obj => .manaSpentMatches mp (f obj)
+  | .hasXInManaCost obj => .hasXInManaCost (f obj)
 
 end CastContextPred
 

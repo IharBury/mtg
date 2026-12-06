@@ -297,6 +297,8 @@ def chosenXOf? (events : Array GameEvent) (id : ObjectId) : Option Nat :=
   let root := rootCopiedSpellId events moveOrigin
   events.findSomeRev? fun e =>
     match e.change with
+    | .engine (.object obj (.chosenX (some x))) =>
+      if obj == id || obj == moveOrigin || obj == root then some x else none
     | .rules (.cast (.announced obj _ (some x) _)) =>
       if obj == id || obj == moveOrigin || obj == root then some x else none
     | .rules (.zone (.moved before after .stack _ ..)) =>

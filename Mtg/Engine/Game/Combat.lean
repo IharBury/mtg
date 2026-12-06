@@ -547,8 +547,9 @@ def dealAssignedCombatDamageWith (g : Game) (drain : TrampolineDrain) (startIdx 
                 g := g.logMsg s!"{pl.name}'s life total can't change"
               else
                 if toPlayer > 0 then
-                  g := g.record (GameEvent.life g.turnNumber defn toPlayer.toNat false true true
-                    (cause := dealtCause))
+                  let (lossAmt, lossCause) := g.replaceLifeLossAmount defn toPlayer.toNat dealtCause
+                  g := g.record (GameEvent.life g.turnNumber defn lossAmt false true true
+                    (cause := lossCause))
               if toPlayer > 0 && srcEvent.toxic > 0 then
                 g := g.record (GameEvent.poisoned g.turnNumber defn srcEvent.toxic
                   (cause := dealtCause))
