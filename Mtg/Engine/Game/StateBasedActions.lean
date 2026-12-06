@@ -446,7 +446,7 @@ def runSingleSbaPass (g : Game) : Game × Bool :=
             if g.isCreature o || g.isBattle o || (!g.isAura o && !g.isEquipment o) then
               some (o.id, hostId)
             else none)
-      -- CR 704.5z (Start your engines!): a player with no speed who controls a
+      -- CR 704.5aa (Start your engines!): a player with no speed who controls a
       -- permanent with start your engines! gets speed 1.
       for pl in g.players do
         let curPl := g.player pl.id
@@ -457,7 +457,7 @@ def runSingleSbaPass (g : Game) : Game × Bool :=
           if hasSye then
             g := g.record (GameEvent.speedSet g.turnNumber pl.id 1
               (cause := .stateBased .startYourEngines))
-            g := g.logMsg s!"{curPl.name}'s speed becomes 1 (Start your engines!, CR 704.5z)"
+            g := g.logMsg s!"{curPl.name}'s speed becomes 1 (Start your engines!, CR 704.5aa)"
             changed := true
       -- Players losing (CR 704.5a–c / 704.6a–b / 810.8a,c,d / 810.11). They
       -- leave after this SBA pass if the game continues (CR 800.4 / 800.4a).

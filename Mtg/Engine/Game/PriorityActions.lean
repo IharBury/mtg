@@ -17,6 +17,18 @@ need an artifact or creature sacrificed, or a card discarded, wait for
 that action. -/
 def finishProposedSpell (g : Game) : Except String Game := do
   let some prop := g.proposedSpell | throw "No spell or ability is waiting to be paid for"
+  -- CR 702.132a: After both players finish activating mana abilities and before
+  -- the caster begins paying the total cost, the chosen assisting player may pay
+  -- any amount of the generic mana in the spell's total cost.
+  if prop.kind == .spell && !prop.assistPaymentDone then
+    if let some helper := prop.assistedBy? then
+      if g.stillInGame helper then
+        if let some spell := g.findObject? prop.spellId then
+          let cap := g.assistMaxGeneric prop spell
+          if cap > 0 then
+            return (g.change (.pending (.resolutionChoice helper
+              (.chooseOption (.assistPay cap))))).logMsg
+              s!"{(g.player helper).name} may pay up to {cap} generic mana to assist (CR 702.132a)"
   let spend := g.proposedManaSpend prop
   if !(g.player prop.caster).manaPool.canPay prop.cost spend ||
       !g.sourceStillPayable prop ||
@@ -83,6 +95,12 @@ def pay (g : Game) (p : PlayerId) : Except String Game := do
     if caster != p then
       throw s!"Only {(g.player caster).name} may pay (CR 601.2h)"
     g.finishProposedSpell
+  | .resolutionChoice q (.chooseOption .assistManaWindow) =>
+    if q != p then
+      throw s!"Only {(g.player q).name} may finish activating mana abilities for assist (CR 702.132a)"
+    let g := (g.change (.pending .none)).logMsg
+      s!"{(g.player p).name} finishes activating mana abilities (CR 702.132a)"
+    return g.advanceProposalWindow .afterPhyrexian
   | .chooseMode _ =>
     throw "Choose a mode first (CR 601.2b)"
   | .chooseX _ =>

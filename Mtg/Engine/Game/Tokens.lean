@@ -329,7 +329,7 @@ def pridemateToken : CardDef :=
   { creatureToken "Ajani's Pridemate" #[.cat, .soldier] 2 2 (some .white) with
     triggeredAbilities := #[TriggeredAbility.onGainLifePlusOne] }
 
-/-- A Powerstone artifact token (CR 111.10g). `{T}: Add {C}. This mana can't be spent to cast a nonartifact spell.` -/
+/-- A Powerstone artifact token (CR 111.10h). `{T}: Add {C}. This mana can't be spent to cast a nonartifact spell.` -/
 def powerstoneToken : CardDef := {
   name := "Powerstone"
   types := #[.artifact]
@@ -338,98 +338,10 @@ def powerstoneToken : CardDef := {
   isToken := true
 }
 
-/-- Realize a named Oracle-card token (CR 111.11 / MBC). -/
-def namedCardTokenPrinted : NamedCardToken → CardDef
-  | .akromaAngelOfWrath => {
-      name := "Akroma, Angel of Wrath"
-      manaCost := { symbols := #[.generic 5, .colored .white, .colored .white, .colored .white] }
-      supertypes := #[.legendary]
-      types := #[.creature]
-      subtypes := #[.angel]
-      power := some (.fixed 6)
-      toughness := some (.fixed 6)
-      keywords := #[
-        Keyword.flying, Keyword.firstStrike, Keyword.vigilance,
-        Keyword.trample, Keyword.haste,
-        .protection (.color (.literal .black)),
-        .protection (.color (.literal .red))
-      ]
-      isToken := true
-    }
-  | .scrybSprites => {
-      name := "Scryb Sprites"
-      manaCost := { symbols := #[.colored .green] }
-      types := #[.creature]
-      subtypes := #[.faerie]
-      power := some (.fixed 1)
-      toughness := some (.fixed 1)
-      keywords := #[Keyword.flying]
-      isToken := true
-    }
-  | .lordOfThePit => {
-      name := "Lord of the Pit"
-      manaCost := { symbols := #[.generic 4, .colored .black, .colored .black, .colored .black] }
-      types := #[.creature]
-      subtypes := #[.demon]
-      power := some (.fixed 7)
-      toughness := some (.fixed 7)
-      keywords := #[Keyword.flying, Keyword.trample]
-      triggeredAbilities := #[
-        TriggeredAbility.ofPattern (.stepBegins .upkeep (.player .you))
-          (.ifCond
-            (.exists (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .you, .not (.sameAs .this)])))
-            (.moveZone (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .you, .not (.sameAs .this)]))
-              .graveyard .sacrifice { choice? := some { count := .exact (.const 1) } })
-            (.damage (.deal .this (.players .you) (.const 7))))
-      ]
-      isToken := true
-    }
-  | .baneslayerAngel => {
-      name := "Baneslayer Angel"
-      manaCost := { symbols := #[.generic 3, .colored .white, .colored .white] }
-      types := #[.creature]
-      subtypes := #[.angel]
-      power := some (.fixed 5)
-      toughness := some (.fixed 5)
-      keywords := #[
-        Keyword.flying, Keyword.firstStrike, Keyword.lifelink,
-        .protection (.subtype (.literal .demon)),
-        .protection (.subtype (.literal .dragon))
-      ]
-      isToken := true
-    }
-  | .giantBadger => {
-      name := "Giant Badger"
-      manaCost := { symbols := #[.generic 1, .colored .green, .colored .green] }
-      types := #[.creature]
-      subtypes := match CardSubtype.ofOracle? "Badger" with | some s => #[s] | none => #[]
-      power := some (.fixed 2)
-      toughness := some (.fixed 2)
-      triggeredAbilities := #[
-        TriggeredAbility.ofPattern (.blocks (.sameAs .this))
-          (Instruction.pumpFixed .this 2 2)
-      ]
-      isToken := true
-    }
-  | .blackLotus => {
-      name := "Black Lotus"
-      manaCost := ManaCost.zero
-      types := #[.artifact]
-      activatedAbilities := #[{
-        cost := CostSpec.ofItems #[.tapSelf, .sacrifice (.exact 1) .self]
-        effect := { body := .player (.addMana .you { spec := .oneOf .anyColor (.const 3) }) }
-      }]
-      isToken := true
-    }
-  | .ferozsBan => {
-      name := "Feroz's Ban"
-      manaCost := ManaCost.ofGeneric 6
-      types := #[.artifact]
-      staticAbilities := #[
-        .costModifier none (.spells .any (.hasType .creature)) (.increaseGeneric (.const 2))
-      ]
-      isToken := true
-    }
+/-- Realize a named Oracle-card token (CR 111.11 / MBC), delegating to
+`NamedCardToken.toCardDef` as the single source of truth. -/
+def namedCardTokenPrinted : NamedCardToken → CardDef :=
+  NamedCardToken.toCardDef
 
 /-- Realize a CR 111.10a–x predefined token into its printed `CardDef`. -/
 def predefinedTokenPrinted : PredefinedToken → CardDef

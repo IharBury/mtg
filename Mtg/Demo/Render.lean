@@ -1011,6 +1011,8 @@ def header (g : Game) (viewer : Option PlayerId := none) : String :=
           | .assistPlayer candidates =>
             let names := (List.range candidates.size).map fun i => s!"{i} {(g.player candidates[i]!).name}"
             s!"choose another player to assist (or decline): {String.intercalate ", " names}"
+          | .assistManaWindow =>
+            "may activate mana abilities to assist (CR 702.132a), then pay or decline"
           | .assistPay maxGeneric =>
             s!"choose 0–{maxGeneric} generic mana to pay with assist (chooseX/mode), or decline"
           | .secretBid .. =>

@@ -188,9 +188,9 @@ def snowLandwalk : KeywordAbility :=
   .landwalk (.all #[.hasType .land, .hasSupertype .snow])
 
 /-- True when multiple instances of `kw` are cumulative and must retain
-multiplicity (CR 702.21b / 702.33c / 702.41b / 702.44d / 702.56b / 702.75a /
-702.83b / 702.85 / 702.91b / 702.92b / 702.101b / 702.108b / 702.116b /
-702.121b / 702.125c / 702.144b / 702.157b / 702.164b). -/
+multiplicity (CR 113.2c; 702.21b / 702.33c / 702.41b / 702.44d / 702.56b /
+702.75a / 702.83b / 702.85 / 702.91b / 702.92a / 702.101b / 702.108b /
+702.116b / 702.121b / 702.125c / 702.144a / 702.157b / 702.164b). -/
 def isCumulative : KeywordAbility → Bool
   | .simple s => s.isCumulative
   | .ward _ | .toxic _ | .affinity _ | .squad _ | .multikicker _ | .replicate _ | .hideaway _

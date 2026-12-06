@@ -72,6 +72,7 @@ inductive ProposalChange where
   | loyaltyPaid (v : Bool)
   | choiceCostPaid (v : Bool)
   | assistAnnounced (v : Bool)
+  | assistPaymentDone (v : Bool)
   | assistPaidGeneric (n : Nat)
   | assistedBy (v : Option PlayerId)
 deriving Inhabited, BEq

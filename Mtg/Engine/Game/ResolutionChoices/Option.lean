@@ -1,4 +1,5 @@
 import Mtg.Engine.Card.PrintOracle
+import Mtg.Engine.Game.PriorityActions
 import Mtg.Engine.Game.ResolutionChoices.Common
 
 /-!
@@ -411,21 +412,32 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
   | .assistPlayer candidates =>
     match answer with
     | .decline =>
-      let g := g.changes #[.pending .none, .proposal (.assistAnnounced true), .proposal (.assistedBy none)]
+      let g := g.changes #[
+        .pending .none,
+        .proposal (.assistAnnounced true),
+        .proposal (.assistedBy none),
+        .proposal (.assistPaymentDone true)]
       let g := g.logMsg s!"{(g.player p).name} does not choose a player to assist"
       return g.advanceProposalWindow .afterPhyrexian
     | .mode idx =>
       let some helper := candidates[idx]? | throw "Choose another player to assist, or decline"
       if !g.stillInGame helper || helper == p then
         throw "Choose another player to assist"
-      let some prop := g.proposedSpell | return g.change (.pending .none)
-      let some spell := g.findObject? prop.spellId | return g.change (.pending .none)
-      let cap := g.assistMaxGeneric prop spell
       let g := g.changes #[
+        .proposal (.assistAnnounced true),
         .proposal (.assistedBy (some helper)),
-        .pending (.resolutionChoice helper (.chooseOption (.assistPay cap)))]
-      return g.logMsg s!"{(g.player p).name} chooses {(g.player helper).name} to assist (up to {cap} generic mana, CR 702.132a)"
+        .proposal (.assistPaymentDone false),
+        .pending (.resolutionChoice helper (.chooseOption .assistManaWindow))]
+      return g.logMsg
+        s!"{(g.player p).name} chooses {(g.player helper).name} to assist (CR 702.132a); {(g.player helper).name} may activate mana abilities"
     | _ => throw "Choose another player to assist (mode), or decline"
+  | .assistManaWindow =>
+    match answer with
+    | .accept | .decline =>
+      let g := (g.change (.pending .none)).logMsg
+        s!"{(g.player p).name} finishes activating mana abilities (CR 702.132a)"
+      return g.advanceProposalWindow .afterPhyrexian
+    | _ => throw "Activate mana abilities, or pay/decline when done (CR 702.132a)"
   | .assistPay maxGeneric =>
     let amt? : Option Nat :=
       match answer with
@@ -439,7 +451,8 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
     let mut g := g
     if k > 0 then
       let spend := g.proposedManaSpend prop
-      g ← g.payCost p (ManaCost.ofGeneric k) (spend := spend) (forObject := some prop.spellId)
+      g ← g.withProposalActionM .costAction fun g0 =>
+        g0.payCost p (ManaCost.ofGeneric k) (spend := spend) (forObject := some prop.spellId)
       g := g.logMsg s!"{(g.player p).name} pays \{{k}} to assist casting (CR 702.132a)"
     else
       g := g.logMsg s!"{(g.player p).name} pays 0 mana to assist"
@@ -447,9 +460,9 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
     g := g.changes #[
       .pending .none,
       .proposal (.cost newCost),
-      .proposal (.assistAnnounced true),
+      .proposal (.assistPaymentDone true),
       .proposal (.assistPaidGeneric k)]
-    return g.advanceProposalWindow .afterPhyrexian
+    g.finishProposedSpell
   | .secretBid remaining bids controller =>
     let bid? : Option Nat :=
       match answer with

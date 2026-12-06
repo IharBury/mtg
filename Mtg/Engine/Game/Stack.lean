@@ -168,8 +168,10 @@ structure ProposedSpell where
   choiceCostPaid : Bool := false
   /-- Upper bound on the resulting spell's mana value (CR 701.57a / 702.85a). -/
   maxCastManaValue? : Option Nat := none
-  /-- Whether Assist (CR 702.132) has been offered/resolved for this spell. -/
+  /-- Whether Assist (CR 702.132a) player selection has been completed for this spell. -/
   assistAnnounced : Bool := false
+  /-- Whether the chosen assisting player's CR 702.132a generic-mana payment step has finished. -/
+  assistPaymentDone : Bool := false
   /-- Generic mana paid by an assisting player via Assist (CR 702.132). -/
   assistPaidGeneric : Nat := 0
   /-- Assisting player who helped pay for this spell via Assist (CR 702.132). -/

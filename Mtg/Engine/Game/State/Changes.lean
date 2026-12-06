@@ -92,6 +92,7 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .loyaltyPaid v => { p with loyaltyPaid := v }
   | .choiceCostPaid v => { p with choiceCostPaid := v }
   | .assistAnnounced v => { p with assistAnnounced := v }
+  | .assistPaymentDone v => { p with assistPaymentDone := v }
   | .assistPaidGeneric n => { p with assistPaidGeneric := n }
   | .assistedBy v => { p with assistedBy? := v }
 

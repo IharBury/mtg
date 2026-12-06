@@ -193,18 +193,24 @@ and preserves singleton / 100-card Commander restrictions. -/
 #guard (mbcRuling 1789).comment.contains "Only the generic mana portion"
 #guard (mbcRuling 1790).comment.contains "mana of any type may be spent to cast"
 
-/- Rulings 1788–1790: Yume grants assist to the first spell you cast on your turn.
-Targets are chosen BEFORE choosing an assisting player; only generic mana can be
-paid by the helper (even under an `anyMana` permission, colored symbols don't
-become generic); when another player pays generic mana, both you and that player
-draw a card; a second spell the same turn does not have assist. -/
+/- Rulings 1788–1790 & CR 702.132a: Yume grants assist to the first spell you
+cast on your turn. Targets are chosen BEFORE choosing an assisting player; then
+the chosen helper gets a mana-ability window (caster cannot activate yet), then
+the caster gets their CR 601.2g mana-ability window (helper cannot activate
+anymore — even on an all-generic spell where the helper will pay all generic
+mana!), and only after both windows finish does the helper pay generic mana
+before the caster pays the remaining total cost. Under an `anyMana` permission,
+colored symbols still don't become generic (Ruling 1790); when another player
+pays generic mana, both players draw a card; if the caster can't pay the
+remaining cost, CR 734.1 reversal restores the helper's mana too. -/
 #guard
   let targetedSpell := fromOracle ["Guided Strike Test", "{2}{W}", "Sorcery",
     "Target creature gets +2/+2 until end of turn."]
   let g0 := addPermanent mbcMain yumeChroniclerOfValor ⟨0⟩ ⟨0⟩
   let g0 := addPermanent g0 grizzlyBears ⟨0⟩ ⟨0⟩
-  let g0 := withWhiteMana g0 ⟨0⟩ 1
-  let g0 := withGreenMana g0 ⟨1⟩ 2
+  let g0 := addPermanent g0 plains ⟨0⟩ ⟨0⟩
+  let g0 := addPermanent g0 forest ⟨1⟩ ⟨1⟩
+  let g0 := withGreenMana g0 ⟨1⟩ 1
   let g0 := addToHand g0 targetedSpell ⟨0⟩
   let h0Before := handSize g0 ⟨0⟩
   let h1Before := handSize g0 ⟨1⟩
@@ -217,15 +223,42 @@ draw a card; a second spell the same turn does not have assist. -/
     | .resolutionChoice ⟨0⟩ (.chooseOption (.assistPlayer _)) => true
     | _ => false
   let g1 := mustApply g1 ⟨0⟩ (.chooseMode 0) -- choose player 1 to assist
-  -- Ruling 1789: maxGeneric is 2 (not 3 — {W} cannot be paid via assist!)
+  -- CR 702.132a step 1: helper's mana-ability window opens BEFORE caster's window!
+  let helperWindowOpen := match g1.pending with
+    | .resolutionChoice ⟨1⟩ (.chooseOption .assistManaWindow) => true
+    | _ => false
+  let helperCanTapInOwnWindow := g1.canActivateManaAbility ⟨1⟩ && !g1.canActivateManaAbility ⟨0⟩
+  let g1 := mustApply g1 ⟨1⟩ (.tapForMana (namedPermanent g1 "Forest").id (.colored .green))
+  let g1 := mustApply g1 ⟨1⟩ .pay -- helper finishes mana abilities
+  -- CR 702.132a step 2: caster's CR 601.2g mana-ability window opens BEFORE helper pays!
+  let casterWindowOpen := g1.pending == .activateManaAbilities ⟨0⟩ &&
+    g1.canActivateManaAbility ⟨0⟩ && !g1.canActivateManaAbility ⟨1⟩
+  let g1 := mustApply g1 ⟨0⟩ (.tapForMana (namedPermanent g1 "Plains").id (.colored .white))
+  let g1 := mustApply g1 ⟨0⟩ .pay -- caster finishes mana abilities -> helper payment opens!
+  -- CR 702.132a step 3: helper pays generic mana (both mana-ability windows are now closed!)
   let assistCapIs2 := match g1.pending with
     | .resolutionChoice ⟨1⟩ (.chooseOption (.assistPay 2)) => true
     | _ => false
+  let noManaInPayStep := !g1.canActivateManaAbility ⟨1⟩ && !g1.canActivateManaAbility ⟨0⟩
   let rejects3 := !(g1.apply ⟨1⟩ (.chooseX 3)).isOk
-  let g1 := mustApply g1 ⟨1⟩ (.chooseX 2) -- player 1 pays {2}
-  let g1 := mustApply g1 ⟨0⟩ .pay -- player 0 pays {W}; Yume triggers!
+  let g1 := mustApply g1 ⟨1⟩ (.chooseX 2) -- player 1 pays {2}; caster immediately pays {W}; Yume triggers!
   let g1 := passBoth g1 -- Yume trigger resolves: both players draw a card!
   let bothDrew := handSize g1 ⟨0⟩ == h0Before && handSize g1 ⟨1⟩ == h1Before + 1
+  -- Purely generic spell ({2}): caster STILL gets CR 601.2g window even when helper pays all {2}!
+  let genSpell := fromOracle ["Free Relic Test", "{2}", "Artifact"]
+  let gGen := addPermanent mbcMain yumeChroniclerOfValor ⟨0⟩ ⟨0⟩
+  let gGen := addPermanent gGen plains ⟨0⟩ ⟨0⟩
+  let gGen := withGreenMana gGen ⟨1⟩ 2
+  let gGen := addToHand gGen genSpell ⟨0⟩
+  let gGen := mustApply gGen ⟨0⟩ (.cast (handCardNamed gGen ⟨0⟩ "Free Relic Test").id)
+  let gGen := mustApply gGen ⟨0⟩ (.chooseMode 0) -- choose player 1
+  let gGen := mustApply gGen ⟨1⟩ .decline -- helper finishes mana window
+  let genCasterWindow := gGen.pending == .activateManaAbilities ⟨0⟩
+  let gGen := mustApply gGen ⟨0⟩ (.tapForMana (namedPermanent gGen "Plains").id (.colored .white))
+  let gGen := mustApply gGen ⟨0⟩ .pay
+  let gGen := mustApply gGen ⟨1⟩ (.chooseX 2) -- helper pays all {2}; spell completes & caster kept {W}!
+  let genOk := genCasterWindow && (gGen.player ⟨0⟩).manaPool.get (.colored .white) == 1 &&
+    gGen.stack.any (fun e => (gGen.findObject? e.objectId).any (·.name == "Free Relic Test"))
   -- Ruling 1790: under `anyMana` permission on a {2}{W} spell from exile, assist cap is STILL 2 (not 3)!
   let gAny := addPermanent mbcMain yumeChroniclerOfValor ⟨0⟩ ⟨0⟩
   let gAny := addPermanent gAny grizzlyBears ⟨0⟩ ⟨0⟩
@@ -235,10 +268,14 @@ draw a card; a second spell the same turn does not have assist. -/
   let gAny := mustApply gAny ⟨0⟩ (.cast exSpell.id)
   let gAny := mustApply gAny ⟨0⟩ (.target (.permanent (namedPermanent gAny "Grizzly Bears").id))
   let gAny := mustApply gAny ⟨0⟩ (.chooseMode 0)
+  let gAny := mustApply gAny ⟨1⟩ .decline -- helper finishes mana window
+  let gAny := mustApply gAny ⟨0⟩ .pay -- caster finishes mana window -> assistPay opens
   let anyManaCapIs2 := match gAny.pending with
     | .resolutionChoice ⟨1⟩ (.chooseOption (.assistPay 2)) => true
     | _ => false
-  targetsFirst && assistPlayerOpen && assistCapIs2 && rejects3 && bothDrew && anyManaCapIs2
+  targetsFirst && assistPlayerOpen && helperWindowOpen && helperCanTapInOwnWindow &&
+    casterWindowOpen && assistCapIs2 && noManaInPayStep && rejects3 && bothDrew &&
+    genOk && anyManaCapIs2
 
 /-!
 ## 1791–1792 — Flitwing, Lyev Detective
@@ -573,8 +610,12 @@ second time and draws a card! -/
 
 /- Rulings 1827–1828: Thomil's `0` loyalty ability uses the stack (not a mana
 ability, CR 605.1a); his `-5` creates a Lord of the Pit token (7/7 flying trample
-Demon with upkeep sacrifice/7-damage trigger). -/
+Demon with upkeep sacrifice/7-damage trigger — deals 7 damage if you can't
+sacrifice another creature, including when an effect stops you from sacrificing
+creatures). -/
 #guard
+  let cantSacEnch := fromOracle ["No Sacrifice Test", "{1}{W}", "Enchantment",
+    "You can't sacrifice creatures."]
   let g := enterPermanent mbcMain thomilTheDestroyer ⟨0⟩
   let g := addPermanent g grizzlyBears ⟨0⟩ ⟨0⟩
   let th := namedPermanent g "Thomil, the Destroyer"
@@ -587,6 +628,17 @@ Demon with upkeep sacrifice/7-damage trigger). -/
   let lotp := namedPermanent g5 "Lord of the Pit"
   let lotpOk := lotp.printed.isToken && g5.power lotp == 7 && g5.toughness lotp == 7 &&
     g5.hasFlying lotp && g5.hasTrample lotp && g5.hasSubtype lotp .demon
-  usesStack && lotpOk
+  -- Normal upkeep: sacrifices Grizzly Bears, takes 0 damage
+  let lifeBeforeSac := (g5.player ⟨0⟩).life
+  let gSac := Idle.settle (mbcNextUpkeep (mbcNextUpkeep g5)) 20
+  let sacOk := !(gSac.permanentsOf ⟨0⟩).any (·.name == "Grizzly Bears") &&
+    (gSac.player ⟨0⟩).life == lifeBeforeSac
+  -- Upkeep when another creature exists but can't be sacrificed: Bears stays and Lord deals 7!
+  let gCant := addPermanent g5 cantSacEnch ⟨0⟩ ⟨0⟩
+  let lifeBeforeCant := (gCant.player ⟨0⟩).life
+  let gCant := Idle.settle (mbcNextUpkeep (mbcNextUpkeep gCant)) 20
+  let cantSacDeals7 := (gCant.permanentsOf ⟨0⟩).any (·.name == "Grizzly Bears") &&
+    (gCant.player ⟨0⟩).life == lifeBeforeCant - 7
+  usesStack && lotpOk && sacOk && cantSacDeals7
 
 end Mtg.Engine.MbcRulingTests

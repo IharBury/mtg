@@ -22,7 +22,8 @@ namespace Game
 def hasUniqueManaPayment (g : Game) : Bool :=
   match g.pending, g.proposedSpell with
   | .activateManaAbilities p, some prop =>
-    if !g.canPayLife p prop.payLife then false
+    if prop.assistedBy?.isSome && !prop.assistPaymentDone then false
+    else if !g.canPayLife p prop.payLife then false
     else if !g.sourceStillPayable prop then false
     else if !g.tapPreservesPostManaCosts p prop #[] then false
     else

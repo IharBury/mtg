@@ -560,10 +560,29 @@ private def redirectResolutionChoiceAfterLeave (g : Game) (p q : PlayerId)
         if cands'.isEmpty then (clearPending g, .none)
         else if cands' != candidates then (g, .resolutionChoice q (.chooseOption (.assistPlayer cands')))
         else (g, pending)
+    | .assistManaWindow =>
+      if q == p then
+        let g := clearPendingAnd g #[
+          .proposal (.assistAnnounced true),
+          .proposal (.assistedBy none),
+          .proposal (.assistPaymentDone true)]
+        if let some prop := g.proposedSpell then
+          if g.stillInGame prop.caster then
+            (g, .activateManaAbilities prop.caster)
+          else (g, .none)
+        else (g, .none)
+      else (g, pending)
     | .assistPay _ =>
       if q == p then
-        let g := clearPendingAnd g #[.proposal (.assistAnnounced true), .proposal (.assistedBy none)]
-        (g, .none)
+        let g := clearPendingAnd g #[
+          .proposal (.assistAnnounced true),
+          .proposal (.assistedBy none),
+          .proposal (.assistPaymentDone true)]
+        if let some prop := g.proposedSpell then
+          if g.stillInGame prop.caster then
+            (g, .activateManaAbilities prop.caster)
+          else (g, .none)
+        else (g, .none)
       else (g, pending)
     | .secretBid remaining bids controller =>
       let rem' := remaining.filter g.stillInGame

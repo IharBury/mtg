@@ -702,7 +702,7 @@ def toCardDef : NamedCardToken → CardDef
     }
   | .blackLotus => {
       name := "Black Lotus"
-      manaCost := ManaCost.empty
+      manaCost := ManaCost.zero
       types := #[.artifact]
       isToken := true
       activatedAbilities := #[{

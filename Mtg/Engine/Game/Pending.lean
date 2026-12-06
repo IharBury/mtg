@@ -466,7 +466,9 @@ inductive OptionChoiceKind where
       (cause : Option EventCause := none)
   /-- CR 702.132a Assist: caster chooses another player to help pay generic mana, or declines. -/
   | assistPlayer (candidates : Array PlayerId)
-  /-- CR 702.132a Assist: chosen helper may activate mana abilities and choose `0..maxGeneric` generic mana to pay. -/
+  /-- CR 702.132a Assist: chosen helper's mana-ability window, before the caster's CR 601.2g window. -/
+  | assistManaWindow
+  /-- CR 702.132a Assist: after both players' mana-ability windows finish, chosen helper pays `0..maxGeneric` generic mana before the caster pays the remaining cost. -/
   | assistPay (maxGeneric : Nat)
   /-- Secret number bid (Itazura, Lingering Wick): each remaining bidder chooses a Nat ≥ 0. -/
   | secretBid (remaining : Array PlayerId) (bids : Array (PlayerId × Nat)) (controller : PlayerId)

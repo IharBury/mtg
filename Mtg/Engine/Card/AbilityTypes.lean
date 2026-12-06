@@ -361,7 +361,7 @@ inductive PredefinedToken where
   | food
   /-- CR 111.10f: Colorless Clue artifact token. -/
   | clue
-  /-- CR 111.10g: Colorless Powerstone artifact token. -/
+  /-- CR 111.10h: Colorless Powerstone artifact token. -/
   | powerstone
   /-- CR 111.10i: Transforming colorless Incubator artifact token. -/
   | incubator

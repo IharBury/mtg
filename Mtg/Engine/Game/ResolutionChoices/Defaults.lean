@@ -233,6 +233,7 @@ def defaultChoiceAction (g : Game) (p : PlayerId) (choice : ResolutionChoice)
           else .decline
         | none => .decline
     | .assistPlayer _ => .decline
+    | .assistManaWindow => .decline
     | .assistPay _ => .decline
     | .secretBid .. => .chooseMode 0
     | .secretBidWinner tied _ => if tied.isEmpty then .decline else .chooseMode 0
