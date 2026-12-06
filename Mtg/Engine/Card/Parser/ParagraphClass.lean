@@ -191,7 +191,7 @@ def parseRulesCompositional (base : CardDef) (rules : List String) : Except Stri
         continue
       | none => return .error s!"unrecognized chapter on {c.name}: {pre}"
 
-    -- 4a. CR 719.3a Case `To solve — <condition>` triggered ability
+    -- 4a. CR 720.3a Case `To solve — <condition>` triggered ability
     if lbl? == some .toSolve then
       match parseTriggeredAbilityComp pre c.name with
       | some trs =>

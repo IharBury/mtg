@@ -95,7 +95,7 @@ structure Status where
   chosenNumber : Option Int := none
   /-- Saddled designation (CR 702.171b); cleared during cleanup, not copiable. -/
   saddled : Bool := false
-  /-- Solved designation for Cases (CR 719.3b); persists until the Case leaves the battlefield, not copiable. -/
+  /-- Solved designation for Cases (CR 720.3b); persists until the Case leaves the battlefield, not copiable. -/
   solved : Bool := false
   /-- Last noted mana type paid for an activation cost (e.g. Jeweled Amulet). -/
   notedManaType : Option ManaType := none
