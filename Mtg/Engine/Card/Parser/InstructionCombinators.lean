@@ -45,19 +45,21 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
         if !(lower altPart).contains "target " then
           (parseSingleClause qp { ctx with lastActionVar? := none } altPart).map (fun (i, _, _) => (i, .none))
             |>.orElse fun _ =>
-              match steps.back? with
-              | some (_, .damage (.deal _ prevTo _ prevFl)) =>
-                let altNorm := cleanClause (replaceCardNameOutsideQuotes altPart cardName "this permanent")
-                match splitFirstUnquotedCI? altNorm " deals " with
-                | some (srcStr, dmgTail) =>
-                  match dropSuffixCI? dmgTail " damage" with
-                  | some amtStr =>
-                    match parseObjWithCtx ctx srcStr, parseValueWithCtx ctx amtStr with
-                    | some (src, _), some amt => some (.damage (.deal src prevTo amt prevFl), .none)
-                    | _, _ => none
+              if hsteps : 0 < steps.size then
+                match (steps[steps.size - 1]'(by omega)).2 with
+                | .damage (.deal _ prevTo _ prevFl) =>
+                  let altNorm := cleanClause (replaceCardNameOutsideQuotes altPart cardName "this permanent")
+                  match splitFirstUnquotedCI? altNorm " deals " with
+                  | some (srcStr, dmgTail) =>
+                    match dropSuffixCI? dmgTail " damage" with
+                    | some amtStr =>
+                      match parseObjWithCtx ctx srcStr, parseValueWithCtx ctx amtStr with
+                      | some (src, _), some amt => some (.damage (.deal src prevTo amt prevFl), .none)
+                      | _, _ => none
+                    | none => none
                   | none => none
-                | none => none
-              | _ => none
+                | _ => none
+              else none
         else
           (recParse altPart { cardName, isTrigger := opts.isTrigger }).map fun e => (e.body, e.targets)
       if let some (altBody, altTargets) := altRes? then

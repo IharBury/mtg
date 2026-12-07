@@ -731,9 +731,9 @@ def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectL
       | [] => ""
       | [a] => a
       | [a, b] => s!"{a}, and {b}"
-      | a :: b :: rest =>
-        let xs := a :: b :: rest
-        s!"{String.intercalate ", " xs.dropLast}, and {xs.getLast (List.cons_ne_nil _ _)}"
+      | x :: xs =>
+        let all := x :: xs
+        s!"{String.intercalate ", " all.dropLast}, and {all.getLast (List.cons_ne_nil _ _)}"
     | .splitIntoPiles sp ch n d1 d2 =>
       let pilesS :=
         if sp == .you && ch == .opponents && n == 2 then

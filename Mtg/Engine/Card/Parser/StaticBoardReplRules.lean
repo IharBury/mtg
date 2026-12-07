@@ -46,7 +46,7 @@ private def parseFlexCounterCount? (rawC : String) : Option (ValueExpr × Option
     if let some spellPart := dropSuffixCI? maxRest " each turn" then
       let ws := splitWordsRaw spellPart
       if hws : ws.size >= 2 then
-        if let some n := parseNatWord? ws[0] then
+        if let some n := parseNatWord? (ws[0]'(by omega)) then
           let spTail := String.intercalate " " (ws.extract 1 ws.size).toList
           let spCore := (dropSuffixCI? spTail " spells").orElse (fun _ => dropSuffixCI? spTail " spell") |>.getD spTail
           let who? : Option PlayerFilter :=

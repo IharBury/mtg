@@ -565,7 +565,7 @@ def parseInspectLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : N
       | .sequentialPicks picks =>
         if hp : 0 < picks.size then
           let lastIdx := picks.size - 1
-          let (dLast, mLast) := picks[lastIdx]
+          let (dLast, mLast) := picks[lastIdx]'(by omega)
           if dLast == .exile && mLast.grantPlayPerm?.isNone then
             action := .sequentialPicks (picks.set lastIdx (dLast, { mLast with grantPlayPerm? := some gpp }) (by omega))
             ctx1 := c2

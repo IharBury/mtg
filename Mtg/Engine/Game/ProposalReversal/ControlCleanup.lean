@@ -40,7 +40,10 @@ def decideGameIfFinished (g : Game) : Option Game :=
       let w := living[0]!
       if living.any (fun pl => g.playerCantWin pl.id) then none
       else
-        let msg := g.formatWinMessage (living.map (·.id))
+        let winners := (living.map (·.id)).filter (fun p => decide (p.idx < g.players.size))
+        let msg := g.formatWinMessage winners (fun p hp => by
+          simp only [winners, Array.mem_filter, decide_eq_true_eq] at hp
+          exact hp.2)
         some (g.record (GameEvent.gameEnded g.turnNumber (.won w.id)) |>.logMsg msg)
     else none
 

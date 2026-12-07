@@ -42,37 +42,37 @@ Parley, surveil-reveal, shared keywords, Promise of Loyalty, Troi, and T'Pring. 
 
   -- 2a0b. 4-sentence `Emergent Ultimatum` (runs before `tryParseLibrarySeqIdiom?`)
   if sLow == "search your library for up to three monocolored cards with different names and exile them" then
-    if h3 : idx + 3 < sents.size then
-      let s1 := lower (cleanClause sents[idx + 1])
-      let s2 := lower (cleanClause sents[idx + 2])
-      let s3 := lower (cleanClause sents[idx + 3])
-      if s1 == "an opponent chooses one of those cards" &&
-          s2 == "shuffle that card into your library" &&
-          s3 == "you may cast the other cards without paying their mana costs" then
-        let (v0, ctx1) := ctx.allocVar
-        let (v1, ctx2) := ctx1.allocVar
-        let searchSpec : SearchLibrarySpec := {
-          searcher := .you
-          zones := .libraryOf .you
-          count := .upTo (.const 3)
-          filter := .colorCount .eq 1
-          groupConstraint? := some .distinctNames
-          dest := .exile
-          shuffle := false
-        }
-        let oppPick : Instruction := .moveZone (.stepObjects v0) (.library .owner .shuffledIn false) .put {
-          choice? := some { chooser := .player (.chosenBy .you (.exact 1) .opponent), count := .exact (.const 1) }
-        }
-        let castOthers : Instruction := .stack (.mayCastOrPlay (.diff (.stepObjects v0) (.stepObjects v1)) {
-          duration := .untilEndOfTurn, landsAllowed := false, castNow := true, freeCast := true
-        })
-        return some {
-          ctx := ctx2
-          steps := steps.push (some v0, .player (.searchLibrary searchSpec))
-                        |>.push (some v1, oppPick)
-                        |>.push (none, castOthers)
-          idx := idx + 4
-        }
+   if h3 : idx + 3 < sents.size then
+    let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+    let s2 := lower (cleanClause (sents[idx + 2]'(by omega)))
+    let s3 := lower (cleanClause sents[idx + 3])
+    if s1 == "an opponent chooses one of those cards" &&
+        s2 == "shuffle that card into your library" &&
+        s3 == "you may cast the other cards without paying their mana costs" then
+      let (v0, ctx1) := ctx.allocVar
+      let (v1, ctx2) := ctx1.allocVar
+      let searchSpec : SearchLibrarySpec := {
+        searcher := .you
+        zones := .libraryOf .you
+        count := .upTo (.const 3)
+        filter := .colorCount .eq 1
+        groupConstraint? := some .distinctNames
+        dest := .exile
+        shuffle := false
+      }
+      let oppPick : Instruction := .moveZone (.stepObjects v0) (.library .owner .shuffledIn false) .put {
+        choice? := some { chooser := .player (.chosenBy .you (.exact 1) .opponent), count := .exact (.const 1) }
+      }
+      let castOthers : Instruction := .stack (.mayCastOrPlay (.diff (.stepObjects v0) (.stepObjects v1)) {
+        duration := .untilEndOfTurn, landsAllowed := false, castNow := true, freeCast := true
+      })
+      return some {
+        ctx := ctx2
+        steps := steps.push (some v0, .player (.searchLibrary searchSpec))
+                      |>.push (some v1, oppPick)
+                      |>.push (none, castOthers)
+        idx := idx + 4
+      }
 
   -- 2a1. Multi-sentence Parley
   if sLow == "each player reveals the top card of their library, then draws a card" then
