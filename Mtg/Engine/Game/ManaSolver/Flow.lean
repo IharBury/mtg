@@ -601,18 +601,11 @@ def canCastImpendingWith (g : Game) (p : PlayerId) (o : GameObject)
   match kwFace.impending with
   | some (_, alt) =>
     let fromGraveyard := o.zone == .graveyard o.owner
-    let hadFlashbackPerm := fromGraveyard && g.flashbackUntilEot o
-    let hasPlayableFb :=
-      kwFace.flashback.any (fun mc => !mc.symbols.isEmpty) ||
-        (hadFlashbackPerm && !bc.manaCost.symbols.isEmpty)
-    let isFlashbackCast :=
-      fromGraveyard &&
-        (hasPlayableFb || ((kwFace.flashback.isSome || hadFlashbackPerm) &&
-          !g.controlsStaticPlayFromZone p o .graveyard))
+    let gyBlocksImpending := fromGraveyard && !g.controlsStaticPlayFromZone p o .graveyard
     let preparedBlocksImpending :=
       o.zone == .exile &&
         ((g.playPermissionFor? p o (face? := some bc)).bind (·.prepareSource)).isSome
-    !isFlashbackCast && !preparedBlocksImpending && g.canCastFrontFace p o &&
+    !gyBlocksImpending && !preparedBlocksImpending && g.canCastFrontFace p o &&
       let casterObj := { o with controller := some p }
       let impFace := { bc with manaCost := alt }
       let perms := g.playPermissionsFor p o

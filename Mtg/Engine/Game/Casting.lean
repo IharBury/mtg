@@ -72,6 +72,53 @@ def opponentsCantCastOnActiveTurn (g : Game) (p : PlayerId) : Bool :=
               EvalExpr.matchesPlayerFilter g env who p
           | _ => false
 
+/-- Error message if any battlefield/emblem static `.cantCastSpells` or `.maxSpellsPerTurn`
+rule forbids `p` from casting a spell with characteristics `face` (CR 101.2 / 601.2;
+e.g. Codie, Vociferous Codex; Deafening Silence). -/
+def spellCastRuleForbiddenError? (g : Game) (p : PlayerId) (card : GameObject) (face : CardDef) :
+    Option String := Id.run do
+  let mv := g.actualCastManaValue card face
+  let spellView := EvalExpr.spellFaceView g card face p mv
+  for o in g.battlefieldAndEmblems do
+    let srcCtrl := (g.controllerOf o).getD o.owner
+    if g.stillInGame srcCtrl then
+      let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
+      for ab in g.staticAbilities o do
+        match ab with
+        | .ruleModifying cond? rm =>
+          if cond?.all (EvalExpr.evalCondition g env) then
+            for r in rm.flatten do
+              match r with
+              | .player (.cantCastSpells who pred) =>
+                if pred != .anyObject && pred != .named .chosenOnSource &&
+                    EvalExpr.matchesPlayerFilter g env who p &&
+                    EvalExpr.evalObjectPred g env spellView pred then
+                  return some s!"{face.name} can't be cast ({g.name o})"
+              | .player (.maxSpellsPerTurn who limit pred) =>
+                if EvalExpr.matchesPlayerFilter g env who p &&
+                    EvalExpr.evalObjectPred g env spellView pred then
+                  let castSoFar := g.countMatchingSpellsCastThisTurn p env pred
+                  if castSoFar >= limit then
+                    return some s!"{(g.player p).name} can't cast more than {limit} matching spell(s) each turn ({g.name o})"
+              | _ => pure ()
+        | _ => pure ()
+  return none
+
+/-- Printed or granted Evoke alternative cost on `kwFace`, if any (CR 702.74a). -/
+def spellEvokeCost? (kwFace : CardDef) : Option CostSpec :=
+  kwFace.keywords.findSome? fun
+    | .evoke cs => some cs
+    | _ => none
+
+/-- Optional `"sacrifice any number of ..."` additional cost predicate on `face`, if any (e.g. Dargo). -/
+def optionalSacrificeAnyPred? (face : CardDef) : Option ObjectPred :=
+  face.additionalCosts.findSome? fun ac =>
+    if ac.optional then
+      ac.cost.items.findSome? fun
+        | .sacrifice .anyNumber (.filter pred) => some pred
+        | _ => none
+    else none
+
 /-- Minimum number of other cards in graveyard required by a `castRestriction` static on `face`,
 if any (Ruling 852). -/
 def castOnlyIfGraveyardAtLeast? (face : CardDef) : Option Nat :=
@@ -183,6 +230,7 @@ def canCastMorphFaceDown (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
     !g.splitSecondOnStack && !g.combatLocksNonManaAbilities &&
     !g.opponentsCantCastOnActiveTurn p && !g.spellNameForbidden "" &&
     !g.cantCastSpellsThisTurn p &&
+    (g.spellCastRuleForbiddenError? p o morphSpellFace).isNone &&
     g.mayPlay p o &&
     (if perms.isEmpty then
       g.timingAllowsCast p morphSpellFace (card? := some o)
@@ -190,19 +238,53 @@ def canCastMorphFaceDown (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
       cleanPerms.any (fun pm => pm.ignoreTiming || g.timingAllowsCast p morphSpellFace (card? := some o)) ||
         (g.mayCastExiledBySource p o && g.timingAllowsCast p morphSpellFace (card? := some o)))
 
+/-- Whether `p` can currently pay the non-mana picks and life of static alternative `CostSpec` `cs`. -/
+def canPayStaticAltCostNonMana (g : Game) (p : PlayerId) (spellId : ObjectId) (cs : CostSpec) : Bool :=
+  let picks := costPicksOfCostSpec cs
+  g.canPayLife p cs.payLife &&
+    (picks.isEmpty || g.costPicksPayable p (some spellId) picks)
+
+/-- Whether escape `CostSpec` `cs` is currently payable for `p` casting `rawFace` (`checkId`),
+allowing a sacrifice/discard additional cost on `rawFace` to supply graveyard cards
+(CR 601.2h / SPG ruling 1994). -/
+def escapeCostPayable (g : Game) (p : PlayerId) (checkId : ObjectId) (rawFace : CardDef)
+    (cs : CostSpec) : Bool :=
+  let hasSacOrDiscAdditional :=
+    rawFace.additionalCosts.any fun ac =>
+      ac.cost.items.any fun | .sacrifice .. | .discard .. => true | _ => false
+  g.canPayLife p cs.payLife &&
+    (hasSacOrDiscAdditional || g.canPayStaticAltCostNonMana p checkId cs)
+
+/-- All legal non-beam-me-up graveyard cast permissions for `p` casting `o` as `rawFace`
+(CR 601.2b / 118.9a / SPG ruling 1998): static graveyard permission (`.normalStatic`),
+payable Flashback costs (`.flashback cs`), and payable Escape costs (`.escape cs`). -/
+def legalGraveyardCastOptions (g : Game) (p : PlayerId) (o : GameObject) (rawFace : CardDef)
+    (hadFlashbackPerm : Bool := g.flashbackUntilEot o) : Array GyCastOption := Id.run do
+  if o.zone != .graveyard o.owner then return #[]
+  let mut out : Array GyCastOption := #[]
+  let checkObj := if rawFace == g.baseCard o then o else { o with printed := rawFace }
+  if g.controlsStaticPlayFromZone p checkObj .graveyard then
+    out := out.push .normalStatic
+  for cs in g.playableFlashbackCosts o rawFace hadFlashbackPerm do
+    if (!Game.flashbackRequiresDiscard cs || (g.discardableHandIds p).any (· != o.id)) &&
+        g.canPayLife p cs.payLife then
+      out := out.push (.flashback cs)
+  for cs in g.playableEscapeCosts p o rawFace do
+    if g.escapeCostPayable p o.id rawFace cs then
+      out := out.push (.escape cs)
+  return out
+
 /-- Whether `p` may begin to cast `o` using its front-face characteristics (CR 601.3). -/
 def canCastFrontFace (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   let rawFace := g.baseCard o
   let fromGraveyard := o.zone == .graveyard o.owner
-  let hadFlashbackPerm := fromGraveyard && g.flashbackUntilEot o
-  let fbCosts := if fromGraveyard then g.playableFlashbackCosts o rawFace hadFlashbackPerm else #[]
-  let hasPlayableFb := !fbCosts.isEmpty
-  let isFlashbackCast := fromGraveyard && hasPlayableFb
+  let gyOpts := if fromGraveyard then g.legalGraveyardCastOptions p o rawFace else #[]
   let perms := g.playPermissionsFor p o
   !g.isLand o && !g.splitSecondOnStack && !g.combatLocksNonManaAbilities &&
   !g.opponentsCantCastOnActiveTurn p && !g.spellNameForbidden (g.name o) &&
   !g.cantCastSpellsThisTurn p &&
-  (!fromGraveyard || isFlashbackCast || g.controlsStaticPlayFromZone p o .graveyard) &&
+  (g.spellCastRuleForbiddenError? p o rawFace).isNone &&
+  (!fromGraveyard || !gyOpts.isEmpty) &&
   (o.zone != .library p || g.isCreature o || g.controlsStaticPlayFromZone p o .library) &&
   g.mayPlay p o &&
   g.graveyardCastThresholdMet p o.id rawFace &&
@@ -214,7 +296,6 @@ def canCastFrontFace (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
         (!perm.payLifeEqualManaValue || g.canPayLife p (g.objectManaValue o))) ||
       (g.mayCastExiledBySource p o && g.timingAllowsCast p rawFace (card? := some o))) &&
   (g.mandatorySacrificeError? p o.id rawFace).isNone &&
-  (!isFlashbackCast || fbCosts.any (fun cs => !Game.flashbackRequiresDiscard cs || (g.discardableHandIds p).any (· != o.id))) &&
   -- Untargeted permanents, and untargeted instants/sorceries with a modeled
   -- effect (e.g. Night's Whisper), may be proposed (CR 601.3).
   if rawFace.isModal then
@@ -359,7 +440,7 @@ def proposalAltCleanPerm? (g : Game) (prop : ProposedSpell) (altFace : CardDef) 
   match g.findObject? prop.spellId with
   | none => none
   | some spell =>
-    if prop.sneakAttacker.isSome || prop.beamMeUpCreature.isSome ||
+    if !prop.gyCastAnnounced || prop.sneakAttacker.isSome || prop.beamMeUpCreature.isSome ||
         GameEvent.castWithFlashback g.events prop.spellId ||
         (prop.origPerm.bind (·.prepareSource)).isSome ||
         g.isForcedWithoutManaCostProposal prop then
@@ -494,12 +575,6 @@ def spellStaticAltCostSpec? (g : Game) (p : PlayerId) (spell : GameObject) (face
     (origZoneKind : ZoneKind := spell.zone.kind) : Option CostSpec :=
   (g.spellStaticAltCostWithSource? p spell face origZoneKind).map Prod.fst
 
-/-- Whether `p` can currently pay the non-mana picks and life of static alternative `CostSpec` `cs`. -/
-def canPayStaticAltCostNonMana (g : Game) (p : PlayerId) (spellId : ObjectId) (cs : CostSpec) : Bool :=
-  let picks := costPicksOfCostSpec cs
-  g.canPayLife p cs.payLife &&
-    (picks.isEmpty || g.costPicksPayable p (some spellId) picks)
-
 /-- Whether `prop` may legally offer choosing a static `CostModification.alternativeCost` at CR 601.2b. -/
 def proposalCanChooseAltCostSpec (g : Game) (prop : ProposedSpell) : Bool :=
   !prop.altCostAnnounced && prop.chosenAltCast.isNone &&
@@ -513,6 +588,25 @@ def proposalCanChooseAltCostSpec (g : Game) (prop : ProposedSpell) : Bool :=
       !spell.isAdventureSpell &&
         let rawFace := g.baseCard spell
         match g.spellStaticAltCostSpec? prop.caster spell rawFace (origZoneKind := prop.original.zone.kind) with
+        | some cs =>
+          (g.proposalAltCleanPerm? prop { rawFace with manaCost := cs.mana }).isSome &&
+            g.canPayStaticAltCostNonMana prop.caster prop.spellId cs
+        | none => false
+
+/-- Whether `prop` may legally offer choosing Evoke at CR 601.2b (CR 702.74a / 118.9a). -/
+def proposalCanChooseEvoke (g : Game) (prop : ProposedSpell) : Bool :=
+  !prop.altCostAnnounced && prop.chosenAltCast.isNone &&
+    prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone &&
+    !GameEvent.castWithFlashback g.events prop.spellId &&
+    (prop.origPerm.bind (·.prepareSource)).isNone &&
+    !g.isForcedWithoutManaCostProposal prop &&
+    match g.findObject? prop.spellId with
+    | none => false
+    | some spell =>
+      !spell.isAdventureSpell &&
+        let rawFace := g.baseCard spell
+        let kwFace := { rawFace with keywords := g.proposedSpellKeywords prop spell }
+        match spellEvokeCost? kwFace with
         | some cs =>
           (g.proposalAltCleanPerm? prop { rawFace with manaCost := cs.mana }).isSome &&
             g.canPayStaticAltCostNonMana prop.caster prop.spellId cs
@@ -596,7 +690,7 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
         (explicitAltCost := true)
         (useImplicitPermissions := false)
     (impFace, cost)
-  | some .costSpec =>
+  | some .costSpec | some .evoke | some .escape =>
     let altMana := (prop.altCostSpec?.map (·.mana)).getD ManaCost.empty
     let altFace : CardDef := { rawFace with manaCost := altMana }
     let cost :=
@@ -664,6 +758,8 @@ def validateFrontFaceCast (g : Game) (p : PlayerId) (card : GameObject) (face : 
     throw "You may only cast creature spells from the top of your library"
   if g.spellNameForbidden face.name then
     throw s!"Spells named {face.name} can't be cast"
+  if let some err := g.spellCastRuleForbiddenError? p card face then
+    throw err
   if face.isLand then
     throw "Lands are played, not cast (CR 305)"
   if let some err := g.castRestrictionError? p card.id face then
@@ -706,11 +802,7 @@ def canCastAdventure (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   | some adv =>
     let face := adv.toCardDef
     let fromGraveyard := o.zone == .graveyard o.owner
-    let hadFlashbackPerm := fromGraveyard && g.flashbackUntilEot o
-    let hasPlayableFb :=
-      face.flashback.any (fun mc => !mc.symbols.isEmpty) ||
-        (hadFlashbackPerm && !face.manaCost.symbols.isEmpty)
-    let isFlashbackCast := fromGraveyard && hasPlayableFb
+    let gyOpts := if fromGraveyard then g.legalGraveyardCastOptions p o face else #[]
     let perms := g.playPermissionsFor p o
     let advPerms := perms.filter (!·.fromAdventure)
     !g.splitSecondOnStack &&
@@ -718,8 +810,9 @@ def canCastAdventure (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
     !g.opponentsCantCastOnActiveTurn p &&
     !g.spellNameForbidden face.name &&
     !g.cantCastSpellsThisTurn p &&
+    (g.spellCastRuleForbiddenError? p o face).isNone &&
     !g.adventureExileForbidsRecast o (some p) &&
-    (!fromGraveyard || isFlashbackCast || g.controlsStaticPlayFromZone p o .graveyard) &&
+    (!fromGraveyard || !gyOpts.isEmpty) &&
     -- CR 601.3e / 716.3a: the Adventure's own (Instant / Sorcery) characteristics decide
     -- whether a creature-only library-top permission applies.
     (o.zone != .library p || face.isCreature ||
@@ -734,7 +827,6 @@ def canCastAdventure (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
           (!perm.payLifeEqualManaValue || g.canPayLife p face.manaValue)) ||
         (g.mayCastExiledBySource p o && g.timingAllowsCast p face (card? := some o))) &&
     (g.mandatorySacrificeError? p o.id face).isNone &&
-    (!(isFlashbackCast && face.flashbackDiscard) || (g.discardableHandIds p).any (· != o.id)) &&
     let tcs := g.evalLayer3 o
     if face.isModal then
       face.modes.any (fun e =>

@@ -284,6 +284,17 @@ The first slice of the engine models the two-player game:
   once-ever triggers, second-main-phase-only triggers, multiple Flashback cost
   selection (CR 702.34a), acorn counters, and its official Gatherer Oracle
   rulings
+- *Special Guests* (SPG): every unique official Gatherer SPG card is parsed
+  from official Gatherer Oracle text and modeled, including Evoke (CR 702.74),
+  Escape (CR 702.138), Champion (CR 702.72), Vanishing (CR 702.63), Partner
+  Commander pairing (CR 702.124), Council's dilemma voting (CR 701.38), coin
+  flipping (CR 705) and die rolling (CR 706), draw-redirection and
+  discard-to-library-top / shuffle-instead / global graveyard-exile
+  replacements, global artifact/land enters-tapped replacements, skipped draw
+  steps and additional upkeep steps, pay-any-amount-of-life choices,
+  all-zones color additions, sequential top-library picks, repeat-while mill
+  loops, spell-cast and combat-attacker/blocker limit rules, combat-damage
+  prevention, and its official Gatherer Oracle rulings
 - cleanup without priority except the CR 514.3a state-based-action window
 - a console demo with a heuristic opponent or multiplayer interactive play,
   including choosing the starting player (CR 103.1), `autopay` to activate

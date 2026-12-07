@@ -232,16 +232,21 @@ def applyUnified (g : Game) (controller : PlayerId) (effect : Effect)
     let trigSubj? := g.resolvingAbilityObject?.bind (·.triggerCauseId)
     let trigSubjs := (g.resolvingAbilityObject?.map (·.triggerCauseIds)).getD #[]
     let trigCtrl? := g.resolvingAbilityObject?.bind (·.triggerCauseController)
+    let trigCausePlayers := (g.resolvingAbilityObject?.map (·.triggerCausePlayers)).getD #[]
     let trigSubjCtrl? :=
       ((trigSubj?.bind g.findObject?).bind fun o =>
         if o.isOnBattlefield then g.controllerOf o else none)
       |>.orElse (fun _ => (trigSubj?.bind g.lastKnownBefore?).bind (·.controller))
       |>.orElse (fun _ => trigCtrl?)
-    let damagedP? := trigCtrl?.orElse (fun _ => g.loggedLastCombatDamagePlayer)
+    let damagedPs : Array PlayerId :=
+      if !trigCausePlayers.isEmpty then trigCausePlayers
+      else match trigCtrl?.orElse (fun _ => g.loggedLastCombatDamagePlayer) with
+        | some p => #[p]
+        | none => #[]
     let trigPlayers : Array (TriggerPlayerRole × PlayerId) :=
       (match trigSubjCtrl? with | some p => #[(.controllerOfSubject, p)] | none => #[]) ++
       (match trigCtrl? with | some p => #[(.actor, p)] | none => #[]) ++
-      (match damagedP? with | some p => #[(.damagedPlayer, p)] | none => #[])
+      (damagedPs.map fun p => (.damagedPlayer, p))
     let ctx : InterpCtx := {
       controller
       sourceId := srcId?

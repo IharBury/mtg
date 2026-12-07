@@ -19,7 +19,7 @@ open Mtg.Engine.Tests
 open Mtg.Engine.Tests.Idle
 
 #guard uniqueMshOracleRulingCount == 376
-#guard uniqueOracleRulingCount == 1963
+#guard uniqueOracleRulingCount == 2321
 #guard uniqueMshOracleRulings.all (fun r => (mshRuling r.id).id == r.id)
 #guard (mshRuling 360).comment.contains "Power-up"
 #guard (mshRuling 363).comment.contains "cast using teamwork"

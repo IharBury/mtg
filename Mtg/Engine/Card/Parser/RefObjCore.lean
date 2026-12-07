@@ -142,6 +142,8 @@ def parsePossessivePlayerWithCtx (ctx : DiscourseCtx) (raw : String) :
   else if l == "its owner's" || l == "their owner's" || l == "their owners'" then
     let obj := ctx.lastSubject?.getD (if ctx.isTrigger then .triggerSubject else .this)
     some (.ownerOf obj, ctx)
+  else if l == "each of those opponents'" || l == "each of those opponents" then
+    some (ctx.triggerPlayerRole?.getD (.triggerPlayer .damagedPlayer), ctx)
   else if l == "that player's" || l == "that opponent's" then
     match ctx.lastPlayer? with
     | some p => some (p, ctx)
@@ -201,7 +203,12 @@ def parseZoneSetWithCtx (ctx : DiscourseCtx) (raw : String) : Option (ZoneSetSpe
       let (p, c2) := (parsePossessivePlayerWithCtx ctx "target opponent's").getD (.target 0, ctx)
       (.ofPlayer p, r, c2)
     else
-      (.any, s, ctx)
+      match sl.splitFirstLow? "'s " with
+      | some (whoRaw, r) =>
+        match parsePossessivePlayerWithCtx ctx (whoRaw ++ "'s") with
+        | some (p, c2) => (.ofPlayer p, r, c2)
+        | none => (.any, s, ctx)
+      | none => (.any, s, ctx)
   -- Parse zone list separated by `", "`, `" and/or "`, `" or "`, `" and "`
   let zParts :=
     rest.replace ", and/or " "|" |>.replace " and/or " "|" |>.replace ", " "|"
@@ -410,7 +417,15 @@ private def remapZoneSetTarget0 (idx : Nat) (zs : ZoneSetSpec) : ZoneSetSpec :=
               np.filter.pred
           | none => np.filter.pred
         else np.filter.pred
-      return some (.inZones zs0 pred0, ctx)
+      let pred1 :=
+        match ctx.lastPlayer? with
+        | some (.target _) | none => pred0
+        | some lp =>
+          ({ onObjectPred := fun
+              | .ownedBy { relation := .anyPlayer, pred := .thatPlayer } => .ownedBy (.ofExpr lp)
+              | .controlledBy { relation := .anyPlayer, pred := .thatPlayer } => .controlledBy (.ofExpr lp)
+              | p => p } : ExprTransform).mapObjectPred pred0
+      return some (.inZones zs0 pred1, ctx)
   return none
 
 /-- Parse an `ObjectExpr` with `DiscourseCtx`:
@@ -431,8 +446,13 @@ partial def parseObjWithCtx (ctx : DiscourseCtx) (raw : String) :
   -- Set difference (`"<A> other than <B>"`, e.g. `"Wizard token you control other than those cards"`)
   if let some (aStr, bStr) := sl.splitFirstLow? " other than " then
     let bLow := lower bStr
-    if bLow == "those cards" || bLow == "it" || bLow == "them" || bLow == "that token" || bLow == "that creature" then
-      if let some (aObj, ctx1) := parseObjWithCtx ctx aStr then
+    if bLow == "those cards" || bLow == "it" || bLow == "them" || bLow == "that token" || bLow == "that creature" ||
+        bLow.startsWith "the objects from step " then
+      let aCtx :=
+        if bLow.startsWith "the objects from step " && lower aStr == "those cards" then
+          { ctx with lastActionVar? := some ⟨0⟩ }
+        else ctx
+      if let some (aObj, ctx1) := parseObjWithCtx aCtx aStr then
         if let some (bObj, ctx2) := parseObjWithCtx ctx1 bStr then
           return some (.diff aObj bObj, ctx2)
   if let some res := parseObjLinkedAndSpecial? ctx sl then

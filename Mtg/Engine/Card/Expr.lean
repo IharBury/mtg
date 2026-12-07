@@ -107,6 +107,7 @@ inductive ObjectHistoryPred where
   | putIntoGraveyardFromAnywhereThisTurn
   | putIntoGraveyardFromLibraryThisTurn
   | enteredFrom (zone : ZoneKind) (yourZone : Bool := false)
+  | drawnThisTurn
 
 /-- Pure predicate over an object's Layer 1–7d characteristics, status, relations,
 and turn/cast history (35 constructors, < 40 tag budget). -/
@@ -176,7 +177,7 @@ inductive ObjectExpr where
   | union (exprs : Array ObjectExpr)
   | diff (lhs rhs : ObjectExpr)
 
-/-- Pure integer-valued expression (CR 107 / 608.2h; 18 constructors). -/
+/-- Pure integer-valued expression (CR 107 / 608.2h; 19 constructors). -/
 inductive ValueExpr where
   | const (n : Int)
   | chosenX
@@ -195,6 +196,7 @@ inductive ValueExpr where
   | castCount (kind : CastCountKind) (obj : ObjectExpr)
   | stepMetric (metric : StepMetric) (v : VarId)
   | chosenNumberOnSource
+  | countSacrificedThisTurn (who : PlayerExpr) (pred : ObjectPred) (excludeCostPaid : Bool := false)
   | binary (op : ArithOp) (lhs rhs : ValueExpr)
 
 end
@@ -343,6 +345,9 @@ def ofPlayer (z : ZoneKind) (who : PlayerExpr) : ZoneSetSpec :=
 def handOf (who : PlayerExpr) : ZoneSetSpec := ofPlayer .hand who
 def graveyardOf (who : PlayerExpr) : ZoneSetSpec := ofPlayer .graveyard who
 def libraryOf (who : PlayerExpr) : ZoneSetSpec := ofPlayer .library who
+/-- All game zones (battlefield, stack, hand, library, graveyard, exile, command; e.g. Painter's Servant). -/
+def allZones : ZoneSetSpec :=
+  { zones := #[.battlefield, .stack, .hand, .library, .graveyard, .exile, .command], owner := .any }
 
 end ZoneSetSpec
 

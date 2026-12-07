@@ -116,4 +116,5 @@ keep working.
 - `StarTrekStardates`: Star Trek Stardates (SDS) Phyrexian mana payment, static alternative costs, dual-color devotion, mill replacements, modal spell counts, opponent-hand play/reveal/ability-lock, and SDS card checks
 - `MysteryBoosterCommander`: Mystery Booster Commander Edition (MBC) Rulebreaker Commander deck validation, Demonstrate, Assist, Saddle, Start your engines! / max speed, Living Weapon, player-attached Auras, named-card tokens, secret bidding, and unruled MBC card checks
 - `MysteryBoosterCommanderAcorn`: Mystery Booster Commander Edition (Acorn) (MBA) Conjure (including all 13 conjured non-token cards and the Power Nine), Case (`To solve` / `Solved`), Perpetual modifiers, Forage, Celebration, once-ever triggers, second-main-phase triggers, multiple Flashback costs, and end-to-end card checks
+- `SpecialGuests`: Special Guests (SPG) Darkness combat damage prevention, Dolmen Gate attacking-creature prevention, Root Maze global artifact/land enters-tapped replacement, Lord of Atlantis, Tragic Slip Morbid, Mystic Snake, Damnation, Galvanic Blast Metalcraft, Green Sun's Zenith, Warping Wail, Mind Twist, and unruled SPG card checks
 -/

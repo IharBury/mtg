@@ -124,6 +124,12 @@ inductive StaticPlayerRule where
   | cantActivateAbilities (who : PlayerFilter)
   /-- Matching players play with their hands revealed (CR 402.2 / 701.16). -/
   | playWithHandRevealed (who : PlayerFilter)
+  /-- Matching players can't cast more than `limit` spell(s) matching `spellPred` each turn
+  (CR 101.2 / 601.2, e.g. Deafening Silence). -/
+  | maxSpellsPerTurn (who : PlayerFilter := .any) (limit : Nat := 1)
+      (spellPred : ObjectPred := .anyObject)
+  /-- Matching players skip `step` (CR 614.10, e.g. Necrodominance). -/
+  | skipStep (who : PlayerFilter := .you) (step : Step)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Pre-game Commander deckbuilding rulebreaker exception (MBC; 3 constructors). -/
@@ -141,7 +147,7 @@ deriving Inhabited, BEq, HasTextChange
 
 /-- Rule-modifying static abilities affecting play permissions, timing,
 counterability, opening-hand placement, and commander eligibility
-(CR 101.2 / 103.6 / 401.2 / 601.2–3 / 606.3 / 903.3; 11 constructors). -/
+(CR 101.2 / 103.6 / 401.2 / 601.2–3 / 606.3 / 702.138 / 903.3; 12 constructors). -/
 inductive StaticPlayRule where
   /-- Players may look at (or play with revealed when `revealedToAll := true`)
   the top card of their library any time (CR 401.2 / 401.5). -/
@@ -172,6 +178,9 @@ inductive StaticPlayRule where
   | grantKeywordToSpells (who : PlayerFilter := .you) (spellPred : ObjectPred := .anyObject)
       (kw : KeywordAbility) (nextOnly : Bool := false)
       (nthEachTurn? : Option Nat := none) (duringYourTurnOnly : Bool := false)
+  /-- Each card matching `cardPred` in `who`'s graveyard has escape with escape cost
+  equal to the card's mana cost plus `extraCost` (CR 702.138a, e.g. Underworld Breach). -/
+  | grantEscape (who : PlayerFilter := .you) (cardPred : ObjectPred) (extraCost : CostSpec)
   /-- This spell can't be cast unless `unlessCond` holds (CR 601.2 / 101.2). -/
   | castRestriction (unlessCond : Condition)
   /-- If this card is in your opening hand, you may begin the game with it on the
@@ -188,7 +197,7 @@ inductive StaticPlayRule where
 deriving Inhabited, BEq, HasTextChange
 
 /-- Rule-modifying static abilities affecting combat declarations and combat damage
-assignment (CR 508 / 509 / 510 / 701.15 / 701.43; 19 constructors). -/
+assignment (CR 508 / 509 / 510 / 701.15 / 701.43; 22 constructors). -/
 inductive StaticCombatRule where
   /-- Matching creatures can't attack (CR 508.1c). -/
   | cantAttack (subject : StaticSubject := .self)
@@ -219,10 +228,19 @@ inductive StaticCombatRule where
   | attackDespiteDefender (subject : StaticSubject := .self)
   /-- No more than `maxAttackers` creature(s) can attack `subject` each combat (CR 508.1c). -/
   | maxAttackersPerPermanent (subject : StaticSubject := .self) (maxAttackers : Nat)
+  /-- No more than `maxAttackers` creature(s) can attack `defending` each combat
+  (CR 508.1c, e.g. Mirri, Weatherlight Duelist; does not restrict attacking planeswalkers). -/
+  | maxAttackersAtPlayer (defending : PlayerFilter := .you) (maxAttackers : Nat := 1)
+  /-- Matching creatures can't attack a player they have already attacked this turn
+  (CR 508.1c, e.g. Port Razer; does not restrict attacking planeswalkers). -/
+  | cantAttackPlayerAlreadyAttackedThisTurn (subject : StaticSubject := .self)
   /-- Matching creatures can't block, or can't block unless `unlessCond?` holds (CR 509.1b). -/
   | cantBlock (subject : StaticSubject := .self) (unlessCond? : Option Condition := none)
   /-- Creatures matching `blockerPred` can't block creatures matching `attackerPred` (CR 509.1b). -/
   | cantBlockMatching (blockerPred : ObjectPred) (attackerPred : ObjectPred)
+  /-- Matching players can't block with more than `maxBlockers` creature(s) this combat
+  (CR 509.1b, e.g. Mirri, Weatherlight Duelist). -/
+  | maxBlockersPerPlayer (who : PlayerFilter := .opponent) (maxBlockers : Nat := 1)
   /-- Matching creatures can't be blocked (CR 509.1b). -/
   | cantBeBlocked (subject : StaticSubject := .self)
   /-- Matching creatures can't be blocked by creatures matching `blockerPred` (CR 509.1b). -/
@@ -519,6 +537,8 @@ structure MoveMods where
   exileUntilSourceLeaves : Bool := false
   /-- CR 607: link exiled cards to the source object. -/
   linkToSource : Bool := false
+  /-- CR 702.72c: mark exiled permanent(s) as championed by the source permanent. -/
+  championExile : Bool := false
   delayedReturn? : Option DelayedReturnSpec := none
   grantPlayPerm? : Option GrantPlayPermSpec := none
   choice? : Option MoveChoiceSpec := none
@@ -605,8 +625,8 @@ inductive PermanentOp where
   | modifyCounters (mode : CounterModifyMode) (objs : ObjectExpr)
       (choice? : Option MoveChoiceSpec := none)
   | attach (attachment : ObjectExpr) (toObj : ObjectExpr) (chooseFromPool : Bool := false)
-  /-- CR 303.4d / 701.3: Attach a player-enchanting Aura to player `who`. -/
-  | attachToPlayer (attachment : ObjectExpr) (who : PlayerExpr)
+  /-- CR 303.4d / 701.3: Attach a player-enchanting Aura to player `who` (optionally chosen at random). -/
+  | attachToPlayer (attachment : ObjectExpr) (who : PlayerExpr) (atRandom : Bool := false)
   | transform (objs : ObjectExpr)
   | turnFaceUp (objs : ObjectExpr)
   | phaseOut (objs : ObjectExpr) (untilPlayerNextTurn? : Option PlayerExpr := none)
@@ -639,22 +659,26 @@ inductive InspectSource where
   | outsideTheGame (who : PlayerExpr) (count : Nat)
 deriving Inhabited, BEq, HasTextChange
 
-/-- Where unchosen cards from `PlayerOp.inspectLibrary` go (7 constructors). -/
+/-- Where unchosen cards from `PlayerOp.inspectLibrary` go (8 constructors). -/
 inductive RestPlacement where
   | leaveInPlace
   | topAnyOrder
   | bottomRandom
   | bottomAnyOrder
+  | hand
   | graveyard
   | exile
   | shuffleIntoLibrary
 deriving DecidableEq, Inhabited, BEq
 
-/-- What happens to inspected cards in `PlayerOp.inspectLibrary` (5 constructors). -/
+/-- What happens to inspected cards in `PlayerOp.inspectLibrary` (6 constructors). -/
 inductive InspectAction where
   /-- Choose matching cards from the inspected set and move them to `dest`. -/
   | takeMatching (filter : ObjectPred) (count : ExprCountRange) (dest : DestZoneSpec)
       (mods : MoveMods := {}) (revealTaken : Bool := false) (atRandom : Bool := false)
+  /-- Sequentially pick one remaining inspected card for each `(dest, mods)` in order
+  (e.g. Expressive Iteration: 1 to hand, 1 to bottom, 1 to exile with play permission). -/
+  | sequentialPicks (picks : Array (DestZoneSpec × MoveMods))
   /-- Split inspected cards into piles (`Fact or Fiction`, `Riddles in the Dark`). -/
   | splitIntoPiles (splitter : PlayerExpr) (chooser : PlayerExpr) (pileCount : Nat := 2)
       (chosenDest : DestZoneSpec) (otherDest : DestZoneSpec)
@@ -709,8 +733,8 @@ inductive ResolutionChoiceKind where
   | playerWithMostLife
 deriving Inhabited, BEq, HasTextChange
 
-/-- Player actions aligned with `RulesEvent.player` (CR 106 / 121 / 701 / 726;
-19 constructors). -/
+/-- Player actions aligned with `RulesEvent.player` (CR 106 / 121 / 701 / 705 / 706 / 726;
+21 constructors). -/
 inductive PlayerOp where
   | drawCards (who : PlayerExpr) (amount : ValueExpr)
   | scry (who : PlayerExpr) (amount : ValueExpr)
@@ -737,6 +761,10 @@ inductive PlayerOp where
   revealed and controller chooses a bidder tied for the highest number (binding
   `stepPlayers` to that player and `stepMetric .chosenNumber` to that number). -/
   | secretNumberBid (bidders : PlayerFilter)
+  /-- CR 705.2: `who` flips a coin (binds `stepSucceeded := won`). -/
+  | flipCoin (who : PlayerExpr)
+  /-- CR 706.1a: `who` rolls a `sides`-sided die (binds `stepMetric .dieResult`). -/
+  | rollDie (who : PlayerExpr) (sides : Nat := 6)
 deriving Inhabited, BEq, HasTextChange
 
 namespace PlayerOp
@@ -769,6 +797,7 @@ deriving Inhabited, BEq, HasTextChange
 inductive StackOp where
   | counterStack (objs : ObjectExpr) (exileInstead : Bool := false)
       (ifPermanentMayCastFree : Bool := false)
+      (ifMatchingToBattlefield? : Option ObjectPred := none)
   | copyStackObject (objs : ObjectExpr) (copies : ValueExpr := .const 1)
       (mayChooseNewTargets : Bool := true)
   | chooseNewTargets (objs : ObjectExpr) (optional : Bool := true)
@@ -780,10 +809,13 @@ inductive StackOp where
   | demonstrateCopy (objs : ObjectExpr)
 deriving Inhabited, BEq, HasTextChange
 
-/-- Iteration domain for `Instruction.forEach` (4 constructors). -/
+/-- Iteration domain for `Instruction.forEach` (5 constructors). -/
 inductive ForEachSpec where
-  | eachPlayer (filter : PlayerFilter)
+  | eachPlayer (filter : PlayerFilter) (simultaneous : Bool := false)
   | eachObject (objs : ObjectExpr)
+  /-- `chooser` chooses `count` object(s) from `objs` (non-targeted resolution choice),
+  then iterates `body` once per chosen object (e.g. Sylvan Library, Expropriate). -/
+  | chosenObjects (chooser : PlayerExpr) (objs : ObjectExpr) (count : ExprCountRange)
   | eachTargetSlot
   | repeatTimes (count : ValueExpr)
 deriving Inhabited, BEq, HasTextChange

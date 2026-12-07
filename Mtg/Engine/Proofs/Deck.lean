@@ -441,7 +441,8 @@ private theorem instructionManaColors_preserves_subset :
       | .optional _ none _ _ _ => exact colorSetSubset_refl a
       | .moveZone .. | .create .. | .permanent .. | .damage .. | .life ..
       | .turn .. | .stack .. | .installEffect .. | .queueReflexiveTrigger ..
-      | .noop | .seq .. | .bind .. | .ifCond .. | .chooseModes .. | .forEach .. =>
+      | .noop | .seq .. | .bind .. | .ifCond .. | .chooseModes .. | .forEach ..
+      | .repeatWhile .. | .councilsDilemma .. =>
         exact colorSetSubset_refl a
       | .player (.drawCards ..) | .player (.scry ..) | .player (.surveil ..)
       | .player (.inspectLibrary ..) | .player (.searchLibrary ..) | .player (.reveal ..)
@@ -449,7 +450,8 @@ private theorem instructionManaColors_preserves_subset :
       | .player (.explore ..) | .player (.amass ..) | .player (.connive ..)
       | .player (.empowerPlaneswalker ..) | .player (.discover ..)
       | .player (.setStatus ..) | .player (.choose ..)
-      | .player (.giveCounters ..) | .player (.secretNumberBid ..) =>
+      | .player (.giveCounters ..) | .player (.secretNumberBid ..)
+      | .player (.flipCoin ..) | .player (.rollDie ..) =>
         exact colorSetSubset_refl a }
 
 private theorem foldl_colorSetSubset {α : Type} (xs : Array α) (init : ColorSet)
@@ -1023,80 +1025,112 @@ theorem validateCommanderDeck_ok_iff (commanders cards : Array CardDef)
       omega
     have hcmdEmptyF : commanders.isEmpty = false := Bool.eq_false_iff.mpr hcmdEmpty
     simp only [hcmdEmptyF, Bool.false_eq_true, ↓reduceIte]
-    -- 2. Commander eligibility check
-    cases hel : checkEligibleCommanders commanders.toList with
-    | error e =>
-      simp only [Except.bind]
+    -- 1b. CR 702.124: At most 2 commanders, and both must have Partner if 2.
+    by_cases hgt2 : commanders.size > 2
+    · simp only [hgt2, ↓reduceIte, Except.bind]
       constructor
       · intro h; cases h
-      · intro hv
-        have hok := (checkEligibleCommanders_ok_iff commanders.toList).mpr hv.2.1
-        rw [hel] at hok; cases hok
-    | ok u =>
-      cases u
-      have helProp := (checkEligibleCommanders_ok_iff commanders.toList).mp hel
-      change (if _ then _ else _) = Except.ok () ↔ _
-      -- 3. Deck size check + delegate remaining checks to none/some tail lemmas
-      cases hnm : (commanders.filterMap CardDef.rulebreaker?).any fun
-          | .noMaxDeckSize => true
-          | _ => false with
-      | true =>
-        simp only [↓reduceIte]
-        by_cases hlt : commanders.size + cards.size < 100
-        · simp only [hlt, ↓reduceIte, Except.bind]
+      · intro hv; have := hv.2.1; omega
+    · have hle2 : commanders.size ≤ 2 := by omega
+      simp only [hgt2, ↓reduceIte]
+      by_cases hpartBad : (commanders.size == 2 && !commanders.all fun c => c.hasSimpleKeyword .partner) = true
+      · simp only [hpartBad, ↓reduceIte, Except.bind]
+        constructor
+        · intro h; cases h
+        · intro hv
+          have ⟨h2b, hnb⟩ := Bool.and_eq_true_iff.mp hpartBad
+          have h2 : commanders.size = 2 := beq_iff_eq.mp h2b
+          have hallT : commanders.all (fun c => c.hasSimpleKeyword .partner) = true :=
+            Array.all_eq_true_iff_forall_mem.mpr fun c hc => hv.2.2.1 h2 c (Array.mem_def.mp hc)
+          simp [hallT] at hnb
+      · have hpartBadF : (commanders.size == 2 && !commanders.all fun c => c.hasSimpleKeyword .partner) = false :=
+          Bool.eq_false_iff.mpr hpartBad
+        have hpartProp : commanders.size = 2 →
+            ∀ cmd ∈ commanders.toList, cmd.hasSimpleKeyword .partner = true := by
+          intro h2 cmd hcmd
+          have hallT : commanders.all (fun c => c.hasSimpleKeyword .partner) = true := by
+            cases hall : commanders.all (fun c => c.hasSimpleKeyword .partner) with
+            | true => rfl
+            | false =>
+              have : (commanders.size == 2 && !commanders.all fun c => c.hasSimpleKeyword .partner) = true := by
+                rw [hall]; simp [h2]
+              exact absurd this hpartBad
+          exact Array.all_eq_true_iff_forall_mem.mp hallT cmd (Array.mem_def.mpr hcmd)
+        simp only [hpartBadF, Bool.false_eq_true, ↓reduceIte]
+        -- 2. Commander eligibility check
+        cases hel : checkEligibleCommanders commanders.toList with
+        | error e =>
+          simp only [Except.bind]
           constructor
           · intro h; cases h
-          · intro hv; have := hv.2.2.1; omega
-        · simp only [hlt, ↓reduceIte]
-          have hge : 100 ≤ commanders.size + cards.size := by omega
-          cases extraColor? with
-          | none =>
-            dsimp only
-            apply Iff.trans (validateAfterCounts_none_ok_iff (commanders ++ cards) cards
-              (commanderColorIdentity commanders) _ (commanders.filterMap CardDef.rulebreaker?) _)
-            constructor
-            · intro h'
-              exact ⟨hcmdPos, helProp, hge, h'.1, (fun _ hc _ => by cases hc), h'.2.1, h'.2.2⟩
-            · intro hv
-              exact ⟨hv.2.2.2.1, hv.2.2.2.2.2.1, hv.2.2.2.2.2.2⟩
-          | some ec =>
-            dsimp only
-            apply Iff.trans (validateAfterCounts_some_ok_iff (commanders ++ cards) cards
-              (commanderColorIdentity commanders) _ (commanders.filterMap CardDef.rulebreaker?) _ ec)
-            constructor
-            · intro h'
-              exact ⟨hcmdPos, helProp, hge, h'.1, (fun ec' heq => by cases heq; exact h'.2.1), h'.2.2.1, h'.2.2.2⟩
-            · intro hv
-              exact ⟨hv.2.2.2.1, hv.2.2.2.2.1 ec rfl, hv.2.2.2.2.2.1, hv.2.2.2.2.2.2⟩
-      | false =>
-        simp only [Bool.false_eq_true, ↓reduceIte]
-        by_cases heq : commanders.size + cards.size = 100
-        · have hne : (commanders.size + cards.size != 100) = false := by simp [heq]
-          simp only [hne, Bool.false_eq_true, ↓reduceIte]
-          cases extraColor? with
-          | none =>
-            dsimp only
-            apply Iff.trans (validateAfterCounts_none_ok_iff (commanders ++ cards) cards
-              (commanderColorIdentity commanders) _ (commanders.filterMap CardDef.rulebreaker?) _)
-            constructor
-            · intro h'
-              exact ⟨hcmdPos, helProp, heq, h'.1, (fun _ hc _ => by cases hc), h'.2.1, h'.2.2⟩
-            · intro hv
-              exact ⟨hv.2.2.2.1, hv.2.2.2.2.2.1, hv.2.2.2.2.2.2⟩
-          | some ec =>
-            dsimp only
-            apply Iff.trans (validateAfterCounts_some_ok_iff (commanders ++ cards) cards
-              (commanderColorIdentity commanders) _ (commanders.filterMap CardDef.rulebreaker?) _ ec)
-            constructor
-            · intro h'
-              exact ⟨hcmdPos, helProp, heq, h'.1, (fun ec' heq' => by cases heq'; exact h'.2.1), h'.2.2.1, h'.2.2.2⟩
-            · intro hv
-              exact ⟨hv.2.2.2.1, hv.2.2.2.2.1 ec rfl, hv.2.2.2.2.2.1, hv.2.2.2.2.2.2⟩
-        · have hne : (commanders.size + cards.size != 100) = true := bne_iff_ne.mpr heq
-          simp only [hne, ↓reduceIte, Except.bind]
-          constructor
-          · intro h; cases h
-          · intro hv; exact absurd hv.2.2.1 heq
+          · intro hv
+            have hok := (checkEligibleCommanders_ok_iff commanders.toList).mpr hv.2.2.2.1
+            rw [hel] at hok; cases hok
+        | ok u =>
+          cases u
+          have helProp := (checkEligibleCommanders_ok_iff commanders.toList).mp hel
+          change (if _ then _ else _) = Except.ok () ↔ _
+          -- 3. Deck size check + delegate remaining checks to none/some tail lemmas
+          cases hnm : (commanders.filterMap CardDef.rulebreaker?).any fun
+              | .noMaxDeckSize => true
+              | _ => false with
+          | true =>
+            simp only [↓reduceIte]
+            by_cases hlt : commanders.size + cards.size < 100
+            · simp only [hlt, ↓reduceIte, Except.bind]
+              constructor
+              · intro h; cases h
+              · intro hv; have := hv.2.2.2.2.1; omega
+            · simp only [hlt, ↓reduceIte]
+              have hge : 100 ≤ commanders.size + cards.size := by omega
+              cases extraColor? with
+              | none =>
+                dsimp only
+                apply Iff.trans (validateAfterCounts_none_ok_iff (commanders ++ cards) cards
+                  (commanderColorIdentity commanders) _ (commanders.filterMap CardDef.rulebreaker?) _)
+                constructor
+                · intro h'
+                  exact ⟨hcmdPos, hle2, hpartProp, helProp, hge, h'.1, (fun _ hc _ => by cases hc), h'.2.1, h'.2.2⟩
+                · intro hv
+                  exact ⟨hv.2.2.2.2.2.1, hv.2.2.2.2.2.2.2.1, hv.2.2.2.2.2.2.2.2⟩
+              | some ec =>
+                dsimp only
+                apply Iff.trans (validateAfterCounts_some_ok_iff (commanders ++ cards) cards
+                  (commanderColorIdentity commanders) _ (commanders.filterMap CardDef.rulebreaker?) _ ec)
+                constructor
+                · intro h'
+                  exact ⟨hcmdPos, hle2, hpartProp, helProp, hge, h'.1, (fun ec' heq => by cases heq; exact h'.2.1), h'.2.2.1, h'.2.2.2⟩
+                · intro hv
+                  exact ⟨hv.2.2.2.2.2.1, hv.2.2.2.2.2.2.1 ec rfl, hv.2.2.2.2.2.2.2.1, hv.2.2.2.2.2.2.2.2⟩
+          | false =>
+            simp only [Bool.false_eq_true, ↓reduceIte]
+            by_cases heq : commanders.size + cards.size = 100
+            · have hne : (commanders.size + cards.size != 100) = false := by simp [heq]
+              simp only [hne, Bool.false_eq_true, ↓reduceIte]
+              cases extraColor? with
+              | none =>
+                dsimp only
+                apply Iff.trans (validateAfterCounts_none_ok_iff (commanders ++ cards) cards
+                  (commanderColorIdentity commanders) _ (commanders.filterMap CardDef.rulebreaker?) _)
+                constructor
+                · intro h'
+                  exact ⟨hcmdPos, hle2, hpartProp, helProp, heq, h'.1, (fun _ hc _ => by cases hc), h'.2.1, h'.2.2⟩
+                · intro hv
+                  exact ⟨hv.2.2.2.2.2.1, hv.2.2.2.2.2.2.2.1, hv.2.2.2.2.2.2.2.2⟩
+              | some ec =>
+                dsimp only
+                apply Iff.trans (validateAfterCounts_some_ok_iff (commanders ++ cards) cards
+                  (commanderColorIdentity commanders) _ (commanders.filterMap CardDef.rulebreaker?) _ ec)
+                constructor
+                · intro h'
+                  exact ⟨hcmdPos, hle2, hpartProp, helProp, heq, h'.1, (fun ec' heq' => by cases heq'; exact h'.2.1), h'.2.2.1, h'.2.2.2⟩
+                · intro hv
+                  exact ⟨hv.2.2.2.2.2.1, hv.2.2.2.2.2.2.1 ec rfl, hv.2.2.2.2.2.2.2.1, hv.2.2.2.2.2.2.2.2⟩
+            · have hne : (commanders.size + cards.size != 100) = true := bne_iff_ne.mpr heq
+              simp only [hne, ↓reduceIte, Except.bind]
+              constructor
+              · intro h; cases h
+              · intro hv; exact absurd hv.2.2.2.2.1 heq
 
 theorem isLegalCommanderDeck_eq_true_iff (commanders cards : Array CardDef)
     (extraColor? : Option Color := none) :

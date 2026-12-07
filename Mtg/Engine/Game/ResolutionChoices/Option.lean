@@ -33,7 +33,8 @@ namespace Game
       let g := if recordDilemma then g.record (GameEvent.facedDilemma g.turnNumber p) else g
       let hasBranch := g.topInterp?.any fun st =>
         match st.stack.back? with
-        | some (.chooseBranch ..) | some (.afterLibraryTopBottom ..) => true
+        | some (.chooseBranch ..) | some (.afterLibraryTopBottom ..)
+        | some (.councilsDilemmaVote ..) => true
         | _ => false
       if hasBranch then
         return (g.deliverModeChoice idx).finishResolutionChoice
@@ -601,6 +602,88 @@ namespace Game
     return g.advanceProposalWindow .entry
   | _ => throw "Choose a flashback cost (mode)"
 
+@[noinline] private def answerChooseOptionGyCast (g : Game) (p : PlayerId)
+    (options : Array GyCastOption) (answer : ChoiceAnswer) : Except String Game := do
+  match answer with
+  | .mode idx =>
+    let some chosen := options[idx]? | throw "Choose how to cast the spell from your graveyard (CR 601.2b)"
+    let some prop := g.proposedSpell | return g.change (.pending .none)
+    let some spell := g.findObject? prop.spellId | return g.change (.pending .none)
+    let rawFace := g.baseCard spell
+    match chosen with
+    | .normalStatic =>
+      let prop' : ProposedSpell :=
+        { prop with gyCastAnnounced := true, gyCastOptions := #[] }
+      let (_, newCost) := prop'.effectiveFaceAndCost g spell
+      let g := g.changes #[
+        .pending .none,
+        .proposal (.gyCastAnnounced true),
+        .proposal (.cost newCost)]
+      let g := g.logMsg s!"{(g.player p).name} chooses to cast {g.name spell} from their graveyard (CR 601.2b)"
+      return g.advanceProposalWindow .entry
+    | .flashback cs =>
+      let needsDisc := Game.flashbackRequiresDiscard cs
+      if needsDisc && (g.discardableHandIds p).isEmpty then
+        throw s!"{g.name spell}'s flashback cost requires discarding a card"
+      if !g.canPayLife p cs.payLife then
+        throw s!"{(g.player p).name} cannot pay {cs.toNotation}"
+      let g := g.record (GameEvent.announced g.turnNumber prop.spellId (costs := #[.flashback]))
+      let g :=
+        if prop.hadFlashbackPerm then
+          g.createEffect (.flashbackUntilEot prop.spellId) (cause := some (.gameRule .spellCast))
+        else g
+      let spell' := (g.findObject? prop.spellId).getD spell
+      let prop' : ProposedSpell :=
+        { prop with
+          gyCastAnnounced := true
+          gyCastOptions := #[]
+          flashbackCostAnnounced := true
+          flashbackCostSpec? := some cs
+          needsDiscardCard := prop.needsDiscardCard || needsDisc
+          payLife := cs.payLife
+          alternativeCost := true
+          altCostAnnounced := true }
+      let (_, newCost) := prop'.effectiveFaceAndCost g spell'
+      let g := g.changes #[
+        .pending .none,
+        .proposal (.gyCastAnnounced true),
+        .proposal (.flashbackCostAnnounced true),
+        .proposal (.flashbackCostSpec (some cs)),
+        .proposal (.needsDiscardCard (prop.needsDiscardCard || needsDisc)),
+        .proposal (.payLife cs.payLife),
+        .proposal (.alternativeCost true),
+        .proposal (.altCostAnnounced true),
+        .proposal (.cost newCost)]
+      let g := g.logMsg s!"{(g.player p).name} chooses flashback ({cs.toNotation}) (CR 601.2b / 702.34a)"
+      return g.advanceProposalWindow .entry
+    | .escape cs =>
+      if !g.escapeCostPayable p prop.spellId rawFace cs then
+        throw s!"{(g.player p).name} cannot pay {cs.toNotation}"
+      let g := g.record (GameEvent.announced g.turnNumber prop.spellId (costs := #[.escape]))
+      let spell' := (g.findObject? prop.spellId).getD spell
+      let prop' : ProposedSpell :=
+        { prop with
+          gyCastAnnounced := true
+          gyCastOptions := #[]
+          chosenAltCast := some .escape
+          altCostAnnounced := true
+          altCostSpec? := some cs
+          payLife := cs.payLife
+          alternativeCost := true }
+      let (_, newCost) := prop'.effectiveFaceAndCost g spell'
+      let g := g.changes #[
+        .pending .none,
+        .proposal (.gyCastAnnounced true),
+        .proposal (.chosenAltCast (some .escape)),
+        .proposal (.altCostAnnounced true),
+        .proposal (.altCostSpec (some cs)),
+        .proposal (.payLife cs.payLife),
+        .proposal (.alternativeCost true),
+        .proposal (.cost newCost)]
+      let g := g.logMsg s!"{(g.player p).name} chooses escape ({cs.toNotation}) (CR 601.2b / 702.138a)"
+      return g.advanceProposalWindow .entry
+  | _ => throw "Choose how to cast the spell from your graveyard (mode)"
+
 /-- Handle `ResolutionChoice.chooseOption`. -/
 def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectId)
     (kind : OptionChoiceKind) (answer : ChoiceAnswer) : Except String Game :=
@@ -616,6 +699,21 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
     answerChooseOptionBidDemoAura g p kind answer
   | .flashbackCost options =>
     answerChooseOptionFlashbackCost g p options answer
+  | .graveyardCastPermission options =>
+    answerChooseOptionGyCast g p options answer
+  | .payLifeAmount maxLife _ =>
+    let amt? : Option Nat :=
+      match answer with
+      | .decline => some 0
+      | .mode n => some n
+      | _ => none
+    match amt? with
+    | none => .error s!"Choose an amount of life to pay (0 to {maxLife}), or decline"
+    | some n =>
+      if n > maxLife then
+        .error s!"You can pay at most {maxLife} life (CR 119.4)"
+      else
+        .ok ((g.deliverPayLifeAmount n).finishResolutionChoice)
 
 end Game
 end Mtg.Engine

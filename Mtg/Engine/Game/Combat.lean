@@ -145,13 +145,19 @@ def declareAttackersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (id
          | none => s!"{g.player p |>.name} attacks {(g.player dest).name} with {g.name o}")
     return g
   let mut g := g
-  -- Tomik, Orzhov Lawmage (ruling 834): checked on the whole declaration.
+  -- Tomik, Orzhov Lawmage (ruling 834) & Mirri, Weatherlight Duelist: checked on the whole declaration.
   for pw in g.battlefield do
     if g.isPlaneswalker pw && g.planeswalkerAttackedByOneAtMost pw then
       let n := (g.battlefield.filter (fun a =>
         a.status.attacking && a.status.attackingPlaneswalker? == some pw.id)).size
       if n > 1 then
         throw s!"No more than one creature can attack {g.name pw} each combat"
+  for pl in g.livingOpponents p do
+    if let some cap := g.maxAttackersAtPlayer pl.id then
+      let n := (g.battlefield.filter (fun a =>
+        a.status.attacking && a.status.attackingTarget == some (.player pl.id))).size
+      if n > cap then
+        throw s!"No more than {cap} creature(s) can attack {pl.name} each combat"
   for o in g.permanentsOf p do
     if g.mustAttackIfAble o && !ids.contains o.id then
       let onlyBlockedByTomik :=
@@ -159,7 +165,12 @@ def declareAttackersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (id
           (g.attackTaxPerCreature pl.id == 0 &&
             !g.playerCantAttackTarget p pl.id &&
             !g.creatureCantAttackDest o pl.id false &&
-            !(g.hasFlying o && g.leftoverFlyingRestriction pl.id)) ||
+            !(g.hasFlying o && g.leftoverFlyingRestriction pl.id) &&
+            (match g.maxAttackersAtPlayer pl.id with
+             | some cap =>
+               (g.battlefield.filter (fun a =>
+                 a.status.attacking && a.status.attackingTarget == some (.player pl.id))).size < cap
+             | none => true)) ||
           (g.permanentsOf pl.id).any fun pw =>
             g.isPlaneswalker pw &&
               !(g.cantAttackJace p pw) &&
@@ -197,6 +208,11 @@ def declareBlockersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ass
     throw "Not time to declare blockers"
   if p != g.currentBlockersPlayer then
     throw "Only the defending player declares blockers"
+  if let some cap := g.maxBlockersForPlayer p then
+    let distinctBlockers : Array ObjectId := assignments.foldl (fun acc (bid, _) =>
+      if acc.contains bid then acc else acc.push bid) #[]
+    if distinctBlockers.size > cap then
+      throw s!"{(g.player p).name} can't block with more than {cap} creature(s) this combat"
   let (g, rest) ← g.withBatchExcept (some (.turnBased .declareBlockers)) fun g => do
     let mut g := g
     let mut decls : Array (EventObject × ObjectId) := #[]

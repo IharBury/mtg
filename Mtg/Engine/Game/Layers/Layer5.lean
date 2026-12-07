@@ -89,20 +89,34 @@ private def evalLayer5Aux (g : Game) : Nat → GameObject → ColorSet
               match ab with
               | .continuous cond? sc mod =>
                 if sc.zones.zones.contains o.zone.kind then
-                  for m in mod.flatten do
-                    match m with
-                    | .modifyColors cm =>
-                      acc := acc.push {
-                        idx := acc.size
-                        ts := srcTs
-                        applies := fun cur =>
-                          let colorFn : GameObject → ColorSet := fun x =>
-                            if x.id == o.id then cur else peerColorOf x
-                          g.matchesStaticScopeCore src srcCtrl o sc colorFn &&
-                            cond?.all (fun c => g.evalStaticCondCore src srcCtrl c colorFn)
-                        mod := cm
-                      }
-                    | _ => pure ()
+                  let validObjForAllZones :=
+                    sc.zones != ZoneSetSpec.allZones ||
+                      match o.zone with
+                      | .battlefield => true
+                      | .stack => !(g.baseCard o).types.isEmpty || o.status.faceDown
+                      | .command => !(g.baseCard o).types.isEmpty
+                      | _ => isDiscardableCard o
+                  if validObjForAllZones then
+                    for m in mod.flatten do
+                      match m with
+                      | .modifyColors cm =>
+                        let resolvedCm? : Option ColorSetMod :=
+                          if cm.useChosenColorOnSource then
+                            src.status.chosenColor.map fun ch =>
+                              { cm with colors := ColorSet.singleton ch, useChosenColorOnSource := false }
+                          else some cm
+                        if let some resolvedCm := resolvedCm? then
+                          acc := acc.push {
+                            idx := acc.size
+                            ts := srcTs
+                            applies := fun cur =>
+                              let colorFn : GameObject → ColorSet := fun x =>
+                                if x.id == o.id then cur else peerColorOf x
+                              g.matchesStaticScopeCore src srcCtrl o sc colorFn &&
+                                cond?.all (fun c => g.evalStaticCondCore src srcCtrl c colorFn)
+                            mod := resolvedCm
+                          }
+                      | _ => pure ()
               | _ => pure ()
             return acc
           if hasStaticCol then

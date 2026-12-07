@@ -93,7 +93,8 @@ def expandedKeywordTriggers (ks : Array KeywordAbility) : Array TriggeredAbility
     match k with
     | .simple .exalted | .simple .decayed | .simple .myriad | .simple .undying
     | .simple .battleCry | .simple .melee | .demonstrate | .livingWeapon
-    | .squad _ | .hideaway _ | .suspend _ _ | .replicate _ =>
+    | .squad _ | .hideaway _ | .suspend _ _ | .replicate _
+    | .evoke _ | .champion _ | .vanishing _ =>
       acc ++ (KeywordAbility.expand k).triggeredAbilities
     | _ => acc) #[]
 

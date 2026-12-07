@@ -879,7 +879,7 @@ def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) : Game × Arra
     (live.foldl (fun g o =>
       (g.record (GameEvent.removedFromCombat g.turnNumber (g.snapshot o) (cause := cause)))
         |>.logMsg s!"{g.name o} is removed from combat (CR 506.4)") g, #[])
-  | .attachToPlayer attExpr whoExpr =>
+  | .attachToPlayer attExpr whoExpr atRandom =>
     let atts := (resolveLiveObjects g env attExpr).filter (fun o => o.isOnBattlefield && g.isAura o)
     let (chooser, candidates) :=
       match whoExpr with
@@ -897,10 +897,16 @@ def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) : Game × Arra
             g := g.attachAuraToPlayer liveAtt legal[0]! (cause := some cause)
           else if legal.size > 1 then
             let rest := (atts.extract (idx + 1) atts.size).map (·.id)
-            g := g.beginResolutionChoice chooser
-              (.chooseOption (.attachAuraToPlayer liveAtt.id legal rest))
-              s!"{(g.player chooser).name} chooses a player to attach {g.name liveAtt} to"
-            return (g, #[])
+            if atRandom then
+              g := g.changes #[
+                .pending (.resolveRandom (.chooseIndex legal.size)),
+                .afterRandom (.continueInterpreter ctx.controller)]
+              return (g, #[.afterRandomIndex (.attachAuraToRandomPlayer liveAtt.id legal rest whoExpr cause)])
+            else
+              g := g.beginResolutionChoice chooser
+                (.chooseOption (.attachAuraToPlayer liveAtt.id legal rest))
+                s!"{(g.player chooser).name} chooses a player to attach {g.name liveAtt} to"
+              return (g, #[])
       return (g, #[])
   | .noteActivationManaType objs =>
     let abId? := g.resolvingAbility

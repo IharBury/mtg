@@ -61,7 +61,7 @@ deriving instance Repr for
 deriving instance Repr for ManaPoolPalette, ManaSpec, ManaProductionSpec
 
 deriving instance Repr for
-  DivisionKind, GroupTargetConstraint, RecipientPred, TargetDomain,
+  DivisionKind, GroupTargetConstraint, RecipientPred, StackAbilityTargetKind, TargetDomain,
   TargetSlot, CrossSlotRelation, CrossSlotConstraint, TargetSpec,
   TargetPreference
 

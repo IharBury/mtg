@@ -192,10 +192,15 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
     else if cands.size == 1 then
       (g.discardFromHandRandomly chooser cands[0]!.id, #[])
     else
+      let remCont : Array InterpCont :=
+        if hi > 1 then
+          #[.seqRest #[.moveZone objs .graveyard .discard
+              { mods with choice? := some { ch with count := .exact (.const (hi - 1)) } }]]
+        else #[]
       (g.changes #[
         .pending (.resolveRandom (.chooseObject (cands.map (·.id)))),
         .afterRandom (.continueInterpreter chooser)],
-       #[.afterRandomObject (.discard chooser)])
+       remCont.push (.afterRandomObject (.discard chooser)))
   else if hi == 0 then
     (g, #[])
   else if let some (.hasType ty) := ch.unlessMatching? then
@@ -358,19 +363,22 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
     else
       let hiEff := min hi cands.size
       let canDecline := lo == 0
+      let distinctNames := ch.groupConstraint? == some .distinctNames
       let prompt :=
-        if canDecline then s!"choose up to {hiEff} object(s), or decline"
-        else if lo == hiEff then s!"choose {lo} object(s)"
-        else s!"choose {lo} to {hiEff} object(s)"
+        let dnStr := if distinctNames then " with different names" else ""
+        if canDecline then s!"choose up to {hiEff} object(s){dnStr}, or decline"
+        else if lo == hiEff then s!"choose {lo} object(s){dnStr}"
+        else s!"choose {lo} to {hiEff} object(s){dnStr}"
       let defPick : ObjectChoiceDefault :=
-        if lo > 0 then .first lo
+        if distinctNames then .distinctNames hiEff
+        else if lo > 0 then .first lo
         else if verb == .destroy || verb == .discard || verb == .sacrifice then .decline
         else .first hiEff
       (g.beginResolutionChoice chooser
         (.chooseObjects {
           candidates := cands.map (·.id)
           prompt
-          policy := .range lo hiEff canDecline
+          policy := .range lo hiEff canDecline distinctNames
           defaultPick := defPick
           action := .resumeInterp
           liveZone? := uniformLiveZone chooser cands
@@ -384,10 +392,14 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
     Array GameObject :=
   let live :=
     let raw := resolveLiveObjects g env objs
-    -- CR 400.7: exiling `.this` from a permanent ability only finds the battlefield permanent;
-    -- a resolving spell exiling itself (e.g. Chronomantic Escape) moves itself from `.stack`.
+    -- CR 400.7: exiling `.this` from a non-spell ability only finds the object if it is
+    -- still in an active zone of the triggering ability (battlefield for permanents,
+    -- graveyard for graveyard-active abilities like Bridge from Below); a resolving spell
+    -- exiling itself (e.g. Chronomantic Escape) moves itself from `.stack`.
     if objs == .this && dest == .exile && verb == .exile && g.resolvingSpell.isNone then
-      raw.filter (·.isOnBattlefield)
+      match g.resolvingAbilityObject?.bind (·.triggeredAbility) with
+      | some ta => raw.filter (fun o => ta.activeZones.contains o.zone.kind)
+      | none => raw.filter (·.isOnBattlefield)
     else if dest == .battlefield .controller && mods.tapped &&
         (match objs with | .filter (.stepObjects _) (.hasType .land) => true | _ => false) then
       raw.filter (fun o => match o.zone with | .graveyard _ => true | _ => false)

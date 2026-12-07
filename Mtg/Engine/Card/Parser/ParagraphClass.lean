@@ -184,6 +184,12 @@ def parseRulesCompositional (base : CardDef) (rules : List String) : Except Stri
       if let some ac := parseAdditionalCostSpec norm then
         c := appendAdditionalCost c ac
         continue
+      if let some (addSent, restSent) := pSplitFirstCI? norm ". this spell costs " then
+        if let some ac := parseAdditionalCostSpec addSent then
+          if let some sas := parseStaticAbilityComp ("This spell costs " ++ restSent) c.name then
+            c := appendAdditionalCost c ac
+            c := { c with staticAbilities := c.staticAbilities ++ sas }
+            continue
 
     -- 4. CR 715.2b Saga chapter line (`"I — ..."`, `"I, II — ..."`)
     if (parseChapterHeader pre).isSome then
@@ -257,7 +263,7 @@ def parseRulesCompositional (base : CardDef) (rules : List String) : Except Stri
     -- 9. Spell-modifying static abilities on Instants/Sorceries (`"This spell costs..."`,
     -- `"This spell can't be countered"`, `"You may cast this spell as though it had flash..."`,
     -- `"You can't cast this spell unless..."`, `"If you control a commander, you may cast this spell without paying its mana cost"`,
-    -- `"<This> can be your commander."`)
+    -- `"<This> can be your commander."`, `"If ~ would be put into a graveyard from anywhere, ..."`)
     if isSpell then
       let looksLikeSpellStatic :=
         bLow.startsWith "this spell costs " ||
@@ -267,7 +273,8 @@ def parseRulesCompositional (base : CardDef) (rules : List String) : Except Stri
         bLow.endsWith " can be your commander." ||
         bLow.endsWith " can be your commander" ||
         (bLow.contains "you may cast this spell without paying its mana cost") ||
-        (bLow.contains " rather than pay this spell's mana cost")
+        (bLow.contains " rather than pay this spell's mana cost") ||
+        (bLow.startsWith "if " && bLow.contains "would be put into a graveyard from anywhere")
       if looksLikeSpellStatic then
         if let some sas := parseStaticAbilityComp pre c.name then
           c := { c with staticAbilities := c.staticAbilities ++ sas }
@@ -314,8 +321,10 @@ def parseRulesCompositional (base : CardDef) (rules : List String) : Except Stri
   match flushSpell c spellParas with
   | .error e => return .error e
   | .ok c' => c := c'
-  -- CR 607 linked-abilities auto-linking: if any ability on `c` queries `ObjectExpr.linkedObjects .this`,
-  -- mark `PermanentOp.assimilate` on `c` with `linkToSource := true`.
+  -- CR 607 linked-abilities auto-linking:
+  -- 1. If any ability on `c` queries `ObjectExpr.linkedObjects .this`, mark `PermanentOp.assimilate` with `linkToSource := true`.
+  -- 2. If any ability on `c` queries `ObjectExpr.linkedExile .this` or `ManaSpec.anyColorAmongLinkedExile`,
+  --    mark exile `MoveZone` instructions on `c` with `linkToSource := true` (e.g. `Chrome Mox` Imprint).
   let hasLinkedObjRef :=
     c.triggeredAbilities.any (fun tr => instrMentionsLinkedObjects tr.effect.body) ||
     c.activatedAbilities.any (fun ab => instrMentionsLinkedObjects ab.effect.body) ||
@@ -326,6 +335,34 @@ def parseRulesCompositional (base : CardDef) (rules : List String) : Except Stri
         { tr with effect := { tr.effect with body := markAssimilateLinked tr.effect.body } }
       activatedAbilities := c.activatedAbilities.map fun ab =>
         { ab with effect := { ab.effect with body := markAssimilateLinked ab.effect.body } } }
+  let manaMentionsLinkedExile : ManaProductionSpec → Bool := fun mp =>
+    match mp.spec with
+    | .oneOf (.colorsAmong (.linkedExile .this)) _ => true
+    | .colorAmong (.colorsAmong (.linkedExile .this)) _ => true
+    | _ => false
+  let instrMentionsLinkedExile (i : Instruction) : Bool :=
+    ({ expr := {
+        shortCircuit := id
+        onObjectExpr := fun o acc => acc || match o with | .linkedExile .this => true | _ => false
+      }
+       onInstruction := fun instr acc => acc || match instr with
+        | .player (.addMana _ mp) => manaMentionsLinkedExile mp
+        | _ => false
+    } : AstFold Bool).foldInstruction false i
+  let hasLinkedExileRef :=
+    c.triggeredAbilities.any (fun tr => instrMentionsLinkedExile tr.effect.body) ||
+    c.activatedAbilities.any (fun ab => instrMentionsLinkedExile ab.effect.body)
+  if hasLinkedExileRef then
+    let markExileLinked : Instruction → Instruction :=
+      ({ onInstrPost := fun
+          | .moveZone o .exile .exile mods => .moveZone o .exile .exile { mods with linkToSource := true }
+          | other => other
+      } : AstTransform).mapInstruction
+    c := { c with
+      triggeredAbilities := c.triggeredAbilities.map fun tr =>
+        { tr with effect := { tr.effect with body := markExileLinked tr.effect.body } }
+      activatedAbilities := c.activatedAbilities.map fun ab =>
+        { ab with effect := { ab.effect with body := markExileLinked ab.effect.body } } }
   return .ok c
 
 /-! ### Stage 1 + Stage 3 Full Face, Sub-Face & Card Entry Points -/

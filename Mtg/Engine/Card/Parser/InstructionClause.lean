@@ -82,7 +82,8 @@ partial def parseAtomicInstr (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (r
       parsePermCounterLead? qp hooks ctx norm sl lead
     | "reselect" | "add" | "draw" | "scry" | "surveil"
     | "discover" | "proliferate" | "amass" | "empower"
-    | "look" | "counter" | "copy" | "choose" | "take" =>
+    | "look" | "counter" | "copy" | "choose" | "take"
+    | "flip" | "roll" =>
       parsePlayerStackTurnLead? ctx norm sl lead
     | "gain" | "exchange" | "lose"
     | "prevent" | "deals" | "you" =>
@@ -169,30 +170,35 @@ private def parseForEachClause?
                     let total := if c0 == .const 1 then mult else .binary .mul c0 mult
                     return some (.life (.lose w total), bB, ctxB)
                   | _ => pure ()
-      let iterStr := ((dropPrefixCI? iterStr0 "a ").orElse fun _ => dropPrefixCI? iterStr0 "an ") |>.getD iterStr0
-      if let some pfFilter := (parsePlayerFilter? iterStr0).orElse (fun _ => parsePlayerFilter? iterStr) then
-        if pfFilter == .opponent || pfFilter == .any then
-          let slotsBefore := ctx.slots.size
-          let probeCtx := { ctx with lastPlayer? := some (.matching .anyPlayer .thatPlayer) }
-          if let some (bodyT, bT, ctxT) := parseSub probeCtx bodyStr then
-            if hslots : ctxT.slots.size = slotsBefore + 1 then
-              let slot := ctxT.slots[slotsBefore]
-              if slot.domain != slot.domain.substitutePlayerFilter .thatPlayer .you then
-                let normDom :=
-                  if pfFilter == .opponent then
-                    slot.domain.substitutePlayerFilter .thatPlayer .opponent
-                  else slot.domain
-                let newSlot : TargetSlot := { slot with domain := normDom, forEach? := some pfFilter }
-                let slots' := ctxT.slots.set slotsBefore newSlot (by omega)
-                let lastSubj' := if ctxT.lastSubject? == some (.target slotsBefore) then some .allTargets else ctxT.lastSubject?
-                return some (replaceTargetSlotWithAll slotsBefore bodyT, bT, { ctxT with slots := slots', lastSubject? := lastSubj' })
+      let (iterNoSim, isSim) :=
+        match dropSuffixCI? iterStr0 " simultaneously" with
+        | some a => (a, true)
+        | none => (iterStr0, false)
+      let iterStr := ((dropPrefixCI? iterNoSim "a ").orElse fun _ => dropPrefixCI? iterNoSim "an ") |>.getD iterNoSim
+      if !isSim then
+        if let some pfFilter := (parsePlayerFilter? iterNoSim).orElse (fun _ => parsePlayerFilter? iterStr) then
+          if pfFilter == .opponent || pfFilter == .any then
+            let slotsBefore := ctx.slots.size
+            let probeCtx := { ctx with lastPlayer? := some (.matching .anyPlayer .thatPlayer) }
+            if let some (bodyT, bT, ctxT) := parseSub probeCtx bodyStr then
+              if hslots : ctxT.slots.size = slotsBefore + 1 then
+                let slot := ctxT.slots[slotsBefore]
+                if slot.domain != slot.domain.substitutePlayerFilter .thatPlayer .you then
+                  let normDom :=
+                    if pfFilter == .opponent then
+                      slot.domain.substitutePlayerFilter .thatPlayer .opponent
+                    else slot.domain
+                  let newSlot : TargetSlot := { slot with domain := normDom, forEach? := some pfFilter }
+                  let slots' := ctxT.slots.set slotsBefore newSlot (by omega)
+                  let lastSubj' := if ctxT.lastSubject? == some (.target slotsBefore) then some .allTargets else ctxT.lastSubject?
+                  return some (replaceTargetSlotWithAll slotsBefore bodyT, bT, { ctxT with slots := slots', lastSubject? := lastSubj' })
       let (v, ctx1) := ctx.allocLoopVar
       if let some (pf, iterCtx) :=
           (if iterLow0 == "of them" || iterLow0 == "each target" then
              let subj := ctx.lastSubject?.getD .allTargets
              some (ForEachSpec.eachObject subj, { ctx1 with lastSubject? := some (.stepObjects v) })
-           else match parsePlayerFilter? iterStr0 |>.orElse (fun _ => parsePlayerFilter? iterStr) with
-           | some pf => some (ForEachSpec.eachPlayer pf, { ctx1 with lastPlayer? := some (.stepPlayers v) })
+           else match parsePlayerFilter? iterNoSim |>.orElse (fun _ => parsePlayerFilter? iterStr) with
+           | some pf => some (ForEachSpec.eachPlayer pf isSim, { ctx1 with lastPlayer? := some (.stepPlayers v) })
            | none =>
              match parseObjWithCtx ctx1 iterStr0 with
              | some (oe, c2) =>
@@ -369,7 +375,7 @@ private def parseMayClause?
               | .moveZone (.inZones { zones := #[.hand], .. } _) (.battlefield _) .put _ => true
               | _ => false
             if isPutFromHand then
-              return some (.forEach (.eachPlayer { relation := rel, pred }) v (.optional (.stepPlayers v) none inner .noop), false, { ctx3 with lastActionVar? := ctx.lastActionVar? })
+              return some (.forEach (.eachPlayer { relation := rel, pred } true) v (.optional (.stepPlayers v) none inner .noop), false, { ctx3 with lastActionVar? := ctx.lastActionVar? })
             return some (.forEach (.eachPlayer { relation := rel, pred }) v (.optional (.stepPlayers v) none inner .noop), b, ctx3)
         | _ =>
           let tryInner :=
@@ -562,6 +568,37 @@ partial def parseSingleClause (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (
       let reflEff : Effect := { targets := reflCtx'.toTargetSpec, body := reflBody }
       return some (mkReflexiveWhenYouDo reflEff, false, ctx)
 
+  -- `"<who> choose[s] <cnt> of <objs>, then for each of them, <body>"` (`ForEachSpec.chosenObjects` round-trip)
+  if let some (chooseHead, loopBodyStr) := sl0.splitFirstLow? ", then for each of them, " then
+    let chSplit? :=
+      (splitFirstUnquotedCI? chooseHead " choose ").orElse fun _ =>
+        splitFirstUnquotedCI? chooseHead " chooses "
+    if let some (whoStr, cntObjStr) := chSplit? then
+      if let some (cntStr, objsStr) := splitFirstUnquotedCI? cntObjStr " of " then
+        match parsePlayerWithCtx ctx whoStr, parseExprCountRange? (cntStr ++ " card") with
+        | some (who, ctx1), some (cntR, _) =>
+          if let some (objs, ctx2) := parseObjWithCtx ctx1 objsStr then
+            let (v, ctx3) := ctx2.allocLoopVar
+            let loopCtx : DiscourseCtx := { ctx3 with lastSubject? := some (.stepObjects v), lastActionVar? := some v }
+            if let some (body, _, ctx4) := recParse loopCtx loopBodyStr then
+              return some (.forEach (.chosenObjects who objs cntR) v body, false, ctx4)
+        | _, _ => pure ()
+
+  -- Expropriate money vote (`"choose a permanent owned by the voter and gain control of it"`)
+  if s0Low == "choose a permanent owned by the voter and gain control of it" then
+    let voter := ctx.lastPlayer?.getD (.stepPlayers ⟨0⟩)
+    let (v, ctx1) := ctx.allocLoopVar
+    let pool : ObjectExpr := .inZones .battlefield (.ownedBy (.ofExpr voter))
+    let body : Instruction := .installEffect (.applyContinuous .indefinite (.stepObjects v) (.gainControl .you))
+    return some (.forEach (.chosenObjects .you pool (.exact (.const 1))) v body, false, ctx1)
+
+  -- `"pay <N> life or <alt>"` (`Sylvan Library`)
+  if let some payRest := sl0.dropPrefixLow? "pay " then
+    if let some (lifePart, altStr) := splitFirstUnquotedCI? payRest " life or " then
+      if let some amt := parseValueWithCtx ctx lifePart then
+        if let some (altI, bAlt, ctx1) := recParse ctx altStr then
+          return some (.unlessPays .you (.ofItem (.payLife amt)) altI, bAlt, ctx1)
+
   -- `"For each <iter>, <body>"`
   if let some res := parseForEachClause? recParse ctx sl0 then
     return some res
@@ -593,8 +630,8 @@ partial def parseSingleClause (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (
   -- Trailing conditional (`"<clause> if <cond>"`)
   if let some (bodyStr, condStr) := sl0.splitLastLow? " if " then
     if !(lower bodyStr).startsWith "if " then
-      if let some cond := parseInstrCondition? condStr ctx.cardName (some ctx) then
-        if let some (inner, b, ctx1) := recParse ctx bodyStr then
+      if let some (inner, b, ctx1) := recParse ctx bodyStr then
+        if let some cond := parseInstrCondition? condStr ctx.cardName (some ctx1) then
           return some (.ifCond cond inner .noop, b, ctx1)
 
   -- Compound `"<A>, <B>, and <C>"` / `"<A> and <B>"` / `"<A>, <B>"`

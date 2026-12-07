@@ -137,7 +137,7 @@ theorem foldCastContextPred_rel {α : Type} {f : ExprFold α} {R : α → α →
   cases cp with
   | manaSpentMatches mp _ => exact h.onManaSpentPred mp _
   | wasKicked _ | giftPromised _ | impendingPaid _ | teamworkPaid _
-  | sneakPaid _ | beamMeUpPaid _ | castFrom _ _ _ | castDuringYourMainPhase _
+  | sneakPaid _ | beamMeUpPaid _ | evokePaid _ | castFrom _ _ _ | castDuringYourMainPhase _
   | hasXInManaCost _ => exact h.refl _
 
 mutual
@@ -259,7 +259,7 @@ theorem foldObjectHistoryPred_rel {α : Type} {f : ExprFold α} {R : α → α �
   match hp with
   | .enteredThisTurn | .enteredFrom _ _ | .attackedThisTurn | .wasDealtDamageThisTurn
   | .putIntoGraveyardFromBattlefieldThisTurn | .putIntoGraveyardFromAnywhereThisTurn
-  | .putIntoGraveyardFromLibraryThisTurn =>
+  | .putIntoGraveyardFromLibraryThisTurn | .drawnThisTurn =>
     unfold foldObjectHistoryPred; exact h.refl acc
   | .dealtDamageThisTurn _ rec? _ =>
     unfold foldObjectHistoryPred
@@ -358,6 +358,8 @@ theorem foldValueExpr_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}
   | .playerMetric _ who => exact foldPlayerExpr_rel h _ who
   | .maxControlled pf pred =>
     exact step_if h.trans (foldPlayerFilter_rel h _ pf) (foldObjectPred_rel h _ pred)
+  | .countSacrificedThisTurn who pred _ =>
+    exact step_if h.trans (foldPlayerExpr_rel h _ who) (foldObjectPred_rel h _ pred)
   | .binary _ a b =>
     exact step_if h.trans (foldValueExpr_rel h _ a) (foldValueExpr_rel h _ b)
 termination_by sizeOf ve
@@ -500,6 +502,7 @@ theorem foldManaSpec_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
   | oneOf pal amt | combination pal amt =>
     exact step_if h.expr.trans (foldManaPoolPalette_rel h acc pal) (ExprFold.foldValueExpr_rel h.expr _ amt)
   | colorAmong pal _ => exact foldManaPoolPalette_rel h acc pal
+  | oneOfEachColor objs => exact ExprFold.foldObjectExpr_rel h.expr acc objs
 
 theorem foldManaProductionSpec_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (m : ManaProductionSpec) :
@@ -541,7 +544,7 @@ theorem foldCostItem_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (item : CostItem) :
     R acc (f.foldCostItem acc item) := by
   match item with
-  | .mana _ | .loyalty _ | .tapSelf | .untapSelf | .behold _ | .forage =>
+  | .mana _ | .loyalty _ | .tapSelf | .untapSelf | .payAnyLife | .behold _ | .forage =>
     unfold foldCostItem; exact h.expr.refl acc
   | .tapObjects cnt flt | .reveal cnt flt =>
     unfold foldCostItem
@@ -622,13 +625,15 @@ theorem foldKeywordAbility_rel {α : Type} {f : AstFold α} {R : α → α → P
   apply step_if h.expr.trans (h.onKeyword kw acc)
   cases kw with
   | simple _ | toxic _ | gift _ | crew _ | teamwork _ | hideaway _
-  | livingWeapon | assist | demonstrate | saddle _ | startYourEngines => exact h.expr.refl _
+  | livingWeapon | assist | demonstrate | saddle _ | startYourEngines
+  | vanishing _ => exact h.expr.refl _
   | hexproof q? => exact f.expr.foldOption_rel R h.expr.refl _ (foldQualityFilter_rel h) _ q?
   | ward c | kicker c | flashback c | morph c | impending _ c | sneak c
-  | beamMeUp c | squad c | multikicker c | suspend _ c | replicate c =>
+  | beamMeUp c | squad c | multikicker c | suspend _ c | replicate c
+  | evoke c | escape c =>
     exact foldCostSpec_rel h _ c
   | protection q => exact foldProtectionQuality_rel h _ q
-  | landwalk pred => exact ExprFold.foldObjectPred_rel h.expr _ pred
+  | landwalk pred | champion pred => exact ExprFold.foldObjectPred_rel h.expr _ pred
   | affinity flt => exact ExprFold.foldObjectFilter_rel h.expr _ flt
   | equip pred c =>
     exact step_if h.expr.trans (ExprFold.foldObjectPred_rel h.expr _ pred) (foldCostSpec_rel h _ c)
@@ -662,7 +667,7 @@ theorem foldTargetDomain_rel {α : Type} {f : AstFold α} {R : α → α → Pro
     exact step_if h.expr.trans (ExprFold.foldZoneSetSpec_rel h.expr acc zs) (ExprFold.foldObjectPred_rel h.expr _ pred)
   | .player pf => unfold foldTargetDomain; exact ExprFold.foldPlayerFilter_rel h.expr acc pf
   | .anyTarget rp => unfold foldTargetDomain; exact foldRecipientPred_rel h acc rp
-  | .stackAbility ctrl src =>
+  | .stackAbility ctrl src _ =>
     unfold foldTargetDomain
     exact step_if h.expr.trans (ExprFold.foldPlayerFilter_rel h.expr acc ctrl) (ExprFold.foldObjectPred_rel h.expr _ src)
   | .anyOf ds =>
@@ -714,6 +719,7 @@ theorem foldTurnOwnerSpec_rel {α : Type} {f : AstFold α} {R : α → α → Pr
   cases t with
   | player pf => exact ExprFold.foldPlayerFilter_rel h.expr acc pf
   | controllerOf oe => exact ExprFold.foldObjectExpr_rel h.expr acc oe
+  | enchantedPlayer => exact h.expr.refl acc
 
 theorem foldZoneEndpointSpec_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (z : ZoneEndpointSpec) :
@@ -746,7 +752,8 @@ theorem foldTriggerPattern_rel {α : Type} {f : AstFold α} {R : α → α → P
     have h2 := step_sc h h1 (foldZoneEndpointSpec_rel h _ toZ)
     have h3 := h.expr.trans _ _ _ h2 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldPlayerFilter_rel h.expr) _ actor?)
     exact h.expr.trans _ _ _ h3 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldPlayerFilter_rel h.expr) _ causedBy?)
-  | .createTokens who p | .sacrifice who p | .discard who p _ | .activateAbility who p _ _ =>
+  | .createTokens who p | .sacrifice who p | .discard who p _
+  | .activateAbility who p _ _ | .copySpell who p | .playLand who p =>
     unfold foldTriggerPattern
     exact step_if h.expr.trans (ExprFold.foldPlayerFilter_rel h.expr acc who) (ExprFold.foldObjectPred_rel h.expr _ p)
   | .drawCard who _ _ | .gainLife who | .playerAction who _ =>
@@ -757,9 +764,10 @@ theorem foldTriggerPattern_rel {α : Type} {f : AstFold α} {R : α → α → P
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldPlayerFilter_rel h.expr) _ fromCtrl?)
   | .becomesTapped subj _ _ _ | .becomesUntapped subj | .phasesOut subj
   | .blocks subj | .becomesBlocked subj | .exerts subj
-  | .spellCountered subj | .stackObjectResolves subj | .abilityTriggers subj =>
+  | .spellCountered subj | .stackObjectResolves subj | .abilityTriggers subj
+  | .lastCounterRemoved _ subj =>
     unfold foldTriggerPattern; exact ExprFold.foldObjectPred_rel h.expr acc subj
-  | .becomesUnattached att host =>
+  | .becomesUnattached att host | .championed att host =>
     unfold foldTriggerPattern
     exact step_if h.expr.trans (ExprFold.foldObjectPred_rel h.expr acc att) (ExprFold.foldObjectPred_rel h.expr _ host)
   | .controlLost subj fc =>
@@ -784,7 +792,7 @@ theorem foldTriggerPattern_rel {α : Type} {f : AstFold α} {R : α → α → P
   | .becomesTarget subj byCtrl _ =>
     unfold foldTriggerPattern
     exact step_if h.expr.trans (foldTargetSubjectFilter_rel h acc subj) (ExprFold.foldPlayerFilter_rel h.expr _ byCtrl)
-  | .stepBegins _ whoseTurn =>
+  | .stepBegins _ whoseTurn _ =>
     unfold foldTriggerPattern; exact foldTurnOwnerSpec_rel h acc whoseTurn
   | .whenCond inner cond =>
     unfold foldTriggerPattern
@@ -831,13 +839,13 @@ theorem foldStaticPlayerRule_rel {α : Type} {f : AstFold α} {R : α → α →
   | maxHandSize w _ | additionalLands w _ | cantGainLife w | cantLoseGame w
   | dontLoseForZeroLife w | cantWinGame w | cantAttack w | lifeTotalCantChange w
   | gainDesignation w _ | controlPlayer w | cantActivateAbilities w
-  | playWithHandRevealed w => exact ExprFold.foldPlayerFilter_rel h.expr acc w
+  | playWithHandRevealed w | skipStep w _ => exact ExprFold.foldPlayerFilter_rel h.expr acc w
   | hexproof w q? =>
     exact h.expr.trans _ _ _ (ExprFold.foldPlayerFilter_rel h.expr acc w)
       (f.expr.foldOption_rel R h.expr.refl _ (foldQualityFilter_rel h) _ q?)
   | protectionFrom w q =>
     exact step_if h.expr.trans (ExprFold.foldPlayerFilter_rel h.expr acc w) (foldProtectionQuality_rel h _ q)
-  | cantCastSpells w p | cantSacrifice w p =>
+  | cantCastSpells w p | cantSacrifice w p | maxSpellsPerTurn w _ p =>
     exact step_if h.expr.trans (ExprFold.foldPlayerFilter_rel h.expr acc w) (ExprFold.foldObjectPred_rel h.expr _ p)
   | activateAsThoughHaste w sc =>
     exact step_if h.expr.trans (ExprFold.foldPlayerFilter_rel h.expr acc w) (ExprFold.foldObjectFilter_rel h.expr _ sc)
@@ -868,6 +876,9 @@ theorem foldStaticPlayRule_rel {α : Type} {f : AstFold α} {R : α → α → P
   | grantKeywordToSpells w p kw _ _ _ =>
     have h1 := step_sc h (ExprFold.foldPlayerFilter_rel h.expr acc w) (ExprFold.foldObjectPred_rel h.expr _ p)
     exact step_if h.expr.trans h1 (foldKeywordAbility_rel h _ kw)
+  | grantEscape w p cs =>
+    have h1 := step_sc h (ExprFold.foldPlayerFilter_rel h.expr acc w) (ExprFold.foldObjectPred_rel h.expr _ p)
+    exact step_if h.expr.trans h1 (foldCostSpec_rel h _ cs)
   | castRestriction c => exact ExprFold.foldCondition_rel h.expr acc c
   | rulebreaker spec => exact foldRulebreakerSpec_rel h acc spec
   | mayBeginOnBattlefield | canBeCommander => exact h.expr.refl acc
@@ -878,8 +889,11 @@ theorem foldStaticCombatRule_rel {α : Type} {f : AstFold α} {R : α → α →
   cases r with
   | cantAttack s | cantAttackAlone s | attacksEachCombatIfAble s | goaded s
   | mayExertAsItAttacks s _ | attackDespiteDefender s | maxAttackersPerPermanent s _
+  | cantAttackPlayerAlreadyAttackedThisTurn s
   | cantBeBlocked s | minBlockers s _ | maxBlockers s _
   | assignNegativePowerAsPositive s => exact foldStaticSubject_rel h acc s
+  | maxAttackersAtPlayer df _ | maxBlockersPerPlayer df _ =>
+    exact ExprFold.foldPlayerFilter_rel h.expr acc df
   | cantAttackUnless s c =>
     exact step_if h.expr.trans (foldStaticSubject_rel h acc s) (ExprFold.foldCondition_rel h.expr _ c)
   | attackTax ap df cs =>
@@ -1136,6 +1150,9 @@ theorem foldInspectAction_rel {α : Type} {f : AstFold α} {R : α → α → Pr
     have h1 := step_sc h (ExprFold.foldObjectPred_rel h.expr acc flt) (foldExprCountRange_rel h _ cnt)
     have h2 := step_sc h h1 (foldDestZoneSpec_rel h _ dest)
     exact step_if h.expr.trans h2 (foldMoveMods_rel h _ mods)
+  | sequentialPicks picks =>
+    exact f.expr.foldArray_rel R h.expr.refl h.expr.trans _
+      (fun a (d, m) => step_sc h (foldDestZoneSpec_rel h a d) (foldMoveMods_rel h _ m)) acc picks
   | splitIntoPiles sp ch _ d1 d2 =>
     have h1 := step_sc h (ExprFold.foldPlayerExpr_rel h.expr acc sp) (ExprFold.foldPlayerExpr_rel h.expr _ ch)
     have h2 := step_sc h h1 (foldDestZoneSpec_rel h _ d1)
@@ -1185,6 +1202,7 @@ theorem foldPlayerOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
   | drawCards w a | scry w a | surveil w a | amass w _ a | discover w a | giveCounters w _ a =>
     exact step_if h.expr.trans (ExprFold.foldPlayerExpr_rel h.expr acc w) (ExprFold.foldValueExpr_rel h.expr _ a)
   | secretNumberBid pf => exact ExprFold.foldPlayerFilter_rel h.expr acc pf
+  | flipCoin w | rollDie w _ => exact ExprFold.foldPlayerExpr_rel h.expr acc w
   | inspectLibrary s => exact foldInspectLibrarySpec_rel h acc s
   | searchLibrary s => exact foldSearchLibrarySpec_rel h acc s
   | reveal w o cnt? =>
@@ -1217,7 +1235,10 @@ theorem foldStackOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (op : StackOp) :
     R acc (f.foldStackOp acc op) := by
   cases op with
-  | counterStack o _ _ | chooseNewTargets o _ | demonstrateCopy o =>
+  | counterStack o _ _ matchPred? =>
+    exact h.expr.trans _ _ _ (ExprFold.foldObjectExpr_rel h.expr acc o)
+      (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectPred_rel h.expr) _ matchPred?)
+  | chooseNewTargets o _ | demonstrateCopy o =>
     exact ExprFold.foldObjectExpr_rel h.expr acc o
   | copyStackObject o c _ | setChosenX o c =>
     exact step_if h.expr.trans (ExprFold.foldObjectExpr_rel h.expr acc o) (ExprFold.foldValueExpr_rel h.expr _ c)
@@ -1228,8 +1249,11 @@ theorem foldForEachSpec_rel {α : Type} {f : AstFold α} {R : α → α → Prop
     (h : f.Preserves R) (acc : α) (fe : ForEachSpec) :
     R acc (f.foldForEachSpec acc fe) := by
   cases fe with
-  | eachPlayer pf => exact ExprFold.foldPlayerFilter_rel h.expr acc pf
+  | eachPlayer pf _ => exact ExprFold.foldPlayerFilter_rel h.expr acc pf
   | eachObject o => exact ExprFold.foldObjectExpr_rel h.expr acc o
+  | chosenObjects ch o cnt =>
+    have h1 := step_sc h (ExprFold.foldPlayerExpr_rel h.expr acc ch) (ExprFold.foldObjectExpr_rel h.expr _ o)
+    exact step_if h.expr.trans h1 (foldExprCountRange_rel h _ cnt)
   | eachTargetSlot => exact h.expr.refl acc
   | repeatTimes c => exact ExprFold.foldValueExpr_rel h.expr acc c
 
@@ -1270,6 +1294,9 @@ theorem foldCopyModification_rel {α : Type} {f : AstFold α} {R : α → α →
   | .addKeywords ks =>
     unfold foldCopyModification
     exact f.expr.foldArray_rel R h.expr.refl h.expr.trans _ (foldKeywordAbility_rel h) acc ks
+  | .addKeywordIfMissing _ kw =>
+    unfold foldCopyModification
+    exact foldKeywordAbility_rel h acc kw
   | .addAbilities abs =>
     unfold foldCopyModification
     exact f.expr.foldArrayAttach_rel R h.expr.refl h.expr.trans abs acc _ (fun a ga hga =>
@@ -1326,8 +1353,13 @@ theorem foldStaticReplacementSpec_rel {α : Type} {f : AstFold α} {R : α → �
     | some tok => exact step_if h.expr.trans h1 (foldTokenSpec_rel h _ tok)
   | .multiplyTokens w _ | .extraDraw w _ _ | .unspentManaBecomesColorless w
   | .modifyLifeGain w _ _ | .modifyLifeLoss w _ _ | .replaceDrawWithRevealUntil w _
-  | .modifyMill w _ _ =>
+  | .modifyMill w _ _ | .exileInsteadOfGraveyard w _ | .discardToLibraryTop w _ _ =>
     unfold foldStaticReplacementSpec; exact ExprFold.foldPlayerFilter_rel h.expr acc w
+  | .redirectDraw fromW toW _ =>
+    unfold foldStaticReplacementSpec
+    exact step_if h.expr.trans (ExprFold.foldPlayerFilter_rel h.expr acc fromW) (ExprFold.foldPlayerFilter_rel h.expr _ toW)
+  | .shuffleIntoLibraryInsteadOfGraveyard subj _ =>
+    unfold foldStaticReplacementSpec; exact foldStaticSubject_rel h acc subj
   | .extraTokenWith w tp tok _ | .replaceTokens w tp tok _ =>
     unfold foldStaticReplacementSpec
     have h1 := step_sc h (ExprFold.foldPlayerFilter_rel h.expr acc w) (ExprFold.foldObjectPred_rel h.expr _ tp)
@@ -1339,12 +1371,12 @@ theorem foldStaticReplacementSpec_rel {α : Type} {f : AstFold α} {R : α → �
     unfold foldStaticReplacementSpec
     exact h.expr.trans _ _ _ (ExprFold.foldObjectFilter_rel h.expr acc sc)
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldPlayerFilter_rel h.expr) _ byP?)
-  | .preventDamage subj amt? srcPred? =>
+  | .preventDamage subj amt? srcPred? _ =>
     unfold foldStaticReplacementSpec
     have h1 := h.expr.trans _ _ _ (foldStaticSubject_rel h acc subj)
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldValueExpr_rel h.expr) _ amt?)
     exact h.expr.trans _ _ _ h1 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectPred_rel h.expr) _ srcPred?)
-  | .preventDamageToPlayer w amt? =>
+  | .preventDamageToPlayer w amt? _ =>
     unfold foldStaticReplacementSpec
     exact h.expr.trans _ _ _ (ExprFold.foldPlayerFilter_rel h.expr acc w)
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldValueExpr_rel h.expr) _ amt?)
@@ -1493,6 +1525,13 @@ theorem foldInstruction_rel {α : Type} {f : AstFold α} {R : α → α → Prop
   | .chooseModes spec => exact foldModalSpec_rel h _ spec
   | .forEach iter _ body =>
     exact step_if h.expr.trans (foldForEachSpec_rel h _ iter) (foldInstruction_rel h _ body)
+  | .repeatWhile cond _ step =>
+    exact step_if h.expr.trans (foldInstruction_rel h _ step) (ExprFold.foldCondition_rel h.expr _ cond)
+  | .councilsDilemma _ _ _ onA onB =>
+    dsimp only
+    split
+    · exact h.expr.refl _
+    · exact step_if h.expr.trans (foldInstruction_rel h _ onA) (foldInstruction_rel h _ onB)
 termination_by sizeOf instr
 
 theorem foldEffect_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
@@ -1763,7 +1802,7 @@ theorem id_mapObjectHistoryPred (h : ObjectHistoryPred) :
   match h with
   | .enteredThisTurn | .enteredFrom _ _ | .attackedThisTurn | .wasDealtDamageThisTurn
   | .putIntoGraveyardFromBattlefieldThisTurn | .putIntoGraveyardFromAnywhereThisTurn
-  | .putIntoGraveyardFromLibraryThisTurn => unfold mapObjectHistoryPred; rfl
+  | .putIntoGraveyardFromLibraryThisTurn | .drawnThisTurn => unfold mapObjectHistoryPred; rfl
   | .dealtDamageThisTurn _ rec? _ =>
     unfold mapObjectHistoryPred
     match rec? with
@@ -1859,6 +1898,8 @@ theorem id_mapValueExpr (ve : ValueExpr) :
   | .playerMetric _ who => unfold mapValueExpr; dsimp only [id]; rw [id_mapPlayerExpr who]
   | .maxControlled pf pred =>
     unfold mapValueExpr; dsimp only [id]; rw [id_mapPlayerFilter pf, id_mapObjectPred pred]
+  | .countSacrificedThisTurn who pred _ =>
+    unfold mapValueExpr; dsimp only [id]; rw [id_mapPlayerExpr who, id_mapObjectPred pred]
   | .binary _ a b =>
     unfold mapValueExpr; dsimp only [id]; rw [id_mapValueExpr a, id_mapValueExpr b]
 termination_by sizeOf ve
@@ -1930,6 +1971,7 @@ theorem id_mapManaSpec (ms : ManaSpec) : ({} : AstTransform).mapManaSpec ms = ms
   | oneOf pal amt => simp [mapManaSpec, id_mapManaPoolPalette, ExprTransform.id_mapValueExpr]
   | combination pal amt => simp [mapManaSpec, id_mapManaPoolPalette, ExprTransform.id_mapValueExpr]
   | colorAmong pal _ => simp [mapManaSpec, id_mapManaPoolPalette]
+  | oneOfEachColor objs => simp [mapManaSpec, ExprTransform.id_mapObjectExpr]
 
 theorem id_mapManaProductionSpec (m : ManaProductionSpec) :
     ({} : AstTransform).mapManaProductionSpec m = m := by
@@ -1955,7 +1997,7 @@ mutual
 
 theorem id_mapCostItem (item : CostItem) : ({} : AstTransform).mapCostItem item = item := by
   match item with
-  | .mana _ | .loyalty _ | .tapSelf | .untapSelf | .behold _ | .forage => unfold mapCostItem; rfl
+  | .mana _ | .loyalty _ | .tapSelf | .untapSelf | .payAnyLife | .behold _ | .forage => unfold mapCostItem; rfl
   | .tapObjects cnt flt | .reveal cnt flt =>
     unfold mapCostItem; rw [id_mapCostCountSpec cnt, ExprTransform.id_mapObjectPred flt]
   | .payLife amt | .waterbend amt =>
@@ -2035,7 +2077,7 @@ theorem id_mapTargetDomain (td : TargetDomain) :
     unfold mapTargetDomain; rw [ExprTransform.id_mapZoneSetSpec zs, ExprTransform.id_mapObjectPred pred]
   | .player pf => unfold mapTargetDomain; rw [ExprTransform.id_mapPlayerFilter pf]
   | .anyTarget rp => unfold mapTargetDomain; rw [id_mapRecipientPred rp]
-  | .stackAbility ctrl src =>
+  | .stackAbility ctrl src _ =>
     unfold mapTargetDomain; rw [ExprTransform.id_mapPlayerFilter ctrl, ExprTransform.id_mapObjectPred src]
   | .anyOf ds =>
     unfold mapTargetDomain
@@ -2098,8 +2140,10 @@ theorem id_mapTriggerPattern (tp : TriggerPattern) :
     unfold mapTriggerPattern; rw [id_mapTriggerPattern a, id_mapTriggerPattern b]
   | .zoneChange .. | .createTokens .. | .sacrifice .. | .drawCard .. | .discard ..
   | .becomesTapped .. | .becomesUntapped .. | .phasesOut .. | .becomesUnattached ..
-  | .controlLost .. | .putCounters .. | .attacks .. | .blocks .. | .becomesBlocked ..
+  | .controlLost .. | .putCounters .. | .lastCounterRemoved .. | .championed ..
+  | .attacks .. | .blocks .. | .becomesBlocked ..
   | .exerts .. | .damageDealt .. | .gainLife .. | .loseLife .. | .castSpell ..
+  | .copySpell .. | .playLand ..
   | .activateAbility .. | .becomesTarget .. | .spellCountered .. | .playerAction ..
   | .stepBegins .. | .stackObjectResolves .. | .abilityTriggers .. =>
     simp [mapTriggerPattern, ExprTransform.id_mapObjectPred, id_mapZoneEndpointSpec,
@@ -2140,7 +2184,7 @@ theorem id_mapStaticPlayRule (r : StaticPlayRule) :
     ({} : AstTransform).mapStaticPlayRule r = r := by
   cases r <;> simp [mapStaticPlayRule, ExprTransform.id_mapPlayerFilter,
     ExprTransform.id_mapObjectPred, option_map_id_of ExprTransform.id_mapPlayerFilter,
-    option_map_id_of ExprTransform.id_mapObjectPred, id_mapKeywordAbility,
+    option_map_id_of ExprTransform.id_mapObjectPred, id_mapKeywordAbility, id_mapCostSpec,
     ExprTransform.id_mapCondition, id_mapRulebreakerSpec]
 
 theorem id_mapStaticCombatRule (r : StaticCombatRule) :
@@ -2314,11 +2358,12 @@ theorem id_mapTurnOp (op : TurnOp) : ({} : AstTransform).mapTurnOp op = op := by
 
 theorem id_mapStackOp (op : StackOp) : ({} : AstTransform).mapStackOp op = op := by
   cases op <;> simp [mapStackOp, ExprTransform.id_mapObjectExpr, ExprTransform.id_mapValueExpr,
-    id_mapGrantPlayPermSpec]
+    id_mapGrantPlayPermSpec, option_map_id_of ExprTransform.id_mapObjectPred]
 
 theorem id_mapForEachSpec (fe : ForEachSpec) : ({} : AstTransform).mapForEachSpec fe = fe := by
   cases fe <;> simp [mapForEachSpec, ExprTransform.id_mapPlayerFilter,
-    ExprTransform.id_mapObjectExpr, ExprTransform.id_mapValueExpr]
+    ExprTransform.id_mapPlayerExpr, ExprTransform.id_mapObjectExpr, ExprTransform.id_mapValueExpr,
+    id_mapExprCountRange]
 
 mutual
 
@@ -2353,6 +2398,8 @@ theorem id_mapCopyModification (cm : CopyModification) :
   | .addSubtypes _ | .replaceCreatureSubtypes _ | .addColors _ | .removeSupertype _ => unfold mapCopyModification; rfl
   | .addKeywords ks =>
     unfold mapCopyModification; rw [array_map_id_of id_mapKeywordAbility]
+  | .addKeywordIfMissing _ kw =>
+    unfold mapCopyModification; rw [id_mapKeywordAbility kw]
   | .addAbilities abs =>
     unfold mapCopyModification
     rw [array_attach_map_id]
@@ -2411,7 +2458,9 @@ theorem id_mapStaticReplacementSpec (sr : StaticReplacementSpec) :
   | .preventDamageToPlayer .. | .modifyDamage .. | .healOtherDamageWhenDealt ..
   | .unspentManaBecomesColorless .. | .exileOnLeaveStack
   | .entersTappedAndAttackingSameDefender | .modifyLifeGain .. | .modifyLifeLoss ..
-  | .replaceDrawWithRevealUntil .. | .modifyMill .. =>
+  | .replaceDrawWithRevealUntil .. | .modifyMill ..
+  | .redirectDraw .. | .shuffleIntoLibraryInsteadOfGraveyard ..
+  | .exileInsteadOfGraveyard .. | .discardToLibraryTop .. =>
     simp [mapStaticReplacementSpec, id_mapStaticSubject,
       option_map_id_of ExprTransform.id_mapCondition, id_mapCostSpec,
       ExprTransform.id_mapObjectFilter, ExprTransform.id_mapValueExpr,
@@ -2534,6 +2583,10 @@ theorem id_mapInstruction (instr : Instruction) :
   | .chooseModes spec => unfold mapInstruction; dsimp only [id]; rw [id_mapModalSpec spec]
   | .forEach iter _ body =>
     unfold mapInstruction; dsimp only [id]; rw [id_mapForEachSpec iter, id_mapInstruction body]
+  | .repeatWhile cond _ step =>
+    unfold mapInstruction; dsimp only [id]; rw [ExprTransform.id_mapCondition cond, id_mapInstruction step]
+  | .councilsDilemma _ _ _ onA onB =>
+    unfold mapInstruction; dsimp only [id]; rw [id_mapInstruction onA, id_mapInstruction onB]
 termination_by sizeOf instr
 
 theorem id_mapEffect (eff : Effect) : ({} : AstTransform).mapEffect eff = eff := by

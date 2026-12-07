@@ -106,6 +106,7 @@ deriving DecidableEq, Inhabited, BEq
 inductive TurnOwnerSpec where
   | player (who : PlayerFilter)
   | controllerOf (obj : ObjectExpr)
+  | enchantedPlayer
 deriving Inhabited, BEq, HasTextChange
 
 /-- Endpoint zone constraint for `TriggerPattern.zoneChange`. -/
@@ -198,7 +199,7 @@ inductive TargetSubjectFilter where
   | playerOrPermanent
 deriving Inhabited, BEq, HasTextChange
 
-/-! ## Unified `TriggerPattern` (28 constructors) -/
+/-! ## Unified `TriggerPattern` (32 constructors, < 40 tag budget) -/
 
 /-- Declarative trigger condition matching `RulesEvent` families (CR 603). -/
 inductive TriggerPattern where
@@ -233,6 +234,10 @@ inductive TriggerPattern where
   /-- One or more counters are put on a matching permanent (CR 122.6 / 715.2b). -/
   | putCounters (putter? : Option PlayerFilter) (counterKind? : Option CounterKind)
       (subject : ObjectPred)
+  /-- The last counter of `kind` is removed from a matching permanent (CR 702.63a Vanishing). -/
+  | lastCounterRemoved (kind : CounterKind) (subject : ObjectPred := .sameAs .this)
+  /-- A matching permanent is championed with `byObj` (CR 702.72c, e.g. Mistbind Clique). -/
+  | championed (subject : ObjectPred) (byObj : ObjectPred := .sameAs .this)
   /-- One or more matching creatures are declared as attackers (CR 508.3). -/
   | attacks (attacker : ObjectPred) (target : AttackTargetFilter := .any)
       (alone : Bool := false) (minAttackers : Nat := 1)
@@ -260,6 +265,10 @@ inductive TriggerPattern where
       (manaSymbolColor? : Option Color := none)
       (duringTurnOf? : Option PlayerFilter := none)
       (hasXInManaCost : Bool := false)
+  /-- A player copies a matching spell on the stack (CR 707.10, e.g. Kalamax, Archmage Emeritus). -/
+  | copySpell (copier : PlayerFilter) (spell : ObjectPred := .anyObject)
+  /-- A player plays a matching land (CR 305.1, e.g. Burgeoning — does not fire on put-onto-battlefield). -/
+  | playLand (who : PlayerFilter) (land : ObjectPred := .hasType .land)
   /-- A player activates an ability of a matching source (CR 602 / 605.1b). -/
   | activateAbility (activator : PlayerFilter) (source : ObjectPred := .anyObject)
       (kind : ActivatedTriggerKind := .any) (hasXInManaCost : Bool := false)
@@ -271,8 +280,9 @@ inductive TriggerPattern where
   /-- A player performs a keyword/resource action (scry, surveil, proliferate, Ring,
   mana added, loses the game per CR 603.10f, faces a dilemma, or random action). -/
   | playerAction (who : PlayerFilter) (action : PlayerActionTrigger)
-  /-- Beginning of a step on a matching player's turn (CR 500 / 603.1). -/
-  | stepBegins (step : Step) (whoseTurn : TurnOwnerSpec)
+  /-- Beginning of a step on a matching player's turn (CR 500 / 603.1).
+  When `firstOnly := true`, matches only the first such step each turn (e.g. Paradox Haze). -/
+  | stepBegins (step : Step) (whoseTurn : TurnOwnerSpec) (firstOnly : Bool := false)
   /-- The final chapter ability of a matching Saga resolves (CR 715.2). -/
   | stackObjectResolves (pred : ObjectPred)
   /-- Another triggered ability triggers (CR 603.3b part 2). -/
@@ -371,7 +381,7 @@ def flattenOr : TriggerPattern → Array TriggerPattern
 
 /-- Default leading trigger word for canonical Oracle rendering (CR 603.1). -/
 def defaultWord : TriggerPattern → TriggerWord
-  | .stepBegins _ _ => .at
+  | .stepBegins _ _ _ => .at
   | .zoneChange (.sameAs .this) _ _ _ _ _
   | .zoneChange (.all #[.sameAs .this, .hasType .creature]) _ _ _ _ _
   | .zoneChange (.sameAs .attachedHost) _ (.inZones { zones := #[.graveyard], .. }) _ _ _
@@ -379,7 +389,9 @@ def defaultWord : TriggerPattern → TriggerWord
   | .spellCountered (.sameAs .this)
   | .discard _ (.sameAs .this) _
   | .putCounters none (some .lore) (.sameAs .this)
-  | .putCounters none (some .plan) (.sameAs .this) => .when
+  | .putCounters none (some .plan) (.sameAs .this)
+  | .lastCounterRemoved _ (.sameAs .this)
+  | .championed _ (.sameAs .this) => .when
   | .whenCond inner _ => inner.defaultWord
   | .or a b =>
     match a.defaultWord, b.defaultWord with
@@ -432,6 +444,8 @@ def label : TriggerPattern → String
   | .putCounters _ (some .lore) (.sameAs .this) => "saga chapter"
   | .putCounters _ (some .plan) (.sameAs .this) => "plan trigger"
   | .putCounters _ _ _ => "put-counters trigger"
+  | .lastCounterRemoved _ _ => "last-counter-removed trigger"
+  | .championed _ _ => "champion trigger"
   | .attacks _ _ true _ _ => "attacks-alone trigger"
   | .attacks _ _ _ _ (some _) => "total-power-attack trigger"
   | .attacks _ _ _ _ _ => "attack trigger"
@@ -446,6 +460,8 @@ def label : TriggerPattern → String
   | .castSpell _ (.sameAs .this) _ _ _ _ _ _ _ _ => "cast trigger"
   | .castSpell _ _ _ (some .fromTreasure) _ _ _ _ _ _ => "treasure-cast trigger"
   | .castSpell _ _ _ _ _ _ _ _ _ _ => "cast trigger"
+  | .copySpell _ _ => "copy-spell trigger"
+  | .playLand _ _ => "play-land trigger"
   | .activateAbility _ _ (.loyalty _) _ => "loyalty trigger"
   | .activateAbility _ _ _ _ => "activate-ability trigger"
   | .becomesTarget .playerOrPermanent _ _ => "you-target trigger"
@@ -460,13 +476,13 @@ def label : TriggerPattern → String
   | .playerAction _ .losesGame => "player-loses trigger"
   | .playerAction _ .faceDilemma => "face-dilemma trigger"
   | .playerAction _ .randomAction => "random-action trigger"
-  | .stepBegins .upkeep _ => "upkeep trigger"
-  | .stepBegins .draw _ => "draw-step trigger"
-  | .stepBegins .precombatMain _ => "main-phase trigger"
-  | .stepBegins .postcombatMain _ => "second-main-phase trigger"
-  | .stepBegins .beginningOfCombat _ => "begin-combat trigger"
-  | .stepBegins .end _ => "end-step trigger"
-  | .stepBegins _ _ => "step trigger"
+  | .stepBegins .upkeep _ _ => "upkeep trigger"
+  | .stepBegins .draw _ _ => "draw-step trigger"
+  | .stepBegins .precombatMain _ _ => "main-phase trigger"
+  | .stepBegins .postcombatMain _ _ => "second-main-phase trigger"
+  | .stepBegins .beginningOfCombat _ _ => "begin-combat trigger"
+  | .stepBegins .end _ _ => "end-step trigger"
+  | .stepBegins _ _ _ => "step trigger"
   | .stackObjectResolves _ => "saga-chapter trigger"
   | .abilityTriggers _ => "ability-trigger trigger"
   | .whenCond inner _ => inner.label

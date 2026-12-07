@@ -42,11 +42,25 @@ def skipsFirstDraw (g : Game) : Bool :=
       ok && !seen.isEmpty
     else false
 
+/-- Whether a rule-modifying static ability on the battlefield causes the active
+player to skip `st` (CR 614.10, e.g. Necrodominance). -/
+def skipsStepByRule (g : Game) (st : Step) : Bool :=
+  g.battlefield.any fun o =>
+    let oCtrl := (g.controllerOf o).getD o.owner
+    let env : EvalEnv := { controller := oCtrl, sourceId := some o.id }
+    (g.staticAbilities o).any fun ab =>
+      ab.anyRule fun cond? r =>
+        cond?.all (EvalExpr.evalCondition g env) &&
+          match r with
+          | .player (.skipStep pf step) =>
+            step == st && EvalExpr.matchesPlayerFilter g env pf g.activePlayer
+          | _ => false
+
 /-- Whether a player currently receives priority (CR 117.3a, 502.4, 514.3,
 103.8a / 500.11). A skipped draw step grants none. -/
 def playersReceivePriority (g : Game) : Bool :=
   if g.step == .cleanup then g.cleanupGivesPriority
-  else if g.step == .draw && g.skipsFirstDraw then false
+  else if g.step == .draw && (g.skipsFirstDraw || g.skipsStepByRule .draw) then false
   else g.step.playersReceivePriority
 
 def asSorcery? (g : Game) (p : PlayerId) : Bool :=
@@ -500,6 +514,43 @@ granted by a static `.mayPlayFrom ... (asBeamMeUp := true)` (CR 702.196a). -/
 def effectiveBeamMeUpCost? (g : Game) (p : PlayerId) (o : GameObject) : Option CostSpec :=
   g.effectiveBeamMeUpCostFor? p o none
 
+/-- All payable escape costs for casting `o` (`face`) from `p`'s graveyard (CR 702.138a),
+combining printed/Layer-6 `.escape` keywords and battlefield `StaticPlayRule.grantEscape`
+(e.g. Underworld Breach). Excludes lands and faces with no mana cost (`face.manaCost.symbols.isEmpty`,
+CR 118.6). -/
+def playableEscapeCosts (g : Game) (p : PlayerId) (o : GameObject) (face : CardDef) :
+    Array CostSpec := Id.run do
+  if o.zone != .graveyard p || o.owner != p || !isDiscardableCard o || face.isLand then
+    return #[]
+  let mut out : Array CostSpec := #[]
+  let kwFace :=
+    if face == g.baseCard o then { face with keywords := g.currentKeywords o }
+    else face
+  for kw in kwFace.keywords do
+    if let .escape cs := kw then
+      if !cs.mana.symbols.isEmpty && !out.contains cs then
+        out := out.push cs
+  if !face.manaCost.symbols.isEmpty then
+    for src in g.battlefield do
+      let srcCtrl := (g.controllerOf src).getD src.owner
+      let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
+      for ab in g.staticAbilities src do
+        match ab with
+        | .ruleModifying cond? rm =>
+          if cond?.all (EvalExpr.evalCondition g env) then
+            for r in rm.flatten do
+              match r with
+              | .play (.grantEscape who cardPred extraCost) =>
+                if EvalExpr.matchesPlayerFilter g env who p &&
+                    EvalExpr.evalObjectPred g env (.live o) cardPred then
+                  let escCs : CostSpec :=
+                    { items := #[.mana face.manaCost] ++ extraCost.items }
+                  if !out.contains escCs then
+                    out := out.push escCs
+              | _ => pure ()
+        | _ => pure ()
+  return out
+
 def mayPlayFromGraveyard (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   let bc := g.baseCard o
   let kwFace := { bc with keywords := g.currentKeywords o }
@@ -508,8 +559,12 @@ def mayPlayFromGraveyard (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
       (g.flashbackUntilEot o &&
         (!bc.manaCost.symbols.isEmpty ||
           bc.adventure.any (fun adv => !adv.manaCost.symbols.isEmpty)))
+  let hasPlayableEsc :=
+    !(g.playableEscapeCosts p o bc).isEmpty ||
+      bc.adventure.any (fun adv => !(g.playableEscapeCosts p o adv.toCardDef).isEmpty)
   o.zone == .graveyard p && o.owner == p && isDiscardableCard o &&
     (hasPlayableFb ||
+      hasPlayableEsc ||
       (g.effectiveBeamMeUpCost? p o).isSome ||
       (g.isLand o && g.controlsPlayLandsFromGraveyard p) ||
       g.controlsStaticPlayFromZone p o .graveyard)

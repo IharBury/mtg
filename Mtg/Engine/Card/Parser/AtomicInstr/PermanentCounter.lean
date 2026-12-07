@@ -204,6 +204,8 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
         ValueExpr.aggregate .count .one (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .you, .hasSubtype (.fromStep v)]))
       else if eLow == "dilemma you've faced this turn" || eLow == "dilemma you faced this turn" then
         ValueExpr.playerMetric .dilemmasFacedThisTurn .you
+      else if eLow == "opponent dealt damage" || eLow == "opponent dealt damage this way" then
+        ValueExpr.playerMetric .one (.triggerPlayer .damagedPlayer)
       else if let some amongStr := dropPrefixCI? eachStr "card type among " then
         match parseObjWithCtx c amongStr with
         | some (obj, _) => ValueExpr.cardTypeCount obj
@@ -381,16 +383,23 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
             if aLow.endsWith " up" || aLow == "up" then splitFirstUnquotedCI? rest " to "
             else some (a, b)
           | none => none
-      if let some (aRaw0, bRaw) := attachSplit? then
+      if let some (aRaw0, bRaw0) := attachSplit? then
         let (explicitPool, aRaw) :=
           match dropSuffixCI? aRaw0 " (chosen)" with
           | some x => (true, x)
           | none => (false, aRaw0)
+        let (bRaw, atRand) :=
+          match dropSuffixCI? bRaw0 " chosen at random" with
+          | some x => (x, true)
+          | none => (bRaw0, false)
         let prevSlotCount := ctx.slots.size
         if let some (aObj0, ctx1) := parseObjWithCtx ctx aRaw then
           let bCtx := { ctx1 with lastSubject? := ctx.lastSubject?, attachedHostCtx := ctx.attachedHostCtx }
+          if lower bRaw == "another one of your opponents" then
+            let excl : PlayerExpr := .enchantedPlayer
+            return some (.permanent (.attachToPlayer aObj0 (.matching .opponent (.not (.matchesExpr excl))) atRand), true, ctx1)
           if let some (bPlayer, ctx2) := parsePlayerWithCtx bCtx bRaw then
-            return some (.permanent (.attachToPlayer aObj0 bPlayer), true, ctx2)
+            return some (.permanent (.attachToPlayer aObj0 bPlayer atRand), true, ctx2)
           if let some (bObj, ctx2) := parseObjWithCtx bCtx bRaw then
             let aObj :=
               if aObj0 == .allTargets && ctx2.slots.size > ctx1.slots.size then .target prevSlotCount

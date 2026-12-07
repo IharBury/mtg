@@ -158,6 +158,8 @@ structure BatchEventMask where
   hasLifeGain : Bool := false
   hasLifeLoss : Bool := false
   hasCast : Bool := false
+  hasCopySpell : Bool := false
+  hasPlayLand : Bool := false
   hasActivate : Bool := false
   hasTarget : Bool := false
   hasPlayerAction : Bool := false
@@ -185,6 +187,7 @@ def BatchEventMask.ofBatch (batch : Array GameEvent) (hasControlLost : Bool) :
         let isDraw := match fromZ, toZ, verb with | .library _, .hand _, .draw _ _ => true | _, _, _ => false
         let isDisc := match fromZ, verb with | .hand p, .discard => toZ != .hand p | _, _ => false
         let isCtr := fromZ == .stack && verb == .counter
+        let isPlayLand := isEnter && verb == .playLand
         { m with
           hasZoneMove := true
           hasZoneEnter := m.hasZoneEnter || isEnter
@@ -192,7 +195,8 @@ def BatchEventMask.ofBatch (batch : Array GameEvent) (hasControlLost : Bool) :
           hasSacrifice := m.hasSacrifice || isSac
           hasDraw := m.hasDraw || isDraw
           hasDiscard := m.hasDiscard || isDisc
-          hasCountered := m.hasCountered || isCtr }
+          hasCountered := m.hasCountered || isCtr
+          hasPlayLand := m.hasPlayLand || isPlayLand }
       | .zone (.ceasedToExist snap) =>
         if snap.zone == .battlefield && !snap.phasedOut then
           { m with hasZoneLeave := true, hasZoneMove := true }
@@ -224,6 +228,7 @@ def BatchEventMask.ofBatch (batch : Array GameEvent) (hasControlLost : Bool) :
       | .turn (.stepBegan _ _) => { m with hasStep := true }
       | .turn _ => m
       | .stackObject (.resolved ..) => { m with hasStackResolve := true }
+      | .stackObject (.copied ..) => { m with hasCopySpell := true }
       | .stackObject _ => m
       | .triggerQueue (.triggered ..) => { m with hasTriggered := true }
       | .triggerQueue _ => m
@@ -239,13 +244,15 @@ def patternCouldMatchMask (m : BatchEventMask) : TriggerPattern → Bool
   | .sacrifice .. => m.hasSacrifice
   | .drawCard .. => m.hasDraw
   | .discard .. => m.hasDiscard
+  | .playLand .. => m.hasPlayLand
+  | .championed .. => m.hasZoneLeave
   | .becomesTapped .. => m.hasTap
   | .becomesUntapped .. => m.hasUntap
   | .exerts .. => m.hasExert
   | .phasesOut .. => m.hasPhaseOut
   | .becomesUnattached .. => m.hasUnattach
   | .controlLost .. => m.hasControlLost
-  | .putCounters .. => m.hasCounters
+  | .putCounters .. | .lastCounterRemoved .. => m.hasCounters
   | .attacks .. => m.hasAttack
   | .blocks .. => m.hasBlock
   | .becomesBlocked .. => m.hasBecameBlocked
@@ -253,6 +260,7 @@ def patternCouldMatchMask (m : BatchEventMask) : TriggerPattern → Bool
   | .gainLife .. => m.hasLifeGain
   | .loseLife .. => m.hasLifeLoss
   | .castSpell .. => m.hasCast
+  | .copySpell .. => m.hasCopySpell
   | .activateAbility .. => m.hasActivate
   | .becomesTarget .. => m.hasTarget
   | .spellCountered .. => m.hasCountered
@@ -270,6 +278,7 @@ structure TriggerMatchPayload where
   cause : Option GameObject := none
   causeIds : Array ObjectId := #[]
   causeController : Option PlayerId := none
+  causePlayers : Array PlayerId := #[]
   lastKnownPower : Option Int := none
   lastKnownToughness : Option Int := none
   eventCause : Option EventCause := none
@@ -569,6 +578,33 @@ and spell countered (CR 603.6a/c / 603.10a,e / 701.6 / 701.9 / 701.21 / 702.29a)
             eventIdx := eIdx, cause := some beforeObj,
             causeController := before.controller.orElse (fun _ => pre.controllerOf beforeObj),
             groupSourceId? := some beforeObj.id }
+    | .playLand who landPred,
+        .rules (.zone (.moved _ after fromZ .battlefield .playLand actor? _ _)) =>
+      if fromZ != .battlefield && !after.phasedOut then
+        let entered := findTriggerEventObj post after
+        let actor := actor?.getD ((after.controller.orElse (fun _ => post.controllerOf entered)).getD after.owner)
+        if post.matchTriggerPlayerFilter src srcCtrl who actor (matchCtx? := matchCtx?) &&
+            post.evalTriggerPred src srcCtrl entered landPred (matchCtx? := matchCtx?) then
+          hits := hits.push {
+            eventIdx := eIdx, cause := some entered, causeController := some actor,
+            groupPlayer? := some actor, groupSourceId? := some entered.id }
+    | .championed subj byPred,
+        .rules (.zone (.moved before after .battlefield .exile .exile _ _ _)) =>
+      if !before.phasedOut then
+        let champSrc? : Option GameObject :=
+          e.cause?.bind EventCause.oneShotSourceId? |>.bind fun sid =>
+            (post.findObject? sid).filter fun cObj =>
+              cObj.isOnBattlefield &&
+                (post.currentKeywords cObj).any (fun | .champion _ => true | _ => false) &&
+                after.id.any (post.allLinkedExilesOf cObj.id).contains
+        if let some champSrc := champSrc? then
+          if post.evalTriggerPred src srcCtrl champSrc byPred (matchCtx? := matchCtx?) then
+            let beforeObj := findTriggerEventObj pre before
+            if pre.evalTriggerPred src srcCtrl beforeObj subj (matchCtx? := matchCtx?) then
+              hits := hits.push {
+                eventIdx := eIdx, cause := some beforeObj,
+                causeController := (before.controller.orElse (fun _ => pre.controllerOf beforeObj)),
+                groupSourceId? := some beforeObj.id }
     | _, _ => pure ()
   return hits
 
@@ -701,6 +737,16 @@ control-lost, and counter placement including Saga chapters and plan thresholds
             eventIdx := eIdx, cause := some attObj,
             causeController := (pre.controllerOf attObj).orElse (fun _ => attSnap.controller),
             groupSourceId? := some attObj.id }
+      | .lastCounterRemoved wantKind subj, .rules (.permanent (.counters (.object eo) k (.removed n) actor?)) =>
+        if n > 0 && k == wantKind && !eo.phasedOut then
+          let beforeCnt := eo.counters.count k
+          if beforeCnt > 0 && n >= beforeCnt then
+            let tObj := findTriggerEventObj post eo
+            if post.evalTriggerPred src srcCtrl tObj subj (matchCtx? := matchCtx?) then
+              hits := hits.push {
+                eventIdx := eIdx, cause := some tObj,
+                causeController := actor?.orElse (fun _ => eo.controller),
+                groupSourceId? := some tObj.id }
       | _, _ => pure ()
   return hits
 
@@ -861,15 +907,19 @@ def triggerUsesEventAmount (ab : TriggeredAbility) : Bool :=
     | .oncePerBatch =>
       let mut total : Nat := 0
       let mut srcObjs : Array GameObject := #[]
-      for (_, ds, _, _, amt) in matched do
+      let mut dmgPlayers : Array PlayerId := #[]
+      for (_, ds, _, pl?, amt) in matched do
         total := total + amt
         if !srcObjs.any (·.id == ds.id) then srcObjs := srcObjs.push ds
+        if let some d := pl? then
+          if !dmgPlayers.contains d then dmgPlayers := dmgPlayers.push d
       let (eIdx0, _, _, pl0?, _) := matched[0]!
       return #[{
         eventIdx := eIdx0
         cause := srcObjs[0]?
         causeIds := srcObjs.map (·.id)
         causeController := pl0?
+        causePlayers := dmgPlayers
         lastKnownPower := some (Int.ofNat total) }]
     | .perPlayerInBatch =>
       let mut players : Array PlayerId := #[]
@@ -1068,6 +1118,17 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
                 lastKnownPower := lkp, groupPlayer? := some casterP,
                 groupSourceId? := some castObj.id }
       | _ => pure ()
+    | .copySpell copier spellPred =>
+      match e.change with
+      | .rules (.stackObject (.copied _ copySnap ctrl)) =>
+        if !(copySnap.types.isEmpty && !copySnap.faceDown) &&
+            post.matchTriggerPlayerFilter src srcCtrl copier ctrl (matchCtx? := matchCtx?) then
+          let copyObj := findTriggerEventObj post copySnap
+          if post.evalTriggerPred src srcCtrl copyObj spellPred (matchCtx? := matchCtx?) then
+            hits := hits.push {
+              eventIdx := eIdx, cause := some copyObj, causeController := some ctrl,
+              groupPlayer? := some ctrl, groupSourceId? := some copyObj.id }
+      | _ => pure ()
     | .activateAbility activator sourcePred kind hasXInManaCost =>
       match e.change with
       | .rules (.cast (.abilityActivated abilityId sourceSnap ctrl actKind)) =>
@@ -1181,7 +1242,7 @@ and ability-triggers-ability (CR 500 / 603.1 / 603.3b / 603.10f). -/
       -- CR 603.10f: look-back on `pre` where the losing player is still in the game.
       if pre.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then
         hits := hits.push { eventIdx := eIdx, causeController := some p, groupPlayer? := some p }
-    | .stepBegins step whoseTurn, .rules (.turn (.stepBegan evStep ap)) =>
+    | .stepBegins step whoseTurn firstOnly, .rules (.turn (.stepBegan evStep ap)) =>
       if evStep == step then
         let seatOk : Bool :=
           match step with
@@ -1204,7 +1265,16 @@ and ability-triggers-ability (CR 500 / 603.1 / 603.3b / 603.10f). -/
             post.isSharedTurnFirstSeat && postMainCount == 1
           | .end => post.isSharedTurnFinalSeat
           | _ => true
-        if seatOk then
+        let firstOk : Bool :=
+          !firstOnly ||
+            let (lo, hi) := post.turnEventRange post.turnNumber
+            let stepCount :=
+              GameEvent.foldTurnRange post.events post.turnNumber 0 (fun n ev =>
+                match ev.change with
+                | .rules (.turn (.stepBegan s _)) => if s == step then n + 1 else n
+                | _ => n) lo hi
+            stepCount == 1
+        if seatOk && firstOk then
           let ownerOk : Bool :=
             match whoseTurn with
             | .player pf =>
@@ -1214,6 +1284,9 @@ and ability-triggers-ability (CR 500 / 603.1 / 603.3b / 603.10f). -/
               let objs := post.evalStaticObjsFull src srcCtrl oe (matchCtx? := matchCtx?)
               objs.any fun host =>
                 (post.teamMembers ap).any fun m => post.stillInGame m && post.controlledBy host m
+            | .enchantedPlayer =>
+              src.attachedToPlayer.any fun ep =>
+                (post.teamMembers ap).any fun m => post.stillInGame m && m == ep
           if ownerOk then
             hits := hits.push { eventIdx := eIdx, causeController := some ap, groupPlayer? := some ap }
     | .stackObjectResolves pred, .rules (.stackObject (.resolved obj nth _ _)) =>
@@ -1240,11 +1313,11 @@ applying `ab.grouping` for families that do not self-aggregate. -/
     (matchCtx? : Option TriggerMatchCtx := none) : Array TriggerMatchPayload :=
   match pat with
   | .zoneChange .. | .createTokens .. | .sacrifice ..
-  | .drawCard .. | .discard .. | .spellCountered .. =>
+  | .drawCard .. | .discard .. | .spellCountered .. | .playLand .. | .championed .. =>
     applyBatchGrouping ab.grouping
       (matchZoneAndResourcePattern pre post batch board src srcCtrl ab.grouping pat ab.limit matchCtx?)
   | .becomesTapped .. | .becomesUntapped .. | .exerts .. | .phasesOut ..
-  | .becomesUnattached .. | .controlLost .. | .putCounters .. =>
+  | .becomesUnattached .. | .controlLost .. | .putCounters .. | .lastCounterRemoved .. =>
     applyBatchGrouping ab.grouping
       (matchPermanentStatePattern pre post batch board src srcCtrl ab pat controlLostList matchCtx?)
   | .attacks .. | .blocks .. | .becomesBlocked .. =>
@@ -1259,7 +1332,7 @@ applying `ab.grouping` for families that do not self-aggregate. -/
     match pat with
     | .damageDealt .. => matchDamageAndLifePattern pre post batch src srcCtrl ab.grouping pat matchCtx?
     | _ => applyBatchGrouping ab.grouping (matchDamageAndLifePattern pre post batch src srcCtrl ab.grouping pat matchCtx?)
-  | .castSpell .. | .activateAbility .. | .becomesTarget .. =>
+  | .castSpell .. | .copySpell .. | .activateAbility .. | .becomesTarget .. =>
     applyBatchGrouping ab.grouping
       (matchCastAndTargetPattern pre post batch src srcCtrl pat ab.limit matchCtx?)
   | .playerAction .. | .stepBegins .. | .stackObjectResolves .. | .abilityTriggers .. =>

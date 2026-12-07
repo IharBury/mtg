@@ -125,9 +125,10 @@ partial def evalPlayerWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
   | .ownerOf obj =>
     (evalObjectsWith ops g env obj).foldl (fun acc v => pushUnique acc v.owner) #[]
   | .triggerPlayer role =>
-    match env.triggerPlayers.find? (·.1 == role) with
-    | some (_, p) => #[p]
-    | none =>
+    let found := env.triggerPlayers.foldl (fun acc (r, p) =>
+      if r == role then pushUnique acc p else acc) #[]
+    if !found.isEmpty then found
+    else
       match role with
       | .controllerOfSubject =>
         (resolveRefViewsWith ops g env .triggerSubject).foldl (fun acc v =>
@@ -568,6 +569,16 @@ partial def evalObjectPredWith (ops : CharacteristicOps) (g : Game) (env : EvalE
           | .rules (.zone (.moved _ after fromZ .battlefield _ _ _ _)) =>
             after.id == some oid && zoneMatchesKindAndOwner fromZ zk owner?
           | _ => false
+    | .drawnThisTurn =>
+      match v.id? with
+      | none => false
+      | some oid =>
+        let (lo, hi) := st.turnEventRange st.turnNumber
+        GameEvent.anyTurnRange st.events st.turnNumber (fun e =>
+          match e.change with
+          | .rules (.zone (.moved _ after (.library _) (.hand _) (.draw _ _) _ _ _)) =>
+            after.id == some oid
+          | _ => false) lo hi
   | .chosenAnchorIs anchor =>
     viewChosenAnchor? v == some anchor
 
@@ -995,6 +1006,44 @@ partial def evalValueWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
       | .countersChanged => out.countersChanged
       | .sumPower => out.sumPower
       | .chosenNumber => out.chosenNumber
+      | .dieResult => Int.ofNat out.dieResult
+  | .countSacrificedThisTurn who pred excludeCostPaid =>
+    let pids := evalPlayerWith ops g env who
+    if pids.isEmpty then 0
+    else
+      let (lo, hi) := st.turnEventRange st.turnNumber
+      let hi' := min hi st.events.size
+      let matchIds : Array ObjectId := Id.run do
+        let mut ms : Array ObjectId := #[]
+        if let some sid := env.sourceId then
+          ms := pushUnique ms sid
+          ms := pushUnique ms (GameEvent.stackSpellIdOf st.events sid)
+        if let some prop := st.proposedSpell then
+          ms := pushUnique ms prop.spellId
+        return ms
+      let count : Nat := Id.run do
+        let mut n := 0
+        for i in [lo:hi'] do
+          let e := st.events[i]!
+          if e.turn == st.turnNumber then
+            match e.change with
+            | .rules (.zone (.moved before _ .battlefield _ .sacrifice actor? _ _)) =>
+              let actorOk :=
+                match actor? with
+                | some p => pids.contains p
+                | none => before.controller.any pids.contains
+              let isOwnCostPaid :=
+                excludeCostPaid &&
+                  (match e.cause? with
+                   | some (.costPayment _ _ (some forObj)) => matchIds.contains forObj
+                   | _ => false) ||
+                  (excludeCostPaid && before.id.any env.costPaidObjects.contains)
+              if actorOk && !isOwnCostPaid &&
+                  evalObjectPredWith ops g { env with eventIdx? := some i } (.lki before) pred then
+                n := n + 1
+            | _ => pure ()
+        return n
+      Int.ofNat count
   | .binary op a b => op.eval (evalValueWith ops g env a) (evalValueWith ops g env b)
 
 end

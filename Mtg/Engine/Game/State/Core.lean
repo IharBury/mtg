@@ -119,6 +119,8 @@ structure CoreGameState where
   regularCombatPending : Bool := true
   /-- True when the entering extra combat phase must untap all creatures that attacked this turn. -/
   extraCombatUntapAttacked : Bool := false
+  /-- Extra steps queued after the current step in LIFO order (CR 500.9, e.g. Paradox Haze). -/
+  pendingExtraSteps : Array Step := #[]
 deriving Inhabited, BEq
 
 /-- Pre-proposal game checkpoint for CR 734.1 reversal, paired with the length

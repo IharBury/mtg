@@ -288,6 +288,8 @@ structure ColorSetMod where
   mode : SetOrAdd := .add
   colors : ColorSet := ColorSet.empty
   removeColors : ColorSet := ColorSet.empty
+  /-- When true, add/set the color chosen on the source permanent (CR 614.12 / Painter's Servant). -/
+  useChosenColorOnSource : Bool := false
 deriving DecidableEq, Inhabited, BEq
 
 namespace ColorSetMod

@@ -108,6 +108,7 @@ inductive PostStep where
       (log? : Option String := none)
   | returnedBattlefieldEndStep (cardId : ObjectId) (isLand : Bool)
   | returnedToBattlefield (cardId : ObjectId) (isLand : Bool)
+  | shuffleLibrary (p : PlayerId)
   | shuffleThenGainLife (p : PlayerId) (life : Nat)
   | discardCleanupIds (p : PlayerId) (remainingIds : Array ObjectId)
       (justDiscarded : Option (ObjectId × PlayerId) := none)
@@ -308,6 +309,14 @@ inductive RandomObjectAction where
   | putBattlefieldRestBottom (controller : PlayerId) (revealed : Array ObjectId)
 deriving Inhabited, BEq
 
+/-- Continuation action for a random index selected by `RandomRequest.chooseIndex`. -/
+inductive RandomIndexAction where
+  | flipCoin (player : PlayerId) (onWin onLose : Instruction) (cause : EventCause)
+  | rollDie (player : PlayerId) (sides : Nat) (cause : EventCause)
+  | attachAuraToRandomPlayer (attId : ObjectId) (legalPlayers : Array PlayerId)
+      (restAtts : Array ObjectId) (whoExpr : PlayerExpr) (cause : EventCause)
+deriving Inhabited, BEq
+
 /-- Action run by `InterpCont.onObjectsChoice` once `ResolutionChoice.chooseObjects` delivers its selection. -/
 inductive InterpObjectsAction where
   /-- Move chosen looked-at/revealed cards to `dest` (`mods`) and place each owner's unchosen cards according to `rest`. -/
@@ -349,12 +358,19 @@ inductive InterpObjectsAction where
   | modifyCountersObjects (mode : CounterModifyMode) (cause : EventCause)
   /-- Attach `attId` to the chosen host permanent (e.g. Living Weapon with doubled Germs, Ruling 1781). -/
   | attachObjectToChosen (attId : ObjectId)
+  /-- Iterate `body` over each chosen object bound to `v` (e.g. Sylvan Library). -/
+  | forEachChosenObjects (v : VarId) (body : Instruction)
+  /-- Execute one sequential pick step (e.g. Expressive Iteration) and advance to the next pick. -/
+  | sequentialPickStep (owner : PlayerId) (remaining : Array ObjectId)
+      (picks : Array (DestZoneSpec × MoveMods)) (rest : RestPlacement) (cause : EventCause)
 deriving Inhabited, BEq
 
 /-- APNAP simultaneous multi-player choice mode for `InterpCont.collectPlayersChoice` (CR 101.4). -/
 inductive MultiPlayerCollectMode where
   /-- Each player may put any number of creature cards from hand onto the battlefield simultaneously. -/
   | worldsPutCreatures (exiledVar : VarId)
+  /-- Each player may put up to `maxPerPlayer` matching cards from hand onto the battlefield simultaneously (e.g. Show and Tell). -/
+  | putFromHand (pred : ObjectPred) (maxPerPlayer : Nat := 1) (optional : Bool := true)
   /-- Each player chooses a creature matching `pred` to sacrifice simultaneously in one batch. -/
   | sacrificeCreatures (pred : ObjectPred) (allowEmptyMsg : Bool := true)
       (createBeastFor? : Option PlayerId := none) (temptFor? : Option PlayerId := none)
@@ -590,6 +606,17 @@ inductive InterpCont where
   /-- Pause-safe multi-object assimilation loop (CR 701.72a–b / 616.1). -/
   | afterAssimilateLoop (remainingIds : Array ObjectId) (linkToSource : Bool)
       (cause : EventCause) (pendingFrom? : Option (ObjectId × Bool) := none)
+  /-- Resume after a `RandomRequest.chooseIndex` completes with `chosenIdx?`. -/
+  | afterRandomIndex (action : RandomIndexAction) (chosenIdx? : Option Nat := none)
+  /-- Evaluate `cond` after `step` bound `v`; if true (and `maxIter > 0`), repeat `step`. -/
+  | repeatWhileCheck (v : VarId) (cond : Condition) (step : Instruction) (maxIter : Nat := 100)
+  /-- CR 705 / Council's dilemma turn-order voting state (e.g. Expropriate). -/
+  | councilsDilemmaVote (v : VarId) (optA optB : String) (onA onB : Instruction)
+      (currentVoter? : Option PlayerId) (remainingVoters : Array PlayerId)
+      (votesA votesB : Array PlayerId) (deliveredChoice? : Option Nat := none)
+  /-- CR 119.4 pay-any-amount-of-life choice continuation (e.g. Necrodominance). -/
+  | payAnyLifeStep (payer : PlayerId) (onYes onNo : Instruction) (cause : EventCause)
+      (chosenAmount? : Option Nat := none)
 deriving Inhabited, BEq
 
 /-- Complete resumable state of the unified `Instruction` interpreter. -/

@@ -143,6 +143,7 @@ inductive StepMetric where
   | countersChanged
   | sumPower
   | chosenNumber
+  | dieResult
 deriving DecidableEq, Inhabited, BEq
 
 /-- Named player role carried by a triggering event (`PlayerExpr.triggerPlayer`). -/
@@ -206,7 +207,7 @@ inductive ParityRef where
   | fromStep (v : VarId)
 deriving DecidableEq, Inhabited, BEq
 
-/-- Parameter-free CR 702 keyword abilities (37 unit constructors). -/
+/-- Parameter-free CR 702 keyword abilities (38 unit constructors). -/
 inductive SimpleKeyword where
   /-- CR 702.9 -/
   | flying
@@ -282,6 +283,8 @@ inductive SimpleKeyword where
   | rebound
   /-- CR 702.125 -/
   | undaunted
+  /-- CR 702.124: You can have two commanders if both have partner. -/
+  | partner
 deriving DecidableEq, Inhabited, BEq
 
 namespace SimpleKeyword
@@ -325,6 +328,7 @@ def oracleName : SimpleKeyword → String
   | .melee => "melee"
   | .rebound => "rebound"
   | .undaunted => "undaunted"
+  | .partner => "partner"
 
 /-- Every `SimpleKeyword` in canonical display order. -/
 def all : List SimpleKeyword := [
@@ -333,7 +337,7 @@ def all : List SimpleKeyword := [
   .firstStrike, .doubleStrike, .fear, .storied, .prowess, .ascend, .shadow,
   .changeling, .splitSecond, .convoke, .improvise, .daybound, .nightbound,
   .cascade, .myriad, .undying, .extort, .station, .sunburst,
-  .battleCry, .melee, .rebound, .undaunted
+  .battleCry, .melee, .rebound, .undaunted, .partner
 ]
 
 /-- Parse a case-insensitive Oracle name into a `SimpleKeyword`. -/
@@ -376,6 +380,7 @@ def ofName? (s : String) : Option SimpleKeyword :=
   | "melee" => some .melee
   | "rebound" => some .rebound
   | "undaunted" => some .undaunted
+  | "partner" => some .partner
   | _ => none
 
 /-- True when multiple instances of `kw` trigger or apply separately
@@ -419,6 +424,10 @@ inductive ParamKeywordTag where
   | demonstrate
   | saddle
   | startYourEngines
+  | evoke
+  | escape
+  | champion
+  | vanishing
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 namespace ParamKeywordTag
@@ -452,6 +461,10 @@ def oracleName : ParamKeywordTag → String
   | .demonstrate => "demonstrate"
   | .saddle => "saddle"
   | .startYourEngines => "start your engines!"
+  | .evoke => "evoke"
+  | .escape => "escape"
+  | .champion => "champion"
+  | .vanishing => "vanishing"
 
 /-- Parse a case-insensitive Oracle keyword name into its `ParamKeywordTag`. -/
 def ofOracle? (raw : String) : Option ParamKeywordTag :=
@@ -484,6 +497,10 @@ def ofOracle? (raw : String) : Option ParamKeywordTag :=
   | "demonstrate" => some .demonstrate
   | "saddle" => some .saddle
   | "start your engines!" | "start your engines" => some .startYourEngines
+  | "evoke" => some .evoke
+  | "escape" => some .escape
+  | "champion" => some .champion
+  | "vanishing" => some .vanishing
   | _ =>
     if low.endsWith "walk" && low.length > 4 then
       let stem := (low.dropEnd 4).copy
@@ -558,6 +575,7 @@ inductive CastContextPred where
   | teamworkPaid (obj : ObjectRef := .this)
   | sneakPaid (obj : ObjectRef := .this)
   | beamMeUpPaid (obj : ObjectRef := .this)
+  | evokePaid (obj : ObjectRef := .this)
   | castFrom (zone : ZoneKind) (obj : ObjectRef := .this) (yourZone : Bool := false)
   | castDuringYourMainPhase (obj : ObjectRef := .this)
   | manaSpentMatches (pred : ManaSpentPred) (obj : ObjectRef := .this)
@@ -574,6 +592,7 @@ def objRef : CastContextPred → ObjectRef
   | .teamworkPaid obj => obj
   | .sneakPaid obj => obj
   | .beamMeUpPaid obj => obj
+  | .evokePaid obj => obj
   | .castFrom _ obj _ => obj
   | .castDuringYourMainPhase obj => obj
   | .manaSpentMatches _ obj => obj
@@ -587,6 +606,7 @@ def mapObjRef (f : ObjectRef → ObjectRef) : CastContextPred → CastContextPre
   | .teamworkPaid obj => .teamworkPaid (f obj)
   | .sneakPaid obj => .sneakPaid (f obj)
   | .beamMeUpPaid obj => .beamMeUpPaid (f obj)
+  | .evokePaid obj => .evokePaid (f obj)
   | .castFrom z obj yourZ => .castFrom z (f obj) yourZ
   | .castDuringYourMainPhase obj => .castDuringYourMainPhase (f obj)
   | .manaSpentMatches mp obj => .manaSpentMatches mp (f obj)

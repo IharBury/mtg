@@ -848,8 +848,9 @@ def stepTurnMachineWith (g : Game) (drain : TrampolineDrain) (st : TurnMachineSt
         .consecutivePasses 0,
         .cleanupGivesPriority false,
         .proposedSpell none ]
+      let skipsDraw := step == .draw && (g.skipsFirstDraw || g.skipsStepByRule .draw)
       let g :=
-        if step == .draw && g.skipsFirstDraw then g
+        if skipsDraw then g
         else if isPhaseStartStep step then
           g.recordPhaseBegan step.phase
         else g
@@ -865,7 +866,8 @@ def stepTurnMachineWith (g : Game) (drain : TrampolineDrain) (st : TurnMachineSt
       if g.over then g
       else g.chainTask (.driver (.turnStep (.beginStep step)))
     | .beginStepAfterPhaseBegan step =>
-      let g := if step == .draw && g.skipsFirstDraw then g else g.recordStepBegan step
+      let skipsDraw := step == .draw && (g.skipsFirstDraw || g.skipsStepByRule .draw)
+      let g := if skipsDraw then g else g.recordStepBegan step
       if g.over then g
       else g.chainTask (.driver (.turnStep (.beginStepBody step)))
     | .beginStepBody step =>
@@ -879,12 +881,17 @@ def stepTurnMachineWith (g : Game) (drain : TrampolineDrain) (st : TurnMachineSt
         if g.over then g
         else g.chainTask (.driver (.turnStep .untapStepAfterPhaseIn))
       | .draw =>
-        if g.skipsFirstDraw then
+        if g.skipsFirstDraw || g.skipsStepByRule .draw then
           -- CR 103.8a–b / 500.11 / 614.10 / 810.6: to skip a step is to proceed
           -- past it as though it didn't exist. Nothing happens during it — no
           -- turn-based draw, and no player receives priority.
-          let crRef := if (g.teamMembers g.activePlayer).size > 1 then "CR 103.8b / 810.6" else "CR 103.8a"
-          let g := g.logMsg s!"{g.player g.activePlayer |>.name} skips their first draw step ({crRef})"
+          let msg :=
+            if g.skipsFirstDraw then
+              let crRef := if (g.teamMembers g.activePlayer).size > 1 then "CR 103.8b / 810.6" else "CR 103.8a"
+              s!"{g.player g.activePlayer |>.name} skips their first draw step ({crRef})"
+            else
+              s!"{g.player g.activePlayer |>.name} skips their draw step (CR 614.10)"
+          let g := g.logMsg msg
           let g := g.recordPhaseEnded .beginning
           if g.over then g
           else g.chainTask (.driver (.turnStep (.beginStepCont .precombatMain)))
@@ -1044,6 +1051,14 @@ def stepTurnMachineWith (g : Game) (drain : TrampolineDrain) (st : TurnMachineSt
           let g := g.recordStepEnded .combatDamage
           if g.over then g
           else g.chainTask (.driver (.turnStep (.beginStepCont .combatDamage)))
+        else if let some extraSt := g.pendingExtraSteps.back? then
+          let curStep := g.step
+          let g := g.recordStepEnded curStep
+          if g.over then g
+          else if curStep.phase != extraSt.phase then
+            g.chainTask (.driver (.turnStep .advanceAfterStepEnded))
+          else
+            g.chainTask (.driver (.turnStep (.beginStepCont extraSt)))
         else if g.nextStepIsExtraCombat then
           let curStep := g.step
           let g := g.recordStepEnded curStep
@@ -1067,7 +1082,11 @@ def stepTurnMachineWith (g : Game) (drain : TrampolineDrain) (st : TurnMachineSt
         else
           g.chainTask (.driver (.turnStep .endTurnAfterCleanupStepEnded))
     | .advanceAfterStepEnded =>
-      if g.nextStepIsExtraCombat then
+      if let some extraSt := g.pendingExtraSteps.back? then
+        let g := g.recordPhaseEnded g.step.phase
+        if g.over then g
+        else g.chainTask (.driver (.turnStep (.beginStepCont extraSt)))
+      else if g.nextStepIsExtraCombat then
         let g := g.recordPhaseEnded g.step.phase
         if g.over then g
         else g.chainTask (.driver (.turnStep (.beginStepCont .beginningOfCombat)))

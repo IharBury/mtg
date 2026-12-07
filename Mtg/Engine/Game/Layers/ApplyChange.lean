@@ -64,7 +64,8 @@ def applyTurnEvent (g : Game) (e : TurnEvent) : Game :=
         pendingExtraMainAfterCombat := if sameShared then g.pendingExtraMainAfterCombat else 0
         firstPostcombatMainEnded := if sameShared then g.firstPostcombatMainEnded else false
         regularCombatPending := if sameShared then g.regularCombatPending else true
-        extraCombatUntapAttacked := if sameShared then g.extraCombatUntapAttacked else false }
+        extraCombatUntapAttacked := if sameShared then g.extraCombatUntapAttacked else false
+        pendingExtraSteps := if sameShared then g.pendingExtraSteps else #[] }
     if sameShared then g else g.clearSummoningSickFor player
   | .phaseBegan phase =>
     if phase == .combat then
@@ -88,7 +89,10 @@ def applyTurnEvent (g : Game) (e : TurnEvent) : Game :=
       { g with pendingExtraMainAfterCombat := g.pendingExtraMainAfterCombat - 1 }
     else g
   | .stepBegan st _ =>
-    { g with step := st, assignedCombatDamage := #[] }
+    let extraSteps :=
+      if g.pendingExtraSteps.back? == some st then g.pendingExtraSteps.pop
+      else g.pendingExtraSteps
+    { g with step := st, assignedCombatDamage := #[], pendingExtraSteps := extraSteps }
   | .stepEnded st =>
     if st == .combatDamage then { g with assignedCombatDamage := #[] } else g
   | .phaseEnded phase =>
@@ -100,6 +104,8 @@ def applyTurnEvent (g : Game) (e : TurnEvent) : Game :=
   | .extraStepAdded step where_ =>
     if step == .combatDamage && where_ == .afterCurrent then
       { g with assignedCombatDamage := #[] }
+    else if where_ == .afterCurrent then
+      { g with pendingExtraSteps := g.pendingExtraSteps.push step }
     else g
   | .turnEnded _ => g
   | .dayNightChanged night =>

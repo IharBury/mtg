@@ -617,6 +617,9 @@ def applyCopyModification (c : CardDef) (m : CopyModification) : CardDef :=
     { c with supertypes := c.supertypes.filter (· != sup) }
   | .addKeywords kw =>
     { c with keywords := KeywordAbility.merge c.keywords kw }
+  | .addKeywordIfMissing tag kw =>
+    if c.keywords.any (·.matchesTag tag) then c
+    else { c with keywords := KeywordAbility.add c.keywords kw }
   | .addAbilities abs =>
     abs.foldl applyGrantedAbility c
 

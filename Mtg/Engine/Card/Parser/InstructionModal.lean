@@ -14,7 +14,7 @@ open Mtg.Engine
 open Mtg.Engine.OracleNorm
 
 
-private def parseModalHeader? (header : String) : Option ModalSpec := Id.run do
+private def parseModalHeader? (header : String) (modeCount : Nat := 1) : Option ModalSpec := Id.run do
   let sl := LowerSlice.ofClean header
   let hl := sl.low
   if hl.contains "teamwork" && hl.contains "choose both instead" then
@@ -52,7 +52,7 @@ private def parseModalHeader? (header : String) : Option ModalSpec := Id.run do
         return some {
           minModes := .const 1
           maxModes := .const 1
-          altCountIf? := some (cond, .const 1, .const 3)
+          altCountIf? := some (cond, .const 1, .const (Int.ofNat (max 3 modeCount)))
           modes := #[]
         }
   if hl.contains "choose one that hasn't been chosen this turn" then
@@ -71,6 +71,8 @@ private def parseModalHeader? (header : String) : Option ModalSpec := Id.run do
     return some { minModes := .const 0, maxModes := .const 1, modes := #[] }
   if hl.contains "choose up to two" || hl.contains "choose up to 2" then
     return some { minModes := .const 0, maxModes := .const 2, modes := #[] }
+  if hl.contains "choose one or more" then
+    return some { minModes := .const 1, maxModes := .const (Int.ofNat (max 1 modeCount)), modes := #[] }
   if hl.contains "choose one or both" then
     return some { minModes := .const 1, maxModes := .const 2, modes := #[] }
   if hl.contains "choose two" then
@@ -91,14 +93,14 @@ def tryParseModalEffect? (qp : QuotedAbilityParsers) (cleaned : String) (opts : 
       let hdrLow := lower modalHdr
       if hdrLow.contains "return those cards from your graveyard to your hand" &&
           modeTexts.all (fun m => (lower (cleanClause m)).startsWith "target ") then
-        let some baseSpec := parseModalHeader? modalHdr | return none
+        let some baseSpec := parseModalHeader? modalHdr modeTexts.length | return none
         let mut modes : Array Effect := #[]
         for mTxt in modeTexts do
           let some mEff := recParse s!"Return {cleanClause mTxt} from your graveyard to your hand" mOpts | return none
           modes := modes.push mEff
         if !modes.isEmpty then
           return some { targets := .none, body := .chooseModes { baseSpec with modes } }
-      let some baseSpec := parseModalHeader? modalHdr | return none
+      let some baseSpec := parseModalHeader? modalHdr modeTexts.length | return none
       let mut modes : Array Effect := #[]
       for mTxt in modeTexts do
         let mBody := (extractLeadingLabel mTxt).snd
