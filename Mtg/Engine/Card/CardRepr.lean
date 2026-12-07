@@ -8,9 +8,10 @@ import Mtg.Engine.Card.AbilityResolution
 Standalone cross-module `deriving instance Repr` definitions for all `Card/*`
 AST types up through `CardDef`, plus `firstDiff` and `oracleRoundtripDiff`.
 Built in a dedicated non-precompiled `-O0` Lake library (`Mtg.Engine.CardRepr`)
-imported only by `Mtg.OracleRoundtrip` (`oracle-roundtrip`), keeping AST `Repr`
-off `CardModel`, `CardPrint`, `ParseOracle`, `Card`, `Catalog`, `Fixture`,
-`GameCore`, and all `#guard` test suites.
+imported only by `Mtg.OracleRoundtrip` (`oracle-roundtrip`) and non-precompiled
+`Mtg.Engine.Proofs.ParserText`, keeping AST `Repr` off `CardModel`, `CardPrint`,
+`ParseOracle`, `Card`, `Catalog`, `Fixture`, `GameCore`, and all `#guard` test
+suites.
 -/
 
 namespace Mtg.Engine

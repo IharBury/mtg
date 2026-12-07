@@ -2,6 +2,8 @@ import Mtg.Engine.Proofs.Primitives
 import Mtg.Engine.Proofs.TypeLine
 import Mtg.Engine.Proofs.Deck
 import Mtg.Engine.Proofs.ColorMana
+import Mtg.Engine.Proofs.CardAst
+import Mtg.Engine.Proofs.ParserText
 
 /-!
 # Formal Proof Suites (`Mtg.Engine.Proofs`)

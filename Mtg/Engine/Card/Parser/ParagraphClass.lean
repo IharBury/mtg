@@ -48,23 +48,25 @@ def groupRulesParagraphs (lines : List String) : Array String := Id.run do
   for raw in lines do
     let pre := (preprocessOracleLine raw).trimAscii.copy
     if pre.isEmpty then continue
-    if pre.startsWith "•" && !out.isEmpty then
-      let prev := out[out.size - 1]!
-      let prevLow := pLower prev
-      let isModalHeader :=
-        prevLow.contains "choose one" || prevLow.contains "choose two" ||
-        prevLow.contains "choose up to" || prevLow.contains "choose both" ||
-        prevLow.contains "choose any number" || prevLow.contains "choose x" ||
-        prev.endsWith "—"
-      if isModalHeader then
-        out := out.set! (out.size - 1) (prev ++ " " ++ pre)
+    if hout : 0 < out.size then
+      let prev := out[out.size - 1]
+      if pre.startsWith "•" then
+        let prevLow := pLower prev
+        let isModalHeader :=
+          prevLow.contains "choose one" || prevLow.contains "choose two" ||
+          prevLow.contains "choose up to" || prevLow.contains "choose both" ||
+          prevLow.contains "choose any number" || prevLow.contains "choose x" ||
+          prev.endsWith "—"
+        if isModalHeader then
+          out := out.set (out.size - 1) (prev ++ " " ++ pre) (by omega)
+        else
+          let stripped := (pre.drop 1).trimAscii.copy
+          if !stripped.isEmpty then
+            out := out.push stripped
+      else if isStationStriationHeader prev && !isStationStriationHeader pre then
+        out := out.set (out.size - 1) (prev ++ "\n" ++ pre) (by omega)
       else
-        let stripped := (pre.drop 1).trimAscii.copy
-        if !stripped.isEmpty then
-          out := out.push stripped
-    else if !out.isEmpty && isStationStriationHeader out[out.size - 1]! &&
-        !isStationStriationHeader pre then
-      out := out.set! (out.size - 1) (out[out.size - 1]! ++ "\n" ++ pre)
+        out := out.push pre
     else
       out := out.push pre
   return out

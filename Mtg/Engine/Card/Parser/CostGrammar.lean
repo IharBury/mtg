@@ -55,7 +55,7 @@ def parseManaSymbol? (s : String) : Option (ManaSymbol × String) :=
           | some c => some (.colored c, after)
           | none =>
             if sym.all Char.isDigit && !sym.isEmpty then
-              some (.generic sym.toNat!, after)
+              sym.toNat?.map fun n => (.generic n, after)
             else none
 
 /-- Parse a string consisting solely of mana symbols (`{1}{G}`, `{0}`, `{X}{R}`). -/
@@ -89,10 +89,10 @@ def parseLoyaltySymbol? (raw : String) : Option LoyaltySymbol :=
     else if up == "-X" then some .minusX
     else if up.startsWith "+" then
       let digits := (up.drop 1).copy
-      if !digits.isEmpty && digits.all Char.isDigit then some (.plus digits.toNat!) else none
+      if !digits.isEmpty && digits.all Char.isDigit then digits.toNat?.map .plus else none
     else if up.startsWith "-" then
       let digits := (up.drop 1).copy
-      if !digits.isEmpty && digits.all Char.isDigit then some (.minus digits.toNat!) else none
+      if !digits.isEmpty && digits.all Char.isDigit then digits.toNat?.map .minus else none
     else none
 
 /-- Parse a cost counter phrase (`"any number of +1/+1 counters"`, `"X charge counters"`, `"a counter"`). -/
@@ -256,12 +256,13 @@ private def parseExileCostItem? (rest : String) : Option CostItem := Id.run do
     return some (.exile (.exact 1) .stack .self false)
   if let some preGy := rSl.dropSuffixLow? " from your graveyard" then
     if let some (headStr, nameStr) := splitFirstCI? preGy " named " then
-      let hws := (headStr.splitOn " ").filter (!·.isEmpty)
-      if hws.length == 2 then
-        let nounLow := lower hws[1]!
+      match (headStr.splitOn " ").filter (!·.isEmpty) with
+      | [h0, h1] =>
+        let nounLow := lower h1
         if nounLow == "card" || nounLow == "cards" || nounLow == "permanent" || nounLow == "permanents" then
-          if let some n := parseNatWord? hws[0]! then
+          if let some n := parseNatWord? h0 then
             return some (.exile (.count (.const n)) .yourGraveyard (.filter (.named (.literal nameStr.trimAscii.copy))) false)
+      | _ => pure ()
     if isSelfObjectPhrase preGy then
       return some (.exile (.exact 1) .yourGraveyard .self false)
     if lower preGy == "another creature card" then
@@ -452,7 +453,7 @@ partial def parseCostSpec (raw : String) : Option CostSpec := Id.run do
 
   let orSplits := splitAllCI s " or "
   for idx in [0 : orSplits.size] do
-    let (lhs, rhs) := orSplits[orSplits.size - 1 - idx]!
+    let some (lhs, rhs) := orSplits[orSplits.size - 1 - idx]? | continue
     if let some c1 := parseCostSpec lhs then
       if let some c2 := parseCostSpec rhs then
         let choices :=

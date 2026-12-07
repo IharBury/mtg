@@ -258,8 +258,8 @@ partial def parseActivatedAbilityComp (raw : String) (cardName : String := "") :
   -- 1. Equip with explicit cost-reduction sentence (`"Equip {3}. This ability costs {1} less to activate for each ..."`)
   if (lower body0).startsWith "equip " && !hasTopLevelColon body0 then
     let sents := splitTopLevelSentences body0
-    if sents.size >= 2 then
-      if let some (.equip eqFilter eqCost) := parseKeywordAbility sents[0]! then
+    if hs : sents.size >= 2 then
+      if let some (.equip eqFilter eqCost) := parseKeywordAbility sents[0] then
         let (_, restr) := peelActivatedRestrictions (sents.extract 1 sents.size) cardName
         if !restr.costReductions.isEmpty then
           let isPlain := eqFilter == .all #[.hasType .creature, .controlledBy .you]
@@ -303,13 +303,13 @@ partial def parseActivatedAbilityComp (raw : String) (cardName : String := "") :
   let rawEffNorm := replaceCardNameOutsideQuotes rawEff0 cardName "this permanent"
   let effSents := splitTopLevelSentences rawEffNorm
   let (keptSents, restr) := peelActivatedRestrictions effSents cardName
-  if keptSents.isEmpty then return none
+  let some k0 := keptSents[0]? | return none
   let effBodyText := String.intercalate ". " keptSents.toList
-  let k0Low := lower keptSents[0]!
+  let k0Low := lower k0
   let eff? : Option Effect :=
     if k0Low.startsWith "add " ||
-        (lower (cleanClause keptSents[0]!) == "choose a color" && keptSents.size >= 2 &&
-          (lower keptSents[1]!).startsWith "add ") then
+        (lower (cleanClause k0) == "choose a color" &&
+          (keptSents[1]?.map (fun s => (lower s).startsWith "add ") |>.getD false)) then
       match parseManaProductionSpec keptSents cardName with
       | some mp => some { targets := .none, body := .player (.addMana .you mp) }
       | none => parseCompositionalEffect qp effBodyText { cardName }

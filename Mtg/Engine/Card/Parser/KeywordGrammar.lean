@@ -173,9 +173,10 @@ def parseKeywordAbility (raw : String) : Option KeywordAbility := Id.run do
         if ws.size ≥ 2 then Id.run do
           let mut splitAt? : Option Nat := none
           for i in [1 : ws.size] do
-            if ws[i]!.startsWith "{" then
-              splitAt? := some i
-              break
+            if hi : i < ws.size then
+              if ws[i].startsWith "{" then
+                splitAt? := some i
+                break
           match splitAt? with
           | some idx =>
             let q := String.intercalate " " (ws.extract 0 idx).toList

@@ -54,7 +54,8 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
   let mut st : EffectLoopState := { ctx := initCtx, steps := #[], idx := 0 }
 
   while st.idx < sents.size do
-    let sent := cleanClause sents[st.idx]!
+    let some rawSent := sents[st.idx]? | break
+    let sent := cleanClause rawSent
     let sl := LowerSlice.of sent
 
     if let some st' := tryParseMultiSentenceIdiom? qp opts recParse sents sent sl st then
@@ -98,9 +99,11 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
       let nextSteps :=
         match v?, instr with
         | some _, .seq arr =>
-          if arr.size >= 2 && (sl.splitFirstLow? ", then ").isSome then
-            let pfx := (arr.extract 0 (arr.size - 1)).map (fun s => (none, s))
-            (st.steps ++ pfx).push (v?, arr.back!)
+          if harr : arr.size >= 2 then
+            if (sl.splitFirstLow? ", then ").isSome then
+              let pfx := (arr.extract 0 (arr.size - 1)).map (fun s => (none, s))
+              (st.steps ++ pfx).push (v?, arr[arr.size - 1])
+            else st.steps.push (v?, instr)
           else st.steps.push (v?, instr)
         | _, _ => st.steps.push (v?, instr)
       st := {

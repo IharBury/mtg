@@ -26,8 +26,8 @@ following `"If <cond>, untap it."` or `"If you search your library this way, shu
 sentences), returning `(Instruction × consumedSentences × DiscourseCtx)`. -/
 def parseSearchLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : Nat) :
     Option (Instruction × Nat × DiscourseCtx) := Id.run do
-  if idx >= sents.size then return none
-  let sent := pClean sents[idx]!
+  let some sentRaw := sents[idx]? | return none
+  let sent := pClean sentRaw
   -- Split optional `"<player> searches "` vs `"search "`
   let some (searcher, afterSearch, ctx1) :=
     (match pDropPrefixCI? sent "search " with
@@ -91,8 +91,8 @@ def parseSearchLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : Na
         (.upTo v, ("basic land " ++ rest).trimAscii.copy)
       else
         let ws := pWords r
-        if ws.size >= 2 then
-          match parseCountVal? ws[0]! with
+        if hws : ws.size >= 2 then
+          match parseCountVal? ws[0] with
           | some v => (.upTo v, String.intercalate " " (ws.extract 1 ws.size).toList)
           | none => (.upTo (.const 1), r)
         else (.upTo (.const 1), r)
@@ -104,8 +104,8 @@ def parseSearchLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : Na
       (.upTo (.const 1), r)
     else
       let ws := pWords specCore
-      if ws.size >= 2 then
-        match parseCountVal? ws[0]! with
+      if hws : ws.size >= 2 then
+        match parseCountVal? ws[0] with
         | some v => (.upTo v, String.intercalate " " (ws.extract 1 ws.size).toList)
         | none => (.upTo (.const 1), specCore)
       else (.upTo (.const 1), specCore)
@@ -187,8 +187,8 @@ def parseSearchLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : Na
           secondDest? := some (d2, m2); ctx3 := c4
 
   -- Optional next sentence: `"If you search your library this way, shuffle."` or `"Then shuffle."`
-  if idx + consumed < sents.size then
-    let nxtLow := pLower (pClean sents[idx + consumed]!)
+  if h : idx + consumed < sents.size then
+    let nxtLow := pLower (pClean sents[idx + consumed])
     if nxtLow == "then shuffle" || nxtLow == "shuffle" ||
         nxtLow == "if you search your library this way, shuffle" ||
         nxtLow == "if you searched your library this way, shuffle" then
@@ -197,8 +197,8 @@ def parseSearchLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : Na
 
   -- Optional next sentence: `"If <cond>, untap it."`
   let mut untapIf? : Option Condition := none
-  if idx + consumed < sents.size then
-    let nxt := pClean sents[idx + consumed]!
+  if h : idx + consumed < sents.size then
+    let nxt := pClean sents[idx + consumed]
     if let some restIf := pDropPrefixCI? nxt "if " then
       if let some (cStr, thenStr) := pSplitFirstCI? restIf ", " then
         let tl := pLower thenStr

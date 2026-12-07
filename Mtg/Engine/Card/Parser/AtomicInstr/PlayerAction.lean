@@ -238,8 +238,8 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
   | "amass" =>
     if let some rest := sl.dropPrefixLow? "amass " then
       let aws := splitWordsRaw rest
-      if aws.size >= 2 then
-        let subW := (dropSuffixCI? aws[0]! "s").getD aws[0]!
+      if haws : aws.size >= 2 then
+        let subW := (dropSuffixCI? aws[0] "s").getD aws[0]
         let amtStr := String.intercalate " " (aws.extract 1 aws.size).toList
         match CardSubtype.ofOracle? subW, parseValueWithCtx ctx amtStr with
         | some sub, some amt => return some (.player (.amass .you sub amt), true, ctx)
@@ -248,9 +248,9 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
   | "empower" =>
     if let some rest := sl.dropPrefixLow? "empower " then
       let ews := splitWordsRaw rest
-      if ews.size >= 2 then
+      if hews : ews.size >= 2 then
         let amtStr := String.intercalate " " (ews.extract 1 ews.size).toList
-        match CardSubtype.ofOracle? ews[0]!, parseValueWithCtx ctx amtStr with
+        match CardSubtype.ofOracle? ews[0], parseValueWithCtx ctx amtStr with
         | some sub, some amt => return some (.player (.empowerPlaneswalker sub amt), true, ctx)
         | _, _ => pure ()
     return none
@@ -274,8 +274,8 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
           match dropSuffixCI? rest " times" with
           | some b =>
             let bws := splitWordsRaw b
-            if bws.size >= 2 then
-              match parseCountVal? bws[bws.size - 1]! with
+            if hbws : bws.size >= 2 then
+              match parseCountVal? bws[bws.size - 1] with
               | some v => (String.intercalate " " (bws.extract 0 (bws.size - 1)).toList, v)
               | none => (rest, .const 1)
             else (rest, .const 1)
@@ -437,8 +437,8 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
       if let some (spec, mods, ctx2) := parseTokenDesc? qp ctx1 tail parseObjWithCtx then
         return some (.create (.tokens who (.const 1) spec mods), true, ctx2)
       let tws := splitWordsRaw tail
-      if tws.size >= 2 then
-        if let some cnt := parseCountVal? tws[0]! then
+      if htws : tws.size >= 2 then
+        if let some cnt := parseCountVal? tws[0] then
           let descStr := String.intercalate " " (tws.extract 1 tws.size).toList
           if let some (spec, mods, ctx2) := parseTokenDesc? qp ctx1 descStr parseObjWithCtx then
             return some (.create (.tokens who cnt spec mods), true, ctx2)
@@ -489,8 +489,8 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
           return some (.moveZone pool .graveyard .sacrifice { choice? := some ch }, true, ctx1)
   if let some (whoStr, tail) := sl.splitFirstLow? " amasses " then
     let tws := splitWordsRaw tail
-    if tws.size >= 2 then
-      let subW := (dropSuffixCI? tws[0]! "s").getD tws[0]!
+    if htws : tws.size >= 2 then
+      let subW := (dropSuffixCI? tws[0] "s").getD tws[0]
       if let some sub := CardSubtype.ofOracle? subW then
         let amtStr := String.intercalate " " (tws.extract 1 tws.size).toList
         if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then

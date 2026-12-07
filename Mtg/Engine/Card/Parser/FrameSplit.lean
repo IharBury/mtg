@@ -60,7 +60,7 @@ def parseManaSymbol (s : String) : Option (ManaSymbol × String) :=
           | some c => some (.colored c, after)
           | none =>
             if sym.all Char.isDigit && !sym.isEmpty then
-              some (.generic sym.toNat!, after)
+              sym.toNat?.map fun n => (.generic n, after)
             else none
 
 /-- A string that is only mana symbols, such as `{1}{G}`. -/
@@ -137,7 +137,7 @@ def parseTypeLine (line : String) : Except String (Array Supertype × Array Card
 
 def parseUnsignedNat (tok : String) : Option Nat :=
   let tok := tok.trimAscii.copy
-  if !tok.isEmpty && tok.all Char.isDigit then some tok.toNat! else none
+  if !tok.isEmpty && tok.all Char.isDigit then tok.toNat? else none
 
 /-- A minus sign, including the Unicode minus and en dash used in Oracle text. -/
 def isMinusSign (c : Char) : Bool :=
@@ -150,8 +150,9 @@ def parseModifier (tok : String) : Option Int :=
   else if !tok.isEmpty && (tok.startsWith "+" || isMinusSign tok.front) then
     let n := (tok.drop 1).trimAscii.copy
     if !n.isEmpty && n.all Char.isDigit then
-      let k : Int := n.toNat!
-      some (if tok.startsWith "+" then k else -k)
+      n.toNat?.map fun k =>
+        let ki : Int := Int.ofNat k
+        if tok.startsWith "+" then ki else -ki
     else none
   else none
 

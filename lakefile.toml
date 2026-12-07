@@ -98,9 +98,10 @@ roots = [
 
 # Standalone non-precompiled `-O0` structural `Repr` instances and
 # `oracleRoundtripDiff` diagnostics for `Mtg.Engine.CardModel` AST types.
-# Imported only by `Mtg.OracleRoundtrip` (`oracle-roundtrip`), keeping
-# `CardRepr` off the `ParseOracle → Card → Catalog → Fixture → Tests` critical
-# path and avoiding Windows `:c.o.export` + DLL compilation.
+# Imported only by `Mtg.OracleRoundtrip` (`oracle-roundtrip`) and
+# non-precompiled `Mtg.Engine.Proofs.ParserText`, keeping `CardRepr` off the
+# `ParseOracle → Card → Catalog → Fixture → Tests` critical path and avoiding
+# Windows `:c.o.export` + DLL compilation.
 [[lean_lib]]
 name = "Mtg.Engine.CardRepr"
 precompileModules = false
