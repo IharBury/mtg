@@ -849,7 +849,7 @@ private theorem flatten_mem_atomic (i : Instruction) :
   | .moveZone .. | .create .. | .permanent .. | .damage .. | .life .. | .player ..
   | .turn .. | .stack .. | .installEffect .. | .queueReflexiveTrigger ..
   | .bind .. | .ifCond .. | .optional .. | .unlessPays .. | .chooseModes ..
-  | .forEach .. =>
+  | .forEach .. | .repeatWhile .. | .councilsDilemma .. =>
     intro x hx
     simp [Instruction.flatten] at hx
     subst hx
@@ -884,7 +884,7 @@ private theorem flattenInstrSeq_collect_eq (acc : Array Instruction) (i : Instru
   | .moveZone .. | .create .. | .permanent .. | .damage .. | .life .. | .player ..
   | .turn .. | .stack .. | .installEffect .. | .queueReflexiveTrigger ..
   | .bind .. | .ifCond .. | .optional .. | .unlessPays .. | .chooseModes ..
-  | .forEach .. =>
+  | .forEach .. | .repeatWhile .. | .councilsDilemma .. =>
     unfold flattenInstrSeq.collect Instruction.flatten
     simp
 termination_by sizeOf i

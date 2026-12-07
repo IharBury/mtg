@@ -412,6 +412,20 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
           affectedPlayer := ctrl
           kind := .entersWithCountersSelf cur.id k (cols.size * sunburstCount)
         }
+    -- CR 702.63a: Vanishing N — enters with N time counters (each instance works separately).
+    let vanishingTotal : Nat :=
+      (board.currentKeywords curBf).foldl (fun acc kw =>
+        match kw with
+        | .vanishing n => acc + n
+        | _ => acc) 0
+    if vanishingTotal > 0 then
+      specs := specs.push {
+        id := { kind := .entersWithPlusOneCounters, object := some cur.id, counterKind := some .time }
+        source := some cur.id
+        controller := some ctrl
+        affectedPlayer := ctrl
+        kind := .entersWithCountersSelf cur.id .time vanishingTotal
+      }
   -- 616.1c / 614.12: optional copy-as-enters (`Cursed Mirror`, `Dominion Saboteur`,
   -- `Colossal Clone Master`, `Voq, Torchbearer`, `Ezri Dax, Newly Joined`, etc.)
   let copyCandidates (copyFilter : ObjectFilter) : Array GameObject := Id.run do
@@ -539,6 +553,16 @@ and non-cast Aura host selection (CR 303.4f–g). -/
                       controller := some srcCtrl
                       affectedPlayer := ctrl
                       kind := .entersUntapped (some cur.id)
+                    }
+                | .entersTapped (.matching sc) unless? =>
+                  let unlessMet := unless?.any (fun c => board.evalStaticCondFull src srcCtrl c preBfOk)
+                  if !unlessMet && !cur.status.tapped && board.matchesStaticScopeFull src srcCtrl curBf sc then
+                    specs := specs.push {
+                      id := { kind := .entersTappedGlobal, object := some cur.id, grantor := some src.id }
+                      source := some src.id
+                      controller := some srcCtrl
+                      affectedPlayer := ctrl
+                      kind := .entersTappedSelf cur.id
                     }
                 | .entersTappedAndAttacking sc =>
                   if board.matchesStaticScopeFull src srcCtrl curBf sc then

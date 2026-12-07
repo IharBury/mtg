@@ -18,13 +18,37 @@ def execStack (g : Game) (ctx : InterpCtx) (op : StackOp) : Game :=
   let env := interpEnv g ctx
   let cause := interpCause g ctx
   match op with
-  | .counterStack objsExpr exileInstead ifPermCastFree =>
+  | .counterStack objsExpr exileInstead ifPermCastFree ifMatchingToBattlefield? =>
     let objs := resolveLiveObjects g env objsExpr
     objs.foldl (fun g o =>
       if o.zone != .stack then g
       else
-        g.counterStackSpell o.id (exilePermanent := exileInstead)
-          (grantFreeCast := ifPermCastFree) (controller := some ctx.controller)) g
+        match ifMatchingToBattlefield? with
+        | some pred =>
+          if o.abilityEffect.isSome || o.triggeredAbility.isSome then
+            g.counterStackSpell o.id (exilePermanent := exileInstead)
+              (grantFreeCast := ifPermCastFree) (controller := some ctx.controller)
+          else if (g.staticAbilities o).any (fun ab =>
+              ab.anyRule fun _ r => match r with | .play (.spellCantBeCountered none) => true | _ => false) ||
+              g.uncounterableThisCast o then
+            g.logMsg s!"{g.name o} can't be countered"
+          else if !o.isCopy && EvalExpr.evalObjectPred g env (.live o) pred then
+            let name := g.name o
+            let msg := s!"{name} is countered and put onto the battlefield under {(g.player ctx.controller).name}'s control"
+            let (g, _) := g.move o.id .battlefield (some ctx.controller)
+              (verb := some .counter) (actor := some ctx.controller) (cause := some cause)
+            if g.sbaPaused then
+              g.chainWork (.finishPostStep (.enteredBattlefieldSilent o.id false (some msg)))
+            else
+              match g.followMovedToZone? o.id (· == .battlefield) with
+              | some entered => (g.logMsg msg).afterPermanentEnters entered
+              | none => g
+          else
+            g.counterStackSpell o.id (exilePermanent := exileInstead)
+              (grantFreeCast := ifPermCastFree) (controller := some ctx.controller)
+        | none =>
+          g.counterStackSpell o.id (exilePermanent := exileInstead)
+            (grantFreeCast := ifPermCastFree) (controller := some ctx.controller)) g
   | .copyStackObject objsExpr copiesExpr mayNewTargets =>
     let copiesN := (EvalExpr.evalValue g env copiesExpr).toNat
     if copiesN == 0 then g
@@ -188,10 +212,7 @@ def execStack (g : Game) (ctx : InterpCtx) (op : StackOp) : Game :=
             | .whileInZone _ .exile | .indefinite => 0
             | _ => 1
           g.createEffect (.playPermission id perm (turnEnds := turnEnds) (d := dur)) (cause := some cause)) g
-        if permSpec.freeCast && !eligible.isEmpty &&
-            permSpec.condition?.all (EvalExpr.evalCondition g env) then
-          offerResolutionCastOrPlay g env ctx (eligible.filterMap g.findObject?) permSpec cause
-        else g
+        g
   | .setChosenX objsExpr valExpr =>
     let newX := (EvalExpr.evalValue g env valExpr).toNat
     let objs := resolveLiveObjects g env objsExpr

@@ -56,6 +56,12 @@ def evalCastPredWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
         (match st.proposedSpell with
          | some prop => prop.spellId == oid && prop.beamMeUpCreature.isSome
          | none => false)
+  | .evokePaid ref =>
+    evalObj ref fun oid =>
+      GameEvent.castForEvoke st.events oid ||
+        (match st.proposedSpell with
+         | some prop => prop.spellId == oid && prop.chosenAltCast == some .evoke
+         | none => false)
   | .castFrom zk ref yourZone =>
     let owner? := if yourZone then some env.controller else none
     (resolveRefViewsWith ops g env ref).any fun v =>
@@ -430,6 +436,11 @@ def evalManaSpecWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
     .combination (evalManaPaletteWith ops g env landsCouldProduce pal) (evalValueWith ops g env amtExpr).toNat
   | .colorAmong pal incC =>
     .colorAmong (evalManaPaletteWith ops g env landsCouldProduce pal) incC
+  | .oneOfEachColor objs =>
+    let st := boardState g env
+    let combined := (evalObjectsWith ops g env objs).foldl (fun acc v =>
+      ColorSet.union acc (viewColorsWith ops st v)) ColorSet.empty
+    .fixed (combined.toList.map ManaType.colored).toArray
 
 end EvalExpr
 

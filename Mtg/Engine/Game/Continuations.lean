@@ -54,6 +54,8 @@ namespace Game
         | _ => g
       if isLand then g.afterLandEnters entered else g.afterPermanentEnters entered
     | none => g
+  | .shuffleLibrary p =>
+    g.requestShuffle p
   | .shuffleThenGainLife p life =>
     g.withContinuationFrame fun g =>
       (g.requestShuffle p (.gainLife p life)).continueIfShuffled
@@ -429,7 +431,7 @@ namespace Game
 partial def stepPostStepWith (g : Game) (drain : TrampolineDrain) (step : PostStep) : Game :=
   match step with
   | .enteredBattlefieldPutRestBottomRandom .. | .enteredBattlefieldSilent ..
-  | .returnedBattlefieldEndStep .. | .returnedToBattlefield .. | .shuffleThenGainLife ..
+  | .returnedBattlefieldEndStep .. | .returnedToBattlefield .. | .shuffleLibrary .. | .shuffleThenGainLife ..
   | .discardCleanupIds .. | .beginDiscardCardsStep .. | .continueAfterDiscardStep ..
   | .closeDiscardBatchStep | .logPutsIntoHand .. | .logInfluenceThenScryTwo ..
   | .logCreatedTokensSummary .. | .putRestOnBottomRandom .. | .continueOpeningBegin .. =>

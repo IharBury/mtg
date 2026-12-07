@@ -51,18 +51,17 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
 
   if sl.startsWithLow "this spell costs " && selfLow.contains " less to cast" then
     let some k := firstGenericBraceNat? cleaned | return some none
-    if selfLow.contains "dealt damage this turn" then
-      return some (some #[StaticAbility.costReductionIfTargetDamaged k])
-    if selfLow.contains "tapped creature" then
-      return some (some #[StaticAbility.costReductionIfTargetTapped k])
-    if selfLow.contains "attacking nontoken" then
-      return some (some #[StaticAbility.costReductionIfTargetAttackingNontoken k])
-    if selfLow.contains "attacking creature" then
-      return some (some #[StaticAbility.costReductionIfTargetAttacking k])
-    if selfLow.contains "if a creature died this turn" then
-      return some (some #[StaticAbility.costReductionIfCreatureDied k])
-    if selfLow.contains "if you've cast a noncreature spell this turn" then
-      return some (some #[StaticAbility.costsLessIfCastNoncreature k])
+    if selfLow.contains "less to cast for each permanent sacrificed this way and " &&
+        selfLow.contains "less to cast for each " then
+      if let some (_, tailAnd) := splitFirstCI? cleaned "less to cast for each permanent sacrificed this way and " then
+        if let some (_, otherPart) := splitFirstCI? tailAnd "less to cast for each " then
+          if let some vOther := parseValueExpr ("for each " ++ otherPart) then
+            let k2 := (firstGenericBraceNat? tailAnd).getD k
+            let term1 := if k == 1 then ValueExpr.aggregate .count .one .costPaidObjects
+              else .binary .mul (.const (Int.ofNat k)) (.aggregate .count .one .costPaidObjects)
+            let term2 := if k2 == 1 then vOther
+              else .binary .mul (.const (Int.ofNat k2)) vOther
+            return some (some #[.costModifier none .thisSpell (.reduceGeneric (.binary .add term1 term2))])
     if let some (_, eachStr) := splitFirstCI? cleaned " less to cast for each " then
       if let some v := parseValueExpr ("for each " ++ eachStr) then
         let amt := if k == 1 then v else ValueExpr.binary .mul (.const (Int.ofNat k)) v
@@ -72,6 +71,18 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
         let amt := if k == 1 then cnt else ValueExpr.binary .mul (.const (Int.ofNat k)) cnt
         return some (some #[.costModifier none .thisSpell (.reduceGeneric amt)])
       return some none
+    if selfLow.contains "targets" && selfLow.contains "dealt damage this turn" then
+      return some (some #[StaticAbility.costReductionIfTargetDamaged k])
+    if selfLow.contains "targets" && selfLow.contains "tapped creature" then
+      return some (some #[StaticAbility.costReductionIfTargetTapped k])
+    if selfLow.contains "targets" && selfLow.contains "attacking nontoken" then
+      return some (some #[StaticAbility.costReductionIfTargetAttackingNontoken k])
+    if selfLow.contains "targets" && selfLow.contains "attacking creature" then
+      return some (some #[StaticAbility.costReductionIfTargetAttacking k])
+    if selfLow.contains "if a creature died this turn" then
+      return some (some #[StaticAbility.costReductionIfCreatureDied k])
+    if selfLow.contains "if you've cast a noncreature spell this turn" then
+      return some (some #[StaticAbility.costsLessIfCastNoncreature k])
     if let some (_, condStr) := splitFirstCI? cleaned " less to cast if " then
       if let some cond := parseStaticCondition? condStr cardName then
         return some (some #[.costModifier (some cond) .thisSpell (.reduceGeneric (.const k))])
@@ -110,6 +121,33 @@ private def parsePlayRuleStatic? (cleaned : String) (sl : LowerSlice) (cardName 
     Option (Array StaticAbility) := Id.run do
   let selfLow := sl.low
   -- 4. Play rules (flashIf, castExiled, graveyard restriction, finality-graveyard, once-each-turn, beam-me-up, commander)
+  if let some restCant := sl.dropPrefixLow? "you can't cast " then
+    let rLow := lower restCant
+    if rLow == "permanent spells" then
+      return some #[.ruleModifying none (.player (.cantCastSpells .you (.isKind .permanentCard)))]
+    if let some stem := dropSuffixCI? restCant " spells" then
+      if let some np := parseNounPhrase (stem ++ " spells") then
+        let sp : ObjectPred := match np.filter.pred with
+          | .isKind .spell => .anyObject
+          | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
+          | other => other
+        return some #[.ruleModifying none (.player (.cantCastSpells .you sp))]
+  if sl.startsWithLow "each " && selfLow.contains "in your graveyard has escape" &&
+      selfLow.contains "the escape cost is equal to the card's mana cost plus " then
+    if let some (cardPart, afterEsc) := splitFirstCI? cleaned " in your graveyard has escape" then
+      if let some (_, afterPlus) := splitFirstCI? afterEsc "the escape cost is equal to the card's mana cost plus " then
+        let extraCost? : Option CostSpec := parseCostSpec afterPlus
+        if let some extraCost := extraCost? then
+          let cBody := (dropPrefixCI? cardPart "each ").getD cardPart
+          let pred : ObjectPred :=
+            if lower cBody == "card" then .anyObject
+            else match parseNounPhrase cBody with
+              | some np => match np.filter.pred with
+                | .isKind .card => .anyObject
+                | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+                | other => other
+              | none => .anyObject
+          return some #[.ruleModifying none (.play (.grantEscape .you pred extraCost))]
   if let some (_, condStr) := splitFirstCI? cleaned "you may cast this spell as though it had flash if " then
     if let some cond := parseStaticCondition? condStr cardName then
       return some #[.ruleModifying (some cond) (.play (.castAsThoughFlash .you .anyObject true none))]

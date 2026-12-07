@@ -50,7 +50,7 @@ def printGrantedAbilityQuoteCore? (h : PrintOracleHooks) : GrantedAbility → Op
     | .landYouControlEnters, .permanent (.modifyCounters (.put .plusOnePlusOne (.const n)) .this none) =>
       if n == 1 then some "Whenever a land you control enters, put a +1/+1 counter on this token."
       else some s!"Whenever a land you control enters, put {plusOnePlusOneCountersPhrase n.toNat} on this token."
-    | .stepBegins .end (.player .any), .moveZone .this .graveyard .sacrifice _ =>
+    | .stepBegins .end (.player .any) false, .moveZone .this .graveyard .sacrifice _ =>
       match ab.interveningIf? with
       | some c => some s!"At the beginning of the end step, if {toOracleStr c { capitalize := false }}, sacrifice this token."
       | none => some "At the beginning of the end step, sacrifice this token."
@@ -104,6 +104,8 @@ def printCopyModPhraseCore? (h : PrintOracleHooks) : CopyModification → Option
   | .addKeywords kws =>
     if kws.isEmpty then none
     else some s!"it has {KeywordAbility.joinedAnd kws}"
+  | .addKeywordIfMissing tag kw =>
+    some s!"it has {KeywordAbility.toOracleStr { capitalize := false } kw} if that creature doesn't have {tag.oracleName}"
   | .addAbilities abs =>
     let qs := abs.toList.filterMap (printGrantedAbilityQuoteCore? h)
     if qs.isEmpty then none
@@ -361,6 +363,8 @@ def printActivatedAbilityCore (h : PrintOracleHooks) (ctx : PrintCtx) (ab : Acti
             | .cmp .ge (.aggregate .count .one (.inZones .yourGraveyard (.all #[.isCard, .hasType .creature]))) (.const n) =>
               let cards := if n == 1 then "a creature card" else s!"{n.toNat} or more creature cards"
               clauses := clauses ++ [s!"Activate only if there are {cards} in your graveyard."]
+            | .duringStep st =>
+              clauses := clauses ++ [s!"Activate only during the {st.englishName}."]
             | _ =>
               clauses := clauses ++ [s!"Activate only if {toOracleStr cond { ctx with capitalize := false }}."]
       if let some n := ab.turnLimit? then
@@ -519,9 +523,16 @@ def renderContinuousRegularCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
             | .set | .setAndKeepNoncreatureSubtypes => ""
           out := out ++ [s!"{isVerb} {indefinite desc} {desc}{inAdd}"]
       | .modifyColors cm =>
-        let names := Color.all.filter cm.colors.contains |>.map Color.englishName
-        let desc := if names.isEmpty then "colorless" else String.intercalate " and " names
-        out := out ++ [s!"{isVerb} {desc}"]
+        let desc :=
+          if cm.useChosenColorOnSource then "the chosen color"
+          else
+            let names := Color.all.filter cm.colors.contains |>.map Color.englishName
+            if names.isEmpty then "colorless" else String.intercalate " and " names
+        let inAdd :=
+          if cm.mode == .add || cm.mode == .addDedup then
+            if isPl then " in addition to their other colors" else " in addition to its other colors"
+          else ""
+        out := out ++ [s!"{isVerb} {desc}{inAdd}"]
       | .applyRule (.all #[.combat (.cantAttack .self), .combat (.cantBlock .self none)]) =>
         out := out ++ ["can't attack or block"]
       | .applyRule (.combat (.cantAttack .self)) =>

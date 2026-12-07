@@ -553,6 +553,12 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
     return g.finishResolutionChoice
   | .extrapolatePick _ | .sacrificeOne _ =>
     return g.finishResolutionChoice
+  | .chooseAdditionalSacrifice _ =>
+    let g := g.changes #[
+      .pending .none,
+      .proposal (.additionalSacrificeAnnounced true),
+      .proposal (.additionalSacrificeIds #[])]
+    return g.advanceProposalWindow .afterAdditionalCost
   | .discardChain .. | .discardFromRevealedHand .. | .createTokenCopy .. | .payPickThen .. =>
     return g.finishResolutionChoice
 
@@ -685,6 +691,21 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
             let _ := newId
             g
       return g.finishResolutionChoice
+  | .chooseAdditionalSacrifice _ =>
+    let some prop := g.proposedSpell | return g.change (.pending .none)
+    let some spell := g.findObject? prop.spellId | return g.change (.pending .none)
+    let prop' : ProposedSpell :=
+      { prop with additionalSacrificeAnnounced := true, additionalSacrificeIds := ids }
+    let gWithProp := g.changes #[
+      .pending .none,
+      .proposal (.additionalSacrificeAnnounced true),
+      .proposal (.additionalSacrificeIds ids)]
+    let (_, newCost) := prop'.effectiveFaceAndCost gWithProp spell
+    let g := gWithProp.changeProposal (.cost newCost)
+    let g :=
+      if ids.isEmpty then g
+      else g.logMsg s!"{(g.player p).name} announces sacrificing {ids.size} permanent(s) as an additional cost"
+    return g.advanceProposalWindow .afterAdditionalCost
   | .discardChain .. | .discardFromRevealedHand .. | .createTokenCopy .. | .payPickThen .. =>
     return g.finishResolutionChoice
 

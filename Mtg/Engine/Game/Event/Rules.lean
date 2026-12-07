@@ -229,6 +229,7 @@ structure StackTriggerSpec where
   triggerCauseId : Option ObjectId := none
   triggerCauseIds : Array ObjectId := #[]
   triggerCauseController : Option PlayerId := none
+  triggerCausePlayers : Array PlayerId := #[]
   triggerCausePower : Option Int := none
   triggerCauseStatus : Option Status := none
 deriving Inhabited, BEq

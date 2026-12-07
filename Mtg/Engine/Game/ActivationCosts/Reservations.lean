@@ -161,7 +161,7 @@ def proposedBattlefieldRemovalReservedIds (g : Game) (prop : ProposedSpell)
     match prop.beamMeUpCreature with
     | some cid => if !beamCostPaid then #[cid] else #[]
     | none => #[]
-  srcSac ++ prop.teamworkCreatures ++ sneakSac ++ beamSac
+  srcSac ++ prop.teamworkCreatures ++ sneakSac ++ beamSac ++ prop.additionalSacrificeIds
 
 /-- Non-battlefield objects (hand or graveyard) currently reserved for `prop`'s
 activation cost (CR 601.2g–h). -/

@@ -400,6 +400,7 @@ def applyStackObjectEvent (g : Game) (e : StackObjectEvent) (evIdx? : Option Nat
           triggerCauseId := orig.triggerCauseId
           triggerCauseIds := orig.triggerCauseIds
           triggerCauseController := orig.triggerCauseController
+          triggerCausePlayers := orig.triggerCausePlayers
           triggerCausePower := orig.triggerCausePower
           triggerCauseStatus := orig.triggerCauseStatus }
       | none =>

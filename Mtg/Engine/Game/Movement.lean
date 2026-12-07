@@ -37,6 +37,10 @@ structure ZoneMoveReplacementResult where
   dest : Zone
   exileInstead : Bool := false
   finalityExile : Bool := false
+  shuffleIntoLibrary : Bool := false
+  revealOnReplace : Bool := false
+  libraryPosition? : Option LibraryPosition := none
+  declinedLengSources : Array ObjectId := #[]
   reboundController? : Option PlayerId := none
   headSource : Option GameObject := none
   applied : Array ReplacementId := #[]
@@ -226,6 +230,93 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
                     affectedPlayer := affected
                     kind := .exileInsteadOfGraveyard (some old.id) bonusTok?.isSome },
                   some src, false)
+        -- CR 614.1a / 113.6m: self shuffle-into-library-instead-of-graveyard from any zone (Nexus of Fate).
+        if (match curDest with | .graveyard _ => true | _ => false) && !old.printed.isToken then
+          let selfStatics :=
+            if old.zone == .battlefield then board.staticAbilities boardOld
+            else boardOld.printed.staticAbilities
+          let selfEnv : EvalEnv := { controller := oldCtrl.getD old.owner, sourceId := some old.id }
+          let revealOpt? : Option Bool :=
+            selfStatics.findSome? fun ab =>
+              match ab with
+              | .replacement cond? spec =>
+                if cond?.all (EvalExpr.evalCondition board selfEnv) then
+                  spec.flatten.findSome? fun
+                    | .shuffleIntoLibraryInsteadOfGraveyard .self reveal => some reveal
+                    | _ => none
+                else none
+              | _ => none
+          if let some reveal := revealOpt? then
+            specs := specs.push (
+              { id := { kind := .shuffleIntoLibraryInsteadOfGraveyard, object := some old.id }
+                source := some old.id
+                controller := oldCtrl
+                affectedPlayer := affected
+                kind := .shuffleIntoLibraryInsteadOfGraveyard old.id reveal }, none, false)
+        -- CR 614.1a: global exile-instead-of-graveyard replacements from any zone (Necrodominance).
+        -- Scans `bf` including `src.id == old.id` so if Necrodominance itself is destroyed by a spell,
+        -- it exiles itself while on the battlefield, then the spell goes to the graveyard normally.
+        if let .graveyard gyOwner := curDest then
+          for src in bf do
+            let srcCtrl := (board.controllerOf src).getD src.owner
+            let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
+            let matchesExileAll : Bool :=
+              (board.staticAbilities src).any fun ab =>
+                ab.anyReplacement fun cond? sp =>
+                  cond?.all (EvalExpr.evalCondition board env) &&
+                    match sp with
+                    | .exileInsteadOfGraveyard ownerFilter includeTokens =>
+                      (includeTokens || !old.printed.isToken) &&
+                        EvalExpr.matchesPlayerFilter board env ownerFilter gyOwner
+                    | _ => false
+            if matchesExileAll then
+              specs := specs.push (
+                { id := { kind := .exileAllGraveyard, object := some src.id }
+                  source := some src.id
+                  controller := some srcCtrl
+                  affectedPlayer := affected
+                  kind := .exileInsteadOfGraveyard (some old.id) false }, none, false)
+        -- CR 614.1a / 701.9: discard-to-top-of-library replacement (Library of Leng).
+        -- Applies only when discarding from hand to graveyard due to a spell/ability effect
+        -- (never costs or cleanup discard when `effectsOnly := true`).
+        if verb == some .discard then
+          if let (.hand handOwner, .graveyard _) := (old.zone, curDest) then
+            let isEffectDiscard : Bool :=
+              match proposedCause.unreplaced with
+              | .oneShotEffect .. => true
+              | _ => false
+            for src in bf do
+              if !st.declinedLengSources.contains src.id then
+                let srcCtrl := (board.controllerOf src).getD src.owner
+                let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
+                let lengOpt? : Option Bool :=
+                  (board.staticAbilities src).findSome? fun ab =>
+                    match ab with
+                    | .replacement cond? spec =>
+                      if cond?.all (EvalExpr.evalCondition board env) then
+                        spec.flatten.findSome? fun
+                          | .discardToLibraryTop who effectsOnly optional =>
+                            if (!effectsOnly || isEffectDiscard) &&
+                                EvalExpr.matchesPlayerFilter board env who handOwner then
+                              some optional
+                            else none
+                          | _ => none
+                      else none
+                    | _ => none
+                if let some optional := lengOpt? then
+                  specs := specs.push (
+                    { id := { kind := .discardToLibraryTop, object := some src.id, player := some handOwner }
+                      source := some src.id
+                      controller := some srcCtrl
+                      affectedPlayer := handOwner
+                      kind := .discardToLibraryTop old.id }, none, false)
+                  if optional then
+                    specs := specs.push (
+                      { id := { kind := .discardToGraveyardDeclineLeng, object := some src.id, player := some handOwner }
+                        source := some src.id
+                        controller := some srcCtrl
+                        affectedPlayer := handOwner
+                        kind := .discardToGraveyardDeclineLeng old.id }, none, false)
         -- Active `ContinuousEffect.replacement` effects for zone moves.
         for (_, eff) in g.activeEffects do
           match eff with
@@ -262,6 +353,25 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
             exileInstead := true
             reboundController? := some rbCtrl
             cause := curCause }
+        | .shuffleIntoLibraryInsteadOfGraveyard _ reveal =>
+          { st with
+            dest := .library old.owner
+            shuffleIntoLibrary := true
+            revealOnReplace := st.revealOnReplace || reveal
+            cause := curCause }
+        | .discardToLibraryTop _ =>
+          { st with
+            dest := .library old.owner
+            libraryPosition? := some .top
+            cause := curCause }
+        | .discardToGraveyardDeclineLeng _ =>
+          let declined' :=
+            match spec.source with
+            | some sid =>
+              if st.declinedLengSources.contains sid then st.declinedLengSources
+              else st.declinedLengSources.push sid
+            | none => st.declinedLengSources
+          { st with declinedLengSources := declined', cause := curCause }
         | _ => { st with cause := curCause })
       (applied := applied) (maxSteps := 32)
   return { res.state with applied := res.applied, choice? := res.choice? }
@@ -769,9 +879,15 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
             | _ =>
               -- CR 702.34a: a stack-leave replacement to a non-graveyard zone.
               g.logMsg s!"{oldName} is exiled instead of leaving the stack (CR 614.6)"
+        else if moveRep.shuffleIntoLibrary then
+          let revStr := if moveRep.revealOnReplace then "revealed and " else ""
+          g.logMsg s!"{oldName} is {revStr}shuffled into {(g.player old.owner).name}'s library instead of going to a graveyard (CR 614.6)"
+        else if moveRep.libraryPosition? == some .top && verb == some .discard then
+          g.logMsg s!"{oldName} is discarded onto the top of {(g.player old.owner).name}'s library"
         else g
+      let effLibPos := moveRep.libraryPosition?.orElse (fun _ => libraryPosition)
       let (happened, resolvedFinalCause) :=
-        buildMoveRecordEvent g old beforeSnap dest controller verb actor libraryPosition
+        buildMoveRecordEvent g old beforeSnap dest controller verb actor effLibPos
           returnedAsArtifact onlyFoodArtifact enterMods exileInstead finalDiscarded arr
       -- The object that arrives has a new id (CR 400.7). `applyZoneEvent` updates
       -- `g.objects`, zone lists, `nextObjectId`, and `timestamp`.
@@ -779,6 +895,10 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
       let g := g.record happened
       let g := finishMovePostRecord preMove g localHooks old oldName dest returnedAsArtifact
         onlyFoodArtifact enterMods effSkipIds moveRep arr resolvedFinalCause
+      let g :=
+        if moveRep.shuffleIntoLibrary && !quietMove then
+          g.chainWork (.finishPostStep (.shuffleLibrary old.owner))
+        else g
       (g, (newId, headSource, true))
   if !didMove then (g, newId)
   else

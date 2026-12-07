@@ -79,6 +79,7 @@ def putTriggeredAbilityOnStack (g : Game) (controller : PlayerId) (source : Game
     (causeId : Option ObjectId := none)
     (causeController : Option PlayerId := none)
     (causeIds : Array ObjectId := #[])
+    (causePlayers : Array PlayerId := #[])
     (eventCause : Option EventCause := none)
     (delayedTrigger : Option (DelayedTriggerKind × EventCause) := none)
     (delayedStepEnv : Array (VarId × StepOutcome) := #[])
@@ -125,6 +126,7 @@ def putTriggeredAbilityOnStack (g : Game) (controller : PlayerId) (source : Game
       triggerCauseId := (cause.map (·.id)).orElse (fun _ => causeId)
       triggerCauseIds := causeIds
       triggerCauseController := causeController.orElse (fun _ => cause.bind g.controllerOf)
+      triggerCausePlayers := causePlayers
       triggerCausePower := cause.bind (fun c =>
         if (g.findObject? c.id).any (·.isOnBattlefield) then some (g.power (g.object! c.id))
         else (g.lastKnownPowerOf? c.id).orElse (fun _ => some (g.power c)))
@@ -219,6 +221,7 @@ def putTriggerOrFizzle (g : Game) (controller : PlayerId) (source : GameObject)
     (cause : Option GameObject := none) (causeId : Option ObjectId := none)
     (causeController : Option PlayerId := none)
     (causeIds : Array ObjectId := #[])
+    (causePlayers : Array PlayerId := #[])
     (eventCause : Option EventCause := none)
     (delayedTrigger : Option (DelayedTriggerKind × EventCause) := none)
     (delayedStepEnv : Array (VarId × StepOutcome) := #[])
@@ -237,7 +240,8 @@ def putTriggerOrFizzle (g : Game) (controller : PlayerId) (source : GameObject)
         s!"{srcLabel}'s {event} is removed from the stack (no legal target) (CR 603.3d)"
   else
     g.putTriggeredAbilityOnStack controller source ab event lastKnownPower lastKnownToughness
-      (cause := cause) (causeId := causeId) (causeController := causeController) (causeIds := causeIds)
+      (cause := cause) (causeId := causeId) (causeController := causeController)
+      (causeIds := causeIds) (causePlayers := causePlayers)
       (eventCause := eventCause)
       (delayedTrigger := delayedTrigger)
       (delayedStepEnv := delayedStepEnv)
@@ -252,6 +256,7 @@ def putQueuedTrigger (g : Game) (controller : PlayerId) (source : GameObject)
     (cause : Option GameObject := none) (causeId : Option ObjectId := none)
     (causeController : Option PlayerId := none)
     (causeIds : Array ObjectId := #[])
+    (causePlayers : Array PlayerId := #[])
     (eventCause : Option EventCause := none)
     (delayedTrigger : Option (DelayedTriggerKind × EventCause) := none)
     (delayedStepEnv : Array (VarId × StepOutcome) := #[])
@@ -265,7 +270,8 @@ def putQueuedTrigger (g : Game) (controller : PlayerId) (source : GameObject)
       else pattern.label
     if abilityEffectOverride.isSome || (ab.requiresTarget && !ab.allowsZeroTargets) then
       g.putTriggerOrFizzle controller source ab label lastKnownPower lastKnownToughness
-        (cause := cause) (causeId := causeId) (causeController := causeController) (causeIds := causeIds)
+        (cause := cause) (causeId := causeId) (causeController := causeController)
+        (causeIds := causeIds) (causePlayers := causePlayers)
         (eventCause := eventCause)
         (delayedTrigger := delayedTrigger)
         (delayedStepEnv := delayedStepEnv)
@@ -276,7 +282,7 @@ def putQueuedTrigger (g : Game) (controller : PlayerId) (source : GameObject)
       g.putTriggeredAbilityOnStack controller source ab label
         lastKnownPower lastKnownToughness (cause := cause) (causeId := causeId)
         (causeController := causeController)
-        (causeIds := causeIds)
+        (causeIds := causeIds) (causePlayers := causePlayers)
         (eventCause := eventCause) (delayedTrigger := delayedTrigger)
         (delayedStepEnv := delayedStepEnv)
         (triggerLkiObjects := triggerLkiObjects)
@@ -394,6 +400,7 @@ def removeWaitingTrigger (g : Game) (wt : WaitingTrigger) : Game :=
       w.ability == wt.ability && w.pattern == wt.pattern &&
       w.causeId == wt.causeId && w.causeIds == wt.causeIds &&
       w.causeController == wt.causeController &&
+      w.causePlayers == wt.causePlayers &&
       w.delayedTrigger == wt.delayedTrigger &&
       w.delayedStepEnv == wt.delayedStepEnv &&
       w.triggerLkiObjects == wt.triggerLkiObjects &&
@@ -412,7 +419,7 @@ def putWaitingTrigger (g : Game) (wt : WaitingTrigger) (pattern : TriggerPattern
     g.putQueuedTrigger wt.controller wt.source wt.ability pattern
       wt.lastKnownPower wt.lastKnownToughness
       (cause := wt.cause) (causeId := wt.causeId) (causeController := wt.causeController)
-      (causeIds := wt.causeIds)
+      (causeIds := wt.causeIds) (causePlayers := wt.causePlayers)
       (eventCause := wt.eventCause) (delayedTrigger := wt.delayedTrigger)
       (delayedStepEnv := wt.delayedStepEnv)
       (triggerLkiObjects := wt.triggerLkiObjects)

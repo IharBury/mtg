@@ -139,13 +139,20 @@ private partial def renderDomainBody (ctx : PrintCtx) : TargetDomain → String
   | .anyTarget (.otherThan _) => if ctx.plural then "other targets" else "any other target"
   | .anyTarget (.filtered op pf) =>
     s!"{renderObjectFilterForTarget ctx .battlefield op} or {renderPlayerTargetBody ctx pf}"
-  | .stackAbility ctrl src =>
+  | .stackAbility ctrl src kind =>
     let ctrlS :=
       if ctrl == PlayerFilter.you then "you control"
       else if ctrl == PlayerFilter.opponent then "an opponent controls"
       else if ctrl == PlayerFilter.any then ""
       else s!"{toOracleStr ctrl { ctx with capitalize := false }} controls"
-    let abWord := if ctx.plural then "activated or triggered abilities" else "activated or triggered ability"
+    let abWord :=
+      match kind with
+      | .activatedOrTriggered =>
+        if ctx.plural then "activated or triggered abilities" else "activated or triggered ability"
+      | .activated =>
+        if ctx.plural then "activated abilities" else "activated ability"
+      | .triggered =>
+        if ctx.plural then "triggered abilities" else "triggered ability"
     let srcPart :=
       match src with
       | .all #[] => ""
@@ -362,10 +369,23 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
     if toZ.isBattlefieldOnly then
       if batch then s!"{s} enter" else s!"{s} enters"
     else if fromZ.isBattlefieldOnly && toZ.isGraveyardOnly then
-      if subj == .hasType .artifact then
-        if batch then "one or more artifacts are put into a graveyard from the battlefield"
-        else "an artifact is put into a graveyard from the battlefield"
-      else if batch then s!"{s} die" else s!"{s} dies"
+      match toZ with
+      | .inZones { owner := .matching pf, .. } =>
+        if pf == PlayerFilter.you then
+          if batch then s!"{s} are put into your graveyard from the battlefield"
+          else s!"{s} is put into your graveyard from the battlefield"
+        else if pf == PlayerFilter.opponent then
+          if batch then s!"{s} are put into an opponent's graveyard from the battlefield"
+          else s!"{s} is put into an opponent's graveyard from the battlefield"
+        else if subj == .hasType .artifact then
+          if batch then "one or more artifacts are put into a graveyard from the battlefield"
+          else "an artifact is put into a graveyard from the battlefield"
+        else if batch then s!"{s} die" else s!"{s} dies"
+      | _ =>
+        if subj == .hasType .artifact then
+          if batch then "one or more artifacts are put into a graveyard from the battlefield"
+          else "an artifact is put into a graveyard from the battlefield"
+        else if batch then s!"{s} die" else s!"{s} dies"
     else if fromZ.isBattlefieldOnly && toZ == .hand then
       if batch then s!"{s} are returned to their owners' hands"
       else s!"{s} is returned to its owner's hand"
@@ -432,8 +452,14 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       s!"{w} {pluralVerb who "discards" "discard"} one or more cards"
     else if cp == .anyObject then
       s!"{w} {pluralVerb who "discards" "discard"} a card"
+    else if cp == .sameAs .this then
+      s!"{w} {pluralVerb who "discards" "discard"} this card"
     else
-      s!"{w} {pluralVerb who "discards" "discard"} {subjPhrase ctx cp}"
+      let cpWithCard : ObjectPred :=
+        match cp with
+        | .all ps => if ps.contains .isCard then cp else .all (ps.push .isCard)
+        | p => if p == .isCard then p else .all #[p, .isCard]
+      s!"{w} {pluralVerb who "discards" "discard"} {subjPhrase ctx cpWithCard}"
   | .becomesTapped subj yt ft ck? =>
     let batch := grouping == .oncePerBatch
     let s :=
@@ -477,6 +503,10 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       | none =>
         let cop := if grouping == .perOccurrence then "is" else "are"
         s!"{cnt} {cop} put on {subjPhrase ctx subj}"
+  | .lastCounterRemoved kind subj =>
+    s!"the last {kind.oracleName} counter is removed from {subjPhrase ctx subj}"
+  | .championed subj byObj =>
+    s!"{subjPhrase ctx subj} is championed with {subjPhrase ctx byObj}"
   | _ => ""
 
 @[noinline] private def renderCombatDamageLifeClause (ctx : PrintCtx) (grouping : BatchGrouping) :
@@ -556,7 +586,9 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
         let recS :=
           match rec with
           | .any => "a player or permanent"
-          | .player pf => playerClause ctx pf
+          | .player pf =>
+            if grouping == BatchGrouping.oncePerBatch && pf == PlayerFilter.opponent then "your opponents"
+            else playerClause ctx pf
           | .object f => subjPhrase ctx f.pred (zone := f.zones)
           | .playerOrObject pf f =>
             let objS := ToOracle.toOracle { ctx with capitalize := false } f
@@ -660,6 +692,28 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
         | some .byAnotherPlayer => ", if another player spent mana to cast it"
         | _ => ""
       s!"{w} {v} {spS}{xS}{manaSymS}{fromS}{tgtS}{manaS}"
+  | .copySpell copier sp =>
+    let w := playerClause ctx copier
+    let v := pluralVerb copier "copies" "copy"
+    let spS :=
+      match sp with
+      | .anyObject => "a spell"
+      | .hasType .instant => "an instant spell"
+      | .hasType .sorcery => "a sorcery spell"
+      | .any #[.hasType .instant, .hasType .sorcery] => "an instant or sorcery spell"
+      | _ =>
+        let base := ToOracle.toOracle { ctx with capitalize := false } ({ zones := .stack, pred := sp } : ObjectFilter)
+        let base := (base.replace " on the stack" "").replace " permanent" ""
+        let base := if base.endsWith " spell" then base else s!"{base} spell"
+        s!"{indefinite base} {base}"
+    s!"{w} {v} {spS}"
+  | .playLand who land =>
+    let w := playerClause ctx who
+    let v := pluralVerb who "plays" "play"
+    let landS :=
+      if land == .hasType .land || land == .anyObject then "a land"
+      else subjPhrase ctx land
+    s!"{w} {v} {landS}"
   | .activateAbility act src kind hasX =>
     let w := playerClause ctx act
     let v := pluralVerb act "activates" "activate"
@@ -718,18 +772,24 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
     | .faceDilemma => s!"{w} {pluralVerb who "faces" "face"} a dilemma"
     | .randomAction =>
       s!"{w} {pluralVerb who "discards" "discard"} one or more cards at random, select one or more targets at random, choose one or more modes at random, flip one or more coins, or roll one or more dice"
-  | .stepBegins step who =>
+  | .stepBegins step who firstOnly =>
+    let firstPfx := if firstOnly then "first " else ""
+    let eachTurnSfx := if firstOnly then " each turn" else ""
     match step, who with
     | .upkeep, .player pf =>
-      if pf == .you then "the beginning of your upkeep"
-      else if pf == .opponent then "the beginning of each opponent's upkeep"
-      else "the beginning of each upkeep"
-    | .upkeep, .controllerOf .attachedHost => "the beginning of the upkeep of enchanted creature's controller"
-    | .upkeep, .controllerOf _ => "the beginning of that player's upkeep"
+      if pf == .you then s!"the beginning of your {firstPfx}upkeep{eachTurnSfx}"
+      else if pf == .opponent then s!"the beginning of each opponent's {firstPfx}upkeep{eachTurnSfx}"
+      else s!"the beginning of each {firstPfx}upkeep{eachTurnSfx}"
+    | .upkeep, .enchantedPlayer =>
+      s!"the beginning of enchanted player's {firstPfx}upkeep{eachTurnSfx}"
+    | .upkeep, .controllerOf .attachedHost =>
+      s!"the beginning of the {firstPfx}upkeep of enchanted creature's controller{eachTurnSfx}"
+    | .upkeep, .controllerOf _ => s!"the beginning of that player's {firstPfx}upkeep{eachTurnSfx}"
     | .draw, .player pf =>
       if pf == .you then "the beginning of your draw step"
       else if pf == .opponent then "the beginning of each opponent's draw step"
       else "the beginning of each draw step"
+    | .draw, .enchantedPlayer => "the beginning of enchanted player's draw step"
     | .precombatMain, .player pf =>
       if pf == .you then "the beginning of your first main phase"
       else "the beginning of each first main phase"
@@ -744,7 +804,9 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       if pf == .you then "the beginning of your end step"
       else if pf == .opponent then "the beginning of each opponent's end step"
       else "the beginning of each end step"
-    | st, _ => s!"the beginning of {st.englishName}"
+    | .end, .enchantedPlayer => "the beginning of enchanted player's end step"
+    | st, .enchantedPlayer => s!"the beginning of enchanted player's {firstPfx}{st.englishName}{eachTurnSfx}"
+    | st, _ => s!"the beginning of {firstPfx}{st.englishName}{eachTurnSfx}"
   | .stackObjectResolves _ => "the final chapter ability of a Saga you control resolves"
   | .abilityTriggers s =>
     if s == .anyObject then "an ability triggers"
@@ -759,12 +821,14 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
   | pat@(.zoneChange ..) | pat@(.createTokens ..) | pat@(.sacrifice ..)
   | pat@(.drawCard ..) | pat@(.discard ..) | pat@(.becomesTapped ..)
   | pat@(.becomesUntapped ..) | pat@(.phasesOut ..) | pat@(.becomesUnattached ..)
-  | pat@(.controlLost ..) | pat@(.putCounters ..) =>
+  | pat@(.controlLost ..) | pat@(.putCounters ..) | pat@(.lastCounterRemoved ..)
+  | pat@(.championed ..) =>
     renderZoneAndCardClause ctx grouping limit pat
   | pat@(.attacks ..) | pat@(.blocks ..) | pat@(.becomesBlocked ..)
   | pat@(.exerts ..) | pat@(.damageDealt ..) | pat@(.gainLife ..) | pat@(.loseLife ..) =>
     renderCombatDamageLifeClause ctx grouping pat
-  | pat@(.castSpell ..) | pat@(.activateAbility ..) | pat@(.becomesTarget ..)
+  | pat@(.castSpell ..) | pat@(.copySpell ..) | pat@(.playLand ..)
+  | pat@(.activateAbility ..) | pat@(.becomesTarget ..)
   | pat@(.spellCountered ..) =>
     renderCastActivateClause ctx pat
   | pat@(.playerAction ..) | pat@(.stepBegins ..) | pat@(.stackObjectResolves ..)
@@ -785,6 +849,18 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
       "enchanted creature attacks or blocks"
     | .playerAction who .scry, .playerAction _ .surveil =>
       s!"{playerClause ctx who} scry or surveil"
+    | .castSpell who sp none none false none none none none false,
+      .copySpell who' sp' =>
+      if who == who' && sp == sp' then
+        let spS :=
+          match sp with
+          | .any #[.hasType .instant, .hasType .sorcery] => "an instant or sorcery spell"
+          | .hasType .instant => "an instant spell"
+          | .hasType .sorcery => "a sorcery spell"
+          | _ => "a spell"
+        s!"{playerClause ctx who} {pluralVerb who "casts or copies" "cast or copy"} {spS}"
+      else
+        s!"{a.renderClause ctx grouping limit} or {b.renderClause ctx grouping limit}"
     | .castSpell who (.all #[]) (some z) none false none none none none false,
       .zoneChange (.hasType .land) (.inZones { zones := #[z'], owner := .any })
         (.inZones { zones := #[.battlefield], owner := .any }) (some .playLand) (some who') none =>
@@ -803,7 +879,7 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
     | .damageDealt .., .loseLife .. =>
       s!"{a.renderClause ctx grouping limit} and whenever {b.renderClause ctx grouping limit}"
     | _, _ =>
-      let isStepB := match b with | .stepBegins _ _ => true | _ => false
+      let isStepB := match b with | .stepBegins _ _ _ => true | _ => false
       if isStepB then
         s!"{a.renderClause ctx grouping limit} and at {b.renderClause ctx grouping limit}"
       else

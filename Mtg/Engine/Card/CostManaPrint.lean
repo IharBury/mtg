@@ -110,6 +110,7 @@ partial def renderCostItem (ctx : PrintCtx) (item : CostItem) : String :=
     | .tapObjects cnt pred => s!"tap {renderCountedNoun cnt pred false ctx}"
     | .payLife (.const n) => s!"pay {n} life"
     | .payLife e => s!"pay {ToOracle.toOracle { ctx with capitalize := false } e} life"
+    | .payAnyLife => "pay any amount of life"
     | .sacrifice _ .self => "sacrifice this"
     | .sacrifice cnt (.filter pred) => s!"sacrifice {renderCountedNoun cnt pred false ctx}"
     | .discard _ .self => "discard this card"
@@ -302,11 +303,15 @@ def toOracleSentence (r : ManaSpendRestriction) : String :=
   | .onlyForAbilities pred =>
     s!"Spend this mana only to activate {pred.label}."
   | .onlyForSpellsOrAbilities sp ab rs =>
-    let abClause :=
-      match ab with
-      | .equip => "or activate equip abilities"
-      | .sourceMatches ap => s!"and activate abilities of {ap.label} sources"
-    s!"Spend this mana only to cast {sp.label} spells {abClause}{riderText rs}."
+    match sp, ab with
+    | .and (.hasType .creature) .hasChosenSubtype, .sourceMatches (.and (.hasType .creature) .hasChosenSubtype) =>
+      s!"Spend this mana only to cast a creature spell of the chosen type or activate an ability of a creature source of the chosen type{riderText rs}."
+    | _, _ =>
+      let abClause :=
+        match ab with
+        | .equip => "or activate equip abilities"
+        | .sourceMatches ap => s!"and activate abilities of {ap.label} sources"
+      s!"Spend this mana only to cast {sp.label} spells {abClause}{riderText rs}."
   | .cantSpendOnSpells (.not (.hasType .artifact)) =>
     "This mana can't be spent to cast a nonartifact spell."
   | .cantSpendOnSpells pred =>
@@ -398,6 +403,8 @@ instance : ToOracle ManaSpec where
           s!"one mana of any type that {toOracleStr lands { ctx with plural := true, capitalize := false }} could produce"
       | .colorAmong pal _ =>
         s!"one mana of {toOracleStr pal { ctx with capitalize := false }}"
+      | .oneOfEachColor objs =>
+        s!"one mana of each color among {toOracleStr objs { ctx with plural := true, capitalize := false }}"
     if ctx.capitalize then capitalizeAscii res else res
 
 
@@ -567,6 +574,15 @@ def toOracleStr (ctx : PrintCtx) (kw : KeywordAbility) : String :=
     | .demonstrate => "demonstrate"
     | .saddle n => s!"saddle {n}"
     | .startYourEngines => "start your engines!"
+    | .evoke cost =>
+      if cost.isManaOnly && !cost.isEmpty then s!"evoke {cost.manaCost}"
+      else s!"evoke—{cost.toNotation}."
+    | .escape cost => s!"escape—{cost.toNotation}."
+    | .champion pred =>
+      let noun := ToOracle.toOracle { ctx with capitalize := false } pred
+      s!"champion {indefinite noun} {noun}"
+    | .vanishing 0 => "vanishing"
+    | .vanishing n => s!"vanishing {n}"
   if ctx.capitalize then capitalizeAscii raw else raw
 
 instance : ToOracle KeywordAbility := ⟨toOracleStr⟩

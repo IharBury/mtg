@@ -31,6 +31,7 @@ structure StepOutcome where
   countersChanged : Int := 0
   sumPower : Int := 0
   chosenNumber : Int := 0
+  dieResult : Nat := 0
   chosenSubtype? : Option CardSubtype := none
   chosenColor? : Option Color := none
   chosenParity? : Option Bool := none
@@ -150,6 +151,8 @@ structure GameObject where
   /-- All causing object IDs when a batch-level trigger tracks multiple causing
   objects (e.g. Tamiyo, Upriser Crowned's combat-damage stun trigger). -/
   triggerCauseIds : Array ObjectId := #[]
+  /-- All causing/damaged players for a batch-level trigger (e.g. Malcolm, Breeches). -/
+  triggerCausePlayers : Array PlayerId := #[]
   /-- The permanent that exiled this card, for permissions tied to it (Null
   Summoner). -/
   exiledBy : Option ObjectId := none
@@ -392,6 +395,13 @@ inductive ReplacementEffectKind where
   | addMill                              -- 701.17 / 614.1a
   | multiplyMill                         -- 701.17 / 614.1a
   | stunCounterUntap                     -- 122.1d
+  | redirectDraw                         -- 614.1a / 121.6 (Notion Thief)
+  | shuffleIntoLibraryInsteadOfGraveyard -- 614.1a (Nexus of Fate)
+  | exileAllGraveyard                    -- 614.1a (Necrodominance)
+  | discardToLibraryTop                  -- 614.1a (Library of Leng)
+  | discardToGraveyardDeclineLeng        -- 614.1a (Library of Leng decline)
+  | entersTappedGlobal                   -- 614.1c (Root Maze)
+  | preventAllCombatDamage               -- 615 (Darkness)
 deriving DecidableEq, Inhabited, BEq
 
 /-- Identifier for a replacement or prevention effect (CR 614 / 615). -/
@@ -608,6 +618,8 @@ structure WaitingTrigger where
   /-- Explicit causing player override (e.g. the attacked opponent for
   `creaturesAttackYourOpponent`). -/
   causeController : Option PlayerId := none
+  /-- All causing/damaged players for a batch-level trigger (e.g. Malcolm, Breeches). -/
+  causePlayers : Array PlayerId := #[]
   /-- Rules cause for putting this trigger onto the stack (CR 603.3). -/
   eventCause : Option EventCause := none
   /-- Delayed trigger payload when this waiting trigger came from a CR 603.7 delayed triggered ability. -/

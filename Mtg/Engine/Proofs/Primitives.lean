@@ -253,7 +253,7 @@ private def counterKindOfIdx : Nat → CounterKind
   | 24 => .menace | 25 => .reach | 26 => .deathtouch | 27 => .firstStrike
   | 28 => .doubleStrike | 29 => .decayed | 30 => .exalted | 31 => .hexproof
   | 32 => .poison | 33 => .peace | 34 => .promotion | 35 => .vow
-  | 36 => .contract | 37 => .odor | 38 => .tide | _ => .acorn
+  | 36 => .contract | 37 => .odor | 38 => .tide | 39 => .acorn | _ => .tower
 
 private theorem counterKindOfIdx_ctorIdx (k : CounterKind) :
     counterKindOfIdx k.ctorIdx = k := by

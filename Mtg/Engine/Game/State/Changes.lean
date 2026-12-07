@@ -70,12 +70,16 @@ namespace ProposedSpell
   | .impendingAnnounced v => { p with impendingAnnounced := v }
   | .altCostAnnounced v => { p with altCostAnnounced := v }
   | .altCostSpec v => { p with altCostSpec? := v }
+  | .gyCastAnnounced v =>
+    { p with gyCastAnnounced := v, gyCastOptions := if v then #[] else p.gyCastOptions }
   | .flashbackCostAnnounced v => { p with flashbackCostAnnounced := v }
   | .flashbackCostSpec v => { p with flashbackCostSpec? := v }
   | _ => p
 
 @[noinline] private def applyChangeModesAndExtra (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   match c with
+  | .additionalSacrificeAnnounced v => { p with additionalSacrificeAnnounced := v }
+  | .additionalSacrificeIds ids => { p with additionalSacrificeIds := ids }
   | .kicked v => { p with kicked := v }
   | .kickerAnnounced v => { p with kickerAnnounced := v }
   | .timesKicked n => { p with timesKicked := n, kicked := n > 0 }
@@ -112,8 +116,10 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .cost _ | .reduceCostBy _ | .tapped _ | .pushTapped _
   | .needsSacrificeOther _ | .needsDiscardCard _ | .chosenAltCast _
   | .morphAnnounced _ | .impendingAnnounced _ | .altCostAnnounced _
-  | .altCostSpec _ | .flashbackCostAnnounced _ | .flashbackCostSpec _ =>
+  | .altCostSpec _ | .gyCastAnnounced _ | .flashbackCostAnnounced _
+  | .flashbackCostSpec _ =>
     applyChangeCostAndAlt p c
+  | .additionalSacrificeAnnounced _ | .additionalSacrificeIds _
   | .kicked _ | .kickerAnnounced _ | .timesKicked _ | .timesSquad _
   | .squadAnnounced _ | .timesReplicate _ | .replicateAnnounced _
   | .giftTo _ | .giftAnnounced _ | .additionalGeneric _ | .needsBehold _

@@ -143,6 +143,14 @@ inductive KeywordAbility where
   | saddle (power : Nat)
   /-- Start your engines! (CR 702.179): if you have no speed, it starts at 1 as a state-based action. -/
   | startYourEngines
+  /-- Evoke `[cost]` (CR 702.74): alternative casting cost; when this enters, if evoke cost was paid, sacrifice it. -/
+  | evoke (cost : CostSpec)
+  /-- Escape `[cost]` (CR 702.138): cast this card from your graveyard by paying `[cost]`. -/
+  | escape (cost : CostSpec)
+  /-- Champion `[filter]` (CR 702.72): ETB sacrifice unless exile another `[filter]` you control; LTB return it. -/
+  | champion (filter : ObjectPred)
+  /-- Vanishing `n` (CR 702.63; `0` = Vanishing without number per CR 702.63b). -/
+  | vanishing (counters : Nat)
 deriving Inhabited, BEq, HasTextChange
 
 /-- All 15 CR 122.1b keyword counters mapped to the `KeywordAbility` they grant
@@ -189,12 +197,12 @@ def snowLandwalk : KeywordAbility :=
 
 /-- True when multiple instances of `kw` are cumulative and must retain
 multiplicity (CR 113.2c; 702.21b / 702.33c / 702.41b / 702.44d / 702.56b /
-702.75a / 702.83b / 702.85 / 702.91b / 702.92a / 702.101b / 702.108b /
+702.63c / 702.75a / 702.83b / 702.85 / 702.91b / 702.92a / 702.101b / 702.108b /
 702.116b / 702.121b / 702.125c / 702.144a / 702.157b / 702.164b). -/
 def isCumulative : KeywordAbility → Bool
   | .simple s => s.isCumulative
   | .ward _ | .toxic _ | .affinity _ | .squad _ | .multikicker _ | .replicate _ | .hideaway _
-  | .livingWeapon | .demonstrate => true
+  | .livingWeapon | .demonstrate | .vanishing _ => true
   | _ => false
 
 /-- Parse a single lowercase/mixed-case inline keyword name (all `SimpleKeyword`s,
@@ -210,6 +218,7 @@ def ofSimpleName? (s : String) : Option KeywordAbility :=
     else if low == "assist" then some .assist
     else if low == "demonstrate" then some .demonstrate
     else if low == "start your engines!" || low == "start your engines" then some .startYourEngines
+    else if low == "vanishing" then some (.vanishing 0)
     else if low == "nonbasic landwalk" then some nonbasicLandwalk
     else if low == "legendary landwalk" then some legendaryLandwalk
     else if low == "snow landwalk" then some snowLandwalk
@@ -257,6 +266,10 @@ def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
   | .demonstrate, .param .demonstrate => true
   | .saddle _, .param .saddle => true
   | .startYourEngines, .param .startYourEngines => true
+  | .evoke _, .param .evoke => true
+  | .escape _, .param .escape => true
+  | .champion _, .param .champion => true
+  | .vanishing _, .param .vanishing => true
   | _, _ => false
 
 /-- Extract the ward `CostSpec`, if `kw` is `.ward`. -/
@@ -305,31 +318,36 @@ def displayOrder : KeywordAbility → Nat
   | .simple .melee => 36
   | .simple .rebound => 37
   | .simple .undaunted => 38
-  | .ward _ => 39
-  | .protection _ => 40
-  | .toxic _ => 41
-  | .affinity _ => 42
-  | .equip _ _ => 43
-  | .cycling _ _ => 44
-  | .kicker _ => 45
-  | .gift _ => 46
-  | .flashback _ => 47
-  | .morph _ => 48
-  | .impending _ _ => 49
-  | .sneak _ => 50
-  | .crew _ => 51
-  | .teamwork _ => 52
-  | .beamMeUp _ => 53
-  | .squad _ => 54
-  | .multikicker _ => 55
-  | .suspend _ _ => 56
-  | .replicate _ => 57
-  | .hideaway _ => 58
-  | .livingWeapon => 59
-  | .assist => 60
-  | .demonstrate => 61
-  | .saddle _ => 62
-  | .startYourEngines => 63
+  | .simple .partner => 39
+  | .ward _ => 40
+  | .protection _ => 41
+  | .toxic _ => 42
+  | .affinity _ => 43
+  | .equip _ _ => 44
+  | .cycling _ _ => 45
+  | .kicker _ => 46
+  | .gift _ => 47
+  | .flashback _ => 48
+  | .morph _ => 49
+  | .impending _ _ => 50
+  | .sneak _ => 51
+  | .crew _ => 52
+  | .teamwork _ => 53
+  | .beamMeUp _ => 54
+  | .squad _ => 55
+  | .multikicker _ => 56
+  | .suspend _ _ => 57
+  | .replicate _ => 58
+  | .hideaway _ => 59
+  | .livingWeapon => 60
+  | .assist => 61
+  | .demonstrate => 62
+  | .saddle _ => 63
+  | .startYourEngines => 64
+  | .evoke _ => 65
+  | .escape _ => 66
+  | .champion _ => 67
+  | .vanishing _ => 68
 
 /-- Append `k` to `ks`, retaining multiplicity when `k.isCumulative` and
 deduplicating otherwise. -/
@@ -380,6 +398,7 @@ def countSimple (ks : Array KeywordAbility) (s : SimpleKeyword) : Nat :=
 @[inline] def hasShroud (ks : Array KeywordAbility) : Bool := hasSimple ks .shroud
 @[inline] def hasFear (ks : Array KeywordAbility) : Bool := hasSimple ks .fear
 @[inline] def hasRebound (ks : Array KeywordAbility) : Bool := hasSimple ks .rebound
+@[inline] def hasPartner (ks : Array KeywordAbility) : Bool := hasSimple ks .partner
 /-- True when `ks` grants unconditional hexproof (CR 702.11). -/
 def hasHexproof (ks : Array KeywordAbility) : Bool :=
   ks.any fun | .hexproof none => true | _ => false
@@ -453,6 +472,7 @@ def battleCry : KeywordAbility := .simple .battleCry
 def melee : KeywordAbility := .simple .melee
 def rebound : KeywordAbility := .simple .rebound
 def undaunted : KeywordAbility := .simple .undaunted
+def partner : KeywordAbility := .simple .partner
 def islandwalk : KeywordAbility := KeywordAbility.islandwalk
 end Keyword
 

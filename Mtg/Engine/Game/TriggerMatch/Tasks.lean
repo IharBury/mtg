@@ -135,6 +135,21 @@ def deliverModeChoice (g : Game) (idx : Nat) : Game :=
       some (.chooseBranch branches isLib (some idx) recUnused)
     | .afterLibraryTopBottom oid whose topPos verb mods cause _ =>
       some (.afterLibraryTopBottom oid whose topPos verb mods cause (some idx))
+    | .councilsDilemmaVote v optA optB onA onB cur rem vA vB _ =>
+      some (.councilsDilemmaVote v optA optB onA onB cur rem vA vB (some idx))
+    | _ => none
+
+/-- Deliver a resolved random index (`RandomRequest.chooseIndex`) to the topmost `TaskFrame.interp`. -/
+def deliverRandomIndex (g : Game) (idx : Nat) : Game :=
+  g.modifyTopInterpCont fun
+    | .afterRandomIndex action _ => some (.afterRandomIndex action (some idx))
+    | _ => none
+
+/-- Deliver a chosen pay-any-life amount (`OptionChoiceKind.payLifeAmount`) to the topmost `TaskFrame.interp`. -/
+def deliverPayLifeAmount (g : Game) (amt : Nat) : Game :=
+  g.modifyTopInterpCont fun
+    | .payAnyLifeStep payer onYes onNo cause _ =>
+      some (.payAnyLifeStep payer onYes onNo cause (some amt))
     | _ => none
 
 /-- Merge a new `StepOutcome` override into an existing `bindClose` override so
@@ -166,6 +181,7 @@ def mergeStepOutcomeOverride (prev? : Option StepOutcome) (ov : StepOutcome)
       countersChanged := if ov.countersChanged == 0 then prev.countersChanged else ov.countersChanged
       sumPower := if ov.sumPower == 0 then prev.sumPower else ov.sumPower
       chosenNumber := if ov.chosenNumber == 0 then prev.chosenNumber else ov.chosenNumber
+      dieResult := if ov.dieResult == 0 then prev.dieResult else ov.dieResult
       chosenSubtype? := ov.chosenSubtype? <|> prev.chosenSubtype?
       chosenColor? := ov.chosenColor? <|> prev.chosenColor?
       chosenParity? := ov.chosenParity? <|> prev.chosenParity?
@@ -212,6 +228,8 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
       | some (.afterOptionalCost _ _ _ onNo _ _ _ _) => onNo != .noop
       | some (.unlessPays _ ifUnpaid _) => ifUnpaid != .noop
       | some (.collectPlayersChoice ..) => true
+      | some (.councilsDilemmaVote ..) => true
+      | some (.payAnyLifeStep _ _ onNo _ _) => onNo != .noop
       | some (.afterAddManaLoop rem ..)
       | some (.afterAmassLoop rem ..)
       | some (.afterScryLoop rem ..)
@@ -260,6 +278,15 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
         let livingCh := ch.filter fun (pid, _) => departingPlayer? != some pid && g.stillInGame pid
         g.updateTopInterp { st with
           stack := st.stack.pop.push (.collectPlayersChoice mode cur' livingRest livingCh (some #[]) (some false)) }
+      | some (.councilsDilemmaVote v optA optB onA onB cur rem vA vB _) =>
+        let cur' := if departingPlayer?.isSome && cur == departingPlayer? then none else cur
+        let livingRem := rem.filter fun pid => departingPlayer? != some pid && g.stillInGame pid
+        let choice? := if cur'.isSome then some 0 else none
+        g.updateTopInterp { st with
+          stack := st.stack.pop.push (.councilsDilemmaVote v optA optB onA onB cur' livingRem vA vB choice?) }
+      | some (.payAnyLifeStep payer onYes onNo cause _) =>
+        g.updateTopInterp { st with
+          stack := st.stack.pop.push (.payAnyLifeStep payer onYes onNo cause (some 0)) }
       | _ => g
 
 /-- Record `EngineChange.pauseBatch` for `batchId` while keeping `snap` in

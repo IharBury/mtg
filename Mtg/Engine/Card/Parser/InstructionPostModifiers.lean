@@ -456,20 +456,29 @@ open Mtg.Engine.OracleNorm
       | _ => pure ()
     | _ => pure ()
 
-  -- Counter-exile / counter-free-cast modifiers
+  -- Counter-exile / counter-free-cast / counter-to-battlefield (`Desertion`) modifiers
   if sl.startsWithLow "if that spell is countered this way, exile it" ||
       sl.startsWithLow "if a permanent spell is countered this way, exile it" then
     match prev with
-    | .stack (.counterStack o _ fc) =>
-      return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.counterStack o true fc)) (by omega), idx := idx + 1 }
+    | .stack (.counterStack o _ fc bf?) =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.counterStack o true fc bf?)) (by omega), idx := idx + 1 }
     | _ => pure ()
   if sLow == "if it's a permanent card, you may cast it without paying its mana cost" ||
       sLow == "if it is a permanent card, you may cast it without paying its mana cost" ||
       sLow == "you may cast that card without paying its mana cost for as long as it remains exiled" then
     match prev with
-    | .stack (.counterStack o ex _) =>
-      return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.counterStack o ex true)) (by omega), idx := idx + 1 }
+    | .stack (.counterStack o ex _ bf?) =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.counterStack o ex true bf?)) (by omega), idx := idx + 1 }
     | _ => pure ()
+  if let some ifRest := sl.dropPrefixLow? "if " then
+    if let some (predPart, tailPart) := splitFirstUnquotedCI? ifRest " spell is countered this way, put " then
+      if (lower tailPart).contains "onto the battlefield under your control instead of into its owner's graveyard" then
+        let pClean := ((dropPrefixCI? predPart "an ").orElse fun _ => dropPrefixCI? predPart "a ") |>.getD predPart
+        if let some np := parseNounPhrase pClean then
+          match prev with
+          | .stack (.counterStack o ex fc none) =>
+            return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.counterStack o ex fc (some np.filter.pred))) (by omega), idx := idx + 1 }
+          | _ => pure ()
 
   -- Balefang: `"The token is goaded for the rest of the game."`
   if sLow == "the token is goaded for the rest of the game" || sLow == "that token is goaded for the rest of the game" then
@@ -478,8 +487,8 @@ open Mtg.Engine.OracleNorm
       return some { st with steps := steps.set (steps.size - 1) (v?, .create (.tokens w c sp { m with goadIndefinitely := true })) (by omega), idx := idx + 1 }
     | _ => pure ()
 
-  -- Selenia: `"The token has <abilities>."` folding into preceding custom `CreateOp.tokens`
-  if let some abRest := sl.dropPrefixLow? "the token has " then
+  -- Selenia / Warping Wail: `"The token has <abilities>."` / `"It has <abilities>."` folding into preceding custom `CreateOp.tokens`
+  if let some abRest := (sl.dropPrefixLow? "the token has ").orElse (fun _ => sl.dropPrefixLow? "it has ") then
     match prev with
     | .create (.tokens w c (.custom cs) m) =>
       let items := splitTopLevelList abRest
@@ -549,6 +558,16 @@ def tryFoldPostStepModifier? (qp : QuotedAbilityParsers) (opts : EffectParseOpts
     if let some st' := tryFoldInlinePostStepA? steps hsteps v? prev sl st then return some st'
     if let some st' := tryFoldRestPlacement? steps sl st then return some st'
     if let some st' := tryFoldInlinePostStepB? qp steps hsteps v? prev sl st then return some st'
+
+    -- `"If <cond>, repeat this process."` (`Sphinx's Tutelage`)
+    if let some ifRest := sl.dropPrefixLow? "if " then
+      if let some condStr := dropSuffixCI? ifRest ", repeat this process" then
+        let (vBind, ctx1) := match v? with
+          | some v => (v, ctx)
+          | none => ctx.allocVar
+        let condCtx := { ctx1 with lastActionVar? := some vBind }
+        if let some cond := parseInstrCondition? condStr cardName (some condCtx) then
+          return some { ctx := ctx1, steps := steps.set! (steps.size - 1) (none, .repeatWhile cond vBind prev), idx := idx + 1 }
 
     -- `"A spell cast this way costs {N} more to cast."`
     if let some costTail := sl.dropPrefixLow? "a spell cast this way costs " then

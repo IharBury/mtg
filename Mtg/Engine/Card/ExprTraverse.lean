@@ -119,7 +119,7 @@ def foldCastContextPred {α : Type} (f : ExprFold α) (acc : α) (cp : CastConte
     match cp with
     | .manaSpentMatches mp _ => f.onManaSpentPred mp acc
     | .wasKicked _ | .giftPromised _ | .impendingPaid _ | .teamworkPaid _
-    | .sneakPaid _ | .beamMeUpPaid _ | .castFrom _ _ _ | .castDuringYourMainPhase _
+    | .sneakPaid _ | .beamMeUpPaid _ | .evokePaid _ | .castFrom _ _ _ | .castDuringYourMainPhase _
     | .hasXInManaCost _ => acc
 
 mutual
@@ -202,7 +202,7 @@ def foldObjectHistoryPred {α : Type} (f : ExprFold α) (acc : α) (h : ObjectHi
   match h with
   | .enteredThisTurn | .enteredFrom _ _ | .attackedThisTurn | .wasDealtDamageThisTurn
   | .putIntoGraveyardFromBattlefieldThisTurn | .putIntoGraveyardFromAnywhereThisTurn
-  | .putIntoGraveyardFromLibraryThisTurn => acc
+  | .putIntoGraveyardFromLibraryThisTurn | .drawnThisTurn => acc
   | .dealtDamageThisTurn _ rec? _ =>
     match rec? with
     | none => acc
@@ -284,6 +284,9 @@ def foldValueExpr {α : Type} (f : ExprFold α) (acc : α) (ve : ValueExpr) : α
     | .playerMetric _ who => foldPlayerExpr f acc who
     | .maxControlled pf pred =>
       let acc := foldPlayerFilter f acc pf
+      if f.shortCircuit acc then acc else foldObjectPred f acc pred
+    | .countSacrificedThisTurn who pred _ =>
+      let acc := foldPlayerExpr f acc who
       if f.shortCircuit acc then acc else foldObjectPred f acc pred
     | .binary _ a b =>
       let acc := foldValueExpr f acc a
@@ -506,6 +509,7 @@ def mapObjectHistoryPred (tr : ExprTransform) (h : ObjectHistoryPred) : ObjectHi
   | .putIntoGraveyardFromBattlefieldThisTurn => .putIntoGraveyardFromBattlefieldThisTurn
   | .putIntoGraveyardFromAnywhereThisTurn => .putIntoGraveyardFromAnywhereThisTurn
   | .putIntoGraveyardFromLibraryThisTurn => .putIntoGraveyardFromLibraryThisTurn
+  | .drawnThisTurn => .drawnThisTurn
 termination_by sizeOf h
 
 def mapObjectPred (tr : ExprTransform) (op : ObjectPred) : ObjectPred :=
@@ -596,6 +600,8 @@ def mapValueExpr (tr : ExprTransform) (ve : ValueExpr) : ValueExpr :=
     | .castCount k obj => .castCount k (mapObjectExpr tr obj)
     | .stepMetric m v => .stepMetric m (tr.onVar v)
     | .chosenNumberOnSource => .chosenNumberOnSource
+    | .countSacrificedThisTurn who pred excl =>
+      .countSacrificedThisTurn (mapPlayerExpr tr who) (mapObjectPred tr pred) excl
     | .binary op a b => .binary op (mapValueExpr tr a) (mapValueExpr tr b)
   tr.onValueExpr ve'
 termination_by sizeOf ve

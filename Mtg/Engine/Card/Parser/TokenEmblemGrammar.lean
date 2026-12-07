@@ -190,6 +190,13 @@ def parseCopyModifications? (qp : QuotedAbilityParsers) (raw : String)
           (fun _ => (sl.dropPrefixLow? "she has ").orElse
             (fun _ => (sl.dropPrefixLow? "they have ").orElse
               (fun _ => sl.dropPrefixLow? "has ")))) then
+      if let some (kwStr, tagStr) := (splitFirstUnquotedCI? hasStr " if that creature doesn't have ").orElse
+          (fun _ => splitFirstUnquotedCI? hasStr " if it doesn't have ") then
+        match KeywordTag.ofOracle? tagStr, parseKeywordAbility kwStr with
+        | some tag, some kw =>
+          mods := mods.push (.addKeywordIfMissing tag kw)
+          continue
+        | _, _ => pure ()
       let items := splitTopLevelList hasStr
       if items.isEmpty then return none
       let mut kws : Array KeywordAbility := #[]

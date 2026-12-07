@@ -223,12 +223,14 @@ private def inspectMovesLibrary (spec : InspectLibrarySpec) : Bool :=
     | .moveAll dest _ _
     | .distributeEachOpponent dest _ =>
       if fromOutside then destIsLibrary dest else !destIsLibrary dest
+    | .sequentialPicks picks =>
+      picks.any fun (dest, _) => if fromOutside then destIsLibrary dest else !destIsLibrary dest
     | .splitIntoPiles _ _ _ d1 d2 =>
       if fromOutside then destIsLibrary d1 || destIsLibrary d2
       else !destIsLibrary d1 || !destIsLibrary d2
   let restMoves :=
     match spec.rest with
-    | .graveyard | .exile => !fromOutside
+    | .hand | .graveyard | .exile => !fromOutside
     | .leaveInPlace | .topAnyOrder | .bottomRandom | .bottomAnyOrder | .shuffleIntoLibrary => false
   match spec.source with
   | .millCards _ _ => true
@@ -275,6 +277,8 @@ def doesNothing : Instruction → Bool
   | .optional _ cost? y n _ => cost?.isNone && doesNothing y && doesNothing n
   | .unlessPays _ _ u => doesNothing u
   | .forEach _ _ body => doesNothing body
+  | .repeatWhile _ _ step => doesNothing step
+  | .councilsDilemma _ _ _ onA onB => doesNothing onA && doesNothing onB
   | .chooseModes ⟨_, _, _, _, _, _, _, modes⟩ =>
     modes.isEmpty || modes.attach.all fun ⟨⟨_, body⟩, hm⟩ =>
       have h1 : sizeOf body < sizeOf modes := by
@@ -326,6 +330,8 @@ private def instrHasModalTargets (i : Instruction) : Bool :=
   | .optional _ _ y n _ => instrHasModalTargets y || instrHasModalTargets n
   | .unlessPays _ _ u => instrHasModalTargets u
   | .forEach _ _ body => instrHasModalTargets body
+  | .repeatWhile _ _ step => instrHasModalTargets step
+  | .councilsDilemma _ _ _ onA onB => instrHasModalTargets onA || instrHasModalTargets onB
   | _ => false
 termination_by sizeOf i
 

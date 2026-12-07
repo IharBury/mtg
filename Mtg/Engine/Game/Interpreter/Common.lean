@@ -146,6 +146,7 @@ def summarizeStepOutcome (g : Game) (startIdx : Nat) (eid : EffectId)
         chosenColor? := ov.chosenColor?.orElse (fun _ => out.chosenColor?)
         chosenParity? := ov.chosenParity?.orElse (fun _ => out.chosenParity?)
         chosenKeywords := if ov.chosenKeywords.isEmpty then out.chosenKeywords else ov.chosenKeywords
+        dieResult := if ov.dieResult != 0 then ov.dieResult else out.dieResult
         succeeded := out.succeeded || ov.succeeded
       }
 

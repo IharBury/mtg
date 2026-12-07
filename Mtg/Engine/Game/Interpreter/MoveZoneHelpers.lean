@@ -118,7 +118,10 @@ def finishExileMove (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       if mods.linkToSource then
         match ctx.sourceId with
         | some sid =>
-          if (g.findObject? sid).isSome then g.changeObject sid (.pushLinkedExile moved.id) else g
+          if (g.findObject? sid).isSome then
+            g.changeObject sid
+              (if mods.championExile then .pushLeaveTriggerExile moved.id else .pushLinkedExile moved.id)
+          else g
         | none => g
       else g
     let g :=
@@ -461,6 +464,7 @@ def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : GameObject)
           let n := (EvalExpr.evalValue g env ve).toNat
           if n > 0 then some (k, n) else none
         let (g, _) := g.move o.id .exile none
+          (verb := some verb)
           (extraEntersWith := exileCounters)
           (faceDown? := if mods.enterFaceDown then some true else none) (cause := some cause)
         if g.sbaPaused then

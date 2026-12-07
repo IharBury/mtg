@@ -121,6 +121,11 @@ private def peelActivatedRestrictions (sents : Array String) (cardName : String)
         r := { r with condition? := conjoinCond? r.condition? c }
       else
         kept := kept.push s0
+    else if let some duringStr := sl.dropPrefixLow? "activate only during " then
+      if let some c := parseStaticOrInstrCond? ("during " ++ duringStr) cardName then
+        r := { r with condition? := conjoinCond? r.condition? c }
+      else
+        kept := kept.push s0
     else if let some redRest := sl.dropPrefixLow? "this ability costs " then
       let rSl := LowerSlice.of redRest
       if let some valStr := rSl.dropPrefixLow? "{x} less to activate, where x is " then
@@ -179,7 +184,7 @@ private def isSelfTriggerPattern : TriggerPattern → Bool
   | .damageDealt _ (.object { pred := .sameAs .this, .. }) .. => true
   | .putCounters _ _ (.sameAs .this) => true
   | .discard _ (.sameAs .this) _ => true
-  | .stepBegins _ _ => true
+  | .stepBegins _ _ _ => true
   | .whenCond inner _ => isSelfTriggerPattern inner
   | .or l r => isSelfTriggerPattern l && isSelfTriggerPattern r
   | _ => false
@@ -193,6 +198,8 @@ private def isAttachedHostTriggerPattern : TriggerPattern → Bool
   | .becomesUntapped (.sameAs .attachedHost) => true
   | .phasesOut (.sameAs .attachedHost) => true
   | .damageDealt (.sameAs .attachedHost) .. => true
+  | .castSpell { relation := .anyPlayer, pred := .matchesExpr .enchantedPlayer } .. => true
+  | .stepBegins _ .enchantedPlayer _ => true
   | .whenCond inner _ => isAttachedHostTriggerPattern inner
   | .or l r => isAttachedHostTriggerPattern l && isAttachedHostTriggerPattern r
   | _ => false
@@ -200,8 +207,9 @@ private def isAttachedHostTriggerPattern : TriggerPattern → Bool
 private def triggerPlayerRoleOf : TriggerPattern → Option PlayerExpr
   | .damageDealt _ (.player _) .. => some (.triggerPlayer .damagedPlayer)
   | .damageDealt _ (.playerOrObject _ _) .. => some (.triggerPlayer .damagedPlayer)
-  | .stepBegins _ (.controllerOf obj) => some (.controllerOf obj)
-  | .stepBegins _ (.player pf) =>
+  | .stepBegins _ (.controllerOf obj) _ => some (.controllerOf obj)
+  | .stepBegins _ .enchantedPlayer _ => some .enchantedPlayer
+  | .stepBegins _ (.player pf) _ =>
     if pf.pred == .matchesExpr (.controllerOf .attachedHost) then some (.controllerOf .attachedHost)
     else some .activePlayer
   | .zoneChange pred .. =>
@@ -211,7 +219,7 @@ private def triggerPlayerRoleOf : TriggerPattern → Option PlayerExpr
     if pred == .sameAs .this then none else some (.controllerOf .triggerSubject)
   | .castSpell _ _ _ (some .byAnotherPlayer) .. =>
     some (.triggerPlayer .assistingPlayer)
-  | .castSpell .. | .activateAbility .. | .playerAction ..
+  | .castSpell .. | .copySpell .. | .playLand .. | .activateAbility .. | .playerAction ..
   | .drawCard .. | .discard .. | .sacrifice .. | .gainLife .. | .loseLife .. | .createTokens .. =>
     some (.triggerPlayer .actor)
   | .whenCond inner _ => triggerPlayerRoleOf inner

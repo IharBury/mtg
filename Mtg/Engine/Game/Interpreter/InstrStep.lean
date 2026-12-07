@@ -303,9 +303,34 @@ def freezeReflexiveTargetEffect (g : Game) (env : EvalEnv) (eff : Effect)
     (g, { ctx, queue, pc, stack }, false)
 
 @[noinline] private def stepInterpForEachPlayer (g : Game) (ctx : InterpCtx) (env : EvalEnv)
-    (stack : Array InterpCont) (pf : PlayerFilter) (v : VarId) (body : Instruction) :
+    (stack : Array InterpCont) (pf : PlayerFilter) (simultaneous : Bool) (v : VarId) (body : Instruction) :
     Game × InterpState × Bool :=
   let ps := EvalExpr.evalPlayerFilter g env pf
+  let simultaneousPutHand? : Option (ObjectPred × Nat × Bool) :=
+    if !simultaneous then none
+    else
+      let extractMove (m : Instruction) (opt : Bool) : Option (ObjectPred × Nat × Bool) :=
+        match m with
+        | .moveZone (.inZones (.handOf (.stepPlayers v2)) pred)
+            (.battlefield (.player (.stepPlayers v3))) .put { choice? := some ch, .. } =>
+          if v == v2 && v == v3 then
+            let (lo, hi) := evalInterpCountRange g env ch.count
+            some (pred, hi, opt || lo == 0)
+          else none
+        | _ => none
+      match body with
+      | .optional (.stepPlayers v1) none inner .noop _ =>
+        if v == v1 then extractMove inner true else none
+      | inner => extractMove inner false
+  if let some (pred, maxPer, opt) := simultaneousPutHand? then
+    let order :=
+      let apnap := g.apnapOrder.filter fun p => g.stillInGame p && ps.contains p
+      if apnap.isEmpty then ps.filter g.stillInGame else apnap
+    if order.isEmpty then (g, { ctx, queue := #[], pc := 0, stack }, false)
+    else
+      (g, { ctx, queue := #[], pc := 0,
+            stack := stack.push (.collectPlayersChoice (.putFromHand pred maxPer opt) none order #[]) }, false)
+  else
   let isWorldsMove (m : Instruction) : Bool :=
     match m with
     | .moveZone (.inZones (.handOf (.stepPlayers v2)) pred)
@@ -412,7 +437,7 @@ def freezeReflexiveTargetEffect (g : Game) (env : EvalEnv) (eff : Effect)
   let env := interpEnv g ctx
   let stack := if pc < queue.size then stack.push (.seqRest queue pc) else stack
   match iter with
-  | .eachPlayer pf => stepInterpForEachPlayer g ctx env stack pf v body
+  | .eachPlayer pf simultaneous => stepInterpForEachPlayer g ctx env stack pf simultaneous v body
   | .eachObject oe =>
     let oids := resolveObjectIds g env oe
     let batchCopy? : Option (PlayerExpr × Array CopyModification) :=
@@ -449,6 +474,40 @@ def freezeReflexiveTargetEffect (g : Game) (env : EvalEnv) (eff : Effect)
         let stack := if !rem.isEmpty then stack.push (.forEachObjectRest v rem body) else stack
         let g := g.change (.bindStepOutcome v { objects := #[o0], succeeded := true })
         (g, { ctx, queue := #[body], pc := 0, stack }, false)
+  | .chosenObjects chooserExpr oe cntRange =>
+    let chooser := (EvalExpr.evalPlayer g env chooserExpr)[0]?.getD ctx.controller
+    let cands := resolveObjectIds g env oe
+    let (lo, hi) := evalInterpCountRange g env cntRange
+    let effLo := min lo cands.size
+    let effHi := min hi cands.size
+    if effHi == 0 || cands.isEmpty || !g.stillInGame chooser then
+      (g, { ctx, queue := #[], pc := 0, stack }, false)
+    else if effLo > 0 && cands.size ≤ effLo then
+      match cands[0]? with
+      | none => (g, { ctx, queue := #[], pc := 0, stack }, false)
+      | some o0 =>
+        let rem := cands.extract 1 cands.size
+        let stack := if !rem.isEmpty then stack.push (.forEachObjectRest v rem body) else stack
+        let g := g.change (.bindStepOutcome v { objects := #[o0], succeeded := true })
+        (g, { ctx, queue := #[body], pc := 0, stack }, false)
+    else
+      let liveCands := cands.filterMap g.findObject?
+      let canDecline := effLo == 0
+      let prompt :=
+        if canDecline then s!"may choose up to {effHi} object(s), or decline"
+        else if effLo == effHi then s!"choose {effLo} object(s)"
+        else s!"choose {effLo} to {effHi} object(s)"
+      let g := g.beginResolutionChoice chooser
+        (.chooseObjects {
+          candidates := cands
+          prompt
+          policy := .range effLo effHi canDecline
+          defaultPick := if effLo > 0 then .first effLo else .decline
+          action := .resumeInterp
+          liveZone? := uniformLiveZone chooser liveCands
+        })
+        s!"{(g.player chooser).name} chooses {effLo} object(s)"
+      (g, { ctx, queue := #[], pc := 0, stack := stack.push (.onObjectsChoice (.forEachChosenObjects v body)) }, false)
   | .eachTargetSlot =>
     (g, { ctx, queue := #[body], pc := 0, stack }, false)
   | .repeatTimes cntExpr =>
@@ -631,7 +690,8 @@ def freezeReflexiveTargetEffect (g : Game) (env : EvalEnv) (eff : Effect)
         | none => (g1, stack)
       if !conts.isEmpty then
         let pushAboveBind := conts.any fun
-          | .afterRevealUntilExileLoop .. | .afterRandomObject .. | .afterDiscoverLoop ..
+          | .afterRevealUntilExileLoop .. | .afterRandomObject .. | .afterRandomIndex ..
+          | .afterDiscoverLoop ..
           | .afterDiscoverCast .. | .afterDiscoverPlayersLoop .. | .onObjectsChoice ..
           | .afterChoosePileSplitter .. | .afterChooseExtrapolateOpponent ..
           | .afterInspectBattlefieldMove .. | .afterMoveLoop .. | .afterMayTransform ..
@@ -683,6 +743,27 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
     let (g1, st1) := stepInterpUnlessPays g ctx queue pc stack payerExpr cost ifUnpaid
     (g1, st1, false)
   | .chooseModes spec => stepInterpChooseModes g ctx queue pc stack spec
+  | .repeatWhile cond v step =>
+    let id : EffectId := ⟨max 1 g.nextEffectId⟩
+    let g := g.change (.nextEffectId (id.raw + 1))
+    let startIdx := g.events.size
+    let stack := if pc < queue.size then stack.push (.seqRest queue pc) else stack
+    let stack := stack.push (.repeatWhileCheck v cond step 100)
+    let stack := stack.push (.bindClose v startIdx id .noop none)
+    let ctx := { ctx with oneShotEffectId := id }
+    (g, { ctx, queue := #[step], pc := 0, stack }, false)
+  | .councilsDilemma optA optB v onA onB =>
+    let n := g.players.size
+    let voters : Array PlayerId :=
+      (List.range n).toArray.filterMap fun offset =>
+        let q : PlayerId := ⟨(ctx.controller.idx + offset) % n⟩
+        if g.stillInGame q then some q else none
+    let stack := if pc < queue.size then stack.push (.seqRest queue pc) else stack
+    if voters.isEmpty then
+      (g, { ctx, queue := #[], pc := 0, stack }, false)
+    else
+      let stack := stack.push (.councilsDilemmaVote v optA optB onA onB none voters #[] #[])
+      (g, { ctx, queue := #[], pc := 0, stack }, false)
   | _ => stepInterpAtomic g ctx queue pc stack instr
 
 end Game

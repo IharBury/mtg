@@ -91,7 +91,7 @@ def main : IO UInt32 := do
       KeywordAbility.hasDeathtouch c.keywords && KeywordAbility.hasLifelink c.keywords))
 
   -- Full-catalog set sizes and per-set name uniqueness
-  fails := fails + (← checkInvariant "supportedCatalogCards.size == 1753" (supportedCatalogCards.size == 1753))
+  fails := fails + (← checkInvariant "supportedCatalogCards.size == 1901" (supportedCatalogCards.size == 1901))
   fails := fails + (← checkInvariant "hobbitCards.size == 193" (hobbitCards.size == 193))
   fails := fails + (← checkInvariant "hobbitEternalCards.size == 117" (hobbitEternalCards.size == 117))
   fails := fails + (← checkInvariant "mshCards.size == 286" (mshCards.size == 286))
@@ -102,6 +102,7 @@ def main : IO UInt32 := do
   fails := fails + (← checkInvariant "starTrekStardatesCards.size == 30" (starTrekStardatesCards.size == 30))
   fails := fails + (← checkInvariant "mysteryBoosterCommanderCards.size == 70" (mysteryBoosterCommanderCards.size == 70))
   fails := fails + (← checkInvariant "mysteryBoosterCommanderAcornCards.size == 10" (mysteryBoosterCommanderAcornCards.size == 10))
+  fails := fails + (← checkInvariant "specialGuestsCards.size == 148" (specialGuestsCards.size == 148))
 
   let (hobNames, hobDups) := nameSetOf hobbitCards
   let (hocNames, hocDups) := nameSetOf hobbitEternalCards
@@ -113,11 +114,12 @@ def main : IO UInt32 := do
   let (sdsNames, sdsDups) := nameSetOf starTrekStardatesCards
   let (mbcNames, mbcDups) := nameSetOf mysteryBoosterCommanderCards
   let (mbaNames, mbaDups) := nameSetOf mysteryBoosterCommanderAcornCards
+  let (spgNames, spgDups) := nameSetOf specialGuestsCards
   let _ := (hobNames, hocNames)
   for (setLabel, dups) in [
     ("HOB", hobDups), ("HOC", hocDups), ("MSH", mshDups),
     ("FRA", fraDups), ("FRC", frcDups), ("TRK", trkDups), ("TRC", trcDups),
-    ("SDS", sdsDups), ("MBC", mbcDups), ("MBA", mbaDups)
+    ("SDS", sdsDups), ("MBC", mbcDups), ("MBA", mbaDups), ("SPG", spgDups)
   ] do
     if !dups.isEmpty then
       IO.println s!"DUPLICATE NAMES [{setLabel}]: {dups.toList}"
@@ -142,7 +144,11 @@ def main : IO UInt32 := do
     "Selenia, the Cursed Heart", "The Unluckiest Planeswalker", "Yume, Chronicler of Valor",
     "Ruby Collector", "Case of the Lost Witness", "Emerald Collector",
     "Oracle of the Alpha", "Pearl Collector", "Perforator Crocodile",
-    "Overcooked", "Sapphire Collector", "Jet Collector", "Euru, Acorn Scrounger"
+    "Overcooked", "Sapphire Collector", "Jet Collector", "Euru, Acorn Scrounger",
+    "Lord of Atlantis", "Mana Crypt", "Show and Tell", "Brazen Borrower",
+    "Expressive Iteration", "Solitude", "Underworld Breach", "Expropriate",
+    "Maddening Hex", "Sphinx's Tutelage", "Mistbind Clique", "Sylvan Library",
+    "Codie, Vociferous Codex", "Library of Leng", "Necrodominance", "Root Maze"
   ] do
     fails := fails + (← checkInvariant s!"supported catalog contains {nm}" (allNames.contains nm))
 
@@ -153,7 +159,7 @@ def main : IO UInt32 := do
       | some face => face.spellEffect.isSome
       | none => true))
 
-  -- Catalog-to-ruling card-name coverage across MSH, FRA, FRC, TRK, TRC, SDS, MBC, and MBA
+  -- Catalog-to-ruling card-name coverage across MSH, FRA, FRC, TRK, TRC, SDS, MBC, MBA, and SPG
   fails := fails + (← checkInvariant "MSH ruling cards in mshCards"
     (uniqueMshOracleRulings.all fun r =>
       r.cards.any fun n => mshNames.contains n || n == "T'Challa, the Black Panther"))
@@ -239,6 +245,22 @@ def main : IO UInt32 := do
     (mbaRuledCards.size == 10))
   fails := fails + (← checkInvariant s!"MBA ruling-card associations == 88 (got {mbaAssocCount})"
     (mbaAssocCount == 88))
+
+  let spgHas (name : String) : Bool :=
+    spgNames.contains ((name.splitOn " // ").headD name)
+  fails := fails + (← checkInvariant "SPG ruling cards in specialGuestsCards"
+    (uniqueSpgOracleRulings.all fun r =>
+      r.cards.any spgHas &&
+        (if r.sets.all (· == "spg") then r.cards.all spgHas else true)))
+  let (spgRuledCards, spgAssocCount) :=
+    uniqueSpgOracleRulings.foldl (init := ((Std.HashSet.emptyWithCapacity 128 : Std.HashSet String), 0))
+      fun (seen, cnt) r =>
+        r.cards.foldl (init := (seen, cnt)) fun (s, k) n =>
+          if spgHas n then (s.insert n, k + 1) else (s, k)
+  fails := fails + (← checkInvariant s!"SPG unique ruled cards == 114 (got {spgRuledCards.size})"
+    (spgRuledCards.size == 114))
+  fails := fails + (← checkInvariant s!"SPG ruling-card associations == 462 (got {spgAssocCount})"
+    (spgAssocCount == 462))
 
   -- Single pass over supportedCatalogCards + NamedConjuredCard.all:
   -- non-empty name, modellingError?, and structural round-trip

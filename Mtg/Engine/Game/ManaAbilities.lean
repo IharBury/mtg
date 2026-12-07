@@ -513,7 +513,7 @@ private structure ManaAbilityModeResolved where
                    extraEffect? := none, removePlusOnesCount := x, keepUntilEot := m.keepUntilEndOfTurn }
         | none => throw s!"{oname}'s mana ability can't add that mana"
   else if let some eff := d.extraEffect? then
-    if !mana.isEmpty then
+    if !d.output.allows mana then
       throw s!"{oname}'s mana ability can't add that mana"
     return { restriction := d.restriction, riders := d.riders, damageYou := d.damageYou,
              extraEffect? := some eff, removePlusOnesCount := 0, keepUntilEot := d.keepUntilEndOfTurn }

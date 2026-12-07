@@ -55,8 +55,22 @@ optional additional costs such as Kicker, CR 118.9a / 702.37a / 702.176a). -/
 inductive AlternativeCastChoice where
   | morph
   | impending
+  | evoke
+  | escape
   | costSpec
 deriving DecidableEq, Inhabited, BEq
+
+/-- One legal graveyard permission/cost way to cast a spell from a graveyard when
+multiple permissions apply (CR 601.2b / 118.9a / SPG ruling 1998). -/
+inductive GyCastOption where
+  /-- Cast via a static graveyard play permission (`controlsStaticPlayFromZone`),
+  paying the spell's mana cost (or another compatible alternative cost). -/
+  | normalStatic
+  /-- Cast via Flashback for `cost` (CR 702.34a; exiled on leaving the stack). -/
+  | flashback (cost : CostSpec)
+  /-- Cast via Escape for `cost` (CR 702.138a). -/
+  | escape (cost : CostSpec)
+deriving Inhabited, BEq
 
 /-- Snapshot of a spell or activated ability whose total cost is being paid
 (CR 601.2f–h / 602.2b). Used to reverse an illegal action (CR 734.1). -/
@@ -98,10 +112,23 @@ structure ProposedSpell where
   altCostAnnounced : Bool := false
   /-- Chosen non-mana/mana `CostSpec` alternative cost to pay at CR 601.2h (e.g. Flare of Fortitude). -/
   altCostSpec? : Option CostSpec := none
+  /-- Graveyard cast permission choice has been announced when multiple graveyard
+  permissions apply (e.g. Escape + Flashback, Escape + static graveyard permission,
+  or multiple Escape costs; CR 601.2b / 118.9a). -/
+  gyCastAnnounced : Bool := true
+  /-- Legal graveyard cast options offered at CR 601.2b while `!gyCastAnnounced`. -/
+  gyCastOptions : Array GyCastOption := #[]
+  /-- Whether the card had an active `flashbackUntilEot` grant when moved from graveyard
+  to stack, so `.flashbackUntilEot spellId` is installed only if Flashback is chosen. -/
+  hadFlashbackPerm : Bool := false
   /-- Flashback cost choice has been announced when multiple flashback abilities exist (CR 702.34a). -/
   flashbackCostAnnounced : Bool := false
   /-- Chosen flashback `CostSpec` when casting via flashback (CR 702.34a). -/
   flashbackCostSpec? : Option CostSpec := none
+  /-- Optional "sacrifice any number" additional cost has been announced (e.g. Dargo, CR 601.2b). -/
+  additionalSacrificeAnnounced : Bool := false
+  /-- Permanents chosen to sacrifice as an optional additional cost (paid at CR 601.2h). -/
+  additionalSacrificeIds : Array ObjectId := #[]
   /-- The proposed spell will be kicked if this is true. -/
   kicked : Bool := false
   /-- Kicker has been announced (paid or declined). -/

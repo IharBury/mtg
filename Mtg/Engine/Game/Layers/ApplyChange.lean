@@ -57,7 +57,8 @@ private def clearSummoningSickFor (g : Game) (ap : PlayerId) : Game :=
       pendingExtraMainAfterCombat := if sameShared then g.pendingExtraMainAfterCombat else 0
       firstPostcombatMainEnded := if sameShared then g.firstPostcombatMainEnded else false
       regularCombatPending := if sameShared then g.regularCombatPending else true
-      extraCombatUntapAttacked := if sameShared then g.extraCombatUntapAttacked else false }
+      extraCombatUntapAttacked := if sameShared then g.extraCombatUntapAttacked else false
+      pendingExtraSteps := if sameShared then g.pendingExtraSteps else #[] }
   if sameShared then g else g.clearSummoningSickFor player
 
 @[noinline] private def applyPhaseBeganEvent (g : Game) (phase : Phase) : Game :=
@@ -114,7 +115,10 @@ private def clearSummoningSickFor (g : Game) (ap : PlayerId) : Game :=
 @[noinline] private def applyTurnStepPhaseMiscEvent (g : Game) (e : TurnEvent) : Game :=
   match e with
   | .stepBegan st _ =>
-    { g with step := st, assignedCombatDamage := #[] }
+    let extraSteps :=
+      if g.pendingExtraSteps.back? == some st then g.pendingExtraSteps.pop
+      else g.pendingExtraSteps
+    { g with step := st, assignedCombatDamage := #[], pendingExtraSteps := extraSteps }
   | .stepEnded st =>
     if st == .combatDamage then { g with assignedCombatDamage := #[] } else g
   | .phaseEnded phase =>
@@ -126,6 +130,8 @@ private def clearSummoningSickFor (g : Game) (ap : PlayerId) : Game :=
   | .extraStepAdded step where_ =>
     if step == .combatDamage && where_ == .afterCurrent then
       { g with assignedCombatDamage := #[] }
+    else if where_ == .afterCurrent then
+      { g with pendingExtraSteps := g.pendingExtraSteps.push step }
     else g
   | .dayNightChanged night =>
     { g with isNight := night }
