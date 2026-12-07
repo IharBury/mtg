@@ -119,11 +119,10 @@ def liveObjectHasExtraKeyword (g : Game) (target : GameObject) (kw : KeywordTag)
   | .param .equip => (g.activatedAbilitiesOf target).any (·.isEquip)
   | _ => false
 
-mutual
-
 /-- Cycle-guarded Layer 7a power and toughness of `o` (CR 604.3 / 613.4a). -/
-private partial def cdaBasePTAux (g : Game) (visited : Array (ObjectId × (Int × Int)))
-    (o : GameObject) : Int × Int :=
+private def cdaBasePTAux (g : Game)
+    (snapshotRec : Array (ObjectId × (Int × Int)) → GameObject → Int × Int)
+    (visited : Array (ObjectId × (Int × Int))) (o : GameObject) : Int × Int :=
   if o.status.faceDown && o.isOnBattlefield then (2, 2)
   else
     let bc := g.baseCard o
@@ -138,7 +137,7 @@ private partial def cdaBasePTAux (g : Game) (visited : Array (ObjectId × (Int �
         if oTcs.isEmpty then bc.staticAbilities
         else bc.staticAbilities.map (TextChange.applyStaticAbility oTcs)
       let nextVis := visited.push (o.id, baseBox)
-      let ptOf := some (fun x => g.snapshotPTAux nextVis x)
+      let ptOf := some (fun x => snapshotRec nextVis x)
       let kwOf := some g.currentKeywords
       let kwExtra := some g.liveObjectHasExtraKeyword
       printedStatics.foldl (fun (pw, tg) ab =>
@@ -150,7 +149,9 @@ private partial def cdaBasePTAux (g : Game) (visited : Array (ObjectId × (Int �
         | _ => (pw, tg)) baseBox
 
 /-- Cycle-guarded Layer 7b base P/T-setting evaluation on `o` (CR 613.4b / 613.7 / 613.8). -/
-private partial def evalLayer7bAux (g : Game) (visited : Array (ObjectId × (Int × Int)))
+private def evalLayer7bAux (g : Game)
+    (snapshotRec : Array (ObjectId × (Int × Int)) → GameObject → Int × Int)
+    (visited : Array (ObjectId × (Int × Int)))
     (o : GameObject) (base7a : Int × Int) : Option Int × Option Int :=
   if !o.isOnBattlefield || visited.any (·.1 == o.id) then (none, none)
   else
@@ -185,7 +186,7 @@ private partial def evalLayer7bAux (g : Game) (visited : Array (ObjectId × (Int
       let hasPrintedPtCda :=
         l6.retainsBase && bc.staticAbilities.any StaticAbility.isPTDefiningCDA
       let nextVis := visited.push (o.id, base7a)
-      let ptOf := some (fun x => g.snapshotPTAux nextVis x)
+      let ptOf := some (fun x => snapshotRec nextVis x)
       let kwOf := some g.currentKeywords
       let kwExtra := some g.liveObjectHasExtraKeyword
       let applyStep (cur : Option Int × Option Int) (e : Layer7bEntry) : Option Int × Option Int :=
@@ -290,8 +291,8 @@ private partial def evalLayer7bAux (g : Game) (visited : Array (ObjectId × (Int
           | _ => pure ()
         -- 3. Active `.ptSet` and `.ptCda .cardsInHandPower` effects.
         if has7bEff then
-          for pos in [0:g.activeEffects.size] do
-            let (eid, s) := g.activeEffects[pos]!
+          for h : pos in [0:g.activeEffects.size] do
+            let (eid, s) := g.activeEffects[pos]'h.upper
             match s with
             | .layered sc (.ptSet pw tg) d =>
               if g.durationActive d && g.effectPhasingAllows o eid sc d then
@@ -323,19 +324,21 @@ private partial def evalLayer7bAux (g : Game) (visited : Array (ObjectId × (Int
         let mut cur : Option Int × Option Int := (none, none)
         for _ in [0:sorted.size] do
           let applicable := rem.filter (fun e => g.scopeMatches e.scope o)
-          if applicable.isEmpty then break
-          let chosen := applicable[0]!
-          cur := applyStep cur chosen
-          rem := rem.filter (fun e => e.idx != chosen.idx)
+          if hne : 0 < applicable.size then
+            let chosen := applicable[0]'hne
+            cur := applyStep cur chosen
+            rem := rem.filter (fun e => e.idx != chosen.idx)
+          else break
         return cur
 
 /-- Cycle-guarded characteristic P/T after Layers 7a and 7b (CR 613.4a–b). -/
-private partial def characteristicBasePTAux (g : Game) (visited : Array (ObjectId × (Int × Int)))
-    (o : GameObject) : Int × Int :=
+private def characteristicBasePTAux (g : Game)
+    (snapshotRec : Array (ObjectId × (Int × Int)) → GameObject → Int × Int)
+    (visited : Array (ObjectId × (Int × Int))) (o : GameObject) : Int × Int :=
   if o.isLkiSnapshot then (o.printed.powerValue.getD 0, o.printed.toughnessValue.getD 0)
   else
-    let (cdaP, cdaT) := g.cdaBasePTAux visited o
-    let (setP, setT) := g.evalLayer7bAux visited o (cdaP, cdaT)
+    let (cdaP, cdaT) := g.cdaBasePTAux snapshotRec visited o
+    let (setP, setT) := g.evalLayer7bAux snapshotRec visited o (cdaP, cdaT)
     (setP.getD cdaP, setT.getD cdaT)
 
 /-- Cycle-guarded Layer 7c continuous P/T bonus on `o` (CR 114.4 / 604.2 / 613.4c / 613.7 / 613.8).
@@ -343,7 +346,8 @@ Applies non-P/T-dependent static pumps before P/T-dependent static pumps so that
 static ability reading `o`'s power/toughness sees `baseBeforeStatics` (Layers 7a–7b,
 P/T counters, active pumps) plus all independent static pumps before
 resolving P/T-dependent statics in CR 613.8 dependency and CR 613.7 timestamp order. -/
-private partial def staticContinuousPTBonusAux (g : Game)
+private def staticContinuousPTBonusAux (g : Game)
+    (snapshotRec : Array (ObjectId × (Int × Int)) → GameObject → Int × Int)
     (visited : Array (ObjectId × (Int × Int))) (o : GameObject)
     (baseBeforeStatics : Int × Int) : Int × Int :=
   if (o.zone == .battlefield && o.status.phasedOut) || visited.any (·.1 == o.id) then (0, 0)
@@ -435,7 +439,7 @@ private partial def staticContinuousPTBonusAux (g : Game)
         return indepBonus
       let evalEntry (pt : Int × Int) (e : Layer7cDepEntry) : Int × Int :=
         let vis := visited.push (o.id, pt)
-        let ptOf := some (fun x => g.snapshotPTAux vis x)
+        let ptOf := some (fun x => snapshotRec vis x)
         if g.matchesStaticScopeL5 e.src e.srcCtrl o e.sc ptOf kwOf (hasKwExtra? := kwExtra)
               (hasNoAbilities? := noAb) (hasManaAbility? := hasMana) &&
             e.cond?.all (fun c => g.evalStaticCondL5 e.src e.srcCtrl c (fun _ => true) ptOf kwOf
@@ -449,8 +453,9 @@ private partial def staticContinuousPTBonusAux (g : Game)
         else (0, 0)
       let mut curBonus := indepBonus
       let mut curPT := addStats baseBeforeStatics indepBonus
-      if depEntries.size == 1 then
-        let delta := evalEntry curPT depEntries[0]!
+      if h1 : depEntries.size == 1 then
+        have h0 : 0 < depEntries.size := by simp only [beq_iff_eq] at h1; omega
+        let delta := evalEntry curPT (depEntries[0]'h0)
         return addStats curBonus delta
       let sorted := depEntries.qsort fun a b =>
         if a.ts.1 != b.ts.1 then a.ts.1 < b.ts.1
@@ -458,52 +463,61 @@ private partial def staticContinuousPTBonusAux (g : Game)
         else a.idx < b.idx
       let mut rem := sorted
       for _ in [0:sorted.size] do
-        if rem.isEmpty then break
-        let dependsOn (a b : Layer7cDepEntry) : Bool :=
-          a.idx != b.idx &&
-            evalEntry curPT a != evalEntry (addStats curPT (evalEntry curPT b)) a
-        let chosen :=
-          (rem.find? (fun a => !rem.any (fun b => dependsOn a b))).getD rem[0]!
-        let delta := evalEntry curPT chosen
-        curPT := addStats curPT delta
-        curBonus := addStats curBonus delta
-        rem := rem.filter (fun e => e.idx != chosen.idx)
+        if hne : 0 < rem.size then
+          let dependsOn (a b : Layer7cDepEntry) : Bool :=
+            a.idx != b.idx &&
+              evalEntry curPT a != evalEntry (addStats curPT (evalEntry curPT b)) a
+          let chosen :=
+            (rem.find? (fun a => !rem.any (fun b => dependsOn a b))).getD (rem[0]'hne)
+          let delta := evalEntry curPT chosen
+          curPT := addStats curPT delta
+          curBonus := addStats curBonus delta
+          rem := rem.filter (fun e => e.idx != chosen.idx)
+        else break
       return curBonus
 
-/-- Cycle-guarded full Layer 7a–7d P/T snapshot of `o` (CR 613.4).
+/-- Fueled, cycle-guarded full Layer 7a–7d P/T snapshot of `o` (CR 613.4).
 When `o.id` is already in `visited`, returns `o`'s accumulated P/T from layers and
 effects that do not depend on the static ability currently being evaluated. -/
-private partial def snapshotPTAux (g : Game) (visited : Array (ObjectId × (Int × Int)))
-    (o : GameObject) : Int × Int :=
-  if o.isLkiSnapshot then (o.printed.powerValue.getD 0, o.printed.toughnessValue.getD 0)
-  else
-    match visited.find? (·.1 == o.id) with
-    | some (_, curPT) => curPT
-    | none =>
-      let n : Int := (o.status.plusOnePlusOne : Int) - (o.status.minusOneMinusOne : Int)
-      let s0 := addStats (g.characteristicBasePTAux visited o) (g.pumpOf o)
-      let s1 := addStats (addStats s0 (n, n)) (g.artifactCountPump o)
-      let (pw, tg) := addStats s1 (g.staticContinuousPTBonusAux visited o s1)
-      let switchCnt : Nat :=
-        if !g.layerSummary.hasPtSwitch then 0
-        else
-          g.activeEffects.foldl (fun cnt (eid, s) =>
-            match s with
-            | .layered scope .ptSwitch d =>
-              if g.scopeMatches scope o (eid? := some eid) (dur? := some d) && g.durationActive d then
-                cnt + 1
-              else cnt
-            | _ => cnt) 0
-      if switchCnt % 2 == 1 then (tg, pw) else (pw, tg)
-
-end
+private def snapshotPTAux (g : Game) :
+    Nat → Array (ObjectId × (Int × Int)) → GameObject → Int × Int
+  | 0, visited, o =>
+    if o.isLkiSnapshot then (o.printed.powerValue.getD 0, o.printed.toughnessValue.getD 0)
+    else
+      match visited.find? (·.1 == o.id) with
+      | some (_, curPT) => curPT
+      | none =>
+        let bc := g.baseCard o
+        (bc.powerValue.getD 0, bc.toughnessValue.getD 0)
+  | fuel' + 1, visited, o =>
+    if o.isLkiSnapshot then (o.printed.powerValue.getD 0, o.printed.toughnessValue.getD 0)
+    else
+      match visited.find? (·.1 == o.id) with
+      | some (_, curPT) => curPT
+      | none =>
+        let recFn := g.snapshotPTAux fuel'
+        let n : Int := (o.status.plusOnePlusOne : Int) - (o.status.minusOneMinusOne : Int)
+        let s0 := addStats (g.characteristicBasePTAux recFn visited o) (g.pumpOf o)
+        let s1 := addStats (addStats s0 (n, n)) (g.artifactCountPump o)
+        let (pw, tg) := addStats s1 (g.staticContinuousPTBonusAux recFn visited o s1)
+        let switchCnt : Nat :=
+          if !g.layerSummary.hasPtSwitch then 0
+          else
+            g.activeEffects.foldl (fun cnt (eid, s) =>
+              match s with
+              | .layered scope .ptSwitch d =>
+                if g.scopeMatches scope o (eid? := some eid) (dur? := some d) && g.durationActive d then
+                  cnt + 1
+                else cnt
+              | _ => cnt) 0
+        if switchCnt % 2 == 1 then (tg, pw) else (pw, tg)
 
 /-- Layer 7a power and toughness of `o` from Layer 1 base characteristics and
 printed CR 604.3 / 613.4a characteristic-defining abilities. Layer-6-granted
 P/T CDAs apply in Layer 7b at their grant timestamp (`evalLayer7b`). -/
 def cdaBasePT (g : Game) (o : GameObject) : Int × Int :=
   if o.isLkiSnapshot then (o.printed.powerValue.getD 0, o.printed.toughnessValue.getD 0)
-  else g.cdaBasePTAux #[] o
+  else g.cdaBasePTAux (g.snapshotPTAux (g.objects.size + 1)) #[] o
 
 /-- Layer 7b base P/T-setting evaluation on `o` across `.ptSet` effects,
 attached Auras/Equipment setting base P/T (`.setBasePT`, e.g. Puppet Crafting),
@@ -512,7 +526,9 @@ and Layer-6-granted P/T CDAs (`.characteristicDefining (.setPT ..)` and
 order (CR 613.4b). -/
 def evalLayer7b (g : Game) (o : GameObject) : Option Int × Option Int :=
   if o.isLkiSnapshot then (none, none)
-  else g.evalLayer7bAux #[] o (g.cdaBasePTAux #[] o)
+  else
+    let recFn := g.snapshotPTAux (g.objects.size + 1)
+    g.evalLayer7bAux recFn #[] o (g.cdaBasePTAux recFn #[] o)
 
 def setBasePT (g : Game) (o : GameObject) : Option (Int × Int) :=
   if o.isLkiSnapshot then none
@@ -531,7 +547,7 @@ def setBasePower (g : Game) (o : GameObject) : Option Int :=
 base-setting effects, before Layer 7c pumps/counters/bonuses and Layer 7d
 switches (CR 613.4a–b). -/
 def characteristicBasePT (g : Game) (o : GameObject) : Int × Int :=
-  g.characteristicBasePTAux #[] o
+  g.characteristicBasePTAux (g.snapshotPTAux (g.objects.size + 1)) #[] o
 
 /-- Characteristic power before pumps, counters, and attached bonuses. -/
 def characteristicBasePower (g : Game) (o : GameObject) : Int :=
@@ -542,7 +558,7 @@ def characteristicBaseToughness (g : Game) (o : GameObject) : Int :=
   (g.characteristicBasePT o).2
 
 def snapshotPT (g : Game) (o : GameObject) : Int × Int :=
-  g.snapshotPTAux #[] o
+  g.snapshotPTAux (g.objects.size + 1) #[] o
 
 /-- Power of `o` as last known information (CR 113.7a / 208.2). -/
 def snapshotPower (g : Game) (o : GameObject) : Int :=
@@ -900,8 +916,9 @@ def toughness (g : Game) (o : GameObject) : Int :=
 /-- Greatest power among creatures `p` controls; `0` if they control none. -/
 def greatestPowerAmongCreatures (g : Game) (p : PlayerId) : Int :=
   let creatures := g.creaturesControlledBy p
-  if creatures.isEmpty then 0
-  else creatures.foldl (fun acc o => max acc (g.power o)) (g.power creatures[0]!)
+  if hne : 0 < creatures.size then
+    creatures.foldl (fun acc o => max acc (g.power o)) (g.power (creatures[0]'hne))
+  else 0
 
 end Game
 end Mtg.Engine

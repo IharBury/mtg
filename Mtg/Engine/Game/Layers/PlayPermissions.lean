@@ -14,10 +14,10 @@ namespace Game
 
 private def latestExileToStackAfter? (g : Game) (id : ObjectId) :
     Option (Option ObjectId × Option PlayerId) := Id.run do
-  let mut i := g.events.size
-  while i > 0 do
-    i := i - 1
-    match g.events[i]!.change with
+  for h : rev in [0:g.events.size] do
+    have hrev : rev < g.events.size := h.upper
+    let i := g.events.size - 1 - rev
+    match (g.events[i]'(by omega)).change with
     | .rules (.zone (.moved before after fromZ toZ ..)) =>
       if fromZ == .exile && toZ == .stack && (before.id == some id || after.id == some id) then
         return some (after.id, after.controller)

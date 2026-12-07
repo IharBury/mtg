@@ -548,10 +548,11 @@ def viewHasDesignation (st : Game) (v : ObjectView) (tag : PermanentDesignationT
   | .lki eo, .solved => eo.solved
 
 /-- Whether `pred` explicitly requests phased-out permanents (CR 702.26b). -/
-partial def predMentionsPhasedOut : ObjectPred → Bool
+def predMentionsPhasedOut : ObjectPred → Bool
   | .phasedOut true => true
-  | .all ps | .any ps => ps.any predMentionsPhasedOut
+  | .all ps | .any ps => ps.attach.any fun ⟨p, _⟩ => predMentionsPhasedOut p
   | _ => false
+termination_by pred => sizeOf pred
 
 /-- Whether concrete zone `z` has kind `zk` and, when `owner?` is specified, belongs to that player. -/
 def zoneMatchesKindAndOwner (z : Zone) (zk : ZoneKind) (owner? : Option PlayerId := none) : Bool :=
@@ -699,22 +700,137 @@ structure HoistedPredCtx where
   attachedHostIds : Array (ObjectExpr × Array ObjectId) := #[]
 deriving Inhabited
 
-partial def predHasHoistableRefs : ObjectPred → Bool
+def predHasHoistableRefs : ObjectPred → Bool
   | .sameAs _ | .otherThan _ | .attachedTo _ => true
-  | .all ps | .any ps => ps.any predHasHoistableRefs
+  | .all ps | .any ps => ps.attach.any fun ⟨p, _⟩ => predHasHoistableRefs p
   | .not p => predHasHoistableRefs p
   | _ => false
+termination_by pred => sizeOf pred
 
-partial def collectHoistableRefs (pred : ObjectPred)
+def collectHoistableRefs (pred : ObjectPred)
     (refs : Array ObjectRef) (hosts : Array ObjectExpr) :
     Array ObjectRef × Array ObjectExpr :=
   match pred with
   | .sameAs r | .otherThan r => (pushUnique refs r, hosts)
   | .attachedTo h => (refs, pushUnique hosts h)
   | .all ps | .any ps =>
-    ps.foldl (fun (rs, hs) p => collectHoistableRefs p rs hs) (refs, hosts)
+    ps.attach.foldl (fun (rs, hs) ⟨p, _⟩ => collectHoistableRefs p rs hs) (refs, hosts)
   | .not p => collectHoistableRefs p refs hosts
   | _ => (refs, hosts)
+termination_by sizeOf pred
+
+private theorem mem_pushUnique {α : Type} [BEq α] {xs : Array α} {a x : α}
+    (hx : x ∈ pushUnique xs a) : x ∈ xs ∨ x = a := by
+  unfold pushUnique at hx
+  split at hx
+  · exact Or.inl hx
+  · exact Array.mem_push.mp hx
+
+theorem collectHoistableRefs_hosts_sizeOf_lt (pred : ObjectPred)
+    (refs : Array ObjectRef) (hosts : Array ObjectExpr) :
+    ∀ h ∈ (collectHoistableRefs pred refs hosts).2,
+      h ∈ hosts ∨ sizeOf h < sizeOf pred := by
+  cases pred with
+  | sameAs _ =>
+    simp only [collectHoistableRefs]; intro h hh; exact Or.inl hh
+  | otherThan _ =>
+    simp only [collectHoistableRefs]; intro h hh; exact Or.inl hh
+  | attachedTo h0 =>
+    simp only [collectHoistableRefs]
+    intro h hh
+    rcases mem_pushUnique hh with hh | rfl
+    · exact Or.inl hh
+    · right; simp +arith
+  | not p =>
+    simp only [collectHoistableRefs]
+    intro h hh
+    rcases collectHoistableRefs_hosts_sizeOf_lt p refs hosts h hh with hh | hlt
+    · exact Or.inl hh
+    · right; have : sizeOf p < sizeOf (ObjectPred.not p) := by simp +arith
+      omega
+  | all ps =>
+    simp only [collectHoistableRefs, ← Array.foldl_toList]
+    have hfold : ∀ (l : List { p : ObjectPred // p ∈ ps }) (rs : Array ObjectRef) (hs : Array ObjectExpr),
+        (∀ h ∈ hs, h ∈ hosts ∨ sizeOf h < sizeOf (ObjectPred.all ps)) →
+        ∀ h ∈ (l.foldl (fun (rs, hs) ⟨p, _⟩ => collectHoistableRefs p rs hs) (rs, hs)).2,
+          h ∈ hosts ∨ sizeOf h < sizeOf (ObjectPred.all ps) := by
+      intro l
+      induction l with
+      | nil => intro rs hs hinv; exact hinv
+      | cons hd tl ih =>
+        intro rs hs hinv
+        apply ih
+        intro h hh
+        have hmem : sizeOf hd.1 < sizeOf ps := Array.sizeOf_lt_of_mem hd.2
+        rcases collectHoistableRefs_hosts_sizeOf_lt hd.1 rs hs h hh with hh | hlt
+        · exact hinv h hh
+        · right
+          have hps : sizeOf ps < sizeOf (ObjectPred.all ps) := by simp +arith
+          omega
+    exact hfold ps.attach.toList refs hosts (fun _ hh => Or.inl hh)
+  | any ps =>
+    simp only [collectHoistableRefs, ← Array.foldl_toList]
+    have hfold : ∀ (l : List { p : ObjectPred // p ∈ ps }) (rs : Array ObjectRef) (hs : Array ObjectExpr),
+        (∀ h ∈ hs, h ∈ hosts ∨ sizeOf h < sizeOf (ObjectPred.any ps)) →
+        ∀ h ∈ (l.foldl (fun (rs, hs) ⟨p, _⟩ => collectHoistableRefs p rs hs) (rs, hs)).2,
+          h ∈ hosts ∨ sizeOf h < sizeOf (ObjectPred.any ps) := by
+      intro l
+      induction l with
+      | nil => intro rs hs hinv; exact hinv
+      | cons hd tl ih =>
+        intro rs hs hinv
+        apply ih
+        intro h hh
+        have hmem : sizeOf hd.1 < sizeOf ps := Array.sizeOf_lt_of_mem hd.2
+        rcases collectHoistableRefs_hosts_sizeOf_lt hd.1 rs hs h hh with hh | hlt
+        · exact hinv h hh
+        · right
+          have hps : sizeOf ps < sizeOf (ObjectPred.any ps) := by simp +arith
+          omega
+    exact hfold ps.attach.toList refs hosts (fun _ hh => Or.inl hh)
+  | _ =>
+    simp only [collectHoistableRefs]; intro h hh; exact Or.inl hh
+termination_by sizeOf pred
+
+/-- Collect `.attachedTo hostExpr` host expressions conjoined at top level in `pred`. -/
+def attachedToHostExprs : ObjectPred → Array ObjectExpr
+  | .attachedTo h => #[h]
+  | .all ps => ps.attach.foldl (fun a ⟨p, _⟩ => a ++ attachedToHostExprs p) #[]
+  | _ => #[]
+termination_by pred => sizeOf pred
+
+theorem attachedToHostExprs_sizeOf_lt (pred : ObjectPred) :
+    ∀ h ∈ attachedToHostExprs pred, sizeOf h < sizeOf pred := by
+  cases pred with
+  | attachedTo h0 =>
+    simp only [attachedToHostExprs]
+    intro h hh
+    simp only [List.mem_toArray, List.mem_singleton] at hh
+    subst hh
+    simp +arith
+  | all ps =>
+    simp only [attachedToHostExprs, ← Array.foldl_toList]
+    have hfold : ∀ (l : List { p : ObjectPred // p ∈ ps }) (acc : Array ObjectExpr),
+        (∀ h ∈ acc, sizeOf h < sizeOf (ObjectPred.all ps)) →
+        ∀ h ∈ l.foldl (fun a ⟨p, _⟩ => a ++ attachedToHostExprs p) acc,
+          sizeOf h < sizeOf (ObjectPred.all ps) := by
+      intro l
+      induction l with
+      | nil => intro acc hinv; exact hinv
+      | cons hd tl ih =>
+        intro acc hinv
+        apply ih
+        intro h hh
+        rcases Array.mem_append.mp hh with hh | hh
+        · exact hinv h hh
+        · have hmem : sizeOf hd.1 < sizeOf ps := Array.sizeOf_lt_of_mem hd.2
+          have hlt := attachedToHostExprs_sizeOf_lt hd.1 h hh
+          have hps : sizeOf ps < sizeOf (ObjectPred.all ps) := by simp +arith
+          omega
+    exact hfold ps.attach.toList #[] (fun _ hh => by simp at hh)
+  | _ =>
+    simp only [attachedToHostExprs]; intro h hh; simp at hh
+termination_by sizeOf pred
 
 
 end EvalExpr

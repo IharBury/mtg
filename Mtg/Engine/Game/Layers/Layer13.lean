@@ -28,10 +28,11 @@ private def typeModIsBasicLandSet (tm : TypeSetMod) : Bool :=
     !landSubs.isEmpty && landSubs.all CardSubtype.isBasicLandType
 
 /-- Pure AST helper: true when any leaf of `ContinuousModification` satisfies `pred`. -/
-partial def modAnyLeaf (pred : ContinuousModification → Bool) :
+def modAnyLeaf (pred : ContinuousModification → Bool) :
     ContinuousModification → Bool
-  | .all ms => ms.any (modAnyLeaf pred)
+  | .all ms => ms.attach.any (fun ⟨m, _⟩ => modAnyLeaf pred m)
   | m => pred m
+termination_by m => sizeOf m
 
 /-- Pure AST helper: true when `ab` directly or transitively sets a basic land type (CR 305.7). -/
 def staticIsBasicLandSet : Nat → StaticAbility → Bool
@@ -115,7 +116,7 @@ private def initialControllerOf (g : Game) (o : GameObject) : Option PlayerId :=
   if o.zone != .battlefield then o.controller
   else
     let playerAlive (p : PlayerId) : Bool :=
-      if p.idx < g.players.size then !(g.player p).leftTheGame
+      if hp : p.idx < g.players.size then !(g.playerOf p hp).leftTheGame
       else true
     let defP := (o.defaultController.orElse (fun _ => o.controller)).getD o.owner
     if playerAlive defP then some defP else none
@@ -145,8 +146,8 @@ private def evalLayer1CopyChain (g : Game) (o : GameObject)
               (cur.types.contains .creature || cur.types.contains .kindred) && !s.isNoncreature))
     Id.run do
       let mut raw : Array Layer1Entry := #[]
-      for pos in [0:g.activeEffects.size] do
-        let (eid, s) := g.activeEffects[pos]!
+      for h : pos in [0:g.activeEffects.size] do
+        let (eid, s) := g.activeEffects[pos]'h.upper
         match s with
         | .layered sc (.copy card) d =>
           let ig := !ignoreDurationFor.isEmpty && ignoreDurationFor.contains eid
@@ -172,15 +173,16 @@ private def evalLayer1CopyChain (g : Game) (o : GameObject)
       let mut applied : Array (EffectId × CardDef × (Nat × Nat)) := #[]
       for _ in [0:sorted.size] do
         let applicable := rem.filter (fun e => scopeMatchesL1 cur e.scope)
-        if applicable.isEmpty then break
-        let dependsOn (a b : Layer1Entry) : Bool :=
-          a.idx != b.idx &&
-            scopeMatchesL1 cur a.scope != scopeMatchesL1 b.card a.scope
-        let chosen :=
-          (applicable.find? (fun a => !applicable.any (fun b => dependsOn a b))).getD applicable[0]!
-        cur := chosen.card
-        applied := applied.push (chosen.eid, chosen.card, chosen.ts)
-        rem := rem.filter (fun e => e.idx != chosen.idx)
+        if hne : 0 < applicable.size then
+          let dependsOn (a b : Layer1Entry) : Bool :=
+            a.idx != b.idx &&
+              scopeMatchesL1 cur a.scope != scopeMatchesL1 b.card a.scope
+          let chosen :=
+            (applicable.find? (fun a => !applicable.any (fun b => dependsOn a b))).getD (applicable[0]'hne)
+          cur := chosen.card
+          applied := applied.push (chosen.eid, chosen.card, chosen.ts)
+          rem := rem.filter (fun e => e.idx != chosen.idx)
+        else break
       return applied
 
 /-- Ordered `(EffectId, CardDef)` chain of active Layer 1a copy effects applied
@@ -298,8 +300,8 @@ def effectiveControllerWithApplied (g : Game) (o : GameObject) :
                 (bc.types.contains .creature || bc.types.contains .kindred) && !s.isNoncreature))
       Id.run do
         let mut cands : Array (EffectId × Nat × ObjectScope × PlayerId) := #[]
-        for pos in [0:g.activeEffects.size] do
-          let (eid, s) := g.activeEffects[pos]!
+        for h : pos in [0:g.activeEffects.size] do
+          let (eid, s) := g.activeEffects[pos]'h.upper
           match s with
           | .layered sc (.control c) d =>
             if g.durationActive d && g.effectPhasingAllows o eid sc d (phaseOutIdx? := phaseOutIdx?) then
@@ -327,15 +329,16 @@ def effectiveControllerWithApplied (g : Game) (o : GameObject) :
         let mut applied : Array EffectId := #[]
         for _ in [0:sorted.size] do
           let applicable := rem.filter (fun e => scopeMatchesL2 cur e.scope)
-          if applicable.isEmpty then break
-          let dependsOn (a b : Layer2Entry) : Bool :=
-            a.idx != b.idx &&
-              scopeMatchesL2 cur a.scope != scopeMatchesL2 (some b.ctrl) a.scope
-          let chosen :=
-            (applicable.find? (fun a => !applicable.any (fun b => dependsOn a b))).getD applicable[0]!
-          cur := some chosen.ctrl
-          applied := applied.push chosen.eid
-          rem := rem.filter (fun e => e.idx != chosen.idx)
+          if hne : 0 < applicable.size then
+            let dependsOn (a b : Layer2Entry) : Bool :=
+              a.idx != b.idx &&
+                scopeMatchesL2 cur a.scope != scopeMatchesL2 (some b.ctrl) a.scope
+            let chosen :=
+              (applicable.find? (fun a => !applicable.any (fun b => dependsOn a b))).getD (applicable[0]'hne)
+            cur := some chosen.ctrl
+            applied := applied.push chosen.eid
+            rem := rem.filter (fun e => e.idx != chosen.idx)
+          else break
         return (cur, applied)
 
 /-- Evaluated controller of `o` in Layer 2 across all active `LayerEffect.control`
@@ -443,8 +446,8 @@ def evalLayer3 (g : Game) (o : GameObject) : Array TextChange :=
               (bc.hasSimpleKeyword .changeling && isCreaOrKind && !s.isNoncreature))
       Id.run do
         let mut cands : Array (EffectId × Nat × ObjectScope × TextChange) := #[]
-        for pos in [0:g.activeEffects.size] do
-          let (eid, s) := g.activeEffects[pos]!
+        for h : pos in [0:g.activeEffects.size] do
+          let (eid, s) := g.activeEffects[pos]'h.upper
           match s with
           | .layered sc (.text tc) d =>
             if g.durationActive d && g.effectPhasingAllows o eid sc d then
@@ -470,14 +473,15 @@ def evalLayer3 (g : Game) (o : GameObject) : Array TextChange :=
         let mut cur : Array TextChange := #[]
         for _ in [0:sorted.size] do
           let applicable := rem.filter (fun e => scopeMatchesL3 cur e.scope)
-          if applicable.isEmpty then break
-          let dependsOn (a b : Layer3Entry) : Bool :=
-            a.idx != b.idx &&
-              scopeMatchesL3 cur a.scope != scopeMatchesL3 (cur.push b.tc) a.scope
-          let chosen :=
-            (applicable.find? (fun a => !applicable.any (fun b => dependsOn a b))).getD applicable[0]!
-          cur := cur.push chosen.tc
-          rem := rem.filter (fun e => e.idx != chosen.idx)
+          if hne : 0 < applicable.size then
+            let dependsOn (a b : Layer3Entry) : Bool :=
+              a.idx != b.idx &&
+                scopeMatchesL3 cur a.scope != scopeMatchesL3 (cur.push b.tc) a.scope
+            let chosen :=
+              (applicable.find? (fun a => !applicable.any (fun b => dependsOn a b))).getD (applicable[0]'hne)
+            cur := cur.push chosen.tc
+            rem := rem.filter (fun e => e.idx != chosen.idx)
+          else break
         return cur
 
 /-- Additional casting costs on `face` after Layer 3 text-changing effects on `o`

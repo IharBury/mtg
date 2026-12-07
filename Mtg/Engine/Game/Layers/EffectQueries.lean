@@ -35,10 +35,10 @@ def playPermissionEntriesOf (g : Game) (id : ObjectId) :
       | some o =>
         if o.zone == .stack then
           Id.run do
-            let mut i := g.events.size
-            while i > 0 do
-              i := i - 1
-              match g.events[i]!.change with
+            for h : rev in [0:g.events.size] do
+              have hrev : rev < g.events.size := h.upper
+              let i := g.events.size - 1 - rev
+              match (g.events[i]'(by omega)).change with
               | .rules (.zone (.moved before after .exile .stack ..)) =>
                 if after.id == some id then
                   return before.id
@@ -47,10 +47,10 @@ def playPermissionEntriesOf (g : Game) (id : ObjectId) :
         else none
       | none =>
         Id.run do
-          let mut i := g.events.size
-          while i > 0 do
-            i := i - 1
-            match g.events[i]!.change with
+          for h : rev in [0:g.events.size] do
+            have hrev : rev < g.events.size := h.upper
+            let i := g.events.size - 1 - rev
+            match (g.events[i]'(by omega)).change with
             | .rules (.zone (.moved before after .exile .stack ..)) =>
               if after.id == some id then
                 return before.id
@@ -62,10 +62,10 @@ def playPermissionEntriesOf (g : Game) (id : ObjectId) :
     | none => #[]
     | some targetId =>
       let depIdx? : Option Nat := Id.run do
-        let mut i := g.events.size
-        while i > 0 do
-          i := i - 1
-          match g.events[i]!.change with
+        for h : rev in [0:g.events.size] do
+          have hrev : rev < g.events.size := h.upper
+          let i := g.events.size - 1 - rev
+          match (g.events[i]'(by omega)).change with
           | .rules (.zone (.moved before _ .exile ..)) =>
             if before.id == some targetId then
               return some i
