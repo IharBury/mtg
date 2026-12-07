@@ -19,10 +19,8 @@ open Mtg.Engine.OracleNorm
 
 /-! ### Novel Fallback Rules (Spell Cost Modifiers, Additional Lands, Lord Buffs) -/
 
-private partial def parseNovelStaticFallback (cond? : Option Condition) (body : String) (cardName : String) :
+private def parseNovelStaticFallbackCore (cond? : Option Condition) (bSl : LowerSlice) (cardName : String) :
     Option (Array StaticAbility) := Id.run do
-  let bSl := LowerSlice.of body
-
   -- Additional lands: `"you may play N additional land(s) on each of your turns"`
   if let some rest := bSl.dropPrefixLow? "you may play " then
     let beforeAdd := (dropSuffixCI? rest " on each of your turns").getD rest
@@ -199,14 +197,10 @@ private partial def parseNovelStaticFallback (cond? : Option Condition) (body : 
     else if let some sc := parseStaticScope? subjStr cardName then
       return some #[.ruleModifying cond? (.combat (.goaded (.matching sc)))]
 
-  -- Tsagan: `"<scope1> has <kws1> and <scope2> have <kws2>"`
-  if let some (lhsClause, rhsClause) := bSl.splitFirstLow? " and " false then
-    if ((lower lhsClause).contains " has " || (lower lhsClause).contains " have ") &&
-        ((lower rhsClause).contains " has " || (lower rhsClause).contains " have ") then
-      match parseNovelStaticFallback cond? lhsClause cardName, parseNovelStaticFallback cond? rhsClause cardName with
-      | some a, some b => return some (a ++ b)
-      | _, _ => pure ()
+  return none
 
+private def parseNovelStaticFallbackTail (cond? : Option Condition) (bSl : LowerSlice) (cardName : String) :
+    Option (Array StaticAbility) := Id.run do
   -- `"<self> and <scope> have <kws>"` / `"<scope> have/has <kws>"`
   let splitHas? := (bSl.splitFirstLow? " have " false).orElse (fun _ => bSl.splitFirstLow? " has " false)
   if let some (subjStr, kwStr) := splitHas? then
@@ -220,8 +214,32 @@ private partial def parseNovelStaticFallback (cond? : Option Condition) (body : 
             ]
       if let (some sc, some kws) := (parseStaticScope? subjStr cardName, parseKeywordList? kwStr) then
         return some #[.continuous cond? sc (.grantKeywords kws)]
-
   return none
+
+private def parseNovelStaticFallback (cond? : Option Condition) (body : String) (cardName : String) :
+    Option (Array StaticAbility) :=
+  let bSl := LowerSlice.of body
+  match parseNovelStaticFallbackCore cond? bSl cardName with
+  | some res => some res
+  | none =>
+    -- Tsagan: `"<scope1> has <kws1> and <scope2> have <kws2>"`
+    let tsagan? : Option (Array StaticAbility) :=
+      match hsplit : bSl.splitFirstLow? " and " false with
+      | some (lhsClause, rhsClause) =>
+        have hlt := LowerSlice.splitFirstLow?_utf8ByteSize_lt (LowerSlice.of_valid body) hsplit
+        have _hlhs : lhsClause.utf8ByteSize < body.utf8ByteSize := hlt.1
+        have _hrhs : rhsClause.utf8ByteSize < body.utf8ByteSize := hlt.2
+        if ((lower lhsClause).contains " has " || (lower lhsClause).contains " have ") &&
+            ((lower rhsClause).contains " has " || (lower rhsClause).contains " have ") then
+          match parseNovelStaticFallback cond? lhsClause cardName, parseNovelStaticFallback cond? rhsClause cardName with
+          | some a, some b => some (a ++ b)
+          | _, _ => none
+        else none
+      | none => none
+    match tsagan? with
+    | some res => some res
+    | none => parseNovelStaticFallbackTail cond? bSl cardName
+termination_by body.utf8ByteSize
 
 /-! ### Unified `StaticAbility` Entry Point -/
 
@@ -239,7 +257,7 @@ private def parseStationStriationStatic? (qp : QuotedAbilityParsers)
   let digits := (rawTrim.takeWhile Char.isDigit).copy
   if !(!digits.isEmpty && ((rawTrim.drop digits.length).copy.startsWith "+ |")) then
     return none
-  let n := digits.toNat!
+  let some n := digits.toNat? | return none
   if n == 0 then return none
   let afterBar := ((rawTrim.drop (digits.length + 3)).copy).trimAscii.copy
   let rawLines := afterBar.splitOn "\n" |>.map (fun l => (preprocessOracleLine l).trimAscii.copy) |>.filter (!·.isEmpty)
@@ -283,8 +301,8 @@ private def parseStationStriationStatic? (qp : QuotedAbilityParsers)
     match recParse abLine with
     | some sas => mods := mods.push (.grantStatic sas); continue
     | none => return some none
-  if !mods.isEmpty then
-    let combined := if mods.size == 1 then mods[0]! else .all mods
+  if hmods : 0 < mods.size then
+    let combined := if mods.size == 1 then mods[0] else .all mods
     let cond : Condition := .cmp .ge (.counterCount (some .charge) .this) (.const (Int.ofNat n))
     return some (some #[.continuous (some cond) StaticAbility.scopeSelf combined])
   return some none
@@ -500,8 +518,8 @@ private def parseExtendedReplacementStatic? (qp : QuotedAbilityParsers) (cond? :
           | some .clue => ObjectPred.hasSubtype (.literal .clue)
           | _ => (parseNounPhrase fClean).map (·.filter.pred) |>.getD .anyObject
         let tws := splitWordsRaw tokPart
-        if tws.size >= 2 then
-          let cnt := (parseNatWord? tws[0]!).getD 1
+        if htws : tws.size >= 2 then
+          let cnt := (parseNatWord? tws[0]).getD 1
           let desc := String.intercalate " " (tws.extract 1 tws.size).toList
           if let some (tok, _, _) := parseTokenDesc? qp { cardName } desc parseObjWithCtx then
             return some #[.replacement none (.extraTokenWith .you fPred tok cnt)]

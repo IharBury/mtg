@@ -83,105 +83,99 @@ private def isAbilityLabelChar (c : Char) : Bool :=
   c.isAlphanum || c == '\'' || c == Char.ofNat 0x2019 || c == Char.ofNat 0x2018
 
 private def skipWs (cs : Array Char) (i : Nat) : Nat :=
-  Id.run do
-    let mut i := i
-    while i < cs.size && (cs[i]! == ' ' || cs[i]! == '\n' || cs[i]! == '\t') do
-      i := i + 1
-    return i
+  if h : i < cs.size then
+    let c := cs[i]
+    if c == ' ' || c == '\n' || c == '\t' then skipWs cs (i + 1) else i
+  else i
+termination_by cs.size - i
+
+private def matchCharsFold (cs w : Array Char) (i k : Nat) (hle : i + w.size ≤ cs.size) : Bool :=
+  if hk : k < w.size then
+    if eqFold (cs[i + k]'(by omega)) (w[k]'hk) then matchCharsFold cs w i (k + 1) hle
+    else false
+  else true
+termination_by w.size - k
 
 /-- If `word` labels an ability at `i`, the index just after `word —`. -/
 private def matchAbilityWordAt (cs : Array Char) (i : Nat) (word : String) : Option Nat :=
   let w := word.toList.toArray
   let n := w.size
-  if n == 0 || i + n > cs.size then
+  if hfit : n == 0 || i + n > cs.size then
     none
   else
-    Id.run do
-      let mut ok := true
-      let mut k : Nat := 0
-      while ok && k < n do
-        if eqFold cs[i + k]! w[k]! then
-          k := k + 1
-        else
-          ok := false
-      if !ok then
-        return none
+    have hle : i + w.size ≤ cs.size := by
+      simp only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq, not_or] at hfit
+      omega
+    if !matchCharsFold cs w i 0 hle then none
+    else
       let j := skipWs cs (i + n)
-      if j >= cs.size || cs[j]! != '—' then
-        return none
-      return some (skipWs cs (j + 1))
+      if hj : j < cs.size then
+        if cs[j] != '—' then none
+        else some (skipWs cs (j + 1))
+      else none
+
+private def skipWsBack (cs : Array Char) (j : Nat) (hj : j ≤ cs.size) : { k : Nat // k ≤ cs.size } :=
+  if hpos : 0 < j then
+    let c := cs[j - 1]'(by omega)
+    if c == ' ' || c == '\n' || c == '\t' then skipWsBack cs (j - 1) (by omega)
+    else ⟨j, hj⟩
+  else ⟨j, hj⟩
 
 /-- An ability word labels the ability that follows (CR 207.2c). It sits at
 the start of the text, or just after a quote, a mode bullet, or the em dash
 that opens the ability (`I —`, `"Landfall —`). -/
 private def abilityIntro (cs : Array Char) (i : Nat) : Bool :=
-  Id.run do
-    let mut j := i
-    while j != 0 && (cs[j - 1]! == ' ' || cs[j - 1]! == '\n' || cs[j - 1]! == '\t') do
-      j := j - 1
-    if j == 0 then
-      return true
-    let c := cs[j - 1]!
-    return c == '"' || c == Char.ofNat 0x201C || c == '•' || c == '—'
+  let ⟨j, hj⟩ := skipWsBack cs (min i cs.size) (Nat.min_le_right _ _)
+  if hpos : 0 < j then
+    let c := cs[j - 1]'(by omega)
+    c == '"' || c == Char.ofNat 0x201C || c == '•' || c == '—'
+  else true
 
 /-- End index after the longest CR 207.2c ability word at `i`, if one labels
 the ability that follows. -/
 private def abilityWordEnd (cs : Array Char) (i : Nat) : Option Nat :=
-  if !abilityIntro cs i || (i != 0 && isAbilityLabelChar cs[i - 1]!) then
+  let prevIsLabel :=
+    if h : 0 < i ∧ i ≤ cs.size then isAbilityLabelChar (cs[i - 1]'(by omega))
+    else false
+  if !abilityIntro cs i || prevIsLabel then
     none
   else
-    Id.run do
-      let mut best : Option Nat := none
-      for w in abilityWords do
-        match matchAbilityWordAt cs i w with
-        | some stop =>
-          if stop > i then
-            best := some (match best with
-              | none => stop
-              | some b => max b stop)
-        | none => pure ()
-      return best
+    abilityWords.foldl (fun best w =>
+      match matchAbilityWordAt cs i w with
+      | some stop =>
+        if stop > i then
+          some (match best with | none => stop | some b => max b stop)
+        else best
+      | none => best) none
 
 /-- The chaos symbol `{CHAOS}` (CR 107.12), matched without regard to case. -/
 private def chaosSymbolLiteral : Array Char := "{CHAOS}".toList.toArray
 
 private def matchChaosSymbol (cs : Array Char) (i : Nat) : Bool :=
   let lit := chaosSymbolLiteral
-  let n := lit.size
-  if i + n > cs.size then false
-  else
-    Id.run do
-      let mut ok := true
-      let mut k : Nat := 0
-      while ok && k < n do
-        if eqFold cs[i + k]! lit[k]! then
-          k := k + 1
-        else
-          ok := false
-      return ok
+  if hfit : i + lit.size > cs.size then false
+  else matchCharsFold cs lit i 0 (by omega)
 
 /-- A chaos symbol introduces the ability (CR 207.4). It sits at the start of
 the text, or just after a quote, a mode bullet, an em dash, or another chaos
 symbol. A `{CHAOS}` after a word names a planar-die face (CR 107.12). -/
 private def chaosIntro (cs : Array Char) (i : Nat) : Bool :=
   let n := chaosSymbolLiteral.size
-  Id.run do
-    let mut j := i
-    let mut fuel := cs.size + 1
-    while fuel != 0 do
-      fuel := fuel - 1
-      if j != 0 && cs[j - 1]!.isAlphanum then
-        return false
-      if abilityIntro cs j then
-        return true
-      let mut k := j
-      while k != 0 && (cs[k - 1]! == ' ' || cs[k - 1]! == '\n' || cs[k - 1]! == '\t') do
-        k := k - 1
-      if k >= n && matchChaosSymbol cs (k - n) then
-        j := k - n
-      else
-        return false
-    return false
+  let rec go (fuel j : Nat) (hj : j ≤ cs.size) : Bool :=
+    match fuel with
+    | 0 => false
+    | fuel + 1 =>
+      if hpos : 0 < j then
+        if (cs[j - 1]'(by omega)).isAlphanum then false
+        else if abilityIntro cs j then true
+        else
+          let ⟨k, hk⟩ := skipWsBack cs j hj
+          if hkn : n ≤ k then
+            if matchChaosSymbol cs (k - n) then go fuel (k - n) (by omega)
+            else false
+          else false
+      else abilityIntro cs 0
+  go (cs.size + 1) (min i cs.size) (Nat.min_le_right _ _)
 
 /-- Drop a chaos symbol that introduces an ability (CR 207.4).
 
@@ -191,38 +185,37 @@ with or without a leading `{CHAOS}`. A `{CHAOS}` later in the text still
 names a face of the planar die (CR 107.12) and stays.
 -/
 def stripChaosSymbol (s : String) : String :=
-  Id.run do
-    let cs := s.toList.toArray
-    let mut acc : Array Char := Array.mkEmpty cs.size
-    let mut i : Nat := 0
-    let mut changed := false
-    while i < cs.size do
+  let cs := s.toList.toArray
+  let rec go (i : Nat) (acc : Array Char) (changed : Bool) : String :=
+    if h : i < cs.size then
       if matchChaosSymbol cs i && chaosIntro cs i then
-        changed := true
-        i := skipWs cs (i + chaosSymbolLiteral.size)
+        let next := skipWs cs (i + chaosSymbolLiteral.size)
+        if next > i then go next acc true
+        else go (i + 1) (acc.push cs[i]) changed
       else
-        acc := acc.push cs[i]!
-        i := i + 1
-    if changed then (String.ofList acc.toList).trimAscii.copy else s
+        go (i + 1) (acc.push cs[i]) changed
+    else
+      if changed then (String.ofList acc.toList).trimAscii.copy else s
+  termination_by cs.size - i
+  go 0 (Array.mkEmpty cs.size) false
 
 /-- Drop every CR 207.2c ability word (`Landfall —`, `Spell Mastery —`,
 `Council's Dilemma —`, `Descend 4 —`), including one quoted inside a later
 ability. Other em-dash labels are left alone. -/
 def stripAbilityWords (s : String) : String :=
-  Id.run do
-    let cs := s.toList.toArray
-    let mut acc : Array Char := Array.mkEmpty cs.size
-    let mut i : Nat := 0
-    let mut changed := false
-    while i < cs.size do
+  let cs := s.toList.toArray
+  let rec go (i : Nat) (acc : Array Char) (changed : Bool) : String :=
+    if h : i < cs.size then
       match abilityWordEnd cs i with
       | some stop =>
-        changed := true
-        i := stop
+        if stop > i then go stop acc true
+        else go (i + 1) (acc.push cs[i]) changed
       | none =>
-        acc := acc.push cs[i]!
-        i := i + 1
-    if changed then (String.ofList acc.toList).trimAscii.copy else s
+        go (i + 1) (acc.push cs[i]) changed
+    else
+      if changed then (String.ofList acc.toList).trimAscii.copy else s
+  termination_by cs.size - i
+  go 0 (Array.mkEmpty cs.size) false
 
 /-- Drop a leading em-dash label that is not rules text.
 
@@ -260,5 +253,90 @@ def stripAbilityWord (s : String) : String :=
 /-- Lowercase ASCII. -/
 def lowerAscii (s : String) : String :=
   s.map Char.toLower
+
+private theorem char_toLower_utf8Size (c : Char) : c.toLower.utf8Size = c.utf8Size := by
+  simp only [Char.toLower, Char.utf8Size]
+  split
+  · rename_i h
+    have ha : c.val.toNat ≥ 65 := h.1
+    have hz : c.val.toNat ≤ 90 := h.2
+    have hsub : 'a'.val - 'A'.val = (32 : UInt32) := by decide
+    simp only [hsub]
+    split
+    · split
+      · rfl
+      · rename_i h2
+        exfalso; apply h2
+        change c.val.toNat ≤ 127; omega
+    · rename_i h1
+      exfalso; apply h1
+      change (c.val + (32 : UInt32)).toNat ≤ 127
+      rw [UInt32.toNat_add]
+      change (c.val.toNat + 32) % 2 ^ 32 ≤ 127
+      omega
+  · rfl
+
+private theorem list_utf8Encode_size_map_toLower (cs : List Char) :
+    (cs.map Char.toLower).utf8Encode.size = cs.utf8Encode.size := by
+  induction cs with
+  | nil => rfl
+  | cons c rest ih =>
+    rw [List.map_cons, List.utf8Encode_cons, ByteArray.size_append, ih,
+        List.utf8Encode_cons (c := c) (l := rest), ByteArray.size_append]
+    have hsing : ∀ x : Char, [x].utf8Encode.size = x.utf8Size := fun x => by
+      have h1 : (String.ofList [x]).toByteArray.size = (String.ofList [x]).utf8ByteSize :=
+        String.size_toByteArray
+      rw [String.toByteArray_ofList] at h1
+      have h2 : String.ofList [x] = String.singleton x := rfl
+      rw [h2, String.utf8ByteSize_singleton] at h1
+      exact h1
+    rw [hsing, hsing, char_toLower_utf8Size]
+
+/-- `OracleNorm.lowerAscii` preserves UTF-8 byte length on every string because
+ASCII uppercase (`0x41..0x5A`) and lowercase (`0x61..0x7A`) are both 1-byte UTF-8
+and every other character is left untouched. -/
+theorem lowerAscii_utf8ByteSize (s : String) : (lowerAscii s).utf8ByteSize = s.utf8ByteSize := by
+  rw [← String.size_toByteArray, ← String.size_toByteArray,
+      ← String.utf8Encode_toList, ← String.utf8Encode_toList]
+  simp only [lowerAscii, String.toList_map]
+  exact list_utf8Encode_size_map_toLower s.toList
+
+/-- `OracleNorm.lowerAscii` preserves valid UTF-8 byte boundaries in both directions. -/
+theorem lowerAscii_isValid (s : String) (p : String.Pos.Raw) :
+    p.IsValid (lowerAscii s) ↔ p.IsValid s := by
+  constructor
+  · intro hp
+    rw [String.Pos.Raw.isValid_iff_exists_append] at hp ⊢
+    rcases hp with ⟨t₁, t₂, heq, hp_eq⟩
+    have hlists : s.toList.map Char.toLower = t₁.toList ++ t₂.toList := by
+      have h := congrArg String.toList heq
+      simpa [lowerAscii, String.toList_map, String.toList_append] using h
+    let k := t₁.toList.length
+    let l₁ := s.toList.take k
+    let l₂ := s.toList.drop k
+    refine ⟨String.ofList l₁, String.ofList l₂, ?_, ?_⟩
+    · apply String.toList_inj.mp
+      simp [l₁, l₂, String.toList_append, String.toList_ofList, List.take_append_drop]
+    · have hmap₁ : l₁.map Char.toLower = t₁.toList := by
+        have := congrArg (List.take k) hlists
+        rw [← List.map_take, List.take_left' rfl] at this
+        exact this
+      have hsz : (String.ofList l₁).utf8ByteSize = t₁.utf8ByteSize := by
+        rw [← String.size_toByteArray, String.toByteArray_ofList,
+            ← list_utf8Encode_size_map_toLower, hmap₁, String.utf8Encode_toList,
+            String.size_toByteArray]
+      cases p
+      simp only [String.rawEndPos, String.Pos.Raw.mk.injEq] at hp_eq ⊢
+      omega
+  · intro hp
+    rw [String.Pos.Raw.isValid_iff_exists_append] at hp ⊢
+    rcases hp with ⟨s₁, s₂, heq, hp_eq⟩
+    refine ⟨lowerAscii s₁, lowerAscii s₂, ?_, ?_⟩
+    · apply String.toList_inj.mp
+      simp [lowerAscii, heq, String.toList_map, String.toList_append, List.map_append]
+    · have hsz := lowerAscii_utf8ByteSize s₁
+      cases p
+      simp only [String.rawEndPos, String.Pos.Raw.mk.injEq] at hp_eq ⊢
+      omega
 
 end Mtg.Engine.OracleNorm

@@ -296,15 +296,13 @@ private partial def printObjectPredParts (ctx : PrintCtx) (pred : ObjectPred)
         superMods := superMods ++ ["historic"]
       else if ps == #[.combatRole .attacking, .combatRole .blocking] then
         preMods := preMods ++ ["attacking or blocking"]
-      else if ps.size == 2 &&
-          (match ps[0]!, ps[1]! with
-           | .stat .power op1 rhs1, .stat .toughness op2 rhs2 => op1 == op2 && rhs1 == rhs2
-           | _, _ => false) then
-        match ps[0]! with
-        | .stat .power op rhs =>
-          withClauses := withClauses ++
-            [s!"power or toughness {renderCmpBound op (printValueExpr { ctx with capitalize := false } rhs)}"]
-        | _ => pure ()
+      else if let some (op1, rhs1) :=
+          (match ps.toList with
+           | [.stat .power op1 rhs1, .stat .toughness op2 rhs2] =>
+             if op1 == op2 && rhs1 == rhs2 then some (op1, rhs1) else none
+           | _ => none) then
+        withClauses := withClauses ++
+          [s!"power or toughness {renderCmpBound op1 (printValueExpr { ctx with capitalize := false } rhs1)}"]
       else if ps.all (fun | .hasType _ => true | _ => false) then
         let ws := ps.toList.filterMap (fun
           | .hasType t => some (if ctx.plural && typeIsHead then t.pluralName else t.oracleWord)

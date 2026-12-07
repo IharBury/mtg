@@ -47,8 +47,8 @@ private def parseInspectOutsideGame? (ctx : DiscourseCtx) (sents : Array String)
   let mut consumed : Nat := 1
   let mut ctx1 := ctx
   let mut chooser : PlayerExpr := .you
-  if idx + consumed < sents.size then
-    let s1Clean := pClean sents[idx + consumed]!
+  if h : idx + consumed < sents.size then
+    let s1Clean := pClean sents[idx + consumed]
     let s1Low := pLower s1Clean
     if let some (whoStr, _) := pSplitFirstCI? s1Clean " chooses one of them" then
       let wLow := pLower whoStr
@@ -61,8 +61,8 @@ private def parseInspectOutsideGame? (ctx : DiscourseCtx) (sents : Array String)
     else if s1Low.contains "chooses one of them" then
       chooser := .opponents
       consumed := consumed + 1
-  if idx + consumed < sents.size then
-    let sNext := pClean sents[idx + consumed]!
+  if h : idx + consumed < sents.size then
+    let sNext := pClean sents[idx + consumed]
     let putRest? :=
       (pDropPrefixCI? sNext "you put ").orElse (fun _ => pDropPrefixCI? sNext "put ")
     if let some takeRest := putRest? then
@@ -227,8 +227,8 @@ private def parseInspectRevealUntilSource? (ctx : DiscourseCtx) (s0 : String) :
         (v, ("creature " ++ pPart).trimAscii.copy)
     else
       let ws := pWords uCore
-      if ws.size >= 2 then
-        match parseCountVal? ws[0]! with
+      if hws : ws.size >= 2 then
+        match parseCountVal? ws[0] with
         | some v => (v, String.intercalate " " (ws.extract 1 ws.size).toList)
         | none => (.const 1, uCore)
       else (.const 1, uCore)
@@ -255,7 +255,9 @@ private def parseInspectMillSource? (ctx : DiscourseCtx) (sents : Array String) 
     t.contains "from among them" || t.contains "from among the milled cards" ||
     t.contains "from among those cards" || t.contains "revealed this way"
   let hasNextFromAmong :=
-    idx + 1 < sents.size && hasFromAmong (pLower sents[idx + 1]!)
+    match sents[idx + 1]? with
+    | some s1 => hasFromAmong (pLower s1)
+    | none => false
   if !(hasNextFromAmong || hasFromAmong l0) then return none
   let (millHead, millInlineRest?) :=
     match pSplitFirstCI? s0 ", then " with
@@ -292,16 +294,16 @@ private def parseInspectPileSplit (ctxIn : DiscourseCtx) (sents : Array String)
   let mut ctx1 := ctxIn
   let mut consumed := consumedIn
   let mut restPlace := restPlaceIn
-  if idx + consumed < sents.size then
-    let s1 := pClean sents[idx + consumed]!
+  if h : idx + consumed < sents.size then
+    let s1 := pClean sents[idx + consumed]
     if (pLower s1).contains "chooses one of the piles" then
       if (pLower s1).startsWith "an opponent" then
         chooser := .opponents; splitter := .you
       else if (pLower s1).startsWith "you" then
         chooser := .you; splitter := .opponents
       consumed := consumed + 1
-  if idx + consumed < sents.size then
-    let s2 := pClean sents[idx + consumed]!
+  if h : idx + consumed < sents.size then
+    let s2 := pClean sents[idx + consumed]
     if let some pRest := (pDropPrefixCI? s2 "put that pile ").orElse (fun _ => pDropPrefixCI? s2 "put one pile ") then
       if let some (dest1Str, dest2Str) := pSplitFirstCI? pRest " and the other " then
         if let some (dd1, _, c2) := parseDestZoneWithMods? ctx1 dest1Str then
@@ -309,8 +311,8 @@ private def parseInspectPileSplit (ctxIn : DiscourseCtx) (sents : Array String)
         if let some (dd2, _, c3) := parseDestZoneWithMods? ctx1 dest2Str then
           d2 := dd2; ctx1 := c3
         consumed := consumed + 1
-  if idx + consumed < sents.size then
-    if let some rp := parseRestPlacement? sents[idx + consumed]! then
+  if h : idx + consumed < sents.size then
+    if let some rp := parseRestPlacement? sents[idx + consumed] then
       restPlace := rp
       consumed := consumed + 1
   let action : InspectAction := .splitIntoPiles splitter chooser 2 d1 d2
@@ -470,8 +472,8 @@ private def parseInspectActionSent? (rawSent : String) (c : DiscourseCtx) :
 `choose N cards from outside the game. Put ...`). -/
 def parseInspectLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : Nat) :
     Option (Instruction × Nat × DiscourseCtx) := Id.run do
-  if idx >= sents.size then return none
-  let s0 := pClean sents[idx]!
+  let some s0Raw := sents[idx]? | return none
+  let s0 := pClean s0Raw
   let l0 := pLower s0
 
   -- 1. `"Exile all but the bottom card of <player>'s library"`
@@ -508,11 +510,13 @@ def parseInspectLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : N
   let mut restPlace : RestPlacement := sp.inlineRest?.getD .leaveInPlace
 
   -- Check next-sentence pile split (`Fact or Fiction`)
-  if inlinePiles?.isNone && idx + consumed < sents.size then
-    let nxtLow := pLower (pClean sents[idx + consumed]!)
-    if nxtLow.contains "separates those cards into two piles" || nxtLow.contains "separates them into two piles" then
-      inlinePiles? := some (pClean sents[idx + consumed]!)
-      consumed := consumed + 1
+  if inlinePiles?.isNone then
+    if h : idx + consumed < sents.size then
+      let nxtClean := pClean sents[idx + consumed]
+      let nxtLow := pLower nxtClean
+      if nxtLow.contains "separates those cards into two piles" || nxtLow.contains "separates them into two piles" then
+        inlinePiles? := some nxtClean
+        consumed := consumed + 1
 
   -- Handle pile split (`Fact or Fiction` / `Riddles in the Dark`)
   if let some pileDesc := inlinePiles? then
@@ -524,14 +528,15 @@ def parseInspectLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : N
     if let some (act, er?, lmv, c2) := parseInspectActionSent? inlineTake ctx1 then
       action := act; ctx1 := c2; loseLifeMv := loseLifeMv || lmv
       if let some er := er? then restPlace := er
-  else if sp.inlineMoveAll?.isNone && idx + consumed < sents.size then
-    if let some (act, er?, lmv, c2) := parseInspectActionSent? sents[idx + consumed]! ctx1 then
-      action := act; ctx1 := c2; consumed := consumed + 1; loseLifeMv := loseLifeMv || lmv
-      if let some er := er? then restPlace := er
+  else if sp.inlineMoveAll?.isNone then
+    if h : idx + consumed < sents.size then
+      if let some (act, er?, lmv, c2) := parseInspectActionSent? sents[idx + consumed] ctx1 then
+        action := act; ctx1 := c2; consumed := consumed + 1; loseLifeMv := loseLifeMv || lmv
+        if let some er := er? then restPlace := er
 
   -- Check optional `"If it's a double-faced card, you may transform it."` (`Nick Fury`)
-  if idx + consumed < sents.size then
-    let nxtLow := pLower (pClean sents[idx + consumed]!)
+  if h : idx + consumed < sents.size then
+    let nxtLow := pLower (pClean sents[idx + consumed])
     if nxtLow == "if it's a double-faced card, you may transform it" ||
         nxtLow == "if it is a double-faced card, you may transform it" then
       match action with
@@ -544,14 +549,14 @@ def parseInspectLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : N
       | _ => pure ()
 
   -- Check optional `"They're goaded for the rest of the game. For each of those permanents, choose a different opponent. Each opponent gains control ..."` (`Dack Fayden`)
-  if idx + consumed < sents.size then
-    let nxtLow := pLower (pClean sents[idx + consumed]!)
+  if h : idx + consumed < sents.size then
+    let nxtLow := pLower (pClean sents[idx + consumed])
     if nxtLow.contains "goaded for the rest of the game" then
       let mut goaded := true
       let mut adv := 1
-      if idx + consumed + adv < sents.size && (pLower sents[idx + consumed + adv]!).contains "choose a different opponent" then
+      if (sents[idx + consumed + adv]?.map (fun s => (pLower s).contains "choose a different opponent")).getD false then
         adv := adv + 1
-      if idx + consumed + adv < sents.size && (pLower sents[idx + consumed + adv]!).contains "gains control of the permanent for which they were chosen" then
+      if (sents[idx + consumed + adv]?.map (fun s => (pLower s).contains "gains control of the permanent for which they were chosen")).getD false then
         adv := adv + 1
         match action with
         | .moveAll d m _ =>
@@ -561,8 +566,8 @@ def parseInspectLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : N
 
   -- Check optional `"If <cond>, <altTake> instead."` (`Earth's Mightiest Heroes`)
   let mut altCondAction? : Option (Condition × InspectAction) := none
-  if idx + consumed < sents.size then
-    let nxt := pClean sents[idx + consumed]!
+  if h : idx + consumed < sents.size then
+    let nxt := pClean sents[idx + consumed]
     if let some ifRest := pDropPrefixCI? nxt "if " then
       if let some (cStr, body0) := pSplitFirstCI? ifRest ", " then
         if let some body := pDropSuffixCI? body0 " instead" then
@@ -574,8 +579,8 @@ def parseInspectLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : N
           | _, _ => pure ()
 
   -- Check optional `"Put the rest ..."` / `"Shuffle the rest ..."` sentence
-  if idx + consumed < sents.size then
-    if let some rp := parseRestPlacement? sents[idx + consumed]! then
+  if h : idx + consumed < sents.size then
+    if let some rp := parseRestPlacement? sents[idx + consumed] then
       restPlace := rp
       consumed := consumed + 1
 

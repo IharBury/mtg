@@ -391,15 +391,16 @@ def parseTokenDesc? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
           let cNoWord := ((dropSuffixCI? ctrClean " counters").orElse fun _ => dropSuffixCI? ctrClean " counter") |>.getD ""
           if cNoWord.isEmpty then return none
           let cws := splitWordsRaw cNoWord
-          if cws.size < 2 then return none
-          let kWord := cws[cws.size - 1]!
-          let cntPart := String.intercalate " " (cws.extract 0 (cws.size - 1)).toList
-          let k? := (CounterKind.ofPrefix [lower kWord]).map Prod.fst
-          let v? := (ctx.resolveStepMetric? cntPart).orElse fun _ =>
-            (parseCountVal? cntPart).orElse fun _ => parseValueExpr cntPart
-          match k?, v? with
-          | some k, some v => return some (k, v)
-          | _, _ => return none
+          if hcws : cws.size < 2 then return none
+          else
+            let kWord := cws[cws.size - 1]
+            let cntPart := String.intercalate " " (cws.extract 0 (cws.size - 1)).toList
+            let k? := (CounterKind.ofPrefix [lower kWord]).map Prod.fst
+            let v? := (ctx.resolveStepMetric? cntPart).orElse fun _ =>
+              (parseCountVal? cntPart).orElse fun _ => parseValueExpr cntPart
+            match k?, v? with
+            | some k, some v => return some (k, v)
+            | _, _ => return none
       if let some (k, v) := ctrParsed? then
         mods := { mods with counters := mods.counters.push (k, v) }
         body := beforeW
@@ -521,12 +522,13 @@ def parseTokenDesc? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
     if wl == "and" || wl == "colorless" then
       pure ()
     else if w.contains '/' then
-      let parts := w.splitOn "/"
-      if parts.length != 2 then return none
-      let some pv := parseCountVal? parts[0]! | return none
-      let some tv := parseCountVal? parts[1]! | return none
-      power? := some pv
-      toughness? := some tv
+      match w.splitOn "/" with
+      | [p0, p1] =>
+        let some pv := parseCountVal? p0 | return none
+        let some tv := parseCountVal? p1 | return none
+        power? := some pv
+        toughness? := some tv
+      | _ => return none
     else if let some sup := Supertype.ofOracle? w then
       sups := sups.push sup
     else if let some col := parseColorWord? w then
