@@ -1,4 +1,5 @@
 import Mtg.Engine.Game.ActivationCosts.Search
+import Mtg.Engine.Game.Layers.Snapshot
 import Mtg.Engine.Game.ManaAbilities.PlainTap
 
 /-!

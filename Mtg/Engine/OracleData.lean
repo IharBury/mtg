@@ -51,16 +51,7 @@ structure OracleRuling where
   sets : Array String
 deriving Repr, Inhabited, BEq
 
-set_option maxRecDepth 16384
-
-/-- Unique official Oracle rulings across HOB, HOC, MSH, FRA, FRC, TRK, TRC, SDS, MBC, and MBA.
-HOB/HOC comments keep their original ids (1–359). MSH-only comments
-follow (360–728), then FRA-only comments (729–893), then FRC-only
-comments (894–1057), then TRK-only comments (1058–1329), then TRC-only
-comments (1330–1694), then SDS-only comments (1695–1777), then MBC-only
-comments (1778–1923), then MBA-only comments (1924–1963). A comment shared by more than one set is a single
-entry whose `cards` and `sets` list every card it applies to. -/
-@[irreducible, noinline] def uniqueOracleRulings : Array OracleRuling := #[
+private def uniqueOracleRulingsChunk01 : Array OracleRuling := #[
   { id := 1, comment := "Some cards refer to the \"amassed Army.\" That means the Army creature you chose to receive counters, even if no counters were placed on it for some reason.",
     cards := #["Rhovanion Rampager", "Great Goblin, Foul-Hearted", "Great Ugly-Looking Goblin // Clap! Snap!", "Tidings of War", "Goblin-town Flunkies", "Gathering of Darkness", "Bolg of the North", "Rage into the Valley", "Bothersome Noisemaker", "Sauron, the Dark Lord", "Azog, Moria's Ruin", "Misty Mountains Raider", "Down, Down to Goblin-town", "Orcish Bowmasters", "Goblin Plate Mail", "Fearsome Goblin Pair", "Along the Crooked Way", "Dreadhorde Invasion"],
     sets := #["hob", "hoc", "frc"] },
@@ -360,7 +351,10 @@ entry whose `cards` and `sets` list every card it applies to. -/
     sets := #["hob"] },
   { id := 100, comment := "Cards that would go to your opponent's graveyard for reasons other than dying, such as being discarded or milled, will still go to the graveyard and will not be exiled instead.",
     cards := #["Head of the Hunt"],
-    sets := #["hob"] },
+    sets := #["hob"] }
+]
+
+private def uniqueOracleRulingsChunk02 : Array OracleRuling := #[
   { id := 101, comment := "Cascade triggers when you cast the spell, meaning that it resolves before that spell. If you end up casting the exiled card, it will go on the stack above the spell with cascade.",
     cards := #["Call Forth the Tempest"],
     sets := #["hoc"] },
@@ -660,7 +654,10 @@ entry whose `cards` and `sets` list every card it applies to. -/
     sets := #["hoc"] },
   { id := 200, comment := "If you cast a spell using Glamdring's triggered ability, you do so as part of the resolution of the ability. You can't wait to cast the spell later in the turn. Timing permissions based on the card's type are ignored.",
     cards := #["Glamdring"],
-    sets := #["hoc"] },
+    sets := #["hoc"] }
+]
+
+private def uniqueOracleRulingsChunk03 : Array OracleRuling := #[
   { id := 201, comment := "If you choose not to cast the card, it is put on the bottom of its owner's library in a random order along with the other exiled cards.",
     cards := #["Gríma, Saruman's Footman"],
     sets := #["hoc"] },
@@ -960,7 +957,10 @@ entry whose `cards` and `sets` list every card it applies to. -/
     sets := #["hob"] },
   { id := 300, comment := "The triggered ability can trigger only once each turn. It doesn't matter whether Bard the Bowman was on the battlefield when the first card was drawn. If he's not on the battlefield when the second card is drawn, the ability can't trigger at all that turn. It won't trigger when the third or fourth card is drawn.",
     cards := #["Bard the Bowman"],
-    sets := #["hob"] },
+    sets := #["hob"] }
+]
+
+private def uniqueOracleRulingsChunk04 : Array OracleRuling := #[
   { id := 301, comment := "The triggered ability can trigger only once each turn. It doesn't matter whether Lakeshore Apothecary was on the battlefield when the first card was drawn. If it's not on the battlefield when the second card is drawn, the ability can't trigger at all that turn. It won't trigger when the third or fourth card is drawn.",
     cards := #["Lakeshore Apothecary"],
     sets := #["hob"] },
@@ -1260,7 +1260,10 @@ entry whose `cards` and `sets` list every card it applies to. -/
     sets := #["msh"] },
   { id := 400, comment := "If the ability has damage divided as it was put onto the stack, the division can't be changed, although the targets receiving that damage still can. The same is true of abilities that distribute counters.",
     cards := #["Echo, Perceptive Prodigy", "Scientist Supreme of A.I.M."],
-    sets := #["msh"] },
+    sets := #["msh"] }
+]
+
+private def uniqueOracleRulingsChunk05 : Array OracleRuling := #[
   { id := 401, comment := "If the ability that's copied has an X whose value was determined as it was activated, the copy will have the same value of X.",
     cards := #["Echo, Perceptive Prodigy", "Scientist Supreme of A.I.M."],
     sets := #["msh"] },
@@ -1560,7 +1563,10 @@ entry whose `cards` and `sets` list every card it applies to. -/
     sets := #["msh"] },
   { id := 500, comment := "If Viv Vision is no longer on the battlefield when her second ability resolves, use her power as she last existed on the battlefield to determine whether or not to draw a card.",
     cards := #["Viv Vision, Teen Synthezoid"],
-    sets := #["msh"] },
+    sets := #["msh"] }
+]
+
+private def uniqueOracleRulingsChunk06 : Array OracleRuling := #[
   { id := 501, comment := "If War Machine is no longer on the battlefield when his last ability resolves, use his power as he last existed on the battlefield to determine the value of X.",
     cards := #["War Machine, Legacy of Iron"],
     sets := #["msh"] },
@@ -1860,7 +1866,10 @@ entry whose `cards` and `sets` list every card it applies to. -/
     sets := #["msh"] },
   { id := 600, comment := "Madame Hydra's ability resolves before the spell that caused it to trigger. It resolves even if that spell is countered or otherwise leaves the stack without resolving.",
     cards := #["Madame Hydra"],
-    sets := #["msh"] },
+    sets := #["msh"] }
+]
+
+private def uniqueOracleRulingsChunk07 : Array OracleRuling := #[
   { id := 601, comment := "Madame Masque doesn't need to have been under your control when the first card is drawn for her last ability to trigger. As long as you control her when you draw your second card in a turn, that ability will trigger.",
     cards := #["Madame Masque"],
     sets := #["msh"] },
@@ -2160,7 +2169,10 @@ entry whose `cards` and `sets` list every card it applies to. -/
     sets := #["msh"] },
   { id := 700, comment := "You can't choose the same mode more than once for The Ruinous Wrecking Crew's last ability, even if X is greater than 4.",
     cards := #["The Ruinous Wrecking Crew"],
-    sets := #["msh"] },
+    sets := #["msh"] }
+]
+
+private def uniqueOracleRulingsChunk08 : Array OracleRuling := #[
   { id := 701, comment := "You can't look at cards in the sideboard of a player you're controlling. If an effect instructs that player to choose a card from outside the game, you can't have that player choose any card.",
     cards := #["Construct a Cosmic Cube"],
     sets := #["msh"] },
@@ -2460,7 +2472,10 @@ entry whose `cards` and `sets` list every card it applies to. -/
     sets := #["fra"] },
   { id := 800, comment := "The card types that can appear on cards in a graveyard are artifact, battle, creature, enchantment, instant, kindred, land, planeswalker, and sorcery. Legendary, basic, and snow are supertypes, not card types.",
     cards := #["Tarmogoyf"],
-    sets := #["fra"] },
+    sets := #["fra"] }
+]
+
+private def uniqueOracleRulingsChunk09 : Array OracleRuling := #[
   { id := 801, comment := "Some older printings of this card reference the \"tribal\" card type in their reminder text. That card type's name has been replaced with \"kindred\". This change does not affect the gameplay function of those cards or of Tarmogoyf. (The same older printings of this card also fail to reference the \"battle\" card type, which didn't exist at the time, but Tarmogoyf's ability still counts that card type.)",
     cards := #["Tarmogoyf"],
     sets := #["fra"] },
@@ -2760,7 +2775,10 @@ entry whose `cards` and `sets` list every card it applies to. -/
     sets := #["frc"] },
   { id := 900, comment := "If a cost includes causing that player to gain life (like the alternative cost of an opponent's Invigorate does), that cost can't be paid.",
     cards := #["Teferi's Reproach"],
-    sets := #["frc"] },
+    sets := #["frc"] }
+]
+
+private def uniqueOracleRulingsChunk10 : Array OracleRuling := #[
   { id := 901, comment := "Each Aura and Equipment that phases out attached to a permanent that's phasing out phases in with that permanent and is still attached to it.",
     cards := #["Teferi's Reproach"],
     sets := #["frc"] },
@@ -3060,7 +3078,10 @@ entry whose `cards` and `sets` list every card it applies to. -/
     sets := #["frc"] },
   { id := 1000, comment := "The cards you exile will stay in exile. They're not part of the group you shuffle into your library.",
     cards := #["Synthetic Destiny"],
-    sets := #["frc"] },
+    sets := #["frc"] }
+]
+
+private def uniqueOracleRulingsChunk11 : Array OracleRuling := #[
   { id := 1001, comment := "Creature tokens you exile this way will count toward the number of creature cards you put onto the battlefield.",
     cards := #["Synthetic Destiny"],
     sets := #["frc"] },
@@ -3360,7 +3381,10 @@ entry whose `cards` and `sets` list every card it applies to. -/
     sets := #["trk", "trc"] },
   { id := 1100, comment := "If a station card has a power and toughness box printed in one of the striations in its text box, it's not a creature unless it has the appropriate number of charge counters on it. That card also doesn't have that power and toughness in any zone other than the battlefield.",
     cards := #["Oberth-Class Starship", "U.S.S. Enterprise-A, Free Spirit", "U.S.S. Excelsior, Cutting Edge", "Enterprise NX-01", "H.M.S. Bounty, Unlikely Timeship", "Romulan Bird-of-Prey", "Suurok-Class Science Vessel", "U.S.S. Reliant, From Hell's Heart", "D-7 Battle Cruiser", "Sarcophagus, Ship of the Dead", "U.S.S. Discovery, at Black Alert", "U.S.S. Voyager, Lone Wanderer", "Borg Cube", "Class-F Shuttlecraft", "Deep Space 9", "U.S.S. Cerritos, Following Up", "U.S.S. Enterprise-D, Galaxy-Class", "Borg Scout Sphere", "Class-4 Tactical Cube", "I.K.S. Negh'Var, Imperial Flagship", "K'Vort-Class Raider", "K't'inga-Class Battle Cruiser", "Queen's Diamond", "S.S. Botany Bay", "Shuttlecraft Galileo", "Starship Enterprise", "Transwarp Hub", "Type-03 Borg Vessel", "U.S.S. Defiant, Mirror Migrant", "U.S.S. Defiant, Tough Little Ship", "U.S.S. Enterprise-C, Time-Tossed", "U.S.S. Enterprise-E, Sovereign", "U.S.S. Farragut, Bold Explorer", "U.S.S. Prometheus, Prototype", "U.S.S. Stargazer, Here and There"],
-    sets := #["trk", "trc"] },
+    sets := #["trk", "trc"] }
+]
+
+private def uniqueOracleRulingsChunk12 : Array OracleRuling := #[
   { id := 1101, comment := "If an effect causes a permanent with station to become a creature by some means other than having the appropriate number of charge counters on it, it won't use any power and toughness values printed in its text box. Instead, it will use whatever base power and toughness was set by the effect that made it a creature.",
     cards := #["Oberth-Class Starship", "U.S.S. Enterprise-A, Free Spirit", "U.S.S. Excelsior, Cutting Edge", "Enterprise NX-01", "H.M.S. Bounty, Unlikely Timeship", "Romulan Bird-of-Prey", "Suurok-Class Science Vessel", "U.S.S. Reliant, From Hell's Heart", "D-7 Battle Cruiser", "Sarcophagus, Ship of the Dead", "U.S.S. Discovery, at Black Alert", "U.S.S. Voyager, Lone Wanderer", "Borg Cube", "Class-F Shuttlecraft", "Deep Space 9", "U.S.S. Cerritos, Following Up", "U.S.S. Enterprise-D, Galaxy-Class", "Borg Scout Sphere", "Class-4 Tactical Cube", "I.K.S. Negh'Var, Imperial Flagship", "K'Vort-Class Raider", "K't'inga-Class Battle Cruiser", "Queen's Diamond", "S.S. Botany Bay", "Shuttlecraft Galileo", "Starship Enterprise", "Transwarp Hub", "Type-03 Borg Vessel", "U.S.S. Defiant, Mirror Migrant", "U.S.S. Defiant, Tough Little Ship", "U.S.S. Enterprise-C, Time-Tossed", "U.S.S. Enterprise-E, Sovereign", "U.S.S. Farragut, Bold Explorer", "U.S.S. Prometheus, Prototype", "U.S.S. Stargazer, Here and There"],
     sets := #["trk", "trc"] },
@@ -3660,7 +3684,10 @@ entry whose `cards` and `sets` list every card it applies to. -/
     sets := #["trk"] },
   { id := 1200, comment := "Once an artifact creature you control has been legally blocked by a single creature, giving it menace won't have any impact on that combat. It will remain blocked.",
     cards := #["Organic Avulsion Unit"],
-    sets := #["trk"] },
+    sets := #["trk"] }
+]
+
+private def uniqueOracleRulingsChunk13 : Array OracleRuling := #[
   { id := 1201, comment := "You pay all costs and follow all timing restrictions for spells cast this way.",
     cards := #["Overflow Submatrix"],
     sets := #["trk"] },
@@ -3960,7 +3987,10 @@ entry whose `cards` and `sets` list every card it applies to. -/
     sets := #["trk"] },
   { id := 1300, comment := "You can activate Nog's activated abilities regardless of what creature types he is. Each of those abilities checks Nog's creature types when that ability resolves. If Nog isn't the appropriate creature type at that time, that ability does nothing.",
     cards := #["Nog, Ambitious Cadet"],
-    sets := #["trk"] },
+    sets := #["trk"] }
+]
+
+private def uniqueOracleRulingsChunk14 : Array OracleRuling := #[
   { id := 1301, comment := "Nog's second ability checks whether he's a Rogue, and his last ability checks whether he's a Scout. It doesn't matter how he became the appropriate creature type or if he has any creature types other than the one being checked for.",
     cards := #["Nog, Ambitious Cadet"],
     sets := #["trk"] },
@@ -4260,7 +4290,10 @@ entry whose `cards` and `sets` list every card it applies to. -/
     sets := #["trc"] },
   { id := 1400, comment := "If you copy a modal spell this way (that is, it says \"Choose one —\" or the like), the copy will have the same mode. A different mode can't be chosen. Notably, you didn't choose a mode for the copy and this doesn't count as facing a dilemma.",
     cards := #["Cmdr. Troi, Outgoing Empath"],
-    sets := #["trc"] },
+    sets := #["trc"] }
+]
+
+private def uniqueOracleRulingsChunk15 : Array OracleRuling := #[
   { id := 1401, comment := "The copy will have the same targets as the spell it's copying unless you choose new ones. You may change any number of the targets, including all of them or none of them. If, for one of the targets, you can't choose a new target, then it remains unchanged (even if the current target is illegal).",
     cards := #["Cmdr. Troi, Outgoing Empath"],
     sets := #["trc"] },
@@ -4560,7 +4593,10 @@ entry whose `cards` and `sets` list every card it applies to. -/
     sets := #["trc"] },
   { id := 1500, comment := "You draw two cards and discard two cards all while Frantic Search is resolving. Nothing can happen between the two, and no player may choose to take actions.",
     cards := #["Frantic Search"],
-    sets := #["trc"] },
+    sets := #["trc"] }
+]
+
+private def uniqueOracleRulingsChunk16 : Array OracleRuling := #[
   { id := 1501, comment := "You choose which lands to untap as the spell resolves. They aren't targeted, and they don't have to be lands that you control.",
     cards := #["Frantic Search"],
     sets := #["trc"] },
@@ -4860,7 +4896,10 @@ entry whose `cards` and `sets` list every card it applies to. -/
     sets := #["trc"] },
   { id := 1600, comment := "The face-down permanent is a 2/2 creature with no name, mana cost, creature types, or abilities. It's colorless and has a mana value of 0. Other effects that apply to the permanent can still grant or change any of these characteristics.",
     cards := #["Reality Shift"],
-    sets := #["trc"] },
+    sets := #["trc"] }
+]
+
+private def uniqueOracleRulingsChunk17 : Array OracleRuling := #[
   { id := 1601, comment := "Any time you have priority, you may turn a manifested creature face up by revealing that it's a creature card (ignoring any copy effects or type-changing effects that might be applying to it) and paying its mana cost. This is a special action. It doesn't use the stack and can't be responded to.",
     cards := #["Reality Shift"],
     sets := #["trc"] },
@@ -5160,7 +5199,10 @@ entry whose `cards` and `sets` list every card it applies to. -/
     sets := #["sds"] },
   { id := 1700, comment := "Many cards printed before the Core Set 2021 release have received errata to instruct a player to mill cards rather than to put the top cards of their library into their graveyard. Use the Oracle™ card reference at Gatherer.Wizards.com to determine whether a specific card has received such errata. As a rule of thumb, if an effect instructs a player to look at or reveal a card before it's put into its owner's graveyard, it's unlikely to have received errata.",
     cards := #["Bruvac the Grandiloquent"],
-    sets := #["sds"] },
+    sets := #["sds"] }
+]
+
+private def uniqueOracleRulingsChunk18 : Array OracleRuling := #[
   { id := 1701, comment := "Because Bruvac is legendary, it's unlikely that one player will control two. However, if that happens, each opponent mills four times as many cards as originally instructed. If they control three, their opponents mill eight times as many, and so on.",
     cards := #["Bruvac the Grandiloquent"],
     sets := #["sds"] },
@@ -5460,7 +5502,10 @@ entry whose `cards` and `sets` list every card it applies to. -/
     sets := #["mbc"] },
   { id := 1800, comment := "If a manifested creature would have morph or disguise if it were face up, you may also turn it face up by paying its morph cost or disguise cost.",
     cards := #["Sash and Waistcoat, Unmen"],
-    sets := #["mbc"] },
+    sets := #["mbc"] }
+]
+
+private def uniqueOracleRulingsChunk19 : Array OracleRuling := #[
   { id := 1801, comment := "Unlike a face-down creature that was cast using a morph or disguise ability, a manifested creature may still be turned face up after it loses its abilities if it's a creature card.",
     cards := #["Sash and Waistcoat, Unmen"],
     sets := #["mbc"] },
@@ -5760,7 +5805,10 @@ entry whose `cards` and `sets` list every card it applies to. -/
     sets := #["mbc"] },
   { id := 1900, comment := "Start your engines! isn't a triggered ability. Increasing your speed to 1 is something that happens as a state-based action as soon as you control a permanent with the ability. Notably, this includes gaining control of a permanent with the ability that another player controls.",
     cards := #["Tsagan, Raider Warlord"],
-    sets := #["mbc"] },
+    sets := #["mbc"] }
+]
+
+private def uniqueOracleRulingsChunk20 : Array OracleRuling := #[
   { id := 1901, comment := "Your speed doesn't change until a spell or ability says so, such as the inherent triggered ability that cares about opponents losing life during your turn. Notably, losing control of permanents with start your engines! doesn't affect your speed.",
     cards := #["Tsagan, Raider Warlord"],
     sets := #["mbc"] },
@@ -5951,6 +5999,21 @@ entry whose `cards` and `sets` list every card it applies to. -/
     cards := #["Euru, Acorn Scrounger"],
     sets := #["mba"] }
 ]
+
+/-- Unique official Oracle rulings across HOB, HOC, MSH, FRA, FRC, TRK, TRC, SDS, MBC, and MBA.
+HOB/HOC comments keep their original ids (1–359). MSH-only comments
+follow (360–728), then FRA-only comments (729–893), then FRC-only
+comments (894–1057), then TRK-only comments (1058–1329), then TRC-only
+comments (1330–1694), then SDS-only comments (1695–1777), then MBC-only
+comments (1778–1923), then MBA-only comments (1924–1963). A comment shared by more than one set is a single
+entry whose `cards` and `sets` list every card it applies to. -/
+@[irreducible, noinline] def uniqueOracleRulings : Array OracleRuling :=
+  #[
+    uniqueOracleRulingsChunk01, uniqueOracleRulingsChunk02, uniqueOracleRulingsChunk03, uniqueOracleRulingsChunk04, uniqueOracleRulingsChunk05,
+    uniqueOracleRulingsChunk06, uniqueOracleRulingsChunk07, uniqueOracleRulingsChunk08, uniqueOracleRulingsChunk09, uniqueOracleRulingsChunk10,
+    uniqueOracleRulingsChunk11, uniqueOracleRulingsChunk12, uniqueOracleRulingsChunk13, uniqueOracleRulingsChunk14, uniqueOracleRulingsChunk15,
+    uniqueOracleRulingsChunk16, uniqueOracleRulingsChunk17, uniqueOracleRulingsChunk18, uniqueOracleRulingsChunk19, uniqueOracleRulingsChunk20
+  ].flatten
 
 /-- Number of unique Oracle ruling comments across every modeled set. -/
 def uniqueOracleRulingCount : Nat := uniqueOracleRulings.size

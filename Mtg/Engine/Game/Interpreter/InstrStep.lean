@@ -610,13 +610,13 @@ def freezeReflexiveTargetEffect (g : Game) (env : EvalEnv) (eff : Effect)
       match op, queue[pc]? with
       | .scry whoExpr scryAmt, some (.player (.drawCards whoExpr' drawAmt)) =>
         let env := interpEnv g ctx
-        match (EvalExpr.evalPlayer g env whoExpr)[0]? with
-        | some p =>
+        let pids := (EvalExpr.evalPlayer g env whoExpr).filter g.stillInGame
+        if pids.size == 1 && whoExpr == whoExpr' then
           let drawN := (EvalExpr.evalValue g env drawAmt).toNat
-          if whoExpr == whoExpr' && drawN > 0 then
-            some (p, (EvalExpr.evalValue g env scryAmt).toNat, drawN)
+          if drawN > 0 then
+            some (pids[0]!, (EvalExpr.evalValue g env scryAmt).toNat, drawN)
           else none
-        | none => none
+        else none
       | _, _ => none
     match fusedScryDraw? with
     | some (p, scryN, drawN) =>
@@ -630,12 +630,13 @@ def freezeReflexiveTargetEffect (g : Game) (env : EvalEnv) (eff : Effect)
       if !conts.isEmpty then
         let pushAboveBind := conts.any fun
           | .afterRevealUntilExileLoop .. | .afterRandomObject .. | .afterDiscoverLoop ..
-          | .afterDiscoverCast .. | .onObjectsChoice .. | .afterChoosePileSplitter ..
-          | .afterChooseExtrapolateOpponent ..
+          | .afterDiscoverCast .. | .afterDiscoverPlayersLoop .. | .onObjectsChoice ..
+          | .afterChoosePileSplitter .. | .afterChooseExtrapolateOpponent ..
           | .afterInspectBattlefieldMove .. | .afterMoveLoop .. | .afterMayTransform ..
           | .afterLibraryTopBottom .. | .afterExploreLoop .. | .exploreAfterLandMove ..
           | .exploreOfferGraveyard .. | .afterAddManaLoop ..
-          | .afterConniveLoop .. | .afterAmassLoop .. => true
+          | .afterConniveLoop .. | .afterAmassLoop .. | .afterScryLoop ..
+          | .afterSurveilLoop .. | .afterProliferateLoop .. => true
           | _ => false
         match stack.back? with
         | some (bc@(.bindClose ..)) =>

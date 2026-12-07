@@ -3,7 +3,7 @@ import Mtg.Engine.Card.ExprTraverse
 import Mtg.Engine.Card.TriggerPattern
 import Mtg.Engine.Card.Parser.TextScan
 import Mtg.Engine.Card.Parser.Lexer
-import Mtg.Engine.Card.Parser.ExprGrammar
+import Mtg.Engine.Card.Parser.ExprCondition
 
 /-!
 # Stage-4 Compositional Trigger Clause Grammar (`TriggerGrammar`, CR 603)

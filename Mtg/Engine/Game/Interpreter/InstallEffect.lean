@@ -492,6 +492,8 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
     (g.findObject? sid).any (fun o => o.isOnBattlefield && o.status.counterCount k > 0)
   | .whilePlayerHasCounter q k =>
     g.stillInGame q && decide ((g.player q).counterCount k > 0)
+  | .whileInZone oid z =>
+    (g.findObject? oid).any (·.zone == z)
   | _ => true
 
 private def execInstallEffectNonContinuous (g : Game) (env : EvalEnv) (ctx : InterpCtx)

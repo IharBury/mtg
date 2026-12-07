@@ -57,8 +57,7 @@ end Player
 
 namespace ProposedSpell
 
-/-- Apply one `ProposalChange` in isolation (CR 601.2f–h). -/
-def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
+@[noinline] private def applyChangeCostAndAlt (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   match c with
   | .cost v => { p with cost := v }
   | .reduceCostBy mc => { p with cost := p.cost.reduceByCost mc }
@@ -73,6 +72,10 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .altCostSpec v => { p with altCostSpec? := v }
   | .flashbackCostAnnounced v => { p with flashbackCostAnnounced := v }
   | .flashbackCostSpec v => { p with flashbackCostSpec? := v }
+  | _ => p
+
+@[noinline] private def applyChangeModesAndExtra (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
+  match c with
   | .kicked v => { p with kicked := v }
   | .kickerAnnounced v => { p with kickerAnnounced := v }
   | .timesKicked n => { p with timesKicked := n, kicked := n > 0 }
@@ -82,13 +85,17 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .replicateAnnounced v => { p with replicateAnnounced := v }
   | .giftTo v => { p with giftTo := v }
   | .giftAnnounced v => { p with giftAnnounced := v }
+  | .additionalGeneric v => { p with additionalGeneric := v }
+  | .needsBehold v => { p with needsBehold := v }
+  | .payLife v => { p with payLife := v }
+  | _ => p
+
+@[noinline] private def applyChangeTeamworkAndAssist (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
+  match c with
   | .teamworkPaid v => { p with teamworkPaid := v }
   | .teamworkAnnounced v => { p with teamworkAnnounced := v }
   | .teamworkCreatures v => { p with teamworkCreatures := v }
   | .teamworkNeed v => { p with teamworkNeed := v }
-  | .additionalGeneric v => { p with additionalGeneric := v }
-  | .needsBehold v => { p with needsBehold := v }
-  | .payLife v => { p with payLife := v }
   | .alternativeCost v => { p with alternativeCost := v }
   | .origPerm v => { p with origPerm := v }
   | .loyaltyPaid v => { p with loyaltyPaid := v }
@@ -97,6 +104,26 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .assistPaymentDone v => { p with assistPaymentDone := v }
   | .assistPaidGeneric n => { p with assistPaidGeneric := n }
   | .assistedBy v => { p with assistedBy? := v }
+  | _ => p
+
+/-- Apply one `ProposalChange` in isolation (CR 601.2f–h). -/
+def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
+  match c with
+  | .cost _ | .reduceCostBy _ | .tapped _ | .pushTapped _
+  | .needsSacrificeOther _ | .needsDiscardCard _ | .chosenAltCast _
+  | .morphAnnounced _ | .impendingAnnounced _ | .altCostAnnounced _
+  | .altCostSpec _ | .flashbackCostAnnounced _ | .flashbackCostSpec _ =>
+    applyChangeCostAndAlt p c
+  | .kicked _ | .kickerAnnounced _ | .timesKicked _ | .timesSquad _
+  | .squadAnnounced _ | .timesReplicate _ | .replicateAnnounced _
+  | .giftTo _ | .giftAnnounced _ | .additionalGeneric _ | .needsBehold _
+  | .payLife _ =>
+    applyChangeModesAndExtra p c
+  | .teamworkPaid _ | .teamworkAnnounced _ | .teamworkCreatures _
+  | .teamworkNeed _ | .alternativeCost _ | .origPerm _ | .loyaltyPaid _
+  | .choiceCostPaid _ | .assistAnnounced _ | .assistPaymentDone _
+  | .assistPaidGeneric _ | .assistedBy _ =>
+    applyChangeTeamworkAndAssist p c
 
 end ProposedSpell
 

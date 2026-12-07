@@ -74,9 +74,9 @@ roots = [
 ]
 
 # Precompiled `-O0` plugin for all Layer-1, Layer-2, `Ability`-layer, and
-# `CardDef` `ToOracle` rendering, modelling diagnostics, and structural `Repr`
-# instances (`CardRepr`). Kept completely off `-O1` `CardModel`, `GameCore`,
-# and Stage 1–5 parser modules so none of them wait on `ToOracle` or AST `Repr`
+# `CardDef` `ToOracle` rendering, modelling diagnostics, and named conjured/token
+# card definitions (`NamedCards`). Kept completely off `-O1` `CardModel`,
+# `GameCore`, and Stage 1–5 parser modules so none of them wait on `ToOracle`
 # C compilation.
 [[lean_lib]]
 name = "Mtg.Engine.CardPrint"
@@ -92,9 +92,19 @@ roots = [
   "Mtg.Engine.Card.PrintOracle.Abilities",
   "Mtg.Engine.Card.PrintOracle",
   "Mtg.Engine.Card.CardDefPrint",
-  "Mtg.Engine.Card.CardRepr",
   "Mtg.Engine.Card.NamedCards",
 ]
+
+# Standalone non-precompiled `-O0` structural `Repr` instances and
+# `oracleRoundtripDiff` diagnostics for `Mtg.Engine.CardModel` AST types.
+# Imported only by `Mtg.OracleRoundtrip` (`oracle-roundtrip`), keeping
+# `CardRepr` off the `ParseOracle → Card → Catalog → Fixture → Tests` critical
+# path and avoiding Windows `:c.o.export` + DLL compilation.
+[[lean_lib]]
+name = "Mtg.Engine.CardRepr"
+precompileModules = false
+moreLeancArgs = ["-O0"]
+roots = ["Mtg.Engine.Card.CardRepr"]
 
 # Precompiled plugin for the Oracle text normalizer, compositional parser, and
 # `Mtg.Engine.Card` umbrella. Downstream catalog and test modules call compiled
@@ -354,6 +364,7 @@ globs = [
   "Mtg.Demo.Check9a",
   "Mtg.Demo.Check9b",
   "Mtg.Demo.Check9c",
+  "Mtg.Demo.Check9d",
   "Mtg.Demo.Cli",
   "Mtg.Demo.DeckList",
   "Mtg.Demo.DeckTests",

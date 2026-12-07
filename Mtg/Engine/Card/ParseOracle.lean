@@ -1,6 +1,5 @@
 import Mtg.Engine.Card.CardDef
 import Mtg.Engine.Card.CardDefPrint
-import Mtg.Engine.Card.CardRepr
 import Mtg.Engine.Card.OracleNorm
 import Mtg.Engine.Card.Parser.ParagraphClass
 
@@ -124,22 +123,5 @@ def formatPrintedCard (name : String) (manaCost : ManaCost)
 /-- Canonical full Oracle text reconstructed purely via `ToOracle CardDef`. -/
 abbrev renderFullOracle (c : CardDef) : String :=
   CardDef.renderFullOracle c
-
-def firstDiff (a b : String) : String :=
-  let rec go : List Char → List Char → Nat → String
-    | [], [], _ => "equal"
-    | [], _, i => s!"at {i}, parsed ended"
-    | _, [], i => s!"at {i}, source ended"
-    | x :: xs, y :: ys, i =>
-      if x == y then go xs ys (i + 1)
-      else
-        let preview (cs : List Char) := String.ofList (cs.take 80)
-        s!"at {i}: «{preview (x :: xs)}» vs «{preview (y :: ys)}»"
-  go a.toList b.toList 0
-
-/-- Structural `BEq CardDef` difference between `source` and round-tripped `parsed`. -/
-def oracleRoundtripDiff (source parsed : CardDef) : Option String :=
-  if source == parsed then none
-  else some s!"{source.name}: {firstDiff (reprStr source) (reprStr parsed)}"
 
 end Mtg.Engine

@@ -133,6 +133,45 @@ def execCreateTokensLoop (g : Game) (env : EvalEnv) (ctx : InterpCtx)
         g := applyAfterTokensEnter g env ctx startIdx p mods cause
   return (g, #[])
 
+/-- Pause-safe multi-player APNAP `.conjure` loop (CR 101.4 / 616.1 / 805.6–7),
+suspending across CR 616.1 ETB replacement prompts and `shuffleThen` random pauses. -/
+def execConjureLoopStep (g : Game) (env : EvalEnv) (remainingPids : Array PlayerId)
+    (cards : Array CardDef) (dest : DestZoneSpec) (tapped : Bool)
+    (extraCounters : CounterBag) (attachHost? : Option ObjectId)
+    (attachPl? : Option PlayerId) (shuffleAfter : Bool) (cause : EventCause) :
+    Game × Array InterpCont := Id.run do
+  let resolveDestOwner (ownerSpec : DestOwnerSpec) (defaultP : PlayerId) : PlayerId :=
+    match ownerSpec with
+    | .owner | .controller => defaultP
+    | .player pe => (EvalExpr.evalPlayer g env pe)[0]?.getD defaultP
+  let mut g := g
+  for i in [0:remainingPids.size] do
+    let p := remainingPids[i]!
+    let rem := remainingPids.extract (i + 1) remainingPids.size
+    if g.stillInGame p then
+      let (destZone, enterCtrl?) : Zone × Option PlayerId :=
+        match dest with
+        | .battlefield dOwner => (.battlefield, some (resolveDestOwner dOwner p))
+        | .hand dOwner => (.hand (resolveDestOwner dOwner p), none)
+        | .library dOwner _ _ => (.library (resolveDestOwner dOwner p), none)
+        | .graveyard => (.graveyard p, none)
+        | .exile => (.exile, none)
+      let (g1, _) := g.conjureCards p cards destZone
+        (enteringController? := enterCtrl?)
+        (tapped := tapped)
+        (extraCounters := extraCounters)
+        (attachToHost? := attachHost?)
+        (attachToPlayer? := attachPl?)
+        (cause := some cause)
+      g := g1
+      if shuffleAfter then
+        match destZone with
+        | .library libP => g := g.shuffleThen libP .none
+        | _ => pure ()
+      if (g.pending != .none || g.sbaPaused || g.afterRandom != .none) && !rem.isEmpty then
+        return (g, #[.afterConjureLoop rem cards dest tapped extraCounters attachHost? attachPl? shuffleAfter cause])
+  return (g, #[])
+
 def execCreate (g : Game) (ctx : InterpCtx) (op : CreateOp) : Game × Array InterpCont :=
   let env := interpEnv g ctx
   let cause := interpCause g ctx
@@ -171,51 +210,28 @@ def execCreate (g : Game) (ctx : InterpCtx) (op : CreateOp) : Game × Array Inte
     let n := (EvalExpr.evalValue g env countExpr).toNat
     if n == 0 then (g, #[])
     else
-      let pids := EvalExpr.evalPlayer g env whoExpr
-      let baseCards := spec.toCardDefs
-      let cards : Array CardDef :=
-        if n == 1 then baseCards
-        else Id.run do
-          let mut acc : Array CardDef := Array.mkEmpty (baseCards.size * n)
-          for _ in [0:n] do
-            acc := acc ++ baseCards
-          return acc
-      let extraCounters : CounterBag := mods.counters.filterMap fun (k, ve) =>
-        let c := (EvalExpr.evalValue g env ve).toNat
-        if c > 0 then some (k, c) else none
-      let attachHost? : Option ObjectId :=
-        mods.attachTo?.bind fun oe => (resolveLiveObjects g env oe)[0]?.map (·.id)
-      let attachPl? : Option PlayerId :=
-        mods.attachToPlayer?.bind fun pe => (EvalExpr.evalPlayer g env pe)[0]?
-      let resolveDestOwner (ownerSpec : DestOwnerSpec) (defaultP : PlayerId) : PlayerId :=
-        match ownerSpec with
-        | .owner | .controller => defaultP
-        | .player pe => (EvalExpr.evalPlayer g env pe)[0]?.getD defaultP
-      let g' := Id.run do
-        let mut g := g
-        for p in pids do
-          if g.stillInGame p then
-            let (destZone, enterCtrl?) : Zone × Option PlayerId :=
-              match dest with
-              | .battlefield dOwner => (.battlefield, some (resolveDestOwner dOwner p))
-              | .hand dOwner => (.hand (resolveDestOwner dOwner p), none)
-              | .library dOwner _ _ => (.library (resolveDestOwner dOwner p), none)
-              | .graveyard => (.graveyard p, none)
-              | .exile => (.exile, none)
-            let (g1, _) := g.conjureCards p cards destZone
-              (enteringController? := enterCtrl?)
-              (tapped := mods.tapped)
-              (extraCounters := extraCounters)
-              (attachToHost? := attachHost?)
-              (attachToPlayer? := attachPl?)
-              (cause := some cause)
-            g := g1
-            if shuffleAfter then
-              match destZone with
-              | .library libP => g := g.shuffleLibrary libP
-              | _ => pure ()
-        return g
-      (g', #[])
+      let rawPids := (EvalExpr.evalPlayer g env whoExpr).filter g.stillInGame
+      let pids :=
+        if rawPids.size > 1 then g.apnapOrder.filter rawPids.contains
+        else rawPids
+      if pids.isEmpty then (g, #[])
+      else
+        let baseCards := spec.toCardDefs
+        let cards : Array CardDef :=
+          if n == 1 then baseCards
+          else Id.run do
+            let mut acc : Array CardDef := Array.mkEmpty (baseCards.size * n)
+            for _ in [0:n] do
+              acc := acc ++ baseCards
+            return acc
+        let extraCounters : CounterBag := mods.counters.filterMap fun (k, ve) =>
+          let c := (EvalExpr.evalValue g env ve).toNat
+          if c > 0 then some (k, c) else none
+        let attachHost? : Option ObjectId :=
+          mods.attachTo?.bind fun oe => (resolveLiveObjects g env oe)[0]?.map (·.id)
+        let attachPl? : Option PlayerId :=
+          mods.attachToPlayer?.bind fun pe => (EvalExpr.evalPlayer g env pe)[0]?
+        execConjureLoopStep g env pids cards dest mods.tapped extraCounters attachHost? attachPl? shuffleAfter cause
 
 /-! ### Action Family 3: `permanent` -/
 
@@ -576,21 +592,148 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
       (.chooseOption (.counterModify cur.id kinds (.removeCounters 1 1 #[] cause)))
       s!"{(g.player chooser).name} chooses a counter to remove from {g.name cur}"
 
-def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) : Game × Array InterpCont :=
-  let env := interpEnv g ctx
-  let cause := interpCause g ctx
-  match op with
-  | .setTapped objs tapped choice? =>
-    let live :=
-      let raw := (resolveLiveObjects g env objs).filter (·.isOnBattlefield)
-      if !raw.isEmpty then raw
-      else if !tapped && objs == .triggerSubject && ctx.triggerSubjectId.isNone then
-        match g.loggedLastBecameTapped.bind g.findObject? with
-        | some o => if o.isOnBattlefield then #[o] else #[]
-        | none => #[]
-      else #[]
-    match choice? with
-    | some ch =>
+@[noinline] private def execPermanentSetTapped (g : Game) (ctx : InterpCtx) (env : EvalEnv)
+    (cause : EventCause) (objs : ObjectExpr) (tapped : Bool) (choice? : Option MoveChoiceSpec) :
+    Game × Array InterpCont :=
+  let live :=
+    let raw := (resolveLiveObjects g env objs).filter (·.isOnBattlefield)
+    if !raw.isEmpty then raw
+    else if !tapped && objs == .triggerSubject && ctx.triggerSubjectId.isNone then
+      match g.loggedLastBecameTapped.bind g.findObject? with
+      | some o => if o.isOnBattlefield then #[o] else #[]
+      | none => #[]
+    else #[]
+  match choice? with
+  | some ch =>
+    let chooser : PlayerId :=
+      match ch.chooser with
+      | .controller | .owner => ctx.controller
+      | .player pe => (EvalExpr.evalPlayer g env pe)[0]?.getD ctx.controller
+    let cands :=
+      match ch.filter? with
+      | some fp => live.filter (fun o => EvalExpr.evalObjectPred g env (.live o) fp)
+      | none => live
+    let (lo, hi) := evalInterpCountRange g env ch.count
+    let reqUntapped := tapped && objExprHasPredAtom objs ch.filter? (.tapped false)
+    let isHumanTap :=
+      tapped && ch.count == .anyNumber && reqUntapped &&
+        objExprHasPredAtom objs ch.filter? (.hasSubtype (.literal .human))
+    if cands.isEmpty || hi == 0 then (g, #[])
+    else if isHumanTap then
+      let candIds := cands.map (·.id)
+      (g.beginResolutionChoice chooser
+        (.chooseObjects {
+          candidates := candIds
+          prompt := "may tap any number of untapped Humans you control"
+          policy := .range 0 candIds.size true
+          defaultPick := .agentAll
+          action := .resumeInterp
+          liveZone? := some .battlefield
+          declineLog? := some s!"{(g.player chooser).name} taps no Humans"
+          requireUntapped := true
+        })
+        s!"{(g.player chooser).name} may tap any number of untapped Humans they control",
+       #[.onObjectsChoice (.setTappedObjects true cause)])
+    else if cands.size ≤ lo then
+      (g.withBatch (some cause) fun g =>
+        if tapped then
+          cands.foldl (fun g o =>
+            match g.findObject? o.id with
+            | some cur => if cur.isOnBattlefield && !cur.status.tapped then g.becomeTapped cur (cause := some cause) else g
+            | none => g) g
+        else
+          g.untapPermanentsLoop (cands.map (·.id)) (cause := some cause) (logged := true)
+            (sourceId := ctx.sourceId), #[])
+    else
+      let hiEff := min hi cands.size
+      let canDecline := lo == 0
+      let verbWord := if tapped then "tap" else "untap"
+      let prompt :=
+        if canDecline then s!"may {verbWord} up to {hiEff} permanent(s), or decline"
+        else if lo == hiEff then s!"choose {lo} permanent(s) to {verbWord}"
+        else s!"choose {lo} to {hiEff} permanent(s) to {verbWord}"
+      let defPick : ObjectChoiceDefault :=
+        if lo > 0 then .first lo
+        else if tapped then .decline
+        else .first hiEff
+      (g.beginResolutionChoice chooser
+        (.chooseObjects {
+          candidates := cands.map (·.id)
+          prompt
+          policy := .range lo hiEff canDecline
+          defaultPick := defPick
+          action := .resumeInterp
+          liveZone? := some .battlefield
+          autoResolveOnSingle := lo > 0 && lo == hiEff
+          requireUntapped := reqUntapped
+        })
+        s!"{(g.player chooser).name} chooses permanent(s) to {verbWord}",
+       #[.onObjectsChoice (.setTappedObjects tapped cause)])
+  | none =>
+    if live.isEmpty then (g, #[])
+    else
+      (g.withBatch (some cause) fun g =>
+        if tapped then
+          live.foldl (fun g o =>
+            match g.findObject? o.id with
+            | some cur => if cur.isOnBattlefield then g.becomeTapped cur (cause := some cause) else g
+            | none => g) g
+        else
+          g.untapPermanentsLoop (live.map (·.id)) (cause := some cause) (logged := true)
+            (sourceId := ctx.sourceId), #[])
+
+@[noinline] private def execPermanentModifyCounters (g : Game) (ctx : InterpCtx) (env : EvalEnv)
+    (cause : EventCause) (mode : CounterModifyMode) (objs : ObjectExpr)
+    (choice? : Option MoveChoiceSpec) : Game × Array InterpCont :=
+  let allowExileTime : Bool :=
+    match mode with | .remove (some .time) _ | .put .time _ => true | _ => false
+  let live := (resolveLiveObjects g env objs).filter fun o =>
+    o.isOnBattlefield || (allowExileTime && o.zone == .exile)
+  let isHydeSingleRemove : Bool :=
+    match choice?, mode with
+    | some ch, .remove none (.exact (.const 1)) =>
+      ch.count == .exact (.const 1) && ch.filter?.isNone && ch.extremeMetric?.isNone && !ch.invertSelection
+    | _, _ => false
+  let isSimplePutChoice : Bool :=
+    match choice?, mode with
+    | some ch, .put _ _ => ch.extremeMetric?.isNone && !ch.invertSelection
+    | _, _ => false
+  if isHydeSingleRemove then
+    let ch := choice?.getD default
+    let chooser : PlayerId :=
+      match ch.chooser with
+      | .controller | .owner => ctx.controller
+      | .player pe => (EvalExpr.evalPlayer g env pe)[0]?.getD ctx.controller
+    let withCounters := live.filter (·.status.hasCounters)
+    match ctx.targets[0]? with
+    | some (Target.permanent id) =>
+      match g.findObject? id with
+      | some cur =>
+        if withCounters.any (·.id == cur.id) then (g.removeOneCounterFrom chooser cur cause, #[])
+        else (g.logMsg "You must remove a counter from a creature you control if you can", #[])
+      | none =>
+        (g.logMsg "You must remove a counter from a creature you control if you can", #[])
+    | _ =>
+      if withCounters.isEmpty then
+        (g.logMsg s!"{(g.player chooser).name} controls no creature with counters", #[])
+      else if withCounters.size == 1 then
+        (g.removeOneCounterFrom chooser withCounters[0]! cause, #[])
+      else
+        (g.beginResolutionChoice chooser
+          (.chooseObjects {
+            candidates := withCounters.map (·.id)
+            prompt := "choose a creature to remove a counter from"
+            policy := .range 1 1 false
+            defaultPick := .first 1
+            action := .resumeInterp
+            liveZone? := some .battlefield
+            autoResolveOnSingle := true
+          })
+          s!"{(g.player chooser).name} chooses a creature to remove a counter from",
+         #[.onObjectsChoice (.removeAnyCounterAndDraw chooser cause)])
+  else if isSimplePutChoice then
+    match choice?, mode with
+    | some ch, .put kind countExpr =>
       let chooser : PlayerId :=
         match ch.chooser with
         | .controller | .owner => ctx.controller
@@ -600,250 +743,130 @@ def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) : Game × Arra
         | some fp => live.filter (fun o => EvalExpr.evalObjectPred g env (.live o) fp)
         | none => live
       let (lo, hi) := evalInterpCountRange g env ch.count
-      let reqUntapped := tapped && objExprHasPredAtom objs ch.filter? (.tapped false)
-      let isHumanTap :=
-        tapped && ch.count == .anyNumber && reqUntapped &&
-          objExprHasPredAtom objs ch.filter? (.hasSubtype (.literal .human))
-      if cands.isEmpty || hi == 0 then (g, #[])
-      else if isHumanTap then
-        let candIds := cands.map (·.id)
-        (g.beginResolutionChoice chooser
-          (.chooseObjects {
-            candidates := candIds
-            prompt := "may tap any number of untapped Humans you control"
-            policy := .range 0 candIds.size true
-            defaultPick := .agentAll
-            action := .resumeInterp
-            liveZone? := some .battlefield
-            declineLog? := some s!"{(g.player chooser).name} taps no Humans"
-            requireUntapped := true
-          })
-          s!"{(g.player chooser).name} may tap any number of untapped Humans they control",
-         #[.onObjectsChoice (.setTappedObjects true cause)])
-      else if cands.size ≤ lo then
-        (g.withBatch (some cause) fun g =>
-          if tapped then
-            cands.foldl (fun g o =>
-              match g.findObject? o.id with
-              | some cur => if cur.isOnBattlefield && !cur.status.tapped then g.becomeTapped cur (cause := some cause) else g
-              | none => g) g
-          else
-            g.untapPermanentsLoop (cands.map (·.id)) (cause := some cause) (logged := true)
-              (sourceId := ctx.sourceId), #[])
+      let n := (EvalExpr.evalValue g env countExpr).toNat
+      if cands.isEmpty || hi == 0 || n == 0 then (g, #[])
+      else if cands.size ≤ hi && lo == hi then
+        g.withBatchReturn (some cause) fun g =>
+          execCounterOpStep g ctx (cands.map (·.id)) (.put kind (.const (Int.ofNat n))) cause
       else
-        let hiEff := min hi cands.size
-        let canDecline := lo == 0
-        let verbWord := if tapped then "tap" else "untap"
-        let prompt :=
-          if canDecline then s!"may {verbWord} up to {hiEff} permanent(s), or decline"
-          else if lo == hiEff then s!"choose {lo} permanent(s) to {verbWord}"
-          else s!"choose {lo} to {hiEff} permanent(s) to {verbWord}"
-        let defPick : ObjectChoiceDefault :=
-          if lo > 0 then .first lo
-          else if tapped then .decline
-          else .first hiEff
-        (g.beginResolutionChoice chooser
-          (.chooseObjects {
-            candidates := cands.map (·.id)
-            prompt
-            policy := .range lo hiEff canDecline
-            defaultPick := defPick
-            action := .resumeInterp
-            liveZone? := some .battlefield
-            autoResolveOnSingle := lo > 0 && lo == hiEff
-            requireUntapped := reqUntapped
-          })
-          s!"{(g.player chooser).name} chooses permanent(s) to {verbWord}",
-         #[.onObjectsChoice (.setTappedObjects tapped cause)])
-    | none =>
-      if live.isEmpty then (g, #[])
-      else
-        (g.withBatch (some cause) fun g =>
-          if tapped then
-            live.foldl (fun g o =>
-              match g.findObject? o.id with
-              | some cur => if cur.isOnBattlefield then g.becomeTapped cur (cause := some cause) else g
-              | none => g) g
-          else
-            g.untapPermanentsLoop (live.map (·.id)) (cause := some cause) (logged := true)
-              (sourceId := ctx.sourceId), #[])
-  | .modifyCounters mode objs choice? =>
-    let allowExileTime : Bool :=
-      match mode with | .remove (some .time) _ | .put .time _ => true | _ => false
-    let live := (resolveLiveObjects g env objs).filter fun o =>
-      o.isOnBattlefield || (allowExileTime && o.zone == .exile)
-    let isHydeSingleRemove : Bool :=
-      match choice?, mode with
-      | some ch, .remove none (.exact (.const 1)) =>
-        ch.count == .exact (.const 1) && ch.filter?.isNone && ch.extremeMetric?.isNone && !ch.invertSelection
-      | _, _ => false
-    let isSimplePutChoice : Bool :=
-      match choice?, mode with
-      | some ch, .put _ _ => ch.extremeMetric?.isNone && !ch.invertSelection
-      | _, _ => false
-    if isHydeSingleRemove then
-      let ch := choice?.getD default
+        (g.offerCardChoice chooser (cands.map (·.id)) hi (.putCounters kind n)
+          s!"{(g.player chooser).name} chooses {hi} permanent(s) to put {kind.countersPhrase n} on"
+          (cause := some cause) (minCount := lo), #[])
+    | _, _ => (g, #[])
+  else
+    match choice? with
+    | some ch =>
       let chooser : PlayerId :=
         match ch.chooser with
         | .controller | .owner => ctx.controller
         | .player pe => (EvalExpr.evalPlayer g env pe)[0]?.getD ctx.controller
-      let withCounters := live.filter (·.status.hasCounters)
-      match ctx.targets[0]? with
-      | some (Target.permanent id) =>
-        match g.findObject? id with
-        | some cur =>
-          if withCounters.any (·.id == cur.id) then (g.removeOneCounterFrom chooser cur cause, #[])
-          else (g.logMsg "You must remove a counter from a creature you control if you can", #[])
-        | none =>
-          (g.logMsg "You must remove a counter from a creature you control if you can", #[])
-      | _ =>
-        if withCounters.isEmpty then
-          (g.logMsg s!"{(g.player chooser).name} controls no creature with counters", #[])
-        else if withCounters.size == 1 then
-          (g.removeOneCounterFrom chooser withCounters[0]! cause, #[])
+      let cands0 :=
+        match ch.filter? with
+        | some fp => live.filter (fun o => EvalExpr.evalObjectPred g env (.live o) fp)
+        | none => live
+      let cands :=
+        match ch.extremeMetric? with
+        | some (wantMax, metric) => filterExtremeMetric g cands0 wantMax metric
+        | none => cands0
+      let (lo, hi) := evalInterpCountRange g env ch.count
+      let loEff := min lo cands.size
+      let hiEff := min hi cands.size
+      if cands.isEmpty || hiEff == 0 then (g, #[])
+      else if !ch.invertSelection && loEff > 0 && cands.size ≤ loEff && loEff == hiEff then
+        g.withBatchReturn (some cause) fun g =>
+          execCounterOpStep g ctx (cands.map (·.id)) mode cause
+      else
+        let canDecline := loEff == 0
+        let prompt :=
+          if canDecline then s!"may choose up to {hiEff} permanent(s), or decline"
+          else if loEff == hiEff then s!"choose {loEff} permanent(s)"
+          else s!"choose {loEff} to {hiEff} permanent(s)"
+        (g.beginResolutionChoice chooser
+          (.chooseObjects {
+            candidates := cands.map (·.id)
+            prompt
+            policy := .range loEff hiEff canDecline
+            defaultPick := if loEff > 0 then .first loEff else .decline
+            action := .resumeInterp
+            liveZone? := if allowExileTime then uniformLiveZone chooser cands else some .battlefield
+            autoResolveOnSingle := loEff > 0 && loEff == hiEff
+          })
+          s!"{(g.player chooser).name} chooses permanent(s)",
+         #[.onObjectsChoice (.modifyCountersObjects mode cause)])
+    | none =>
+      if live.isEmpty then
+        (if objs == .this then g.logMsg "The triggered ability's source is no longer in play. No counter is put." else g, #[])
+      else
+        g.withBatchReturn (some cause) fun g =>
+          execCounterOpStep g ctx (live.map (·.id)) mode cause
+
+@[noinline] private def execPermanentAttach (g : Game) (ctx : InterpCtx) (env : EvalEnv)
+    (attExpr toExpr : ObjectExpr) (chooseFromPool : Bool) : Game × Array InterpCont :=
+  let hosts := (resolveLiveObjects g env toExpr).filter (·.isOnBattlefield)
+  match hosts[0]? with
+  | none =>
+    if toExpr == .attachedHost then
+      (g.logMsg "The enchanted creature has left. Equipment stays where it is.", #[])
+    else if attExpr == .target 0 && toExpr == .target 1 then
+      (g.logMsg "The Equipment won't move", #[])
+    else (g, #[])
+  | some host =>
+    if chooseFromPool && attExpr == .this then
+      let atts := (resolveLiveObjects g env attExpr).filter (·.isOnBattlefield)
+      match atts[0]? with
+      | none => (g, #[])
+      | some att =>
+        if hosts.size == 1 then
+          (g.attachSourceTo att host, #[])
         else
-          (g.beginResolutionChoice chooser
+          let hostIds := hosts.map (·.id)
+          (g.beginResolutionChoice ctx.controller
             (.chooseObjects {
-              candidates := withCounters.map (·.id)
-              prompt := "choose a creature to remove a counter from"
+              candidates := hostIds
+              prompt := s!"choose a creature to attach {g.name att} to"
               policy := .range 1 1 false
               defaultPick := .first 1
               action := .resumeInterp
               liveZone? := some .battlefield
-              autoResolveOnSingle := true
             })
-            s!"{(g.player chooser).name} chooses a creature to remove a counter from",
-           #[.onObjectsChoice (.removeAnyCounterAndDraw chooser cause)])
-    else if isSimplePutChoice then
-      match choice?, mode with
-      | some ch, .put kind countExpr =>
-        let chooser : PlayerId :=
-          match ch.chooser with
-          | .controller | .owner => ctx.controller
-          | .player pe => (EvalExpr.evalPlayer g env pe)[0]?.getD ctx.controller
-        let cands :=
-          match ch.filter? with
-          | some fp => live.filter (fun o => EvalExpr.evalObjectPred g env (.live o) fp)
-          | none => live
-        let (lo, hi) := evalInterpCountRange g env ch.count
-        let n := (EvalExpr.evalValue g env countExpr).toNat
-        if cands.isEmpty || hi == 0 || n == 0 then (g, #[])
-        else if cands.size ≤ hi && lo == hi then
-          g.withBatchReturn (some cause) fun g =>
-            execCounterOpStep g ctx (cands.map (·.id)) (.put kind (.const (Int.ofNat n))) cause
-        else
-          (g.offerCardChoice chooser (cands.map (·.id)) hi (.putCounters kind n)
-            s!"{(g.player chooser).name} chooses {hi} permanent(s) to put {kind.countersPhrase n} on"
-            (cause := some cause) (minCount := lo), #[])
-      | _, _ => (g, #[])
-    else
-      match choice? with
-      | some ch =>
-        let chooser : PlayerId :=
-          match ch.chooser with
-          | .controller | .owner => ctx.controller
-          | .player pe => (EvalExpr.evalPlayer g env pe)[0]?.getD ctx.controller
-        let cands0 :=
-          match ch.filter? with
-          | some fp => live.filter (fun o => EvalExpr.evalObjectPred g env (.live o) fp)
-          | none => live
-        let cands :=
-          match ch.extremeMetric? with
-          | some (wantMax, metric) => filterExtremeMetric g cands0 wantMax metric
-          | none => cands0
-        let (lo, hi) := evalInterpCountRange g env ch.count
-        let loEff := min lo cands.size
-        let hiEff := min hi cands.size
-        if cands.isEmpty || hiEff == 0 then (g, #[])
-        else if !ch.invertSelection && loEff > 0 && cands.size ≤ loEff && loEff == hiEff then
-          g.withBatchReturn (some cause) fun g =>
-            execCounterOpStep g ctx (cands.map (·.id)) mode cause
-        else
-          let canDecline := loEff == 0
-          let prompt :=
-            if canDecline then s!"may choose up to {hiEff} permanent(s), or decline"
-            else if loEff == hiEff then s!"choose {loEff} permanent(s)"
-            else s!"choose {loEff} to {hiEff} permanent(s)"
-          (g.beginResolutionChoice chooser
-            (.chooseObjects {
-              candidates := cands.map (·.id)
-              prompt
-              policy := .range loEff hiEff canDecline
-              defaultPick := if loEff > 0 then .first loEff else .decline
-              action := .resumeInterp
-              liveZone? := if allowExileTime then uniformLiveZone chooser cands else some .battlefield
-              autoResolveOnSingle := loEff > 0 && loEff == hiEff
-            })
-            s!"{(g.player chooser).name} chooses permanent(s)",
-           #[.onObjectsChoice (.modifyCountersObjects mode cause)])
-      | none =>
-        if live.isEmpty then
-          (if objs == .this then g.logMsg "The triggered ability's source is no longer in play. No counter is put." else g, #[])
-        else
-          g.withBatchReturn (some cause) fun g =>
-            execCounterOpStep g ctx (live.map (·.id)) mode cause
-  | .attach attExpr toExpr chooseFromPool =>
-    let hosts := (resolveLiveObjects g env toExpr).filter (·.isOnBattlefield)
-    match hosts[0]? with
-    | none =>
-      if toExpr == .attachedHost then
-        (g.logMsg "The enchanted creature has left. Equipment stays where it is.", #[])
-      else if attExpr == .target 0 && toExpr == .target 1 then
-        (g.logMsg "The Equipment won't move", #[])
-      else (g, #[])
-    | some host =>
-      if chooseFromPool && attExpr == .this then
-        let atts := (resolveLiveObjects g env attExpr).filter (·.isOnBattlefield)
-        match atts[0]? with
-        | none => (g, #[])
-        | some att =>
-          if hosts.size == 1 then
-            (g.attachSourceTo att host, #[])
-          else
-            let hostIds := hosts.map (·.id)
-            (g.beginResolutionChoice ctx.controller
-              (.chooseObjects {
-                candidates := hostIds
-                prompt := s!"choose a creature to attach {g.name att} to"
-                policy := .range 1 1 false
-                defaultPick := .first 1
-                action := .resumeInterp
-                liveZone? := some .battlefield
-              })
-              s!"{(g.player ctx.controller).name} chooses a creature to attach {g.name att} to",
-             #[.onObjectsChoice (.attachObjectToChosen att.id)])
-      else if chooseFromPool then
-        let atts := (resolveLiveObjects g env attExpr).filter (·.isOnBattlefield)
-        if atts.isEmpty then (g, #[])
-        else
-          let anyNum :=
-            attExpr == .inZones .battlefield (.all #[.hasSubtype (.literal .equipment), .controlledBy .you]) &&
-              toExpr == .target 0
-          let attIds := atts.map (·.id)
-          (g.beginResolutionChoice ctx.controller
-            (.chooseObjects {
-              candidates := attIds
-              prompt :=
-                if anyNum then s!"may attach any number of Equipment to {g.name host}"
-                else s!"may attach an Equipment to {g.name host}"
-              policy := .range 0 (if anyNum then attIds.size else 1) true
-              defaultPick := if anyNum then .canAttachTo host.id else .agentCanAttachTo host.id
-              action := .attachEquipment host.id ctx.sourceId anyNum
-              liveZone? := some .battlefield
-            })
-            (if anyNum then s!"{(g.player ctx.controller).name} may attach any number of Equipment to {g.name host}"
-             else s!"{(g.player ctx.controller).name} may attach an Equipment to {g.name host}"), #[])
+            s!"{(g.player ctx.controller).name} chooses a creature to attach {g.name att} to",
+           #[.onObjectsChoice (.attachObjectToChosen att.id)])
+    else if chooseFromPool then
+      let atts := (resolveLiveObjects g env attExpr).filter (·.isOnBattlefield)
+      if atts.isEmpty then (g, #[])
       else
-        let atts := (resolveLiveObjects g env attExpr).filter (·.isOnBattlefield)
-        if atts.isEmpty && attExpr == .target 0 && toExpr == .target 1 then
-          (if ctx.targets.size ≤ 1 then g.logMsg "No Equipment was chosen"
-           else g.logMsg "The Equipment won't move", #[])
-        else
-          (atts.foldl (fun g att =>
-            match g.findObject? att.id, g.findObject? host.id with
-            | some liveAtt, some liveHost =>
-              if liveAtt.isOnBattlefield && liveHost.isOnBattlefield then g.attachSourceTo liveAtt liveHost else g
-            | _, _ => g) g, #[])
+        let anyNum :=
+          attExpr == .inZones .battlefield (.all #[.hasSubtype (.literal .equipment), .controlledBy .you]) &&
+            toExpr == .target 0
+        let attIds := atts.map (·.id)
+        (g.beginResolutionChoice ctx.controller
+          (.chooseObjects {
+            candidates := attIds
+            prompt :=
+              if anyNum then s!"may attach any number of Equipment to {g.name host}"
+              else s!"may attach an Equipment to {g.name host}"
+            policy := .range 0 (if anyNum then attIds.size else 1) true
+            defaultPick := if anyNum then .canAttachTo host.id else .agentCanAttachTo host.id
+            action := .attachEquipment host.id ctx.sourceId anyNum
+            liveZone? := some .battlefield
+          })
+          (if anyNum then s!"{(g.player ctx.controller).name} may attach any number of Equipment to {g.name host}"
+           else s!"{(g.player ctx.controller).name} may attach an Equipment to {g.name host}"), #[])
+    else
+      let atts := (resolveLiveObjects g env attExpr).filter (·.isOnBattlefield)
+      if atts.isEmpty && attExpr == .target 0 && toExpr == .target 1 then
+        (if ctx.targets.size ≤ 1 then g.logMsg "No Equipment was chosen"
+         else g.logMsg "The Equipment won't move", #[])
+      else
+        (atts.foldl (fun g att =>
+          match g.findObject? att.id, g.findObject? host.id with
+          | some liveAtt, some liveHost =>
+            if liveAtt.isOnBattlefield && liveHost.isOnBattlefield then g.attachSourceTo liveAtt liveHost else g
+          | _, _ => g) g, #[])
+
+@[noinline] private def execPermanentMisc (g : Game) (ctx : InterpCtx) (env : EvalEnv)
+    (cause : EventCause) (op : PermanentOp) : Game × Array InterpCont :=
+  match op with
   | .transform objs =>
     let live := (resolveLiveObjects g env objs).filter (·.isOnBattlefield)
     (g.transformPermanents ctx.controller (live.map (·.id)) cause, #[])
@@ -990,6 +1013,20 @@ def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) : Game × Arra
         (.layered (.objects (targets.map (·.id))) (.abilities { keywords := toGrant } .none) dur)
         (cause := some cause)
         |>.logMsg s!"Creatures gain {KeywordAbility.joinedAnd toGrant}", #[])
+  | .setTapped .. | .modifyCounters .. | .attach .. => (g, #[])
+
+def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) : Game × Array InterpCont :=
+  let env := interpEnv g ctx
+  let cause := interpCause g ctx
+  match op with
+  | .setTapped objs tapped choice? =>
+    execPermanentSetTapped g ctx env cause objs tapped choice?
+  | .modifyCounters mode objs choice? =>
+    execPermanentModifyCounters g ctx env cause mode objs choice?
+  | .attach attExpr toExpr chooseFromPool =>
+    execPermanentAttach g ctx env attExpr toExpr chooseFromPool
+  | other =>
+    execPermanentMisc g ctx env cause other
 
 end Game
 end Mtg.Engine
