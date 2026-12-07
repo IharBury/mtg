@@ -450,6 +450,104 @@ private def shuffledPlayersSince (g : Game) (startIdx : Nat) : Array PlayerId :=
   mustHold "p31_multiPlayerConjureShuffleApnap" ok &&
   mustHold "p31_multiPlayerConjureShuffleApnap.replay" (replayOk #[gP1, gP2, gP0, gDone])
 
+#guard
+  -- 10. Effect controller (`p1`) conceding during their own multi-player `.scry`, `.surveil`,
+  --     and `.proliferate` as the last instruction (`isQueueEmpty == true`, `stack.size == 1`):
+  --     `deliverInterpDecline` must preserve the loop frame so remaining living players (`p2`, `p0`)
+  --     still take the action.
+  let g0 := withTurnOf g3Base p1 -- APNAP: p1, p2, p0; p1 is ALSO effect controller!
+  let g0 := pushOnTopOfLibrary (pushOnTopOfLibrary (pushOnTopOfLibrary g0 p0 #[bearA, elfA]) p1 #[bearB, elfB]) p2 #[landA, landB]
+  -- (a) Scry: p1 controls and concedes while prompted -> p2 and p0 still scry.
+  let scryEff : Effect := { body := .player (.scry (.matching .anyPlayer .any) (.const 1)) }
+  let gScryP1 := g0.applyEffect p1 scryEff #[]
+  let scryP1Ok := match gScryP1.pending with | .scry q 1 _ => q == p1 | _ => false
+  let gScryP2 := mustApply gScryP1 p1 .concede
+  let scryP2Ok := match gScryP2.pending with | .scry q 1 _ => q == p2 | _ => false
+  let scryTop2 := (gScryP2.player p2).library.back!
+  let gScryP0 := mustApply gScryP2 p2 (.scry #[] #[scryTop2])
+  let scryP0Ok := match gScryP0.pending with | .scry q 1 _ => q == p0 | _ => false
+  let scryTop0 := (gScryP0.player p0).library.back!
+  let gScryDone := mustApply gScryP0 p0 (.scry #[] #[scryTop0])
+  let scryOk :=
+    scryP1Ok && scryP2Ok && scryP0Ok &&
+    gScryDone.pending == .none &&
+    (gScryDone.player p2).library[0]? == some scryTop2 &&
+    (gScryDone.player p0).library[0]? == some scryTop0
+  -- (b) Surveil: p1 controls and concedes while prompted -> p2 and p0 still surveil.
+  let surveilEff : Effect := { body := .player (.surveil (.matching .anyPlayer .any) (.const 1)) }
+  let gSurvP1 := g0.applyEffect p1 surveilEff #[]
+  let survP1Ok := match gSurvP1.pending with | .surveil q 1 _ => q == p1 | _ => false
+  let gSurvP2 := mustApply gSurvP1 p1 .concede
+  let survP2Ok := match gSurvP2.pending with | .surveil q 1 _ => q == p2 | _ => false
+  let survTop2 := (gSurvP2.player p2).library.back!
+  let gSurvP0 := mustApply gSurvP2 p2 (.surveil #[] #[survTop2])
+  let survP0Ok := match gSurvP0.pending with | .surveil q 1 _ => q == p0 | _ => false
+  let survTop0 := (gSurvP0.player p0).library.back!
+  let gSurvDone := mustApply gSurvP0 p0 (.surveil #[] #[survTop0])
+  let survOk :=
+    survP1Ok && survP2Ok && survP0Ok &&
+    gSurvDone.pending == .none &&
+    (gSurvDone.player p2).graveyard.any (fun id => (gSurvDone.findObject? id).any (·.name == landB.name)) &&
+    (gSurvDone.player p0).graveyard.any (fun id => (gSurvDone.findObject? id).any (·.name == elfA.name))
+  -- (c) Proliferate: p1 controls and concedes while prompted -> p2 and p0 still proliferate.
+  let gPr0 := addPermanent g0 bearA p0 p0
+  let prBearId := (gPr0.permanentsOf p0).find? (·.name == bearA.name) |>.get!.id
+  let gPr0 := gPr0.putCountersCore prBearId .plusOnePlusOne 1 (cause := some testCause)
+  let prolifEff : Effect := { body := .player (.proliferate (.matching .anyPlayer .any) (.const 1) none) }
+  let gPrP1 := gPr0.applyEffect p1 prolifEff #[]
+  let prP1Ok := match gPrP1.pending with | .chooseProliferate q 1 => q == p1 | _ => false
+  let gPrP2 := mustApply gPrP1 p1 .concede
+  let prP2Ok := match gPrP2.pending with | .chooseProliferate q 1 => q == p2 | _ => false
+  let gPrP0 := mustApply gPrP2 p2 (.targets #[.permanent prBearId])
+  let prP0Ok := match gPrP0.pending with | .chooseProliferate q 1 => q == p0 | _ => false
+  let gPrDone := mustApply gPrP0 p0 (.targets #[.permanent prBearId])
+  let prolifOk :=
+    prP1Ok && prP2Ok && prP0Ok &&
+    gPrDone.pending == .none &&
+    (gPrDone.object! prBearId).status.counterCount .plusOnePlusOne == 3
+  mustHold "p31_controllerConcedeDuringMultiPlayerLoops" (scryOk && survOk && prolifOk) &&
+  mustHold "p31_controllerConcedeDuringMultiPlayerLoops.replay"
+    (replayOk #[gScryP1, gScryP2, gScryP0, gScryDone, gSurvP1, gSurvP2, gSurvP0, gSurvDone, gPrP1, gPrP2, gPrP0, gPrDone])
+
+#guard
+  -- 11. Multi-player `.discover` inside `.bind` unions per-player discovered hit IDs
+  --     (excluding missed exiles) across all players instead of keeping only the last player's hit.
+  let g0 := withTurnOf g3Base p1 -- APNAP: p1, p2, p0
+  let g0 := clearLibrary (clearLibrary (clearLibrary g0 p0) p1) p2
+  -- p1 discovers elfA (MV 1) after 2 misses (bigOgre MV 6, landA MV 0);
+  -- p2 discovers bearB (MV 2) after 1 miss (landB MV 0);
+  -- p0 discovers elfB (MV 1) with 0 misses.
+  -- Bound step objects must be all 3 hits (count = 3, sum MV = 1 + 2 + 1 = 4, excluding bigOgre MV 6).
+  let g0 := pushOnTopOfLibrary g0 p1 #[elfA, landA, bigOgre]
+  let g0 := pushOnTopOfLibrary g0 p2 #[bearB, landB]
+  let g0 := pushOnTopOfLibrary g0 p0 #[elfB]
+  let p0Life0 := (g0.player p0).life
+  let p2Life0 := (g0.player p2).life
+  let boundDiscEff : Effect := {
+    body := .bind ⟨0⟩ (.player (.discover (.matching .anyPlayer .any) (.const 2)))
+      (.seq #[
+        .life (.gain .you (.count (.stepObjects ⟨0⟩))),
+        .life (.gain (.ownerOf (.inZones { zones := #[.hand], owner := .any } (.named (.literal bearB.name))))
+          (.aggregate .sum (.stat .manaValue) (.stepObjects ⟨0⟩)))
+      ])
+  }
+  let gP1Cast := g0.applyEffect p0 boundDiscEff #[]
+  let gP1Rand := mustApplyRaw gP1Cast p1 .decline
+  let p1Missed :=
+    match gP1Rand.pending with
+    | .resolveRandom (.orderInto ids (.library _) _) => ids
+    | _ => #[]
+  let gP2Cast := mustApplyRaw gP1Rand p1 (.supplyOrder p1Missed)
+  let gP0Cast := mustApplyRaw gP2Cast p2 .decline
+  let gDone := mustApplyRaw gP0Cast p0 .decline
+  let ok :=
+    gDone.pending == .none &&
+    (gDone.player p0).life == p0Life0 + 3 &&
+    (gDone.player p2).life == p2Life0 + 4
+  mustHold "p31_multiPlayerDiscoverBindUnionHits" ok &&
+  mustHold "p31_multiPlayerDiscoverBindUnionHits.replay"
+    (replayOk #[gP1Cast, gP1Rand, gP2Cast, gP0Cast, gDone])
+
 end Part31G1
 
 end Phase31Regressions

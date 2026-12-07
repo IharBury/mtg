@@ -625,7 +625,9 @@ def freezeReflexiveTargetEffect (g : Game) (env : EvalEnv) (eff : Effect)
       let (g1, ov?, conts) := execPlayer g ctx op
       let (g2, stack) :=
         match ov? with
-        | some ov => deliverStepOutcomeOverride g1 stack ov
+        | some ov =>
+          let unionObjs := match op with | .discover .. => true | _ => false
+          deliverStepOutcomeOverride g1 stack ov (appendObjects := unionObjs)
         | none => (g1, stack)
       if !conts.isEmpty then
         let pushAboveBind := conts.any fun

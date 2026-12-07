@@ -824,7 +824,7 @@ def execDiscoverPlayersLoopStep (g : Game) (remainingPids : Array PlayerId)
       let (g1, curOv?, curConts) := execDiscoverLoop g p maxMv #[] cause
       g := g1
       if let some curOv := curOv? then
-        ov? := some (mergeStepOutcomeOverride ov? curOv)
+        ov? := some (mergeStepOutcomeOverride ov? curOv (appendObjects := true))
       if (!curConts.isEmpty || g.pending != .none || g.afterRandom != .none || g.sbaPaused) && !rem.isEmpty then
         -- LIFO continuation stack: push `afterDiscoverPlayersLoop` below `curConts`
         -- so `p`'s entire discover (exile loop, free-cast / hand fallback, and

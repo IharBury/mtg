@@ -139,14 +139,26 @@ def deliverModeChoice (g : Game) (idx : Nat) : Game :=
 
 /-- Merge a new `StepOutcome` override into an existing `bindClose` override so
 distinct fields (e.g. tracked `excessDamage` and a later color/subtype/parity/player
-choice within the same bound step) preserve each other. -/
-def mergeStepOutcomeOverride (prev? : Option StepOutcome) (ov : StepOutcome) : StepOutcome :=
+choice within the same bound step) preserve each other. When `appendObjects` is
+`true`, non-empty `objects` are unioned (preserving order without duplicates) and
+`movedCount` is summed across sequential per-player sub-steps (e.g. multi-player
+Discover). -/
+def mergeStepOutcomeOverride (prev? : Option StepOutcome) (ov : StepOutcome)
+    (appendObjects : Bool := false) : StepOutcome :=
   match prev? with
   | none => ov
   | some prev =>
-    { objects := if ov.objects.isEmpty then prev.objects else ov.objects
+    let mergedObjects :=
+      if ov.objects.isEmpty then prev.objects
+      else if appendObjects then
+        ov.objects.foldl (fun acc id => if acc.contains id then acc else acc.push id) prev.objects
+      else ov.objects
+    let mergedMoved :=
+      if appendObjects then prev.movedCount + ov.movedCount
+      else if ov.movedCount == 0 then prev.movedCount else ov.movedCount
+    { objects := mergedObjects
       players := if ov.players.isEmpty then prev.players else ov.players
-      movedCount := if ov.movedCount == 0 then prev.movedCount else ov.movedCount
+      movedCount := mergedMoved
       createdCount := if ov.createdCount == 0 then prev.createdCount else ov.createdCount
       damageDealt := if ov.damageDealt == 0 then prev.damageDealt else ov.damageDealt
       excessDamage := max prev.excessDamage ov.excessDamage
@@ -164,7 +176,8 @@ def mergeStepOutcomeOverride (prev? : Option StepOutcome) (ov : StepOutcome) : S
 `InterpCont.bindClose` frame (or topmost pending `.afterChoosePileSplitter` frame)
 across suspended `TaskFrame.interp` frames on `g.tasks`, merging with any existing
 override and returning `some g'` when updated. -/
-def deliverStepOutcomeToInterp? (g : Game) (ov : StepOutcome) : Option Game := Id.run do
+def deliverStepOutcomeToInterp? (g : Game) (ov : StepOutcome)
+    (appendObjects : Bool := false) : Option Game := Id.run do
   let mut ti := g.tasks.size
   while ti > 0 do
     ti := ti - 1
@@ -181,7 +194,7 @@ def deliverStepOutcomeToInterp? (g : Game) (ov : StepOutcome) : Option Game := I
       while si > 0 do
         si := si - 1
         if let .bindClose v sIdx eid body prev? := st.stack[si]! then
-          let merged := mergeStepOutcomeOverride prev? ov
+          let merged := mergeStepOutcomeOverride prev? ov appendObjects
           let st' := { st with stack := st.stack.set! si (.bindClose v sIdx eid body (some merged)) }
           return some (g.change (.setTasks (g.tasks.set! ti (.interp st'))))
   return none
@@ -199,7 +212,14 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
       | some (.afterOptionalCost _ _ _ onNo _ _ _ _) => onNo != .noop
       | some (.unlessPays _ ifUnpaid _) => ifUnpaid != .noop
       | some (.collectPlayersChoice ..) => true
-      | some (.afterAddManaLoop rem ..) =>
+      | some (.afterAddManaLoop rem ..)
+      | some (.afterAmassLoop rem ..)
+      | some (.afterScryLoop rem ..)
+      | some (.afterSurveilLoop rem ..)
+      | some (.afterProliferateLoop rem ..)
+      | some (.afterDiscoverPlayersLoop rem ..)
+      | some (.afterConjureLoop rem ..)
+      | some (.afterCreateTokensLoop rem ..) =>
         rem.any fun pid => departingPlayer? != some pid && g.stillInGame pid
       | some (.afterExploreLoop rem _) =>
         rem.any fun oid =>
@@ -208,8 +228,6 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
             departingPlayer? != some ctrl && g.stillInGame ctrl
       | some (.afterConniveLoop rem) =>
         rem.any fun (ctrl, _) => departingPlayer? != some ctrl && g.stillInGame ctrl
-      | some (.afterAmassLoop rem ..) =>
-        rem.any fun pid => departingPlayer? != some pid && g.stillInGame pid
       | _ => false
     if departingPlayer? == some st.ctx.controller && !hasRemainingWork &&
         st.isQueueEmpty && st.stack.size <= 1 then

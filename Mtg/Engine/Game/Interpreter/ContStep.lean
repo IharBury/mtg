@@ -677,7 +677,7 @@ namespace Game
     let (g1, ov?, cs) := execDiscoverPlayersLoopStep g remainingPids maxMv cause
     g := g1
     if let some ov := ov? then
-      let (g2, st') := deliverStepOutcomeOverride g stack ov
+      let (g2, st') := deliverStepOutcomeOverride g stack ov (appendObjects := true)
       g := g2; stack := st'
     if !cs.isEmpty then stack := stack ++ cs
   | .afterConjureLoop remainingPids cards dest tapped extraCounters attachHost? attachPl? shuffleAfter cause =>
@@ -873,7 +873,7 @@ def stepInterpCont (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
     let (g1, ov?, conts) := execDiscoverLoop g p maxMv missed cause pendingFromId?
     let (g2, stack) :=
       match ov? with
-      | some ov => deliverStepOutcomeOverride g1 stack ov
+      | some ov => deliverStepOutcomeOverride g1 stack ov (appendObjects := true)
       | none => (g1, stack)
     let stack :=
       if conts.isEmpty then stack
