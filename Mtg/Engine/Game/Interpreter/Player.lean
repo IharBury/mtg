@@ -572,7 +572,7 @@ collected by `.revealUntil` (both revealing and `exileWhileRevealing := true`),
 preserving post-replacement `StepOutcome` attribution across CR 616.1 pauses. -/
 def finishRevealUntilAction (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (perPlayer : Array (PlayerId × Array ObjectId × Array ObjectId))
-    (action : InspectAction) (rest : RestPlacement) (chooser : PlayerId)
+    (action : InspectAction) (rest : RestPlacement) (chooser? : Option PlayerId)
     (effCause : EventCause) :
     Game × Option StepOutcome × Array InterpCont :=
   let allHits : Array ObjectId := perPlayer.foldl (fun acc (_, hs, _) => acc ++ hs) #[]
@@ -684,14 +684,17 @@ def finishRevealUntilAction (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     else if lo > 0 && eligible.size ≤ lo then
       let g :=
         if revealTaken then
-          g.record (GameEvent.revealed g.turnNumber chooser eligible (cause := some effCause))
+          g.record (GameEvent.revealed g.turnNumber (chooser?.getD ctx.controller) eligible (cause := some effCause))
         else g
       let (g, moveCs) := g.withBatchReturn (some effCause) fun g =>
         execMoveLoopStep g env ctx eligible dest .put mods effCause
       (g, none, restContsFor eligible ++ moveCs)
     else
-      promptInspectTakeMatching g chooser ownersLooked eligible lo hi dest mods rest
-        effCause revealTaken
+      match chooser?.filter g.stillInGame with
+      | none => (g, none, restContsFor #[])
+      | some chooser =>
+        promptInspectTakeMatching g chooser ownersLooked eligible lo hi dest mods rest
+          effCause revealTaken
   | .splitIntoPiles .. =>
     (g, none, restContsFor #[])
   | .sequentialPicks picks =>
@@ -711,33 +714,36 @@ def finishRevealUntilAction (g : Game) (env : EvalEnv) (ctx : InterpCtx)
         else
           (g1, none, restContsFor #[oid])
       else
-        let destDesc :=
-          match dest with
-          | .hand _ => "put into your hand"
-          | .exile => "exile"
-          | .library _ .bottom _ => "put on the bottom of your library"
-          | .library _ .top _ => "put on top of your library"
-          | .library _ _ _ => "put into your library"
-          | .graveyard => "put into your graveyard"
-          | .battlefield _ => "put onto the battlefield"
-        let g1 := g.beginResolutionChoice chooser
-          (.chooseObjects {
-            candidates := liveRem
-            prompt := s!"choose one of the looked-at cards to {destDesc}"
-            policy := .range 1 1 false
-            defaultPick := .first 1
-            action := .resumeInterp
-            subjectPlayer? := some p
-          })
-          s!"{(g.player chooser).name} chooses a card to {destDesc}"
-        (g1, none, #[.onObjectsChoice (.sequentialPickStep p liveRem picks rest effCause)])
+        match chooser?.filter g.stillInGame with
+        | none => (g, none, restContsFor #[])
+        | some chooser =>
+          let destDesc :=
+            match dest with
+            | .hand _ => "put into your hand"
+            | .exile => "exile"
+            | .library _ .bottom _ => "put on the bottom of your library"
+            | .library _ .top _ => "put on top of your library"
+            | .library _ _ _ => "put into your library"
+            | .graveyard => "put into your graveyard"
+            | .battlefield _ => "put onto the battlefield"
+          let g1 := g.beginResolutionChoice chooser
+            (.chooseObjects {
+              candidates := liveRem
+              prompt := s!"choose one of the looked-at cards to {destDesc}"
+              policy := .range 1 1 false
+              defaultPick := .first 1
+              action := .resumeInterp
+              subjectPlayer? := some p
+            })
+            s!"{(g.player chooser).name} chooses a card to {destDesc}"
+          (g1, none, restContsFor liveRem ++ #[.onObjectsChoice (.sequentialPickStep chooser p liveRem picks rest effCause)])
 
 def execRevealUntilExileLoop (g : Game) (ctx : InterpCtx)
     (p : PlayerId) (remainingPids : Array PlayerId)
     (matchPred : ObjectPred) (limit : Nat)
     (hits missed : Array ObjectId)
     (done : Array (PlayerId × Array ObjectId × Array ObjectId))
-    (action : InspectAction) (rest : RestPlacement) (chooser : PlayerId)
+    (action : InspectAction) (rest : RestPlacement) (chooser? : Option PlayerId)
     (cause : EventCause) (pendingTop? : Option ObjectId := none) :
     Game × Option StepOutcome × Array InterpCont := Id.run do
   let mut g := g
@@ -768,7 +774,7 @@ def execRevealUntilExileLoop (g : Game) (ctx : InterpCtx)
       g := g'
       if g.sbaPaused then
         return (g, none, #[.afterRevealUntilExileLoop curP remPids matchPred limit curHits curMissed
-          curDone action rest chooser cause (some top)])
+          curDone action rest chooser? cause (some top)])
       let env := interpEnv g ctx
       match g.followMovedToZone? top (· == .exile) with
       | some moved =>
@@ -790,7 +796,7 @@ def execRevealUntilExileLoop (g : Game) (ctx : InterpCtx)
     | none =>
       break
   let env := interpEnv g ctx
-  return finishRevealUntilAction g env ctx curDone action rest chooser cause
+  return finishRevealUntilAction g env ctx curDone action rest chooser? cause
 
 /-- Pause-safe CR 701.57a discover loop: exiles cards from top of `p`'s library until a
 nonland card with mana value ≤ `maxMv` is exiled (pausing cleanly on `g.sbaPaused` via
@@ -900,7 +906,7 @@ pick 1 card from `remaining` for `picks[0]` (moving it to `dest` with `mods`) an
 continue through remaining picks; once `remaining` or `picks` is exhausted, place
 any leftover cards via `rest`. -/
 def stepSequentialPick (g : Game) (env : EvalEnv) (ctx : InterpCtx)
-    (chooser owner : PlayerId) (remaining : Array ObjectId)
+    (chooser? : Option PlayerId) (owner : PlayerId) (remaining : Array ObjectId)
     (picks : Array (DestZoneSpec × MoveMods)) (rest : RestPlacement)
     (cause : EventCause) : Game × Array InterpCont :=
   let liveRem := remaining.filter fun id => (g.findObject? id).isSome
@@ -933,31 +939,38 @@ def stepSequentialPick (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       else
         (g1, #[])
     else
-      let destDesc :=
-        match dest with
-        | .hand _ => "put into your hand"
-        | .exile => "exile"
-        | .library _ .bottom _ => "put on the bottom of your library"
-        | .library _ .top _ => "put on top of your library"
-        | .library _ _ _ => "put into your library"
-        | .graveyard => "put into your graveyard"
-        | .battlefield _ => "put onto the battlefield"
-      let g1 := g.beginResolutionChoice chooser
-        (.chooseObjects {
-          candidates := liveRem
-          prompt := s!"choose one of the looked-at cards to {destDesc}"
-          policy := .range 1 1 false
-          defaultPick := .first 1
-          action := .resumeInterp
-          subjectPlayer? := some owner
-        })
-        s!"{(g.player chooser).name} chooses a card to {destDesc}"
-      (g1, #[.onObjectsChoice (.sequentialPickStep owner liveRem picks rest cause)])
+      match chooser?.filter g.stillInGame with
+      | none =>
+        let g :=
+          if rest == .leaveInPlace || !g.stillInGame owner then g
+          else g.finishInspectLibraryRest owner rest liveRem cause
+        (g, #[])
+      | some chooser =>
+        let destDesc :=
+          match dest with
+          | .hand _ => "put into your hand"
+          | .exile => "exile"
+          | .library _ .bottom _ => "put on the bottom of your library"
+          | .library _ .top _ => "put on top of your library"
+          | .library _ _ _ => "put into your library"
+          | .graveyard => "put into your graveyard"
+          | .battlefield _ => "put onto the battlefield"
+        let g1 := g.beginResolutionChoice chooser
+          (.chooseObjects {
+            candidates := liveRem
+            prompt := s!"choose one of the looked-at cards to {destDesc}"
+            policy := .range 1 1 false
+            defaultPick := .first 1
+            action := .resumeInterp
+            subjectPlayer? := some owner
+          })
+          s!"{(g.player chooser).name} chooses a card to {destDesc}"
+        (g1, #[.onObjectsChoice (.sequentialPickStep chooser owner liveRem picks rest cause)])
 
 private def execInspectLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (spec : InspectLibrarySpec) (cause : EventCause) :
     Game × Option StepOutcome × Array InterpCont :=
-  let chooser := (EvalExpr.evalPlayer g env spec.chooser)[0]?.getD ctx.controller
+  let chooser? := (EvalExpr.evalPlayer g env spec.chooser).find? g.stillInGame
   match spec.source with
   | .topCards whoExpr countExpr reveal =>
     let p := (EvalExpr.evalPlayer g env whoExpr)[0]?.getD ctx.controller
@@ -978,10 +991,13 @@ private def execInspectLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
         match spec.action with
         | .none =>
           if spec.rest == .topAnyOrder && looked.size > 1 then
-            (g.beginResolutionChoice chooser
-              (.orderObjects looked (.library p) "order the cards on top of your library (last listed on top)" (onTop := true))
-              s!"{(g.player chooser).name} puts the cards back on top of {(g.player p).name}'s library in any order",
-             some { objects := looked, succeeded := true }, #[])
+            match chooser? with
+            | some chooser =>
+              (g.beginResolutionChoice chooser
+                (.orderObjects looked (.library p) "order the cards on top of your library (last listed on top)" (onTop := true))
+                s!"{(g.player chooser).name} puts the cards back on top of {(g.player p).name}'s library in any order",
+               some { objects := looked, succeeded := true }, #[])
+            | none => (g, some { objects := looked, succeeded := true }, #[])
           else
             (g, some { objects := looked, succeeded := true }, #[])
         | .moveAll dest mods filter =>
@@ -1023,17 +1039,28 @@ private def execInspectLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           else if dest == .battlefield .controller && isLandFilter && mods.tapped &&
               !mods.mayTransformOnEnter && !mods.assimilateOnEnter &&
               spec.rest == .shuffleIntoLibrary && lo == 0 && hi ≥ 100 then
-            (g.offerCardChoice chooser eligible hi (.landsTappedGainLife 0)
-              s!"{(g.player chooser).name} chooses land cards to put onto the battlefield tapped"
-              (cause := some cause), none, #[])
+            match chooser? with
+            | some chooser =>
+              (g.offerCardChoice chooser eligible hi (.landsTappedGainLife 0)
+                s!"{(g.player chooser).name} chooses land cards to put onto the battlefield tapped"
+                (cause := some cause), none, #[])
+            | none =>
+              (g.finishInspectLibraryRest p spec.rest looked cause, none, #[])
           else if eligible.isEmpty || hi == 0 then
             let g :=
               if spec.rest == .leaveInPlace then g
               else g.finishInspectLibraryRest p spec.rest looked cause
             (g, none, #[])
           else
-            promptInspectTakeMatching g chooser #[(p, looked)] eligible lo hi dest mods spec.rest
-              cause revealTaken
+            match chooser? with
+            | some chooser =>
+              promptInspectTakeMatching g chooser #[(p, looked)] eligible lo hi dest mods spec.rest
+                cause revealTaken
+            | none =>
+              let g :=
+                if spec.rest == .leaveInPlace then g
+                else g.finishInspectLibraryRest p spec.rest looked cause
+              (g, none, #[])
         | .splitIntoPiles splitterExpr pileChooserExpr _ chosenDest otherDest =>
           if splitterExpr == .you then
             (g.beginResolutionChoice p
@@ -1067,7 +1094,7 @@ private def execInspectLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
         | .distributeEachOpponent _ _ =>
           (g.putHitsToBattlefield p looked (cause := some cause), none, #[])
         | .sequentialPicks picks =>
-          let (g1, cs) := stepSequentialPick g env ctx chooser p looked picks spec.rest cause
+          let (g1, cs) := stepSequentialPick g env ctx chooser? p looked picks spec.rest cause
           (g1, none, cs)
   | .revealUntil whoExpr matchPred countExpr exileWhileRevealing =>
     let evalPids := (EvalExpr.evalPlayer g env whoExpr).filter g.stillInGame
@@ -1105,14 +1132,14 @@ private def execInspectLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           | _ => g.allocDelayedCause (some ctx.controller) ctx.sourceId
         if exileWhileRevealing then
           execRevealUntilExileLoop g ctx pids[0]! (pids.extract 1 pids.size) matchPred limit
-            #[] #[] #[] spec.action spec.rest chooser effCause
+            #[] #[] #[] spec.action spec.rest chooser? effCause
         else
           let (g, perPlayer) : Game × Array (PlayerId × Array ObjectId × Array ObjectId) :=
             pids.foldl (fun (g, acc) p =>
               let (g, hits, rest) := g.revealUntilCards p
                 (fun o => EvalExpr.evalObjectPred g env (.live o) matchPred) limit (cause := some effCause)
               (g, acc.push (p, hits, rest))) (g, #[])
-          finishRevealUntilAction g env ctx perPlayer spec.action spec.rest chooser effCause
+          finishRevealUntilAction g env ctx perPlayer spec.action spec.rest chooser? effCause
   | .millCards whoExpr countExpr =>
     let p := (EvalExpr.evalPlayer g env whoExpr)[0]?.getD ctx.controller
     let n := (EvalExpr.evalValue g env countExpr).toNat
@@ -1216,6 +1243,39 @@ def execSearchLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       (libraryOwner? := if libOwner == searcher then none else some libOwner)
       (shufflesLibrary? := some (includeLibrary && spec.shuffle))
       (exileRest := spec.exileRest)
+
+/-- Pause-safe multi-player APNAP `.flipCoin` loop (CR 101.4 / 705 / 805.6–7). -/
+def execFlipCoinLoopStep (g : Game) (remainingPids : Array PlayerId)
+    (onWin onLose : Instruction) (cause : EventCause) : Game × Array InterpCont :=
+  let living := remainingPids.filter g.stillInGame
+  match living[0]? with
+  | none => (g, #[])
+  | some flipper =>
+    let rem := living.extract 1 living.size
+    let g1 := g.changes #[
+      .pending (.resolveRandom (.chooseIndex 2)),
+      .afterRandom (.continueInterpreter flipper)]
+    let conts : Array InterpCont :=
+      (if rem.isEmpty then #[] else #[.afterFlipCoinLoop rem onWin onLose cause]) ++
+      #[.afterRandomIndex (.flipCoin flipper onWin onLose cause)]
+    (g1, conts)
+
+/-- Pause-safe multi-player APNAP `.rollDie` loop (CR 101.4 / 706 / 805.6–7). -/
+def execRollDieLoopStep (g : Game) (remainingPids : Array PlayerId)
+    (sides : Nat) (cause : EventCause) (count : Nat := 1) : Game × Array InterpCont :=
+  let living := remainingPids.filter g.stillInGame
+  match living[0]? with
+  | none => (g, #[])
+  | some roller =>
+    let rem := living.extract 1 living.size
+    let effSides := max 1 sides
+    let g1 := g.changes #[
+      .pending (.resolveRandom (.chooseIndex effSides)),
+      .afterRandom (.continueInterpreter roller)]
+    let conts : Array InterpCont :=
+      (if rem.isEmpty then #[] else #[.afterRollDieLoop rem effSides cause count]) ++
+      #[.afterRandomIndex (.rollDie roller effSides cause (count - 1) 0 0)]
+    (g1, conts)
 
 def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
     Game × Option StepOutcome × Array InterpCont :=
@@ -1465,26 +1525,21 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
         (.chooseOption (.secretBid rest #[] ctx.controller trackAllExtremes))
         s!"{(g.player first).name} secretly chooses a number", none, #[])
   | .flipCoin whoExpr =>
-    let flipper := (EvalExpr.evalPlayer g env whoExpr)[0]?.getD ctx.controller
-    if !g.stillInGame flipper then (g, some { succeeded := false }, #[])
+    let pids := apnapLivingPlayers g (EvalExpr.evalPlayer g env whoExpr)
+    if pids.isEmpty then (g, some { succeeded := false }, #[])
     else
-      let g1 := g.changes #[
-        .pending (.resolveRandom (.chooseIndex 2)),
-        .afterRandom (.continueInterpreter ctx.controller)]
-      (g1, none, #[.afterRandomIndex (.flipCoin flipper .noop .noop cause)])
+      let (g1, cs) := execFlipCoinLoopStep g pids .noop .noop cause
+      (g1, none, cs)
   | .rollDie whoExpr sides countExpr =>
-    let roller := (EvalExpr.evalPlayer g env whoExpr)[0]?.getD ctx.controller
-    if !g.stillInGame roller then (g, some { succeeded := false }, #[])
+    let pids := apnapLivingPlayers g (EvalExpr.evalPlayer g env whoExpr)
+    if pids.isEmpty then (g, some { succeeded := false }, #[])
     else
       let n := (EvalExpr.evalValue g env countExpr).toNat
       if n == 0 then
-        (g, some { players := #[roller], dieResult := 0, oddCount := 0, evenCount := 0, succeeded := true }, #[])
+        (g, some { players := pids, dieResult := 0, oddCount := 0, evenCount := 0, succeeded := true }, #[])
       else
-        let effSides := max 1 sides
-        let g1 := g.changes #[
-          .pending (.resolveRandom (.chooseIndex effSides)),
-          .afterRandom (.continueInterpreter ctx.controller)]
-        (g1, none, #[.afterRandomIndex (.rollDie roller effSides cause (n - 1) 0 0)])
+        let (g1, cs) := execRollDieLoopStep g pids (max 1 sides) cause n
+        (g1, none, cs)
   | .emptyManaPool whoExpr =>
     let ps := (EvalExpr.evalPlayer g env whoExpr).filter g.stillInGame
     let g1 := ps.foldl (fun g p =>

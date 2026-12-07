@@ -78,6 +78,55 @@ private def renderCountRange (cr : CountRange) : String :=
   | .between lo hi => s!"{englishNumber lo} to {englishNumber hi}"
   | .anyNumber => "any number of"
 
+private structure PredPartAcc where
+  preMods : List String := []
+  colorMods : List String := []
+  nonTypeMods : List String := []
+  superMods : List String := []
+  subtypeMods : List String := []
+  typeWords : List String := []
+  ctrlSuffix : List String := []
+  withClauses : List String := []
+  withoutClauses : List String := []
+  thatClauses : List String := []
+
+@[noinline] private def assembleObjectPredParts (ctx : PrintCtx)
+    (isBf isStack hasCard hasPermCard hasSpell hasToken : Bool)
+    (zoneSuffix : List String) (acc : PredPartAcc) : String :=
+  let headNoun : List String :=
+    if hasSpell then
+      acc.typeWords ++ [if ctx.plural then "spells" else "spell"]
+    else if hasPermCard then
+      acc.typeWords ++ [if ctx.plural then "permanent cards" else "permanent card"]
+    else if hasCard then
+      acc.typeWords ++ [if ctx.plural then "cards" else "card"]
+    else if hasToken then
+      acc.typeWords ++ [if ctx.plural then "tokens" else "token"]
+    else if !acc.typeWords.isEmpty then
+      if isStack then acc.typeWords ++ [if ctx.plural then "spells" else "spell"]
+      else if !isBf then acc.typeWords ++ [if ctx.plural then "cards" else "card"]
+      else acc.typeWords
+    else if !acc.subtypeMods.isEmpty then
+      if isStack then [if ctx.plural then "spells" else "spell"]
+      else if !isBf then [if ctx.plural then "cards" else "card"]
+      else []
+    else if isStack then
+      [if ctx.plural then "spells" else "spell"]
+    else if isBf then
+      [if ctx.plural then "permanents" else "permanent"]
+    else
+      [if ctx.plural then "cards" else "card"]
+  let withSuffix :=
+    if acc.withClauses.isEmpty then []
+    else ["with " ++ String.intercalate " and " acc.withClauses]
+  let withoutSuffix :=
+    if acc.withoutClauses.isEmpty then []
+    else ["without " ++ String.intercalate " and " acc.withoutClauses]
+  let parts :=
+    acc.preMods ++ acc.colorMods ++ acc.nonTypeMods ++ acc.superMods ++ acc.subtypeMods ++
+      headNoun ++ acc.ctrlSuffix ++ zoneSuffix ++ withSuffix ++ withoutSuffix ++ acc.thatClauses
+  String.intercalate " " (parts.filter (!·.isEmpty))
+
 mutual
 
 private partial def printPlayerFilter (ctx : PrintCtx) (pf : PlayerFilter) : String :=
@@ -214,8 +263,278 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
     let zoneWords := zs.zones.toList.map ZoneKind.englishName
     some s!"in {ownerPrefix}{orJoin zoneWords}"
 
+@[noinline] private partial def addObjectPredAnyAtom (ctx : PrintCtx) (zones : ZoneSetSpec)
+    (typeIsHead hasCard hasSpell hasPermCard hasToken : Bool) (a : ObjectPred)
+    (ps : Array ObjectPred) (acc : PredPartAcc) : PredPartAcc :=
+  if a == ObjectPred.historic then
+    { acc with superMods := acc.superMods ++ ["historic"] }
+  else if ps == #[.combatRole .attacking, .combatRole .blocking] then
+    { acc with preMods := acc.preMods ++ ["attacking or blocking"] }
+  else if let some (op1, rhs1) :=
+      (match ps.toList with
+       | [.stat .power op1 rhs1, .stat .toughness op2 rhs2] =>
+         if op1 == op2 && rhs1 == rhs2 then some (op1, rhs1) else none
+       | _ => none) then
+    { acc with withClauses := acc.withClauses ++
+        [s!"power or toughness {renderCmpBound op1 (printValueExpr { ctx with capitalize := false } rhs1)}"] }
+  else if ps.all (fun | .hasType _ => true | _ => false) then
+    let ws := ps.toList.filterMap (fun
+      | .hasType t => some (if ctx.plural && typeIsHead then t.pluralName else t.oracleWord)
+      | _ => none)
+    { acc with typeWords := acc.typeWords ++ [orJoin ws] }
+  else if ps.all (fun | .hasColor (.literal _) => true | _ => false) then
+    let cs := ps.toList.filterMap (fun
+      | .hasColor (.literal c) => some c.englishName
+      | _ => none)
+    { acc with colorMods := acc.colorMods ++ [orJoin cs] }
+  else if ps.all (fun | .hasSubtype (.literal _) => true | _ => false) then
+    let ss := ps.toList.filterMap (fun
+      | .hasSubtype (.literal s) => some s.englishName
+      | _ => none)
+    { acc with subtypeMods := acc.subtypeMods ++ [orJoin ss] }
+  else if ps.all (fun | .hasKeyword _ => true | _ => false) then
+    let ks := ps.toList.filterMap (fun
+      | .hasKeyword k => some k.oracleName
+      | _ => none)
+    { acc with withClauses := acc.withClauses ++ [orJoin ks] }
+  else
+    let mixedWord? : ObjectPred → Option String
+      | .hasType t => some (if ctx.plural && typeIsHead then t.pluralName else t.oracleWord)
+      | .hasSubtype (.literal s) => some (if ctx.plural && typeIsHead then s.pluralName else s.englishName)
+      | .hasSupertype s => some s.oracleWord
+      | .all #[.hasType t1, .hasType t2] =>
+        some s!"{t1.oracleWord} {if ctx.plural && typeIsHead then t2.pluralName else t2.oracleWord}"
+      | .all #[.hasSupertype s, .hasType t]
+      | .all #[.hasType t, .hasSupertype s] =>
+        some s!"{s.oracleWord} {if ctx.plural && typeIsHead then t.pluralName else t.oracleWord}"
+      | .all #[.hasSupertype s, .hasSubtype (.literal sub)]
+      | .all #[.hasSubtype (.literal sub), .hasSupertype s] =>
+        some s!"{s.oracleWord} {if ctx.plural && typeIsHead then sub.pluralName else sub.englishName}"
+      | .all #[.not (.hasType neg), .hasType t]
+      | .all #[.hasType t, .not (.hasType neg)] =>
+        some s!"non{neg.oracleWord} {if ctx.plural && typeIsHead then t.pluralName else t.oracleWord}"
+      | .all #[.not (.hasSubtype (.literal s)), .hasType t]
+      | .all #[.hasType t, .not (.hasSubtype (.literal s))] =>
+        some s!"non-{s.englishName} {if ctx.plural && typeIsHead then t.pluralName else t.oracleWord}"
+      | _ => none
+    let mixedWords := ps.toList.filterMap mixedWord?
+    if mixedWords.length == ps.size && !mixedWords.isEmpty then
+      { acc with typeWords := acc.typeWords ++ [orJoin mixedWords] }
+    else if acc.typeWords.isEmpty && acc.subtypeMods.isEmpty && !hasCard && !hasSpell && !hasPermCard && !hasToken then
+      { acc with typeWords := acc.typeWords ++
+          [String.intercalate " or " (ps.toList.map (printObjectPredParts ctx · zones))] }
+    else
+      { acc with thatClauses := acc.thatClauses ++
+          [String.intercalate " or " (ps.toList.map (printObjectPredParts ctx · zones))] }
+
+@[noinline] private partial def addObjectPredHistoryAtom (ctx : PrintCtx)
+    (h : ObjectHistoryPred) (acc : PredPartAcc) : PredPartAcc :=
+  let clause :=
+    match h with
+    | .enteredThisTurn => "that entered this turn"
+    | .enteredFrom z yourZ =>
+      let zS := if yourZ then s!"your {z.englishName}" else renderZonePhrase z
+      s!"that entered from {zS}"
+    | .attackedThisTurn => "that attacked this turn"
+    | .dealtDamageThisTurn combatOnly rec? thisTurnOnly =>
+      let dmg := if combatOnly then "combat damage" else "damage"
+      let recS :=
+        match rec? with
+        | none | some .any => ""
+        | some (.player pf) => s!" to {printPlayerFilter { ctx with capitalize := false } pf}"
+        | some (.object f) => s!" to {printObjectFilter { ctx with capitalize := false } f}"
+        | some (.playerOrObject pf f) =>
+          s!" to {printPlayerFilter { ctx with capitalize := false } pf} or {printObjectFilter { ctx with capitalize := false } f}"
+      let whenS := if thisTurnOnly then " this turn" else ""
+      s!"that dealt {dmg}{recS}{whenS}"
+    | .wasDealtDamageThisTurn => "that was dealt damage this turn"
+    | .wasDealtDamageByThisThisTurn => s!"dealt damage by {ctx.selfRef} this turn"
+    | .receivedCounterThisTurn kind? byPlayer? =>
+      let kS := match kind? with
+        | some k => s!"one or more {k.oracleName} counters"
+        | none => "one or more counters"
+      let whoS := match byPlayer? with
+        | some { relation := .you, pred := .any } => "you've put"
+        | some pf => s!"{printPlayerFilter { ctx with capitalize := false } pf} put"
+        | none => "had"
+      if byPlayer?.isSome then
+        s!"that {whoS} {kS} on this turn"
+      else
+        s!"that had {kS} put on it this turn"
+    | .putIntoGraveyardFromBattlefieldThisTurn => "that were put there from the battlefield this turn"
+    | .putIntoGraveyardFromAnywhereThisTurn => "that were put there from anywhere this turn"
+    | .putIntoGraveyardFromLibraryThisTurn => "that was put there from their library this turn"
+    | .drawnThisTurn => "drawn this turn"
+  { acc with thatClauses := acc.thatClauses ++ [clause] }
+
+@[noinline] private partial def addObjectPredNotAtom (ctx : PrintCtx) (zones : ZoneSetSpec)
+    (inner : ObjectPred) (acc : PredPartAcc) : PredPartAcc :=
+  match inner with
+  | .hasColor (.literal c) => { acc with colorMods := acc.colorMods ++ [s!"non{c.englishName}"] }
+  | .hasSupertype s => { acc with superMods := acc.superMods ++ [s!"non{s.oracleWord}"] }
+  | .hasSubtype (.literal s) => { acc with subtypeMods := acc.subtypeMods ++ [s!"non-{s.englishName}"] }
+  | .hasType t => { acc with nonTypeMods := acc.nonTypeMods ++ [s!"non{t.oracleWord}"] }
+  | .controlledBy { relation := .you, pred := .any } =>
+    { acc with ctrlSuffix := acc.ctrlSuffix ++ ["you don't control"] }
+  | .ownedBy { relation := .you, pred := .any } =>
+    if acc.ctrlSuffix.contains "you control" then
+      { acc with ctrlSuffix := acc.ctrlSuffix ++ ["but don't own"] }
+    else
+      { acc with thatClauses := acc.thatClauses ++ ["you don't own"] }
+  | .hasKeyword kw => { acc with withoutClauses := acc.withoutClauses ++ [kw.oracleName] }
+  | .castFrom .hand => { acc with thatClauses := acc.thatClauses ++ ["that wasn't cast from your hand"] }
+  | .castFrom z => { acc with thatClauses := acc.thatClauses ++ [s!"that wasn't cast from {renderZonePhrase z}"] }
+  | .any #[.combatRole .attacking, .combatRole .blocking] =>
+    { acc with thatClauses := acc.thatClauses ++ ["that isn't attacking or blocking"] }
+  | _ => { acc with thatClauses := acc.thatClauses ++ [s!"that isn't {printObjectPredParts ctx inner zones}"] }
+
+@[noinline] private partial def addObjectPredAtomTail (ctx : PrintCtx) (zones : ZoneSetSpec)
+    (a : ObjectPred) (acc : PredPartAcc) : PredPartAcc :=
+  match a with
+  | .controlledBy { relation := .you, pred := .any } =>
+    { acc with ctrlSuffix := acc.ctrlSuffix ++ ["you control"] }
+  | .controlledBy { relation := .opponent, pred := .any } =>
+    { acc with ctrlSuffix := acc.ctrlSuffix ++ ["an opponent controls"] }
+  | .controlledBy { relation := .teammate, pred := .any } =>
+    { acc with ctrlSuffix := acc.ctrlSuffix ++ ["a teammate controls"] }
+  | .controlledBy pf =>
+    { acc with ctrlSuffix := acc.ctrlSuffix ++ [s!"{printPlayerFilter { ctx with capitalize := false } pf} controls"] }
+  | .ownedBy { relation := .you, pred := .any } =>
+    { acc with ctrlSuffix := acc.ctrlSuffix ++ ["you own"] }
+  | .ownedBy { relation := .opponent, pred := .any } =>
+    { acc with ctrlSuffix := acc.ctrlSuffix ++ ["an opponent owns"] }
+  | .ownedBy pf =>
+    { acc with ctrlSuffix := acc.ctrlSuffix ++ [s!"{printPlayerFilter { ctx with capitalize := false } pf} owns"] }
+  | .hasKeyword kw => { acc with withClauses := acc.withClauses ++ [kw.oracleName] }
+  | .stat k op rhs =>
+    { acc with withClauses := acc.withClauses ++
+        [s!"{k.oracleWord} {renderCmpBound op (printValueExpr { ctx with capitalize := false } rhs)}"] }
+  | .statParity k .odd => { acc with withClauses := acc.withClauses ++ [s!"odd {k.oracleWord}"] }
+  | .statParity k .even => { acc with withClauses := acc.withClauses ++ [s!"even {k.oracleWord}"] }
+  | .statParity k .chosenOnSource | .statParity k (.fromStep _) =>
+    { acc with withClauses := acc.withClauses ++ [s!"{k.oracleWord} of the chosen quality"] }
+  | .counterCount (some k) .ge (.const 1) =>
+    { acc with withClauses := acc.withClauses ++ [s!"{k.countersPhrase 1} on it"] }
+  | .counterCount (some k) .eq (.const 0) =>
+    { acc with withClauses := acc.withClauses ++ [s!"no {k.oracleName} counters on it"] }
+  | .counterCount (some k) op rhs =>
+    { acc with withClauses := acc.withClauses ++
+        [s!"{renderCmpBound op (printValueExpr { ctx with capitalize := false } rhs)} {k.oracleName} counters on it"] }
+  | .counterCount none .ge (.const 1) =>
+    { acc with withClauses := acc.withClauses ++ ["a counter on it"] }
+  | .counterCount none .eq (.const 0) =>
+    { acc with withClauses := acc.withClauses ++ ["no counters on it"] }
+  | .counterCount none op rhs =>
+    { acc with withClauses := acc.withClauses ++
+        [s!"{renderCmpBound op (printValueExpr { ctx with capitalize := false } rhs)} counters on it"] }
+  | .named (.literal n) => { acc with thatClauses := acc.thatClauses ++ [s!"named {n}"] }
+  | .named .chosenOnSource => { acc with thatClauses := acc.thatClauses ++ ["with the chosen name"] }
+  | .hasDesignation .ringBearer => { acc with thatClauses := acc.thatClauses ++ ["that's a Ring-bearer"] }
+  | .hasDesignation .goaded => { acc with preMods := acc.preMods ++ ["goaded"] }
+  | .hasDesignation .prepared => { acc with preMods := acc.preMods ++ ["prepared"] }
+  | .hasDesignation .harnessed => { acc with preMods := acc.preMods ++ ["harnessed"] }
+  | .hasDesignation .saddled => { acc with preMods := acc.preMods ++ ["saddled"] }
+  | .hasDesignation .solved => { acc with preMods := acc.preMods ++ ["solved"] }
+  | .sameAs .this => { acc with thatClauses := acc.thatClauses ++ [s!"that is {ctx.selfRef}"] }
+  | .sameAs (.stepVar _) => { acc with thatClauses := acc.thatClauses ++ ["that is one of those objects"] }
+  | .sameAs _ => { acc with thatClauses := acc.thatClauses ++ ["that is that object"] }
+  | .attachedTo host =>
+    { acc with thatClauses := acc.thatClauses ++ [s!"attached to {printObjectExpr { ctx with capitalize := false } host}"] }
+  | .attachedToPlayer { relation := .you, pred := .any } =>
+    { acc with thatClauses := acc.thatClauses ++ ["attached to you"] }
+  | .attachedToPlayer pf =>
+    { acc with thatClauses := acc.thatClauses ++ [s!"attached to {printPlayerFilter { ctx with capitalize := false } pf}"] }
+  | .hasAttachment f =>
+    { acc with withClauses := acc.withClauses ++ [s!"{printObjectFilter { ctx with capitalize := false } f} attached to it"] }
+  | .targets (.object o) =>
+    { acc with thatClauses := acc.thatClauses ++ [s!"that targets {printObjectExpr { ctx with capitalize := false } o}"] }
+  | .targets (.player p) =>
+    { acc with thatClauses := acc.thatClauses ++ [s!"that targets {printPlayerExpr { ctx with capitalize := false } p}"] }
+  | .targets (.either o p) =>
+    { acc with thatClauses := acc.thatClauses ++
+        [s!"that targets {printObjectExpr { ctx with capitalize := false } o} or {printPlayerExpr { ctx with capitalize := false } p}"] }
+  | .shares ch o =>
+    match ch with
+    | .name =>
+      let oS := printObjectExpr { ctx with capitalize := false } o
+      let oWithArt :=
+        match o with
+        | .inZones .. => s!"{indefinite oS} {oS}"
+        | _ => oS
+      { acc with thatClauses := acc.thatClauses ++ [s!"with the same name as {oWithArt}"] }
+    | _ =>
+      let chS :=
+        match ch with
+        | .color => "a color"
+        | .cardType => "a card type"
+        | .creatureType => "a creature type"
+        | .subtype => "a subtype"
+        | .name => "a name"
+      { acc with thatClauses := acc.thatClauses ++ [s!"that shares {chS} with {printObjectExpr { ctx with capitalize := false } o}"] }
+  | .wasCast => { acc with thatClauses := acc.thatClauses ++ ["that was cast"] }
+  | .castFrom z => { acc with thatClauses := acc.thatClauses ++ [s!"that was cast from {renderZonePhrase z}"] }
+  | .history h => addObjectPredHistoryAtom ctx h acc
+  | .chosenAnchorIs anchor =>
+    { acc with thatClauses := acc.thatClauses ++ [s!"whose chosen option is {anchor}"] }
+  | .not inner => addObjectPredNotAtom ctx zones inner acc
+  | _ => acc
+
+@[noinline] private partial def addObjectPredAtom (ctx : PrintCtx) (zones : ZoneSetSpec)
+    (typeIsHead hasCard hasSpell hasPermCard hasToken : Bool) (acc : PredPartAcc)
+    (a : ObjectPred) : PredPartAcc :=
+  match a with
+  | .otherThan .this =>
+    { acc with preMods := acc.preMods ++ [if ctx.plural then "other" else "another"] }
+  | .otherThan .attachedHost =>
+    { acc with thatClauses := acc.thatClauses ++ ["other than enchanted creature"] }
+  | .otherThan _ =>
+    { acc with preMods := acc.preMods ++ [if ctx.plural then "other" else "another"] }
+  | .tapped true => { acc with preMods := acc.preMods ++ ["tapped"] }
+  | .tapped false => { acc with preMods := acc.preMods ++ ["untapped"] }
+  | .combatRole .attacking => { acc with preMods := acc.preMods ++ ["attacking"] }
+  | .combatRole .blocking => { acc with preMods := acc.preMods ++ ["blocking"] }
+  | .combatRole .blocked => { acc with preMods := acc.preMods ++ ["blocked"] }
+  | .combatRole .unblocked => { acc with preMods := acc.preMods ++ ["unblocked"] }
+  | .combatRole .attackingAlone => { acc with thatClauses := acc.thatClauses ++ ["that's attacking alone"] }
+  | .combatRole (.attackingPlayer who) =>
+    { acc with thatClauses := acc.thatClauses ++ [s!"attacking {printPlayerExpr { ctx with capitalize := false } who}"] }
+  | .combatRole (.blockingObject o) =>
+    { acc with thatClauses := acc.thatClauses ++ [s!"blocking {printObjectExpr { ctx with capitalize := false } o}"] }
+  | .isFaceDown true => { acc with preMods := acc.preMods ++ ["face-down"] }
+  | .isFaceDown false => { acc with preMods := acc.preMods ++ ["face-up"] }
+  | .isToken true => acc
+  | .isToken false => { acc with preMods := acc.preMods ++ ["nontoken"] }
+  | .isCommander => { acc with preMods := acc.preMods ++ ["commander"] }
+  | .isCopy true => { acc with thatClauses := acc.thatClauses ++ ["that's a copy"] }
+  | .isCopy false => { acc with thatClauses := acc.thatClauses ++ ["that isn't a copy"] }
+  | .phasedOut true => { acc with thatClauses := acc.thatClauses ++ ["that's phased out"] }
+  | .phasedOut false => acc
+  | .hasColor (.literal c) => { acc with colorMods := acc.colorMods ++ [c.englishName] }
+  | .hasColor .chosenOnSource | .hasColor (.fromStep _) =>
+    { acc with thatClauses := acc.thatClauses ++ ["of the chosen color"] }
+  | .hasColor .commanderIdentity =>
+    { acc with thatClauses := acc.thatClauses ++ ["in your commander's color identity"] }
+  | .colorCount .eq 0 => { acc with colorMods := acc.colorMods ++ ["colorless"] }
+  | .colorCount .eq 1 => { acc with colorMods := acc.colorMods ++ ["monocolored"] }
+  | .colorCount .ge 2 => { acc with colorMods := acc.colorMods ++ ["multicolored"] }
+  | .colorCount op n =>
+    { acc with thatClauses := acc.thatClauses ++ [s!"with {renderCmpBound op (toString n)} colors"] }
+  | .hasSupertype s => { acc with superMods := acc.superMods ++ [s.oracleWord] }
+  | .hasSubtype (.literal s) => { acc with subtypeMods := acc.subtypeMods ++ [s.englishName] }
+  | .hasSubtype .chosenOnSource | .hasSubtype (.fromStep _) =>
+    { acc with thatClauses := acc.thatClauses ++ ["of the chosen type"] }
+  | .hasType t =>
+    { acc with typeWords := acc.typeWords ++ [if ctx.plural && typeIsHead then t.pluralName else t.oracleWord] }
+  | .isKind .singleTargetSpell => { acc with withClauses := acc.withClauses ++ ["a single target"] }
+  | .isKind .noAbilities => { acc with withClauses := acc.withClauses ++ ["no abilities"] }
+  | .isKind .hasManaAbility => { acc with withClauses := acc.withClauses ++ ["mana abilities"] }
+  | .isKind .ofChosenCardType => { acc with thatClauses := acc.thatClauses ++ ["of the chosen type"] }
+  | .isKind _ | .all _ => acc
+  | .any ps => addObjectPredAnyAtom ctx zones typeIsHead hasCard hasSpell hasPermCard hasToken a ps acc
+  | _ => addObjectPredAtomTail ctx zones a acc
+
 private partial def printObjectPredParts (ctx : PrintCtx) (pred : ObjectPred)
-    (zones : ZoneSetSpec) : String := Id.run do
+    (zones : ZoneSetSpec) : String :=
   let rawAtoms : List ObjectPred :=
     match pred with
     | .all ps => ps.toList
@@ -238,308 +557,16 @@ private partial def printObjectPredParts (ctx : PrintCtx) (pred : ObjectPred)
   let hasSpell := atoms.any (· == .isKind .spell) || hasModalSpell || hasSingleTargetSpell
   let hasToken := atoms.any (· == .isToken true)
   let typeIsHead := !hasCard && !hasPermCard && !hasSpell && !hasToken && isBf
-  let mut preMods : List String := if hasModalSpell then ["modal"] else []
-  let mut colorMods : List String := []
-  let mut nonTypeMods : List String := []
-  let mut superMods : List String := []
-  let mut subtypeMods : List String := []
-  let mut typeWords : List String := []
-  let mut ctrlSuffix : List String := []
-  let mut withClauses : List String := []
-  let mut withoutClauses : List String := []
-  let mut thatClauses : List String := []
-  if isWorthy then
-    preMods := preMods ++ ["worthy"]
-    typeWords := typeWords ++ [if ctx.plural && typeIsHead then "creatures" else "creature"]
-  for a in atoms do
-    match a with
-    | .otherThan .this =>
-      preMods := preMods ++ [if ctx.plural then "other" else "another"]
-    | .otherThan .attachedHost =>
-      thatClauses := thatClauses ++ ["other than enchanted creature"]
-    | .otherThan _ =>
-      preMods := preMods ++ [if ctx.plural then "other" else "another"]
-    | .tapped true => preMods := preMods ++ ["tapped"]
-    | .tapped false => preMods := preMods ++ ["untapped"]
-    | .combatRole .attacking => preMods := preMods ++ ["attacking"]
-    | .combatRole .blocking => preMods := preMods ++ ["blocking"]
-    | .combatRole .blocked => preMods := preMods ++ ["blocked"]
-    | .combatRole .unblocked => preMods := preMods ++ ["unblocked"]
-    | .combatRole .attackingAlone => thatClauses := thatClauses ++ ["that's attacking alone"]
-    | .combatRole (.attackingPlayer who) =>
-      thatClauses := thatClauses ++ [s!"attacking {printPlayerExpr { ctx with capitalize := false } who}"]
-    | .combatRole (.blockingObject o) =>
-      thatClauses := thatClauses ++ [s!"blocking {printObjectExpr { ctx with capitalize := false } o}"]
-    | .isFaceDown true => preMods := preMods ++ ["face-down"]
-    | .isFaceDown false => preMods := preMods ++ ["face-up"]
-    | .isToken true => pure ()
-    | .isToken false => preMods := preMods ++ ["nontoken"]
-    | .isCommander => preMods := preMods ++ ["commander"]
-    | .isCopy true => thatClauses := thatClauses ++ ["that's a copy"]
-    | .isCopy false => thatClauses := thatClauses ++ ["that isn't a copy"]
-    | .phasedOut true => thatClauses := thatClauses ++ ["that's phased out"]
-    | .phasedOut false => pure ()
-    | .hasColor (.literal c) => colorMods := colorMods ++ [c.englishName]
-    | .hasColor .chosenOnSource | .hasColor (.fromStep _) =>
-      thatClauses := thatClauses ++ ["of the chosen color"]
-    | .hasColor .commanderIdentity => thatClauses := thatClauses ++ ["in your commander's color identity"]
-    | .not (.hasColor (.literal c)) => colorMods := colorMods ++ [s!"non{c.englishName}"]
-    | .colorCount .eq 0 => colorMods := colorMods ++ ["colorless"]
-    | .colorCount .eq 1 => colorMods := colorMods ++ ["monocolored"]
-    | .colorCount .ge 2 => colorMods := colorMods ++ ["multicolored"]
-    | .colorCount op n =>
-      thatClauses := thatClauses ++ [s!"with {renderCmpBound op (toString n)} colors"]
-    | .hasSupertype s => superMods := superMods ++ [s.oracleWord]
-    | .not (.hasSupertype s) => superMods := superMods ++ [s!"non{s.oracleWord}"]
-    | .hasSubtype (.literal s) => subtypeMods := subtypeMods ++ [s.englishName]
-    | .hasSubtype .chosenOnSource | .hasSubtype (.fromStep _) =>
-      thatClauses := thatClauses ++ ["of the chosen type"]
-    | .not (.hasSubtype (.literal s)) => subtypeMods := subtypeMods ++ [s!"non-{s.englishName}"]
-    | .hasType t =>
-      typeWords := typeWords ++ [if ctx.plural && typeIsHead then t.pluralName else t.oracleWord]
-    | .not (.hasType t) => nonTypeMods := nonTypeMods ++ [s!"non{t.oracleWord}"]
-    | .isKind .singleTargetSpell => withClauses := withClauses ++ ["a single target"]
-    | .isKind .noAbilities => withClauses := withClauses ++ ["no abilities"]
-    | .isKind .hasManaAbility => withClauses := withClauses ++ ["mana abilities"]
-    | .isKind .ofChosenCardType => thatClauses := thatClauses ++ ["of the chosen type"]
-    | .isKind _ => pure ()
-    | .any ps =>
-      if a == ObjectPred.historic then
-        superMods := superMods ++ ["historic"]
-      else if ps == #[.combatRole .attacking, .combatRole .blocking] then
-        preMods := preMods ++ ["attacking or blocking"]
-      else if let some (op1, rhs1) :=
-          (match ps.toList with
-           | [.stat .power op1 rhs1, .stat .toughness op2 rhs2] =>
-             if op1 == op2 && rhs1 == rhs2 then some (op1, rhs1) else none
-           | _ => none) then
-        withClauses := withClauses ++
-          [s!"power or toughness {renderCmpBound op1 (printValueExpr { ctx with capitalize := false } rhs1)}"]
-      else if ps.all (fun | .hasType _ => true | _ => false) then
-        let ws := ps.toList.filterMap (fun
-          | .hasType t => some (if ctx.plural && typeIsHead then t.pluralName else t.oracleWord)
-          | _ => none)
-        typeWords := typeWords ++ [orJoin ws]
-      else if ps.all (fun | .hasColor (.literal _) => true | _ => false) then
-        let cs := ps.toList.filterMap (fun
-          | .hasColor (.literal c) => some c.englishName
-          | _ => none)
-        colorMods := colorMods ++ [orJoin cs]
-      else if ps.all (fun | .hasSubtype (.literal _) => true | _ => false) then
-        let ss := ps.toList.filterMap (fun
-          | .hasSubtype (.literal s) => some s.englishName
-          | _ => none)
-        subtypeMods := subtypeMods ++ [orJoin ss]
-      else if ps.all (fun | .hasKeyword _ => true | _ => false) then
-        let ks := ps.toList.filterMap (fun
-          | .hasKeyword k => some k.oracleName
-          | _ => none)
-        withClauses := withClauses ++ [orJoin ks]
-      else
-        let mixedWord? : ObjectPred → Option String
-          | .hasType t => some (if ctx.plural && typeIsHead then t.pluralName else t.oracleWord)
-          | .hasSubtype (.literal s) => some (if ctx.plural && typeIsHead then s.pluralName else s.englishName)
-          | .hasSupertype s => some s.oracleWord
-          | .all #[.hasType t1, .hasType t2] =>
-            some s!"{t1.oracleWord} {if ctx.plural && typeIsHead then t2.pluralName else t2.oracleWord}"
-          | .all #[.hasSupertype s, .hasType t]
-          | .all #[.hasType t, .hasSupertype s] =>
-            some s!"{s.oracleWord} {if ctx.plural && typeIsHead then t.pluralName else t.oracleWord}"
-          | .all #[.hasSupertype s, .hasSubtype (.literal sub)]
-          | .all #[.hasSubtype (.literal sub), .hasSupertype s] =>
-            some s!"{s.oracleWord} {if ctx.plural && typeIsHead then sub.pluralName else sub.englishName}"
-          | .all #[.not (.hasType neg), .hasType t]
-          | .all #[.hasType t, .not (.hasType neg)] =>
-            some s!"non{neg.oracleWord} {if ctx.plural && typeIsHead then t.pluralName else t.oracleWord}"
-          | .all #[.not (.hasSubtype (.literal s)), .hasType t]
-          | .all #[.hasType t, .not (.hasSubtype (.literal s))] =>
-            some s!"non-{s.englishName} {if ctx.plural && typeIsHead then t.pluralName else t.oracleWord}"
-          | _ => none
-        let mixedWords := ps.toList.filterMap mixedWord?
-        if mixedWords.length == ps.size && !mixedWords.isEmpty then
-          typeWords := typeWords ++ [orJoin mixedWords]
-        else if typeWords.isEmpty && subtypeMods.isEmpty && !hasCard && !hasSpell && !hasPermCard && !hasToken then
-          typeWords := typeWords ++
-            [String.intercalate " or " (ps.toList.map (printObjectPredParts ctx · zones))]
-        else
-          thatClauses := thatClauses ++
-            [String.intercalate " or " (ps.toList.map (printObjectPredParts ctx · zones))]
-    | .controlledBy { relation := .you, pred := .any } =>
-      ctrlSuffix := ctrlSuffix ++ ["you control"]
-    | .controlledBy { relation := .opponent, pred := .any } =>
-      ctrlSuffix := ctrlSuffix ++ ["an opponent controls"]
-    | .controlledBy { relation := .teammate, pred := .any } =>
-      ctrlSuffix := ctrlSuffix ++ ["a teammate controls"]
-    | .controlledBy pf =>
-      ctrlSuffix := ctrlSuffix ++ [s!"{printPlayerFilter { ctx with capitalize := false } pf} controls"]
-    | .ownedBy { relation := .you, pred := .any } =>
-      ctrlSuffix := ctrlSuffix ++ ["you own"]
-    | .ownedBy { relation := .opponent, pred := .any } =>
-      ctrlSuffix := ctrlSuffix ++ ["an opponent owns"]
-    | .ownedBy pf =>
-      ctrlSuffix := ctrlSuffix ++ [s!"{printPlayerFilter { ctx with capitalize := false } pf} owns"]
-    | .not (.controlledBy { relation := .you, pred := .any }) =>
-      ctrlSuffix := ctrlSuffix ++ ["you don't control"]
-    | .not (.ownedBy { relation := .you, pred := .any }) =>
-      if ctrlSuffix.contains "you control" then
-        ctrlSuffix := ctrlSuffix ++ ["but don't own"]
-      else
-        thatClauses := thatClauses ++ ["you don't own"]
-    | .hasKeyword kw => withClauses := withClauses ++ [kw.oracleName]
-    | .not (.hasKeyword kw) => withoutClauses := withoutClauses ++ [kw.oracleName]
-    | .stat k op rhs =>
-      withClauses := withClauses ++
-        [s!"{k.oracleWord} {renderCmpBound op (printValueExpr { ctx with capitalize := false } rhs)}"]
-    | .statParity k .odd => withClauses := withClauses ++ [s!"odd {k.oracleWord}"]
-    | .statParity k .even => withClauses := withClauses ++ [s!"even {k.oracleWord}"]
-    | .statParity k .chosenOnSource | .statParity k (.fromStep _) =>
-      withClauses := withClauses ++ [s!"{k.oracleWord} of the chosen quality"]
-    | .counterCount (some k) .ge (.const 1) =>
-      withClauses := withClauses ++ [s!"{k.countersPhrase 1} on it"]
-    | .counterCount (some k) .eq (.const 0) =>
-      withClauses := withClauses ++ [s!"no {k.oracleName} counters on it"]
-    | .counterCount (some k) op rhs =>
-      withClauses := withClauses ++
-        [s!"{renderCmpBound op (printValueExpr { ctx with capitalize := false } rhs)} {k.oracleName} counters on it"]
-    | .counterCount none .ge (.const 1) =>
-      withClauses := withClauses ++ ["a counter on it"]
-    | .counterCount none .eq (.const 0) =>
-      withClauses := withClauses ++ ["no counters on it"]
-    | .counterCount none op rhs =>
-      withClauses := withClauses ++
-        [s!"{renderCmpBound op (printValueExpr { ctx with capitalize := false } rhs)} counters on it"]
-    | .named (.literal n) => thatClauses := thatClauses ++ [s!"named {n}"]
-    | .named .chosenOnSource => thatClauses := thatClauses ++ ["with the chosen name"]
-    | .hasDesignation .ringBearer => thatClauses := thatClauses ++ ["that's a Ring-bearer"]
-    | .hasDesignation .goaded => preMods := preMods ++ ["goaded"]
-    | .hasDesignation .prepared => preMods := preMods ++ ["prepared"]
-    | .hasDesignation .harnessed => preMods := preMods ++ ["harnessed"]
-    | .hasDesignation .saddled => preMods := preMods ++ ["saddled"]
-    | .hasDesignation .solved => preMods := preMods ++ ["solved"]
-    | .sameAs .this => thatClauses := thatClauses ++ [s!"that is {ctx.selfRef}"]
-    | .sameAs (.stepVar _) => thatClauses := thatClauses ++ ["that is one of those objects"]
-    | .sameAs _ => thatClauses := thatClauses ++ ["that is that object"]
-    | .attachedTo host =>
-      thatClauses := thatClauses ++ [s!"attached to {printObjectExpr { ctx with capitalize := false } host}"]
-    | .attachedToPlayer { relation := .you, pred := .any } =>
-      thatClauses := thatClauses ++ ["attached to you"]
-    | .attachedToPlayer pf =>
-      thatClauses := thatClauses ++ [s!"attached to {printPlayerFilter { ctx with capitalize := false } pf}"]
-    | .hasAttachment f =>
-      withClauses := withClauses ++ [s!"{printObjectFilter { ctx with capitalize := false } f} attached to it"]
-    | .targets (.object o) =>
-      thatClauses := thatClauses ++ [s!"that targets {printObjectExpr { ctx with capitalize := false } o}"]
-    | .targets (.player p) =>
-      thatClauses := thatClauses ++ [s!"that targets {printPlayerExpr { ctx with capitalize := false } p}"]
-    | .targets (.either o p) =>
-      thatClauses := thatClauses ++
-        [s!"that targets {printObjectExpr { ctx with capitalize := false } o} or {printPlayerExpr { ctx with capitalize := false } p}"]
-    | .shares ch o =>
-      match ch with
-      | .name =>
-        let oS := printObjectExpr { ctx with capitalize := false } o
-        let oWithArt :=
-          match o with
-          | .inZones .. => s!"{indefinite oS} {oS}"
-          | _ => oS
-        thatClauses := thatClauses ++ [s!"with the same name as {oWithArt}"]
-      | _ =>
-        let chS :=
-          match ch with
-          | .color => "a color"
-          | .cardType => "a card type"
-          | .creatureType => "a creature type"
-          | .subtype => "a subtype"
-          | .name => "a name"
-        thatClauses := thatClauses ++ [s!"that shares {chS} with {printObjectExpr { ctx with capitalize := false } o}"]
-    | .wasCast => thatClauses := thatClauses ++ ["that was cast"]
-    | .castFrom z => thatClauses := thatClauses ++ [s!"that was cast from {renderZonePhrase z}"]
-    | .not (.castFrom .hand) => thatClauses := thatClauses ++ ["that wasn't cast from your hand"]
-    | .not (.castFrom z) => thatClauses := thatClauses ++ [s!"that wasn't cast from {renderZonePhrase z}"]
-    | .not (.any #[.combatRole .attacking, .combatRole .blocking]) =>
-      thatClauses := thatClauses ++ ["that isn't attacking or blocking"]
-    | .history .enteredThisTurn => thatClauses := thatClauses ++ ["that entered this turn"]
-    | .history (.enteredFrom z yourZ) =>
-      let zS := if yourZ then s!"your {z.englishName}" else renderZonePhrase z
-      thatClauses := thatClauses ++ [s!"that entered from {zS}"]
-    | .history .attackedThisTurn => thatClauses := thatClauses ++ ["that attacked this turn"]
-    | .history (.dealtDamageThisTurn combatOnly rec? thisTurnOnly) =>
-      let dmg := if combatOnly then "combat damage" else "damage"
-      let recS :=
-        match rec? with
-        | none | some .any => ""
-        | some (.player pf) => s!" to {printPlayerFilter { ctx with capitalize := false } pf}"
-        | some (.object f) => s!" to {printObjectFilter { ctx with capitalize := false } f}"
-        | some (.playerOrObject pf f) =>
-          s!" to {printPlayerFilter { ctx with capitalize := false } pf} or {printObjectFilter { ctx with capitalize := false } f}"
-      let whenS := if thisTurnOnly then " this turn" else ""
-      thatClauses := thatClauses ++ [s!"that dealt {dmg}{recS}{whenS}"]
-    | .history .wasDealtDamageThisTurn =>
-      thatClauses := thatClauses ++ ["that was dealt damage this turn"]
-    | .history .wasDealtDamageByThisThisTurn =>
-      thatClauses := thatClauses ++ [s!"dealt damage by {ctx.selfRef} this turn"]
-    | .history (.receivedCounterThisTurn kind? byPlayer?) =>
-      let kS := match kind? with
-        | some k => s!"one or more {k.oracleName} counters"
-        | none => "one or more counters"
-      let whoS := match byPlayer? with
-        | some { relation := .you, pred := .any } => "you've put"
-        | some pf => s!"{printPlayerFilter { ctx with capitalize := false } pf} put"
-        | none => "had"
-      if byPlayer?.isSome then
-        thatClauses := thatClauses ++ [s!"that {whoS} {kS} on this turn"]
-      else
-        thatClauses := thatClauses ++ [s!"that had {kS} put on it this turn"]
-    | .history .putIntoGraveyardFromBattlefieldThisTurn =>
-      thatClauses := thatClauses ++ ["that were put there from the battlefield this turn"]
-    | .history .putIntoGraveyardFromAnywhereThisTurn =>
-      thatClauses := thatClauses ++ ["that were put there from anywhere this turn"]
-    | .history .putIntoGraveyardFromLibraryThisTurn =>
-      thatClauses := thatClauses ++ ["that was put there from their library this turn"]
-    | .history .drawnThisTurn =>
-      thatClauses := thatClauses ++ ["drawn this turn"]
-    | .chosenAnchorIs anchor =>
-      thatClauses := thatClauses ++ [s!"whose chosen option is {anchor}"]
-    | .not inner =>
-      thatClauses := thatClauses ++ [s!"that isn't {printObjectPredParts ctx inner zones}"]
-    | .all _ => pure ()
-  let headNoun : List String :=
-    if hasSpell then
-      typeWords ++ [if ctx.plural then "spells" else "spell"]
-    else if hasPermCard then
-      typeWords ++ [if ctx.plural then "permanent cards" else "permanent card"]
-    else if hasCard then
-      typeWords ++ [if ctx.plural then "cards" else "card"]
-    else if hasToken then
-      typeWords ++ [if ctx.plural then "tokens" else "token"]
-    else if !typeWords.isEmpty then
-      if isStack then typeWords ++ [if ctx.plural then "spells" else "spell"]
-      else if !isBf then typeWords ++ [if ctx.plural then "cards" else "card"]
-      else typeWords
-    else if !subtypeMods.isEmpty then
-      if isStack then [if ctx.plural then "spells" else "spell"]
-      else if !isBf then [if ctx.plural then "cards" else "card"]
-      else []
-    else if isStack then
-      [if ctx.plural then "spells" else "spell"]
-    else if isBf then
-      [if ctx.plural then "permanents" else "permanent"]
-    else
-      [if ctx.plural then "cards" else "card"]
+  let initAcc : PredPartAcc := {
+    preMods := (if hasModalSpell then ["modal"] else []) ++ (if isWorthy then ["worthy"] else [])
+    typeWords := if isWorthy then [if ctx.plural && typeIsHead then "creatures" else "creature"] else []
+  }
+  let acc := atoms.foldl (addObjectPredAtom ctx zones typeIsHead hasCard hasSpell hasPermCard hasToken) initAcc
   let zoneSuffix :=
     match printZoneSetSuffix ctx zones with
     | some z => [z]
     | none => []
-  let withSuffix :=
-    if withClauses.isEmpty then []
-    else ["with " ++ String.intercalate " and " withClauses]
-  let withoutSuffix :=
-    if withoutClauses.isEmpty then []
-    else ["without " ++ String.intercalate " and " withoutClauses]
-  let parts :=
-    preMods ++ colorMods ++ nonTypeMods ++ superMods ++ subtypeMods ++ headNoun ++
-      ctrlSuffix ++ zoneSuffix ++ withSuffix ++ withoutSuffix ++ thatClauses
-  return String.intercalate " " (parts.filter (!·.isEmpty))
+  assembleObjectPredParts ctx isBf isStack hasCard hasPermCard hasSpell hasToken zoneSuffix acc
 
 private partial def printObjectFilter (ctx : PrintCtx) (f : ObjectFilter) : String :=
   printObjectPredParts ctx f.pred f.zones

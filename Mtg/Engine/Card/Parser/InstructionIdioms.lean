@@ -455,10 +455,10 @@ and `", then reveal/exile/look"` library sequences. -/
           return some { ctx := { ctx3 with lastRevealUntilPred? := revPred? }, steps := steps.push (v1?, i1) |>.push (some v2, inspI), idx := idx + consumed }
   return none
 
-/-- Sections 2c2–2d: Cloak and Dagger, Super-Adaptoid, choose-a-counter,
-Salt Vampire, Vulcan Mind-Meld, Pavel Chekov, and opponent-reveal discard/exile. -/
-@[noinline] private def tryParseHandAndCounterMultiIdiom?
-    (qp : QuotedAbilityParsers) (sents : Array String) (sl : LowerSlice) (st : EffectLoopState) :
+/-- Sections 2c2–2c7: Cloak and Dagger, Super-Adaptoid, choose-a-counter,
+Salt Vampire, Vulcan Mind-Meld, and Pavel Chekov. -/
+@[noinline] private def tryParseHandAndCounterMultiIdiomA?
+    (sents : Array String) (sl : LowerSlice) (st : EffectLoopState) :
     Option EffectLoopState := Id.run do
   let ctx := st.ctx
   let steps := st.steps
@@ -579,6 +579,17 @@ Salt Vampire, Vulcan Mind-Meld, Pavel Chekov, and opponent-reveal discard/exile.
               idx := idx + 3
             }
 
+  return none
+
+/-- Sections 2d–2d1c: opponent-reveal discard/exile, Council's dilemma, and Sylvan Library. -/
+@[noinline] private def tryParseHandAndCounterMultiIdiomB?
+    (qp : QuotedAbilityParsers) (sents : Array String) (sl : LowerSlice) (st : EffectLoopState) :
+    Option EffectLoopState := Id.run do
+  let ctx := st.ctx
+  let steps := st.steps
+  let idx := st.idx
+  let sLow := sl.low
+
   -- 2d. 3-sentence `"<opponent> reveals ... You choose <card> ... <who> discards/exiles that card."`
   if sl.endsWithLow " reveals their hand" || sLow.contains " reveals a number of cards from their hand equal to " then
     if h2 : idx + 2 < sents.size then
@@ -677,6 +688,14 @@ Salt Vampire, Vulcan Mind-Meld, Pavel Chekov, and opponent-reveal discard/exile.
             }
 
   return none
+
+/-- Sections 2c2–2d: Cloak and Dagger, Super-Adaptoid, choose-a-counter,
+Salt Vampire, Vulcan Mind-Meld, Pavel Chekov, and opponent-reveal discard/exile. -/
+@[noinline] private def tryParseHandAndCounterMultiIdiom?
+    (qp : QuotedAbilityParsers) (sents : Array String) (sl : LowerSlice) (st : EffectLoopState) :
+    Option EffectLoopState :=
+  (tryParseHandAndCounterMultiIdiomA? sents sl st).orElse fun _ =>
+  tryParseHandAndCounterMultiIdiomB? qp sents sl st
 
 /-- Sections 2d2–2e: multi-sentence reflexive/delayed triggers, multi-sentence
 `for each`, discard-count follow-ups, and `instead choose` target alt-domains. -/

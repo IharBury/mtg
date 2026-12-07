@@ -300,6 +300,22 @@ namespace Game
     else if g.over then
       g.completeActiveResolutions
     else g
+  | .resumeAdditionalSacrificeAfterLeave p =>
+    if g.over then
+      g.completeActiveResolutions
+    else if let some prop := g.proposedSpell then
+      if prop.caster == p && g.stillInGame p then
+        g.advanceProposalWindowWith drain .afterAdditionalCost
+      else g
+    else g
+  | .resumeAssistPlayerAfterLeave p =>
+    if g.over then
+      g.completeActiveResolutions
+    else if let some prop := g.proposedSpell then
+      if prop.caster == p && g.stillInGame p then
+        g.advanceProposalWindowWith drain .afterPhyrexian
+      else g
+    else g
   | .resumeAssistPayAfterLeave p =>
     if g.over then
       g.completeActiveResolutions
@@ -440,6 +456,7 @@ partial def stepPostStepWith (g : Game) (drain : TrampolineDrain) (step : PostSt
     stepPostStepEntryAndDiscard g drain step
   | .resumeChooseModeAfterLeave .. | .resumeChooseTargetsAfterLeave ..
   | .resumeTriggerModesAfterLeave .. | .resumeProposalCostAfterLeave ..
+  | .resumeAdditionalSacrificeAfterLeave .. | .resumeAssistPlayerAfterLeave ..
   | .resumeAssistPayAfterLeave .. =>
     stepPostStepLeaveResume g drain step
   | .grantAdventureExilePermission .. | .finishExileUntilSourceLeaves ..

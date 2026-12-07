@@ -16,12 +16,16 @@ namespace Mtg.Demo
 open Mtg.Engine
 open Mtg.Engine.Catalog
 
+/-- First card in `catalog` whose English name matches, ignoring case. -/
+def findCardIn? (catalog : Array CardDef) (name : String) : Option CardDef :=
+  let lower := name.map Char.toLower
+  match catalog.find? (fun c => c.name == name) with
+  | some c => some c
+  | none => catalog.find? (fun c => c.name.map Char.toLower == lower)
+
 /-- First supported catalog card whose English name matches, ignoring case. -/
 def supportedCard? (name : String) : Option CardDef :=
-  let lower := name.map Char.toLower
-  match supportedCatalogCards.find? (fun c => c.name == name) with
-  | some c => some c
-  | none => supportedCatalogCards.find? (fun c => c.name.map Char.toLower == lower)
+  findCardIn? supportedCatalogCards name
 
 /-- Leading copy count and the remaining card name, if the line starts with
 a number and a separator (`4 Name` or `4x Name`). -/
@@ -72,8 +76,8 @@ def isSideboardHeader (raw : String) : Bool :=
 def isDeckHeader (raw : String) : Bool :=
   raw.trimAscii.copy.map Char.toLower == "deck"
 
-/-- Expand a deck list into its main deck and sideboard (CR 100.4). -/
-def parseDeckListWithSideboard (lines : Array String) :
+/-- Expand a deck list into its main deck and sideboard using `catalog` (CR 100.4). -/
+def parseDeckListWithSideboardIn (catalog : Array CardDef) (lines : Array String) :
     Except String (Array CardDef × Array CardDef) := do
   let mut cards : Array CardDef := #[]
   let mut side : Array CardDef := #[]
@@ -91,7 +95,7 @@ def parseDeckListWithSideboard (lines : Array String) :
       | some (n, name) =>
         if n == 0 then
           throw s!"line {i}: count must be at least 1"
-        match supportedCard? name with
+        match findCardIn? catalog name with
         | none => throw s!"line {i}: unsupported card: {name}"
         | some c =>
           if sideboard then side := side ++ copies n c
@@ -100,9 +104,18 @@ def parseDeckListWithSideboard (lines : Array String) :
     throw "Deck list is empty"
   return (cards, side)
 
+/-- Expand a deck list into cards from `catalog`. Sideboard lines are omitted. -/
+def parseDeckListIn (catalog : Array CardDef) (lines : Array String) : Except String (Array CardDef) :=
+  (parseDeckListWithSideboardIn catalog lines).map (·.1)
+
+/-- Expand a deck list into its main deck and sideboard (CR 100.4). -/
+def parseDeckListWithSideboard (lines : Array String) :
+    Except String (Array CardDef × Array CardDef) :=
+  parseDeckListWithSideboardIn supportedCatalogCards lines
+
 /-- Expand a deck list into catalog cards. Sideboard lines are omitted. -/
 def parseDeckList (lines : Array String) : Except String (Array CardDef) :=
-  (parseDeckListWithSideboard lines).map (·.1)
+  parseDeckListIn supportedCatalogCards lines
 
 /-- Read a deck list file and resolve every name against the supported catalog. -/
 def loadDeckListFile (path : String) : IO (Except String (Array CardDef × Array CardDef)) := do

@@ -408,7 +408,6 @@ def countSimple (ks : Array KeywordAbility) (s : SimpleKeyword) : Nat :=
 @[inline] def hasShroud (ks : Array KeywordAbility) : Bool := hasSimple ks .shroud
 @[inline] def hasFear (ks : Array KeywordAbility) : Bool := hasSimple ks .fear
 @[inline] def hasRebound (ks : Array KeywordAbility) : Bool := hasSimple ks .rebound
-@[inline] def hasPartner (ks : Array KeywordAbility) : Bool := hasSimple ks .partner
 @[inline] def hasDelve (ks : Array KeywordAbility) : Bool := hasSimple ks .delve
 @[inline] def hasStorm (ks : Array KeywordAbility) : Bool := hasSimple ks .storm
 /-- True when `ks` grants unconditional hexproof (CR 702.11). -/

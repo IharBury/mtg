@@ -154,6 +154,251 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
     let (g, cause) := g.allocDelayedCause (some p)
     g.resolveCascadeLoop p maxMv cause
 
+@[noinline] private def checkCleanAltPermError (g : Game) (prop : ProposedSpell)
+    (spell : GameObject) (fallbackMsg : String) : Except String Unit := do
+  let preSpell := { spell with
+    id := prop.original.id
+    zone := prop.original.zone
+    exiledBy := prop.original.exiledBy
+    controller := some prop.caster }
+  let allExilePerms := g.playPermissionsFor prop.caster preSpell
+  let contClean := allExilePerms.filter PlayPermission.isCleanAlt
+  let hasNullSummoner := preSpell.zone == .exile && g.mayCastExiledBySource prop.caster preSpell
+  if !allExilePerms.isEmpty && contClean.isEmpty && !prop.resolutionCast && !hasNullSummoner then
+    throw "You can't apply more than one alternative cost to a spell (CR 118.9a)"
+  throw fallbackMsg
+
+@[noinline] private def declineAlternativeCastToProposed (g : Game) (prop : ProposedSpell)
+    (spell : GameObject) (rawFace kwFace : CardDef) (choice : AlternativeCastChoice) :
+    Except String Game := do
+  match choice with
+  | .morph =>
+    if prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone && kwFace.morph.isSome then
+      let effPerm :=
+        if prop.resolutionCast then
+          some { (prop.origPerm.getD { player := prop.caster }) with
+            ignoreTiming :=
+              prop.resolutionIgnoreTiming || prop.origPerm.any (·.ignoreTiming) }
+        else prop.origPerm
+      g.validateFrontFaceCast prop.caster prop.original rawFace
+        (origPermOverride := effPerm)
+        (excludeIdOverride := some prop.spellId)
+    if let some maxMv := prop.maxCastManaValue? then
+      let mv := g.objectManaValue spell
+      if mv > maxMv then
+        throw s!"{rawFace.name} has mana value {mv} (must be {maxMv} or less)"
+    return g.changeProposals #[.morphAnnounced true]
+  | .impending =>
+    return g.changeProposals #[.impendingAnnounced true]
+  | .costSpec | .evoke | .escape =>
+    if Game.isNoManaCostSuspendCard rawFace then
+      throw s!"{rawFace.name} has no mana cost and must be cast using an alternative cost (CR 118.6)"
+    return g.changeProposals #[.altCostAnnounced true]
+  | .overload =>
+    return g.changeProposals #[.overloadAnnounced true, .overloaded false]
+  | .freeColorless =>
+    if Game.isNoManaCostSuspendCard rawFace then
+      throw s!"{rawFace.name} has no mana cost and must be cast using an alternative cost (CR 118.6)"
+    return g.changeProposals #[.freeColorlessAnnounced true]
+
+@[noinline] private def applyMorphToProposed (g : Game) (prop : ProposedSpell)
+    (spell : GameObject) (kwFace : CardDef) : Except String Game := do
+  if kwFace.morph.isNone then
+    throw "That spell has no morph cost"
+  if g.spellNameForbidden "" then
+    throw "Nameless spells can't be cast"
+  if let some err := g.spellCastRuleForbiddenError? prop.caster prop.original morphSpellFace then
+    throw err
+  if prop.original.zone == .graveyard prop.original.owner then
+    throw "Morph can't be used when casting from a graveyard (CR 702.37a)"
+  let some morphPerm := g.proposalAltCleanPerm? prop morphSpellFace
+    | checkCleanAltPermError g prop spell "Morph can be cast face down only when you could cast a creature spell (CR 702.37a)"
+      return g
+  let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.morph]))
+  let spell' := (g.findObject? prop.spellId).getD spell
+  let prop' : ProposedSpell :=
+    { prop with
+      chosenAltCast := some .morph
+      morphAnnounced := true
+      payLife := 0
+      alternativeCost := true
+      origPerm := morphPerm
+      needsSacrificeOther := false
+      needsDiscardCard := false }
+  let (_, cost) := prop'.effectiveFaceAndCost g spell'
+  return g.changeProposals
+    #[.chosenAltCast (some .morph), .morphAnnounced true, .cost cost, .payLife 0,
+      .alternativeCost true, .origPerm morphPerm, .needsSacrificeOther false,
+      .needsDiscardCard false]
+
+@[noinline] private def applyImpendingToProposed (g : Game) (prop : ProposedSpell)
+    (spell : GameObject) (rawFace kwFace : CardDef) : Except String Game := do
+  let some (n, alt) := kwFace.impending | throw "That spell has no impending cost"
+  let impFace : CardDef := { rawFace with manaCost := alt }
+  let some impPerm := g.proposalAltCleanPerm? prop impFace
+    | checkCleanAltPermError g prop spell s!"{rawFace.name} has sorcery speed"
+      return g
+  let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.impending n]))
+  let prop' : ProposedSpell :=
+    { prop with
+      chosenAltCast := some .impending
+      impendingAnnounced := true
+      payLife := 0
+      alternativeCost := true
+      origPerm := impPerm }
+  let (_, cost) := prop'.effectiveFaceAndCost g spell
+  return g.changeProposals
+    #[.chosenAltCast (some .impending), .impendingAnnounced true, .cost cost, .payLife 0,
+      .alternativeCost true, .origPerm impPerm]
+
+@[noinline] private def applyCostSpecToProposed (g : Game) (prop : ProposedSpell)
+    (spell : GameObject) (rawFace : CardDef) : Except String Game := do
+  let some (cs, onceSrc?) := g.spellStaticAltCostWithSource? prop.caster spell rawFace
+      (origZoneKind := prop.original.zone.kind)
+    | throw "That spell has no alternative cost"
+  let altFace : CardDef := { rawFace with manaCost := cs.mana }
+  let some altPerm := g.proposalAltCleanPerm? prop altFace
+    | checkCleanAltPermError g prop spell s!"{rawFace.name} can't be cast for its alternative cost"
+      return g
+  if !g.canPayStaticAltCostNonMana prop.caster prop.spellId cs then
+    throw s!"{(g.player prop.caster).name} cannot pay {cs.toNotation}"
+  let g :=
+    match onceSrc? with
+    | some srcId => g.record (GameEvent.optionalOnceActed g.turnNumber prop.caster srcId)
+    | none => g
+  let g :=
+    if !cs.mana.containsX && spell.chosenX.isSome then
+      g.changeObject spell.id (.chosenX (some 0))
+    else g
+  let spell' := (g.findObject? prop.spellId).getD spell
+  let prop' : ProposedSpell :=
+    { prop with
+      chosenAltCast := some .costSpec
+      altCostAnnounced := true
+      altCostSpec? := some cs
+      payLife := cs.payLife
+      alternativeCost := true
+      origPerm := altPerm }
+  let (_, cost) := prop'.effectiveFaceAndCost g spell'
+  return g.changeProposals
+    #[.chosenAltCast (some .costSpec), .altCostAnnounced true, .altCostSpec (some cs),
+      .cost cost, .payLife cs.payLife, .alternativeCost true, .origPerm altPerm]
+
+@[noinline] private def applyEvokeToProposed (g : Game) (prop : ProposedSpell)
+    (spell : GameObject) (rawFace kwFace : CardDef) : Except String Game := do
+  let some cs := spellEvokeCost? kwFace
+    | throw "That spell has no evoke cost"
+  let altFace : CardDef := { rawFace with manaCost := cs.mana }
+  let some altPerm := g.proposalAltCleanPerm? prop altFace
+    | checkCleanAltPermError g prop spell s!"{rawFace.name} can't be cast for its evoke cost"
+      return g
+  if !g.canPayStaticAltCostNonMana prop.caster prop.spellId cs then
+    throw s!"{(g.player prop.caster).name} cannot pay {cs.toNotation}"
+  let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.evoke]))
+  let g :=
+    if !cs.mana.containsX && spell.chosenX.isSome then
+      g.changeObject spell.id (.chosenX (some 0))
+    else g
+  let spell' := (g.findObject? prop.spellId).getD spell
+  let prop' : ProposedSpell :=
+    { prop with
+      chosenAltCast := some .evoke
+      altCostAnnounced := true
+      altCostSpec? := some cs
+      payLife := cs.payLife
+      alternativeCost := true
+      origPerm := altPerm }
+  let (_, cost) := prop'.effectiveFaceAndCost g spell'
+  return g.changeProposals
+    #[.chosenAltCast (some .evoke), .altCostAnnounced true, .altCostSpec (some cs),
+      .cost cost, .payLife cs.payLife, .alternativeCost true, .origPerm altPerm]
+
+@[noinline] private def applyEscapeToProposed (g : Game) (prop : ProposedSpell)
+    (spell : GameObject) (rawFace : CardDef) : Except String Game := do
+  let escCosts := g.playableEscapeCosts prop.caster prop.original rawFace
+  let some cs := escCosts[0]?
+    | throw "That spell has no escape cost"
+  let altFace : CardDef := { rawFace with manaCost := cs.mana }
+  let some altPerm := g.proposalAltCleanPerm? prop altFace
+    | checkCleanAltPermError g prop spell s!"{rawFace.name} can't be cast for its escape cost"
+      return g
+  let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.escape]))
+  let spell' := (g.findObject? prop.spellId).getD spell
+  let prop' : ProposedSpell :=
+    { prop with
+      chosenAltCast := some .escape
+      altCostAnnounced := true
+      altCostSpec? := some cs
+      payLife := cs.payLife
+      alternativeCost := true
+      origPerm := altPerm }
+  let (_, cost) := prop'.effectiveFaceAndCost g spell'
+  return g.changeProposals
+    #[.chosenAltCast (some .escape), .altCostAnnounced true, .altCostSpec (some cs),
+      .cost cost, .payLife cs.payLife, .alternativeCost true, .origPerm altPerm]
+
+@[noinline] private def applyOverloadToProposed (g : Game) (prop : ProposedSpell)
+    (spell : GameObject) (rawFace kwFace : CardDef) : Except String Game := do
+  let some cs := spellOverloadCost? kwFace
+    | throw "That spell has no overload cost"
+  let altFace : CardDef := { rawFace with manaCost := cs.mana }
+  let some altPerm := g.proposalAltCleanPerm? prop altFace
+    | checkCleanAltPermError g prop spell s!"{rawFace.name} can't be cast for its overload cost"
+      return g
+  let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.overload]))
+  let g :=
+    if !cs.mana.containsX && spell.chosenX.isSome then
+      g.changeObject spell.id (.chosenX (some 0))
+    else g
+  let spell' := (g.findObject? prop.spellId).getD spell
+  let prop' : ProposedSpell :=
+    { prop with
+      chosenAltCast := some .overload
+      overloadAnnounced := true
+      overloaded := true
+      altCostSpec? := some cs
+      payLife := cs.payLife
+      alternativeCost := true
+      origPerm := altPerm }
+  let (_, cost) := prop'.effectiveFaceAndCost g spell'
+  return g.changeProposals
+    #[.chosenAltCast (some .overload), .overloadAnnounced true, .overloaded true,
+      .altCostSpec (some cs), .cost cost, .payLife cs.payLife,
+      .alternativeCost true, .origPerm altPerm]
+
+@[noinline] private def applyFreeColorlessToProposed (g : Game) (prop : ProposedSpell)
+    (spell : GameObject) (rawFace : CardDef) : Except String Game := do
+  let some (cs, onceSrc?) := g.spellStaticAltCostWithSource? prop.caster spell rawFace
+      (origZoneKind := prop.original.zone.kind)
+    | throw "That spell has no free colorless alternative cost"
+  let altFace : CardDef := { rawFace with manaCost := cs.mana }
+  let some altPerm := g.proposalAltCleanPerm? prop altFace
+    | checkCleanAltPermError g prop spell s!"{rawFace.name} can't be cast for its alternative cost"
+      return g
+  let g :=
+    match onceSrc? with
+    | some srcId => g.record (GameEvent.optionalOnceActed g.turnNumber prop.caster srcId)
+    | none => g
+  let g :=
+    if !cs.mana.containsX && spell.chosenX.isSome then
+      g.changeObject spell.id (.chosenX (some 0))
+    else g
+  let spell' := (g.findObject? prop.spellId).getD spell
+  let prop' : ProposedSpell :=
+    { prop with
+      chosenAltCast := some .freeColorless
+      freeColorlessAnnounced := true
+      altCostSpec? := some cs
+      altCostSourceId? := onceSrc?
+      payLife := cs.payLife
+      alternativeCost := true
+      origPerm := altPerm }
+  let (_, cost) := prop'.effectiveFaceAndCost g spell'
+  return g.changeProposals
+    #[.chosenAltCast (some .freeColorless), .freeColorlessAnnounced true,
+      .altCostSpec (some cs), .altCostSourceId onceSrc?, .cost cost,
+      .payLife cs.payLife, .alternativeCost true, .origPerm altPerm]
+
 /-- Apply an alternative casting cost choice (Morph face-down CR 702.37a or
 Impending CR 702.176a) to the proposed spell (CR 118.9a / 601.2b,f). -/
 def applyAlternativeCastToProposed (g : Game) (choice : AlternativeCastChoice) (pay : Bool) :
@@ -163,237 +408,20 @@ def applyAlternativeCastToProposed (g : Game) (choice : AlternativeCastChoice) (
   let rawFace := g.baseCard spell
   let kwFace := { rawFace with keywords := g.proposedSpellKeywords prop spell }
   if !pay then
-    match choice with
-    | .morph =>
-      if prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone && kwFace.morph.isSome then
-        let effPerm :=
-          if prop.resolutionCast then
-            some { (prop.origPerm.getD { player := prop.caster }) with
-              ignoreTiming :=
-                prop.resolutionIgnoreTiming || prop.origPerm.any (·.ignoreTiming) }
-          else prop.origPerm
-        g.validateFrontFaceCast prop.caster prop.original rawFace
-          (origPermOverride := effPerm)
-          (excludeIdOverride := some prop.spellId)
-      if let some maxMv := prop.maxCastManaValue? then
-        let mv := g.objectManaValue spell
-        if mv > maxMv then
-          throw s!"{rawFace.name} has mana value {mv} (must be {maxMv} or less)"
-      return g.changeProposals #[.morphAnnounced true]
-    | .impending =>
-      return g.changeProposals #[.impendingAnnounced true]
-    | .costSpec | .evoke | .escape =>
-      if Game.isNoManaCostSuspendCard rawFace then
-        throw s!"{rawFace.name} has no mana cost and must be cast using an alternative cost (CR 118.6)"
-      return g.changeProposals #[.altCostAnnounced true]
-    | .overload =>
-      return g.changeProposals #[.overloadAnnounced true, .overloaded false]
-    | .freeColorless =>
-      if Game.isNoManaCostSuspendCard rawFace then
-        throw s!"{rawFace.name} has no mana cost and must be cast using an alternative cost (CR 118.6)"
-      return g.changeProposals #[.freeColorlessAnnounced true]
+    return ← declineAlternativeCastToProposed g prop spell rawFace kwFace choice
   if !prop.gyCastAnnounced || prop.chosenAltCast.isSome || prop.sneakAttacker.isSome || prop.beamMeUpCreature.isSome ||
       GameEvent.castWithFlashback g.events prop.spellId ||
       (prop.origPerm.bind (·.prepareSource)).isSome ||
       g.isForcedWithoutManaCostProposal prop then
     throw "You can't apply more than one alternative cost to a spell (CR 118.9a)"
-  let preSpell := { spell with
-    id := prop.original.id
-    zone := prop.original.zone
-    exiledBy := prop.original.exiledBy
-    controller := some prop.caster }
-  let checkCleanPermError (fallbackMsg : String) : Except String Unit := do
-    let allExilePerms := g.playPermissionsFor prop.caster preSpell
-    let contClean := allExilePerms.filter PlayPermission.isCleanAlt
-    let hasNullSummoner := preSpell.zone == .exile && g.mayCastExiledBySource prop.caster preSpell
-    if !allExilePerms.isEmpty && contClean.isEmpty && !prop.resolutionCast && !hasNullSummoner then
-      throw "You can't apply more than one alternative cost to a spell (CR 118.9a)"
-    throw fallbackMsg
   match choice with
-  | .morph =>
-    if kwFace.morph.isNone then
-      throw "That spell has no morph cost"
-    if g.spellNameForbidden "" then
-      throw "Nameless spells can't be cast"
-    if let some err := g.spellCastRuleForbiddenError? prop.caster prop.original morphSpellFace then
-      throw err
-    if prop.original.zone == .graveyard prop.original.owner then
-      throw "Morph can't be used when casting from a graveyard (CR 702.37a)"
-    let some morphPerm := g.proposalAltCleanPerm? prop morphSpellFace
-      | checkCleanPermError "Morph can be cast face down only when you could cast a creature spell (CR 702.37a)"
-        return g
-    let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.morph]))
-    let spell' := (g.findObject? prop.spellId).getD spell
-    let prop' : ProposedSpell :=
-      { prop with
-        chosenAltCast := some .morph
-        morphAnnounced := true
-        payLife := 0
-        alternativeCost := true
-        origPerm := morphPerm
-        needsSacrificeOther := false
-        needsDiscardCard := false }
-    let (_, cost) := prop'.effectiveFaceAndCost g spell'
-    return g.changeProposals
-      #[.chosenAltCast (some .morph), .morphAnnounced true, .cost cost, .payLife 0,
-        .alternativeCost true, .origPerm morphPerm, .needsSacrificeOther false,
-        .needsDiscardCard false]
-  | .impending =>
-    let some (n, alt) := kwFace.impending | throw "That spell has no impending cost"
-    let impFace : CardDef := { rawFace with manaCost := alt }
-    let some impPerm := g.proposalAltCleanPerm? prop impFace
-      | checkCleanPermError s!"{rawFace.name} has sorcery speed"
-        return g
-    let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.impending n]))
-    let prop' : ProposedSpell :=
-      { prop with
-        chosenAltCast := some .impending
-        impendingAnnounced := true
-        payLife := 0
-        alternativeCost := true
-        origPerm := impPerm }
-    let (_, cost) := prop'.effectiveFaceAndCost g spell
-    return g.changeProposals
-      #[.chosenAltCast (some .impending), .impendingAnnounced true, .cost cost, .payLife 0,
-        .alternativeCost true, .origPerm impPerm]
-  | .costSpec =>
-    let some (cs, onceSrc?) := g.spellStaticAltCostWithSource? prop.caster spell rawFace
-        (origZoneKind := prop.original.zone.kind)
-      | throw "That spell has no alternative cost"
-    let altFace : CardDef := { rawFace with manaCost := cs.mana }
-    let some altPerm := g.proposalAltCleanPerm? prop altFace
-      | checkCleanPermError s!"{rawFace.name} can't be cast for its alternative cost"
-        return g
-    if !g.canPayStaticAltCostNonMana prop.caster prop.spellId cs then
-      throw s!"{(g.player prop.caster).name} cannot pay {cs.toNotation}"
-    let g :=
-      match onceSrc? with
-      | some srcId => g.record (GameEvent.optionalOnceActed g.turnNumber prop.caster srcId)
-      | none => g
-    let g :=
-      if !cs.mana.containsX && spell.chosenX.isSome then
-        g.changeObject spell.id (.chosenX (some 0))
-      else g
-    let spell' := (g.findObject? prop.spellId).getD spell
-    let prop' : ProposedSpell :=
-      { prop with
-        chosenAltCast := some .costSpec
-        altCostAnnounced := true
-        altCostSpec? := some cs
-        payLife := cs.payLife
-        alternativeCost := true
-        origPerm := altPerm }
-    let (_, cost) := prop'.effectiveFaceAndCost g spell'
-    return g.changeProposals
-      #[.chosenAltCast (some .costSpec), .altCostAnnounced true, .altCostSpec (some cs),
-        .cost cost, .payLife cs.payLife, .alternativeCost true, .origPerm altPerm]
-  | .evoke =>
-    let some cs := spellEvokeCost? kwFace
-      | throw "That spell has no evoke cost"
-    let altFace : CardDef := { rawFace with manaCost := cs.mana }
-    let some altPerm := g.proposalAltCleanPerm? prop altFace
-      | checkCleanPermError s!"{rawFace.name} can't be cast for its evoke cost"
-        return g
-    if !g.canPayStaticAltCostNonMana prop.caster prop.spellId cs then
-      throw s!"{(g.player prop.caster).name} cannot pay {cs.toNotation}"
-    let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.evoke]))
-    let g :=
-      if !cs.mana.containsX && spell.chosenX.isSome then
-        g.changeObject spell.id (.chosenX (some 0))
-      else g
-    let spell' := (g.findObject? prop.spellId).getD spell
-    let prop' : ProposedSpell :=
-      { prop with
-        chosenAltCast := some .evoke
-        altCostAnnounced := true
-        altCostSpec? := some cs
-        payLife := cs.payLife
-        alternativeCost := true
-        origPerm := altPerm }
-    let (_, cost) := prop'.effectiveFaceAndCost g spell'
-    return g.changeProposals
-      #[.chosenAltCast (some .evoke), .altCostAnnounced true, .altCostSpec (some cs),
-        .cost cost, .payLife cs.payLife, .alternativeCost true, .origPerm altPerm]
-  | .escape =>
-    let escCosts := g.playableEscapeCosts prop.caster prop.original rawFace
-    let some cs := escCosts[0]?
-      | throw "That spell has no escape cost"
-    let altFace : CardDef := { rawFace with manaCost := cs.mana }
-    let some altPerm := g.proposalAltCleanPerm? prop altFace
-      | checkCleanPermError s!"{rawFace.name} can't be cast for its escape cost"
-        return g
-    let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.escape]))
-    let spell' := (g.findObject? prop.spellId).getD spell
-    let prop' : ProposedSpell :=
-      { prop with
-        chosenAltCast := some .escape
-        altCostAnnounced := true
-        altCostSpec? := some cs
-        payLife := cs.payLife
-        alternativeCost := true
-        origPerm := altPerm }
-    let (_, cost) := prop'.effectiveFaceAndCost g spell'
-    return g.changeProposals
-      #[.chosenAltCast (some .escape), .altCostAnnounced true, .altCostSpec (some cs),
-        .cost cost, .payLife cs.payLife, .alternativeCost true, .origPerm altPerm]
-  | .overload =>
-    let some cs := spellOverloadCost? kwFace
-      | throw "That spell has no overload cost"
-    let altFace : CardDef := { rawFace with manaCost := cs.mana }
-    let some altPerm := g.proposalAltCleanPerm? prop altFace
-      | checkCleanPermError s!"{rawFace.name} can't be cast for its overload cost"
-        return g
-    let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.overload]))
-    let g :=
-      if !cs.mana.containsX && spell.chosenX.isSome then
-        g.changeObject spell.id (.chosenX (some 0))
-      else g
-    let spell' := (g.findObject? prop.spellId).getD spell
-    let prop' : ProposedSpell :=
-      { prop with
-        chosenAltCast := some .overload
-        overloadAnnounced := true
-        overloaded := true
-        altCostSpec? := some cs
-        payLife := cs.payLife
-        alternativeCost := true
-        origPerm := altPerm }
-    let (_, cost) := prop'.effectiveFaceAndCost g spell'
-    return g.changeProposals
-      #[.chosenAltCast (some .overload), .overloadAnnounced true, .overloaded true,
-        .altCostSpec (some cs), .cost cost, .payLife cs.payLife,
-        .alternativeCost true, .origPerm altPerm]
-  | .freeColorless =>
-    let some (cs, onceSrc?) := g.spellStaticAltCostWithSource? prop.caster spell rawFace
-        (origZoneKind := prop.original.zone.kind)
-      | throw "That spell has no free colorless alternative cost"
-    let altFace : CardDef := { rawFace with manaCost := cs.mana }
-    let some altPerm := g.proposalAltCleanPerm? prop altFace
-      | checkCleanPermError s!"{rawFace.name} can't be cast for its alternative cost"
-        return g
-    let g :=
-      match onceSrc? with
-      | some srcId => g.record (GameEvent.optionalOnceActed g.turnNumber prop.caster srcId)
-      | none => g
-    let g :=
-      if !cs.mana.containsX && spell.chosenX.isSome then
-        g.changeObject spell.id (.chosenX (some 0))
-      else g
-    let spell' := (g.findObject? prop.spellId).getD spell
-    let prop' : ProposedSpell :=
-      { prop with
-        chosenAltCast := some .freeColorless
-        freeColorlessAnnounced := true
-        altCostSpec? := some cs
-        altCostSourceId? := onceSrc?
-        payLife := cs.payLife
-        alternativeCost := true
-        origPerm := altPerm }
-    let (_, cost) := prop'.effectiveFaceAndCost g spell'
-    return g.changeProposals
-      #[.chosenAltCast (some .freeColorless), .freeColorlessAnnounced true,
-        .altCostSpec (some cs), .altCostSourceId onceSrc?, .cost cost,
-        .payLife cs.payLife, .alternativeCost true, .origPerm altPerm]
+  | .morph => applyMorphToProposed g prop spell kwFace
+  | .impending => applyImpendingToProposed g prop spell rawFace kwFace
+  | .costSpec => applyCostSpecToProposed g prop spell rawFace
+  | .evoke => applyEvokeToProposed g prop spell rawFace kwFace
+  | .escape => applyEscapeToProposed g prop spell rawFace
+  | .overload => applyOverloadToProposed g prop spell rawFace kwFace
+  | .freeColorless => applyFreeColorlessToProposed g prop spell rawFace
 
 /-- Mark the proposed spell kicked and add the kicker cost. Cannot kick twice. -/
 def applyKickerToProposed (g : Game) (kick : Bool) : Except String Game := do

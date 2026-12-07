@@ -48,226 +48,242 @@ def prunePerpetualEffects (g : Game) (id : ObjectId) : Game :=
           else some (eid, e)
         | _ => some (eid, e) }
 
-/-- Apply one `ZoneEvent` in isolation (CR 400.6, 400.7, 111.10, 704.5d–e). -/
-def applyZoneEvent (g : Game) (e : ZoneEvent) (evIdx? : Option Nat := none) : Game :=
-  match e with
-  | .moved before after fromZone toZone _ _ entersWith libPos =>
-    let newId : ObjectId := after.id.getD ⟨g.nextObjectId⟩
-    let ts : Nat := g.timestamp + 1
-    let mergedCounters : CounterBag :=
-      if after.counters == entersWith ||
-          after.counters == (Status.withCounterBag {} entersWith).toCounterBag then
-        after.counters
-      else
-        after.counters.merge entersWith
-    let existing? : Option GameObject :=
-      before.id.bind (fun bid => (g.findObject? bid).filter (·.zone == fromZone))
-    let materialize (printed : CardDef) (existing? : Option GameObject) : GameObject :=
-      let faceDown := (toZone == .battlefield || toZone == .stack || toZone == .exile) && after.faceDown
-      let prepared :=
-        toZone == .battlefield && !faceDown &&
-          if after.copiable.isSome then after.prepared
-          else after.prepared || printed.entersPrepared
-      let sick :=
-        if after.printed.isSome then after.summoningSick
-        else true
-      let baseStatus : Status :=
-        if toZone == .battlefield then
-          { faceDown := faceDown
-            manifested := faceDown && after.manifested
-            tapped := after.tapped
-            summoningSick := sick
-            attackingTarget := after.attackingTarget
-            phasedOut := after.phasedOut
-            chosenOdd := if !faceDown then after.chosenOdd else none
-            chosenCreatureType := if !faceDown then after.chosenCreatureType else none
-            chosenColor := if !faceDown then after.chosenColor else none
-            chosenName := if !faceDown then after.chosenName else none
-            chosenCardType := if !faceDown then after.chosenCardType else none
-            chosenAnchor := if !faceDown then after.chosenAnchor else none
-            chosenNumber := if !faceDown then after.chosenNumber else none
-            prepared := prepared
-            transformed := after.transformed }
-        else if toZone == .stack || toZone == .exile then
-          { faceDown := faceDown }
-        else {}
-      let status :=
-        if mergedCounters.isEmpty then baseStatus
-        else baseStatus.withCounterBag mergedCounters
-      let chosenX : Option Nat :=
-        if toZone == .stack then after.chosenX.orElse (fun _ => existing?.bind (·.chosenX))
-        else none
-      let attachedTo := if toZone == .battlefield then after.attachedTo else none
-      let attachedToPlayer := if toZone == .battlefield then after.attachedToPlayer else none
-      { id := newId
-        printed := printed
-        owner := after.owner
-        controller :=
-          if toZone == .battlefield || toZone == .stack || after.printed.isSome then after.controller
-          else none
-        defaultController :=
-          if toZone == .battlefield then
-            after.defaultController.orElse (fun _ => after.controller)
-          else none
-        zone := toZone
-        status := status
-        timestamp := ts
-        entryEventIdx := evIdx?
-        attachedEventIdx :=
-          if toZone == .battlefield then
-            evIdx?.bind (fun idx => attachedTo.map (·, idx))
-          else none
-        counterEventIdx :=
-          match evIdx? with
-          | some idx => GameObject.initCounterEventIdx status.counters idx
-          | none => #[]
-        attachedTo := attachedTo
-        attachedToPlayer := attachedToPlayer
-        adventurerCard := if toZone == .stack then after.adventurerCard else none
-        chosenX := chosenX
-        isCopy := after.isCopy
-        isCommander := after.isCommander || before.isCommander || existing?.any (·.isCommander) }
-    match existing? with
-    | some existing =>
-      let g := g.stripFromZoneList existing.id fromZone
-      let leavingPlay :=
-        (fromZone == .battlefield || fromZone == .stack) &&
-          toZone != .battlefield && toZone != .stack
-      let printed0 : CardDef :=
-        match after.printed with
+@[noinline] private def materializeMovedObject (before after : EventObject)
+    (toZone : Zone) (entersWith : CounterBag) (evIdx? : Option Nat)
+    (newId : ObjectId) (ts : Nat) (printed : CardDef) (existing? : Option GameObject) :
+    GameObject :=
+  let mergedCounters : CounterBag :=
+    if after.counters == entersWith ||
+        after.counters == (Status.withCounterBag {} entersWith).toCounterBag then
+      after.counters
+    else
+      after.counters.merge entersWith
+  let faceDown := (toZone == .battlefield || toZone == .stack || toZone == .exile) && after.faceDown
+  let prepared :=
+    toZone == .battlefield && !faceDown &&
+      if after.copiable.isSome then after.prepared
+      else after.prepared || printed.entersPrepared
+  let sick :=
+    if after.printed.isSome then after.summoningSick
+    else true
+  let baseStatus : Status :=
+    if toZone == .battlefield then
+      { faceDown := faceDown
+        manifested := faceDown && after.manifested
+        tapped := after.tapped
+        summoningSick := sick
+        attackingTarget := after.attackingTarget
+        phasedOut := after.phasedOut
+        chosenOdd := if !faceDown then after.chosenOdd else none
+        chosenCreatureType := if !faceDown then after.chosenCreatureType else none
+        chosenColor := if !faceDown then after.chosenColor else none
+        chosenName := if !faceDown then after.chosenName else none
+        chosenCardType := if !faceDown then after.chosenCardType else none
+        chosenAnchor := if !faceDown then after.chosenAnchor else none
+        chosenNumber := if !faceDown then after.chosenNumber else none
+        prepared := prepared
+        transformed := after.transformed }
+    else if toZone == .stack || toZone == .exile then
+      { faceDown := faceDown }
+    else {}
+  let status :=
+    if mergedCounters.isEmpty then baseStatus
+    else baseStatus.withCounterBag mergedCounters
+  let chosenX : Option Nat :=
+    if toZone == .stack then after.chosenX.orElse (fun _ => existing?.bind (·.chosenX))
+    else none
+  let attachedTo := if toZone == .battlefield then after.attachedTo else none
+  let attachedToPlayer := if toZone == .battlefield then after.attachedToPlayer else none
+  { id := newId
+    printed := printed
+    owner := after.owner
+    controller :=
+      if toZone == .battlefield || toZone == .stack || after.printed.isSome then after.controller
+      else none
+    defaultController :=
+      if toZone == .battlefield then
+        after.defaultController.orElse (fun _ => after.controller)
+      else none
+    zone := toZone
+    status := status
+    timestamp := ts
+    entryEventIdx := evIdx?
+    attachedEventIdx :=
+      if toZone == .battlefield then
+        evIdx?.bind (fun idx => attachedTo.map (·, idx))
+      else none
+    counterEventIdx :=
+      match evIdx? with
+      | some idx => GameObject.initCounterEventIdx status.counters idx
+      | none => #[]
+    attachedTo := attachedTo
+    attachedToPlayer := attachedToPlayer
+    adventurerCard := if toZone == .stack then after.adventurerCard else none
+    chosenX := chosenX
+    isCopy := after.isCopy
+    isCommander := after.isCommander || before.isCommander || existing?.any (·.isCommander) }
+
+@[noinline] def applyZoneMovedEvent (g : Game) (before after : EventObject)
+    (fromZone toZone : Zone) (entersWith : CounterBag) (libPos : Option LibraryPosition)
+    (evIdx? : Option Nat) : Game :=
+  let newId : ObjectId := after.id.getD ⟨g.nextObjectId⟩
+  let ts : Nat := g.timestamp + 1
+  let existing? : Option GameObject :=
+    before.id.bind (fun bid => (g.findObject? bid).filter (·.zone == fromZone))
+  match existing? with
+  | some existing =>
+    let g := g.stripFromZoneList existing.id fromZone
+    let leavingPlay :=
+      (fromZone == .battlefield || fromZone == .stack) &&
+        toZone != .battlefield && toZone != .stack
+    let printed0 : CardDef :=
+      match after.printed with
+      | some p => p
+      | none =>
+        if leavingPlay && existing.status.transformed then
+          match existing.printed.otherFace with
+          | some front =>
+            let keepToken := existing.printed.isToken
+            { front with
+              isToken := keepToken
+              otherFace := some { existing.printed with isToken := keepToken, otherFace := none } }
+          | none => existing.printed
+        else if toZone == .battlefield && after.transformed && !existing.status.transformed then
+          match existing.printed.otherFace with
+          | some back =>
+            let keepToken := existing.printed.isToken
+            { back with
+              isToken := keepToken
+              otherFace := some { existing.printed with isToken := keepToken, otherFace := none } }
+          | none => existing.printed
+        else existing.printed
+    let printed : CardDef := adjustTokenCardDef after.token printed0
+    let fresh := materializeMovedObject before after toZone entersWith evIdx? newId ts printed (some existing)
+    let g := g.replaceObjectMoved existing.id fresh
+    let g := g.remapPerpetualEffects existing.id newId
+    let g :=
+      { g with
+        nextObjectId := max g.nextObjectId (newId.raw + 1)
+        timestamp := max g.timestamp ts }
+    g.insertIntoZoneList newId toZone libPos
+  | none =>
+    if before.id != after.id || !after.name.isEmpty || !after.types.isEmpty then
+      let g :=
+        match before.id with
+        | some bid => g.stripFromZoneList bid fromZone
+        | none => g
+      let printed0 :=
+        match after.printed.orElse (fun _ => before.printed) with
         | some p => p
         | none =>
-          if leavingPlay && existing.status.transformed then
-            match existing.printed.otherFace with
-            | some front =>
-              let keepToken := existing.printed.isToken
-              { front with
-                isToken := keepToken
-                otherFace := some { existing.printed with isToken := keepToken, otherFace := none } }
-            | none => existing.printed
-          else if toZone == .battlefield && after.transformed && !existing.status.transformed then
-            match existing.printed.otherFace with
-            | some back =>
-              let keepToken := existing.printed.isToken
-              { back with
-                isToken := keepToken
-                otherFace := some { existing.printed with isToken := keepToken, otherFace := none } }
-            | none => existing.printed
-          else existing.printed
-      let printed : CardDef := adjustTokenCardDef after.token printed0
-      let fresh := materialize printed (some existing)
-      let g := g.replaceObjectMoved existing.id fresh
-      let g := g.remapPerpetualEffects existing.id newId
+          if !after.name.isEmpty || !after.types.isEmpty then after.toCardDef
+          else before.toCardDef
+      let printed := adjustTokenCardDef after.token printed0
+      let fresh := materializeMovedObject before after toZone entersWith evIdx? newId ts printed none
+      let g := g.putObject fresh
+      let g :=
+        match before.id with
+        | some bid => g.remapPerpetualEffects bid newId
+        | none => g
       let g :=
         { g with
           nextObjectId := max g.nextObjectId (newId.raw + 1)
           timestamp := max g.timestamp ts }
       g.insertIntoZoneList newId toZone libPos
-    | none =>
-      if before.id != after.id || !after.name.isEmpty || !after.types.isEmpty then
-        let g :=
-          match before.id with
-          | some bid => g.stripFromZoneList bid fromZone
-          | none => g
-        let printed0 :=
-          match after.printed.orElse (fun _ => before.printed) with
-          | some p => p
-          | none =>
-            if !after.name.isEmpty || !after.types.isEmpty then after.toCardDef
-            else before.toCardDef
-        let printed := adjustTokenCardDef after.token printed0
-        let fresh := materialize printed none
-        let g := g.putObject fresh
-        let g :=
-          match before.id with
-          | some bid => g.remapPerpetualEffects bid newId
-          | none => g
-        let g :=
-          { g with
-            nextObjectId := max g.nextObjectId (newId.raw + 1)
-            timestamp := max g.timestamp ts }
-        g.insertIntoZoneList newId toZone libPos
-      else g
-  | .created object controller =>
-    let newId : ObjectId := object.id.getD ⟨g.nextObjectId⟩
-    let ts : Nat := g.timestamp + 1
-    let printed := adjustTokenCardDef object.token object.toCardDef
-    let baseStatus : Status :=
-      if object.zone == Zone.battlefield then
-        let faceDown := object.faceDown
-        let prepared :=
-          !faceDown &&
-            if object.copiable.isSome then object.prepared
-            else object.prepared || printed.entersPrepared
-        { tapped := object.tapped
-          summoningSick := true
-          attackingTarget := object.attackingTarget
-          phasedOut := object.phasedOut
-          faceDown := faceDown
-          chosenOdd := if !faceDown then object.chosenOdd else none
-          chosenCreatureType := if !faceDown then object.chosenCreatureType else none
-          chosenColor := if !faceDown then object.chosenColor else none
-          chosenName := if !faceDown then object.chosenName else none
-          chosenCardType := if !faceDown then object.chosenCardType else none
-          chosenAnchor := if !faceDown then object.chosenAnchor else none
-          chosenNumber := if !faceDown then object.chosenNumber else none
-          prepared := prepared
-          transformed := object.transformed }
-      else if object.zone == Zone.stack || object.zone == Zone.exile then
-        { faceDown := object.faceDown }
-      else {}
-    let status :=
-      if object.counters.isEmpty then baseStatus
-      else baseStatus.withCounterBag object.counters
-    let ctrl :=
-      if object.zone == Zone.battlefield || object.zone == Zone.stack then
-        object.controller.orElse (fun _ => some controller)
-      else object.controller
-    let attachedTo := if object.zone == Zone.battlefield then object.attachedTo else none
-    let attachedToPlayer := if object.zone == Zone.battlefield then object.attachedToPlayer else none
-    let fresh : GameObject :=
-      { id := newId
-        printed := printed
-        owner := object.owner
-        controller := ctrl
-        defaultController :=
-          if object.zone == Zone.battlefield then
-            object.defaultController.orElse (fun _ => ctrl)
-          else none
-        zone := object.zone
-        status := status
-        timestamp := ts
-        entryEventIdx := evIdx?
-        attachedEventIdx :=
-          if object.zone == Zone.battlefield then
-            evIdx?.bind (fun idx => attachedTo.map (·, idx))
-          else none
-        counterEventIdx :=
-          match evIdx? with
-          | some idx => GameObject.initCounterEventIdx status.counters idx
-          | none => #[]
-        attachedTo := attachedTo
-        attachedToPlayer := attachedToPlayer
-        adventurerCard := object.adventurerCard
-        isCopy := object.isCopy
-        isCommander := object.isCommander
-        chosenX := if object.zone == Zone.stack then object.chosenX else none }
-    let g := g.putObject fresh
+    else g
+
+@[noinline] def applyZoneCreatedEvent (g : Game) (object : EventObject)
+    (controller : PlayerId) (evIdx? : Option Nat) : Game :=
+  let newId : ObjectId := object.id.getD ⟨g.nextObjectId⟩
+  let ts : Nat := g.timestamp + 1
+  let printed := adjustTokenCardDef object.token object.toCardDef
+  let baseStatus : Status :=
+    if object.zone == Zone.battlefield then
+      let faceDown := object.faceDown
+      let prepared :=
+        !faceDown &&
+          if object.copiable.isSome then object.prepared
+          else object.prepared || printed.entersPrepared
+      { tapped := object.tapped
+        summoningSick := true
+        attackingTarget := object.attackingTarget
+        phasedOut := object.phasedOut
+        faceDown := faceDown
+        chosenOdd := if !faceDown then object.chosenOdd else none
+        chosenCreatureType := if !faceDown then object.chosenCreatureType else none
+        chosenColor := if !faceDown then object.chosenColor else none
+        chosenName := if !faceDown then object.chosenName else none
+        chosenCardType := if !faceDown then object.chosenCardType else none
+        chosenAnchor := if !faceDown then object.chosenAnchor else none
+        chosenNumber := if !faceDown then object.chosenNumber else none
+        prepared := prepared
+        transformed := object.transformed }
+    else if object.zone == Zone.stack || object.zone == Zone.exile then
+      { faceDown := object.faceDown }
+    else {}
+  let status :=
+    if object.counters.isEmpty then baseStatus
+    else baseStatus.withCounterBag object.counters
+  let ctrl :=
+    if object.zone == Zone.battlefield || object.zone == Zone.stack then
+      object.controller.orElse (fun _ => some controller)
+    else object.controller
+  let attachedTo := if object.zone == Zone.battlefield then object.attachedTo else none
+  let attachedToPlayer := if object.zone == Zone.battlefield then object.attachedToPlayer else none
+  let fresh : GameObject :=
+    { id := newId
+      printed := printed
+      owner := object.owner
+      controller := ctrl
+      defaultController :=
+        if object.zone == Zone.battlefield then
+          object.defaultController.orElse (fun _ => ctrl)
+        else none
+      zone := object.zone
+      status := status
+      timestamp := ts
+      entryEventIdx := evIdx?
+      attachedEventIdx :=
+        if object.zone == Zone.battlefield then
+          evIdx?.bind (fun idx => attachedTo.map (·, idx))
+        else none
+      counterEventIdx :=
+        match evIdx? with
+        | some idx => GameObject.initCounterEventIdx status.counters idx
+        | none => #[]
+      attachedTo := attachedTo
+      attachedToPlayer := attachedToPlayer
+      adventurerCard := object.adventurerCard
+      isCopy := object.isCopy
+      isCommander := object.isCommander
+      chosenX := if object.zone == Zone.stack then object.chosenX else none }
+  let g := g.putObject fresh
+  let g :=
+    { g with
+      nextObjectId := max g.nextObjectId (newId.raw + 1)
+      timestamp := max g.timestamp ts }
+  g.insertIntoZoneList newId fresh.zone
+
+@[noinline] def applyZoneCeasedEvent (g : Game) (object : EventObject) : Game :=
+  match object.id with
+  | none => g
+  | some id =>
     let g :=
-      { g with
-        nextObjectId := max g.nextObjectId (newId.raw + 1)
-        timestamp := max g.timestamp ts }
-    g.insertIntoZoneList newId fresh.zone
+      match g.findObject? id with
+      | some cur => g.stripFromZoneList id cur.zone
+      | none => g
+    let g := g.stripFromZoneList id object.zone
+    (g.prunePerpetualEffects id).removeObjectById id
+
+/-- Apply one `ZoneEvent` in isolation (CR 400.6, 400.7, 111.10, 704.5d–e). -/
+def applyZoneEvent (g : Game) (e : ZoneEvent) (evIdx? : Option Nat := none) : Game :=
+  match e with
+  | .moved before after fromZone toZone _ _ entersWith libPos =>
+    applyZoneMovedEvent g before after fromZone toZone entersWith libPos evIdx?
+  | .created object controller =>
+    applyZoneCreatedEvent g object controller evIdx?
   | .ceasedToExist object =>
-    match object.id with
-    | none => g
-    | some id =>
-      let g :=
-        match g.findObject? id with
-        | some cur => g.stripFromZoneList id cur.zone
-        | none => g
-      let g := g.stripFromZoneList id object.zone
-      (g.prunePerpetualEffects id).removeObjectById id
+    applyZoneCeasedEvent g object
 
 /-- Immediate CR 400.7 successor of `id` recorded by `ZoneEvent.moved` in `g.events`, if any. -/
 def followMovedStep? (g : Game) (id : ObjectId) : Option ObjectId :=

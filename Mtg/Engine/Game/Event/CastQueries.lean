@@ -161,18 +161,6 @@ def castWithFlashback (events : Array GameEvent) (spell : ObjectId) : Bool :=
       (obj == sid || obj == spell) && costs.contains .flashback
     | _ => false
 
-/-- `spell` was proposed or announced for its escape cost (CR 702.138a). -/
-def castForEscape (events : Array GameEvent) (spell : ObjectId) : Bool :=
-  let sid := stackSpellIdOf events spell
-  let root := rootCopiedSpellId events spell
-  events.any fun e =>
-    match e.change with
-    | .rules (.cast (.proposed obj _ _ (.alternative "escape"))) =>
-      obj == sid || obj == spell || obj == root
-    | .rules (.cast (.announced obj _ _ costs)) =>
-      (obj == sid || obj == spell || obj == root) && costs.contains .escape
-    | _ => false
-
 /-- `spell` was proposed or announced for its evoke cost (CR 702.74a). -/
 def castForEvoke (events : Array GameEvent) (spell : ObjectId) : Bool :=
   let sid := stackSpellIdOf events spell

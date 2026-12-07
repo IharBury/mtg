@@ -1,0 +1,295 @@
+import Mtg.Engine.Card.ExprTraverse
+
+/-!
+# Layer-1 `ExprTransform` Identity Proofs (`Mtg.Engine.Proofs.CardAstExprTransform`)
+
+Non-precompiled Tier-B kernel-checked default-identity laws for `ExprTransform`
+across Layer-1 expression ASTs.
+-/
+
+namespace Mtg.Engine
+
+private theorem array_attach_map_id {α : Type} {xs : Array α} {f : { x // x ∈ xs } → α}
+    (hf : ∀ x (hx : x ∈ xs), f ⟨x, hx⟩ = x) :
+    xs.attach.map f = xs := by
+  apply Array.ext
+  · simp
+  · intro i hi1 hi2
+    simp only [Array.getElem_map, Array.getElem_attach]
+    exact hf xs[i] (Array.getElem_mem hi2)
+
+/-! ### `ExprTransform` Default Identity Laws -/
+
+namespace ExprTransform
+
+theorem id_mapSubtypeRef (sr : SubtypeRef) : ({} : ExprTransform).mapSubtypeRef sr = sr := by
+  cases sr <;> rfl
+
+theorem id_mapColorRef (cr : ColorRef) : ({} : ExprTransform).mapColorRef cr = cr := by
+  cases cr <;> rfl
+
+theorem id_mapParityRef (pr : ParityRef) : ({} : ExprTransform).mapParityRef pr = pr := by
+  cases pr <;> rfl
+
+theorem id_mapObjectRef (r : ObjectRef) : ({} : ExprTransform).mapObjectRef r = r := by
+  cases r <;> rfl
+
+theorem id_mapCastContextPred (cp : CastContextPred) :
+    ({} : ExprTransform).mapCastContextPred cp = cp := by
+  cases cp <;> simp [mapCastContextPred, CastContextPred.mapObjRef, id_mapObjectRef]
+
+mutual
+
+theorem id_mapPlayerFilter (pf : PlayerFilter) :
+    ({} : ExprTransform).mapPlayerFilter pf = pf := by
+  match pf with
+  | ⟨rel, pred⟩ =>
+    unfold mapPlayerFilter
+    simpa using congrArg (PlayerFilter.mk rel) (id_mapPlayerPred pred)
+termination_by sizeOf pf
+
+theorem id_mapPlayerPred (p : PlayerPred) :
+    ({} : ExprTransform).mapPlayerPred p = p := by
+  match p with
+  | .any | .hasDesignation _ | .isMonarch | .isActivePlayer
+  | .isDefendingPlayer | .isSeat _ | .thatPlayer => unfold mapPlayerPred; rfl
+  | .all ps =>
+    unfold mapPlayerPred
+    dsimp only [id]
+    rw [array_attach_map_id]
+    intro p' hp'
+    have : sizeOf p' < sizeOf (PlayerPred.all ps) := by
+      have := Array.sizeOf_lt_of_mem hp'; simp only [PlayerPred.all.sizeOf_spec]; omega
+    exact id_mapPlayerPred p'
+  | .anyOf ps =>
+    unfold mapPlayerPred
+    dsimp only [id]
+    rw [array_attach_map_id]
+    intro p' hp'
+    have : sizeOf p' < sizeOf (PlayerPred.anyOf ps) := by
+      have := Array.sizeOf_lt_of_mem hp'; simp only [PlayerPred.anyOf.sizeOf_spec]; omega
+    exact id_mapPlayerPred p'
+  | .not inner =>
+    unfold mapPlayerPred; dsimp only [id]; rw [id_mapPlayerPred inner]
+  | .metric _ _ rhs =>
+    unfold mapPlayerPred; dsimp only [id]; rw [id_mapValueExpr rhs]
+  | .controls flt minC =>
+    unfold mapPlayerPred; dsimp only [id]; rw [id_mapObjectFilter flt, id_mapValueExpr minC]
+  | .matchesExpr who =>
+    unfold mapPlayerPred; dsimp only [id]; rw [id_mapPlayerExpr who]
+  | .controlsMoreThan who pred =>
+    unfold mapPlayerPred; dsimp only [id]; rw [id_mapPlayerExpr who, id_mapObjectPred pred]
+termination_by sizeOf p
+
+theorem id_mapPlayerExpr (pe : PlayerExpr) :
+    ({} : ExprTransform).mapPlayerExpr pe = pe := by
+  match pe with
+  | .you | .activePlayer | .defendingPlayer | .monarch | .target _ | .triggerPlayer _
+  | .stepPlayers _ | .stepSecondaryPlayers _ | .enchantedPlayer => unfold mapPlayerExpr; rfl
+  | .controllerOf obj => unfold mapPlayerExpr; dsimp only [id]; rw [id_mapObjectExpr obj]
+  | .ownerOf obj => unfold mapPlayerExpr; dsimp only [id]; rw [id_mapObjectExpr obj]
+  | .matching _ pred => unfold mapPlayerExpr; dsimp only [id]; rw [id_mapPlayerPred pred]
+  | .chosenBy ch _ flt =>
+    unfold mapPlayerExpr; dsimp only [id]; rw [id_mapPlayerExpr ch, id_mapPlayerFilter flt]
+  | .randomPlayer flt => unfold mapPlayerExpr; dsimp only [id]; rw [id_mapPlayerFilter flt]
+termination_by sizeOf pe
+
+theorem id_mapCombatRolePred (r : CombatRolePred) :
+    ({} : ExprTransform).mapCombatRolePred r = r := by
+  match r with
+  | .attacking | .attackingAlone | .blocking | .blocked | .unblocked => unfold mapCombatRolePred; rfl
+  | .attackingPlayer who => unfold mapCombatRolePred; rw [id_mapPlayerExpr who]
+  | .blockingObject atk => unfold mapCombatRolePred; rw [id_mapObjectExpr atk]
+termination_by sizeOf r
+
+theorem id_mapObjectOrPlayerExpr (e : ObjectOrPlayerExpr) :
+    ({} : ExprTransform).mapObjectOrPlayerExpr e = e := by
+  match e with
+  | .object o => unfold mapObjectOrPlayerExpr; rw [id_mapObjectExpr o]
+  | .player p => unfold mapObjectOrPlayerExpr; rw [id_mapPlayerExpr p]
+  | .either o p => unfold mapObjectOrPlayerExpr; rw [id_mapObjectExpr o, id_mapPlayerExpr p]
+termination_by sizeOf e
+
+theorem id_mapRecipientFilter (rf : RecipientFilter) :
+    ({} : ExprTransform).mapRecipientFilter rf = rf := by
+  match rf with
+  | .any => unfold mapRecipientFilter; rfl
+  | .player pf => unfold mapRecipientFilter; rw [id_mapPlayerFilter pf]
+  | .object of => unfold mapRecipientFilter; rw [id_mapObjectFilter of]
+  | .playerOrObject pf of =>
+    unfold mapRecipientFilter; rw [id_mapPlayerFilter pf, id_mapObjectFilter of]
+termination_by sizeOf rf
+
+theorem id_mapZoneOwnerSpec (zo : ZoneOwnerSpec) :
+    ({} : ExprTransform).mapZoneOwnerSpec zo = zo := by
+  match zo with
+  | .any => unfold mapZoneOwnerSpec; rfl
+  | .matching pf => unfold mapZoneOwnerSpec; rw [id_mapPlayerFilter pf]
+  | .ofPlayer pe => unfold mapZoneOwnerSpec; rw [id_mapPlayerExpr pe]
+termination_by sizeOf zo
+
+theorem id_mapZoneSetSpec (zs : ZoneSetSpec) :
+    ({} : ExprTransform).mapZoneSetSpec zs = zs := by
+  match zs with
+  | ⟨zones, owner⟩ => unfold mapZoneSetSpec; rw [id_mapZoneOwnerSpec owner]
+termination_by sizeOf zs
+
+theorem id_mapObjectHistoryPred (h : ObjectHistoryPred) :
+    ({} : ExprTransform).mapObjectHistoryPred h = h := by
+  match h with
+  | .enteredThisTurn | .enteredFrom _ _ | .attackedThisTurn | .wasDealtDamageThisTurn
+  | .wasDealtDamageByThisThisTurn
+  | .putIntoGraveyardFromBattlefieldThisTurn | .putIntoGraveyardFromAnywhereThisTurn
+  | .putIntoGraveyardFromLibraryThisTurn | .drawnThisTurn => unfold mapObjectHistoryPred; rfl
+  | .dealtDamageThisTurn _ rec? _ =>
+    unfold mapObjectHistoryPred
+    match rec? with
+    | none => rfl
+    | some r => dsimp only [id]; rw [id_mapRecipientFilter r]
+  | .receivedCounterThisTurn _ bp? =>
+    unfold mapObjectHistoryPred
+    match bp? with
+    | none => rfl
+    | some p => dsimp only [id]; rw [id_mapPlayerFilter p]
+termination_by sizeOf h
+
+theorem id_mapObjectPred (op : ObjectPred) :
+    ({} : ExprTransform).mapObjectPred op = op := by
+  match op with
+  | .all ps =>
+    unfold mapObjectPred; dsimp only [id]
+    rw [array_attach_map_id]
+    intro p hp
+    have : sizeOf p < sizeOf (ObjectPred.all ps) := by
+      have := Array.sizeOf_lt_of_mem hp; simp only [ObjectPred.all.sizeOf_spec]; omega
+    exact id_mapObjectPred p
+  | .any ps =>
+    unfold mapObjectPred; dsimp only [id]
+    rw [array_attach_map_id]
+    intro p hp
+    have : sizeOf p < sizeOf (ObjectPred.any ps) := by
+      have := Array.sizeOf_lt_of_mem hp; simp only [ObjectPred.any.sizeOf_spec]; omega
+    exact id_mapObjectPred p
+  | .not p => unfold mapObjectPred; dsimp only [id]; rw [id_mapObjectPred p]
+  | .hasType _ | .hasSupertype _ | .colorCount _ _ | .named _ | .hasKeyword _
+  | .isToken _ | .isFaceDown _ | .isCopy _ | .isCommander | .isKind _
+  | .tapped _ | .phasedOut _ | .hasDesignation _ | .wasCast | .castFrom _
+  | .chosenAnchorIs _ => unfold mapObjectPred; rfl
+  | .hasSubtype sr => unfold mapObjectPred; dsimp only [id]; rw [id_mapSubtypeRef sr]
+  | .hasColor cr => unfold mapObjectPred; dsimp only [id]; rw [id_mapColorRef cr]
+  | .stat _ _ rhs => unfold mapObjectPred; dsimp only [id]; rw [id_mapValueExpr rhs]
+  | .statParity _ pr => unfold mapObjectPred; dsimp only [id]; rw [id_mapParityRef pr]
+  | .combatRole r => unfold mapObjectPred; dsimp only [id]; rw [id_mapCombatRolePred r]
+  | .counterCount _ _ rhs => unfold mapObjectPred; dsimp only [id]; rw [id_mapValueExpr rhs]
+  | .sameAs r => unfold mapObjectPred; dsimp only [id]; rw [id_mapObjectRef r]
+  | .otherThan r => unfold mapObjectPred; dsimp only [id]; rw [id_mapObjectRef r]
+  | .controlledBy pf => unfold mapObjectPred; dsimp only [id]; rw [id_mapPlayerFilter pf]
+  | .ownedBy pf => unfold mapObjectPred; dsimp only [id]; rw [id_mapPlayerFilter pf]
+  | .attachedTo host => unfold mapObjectPred; dsimp only [id]; rw [id_mapObjectExpr host]
+  | .attachedToPlayer pf => unfold mapObjectPred; dsimp only [id]; rw [id_mapPlayerFilter pf]
+  | .hasAttachment flt => unfold mapObjectPred; dsimp only [id]; rw [id_mapObjectFilter flt]
+  | .targets tgt => unfold mapObjectPred; dsimp only [id]; rw [id_mapObjectOrPlayerExpr tgt]
+  | .shares _ o => unfold mapObjectPred; dsimp only [id]; rw [id_mapObjectExpr o]
+  | .history h => unfold mapObjectPred; dsimp only [id]; rw [id_mapObjectHistoryPred h]
+termination_by sizeOf op
+
+theorem id_mapObjectFilter (flt : ObjectFilter) :
+    ({} : ExprTransform).mapObjectFilter flt = flt := by
+  match flt with
+  | ⟨zones, pred⟩ => unfold mapObjectFilter; rw [id_mapZoneSetSpec zones, id_mapObjectPred pred]
+termination_by sizeOf flt
+
+theorem id_mapObjectExpr (oe : ObjectExpr) :
+    ({} : ExprTransform).mapObjectExpr oe = oe := by
+  match oe with
+  | .this | .target _ | .allTargets | .attachedHost | .triggerSubject
+  | .stepObjects _ | .costPaidObjects => unfold mapObjectExpr; rfl
+  | .targetsOf o => unfold mapObjectExpr; dsimp only [id]; rw [id_mapObjectExpr o]
+  | .linkedExile o => unfold mapObjectExpr; dsimp only [id]; rw [id_mapObjectExpr o]
+  | .linkedObjects o => unfold mapObjectExpr; dsimp only [id]; rw [id_mapObjectExpr o]
+  | .inZones zs pred =>
+    unfold mapObjectExpr; dsimp only [id]; rw [id_mapZoneSetSpec zs, id_mapObjectPred pred]
+  | .topOfLibrary owner cnt =>
+    unfold mapObjectExpr; dsimp only [id]; rw [id_mapPlayerExpr owner, id_mapValueExpr cnt]
+  | .extremum _ _ o => unfold mapObjectExpr; dsimp only [id]; rw [id_mapObjectExpr o]
+  | .filter objs pred =>
+    unfold mapObjectExpr; dsimp only [id]; rw [id_mapObjectExpr objs, id_mapObjectPred pred]
+  | .union es =>
+    unfold mapObjectExpr; dsimp only [id]
+    rw [array_attach_map_id]
+    intro e he
+    have : sizeOf e < sizeOf (ObjectExpr.union es) := by
+      have := Array.sizeOf_lt_of_mem he; simp only [ObjectExpr.union.sizeOf_spec]; omega
+    exact id_mapObjectExpr e
+  | .diff a b =>
+    unfold mapObjectExpr; dsimp only [id]; rw [id_mapObjectExpr a, id_mapObjectExpr b]
+termination_by sizeOf oe
+
+theorem id_mapValueExpr (ve : ValueExpr) :
+    ({} : ExprTransform).mapValueExpr ve = ve := by
+  match ve with
+  | .const _ | .chosenX | .eventAmount | .targetCount | .stepMetric _ _ | .chosenNumberOnSource => unfold mapValueExpr; rfl
+  | .objectStat _ o | .counterCount _ o | .aggregate _ _ o | .basicLandTypeCount o
+  | .cardTypeCount o | .subtypeCount _ o | .colorCountAmong o | .manaSymbols _ o
+  | .manaSpent o _ | .castCount _ o =>
+    unfold mapValueExpr; dsimp only [id]; rw [id_mapObjectExpr o]
+  | .playerMetric _ who => unfold mapValueExpr; dsimp only [id]; rw [id_mapPlayerExpr who]
+  | .maxControlled pf pred =>
+    unfold mapValueExpr; dsimp only [id]; rw [id_mapPlayerFilter pf, id_mapObjectPred pred]
+  | .countSacrificedThisTurn who pred _ =>
+    unfold mapValueExpr; dsimp only [id]; rw [id_mapPlayerExpr who, id_mapObjectPred pred]
+  | .binary _ a b =>
+    unfold mapValueExpr; dsimp only [id]; rw [id_mapValueExpr a, id_mapValueExpr b]
+termination_by sizeOf ve
+
+end
+
+theorem id_mapLibraryPosSpec (pos : LibraryPosSpec) :
+    ({} : ExprTransform).mapLibraryPosSpec pos = pos := by
+  cases pos with
+  | fromTop v => simp [mapLibraryPosSpec, id_mapValueExpr]
+  | _ => rfl
+
+theorem id_mapEventPattern (pat : EventPattern) :
+    ({} : ExprTransform).mapEventPattern pat = pat := by
+  cases pat <;> simp [mapEventPattern, id_mapObjectPred]
+
+theorem id_mapEventHistoryPred (hp : EventHistoryPred) :
+    ({} : ExprTransform).mapEventHistoryPred hp = hp := by
+  cases hp <;> simp [mapEventHistoryPred, id_mapPlayerFilter, id_mapEventPattern]
+
+theorem id_mapCondition (c : Condition) :
+    ({} : ExprTransform).mapCondition c = c := by
+  match c with
+  | .cmp _ a b => unfold mapCondition; dsimp only [id]; rw [id_mapValueExpr a, id_mapValueExpr b]
+  | .exists o => unfold mapCondition; dsimp only [id]; rw [id_mapObjectExpr o]
+  | .forAll o p => unfold mapCondition; dsimp only [id]; rw [id_mapObjectExpr o, id_mapObjectPred p]
+  | .allShare o _ => unfold mapCondition; dsimp only [id]; rw [id_mapObjectExpr o]
+  | .playerPred w p => unfold mapCondition; dsimp only [id]; rw [id_mapPlayerExpr w, id_mapPlayerPred p]
+  | .castPred cp => unfold mapCondition; dsimp only [id]; rw [id_mapCastContextPred cp]
+  | .turnHistory hp => unfold mapCondition; dsimp only [id]; rw [id_mapEventHistoryPred hp]
+  | .stepSucceeded _ | .duringStep _ | .duringPhase _ | .isYourTurn | .isNight => unfold mapCondition; rfl
+  | .all cs =>
+    unfold mapCondition; dsimp only [id]
+    rw [array_attach_map_id]
+    intro c' hc'
+    have : sizeOf c' < sizeOf (Condition.all cs) := by
+      have := Array.sizeOf_lt_of_mem hc'; simp only [Condition.all.sizeOf_spec]; omega
+    exact id_mapCondition c'
+  | .any cs =>
+    unfold mapCondition; dsimp only [id]
+    rw [array_attach_map_id]
+    intro c' hc'
+    have : sizeOf c' < sizeOf (Condition.any cs) := by
+      have := Array.sizeOf_lt_of_mem hc'; simp only [Condition.any.sizeOf_spec]; omega
+    exact id_mapCondition c'
+  | .not inner => unfold mapCondition; dsimp only [id]; rw [id_mapCondition inner]
+termination_by sizeOf c
+
+theorem id_mapDurationExpr (d : DurationExpr) :
+    ({} : ExprTransform).mapDurationExpr d = d := by
+  cases d <;> simp [mapDurationExpr, id_mapPlayerExpr, id_mapObjectExpr]
+
+end ExprTransform
+
+end Mtg.Engine

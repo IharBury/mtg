@@ -448,42 +448,60 @@ def renderScopeSubject (ctx : PrintCtx) (sc : ObjectFilter) : String × Bool :=
     some s!"each {k.oracleName} counter on this creature"
   | _ => none
 
+@[noinline] private def matchMulDivFloor? : ValueExpr → Option (Int × ValueExpr × Int)
+  | .binary .mul (.const k) (.binary .divFloor inner (.const d)) => some (k, inner, d)
+  | _ => none
+
+@[noinline] private def matchNegatedExpr? : ValueExpr → Option ValueExpr
+  | .binary .sub (.const 0) inner => some inner
+  | _ => none
+
+@[noinline] private def isUnspentManaYou : ValueExpr → Bool
+  | .playerMetric .unspentMana .you => true
+  | _ => false
+
+@[noinline] private def isGraveyardDivSevenTimesTwo : ValueExpr → Bool
+  | .binary .mul (.const 2) (.binary .divFloor (.playerMetric .graveyardSize .you) (.const 7)) => true
+  | _ => false
+
+@[noinline] private def renderDynamicModifyPTZeroToughness (ctx : PrintCtx) (verb : String)
+    (pExpr : ValueExpr) : String :=
+  let (k, inner) := unwrapScaled pExpr
+  let perPhrase :=
+    match inner with
+    | .counterCount (some ck) .this => s!"each {ck.oracleName} counter on {ctx.selfRef}"
+    | _ => (renderDynamicModifyPTPerPhrase? inner).getD (toOracleStr inner { ctx with capitalize := false })
+  s!"{verb} {signedStat k}/+0 for {perPhrase}"
+
 def renderDynamicModifyPT (ctx : PrintCtx) (verb : String) (p t : ValueExpr) : String :=
   match p, t with
   | .const pv, .const tv => s!"{verb} {signedStat pv}/{signedStat tv}"
-  | .playerMetric .unspentMana .you, .playerMetric .unspentMana .you =>
-    s!"{verb} +1/+1 for each unspent mana you have"
-  | .binary .mul (.const 2) (.binary .divFloor (.playerMetric .graveyardSize .you) (.const 7)), .const 0 =>
-    s!"{verb} +2/+0 for every seven cards in your graveyard"
-  | .binary .mul (.const pk) (.binary .divFloor inner1 (.const d1)),
-    .binary .mul (.const tk) (.binary .divFloor inner2 (.const d2)) =>
-    if inner1 == inner2 && d1 == d2 && d1 > 0 then
-      let innerS :=
-        match inner1 with
-        | .aggregate .count .one objs => toOracleStr objs { ctx with plural := true, capitalize := false }
-        | _ => toOracleStr inner1 { ctx with capitalize := false }
-      s!"{verb} {signedStat pk}/{signedStat tk} for every {englishNumber d1.toNat} {innerS}"
-    else
-      s!"{verb} {printSignedValExpr ctx p}/{printSignedValExpr ctx t}"
-  | pExpr, .const 0 =>
-    let (k, inner) := unwrapScaled pExpr
-    let perPhrase :=
-      match inner with
-      | .counterCount (some ck) .this => s!"each {ck.oracleName} counter on {ctx.selfRef}"
-      | _ => (renderDynamicModifyPTPerPhrase? inner).getD (toOracleStr inner { ctx with capitalize := false })
-    s!"{verb} {signedStat k}/+0 for {perPhrase}"
-  | pExpr, tExpr =>
-    match pExpr, tExpr with
-    | .binary .sub (.const 0) pInner, .binary .sub (.const 0) tInner =>
+  | _, _ =>
+    if isUnspentManaYou p && isUnspentManaYou t then
+      s!"{verb} +1/+1 for each unspent mana you have"
+    else if t == .const 0 && isGraveyardDivSevenTimesTwo p then
+      s!"{verb} +2/+0 for every seven cards in your graveyard"
+    else if let (some (pk, inner1, d1), some (tk, inner2, d2)) :=
+        (matchMulDivFloor? p, matchMulDivFloor? t) then
+      if inner1 == inner2 && d1 == d2 && d1 > 0 then
+        let innerS :=
+          match inner1 with
+          | .aggregate .count .one objs => toOracleStr objs { ctx with plural := true, capitalize := false }
+          | _ => toOracleStr inner1 { ctx with capitalize := false }
+        s!"{verb} {signedStat pk}/{signedStat tk} for every {englishNumber d1.toNat} {innerS}"
+      else
+        s!"{verb} {printSignedValExpr ctx p}/{printSignedValExpr ctx t}"
+    else if t == .const 0 then
+      renderDynamicModifyPTZeroToughness ctx verb p
+    else if let (some pInner, some tInner) := (matchNegatedExpr? p, matchNegatedExpr? t) then
       if pInner == tInner && pInner != .chosenX then
         s!"{verb} -X/-X, where X is {toOracleStr pInner { ctx with capitalize := false }}"
       else
-        s!"{verb} {printSignedValExpr ctx pExpr}/{printSignedValExpr ctx tExpr}"
-    | _, _ =>
-      if pExpr == tExpr && pExpr != .chosenX then
-        s!"{verb} +X/+X, where X is {toOracleStr pExpr { ctx with capitalize := false }}"
-      else
-        s!"{verb} {printSignedValExpr ctx pExpr}/{printSignedValExpr ctx tExpr}"
+        s!"{verb} {printSignedValExpr ctx p}/{printSignedValExpr ctx t}"
+    else if p == t && p != .chosenX then
+      s!"{verb} +X/+X, where X is {toOracleStr p { ctx with capitalize := false }}"
+    else
+      s!"{verb} {printSignedValExpr ctx p}/{printSignedValExpr ctx t}"
 
 def renderKeywordsAndWards (ks : Array KeywordAbility) : String :=
   if ks.size == 2 && KeywordAbility.hasFirstStrike ks && KeywordAbility.hasVigilance ks then

@@ -206,18 +206,24 @@ namespace Game
       else (g, { ctx, queue, pc, stack })
     | none => (g, { ctx, queue, pc, stack })
   | [.payAnyLife] =>
-    let maxLife : Nat :=
-      if g.lifeLocked chooser || g.lifeCantChange chooser then 0
-      else
-        let life := (g.player chooser).life
-        if life > 0 then life.toNat else 0
-    let cause := interpCause g ctx
-    let stack1 := (if pc < queue.size then stack.push (.seqRest queue pc) else stack).push
-      (.payAnyLifeStep chooser onYes onNo cause)
-    let g1 := g.beginResolutionChoice chooser
-      (.chooseOption (.payLifeAmount maxLife s!"may pay any amount of life (0 to {maxLife})"))
-      s!"{(g.player chooser).name} may pay any amount of life"
-    (g1, { ctx, queue := #[], pc := 0, stack := stack1 })
+    if !g.stillInGame chooser then
+      if onNo != .noop then
+        let stack1 := if pc < queue.size then stack.push (.seqRest queue pc) else stack
+        (g, { ctx, queue := #[onNo], pc := 0, stack := stack1 })
+      else (g, { ctx, queue, pc, stack })
+    else
+      let maxLife : Nat :=
+        if g.lifeLocked chooser || g.lifeCantChange chooser then 0
+        else
+          let life := (g.player chooser).life
+          if life > 0 then life.toNat else 0
+      let cause := interpCause g ctx
+      let stack1 := (if pc < queue.size then stack.push (.seqRest queue pc) else stack).push
+        (.payAnyLifeStep chooser onYes onNo cause)
+      let g1 := g.beginResolutionChoice chooser
+        (.chooseOption (.payLifeAmount maxLife s!"may pay any amount of life (0 to {maxLife})"))
+        s!"{(g.player chooser).name} may pay any amount of life"
+      (g1, { ctx, queue := #[], pc := 0, stack := stack1 })
   | [.payLife amtExpr] =>
     let n := (EvalExpr.evalValue g env amtExpr).toNat
     let isKingpin :=
@@ -551,161 +557,206 @@ private def pushHandPutBindCont (g : Game) (ctx : InterpCtx) (stack : Array Inte
         "may choose whether to resolve the optional effect (accept), or decline"
         optLog effYes onNo none 1 defAns guard false effThenIf?
 
+@[noinline] private def matchOptionalTopOrBot (onYes onNo : Instruction) : Bool :=
+  match onNo with
+  | .moveZone (.target 0) (.library .owner .bottom false) .put _ =>
+    match onYes with
+    | .moveZone (.target 0) (.library .owner .top false) .put _ => true
+    | .seq xs =>
+      xs.size == 2 &&
+        match xs[0]!, xs[1]! with
+        | .moveZone (.target 0) (.library .owner .top false) .put _, .damage .. => true
+        | _, _ => false
+    | _ => false
+  | _ => false
+
+@[noinline] private def matchOptionalHandPut? (chooser ctrl : PlayerId)
+    (onYes : Instruction) : Option (Option (VarId × Instruction) × ObjectPred × MoveMods) :=
+  if chooser != ctrl then none
+  else
+    match onYes with
+    | .moveZone (.inZones zs pred) (.battlefield .controller) .put mods =>
+      if zs == .yourHand || zs == .handOf .you then some (none, pred, mods) else none
+    | .bind v (.moveZone (.inZones zs pred) (.battlefield .controller) .put mods) body =>
+      if zs == .yourHand || zs == .handOf .you then some (some (v, body), pred, mods) else none
+    | _ => none
+
+@[noinline] private def isOptionalHeroTopExile (onYes : Instruction) : Bool :=
+  match onYes with
+  | .bind _ (.moveZone (.topOfLibrary .you (.const 1)) .exile .exile { grantPlayPerm? := some _, .. })
+      (.ifCond (.exists (.filter (.stepObjects _) (.hasSubtype (.literal sub)))) _ .noop) =>
+    sub == CardSubtype.hero
+  | _ => false
+
+@[noinline] private def isOptionalPalantirMill (onNo : Instruction) : Bool :=
+  match onNo with
+  | .bind _ (.moveZone (.topOfLibrary _ (.counterCount (some .influence) .this)) .graveyard .mill _) _ => true
+  | _ => false
+
+@[noinline] private def stepInterpOptionalTopOrBot (g : Game) (ctx : InterpCtx)
+    (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)
+    (env : EvalEnv) (onYes onNo : Instruction) : Game × InterpState :=
+  match (resolveLiveObjects g env (.target 0))[0]? with
+  | some o =>
+    if o.isOnBattlefield then
+      let stack1 := (if pc < queue.size then stack.push (.seqRest queue pc) else stack).push
+        (.chooseBranch #[onYes, onNo] true)
+      let g1 := g.beginResolutionChoice o.owner
+        (.chooseOption (.mode (.interp true "top" (some o.id) false 1 (some o.owner)) #[0, 1]
+          s!"put {g.name o} on top or bottom of your library"))
+        s!"{(g.player o.owner).name} may put {g.name o} on top of their library"
+      (g1, { ctx, queue := #[], pc := 0, stack := stack1 })
+    else (g, { ctx, queue, pc, stack })
+  | none => (g, { ctx, queue, pc, stack })
+
+@[noinline] private def stepInterpOptionalSheHulk (g : Game) (ctx : InterpCtx)
+    (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)
+    (env : EvalEnv) (chooser : PlayerId) (onYes : Instruction) : Game × InterpState :=
+  if g.loggedSheHulkDealtDamage then
+    (g.logMsg "The Sensational She-Hulk already dealt damage this turn. The ability has no effect.",
+      { ctx, queue, pc, stack })
+  else if let some tgt := ctx.targets[0]? then
+    let amt := env.eventAmount
+    if amt > 0 then
+      let stack1 := ((if pc < queue.size then stack.push (.seqRest queue pc) else stack).push
+        (.afterSheHulkDamage chooser g.events.size ctx.sourceId)).push (.onBoolChoice onYes .noop)
+      let g1 := g.beginResolutionChoice chooser
+        (.chooseBool s!"may have {g.effectSourceName ctx.sourceId} deal {amt} damage (accept), or decline"
+          (defaultAns := .decline) (sourceId := ctx.sourceId)
+          (guard := {
+            liveTarget? := some tgt
+            declineLog? := some s!"{(g.player chooser).name} declines to have The Sensational She-Hulk deal damage" }))
+        s!"{(g.player chooser).name} may have {g.effectSourceName ctx.sourceId} deal {amt} damage"
+      (g1, { ctx, queue := #[], pc := 0, stack := stack1 })
+    else (g, { ctx, queue, pc, stack })
+  else (g, { ctx, queue, pc, stack })
+
+@[noinline] private def stepInterpOptionalConnive (g : Game) (ctx : InterpCtx)
+    (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)
+    (whoExpr : PlayerExpr) (chooser : PlayerId) (onYes onNo : Instruction) :
+    Game × InterpState :=
+  if !g.stillInGame chooser then (g, { ctx, queue, pc, stack })
+  else
+    let vid? :=
+      (ctx.sourceId.bind fun sid => g.villainConniveTarget? chooser sid ctx.targets)
+        |>.orElse (fun _ => ctx.triggerSubjectId)
+    match vid? with
+    | some vid =>
+      let who :=
+        match g.findObject? vid with
+        | some o => g.name o
+        | none => "the Villain"
+      let ctx := { ctx with triggerSubjectId := some vid }
+      openOptionalBoolPrompt g ctx queue pc stack whoExpr chooser
+        s!"may have {who} connive"
+        s!"{(g.player chooser).name} may have {who} connive (do this only once each turn)"
+        onYes onNo none 1 .acceptForAgent
+        { optionalOnceSource? := ctx.sourceId
+          declineLog? := some s!"{(g.player chooser).name} declines to have the Villain connive" }
+    | none =>
+      if onNo != .noop then
+        let stack1 := if pc < queue.size then stack.push (.seqRest queue pc) else stack
+        (g, { ctx, queue := #[onNo], pc := 0, stack := stack1 })
+      else (g, { ctx, queue, pc, stack })
+
+@[noinline] private def stepInterpOptionalAttachEquip (g : Game) (ctx : InterpCtx)
+    (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)
+    (env : EvalEnv) (chooser : PlayerId) (hostExpr : ObjectExpr) : Game × InterpState :=
+  match (resolveLiveObjects g env hostExpr)[0]? with
+  | some host =>
+    if host.isOnBattlefield then
+      let eligible := ((g.permanentsOf chooser).filter fun o =>
+        g.isEquipment o && o.attachedTo != some host.id).map (·.id)
+      let g1 := g.beginResolutionChoice chooser
+        (.chooseObjects {
+          candidates := eligible
+          prompt := s!"may attach an Equipment to {g.name host}, or decline"
+          policy := .range 0 1 true
+          defaultPick := .agentCanAttachTo host.id
+          action := .attachEquipment host.id ctx.sourceId false
+          requiredLiveObject? := some host.id
+          liveZone? := some .battlefield
+        })
+        s!"{(g.player chooser).name} may attach an Equipment to {g.name host}"
+      (g1, { ctx, queue, pc, stack })
+    else (g, { ctx, queue, pc, stack })
+  | none => (g, { ctx, queue, pc, stack })
+
+@[noinline] private def stepInterpOptionalExileUntilLeaves (g : Game) (ctx : InterpCtx)
+    (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)
+    (objs : ObjectExpr) (mods : MoveMods) (ch : MoveChoiceSpec) : Game × InterpState :=
+  let hasSource := (ctx.sourceId.bind g.findObject?).any (·.isOnBattlefield)
+  if !hasSource then
+    (g.logMsg "The source has left the battlefield. Nothing is exiled.", { ctx, queue, pc, stack })
+  else
+    let count' := match ch.count with | .exact n => .upTo n | c => c
+    let mods' := { mods with choice? := some { ch with count := count' } }
+    let (g', conts) := execMoveZone g ctx objs .exile .exile mods'
+    if !conts.isEmpty then
+      let stack1 := (if pc < queue.size then stack.push (.seqRest queue pc) else stack) ++ conts
+      (g', { ctx, queue := #[], pc := 0, stack := stack1 })
+    else (g', { ctx, queue, pc, stack })
+
 @[noinline] private def stepInterpOptionalNoCost (g : Game) (ctx : InterpCtx)
     (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)
     (env : EvalEnv) (whoExpr : PlayerExpr) (chooser : PlayerId)
     (onYes onNo : Instruction) : Game × InterpState :=
-  let topOrBot? : Bool :=
-    match onNo with
-    | .moveZone (.target 0) (.library .owner .bottom false) .put _ =>
-      match onYes with
-      | .moveZone (.target 0) (.library .owner .top false) .put _ => true
-      | .seq xs =>
-        xs.size == 2 &&
-          match xs[0]!, xs[1]! with
-          | .moveZone (.target 0) (.library .owner .top false) .put _, .damage .. => true
-          | _, _ => false
-      | _ => false
-    | _ => false
-  let handPutSpec? : Option (Option (VarId × Instruction) × ObjectPred × MoveMods) :=
-    if chooser != ctx.controller then none
-    else
-      match onYes with
-      | .moveZone (.inZones zs pred) (.battlefield .controller) .put mods =>
-        if zs == .yourHand || zs == .handOf .you then some (none, pred, mods) else none
-      | .bind v (.moveZone (.inZones zs pred) (.battlefield .controller) .put mods) body =>
-        if zs == .yourHand || zs == .handOf .you then some (some (v, body), pred, mods) else none
-      | _ => none
-  let isHeroTopExile : Bool :=
-    match onYes with
-    | .bind _ (.moveZone (.topOfLibrary .you (.const 1)) .exile .exile { grantPlayPerm? := some _, .. })
-        (.ifCond (.exists (.filter (.stepObjects _) (.hasSubtype (.literal sub)))) _ .noop) =>
-      sub == CardSubtype.hero
-    | _ => false
-  if topOrBot? then
-    match (resolveLiveObjects g env (.target 0))[0]? with
-    | some o =>
-      if o.isOnBattlefield then
-        let stack1 := (if pc < queue.size then stack.push (.seqRest queue pc) else stack).push
-          (.chooseBranch #[onYes, onNo] true)
-        let g1 := g.beginResolutionChoice o.owner
-          (.chooseOption (.mode (.interp true "top" (some o.id) false 1 (some o.owner)) #[0, 1]
-            s!"put {g.name o} on top or bottom of your library"))
-          s!"{(g.player o.owner).name} may put {g.name o} on top of their library"
-        (g1, { ctx, queue := #[], pc := 0, stack := stack1 })
-      else (g, { ctx, queue, pc, stack })
-    | none => (g, { ctx, queue, pc, stack })
-  else if let some (bindBody?, pred, mods) := handPutSpec? then
+  if matchOptionalTopOrBot onYes onNo then
+    stepInterpOptionalTopOrBot g ctx queue pc stack env onYes onNo
+  else if let some (bindBody?, pred, mods) := matchOptionalHandPut? chooser ctx.controller onYes then
     stepInterpOptionalHandPut g ctx queue pc stack env chooser onNo bindBody? pred mods
-  else if isHeroTopExile then
+  else if isOptionalHeroTopExile onYes then
     openOptionalBoolPrompt g ctx queue pc stack whoExpr chooser
       "may exile the top card of your library (accept), or decline"
       "You may exile the top card of your library" onYes onNo
       none 1 .accept { declineLog? := some s!"{(g.player chooser).name} doesn't exile the top card" }
   else
-    match onYes, onNo with
-    | .player (.drawCards .you (.const 1)),
-      .bind _ (.moveZone (.topOfLibrary _ (.counterCount (some .influence) .this)) .graveyard .mill _) _ =>
-      if !g.stillInGame ctx.controller then (g, { ctx, queue, pc, stack })
-      else if !g.stillInGame chooser then
-        let stack1 := if pc < queue.size then stack.push (.seqRest queue pc) else stack
-        (g, { ctx, queue := #[onNo], pc := 0, stack := stack1 })
-      else
-        openOptionalBoolPrompt g ctx queue pc stack whoExpr chooser
-          s!"may have {(g.player ctx.controller).name} draw a card (accept), or decline"
-          s!"{(g.player chooser).name} may have {(g.player ctx.controller).name} draw a card"
-          onYes onNo none 1 .decline { subjectPlayer? := some ctx.controller }
-    | .damage (.deal .this (.targetSlot 0) .eventAmount _), .noop =>
-      if g.loggedSheHulkDealtDamage then
-        (g.logMsg "The Sensational She-Hulk already dealt damage this turn. The ability has no effect.",
-          { ctx, queue, pc, stack })
-      else if let some tgt := ctx.targets[0]? then
-        let amt := env.eventAmount
-        if amt > 0 then
-          let stack1 := ((if pc < queue.size then stack.push (.seqRest queue pc) else stack).push
-            (.afterSheHulkDamage chooser g.events.size ctx.sourceId)).push (.onBoolChoice onYes .noop)
-          let g1 := g.beginResolutionChoice chooser
-            (.chooseBool s!"may have {g.effectSourceName ctx.sourceId} deal {amt} damage (accept), or decline"
-              (defaultAns := .decline) (sourceId := ctx.sourceId)
-              (guard := {
-                liveTarget? := some tgt
-                declineLog? := some s!"{(g.player chooser).name} declines to have The Sensational She-Hulk deal damage" }))
-            s!"{(g.player chooser).name} may have {g.effectSourceName ctx.sourceId} deal {amt} damage"
-          (g1, { ctx, queue := #[], pc := 0, stack := stack1 })
-        else (g, { ctx, queue, pc, stack })
-      else (g, { ctx, queue, pc, stack })
-    | .player (.connive .triggerSubject _), _ =>
-      if !g.stillInGame chooser then (g, { ctx, queue, pc, stack })
-      else
-        let vid? :=
-          (ctx.sourceId.bind fun sid => g.villainConniveTarget? chooser sid ctx.targets)
-            |>.orElse (fun _ => ctx.triggerSubjectId)
-        match vid? with
-        | some vid =>
-          let who :=
-            match g.findObject? vid with
-            | some o => g.name o
-            | none => "the Villain"
-          let ctx := { ctx with triggerSubjectId := some vid }
-          openOptionalBoolPrompt g ctx queue pc stack whoExpr chooser
-            s!"may have {who} connive"
-            s!"{(g.player chooser).name} may have {who} connive (do this only once each turn)"
-            onYes onNo none 1 .acceptForAgent
-            { optionalOnceSource? := ctx.sourceId
-              declineLog? := some s!"{(g.player chooser).name} declines to have the Villain connive" }
-        | none =>
-          if onNo != .noop then
-            let stack1 := if pc < queue.size then stack.push (.seqRest queue pc) else stack
-            (g, { ctx, queue := #[onNo], pc := 0, stack := stack1 })
-          else (g, { ctx, queue, pc, stack })
-    | .permanent (.attach _ hostExpr true), .noop =>
-      match (resolveLiveObjects g env hostExpr)[0]? with
-      | some host =>
-        if host.isOnBattlefield then
-          let eligible := ((g.permanentsOf chooser).filter fun o =>
-            g.isEquipment o && o.attachedTo != some host.id).map (·.id)
-          let g1 := g.beginResolutionChoice chooser
-            (.chooseObjects {
-              candidates := eligible
-              prompt := s!"may attach an Equipment to {g.name host}, or decline"
-              policy := .range 0 1 true
-              defaultPick := .agentCanAttachTo host.id
-              action := .attachEquipment host.id ctx.sourceId false
-              requiredLiveObject? := some host.id
-              liveZone? := some .battlefield
-            })
-            s!"{(g.player chooser).name} may attach an Equipment to {g.name host}"
-          (g1, { ctx, queue, pc, stack })
-        else (g, { ctx, queue, pc, stack })
-      | none => (g, { ctx, queue, pc, stack })
-    | .player (.searchLibrary sp), .noop =>
-      let g1 :=
-        if sp.filter == (.all #[.hasSupertype .basic, .hasType .land]) && sp.mods.tapped &&
-            (match sp.dest with | .battlefield _ => true | _ => false) then
-          let (_, hi) := evalInterpCountRange g env sp.count
-          g.offerMaySearchBasics chooser hi
+    let noIsNoop := onNo == .noop
+    match onYes with
+    | .player (.drawCards .you (.const 1)) =>
+      if isOptionalPalantirMill onNo then
+        if !g.stillInGame ctx.controller then (g, { ctx, queue, pc, stack })
+        else if !g.stillInGame chooser then
+          let stack1 := if pc < queue.size then stack.push (.seqRest queue pc) else stack
+          (g, { ctx, queue := #[onNo], pc := 0, stack := stack1 })
         else
-          let (_, hi) := evalInterpCountRange g env sp.count
-          if hi > 0 || sp.count == .anyNumber then
-            execSearchLibrary g env ctx sp (optional := true) (searcherOverride? := some chooser)
-          else g
-      (g1, { ctx, queue, pc, stack })
-    | .player (.inspectLibrary { source := .outsideTheGame _ _, .. }), .noop =>
-      let stack1 := if pc < queue.size then stack.push (.seqRest queue pc) else stack
-      (g, { ctx, queue := #[onYes], pc := 0, stack := stack1 })
-    | .moveZone objs .exile .exile mods@{ exileUntilSourceLeaves := true, choice? := some ch, .. }, .noop =>
-      let hasSource := (ctx.sourceId.bind g.findObject?).any (·.isOnBattlefield)
-      if !hasSource then
-        (g.logMsg "The source has left the battlefield. Nothing is exiled.", { ctx, queue, pc, stack })
+          openOptionalBoolPrompt g ctx queue pc stack whoExpr chooser
+            s!"may have {(g.player ctx.controller).name} draw a card (accept), or decline"
+            s!"{(g.player chooser).name} may have {(g.player ctx.controller).name} draw a card"
+            onYes onNo none 1 .decline { subjectPlayer? := some ctx.controller }
       else
-        let count' := match ch.count with | .exact n => .upTo n | c => c
-        let mods' := { mods with choice? := some { ch with count := count' } }
-        let (g', conts) := execMoveZone g ctx objs .exile .exile mods'
-        if !conts.isEmpty then
-          let stack1 := (if pc < queue.size then stack.push (.seqRest queue pc) else stack) ++ conts
-          (g', { ctx, queue := #[], pc := 0, stack := stack1 })
-        else (g', { ctx, queue, pc, stack })
-    | _, _ =>
+        stepInterpOptionalNoCostFallback g ctx queue pc stack env whoExpr chooser onYes onNo
+    | .damage (.deal .this (.targetSlot 0) .eventAmount _) =>
+      if noIsNoop then stepInterpOptionalSheHulk g ctx queue pc stack env chooser onYes
+      else stepInterpOptionalNoCostFallback g ctx queue pc stack env whoExpr chooser onYes onNo
+    | .player (.connive .triggerSubject _) =>
+      stepInterpOptionalConnive g ctx queue pc stack whoExpr chooser onYes onNo
+    | .permanent (.attach _ hostExpr true) =>
+      if noIsNoop then stepInterpOptionalAttachEquip g ctx queue pc stack env chooser hostExpr
+      else stepInterpOptionalNoCostFallback g ctx queue pc stack env whoExpr chooser onYes onNo
+    | .player (.searchLibrary sp) =>
+      if noIsNoop then
+        let g1 :=
+          if sp.filter == (.all #[.hasSupertype .basic, .hasType .land]) && sp.mods.tapped &&
+              (match sp.dest with | .battlefield _ => true | _ => false) then
+            let (_, hi) := evalInterpCountRange g env sp.count
+            g.offerMaySearchBasics chooser hi
+          else
+            let (_, hi) := evalInterpCountRange g env sp.count
+            if hi > 0 || sp.count == .anyNumber then
+              execSearchLibrary g env ctx sp (optional := true) (searcherOverride? := some chooser)
+            else g
+        (g1, { ctx, queue, pc, stack })
+      else stepInterpOptionalNoCostFallback g ctx queue pc stack env whoExpr chooser onYes onNo
+    | .player (.inspectLibrary { source := .outsideTheGame _ _, .. }) =>
+      if noIsNoop then
+        let stack1 := if pc < queue.size then stack.push (.seqRest queue pc) else stack
+        (g, { ctx, queue := #[onYes], pc := 0, stack := stack1 })
+      else stepInterpOptionalNoCostFallback g ctx queue pc stack env whoExpr chooser onYes onNo
+    | .moveZone objs .exile .exile mods@{ exileUntilSourceLeaves := true, choice? := some ch, .. } =>
+      if noIsNoop then stepInterpOptionalExileUntilLeaves g ctx queue pc stack objs mods ch
+      else stepInterpOptionalNoCostFallback g ctx queue pc stack env whoExpr chooser onYes onNo
+    | _ =>
       stepInterpOptionalNoCostFallback g ctx queue pc stack env whoExpr chooser onYes onNo
 
 /-- Execute `Instruction.optional` in the resumable continuation-stack machine. -/
@@ -714,12 +765,18 @@ def stepInterpOptional (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
     (cost? : Option CostSpec) (onYes onNo : Instruction) (maxTimes : Nat) :
     Game × InterpState :=
   let env := interpEnv g ctx
-  let chooser := (EvalExpr.evalPlayer g env whoExpr)[0]?.getD ctx.controller
-  match cost? with
-  | some cost =>
-    stepInterpOptionalWithCost g ctx queue pc stack env whoExpr chooser cost onYes onNo maxTimes
+  match (EvalExpr.evalPlayer g env whoExpr).find? g.stillInGame with
   | none =>
-    stepInterpOptionalNoCost g ctx queue pc stack env whoExpr chooser onYes onNo
+    if onNo != .noop then
+      let stack1 := if pc < queue.size then stack.push (.seqRest queue pc) else stack
+      (g, { ctx, queue := #[onNo], pc := 0, stack := stack1 })
+    else (g, { ctx, queue, pc, stack })
+  | some chooser =>
+    match cost? with
+    | some cost =>
+      stepInterpOptionalWithCost g ctx queue pc stack env whoExpr chooser cost onYes onNo maxTimes
+    | none =>
+      stepInterpOptionalNoCost g ctx queue pc stack env whoExpr chooser onYes onNo
 
 /-- Execute `Instruction.unlessPays` in the resumable continuation-stack machine. -/
 def stepInterpUnlessPays (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
