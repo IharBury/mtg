@@ -25,8 +25,8 @@ def objectCounterCountAt (g : Game) (oid : ObjectId) (k : CounterKind)
   Id.run do
     let mut count? : Option Nat := none
     let mut departed : Bool := false
-    for i in [0:bound] do
-      let ch := g.events[i]!.change
+    for h : i in [0:bound] do
+      let ch := (g.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right _ _))).change
       match ch with
       | .rules (.permanent (.counters (.object eo) k' (.put n) _)) =>
         if eo.id == some oid then
@@ -69,8 +69,8 @@ def objectCounterCountAt (g : Game) (oid : ObjectId) (k : CounterKind)
               count? := some (eo.counters.count k)
     if let some c := count? then
       return c
-    for i in [bound : g.events.size] do
-      let ch := g.events[i]!.change
+    for h : i in [bound : g.events.size] do
+      let ch := (g.events[i]'h.upper).change
       match ch with
       | .rules (.zone (.moved before after ..)) =>
         if before.id == some oid then return before.counters.count k
@@ -99,8 +99,8 @@ def objectTappedAt (g : Game) (oid : ObjectId) (evIdx : Nat) : Bool :=
   Id.run do
     let mut tapped? : Option Bool := none
     let mut departed : Bool := false
-    for i in [0:bound] do
-      let ch := g.events[i]!.change
+    for h : i in [0:bound] do
+      let ch := (g.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right _ _))).change
       match ch with
       | .rules (.permanent (.tapped eo _)) =>
         if eo.id == some oid then
@@ -136,8 +136,8 @@ def objectTappedAt (g : Game) (oid : ObjectId) (evIdx : Nat) : Bool :=
               tapped? := some (eo.zone == .battlefield && eo.tapped)
     if let some t := tapped? then
       return t
-    for i in [bound : g.events.size] do
-      let ch := g.events[i]!.change
+    for h : i in [bound : g.events.size] do
+      let ch := (g.events[i]'h.upper).change
       match ch with
       | .rules (.permanent (.tapped eo _)) =>
         if eo.id == some oid then return false
@@ -163,8 +163,8 @@ def playerCounterCountAt (g : Game) (p : PlayerId) (k : CounterKind)
   let bound := min evIdx g.events.size
   Id.run do
     let mut cnt : Nat := 0
-    for i in [0:bound] do
-      match g.events[i]!.change with
+    for h : i in [0:bound] do
+      match (g.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right _ _))).change with
       | .rules (.permanent (.counters (.player q) k' (.put n) _)) =>
         if q == p && k' == k then cnt := cnt + n
       | .rules (.permanent (.counters (.player q) k' (.removed n) _)) =>
@@ -192,8 +192,8 @@ def playerStillInGameAt (g : Game) (p : PlayerId) (evIdx : Nat) : Bool := Id.run
       | some pl => (!pl.lost && !pl.leftTheGame) || hasDepartureInLog
       | none => false
   let bound := min evIdx g.events.size
-  for i in [0:bound] do
-    match g.events[i]!.change with
+  for h : i in [0:bound] do
+    match (g.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right _ _))).change with
     | .engine (.addPlayer pl) =>
       if pl.id == p then
         alive := !pl.lost && !pl.leftTheGame
@@ -223,8 +223,8 @@ private def playerNotLeftAt (g : Game) (p : PlayerId) (evIdx : Nat) : Bool := Id
       | some pl => !pl.leftTheGame || hasLeftInLog
       | none => false
   let bound := min evIdx g.events.size
-  for i in [0:bound] do
-    match g.events[i]!.change with
+  for h : i in [0:bound] do
+    match (g.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right _ _))).change with
     | .engine (.addPlayer pl) =>
       if pl.id == p then
         present := !pl.leftTheGame
@@ -257,8 +257,8 @@ private def activeEffectsWithCreatedAt (g : Game) (evIdx : Nat) :
     return init
   Id.run do
     let mut acc := preLogEffs
-    for i in [0:bound] do
-      match g.events[i]! with
+    for h : i in [0:bound] do
+      match g.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right _ _)) with
       | .rules _ (.continuousEffect (.created eid sp)) cause _ =>
         acc := (acc.filter (·.1 != eid)).push (eid, sp, some (i, cause))
       | .rules _ (.continuousEffect (.expired eid _)) _ _ =>
@@ -276,8 +276,8 @@ private def objectBaseControllerAt? (g : Game) (oid : ObjectId) (evIdx : Nat) : 
   Id.run do
     let mut baseCtrl? : Option PlayerId := none
     let mut departed : Bool := false
-    for i in [0:bound] do
-      let ch := g.events[i]!.change
+    for h : i in [0:bound] do
+      let ch := (g.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right _ _))).change
       match ch with
       | .rules (.zone (.moved before after _ toZone ..)) =>
         if before.id == some oid && after.id != some oid then
@@ -321,8 +321,8 @@ private def objectBaseControllerAt? (g : Game) (oid : ObjectId) (evIdx : Nat) : 
       | _ => pure ()
     if baseCtrl?.isSome || departed then
       return baseCtrl?
-    for i in [bound : g.events.size] do
-      let ch := g.events[i]!.change
+    for h : i in [bound : g.events.size] do
+      let ch := (g.events[i]'h.upper).change
       match ch with
       | .rules (.zone (.moved before after fromZone _ ..)) =>
         if before.id == some oid then
@@ -376,8 +376,8 @@ in `g.events`, tracking zone arrivals, transforms, and face-up/face-down flips. 
   Id.run do
     let mut cur? : Option (CardDef × Bool × Bool) := none
     let mut departed : Bool := false
-    for i in [0:bound] do
-      match g.events[i]!.change with
+    for h : i in [0:bound] do
+      match (g.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right _ _))).change with
       | .rules (.zone (.moved before after ..)) =>
         if before.id == some oid && after.id != some oid then
           cur? := none
@@ -424,9 +424,10 @@ in `g.events`, tracking zone arrivals, transforms, and face-up/face-down flips. 
       return cur?.map fun (c, _, fd) => (c, fd)
     let mut back? : Option (CardDef × Bool × Bool) :=
       (g.findObject? oid).map fun o => (o.printed, o.status.transformed, o.status.faceDown)
-    for rev in [0 : g.events.size - bound] do
+    for h : rev in [0 : g.events.size - bound] do
+      have hrev : rev < g.events.size - bound := h.upper
       let i := g.events.size - 1 - rev
-      let ch := g.events[i]!.change
+      let ch := (g.events[i]'(by omega)).change
       match ch with
       | .rules (.permanent (.transformed eo _)) =>
         if eo.id == some oid then
@@ -468,9 +469,11 @@ in `g.events`, tracking zone arrivals, transforms, and face-up/face-down flips. 
 private def objectLatestPhaseOutIdxAt? (g : Game) (oid : ObjectId) (evIdx : Nat) : Option Nat :=
   let bound := min evIdx g.events.size
   Id.run do
-    for rev in [0:bound] do
+    for h : rev in [0:bound] do
+      have hrev : rev < bound := h.upper
+      have hle : bound ≤ g.events.size := Nat.min_le_right _ _
       let i := bound - 1 - rev
-      match g.events[i]!.change with
+      match (g.events[i]'(by omega)).change with
       | .rules (.permanent (.phasedOut eo _)) =>
         if eo.id == some oid then return some i
       | .rules (.permanent (.phasedIn eo _)) =>
@@ -533,14 +536,15 @@ masking, matching `Layer13.copiableValues`. -/
       let mut cur := printed
       for _ in [0:sorted.size] do
         let applicable := rem.filter (fun e => scopeMatchesL1 cur e.scope)
-        if applicable.isEmpty then break
-        let dependsOn (a b : HistLayer1Entry) : Bool :=
-          a.idx != b.idx &&
-            scopeMatchesL1 cur a.scope != scopeMatchesL1 b.card a.scope
-        let chosen :=
-          (applicable.find? (fun a => !applicable.any (fun b => dependsOn a b))).getD applicable[0]!
-        cur := chosen.card
-        rem := rem.filter (fun e => e.idx != chosen.idx)
+        if hne : 0 < applicable.size then
+          let dependsOn (a b : HistLayer1Entry) : Bool :=
+            a.idx != b.idx &&
+              scopeMatchesL1 cur a.scope != scopeMatchesL1 b.card a.scope
+          let chosen :=
+            (applicable.find? (fun a => !applicable.any (fun b => dependsOn a b))).getD (applicable[0]'hne)
+          cur := chosen.card
+          rem := rem.filter (fun e => e.idx != chosen.idx)
+        else break
       return cur
 
 /-- Historical Layer 2 control evaluation for battlefield permanent `oid` using
@@ -571,14 +575,15 @@ characteristics `bc`, matching `Layer13.effectiveControllerWithApplied`. -/
     let mut cur := initCtrl
     for _ in [0:sorted.size] do
       let applicable := rem.filter (fun e => scopeMatchesL2 cur e.scope)
-      if applicable.isEmpty then break
-      let dependsOn (a b : HistLayer2Entry) : Bool :=
-        a.idx != b.idx &&
-          scopeMatchesL2 cur a.scope != scopeMatchesL2 (some b.ctrl) a.scope
-      let chosen :=
-        (applicable.find? (fun a => !applicable.any (fun b => dependsOn a b))).getD applicable[0]!
-      cur := some chosen.ctrl
-      rem := rem.filter (fun e => e.idx != chosen.idx)
+      if hne : 0 < applicable.size then
+        let dependsOn (a b : HistLayer2Entry) : Bool :=
+          a.idx != b.idx &&
+            scopeMatchesL2 cur a.scope != scopeMatchesL2 (some b.ctrl) a.scope
+        let chosen :=
+          (applicable.find? (fun a => !applicable.any (fun b => dependsOn a b))).getD (applicable[0]'hne)
+        cur := some chosen.ctrl
+        rem := rem.filter (fun e => e.idx != chosen.idx)
+      else break
     return cur
 
 /-- Historical CR 611.2b–c resolving-effect phasing lock-in and CR 702.26b,e
@@ -630,8 +635,8 @@ across `[startIdx, endIdx)` in `g.events`. -/
   match d with
   | .whileSourceOnBattlefield src =>
     Id.run do
-      for i in [start : stop] do
-        match g.events[i]!.change with
+      for h : i in [start : stop] do
+        match (g.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right _ _))).change with
         | .rules (.permanent (.phasedOut eo _)) =>
           if eo.id == some src then return false
         | .rules (.zone (.ceasedToExist eo)) =>
@@ -645,8 +650,8 @@ across `[startIdx, endIdx)` in `g.events`. -/
       return true
   | .whileTapped src =>
     Id.run do
-      for i in [start : stop] do
-        match g.events[i]!.change with
+      for h : i in [start : stop] do
+        match (g.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right _ _))).change with
         | .rules (.permanent (.untapped eo)) =>
           if eo.id == some src then return false
         | .rules (.permanent (.phasedOut eo _)) =>
@@ -662,8 +667,8 @@ across `[startIdx, endIdx)` in `g.events`. -/
       return true
   | .untilSourceLeaves src =>
     Id.run do
-      for i in [start : stop] do
-        match g.events[i]!.change with
+      for h : i in [start : stop] do
+        match (g.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right _ _))).change with
         | .rules (.zone (.ceasedToExist eo)) =>
           if eo.id == some src then return false
         | .rules (.zone (.moved before ..)) =>
@@ -677,8 +682,8 @@ across `[startIdx, endIdx)` in `g.events`. -/
     Id.run do
       let mut cnt := g.objectCounterCountAt src k start
       if cnt == 0 then return false
-      for i in [start : stop] do
-        match g.events[i]!.change with
+      for h : i in [start : stop] do
+        match (g.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right _ _))).change with
         | .rules (.permanent (.phasedOut eo _)) =>
           if eo.id == some src then return false
         | .rules (.zone (.ceasedToExist eo)) =>
@@ -703,8 +708,8 @@ across `[startIdx, endIdx)` in `g.events`. -/
       if !g.playerStillInGameAt p start then return false
       let mut cnt := g.playerCounterCountAt p k start
       if cnt == 0 then return false
-      for i in [start : stop] do
-        match g.events[i]!.change with
+      for h : i in [start : stop] do
+        match (g.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right _ _))).change with
         | .rules (.player (.lost q _)) | .rules (.player (.leftGame q)) =>
           if q == p then return false
         | .rules (.permanent (.counters (.player q) k' (.put n) _)) =>
@@ -717,8 +722,8 @@ across `[startIdx, endIdx)` in `g.events`. -/
       return true
   | .whileInZone oid z =>
     Id.run do
-      for i in [start : stop] do
-        match g.events[i]!.change with
+      for h : i in [start : stop] do
+        match (g.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right _ _))).change with
         | .rules (.zone (.ceasedToExist eo)) =>
           if eo.id == some oid then return false
         | .rules (.zone (.moved before after _ toZone ..)) =>
@@ -739,8 +744,8 @@ any event that can change Layer 1/Layer 2 characteristics or control effects. -/
   let start := min startIdx g.events.size
   let stop := min endIdx g.events.size
   Id.run do
-    for i in [start : stop] do
-      match g.events[i]!.change with
+    for h : i in [start : stop] do
+      match (g.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right _ _))).change with
       | .rules (.permanent (.phasedOut eo _)) =>
         if eo.id == some src then return false
         else if ctrlAt (i + 1) != some ctrl then return false
@@ -842,8 +847,8 @@ private def objectControllerAtFuel : Nat → Game → ObjectId → Nat →
           let (ctrlRaw, needBaseCard) : Array HistLayer2Entry × Bool := Id.run do
             let mut raw : Array HistLayer2Entry := #[]
             let mut needBc := false
-            for pos in [0:effs.size] do
-              let (_, sp, created?) := effs[pos]!
+            for h : pos in [0:effs.size] do
+              let (_, sp, created?) := effs[pos]'h.upper
               match sp with
               | .layered sc (.control c) d' =>
                 let scopeMayMatch := match sc with | .objects ids => ids.contains oid | _ => true
@@ -869,8 +874,8 @@ private def objectControllerAtFuel : Nat → Game → ObjectId → Nat →
                   if faceDown then #[]
                   else Id.run do
                     let mut raw : Array HistLayer1Entry := #[]
-                    for pos in [0:effs.size] do
-                      let (_, sp, created?) := effs[pos]!
+                    for h : pos in [0:effs.size] do
+                      let (_, sp, created?) := effs[pos]'h.upper
                       match sp with
                       | .layered sc (.copy card) d' =>
                         let scopeMayMatch := match sc with | .objects ids => ids.contains oid | _ => true
@@ -1067,10 +1072,10 @@ def loggedSheHulkDealtDamage (g : Game) : Bool :=
 /-- True when `id` has been dealt a positive amount of damage by a source with
 deathtouch since the last time state-based actions were checked (CR 704.5h). -/
 def deathtouchDealtSinceLastSba (g : Game) (id : ObjectId) : Bool := Id.run do
-  let mut i := g.events.size
-  while i > 0 do
-    i := i - 1
-    match g.events[i]!.change with
+  for h : rev in [0:g.events.size] do
+    have hrev : rev < g.events.size := h.upper
+    let i := g.events.size - 1 - rev
+    match (g.events[i]'(by omega)).change with
     | .engine .sbaChecked => return false
     | .rules (.damage (.dealt pkts)) =>
       if pkts.any (fun pkt =>
@@ -1091,16 +1096,16 @@ def activationsThisTurn (g : Game) (id : ObjectId) : Nat :=
       if src.id == some id then n + 1 else n
     | _ => n) lo hi
 
-/-- Count how many leading `(PlayerId, α)` or `PlayerId` entries in `queued`
-belong to the remaining seats of the currently in-progress shared extra turn
-(`seatsExtra && !seats.isEmpty`), matched as an ordered subsequence of
-`g.teamMembers seats[0]!` strictly after `seats.back!` (CR 500.7 / 805.8 / 810.2). -/
+/-- Count how many leading entries in `queued` belong to the remaining seats of
+the currently in-progress shared extra turn (`seatsExtra && !seats.isEmpty`),
+matched as an ordered subsequence of `g.teamMembers seats[0]` strictly after
+the last seat in `seats` (CR 500.7 / 805.8 / 810.2). -/
 def countInProgressSharedExtraSeats (g : Game) (seats : Array PlayerId) (seatsExtra : Bool)
     (queued : Array PlayerId) : Nat :=
-  if !seatsExtra || seats.isEmpty then 0
-  else Id.run do
-    let curTeam := g.teamMembers seats[0]!
-    let lastSeat := seats.back!
+  if !seatsExtra then 0
+  else if hne : 0 < seats.size then Id.run do
+    let curTeam := g.teamMembers (seats[0]'hne)
+    let lastSeat := seats[seats.size - 1]'(by omega)
     let mut remIdx : Nat :=
       match curTeam.findIdx? (· == lastSeat) with
       | some k => k + 1
@@ -1114,6 +1119,7 @@ def countInProgressSharedExtraSeats (g : Game) (seats : Array PlayerId) (seatsEx
       | none =>
         return cnt
     return cnt
+  else 0
 
 /-- Indices of activated abilities of `id` activated this turn (CR 602.5b). -/
 def abilitiesActivatedThisTurn (g : Game) (id : ObjectId) : Array Nat :=

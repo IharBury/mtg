@@ -250,10 +250,10 @@ at least one attacker directly against during the current combat phase (CR 702.1
 Does not count opponents whose planeswalkers or battles were attacked instead of the player. -/
 def opponentsAttackedThisCombat (g : Game) (p : PlayerId) : Nat := Id.run do
   let mut seen : Array PlayerId := #[]
-  let mut i := g.events.size
-  while i > 0 do
-    i := i - 1
-    let e := g.events[i]!
+  for h : rev in [0:g.events.size] do
+    have hrev : rev < g.events.size := h.upper
+    let i := g.events.size - 1 - rev
+    let e := g.events[i]'(by omega)
     if e.turn != g.turnNumber then break
     match e.change with
     | .rules (.turn (.phaseBegan .combat))
@@ -277,9 +277,11 @@ def playersInOrderFrom (g : Game) (start : PlayerId) (eligible : Player → Bool
   let n := g.players.size
   Id.run do
     let mut acc : Array PlayerId := #[]
-    for k in [0:n] do
+    for h : k in [0:n] do
+      have hk : k < n := h.upper
+      have hq : (start.idx + k) % n < g.players.size := Nat.mod_lt (start.idx + k) (by omega)
       let q : PlayerId := ⟨(start.idx + k) % n⟩
-      if eligible (g.player q) then
+      if eligible (g.playerOf q hq) then
         acc := acc.push q
     return acc
 
@@ -320,21 +322,19 @@ def departedOrPhasedOutAttachments? (g : Game) (hostId : ObjectId) : Option (Arr
         else acc) #[]
     | none => Id.run do
       let mut acc : Array EventObject := #[]
-      let mut j := poIdx + 1
-      while j < g.events.size do
-        match g.events[j]!.change with
+      for h : j in [poIdx + 1 : g.events.size] do
+        match (g.events[j]'h.upper).change with
         | .rules (.permanent (.phasedOut att true)) =>
           if att.id != some hostId && att.attachedTo == some hostId then
             acc := acc.push att
-          j := j + 1
-        | .engine (.logMsg _) | .rules (.combat _) => j := j + 1
+        | .engine (.logMsg _) | .rules (.combat _) => pure ()
         | _ => break
       return acc
   let mut phasedOutFallback? : Option (Array EventObject) := none
-  let mut i := g.events.size
-  while i > 0 do
-    i := i - 1
-    let ev := g.events[i]!
+  for h : rev in [0:g.events.size] do
+    have hrev : rev < g.events.size := h.upper
+    let i := g.events.size - 1 - rev
+    let ev := g.events[i]'(by omega)
     match ev.change with
     | .rules (.permanent (.phasedIn eo _)) =>
       if eo.id == some hostId then

@@ -243,10 +243,10 @@ def boastExiledOf (g : Game) (abilityId : ObjectId) : Array ObjectId :=
 combat phase (CR 510.4 / 702.7b), derived from `TurnEvent.extraStepAdded .combatDamage .afterCurrent`. -/
 def firstStrikeDamageDone (g : Game) : Bool :=
   Id.run do
-    let mut i := g.events.size
-    while i > 0 do
-      i := i - 1
-      match g.events[i]!.change with
+    for h : rev in [0:g.events.size] do
+      have hrev : rev < g.events.size := h.upper
+      let i := g.events.size - 1 - rev
+      match (g.events[i]'(by omega)).change with
       | .rules (.turn (.extraStepAdded .combatDamage .afterCurrent)) =>
         return true
       | .rules (.turn (.phaseBegan _))
@@ -261,10 +261,10 @@ def firstStrikeDamageDone (g : Game) : Bool :=
 has not yet begun in the current combat phase. -/
 def pendingRegularCombatDamage (g : Game) : Bool :=
   Id.run do
-    let mut i := g.events.size
-    while i > 0 do
-      i := i - 1
-      match g.events[i]!.change with
+    for h : rev in [0:g.events.size] do
+      have hrev : rev < g.events.size := h.upper
+      let i := g.events.size - 1 - rev
+      match (g.events[i]'(by omega)).change with
       | .rules (.turn (.extraStepAdded .combatDamage .afterCurrent)) =>
         return true
       | .rules (.turn (.stepBegan .combatDamage _))
@@ -282,10 +282,10 @@ def firstStrikeAssignedThisCombat (g : Game) : Array ObjectId :=
   if !g.firstStrikeDamageDone then #[]
   else Id.run do
     let mut out : Array ObjectId := #[]
-    let mut i := g.events.size
-    while i > 0 do
-      i := i - 1
-      match g.events[i]!.change with
+    for h : rev in [0:g.events.size] do
+      have hrev : rev < g.events.size := h.upper
+      let i := g.events.size - 1 - rev
+      match (g.events[i]'(by omega)).change with
       | .rules (.combat (.damageAssigned true _ batch)) =>
         for a in batch do
           if !out.contains a.source then
@@ -302,10 +302,10 @@ def firstStrikeAssignedThisCombat (g : Game) : Array ObjectId :=
 the current step. -/
 def hasFirstStrikeAssignmentInCurrentStep (g : Game) : Bool :=
   Id.run do
-    let mut i := g.events.size
-    while i > 0 do
-      i := i - 1
-      match g.events[i]!.change with
+    for h : rev in [0:g.events.size] do
+      have hrev : rev < g.events.size := h.upper
+      let i := g.events.size - 1 - rev
+      match (g.events[i]'(by omega)).change with
       | .rules (.combat (.damageAssigned true _ _)) =>
         return true
       | .rules (.turn (.stepBegan _ _))
@@ -349,14 +349,21 @@ def resolveAttackDestination (g : Game) (p : PlayerId) (defender : Option Player
       throw s!"{(g.player d).name} is not an opponent"
     else .ok d
 
+def nextLivingGo (g : Game) (p : PlayerId) (k : Nat) : PlayerId :=
+  if hle : k ≤ g.players.size then
+    if hpos : 0 < k then
+      have hn : 0 < g.players.size := Nat.lt_of_lt_of_le hpos hle
+      let q : PlayerId := ⟨(p.idx + k) % g.players.size⟩
+      have hq : g.HasPlayer q := Nat.mod_lt (p.idx + k) hn
+      let pl := g.playerOf q hq
+      if !pl.lost && !pl.leftTheGame then q
+      else nextLivingGo g p (k + 1)
+    else nextLivingGo g p (k + 1)
+  else p
+termination_by g.players.size + 1 - k
+
 def nextLiving (g : Game) (p : PlayerId) : PlayerId :=
-  let n := g.players.size
-  Id.run do
-    for k in [1:n+1] do
-      let q : PlayerId := ⟨(p.idx + k) % n⟩
-      if g.stillInGame q then
-        return q
-    return p
+  nextLivingGo g p 1
 
 /-- Player who receives priority in place of `p` when `p` has left (CR 800.4j). -/
 def priorityInstead (g : Game) (p : PlayerId) : PlayerId :=
@@ -456,25 +463,38 @@ def counterPutter (g : Game) (fallback : Option PlayerId) : Option PlayerId :=
     |>.orElse (fun _ => g.currentResolvingContext?.bind Prod.snd)
     |>.orElse (fun _ => fallback)
 
+def apnapAddTeam (g : Game) (members : Array PlayerId)
+    (seen out : Array PlayerId) : Array PlayerId × Array PlayerId :=
+  members.foldl (fun (seen, out) m =>
+    if seen.contains m then (seen, out)
+    else
+      let seen' := seen.push m
+      if hm : m.idx < g.players.size then
+        let pl := g.playerOf m hm
+        if !pl.lost && !pl.leftTheGame then (seen', out.push m)
+        else (seen', out)
+      else (seen', out)) (seen, out)
+
+def apnapPlayersLoop (g : Game) (start : Nat) (hpos : 0 < g.players.size)
+    (offset : Nat) (seen out : Array PlayerId) : Array PlayerId :=
+  if offset < g.players.size then
+    let pid : PlayerId := ⟨(start + offset) % g.players.size⟩
+    let (seen', out') :=
+      if seen.contains pid then (seen, out)
+      else apnapAddTeam g (g.teamMembers pid) seen out
+    apnapPlayersLoop g start hpos (offset + 1) seen' out'
+  else out
+termination_by g.players.size - offset
+
 /-- Living players in APNAP order (CR 101.4 / 805.6–7), with all living members
 of the active team (in seat order starting from the active team's first seat)
 preceding nonactive teams in turn order. -/
 def apnapPlayers (g : Game) : Array PlayerId :=
-  let n := g.players.size
-  if n == 0 then #[]
-  else Id.run do
+  if hpos : 0 < g.players.size then
     let firstActiveSeat := (g.teamMembers g.activePlayer)[0]?.getD g.activePlayer
-    let start := firstActiveSeat.idx % n
-    let mut seen : Array PlayerId := #[]
-    let mut out : Array PlayerId := #[]
-    for offset in [0:n] do
-      let pid : PlayerId := ⟨(start + offset) % n⟩
-      if !seen.contains pid then
-        for m in g.teamMembers pid do
-          seen := seen.push m
-          if g.stillInGame m then
-            out := out.push m
-    return out
+    let start := firstActiveSeat.idx % g.players.size
+    apnapPlayersLoop g start hpos 0 #[] #[]
+  else #[]
 
 /-- Wrap `cause` in `EventCause.replaced id orig` when replacement or prevention
 effect `id` applies (CR 614.6 / 615.6). Preserves batch/resolving-context cause
@@ -485,35 +505,89 @@ def wrapReplacedCause (g : Game) (id : ReplacementId) (cause : Option EventCause
     (defaultCause : EventCause := .gameRule .continuousEffect) : Option EventCause :=
   some (.replaced id (g.resolveOptionalCause cause (fallbackCtrl := defaultActor) (defaultCause := defaultCause)))
 
+inductive ReplCommClass where
+  | entersTappedSelf
+  | entersTappedOther
+  | choose616e
+  | entersWithCountersSelf (k : CounterKind)
+  | entersWithExtraCounters (k : CounterKind) (n : Nat)
+  | modifyCountersPut (k : Option CounterKind) (add mult : Nat)
+  | addNoncombatDamage
+  | multiplyDamage
+  | modifyLifeGain (add mult : Nat)
+  | modifyMill (add mult : Nat)
+  | replaceDraw (f : Nat) (ex : Bool)
+  | extraDrawOnConnive
+  | createExtraTokenWithFood (foodOk : Bool)
+  | multiplyTokenCreation
+  | artifactTokensBecome
+  | other
+
+def classifyReplKind : ReplacementKind → ReplCommClass
+  | .entersTappedSelf _ => .entersTappedSelf
+  | .entersTappedAndAttacking ..
+  | .entersTappedDeclinePayLife _ | .entersUntappedPayLife ..
+  | .entersTappedDeclineBehold _ | .entersUntappedBehold ..
+  | .entersTappedDeclineRevealHand _ | .entersUntappedRevealHand .. => .entersTappedOther
+  | .asEntersChooseColor .. | .asEntersChooseCreatureType ..
+  | .asEntersChooseOdd .. | .asEntersChooseCardName ..
+  | .asEntersChooseCardType .. | .asEntersChooseAnchor ..
+  | .asEntersChooseNumber .. => .choose616e
+  | .entersWithCountersSelf _ k _ => .entersWithCountersSelf k
+  | .entersWithExtraCounters _ k n => .entersWithExtraCounters k n
+  | .modifyCountersPut _ k add mult _ _ => .modifyCountersPut k add mult
+  | .addNoncombatDamage _ _ => .addNoncombatDamage
+  | .multiplyDamage _ _ => .multiplyDamage
+  | .modifyLifeGain _ add mult => .modifyLifeGain add mult
+  | .modifyMill _ add mult => .modifyMill add mult
+  | .replaceDraw _ f ex => .replaceDraw f ex
+  | .extraDrawOnConnive _ _ => .extraDrawOnConnive
+  | .createExtraTokenWithFood _ extra _ pred =>
+    .createExtraTokenWithFood (pred == .hasSubtype (.literal .food) && !extra.subtypes.contains .food)
+  | .multiplyTokenCreation _ _ => .multiplyTokenCreation
+  | .artifactTokensBecome _ _ _ => .artifactTokensBecome
+  | _ => .other
+
+def replClassCommutes : ReplCommClass → ReplCommClass → Bool
+  | .entersTappedSelf, .entersTappedSelf
+  | .entersTappedSelf, .entersTappedOther
+  | .entersTappedOther, .entersTappedSelf
+  | .entersTappedSelf, .choose616e | .choose616e, .entersTappedSelf
+  | .entersTappedOther, .choose616e | .choose616e, .entersTappedOther
+  | .entersTappedSelf, .entersWithCountersSelf _ | .entersWithCountersSelf _, .entersTappedSelf
+  | .entersTappedSelf, .entersWithExtraCounters _ _ | .entersWithExtraCounters _ _, .entersTappedSelf
+  | .entersTappedOther, .entersWithCountersSelf _ | .entersWithCountersSelf _, .entersTappedOther
+  | .entersTappedOther, .entersWithExtraCounters _ _ | .entersWithExtraCounters _ _, .entersTappedOther
+  | .choose616e, .entersWithCountersSelf _ | .entersWithCountersSelf _, .choose616e
+  | .choose616e, .entersWithExtraCounters _ _ | .entersWithExtraCounters _ _, .choose616e
+  | .entersWithCountersSelf _, .entersWithExtraCounters _ _
+  | .entersWithExtraCounters _ _, .entersWithCountersSelf _ => true
+  | .entersWithCountersSelf ka, .entersWithCountersSelf kb => ka != kb
+  | .entersWithExtraCounters ka na, .entersWithExtraCounters kb nb => ka != kb || na == nb
+  | .modifyCountersPut ka addA multA, .modifyCountersPut kb addB multB =>
+    (ka.isSome && kb.isSome && ka != kb) ||
+    (multA == 1 && multB == 1) || (addA == 0 && addB == 0)
+  | .addNoncombatDamage, .addNoncombatDamage => true
+  | .multiplyDamage, .multiplyDamage => true
+  | .modifyLifeGain addA multA, .modifyLifeGain addB multB =>
+    (multA == 1 && multB == 1) || (addA == 0 && addB == 0)
+  | .modifyMill addA multA, .modifyMill addB multB =>
+    (multA == 1 && multB == 1) || (addA == 0 && addB == 0)
+  | .replaceDraw fA exA, .replaceDraw fB exB => fA == fB && exA == exB
+  | .extraDrawOnConnive, .extraDrawOnConnive => true
+  | .createExtraTokenWithFood okA, .createExtraTokenWithFood okB => okA && okB
+  | .multiplyTokenCreation, .multiplyTokenCreation
+  | .createExtraTokenWithFood _, .multiplyTokenCreation
+  | .multiplyTokenCreation, .createExtraTokenWithFood _
+  | .artifactTokensBecome, .multiplyTokenCreation
+  | .multiplyTokenCreation, .artifactTokensBecome => true
+  | _, _ => false
+
 /-- Whether two replacement/prevention effects in the same CR 616.1a–e tier
 produce an identical outcome regardless of application order, so the engine
 can apply either first without pausing for `Pending.chooseReplacement` when no
 explicit `g.replacementOrder` preference is set. -/
 def replacementPairCommutes (a b : ReplacementOrPrevention) : Bool :=
-  let isTapOrCounter616e : ReplacementKind → Bool
-    | .entersTappedSelf _
-    | .entersTappedAndAttacking ..
-    | .entersTappedDeclinePayLife _ | .entersUntappedPayLife ..
-    | .entersTappedDeclineBehold _ | .entersUntappedBehold ..
-    | .entersTappedDeclineRevealHand _ | .entersUntappedRevealHand ..
-    | .entersWithCountersSelf .. | .entersWithExtraCounters .. => true
-    | _ => false
-  let isChoose616e : ReplacementKind → Bool
-    | .asEntersChooseColor .. | .asEntersChooseCreatureType ..
-    | .asEntersChooseOdd .. | .asEntersChooseCardName ..
-    | .asEntersChooseCardType .. | .asEntersChooseAnchor ..
-    | .asEntersChooseNumber .. => true
-    | _ => false
-  let isTap616e : ReplacementKind → Bool
-    | .entersTappedSelf _
-    | .entersTappedAndAttacking ..
-    | .entersTappedDeclinePayLife _ | .entersUntappedPayLife ..
-    | .entersTappedDeclineBehold _ | .entersUntappedBehold ..
-    | .entersTappedDeclineRevealHand _ | .entersUntappedRevealHand .. => true
-    | _ => false
-  let isCounter616e : ReplacementKind → Bool
-    | .entersWithCountersSelf .. | .entersWithExtraCounters .. => true
-    | _ => false
   let isConsumablePrevention : PreventionKind → Bool
     | .shieldCounterPreventDamage _
     | .preventNextDamageToPermanent _ _
@@ -521,52 +595,7 @@ def replacementPairCommutes (a b : ReplacementOrPrevention) : Bool :=
     | _ => false
   match a, b with
   | .replacement sa, .replacement sb =>
-    if (isTapOrCounter616e sa.kind && isChoose616e sb.kind) ||
-        (isChoose616e sa.kind && isTapOrCounter616e sb.kind) ||
-        (isTap616e sa.kind && isCounter616e sb.kind) ||
-        (isCounter616e sa.kind && isTap616e sb.kind) then
-      true
-    else
-      match sa.kind, sb.kind with
-      | .entersTappedSelf _, .entersTappedSelf _
-      | .entersTappedSelf _, .entersTappedAndAttacking ..
-      | .entersTappedAndAttacking .., .entersTappedSelf _
-      | .entersTappedSelf _, .entersUntappedPayLife ..
-      | .entersUntappedPayLife .., .entersTappedSelf _
-      | .entersTappedSelf _, .entersTappedDeclinePayLife _
-      | .entersTappedDeclinePayLife _, .entersTappedSelf _
-      | .entersTappedSelf _, .entersUntappedBehold ..
-      | .entersUntappedBehold .., .entersTappedSelf _
-      | .entersTappedSelf _, .entersTappedDeclineBehold _
-      | .entersTappedDeclineBehold _, .entersTappedSelf _
-      | .entersTappedSelf _, .entersUntappedRevealHand ..
-      | .entersUntappedRevealHand .., .entersTappedSelf _
-      | .entersTappedSelf _, .entersTappedDeclineRevealHand _
-      | .entersTappedDeclineRevealHand _, .entersTappedSelf _ => true
-      | .entersWithCountersSelf _ ka _, .entersWithCountersSelf _ kb _ => ka != kb
-      | .entersWithCountersSelf .., .entersWithExtraCounters ..
-      | .entersWithExtraCounters .., .entersWithCountersSelf .. => true
-      | .entersWithExtraCounters _ ka na, .entersWithExtraCounters _ kb nb => ka != kb || na == nb
-      | .modifyCountersPut _ ka addA multA _ _, .modifyCountersPut _ kb addB multB _ _ =>
-        (ka.isSome && kb.isSome && ka != kb) ||
-        (multA == 1 && multB == 1) || (addA == 0 && addB == 0)
-      | .addNoncombatDamage _ _, .addNoncombatDamage _ _ => true
-      | .multiplyDamage _ _, .multiplyDamage _ _ => true
-      | .modifyLifeGain _ addA multA, .modifyLifeGain _ addB multB =>
-        (multA == 1 && multB == 1) || (addA == 0 && addB == 0)
-      | .modifyMill _ addA multA, .modifyMill _ addB multB =>
-        (multA == 1 && multB == 1) || (addA == 0 && addB == 0)
-      | .replaceDraw _ fA exA, .replaceDraw _ fB exB => fA == fB && exA == exB
-      | .extraDrawOnConnive _ _, .extraDrawOnConnive _ _ => true
-      | .createExtraTokenWithFood _ extraA _ predA, .createExtraTokenWithFood _ extraB _ predB =>
-        predA == .hasSubtype (.literal .food) && predB == .hasSubtype (.literal .food) &&
-          !extraA.subtypes.contains .food && !extraB.subtypes.contains .food
-      | .multiplyTokenCreation _ _, .multiplyTokenCreation _ _ => true
-      | .createExtraTokenWithFood _ _ _ _, .multiplyTokenCreation _ _
-      | .multiplyTokenCreation _ _, .createExtraTokenWithFood _ _ _ _ => true
-      | .artifactTokensBecome _ _ _, .multiplyTokenCreation _ _
-      | .multiplyTokenCreation _ _, .artifactTokensBecome _ _ _ => true
-      | _, _ => false
+    replClassCommutes (classifyReplKind sa.kind) (classifyReplKind sb.kind)
   | .prevention pa, .replacement sb =>
     if isConsumablePrevention pa.kind then false
     else
@@ -584,9 +613,9 @@ def replacementPairCommutes (a b : ReplacementOrPrevention) : Bool :=
 
 private def poolAllCommute (pool : Array ReplacementCandidate) : Bool :=
   Id.run do
-    for i in [0:pool.size] do
-      for j in [i+1:pool.size] do
-        if !replacementPairCommutes pool[i]!.spec pool[j]!.spec then
+    for hi : i in [0:pool.size] do
+      for hj : j in [i+1:pool.size] do
+        if !replacementPairCommutes (pool[i]'hi.upper).spec (pool[j]'hj.upper).spec then
           return false
     return true
 
@@ -599,6 +628,83 @@ inductive ReplacementSelection where
   /-- Multiple non-commuting candidates tie for the affected player `chooser` with no preference in `replacementOrder`; pause for `Pending.chooseReplacement`. -/
   | needChoice (chooser : PlayerId) (choices : Array ReplacementId) (remainingOrder : Array ReplacementId)
 deriving Inhabited, BEq
+
+private theorem foldl_min_rank_eq_or_mem (xs : List ReplacementCandidate) (m : Nat) :
+    xs.foldl (fun acc (c : ReplacementCandidate) => min acc c.tier.rank) m = m ∨
+    ∃ c ∈ xs, c.tier.rank = xs.foldl (fun acc (c : ReplacementCandidate) => min acc c.tier.rank) m := by
+  induction xs generalizing m with
+  | nil => exact Or.inl rfl
+  | cons a rest ih =>
+    simp only [List.foldl_cons]
+    rcases ih (min m a.tier.rank) with hEq | ⟨c, hc, hrank⟩
+    · by_cases hle : m ≤ a.tier.rank
+      · left; rw [hEq, Nat.min_eq_left hle]
+      · right; exact ⟨a, List.Mem.head _, by rw [hEq, Nat.min_eq_right (Nat.le_of_not_le hle)]⟩
+    · right; exact ⟨c, List.Mem.tail _ hc, hrank⟩
+
+theorem replacement_inTier_nonempty (unapplied : Array ReplacementCandidate)
+    (hne : 0 < unapplied.size) :
+    0 < (unapplied.filter (fun (c : ReplacementCandidate) =>
+      c.tier.rank == unapplied.foldl (fun m (c : ReplacementCandidate) => min m c.tier.rank) 100)).size := by
+  let minRank := unapplied.foldl (fun m (c : ReplacementCandidate) => min m c.tier.rank) 100
+  have hmem : ∃ c ∈ unapplied, c.tier.rank = minRank := by
+    have hlist : unapplied.toList ≠ [] := by
+      intro hnil
+      have : unapplied.size = 0 := by rw [← Array.length_toList, hnil]; rfl
+      omega
+    cases hto : unapplied.toList with
+    | nil => exact absurd hto hlist
+    | cons a rest =>
+      have hfold : minRank = rest.foldl (fun m (c : ReplacementCandidate) => min m c.tier.rank) (min 100 a.tier.rank) := by
+        change unapplied.foldl _ 100 = _
+        rw [← Array.foldl_toList, hto, List.foldl_cons]
+      have ha_le : a.tier.rank ≤ 100 := Nat.le_trans a.tier.rank_le_five (by decide)
+      have hmin_a : min 100 a.tier.rank = a.tier.rank := Nat.min_eq_right ha_le
+      rw [hmin_a] at hfold
+      rcases foldl_min_rank_eq_or_mem rest a.tier.rank with hEq | ⟨c, hc, hrank⟩
+      · refine ⟨a, Array.mem_toList_iff.mp (by rw [hto]; exact List.Mem.head _), ?_⟩
+        rw [hfold, hEq]
+      · refine ⟨c, Array.mem_toList_iff.mp (by rw [hto]; exact List.Mem.tail _ hc), ?_⟩
+        rw [hfold, hrank]
+  rcases hmem with ⟨c, hc, hrank⟩
+  have hmemFilt : c ∈ unapplied.filter (fun (x : ReplacementCandidate) => x.tier.rank == minRank) :=
+    Array.mem_filter.mpr ⟨hc, beq_iff_eq.mpr hrank⟩
+  exact Nat.pos_of_ne_zero (fun h0 => by
+    have hemp := Array.eq_empty_of_size_eq_zero h0
+    rw [hemp] at hmemFilt
+    simp at hmemFilt)
+
+def selectReplacementFromPool (pool : Array ReplacementCandidate)
+    (chooser : PlayerId) (order : Array ReplacementId) : ReplacementSelection :=
+  let isOpenPrompt (c : ReplacementCandidate) : Bool :=
+    c.id.kind == .asEntersChooseCreatureTypePrompt ||
+      c.id.kind == .asEntersChooseCardNamePrompt
+  let matchesPref (prefId : ReplacementId) (cid : ReplacementId) : Bool :=
+    cid == prefId ||
+      (prefId.counterKind.isNone && cid.counterKind.isSome && { cid with counterKind := none } == prefId)
+  match order.findSome? (fun prefId => pool.find? (fun (c : ReplacementCandidate) => matchesPref prefId c.id)) with
+  | some c =>
+    let rem :=
+      match hidx : order.findIdx? (fun prefId => matchesPref prefId c.id) with
+      | some idx => order.eraseIdx idx (Array.findIdx?_eq_some_iff_getElem.mp hidx).1
+      | none => order
+    .chosen c rem
+  | none =>
+    let nonPrompts := pool.filter (!isOpenPrompt ·)
+    match nonPrompts.find? (fun d =>
+        pool.all (fun e => d.id == e.id || (!isOpenPrompt e && replacementPairCommutes d.spec e.spec))) with
+    | some d =>
+      if pool.size == 1 || !pool.any isOpenPrompt then
+        .chosen d order
+      else
+        .needChoice chooser (pool.map (·.id)) order
+    | none =>
+      if !pool.any isOpenPrompt && (pool.size <= 1 || poolAllCommute pool) then
+        match pool[0]? with
+        | some c => .chosen c order
+        | none => .none
+      else
+        .needChoice chooser (pool.map (·.id)) order
 
 /-- Select the next replacement or prevention step according to CR 616.1:
 1. Filter out candidates whose `id` is already in `applied` (CR 614.5).
@@ -613,50 +719,23 @@ deriving Inhabited, BEq
 def selectNextReplacementStep (g : Game) (candidates : Array ReplacementCandidate)
     (applied : Array ReplacementId)
     (order : Array ReplacementId := g.replacementOrder) : ReplacementSelection :=
-  let isOpenPrompt (c : ReplacementCandidate) : Bool :=
-    c.id.kind == .asEntersChooseCreatureTypePrompt ||
-      c.id.kind == .asEntersChooseCardNamePrompt
   let unapplied := candidates.filter (fun (c : ReplacementCandidate) => !applied.contains c.id)
-  if unapplied.isEmpty then .none
-  else
+  if hne : 0 < unapplied.size then
     let minRank := unapplied.foldl (fun m (c : ReplacementCandidate) => min m c.tier.rank) 100
     let inTier := unapplied.filter (fun (c : ReplacementCandidate) => c.tier.rank == minRank)
+    have hinTier : 0 < inTier.size := replacement_inTier_nonempty unapplied hne
     let effectivePlayer (c : ReplacementCandidate) : PlayerId :=
       if g.stillInGame c.affectedPlayer then c.affectedPlayer
       else g.nextLiving c.affectedPlayer
     let apnap := g.apnapPlayers
     let chooser? := apnap.find? (fun p => inTier.any (fun (c : ReplacementCandidate) => effectivePlayer c == p))
-    let chooser := chooser?.getD (effectivePlayer inTier[0]!)
+    let chooser := chooser?.getD (effectivePlayer (inTier[0]'hinTier))
     let pool :=
       match chooser? with
       | some p => inTier.filter (fun (c : ReplacementCandidate) => effectivePlayer c == p)
       | none => inTier
-    let matchesPref (prefId : ReplacementId) (cid : ReplacementId) : Bool :=
-      cid == prefId ||
-        (prefId.counterKind.isNone && cid.counterKind.isSome && { cid with counterKind := none } == prefId)
-    match order.findSome? (fun prefId => pool.find? (fun (c : ReplacementCandidate) => matchesPref prefId c.id)) with
-    | some c =>
-      let rem :=
-        match order.findIdx? (fun prefId => matchesPref prefId c.id) with
-        | some idx => order.eraseIdx! idx
-        | none => order
-      .chosen c rem
-    | none =>
-      let nonPrompts := pool.filter (!isOpenPrompt ·)
-      match nonPrompts.find? (fun d =>
-          pool.all (fun e => d.id == e.id || (!isOpenPrompt e && replacementPairCommutes d.spec e.spec))) with
-      | some d =>
-        if pool.size == 1 || !pool.any isOpenPrompt then
-          .chosen d order
-        else
-          .needChoice chooser (pool.map (·.id)) order
-      | none =>
-        if !pool.any isOpenPrompt && (pool.size <= 1 || poolAllCommute pool) then
-          match pool[0]? with
-          | some c => .chosen c order
-          | none => .none
-        else
-          .needChoice chooser (pool.map (·.id)) order
+    selectReplacementFromPool pool chooser order
+  else .none
 
 /-- Result of `Game.runReplacementLoop` (CR 616.1): the final loop state,
 applied `ReplacementId`s (CR 614.5), optional tie choice for
@@ -666,6 +745,36 @@ structure ReplacementLoopResult (α : Type) where
   applied : Array ReplacementId
   choice? : Option (PlayerId × Array ReplacementId)
   remainingOrder : Array ReplacementId
+
+def pushExtraApplied (cur extra : Array ReplacementId) : Array ReplacementId :=
+  extra.foldl (fun acc eid => if acc.contains eid then acc else acc.push eid) cur
+
+def runReplacementLoopGo {α β : Type} (g : Game)
+    (collectCandidates : α → Array ReplacementId → Array ReplacementId → α × Array (ReplacementCandidate × β))
+    (applyChosen : α → ReplacementCandidate → β → α × Array ReplacementId × Bool) :
+    Nat → α → Array ReplacementId → Array ReplacementId → ReplacementLoopResult α
+  | 0, st, curApplied, curOrder =>
+    { state := st, applied := curApplied, choice? := none, remainingOrder := curOrder }
+  | fuel + 1, st, curApplied, curOrder =>
+    let (st', pairs) := collectCandidates st curApplied curOrder
+    let candidates := pairs.map Prod.fst
+    match g.selectNextReplacementStep candidates curApplied curOrder with
+    | .none =>
+      { state := st', applied := curApplied, choice? := none, remainingOrder := curOrder }
+    | .needChoice chooser choices ord' =>
+      { state := st', applied := curApplied, choice? := some (chooser, choices), remainingOrder := ord' }
+    | .chosen chosen ord' =>
+      match pairs.find? (fun (c, _) => c.id == chosen.id) with
+      | none =>
+        { state := st', applied := curApplied, choice? := none, remainingOrder := ord' }
+      | some (_, payload) =>
+        let curApplied1 := curApplied.push chosen.id
+        let (st'', extraApplied, stop) := applyChosen st' chosen payload
+        let curApplied2 := pushExtraApplied curApplied1 extraApplied
+        if stop then
+          { state := st'', applied := curApplied2, choice? := none, remainingOrder := ord' }
+        else
+          runReplacementLoopGo g collectCandidates applyChosen fuel st'' curApplied2 ord'
 
 /-- Generic CR 616.1 replacement / prevention loop parameterized by
 `(collectCandidates, applyChosen)`: repeatedly collects `(candidate, payload)`
@@ -678,36 +787,8 @@ def runReplacementLoop {α β : Type} (g : Game) (init : α)
     (applyChosen : α → ReplacementCandidate → β → α × Array ReplacementId × Bool)
     (applied : Array ReplacementId := #[])
     (order : Array ReplacementId := g.replacementOrder)
-    (maxSteps : Nat := 16) : ReplacementLoopResult α := Id.run do
-  let mut st := init
-  let mut curApplied := applied
-  let mut curOrder := order
-  let mut choice? : Option (PlayerId × Array ReplacementId) := none
-  let mut fuel := maxSteps
-  while fuel > 0 do
-    fuel := fuel - 1
-    let (st', pairs) := collectCandidates st curApplied curOrder
-    st := st'
-    let candidates := pairs.map Prod.fst
-    match g.selectNextReplacementStep candidates curApplied curOrder with
-    | .none => fuel := 0
-    | .needChoice chooser choices ord' =>
-      curOrder := ord'
-      choice? := some (chooser, choices)
-      fuel := 0
-    | .chosen chosen ord' =>
-      curOrder := ord'
-      match pairs.find? (fun (c, _) => c.id == chosen.id) with
-      | none => fuel := 0
-      | some (_, payload) =>
-        curApplied := curApplied.push chosen.id
-        let (st'', extraApplied, stop) := applyChosen st chosen payload
-        st := st''
-        for eid in extraApplied do
-          if !curApplied.contains eid then
-            curApplied := curApplied.push eid
-        if stop then fuel := 0
-  return { state := st, applied := curApplied, choice? := choice?, remainingOrder := curOrder }
+    (maxSteps : Nat := 16) : ReplacementLoopResult α :=
+  runReplacementLoopGo g collectCandidates applyChosen maxSteps init applied order
 
 /-- Simplified `runReplacementLoop` when candidate collection does not mutate `α`
 and `applyChosen` does not mark extra `ReplacementId`s or stop early. -/

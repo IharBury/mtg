@@ -139,8 +139,8 @@ def evalEventPatternOnTurnWith (ops : CharacteristicOps) (g : Game) (env : EvalE
       | some p => pids.contains p
       | none => anyPlayer
     let anyEventOnTurn (f : Nat → GameEvent → Bool) : Bool := Id.run do
-      for i in [lo:hi'] do
-        let e := st.events[i]!
+      for h : i in [lo:hi'] do
+        let e := st.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi st.events.size))
         if e.turn == targetTurn && f i e then
           return true
       return false
@@ -155,8 +155,8 @@ def evalEventPatternOnTurnWith (ops : CharacteristicOps) (g : Game) (env : EvalE
     | .permanentEntered pred minCount =>
       let count : Nat := Id.run do
         let mut n := 0
-        for i in [lo:hi'] do
-          let e := st.events[i]!
+        for h : i in [lo:hi'] do
+          let e := st.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi st.events.size))
           if e.turn == targetTurn then
             let eEnv : EvalEnv := { env with eventIdx? := some i }
             match e.change with
@@ -176,8 +176,8 @@ def evalEventPatternOnTurnWith (ops : CharacteristicOps) (g : Game) (env : EvalE
     | .permanentDied pred minCount =>
       let count : Nat := Id.run do
         let mut n := 0
-        for i in [lo:hi'] do
-          let e := st.events[i]!
+        for h : i in [lo:hi'] do
+          let e := st.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi st.events.size))
           if e.turn == targetTurn then
             match e.change with
             | .rules (.zone (.moved before _ .battlefield (.graveyard _) _ _ _ _)) =>
@@ -216,8 +216,8 @@ def evalEventPatternOnTurnWith (ops : CharacteristicOps) (g : Game) (env : EvalE
     | .attackedWith pred minCount =>
       pids.any fun p => Id.run do
         let mut count : Nat := 0
-        for i in [lo:hi'] do
-          let e := st.events[i]!
+        for h : i in [lo:hi'] do
+          let e := st.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi st.events.size))
           if e.turn == targetTurn then
             match e.change with
             | .rules (.combat (.attackersDeclared q decls)) =>
@@ -302,7 +302,7 @@ def evalEventHistoryWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
     | some sid => !st.optionalOnceUsedThisTurn sid
 
 /-- Evaluate a pure `Condition` over `(g, env)` under `ops` (CR 603.4 / 608.2 / 611). -/
-partial def evalConditionWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
+def evalConditionWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
     (cond : Condition) : Bool :=
   let st := boardState g env
   match cond with
@@ -343,9 +343,10 @@ partial def evalConditionWith (ops : CharacteristicOps) (g : Game) (env : EvalEn
   | .duringPhase ph => st.step.phase == ph
   | .isYourTurn => st.isOnActiveTeam env.controller
   | .isNight => st.isNight
-  | .all cs => cs.all (evalConditionWith ops g env)
-  | .any cs => cs.any (evalConditionWith ops g env)
+  | .all cs => cs.attach.all (fun ⟨c, _⟩ => evalConditionWith ops g env c)
+  | .any cs => cs.attach.any (fun ⟨c, _⟩ => evalConditionWith ops g env c)
   | .not c => !evalConditionWith ops g env c
+termination_by sizeOf cond
 
 /-- Evaluate a symbolic `DurationExpr` into a concrete `EffectDuration` (CR 611.2a–b). -/
 def evalDurationWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)

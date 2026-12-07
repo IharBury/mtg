@@ -14,6 +14,7 @@ import Mtg.Engine.Proofs.StateIndexObjects
 import Mtg.Engine.Proofs.StateIndexEvents
 import Mtg.Engine.Proofs.StateIndex
 import Mtg.Engine.Proofs.ReducersReplay
+import Mtg.Engine.Proofs.Layers
 
 /-!
 # Formal Proof Suites (`Mtg.Engine.Proofs`)
