@@ -78,23 +78,26 @@ def applyEngineEvent (g : Game) (e : GameEvent) : Game :=
 def change (g : Game) (c : EngineChange) : Game :=
   g.applyEngineEvent (GameEvent.engine g.turnNumber c)
 
+private def findLastInterpIdx (tasks : Array TaskFrame) (i : Nat)
+    (hi : i ≤ tasks.size) : Option (Fin tasks.size) :=
+  match i with
+  | 0 => none
+  | i' + 1 =>
+    match tasks[i']'(by omega) with
+    | .interp _ => some ⟨i', by omega⟩
+    | _ => findLastInterpIdx tasks i' (by omega)
+
 /-- Replace the topmost `.interp` frame on `g.tasks` with `st'`. -/
-def updateTopInterp (g : Game) (st' : InterpState) : Game := Id.run do
-  let mut i := g.tasks.size
-  while i > 0 do
-    i := i - 1
-    if let .interp _ := g.tasks[i]! then
-      return g.change (.setTasks (g.tasks.set! i (.interp st')))
-  return g
+def updateTopInterp (g : Game) (st' : InterpState) : Game :=
+  match findLastInterpIdx g.tasks g.tasks.size (Nat.le_refl _) with
+  | some idx => g.change (.setTasks (g.tasks.set idx.val (.interp st') idx.isLt))
+  | none => g
 
 /-- Drop the topmost `.interp` frame from `g.tasks`. -/
-def dropTopInterp (g : Game) : Game := Id.run do
-  let mut i := g.tasks.size
-  while i > 0 do
-    i := i - 1
-    if let .interp _ := g.tasks[i]! then
-      return g.change (.setTasks (g.tasks.eraseIdxIfInBounds i))
-  return g
+def dropTopInterp (g : Game) : Game :=
+  match findLastInterpIdx g.tasks g.tasks.size (Nat.le_refl _) with
+  | some idx => g.change (.setTasks (g.tasks.eraseIdx idx.val idx.isLt))
+  | none => g
 
 /-- Transform the topmost `InterpCont` of the topmost `.interp` frame on `g.tasks`. -/
 def modifyTopInterpCont (g : Game) (f : InterpCont → Option InterpCont) : Game :=
@@ -188,32 +191,56 @@ def mergeStepOutcomeOverride (prev? : Option StepOutcome) (ov : StepOutcome)
       chosenKeywords := if ov.chosenKeywords.isEmpty then prev.chosenKeywords else ov.chosenKeywords
       succeeded := prev.succeeded || ov.succeeded }
 
+private def deliverBindCloseInStack (stack : Array InterpCont) (ov : StepOutcome)
+    (appendObjects : Bool) (si : Nat) (hsi : si ≤ stack.size) : Option (Array InterpCont) :=
+  match si with
+  | 0 => none
+  | si' + 1 =>
+    match stack[si']'(by omega) with
+    | .bindClose v sIdx eid body prev? =>
+      let merged := mergeStepOutcomeOverride prev? ov appendObjects
+      some (stack.set si' (.bindClose v sIdx eid body (some merged)) (by omega))
+    | _ => deliverBindCloseInStack stack ov appendObjects si' (by omega)
+
+private def deliverStepOutcomeInTasks (g : Game) (ov : StepOutcome) (appendObjects : Bool)
+    (ti : Nat) (hti : ti ≤ g.tasks.size) : Option Game :=
+  match ti with
+  | 0 => none
+  | ti' + 1 =>
+    match g.tasks[ti']'(by omega) with
+    | .interp st =>
+      match st.stack.back? with
+      | some (.afterChoosePileSplitter pc looked d1 d2 cause none) =>
+        match ov.players[0]? with
+        | some sp =>
+          let st' := { st with stack := st.stack.pop.push (.afterChoosePileSplitter pc looked d1 d2 cause (some sp)) }
+          some (g.change (.setTasks (g.tasks.set ti' (.interp st') (by omega))))
+        | none =>
+          match deliverBindCloseInStack st.stack ov appendObjects st.stack.size (Nat.le_refl _) with
+          | some stk' => some (g.change (.setTasks (g.tasks.set ti' (.interp { st with stack := stk' }) (by omega))))
+          | none => deliverStepOutcomeInTasks g ov appendObjects ti' (by omega)
+      | some (.afterChooseExtrapolateOpponent rev a b none) =>
+        match ov.players[0]? with
+        | some opp =>
+          let st' := { st with stack := st.stack.pop.push (.afterChooseExtrapolateOpponent rev a b (some opp)) }
+          some (g.change (.setTasks (g.tasks.set ti' (.interp st') (by omega))))
+        | none =>
+          match deliverBindCloseInStack st.stack ov appendObjects st.stack.size (Nat.le_refl _) with
+          | some stk' => some (g.change (.setTasks (g.tasks.set ti' (.interp { st with stack := stk' }) (by omega))))
+          | none => deliverStepOutcomeInTasks g ov appendObjects ti' (by omega)
+      | _ =>
+        match deliverBindCloseInStack st.stack ov appendObjects st.stack.size (Nat.le_refl _) with
+        | some stk' => some (g.change (.setTasks (g.tasks.set ti' (.interp { st with stack := stk' }) (by omega))))
+        | none => deliverStepOutcomeInTasks g ov appendObjects ti' (by omega)
+    | _ => deliverStepOutcomeInTasks g ov appendObjects ti' (by omega)
+
 /-- Deliver an explicit `StepOutcome` override into the nearest enclosing
 `InterpCont.bindClose` frame (or topmost pending `.afterChoosePileSplitter` frame)
 across suspended `TaskFrame.interp` frames on `g.tasks`, merging with any existing
 override and returning `some g'` when updated. -/
 def deliverStepOutcomeToInterp? (g : Game) (ov : StepOutcome)
-    (appendObjects : Bool := false) : Option Game := Id.run do
-  let mut ti := g.tasks.size
-  while ti > 0 do
-    ti := ti - 1
-    if let .interp st := g.tasks[ti]! then
-      if let some (.afterChoosePileSplitter pc looked d1 d2 cause none) := st.stack.back? then
-        if let some sp := ov.players[0]? then
-          let st' := { st with stack := st.stack.pop.push (.afterChoosePileSplitter pc looked d1 d2 cause (some sp)) }
-          return some (g.change (.setTasks (g.tasks.set! ti (.interp st'))))
-      if let some (.afterChooseExtrapolateOpponent rev a b none) := st.stack.back? then
-        if let some opp := ov.players[0]? then
-          let st' := { st with stack := st.stack.pop.push (.afterChooseExtrapolateOpponent rev a b (some opp)) }
-          return some (g.change (.setTasks (g.tasks.set! ti (.interp st'))))
-      let mut si := st.stack.size
-      while si > 0 do
-        si := si - 1
-        if let .bindClose v sIdx eid body prev? := st.stack[si]! then
-          let merged := mergeStepOutcomeOverride prev? ov appendObjects
-          let st' := { st with stack := st.stack.set! si (.bindClose v sIdx eid body (some merged)) }
-          return some (g.change (.setTasks (g.tasks.set! ti (.interp st'))))
-  return none
+    (appendObjects : Bool := false) : Option Game :=
+  deliverStepOutcomeInTasks g ov appendObjects g.tasks.size (Nat.le_refl _)
 
 /-- Deliver a decline/empty answer to the topmost `TaskFrame.interp`, dropping the
 frame if `departingPlayer?` is its controller and no decline work, multi-player
@@ -308,6 +335,15 @@ def pushTask (g : Game) (frame : TaskFrame) : Game :=
 def pushTasks (g : Game) (frames : Array TaskFrame) : Game :=
   frames.foldr (fun f acc => acc.pushTask f) g
 
+private def findTopWorkBase (tasks : Array TaskFrame) (i : Nat)
+    (hi : i ≤ tasks.size) : Nat :=
+  match i with
+  | 0 => 0
+  | i' + 1 =>
+    match tasks[i']'(by omega) with
+    | .work _ => findTopWorkBase tasks i' (by omega)
+    | _ => i' + 1
+
 /-- Chain `frame` to run AFTER any tasks already queued inside the current
 synchronous pause chain (`g.taskInsertBase` when inside a trampoline step or
 player action; otherwise right above the topmost non-`.work` boundary so direct
@@ -316,14 +352,7 @@ def chainTask (g : Game) (frame : TaskFrame) : Game :=
   let base : Nat :=
     match g.taskInsertBase with
     | some b => min b g.tasks.size
-    | none =>
-      Id.run do
-        let mut i := g.tasks.size
-        while i > 0 do
-          match g.tasks[i - 1]! with
-          | .work _ => i := i - 1
-          | _ => break
-        return i
+    | none => findTopWorkBase g.tasks g.tasks.size (Nat.le_refl _)
   if base < g.tasks.size then g.change (.insertTask base frame)
   else g.change (.pushTask frame)
 
@@ -331,16 +360,18 @@ def chainTask (g : Game) (frame : TaskFrame) : Game :=
 def chainWork (g : Game) (step : WorkStep) : Game :=
   g.chainTask (.work step)
 
+private def countSbaFixpointsLoop (tasks : Array TaskFrame) (i acc : Nat) : Nat :=
+  if hi : i < tasks.size then
+    let acc' := match tasks[i] with | .sbaFixpoint _ => acc + 1 | _ => acc
+    countSbaFixpointsLoop tasks (i + 1) acc'
+  else acc
+termination_by tasks.size - i
+
 /-- Count `.sbaFixpoint` frames queued at or above the active task-chaining base
 (`g.taskInsertBase.getD g.tasks.size`). -/
 def scopedSbaFixpointCount (g : Game) : Nat :=
   let base := min (g.taskInsertBase.getD g.tasks.size) g.tasks.size
-  Id.run do
-    let mut n := 0
-    for i in [base:g.tasks.size] do
-      if let .sbaFixpoint _ := g.tasks[i]! then
-        n := n + 1
-    return n
+  countSbaFixpointsLoop g.tasks base 0
 
 /-- Current active protected-prefix depth on `g.tasks` (`0` when no enclosing
 trampoline or protected scope is active). -/
@@ -390,19 +421,21 @@ def ensureControlOwner (g : Game) (p : PlayerId) : Game :=
   if g.over || g.hasControlOwner then g
   else g.insertBottomDriver (.receivePriority (g.priorityInstead p))
 
+private def findLeadingDriverEnd (tasks : Array TaskFrame) (i : Nat) : Nat :=
+  if hi : i < tasks.size then
+    match tasks[i] with
+    | .driver _ => findLeadingDriverEnd tasks (i + 1)
+    | _ => i
+  else i
+termination_by tasks.size - i
+
 /-- Insert `.driver .finishResolution` right above any bottom `.driver` frames
 (below all `.work` / `.interp` / `.sbaFixpoint` frames) if not already present,
 shifting `taskInsertBase` whenever the insertion is at or below it. -/
 def ensureFinishResolutionDriver (g : Game) : Game :=
   if g.tasks.any (· == .driver .finishResolution) then g
   else
-    let idx := Id.run do
-      let mut i := 0
-      while i < g.tasks.size do
-        match g.tasks[i]! with
-        | .driver _ => i := i + 1
-        | _ => break
-      return i
+    let idx := findLeadingDriverEnd g.tasks 0
     let g' :=
       if idx < g.tasks.size then g.change (.insertTask idx (.driver .finishResolution))
       else g.change (.pushTask (.driver .finishResolution))
@@ -554,22 +587,24 @@ def isBeingAttacked (g : Game) (id : ObjectId) : Bool :=
       (x.status.attackingTarget == some (.planeswalker id) ||
        x.status.attackingTarget == some (.battle id)))
 
+private def removedFromCombatLoop (evs : Array GameEvent) (id : ObjectId) (idx : Nat)
+    (hidx : idx ≤ evs.size) : Bool :=
+  match idx with
+  | 0 => false
+  | idx' + 1 =>
+    let ev := evs[idx']'(by omega)
+    match ev.change with
+    | .rules (.turn (.stepBegan .beginningOfCombat _))
+    | .rules (.turn (.phaseBegan .combat))
+    | .rules (.turn (.turnBegan _ _)) => false
+    | .rules (.combat (.removedFromCombat snap)) =>
+      if snap.id == some id then true
+      else removedFromCombatLoop evs id idx' (by omega)
+    | _ => removedFromCombatLoop evs id idx' (by omega)
+
 /-- Whether `id` was removed from combat during the current combat phase (CR 506.4). -/
 def removedFromCombatThisCombat (g : Game) (id : ObjectId) : Bool :=
-  Id.run do
-    let mut idx := g.events.size
-    while idx > 0 do
-      idx := idx - 1
-      let ev := g.events[idx]!
-      match ev.change with
-      | .rules (.turn (.stepBegan .beginningOfCombat _))
-      | .rules (.turn (.phaseBegan .combat))
-      | .rules (.turn (.turnBegan _ _)) =>
-        return false
-      | .rules (.combat (.removedFromCombat snap)) =>
-        if snap.id == some id then return true
-      | _ => pure ()
-    return false
+  removedFromCombatLoop g.events id g.events.size (Nat.le_refl _)
 
 /-- Capture lightweight per-battlefield-object controller state before a
 control-changing transition so CR 800.4c / 506.4 reconciliation runs without

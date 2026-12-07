@@ -22,50 +22,114 @@ def applyDelayedTriggerEvent (g : Game) (e : DelayedTriggerEvent) : Game :=
   | .created dt =>
     { g with delayedTriggers := g.delayedTriggers.push dt }
   | .consumed dt | .expired dt =>
-    match g.delayedTriggers.findIdx? (fun x =>
+    match h : g.delayedTriggers.findIdx? (fun x =>
         x.controller == dt.controller && x.kind == dt.kind && x.cause == dt.cause) with
-    | some idx => { g with delayedTriggers := g.delayedTriggers.eraseIdx! idx }
+    | some idx =>
+      { g with delayedTriggers := g.delayedTriggers.eraseIdx idx (Array.findIdx?_eq_some_iff_getElem.mp h).1 }
     | none => g
 
 /-- Capture a CR 734.1 pre-proposal checkpoint at event index `eventsSize`. -/
 def captureProposalCheckpoint (g : Game) (eventsSize : Nat) : ProposalCheckpoint :=
   { eventsSize, state := g.toCoreGameState }
 
+private def findFirstTaskDiffIdx (curTasks nextTasks : Array TaskFrame) (k : Nat)
+    (hsz : nextTasks.size ≤ curTasks.size) : Nat :=
+  if hk : k < nextTasks.size then
+    if curTasks[k]'(by omega) != nextTasks[k] then k
+    else findFirstTaskDiffIdx curTasks nextTasks (k + 1) hsz
+  else nextTasks.size
+termination_by nextTasks.size - k
+
+private def remapTaskSameSlot (a b : TaskFrame) : Bool :=
+  a == b ||
+  match a, b with
+  | .interp _, .interp _ => true
+  | .sbaFixpoint _, .sbaFixpoint _ => true
+  | .driver (.concedeTail _), .driver (.concedeTail _) => true
+  | .work (.restorePending ..), .work (.restorePending ..) => true
+  | _, _ => false
+
+private def scanMatchingTaskSlot (nextTasks : Array TaskFrame) (orig : TaskFrame)
+    (scan : Nat) : Option Nat :=
+  if hs : scan < nextTasks.size then
+    if remapTaskSameSlot orig nextTasks[scan] then some (scan + 1)
+    else scanMatchingTaskSlot nextTasks orig (scan + 1)
+  else none
+termination_by nextTasks.size - scan
+
+private def remapTaskDepthScan (curTasks nextTasks : Array TaskFrame) (curStop : Nat)
+    (hstop : curStop ≤ curTasks.size) (k fi : Nat) : Nat :=
+  if hk : k < curStop then
+    let orig := curTasks[k]'(by omega)
+    let fi' := (scanMatchingTaskSlot nextTasks orig fi).getD fi
+    remapTaskDepthScan curTasks nextTasks curStop hstop (k + 1) fi'
+  else min fi nextTasks.size
+termination_by curStop - k
+
 /-- Remap a protected prefix boundary `stop` from `curTasks` to `nextTasks`,
 keeping every surviving frame from `curTasks[0..stop)` protected at or below
 the returned boundary. -/
-def remapTaskDepth (curTasks nextTasks : Array TaskFrame) (stop : Nat) : Nat := Id.run do
+def remapTaskDepth (curTasks nextTasks : Array TaskFrame) (stop : Nat) : Nat :=
   let curStop := min stop curTasks.size
   if curStop == 0 || nextTasks.isEmpty then
-    return 0
-  if nextTasks.size ≤ curTasks.size && curTasks.extract 0 nextTasks.size == nextTasks then
-    return min curStop nextTasks.size
-  if nextTasks.size + 1 == curTasks.size then
-    let mut diff := nextTasks.size
-    for k in [0 : nextTasks.size] do
-      if curTasks[k]! != nextTasks[k]! then
-        diff := k
-        break
+    0
+  else if nextTasks.size ≤ curTasks.size && curTasks.extract 0 nextTasks.size == nextTasks then
+    min curStop nextTasks.size
+  else if hsz : nextTasks.size + 1 == curTasks.size then
+    let diff := findFirstTaskDiffIdx curTasks nextTasks 0 (by
+      have := beq_iff_eq.mp hsz; omega)
     if curTasks.extract (diff + 1) curTasks.size == nextTasks.extract diff nextTasks.size then
-      return if diff < curStop then curStop - 1 else curStop
-  let sameSlot (a b : TaskFrame) : Bool :=
-    a == b ||
-    match a, b with
-    | .interp _, .interp _ => true
-    | .sbaFixpoint _, .sbaFixpoint _ => true
-    | .driver (.concedeTail _), .driver (.concedeTail _) => true
-    | .work (.restorePending ..), .work (.restorePending ..) => true
-    | _, _ => false
-  let mut fi := 0
-  for k in [0 : curStop] do
-    let orig := curTasks[k]!
-    let mut scan := fi
-    while scan < nextTasks.size do
-      if sameSlot orig nextTasks[scan]! then
-        fi := scan + 1
-        break
-      scan := scan + 1
-  return min fi nextTasks.size
+      if diff < curStop then curStop - 1 else curStop
+    else
+      remapTaskDepthScan curTasks nextTasks curStop (Nat.min_le_right _ _) 0 0
+  else
+    remapTaskDepthScan curTasks nextTasks curStop (Nat.min_le_right _ _) 0 0
+
+private theorem findFirstTaskDiffIdx_le (curTasks nextTasks : Array TaskFrame) (k : Nat)
+    (hsz : nextTasks.size ≤ curTasks.size) :
+    findFirstTaskDiffIdx curTasks nextTasks k hsz ≤ nextTasks.size := by
+  unfold findFirstTaskDiffIdx
+  split
+  · split
+    · omega
+    · exact findFirstTaskDiffIdx_le curTasks nextTasks (k + 1) hsz
+  · exact Nat.le_refl _
+termination_by nextTasks.size - k
+
+private theorem remapTaskDepthScan_le (curTasks nextTasks : Array TaskFrame) (curStop : Nat)
+    (hstop : curStop ≤ curTasks.size) (k fi : Nat) :
+    remapTaskDepthScan curTasks nextTasks curStop hstop k fi ≤ nextTasks.size := by
+  unfold remapTaskDepthScan
+  split
+  · exact remapTaskDepthScan_le curTasks nextTasks curStop hstop (k + 1) _
+  · exact Nat.min_le_right _ _
+termination_by curStop - k
+
+theorem remapTaskDepth_le (curTasks nextTasks : Array TaskFrame) (stop : Nat) :
+    remapTaskDepth curTasks nextTasks stop ≤ nextTasks.size := by
+  unfold remapTaskDepth
+  dsimp only
+  split
+  · exact Nat.zero_le _
+  · split
+    · exact Nat.min_le_right _ _
+    · split
+      · rename_i hsz
+        have hszEq : nextTasks.size + 1 = curTasks.size := beq_iff_eq.mp hsz
+        split
+        · split
+          · omega
+          · have hdiff := findFirstTaskDiffIdx_le curTasks nextTasks 0 (by omega)
+            omega
+        · exact remapTaskDepthScan_le curTasks nextTasks _ _ 0 0
+      · exact remapTaskDepthScan_le curTasks nextTasks _ _ 0 0
+
+private def countLeadingDriversLoop (ts : Array TaskFrame) (i : Nat) : Nat :=
+  if hi : i < ts.size then
+    if ts[i].isDriver then countLeadingDriversLoop ts (i + 1)
+    else i
+  else i
+termination_by ts.size - i
 
 /-- Remap a saved outer `taskInsertBase` across task-stack mutations, shifting `0`
 past any newly inserted bottom `.driver` frames so work chained in the outer
@@ -74,13 +138,8 @@ def remapTaskInsertBase (preTasks nextTasks : Array TaskFrame) (b : Nat) : Nat :
   if b > 0 then
     remapTaskDepth preTasks nextTasks b
   else
-    let countLeadingDrivers (ts : Array TaskFrame) : Nat := Id.run do
-      let mut i := 0
-      while i < ts.size && ts[i]!.isDriver do
-        i := i + 1
-      return i
-    let preD := countLeadingDrivers preTasks
-    let nextD := countLeadingDrivers nextTasks
+    let preD := countLeadingDriversLoop preTasks 0
+    let nextD := countLeadingDriversLoop nextTasks 0
     if nextD > preD then nextD - preD else 0
 
 /-- Restore `g` from `ckpt`, truncating `g.events` back to `ckpt.eventsSize`,
@@ -90,13 +149,19 @@ by `.proposalScope` frames in `ckpt.state.tasks` (CR 734.1). -/
 def restoreProposalCheckpoint (g : Game) (ckpt : ProposalCheckpoint) : Game :=
   let activeEvSizes := ckpt.state.tasks.filterMap TaskFrame.proposalScopeEventsSize?
   let evs := g.events.extract 0 (min ckpt.eventsSize g.events.size)
+  let ix0 :=
+    if h : evs.size ≤ g.stateIndex.indexedEventsSize then
+      let truncated := g.stateIndex.truncateEvents evs.size h
+      if truncated.indexedEventsSize == evs.size then truncated
+      else g.stateIndex.rebuildEvents evs
+    else g.stateIndex.rebuildEvents evs
   { ckpt.state with
     openBatchSuppressInteractive := false
     taskInsertBase := none
     taskStopDepths := g.taskStopDepths.map (remapTaskDepth g.tasks ckpt.state.tasks)
     proposalCheckpoints := g.proposalCheckpoints.filter (fun c => activeEvSizes.contains c.eventsSize)
     events := evs
-    stateIndex := (g.stateIndex.truncateEvents evs.size).rebuildObjects ckpt.state.objects }
+    stateIndex := ix0.rebuildObjects ckpt.state.objects }
 
 /-- Players who have left the game since `ckpt` was captured (`pl.leftTheGame` now,
 not at `ckpt`), deduplicated and merged with `extra` (CR 734.1 / 800.4a). -/
@@ -109,7 +174,7 @@ def playersDepartedSinceCheckpoint (g : Game) (ckpt : ProposalCheckpoint)
     else acc) #[]
   extra.foldl (fun acc p => if acc.contains p then acc else acc.push p) since
 
-@[noinline] private def applyContinuationChange (f : ContinuationFrame)
+@[noinline] def applyContinuationChange (f : ContinuationFrame)
     (cc : ContinuationChange) : ContinuationFrame :=
   match cc with
   | .pendingDrawAfterScry v => { f with pendingDrawAfterScry := v }
@@ -140,7 +205,7 @@ def playersDepartedSinceCheckpoint (g : Game) (ckpt : ProposalCheckpoint)
   | .bindStepOutcome v o =>
     { f with stepEnv := (f.stepEnv.filter (·.1 != v)).push (v, o) }
 
-private def applyMaterializeObject (g : Game) (obj : GameObject)
+def applyMaterializeObject (g : Game) (obj : GameObject)
     (libPos : Option LibraryPosition) (evIdx? : Option Nat) : Game :=
   let ts : Nat := if obj.timestamp > 0 then obj.timestamp else g.timestamp + 1
   let defaultCtrl : Option PlayerId :=
@@ -173,10 +238,11 @@ private def applyMaterializeObject (g : Game) (obj : GameObject)
       timestamp := max g.timestamp ts }
   g.insertIntoZoneList fresh.id fresh.zone libPos
 
-private def applyStackEntryChange (g : Game) (oid : ObjectId) (sc : StackEntryChange) : Game :=
-  match g.stack.findIdx? (·.objectId == oid) with
+def applyStackEntryChange (g : Game) (oid : ObjectId) (sc : StackEntryChange) : Game :=
+  match h : g.stack.findIdx? (·.objectId == oid) with
   | some i =>
-    let e := g.stack[i]!
+    have hi : i < g.stack.size := (Array.findIdx?_eq_some_iff_getElem.mp h).1
+    let e := g.stack[i]
     let e' :=
       match sc with
       | .skipOptionalSlot slot =>
@@ -188,23 +254,24 @@ private def applyStackEntryChange (g : Game) (oid : ObjectId) (sc : StackEntryCh
           lastKnownPower := pw.orElse (fun _ => e.lastKnownPower)
           lastKnownToughness := tg.orElse (fun _ => e.lastKnownToughness) }
       | .clearChosenModes => { e with chosenMode := none, extraModes := #[] }
-    { g with stack := g.stack.set! i e' }
+    { g with stack := g.stack.set i e' hi }
   | none => g
 
-@[noinline] private def applyObjectOrStackChange (g : Game) (c : EngineChange) (evIdx? : Option Nat) : Game :=
+@[noinline] def applyObjectOrStackChange (g : Game) (c : EngineChange) (evIdx? : Option Nat) : Game :=
   match c with
   | .player p pc =>
     if h : p.idx < g.players.size then
       let pl := g.players[p.idx]
-      { g with players := g.players.set! p.idx (pl.applyChange pc) }
+      { g with players := g.players.set p.idx (pl.applyChange pc) h }
     else g
   | .addPlayer pl => { g with players := g.players.push pl }
   | .materializeObject obj libPos _ => applyMaterializeObject g obj libPos evIdx?
   | .object id oc =>
-    match g.findObjectIdx? id with
+    match h : g.findObjectIdx? id with
     | some i =>
-      let o := g.objects[i]!
-      g.setObjectAt i (o.applyChange oc)
+      have hi : i < g.objects.size := g.findObjectIdx?_lt id i h
+      let o := g.objects[i]
+      g.setObjectAt i (o.applyChange oc) hi (o.applyChange_id oc).symm (o.applyChange_zone oc).symm
     | none => g
   | .removeStackEntry oid => { g with stack := g.stack.filter (·.objectId != oid) }
   | .pushStack e => { g with stack := g.stack.push e }
@@ -212,7 +279,15 @@ private def applyStackEntryChange (g : Game) (oid : ObjectId) (sc : StackEntryCh
   | .stackEntry oid sc => applyStackEntryChange g oid sc
   | _ => g
 
-@[noinline] private def applyProposalOrScopeChange (g : Game) (c : EngineChange) : Game :=
+private def findLastProposalScopeIdx (tasks : Array TaskFrame) (i : Nat)
+    (hi : i ≤ tasks.size) : Option (Fin tasks.size) :=
+  match i with
+  | 0 => none
+  | i' + 1 =>
+    if (tasks[i']'(by omega)).isProposalScope then some ⟨i', by omega⟩
+    else findLastProposalScopeIdx tasks i' (by omega)
+
+@[noinline] def applyProposalOrScopeChange (g : Game) (c : EngineChange) : Game :=
   match c with
   | .proposedSpell v => { g with proposedSpell := v }
   | .proposal pc =>
@@ -231,26 +306,20 @@ private def applyStackEntryChange (g : Game) (oid : ObjectId) (sc : StackEntryCh
       tasks := g.tasks.push frame
       proposalCheckpoints := g.proposalCheckpoints.push ckpt }
   | .clearProposalScope =>
-    let idx? : Option Nat := Id.run do
-      let mut i := g.tasks.size
-      while i > 0 do
-        i := i - 1
-        if g.tasks[i]!.isProposalScope then
-          return some i
-      return none
-    match idx? with
+    match findLastProposalScopeIdx g.tasks g.tasks.size (Nat.le_refl _) with
     | none => g
     | some idx =>
-      let evSz? := g.tasks[idx]!.proposalScopeEventsSize?
-      let nextTasks := g.tasks.eraseIdx! idx
-      let nextBase := g.taskInsertBase.map fun b => if idx < b then b - 1 else b
+      let evSz? := g.tasks[idx].proposalScopeEventsSize?
+      let nextTasks := g.tasks.eraseIdx idx.val idx.isLt
+      let nextBase := g.taskInsertBase.map fun b => if idx.val < b then b - 1 else b
       let nextStopDepths := g.taskStopDepths.map fun s =>
-        min (if idx < s then s - 1 else s) nextTasks.size
+        min (if idx.val < s then s - 1 else s) nextTasks.size
       let nextCkpts :=
         match evSz? with
         | some evSz =>
-          match g.proposalCheckpoints.findIdx? (·.eventsSize == evSz) with
-          | some ci => g.proposalCheckpoints.eraseIdx! ci
+          match hci : g.proposalCheckpoints.findIdx? (·.eventsSize == evSz) with
+          | some ci =>
+            g.proposalCheckpoints.eraseIdx ci (Array.findIdx?_eq_some_iff_getElem.mp hci).1
           | none => g.proposalCheckpoints
         | none => g.proposalCheckpoints
       { g with
@@ -260,7 +329,7 @@ private def applyStackEntryChange (g : Game) (oid : ObjectId) (sc : StackEntryCh
         proposalCheckpoints := nextCkpts }
   | _ => g
 
-@[noinline] private def applyTaskOrBatchChange (g : Game) (c : EngineChange) : Game :=
+@[noinline] def applyTaskOrBatchChange (g : Game) (c : EngineChange) : Game :=
   match c with
   | .pushTask frame =>
     { g with tasks := g.tasks.push frame }
@@ -323,7 +392,7 @@ private def applyStackEntryChange (g : Game) (oid : ObjectId) (sc : StackEntryCh
     g.modifyTopFrame (applyContinuationChange · cc)
   | _ => g
 
-@[noinline] private def applyTurnPregameChange (g : Game) (c : EngineChange) : Game :=
+@[noinline] def applyTurnPregameChange (g : Game) (c : EngineChange) : Game :=
   match c with
   | .priority v => { g with priority := v }
   | .pendingBlockerAssignments v => { g with pendingBlockerAssignments := v }
@@ -343,7 +412,7 @@ private def applyStackEntryChange (g : Game) (oid : ObjectId) (sc : StackEntryCh
   | .blockersQueue v => { g with blockersQueue := v }
   | _ => g
 
-@[noinline] private def applyQueueLogPfeChange (g : Game) (c : EngineChange) : Game :=
+@[noinline] def applyQueueLogPfeChange (g : Game) (c : EngineChange) : Game :=
   match c with
   | .log v => { g with log := v }
   | .logMsg msg => { g with log := g.log.push msg }

@@ -46,8 +46,8 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
   if let some (whoStr, maxRest) := sl.splitFirstLow? " can't cast more than " false then
     if let some spellPart := dropSuffixCI? maxRest " each turn" then
       let ws := splitWordsRaw spellPart
-      if ws.size >= 2 then
-        if let some n := parseNatWord? ws[0]! then
+      if hws : ws.size >= 2 then
+        if let some n := parseNatWord? (ws[0]'(by omega)) then
           let spTail := String.intercalate " " (ws.extract 1 ws.size).toList
           let spCore := (dropSuffixCI? spTail " spells").orElse (fun _ => dropSuffixCI? spTail " spell") |>.getD spTail
           let who? : Option PlayerFilter :=

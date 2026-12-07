@@ -1712,8 +1712,11 @@ def probeAfterSneakReturn (g : Game) (caster : PlayerId) (spellId : ObjectId)
     else
       let gPre :=
         if o.linkedExile.contains spellId then
-          match g.findObjectIdx? attackerId with
-          | some i => g.setObjectAt i { o with linkedExile := o.linkedExile.filter (· != spellId) }
+          match hidx : g.findObjectIdx? attackerId with
+          | some i =>
+            have hi : i < g.objects.size := g.findObjectIdx?_lt attackerId i hidx
+            let cur := g.objects[i]
+            g.setObjectAt i { cur with linkedExile := cur.linkedExile.filter (· != spellId) } hi rfl rfl
           | none => g
         else g
       let gProbe : Game :=

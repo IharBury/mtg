@@ -558,16 +558,16 @@ def parseInspectLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : N
         if let some er := er? then restPlace := er
 
   -- Fold trailing play permission onto `sequentialPicks` (Expressive Iteration) or `revealUntil` (Codie)
-  if idx + consumed < sents.size then
-    let nxtClean := pClean sents[idx + consumed]!
+  if h : idx + consumed < sents.size then
+    let nxtClean := pClean sents[idx + consumed]
     if let some (_, gpp, c2) := parseGrantPlayPermClause? ctx1 nxtClean then
       match action with
       | .sequentialPicks picks =>
-        if !picks.isEmpty then
+        if hp : 0 < picks.size then
           let lastIdx := picks.size - 1
-          let (dLast, mLast) := picks[lastIdx]!
+          let (dLast, mLast) := picks[lastIdx]'(by omega)
           if dLast == .exile && mLast.grantPlayPerm?.isNone then
-            action := .sequentialPicks (picks.set! lastIdx (dLast, { mLast with grantPlayPerm? := some gpp }))
+            action := .sequentialPicks (picks.set lastIdx (dLast, { mLast with grantPlayPerm? := some gpp }) (by omega))
             ctx1 := c2
             consumed := consumed + 1
       | .moveAll .exile m flt =>

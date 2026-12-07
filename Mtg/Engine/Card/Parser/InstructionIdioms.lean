@@ -41,11 +41,11 @@ Parley, surveil-reveal, shared keywords, Promise of Loyalty, Troi, and T'Pring. 
           return some { st with steps := steps.push (none, .player (.addMana .you mp)), idx := idx + 2 }
 
   -- 2a0b. 4-sentence `Emergent Ultimatum` (runs before `tryParseLibrarySeqIdiom?`)
-  if sLow == "search your library for up to three monocolored cards with different names and exile them" &&
-      idx + 3 < sents.size then
-    let s1 := lower (cleanClause sents[idx + 1]!)
-    let s2 := lower (cleanClause sents[idx + 2]!)
-    let s3 := lower (cleanClause sents[idx + 3]!)
+  if sLow == "search your library for up to three monocolored cards with different names and exile them" then
+   if h3 : idx + 3 < sents.size then
+    let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+    let s2 := lower (cleanClause (sents[idx + 2]'(by omega)))
+    let s3 := lower (cleanClause sents[idx + 3])
     if s1 == "an opponent chooses one of those cards" &&
         s2 == "shuffle that card into your library" &&
         s3 == "you may cast the other cards without paying their mana costs" then

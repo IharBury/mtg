@@ -10,7 +10,7 @@ its recorded `GameEvent` log, compiling in parallel with `TriggerMatch.Patterns`
 namespace Mtg.Engine
 namespace Game
 
-private def replayEventCore (g : Game) (e : GameEvent) : Game :=
+def replayEventCore (g : Game) (e : GameEvent) : Game :=
   let evIdx := g.events.size
   let g := g.pushEvent e
   let g := g.applyChange e.change (some evIdx)
@@ -68,27 +68,26 @@ def replayEvents (es : Array GameEvent) (init : Game := {}) : Game :=
       | _ => acc) #[]
   if neededStartIdxs.isEmpty then
     es.foldl Game.replayEventCore init
-  else Id.run do
-    let mut cur := init
-    let mut snaps : Array (Nat × OpenBatchSnapshot) :=
+  else
+    let initSnaps : Array (Nat × OpenBatchSnapshot) :=
       match init.openBatch.startIdx? with
       | some sIdx =>
         if neededStartIdxs.contains sIdx then #[(sIdx, init.openBatch)] else #[]
       | none => #[]
-    for e in es do
+    (es.foldl (fun (cur, snaps) e =>
       let curIdx := cur.events.size
-      if neededStartIdxs.contains curIdx && !snaps.any (·.1 == curIdx) then
-        snaps := snaps.push (curIdx, cur.captureOpenBatchSnapshot)
-      match e with
-      | .engine _ (.pauseBatch _ _ (some sIdx) none) _ =>
-        match snaps.find? (·.1 == sIdx) with
-        | some (_, snap) =>
-          cur := ({ cur with openBatch := snap }).replayEventCore e
-        | none =>
-          cur := cur.replayEvent e
-      | _ =>
-        cur := cur.replayEventCore e
-    return cur
+      let snaps :=
+        if neededStartIdxs.contains curIdx && !snaps.any (·.1 == curIdx) then
+          snaps.push (curIdx, cur.captureOpenBatchSnapshot)
+        else snaps
+      let cur' :=
+        match e with
+        | .engine _ (.pauseBatch _ _ (some sIdx) none) _ =>
+          match snaps.find? (·.1 == sIdx) with
+          | some (_, snap) => ({ cur with openBatch := snap }).replayEventCore e
+          | none => cur.replayEvent e
+        | _ => cur.replayEventCore e
+      (cur', snaps)) (init, initSnaps)).1
 
 end Game
 end Mtg.Engine

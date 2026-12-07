@@ -392,11 +392,13 @@ def execTurn (g : Game) (ctx : InterpCtx) (op : TurnOp) : Game :=
     pids.foldl (fun g p =>
       if !g.stillInGame p then g
       else
-        let teamSeats := (g.teamMembers p).filter g.stillInGame
+        let teamSeats := (g.teamMembers p).filter (fun q => decide (q.idx < g.players.size) && g.stillInGame q)
         let firstSeat := teamSeats[0]?.getD p
         let whoVerb :=
           if teamSeats.size ≤ 1 then s!"{(g.player p).name} takes"
-          else s!"{g.formatPlayerNames teamSeats} take"
+          else s!"{g.formatPlayerNames teamSeats (fun q hq => by
+            simp only [teamSeats, Array.mem_filter, Bool.and_eq_true, decide_eq_true_eq] at hq
+            exact hq.2.1)} take"
         let g := g.record (GameEvent.extraTurnAdded g.turnNumber firstSeat (rule? := rule?) (cause := cause))
         let suffix :=
           match rule? with

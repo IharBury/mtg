@@ -16,18 +16,20 @@ def applyDamageEvent (g : Game) (e : DamageEvent) : Game :=
   match e with
   | .dealt _ | .prevented _ _ _ => g
   | .marked objectId amount =>
-    match g.findObjectIdx? objectId with
+    match h : g.findObjectIdx? objectId with
     | some i =>
-      let o := g.objects[i]!
+      have hi : i < g.objects.size := g.findObjectIdx?_lt objectId i h
+      let o := g.objects[i]
       let s := { o.status with damage := o.status.damage + (amount : Int) }
-      g.setObjectAt i { o with status := s }
+      g.setObjectAt i { o with status := s } hi rfl rfl
     | none => g
   | .markedCleared objectIds =>
     objectIds.foldl (fun acc id =>
-      match acc.findObjectIdx? id with
+      match h : acc.findObjectIdx? id with
       | some i =>
-        let o := acc.objects[i]!
-        acc.setObjectAt i { o with status := { o.status with damage := 0 } }
+        have hi : i < acc.objects.size := acc.findObjectIdx?_lt id i h
+        let o := acc.objects[i]
+        acc.setObjectAt i { o with status := { o.status with damage := 0 } } hi rfl rfl
       | none => acc) g
 
 /-- Apply one `LifeEvent` in isolation (CR 119.2 / 119.3 / 810.9). -/
@@ -44,7 +46,7 @@ def applyLifeEvent (g : Game) (e : LifeEvent) : Game :=
       players :=
         team.foldl (fun pls q =>
           if hq : q.idx < pls.size then
-            pls.set! q.idx { pls[q.idx] with life := newLife }
+            pls.set q.idx { pls[q.idx] with life := newLife } hq
           else pls) g.players }
   match e with
   | .gained p amount =>
@@ -60,17 +62,17 @@ def applyLifeEvent (g : Game) (e : LifeEvent) : Game :=
       else setTeamLife p (pl.life - (amount : Int))
     else g
 
-@[noinline] private def applyPlayerManaEvent (g : Game) (e : PlayerEvent) : Game :=
+@[noinline] def applyPlayerManaEvent (g : Game) (e : PlayerEvent) : Game :=
   match e with
   | .manaAdded p units =>
     if h : p.idx < g.players.size then
       let pl := g.players[p.idx]
-      { g with players := g.players.set! p.idx { pl with manaPool := pl.manaPool.addUnits units } }
+      { g with players := g.players.set p.idx { pl with manaPool := pl.manaPool.addUnits units } h }
     else g
   | .manaSpent p units _ =>
     if h : p.idx < g.players.size then
       let pl := g.players[p.idx]
-      { g with players := g.players.set! p.idx { pl with manaPool := pl.manaPool.removeUnits units } }
+      { g with players := g.players.set p.idx { pl with manaPool := pl.manaPool.removeUnits units } h }
     else g
   | .manaEmptied p _ keptColorless =>
     if h : p.idx < g.players.size then
@@ -84,11 +86,11 @@ def applyLifeEvent (g : Game) (e : LifeEvent) : Game :=
           { units := pl.manaPool.units.filter (·.keepUntilEndOfTurn) }
         else
           {}
-      { g with players := g.players.set! p.idx { pl with manaPool := pool' } }
+      { g with players := g.players.set p.idx { pl with manaPool := pool' } h }
     else g
   | _ => g
 
-@[noinline] private def applyPlayerLibraryEvent (g : Game) (e : PlayerEvent) : Game :=
+@[noinline] def applyPlayerLibraryEvent (g : Game) (e : PlayerEvent) : Game :=
   match e with
   | .scried p top bottom _ _ =>
     if h : p.idx < g.players.size then
@@ -96,7 +98,7 @@ def applyLifeEvent (g : Game) (e : LifeEvent) : Game :=
       else
         let pl := g.players[p.idx]
         let lower := pl.library.filter (fun id => !top.contains id && !bottom.contains id)
-        { g with players := g.players.set! p.idx { pl with library := bottom ++ lower ++ top } }
+        { g with players := g.players.set p.idx { pl with library := bottom ++ lower ++ top } h }
     else g
   | .surveilled p top graveyard _ _ =>
     if h : p.idx < g.players.size then
@@ -105,22 +107,22 @@ def applyLifeEvent (g : Game) (e : LifeEvent) : Game :=
         let pl := g.players[p.idx]
         let lower := pl.library.filter (fun id => !top.contains id && !graveyard.contains id)
         let keptGy := graveyard.filter (fun id => pl.library.contains id)
-        { g with players := g.players.set! p.idx { pl with library := keptGy ++ lower ++ top } }
+        { g with players := g.players.set p.idx { pl with library := keptGy ++ lower ++ top } h }
     else g
   | .shuffled p newOrder =>
     if h : p.idx < g.players.size then
       let pl := g.players[p.idx]
-      { g with players := g.players.set! p.idx { pl with library := newOrder } }
+      { g with players := g.players.set p.idx { pl with library := newOrder } h }
     else g
   | _ => g
 
-@[noinline] private def applyPlayerStatusEvent (g : Game) (e : PlayerEvent) : Game :=
+@[noinline] def applyPlayerStatusEvent (g : Game) (e : PlayerEvent) : Game :=
   match e with
   | .ringTempted p bearer stage =>
     if h : p.idx < g.players.size then
       let pl := g.players[p.idx]
       let ringBearerId := bearer.orElse (fun _ => pl.ringBearerId)
-      { g with players := g.players.set! p.idx { pl with theRingAbilities := stage, ringBearerId } }
+      { g with players := g.players.set p.idx { pl with theRingAbilities := stage, ringBearerId } h }
     else g
   | .becameMonarch p _ =>
     { g with players := g.players.map (fun pl => { pl with isMonarch := pl.id == p }) }
@@ -131,18 +133,18 @@ def applyLifeEvent (g : Game) (e : LifeEvent) : Game :=
         match d with
         | .citysBlessing => { pl with citysBlessing := true }
         | .enduringStory => { pl with enduringStory := true }
-      { g with players := g.players.set! p.idx pl' }
+      { g with players := g.players.set p.idx pl' h }
     else g
   | .lost p _ =>
     if h : p.idx < g.players.size then
       let pl := g.players[p.idx]
-      { g with players := g.players.set! p.idx { pl with lost := true } }
+      { g with players := g.players.set p.idx { pl with lost := true } h }
     else g
   | .leftGame p =>
     let g :=
       if h : p.idx < g.players.size then
         let pl := g.players[p.idx]
-        { g with players := g.players.set! p.idx { pl with lost := true, leftTheGame := true, isMonarch := false } }
+        { g with players := g.players.set p.idx { pl with lost := true, leftTheGame := true, isMonarch := false } h }
       else g
     { g with
       waitingTriggers := g.waitingTriggers.filter (·.controller != p)
@@ -150,7 +152,7 @@ def applyLifeEvent (g : Game) (e : LifeEvent) : Game :=
   | .speedSet p spd =>
     if h : p.idx < g.players.size then
       let pl := g.players[p.idx]
-      { g with players := g.players.set! p.idx { pl with speed := some spd } }
+      { g with players := g.players.set p.idx { pl with speed := some spd } h }
     else g
   | .gameEnded res =>
     { g with result := some res }

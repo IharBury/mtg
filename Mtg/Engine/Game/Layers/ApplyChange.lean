@@ -18,7 +18,7 @@ namespace Game
 any teammate on `ap`'s team as their shared turn or first-seat untap step begins
 (CR 302.6 / 805.4a / 810.2). Includes phased-out permanents (CR 702.26d) and
 permanents controlled via Layer 2 effects. -/
-private def clearSummoningSickFor (g : Game) (ap : PlayerId) : Game :=
+def clearSummoningSickFor (g : Game) (ap : PlayerId) : Game :=
   let team := g.teamMembers ap
   { g with
     objects := g.objects.map fun o =>
@@ -27,12 +27,13 @@ private def clearSummoningSickFor (g : Game) (ap : PlayerId) : Game :=
         { o with status := { o.status with summoningSick := false } }
       else o }
 
-@[noinline] private def applyTurnBeganEvent (g : Game) (priorLimit : Nat)
+@[noinline] def applyTurnBeganEvent (g : Game) (priorLimit : Nat)
     (player : PlayerId) (extra : Bool) : Game :=
   let (seats, seatsExtra) := g.currentSharedTurnState (some priorLimit)
   let sameShared :=
-    extra == seatsExtra && !seats.isEmpty &&
-      g.areTeammates seats[0]! player && !seats.contains player
+    if hseats : 0 < seats.size then
+      extra == seatsExtra && g.areTeammates seats[0] player && !seats.contains player
+    else false
   let dropLost (xs : Array QueuedExtraTurn) : Array QueuedExtraTurn :=
     (xs.toList.dropWhile (fun q =>
       if q.player.idx < g.players.size then !g.stillInGame q.player else true)).toArray
@@ -61,18 +62,20 @@ private def clearSummoningSickFor (g : Game) (ap : PlayerId) : Game :=
       pendingExtraSteps := if sameShared then g.pendingExtraSteps else #[] }
   if sameShared then g else g.clearSummoningSickFor player
 
-@[noinline] private def applyPhaseBeganEvent (g : Game) (phase : Phase) : Game :=
+@[noinline] def applyPhaseBeganEvent (g : Game) (phase : Phase) : Game :=
   if phase == .combat then
     if g.step.phase == .combat && g.additionalCombatPhases > 0 then
       { g with additionalCombatPhases := g.additionalCombatPhases - 1, extraCombatUntapAttacked := false }
-    else if (g.step == .precombatMain || g.step == .postcombatMain) && !g.pendingAfterCurrentMainCombats.isEmpty then
-      let u := g.pendingAfterCurrentMainCombats[0]!
+    else if hp : (g.step == .precombatMain || g.step == .postcombatMain) && 0 < g.pendingAfterCurrentMainCombats.size then
+      let u := g.pendingAfterCurrentMainCombats[0]'(by
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at hp; exact hp.2)
       { g with
         pendingAfterCurrentMainCombats := g.pendingAfterCurrentMainCombats.extract 1 g.pendingAfterCurrentMainCombats.size
         pendingExtraMainAfterCombat := g.pendingExtraMainAfterCombat + 1
         extraCombatUntapAttacked := u }
-    else if g.step == .postcombatMain && !g.regularCombatPending && !g.scheduledPostMainCombats.isEmpty then
-      let u := g.scheduledPostMainCombats[0]!
+    else if hs : g.step == .postcombatMain && !g.regularCombatPending && 0 < g.scheduledPostMainCombats.size then
+      let u := g.scheduledPostMainCombats[0]'(by
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at hs; exact hs.2)
       { g with
         scheduledPostMainCombats := g.scheduledPostMainCombats.extract 1 g.scheduledPostMainCombats.size
         pendingExtraMainAfterCombat := g.pendingExtraMainAfterCombat + 1
@@ -83,16 +86,17 @@ private def clearSummoningSickFor (g : Game) (ap : PlayerId) : Game :=
     { g with pendingExtraMainAfterCombat := g.pendingExtraMainAfterCombat - 1 }
   else g
 
-@[noinline] private def applyExtraTurnAddedEvent (g : Game) (priorLimit : Nat)
+@[noinline] def applyExtraTurnAddedEvent (g : Game) (priorLimit : Nat)
     (player : PlayerId) (rule? : Option RuleModification) : Game :=
   let cause := (g.events.back?.bind GameEvent.cause?).getD (.gameRule .continuousEffect)
   let (seats, seatsExtra) := g.currentSharedTurnState (some priorLimit)
   let team := (g.teamMembers player).map fun seat => ({ player := seat, cause, rule? } : QueuedExtraTurn)
   let inProgress :=
-    if !seatsExtra || seats.isEmpty then 0
-    else Id.run do
-      let curTeam := g.teamMembers seats[0]!
-      let lastSeat := seats.back!
+    if hseats : seatsExtra && 0 < seats.size then Id.run do
+      have hpos : 0 < seats.size := by
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at hseats; exact hseats.2
+      let curTeam := g.teamMembers (seats[0]'hpos)
+      let lastSeat := seats[seats.size - 1]'(by omega)
       let mut remIdx : Nat :=
         match curTeam.findIdx? (· == lastSeat) with
         | some k => k + 1
@@ -107,12 +111,13 @@ private def clearSummoningSickFor (g : Game) (ap : PlayerId) : Game :=
         | none =>
           return cnt
       return cnt
+    else 0
   { g with
     extraTurns :=
       g.extraTurns.extract 0 inProgress ++ team ++
         g.extraTurns.extract inProgress g.extraTurns.size }
 
-@[noinline] private def applyTurnStepPhaseMiscEvent (g : Game) (e : TurnEvent) : Game :=
+@[noinline] def applyTurnStepPhaseMiscEvent (g : Game) (e : TurnEvent) : Game :=
   match e with
   | .stepBegan st _ =>
     let extraSteps :=
@@ -177,9 +182,10 @@ def applyCastEvent (g : Game) (e : CastEvent) (evIdx? : Option Nat := none) : Ga
   | .proposed .. => g
   | .announced obj modes x costs =>
     let g :=
-      match g.findObjectIdx? obj with
+      match h : g.findObjectIdx? obj with
       | some i =>
-        let o := g.objects[i]!
+        have hi : i < g.objects.size := g.findObjectIdx?_lt obj i h
+        let o := g.objects[i]
         let chosenX := x.orElse (fun _ => o.chosenX)
         let status :=
           match costs.findSome? (fun | .impending n => some n | _ => none) with
@@ -188,27 +194,29 @@ def applyCastEvent (g : Game) (e : CastEvent) (evIdx? : Option Nat := none) : Ga
         let status :=
           if costs.contains .morph then { status with faceDown := true }
           else status
-        g.setObjectAt i { o with status := status, chosenX := chosenX }
+        g.setObjectAt i { o with status := status, chosenX := chosenX } hi rfl rfl
       | none => g
-    if modes.isEmpty then g
-    else
-      match g.stack.findIdx? (·.objectId == obj) with
+    if hmodes : 0 < modes.size then
+      match h : g.stack.findIdx? (·.objectId == obj) with
       | some i =>
-        let se := g.stack[i]!
-        { g with stack := g.stack.set! i { se with
-            chosenMode := some modes[0]!
-            extraModes := modes.extract 1 modes.size } }
+        have hi : i < g.stack.size := (Array.findIdx?_eq_some_iff_getElem.mp h).1
+        let se := g.stack[i]
+        { g with stack := g.stack.set i { se with
+            chosenMode := some (modes[0]'hmodes)
+            extraModes := modes.extract 1 modes.size } hi }
       | none => g
+    else g
   | .targeted obj targets division skipped =>
-    match g.stack.findIdx? (·.objectId == obj) with
+    match h : g.stack.findIdx? (·.objectId == obj) with
     | some i =>
-      let se := g.stack[i]!
-      { g with stack := g.stack.set! i { se with
+      have hi : i < g.stack.size := (Array.findIdx?_eq_some_iff_getElem.mp h).1
+      let se := g.stack[i]
+      { g with stack := g.stack.set i { se with
           targets := targets
           dividedDamage := division
           skippedOptionalSlots :=
             if skipped.isEmpty then se.skippedOptionalSlots else skipped
-          targetsAnnounced := true } }
+          targetsAnnounced := true } hi }
     | none => g
   | .spellCast .. => g
   | .abilityActivated ability source player kind =>
@@ -333,19 +341,22 @@ def applyChange (g : Game) (c : GameChange) (evIdx? : Option Nat := none) : Game
   let g1 :=
     match capturedExilePerms? with
     | some (newId, perms) =>
-      match g1.findObjectIdx? newId with
+      match h : g1.findObjectIdx? newId with
       | some i =>
-        let o := g1.objects[i]!
-        g1.setObjectAt i { o with exilePlayPermissions := some perms }
+        have hi : i < g1.objects.size := g1.findObjectIdx?_lt newId i h
+        let o := g1.objects[i]
+        g1.setObjectAt i { o with exilePlayPermissions := some perms } hi rfl rfl
       | none => g1
     | none => g1
   let setPhasedFields (st : Game) (oid : ObjectId) (pIdx? : Option Nat)
       (pCtrl? : Option PlayerId) : Game :=
-    match st.findObjectIdx? oid with
+    match h : st.findObjectIdx? oid with
     | some i =>
-      let o := st.objects[i]!
+      have hi : i < st.objects.size := st.findObjectIdx?_lt oid i h
+      let o := st.objects[i]
       st.setObjectAt i
         { o with status := { o.status with phasedOutEventIdx := pIdx?, phasedOutController := pCtrl? } }
+        hi rfl rfl
     | none => st
   let g2 :=
     match c with
@@ -441,25 +452,28 @@ def applyChange (g : Game) (c : GameChange) (evIdx? : Option Nat := none) : Game
       match c with
       | .engine (.materializeObject obj _ false) => some obj.id
       | _ => none
-    Id.run do
-      let mut gOut := g2
-      for o' in g2.zoneObjects .battlefield do
-        let (postCtrl, applied) := g2.effectiveControllerWithApplied o'
-        let (sick', cc') :=
-          match preBf.find? (·.1 == o'.id) with
-          | some (_, preCtrl) =>
-            let ctrlChangedNow := preCtrl != postCtrl
-            (o'.status.summoningSick || ctrlChangedNow,
-             o'.status.controlChanged || ctrlChangedNow || !applied.isEmpty)
-          | none =>
-            let matArrival := nonInitMatId? == some o'.id
-            (o'.status.summoningSick || matArrival,
-             o'.status.controlChanged || !applied.isEmpty)
-        if sick' != o'.status.summoningSick || cc' != o'.status.controlChanged then
-          if let some idx := gOut.findObjectIdx? o'.id then
-            gOut := gOut.setObjectAt idx
-              { o' with status := { o'.status with summoningSick := sick', controlChanged := cc' } }
-      return gOut
+    (g2.zoneObjects .battlefield).foldl (fun gOut o' =>
+      let (postCtrl, applied) := g2.effectiveControllerWithApplied o'
+      let (sick', cc') :=
+        match preBf.find? (·.1 == o'.id) with
+        | some (_, preCtrl) =>
+          let ctrlChangedNow := preCtrl != postCtrl
+          (o'.status.summoningSick || ctrlChangedNow,
+           o'.status.controlChanged || ctrlChangedNow || !applied.isEmpty)
+        | none =>
+          let matArrival := nonInitMatId? == some o'.id
+          (o'.status.summoningSick || matArrival,
+           o'.status.controlChanged || !applied.isEmpty)
+      if sick' != o'.status.summoningSick || cc' != o'.status.controlChanged then
+        match hidx : gOut.findObjectIdx? o'.id with
+        | some idx =>
+          have hi : idx < gOut.objects.size := gOut.findObjectIdx?_lt o'.id idx hidx
+          let cur := gOut.objects[idx]
+          gOut.setObjectAt idx
+            { cur with status := { cur.status with summoningSick := sick', controlChanged := cc' } }
+            hi rfl rfl
+        | none => gOut
+      else gOut) g2
 
 end Game
 end Mtg.Engine

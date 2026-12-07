@@ -15,7 +15,7 @@ namespace Game
 /-- Remap `oldId -> newId` in active `.perpetual` continuous effects when an object
 changes zones (Pearl Collector ruling #3: perpetual modifications persist across all
 zone changes until the end of the game). -/
-private def remapPerpetualEffects (g : Game) (oldId newId : ObjectId) : Game :=
+def remapPerpetualEffects (g : Game) (oldId newId : ObjectId) : Game :=
   if oldId == newId then g
   else if !g.activeEffects.any (fun (_, e) =>
       match e with
@@ -32,7 +32,7 @@ private def remapPerpetualEffects (g : Game) (oldId newId : ObjectId) : Game :=
         | _ => (eid, e) }
 
 /-- Remove `id` from active `.perpetual` continuous effects when the object ceases to exist. -/
-private def prunePerpetualEffects (g : Game) (id : ObjectId) : Game :=
+def prunePerpetualEffects (g : Game) (id : ObjectId) : Game :=
   if !g.activeEffects.any (fun (_, e) =>
       match e with
       | .layered (.objects ids) _ .perpetual => ids.contains id
@@ -269,10 +269,9 @@ def applyZoneEvent (g : Game) (e : ZoneEvent) (evIdx? : Option Nat := none) : Ga
       let g := g.stripFromZoneList id object.zone
       (g.prunePerpetualEffects id).removeObjectById id
 
-/-- The object a moved object became, following `ZoneEvent.moved` records in
-`g.events` (CR 400.7). -/
-partial def followMoved (g : Game) (id : ObjectId) : ObjectId :=
-  let next? := g.events.reverse.findSome? (fun e =>
+/-- Immediate CR 400.7 successor of `id` recorded by `ZoneEvent.moved` in `g.events`, if any. -/
+def followMovedStep? (g : Game) (id : ObjectId) : Option ObjectId :=
+  g.events.reverse.findSome? (fun e =>
     match e.change with
     | .rules (.zone (.moved before after _ _ _ _ _ _)) =>
       if before.id == some id then
@@ -281,9 +280,22 @@ partial def followMoved (g : Game) (id : ObjectId) : ObjectId :=
         | none => none
       else none
     | _ => none)
-  match next? with
-  | some next => g.followMoved next
-  | none => id
+
+/-- Fueled cycle-safe follower for `followMoved` (bounded by `g.events.size`). -/
+def followMovedFuel (g : Game) : Nat → Array ObjectId → ObjectId → ObjectId
+  | 0, _, id => id
+  | fuel + 1, visited, id =>
+    match g.followMovedStep? id with
+    | some next =>
+      if visited.contains next then id
+      else g.followMovedFuel fuel (visited.push id) next
+    | none => id
+
+/-- The object a moved object became, following `ZoneEvent.moved` records in
+`g.events` (CR 400.7), guarded against synthetic cycles with a visited set and
+fuel bounded by `g.events.size`. -/
+def followMoved (g : Game) (id : ObjectId) : ObjectId :=
+  g.followMovedFuel g.events.size #[] id
 
 /-- Single-hop CR 400.7e new-object lookup into `expectedZone`: returns `o` if
 `id` itself is live in `expectedZone`, or if `id`'s immediate `ZoneEvent.moved`
@@ -448,8 +460,8 @@ def applyStackObjectEvent (g : Game) (e : StackObjectEvent) (evIdx? : Option Nat
           targetsAnnounced := true }
     let g := g.putObject fresh
     let stk :=
-      match g.stack.findIdx? (·.objectId == newId) with
-      | some i => g.stack.set! i entry
+      match h : g.stack.findIdx? (·.objectId == newId) with
+      | some i => g.stack.set i entry (Array.findIdx?_eq_some_iff_getElem.mp h).1
       | none => g.stack.push entry
     { g with
       stack := stk
@@ -462,37 +474,41 @@ def applyCombatEvent (g : Game) (e : CombatEvent) : Game :=
   match e with
   | .attackersDeclared _ decls =>
     decls.foldl (fun acc (attacker, target) =>
-      match attacker.id.bind acc.findObjectIdx? with
+      match h : attacker.id.bind acc.findObjectIdx? with
       | some i =>
-        let o := acc.objects[i]!
+        have hi : i < acc.objects.size := acc.option_bind_findObjectIdx?_lt attacker.id i h
+        let o := acc.objects[i]
         acc.setObjectAt i { o with status :=
-          { o.status with attackingTarget := some target } }
+          { o.status with attackingTarget := some target } } hi rfl rfl
       | none => acc) g
   | .becameAttacking creature target =>
-    match creature.id.bind g.findObjectIdx? with
+    match h : creature.id.bind g.findObjectIdx? with
     | some i =>
-      let o := g.objects[i]!
+      have hi : i < g.objects.size := g.option_bind_findObjectIdx?_lt creature.id i h
+      let o := g.objects[i]
       g.setObjectAt i { o with status :=
-        { o.status with attackingTarget := some target } }
+        { o.status with attackingTarget := some target } } hi rfl rfl
     | none => g
   | .blockersDeclared _ decls =>
     decls.foldl (fun acc (blocker, attackerId) =>
-      match blocker.id.bind acc.findObjectIdx? with
+      match h : blocker.id.bind acc.findObjectIdx? with
       | some i =>
-        let o := acc.objects[i]!
+        have hi : i < acc.objects.size := acc.option_bind_findObjectIdx?_lt blocker.id i h
+        let o := acc.objects[i]
         let st :=
           { o.status with
             blocking :=
               if o.status.blocking.contains attackerId then o.status.blocking
               else o.status.blocking.push attackerId }
-        acc.setObjectAt i { o with status := st }
+        acc.setObjectAt i { o with status := st } hi rfl rfl
       | none => acc) g
   | .becameBlocked attacker _ =>
-    match attacker.id.bind g.findObjectIdx? with
+    match h : attacker.id.bind g.findObjectIdx? with
     | some i =>
-      let o := g.objects[i]!
+      have hi : i < g.objects.size := g.option_bind_findObjectIdx?_lt attacker.id i h
+      let o := g.objects[i]
       g.setObjectAt i { o with status :=
-        { o.status with blocked := true } }
+        { o.status with blocked := true } } hi rfl rfl
     | none => g
   | .remainedUnblocked _ => g
   | .damageAssigned _ forAttackers batch =>
@@ -501,15 +517,16 @@ def applyCombatEvent (g : Game) (e : CombatEvent) : Game :=
     else
       { g with assignedCombatDamage := g.assignedCombatDamage ++ batch }
   | .removedFromCombat object =>
-    match object.id.bind g.findObjectIdx? with
+    match h : object.id.bind g.findObjectIdx? with
     | some i =>
-      let o := g.objects[i]!
+      have hi : i < g.objects.size := g.option_bind_findObjectIdx?_lt object.id i h
+      let o := g.objects[i]
       let st0 :=
         { o.status with
           attackingTarget := none
           blocking := #[]
           blocked := false }
-      g.setObjectAt i { o with status := st0 }
+      g.setObjectAt i { o with status := st0 } hi rfl rfl
     | none => g
 
 end Game

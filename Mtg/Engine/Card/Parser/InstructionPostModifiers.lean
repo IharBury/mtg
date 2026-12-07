@@ -567,7 +567,7 @@ def tryFoldPostStepModifier? (qp : QuotedAbilityParsers) (opts : EffectParseOpts
           | none => ctx.allocVar
         let condCtx := { ctx1 with lastActionVar? := some vBind }
         if let some cond := parseInstrCondition? condStr cardName (some condCtx) then
-          return some { ctx := ctx1, steps := steps.set! (steps.size - 1) (none, .repeatWhile cond vBind prev), idx := idx + 1 }
+          return some { ctx := ctx1, steps := steps.set (steps.size - 1) (none, .repeatWhile cond vBind prev) (by omega), idx := idx + 1 }
 
     -- `"A spell cast this way costs {N} more to cast."`
     if let some costTail := sl.dropPrefixLow? "a spell cast this way costs " then

@@ -4,6 +4,8 @@ import Mtg.Engine.Proofs.Deck
 import Mtg.Engine.Proofs.ColorMana
 import Mtg.Engine.Proofs.CardAst
 import Mtg.Engine.Proofs.ParserText
+import Mtg.Engine.Proofs.StateIndex
+import Mtg.Engine.Proofs.ReducersReplay
 
 /-!
 # Formal Proof Suites (`Mtg.Engine.Proofs`)

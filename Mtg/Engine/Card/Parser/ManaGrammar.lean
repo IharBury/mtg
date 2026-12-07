@@ -526,13 +526,13 @@ def parseManaProductionSpec (sentences : Array String) (cardName : String := "")
       | some v => spec? := some (.oneOf .anyColor v); idx := 2
       | none => return none
     else return none
-  else if let some restFor := dropPrefixCI? sentences[0]! "for each color among " then
+  else if let some restFor := dropPrefixCI? s0 "for each color among " then
     if let some objsStr := dropSuffixCI? restFor ", add one mana of that color" then
       let some objs := parseObjectExpr? objsStr | return none
       spec? := some (.oneOfEachColor objs)
       idx := 1
     else return none
-  else if let some restEach := dropPrefixCI? sentences[0]! "add one mana of each color among " then
+  else if let some restEach := dropPrefixCI? s0 "add one mana of each color among " then
     let some objs := parseObjectExpr? restEach | return none
     spec? := some (.oneOfEachColor objs)
     idx := 1

@@ -206,21 +206,24 @@ def isNestedManaProposalScope (g : Game) : Bool :=
 @[inline] def hasActiveManaProposalScope (g : Game) : Bool :=
   g.isTopProposalScopeMana
 
+private def findSecondProposalScope (tasks : Array TaskFrame) (i : Nat) (seenTop : Bool)
+    (hi : i ≤ tasks.size) : Option (Nat × PlayerId × ProposalCompleteStep) :=
+  match i with
+  | 0 => none
+  | i' + 1 =>
+    match tasks[i']'(by omega) with
+    | .proposalScope evSz caster onComplete =>
+      if seenTop then some (evSz, caster, onComplete)
+      else findSecondProposalScope tasks i' true (by omega)
+    | _ => findSecondProposalScope tasks i' seenTop (by omega)
+
 /-- The active spell/ability `.proposalScope` targeted by an aborted proposal
 rewind: skips one nested mana-ability scope when `g.isNestedManaProposalScope`
 holds, otherwise returns `g.currentProposalScope?`. -/
 def targetProposalScope? (g : Game) : Option (Nat × PlayerId × ProposalCompleteStep) :=
-  if g.isNestedManaProposalScope then Id.run do
-    let mut seenTop := false
-    let mut i := g.tasks.size
-    while i > 0 do
-      i := i - 1
-      match g.tasks[i]! with
-      | .proposalScope evSz caster onComplete =>
-        if seenTop then return some (evSz, caster, onComplete)
-        else seenTop := true
-      | _ => pure ()
-    return g.currentProposalScope?
+  if g.isNestedManaProposalScope then
+    (findSecondProposalScope g.tasks g.tasks.size false (Nat.le_refl _)).orElse
+      fun _ => g.currentProposalScope?
   else
     g.currentProposalScope?
 
@@ -258,7 +261,8 @@ def topInterp? (g : Game) : Option InterpState :=
   let ix0 := g.stateIndex.rebuildObjects snap.objects
   let ix :=
     if evs.size == g.events.size then ix0
-    else ix0.truncateEvents evs.size
+    else if h : evs.size ≤ ix0.indexedEventsSize then ix0.truncateEvents evs.size h
+    else { ix0 with indexedEventsSize := 0 }
   { g with
     objects := snap.objects
     stateIndex := ix
@@ -316,7 +320,7 @@ def topInterp? (g : Game) : Option InterpState :=
 def modifyPlayer (g : Game) (p : PlayerId) (f : Player → Player) : Game :=
   if h : p.idx < g.players.size then
     let pl := g.players[p.idx]
-    { g with players := g.players.set! p.idx (f pl) }
+    { g with players := g.players.set p.idx (f pl) h }
   else g
 
 /-- Index of object `id` in `g.objects` in $O(1)$ via `g.stateIndex` (falling back
@@ -340,10 +344,140 @@ to a linear scan only if `g.objects` was replaced externally without updating `s
   | some idx => g.objects[idx]?
   | none => none
 
+/-- `p` is a valid seat index in `g.players`. -/
+def HasPlayer (g : Game) (p : PlayerId) : Prop :=
+  p.idx < g.players.size
+
+/-- `id` is present in `g.objects` (as observed by `g.findObject?`). -/
+def HasObject (g : Game) (id : ObjectId) : Prop :=
+  (g.findObject? id).isSome = true
+
+/-- Every seat in `players` has `players[i].id.idx = i`. -/
+def PlayerSeatsAligned (players : Array Player) : Prop :=
+  ∀ (i : Nat) (h : i < players.size), players[i].id.idx = i
+
+/-- Every object in `objs` carries a unique `ObjectId`. -/
+def DistinctObjectIds (objs : Array GameObject) : Prop :=
+  ∀ (i j : Nat) (hi : i < objs.size) (hj : j < objs.size), objs[i].id = objs[j].id → i = j
+
+/-- Cohesive core state invariant for `Game`, bundling seat alignment, unique
+object IDs, `StateIndex` synchronization, monotonic ID allocator bounds,
+owned-zone and stack referential integrity, and CR 734.1 proposal-scope pairing. -/
+structure CoreInv (g : Game) : Prop where
+  seatsAligned : PlayerSeatsAligned g.players
+  distinctIds : DistinctObjectIds g.objects
+  indexValid : StateIndex.Valid g.stateIndex g.objects g.events
+  objIdBounds : ∀ o ∈ g.objects, o.id.raw < g.nextObjectId
+  effectIdBounds : ∀ e ∈ g.activeEffects, e.1.raw < g.nextEffectId
+  ownedZonesIntegrity : ∀ pl ∈ g.players,
+    (∀ id ∈ pl.library, g.HasObject id) ∧
+    (∀ id ∈ pl.hand, g.HasObject id) ∧
+    (∀ id ∈ pl.graveyard, g.HasObject id)
+  stackIntegrity : ∀ se ∈ g.stack, g.HasObject se.objectId
+  proposalScopePairing :
+    (∀ f ∈ g.tasks, ∀ evSz : Nat,
+      f.proposalScopeEventsSize? = some evSz →
+      ∃ c ∈ g.proposalCheckpoints, c.eventsSize = evSz) ∧
+    (∀ c ∈ g.proposalCheckpoints,
+      ∃ f ∈ g.tasks, f.proposalScopeEventsSize? = some c.eventsSize)
+
+theorem CoreInv.indexObjectsValid {g : Game} (h : g.CoreInv) :
+    g.stateIndex.ObjectsValid g.objects :=
+  h.indexValid.1
+
+theorem CoreInv.indexEventsValid {g : Game} (h : g.CoreInv) :
+    g.stateIndex.EventsValid g.events :=
+  h.indexValid.2
+
+theorem CoreInv.hasPlayer_of_mem {g : Game} (h : g.CoreInv) {pl : Player}
+    (hmem : pl ∈ g.players) : g.HasPlayer pl.id := by
+  obtain ⟨i, hi, rfl⟩ := Array.mem_iff_getElem.mp hmem
+  unfold HasPlayer
+  rw [h.seatsAligned i hi]
+  exact hi
+
+private theorem objectId_eq_of_beq {a b : ObjectId} (h : (a == b) = true) : a = b := by
+  cases a; cases b
+  rename_i r1 r2
+  change (r1 == r2) = true at h
+  simp only [beq_iff_eq] at h
+  exact congrArg ObjectId.mk h
+
+theorem findObjectIdx?_lt (g : Game) (id : ObjectId) (i : Nat)
+    (h : g.findObjectIdx? id = some i) : i < g.objects.size := by
+  unfold findObjectIdx? at h
+  dsimp only at h
+  split at h
+  · split at h
+    · split at h
+      · split at h
+        · simp only [Option.some.injEq] at h
+          subst h
+          assumption
+        · exact (Array.findIdx?_eq_some_iff_getElem.mp h).1
+      · exact (Array.findIdx?_eq_some_iff_getElem.mp h).1
+    · cases h
+  · exact (Array.findIdx?_eq_some_iff_getElem.mp h).1
+
+theorem findObjectIdx?_get_id (g : Game) (id : ObjectId) (i : Nat)
+    (h : g.findObjectIdx? id = some i) :
+    (g.objects[i]'(g.findObjectIdx?_lt id i h)).id = id := by
+  unfold findObjectIdx? at h
+  dsimp only at h
+  split at h
+  · split at h
+    · split at h
+      · split at h
+        · rename_i _ _ _ hbeq
+          simp only [Option.some.injEq] at h
+          subst h
+          exact objectId_eq_of_beq hbeq
+        · exact objectId_eq_of_beq (Array.findIdx?_eq_some_iff_getElem.mp h).2.1
+      · exact objectId_eq_of_beq (Array.findIdx?_eq_some_iff_getElem.mp h).2.1
+    · cases h
+  · exact objectId_eq_of_beq (Array.findIdx?_eq_some_iff_getElem.mp h).2.1
+
+theorem option_bind_findObjectIdx?_lt (g : Game) (id? : Option ObjectId) (i : Nat)
+    (h : id?.bind g.findObjectIdx? = some i) : i < g.objects.size := by
+  cases id? with
+  | none => cases h
+  | some id => exact g.findObjectIdx?_lt id i h
+
+theorem findObject?_get_id (g : Game) (id : ObjectId) (o : GameObject)
+    (h : g.findObject? id = some o) : o.id = id := by
+  unfold findObject? at h
+  cases hidx : g.findObjectIdx? id with
+  | none => simp [hidx] at h
+  | some i =>
+    have hi : i < g.objects.size := g.findObjectIdx?_lt id i hidx
+    simp only [hidx, Array.getElem?_eq_getElem hi, Option.some.injEq] at h
+    subst h
+    exact g.findObjectIdx?_get_id id i hidx
+
+theorem findObject?_some_iff_findObjectIdx?_some (g : Game) (id : ObjectId) :
+    (g.findObject? id).isSome = (g.findObjectIdx? id).isSome := by
+  unfold findObject?
+  cases hidx : g.findObjectIdx? id with
+  | none => rfl
+  | some i =>
+    have hi : i < g.objects.size := g.findObjectIdx?_lt id i hidx
+    simp [Array.getElem?_eq_getElem hi]
+
+/-- Proof-carrying lookup of player `p` in `g.players`. -/
+@[inline] def playerOf (g : Game) (p : PlayerId) (h : g.HasPlayer p) : Player :=
+  g.players[p.idx]'h
+
+/-- Proof-carrying lookup of object `id` in `g.objects`. -/
+@[inline] def object (g : Game) (id : ObjectId) (h : g.HasObject id) : GameObject :=
+  (g.findObject? id).get h
+
 /-- Update the object at array slot `i` when its `id` and `zone` are unchanged ($O(1)$,
 leaving `g.stateIndex` untouched). -/
-@[inline] def setObjectAt (g : Game) (i : Nat) (o : GameObject) : Game :=
-  { g with objects := g.objects.set! i o }
+@[inline] def setObjectAt (g : Game) (i : Nat) (o : GameObject)
+    (hi : i < g.objects.size)
+    (_hid : g.objects[i].id = o.id)
+    (_hzone : g.objects[i].zone = o.zone) : Game :=
+  { g with objects := g.objects.set i o hi }
 
 /-- Replace `g.objects` with `objs` and rebuild the object/zone portion of `g.stateIndex`. -/
 def withObjects (g : Game) (objs : Array GameObject) : Game :=
@@ -356,27 +490,35 @@ def putObject (g : Game) (o : GameObject) : Game :=
   let g :=
     if g.stateIndex.objCount == g.objects.size then g
     else { g with stateIndex := g.stateIndex.rebuildObjects g.objects }
-  match g.findObjectIdx? o.id with
+  have hcnt : g.stateIndex.objCount = g.objects.size := by
+    dsimp only [g]
+    split
+    · rename_i h
+      exact beq_iff_eq.mp h
+    · exact StateIndex.rebuildObjects_objCount _ _
+  match h : g.findObjectIdx? o.id with
   | some i =>
-    let oldObj := g.objects[i]!
+    have hi : i < g.objects.size := g.findObjectIdx?_lt o.id i h
+    let oldObj := g.objects[i]
     { g with
-      objects := g.objects.set! i o
+      objects := g.objects.set i o hi
       stateIndex := g.stateIndex.recordReplace oldObj o i }
   | none =>
     let idx := g.objects.size
     { g with
       objects := g.objects.push o
-      stateIndex := g.stateIndex.recordInsert o idx }
+      stateIndex := g.stateIndex.recordInsert o idx hcnt.symm }
 
 /-- Remove object `id` from `g.objects` if present, preserving order and syncing `g.stateIndex`. -/
 def removeObjectById (g : Game) (id : ObjectId) : Game :=
   let g :=
     if g.stateIndex.objCount == g.objects.size then g
     else { g with stateIndex := g.stateIndex.rebuildObjects g.objects }
-  match g.findObjectIdx? id with
+  match h : g.findObjectIdx? id with
   | some k =>
-    let oldObj := g.objects[k]!
-    let objs' := g.objects.eraseIdx! k
+    have hk : k < g.objects.size := g.findObjectIdx?_lt id k h
+    let oldObj := g.objects[k]
+    let objs' := g.objects.eraseIdx k hk
     { g with
       objects := objs'
       stateIndex := g.stateIndex.recordRemove oldObj k objs' }
@@ -393,11 +535,12 @@ def swapObjectById (g : Game) (oldId : ObjectId) (fresh : GameObject) : Game :=
   let g :=
     if g.stateIndex.objCount == g.objects.size then g
     else { g with stateIndex := g.stateIndex.rebuildObjects g.objects }
-  match g.findObjectIdx? oldId with
+  match h : g.findObjectIdx? oldId with
   | some i =>
-    let oldObj := g.objects[i]!
+    have hi : i < g.objects.size := g.findObjectIdx?_lt oldId i h
+    let oldObj := g.objects[i]
     { g with
-      objects := g.objects.set! i fresh
+      objects := g.objects.set i fresh hi
       stateIndex := g.stateIndex.recordReplace oldObj fresh i }
   | none => g.putObject fresh
 
@@ -418,8 +561,7 @@ when turns are monotonic, falling back to `(0, g.events.size)` otherwise. -/
 @[inline] def turnEventRange (g : Game) (targetTurn : Nat) : Nat × Nat :=
   let ix := g.stateIndex
   if ix.indexedEventsSize == g.events.size && ix.turnsMonotonic then
-    if h : targetTurn < ix.turnRanges.size then ix.turnRanges[targetTurn]
-    else (0, 0)
+    ix.turnRangeFor targetTurn
   else
     (0, g.events.size)
 
@@ -430,16 +572,7 @@ when turns are monotonic, falling back to `(0, g.events.size)` otherwise. -/
 def zoneObjects (g : Game) (zk : ZoneKind) : Array GameObject :=
   let ix := g.stateIndex
   if ix.objCount == g.objects.size then
-    let ids? : Option (Array ObjectId) :=
-      match zk with
-      | .battlefield => some ix.battlefieldIds
-      | .stack => some ix.stackIds
-      | .exile => some ix.exileIds
-      | .command => some ix.commandIds
-      | .ante => some ix.anteIds
-      | .outside => some ix.outsideIds
-      | _ => none
-    match ids? with
+    match ix.zoneIds? zk with
     | some ids =>
       ids.filterMap fun id =>
         match g.findObject? id with
@@ -472,6 +605,16 @@ def isOneShotEffectCause : EventCause → Bool
   | .replaced _ orig => isOneShotEffectCause orig
   | _ => false
 
+private def findEffectCreatedRev (evs : Array GameEvent) (eid : EffectId) (i : Nat)
+    (hi : i ≤ evs.size) : Option (Nat × EventCause) :=
+  match i with
+  | 0 => none
+  | i' + 1 =>
+    match evs[i']'(by omega) with
+    | .rules _ (.continuousEffect (.created id _)) cause _ =>
+      if id == eid then some (i', cause) else findEffectCreatedRev evs eid i' (by omega)
+    | _ => findEffectCreatedRev evs eid i' (by omega)
+
 /-- `(createdIdx, cause)` recorded on `ContinuousEffectEvent.created` for `eid` (CR 611.2b–c). -/
 def effectCreatedInfo? (g : Game) (eid : EffectId) : Option (Nat × EventCause) :=
   let ix := g.stateIndex
@@ -485,14 +628,7 @@ def effectCreatedInfo? (g : Game) (eid : EffectId) : Option (Nat × EventCause) 
     else none
   | none =>
     if ix.indexedEventsSize == g.events.size then none
-    else Id.run do
-      for rev in [0:g.events.size] do
-        let i := g.events.size - 1 - rev
-        match g.events[i]! with
-        | .rules _ (.continuousEffect (.created id _)) cause _ =>
-          if id == eid then return some (i, cause)
-        | _ => pure ()
-      return none
+    else findEffectCreatedRev g.events eid g.events.size (Nat.le_refl _)
 
 /-- Pre-event `EventObject` snapshot recorded for `oid` on `ch`, if any (CR 113.7a). -/
 @[noinline] def eventObjectPreSnapshotOf? (ch : GameChange) (oid : ObjectId) : Option EventObject :=
@@ -542,51 +678,76 @@ def effectCreatedInfo? (g : Game) (eid : EffectId) : Option (Nat × EventCause) 
       if src.id == some oid then some src else none
   | _ => none
 
-@[noinline] def abilitySourceLiveAt (g : Game) (evIdx : Nat) (eo : EventObject)
-    (oid : ObjectId) : Bool := Id.run do
-  if eo.id != some oid then return false
-  match eo.zone with
-  | .outside _ => return false
-  | _ => pure ()
-  if eo.zone == .battlefield && eo.name.isEmpty && eo.types.isEmpty &&
-      eo.printed.isNone && !eo.faceDown then
-    return false
-  let mut b := min evIdx g.events.size
-  while b > 0 do
-    b := b - 1
-    match g.events[b]!.change with
+private def abilitySourceLiveBack (evs : Array GameEvent) (eo : EventObject)
+    (oid : ObjectId) (b : Nat) (hb : b ≤ evs.size) : Option Bool :=
+  match b with
+  | 0 => none
+  | b' + 1 =>
+    match evs[b']'(by omega) |>.change with
     | .rules (.zone (.ceasedToExist x)) =>
-      if x.id == some oid then return false
+      if x.id == some oid then some false else abilitySourceLiveBack evs eo oid b' (by omega)
     | .rules (.zone (.moved before after _ toZ ..)) =>
-      if after.id == some oid then return toZ == eo.zone
-      if before.id == some oid then return false
+      if after.id == some oid then some (toZ == eo.zone)
+      else if before.id == some oid then some false
+      else abilitySourceLiveBack evs eo oid b' (by omega)
     | .rules (.zone (.created x _)) =>
-      if x.id == some oid then return x.zone == eo.zone
+      if x.id == some oid then some (x.zone == eo.zone)
+      else abilitySourceLiveBack evs eo oid b' (by omega)
     | .engine (.materializeObject obj _ _) =>
-      if obj.id == oid then return obj.zone == eo.zone
+      if obj.id == oid then some (obj.zone == eo.zone)
+      else abilitySourceLiveBack evs eo oid b' (by omega)
     | .rules (.cast (.proposed obj ..)) =>
-      if obj == oid then return eo.zone == .stack
+      if obj == oid then some (eo.zone == .stack)
+      else abilitySourceLiveBack evs eo oid b' (by omega)
     | .rules (.triggerQueue (.putOnStack stObj src ..)) =>
-      if stObj == oid && src.id != some oid then return eo.zone == .stack
+      if stObj == oid && src.id != some oid then some (eo.zone == .stack)
+      else abilitySourceLiveBack evs eo oid b' (by omega)
     | .rules (.cast (.abilityActivated ab src _ (.nonMana ..))) =>
-      if ab == oid && src.id != some oid then return eo.zone == .stack
+      if ab == oid && src.id != some oid then some (eo.zone == .stack)
+      else abilitySourceLiveBack evs eo oid b' (by omega)
     | .rules (.stackObject (.copied orig copy _)) =>
-      if copy.id == some oid && copy.id != some orig then return eo.zone == .stack
-    | _ => pure ()
-  for k in [evIdx + 1 : g.events.size] do
-    match g.events[k]!.change with
+      if copy.id == some oid && copy.id != some orig then some (eo.zone == .stack)
+      else abilitySourceLiveBack evs eo oid b' (by omega)
+    | _ => abilitySourceLiveBack evs eo oid b' (by omega)
+
+private def abilitySourceLiveFwd (evs : Array GameEvent) (eo : EventObject)
+    (oid : ObjectId) (k : Nat) : Option Bool :=
+  if hk : k < evs.size then
+    match evs[k].change with
     | .rules (.zone (.ceasedToExist x)) =>
-      if x.id == some oid then return x.zone == eo.zone
+      if x.id == some oid then some (x.zone == eo.zone)
+      else abilitySourceLiveFwd evs eo oid (k + 1)
     | .rules (.zone (.moved before after fromZ ..)) =>
-      if before.id == some oid then return fromZ == eo.zone
-      if after.id == some oid then return false
+      if before.id == some oid then some (fromZ == eo.zone)
+      else if after.id == some oid then some false
+      else abilitySourceLiveFwd evs eo oid (k + 1)
     | .rules (.zone (.created x _)) =>
-      if x.id == some oid then return false
+      if x.id == some oid then some false
+      else abilitySourceLiveFwd evs eo oid (k + 1)
     | .engine (.materializeObject obj _ isInitial) =>
-      if obj.id == oid then
-        return !isInitial
-    | _ => pure ()
-  return (g.findObject? oid).any (fun cur => cur.zone == eo.zone)
+      if obj.id == oid then some (!isInitial)
+      else abilitySourceLiveFwd evs eo oid (k + 1)
+    | _ => abilitySourceLiveFwd evs eo oid (k + 1)
+  else none
+termination_by evs.size - k
+
+@[noinline] def abilitySourceLiveAt (g : Game) (evIdx : Nat) (eo : EventObject)
+    (oid : ObjectId) : Bool :=
+  if eo.id != some oid then false
+  else
+    match eo.zone with
+    | .outside _ => false
+    | _ =>
+      if eo.zone == .battlefield && eo.name.isEmpty && eo.types.isEmpty &&
+          eo.printed.isNone && !eo.faceDown then
+        false
+      else
+        match abilitySourceLiveBack g.events eo oid (min evIdx g.events.size) (Nat.min_le_right _ _) with
+        | some res => res
+        | none =>
+          match abilitySourceLiveFwd g.events eo oid (evIdx + 1) with
+          | some res => res
+          | none => (g.findObject? oid).any (fun cur => cur.zone == eo.zone)
 
 def eventObjectIsLiveSubject (g : Game) (evIdx : Nat) (ch : GameChange)
     (oid : ObjectId) : Bool :=
@@ -612,62 +773,80 @@ def eventObjectIsLiveSubject (g : Game) (evIdx : Nat) (ch : GameChange)
     | .player _ => false
   | _ => false
 
+private def objectZoneBack (evs : Array GameEvent) (oid : ObjectId)
+    (i : Nat) (hi : i ≤ evs.size) (seenPhased? : Option Bool) :
+    Option (Option (Zone × Bool)) :=
+  match i with
+  | 0 =>
+    match seenPhased? with
+    | some ph => some (some (.battlefield, ph))
+    | none => none
+  | i' + 1 =>
+    match (evs[i']'(by omega)).change with
+    | .rules (.permanent (.phasedOut eo _)) =>
+      let sp := if eo.id == some oid && seenPhased?.isNone then some true else seenPhased?
+      objectZoneBack evs oid i' (by omega) sp
+    | .rules (.permanent (.phasedIn eo _)) =>
+      let sp := if eo.id == some oid && seenPhased?.isNone then some false else seenPhased?
+      objectZoneBack evs oid i' (by omega) sp
+    | .rules (.zone (.ceasedToExist eo)) =>
+      if eo.id == some oid then some none
+      else objectZoneBack evs oid i' (by omega) seenPhased?
+    | .rules (.zone (.moved before after _ toZone ..)) =>
+      if after.id == some oid then
+        some (some (toZone, toZone == .battlefield && seenPhased?.getD after.phasedOut))
+      else if before.id == some oid then some none
+      else objectZoneBack evs oid i' (by omega) seenPhased?
+    | .rules (.zone (.created eo _)) =>
+      if eo.id == some oid then
+        some (some (eo.zone, eo.zone == .battlefield && seenPhased?.getD eo.phasedOut))
+      else objectZoneBack evs oid i' (by omega) seenPhased?
+    | .engine (.materializeObject obj _ _) =>
+      if obj.id == oid then
+        some (some (obj.zone, obj.zone == .battlefield && seenPhased?.getD obj.status.phasedOut))
+      else objectZoneBack evs oid i' (by omega) seenPhased?
+    | _ => objectZoneBack evs oid i' (by omega) seenPhased?
+
+private def objectZoneUnwind (g : Game) (oid : ObjectId) (bound i : Nat)
+    (hi : i ≤ g.events.size) (cur? : Option (Zone × Bool)) : Option (Zone × Bool) :=
+  if hgt : bound < i then
+    let i' := i - 1
+    let ch := (g.events[i']'(by omega)).change
+    let cur' :=
+      match ch with
+      | .rules (.permanent (.phasedOut eo _)) =>
+        if eo.id == some oid then some (.battlefield, false) else cur?
+      | .rules (.permanent (.phasedIn eo _)) =>
+        if eo.id == some oid then some (.battlefield, true) else cur?
+      | .rules (.zone (.ceasedToExist eo)) =>
+        if eo.id == some oid then some (eo.zone, eo.zone == .battlefield && eo.phasedOut) else cur?
+      | .rules (.zone (.moved before after fromZone _ ..)) =>
+        if before.id == some oid then some (fromZone, fromZone == .battlefield && before.phasedOut)
+        else if after.id == some oid then none
+        else cur?
+      | .rules (.zone (.created eo _)) =>
+        if eo.id == some oid then none else cur?
+      | .engine (.materializeObject obj _ isInitial) =>
+        if obj.id == oid && isInitial then none else cur?
+      | _ =>
+        if eventObjectIsLiveSubject g i' ch oid then
+          match eventObjectPreSnapshotOf? ch oid with
+          | some eo => some (eo.zone, eo.zone == .battlefield && eo.phasedOut)
+          | none => cur?
+        else cur?
+    objectZoneUnwind g oid bound i' (by omega) cur'
+  else cur?
+termination_by i
+
 @[noinline] def objectZoneAndPhasedOutAt? (g : Game) (oid : ObjectId) (evIdx : Nat) :
     Option (Zone × Bool) :=
   let bound := min evIdx g.events.size
-  Id.run do
-    let mut seenPhased? : Option Bool := none
-    for rev in [0:bound] do
-      let i := bound - 1 - rev
-      match g.events[i]!.change with
-      | .rules (.permanent (.phasedOut eo _)) =>
-        if eo.id == some oid && seenPhased?.isNone then seenPhased? := some true
-      | .rules (.permanent (.phasedIn eo _)) =>
-        if eo.id == some oid && seenPhased?.isNone then seenPhased? := some false
-      | .rules (.zone (.ceasedToExist eo)) =>
-        if eo.id == some oid then return none
-      | .rules (.zone (.moved before after _ toZone ..)) =>
-        if after.id == some oid then
-          return some (toZone, toZone == .battlefield && seenPhased?.getD after.phasedOut)
-        if before.id == some oid then return none
-      | .rules (.zone (.created eo _)) =>
-        if eo.id == some oid then
-          return some (eo.zone, eo.zone == .battlefield && seenPhased?.getD eo.phasedOut)
-      | .engine (.materializeObject obj _ _) =>
-        if obj.id == oid then
-          return some (obj.zone, obj.zone == .battlefield && seenPhased?.getD obj.status.phasedOut)
-      | _ => pure ()
-    if let some ph := seenPhased? then
-      return some (.battlefield, ph)
-    let mut cur? : Option (Zone × Bool) :=
+  match objectZoneBack g.events oid bound (Nat.min_le_right _ _) none with
+  | some res => res
+  | none =>
+    let cur? : Option (Zone × Bool) :=
       (g.findObject? oid).map fun obj => (obj.zone, obj.zone == .battlefield && obj.status.phasedOut)
-    for rev in [0 : g.events.size - bound] do
-      let i := g.events.size - 1 - rev
-      let ch := g.events[i]!.change
-      match ch with
-      | .rules (.permanent (.phasedOut eo _)) =>
-        if eo.id == some oid then cur? := some (.battlefield, false)
-      | .rules (.permanent (.phasedIn eo _)) =>
-        if eo.id == some oid then cur? := some (.battlefield, true)
-      | .rules (.zone (.ceasedToExist eo)) =>
-        if eo.id == some oid then
-          cur? := some (eo.zone, eo.zone == .battlefield && eo.phasedOut)
-      | .rules (.zone (.moved before after fromZone _ ..)) =>
-        if before.id == some oid then
-          cur? := some (fromZone, fromZone == .battlefield && before.phasedOut)
-        else if after.id == some oid then
-          cur? := none
-      | .rules (.zone (.created eo _)) =>
-        if eo.id == some oid then
-          cur? := none
-      | .engine (.materializeObject obj _ isInitial) =>
-        if obj.id == oid && isInitial then
-          cur? := none
-      | _ =>
-        if eventObjectIsLiveSubject g i ch oid then
-          if let some eo := eventObjectPreSnapshotOf? ch oid then
-            cur? := some (eo.zone, eo.zone == .battlefield && eo.phasedOut)
-    return cur?
+    objectZoneUnwind g oid bound g.events.size (Nat.le_refl _) cur?
 
 /-- Whether `o` was phased out on the battlefield immediately before event
 `evIdx` in `g.events` (CR 611.2b–c / 702.26b,e). -/
@@ -733,14 +912,15 @@ deriving Inhabited
       let mut cur := printed
       for _ in [0:sorted.size] do
         let applicable := rem.filter (fun e => scopeMatchesL1 cur e.scope)
-        if applicable.isEmpty then break
-        let dependsOn (a b : LiveL1Entry) : Bool :=
-          a.idx != b.idx &&
-            scopeMatchesL1 cur a.scope != scopeMatchesL1 b.card a.scope
-        let chosen :=
-          (applicable.find? (fun a => !applicable.any (fun b => dependsOn a b))).getD applicable[0]!
-        cur := chosen.card
-        rem := rem.filter (fun e => e.idx != chosen.idx)
+        if hne : 0 < applicable.size then
+          let dependsOn (a b : LiveL1Entry) : Bool :=
+            a.idx != b.idx &&
+              scopeMatchesL1 cur a.scope != scopeMatchesL1 b.card a.scope
+          let chosen :=
+            (applicable.find? (fun a => !applicable.any (fun b => dependsOn a b))).getD (applicable[0]'hne)
+          cur := chosen.card
+          rem := rem.filter (fun e => e.idx != chosen.idx)
+        else break
       return cur
 
 @[noinline] private def evalLiveLayer2Ctrl (oid : ObjectId) (initCtrl : Option PlayerId)
@@ -768,14 +948,15 @@ deriving Inhabited
     let mut cur := initCtrl
     for _ in [0:sorted.size] do
       let applicable := rem.filter (fun e => scopeMatchesL2 cur e.scope)
-      if applicable.isEmpty then break
-      let dependsOn (a b : LiveL2Entry) : Bool :=
-        a.idx != b.idx &&
-          scopeMatchesL2 cur a.scope != scopeMatchesL2 (some b.ctrl) a.scope
-      let chosen :=
-        (applicable.find? (fun a => !applicable.any (fun b => dependsOn a b))).getD applicable[0]!
-      cur := some chosen.ctrl
-      rem := rem.filter (fun e => e.idx != chosen.idx)
+      if hne : 0 < applicable.size then
+        let dependsOn (a b : LiveL2Entry) : Bool :=
+          a.idx != b.idx &&
+            scopeMatchesL2 cur a.scope != scopeMatchesL2 (some b.ctrl) a.scope
+        let chosen :=
+          (applicable.find? (fun a => !applicable.any (fun b => dependsOn a b))).getD (applicable[0]'hne)
+        cur := some chosen.ctrl
+        rem := rem.filter (fun e => e.idx != chosen.idx)
+      else break
     return cur
 
 private def durationActiveFuel : Nat → Game → EffectDuration → Array ObjectId → Bool
@@ -799,21 +980,22 @@ private def durationActiveFuel : Nat → Game → EffectDuration → Array Objec
             let mut raw : Array LiveL2Entry := #[]
             let mut need := false
             for pos in [0:g.activeEffects.size] do
-              let (eid, eff) := g.activeEffects[pos]!
-              match eff with
-              | .layered sc (.control q) d' =>
-                let scopeMayMatch := match sc with | .objects ids => ids.contains src | _ => true
-                if scopeMayMatch && durationActiveFuel fuel g d' visiting' then
-                  let created? := g.effectCreatedInfo? eid
-                  if g.effectPhasingLockAllowsWith src sc d' created? then
-                    let ts := match created? with
-                      | some (ci, _) => (1, ci)
-                      | none => (0, 1000000 + pos)
-                    raw := raw.push { idx := raw.size, ts := ts, scope := sc, ctrl := q }
-                    match sc with
-                    | .objects _ => pure ()
-                    | _ => need := true
-              | _ => pure ()
+              if hpos : pos < g.activeEffects.size then
+                let (eid, eff) := g.activeEffects[pos]
+                match eff with
+                | .layered sc (.control q) d' =>
+                  let scopeMayMatch := match sc with | .objects ids => ids.contains src | _ => true
+                  if scopeMayMatch && durationActiveFuel fuel g d' visiting' then
+                    let created? := g.effectCreatedInfo? eid
+                    if g.effectPhasingLockAllowsWith src sc d' created? then
+                      let ts := match created? with
+                        | some (ci, _) => (1, ci)
+                        | none => (0, 1000000 + pos)
+                      raw := raw.push { idx := raw.size, ts := ts, scope := sc, ctrl := q }
+                      match sc with
+                      | .objects _ => pure ()
+                      | _ => need := true
+                | _ => pure ()
             return (raw, need)
           if ctrlRaw.isEmpty then initCtrl == some ctrl
           else
@@ -825,18 +1007,19 @@ private def durationActiveFuel : Nat → Game → EffectDuration → Array Objec
                   else Id.run do
                     let mut raw : Array LiveL1Entry := #[]
                     for pos in [0:g.activeEffects.size] do
-                      let (eid, eff) := g.activeEffects[pos]!
-                      match eff with
-                      | .layered sc (.copy card) d' =>
-                        let scopeMayMatch := match sc with | .objects ids => ids.contains src | _ => true
-                        if scopeMayMatch && durationActiveFuel fuel g d' visiting' then
-                          let created? := g.effectCreatedInfo? eid
-                          if g.effectPhasingLockAllowsWith src sc d' created? then
-                            let ts := match created? with
-                              | some (ci, _) => (1, ci)
-                              | none => (0, 1000000 + pos)
-                            raw := raw.push { idx := raw.size, ts := ts, scope := sc, card := card }
-                      | _ => pure ()
+                      if hpos : pos < g.activeEffects.size then
+                        let (eid, eff) := g.activeEffects[pos]
+                        match eff with
+                        | .layered sc (.copy card) d' =>
+                          let scopeMayMatch := match sc with | .objects ids => ids.contains src | _ => true
+                          if scopeMayMatch && durationActiveFuel fuel g d' visiting' then
+                            let created? := g.effectCreatedInfo? eid
+                            if g.effectPhasingLockAllowsWith src sc d' created? then
+                              let ts := match created? with
+                                | some (ci, _) => (1, ci)
+                                | none => (0, 1000000 + pos)
+                              raw := raw.push { idx := raw.size, ts := ts, scope := sc, card := card }
+                        | _ => pure ()
                     return raw
                 evalLiveBaseCard src initCtrl o.printed o.status.faceDown copyRaw
             evalLiveLayer2Ctrl src initCtrl bc ctrlRaw == some ctrl
@@ -859,15 +1042,19 @@ def teamMembers (g : Game) (p : PlayerId) : Array PlayerId := Id.run do
   if p.idx ≥ n then return #[p]
   if !g.players.any (·.teammate.isSome) then return #[p]
   let linked (a b : PlayerId) : Bool :=
-    a.idx < n && b.idx < n && a != b &&
-      (g.players[a.idx]!.teammate == some b || g.players[b.idx]!.teammate == some a)
+    if ha : a.idx < g.players.size then
+      if hb : b.idx < g.players.size then
+        a != b && (g.players[a.idx].teammate == some b || g.players[b.idx].teammate == some a)
+      else false
+    else false
   let mut comp : Array PlayerId := #[p]
   let mut idx := 0
   while idx < comp.size do
-    let u := comp[idx]!
-    for pl in g.players do
-      if !comp.contains pl.id && linked u pl.id then
-        comp := comp.push pl.id
+    if hidx : idx < comp.size then
+      let u := comp[idx]
+      for pl in g.players do
+        if !comp.contains pl.id && linked u pl.id then
+          comp := comp.push pl.id
     idx := idx + 1
   return g.players.filterMap (fun pl => if comp.contains pl.id then some pl.id else none)
 
@@ -1010,23 +1197,25 @@ def canCastForSneak (g : Game) (p : PlayerId) : Bool :=
 
 /-- Format a list of player seats' names with English conjunctions
 (`"A"`, `"A and B"`, `"A, B, and C"`). -/
-def formatPlayerNames (g : Game) (pids : Array PlayerId) : String :=
-  let names := pids.map (fun p => (g.player p).name)
-  match names.size with
+def formatPlayerNames (g : Game) (pids : Array PlayerId)
+    (h : ∀ p ∈ pids, g.HasPlayer p) : String :=
+  let names := pids.attach.map (fun ⟨p, hp⟩ => (g.playerOf p (h p hp)).name)
+  match hsz : names.size with
   | 0 => ""
-  | 1 => names[0]!
-  | 2 => s!"{names[0]!} and {names[1]!}"
-  | n =>
-    let prefixNames := (names.extract 0 (n - 1)).toList
-    s!"{String.intercalate ", " prefixNames}, and {names[n - 1]!}"
+  | 1 => names[0]'(by omega)
+  | 2 => s!"{names[0]'(by omega)} and {names[1]'(by omega)}"
+  | n + 3 =>
+    let prefixNames := (names.extract 0 (n + 2)).toList
+    s!"{String.intercalate ", " prefixNames}, and {names[n + 2]'(by omega)}"
 
 /-- Format the win-the-game log message for one or more winning teammates
 (CR 104.1 / 810.8a / 810.11). -/
-def formatWinMessage (g : Game) (winners : Array PlayerId) : String :=
+def formatWinMessage (g : Game) (winners : Array PlayerId)
+    (h : ∀ p ∈ winners, g.HasPlayer p) : String :=
   if winners.size ≤ 1 then
-    s!"{g.formatPlayerNames winners} wins the game"
+    s!"{g.formatPlayerNames winners h} wins the game"
   else
-    s!"{g.formatPlayerNames winners} win the game"
+    s!"{g.formatPlayerNames winners h} win the game"
 
 /-- Living opponents of `p` (CR 102.2 / 810). -/
 def livingOpponents (g : Game) (p : PlayerId) : Array Player :=
