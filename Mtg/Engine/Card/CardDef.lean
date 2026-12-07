@@ -261,14 +261,6 @@ def cycling (c : CardDef) : Option ManaCost :=
 def toxic (c : CardDef) : Nat :=
   KeywordAbility.toxicTotal c.keywords
 
-/-- Printed Overload `CostSpec`, if any (CR 702.96). -/
-def overloadCost? (c : CardDef) : Option CostSpec :=
-  c.keywords.findSome? fun | .overload cost => some cost | _ => none
-
-/-- Printed Dredge count, if any (CR 702.52). -/
-def dredgeCount? (c : CardDef) : Option Nat :=
-  c.keywords.findSome? fun | .dredge n => some n | _ => none
-
 /-- True when `c` has Delve (CR 702.66). -/
 def hasDelve (c : CardDef) : Bool :=
   KeywordAbility.hasDelve c.keywords

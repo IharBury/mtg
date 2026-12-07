@@ -1169,26 +1169,28 @@ private def execInspectLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       g.exileOpponentLibrariesLoop pids
     (g, none, #[])
   | .outsideTheGame whoExpr _ =>
-    let revealer := (EvalExpr.evalPlayer g env whoExpr)[0]?.getD ctx.controller
-    let g1 := g.materializeSideboard revealer
-    let outCards := g1.outsideCards revealer
-    let names := outCards.foldl (fun acc o =>
-      let nm := g1.name o
-      if acc.contains nm then acc else acc.push nm) (#[] : Array String)
-    if names.size < 2 then
-      (g1.logMsg s!"{(g1.player revealer).name} has no two cards with different names outside the game", none, #[])
-    else
-      (g1.beginResolutionChoice revealer
-        (.chooseObjects {
-          candidates := outCards.map (·.id)
-          prompt := "may reveal two cards with different names from outside the game, or decline"
-          policy := .range 2 2 true (distinctNames := true)
-          defaultPick := .distinctNames 2
-          action := .resumeInterp
-        })
-        s!"{(g1.player revealer).name} may reveal two cards with different names from outside the game",
-       none,
-       #[.onObjectsChoice (.extrapolateReveal revealer spec.chooser)])
+    match (EvalExpr.evalPlayer g env whoExpr).find? g.stillInGame with
+    | none => (g, none, #[])
+    | some revealer =>
+      let g1 := g.materializeSideboard revealer
+      let outCards := g1.outsideCards revealer
+      let names := outCards.foldl (fun acc o =>
+        let nm := g1.name o
+        if acc.contains nm then acc else acc.push nm) (#[] : Array String)
+      if names.size < 2 then
+        (g1.logMsg s!"{(g1.player revealer).name} has no two cards with different names outside the game", none, #[])
+      else
+        (g1.beginResolutionChoice revealer
+          (.chooseObjects {
+            candidates := outCards.map (·.id)
+            prompt := "may reveal two cards with different names from outside the game, or decline"
+            policy := .range 2 2 true (distinctNames := true)
+            defaultPick := .distinctNames 2
+            action := .resumeInterp
+          })
+          s!"{(g1.player revealer).name} may reveal two cards with different names from outside the game",
+         none,
+         #[.onObjectsChoice (.extrapolateReveal revealer spec.chooser)])
 
 def execSearchLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (spec : SearchLibrarySpec) (optional : Bool := false)
@@ -1469,41 +1471,43 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
     let pids := apnapLivingPlayers g (EvalExpr.evalPlayer g env whoExpr)
     execDiscoverPlayersLoopStep g pids n cause
   | .choose whoExpr kind =>
-    let chooser := (EvalExpr.evalPlayer g env whoExpr)[0]?.getD ctx.controller
-    match kind with
-    | .creatureType =>
-      let bfTypes := g.battlefieldCreatureTypes
-      if bfTypes.isEmpty then
-        (g.logMsg s!"{(g.player chooser).name} has no creature type to choose", none, #[])
-      else
-        let pref := g.chooseCreatureTypeFor chooser
-        let types := if bfTypes.contains pref then #[pref] ++ bfTypes.filter (· != pref) else bfTypes
-        (g.beginResolutionChoice chooser (.chooseOption (.subtype types true "choose a creature type"))
-          s!"{(g.player chooser).name} chooses a creature type", none, #[])
-    | .oddOrEven =>
-      (g.beginResolutionChoice chooser (.chooseOption (.parity "choose even (0) or odd (1)"))
-        s!"{(g.player chooser).name} chooses odd or even", none, #[])
-    | .keyword options =>
-      match ctx.sourceId.bind g.findObject? with
-      | some o =>
-        if o.isOnBattlefield && !options.isEmpty then
-          (g.beginChooseKeyword chooser o.id options, none, #[])
-        else (g, none, #[])
-      | none => (g, none, #[])
-    | .playerWithMostLife =>
-      let tied := g.playersWithMostLife
-      match tied.toList with
-      | [] => (g, none, #[])
-      | [pid] => (g, some { players := #[pid], succeeded := true }, #[])
-      | _ =>
-        let reqObj? := (resolveLiveObjects g env (.target 0))[0]?.map (·.id)
+    match (EvalExpr.evalPlayer g env whoExpr).find? g.stillInGame with
+    | none => (g, none, #[])
+    | some chooser =>
+      match kind with
+      | .creatureType =>
+        let bfTypes := g.battlefieldCreatureTypes
+        if bfTypes.isEmpty then
+          (g.logMsg s!"{(g.player chooser).name} has no creature type to choose", none, #[])
+        else
+          let pref := g.chooseCreatureTypeFor chooser
+          let types := if bfTypes.contains pref then #[pref] ++ bfTypes.filter (· != pref) else bfTypes
+          (g.beginResolutionChoice chooser (.chooseOption (.subtype types true "choose a creature type"))
+            s!"{(g.player chooser).name} chooses a creature type", none, #[])
+      | .oddOrEven =>
+        (g.beginResolutionChoice chooser (.chooseOption (.parity "choose even (0) or odd (1)"))
+          s!"{(g.player chooser).name} chooses odd or even", none, #[])
+      | .keyword options =>
+        match ctx.sourceId.bind g.findObject? with
+        | some o =>
+          if o.isOnBattlefield && !options.isEmpty then
+            (g.beginChooseKeyword chooser o.id options, none, #[])
+          else (g, none, #[])
+        | none => (g, none, #[])
+      | .playerWithMostLife =>
+        let tied := g.playersWithMostLife
+        match tied.toList with
+        | [] => (g, none, #[])
+        | [pid] => (g, some { players := #[pid], succeeded := true }, #[])
+        | _ =>
+          let reqObj? := (resolveLiveObjects g env (.target 0))[0]?.map (·.id)
+          (g.beginResolutionChoice chooser
+            (.chooseOption (.player tied reqObj? "choose a player with the most life"))
+            s!"{(g.player chooser).name} chooses a player with the most life", none, #[])
+      | .color =>
         (g.beginResolutionChoice chooser
-          (.chooseOption (.player tied reqObj? "choose a player with the most life"))
-          s!"{(g.player chooser).name} chooses a player with the most life", none, #[])
-    | .color =>
-      (g.beginResolutionChoice chooser
-        (.chooseOption (.color 0 none "choose a color: 0 white, 1 blue, 2 black, 3 red, 4 green"))
-        s!"{(g.player chooser).name} chooses a color", none, #[])
+          (.chooseOption (.color 0 none "choose a color: 0 white, 1 blue, 2 black, 3 red, 4 green"))
+          s!"{(g.player chooser).name} chooses a color", none, #[])
   | .giveCounters whoExpr kind amtExpr =>
     let n := (EvalExpr.evalValue g env amtExpr).toNat
     if n == 0 then (g, none, #[])
