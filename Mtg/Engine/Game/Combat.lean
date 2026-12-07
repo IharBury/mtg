@@ -145,6 +145,11 @@ def declareAttackersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (id
          | none => s!"{g.player p |>.name} attacks {(g.player dest).name} with {g.name o}")
     return g
   let mut g := g
+  -- Global attacker cap (CR 508.1c, e.g. Dueling Grounds).
+  if let some cap := g.maxAttackersEachCombat? then
+    let totalAttackers := (g.battlefield.filter (·.status.attacking)).size
+    if totalAttackers > cap then
+      throw s!"No more than {cap} creature(s) can attack each combat"
   -- Tomik, Orzhov Lawmage (ruling 834) & Mirri, Weatherlight Duelist: checked on the whole declaration.
   for pw in g.battlefield do
     if g.isPlaneswalker pw && g.planeswalkerAttackedByOneAtMost pw then
@@ -158,9 +163,14 @@ def declareAttackersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (id
         a.status.attacking && a.status.attackingTarget == some (.player pl.id))).size
       if n > cap then
         throw s!"No more than {cap} creature(s) can attack {pl.name} each combat"
+  let globalCapReached : Bool :=
+    match g.maxAttackersEachCombat? with
+    | some cap => (g.battlefield.filter (·.status.attacking)).size ≥ cap
+    | none => false
   for o in g.permanentsOf p do
     if g.mustAttackIfAble o && !ids.contains o.id then
       let onlyBlockedByTomik :=
+        globalCapReached ||
         !(g.livingOpponents p).any fun pl =>
           (g.attackTaxPerCreature pl.id == 0 &&
             !g.playerCantAttackTarget p pl.id &&
@@ -208,11 +218,15 @@ def declareBlockersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ass
     throw "Not time to declare blockers"
   if p != g.currentBlockersPlayer then
     throw "Only the defending player declares blockers"
+  let distinctBlockers : Array ObjectId := assignments.foldl (fun acc (bid, _) =>
+    if acc.contains bid then acc else acc.push bid) #[]
   if let some cap := g.maxBlockersForPlayer p then
-    let distinctBlockers : Array ObjectId := assignments.foldl (fun acc (bid, _) =>
-      if acc.contains bid then acc else acc.push bid) #[]
     if distinctBlockers.size > cap then
       throw s!"{(g.player p).name} can't block with more than {cap} creature(s) this combat"
+  if let some cap := g.maxBlockersEachCombat? then
+    let alreadyBlocking := (g.battlefield.filter (fun o => !o.status.blocking.isEmpty)).size
+    if alreadyBlocking + distinctBlockers.size > cap then
+      throw s!"No more than {cap} creature(s) can block each combat"
   let (g, rest) ← g.withBatchExcept (some (.turnBased .declareBlockers)) fun g => do
     let mut g := g
     let mut decls : Array (EventObject × ObjectId) := #[]
@@ -285,7 +299,7 @@ def defaultCombatAssignment (g : Game) (source : GameObject) (forAttackers : Boo
   if forAttackers then
     let blockers := g.blockersOf source.id
     if blockers.isEmpty then
-      if (source.status.blocked && !g.hasTrample source) || !liveDest then
+      if (source.status.blocked && !g.hasTrample source && !g.creatureMayAssignDamageAsUnblocked source) || !liveDest then
         { source := source.id }
       else
         { source := source.id, toPlayer := playerDmg }
@@ -366,10 +380,11 @@ def checkCombatAssignment (g : Game) (asgn : CreatureCombatAssignment) (forAttac
   if forAttackers then
     if !src.status.attacking then
       throw s!"{srcName} is not attacking"
+    let mayBypass := g.creatureMayAssignDamageAsUnblocked src
     if recipients.isEmpty then
       if asgn.toCreatures.size != 0 then
         throw s!"{srcName} has no blocking creatures to assign combat damage to"
-      if src.status.blocked && !g.hasTrample src then
+      if src.status.blocked && !g.hasTrample src && !mayBypass then
         if asgn.toPlayer != 0 then
           throw s!"{srcName} is blocked with no remaining blockers and assigns no combat damage (CR 510.1c)"
       else if !liveDest then
@@ -378,7 +393,7 @@ def checkCombatAssignment (g : Game) (asgn : CreatureCombatAssignment) (forAttac
             throw s!"combat damage isn't assigned to a player who has left the game (CR 800.4e)"
           else
             throw s!"{srcName} has no remaining player, planeswalker, or battle in combat to assign damage to (CR 506.4c / 702.19f)"
-      else if asgn.toPlayer != dmg then
+      else if asgn.toPlayer != dmg && !(src.status.blocked && mayBypass && asgn.toPlayer == 0) then
         throw s!"{srcName} must assign combat damage equal to its power (CR 510.1a)"
     else
       if !liveDest then
@@ -392,10 +407,13 @@ def checkCombatAssignment (g : Game) (asgn : CreatureCombatAssignment) (forAttac
       else if toCreatures + asgn.toPlayer != dmg then
         throw s!"{srcName} must assign combat damage equal to its power (CR 510.1a)"
       if asgn.toPlayer > 0 then
-        if !g.hasTrample src then
-          throw s!"{srcName} cannot assign combat damage to the defending player"
-        if recipients.any (fun b => g.lethalRemaining b batch > 0) then
-          throw s!"{srcName} must assign lethal damage to each blocking creature before trampling (CR 702.19b)"
+        if mayBypass && toCreatures == 0 && asgn.toPlayer == dmg then
+          pure ()
+        else
+          if !g.hasTrample src then
+            throw s!"{srcName} cannot assign combat damage to the defending player"
+          if recipients.any (fun b => g.lethalRemaining b batch > 0) then
+            throw s!"{srcName} must assign lethal damage to each blocking creature before trampling (CR 702.19b)"
   else
     if src.status.blocking.isEmpty then
       throw s!"{srcName} is not blocking"

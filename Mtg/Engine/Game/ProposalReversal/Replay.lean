@@ -585,6 +585,7 @@ private def ensurePayloadCause (minPostCkptEffId : Nat) (ro : ObjectId → Objec
       | .designation eo d v => .designation (remapProposalEventObj ro eo) d v
       | .exerted eo a => .exerted (remapProposalEventObj ro eo) a
       | .exertCleared eo p => .exertCleared (remapProposalEventObj ro eo) p
+      | .chosenCopyName eo name => .chosenCopyName (remapProposalEventObj ro eo) name
     (gCur.record (.rules t (.permanent pe') cause' batch), liveMap, effRev1, matIds)
   | .damage de =>
     let (cause', effRev1) := ensureRulesCause minPostCkptEffId ro gCur effRev cause

@@ -56,7 +56,7 @@ private def parseTriggerSubjectPred? (raw : String) (cardName : String) :
   let rLow := lower rest
   if isSelfObjectPhrase rLow then
     return some (.sameAs .this, isBatch)
-  if rLow == "enchanted creature" || rLow == "enchanted permanent" || rLow == "equipped creature" then
+  if rLow == "enchanted creature" || rLow == "enchanted permanent" || rLow == "enchanted land" || rLow == "equipped creature" then
     return some (.sameAs .attachedHost, isBatch)
   if let some rhs := (dropPrefixCI? rest "this or another ").orElse
       (fun _ => (dropPrefixCI? rest "this permanent or another ").orElse
@@ -342,9 +342,9 @@ private abbrev AtomicTriggerResult :=
     if let some permStr := dropSuffixCI? tapBody " for mana" then
       if let some (pred, _) := parseTriggerSubjectPred? permStr cardName then
         let fullPred :=
-          if (lower permStr).contains "control" then pred
+          if (lower permStr).contains "control" || who == .any || pred == .sameAs .attachedHost then pred
           else ObjectPred.andAll #[pred, .controlledBy who]
-        return some (.activateAbility who fullPred .manaAbility, .perOccurrence, .unlimited, #[.battlefield])
+        return some (.activateAbility who fullPred (.tappedForMana none), .perOccurrence, .unlimited, #[.battlefield])
     if let some (permStr, symStr) := splitFirstCI? tapBody " for " then
       if let some mt := parseSingleManaType? symStr then
         let permLow := lower permStr
@@ -353,7 +353,7 @@ private abbrev AtomicTriggerResult :=
             .perOccurrence, .unlimited, #[.battlefield])
         if let some (pred, _) := parseTriggerSubjectPred? permStr cardName then
           let fullPred :=
-            if permLow.contains "control" then pred
+            if permLow.contains "control" || who == .any || pred == .sameAs .attachedHost then pred
             else ObjectPred.andAll #[pred, .controlledBy who]
           return some (.activateAbility who fullPred (.tappedForMana (some mt)),
             .perOccurrence, .unlimited, #[.battlefield])
@@ -717,6 +717,10 @@ private abbrev AtomicTriggerResult :=
         fun p => TriggerPattern.zoneChange p (.inZones .battlefield) (.inZones { zones := #[.graveyard], owner := .matching .opponent })),
       (" is put into a graveyard from the battlefield", fun p => TriggerPattern.permanentDies p),
       (" are put into a graveyard from the battlefield", fun p => TriggerPattern.permanentDies p),
+      (" is put into your graveyard from your library",
+        fun p => TriggerPattern.zoneChange p (.inZones .yourLibrary) (.inZones .yourGraveyard)),
+      (" are put into your graveyard from your library",
+        fun p => TriggerPattern.zoneChange p (.inZones .yourLibrary) (.inZones .yourGraveyard)),
       (" is put into your graveyard from anywhere",
         fun p => TriggerPattern.zoneChange p .any (.inZones .yourGraveyard)),
       (" are put into your graveyard from anywhere",
@@ -731,7 +735,15 @@ private abbrev AtomicTriggerResult :=
     ] do
     if let some subjStr := sl.dropSuffixLow? sfx then
       if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
-        return some (mkPat pred, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
+        let zones : Array ZoneKind :=
+          if sfx.contains "from your library" && pred == .sameAs .this then #[.graveyard]
+          else #[.battlefield]
+        return some (mkPat pred, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, zones)
+
+  -- Passive tap-for-mana trigger (`"enchanted land is tapped for mana"`, Wild Growth)
+  if let some subjStr := sl.dropSuffixLow? " is tapped for mana" then
+    if let some (pred, _) := parseTriggerSubjectPred? subjStr cardName then
+      return some (.activateAbility .any pred (.tappedForMana none), .perOccurrence, .unlimited, #[.battlefield])
 
   -- Champion trigger (`"a <pred> is championed with this creature"`, CR 702.72c)
   if let some (subjStr, withPart) := sl.splitFirstLow? " is championed with " false then

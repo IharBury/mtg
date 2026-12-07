@@ -168,6 +168,9 @@ open Mtg.Engine.OracleNorm
     if let some nStr := dropSuffixCI? rest " life" then
       if let some v := parseValueWithCtx ctx nStr then
         return some (.life (.lose .you v), true, ctx)
+    if (lower rest).contains " life" then
+      if let some v := parseValueWithCtx ctx rest then
+        return some (.life (.lose .you v), true, ctx)
   if let some rest := sl.dropPrefixLow? "you mill " then
     if let some res := hooks.parseAtomic ctx ("mill " ++ rest) then return some res
   if let some rest := sl.dropPrefixLow? "you sacrifice " then
@@ -220,7 +223,8 @@ open Mtg.Engine.OracleNorm
     return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.player (.maxHandSize .you none))), false, ctx)
   if let some haveRest := sl.dropPrefixLow? "you may have " then
     let normalizedHave :=
-      haveRest.replace " deal " " deals " |>.replace " connive" " connives" |>.replace " fight " " fights "
+      haveRest.replace " deal " " deals " |>.replace " connive" " connives"
+        |>.replace " fight " " fights " |>.replace " become " " becomes "
     if let some (inner, b, ctx1) := hooks.parseAtomic ctx normalizedHave then
       return some (.optional .you none inner .noop, b, ctx1)
   return none
@@ -277,6 +281,15 @@ def parseSubjectDamageFight? (hooks : AtomicInstrHooks) (ctx : DiscourseCtx)
           | some (i2, b2, c2) => return some (flattenInstrSeq #[i1, i2], b1 || b2, c2)
           | none => pure ()
         | none => pure ()
+    if let some (amtStr, divPart) := tSl.splitFirstLow? " damage divided evenly, rounded down, among " then
+      match parseObjWithCtx ctx srcStr, parseValueWithCtx ctx amtStr, parseDividedMaxTargets? divPart with
+      | some (src, ctx1), some amt, some (maxT, dom) =>
+        let (_, ctx2) := ctx1.pushTargetSlot {
+          domain := dom
+          count := if maxT == 0 then .anyNumber else .between 1 maxT
+        }
+        return some (.damage (.deal src .allTargets amt { dividedEvenly := true }), true, ctx2)
+      | _, _, _ => pure ()
     if let some (amtStr, divPart) := tSl.splitFirstLow? " damage divided as you choose among " then
       match parseObjWithCtx ctx srcStr, parseValueWithCtx ctx amtStr, parseDividedMaxTargets? divPart with
       | some (src, ctx1), some amt, some (maxT, dom) =>
@@ -335,14 +348,18 @@ def parseSubjectDamageFight? (hooks : AtomicInstrHooks) (ctx : DiscourseCtx)
             let ctxOut := match rec with | .players p => if p != .you then { ctx2 with lastPlayer? := some p } else ctx2 | _ => ctx2
             return some (.damage (.deal src rec amt), true, ctxOut)
 
-  -- 15b. `"<a> fights <b>"` / `"<obj> connives"`
+  -- 15b. `"<a> fights <b>"` / `"<obj> connives [amt]"`
   if let some (aStr, bStr) := sl.splitFirstLow? " fights " then
     if let some (aObj, ctx1) := parseObjWithCtx ctx aStr then
       if let some (bObj, ctx2) := parseObjWithCtx ctx1 bStr then
         return some (.damage (.fight aObj bObj false), true, ctx2)
   if let some connObjStr := (sl.dropSuffixLow? " connives").orElse (fun _ => sl.dropSuffixLow? " connive") then
     if let some (obj, ctx1) := parseObjWithCtx ctx connObjStr then
-      return some (.player (.connive obj), true, ctx1)
+      return some (.player (.connive obj (.const 1)), true, ctx1)
+  if let some (connObjStr, amtStr) := (sl.splitFirstLow? " connives ").orElse (fun _ => sl.splitFirstLow? " connive ") then
+    if let some (obj, ctx1) := parseObjWithCtx ctx connObjStr then
+      if let some amt := parseValueWithCtx ctx1 amtStr then
+        return some (.player (.connive obj amt), true, ctx1)
   return none
 
 end Mtg.Engine.Parser

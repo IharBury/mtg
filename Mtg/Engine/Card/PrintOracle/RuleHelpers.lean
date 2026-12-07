@@ -590,12 +590,20 @@ def activationTagWord : ActivationMechanicTag → String
     if isStatic && w == .any && p == .named .chosenOnSource then
       fin "spells with the chosen name can't be cast"
     else
-      let wS := if w == .any then "players" else pRefPl w
+      let wS :=
+        match w with
+        | { relation := .opponent, pred } =>
+          if pred == PlayerPred.any then pRefPl w
+          else s!"each opponent who {toOracleStr pred { ctx with capitalize := false }}"
+        | _ => if w == PlayerFilter.any then "players" else pRefPl w
       let spS :=
-        if p == .all #[] || p == .isKind .spell then "spells"
-        else if p == .isKind .permanentCard then "permanent spells"
-        else if isStatic then toOracleStr p { ctx with plural := true, capitalize := false }
-        else s!"{toOracleStr p { ctx with capitalize := false }} spells"
+        match p with
+        | .all #[] | .isKind .spell => "spells"
+        | .isKind .permanentCard => "permanent spells"
+        | .hasType t => s!"{t.oracleWord} spells"
+        | _ =>
+          if isStatic then toOracleStr p { ctx with plural := true, capitalize := false }
+          else s!"{toOracleStr p { ctx with capitalize := false }} spells"
       fin s!"{wS} can't cast {spS}"
   | .activateAsThoughHaste _ sc =>
     if isStatic then
@@ -657,6 +665,23 @@ def activationTagWord : ActivationMechanicTag → String
   | .skipStep w st =>
     if w == .you then fin s!"skip your {st.englishName}"
     else fin s!"{pRef w} skips their {st.englishName}"
+  | .cantPlayLands w =>
+    let wS :=
+      match w with
+      | { relation := .opponent, pred } =>
+        if pred == PlayerPred.any then pRefPl w
+        else s!"each opponent who {toOracleStr pred { ctx with capitalize := false }}"
+      | _ => if w == PlayerFilter.any then "players" else pRefPl w
+    fin s!"{wS} can't play lands"
+  | .spendManaAsAnyColor w fromColor? forAbilitiesOfThisOnly =>
+    let whoS := if w == .you then "you" else pRef w
+    let manaS := match fromColor? with
+      | some c => s!"{c.englishName} mana"
+      | none => "mana"
+    let forS :=
+      if forAbilitiesOfThisOnly then s!" to pay the activation costs of {ctx.selfRef}'s abilities"
+      else ""
+    fin s!"{whoS} may spend {manaS} as though it were mana of any color{forS}"
 
 @[noinline] private def printPlayRuleMod (ctx : PrintCtx) (targets : TargetSpec)
     (anaphor0 : Array Nat) (isStatic : Bool) (pr : StaticPlayRule) : String :=
@@ -897,6 +922,12 @@ def activationTagWord : ActivationMechanicTag → String
     let word := if n == 1 then "one creature" else s!"{englishNumber n} creatures"
     let combatS := if !isStatic && dur? == some .untilEndOfCombat then " this combat" else ""
     fin s!"{whoS} can't block with more than {word}{combatS}"
+  | .maxAttackersEachCombat n =>
+    let word := if n == 1 then "one creature" else s!"{englishNumber n} creatures"
+    fin s!"no more than {word} can attack each combat"
+  | .maxBlockersEachCombat n =>
+    let word := if n == 1 then "one creature" else s!"{englishNumber n} creatures"
+    fin s!"no more than {word} can block each combat"
   | .cantBeBlocked s =>
     if isStatic then
       match s with
@@ -923,6 +954,9 @@ def activationTagWord : ActivationMechanicTag → String
   | .assignNegativePowerAsPositive s =>
     if isStatic then fin "if this creature's power is negative, it assigns combat damage as though its power were positive"
     else s!"{(subjPhrase s).1} assigns negative power as positive"
+  | .mayAssignDamageAsUnblocked sc =>
+    let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
+    fin s!"for each {noun}, you may have that creature assign its combat damage as though it weren't blocked"
 
 @[noinline] private def printTriggerRuleMod (ctx : PrintCtx) (targets : TargetSpec)
     (anaphor0 : Array Nat) (isStatic : Bool) (tr : StaticTriggerRule) : String :=
@@ -1050,6 +1084,12 @@ def activationTagWord : ActivationMechanicTag → String
   | .legendRuleDisabled _ =>
     if isStatic then fin "the \"legend rule\" doesn't apply to permanents you control"
     else "the legend rule doesn't apply to permanents you control"
+  | .cantBeRegenerated s =>
+    match s with
+    | .matching { zones := .battlefield, pred := .sameAs (.target _) } =>
+      if !isStatic then "it can't be regenerated"
+      else fin s!"{(subjPhrase s).1} can't be regenerated"
+    | _ => fin s!"{(subjPhrase s).1} can't be regenerated"
 
 @[noinline] private def printCostRuleMod (ctx : PrintCtx) (dur? : Option DurationExpr)
     (isStatic : Bool) (appliesTo : CostTargetSpec) (mod : CostModification) (nextOnly : Bool) :
@@ -1193,6 +1233,12 @@ def renderCostMod (ctx : PrintCtx) (cond? : Option Condition) (tgt : CostTargetS
       | none => ""
       | some c => s!" if {renderConditionClause ctx c}"
     s!"This spell costs {amtSym} less to cast{condClause}{whereClause}."
+  | .thisSpell, .increaseGeneric (.binary .sub .targetCount (.const 1)) =>
+    if cond?.isNone then
+      "This spell costs {1} more to cast for each target beyond the first."
+    else
+      let condClause := match cond? with | some c => s!" if {renderConditionClause ctx c}" | none => ""
+      s!"This spell costs \{1} more to cast for each target beyond the first{condClause}."
   | .thisSpell, .increaseGeneric amt =>
     let (amtSym, whereClause) :=
       match amt with
@@ -1208,6 +1254,10 @@ def renderCostMod (ctx : PrintCtx) (cond? : Option Condition) (tgt : CostTargetS
         pred == .anyObject && caster == .you && nth?.isNone && notFrom?.isNone &&
         az == #[.battlefield] then
       wrapCond "Once during each of your turns, you may pay {0} rather than pay the mana cost for a spell you cast from exile."
+    else if once && !yourTurn && fromZ? == some .hand && mod == .alternativeFree &&
+        pred == .colorCount .eq 0 && caster == .you && nth?.isNone && notFrom?.isNone &&
+        az == #[.battlefield] then
+      wrapCond "Once each turn, you may pay {0} rather than pay the mana cost for a colorless spell you cast from your hand."
     else
     let dir := match mod with
       | .reduceGeneric _ => "less"
@@ -1239,6 +1289,7 @@ def renderCostMod (ctx : PrintCtx) (cond? : Option Condition) (tgt : CostTargetS
       | some 1, none, .hasType .creature => (s!"The first creature spell {whoS}{fromZS} each turn", true)
       | none, some .hand, .all #[] => (s!"Spells {whoS} from anywhere other than your hand", false)
       | none, none, .all #[] => (s!"Spells {whoS}{fromZS}", false)
+      | none, none, .isKind .ofChosenCardType => (s!"Spells {whoS}{fromZS} of the chosen type", false)
       | none, none, .all #[.otherThan .this, .hasSubtype (.literal s)] =>
         (s!"Other {s} spells {whoS}{fromZS}", false)
       | none, none, .hasSubtype (.literal s) => (s!"{s} spells {whoS}{fromZS}", false)

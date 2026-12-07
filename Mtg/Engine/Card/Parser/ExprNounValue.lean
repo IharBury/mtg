@@ -93,7 +93,7 @@ private def exactValueMap : Std.HashMap String ValueExpr :=
     return (parseVal rest).map fun v => .binary .mul (.const 2) v
   if let some rest := sl.dropPrefixLow? "half " then
     if let some inner := (dropSuffixCI? rest ", rounded up").orElse (fun _ => dropSuffixCI? rest " rounded up") then
-      return (parseVal inner).map fun v => .binary .divFloor (.binary .add v (.const 1)) (.const 2)
+      return (parseVal inner).map fun v => .binary .divCeil v (.const 2)
     let inner := (dropSuffixCI? rest ", rounded down").getD
       ((dropSuffixCI? rest " rounded down").getD rest)
     return (parseVal inner).map fun v => .binary .divFloor v (.const 2)
@@ -121,6 +121,10 @@ private def exactValueMap : Std.HashMap String ValueExpr :=
     | some va, some vb => return some (.binary .mul va vb)
     | _, _ => pure ()
   if let some (a, b) := sl.splitLastLow? " divided by " false then
+    if let some bUp := (dropSuffixCI? b ", rounded up").orElse (fun _ => dropSuffixCI? b " rounded up") then
+      match parseVal a, parseVal bUp with
+      | some va, some vb => return some (.binary .divCeil va vb)
+      | _, _ => pure ()
     let b' := (dropSuffixCI? b ", rounded down").getD
       ((dropSuffixCI? b " rounded down").getD b)
     match parseVal a, parseVal b' with
@@ -140,7 +144,9 @@ private def exactValueMap : Std.HashMap String ValueExpr :=
   if let some objStr := sl.dropPrefixLow? "the number of times you chose a mode for " then
     if let some obj := parseObj objStr then
       return some (.castCount .modesChosen obj)
-  -- Player metrics (`<who>'s life total`, `the number of cards in <who> hand/library/graveyard`, etc.).
+  -- Player metrics (`<who>'s life total`, `your life`, `the number of cards in <who> hand/library/graveyard`, etc.).
+  if sl.low == "your life" then
+    return some (.playerMetric .life .you)
   if let some pre := sl.dropSuffixLow? " life total" then
     let whoStr := (dropSuffixCI? pre "'s").getD pre
     if let some who := parsePlayerExpr? whoStr then
@@ -328,8 +334,16 @@ private partial def parseWithClauseAtom? (raw : String) : Option ObjectPred :=
     (parseStatKind? pre).map (.statParity · .chosenOnSource)
   else if low == "the chosen name" then
     some (.named .chosenOnSource)
+  else if low == "a single target" then
+    some (.isKind .singleTargetSpell)
+  else if low == "no abilities" then
+    some (.isKind .noAbilities)
+  else if low == "mana abilities" || low == "a mana ability" then
+    some (.isKind .hasManaAbility)
   else if let some objStr := sl.dropPrefixLow? "the same name as " then
     (parseSimpleObjectExpr? objStr).map (.shares .name ·)
+  else if let some rest := sl.dropPrefixLow? "total power and toughness " then
+    (parseCmpBound? rest).map fun (op, v) => .stat .powerPlusToughness op v
   else if let some rest := sl.dropPrefixLow? "power or toughness " then
     (parseCmpBound? rest).map fun (op, v) =>
       .any #[.stat .power op v, .stat .toughness op v]
@@ -444,6 +458,11 @@ private partial def parseThatClause? (raw : String) : Option ObjectPred :=
     some (.history .attackedThisTurn)
   else if low == "'s attacking alone" || low == "is attacking alone" then
     some (.combatRole .attackingAlone)
+  else if low == "was dealt damage by this creature this turn" ||
+      low == "was dealt damage by this permanent this turn" ||
+      low == "dealt damage by this creature this turn" ||
+      low == "dealt damage by this permanent this turn" then
+    some (.history .wasDealtDamageByThisThisTurn)
   else if low == "dealt damage this turn" then
     some (.history (.dealtDamageThisTurn false none true))
   else if low == "dealt damage" then
@@ -635,6 +654,12 @@ private partial def peelNounTrailingClauses (s0 : String) :
     if !progress then
       if let some pre := sl.dropSuffixLow? " drawn this turn" then
         extraPreds := #[.history .drawnThisTurn] ++ extraPreds; s := pre; progress := true
+    if !progress then
+      if let some pre := (sl.dropSuffixLow? " dealt damage by this creature this turn").orElse fun _ =>
+          (sl.dropSuffixLow? " dealt damage by this permanent this turn").orElse fun _ =>
+          (sl.dropSuffixLow? " that was dealt damage by this creature this turn").orElse fun _ =>
+          sl.dropSuffixLow? " that was dealt damage by this permanent this turn" then
+        extraPreds := #[.history .wasDealtDamageByThisThisTurn] ++ extraPreds; s := pre; progress := true
     if !progress then
       if let some pre := sl.dropSuffixLow? " attacking alone" then
         extraPreds := #[.combatRole .attackingAlone] ++ extraPreds; s := pre; progress := true

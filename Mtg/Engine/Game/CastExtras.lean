@@ -191,7 +191,15 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
   | .impending =>
     return g.changeProposals #[.impendingAnnounced true]
   | .costSpec | .evoke | .escape =>
+    if Game.isNoManaCostSuspendCard rawFace then
+      throw s!"{rawFace.name} has no mana cost and must be cast using an alternative cost (CR 118.6)"
     return g.changeProposals #[.altCostAnnounced true]
+  | .overload =>
+    return g.changeProposals #[.overloadAnnounced true, .overloaded false]
+  | .freeColorless =>
+    if Game.isNoManaCostSuspendCard rawFace then
+      throw s!"{rawFace.name} has no mana cost and must be cast using an alternative cost (CR 118.6)"
+    return g.changeProposals #[.freeColorlessAnnounced true]
 
 @[noinline] private def applyMorphToProposed (g : Game) (prop : ProposedSpell)
     (spell : GameObject) (kwFace : CardDef) : Except String Game := do
@@ -329,6 +337,68 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
     #[.chosenAltCast (some .escape), .altCostAnnounced true, .altCostSpec (some cs),
       .cost cost, .payLife cs.payLife, .alternativeCost true, .origPerm altPerm]
 
+@[noinline] private def applyOverloadToProposed (g : Game) (prop : ProposedSpell)
+    (spell : GameObject) (rawFace kwFace : CardDef) : Except String Game := do
+  let some cs := spellOverloadCost? kwFace
+    | throw "That spell has no overload cost"
+  let altFace : CardDef := { rawFace with manaCost := cs.mana }
+  let some altPerm := g.proposalAltCleanPerm? prop altFace
+    | checkCleanAltPermError g prop spell s!"{rawFace.name} can't be cast for its overload cost"
+      return g
+  let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.overload]))
+  let g :=
+    if !cs.mana.containsX && spell.chosenX.isSome then
+      g.changeObject spell.id (.chosenX (some 0))
+    else g
+  let spell' := (g.findObject? prop.spellId).getD spell
+  let prop' : ProposedSpell :=
+    { prop with
+      chosenAltCast := some .overload
+      overloadAnnounced := true
+      overloaded := true
+      altCostSpec? := some cs
+      payLife := cs.payLife
+      alternativeCost := true
+      origPerm := altPerm }
+  let (_, cost) := prop'.effectiveFaceAndCost g spell'
+  return g.changeProposals
+    #[.chosenAltCast (some .overload), .overloadAnnounced true, .overloaded true,
+      .altCostSpec (some cs), .cost cost, .payLife cs.payLife,
+      .alternativeCost true, .origPerm altPerm]
+
+@[noinline] private def applyFreeColorlessToProposed (g : Game) (prop : ProposedSpell)
+    (spell : GameObject) (rawFace : CardDef) : Except String Game := do
+  let some (cs, onceSrc?) := g.spellStaticAltCostWithSource? prop.caster spell rawFace
+      (origZoneKind := prop.original.zone.kind)
+    | throw "That spell has no free colorless alternative cost"
+  let altFace : CardDef := { rawFace with manaCost := cs.mana }
+  let some altPerm := g.proposalAltCleanPerm? prop altFace
+    | checkCleanAltPermError g prop spell s!"{rawFace.name} can't be cast for its alternative cost"
+      return g
+  let g :=
+    match onceSrc? with
+    | some srcId => g.record (GameEvent.optionalOnceActed g.turnNumber prop.caster srcId)
+    | none => g
+  let g :=
+    if !cs.mana.containsX && spell.chosenX.isSome then
+      g.changeObject spell.id (.chosenX (some 0))
+    else g
+  let spell' := (g.findObject? prop.spellId).getD spell
+  let prop' : ProposedSpell :=
+    { prop with
+      chosenAltCast := some .freeColorless
+      freeColorlessAnnounced := true
+      altCostSpec? := some cs
+      altCostSourceId? := onceSrc?
+      payLife := cs.payLife
+      alternativeCost := true
+      origPerm := altPerm }
+  let (_, cost) := prop'.effectiveFaceAndCost g spell'
+  return g.changeProposals
+    #[.chosenAltCast (some .freeColorless), .freeColorlessAnnounced true,
+      .altCostSpec (some cs), .altCostSourceId onceSrc?, .cost cost,
+      .payLife cs.payLife, .alternativeCost true, .origPerm altPerm]
+
 /-- Apply an alternative casting cost choice (Morph face-down CR 702.37a or
 Impending CR 702.176a) to the proposed spell (CR 118.9a / 601.2b,f). -/
 def applyAlternativeCastToProposed (g : Game) (choice : AlternativeCastChoice) (pay : Bool) :
@@ -350,6 +420,8 @@ def applyAlternativeCastToProposed (g : Game) (choice : AlternativeCastChoice) (
   | .costSpec => applyCostSpecToProposed g prop spell rawFace
   | .evoke => applyEvokeToProposed g prop spell rawFace kwFace
   | .escape => applyEscapeToProposed g prop spell rawFace
+  | .overload => applyOverloadToProposed g prop spell rawFace kwFace
+  | .freeColorless => applyFreeColorlessToProposed g prop spell rawFace
 
 /-- Mark the proposed spell kicked and add the kicker cost. Cannot kick twice. -/
 def applyKickerToProposed (g : Game) (kick : Bool) : Except String Game := do

@@ -441,6 +441,15 @@ def parseCostItem (raw : String) : Option CostItem := Id.run do
         if let some who := parsePlayerExpr? whoStr then
           if let some amt := parseCountVal? nStr then
             return some (.havePlayerDraw who amt)
+    if let some (whoStr, gainTail) := splitFirstCI? rest " gain " then
+      if let some nStr := dropSuffixCI? gainTail " life" then
+        let who? :=
+          if lower whoStr == "an opponent" || lower whoStr == "opponent" then
+            some (.chosenBy .you (.exact 1) { relation := .opponent, pred := .any })
+          else parsePlayerExpr? whoStr
+        if let some who := who? then
+          if let some amt := parseCountVal? nStr then
+            return some (.havePlayerGainLife who amt)
 
   return none
 

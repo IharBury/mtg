@@ -138,7 +138,7 @@ partial def planPrepared (g : Game) (pool : ManaPool) (sources : Array PreparedM
     Option ManaPlan := Id.run do
   if pool.canPay cost spend then
     return some { steps := #[] }
-  let pc := parseManaCost cost
+  let pc := parseManaCost cost spend
   let poolVec := pool.spendableVec spend
   let mut bucketKeys : Array (Nat × Nat) := #[]
   let mut bucketSources : Array (Array PreparedManaSource) := #[]
@@ -319,7 +319,7 @@ partial def findCostPreservingPrepared? (g : Game) (pool : ManaPool) (cost : Man
     (preTappedIds : Array ObjectId := #[])
     (avoidArtifacts : Bool := false)
     (needPlan : Bool := false) : Option ManaPlan :=
-  let pc := parseManaCost cost
+  let pc := parseManaCost cost spend
   let poolVec := pool.spendableVec spend
   match prop? with
   | none =>
@@ -406,6 +406,7 @@ def planManaPayment (g : Game) (p : PlayerId) (prop : ProposedSpell) : Option Ma
 `cost` (e.g. ward or resolution mana payment, CR 605.3a / 702.21a). -/
 def planStandaloneManaPayment (g : Game) (p : PlayerId) (cost : ManaCost)
     (spend : ManaSpend := {}) : Option ManaPlan :=
+  let spend := g.withSpendAsAnyColor p spend none
   let pool := (g.player p).manaPool
   if pool.canPay cost spend then some { steps := #[] }
   else
@@ -430,16 +431,20 @@ def preferredManaTapChoice (g : Game) (p : PlayerId) (prop : ProposedSpell) :
       else
         let helpful := plan.steps.filter (fun (_, ch) => choiceHelpsPay pool ch prop.cost spend)
         let cands := if helpful.isEmpty then plan.steps else helpful
-        let pc := parseManaCost prop.cost
+        let pc := parseManaCost prop.cost spend
         let poolVec := pool.spendableVec spend
+        let anyColorNeed : Bool :=
+          (List.range 5).any (fun ci => pc.fixedNeed[ci]! > poolVec[ci]!) ||
+            !pc.hybrids.isEmpty || !pc.twobrids.isEmpty
         let meetsRequiredColor (ch : TapManaChoice) : Bool :=
           match ch.primaryType with
-          | .colorless => false
+          | .colorless => spend.spendAsAnyColor && anyColorNeed
           | .colored c =>
             let i := manaTypeIdx (.colored c)
             pc.fixedNeed[i]! > poolVec[i]! ||
               pc.hybrids.any (fun (a, b, _) => a == i || b == i) ||
-              pc.twobrids.any (fun (ci, _) => ci == i)
+              pc.twobrids.any (fun (ci, _) => ci == i) ||
+              ((spend.spendAsAnyColor || spend.spendColorAsAny.contains c) && anyColorNeed)
         cands.foldl (fun acc (src, ch) =>
           match acc with
           | none => some (src, ch)

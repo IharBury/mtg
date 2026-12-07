@@ -96,7 +96,7 @@ def main : IO UInt32 := do
       KeywordAbility.hasDeathtouch c.keywords && KeywordAbility.hasLifelink c.keywords))
 
   -- Full-catalog set sizes and per-set name uniqueness
-  fails := fails + (← checkInvariant "supportedCatalogCards.size == 1901" (supportedCatalogCards.size == 1901))
+  fails := fails + (← checkInvariant "supportedCatalogCards.size == 2022" (supportedCatalogCards.size == 2022))
   fails := fails + (← checkInvariant "hobbitCards.size == 193" (hobbitCards.size == 193))
   fails := fails + (← checkInvariant "hobbitEternalCards.size == 117" (hobbitEternalCards.size == 117))
   fails := fails + (← checkInvariant "mshCards.size == 286" (mshCards.size == 286))
@@ -108,6 +108,7 @@ def main : IO UInt32 := do
   fails := fails + (← checkInvariant "mysteryBoosterCommanderCards.size == 70" (mysteryBoosterCommanderCards.size == 70))
   fails := fails + (← checkInvariant "mysteryBoosterCommanderAcornCards.size == 10" (mysteryBoosterCommanderAcornCards.size == 10))
   fails := fails + (← checkInvariant "specialGuestsCards.size == 148" (specialGuestsCards.size == 148))
+  fails := fails + (← checkInvariant "theZetaSetCards.size == 121" (theZetaSetCards.size == 121))
 
   let (hobNames, hobDups) := nameSetOf hobbitCards
   let (hocNames, hocDups) := nameSetOf hobbitEternalCards
@@ -120,11 +121,13 @@ def main : IO UInt32 := do
   let (mbcNames, mbcDups) := nameSetOf mysteryBoosterCommanderCards
   let (mbaNames, mbaDups) := nameSetOf mysteryBoosterCommanderAcornCards
   let (spgNames, spgDups) := nameSetOf specialGuestsCards
+  let (slzNames, slzDups) := nameSetOf theZetaSetCards
   let _ := (hobNames, hocNames)
   for (setLabel, dups) in [
     ("HOB", hobDups), ("HOC", hocDups), ("MSH", mshDups),
     ("FRA", fraDups), ("FRC", frcDups), ("TRK", trkDups), ("TRC", trcDups),
-    ("SDS", sdsDups), ("MBC", mbcDups), ("MBA", mbaDups), ("SPG", spgDups)
+    ("SDS", sdsDups), ("MBC", mbcDups), ("MBA", mbaDups), ("SPG", spgDups),
+    ("SLZ", slzDups)
   ] do
     if !dups.isEmpty then
       IO.println s!"DUPLICATE NAMES [{setLabel}]: {dups.toList}"
@@ -153,7 +156,11 @@ def main : IO UInt32 := do
     "Lord of Atlantis", "Mana Crypt", "Show and Tell", "Brazen Borrower",
     "Expressive Iteration", "Solitude", "Underworld Breach", "Expropriate",
     "Maddening Hex", "Sphinx's Tutelage", "Mistbind Clique", "Sylvan Library",
-    "Codie, Vociferous Codex", "Library of Leng", "Necrodominance", "Root Maze"
+    "Codie, Vociferous Codex", "Library of Leng", "Necrodominance", "Root Maze",
+    "Animate Dead", "Doomsday", "Garth One-Eye", "Obeka, Brute Chronologist",
+    "Raffine, Scheming Seer", "Clown Car", "Panoptic Mirror", "Vandalblast",
+    "Fireball", "Chromatic Orrery", "Darksteel Monolith", "Laboratory Maniac",
+    "Life from the Loam", "Wheel of Misfortune", "Imp's Mischief", "Invigorate"
   ] do
     fails := fails + (← checkInvariant s!"supported catalog contains {nm}" (allNames.contains nm))
 
@@ -281,12 +288,27 @@ def main : IO UInt32 := do
   fails := fails + (← checkInvariant s!"SPG ruling-card associations == 462 (got {spgAssocCount})"
     (spgAssocCount == 462))
 
-  -- Single pass over supportedCatalogCards + NamedConjuredCard.all:
+  fails := fails + (← checkInvariant "SLZ ruling cards in theZetaSetCards"
+    (uniqueSlzOracleRulings.all fun r =>
+      r.cards.any slzNames.contains &&
+        (if r.sets.all (· == "slz") then r.cards.all slzNames.contains else true)))
+  let (slzRuledCards, slzAssocCount) :=
+    uniqueSlzOracleRulings.foldl (init := ((Std.HashSet.emptyWithCapacity 128 : Std.HashSet String), 0))
+      fun (seen, cnt) r =>
+        r.cards.foldl (init := (seen, cnt)) fun (s, k) n =>
+          if slzNames.contains n then (s.insert n, k + 1) else (s, k)
+  fails := fails + (← checkInvariant s!"SLZ unique ruled cards == 88 (got {slzRuledCards.size})"
+    (slzRuledCards.size == 88))
+  fails := fails + (← checkInvariant s!"SLZ ruling-card associations == 274 (got {slzAssocCount})"
+    (slzAssocCount == 274))
+
+  -- Single pass over supportedCatalogCards + NamedConjuredCard.all + NamedCopyCard.all:
   -- non-empty name, modellingError?, and structural round-trip
   let mut catalogChecked : Nat := 0
   let mut modelFails : Nat := 0
   let mut catalogFails : Nat := 0
-  for c in supportedCatalogCards ++ NamedConjuredCard.all.map NamedConjuredCard.toCardDef do
+  for c in supportedCatalogCards ++ NamedConjuredCard.all.map NamedConjuredCard.toCardDef ++
+      NamedCopyCard.all.map NamedCopyCard.toCardDef do
     catalogChecked := catalogChecked + 1
     if c.name.isEmpty then
       modelFails := modelFails + 1

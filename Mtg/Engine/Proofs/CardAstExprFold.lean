@@ -143,6 +143,9 @@ theorem foldPlayerPred_rel {α : Type} {f : ExprFold α} {R : α → α → Prop
     exact step_if h.trans (foldObjectFilter_rel h acc flt) (foldValueExpr_rel h _ minC)
   | .matchesExpr who =>
     unfold foldPlayerPred; exact foldPlayerExpr_rel h acc who
+  | .controlsMoreThan who pred =>
+    unfold foldPlayerPred
+    exact step_if h.trans (foldPlayerExpr_rel h acc who) (foldObjectPred_rel h _ pred)
 termination_by sizeOf p
 
 theorem foldPlayerExpr_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}
@@ -153,7 +156,7 @@ theorem foldPlayerExpr_rel {α : Type} {f : ExprFold α} {R : α → α → Prop
   match pe with
   | .you | .activePlayer | .defendingPlayer | .monarch | .target _ | .triggerPlayer _
   | .enchantedPlayer => exact h.refl _
-  | .stepPlayers v => exact h.onVar v _
+  | .stepPlayers v | .stepSecondaryPlayers v => exact h.onVar v _
   | .controllerOf obj | .ownerOf obj => exact foldObjectExpr_rel h _ obj
   | .matching _ pred => exact foldPlayerPred_rel h _ pred
   | .chosenBy ch _ flt =>
@@ -222,6 +225,7 @@ theorem foldObjectHistoryPred_rel {α : Type} {f : ExprFold α} {R : α → α �
     R acc (f.foldObjectHistoryPred acc hp) := by
   match hp with
   | .enteredThisTurn | .enteredFrom _ _ | .attackedThisTurn | .wasDealtDamageThisTurn
+  | .wasDealtDamageByThisThisTurn
   | .putIntoGraveyardFromBattlefieldThisTurn | .putIntoGraveyardFromAnywhereThisTurn
   | .putIntoGraveyardFromLibraryThisTurn | .drawnThisTurn =>
     unfold foldObjectHistoryPred; exact h.refl acc
@@ -314,7 +318,7 @@ theorem foldValueExpr_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}
   unfold foldValueExpr
   apply step_if h.trans (h.onValueExpr ve acc)
   match ve with
-  | .const _ | .chosenX | .eventAmount | .chosenNumberOnSource => exact h.refl _
+  | .const _ | .chosenX | .eventAmount | .targetCount | .chosenNumberOnSource => exact h.refl _
   | .stepMetric _ v => exact h.onVar v _
   | .objectStat _ o | .counterCount _ o | .aggregate _ _ o | .basicLandTypeCount o
   | .cardTypeCount o | .subtypeCount _ o | .colorCountAmong o | .manaSymbols _ o

@@ -40,11 +40,12 @@ inductive PlayerPred where
   | isDefendingPlayer
   | metric (m : PlayerMetric) (op : CmpOp) (rhs : ValueExpr)
   | controls (filter : ObjectFilter) (minCount : ValueExpr)
+  | controlsMoreThan (who : PlayerExpr) (pred : ObjectPred)
   | isSeat (idx : Nat)
   | thatPlayer
   | matchesExpr (who : PlayerExpr)
 
-/-- Pure expression evaluating to zero, one, or more players (12 constructors). -/
+/-- Pure expression evaluating to zero, one, or more players (14 constructors). -/
 inductive PlayerExpr where
   | you
   | activePlayer
@@ -55,6 +56,7 @@ inductive PlayerExpr where
   | ownerOf (obj : ObjectExpr)
   | triggerPlayer (role : TriggerPlayerRole)
   | stepPlayers (v : VarId)
+  | stepSecondaryPlayers (v : VarId)
   | matching (rel : PlayerRelation) (pred : PlayerPred)
   | chosenBy (chooser : PlayerExpr) (count : CountRange) (filter : PlayerFilter)
   | randomPlayer (filter : PlayerFilter)
@@ -102,6 +104,7 @@ inductive ObjectHistoryPred where
   | dealtDamageThisTurn (combatOnly : Bool := false) (recipient? : Option RecipientFilter)
       (thisTurnOnly : Bool := true)
   | wasDealtDamageThisTurn
+  | wasDealtDamageByThisThisTurn
   | receivedCounterThisTurn (kind? : Option CounterKind) (byPlayer? : Option PlayerFilter)
   | putIntoGraveyardFromBattlefieldThisTurn
   | putIntoGraveyardFromAnywhereThisTurn
@@ -177,11 +180,12 @@ inductive ObjectExpr where
   | union (exprs : Array ObjectExpr)
   | diff (lhs rhs : ObjectExpr)
 
-/-- Pure integer-valued expression (CR 107 / 608.2h; 19 constructors). -/
+/-- Pure integer-valued expression (CR 107 / 608.2h; 20 constructors). -/
 inductive ValueExpr where
   | const (n : Int)
   | chosenX
   | eventAmount
+  | targetCount
   | objectStat (kind : StatKind) (obj : ObjectExpr)
   | counterCount (kind? : Option CounterKind) (obj : ObjectExpr)
   | aggregate (op : AggOp) (metric : ObjectMetric) (objs : ObjectExpr)

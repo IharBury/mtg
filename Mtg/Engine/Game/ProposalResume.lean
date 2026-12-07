@@ -193,6 +193,10 @@ def proposalCostPromptStillPayable (g : Game) (caster : PlayerId) (p : Pending) 
             q == caster && !(g.discardableHandIds caster).isEmpty
           | .beholdQuality quality _ =>
             q == caster && !(g.beholdQualityCandidates caster quality).isEmpty
+          | .delve _ =>
+            q == caster
+          | .havePlayerGainLife _ opponents =>
+            q == caster && opponents.any (fun opp => g.stillInGame opp && !g.playerCantGainLife opp)
         | _ => false
 
 /-- Resolve a `ReplacementId` for heuristic/idle agents, filling in open-ended
@@ -209,7 +213,8 @@ def defaultReplacementId (g : Game) (p : PlayerId) (choices : Array ReplacementI
     |>.orElse (fun _ =>
       choices.find? (fun c =>
         match c.kind with
-        | .entersTappedDeclinePayLife | .entersTappedDeclineBehold | .declineEntersAsCopy => true
+        | .entersTappedDeclinePayLife | .entersTappedDeclineBehold
+        | .declineEntersAsCopy | .declineDredgeDraw => true
         | _ => false))
     |>.orElse (fun _ => choices[0]?)
   base?.map fun c =>
@@ -545,7 +550,7 @@ end
 /-- Finish the post-discard steps of `.chooseDiscardCard`. -/
 def finishChooseDiscardCard (g : Game) (p : PlayerId) (card : GameObject)
     (remaining : Array PlayerId) : Game :=
-  let g := g.finishConniveDiscard card
+  let g := g.finishConniveDiscard card (clearSource := g.pendingDiscardsLeft <= 1)
   if g.thirstDiscardsLeft > 0 then
     let left :=
       if g.hasType card g.thirstDiscardType then 0 else g.thirstDiscardsLeft - 1
@@ -743,6 +748,33 @@ partial def finishProposedSpellCostsWith (g : Game) (drain : TrampolineDrain) (s
           g.reverseProposedSpell?With drain (resumeContinuation := true)
       else
       if let some cs := prop.altCostSpec? then
+        let gainLifeItem? := cs.items.findSome? fun
+          | .havePlayerGainLife who amtExpr => some (who, amtExpr)
+          | _ => none
+        if let some (who, amtExpr) := gainLifeItem? then
+          let env : EvalEnv := { controller := prop.caster, sourceId := some prop.spellId }
+          let amt := (EvalExpr.evalValue g env amtExpr).toNat
+          let legalPlayers := g.havePlayerGainLifeCandidates env who
+          if legalPlayers.isEmpty then
+            return (← g.reverseProposedSpell?With drain (resumeContinuation := true))
+          let strippedCs : CostSpec :=
+            { cs with items := cs.items.filter fun | .havePlayerGainLife .. => false | _ => true }
+          if legalPlayers.size == 1 then
+            let opp := legalPlayers[0]!
+            let g := g.changeProposal (.altCostSpec (some strippedCs))
+            let g := g.withProposalAction .costAction fun g0 =>
+              (g0.gainLife opp amt (cause := some (.costPayment .life prop.caster (some prop.spellId))))
+                |>.logMsg s!"{(g0.player prop.caster).name} has {(g0.player opp).name} gain {amt} life as an alternative cost"
+            if let .chooseReplacement .. := g.pending then
+              return g.chainWork (.finishProposedSpellCosts .finalize grantPriority)
+            else
+              return (← g.finishProposedSpellCostsWith drain .finalize grantPriority (drainResCast := drainResCast))
+          else
+            let g := g.changes #[
+              .pending (.resolutionChoice prop.caster
+                (.payProposalCost prop.spellId (.havePlayerGainLife amt legalPlayers))),
+              .consecutivePasses 0]
+            return g.logMsg s!"{(g.player prop.caster).name} chooses an opponent to gain {amt} life"
         let picks := costPicksOfCostSpec cs
         if !picks.isEmpty then
           return (← g.continueCostPicksWith drain prop picks false)
@@ -945,6 +977,17 @@ private def ProposalStage.rank : ProposalStage → Nat
           return (g.change (.pending (.resolutionChoice p
             (.chooseOption (.assistPlayer others))))).logMsg
             s!"{pl.name} may choose another player to assist paying up to {cap} generic mana (CR 702.132a)"
+  -- CR 702.66a: Delve (after total cost determination, exile up to genericCount cards from graveyard).
+  if prop.kind == .spell && !prop.delveDone && prop.cost.genericCount > 0 then
+    if let some spell := g.findObject? prop.spellId then
+      if (g.proposedSpellKeywords prop spell).contains (.simple .delve) then
+        let gyCands := (g.player p).graveyard.filter (fun id => (g.findObject? id).any isDiscardableCard)
+        let maxCards := min prop.cost.genericCount gyCands.size
+        if maxCards > 0 then
+          g := match beginCastingLog? with | some l => g.logMsg l | none => g
+          return (g.change (.pending (.resolutionChoice p
+            (.payProposalCost prop.spellId (.delve maxCards))))).logMsg
+            s!"{pl.name} may exile up to {maxCards} card(s) from their graveyard to pay \{1} each (delve, CR 702.66a)"
   if prop.kind == .spell && !prop.resolutionCast && stage == .entry && prop?.isSome &&
       !prop.cost.includesManaPayment && prop.payLife == 0 &&
       !prop.needsSacrificeOther && !prop.needsDiscardCard &&
@@ -1025,6 +1068,9 @@ private def ProposalStage.rank : ProposalStage → Nat
   else if g.proposalCanChooseEvoke prop then
     openP (.chooseAlternativeCast p .evoke)
       s!"{pl.name} may cast the spell for its evoke cost (CR 702.74a / 601.2b)"
+  else if g.proposalCanChooseOverload prop then
+    openP (.chooseAlternativeCast p .overload)
+      s!"{pl.name} may cast the spell for its overload cost (CR 702.96a / 601.2b)"
   else if !prop.additionalSacrificeAnnounced &&
       (match optionalSacrificeAnyPred? face with
        | some pred =>
@@ -1550,6 +1596,7 @@ def payAndFinishProposedSpellWith (g : Game) (drain : TrampolineDrain)
     ((g.player prop.caster).manaPool.units.filter (·.hasRider .cantBeCountered)).size
   let g ← g.withProposalActionM .costAction fun g0 => do
     let paid ← g0.payCost prop.caster prop.cost spend (forObject := some prop.spellId)
+      (forSource? := prop.sourceId)
     let paid ← paid.payLifeCost prop.caster prop.payLife (forObject := some prop.spellId)
     let spentCantBeCountered := countCantBeCountered paid < countCantBeCountered g0
     pure <|

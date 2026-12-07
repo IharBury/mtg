@@ -907,6 +907,9 @@ def chooseTargetsPending (g : Game) (p : PlayerId) : String :=
     s!"choose how to cast from graveyard (CR 601.2b): {String.intercalate ", " opts}"
   | .payLifeAmount maxLife prompt =>
     s!"{prompt} (0–{maxLife}, chooseX/mode or decline)"
+  | .chooseNamedCopyCard _ options =>
+    let names := (List.range options.size).map fun i => s!"{i} {options[i]!.toCardDef.name}"
+    s!"choose a card name to copy: {String.intercalate ", " names}"
 
 @[noinline] private def resolutionChoiceHeaderText (g : Game) (viewer : Option PlayerId)
     (p : PlayerId) (choice : ResolutionChoice) : String :=
@@ -963,8 +966,10 @@ def chooseTargetsPending (g : Game) (p : PlayerId) : String :=
       s!"may cast a looked-at spell (mana value ≤ {spec.maxManaValue?.getD 0})"
     else spec.prompt
   -- 6. retargetStackObjects
-  | .retargetStackObjects targets slotIdx _ strictErrors =>
-    if !strictErrors then
+  | .retargetStackObjects targets slotIdx _ strictErrors mustChange =>
+    if mustChange then
+      "must choose a new target for the spell: choose <id> or mode <player>"
+    else if !strictErrors then
       "may choose a new target for the spell: choose <id>, or decline to keep it"
     else if slotIdx == 0 then
       s!"choose a new target for the copy ({targets.size} left): choose <id>, or decline to keep it"
@@ -991,6 +996,11 @@ def chooseTargetsPending (g : Game) (p : PlayerId) : String :=
     | .discardCard => "discard a card as an additional cost"
     | .beholdQuality quality _ =>
       s!"behold a {quality} (choose a {quality} you control or reveal a {quality} card from your hand)"
+    | .delve maxCards =>
+      s!"exile up to {maxCards} card(s) from your graveyard for delve: choose <id> ..., or decline"
+    | .havePlayerGainLife amt opponents =>
+      let names := (List.range opponents.size).map fun i => s!"{i} {(g.player opponents[i]!).name}"
+      s!"choose an opponent to gain {amt} life: {String.intercalate ", " names}"
   -- 8. chooseEnteringAttackTarget
   | .chooseEnteringAttackTarget remaining _ _ =>
     let options := match remaining[0]? with | some item => item.options | none => #[]
@@ -1098,6 +1108,8 @@ def chooseTargetsPending (g : Game) (p : PlayerId) : String :=
       | .costSpec => "alternative cost (CR 118.9a)"
       | .evoke => "evoke (CR 702.74)"
       | .escape => "escape (CR 702.138)"
+      | .overload => "overload (CR 702.96)"
+      | .freeColorless => "alternative {0} cost (CR 118.9a)"
     s!" [announce {label}, {g.player p |>.name}]"
   | .chooseKicker p =>
     s!" [announce kicker (CR 702.33, {g.player p |>.name})]"

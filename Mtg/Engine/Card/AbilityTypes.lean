@@ -130,6 +130,13 @@ inductive StaticPlayerRule where
       (spellPred : ObjectPred := .anyObject)
   /-- Matching players skip `step` (CR 614.10, e.g. Necrodominance). -/
   | skipStep (who : PlayerFilter := .you) (step : Step)
+  /-- Matching players can't play lands (CR 305.3 / 101.2, e.g. Ward of Bones). -/
+  | cantPlayLands (who : PlayerFilter)
+  /-- Matching players may spend mana (optionally of color `fromColor?`) as though it were
+  mana of any color (optionally only for activation costs of this permanent's abilities;
+  e.g. Chromatic Orrery, Quicksilver Elemental). -/
+  | spendManaAsAnyColor (who : PlayerFilter := .you) (fromColor? : Option Color := none)
+      (forAbilitiesOfThisOnly : Bool := false)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Pre-game Commander deckbuilding rulebreaker exception (MBC; 3 constructors). -/
@@ -197,7 +204,7 @@ inductive StaticPlayRule where
 deriving Inhabited, BEq, HasTextChange
 
 /-- Rule-modifying static abilities affecting combat declarations and combat damage
-assignment (CR 508 / 509 / 510 / 701.15 / 701.43; 22 constructors). -/
+assignment (CR 508 / 509 / 510 / 701.15 / 701.43; 25 constructors). -/
 inductive StaticCombatRule where
   /-- Matching creatures can't attack (CR 508.1c). -/
   | cantAttack (subject : StaticSubject := .self)
@@ -231,6 +238,8 @@ inductive StaticCombatRule where
   /-- No more than `maxAttackers` creature(s) can attack `defending` each combat
   (CR 508.1c, e.g. Mirri, Weatherlight Duelist; does not restrict attacking planeswalkers). -/
   | maxAttackersAtPlayer (defending : PlayerFilter := .you) (maxAttackers : Nat := 1)
+  /-- No more than `maxAttackers` creature(s) can attack each combat overall (CR 508.1c, e.g. Dueling Grounds). -/
+  | maxAttackersEachCombat (maxAttackers : Nat := 1)
   /-- Matching creatures can't attack a player they have already attacked this turn
   (CR 508.1c, e.g. Port Razer; does not restrict attacking planeswalkers). -/
   | cantAttackPlayerAlreadyAttackedThisTurn (subject : StaticSubject := .self)
@@ -241,6 +250,8 @@ inductive StaticCombatRule where
   /-- Matching players can't block with more than `maxBlockers` creature(s) this combat
   (CR 509.1b, e.g. Mirri, Weatherlight Duelist). -/
   | maxBlockersPerPlayer (who : PlayerFilter := .opponent) (maxBlockers : Nat := 1)
+  /-- No more than `maxBlockers` creature(s) can block each combat overall (CR 509.1b, e.g. Dueling Grounds). -/
+  | maxBlockersEachCombat (maxBlockers : Nat := 1)
   /-- Matching creatures can't be blocked (CR 509.1b). -/
   | cantBeBlocked (subject : StaticSubject := .self)
   /-- Matching creatures can't be blocked by creatures matching `blockerPred` (CR 509.1b). -/
@@ -254,6 +265,9 @@ inductive StaticCombatRule where
   /-- If a matching creature's power is negative, it assigns combat damage as though
   its power were positive (CR 510.1a). -/
   | assignNegativePowerAsPositive (subject : StaticSubject := .self)
+  /-- For each matching blocked attacking creature, its controller may have it assign its
+  combat damage as though it weren't blocked (CR 510.1c, e.g. Ruxa, Patient Professor). -/
+  | mayAssignDamageAsUnblocked (scope : ObjectFilter)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Rule-modifying static abilities affecting triggered abilities (CR 603.2 / 603.2d;
@@ -269,9 +283,9 @@ inductive StaticTriggerRule where
 deriving Inhabited, BEq, HasTextChange
 
 /-- Rule-modifying static abilities affecting untap rules, phase locks, state-based
-actions, beam me up, phasing, targeting, crew/station power scaling, and counter
-placement prohibitions (CR 122.1 / 502.3 / 702.26 / 702.122 / 702.184 / 702.196b /
-704.5i,j; 12 constructors). -/
+actions, beam me up, phasing, targeting, crew/station power scaling, counter
+placement prohibitions, and regeneration prohibitions (CR 122.1 / 502.3 / 701.19 /
+702.26 / 702.122 / 702.184 / 702.196b / 704.5i,j; 13 constructors). -/
 inductive StaticGameRule where
   /-- Matching permanents don't untap during their controller's untap step, optionally
   unless `unlessCond?` holds (CR 502.3). -/
@@ -302,6 +316,8 @@ inductive StaticGameRule where
   | cantHaveCountersPutOn (scope : ObjectFilter) (counterKind? : Option CounterKind)
   /-- The legend rule doesn't apply to permanents controlled by `who` (CR 704.5j). -/
   | legendRuleDisabled (who : PlayerFilter := .you)
+  /-- Matching permanents can't be regenerated (CR 701.19, e.g. Disintegrate). -/
+  | cantBeRegenerated (subject : StaticSubject := .self)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Target spells or activated abilities of a cost modifier
@@ -362,7 +378,7 @@ end RuleModification
 inductive AsEntersChoiceKind where
   | color
   | creatureType
-  | cardType
+  | cardType (allowed : Array CardType := #[])
   | nonlandCardName
   | oddOrEven
   | namedAnchors (options : Array String)
@@ -431,6 +447,16 @@ inductive ConjureSpec where
   | namedCard (card : NamedConjuredCard)
   /-- All nine cards of the Power Nine (Oracle of the Alpha). -/
   | powerNine
+deriving DecidableEq, Inhabited, BEq
+
+/-- Named card created as a castable outside-the-game copy (CR 707.13, e.g. Garth One-Eye; 6 constructors). -/
+inductive NamedCopyCard where
+  | disenchant
+  | braingeyser
+  | terror
+  | shivanDragon
+  | regrowth
+  | blackLotus
 deriving DecidableEq, Inhabited, BEq
 
 /-- Whose zone, control, or choice a moved object uses (3 constructors). -/
@@ -588,6 +614,8 @@ deriving Inhabited, BEq, HasTextChange
 /-- Modifier flags for `DamageOp.deal` (CR 120 / 601.2d). -/
 structure DamageFlags where
   divided : Bool := false
+  /-- Damage divided evenly, rounded down, among legal targets at resolution (CR 608.2c, e.g. Fireball). -/
+  dividedEvenly : Bool := false
   trackExcess : Bool := false
   cantBePrevented : Bool := false
 deriving DecidableEq, Inhabited, BEq
@@ -712,6 +740,8 @@ structure SearchLibrarySpec where
   secondDest? : Option (DestZoneSpec × MoveMods) := none
   reveal : Bool := true
   shuffle : Bool := true
+  /-- Exile all unchosen cards from the searched zones (e.g. Doomsday). -/
+  exileRest : Bool := false
   /-- Optional condition checked after entering tapped to untap the found card. -/
   untapIf? : Option Condition := none
 deriving Inhabited, BEq, HasTextChange
@@ -734,7 +764,7 @@ inductive ResolutionChoiceKind where
 deriving Inhabited, BEq, HasTextChange
 
 /-- Player actions aligned with `RulesEvent.player` (CR 106 / 121 / 701 / 705 / 706 / 726;
-21 constructors). -/
+22 constructors). -/
 inductive PlayerOp where
   | drawCards (who : PlayerExpr) (amount : ValueExpr)
   | scry (who : PlayerExpr) (amount : ValueExpr)
@@ -744,12 +774,14 @@ inductive PlayerOp where
   | reveal (who : PlayerExpr) (objs : ObjectExpr) (count? : Option ExprCountRange := none)
   | shuffle (who : PlayerExpr)
   | addMana (who : PlayerExpr) (spec : ManaProductionSpec)
+  /-- Matching players lose all unspent mana (CR 106.4, e.g. Power Sink). -/
+  | emptyManaPool (who : PlayerExpr)
   | proliferate (who : PlayerExpr) (times : ValueExpr := .const 1)
       (targetOnly? : Option ObjectExpr := none)
   | temptWithRing (who : PlayerExpr)
   | explore (objs : ObjectExpr)
   | amass (who : PlayerExpr) (subtype : CardSubtype) (amount : ValueExpr)
-  | connive (objs : ObjectExpr)
+  | connive (objs : ObjectExpr) (amount : ValueExpr := .const 1)
   | empowerPlaneswalker (subtype : CardSubtype) (amount : ValueExpr)
   | discover (who : PlayerExpr) (amount : ValueExpr)
   | setStatus (who : PlayerExpr) (kind : PlayerStatusKind)
@@ -758,13 +790,17 @@ inductive PlayerOp where
   /-- Give `amount` counters of `kind` to each player evaluated from `who` (CR 122.1). -/
   | giveCounters (who : PlayerExpr) (kind : CounterKind) (amount : ValueExpr)
   /-- Each player matching `bidders` secretly chooses a number 0 or greater; numbers are
-  revealed and controller chooses a bidder tied for the highest number (binding
-  `stepPlayers` to that player and `stepMetric .chosenNumber` to that number). -/
-  | secretNumberBid (bidders : PlayerFilter)
+  revealed. When `trackAllExtremes := false`, controller chooses one bidder tied for the
+  highest number (`stepPlayers` = winner, `stepMetric .chosenNumber` = highest bid).
+  When `trackAllExtremes := true` (Wheel of Misfortune), `stepPlayers` = all players who
+  chose the highest number, `stepSecondaryPlayers` = all players who did not choose the
+  lowest number, and `stepMetric .chosenNumber` = highest bid. -/
+  | secretNumberBid (bidders : PlayerFilter) (trackAllExtremes : Bool := false)
   /-- CR 705.2: `who` flips a coin (binds `stepSucceeded := won`). -/
   | flipCoin (who : PlayerExpr)
-  /-- CR 706.1a: `who` rolls a `sides`-sided die (binds `stepMetric .dieResult`). -/
-  | rollDie (who : PlayerExpr) (sides : Nat := 6)
+  /-- CR 706.1a: `who` rolls `count` `sides`-sided dice (binds `stepMetric .dieResult`,
+  `stepMetric .oddCount`, and `stepMetric .evenCount`). -/
+  | rollDie (who : PlayerExpr) (sides : Nat := 6) (count : ValueExpr := .const 1)
 deriving Inhabited, BEq, HasTextChange
 
 namespace PlayerOp
@@ -780,7 +816,7 @@ def becomeMonarch (who : PlayerExpr := .you) : PlayerOp :=
 
 end PlayerOp
 
-/-- Turn-structure actions aligned with `RulesEvent.turn` (CR 500.7–8 / 725; 4 constructors). -/
+/-- Turn-structure actions aligned with `RulesEvent.turn` (CR 500.7–8 / 725; 5 constructors). -/
 inductive TurnOp where
   | extraTurn (who : PlayerExpr) (rule? : Option RuleModification := none)
   | extraPhase (phase : Phase) (afterCurrent : Bool := true)
@@ -790,16 +826,21 @@ inductive TurnOp where
   /-- CR 725: End the current `phase` immediately (exile stack, perform SBAs,
   skip straight to the next phase/step; does nothing if not currently in `phase`). -/
   | endPhase (phase : Phase)
+  /-- CR 725: End the current turn immediately (exile all objects from stack, remove
+  attacking/blocking creatures from combat, check SBAs, skip straight to cleanup step). -/
+  | endTurn
 deriving Inhabited, BEq, HasTextChange
 
 /-- Stack & mid-resolution cast actions aligned with `RulesEvent.stackObject` /
-`RulesEvent.cast` (CR 115.7d / 601 / 701.5 / 707.10 / 702.144; 6 constructors). -/
+`RulesEvent.cast` (CR 115.7d / 601 / 701.5 / 707.10 / 707.13 / 702.144; 7 constructors). -/
 inductive StackOp where
   | counterStack (objs : ObjectExpr) (exileInstead : Bool := false)
       (ifPermanentMayCastFree : Bool := false)
       (ifMatchingToBattlefield? : Option ObjectPred := none)
   | copyStackObject (objs : ObjectExpr) (copies : ValueExpr := .const 1)
       (mayChooseNewTargets : Bool := true)
+      (copier? : Option PlayerExpr := none)
+      (chooseOne : Bool := false)
   | chooseNewTargets (objs : ObjectExpr) (optional : Bool := true)
   | mayCastOrPlay (objs : ObjectExpr) (perm : GrantPlayPermSpec)
   /-- Modify the value of `X` on matching stack objects to `value` (Glava). -/
@@ -807,6 +848,9 @@ inductive StackOp where
   /-- CR 702.144a: Demonstrate copy — caster may copy the spell; if they do,
   choose an opponent who also copies the spell (opponent's copy goes on top). -/
   | demonstrateCopy (objs : ObjectExpr)
+  /-- CR 707.13: Choose an unchosen card name from `options` (tracked per permanent),
+  create a copy of that card outside the game, and let controller cast the copy paying its costs. -/
+  | createNamedCopyAndMayCast (options : Array NamedCopyCard)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Iteration domain for `Instruction.forEach` (5 constructors). -/

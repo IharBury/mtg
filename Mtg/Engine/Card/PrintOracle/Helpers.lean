@@ -77,7 +77,9 @@ def printPermDesignationTag : PermanentDesignationTag → String
 def printAsEntersChoicePhrase : AsEntersChoiceKind → String
   | .color => "a color"
   | .creatureType => "a creature type"
-  | .cardType => "a card type"
+  | .cardType allowed =>
+    if allowed.isEmpty then "a card type"
+    else orJoin (allowed.toList.map CardType.oracleWord)
   | .nonlandCardName => "a nonland card name"
   | .oddOrEven => "odd or even"
   | .numberRange lo hi => s!"a number between {lo} and {hi}"
@@ -840,7 +842,8 @@ def printSearchLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : SearchLib
     if spec.zones == .yourLibrary || spec.zones == .libraryOf .you || spec.zones.zones == #[.library] then
       s!"{printPossessivePlayer ctx targets libOwner seenSearcher} library"
     else
-      let zs := String.intercalate " and/or " (spec.zones.zones.toList.map ZoneKind.englishName)
+      let sep := if spec.exileRest then " and " else " and/or "
+      let zs := String.intercalate sep (spec.zones.zones.toList.map ZoneKind.englishName)
       s!"{printPossessivePlayer ctx targets libOwner seenSearcher} {zs}"
   let isAnyCard := spec.filter == .all #[] || spec.filter == .isKind .card
   let isSingle :=
@@ -896,7 +899,13 @@ def printSearchLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : SearchLib
   let whoPfx := match spec.searcher with
     | .you => "search"
     | w => s!"{printPlayerRef ctx targets w anaphor0} searches"
-  if spec.dest == .library .owner .top false && spec.shuffle && secondS.isEmpty && sfx.isEmpty then
+  if spec.exileRest then
+    let topS :=
+      if spec.dest == .library .owner .top false then
+        s!"on top of {printPossessivePlayer ctx targets libOwner seenSearcher} library in any order"
+      else destS
+    applyCap ctx s!"{whoPfx} {zonesS} for {cntS} {filterAndCard}{gcS} and exile the rest. Put the chosen cards {topS}{sfx}{shufS}{untapS}"
+  else if spec.dest == .library .owner .top false && spec.shuffle && secondS.isEmpty && sfx.isEmpty then
     applyCap ctx s!"{whoPfx} {zonesS} for {cntS} {filterAndCard}{gcS}{revS} then shuffle and put that card on top{untapS}"
   else
     applyCap ctx s!"{whoPfx} {zonesS} for {cntS} {filterAndCard}{gcS}{revS} put {pronWord} {destS}{sfx}{secondS}{shufS}{untapS}"

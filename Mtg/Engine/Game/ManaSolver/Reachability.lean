@@ -53,22 +53,27 @@ partial def canPaySpellCostWithConvokeImprovise (g : Game) (p : PlayerId)
     (fromHand : Bool := spellObj.zone == .hand p)
     (excludeIds : Array ObjectId := #[])
     (castFromZone : Option ZoneKind := none) : Bool :=
+  let stackDummy : GameObject :=
+    { spellObj with
+      id := noSourceSentinelId
+      zone := .stack
+      controller := some p
+      printed := face
+      status :=
+        if face.name == "" then { spellObj.status with faceDown := true }
+        else { spellObj.status with faceDown := false } }
+  let kws := KeywordAbility.merge face.keywords (g.currentKeywords stackDummy)
+  let cost : ManaCost :=
+    if kws.contains (.simple .delve) && cost.genericCount > 0 then
+      let gyCount := ((g.player p).graveyard.filter (fun id =>
+        id != spellObj.id && (g.findObject? id).any isDiscardableCard)).size
+      cost.reduceGeneric (min cost.genericCount gyCount)
+    else cost
   if g.canPaySpellCostFromSources p spellObj cost
       (fromHand := fromHand) (excludeIds := excludeIds) (castFromZone := castFromZone) then
     true
   else
-    let stackDummy : GameObject :=
-      { spellObj with
-        id := noSourceSentinelId
-        zone := .stack
-        controller := some p
-        printed := face
-        status :=
-          if face.name == "" then { spellObj.status with faceDown := true }
-          else { spellObj.status with faceDown := false } }
-    let hasConvoke :=
-      KeywordAbility.hasConvoke face.keywords ||
-        KeywordAbility.hasConvoke (g.currentKeywords stackDummy)
+    let hasConvoke := KeywordAbility.hasConvoke kws
     let hasImprovise := g.spellHasImprovise face p (spellObj? := some stackDummy)
     if !hasConvoke && !hasImprovise then false
     else
@@ -328,13 +333,14 @@ partial def hasUsableNonPlainManaAbility (g : Game) (p : PlayerId)
   let canPayEffCost (o : GameObject) (d : ManaAbilityDef) (effCost : ManaCost) : Bool :=
     if !effCost.includesManaPayment then true
     else
-      let spendEff := ManaSpend.forAbility (g.types o) (g.supertypes o) (g.subtypes o)
+      let spendEff := g.withSpendAsAnyColor p
+        (ManaSpend.forAbility (g.types o) (g.supertypes o) (g.subtypes o)) (forSource? := some o.id)
       let effSrcs :=
         plainManaSrcs.filter fun (src, _) =>
           !(d.tap && src.id == o.id) && !propTapReservedIds.contains src.id
       let picksOkWith (extraTapped : Array ObjectId) : Bool :=
         existsValidDCrewAndPicks o d extraTapped
-      let pcEff := parseManaCost effCost
+      let pcEff := parseManaCost effCost spendEff
       let poolEffVec := (g.player p).manaPool.spendableVec spendEff
       let preparedEff := effSrcs.filterMap fun (src, types) =>
         g.prepareManaSource src types effCost spendEff none (needSingleTapResolution := false)
@@ -460,8 +466,12 @@ partial def hasUsableNonPlainManaAbility (g : Game) (p : PlayerId)
                     match t with
                     | .colored c =>
                       let req :=
-                        prop.cost.symbolsIncludingColor c > 0 ||
-                          otherManaCosts.any (fun (o2, d2, c2) => canChainTo o d o2 d2 && c2.symbolsIncludingColor c > 0)
+                        spend.spendColorAsAny.contains c ||
+                          prop.cost.symbolsIncludingColor c > 0 ||
+                          otherManaCosts.any (fun (o2, d2, c2) =>
+                            canChainTo o d o2 d2 &&
+                              (c2.symbolsIncludingColor c > 0 ||
+                                g.playerCanSpendManaAsAnyColor p (some c) (some o2.id)))
                       if !req then
                         if !seenZero then
                           seenZero := true
@@ -478,7 +488,9 @@ partial def hasUsableNonPlainManaAbility (g : Game) (p : PlayerId)
                   otherManaCosts.any (fun (o2, d2, eff2) =>
                     canChainTo o d o2 d2 &&
                       simPool.coveredMana eff2
-                        (ManaSpend.forAbility (g.types o2) (g.supertypes o2) (g.subtypes o2)) > 0))
+                        (g.withSpendAsAnyColor p
+                          (ManaSpend.forAbility (g.types o2) (g.supertypes o2) (g.subtypes o2))
+                          (forSource? := some o2.id)) > 0))
 
 end Game
 end Mtg.Engine

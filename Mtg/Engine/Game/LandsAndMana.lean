@@ -191,7 +191,7 @@ def dedupZeroReqManaTypes (g : Game) (src : GameObject) (types : Array ManaType)
             | none => (#[], none)
           | none => (#[], none)
         let extra := g.extraMountainRedFromTap src base
-        if cost.symbolsIncludingColor c == 0 && base == #[t] then
+        if !spend.spendColorAsAny.contains c && cost.symbolsIncludingColor c == 0 && base == #[t] then
           let rn := (r, extra.size)
           if !seenZero.contains rn then
             seenZero := seenZero.push rn

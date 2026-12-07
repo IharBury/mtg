@@ -84,13 +84,39 @@ def canActivateManaAbility (g : Game) (p : PlayerId) : Bool :=
       q == p && cost.hasMana
     | _ => false
 
-/-- Triggered tap-for-mana mana abilities (CR 106.12 / 605.1b / 605.4a, e.g. Forsaken Monument):
-resolve immediately without using the stack when `p` taps `srcSnap` to activate a mana ability
-that produces `baseMana`. -/
+/-- Triggered tap-for-mana mana abilities (CR 106.12 / 605.1b / 605.4a, e.g. Forsaken Monument,
+Wild Growth, High Tide): resolve immediately without using the stack when `p` taps `srcSnap`
+to activate a mana ability that produces `baseMana`. -/
 def triggeredTapForManaUnits (g : Game) (p : PlayerId) (srcSnap : EventObject)
     (baseMana : Array ManaType) : Array (PlayerId × Array ManaUnit) := Id.run do
   if baseMana.isEmpty then return #[]
   let mut out : Array (PlayerId × Array ManaUnit) := #[]
+  let recipientOf (env : EvalEnv) (eff : Effect) (fallback : PlayerId) : PlayerId :=
+    match eff.body with
+    | .player (.addMana whoExpr _) =>
+      (EvalExpr.evalPlayer g env whoExpr)[0]?.getD fallback
+    | _ => fallback
+  let emitUnits (env : EvalEnv) (trigSrcId : Option ObjectId) (eff : Effect)
+      (fallbackCtrl : PlayerId) (acc : Array (PlayerId × Array ManaUnit)) :
+      Array (PlayerId × Array ManaUnit) :=
+    match eff.manaProduction? with
+    | some mp =>
+      let addTypes :=
+        match g.evalManaSpec env mp.spec with
+        | .fixed ts => ts
+        | .oneOf ts n => match ts[0]? with | some t => Array.replicate n t | none => #[]
+        | .combination ts n => match ts[0]? with | some t => Array.replicate n t | none => #[]
+        | .colorAmong ts incC => match ts[0]? with | some t => #[t] | none => if incC then #[.colorless] else #[]
+      if !addTypes.isEmpty then
+        let recip := recipientOf env eff fallbackCtrl
+        if g.stillInGame recip then
+          let units := addTypes.map fun t =>
+            ({ mana := t, source := trigSrcId, restriction := mp.restriction,
+               riders := mp.allRiders, keepUntilEndOfTurn := mp.dontLoseUntilEot } : ManaUnit)
+          acc.push (recip, units)
+        else acc
+      else acc
+    | none => acc
   for trigSrc in g.battlefield do
     let trigCtrl := (g.controllerOf trigSrc).getD trigSrc.owner
     if g.stillInGame trigCtrl then
@@ -99,6 +125,7 @@ def triggeredTapForManaUnits (g : Game) (p : PlayerId) (srcSnap : EventObject)
         sourceId := some trigSrc.id
         triggerSubjectId := srcSnap.id
         triggerSubjectSnapshot := some srcSnap
+        triggerPlayers := #[(.actor, p)]
       }
       for ab in g.triggeredAbilities trigSrc do
         if ab.isManaAbility then
@@ -113,20 +140,33 @@ def triggeredTapForManaUnits (g : Game) (p : PlayerId) (srcSnap : EventObject)
                 mType?.all (fun mt => baseMana.contains mt) &&
                 EvalExpr.evalObjectPred g env (.lki srcSnap) srcPred &&
                 ab.interveningIf?.all (EvalExpr.evalCondition g env) then
-              match ab.effect.manaProduction? with
-              | some mp =>
-                let addTypes :=
-                  match g.evalManaSpec env mp.spec with
-                  | .fixed ts => ts
-                  | .oneOf ts n => match ts[0]? with | some t => Array.replicate n t | none => #[]
-                  | .combination ts n => match ts[0]? with | some t => Array.replicate n t | none => #[]
-                  | .colorAmong ts incC => match ts[0]? with | some t => #[t] | none => if incC then #[.colorless] else #[]
-                if !addTypes.isEmpty then
-                  let units := addTypes.map fun t =>
-                    ({ mana := t, source := some trigSrc.id, restriction := mp.restriction,
-                       riders := mp.allRiders, keepUntilEndOfTurn := mp.dontLoseUntilEot } : ManaUnit)
-                  out := out.push (trigCtrl, units)
-              | none => pure ()
+              out := emitUnits env (some trigSrc.id) ab.effect trigCtrl out
+          | _ => pure ()
+  for dt in g.delayedTriggers do
+    if g.stillInGame dt.controller then
+      if let .generic pat _ intIf? eff _ _ _ _ := dt.kind then
+        let ab := TriggeredAbility.mkTrigger pat eff (interveningIf? := intIf?)
+        if ab.isManaAbility then
+          match pat with
+          | .activateAbility who srcPred (.tappedForMana _) _
+          | .activateAbility who srcPred .manaAbility _ =>
+            let mType? : Option ManaType :=
+              match pat with
+              | .activateAbility _ _ (.tappedForMana mt) _ => mt
+              | _ => none
+            let env : EvalEnv := {
+              controller := dt.controller
+              sourceId := dt.source.map (·.id)
+              triggerSubjectId := srcSnap.id
+              triggerSubjectSnapshot := some srcSnap
+              triggerPlayers := #[(.actor, p)]
+              stepEnv := dt.stepEnv
+            }
+            if EvalExpr.matchesPlayerFilter g env who p &&
+                mType?.all (fun mt => baseMana.contains mt) &&
+                EvalExpr.evalObjectPred g env (.lki srcSnap) srcPred &&
+                intIf?.all (EvalExpr.evalCondition g env) then
+              out := emitUnits env (dt.source.map (·.id)) eff p out
           | _ => pure ()
   return out
 
@@ -140,29 +180,32 @@ def proposedRestrictionSource (g : Game) (prop : ProposedSpell) : Option GameObj
     | none => some prop.original
   | .turnFaceUp => none
 
-/-- What paying `prop` is for, as `ManaSpendRestriction` checks see it (CR 106.6). -/
+/-- What paying `prop` is for, as `ManaSpendRestriction` and CR 609.4b checks see it (CR 106.6). -/
 def proposedManaSpend (g : Game) (prop : ProposedSpell) : ManaSpend :=
-  match prop.kind with
-  | .activatedAbility =>
-    match g.proposedRestrictionSource prop with
-    | some src =>
-      { equip := prop.activation.any (·.isEquip)
-        abilitySourceTypes := g.types src
-        abilitySourceSupertypes := g.supertypes src
-        abilitySourceSubtypes := g.subtypes src }
-    | none =>
-      { equip := prop.activation.any (·.isEquip) }
-  | .turnFaceUp => {}
-  | .spell =>
-    match g.findObject? prop.spellId with
-    | some o =>
-      { spell := true, fromHand := prop.original.zone == .hand prop.caster
-        castFromZone := some prop.original.zone.kind
-        supertypes := g.supertypes o
-        types := g.types o
-        subtypes := g.subtypes o
-        isCommander := o.isCommander || prop.original.isCommander }
-    | none => {}
+  let base : ManaSpend :=
+    match prop.kind with
+    | .activatedAbility =>
+      match g.proposedRestrictionSource prop with
+      | some src =>
+        { equip := prop.activation.any (·.isEquip)
+          abilitySourceTypes := g.types src
+          abilitySourceSupertypes := g.supertypes src
+          abilitySourceSubtypes := g.subtypes src }
+      | none =>
+        { equip := prop.activation.any (·.isEquip) }
+    | .turnFaceUp => {}
+    | .spell =>
+      match g.findObject? prop.spellId with
+      | some o =>
+        { spell := true, fromHand := prop.original.zone == .hand prop.caster
+          castFromZone := some prop.original.zone.kind
+          supertypes := g.supertypes o
+          types := g.types o
+          subtypes := g.subtypes o
+          isCommander := o.isCommander || prop.original.isCommander }
+      | none => {}
+  g.withSpendAsAnyColor prop.caster base
+    (forSource? := if prop.kind == .activatedAbility then prop.sourceId else none)
 
 /-- Whether mana with restriction `r` may be spent on `prop` (CR 106.6). -/
 def restrictionAllowsProposed (g : Game) (r : Option ManaSpendRestriction) (prop : ProposedSpell) : Bool :=
@@ -182,7 +225,8 @@ def manaAbilityIndexForWithDefs (g : Game) (o : GameObject) (defs : Array ManaAb
   let activeProp? := prop? <|> g.proposedSpell
   let hasSpendContext := activeProp?.isSome || spend != ({} : ManaSpend)
   let sinceIdx := (g.targetProposalCheckpoint?.map (·.eventsSize)).getD g.events.size
-  let abSpend := ManaSpend.forAbility (g.types o) (g.supertypes o) (g.subtypes o)
+  let abSpend := g.withSpendAsAnyColor p
+    (ManaSpend.forAbility (g.types o) (g.supertypes o) (g.subtypes o)) (forSource? := some o.id)
   let propTapReserved : Array ObjectId :=
     match activeProp? with
     | some prop => g.proposedTapReservedIds prop sinceIdx

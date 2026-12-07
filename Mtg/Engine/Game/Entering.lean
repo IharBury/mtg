@@ -157,13 +157,14 @@ def resolveAuraSpell (g : Game) (entry : StackEntry) (obj : GameObject) : Game :
       | none => g
   else
   match entry.targets[0]? with
-  | some (Target.permanent hostId) =>
+  | some (Target.permanent hostId) | some (Target.card hostId) =>
     match g.findObject? hostId with
     | some host =>
       let effCtrl := (g.controllerOf obj).getD entry.controller
       let auraAsPerm := { obj with controller := some effCtrl }
       let targetLegal :=
-        entry.targets.isEmpty || g.canBeTargetedBy entry.controller host (some obj.id)
+        entry.targets.isEmpty || !host.isOnBattlefield ||
+          g.canBeTargetedBy entry.controller host (some obj.id)
       if targetLegal && g.auraObjCanEnchant host auraAsPerm then
         let hostName := g.name host
         let (g, newId) := g.putOntoBattlefield obj.id entry.controller
@@ -183,7 +184,28 @@ def resolveAuraSpell (g : Game) (entry : StackEntry) (obj : GameObject) : Game :
       else
         toGraveyard g
     | none => toGraveyard g
-  | _ => toGraveyard g
+  | some (Target.player hostP) =>
+    let effCtrl := (g.controllerOf obj).getD entry.controller
+    let auraAsPerm := { obj with controller := some effCtrl }
+    if g.playerCanBeTargetedBy entry.controller hostP (some obj.id) &&
+        g.auraObjCanEnchantPlayer hostP auraAsPerm then
+      let hostName := (g.player hostP).name
+      let (g, newId) := g.putOntoBattlefield obj.id entry.controller
+        (attachedToPlayer := some hostP) (verb := some .resolve) (actor := some entry.controller)
+        (cause := finishCause)
+      if let .chooseReplacement .. := g.pending then
+        g.chainWork (.afterLastPermanentEnters (some obj.id))
+      else
+        match g.findObject? newId with
+        | some o =>
+          if o.isOnBattlefield then
+            let g := g.logMsg s!"{g.name o} enters the battlefield attached to {hostName}"
+            g.afterPermanentEnters (g.object! newId)
+          else g
+        | none => g
+    else
+      toGraveyard g
+  | none => toGraveyard g
 
 /-- Resolve an Adventure: apply its effect, then exile the card and grant
 permission to cast the permanent (CR 716.3d). A copy of an Adventure spell was

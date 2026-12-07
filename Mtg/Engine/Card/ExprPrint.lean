@@ -189,6 +189,10 @@ private partial def printPlayerPred (ctx : PrintCtx) : PlayerPred → String
     | _ =>
       let noun := printObjectFilter { ctx with plural := true, capitalize := false } f
       s!"controls {printValueExpr { ctx with capitalize := false } minC} or more {noun}"
+  | .controlsMoreThan other pred =>
+    let noun := printObjectPredParts { ctx with plural := true, capitalize := false } pred .battlefield
+    let otherS := printPlayerExpr { ctx with capitalize := false } other
+    s!"controls more {noun} than {otherS}"
   | .isSeat _ | .thatPlayer => "is that player"
   | .matchesExpr who => s!"is {printPlayerExpr { ctx with capitalize := false } who}"
 
@@ -208,6 +212,7 @@ private partial def printPlayerExpr (ctx : PrintCtx) : PlayerExpr → String
   | .triggerPlayer .giftOpponent => "the chosen opponent"
   | .triggerPlayer .assistingPlayer => "that player"
   | .stepPlayers _ => "that player"
+  | .stepSecondaryPlayers _ => "each player who didn't choose the lowest number"
   | .enchantedPlayer => "enchanted player"
   | .matching rel .any =>
     match rel with
@@ -343,6 +348,7 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
       let whenS := if thisTurnOnly then " this turn" else ""
       s!"that dealt {dmg}{recS}{whenS}"
     | .wasDealtDamageThisTurn => "that was dealt damage this turn"
+    | .wasDealtDamageByThisThisTurn => s!"dealt damage by {ctx.selfRef} this turn"
     | .receivedCounterThisTurn kind? byPlayer? =>
       let kS := match kind? with
         | some k => s!"one or more {k.oracleName} counters"
@@ -368,6 +374,8 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
   | .hasSupertype s => { acc with superMods := acc.superMods ++ [s!"non{s.oracleWord}"] }
   | .hasSubtype (.literal s) => { acc with subtypeMods := acc.subtypeMods ++ [s!"non-{s.englishName}"] }
   | .hasType t => { acc with nonTypeMods := acc.nonTypeMods ++ [s!"non{t.oracleWord}"] }
+  | .controlledBy { relation := .you, pred := .any } =>
+    { acc with ctrlSuffix := acc.ctrlSuffix ++ ["you don't control"] }
   | .ownedBy { relation := .you, pred := .any } =>
     if acc.ctrlSuffix.contains "you control" then
       { acc with ctrlSuffix := acc.ctrlSuffix ++ ["but don't own"] }
@@ -517,6 +525,10 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
     { acc with thatClauses := acc.thatClauses ++ ["of the chosen type"] }
   | .hasType t =>
     { acc with typeWords := acc.typeWords ++ [if ctx.plural && typeIsHead then t.pluralName else t.oracleWord] }
+  | .isKind .singleTargetSpell => { acc with withClauses := acc.withClauses ++ ["a single target"] }
+  | .isKind .noAbilities => { acc with withClauses := acc.withClauses ++ ["no abilities"] }
+  | .isKind .hasManaAbility => { acc with withClauses := acc.withClauses ++ ["mana abilities"] }
+  | .isKind .ofChosenCardType => { acc with thatClauses := acc.thatClauses ++ ["of the chosen type"] }
   | .isKind _ | .all _ => acc
   | .any ps => addObjectPredAnyAtom ctx zones typeIsHead hasCard hasSpell hasPermCard hasToken a ps acc
   | _ => addObjectPredAtomTail ctx zones a acc
@@ -541,7 +553,8 @@ private partial def printObjectPredParts (ctx : PrintCtx) (pred : ObjectPred)
   let hasCard := atoms.any (· == .isKind .card)
   let hasPermCard := atoms.any (· == .isKind .permanentCard)
   let hasModalSpell := atoms.any (· == .isKind .modalSpell)
-  let hasSpell := atoms.any (· == .isKind .spell) || hasModalSpell
+  let hasSingleTargetSpell := atoms.any (· == .isKind .singleTargetSpell)
+  let hasSpell := atoms.any (· == .isKind .spell) || hasModalSpell || hasSingleTargetSpell
   let hasToken := atoms.any (· == .isToken true)
   let typeIsHead := !hasCard && !hasPermCard && !hasSpell && !hasToken && isBf
   let initAcc : PredPartAcc := {
@@ -712,6 +725,8 @@ private partial def printValueExpr (ctx : PrintCtx) : ValueExpr → String
     s!"the number of times {printObjectExpr { ctx with plural := false, capitalize := false } obj}'s replicate cost was paid"
   | .castCount .modesChosen obj =>
     s!"the number of times you chose a mode for {printObjectExpr { ctx with plural := false, capitalize := false } obj}"
+  | .castCount .storm obj =>
+    s!"the number of spells cast before {printObjectExpr { ctx with plural := false, capitalize := false } obj} this turn"
   | .stepMetric .movedCount _ => "the number of cards moved this way"
   | .stepMetric .createdCount _ => "the number of tokens created this way"
   | .stepMetric .damageDealt _ => "the amount of damage dealt this way"
@@ -721,6 +736,10 @@ private partial def printValueExpr (ctx : PrintCtx) : ValueExpr → String
   | .stepMetric .sumPower _ => "the total power of creatures affected this way"
   | .stepMetric .chosenNumber _ => "the chosen number"
   | .stepMetric .dieResult _ => "the result"
+  | .stepMetric .maxMovedPerPlayer _ => "the greatest number of cards a player discarded this way"
+  | .stepMetric .oddCount _ => "the number of odd results"
+  | .stepMetric .evenCount _ => "the number of even results"
+  | .targetCount => "the number of targets"
   | .chosenNumberOnSource => "the chosen number"
   | .countSacrificedThisTurn who pred exclCost =>
     let whoS := if who == .you then "you've" else s!"{printPlayerExpr { ctx with capitalize := false } who} has"
@@ -730,6 +749,8 @@ private partial def printValueExpr (ctx : PrintCtx) : ValueExpr → String
   | .binary .mul (.const 2) x => s!"twice {printValueExpr { ctx with capitalize := false } x}"
   | .binary .divFloor x (.const 2) =>
     s!"half {printValueExpr { ctx with capitalize := false } x}, rounded down"
+  | .binary .divCeil x (.const 2) =>
+    s!"half {printValueExpr { ctx with capitalize := false } x}, rounded up"
   | .binary .add a b =>
     s!"{printValueExpr { ctx with capitalize := false } a} plus {printValueExpr { ctx with capitalize := false } b}"
   | .binary .sub a b =>
@@ -738,6 +759,8 @@ private partial def printValueExpr (ctx : PrintCtx) : ValueExpr → String
     s!"{printValueExpr { ctx with capitalize := false } a} times {printValueExpr { ctx with capitalize := false } b}"
   | .binary .divFloor a b =>
     s!"{printValueExpr { ctx with capitalize := false } a} divided by {printValueExpr { ctx with capitalize := false } b}, rounded down"
+  | .binary .divCeil a b =>
+    s!"{printValueExpr { ctx with capitalize := false } a} divided by {printValueExpr { ctx with capitalize := false } b}, rounded up"
   | .binary .max a b =>
     s!"the greater of {printValueExpr { ctx with capitalize := false } a} and {printValueExpr { ctx with capitalize := false } b}"
   | .binary .min a b =>
@@ -909,6 +932,10 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
   | .playerPred .you (.hasDesignation .citysBlessing) => "you have the city's blessing"
   | .playerPred .you (.hasDesignation .enduringStory) => "you have an enduring story"
   | .playerPred .you .isMonarch => "you're the monarch"
+  | .playerPred .you .isDefendingPlayer => "you're the defending player"
+  | .playerPred (.matching .opponent (.controlsMoreThan .you pred)) .any =>
+    let noun := printObjectPredParts { ctx with plural := true, capitalize := false } pred .battlefield
+    s!"an opponent controls more {noun} than you"
   | .playerPred who pred =>
     s!"{printPlayerExpr { ctx with capitalize := false } who} {printPlayerPred { ctx with capitalize := false } pred}"
   | .castPred cp => printCastPred cp

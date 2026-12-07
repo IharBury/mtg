@@ -296,9 +296,11 @@ namespace Game
   | .graveyardCastPermission options =>
     defaultGyCastPermAction g p options forAgent
   | .payLifeAmount _ _ => .decline
+  | .chooseNamedCopyCard _ options =>
+    if options.isEmpty then .decline else .chooseMode 0
 
 @[noinline] private def defaultPayProposalCostAction (g : Game) (p : PlayerId)
-    (sourceId : ObjectId) (kind : ProposalCostKind) : Action :=
+    (sourceId : ObjectId) (kind : ProposalCostKind) (forAgent : Bool) : Action :=
   match kind with
   | .costPicks picks _ =>
     let tapSrc := g.proposedSpell.any (·.tapSource)
@@ -382,6 +384,17 @@ namespace Game
     match (g.beholdQualityCandidates p quality)[0]? with
     | some id => .choosePermanents #[id]
     | none => .decline
+  | .delve maxCards =>
+    if !forAgent || maxCards == 0 then .decline
+    else
+      let gy := (g.player p).graveyard.filter (fun id => (g.findObject? id).any isDiscardableCard)
+      let take := min maxCards gy.size
+      if take == 0 then .decline
+      else .choosePermanents (gy.extract 0 take)
+  | .havePlayerGainLife _ opponents =>
+    match opponents.findIdx? (fun opp => g.stillInGame opp && !g.playerCantGainLife opp) with
+    | some idx => .chooseMode idx
+    | none => .decline
 
 /-- A legal default answer to `choice` for `p`. When `forAgent := false`
 (`applyIdle`), uses conservative defaults; when `forAgent := true`
@@ -404,9 +417,39 @@ def defaultChoiceAction (g : Game) (p : PlayerId) (choice : ResolutionChoice)
       match searchList.find? (canDefaultCastCard g p spec) with
       | some id => if spec.acceptSingle && !forAgent && spec.cleanup != .none then .accept else .cast id
       | none => .decline
-  | .retargetStackObjects .. => .decline
+  | .retargetStackObjects targets slotIdx staged _ mustChange =>
+    if !mustChange then .decline
+    else
+      match targets[0]? with
+      | none => .decline
+      | some c =>
+        match g.findObject? c, g.stackEntry? c with
+        | some obj, some e =>
+          if h : slotIdx < e.targets.size then
+            let curT := e.targets[slotIdx]
+            let baseStaged := if staged.isEmpty then e.targets else staged
+            let spec := g.targetSpecOf obj
+            let selfSource := obj.sourceId.orElse (fun _ => if obj.zone == .stack then some obj.id else none)
+            let selfStackId := if obj.zone == .stack then some obj.id else none
+            let totalPos := e.targets.size + e.skippedOptionalSlots.size
+            let posIndices : Array Nat :=
+              if e.skippedOptionalSlots.isEmpty then (List.range e.targets.size).toArray
+              else ((List.range totalPos).filter (fun s => !e.skippedOptionalSlots.contains s)).toArray
+            let actualPos := posIndices[slotIdx]?.getD slotIdx
+            let stagedSlots := Game.targetSlotsForPosIndices spec posIndices baseStaged
+            let legal := g.legalTargetsForSlot e.controller (spec.slotAtPos actualPos) selfSource selfStackId stagedSlots
+            match legal.find? (fun t =>
+                t != curT &&
+                  (slotIdx + 1 < e.targets.size ||
+                    g.validTargetArrayForEntry e obj spec (baseStaged.set! slotIdx t) (allowUnchangedIllegal := true))) with
+            | some (.permanent oid) | some (.card oid) => .choosePermanents #[oid]
+            | some (.player pid) => .chooseMode pid.idx
+            | none => .decline
+          else .decline
+        | _, _ => .decline
+
   | .payProposalCost sourceId kind =>
-    defaultPayProposalCostAction g p sourceId kind
+    defaultPayProposalCostAction g p sourceId kind forAgent
   | .chooseEnteringAttackTarget remaining .. =>
     match remaining[0]? with
     | some item => if item.options.isEmpty then .decline else .chooseMode 0

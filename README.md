@@ -295,6 +295,23 @@ The first slice of the engine models the two-player game:
   all-zones color additions, sequential top-library picks, repeat-while mill
   loops, spell-cast and combat-attacker/blocker limit rules, combat-damage
   prevention, and its official Gatherer Oracle rulings
+- *Secret Lair Drop: The Zeta Set* (SLZ): every unique official Gatherer SLZ
+  card is parsed from official Gatherer Oracle text and modeled, including
+  Delve (CR 702.66), Dredge (CR 702.52), Overload (CR 702.96), Storm
+  (CR 702.40), Connive X (CR 701.50), ending the turn (CR 725.1), graveyard-targeting
+  reanimation Auras (*Animate Dead*) and player-attached Curses (*Cruel Reality*),
+  combined library-and-graveyard exile search (*Doomsday*), empty-library win
+  replacements (*Laboratory Maniac*), mandatory target redirection
+  (*Imp's Mischief*), opponent-controlled spell copies (*Chain of Vapor*),
+  imprint copy-and-cast triggers (*Panoptic Mirror*), named card-copy creation
+  and once-per-name tracking (*Garth One-Eye*), all-extreme secret bidding
+  (*Wheel of Misfortune*), multi-die odd/even rolls (*Clown Car*), divided-evenly
+  damage with target-count cost increases (*Fireball*), opponent life-gain
+  alternative costs (*Invigorate*), any-color mana spending (*Chromatic Orrery*,
+  *Quicksilver Elemental*), triggered mana abilities (*High Tide*, *Wild Growth*),
+  no-abilities combat damage assignment (*Ruxa, Patient Professor*), CR 613.8
+  land-subtype dependencies (*Urborg, Tomb of Yawgmoth*), and its official
+  Gatherer Oracle rulings
 - cleanup without priority except the CR 514.3a state-based-action window
 - a console demo with a heuristic opponent or multiplayer interactive play,
   including choosing the starting player (CR 103.1), `autopay` to activate

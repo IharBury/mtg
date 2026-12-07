@@ -186,6 +186,12 @@ partial def renderCostItem (ctx : PrintCtx) (item : CostItem) : String :=
         | .const n => s!"{englishNumber n.toNat} cards"
         | _ => s!"{ToOracle.toOracle { ctx with capitalize := false } cnt} cards"
       s!"have {ToOracle.toOracle { ctx with capitalize := false } who} draw {cardsS}"
+    | .havePlayerGainLife who amt =>
+      let whoS :=
+        match who with
+        | .chosenBy .you (.exact 1) { relation := .opponent, pred := .any } => "an opponent"
+        | _ => ToOracle.toOracle { ctx with capitalize := false } who
+      s!"have {whoS} gain {ToOracle.toOracle { ctx with capitalize := false } amt} life"
     | .forage => "forage"
     | .or choices =>
       let parts := choices.toList.map fun c =>
@@ -583,6 +589,10 @@ def toOracleStr (ctx : PrintCtx) (kw : KeywordAbility) : String :=
       s!"champion {indefinite noun} {noun}"
     | .vanishing 0 => "vanishing"
     | .vanishing n => s!"vanishing {n}"
+    | .overload cost =>
+      if cost.isManaOnly && !cost.isEmpty then s!"overload {cost.manaCost}"
+      else s!"overload—{cost.toNotation}."
+    | .dredge n => s!"dredge {n}"
   if ctx.capitalize then capitalizeAscii raw else raw
 
 instance : ToOracle KeywordAbility := ⟨toOracleStr⟩

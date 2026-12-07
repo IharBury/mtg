@@ -1,4 +1,5 @@
 import Mtg.Engine.Game.EvalExpr
+import Mtg.Engine.Game.Layers.CombatQueries
 import Mtg.Engine.Game.Layers.PlayPermissions
 
 /-!
@@ -133,7 +134,7 @@ def landPlaysAllowed (g : Game) (p : PlayerId) : Nat :=
 
 /-- Lands remaining this turn (CR 305.2 / 305.3 / 116.2a). -/
 def canPlayLand (g : Game) (p : PlayerId) : Bool :=
-  g.asSorcery? p && g.loggedLandsPlayed p < g.landPlaysAllowed p
+  g.asSorcery? p && !g.playerCantPlayLands p && g.loggedLandsPlayed p < g.landPlaysAllowed p
 
 /-- Actual spell mana value of `card` cast as `face` (CR 118.9c / 202.3e / 702.37c). -/
 def actualCastManaValue (g : Game) (card : GameObject) (face : CardDef) : Nat :=
@@ -686,6 +687,21 @@ def playLandZoneError (g : Game) (p : PlayerId) (o : GameObject) : String :=
     "You may not play that card from the top of your library"
   else
     "That card is not in your hand"
+
+/-- Enrich `spend` with active CR 609.4b any-color mana-spending effects for `p`
+(Chromatic Orrery for any mana, Quicksilver Elemental for `{U}` on its activated
+abilities). Leaves `ManaCost` symbols untouched so `{C}` (CR 107.4c), `{A/B}` /
+`{2/C}` (CR 107.4e), and `{C/P}` pay-2-life alternatives (CR 107.4f) are preserved. -/
+def withSpendAsAnyColor (g : Game) (p : PlayerId) (spend : ManaSpend := {})
+    (forSource? : Option ObjectId := none) : ManaSpend :=
+  if g.playerCanSpendManaAsAnyColor p none forSource? then
+    { spend with spendAsAnyColor := true }
+  else
+    let wild := Color.all.foldl (fun acc c =>
+      if g.playerCanSpendManaAsAnyColor p (some c) forSource? then
+        acc.union (ColorSet.singleton c)
+      else acc) spend.spendColorAsAny
+    { spend with spendColorAsAny := wild }
 
 end Game
 end Mtg.Engine

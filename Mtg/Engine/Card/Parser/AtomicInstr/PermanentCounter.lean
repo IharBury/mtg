@@ -552,7 +552,11 @@ def parseSubjectPermOp? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) 
       return some (.player (.explore obj), true, ctx1)
   if let some objStr := (sl.dropSuffixLow? " connives").orElse (fun _ => sl.dropSuffixLow? " connive") then
     if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
-      return some (.player (.connive obj), true, ctx1)
+      return some (.player (.connive obj (.const 1)), true, ctx1)
+  if let some (objStr, amtStr) := (sl.splitFirstLow? " connives ").orElse (fun _ => sl.splitFirstLow? " connive ") then
+    if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+      if let some amt := parseValueWithCtx ctx1 amtStr then
+        return some (.player (.connive obj amt), true, ctx1)
   if let some (objStr, phaseTail) := (sl.splitFirstLow? " phases out").orElse (fun _ => sl.splitFirstLow? " phase out") then
     if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
       let untilP? : Option PlayerExpr :=

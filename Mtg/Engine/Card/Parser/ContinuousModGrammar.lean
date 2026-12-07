@@ -30,6 +30,8 @@ private def exactContinuousModMap : Std.HashMap String ContinuousModification :=
   Std.HashMap.ofList [
     ("loses all abilities", .loseAllAbilities),
     ("lose all abilities", .loseAllAbilities),
+    ("loses all other card types and abilities", .loseAllAbilities),
+    ("lose all other card types and abilities", .loseAllAbilities),
     ("has all creature types", .addAllCreatureTypes),
     ("have all creature types", .addAllCreatureTypes),
     ("is all creature types", .addAllCreatureTypes),
@@ -207,6 +209,8 @@ partial def parseContinuousModAtom? (qp : QuotedAbilityParsers) (ctx : Discourse
     let (inAdd, core1) :=
       match (dropSuffixCI? bRest " in addition to its other creature types").orElse fun _ =>
           (dropSuffixCI? bRest " in addition to their other creature types").orElse fun _ =>
+          (dropSuffixCI? bRest " in addition to its other land types").orElse fun _ =>
+          (dropSuffixCI? bRest " in addition to their other land types").orElse fun _ =>
           (dropSuffixCI? bRest " in addition to its other types").orElse fun _ =>
           dropSuffixCI? bRest " in addition to their other types" with
       | some c => (true, c)
@@ -238,11 +242,13 @@ partial def parseContinuousModAtom? (qp : QuotedAbilityParsers) (ctx : Discourse
       let mut tys : Array CardType := #[]
       let mut subs : Array CardSubtype := #[]
       let mut cols := ColorSet.empty
+      let mut explicitColorless := false
       let mut inlinePt? : Option (ValueExpr × ValueExpr) := ptPair?
       let mut ok := true
       for w in ws do
         let wl := lower w
-        if wl == "and" || wl == "colorless" then pure ()
+        if wl == "and" then pure ()
+        else if wl == "colorless" then explicitColorless := true
         else if w.contains '/' then
           match w.splitOn "/" with
           | [p0, p1] =>
@@ -286,6 +292,8 @@ partial def parseContinuousModAtom? (qp : QuotedAbilityParsers) (ctx : Discourse
           ms := ms.push (.setBasePT (some pv) (some tv))
         if !cols.isColorless then
           ms := ms.push (.modifyColors { mode := if inAdd then .add else .set, colors := cols })
+        else if explicitColorless then
+          ms := ms.push (.modifyColors { mode := .set, colors := ColorSet.empty })
         ms := ms ++ extraWithMods
         match ms.toList with
         | [m] => return some (m, ctx)
@@ -308,13 +316,22 @@ partial def parseContinuousMod? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
       let rhsFull := verbWord ++ " " ++ rhs
       match parseContinuousModAtom? qp ctx lhs, parseContinuousMod? qp ctx rhsFull with
       | some (m1, _), some (m2, c2) =>
-        let flat :=
+        let rawItems : Array ContinuousModification :=
           match m1, m2 with
-          | .all a, .all b => .all (a ++ b)
-          | .all a, b => .all (a.push b)
-          | a, .all b => .all (#[a] ++ b)
-          | a, b => .all #[a, b]
-        return some (flat, c2)
+          | .all a, .all b => a ++ b
+          | .all a, b => a.push b
+          | a, .all b => #[a] ++ b
+          | a, b => #[a, b]
+        -- CR 613.7: `"is a colorless land with \"{T}: Add {C}\" and loses all other card types and abilities"`
+        -- loses existing abilities before gaining the granted ability in Layer 6.
+        let orderedItems : Array ContinuousModification :=
+          if rawItems.any (· == .loseAllAbilities) &&
+              rawItems.any (fun | .grantActivated _ => true | _ => false) then
+            let nonGrants := rawItems.filter (fun | .grantActivated _ => false | _ => true)
+            let grants := rawItems.filter (fun | .grantActivated _ => true | _ => false)
+            nonGrants ++ grants
+          else rawItems
+        return some (.all orderedItems, c2)
       | _, _ => pure ()
   return none
 

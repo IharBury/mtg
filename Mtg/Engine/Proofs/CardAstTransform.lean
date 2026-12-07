@@ -92,7 +92,7 @@ theorem id_mapCostItem (item : CostItem) : ({} : AstTransform).mapCostItem item 
     rw [id_mapCostCountSpec cnt, ExprTransform.id_mapZoneSetSpec zs, id_mapSelfOrFilter what]
   | .putCounters cnt _ tgt =>
     unfold mapCostItem; rw [ExprTransform.id_mapValueExpr cnt, id_mapCounterCostTarget tgt]
-  | .havePlayerDraw who cnt =>
+  | .havePlayerDraw who cnt | .havePlayerGainLife who cnt =>
     unfold mapCostItem; rw [ExprTransform.id_mapPlayerExpr who, ExprTransform.id_mapValueExpr cnt]
   | .or choices =>
     unfold mapCostItem
@@ -439,7 +439,8 @@ theorem id_mapTurnOp (op : TurnOp) : ({} : AstTransform).mapTurnOp op = op := by
 
 theorem id_mapStackOp (op : StackOp) : ({} : AstTransform).mapStackOp op = op := by
   cases op <;> simp [mapStackOp, ExprTransform.id_mapObjectExpr, ExprTransform.id_mapValueExpr,
-    id_mapGrantPlayPermSpec, option_map_id_of ExprTransform.id_mapObjectPred]
+    id_mapGrantPlayPermSpec, option_map_id_of ExprTransform.id_mapObjectPred,
+    option_map_id_of ExprTransform.id_mapPlayerExpr]
 
 theorem id_mapForEachSpec (fe : ForEachSpec) : ({} : AstTransform).mapForEachSpec fe = fe := by
   cases fe <;> simp [mapForEachSpec, ExprTransform.id_mapPlayerFilter,
@@ -541,7 +542,7 @@ theorem id_mapStaticReplacementSpec (sr : StaticReplacementSpec) :
   | .entersTappedAndAttackingSameDefender | .modifyLifeGain .. | .modifyLifeLoss ..
   | .replaceDrawWithRevealUntil .. | .modifyMill ..
   | .redirectDraw .. | .shuffleIntoLibraryInsteadOfGraveyard ..
-  | .exileInsteadOfGraveyard .. | .discardToLibraryTop .. =>
+  | .exileInsteadOfGraveyard .. | .discardToLibraryTop .. | .winOnEmptyLibraryDraw .. =>
     simp [mapStaticReplacementSpec, id_mapStaticSubject,
       option_map_id_of ExprTransform.id_mapCondition, id_mapCostSpec,
       ExprTransform.id_mapObjectFilter, ExprTransform.id_mapValueExpr,
@@ -726,6 +727,8 @@ theorem id_mapContinuousModification (cm : ContinuousModification) :
     exact id_mapStaticAbility sa
   | .copyActivatedFrom src =>
     unfold mapContinuousModification; dsimp only [id]; rw [ExprTransform.id_mapObjectFilter src]
+  | .setEnchantRestriction sl =>
+    unfold mapContinuousModification; dsimp only [id]; rw [id_mapTargetSlot sl]
   | .setBasePT p? t? =>
     unfold mapContinuousModification; dsimp only [id]
     rw [option_map_id_of ExprTransform.id_mapValueExpr, option_map_id_of ExprTransform.id_mapValueExpr]

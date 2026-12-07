@@ -173,6 +173,18 @@ def castForEvoke (events : Array GameEvent) (spell : ObjectId) : Bool :=
       (obj == sid || obj == spell || obj == root) && costs.contains .evoke
     | _ => false
 
+/-- `spell` (or the spell it was copied from) was cast for its overload cost (CR 702.96a / 707.10). -/
+def castOverloaded (events : Array GameEvent) (spell : ObjectId) : Bool :=
+  let sid := stackSpellIdOf events spell
+  let root := rootCopiedSpellId events spell
+  events.any fun e =>
+    match e.change with
+    | .rules (.cast (.proposed obj _ _ (.alternative "overload"))) =>
+      obj == sid || obj == spell || obj == root
+    | .rules (.cast (.announced obj _ _ costs)) =>
+      (obj == sid || obj == spell || obj == root) && costs.contains .overload
+    | _ => false
+
 /-- Pre-cast `ObjectId` that moved onto `.stack` to become `spell` (CR 400.7), or `spell` itself. -/
 def castOriginIdOf (events : Array GameEvent) (spell : ObjectId) : ObjectId :=
   let sid := stackSpellIdOf events spell

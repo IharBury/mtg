@@ -151,6 +151,10 @@ inductive KeywordAbility where
   | champion (filter : ObjectPred)
   /-- Vanishing `n` (CR 702.63; `0` = Vanishing without number per CR 702.63b). -/
   | vanishing (counters : Nat)
+  /-- Overload `[cost]` (CR 702.96): alternative cost replacing "target" with "each". -/
+  | overload (cost : CostSpec)
+  /-- Dredge `n` (CR 702.52): if you would draw a card, you may mill `n` cards and return this card from your graveyard to your hand instead. -/
+  | dredge (count : Nat)
 deriving Inhabited, BEq, HasTextChange
 
 /-- All 15 CR 122.1b keyword counters mapped to the `KeywordAbility` they grant
@@ -270,6 +274,8 @@ def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
   | .escape _, .param .escape => true
   | .champion _, .param .champion => true
   | .vanishing _, .param .vanishing => true
+  | .overload _, .param .overload => true
+  | .dredge _, .param .dredge => true
   | _, _ => false
 
 /-- Extract the ward `CostSpec`, if `kw` is `.ward`. -/
@@ -319,35 +325,39 @@ def displayOrder : KeywordAbility → Nat
   | .simple .rebound => 37
   | .simple .undaunted => 38
   | .simple .partner => 39
-  | .ward _ => 40
-  | .protection _ => 41
-  | .toxic _ => 42
-  | .affinity _ => 43
-  | .equip _ _ => 44
-  | .cycling _ _ => 45
-  | .kicker _ => 46
-  | .gift _ => 47
-  | .flashback _ => 48
-  | .morph _ => 49
-  | .impending _ _ => 50
-  | .sneak _ => 51
-  | .crew _ => 52
-  | .teamwork _ => 53
-  | .beamMeUp _ => 54
-  | .squad _ => 55
-  | .multikicker _ => 56
-  | .suspend _ _ => 57
-  | .replicate _ => 58
-  | .hideaway _ => 59
-  | .livingWeapon => 60
-  | .assist => 61
-  | .demonstrate => 62
-  | .saddle _ => 63
-  | .startYourEngines => 64
-  | .evoke _ => 65
-  | .escape _ => 66
-  | .champion _ => 67
-  | .vanishing _ => 68
+  | .simple .delve => 40
+  | .simple .storm => 41
+  | .ward _ => 42
+  | .protection _ => 43
+  | .toxic _ => 44
+  | .affinity _ => 45
+  | .equip _ _ => 46
+  | .cycling _ _ => 47
+  | .kicker _ => 48
+  | .gift _ => 49
+  | .flashback _ => 50
+  | .morph _ => 51
+  | .impending _ _ => 52
+  | .sneak _ => 53
+  | .crew _ => 54
+  | .teamwork _ => 55
+  | .beamMeUp _ => 56
+  | .squad _ => 57
+  | .multikicker _ => 58
+  | .suspend _ _ => 59
+  | .replicate _ => 60
+  | .hideaway _ => 61
+  | .livingWeapon => 62
+  | .assist => 63
+  | .demonstrate => 64
+  | .saddle _ => 65
+  | .startYourEngines => 66
+  | .evoke _ => 67
+  | .escape _ => 68
+  | .champion _ => 69
+  | .vanishing _ => 70
+  | .overload _ => 71
+  | .dredge _ => 72
 
 /-- Append `k` to `ks`, retaining multiplicity when `k.isCumulative` and
 deduplicating otherwise. -/
@@ -398,6 +408,8 @@ def countSimple (ks : Array KeywordAbility) (s : SimpleKeyword) : Nat :=
 @[inline] def hasShroud (ks : Array KeywordAbility) : Bool := hasSimple ks .shroud
 @[inline] def hasFear (ks : Array KeywordAbility) : Bool := hasSimple ks .fear
 @[inline] def hasRebound (ks : Array KeywordAbility) : Bool := hasSimple ks .rebound
+@[inline] def hasDelve (ks : Array KeywordAbility) : Bool := hasSimple ks .delve
+@[inline] def hasStorm (ks : Array KeywordAbility) : Bool := hasSimple ks .storm
 /-- True when `ks` grants unconditional hexproof (CR 702.11). -/
 def hasHexproof (ks : Array KeywordAbility) : Bool :=
   ks.any fun | .hexproof none => true | _ => false
@@ -472,6 +484,8 @@ def melee : KeywordAbility := .simple .melee
 def rebound : KeywordAbility := .simple .rebound
 def undaunted : KeywordAbility := .simple .undaunted
 def partner : KeywordAbility := .simple .partner
+def delve : KeywordAbility := .simple .delve
+def storm : KeywordAbility := .simple .storm
 def islandwalk : KeywordAbility := KeywordAbility.islandwalk
 end Keyword
 

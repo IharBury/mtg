@@ -39,7 +39,7 @@ that preserves payability of `cost` (including colored, hybrid, and `.combinatio
 multi-mana abilities), or decline if `cost` cannot be paid. -/
 def payManaOrTapFirstSource (g : Game) (p : PlayerId) (cost : ManaCost) : Option Action :=
   let pool := (g.player p).manaPool
-  if pool.canPay cost then
+  if pool.canPay cost (g.withSpendAsAnyColor p {}) then
     some .payGeneric
   else
     match g.planStandaloneManaPayment p cost with
@@ -672,8 +672,10 @@ private def chooseActivate (g : Game) (p : PlayerId) : Option Action :=
     let discSrc := ab.cost.discardSource || ab.cost.exileSourceFromHand
     let manaCost := if isTurnFaceUp then ab.cost.mana else g.activationManaCost p ab (some o)
     let actSpend : ManaSpend :=
-      if isTurnFaceUp then {}
-      else ManaSpend.forAbility (g.types o) (g.supertypes o) (g.subtypes o) (equip := ab.isEquip)
+      g.withSpendAsAnyColor p
+        (if isTurnFaceUp then {}
+         else ManaSpend.forAbility (g.types o) (g.supertypes o) (g.subtypes o) (equip := ab.isEquip))
+        (forSource? := if isTurnFaceUp then none else some o.id)
     let costForX (x : Nat) : ManaCost :=
       if isTurnFaceUp then ab.cost.mana.substituteX x
       else g.activationManaCost p ab (some o) (chosenX := some x)

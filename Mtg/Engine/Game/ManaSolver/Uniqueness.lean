@@ -718,7 +718,7 @@ def uniquePayingSourceSet (g : Game) (pool : ManaPool) (cost : ManaCost)
   if sources.isEmpty then none
   else
     let activeProp? := prop?.map (·.2)
-    let pc := parseManaCost cost
+    let pc := parseManaCost cost spend
     let poolVec := pool.spendableVec spend
     let indexedPrepared : Array (Nat × Option PreparedManaSource) :=
       (List.range sources.size).toArray.map fun i =>

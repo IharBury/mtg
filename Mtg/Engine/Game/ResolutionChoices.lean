@@ -127,8 +127,8 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
       throw (if spec.acceptSingle then "Accept, choose a spell to cast, or decline"
         else "Choose a spell to cast, or decline")
   -- 6. retargetStackObjects
-  | .retargetStackObjects targets slotIdx staged strictErrors =>
-    retargetStackObjectAtSlot g p targets slotIdx staged strictErrors answer
+  | .retargetStackObjects targets slotIdx staged strictErrors mustChange =>
+    retargetStackObjectAtSlot g p targets slotIdx staged strictErrors answer (mustChange := mustChange)
   -- 7. payProposalCost
   | .payProposalCost sourceId kind =>
     answerPayProposalCost gPre g p sourceId kind answer

@@ -36,7 +36,7 @@ def legalAuraTargets (g : Game) (caster : PlayerId) (aura : CardDef)
 `g.staticAbilities obj` for any `StaticAbility.enchantRestriction` slot,
 defaulting to `"Enchant creature"`. -/
 def auraTargetSpecOf (g : Game) (obj : GameObject) : TargetSpec :=
-  match (g.staticAbilities obj).findSome? StaticAbility.enchantRestriction? with
+  match g.effectiveEnchantRestriction? obj with
   | some slot => { slots := #[slot] }
   | none => .creature
 

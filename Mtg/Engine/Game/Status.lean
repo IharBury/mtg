@@ -96,6 +96,8 @@ structure Status where
   solved : Bool := false
   /-- Last noted mana type paid for an activation cost (e.g. Jeweled Amulet). -/
   notedManaType : Option ManaType := none
+  /-- Card names already chosen on this permanent for CR 707.13 named copy abilities (Garth One-Eye). -/
+  chosenCopyNames : Array NamedCopyCard := #[]
 deriving Inhabited, BEq
 
 namespace Status

@@ -40,17 +40,21 @@ end CmpOp
 
 /-- Binary arithmetic operator for `ValueExpr.binary` (CR 107.1a). -/
 inductive ArithOp where
-  | add | sub | mul | divFloor | max | min
+  | add | sub | mul | divFloor | divCeil | max | min
 deriving DecidableEq, Inhabited, BEq
 
 namespace ArithOp
 
-/-- Evaluate `op` on two integers. Floor division by zero yields `0` (CR 107.1a). -/
+/-- Evaluate `op` on two integers. Division by zero yields `0` (CR 107.1a). -/
 def eval : ArithOp → Int → Int → Int
   | .add, a, b => a + b
   | .sub, a, b => a - b
   | .mul, a, b => a * b
   | .divFloor, a, b => if b == 0 then 0 else Int.fdiv a b
+  | .divCeil, a, b =>
+    if b == 0 then 0
+    else if b > 0 then Int.fdiv (a + b - 1) b
+    else -Int.fdiv (-a + (-b) - 1) (-b)
   | .max, a, b => Max.max a b
   | .min, a, b => Min.min a b
 
@@ -65,6 +69,7 @@ deriving DecidableEq, Inhabited, BEq
 inductive StatKind where
   | power
   | toughness
+  | powerPlusToughness
   | manaValue
   | loyalty
   | defense
@@ -75,6 +80,7 @@ namespace StatKind
 def oracleWord : StatKind → String
   | .power => "power"
   | .toughness => "toughness"
+  | .powerPlusToughness => "total power and toughness"
   | .manaValue => "mana value"
   | .loyalty => "loyalty"
   | .defense => "defense"
@@ -82,6 +88,7 @@ def oracleWord : StatKind → String
 def pluralOracleWord : StatKind → String
   | .power => "powers"
   | .toughness => "toughnesses"
+  | .powerPlusToughness => "total powers and toughnesses"
   | .manaValue => "mana values"
   | .loyalty => "loyalties"
   | .defense => "defenses"
@@ -125,17 +132,19 @@ inductive PlayerMetric where
   | counterCount (kind : CounterKind)
 deriving DecidableEq, Inhabited, BEq
 
-/-- Multiplicity kind queried by `ValueExpr.castCount` (CR 700.2 / 702.33c / 702.56 / 702.157). -/
+/-- Multiplicity kind queried by `ValueExpr.castCount` (CR 700.2 / 702.33c / 702.40 / 702.56 / 702.157). -/
 inductive CastCountKind where
   | kicked
   | squad
   | replicate
   | modesChosen
+  | storm
 deriving DecidableEq, Inhabited, BEq
 
 /-- Post-replacement numeric outcome read from a bound step (`ValueExpr.stepMetric`, CR 614.6). -/
 inductive StepMetric where
   | movedCount
+  | maxMovedPerPlayer
   | createdCount
   | damageDealt
   | excessDamage
@@ -144,6 +153,8 @@ inductive StepMetric where
   | sumPower
   | chosenNumber
   | dieResult
+  | oddCount
+  | evenCount
 deriving DecidableEq, Inhabited, BEq
 
 /-- Named player role carried by a triggering event (`PlayerExpr.triggerPlayer`). -/
@@ -285,6 +296,10 @@ inductive SimpleKeyword where
   | undaunted
   /-- CR 702.124: You can have two commanders if both have partner. -/
   | partner
+  /-- CR 702.66: Each card you exile from your graveyard while casting this spell pays for {1}. -/
+  | delve
+  /-- CR 702.40: When you cast this spell, copy it for each spell cast before it this turn. -/
+  | storm
 deriving DecidableEq, Inhabited, BEq
 
 namespace SimpleKeyword
@@ -329,6 +344,8 @@ def oracleName : SimpleKeyword → String
   | .rebound => "rebound"
   | .undaunted => "undaunted"
   | .partner => "partner"
+  | .delve => "delve"
+  | .storm => "storm"
 
 /-- Every `SimpleKeyword` in canonical display order. -/
 def all : List SimpleKeyword := [
@@ -337,7 +354,7 @@ def all : List SimpleKeyword := [
   .firstStrike, .doubleStrike, .fear, .storied, .prowess, .ascend, .shadow,
   .changeling, .splitSecond, .convoke, .improvise, .daybound, .nightbound,
   .cascade, .myriad, .undying, .extort, .station, .sunburst,
-  .battleCry, .melee, .rebound, .undaunted, .partner
+  .battleCry, .melee, .rebound, .undaunted, .partner, .delve, .storm
 ]
 
 /-- Parse a case-insensitive Oracle name into a `SimpleKeyword`. -/
@@ -381,14 +398,16 @@ def ofName? (s : String) : Option SimpleKeyword :=
   | "rebound" => some .rebound
   | "undaunted" => some .undaunted
   | "partner" => some .partner
+  | "delve" => some .delve
+  | "storm" => some .storm
   | _ => none
 
 /-- True when multiple instances of `kw` trigger or apply separately
-(CR 702.44d / 702.83b / 702.85 / 702.91b / 702.101b / 702.108b / 702.116b /
-702.121b / 702.125b). -/
+(CR 702.40b / 702.44d / 702.83b / 702.85 / 702.91b / 702.101b / 702.108b /
+702.116b / 702.121b / 702.125b). -/
 def isCumulative : SimpleKeyword → Bool
   | .sunburst | .prowess | .cascade | .exalted | .myriad | .extort
-  | .battleCry | .melee | .undaunted => true
+  | .battleCry | .melee | .undaunted | .storm => true
   | _ => false
 
 instance : ToString SimpleKeyword := ⟨oracleName⟩
@@ -428,6 +447,8 @@ inductive ParamKeywordTag where
   | escape
   | champion
   | vanishing
+  | overload
+  | dredge
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 namespace ParamKeywordTag
@@ -465,6 +486,8 @@ def oracleName : ParamKeywordTag → String
   | .escape => "escape"
   | .champion => "champion"
   | .vanishing => "vanishing"
+  | .overload => "overload"
+  | .dredge => "dredge"
 
 /-- Parse a case-insensitive Oracle keyword name into its `ParamKeywordTag`. -/
 def ofOracle? (raw : String) : Option ParamKeywordTag :=
@@ -501,6 +524,8 @@ def ofOracle? (raw : String) : Option ParamKeywordTag :=
   | "escape" => some .escape
   | "champion" => some .champion
   | "vanishing" => some .vanishing
+  | "overload" => some .overload
+  | "dredge" => some .dredge
   | _ =>
     if low.endsWith "walk" && low.length > 4 then
       let stem := (low.dropEnd 4).copy
@@ -624,6 +649,14 @@ inductive ObjectCategory where
   | spell
   /-- A modal spell on the stack (CR 700.2). -/
   | modalSpell
+  /-- A spell on the stack that has a single target (CR 115.1 / 115.7d, e.g. Imp's Mischief). -/
+  | singleTargetSpell
+  /-- A creature or creature card with no abilities (CR 113.1, e.g. Ruxa, Patient Professor). -/
+  | noAbilities
+  /-- A permanent with at least one mana ability (CR 605.1, e.g. Power Sink). -/
+  | hasManaAbility
+  /-- An object whose card types include the card type chosen on the source permanent (CR 614.12, e.g. Cloud Key). -/
+  | ofChosenCardType
 deriving DecidableEq, Inhabited, BEq
 
 end Mtg.Engine

@@ -137,34 +137,39 @@ def beginDiscardCards (g : Game) (players : Array PlayerId) (count : Nat := 1)
           g.change (.discardBatch (some (batchId, startIdx)))
         else g
       let hand := g.discardableHandIds p
+      let want := if g.pendingDiscardsLeft > 0 then g.pendingDiscardsLeft else 1
+      let nReq := Nat.min want hand.size
       let policy : ObjectChoicePolicy :=
         if g.thirstDiscardsLeft > 0 then
           .discardOrType g.thirstDiscardsLeft g.thirstDiscardType
         else
-          let want := if g.pendingDiscardsLeft > 0 then g.pendingDiscardsLeft else 1
-          let nReq := Nat.min want hand.size
           .range nReq nReq false
+      let defaultPick : ObjectChoiceDefault :=
+        if g.thirstDiscardsLeft > 0 then .last 1 else .last (max 1 nReq)
       g.beginResolutionChoice p
         (.chooseObjects {
           candidates := hand
           prompt := "discard a card"
           policy
-          defaultPick := .last 1
+          defaultPick
           action := .discardChain rest
           acceptDiscardAlias := true })
         s!"{(g.player p).name} must discard a card"
 
-/-- Execute the remaining `extraDraws`, connive draw, and discard prompt of
+/-- Execute the remaining `extraDraws`, connive draws, and discard prompt of
 `applyConnive`. -/
 def finishConniveDraws (g : Game) (controller : PlayerId)
     (extraDraws : Array (Nat × ReplacementId))
     (conniveDrawCause : Option EventCause)
-    (stage : ConniveDrawStage := .draws) : Game := Id.run do
+    (stage : ConniveDrawStage := .draws)
+    (count : Nat := 1) : Game := Id.run do
   if g.drawPaused then
     return g.chainWork
-      (.finishConniveDraws controller extraDraws conniveDrawCause stage)
+      (.finishConniveDraws controller extraDraws conniveDrawCause stage count)
   if !g.stillInGame controller then
     return g
+  if count == 0 then
+    return if g.conniveSource.isSome then g.change (.conniveSource none) else g
   let mut g := g
   if stage == .draws then
     for i in [0:extraDraws.size] do
@@ -174,23 +179,25 @@ def finishConniveDraws (g : Game) (controller : PlayerId)
       if g.drawPaused then
         let rem := extraDraws.extract (i + 1) extraDraws.size
         return g.chainWork
-          (.finishConniveDraws controller rem conniveDrawCause .draws)
-    g := g.draw controller 1 (cause := conniveDrawCause)
+          (.finishConniveDraws controller rem conniveDrawCause .draws count)
+    g := g.draw controller count (cause := conniveDrawCause)
     if g.drawPaused then
       return g.chainWork
-        (.finishConniveDraws controller #[] conniveDrawCause .discardOnly)
+        (.finishConniveDraws controller #[] conniveDrawCause .discardOnly count)
   if (g.discardableHandIds controller).isEmpty then
     g := g.change (.conniveSource none)
     return g.logMsg "No card is discarded; the conniving creature does not receive a +1/+1 counter"
   else
-    return g.beginDiscardCards #[controller]
+    return g.beginDiscardCards #[controller] (count := count)
 
-/-- Draw, then discard. If a nonland is discarded and the source is still on
-the battlefield, put a +1/+1 counter on it. The creature still connives if it
-has left (MSH / CR 701.50). -/
-def applyConnive (g : Game) (controller : PlayerId) (sourceId : Option ObjectId) : Game :=
-  if g.drawPaused then
-    g.chainWork (.connive controller sourceId)
+/-- Draw `count` cards, then discard `count` cards. For each nonland discarded,
+if the source is still on the battlefield, put a +1/+1 counter on it (CR 701.50).
+The creature still connives if it has left (CR 701.50b / Ruling 2474). -/
+def applyConnive (g : Game) (controller : PlayerId) (sourceId : Option ObjectId)
+    (count : Nat := 1) : Game :=
+  if count == 0 then g
+  else if g.drawPaused then
+    g.chainWork (.connive controller sourceId count)
   else if !g.stillInGame controller then g
   else
   let run (g : Game) : Game :=
@@ -240,34 +247,44 @@ def applyConnive (g : Game) (controller : PlayerId) (sourceId : Option ObjectId)
         (maxSteps := 32)
     match res.choice? with
     | some (chooser, choices) =>
-      g.promptChooseReplacement chooser choices (.connive controller sourceId)
+      g.promptChooseReplacement chooser choices (.connive controller sourceId count)
     | none =>
       let g := g.consumeReplacementOrder res.applied
       let g := g.change (.conniveSource sourceId)
-      let g := g.logMsg s!"{(g.player controller).name}'s creature connives"
+      let g := g.logMsg (if count == 1 then s!"{(g.player controller).name}'s creature connives"
+        else s!"{(g.player controller).name}'s creature connives {count}")
       let conniveDrawCause :=
         res.state.foldl (fun acc (_, rid) =>
           g.wrapReplacedCause rid acc (some controller)) none
-      g.finishConniveDraws controller res.state conniveDrawCause .draws
+      g.finishConniveDraws controller res.state conniveDrawCause .draws count
   g.withContinuationFrame run
 
-/-- Finish a pending connive after a card is discarded. -/
-def finishConniveDiscard (g : Game) (discarded : GameObject) : Game :=
+/-- Finish a pending connive after one or more cards are discarded (CR 701.50a). -/
+def finishConniveDiscards (g : Game) (discarded : Array GameObject)
+    (clearSource : Bool := true) : Game :=
   match g.conniveSource with
   | none => g
   | some sid =>
-    let g := g.change (.conniveSource none)
-    if g.isLand discarded then
-      g.logMsg "A land was discarded; the conniving creature does not receive a +1/+1 counter"
+    let g := if clearSource then g.change (.conniveSource none) else g
+    let nonlands := (discarded.filter (fun c => !g.isLand c)).size
+    if nonlands == 0 then
+      if clearSource then
+        g.logMsg "A land was discarded; the conniving creature does not receive a +1/+1 counter"
+      else g
     else
       match g.findObject? sid with
       | some o =>
         if o.isOnBattlefield then
-          g.addPlusOnePlusOneTo o 1 (byPlayer := g.controllerOf o)
+          g.addPlusOnePlusOneTo o nonlands (byPlayer := g.controllerOf o)
         else
           g.logMsg "The conniving creature has left the battlefield; no +1/+1 counter is put"
       | none =>
         g.logMsg "The conniving creature has left the battlefield; no +1/+1 counter is put"
+
+/-- Finish a pending connive after a single card is discarded. -/
+def finishConniveDiscard (g : Game) (discarded : GameObject)
+    (clearSource : Bool := true) : Game :=
+  g.finishConniveDiscards #[discarded] clearSource
 
 /-- Villain that would connive for Baron Strucker: an announced target, the
 causing object's id stored in `triggerCauseId`, or the newest other Villain

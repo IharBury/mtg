@@ -33,9 +33,22 @@ private structure Layer6BoardScan where
   hasBoardKwL6 : Bool := false
   oAttachments : Array GameObject := #[]
   emblems : Array GameObject := #[]
+  gySources : Array GameObject := #[]
 
 @[inline] private def pushUniqMana (acc xs : Array ManaType) : Array ManaType :=
   xs.foldl (fun a t => if a.contains t then a else a.push t) acc
+
+/-- Whether a static ability has a condition explicitly referencing a graveyard (e.g., Anger). -/
+private partial def condMentionsGraveyard : Condition → Bool
+  | .exists (.inZones zs _) => zs.zones.contains .graveyard
+  | .not c => condMentionsGraveyard c
+  | .all cs | .any cs => cs.any condMentionsGraveyard
+  | _ => false
+
+private def isGraveyardActiveL6Static : StaticAbility → Bool
+  | .continuous (some c) sc _ =>
+    condMentionsGraveyard c && (sc.zones.zones.isEmpty || sc.zones.zones.contains .battlefield)
+  | _ => false
 
 @[noinline] private def evalLayer6LkiSnapshot (g : Game) (needStaticsTs : Bool)
     (mode : Layer6Mode) (o : GameObject) : Layer6State :=
@@ -75,6 +88,7 @@ private structure Layer6BoardScan where
   let mut boardKwL6 := false
   let mut oAtts : Array GameObject := #[]
   let mut embs : Array GameObject := #[]
+  let mut gySrcs : Array GameObject := #[]
   let checkBasic := !boardBasic
   let checkKwDep := mode == .statics && !boardKwDep
   if checkKwDep && ls.hasGrantedStaticAbilities then
@@ -132,6 +146,24 @@ private structure Layer6BoardScan where
             peerGrantOrStrip := true
           if checkKwDep && !boardKwDep && isKwDepL6Static 3 ab then
             boardKwDep := true
+  -- Graveyard-active continuous Layer 6 static abilities (e.g. Anger, Ruling 2412).
+  if o.isOnBattlefield then
+    for pl in g.players do
+      for oid in pl.graveyard do
+        if let some gyObj := g.findObject? oid then
+          if !gyObj.printed.staticAbilities.isEmpty then
+            let mut added := false
+            for ab in gyObj.printed.staticAbilities do
+              if isGraveyardActiveL6Static ab then
+                if !added then
+                  gySrcs := gySrcs.push gyObj
+                  added := true
+                if !boardAnyL6 && staticAffectsAnyL6 ab then
+                  boardAnyL6 := true
+                if !boardKwL6 && staticAffectsKeywordsL6 ab then
+                  boardKwL6 := true
+                if !boardStripOrGrant && staticGrantsOrStripsStatic ab then
+                  boardStripOrGrant := true
   return {
     attachedHostIds := hostIds
     hasBoardBasicLandSet := boardBasic
@@ -143,6 +175,7 @@ private structure Layer6BoardScan where
     hasBoardKwL6 := boardKwL6
     oAttachments := oAtts
     emblems := embs
+    gySources := gySrcs
   }
 
 @[noinline] private def applyLayer6Entry (mode : Layer6Mode) (trackKw isOnBf : Bool)
@@ -166,17 +199,20 @@ private structure Layer6BoardScan where
     | .all => {}
   let nextGranted :=
     if e.setsGrantedIdx then base.activeGrantedIdx.push e.idx else base.activeGrantedIdx
+  let nextEnch := e.enchantRestrictionOverride?.orElse (fun _ => base.enchantRestrictionOverride?)
   if mode == .keywords then
     { retainsBase := base.retainsBase
       activeGrantedIdx := nextGranted
       kw := KeywordAbility.merge base.kw e.addKw
-      activated := base.activated ++ e.addActivated }
+      activated := base.activated ++ e.addActivated
+      enchantRestrictionOverride? := nextEnch }
   else if mode == .statics then
     { retainsBase := base.retainsBase
       activeGrantedIdx := nextGranted
       kw := if trackKw then KeywordAbility.merge base.kw e.addKw else base.kw
       staticsWithTs := base.staticsWithTs ++ e.addStatics
-      activated := if trackKw then base.activated ++ e.addActivated else base.activated }
+      activated := if trackKw then base.activated ++ e.addActivated else base.activated
+      enchantRestrictionOverride? := nextEnch }
   else
     let nextTrigEnvs : Array (Array (VarId × StepOutcome)) :=
       if base.triggerEnvs.isEmpty && e.addTriggerEnvs.isEmpty then #[]
@@ -199,7 +235,8 @@ private structure Layer6BoardScan where
       ironFistCount := base.ironFistCount + e.addIronFist
       manaGrants := pushUniqMana base.manaGrants e.addMana
       lanternGrant := base.lanternGrant || e.addLantern
-      colorlessGrant := base.colorlessGrant || e.addColorlessGrant }
+      colorlessGrant := base.colorlessGrant || e.addColorlessGrant
+      enchantRestrictionOverride? := nextEnch }
 
 @[noinline] private def resolveGrantedProtectionKw (g : Game) (eid : EffectId)
     (d : EffectDuration) (kws : Array KeywordAbility) : Array KeywordAbility :=
@@ -467,7 +504,8 @@ def evalLayer6Aux (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode) :
         let hasSelf := !grantedDeltas.isEmpty
         let hasDirect :=
           d.rem != .none || !d.addKw.isEmpty || (!isKwMode && !d.addStatics.isEmpty) ||
-            !d.addTriggers.isEmpty || !d.addActivated.isEmpty || !d.addMana.isEmpty || d.addLantern
+            !d.addTriggers.isEmpty || !d.addActivated.isEmpty || !d.addMana.isEmpty ||
+            d.addLantern || d.enchantRestrictionOverride?.isSome
         if !hasDirect && !hasSelf then pending
         else
           let gi := pending.size
@@ -488,6 +526,7 @@ def evalLayer6Aux (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode) :
             addActivated := d.addActivated
             addMana := d.addMana
             addLantern := d.addLantern
+            enchantRestrictionOverride? := d.enchantRestrictionOverride?
           })
           match depth with
           | 0 => pending
@@ -576,6 +615,14 @@ def evalLayer6Aux (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode) :
                 if srcRelPred ab then
                   if let some d := g.extractContinuousL6 emb srcCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) then
                     pending := pushDelta pending (.objEntry emb) d
+          -- 3a. Graveyard-active continuous Layer 6 statics (e.g. Anger, Ruling 2412) at graveyard-entry timestamp.
+          for gyObj in scan.gySources do
+            if gyObj.printed.staticAbilities.any (fun ab => isGraveyardActiveL6Static ab && srcRelPred ab) then
+              let srcCtrl := gyObj.owner
+              for ab in gyObj.printed.staticAbilities do
+                if isGraveyardActiveL6Static ab && srcRelPred ab then
+                  if let some d := g.extractContinuousL6 gyObj srcCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) then
+                    pending := pushDelta pending (.objEntry gyObj) d
         else
           -- 3b. Non-battlefield non-stack-ability objects receiving abilities from battlefield
           -- statics and command-zone emblems, preserving granted timestamps (CR 114.4 / 613.7a).
@@ -616,7 +663,7 @@ def evalLayer6Aux (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode) :
           match s with
           | .layered sc (.abilities add rem) d =>
             if (isFull || trackKw || rem == .all || !add.staticAbilities.isEmpty ||
-                  !add.activatedAbilities.isEmpty) &&
+                  !add.activatedAbilities.isEmpty || add.enchantRestrictionOverride?.isSome) &&
                 g.durationActive d && g.effectPhasingAllows o eid sc d then
               let grantedStatics := add.staticAbilities
               let fsKw : Array KeywordAbility :=
@@ -640,7 +687,7 @@ def evalLayer6Aux (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode) :
                 let addAct := add.activatedAbilities.filter (·.isEquip)
                 let keepStatics := !isKwMode && !grantedStatics.isEmpty
                 if rem != .none || !addKw.isEmpty || keepStatics || !addAct.isEmpty ||
-                    splitGrantedDeltas then
+                    splitGrantedDeltas || add.enchantRestrictionOverride?.isSome then
                   let gi := pending.size
                   if splitGrantedDeltas then grantIdx? := some gi
                   pending := pending.push (.eff eid pos, {
@@ -654,6 +701,7 @@ def evalLayer6Aux (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode) :
                       if !keepStatics || needStaticsTs then #[]
                       else grantedStatics.map (·, (0, 0))
                     addActivated := addAct
+                    enchantRestrictionOverride? := add.enchantRestrictionOverride?
                   })
               else
                 let grantedTrigs := add.triggeredAbilities
@@ -661,7 +709,8 @@ def evalLayer6Aux (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode) :
                 let addManaFromAct := extractManaTypesFromActivated add.activatedAbilities
                 if rem != .none || !addKw.isEmpty || !grantedStatics.isEmpty ||
                     !grantedTrigs.isEmpty || !addAct.isEmpty ||
-                    add.ironFistTapGrants > 0 || splitGrantedDeltas then
+                    add.ironFistTapGrants > 0 || splitGrantedDeltas ||
+                    add.enchantRestrictionOverride?.isSome then
                   let gi := pending.size
                   if splitGrantedDeltas then grantIdx? := some gi
                   pending := pending.push (.eff eid pos, {
@@ -681,6 +730,7 @@ def evalLayer6Aux (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode) :
                     addActivated := addAct
                     addIronFist := add.ironFistTapGrants
                     addMana := addManaFromAct
+                    enchantRestrictionOverride? := add.enchantRestrictionOverride?
                   })
               if let some gi := grantIdx? then
                 for dl in grantedDeltas do

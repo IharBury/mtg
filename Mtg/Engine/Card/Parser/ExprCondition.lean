@@ -396,6 +396,10 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
 @[noinline] private def parseInstrCtrlAndCombinatorCond? (opts : CondParseOpts)
     (recCond : String → Option Condition) (slI : LowerSlice) : Option Condition := Id.run do
   let l := slI.low
+  if let some oppRest := slI.dropPrefixLow? "an opponent controls more " then
+    if let some predStr := dropSuffixCI? oppRest " than you" then
+      if let some np := parseNounPhrase predStr then
+        return some (.playerPred (.matching .opponent (.controlsMoreThan .you np.filter.pred)) .any)
   if let some ctrlObjStr := slI.dropPrefixLow? "you controlled " then
     if let some obj := opts.parseObj? ctrlObjStr then
       return some (.exists (.filter obj (.controlledBy .you)))
@@ -782,6 +786,16 @@ private partial def parseGeneralCondition? (raw : String) : Option Condition := 
   -- `O(1)` exact-string condition table (covers ~90 general idioms).
   if let some c := generalExactCondMap.get? low then
     return some c
+  if low == "you're the defending player" || low == "you are the defending player" then
+    return some (.playerPred .you .isDefendingPlayer)
+  if low == "it's on the battlefield" || low == "it is on the battlefield" ||
+      low == "this aura is on the battlefield" || low == "this permanent is on the battlefield" ||
+      low == "this creature is on the battlefield" then
+    return some (.exists .this)
+  if let some oppRest := sl.dropPrefixLow? "an opponent controls more " then
+    if let some predStr := dropSuffixCI? oppRest " than you" then
+      if let some np := parseNounPhrase predStr then
+        return some (.playerPred (.matching .opponent (.controlsMoreThan .you np.filter.pred)) .any)
 
   if let some c := parseGeneralMidCond? s sl then return some c
   if let some c := parseGeneralControlAndExistsCond? sl then return some c

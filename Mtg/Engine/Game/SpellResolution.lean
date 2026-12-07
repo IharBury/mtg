@@ -473,7 +473,18 @@ def resolveTopWith (g : Game) (drain : TrampolineDrain) : Game :=
                     g.canBeTargetedBy entry.controller host (some obj.id) &&
                     g.auraObjCanEnchant host auraAsPerm
                 | none => false
-              | _ => false
+              | Target.card tid =>
+                match g.findObject? tid with
+                | some host =>
+                  let effCtrl := (g.controllerOf obj).getD entry.controller
+                  let auraAsPerm := { obj with controller := some effCtrl }
+                  g.auraObjCanEnchant host auraAsPerm
+                | none => false
+              | Target.player pid =>
+                let effCtrl := (g.controllerOf obj).getD entry.controller
+                let auraAsPerm := { obj with controller := some effCtrl }
+                g.playerCanBeTargetedBy entry.controller pid (some obj.id) &&
+                  g.auraObjCanEnchantPlayer pid auraAsPerm
         let allTargetsIllegal :=
           auraTargetsAllIllegal ||
             (g.isInstantOrSorcery obj && !entry.targets.isEmpty &&
@@ -524,12 +535,40 @@ def resolveTopWith (g : Game) (drain : TrampolineDrain) : Game :=
           let chosenSpellModes : Array Nat :=
             if entry.extraModes.isEmpty then entry.chosenMode.toArray
             else (entry.chosenMode.toArray ++ entry.extraModes).qsort (· < ·)
-          let modeEffects : Array Effect :=
+          let isOverloaded := entry.overloaded || GameEvent.castOverloaded g.events obj.id
+          let overloadRewriteEffect (eff : Effect) : Effect :=
+            if !isOverloaded || eff.targets.slots.isEmpty then eff
+            else
+              let slotObjExpr (idx : Nat) : Option ObjectExpr :=
+                match eff.targets.slots[idx]? with
+                | some slot =>
+                  match slot.domain with
+                  | .object zs pred => some (.inZones zs pred)
+                  | _ => none
+                | none => none
+              let tr : AstTransform := {
+                expr := {
+                  onObjectExpr := fun oe =>
+                    match oe with
+                    | .target i => (slotObjExpr i).getD oe
+                    | .allTargets =>
+                      let exprs := (List.range eff.targets.slots.size).toArray.filterMap slotObjExpr
+                      match exprs.toList with
+                      | [e] => e
+                      | _ :: _ => .union exprs
+                      | [] => oe
+                    | other => other
+                }
+              }
+              { eff with targets := .none, body := tr.mapInstruction eff.body }
+          let rawModeEffects : Array Effect :=
             if entry.extraModes.isEmpty then
               (g.spellEffectOf obj entry.chosenMode entry.extraModes (kicked := kicked)).toArray
             else
               let evalModes := g.evalSpellModes entry.controller obj
               ((entry.chosenMode.toArray ++ entry.extraModes).qsort (· < ·)).filterMap (evalModes[·]?)
+          let modeEffects : Array Effect :=
+            if isOverloaded then rawModeEffects.map overloadRewriteEffect else rawModeEffects
           runWithResolutionFrame g {
             resolvingContext := some (ctxSrc, entry.controller)
             resolvingSpell := some obj.id

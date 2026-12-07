@@ -830,12 +830,221 @@ Salt Vampire, Vulcan Mind-Meld, Pavel Chekov, and opponent-reveal discard/exile.
             }
   return none
 
+/-- SLZ multi-sentence idioms covering both Gatherer Oracle text and canonical `ToOracle`
+round-trip renderings (Chain of Vapor, Power Sink, Windfall, Animate Dead, Cruel Reality,
+Glimpse the Impossible, Wheel of Misfortune, Garth One-Eye, Clown Car). -/
+@[noinline] private def tryParseSlzMultiSentenceIdiom?
+    (sents : Array String) (_sent : String) (sl : LowerSlice) (st : EffectLoopState) :
+    Option EffectLoopState := Id.run do
+  let ctx := st.ctx
+  let steps := st.steps
+  let idx := st.idx
+  let sLow := sl.low
+
+  -- 1. `Garth One-Eye`: 3-sentence CR 707.13 outside-the-game named copy & cast.
+  if let some restNames := sl.dropPrefixLow? "choose a card name that hasn't been chosen from among " then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      let s2 := lower (cleanClause sents[idx + 2])
+      if s1 == "create a copy of the card with the chosen name" && s2 == "you may cast the copy" then
+        let parts := splitTopLevelList restNames
+        let opts := parts.filterMap NamedCopyCard.ofOracle?
+        if !opts.isEmpty && opts.size == parts.size then
+          return some {
+            st with
+            steps := steps.push (none, .stack (.createNamedCopyAndMayCast opts))
+            idx := idx + 3
+          }
+
+  -- 2. `Chain of Vapor`: bounce -> controller may sacrifice land -> may copy spell.
+  if sLow == "return target nonland permanent to its owner's hand" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1.contains "may sacrifice a land" then
+        let (slotIdx, ctx1) := ctx.pushTargetSlot { domain := .object .battlefield (.not (.hasType .land)) }
+        let tgt : ObjectExpr := .target slotIdx
+        let ctrl : PlayerExpr := .controllerOf tgt
+        let retI := Instruction.moveZone tgt (.hand .owner) .returnToHand {}
+        let sacCost := CostSpec.ofItem (.sacrifice (.exact 1) (.filter (.hasType .land)))
+        let copyI := Instruction.optional ctrl none
+          (.stack (.copyStackObject .this (.const 1) true (some ctrl) false)) .noop
+        let sacOpt := Instruction.optional ctrl (some sacCost) copyI .noop
+        let consumed :=
+          if h2 : idx + 2 < sents.size then
+            let s2 := lower (cleanClause sents[idx + 2])
+            if s2.contains "copy this spell" || s2.contains "copy this permanent" then 3 else 2
+          else 2
+        if consumed == 3 || s1.contains "copy this spell" || s1.contains "copy this permanent" then
+          return some {
+            ctx := ctx1
+            steps := steps.push (none, retI) |>.push (none, sacOpt)
+            idx := idx + consumed
+          }
+
+  -- 3. `Power Sink`: counter unless controller pays {X}; if doesn't, tap all lands with mana abilities & empty pool.
+  if sLow == "counter target spell unless its controller pays {x}" ||
+      sLow == "target spell's controller may pay {x}" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1.contains "tap all lands with mana abilities" && s1.contains "unspent mana" then
+        let (slotIdx, ctx1) := ctx.pushTargetSlot { domain := .object .stack (.isKind .spell) }
+        let tgt : ObjectExpr := .target slotIdx
+        let ctrl : PlayerExpr := .controllerOf tgt
+        let counterI := Instruction.stack (.counterStack tgt false false)
+        let tapLands := Instruction.permanent (.setTapped
+          (.inZones .battlefield (.all #[.hasType .land, .isKind .hasManaAbility, .controlledBy (.ofExpr ctrl)])) true)
+        let emptyPool := Instruction.player (.emptyManaPool ctrl)
+        let xCost := CostSpec.ofItem (.mana { symbols := #[.x] })
+        let unlessI := Instruction.unlessPays ctrl xCost (.seq #[counterI, tapLands, emptyPool])
+        return some { ctx := ctx1, steps := steps.push (none, unlessI), idx := idx + 2 }
+
+  -- 4. `Windfall`: each player discards hand, then draws equal to max discarded per player.
+  if sLow == "each player discards their hand, then draws cards equal to the greatest number of cards a player discarded this way" ||
+      (sLow == "each player discards their hand" &&
+        (sents[idx + 1]?.map (fun s => (lower (cleanClause s)).contains "greatest number of cards a player discarded this way")).getD false) then
+    let consumed := if sLow.contains ", then draws " then 1 else 2
+    let (vDisc, ctx1) := ctx.allocVar
+    let discI := Instruction.moveZone (.inZones (.handOf .eachPlayer) .anyObject) .graveyard .discard {}
+    let drawI := Instruction.player (.drawCards .eachPlayer (.stepMetric .maxMovedPerPlayer vDisc))
+    return some {
+      ctx := ctx1
+      steps := steps.push (some vDisc, discI) |>.push (none, drawI)
+      idx := idx + consumed
+    }
+
+  -- 5. `Wheel of Misfortune`: secret bid tracking all highest & non-lowest bidders.
+  if sLow.startsWith "each player secretly chooses a number 0 or greater, then all players reveal those numbers simultaneously and determine the highest and lowest numbers revealed this way" then
+    if h2 : idx + 2 < sents.size then
+      let (vBid, ctx1) := ctx.allocVar
+      let bidI := Instruction.player (.secretNumberBid .any true)
+      let dmgI := Instruction.damage (.deal .this (.players (.stepPlayers vBid)) (.stepMetric .chosenNumber vBid) {})
+      let discI := Instruction.moveZone (.inZones (.handOf (.stepSecondaryPlayers vBid)) .anyObject) .graveyard .discard {}
+      let drawI := Instruction.player (.drawCards (.stepSecondaryPlayers vBid) (.const 7))
+      let consumed :=
+        if h3 : idx + 3 < sents.size then
+          let s3 := lower (cleanClause sents[idx + 3])
+          if s3.contains "draws seven cards" || s3.contains "draws 7 cards" then 4 else 3
+        else 3
+      return some {
+        ctx := ctx1
+        steps := steps.push (some vBid, bidI) |>.push (none, dmgI) |>.push (none, discI) |>.push (none, drawI)
+        idx := idx + consumed
+      }
+
+  -- 6. `Animate Dead`: change enchant restriction, return enchanted creature card, attach, delayed LTB sacrifice.
+  if (sLow.contains "enchant creature put onto the battlefield with" && sLow.contains "loses \"enchant creature card in a graveyard\"") ||
+      (sLow.contains "gains \"enchant creature\"" &&
+        (sents[idx + 1]?.map (fun s => (lower (cleanClause s)).startsWith "return enchanted")).getD false) then
+    let (vRet, ctx1) := ctx.allocVar
+    let setEnch := Instruction.installEffect (.applyContinuous (.whileInZone .this .battlefield) .this
+      (.setEnchantRestriction { domain := .object .battlefield (.hasType .creature), count := .exact 1 }))
+    let retI := Instruction.moveZone .attachedHost (.battlefield .controller) .put {}
+    let attI := Instruction.permanent (.attach .this (.stepObjects vRet) false)
+    let ltbTrig := Instruction.installEffect (.createDelayedTrigger {
+      pattern := TriggerPattern.permanentLeaves (.sameAs .this)
+      duration := .indefinite
+      oneShot := true
+      effect := { body := .moveZone (.stepObjects vRet) .graveyard .sacrifice {} }
+    })
+    return some {
+      ctx := ctx1
+      steps := steps.push (none, setEnch) |>.push (some vRet, retI) |>.push (none, attI) |>.push (none, ltbTrig)
+      idx := sents.size
+    }
+
+  -- 7. `Cruel Reality`: enchanted player sacrifices creature or planeswalker; if can't, loses 5 life.
+  if (sLow == "that player sacrifices a creature or planeswalker of their choice" ||
+      sLow.startsWith "enchanted player sacrifices a creature or planeswalker") &&
+      (sents[idx + 1]?.map (fun s =>
+        let l := lower (cleanClause s)
+        l.startsWith "if the player can't, " || l.startsWith "if that player can't, " ||
+          l.startsWith "if they can't, " || l.startsWith "otherwise, ")).getD false then
+    let (vSac, ctx1) := ctx.allocVar
+    let pool := ObjectExpr.inZones .battlefield
+      (.all #[.any #[.hasType .creature, .hasType .planeswalker], .controlledBy (.ofExpr .enchantedPlayer)])
+    let ch : MoveChoiceSpec := { chooser := .player .enchantedPlayer, count := .exact (.const 1) }
+    let sacI := Instruction.moveZone pool .graveyard .sacrifice { choice? := some ch }
+    let loseI := Instruction.ifCond (.not (.stepSucceeded vSac)) (.life (.lose .enchantedPlayer (.const 5))) .noop
+    return some {
+      ctx := ctx1
+      steps := steps.push (some vSac, sacI) |>.push (none, loseI)
+      idx := idx + 2
+    }
+
+  -- 8. `Glimpse the Impossible`: exile top 3, play this turn, delayed end-step move remaining to gy + create Eldrazi Spawns.
+  if sLow == "exile the top three cards of your library" || sLow == "exile the top 3 cards of your library" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      let s2 := lower (cleanClause sents[idx + 2])
+      if (s1 == "you may play those cards this turn" || s1.startsWith "you may play those cards" ||
+          s1.startsWith "you may play those objects until end of turn") &&
+          s2.startsWith "at the beginning of the next end step" && s2.contains "eldrazi spawn" then
+        let (vEx, ctx1) := ctx.allocVar
+        let (vGy, ctx2) := ctx1.allocVar
+        let exI := Instruction.moveZone (.topOfLibrary .you (.const 3)) .exile .exile {}
+        let playI := Instruction.stack (.mayCastOrPlay (.stepObjects vEx) { duration := .untilEndOfTurn, landsAllowed := true })
+        let spawnTok : TokenSpec := .custom {
+          types := #[.creature]
+          subtypes := #[.eldrazi, CardSubtype.ofName "Spawn"]
+          colors := ColorSet.empty
+          power? := some (.const 0)
+          toughness? := some (.const 1)
+          abilities := #[.activated {
+            cost := CostSpec.ofItem (.sacrifice (.exact 1) .self)
+            effect := { body := .player (.addMana .you { spec := .sequence #[(.colorless, .const 1)] }) }
+          }]
+        }
+        let stillExiled : ObjectExpr :=
+          .inZones { zones := #[.exile], owner := .any } (.sameAs (.stepVar vEx))
+        let gyMove := Instruction.moveZone stillExiled .graveyard .put {}
+        let createSpawns := Instruction.create (.tokens .you (.stepMetric .movedCount vGy) spawnTok {})
+        let dt := Instruction.installEffect (.createDelayedTrigger {
+          pattern := .stepBegins .end (.player .any)
+          duration := .untilEndOfTurn
+          oneShot := true
+          interveningIf? := some (.exists stillExiled)
+          effect := { body := .bind vGy gyMove createSpawns }
+        })
+        let consumed := if idx + 3 < sents.size && (lower (cleanClause sents[idx + 3]!)).startsWith "those tokens have " then 4 else 3
+        return some {
+          ctx := ctx2
+          steps := steps.push (some vEx, exI) |>.push (none, playI) |>.push (none, dt)
+          idx := idx + consumed
+        }
+
+  -- 9. `Clown Car`: roll X six-sided dice; odd -> 1/1 white Clown Robot token; even -> +1/+1 counter on this Vehicle.
+  if sLow == "roll x six-sided dice" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      let s2 := lower (cleanClause sents[idx + 2])
+      if (s1.contains "odd result" || s1.contains "odd results") &&
+          (s2.contains "even result" || s2.contains "even results") then
+        let (vRoll, ctx1) := ctx.allocVar
+        let rollI := Instruction.player (.rollDie .you 6 .chosenX)
+        let clownTok : TokenSpec := .custom {
+          types := #[.artifact, .creature]
+          subtypes := #[CardSubtype.ofName "Clown", .robot]
+          colors := ColorSet.singleton .white
+          power? := some (.const 1)
+          toughness? := some (.const 1)
+        }
+        let tokI := Instruction.create (.tokens .you (.stepMetric .oddCount vRoll) clownTok {})
+        let ctrI := Instruction.permanent (.modifyCounters (.put .plusOnePlusOne (.stepMetric .evenCount vRoll)) .this)
+        return some {
+          ctx := ctx1
+          steps := steps.push (some vRoll, rollI) |>.push (none, tokI) |>.push (none, ctrI)
+          idx := idx + 3
+        }
+
+  return none
+
 /-- Multi-sentence idioms, library inspect/search sequences, multi-sentence
 reflexive/delayed triggers, and `instead choose` target alt-domains (Sections 2a0–2e). -/
 def tryParseMultiSentenceIdiom? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
     (recParse : String → EffectParseOpts → Option Effect)
     (sents : Array String) (sent : String) (sl : LowerSlice) (st : EffectLoopState) :
     Option EffectLoopState :=
+  (tryParseSlzMultiSentenceIdiom? sents sent sl st).orElse fun _ =>
   (tryParseLeadMultiSentenceIdiom? qp opts sents sent sl st).orElse fun _ =>
   (tryParseLibrarySeqIdiom? qp sents sl st).orElse fun _ =>
   (tryParseHandAndCounterMultiIdiom? qp sents sl st).orElse fun _ =>

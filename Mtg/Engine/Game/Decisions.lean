@@ -51,6 +51,8 @@ def announceAlternativeCast (g : Game) (p : PlayerId) (pay : Bool) : Except Stri
        | .evoke, true => s!"{(g.player p).name} casts the spell for its evoke cost"
        | .escape, true => s!"{(g.player p).name} casts the spell for its escape cost"
        | .costSpec, true => s!"{(g.player p).name} pays the spell's alternative cost"
+       | .overload, true => s!"{(g.player p).name} casts the spell for its overload cost"
+       | .freeColorless, true => s!"{(g.player p).name} casts the colorless spell for \{0}"
        | _, false => s!"{(g.player p).name} pays the printed cost")
     if choice == .morph && !pay then
       return g.advanceProposalWindow .afterMorph
@@ -381,7 +383,7 @@ def payGeneric (g : Game) (p : PlayerId) : Except String Game := do
               if ch.isManaOnly && ch.mana.includesManaPayment then some ch.mana else none
           | _ => none
     let some mc := manaToPay? | throw "Not time to pay generic mana"
-    if !(g.player p).manaPool.canPay mc then
+    if !(g.player p).manaPool.canPay mc (g.withSpendAsAnyColor p {}) then
       throw s!"{(g.player p).name} cannot pay {mc}"
     let (g, _) ← g.withFreshTaskScopeReturnM fun g => do
       let forObj :=

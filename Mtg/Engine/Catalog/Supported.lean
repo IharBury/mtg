@@ -10,6 +10,7 @@ import Mtg.Engine.Catalog.StarTrekStardates
 import Mtg.Engine.Catalog.MysteryBoosterCommander
 import Mtg.Engine.Catalog.MysteryBoosterCommanderAcorn
 import Mtg.Engine.Catalog.SpecialGuests
+import Mtg.Engine.Catalog.TheZetaSet
 
 /-!
 # Supported catalog
@@ -38,5 +39,6 @@ open Catalog
     ++ Catalog.mysteryBoosterCommanderCards
     ++ Catalog.mysteryBoosterCommanderAcornCards
     ++ Catalog.specialGuestsCards
+    ++ Catalog.theZetaSetCards
 
 end Mtg.Engine

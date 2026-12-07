@@ -186,7 +186,18 @@ private partial def applyContinuousModToObj (g : Game) (env : EvalEnv) (ctx : In
   | .grantStatic abs =>
     g.createEffect (.layered (.objects #[o.id]) (.abilities { staticAbilities := abs } .none) dur)
       (cause := some cause)
-  | .copyActivatedFrom _ => g
+  | .copyActivatedFrom filter =>
+    let srcs := resolveLiveObjects g env filter.toExpr
+    let copied : Array ActivatedAbility :=
+      srcs.foldl (fun acc src => acc ++ (g.evalLayer6Fast src).activated) #[]
+    if copied.isEmpty then g
+    else
+      (g.createEffect (.layered (.objects #[o.id])
+        (.abilities { activatedAbilities := copied } .none) dur) (cause := some cause)).logMsg
+        s!"{g.name o} gains the activated abilities of {(srcs.map g.name).toList |> String.intercalate ", "}"
+  | .setEnchantRestriction slot =>
+    g.createEffect (.layered (.objects #[o.id])
+      (.abilities { enchantRestrictionOverride? := some slot } .none) dur) (cause := some cause)
   | .gainControl newCtrlExpr =>
     match (EvalExpr.evalPlayer g env newCtrlExpr)[0]? with
     | none => g
@@ -243,6 +254,9 @@ private partial def applyContinuousModToObj (g : Game) (env : EvalEnv) (ctx : In
       | _ =>
         g.createEffect (.layered (.objects #[o.id]) (.abilities { staticAbilities := #[.ruleModifying none rule] } .none) dur)
           (cause := some cause)
+    | .game (.cantBeRegenerated _) =>
+      (g.createEffect (.gameRule (.cantBeRegenerated o.id) dur) (cause := some cause)).logMsg
+        s!"{g.name o} can't be regenerated"
     | _ =>
       g.createEffect (.layered (.objects #[o.id]) (.abilities { staticAbilities := #[.ruleModifying none rule] } .none) dur)
         (cause := some cause)
@@ -263,6 +277,14 @@ private partial def applyRuleMod (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
         (g.createEffect (.playerRule p .cantCastSpells dur) (cause := some cause)).logMsg
           s!"{(g.player p).name} can't cast spells this turn") g
+    | .cantPlayLands who =>
+      (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+        (g.createEffect (.playerRule p .cantPlayLands dur) (cause := some cause)).logMsg
+          s!"{(g.player p).name} can't play lands") g
+    | .spendManaAsAnyColor who fromCol? forThis =>
+      let forSrc? := if forThis then env.sourceId else none
+      (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+        g.createEffect (.playerRule p (.spendManaAsAnyColor fromCol? forSrc?) dur) (cause := some cause)) g
     | .lifeTotalCantChange who =>
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
         let r : PlayerRule := match dur with | .untilEndOfTurn => .lifeLocked | _ => .lifeCantChange
@@ -435,6 +457,18 @@ private partial def applyRuleMod (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
         (g.createEffect (.legendRuleOffThisTurn p) (cause := some cause)).logMsg
           s!"The legend rule doesn't apply to permanents {(g.player p).name} controls this turn") g
+    | .cantBeRegenerated subj =>
+      let live : Array GameObject :=
+        match subj with
+        | .self =>
+          let selfLive := (resolveLiveObjects g env .this).filter (·.isOnBattlefield)
+          if !selfLive.isEmpty then selfLive
+          else (resolveLiveObjects g env (.target 0)).filter (·.isOnBattlefield)
+        | .matching filter =>
+          (resolveLiveObjects g env filter.toExpr).filter (·.isOnBattlefield)
+      live.foldl (fun g o =>
+        (g.createEffect (.gameRule (.cantBeRegenerated o.id) dur) (cause := some cause)).logMsg
+          s!"{g.name o} can't be regenerated") g
     | _ => g
   | .costMod target mod _ =>
     match target, mod with

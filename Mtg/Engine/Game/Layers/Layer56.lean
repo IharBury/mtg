@@ -294,5 +294,40 @@ def ancestryManaSpentOn (g : Game) (spellId : ObjectId) : Bool :=
       forObj == some spellId && units.any (fun u => u.source.any g.isAncestrySourceId)
     | _, _ => false
 
+/-- Whether `o` currently has no abilities after Layer 6 evaluation (CR 113.1 / 613.1f,
+e.g. Ruxa, Patient Professor). Face-down permanents and creatures stripped of all abilities
+return `true`; turn-face-up special actions (CR 702.37e / 701.40b) are not abilities. -/
+def objectHasNoAbilities (g : Game) (o : GameObject) : Bool :=
+  let l6 := g.evalLayer6Fast o
+  l6.kw.isEmpty &&
+  l6.staticsWithTs.isEmpty &&
+  l6.triggers.isEmpty &&
+  l6.activated.isEmpty &&
+  l6.wards.isEmpty &&
+  l6.prowessCount == 0 &&
+  l6.ironFistCount == 0 &&
+  l6.manaGrants.isEmpty &&
+  !l6.lanternGrant &&
+  !l6.colorlessGrant
+
+/-- Whether `o` currently has any activated or triggered mana ability after Layer 6
+evaluation, including intrinsic basic-land mana abilities and Layer-6 grants (CR 605.1a–b,
+e.g. Power Sink). -/
+def objectHasManaAbility (g : Game) (o : GameObject) : Bool :=
+  let l6 := g.evalLayer6Fast o
+  l6.activated.any (·.isManaAbility) ||
+  l6.triggers.any (·.isManaAbility) ||
+  !l6.manaGrants.isEmpty ||
+  l6.lanternGrant ||
+  l6.colorlessGrant
+
+/-- Effective CR 303.4a Aura enchant restriction on `auraObj` after Layer 6, preferring
+any active `enchantRestrictionOverride?` (e.g. Animate Dead's Layer-6 override) over
+printed `StaticAbility.enchantRestriction`. -/
+def effectiveEnchantRestriction? (g : Game) (auraObj : GameObject) : Option TargetSlot :=
+  let l6 := g.evalLayer6Fast auraObj
+  l6.enchantRestrictionOverride?.orElse fun _ =>
+    (l6.staticsWithTs.map Prod.fst).findSome? StaticAbility.enchantRestriction?
+
 end Game
 end Mtg.Engine

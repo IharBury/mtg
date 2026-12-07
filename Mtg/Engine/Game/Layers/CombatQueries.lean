@@ -99,22 +99,36 @@ def hasHexproofFrom (g : Game) (o : GameObject) (src? : Option GameObject := non
 
 /-- Whether battlefield Aura `auraObj` may enchant `host` after Layer 4 and
 Layer 6 evaluation, including protection and CR 303.4a `enchantRestriction`
-(CR 303.4 / 613.1d / 613.1f / 702.16c / 704.5m). -/
+(including Layer-6 overrides such as Animate Dead and graveyard-zone Aura hosts;
+CR 303.4 / 613.1d / 613.1f / 702.16c / 704.5m). -/
 def auraObjCanEnchant (g : Game) (host auraObj : GameObject) : Bool :=
-  let statics := g.staticAbilities auraObj
   let auraCtrl := g.you auraObj
-  host.isOnBattlefield && !g.protectedFrom host auraObj &&
-    match statics.findSome? StaticAbility.enchantRestriction? with
-    | none => g.isCreature host
-    | some slot =>
-      let matchesDom (dom : TargetDomain) : Bool :=
-        match dom with
-        | .object _ pred => g.evalStaticPredFull auraObj auraCtrl host pred
-        | .anyOf ds => ds.any fun
-            | .object _ pred => g.evalStaticPredFull auraObj auraCtrl host pred
-            | _ => false
-        | _ => false
-      matchesDom slot.domain
+  match g.effectiveEnchantRestriction? auraObj with
+  | none =>
+    host.isOnBattlefield && !g.protectedFrom host auraObj && g.isCreature host
+  | some slot =>
+    let matchesDom (dom : TargetDomain) : Bool :=
+      match dom with
+      | .object zs pred =>
+        let zoneOk :=
+          if zs.zones.isEmpty || zs.zones.contains .battlefield then
+            host.isOnBattlefield
+          else
+            zs.zones.contains host.zone.kind
+        let protOk := !host.isOnBattlefield || !g.protectedFrom host auraObj
+        zoneOk && protOk && g.evalStaticPredFull auraObj auraCtrl host pred
+      | .anyOf ds => ds.any fun
+          | .object zs pred =>
+            let zoneOk :=
+              if zs.zones.isEmpty || zs.zones.contains .battlefield then
+                host.isOnBattlefield
+              else
+                zs.zones.contains host.zone.kind
+            let protOk := !host.isOnBattlefield || !g.protectedFrom host auraObj
+            zoneOk && protOk && g.evalStaticPredFull auraObj auraCtrl host pred
+          | _ => false
+      | _ => false
+    matchesDom slot.domain
 
 /-- Reconstruct a pre-batch `Game` board for CR 303.4f / 614.12 ETB replacement
 and Aura host legality checks so co-entering permanents' static abilities do not
@@ -960,6 +974,104 @@ def creaturesBlockedBy (g : Game) (blocker : GameObject) : Array GameObject :=
     | some a =>
       if a.isOnBattlefield && a.status.attacking then some a else none
     | none => none)
+
+/-- Global cap on how many creatures may attack each combat overall
+(CR 508.1c, e.g. Dueling Grounds). -/
+def maxAttackersEachCombat? (g : Game) : Option Nat := Id.run do
+  let mut cap? : Option Nat := none
+  for src in g.battlefieldAndEmblems do
+    let srcCtrl := (g.controllerOf src).getD src.owner
+    for ab in g.staticAbilities src do
+      match ab with
+      | .ruleModifying cond? rule =>
+        if cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) then
+          for r in rule.flatten do
+            match r with
+            | .combat (.maxAttackersEachCombat n) =>
+              cap? := some (match cap? with | some prev => min prev n | none => n)
+            | _ => pure ()
+      | _ => pure ()
+  return cap?
+
+/-- Global cap on how many creatures may block each combat overall
+(CR 509.1b, e.g. Dueling Grounds). -/
+def maxBlockersEachCombat? (g : Game) : Option Nat := Id.run do
+  let mut cap? : Option Nat := none
+  for src in g.battlefieldAndEmblems do
+    let srcCtrl := (g.controllerOf src).getD src.owner
+    for ab in g.staticAbilities src do
+      match ab with
+      | .ruleModifying cond? rule =>
+        if cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) then
+          for r in rule.flatten do
+            match r with
+            | .combat (.maxBlockersEachCombat n) =>
+              cap? := some (match cap? with | some prev => min prev n | none => n)
+            | _ => pure ()
+      | _ => pure ()
+  return cap?
+
+/-- Whether blocked attacking creature `o`'s controller may have it assign its combat
+damage as though it weren't blocked (CR 510.1c, e.g. Ruxa, Patient Professor). -/
+def creatureMayAssignDamageAsUnblocked (g : Game) (o : GameObject) : Bool :=
+  o.isOnBattlefield &&
+  g.battlefieldAndEmblems.any fun src =>
+    let srcCtrl := (g.controllerOf src).getD src.owner
+    (g.staticAbilities src).any fun ab =>
+      ab.anyRule fun cond? r =>
+        cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
+          match r with
+          | .combat (.mayAssignDamageAsUnblocked sc) => g.matchesStaticScopeFull src srcCtrl o sc
+          | _ => false
+
+/-- Whether permanent `o` can't be regenerated (CR 701.19, e.g. Disintegrate). -/
+def cantBeRegenerated (g : Game) (o : GameObject) : Bool :=
+  g.activeEffects.any (fun (_, s) =>
+    match s with
+    | .gameRule (.cantBeRegenerated oid) d => oid == o.id && g.durationActive d
+    | _ => false) ||
+  g.anyBattlefieldStaticRule fun src srcCtrl outerScope? r =>
+    match r with
+    | .game (.cantBeRegenerated rs) => g.ruleScopeMatches src srcCtrl o outerScope? rs
+    | _ => false
+
+/-- Whether player `p` is forbidden from playing lands (CR 305.3 / 101.2, e.g. Ward of Bones). -/
+def playerCantPlayLands (g : Game) (p : PlayerId) : Bool :=
+  g.activeEffects.any (fun (_, s) =>
+    match s with
+    | .playerRule q .cantPlayLands d => q == p && g.durationActive d
+    | _ => false) ||
+  g.battlefieldAndEmblems.any fun src =>
+    let srcCtrl := (g.controllerOf src).getD src.owner
+    (g.staticAbilities src).any fun ab =>
+      ab.anyRule fun cond? r =>
+        cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
+          match r with
+          | .player (.cantPlayLands pf) => g.matchStaticPlayerFilterFull src srcCtrl pf p
+          | _ => false
+
+/-- Whether player `p` may spend mana of color `manaColor` (`none` = colorless) as though it
+were mana of any color when paying for `forSource?` (Chromatic Orrery, Quicksilver Elemental). -/
+def playerCanSpendManaAsAnyColor (g : Game) (p : PlayerId)
+    (manaColor : Option Color := none) (forSource? : Option ObjectId := none) : Bool :=
+  g.activeEffects.any (fun (_, s) =>
+    match s with
+    | .playerRule q (.spendManaAsAnyColor fromColor? forSrc?) d =>
+      q == p && g.durationActive d &&
+        fromColor?.all (fun c => manaColor == some c) &&
+        forSrc?.all (fun sid => forSource? == some sid)
+    | _ => false) ||
+  g.battlefieldAndEmblems.any fun src =>
+    let srcCtrl := (g.controllerOf src).getD src.owner
+    (g.staticAbilities src).any fun ab =>
+      ab.anyRule fun cond? r =>
+        cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
+          match r with
+          | .player (.spendManaAsAnyColor pf fromColor? forAbilitiesOfThisOnly) =>
+            g.matchStaticPlayerFilterFull src srcCtrl pf p &&
+              fromColor?.all (fun c => manaColor == some c) &&
+              (!forAbilitiesOfThisOnly || forSource? == some src.id)
+          | _ => false
 
 end Game
 end Mtg.Engine

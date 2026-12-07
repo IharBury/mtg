@@ -84,7 +84,7 @@ namespace Game
     match cost.items.toList with
     | [.mana mc] =>
       let total := repeatManaCost mc times
-      if !(g.player p).manaPool.canPay total then
+      if !(g.player p).manaPool.canPay total (g.withSpendAsAnyColor p {}) then
         throw s!"{(g.player p).name} cannot pay {total}; add mana first"
       let g ← g.payCost p total (forObject := resolvingForObj <|> sourceId)
       let g := g.logMsg s!"{(g.player p).name} pays {total}"
@@ -135,7 +135,8 @@ namespace Game
       let some (direct, basePicks) := splitResolutionNonManaCost cost
         | throw s!"{(g.player p).name} cannot pay {cost.toNotation}"
       let totalMana := repeatManaCost cost.mana times
-      if cost.mana.includesManaPayment && !(g.player p).manaPool.canPay totalMana then
+      if cost.mana.includesManaPayment &&
+          !(g.player p).manaPool.canPay totalMana (g.withSpendAsAnyColor p {}) then
         throw s!"{(g.player p).name} cannot pay {totalMana}; add mana first"
       if !g.canPayResolutionNonManaCost p cost sourceId guard times then
         throw s!"{(g.player p).name} cannot pay {cost.toNotation}"
@@ -198,12 +199,12 @@ namespace Game
   | .maySearch searchSpec _ sKind _ =>
     let libOwner :=
       match searchSpec.action with
-      | .finishSearch _ _ _ _ _ lo? => lo?.getD p
+      | .finishSearch _ _ _ _ _ lo? _ _ => lo?.getD p
       | _ => p
     if searchSpec.candidates.isEmpty && (g.player libOwner).library.isEmpty then
       match searchSpec.action with
-      | .finishSearch dest after k _ shuffles lo? =>
-        return (g.finishLibrarySearch p #[] dest after k (noneEligible := true) (shufflesLibrary := shuffles) (libraryOwner? := lo?)).finishResolutionChoice
+      | .finishSearch dest after k _ shuffles lo? exileRest searchZones =>
+        return (g.finishLibrarySearch p #[] dest after k (noneEligible := true) (shufflesLibrary := shuffles) (libraryOwner? := lo?) (exileRest := exileRest) (searchZones := searchZones)).finishResolutionChoice
       | _ => return g.finishResolutionChoice
     else
       return (g.change (.pending (.resolutionChoice p (.chooseObjects searchSpec)))).logMsg
@@ -418,7 +419,9 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
       let hi := Nat.min maxC hand.size
       if ids.size < lo || ids.size > hi then
         throw s!"Choose {lo} card(s) to discard"
+      let discardedCards := ids.filterMap g.findObject?
       let g := g.withBatch none fun g => g.discardHandIdsLoop p ids (logEach := true)
+      let g := g.finishConniveDiscards discardedCards (clearSource := true)
       let g := g.change (.pendingDiscardsLeft 0)
       let perPlayer := max 1 g.discardCountPerPlayer
       let g :=
@@ -534,8 +537,8 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
   | .resumeInterp =>
     let g := match spec.declineLog? with | some msg => g.logMsg msg | none => g
     return (g.deliverObjectsChoice #[]).finishResolutionChoice
-  | .finishSearch dest after kind noneEligible shufflesLibrary libraryOwner? =>
-    return (g.finishLibrarySearch p #[] dest after kind (noneEligible := noneEligible) (shufflesLibrary := shufflesLibrary) (libraryOwner? := libraryOwner?)).finishResolutionChoice
+  | .finishSearch dest after kind noneEligible shufflesLibrary libraryOwner? exileRest searchZones =>
+    return (g.finishLibrarySearch p #[] dest after kind (noneEligible := noneEligible) (shufflesLibrary := shufflesLibrary) (libraryOwner? := libraryOwner?) (exileRest := exileRest) (searchZones := searchZones)).finishResolutionChoice
   | .toHand | .creaturesToBattlefield | .landsTappedGainLife _
   | .keepDestroyRest | .amassArmy .. | .putCounters .. =>
     let cause := g.stashedCause.orElse (fun _ => spec.candidates[0]?.bind g.lastMoveCauseOf?)
@@ -597,8 +600,8 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
   match spec.action with
   | .resumeInterp =>
     return (g.deliverObjectsChoice ids).finishResolutionChoice
-  | .finishSearch dest after kind noneEligible shufflesLibrary libraryOwner? =>
-    return (g.finishLibrarySearch p ids dest after kind (noneEligible := noneEligible) (shufflesLibrary := shufflesLibrary) (libraryOwner? := libraryOwner?)).finishResolutionChoice
+  | .finishSearch dest after kind noneEligible shufflesLibrary libraryOwner? exileRest searchZones =>
+    return (g.finishLibrarySearch p ids dest after kind (noneEligible := noneEligible) (shufflesLibrary := shufflesLibrary) (libraryOwner? := libraryOwner?) (exileRest := exileRest) (searchZones := searchZones)).finishResolutionChoice
   | .toHand | .creaturesToBattlefield | .landsTappedGainLife _
   | .keepDestroyRest | .amassArmy .. | .putCounters .. =>
     let cause := g.stashedCause.orElse (fun _ => spec.candidates[0]?.bind g.lastMoveCauseOf?)

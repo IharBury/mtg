@@ -85,6 +85,7 @@ import Mtg.Engine.Tests.StarTrekStardates
 import Mtg.Engine.Tests.MysteryBoosterCommander
 import Mtg.Engine.Tests.MysteryBoosterCommanderAcorn
 import Mtg.Engine.Tests.SpecialGuests
+import Mtg.Engine.Tests.TheZetaSet
 
 /-!
 # Engine Test Fixtures

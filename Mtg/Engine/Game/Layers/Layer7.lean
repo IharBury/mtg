@@ -216,8 +216,12 @@ private partial def evalLayer7bAux (g : Game) (visited : Array (ObjectId × (Int
                   match ab with
                   | .continuous cond? sc mod =>
                     if modSetsBasePT mod &&
-                        g.matchesStaticScopeL5 src srcCtrl o sc ptOf kwOf (hasKwExtra? := kwExtra) &&
-                        cond?.all (fun c => g.evalStaticCondL5 src srcCtrl c (fun _ => true) ptOf kwOf (hasKwExtra? := kwExtra)) then
+                        g.matchesStaticScopeL5 src srcCtrl o sc ptOf kwOf (hasKwExtra? := kwExtra)
+                          (hasNoAbilities? := some Game.objectHasNoAbilities)
+                          (hasManaAbility? := some Game.objectHasManaAbility) &&
+                        cond?.all (fun c => g.evalStaticCondL5 src srcCtrl c (fun _ => true) ptOf kwOf (hasKwExtra? := kwExtra)
+                          (hasNoAbilities? := some Game.objectHasNoAbilities)
+                          (hasManaAbility? := some Game.objectHasManaAbility)) then
                       let entryTs :=
                         match attAttachTs? with
                         | some ats => if StaticAbility.isAttachedHostScope sc then maxTs ats abTs else abTs
@@ -230,8 +234,12 @@ private partial def evalLayer7bAux (g : Game) (visited : Array (ObjectId × (Int
                               idx := raw.size
                               ts := entryTs
                               scope := .objects #[o.id]
-                              setP := p?.map (fun v => g.evalStaticValL5 src srcCtrl v (fun _ => true) ptOf kwOf (hasKwExtra? := kwExtra))
-                              setT := t?.map (fun v => g.evalStaticValL5 src srcCtrl v (fun _ => true) ptOf kwOf (hasKwExtra? := kwExtra))
+                              setP := p?.map (fun v => g.evalStaticValL5 src srcCtrl v (fun _ => true) ptOf kwOf (hasKwExtra? := kwExtra)
+                                (hasNoAbilities? := some Game.objectHasNoAbilities)
+                                (hasManaAbility? := some Game.objectHasManaAbility))
+                              setT := t?.map (fun v => g.evalStaticValL5 src srcCtrl v (fun _ => true) ptOf kwOf (hasKwExtra? := kwExtra)
+                                (hasNoAbilities? := some Game.objectHasNoAbilities)
+                                (hasManaAbility? := some Game.objectHasManaAbility))
                             }
                         | _ => pure ()
                   | _ => pure ()
@@ -248,13 +256,21 @@ private partial def evalLayer7bAux (g : Game) (visited : Array (ObjectId × (Int
                 idx := raw.size
                 ts := abTs
                 scope := .objects #[o.id]
-                setP := p?.map (fun v => g.evalStaticValL5 o youP v (fun _ => true) ptOf kwOf (hasKwExtra? := kwExtra))
-                setT := t?.map (fun v => g.evalStaticValL5 o youP v (fun _ => true) ptOf kwOf (hasKwExtra? := kwExtra))
+                setP := p?.map (fun v => g.evalStaticValL5 o youP v (fun _ => true) ptOf kwOf (hasKwExtra? := kwExtra)
+                  (hasNoAbilities? := some Game.objectHasNoAbilities)
+                  (hasManaAbility? := some Game.objectHasManaAbility))
+                setT := t?.map (fun v => g.evalStaticValL5 o youP v (fun _ => true) ptOf kwOf (hasKwExtra? := kwExtra)
+                  (hasNoAbilities? := some Game.objectHasNoAbilities)
+                  (hasManaAbility? := some Game.objectHasManaAbility))
               }
           | .continuous cond? sc mod =>
             if hasStaticBasePt && modSetsBasePT mod &&
-                g.matchesStaticScopeL5 o youP o sc ptOf kwOf (hasKwExtra? := kwExtra) &&
-                cond?.all (fun c => g.evalStaticCondL5 o youP c (fun _ => true) ptOf kwOf (hasKwExtra? := kwExtra)) then
+                g.matchesStaticScopeL5 o youP o sc ptOf kwOf (hasKwExtra? := kwExtra)
+                  (hasNoAbilities? := some Game.objectHasNoAbilities)
+                  (hasManaAbility? := some Game.objectHasManaAbility) &&
+                cond?.all (fun c => g.evalStaticCondL5 o youP c (fun _ => true) ptOf kwOf (hasKwExtra? := kwExtra)
+                  (hasNoAbilities? := some Game.objectHasNoAbilities)
+                  (hasManaAbility? := some Game.objectHasManaAbility)) then
               for m in mod.flatten do
                 match m with
                 | .setBasePT p? t? =>
@@ -263,8 +279,12 @@ private partial def evalLayer7bAux (g : Game) (visited : Array (ObjectId × (Int
                       idx := raw.size
                       ts := abTs
                       scope := .objects #[o.id]
-                      setP := p?.map (fun v => g.evalStaticValL5 o youP v (fun _ => true) ptOf kwOf (hasKwExtra? := kwExtra))
-                      setT := t?.map (fun v => g.evalStaticValL5 o youP v (fun _ => true) ptOf kwOf (hasKwExtra? := kwExtra))
+                      setP := p?.map (fun v => g.evalStaticValL5 o youP v (fun _ => true) ptOf kwOf (hasKwExtra? := kwExtra)
+                        (hasNoAbilities? := some Game.objectHasNoAbilities)
+                        (hasManaAbility? := some Game.objectHasManaAbility))
+                      setT := t?.map (fun v => g.evalStaticValL5 o youP v (fun _ => true) ptOf kwOf (hasKwExtra? := kwExtra)
+                        (hasNoAbilities? := some Game.objectHasNoAbilities)
+                        (hasManaAbility? := some Game.objectHasManaAbility))
                     }
                 | _ => pure ()
           | _ => pure ()
@@ -331,6 +351,8 @@ private partial def staticContinuousPTBonusAux (g : Game)
     let onBf := o.isOnBattlefield
     let kwOf := some g.currentKeywords
     let kwExtra := some g.liveObjectHasExtraKeyword
+    let noAb := some Game.objectHasNoAbilities
+    let hasMana := some Game.objectHasManaAbility
     let untilTurn :=
       if !onBf || !g.layerSummary.hasPtModify then (0, 0)
       else
@@ -384,12 +406,16 @@ private partial def staticContinuousPTBonusAux (g : Game)
                     objFilterReadsPT sc || cond?.any condReadsPT ||
                       ptExprs.any (fun (p, t) => valExprReadsPT p || valExprReadsPT t)
                   if !readsPT then
-                    if g.matchesStaticScopeL5 src srcCtrl o sc none kwOf (hasKwExtra? := kwExtra) &&
-                        cond?.all (fun c => g.evalStaticCondL5 src srcCtrl c (fun _ => true) none kwOf (hasKwExtra? := kwExtra)) then
+                    if g.matchesStaticScopeL5 src srcCtrl o sc none kwOf (hasKwExtra? := kwExtra)
+                          (hasNoAbilities? := noAb) (hasManaAbility? := hasMana) &&
+                        cond?.all (fun c => g.evalStaticCondL5 src srcCtrl c (fun _ => true) none kwOf
+                          (hasKwExtra? := kwExtra) (hasNoAbilities? := noAb) (hasManaAbility? := hasMana)) then
                       for (pExpr, tExpr) in ptExprs do
                         indepBonus := addStats indepBonus
-                          (g.evalStaticValL5 src srcCtrl pExpr (fun _ => true) none kwOf (hasKwExtra? := kwExtra),
-                           g.evalStaticValL5 src srcCtrl tExpr (fun _ => true) none kwOf (hasKwExtra? := kwExtra))
+                          (g.evalStaticValL5 src srcCtrl pExpr (fun _ => true) none kwOf (hasKwExtra? := kwExtra)
+                            (hasNoAbilities? := noAb) (hasManaAbility? := hasMana),
+                           g.evalStaticValL5 src srcCtrl tExpr (fun _ => true) none kwOf (hasKwExtra? := kwExtra)
+                            (hasNoAbilities? := noAb) (hasManaAbility? := hasMana))
                   else
                     let ts : Nat × Nat :=
                       if onBf && !isEmblem && src.attachedTo == some o.id then
@@ -410,12 +436,16 @@ private partial def staticContinuousPTBonusAux (g : Game)
       let evalEntry (pt : Int × Int) (e : Layer7cDepEntry) : Int × Int :=
         let vis := visited.push (o.id, pt)
         let ptOf := some (fun x => g.snapshotPTAux vis x)
-        if g.matchesStaticScopeL5 e.src e.srcCtrl o e.sc ptOf kwOf (hasKwExtra? := kwExtra) &&
-            e.cond?.all (fun c => g.evalStaticCondL5 e.src e.srcCtrl c (fun _ => true) ptOf kwOf (hasKwExtra? := kwExtra)) then
+        if g.matchesStaticScopeL5 e.src e.srcCtrl o e.sc ptOf kwOf (hasKwExtra? := kwExtra)
+              (hasNoAbilities? := noAb) (hasManaAbility? := hasMana) &&
+            e.cond?.all (fun c => g.evalStaticCondL5 e.src e.srcCtrl c (fun _ => true) ptOf kwOf
+              (hasKwExtra? := kwExtra) (hasNoAbilities? := noAb) (hasManaAbility? := hasMana)) then
           e.ptExprs.foldl (fun a (pExpr, tExpr) =>
             addStats a
-              (g.evalStaticValL5 e.src e.srcCtrl pExpr (fun _ => true) ptOf kwOf (hasKwExtra? := kwExtra),
-               g.evalStaticValL5 e.src e.srcCtrl tExpr (fun _ => true) ptOf kwOf (hasKwExtra? := kwExtra))) (0, 0)
+              (g.evalStaticValL5 e.src e.srcCtrl pExpr (fun _ => true) ptOf kwOf (hasKwExtra? := kwExtra)
+                (hasNoAbilities? := noAb) (hasManaAbility? := hasMana),
+               g.evalStaticValL5 e.src e.srcCtrl tExpr (fun _ => true) ptOf kwOf (hasKwExtra? := kwExtra)
+                (hasNoAbilities? := noAb) (hasManaAbility? := hasMana))) (0, 0)
         else (0, 0)
       let mut curBonus := indepBonus
       let mut curPT := addStats baseBeforeStatics indepBonus
@@ -527,12 +557,12 @@ def snapshotToughness (g : Game) (o : GameObject) : Int :=
 def matchStaticPlayerFilterFull (g : Game) (src : GameObject) (srcCtrl : PlayerId)
     (pf : PlayerFilter) (p : PlayerId) (ok : GameObject → Bool := fun _ => true) : Bool :=
   g.matchStaticPlayerFilterL5 src srcCtrl pf p ok (some g.snapshotPT) (some g.currentKeywords)
-    none (some g.liveObjectHasExtraKeyword)
+    none (some g.liveObjectHasExtraKeyword) none (some Game.objectHasNoAbilities) (some Game.objectHasManaAbility)
 
 def evalStaticPredFull (g : Game) (src : GameObject) (srcCtrl : PlayerId)
     (target : GameObject) (pred : ObjectPred) (ok : GameObject → Bool := fun _ => true) : Bool :=
   g.evalStaticPredL5 src srcCtrl target pred ok (some g.snapshotPT) (some g.currentKeywords)
-    none (some g.liveObjectHasExtraKeyword)
+    none (some g.liveObjectHasExtraKeyword) none (some Game.objectHasNoAbilities) (some Game.objectHasManaAbility)
 
 private def triggerEvalEnv (src : GameObject) (srcCtrl : PlayerId)
     (triggerSubject? : Option GameObject) (mc : TriggerMatchCtx) : EvalEnv :=
@@ -552,6 +582,8 @@ private def triggerOps (src : GameObject)
     ptOf? := some (fun st o => st.snapshotPT o)
     kwOf? := some (fun st o => st.currentKeywords o)
     hasKwExtra? := some (fun st o kw => st.liveObjectHasExtraKeyword o kw)
+    hasNoAbilities? := some Game.objectHasNoAbilities
+    hasManaAbility? := some Game.objectHasManaAbility
     ok := ok
     sourceObj? := some src
     triggerSubjectObj? := triggerSubject?
@@ -564,7 +596,7 @@ def evalStaticObjsFull (g : Game) (src : GameObject) (srcCtrl : PlayerId)
   match matchCtx? with
   | none =>
     g.evalStaticObjsL5 src srcCtrl expr ok (some g.snapshotPT) (some g.currentKeywords)
-      none (some g.liveObjectHasExtraKeyword)
+      none (some g.liveObjectHasExtraKeyword) none (some Game.objectHasNoAbilities) (some Game.objectHasManaAbility)
   | some mc =>
     (EvalExpr.evalObjectsWith (triggerOps src ok) g (triggerEvalEnv src srcCtrl none mc) expr).map fun
       | .live o => o
@@ -573,17 +605,17 @@ def evalStaticObjsFull (g : Game) (src : GameObject) (srcCtrl : PlayerId)
 def evalStaticValFull (g : Game) (src : GameObject) (srcCtrl : PlayerId)
     (v : ValueExpr) (ok : GameObject → Bool := fun _ => true) : Int :=
   g.evalStaticValL5 src srcCtrl v ok (some g.snapshotPT) (some g.currentKeywords)
-    none (some g.liveObjectHasExtraKeyword)
+    none (some g.liveObjectHasExtraKeyword) none (some Game.objectHasNoAbilities) (some Game.objectHasManaAbility)
 
 def evalStaticCondFull (g : Game) (src : GameObject) (srcCtrl : PlayerId)
     (c : Condition) (ok : GameObject → Bool := fun _ => true) : Bool :=
   g.evalStaticCondL5 src srcCtrl c ok (some g.snapshotPT) (some g.currentKeywords)
-    none (some g.liveObjectHasExtraKeyword)
+    none (some g.liveObjectHasExtraKeyword) none (some Game.objectHasNoAbilities) (some Game.objectHasManaAbility)
 
 def matchesStaticScopeFull (g : Game) (src : GameObject) (srcCtrl : PlayerId)
     (target : GameObject) (sc : ObjectFilter) : Bool :=
   g.matchesStaticScopeL5 src srcCtrl target sc (some g.snapshotPT) (some g.currentKeywords)
-    (some g.liveObjectHasExtraKeyword)
+    (some g.liveObjectHasExtraKeyword) (some Game.objectHasNoAbilities) (some Game.objectHasManaAbility)
 
 /-- Evaluate a trigger `PlayerFilter` against player `p` using full Layer 1–7 state. -/
 def matchTriggerPlayerFilter (g : Game) (src : GameObject) (srcCtrl : PlayerId)
@@ -593,6 +625,7 @@ def matchTriggerPlayerFilter (g : Game) (src : GameObject) (srcCtrl : PlayerId)
   | none =>
     g.matchStaticPlayerFilterL5 src srcCtrl pf p (fun _ => true)
       (some g.snapshotPT) (some g.currentKeywords) triggerSubject? (some g.liveObjectHasExtraKeyword)
+      none (some Game.objectHasNoAbilities) (some Game.objectHasManaAbility)
   | some mc =>
     EvalExpr.matchesPlayerFilterWith (triggerOps src (fun _ => true) triggerSubject?) g
       (triggerEvalEnv src srcCtrl triggerSubject? mc) pf p
@@ -605,6 +638,7 @@ def evalTriggerPlayerExpr (g : Game) (src : GameObject) (srcCtrl : PlayerId)
   | none =>
     g.evalStaticPlayerExprL5 src srcCtrl pe (fun _ => true)
       (some g.snapshotPT) (some g.currentKeywords) triggerSubject? (some g.liveObjectHasExtraKeyword)
+      none (some Game.objectHasNoAbilities) (some Game.objectHasManaAbility)
   | some mc =>
     EvalExpr.evalPlayerWith (triggerOps src (fun _ => true) triggerSubject?) g
       (triggerEvalEnv src srcCtrl triggerSubject? mc) pe
@@ -618,6 +652,7 @@ def evalTriggerPred (g : Game) (src : GameObject) (srcCtrl : PlayerId)
   | none =>
     g.evalStaticPredL5 src srcCtrl target pred (fun _ => true)
       (some g.snapshotPT) (some g.currentKeywords) triggerSubject? (some g.liveObjectHasExtraKeyword)
+      none (some Game.objectHasNoAbilities) (some Game.objectHasManaAbility)
   | some mc =>
     EvalExpr.evalObjectPredWith (triggerOps src (fun _ => true) triggerSubject?) g
       (triggerEvalEnv src srcCtrl triggerSubject? mc) (.live target) pred
@@ -627,6 +662,12 @@ def evalTriggerPred (g : Game) (src : GameObject) (srcCtrl : PlayerId)
 def evalTriggerCond (g : Game) (controller : PlayerId) (source : Option GameObject)
     (cause : Option GameObject) (cond : Condition)
     (matchCtx? : Option TriggerMatchCtx := none) : Bool :=
+  match cond with
+  | .exists .this =>
+    match source with
+    | some o => !o.isLkiSnapshot && (g.findObject? o.id).any (·.isOnBattlefield)
+    | none => false
+  | _ =>
   let srcObj : GameObject :=
     match source with
     | some o =>
@@ -645,6 +686,7 @@ def evalTriggerCond (g : Game) (controller : PlayerId) (source : Option GameObje
   | none =>
     g.evalStaticCondL5 srcObj controller cond (fun _ => true)
       (some g.snapshotPT) (some g.currentKeywords) cause (some g.liveObjectHasExtraKeyword)
+      none (some Game.objectHasNoAbilities) (some Game.objectHasManaAbility)
   | some mc =>
     EvalExpr.evalConditionWith (triggerOps srcObj (fun _ => true) cause) g
       (triggerEvalEnv srcObj controller cause mc) cond

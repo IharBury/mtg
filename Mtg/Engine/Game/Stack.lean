@@ -40,6 +40,8 @@ structure StackEntry where
   lastKnownPower : Option Int := none
   /-- Trigger parameter / last-known toughness carried by this stack entry (CR 113.7a / 608.2h). -/
   lastKnownToughness : Option Int := none
+  /-- True when this spell was cast for its Overload alternative cost (CR 702.96a). -/
+  overloaded : Bool := false
 deriving Inhabited, BEq
 
 /-- Whether a proposed payment is for a spell (CR 601), an activated ability (CR 602),
@@ -58,6 +60,8 @@ inductive AlternativeCastChoice where
   | evoke
   | escape
   | costSpec
+  | overload
+  | freeColorless
 deriving DecidableEq, Inhabited, BEq
 
 /-- One legal graveyard permission/cost way to cast a spell from a graveyard when
@@ -207,6 +211,18 @@ structure ProposedSpell where
   assistPaidGeneric : Nat := 0
   /-- Assisting player who helped pay for this spell via Assist (CR 702.132). -/
   assistedBy? : Option PlayerId := none
+  /-- Overload alternative cost has been announced (chosen or declined, CR 702.96a). -/
+  overloadAnnounced : Bool := false
+  /-- True when casting this spell for its Overload alternative cost (CR 702.96a). -/
+  overloaded : Bool := false
+  /-- Whether CR 702.66a Delve graveyard exiling has been completed for this spell. -/
+  delveDone : Bool := false
+  /-- Number of cards exiled from graveyard via Delve (CR 702.66a). -/
+  delveExiled : Nat := 0
+  /-- Source permanent of a once-each-turn static alternative cost (e.g. Darksteel Monolith). -/
+  altCostSourceId? : Option ObjectId := none
+  /-- Static free-colorless alternative cost choice has been announced (Darksteel Monolith). -/
+  freeColorlessAnnounced : Bool := false
 deriving Inhabited, BEq
 
 end Mtg.Engine

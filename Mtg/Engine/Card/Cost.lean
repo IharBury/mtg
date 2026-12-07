@@ -145,6 +145,8 @@ inductive CostItem where
   /-- Resolution-time action inside an `unless` clause: have `who` draw `count` cards
   (e.g. Tresserhorn's Lord, Returned). -/
   | havePlayerDraw (who : PlayerExpr) (count : ValueExpr)
+  /-- Alternative/additional cost: have `who` gain `amount` life (CR 118.9 / 119.7, e.g. Invigorate). -/
+  | havePlayerGainLife (who : PlayerExpr) (amount : ValueExpr)
   /-- Forage (CR 701.61): exile three cards from your graveyard or sacrifice a Food. -/
   | forage
   /-- Choice combinator: pay any one of `choices` (CR 118.8 / 601.2b). -/
@@ -192,6 +194,7 @@ def costKind? : CostItem → Option CostKind
   | .reveal _ _ => some .reveal
   | .waterbend _ => some .waterbend
   | .havePlayerDraw _ _ => none
+  | .havePlayerGainLife _ _ => some .life
   | .forage => none
   | .or _ => none
 

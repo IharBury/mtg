@@ -93,7 +93,7 @@ destination remains in combat; CR 506.4c / 510.1a / 702.19b / 702.19f). -/
 def canAssignCombatDamageToDefendingPlayer (g : Game) (source : GameObject)
     (forAttackers : Bool) : Bool :=
   forAttackers && g.hasLiveAttackDestination source &&
-    (!source.status.blocked || g.hasTrample source)
+    (!source.status.blocked || g.hasTrample source || g.creatureMayAssignDamageAsUnblocked source)
 
 /-- Combat damage `source` assigns before any recipient checks (CR 510.1a):
 its power, or its toughness while Ghalta, the Immovable (or a similar
@@ -137,11 +137,14 @@ def combatDamageToAssign (g : Game) (source : GameObject) (forAttackers : Bool) 
     0
   else g.combatDamageAmount source
 
-/-- True when any creature in this half has two or more creature recipients, so
-its controller must divide combat damage (CR 510.1c–d). -/
+/-- True when any creature in this half has two or more creature recipients, or is a
+blocked attacker allowed to assign combat damage as though unblocked (CR 510.1c–d, Ruxa). -/
 def needsCombatDamageChoice (g : Game) (forAttackers : Bool) : Bool :=
   (g.creaturesAssigningCombatDamage forAttackers).any (fun o =>
-    (g.legalCombatDamageRecipients o forAttackers).size ≥ 2 && g.combatDamageAmount o > 0)
+    g.combatDamageAmount o > 0 &&
+      ((g.legalCombatDamageRecipients o forAttackers).size ≥ 2 ||
+        (forAttackers && o.status.blocked && g.creatureMayAssignDamageAsUnblocked o &&
+          g.hasLiveAttackDestination o)))
 
 end Game
 end Mtg.Engine

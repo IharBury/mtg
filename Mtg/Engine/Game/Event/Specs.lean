@@ -80,6 +80,12 @@ inductive ProposalChange where
   | assistPaymentDone (v : Bool)
   | assistPaidGeneric (n : Nat)
   | assistedBy (v : Option PlayerId)
+  | overloadAnnounced (v : Bool)
+  | overloaded (v : Bool)
+  | delveDone (v : Bool)
+  | delveExiled (n : Nat)
+  | altCostSourceId (v : Option ObjectId)
+  | freeColorlessAnnounced (v : Bool)
 deriving Inhabited, BEq
 
 /-- The kind of replacement effect (CR 614 / 616.1a–e). -/
@@ -180,6 +186,12 @@ inductive ReplacementKind where
   | discardToLibraryTop (object : ObjectId)
   /-- CR 616.1e / 614.1a: Declines optional Library of Leng replacement, putting discarded `object` into graveyard. -/
   | discardToGraveyardDeclineLeng (object : ObjectId)
+  /-- CR 616.1e / 104.2b: Replaces drawing from an empty library with winning the game (Laboratory Maniac). -/
+  | winOnEmptyLibraryDraw (player : PlayerId)
+  /-- CR 616.1e / 702.52a: Replaces drawing a card with milling `n` cards and returning `cardId` from graveyard to hand (Dredge). -/
+  | dredgeDraw (player : PlayerId) (cardId : ObjectId) (n : Nat)
+  /-- CR 616.1e / 702.52a: Declines optional Dredge replacement on this draw. -/
+  | declineDredgeDraw (player : PlayerId)
 deriving Inhabited, BEq
 
 /-- Priority tier of a `ReplacementKind` under CR 616.1a–e. -/
@@ -334,6 +346,8 @@ structure AbilitySet where
   /-- Lexical `stepEnv` captured when triggered/activated abilities were granted
   inside a bound step (e.g. Massimo, the Magician linking the exiled card). -/
   boundStepEnv : Array (VarId × StepOutcome) := #[]
+  /-- Layer-6 override of an Aura's enchant restriction (Animate Dead, CR 303.4 / 613.1f). -/
+  enchantRestrictionOverride? : Option TargetSlot := none
 deriving Inhabited, BEq
 
 /-- Abilities removed by a Layer 6 effect (CR 613.1f). -/
@@ -376,6 +390,7 @@ inductive PlayerRule where
   | lifeCantChange
   | lifeLocked
   | cantCastSpells
+  | cantPlayLands
   | typeSpellCostLess (cardType : CardType) (n : Nat)
   | supertypeSpellCostLess (supertype : Supertype) (n : Nat)
   | jaceLoyaltyAtInstantSpeed
@@ -397,6 +412,7 @@ inductive PlayerRule where
   | handRevealed
   | mayPlayFromHandOf (owner : PlayerId) (landsAllowed : Bool := true)
   | maxBlockersPerPlayer (maxBlockers : Nat)
+  | spendManaAsAnyColor (fromColor? : Option Color := none) (forSource? : Option ObjectId := none)
 deriving Inhabited, BEq
 
 /-- Continuous rule or restriction effect affecting game rules or objects (CR 611.2c / 613.11). -/
@@ -422,6 +438,7 @@ inductive GameRule where
   | uncounterable (object : ObjectId)
   | commandEmblem (object : ObjectId)
   | extraTrigger (object : ObjectId) (extra : Nat)
+  | cantBeRegenerated (object : ObjectId)
 deriving Inhabited, BEq
 
 /-- Continuous permission to play or cast an object or spend mana on it (CR 611.2 / 701.18). -/
@@ -755,6 +772,9 @@ inductive AdditionalCostChoice where
   | flashback
   | escape
   | genericMana (amount : Nat)
+  | overload
+  | delve (exiled : Array ObjectId)
+  | staticAltCostSource (source : ObjectId)
 deriving DecidableEq, Inhabited, BEq
 
 /-- Whether an activated ability is a non-mana or mana ability (CR 602.2b / 605.3b). -/

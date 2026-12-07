@@ -64,6 +64,7 @@ structure Layer6State where
   manaGrants : Array ManaType := #[]
   lanternGrant : Bool := false
   colorlessGrant : Bool := false
+  enchantRestrictionOverride? : Option TargetSlot := none
 deriving Inhabited
 
 def layer6StateHasExtraKeyword (g : Game) (x : GameObject) (st : Layer6State)
@@ -85,14 +86,14 @@ def isSourceBoundProtection : KeywordAbility → Bool
   | _ => false
 
 /-- Expand keyword-defined triggered abilities (`exalted`, `decayed`, `myriad`, `undying`,
-`battleCry`, `melee`, `demonstrate`, `squad`, `hideaway`, `suspend`, `replicate`)
+`battleCry`, `melee`, `demonstrate`, `squad`, `hideaway`, `suspend`, `replicate`, `storm`)
 that do not have separate dedicated trigger pipelines, preserving multiplicity for
-cumulative keywords (CR 702.83 / 702.93 / 702.116 / 702.144 / 702.147). -/
+cumulative keywords (CR 702.40 / 702.83 / 702.93 / 702.116 / 702.144 / 702.147). -/
 def expandedKeywordTriggers (ks : Array KeywordAbility) : Array TriggeredAbility :=
   ks.foldl (fun acc k =>
     match k with
     | .simple .exalted | .simple .decayed | .simple .myriad | .simple .undying
-    | .simple .battleCry | .simple .melee | .demonstrate | .livingWeapon
+    | .simple .battleCry | .simple .melee | .simple .storm | .demonstrate | .livingWeapon
     | .squad _ | .hideaway _ | .suspend _ _ | .replicate _
     | .evoke _ | .champion _ | .vanishing _ =>
       acc ++ (KeywordAbility.expand k).triggeredAbilities
@@ -112,11 +113,12 @@ structure Layer6Delta where
   addActivated : Array ActivatedAbility := #[]
   addMana : Array ManaType := #[]
   addLantern : Bool := false
+  enchantRestrictionOverride? : Option TargetSlot := none
 deriving Inhabited
 
 def Layer6Delta.isEmpty (d : Layer6Delta) : Bool :=
   d.rem == .none && d.addKw.isEmpty && d.addStatics.isEmpty && d.addTriggers.isEmpty &&
-    d.addActivated.isEmpty && d.addMana.isEmpty && !d.addLantern
+    d.addActivated.isEmpty && d.addMana.isEmpty && !d.addLantern && d.enchantRestrictionOverride?.isNone
 
 inductive Layer6Mode where
   | full
@@ -260,6 +262,8 @@ def extractContinuousL6 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
                   a ++ (if isFull then acts else acts.filter (·.isEquip))) #[]
               if copied.isEmpty then acc
               else { acc with addActivated := acc.addActivated ++ copied }
+          | .setEnchantRestriction slot =>
+            { acc with enchantRestrictionOverride? := some slot }
           | _ => acc) ({ kwDepCheck? := kwDep } : Layer6Delta)
         if d.isEmpty then none else some d
   | _ => none
@@ -300,6 +304,7 @@ def staticAffectsAnyL6 (ab : StaticAbility) : Bool :=
       | .grantTriggered trs => !trs.isEmpty
       | .grantActivated abs => !abs.isEmpty
       | .copyActivatedFrom _ => true
+      | .setEnchantRestriction _ => true
       | _ => false) mod
   | _ => false
 
@@ -413,6 +418,7 @@ structure Layer6UnifiedEntry where
   addMana : Array ManaType := #[]
   addLantern : Bool := false
   addColorlessGrant : Bool := false
+  enchantRestrictionOverride? : Option TargetSlot := none
 deriving Inhabited
 
 end Game

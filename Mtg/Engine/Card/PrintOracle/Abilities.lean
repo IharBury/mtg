@@ -506,6 +506,8 @@ def renderContinuousRegularCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
         out := out ++ ["exchanges control"]
       | .becomeCopyOf _ _ =>
         out := out ++ ["is a copy"]
+      | .setEnchantRestriction sl =>
+        out := out ++ [s!"gains \"{lowerFirstAscii (renderEnchant ctx sl)}\""]
       | .addAllCreatureTypes =>
         out := out ++ [s!"{isVerb} all creature types"]
       | .modifyTypes tm =>

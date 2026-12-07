@@ -346,4 +346,77 @@ def toCardDefs (spec : ConjureSpec) (count : Nat := 1) : Array CardDef :=
 
 end ConjureSpec
 
+namespace NamedCopyCard
+
+def all : Array NamedCopyCard := #[
+  .disenchant, .braingeyser, .terror, .shivanDragon, .regrowth, .blackLotus
+]
+
+/-- Printed Oracle characteristics of a CR 707.13 outside-the-game named copy card,
+matching official Gatherer Oracle text. -/
+def toCardDef : NamedCopyCard → CardDef
+  | .disenchant => {
+      name := "Disenchant"
+      manaCost := ManaCost.ofGenericAndColors 1 [.white]
+      types := #[.instant]
+      spellAbility := some {
+        effect := {
+          targets := TargetSpec.ofDomain (.object .battlefield (.any #[.hasType .artifact, .hasType .enchantment]))
+          body := .moveZone (.target 0) .graveyard .destroy {}
+        }
+      }
+    }
+  | .braingeyser => {
+      name := "Braingeyser"
+      manaCost := { symbols := #[.x, .colored .blue, .colored .blue] }
+      types := #[.sorcery]
+      spellAbility := some {
+        effect := {
+          targets := TargetSpec.player
+          body := .player (.drawCards (.target 0) .chosenX)
+        }
+      }
+    }
+  | .terror => {
+      name := "Terror"
+      manaCost := ManaCost.ofGenericAndColors 1 [.black]
+      types := #[.instant]
+      spellAbility := some {
+        effect := {
+          targets := TargetSpec.ofDomain (.object .battlefield
+            (.all #[.not (.hasType .artifact), .not (.hasColor (.literal .black)), .hasType .creature]))
+          body := .moveZone (.target 0) .graveyard .destroy { cantBeRegenerated := true }
+        }
+      }
+    }
+  | .shivanDragon => {
+      name := "Shivan Dragon"
+      manaCost := ManaCost.ofGenericAndColors 4 [.red, .red]
+      types := #[.creature]
+      subtypes := #[.dragon]
+      power := some (.fixed 5)
+      toughness := some (.fixed 5)
+      keywords := #[Keyword.flying]
+      activatedAbilities := #[{
+        cost := CostSpec.ofItem (.mana (ManaCost.ofGenericAndColors 0 [.red]))
+        effect := {
+          body := Instruction.pumpFixed .this 1 0
+        }
+      }]
+    }
+  | .regrowth => {
+      name := "Regrowth"
+      manaCost := ManaCost.ofGenericAndColors 1 [.green]
+      types := #[.sorcery]
+      spellAbility := some {
+        effect := {
+          targets := TargetSpec.ofDomain (.object .yourGraveyard (.isKind .card))
+          body := .moveZone (.target 0) (.hand .owner) .returnToHand {}
+        }
+      }
+    }
+  | .blackLotus => NamedConjuredCard.blackLotus.toCardDef
+
+end NamedCopyCard
+
 end Mtg.Engine

@@ -729,7 +729,7 @@ private def pushHandPutBindCont (g : Game) (ctx : InterpCtx) (stack : Array Inte
     | .damage (.deal .this (.targetSlot 0) .eventAmount _) =>
       if noIsNoop then stepInterpOptionalSheHulk g ctx queue pc stack env chooser onYes
       else stepInterpOptionalNoCostFallback g ctx queue pc stack env whoExpr chooser onYes onNo
-    | .player (.connive .triggerSubject) =>
+    | .player (.connive .triggerSubject _) =>
       stepInterpOptionalConnive g ctx queue pc stack whoExpr chooser onYes onNo
     | .permanent (.attach _ hostExpr true) =>
       if noIsNoop then stepInterpOptionalAttachEquip g ctx queue pc stack env chooser hostExpr

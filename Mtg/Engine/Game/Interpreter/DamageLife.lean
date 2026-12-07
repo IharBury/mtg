@@ -94,20 +94,54 @@ def dealDamageBatchStep (g : Game) (ctx : InterpCtx)
   g := g.applyAggregatedLifelinkSince startEventIdx (cause := some cause)
   return (g, ex, false)
 
+private partial def predMentionsThatPlayer : ObjectPred → Bool
+  | .controlledBy pf | .ownedBy pf =>
+    match pf.pred with
+    | .thatPlayer => true
+    | _ => false
+  | .all ps | .any ps => ps.any predMentionsThatPlayer
+  | .not p => predMentionsThatPlayer p
+  | _ => false
+
+private partial def objExprMentionsThatPlayer : ObjectExpr → Bool
+  | .inZones _ p => predMentionsThatPlayer p
+  | .filter e p => objExprMentionsThatPlayer e || predMentionsThatPlayer p
+  | .union es => es.any objExprMentionsThatPlayer
+  | .diff a b => objExprMentionsThatPlayer a || objExprMentionsThatPlayer b
+  | .extremum _ _ e => objExprMentionsThatPlayer e
+  | _ => false
+
+private partial def valExprMentionsThatPlayer : ValueExpr → Bool
+  | .aggregate _ _ e | .basicLandTypeCount e | .cardTypeCount e
+  | .subtypeCount _ e | .colorCountAmong e | .objectStat _ e
+  | .counterCount _ e | .manaSymbols _ e | .manaSpent e _ | .castCount _ e =>
+    objExprMentionsThatPlayer e
+  | .playerMetric _ pe =>
+    match pe with
+    | .matching _ pred => pred == .thatPlayer
+    | .triggerPlayer .actor => true
+    | _ => false
+  | .binary _ a b => valExprMentionsThatPlayer a || valExprMentionsThatPlayer b
+  | _ => false
+
 def execDamage (g : Game) (ctx : InterpCtx) (op : DamageOp) : Game × Option StepOutcome :=
   let env := interpEnv g ctx
   let cause := interpCause g ctx
   match op with
   | .deal srcExpr recExpr amtExpr flags =>
-    let rawAmt := (EvalExpr.evalValue g env amtExpr).toNat
+    let perPlayerAmt :=
+      match recExpr with
+      | .players _ => valExprMentionsThatPlayer amtExpr
+      | _ => false
+    let rawAmt := if perPlayerAmt then 1 else (EvalExpr.evalValue g env amtExpr).toNat
     let amt :=
-      if rawAmt == 0 &&
+      if !perPlayerAmt && rawAmt == 0 &&
           (amtExpr == .objectStat .manaValue .triggerSubject ||
             amtExpr == .objectStat .power .triggerSubject) &&
           (EvalExpr.evalObjects g env .triggerSubject).isEmpty then
         (ctx.lastKnownPower.getD 0).toNat
       else rawAmt
-    if amt == 0 then (g, none)
+    if !perPlayerAmt && amt == 0 then (g, none)
     else
       let srcView? : Option ObjectView :=
         match (EvalExpr.evalObjects g env srcExpr)[0]? with
@@ -144,6 +178,48 @@ def execDamage (g : Game) (ctx : InterpCtx) (op : DamageOp) : Game × Option Ste
             ((EvalExpr.evalPlayer g env pe).map Target.player)
         | .allTargets => env.targetSlots.foldl (· ++ ·) #[]
       if recipients.isEmpty then (g, none)
+      else if perPlayerAmt then
+        let items : Array (Option Nat × Target × Nat) := recipients.filterMap fun
+          | .player pid =>
+            let pEnv := { env with triggerPlayers := #[(.actor, pid)] ++ env.triggerPlayers }
+            let n := (EvalExpr.evalValue g pEnv amtExpr).toNat
+            if n > 0 then some (none, .player pid, n) else none
+          | _ => none
+        if items.isEmpty then (g, none)
+        else
+          let startIdx := g.events.size
+          let g := g.withBatch (some cause) fun g =>
+            (dealDamageBatchStep g ctx items srcName srcSnap? startIdx cause).1
+          (g, none)
+      else if flags.dividedEvenly then
+        -- CR 608.2b / Fireball Rulings 2416–2418: recalculate floor(amt / legalCount) at resolution.
+        let stackSelf := g.resolvingAbility.orElse (fun _ => g.resolvingSpell)
+        let slot? :=
+          match recExpr with
+          | .targetSlot si => ctx.targetSpec.slots[si]?
+          | _ => ctx.targetSpec.slots[0]?
+        let (g, legalRecs) := recipients.foldl (fun ((g, acc) : Game × Array Target) r =>
+          let legal : Bool :=
+            match slot? with
+            | some slot =>
+              (g.legalTargetsForSlot ctx.controller slot ctx.sourceId stackSelf ctx.targetSlots).contains r
+            | none =>
+              match r with
+              | .permanent oid => (g.findObject? oid).any (·.isOnBattlefield)
+              | .player pid => g.stillInGame pid
+              | .card _ => false
+          if legal then (g, acc.push r) else (g.illegalAbilityTarget r, acc)) (g, #[])
+        let n := legalRecs.size
+        if n == 0 then (g, none)
+        else
+          let perTarget := amt / n
+          if perTarget == 0 then (g, none)
+          else
+            let startIdx := g.events.size
+            let items := legalRecs.map (none, ·, perTarget)
+            let g := g.withBatch (some cause) fun g =>
+              (dealDamageBatchStep g ctx items srcName srcSnap? startIdx cause).1
+            (g, none)
       else if !flags.divided && !flags.trackExcess then
         let allPlayers := recipients.all fun | .player _ => true | _ => false
         let allPerms := recipients.all fun | .permanent _ => true | _ => false
@@ -381,6 +457,89 @@ def endCombatPhaseContinue (g : Game) (remainingStackIds : Array ObjectId)
   | .afterCombatExpiry => endCombatPhaseAfterCombatExpiry g actor cause
   | .afterPhaseBegin nextStep => endCombatPhaseAfterPhaseBegin g actor cause nextStep
 
+private def endTurnAfterCombatExpiry (g : Game) (actor : PlayerId) (cause : EventCause) : Game :=
+  if g.over then g
+  else if g.sbaPaused then
+    g.chainWork (.finishPostStep (.finishEndTurn #[] actor cause .afterCombatExpiry))
+  else
+    let curStep := g.step
+    let curPhase := curStep.phase
+    let g := g.emptyManaPools
+    let g := g.record (GameEvent.stepEnded g.turnNumber curStep (cause := some cause))
+    let g :=
+      if curPhase != .ending then
+        (g.record (GameEvent.phaseEnded g.turnNumber curPhase (cause := some cause)))
+          |>.record (GameEvent.phaseBegan g.turnNumber .ending (cause := some cause))
+      else g
+    let g := g.changes #[.consecutivePasses 0, .blockersQueue #[], .cleanupGivesPriority false]
+    let g := g.logMsg "The turn ends (CR 725.1)"
+    g.chainTask (.driver (.turnStep (.beginStepAfterPhaseBegan .cleanup)))
+
+/-- Continue ending the turn per CR 725.1b–f (Obeka, Brute Chronologist):
+exile every spell and ability on the stack (725.1b), check state-based actions
+while creatures are still in combat and "until end of combat" effects are still
+active (725.1c), then end the current phase/step—removing creatures and
+planeswalkers from combat and expiring combat/phase/step effects—and skip
+directly to the cleanup step (725.1d). -/
+def endTurnContinue (g : Game) (remainingStackIds : Array ObjectId)
+    (actor : PlayerId) (cause : EventCause)
+    (stage : EndCombatPhaseStage := .exileStack) : Game := Id.run do
+  match stage with
+  | .exileStack =>
+    let mut g := g
+    -- CR 725.1b: exile every object on the stack (including the resolving spell/ability);
+    -- copies and abilities cease to exist.
+    for i in [:remainingStackIds.size] do
+      if g.over then return g
+      if g.sbaPaused then
+        let rest := remainingStackIds.extract i remainingStackIds.size
+        return g.chainWork
+          (.finishPostStep (.finishEndTurn rest actor cause .exileStack))
+      let sid := remainingStackIds[i]!
+      match g.findObject? sid with
+      | none => pure ()
+      | some so =>
+        if so.zone == .stack then
+          if so.isCopy || so.abilityEffect.isSome || so.triggeredAbility.isSome then
+            if g.stack.any (·.objectId == sid) then
+              g := g.change (.removeStackEntry sid)
+            g := g.ceaseToExist sid (cause := some cause)
+          else
+            g := (g.move sid .exile none (verb := some .exile) (actor := some actor)
+              (cause := some cause)).1
+          if g.sbaPaused then
+            let rest := remainingStackIds.extract (i + 1) remainingStackIds.size
+            return g.chainWork
+              (.finishPostStep (.finishEndTurn rest actor cause .exileStack))
+    if g.over then return g
+    -- CR 725.1c: check state-based actions without priority or stacking triggers,
+    -- while creatures and planeswalkers are still in combat and "until end of combat"
+    -- effects are still active.
+    g := g.chainTask (.sbaFixpoint {})
+    return g.chainWork
+      (.finishPostStep (.finishEndTurn #[] actor cause .afterSba))
+  | .afterSba =>
+    if g.over then return g
+    if g.sbaPaused then
+      return g.chainWork (.finishPostStep (.finishEndTurn #[] actor cause .afterSba))
+    -- CR 725.1d: end the current phase/step, removing all creatures and planeswalkers
+    -- from combat and expiring combat/phase/step-scoped effects before skipping to cleanup.
+    let g := g.battlefield.foldl (fun acc o => acc.removeFromCombat o (cause := some cause)) g
+    let curStep := g.step
+    let curPhase := curStep.phase
+    let g := g.expireEffectsByDuration
+      (fun _ d =>
+        d == .untilEndOfCombat ||
+          d == .untilEndOfStepOrPhase (.phase curPhase) ||
+          d == .untilEndOfStepOrPhase (.step curStep))
+      (some cause)
+    if g.over then return g
+    if g.sbaPaused then
+      return g.chainWork (.finishPostStep (.finishEndTurn #[] actor cause .afterCombatExpiry))
+    return endTurnAfterCombatExpiry g actor cause
+  | .afterCombatExpiry | .afterPhaseBegin _ =>
+    return endTurnAfterCombatExpiry g actor cause
+
 def execTurn (g : Game) (ctx : InterpCtx) (op : TurnOp) : Game :=
   let env := interpEnv g ctx
   match op with
@@ -433,6 +592,17 @@ def execTurn (g : Game) (ctx : InterpCtx) (op : TurnOp) : Game :=
       let g := g.change (.waitingTriggers #[])
       let stackIds := g.stack.reverse.map (·.objectId)
       g.endCombatPhaseContinue stackIds ctx.controller cause .exileStack
+  | .endTurn =>
+    -- CR 725.1a–f: clear waiting triggers and remaining resolution frames, then
+    -- exile every object on the stack and skip directly to cleanup.
+    let cause := interpCause g ctx
+    let g := Id.run do
+      let mut g := g.changes #[.waitingTriggers #[], .setTasks #[], .pending .none]
+      while !g.continuations.isEmpty do
+        g := g.change .popContinuationFrame
+      return g
+    let stackIds := g.stack.reverse.map (·.objectId)
+    g.endTurnContinue stackIds ctx.controller cause .exileStack
   | .extraStep step _ =>
     let cause := interpCause g ctx
     let g := g.record (GameEvent.extraStepAdded g.turnNumber step .afterCurrent (cause := cause))

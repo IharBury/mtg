@@ -173,7 +173,7 @@ open Mtg.Engine.Tests
 #guard parseValueExpr "half the number of cards in your library, rounded down" ==
   some (.binary .divFloor (.playerMetric .librarySize .you) (.const 2))
 #guard parseValueExpr "half your life total, rounded up" ==
-  some (.binary .divFloor (.binary .add (.playerMetric .life .you) (.const 1)) (.const 2))
+  some (.binary .divCeil (.playerMetric .life .you) (.const 2))
 #guard parseValueExpr "for each Elf creature you control" ==
   some (.aggregate .count .one (.inZones .battlefield (.all #[.hasSubtype (.literal .elf), .hasType .creature, .controlledBy .you])))
 #guard parseValueExpr "the greatest power among creatures you control" ==

@@ -339,6 +339,11 @@ namespace Game
           let (g2, cs2) := stepSequentialPick g env ctx (some chooser) owner nextRem restPicks rest cause
           g := g2
           if !cs2.isEmpty then stack := stack ++ cs2
+  | .copyChosenLinkedCard copiesN mayNewTargets copier? cause =>
+    let copier := copier?.getD ctx.controller
+    for cid in chosen?.getD #[] do
+      if let some spell := g.findObject? cid then
+        g := copySingleStackOrCard g copier spell copiesN mayNewTargets cause
   return (g, { ctx, queue, pc, stack })
 
 @[noinline] private def stepInterpContCollectWorldsPut (g : Game) (ctx : InterpCtx)
@@ -750,8 +755,8 @@ namespace Game
     let (g1, cs) := execAddManaLoop g ctx remainingPids out mp cause
     g := g1
     if !cs.isEmpty then stack := stack ++ cs
-  | .afterConniveLoop remaining =>
-    let (g1, cs) := execConniveLoopStep g remaining
+  | .afterConniveLoop remaining count =>
+    let (g1, cs) := execConniveLoopStep g remaining count
     g := g1
     if !cs.isEmpty then stack := stack ++ cs
   | .afterAmassLoop remainingPids subtype n cause =>
@@ -781,8 +786,8 @@ namespace Game
     let (g1, cs) := execFlipCoinLoopStep g remainingPids onWin onLose cause
     g := g1
     if !cs.isEmpty then stack := stack ++ cs
-  | .afterRollDieLoop remainingPids sides cause =>
-    let (g1, cs) := execRollDieLoopStep g remainingPids sides cause
+  | .afterRollDieLoop remainingPids sides cause count =>
+    let (g1, cs) := execRollDieLoopStep g remainingPids sides cause count
     g := g1
     if !cs.isEmpty then stack := stack ++ cs
   | .afterCounterStackMatchingLoop remainingIds exileInstead ifPermCastFree pred cause =>
@@ -974,13 +979,26 @@ namespace Game
         let nextInstr := if won then onWin else onLose
         if nextInstr != .noop then
           queue := #[nextInstr]; pc := 0
-    | .rollDie roller sides _ =>
+    | .rollDie roller sides cause remaining oddAcc evenAcc =>
       if g.stillInGame roller then
         let res := chosenIdx?.getD 0 + 1
+        let odd' := oddAcc + (if res % 2 == 1 then 1 else 0)
+        let even' := evenAcc + (if res % 2 == 0 then 1 else 0)
         g := g.logMsg s!"{(g.player roller).name} rolls a {sides}-sided die and gets {res}"
-        let ov : StepOutcome := { players := #[roller], dieResult := res, succeeded := true }
-        let (g2, st') := deliverStepOutcomeOverride g stack ov
-        g := g2; stack := st'
+        if remaining > 0 then
+          g := g.changes #[
+            .pending (.resolveRandom (.chooseIndex sides)),
+            .afterRandom (.continueInterpreter ctx.controller)]
+          stack := stack.push (.afterRandomIndex (.rollDie roller sides cause (remaining - 1) odd' even'))
+        else
+          let ov : StepOutcome := {
+            players := #[roller]
+            dieResult := res
+            oddCount := odd'
+            evenCount := even'
+            succeeded := true }
+          let (g2, st') := deliverStepOutcomeOverride g stack ov
+          g := g2; stack := st'
     | .attachAuraToRandomPlayer attId legalPlayers restAtts whoExpr cause =>
       if let some idx := chosenIdx? then
         if let some targetP := legalPlayers[idx]? then

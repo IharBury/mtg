@@ -14,6 +14,46 @@ namespace Game
 
 /-! ### Action Family 8: `stack` -/
 
+/-- Copy a single stack spell/ability or non-stack exiled/hand/graveyard card
+(CR 707.10 / 707.12). Used by both `StackOp.copyStackObject` and
+`InterpObjectsAction.copyChosenLinkedCard` (Panoptic Mirror). -/
+def copySingleStackOrCard (g : Game) (copier : PlayerId) (spell : GameObject)
+    (copiesN : Nat) (mayNewTargets : Bool) (cause : EventCause) : Game :=
+  if copiesN == 0 then g
+  else if spell.zone == .stack then
+    let (g, copies) := (List.range copiesN).foldl (fun (acc : Game × Array ObjectId) _ =>
+      let (g, cid?) := acc.1.copyStackSpellWithId spell copier (cause := some cause)
+      match cid? with
+      | some cid => (g, acc.2.push cid)
+      | none => (g, acc.2)) (g, #[])
+    let targeted := copies.any fun cid =>
+      ((g.stackEntry? cid).map (!·.targets.isEmpty)).getD false
+    if !mayNewTargets || copies.isEmpty || !targeted then g
+    else
+      g.beginResolutionChoice copier (.retargetStackObjects copies 0 #[] true)
+        s!"{(g.player copier).name} may choose new targets for the copies"
+  else if !spell.printed.isToken && spell.zone != .battlefield && spell.zone != .command then
+    -- CR 707.12: Copying a card in a non-stack, non-battlefield zone creates castable
+    -- card copies in that same zone (e.g. Panoptic Mirror, Infinite Diversity, Q).
+    let base := g.copiableValues spell
+    g.withBatch (some cause) fun g =>
+      (List.range copiesN).foldl (fun g _ =>
+        let copyId : ObjectId := ⟨g.nextObjectId⟩
+        let copyObj : GameObject := {
+          id := copyId
+          printed := { base with
+            isToken := false
+            otherFace := base.otherFace.map (fun f => { f with isToken := false }) }
+          owner := copier
+          controller := some copier
+          zone := spell.zone
+          timestamp := g.timestamp + 1
+          isCopy := true
+        }
+        g.record (GameEvent.created g.turnNumber copier (g.snapshot copyObj) (cause := cause))) g
+  else
+    g.logMsg s!"{g.name spell} is no longer on the stack"
+
 /-- Pause-safe multi-spell `.counterStack` (`ifMatchingToBattlefield? = some pred`) loop
 so a later matching spell does not move onto the battlefield while an earlier spell's
 CR 616.1 ETB replacement pause is open (CR 616.1). -/
@@ -67,46 +107,20 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
       else
         g.counterStackSpell o.id (exilePermanent := exileInstead)
           (grantFreeCast := ifPermCastFree) (controller := some ctx.controller)) g
-  | .copyStackObject objsExpr copiesExpr mayNewTargets =>
+  | .copyStackObject objsExpr copiesExpr mayNewTargets copier? chooseOne =>
     let copiesN := (EvalExpr.evalValue g env copiesExpr).toNat
     if copiesN == 0 then g
     else
-      let objs := resolveLiveObjects g env objsExpr
-      objs.foldl (fun g spell =>
-        if spell.zone == .stack then
-          let (g, copies) := (List.range copiesN).foldl (fun (acc : Game × Array ObjectId) _ =>
-            let (g, cid?) := acc.1.copyStackSpellWithId spell ctx.controller (cause := some cause)
-            match cid? with
-            | some cid => (g, acc.2.push cid)
-            | none => (g, acc.2)) (g, #[])
-          let targeted := copies.any fun cid =>
-            ((g.stackEntry? cid).map (!·.targets.isEmpty)).getD false
-          if !mayNewTargets || copies.isEmpty || !targeted then g
-          else
-            g.beginResolutionChoice ctx.controller (.retargetStackObjects copies 0 #[] true)
-              s!"{(g.player ctx.controller).name} may choose new targets for the copies"
-        else if !spell.printed.isToken && spell.zone != .battlefield && spell.zone != .command then
-          -- CR 707.12: Copying a card in a non-stack, non-battlefield zone creates castable
-          -- card copies in that same zone (e.g. Infinite Diversity, Q, Stacking the Deck).
-          let base := g.copiableValues spell
-          g.withBatch (some cause) fun g =>
-            (List.range copiesN).foldl (fun g _ =>
-              let copyId : ObjectId := ⟨g.nextObjectId⟩
-              let copyObj : GameObject := {
-                id := copyId
-                printed := { base with
-                  isToken := false
-                  otherFace := base.otherFace.map (fun f => { f with isToken := false }) }
-                owner := ctx.controller
-                controller := some ctx.controller
-                zone := spell.zone
-                timestamp := g.timestamp + 1
-                isCopy := true
-              }
-              g.record (GameEvent.created g.turnNumber ctx.controller (g.snapshot copyObj) (cause := cause))) g
-        else
-          g.logMsg s!"{g.name spell} is no longer on the stack") g
-  | .chooseNewTargets objsExpr _ =>
+      let copier :=
+        (copier?.bind fun pe => (EvalExpr.evalPlayer g env pe)[0]?).getD ctx.controller
+      if !g.stillInGame copier then g
+      else
+        let objs := resolveLiveObjects g env objsExpr
+        let targets := if chooseOne then objs.extract 0 1 else objs
+        targets.foldl (fun g spell =>
+          copySingleStackOrCard g copier spell copiesN mayNewTargets cause) g
+  | .chooseNewTargets objsExpr optional =>
+    let mustChange := !optional
     let objs := resolveLiveObjects g env objsExpr
     if objs.isEmpty && objsExpr == .triggerSubject then
       let targetingSource (e : StackEntry) : Bool :=
@@ -117,11 +131,11 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
       let fromStack :=
         g.stack.foldl (fun acc e => if targetingSource e then some e.objectId else acc) none
       match fromStack with
-      | some spellId => g.offerSpellRetarget ctx.controller spellId 0
+      | some spellId => g.offerSpellRetarget ctx.controller spellId 0 (mustChange := mustChange)
       | none => g
     else
       objs.foldl (fun g o =>
-        if o.zone == .stack then g.offerSpellRetarget ctx.controller o.id 0
+        if o.zone == .stack then g.offerSpellRetarget ctx.controller o.id 0 (mustChange := mustChange)
         else g) g
   | .mayCastOrPlay objsExpr permSpec =>
     let ids := resolveObjectIds g env objsExpr
@@ -218,7 +232,7 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
       if ids.isEmpty || permSpec.maxCasts? == some 0 || !g.stillInGame beneficiary then g
       else
         let (perm0, dur0) := resolvePlayPerm g env permSpec
-        let g := eligible.foldl (fun g id =>
+        eligible.foldl (fun g id =>
           let (perm, dur) : PlayPermission × EffectDuration :=
             match permSpec.duration with
             | .whileInZone _ .exile | .indefinite =>
@@ -230,7 +244,6 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
             | .whileInZone _ .exile | .indefinite => 0
             | _ => 1
           g.createEffect (.playPermission id perm (turnEnds := turnEnds) (d := dur)) (cause := some cause)) g
-        g
   | .setChosenX objsExpr valExpr =>
     let newX := (EvalExpr.evalValue g env valExpr).toNat
     let objs := resolveLiveObjects g env objsExpr
@@ -251,6 +264,31 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
       else
         g.logMsg s!"{g.name spell} is no longer on the stack"
     | none => g
+  | .createNamedCopyAndMayCast options =>
+    if !g.stillInGame ctx.controller then g
+    else
+      let srcId := ctx.sourceId.getD noSourceSentinelId
+      let used : Array NamedCopyCard :=
+        match ctx.sourceId.bind g.findObject? with
+        | some o => o.status.chosenCopyNames
+        | none =>
+          -- CR 113.7a / Ruling 2468: if Garth left the battlefield before resolving,
+          -- look up previously chosen names for this object instance from events.
+          match ctx.sourceId with
+          | none => #[]
+          | some sid =>
+            g.events.foldl (fun acc e =>
+              match e.change with
+              | .rules (.permanent (.chosenCopyName eo card)) =>
+                if eo.id == some sid && !acc.contains card then acc.push card else acc
+              | _ => acc) #[]
+      let remaining := options.filter (!used.contains ·)
+      if remaining.isEmpty then
+        g.logMsg s!"{(g.player ctx.controller).name} has no remaining card names to choose for {g.effectSourceName ctx.sourceId}"
+      else
+        g.beginResolutionChoice ctx.controller
+          (.chooseOption (.chooseNamedCopyCard srcId remaining))
+          s!"{(g.player ctx.controller).name} chooses a card name for {g.effectSourceName ctx.sourceId}"
 
 def execStackWithConts (g : Game) (ctx : InterpCtx) (op : StackOp) : Game × Array InterpCont :=
   let env := interpEnv g ctx
@@ -259,6 +297,30 @@ def execStackWithConts (g : Game) (ctx : InterpCtx) (op : StackOp) : Game × Arr
   | .counterStack objsExpr exileInstead ifPermCastFree (some pred) =>
     let objs := resolveLiveObjects g env objsExpr
     execCounterStackMatchingLoopStep g ctx (objs.map (·.id)) exileInstead ifPermCastFree pred cause
+  | .copyStackObject objsExpr copiesExpr mayNewTargets copier? true =>
+    let copiesN := (EvalExpr.evalValue g env copiesExpr).toNat
+    if copiesN == 0 then (g, #[])
+    else
+      let copier :=
+        (copier?.bind fun pe => (EvalExpr.evalPlayer g env pe)[0]?).getD ctx.controller
+      if !g.stillInGame copier then (g, #[])
+      else
+        let objs := resolveLiveObjects g env objsExpr
+        if objs.isEmpty then (g, #[])
+        else if objs.size > 1 then
+          let cands := objs.map (·.id)
+          let g1 := g.beginResolutionChoice copier
+            (.chooseObjects {
+              candidates := cands
+              prompt := "choose a card to copy"
+              policy := .range 1 1 false
+              defaultPick := .first 1
+              action := .resumeInterp
+            })
+            s!"{(g.player copier).name} chooses an exiled card to copy"
+          (g1, #[.onObjectsChoice (.copyChosenLinkedCard copiesN mayNewTargets (some copier) cause)])
+        else
+          (copySingleStackOrCard g copier objs[0]! copiesN mayNewTargets cause, #[])
   | _ => (execStackNoPause g ctx env cause op, #[])
 
 def execStack (g : Game) (ctx : InterpCtx) (op : StackOp) : Game :=

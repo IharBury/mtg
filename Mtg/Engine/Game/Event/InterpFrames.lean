@@ -183,6 +183,8 @@ inductive PostStep where
   | fightCreatures (srcId destId : ObjectId) (cause : Option EventCause := none)
   | turnPermanentsFaceUp (actor : PlayerId) (remainingIds : Array ObjectId) (cause : EventCause)
   | transformPermanents (actor : PlayerId) (remainingIds : Array ObjectId) (cause : EventCause)
+  | finishEndTurn (remainingStackIds : Array ObjectId) (actor : PlayerId)
+      (cause : EventCause) (stage : EndCombatPhaseStage)
 deriving Inhabited, BEq
 
 /-- Stage of `StateBasedActions.finishSbaSweep` across `Pending.chooseReplacement` pauses. -/
@@ -317,6 +319,7 @@ deriving Inhabited, BEq
 inductive RandomIndexAction where
   | flipCoin (player : PlayerId) (onWin onLose : Instruction) (cause : EventCause)
   | rollDie (player : PlayerId) (sides : Nat) (cause : EventCause)
+      (remaining : Nat := 0) (oddAcc : Nat := 0) (evenAcc : Nat := 0)
   | attachAuraToRandomPlayer (attId : ObjectId) (legalPlayers : Array PlayerId)
       (restAtts : Array ObjectId) (whoExpr : PlayerExpr) (cause : EventCause)
 deriving Inhabited, BEq
@@ -367,6 +370,9 @@ inductive InterpObjectsAction where
   /-- Execute one sequential pick step (e.g. Expressive Iteration) and advance to the next pick. -/
   | sequentialPickStep (chooser owner : PlayerId) (remaining : Array ObjectId)
       (picks : Array (DestZoneSpec × MoveMods)) (rest : RestPlacement) (cause : EventCause)
+  /-- Create copy(ies) of the single chosen linked exiled card (Panoptic Mirror). -/
+  | copyChosenLinkedCard (copies : Nat) (mayRetarget : Bool)
+      (copier? : Option PlayerId) (cause : EventCause)
 deriving Inhabited, BEq
 
 /-- APNAP simultaneous multi-player choice mode for `InterpCont.collectPlayersChoice` (CR 101.4). -/
@@ -505,7 +511,7 @@ inductive InterpCont where
   | afterAddManaLoop (remainingPids : Array PlayerId) (out : ManaOutput)
       (mp : ManaProductionSpec) (cause : EventCause)
   /-- Remaining creatures in a multi-creature CR 701.50 Connive loop. -/
-  | afterConniveLoop (remaining : Array (PlayerId × ObjectId))
+  | afterConniveLoop (remaining : Array (PlayerId × ObjectId)) (count : Nat := 1)
   /-- Remaining players in a multi-player CR 701.47 Amass loop. -/
   | afterAmassLoop (remainingPids : Array PlayerId) (subtype : CardSubtype) (n : Nat)
       (cause : EventCause)
@@ -522,6 +528,7 @@ inductive InterpCont where
       (cause : EventCause)
   /-- Remaining players in a multi-player APNAP CR 706 die-roll loop. -/
   | afterRollDieLoop (remainingPids : Array PlayerId) (sides : Nat) (cause : EventCause)
+      (count : Nat := 1)
   /-- Remaining spells in a pause-safe multi-spell `.counterStack` (`ifMatchingToBattlefield? = some pred`) loop. -/
   | afterCounterStackMatchingLoop (remainingIds : Array ObjectId)
       (exileInstead ifPermCastFree : Bool) (pred : ObjectPred) (cause : EventCause)

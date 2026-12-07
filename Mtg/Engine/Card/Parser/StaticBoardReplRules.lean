@@ -171,6 +171,22 @@ private def parseFlexCounterCount? (rawC : String) : Option (ValueExpr × Option
     if let some costStr := dropSuffixCI? rest " rather than pay this spell's mana cost" then
       if let some cs := parseCostSpec costStr then
         return some #[.costModifier none .thisSpell (.alternativeCost cs)]
+  if let some rest := sl.dropPrefixLow? "if " then
+    if let some (condStr, costStr) := splitFirstCI? rest ", rather than pay this spell's mana cost, you may " then
+      match parseStaticCondition? condStr, parseCostSpec costStr with
+      | some cond, some cs =>
+        return some #[.costModifier (some cond) .thisSpell (.alternativeCost cs)]
+      | _, _ => pure ()
+    if let some (condStr, tail) := splitFirstCI? rest ", you may " then
+      if let some costStr := dropSuffixCI? tail " rather than pay this spell's mana cost" then
+        match parseStaticCondition? condStr, parseCostSpec costStr with
+        | some cond, some cs =>
+          return some #[.costModifier (some cond) .thisSpell (.alternativeCost cs)]
+        | _, _ => pure ()
+  if let some rest := sl.dropPrefixLow? "for each " then
+    if let some (nounStr, _) := splitFirstCI? rest ", you may have that creature assign its combat damage as though it weren't blocked" then
+      if let some np := parseNounPhrase nounStr then
+        return some #[.ruleModifying none (.combat (.mayAssignDamageAsUnblocked np.filter))]
   if selfLow.contains "you can't lose the game" && selfLow.contains "your opponents can't win the game" then
     return some #[StaticAbility.cantLoseAndOpponentsCantWin]
   if selfLow.contains "creatures you control can't have -1/-1 counters put on them" then
@@ -301,6 +317,8 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
       selfLow.contains "choose land or nonland and reveal cards from the top of your library until you reveal a card of the chosen kind" then
     let opt := selfLow.contains "may instead"
     return some #[.replacement none (.replaceDrawWithRevealUntil .you opt)]
+  if sl.low == "if you would draw a card while your library has no cards in it, you win the game instead" then
+    return some #[.replacement none (.winOnEmptyLibraryDraw .you)]
   if let some scopeStr := sl.dropSuffixLow? " enter untapped" then
     if let some np := parseNounPhrase scopeStr then
       return some #[.replacement none (.entersUntapped np.filter)]
@@ -467,8 +485,12 @@ private def parseEtbReplStatic? (cleaned : String) (sl : LowerSlice) (cardName :
       | some np, some (v, some kind), none =>
         return some #[.replacement none (.entersWithCounters (.matching np.filter) kind v isAdd)]
       | _, _, _ => pure ()
-  if let some (head, afterWith) := sl.splitFirstLow? " enters with " false then
+  if let some (head, afterWith0) := sl.splitFirstLow? " enters with " false then
     if isSelfObjectPhrase head then
+      let (afterWith, whereX?) : String × Option ValueExpr :=
+        match splitFirstCI? afterWith0 ", where x is " with
+        | some (a, b) => (a, parseValueExpr b)
+        | none => (afterWith0, none)
       let (ctrBase0, perEach?) :=
         match splitFirstCI? afterWith " for each " with
         | some (a, b) => (a, some b)
@@ -476,7 +498,8 @@ private def parseEtbReplStatic? (cleaned : String) (sl : LowerSlice) (cardName :
       let trimmed := (dropSuffixCI? ctrBase0 " on it").orElse
         (fun _ => (dropSuffixCI? ctrBase0 " on him").orElse
           (fun _ => dropSuffixCI? ctrBase0 " on her")) |>.getD ctrBase0
-      if let some (cntVal, some kind) := parseFlexCounterCount? trimmed then
+      if let some (cntVal0, some kind) := parseFlexCounterCount? trimmed then
+        let cntVal := match whereX?, cntVal0 with | some wv, .chosenX => wv | _, v => v
         match cntVal, perEach? with
         | .const n, some eachStr =>
           let val? := (parseValueExpr eachStr).orElse
@@ -504,6 +527,15 @@ private def parseEtbReplStatic? (cleaned : String) (sl : LowerSlice) (cardName :
         | some lo, some hi =>
           return some #[.replacement none (.asEntersChoose (.numberRange lo hi))]
         | _, _ => pure ()
+    if let some (_, listStr) := sl.splitFirstLow? " enters, choose " false then
+      let parts := splitTopLevelList listStr
+      if parts.size >= 2 then
+        let cts := parts.filterMap fun p =>
+          let pl := lower (cleanClause p)
+          let pl' := if pl.startsWith "or " then (pl.drop 3).trimAscii.copy else pl
+          CardType.ofOracle? pl'
+        if cts.size == parts.size then
+          return some #[.replacement none (.asEntersChoose (.cardType cts))]
   if sl.startsWithLow "as " && selfLow.contains " enters, you may have it become a copy of any creature on the battlefield until end of turn, except it has haste" then
     return some #[StaticAbility.asEntersMayCopyCreatureHasteUntilEot]
   if selfLow.contains "if you would create a food token" && selfLow.contains "treasure" then

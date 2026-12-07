@@ -79,6 +79,7 @@ def remapProposalRepEffKind (ro : ObjectId → ObjectId) :
   | .entersTappedAndAttacking tgt? => .entersTappedAndAttacking (tgt?.map (remapProposalAttackTarget ro))
   | .entersAsCopyCreatureUntilEot tid => .entersAsCopyCreatureUntilEot (ro tid)
   | .asEntersAttachAura hid => .asEntersAttachAura (ro hid)
+  | .dredgeDraw cid n => .dredgeDraw (ro cid) n
   | k => k
 
 def remapProposalRepId (ro : ObjectId → ObjectId) (r : ReplacementId) : ReplacementId :=
@@ -122,6 +123,7 @@ def remapProposalRepKind (ro : ObjectId → ObjectId) : ReplacementKind → Repl
   | .addNoncombatDamage src b => .addNoncombatDamage (src.map ro) b
   | .multiplyDamage src f => .multiplyDamage (src.map ro) f
   | .stunCounterUntap oid => .stunCounterUntap (ro oid)
+  | .dredgeDraw p cid n => .dredgeDraw p (ro cid) n
   | k => k
 
 def remapProposalPrevKind (ro : ObjectId → ObjectId) : PreventionKind → PreventionKind

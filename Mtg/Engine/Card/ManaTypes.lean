@@ -271,6 +271,12 @@ structure ManaSpend where
   abilitySourceSubtypes : Array CardSubtype := #[]
   /-- Activating an equip ability. -/
   equip : Bool := false
+  /-- Whether any mana (colored or colorless) may be spent as though it were mana of
+  any color (CR 609.4b, e.g. Chromatic Orrery; `{C}` still requires `{C}`, CR 107.4c). -/
+  spendAsAnyColor : Bool := false
+  /-- Colors of mana that may be spent as though they were mana of any color
+  (CR 609.4b, e.g. Quicksilver Elemental's `{U}` for its activated abilities). -/
+  spendColorAsAny : ColorSet := ColorSet.empty
 deriving DecidableEq, Inhabited, BEq
 
 namespace ManaSpend

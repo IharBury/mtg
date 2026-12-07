@@ -263,13 +263,14 @@ private def etbChoosableCardTypes : Array CardType :=
               affectedPlayer := ctrl
               kind := .asEntersChooseCardName cur.id ""
             }
-      | .asEntersChoose .cardType =>
+      | .asEntersChoose (.cardType allowed) =>
         if cur.status.chosenCardType.isNone &&
             !curApplied.any (fun rid =>
               rid.object == some cur.id &&
                 match rid.kind with | .asEntersChooseCardType _ => true | _ => false) then
           pushedInteractive616e := true
-          for ct in etbChoosableCardTypes do
+          let choosable := if allowed.isEmpty then etbChoosableCardTypes else allowed
+          for ct in choosable do
             specs := specs.push {
               id := { kind := .asEntersChooseCardType ct, object := some cur.id, player := some ctrl }
               source := some cur.id
@@ -353,6 +354,10 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
                 | .squad => GameEvent.timesSquad g.events sid
                 | .replicate => GameEvent.timesReplicate g.events sid
                 | .modesChosen => GameEvent.modesChosenCount g.events sid
+                | .storm =>
+                  let (lo, hi) := g.turnEventRange g.turnNumber
+                  let spellId := GameEvent.stackSpellIdOf g.events sid
+                  GameEvent.spellsCastBefore g.events g.turnNumber (some spellId) lo hi
               | .manaSpent .this distinctColors =>
                 let sid := originStackId?.getD cur.id
                 let units := EvalExpr.manaUnitsSpentOn g.events sid

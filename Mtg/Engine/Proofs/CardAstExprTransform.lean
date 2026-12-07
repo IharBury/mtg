@@ -77,13 +77,15 @@ theorem id_mapPlayerPred (p : PlayerPred) :
     unfold mapPlayerPred; dsimp only [id]; rw [id_mapObjectFilter flt, id_mapValueExpr minC]
   | .matchesExpr who =>
     unfold mapPlayerPred; dsimp only [id]; rw [id_mapPlayerExpr who]
+  | .controlsMoreThan who pred =>
+    unfold mapPlayerPred; dsimp only [id]; rw [id_mapPlayerExpr who, id_mapObjectPred pred]
 termination_by sizeOf p
 
 theorem id_mapPlayerExpr (pe : PlayerExpr) :
     ({} : ExprTransform).mapPlayerExpr pe = pe := by
   match pe with
   | .you | .activePlayer | .defendingPlayer | .monarch | .target _ | .triggerPlayer _
-  | .stepPlayers _ | .enchantedPlayer => unfold mapPlayerExpr; rfl
+  | .stepPlayers _ | .stepSecondaryPlayers _ | .enchantedPlayer => unfold mapPlayerExpr; rfl
   | .controllerOf obj => unfold mapPlayerExpr; dsimp only [id]; rw [id_mapObjectExpr obj]
   | .ownerOf obj => unfold mapPlayerExpr; dsimp only [id]; rw [id_mapObjectExpr obj]
   | .matching _ pred => unfold mapPlayerExpr; dsimp only [id]; rw [id_mapPlayerPred pred]
@@ -136,6 +138,7 @@ theorem id_mapObjectHistoryPred (h : ObjectHistoryPred) :
     ({} : ExprTransform).mapObjectHistoryPred h = h := by
   match h with
   | .enteredThisTurn | .enteredFrom _ _ | .attackedThisTurn | .wasDealtDamageThisTurn
+  | .wasDealtDamageByThisThisTurn
   | .putIntoGraveyardFromBattlefieldThisTurn | .putIntoGraveyardFromAnywhereThisTurn
   | .putIntoGraveyardFromLibraryThisTurn | .drawnThisTurn => unfold mapObjectHistoryPred; rfl
   | .dealtDamageThisTurn _ rec? _ =>
@@ -225,7 +228,7 @@ termination_by sizeOf oe
 theorem id_mapValueExpr (ve : ValueExpr) :
     ({} : ExprTransform).mapValueExpr ve = ve := by
   match ve with
-  | .const _ | .chosenX | .eventAmount | .stepMetric _ _ | .chosenNumberOnSource => unfold mapValueExpr; rfl
+  | .const _ | .chosenX | .eventAmount | .targetCount | .stepMetric _ _ | .chosenNumberOnSource => unfold mapValueExpr; rfl
   | .objectStat _ o | .counterCount _ o | .aggregate _ _ o | .basicLandTypeCount o
   | .cardTypeCount o | .subtypeCount _ o | .colorCountAmong o | .manaSymbols _ o
   | .manaSpent o _ | .castCount _ o =>
