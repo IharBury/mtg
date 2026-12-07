@@ -3,14 +3,15 @@ import Mtg.Engine.Card.SpellResolution
 import Mtg.Engine.Card.AbilityResolution
 
 /-!
-# Structural `Repr` Instances for `Mtg.Engine.CardModel` AST Types (`CardRepr`)
+# Structural `Repr` Instances & Round-Trip Diff Diagnostics (`CardRepr`)
 
 Standalone cross-module `deriving instance Repr` definitions for all `Card/*`
-AST types up through `CardDef`, compiled at `-O0` inside `Mtg.Engine.CardPrint`
-and imported only by `ParseOracle.lean` (for `oracleRoundtripDiff`) and the
-`Mtg.Engine.Card` umbrella. Keeping generated AST `Repr` off `-O1` `CardModel`
-removes `Repr` elaboration and C IR overhead from `CardModel`, `GameCore`, and
-Stage 1–5 `OracleParser`.
+AST types up through `CardDef`, plus `firstDiff` and `oracleRoundtripDiff`.
+Built in a dedicated non-precompiled `-O0` Lake library (`Mtg.Engine.CardRepr`)
+imported only by `Mtg.OracleRoundtrip` (`oracle-roundtrip`) and non-precompiled
+`Mtg.Engine.Proofs.ParserText`, keeping AST `Repr` off `CardModel`, `CardPrint`,
+`ParseOracle`, `Card`, `Catalog`, `Fixture`, `GameCore`, and all `#guard` test
+suites.
 -/
 
 namespace Mtg.Engine
@@ -127,5 +128,22 @@ deriving instance Repr for SpecialActionSpec, ExpandedKeyword
 deriving instance Repr for
   PrintedStat, DeckLimit, SubFaceKind, SubFace, CardDef,
   StaticManaSpentInterest, CardManaSpentInterest
+
+def firstDiff (a b : String) : String :=
+  let rec go : List Char → List Char → Nat → String
+    | [], [], _ => "equal"
+    | [], _, i => s!"at {i}, parsed ended"
+    | _, [], i => s!"at {i}, source ended"
+    | x :: xs, y :: ys, i =>
+      if x == y then go xs ys (i + 1)
+      else
+        let preview (cs : List Char) := String.ofList (cs.take 80)
+        s!"at {i}: «{preview (x :: xs)}» vs «{preview (y :: ys)}»"
+  go a.toList b.toList 0
+
+/-- Structural `BEq CardDef` difference between `source` and round-tripped `parsed`. -/
+def oracleRoundtripDiff (source parsed : CardDef) : Option String :=
+  if source == parsed then none
+  else some s!"{source.name}: {firstDiff (reprStr source) (reprStr parsed)}"
 
 end Mtg.Engine

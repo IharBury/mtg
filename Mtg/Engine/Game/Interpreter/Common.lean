@@ -445,14 +445,14 @@ def applyAfterTokensEnter (g : Game) (env : EvalEnv) (ctx : InterpCtx)
 nearest enclosing `InterpCont.bindClose` frame on `stack` or on an outer suspended
 `TaskFrame.interp` in `g.tasks`, replacing global magic `VarId` registers. -/
 def deliverStepOutcomeOverride (g : Game) (stack : Array InterpCont)
-    (ov : StepOutcome) : Game × Array InterpCont := Id.run do
+    (ov : StepOutcome) (appendObjects : Bool := false) : Game × Array InterpCont := Id.run do
   let mut i := stack.size
   while i > 0 do
     i := i - 1
     if let .bindClose v sIdx eid body prev? := stack[i]! then
-      let merged := mergeStepOutcomeOverride prev? ov
+      let merged := mergeStepOutcomeOverride prev? ov appendObjects
       return (g, stack.set! i (.bindClose v sIdx eid body (some merged)))
-  return (g.deliverStepOutcomeToInterp? ov |>.getD g, stack)
+  return (g.deliverStepOutcomeToInterp? ov appendObjects |>.getD g, stack)
 
 /-- Restrict `cands` to those attaining the maximum (`wantMax = true`) or
 minimum (`wantMax = false`) value of `metric`. -/

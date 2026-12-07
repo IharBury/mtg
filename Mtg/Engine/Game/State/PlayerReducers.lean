@@ -60,8 +60,7 @@ def applyLifeEvent (g : Game) (e : LifeEvent) : Game :=
       else setTeamLife p (pl.life - (amount : Int))
     else g
 
-/-- Apply a `PlayerEvent` to `g` (CR 104, 106.4, 500.5, 701.4, 701.20–25, 701.34, 701.54, 702.131, 726, 800.4a). -/
-def applyPlayerEvent (g : Game) (e : PlayerEvent) : Game :=
+@[noinline] private def applyPlayerManaEvent (g : Game) (e : PlayerEvent) : Game :=
   match e with
   | .manaAdded p units =>
     if h : p.idx < g.players.size then
@@ -87,6 +86,10 @@ def applyPlayerEvent (g : Game) (e : PlayerEvent) : Game :=
           {}
       { g with players := g.players.set! p.idx { pl with manaPool := pool' } }
     else g
+  | _ => g
+
+@[noinline] private def applyPlayerLibraryEvent (g : Game) (e : PlayerEvent) : Game :=
+  match e with
   | .scried p top bottom _ _ =>
     if h : p.idx < g.players.size then
       if top.isEmpty && bottom.isEmpty then g
@@ -109,6 +112,10 @@ def applyPlayerEvent (g : Game) (e : PlayerEvent) : Game :=
       let pl := g.players[p.idx]
       { g with players := g.players.set! p.idx { pl with library := newOrder } }
     else g
+  | _ => g
+
+@[noinline] private def applyPlayerStatusEvent (g : Game) (e : PlayerEvent) : Game :=
+  match e with
   | .ringTempted p bearer stage =>
     if h : p.idx < g.players.size then
       let pl := g.players[p.idx]
@@ -147,6 +154,18 @@ def applyPlayerEvent (g : Game) (e : PlayerEvent) : Game :=
     else g
   | .gameEnded res =>
     { g with result := some res }
+  | _ => g
+
+/-- Apply a `PlayerEvent` to `g` (CR 104, 106.4, 500.5, 701.4, 701.20–25, 701.34, 701.54, 702.131, 726, 800.4a). -/
+def applyPlayerEvent (g : Game) (e : PlayerEvent) : Game :=
+  match e with
+  | .manaAdded .. | .manaSpent .. | .manaEmptied .. =>
+    applyPlayerManaEvent g e
+  | .scried .. | .surveilled .. | .shuffled .. =>
+    applyPlayerLibraryEvent g e
+  | .ringTempted .. | .becameMonarch .. | .gainedDesignation ..
+  | .lost .. | .leftGame .. | .speedSet .. | .gameEnded .. =>
+    applyPlayerStatusEvent g e
   | .proliferated .. | .sheHulkDealtDamage .. | .beheld ..
   | .optionalOnceActed .. | .drawFromEmptyAttempted .. | .facedDilemma ..
   | .randomAction ..

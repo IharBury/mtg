@@ -757,6 +757,30 @@ namespace Game
     let (g1, cs) := execAmassLoopStep g remainingPids subtype n cause
     g := g1
     if !cs.isEmpty then stack := stack ++ cs
+  | .afterScryLoop remainingPids n =>
+    let (g1, cs) := execScryLoopStep g remainingPids n
+    g := g1
+    if !cs.isEmpty then stack := stack ++ cs
+  | .afterSurveilLoop remainingPids n =>
+    let (g1, cs) := execSurveilLoopStep g remainingPids n
+    g := g1
+    if !cs.isEmpty then stack := stack ++ cs
+  | .afterProliferateLoop remainingPids times =>
+    let (g1, cs) := execProliferateLoopStep g remainingPids times
+    g := g1
+    if !cs.isEmpty then stack := stack ++ cs
+  | .afterDiscoverPlayersLoop remainingPids maxMv cause =>
+    let (g1, ov?, cs) := execDiscoverPlayersLoopStep g remainingPids maxMv cause
+    g := g1
+    if let some ov := ov? then
+      let (g2, st') := deliverStepOutcomeOverride g stack ov (appendObjects := true)
+      g := g2; stack := st'
+    if !cs.isEmpty then stack := stack ++ cs
+  | .afterConjureLoop remainingPids cards dest tapped extraCounters attachHost? attachPl? shuffleAfter cause =>
+    let env := interpEnv g ctx
+    let (g1, cs) := execConjureLoopStep g env remainingPids cards dest tapped extraCounters attachHost? attachPl? shuffleAfter cause
+    g := g1
+    if !cs.isEmpty then stack := stack ++ cs
   | .afterRevealUntil p rest shuffle dackTargets cause restPlacement? =>
     if !dackTargets.isEmpty then
       g := applyDackOnHits g p dackTargets cause
@@ -1038,7 +1062,7 @@ def stepInterpCont (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
     let (g1, ov?, conts) := execDiscoverLoop g p maxMv missed cause pendingFromId?
     let (g2, stack) :=
       match ov? with
-      | some ov => deliverStepOutcomeOverride g1 stack ov
+      | some ov => deliverStepOutcomeOverride g1 stack ov (appendObjects := true)
       | none => (g1, stack)
     let stack :=
       if conts.isEmpty then stack

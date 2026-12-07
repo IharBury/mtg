@@ -1,4 +1,5 @@
 import Mtg.Engine.Card.ParseOracle
+import Mtg.Engine.Card.CardRepr
 
 /-!
 # Oracle Parser Scanning, Frame-Splitting & Discourse-Binding Proofs (`Mtg.Engine.Proofs.ParserText`)
@@ -11,8 +12,8 @@ Non-precompiled Tier-B kernel-checked post-condition theorem suite for:
   `readNatPrefix_shorter`, `parseManaSymbol_shorter`)
 - `Mtg.Engine.Card.Parser.DiscourseBind` (`pushTargetSlot_result`, `allocVar_fresh`,
   `allocLoopVar_fresh`, `flattenInstrSeq_flatten`)
-- `Mtg.Engine.Card.ParseOracle` (`parseOracleCard_ok_modellingError_none`,
-  `oracleRoundtripDiff_none_iff`)
+- `Mtg.Engine.Card.ParseOracle` (`parseOracleCard_ok_modellingError_none`) and
+  `Mtg.Engine.Card.CardRepr` (`oracleRoundtripDiff_none_iff`)
 -/
 
 namespace Mtg.Engine
@@ -960,7 +961,7 @@ theorem flattenInstrSeq_flatten (xs : Array Instruction) :
 
 end Parser
 
-/-! ### `ParseOracle` Contracts -/
+/-! ### `ParseOracle` & `CardRepr` Contracts -/
 
 /-- Any `CardDef` accepted by `parseOracleCard` has zero modelling errors
 (`c.modellingError? = none`), proved via local `unfold parseOracleCard` while

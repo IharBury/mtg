@@ -1,4 +1,5 @@
 import Mtg.Engine.TypeLine
+import Lean.Elab.Tactic.Basic
 
 /-!
 # TypeLine Contract Proofs (`Mtg.Engine.Proofs.TypeLine`)
@@ -29,18 +30,16 @@ theorem all_nodup : CardSubtype.all.Nodup := by
 
 /-! #### Canonical-name round-trip through `CardSubtype.ofOracle?` and `CardSubtype.ofName?` -/
 
-private def lowerByte (b : UInt8) : Nat :=
-  let n := b.toNat
+private def lowerCode (n : Nat) : Nat :=
   if 65 ≤ n && n ≤ 90 then n + 32 else n
 
-private theorem lowerByte_lt_128 (b : UInt8) (hb : b.toNat < 128) : lowerByte b < 128 := by
-  unfold lowerByte
-  dsimp only
+private theorem lowerCode_lt_128 (n : Nat) (hn : n < 128) : lowerCode n < 128 := by
+  unfold lowerCode
   split
   · next hcond =>
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hcond
     omega
-  · exact hb
+  · exact hn
 
 private theorem char_ofNat_val_toNat (n : Nat) (hn : n < 128) :
     (Char.ofNat n).val.toNat = n := by
@@ -49,180 +48,108 @@ private theorem char_ofNat_val_toNat (n : Nat) (hn : n < 128) :
   simp only [hvalid, ↓reduceDIte]
   rfl
 
-private def lowerBytes (s : String) : List Nat :=
-  s.toByteArray.data.toList.map lowerByte
-
-private def isCleanAsciiBytes : List UInt8 → Bool → Bool
-  | [], _ => true
-  | b :: rest, prevSp =>
-    let n := b.toNat
-    if n == 32 then !prevSp && isCleanAsciiBytes rest true
-    else (33 ≤ n && n ≤ 126) && isCleanAsciiBytes rest false
-
-private def isCleanAscii (s : String) : Bool :=
-  isCleanAsciiBytes s.toByteArray.data.toList true
-
-private theorem utf8Encode_of_asciiBytes (bs : List UInt8) (h : ∀ b ∈ bs, b.toNat < 128) :
-    (bs.map (fun b => Char.ofNat b.toNat)).utf8Encode = ByteArray.mk bs.toArray := by
-  have hgo : ∀ (xs : List UInt8), (∀ b ∈ xs, b.toNat < 128) →
-      (xs.map (fun b => Char.ofNat b.toNat)).flatMap String.utf8EncodeChar = xs := by
-    intro xs hxs
-    induction xs with
-    | nil => rfl
-    | cons b rest ih =>
-      have hb : b.toNat < 128 := hxs b List.mem_cons_self
-      have hval : (Char.ofNat b.toNat).val.toNat = b.toNat := char_ofNat_val_toNat b.toNat hb
-      have hutf8Size : (Char.ofNat b.toNat).utf8Size = 1 := by
-        unfold Char.utf8Size
-        dsimp only
-        split
-        · rfl
-        · next hgt =>
-          exfalso
-          apply hgt
-          rw [UInt32.le_iff_toNat_le, hval]
-          change b.toNat ≤ 127
-          omega
-      have hchar : String.utf8EncodeChar (Char.ofNat b.toNat) = [b] := by
-        rw [String.utf8EncodeChar_eq_singleton hutf8Size]
-        congr 1
-        apply UInt8.eq_of_toBitVec_eq
-        apply BitVec.eq_of_toNat_eq
-        change (Char.ofNat b.toNat).val.toUInt8.toNat = b.toNat
-        rw [UInt32.toNat_toUInt8, hval, Nat.mod_eq_of_lt (by omega)]
-      simp only [List.map_cons, List.flatMap_cons, hchar, List.singleton_append]
-      congr 1
-      exact ih (fun b' hb' => hxs b' (List.mem_cons_of_mem b hb'))
-  have hloop : ∀ (xs : List UInt8) (acc : ByteArray),
-      List.toByteArray.loop xs acc = ByteArray.mk (acc.data ++ xs.toArray) := by
-    intro xs
-    induction xs with
-    | nil =>
-      intro acc
-      cases acc with
-      | mk d => simp [List.toByteArray.loop]
-    | cons b rest ih =>
-      intro acc
-      simp only [List.toByteArray.loop, ih]
-      apply ByteArray.ext
-      apply Array.ext'
-      simp [ByteArray.push]
-  rw [List.utf8Encode, hgo bs h, List.toByteArray, hloop]
-  simp [ByteArray.empty, ByteArray.emptyWithCapacity]
-  rfl
-
-private theorem isCleanAsciiBytes_lt_128 {bs : List UInt8} {prevSp : Bool}
-    (h : isCleanAsciiBytes bs prevSp = true) : ∀ b ∈ bs, b.toNat < 128 := by
-  induction bs generalizing prevSp with
-  | nil => intro _ hb; cases hb
-  | cons b rest ih =>
-    intro b' hb'
-    unfold isCleanAsciiBytes at h
-    dsimp only at h
-    by_cases hsp : b.toNat = 32
-    · have hbeq : (b.toNat == 32) = true := beq_iff_eq.mpr hsp
-      simp only [hbeq, ↓reduceIte, Bool.and_eq_true] at h
-      rcases List.mem_cons.mp hb' with rfl | hrest
-      · omega
-      · exact ih h.2 b' hrest
-    · have hbeq : (b.toNat == 32) = false := beq_false_of_ne hsp
-      simp only [hbeq, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, decide_eq_true_eq] at h
-      rcases List.mem_cons.mp hb' with rfl | hrest
-      · omega
-      · exact ih h.2 b' hrest
-
-private theorem toList_of_asciiBytes (s : String)
-    (h : ∀ b ∈ s.toByteArray.data.toList, b.toNat < 128) :
-    s.toList = s.toByteArray.data.toList.map (fun b => Char.ofNat b.toNat) := by
-  have heq : String.ofList (s.toByteArray.data.toList.map (fun b => Char.ofNat b.toNat)) = s := by
-    rw [← String.toByteArray_inj, String.toByteArray_ofList, utf8Encode_of_asciiBytes _ h]
-  conv => lhs; rw [← heq]
-  exact String.toList_ofList
-
-private theorem char_toLower_ascii (b : UInt8) (hb : b.toNat < 128) :
-    (Char.ofNat b.toNat).toLower = Char.ofNat (lowerByte b) := by
-  have hval : (Char.ofNat b.toNat).val.toNat = b.toNat := char_ofNat_val_toNat b.toNat hb
-  have hlo : lowerByte b < 128 := lowerByte_lt_128 b hb
-  have hloVal : (Char.ofNat (lowerByte b)).val.toNat = lowerByte b :=
-    char_ofNat_val_toNat (lowerByte b) hlo
+private theorem char_toLower_ofNat_ascii (n : Nat) (hn : n < 128) :
+    (Char.ofNat n).toLower = Char.ofNat (lowerCode n) := by
+  have hval : (Char.ofNat n).val.toNat = n := char_ofNat_val_toNat n hn
+  have hlo : lowerCode n < 128 := lowerCode_lt_128 n hn
+  have hloVal : (Char.ofNat (lowerCode n)).val.toNat = lowerCode n :=
+    char_ofNat_val_toNat (lowerCode n) hlo
   apply Char.ext
   apply UInt32.eq_of_toBitVec_eq
   apply BitVec.eq_of_toNat_eq
-  change (Char.ofNat b.toNat).toLower.val.toNat = (Char.ofNat (lowerByte b)).val.toNat
+  change (Char.ofNat n).toLower.val.toNat = (Char.ofNat (lowerCode n)).val.toNat
   rw [hloVal]
-  unfold Char.toLower lowerByte
-  dsimp only
+  unfold Char.toLower lowerCode
   have hA : ('A' : Char).val.toNat = 65 := rfl
   have hZ : ('Z' : Char).val.toNat = 90 := rfl
   have hdiff : (('a' : Char).val - ('A' : Char).val).toNat = 32 := rfl
-  by_cases hup : 65 ≤ b.toNat ∧ b.toNat ≤ 90
-  · have hcond1 : (Char.ofNat b.toNat).val ≥ 'A'.val ∧ (Char.ofNat b.toNat).val ≤ 'Z'.val := by
+  by_cases hup : 65 ≤ n ∧ n ≤ 90
+  · have hcond1 : (Char.ofNat n).val ≥ 'A'.val ∧ (Char.ofNat n).val ≤ 'Z'.val := by
       constructor
       · rw [ge_iff_le, UInt32.le_iff_toNat_le, hA, hval]; exact hup.1
       · rw [UInt32.le_iff_toNat_le, hZ, hval]; exact hup.2
-    have hcond2 : (65 ≤ b.toNat && b.toNat ≤ 90) = true := by
-      simp [hup.1, hup.2]
+    have hcond2 : (65 ≤ n && n ≤ 90) = true := by simp [hup.1, hup.2]
     simp only [hcond1, and_self, ↓reduceDIte, hcond2, ↓reduceIte]
     have hsz : UInt32.size = 4294967296 := rfl
     rw [UInt32.toNat_add, hval, hdiff, Nat.mod_eq_of_lt (by omega)]
-  · have hcond1 : ¬ ((Char.ofNat b.toNat).val ≥ 'A'.val ∧ (Char.ofNat b.toNat).val ≤ 'Z'.val) := by
+  · have hcond1 : ¬ ((Char.ofNat n).val ≥ 'A'.val ∧ (Char.ofNat n).val ≤ 'Z'.val) := by
       intro ⟨h1, h2⟩
       rw [ge_iff_le, UInt32.le_iff_toNat_le, hA, hval] at h1
       rw [UInt32.le_iff_toNat_le, hZ, hval] at h2
       exact hup ⟨h1, h2⟩
-    have hcond2 : (65 ≤ b.toNat && b.toNat ≤ 90) = false := by
+    have hcond2 : (65 ≤ n && n ≤ 90) = false := by
       simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not]
       omega
     simp only [hcond1, ↓reduceDIte, hcond2, Bool.false_eq_true, ↓reduceIte, hval]
 
-private theorem subtypeKey_go_cleanAscii (bs : List UInt8) (acc : List Char) (sp : Bool)
-    (hclean : isCleanAsciiBytes bs sp = true)
-    (hsp : sp = false → acc.isEmpty = false) :
-    subtypeKey.go (bs.map (fun b => Char.ofNat b.toNat)) acc sp =
-      acc.reverse ++ bs.map (fun b => Char.ofNat (lowerByte b)) := by
-  induction bs generalizing acc sp with
-  | nil => simp [subtypeKey.go]
-  | cons b rest ih =>
-    unfold isCleanAsciiBytes at hclean
-    dsimp only at hclean
-    simp only [List.map_cons, subtypeKey.go]
-    have hb128 : b.toNat < 128 := by
-      by_cases h32 : b.toNat = 32
+private def isCleanCodes : List Nat → Bool → Bool
+  | [], _ => true
+  | n :: rest, prevSp =>
+    if n == 32 then !prevSp && isCleanCodes rest true
+    else (33 ≤ n && n ≤ 126) && isCleanCodes rest false
+
+private theorem isCleanCodes_lt_128 {ns : List Nat} {prevSp : Bool}
+    (h : isCleanCodes ns prevSp = true) : ∀ n ∈ ns, n < 128 := by
+  induction ns generalizing prevSp with
+  | nil => intro _ hn; cases hn
+  | cons n rest ih =>
+    intro n' hn'
+    unfold isCleanCodes at h
+    by_cases h32 : n = 32
+    · have hbeq : (n == 32) = true := beq_iff_eq.mpr h32
+      simp only [hbeq, ↓reduceIte, Bool.and_eq_true] at h
+      rcases List.mem_cons.mp hn' with rfl | hrest
       · omega
-      · have hbeq : (b.toNat == 32) = false := beq_false_of_ne h32
+      · exact ih h.2 n' hrest
+    · have hbeq : (n == 32) = false := beq_false_of_ne h32
+      simp only [hbeq, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, decide_eq_true_eq] at h
+      rcases List.mem_cons.mp hn' with rfl | hrest
+      · omega
+      · exact ih h.2 n' hrest
+
+private theorem subtypeKey_go_cleanCodes (ns : List Nat) (acc : List Char) (sp : Bool)
+    (hclean : isCleanCodes ns sp = true)
+    (hsp : sp = false → acc.isEmpty = false) :
+    subtypeKey.go (ns.map Char.ofNat) acc sp =
+      acc.reverse ++ (ns.map lowerCode).map Char.ofNat := by
+  induction ns generalizing acc sp with
+  | nil => simp [subtypeKey.go]
+  | cons n rest ih =>
+    unfold isCleanCodes at hclean
+    simp only [List.map_cons, subtypeKey.go]
+    have hn128 : n < 128 := by
+      by_cases h32 : n = 32
+      · omega
+      · have hbeq : (n == 32) = false := beq_false_of_ne h32
         simp only [hbeq, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, decide_eq_true_eq] at hclean
         omega
-    have hval : (Char.ofNat b.toNat).val.toNat = b.toNat := char_ofNat_val_toNat b.toNat hb128
-    have hnotCurly : (Char.ofNat b.toNat == '\u2019' || Char.ofNat b.toNat == '\u2018') = false := by
+    have hval : (Char.ofNat n).val.toNat = n := char_ofNat_val_toNat n hn128
+    have hnotCurly : (Char.ofNat n == '\u2019' || Char.ofNat n == '\u2018') = false := by
       have h1 : ('\u2019' : Char).val.toNat = 8217 := rfl
       have h2 : ('\u2018' : Char).val.toNat = 8216 := rfl
       simp only [Bool.or_eq_false_iff, beq_eq_false_iff_ne]
       constructor <;> intro heq <;> have hv := congrArg (fun c => c.val.toNat) heq <;>
         rw [hval] at hv <;> omega
     simp only [hnotCurly, Bool.false_eq_true, ↓reduceIte]
-    by_cases h32 : b.toNat = 32
-    · have hbeq : (b.toNat == 32) = true := beq_iff_eq.mpr h32
+    by_cases h32 : n = 32
+    · have hbeq : (n == 32) = true := beq_iff_eq.mpr h32
       simp only [hbeq, ↓reduceIte, Bool.and_eq_true] at hclean
       have hspFalse : sp = false := by
         cases sp
         · rfl
         · simp at hclean
       have haccNe : acc.isEmpty = false := hsp hspFalse
-      have hcharSp : Char.ofNat b.toNat = ' ' := by
-        rw [h32]
-      have hlowerSp : lowerByte b = 32 := by
-        simp [lowerByte, h32]
-      have hws : (Char.ofNat b.toNat == ' ' || Char.ofNat b.toNat == '\n' ||
-          Char.ofNat b.toNat == '\t') = true := by
+      have hcharSp : Char.ofNat n = ' ' := by rw [h32]
+      have hlowerSp : lowerCode n = 32 := by simp [lowerCode, h32]
+      have hws : (Char.ofNat n == ' ' || Char.ofNat n == '\n' || Char.ofNat n == '\t') = true := by
         simp [hcharSp]
       simp only [hws, ↓reduceIte, hspFalse, haccNe, Bool.or_self, Bool.false_eq_true]
       rw [ih (' ' :: acc) true hclean.2 (by intro h; cases h)]
       have hch32 : Char.ofNat 32 = ' ' := rfl
       simp [List.reverse_cons, List.append_assoc, hlowerSp, hch32]
-    · have hbeq : (b.toNat == 32) = false := beq_false_of_ne h32
+    · have hbeq : (n == 32) = false := beq_false_of_ne h32
       simp only [hbeq, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, decide_eq_true_eq] at hclean
-      have hnotWs : (Char.ofNat b.toNat == ' ' || Char.ofNat b.toNat == '\n' ||
-          Char.ofNat b.toNat == '\t') = false := by
+      have hnotWs : (Char.ofNat n == ' ' || Char.ofNat n == '\n' || Char.ofNat n == '\t') = false := by
         have h1 : (' ' : Char).val.toNat = 32 := rfl
         have h2 : ('\n' : Char).val.toNat = 10 := rfl
         have h3 : ('\t' : Char).val.toNat = 9 := rfl
@@ -230,412 +157,405 @@ private theorem subtypeKey_go_cleanAscii (bs : List UInt8) (acc : List Char) (sp
         refine ⟨⟨?_, ?_⟩, ?_⟩ <;> intro heq <;>
           have hv := congrArg (fun c => c.val.toNat) heq <;>
           rw [hval] at hv <;> omega
-      simp only [hnotWs, Bool.false_eq_true, ↓reduceIte, char_toLower_ascii b hb128]
-      rw [ih (Char.ofNat (lowerByte b) :: acc) false hclean.2 (by intro _; rfl)]
+      simp only [hnotWs, Bool.false_eq_true, ↓reduceIte, char_toLower_ofNat_ascii n hn128]
+      rw [ih (Char.ofNat (lowerCode n) :: acc) false hclean.2 (by intro _; rfl)]
       simp [List.reverse_cons, List.append_assoc]
 
-private theorem subtypeKey_bytes_of_cleanAscii (s : String) (h : isCleanAscii s = true) :
-    (subtypeKey s).toByteArray.data.toList.map UInt8.toNat = lowerBytes s := by
-  have hb128 : ∀ b ∈ s.toByteArray.data.toList, b.toNat < 128 :=
-    isCleanAsciiBytes_lt_128 h
-  have htoList : s.toList = s.toByteArray.data.toList.map (fun b => Char.ofNat b.toNat) :=
-    toList_of_asciiBytes s hb128
-  have hgo : subtypeKey.go s.toList [] true =
-      s.toByteArray.data.toList.map (fun b => Char.ofNat (lowerByte b)) := by
-    rw [htoList, subtypeKey_go_cleanAscii _ [] true h (by intro h'; cases h')]
-    simp
-  have hsk : subtypeKey s =
-      String.ofList ((s.toByteArray.data.toList.map (fun b => UInt8.ofNat (lowerByte b))).map
-        (fun b => Char.ofNat b.toNat)) := by
-    unfold subtypeKey
-    rw [hgo, List.map_map]
-    congr 1
-    apply List.map_congr_left
-    intro b hb
-    have hlt : b.toNat < 128 := hb128 b hb
-    have hlo : lowerByte b < 128 := lowerByte_lt_128 b hlt
-    have hmod : (UInt8.ofNat (lowerByte b)).toNat = lowerByte b :=
-      Nat.mod_eq_of_lt (by omega)
-    simp [Function.comp, hmod]
-  have hlo128 : ∀ b ∈ s.toByteArray.data.toList.map (fun b => UInt8.ofNat (lowerByte b)),
-      b.toNat < 128 := by
-    intro b hb
-    rcases List.mem_map.mp hb with ⟨b0, hb0, rfl⟩
-    have hlt : b0.toNat < 128 := hb128 b0 hb0
-    have hlo : lowerByte b0 < 128 := lowerByte_lt_128 b0 hlt
-    have hmod : (UInt8.ofNat (lowerByte b0)).toNat = lowerByte b0 :=
-      Nat.mod_eq_of_lt (by omega)
-    omega
-  have hba : (subtypeKey s).toByteArray =
-      ByteArray.mk (s.toByteArray.data.toList.map (fun b => UInt8.ofNat (lowerByte b))).toArray := by
-    rw [hsk, String.toByteArray_ofList, utf8Encode_of_asciiBytes _ hlo128]
-  rw [hba]
-  unfold lowerBytes
-  simp only [List.map_map]
+private theorem subtypeKey_codes_of_cleanCodes (ns : List Nat) (h : isCleanCodes ns true = true) :
+    (subtypeKey (String.ofList (ns.map Char.ofNat))).toList.map (fun c => c.val.toNat) =
+      ns.map lowerCode := by
+  unfold subtypeKey
+  rw [String.toList_ofList, String.toList_ofList,
+      subtypeKey_go_cleanCodes ns [] true h (by intro h'; cases h')]
+  simp only [List.reverse_nil, List.nil_append, List.map_map]
+  have hlt := isCleanCodes_lt_128 h
   apply List.map_congr_left
-  intro b hb
-  have hlt : b.toNat < 128 := hb128 b hb
-  have hlo : lowerByte b < 128 := lowerByte_lt_128 b hlt
-  exact Nat.mod_eq_of_lt (by omega)
+  intro n hn
+  exact char_ofNat_val_toNat (lowerCode n) (lowerCode_lt_128 n (hlt n hn))
 
-/-! #### Fast fused-hash 256-bucket radix table injectivity certificate -/
+/-! #### Division-free, hash-free base-128 balanced-BST injectivity certificate -/
 
-private def hashLowerBytes : List Nat → Nat → Nat
-  | [], h => h
-  | b :: rest, h => hashLowerBytes rest ((h * 131 + b) % 1000000007)
+private def packBase128 : List Nat → Nat → Nat
+  | [], acc => acc
+  | n :: rest, acc => packBase128 rest (Nat.add (Nat.mul acc 128) n)
 
-private def lowerKeyHash (s : String) : Nat :=
-  hashLowerBytes (lowerBytes s) 1
+private theorem packBase128_append (xs : List Nat) (x acc : Nat) :
+    packBase128 (xs ++ [x]) acc = packBase128 xs acc * 128 + x := by
+  induction xs generalizing acc with
+  | nil => rfl
+  | cons y ys ih =>
+    simp only [List.cons_append, packBase128]
+    exact ih _
 
-/-- Single-pass ASCII validation + 30-bit polynomial hash over `s.toByteArray`,
-avoiding both repeated `String.toByteArray` unpacking and big-`Nat` arithmetic. -/
-private def cleanHashAux : List UInt8 → Bool → Nat → Option Nat
-  | [], _, h => some h
-  | b :: rest, prevSp, h =>
-    let n := b.toBitVec.toFin.val
-    if Nat.beq n 32 then
-      if prevSp then none
-      else cleanHashAux rest true ((h * 131 + 32) % 1000000007)
-    else if Nat.ble 33 n && Nat.ble n 126 then
-      let lo := if Nat.ble 65 n && Nat.ble n 90 then n + 32 else n
-      cleanHashAux rest false ((h * 131 + lo) % 1000000007)
-    else none
-
-private theorem cleanHashAux_some_spec (bs : List UInt8) (prevSp : Bool) (h k : Nat)
-    (hres : cleanHashAux bs prevSp h = some k) :
-    isCleanAsciiBytes bs prevSp = true ∧ k = hashLowerBytes (bs.map lowerByte) h := by
-  induction bs generalizing prevSp h with
-  | nil =>
-    simp only [cleanHashAux, Option.some.injEq] at hres
-    exact ⟨rfl, hres.symm⟩
-  | cons b rest ih =>
-    unfold cleanHashAux at hres
-    dsimp only at hres
-    have hval : b.toBitVec.toFin.val = b.toNat := rfl
-    rw [hval] at hres
-    by_cases h32 : b.toNat = 32
-    · have hbeqN : Nat.beq b.toNat 32 = true := by simp [h32]
-      have hbeqB : (b.toNat == 32) = true := beq_iff_eq.mpr h32
-      simp only [hbeqN, ↓reduceIte] at hres
-      cases prevSp with
-      | true => simp at hres
-      | false =>
-        simp only [Bool.false_eq_true, ↓reduceIte] at hres
-        have ⟨hcl, hk⟩ := ih true ((h * 131 + 32) % 1000000007) hres
-        have hlo32 : lowerByte b = 32 := by simp [lowerByte, h32]
-        refine ⟨?_, ?_⟩
-        · unfold isCleanAsciiBytes
-          simp [hbeqB, hcl]
-        · simpa [List.map_cons, hashLowerBytes, hlo32] using hk
-    · have hbeqN : Nat.beq b.toNat 32 = false := beq_false_of_ne h32
-      have hbeqB : (b.toNat == 32) = false := beq_false_of_ne h32
-      simp only [hbeqN, Bool.false_eq_true, ↓reduceIte] at hres
-      by_cases hrng : (Nat.ble 33 b.toNat && Nat.ble b.toNat 126) = true
-      · simp only [hrng, ↓reduceIte] at hres
-        have hloEq : (if (Nat.ble 65 b.toNat && Nat.ble b.toNat 90) = true then b.toNat + 32 else b.toNat) =
-            lowerByte b := by
-          unfold lowerByte
-          simp only [Nat.ble_eq, Bool.and_eq_true, decide_eq_true_eq]
-        rw [hloEq] at hres
-        have ⟨hcl, hk⟩ := ih false ((h * 131 + lowerByte b) % 1000000007) hres
-        have hrng' : (decide (33 ≤ b.toNat) && decide (b.toNat ≤ 126)) = true := by
-          simpa [Nat.ble_eq] using hrng
-        refine ⟨?_, ?_⟩
-        · unfold isCleanAsciiBytes
-          simp [hbeqB, hrng', hcl]
-        · simpa [List.map_cons, hashLowerBytes] using hk
-      · have hrngf : (Nat.ble 33 b.toNat && Nat.ble b.toNat 126) = false :=
-          Bool.eq_false_iff.mpr hrng
-        simp only [hrngf, Bool.false_eq_true, ↓reduceIte] at hres
-        cases hres
-
-private structure Quad (α : Type _) where
-  a : α
-  b : α
-  c : α
-  d : α
-
-private def Quad.empty {α : Type _} (x : α) : Quad α := ⟨x, x, x, x⟩
-
-private def Quad.get {α : Type _} (i : Nat) (q : Quad α) : α :=
-  match i with
-  | 0 => q.a
-  | 1 => q.b
-  | 2 => q.c
-  | _ => q.d
-
-private def Quad.update {α : Type _} (i : Nat) (f : α → Option α) (q : Quad α) : Option (Quad α) :=
-  match i with
-  | 0 => match f q.a with | some v => some { q with a := v } | none => none
-  | 1 => match f q.b with | some v => some { q with b := v } | none => none
-  | 2 => match f q.c with | some v => some { q with c := v } | none => none
-  | _ => match f q.d with | some v => some { q with d := v } | none => none
-
-private theorem Quad.update_spec {α : Type _} (i : Nat) (hi : i < 4)
-    (f : α → Option α) (q q' : Quad α) (h : q.update i f = some q') :
-    f (q.get i) = some (q'.get i) ∧
-    ∀ j, j < 4 → j ≠ i → q'.get j = q.get j := by
-  have hiCases : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 := by omega
-  rcases hiCases with rfl | rfl | rfl | rfl
-  · unfold update at h
-    cases hf : f q.a with
-    | none => rw [hf] at h; cases h
-    | some v =>
-      rw [hf] at h; cases h
-      refine ⟨hf, fun j hj hne => ?_⟩
-      have hjCases : j = 1 ∨ j = 2 ∨ j = 3 := by omega
-      rcases hjCases with rfl | rfl | rfl <;> rfl
-  · unfold update at h
-    cases hf : f q.b with
-    | none => rw [hf] at h; cases h
-    | some v =>
-      rw [hf] at h; cases h
-      refine ⟨hf, fun j hj hne => ?_⟩
-      have hjCases : j = 0 ∨ j = 2 ∨ j = 3 := by omega
-      rcases hjCases with rfl | rfl | rfl <;> rfl
-  · unfold update at h
-    cases hf : f q.c with
-    | none => rw [hf] at h; cases h
-    | some v =>
-      rw [hf] at h; cases h
-      refine ⟨hf, fun j hj hne => ?_⟩
-      have hjCases : j = 0 ∨ j = 1 ∨ j = 3 := by omega
-      rcases hjCases with rfl | rfl | rfl <;> rfl
-  · unfold update at h
-    cases hf : f q.d with
-    | none => rw [hf] at h; cases h
-    | some v =>
-      rw [hf] at h; cases h
-      refine ⟨hf, fun j hj hne => ?_⟩
-      have hjCases : j = 0 ∨ j = 1 ∨ j = 2 := by omega
-      rcases hjCases with rfl | rfl | rfl <;> rfl
-
-private def lookupBucket (k : Nat) : List (Nat × String) → Option String
-  | [] => none
-  | (k0, n0) :: rest => if Nat.beq k k0 then some n0 else lookupBucket k rest
-
-private def insertBucket (k : Nat) (name : String) :
-    List (Nat × String) → Option (List (Nat × String))
-  | [] => some [(k, name)]
-  | (k0, n0) :: rest =>
-    if Nat.beq k k0 then
-      if n0 == name then some ((k0, n0) :: rest) else none
-    else
-      match insertBucket k name rest with
-      | some rest' => some ((k0, n0) :: rest')
-      | none => none
-
-private theorem insertBucket_spec (k : Nat) (name : String) (b b' : List (Nat × String))
-    (h : insertBucket k name b = some b') :
-    lookupBucket k b' = some name ∧
-    ∀ k' v, lookupBucket k' b = some v → lookupBucket k' b' = some v := by
-  induction b generalizing b' with
-  | nil =>
-    simp only [insertBucket, Option.some.injEq] at h
-    subst h
-    refine ⟨?_, fun _ _ hv => by cases hv⟩
-    simp [lookupBucket]
-  | cons hd rest ih =>
-    rcases hd with ⟨k0, n0⟩
-    unfold insertBucket at h
-    by_cases hk : k = k0
-    · subst hk
-      have hbeq : Nat.beq k k = true := by simp
-      simp only [hbeq, ↓reduceIte] at h
-      by_cases hn : (n0 == name) = true
-      · simp only [hn, ↓reduceIte, Option.some.injEq] at h
-        subst h
-        refine ⟨?_, fun _ _ hv => hv⟩
-        simp [lookupBucket, eq_of_beq hn]
-      · simp [hn] at h
-    · have hbeq : Nat.beq k k0 = false := beq_false_of_ne hk
-      simp only [hbeq, Bool.false_eq_true, ↓reduceIte] at h
-      cases hrest : insertBucket k name rest with
-      | none => rw [hrest] at h; cases h
-      | some rest' =>
-        rw [hrest] at h; cases h
-        have ⟨hself, hpres⟩ := ih rest' hrest
-        refine ⟨?_, ?_⟩
-        · simp [lookupBucket, hbeq, hself]
-        · intro k' v hv
-          unfold lookupBucket at hv ⊢
-          by_cases hk' : k' = k0
-          · subst hk'
-            have hbeq' : Nat.beq k' k' = true := by simp
-            simp only [hbeq', ↓reduceIte] at hv ⊢
-            exact hv
-          · have hbeq' : Nat.beq k' k0 = false := beq_false_of_ne hk'
-            simp only [hbeq', Bool.false_eq_true, ↓reduceIte] at hv ⊢
-            exact hpres k' v hv
-
-private abbrev HashTable := Quad (Quad (Quad (Quad (List (Nat × String)))))
-
-private def emptyTable : HashTable :=
-  Quad.empty (Quad.empty (Quad.empty (Quad.empty [])))
-
-private def lookupTable (k : Nat) (t : HashTable) : Option String :=
-  lookupBucket k
-    ((((t.get (k % 4)).get ((k / 4) % 4)).get ((k / 16) % 4)).get ((k / 64) % 4))
-
-private def insertTable (k : Nat) (name : String) (t : HashTable) : Option HashTable :=
-  t.update (k % 4) fun q1 =>
-    q1.update ((k / 4) % 4) fun q2 =>
-      q2.update ((k / 16) % 4) fun q3 =>
-        q3.update ((k / 64) % 4) (insertBucket k name)
-
-private theorem insertTable_spec (k : Nat) (name : String) (t t' : HashTable)
-    (h : insertTable k name t = some t') :
-    lookupTable k t' = some name ∧
-    ∀ k' v, lookupTable k' t = some v → lookupTable k' t' = some v := by
-  have ⟨h1, ho1⟩ := Quad.update_spec (k % 4) (by omega) _ t t' h
-  have ⟨h2, ho2⟩ := Quad.update_spec ((k / 4) % 4) (by omega) _ _ _ h1
-  have ⟨h3, ho3⟩ := Quad.update_spec ((k / 16) % 4) (by omega) _ _ _ h2
-  have ⟨h4, ho4⟩ := Quad.update_spec ((k / 64) % 4) (by omega) _ _ _ h3
-  have ⟨hbSelf, hbPres⟩ := insertBucket_spec k name _ _ h4
-  refine ⟨hbSelf, fun k' v hv => ?_⟩
-  unfold lookupTable at hv ⊢
-  by_cases hc1 : k' % 4 = k % 4
-  · rw [hc1] at hv ⊢
-    by_cases hc2 : (k' / 4) % 4 = (k / 4) % 4
-    · rw [hc2] at hv ⊢
-      by_cases hc3 : (k' / 16) % 4 = (k / 16) % 4
-      · rw [hc3] at hv ⊢
-        by_cases hc4 : (k' / 64) % 4 = (k / 64) % 4
-        · rw [hc4] at hv ⊢
-          exact hbPres k' v hv
-        · rw [ho4 ((k' / 64) % 4) (by omega) hc4]
-          exact hv
-      · rw [ho3 ((k' / 16) % 4) (by omega) hc3]
-        exact hv
-    · rw [ho2 ((k' / 4) % 4) (by omega) hc2]
-      exact hv
-  · rw [ho1 (k' % 4) (by omega) hc1]
-    exact hv
-
-private def HashTable.Valid (t : HashTable) (S : String → Prop) : Prop :=
-  ∀ s, S s → isCleanAscii s = true ∧ lookupTable (lowerKeyHash s) t = some s
-
-private def insertChunk : List String → Option HashTable → Option HashTable
-  | [], ot => ot
-  | _ :: _, none => none
-  | n :: rest, some t =>
-    match cleanHashAux n.toByteArray.data.toList true 1 with
-    | none => none
-    | some k => insertChunk rest (insertTable k n t)
-
-private def checkSubtypeChunks : List (List String) → Option HashTable → Option HashTable
-  | [], ot => ot
-  | ch :: rest, ot => checkSubtypeChunks rest (insertChunk ch ot)
-
-private theorem insertChunk_valid (ch : List String) (t t' : HashTable) (S : String → Prop)
-    (hvalid : HashTable.Valid t S) (hres : insertChunk ch (some t) = some t') :
-    HashTable.Valid t' (fun s => S s ∨ s ∈ ch) := by
-  induction ch generalizing t S with
-  | nil =>
-    simp only [insertChunk, Option.some.injEq] at hres
-    subst hres
-    intro s hs
-    rcases hs with hs | hs
-    · exact hvalid s hs
-    · cases hs
+private theorem packBase128_pos (xs : List Nat) (acc : Nat) (hacc : 1 ≤ acc) :
+    1 ≤ packBase128 xs acc := by
+  induction xs generalizing acc with
+  | nil => exact hacc
   | cons n rest ih =>
-    unfold insertChunk at hres
-    cases hch : cleanHashAux n.toByteArray.data.toList true 1 with
-    | none =>
-      rw [hch] at hres
-      cases hres
-    | some k =>
-      rw [hch] at hres
-      dsimp only at hres
-      have ⟨hcl, hk⟩ := cleanHashAux_some_spec n.toByteArray.data.toList true 1 k hch
-      have hkEq : k = lowerKeyHash n := hk
-      cases hins : insertTable k n t with
-      | none =>
-        rw [hins] at hres
-        cases rest <;> cases hres
-      | some t1 =>
-        rw [hins] at hres
-        have ⟨hself, hpres⟩ := insertTable_spec k n t t1 hins
-        have ht1 : HashTable.Valid t1 (fun s => S s ∨ s = n) := by
-          intro s hs
-          rcases hs with hs | rfl
-          · have ⟨h1, h2⟩ := hvalid s hs
-            exact ⟨h1, hpres _ _ h2⟩
-          · exact ⟨hcl, hkEq ▸ hself⟩
-        have hfinal := ih t1 (fun s => S s ∨ s = n) ht1 hres
-        intro s hs
-        apply hfinal s
-        rcases hs with hs | hs
-        · exact Or.inl (Or.inl hs)
-        · rcases List.mem_cons.mp hs with rfl | hrest
-          · exact Or.inl (Or.inr rfl)
-          · exact Or.inr hrest
+    unfold packBase128
+    have hnext : 1 ≤ Nat.add (Nat.mul acc 128) n := by
+      change 1 ≤ acc * 128 + n
+      omega
+    exact ih _ hnext
 
-private theorem checkSubtypeChunks_valid (chs : List (List String)) (t t' : HashTable)
-    (S : String → Prop) (hvalid : HashTable.Valid t S)
-    (hres : checkSubtypeChunks chs (some t) = some t') :
-    HashTable.Valid t' (fun s => S s ∨ ∃ ch ∈ chs, s ∈ ch) := by
-  induction chs generalizing t S with
+private theorem packBase128_inj_rev (rxs rys : List Nat)
+    (hrxs : ∀ n ∈ rxs, n < 128) (hrys : ∀ n ∈ rys, n < 128)
+    (heq : packBase128 rxs.reverse 1 = packBase128 rys.reverse 1) : rxs = rys := by
+  induction rxs generalizing rys with
   | nil =>
-    simp only [checkSubtypeChunks, Option.some.injEq] at hres
-    subst hres
-    intro s hs
-    rcases hs with hs | ⟨_, hmem, _⟩
-    · exact hvalid s hs
-    · cases hmem
+    cases rys with
+    | nil => rfl
+    | cons y rys' =>
+      simp only [List.reverse_nil, List.reverse_cons, packBase128_append] at heq
+      have hpos := packBase128_pos rys'.reverse 1 (Nat.le_refl 1)
+      simp only [packBase128] at heq
+      omega
+  | cons x rxs' ih =>
+    cases rys with
+    | nil =>
+      simp only [List.reverse_nil, List.reverse_cons, packBase128_append] at heq
+      have hpos := packBase128_pos rxs'.reverse 1 (Nat.le_refl 1)
+      simp only [packBase128] at heq
+      omega
+    | cons y rys' =>
+      simp only [List.reverse_cons, packBase128_append] at heq
+      have hx : x < 128 := hrxs x List.mem_cons_self
+      have hy : y < 128 := hrys y List.mem_cons_self
+      have hxy : x = y := by omega
+      have hpref : packBase128 rxs'.reverse 1 = packBase128 rys'.reverse 1 := by omega
+      have htl := ih rys'
+        (fun n hn => hrxs n (List.mem_cons_of_mem x hn))
+        (fun n hn => hrys n (List.mem_cons_of_mem y hn))
+        hpref
+      rw [hxy, htl]
+
+private theorem packBase128_inj (xs ys : List Nat)
+    (hxs : ∀ n ∈ xs, n < 128) (hys : ∀ n ∈ ys, n < 128)
+    (heq : packBase128 xs 1 = packBase128 ys 1) : xs = ys := by
+  have hrev := packBase128_inj_rev xs.reverse ys.reverse
+    (fun n hn => hxs n (List.mem_reverse.mp hn))
+    (fun n hn => hys n (List.mem_reverse.mp hn))
+    (by simpa using heq)
+  exact List.reverse_inj.mp hrev
+
+/-- Single-pass ASCII validation + base-128 exact packing of `(lowercased, original)`
+codepoints using only `Nat.beq`, `Nat.ble`, `Nat.add`, and `Nat.mul` (zero division,
+modulo, hashing, or `ByteArray` construction). -/
+private def cleanPackNats : List Nat → Bool → Nat → Nat → Nat × Nat
+  | [], _, loAcc, rawAcc => (loAcc, rawAcc)
+  | n :: rest, prevSp, loAcc, rawAcc =>
+    match Nat.ble 97 n with
+    | true =>
+      match Nat.ble n 126 with
+      | true =>
+        cleanPackNats rest false
+          (Nat.add (Nat.mul loAcc 128) n) (Nat.add (Nat.mul rawAcc 128) n)
+      | false => (0, 0)
+    | false =>
+      match Nat.ble 65 n with
+      | true =>
+        match Nat.ble n 90 with
+        | true =>
+          cleanPackNats rest false
+            (Nat.add (Nat.mul loAcc 128) (Nat.add n 32)) (Nat.add (Nat.mul rawAcc 128) n)
+        | false =>
+          cleanPackNats rest false
+            (Nat.add (Nat.mul loAcc 128) n) (Nat.add (Nat.mul rawAcc 128) n)
+      | false =>
+        match Nat.beq n 32 with
+        | true =>
+          match prevSp with
+          | true => (0, 0)
+          | false =>
+            cleanPackNats rest true
+              (Nat.add (Nat.mul loAcc 128) 32) (Nat.add (Nat.mul rawAcc 128) 32)
+        | false =>
+          match Nat.ble 33 n with
+          | true =>
+            cleanPackNats rest false
+              (Nat.add (Nat.mul loAcc 128) n) (Nat.add (Nat.mul rawAcc 128) n)
+          | false => (0, 0)
+
+private theorem cleanPackNats_spec (ns : List Nat) (prevSp : Bool) (loAcc rawAcc lo raw : Nat)
+    (hres : cleanPackNats ns prevSp loAcc rawAcc = (lo, raw)) (hne : lo ≠ 0) :
+    isCleanCodes ns prevSp = true ∧
+    lo = packBase128 (ns.map lowerCode) loAcc ∧
+    raw = packBase128 ns rawAcc := by
+  induction ns generalizing prevSp loAcc rawAcc with
+  | nil =>
+    simp only [cleanPackNats, Prod.mk.injEq] at hres
+    exact ⟨rfl, hres.1.symm, hres.2.symm⟩
+  | cons n rest ih =>
+    unfold cleanPackNats at hres
+    cases h97 : Nat.ble 97 n with
+    | true =>
+      rw [h97] at hres
+      have hge97 : 97 ≤ n := Nat.ble_eq.mp h97
+      cases h126 : Nat.ble n 126 with
+      | true =>
+        rw [h126] at hres
+        have hle126 : n ≤ 126 := Nat.ble_eq.mp h126
+        have ⟨hcl, hlo, hraw⟩ := ih false _ _ hres
+        have hloN : lowerCode n = n := by
+          unfold lowerCode
+          have hcond : (65 ≤ n && n ≤ 90) = false := by
+            simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not]; omega
+          simp [hcond]
+        have hcl' : isCleanCodes (n :: rest) prevSp = true := by
+          unfold isCleanCodes
+          have h32 : (n == 32) = false := beq_false_of_ne (by omega)
+          have hrng : (33 ≤ n && n ≤ 126) = true := by simp; omega
+          simp [h32, hrng, hcl]
+        exact ⟨hcl', by simpa [packBase128, hloN] using hlo, by simpa [packBase128] using hraw⟩
+      | false =>
+        rw [h126] at hres
+        cases hres
+        exact absurd rfl hne
+    | false =>
+      rw [h97] at hres
+      have hlt97 : n < 97 := by
+        have hnot : ¬ (97 ≤ n) := fun h => by rw [Nat.ble_eq.mpr h] at h97; cases h97
+        omega
+      cases h65 : Nat.ble 65 n with
+      | true =>
+        rw [h65] at hres
+        have hge65 : 65 ≤ n := Nat.ble_eq.mp h65
+        cases h90 : Nat.ble n 90 with
+        | true =>
+          rw [h90] at hres
+          have hle90 : n ≤ 90 := Nat.ble_eq.mp h90
+          have ⟨hcl, hlo, hraw⟩ := ih false _ _ hres
+          have hloN : lowerCode n = n + 32 := by
+            unfold lowerCode
+            have hcond : (65 ≤ n && n ≤ 90) = true := by simp [hge65, hle90]
+            simp [hcond]
+          have hcl' : isCleanCodes (n :: rest) prevSp = true := by
+            unfold isCleanCodes
+            have h32 : (n == 32) = false := beq_false_of_ne (by omega)
+            have hrng : (33 ≤ n && n ≤ 126) = true := by simp; omega
+            simp [h32, hrng, hcl]
+          exact ⟨hcl', by simpa [packBase128, hloN] using hlo, by simpa [packBase128] using hraw⟩
+        | false =>
+          rw [h90] at hres
+          have hgt90 : 90 < n := by
+            have hnot : ¬ (n ≤ 90) := fun h => by rw [Nat.ble_eq.mpr h] at h90; cases h90
+            omega
+          have ⟨hcl, hlo, hraw⟩ := ih false _ _ hres
+          have hloN : lowerCode n = n := by
+            unfold lowerCode
+            have hcond : (65 ≤ n && n ≤ 90) = false := by
+              simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not]; omega
+            simp [hcond]
+          have hcl' : isCleanCodes (n :: rest) prevSp = true := by
+            unfold isCleanCodes
+            have h32 : (n == 32) = false := beq_false_of_ne (by omega)
+            have hrng : (33 ≤ n && n ≤ 126) = true := by simp; omega
+            simp [h32, hrng, hcl]
+          exact ⟨hcl', by simpa [packBase128, hloN] using hlo, by simpa [packBase128] using hraw⟩
+      | false =>
+        rw [h65] at hres
+        have hlt65 : n < 65 := by
+          have hnot : ¬ (65 ≤ n) := fun h => by rw [Nat.ble_eq.mpr h] at h65; cases h65
+          omega
+        cases h32 : Nat.beq n 32 with
+        | true =>
+          rw [h32] at hres
+          have heq32 : n = 32 := Nat.eq_of_beq_eq_true h32
+          cases prevSp with
+          | true =>
+            cases hres
+            exact absurd rfl hne
+          | false =>
+            have ⟨hcl, hlo, hraw⟩ := ih true _ _ hres
+            have hloN : lowerCode n = 32 := by simp [lowerCode, heq32]
+            have hcl' : isCleanCodes (n :: rest) false = true := by
+              unfold isCleanCodes
+              simp [heq32, hcl]
+            exact ⟨hcl', by simpa [packBase128, hloN] using hlo,
+              by simpa [packBase128, heq32] using hraw⟩
+        | false =>
+          rw [h32] at hres
+          have hne32 : n ≠ 32 := Nat.ne_of_beq_eq_false h32
+          cases h33 : Nat.ble 33 n with
+          | true =>
+            rw [h33] at hres
+            have hge33 : 33 ≤ n := Nat.ble_eq.mp h33
+            have ⟨hcl, hlo, hraw⟩ := ih false _ _ hres
+            have hloN : lowerCode n = n := by
+              unfold lowerCode
+              have hcond : (65 ≤ n && n ≤ 90) = false := by
+                simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not]; omega
+              simp [hcond]
+            have hcl' : isCleanCodes (n :: rest) prevSp = true := by
+              unfold isCleanCodes
+              have h32b : (n == 32) = false := beq_false_of_ne hne32
+              have hrng : (33 ≤ n && n ≤ 126) = true := by simp; omega
+              simp [h32b, hrng, hcl]
+            exact ⟨hcl', by simpa [packBase128, hloN] using hlo, by simpa [packBase128] using hraw⟩
+          | false =>
+            rw [h33] at hres
+            cases hres
+            exact absurd rfl hne
+
+/-- Untrusted balanced BST witness mapping base-128 lowercased key -> base-128 canonical name.
+Because `NatTree.lookup t` is a pure function, checking `t.lookup lo = raw` for every
+canonical subtype directly certifies injectivity without requiring any BST-ordering invariant. -/
+private inductive NatTree where
+  | leaf
+  | node (key val : Nat) (left right : NatTree)
+
+private def NatTree.lookup : NatTree → Nat → Nat
+  | .leaf, _ => 0
+  | .node k v l r, x =>
+    match Nat.ble x k with
+    | true =>
+      match Nat.beq x k with
+      | true => v
+      | false => l.lookup x
+    | false => r.lookup x
+
+private def checkNatList (t : NatTree) : List (List Nat) → Bool
+  | [] => true
+  | ns :: rest =>
+    match cleanPackNats ns true 1 1 with
+    | (0, _) => false
+    | (lo, raw) =>
+      match Nat.beq (t.lookup lo) raw with
+      | true => checkNatList t rest
+      | false => false
+
+private def checkNatChunks (t : NatTree) : List (List (List Nat)) → Bool
+  | [] => true
+  | ch :: rest =>
+    match checkNatList t ch with
+    | true => checkNatChunks t rest
+    | false => false
+
+private theorem checkNatList_spec (t : NatTree) (ch : List (List Nat))
+    (h : checkNatList t ch = true) :
+    ∀ ns ∈ ch,
+      isCleanCodes ns true = true ∧
+      t.lookup (packBase128 (ns.map lowerCode) 1) = packBase128 ns 1 := by
+  induction ch with
+  | nil => intro _ hmem; cases hmem
+  | cons ns rest ih =>
+    unfold checkNatList at h
+    cases hpack : cleanPackNats ns true 1 1 with
+    | mk lo raw =>
+      rw [hpack] at h
+      cases lo with
+      | zero => cases h
+      | succ lo' =>
+        simp only at h
+        have hne : lo' + 1 ≠ 0 := Nat.succ_ne_zero lo'
+        have ⟨hcl, hlo, hraw⟩ := cleanPackNats_spec ns true 1 1 (lo' + 1) raw hpack hne
+        cases hbeq : Nat.beq (t.lookup (lo' + 1)) raw with
+        | false => rw [hbeq] at h; cases h
+        | true =>
+          rw [hbeq] at h
+          have hlkeq : t.lookup (lo' + 1) = raw := Nat.eq_of_beq_eq_true hbeq
+          intro ns' hmem
+          rcases List.mem_cons.mp hmem with rfl | hrest
+          · exact ⟨hcl, by rw [← hlo, ← hraw]; exact hlkeq⟩
+          · exact ih h ns' hrest
+
+private theorem checkNatChunks_spec (t : NatTree) (chs : List (List (List Nat)))
+    (h : checkNatChunks t chs = true) :
+    ∀ ch ∈ chs, ∀ ns ∈ ch,
+      isCleanCodes ns true = true ∧
+      t.lookup (packBase128 (ns.map lowerCode) 1) = packBase128 ns 1 := by
+  induction chs with
+  | nil => intro _ hch; cases hch
   | cons ch rest ih =>
-    unfold checkSubtypeChunks at hres
-    cases hch : insertChunk ch (some t) with
-    | none =>
-      rw [hch] at hres
-      have hnone : ∀ (rs : List (List String)), checkSubtypeChunks rs none = none := by
-        intro rs
-        induction rs with
-        | nil => rfl
-        | cons c' rs' ihr =>
-          unfold checkSubtypeChunks
-          cases c' <;> simpa [insertChunk] using ihr
-      rw [hnone] at hres
-      cases hres
-    | some t1 =>
-      rw [hch] at hres
-      have ht1 := insertChunk_valid ch t t1 S hvalid hch
-      have hfinal := ih t1 (fun s => S s ∨ s ∈ ch) ht1 hres
-      intro s hs
-      apply hfinal s
-      rcases hs with hs | ⟨c, hc, hmem⟩
-      · exact Or.inl (Or.inl hs)
-      · rcases List.mem_cons.mp hc with rfl | hrest
-        · exact Or.inl (Or.inr hmem)
-        · exact Or.inr ⟨c, hrest, hmem⟩
+    unfold checkNatChunks at h
+    cases hch : checkNatList t ch with
+    | false => rw [hch] at h; cases h
+    | true =>
+      rw [hch] at h
+      intro ch' hmem ns hns
+      rcases List.mem_cons.mp hmem with rfl | hrest
+      · exact checkNatList_spec t ch' hch ns hns
+      · exact ih h ch' hrest ns hns
+
+private def buildBalancedNatTree (arr : Array (Nat × Nat)) : Nat → Nat → Nat → NatTree
+  | 0, _, _ => .leaf
+  | fuel + 1, lo, hi =>
+    if lo >= hi then .leaf
+    else
+      let mid := (lo + hi) / 2
+      let (k, v) := arr[mid]!
+      .node k v (buildBalancedNatTree arr fuel lo mid) (buildBalancedNatTree arr fuel (mid + 1) hi)
+
+private def natTreeToExpr : NatTree → Lean.Expr
+  | .leaf => Lean.mkConst ``NatTree.leaf
+  | .node k v l r =>
+    Lean.mkApp4 (Lean.mkConst ``NatTree.node) (Lean.mkNatLit k) (Lean.mkNatLit v)
+      (natTreeToExpr l) (natTreeToExpr r)
+
+private def buildSubtypeWitness : List (List (List Nat)) × NatTree :=
+  let natChunks := subtypeNameChunks.map (List.map (fun s => s.toList.map (·.val.toNat)))
+  let pairs := (natChunks.flatten.map fun ns => cleanPackNats ns true 1 1).toArray
+  let sorted := pairs.qsort (fun a b => a.1 < b.1)
+  let dedup := sorted.foldl (fun (acc : Array (Nat × Nat)) p =>
+    match acc.back? with
+    | some prev => if prev.1 == p.1 then acc else acc.push p
+    | none => acc.push p) #[]
+  (natChunks, buildBalancedNatTree dedup 20 0 dedup.size)
+
+local elab "mk_subtype_nat_chunks" : term =>
+  return Lean.toExpr buildSubtypeWitness.1
+
+local elab "mk_subtype_nat_tree" : term =>
+  return natTreeToExpr buildSubtypeWitness.2
+
+/-- Emit `Eq.refl lhs` directly for the Lean kernel to verify without repeating
+the same reduction in `Meta.isDefEq` (which unfolds `String.ofList` eagerly into
+quadratic `ByteArray.push` chains). Zero axioms; 100% kernel-checked. -/
+local elab "kernel_rfl" : tactic => do
+  let g ← Lean.Elab.Tactic.getMainGoal
+  let target ← g.getType
+  let some (α, lhs, _) := target.eq? | throwError "kernel_rfl expected an equality goal"
+  let u ← Lean.Meta.getLevel α
+  g.assign (Lean.mkApp2 (Lean.mkConst ``Eq.refl [u]) α lhs)
+
+private noncomputable def subtypeNatChunksWitness : List (List (List Nat)) :=
+  mk_subtype_nat_chunks
+
+private noncomputable def subtypeNatTreeWitness : NatTree :=
+  mk_subtype_nat_tree
+
+private theorem subtypeNameChunks_eq_natChunks :
+    subtypeNameChunks =
+      subtypeNatChunksWitness.map (List.map (fun ns => String.ofList (ns.map Char.ofNat))) := by
+  kernel_rfl
 
 private theorem subtypeNameChunks_keys_ok :
-    (checkSubtypeChunks subtypeNameChunks (some emptyTable)).isSome = true :=
-  rfl
+    checkNatChunks subtypeNatTreeWitness subtypeNatChunksWitness = true := by
+  kernel_rfl
 
 private theorem subtypeKey_inj_on_canonical :
     ∀ s₁ s₂, isCanonicalName s₁ = true → isCanonicalName s₂ = true →
       subtypeKey s₁ = subtypeKey s₂ → s₁ = s₂ := by
-  cases hres : checkSubtypeChunks subtypeNameChunks (some emptyTable) with
-  | none =>
-    have hok := subtypeNameChunks_keys_ok
-    rw [hres] at hok
-    cases hok
-  | some t =>
-    have hvalid := checkSubtypeChunks_valid subtypeNameChunks emptyTable t (fun _ => False)
-      (fun _ hf => False.elim hf) hres
-    intro s₁ s₂ h1 h2 hkey
-    have ⟨hc1, hl1⟩ := hvalid s₁ (Or.inr ((isCanonicalName_iff_mem_chunks s₁).mp h1))
-    have ⟨hc2, hl2⟩ := hvalid s₂ (Or.inr ((isCanonicalName_iff_mem_chunks s₂).mp h2))
-    have hbytes : lowerBytes s₁ = lowerBytes s₂ := by
-      rw [← subtypeKey_bytes_of_cleanAscii s₁ hc1,
-          ← subtypeKey_bytes_of_cleanAscii s₂ hc2, hkey]
-    have hhash : lowerKeyHash s₁ = lowerKeyHash s₂ := by
-      unfold lowerKeyHash
-      rw [hbytes]
-    rw [hhash] at hl1
-    rw [hl1] at hl2
-    exact Option.some.inj hl2
+  have hspec := checkNatChunks_spec subtypeNatTreeWitness subtypeNatChunksWitness
+    subtypeNameChunks_keys_ok
+  intro s₁ s₂ h1 h2 hkey
+  have ⟨ch1, hch1, hs1⟩ := (isCanonicalName_iff_mem_chunks s₁).mp h1
+  have ⟨ch2, hch2, hs2⟩ := (isCanonicalName_iff_mem_chunks s₂).mp h2
+  rw [subtypeNameChunks_eq_natChunks] at hch1 hch2
+  rcases List.mem_map.mp hch1 with ⟨nch1, hnch1, rfl⟩
+  rcases List.mem_map.mp hch2 with ⟨nch2, hnch2, rfl⟩
+  rcases List.mem_map.mp hs1 with ⟨ns1, hns1, rfl⟩
+  rcases List.mem_map.mp hs2 with ⟨ns2, hns2, rfl⟩
+  have ⟨hcl1, hlk1⟩ := hspec nch1 hnch1 ns1 hns1
+  have ⟨hcl2, hlk2⟩ := hspec nch2 hnch2 ns2 hns2
+  have hloEq : ns1.map lowerCode = ns2.map lowerCode := by
+    rw [← subtypeKey_codes_of_cleanCodes ns1 hcl1,
+        ← subtypeKey_codes_of_cleanCodes ns2 hcl2, hkey]
+  have hpackEq : packBase128 ns1 1 = packBase128 ns2 1 := by
+    rw [← hlk1, hloEq, hlk2]
+  have hnsEq : ns1 = ns2 :=
+    packBase128_inj ns1 ns2 (isCleanCodes_lt_128 hcl1) (isCleanCodes_lt_128 hcl2) hpackEq
+  rw [hnsEq]
 
 private theorem subtypeEntries_eq_of_name_eq {e₁ e₂ : SubtypeEntry}
     (h1 : e₁ ∈ subtypeEntries) (h2 : e₂ ∈ subtypeEntries) (hname : e₁.name = e₂.name) :

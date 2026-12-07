@@ -3,7 +3,6 @@ import Mtg.Engine.Card.TargetTriggerPrint
 import Mtg.Engine.Card.Token
 import Mtg.Engine.Card.Effect
 import Mtg.Engine.Card.ActivatedAbility
-import Mtg.Engine.Card.TriggeredAbility
 import Mtg.Engine.Card.StaticAbility
 
 /-!

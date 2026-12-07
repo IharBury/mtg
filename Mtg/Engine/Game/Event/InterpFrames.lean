@@ -88,6 +88,8 @@ inductive MoveBatchKind where
   | publicToHand (p : PlayerId) (maxLeft : Nat) (playerPutsStyle : Bool) (requirePublicZone : Bool := true)
   /-- Discard `(player, cardId)` pairs inside an open batch (`discardHandIdsLoop` / `discardMultiHandIdsLoop`). -/
   | discard (pairs : Array (PlayerId × ObjectId)) (logEach : Bool)
+  /-- Move each card into `p`'s library silently (`moveCardsToLibraryLoop`). -/
+  | toLibrary (p : PlayerId)
 deriving Inhabited, BEq
 
 /-- Stage of `Interpreter.DamageLife.endCombatPhaseContinue` across
@@ -505,6 +507,19 @@ inductive InterpCont where
   /-- Remaining players in a multi-player CR 701.47 Amass loop. -/
   | afterAmassLoop (remainingPids : Array PlayerId) (subtype : CardSubtype) (n : Nat)
       (cause : EventCause)
+  /-- Remaining players in a multi-player APNAP CR 701.22 Scry loop. -/
+  | afterScryLoop (remainingPids : Array PlayerId) (n : Nat)
+  /-- Remaining players in a multi-player APNAP CR 701.25 Surveil loop. -/
+  | afterSurveilLoop (remainingPids : Array PlayerId) (n : Nat)
+  /-- Remaining players in a multi-player APNAP CR 701.34 Proliferate loop. -/
+  | afterProliferateLoop (remainingPids : Array PlayerId) (times : Nat)
+  /-- Remaining players in a multi-player APNAP CR 701.57a Discover loop. -/
+  | afterDiscoverPlayersLoop (remainingPids : Array PlayerId) (maxMv : Nat) (cause : EventCause)
+  /-- Remaining players in a multi-player APNAP pause-safe `.conjure` loop. -/
+  | afterConjureLoop (remainingPids : Array PlayerId) (cards : Array CardDef)
+      (dest : DestZoneSpec) (tapped : Bool) (extraCounters : CounterBag)
+      (attachHost? : Option ObjectId) (attachPl? : Option PlayerId)
+      (shuffleAfter : Bool) (cause : EventCause)
   /-- Put non-matching revealed/looked-at cards into `restPlacement?` (or bottom/shuffle when `none`,
   and optionally apply Dack hits). -/
   | afterRevealUntil (p : PlayerId) (rest : Array ObjectId) (shuffle : Bool)

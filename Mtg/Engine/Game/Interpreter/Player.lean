@@ -142,6 +142,53 @@ def execAmassLoopStep (g : Game) (remainingPids : Array PlayerId)
         return (g, #[.afterAmassLoop rem subtype n cause])
   return (g, #[])
 
+/-- Filter evaluated player IDs to living players and order multi-player lists
+in APNAP order (CR 101.4 / 805.6–7). -/
+private def apnapLivingPlayers (g : Game) (rawPids : Array PlayerId) : Array PlayerId :=
+  let living := rawPids.filter g.stillInGame
+  if living.size > 1 then g.apnapOrder.filter living.contains
+  else living
+
+/-- Pause-safe multi-player APNAP CR 701.22 Scry loop. -/
+def execScryLoopStep (g : Game) (remainingPids : Array PlayerId) (n : Nat) :
+    Game × Array InterpCont := Id.run do
+  let mut g := g
+  for i in [0:remainingPids.size] do
+    let p := remainingPids[i]!
+    let rem := remainingPids.extract (i + 1) remainingPids.size
+    if g.stillInGame p then
+      g := g.beginScry p n
+      if (g.pending != .none || g.sbaPaused) && !rem.isEmpty then
+        return (g, #[.afterScryLoop rem n])
+  return (g, #[])
+
+/-- Pause-safe multi-player APNAP CR 701.25 Surveil loop. -/
+def execSurveilLoopStep (g : Game) (remainingPids : Array PlayerId) (n : Nat) :
+    Game × Array InterpCont := Id.run do
+  let mut g := g
+  for i in [0:remainingPids.size] do
+    let p := remainingPids[i]!
+    let rem := remainingPids.extract (i + 1) remainingPids.size
+    if g.stillInGame p then
+      g := g.beginSurveil p n
+      if (g.pending != .none || g.sbaPaused) && !rem.isEmpty then
+        return (g, #[.afterSurveilLoop rem n])
+  return (g, #[])
+
+/-- Pause-safe multi-player APNAP CR 701.34 Proliferate loop. -/
+def execProliferateLoopStep (g : Game) (remainingPids : Array PlayerId) (times : Nat) :
+    Game × Array InterpCont := Id.run do
+  let mut g := g
+  for i in [0:remainingPids.size] do
+    let p := remainingPids[i]!
+    let rem := remainingPids.extract (i + 1) remainingPids.size
+    if g.stillInGame p then
+      g := (g.change (.pending (.chooseProliferate p times))).logMsg
+        s!"{(g.player p).name} proliferates {times} time(s)"
+      if (g.pending != .none || g.sbaPaused) && !rem.isEmpty then
+        return (g, #[.afterProliferateLoop rem times])
+  return (g, #[])
+
 /-- Pause-safe multi-player `.addMana` loop prompting interactively whenever
 `.oneOf`, `.combination`, or `.colorAmong` offers multiple producible mana types,
 preserving restrictions, spell riders, `dontLoseUntilEot`, and `damageYou`. -/
@@ -426,7 +473,7 @@ def finishInspectLibraryRest (g : Game) (p : PlayerId) (restSpec : RestPlacement
     let g :=
       if toLib.isEmpty then g
       else g.withBatch (some cause) fun g =>
-        toLib.foldl (fun g id => (g.move id (.library p) none (cause := some cause)).1) g
+        g.moveCardsToLibraryLoop p toLib (cause := some cause)
     g.shuffleThen p .none
   | .graveyard =>
     g.withBatch (some cause) fun g =>
@@ -809,6 +856,29 @@ def execDiscoverLoop (g : Game) (p : PlayerId) (maxMv : Nat)
     return (g, some { objects := #[hitId], movedCount := 1, succeeded := true },
       #[.afterDiscoverCast p hitId missed cause])
 
+/-- Pause-safe multi-player APNAP CR 701.57a Discover loop. -/
+def execDiscoverPlayersLoopStep (g : Game) (remainingPids : Array PlayerId)
+    (maxMv : Nat) (cause : EventCause) :
+    Game × Option StepOutcome × Array InterpCont := Id.run do
+  let mut g := g
+  let mut ov? : Option StepOutcome := none
+  for i in [0:remainingPids.size] do
+    let p := remainingPids[i]!
+    let rem := remainingPids.extract (i + 1) remainingPids.size
+    if g.stillInGame p then
+      let (g1, curOv?, curConts) := execDiscoverLoop g p maxMv #[] cause
+      g := g1
+      if let some curOv := curOv? then
+        ov? := some (mergeStepOutcomeOverride ov? curOv (appendObjects := true))
+      if (!curConts.isEmpty || g.pending != .none || g.afterRandom != .none || g.sbaPaused) && !rem.isEmpty then
+        -- LIFO continuation stack: push `afterDiscoverPlayersLoop` below `curConts`
+        -- so `p`'s entire discover (exile loop, free-cast / hand fallback, and
+        -- random-bottoming of missed cards) finishes before the next player starts.
+        return (g, ov?, #[.afterDiscoverPlayersLoop rem maxMv cause] ++ curConts)
+      else if !curConts.isEmpty then
+        return (g, ov?, curConts)
+  return (g, ov?, #[])
+
 /-- Prompt `splitter` to separate `looked` into two piles, then let `pileChooser` pick one. -/
 def promptSplitPiles (g : Game) (owner splitter pileChooser : PlayerId)
     (looked : Array ObjectId) (chosenDest otherDest : DestZoneSpec) (cause : EventCause) :
@@ -1180,33 +1250,28 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
         (pids.foldl (fun g p => g.draw p n (cause := some cause)) g, none, #[])
   | .scry whoExpr amtExpr =>
     let n := (EvalExpr.evalValue g env amtExpr).toNat
-    match (EvalExpr.evalPlayer g env whoExpr)[0]? with
-    | some p => (g.beginScry p n, none, #[])
-    | none => (g, none, #[])
+    let pids := apnapLivingPlayers g (EvalExpr.evalPlayer g env whoExpr)
+    let (g', cs) := execScryLoopStep g pids n
+    (g', none, cs)
   | .surveil whoExpr amtExpr =>
     let n := (EvalExpr.evalValue g env amtExpr).toNat
-    match (EvalExpr.evalPlayer g env whoExpr)[0]? with
-    | some p => (g.beginSurveil p n, none, #[])
-    | none => (g, none, #[])
+    let pids := apnapLivingPlayers g (EvalExpr.evalPlayer g env whoExpr)
+    let (g', cs) := execSurveilLoopStep g pids n
+    (g', none, cs)
   | .inspectLibrary spec =>
     execInspectLibrary g env ctx spec cause
   | .searchLibrary spec =>
     (execSearchLibrary g env ctx spec, none, #[])
   | .reveal whoExpr objsExpr count? =>
-    let rawPids := (EvalExpr.evalPlayer g env whoExpr).filter g.stillInGame
-    let pids :=
-      if rawPids.size > 1 then g.apnapOrder.filter rawPids.contains
-      else rawPids
+    let pids := apnapLivingPlayers g (EvalExpr.evalPlayer g env whoExpr)
     if pids.isEmpty then (g, some { objects := #[], players := #[], succeeded := false }, #[])
     else execRevealLoopStep g env ctx pids whoExpr objsExpr count? cause
   | .shuffle whoExpr =>
-    ((EvalExpr.evalPlayer g env whoExpr).foldl (fun g p => g.shuffleThen p .none) g, none, #[])
+    let pids := apnapLivingPlayers g (EvalExpr.evalPlayer g env whoExpr)
+    (pids.foldl (fun g p => g.shuffleThen p .none) g, none, #[])
   | .addMana whoExpr mp =>
     let out := g.evalManaSpec env mp.spec
-    let rawPids := (EvalExpr.evalPlayer g env whoExpr).filter g.stillInGame
-    let pids :=
-      if rawPids.size > 1 then g.apnapOrder.filter rawPids.contains
-      else rawPids
+    let pids := apnapLivingPlayers g (EvalExpr.evalPlayer g env whoExpr)
     let (g', cs) := execAddManaLoop g ctx pids out mp cause
     (g', none, cs)
   | .proliferate whoExpr timesExpr tgtOnly? =>
@@ -1219,11 +1284,9 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
         if ts.isEmpty then (g, none, #[])
         else (g.proliferateTarget ctx.controller ts (sourceId := ctx.sourceId), none, #[])
       | none =>
-        match (EvalExpr.evalPlayer g env whoExpr)[0]? with
-        | some p =>
-          ((g.change (.pending (.chooseProliferate p times))).logMsg
-            s!"{(g.player p).name} proliferates {times} time(s)", none, #[])
-        | none => (g, none, #[])
+        let pids := apnapLivingPlayers g (EvalExpr.evalPlayer g env whoExpr)
+        let (g', cs) := execProliferateLoopStep g pids times
+        (g', none, cs)
   | .temptWithRing whoExpr =>
     ((EvalExpr.evalPlayer g env whoExpr).foldl (fun g p => g.temptWithTheRing p) g, none, #[])
   | .explore objsExpr =>
@@ -1246,10 +1309,7 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
       (g', none, cs)
   | .amass whoExpr subtype amtExpr =>
     let n := (EvalExpr.evalValue g env amtExpr).toNat
-    let rawPids := (EvalExpr.evalPlayer g env whoExpr).filter g.stillInGame
-    let pids :=
-      if rawPids.size > 1 then g.apnapOrder.filter rawPids.contains
-      else rawPids
+    let pids := apnapLivingPlayers g (EvalExpr.evalPlayer g env whoExpr)
     let (g', cs) := execAmassLoopStep g pids subtype n cause
     (g', none, cs)
   | .connive objsExpr =>
@@ -1339,9 +1399,8 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
     -- with mana value N or less. Cast it without paying its mana cost or put it into your hand.
     -- Put the rest on the bottom in a random order.
     let n := (EvalExpr.evalValue g env amtExpr).toNat
-    match (EvalExpr.evalPlayer g env whoExpr)[0]? with
-    | none => (g, none, #[])
-    | some p => execDiscoverLoop g p n #[] cause
+    let pids := apnapLivingPlayers g (EvalExpr.evalPlayer g env whoExpr)
+    execDiscoverPlayersLoopStep g pids n cause
   | .choose whoExpr kind =>
     let chooser := (EvalExpr.evalPlayer g env whoExpr)[0]?.getD ctx.controller
     match kind with

@@ -30,7 +30,6 @@ import Mtg.Engine.Card.CostManaPrint
 import Mtg.Engine.Card.TargetTriggerPrint
 import Mtg.Engine.Card.PrintOracle
 import Mtg.Engine.Card.CardDefPrint
-import Mtg.Engine.Card.CardRepr
 import Mtg.Engine.Card.OracleNorm
 import Mtg.Engine.Card.Parser.TextScan
 import Mtg.Engine.Card.Parser.FrameSplit
@@ -90,14 +89,16 @@ This module re-exports the `Mtg.Engine.Card.*` files, one per abstraction:
   `AstTransform` traversals over Layer-2 and Layer-3 ASTs behind the thin
   `AstTraverse` barrel (`Effect` and `CardDef` narrow onto `AstFold`).
 - `ExprPrint`, `CostManaPrint`, `TargetTriggerPrint`, `PrintOracle`
-  (`PrintOracle.{Helpers, RuleHelpers, Instruction, Abilities}`),
-  `CardDefPrint`, & `CardRepr`: separate `-O0` `Mtg.Engine.CardPrint` plugin
+  (`PrintOracle.{Helpers, RuleHelpers, Instruction, Abilities}`), and
+  `CardDefPrint`: separate `-O0` `Mtg.Engine.CardPrint` shared library
   providing canonical `ToOracle` pretty-printers for Layer-1 expressions,
   Layer-2 costs/mana/keywords/targeting/trigger patterns, `TokenSpec`,
   `Effect`/`Instruction`, `ActivatedAbility`, `TriggeredAbility`, and
   `StaticAbility`, plus `CardDef` formatting (`renderFullOracle`, `summary`,
-  `abilitiesText`, `ptString`), `modellingError?`, and standalone structural
-  `Repr` instances (`CardRepr`).
+  `abilitiesText`, `ptString`) and `modellingError?`. Standalone structural
+  `Repr` instances plus `firstDiff` / `oracleRoundtripDiff` live in the
+  dedicated non-precompiled `-O0` `Mtg.Engine.CardRepr` library imported only
+  by `Mtg.OracleRoundtrip`.
 - `Parser.{TextScan, FrameSplit, Lexer, ExprAtoms, ExprNounValue,
   ExprDurationHistory, ExprCondition, ExprGrammar, TargetGrammar,
   CostGrammar, KeywordGrammar, CostKeywordGrammar, TriggerGrammar, ManaGrammar,
@@ -112,7 +113,7 @@ This module re-exports the `Mtg.Engine.Card.*` files, one per abstraction:
   five-stage parallel compositional Oracle parser (CR 113.3 / 201–212 /
   602–616 / 702).
 - `ParseOracle`: public entry points (`parseOracleCard`, `renderFullOracle`,
-  `formatPrintedCard`, `oracleRoundtripDiff`).
+  `formatPrintedCard`).
 - `SpellResolution` / `AbilityResolution`: demo-agent
   `SpellCastKind`/`AbilityCastKind` classification enums.
 - `AbilityTypes` / `Ability`: non-mutual Layer-3/4 leaf types (`ActivationTiming`

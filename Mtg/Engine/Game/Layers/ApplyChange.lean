@@ -27,67 +27,93 @@ private def clearSummoningSickFor (g : Game) (ap : PlayerId) : Game :=
         { o with status := { o.status with summoningSick := false } }
       else o }
 
-/-- Apply a `TurnEvent` to `g` (CR 500 / 302.6 / 805.4 / 805.8 / 810.2). -/
-def applyTurnEvent (g : Game) (e : TurnEvent) : Game :=
-  let priorLimit : Nat :=
-    match g.events.back? with
-    | some last =>
-      if last.change == .rules (.turn e) then g.events.size - 1 else g.events.size
-    | none => 0
-  match e with
-  | .turnBegan player extra =>
-    let (seats, seatsExtra) := g.currentSharedTurnState (some priorLimit)
-    let sameShared :=
-      extra == seatsExtra && !seats.isEmpty &&
-        g.areTeammates seats[0]! player && !seats.contains player
-    let dropLost (xs : Array QueuedExtraTurn) : Array QueuedExtraTurn :=
-      (xs.toList.dropWhile (fun q =>
-        if q.player.idx < g.players.size then !g.stillInGame q.player else true)).toArray
-    let restExtra :=
-      if extra then
-        let trimmed := dropLost g.extraTurns
-        if trimmed[0]?.map (·.player) == some player then trimmed.extract 1 trimmed.size
-        else trimmed
-      else if sameShared then
-        g.extraTurns
-      else
-        dropLost g.extraTurns
-    let g :=
+@[noinline] private def applyTurnBeganEvent (g : Game) (priorLimit : Nat)
+    (player : PlayerId) (extra : Bool) : Game :=
+  let (seats, seatsExtra) := g.currentSharedTurnState (some priorLimit)
+  let sameShared :=
+    extra == seatsExtra && !seats.isEmpty &&
+      g.areTeammates seats[0]! player && !seats.contains player
+  let dropLost (xs : Array QueuedExtraTurn) : Array QueuedExtraTurn :=
+    (xs.toList.dropWhile (fun q =>
+      if q.player.idx < g.players.size then !g.stillInGame q.player else true)).toArray
+  let restExtra :=
+    if extra then
+      let trimmed := dropLost g.extraTurns
+      if trimmed[0]?.map (·.player) == some player then trimmed.extract 1 trimmed.size
+      else trimmed
+    else if sameShared then
+      g.extraTurns
+    else
+      dropLost g.extraTurns
+  let g :=
+    { g with
+      turnNumber := if sameShared then g.turnNumber else g.turnNumber + 1
+      activePlayer := player
+      isFirstTurn := g.isFirstTurn && sameShared
+      extraTurns := restExtra
+      additionalCombatPhases := if sameShared then g.additionalCombatPhases else 0
+      scheduledPostMainCombats := if sameShared then g.scheduledPostMainCombats else #[]
+      pendingAfterCurrentMainCombats := if sameShared then g.pendingAfterCurrentMainCombats else #[]
+      pendingExtraMainAfterCombat := if sameShared then g.pendingExtraMainAfterCombat else 0
+      firstPostcombatMainEnded := if sameShared then g.firstPostcombatMainEnded else false
+      regularCombatPending := if sameShared then g.regularCombatPending else true
+      extraCombatUntapAttacked := if sameShared then g.extraCombatUntapAttacked else false
+      pendingExtraSteps := if sameShared then g.pendingExtraSteps else #[] }
+  if sameShared then g else g.clearSummoningSickFor player
+
+@[noinline] private def applyPhaseBeganEvent (g : Game) (phase : Phase) : Game :=
+  if phase == .combat then
+    if g.step.phase == .combat && g.additionalCombatPhases > 0 then
+      { g with additionalCombatPhases := g.additionalCombatPhases - 1, extraCombatUntapAttacked := false }
+    else if (g.step == .precombatMain || g.step == .postcombatMain) && !g.pendingAfterCurrentMainCombats.isEmpty then
+      let u := g.pendingAfterCurrentMainCombats[0]!
       { g with
-        turnNumber := if sameShared then g.turnNumber else g.turnNumber + 1
-        activePlayer := player
-        isFirstTurn := g.isFirstTurn && sameShared
-        extraTurns := restExtra
-        additionalCombatPhases := if sameShared then g.additionalCombatPhases else 0
-        scheduledPostMainCombats := if sameShared then g.scheduledPostMainCombats else #[]
-        pendingAfterCurrentMainCombats := if sameShared then g.pendingAfterCurrentMainCombats else #[]
-        pendingExtraMainAfterCombat := if sameShared then g.pendingExtraMainAfterCombat else 0
-        firstPostcombatMainEnded := if sameShared then g.firstPostcombatMainEnded else false
-        regularCombatPending := if sameShared then g.regularCombatPending else true
-        extraCombatUntapAttacked := if sameShared then g.extraCombatUntapAttacked else false
-        pendingExtraSteps := if sameShared then g.pendingExtraSteps else #[] }
-    if sameShared then g else g.clearSummoningSickFor player
-  | .phaseBegan phase =>
-    if phase == .combat then
-      if g.step.phase == .combat && g.additionalCombatPhases > 0 then
-        { g with additionalCombatPhases := g.additionalCombatPhases - 1, extraCombatUntapAttacked := false }
-      else if (g.step == .precombatMain || g.step == .postcombatMain) && !g.pendingAfterCurrentMainCombats.isEmpty then
-        let u := g.pendingAfterCurrentMainCombats[0]!
-        { g with
-          pendingAfterCurrentMainCombats := g.pendingAfterCurrentMainCombats.extract 1 g.pendingAfterCurrentMainCombats.size
-          pendingExtraMainAfterCombat := g.pendingExtraMainAfterCombat + 1
-          extraCombatUntapAttacked := u }
-      else if g.step == .postcombatMain && !g.regularCombatPending && !g.scheduledPostMainCombats.isEmpty then
-        let u := g.scheduledPostMainCombats[0]!
-        { g with
-          scheduledPostMainCombats := g.scheduledPostMainCombats.extract 1 g.scheduledPostMainCombats.size
-          pendingExtraMainAfterCombat := g.pendingExtraMainAfterCombat + 1
-          extraCombatUntapAttacked := u }
-      else
-        { g with regularCombatPending := false, extraCombatUntapAttacked := false }
-    else if phase == .postcombatMain && g.pendingExtraMainAfterCombat > 0 then
-      { g with pendingExtraMainAfterCombat := g.pendingExtraMainAfterCombat - 1 }
-    else g
+        pendingAfterCurrentMainCombats := g.pendingAfterCurrentMainCombats.extract 1 g.pendingAfterCurrentMainCombats.size
+        pendingExtraMainAfterCombat := g.pendingExtraMainAfterCombat + 1
+        extraCombatUntapAttacked := u }
+    else if g.step == .postcombatMain && !g.regularCombatPending && !g.scheduledPostMainCombats.isEmpty then
+      let u := g.scheduledPostMainCombats[0]!
+      { g with
+        scheduledPostMainCombats := g.scheduledPostMainCombats.extract 1 g.scheduledPostMainCombats.size
+        pendingExtraMainAfterCombat := g.pendingExtraMainAfterCombat + 1
+        extraCombatUntapAttacked := u }
+    else
+      { g with regularCombatPending := false, extraCombatUntapAttacked := false }
+  else if phase == .postcombatMain && g.pendingExtraMainAfterCombat > 0 then
+    { g with pendingExtraMainAfterCombat := g.pendingExtraMainAfterCombat - 1 }
+  else g
+
+@[noinline] private def applyExtraTurnAddedEvent (g : Game) (priorLimit : Nat)
+    (player : PlayerId) (rule? : Option RuleModification) : Game :=
+  let cause := (g.events.back?.bind GameEvent.cause?).getD (.gameRule .continuousEffect)
+  let (seats, seatsExtra) := g.currentSharedTurnState (some priorLimit)
+  let team := (g.teamMembers player).map fun seat => ({ player := seat, cause, rule? } : QueuedExtraTurn)
+  let inProgress :=
+    if !seatsExtra || seats.isEmpty then 0
+    else Id.run do
+      let curTeam := g.teamMembers seats[0]!
+      let lastSeat := seats.back!
+      let mut remIdx : Nat :=
+        match curTeam.findIdx? (· == lastSeat) with
+        | some k => k + 1
+        | none => curTeam.size
+      let mut cnt : Nat := 0
+      for entry in g.extraTurns do
+        let q := entry.player
+        match (curTeam.extract remIdx curTeam.size).findIdx? (· == q) with
+        | some rel =>
+          remIdx := remIdx + rel + 1
+          cnt := cnt + 1
+        | none =>
+          return cnt
+      return cnt
+  { g with
+    extraTurns :=
+      g.extraTurns.extract 0 inProgress ++ team ++
+        g.extraTurns.extract inProgress g.extraTurns.size }
+
+@[noinline] private def applyTurnStepPhaseMiscEvent (g : Game) (e : TurnEvent) : Game :=
+  match e with
   | .stepBegan st _ =>
     let extraSteps :=
       if g.pendingExtraSteps.back? == some st then g.pendingExtraSteps.pop
@@ -107,37 +133,8 @@ def applyTurnEvent (g : Game) (e : TurnEvent) : Game :=
     else if where_ == .afterCurrent then
       { g with pendingExtraSteps := g.pendingExtraSteps.push step }
     else g
-  | .turnEnded _ => g
   | .dayNightChanged night =>
     { g with isNight := night }
-  | .extraTurnAdded player _ rule? =>
-    let cause := (g.events.back?.bind GameEvent.cause?).getD (.gameRule .continuousEffect)
-    let (seats, seatsExtra) := g.currentSharedTurnState (some priorLimit)
-    let team := (g.teamMembers player).map fun seat => ({ player := seat, cause, rule? } : QueuedExtraTurn)
-    let inProgress :=
-      if !seatsExtra || seats.isEmpty then 0
-      else Id.run do
-        let curTeam := g.teamMembers seats[0]!
-        let lastSeat := seats.back!
-        let mut remIdx : Nat :=
-          match curTeam.findIdx? (· == lastSeat) with
-          | some k => k + 1
-          | none => curTeam.size
-        let mut cnt : Nat := 0
-        for entry in g.extraTurns do
-          let q := entry.player
-          match (curTeam.extract remIdx curTeam.size).findIdx? (· == q) with
-          | some rel =>
-            remIdx := remIdx + rel + 1
-            cnt := cnt + 1
-          | none =>
-            return cnt
-        return cnt
-    { g with
-      extraTurns :=
-        g.extraTurns.extract 0 inProgress ++ team ++
-          g.extraTurns.extract inProgress g.extraTurns.size }
-  | .departedTurnSkipped _ => g
   | .extraPhaseAdded phase afterPhase followedByMain untapAttackedAtStart =>
     if phase == .combat then
       match afterPhase with
@@ -153,6 +150,25 @@ def applyTurnEvent (g : Game) (e : TurnEvent) : Game :=
       | _ =>
         { g with additionalCombatPhases := g.additionalCombatPhases + 1 }
     else g
+  | _ => g
+
+/-- Apply a `TurnEvent` to `g` (CR 500 / 302.6 / 805.4 / 805.8 / 810.2). -/
+def applyTurnEvent (g : Game) (e : TurnEvent) : Game :=
+  let priorLimit : Nat :=
+    match g.events.back? with
+    | some last =>
+      if last.change == .rules (.turn e) then g.events.size - 1 else g.events.size
+    | none => 0
+  match e with
+  | .turnBegan player extra =>
+    applyTurnBeganEvent g priorLimit player extra
+  | .phaseBegan phase =>
+    applyPhaseBeganEvent g phase
+  | .extraTurnAdded player _ rule? =>
+    applyExtraTurnAddedEvent g priorLimit player rule?
+  | .turnEnded _ | .departedTurnSkipped _ => g
+  | _ =>
+    applyTurnStepPhaseMiscEvent g e
 
 
 /-- Apply a `CastEvent` to `g` (CR 601.2 / 602.2 / 605.3b). -/

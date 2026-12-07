@@ -345,11 +345,8 @@ private def playerClause (ctx : PrintCtx) (pf : PlayerFilter) : String :=
 private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
   if pf == .you then pl else sg
 
-/-- Render the trigger clause after the leading `When` / `Whenever` / `At` word,
-incorporating `BatchGrouping` and `TriggerLimit` where they belong in the clause
-(e.g. `"one or more"`, `"their second card"`, `"the Nth plan counter"`). -/
-def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
-    (limit : TriggerLimit := .unlimited) : TriggerPattern → String
+@[noinline] private def renderZoneAndCardClause (ctx : PrintCtx) (grouping : BatchGrouping)
+    (limit : TriggerLimit) : TriggerPattern → String
   | .zoneChange subj fromZ toZ _ _ (some causedBy) =>
     let batch := grouping == .oncePerBatch
     let ctrlS := if causedBy == .you then "you control" else s!"{playerClause ctx causedBy} controls"
@@ -510,6 +507,10 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
     s!"the last {kind.oracleName} counter is removed from {subjPhrase ctx subj}"
   | .championed subj byObj =>
     s!"{subjPhrase ctx subj} is championed with {subjPhrase ctx byObj}"
+  | _ => ""
+
+@[noinline] private def renderCombatDamageLifeClause (ctx : PrintCtx) (grouping : BatchGrouping) :
+    TriggerPattern → String
   | .attacks att tgt alone minAtt minPow? =>
     match minPow? with
     | some p => s!"you attack with creatures with total power {p} or greater"
@@ -603,6 +604,9 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
     s!"{playerClause ctx who} {pluralVerb who "loses" "lose"} exactly {n} life"
   | .loseLife who none none =>
     s!"{playerClause ctx who} {pluralVerb who "loses" "lose"} life"
+  | _ => ""
+
+@[noinline] private def renderCastActivateClause (ctx : PrintCtx) : TriggerPattern → String
   | .castSpell caster sp fromZ? manaSpent? prep nth? tgt? manaSym? duringTurnOf? hasX =>
     let w := playerClause ctx caster
     let v := pluralVerb caster "casts" "cast"
@@ -752,6 +756,9 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
     if sp == .anyObject then "a spell is countered"
     else if sp == .sameAs .this then "this spell is countered"
     else s!"{subjPhrase ctx sp (zone := .stack)} is countered"
+  | _ => ""
+
+@[noinline] private def renderStepAndPlayerClause (ctx : PrintCtx) : TriggerPattern → String
   | .playerAction who act =>
     let w := playerClause ctx who
     match act with
@@ -804,6 +811,29 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
   | .abilityTriggers s =>
     if s == .anyObject then "an ability triggers"
     else s!"an ability of {subjPhrase ctx s} triggers"
+  | _ => ""
+
+/-- Render the trigger clause after the leading `When` / `Whenever` / `At` word,
+incorporating `BatchGrouping` and `TriggerLimit` where they belong in the clause
+(e.g. `"one or more"`, `"their second card"`, `"the Nth plan counter"`). -/
+def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
+    (limit : TriggerLimit := .unlimited) : TriggerPattern → String
+  | pat@(.zoneChange ..) | pat@(.createTokens ..) | pat@(.sacrifice ..)
+  | pat@(.drawCard ..) | pat@(.discard ..) | pat@(.becomesTapped ..)
+  | pat@(.becomesUntapped ..) | pat@(.phasesOut ..) | pat@(.becomesUnattached ..)
+  | pat@(.controlLost ..) | pat@(.putCounters ..) | pat@(.lastCounterRemoved ..)
+  | pat@(.championed ..) =>
+    renderZoneAndCardClause ctx grouping limit pat
+  | pat@(.attacks ..) | pat@(.blocks ..) | pat@(.becomesBlocked ..)
+  | pat@(.exerts ..) | pat@(.damageDealt ..) | pat@(.gainLife ..) | pat@(.loseLife ..) =>
+    renderCombatDamageLifeClause ctx grouping pat
+  | pat@(.castSpell ..) | pat@(.copySpell ..) | pat@(.playLand ..)
+  | pat@(.activateAbility ..) | pat@(.becomesTarget ..)
+  | pat@(.spellCountered ..) =>
+    renderCastActivateClause ctx pat
+  | pat@(.playerAction ..) | pat@(.stepBegins ..) | pat@(.stackObjectResolves ..)
+  | pat@(.abilityTriggers ..) =>
+    renderStepAndPlayerClause ctx pat
   | .whenCond inner cond =>
     s!"{inner.renderClause ctx grouping limit} while {ToOracle.toOracle { ctx with capitalize := false } cond}"
   | .or a b =>

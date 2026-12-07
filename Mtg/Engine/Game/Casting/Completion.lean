@@ -340,6 +340,106 @@ def finishActivationExtraCostsWith (g : Game) (drain : TrampolineDrain) (p : Pla
     g := g'
   return g
 
+@[noinline] private def payActivationNonBfExtraCosts (g : Game) (drain : TrampolineDrain)
+    (p : PlayerId) (sourceId : ObjectId) (src : GameObject) (forObject : Option ObjectId)
+    (payLife : Nat) (discardSource rawFromGy rawFromHand rawFromExile needsBfSource
+      alreadyDiscardedFromHandForCost : Bool)
+    (ab : Option ActivatedAbility) : Except String (Option Game) := do
+  let abortMissingSource (g0 : Game) : Game :=
+    if !g0.hasActiveManaProposalScope && g0.proposedSpell.isSome then
+      g0.reverseProposedSpellWith drain (resumeContinuation := true)
+    else g0
+  if ab.any (·.cost.exileSourceFromHand) then
+    if !(src.zone == .hand src.owner && src.owner == p && isDiscardableCard src) then
+      throw s!"{g.name src} is not in your hand"
+    let g ← g.payLifeCost p payLife (forObject := forObject)
+    let (g', ok) := g.paySourceZoneRemoval p sourceId forObject .exileHand
+    return some (if ok then g' else abortMissingSource g')
+  if discardSource then
+    if !(src.zone == .hand src.owner && src.owner == p && isDiscardableCard src) then
+      throw s!"{g.name src} is not in your hand"
+    let g ← g.payLifeCost p payLife (forObject := forObject)
+    let (g', ok) := g.paySourceZoneRemoval p sourceId forObject (.discardHand (ab.any (·.isCycling)))
+    return some (if ok then g' else abortMissingSource g')
+  let fromGraveyardAb := rawFromGy && !rawFromHand && !rawFromExile && !needsBfSource
+  if fromGraveyardAb then
+    if !(src.zone == .graveyard src.owner && src.owner == p && isDiscardableCard src) then
+      throw s!"{g.name src} is not in your graveyard"
+    let g ← g.payLifeCost p payLife (forObject := forObject)
+    if ab.any (·.cost.exileSourceFromGraveyard) then
+      let (g', ok) := g.paySourceZoneRemoval p sourceId forObject .exileGraveyard
+      return some (if ok then g' else abortMissingSource g')
+    return some g
+  let fromHandAb :=
+    !discardSource && !ab.any (·.cost.exileSourceFromHand) &&
+      ab.any (·.isFromHand) && !rawFromGy && !rawFromExile && !needsBfSource
+  if fromHandAb && !alreadyDiscardedFromHandForCost then
+    if !(src.zone == .hand src.owner && src.owner == p && isDiscardableCard src) then
+      throw s!"{g.name src} is not in your hand"
+    if !g.canPayLife p payLife then
+      throw s!"{(g.player p).name} cannot pay {payLife} life"
+    return some (← g.payLifeCost p payLife (forObject := forObject))
+  let fromExileAb := rawFromExile && !rawFromGy && !rawFromHand && !needsBfSource
+  if fromExileAb then
+    if !(src.zone == .exile && src.owner == p && isDiscardableCard src) then
+      throw s!"{g.name src} is not in exile"
+    if !g.canPayLife p payLife then
+      throw s!"{(g.player p).name} cannot pay {payLife} life"
+    return some (← g.payLifeCost p payLife (forObject := forObject))
+  return none
+
+@[noinline] private def payActivationBfExtraCosts (g : Game) (drain : TrampolineDrain)
+    (p : PlayerId) (sourceId : ObjectId) (src : GameObject) (forObject : Option ObjectId)
+    (sinceIdx : Nat) (tapSource sacrificeSource exileSource alreadySacrificedForCost
+      alreadyDiscardedFromHandForCost : Bool)
+    (payLife removePlusOnes : Nat) (ab : Option ActivatedAbility) : Except String Game := do
+  let abortMissingSource (g0 : Game) : Game :=
+    if !g0.hasActiveManaProposalScope && g0.proposedSpell.isSome then
+      g0.reverseProposedSpellWith drain (resumeContinuation := true)
+    else g0
+  if !src.isOnBattlefield then
+    if alreadySacrificedForCost || alreadyDiscardedFromHandForCost then
+      if !g.canPayLife p payLife then
+        throw s!"{(g.player p).name} cannot pay {payLife} life"
+      return (← g.payLifeCost p payLife (forObject := forObject))
+    throw "The source is no longer on the battlefield"
+  if !g.controlledBy src p && !alreadySacrificedForCost && !ab.any (·.anyPlayerCanActivate) then
+    throw "You don't control that permanent"
+  let tapNeeded := tapSource && !g.sourceTappedForCost sourceId forObject sinceIdx
+  if tapNeeded && src.status.tapped then
+    throw s!"{g.name src} is already tapped"
+  if !g.canPayLife p payLife then
+    throw s!"{(g.player p).name} cannot pay {payLife} life"
+  let chosenX := ((forObject.bind g.findObject?).bind (·.chosenX)).getD 0
+  if let some a := ab then
+    g.validateSourceBattlefieldCounters src forObject a chosenX removePlusOnes sinceIdx
+  let mut g := g
+  if tapNeeded then
+    match g.findObject? sourceId with
+    | some curSrc =>
+      if !curSrc.isOnBattlefield || !g.controlledBy curSrc p || curSrc.status.tapped then
+        return abortMissingSource g
+      g := g.becomeTapped curSrc (cause := some (.costPayment .tap p forObject))
+    | none => return abortMissingSource g
+  g := (← g.payLifeCost p payLife (forObject := forObject))
+  if let some a := ab then
+    let plan := g.sourceCounterPlanForAbility sourceId forObject a chosenX removePlusOnes sinceIdx
+    if plan.hasAny then
+      match g.paySourceCounterSteps p sourceId forObject plan with
+      | .done g' => g := g'
+      | .failed g' _ => return abortMissingSource g'
+      | .paused g' rem =>
+        if rem.hasAny || sacrificeSource || exileSource then
+          g := g'.chainWork
+            (.finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource
+              rem.toExtraCostStage sinceIdx rem.removeIndestructible rem.removePlusOnes?
+              rem.loyaltyDelta? rem.putStun)
+        else
+          g := g'
+        return g
+  return g.finishActivationExtraCostsWith drain p sourceId forObject sacrificeSource exileSource
+    .sacrificeAndExile (sinceIdx := sinceIdx)
+
 /-- Pay `{T}`, life, discard, and/or sacrifice the source, and the source's
 counter costs, as part of an activation cost (CR 601.2h / 118.3b / 702.29).
 Costs paid with chosen objects are paid by `payCostPickWith`. -/
@@ -389,95 +489,18 @@ def payActivationExtraCostsWith (g : Game) (drain : TrampolineDrain) (p : Player
       ab.any (·.isFromHand) &&
       !ab.any (·.cost.exileSourceFromHand) &&
       g.sourceDiscardedFromHandForCost sourceId forObject sinceIdx
-  let abortMissingSource (g0 : Game) : Game :=
-    if !g0.hasActiveManaProposalScope && g0.proposedSpell.isSome then
-      g0.reverseProposedSpellWith drain (resumeContinuation := true)
-    else g0
   let some src := g.findObject? sourceId | do
     if alreadySacrificedForCost || alreadyDiscardedFromHandForCost then
       if !g.canPayLife p payLife then
         throw s!"{(g.player p).name} cannot pay {payLife} life"
       return (← g.payLifeCost p payLife (forObject := forObject))
     throw "The source is no longer in play"
-  if ab.any (·.cost.exileSourceFromHand) then
-    if !(src.zone == .hand src.owner && src.owner == p && isDiscardableCard src) then
-      throw s!"{g.name src} is not in your hand"
-    let g ← g.payLifeCost p payLife (forObject := forObject)
-    let (g', ok) := g.paySourceZoneRemoval p sourceId forObject .exileHand
-    return if ok then g' else abortMissingSource g'
-  if discardSource then
-    if !(src.zone == .hand src.owner && src.owner == p && isDiscardableCard src) then
-      throw s!"{g.name src} is not in your hand"
-    let g ← g.payLifeCost p payLife (forObject := forObject)
-    let (g', ok) := g.paySourceZoneRemoval p sourceId forObject (.discardHand (ab.any (·.isCycling)))
-    return if ok then g' else abortMissingSource g'
-  let fromGraveyardAb := rawFromGy && !rawFromHand && !rawFromExile && !needsBfSource
-  if fromGraveyardAb then
-    if !(src.zone == .graveyard src.owner && src.owner == p && isDiscardableCard src) then
-      throw s!"{g.name src} is not in your graveyard"
-    let g ← g.payLifeCost p payLife (forObject := forObject)
-    if ab.any (·.cost.exileSourceFromGraveyard) then
-      let (g', ok) := g.paySourceZoneRemoval p sourceId forObject .exileGraveyard
-      return if ok then g' else abortMissingSource g'
-    return g
-  let fromHandAb :=
-    !discardSource && !ab.any (·.cost.exileSourceFromHand) &&
-      ab.any (·.isFromHand) && !rawFromGy && !rawFromExile && !needsBfSource
-  if fromHandAb && !alreadyDiscardedFromHandForCost then
-    if !(src.zone == .hand src.owner && src.owner == p && isDiscardableCard src) then
-      throw s!"{g.name src} is not in your hand"
-    if !g.canPayLife p payLife then
-      throw s!"{(g.player p).name} cannot pay {payLife} life"
-    return (← g.payLifeCost p payLife (forObject := forObject))
-  let fromExileAb := rawFromExile && !rawFromGy && !rawFromHand && !needsBfSource
-  if fromExileAb then
-    if !(src.zone == .exile && src.owner == p && isDiscardableCard src) then
-      throw s!"{g.name src} is not in exile"
-    if !g.canPayLife p payLife then
-      throw s!"{(g.player p).name} cannot pay {payLife} life"
-    return (← g.payLifeCost p payLife (forObject := forObject))
-  if !src.isOnBattlefield then
-    if alreadySacrificedForCost || alreadyDiscardedFromHandForCost then
-      if !g.canPayLife p payLife then
-        throw s!"{(g.player p).name} cannot pay {payLife} life"
-      return (← g.payLifeCost p payLife (forObject := forObject))
-    throw "The source is no longer on the battlefield"
-  if !g.controlledBy src p && !alreadySacrificedForCost && !ab.any (·.anyPlayerCanActivate) then
-    throw "You don't control that permanent"
-  let tapNeeded := tapSource && !g.sourceTappedForCost sourceId forObject sinceIdx
-  if tapNeeded && src.status.tapped then
-    throw s!"{g.name src} is already tapped"
-  if !g.canPayLife p payLife then
-    throw s!"{(g.player p).name} cannot pay {payLife} life"
-  let chosenX := ((forObject.bind g.findObject?).bind (·.chosenX)).getD 0
-  if let some a := ab then
-    g.validateSourceBattlefieldCounters src forObject a chosenX removePlusOnes sinceIdx
-  let mut g := g
-  if tapNeeded then
-    match g.findObject? sourceId with
-    | some curSrc =>
-      if !curSrc.isOnBattlefield || !g.controlledBy curSrc p || curSrc.status.tapped then
-        return abortMissingSource g
-      g := g.becomeTapped curSrc (cause := some (.costPayment .tap p forObject))
-    | none => return abortMissingSource g
-  g := (← g.payLifeCost p payLife (forObject := forObject))
-  if let some a := ab then
-    let plan := g.sourceCounterPlanForAbility sourceId forObject a chosenX removePlusOnes sinceIdx
-    if plan.hasAny then
-      match g.paySourceCounterSteps p sourceId forObject plan with
-      | .done g' => g := g'
-      | .failed g' _ => return abortMissingSource g'
-      | .paused g' rem =>
-        if rem.hasAny || sacrificeSource || exileSource then
-          g := g'.chainWork
-            (.finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource
-              rem.toExtraCostStage sinceIdx rem.removeIndestructible rem.removePlusOnes?
-              rem.loyaltyDelta? rem.putStun)
-        else
-          g := g'
-        return g
-  return g.finishActivationExtraCostsWith drain p sourceId forObject sacrificeSource exileSource
-    .sacrificeAndExile (sinceIdx := sinceIdx)
+  if let some g' ← payActivationNonBfExtraCosts g drain p sourceId src forObject payLife
+      discardSource rawFromGy rawFromHand rawFromExile needsBfSource
+      alreadyDiscardedFromHandForCost ab then
+    return g'
+  payActivationBfExtraCosts g drain p sourceId src forObject sinceIdx tapSource sacrificeSource
+    exileSource alreadySacrificedForCost alreadyDiscardedFromHandForCost payLife removePlusOnes ab
 
 private def insertAfterWardDriver (g : Game) : Game :=
   let scopeFloor : Nat := Id.run do
