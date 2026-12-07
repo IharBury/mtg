@@ -367,7 +367,7 @@ private def endCombatPhaseAfterCombatExpiry (g : Game) (actor : PlayerId)
   else if g.sbaPaused then
     g.chainWork (.finishPostStep (.finishEndCombatPhase #[] actor cause .afterCombatExpiry))
   else
-    let g := g.emptyManaPools
+    let g := g.emptyManaPools (endingCombat := true)
     let nextStep : Step :=
       if g.additionalCombatPhases > 0 then .beginningOfCombat else .postcombatMain
     let g := g.record (GameEvent.stepEnded g.turnNumber g.step (cause := some cause))
@@ -464,7 +464,7 @@ private def endTurnAfterCombatExpiry (g : Game) (actor : PlayerId) (cause : Even
   else
     let curStep := g.step
     let curPhase := curStep.phase
-    let g := g.emptyManaPools
+    let g := g.emptyManaPools (endingCombat := true)
     let g := g.record (GameEvent.stepEnded g.turnNumber curStep (cause := some cause))
     let g :=
       if curPhase != .ending then

@@ -449,6 +449,8 @@ inductive ParamKeywordTag where
   | vanishing
   | overload
   | dredge
+  | webSlinging
+  | firebending
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 namespace ParamKeywordTag
@@ -488,6 +490,8 @@ def oracleName : ParamKeywordTag → String
   | .vanishing => "vanishing"
   | .overload => "overload"
   | .dredge => "dredge"
+  | .webSlinging => "web-slinging"
+  | .firebending => "firebending"
 
 /-- Parse a case-insensitive Oracle keyword name into its `ParamKeywordTag`. -/
 def ofOracle? (raw : String) : Option ParamKeywordTag :=
@@ -526,6 +530,8 @@ def ofOracle? (raw : String) : Option ParamKeywordTag :=
   | "vanishing" => some .vanishing
   | "overload" => some .overload
   | "dredge" => some .dredge
+  | "web-slinging" => some .webSlinging
+  | "firebending" => some .firebending
   | _ =>
     if low.endsWith "walk" && low.length > 4 then
       let stem := (low.dropEnd 4).copy

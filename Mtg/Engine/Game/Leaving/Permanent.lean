@@ -1040,10 +1040,19 @@ def destroyPermanent (g : Game) (o : GameObject)
     g.moveToOwnerGraveyard o (reason.getD s!"{g.name o} is destroyed") (verb := some .destroy)
       (preBattlefield := preBattlefield) (cause := cause)
 
-/-- Empty unspent mana from every living player's mana pool at step/phase end (CR 106.4 / 500.4). -/
-def emptyManaPools (g : Game) : Game :=
+/-- Empty unspent mana from every living player's mana pool at step/phase end (CR 106.4 / 500.4).
+Pass `endingCombat := true` when a combat phase or turn ends early (CR 725.1 / 725.2) so
+firebending combat-retained mana also empties. -/
+def emptyManaPools (g : Game) (endingCombat : Bool := false) : Game :=
   if !g.players.any (fun pl => g.stillInGame pl.id && !pl.manaPool.isEmpty) then g
   else
+    let inCombatBeforeEnd : Bool :=
+      !endingCombat &&
+        (g.step == .beginningOfCombat || g.step == .declareAttackers ||
+         g.step == .declareBlockers || g.step == .combatDamage)
+    let survives (u : ManaUnit) : Bool :=
+      (u.keepUntilEndOfTurn && g.step != .cleanup) ||
+      (u.keepUntilEndOfCombat && inCombatBeforeEnd)
     let cause := some (EventCause.turnBased .emptyManaPools)
     g.withBatch cause fun g =>
       Id.run do
@@ -1062,9 +1071,7 @@ def emptyManaPools (g : Game) : Game :=
                         cond?.all (EvalExpr.evalCondition g env) &&
                           EvalExpr.matchesPlayerFilter g env who pl.id
                       | _ => false
-            let units :=
-              if g.step == .cleanup then pl.manaPool.toUnits
-              else pl.manaPool.toUnits.filter (fun u => !u.keepUntilEndOfTurn)
+            let units := pl.manaPool.toUnits.filter (fun u => !survives u)
             if units.isEmpty then pure ()
             else if colorless then
               g := g.record (GameEvent.manaEmptied g.turnNumber pl.id units true (cause := cause))

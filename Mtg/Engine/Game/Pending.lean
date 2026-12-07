@@ -433,6 +433,7 @@ structure ManaAddChoiceSpec where
   perPick : Nat := 1
   riders : Array SpellRiderSpec := #[]
   dontLoseUntilEot : Bool := false
+  dontLoseUntilEndOfCombat : Bool := false
   damageYou : Nat := 0
   sourceId : Option ObjectId := none
   cause? : Option EventCause := none

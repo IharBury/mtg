@@ -911,7 +911,7 @@ def execInstallEffect (g : Game) (ctx : InterpCtx) (op : InstallEffectOp) :
                 | some cur =>
                   if objEligible cur then applyContinuousModToObj g env ctx cur dur mod cause else g
                 | none => g) g
-            (g', none)
+            (g', some { objects := live.map (·.id), movedCount := live.size, succeeded := !live.isEmpty })
   | other => (execInstallEffectNonContinuous g env ctx cause other, none)
 
 end Game

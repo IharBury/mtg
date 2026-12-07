@@ -155,6 +155,10 @@ inductive KeywordAbility where
   | overload (cost : CostSpec)
   /-- Dredge `n` (CR 702.52): if you would draw a card, you may mill `n` cards and return this card from your graveyard to your hand instead. -/
   | dredge (count : Nat)
+  /-- Web-slinging `[cost]` (CR 702.188): alternative cost paying `[cost]` and returning a tapped creature you control to its owner's hand. -/
+  | webSlinging (cost : CostSpec)
+  /-- Firebending `n` (CR 702.189): whenever this creature attacks, add `n` `{R}`; until end of combat, you don't lose this mana as steps and phases end. -/
+  | firebending (count : Nat)
 deriving Inhabited, BEq, HasTextChange
 
 /-- All 15 CR 122.1b keyword counters mapped to the `KeywordAbility` they grant
@@ -206,7 +210,7 @@ multiplicity (CR 113.2c; 702.21b / 702.33c / 702.41b / 702.44d / 702.56b /
 def isCumulative : KeywordAbility → Bool
   | .simple s => s.isCumulative
   | .ward _ | .toxic _ | .affinity _ | .squad _ | .multikicker _ | .replicate _ | .hideaway _
-  | .livingWeapon | .demonstrate | .vanishing _ => true
+  | .livingWeapon | .demonstrate | .vanishing _ | .firebending _ => true
   | _ => false
 
 /-- Parse a single lowercase/mixed-case inline keyword name (all `SimpleKeyword`s,
@@ -276,6 +280,8 @@ def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
   | .vanishing _, .param .vanishing => true
   | .overload _, .param .overload => true
   | .dredge _, .param .dredge => true
+  | .webSlinging _, .param .webSlinging => true
+  | .firebending _, .param .firebending => true
   | _, _ => false
 
 /-- Extract the ward `CostSpec`, if `kw` is `.ward`. -/
@@ -358,6 +364,8 @@ def displayOrder : KeywordAbility → Nat
   | .vanishing _ => 70
   | .overload _ => 71
   | .dredge _ => 72
+  | .webSlinging _ => 73
+  | .firebending _ => 74
 
 /-- Append `k` to `ks`, retaining multiplicity when `k.isCumulative` and
 deduplicating otherwise. -/

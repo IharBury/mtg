@@ -266,7 +266,7 @@ theorem id_mapStaticPlayRule (r : StaticPlayRule) :
   cases r <;> simp [mapStaticPlayRule, ExprTransform.id_mapPlayerFilter,
     ExprTransform.id_mapObjectPred, option_map_id_of ExprTransform.id_mapPlayerFilter,
     option_map_id_of ExprTransform.id_mapObjectPred, id_mapKeywordAbility, id_mapCostSpec,
-    ExprTransform.id_mapCondition, id_mapRulebreakerSpec]
+    option_map_id_of id_mapCostSpec, ExprTransform.id_mapCondition, id_mapRulebreakerSpec]
 
 theorem id_mapStaticCombatRule (r : StaticCombatRule) :
     ({} : AstTransform).mapStaticCombatRule r = r := by

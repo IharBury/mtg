@@ -42,11 +42,13 @@ namespace Game
         let msg :=
           if zoneWord == "graveyard" then s!"{(g.player p).name} finds no {searchNoun sKind}"
           else s!"{(g.player p).name} doesn't search their library"
+        let g := (g.deliverStepOutcomeToInterp? { objects := #[], movedCount := 0, succeeded := false }).getD g
         return (g.logMsg msg).finishResolutionChoice
       else
         return (g.change (.pending (.resolutionChoice p (.chooseObjects ds)))).logMsg
           s!"{(g.player p).name} searches their {zoneWord} for {sKind}"
     | none =>
+      let g := (g.deliverStepOutcomeToInterp? { objects := #[], movedCount := 0, succeeded := false }).getD g
       return (g.logMsg s!"{(g.player p).name} doesn't search their library").finishResolutionChoice
   | .beginOnBattlefield ids =>
     let wasAwaiting := g.awaitingOpeningBegin

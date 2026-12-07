@@ -86,6 +86,7 @@ inductive ProposalChange where
   | delveExiled (n : Nat)
   | altCostSourceId (v : Option ObjectId)
   | freeColorlessAnnounced (v : Bool)
+  | webSlingingAnnounced (v : Bool)
 deriving Inhabited, BEq
 
 /-- The kind of replacement effect (CR 614 / 616.1a–e). -/
@@ -775,6 +776,7 @@ inductive AdditionalCostChoice where
   | overload
   | delve (exiled : Array ObjectId)
   | staticAltCostSource (source : ObjectId)
+  | webSlinging
 deriving DecidableEq, Inhabited, BEq
 
 /-- Whether an activated ability is a non-mana or mana ability (CR 602.2b / 605.3b). -/

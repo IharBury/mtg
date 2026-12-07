@@ -140,6 +140,7 @@ namespace ProposedSpell
   | .delveExiled n => { p with delveExiled := n }
   | .altCostSourceId v => { p with altCostSourceId? := v }
   | .freeColorlessAnnounced v => { p with freeColorlessAnnounced := v }
+  | .webSlingingAnnounced v => { p with webSlingingAnnounced := v }
   | _ => p
 
 /-- Apply one `ProposalChange` in isolation (CR 601.2f–h). -/
@@ -162,7 +163,7 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .choiceCostPaid _ | .assistAnnounced _ | .assistPaymentDone _
   | .assistPaidGeneric _ | .assistedBy _ | .overloadAnnounced _
   | .overloaded _ | .delveDone _ | .delveExiled _ | .altCostSourceId _
-  | .freeColorlessAnnounced _ =>
+  | .freeColorlessAnnounced _ | .webSlingingAnnounced _ =>
     applyChangeTeamworkAndAssist p c
 
 theorem applyChange_caster (p : ProposedSpell) (c : ProposalChange) :

@@ -96,7 +96,7 @@ def main : IO UInt32 := do
       KeywordAbility.hasDeathtouch c.keywords && KeywordAbility.hasLifelink c.keywords))
 
   -- Full-catalog set sizes and per-set name uniqueness
-  fails := fails + (← checkInvariant "supportedCatalogCards.size == 2022" (supportedCatalogCards.size == 2022))
+  fails := fails + (← checkInvariant "supportedCatalogCards.size == 2051" (supportedCatalogCards.size == 2051))
   fails := fails + (← checkInvariant "hobbitCards.size == 193" (hobbitCards.size == 193))
   fails := fails + (← checkInvariant "hobbitEternalCards.size == 117" (hobbitEternalCards.size == 117))
   fails := fails + (← checkInvariant "mshCards.size == 286" (mshCards.size == 286))
@@ -109,6 +109,7 @@ def main : IO UInt32 := do
   fails := fails + (← checkInvariant "mysteryBoosterCommanderAcornCards.size == 10" (mysteryBoosterCommanderAcornCards.size == 10))
   fails := fails + (← checkInvariant "specialGuestsCards.size == 148" (specialGuestsCards.size == 148))
   fails := fails + (← checkInvariant "theZetaSetCards.size == 121" (theZetaSetCards.size == 121))
+  fails := fails + (← checkInvariant "prmCards.size == 29" (prmCards.size == 29))
 
   let (hobNames, hobDups) := nameSetOf hobbitCards
   let (hocNames, hocDups) := nameSetOf hobbitEternalCards
@@ -122,12 +123,13 @@ def main : IO UInt32 := do
   let (mbaNames, mbaDups) := nameSetOf mysteryBoosterCommanderAcornCards
   let (spgNames, spgDups) := nameSetOf specialGuestsCards
   let (slzNames, slzDups) := nameSetOf theZetaSetCards
+  let (prmNames, prmDups) := nameSetOf prmCards
   let _ := (hobNames, hocNames)
   for (setLabel, dups) in [
     ("HOB", hobDups), ("HOC", hocDups), ("MSH", mshDups),
     ("FRA", fraDups), ("FRC", frcDups), ("TRK", trkDups), ("TRC", trcDups),
     ("SDS", sdsDups), ("MBC", mbcDups), ("MBA", mbaDups), ("SPG", spgDups),
-    ("SLZ", slzDups)
+    ("SLZ", slzDups), ("PRM", prmDups)
   ] do
     if !dups.isEmpty then
       IO.println s!"DUPLICATE NAMES [{setLabel}]: {dups.toList}"
@@ -160,7 +162,11 @@ def main : IO UInt32 := do
     "Animate Dead", "Doomsday", "Garth One-Eye", "Obeka, Brute Chronologist",
     "Raffine, Scheming Seer", "Clown Car", "Panoptic Mirror", "Vandalblast",
     "Fireball", "Chromatic Orrery", "Darksteel Monolith", "Laboratory Maniac",
-    "Life from the Loam", "Wheel of Misfortune", "Imp's Mischief", "Invigorate"
+    "Life from the Loam", "Wheel of Misfortune", "Imp's Mischief", "Invigorate",
+    "Peter Parker", "Amazing Spider-Man", "Gran-Gran", "Super Shredder",
+    "Behold the Sinister Six!", "Day of Black Sun", "Iroh, Grand Lotus",
+    "J. Jonah Jameson", "Katara, the Fearless", "Spicy Oatmeal Pizza",
+    "Unlucky Cabbage Merchant", "Courier of Comestibles", "Sokka, Bold Boomeranger"
   ] do
     fails := fails + (← checkInvariant s!"supported catalog contains {nm}" (allNames.contains nm))
 
@@ -301,6 +307,20 @@ def main : IO UInt32 := do
     (slzRuledCards.size == 88))
   fails := fails + (← checkInvariant s!"SLZ ruling-card associations == 274 (got {slzAssocCount})"
     (slzAssocCount == 274))
+
+  fails := fails + (← checkInvariant "PRM ruling cards in prmCards"
+    (uniquePrmOracleRulings.all fun r =>
+      r.cards.any prmNames.contains &&
+        (if r.sets.all (· == "prm") then r.cards.all prmNames.contains else true)))
+  let (prmRuledCards, prmAssocCount) :=
+    uniquePrmOracleRulings.foldl (init := ((Std.HashSet.emptyWithCapacity 32 : Std.HashSet String), 0))
+      fun (seen, cnt) r =>
+        r.cards.foldl (init := (seen, cnt)) fun (s, k) n =>
+          if prmNames.contains n then (s.insert n, k + 1) else (s, k)
+  fails := fails + (← checkInvariant s!"PRM unique ruled cards == 18 (got {prmRuledCards.size})"
+    (prmRuledCards.size == 18))
+  fails := fails + (← checkInvariant s!"PRM ruling-card associations == 102 (got {prmAssocCount})"
+    (prmAssocCount == 102))
 
   -- Single pass over supportedCatalogCards + NamedConjuredCard.all + NamedCopyCard.all:
   -- non-empty name, modellingError?, and structural round-trip

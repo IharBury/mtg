@@ -15,6 +15,7 @@ inductive L6TsSource where
   | fixed (ts : Nat × Nat)
   | base
   | counter (k : CounterKind)
+  | suspected
   | attachBase (att : GameObject)
   | peerBase (src : GameObject)
   | objEntry (emb : GameObject)
@@ -358,6 +359,7 @@ def resolveL6Ts (g : Game) (o : GameObject) (oObjTs baseTs : Nat × Nat) :
   | .fixed t => t
   | .base => baseTs
   | .counter k => g.counterTimestamp o.id k
+  | .suspected => g.suspectedTimestamp o.id
   | .attachBase att => maxTs (g.attachmentTimestamp att o.id) (g.baseCardWithTs att).2
   | .peerBase peer => (g.baseCardWithTs peer).2
   | .objEntry emb => g.objectEntryTimestamp emb
@@ -627,6 +629,17 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
             scope := .objects #[o.id]
             addKw := kwArr
           })
+    -- 1b. Suspected designation (CR 701.60c): grants menace and "This creature can't block"
+    -- in Layer 6 at the timestamp the permanent became suspected.
+    if o.isOnBattlefield && o.status.suspected then
+      let cantBlockStatic : StaticAbility :=
+        .ruleModifying none (.combat (.cantBlock .self none))
+      pending := pending.push (.suspected, {
+        idx := pending.size
+        scope := .objects #[o.id]
+        addKw := if trackKw then #[Keyword.menace] else #[]
+        addStaticsRaw := if !isKwMode then #[cantBlockStatic] else #[]
+      })
     if !isStackAb && (hasAnyStaticGrant || hasBoardRelL6) then
       let globalSimple := !hasStaticEff && !hasBoardBasicLandSet && !hasPeerStaticOrStrip
       if o.isOnBattlefield then

@@ -277,7 +277,13 @@ def parseSubjectDamageFight? (hooks : AtomicInstrHooks) (ctx : DiscourseCtx)
       if (lower secondDmg).contains " damage to " then
         match hooks.parseAtomic ctx (srcStr ++ " deals " ++ firstDmg) with
         | some (i1, b1, c1) =>
-          match hooks.parseAtomic c1 (srcStr ++ " deals " ++ secondDmg) with
+          let srcStr2 :=
+            if lower (cleanClause srcStr) == "it" then
+              match i1 with
+              | .damage (.deal .this ..) => "this permanent"
+              | _ => srcStr
+            else srcStr
+          match hooks.parseAtomic c1 (srcStr2 ++ " deals " ++ secondDmg) with
           | some (i2, b2, c2) => return some (flattenInstrSeq #[i1, i2], b1 || b2, c2)
           | none => pure ()
         | none => pure ()

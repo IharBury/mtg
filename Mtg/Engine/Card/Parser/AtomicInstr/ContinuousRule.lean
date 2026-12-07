@@ -462,7 +462,11 @@ def parseSubjectContinuousMod? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
             match obj with
             | .target _ | .attachedHost | .this | .triggerSubject | .allTargets => some obj
             | _ => ctx2.lastSubject?
-          return some (.installEffect (.applyContinuous dur obj cm), false, { ctx2 with lastSubject? := lastSubj' })
+          let bindable :=
+            match obj, cm with
+            | .inZones .., .loseAllAbilities => true
+            | _, _ => false
+          return some (.installEffect (.applyContinuous dur obj cm), bindable, { ctx2 with lastSubject? := lastSubj' })
   return none
 
 end Mtg.Engine.Parser

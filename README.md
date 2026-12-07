@@ -312,6 +312,17 @@ The first slice of the engine models the two-player game:
   no-abilities combat damage assignment (*Ruxa, Patient Professor*), CR 613.8
   land-subtype dependencies (*Urborg, Tomb of Yawgmoth*), and its official
   Gatherer Oracle rulings
+- *Promo Cards* (PRM): every unique official Gatherer PRM card is parsed from
+  official Gatherer Oracle text and modeled, including transforming modal
+  double-faced back-face casting (CR 712.8b, *Peter Parker* // *Amazing
+  Spider-Man*), Web-slinging (CR 702.188), Firebending and end-of-combat mana
+  retention (CR 702.189, *Iroh, Grand Lotus*), static turn-scoped flashback
+  grants (CR 702.34a), Suspect (CR 701.60, *J. Jonah Jameson*), Ally trigger
+  doubling (*Katara, the Fearless*), ability-stripping destruction (*Day of
+  Black Sun*), distinct-name multi-reanimation (*Behold the Sinister Six!*),
+  Lesson-threshold cost reductions (*Gran-Gran*), Food-search and sacrifice
+  triggers (*Courier of Comestibles*, *Unlucky Cabbage Merchant*, *Spicy
+  Oatmeal Pizza*), and its official Gatherer Oracle rulings
 - cleanup without priority except the CR 514.3a state-based-action window
 - a console demo with a heuristic opponent or multiplayer interactive play,
   including choosing the starting player (CR 103.1), `autopay` to activate

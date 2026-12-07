@@ -450,6 +450,7 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
     | .harnessed => { acc with preMods := acc.preMods ++ ["harnessed"] }
     | .saddled => { acc with preMods := acc.preMods ++ ["saddled"] }
     | .solved => { acc with preMods := acc.preMods ++ ["solved"] }
+    | .suspected => { acc with preMods := acc.preMods ++ ["suspected"] }
   | .sameAs ref =>
     let s :=
       match ref with

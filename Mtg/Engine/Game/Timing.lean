@@ -552,11 +552,47 @@ def playableEscapeCosts (g : Game) (p : PlayerId) (o : GameObject) (face : CardD
         | _ => pure ()
   return out
 
+/-- All flashback costs granted to `o` (`face`) in `p`'s graveyard by active
+battlefield/command `StaticPlayRule.grantFlashback` abilities (e.g. Iroh, Grand Lotus;
+CR 702.34a / 118.6). -/
+def staticGrantedFlashbackCosts (g : Game) (p : PlayerId) (o : GameObject) (face : CardDef) :
+    Array CostSpec := Id.run do
+  if o.zone != .graveyard p || o.owner != p || !isDiscardableCard o || face.isLand then
+    return #[]
+  let mut out : Array CostSpec := #[]
+  for src in g.battlefield ++ g.zoneObjects .command do
+    let srcCtrl := (g.controllerOf src).getD src.owner
+    if g.stillInGame srcCtrl then
+      let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
+      for ab in g.staticAbilities src do
+        match ab with
+        | .ruleModifying cond? rm =>
+          if cond?.all (EvalExpr.evalCondition g env) then
+            for r in rm.flatten do
+              match r with
+              | .play (.grantFlashback who cardPred fixedCost?) =>
+                if EvalExpr.matchesPlayerFilter g env who p &&
+                    EvalExpr.evalObjectPred g env (.live o) cardPred then
+                  let fbCs? : Option CostSpec :=
+                    match fixedCost? with
+                    | some cs => if cs.mana.symbols.isEmpty then none else some cs
+                    | none =>
+                      if face.manaCost.symbols.isEmpty then none
+                      else some (CostSpec.ofMana face.manaCost)
+                  if let some fbCs := fbCs? then
+                    if !out.contains fbCs then
+                      out := out.push fbCs
+              | _ => pure ()
+        | _ => pure ()
+  return out
+
 def mayPlayFromGraveyard (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   let bc := g.baseCard o
   let kwFace := { bc with keywords := g.currentKeywords o }
   let hasPlayableFb :=
     kwFace.flashback.any (fun mc => !mc.symbols.isEmpty) ||
+      !(g.staticGrantedFlashbackCosts p o bc).isEmpty ||
+      bc.adventure.any (fun adv => !(g.staticGrantedFlashbackCosts p o adv.toCardDef).isEmpty) ||
       (g.flashbackUntilEot o &&
         (!bc.manaCost.symbols.isEmpty ||
           bc.adventure.any (fun adv => !adv.manaCost.symbols.isEmpty)))

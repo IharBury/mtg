@@ -223,6 +223,8 @@ partial def parseTargetSlot (raw : String) : Option TargetSlot := Id.run do
     if !matchedGc then
       if let some (a, b) := sl.splitFirstLow? " of each card type " false then
         gc? := some .distinctCardTypes; s := a ++ " " ++ b
+      else if let some (a, b) := sl.splitFirstLow? " with different names " false then
+        gc? := some .distinctNames; s := a ++ " " ++ b
 
   let mkSlot (domain : TargetDomain) (count : CountRange) (xBound? : Option ValueExpr := none) : TargetSlot :=
     let count :=

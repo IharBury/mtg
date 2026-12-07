@@ -558,6 +558,8 @@ private def printPermanentOp (ctx : PrintCtx) (targets : TargetSpec)
       | .saddled, false => s!"{subj} is no longer saddled"
       | .solved, true => s!"{subj} becomes solved"
       | .solved, false => s!"{subj} is no longer solved"
+      | .suspected, true => s!"suspect {subj}"
+      | .suspected, false => s!"{subj} is no longer suspected"
     applyCap ctx base
   | .removeFromCombat objs =>
     applyCap ctx s!"remove {printObjRef ctx targets objs anaphor0} from combat"

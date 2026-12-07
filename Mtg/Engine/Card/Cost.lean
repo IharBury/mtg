@@ -455,6 +455,13 @@ def beamMeUpFullCost (base : CostSpec) : CostSpec :=
     .hasType .creature, .controlledBy .you
   ]))))
 
+/-- Web-slinging alternative cost: pay `cost` and return a tapped creature you
+control to its owner's hand (CR 702.188a). -/
+def webSlingingFullCost (base : CostSpec) : CostSpec :=
+  base.append (ofItem (.returnToHand (.exact 1) (.filter (.all #[
+    .hasType .creature, .tapped true, .controlledBy .you
+  ]))))
+
 end CostSpec
 
 /-- A spell's additional cost specification (CR 118.8 / 601.2b,f,h). -/

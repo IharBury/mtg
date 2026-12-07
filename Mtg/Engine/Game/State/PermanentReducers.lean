@@ -274,7 +274,7 @@ private theorem eraseCounterEventIdx_zone (o : GameObject) (k : CounterKind) :
   | _ => g
 
 @[noinline] def applyPermanentDesignationEvent (g : Game) (object : EventObject)
-    (d : PermanentDesignation) (gained : Bool) : Game :=
+    (d : PermanentDesignation) (gained : Bool) (evIdx? : Option Nat := none) : Game :=
   match h : findEventObjectIdx? g object.id with
   | some i =>
     have hi : i < g.objects.size := findEventObjectIdx?_lt g object.id i h
@@ -322,6 +322,9 @@ private theorem eraseCounterEventIdx_zone (o : GameObject) (k : CounterKind) :
     | .harnessed => g.setObjectAt i { o with status := { o.status with harnessed := gained } } hi rfl rfl
     | .saddled => g.setObjectAt i { o with status := { o.status with saddled := gained } } hi rfl rfl
     | .solved => g.setObjectAt i { o with status := { o.status with solved := gained } } hi rfl rfl
+    | .suspected =>
+      let evIdx := if gained then evIdx?.orElse (fun _ => o.status.suspectedEventIdx) else none
+      g.setObjectAt i { o with status := { o.status with suspected := gained, suspectedEventIdx := evIdx } } hi rfl rfl
   | none =>
     match d, gained, object.id with
     | .ringBearer, false, some oid =>
@@ -342,7 +345,7 @@ def applyPermanentEvent (g : Game) (e : PermanentEvent) (evIdx? : Option Nat := 
   | .attached .. | .unattached .. | .attachedToPlayer .. | .unattachedFromPlayer .. =>
     applyPermanentAttachEvent g e evIdx?
   | .designation object d gained =>
-    applyPermanentDesignationEvent g object d gained
+    applyPermanentDesignationEvent g object d gained evIdx?
 
 end Game
 end Mtg.Engine

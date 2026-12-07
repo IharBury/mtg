@@ -188,6 +188,11 @@ inductive StaticPlayRule where
   /-- Each card matching `cardPred` in `who`'s graveyard has escape with escape cost
   equal to the card's mana cost plus `extraCost` (CR 702.138a, e.g. Underworld Breach). -/
   | grantEscape (who : PlayerFilter := .you) (cardPred : ObjectPred) (extraCost : CostSpec)
+  /-- Each card matching `cardPred` in `who`'s graveyard has flashback with flashback cost
+  equal to its mana cost (`fixedCost? := none`) or `fixedCost? := some cs`
+  (CR 702.34a, e.g. Iroh, Grand Lotus). -/
+  | grantFlashback (who : PlayerFilter := .you) (cardPred : ObjectPred)
+      (fixedCost? : Option CostSpec := none)
   /-- This spell can't be cast unless `unlessCond` holds (CR 601.2 / 101.2). -/
   | castRestriction (unlessCond : Condition)
   /-- If this card is in your opening hand, you may begin the game with it on the

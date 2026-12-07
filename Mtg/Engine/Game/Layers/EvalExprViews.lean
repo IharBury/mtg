@@ -546,6 +546,8 @@ def viewHasDesignation (st : Game) (v : ObjectView) (tag : PermanentDesignationT
   | .lki eo, .saddled => eo.saddled
   | .live o, .solved => o.status.solved
   | .lki eo, .solved => eo.solved
+  | .live o, .suspected => o.status.suspected
+  | .lki eo, .suspected => eo.suspected
 
 /-- Whether `pred` explicitly requests phased-out permanents (CR 702.26b). -/
 def predMentionsPhasedOut : ObjectPred → Bool

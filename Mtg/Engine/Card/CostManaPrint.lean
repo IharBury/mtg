@@ -426,6 +426,7 @@ def toOracleSentence (m : ManaProductionSpec) (ctx : PrintCtx := {}) : String :=
     else []
   let keepSentence :=
     if m.dontLoseUntilEot then ["Until end of turn, you don't lose this mana as steps and phases end."]
+    else if m.dontLoseUntilEndOfCombat then ["Until end of combat, you don't lose this mana as steps and phases end."]
     else []
   let restrSentence :=
     match m.restriction with
@@ -593,6 +594,10 @@ def toOracleStr (ctx : PrintCtx) (kw : KeywordAbility) : String :=
       if cost.isManaOnly && !cost.isEmpty then s!"overload {cost.manaCost}"
       else s!"overload—{cost.toNotation}."
     | .dredge n => s!"dredge {n}"
+    | .webSlinging cost =>
+      if cost.isManaOnly && !cost.isEmpty then s!"web-slinging {cost.manaCost}"
+      else s!"web-slinging—{cost.toNotation}."
+    | .firebending n => s!"firebending {n}"
   if ctx.capitalize then capitalizeAscii raw else raw
 
 instance : ToOracle KeywordAbility := ⟨toOracleStr⟩

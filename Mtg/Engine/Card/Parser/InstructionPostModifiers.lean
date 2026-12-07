@@ -579,7 +579,9 @@ def tryFoldPostStepModifier? (qp : QuotedAbilityParsers) (opts : EffectParseOpts
       (sl.dropPrefixLow? "if you can't, ").orElse fun _ =>
       (sl.dropPrefixLow? "if not (you do), ").orElse fun _ =>
       (sl.dropPrefixLow? "if you don't draw a card this way, ").orElse fun _ =>
-      sl.dropPrefixLow? "if you didn't draw a card this way, "
+      (sl.dropPrefixLow? "if you didn't draw a card this way, ").orElse fun _ =>
+      (sl.dropPrefixLow? "if you don't put a card into your hand this way, ").orElse fun _ =>
+      sl.dropPrefixLow? "if you didn't put a card into your hand this way, "
     if let some fbStr := cantRest? then
       if let some st' := tryFoldCantFallback? qp ctx steps hsteps v? prev fbStr st then
         return some st'

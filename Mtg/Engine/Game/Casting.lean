@@ -116,6 +116,12 @@ def spellOverloadCost? (kwFace : CardDef) : Option CostSpec :=
     | .overload cs => some cs
     | _ => none
 
+/-- Printed or granted Web-slinging alternative cost on `kwFace`, if any (CR 702.188a). -/
+def spellWebSlingingCost? (kwFace : CardDef) : Option CostSpec :=
+  kwFace.keywords.findSome? fun
+    | .webSlinging cs => some cs
+    | _ => none
+
 /-- True when `p` currently can't gain life or their life total can't change
 (CR 119.7 / Invigorate Ruling 2449). -/
 def playerCantGainLife (g : Game) (p : PlayerId) : Bool :=
@@ -425,6 +431,28 @@ non-mana costs such as sacrificing a permanent must still be payable. -/
 def canCast (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   g.canCastFrontFace p o || g.canCastMorphFaceDown p o
 
+/-- Back-face `CardDef` (with front face linked as `otherFace`) when `o` is a
+modal double-faced card whose back face can be cast as a spell (CR 712.8b). -/
+def modalBackFaceCardDef? (g : Game) (o : GameObject) : Option CardDef :=
+  let bc := g.baseCard o
+  match bc.otherFace with
+  | some back =>
+    if !back.isLand && !back.manaCost.symbols.isEmpty then
+      some { back with
+        isToken := bc.isToken
+        otherFace := some { bc with isToken := bc.isToken, otherFace := none } }
+    else none
+  | none => none
+
+/-- Whether `p` may begin to cast the back face of modal double-faced card `o` (CR 712.8b). -/
+def canCastBackFace (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
+  match g.modalBackFaceCardDef? o with
+  | none => false
+  | some backFace =>
+    let backObj : GameObject :=
+      { o with printed := backFace, status := { o.status with transformed := true } }
+    g.canCastFrontFace p backObj
+
 /-- Shared checker for whether `p` can satisfy `o`'s mandatory behold/sacrifice/discard
 or generic-mana additional cost choice (`canPayMana` checks affordability of the
 generic-mana branch; CR 118.8 / 601.2b,g). -/
@@ -692,6 +720,27 @@ def proposalCanChooseOverload (g : Game) (prop : ProposedSpell) : Bool :=
           (g.proposalAltCleanPerm? prop { rawFace with manaCost := cs.mana }).isSome
         | none => false
 
+/-- Whether `prop` may legally offer choosing Web-slinging at CR 601.2b (CR 702.188a / 118.9a).
+Per Ruling 2523, the creature to return need not already be tapped at CR 601.2b because the
+player may tap a mana creature during CR 601.2g and return that tapped creature during CR 601.2h. -/
+def proposalCanChooseWebSlinging (g : Game) (prop : ProposedSpell) : Bool :=
+  !prop.webSlingingAnnounced && prop.chosenAltCast.isNone &&
+    prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone &&
+    !GameEvent.castWithFlashback g.events prop.spellId &&
+    (prop.origPerm.bind (·.prepareSource)).isNone &&
+    !g.isForcedWithoutManaCostProposal prop &&
+    !(g.creaturesControlledBy prop.caster).isEmpty &&
+    match g.findObject? prop.spellId with
+    | none => false
+    | some spell =>
+      !spell.isAdventureSpell &&
+        let rawFace := g.baseCard spell
+        let kwFace := { rawFace with keywords := g.proposedSpellKeywords prop spell }
+        match spellWebSlingingCost? kwFace with
+        | some cs =>
+          (g.proposalAltCleanPerm? prop { rawFace with manaCost := cs.mana }).isSome
+        | none => false
+
 /-- Total mana from all announced optional/repeatable additional costs on `prop`
 (`additionalGeneric`, `kicker`, `multikicker`, `squad`, and `replicate`). -/
 def announcedExtraManaCost (prop : ProposedSpell) (kwFace : CardDef) : ManaCost :=
@@ -770,7 +819,7 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
         (explicitAltCost := true)
         (useImplicitPermissions := false)
     (impFace, cost)
-  | some .costSpec | some .evoke | some .escape | some .overload | some .freeColorless =>
+  | some .costSpec | some .evoke | some .escape | some .overload | some .freeColorless | some .webSlinging =>
     let altMana := (prop.altCostSpec?.map (·.mana)).getD ManaCost.empty
     let altFace : CardDef := { rawFace with manaCost := altMana }
     let cost :=

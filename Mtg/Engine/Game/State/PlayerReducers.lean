@@ -74,16 +74,30 @@ def applyLifeEvent (g : Game) (e : LifeEvent) : Game :=
       let pl := g.players[p.idx]
       { g with players := g.players.set p.idx { pl with manaPool := pl.manaPool.removeUnits units } h }
     else g
-  | .manaEmptied p _ keptColorless =>
+  | .manaEmptied p units keptColorless =>
     if h : p.idx < g.players.size then
       let pl := g.players[p.idx]
+      let inCombatBeforeEnd : Bool :=
+        g.step == .beginningOfCombat || g.step == .declareAttackers ||
+        g.step == .declareBlockers || g.step == .combatDamage
+      let retained (u : ManaUnit) : Bool :=
+        (u.keepUntilEndOfTurn && g.step != .cleanup) ||
+        (u.keepUntilEndOfCombat && inCombatBeforeEnd)
       let pool' : ManaPool :=
         if keptColorless then
-          { units := pl.manaPool.units.map (fun u =>
-              if u.keepUntilEndOfTurn && g.step != .cleanup then u
-              else { u with mana := .colorless }) }
-        else if g.step != .cleanup && pl.manaPool.units.any (·.keepUntilEndOfTurn) then
-          { units := pl.manaPool.units.filter (·.keepUntilEndOfTurn) }
+          if units.isEmpty then
+            { units := pl.manaPool.units.map (fun u =>
+                if retained u then u else { u with mana := .colorless }) }
+          else
+            let conv := units.foldl (fun (acc : Array ManaUnit) target =>
+              match acc.findIdx? (· == target) with
+              | some i => acc.set! i { target with mana := .colorless }
+              | none => acc) pl.manaPool.units
+            { units := conv }
+        else if !units.isEmpty then
+          pl.manaPool.removeUnits units
+        else if pl.manaPool.units.any retained then
+          { units := pl.manaPool.units.filter retained }
         else
           {}
       { g with players := g.players.set p.idx { pl with manaPool := pool' } h }

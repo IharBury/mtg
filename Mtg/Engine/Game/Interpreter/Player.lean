@@ -205,7 +205,8 @@ def execAddManaLoop (g : Game) (ctx : InterpCtx) (pids : Array PlayerId)
     else
       let units := manaTypes.map fun t =>
         { mana := t, source := ctx.sourceId, restriction := resolvedRest,
-          riders := mp.allRiders, keepUntilEndOfTurn := mp.dontLoseUntilEot : ManaUnit }
+          riders := mp.allRiders, keepUntilEndOfTurn := mp.dontLoseUntilEot,
+          keepUntilEndOfCombat := mp.dontLoseUntilEndOfCombat : ManaUnit }
       let g := g.addManaUnits p units (cause := some cause)
       let g :=
         if mp.damageYou > 0 then
@@ -243,6 +244,7 @@ def execAddManaLoop (g : Game) (ctx : InterpCtx) (pids : Array PlayerId)
               perPick := n
               riders := mp.allRiders
               dontLoseUntilEot := mp.dontLoseUntilEot
+              dontLoseUntilEndOfCombat := mp.dontLoseUntilEndOfCombat
               damageYou := mp.damageYou
               sourceId := ctx.sourceId
               cause? := some cause
@@ -264,6 +266,7 @@ def execAddManaLoop (g : Game) (ctx : InterpCtx) (pids : Array PlayerId)
               perPick := 1
               riders := mp.allRiders
               dontLoseUntilEot := mp.dontLoseUntilEot
+              dontLoseUntilEndOfCombat := mp.dontLoseUntilEndOfCombat
               damageYou := mp.damageYou
               sourceId := ctx.sourceId
               cause? := some cause
@@ -285,6 +288,7 @@ def execAddManaLoop (g : Game) (ctx : InterpCtx) (pids : Array PlayerId)
               perPick := 1
               riders := mp.allRiders
               dontLoseUntilEot := mp.dontLoseUntilEot
+              dontLoseUntilEndOfCombat := mp.dontLoseUntilEndOfCombat
               damageYou := mp.damageYou
               sourceId := ctx.sourceId
               cause? := some cause

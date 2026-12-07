@@ -9,6 +9,7 @@ import Mtg.Engine.Catalog.MysteryBoosterCommander
 import Mtg.Engine.Catalog.MysteryBoosterCommanderAcorn
 import Mtg.Engine.Catalog.SpecialGuests
 import Mtg.Engine.Catalog.TheZetaSet
+import Mtg.Engine.Catalog.PromoCards
 
 /-!
 # Catalog helper and single-card parse guards
@@ -216,5 +217,23 @@ open Mtg.Engine.Catalog
 #guard moxTantalite.name == "Mox Tantalite" &&
   moxTantalite.keywords.any (fun | .suspend 3 _ => true | _ => false) &&
   moxTantalite.modellingError?.isNone
+
+#guard peterParker.name == "Peter Parker" &&
+  peterParker.otherFace.any (fun b => b.name == "Amazing Spider-Man") &&
+  peterParker.modellingError?.isNone
+#guard amazingSpiderMan.name == "Amazing Spider-Man" && amazingSpiderMan.modellingError?.isNone
+#guard granGran.name == "Gran-Gran" && granGran.modellingError?.isNone
+#guard superShredder.name == "Super Shredder" && superShredder.modellingError?.isNone
+#guard beholdTheSinisterSix.name == "Behold the Sinister Six!" && beholdTheSinisterSix.modellingError?.isNone
+#guard dayOfBlackSun.name == "Day of Black Sun" && dayOfBlackSun.modellingError?.isNone
+#guard irohGrandLotus.name == "Iroh, Grand Lotus" &&
+  irohGrandLotus.keywords.any (fun | .firebending 2 => true | _ => false) &&
+  irohGrandLotus.modellingError?.isNone
+#guard jJonahJameson.name == "J. Jonah Jameson" && jJonahJameson.modellingError?.isNone
+#guard kataraTheFearless.name == "Katara, the Fearless" && kataraTheFearless.modellingError?.isNone
+#guard spicyOatmealPizza.name == "Spicy Oatmeal Pizza" && spicyOatmealPizza.modellingError?.isNone
+#guard unluckyCabbageMerchant.name == "Unlucky Cabbage Merchant" && unluckyCabbageMerchant.modellingError?.isNone
+#guard courierOfComestibles.name == "Courier of Comestibles" && courierOfComestibles.modellingError?.isNone
+#guard sokkaBoldBoomeranger.name == "Sokka, Bold Boomeranger" && sokkaBoldBoomeranger.modellingError?.isNone
 
 end Mtg.Engine.Tests.CatalogGuards

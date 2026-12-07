@@ -96,6 +96,8 @@ def parseKeywordAbility (raw : String) : Option KeywordAbility := Id.run do
     if let some n := parseNatWord? nStr then return some (.vanishing n)
   if let some nStr := sl.dropPrefixLow? "dredge " then
     if let some n := parseNatWord? nStr then return some (.dredge n)
+  if let some nStr := sl.dropPrefixLow? "firebending " then
+    if let some n := parseNatWord? nStr then return some (.firebending n)
 
   -- Champion <quality> (CR 702.72).
   if let some rest := sl.dropPrefixLow? "champion " then
@@ -127,7 +129,7 @@ def parseKeywordAbility (raw : String) : Option KeywordAbility := Id.run do
     if let some kind := GiftKind.ofOracle? giftStr then
       return some (.gift kind)
 
-  -- Parameterized cost keywords (`kicker`, `flashback`, `morph`, `sneak`, `beam me up`, `squad`, `multikicker`, `replicate`, `evoke`, `escape`, `overload`).
+  -- Parameterized cost keywords (`kicker`, `flashback`, `morph`, `sneak`, `beam me up`, `squad`, `multikicker`, `replicate`, `evoke`, `escape`, `overload`, `web-slinging`).
   for (kwName, ctor) in #[
       ("kicker", KeywordAbility.kicker),
       ("flashback", KeywordAbility.flashback),
@@ -139,7 +141,8 @@ def parseKeywordAbility (raw : String) : Option KeywordAbility := Id.run do
       ("replicate", KeywordAbility.replicate),
       ("evoke", KeywordAbility.evoke),
       ("escape", KeywordAbility.escape),
-      ("overload", KeywordAbility.overload)
+      ("overload", KeywordAbility.overload),
+      ("web-slinging", KeywordAbility.webSlinging)
     ] do
     if let some rest := dropKeywordCostPrefix? sl kwName then
       if let some cost := parseCostSpec rest then

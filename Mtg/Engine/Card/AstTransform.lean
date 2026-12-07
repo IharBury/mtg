@@ -185,6 +185,8 @@ def mapKeywordAbility (tr : AstTransform) : KeywordAbility → KeywordAbility
   | .vanishing n => .vanishing n
   | .overload c => .overload (tr.mapCostSpec c)
   | .dredge n => .dredge n
+  | .webSlinging c => .webSlinging (tr.mapCostSpec c)
+  | .firebending n => .firebending n
 
 -- Layer 2: Targeting
 
@@ -386,6 +388,8 @@ def mapStaticPlayRule (tr : AstTransform) : StaticPlayRule → StaticPlayRule
       (tr.mapKeywordAbility kw) nextOnly nth? yourTurn
   | .grantEscape w p cs =>
     .grantEscape (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p) (tr.mapCostSpec cs)
+  | .grantFlashback w p cs? =>
+    .grantFlashback (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p) (cs?.map tr.mapCostSpec)
   | .castRestriction c => .castRestriction (tr.expr.mapCondition c)
   | .mayBeginOnBattlefield => .mayBeginOnBattlefield
   | .canBeCommander => .canBeCommander

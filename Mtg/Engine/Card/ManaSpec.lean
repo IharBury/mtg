@@ -131,6 +131,8 @@ structure ManaProductionSpec where
   damageYou : Nat := 0
   /-- True when this mana isn't lost as steps and phases end until end of turn (CR 106.4 / 500.4). -/
   dontLoseUntilEot : Bool := false
+  /-- True when this mana isn't lost as steps end during combat until end of combat (CR 702.189a). -/
+  dontLoseUntilEndOfCombat : Bool := false
 deriving Inhabited, BEq, HasTextChange
 
 namespace ManaProductionSpec

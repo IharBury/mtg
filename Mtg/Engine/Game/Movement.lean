@@ -448,6 +448,9 @@ private structure MoveArrivalResult where
   let preImpendingNotCreature :=
     (old.zone == .stack || fromStackTime?.isSome) && targetZone == .battlefield &&
       printed.impending.isSome && fromStackTime > 0
+  let castBackFace :=
+    (targetZone == .stack && nightBack) ||
+    (targetZone == .battlefield && old.zone == .stack && old.status.transformed)
   let baseStatus : Status :=
     if targetZone == .battlefield then
       { faceDown := faceDown
@@ -455,8 +458,11 @@ private structure MoveArrivalResult where
         tapped := tapped
         summoningSick := summoningSick
         attackingTarget := resolvedAttackTarget
-        prepared := prepared }
-    else if targetZone == .stack || targetZone == .exile then
+        prepared := prepared
+        transformed := castBackFace }
+    else if targetZone == .stack then
+      { faceDown := faceDown, transformed := castBackFace }
+    else if targetZone == .exile then
       { faceDown := faceDown }
     else {}
   let candidate : GameObject := {

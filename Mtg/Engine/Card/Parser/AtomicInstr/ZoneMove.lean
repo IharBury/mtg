@@ -477,10 +477,14 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
     | some a => (a, true)
     | none => (rest1, false)
   if let some nStr := (dropSuffixCI? rest2 " cards").orElse (fun _ => dropSuffixCI? rest2 " card") then
-    if let some v := parseValueWithCtx ctx nStr then
+    let (isUpTo, valStr) :=
+      match dropPrefixCI? nStr "up to " with
+      | some u => (true, u)
+      | none => (false, nStr)
+    if let some v := parseValueWithCtx ctx valStr then
       let ch : MoveChoiceSpec := {
         chooser := .player .you
-        count := .exact v
+        count := if isUpTo then .upTo v else .exact v
         atRandom := atRand
         unlessMatching? := unlessPred?
       }

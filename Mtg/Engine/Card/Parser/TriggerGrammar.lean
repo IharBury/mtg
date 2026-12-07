@@ -736,7 +736,8 @@ private abbrev AtomicTriggerResult :=
     if let some subjStr := sl.dropSuffixLow? sfx then
       if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
         let zones : Array ZoneKind :=
-          if sfx.contains "from your library" && pred == .sameAs .this then #[.graveyard]
+          if (sfx.contains "from your library" || sfx.contains "from anywhere") && pred == .sameAs .this then
+            #[.graveyard]
           else #[.battlefield]
         return some (mkPat pred, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, zones)
 

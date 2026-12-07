@@ -200,6 +200,10 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
     if Game.isNoManaCostSuspendCard rawFace then
       throw s!"{rawFace.name} has no mana cost and must be cast using an alternative cost (CR 118.6)"
     return g.changeProposals #[.freeColorlessAnnounced true]
+  | .webSlinging =>
+    if Game.isNoManaCostSuspendCard rawFace then
+      throw s!"{rawFace.name} has no mana cost and must be cast using an alternative cost (CR 118.6)"
+    return g.changeProposals #[.webSlingingAnnounced true]
 
 @[noinline] private def applyMorphToProposed (g : Game) (prop : ProposedSpell)
     (spell : GameObject) (kwFace : CardDef) : Except String Game := do
@@ -399,6 +403,37 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
       .altCostSpec (some cs), .altCostSourceId onceSrc?, .cost cost,
       .payLife cs.payLife, .alternativeCost true, .origPerm altPerm]
 
+@[noinline] private def applyWebSlingingToProposed (g : Game) (prop : ProposedSpell)
+    (spell : GameObject) (rawFace kwFace : CardDef) : Except String Game := do
+  let some cs := spellWebSlingingCost? kwFace
+    | throw "That spell has no web-slinging cost"
+  if (g.creaturesControlledBy prop.caster).isEmpty then
+    throw "You control no creature to return for web-slinging (CR 702.188a)"
+  let altFace : CardDef := { rawFace with manaCost := cs.mana }
+  let some altPerm := g.proposalAltCleanPerm? prop altFace
+    | checkCleanAltPermError g prop spell s!"{rawFace.name} can't be cast for its web-slinging cost"
+      return g
+  let fullCs := CostSpec.webSlingingFullCost cs
+  let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.webSlinging]))
+  let g :=
+    if !fullCs.mana.containsX && spell.chosenX.isSome then
+      g.changeObject spell.id (.chosenX (some 0))
+    else g
+  let spell' := (g.findObject? prop.spellId).getD spell
+  let prop' : ProposedSpell :=
+    { prop with
+      chosenAltCast := some .webSlinging
+      webSlingingAnnounced := true
+      altCostSpec? := some fullCs
+      payLife := fullCs.payLife
+      alternativeCost := true
+      origPerm := altPerm }
+  let (_, cost) := prop'.effectiveFaceAndCost g spell'
+  return g.changeProposals
+    #[.chosenAltCast (some .webSlinging), .webSlingingAnnounced true,
+      .altCostSpec (some fullCs), .cost cost, .payLife fullCs.payLife,
+      .alternativeCost true, .origPerm altPerm]
+
 /-- Apply an alternative casting cost choice (Morph face-down CR 702.37a or
 Impending CR 702.176a) to the proposed spell (CR 118.9a / 601.2b,f). -/
 def applyAlternativeCastToProposed (g : Game) (choice : AlternativeCastChoice) (pay : Bool) :
@@ -422,6 +457,7 @@ def applyAlternativeCastToProposed (g : Game) (choice : AlternativeCastChoice) (
   | .escape => applyEscapeToProposed g prop spell rawFace
   | .overload => applyOverloadToProposed g prop spell rawFace kwFace
   | .freeColorless => applyFreeColorlessToProposed g prop spell rawFace
+  | .webSlinging => applyWebSlingingToProposed g prop spell rawFace kwFace
 
 /-- Mark the proposed spell kicked and add the kicker cost. Cannot kick twice. -/
 def applyKickerToProposed (g : Game) (kick : Bool) : Except String Game := do

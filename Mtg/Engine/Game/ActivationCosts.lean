@@ -130,7 +130,8 @@ def payCostPickItemsCheckedCore (g : Game) (p : PlayerId) (abilityId sourceId : 
                 g := g.logMsg msg
             | .custom (.returnToHand ..) =>
               let oName := g.name o
-              g := (g.move id (.hand o.owner) none (cause := some (.costPayment .returnToHand p forObj))).1
+              g := (g.move id (.hand o.owner) none (verb := some .returnToHand) (actor := some p)
+                (cause := some (.costPayment .returnToHand p forObj))).1
               g := g.logMsg s!"{name} returns {oName} to its owner's hand"
             | .custom (.removeCounters _ kind? _) =>
               let chosenKind? : Option CounterKind :=

@@ -86,6 +86,7 @@ import Mtg.Engine.Tests.MysteryBoosterCommander
 import Mtg.Engine.Tests.MysteryBoosterCommanderAcorn
 import Mtg.Engine.Tests.SpecialGuests
 import Mtg.Engine.Tests.TheZetaSet
+import Mtg.Engine.Tests.PromoCards
 
 /-!
 # Engine Test Fixtures

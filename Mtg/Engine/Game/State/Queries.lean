@@ -352,6 +352,15 @@ def counterTimestamp (g : Game) (oid : ObjectId) (k : CounterKind) : Nat × Nat 
     | none => (0, 1)
   | none => (0, 1)
 
+/-- Timestamp `(tier, sub)` when `oid` became suspected (CR 613.7 / 701.60c). -/
+def suspectedTimestamp (g : Game) (oid : ObjectId) : Nat × Nat :=
+  match g.findObject? oid with
+  | some o =>
+    match o.status.suspectedEventIdx with
+    | some idx => if idx < g.events.size then (1, idx) else (0, 1)
+    | none => (0, 1)
+  | none => (0, 1)
+
 /-- Timestamp `(tier, sub)` when `aura` most recently became attached to `hostId` (CR 613.7e). -/
 def attachmentTimestamp (g : Game) (aura : GameObject) (hostId : ObjectId) : Nat × Nat :=
   let cur := if aura.isLkiSnapshot then aura else (g.findObject? aura.id).getD aura
