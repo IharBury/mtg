@@ -910,8 +910,6 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
       | _ =>
         ((if g.stillInGame ctx.controller then some ctx.controller else none),
          (EvalExpr.evalPlayer g env whoExpr).filter g.stillInGame)
-    if !atRandom && chooser?.isNone then (g, #[])
-    else
     Id.run do
       let mut g := g
       for idx in [0:atts.size] do

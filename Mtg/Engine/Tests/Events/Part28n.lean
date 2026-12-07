@@ -131,6 +131,8 @@ private def putTargetedSpellOnStack (g : Game) (caster : PlayerId) (card : CardD
   let g0 := g0.recordPutCounters c1 .plusOnePlusOne 1 (cause := some testCause)
   let g0 := g0.recordPutCounters c2 .plusOnePlusOne 1 (cause := some testCause)
   let g0 := addPermanent g0 (curseAuraDef "P33 Dep Curse") p0 p0
+  let depCurseId := (g0.permanentsOf p0).find? (·.name == "P33 Dep Curse") |>.get!.id
+  let g0 := g0.attachAuraToPlayer (g0.object! depCurseId) p0 (cause := some testCause)
   let g0 := insertObject g0 elfA p1 .exile
   let p1ExileId := (g0.objects.find? (fun o => o.zone == .exile && o.owner == p1)).get!.id
   let gGone := mustApplyRaw g0 p1 .concede
@@ -155,15 +157,22 @@ private def putTargetedSpellOnStack (g : Game) (caster : PlayerId) (card : CardD
     (.permanent (.attachToPlayer bfAuras (.chosenBy p1Owner (.exact 1) { relation := .anyPlayer, pred := .any }) false))).runUntilIdleOrPrompt 0
   let gAuraEmpty := (gGone.runInstruction ctxLive
     (.permanent (.attachToPlayer bfAuras (.chosenBy noPlayer (.exact 1) { relation := .anyPlayer, pred := .any }) false))).runUntilIdleOrPrompt 0
+  -- Single legal player (`p2`, the only living opponent of `p0` after `p1` leaves) still auto-attaches even when chooser is departed/empty:
+  let gAuraDepSingle := (gGone.runInstruction ctxLive
+    (.permanent (.attachToPlayer bfAuras (.chosenBy p1Owner (.exact 1) { relation := .opponent, pred := .any }) false))).runUntilIdleOrPrompt 0
   let gAssimDep := (gGone.runInstruction ctxLive
     (.permanent (.assimilate bfCreatures (some { chooser := .player p1Owner, count := .exact (.const 1) }) false))).runUntilIdleOrPrompt 0
   let gAssimEmpty := (gGone.runInstruction ctxLive
     (.permanent (.assimilate bfCreatures (some { chooser := .player noPlayer, count := .exact (.const 1) }) false))).runUntilIdleOrPrompt 0
-  let allQuiet := #[gTapDep, gTapEmpty, gCtrHyde, gCtrPut, gCtrGen, gAuraDep, gAuraEmpty, gAssimDep, gAssimEmpty].all
+  let allQuiet := #[gTapDep, gTapEmpty, gCtrHyde, gCtrPut, gCtrGen, gAuraDep, gAuraEmpty, gAuraDepSingle, gAssimDep, gAssimEmpty].all
     (fun g => g.pending == .none)
-  mustHold "p33_permanentDepartedChooser" allQuiet &&
+  let singleAutoAttachOk :=
+    (gAuraDep.object! depCurseId).attachedToPlayer == some p0 &&
+    (gAuraEmpty.object! depCurseId).attachedToPlayer == some p0 &&
+    (gAuraDepSingle.object! depCurseId).attachedToPlayer == some p2
+  mustHold "p33_permanentDepartedChooser" (allQuiet && singleAutoAttachOk) &&
   mustHold "p33_permanentDepartedChooser.replay"
-    (replayOk #[gGone, gTapDep, gTapEmpty, gCtrHyde, gCtrPut, gCtrGen, gAuraDep, gAuraEmpty, gAssimDep, gAssimEmpty])
+    (replayOk #[gGone, gTapDep, gTapEmpty, gCtrHyde, gCtrPut, gCtrGen, gAuraDep, gAuraEmpty, gAuraDepSingle, gAssimDep, gAssimEmpty])
 
 #guard
   -- 3. `Interpreter/Player.lean` (`execInspectLibrary` `.outsideTheGame` and `execPlayer` `.choose`):
@@ -298,8 +307,27 @@ private def putTargetedSpellOnStack (g : Game) (caster : PlayerId) (card : CardD
   let c2Ok :=
     gC2.pending == .none &&
     (gC2.object! a2).attachedToPlayer == some p0
-  mustHold "p33_attachAuraToPlayerCandidatePool" (a1PromptOk && a2PromptOk && aDoneOk && b1PromptOk && b2PromptOk && c1Ok && c2Ok) &&
-  mustHold "p33_attachAuraToPlayerCandidatePool.replay" (replayOk #[g0, gA1, gA2, gADone, gB1, gB2, gC0, gC1, gC2])
+  -- (d) `atRandom = true` multi-Aura `.attachToPlayer` with `whoExpr = .triggerPlayer .actor`:
+  --     when `p1` concedes during `a1`'s random choice (`#[p1, p2]`), `a1` auto-attaches to `p2`,
+  --     and `ContStep`'s `.attachAuraToRandomPlayer` rest loop filters departed `p1` out of
+  --     `whoExpr` so `a2` ALSO auto-attaches to living `p2` (never attaching to or rolling with `p1`).
+  let randCtx : InterpCtx := {
+    controller := p0
+    triggerPlayers := #[(.actor, p1), (.actor, p2)]
+    oneShotEffectId := ⟨910⟩
+  }
+  let gD1 := (g0.runInstruction randCtx
+    (.permanent (.attachToPlayer bfAuras (.triggerPlayer .actor) true))).runUntilIdleOrPrompt 0
+  let d1Ok := gD1.pending == .resolveRandom (.chooseIndex 2)
+  let gD2 := mustApplyRaw gD1 p1 .concede
+  let d2Ok :=
+    gD2.pending == .none &&
+    (gD2.object! a1).attachedToPlayer == some p2 &&
+    (gD2.object! a2).attachedToPlayer == some p2
+  mustHold "p33_attachAuraToPlayerCandidatePool"
+    (a1PromptOk && a2PromptOk && aDoneOk && b1PromptOk && b2PromptOk && c1Ok && c2Ok && d1Ok && d2Ok) &&
+  mustHold "p33_attachAuraToPlayerCandidatePool.replay"
+    (replayOk #[g0, gA1, gA2, gADone, gB1, gB2, gC0, gC1, gC2, gD1, gD2])
 
 #guard
   -- 6. Multi-spell `.copyStackObject` (`chooseOne = false`, `mayNewTargets = true`) and

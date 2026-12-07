@@ -1057,13 +1057,16 @@ namespace Game
               g := g.attachAuraToPlayer aura targetP (cause := some cause)
       if !restAtts.isEmpty then
         let env := interpEnv g ctx
-        let candidates := EvalExpr.evalPlayer g env whoExpr
+        let candidates :=
+          (match whoExpr with
+           | .chosenBy _ _ filter => EvalExpr.evalPlayer g env (.matching filter.relation filter.pred)
+           | _ => EvalExpr.evalPlayer g env whoExpr).filter g.stillInGame
         let mut paused := false
         for idx in [0:restAtts.size] do
           if !paused then
             let aid := restAtts[idx]!
             if let some liveAtt := (g.findObject? aid).filter (·.isOnBattlefield) then
-              let legal := candidates.filter (fun q => g.auraObjCanEnchantPlayer q liveAtt)
+              let legal := candidates.filter (fun q => g.stillInGame q && g.auraObjCanEnchantPlayer q liveAtt)
               if legal.size == 1 then
                 g := g.attachAuraToPlayer liveAtt legal[0]! (cause := some cause)
               else if legal.size > 1 then

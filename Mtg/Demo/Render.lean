@@ -894,7 +894,7 @@ def chooseTargetsPending (g : Game) (p : PlayerId) : String :=
   | .attachAuraToPlayer auraId opponents _ _ =>
     let aName := ((g.findObject? auraId).map g.name).getD "the Aura"
     let names := (List.range opponents.size).map fun i => s!"{i} {(g.player opponents[i]!).name}"
-    s!"choose an opponent to attach {aName} to: {String.intercalate ", " names}"
+    s!"choose a player to attach {aName} to: {String.intercalate ", " names}"
   | .flashbackCost options =>
     let opts := (List.range options.size).map fun i => s!"{i} {CostSpec.toNotation options[i]!}"
     s!"choose a flashback cost (CR 702.34a): {String.intercalate ", " opts}"
