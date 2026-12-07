@@ -42,44 +42,52 @@ open Mtg.Engine
 #guard deckListEntry? "Lightning Bolt" == some (1, "Lightning Bolt")
 #guard deckListEntry? "2 Shock" == some (2, "Shock")
 
--- One guard so the supported catalog is built once.
+-- Test lookup, syntax, headers, errors, and sideboards against a small local card slice
+-- so compile-time `#guard`s do not initialize full `supportedCatalogCards` in bytecode
+-- (full-catalog `supportedCard?` and `hobbitRed` deck-list checks run natively in `OracleRoundtrip.lean`).
+private def sampleDeckCatalog : Array CardDef := #[
+  Catalog.lightningBolt,
+  Catalog.mountain,
+  Catalog.shock,
+  Catalog.giantGrowth,
+  Catalog.forest
+]
+
 #guard
-  (supportedCard? "Lightning Bolt").isSome &&
-    (supportedCard? "lightning bolt").isSome &&
-    (supportedCard? "Mountain").isSome &&
-    (supportedCard? "Bofur, Reliable Guardian").isSome &&
-    (supportedCard? "Elvish Archdruid").isSome &&
-    (supportedCard? "Black Lotus").isNone &&
-    (supportedCard? "Treasure").isNone &&
-    (match parseDeckList #["4 Lightning Bolt", "20 Mountain"] with
+  (findCardIn? sampleDeckCatalog "Lightning Bolt").isSome &&
+    (findCardIn? sampleDeckCatalog "lightning bolt").isSome &&
+    (findCardIn? sampleDeckCatalog "Mountain").isSome &&
+    (findCardIn? sampleDeckCatalog "Black Lotus").isNone &&
+    (findCardIn? sampleDeckCatalog "Treasure").isNone &&
+    (match parseDeckListIn sampleDeckCatalog #["4 Lightning Bolt", "20 Mountain"] with
       | .ok cards =>
         cards.size == 24 &&
           cards[0]!.name == "Lightning Bolt" &&
           cards[4]!.name == "Mountain"
       | .error _ => false) &&
-    (match parseDeckList #["# comment", "", "Shock"] with
+    (match parseDeckListIn sampleDeckCatalog #["# comment", "", "Shock"] with
       | .ok cards => cards.size == 1 && cards[0]!.name == "Shock"
       | .error _ => false) &&
-    (match parseDeckList #["1x Giant Growth"] with
+    (match parseDeckListIn sampleDeckCatalog #["1x Giant Growth"] with
       | .ok cards => cards.size == 1 && cards[0]!.name == "Giant Growth"
       | .error _ => false) &&
-    (match parseDeckList #["black lotus"] with
+    (match parseDeckListIn sampleDeckCatalog #["black lotus"] with
       | .error msg => msg == "line 1: unsupported card: black lotus"
       | .ok _ => false) &&
-    (match parseDeckList #["# only comments"] with
+    (match parseDeckListIn sampleDeckCatalog #["# only comments"] with
       | .error msg => msg == "Deck list is empty"
       | .ok _ => false) &&
-    (match parseDeckList #["0 Mountain"] with
+    (match parseDeckListIn sampleDeckCatalog #["0 Mountain"] with
       | .error msg => msg == "line 1: count must be at least 1"
       | .ok _ => false) &&
-    (match parseDeckList #["Deck", "2 Lightning Bolt", "Sideboard", "1 Shock"] with
+    (match parseDeckListIn sampleDeckCatalog #["Deck", "2 Lightning Bolt", "Sideboard", "1 Shock"] with
       | .ok cards =>
         cards.size == 2 && cards.all (fun c => c.name == "Lightning Bolt")
       | .error _ => false) &&
-    (match parseDeckListWithSideboard #["Deck", "2 Lightning Bolt", "Sideboard", "1 Shock"] with
+    (match parseDeckListWithSideboardIn sampleDeckCatalog #["Deck", "2 Lightning Bolt", "Sideboard", "1 Shock"] with
       | .ok (_, side) => side.size == 1 && side.all (fun c => c.name == "Shock")
       | .error _ => false) &&
-    (match parseDeckList #["40 Forest"] with
+    (match parseDeckListIn sampleDeckCatalog #["40 Forest"] with
       | .ok cards => cards.size == 40 && cards.all (fun c => c.name == "Forest")
       | .error _ => false)
 

@@ -67,7 +67,11 @@ private partial def runTrampolineLoop (g : Game) : Game :=
           (!g.continuations.isEmpty || !g.tasks.isEmpty) then
         g.completeActiveResolutions
       else g
-  else if g.pending != .none || g.afterRandom != .none || g.tasks.size ≤ stop then
+  else if g.pending != .none || g.tasks.size ≤ stop ||
+      (g.afterRandom != .none &&
+        !(match g.tasks.back? with
+          | some (.work (.restorePending (.resolveRandom _) ..)) => true
+          | _ => false)) then
     g
   else
     match g.tasks.back? with

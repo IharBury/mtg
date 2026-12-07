@@ -130,6 +130,8 @@ inductive PostStep where
   | resumeTriggerModesAfterLeave (p : PlayerId) (objectId : ObjectId)
       (minTotal maxTotal : Nat) (chosen : Array Nat)
   | resumeProposalCostAfterLeave (p : PlayerId) (savedP : Pending)
+  | resumeAdditionalSacrificeAfterLeave (p : PlayerId)
+  | resumeAssistPlayerAfterLeave (p : PlayerId)
   | resumeAssistPayAfterLeave (p : PlayerId)
   | runAfterRandom (after : AfterRandom)
   | finishEndCombatPhase (remainingStackIds : Array ObjectId) (actor : PlayerId)
@@ -363,7 +365,7 @@ inductive InterpObjectsAction where
   /-- Iterate `body` over each chosen object bound to `v` (e.g. Sylvan Library). -/
   | forEachChosenObjects (v : VarId) (body : Instruction)
   /-- Execute one sequential pick step (e.g. Expressive Iteration) and advance to the next pick. -/
-  | sequentialPickStep (owner : PlayerId) (remaining : Array ObjectId)
+  | sequentialPickStep (chooser owner : PlayerId) (remaining : Array ObjectId)
       (picks : Array (DestZoneSpec × MoveMods)) (rest : RestPlacement) (cause : EventCause)
 deriving Inhabited, BEq
 
@@ -515,6 +517,14 @@ inductive InterpCont where
   | afterProliferateLoop (remainingPids : Array PlayerId) (times : Nat)
   /-- Remaining players in a multi-player APNAP CR 701.57a Discover loop. -/
   | afterDiscoverPlayersLoop (remainingPids : Array PlayerId) (maxMv : Nat) (cause : EventCause)
+  /-- Remaining players in a multi-player APNAP CR 705 coin-flip loop. -/
+  | afterFlipCoinLoop (remainingPids : Array PlayerId) (onWin onLose : Instruction)
+      (cause : EventCause)
+  /-- Remaining players in a multi-player APNAP CR 706 die-roll loop. -/
+  | afterRollDieLoop (remainingPids : Array PlayerId) (sides : Nat) (cause : EventCause)
+  /-- Remaining spells in a pause-safe multi-spell `.counterStack` (`ifMatchingToBattlefield? = some pred`) loop. -/
+  | afterCounterStackMatchingLoop (remainingIds : Array ObjectId)
+      (exileInstead ifPermCastFree : Bool) (pred : ObjectPred) (cause : EventCause)
   /-- Remaining players in a multi-player APNAP pause-safe `.conjure` loop. -/
   | afterConjureLoop (remainingPids : Array PlayerId) (cards : Array CardDef)
       (dest : DestZoneSpec) (tapped : Bool) (extraCounters : CounterBag)
@@ -600,7 +610,7 @@ inductive InterpCont where
       (matchPred : ObjectPred) (limit : Nat)
       (hits missed : Array ObjectId)
       (done : Array (PlayerId × Array ObjectId × Array ObjectId))
-      (action : InspectAction) (rest : RestPlacement) (chooser : PlayerId)
+      (action : InspectAction) (rest : RestPlacement) (chooser? : Option PlayerId)
       (cause : EventCause) (pendingTop? : Option ObjectId := none)
   /-- Deliver post-replacement battlefield-entry `StepOutcome` to an enclosing
   `.bindClose` once `.revealUntil` battlefield placement finishes resuming. -/

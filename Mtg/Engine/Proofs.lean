@@ -2,7 +2,12 @@ import Mtg.Engine.Proofs.Primitives
 import Mtg.Engine.Proofs.TypeLine
 import Mtg.Engine.Proofs.Deck
 import Mtg.Engine.Proofs.ColorMana
-import Mtg.Engine.Proofs.CardAst
+import Mtg.Engine.Proofs.CardAstExprFold
+import Mtg.Engine.Proofs.CardAstFold
+import Mtg.Engine.Proofs.CardAstExprTransform
+import Mtg.Engine.Proofs.CardAstTransform
+import Mtg.Engine.Proofs.CardAstTextChange
+import Mtg.Engine.Proofs.CardAstContracts
 import Mtg.Engine.Proofs.ParserText
 
 /-!

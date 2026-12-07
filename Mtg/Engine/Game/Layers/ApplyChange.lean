@@ -269,59 +269,177 @@ def applyRulesEvent (g : Game) (r : RulesEvent) (evIdx? : Option Nat := none) : 
   | .continuousEffect e => g.applyContinuousEffectEvent e
   | .delayedTrigger e => g.applyDelayedTriggerEvent e
 
+@[noinline] private def captureExilePermsOnMove (g : Game) (c : GameChange) :
+    Option (ObjectId × Array PlayPermission) :=
+  match c with
+  | .rules (.zone (.moved before after .exile _ ..)) =>
+    let newId : ObjectId := after.id.getD ⟨g.nextObjectId⟩
+    match before.id.bind (fun bid => (g.findObject? bid).filter (·.zone == .exile)) with
+    | some oldEx =>
+      if g.activeEffects.any (fun (_, s) =>
+          match s with
+          | .permission _ (.playFromExile oid _) _ => oid == oldEx.id
+          | _ => false) then
+        some (newId, g.activePlayPermissions oldEx)
+      else none
+    | none => none
+  | _ => none
+
+@[noinline] private def changeMayAffectLayer2 (g : Game) (c : GameChange) : Bool :=
+  let hasLayer2Ctrl : Bool :=
+    g.activeEffects.any fun (_, s) =>
+      match s with
+      | .layered _ (.control _) _ => true
+      | _ => false
+  match c with
+  | .rules (.continuousEffect (.created _ sp)) =>
+    match sp with
+    | .layered _ (.control _) _ | .layered _ (.copy _) _ => true
+    | _ => false
+  | .rules (.continuousEffect (.expired _ _)) =>
+    g.activeEffects.any fun (_, s) =>
+      match s with
+      | .layered _ (.control _) _ | .layered _ (.copy _) _ => true
+      | _ => false
+  | .rules (.player (.leftGame _)) | .rules (.player (.lost _ _)) => true
+  | .engine (.materializeObject obj _ _) =>
+    obj.zone == .battlefield ||
+      (g.findObject? obj.id).any (·.zone == .battlefield) ||
+      hasLayer2Ctrl
+  | .rules (.zone _) => hasLayer2Ctrl
+  | .rules (.permanent (.tapped _ _))
+  | .rules (.permanent (.untapped _))
+  | .rules (.permanent (.phasedOut _ _))
+  | .rules (.permanent (.phasedIn _ _))
+  | .rules (.permanent (.transformed _ _))
+  | .rules (.permanent (.turnedFaceUp _))
+  | .rules (.permanent (.turnedFaceDown _))
+  | .rules (.permanent (.attached ..))
+  | .rules (.permanent (.unattached ..))
+  | .rules (.permanent (.counters (.object _) _ _ _)) =>
+    hasLayer2Ctrl
+  | _ => false
+
+private def setPhasedFields (st : Game) (oid : ObjectId) (pIdx? : Option Nat)
+    (pCtrl? : Option PlayerId) : Game :=
+  match st.findObjectIdx? oid with
+  | some i =>
+    let o := st.objects[i]!
+    st.setObjectAt i
+      { o with status := { o.status with phasedOutEventIdx := pIdx?, phasedOutController := pCtrl? } }
+  | none => st
+
+@[noinline] private def updatePhasedOutTracking (g g1 : Game) (c : GameChange)
+    (evIdx? : Option Nat) : Game :=
+  match c with
+  | .rules (.permanent (.phasedOut object _)) =>
+    match object.id with
+    | some oid =>
+      let preObj? := g.findObject? oid
+      let postObj? := g1.findObject? oid
+      let pCtrl? :=
+        object.controller
+          |>.orElse (fun _ => preObj?.bind g.controllerOf)
+          |>.orElse (fun _ => postObj?.bind (·.defaultController))
+          |>.orElse (fun _ => postObj?.bind (·.controller))
+          |>.orElse (fun _ => postObj?.map (·.owner))
+      setPhasedFields g1 oid evIdx? pCtrl?
+    | none => g1
+  | .rules (.zone (.moved before after _ .battlefield ..)) =>
+    if !after.phasedOut then g1
+    else
+      let newId : ObjectId := after.id.getD ⟨g.nextObjectId⟩
+      let prevSame? :=
+        before.id.bind fun bid =>
+          if after.id == some bid then g.findObject? bid else none
+      let setFresh : Game :=
+        let gIdx := setPhasedFields g1 newId evIdx? none
+        let pCtrl? :=
+          match gIdx.findObject? newId with
+          | some fresh =>
+            (gIdx.controllerOf fresh)
+              |>.orElse (fun _ => after.controller)
+              |>.orElse (fun _ => fresh.defaultController)
+              |>.orElse (fun _ => fresh.controller)
+              |>.orElse (fun _ => some fresh.owner)
+          | none => after.controller
+        setPhasedFields gIdx newId evIdx? pCtrl?
+      match prevSame? with
+      | some prev =>
+        if prev.zone == .battlefield && prev.status.phasedOut then
+          setPhasedFields g1 newId prev.status.phasedOutEventIdx prev.status.phasedOutController
+        else setFresh
+      | none => setFresh
+  | .rules (.zone (.created object controller)) =>
+    if object.zone != .battlefield || !object.phasedOut then g1
+    else
+      let newId : ObjectId := object.id.getD ⟨g.nextObjectId⟩
+      let gIdx := setPhasedFields g1 newId evIdx? none
+      let pCtrl? :=
+        match gIdx.findObject? newId with
+        | some fresh =>
+          (gIdx.controllerOf fresh)
+            |>.orElse (fun _ => object.controller)
+            |>.orElse (fun _ => some controller)
+        | none => object.controller.orElse (fun _ => some controller)
+      setPhasedFields gIdx newId evIdx? pCtrl?
+  | .engine (.materializeObject obj _ isInitial) =>
+    if obj.zone == .battlefield && obj.status.phasedOut then
+      let prev? := g.findObject? obj.id
+      if !isInitial && prev?.any (fun p => p.zone == .battlefield && p.status.phasedOut) then
+        let pIdx? := obj.status.phasedOutEventIdx.orElse (fun _ => prev?.bind (·.status.phasedOutEventIdx))
+        let pCtrl? := obj.status.phasedOutController.orElse (fun _ => prev?.bind (·.status.phasedOutController))
+        setPhasedFields g1 obj.id pIdx? pCtrl?
+      else
+        let pIdx? := obj.status.phasedOutEventIdx.orElse (fun _ => evIdx?)
+        let gIdx := setPhasedFields g1 obj.id pIdx? obj.status.phasedOutController
+        let pCtrl? :=
+          obj.status.phasedOutController.orElse fun _ =>
+            match gIdx.findObject? obj.id with
+            | some fresh =>
+              (gIdx.controllerOf fresh)
+                |>.orElse (fun _ => fresh.defaultController)
+                |>.orElse (fun _ => fresh.controller)
+                |>.orElse (fun _ => some fresh.owner)
+            | none => obj.controller.orElse (fun _ => some obj.owner)
+        setPhasedFields gIdx obj.id pIdx? pCtrl?
+    else if obj.status.phasedOutController.isSome || obj.status.phasedOutEventIdx.isSome then
+      setPhasedFields g1 obj.id none none
+    else g1
+  | _ => g1
+
+@[noinline] private def syncBattlefieldControlChanges (g2 : Game) (c : GameChange)
+    (preBf : Array (ObjectId × Option PlayerId)) : Game := Id.run do
+  let nonInitMatId? : Option ObjectId :=
+    match c with
+    | .engine (.materializeObject obj _ false) => some obj.id
+    | _ => none
+  let mut gOut := g2
+  for o' in g2.zoneObjects .battlefield do
+    let (postCtrl, applied) := g2.effectiveControllerWithApplied o'
+    let (sick', cc') :=
+      match preBf.find? (·.1 == o'.id) with
+      | some (_, preCtrl) =>
+        let ctrlChangedNow := preCtrl != postCtrl
+        (o'.status.summoningSick || ctrlChangedNow,
+         o'.status.controlChanged || ctrlChangedNow || !applied.isEmpty)
+      | none =>
+        let matArrival := nonInitMatId? == some o'.id
+        (o'.status.summoningSick || matArrival,
+         o'.status.controlChanged || !applied.isEmpty)
+    if sick' != o'.status.summoningSick || cc' != o'.status.controlChanged then
+      if let some idx := gOut.findObjectIdx? o'.id then
+        gOut := gOut.setObjectAt idx
+          { o' with status := { o'.status with summoningSick := sick', controlChanged := cc' } }
+  return gOut
+
 /-- Process one `GameChange` in isolation, maintaining authoritative
 `exilePlayPermissions`, `phasedOutController`/`phasedOutEventIdx`, $O(1)$
 CR 613.7 timestamp indices, and incremental CR 302.6 `summoningSick`/`controlChanged`
 status deterministically across live execution and `replayEvent`. -/
 def applyChange (g : Game) (c : GameChange) (evIdx? : Option Nat := none) : Game :=
-  let capturedExilePerms? : Option (ObjectId × Array PlayPermission) :=
-    match c with
-    | .rules (.zone (.moved before after .exile _ ..)) =>
-      let newId : ObjectId := after.id.getD ⟨g.nextObjectId⟩
-      match before.id.bind (fun bid => (g.findObject? bid).filter (·.zone == .exile)) with
-      | some oldEx =>
-        if g.activeEffects.any (fun (_, s) =>
-            match s with
-            | .permission _ (.playFromExile oid _) _ => oid == oldEx.id
-            | _ => false) then
-          some (newId, g.activePlayPermissions oldEx)
-        else none
-      | none => none
-    | _ => none
-  let hasLayer2Ctrl (st : Game) : Bool :=
-    st.activeEffects.any fun (_, s) =>
-      match s with
-      | .layered _ (.control _) _ => true
-      | _ => false
-  let mayAffectLayer2 : Bool :=
-    match c with
-    | .rules (.continuousEffect (.created _ sp)) =>
-      match sp with
-      | .layered _ (.control _) _ | .layered _ (.copy _) _ => true
-      | _ => false
-    | .rules (.continuousEffect (.expired _ _)) =>
-      g.activeEffects.any fun (_, s) =>
-        match s with
-        | .layered _ (.control _) _ | .layered _ (.copy _) _ => true
-        | _ => false
-    | .rules (.player (.leftGame _)) | .rules (.player (.lost _ _)) => true
-    | .engine (.materializeObject obj _ _) =>
-      obj.zone == .battlefield ||
-        (g.findObject? obj.id).any (·.zone == .battlefield) ||
-        hasLayer2Ctrl g
-    | .rules (.zone _) => hasLayer2Ctrl g
-    | .rules (.permanent (.tapped _ _))
-    | .rules (.permanent (.untapped _))
-    | .rules (.permanent (.phasedOut _ _))
-    | .rules (.permanent (.phasedIn _ _))
-    | .rules (.permanent (.transformed _ _))
-    | .rules (.permanent (.turnedFaceUp _))
-    | .rules (.permanent (.turnedFaceDown _))
-    | .rules (.permanent (.attached ..))
-    | .rules (.permanent (.unattached ..))
-    | .rules (.permanent (.counters (.object _) _ _ _)) =>
-      hasLayer2Ctrl g
-    | _ => false
+  let capturedExilePerms? := captureExilePermsOnMove g c
+  let mayAffectLayer2 := changeMayAffectLayer2 g c
   let preBf : Array (ObjectId × Option PlayerId) :=
     if !mayAffectLayer2 then #[]
     else
@@ -339,127 +457,9 @@ def applyChange (g : Game) (c : GameChange) (evIdx? : Option Nat := none) : Game
         g1.setObjectAt i { o with exilePlayPermissions := some perms }
       | none => g1
     | none => g1
-  let setPhasedFields (st : Game) (oid : ObjectId) (pIdx? : Option Nat)
-      (pCtrl? : Option PlayerId) : Game :=
-    match st.findObjectIdx? oid with
-    | some i =>
-      let o := st.objects[i]!
-      st.setObjectAt i
-        { o with status := { o.status with phasedOutEventIdx := pIdx?, phasedOutController := pCtrl? } }
-    | none => st
-  let g2 :=
-    match c with
-    | .rules (.permanent (.phasedOut object _)) =>
-      match object.id with
-      | some oid =>
-        let preObj? := g.findObject? oid
-        let postObj? := g1.findObject? oid
-        let pCtrl? :=
-          object.controller
-            |>.orElse (fun _ => preObj?.bind g.controllerOf)
-            |>.orElse (fun _ => postObj?.bind (·.defaultController))
-            |>.orElse (fun _ => postObj?.bind (·.controller))
-            |>.orElse (fun _ => postObj?.map (·.owner))
-        setPhasedFields g1 oid evIdx? pCtrl?
-      | none => g1
-    | .rules (.zone (.moved before after _ .battlefield ..)) =>
-      if !after.phasedOut then g1
-      else
-        let newId : ObjectId := after.id.getD ⟨g.nextObjectId⟩
-        let prevSame? :=
-          before.id.bind fun bid =>
-            if after.id == some bid then g.findObject? bid else none
-        match prevSame? with
-        | some prev =>
-          if prev.zone == .battlefield && prev.status.phasedOut then
-            setPhasedFields g1 newId prev.status.phasedOutEventIdx prev.status.phasedOutController
-          else
-            let gIdx := setPhasedFields g1 newId evIdx? none
-            let pCtrl? :=
-              match gIdx.findObject? newId with
-              | some fresh =>
-                (gIdx.controllerOf fresh)
-                  |>.orElse (fun _ => after.controller)
-                  |>.orElse (fun _ => fresh.defaultController)
-                  |>.orElse (fun _ => fresh.controller)
-                  |>.orElse (fun _ => some fresh.owner)
-              | none => after.controller
-            setPhasedFields gIdx newId evIdx? pCtrl?
-        | none =>
-          let gIdx := setPhasedFields g1 newId evIdx? none
-          let pCtrl? :=
-            match gIdx.findObject? newId with
-            | some fresh =>
-              (gIdx.controllerOf fresh)
-                |>.orElse (fun _ => after.controller)
-                |>.orElse (fun _ => fresh.defaultController)
-                |>.orElse (fun _ => fresh.controller)
-                |>.orElse (fun _ => some fresh.owner)
-            | none => after.controller
-          setPhasedFields gIdx newId evIdx? pCtrl?
-    | .rules (.zone (.created object controller)) =>
-      if object.zone != .battlefield || !object.phasedOut then g1
-      else
-        let newId : ObjectId := object.id.getD ⟨g.nextObjectId⟩
-        let gIdx := setPhasedFields g1 newId evIdx? none
-        let pCtrl? :=
-          match gIdx.findObject? newId with
-          | some fresh =>
-            (gIdx.controllerOf fresh)
-              |>.orElse (fun _ => object.controller)
-              |>.orElse (fun _ => some controller)
-          | none => object.controller.orElse (fun _ => some controller)
-        setPhasedFields gIdx newId evIdx? pCtrl?
-    | .engine (.materializeObject obj _ isInitial) =>
-      if obj.zone == .battlefield && obj.status.phasedOut then
-        let prev? := g.findObject? obj.id
-        if !isInitial && prev?.any (fun p => p.zone == .battlefield && p.status.phasedOut) then
-          let pIdx? := obj.status.phasedOutEventIdx.orElse (fun _ => prev?.bind (·.status.phasedOutEventIdx))
-          let pCtrl? := obj.status.phasedOutController.orElse (fun _ => prev?.bind (·.status.phasedOutController))
-          setPhasedFields g1 obj.id pIdx? pCtrl?
-        else
-          let pIdx? := obj.status.phasedOutEventIdx.orElse (fun _ => evIdx?)
-          let gIdx := setPhasedFields g1 obj.id pIdx? obj.status.phasedOutController
-          let pCtrl? :=
-            obj.status.phasedOutController.orElse fun _ =>
-              match gIdx.findObject? obj.id with
-              | some fresh =>
-                (gIdx.controllerOf fresh)
-                  |>.orElse (fun _ => fresh.defaultController)
-                  |>.orElse (fun _ => fresh.controller)
-                  |>.orElse (fun _ => some fresh.owner)
-              | none => obj.controller.orElse (fun _ => some obj.owner)
-          setPhasedFields gIdx obj.id pIdx? pCtrl?
-      else
-        if obj.status.phasedOutController.isSome || obj.status.phasedOutEventIdx.isSome then
-          setPhasedFields g1 obj.id none none
-        else g1
-    | _ => g1
+  let g2 := updatePhasedOutTracking g g1 c evIdx?
   if !mayAffectLayer2 then g2
-  else
-    let nonInitMatId? : Option ObjectId :=
-      match c with
-      | .engine (.materializeObject obj _ false) => some obj.id
-      | _ => none
-    Id.run do
-      let mut gOut := g2
-      for o' in g2.zoneObjects .battlefield do
-        let (postCtrl, applied) := g2.effectiveControllerWithApplied o'
-        let (sick', cc') :=
-          match preBf.find? (·.1 == o'.id) with
-          | some (_, preCtrl) =>
-            let ctrlChangedNow := preCtrl != postCtrl
-            (o'.status.summoningSick || ctrlChangedNow,
-             o'.status.controlChanged || ctrlChangedNow || !applied.isEmpty)
-          | none =>
-            let matArrival := nonInitMatId? == some o'.id
-            (o'.status.summoningSick || matArrival,
-             o'.status.controlChanged || !applied.isEmpty)
-        if sick' != o'.status.summoningSick || cc' != o'.status.controlChanged then
-          if let some idx := gOut.findObjectIdx? o'.id then
-            gOut := gOut.setObjectAt idx
-              { o' with status := { o'.status with summoningSick := sick', controlChanged := cc' } }
-      return gOut
+  else syncBattlefieldControlChanges g2 c preBf
 
 end Game
 end Mtg.Engine

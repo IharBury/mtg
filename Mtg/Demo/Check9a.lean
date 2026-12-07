@@ -1,5 +1,5 @@
 import Mtg.Engine.Tests.Builders
-import Mtg.Demo
+import Mtg.Demo.Cli
 import Mtg.Engine.Fixture
 
 open Mtg.Engine
@@ -25,13 +25,6 @@ open Mtg.Demo.Render
     opt.players[0]!.name == "Elspeth" && opt.players[0]!.deck == .welcome .white &&
     opt.players[1]!.name == "Chandra" && opt.players[1]!.deck == .welcome .red
   | _ => false
-
-
-#guard
-  match parseDeckList (hobbitRed.map (·.name)) with
-  | .ok cards =>
-    cards.size == 40 && cards.map (·.name) == hobbitRed.map (·.name)
-  | .error _ => false
 
 
 /- Phase 33 Item 4: `randomChoiceLines`, `parseAttackDest`, and `applyTap` read

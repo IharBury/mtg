@@ -41,38 +41,38 @@ Parley, surveil-reveal, shared keywords, Promise of Loyalty, Troi, and T'Pring. 
           return some { st with steps := steps.push (none, .player (.addMana .you mp)), idx := idx + 2 }
 
   -- 2a0b. 4-sentence `Emergent Ultimatum` (runs before `tryParseLibrarySeqIdiom?`)
-  if sLow == "search your library for up to three monocolored cards with different names and exile them" &&
-      idx + 3 < sents.size then
-    let s1 := lower (cleanClause sents[idx + 1]!)
-    let s2 := lower (cleanClause sents[idx + 2]!)
-    let s3 := lower (cleanClause sents[idx + 3]!)
-    if s1 == "an opponent chooses one of those cards" &&
-        s2 == "shuffle that card into your library" &&
-        s3 == "you may cast the other cards without paying their mana costs" then
-      let (v0, ctx1) := ctx.allocVar
-      let (v1, ctx2) := ctx1.allocVar
-      let searchSpec : SearchLibrarySpec := {
-        searcher := .you
-        zones := .libraryOf .you
-        count := .upTo (.const 3)
-        filter := .colorCount .eq 1
-        groupConstraint? := some .distinctNames
-        dest := .exile
-        shuffle := false
-      }
-      let oppPick : Instruction := .moveZone (.stepObjects v0) (.library .owner .shuffledIn false) .put {
-        choice? := some { chooser := .player (.chosenBy .you (.exact 1) .opponent), count := .exact (.const 1) }
-      }
-      let castOthers : Instruction := .stack (.mayCastOrPlay (.diff (.stepObjects v0) (.stepObjects v1)) {
-        duration := .untilEndOfTurn, landsAllowed := false, castNow := true, freeCast := true
-      })
-      return some {
-        ctx := ctx2
-        steps := steps.push (some v0, .player (.searchLibrary searchSpec))
-                      |>.push (some v1, oppPick)
-                      |>.push (none, castOthers)
-        idx := idx + 4
-      }
+  if sLow == "search your library for up to three monocolored cards with different names and exile them" then
+    if h3 : idx + 3 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      let s2 := lower (cleanClause sents[idx + 2])
+      let s3 := lower (cleanClause sents[idx + 3])
+      if s1 == "an opponent chooses one of those cards" &&
+          s2 == "shuffle that card into your library" &&
+          s3 == "you may cast the other cards without paying their mana costs" then
+        let (v0, ctx1) := ctx.allocVar
+        let (v1, ctx2) := ctx1.allocVar
+        let searchSpec : SearchLibrarySpec := {
+          searcher := .you
+          zones := .libraryOf .you
+          count := .upTo (.const 3)
+          filter := .colorCount .eq 1
+          groupConstraint? := some .distinctNames
+          dest := .exile
+          shuffle := false
+        }
+        let oppPick : Instruction := .moveZone (.stepObjects v0) (.library .owner .shuffledIn false) .put {
+          choice? := some { chooser := .player (.chosenBy .you (.exact 1) .opponent), count := .exact (.const 1) }
+        }
+        let castOthers : Instruction := .stack (.mayCastOrPlay (.diff (.stepObjects v0) (.stepObjects v1)) {
+          duration := .untilEndOfTurn, landsAllowed := false, castNow := true, freeCast := true
+        })
+        return some {
+          ctx := ctx2
+          steps := steps.push (some v0, .player (.searchLibrary searchSpec))
+                        |>.push (some v1, oppPick)
+                        |>.push (none, castOthers)
+          idx := idx + 4
+        }
 
   -- 2a1. Multi-sentence Parley
   if sLow == "each player reveals the top card of their library, then draws a card" then
@@ -455,10 +455,10 @@ and `", then reveal/exile/look"` library sequences. -/
           return some { ctx := { ctx3 with lastRevealUntilPred? := revPred? }, steps := steps.push (v1?, i1) |>.push (some v2, inspI), idx := idx + consumed }
   return none
 
-/-- Sections 2c2–2d: Cloak and Dagger, Super-Adaptoid, choose-a-counter,
-Salt Vampire, Vulcan Mind-Meld, Pavel Chekov, and opponent-reveal discard/exile. -/
-@[noinline] private def tryParseHandAndCounterMultiIdiom?
-    (qp : QuotedAbilityParsers) (sents : Array String) (sl : LowerSlice) (st : EffectLoopState) :
+/-- Sections 2c2–2c7: Cloak and Dagger, Super-Adaptoid, choose-a-counter,
+Salt Vampire, Vulcan Mind-Meld, and Pavel Chekov. -/
+@[noinline] private def tryParseHandAndCounterMultiIdiomA?
+    (sents : Array String) (sl : LowerSlice) (st : EffectLoopState) :
     Option EffectLoopState := Id.run do
   let ctx := st.ctx
   let steps := st.steps
@@ -579,6 +579,17 @@ Salt Vampire, Vulcan Mind-Meld, Pavel Chekov, and opponent-reveal discard/exile.
               idx := idx + 3
             }
 
+  return none
+
+/-- Sections 2d–2d1c: opponent-reveal discard/exile, Council's dilemma, and Sylvan Library. -/
+@[noinline] private def tryParseHandAndCounterMultiIdiomB?
+    (qp : QuotedAbilityParsers) (sents : Array String) (sl : LowerSlice) (st : EffectLoopState) :
+    Option EffectLoopState := Id.run do
+  let ctx := st.ctx
+  let steps := st.steps
+  let idx := st.idx
+  let sLow := sl.low
+
   -- 2d. 3-sentence `"<opponent> reveals ... You choose <card> ... <who> discards/exiles that card."`
   if sl.endsWithLow " reveals their hand" || sLow.contains " reveals a number of cards from their hand equal to " then
     if h2 : idx + 2 < sents.size then
@@ -677,6 +688,14 @@ Salt Vampire, Vulcan Mind-Meld, Pavel Chekov, and opponent-reveal discard/exile.
             }
 
   return none
+
+/-- Sections 2c2–2d: Cloak and Dagger, Super-Adaptoid, choose-a-counter,
+Salt Vampire, Vulcan Mind-Meld, Pavel Chekov, and opponent-reveal discard/exile. -/
+@[noinline] private def tryParseHandAndCounterMultiIdiom?
+    (qp : QuotedAbilityParsers) (sents : Array String) (sl : LowerSlice) (st : EffectLoopState) :
+    Option EffectLoopState :=
+  (tryParseHandAndCounterMultiIdiomA? sents sl st).orElse fun _ =>
+  tryParseHandAndCounterMultiIdiomB? qp sents sl st
 
 /-- Sections 2d2–2e: multi-sentence reflexive/delayed triggers, multi-sentence
 `for each`, discard-count follow-ups, and `instead choose` target alt-domains. -/

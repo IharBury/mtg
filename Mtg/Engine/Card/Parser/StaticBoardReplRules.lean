@@ -34,10 +34,9 @@ private def parseFlexCounterCount? (rawC : String) : Option (ValueExpr × Option
               return some (v, some k)
     return none
 
-private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
+@[noinline] private def parseBoardPlayerCombatRuleStatic? (sl : LowerSlice) :
     Option (Array StaticAbility) := Id.run do
-  let selfLow := sl.low
-  -- 5. Player / Combat / Game / Trigger rules
+  -- 5a. Player / Combat / Game rules
   if sl.low == "skip your draw step" then
     return some #[.ruleModifying none (.player (.skipStep .you .draw))]
   if let some restSkip := sl.dropPrefixLow? "skip your " then
@@ -46,8 +45,8 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
   if let some (whoStr, maxRest) := sl.splitFirstLow? " can't cast more than " false then
     if let some spellPart := dropSuffixCI? maxRest " each turn" then
       let ws := splitWordsRaw spellPart
-      if ws.size >= 2 then
-        if let some n := parseNatWord? ws[0]! then
+      if hws : ws.size >= 2 then
+        if let some n := parseNatWord? ws[0] then
           let spTail := String.intercalate " " (ws.extract 1 ws.size).toList
           let spCore := (dropSuffixCI? spTail " spells").orElse (fun _ => dropSuffixCI? spTail " spell") |>.getD spTail
           let who? : Option PlayerFilter :=
@@ -129,6 +128,12 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
         else (parseNounPhrase subjStr).map fun np => .matching np.filter
       if let (some subj, some sp) := (subj?, srcPred?) then
         return some #[.ruleModifying none (.game (.cantBeTargetedBy subj sp ctrl abOnly))]
+  return none
+
+@[noinline] private def parseBoardTriggerMiscRuleStatic? (cleaned : String) (sl : LowerSlice) :
+    Option (Array StaticAbility) := Id.run do
+  let selfLow := sl.low
+  -- 5b. Extra-trigger, alternative-cost & named shortcut rules
   if sl.startsWithLow "if you gaining life causes a triggered ability of " &&
       sl.endsWithLow " to trigger, that ability triggers an additional time" then
     if let some rest := sl.dropPrefixLow? "if you gaining life causes a triggered ability of " then
@@ -186,7 +191,13 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
     return some #[StaticAbility.flyingIfPlusOneThisTurn]
   return none
 
-private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAbility) := Id.run do
+private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
+    Option (Array StaticAbility) :=
+  (parseBoardPlayerCombatRuleStatic? sl).orElse fun _ =>
+  parseBoardTriggerMiscRuleStatic? cleaned sl
+
+@[noinline] private def parseIfLifeMillDamageReplStatic? (sl : LowerSlice) :
+    Option (Array StaticAbility) := Id.run do
   let selfLow := sl.low
   if let some rest := sl.dropPrefixLow? "if you would gain life, you gain " then
     if let some multStr := dropSuffixCI? rest " times that much life instead" then
@@ -262,6 +273,11 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
                 return some #[.replacement none (.modifyDamage srcSc noncombat rec m (.const 0))]
           else if rLow.contains "double" then
             return some #[.replacement none (.modifyDamage srcSc noncombat rec 2 (.const 0))]
+  return none
+
+@[noinline] private def parseIfZoneDrawReplStatic? (sl : LowerSlice) :
+    Option (Array StaticAbility) := Id.run do
+  let selfLow := sl.low
   if sl.startsWithLow "if an opponent would draw a card except the first one they draw in each of their draw steps" &&
       selfLow.contains "skips that draw and you draw a card" then
     return some #[.replacement none (.redirectDraw .opponent .you true)]
@@ -292,6 +308,10 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
     if !isSelfObjectPhrase scopeStr then
       if let some np := parseNounPhrase scopeStr then
         return some #[.replacement none (.entersTapped (.matching np.filter))]
+  return none
+
+@[noinline] private def parseIfEtbDestroyCounterReplStatic? (sl : LowerSlice) :
+    Option (Array StaticAbility) := Id.run do
   if let some rest := sl.dropPrefixLow? "if " then
     if let some (scopeStr, condTail) := splitFirstCI? rest " would enter while " then
       if let some condStr := dropSuffixCI? condTail ", instead it enters tapped and attacking" then
@@ -350,6 +370,11 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
               return some #[.replacement none (.modifyCountersPut np.filter k? none 1 1)]
           | _, _ => pure ()
   return none
+
+private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAbility) :=
+  (parseIfLifeMillDamageReplStatic? sl).orElse fun _ =>
+  (parseIfZoneDrawReplStatic? sl).orElse fun _ =>
+  parseIfEtbDestroyCounterReplStatic? sl
 
 private def parseEtbReplStatic? (cleaned : String) (sl : LowerSlice) (cardName : String) :
     Option (Array StaticAbility) := Id.run do

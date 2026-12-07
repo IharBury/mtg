@@ -45,8 +45,8 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
         if !(lower altPart).contains "target " then
           (parseSingleClause qp { ctx with lastActionVar? := none } altPart).map (fun (i, _, _) => (i, .none))
             |>.orElse fun _ =>
-              match steps[steps.size - 1]!.2 with
-              | .damage (.deal _ prevTo _ prevFl) =>
+              match steps.back? with
+              | some (_, .damage (.deal _ prevTo _ prevFl)) =>
                 let altNorm := cleanClause (replaceCardNameOutsideQuotes altPart cardName "this permanent")
                 match splitFirstUnquotedCI? altNorm " deals " with
                 | some (srcStr, dmgTail) =>

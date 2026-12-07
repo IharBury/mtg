@@ -901,6 +901,185 @@ private def ProposalStage.rank : ProposalStage → Nat
   | .afterTargets => 5
   | .afterPhyrexian => 6
 
+@[noinline] private def openProposalWindowPrompt (g : Game) (prop? : Option ProposedSpell)
+    (beginCastingLog? : Option String) (pend : Pending) (msg : String) : Game :=
+  let g := match beginCastingLog? with | some l => g.logMsg l | none => g
+  let g :=
+    if let some prop := prop? then g.changes #[.pending pend, .proposedSpell (some prop)]
+    else g.change (.pending pend)
+  g.logMsg msg
+
+@[noinline] private def finalizeProposalPaymentWith (g : Game) (drain : TrampolineDrain)
+    (stage : ProposalStage) (prop : ProposedSpell) (prop? : Option ProposedSpell)
+    (drainResCast : Bool) (beginCastingLog? : Option String) : Game := Id.run do
+  let p := prop.caster
+  let pl := g.player p
+  let r := stage.rank
+  let mut g := if let some pr := prop? then g.change (.proposedSpell (some pr)) else g
+  if stage == .afterTargets then
+    g := g.lockInTargetCostReduction
+  let mut prop := g.proposedSpell.getD prop
+  -- CR 107.4f: Resolve any Phyrexian mana symbols (`{C/P}`) before mana payment.
+  while prop.cost.hasPhyrexian do
+    match prop.cost.firstPhyrexian? with
+    | none => break
+    | some col =>
+      if !g.canPayLife p (prop.payLife + 2) then
+        let nextCost := prop.cost.resolveFirstPhyrexian false
+        g := g.changeProposals #[.cost nextCost]
+        prop := g.proposedSpell.getD { prop with cost := nextCost }
+      else
+        g := match beginCastingLog? with | some l => g.logMsg l | none => g
+        let prompt := s!"pay 2 life instead of \{{col.letter}} (Phyrexian mana): accept to pay 2 life, or decline to pay \{{col.letter}}"
+        return (g.change (.pending (.resolutionChoice p
+          (.chooseBool prompt (defaultAns := .accept) (kind := .phyrexian col))))).logMsg
+          s!"{pl.name} chooses how to pay \{{col.letter}/P} (CR 107.4f)"
+  -- CR 702.132a: Assist (after targets & total cost determination, before mana payment).
+  if prop.kind == .spell && !prop.assistAnnounced && prop.cost.genericCount > 0 then
+    if let some spell := g.findObject? prop.spellId then
+      if (g.proposedSpellKeywords prop spell).contains .assist then
+        let cap := g.assistMaxGeneric prop spell
+        let others := (g.livingPlayers.map (·.id)).filter (· != p)
+        if cap > 0 && !others.isEmpty then
+          g := match beginCastingLog? with | some l => g.logMsg l | none => g
+          return (g.change (.pending (.resolutionChoice p
+            (.chooseOption (.assistPlayer others))))).logMsg
+            s!"{pl.name} may choose another player to assist paying up to {cap} generic mana (CR 702.132a)"
+  if prop.kind == .spell && !prop.resolutionCast && stage == .entry && prop?.isSome &&
+      !prop.cost.includesManaPayment && prop.payLife == 0 &&
+      !prop.needsSacrificeOther && !prop.needsDiscardCard &&
+      prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone &&
+      !prop.teamworkPaid && prop.needsBehold.isNone && prop.altCostSpec?.isNone then
+    match g.findObject? prop.spellId with
+    | some spellObj => (g.becomeCastWith drain p spellObj).resumeAfterBecomeCastWith drain
+    | none => g.reverseProposedSpellWith drain (resumeContinuation := true)
+  else if prop.kind == .spell && !prop.resolutionCast && r ≤ 2 &&
+      (prop.sneakAttacker.isSome || prop.beamMeUpCreature.isSome) then
+    openProposalWindowPrompt g none beginCastingLog?
+      (.activateManaAbilities p) s!"{pl.name} may activate mana abilities (CR 601.2g)"
+  else
+    let needsManaWindow : Bool :=
+      if prop.kind == .activatedAbility && stage != .afterTargets then
+        prop.cost.includesManaPayment || prop.needsSacrificeOther
+      else
+        prop.cost.includesManaPayment || prop.payLife > 0 ||
+          prop.needsSacrificeOther || prop.needsDiscardCard
+    if needsManaWindow then
+      g := match beginCastingLog? with | some l => g.logMsg l | none => g
+      (g.change (.pending (.activateManaAbilities p))).logMsg
+        s!"{pl.name} may activate mana abilities (CR 601.2g)"
+    else if prop.kind == .activatedAbility then
+      match g.beginActivationPaymentWith drain prop with
+      | .ok g' => g'
+      | .error _ => g.reverseProposedSpellWith drain (resumeContinuation := true)
+    else
+      match g.finishProposedSpellCostsWith drain .teamwork (!prop.resolutionCast)
+          (drainResCast := drainResCast) with
+      | .ok g' => g'
+      | .error _ => g.reverseProposedSpellWith drain (resumeContinuation := true)
+
+@[noinline] private def advanceSpellProposalWindowWith (g : Game) (drain : TrampolineDrain)
+    (stage : ProposalStage) (prop : ProposedSpell) (prop? : Option ProposedSpell)
+    (drainResCast : Bool) (beginCastingLog? : Option String) (spell : GameObject) : Game :=
+  let p := prop.caster
+  let pl := g.player p
+  let r := stage.rank
+  let face := g.baseCard spell
+  let kwFace := { face with keywords := g.proposedSpellKeywords prop spell }
+  let openP := openProposalWindowPrompt g prop? beginCastingLog?
+  let ensureStored (g : Game) : Game :=
+    if prop?.isSome then g.change (.proposedSpell (some prop)) else g
+  if r == 0 && g.proposalCanChooseMorph prop then
+    openP (.chooseAlternativeCast p .morph)
+      s!"{pl.name} may cast the spell face down (CR 702.37 / 601.2b)"
+  else if r == 0 && !prop.gyCastAnnounced && !prop.gyCastOptions.isEmpty then
+    openP (.resolutionChoice p (.chooseOption (.graveyardCastPermission prop.gyCastOptions)))
+      s!"{pl.name} must choose how to cast {face.name} from their graveyard (CR 601.2b)"
+  else if r == 0 && !prop.flashbackCostAnnounced && GameEvent.castWithFlashback g.events prop.spellId then
+    let fbOpts := g.playableFlashbackCosts spell face (g.hasFlashbackPermission spell)
+    openP (.resolutionChoice p (.chooseOption (.flashbackCost fbOpts)))
+      s!"{pl.name} must choose a flashback cost (CR 702.34a)"
+  else if r ≤ 1 && prop.cost.containsX then
+    openP (.chooseX p)
+      s!"{pl.name} must choose a value for X (CR 107.3a / 601.2b)"
+  else if r ≤ 2 && face.isModal then
+    let tcs := g.evalLayer3 spell
+    if prop.resolutionCast &&
+        !face.modes.any (fun e =>
+          let m := if tcs.isEmpty then e else TextChange.applyEffect tcs e
+          g.modeIsChoosable p m (some prop.spellId)) &&
+        !face.allowsZeroTargets then
+      (ensureStored g).reverseProposedSpellWith drain (resumeContinuation := true)
+    else
+      let cite := if prop.resolutionCast || stage == .afterMorph then "CR 601.2b" else "CR 601.2b / 700.2"
+      openP (.chooseMode p) s!"{pl.name} must choose a mode ({cite})"
+  else if r ≤ 3 && face.announcesAdditionalCost then
+    openP (.chooseAdditionalCost p)
+      s!"{pl.name} must choose an additional cost (CR 601.2b)"
+  else if g.proposalCanChooseImpending prop then
+    openP (.chooseAlternativeCast p .impending)
+      s!"{pl.name} may cast the spell for its impending cost (CR 702.176 / 601.2b)"
+  else if g.proposalCanChooseAltCostSpec prop then
+    openP (.chooseAlternativeCast p .costSpec)
+      s!"{pl.name} may pay the spell's alternative cost (CR 118.9a / 601.2b)"
+  else if g.proposalCanChooseEvoke prop then
+    openP (.chooseAlternativeCast p .evoke)
+      s!"{pl.name} may cast the spell for its evoke cost (CR 702.74a / 601.2b)"
+  else if !prop.additionalSacrificeAnnounced &&
+      (match optionalSacrificeAnyPred? face with
+       | some pred =>
+         let env : EvalEnv := { controller := p, sourceId := some prop.spellId }
+         (g.permanentsOf p).any fun perm =>
+           perm.id != prop.spellId && !g.cantSacrificeObject p perm &&
+             EvalExpr.evalObjectPred g env (.live perm) pred
+       | none => false) then
+    let pred := (optionalSacrificeAnyPred? face).getD .anyObject
+    let env : EvalEnv := { controller := p, sourceId := some prop.spellId }
+    let cands :=
+      ((g.permanentsOf p).filter fun perm =>
+        perm.id != prop.spellId && !g.cantSacrificeObject p perm &&
+          EvalExpr.evalObjectPred g env (.live perm) pred).map (·.id)
+    openP
+      (.resolutionChoice p (.chooseObjects {
+        candidates := cands
+        prompt := "may sacrifice any number of artifacts and/or creatures as an additional cost"
+        policy := .range 0 cands.size true
+        defaultPick := .decline
+        action := .chooseAdditionalSacrifice prop.spellId
+        liveZone? := some .battlefield }))
+      s!"{pl.name} may sacrifice any number of artifacts and/or creatures as an additional cost (CR 601.2b)"
+  else if !prop.kickerAnnounced && kwFace.kicker.isSome then
+    openP (.chooseKicker p)
+      s!"{pl.name} may kick the spell (CR 702.33 / 601.2b)"
+  else if let some tag := nextRepeatableCostTag? kwFace prop then
+    openP (.chooseRepeatableCost p tag)
+      s!"{pl.name} may announce how many times to pay the additional cost (CR 601.2b)"
+  else if kwFace.hasGift && !prop.giftAnnounced then
+    openP (.chooseGift p)
+      s!"{pl.name} may promise a gift (CR 702.174)"
+  else if kwFace.teamwork.isSome && !prop.teamworkAnnounced then
+    openP (.chooseTeamwork p)
+      s!"{pl.name} may pay a teamwork cost (CR 702.194)"
+  else if g.proposedNeedsTarget prop then
+    let zeroOk :=
+      ((g.currentSpellEffect spell).map (·.allowsZeroTargets) |>.getD face.allowsZeroTargets) ||
+      g.canSkipCurrentOptionalSlot spell
+    let noLegal :=
+      if g.isAura spell && (g.currentSpellEffect spell).isNone then
+        (g.legalAuraTargetsOf p spell).isEmpty
+      else
+        (g.legalProposedTargets p spell).isEmpty ||
+          (g.currentSpellEffect spell).any (fun eff =>
+            eff.requiresTarget && !g.effectHasEnoughTargets p eff (some spell.id))
+    if (prop.resolutionCast || stage != .entry) && prop.kind == .spell && noLegal && !zeroOk then
+      (ensureStored g).reverseProposedSpellWith drain (resumeContinuation := true)
+        (extraLog := some s!"{face.name} has no legal target and can't be cast")
+    else
+      let what := if g.isAura spell then "a target to enchant" else "a target"
+      openP (.chooseTargets p) s!"{pl.name} must choose {what} (CR 601.2c)"
+  else
+    finalizeProposalPaymentWith g drain stage prop prop? drainResCast beginCastingLog?
+
 /-- Single CR 601.2b–g proposal state machine replacing the duplicated stage ladders
 across `CastSpell`, `ProposalResume`, `Decisions`, `PriorityActions`, and `Activation`. -/
 def advanceProposalWindowWith (g : Game) (drain : TrampolineDrain) (stage : ProposalStage)
@@ -913,76 +1092,6 @@ def advanceProposalWindowWith (g : Game) (drain : TrampolineDrain) (stage : Prop
     let p := prop.caster
     let pl := g.player p
     let r := stage.rank
-    let openPrompt (pend : Pending) (msg : String) : Game :=
-      let g := match beginCastingLog? with | some l => g.logMsg l | none => g
-      let g :=
-        if prop?.isSome then g.changes #[.pending pend, .proposedSpell (some prop)]
-        else g.change (.pending pend)
-      g.logMsg msg
-    let ensureStoredProp (g : Game) : Game :=
-      if prop?.isSome then g.change (.proposedSpell (some prop)) else g
-    let finalizePayment (g : Game) : Game := Id.run do
-      let mut g := ensureStoredProp g
-      if stage == .afterTargets then
-        g := g.lockInTargetCostReduction
-      let mut prop := g.proposedSpell.getD prop
-      -- CR 107.4f: Resolve any Phyrexian mana symbols (`{C/P}`) before mana payment.
-      while prop.cost.hasPhyrexian do
-        match prop.cost.firstPhyrexian? with
-        | none => break
-        | some col =>
-          if !g.canPayLife p (prop.payLife + 2) then
-            let nextCost := prop.cost.resolveFirstPhyrexian false
-            g := g.changeProposals #[.cost nextCost]
-            prop := g.proposedSpell.getD { prop with cost := nextCost }
-          else
-            g := match beginCastingLog? with | some l => g.logMsg l | none => g
-            let prompt := s!"pay 2 life instead of \{{col.letter}} (Phyrexian mana): accept to pay 2 life, or decline to pay \{{col.letter}}"
-            return (g.change (.pending (.resolutionChoice p
-              (.chooseBool prompt (defaultAns := .accept) (kind := .phyrexian col))))).logMsg
-              s!"{pl.name} chooses how to pay \{{col.letter}/P} (CR 107.4f)"
-      -- CR 702.132a: Assist (after targets & total cost determination, before mana payment).
-      if prop.kind == .spell && !prop.assistAnnounced && prop.cost.genericCount > 0 then
-        if let some spell := g.findObject? prop.spellId then
-          if (g.proposedSpellKeywords prop spell).contains .assist then
-            let cap := g.assistMaxGeneric prop spell
-            let others := (g.livingPlayers.map (·.id)).filter (· != p)
-            if cap > 0 && !others.isEmpty then
-              g := match beginCastingLog? with | some l => g.logMsg l | none => g
-              return (g.change (.pending (.resolutionChoice p
-                (.chooseOption (.assistPlayer others))))).logMsg
-                s!"{pl.name} may choose another player to assist paying up to {cap} generic mana (CR 702.132a)"
-      if prop.kind == .spell && !prop.resolutionCast && stage == .entry && prop?.isSome &&
-          !prop.cost.includesManaPayment && prop.payLife == 0 &&
-          !prop.needsSacrificeOther && !prop.needsDiscardCard &&
-          prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone &&
-          !prop.teamworkPaid && prop.needsBehold.isNone && prop.altCostSpec?.isNone then
-        match g.findObject? prop.spellId with
-        | some spellObj => (g.becomeCastWith drain p spellObj).resumeAfterBecomeCastWith drain
-        | none => g.reverseProposedSpellWith drain (resumeContinuation := true)
-      else if prop.kind == .spell && !prop.resolutionCast && r ≤ 2 &&
-          (prop.sneakAttacker.isSome || prop.beamMeUpCreature.isSome) then
-        openPrompt (.activateManaAbilities p) s!"{pl.name} may activate mana abilities (CR 601.2g)"
-      else
-        let needsManaWindow : Bool :=
-          if prop.kind == .activatedAbility && stage != .afterTargets then
-            prop.cost.includesManaPayment || prop.needsSacrificeOther
-          else
-            prop.cost.includesManaPayment || prop.payLife > 0 ||
-              prop.needsSacrificeOther || prop.needsDiscardCard
-        if needsManaWindow then
-          g := match beginCastingLog? with | some l => g.logMsg l | none => g
-          (g.change (.pending (.activateManaAbilities p))).logMsg
-            s!"{pl.name} may activate mana abilities (CR 601.2g)"
-        else if prop.kind == .activatedAbility then
-          match g.beginActivationPaymentWith drain prop with
-          | .ok g' => g'
-          | .error _ => g.reverseProposedSpellWith drain (resumeContinuation := true)
-        else
-          match g.finishProposedSpellCostsWith drain .teamwork (!prop.resolutionCast)
-              (drainResCast := drainResCast) with
-          | .ok g' => g'
-          | .error _ => g.reverseProposedSpellWith drain (resumeContinuation := true)
     if prop.kind == .activatedAbility then
       let needsX := prop.loyaltyX || prop.removePlusOneX || prop.cost.containsX
       let needsMode := prop.activation.any (·.isModal)
@@ -991,115 +1100,28 @@ def advanceProposalWindowWith (g : Game) (drain : TrampolineDrain) (stage : Prop
         | some ab => !ab.isModal && (g.expandEachOpponentEffect p ab.effect (sourceId := prop.sourceId)).requiresTarget
         | none => g.proposedNeedsTarget prop
       if r ≤ 1 && needsX then
-        openPrompt (.chooseX p) s!"{pl.name} must choose a value for X (CR 107.3a / 601.2b)"
+        openProposalWindowPrompt g prop? beginCastingLog? (.chooseX p)
+          s!"{pl.name} must choose a value for X (CR 107.3a / 601.2b)"
       else if r ≤ 2 && needsMode then
-        openPrompt (.chooseMode p) s!"{pl.name} must choose a mode (CR 601.2b)"
+        openProposalWindowPrompt g prop? beginCastingLog? (.chooseMode p)
+          s!"{pl.name} must choose a mode (CR 601.2b)"
       else if r ≤ 4 && needsTarget then
-        openPrompt (.chooseTargets p) s!"{pl.name} must choose a target (CR 601.2c)"
+        openProposalWindowPrompt g prop? beginCastingLog? (.chooseTargets p)
+          s!"{pl.name} must choose a target (CR 601.2c)"
       else
-        finalizePayment g
+        finalizeProposalPaymentWith g drain stage prop prop? drainResCast beginCastingLog?
     else if stage == .afterTargets || stage == .afterPhyrexian then
-      finalizePayment g
+      finalizeProposalPaymentWith g drain stage prop prop? drainResCast beginCastingLog?
     else
       match g.findObject? prop.spellId with
       | none =>
         if g.proposedNeedsTarget prop then
-          openPrompt (.chooseTargets p) s!"{pl.name} must choose a target (CR 601.2c)"
+          openProposalWindowPrompt g prop? beginCastingLog? (.chooseTargets p)
+            s!"{pl.name} must choose a target (CR 601.2c)"
         else
-          finalizePayment g
+          finalizeProposalPaymentWith g drain stage prop prop? drainResCast beginCastingLog?
       | some spell =>
-        let face := g.baseCard spell
-        let kwFace := { face with keywords := g.proposedSpellKeywords prop spell }
-        if r == 0 && g.proposalCanChooseMorph prop then
-          openPrompt (.chooseAlternativeCast p .morph)
-            s!"{pl.name} may cast the spell face down (CR 702.37 / 601.2b)"
-        else if r == 0 && !prop.gyCastAnnounced && !prop.gyCastOptions.isEmpty then
-          openPrompt (.resolutionChoice p (.chooseOption (.graveyardCastPermission prop.gyCastOptions)))
-            s!"{pl.name} must choose how to cast {face.name} from their graveyard (CR 601.2b)"
-        else if r == 0 && !prop.flashbackCostAnnounced && GameEvent.castWithFlashback g.events prop.spellId then
-          let fbOpts := g.playableFlashbackCosts spell face (g.hasFlashbackPermission spell)
-          openPrompt (.resolutionChoice p (.chooseOption (.flashbackCost fbOpts)))
-            s!"{pl.name} must choose a flashback cost (CR 702.34a)"
-        else if r ≤ 1 && prop.cost.containsX then
-          openPrompt (.chooseX p)
-            s!"{pl.name} must choose a value for X (CR 107.3a / 601.2b)"
-        else if r ≤ 2 && face.isModal then
-          let tcs := g.evalLayer3 spell
-          if prop.resolutionCast &&
-              !face.modes.any (fun e =>
-                let m := if tcs.isEmpty then e else TextChange.applyEffect tcs e
-                g.modeIsChoosable p m (some prop.spellId)) &&
-              !face.allowsZeroTargets then
-            (ensureStoredProp g).reverseProposedSpellWith drain (resumeContinuation := true)
-          else
-            let cite := if prop.resolutionCast || stage == .afterMorph then "CR 601.2b" else "CR 601.2b / 700.2"
-            openPrompt (.chooseMode p) s!"{pl.name} must choose a mode ({cite})"
-        else if r ≤ 3 && face.announcesAdditionalCost then
-          openPrompt (.chooseAdditionalCost p)
-            s!"{pl.name} must choose an additional cost (CR 601.2b)"
-        else if g.proposalCanChooseImpending prop then
-          openPrompt (.chooseAlternativeCast p .impending)
-            s!"{pl.name} may cast the spell for its impending cost (CR 702.176 / 601.2b)"
-        else if g.proposalCanChooseAltCostSpec prop then
-          openPrompt (.chooseAlternativeCast p .costSpec)
-            s!"{pl.name} may pay the spell's alternative cost (CR 118.9a / 601.2b)"
-        else if g.proposalCanChooseEvoke prop then
-          openPrompt (.chooseAlternativeCast p .evoke)
-            s!"{pl.name} may cast the spell for its evoke cost (CR 702.74a / 601.2b)"
-        else if !prop.additionalSacrificeAnnounced &&
-            (match optionalSacrificeAnyPred? face with
-             | some pred =>
-               let env : EvalEnv := { controller := p, sourceId := some prop.spellId }
-               (g.permanentsOf p).any fun perm =>
-                 perm.id != prop.spellId && !g.cantSacrificeObject p perm &&
-                   EvalExpr.evalObjectPred g env (.live perm) pred
-             | none => false) then
-          let pred := (optionalSacrificeAnyPred? face).getD .anyObject
-          let env : EvalEnv := { controller := p, sourceId := some prop.spellId }
-          let cands :=
-            ((g.permanentsOf p).filter fun perm =>
-              perm.id != prop.spellId && !g.cantSacrificeObject p perm &&
-                EvalExpr.evalObjectPred g env (.live perm) pred).map (·.id)
-          openPrompt
-            (.resolutionChoice p (.chooseObjects {
-              candidates := cands
-              prompt := "may sacrifice any number of artifacts and/or creatures as an additional cost"
-              policy := .range 0 cands.size true
-              defaultPick := .decline
-              action := .chooseAdditionalSacrifice prop.spellId
-              liveZone? := some .battlefield }))
-            s!"{pl.name} may sacrifice any number of artifacts and/or creatures as an additional cost (CR 601.2b)"
-        else if !prop.kickerAnnounced && kwFace.kicker.isSome then
-          openPrompt (.chooseKicker p)
-            s!"{pl.name} may kick the spell (CR 702.33 / 601.2b)"
-        else if let some tag := nextRepeatableCostTag? kwFace prop then
-          openPrompt (.chooseRepeatableCost p tag)
-            s!"{pl.name} may announce how many times to pay the additional cost (CR 601.2b)"
-        else if kwFace.hasGift && !prop.giftAnnounced then
-          openPrompt (.chooseGift p)
-            s!"{pl.name} may promise a gift (CR 702.174)"
-        else if kwFace.teamwork.isSome && !prop.teamworkAnnounced then
-          openPrompt (.chooseTeamwork p)
-            s!"{pl.name} may pay a teamwork cost (CR 702.194)"
-        else if g.proposedNeedsTarget prop then
-          let zeroOk :=
-            ((g.currentSpellEffect spell).map (·.allowsZeroTargets) |>.getD face.allowsZeroTargets) ||
-            g.canSkipCurrentOptionalSlot spell
-          let noLegal :=
-            if g.isAura spell && (g.currentSpellEffect spell).isNone then
-              (g.legalAuraTargetsOf p spell).isEmpty
-            else
-              (g.legalProposedTargets p spell).isEmpty ||
-                (g.currentSpellEffect spell).any (fun eff =>
-                  eff.requiresTarget && !g.effectHasEnoughTargets p eff (some spell.id))
-          if (prop.resolutionCast || stage != .entry) && prop.kind == .spell && noLegal && !zeroOk then
-            (ensureStoredProp g).reverseProposedSpellWith drain (resumeContinuation := true)
-              (extraLog := some s!"{face.name} has no legal target and can't be cast")
-          else
-            let what := if g.isAura spell then "a target to enchant" else "a target"
-            openPrompt (.chooseTargets p) s!"{pl.name} must choose {what} (CR 601.2c)"
-        else
-          finalizePayment g
+        advanceSpellProposalWindowWith g drain stage prop prop? drainResCast beginCastingLog? spell
 
 /-- Continue after CR 601.2c: lock in target cost reductions, then open mana
 abilities (601.2g) or finish paying costs. -/
