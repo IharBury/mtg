@@ -359,7 +359,7 @@ def evalActivatedManaMode (g : Game) (o : GameObject) (p : PlayerId)
       | _ => if rawOut.amount == 0 then .fixed #[] else rawOut
     { effect := mode
       output? := some normOut
-      restriction := mp.restriction
+      restriction := mp.restriction.map (·.resolveChosenSubtype o.status.chosenCreatureType)
       riders := mp.allRiders
       damageYou := mp.damageYou
       keepUntilEndOfTurn := mp.dontLoseUntilEot }
@@ -401,14 +401,49 @@ private def populateManaAbilityOutputs (g : Game) (p : PlayerId) (o : GameObject
         modeChoices := #[]
         extraEffect? := none }
     | none =>
-      { base with
-        output := .fixed #[]
-        restriction := none
-        riders := #[]
-        damageYou := 0
-        keepUntilEndOfTurn := false
-        modeChoices := #[]
-        extraEffect? := some ab.effect }
+      -- CR 605.1a mana ability with a leading `.addMana` followed by extra non-mana
+      -- instructions (e.g. Codie, Vociferous Codex's delayed trigger).
+      match ab.effect.body with
+      | .seq steps =>
+        match (steps[0]? : Option Instruction) with
+        | some (.player (.addMana .you mp)) =>
+          let env : EvalEnv := { controller := p, sourceId := some o.id, chosenX := chosenX }
+          let rawOut := g.evalManaSpec env mp.spec
+          let normOut :=
+            match rawOut with
+            | .colorAmong _ _ => rawOut
+            | _ => if rawOut.amount == 0 then .fixed #[] else rawOut
+          let restSteps := steps.extract 1 steps.size
+          let restEff? : Option Effect :=
+            if restSteps.isEmpty then none
+            else if restSteps.size == 1 then some { ab.effect with body := restSteps[0]! }
+            else some { ab.effect with body := .seq restSteps }
+          { base with
+            output := normOut
+            restriction := mp.restriction.map (·.resolveChosenSubtype o.status.chosenCreatureType)
+            riders := mp.allRiders
+            damageYou := mp.damageYou
+            keepUntilEndOfTurn := mp.dontLoseUntilEot
+            modeChoices := #[]
+            extraEffect? := restEff? }
+        | _ =>
+          { base with
+            output := .fixed #[]
+            restriction := none
+            riders := #[]
+            damageYou := 0
+            keepUntilEndOfTurn := false
+            modeChoices := #[]
+            extraEffect? := some ab.effect }
+      | _ =>
+        { base with
+          output := .fixed #[]
+          restriction := none
+          riders := #[]
+          damageYou := 0
+          keepUntilEndOfTurn := false
+          modeChoices := #[]
+          extraEffect? := some ab.effect }
 
 /-- Build a `ManaAbilityDef` from an evaluated Layer-6 `ActivatedAbility`
 satisfying CR 605.1a (`isManaActivation`). Always returns `some` whenever

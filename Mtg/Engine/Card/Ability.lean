@@ -37,7 +37,7 @@ structure CustomTokenSpec where
   keywords : Array KeywordAbility := #[]
   abilities : Array GrantedAbility
 
-/-- Modification applied while creating a token copy or copy effect (CR 707.9; 10 constructors). -/
+/-- Modification applied while creating a token copy or copy effect (CR 707.9; 11 constructors). -/
 inductive CopyModification where
   | setName (name : String)
   | setBasePT (power toughness : Int)
@@ -48,6 +48,9 @@ inductive CopyModification where
   | addColors (colors : ColorSet)
   | removeSupertype (supertype : Supertype)
   | addKeywords (keywords : Array KeywordAbility)
+  /-- Add `keyword` only if the copied object does not already have a keyword matching `tag`
+  (CR 707.9b, e.g. Flesh Duplicate's vanishing 3). -/
+  | addKeywordIfMissing (tag : KeywordTag) (keyword : KeywordAbility)
   | addAbilities (abilities : Array GrantedAbility)
 
 /-- Unified, parameterized token specification (CR 111 / 707.9; 4 constructors). -/
@@ -57,7 +60,7 @@ inductive TokenSpec where
   | copyOf (ref : ObjectExpr) (mods : Array CopyModification)
   | namedCard (card : NamedCardToken)
 
-/-- Static replacement or prevention effect specification (CR 614 / 615; 27 constructors). -/
+/-- Static replacement or prevention effect specification (CR 614 / 615; 32 constructors). -/
 inductive StaticReplacementSpec where
   | entersTapped (subject : StaticSubject := .self) (unlessCond? : Option Condition := none)
   | entersTappedUnlessPay (cost : CostSpec)
@@ -78,13 +81,19 @@ inductive StaticReplacementSpec where
       (replacement : TokenSpec) (optional : Bool := false)
   | extraDraw (who : PlayerFilter := .you) (drawCount : Nat := 2)
       (exceptFirstDrawStep : Bool := false)
+  /-- CR 614.1a / 616.1: If `fromWho` would draw a card (except first draw-step draw when
+  `exceptFirstDrawStep := true`), instead that player skips that draw and `toWho` draws a card
+  (e.g. Notion Thief). -/
+  | redirectDraw (fromWho : PlayerFilter := .opponent) (toWho : PlayerFilter := .you)
+      (exceptFirstDrawStep : Bool := true)
   | extraDrawOnConnive (who : PlayerFilter := .you) (scope : ObjectFilter)
       (extraCards : Nat := 1)
   | modifyCountersPut (scope : ObjectFilter) (kind? : Option CounterKind := none)
       (byPlayer? : Option PlayerFilter := none) (addCount : Nat := 1) (multFactor : Nat := 1)
   | preventDamage (subject : StaticSubject := .self) (amount? : Option ValueExpr := none)
-      (sourcePred? : Option ObjectPred := none)
+      (sourcePred? : Option ObjectPred := none) (combatOnly : Bool := false)
   | preventDamageToPlayer (who : PlayerFilter) (amount? : Option ValueExpr := none)
+      (combatOnly : Bool := false)
   | modifyDamage (sourceScope : ObjectFilter) (noncombatOnly : Bool := false)
       (recipient : RecipientFilter := .any) (multiplier : Nat := 1)
       (addAmount : ValueExpr := .const 0)
@@ -92,6 +101,17 @@ inductive StaticReplacementSpec where
   | unspentManaBecomesColorless (who : PlayerFilter := .you)
   /-- CR 702.34a: If this card would leave the stack, exile it instead of putting it anywhere else. -/
   | exileOnLeaveStack
+  /-- CR 614.1a: If `subject` would be put into a graveyard from anywhere, reveal it (when `reveal`)
+  and shuffle it into its owner's library instead (e.g. Nexus of Fate). -/
+  | shuffleIntoLibraryInsteadOfGraveyard (subject : StaticSubject := .self) (reveal : Bool := true)
+  /-- CR 614.1a: If a card (or token when `includeTokens`) would be put into `owner`'s graveyard
+  from anywhere, exile it instead (e.g. Necrodominance). -/
+  | exileInsteadOfGraveyard (owner : PlayerFilter := .you) (includeTokens : Bool := true)
+  /-- CR 614.1a / 701.9: If an effect (when `effectsOnly`, not a cost) causes `who` to discard a
+  card, discard it, but they may (when `optional`) put it on top of their library instead of into
+  their graveyard (e.g. Library of Leng). -/
+  | discardToLibraryTop (who : PlayerFilter := .you) (effectsOnly : Bool := true)
+      (optional : Bool := true)
   /-- CR 702.190b / 506.2: Enters tapped and attacking the same defender as the returned creature. -/
   | entersTappedAndAttackingSameDefender
   /-- CR 119.5 / 614.1a: If `who` would gain life, they gain `multFactor * amt + addCount` instead. -/
@@ -151,8 +171,8 @@ inductive InstallEffectOp where
   | applyReplacement (duration : DurationExpr) (spec : StaticReplacementSpec)
   | createDelayedTrigger (spec : DelayedTriggerSpec)
 
-/-- Family-stratified one-shot instruction AST (CR 608; 18 top-level constructors:
-10 action wrappers + 8 combinators). -/
+/-- Family-stratified one-shot instruction AST (CR 608; 20 top-level constructors:
+10 action wrappers + 10 combinators). -/
 inductive Instruction where
   -- 10 action wrappers aligned with `RulesEvent` families
   | moveZone (objs : ObjectExpr) (dest : DestZoneSpec) (verb : ZoneVerb) (mods : MoveMods := {})
@@ -165,7 +185,7 @@ inductive Instruction where
   | stack (op : StackOp)
   | installEffect (op : InstallEffectOp)
   | queueReflexiveTrigger (whenDone : TriggeredAbility)
-  -- 8 compositional combinators
+  -- 10 compositional combinators
   | noop
   | seq (steps : Array Instruction)
   | bind (var : VarId) (step : Instruction) (cont : Instruction)
@@ -175,6 +195,13 @@ inductive Instruction where
   | unlessPays (payer : PlayerExpr) (cost : CostSpec) (ifUnpaid : Instruction)
   | chooseModes (spec : ModalSpec)
   | forEach (iter : ForEachSpec) (var : VarId) (body : Instruction)
+  /-- Execute `step`, bind its outcome to `var`, and repeat while `cond` holds
+  (e.g. Sphinx's Tutelage). -/
+  | repeatWhile (cond : Condition) (var : VarId) (step : Instruction)
+  /-- Council's dilemma (CR 701.38): starting with controller in turn order, each player votes
+  for `optA` or `optB`; then execute `onA` once per `optA` vote and `onB` once per `optB` vote
+  with `voterVar` bound to the voter (e.g. Expropriate). -/
+  | councilsDilemma (optA optB : String) (voterVar : VarId) (onA onB : Instruction)
 
 /-- Unified one-shot effect shared by spells, activated abilities, Saga chapters,
 and triggered abilities (CR 608). `SpellCastKind`, `AbilityCastKind`, targeting

@@ -85,6 +85,13 @@ inductive RecipientPred where
   | filtered (objPred : ObjectPred) (playerFilter : PlayerFilter)
 deriving Inhabited, BEq, HasTextChange
 
+/-- Kind of ability on the stack targeted by `TargetDomain.stackAbility` (CR 115.1 / 113.3b–c). -/
+inductive StackAbilityTargetKind where
+  | activatedOrTriggered
+  | activated
+  | triggered
+deriving DecidableEq, Inhabited, BEq
+
 /-- Domain of legal objects, players, or stack abilities for one `TargetSlot`
 (CR 115.1 / 115.4 / 115.5). -/
 inductive TargetDomain where
@@ -92,6 +99,7 @@ inductive TargetDomain where
   | player (filter : PlayerFilter)
   | anyTarget (pred : RecipientPred := .any)
   | stackAbility (controller : PlayerFilter := .you) (sourcePred : ObjectPred := .anyObject)
+      (kind : StackAbilityTargetKind := .activatedOrTriggered)
   | anyOf (domains : Array TargetDomain)
 deriving Inhabited, BEq, HasTextChange
 
@@ -183,7 +191,8 @@ def TargetDomain.substitutePlayerFilter (matchPf replacement : PlayerFilter) :
     | .anyTarget (.filtered op pf) =>
       .anyTarget (.filtered (tr.mapObjectPred op) (tr.mapPlayerFilter pf))
     | .anyTarget rp => .anyTarget rp
-    | .stackAbility ctrl src => .stackAbility (tr.mapPlayerFilter ctrl) (tr.mapObjectPred src)
+    | .stackAbility ctrl src kind =>
+      .stackAbility (tr.mapPlayerFilter ctrl) (tr.mapObjectPred src) kind
     | .anyOf ds => .anyOf (ds.attach.map fun ⟨d, _⟩ => go d)
   go
 

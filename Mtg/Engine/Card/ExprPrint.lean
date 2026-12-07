@@ -195,6 +195,8 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
   else if zs.zones == #[.command] then some "in the command zone"
   else if zs.zones == #[.library, .hand, .graveyard, .exile, .command] then
     some "in any zone other than the battlefield or the stack"
+  else if zs == ZoneSetSpec.allZones then
+    some "in any zone"
   else
     let ownerPrefix : String :=
       match zs.owner with
@@ -482,6 +484,8 @@ private partial def printObjectPredParts (ctx : PrintCtx) (pred : ObjectPred)
       thatClauses := thatClauses ++ ["that were put there from anywhere this turn"]
     | .history .putIntoGraveyardFromLibraryThisTurn =>
       thatClauses := thatClauses ++ ["that was put there from their library this turn"]
+    | .history .drawnThisTurn =>
+      thatClauses := thatClauses ++ ["drawn this turn"]
     | .chosenAnchorIs anchor =>
       thatClauses := thatClauses ++ [s!"whose chosen option is {anchor}"]
     | .not inner =>
@@ -690,7 +694,13 @@ private partial def printValueExpr (ctx : PrintCtx) : ValueExpr → String
   | .stepMetric .countersChanged _ => "the number of counters modified this way"
   | .stepMetric .sumPower _ => "the total power of creatures affected this way"
   | .stepMetric .chosenNumber _ => "the chosen number"
+  | .stepMetric .dieResult _ => "the result"
   | .chosenNumberOnSource => "the chosen number"
+  | .countSacrificedThisTurn who pred exclCost =>
+    let whoS := if who == .you then "you've" else s!"{printPlayerExpr { ctx with capitalize := false } who} has"
+    let predS := printObjectPredParts { ctx with plural := true, capitalize := false } pred .battlefield
+    let oth := if exclCost then "other " else ""
+    s!"the number of {oth}{predS} {whoS} sacrificed this turn"
   | .binary .mul (.const 2) x => s!"twice {printValueExpr { ctx with capitalize := false } x}"
   | .binary .divFloor x (.const 2) =>
     s!"half {printValueExpr { ctx with capitalize := false } x}, rounded down"
@@ -821,6 +831,7 @@ private def printCastPred : CastContextPred → String
   | .teamworkPaid _ => "its teamwork cost was paid"
   | .sneakPaid _ => "its sneak cost was paid"
   | .beamMeUpPaid _ => "its beam me up cost was paid"
+  | .evokePaid _ => "its evoke cost was paid"
   | .castFrom z _ yourZ =>
     let zS := if yourZ then s!"your {z.englishName}" else renderZonePhrase z
     s!"this spell was cast from {zS}"
@@ -851,8 +862,11 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
   | .cmp op a b =>
     s!"{printValueExpr { ctx with capitalize := false } a} is {renderCmpBound op (printValueExpr { ctx with capitalize := false } b)}"
   | .exists (.inZones zs pred) =>
-    let noun := printObjectPredParts { ctx with plural := false, capitalize := false } pred zs
-    s!"there is {indefinite noun} {noun}"
+    if zs == .yourGraveyard && pred == .sameAs .this then
+      "this card is in your graveyard"
+    else
+      let noun := printObjectPredParts { ctx with plural := false, capitalize := false } pred zs
+      s!"there is {indefinite noun} {noun}"
   | .exists objs =>
     s!"there is {printObjectExpr { ctx with plural := false, capitalize := false } objs}"
   | .forAll objs pred =>

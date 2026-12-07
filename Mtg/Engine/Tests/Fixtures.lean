@@ -84,6 +84,7 @@ import Mtg.Engine.Tests.StarTrekCommander
 import Mtg.Engine.Tests.StarTrekStardates
 import Mtg.Engine.Tests.MysteryBoosterCommander
 import Mtg.Engine.Tests.MysteryBoosterCommanderAcorn
+import Mtg.Engine.Tests.SpecialGuests
 
 /-!
 # Engine Test Fixtures

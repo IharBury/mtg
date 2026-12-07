@@ -363,12 +363,35 @@ private def parseInspectActionSent? (rawSent : String) (c : DiscourseCtx) :
         |>.orElse (fun _ => (parseNounPhrase (predPart ++ " card")).map (·.filter.pred))
         |>.getD .anyObject
       return some (.takeMatching (stripCardKindPred rawPred) (.exact (.const 1)) (.battlefield .controller) { assimilateOnEnter := true } false false, extraRest?, loseMvLife, c)
-  -- `"If it's <pred>, you may reveal it and put it <dest>"` (`Herald's Horn`)
+  -- `"If it's <pred>, you may [reveal it and ]put it <dest>"` (`Herald's Horn`, `Risen Reef`)
   if let some ifRest := (pDropPrefixCI? s "if it's ").orElse (fun _ => pDropPrefixCI? s "if it is ") then
-    if let some (predStr, putRest) := pSplitFirstCI? ifRest ", you may reveal it and put it " then
+    let revAndPut? : Option (String × String × Bool) :=
+      (pSplitFirstCI? ifRest ", you may reveal it and put it ").map (fun (a, b) => (a, b, true))
+      |>.orElse fun _ => (pSplitFirstCI? ifRest ", you may put it ").map (fun (a, b) => (a, b, false))
+    if let some (predStr, putRest, doRev) := revAndPut? then
       let rawPred := (parseNounPhrase predStr).map (·.filter.pred) |>.getD .anyObject
       if let some (d, m, c2) := parseDestZoneWithMods? c putRest then
-        return some (.takeMatching (stripCardKindPred rawPred) (.upTo (.const 1)) (adjustDest putRest d) m true false, extraRest?, loseMvLife, c2)
+        return some (.takeMatching (stripCardKindPred rawPred) (.upTo (.const 1)) (adjustDest putRest d) m doRev false, extraRest?, loseMvLife, c2)
+  -- `"Put one of them <d1>, put one of them <d2>, and exile one of them"` (`Expressive Iteration`)
+  if (pLower s).startsWith "put one of them " && (pLower s).contains ", and exile one of them" then
+    let segs := s.splitOn "," |>.map (·.trimAscii.copy) |>.filter (!·.isEmpty)
+    if segs.length >= 2 then
+      let mut picks : Array (DestZoneSpec × MoveMods) := #[]
+      let mut cCur := c
+      let mut ok := true
+      for seg0 in segs do
+        let seg := (pDropPrefixCI? seg0 "and ").getD seg0
+        let segLow := pLower seg
+        if segLow == "exile one of them" then
+          picks := picks.push (.exile, {})
+        else if let some dStr := pDropPrefixCI? seg "put one of them " then
+          match parseDestZoneWithMods? cCur dStr with
+          | some (d, m, cN) => picks := picks.push (d, m); cCur := cN
+          | none => ok := false; break
+        else
+          ok := false; break
+      if ok && !picks.isEmpty then
+        return some (.sequentialPicks picks, extraRest?, loseMvLife, cCur)
   -- `"Put one of those cards <dest> for each opponent[ goaded]"`
   if let some r := pDropPrefixCI? s "put one of those cards " then
     if let some (dStr, tail) := pSplitFirstCI? r " for each opponent" then
@@ -529,6 +552,34 @@ def parseInspectLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : N
       action := act; ctx1 := c2; consumed := consumed + 1; loseLifeMv := loseLifeMv || lmv
       if let some er := er? then restPlace := er
 
+  -- Fold trailing play permission onto `sequentialPicks` (Expressive Iteration) or `revealUntil` (Codie)
+  if idx + consumed < sents.size then
+    let nxtClean := pClean sents[idx + consumed]!
+    if let some (_, gpp, c2) := parseGrantPlayPermClause? ctx1 nxtClean then
+      match action with
+      | .sequentialPicks picks =>
+        if !picks.isEmpty then
+          let lastIdx := picks.size - 1
+          let (dLast, mLast) := picks[lastIdx]!
+          if dLast == .exile && mLast.grantPlayPerm?.isNone then
+            action := .sequentialPicks (picks.set! lastIdx (dLast, { mLast with grantPlayPerm? := some gpp }))
+            ctx1 := c2
+            consumed := consumed + 1
+      | .moveAll .exile m flt =>
+        if m.grantPlayPerm?.isNone then
+          action := .moveAll .exile { m with grantPlayPerm? := some gpp } flt
+          ctx1 := c2
+          consumed := consumed + 1
+      | .none =>
+        match src with
+        | .revealUntil _ _ _ true =>
+          if !gpp.castNow then
+            action := .moveAll .exile { grantPlayPerm? := some gpp }
+            ctx1 := c2
+            consumed := consumed + 1
+        | _ => pure ()
+      | _ => pure ()
+
   -- Check optional `"If it's a double-faced card, you may transform it."` (`Nick Fury`)
   if idx + consumed < sents.size then
     let nxtLow := pLower (pClean sents[idx + consumed]!)
@@ -573,7 +624,7 @@ def parseInspectLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : N
             consumed := consumed + 1
           | _, _ => pure ()
 
-  -- Check optional `"Put the rest ..."` / `"Shuffle the rest ..."` sentence
+  -- Check optional `"Put the rest ..."` / `"Shuffle the rest ..."` / `"Put each other card exiled this way ..."` / `"If you don't put the card onto the battlefield, put it into your hand"` sentence
   if idx + consumed < sents.size then
     if let some rp := parseRestPlacement? sents[idx + consumed]! then
       restPlace := rp

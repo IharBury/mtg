@@ -154,6 +154,7 @@ def parseSearchLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : Na
     reveal := true; after := r
 
   -- Special pattern: `"then shuffle and put that card on top"`
+  let mut discardAtRandomBeforeShuffle := false
   if (pLower after).startsWith "then shuffle and put " && (pLower after).contains "on top" then
     shuffle := true
     dest := .library .owner .top false
@@ -163,6 +164,9 @@ def parseSearchLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : Na
         (fun _ => (pDropSuffixCI? after ", then shuffle your library").orElse
           (fun _ => pDropSuffixCI? after " then shuffle")) then
       shuffle := true; after := b
+    if let some bDisc := pDropSuffixCI? after ", discard a card at random" then
+      discardAtRandomBeforeShuffle := true
+      after := bDisc
     if pLower after == "unlinked_exile them" || pLower after == "unlinked_exile it" then
       dest := .exile
     else if pLower after == "exile them" || pLower after == "exile it" then
@@ -207,6 +211,19 @@ def parseSearchLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : Na
             untapIf? := some cond
             consumed := consumed + 1
 
+  if discardAtRandomBeforeShuffle then
+    let searchStep : Instruction := .player (.searchLibrary {
+      searcher, zones, filter := filterPred, count, groupConstraint? := gc?
+      dest, mods, secondDest?, reveal, shuffle := false, untapIf?
+    })
+    let discStep : Instruction := .moveZone (.inZones (.handOf searcher) .anyObject) .graveyard .discard {
+      choice? := some { chooser := .player searcher, count := .exact (.const 1), atRandom := true }
+    }
+    let steps : Array Instruction :=
+      if shuffle then #[searchStep, discStep, .player (.shuffle searcher)]
+      else #[searchStep, discStep]
+    return some (.seq steps, consumed, ctx3)
+
   return some (.player (.searchLibrary {
     searcher, zones, filter := filterPred, count, groupConstraint? := gc?
     dest, mods, secondDest?, reveal, shuffle, untapIf?
@@ -221,6 +238,7 @@ def parseRestPlacement? (raw : String) : Option RestPlacement :=
   else if l.contains "bottom" && l.contains "random order" then some .bottomRandom
   else if l.contains "bottom" && l.contains "any order" then some .bottomAnyOrder
   else if l.contains "bottom" then some .bottomRandom
+  else if l.contains "into your hand" || l.contains "to your hand" then some .hand
   else if l.contains "graveyard" then some .graveyard
   else if l.startsWith "exile the rest" || l.contains "into exile" then some .exile
   else if l.contains "shuffle" && l.contains "library" then some .shuffleIntoLibrary

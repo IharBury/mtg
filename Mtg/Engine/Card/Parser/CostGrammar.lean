@@ -366,6 +366,8 @@ def parseCostItem (raw : String) : Option CostItem := Id.run do
       return some (.mana mc)
     if let some amtStr := dropSuffixCI? rest " life" then
       let aLow := lower amtStr
+      if aLow == "any amount of" then
+        return some .payAnyLife
       if aLow == "that amount" || aLow == "that much" then
         return some (.payLife .eventAmount)
       if let some v := parseValueExpr amtStr then

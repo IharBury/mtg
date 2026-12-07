@@ -475,6 +475,10 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                let fbCosts :=
                  if fromGy then g.playableFlashbackCosts o rawFace (g.flashbackUntilEot o)
                  else #[]
+               let escCosts :=
+                 if fromGy && fbCosts.isEmpty && !g.controlsStaticPlayFromZone p o .graveyard then
+                   g.playableEscapeCosts p o rawFace
+                 else #[]
                if !fbCosts.isEmpty then
                  fbCosts.any fun cs =>
                    (!Game.flashbackRequiresDiscard cs || (g.discardableHandIds p).any (· != o.id)) &&
@@ -486,6 +490,17 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                        canPayAdd g o fbFace targetRed (explicitAltCost := true) (flashback := some false)
                          (fromHand := o.zone == .hand p) (castFromZone := some o.zone.kind)
                          (faceOverride? := some fbFace)
+               else if !escCosts.isEmpty then
+                 escCosts.any fun cs =>
+                   g.canPayStaticAltCostNonMana p o.id cs &&
+                     let escFace := { rawFace with manaCost := cs.mana }
+                     let escCost := g.playManaCost casterObj escFace
+                       (flashback := some false) (explicitAltCost := true) (useImplicitPermissions := false)
+                     canPayManaOrPhyrexian g o escFace (escCost.reduceGeneric targetRed)
+                       (o.zone == .hand p) (some o.zone.kind) &&
+                       canPayAdd g o escFace targetRed (explicitAltCost := true) (flashback := some false)
+                         (fromHand := o.zone == .hand p) (castFromZone := some o.zone.kind)
+                         (faceOverride? := some escFace)
                else
                  payOk (g.playManaCost casterObj rawFace
                    (flashback := some false) (useImplicitPermissions := false))
@@ -601,7 +616,36 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                     (useImplicitPermissions := false)).reduceGeneric targetRed
                 canPayManaOrPhyrexian g o altFace cost
                   (o.zone == .hand p) (some o.zone.kind)
-        frontOk || sneakOk || beamMeUpOk || morphOk || impendingOk || altCostSpecOk)
+        let evokeOk :=
+          g.canCastFrontFace p o &&
+            match spellEvokeCost? kwFace with
+            | none => false
+            | some cs =>
+              g.canPayStaticAltCostNonMana p o.id cs &&
+                let altFace := { rawFace with manaCost := cs.mana }
+                let targetRed := g.maxSpellTargetGenericReduction p o altFace
+                let cost :=
+                  (g.playManaCost casterObj altFace
+                    (flashback := some false) (explicitAltCost := true)
+                    (useImplicitPermissions := false)).reduceGeneric targetRed
+                canPayManaOrPhyrexian g o altFace cost
+                  (o.zone == .hand p) (some o.zone.kind)
+        let optSacOk :=
+          g.canCastFrontFace p o &&
+            match optionalSacrificeAnyPred? rawFace with
+            | none => false
+            | some pred =>
+              let env : EvalEnv := { controller := p, sourceId := some o.id }
+              let sacCnt :=
+                ((g.permanentsOf p).filter fun perm =>
+                  perm.id != o.id && !g.cantSacrificeObject p perm &&
+                    EvalExpr.evalObjectPred g env (.live perm) pred).size
+              sacCnt > 0 &&
+                let targetRed := g.maxSpellTargetGenericReduction p o rawFace + sacCnt * 2
+                let cost := (g.playManaCost casterObj rawFace).reduceGeneric targetRed
+                canPayManaOrPhyrexian g o rawFace cost
+                  (o.zone == .hand p) (some o.zone.kind)
+        frontOk || sneakOk || beamMeUpOk || morphOk || impendingOk || altCostSpecOk || evokeOk || optSacOk)
       if canCast then true
       else
         let canCastAdventure := playable.any (fun o =>

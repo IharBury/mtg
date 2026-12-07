@@ -73,6 +73,8 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .altCostSpec v => { p with altCostSpec? := v }
   | .flashbackCostAnnounced v => { p with flashbackCostAnnounced := v }
   | .flashbackCostSpec v => { p with flashbackCostSpec? := v }
+  | .additionalSacrificeAnnounced v => { p with additionalSacrificeAnnounced := v }
+  | .additionalSacrificeIds ids => { p with additionalSacrificeIds := ids }
   | .kicked v => { p with kicked := v }
   | .kickerAnnounced v => { p with kickerAnnounced := v }
   | .timesKicked n => { p with timesKicked := n, kicked := n > 0 }

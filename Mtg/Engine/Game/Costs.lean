@@ -121,8 +121,17 @@ private def evalSpellCostMods (g : Game) (card : GameObject) (face : CardDef) (c
     (checkFreeAlt : Bool := false) (checkOmnipresent : Bool := false) : SpellCostMods :=
   let mv := g.actualCastManaValue card face
   let spellView := EvalExpr.spellFaceView g card face caster mv
+  let costPaidObjs : Array ObjectId :=
+    match g.proposedSpell with
+    | some prop =>
+      if prop.spellId == card.id || prop.original.id == card.id then prop.additionalSacrificeIds
+      else #[]
+    | none => #[]
   let selfEnv : EvalEnv :=
-    { controller := caster, sourceId := some card.id, chosenX := card.chosenX.getD 0 }
+    { controller := caster
+      sourceId := some card.id
+      chosenX := card.chosenX.getD 0
+      costPaidObjects := costPaidObjs }
   let isFaceDown := face.name == "" || (card.zone != .exile && card.status.faceDown)
   let spellObj : GameObject :=
     { card with

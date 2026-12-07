@@ -106,15 +106,22 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     else #[]
   let hasPlayableFb := !fbCosts.isEmpty
   let hasStaticGy := fromGraveyard && g.controlsStaticPlayFromZone p card .graveyard
+  let escCosts :=
+    if fromGraveyard && beamMeUpCost.isNone then
+      g.playableEscapeCosts p card rawFace
+    else #[]
+  let hasPlayableEsc := !escCosts.isEmpty
   let isFlashbackCast :=
     fromGraveyard && beamMeUpCost.isNone &&
-      (hasPlayableFb || ((kwFace.flashback.isSome || hadFlashbackPerm) && !hasStaticGy))
+      (hasPlayableFb || ((kwFace.flashback.isSome || hadFlashbackPerm) && !hasStaticGy && !hasPlayableEsc))
+  let isEscapeCast :=
+    fromGraveyard && beamMeUpCost.isNone && !isFlashbackCast && !hasStaticGy && hasPlayableEsc
   if isFlashbackCast && !hasPlayableFb then
     throw s!"{rawFace.name}'s flashback cost is unpayable (CR 118.6 / 702.34a)"
-  if fromGraveyard && !isFlashbackCast && beamMeUpCost.isNone && !hasStaticGy then
+  if fromGraveyard && !isFlashbackCast && !isEscapeCast && beamMeUpCost.isNone && !hasStaticGy then
     throw s!"Cast {rawFace.name} from your graveyard with its beam me up cost (CR 702.196a)"
   if (sneakCost.isSome || beamMeUpCost.isSome) &&
-      ((sneakCost.isSome && beamMeUpCost.isSome) || isFlashbackCast ||
+      ((sneakCost.isSome && beamMeUpCost.isSome) || isFlashbackCast || isEscapeCast ||
         (origPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue) &&
           !g.mayCastExiledBySource p card)) then
     throw "You can't apply more than one alternative cost to a spell (CR 118.9a)"
@@ -127,7 +134,7 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
   let morphPermOk :=
     allPerms.isEmpty || !cleanPerms.isEmpty || g.mayCastExiledBySource p card
   let morphCandidateOk :=
-    !asAdventure && sneakCost.isNone && beamMeUpCost.isNone && !isFlashbackCast && morphPermOk &&
+    !asAdventure && sneakCost.isNone && beamMeUpCost.isNone && !isFlashbackCast && !isEscapeCast && morphPermOk &&
       kwFace.morph.isSome &&
       !fromGraveyard && g.canCastMorphFaceDown p card
   let origPerm :=
@@ -140,7 +147,7 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
       }
     else origPerm
   let altCost :=
-    sneakCost.isSome || beamMeUpCost.isSome || isFlashbackCast ||
+    sneakCost.isSome || beamMeUpCost.isSome || isFlashbackCast || isEscapeCast ||
       origPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue)
   let hasMorphChoice :=
     morphCandidateOk && (origPerm.bind (·.prepareSource)).isNone
@@ -166,6 +173,7 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     else if sneakAttacker.isSome then .alternative "sneak"
     else if beamMeUpCreature.isSome then .alternative "beam me up"
     else if isFlashbackCast then .alternative "flashback"
+    else if isEscapeCast then .alternative "escape"
     else if origPerm.isSome then .alternative "permission"
     else .normal
   let (g', _) ← g.beginSpellProposal {
@@ -183,6 +191,9 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     hadFlashbackPerm
     flashbackCostAnnounced := fbAnnounced
     flashbackCostSpec? := fbSpec?
+    chosenAltCast := if isEscapeCast then some .escape else none
+    altCostAnnounced := isEscapeCast
+    altCostSpec? := if isEscapeCast then escCosts[0]? else none
     fromTop
     sneakAttacker
     sneakCost

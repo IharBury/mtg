@@ -890,6 +890,8 @@ def header (g : Game) (viewer : Option PlayerId := none) : String :=
         | .morph => "morph (CR 702.37)"
         | .impending => "impending (CR 702.176)"
         | .costSpec => "alternative cost (CR 118.9a)"
+        | .evoke => "evoke (CR 702.74)"
+        | .escape => "escape (CR 702.138)"
       s!" [announce {label}, {g.player p |>.name}]"
     | .chooseKicker p =>
       s!" [announce kicker (CR 702.33, {g.player p |>.name})]"
@@ -1030,6 +1032,8 @@ def header (g : Game) (viewer : Option PlayerId := none) : String :=
           | .flashbackCost options =>
             let opts := (List.range options.size).map fun i => s!"{i} {CostSpec.toNotation options[i]!}"
             s!"choose a flashback cost (CR 702.34a): {String.intercalate ", " opts}"
+          | .payLifeAmount maxLife prompt =>
+            s!"{prompt} (0–{maxLife}, chooseX/mode or decline)"
         -- 5. castDuringResolution
         | .castDuringResolution spec =>
           if spec.isLookedLibrary then

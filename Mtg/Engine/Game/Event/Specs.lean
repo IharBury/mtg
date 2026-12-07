@@ -53,6 +53,8 @@ inductive ProposalChange where
   | altCostSpec (v : Option CostSpec)
   | flashbackCostAnnounced (v : Bool)
   | flashbackCostSpec (v : Option CostSpec)
+  | additionalSacrificeAnnounced (v : Bool)
+  | additionalSacrificeIds (ids : Array ObjectId)
   | kicked (v : Bool)
   | kickerAnnounced (v : Bool)
   | timesKicked (n : Nat)
@@ -169,6 +171,14 @@ inductive ReplacementKind where
   | multiplyTokenCreation (player : PlayerId) (factor : Nat := 2)
   /-- CR 616.1e / 122.1d: Removes a stun counter from `object` instead of untapping it. -/
   | stunCounterUntap (object : ObjectId)
+  /-- CR 616.1e / 121.6: Redirects `player`'s card draw to `receiver` instead (Notion Thief). -/
+  | redirectDraw (player receiver : PlayerId) (exceptFirstDrawStep : Bool := true)
+  /-- CR 616.1e / 614.1a: Reveals `object` and shuffles it into its owner's library instead of putting it into a graveyard (Nexus of Fate). -/
+  | shuffleIntoLibraryInsteadOfGraveyard (object : ObjectId) (reveal : Bool := true)
+  /-- CR 616.1e / 614.1a: Puts discarded `object` on top of its owner's library instead of into a graveyard (Library of Leng). -/
+  | discardToLibraryTop (object : ObjectId)
+  /-- CR 616.1e / 614.1a: Declines optional Library of Leng replacement, putting discarded `object` into graveyard. -/
+  | discardToGraveyardDeclineLeng (object : ObjectId)
 deriving Inhabited, BEq
 
 /-- Priority tier of a `ReplacementKind` under CR 616.1a–e. -/
@@ -209,6 +219,8 @@ inductive PreventionKind where
   | preventNextDamageToPermanent (target : ObjectId) (amount : Nat)
   /-- CR 615.7: Prevent the next `amount` damage that would be dealt to `player`. -/
   | preventNextDamageToPlayer (player : PlayerId) (amount : Nat)
+  /-- CR 615: Prevent all combat damage that would be dealt to any permanent or player (Darkness). -/
+  | preventAllCombatDamage
 deriving Inhabited, BEq
 
 /-- A prevention effect specification (CR 615). -/
@@ -383,6 +395,7 @@ inductive PlayerRule where
   | cantActivateAbilities
   | handRevealed
   | mayPlayFromHandOf (owner : PlayerId) (landsAllowed : Bool := true)
+  | maxBlockersPerPlayer (maxBlockers : Nat)
 deriving Inhabited, BEq
 
 /-- Continuous rule or restriction effect affecting game rules or objects (CR 611.2c / 613.11). -/
@@ -737,6 +750,7 @@ inductive AdditionalCostChoice where
   | impending (timeCounters : Nat)
   | sneak (returned : ObjectId) (attackTarget : Option AttackTarget := none)
   | beamMeUp (returned : ObjectId)
+  | evoke
   | genericMana (amount : Nat)
 deriving DecidableEq, Inhabited, BEq
 

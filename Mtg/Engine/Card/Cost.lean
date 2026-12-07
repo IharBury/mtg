@@ -118,6 +118,8 @@ inductive CostItem where
   | tapObjects (count : CostCountSpec) (filter : ObjectPred)
   /-- Pay `amount` life (CR 118.3b / 119.4). -/
   | payLife (amount : ValueExpr)
+  /-- Pay any amount of life (0 or more; CR 118.3b / 119.4, e.g. Necrodominance). -/
+  | payAnyLife
   /-- Sacrifice this permanent or matching permanent(s) (CR 701.21). -/
   | sacrifice (count : CostCountSpec) (what : SelfOrFilter)
   /-- Discard this card or card(s) from hand (CR 701.9 / 702.29). -/
@@ -177,7 +179,7 @@ def costKind? : CostItem → Option CostKind
   | .tapSelf => some .tap
   | .untapSelf => some .untap
   | .tapObjects _ _ => some .tap
-  | .payLife _ => some .life
+  | .payLife _ | .payAnyLife => some .life
   | .sacrifice _ _ => some .sacrifice
   | .discard _ _ => some .discard
   | .exile _ _ _ isCollectEvidence =>

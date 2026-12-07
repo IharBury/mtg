@@ -33,7 +33,8 @@ namespace Game
       let g := if recordDilemma then g.record (GameEvent.facedDilemma g.turnNumber p) else g
       let hasBranch := g.topInterp?.any fun st =>
         match st.stack.back? with
-        | some (.chooseBranch ..) | some (.afterLibraryTopBottom ..) => true
+        | some (.chooseBranch ..) | some (.afterLibraryTopBottom ..)
+        | some (.councilsDilemmaVote ..) => true
         | _ => false
       if hasBranch then
         return (g.deliverModeChoice idx).finishResolutionChoice
@@ -616,6 +617,19 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
     answerChooseOptionBidDemoAura g p kind answer
   | .flashbackCost options =>
     answerChooseOptionFlashbackCost g p options answer
+  | .payLifeAmount maxLife _ =>
+    let amt? : Option Nat :=
+      match answer with
+      | .decline => some 0
+      | .mode n => some n
+      | _ => none
+    match amt? with
+    | none => .error s!"Choose an amount of life to pay (0 to {maxLife}), or decline"
+    | some n =>
+      if n > maxLife then
+        .error s!"You can pay at most {maxLife} life (CR 119.4)"
+      else
+        .ok ((g.deliverPayLifeAmount n).finishResolutionChoice)
 
 end Game
 end Mtg.Engine

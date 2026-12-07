@@ -199,6 +199,11 @@ partial def parseValueWithCtx (ctx : DiscourseCtx) (raw : String) : Option Value
     return some (.objectStat .power .this)
   if l == "the sacrificed creature's power" || l == "those exiled cards's power" then
     return some (.objectStat .power .costPaidObjects)
+  if l == "the sacrificed creature's mana value" || l == "sacrificed creature's mana value" ||
+      l == "those exiled cards's mana value" then
+    return some (.objectStat .manaValue .costPaidObjects)
+  if l == "the result" then
+    return some (.stepMetric .dieResult (ctx.lastActionVar?.getD ⟨0⟩))
   if l == "twice its power" || l == "twice that creature's power" then
     let obj := statObjFor (l != "twice its power")
     return some (.binary .mul (.const 2) (.objectStat .power obj))
@@ -208,8 +213,11 @@ partial def parseValueWithCtx (ctx : DiscourseCtx) (raw : String) : Option Value
   if l == "its mana value" || l == "that creature's mana value" || l == "that permanent's mana value" ||
       l == "that spell's mana value" || l == "that card's mana value" || l == "that object's mana value" ||
       l == "that artifact's mana value" || l == "that enchantment's mana value" ||
-      l == "that land's mana value" || l == "that planeswalker's mana value" then
-    let obj := statObjFor (l != "its mana value")
+      l == "that land's mana value" || l == "that planeswalker's mana value" ||
+      l == "target's mana value" then
+    let obj :=
+      if l == "target's mana value" then .target (ctx.lastTargetSlot?.getD 0)
+      else statObjFor (l != "its mana value")
     return some (.objectStat .manaValue obj)
   if l == "the amount of mana spent to cast that spell" ||
       l == "the amount of mana spent to cast that object" then
@@ -239,6 +247,9 @@ partial def parseValueWithCtx (ctx : DiscourseCtx) (raw : String) : Option Value
         return some (.playerMetric .cardsMilledThisTurn who)
   if let some rest := sl.dropPrefixLow? "the number of " then
     let rSl := LowerSlice.of rest
+    if let some whoStr := rSl.dropPrefixLow? "players matching " then
+      if let some (who, _) := parsePlayerWithCtx ctx whoStr then
+        return some (.playerMetric .one who)
     -- Filtered `"the number of <pred> destroyed/exiled/revealed/discarded/milled/sacrificed this way"`
     if let some v := ctx.lastActionVar? then
       for sfx in stepWayCountSuffixes do
@@ -285,7 +296,9 @@ def parseDividedMaxTargets? (raw : String) : Option (Nat × TargetDomain) :=
     else if l.contains "creature" then
       .object .battlefield (.hasType .creature)
     else .anyTarget
-  if l.contains "one, two, or three" || l.contains "up to three" || l.contains "up to 3" then
+  if l.contains "any number of" then
+    some (0, dom)
+  else if l.contains "one, two, or three" || l.contains "up to three" || l.contains "up to 3" then
     some (3, dom)
   else if l.contains "one or two" || l.contains "up to two" || l.contains "up to 2" then
     some (2, dom)

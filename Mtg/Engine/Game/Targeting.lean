@@ -182,19 +182,26 @@ partial def legalTargetsForDomain (g : Game) (caster : PlayerId) (domain : Targe
         g.legalPermanentTargets caster (fun o =>
           o.isOnBattlefield && (g.isCreature o || g.isPlaneswalker o || g.isBattle o) &&
             EvalExpr.evalObjectPred g env (.live o) objPred) sourceId
-  | .stackAbility ctrl srcPred =>
+  | .stackAbility ctrl srcPred kind =>
     g.stack.filterMap fun e =>
       match g.findObject? e.objectId with
       | none => none
       | some o =>
+        let kindOk :=
+          match kind with
+          | .activatedOrTriggered => o.abilityEffect.isSome || o.triggeredAbility.isSome
+          | .activated => o.abilityEffect.isSome && o.triggeredAbility.isNone
+          | .triggered => o.triggeredAbility.isSome
         if o.zone == .stack && some o.id != selfStackId &&
-            (o.abilityEffect.isSome || o.triggeredAbility.isSome) &&
+            kindOk &&
             (g.controllerOf o).any (EvalExpr.matchesPlayerFilter g env ctrl) then
-          match o.sourceId.bind g.damageSourceById? with
-          | some src =>
-            if EvalExpr.evalObjectPred g env (.live src) srcPred then some (Target.card o.id)
-            else none
-          | none => none
+          if srcPred == .anyObject then some (Target.card o.id)
+          else
+            match o.sourceId.bind g.damageSourceById? with
+            | some src =>
+              if EvalExpr.evalObjectPred g env (.live src) srcPred then some (Target.card o.id)
+              else none
+            | none => none
         else none
   | .object zs pred =>
     let ownerOk (o : GameObject) : Bool :=
@@ -696,7 +703,7 @@ private partial def targetDomainMentionsTarget : TargetDomain → Bool
     exprMentionsTargetSlotFold.foldObjectPred false op ||
       exprMentionsTargetSlotFold.foldPlayerFilter false pf
   | .anyTarget .any => false
-  | .stackAbility ctrl src =>
+  | .stackAbility ctrl src _ =>
     exprMentionsTargetSlotFold.foldPlayerFilter false ctrl ||
       exprMentionsTargetSlotFold.foldObjectPred false src
   | .anyOf ds => ds.any targetDomainMentionsTarget

@@ -98,6 +98,18 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("they're not a token", .not (.exists (.filter .this .isToken))),
     ("this creature isn't a token", .not (.exists (.filter .this .isToken))),
     ("this permanent isn't a token", .not (.exists (.filter .this .isToken))),
+    ("this creature is tapped", .exists (.filter .this (.tapped true))),
+    ("this permanent is tapped", .exists (.filter .this (.tapped true))),
+    ("this is tapped", .exists (.filter .this (.tapped true))),
+    ("it is tapped", .exists (.filter .this (.tapped true))),
+    ("it's tapped", .exists (.filter .this (.tapped true))),
+    ("this creature is untapped", .exists (.filter .this (.tapped false))),
+    ("this permanent is untapped", .exists (.filter .this (.tapped false))),
+    ("this is untapped", .exists (.filter .this (.tapped false))),
+    ("it is untapped", .exists (.filter .this (.tapped false))),
+    ("it's untapped", .exists (.filter .this (.tapped false))),
+    ("this card is in your graveyard", .exists (.inZones .yourGraveyard (.sameAs .this))),
+    ("this permanent is in your graveyard", .exists (.inZones .yourGraveyard (.sameAs .this))),
     ("this spacecraft isn't a creature", .not (.exists (.filter .this (.hasType .creature)))),
     ("this permanent isn't a creature", .not (.exists (.filter .this (.hasType .creature)))),
     ("this artifact isn't a creature", .not (.exists (.filter .this (.hasType .creature)))),
@@ -334,6 +346,34 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
     if let some whatStr := dropSuffixCI? discRest " this way" then
       if let some np := parseNounPhrase whatStr then
         return some (.exists (.filter (.stepObjects stepVar) np.filter.pred))
+  if l == "you lose the flip" || l == "they lose the flip" || l == "that player loses the flip" then
+    return some (.not (.stepSucceeded stepVar))
+  if l == "you win the flip" || l == "they win the flip" || l == "that player wins the flip" then
+    return some (.stepSucceeded stepVar)
+  if l == "two nonland cards that share a color were milled this way" then
+    let nonlandMilled : ObjectExpr := .filter (.stepObjects stepVar) (.not (.hasType .land))
+    return some (.all #[.cmp .eq (.aggregate .count .one nonlandMilled) (.const 2), .allShare nonlandMilled .color])
+  if let some restAll := slI.dropPrefixLow? "all " then
+    for (sfx, ch) in [
+        (" share a card type", SharedCharacteristic.cardType),
+        (" share a color", SharedCharacteristic.color),
+        (" share a creature type", SharedCharacteristic.creatureType),
+        (" share a subtype", SharedCharacteristic.subtype),
+        (" share a name", SharedCharacteristic.name)
+      ] do
+      if let some objStr := dropSuffixCI? restAll sfx then
+        if let some objs := opts.parseObj? objStr then
+          return some (.allShare objs ch)
+  if let some whatStr := (slI.dropSuffixLow? " is discarded this way").orElse
+      (fun _ => (slI.dropSuffixLow? " was discarded this way").orElse
+      (fun _ => (slI.dropSuffixLow? " is milled this way").orElse
+      (fun _ => slI.dropSuffixLow? " was milled this way"))) then
+    if let some np := parseNounPhrase whatStr then
+      let pred := match np.filter.pred with
+        | .isKind .card => .anyObject
+        | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+        | other => other
+      return some (.exists (.filter (.stepObjects stepVar) pred))
   if let some whatStr := slI.dropSuffixLow? " is dealt damage this way" then
     if let some np := parseNounPhrase whatStr then
       return some (.exists (.filter (.stepObjects stepVar) np.filter.pred))
@@ -394,6 +434,8 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
   let vl := lower (cleanClause vRaw)
   if vl == "x" then some .chosenX
   else if let some sm := opts.resolveStepMetric? vRaw then some sm
+  else if vl == "target's mana value" then
+    some (.objectStat .manaValue (.target 0))
   else if vl == "its mana value" || vl == "that card's mana value" then
     let o := match opts.lastActionVar? with | some v => .stepObjects v | none => opts.lastSubject?.getD .triggerSubject
     some (.objectStat .manaValue o)
@@ -565,6 +607,10 @@ private def parseInstrModeCondition? (opts : CondParseOpts)
         match parseValueExpr cntStr, parseNounPhrase s!"{npStr} you control" with
         | some v, some np => return some (.cmp .ge (.aggregate .countDistinct (.stat .power) np.filter.toExpr) v)
         | _, _ => pure ()
+      if let some npStr := dropSuffixCI? tailPow " with different names" then
+        match parseValueExpr cntStr, parseNounPhrase s!"{npStr} you control" with
+        | some v, some np => return some (.cmp .ge (.aggregate .countDistinct .name np.filter.toExpr) v)
+        | _, _ => pure ()
     if let some (cntStr, npStr) := splitFirstCI? rest " or more differently named " then
       match parseValueExpr cntStr, parseNounPhrase s!"{npStr} you control" with
       | some v, some np => return some (.cmp .ge (.aggregate .countDistinct .name np.filter.toExpr) v)
@@ -589,6 +635,11 @@ private def parseInstrModeCondition? (opts : CondParseOpts)
       return some (.not (.exists np.filter.toExpr))
   if let some rest := sl.dropPrefixLow? "there are " then
     if let some (cntStr, tail) := splitFirstCI? rest " or more " then
+      if let some objsStr := dropPrefixCI? tail "card types among " then
+        match parseValueExpr cntStr, parseObjectExpr? objsStr with
+        | some v, some objs =>
+          return some (.cmp .ge (.cardTypeCount objs) v)
+        | _, _ => pure ()
       if let some (ctrStr, objStr) := splitFirstCI? tail " counters on " then
         let ctrWords := (splitWords ctrStr).toList.map lower
         let ol := lower objStr

@@ -170,6 +170,7 @@ private def isRulesEmDashPrefix (head : String) : Bool :=
     low == "ward" || low == "flashback" || low == "equip" || low == "cycling" ||
     low == "kicker" || low == "multikicker" || low == "squad" || low == "replicate" ||
     low == "morph" || low == "sneak" || low == "beam me up" ||
+    low == "evoke" || low == "escape" ||
     low.startsWith "equip " || low.endsWith "cycling" || low.startsWith "impending " ||
     low.startsWith "suspend "
   isRoman || isModalHeader || isKeywordDash
@@ -424,7 +425,7 @@ private def replaceSafeShortAlias (seg alias replacement : String) : String := I
     while j < cs.size && isWordChar cs[j]! do j := j + 1
     return lowerAscii (String.ofList (cs.extract st j).toList)
   let badPrev : Array String := #[
-    "named", "empower", "this", "the", "a", "an", "another", "other", "each", "your",
+    "named", "empower", "this", "the", "a", "an", "another", "other", "each", "your", "target",
     "white", "blue", "black", "red", "green", "colorless", "legendary"
   ]
   let badNext : Array String := #[

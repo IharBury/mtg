@@ -305,7 +305,63 @@ def creatureCantAttackDest (g : Game) (o : GameObject) (dest : PlayerId)
             destMatches &&
               g.matchStaticPlayerFilterFull src srcCtrl defFilter dest &&
               g.evalStaticPredFull src srcCtrl o atkPred
+          | .combat (.cantAttackPlayerAlreadyAttackedThisTurn rs) =>
+            !isPlaneswalker &&
+              g.ruleScopeMatches src srcCtrl o none rs &&
+              let (lo, hi) := g.turnEventRange g.turnNumber
+              GameEvent.anyTurnRange g.events g.turnNumber (fun e =>
+                match e.change with
+                | .rules (.combat (.attackersDeclared _ decls)) =>
+                  decls.any fun (eo, tgt) => eo.id == some o.id && tgt == .player dest
+                | .rules (.combat (.becameAttacking eo tgt)) =>
+                  eo.id == some o.id && tgt == .player dest
+                | _ => false) lo hi
           | _ => false
+
+/-- Maximum number of creatures that can attack `defender` directly each combat
+(CR 508.1c, e.g. Mirri, Weatherlight Duelist). Planeswalkers controlled by
+`defender` are exempt. -/
+def maxAttackersAtPlayer (g : Game) (defender : PlayerId) : Option Nat := Id.run do
+  let mut cap? : Option Nat := none
+  for src in g.battlefieldAndEmblems do
+    let srcCtrl := (g.controllerOf src).getD src.owner
+    for ab in g.staticAbilities src do
+      match ab with
+      | .ruleModifying cond? rule =>
+        if cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) then
+          for r in rule.flatten do
+            match r with
+            | .combat (.maxAttackersAtPlayer pf n) =>
+              if g.matchStaticPlayerFilterFull src srcCtrl pf defender then
+                cap? := some (match cap? with | some prev => min prev n | none => n)
+            | _ => pure ()
+      | _ => pure ()
+  return cap?
+
+/-- Maximum number of creatures `defender` may declare as blockers this combat
+(CR 509.1b, e.g. Mirri, Weatherlight Duelist's attack trigger). -/
+def maxBlockersForPlayer (g : Game) (defender : PlayerId) : Option Nat := Id.run do
+  let mut cap? : Option Nat := none
+  for (_, eff) in g.activeEffects do
+    match eff with
+    | .playerRule q (.maxBlockersPerPlayer n) d =>
+      if q == defender && g.durationActive d then
+        cap? := some (match cap? with | some prev => min prev n | none => n)
+    | _ => pure ()
+  for src in g.battlefieldAndEmblems do
+    let srcCtrl := (g.controllerOf src).getD src.owner
+    for ab in g.staticAbilities src do
+      match ab with
+      | .ruleModifying cond? rule =>
+        if cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) then
+          for r in rule.flatten do
+            match r with
+            | .combat (.maxBlockersPerPlayer pf n) =>
+              if g.matchStaticPlayerFilterFull src srcCtrl pf defender then
+                cap? := some (match cap? with | some prev => min prev n | none => n)
+            | _ => pure ()
+      | _ => pure ()
+  return cap?
 
 /-- Whether `o` may be exerted as it attacks right now (CR 701.43d, e.g. Combat Celebrant). -/
 def canExertAsItAttacks (g : Game) (o : GameObject) : Bool :=

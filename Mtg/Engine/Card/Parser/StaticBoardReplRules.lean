@@ -38,6 +38,36 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
     Option (Array StaticAbility) := Id.run do
   let selfLow := sl.low
   -- 5. Player / Combat / Game / Trigger rules
+  if sl.low == "skip your draw step" then
+    return some #[.ruleModifying none (.player (.skipStep .you .draw))]
+  if let some restSkip := sl.dropPrefixLow? "skip your " then
+    if let some (.step st) := parseStepOrPhase? restSkip then
+      return some #[.ruleModifying none (.player (.skipStep .you st))]
+  if let some (whoStr, maxRest) := sl.splitFirstLow? " can't cast more than " false then
+    if let some spellPart := dropSuffixCI? maxRest " each turn" then
+      let ws := splitWordsRaw spellPart
+      if ws.size >= 2 then
+        if let some n := parseNatWord? ws[0]! then
+          let spTail := String.intercalate " " (ws.extract 1 ws.size).toList
+          let spCore := (dropSuffixCI? spTail " spells").orElse (fun _ => dropSuffixCI? spTail " spell") |>.getD spTail
+          let who? : Option PlayerFilter :=
+            match lower whoStr with
+            | "each player" | "players" => some .any
+            | "each opponent" | "your opponents" => some .opponent
+            | "you" => some .you
+            | _ => parsePlayerFilter? whoStr
+          let pred : ObjectPred :=
+            let sl0 := lower spCore
+            if sl0.isEmpty || sl0 == "spell" || sl0 == "spells" then .anyObject
+            else if sl0 == "noncreature" then .not (.hasType .creature)
+            else match parseNounPhrase ("a " ++ spCore) with
+              | some np => match np.filter.pred with
+                | .isKind .spell => .anyObject
+                | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
+                | other => other
+              | none => .anyObject
+          if let some who := who? then
+            return some #[.ruleModifying none (.player (.maxSpellsPerTurn who n pred))]
   if let some rest := sl.dropPrefixLow? "you can't sacrifice " then
     if let some np := parseNounPhrase rest then
       return some #[.ruleModifying none (.player (.cantSacrifice .you np.filter.pred))]
@@ -232,6 +262,25 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
                 return some #[.replacement none (.modifyDamage srcSc noncombat rec m (.const 0))]
           else if rLow.contains "double" then
             return some #[.replacement none (.modifyDamage srcSc noncombat rec 2 (.const 0))]
+  if sl.startsWithLow "if an opponent would draw a card except the first one they draw in each of their draw steps" &&
+      selfLow.contains "skips that draw and you draw a card" then
+    return some #[.replacement none (.redirectDraw .opponent .you true)]
+  if sl.startsWithLow "if " && selfLow.contains "would be put into a graveyard from anywhere" &&
+      selfLow.contains "shuffle it into its owner's library instead" then
+    let reveal := selfLow.contains "reveal "
+    if let some rest := sl.dropPrefixLow? "if " then
+      if let some (subjStr, _) := splitFirstCI? rest " would be put into a graveyard from anywhere" then
+        if isSelfObjectPhrase subjStr then
+          return some #[.replacement none (.shuffleIntoLibraryInsteadOfGraveyard .self reveal)]
+        else if let some np := parseNounPhrase subjStr then
+          return some #[.replacement none (.shuffleIntoLibraryInsteadOfGraveyard (.matching np.filter) reveal)]
+  if sl.startsWithLow "if a card or token would be put into your graveyard from anywhere, exile it instead" then
+    return some #[.replacement none (.exileInsteadOfGraveyard .you true)]
+  if sl.startsWithLow "if a card would be put into your graveyard from anywhere, exile it instead" then
+    return some #[.replacement none (.exileInsteadOfGraveyard .you false)]
+  if sl.startsWithLow "if an effect causes you to discard a card" &&
+      selfLow.contains "put it on top of your library instead of into your graveyard" then
+    return some #[.replacement none (.discardToLibraryTop .you)]
   if sl.startsWithLow "if you would draw a card, you " &&
       selfLow.contains "choose land or nonland and reveal cards from the top of your library until you reveal a card of the chosen kind" then
     let opt := selfLow.contains "may instead"
@@ -239,6 +288,10 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
   if let some scopeStr := sl.dropSuffixLow? " enter untapped" then
     if let some np := parseNounPhrase scopeStr then
       return some #[.replacement none (.entersUntapped np.filter)]
+  if let some scopeStr := sl.dropSuffixLow? " enter tapped" then
+    if !isSelfObjectPhrase scopeStr then
+      if let some np := parseNounPhrase scopeStr then
+        return some #[.replacement none (.entersTapped (.matching np.filter))]
   if let some rest := sl.dropPrefixLow? "if " then
     if let some (scopeStr, condTail) := splitFirstCI? rest " would enter while " then
       if let some condStr := dropSuffixCI? condTail ", instead it enters tapped and attacking" then
@@ -342,6 +395,19 @@ private def parseEtbReplStatic? (cleaned : String) (sl : LowerSlice) (cardName :
     return some #[StaticAbility.entersWithHopePerCreature]
   if selfLow.contains "additional +1/+1 counters" && selfLow.contains "toughness" then
     return some #[StaticAbility.othersEnterWithPlusOneEqualToughness]
+  if let some rest := sl.dropPrefixLow? "prevent all combat damage that would be dealt to " then
+    if let some (subjStr, byStr) := splitFirstCI? rest " by " then
+      let subj? : Option StaticSubject :=
+        if isSelfObjectPhrase subjStr then some .self
+        else (parseNounPhrase subjStr).map fun np => .matching np.filter
+      if let (some subj, some np) := (subj?, parseNounPhrase byStr) then
+        return some #[.replacement none (.preventDamage subj none (some np.filter.pred) true)]
+    else
+      let subj? : Option StaticSubject :=
+        if isSelfObjectPhrase rest then some .self
+        else (parseNounPhrase rest).map fun np => .matching np.filter
+      if let some subj := subj? then
+        return some #[.replacement none (.preventDamage subj none none true)]
   if let some rest := sl.dropPrefixLow? "prevent all damage that would be dealt to " then
     if let some (subjStr, byStr) := splitFirstCI? rest " by " then
       let subj? : Option StaticSubject :=
@@ -431,6 +497,9 @@ private def parseEtbReplStatic? (cleaned : String) (sl : LowerSlice) (cardName :
 private def parseCardContinuousStatic? (sl : LowerSlice) : Option (Array StaticAbility) := Id.run do
   let selfLow := sl.low
   -- 7. Continuous abilities previously stored as CardDef fields
+  if selfLow == "all cards that aren't on the battlefield, spells, and permanents are the chosen color in addition to their other colors" then
+    return some #[.continuous none { zones := .allZones, pred := .anyObject }
+      (.modifyColors { colors := ColorSet.empty, mode := .add, useChosenColorOnSource := true })]
   if selfLow.contains "creatures you control have" && selfLow.contains "add one mana of any color" then
     return some #[StaticAbility.grantCreaturesTapAddAnyColor]
   if selfLow.contains "lands you control have" && selfLow.contains "add one mana of any color" then

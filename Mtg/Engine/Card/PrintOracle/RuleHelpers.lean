@@ -391,6 +391,8 @@ def renderScopeSubject (ctx : PrintCtx) (sc : ObjectFilter) : String × Bool :=
   else if sc == StaticAbility.scopePermanentsYouControl then ("permanents you control", true)
   else if sc == StaticAbility.scopeInstantSorcerySpellsYouControl then ("instant and sorcery spells you control", true)
   else if sc == StaticAbility.scopeNoncreatureSpellsYouControl then ("noncreature spells you cast", true)
+  else if sc.zones == ZoneSetSpec.allZones && sc.pred == .anyObject then
+    ("all cards that aren't on the battlefield, spells, and permanents", true)
   else
     match sc.zones.zones.toList, sc.pred with
     | [.battlefield], .all #[.otherThan .this, .hasType .creature, .hasSubtype (.literal s), .controlledBy .you] =>
@@ -591,6 +593,7 @@ def activationTagWord : ActivationMechanicTag → String
       let wS := if w == .any then "players" else pRefPl w
       let spS :=
         if p == .all #[] || p == .isKind .spell then "spells"
+        else if p == .isKind .permanentCard then "permanent spells"
         else if isStatic then toOracleStr p { ctx with plural := true, capitalize := false }
         else s!"{toOracleStr p { ctx with capitalize := false }} spells"
       fin s!"{wS} can't cast {spS}"
@@ -635,6 +638,25 @@ def activationTagWord : ActivationMechanicTag → String
   | .playWithHandRevealed w =>
     if w == .you then fin "play with your hand revealed"
     else fin s!"{pRef w} plays with their hand revealed"
+  | .maxSpellsPerTurn w lim p =>
+    let whoS :=
+      if w == .any then "each player"
+      else if w == .opponent then "each opponent"
+      else if w == .you then "you"
+      else pRef w
+    let spS :=
+      if p == .anyObject || p == .isKind .spell then
+        if lim == 1 then "one spell" else s!"{englishNumber lim} spells"
+      else if p == .not (.hasType .creature) then
+        if lim == 1 then "one noncreature spell" else s!"{englishNumber lim} noncreature spells"
+      else
+        let pS := toOracleStr (ObjectFilter.mk .stack p) { ctx with plural := lim != 1, capitalize := false }
+        let pS := pS.replace " on the stack" ""
+        s!"{englishNumber lim} {pS}"
+    fin s!"{whoS} can't cast more than {spS} each turn"
+  | .skipStep w st =>
+    if w == .you then fin s!"skip your {st.englishName}"
+    else fin s!"{pRef w} skips their {st.englishName}"
 
 @[noinline] private def printPlayRuleMod (ctx : PrintCtx) (targets : TargetSpec)
     (anaphor0 : Array Nat) (isStatic : Bool) (pr : StaticPlayRule) : String :=
@@ -750,6 +772,13 @@ def activationTagWord : ActivationMechanicTag → String
       fin s!"the {ord} {pS}spell you cast {turnS} has {kwS}"
     else if nextOnly then fin s!"the next {pS}spell you cast has {kwS}"
     else fin s!"{pS}spells you cast have {kwS}"
+  | .grantEscape _ p cs =>
+    let what :=
+      if p == .anyObject then "each card"
+      else if p == .not (.hasType .land) then "each nonland card"
+      else s!"each {toOracleStr p { ctx with plural := false, capitalize := false }} card"
+    let extraS := cs.toInlinePhrase
+    fin s!"{what} in your graveyard has escape. The escape cost is equal to the card's mana cost plus {extraS}"
   | .castRestriction c =>
     if isStatic then fin s!"you can't cast this spell unless {renderConditionClause ctx c}"
     else s!"cast this spell only if {toOracleStr c { ctx with capitalize := false }}"
@@ -845,12 +874,29 @@ def activationTagWord : ActivationMechanicTag → String
         | .matching sc => (renderScopeSubject ctx sc).1
       fin s!"no more than {word} can attack {tgtS} each combat"
     else s!"no more than {n} creature(s) can attack {(subjPhrase s).1} each combat"
+  | .maxAttackersAtPlayer df n =>
+    let word := if n == 1 then "one creature" else s!"{englishNumber n} creatures"
+    let dfS := if df == .you then "you" else pRef df
+    fin s!"no more than {word} can attack {dfS} each combat"
+  | .cantAttackPlayerAlreadyAttackedThisTurn s =>
+    fin s!"{(subjPhrase s).1} can't attack a player it has already attacked this turn"
   | .cantBlock s none =>
     let turnS := if !isStatic && dur? == some .untilEndOfTurn then " this turn" else ""
     fin s!"{(subjPhrase s).1} can't block{turnS}"
   | .cantBlock s (some c) => fin s!"{(subjPhrase s).1} can't block unless {condStr c}"
+  | .cantBlockMatching (.sameAs .this) (.not inner) =>
+    fin s!"this creature can block only {toOracleStr (ObjectFilter.mk .battlefield (.all #[.hasType .creature, inner])) { ctx with plural := true, capitalize := false }}"
   | .cantBlockMatching bp ap =>
     fin s!"{toOracleStr bp { ctx with plural := isStatic, capitalize := false }} can't block {toOracleStr ap { ctx with plural := isStatic, capitalize := false }}"
+  | .maxBlockersPerPlayer w n =>
+    let whoS :=
+      if w == .opponent then "each opponent"
+      else if w == .any then "each player"
+      else if w == .you then "you"
+      else pRef w
+    let word := if n == 1 then "one creature" else s!"{englishNumber n} creatures"
+    let combatS := if !isStatic && dur? == some .untilEndOfCombat then " this combat" else ""
+    fin s!"{whoS} can't block with more than {word}{combatS}"
   | .cantBeBlocked s =>
     if isStatic then
       match s with

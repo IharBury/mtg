@@ -55,6 +55,8 @@ optional additional costs such as Kicker, CR 118.9a / 702.37a / 702.176a). -/
 inductive AlternativeCastChoice where
   | morph
   | impending
+  | evoke
+  | escape
   | costSpec
 deriving DecidableEq, Inhabited, BEq
 
@@ -102,6 +104,10 @@ structure ProposedSpell where
   flashbackCostAnnounced : Bool := false
   /-- Chosen flashback `CostSpec` when casting via flashback (CR 702.34a). -/
   flashbackCostSpec? : Option CostSpec := none
+  /-- Optional "sacrifice any number" additional cost has been announced (e.g. Dargo, CR 601.2b). -/
+  additionalSacrificeAnnounced : Bool := false
+  /-- Permanents chosen to sacrifice as an optional additional cost (paid at CR 601.2h). -/
+  additionalSacrificeIds : Array ObjectId := #[]
   /-- The proposed spell will be kicked if this is true. -/
   kicked : Bool := false
   /-- Kicker has been announced (paid or declined). -/

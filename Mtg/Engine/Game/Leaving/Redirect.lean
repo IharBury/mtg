@@ -645,6 +645,8 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     else (g, pending)
   | .flashbackCost _ =>
     if q == p then (clearPendingAndLocal g clearProp, .none) else (g, pending)
+  | .payLifeAmount _ _ =>
+    if q == p then declineAndClearLocal g p q clearProp (some p) else (g, pending)
 
 @[noinline] private def redirectCastDuringResolutionAfterLeave (g : Game) (p q : PlayerId)
     (pending : Pending) (clearProp : Array EngineChange) (spec : ResolutionCastSpec) :

@@ -80,10 +80,10 @@ partial def drawOneWithReplacements (g : Game) (p : PlayerId)
     let proposed :=
       GameEvent.drew g.turnNumber p topId (GameEvent.draws g.events g.turnNumber p + 1)
         firstOfYourDrawStep (cause := g.resolveOptionalCause cause (fallbackCtrl := some p))
-    let specs : Array (ReplacementSpec × Option Nat × Bool) :=
+    let specs : Array ReplacementSpec :=
       if !pl.keptOpeningHand || !proposed.watches .wouldDraw then #[]
       else Id.run do
-        let mut acc : Array (ReplacementSpec × Option Nat × Bool) := #[]
+        let mut acc : Array ReplacementSpec := #[]
         for o in g.battlefield do
           let oCtrl := (g.controllerOf o).getD o.owner
           let env : EvalEnv := { controller := oCtrl, sourceId := some o.id }
@@ -95,20 +95,33 @@ partial def drawOneWithReplacements (g : Game) (p : PlayerId)
                   match sp with
                   | .extraDraw who factor exceptFirst =>
                     if EvalExpr.matchesPlayerFilter g env who p && (!exceptFirst || !firstOfYourDrawStep) then
-                      acc := acc.push (
-                        { id := { kind := .drawTwoExceptFirstDrawStep, object := some o.id }
+                      acc := acc.push {
+                        id := { kind := .drawTwoExceptFirstDrawStep, object := some o.id }
+                        source := some o.id
+                        controller := some oCtrl
+                        affectedPlayer := p
+                        kind := .replaceDraw p factor exceptFirst }
+                  | .redirectDraw fromWho toWho exceptFirst =>
+                    if EvalExpr.matchesPlayerFilter g env fromWho p && (!exceptFirst || !firstOfYourDrawStep) then
+                      let newDrawer :=
+                        (g.players.find? fun pl' =>
+                          g.stillInGame pl'.id && EvalExpr.matchesPlayerFilter g env toWho pl'.id).map (·.id)
+                          |>.getD oCtrl
+                      if newDrawer != p && g.stillInGame newDrawer then
+                        acc := acc.push {
+                          id := { kind := .redirectDraw, object := some o.id }
                           source := some o.id
                           controller := some oCtrl
                           affectedPlayer := p
-                          kind := .replaceDraw p factor exceptFirst }, some factor, false)
+                          kind := .redirectDraw p newDrawer exceptFirst }
                   | .replaceDrawWithRevealUntil who optional =>
                     if EvalExpr.matchesPlayerFilter g env who p then
-                      acc := acc.push (
-                        { id := { kind := .replaceDrawWithRevealUntil, object := some o.id }
-                          source := some o.id
-                          controller := some oCtrl
-                          affectedPlayer := p
-                          kind := .replaceDrawWithRevealUntil p optional }, none, optional)
+                      acc := acc.push {
+                        id := { kind := .replaceDrawWithRevealUntil, object := some o.id }
+                        source := some o.id
+                        controller := some oCtrl
+                        affectedPlayer := p
+                        kind := .replaceDrawWithRevealUntil p optional }
                   | _ => pure ()
             | _ => pure ()
         for (_, eff) in g.activeEffects do
@@ -116,21 +129,24 @@ partial def drawOneWithReplacements (g : Game) (p : PlayerId)
           | .replacement spec d =>
             if g.durationActive d then
               match spec.kind with
-              | .replaceDraw who factor exceptFirst =>
+              | .replaceDraw who _ exceptFirst =>
                 if who == p && (!exceptFirst || !firstOfYourDrawStep) then
-                  acc := acc.push ({ spec with affectedPlayer := p }, some factor, false)
-              | .replaceDrawWithRevealUntil who optional =>
+                  acc := acc.push { spec with affectedPlayer := p }
+              | .redirectDraw fromWho toWho exceptFirst =>
+                if fromWho == p && (!exceptFirst || !firstOfYourDrawStep) && toWho != p && g.stillInGame toWho then
+                  acc := acc.push { spec with affectedPlayer := p }
+              | .replaceDrawWithRevealUntil who _ =>
                 if who == p then
-                  acc := acc.push ({ spec with affectedPlayer := p }, none, optional)
+                  acc := acc.push { spec with affectedPlayer := p }
               | _ => pure ()
           | _ => pure ()
         return acc
-    let pairs := specs.map fun (s, factor?, opt) =>
-      ((ReplacementOrPrevention.replacement s).toCandidate, (factor?, opt))
+    let pairs := specs.map fun s =>
+      ((ReplacementOrPrevention.replacement s).toCandidate, s)
     let res :=
-      g.runReplacementLoopPure (none : Option (ReplacementId × Option Nat × Bool))
+      g.runReplacementLoopPure (none : Option ReplacementSpec)
         (fun _ => pairs)
-        (fun _ chosen (factor?, opt) => some (chosen.id, factor?, opt))
+        (fun _ _ spec => some spec)
         (applied := applied) (maxSteps := 1)
     match res.choice?, res.state with
     | some (chooser, choices), _ =>
@@ -138,25 +154,29 @@ partial def drawOneWithReplacements (g : Game) (p : PlayerId)
         (.drawOne p applied firstOfYourDrawStep cause)
     | none, none =>
       g.drawOneCard p (firstOfTheirDrawStep? := some firstOfYourDrawStep) (cause := cause)
-    | none, some (chosenId, some factor, _) =>
+    | none, some chosenSpec =>
+      let chosenId := chosenSpec.id
       let g := g.consumeReplacementOrder #[chosenId]
       let applied' := applied.push chosenId
       let cause' := g.wrapReplacedCause chosenId cause (some p)
-      g.drawSubDraws p factor applied' cause'
-    | none, some (chosenId, none, optional) =>
-      let g := g.consumeReplacementOrder #[chosenId]
-      let applied' := applied.push chosenId
-      let cause' := g.wrapReplacedCause chosenId cause (some p)
-      if g.suppressInteractiveReplay || g.over then
-        if optional then
-          g.drawOneWithReplacements p (applied := applied')
-            (firstOfYourDrawStep? := some firstOfYourDrawStep) (cause := cause)
-        else g
-      else
-        g.beginResolutionChoice p
-          (.chooseOption (.mode (.replaceDraw optional applied' firstOfYourDrawStep cause cause') #[0, 1]
-            "choose land (0) or nonland (1) for draw replacement"))
-          s!"{(g.player p).name} may choose land (mode 0) or nonland (mode 1) to replace the draw, or decline"
+      match chosenSpec.kind with
+      | .replaceDraw _ factor _ =>
+        g.drawSubDraws p factor applied' cause'
+      | .redirectDraw _ newDrawer _ =>
+        g.drawOneWithReplacements newDrawer (applied := applied') (firstOfYourDrawStep? := none) (cause := cause')
+      | .replaceDrawWithRevealUntil _ optional =>
+        if g.suppressInteractiveReplay || g.over then
+          if optional then
+            g.drawOneWithReplacements p (applied := applied')
+              (firstOfYourDrawStep? := some firstOfYourDrawStep) (cause := cause)
+          else g
+        else
+          g.beginResolutionChoice p
+            (.chooseOption (.mode (.replaceDraw optional applied' firstOfYourDrawStep cause cause') #[0, 1]
+              "choose land (0) or nonland (1) for draw replacement"))
+            s!"{(g.player p).name} may choose land (mode 0) or nonland (mode 1) to replace the draw, or decline"
+      | _ =>
+        g.drawOneCard p (firstOfTheirDrawStep? := some firstOfYourDrawStep) (cause := cause)
 
 /-- Execute `remaining` replacement-expanded sub-draws for `p` carrying `applied`
 and `cause`, chaining `.drawSubDraws` if any sub-draw pauses (`drawPaused`). -/

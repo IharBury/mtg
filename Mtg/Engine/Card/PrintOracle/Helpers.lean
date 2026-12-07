@@ -719,6 +719,16 @@ def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectL
           else
             s!"{printExprCount ctx cnt} {pS} card(s)"
       s!"{revS}put {whatS} from among them{randS} {printDestZone ctx targets dest}{sfx}"
+    | .sequentialPicks picks =>
+      let pickStrs := picks.toList.map fun (dest, mods) =>
+        match dest with
+        | .exile => s!"exile one of them{printMoveSuffix ctx targets mods}"
+        | _ => s!"put one of them {printDestZone ctx targets dest}{printMoveSuffix ctx targets mods}"
+      match pickStrs with
+      | [] => ""
+      | [a] => a
+      | [a, b] => s!"{a}, and {b}"
+      | xs => s!"{String.intercalate ", " xs.dropLast}, and {xs.getLast!}"
     | .splitIntoPiles sp ch n d1 d2 =>
       let pilesS :=
         if sp == .you && ch == .opponents && n == 2 then
@@ -752,6 +762,7 @@ def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectL
     | .topAnyOrder => "put them back in any order"
     | .bottomRandom => "put the rest on the bottom of your library in a random order"
     | .bottomAnyOrder => "put the rest on the bottom of your library in any order"
+    | .hand => "put the rest into your hand"
     | .graveyard => "put the rest into your graveyard"
     | .exile => "exile the rest"
     | .shuffleIntoLibrary => "shuffle the rest into your library"
@@ -917,6 +928,9 @@ end PrintOracle
     match ms.minModes, ms.maxModes with
     | .const 1, .const 1 => "choose one —"
     | .const 1, .const 2 => "choose one or both —"
+    | .const 1, .const n =>
+      if n.toNat >= ms.modes.size && ms.modes.size >= 3 then "choose one or more —"
+      else s!"choose 1 to {n.toNat} —"
     | .const 2, .const 2 => "choose two —"
     | .const 0, .const 1 => "choose up to one —"
     | .const 0, .const n => s!"choose up to {englishNumber n.toNat} —"

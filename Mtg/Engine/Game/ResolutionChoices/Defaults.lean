@@ -252,6 +252,7 @@ def defaultChoiceAction (g : Game) (p : PlayerId) (choice : ResolutionChoice)
           .chooseMode best
         else
           .chooseMode (idxs.headD 0)
+    | .payLifeAmount _ _ => .decline
 
   -- 5. castDuringResolution
   | .castDuringResolution spec =>

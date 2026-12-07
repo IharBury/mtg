@@ -81,7 +81,16 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
         match st.ctx.boundX? with
         | some xv => (substInstrX xv instr1, { ctx1 with slots := substSlotsX xv ctx1.slots })
         | none => (instr1, ctx1)
-      let (v?, ctx2a) := if bindable then let (v, c) := ctx1b.allocVar; (some v, c) else (none, ctx1b)
+      let bindFirstOfThenDraw : Bool :=
+        !bindable &&
+          match instr with
+          | .seq #[_, .player (.drawCards _ (.const _))] =>
+            (sl.splitFirstLow? ", then ").isSome &&
+              (sents[st.idx + 1]?.any fun nxt => (lower nxt).contains "this way")
+          | _ => false
+      let (v?, ctx2a) :=
+        if bindable || bindFirstOfThenDraw then let (v, c) := ctx1b.allocVar; (some v, c)
+        else (none, ctx1b)
       let ctx2 :=
         match v?, instr with
         | some v, .installEffect (.applyContinuous _ _ (.gainControl .you)) =>
@@ -98,7 +107,9 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
       let nextSteps :=
         match v?, instr with
         | some _, .seq arr =>
-          if arr.size >= 2 && (sl.splitFirstLow? ", then ").isSome then
+          if bindFirstOfThenDraw && arr.size == 2 then
+            st.steps.push (v?, arr[0]!) |>.push (none, arr[1]!)
+          else if arr.size >= 2 && (sl.splitFirstLow? ", then ").isSome then
             let pfx := (arr.extract 0 (arr.size - 1)).map (fun s => (none, s))
             (st.steps ++ pfx).push (v?, arr.back!)
           else st.steps.push (v?, instr)

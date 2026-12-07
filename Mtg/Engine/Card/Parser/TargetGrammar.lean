@@ -147,10 +147,16 @@ private def parseTargetPlayerDomain? (raw : String) : Option TargetDomain := Id.
 `"activated or triggered ability you control from an artifact source"`). -/
 private def parseStackAbilityDomain? (raw : String) : Option TargetDomain := Id.run do
   let sl := LowerSlice.ofClean raw
-  let rest? :=
-    (sl.dropPrefixLow? "activated or triggered abilities").orElse fun _ =>
-      sl.dropPrefixLow? "activated or triggered ability"
-  let some rest := rest? | return none
+  let kindAndRest? : Option (StackAbilityTargetKind × String) :=
+    ((sl.dropPrefixLow? "activated or triggered abilities").orElse fun _ =>
+      sl.dropPrefixLow? "activated or triggered ability").map (.activatedOrTriggered, ·)
+    |>.orElse fun _ =>
+      ((sl.dropPrefixLow? "activated abilities").orElse fun _ =>
+        sl.dropPrefixLow? "activated ability").map (.activated, ·)
+    |>.orElse fun _ =>
+      ((sl.dropPrefixLow? "triggered abilities").orElse fun _ =>
+        sl.dropPrefixLow? "triggered ability").map (.triggered, ·)
+  let some (kind, rest) := kindAndRest? | return none
   let mut r := rest.trimAscii.copy
   let mut srcPred : ObjectPred := .anyObject
   if let some (beforeFrom, fromStr) := splitFirstCI? r " from " then
@@ -171,7 +177,7 @@ private def parseStackAbilityDomain? (raw : String) : Option TargetDomain := Id.
     else if rl == "an opponent controls" || rl == "opponents control" then .opponent
     else if rl == "that player controls" then .thatPlayer
     else return none
-  return some (.stackAbility ctrl srcPred)
+  return some (.stackAbility ctrl srcPred kind)
 
 private def groupConstraintSuffixes : Array (String × GroupTargetConstraint) := #[
   (" that share a color", .shareCharacteristic .color),
@@ -259,6 +265,11 @@ partial def parseTargetSlot (raw : String) : Option TargetSlot := Id.run do
         atLow == "creature or creature card from a graveyard" ||
         atLow == "creature on the battlefield or creature card in a graveyard" then
       return some (mkSlot TargetDomain.creatureOrGyCreatureCard qCount qXBound?)
+    if let some (lhs, rhs) := splitFirstCI? afterTarget " or " then
+      if let some sd := parseStackAbilityDomain? lhs then
+        if let some np := parseNounPhrase rhs then
+          let pred := normalizeTargetObjectPred np.filter.zones np.filter.pred
+          return some (mkSlot (.anyOf #[sd, .object np.filter.zones pred]) qCount qXBound?)
     if let some (lhs, rhs) := splitLastCI? afterTarget " or " then
       if let some pd := parseTargetPlayerDomain? rhs then
         if let some np := parseNounPhrase lhs then

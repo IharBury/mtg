@@ -342,10 +342,28 @@ private def parseCdaAndRuleStatic? (cond? : Option Condition) (b1Sl : LowerSlice
         (fun _ => splitFirstUnquotedCI? rest " creature can attack ") then
       if let some n := parseNatWord? nPart then
         let subjStr := (dropSuffixCI? tail " each combat").getD tail
+        let sLow := lower subjStr
+        if sLow == "you" then
+          return some #[.ruleModifying cond? (.combat (.maxAttackersAtPlayer .you n))]
+        if let some pf := parsePlayerFilter? subjStr then
+          return some #[.ruleModifying cond? (.combat (.maxAttackersAtPlayer pf n))]
         let subj : StaticSubject :=
           if DiscourseCtx.isSelfPhrase subjStr then .self
           else match parseNounPhrase subjStr with | some np => .matching np.filter | none => .self
         return some #[.ruleModifying cond? (.combat (.maxAttackersPerPermanent subj n))]
+  if let some subjStr := b1Sl.dropSuffixLow? " can't attack a player it has already attacked this turn" then
+    if let some subj := parseStaticRuleSubject? subjStr cardName then
+      return some #[.ruleModifying cond? (.combat (.cantAttackPlayerAlreadyAttackedThisTurn subj))]
+  if let some (subjStr, onlyStr) := b1Sl.splitFirstLow? " can block only " then
+    if DiscourseCtx.isSelfPhrase subjStr then
+      if let some np := parseNounPhrase onlyStr then
+        let stripCreature : ObjectPred → ObjectPred
+          | .hasType .creature => .anyObject
+          | .all ps => ObjectPred.andAll (ps.filter (· != .hasType .creature))
+          | other => other
+        let inner := stripCreature np.filter.pred
+        if inner != .anyObject then
+          return some #[.ruleModifying cond? (.combat (.cantBlockMatching (.sameAs .this) (.not inner)))]
   if let some subjStr := b1Sl.dropSuffixLow? " attacks each combat if able" then
     if let some subj := parseStaticRuleSubject? subjStr cardName then
       return some #[.ruleModifying cond? (.combat (.attacksEachCombatIfAble subj))]
@@ -610,7 +628,7 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
   if body0.contains '"' then
     let (cond?, body1) := peelStaticCond body0 cardName
     let b1Sl := LowerSlice.of body1
-    for (sepLow, verbW) in #[(" have ", "have"), (" has ", "has"), (" gets ", "gets"), (" get ", "get")] do
+    for (sepLow, verbW) in #[(" have ", "have"), (" has ", "has"), (" gets ", "gets"), (" get ", "get"), (" is ", "is"), (" are ", "are")] do
       if let some (scopeStr, modRest) := b1Sl.splitFirstLow? sepLow then
         if let some scope := parseStaticScope? scopeStr cardName then
           if let some (cm, _) := parseContinuousMod? qp { cardName } (verbW ++ " " ++ modRest) then

@@ -197,9 +197,17 @@ partial def parseContinuousModAtom? (qp : QuotedAbilityParsers) (ctx : Discourse
   if let some bRest := (sl.dropPrefixLow? "becomes ").orElse fun _ =>
       (sl.dropPrefixLow? "become ").orElse fun _ =>
       (sl.dropPrefixLow? "is ").orElse fun _ => sl.dropPrefixLow? "are " then
+    let bRestLow := lower bRest
+    if bRestLow == "the chosen color in addition to their other colors" ||
+        bRestLow == "the chosen color in addition to its other colors" then
+      return some (.modifyColors { colors := ColorSet.empty, mode := .add, useChosenColorOnSource := true }, ctx)
+    if bRestLow == "the chosen color" then
+      return some (.modifyColors { colors := ColorSet.empty, mode := .set, useChosenColorOnSource := true }, ctx)
     let (inAdd, core1) :=
-      match (dropSuffixCI? bRest " in addition to its other types").orElse
-          (fun _ => dropSuffixCI? bRest " in addition to their other types") with
+      match (dropSuffixCI? bRest " in addition to its other creature types").orElse fun _ =>
+          (dropSuffixCI? bRest " in addition to their other creature types").orElse fun _ =>
+          (dropSuffixCI? bRest " in addition to its other types").orElse fun _ =>
+          dropSuffixCI? bRest " in addition to their other types" with
       | some c => (true, c)
       | none => (false, bRest)
     let (core2, ptPair?) :=

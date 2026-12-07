@@ -29,6 +29,11 @@ private def exactValueMap : Std.HashMap String ValueExpr :=
     ("that much life", .stepMetric .lifeChanged ⟨0⟩),
     ("the number of counters modified this way", .stepMetric .countersChanged ⟨0⟩),
     ("the total power of creatures affected this way", .stepMetric .sumPower ⟨0⟩),
+    ("the result", .stepMetric .dieResult ⟨0⟩),
+    ("the sacrificed creature's mana value", .objectStat .manaValue .costPaidObjects),
+    ("sacrificed creature's mana value", .objectStat .manaValue .costPaidObjects),
+    ("those exiled cards's mana value", .objectStat .manaValue .costPaidObjects),
+    ("the number of those exiled cards", .aggregate .count .one .costPaidObjects),
     ("the chosen number", .chosenNumberOnSource),
     ("the number of lands you've played this turn", .playerMetric .landsPlayedThisTurn .you),
     ("the number of spells you've cast this turn", .playerMetric .spellsCastThisTurn .you),
@@ -73,6 +78,16 @@ private def exactValueMap : Std.HashMap String ValueExpr :=
 
 @[noinline] private def parseValueCombinator? (parseVal : String → Option ValueExpr)
     (sl : LowerSlice) : Option ValueExpr := Id.run do
+  -- Infix additive arithmetic (`plus`, `minus`) binds looser than prefix `twice`.
+  if !sl.startsWithLow "half " && !sl.startsWithLow "the greater of " && !sl.startsWithLow "the lesser of " then
+    if let some (a, b) := sl.splitLastLow? " plus " false then
+      match parseVal a, parseVal b with
+      | some va, some vb => return some (.binary .add va vb)
+      | _, _ => pure ()
+    if let some (a, b) := sl.splitLastLow? " minus " false then
+      match parseVal a, parseVal b with
+      | some va, some vb => return some (.binary .sub va vb)
+      | _, _ => pure ()
   -- Prefix unary / binary combinators.
   if let some rest := sl.dropPrefixLow? "twice " then
     return (parseVal rest).map fun v => .binary .mul (.const 2) v
@@ -232,6 +247,17 @@ private def exactValueMap : Std.HashMap String ValueExpr :=
       match parseStatKind? statStr, parseObj objStr with
       | some sk, some objs => return some (.aggregate .min (.stat sk) objs)
       | _, _ => pure ()
+  if let some rest := (sl.dropPrefixLow? "the number of ").orElse (fun _ => sl.dropPrefixLow? "for each ") then
+    if let some preSac := (dropSuffixCI? rest " you've sacrificed this turn").orElse
+        (fun _ => dropSuffixCI? rest " you sacrificed this turn") then
+      let (predRaw, exclCost) :=
+        match dropPrefixCI? preSac "other " with
+        | some r => (r, true)
+        | none => (preSac, false)
+      match parseObj predRaw with
+      | some (.inZones _ pred) =>
+        return some (.countSacrificedThisTurn .you pred exclCost)
+      | _ => pure ()
   if let some rest := sl.dropPrefixLow? "the number of " then
     return (parseObj rest).map fun objs => .aggregate .count .one objs
   if let some rest := sl.dropPrefixLow? "for each " then
@@ -282,6 +308,8 @@ partial def parseCmpBound? (raw : String) : Option (CmpOp × ValueExpr) :=
     (parseValueExpr rest).map (.le, ·)
   else if let some rest := sl.dropPrefixLow? "equal to " then
     (parseValueExpr rest).map (.eq, ·)
+  else if let some rest := sl.dropPrefixLow? "exactly " then
+    (parseValueExpr rest).map (.eq, ·)
   else
     (parseValueExpr sl.orig).map (.eq, ·)
 
@@ -307,6 +335,9 @@ private partial def parseWithClauseAtom? (raw : String) : Option ObjectPred :=
       .any #[.stat .power op v, .stat .toughness op v]
   else if low == "equal or lesser mana value than that spell" || low == "mana value less than or equal to that spell's mana value" then
     some (.stat .manaValue .le (.objectStat .manaValue .triggerSubject))
+  else if low == "lesser mana value" || low == "lesser mana value than that spell" ||
+      low == "mana value less than that spell's mana value" then
+    some (.stat .manaValue .lt (.objectStat .manaValue .triggerSubject))
   else if let some rest := sl.dropPrefixLow? "mana value " then
     (parseCmpBound? rest).map fun (op, v) => .stat .manaValue op v
   else if let some rest := sl.dropPrefixLow? "power " then
@@ -602,6 +633,9 @@ private partial def peelNounTrailingClauses (s0 : String) :
           (fun _ => sl.dropSuffixLow? " in your commanders color identity") then
         extraPreds := #[.hasColor .commanderIdentity] ++ extraPreds; s := pre; progress := true
     if !progress then
+      if let some pre := sl.dropSuffixLow? " drawn this turn" then
+        extraPreds := #[.history .drawnThisTurn] ++ extraPreds; s := pre; progress := true
+    if !progress then
       if let some pre := sl.dropSuffixLow? " attacking alone" then
         extraPreds := #[.combatRole .attackingAlone] ++ extraPreds; s := pre; progress := true
     if !progress then
@@ -721,6 +755,22 @@ partial def parseNounPhrase (raw : String) : Option ParsedNounPhrase := Id.run d
         filter := { zones := np2.filter.zones, pred }
       }
     | _, _ => pure ()
+  if let some (lhsPre, rhs) := sl0.splitFirstLow? " spell or " false then
+    let rLow := lower rhs
+    if rLow.endsWith " spell" || rLow.endsWith " spells" then
+      let stripPlainSpell : ObjectPred → ObjectPred
+        | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
+        | p => p
+      match parseNounPhrase (lhsPre ++ " spell"), parseNounPhrase rhs with
+      | some np1, some np2 =>
+        let p1 := stripPlainSpell np1.filter.pred
+        let p2 := stripPlainSpell np2.filter.pred
+        return some {
+          quantifier := np1.quantifier
+          isTarget := np1.isTarget
+          filter := { zones := .stack, pred := ObjectPred.andAll (rankObjectPreds #[.any #[p1, p2], .isKind .spell]) }
+        }
+      | _, _ => pure ()
 
   -- 1. Peel trailing clauses right-to-left.
   let (s1, zones0, explicitZone, ctrlPreds, extraPreds) := peelNounTrailingClauses s0

@@ -273,6 +273,18 @@ def parseSubjectRuleMod? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice)
           | none => (.any, ctx)
       let pred := if pStr.isEmpty then .anyObject else (parseNounPhrase (pStr ++ " spell")).map (·.filter.pred) |>.getD .anyObject
       return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.player (.cantCastSpells pf pred))), false, ctx1)
+  if let some (whoStr, tail) := sl.splitFirstLow? " can't block with more than " then
+    let (core, dur?) := peelTrailingDuration tail (some ctx)
+    let nWord := (splitWordsRaw core).getD 0 ""
+    if let some n := parseNatWord? nWord then
+      let (pf, ctx1) : PlayerFilter × DiscourseCtx :=
+        match parsePlayerFilter? whoStr with
+        | some pf0 => (pf0, ctx)
+        | none =>
+          match parsePlayerWithCtx ctx whoStr with
+          | some (who, c1) => ({ relation := .anyPlayer, pred := .matchesExpr who }, { c1 with lastPlayer? := some who })
+          | none => (.opponent, ctx)
+      return some (.installEffect (.applyRule (dur?.getD .untilEndOfCombat) (.combat (.maxBlockersPerPlayer pf n))), false, ctx1)
   if let some (whoStr, tail) := sl.splitFirstLow? " can't activate abilities" then
     let (_, dur?) := peelTrailingDuration ("x " ++ tail) (some ctx)
     let (pf, ctx1) : PlayerFilter × DiscourseCtx :=

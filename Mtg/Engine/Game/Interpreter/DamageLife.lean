@@ -431,7 +431,11 @@ def execTurn (g : Game) (ctx : InterpCtx) (op : TurnOp) : Game :=
       let g := g.change (.waitingTriggers #[])
       let stackIds := g.stack.reverse.map (·.objectId)
       g.endCombatPhaseContinue stackIds ctx.controller cause .exileStack
-  | .extraPhase _ _ _ _ _ | .extraStep _ _ => g
+  | .extraStep step _ =>
+    let cause := interpCause g ctx
+    let g := g.record (GameEvent.extraStepAdded g.turnNumber step .afterCurrent (cause := cause))
+    g.logMsg s!"After this step, there is an additional {step.englishName}"
+  | .extraPhase _ _ _ _ _ => g
 
 end Game
 end Mtg.Engine

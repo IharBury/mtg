@@ -39,6 +39,40 @@ Parley, surveil-reveal, shared keywords, Promise of Loyalty, Troi, and T'Pring. 
       if let some mp := parseManaProductionSpec #[sents[idx]!, sents[idx + 1]!] cardName then
         return some { st with steps := steps.push (none, .player (.addMana .you mp)), idx := idx + 2 }
 
+  -- 2a0b. 4-sentence `Emergent Ultimatum` (runs before `tryParseLibrarySeqIdiom?`)
+  if sLow == "search your library for up to three monocolored cards with different names and exile them" &&
+      idx + 3 < sents.size then
+    let s1 := lower (cleanClause sents[idx + 1]!)
+    let s2 := lower (cleanClause sents[idx + 2]!)
+    let s3 := lower (cleanClause sents[idx + 3]!)
+    if s1 == "an opponent chooses one of those cards" &&
+        s2 == "shuffle that card into your library" &&
+        s3 == "you may cast the other cards without paying their mana costs" then
+      let (v0, ctx1) := ctx.allocVar
+      let (v1, ctx2) := ctx1.allocVar
+      let searchSpec : SearchLibrarySpec := {
+        searcher := .you
+        zones := .libraryOf .you
+        count := .upTo (.const 3)
+        filter := .colorCount .eq 1
+        groupConstraint? := some .distinctNames
+        dest := .exile
+        shuffle := false
+      }
+      let oppPick : Instruction := .moveZone (.stepObjects v0) (.library .owner .shuffledIn false) .put {
+        choice? := some { chooser := .player (.chosenBy .you (.exact 1) .opponent), count := .exact (.const 1) }
+      }
+      let castOthers : Instruction := .stack (.mayCastOrPlay (.diff (.stepObjects v0) (.stepObjects v1)) {
+        duration := .untilEndOfTurn, landsAllowed := false, castNow := true, freeCast := true
+      })
+      return some {
+        ctx := ctx2
+        steps := steps.push (some v0, .player (.searchLibrary searchSpec))
+                      |>.push (some v1, oppPick)
+                      |>.push (none, castOthers)
+        idx := idx + 4
+      }
+
   -- 2a1. Multi-sentence Parley
   if sLow == "each player reveals the top card of their library, then draws a card" then
     let (vRev, ctx1) := ctx.allocVar
@@ -423,7 +457,7 @@ and `", then reveal/exile/look"` library sequences. -/
 /-- Sections 2c2–2d: Cloak and Dagger, Super-Adaptoid, choose-a-counter,
 Salt Vampire, Vulcan Mind-Meld, Pavel Chekov, and opponent-reveal discard/exile. -/
 @[noinline] private def tryParseHandAndCounterMultiIdiom?
-    (sents : Array String) (sl : LowerSlice) (st : EffectLoopState) :
+    (qp : QuotedAbilityParsers) (sents : Array String) (sl : LowerSlice) (st : EffectLoopState) :
     Option EffectLoopState := Id.run do
   let ctx := st.ctx
   let steps := st.steps
@@ -571,6 +605,70 @@ Salt Vampire, Vulcan Mind-Meld, Pavel Chekov, and opponent-reveal discard/exile.
         let ch : MoveChoiceSpec := { chooser := .player .you, count := .exact (.const 1), revealFirst := true }
         let (dest, verb) := if isExile then (DestZoneSpec.exile, ZoneVerb.exile) else (DestZoneSpec.graveyard, ZoneVerb.discard)
         return some { ctx := ctx1, steps := steps.push (none, .moveZone (.inZones (.handOf who) pred) dest verb { choice? := some ch }), idx := idx + 3 }
+
+  -- 2d0. 2-sentence `"<opp> reveals their hand. You choose <card> from it and exile/discard that card."` (`Thought-Knot Seer`)
+  if sl.endsWithLow " reveals their hand" && idx + 1 < sents.size then
+    let s1 := cleanClause sents[idx + 1]!
+    let s1Low := lower s1
+    let isExile := s1Low.endsWith " and exile that card"
+    let isDiscard := s1Low.endsWith " and discard that card"
+    if s1Low.startsWith "you choose " && (isExile || isDiscard) then
+      let whoStr := (sl.dropSuffixLow? " reveals their hand").getD ""
+      if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+        let sfx := if isExile then " and exile that card" else " and discard that card"
+        let midRaw := ((dropPrefixCI? s1 "you choose ").bind fun r =>
+          (dropSuffixCI? r sfx).bind fun r2 =>
+            (dropSuffixCI? r2 " from it").orElse fun _ => some r2) |>.getD "a card"
+        let whatClean := ((dropPrefixCI? midRaw "a ").orElse fun _ => dropPrefixCI? midRaw "an ") |>.getD midRaw
+        let whatCore := (dropSuffixCI? whatClean " card").getD whatClean
+        let pred : ObjectPred :=
+          if whatCore.isEmpty || lower whatCore == "card" then .anyObject
+          else (parseNounPhrase (whatCore ++ " card")).map (·.filter.pred) |>.getD .anyObject
+        let ch : MoveChoiceSpec := { chooser := .player .you, count := .exact (.const 1), revealFirst := true }
+        let (dest, verb) := if isExile then (DestZoneSpec.exile, ZoneVerb.exile) else (DestZoneSpec.graveyard, ZoneVerb.discard)
+        return some { ctx := ctx1, steps := steps.push (none, .moveZone (.inZones (.handOf who) pred) dest verb { choice? := some ch }), idx := idx + 2 }
+
+  -- 2d1a. 3-sentence Council's dilemma (`Expropriate`, CR 701.38)
+  if let some voteTail := sl.dropPrefixLow? "starting with you, each player votes for " then
+    if idx + 2 < sents.size then
+      if let some (optA, optB) := splitFirstUnquotedCI? voteTail " or " then
+        let s1 := cleanClause sents[idx + 1]!
+        let s2 := cleanClause sents[idx + 2]!
+        let pfxA := s!"for each {optA} vote, "
+        let pfxB := s!"for each {optB} vote, "
+        match dropPrefixCI? s1 pfxA, dropPrefixCI? s2 pfxB with
+        | some bodyAStr, some bodyBStr =>
+          let (vVote, ctx1) := ctx.allocLoopVar
+          let voteCtx : DiscourseCtx := { ctx1 with lastPlayer? := some (.stepPlayers vVote) }
+          match parseSingleClause qp voteCtx bodyAStr, parseSingleClause qp voteCtx bodyBStr with
+          | some (onA, _, _), some (onB, _, _) =>
+            return some {
+              ctx := ctx1
+              steps := steps.push (none, .councilsDilemma optA optB vVote onA onB)
+              idx := idx + 3
+            }
+          | _, _ => pure ()
+        | _, _ => pure ()
+
+  -- 2d1c. 3-sentence `Sylvan Library` (`"you may draw two additional cards. If you do, choose two cards in your hand drawn this turn. For each of those cards, pay 4 life or put the card on top of your library."`)
+  if sLow == "you may draw two additional cards" && idx + 2 < sents.size then
+    let s1 := cleanClause sents[idx + 1]!
+    let s2 := cleanClause sents[idx + 2]!
+    if lower s1 == "if you do, choose two cards in your hand drawn this turn" then
+      if let some bodyStr := dropPrefixCI? s2 "for each of those cards, " then
+        let (v0, ctx1) := ctx.allocLoopVar
+        let bodyCtx : DiscourseCtx := { ctx1 with lastSubject? := some (.stepObjects v0), lastActionVar? := some v0 }
+        let normBody := bodyStr.replace "the card" "those cards"
+        if let some (loopBody, _, _) := parseSingleClause qp bodyCtx normBody then
+          let pool : ObjectExpr := .inZones .yourHand (.all #[.isKind .card, .history .drawnThisTurn])
+          let chosenLoop : Instruction := .forEach (.chosenObjects .you pool (.exact (.const 2))) v0 loopBody
+          let yesBody : Instruction := .seq #[.player (.drawCards .you (.const 2)), chosenLoop]
+          return some {
+            ctx := ctx1
+            steps := steps.push (none, .optional .you none yesBody .noop)
+            idx := idx + 3
+          }
+
   return none
 
 /-- Sections 2d2–2e: multi-sentence reflexive/delayed triggers, multi-sentence
@@ -625,9 +723,14 @@ Salt Vampire, Vulcan Mind-Meld, Pavel Chekov, and opponent-reveal discard/exile.
   -- 2d3. Multi-sentence delayed trigger
   if sl.startsWithLow "until end of turn, at the beginning of " ||
       sl.startsWithLow "at the beginning of the next combat this turn, " ||
+      sl.startsWithLow "when you next cast " ||
       (sl.startsWithLow "at the beginning of the next end step, " &&
         (sLow.contains "reveal cards " || sLow.contains "look at " || idx + 1 < sents.size)) then
-    let trigStr := (sl.dropPrefixLow? "until end of turn, ").getD sent
+    let trigStr :=
+      if let some r := sl.dropPrefixLow? "until end of turn, " then r
+      else if let some r := sl.dropPrefixLow? "when you next " then
+        "whenever you " ++ r.replace " this turn" ""
+      else sent
     let hdrs := parseTriggerClauses trigStr cardName
     if let some hdr := hdrs[0]? then
       let mut bodySents : Array String := #[hdr.effectText]
@@ -713,7 +816,7 @@ def tryParseMultiSentenceIdiom? (qp : QuotedAbilityParsers) (opts : EffectParseO
     Option EffectLoopState :=
   (tryParseLeadMultiSentenceIdiom? qp opts sents sent sl st).orElse fun _ =>
   (tryParseLibrarySeqIdiom? qp sents sl st).orElse fun _ =>
-  (tryParseHandAndCounterMultiIdiom? sents sl st).orElse fun _ =>
+  (tryParseHandAndCounterMultiIdiom? qp sents sl st).orElse fun _ =>
   tryParseTailTriggerAndForEachIdiom? qp opts recParse sents sent sl st
 
 end Mtg.Engine.Parser

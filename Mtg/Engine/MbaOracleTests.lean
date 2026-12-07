@@ -45,7 +45,7 @@ private def nextMainOf (g : Game) (p : PlayerId) : Game :=
 ## Table invariants
 -/
 
-#guard uniqueOracleRulingCount == 1963
+#guard uniqueOracleRulingCount == 2321
 #guard uniqueMbaOracleRulingCount == 45
 #guard uniqueMbaOracleRulings.all (fun r => (mbaRuling r.id).id == r.id)
 #guard uniqueMbaOracleRulings.all (fun r => r.sets.any (· == "mba"))

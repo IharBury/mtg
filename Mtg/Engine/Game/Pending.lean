@@ -348,6 +348,7 @@ inductive ObjectChoiceAction where
   | putFromHand (tapped : Bool := false) (isArtifact : Bool := false)
   | payPickThen (pick : CostPick) (next : Instruction) (sourceId : Option ObjectId := none)
       (restPicks : Array CostPick := #[]) (paidTimes : Nat := 1)
+  | chooseAdditionalSacrifice (spellId : ObjectId)
 deriving Inhabited, BEq
 
 /-- Declarative specification for `ResolutionChoice.chooseObjects`. -/
@@ -480,6 +481,8 @@ inductive OptionChoiceKind where
   | attachAuraToPlayer (auraId : ObjectId) (opponents : Array PlayerId) (remainingAuras : Array ObjectId)
   /-- CR 702.34a: choose which flashback cost to pay when a card has multiple instances of flashback. -/
   | flashbackCost (options : Array CostSpec)
+  /-- CR 119.4 (Necrodominance): choose an amount of life `0..maxLife` to pay. -/
+  | payLifeAmount (maxLife : Nat) (prompt : String := "choose how much life to pay")
 deriving Inhabited, BEq
 
 /-- Post-cast or decline cleanup for `ResolutionChoice.castDuringResolution`. -/

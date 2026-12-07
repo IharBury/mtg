@@ -181,9 +181,19 @@ def resolveObjectAnaphor? (ctx : DiscourseCtx) (phrase : String) : Option Object
         match ctx.lastSubject? with
         | some subj => some subj
         | none => if ctx.isTrigger then some .triggerSubject else none
+  else if l == "the chosen cards" || l == "the chosen card" then
+    match ctx.lastSubject? with
+    | some subj@(.allTargets) | some subj@(.target _) => some subj
+    | _ =>
+      match ctx.lastActionVar? with
+      | some v => some (.stepObjects v)
+      | none =>
+        match ctx.lastSubject? with
+        | some subj => some subj
+        | none => if ctx.isTrigger then some .triggerSubject else none
   else if l == "those cards" || l == "those creatures" || l == "those permanents" ||
       l == "those tokens" || l == "those objects" || l == "the exiled cards" ||
-      l == "the exiled card" || l == "the chosen card" || l == "the chosen cards" ||
+      l == "the exiled card" ||
       l == "the amassed army" || l == "that token" || l == "that card" || l == "those lands" then
     match ctx.lastActionVar? with
     | some v => some (.stepObjects v)

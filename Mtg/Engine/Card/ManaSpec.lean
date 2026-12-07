@@ -52,6 +52,8 @@ inductive ManaSpec where
   When `includeColorless` is `false` ("any color", e.g. Exotic Orchard), `{C}` is excluded;
   when `true` ("any type", e.g. Reflecting Pool), `{C}` is included. -/
   | colorAmong (palette : ManaPoolPalette) (includeColorless : Bool := false)
+  /-- For each color among `objs`, add one mana of that color (CR 106.1a, e.g. Bloom Tender). -/
+  | oneOfEachColor (objs : ObjectExpr)
 deriving Inhabited, BEq, HasTextChange
 
 namespace ManaSpec
@@ -94,7 +96,7 @@ def toConstantOutput? : ManaSpec → Option ManaOutput
 /-- Whether this `ManaSpec` queries CR 106.7 "could produce" on lands. -/
 def usesLandsCouldProduce : ManaSpec → Bool
   | .oneOf pal _ | .combination pal _ | .colorAmong pal _ => pal.usesLandsCouldProduce
-  | .sequence _ => false
+  | .sequence _ | .oneOfEachColor _ => false
 
 /-- Best-effort static mana types this spec may produce (used by card-level
 color-identity / summary queries). -/
@@ -107,7 +109,8 @@ def staticPossibleTypes : ManaSpec → Array ManaType
   | .oneOf (.commanderColorIdentity _) _ | .combination (.commanderColorIdentity _) _
   | .colorAmong (.commanderColorIdentity _) _
   | .oneOf (.colorsAmong _) _ | .combination (.colorsAmong _) _
-  | .colorAmong (.colorsAmong _) _ => anyColorMana
+  | .colorAmong (.colorsAmong _) _
+  | .oneOfEachColor _ => anyColorMana
   | .oneOf .lastNotedManaType _ | .combination .lastNotedManaType _
   | .colorAmong .lastNotedManaType _ => anyColorMana.push .colorless
   | .oneOf (.typesLandsCouldProduce _) _ | .combination (.typesLandsCouldProduce _) _

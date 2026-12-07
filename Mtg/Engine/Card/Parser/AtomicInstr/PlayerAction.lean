@@ -64,7 +64,10 @@ private def standaloneIdiomMap : Std.HashMap String (Instruction × Bool) :=
     ("there is an additional combat phase after this phase", (.turn (.extraPhase .combat true), false)),
     ("there is an additional combat phase", (.turn (.extraPhase .combat false), false)),
     ("end the combat phase", (.turn (.endPhase .combat), false)),
-    ("take an extra turn after this one", (.turn (.extraTurn .you none), false))
+    ("take an extra turn after this one", (.turn (.extraTurn .you none), false)),
+    ("that player gets an additional upkeep step after this step", (.turn (.extraStep .upkeep true), false)),
+    ("after this step, there is an additional upkeep step", (.turn (.extraStep .upkeep true), false)),
+    ("there is an additional upkeep step", (.turn (.extraStep .upkeep false), false))
   ]
 
 /-- Section 0 standalone idioms (`Std.HashMap`) and short pre-verb forms (`investigates`,
@@ -113,6 +116,9 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
   let rSl := LowerSlice.of rest
   if rSl.low == "an additional card" then
     return some (.player (.drawCards .you (.const 1)), false, ctx)
+  if let some nStr := rSl.dropSuffixLow? " additional cards" then
+    if let some v := parseValueWithCtx ctx nStr then
+      return some (.player (.drawCards .you v), true, ctx)
   if let some eqStr := rSl.dropPrefixLow? "cards equal to " then
     if lower eqStr == "the difference" then
       return some (.player (.drawCards .you (.binary .max (.const 0) (.binary .sub (.const 10) (.playerMetric .handSize .you)))), true, ctx)
@@ -282,6 +288,23 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
           | none => (rest, .const 1)
       if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
         return some (.stack (.copyStackObject obj copies false), true, ctx1)
+    return none
+  | "flip" =>
+    if sl.low == "flip a coin" then
+      return some (.player (.flipCoin .you), true, ctx)
+    return none
+  | "roll" =>
+    if let some dieRest := sl.dropPrefixLow? "roll " then
+      let dl := lower dieRest
+      let sides? : Option Nat :=
+        if dl == "a d6" || dl == "a six-sided die" || dl == "a 6-sided die" then some 6
+        else if dl == "a d20" || dl == "a twenty-sided die" || dl == "a 20-sided die" then some 20
+        else if let some dNum := dropPrefixCI? dieRest "a d" then dNum.toNat?
+        else if let some dPre := (dropPrefixCI? dieRest "a ").bind (fun r => dropSuffixCI? r "-sided die") then
+          dPre.toNat?.orElse fun _ => parseNatWord? dPre
+        else none
+      if let some sides := sides? then
+        return some (.player (.rollDie .you sides), true, ctx)
     return none
   | "take" =>
     if sl.startsWithLow "take an extra turn" then

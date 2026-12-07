@@ -92,6 +92,18 @@ def parseKeywordAbility (raw : String) : Option KeywordAbility := Id.run do
     if let some n := parseNatWord? nStr then return some (.teamwork n)
   if let some nStr := sl.dropPrefixLow? "hideaway " then
     if let some n := parseNatWord? nStr then return some (.hideaway n)
+  if let some nStr := sl.dropPrefixLow? "vanishing " then
+    if let some n := parseNatWord? nStr then return some (.vanishing n)
+
+  -- Champion <quality> (CR 702.72).
+  if let some rest := sl.dropPrefixLow? "champion " then
+    let q := (dropPrefixCI? rest "an ").orElse (fun _ => dropPrefixCI? rest "a ") |>.getD rest
+    if let some sub := CardSubtype.ofOracle? q then
+      return some (.champion (.hasSubtype (.literal sub)))
+    if let some ct := CardType.ofOracle? (lower q) then
+      return some (.champion (.hasType ct))
+    if let some np := parseNounPhrase rest then
+      return some (.champion np.filter.pred)
 
   if let some forStr := sl.dropPrefixLow? "affinity for " then
     let cleanFor := stripTrailingPeriod forStr
@@ -113,7 +125,7 @@ def parseKeywordAbility (raw : String) : Option KeywordAbility := Id.run do
     if let some kind := GiftKind.ofOracle? giftStr then
       return some (.gift kind)
 
-  -- Parameterized cost keywords (`kicker`, `flashback`, `morph`, `sneak`, `beam me up`, `squad`, `multikicker`, `replicate`).
+  -- Parameterized cost keywords (`kicker`, `flashback`, `morph`, `sneak`, `beam me up`, `squad`, `multikicker`, `replicate`, `evoke`, `escape`).
   for (kwName, ctor) in #[
       ("kicker", KeywordAbility.kicker),
       ("flashback", KeywordAbility.flashback),
@@ -122,7 +134,9 @@ def parseKeywordAbility (raw : String) : Option KeywordAbility := Id.run do
       ("beam me up", KeywordAbility.beamMeUp),
       ("squad", KeywordAbility.squad),
       ("multikicker", KeywordAbility.multikicker),
-      ("replicate", KeywordAbility.replicate)
+      ("replicate", KeywordAbility.replicate),
+      ("evoke", KeywordAbility.evoke),
+      ("escape", KeywordAbility.escape)
     ] do
     if let some rest := dropKeywordCostPrefix? sl kwName then
       if let some cost := parseCostSpec rest then

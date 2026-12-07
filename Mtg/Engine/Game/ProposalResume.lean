@@ -721,6 +721,27 @@ partial def finishProposedSpellCostsWith (g : Game) (drain : TrampolineDrain) (s
       | none, none =>
         g.finishProposedSpellCostsWith drain .finalize grantPriority (drainResCast := drainResCast)
     | .finalize =>
+      if !prop.additionalSacrificeIds.isEmpty then
+        let sid := prop.additionalSacrificeIds[0]!
+        let rest := prop.additionalSacrificeIds.extract 1 prop.additionalSacrificeIds.size
+        match g.findObject? sid with
+        | some perm =>
+          if perm.isOnBattlefield && g.controlledBy perm prop.caster && !g.cantSacrificeObject prop.caster perm then
+            let permName := g.name perm
+            let sacCause := some (EventCause.costPayment .sacrifice prop.caster (some prop.spellId))
+            let g := g.changeProposal (.additionalSacrificeIds rest)
+            let (g, _) := g.move sid (.graveyard perm.owner) none (verb := some .sacrifice)
+              (actor := some prop.caster) (cause := sacCause)
+            let g := g.logMsg s!"{(g.player prop.caster).name} sacrifices {permName} as an additional cost"
+            if let .chooseReplacement .. := g.pending then
+              return g.chainWork (.finishProposedSpellCosts .finalize grantPriority)
+            else
+              g.finishProposedSpellCostsWith drain .finalize grantPriority (drainResCast := drainResCast)
+          else
+            g.reverseProposedSpell?With drain (resumeContinuation := true)
+        | none =>
+          g.reverseProposedSpell?With drain (resumeContinuation := true)
+      else
       if let some cs := prop.altCostSpec? then
         let picks := costPicksOfCostSpec cs
         if !picks.isEmpty then
@@ -1019,6 +1040,32 @@ def advanceProposalWindowWith (g : Game) (drain : TrampolineDrain) (stage : Prop
         else if g.proposalCanChooseAltCostSpec prop then
           openPrompt (.chooseAlternativeCast p .costSpec)
             s!"{pl.name} may pay the spell's alternative cost (CR 118.9a / 601.2b)"
+        else if g.proposalCanChooseEvoke prop then
+          openPrompt (.chooseAlternativeCast p .evoke)
+            s!"{pl.name} may cast the spell for its evoke cost (CR 702.74a / 601.2b)"
+        else if !prop.additionalSacrificeAnnounced &&
+            (match optionalSacrificeAnyPred? face with
+             | some pred =>
+               let env : EvalEnv := { controller := p, sourceId := some prop.spellId }
+               (g.permanentsOf p).any fun perm =>
+                 perm.id != prop.spellId && !g.cantSacrificeObject p perm &&
+                   EvalExpr.evalObjectPred g env (.live perm) pred
+             | none => false) then
+          let pred := (optionalSacrificeAnyPred? face).getD .anyObject
+          let env : EvalEnv := { controller := p, sourceId := some prop.spellId }
+          let cands :=
+            ((g.permanentsOf p).filter fun perm =>
+              perm.id != prop.spellId && !g.cantSacrificeObject p perm &&
+                EvalExpr.evalObjectPred g env (.live perm) pred).map (·.id)
+          openPrompt
+            (.resolutionChoice p (.chooseObjects {
+              candidates := cands
+              prompt := "may sacrifice any number of artifacts and/or creatures as an additional cost"
+              policy := .range 0 cands.size true
+              defaultPick := .decline
+              action := .chooseAdditionalSacrifice prop.spellId
+              liveZone? := some .battlefield }))
+            s!"{pl.name} may sacrifice any number of artifacts and/or creatures as an additional cost (CR 601.2b)"
         else if !prop.kickerAnnounced && kwFace.kicker.isSome then
           openPrompt (.chooseKicker p)
             s!"{pl.name} may kick the spell (CR 702.33 / 601.2b)"
@@ -1088,6 +1135,9 @@ structure SpellProposalSpec where
   hadFlashbackPerm : Bool := false
   flashbackCostAnnounced : Bool := true
   flashbackCostSpec? : Option CostSpec := none
+  chosenAltCast : Option AlternativeCastChoice := none
+  altCostAnnounced : Bool := false
+  altCostSpec? : Option CostSpec := none
   exileInstantSorceryInstead : Bool := false
   fromTop : Bool := false
   sneakAttacker : Option ObjectId := none
@@ -1155,11 +1205,12 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
       exiledBy := original.exiledBy
       controller := some p }
     let (costFace, hasExplicitAlt, fbFlag) : CardDef × Bool × Bool :=
-      match spec.sneakCost, spec.beamMeUpCost, spec.flashbackCostSpec? with
-      | some c, _, _ => ({ stackFace with manaCost := c }, true, spec.isFlashbackCast)
-      | _, some c, _ => ({ stackFace with manaCost := c }, true, false)
-      | none, none, some fbCs => ({ stackFace with manaCost := fbCs.mana }, true, false)
-      | none, none, none => (stackFace, false, spec.isFlashbackCast)
+      match spec.sneakCost, spec.beamMeUpCost, spec.flashbackCostSpec?, spec.altCostSpec? with
+      | some c, _, _, _ => ({ stackFace with manaCost := c }, true, spec.isFlashbackCast)
+      | _, some c, _, _ => ({ stackFace with manaCost := c }, true, false)
+      | none, none, some fbCs, _ => ({ stackFace with manaCost := fbCs.mana }, true, false)
+      | none, none, none, some altCs => ({ stackFace with manaCost := altCs.mana }, true, false)
+      | none, none, none, none => (stackFace, false, spec.isFlashbackCast)
     let cost := g.playManaCost preSpell costFace
       (origPerm := spec.origPerm)
       (flashback := some fbFlag)
@@ -1168,7 +1219,8 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
     let lifeInstead :=
       if spec.payLifeWhenPerm && spec.origPerm.any (·.payLifeEqualManaValue) then
         g.objectManaValue spellObj
-      else 0
+      else
+        (spec.altCostSpec?.map (·.payLife)).getD 0
     let needsSacrifice := (g.mandatorySacrificeFilterFor? spellObj stackFace).isSome
     let prop : ProposedSpell := {
       caster := p
@@ -1179,6 +1231,9 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
       origPerm := spec.origPerm
       needsSacrificeOther := needsSacrifice
       needsDiscardCard := spec.needsDiscardCard
+      chosenAltCast := spec.chosenAltCast
+      altCostAnnounced := spec.altCostAnnounced
+      altCostSpec? := spec.altCostSpec?
       flashbackCostAnnounced := !spec.isFlashbackCast || spec.flashbackCostAnnounced
       flashbackCostSpec? := spec.flashbackCostSpec?
       payLife := lifeInstead

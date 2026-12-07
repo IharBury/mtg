@@ -64,8 +64,11 @@ open Mtg.Engine.OracleNorm
 
 @[noinline] private def parsePreventLead? (ctx : DiscourseCtx)
     (sl : LowerSlice) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
-  if sl.startsWithLow "prevent all combat damage that would be dealt this turn" then
-    return some (.installEffect (.applyReplacement .untilEndOfTurn (.preventDamage (.matching { zones := .battlefield, pred := .hasType .creature }) none)), false, ctx)
+  if sl.startsWithLow "prevent all combat damage that would be dealt this turn" ||
+      sl.startsWithLow "prevent all combat damage that would be dealt until end of turn" then
+    return some (.installEffect (.applyReplacement .untilEndOfTurn
+      (.all #[.preventDamage (.matching { zones := .battlefield, pred := .anyObject }) none none true,
+              .preventDamageToPlayer .any none true])), false, ctx)
   if let some rest := sl.dropPrefixLow? "prevent all damage that would be dealt to " then
     let (whoStr, dur?) := peelTrailingDuration rest (some ctx)
     let pf : PlayerFilter :=
@@ -279,7 +282,7 @@ def parseSubjectDamageFight? (hooks : AtomicInstrHooks) (ctx : DiscourseCtx)
       | some (src, ctx1), some amt, some (maxT, dom) =>
         let (_, ctx2) := ctx1.pushTargetSlot {
           domain := dom
-          count := .between 1 maxT
+          count := if maxT == 0 then .anyNumber else .between 1 maxT
           division? := some (.damage, amt)
         }
         return some (.damage (.deal src .allTargets amt { divided := true }), true, ctx2)

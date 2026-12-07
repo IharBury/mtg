@@ -20,6 +20,7 @@ CR 603.2d `extraTriggerCopies`, and Windcrag Siege Mardu attack doubling. -/
     (whenConds : Array Condition := #[])
     (lastKnownPower : Option Int := none) (lastKnownToughness : Option Int := none)
     (cause : Option GameObject := none) (causeController : Option PlayerId := none)
+    (causePlayers : Array PlayerId := #[])
     (eventCause : Option EventCause := none) (causeIds : Array ObjectId := #[])
     (causeEv? : Option GameEvent := none)
     (delayedStepEnv : Array (VarId × StepOutcome) := #[])
@@ -52,7 +53,7 @@ CR 603.2d `extraTriggerCopies`, and Windcrag Siege Mardu attack doubling. -/
     let wt : WaitingTrigger :=
       { controller, source := curSource, ability := ab, pattern := matchedPat,
         lastKnownPower, lastKnownToughness,
-        causeId := cause.map (·.id), causeIds, cause, causeController,
+        causeId := cause.map (·.id), causeIds, cause, causeController, causePlayers,
         delayedStepEnv, triggerLkiObjects,
         checked := true, eventCause }
     (w ++ Array.replicate copies wt, fs)
@@ -528,6 +529,7 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
                         causeIds := h.causeIds
                         cause := h.cause
                         causeController := h.causeController
+                        causePlayers := h.causePlayers
                         eventCause := some dt.cause
                         delayedTrigger := some (dt.kind, dt.cause)
                         delayedStepEnv := dt.stepEnv
@@ -787,6 +789,7 @@ def matchTriggers (pre : GameSnapshot) (post : Game)
                             (lastKnownToughness := h.lastKnownToughness)
                             (cause := h.cause)
                             (causeController := h.causeController)
+                            (causePlayers := h.causePlayers)
                             (eventCause := h.eventCause)
                             (causeIds := h.causeIds)
                             (causeEv? := batch[h.eventIdx]?)

@@ -210,8 +210,9 @@ def replaceDamage (g : Game) (n : Int)
                 (g.staticAbilities o).any fun ab =>
                   ab.anyReplacement fun cond? sp =>
                     match sp with
-                    | .preventDamage .self none srcPred? =>
-                      cond?.all (EvalExpr.evalCondition g oEnv) &&
+                    | .preventDamage .self none srcPred? combatOnly =>
+                      (!combatOnly || combat) &&
+                        cond?.all (EvalExpr.evalCondition g oEnv) &&
                         srcPred?.all (fun pred =>
                           match srcView? with
                           | some sv => EvalExpr.evalObjectPred g oEnv sv pred
@@ -254,21 +255,22 @@ def replaceDamage (g : Game) (n : Int)
                     kind := .protectionFromEverythingPlayer pid
                   })
           -- 2. Single pass over battlefield permanents for peer-prevention and damage modifiers
-          let checkPeerPrev := !unpreventable && recipientPerm?.isSome
+          let checkPeerPrev := !unpreventable && (recipientPerm?.isSome || recipientPlayer?.isSome)
           let checkDmgMods := effSrc?.isSome
           if checkPeerPrev || checkDmgMods then
             for bObj in bf do
               let bCtrl := (g.controllerOf bObj).getD bObj.owner
               let bEnv : EvalEnv := { controller := bCtrl, sourceId := some bObj.id }
               let mut peerPrevPushed := false
+              let mut playerPrevPushed := false
               for ab in g.staticAbilities bObj do
                 match ab with
                 | .replacement cond? spec =>
                   if cond?.all (EvalExpr.evalCondition g bEnv) then
                     for sp in spec.flatten do
                       match sp with
-                      | .preventDamage (.matching sc) none srcPred? =>
-                        if checkPeerPrev && !peerPrevPushed then
+                      | .preventDamage (.matching sc) none srcPred? combatOnly =>
+                        if checkPeerPrev && !peerPrevPushed && (!combatOnly || combat) then
                           if let some o := recipientPerm? then
                             if EvalExpr.evalObjectPred g bEnv (.live o) sc.pred &&
                                 srcPred?.all (fun pred =>
@@ -282,6 +284,18 @@ def replaceDamage (g : Game) (n : Int)
                                 controller := g.controllerOf bObj
                                 affectedPlayer := affected
                                 kind := .preventAllDamageToPermanent o.id
+                              })
+                      | .preventDamageToPlayer pf none combatOnly =>
+                        if checkPeerPrev && !playerPrevPushed && (!combatOnly || combat) then
+                          if let some pid := recipientPlayer? then
+                            if EvalExpr.matchesPlayerFilter g bEnv pf pid then
+                              playerPrevPushed := true
+                              items := items.push (.prevention {
+                                id := { kind := .preventAllDamageToPlayer, object := some bObj.id, player := some pid }
+                                source := some bObj.id
+                                controller := g.controllerOf bObj
+                                affectedPlayer := pid
+                                kind := .preventAllDamageToPlayer pid
                               })
                       | .modifyDamage sourceScope noncombatOnly recipient mult addExpr =>
                         if checkDmgMods && (!noncombatOnly || !combat) then
@@ -372,6 +386,8 @@ def replaceDamage (g : Game) (n : Int)
                     rem > 0 && st.amount > 0 && recipientPerm?.any (·.id == tid)
                   | .preventNextDamageToPlayer pid rem =>
                     rem > 0 && st.amount > 0 && recipientPlayer? == some pid
+                  | .preventAllCombatDamage =>
+                    combat
                 if matchesTarget then
                   let ctrl := spec.controller.orElse (fun _ => spec.source.bind g.findObject? |>.bind g.controllerOf)
                   let specId :=

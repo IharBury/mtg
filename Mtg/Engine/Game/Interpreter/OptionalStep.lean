@@ -205,6 +205,19 @@ namespace Game
           (useAfterCost := true)
       else (g, { ctx, queue, pc, stack })
     | none => (g, { ctx, queue, pc, stack })
+  | [.payAnyLife] =>
+    let maxLife : Nat :=
+      if g.lifeLocked chooser || g.lifeCantChange chooser then 0
+      else
+        let life := (g.player chooser).life
+        if life > 0 then life.toNat else 0
+    let cause := interpCause g ctx
+    let stack1 := (if pc < queue.size then stack.push (.seqRest queue pc) else stack).push
+      (.payAnyLifeStep chooser onYes onNo cause)
+    let g1 := g.beginResolutionChoice chooser
+      (.chooseOption (.payLifeAmount maxLife s!"may pay any amount of life (0 to {maxLife})"))
+      s!"{(g.player chooser).name} may pay any amount of life"
+    (g1, { ctx, queue := #[], pc := 0, stack := stack1 })
   | [.payLife amtExpr] =>
     let n := (EvalExpr.evalValue g env amtExpr).toNat
     let isKingpin :=

@@ -48,6 +48,8 @@ def announceAlternativeCast (g : Game) (p : PlayerId) (pay : Bool) : Except Stri
       (match choice, pay with
        | .morph, true => s!"{(g.player p).name} casts the spell face down"
        | .impending, true => s!"{(g.player p).name} casts the spell for its impending cost"
+       | .evoke, true => s!"{(g.player p).name} casts the spell for its evoke cost"
+       | .escape, true => s!"{(g.player p).name} casts the spell for its escape cost"
        | .costSpec, true => s!"{(g.player p).name} pays the spell's alternative cost"
        | _, false => s!"{(g.player p).name} pays the printed cost")
     if choice == .morph && !pay then
@@ -730,7 +732,7 @@ def supplyIndex (g : Game) (i : Nat) : Except String Game := do
       return finishAfterRandom (g.change (.pregameRandom (.setStartingPlayer i))) true
     | _ =>
       let (g, _) := g.withFreshTaskScope fun g =>
-        ((g.change (.pending .none)).finishAfterRandom false, ())
+        (((g.change (.pending .none)).deliverRandomIndex i).finishAfterRandom false, ())
       return g.finishHostRandom
   | .resolveRandom _ =>
     throw "This random event needs an order or a chosen object, not an index"

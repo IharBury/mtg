@@ -98,6 +98,7 @@ def castFromGraveyard (events : Array GameEvent) (spell : ObjectId) (isCopy : Bo
       | .rules (.cast (.spellCast s _ (.graveyard _))) => s.id == some sid || s.id == some spell
       | .rules (.cast (.proposed obj _ (.graveyard _) _)) => obj == sid || obj == spell
       | .rules (.cast (.proposed obj _ _ (.alternative "flashback"))) => obj == sid || obj == spell
+      | .rules (.cast (.proposed obj _ _ (.alternative "escape"))) => obj == sid || obj == spell
       | .rules (.zone (.moved _ after (.graveyard _) .stack .cast ..)) =>
         after.id == some sid || after.id == some spell
       | _ => false
@@ -156,6 +157,18 @@ def castWithFlashback (events : Array GameEvent) (spell : ObjectId) : Bool :=
   events.any fun e =>
     match e.change with
     | .rules (.cast (.proposed obj _ _ (.alternative "flashback"))) => obj == sid || obj == spell
+    | _ => false
+
+/-- `spell` was proposed or announced for its evoke cost (CR 702.74a). -/
+def castForEvoke (events : Array GameEvent) (spell : ObjectId) : Bool :=
+  let sid := stackSpellIdOf events spell
+  let root := rootCopiedSpellId events spell
+  events.any fun e =>
+    match e.change with
+    | .rules (.cast (.proposed obj _ _ (.alternative "evoke"))) =>
+      obj == sid || obj == spell || obj == root
+    | .rules (.cast (.announced obj _ _ costs)) =>
+      (obj == sid || obj == spell || obj == root) && costs.contains .evoke
     | _ => false
 
 /-- Pre-cast `ObjectId` that moved onto `.stack` to become `spell` (CR 400.7), or `spell` itself. -/

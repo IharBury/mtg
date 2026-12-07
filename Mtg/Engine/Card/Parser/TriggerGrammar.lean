@@ -61,7 +61,10 @@ private def parseTriggerSubjectPred? (raw : String) (cardName : String) :
   if let some rhs := (dropPrefixCI? rest "this or another ").orElse
       (fun _ => (dropPrefixCI? rest "this permanent or another ").orElse
         (fun _ => (dropPrefixCI? rest "this creature or another ").orElse
-          (fun _ => dropPrefixCI? rest "this or "))) then
+          (fun _ => (dropPrefixCI? rest "this land or another ").orElse
+            (fun _ => (dropPrefixCI? rest "this artifact or another ").orElse
+              (fun _ => (dropPrefixCI? rest "this enchantment or another ").orElse
+                (fun _ => dropPrefixCI? rest "this or ")))))) then
     if let some np := parseNounPhrase rhs then
       return some (.any #[.sameAs .this, np.filter.pred], isBatch)
   if let some np := parseNounPhrase rest then
@@ -77,6 +80,8 @@ private def stepClauseMap : Std.HashMap String TriggerPattern :=
     ("each opponent's upkeep", .stepBegins .upkeep (.player .opponent)),
     ("an opponent's upkeep", .stepBegins .upkeep (.player .opponent)),
     ("the upkeep of enchanted creature's controller", .stepEnchantedControllerUpkeep),
+    ("enchanted player's first upkeep each turn", .stepBegins .upkeep .enchantedPlayer true),
+    ("enchanted player's upkeep", .stepBegins .upkeep .enchantedPlayer),
     ("your draw step", .stepBegins .draw (.player .you)),
     ("each opponent's draw step", .stepEachOpponentDrawStep),
     ("each player's draw step", .stepBegins .draw (.player .any)),
@@ -281,6 +286,8 @@ private abbrev AtomicTriggerResult :=
   | "attack" | "attacks" =>
     some (.attacks (.all #[.hasType .creature, .controlledBy who]),
       .oncePerBatch, .unlimited, #[.battlefield])
+  | "play a land" | "plays a land" =>
+    some (.playLand who, .perOccurrence, .unlimited, #[.battlefield])
   | _ => none
 
 @[noinline] private def parsePlayerLedVerbTrigger? (who : PlayerFilter)
@@ -291,6 +298,28 @@ private abbrev AtomicTriggerResult :=
         if let some ordStr := dropSuffixCI? afterPoss " card" then
           if let some ord := parseOrdinalWord? ordStr then
             return some (.drawCard who false (some ord), .perOccurrence, .unlimited, #[.battlefield])
+  if let some discStr := (rSl.dropPrefixLow? "discard ").orElse (fun _ => rSl.dropPrefixLow? "discards ") then
+    let dClean := (dropSuffixCI? discStr " cards").orElse (fun _ => dropSuffixCI? discStr " card") |>.getD discStr
+    let (dBody, isBatch) :=
+      match dropPrefixCI? dClean "one or more " with
+      | some r => (r, true)
+      | none => (dClean, false)
+    if let some np := parseNounPhrase (dBody ++ " card") then
+      let pred := match np.filter.pred with
+        | .isKind .card => .anyObject
+        | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+        | other => other
+      return some (.discard who pred, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
+  if let some copyBody := (rSl.dropPrefixLow? "copy ").orElse (fun _ => rSl.dropPrefixLow? "copies ") then
+    let cCore := (dropSuffixCI? copyBody " spell").getD copyBody
+    if lower cCore == "a" || lower copyBody == "a spell" then
+      return some (.copySpell who .anyObject, .perOccurrence, .unlimited, #[.battlefield])
+    if let some np := parseNounPhrase cCore then
+      let sp := match np.filter.pred with
+        | .isKind .spell => .anyObject
+        | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
+        | other => other
+      return some (.copySpell who sp, .perOccurrence, .unlimited, #[.battlefield])
   if let some playStr := (rSl.dropPrefixLow? "play a card from ").orElse
       (fun _ => rSl.dropPrefixLow? "plays a card from ") then
     if let some z := parseZoneKind? playStr then
@@ -381,7 +410,8 @@ private abbrev AtomicTriggerResult :=
     ("an opponent ", .opponent),
     ("any opponent ", .opponent),
     ("a player ", .any),
-    ("any player ", .any)
+    ("any player ", .any),
+    ("enchanted player ", .ofExpr .enchantedPlayer)
   ]
   for (pfx, who) in playerPrefixes do
     if let some rest := sl.dropPrefixLow? pfx then
@@ -393,6 +423,13 @@ private abbrev AtomicTriggerResult :=
         | some (p1, g1, l1, z1), some (p2, g2, l2, z2) =>
           if g1 == g2 && l1 == l2 && z1 == z2 then
             return some (.or p1 p2, g1, l1, z1)
+        | _, _ => pure ()
+      if let some ccBody := (rSl.dropPrefixLow? "cast or copy ").orElse
+          (fun _ => rSl.dropPrefixLow? "casts or copies ") then
+        match parsePlayerLedCastTrigger? recParse pfx who ccBody cardName,
+              parsePlayerLedVerbTrigger? who (LowerSlice.of ("copy " ++ ccBody)) cardName with
+        | some (p1, g1, l1, z1), some (p2, _, _, _) =>
+          return some (.or p1 p2, g1, l1, z1)
         | _, _ => pure ()
       if let some castBody0 := (rSl.dropPrefixLow? "cast ").orElse (fun _ => rSl.dropPrefixLow? "casts ") then
         if let some res := parsePlayerLedCastTrigger? recParse pfx who castBody0 cardName then
@@ -456,31 +493,42 @@ private abbrev AtomicTriggerResult :=
           grp, .unlimited, #[.battlefield])
 
   -- Subject deals damage
-  for (sfx, recip, combatOnly) in [
+  for (sfx, recip, combatOnly, forceOnceBatch) in [
       (" deals combat damage to a player or planeswalker",
-        RecipientFilter.playerOrObject .any { zones := .battlefield, pred := .hasType .planeswalker }, true),
+        RecipientFilter.playerOrObject .any { zones := .battlefield, pred := .hasType .planeswalker }, true, false),
       (" deal combat damage to a player or planeswalker",
-        RecipientFilter.playerOrObject .any { zones := .battlefield, pred := .hasType .planeswalker }, true),
+        RecipientFilter.playerOrObject .any { zones := .battlefield, pred := .hasType .planeswalker }, true, false),
       (" deals combat damage to a player or battle",
-        RecipientFilter.playerOrObject .any { zones := .battlefield, pred := .hasType .battle }, true),
+        RecipientFilter.playerOrObject .any { zones := .battlefield, pred := .hasType .battle }, true, false),
       (" deal combat damage to a player or battle",
-        RecipientFilter.playerOrObject .any { zones := .battlefield, pred := .hasType .battle }, true),
-      (" deals combat damage to an opponent", RecipientFilter.player .opponent, true),
-      (" deal combat damage to an opponent", RecipientFilter.player .opponent, true),
-      (" deals combat damage to you", RecipientFilter.player .you, true),
-      (" deal combat damage to you", RecipientFilter.player .you, true),
-      (" deals combat damage to a player", RecipientFilter.player .any, true),
-      (" deal combat damage to a player", RecipientFilter.player .any, true),
-      (" deals damage to an opponent", RecipientFilter.player .opponent, false),
-      (" deal damage to an opponent", RecipientFilter.player .opponent, false),
-      (" deals damage to you", RecipientFilter.player .you, false),
-      (" deal damage to you", RecipientFilter.player .you, false),
-      (" deals damage to a player", RecipientFilter.player .any, false),
-      (" deal damage to a player", RecipientFilter.player .any, false)
+        RecipientFilter.playerOrObject .any { zones := .battlefield, pred := .hasType .battle }, true, false),
+      (" deals combat damage to your opponents", RecipientFilter.player .opponent, true, true),
+      (" deal combat damage to your opponents", RecipientFilter.player .opponent, true, true),
+      (" deals damage to your opponents", RecipientFilter.player .opponent, false, true),
+      (" deal damage to your opponents", RecipientFilter.player .opponent, false, true),
+      (" deals combat damage to an opponent", RecipientFilter.player .opponent, true, false),
+      (" deal combat damage to an opponent", RecipientFilter.player .opponent, true, false),
+      (" deals combat damage to you", RecipientFilter.player .you, true, false),
+      (" deal combat damage to you", RecipientFilter.player .you, true, false),
+      (" deals combat damage to a player", RecipientFilter.player .any, true, false),
+      (" deal combat damage to a player", RecipientFilter.player .any, true, false),
+      (" deals damage to an opponent", RecipientFilter.player .opponent, false, false),
+      (" deal damage to an opponent", RecipientFilter.player .opponent, false, false),
+      (" deals damage to you", RecipientFilter.player .you, false, false),
+      (" deal damage to you", RecipientFilter.player .you, false, false),
+      (" deals damage to a player", RecipientFilter.player .any, false, false),
+      (" deal damage to a player", RecipientFilter.player .any, false, false),
+      (" deals damage to a creature",
+        RecipientFilter.object { zones := .battlefield, pred := .hasType .creature }, false, false),
+      (" deal damage to a creature",
+        RecipientFilter.object { zones := .battlefield, pred := .hasType .creature }, false, false)
     ] do
     if let some subjStr := sl.dropSuffixLow? sfx then
       if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
-        let grp := if isBatch then (if recip == .player .you then BatchGrouping.oncePerBatch else .perPlayerInBatch) else .perOccurrence
+        let grp :=
+          if forceOnceBatch then BatchGrouping.oncePerBatch
+          else if isBatch then (if recip == .player .you then BatchGrouping.oncePerBatch else .perPlayerInBatch)
+          else .perOccurrence
         return some (.damageDealt pred recip combatOnly, grp, .unlimited, #[.battlefield])
 
   -- Sahir: `"<subj> deals exactly <N> damage to <pf>"`
@@ -658,6 +706,14 @@ private abbrev AtomicTriggerResult :=
       (" leave your graveyard", fun p => TriggerPattern.zoneChange p (.inZones .yourGraveyard) (.notIn .graveyard)),
       (" leaves a graveyard", fun p => TriggerPattern.zoneChange p (.inZones .anyGraveyard) (.notIn .graveyard)),
       (" leave a graveyard", fun p => TriggerPattern.zoneChange p (.inZones .anyGraveyard) (.notIn .graveyard)),
+      (" is put into your graveyard from the battlefield",
+        fun p => TriggerPattern.zoneChange p (.inZones .battlefield) (.inZones .yourGraveyard)),
+      (" are put into your graveyard from the battlefield",
+        fun p => TriggerPattern.zoneChange p (.inZones .battlefield) (.inZones .yourGraveyard)),
+      (" is put into an opponent's graveyard from the battlefield",
+        fun p => TriggerPattern.zoneChange p (.inZones .battlefield) (.inZones { zones := #[.graveyard], owner := .matching .opponent })),
+      (" are put into an opponent's graveyard from the battlefield",
+        fun p => TriggerPattern.zoneChange p (.inZones .battlefield) (.inZones { zones := #[.graveyard], owner := .matching .opponent })),
       (" is put into a graveyard from the battlefield", fun p => TriggerPattern.permanentDies p),
       (" are put into a graveyard from the battlefield", fun p => TriggerPattern.permanentDies p),
       (" is put into your graveyard from anywhere",
@@ -675,6 +731,20 @@ private abbrev AtomicTriggerResult :=
     if let some subjStr := sl.dropSuffixLow? sfx then
       if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
         return some (mkPat pred, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
+
+  -- Champion trigger (`"a <pred> is championed with this creature"`, CR 702.72c)
+  if let some (subjStr, withPart) := sl.splitFirstLow? " is championed with " false then
+    if isSelfObjectPhrase withPart then
+      if let some (pred, _) := parseTriggerSubjectPred? subjStr cardName then
+        return some (.championed pred, .perOccurrence, .unlimited, #[.battlefield])
+
+  -- Vanishing last-counter-removed trigger (`"the last <kind> counter is removed from this permanent"`, CR 702.63a)
+  if let some restLast := sl.dropPrefixLow? "the last " then
+    if let some (kindStr, fromPart) := splitFirstCI? restLast " counter is removed from " then
+      let kWords := (splitWords kindStr).toList.map lower
+      if let some (k, consumed) := CounterKind.ofPrefix kWords then
+        if consumed == kWords.length && isSelfObjectPhrase fromPart then
+          return some (.lastCounterRemoved k (.sameAs .this), .perOccurrence, .unlimited, #[.battlefield])
 
   -- Countered spell (CR 603.10e / 113.6)
   if let some spellStr := sl.dropSuffixLow? " is countered" then
@@ -920,8 +990,10 @@ def parseTriggerClauses (raw : String) (cardName : String := "") : Array ParsedT
       | none => p2
     let inferZones (baseZones : Array ZoneKind) : Array ZoneKind :=
       let zs :=
-        if baseZones == #[.battlefield] && effLow.contains "from your graveyard" &&
-            (effLow.contains "return this card" || effLow.contains s!"return {lower cardName}") then
+        if baseZones == #[.battlefield] &&
+            (interveningIf? == some (.exists (.inZones .yourGraveyard (.sameAs .this))) ||
+              (effLow.contains "from your graveyard" &&
+                (effLow.contains "return this card" || effLow.contains s!"return {lower cardName}"))) then
           #[.graveyard]
         else baseZones
       if eminenceZoneSuffix && !zs.contains .command then zs.push .command else zs

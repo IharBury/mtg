@@ -7,6 +7,7 @@ import Mtg.Engine.Catalog.StarTrekCommander
 import Mtg.Engine.Catalog.StarTrekStardates
 import Mtg.Engine.Catalog.MysteryBoosterCommander
 import Mtg.Engine.Catalog.MysteryBoosterCommanderAcorn
+import Mtg.Engine.Catalog.SpecialGuests
 
 /-!
 # Catalog helper and single-card parse guards
@@ -158,5 +159,32 @@ open Mtg.Engine.Catalog
 #guard sapphireCollector.name == "Sapphire Collector" && sapphireCollector.modellingError?.isNone
 #guard jetCollector.name == "Jet Collector" && jetCollector.modellingError?.isNone
 #guard euruAcornScrounger.name == "Euru, Acorn Scrounger" && euruAcornScrounger.modellingError?.isNone
+
+#guard lordOfAtlantis.name == "Lord of Atlantis" && lordOfAtlantis.modellingError?.isNone
+#guard manaCrypt.name == "Mana Crypt" && manaCrypt.modellingError?.isNone
+#guard showAndTell.name == "Show and Tell" && showAndTell.modellingError?.isNone
+#guard brazenBorrower.name == "Brazen Borrower" &&
+  brazenBorrower.adventure.any (fun a => a.name == "Petty Theft") &&
+  brazenBorrower.modellingError?.isNone
+#guard expressiveIteration.name == "Expressive Iteration" && expressiveIteration.modellingError?.isNone
+#guard solitude.name == "Solitude" &&
+  solitude.keywords.any (fun | .evoke _ => true | _ => false) &&
+  solitude.modellingError?.isNone
+#guard underworldBreach.name == "Underworld Breach" && underworldBreach.modellingError?.isNone
+#guard expropriate.name == "Expropriate" && expropriate.modellingError?.isNone
+#guard maddeningHex.name == "Maddening Hex" && maddeningHex.modellingError?.isNone
+#guard sphinxsTutelage.name == "Sphinx's Tutelage" && sphinxsTutelage.modellingError?.isNone
+#guard mistbindClique.name == "Mistbind Clique" &&
+  mistbindClique.keywords.any (fun | .champion _ => true | _ => false) &&
+  mistbindClique.modellingError?.isNone
+#guard sylvanLibrary.name == "Sylvan Library" && sylvanLibrary.modellingError?.isNone
+#guard codieVociferousCodex.name == "Codie, Vociferous Codex" && codieVociferousCodex.modellingError?.isNone
+#guard libraryOfLeng.name == "Library of Leng" && libraryOfLeng.modellingError?.isNone
+#guard necrodominance.name == "Necrodominance" && necrodominance.modellingError?.isNone
+#guard rootMaze.name == "Root Maze" && rootMaze.modellingError?.isNone
+#guard fleshDuplicate.name == "Flesh Duplicate" && fleshDuplicate.modellingError?.isNone
+#guard dargoTheShipwrecker.name == "Dargo, the Shipwrecker" &&
+  dargoTheShipwrecker.hasSimpleKeyword .partner &&
+  dargoTheShipwrecker.modellingError?.isNone
 
 end Mtg.Engine.Tests.CatalogGuards

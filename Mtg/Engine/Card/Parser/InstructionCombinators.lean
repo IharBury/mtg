@@ -42,7 +42,21 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
     if let some cond := parseInstrCondition? condPart cardName (some ctx) then
       let altRes? : Option (Instruction × TargetSpec) :=
         if !(lower altPart).contains "target " then
-          (parseSingleClause qp { ctx with lastActionVar? := none } altPart).map fun (i, _, _) => (i, .none)
+          (parseSingleClause qp { ctx with lastActionVar? := none } altPart).map (fun (i, _, _) => (i, .none))
+            |>.orElse fun _ =>
+              match steps[steps.size - 1]!.2 with
+              | .damage (.deal _ prevTo _ prevFl) =>
+                let altNorm := cleanClause (replaceCardNameOutsideQuotes altPart cardName "this permanent")
+                match splitFirstUnquotedCI? altNorm " deals " with
+                | some (srcStr, dmgTail) =>
+                  match dropSuffixCI? dmgTail " damage" with
+                  | some amtStr =>
+                    match parseObjWithCtx ctx srcStr, parseValueWithCtx ctx amtStr with
+                    | some (src, _), some amt => some (.damage (.deal src prevTo amt prevFl), .none)
+                    | _, _ => none
+                  | none => none
+                | none => none
+              | _ => none
         else
           (recParse altPart { cardName, isTrigger := opts.isTrigger }).map fun e => (e.body, e.targets)
       if let some (altBody, altTargets) := altRes? then
@@ -292,8 +306,8 @@ def tryParseConditionalPair? (qp : QuotedAbilityParsers) (opts : EffectParseOpts
   if !sl.startsWithLow "if " && !sl.low.contains " on it if it's " then
     if let some (thenPart, condPart) := sl.splitLastLow? " if " then
       if lower condPart != "able" then
-        if let some cond := parseInstrCondition? condPart cardName (some ctx) then
-          if let some (tInstr, bT, ctx1) := parseSingleClause qp ctx thenPart then
+        if let some (tInstr, bT, ctx1) := parseSingleClause qp ctx thenPart then
+          if let some cond := parseInstrCondition? condPart cardName (some ctx1) then
             let mut eInstr : Instruction := .noop
             let mut ctxOut := ctx1
             let mut consumed := 1

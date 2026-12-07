@@ -466,12 +466,66 @@ def expand : KeywordAbility → ExpandedKeyword
         keywordTag? := some .beamMeUp }]
       staticAbilities := #[
         .replacement (some (.castPred (.beamMeUpPaid .this))) .exileOnLeaveStack] }
+  -- CR 702.74a: Evoke [cost] (alternative cost from any castable zone + ETB sacrifice trigger)
+  | .evoke cost =>
+    { alternativeCosts := #[{
+        cost
+        fromZones := #[.hand, .graveyard, .exile, .library, .command]
+        keywordTag? := some .evoke }]
+      triggeredAbilities := #[{
+        word := .when
+        pattern := TriggerPattern.thisEnters
+        interveningIf? := some (.castPred (.evokePaid .this))
+        effect := { body := Instruction.sacrifice .this } }] }
+  -- CR 702.138a: Escape [cost] (graveyard alternative cost; no leave-stack exile)
+  | .escape cost =>
+    { alternativeCosts := #[{
+        cost
+        fromZones := #[.graveyard]
+        keywordTag? := some .escape }] }
+  -- CR 702.72a–c: Champion a/an [object] (linked ETB sacrifice-unless-exile + LTB return)
+  | .champion filter =>
+    let otherMatch : ObjectPred :=
+      .all #[.otherThan .this, filter, .controlledBy .you]
+    { triggeredAbilities := #[
+        { word := .when
+          pattern := TriggerPattern.thisEnters
+          effect := {
+            body := .bind ⟨0⟩
+              (.optional .you none
+                (.moveZone (.inZones .battlefield otherMatch) .exile .exile
+                  { linkToSource := true
+                    championExile := true
+                    choice? := some { chooser := .controller, count := .exact (.const 1) } })
+                .noop)
+              (Instruction.ifThen (.not (.exists (.stepObjects ⟨0⟩))) (Instruction.sacrifice .this)) } },
+        { word := .when
+          pattern := TriggerPattern.permanentLeaves (.sameAs .this)
+          effect := {
+            body := .moveZone (.linkedExile .this) (.battlefield .owner) .put {} } }
+      ] }
+  -- CR 702.63a–b: Vanishing [N] (ETB N time counters when N > 0, upkeep removal, last-removed sacrifice)
+  | .vanishing counters =>
+    { staticAbilities :=
+        if counters > 0 then
+          #[.replacement none (.entersWithCounters .self .time (.const counters) false)]
+        else #[]
+      triggeredAbilities := #[
+        { word := .at
+          pattern := .stepBegins .upkeep (.player .you)
+          interveningIf? := some (.cmp .ge (.counterCount (some .time) .this) (.const 1))
+          effect := {
+            body := .permanent (.modifyCounters (.remove (some .time) (.exact (.const 1))) .this) } },
+        { word := .when
+          pattern := .lastCounterRemoved .time (.sameAs .this)
+          effect := { body := Instruction.sacrifice .this } }
+      ] }
   -- CR 702.194a: Teamwork N (optional additional cost)
   | .teamwork count =>
     { additionalCosts := #[AdditionalCostSpec.opt (CostSpec.teamworkCost count) (some .teamwork)] }
   -- Evergreen combat / evasion / targeting / cast-timing / mana-assist / sunburst / rebound
-  -- / assist / start your engines! keywords are evaluated directly from `CardDef.keywords` /
-  -- `effectiveKeywords`.
+  -- / assist / start your engines! / partner keywords are evaluated directly from
+  -- `CardDef.keywords` / `effectiveKeywords`.
   | _ => {}
 
 /-- Pure CR 702.1 expansion of an entire keyword array, preserving multiplicity. -/

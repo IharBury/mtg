@@ -133,11 +133,18 @@ private def parseAbilityClause? (raw : String) : Option ManaAbilityPred :=
       (sl.dropPrefixLow? "an ability of ").orElse fun _ =>
       sl.dropPrefixLow? "activated abilities of "
     afterOf?.bind fun tail =>
-      let tSl := LowerSlice.of tail
+      let tSl0 := LowerSlice.of tail
+      let (tailCore, chosenSub) :=
+        match tSl0.dropSuffixLow? " of the chosen type" with
+        | some pre => (pre, true)
+        | none => (tail, false)
+      let tSl := LowerSlice.of tailCore
       let stem? :=
         (tSl.dropSuffixLow? " sources").orElse fun _ => tSl.dropSuffixLow? " source"
       stem?.bind fun stem =>
-        (parseSpellPredList? stem).map ManaAbilityPred.sourceMatches
+        (parseSpellPredList? stem).map fun p =>
+          let p' := if chosenSub then ManaObjectPred.allOf #[p, .hasChosenSubtype] else p
+          ManaAbilityPred.sourceMatches p'
 
 private def parseSpellClause? (raw : String) : Option ManaObjectPred :=
   let sl0 := LowerSlice.of raw.trimAscii.copy
@@ -145,14 +152,22 @@ private def parseSpellClause? (raw : String) : Option ManaObjectPred :=
     if let some r := sl0.dropPrefixLow? "to cast " then r
     else if let some r := sl0.dropPrefixLow? "cast " then r
     else sl0.orig
-  let sl := LowerSlice.of s
-  if sl.low == "your commander" || sl.low == "a commander" || sl.low == "a commander spell" ||
-      sl.low == "commander spells" then
-    some .isCommander
-  else
-    let stem? :=
-      (sl.dropSuffixLow? " spells").orElse fun _ => sl.dropSuffixLow? " spell"
-    stem?.bind parseSpellPredList?
+  let sl1 := LowerSlice.of s
+  let (sCore, chosenSub) :=
+    match sl1.dropSuffixLow? " of the chosen type" with
+    | some pre => (pre, true)
+    | none => (s, false)
+  let sl := LowerSlice.of sCore
+  let base? : Option ManaObjectPred :=
+    if sl.low == "your commander" || sl.low == "a commander" || sl.low == "a commander spell" ||
+        sl.low == "commander spells" then
+      some .isCommander
+    else
+      let stem? :=
+        (sl.dropSuffixLow? " spells").orElse fun _ => sl.dropSuffixLow? " spell"
+      stem?.bind parseSpellPredList?
+  base?.map fun p =>
+    if chosenSub then ManaObjectPred.allOf #[p, .hasChosenSubtype] else p
 
 private def parseZoneWord? (raw : String) : Option ZoneKind :=
   match lower raw.trimAscii.copy with
@@ -362,9 +377,13 @@ def parseManaSpec (raw : String) (cardName : String := "") : Option ManaSpec := 
       if let some who := parsePlayerExpr? whoStr then
         return some (.colorAmong (.commanderColorIdentity who) false)
 
+  if lowS == "one mana of any of the exiled card's colors" then
+    return some (.colorAmong (.colorsAmong (.linkedExile .this)) false)
   if let some objsStr := sl.dropPrefixLow? "one mana of any color among " then
     if lower objsStr == "legendary creatures and planeswalkers you control" then
       return some (.colorAmong (.colorsAmong .legendaryCreaturesAndPlaneswalkersYouControl) false)
+    if lower objsStr == "a card exiled with this permanent" || lower objsStr == "cards exiled with this permanent" then
+      return some (.colorAmong (.colorsAmong (.linkedExile .this)) false)
     if let some objs := parseObjectExpr? objsStr then
       return some (.colorAmong (.colorsAmong objs) false)
 
@@ -506,6 +525,16 @@ def parseManaProductionSpec (sentences : Array String) (cardName : String := "")
       | some v => spec? := some (.oneOf .anyColor v); idx := 2
       | none => return none
     else return none
+  else if let some restFor := dropPrefixCI? sentences[0]! "for each color among " then
+    if let some objsStr := dropSuffixCI? restFor ", add one mana of that color" then
+      let some objs := parseObjectExpr? objsStr | return none
+      spec? := some (.oneOfEachColor objs)
+      idx := 1
+    else return none
+  else if let some restEach := dropPrefixCI? sentences[0]! "add one mana of each color among " then
+    let some objs := parseObjectExpr? restEach | return none
+    spec? := some (.oneOfEachColor objs)
+    idx := 1
   else
     let some rest := dropPrefixCI? sentences[0]! "add " | return none
     let some sp := parseManaSpec rest cardName | return none

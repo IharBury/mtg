@@ -511,7 +511,7 @@ def activateManaAbilityWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) 
           | some (x, m) => pure (m.restriction, m.riders, m.damageYou, none, x, m.keepUntilEndOfTurn)
           | none => throw s!"{oname}'s mana ability can't add that mana"
     else if let some eff := d.extraEffect? then
-      if !mana.isEmpty then
+      if !d.output.allows mana then
         throw s!"{oname}'s mana ability can't add that mana"
       pure (d.restriction, d.riders, d.damageYou, some eff, 0, d.keepUntilEndOfTurn)
     else if d.removeAnyNumberPlusOne then

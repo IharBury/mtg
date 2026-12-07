@@ -141,7 +141,7 @@ private def manaSpecColors : ManaSpec → ColorSet
 private def keywordColors : KeywordAbility → ColorSet
   | .ward c | .equip _ c | .cycling _ c | .kicker c | .flashback c
   | .morph c | .impending _ c | .sneak c | .beamMeUp c | .squad c
-  | .multikicker c | .suspend _ c | .replicate c => costSpecColors c
+  | .multikicker c | .suspend _ c | .replicate c | .evoke c | .escape c => costSpecColors c
   | _ => ColorSet.empty
 
 private def instructionManaColors : AstFold ColorSet := {
@@ -212,6 +212,7 @@ partial def cardMatchesDeckPred (c : CardDef) : ObjectPred → Bool
 inductive CommanderDeckError where
   | noCommander
   | invalidCommander (cardName : String)
+  | invalidPartnerCommanders (count : Nat)
   | wrongDeckSize (got required : Nat) (allowLarger : Bool := false)
   | duplicateCard (cardName : String) (got : Nat)
   | invalidColorIdentity (cardName : String)
@@ -223,6 +224,11 @@ namespace CommanderDeckError
 def message : CommanderDeckError → String
   | .noCommander => "Commander deck must have at least one commander"
   | .invalidCommander name => s!"{name} cannot be your commander (CR 903.3)"
+  | .invalidPartnerCommanders n =>
+    if n > 2 then
+      s!"Commander deck has {n} commanders; maximum is 2 with partner (CR 702.124)"
+    else
+      "Commander deck can have two commanders only if both have partner (CR 702.124a)"
   | .wrongDeckSize got req false =>
     s!"Commander deck has {got} cards (including commanders); must be exactly {req} (CR 903.5a)"
   | .wrongDeckSize got req true =>
@@ -239,13 +245,18 @@ instance : ToString CommanderDeckError where
 
 end CommanderDeckError
 
-/-- Validate a Commander deck (`commanders` + main-deck `cards`) under CR 903.5
-and any `RulebreakerSpec` carried by the designated `commanders`.
+/-- Validate a Commander deck (`commanders` + main-deck `cards`) under CR 903.5,
+CR 702.124 (Partner), and any `RulebreakerSpec` carried by the designated `commanders`.
 Rulebreaker abilities on cards in `cards` (not designated as commanders) do NOT apply. -/
 def validateCommanderDeck (commanders : Array CardDef) (cards : Array CardDef)
     (extraColor? : Option Color := none) : Except CommanderDeckError Unit := do
   if commanders.isEmpty then
     throw .noCommander
+  if commanders.size > 2 then
+    throw (.invalidPartnerCommanders commanders.size)
+  if commanders.size == 2 then
+    if !commanders.all (fun c => c.hasSimpleKeyword .partner) then
+      throw (.invalidPartnerCommanders 2)
   for cmd in commanders do
     if !isEligibleCommander cmd then
       throw (.invalidCommander cmd.name)

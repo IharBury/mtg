@@ -188,7 +188,7 @@ def parseDestZoneWithMods? (ctx : DiscourseCtx) (raw : String) :
         if low.contains "random order" then .bottomRandom else .bottom
       return some (.library whose pos false, mods, ctx')
     if sl.startsWithLow "into " && low.contains "library" then
-      return some (.library whose .shuffledIn false, mods, ctx')
+      return some (.library whose .shuffledIn false, { mods with shuffleAfter := false }, ctx')
 
   return none
 
@@ -218,9 +218,11 @@ private structure GrantPlayPeelState where
           (fun _ => slLead.dropPrefixLow? "for as long as this permanent remains exiled, "))) then
     st := { spec := { st.spec with duration := .whileInZone .this .exile }, hasDur := true }; s := r
 
-  -- Peel `", and mana of any type can be spent to cast ..."`
+  -- Peel `", and mana of any type can be spent to cast ..."` / `", and you may spend mana as though it were mana of any color ..."`
   if let some (b, _) := (splitFirstUnquotedCI? s ", and mana of any type can be spent").orElse
-      (fun _ => splitFirstUnquotedCI? s " and mana of any type can be spent") then
+      (fun _ => (splitFirstUnquotedCI? s " and mana of any type can be spent").orElse
+      (fun _ => (splitFirstUnquotedCI? s ", and you may spend mana as though it were mana of any color").orElse
+      (fun _ => splitFirstUnquotedCI? s " and you may spend mana as though it were mana of any color"))) then
     st := { st with spec := { st.spec with anyManaColor := true } }; s := b
 
   -- Peel `"by paying life equal to their mana value rather than paying their mana cost"` (`Inside Information`)

@@ -179,6 +179,7 @@ inductive ManaObjectPred where
   | hasType (cardType : CardType)
   | hasSupertype (supertype : Supertype)
   | hasSubtype (subtype : CardSubtype)
+  | hasChosenSubtype
   | isCommander
   | not (pred : ManaObjectPred)
   | and (lhs rhs : ManaObjectPred)
@@ -202,6 +203,18 @@ def anyOf (ps : Array ManaObjectPred) : ManaObjectPred :=
     | p :: rest => .or p (go rest)
   go ps.toList
 
+/-- Resolve `.hasChosenSubtype` against a concrete chosen subtype (or `.not .any`
+when no subtype was chosen, making the mana unspendable per Secluded Courtyard's ruling). -/
+def resolveChosenSubtype (chosen? : Option CardSubtype) : ManaObjectPred → ManaObjectPred
+  | .hasChosenSubtype =>
+    match chosen? with
+    | some sub => .hasSubtype sub
+    | none => .not .any
+  | .not p => .not (p.resolveChosenSubtype chosen?)
+  | .and a b => .and (a.resolveChosenSubtype chosen?) (b.resolveChosenSubtype chosen?)
+  | .or a b => .or (a.resolveChosenSubtype chosen?) (b.resolveChosenSubtype chosen?)
+  | other => other
+
 /-- Evaluate `pred` against an object's `(types, supertypes, subtypes, isCommander)`. -/
 def satisfies (pred : ManaObjectPred) (types : Array CardType)
     (supertypes : Array Supertype) (subtypes : Array CardSubtype)
@@ -211,6 +224,7 @@ def satisfies (pred : ManaObjectPred) (types : Array CardType)
   | .hasType t => types.contains t
   | .hasSupertype s => supertypes.contains s
   | .hasSubtype s => subtypes.contains s
+  | .hasChosenSubtype => false
   | .isCommander => isCommander
   | .not p => !p.satisfies types supertypes subtypes isCommander
   | .and a b => a.satisfies types supertypes subtypes isCommander && b.satisfies types supertypes subtypes isCommander
@@ -222,6 +236,7 @@ def label : ManaObjectPred → String
   | .hasType t => t.oracleWord
   | .hasSupertype s => s.oracleWord
   | .hasSubtype s => toString s
+  | .hasChosenSubtype => "of the chosen type"
   | .isCommander => "commander"
   | .not (.hasType t) => s!"non{t.oracleWord}"
   | .not (.hasSupertype s) => s!"non{s.oracleWord}"
@@ -365,6 +380,21 @@ def creatureSource : ManaSpendRestriction :=
 /-- Cannot be spent to cast spells from your hand (CR 106.6). -/
 def notSpellsFromHand : ManaSpendRestriction :=
   .notFromZone .hand
+
+/-- Resolve any `.hasChosenSubtype` inside `r` against a concrete chosen subtype
+(or unmatchable `.not .any` when `chosen?` is `none`, CR 106.6). -/
+def resolveChosenSubtype (chosen? : Option CardSubtype) : ManaSpendRestriction → ManaSpendRestriction
+  | .onlyForSpells pred rs => .onlyForSpells (pred.resolveChosenSubtype chosen?) rs
+  | .onlyForAbilities (.sourceMatches pred) =>
+    .onlyForAbilities (.sourceMatches (pred.resolveChosenSubtype chosen?))
+  | .onlyForAbilities .equip => .onlyForAbilities .equip
+  | .onlyForSpellsOrAbilities sp (.sourceMatches ab) rs =>
+    .onlyForSpellsOrAbilities (sp.resolveChosenSubtype chosen?)
+      (.sourceMatches (ab.resolveChosenSubtype chosen?)) rs
+  | .onlyForSpellsOrAbilities sp .equip rs =>
+    .onlyForSpellsOrAbilities (sp.resolveChosenSubtype chosen?) .equip rs
+  | .cantSpendOnSpells pred => .cantSpendOnSpells (pred.resolveChosenSubtype chosen?)
+  | .notFromZone z => .notFromZone z
 
 /-- Spell riders carried by this spending restriction (CR 106.6 / 106.12). -/
 def riders : ManaSpendRestriction → Array SpellRiderSpec
