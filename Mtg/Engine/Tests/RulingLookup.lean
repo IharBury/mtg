@@ -87,3 +87,13 @@ def slzRuling (id : Nat) : OracleRuling :=
   uniqueOracleRulings[id - 1]!
 
 end Mtg.Engine.SlzRulingTests
+
+namespace Mtg.Engine.PrmRulingTests
+
+open Mtg.Engine
+
+/-- Look up a unique judge ruling by 1-based id in `uniqueOracleRulings`. -/
+def prmRuling (id : Nat) : OracleRuling :=
+  uniqueOracleRulings[id - 1]!
+
+end Mtg.Engine.PrmRulingTests

@@ -153,12 +153,23 @@ def tryParseOptionalPair? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
 
   if let some mayBody0 := smSl.dropPrefixLow? "you may " then
     let (mayBody, maxTimes, parsedCost?) := parseMayUpToCost cardName mayBody0
-    if let some followStr := nxtSl.dropPrefixLow? "if you do, " then
+    let searchFollow? : Option String :=
+      if (lower mayBody).startsWith "search your library" then
+        (nxtSl.dropPrefixLow? "if you search your library this way, ").orElse fun _ =>
+          nxtSl.dropPrefixLow? "if you searched your library this way, "
+      else none
+    if let some followStr0 := (nxtSl.dropPrefixLow? "if you do, ").orElse (fun _ => searchFollow?) then
+      let followStr :=
+        if searchFollow?.isSome then
+          match dropSuffixCI? followStr0 ", then shuffle" with
+          | some pre => pre ++ "; shuffle"
+          | none => followStr0
+        else followStr0
       let mut onNo : Instruction := .noop
       let mut extraConsumed : Nat := 0
       let fLow := lower followStr
       let refsStepAction := fLow.contains "discarded this way" || fLow.contains "one of those objects"
-      if !refsStepAction then
+      if !refsStepAction && searchFollow?.isNone then
         if let some cost0 := parsedCost? then
           let hasSac := cost0.items.any fun | .sacrifice .. => true | _ => false
           let (vSac?, ctxForYes) :=

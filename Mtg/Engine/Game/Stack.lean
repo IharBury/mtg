@@ -62,6 +62,7 @@ inductive AlternativeCastChoice where
   | costSpec
   | overload
   | freeColorless
+  | webSlinging
 deriving DecidableEq, Inhabited, BEq
 
 /-- One legal graveyard permission/cost way to cast a spell from a graveyard when
@@ -223,6 +224,8 @@ structure ProposedSpell where
   altCostSourceId? : Option ObjectId := none
   /-- Static free-colorless alternative cost choice has been announced (Darksteel Monolith). -/
   freeColorlessAnnounced : Bool := false
+  /-- Web-slinging alternative cost choice has been announced (CR 702.188a). -/
+  webSlingingAnnounced : Bool := false
 deriving Inhabited, BEq
 
 end Mtg.Engine

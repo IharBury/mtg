@@ -98,6 +98,9 @@ def playableFlashbackCosts (g : Game) (card : GameObject) (face : CardDef)
   for cs in kwFace.flashbackCosts do
     if !cs.mana.symbols.isEmpty && !out.contains cs then
       out := out.push cs
+  for cs in g.staticGrantedFlashbackCosts card.owner card face do
+    if !cs.mana.symbols.isEmpty && !out.contains cs then
+      out := out.push cs
   if hadFlashbackPerm && !face.manaCost.symbols.isEmpty then
     let permCs := CostSpec.ofMana face.manaCost
     if !out.contains permCs then

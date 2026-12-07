@@ -180,6 +180,7 @@ private partial def evalObjPredL4 (g : Game) (src : GameObject) (srcCtrl : Playe
   | .hasDesignation .prepared => cand.status.prepared
   | .hasDesignation .harnessed => cand.status.harnessed
   | .hasDesignation .goaded => cand.status.goaded || cand.lkiLayer6.any (·.goaded)
+  | .hasDesignation .suspected => cand.status.suspected
   | .combatRole .attacking => cand.status.attacking || cand.lkiLayer6.any (·.attacking)
   | .combatRole .blocking => !cand.status.blocking.isEmpty
   | .counterCount k? op (.const n) =>

@@ -574,8 +574,8 @@ private theorem applyPermanentAttachEvent_preserves (g : Game) (e : PermanentEve
     · exact PreservesStateInv.refl g)
 
 private theorem applyPermanentDesignationEvent_preserves (g : Game) (object : EventObject)
-    (d : PermanentDesignation) (gained : Bool) :
-    PreservesStateInv g (applyPermanentDesignationEvent g object d gained) := by
+    (d : PermanentDesignation) (gained : Bool) (evIdx? : Option Nat := none) :
+    PreservesStateInv g (applyPermanentDesignationEvent g object d gained evIdx?) := by
   unfold applyPermanentDesignationEvent
   split
   · cases d with
@@ -586,7 +586,7 @@ private theorem applyPermanentDesignationEvent_preserves (g : Game) (object : Ev
         · exact PreservesStateInv.of_modifyPlayer ..
         · exact PreservesStateInv.refl g
       · split <;> exact PreservesStateInv.refl g
-    | goaded _ _ | prepared | harnessed | saddled | solved =>
+    | goaded _ _ | prepared | harnessed | saddled | solved | suspected =>
       exact PreservesStateInv.of_setObjectAt ..
   · split <;> exact PreservesStateInv.refl g
 
@@ -599,7 +599,7 @@ private theorem applyPermanentEvent_preserves (g : Game) (e : PermanentEvent)
     | exact applyPermanentFaceExertEvent_preserves g _
     | exact applyPermanentCounterEvent_preserves g _ _ _ evIdx?
     | exact applyPermanentAttachEvent_preserves g _ evIdx?
-    | exact applyPermanentDesignationEvent_preserves g _ _ _
+    | exact applyPermanentDesignationEvent_preserves g _ _ _ evIdx?
 
 private theorem applyDamageEvent_preserves (g : Game) (e : DamageEvent) :
     PreservesStateInv g (g.applyDamageEvent e) := by

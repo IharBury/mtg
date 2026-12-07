@@ -468,6 +468,11 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
       if let some (obj, ctx1) := parseObjWithCtx ctx rest then
         return some (.permanent (.setDesignation obj .harnessed true), false, ctx1)
     return none
+  | "suspect" =>
+    if let some rest := sl.dropPrefixLow? "suspect " then
+      if let some (obj, ctx1) := parseObjWithCtx ctx rest then
+        return some (.permanent (.setDesignation obj .suspected true), false, ctx1)
+    return none
   | "note" =>
     if sl.low == "note the type of mana spent to pay this activation cost" then
       return some (.permanent (.noteActivationManaType .this), false, ctx)
@@ -529,7 +534,7 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
 
 /-- Lead-verb dispatcher for token/permanent/counter verbs (`create`, `conjure`, `distribute`,
 `remove`, `double`, `assimilate`, `tap`, `untap`, `attach`, `transform`, `turn`,
-`goad`, `harness`, `note`). -/
+`goad`, `harness`, `suspect`, `note`). -/
 def parsePermCounterLead? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHooks) (ctx : DiscourseCtx)
     (norm : String) (sl : LowerSlice) (lead : String) :
     Option (Instruction × Bool × DiscourseCtx) :=
@@ -538,7 +543,7 @@ def parsePermCounterLead? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHooks)
   | "conjure" => parseConjureLead? ctx sl
   | "remove" => parseRemoveLead? ctx sl
   | "tap" | "untap" | "attach" => parseTapUntapAttachLead? ctx sl lead
-  | "distribute" | "double" | "assimilate" | "transform" | "turn" | "goad" | "harness" | "note" =>
+  | "distribute" | "double" | "assimilate" | "transform" | "turn" | "goad" | "harness" | "suspect" | "note" =>
     parseSimplePermLead? ctx sl lead
   | _ => none
 
@@ -578,6 +583,9 @@ def parseSubjectPermOp? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) 
   if let some objStr := sl.dropSuffixLow? " is no longer solved" then
     if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
       return some (.permanent (.setDesignation obj .solved false), false, ctx1)
+  if let some objStr := sl.dropSuffixLow? " is no longer suspected" then
+    if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+      return some (.permanent (.setDesignation obj .suspected false), false, ctx1)
   if let some objStr := sl.dropSuffixLow? " becomes your ring-bearer" then
     if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
       return some (.permanent (.setDesignation obj .ringBearer true), false, ctx1)

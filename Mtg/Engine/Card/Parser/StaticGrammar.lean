@@ -117,6 +117,57 @@ private def parseNovelStaticFallbackCore (cond? : Option Condition) (bSl : Lower
         if let some kw := parseKeywordAbility kwStr then
           return some #[.ruleModifying cond? (.play (.grantKeywordToSpells caster sp kw false))]
 
+  -- Singular spell keyword grant (`"Each [pred] spell you cast [that's one or more colors] has <kw>"`, Amazing Spider-Man)
+  if let some restEach := bSl.dropPrefixLow? "each " then
+    -- Graveyard flashback grant (`"Each <pred> card in your graveyard has flashback..."`, Iroh, Grand Lotus)
+    if let some (cardPart, afterFb) := splitFirstCI? restEach " in your graveyard has flashback" then
+      let cardPred? : Option ObjectPred :=
+        let cLow := lower (cleanClause cardPart)
+        if cLow == "card" then some .anyObject
+        else if cLow == "non-lesson instant and sorcery card" then
+          some (.all #[.not (.hasSubtype (.literal .lesson)), .any #[.hasType .instant, .hasType .sorcery]])
+        else (parseNounPhrase cardPart).map fun np =>
+          match np.filter.pred with
+          | .isKind .card => .anyObject
+          | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+          | other => other
+      if let some cardPred := cardPred? then
+        let afClean := cleanClause afterFb
+        let afLow := lower afClean
+        if afLow.contains "the flashback cost is equal to that card's mana cost" ||
+            afLow.contains "the flashback cost is equal to the card's mana cost" then
+          return some #[.ruleModifying cond? (.play (.grantFlashback .you cardPred none))]
+        else
+          let costStr :=
+            ((dropPrefixCI? afClean "—").orElse fun _ =>
+             (dropPrefixCI? afClean "-")).getD afClean |>.trimAscii.copy
+          if let some cost := parseCostSpec costStr then
+            return some #[.ruleModifying cond? (.play (.grantFlashback .you cardPred (some cost)))]
+    if let some (subjStr, kwStr) := splitFirstCI? restEach " has " then
+      if !kwStr.contains '"' then
+        let (subjCore, oneOrMoreColors) :=
+          match dropSuffixCI? subjStr " that's one or more colors" with
+          | some pre => (pre, true)
+          | none => (subjStr, false)
+        let scSl := LowerSlice.of subjCore
+        let pred? : Option ObjectPred :=
+          if scSl.low == "spell you cast" then some .anyObject
+          else if let some pStr := scSl.dropSuffixLow? " spell you cast" then
+            (parseNounPhrase (pStr ++ " spells")).map fun np =>
+              match np.filter.pred with
+              | .isKind .spell => .anyObject
+              | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
+              | other => other
+          else none
+        if let some basePred := pred? then
+          let fullPred :=
+            if oneOrMoreColors then
+              if basePred == .anyObject then .colorCount .ge 1
+              else ObjectPred.andAll #[basePred, .colorCount .ge 1]
+            else basePred
+          if let some kw := parseKeywordAbility kwStr then
+            return some #[.ruleModifying cond? (.play (.grantKeywordToSpells .you fullPred kw false))]
+
   -- Meatsqueak: `"For every <N> <objs>, <scope> get(s) +P/+T"`
   if let some everyRest := bSl.dropPrefixLow? "for every " then
     if let some (everyPart, bodyPart) := splitFirstUnquotedCI? everyRest ", " then

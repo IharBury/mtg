@@ -73,6 +73,7 @@ def printPermDesignationTag : PermanentDesignationTag → String
   | .ringBearer => "as your Ring-bearer"
   | .saddled => "saddled"
   | .solved => "solved"
+  | .suspected => "suspected"
 
 def printAsEntersChoicePhrase : AsEntersChoiceKind → String
   | .color => "a color"

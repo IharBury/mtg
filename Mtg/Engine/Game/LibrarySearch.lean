@@ -185,6 +185,7 @@ def finishLibrarySearch (g : Game) (p : PlayerId) (ids : Array ObjectId)
         g.record (GameEvent.searched g.turnNumber p libOwner #[] (cause := some (g.resolvingOrRuleCause p)))
       else g
     let g := g.logMsg msg
+    let g := (g.deliverStepOutcomeToInterp? { objects := #[], movedCount := 0, succeeded := false }).getD g
     if shufflesLibrary then g.shuffleSearch libOwner after else g
   else
     let recordSearchIfNeeded (g : Game) (cause : EventCause) : Game :=
@@ -208,6 +209,12 @@ def finishLibrarySearch (g : Game) (p : PlayerId) (ids : Array ObjectId)
       let g := exileUnchosen g cause
       let g := g.withBatch (some cause) fun g =>
         g.placeSearchedHandLoop p ids (cause := some cause)
+      let movedToHand := ids.filterMap fun id => (g.followMovedToZone? id (· == .hand p)).map (·.id)
+      let g := (g.deliverStepOutcomeToInterp? {
+        objects := movedToHand
+        movedCount := movedToHand.size
+        succeeded := !movedToHand.isEmpty
+      }).getD g
       if shufflesLibrary then g.shuffleSearch libOwner after else g
     | .graveyard =>
       let (g, cause) := allocSearchStepCause g

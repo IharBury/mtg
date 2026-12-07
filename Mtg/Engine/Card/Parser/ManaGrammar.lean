@@ -546,6 +546,7 @@ def parseManaProductionSpec (sentences : Array String) (cardName : String := "")
   let mut restriction : Option ManaSpendRestriction := none
   let mut riders : Array SpellRiderSpec := #[]
   let mut damageYou : Nat := 0
+  let mut dontLoseUntilEndOfCombat : Bool := false
 
   while idx < sentences.size do
     let some sent := sentences[idx]? | break
@@ -555,6 +556,11 @@ def parseManaProductionSpec (sentences : Array String) (cardName : String := "")
     else if sLow == "until end of turn, you don't lose this mana as steps and phases end" ||
         sLow == "you don't lose this mana as steps and phases end until end of turn" then
       dontLoseUntilEot := true
+    else if sLow == "until end of combat, you don't lose this mana as steps and phases end" ||
+        sLow == "until end of combat, you don't lose this mana as steps end" ||
+        sLow == "you don't lose this mana as steps and phases end until end of combat" ||
+        sLow == "you don't lose this mana as steps end until end of combat" then
+      dontLoseUntilEndOfCombat := true
     else if sLow.startsWith "spend this mana " || sLow.startsWith "this mana can't be spent " ||
         sLow.startsWith "this mana cannot be spent " then
       match ManaSpendRestriction.parseOracle? sent with
@@ -571,7 +577,7 @@ def parseManaProductionSpec (sentences : Array String) (cardName : String := "")
       return none
     idx := idx + 1
 
-  return some { spec, restriction, riders, damageYou, dontLoseUntilEot }
+  return some { spec, restriction, riders, damageYou, dontLoseUntilEot, dontLoseUntilEndOfCombat }
 
 /-- Parse a complete Oracle mana-producing activated ability line
 (`"<cost>: Add ... [self-damage.] [Spend this mana ...] [Activate only ...]"`)

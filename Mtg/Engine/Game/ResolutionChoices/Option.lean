@@ -244,7 +244,8 @@ namespace Game
       let src? := addSpec.sourceId <|> (g.currentResolvingContext?.bind Prod.fst)
       let units : Array ManaUnit := Array.replicate perPick
         { mana := mt, source := src?, restriction := restriction?,
-          riders := addSpec.riders, keepUntilEndOfTurn := addSpec.dontLoseUntilEot }
+          riders := addSpec.riders, keepUntilEndOfTurn := addSpec.dontLoseUntilEot,
+          keepUntilEndOfCombat := addSpec.dontLoseUntilEndOfCombat }
       let g := g.addManaUnits p units (cause := addSpec.cause?)
       let suffix := match restriction? with | some u => s!" ({u.label})" | none => ""
       let manaSym := String.intercalate "" (List.replicate perPick (toString mt))

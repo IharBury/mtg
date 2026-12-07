@@ -1110,6 +1110,7 @@ def chooseTargetsPending (g : Game) (p : PlayerId) : String :=
       | .escape => "escape (CR 702.138)"
       | .overload => "overload (CR 702.96)"
       | .freeColorless => "alternative {0} cost (CR 118.9a)"
+      | .webSlinging => "web-slinging (CR 702.188)"
     s!" [announce {label}, {g.player p |>.name}]"
   | .chooseKicker p =>
     s!" [announce kicker (CR 702.33, {g.player p |>.name})]"

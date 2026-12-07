@@ -186,11 +186,11 @@ theorem foldKeywordAbility_rel {α : Type} {f : AstFold α} {R : α → α → P
   cases kw with
   | simple _ | toxic _ | gift _ | crew _ | teamwork _ | hideaway _
   | livingWeapon | assist | demonstrate | saddle _ | startYourEngines
-  | vanishing _ | dredge _ => exact h.expr.refl _
+  | vanishing _ | dredge _ | firebending _ => exact h.expr.refl _
   | hexproof q? => exact f.expr.foldOption_rel R h.expr.refl _ (foldQualityFilter_rel h) _ q?
   | ward c | kicker c | flashback c | morph c | impending _ c | sneak c
   | beamMeUp c | squad c | multikicker c | suspend _ c | replicate c
-  | evoke c | escape c | overload c =>
+  | evoke c | escape c | overload c | webSlinging c =>
     exact foldCostSpec_rel h _ c
   | protection q => exact foldProtectionQuality_rel h _ q
   | landwalk pred | champion pred => exact ExprFold.foldObjectPred_rel h.expr _ pred
@@ -440,6 +440,9 @@ theorem foldStaticPlayRule_rel {α : Type} {f : AstFold α} {R : α → α → P
   | grantEscape w p cs =>
     have h1 := step_sc h (ExprFold.foldPlayerFilter_rel h.expr acc w) (ExprFold.foldObjectPred_rel h.expr _ p)
     exact step_if h.expr.trans h1 (foldCostSpec_rel h _ cs)
+  | grantFlashback w p cs? =>
+    have h1 := step_sc h (ExprFold.foldPlayerFilter_rel h.expr acc w) (ExprFold.foldObjectPred_rel h.expr _ p)
+    exact step_if h.expr.trans h1 (f.expr.foldOption_rel R h.expr.refl _ (foldCostSpec_rel h) _ cs?)
   | castRestriction c => exact ExprFold.foldCondition_rel h.expr acc c
   | rulebreaker spec => exact foldRulebreakerSpec_rel h acc spec
   | mayBeginOnBattlefield | canBeCommander => exact h.expr.refl acc

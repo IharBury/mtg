@@ -181,7 +181,8 @@ private structure CastSpellPermResolution where
 
 def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := false)
     (sneakAttacker : Option ObjectId := none)
-    (beamMeUpCreature : Option ObjectId := none) : Except String Game := do
+    (beamMeUpCreature : Option ObjectId := none)
+    (asBackFace : Bool := false) : Except String Game := do
   if !g.hasPriority p then
     throw "You don't have priority"
   if g.cantCastSpellsThisTurn p then
@@ -192,6 +193,8 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     throw "During combat, players can't cast spells (Yuriko, Blade of the Mighty)"
   if g.opponentsCantCastOnActiveTurn p then
     throw "Opponents can't cast spells during that player's turn"
+  if asAdventure && asBackFace then
+    throw "Cannot cast both an Adventure and a back face"
   let some card := g.findObject? id | throw "no such object"
   if !g.mayPlay p card then
     throw (g.playZoneError p card)
@@ -201,20 +204,32 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
       throw s!"{g.name card} has no Adventure"
     if g.adventureExileForbidsRecast card (some p) then
       throw "You may not cast that card as an Adventure this way (CR 716.3d)"
+  let backFace? : Option CardDef ←
+    if asBackFace then
+      match g.modalBackFaceCardDef? card with
+      | some bf => pure (some bf)
+      | none => throw s!"{g.name card} has no castable back face (CR 712.8b)"
+    else pure none
   let rawFace :=
-    match asAdventure, bc.adventure with
-    | true, some adv => adv.toCardDef
-    | _, _ => bc
+    match asAdventure, bc.adventure, backFace? with
+    | true, some adv, _ => adv.toCardDef
+    | _, _, some bf => bf
+    | _, _, _ => bc
+  let evalCard :=
+    match backFace? with
+    | some bf => { card with printed := bf, status := { card.status with transformed := true } }
+    | none => card
   let grantedSpellKws :=
-    g.staticSpellKeywordGrants p card ++ g.matchingNextSpellKeywords p card
+    g.staticSpellKeywordGrants p evalCard ++ g.matchingNextSpellKeywords p evalCard
   let kwFace :=
-    if asAdventure then { rawFace with keywords := KeywordAbility.merge rawFace.keywords grantedSpellKws }
+    if asAdventure || asBackFace then
+      { rawFace with keywords := KeywordAbility.merge rawFace.keywords grantedSpellKws }
     else { bc with keywords := KeywordAbility.merge (g.currentKeywords card) grantedSpellKws }
   let pl := g.player p
   let (sneakCost, chosenBeamMeUpCost) ←
-    validateCastSpellSpecialCosts g p card rawFace kwFace sneakAttacker beamMeUpCreature
+    validateCastSpellSpecialCosts g p evalCard rawFace kwFace sneakAttacker beamMeUpCreature
   let res ←
-    resolveCastSpellPermissions g p card rawFace kwFace asAdventure sneakAttacker sneakCost chosenBeamMeUpCost
+    resolveCastSpellPermissions g p evalCard rawFace kwFace asAdventure sneakAttacker sneakCost chosenBeamMeUpCost
   let fromTop :=
     card.zone == .library p && (g.player p).library.back? == some id
   let prepSrc := res.origPerm.bind (·.prepareSource)
@@ -233,8 +248,9 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     origPerm := res.origPerm
     way
     isCopy := if prepSrc.isSome then some true else none
-    overridePrinted := if asAdventure then some rawFace else none
+    overridePrinted := if asAdventure || asBackFace then some rawFace else none
     adventurerCard := if asAdventure then some card.printed else none
+    asBackFace
     moveCause := some (.gameRule .spellCast)
     grantPriorityOnComplete := true
     resolutionCast := false

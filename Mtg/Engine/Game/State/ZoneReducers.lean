@@ -83,7 +83,9 @@ def prunePerpetualEffects (g : Game) (id : ObjectId) : Game :=
         chosenNumber := if !faceDown then after.chosenNumber else none
         prepared := prepared
         transformed := after.transformed }
-    else if toZone == .stack || toZone == .exile then
+    else if toZone == .stack then
+      { faceDown := faceDown, transformed := after.transformed }
+    else if toZone == .exile then
       { faceDown := faceDown }
     else {}
   let status :=

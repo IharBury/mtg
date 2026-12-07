@@ -1039,7 +1039,10 @@ private def ProposalStage.rank : ProposalStage → Nat
     openP (.resolutionChoice p (.chooseOption (.graveyardCastPermission prop.gyCastOptions)))
       s!"{pl.name} must choose how to cast {face.name} from their graveyard (CR 601.2b)"
   else if r == 0 && !prop.flashbackCostAnnounced && GameEvent.castWithFlashback g.events prop.spellId then
-    let fbOpts := g.playableFlashbackCosts spell face (g.hasFlashbackPermission spell)
+    let gyFbOpts := prop.gyCastOptions.filterMap fun | .flashback cs => some cs | _ => none
+    let fbOpts :=
+      if !gyFbOpts.isEmpty then gyFbOpts
+      else g.playableFlashbackCosts prop.original face (g.hasFlashbackPermission spell || prop.hadFlashbackPerm)
     openP (.resolutionChoice p (.chooseOption (.flashbackCost fbOpts)))
       s!"{pl.name} must choose a flashback cost (CR 702.34a)"
   else if r ≤ 1 && prop.cost.containsX then
@@ -1071,6 +1074,9 @@ private def ProposalStage.rank : ProposalStage → Nat
   else if g.proposalCanChooseOverload prop then
     openP (.chooseAlternativeCast p .overload)
       s!"{pl.name} may cast the spell for its overload cost (CR 702.96a / 601.2b)"
+  else if g.proposalCanChooseWebSlinging prop then
+    openP (.chooseAlternativeCast p .webSlinging)
+      s!"{pl.name} may cast the spell for its web-slinging cost (CR 702.188a / 601.2b)"
   else if !prop.additionalSacrificeAnnounced &&
       (match optionalSacrificeAnyPred? face with
        | some pred =>
@@ -1195,6 +1201,7 @@ structure SpellProposalSpec where
   isCopy : Option Bool := none
   overridePrinted : Option CardDef := none
   adventurerCard : Option CardDef := none
+  asBackFace : Bool := false
   moveCause : Option EventCause := some (.gameRule .spellCast)
   callerCheckpoint : Bool := false
   grantPriorityOnComplete : Bool := true
@@ -1241,6 +1248,7 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
       (isCopy := spec.isCopy)
       (overridePrinted := spec.overridePrinted)
       (adventurerCard := spec.adventurerCard)
+      (nightBack := spec.asBackFace)
       (cause := spec.moveCause)
     let some spellObj := (g.findObject? newId).filter (·.zone == .stack)
       | throw s!"{original.printed.name} cannot be moved to the stack"

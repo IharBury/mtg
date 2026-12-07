@@ -94,6 +94,10 @@ structure Status where
   saddled : Bool := false
   /-- Solved designation for Cases (CR 720.3b); persists until the Case leaves the battlefield, not copiable. -/
   solved : Bool := false
+  /-- Suspected designation (CR 701.60); grants menace and "can't block" in Layer 6, not copiable. -/
+  suspected : Bool := false
+  /-- `Game.events` index when this permanent became suspected (CR 613.7 / 701.60c). -/
+  suspectedEventIdx : Option Nat := none
   /-- Last noted mana type paid for an activation cost (e.g. Jeweled Amulet). -/
   notedManaType : Option ManaType := none
   /-- Card names already chosen on this permanent for CR 707.13 named copy abilities (Garth One-Eye). -/

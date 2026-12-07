@@ -894,6 +894,12 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
       | .solved =>
         let g := g.record (GameEvent.designation g.turnNumber (g.snapshot o) .solved value (cause := cause))
         if value then g.logMsg s!"{g.name o} becomes solved" else g
+      | .suspected =>
+        if value == o.status.suspected then g
+        else
+          let g := g.record (GameEvent.designation g.turnNumber (g.snapshot o) .suspected value (cause := cause))
+          if value then g.logMsg s!"{g.name o} becomes suspected"
+          else g.logMsg s!"{g.name o} is no longer suspected"
       | .ringBearer =>
         if value then g.setRingBearer ctx.controller (some o.id) (cause := some cause) else g) g, #[])
   | .removeFromCombat objs =>

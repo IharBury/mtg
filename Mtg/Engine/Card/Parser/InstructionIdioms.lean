@@ -419,10 +419,21 @@ and `", then reveal/exile/look"` library sequences. -/
     let (v, ctx2) := ctx1.allocVar
     return some { ctx := ctx2, steps := steps.push (some v, instr), idx := idx + consumed }
   if let some maySearch := sl.dropPrefixLow? "you may search " then
-    let fakeSents : Array String := #["search " ++ maySearch] ++ sents.extract (idx + 1) sents.size
-    if let some (instr, consumed, ctx1) := parseSearchLibrarySeq? ctx fakeSents 0 then
-      let (v, ctx2) := ctx1.allocVar
-      return some { ctx := ctx2, steps := steps.push (some v, .optional .you none instr .noop), idx := idx + consumed }
+    let nextIsOptionalFollow :=
+      match sents[idx + 1]? with
+      | some nxt =>
+        let nl := lower (cleanClause nxt)
+        nl.startsWith "if you do, " ||
+          ((nl.startsWith "if you search your library this way, " ||
+            nl.startsWith "if you searched your library this way, ") &&
+            nl != "if you search your library this way, shuffle" &&
+            nl != "if you searched your library this way, shuffle")
+      | none => false
+    if !nextIsOptionalFollow then
+      let fakeSents : Array String := #["search " ++ maySearch] ++ sents.extract (idx + 1) sents.size
+      if let some (instr, consumed, ctx1) := parseSearchLibrarySeq? ctx fakeSents 0 then
+        let (v, ctx2) := ctx1.allocVar
+        return some { ctx := ctx2, steps := steps.push (some v, .optional .you none instr .noop), idx := idx + consumed }
   if let some (whoStr, maySearch) := sl.splitFirstLow? " may search " then
     if lower whoStr != "you" then
       if let some (who, ctx0) := parsePlayerWithCtx ctx whoStr then

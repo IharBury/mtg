@@ -129,6 +129,8 @@ inductive Action where
   | cast (id : ObjectId)
   /-- Cast this adventurer card as its Adventure (CR 716.3). -/
   | castAdventure (id : ObjectId)
+  /-- Cast the back face of this modal double-faced card (CR 712.8b). -/
+  | castBackFace (id : ObjectId)
   /-- Cast this card for its sneak cost, returning the unblocked attacker
   `attackerId` you control to hand as part of the cost (MSH sneak). -/
   | castWithSneak (id attackerId : ObjectId)

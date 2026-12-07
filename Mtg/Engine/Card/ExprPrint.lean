@@ -435,6 +435,7 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
   | .hasDesignation .harnessed => { acc with preMods := acc.preMods ++ ["harnessed"] }
   | .hasDesignation .saddled => { acc with preMods := acc.preMods ++ ["saddled"] }
   | .hasDesignation .solved => { acc with preMods := acc.preMods ++ ["solved"] }
+  | .hasDesignation .suspected => { acc with preMods := acc.preMods ++ ["suspected"] }
   | .sameAs .this => { acc with thatClauses := acc.thatClauses ++ [s!"that is {ctx.selfRef}"] }
   | .sameAs (.stepVar _) => { acc with thatClauses := acc.thatClauses ++ ["that is one of those objects"] }
   | .sameAs _ => { acc with thatClauses := acc.thatClauses ++ ["that is that object"] }

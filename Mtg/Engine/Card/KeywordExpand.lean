@@ -534,6 +534,21 @@ def expand : KeywordAbility → ExpandedKeyword
         cost
         fromZones := #[.hand, .graveyard, .exile, .library, .command]
         keywordTag? := some .overload }] }
+  -- CR 702.188a: Web-slinging [cost] (alternative casting cost returning a tapped creature you control)
+  | .webSlinging cost =>
+    { alternativeCosts := #[{
+        cost := CostSpec.webSlingingFullCost cost
+        fromZones := #[.hand, .graveyard, .exile, .library, .command]
+        keywordTag? := some .webSlinging }] }
+  -- CR 702.189a: Firebending N (attack trigger adding N {R} retained until end of combat)
+  | .firebending count =>
+    { triggeredAbilities := #[{
+        word := .whenever
+        pattern := .attacks (.sameAs .this)
+        effect := {
+          body := .player (.addMana .you {
+            spec := .fixed (Array.replicate count (.colored .red))
+            dontLoseUntilEndOfCombat := true }) } }] }
   -- CR 702.194a: Teamwork N (optional additional cost)
   | .teamwork count =>
     { additionalCosts := #[AdditionalCostSpec.opt (CostSpec.teamworkCost count) (some .teamwork)] }

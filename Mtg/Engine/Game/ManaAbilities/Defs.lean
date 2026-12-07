@@ -112,7 +112,8 @@ def triggeredTapForManaUnits (g : Game) (p : PlayerId) (srcSnap : EventObject)
         if g.stillInGame recip then
           let units := addTypes.map fun t =>
             ({ mana := t, source := trigSrcId, restriction := mp.restriction,
-               riders := mp.allRiders, keepUntilEndOfTurn := mp.dontLoseUntilEot } : ManaUnit)
+               riders := mp.allRiders, keepUntilEndOfTurn := mp.dontLoseUntilEot,
+               keepUntilEndOfCombat := mp.dontLoseUntilEndOfCombat } : ManaUnit)
           acc.push (recip, units)
         else acc
       else acc

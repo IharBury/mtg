@@ -446,7 +446,8 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
           (faceOverride? := faceOverride?)
       let canCast := playable.any (fun o =>
         let rawFace := g.baseCard o
-        let kwFace := { rawFace with keywords := g.currentKeywords o }
+        let grantedKws := g.staticSpellKeywordGrants p o ++ g.matchingNextSpellKeywords p o
+        let kwFace := { rawFace with keywords := KeywordAbility.merge (g.currentKeywords o) grantedKws }
         let casterObj := { o with controller := some p }
         let frontOk :=
           g.canCastFrontFace p o &&
@@ -634,6 +635,20 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                   (useImplicitPermissions := false)
               canPayManaOrPhyrexian g o altFace cost
                 (o.zone == .hand p) (some o.zone.kind)
+        let webSlingingOk :=
+          gyAllowsSecondAlt && g.canCastFrontFace p o &&
+            !(g.creaturesControlledBy p).isEmpty &&
+            match spellWebSlingingCost? kwFace with
+            | none => false
+            | some cs =>
+              let altFace := { rawFace with manaCost := cs.mana }
+              let targetRed := g.maxSpellTargetGenericReduction p o altFace
+              let cost :=
+                (g.playManaCost casterObj altFace
+                  (flashback := some false) (explicitAltCost := true)
+                  (useImplicitPermissions := false)).reduceGeneric targetRed
+              canPayManaOrPhyrexian g o altFace cost
+                (o.zone == .hand p) (some o.zone.kind)
         let optSacOk :=
           g.canCastFrontFace p o &&
             match optionalSacrificeAnyPred? rawFace with
@@ -649,7 +664,7 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                 let cost := (g.playManaCost casterObj rawFace).reduceGeneric targetRed
                 canPayManaOrPhyrexian g o rawFace cost
                   (o.zone == .hand p) (some o.zone.kind)
-        frontOk || sneakOk || beamMeUpOk || morphOk || impendingOk || altCostSpecOk || evokeOk || overloadOk || optSacOk)
+        frontOk || sneakOk || beamMeUpOk || morphOk || impendingOk || altCostSpecOk || evokeOk || overloadOk || webSlingingOk || optSacOk)
       if canCast then true
       else
         let canCastAdventure := playable.any (fun o =>
@@ -718,7 +733,19 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                     (flashback := some false) (useImplicitPermissions := false))
                     (fb? := some false)
             | none => false)
-        if canCastAdventure then true
+        let canCastBack := playable.any (fun o =>
+          g.canCastBackFace p o &&
+            match g.modalBackFaceCardDef? o with
+            | some backFace =>
+              let backObj : GameObject :=
+                { o with controller := some p, printed := backFace, status := { o.status with transformed := true } }
+              let targetRed := g.maxSpellTargetGenericReduction p backObj backFace
+              let cost := (g.playManaCost backObj backFace (flashback := some false)
+                (useImplicitPermissions := false)).reduceGeneric targetRed
+              canPayManaOrPhyrexian g backObj backFace cost
+                (o.zone == .hand p) (some o.zone.kind)
+            | none => false)
+        if canCastAdventure || canCastBack then true
         else
           let canSuspend : Bool :=
             !g.cantCastSpellsThisTurn p &&

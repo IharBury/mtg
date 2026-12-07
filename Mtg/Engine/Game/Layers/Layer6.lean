@@ -15,6 +15,7 @@ private inductive L6TsSource where
   | fixed (ts : Nat × Nat)
   | base
   | counter (k : CounterKind)
+  | suspected
   | attachBase (att : GameObject)
   | peerBase (src : GameObject)
   | objEntry (emb : GameObject)
@@ -556,6 +557,19 @@ def evalLayer6Aux (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode) :
               scope := .objects #[o.id]
               addKw := kwArr
             })
+      -- 1b. Suspected designation (CR 701.60c): grants menace and "This creature can't block"
+      -- in Layer 6 at the timestamp the permanent became suspected.
+      if o.isOnBattlefield && o.status.suspected then
+        let cantBlockStatic : StaticAbility :=
+          .ruleModifying none (.combat (.cantBlock .self none))
+        let keepStatics := !isKwMode
+        pending := pending.push (.suspected, {
+          idx := pending.size
+          scope := .objects #[o.id]
+          addKw := if trackKw then #[Keyword.menace] else #[]
+          addStaticsRaw := if keepStatics && needStaticsTs then #[cantBlockStatic] else #[]
+          addStatics := if !keepStatics || needStaticsTs then #[] else #[(cantBlockStatic, (0, 0))]
+        })
       if !isStackAb && (hasAnyStaticGrant || hasBoardRelL6) then
         let globalSimple := !hasStaticEff && !hasBoardBasicLandSet && !hasPeerStaticOrStrip
         if o.isOnBattlefield then
@@ -757,6 +771,7 @@ def evalLayer6Aux (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode) :
         | .fixed t => t
         | .base => baseTs
         | .counter k => g.counterTimestamp o.id k
+        | .suspected => g.suspectedTimestamp o.id
         | .attachBase att => maxTs (g.attachmentTimestamp att o.id) (g.baseCardWithTs att).2
         | .peerBase peer => (g.baseCardWithTs peer).2
         | .objEntry emb => g.objectEntryTimestamp emb

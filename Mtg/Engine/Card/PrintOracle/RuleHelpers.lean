@@ -790,13 +790,35 @@ def activationTagWord : ActivationMechanicTag → String
     else fin s!"the next {toOracleStr p { ctx with capitalize := false }} spell you cast can't be countered"
   | .grantKeywordToSpells _ p kw nextOnly nth? duringYourTurn =>
     let kwS := KeywordAbility.toOracleStr { capitalize := false } kw
-    let pS := if p == .anyObject then "" else s!"{toOracleStr p { ctx with plural := false, capitalize := false }} "
-    if let some n := nth? then
-      let ord := if n == 1 then "first" else if n == 2 then "second" else s!"{n}th"
-      let turnS := if duringYourTurn then "during each of your turns" else "each turn"
-      fin s!"the {ord} {pS}spell you cast {turnS} has {kwS}"
-    else if nextOnly then fin s!"the next {pS}spell you cast has {kwS}"
-    else fin s!"{pS}spells you cast have {kwS}"
+    let hasOneOrMoreColors : Bool :=
+      match p with
+      | .colorCount .ge 1 => true
+      | .all ps => ps.contains (.colorCount .ge 1)
+      | _ => false
+    if hasOneOrMoreColors && !nextOnly && nth?.isNone then
+      let stripped : ObjectPred :=
+        match p with
+        | .colorCount .ge 1 => .anyObject
+        | .all ps => ObjectPred.andAll (ps.filter (· != ObjectPred.colorCount .ge 1))
+        | other => other
+      let pS :=
+        match stripped with
+        | .anyObject => ""
+        | .hasSupertype s => s!"{s.oracleWord} "
+        | .hasType t => s!"{t.oracleWord} "
+        | .hasColor (.literal c) => s!"{c.englishName} "
+        | .hasSubtype (.literal s) => s!"{s.englishName} "
+        | .not (.hasType t) => s!"non{t.oracleWord} "
+        | _ => s!"{toOracleStr stripped { ctx with plural := false, capitalize := false }} "
+      fin s!"each {pS}spell you cast that's one or more colors has {kwS}"
+    else
+      let pS := if p == .anyObject then "" else s!"{toOracleStr p { ctx with plural := false, capitalize := false }} "
+      if let some n := nth? then
+        let ord := if n == 1 then "first" else if n == 2 then "second" else s!"{n}th"
+        let turnS := if duringYourTurn then "during each of your turns" else "each turn"
+        fin s!"the {ord} {pS}spell you cast {turnS} has {kwS}"
+      else if nextOnly then fin s!"the next {pS}spell you cast has {kwS}"
+      else fin s!"{pS}spells you cast have {kwS}"
   | .grantEscape _ p cs =>
     let what :=
       if p == .anyObject then "each card"
@@ -804,6 +826,20 @@ def activationTagWord : ActivationMechanicTag → String
       else s!"each {toOracleStr p { ctx with plural := false, capitalize := false }} card"
     let extraS := cs.toInlinePhrase
     fin s!"{what} in your graveyard has escape. The escape cost is equal to the card's mana cost plus {extraS}"
+  | .grantFlashback _ p cs? =>
+    let what :=
+      if p == .anyObject then "each card"
+      else if p == .all #[.not (.hasSubtype (.literal .lesson)), .any #[.hasType .instant, .hasType .sorcery]] then
+        "each non-Lesson instant and sorcery card"
+      else s!"each {toOracleStr p { ctx with plural := false, capitalize := false }} card"
+    match cs? with
+    | none =>
+      fin s!"{what} in your graveyard has flashback. The flashback cost is equal to that card's mana cost"
+    | some cs =>
+      let fbS :=
+        if cs.isManaOnly && !cs.isEmpty then s!"flashback {cs.manaCost}"
+        else s!"flashback—{cs.toNotation}"
+      fin s!"{what} in your graveyard has {fbS}"
   | .castRestriction c =>
     if isStatic then fin s!"you can't cast this spell unless {renderConditionClause ctx c}"
     else s!"cast this spell only if {toOracleStr c { ctx with capitalize := false }}"
