@@ -1,7 +1,8 @@
 import Mtg.Engine.Proofs.Primitives
 import Mtg.Engine.Proofs.TypeLine
 import Mtg.Engine.Proofs.Deck
-import Mtg.Engine.Proofs.ColorMana
+import Mtg.Engine.Proofs.ManaCost
+import Mtg.Engine.Proofs.ManaPool
 import Mtg.Engine.Proofs.CardAstExprFold
 import Mtg.Engine.Proofs.CardAstFold
 import Mtg.Engine.Proofs.CardAstExprTransform
@@ -9,6 +10,8 @@ import Mtg.Engine.Proofs.CardAstTransform
 import Mtg.Engine.Proofs.CardAstTextChange
 import Mtg.Engine.Proofs.CardAstContracts
 import Mtg.Engine.Proofs.ParserText
+import Mtg.Engine.Proofs.StateIndexObjects
+import Mtg.Engine.Proofs.StateIndexEvents
 import Mtg.Engine.Proofs.StateIndex
 import Mtg.Engine.Proofs.ReducersReplay
 import Mtg.Engine.Proofs.Layers

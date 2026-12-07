@@ -586,6 +586,7 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
     let nm := g.name cur
     (g.recordRemoveCounters cur.id k 1 (byPlayer := some chooser) (cause := some cause))
       |>.logMsg s!"A counter is removed from {nm}"
+  else if !g.stillInGame chooser then g
   else
     let kinds := bag.map Prod.fst
     g.beginResolutionChoice chooser
@@ -605,10 +606,9 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
     else #[]
   match choice? with
   | some ch =>
-    let chooser : PlayerId :=
-      match ch.chooser with
-      | .controller | .owner => ctx.controller
-      | .player pe => (EvalExpr.evalPlayer g env pe)[0]?.getD ctx.controller
+    match resolveLivingMoveChooser g env ctx ch.chooser with
+    | none => (g, #[])
+    | some chooser =>
     let cands :=
       match ch.filter? with
       | some fp => live.filter (fun o => EvalExpr.evalObjectPred g env (.live o) fp)
@@ -700,10 +700,9 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
     | _, _ => false
   if isHydeSingleRemove then
     let ch := choice?.getD default
-    let chooser : PlayerId :=
-      match ch.chooser with
-      | .controller | .owner => ctx.controller
-      | .player pe => (EvalExpr.evalPlayer g env pe)[0]?.getD ctx.controller
+    match resolveLivingMoveChooser g env ctx ch.chooser with
+    | none => (g, #[])
+    | some chooser =>
     let withCounters := live.filter (·.status.hasCounters)
     match ctx.targets[0]? with
     | some (Target.permanent id) =>
@@ -734,10 +733,9 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
   else if isSimplePutChoice then
     match choice?, mode with
     | some ch, .put kind countExpr =>
-      let chooser : PlayerId :=
-        match ch.chooser with
-        | .controller | .owner => ctx.controller
-        | .player pe => (EvalExpr.evalPlayer g env pe)[0]?.getD ctx.controller
+      match resolveLivingMoveChooser g env ctx ch.chooser with
+      | none => (g, #[])
+      | some chooser =>
       let cands :=
         match ch.filter? with
         | some fp => live.filter (fun o => EvalExpr.evalObjectPred g env (.live o) fp)
@@ -756,10 +754,9 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
   else
     match choice? with
     | some ch =>
-      let chooser : PlayerId :=
-        match ch.chooser with
-        | .controller | .owner => ctx.controller
-        | .player pe => (EvalExpr.evalPlayer g env pe)[0]?.getD ctx.controller
+      match resolveLivingMoveChooser g env ctx ch.chooser with
+      | none => (g, #[])
+      | some chooser =>
       let cands0 :=
         match ch.filter? with
         | some fp => live.filter (fun o => EvalExpr.evalObjectPred g env (.live o) fp)
@@ -818,6 +815,7 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
       | some att =>
         if hosts.size == 1 then
           (g.attachSourceTo att host, #[])
+        else if !g.stillInGame ctx.controller then (g, #[])
         else
           let hostIds := hosts.map (·.id)
           (g.beginResolutionChoice ctx.controller
@@ -833,7 +831,7 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
            #[.onObjectsChoice (.attachObjectToChosen att.id)])
     else if chooseFromPool then
       let atts := (resolveLiveObjects g env attExpr).filter (·.isOnBattlefield)
-      if atts.isEmpty then (g, #[])
+      if atts.isEmpty || !g.stillInGame ctx.controller then (g, #[])
       else
         let anyNum :=
           attExpr == .inZones .battlefield (.all #[.hasSubtype (.literal .equipment), .controlledBy .you]) &&
@@ -904,18 +902,20 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
         |>.logMsg s!"{g.name o} is removed from combat (CR 506.4)") g, #[])
   | .attachToPlayer attExpr whoExpr atRandom =>
     let atts := (resolveLiveObjects g env attExpr).filter (fun o => o.isOnBattlefield && g.isAura o)
-    let (chooser, candidates) :=
+    let (chooser?, candidates) : Option PlayerId × Array PlayerId :=
       match whoExpr with
       | .chosenBy chooserExpr _ filter =>
-        let ch := (EvalExpr.evalPlayer g env chooserExpr)[0]?.getD ctx.controller
-        (ch, EvalExpr.evalPlayer g env (.matching filter.relation filter.pred))
-      | _ => (ctx.controller, EvalExpr.evalPlayer g env whoExpr)
+        ((EvalExpr.evalPlayer g env chooserExpr).find? g.stillInGame,
+         (EvalExpr.evalPlayer g env (.matching filter.relation filter.pred)).filter g.stillInGame)
+      | _ =>
+        ((if g.stillInGame ctx.controller then some ctx.controller else none),
+         (EvalExpr.evalPlayer g env whoExpr).filter g.stillInGame)
     Id.run do
       let mut g := g
       for idx in [0:atts.size] do
         let att := atts[idx]!
         if let some liveAtt := (g.findObject? att.id).filter (·.isOnBattlefield) then
-          let legal := candidates.filter (fun q => g.auraObjCanEnchantPlayer q liveAtt)
+          let legal := candidates.filter (fun q => g.stillInGame q && g.auraObjCanEnchantPlayer q liveAtt)
           if legal.size == 1 then
             g := g.attachAuraToPlayer liveAtt legal[0]! (cause := some cause)
           else if legal.size > 1 then
@@ -925,9 +925,9 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
                 .pending (.resolveRandom (.chooseIndex legal.size)),
                 .afterRandom (.continueInterpreter ctx.controller)]
               return (g, #[.afterRandomIndex (.attachAuraToRandomPlayer liveAtt.id legal rest whoExpr cause)])
-            else
+            else if let some chooser := chooser? then
               g := g.beginResolutionChoice chooser
-                (.chooseOption (.attachAuraToPlayer liveAtt.id legal rest))
+                (.chooseOption (.attachAuraToPlayer liveAtt.id legal rest candidates))
                 s!"{(g.player chooser).name} chooses a player to attach {g.name liveAtt} to"
               return (g, #[])
       return (g, #[])
@@ -959,10 +959,9 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
     match choice? with
     | none => (execAssimilateObjects g ctx (raw.map (·.id)) linkToSource cause, #[])
     | some ch =>
-      let chooser : PlayerId :=
-        match ch.chooser with
-        | .controller | .owner => ctx.controller
-        | .player pe => (EvalExpr.evalPlayer g env pe)[0]?.getD ctx.controller
+      match resolveLivingMoveChooser g env ctx ch.chooser with
+      | none => (g, #[])
+      | some chooser =>
       let cands :=
         match ch.filter? with
         | some fp => raw.filter (fun o => EvalExpr.evalObjectPred g env (.live o) fp)
@@ -991,17 +990,19 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
           s!"{(g.player chooser).name} chooses object(s) to assimilate",
          #[.onObjectsChoice (.assimilateObjects linkToSource cause)])
   | .reselectAttackTarget objs optional =>
-    let live := (resolveLiveObjects g env objs).filter fun o =>
-      if !o.isOnBattlefield || !o.status.attacking then false
-      else
-        let attCtrl := (g.controllerOf o).getD o.owner
-        !(g.livingOpponents attCtrl).isEmpty
-    match live[0]? with
-    | none => (g, #[])
-    | some first =>
-      (g.beginResolutionChoice ctx.controller
-        (.chooseOption (.attackTarget (live.map (·.id)) optional (some cause)))
-        s!"{(g.player ctx.controller).name} may reselect what {g.name first} is attacking", #[])
+    if !g.stillInGame ctx.controller then (g, #[])
+    else
+      let live := (resolveLiveObjects g env objs).filter fun o =>
+        if !o.isOnBattlefield || !o.status.attacking then false
+        else
+          let attCtrl := (g.controllerOf o).getD o.owner
+          !(g.livingOpponents attCtrl).isEmpty
+      match live[0]? with
+      | none => (g, #[])
+      | some first =>
+        (g.beginResolutionChoice ctx.controller
+          (.chooseOption (.attackTarget (live.map (·.id)) optional (some cause)))
+          s!"{(g.player ctx.controller).name} may reselect what {g.name first} is attacking", #[])
   | .shareKeywords fromScope toObjs kws durExpr =>
     let dur := (EvalExpr.evalDuration g env durExpr).getD .untilEndOfTurn
     let sources := (resolveLiveObjects g env fromScope.toExpr).filter (·.isOnBattlefield)

@@ -570,11 +570,12 @@ def offerResolutionCastOrPlay (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (cards : Array GameObject) (permSpec : GrantPlayPermSpec)
     (cause : EventCause) (ceaseCopiesOnFinish : Bool := false) : Game :=
   let _ := cause
-  let beneficiary :=
-    (permSpec.beneficiary?.bind fun pe => (EvalExpr.evalPlayer g env pe)[0]?).getD ctx.controller
   let cleanupCopies (g : Game) : Game :=
     if ceaseCopiesOnFinish then g.ceaseExiledCopies (cards.map (·.id)) else g
-  if permSpec.maxCasts? == some 0 || !g.stillInGame beneficiary then
+  match resolveLivingPlayerOpt g env permSpec.beneficiary? ctx.controller with
+  | none => cleanupCopies g
+  | some beneficiary =>
+  if permSpec.maxCasts? == some 0 then
     cleanupCopies g
   else if !permSpec.condition?.all (EvalExpr.evalCondition g env) then
     cleanupCopies g
@@ -680,12 +681,13 @@ def offerResolutionCastOrPlay (g : Game) (env : EvalEnv) (ctx : InterpCtx)
 
 def finishCopyAndCastCopies (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (exiledIds : Array ObjectId) (gp : GrantPlayPermSpec) (cause : EventCause) : Game :=
-  let beneficiary :=
-    (gp.beneficiary?.bind fun pe => (EvalExpr.evalPlayer g env pe)[0]?).getD ctx.controller
-  if gp.maxCasts? == some 0 || !g.stillInGame beneficiary ||
+  match resolveLivingPlayerOpt g env gp.beneficiary? ctx.controller with
+  | none => g
+  | some beneficiary =>
+  if gp.maxCasts? == some 0 ||
       !gp.condition?.all (EvalExpr.evalCondition g env) then g
   else
-  let resolvedPerm := (resolvePlayPerm g env gp).1
+  let resolvedPerm := (resolvePlayPerm g env gp (beneficiaryOverride? := some beneficiary)).1
   let reqSub? := resolvedPerm.requireSubtype
   let reqCond? := resolvedPerm.requireCondition?
   let maxMv? := gp.maxTotalManaValue?.map (fun v => (EvalExpr.evalValue g env v).toNat)

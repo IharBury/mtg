@@ -184,8 +184,9 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
   let cands := cands.filter isDiscardableCard
   let choosers : Array PlayerId :=
     match ch.chooser with
-    | .controller | .owner => #[ctx.controller]
-    | .player pe => EvalExpr.evalPlayer g env pe
+    | .controller | .owner =>
+      if g.stillInGame ctx.controller then #[ctx.controller] else #[]
+    | .player pe => (EvalExpr.evalPlayer g env pe).filter g.stillInGame
   if ch.atRandom then
     if cands.isEmpty || hi == 0 then
       (g.logMsg s!"{(g.player chooser).name} has no card to discard", #[])
@@ -613,11 +614,7 @@ def execMoveZone (g : Game) (ctx : InterpCtx) (objs : ObjectExpr) (dest : DestZo
     -- Handle interactive `MoveMods.choice?` (sacrifice/discard/put-from-hand/keep-destroy-rest)
     match mods.choice? with
     | some ch =>
-      let chooser? : Option PlayerId :=
-        match ch.chooser with
-        | .controller => some ctx.controller
-        | .owner => some ctx.controller
-        | .player pe => (EvalExpr.evalPlayer g env pe)[0]?
+      let chooser? : Option PlayerId := resolveLivingMoveChooser g env ctx ch.chooser
       match chooser? with
       | none => (g, #[])
       | some chooser =>

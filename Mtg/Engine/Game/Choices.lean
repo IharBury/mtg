@@ -282,22 +282,78 @@ def mustAttackIfAble (g : Game) (o : GameObject) (attackRequiresCost := false) :
     g.hasCostFreeLegalAttackTarget o &&
     !mustAttackCanDeclineIfOnlyAttackCosts (attackRequiresCost || g.everyAttackCosts o)
 
+@[noinline] private def sourceStillPayableNoSource (g : Game) (prop : ProposedSpell) : Bool :=
+  (prop.sneakAttacker.all fun aid =>
+    g.sneakPaid prop.spellId ||
+      (g.canCastForSneak prop.caster &&
+        (g.findObject? aid).any (fun a =>
+          a.isOnBattlefield && g.isCreature a && g.controlledBy a prop.caster &&
+            a.status.attacking && !a.status.blocked))) &&
+  (prop.beamMeUpCreature.all fun cid =>
+    GameEvent.beamMeUpPaid g.events prop.spellId ||
+      (g.findObject? cid).any (fun c =>
+        c.isOnBattlefield && g.isCreature c && g.controlledBy c prop.caster &&
+          !g.cantBeBeamedUp c))
+
+@[noinline] private def sourceStillPayableCounters (g : Game) (prop : ProposedSpell)
+    (sid : ObjectId) (src : GameObject) (forObj : Option ObjectId) (sinceIdx : Nat) : Bool :=
+  let chosenX := ((g.findObject? prop.spellId).bind (·.chosenX)).getD 0
+  let loyaltyPayable :=
+    match prop.activation.bind (·.cost.netLoyaltyDelta chosenX) with
+    | none => true
+    | some k =>
+      prop.loyaltyPaid ||
+        g.sourceCounterCostPaidFor sid forObj .loyalty (some .loyalty) sinceIdx ||
+        (src.isOnBattlefield && g.controlledBy src prop.caster &&
+          !g.loyaltyActivatedThisTurn src.id &&
+          (k ≥ 0 || (src.status.loyaltyCounters : Int) ≥ -k))
+  let removePlusOneXPayable :=
+    !prop.removePlusOneX ||
+      g.sourceCounterCostPaidFor sid forObj .removeCounters (some .plusOnePlusOne) sinceIdx ||
+      (src.isOnBattlefield && g.controlledBy src prop.caster &&
+       src.status.plusOnePlusOne ≥ chosenX)
+  let removeStoryPayable :=
+    !prop.activation.any (·.cost.removeStoryCounter) ||
+      g.sourceCounterCostPaidFor sid forObj .removeCounters (some .story) sinceIdx ||
+      (src.isOnBattlefield && g.controlledBy src prop.caster && src.status.story > 0)
+  let removeIndestructiblePayable :=
+    !prop.activation.any (·.cost.removeIndestructibleCounter) ||
+      g.sourceCounterCostPaidFor sid forObj .removeCounters (some .indestructible) sinceIdx ||
+      (src.isOnBattlefield && g.controlledBy src prop.caster &&
+       src.status.indestructibleCounters > 0)
+  let removeChargePayable :=
+    !prop.activation.any (·.cost.removesCounterFromSelf .charge) ||
+      g.sourceCounterCostPaidFor sid forObj .removeCounters (some .charge) sinceIdx ||
+      (src.isOnBattlefield && g.controlledBy src prop.caster && src.status.charge > 0)
+  let putStunPayable :=
+    !prop.activation.any (·.cost.putStunCounterOnSource) ||
+      g.sourceCounterCostPaidFor sid forObj .putCounters (some .stun) sinceIdx ||
+      (src.isOnBattlefield && g.controlledBy src prop.caster)
+  loyaltyPayable && removePlusOneXPayable && removeStoryPayable &&
+    removeIndestructiblePayable && removeChargePayable && putStunPayable
+
+@[noinline] private def sourceStillPayableZone (g : Game) (prop : ProposedSpell)
+    (sid : ObjectId) (src : GameObject) (forObj : Option ObjectId) (sinceIdx : Nat)
+    (fromGyAb fromHandAb fromExileAb needsBfSource alreadySacrificedForCost : Bool) : Bool :=
+  let anyPlayerAb := prop.activation.any (·.anyPlayerCanActivate)
+  ((src.isOnBattlefield && (g.controlledBy src prop.caster || alreadySacrificedForCost || anyPlayerAb)) &&
+    !fromGyAb && !fromHandAb && !fromExileAb &&
+    (!prop.tapSource || !src.status.tapped || g.sourceTappedForCost sid forObj sinceIdx)) ||
+  (fromGyAb && !fromHandAb && !fromExileAb && !needsBfSource &&
+    isDiscardableCard src &&
+    src.zone == .graveyard src.owner && src.owner == prop.caster) ||
+  (fromHandAb && !fromGyAb && !fromExileAb && !needsBfSource &&
+    isDiscardableCard src &&
+    src.zone == .hand src.owner && src.owner == prop.caster) ||
+  (fromExileAb && !fromGyAb && !fromHandAb && !needsBfSource &&
+    isDiscardableCard src &&
+    src.zone == .exile && src.owner == prop.caster)
+
 /-- Whether the source of a proposed activated ability or face-up action can
 still pay its source-bound costs (CR 602.2b / 606.3–606.4 / 702.37e / 734.1). -/
 def sourceStillPayable (g : Game) (prop : ProposedSpell) : Bool :=
   match prop.sourceId with
-  | none =>
-    (prop.sneakAttacker.all fun aid =>
-      g.sneakPaid prop.spellId ||
-        (g.canCastForSneak prop.caster &&
-          (g.findObject? aid).any (fun a =>
-            a.isOnBattlefield && g.isCreature a && g.controlledBy a prop.caster &&
-              a.status.attacking && !a.status.blocked))) &&
-    (prop.beamMeUpCreature.all fun cid =>
-      GameEvent.beamMeUpPaid g.events prop.spellId ||
-        (g.findObject? cid).any (fun c =>
-          c.isOnBattlefield && g.isCreature c && g.controlledBy c prop.caster &&
-            !g.cantBeBeamedUp c))
+  | none => sourceStillPayableNoSource g prop
   | some sid =>
     let exileSource := prop.activation.any (·.cost.exileSourceFromBattlefield)
     let sacrificeOrExileSource :=
@@ -340,52 +396,9 @@ def sourceStillPayable (g : Game) (prop : ProposedSpell) : Bool :=
           (src.zone != .hand src.owner && alreadyDiscardedFromHandForCost) then
         true
       else
-      let chosenX := ((g.findObject? prop.spellId).bind (·.chosenX)).getD 0
-      let loyaltyPayable :=
-        match prop.activation.bind (·.cost.netLoyaltyDelta chosenX) with
-        | none => true
-        | some k =>
-          prop.loyaltyPaid ||
-            g.sourceCounterCostPaidFor sid forObj .loyalty (some .loyalty) sinceIdx ||
-            (src.isOnBattlefield && g.controlledBy src prop.caster &&
-              !g.loyaltyActivatedThisTurn src.id &&
-              (k ≥ 0 || (src.status.loyaltyCounters : Int) ≥ -k))
-      let removePlusOneXPayable :=
-        !prop.removePlusOneX ||
-          g.sourceCounterCostPaidFor sid forObj .removeCounters (some .plusOnePlusOne) sinceIdx ||
-          (src.isOnBattlefield && g.controlledBy src prop.caster &&
-           src.status.plusOnePlusOne ≥ ((g.findObject? prop.spellId).bind (·.chosenX)).getD 0)
-      let removeStoryPayable :=
-        !prop.activation.any (·.cost.removeStoryCounter) ||
-          g.sourceCounterCostPaidFor sid forObj .removeCounters (some .story) sinceIdx ||
-          (src.isOnBattlefield && g.controlledBy src prop.caster && src.status.story > 0)
-      let removeIndestructiblePayable :=
-        !prop.activation.any (·.cost.removeIndestructibleCounter) ||
-          g.sourceCounterCostPaidFor sid forObj .removeCounters (some .indestructible) sinceIdx ||
-          (src.isOnBattlefield && g.controlledBy src prop.caster &&
-           src.status.indestructibleCounters > 0)
-      let removeChargePayable :=
-        !prop.activation.any (·.cost.removesCounterFromSelf .charge) ||
-          g.sourceCounterCostPaidFor sid forObj .removeCounters (some .charge) sinceIdx ||
-          (src.isOnBattlefield && g.controlledBy src prop.caster && src.status.charge > 0)
-      let anyPlayerAb := prop.activation.any (·.anyPlayerCanActivate)
-      loyaltyPayable && removePlusOneXPayable &&
-      removeStoryPayable && removeIndestructiblePayable && removeChargePayable &&
-      (!prop.activation.any (·.cost.putStunCounterOnSource) ||
-        g.sourceCounterCostPaidFor sid forObj .putCounters (some .stun) sinceIdx ||
-        (src.isOnBattlefield && g.controlledBy src prop.caster)) &&
-      (((src.isOnBattlefield && (g.controlledBy src prop.caster || alreadySacrificedForCost || anyPlayerAb)) &&
-        !fromGyAb && !fromHandAb && !fromExileAb &&
-        (!prop.tapSource || !src.status.tapped || g.sourceTappedForCost sid forObj sinceIdx)) ||
-      (fromGyAb && !fromHandAb && !fromExileAb && !needsBfSource &&
-        isDiscardableCard src &&
-        src.zone == .graveyard src.owner && src.owner == prop.caster) ||
-      (fromHandAb && !fromGyAb && !fromExileAb && !needsBfSource &&
-        isDiscardableCard src &&
-        src.zone == .hand src.owner && src.owner == prop.caster) ||
-      (fromExileAb && !fromGyAb && !fromHandAb && !needsBfSource &&
-        isDiscardableCard src &&
-        src.zone == .exile && src.owner == prop.caster))
+        sourceStillPayableCounters g prop sid src forObj sinceIdx &&
+        sourceStillPayableZone g prop sid src forObj sinceIdx
+          fromGyAb fromHandAb fromExileAb needsBfSource alreadySacrificedForCost
 
 /-- Offer `p` the optional explore choice to put the revealed top card `cardId`
 of their library into their graveyard (CR 701.44a / 701.44c). -/

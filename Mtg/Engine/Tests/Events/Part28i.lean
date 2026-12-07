@@ -342,7 +342,7 @@ private def copyWolf2 : CardDef := creature "P30 Wolf Two" (ManaCost.ofGeneric 4
   let g1 := addPermanent (addPermanent g3Base (curseDef "P30 Curse One") p0 p0) (curseDef "P30 Curse Two") p0 p0
   let aura1 := (g1.permanentsOf p0).find? (·.name == "P30 Curse One") |>.get!.id
   let aura2 := (g1.permanentsOf p0).find? (·.name == "P30 Curse Two") |>.get!.id
-  let gPrompt := g1.change (.pending (.resolutionChoice p0 (.chooseOption (.attachAuraToPlayer aura1 #[p1] #[aura2]))))
+  let gPrompt := g1.change (.pending (.resolutionChoice p0 (.chooseOption (.attachAuraToPlayer aura1 #[p1] #[aura2] #[p1, p2]))))
   let gAfter := gPrompt.concede p1
   let ok :=
     gAfter.pending == .none &&
