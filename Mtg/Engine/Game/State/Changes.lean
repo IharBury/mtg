@@ -22,6 +22,12 @@ def applyCounterDelta (s : Status) (kind : CounterKind) (delta : CounterDelta) :
   | .removed n =>
     { s with counters := s.counters.sub kind n }
 
+theorem applyCounterDelta_canonical (s : Status) (kind : CounterKind) (delta : CounterDelta) :
+    (s.applyCounterDelta kind delta).counters.Canonical := by
+  cases delta with
+  | put n => exact CounterBag.add_isCanonical s.counters kind n
+  | removed n => exact CounterBag.sub_isCanonical s.counters kind n
+
 end Status
 
 namespace GameObject
@@ -42,6 +48,22 @@ def applyChange (o : GameObject) (c : ObjectChange) : GameObject :=
   | .exiledBy v => { o with exiledBy := v }
   | .chosenX v => { o with chosenX := v }
 
+theorem applyChange_id (o : GameObject) (c : ObjectChange) :
+    (o.applyChange c).id = o.id := by
+  cases c with
+  | pushLinkedObject id =>
+    simp only [applyChange]
+    split <;> rfl
+  | _ => rfl
+
+theorem applyChange_zone (o : GameObject) (c : ObjectChange) :
+    (o.applyChange c).zone = o.zone := by
+  cases c with
+  | pushLinkedObject id =>
+    simp only [applyChange]
+    split <;> rfl
+  | _ => rfl
+
 end GameObject
 
 namespace Player
@@ -53,11 +75,15 @@ def applyChange (pl : Player) (c : PlayerChange) : Player :=
   | .keptOpeningHand v => { pl with keptOpeningHand := v }
   | .sideboard v => { pl with sideboard := v }
 
+theorem applyChange_id (pl : Player) (c : PlayerChange) :
+    (pl.applyChange c).id = pl.id := by
+  cases c <;> rfl
+
 end Player
 
 namespace ProposedSpell
 
-@[noinline] private def applyChangeCostAndAlt (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
+@[noinline] def applyChangeCostAndAlt (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   match c with
   | .cost v => { p with cost := v }
   | .reduceCostBy mc => { p with cost := p.cost.reduceByCost mc }
@@ -76,7 +102,7 @@ namespace ProposedSpell
   | .flashbackCostSpec v => { p with flashbackCostSpec? := v }
   | _ => p
 
-@[noinline] private def applyChangeModesAndExtra (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
+@[noinline] def applyChangeModesAndExtra (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   match c with
   | .additionalSacrificeAnnounced v => { p with additionalSacrificeAnnounced := v }
   | .additionalSacrificeIds ids => { p with additionalSacrificeIds := ids }
@@ -94,7 +120,7 @@ namespace ProposedSpell
   | .payLife v => { p with payLife := v }
   | _ => p
 
-@[noinline] private def applyChangeTeamworkAndAssist (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
+@[noinline] def applyChangeTeamworkAndAssist (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   match c with
   | .teamworkPaid v => { p with teamworkPaid := v }
   | .teamworkAnnounced v => { p with teamworkAnnounced := v }
@@ -130,6 +156,22 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .choiceCostPaid _ | .assistAnnounced _ | .assistPaymentDone _
   | .assistPaidGeneric _ | .assistedBy _ =>
     applyChangeTeamworkAndAssist p c
+
+theorem applyChange_caster (p : ProposedSpell) (c : ProposalChange) :
+    (p.applyChange c).caster = p.caster := by
+  cases c <;> rfl
+
+theorem applyChange_spellId (p : ProposedSpell) (c : ProposalChange) :
+    (p.applyChange c).spellId = p.spellId := by
+  cases c <;> rfl
+
+theorem applyChange_original (p : ProposedSpell) (c : ProposalChange) :
+    (p.applyChange c).original = p.original := by
+  cases c <;> rfl
+
+theorem applyChange_kind (p : ProposedSpell) (c : ProposalChange) :
+    (p.applyChange c).kind = p.kind := by
+  cases c <;> rfl
 
 end ProposedSpell
 

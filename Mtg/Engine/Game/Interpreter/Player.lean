@@ -1369,7 +1369,10 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
             if g.over || !g.stillInGame p || teamCantWin then g
             else
               let mates := g.livingPlayers.filter (fun pl => pl.id != p && g.areTeammates p pl.id)
-              let msg := g.formatWinMessage (#[p] ++ mates.map (·.id))
+              let winners := (#[p] ++ mates.map (·.id)).filter (fun q => decide (q.idx < g.players.size))
+              let msg := g.formatWinMessage winners (fun q hq => by
+                simp only [winners, Array.mem_filter, decide_eq_true_eq] at hq
+                exact hq.2)
               (g.record (GameEvent.gameEnded g.turnNumber (.won p) (cause := some cause))).logMsg msg
           | .loseGame =>
             -- CR 104.3a: a player instructed to lose the game loses unless shielded by cantLoseGame.
