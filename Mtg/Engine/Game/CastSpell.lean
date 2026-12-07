@@ -55,7 +55,10 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
           att.status.attacking && !att.status.blocked) then
         throw s!"{g.name att} is not an unblocked attacker you control"
       pure (some c)
-  let beamMeUpCost ← match beamMeUpCreature with
+  -- Explicit `.castWithBeamMeUp` selects Beam me up upfront; normal `.cast` leaves
+  -- `beamMeUpCreature = none` (so `chosenBeamMeUpCost = none`), allowing Escape or
+  -- other graveyard permissions on cards that also have Beam me up.
+  let chosenBeamMeUpCost ← match beamMeUpCreature with
     | none => pure none
     | some cid =>
       if card.zone != .graveyard p then
@@ -99,29 +102,48 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     | none => throw "The prepared permanent is gone"
   | none => pure ()
   let fromGraveyard := card.zone == .graveyard card.owner
-  let hadFlashbackPerm := fromGraveyard && beamMeUpCost.isNone && g.flashbackUntilEot card
+  let hadFlashbackPerm := fromGraveyard && chosenBeamMeUpCost.isNone && g.flashbackUntilEot card
+  let checkGyObj := if asAdventure then { card with printed := rawFace } else card
+  let hasStaticGy := fromGraveyard && g.controlsStaticPlayFromZone p checkGyObj .graveyard
   let fbCosts :=
-    if fromGraveyard && beamMeUpCost.isNone then
+    if fromGraveyard && chosenBeamMeUpCost.isNone then
       g.playableFlashbackCosts card rawFace hadFlashbackPerm
     else #[]
-  let hasPlayableFb := !fbCosts.isEmpty
-  let hasStaticGy := fromGraveyard && g.controlsStaticPlayFromZone p card .graveyard
   let escCosts :=
-    if fromGraveyard && beamMeUpCost.isNone then
+    if fromGraveyard && chosenBeamMeUpCost.isNone then
       g.playableEscapeCosts p card rawFace
     else #[]
-  let hasPlayableEsc := !escCosts.isEmpty
-  let isFlashbackCast :=
-    fromGraveyard && beamMeUpCost.isNone &&
-      (hasPlayableFb || ((kwFace.flashback.isSome || hadFlashbackPerm) && !hasStaticGy && !hasPlayableEsc))
-  let isEscapeCast :=
-    fromGraveyard && beamMeUpCost.isNone && !isFlashbackCast && !hasStaticGy && hasPlayableEsc
-  if isFlashbackCast && !hasPlayableFb then
-    throw s!"{rawFace.name}'s flashback cost is unpayable (CR 118.6 / 702.34a)"
-  if fromGraveyard && !isFlashbackCast && !isEscapeCast && beamMeUpCost.isNone && !hasStaticGy then
-    throw s!"Cast {rawFace.name} from your graveyard with its beam me up cost (CR 702.196a)"
-  if (sneakCost.isSome || beamMeUpCost.isSome) &&
-      ((sneakCost.isSome && beamMeUpCost.isSome) || isFlashbackCast || isEscapeCast ||
+  let gyOpts : Array GyCastOption :=
+    if fromGraveyard && chosenBeamMeUpCost.isNone && sneakCost.isNone then
+      g.legalGraveyardCastOptions p card rawFace hadFlashbackPerm
+    else #[]
+  if fromGraveyard && sneakCost.isSome && !hasStaticGy then
+    throw "You can't apply more than one alternative cost to a spell (CR 118.9a)"
+  if fromGraveyard && chosenBeamMeUpCost.isNone && sneakCost.isNone && gyOpts.isEmpty then
+    if !fbCosts.isEmpty then
+      if fbCosts.any Game.flashbackRequiresDiscard && (g.discardableHandIds p).isEmpty then
+        throw s!"{rawFace.name}'s flashback cost requires discarding a card"
+      else
+        throw s!"{rawFace.name}'s flashback cost cannot be paid (CR 702.34a)"
+    else if kwFace.flashback.isSome || hadFlashbackPerm then
+      throw s!"{rawFace.name}'s flashback cost is unpayable (CR 118.6 / 702.34a)"
+    else if (g.effectiveBeamMeUpCost? p card).isSome then
+      throw s!"Cast {rawFace.name} from your graveyard with its beam me up cost (CR 702.196a)"
+    else if !escCosts.isEmpty then
+      throw s!"{rawFace.name}'s escape cost cannot be paid (CR 702.138a)"
+    else
+      throw s!"You may not cast {rawFace.name} from your graveyard"
+  let allFbGy := !gyOpts.isEmpty && gyOpts.all (fun | .flashback _ => true | _ => false)
+  let singleEscSpec? : Option CostSpec :=
+    match gyOpts.toList with
+    | [.escape cs] => some cs
+    | _ => none
+  let needsGyChoice :=
+    !gyOpts.isEmpty && !allFbGy && gyOpts != #[.normalStatic] && singleEscSpec?.isNone
+  let isFlashbackCast := allFbGy
+  let isEscapeCast := singleEscSpec?.isSome
+  if (sneakCost.isSome || chosenBeamMeUpCost.isSome) &&
+      ((sneakCost.isSome && chosenBeamMeUpCost.isSome) || isFlashbackCast || isEscapeCast ||
         (origPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue) &&
           !g.mayCastExiledBySource p card)) then
     throw "You can't apply more than one alternative cost to a spell (CR 118.9a)"
@@ -134,7 +156,7 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
   let morphPermOk :=
     allPerms.isEmpty || !cleanPerms.isEmpty || g.mayCastExiledBySource p card
   let morphCandidateOk :=
-    !asAdventure && sneakCost.isNone && beamMeUpCost.isNone && !isFlashbackCast && !isEscapeCast && morphPermOk &&
+    !asAdventure && sneakCost.isNone && chosenBeamMeUpCost.isNone && !isFlashbackCast && !isEscapeCast && morphPermOk &&
       kwFace.morph.isSome &&
       !fromGraveyard && g.canCastMorphFaceDown p card
   let origPerm :=
@@ -147,20 +169,17 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
       }
     else origPerm
   let altCost :=
-    sneakCost.isSome || beamMeUpCost.isSome || isFlashbackCast || isEscapeCast ||
+    sneakCost.isSome || chosenBeamMeUpCost.isSome || isFlashbackCast || isEscapeCast ||
       origPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue)
   let hasMorphChoice :=
     morphCandidateOk && (origPerm.bind (·.prepareSource)).isNone
   if !hasMorphChoice then
     g.validateFrontFaceCast p card rawFace (sneakCost := sneakCost) (sneakAttacker := sneakAttacker) (origPermOverride := origPerm)
-  -- CR 702.34a: a flashback cost that includes discarding a card; when multiple flashback
-  -- instances exist, casting is legal if at least one flashback cost's discard is payable.
-  if isFlashbackCast && !fbCosts.any (fun cs => !Game.flashbackRequiresDiscard cs || !(g.discardableHandIds p).isEmpty) then
-    throw s!"{rawFace.name}'s flashback cost requires discarding a card"
+  let fbOnly := gyOpts.filterMap (fun | .flashback cs => some cs | _ => none)
   let (fbAnnounced, fbSpec?, needsFlashbackDiscard) : Bool × Option CostSpec × Bool :=
     if !isFlashbackCast then (true, none, false)
-    else if fbCosts.size == 1 then
-      let cs := fbCosts[0]!
+    else if fbOnly.size == 1 then
+      let cs := fbOnly[0]!
       (true, some cs, Game.flashbackRequiresDiscard cs)
     else
       (false, none, false)
@@ -189,16 +208,18 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     resolutionCast := false
     isFlashbackCast
     hadFlashbackPerm
+    gyCastAnnounced := !needsGyChoice
+    gyCastOptions := if needsGyChoice then gyOpts else #[]
     flashbackCostAnnounced := fbAnnounced
     flashbackCostSpec? := fbSpec?
     chosenAltCast := if isEscapeCast then some .escape else none
     altCostAnnounced := isEscapeCast
-    altCostSpec? := if isEscapeCast then escCosts[0]? else none
+    altCostSpec? := singleEscSpec?
     fromTop
     sneakAttacker
     sneakCost
     beamMeUpCreature
-    beamMeUpCost
+    beamMeUpCost := chosenBeamMeUpCost
     needsDiscardCard := needsFlashbackDiscard
     alternativeCost := altCost
     payLifeWhenPerm := true

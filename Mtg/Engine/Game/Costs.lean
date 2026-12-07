@@ -91,7 +91,9 @@ permission (whose cost equals `face.manaCost`), deduplicated and excluding unpay
 empty mana costs (CR 118.6). -/
 def playableFlashbackCosts (g : Game) (card : GameObject) (face : CardDef)
     (hadFlashbackPerm : Bool) : Array CostSpec := Id.run do
-  let kwFace := { face with keywords := g.currentKeywords card }
+  let kwFace :=
+    if face == g.baseCard card then { face with keywords := g.currentKeywords card }
+    else face
   let mut out : Array CostSpec := #[]
   for cs in kwFace.flashbackCosts do
     if !cs.mana.symbols.isEmpty && !out.contains cs then

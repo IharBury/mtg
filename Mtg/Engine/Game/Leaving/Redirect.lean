@@ -643,7 +643,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     else if opps' != opponents then
       (g, .resolutionChoice q (.chooseOption (.attachAuraToPlayer auraId opps' remainingAuras)))
     else (g, pending)
-  | .flashbackCost _ =>
+  | .flashbackCost _ | .graveyardCastPermission _ =>
     if q == p then (clearPendingAndLocal g clearProp, .none) else (g, pending)
   | .payLifeAmount _ _ =>
     if q == p then declineAndClearLocal g p q clearProp (some p) else (g, pending)

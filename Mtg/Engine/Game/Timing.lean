@@ -523,7 +523,9 @@ def playableEscapeCosts (g : Game) (p : PlayerId) (o : GameObject) (face : CardD
   if o.zone != .graveyard p || o.owner != p || !isDiscardableCard o || face.isLand then
     return #[]
   let mut out : Array CostSpec := #[]
-  let kwFace := { face with keywords := g.currentKeywords o }
+  let kwFace :=
+    if face == g.baseCard o then { face with keywords := g.currentKeywords o }
+    else face
   for kw in kwFace.keywords do
     if let .escape cs := kw then
       if !cs.mana.symbols.isEmpty && !out.contains cs then

@@ -71,6 +71,8 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .impendingAnnounced v => { p with impendingAnnounced := v }
   | .altCostAnnounced v => { p with altCostAnnounced := v }
   | .altCostSpec v => { p with altCostSpec? := v }
+  | .gyCastAnnounced v =>
+    { p with gyCastAnnounced := v, gyCastOptions := if v then #[] else p.gyCastOptions }
   | .flashbackCostAnnounced v => { p with flashbackCostAnnounced := v }
   | .flashbackCostSpec v => { p with flashbackCostSpec? := v }
   | .additionalSacrificeAnnounced v => { p with additionalSacrificeAnnounced := v }

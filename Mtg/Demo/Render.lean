@@ -1032,6 +1032,13 @@ def header (g : Game) (viewer : Option PlayerId := none) : String :=
           | .flashbackCost options =>
             let opts := (List.range options.size).map fun i => s!"{i} {CostSpec.toNotation options[i]!}"
             s!"choose a flashback cost (CR 702.34a): {String.intercalate ", " opts}"
+          | .graveyardCastPermission options =>
+            let describe : GyCastOption → String
+              | .normalStatic => "cast normally from graveyard"
+              | .flashback cs => s!"flashback {CostSpec.toNotation cs}"
+              | .escape cs => s!"escape {CostSpec.toNotation cs}"
+            let opts := (List.range options.size).map fun i => s!"{i} {describe options[i]!}"
+            s!"choose how to cast from graveyard (CR 601.2b): {String.intercalate ", " opts}"
           | .payLifeAmount maxLife prompt =>
             s!"{prompt} (0–{maxLife}, chooseX/mode or decline)"
         -- 5. castDuringResolution

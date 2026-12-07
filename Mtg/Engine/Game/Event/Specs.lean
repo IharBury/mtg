@@ -51,6 +51,7 @@ inductive ProposalChange where
   | impendingAnnounced (v : Bool)
   | altCostAnnounced (v : Bool)
   | altCostSpec (v : Option CostSpec)
+  | gyCastAnnounced (v : Bool)
   | flashbackCostAnnounced (v : Bool)
   | flashbackCostSpec (v : Option CostSpec)
   | additionalSacrificeAnnounced (v : Bool)
@@ -751,6 +752,8 @@ inductive AdditionalCostChoice where
   | sneak (returned : ObjectId) (attackTarget : Option AttackTarget := none)
   | beamMeUp (returned : ObjectId)
   | evoke
+  | flashback
+  | escape
   | genericMana (amount : Nat)
 deriving DecidableEq, Inhabited, BEq
 

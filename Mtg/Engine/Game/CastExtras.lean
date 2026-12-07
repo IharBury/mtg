@@ -184,7 +184,7 @@ def applyAlternativeCastToProposed (g : Game) (choice : AlternativeCastChoice) (
       return g.changeProposals #[.impendingAnnounced true]
     | .costSpec | .evoke | .escape =>
       return g.changeProposals #[.altCostAnnounced true]
-  if prop.chosenAltCast.isSome || prop.sneakAttacker.isSome || prop.beamMeUpCreature.isSome ||
+  if !prop.gyCastAnnounced || prop.chosenAltCast.isSome || prop.sneakAttacker.isSome || prop.beamMeUpCreature.isSome ||
       GameEvent.castWithFlashback g.events prop.spellId ||
       (prop.origPerm.bind (·.prepareSource)).isSome ||
       g.isForcedWithoutManaCostProposal prop then
@@ -314,6 +314,7 @@ def applyAlternativeCastToProposed (g : Game) (choice : AlternativeCastChoice) (
     let some altPerm := g.proposalAltCleanPerm? prop altFace
       | checkCleanPermError s!"{rawFace.name} can't be cast for its escape cost"
         return g
+    let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.escape]))
     let spell' := (g.findObject? prop.spellId).getD spell
     let prop' : ProposedSpell :=
       { prop with

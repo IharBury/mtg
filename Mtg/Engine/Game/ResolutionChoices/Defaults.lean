@@ -252,6 +252,53 @@ def defaultChoiceAction (g : Game) (p : PlayerId) (choice : ResolutionChoice)
           .chooseMode best
         else
           .chooseMode (idxs.headD 0)
+    | .graveyardCastPermission options =>
+      if options.isEmpty then .decline
+      else
+        let propSpell? := g.proposedSpell.bind fun prop =>
+          (g.findObject? prop.spellId).map fun s => (prop, s)
+        let playableIdxs := (List.range options.size).filter fun i =>
+          match options[i]! with
+          | .normalStatic => true
+          | .flashback cs =>
+            (!Game.flashbackRequiresDiscard cs || !(g.discardableHandIds p).isEmpty) &&
+              g.canPayLife p cs.payLife
+          | .escape cs =>
+            match propSpell? with
+            | some (prop, spell) => g.escapeCostPayable p prop.spellId (g.baseCard spell) cs
+            | none => g.canPayLife p cs.payLife
+        let idxs := if playableIdxs.isEmpty then List.range options.size else playableIdxs
+        if forAgent then
+          let optMana (opt : GyCastOption) : ManaCost :=
+            match opt with
+            | .normalStatic =>
+              (propSpell?.map fun (_, s) => (g.baseCard s).manaCost).getD ManaCost.zero
+            | .flashback cs | .escape cs => cs.mana
+          let affordable := idxs.filter fun i =>
+            match propSpell? with
+            | some (prop, spell) =>
+              let rawFace := g.baseCard spell
+              let preSpell := { spell with
+                id := prop.original.id
+                zone := prop.original.zone
+                exiledBy := prop.original.exiledBy
+                controller := some p }
+              let cost :=
+                match options[i]! with
+                | .normalStatic =>
+                  g.playManaCost preSpell rawFace (flashback := some false) (useImplicitPermissions := false)
+                | .flashback cs | .escape cs =>
+                  g.playManaCost preSpell { rawFace with manaCost := cs.mana }
+                    (flashback := some false) (explicitAltCost := true) (useImplicitPermissions := false)
+              g.canPaySpellCostFromSources p spell cost (fromHand := false) (prop? := some prop)
+            | none => true
+          let pool := if affordable.isEmpty then idxs else affordable
+          let best := pool.foldl (fun best i =>
+            if (optMana options[i]!).manaValue < (optMana options[best]!).manaValue then i else best)
+            (pool.headD 0)
+          .chooseMode best
+        else
+          .chooseMode (idxs.headD 0)
     | .payLifeAmount _ _ => .decline
 
   -- 5. castDuringResolution

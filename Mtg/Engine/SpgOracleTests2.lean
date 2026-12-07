@@ -1,5 +1,7 @@
 import Mtg.Engine.Catalog
+import Mtg.Engine.Catalog.MysteryBoosterCommanderAcorn
 import Mtg.Engine.Catalog.SpecialGuests
+import Mtg.Engine.Catalog.StarTrek
 import Mtg.Engine.Deck
 import Mtg.Engine.Game
 import Mtg.Engine.Tests.Common
@@ -93,6 +95,7 @@ on the battlefield its triggers do not fire. -/
 
 #guard (spgRuling 1992).comment.contains "escape"
 #guard (spgRuling 1995).comment.contains "graveyard"
+#guard (spgRuling 1998).comment.contains "you choose which one to apply"
 
 /- Rulings 1992–2001: Underworld Breach grants nonland cards in your graveyard
 "Escape—[mana cost], Exile three other cards from your graveyard"; casting Shock
@@ -113,6 +116,195 @@ into the graveyard upon resolving (not exiled like flashback). -/
   (g2.player ⟨1⟩).life == 18 &&
     inGraveyard g2 ⟨0⟩ "Shock" &&
     (g2.zoneObjects .exile).size == 3
+
+/- Ruling 1998 (Flashback + Escape, granted flashbackUntilEot + Escape, and
+unpayable-discard Flashback + payable Escape):
+- When a flashback spell is in the graveyard alongside Underworld Breach, casting
+  it prompts `.graveyardCastPermission` with both Flashback and Escape.
+- Choosing Escape pays the mana cost + exiles 3 other cards and puts the spell
+  back into the graveyard on resolution (NOT exiled).
+- Choosing Flashback pays the flashback cost (no 3-card exile) and exiles the spell.
+- `hasPriorityAction` is true even when only Escape ({R}) is affordable and
+  Flashback ({4}{R}) is not.
+- If Flashback requires discarding a card with an empty hand, Escape is still
+  playable directly. -/
+#guard
+  let fbShock := fromOracle ["Flash Shock Test", "{R}", "Instant",
+    "Flash Shock Test deals 2 damage to any target.", "Flashback {4}{R}"]
+  let fbDiscShock := fromOracle ["Discard Flash Shock", "{R}", "Instant",
+    "Discard Flash Shock deals 2 damage to any target.", "Flashback—{R}, Discard a card."]
+  -- 1. Printed Flashback {4}{R} + Underworld Breach Escape ({R}, exile 3)
+  let gBase := addPermanent spgMain underworldBreach ⟨0⟩ ⟨0⟩
+  let gBase := addToGraveyard (addToGraveyard (addToGraveyard (addToGraveyard gBase fbShock ⟨0⟩)
+    grizzlyBears ⟨0⟩) hillGiant ⟨0⟩) grayOgre ⟨0⟩
+  let fs := namedGraveyardCard gBase ⟨0⟩ "Flash Shock Test"
+  let others := (gBase.player ⟨0⟩).graveyard.filter (· != fs.id)
+  -- With only {R}, Flashback {4}{R} is unaffordable, but Escape {R} IS affordable
+  let gOneR := withRedMana gBase ⟨0⟩ 1
+  let prioOk := gOneR.hasGameStatePriorityAction ⟨0⟩
+  let gCast := mustApply gOneR ⟨0⟩ (.cast fs.id)
+  let (promptedBoth, fbIdx, escIdx) := match gCast.pending with
+    | .resolutionChoice ⟨0⟩ (.chooseOption (.graveyardCastPermission opts)) =>
+      let fIdx := (List.range opts.size).find? (fun i => match (opts[i]! : GyCastOption) with | .flashback _ => true | _ => false)
+      let eIdx := (List.range opts.size).find? (fun i => match (opts[i]! : GyCastOption) with | .escape _ => true | _ => false)
+      (opts.size == 2 && fIdx.isSome && eIdx.isSome, fIdx.getD 0, eIdx.getD 0)
+    | _ => (false, 0, 0)
+  -- Branch A: choose Escape -> pays {R}, exiles 3 others, spell returns to graveyard!
+  let gEsc := mustApply gCast ⟨0⟩ (.chooseMode escIdx)
+  let gEsc := mustApply gEsc ⟨0⟩ (.target (.player ⟨1⟩))
+  let gEsc := mustApply gEsc ⟨0⟩ .pay
+  let gEsc := mustApply gEsc ⟨0⟩ (.choosePermanents others)
+  let gEsc := Idle.settle gEsc 20
+  let choseEscOk := (gEsc.player ⟨1⟩).life == 18 &&
+    inGraveyard gEsc ⟨0⟩ "Flash Shock Test" &&
+    !(gEsc.zoneObjects .exile).any (·.name == "Flash Shock Test") &&
+    (gEsc.zoneObjects .exile).size == 3
+  -- Branch B: choose Flashback (with {4}{R}) -> pays {4}{R}, no 3-card exile, spell exiled!
+  let gFiveR := mustApply (withRedMana gBase ⟨0⟩ 5) ⟨0⟩ (.cast fs.id)
+  let gFb := mustApply gFiveR ⟨0⟩ (.chooseMode fbIdx)
+  let gFb := mustApply gFb ⟨0⟩ (.target (.player ⟨1⟩))
+  let gFb := Idle.settle (mustApply gFb ⟨0⟩ .pay) 20
+  let choseFbOk := (gFb.player ⟨1⟩).life == 18 &&
+    !inGraveyard gFb ⟨0⟩ "Flash Shock Test" &&
+    (gFb.zoneObjects .exile).any (·.name == "Flash Shock Test") &&
+    (gFb.zoneObjects .exile).size == 1
+  -- 2. Granted flashbackUntilEot (Sapphire Collector) + Underworld Breach
+  let gGrant := addPermanent (addPermanent spgMain underworldBreach ⟨0⟩ ⟨0⟩) sapphireCollector ⟨0⟩ ⟨0⟩
+  let gGrant := addToGraveyard (addToGraveyard (addToGraveyard (addToGraveyard gGrant shock ⟨0⟩)
+    grizzlyBears ⟨0⟩) hillGiant ⟨0⟩) grayOgre ⟨0⟩
+  let gGrant := withRedMana (withBlueMana gGrant ⟨0⟩ 3) ⟨0⟩ 2
+  let sh := namedGraveyardCard gGrant ⟨0⟩ "Shock"
+  let shOthers := (gGrant.player ⟨0⟩).graveyard.filter (· != sh.id)
+  let gGrant := passBoth (mustApply (mustApply (mustApply gGrant ⟨0⟩
+    (.activate (namedPermanent gGrant "Sapphire Collector").id 0)) ⟨0⟩ (.target (.card sh.id))) ⟨0⟩ .pay)
+  let gGrantCast := mustApply gGrant ⟨0⟩ (.cast sh.id)
+  let (grantBoth, gFbIdx, gEscIdx) := match gGrantCast.pending with
+    | .resolutionChoice ⟨0⟩ (.chooseOption (.graveyardCastPermission opts)) =>
+      let fIdx := (List.range opts.size).find? (fun i => match (opts[i]! : GyCastOption) with | .flashback _ => true | _ => false)
+      let eIdx := (List.range opts.size).find? (fun i => match (opts[i]! : GyCastOption) with | .escape _ => true | _ => false)
+      (opts.size == 2 && fIdx.isSome && eIdx.isSome, fIdx.getD 0, eIdx.getD 0)
+    | _ => (false, 0, 0)
+  -- Choosing Escape does NOT exile Shock (flashbackUntilEot was not applied)
+  let gGrantEsc := mustApply gGrantCast ⟨0⟩ (.chooseMode gEscIdx)
+  let gGrantEsc := mustApply gGrantEsc ⟨0⟩ (.target (.player ⟨1⟩))
+  let gGrantEsc := mustApply gGrantEsc ⟨0⟩ .pay
+  let gGrantEsc := Idle.settle (mustApply gGrantEsc ⟨0⟩ (.choosePermanents shOthers)) 20
+  let grantEscOk := (gGrantEsc.player ⟨1⟩).life == 18 &&
+    inGraveyard gGrantEsc ⟨0⟩ "Shock" &&
+    !(gGrantEsc.zoneObjects .exile).any (·.name == "Shock") &&
+    (gGrantEsc.zoneObjects .exile).size == 3
+  -- Choosing Flashback DOES exile Shock and exiles no other graveyard cards
+  let gGrantFb := mustApply gGrantCast ⟨0⟩ (.chooseMode gFbIdx)
+  let gGrantFb := mustApply gGrantFb ⟨0⟩ (.target (.player ⟨1⟩))
+  let gGrantFb := Idle.settle (mustApply gGrantFb ⟨0⟩ .pay) 20
+  let grantFbOk := (gGrantFb.player ⟨1⟩).life == 18 &&
+    !inGraveyard gGrantFb ⟨0⟩ "Shock" &&
+    (gGrantFb.zoneObjects .exile).any (·.name == "Shock") &&
+    (gGrantFb.zoneObjects .exile).size == 1
+  -- 3. Unpayable Flashback (discard with empty hand) + payable Escape -> Escape works!
+  let gDisc := addPermanent spgMain underworldBreach ⟨0⟩ ⟨0⟩
+  let gDisc := addToGraveyard (addToGraveyard (addToGraveyard (addToGraveyard gDisc fbDiscShock ⟨0⟩)
+    grizzlyBears ⟨0⟩) hillGiant ⟨0⟩) grayOgre ⟨0⟩
+  let gDisc := withRedMana gDisc ⟨0⟩ 1
+  let ds := namedGraveyardCard gDisc ⟨0⟩ "Discard Flash Shock"
+  let dsOthers := (gDisc.player ⟨0⟩).graveyard.filter (· != ds.id)
+  let gDisc1 := mustApply gDisc ⟨0⟩ (.cast ds.id)
+  let gDisc1 := mustApply gDisc1 ⟨0⟩ (.target (.player ⟨1⟩))
+  let gDisc1 := mustApply gDisc1 ⟨0⟩ .pay
+  let gDisc1 := Idle.settle (mustApply gDisc1 ⟨0⟩ (.choosePermanents dsOthers)) 20
+  let unpayableFbStillEscapes := (gDisc1.player ⟨1⟩).life == 18 &&
+    inGraveyard gDisc1 ⟨0⟩ "Discard Flash Shock" &&
+    (gDisc1.zoneObjects .exile).size == 3
+  prioOk && promptedBoth && choseEscOk && choseFbOk &&
+    grantBoth && grantEscOk && grantFbOk && unpayableFbStillEscapes
+
+/- Ruling 1998 (Static graveyard permission + Escape, Beam me up + Escape, and
+two Escape abilities):
+- Overflow Submatrix (static graveyard permission) + Underworld Breach prompts
+  `.graveyardCastPermission` with both `.normalStatic` and `.escape`; choosing
+  `.normalStatic` exiles 0 cards while choosing `.escape` exiles 3 cards.
+- Federation Resupply (Beam me up) + Underworld Breach allows BOTH `.cast`
+  (Escape: exiles 3 cards, creature stays on battlefield, spell returns to graveyard)
+  AND `.castWithBeamMeUp` (Beam me up: bounces creature, 0 other cards exiled,
+  spell exiled).
+- A card with printed Escape + Underworld Breach prompts `.graveyardCastPermission`
+  with both Escape costs so the caster can choose either one. -/
+#guard
+  -- 1. Static graveyard permission (Overflow Submatrix) + Underworld Breach
+  let gStatic := addPermanent (addPermanent spgMain underworldBreach ⟨0⟩ ⟨0⟩) overflowSubmatrix ⟨0⟩ ⟨0⟩
+  let gStatic := addToGraveyard (addToGraveyard (addToGraveyard (addToGraveyard gStatic relentlessDrednok ⟨0⟩)
+    grizzlyBears ⟨0⟩) hillGiant ⟨0⟩) grayOgre ⟨0⟩
+  let gStatic := withBlackMana gStatic ⟨0⟩ 1
+  let rd := namedGraveyardCard gStatic ⟨0⟩ "Relentless Drednok"
+  let rdOthers := (gStatic.player ⟨0⟩).graveyard.filter (· != rd.id)
+  let gStaticCast := mustApply gStatic ⟨0⟩ (.cast rd.id)
+  let (staticBoth, normIdx, escIdx) := match gStaticCast.pending with
+    | .resolutionChoice ⟨0⟩ (.chooseOption (.graveyardCastPermission opts)) =>
+      let nIdx := (List.range opts.size).find? (fun i => match (opts[i]! : GyCastOption) with | .normalStatic => true | _ => false)
+      let eIdx := (List.range opts.size).find? (fun i => match (opts[i]! : GyCastOption) with | .escape _ => true | _ => false)
+      (opts.size == 2 && nIdx.isSome && eIdx.isSome, nIdx.getD 0, eIdx.getD 0)
+    | _ => (false, 0, 0)
+  let gNorm := Idle.settle (mustApply (mustApply gStaticCast ⟨0⟩ (.chooseMode normIdx)) ⟨0⟩ .pay) 20
+  let choseNormOk := onBattlefield gNorm "Relentless Drednok" && (gNorm.zoneObjects .exile).isEmpty
+  let gEsc := mustApply (mustApply (mustApply gStaticCast ⟨0⟩ (.chooseMode escIdx)) ⟨0⟩ .pay)
+    ⟨0⟩ (.choosePermanents rdOthers)
+  let gEsc := Idle.settle gEsc 20
+  let choseStaticEscOk := onBattlefield gEsc "Relentless Drednok" && (gEsc.zoneObjects .exile).size == 3
+  -- 2. Beam me up (Federation Resupply) + Underworld Breach
+  let gBmu := addPermanent (addPermanent spgMain underworldBreach ⟨0⟩ ⟨0⟩) grayOgre ⟨0⟩ ⟨0⟩
+  let gBmu := addToGraveyard (addToGraveyard (addToGraveyard (addToGraveyard gBmu federationResupply ⟨0⟩)
+    grizzlyBears ⟨0⟩) hillGiant ⟨0⟩) shock ⟨0⟩
+  let res := namedGraveyardCard gBmu ⟨0⟩ "Federation Resupply"
+  let resOthers := (gBmu.player ⟨0⟩).graveyard.filter (· != res.id)
+  let ogre := namedPermanent gBmu "Gray Ogre"
+  -- 2a. `.cast` escapes Federation Resupply for {1}{W} + exile 3; Gray Ogre stays, spell goes to graveyard
+  let gBmuEsc := withWhiteMana gBmu ⟨0⟩ 2
+  let gBmuEsc := mustApply (mustApply (mustApply gBmuEsc ⟨0⟩ (.cast res.id)) ⟨0⟩ .pay)
+    ⟨0⟩ (.choosePermanents resOthers)
+  let gBmuEsc := Idle.settle gBmuEsc 20
+  let bmuEscOk := onBattlefield gBmuEsc "Gray Ogre" &&
+    inGraveyard gBmuEsc ⟨0⟩ "Federation Resupply" &&
+    !(gBmuEsc.zoneObjects .exile).any (·.name == "Federation Resupply") &&
+    (gBmuEsc.zoneObjects .exile).size == 3
+  -- 2b. `.castWithBeamMeUp` casts via Beam me up for {3}{W} + bounce Gray Ogre; 0 other cards exiled, spell exiled
+  let gBmuCast := withWhiteMana gBmu ⟨0⟩ 4
+  let gBmuCast := Idle.settle (mustApply (mustApply gBmuCast ⟨0⟩ (.castWithBeamMeUp res.id ogre.id)) ⟨0⟩ .pay) 20
+  let bmuOwnOk := !onBattlefield gBmuCast "Gray Ogre" &&
+    inHand gBmuCast ⟨0⟩ "Gray Ogre" &&
+    !inGraveyard gBmuCast ⟨0⟩ "Federation Resupply" &&
+    (gBmuCast.zoneObjects .exile).any (·.name == "Federation Resupply") &&
+    (gBmuCast.zoneObjects .exile).size == 1
+  -- 3. Two Escape abilities (printed Escape {1}{R}, exile 2 + Breach Escape {R}, exile 3)
+  let dualEsc := fromOracle ["Dual Escape Test", "{R}", "Sorcery",
+    "Dual Escape Test deals 2 damage to any target.",
+    "Escape—{1}{R}, Exile two other cards from your graveyard."]
+  let gDualEsc := addPermanent spgMain underworldBreach ⟨0⟩ ⟨0⟩
+  let gDualEsc := addToGraveyard (addToGraveyard (addToGraveyard (addToGraveyard gDualEsc dualEsc ⟨0⟩)
+    grizzlyBears ⟨0⟩) hillGiant ⟨0⟩) grayOgre ⟨0⟩
+  let gDualEsc := withRedMana gDualEsc ⟨0⟩ 2
+  let de := namedGraveyardCard gDualEsc ⟨0⟩ "Dual Escape Test"
+  let deOthers := (gDualEsc.player ⟨0⟩).graveyard.filter (· != de.id)
+  let gDualCast := mustApply gDualEsc ⟨0⟩ (.cast de.id)
+  let (twoEscPrompt, printedIdx, breachIdx) := match gDualCast.pending with
+    | .resolutionChoice ⟨0⟩ (.chooseOption (.graveyardCastPermission opts)) =>
+      let pIdx := (List.range opts.size).find? (fun i =>
+        match (opts[i]! : GyCastOption) with | .escape cs => cs.mana == ManaCost.ofGenericAndColors 1 [.red] | _ => false)
+      let bIdx := (List.range opts.size).find? (fun i =>
+        match (opts[i]! : GyCastOption) with | .escape cs => cs.mana == ManaCost.ofColors [.red] | _ => false)
+      (opts.size == 2 && pIdx.isSome && bIdx.isSome, pIdx.getD 0, bIdx.getD 0)
+    | _ => (false, 0, 0)
+  let gPrinted := mustApply (mustApply (mustApply (mustApply gDualCast ⟨0⟩ (.chooseMode printedIdx))
+    ⟨0⟩ (.target (.player ⟨1⟩))) ⟨0⟩ .pay) ⟨0⟩ (.choosePermanents (deOthers.extract 0 2))
+  let gPrinted := Idle.settle gPrinted 20
+  let printedEscOk := (gPrinted.player ⟨1⟩).life == 18 &&
+    inGraveyard gPrinted ⟨0⟩ "Dual Escape Test" && (gPrinted.zoneObjects .exile).size == 2
+  let gBreach := mustApply (mustApply (mustApply (mustApply gDualCast ⟨0⟩ (.chooseMode breachIdx))
+    ⟨0⟩ (.target (.player ⟨1⟩))) ⟨0⟩ .pay) ⟨0⟩ (.choosePermanents deOthers)
+  let gBreach := Idle.settle gBreach 20
+  let breachEscOk := (gBreach.player ⟨1⟩).life == 18 &&
+    inGraveyard gBreach ⟨0⟩ "Dual Escape Test" && (gBreach.zoneObjects .exile).size == 3
+  staticBoth && choseNormOk && choseStaticEscOk &&
+    bmuEscOk && bmuOwnOk && twoEscPrompt && printedEscOk && breachEscOk
 
 /-!
 ## 2023–2024 — `Mirri, Weatherlight Duelist`

@@ -1013,6 +1013,9 @@ def advanceProposalWindowWith (g : Game) (drain : TrampolineDrain) (stage : Prop
         if r == 0 && g.proposalCanChooseMorph prop then
           openPrompt (.chooseAlternativeCast p .morph)
             s!"{pl.name} may cast the spell face down (CR 702.37 / 601.2b)"
+        else if r == 0 && !prop.gyCastAnnounced && !prop.gyCastOptions.isEmpty then
+          openPrompt (.resolutionChoice p (.chooseOption (.graveyardCastPermission prop.gyCastOptions)))
+            s!"{pl.name} must choose how to cast {face.name} from their graveyard (CR 601.2b)"
         else if r == 0 && !prop.flashbackCostAnnounced && GameEvent.castWithFlashback g.events prop.spellId then
           let fbOpts := g.playableFlashbackCosts spell face (g.hasFlashbackPermission spell)
           openPrompt (.resolutionChoice p (.chooseOption (.flashbackCost fbOpts)))
@@ -1133,6 +1136,8 @@ structure SpellProposalSpec where
   maxCastManaValue? : Option Nat := none
   isFlashbackCast : Bool := false
   hadFlashbackPerm : Bool := false
+  gyCastAnnounced : Bool := true
+  gyCastOptions : Array GyCastOption := #[]
   flashbackCostAnnounced : Bool := true
   flashbackCostSpec? : Option CostSpec := none
   chosenAltCast : Option AlternativeCastChoice := none
@@ -1195,6 +1200,12 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
     let g := if spec.fromTop then g.change (.castingFromTop true) else g
     let g := g.putStackEntry p newId
     let g := g.record (GameEvent.proposed g.turnNumber newId p original.zone spec.way)
+    let g :=
+      if spec.isFlashbackCast && spec.way != .alternative "flashback" then
+        g.record (GameEvent.announced g.turnNumber newId (costs := #[.flashback]))
+      else if spec.chosenAltCast == some .escape && spec.way != .alternative "escape" then
+        g.record (GameEvent.announced g.turnNumber newId (costs := #[.escape]))
+      else g
     let g := if spec.extraChanges.isEmpty then g else g.changes spec.extraChanges
     let g := match spec.castLog? with | some l => g.logMsg l | none => g
     let spellObj := (g.findObject? newId).getD spellObj
@@ -1220,7 +1231,7 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
       if spec.payLifeWhenPerm && spec.origPerm.any (·.payLifeEqualManaValue) then
         g.objectManaValue spellObj
       else
-        (spec.altCostSpec?.map (·.payLife)).getD 0
+        ((spec.altCostSpec?.map (·.payLife)) <|> (spec.flashbackCostSpec?.map (·.payLife))).getD 0
     let needsSacrifice := (g.mandatorySacrificeFilterFor? spellObj stackFace).isSome
     let prop : ProposedSpell := {
       caster := p
@@ -1234,6 +1245,9 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
       chosenAltCast := spec.chosenAltCast
       altCostAnnounced := spec.altCostAnnounced
       altCostSpec? := spec.altCostSpec?
+      gyCastAnnounced := spec.gyCastAnnounced
+      gyCastOptions := spec.gyCastOptions
+      hadFlashbackPerm := spec.hadFlashbackPerm
       flashbackCostAnnounced := !spec.isFlashbackCast || spec.flashbackCostAnnounced
       flashbackCostSpec? := spec.flashbackCostSpec?
       payLife := lifeInstead
