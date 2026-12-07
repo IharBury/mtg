@@ -439,9 +439,47 @@ private def twoPlayerTargets : TargetSpec := {
   let cDoneOk :=
     gCDone.pending == .none &&
     (gCDone.findObject? aura2Id).any (·.attachedToPlayer == some p2)
-  mustHold "p32_chooseIndexAttachAuraRedirect" (a3Ok && a2Ok && a2Pick1Ok && b2Ok && b1Ok && c2Ok && cDoneOk) &&
+  -- (d) Resolving controller `p0` concedes while `p0`'s `aura1` is current and `p1`'s `aura2`
+  --     is in `restAtts`: `aura1` leaves, `skipAttachAura` walks `restAtts` to `aura2`, opening
+  --     `.chooseIndex 2` for `[p1, p2]`, and `supplyIndex 1` attaches `aura2` to `p2`.
+  let gD0 := addPermanent (addPermanent g3Base aura1Def p0 p0) aura2Def p1 p1
+  let aura1DId := (gD0.permanentsOf p0).find? (·.name == aura1Def.name) |>.get!.id
+  let aura2DId := (gD0.permanentsOf p1).find? (·.name == aura2Def.name) |>.get!.id
+  let gD0 := gD0.attachAuraToPlayer (gD0.object! aura1DId) p1 (cause := some testCause)
+  let gD0 := gD0.attachAuraToPlayer (gD0.object! aura2DId) p1 (cause := some testCause)
+  let gD1 := gD0.applyEffect p0 attachAllEff #[]
+  let gD2 := mustApplyRaw gD1 p0 .concede
+  let d2Ok := gD2.pending == .resolveRandom (.chooseIndex 2)
+  let gDDone := mustSupplyIndex gD2 1
+  let dDoneOk :=
+    gDDone.pending == .none &&
+    (gDDone.findObject? aura2DId).any (·.attachedToPlayer == some p2)
+  -- (e) Resolving controller `p0` concedes while `p1`'s `aura1` is STILL on the battlefield
+  --     and `p2`'s `aura2` is in `restAtts`: `aura1`'s `legalPlayers` is re-filtered to `[p1, p2]`
+  --     (`.chooseIndex 2`), `supplyIndex 1` attaches `aura1` to `p2` and opens `.chooseIndex 2`
+  --     for `aura2`, and `supplyIndex 0` attaches `aura2` to `p1`.
+  let gE0 := addPermanent (addPermanent g3Base aura1Def p1 p1) aura2Def p2 p2
+  let aura1EId := (gE0.permanentsOf p1).find? (·.name == aura1Def.name) |>.get!.id
+  let aura2EId := (gE0.permanentsOf p2).find? (·.name == aura2Def.name) |>.get!.id
+  let gE0 := gE0.attachAuraToPlayer (gE0.object! aura1EId) p1 (cause := some testCause)
+  let gE0 := gE0.attachAuraToPlayer (gE0.object! aura2EId) p2 (cause := some testCause)
+  let gE1 := gE0.applyEffect p0 attachAllEff #[]
+  let gE2 := mustApplyRaw gE1 p0 .concede
+  let e2Ok := gE2.pending == .resolveRandom (.chooseIndex 2)
+  let gE3 := mustSupplyIndex gE2 1
+  let e3Ok :=
+    gE3.pending == .resolveRandom (.chooseIndex 2) &&
+    (gE3.findObject? aura1EId).any (·.attachedToPlayer == some p2)
+  let gEDone := mustSupplyIndex gE3 0
+  let eDoneOk :=
+    gEDone.pending == .none &&
+    (gEDone.findObject? aura1EId).any (·.attachedToPlayer == some p2) &&
+    (gEDone.findObject? aura2EId).any (·.attachedToPlayer == some p1)
+  mustHold "p32_chooseIndexAttachAuraRedirect"
+    (a3Ok && a2Ok && a2Pick1Ok && b2Ok && b1Ok && c2Ok && cDoneOk &&
+      d2Ok && dDoneOk && e2Ok && e3Ok && eDoneOk) &&
   mustHold "p32_chooseIndexAttachAuraRedirect.replay"
-    (replayOk #[gA3, gA2, gA2Pick1, gB2, gB1, gC1, gC2, gCDone])
+    (replayOk #[gA3, gA2, gA2Pick1, gB2, gB1, gC1, gC2, gCDone, gD1, gD2, gDDone, gE1, gE2, gE3, gEDone])
 
 #guard
   -- 7. `.chooseAdditionalSacrifice` when a departing opponent owns caster's sole candidate permanent:

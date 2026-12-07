@@ -1161,32 +1161,28 @@ def redirectPendingAfterLeaveWith (g : Game) (drain : TrampolineDrain) (p : Play
             (g2, g2.pending)
           match g.topInterp?.bind (fun st => st.stack.back?.map (fun f => (st, f))) with
           | some (st, .afterRandomIndex (.attachAuraToRandomPlayer attId legalPlayers restAtts whoExpr cause) _) =>
-            if controllerLeft then
-              let g1 := clearPendingAnd g #[.afterRandom .none]
-              (g1.updateTopInterp { st with stack := st.stack.pop }, .none)
-            else
-              match (g.findObject? attId).filter (·.isOnBattlefield) with
-              | some aura =>
-                let liveLegal := legalPlayers.filter fun q =>
-                  q != p && g.stillInGame q && g.auraObjCanEnchantPlayer q aura
-                if liveLegal.size > 1 then
-                  if liveLegal != legalPlayers then
-                    let g1 := g.updateTopInterp { st with
-                      stack := st.stack.pop.push (.afterRandomIndex
-                        (.attachAuraToRandomPlayer attId liveLegal restAtts whoExpr cause) none) }
-                    (g1, .resolveRandom (.chooseIndex liveLegal.size))
-                  else (g, pending)
-                else if liveLegal.size == 1 then
+            match (g.findObject? attId).filter (·.isOnBattlefield) with
+            | some aura =>
+              let liveLegal := legalPlayers.filter fun q =>
+                q != p && g.stillInGame q && g.auraObjCanEnchantPlayer q aura
+              if liveLegal.size > 1 then
+                if liveLegal != legalPlayers then
                   let g1 := g.updateTopInterp { st with
                     stack := st.stack.pop.push (.afterRandomIndex
                       (.attachAuraToRandomPlayer attId liveLegal restAtts whoExpr cause) none) }
-                  let g2 := g1.withFreshScope fun g =>
-                    ((clearPending g).deliverRandomIndex 0).finishAfterRandomWith drain false
-                  (g2, g2.pending)
-                else
-                  skipAttachAura g
-              | none =>
+                  (g1, .resolveRandom (.chooseIndex liveLegal.size))
+                else (g, pending)
+              else if liveLegal.size == 1 then
+                let g1 := g.updateTopInterp { st with
+                  stack := st.stack.pop.push (.afterRandomIndex
+                    (.attachAuraToRandomPlayer attId liveLegal restAtts whoExpr cause) none) }
+                let g2 := g1.withFreshScope fun g =>
+                  ((clearPending g).deliverRandomIndex 0).finishAfterRandomWith drain false
+                (g2, g2.pending)
+              else
                 skipAttachAura g
+            | none =>
+              skipAttachAura g
           | some (st, .afterRandomIndex (.flipCoin flipper _ _ _) _) =>
             if flipper == p || !g.stillInGame flipper then
               let g1 := clearPendingAnd g #[.afterRandom .none]
