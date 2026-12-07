@@ -241,7 +241,7 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
     if rSl.low.contains " or " then
       if let some subs := parseOrSubtypes? rest then
         if subs.size ≥ 2 && subs.all (·.kind == .land) then
-          let subPred : ObjectPred := if subs.size == 1 then .hasSubtype (.literal subs[0]!) else .any (subs.map fun st => .hasSubtype (.literal st))
+          let subPred : ObjectPred := .any (subs.map fun st => .hasSubtype (.literal st))
           return some (.exists (.inZones .battlefield (.all #[.hasType .land, subPred, .controlledBy .you])))
     let afterArt := (rSl.dropPrefixLow? "an ").orElse (fun _ => rSl.dropPrefixLow? "a ") |>.getD rest
     if let some sub := CardSubtype.ofOracle? afterArt then
@@ -597,8 +597,8 @@ private def parseInstrModeCondition? (opts : CondParseOpts)
   if let some rest := sl.dropPrefixLow? "you control " then
     if let some atLeastRest := dropPrefixCI? rest "at least " then
       let aws := splitWords atLeastRest
-      if aws.size >= 2 then
-        if let some v := parseValueExpr aws[0]! then
+      if haws : aws.size >= 2 then
+        if let some v := parseValueExpr aws[0] then
           let npStr := String.intercalate " " (aws.extract 1 aws.size).toList
           if let some np := parseNounPhrase s!"{npStr} you control" then
             return some (.cmp .ge (.aggregate .count .one np.filter.toExpr) v)

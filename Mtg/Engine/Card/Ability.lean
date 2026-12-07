@@ -332,8 +332,8 @@ deriving Inhabited, BEq, HasTextChange
 namespace StaticReplacementSpec
 
 /-- Flatten nested `.all` replacement specs in printed order. -/
-partial def flatten : StaticReplacementSpec → Array StaticReplacementSpec
-  | .all xs => xs.foldl (fun acc x => acc ++ flatten x) #[]
+def flatten : StaticReplacementSpec → Array StaticReplacementSpec
+  | .all xs => xs.attach.foldl (fun acc ⟨x, _⟩ => acc ++ flatten x) #[]
   | x => #[x]
 
 end StaticReplacementSpec
@@ -341,10 +341,52 @@ end StaticReplacementSpec
 namespace Instruction
 
 /-- Flatten nested `.seq` instructions, eliding `.noop` steps. -/
-partial def flatten : Instruction → Array Instruction
+def flatten : Instruction → Array Instruction
   | .noop => #[]
-  | .seq steps => steps.foldl (fun acc s => acc ++ flatten s) #[]
+  | .seq steps => steps.attach.foldl (fun acc ⟨s, _⟩ => acc ++ flatten s) #[]
   | i => #[i]
+
+/-- Every instruction produced by `Instruction.flatten` has `sizeOf` at most the input's `sizeOf`. -/
+theorem flatten_sizeOf_le (i : Instruction) :
+    ∀ x ∈ i.flatten, sizeOf x ≤ sizeOf i := by
+  match i with
+  | .noop =>
+    intro x hx
+    simp [flatten] at hx
+  | .seq steps =>
+    intro x hx
+    unfold flatten at hx
+    have hfold : ∀ (ys : List { s : Instruction // s ∈ steps }) (acc : Array Instruction),
+        (∀ y ∈ acc, sizeOf y ≤ sizeOf (Instruction.seq steps)) →
+        (∀ y ∈ ys.foldl (fun a ⟨s, _⟩ => a ++ s.flatten) acc, sizeOf y ≤ sizeOf (Instruction.seq steps)) := by
+      intro ys
+      induction ys with
+      | nil => intro acc hacc; exact hacc
+      | cons p rest ih =>
+        intro acc hacc
+        rcases p with ⟨s, hs⟩
+        have hsLt : sizeOf s < sizeOf (Instruction.seq steps) := by
+          have := Array.sizeOf_lt_of_mem hs
+          simp only [Instruction.seq.sizeOf_spec]
+          omega
+        have hsRec := flatten_sizeOf_le s
+        apply ih
+        intro y hy
+        rcases Array.mem_append.mp hy with hyAcc | hyS
+        · exact hacc y hyAcc
+        · have := hsRec y hyS
+          omega
+    rw [← Array.foldl_toList] at hx
+    exact hfold steps.attach.toList #[] (by simp) x hx
+  | .moveZone .. | .create .. | .permanent .. | .damage .. | .life .. | .player ..
+  | .turn .. | .stack .. | .installEffect .. | .queueReflexiveTrigger ..
+  | .bind .. | .ifCond .. | .optional .. | .unlessPays .. | .chooseModes ..
+  | .forEach .. | .repeatWhile .. | .councilsDilemma .. =>
+    intro x hx
+    simp [flatten] at hx
+    subst hx
+    exact Nat.le_refl _
+termination_by sizeOf i
 
 end Instruction
 

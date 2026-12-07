@@ -269,9 +269,9 @@ def movesToOrFromLibrary (i : Instruction) : Bool :=
   movesToOrFromLibraryFold.foldInstruction false i
 
 /-- True when `i` is a no-op (`.noop`, empty/all-noop combinators, or empty/all-noop modes). -/
-partial def doesNothing : Instruction → Bool
+def doesNothing : Instruction → Bool
   | .noop => true
-  | .seq steps => steps.isEmpty || steps.all doesNothing
+  | .seq steps => steps.isEmpty || steps.attach.all fun ⟨s, _⟩ => doesNothing s
   | .bind _ step cont => doesNothing step && doesNothing cont
   | .ifCond _ t f => doesNothing t && doesNothing f
   | .optional _ cost? y n _ => cost?.isNone && doesNothing y && doesNothing n
@@ -279,8 +279,15 @@ partial def doesNothing : Instruction → Bool
   | .forEach _ _ body => doesNothing body
   | .repeatWhile _ _ step => doesNothing step
   | .councilsDilemma _ _ _ onA onB => doesNothing onA && doesNothing onB
-  | .chooseModes spec => spec.modes.isEmpty || spec.modes.all (fun m => doesNothing m.body)
+  | .chooseModes ⟨_, _, _, _, _, _, _, modes⟩ =>
+    modes.isEmpty || modes.attach.all fun ⟨⟨_, body⟩, hm⟩ =>
+      have h1 : sizeOf body < sizeOf modes := by
+        have hlt := Array.sizeOf_lt_of_mem hm
+        simp only [Effect.mk.sizeOf_spec] at hlt
+        omega
+      doesNothing body
   | _ => false
+termination_by i => sizeOf i
 
 end Instruction
 
@@ -308,12 +315,16 @@ mutual
 
 /-- True when `e` declares its own target slots (directly or via any nested modal branch),
 so target-slot indices inside `e` belong to `e` rather than an enclosing ability. -/
-partial def hasOwnTargets (e : Effect) : Bool :=
-  !e.targets.slots.isEmpty || instrHasModalTargets e.body
+def hasOwnTargets (e : Effect) : Bool :=
+  match e with
+  | ⟨targets, body⟩ => !targets.slots.isEmpty || instrHasModalTargets body
+termination_by sizeOf e
 
-private partial def instrHasModalTargets : Instruction → Bool
-  | .chooseModes spec => spec.modes.any hasOwnTargets
-  | .seq steps => steps.any instrHasModalTargets
+private def instrHasModalTargets (i : Instruction) : Bool :=
+  match i with
+  | .chooseModes ⟨_, _, _, _, _, _, _, modes⟩ =>
+    modes.attach.any fun ⟨m, _⟩ => hasOwnTargets m
+  | .seq steps => steps.attach.any fun ⟨s, _⟩ => instrHasModalTargets s
   | .bind _ step cont => instrHasModalTargets step || instrHasModalTargets cont
   | .ifCond _ t f => instrHasModalTargets t || instrHasModalTargets f
   | .optional _ _ y n _ => instrHasModalTargets y || instrHasModalTargets n
@@ -322,6 +333,7 @@ private partial def instrHasModalTargets : Instruction → Bool
   | .repeatWhile _ _ step => instrHasModalTargets step
   | .councilsDilemma _ _ _ onA onB => instrHasModalTargets onA || instrHasModalTargets onB
   | _ => false
+termination_by sizeOf i
 
 end
 
@@ -365,13 +377,13 @@ def doesNothingAsActivated (e : Effect) : Bool :=
 def doesNothingAsTrigger (e : Effect) : Bool :=
   e.body.doesNothing
 
-private partial def isNonNegValue : ValueExpr → Bool
+private def isNonNegValue : ValueExpr → Bool
   | .const n => n >= 0
   | .binary .sub _ _ => false
   | .binary _ a b => isNonNegValue a && isNonNegValue b
   | _ => true
 
-private partial def isPosOrDynamicValue : ValueExpr → Bool
+private def isPosOrDynamicValue : ValueExpr → Bool
   | .const n => n > 0
   | .binary .sub _ _ => false
   | .binary .add a b | .binary .max a b =>
@@ -386,24 +398,24 @@ private def isBeneficialCounterKind : CounterKind → Bool
   | .doubleStrike | .exalted | .hexproof | .promotion => true
   | _ => false
 
-private partial def modIsHarmful : ContinuousModification → Bool
+private def modIsHarmful : ContinuousModification → Bool
   | .modifyPT p t => !isNonNegValue p || !isNonNegValue t
   | .loseKeywords _ | .loseAllAbilities | .gainControl _ | .exchangeControl _ | .setBasePT _ _ => true
   | .applyRule r =>
     r.flatten.any fun
       | .combat (.cantBeBlocked _) | .combat (.attackDespiteDefender _) => false
       | _ => true
-  | .all mods => mods.any modIsHarmful
+  | .all mods => mods.attach.any fun ⟨m, _⟩ => modIsHarmful m
   | _ => false
 
-private partial def modIsBeneficial : ContinuousModification → Bool
+private def modIsBeneficial : ContinuousModification → Bool
   | .modifyPT p t => isNonNegValue p && isNonNegValue t && (isPosOrDynamicValue p || isPosOrDynamicValue t)
   | .grantKeywords _ | .grantActivated _ | .grantTriggered _ => true
   | .applyRule r =>
     !r.flatten.isEmpty && r.flatten.all fun
       | .combat (.cantBeBlocked _) | .combat (.attackDespiteDefender _) => true
       | _ => false
-  | .all mods => mods.any modIsBeneficial && !mods.any modIsHarmful
+  | .all mods => (mods.attach.any fun ⟨m, _⟩ => modIsBeneficial m) && !mods.any modIsHarmful
   | _ => false
 
 private def mentionsTarget0Fold : AstFold Bool := {
@@ -422,7 +434,19 @@ private def mentionsTarget0Fold : AstFold Bool := {
 private def instrMentionsTarget0 (i : Instruction) : Bool :=
   mentionsTarget0Fold.foldInstruction false i
 
-private partial def beneficialHint : Instruction → Option TargetPreference
+mutual
+
+private def beneficialHintList (xs : List Instruction) : Option TargetPreference :=
+  match xs with
+  | [] => none
+  | s :: rest =>
+    match beneficialHint s with
+    | some p => some p
+    | none => if instrMentionsTarget0 s then none else beneficialHintList rest
+termination_by sizeOf xs
+
+private def beneficialHint (i : Instruction) : Option TargetPreference :=
+  match i with
   | .installEffect (.applyContinuous _ (.target 0) mod) =>
     if modIsBeneficial mod then some .own else none
   | .permanent (.setTapped (.target 0) false _) => some .own
@@ -436,14 +460,12 @@ private partial def beneficialHint : Instruction → Option TargetPreference
     | some p => some p
     | none => if instrMentionsTarget0 step then none else beneficialHint cont
   | .seq steps =>
-    Id.run do
-      for s in steps do
-        match beneficialHint s with
-        | some p => return some p
-        | none =>
-          if instrMentionsTarget0 s then return none
-      return none
+    have : sizeOf steps.toList < sizeOf steps := by cases steps; simp
+    beneficialHintList steps.toList
   | _ => none
+termination_by sizeOf i
+
+end
 
 /-- Pure structural targeting preference computed from `(e.targets, e.body)` for the
 demonstration agent. -/
@@ -512,132 +534,186 @@ private def targetsPlayerOrAny (spec : TargetSpec) : Bool :=
       | _ => false
     | [] => false
 
+private theorem flattenSteps_sizeOf_lt (steps : Array Instruction) :
+    ∀ x ∈ steps.foldl (fun acc s => acc ++ s.flatten) #[],
+      sizeOf x < 1 + sizeOf steps := by
+  intro x hx
+  have hfold : ∀ (ys : List Instruction) (acc : Array Instruction),
+      (∀ s ∈ ys, sizeOf s < 1 + sizeOf steps) →
+      (∀ y ∈ acc, sizeOf y < 1 + sizeOf steps) →
+      ∀ y ∈ ys.foldl (fun a s => a ++ s.flatten) acc,
+        sizeOf y < 1 + sizeOf steps := by
+    intro ys
+    induction ys with
+    | nil => intro acc _ hacc; exact hacc
+    | cons s rest ih =>
+      intro acc hys hacc
+      apply ih
+      · intro r hr; exact hys r (List.mem_cons_of_mem _ hr)
+      · intro y hy
+        rcases Array.mem_append.mp hy with hyAcc | hyS
+        · exact hacc y hyAcc
+        · have h1 := Instruction.flatten_sizeOf_le s y hyS
+          have h2 := hys s List.mem_cons_self
+          omega
+  rw [← Array.foldl_toList] at hx
+  exact hfold steps.toList #[] (fun s hs => by
+    have := Array.sizeOf_lt_of_mem (Array.mem_def.mpr hs)
+    omega) (by simp) x hx
+
+mutual
+
 /-- Pure structural classification of a spell `Effect` for the demonstration agent. -/
-partial def classifyForAgent (e : Effect) : SpellCastKind :=
-  classifyInstr e.targets e.body
-where
-  classifyInstr (spec : TargetSpec) : Instruction → SpellCastKind
-    | .chooseModes m =>
-      match m.modes[0]? with
-      | some first => classifyForAgent first
-      | none => .extraLand
-    | .seq steps =>
-      -- Inspect flat steps in priority order so counter/fight/destroy/damage/pump/draw
-      -- classify accurately even when followed by scry/surveil/gainLife/exile-if-dies.
-      let flat := steps.foldl (fun acc s => acc ++ s.flatten) #[]
-      if flat.any (fun | .stack (.counterStack ..) | .unlessPays _ _ (.stack (.counterStack ..)) => true | _ => false) then
-        .counter
-      else if flat.any (fun | .damage (.fight ..) => true | _ => false) then
-        .fight
-      else if flat.any (fun | .damage (.deal (.target 0) (.targetSlot 1) ..) => true | _ => false) then
-        .fight
-      else
-        match flat[0]? with
-        | some s0 =>
-          let k0 := classifyInstr spec s0
-          if k0 != .extraLand then k0
-          else
-            match flat[1]? with
-            | some s1 => classifyInstr spec s1
-            | none => .extraLand
-        | none => .extraLand
-    | .bind _ step cont =>
-      let ks := classifyInstr spec step
-      if ks != .extraLand then ks else classifyInstr spec cont
-    | .ifCond _ t f =>
-      let kt := classifyInstr spec t
-      if kt != .extraLand then kt else classifyInstr spec f
-    | .optional _ _ y n _ =>
-      let ky := classifyInstr spec y
-      if ky != .extraLand then ky else classifyInstr spec n
-    | .unlessPays _ _ u => classifyInstr spec u
-    | .stack (.counterStack ..) => .counter
-    | .stack (.copyStackObject ..) => .creatureDamage
-    | .damage (.fight ..) => .fight
-    | .damage (.deal (.target 0) (.targetSlot 1) ..) => .fight
-    | .damage (.deal _ to _ _) =>
-      match to with
-      | .targetSlot _ =>
-        if targetsFlyingCreature spec then .destroyFlying
-        else if targetsPlayerOrAny spec then .burn
-        else .creatureDamage
-      | .players _ => .burn
-      | .objects _ | .both _ _ | .allTargets => .creatureDamage
-    | .life (.lose (.matching .opponent _) _) => .burn
-    | .moveZone objs dest verb _ =>
-      match verb, dest with
-      | .destroy, .graveyard =>
-        if targetsFlyingCreature spec then .destroyFlying
+def classifyForAgent (e : Effect) : SpellCastKind :=
+  match e with
+  | ⟨targets, body⟩ => classifyForAgentInstr targets body
+termination_by sizeOf e
+
+private def classifyForAgentInstr (spec : TargetSpec) (instr : Instruction) : SpellCastKind :=
+  match instr with
+  | .chooseModes ⟨_, _, _, _, _, _, _, modes⟩ =>
+    if h0 : 0 < modes.size then
+      have hmem : modes[0] ∈ modes := Array.getElem_mem h0
+      have h1 : sizeOf modes[0] < sizeOf modes := Array.sizeOf_lt_of_mem hmem
+      classifyForAgent modes[0]
+    else .extraLand
+  | .seq steps =>
+    -- Inspect flat steps in priority order so counter/fight/destroy/damage/pump/draw
+    -- classify accurately even when followed by scry/surveil/gainLife/exile-if-dies.
+    let flat := steps.foldl (fun acc s => acc ++ s.flatten) #[]
+    if flat.any (fun | .stack (.counterStack ..) | .unlessPays _ _ (.stack (.counterStack ..)) => true | _ => false) then
+      .counter
+    else if flat.any (fun | .damage (.fight ..) => true | _ => false) then
+      .fight
+    else if flat.any (fun | .damage (.deal (.target 0) (.targetSlot 1) ..) => true | _ => false) then
+      .fight
+    else
+      if h0 : 0 < flat.size then
+        have hs0 : sizeOf flat[0] < sizeOf (Instruction.seq steps) := by
+          have := flattenSteps_sizeOf_lt steps flat[0] (Array.getElem_mem h0)
+          simp only [Instruction.seq.sizeOf_spec]
+          omega
+        let k0 := classifyForAgentInstr spec flat[0]
+        if k0 != .extraLand then k0
+        else if h1 : 1 < flat.size then
+          have hs1 : sizeOf flat[1] < sizeOf (Instruction.seq steps) := by
+            have := flattenSteps_sizeOf_lt steps flat[1] (Array.getElem_mem h1)
+            simp only [Instruction.seq.sizeOf_spec]
+            omega
+          classifyForAgentInstr spec flat[1]
+        else .extraLand
+      else .extraLand
+  | .bind _ step cont =>
+    let ks := classifyForAgentInstr spec step
+    if ks != .extraLand then ks else classifyForAgentInstr spec cont
+  | .ifCond _ t f =>
+    let kt := classifyForAgentInstr spec t
+    if kt != .extraLand then kt else classifyForAgentInstr spec f
+  | .optional _ _ y n _ =>
+    let ky := classifyForAgentInstr spec y
+    if ky != .extraLand then ky else classifyForAgentInstr spec n
+  | .unlessPays _ _ u => classifyForAgentInstr spec u
+  | .stack (.counterStack ..) => .counter
+  | .stack (.copyStackObject ..) => .creatureDamage
+  | .damage (.fight ..) => .fight
+  | .damage (.deal (.target 0) (.targetSlot 1) ..) => .fight
+  | .damage (.deal _ to _ _) =>
+    match to with
+    | .targetSlot _ =>
+      if targetsFlyingCreature spec then .destroyFlying
+      else if targetsPlayerOrAny spec then .burn
+      else .creatureDamage
+    | .players _ => .burn
+    | .objects _ | .both _ _ | .allTargets => .creatureDamage
+  | .life (.lose (.matching .opponent _) _) => .burn
+  | .moveZone objs dest verb _ =>
+    match verb, dest with
+    | .destroy, .graveyard =>
+      if targetsFlyingCreature spec then .destroyFlying
+      else if targetsArtifactOrLand spec then .destroyArtifactOrLand
+      else .destroyCreature
+    | .exile, .exile =>
+      match objs with
+      | .topOfLibrary _ _ => .draw
+      | .inZones zs _ =>
+        if zs.zones == #[.hand] || zs.zones == #[.graveyard] then .draw
         else if targetsArtifactOrLand spec then .destroyArtifactOrLand
         else .destroyCreature
-      | .exile, .exile =>
-        match objs with
-        | .topOfLibrary _ _ | .inZones { zones := #[.hand], .. } _
-        | .inZones { zones := #[.graveyard], .. } _ => .draw
-        | _ =>
-          if targetsArtifactOrLand spec then .destroyArtifactOrLand
-          else .destroyCreature
-      | .returnToHand, .hand .owner =>
-        match objs with
-        | .target _ | .allTargets =>
-          let targetsCreature :=
-            spec == .creature || spec == .oppCreature ||
-              (match spec.slots.toList with
-               | slot :: _ =>
-                 match slot.domain with
-                 | .object .battlefield (.all ps) => ps.contains (.hasType .creature)
-                 | _ => false
-               | [] => false)
-          if targetsCreature then .destroyCreature else .counter
-        | _ => .counter
-      | .returnToHand, .hand .controller => .draw
-      | .put, .battlefield _ => .draw
-      | .put, .library _ _ _ => .counter
-      | .sacrifice, .graveyard => .destroyCreature
-      | .mill, .graveyard => .draw
-      | _, _ => .extraLand
-    | .installEffect (.applyContinuous _ aff mod) =>
-      match mod with
-      | .modifyPT _ _ =>
-        match aff with
-        | .inZones _ _ => .massPump
-        | _ => .pump
-      | .setBasePT _ _ =>
-        if spec == .creature then .creatureDamage else .pump
-      | .grantKeywords _ | .loseKeywords _ | .all _ => .pump
-      | .gainControl _ => if spec == .creature then .pump else .counter
-      | .exchangeControl _ => .counter
-      | .applyRule (.combat (.cantBeBlocked _)) => .pump
-      | _ => .extraLand
-    | .installEffect (.applyRule _ (.player (.additionalLands _ _))) => .extraLand
-    | .installEffect (.applyReplacement _ (.exileInsteadOfDying _ _)) => .creatureDamage
-    | .permanent (.modifyCounters (.put .plusOnePlusOne _) _ _) => .pump
-    | .permanent (.setTapped _ true _) => .pump
-    | .permanent (.phaseOut _ _) => .counter
-    | .player (.drawCards _ _) | .player (.scry _ _) | .player (.surveil _ _)
-    | .player (.inspectLibrary _) | .player (.searchLibrary _)
-    | .player (.addMana _ _) => .draw
-    | .player (.amass _ _ _) => .pump
-    | .player (.choose _ .creatureType) => .destroyCreature
+      | _ =>
+        if targetsArtifactOrLand spec then .destroyArtifactOrLand
+        else .destroyCreature
+    | .returnToHand, .hand .owner =>
+      match objs with
+      | .target _ | .allTargets =>
+        let targetsCreature :=
+          spec == .creature || spec == .oppCreature ||
+            (match spec.slots.toList with
+             | slot :: _ =>
+               match slot.domain with
+               | .object .battlefield (.all ps) => ps.contains (.hasType .creature)
+               | _ => false
+             | [] => false)
+        if targetsCreature then .destroyCreature else .counter
+      | _ => .counter
+    | .returnToHand, .hand .controller => .draw
+    | .put, .battlefield _ => .draw
+    | .put, .library _ _ _ => .counter
+    | .sacrifice, .graveyard => .destroyCreature
+    | .mill, .graveyard => .draw
+    | _, _ => .extraLand
+  | .installEffect (.applyContinuous _ aff mod) =>
+    match mod with
+    | .modifyPT _ _ =>
+      match aff with
+      | .inZones _ _ => .massPump
+      | _ => .pump
+    | .setBasePT _ _ =>
+      if spec == .creature then .creatureDamage else .pump
+    | .grantKeywords _ | .loseKeywords _ | .all _ => .pump
+    | .gainControl _ => if spec == .creature then .pump else .counter
+    | .exchangeControl _ => .counter
+    | .applyRule (.combat (.cantBeBlocked _)) => .pump
     | _ => .extraLand
+  | .installEffect (.applyRule _ (.player (.additionalLands _ _))) => .extraLand
+  | .installEffect (.applyReplacement _ (.exileInsteadOfDying _ _)) => .creatureDamage
+  | .permanent (.modifyCounters (.put .plusOnePlusOne _) _ _) => .pump
+  | .permanent (.setTapped _ true _) => .pump
+  | .permanent (.phaseOut _ _) => .counter
+  | .player (.drawCards _ _) | .player (.scry _ _) | .player (.surveil _ _)
+  | .player (.inspectLibrary _) | .player (.searchLibrary _)
+  | .player (.addMana _ _) => .draw
+  | .player (.amass _ _ _) => .pump
+  | .player (.choose _ .creatureType) => .destroyCreature
+  | _ => .extraLand
+termination_by sizeOf instr
+decreasing_by
+  all_goals first
+    | exact hs0
+    | exact hs1
+    | decreasing_tactic
+
+end
+
+private def classifyAbilityInstr (spec : TargetSpec) (instr : Instruction) : AbilityCastKind :=
+  match instr with
+  | .damage (.deal _ _ _ _) => .creatureDamage
+  | .moveZone (.target 0) .graveyard .destroy _ =>
+    if spec == .colorlessNonland || spec == .artifactOrEnchantment ||
+        spec == .permanent || spec == .noncreatureArtifactOrEnchantment then
+      .destroyColorless
+    else .other
+  | .seq steps =>
+    if h0 : 0 < steps.size then
+      have hs0 : sizeOf steps[0] < sizeOf steps := Array.sizeOf_lt_of_mem (Array.getElem_mem h0)
+      classifyAbilityInstr spec steps[0]
+    else .other
+  | _ => .other
+termination_by sizeOf instr
 
 /-- Pure structural classification of an activated-ability mode for the demonstration
 agent (`SpellTargets.defaultAbilityMode`). -/
-partial def classifyAbilityForAgent (e : Effect) : AbilityCastKind :=
-  classifyInstr e.targets e.body
-where
-  classifyInstr (spec : TargetSpec) : Instruction → AbilityCastKind
-    | .damage (.deal _ _ _ _) => .creatureDamage
-    | .moveZone (.target 0) .graveyard .destroy _ =>
-      if spec == .colorlessNonland || spec == .artifactOrEnchantment ||
-          spec == .permanent || spec == .noncreatureArtifactOrEnchantment then
-        .destroyColorless
-      else .other
-    | .seq steps =>
-      match steps[0]? with
-      | some s0 => classifyInstr spec s0
-      | none => .other
-    | _ => .other
+def classifyAbilityForAgent (e : Effect) : AbilityCastKind :=
+  classifyAbilityInstr e.targets e.body
 
 /-- Demonstration-agent category for a spell mode (computed purely). -/
 def castKind (e : Effect) : SpellCastKind :=

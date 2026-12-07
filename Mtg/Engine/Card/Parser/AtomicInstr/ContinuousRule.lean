@@ -405,12 +405,13 @@ def parseSubjectContinuousMod? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
           if let some (srcObj, ctx2) := parseObjWithCtx ctx1 srcStr then
             return some (.installEffect (.applyContinuous (durPt?.getD .untilEndOfTurn) obj
               (.setBasePT (some (.objectStat .power srcObj)) (some (.objectStat .toughness srcObj)))), false, ctx2)
-      let pts := ptStr.splitOn "/"
-      if pts.length == 2 then
-        match parseCountVal? pts[0]!, parseCountVal? pts[1]! with
+      match ptStr.splitOn "/" with
+      | [p0, p1] =>
+        match parseCountVal? p0, parseCountVal? p1 with
         | some pv, some tv =>
           return some (.installEffect (.applyContinuous (durPt?.getD .indefinite) obj (.setBasePT (some pv) (some tv))), false, ctx1)
         | _, _ => pure ()
+      | _ => pure ()
 
   -- 15i. Continuous modification on `<obj> <ContinuousMod> [dur]` (expanding `"they're "` / `"it's "`)
   let normExp :=

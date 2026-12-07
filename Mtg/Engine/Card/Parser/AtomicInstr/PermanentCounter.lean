@@ -99,8 +99,8 @@ def parsePutCounters? (hooks : AtomicInstrHooks) (ctx : DiscourseCtx) (_norm : S
     match splitFirstUnquotedCI? onRest0 " for every " with
     | some (a, b) =>
       let bws := splitWordsRaw b
-      if bws.size >= 2 then
-        match parseNatWord? bws[0]! with
+      if hbws : bws.size >= 2 then
+        match parseNatWord? bws[0] with
         | some d =>
           let rem := String.intercalate " " (bws.extract 1 bws.size).toList
           let numV :=
@@ -266,8 +266,8 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
     if let some (spec, mods, ctx1) := parseTokenDesc? qp ctx rest parseObjWithCtx then
       return some (.create (.tokens .you (applyMult (.const 1) ctx1) spec mods), true, ctx1)
     let rws := splitWordsRaw rest
-    if rws.size >= 2 then
-      if let some cnt := parseCountVal? rws[0]! then
+    if hrws : rws.size >= 2 then
+      if let some cnt := parseCountVal? rws[0] then
         let descStr := String.intercalate " " (rws.extract 1 rws.size).toList
         if let some (spec, mods, ctx1) := parseTokenDesc? qp ctx descStr parseObjWithCtx then
           return some (.create (.tokens .you (applyMult cnt ctx1) spec mods), true, ctx1)
@@ -363,8 +363,8 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
             return some (.permanent (.setTapped poolObj false (some { chooser := .controller, count := cntR })), false, ctx1)
         if let some upRest := dropPrefixCI? rest "up to " then
           let uws := splitWordsRaw upRest
-          if uws.size >= 2 then
-            if let some n := parseNatWord? uws[0]! then
+          if huws : uws.size >= 2 then
+            if let some n := parseNatWord? uws[0] then
               let objStr := String.intercalate " " (uws.extract 1 uws.size).toList
               if let some (poolObj, ctx1) := parseObjWithCtx ctx objStr then
                 return some (.permanent (.setTapped poolObj false (some { chooser := .controller, count := .upTo (.const (Int.ofNat n)) })), false, ctx1)

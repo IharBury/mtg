@@ -363,8 +363,8 @@ private def parseEtbReplStatic? (cleaned : String) (sl : LowerSlice) (cardName :
       |>.orElse fun _ => (splitFirstCI? selfLow "unless you pay ").map Prod.snd
     if let some afterPay := afterPay? then
       let digits := (afterPay.takeWhile Char.isDigit).copy
-      if !digits.isEmpty then
-        return some #[StaticAbility.entersTappedUnlessPayLife digits.toNat!]
+      if let some n := digits.toNat? then
+        return some #[StaticAbility.entersTappedUnlessPayLife n]
   if selfLow.contains "you may behold " && selfLow.contains "if you don't" && selfLow.contains "enters tapped" then
     if let some (_, afterBehold) := splitFirstCI? cleaned "you may behold " then
       let head := (afterBehold.splitOn ".").headD afterBehold |>.trimAscii.copy
@@ -512,8 +512,8 @@ private def parseCardContinuousStatic? (sl : LowerSlice) : Option (Array StaticA
   if selfLow.contains "for each mountain you control" && selfLow.contains "gets +" then
     if let some (_, afterPlus) := sl.splitFirstLow? "gets +" false then
       let digits := (afterPlus.takeWhile Char.isDigit).copy
-      if !digits.isEmpty then
-        return some #[StaticAbility.powerPerMountain digits.toNat!]
+      if let some n := digits.toNat? then
+        return some #[StaticAbility.powerPerMountain n]
   if selfLow.contains "gets +1/+1 for each unspent mana you have" then
     return some #[StaticAbility.powerPerUnspentMana]
   if selfLow.contains "creatures you control with toxic have lifelink" then

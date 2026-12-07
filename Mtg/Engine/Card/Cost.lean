@@ -196,12 +196,22 @@ def costKind? : CostItem → Option CostKind
   | .or _ => none
 
 /-- True when paying this item moves an object to or from a library (CR 605.1a). -/
-partial def movesToOrFromLibrary : CostItem → Bool
+def movesToOrFromLibrary : CostItem → Bool
   | .exile _ zones _ _ => zones.zones.contains .library
   | .putOnLibrary _ _ _ _ => true
   | .havePlayerDraw _ _ => true
-  | .or cs => cs.any (fun c => c.items.any movesToOrFromLibrary)
+  | .or cs =>
+    cs.attach.any fun ⟨c, hc⟩ =>
+      c.items.attach.any fun ⟨item, hitem⟩ =>
+        have h1 : sizeOf item < sizeOf c.items := Array.sizeOf_lt_of_mem hitem
+        have h2 : sizeOf c.items < sizeOf c := by cases c; simp; omega
+        have h3 : sizeOf c < sizeOf cs := Array.sizeOf_lt_of_mem hc
+        movesToOrFromLibrary item
   | _ => false
+termination_by ci => sizeOf ci
+decreasing_by
+  simp only [CostItem.or.sizeOf_spec]
+  omega
 
 end CostItem
 

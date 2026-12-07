@@ -17,10 +17,10 @@ namespace PrintOracle
 @[noinline] private def matchSubtypeControlledCount? (v : ValueExpr) : Option CardSubtype :=
   match v with
   | .aggregate .count .one (.inZones zs (.all ps)) =>
-    if zs == .battlefield && ps.size == 2 then
-      match ps[0]!, ps[1]! with
-      | .hasSubtype (.literal s), .controlledBy .you => some s
-      | _, _ => none
+    if zs == .battlefield then
+      match ps.toList with
+      | [.hasSubtype (.literal s), .controlledBy .you] => some s
+      | _ => none
     else none
   | _ => none
 
@@ -30,16 +30,12 @@ namespace PrintOracle
 @[noinline] private def matchTargetsPowerLe? (c : Condition) : Option Int :=
   match c with
   | .all cs =>
-    if cs.size == 2 && cs[0]! == .exists (.target 0) then
-      match cs[1]! with
-      | .forAll (.target 0) (.all ps) =>
-        if ps.size == 2 && ps[0]! == .hasType .creature then
-          match ps[1]! with
-          | .stat .power .le (.const maxP) => some maxP
-          | _ => none
-        else none
+    match cs.toList with
+    | [.exists (.target 0), .forAll (.target 0) (.all ps)] =>
+      match ps.toList with
+      | [.hasType .creature, .stat .power .le (.const maxP)] => some maxP
       | _ => none
-    else none
+    | _ => none
   | _ => none
 
 def renderCostReduction (ctx : PrintCtx) (r : ActivationCostReduction) : String :=
@@ -122,65 +118,51 @@ private def renderDefaultEventPrefix (word : TriggerWord) (grouping : BatchGroup
     else none
   | .castSpell pf (.hasColor (.literal .green)) none none false none none none,
     .zoneChange (.all ps) fromZ toZ verb? actor? =>
-    if pf == .you && isEntersBattlefieldZoneChange fromZ toZ verb? actor? && ps.size == 2 then
-      match ps[0]!, ps[1]! with
-      | .hasSubtype (.literal s), .controlledBy ctrl =>
+    if pf == .you && isEntersBattlefieldZoneChange fromZ toZ verb? actor? then
+      match ps.toList with
+      | [.hasSubtype (.literal s), .controlledBy ctrl] =>
         if s == .forest && ctrl == .you then
           some "Whenever you cast a green spell and whenever a Forest you control enters"
         else none
-      | _, _ => none
+      | _ => none
     else none
   | _, _ => none
 
 @[noinline] private def matchSpecialEntersPred? (pred : ObjectPred) : Option String :=
   match pred with
   | .any ps =>
-    if ps.size == 2 && ps[0]! == .sameAs .this then
-      match ps[1]! with
-      | .all qs =>
-        if qs.size == 2 then
-          match qs[0]!, qs[1]! with
-          | .hasSubtype (.literal s), .controlledBy _ =>
-            some s!"Whenever this or another {s} you control enters"
-          | _, _ => none
-        else if qs.size == 3 then
-          match qs[0]!, qs[1]!, qs[2]! with
-          | .isToken false, .hasSubtype (.literal s), .controlledBy _ =>
-            some s!"Whenever this or another nontoken {s} you control enters"
-          | _, _, _ => none
+    match ps.toList with
+    | [.sameAs .this, .all qs] =>
+      match qs.toList with
+      | [.hasSubtype (.literal s), .controlledBy _] =>
+        some s!"Whenever this or another {s} you control enters"
+      | [.isToken false, .hasSubtype (.literal s), .controlledBy _] =>
+        some s!"Whenever this or another nontoken {s} you control enters"
+      | _ => none
+    | _ => none
+  | .all ps =>
+    match ps.toList with
+    | [.otherThan .this, .controlledBy _, .any qs] =>
+      match qs.toList with
+      | [.hasSubtype (.literal s), .all rs] =>
+        if rs == #[.hasType .artifact, .hasSubtype (.literal .equipment)] then
+          some s!"Whenever another {s} or Equipment you control enters"
         else none
       | _ => none
-    else none
-  | .all ps =>
-    if ps.size == 3 then
-      match ps[0]!, ps[1]!, ps[2]! with
-      | .otherThan .this, .controlledBy _, .any qs =>
-        if qs.size == 2 then
-          match qs[0]!, qs[1]! with
-          | .hasSubtype (.literal s), .all rs =>
-            if rs.size == 2 && rs[0]! == .hasType .artifact && rs[1]! == .hasSubtype (.literal .equipment) then
-              some s!"Whenever another {s} or Equipment you control enters"
-            else none
-          | _, _ => none
-        else none
-      | .otherThan .this, .hasSubtype (.literal s), .controlledBy _ =>
-        some s!"Whenever another {s} you control enters"
-      | _, _, _ => none
-    else if ps.size == 4 then
-      match ps[0]!, ps[1]!, ps[2]!, ps[3]! with
-      | .otherThan .this, .hasType .creature, .controlledBy _, .stat .power .le (.const n) =>
-        some s!"Whenever another creature you control with power {n} or less enters"
-      | _, _, _, _ => none
-    else none
+    | [.otherThan .this, .hasSubtype (.literal s), .controlledBy _] =>
+      some s!"Whenever another {s} you control enters"
+    | [.otherThan .this, .hasType .creature, .controlledBy _, .stat .power .le (.const n)] =>
+      some s!"Whenever another creature you control with power {n} or less enters"
+    | _ => none
   | _ => none
 
 @[noinline] private def matchWhenCondPowerGe? (c : Condition) : Option Int :=
   match c with
   | .exists (.inZones zs (.all ps)) =>
-    if zs == .battlefield && ps.size == 3 then
-      match ps[0]!, ps[1]!, ps[2]! with
-      | .hasType .creature, .controlledBy _, .stat .power .ge (.const n) => some n
-      | _, _, _ => none
+    if zs == .battlefield then
+      match ps.toList with
+      | [.hasType .creature, .controlledBy _, .stat .power .ge (.const n)] => some n
+      | _ => none
     else none
   | _ => none
 
@@ -956,30 +938,21 @@ def activationTagWord : ActivationMechanicTag → String
         else
           match sc.pred with
           | .all ps =>
-            if ps.size == 2 then
-              match ps[0]!, ps[1]! with
-              | .hasSubtype (.literal sub), .controlledBy .you =>
-                fin s!"if a triggered ability of {indefinite sub.englishName} {sub} you control triggers, that ability triggers an additional time"
-              | _, _ =>
-                let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
-                fin s!"if a triggered ability of {noun} triggers, that ability triggers an additional time"
-            else if ps.size == 3 then
-              match ps[0]!, ps[1]!, ps[2]! with
-              | .otherThan .this, .any qs, .controlledBy .you =>
-                let parts := qs.toList.filterMap fun
-                  | .hasSubtype (.literal s) => some s.englishName
-                  | .hasType t => some t.oracleWord
-                  | _ => none
-                let joined :=
-                  match parts with
-                  | [a] => a
-                  | [a, b] => s!"{a} or {b}"
-                  | xs => String.intercalate ", " xs
-                fin s!"if a triggered ability of another {joined} you control triggers, that ability triggers an additional time"
-              | _, _, _ =>
-                let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
-                fin s!"if a triggered ability of {noun} triggers, that ability triggers an additional time"
-            else
+            match ps.toList with
+            | [.hasSubtype (.literal sub), .controlledBy .you] =>
+              fin s!"if a triggered ability of {indefinite sub.englishName} {sub} you control triggers, that ability triggers an additional time"
+            | [.otherThan .this, .any qs, .controlledBy .you] =>
+              let parts := qs.toList.filterMap fun
+                | .hasSubtype (.literal s) => some s.englishName
+                | .hasType t => some t.oracleWord
+                | _ => none
+              let joined :=
+                match parts with
+                | [a] => a
+                | [a, b] => s!"{a} or {b}"
+                | xs => String.intercalate ", " xs
+              fin s!"if a triggered ability of another {joined} you control triggers, that ability triggers an additional time"
+            | _ =>
               let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
               fin s!"if a triggered ability of {noun} triggers, that ability triggers an additional time"
           | _ =>
@@ -1128,26 +1101,25 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
     else if flat == #[.play (.lookAtTopOfLibrary .you false),
         .play (.mayPlayFrom .you .library .anyObject true false false false false none none false false none)] then
       some "You may look at the top card of your library any time and you may play lands and cast spells from the top of your library."
-    else if flat.size == 2 then
-      match flat[0]!, flat[1]! with
-      | .combat (.cantAttackPlayer (.all #[.hasType .creature, .hasKeyword (.simple .flying)]) .you none true),
-        .combat (.cantBlockMatching (.all #[.hasType .creature, .hasKeyword (.simple .flying)])
-          (.all #[.hasType .creature, .controlledBy .you])) =>
+    else
+      match flat.toList with
+      | [.combat (.cantAttackPlayer (.all #[.hasType .creature, .hasKeyword (.simple .flying)]) .you none true),
+         .combat (.cantBlockMatching (.all #[.hasType .creature, .hasKeyword (.simple .flying)])
+           (.all #[.hasType .creature, .controlledBy .you]))] =>
         some "Creatures with flying can't attack you or block creatures you control."
-      | .combat (.cantAttack s1), .combat (.cantBlock s2 none) =>
+      | [.combat (.cantAttack s1), .combat (.cantBlock s2 none)] =>
         if s1 == s2 then
           let (subj, _) := renderSubjectPhrase ctx s1
           some s!"{subj} can't attack or block."
         else none
-      | .game (.doesntUntapDuringUntapStep s none), .game (.cantBeBeamedUp s') =>
+      | [.game (.doesntUntapDuringUntapStep s none), .game (.cantBeBeamedUp s')] =>
         if s == s' then
           let (subj, pl) := renderSubjectPhrase ctx s
           let verb := if pl then "don't" else "doesn't"
           let poss := if s == .self then "your" else "its controller's"
           some s!"{subj} {verb} untap during {poss} untap step and can't be beamed up."
         else none
-      | _, _ => none
-    else none
+      | _ => none
   let body :=
     match special? with
     | some s => s

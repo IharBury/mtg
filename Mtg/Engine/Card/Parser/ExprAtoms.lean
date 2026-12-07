@@ -393,10 +393,10 @@ private def predRank (p : ObjectPred) : Nat :=
       if !xs.isEmpty && xs.all (fun | .hasColor (.literal _) => true | _ => false) then 6
       else if !xs.isEmpty && xs.all (fun | .hasSubtype (.literal _) => true | _ => false) then 8
       else if !xs.isEmpty && xs.all (fun | .hasKeyword _ => true | _ => false) then 12
-      else if xs.size == 2 &&
-          (match xs[0]!, xs[1]! with
-           | .stat .power _ _, .stat .toughness _ _ => true
-           | _, _ => false) then 12
+      else if hxs : xs.size = 2 then
+        match xs[0], xs[1] with
+        | .stat .power _ _, .stat .toughness _ _ => 12
+        | _, _ => 9
       else 9
     | .hasSupertype _ | .not (.hasSupertype _) => 7
     | .hasSubtype (.literal _) | .not (.hasSubtype (.literal _)) => 8
@@ -408,62 +408,74 @@ private def predRank (p : ObjectPred) : Nat :=
     | .not (.hasKeyword _) => 13
     | _ => 14
 
+private def findInsertPos (out : Array ObjectPred) (r : Nat) (pos : Nat) (hle : pos ≤ out.size) :
+    { p : Nat // p ≤ out.size } :=
+  match pos, hle with
+  | 0, h => ⟨0, h⟩
+  | p + 1, h =>
+    if predRank out[p] > r then
+      findInsertPos out r p (by omega)
+    else
+      ⟨p + 1, h⟩
+
 def rankObjectPreds (rawAllPreds : Array ObjectPred) : Array ObjectPred := Id.run do
   let mut out : Array ObjectPred := #[]
   for item in rawAllPreds do
-    let r := predRank item
-    let mut pos := out.size
-    while pos > 0 && predRank out[pos - 1]! > r do
-      pos := pos - 1
-    out := out.insertIdx! pos item
+    let ⟨pos, hle⟩ := findInsertPos out (predRank item) out.size (Nat.le_refl _)
+    out := out.insertIdx pos item hle
   return out
 
 /-- Parse leading quantifier, optional `another`/`other` before `target`, and `"target"`.
 Returns `(idxAfter, quantifier, hasExplicitQuant, otherBeforeTarget, sawPluralHead, isTarget)`. -/
 def parseNounLeadingQuant (toks : Array String) :
     Nat × NounQuantifier × Bool × Bool × Bool × Bool := Id.run do
-  let mut idx : Nat := 0
-  let mut quant : NounQuantifier := .singular
-  let mut hasExplicitQuant := false
-  let w0 := lower toks[0]!
-  if w0 == "any" && toks.size ≥ 3 && lower toks[1]! == "number" && lower toks[2]! == "of" then
-    quant := .anyNumber; hasExplicitQuant := true; idx := 3
-  else if w0 == "up" && toks.size ≥ 4 && lower toks[1]! == "to" && lower toks[2]! == "that" && lower toks[3]! == "many" then
-    quant := .anyNumber; hasExplicitQuant := true; idx := 4
-  else if w0 == "up" && toks.size ≥ 3 && lower toks[1]! == "to" then
-    match parseNatWord? toks[2]! with
-    | some n => quant := .upTo n; hasExplicitQuant := true; idx := 3
-    | none => pure ()
-  else if (w0 == "one" || w0 == "1") && toks.size ≥ 3 && lower toks[1]! == "or" && lower toks[2]! == "more" then
-    quant := .plural; hasExplicitQuant := true; idx := 3
-  else if toks.size ≥ 3 && (lower toks[1]! == "or" || lower toks[1]! == "to") &&
-      (parseNatWord? toks[0]!).isSome && (parseNatWord? toks[2]!).isSome then
-    let lo := (parseNatWord? toks[0]!).get!
-    let hi := (parseNatWord? toks[2]!).get!
-    if lo ≥ 1 && hi > lo then
-      quant := .between lo hi; hasExplicitQuant := true; idx := 3
-  else if w0 == "each" then
-    quant := .each; hasExplicitQuant := true; idx := 1
-  else if w0 == "all" then
-    quant := .plural; hasExplicitQuant := true; idx := 1
-  else if w0 == "a" || w0 == "an" || w0 == "the" then
-    quant := .singular; hasExplicitQuant := true; idx := 1
-  else if let some n := parseNatWord? toks[0]! then
-    if n ≥ 1 then
-      quant := .exact n; hasExplicitQuant := true; idx := 1
+  let some t0 := toks[0]? | return (0, .singular, false, false, false, false)
+  let w0 := lower t0
+  let singleWordFallback : Nat × NounQuantifier × Bool :=
+    if w0 == "each" then (1, .each, true)
+    else if w0 == "all" then (1, .plural, true)
+    else if w0 == "a" || w0 == "an" || w0 == "the" then (1, .singular, true)
+    else match parseNatWord? t0 with
+      | some n => if n ≥ 1 then (1, .exact n, true) else (0, .singular, false)
+      | none => (0, .singular, false)
+  let (idx0, quant, hasExplicitQuant) : Nat × NounQuantifier × Bool :=
+    match toks[1]?, toks[2]? with
+    | some t1, some t2 =>
+      let w1 := lower t1
+      let w2 := lower t2
+      if w0 == "any" && w1 == "number" && w2 == "of" then (3, .anyNumber, true)
+      else if w0 == "up" && w1 == "to" && w2 == "that" && toks[3]?.map lower == some "many" then (4, .anyNumber, true)
+      else if w0 == "up" && w1 == "to" then
+        match parseNatWord? t2 with
+        | some n => (3, .upTo n, true)
+        | none => (0, .singular, false)
+      else if (w0 == "one" || w0 == "1") && w1 == "or" && w2 == "more" then (3, .plural, true)
+      else if w1 == "or" || w1 == "to" then
+        match parseNatWord? t0, parseNatWord? t2 with
+        | some lo, some hi =>
+          if lo ≥ 1 && hi > lo then (3, .between lo hi, true)
+          else (0, .singular, false)
+        | _, _ => singleWordFallback
+      else singleWordFallback
+    | _, _ => singleWordFallback
+  let mut idx := idx0
 
   let mut otherBeforeTarget := false
   let mut sawPluralHead := false
-  if idx < toks.size && (lower toks[idx]! == "another" || lower toks[idx]! == "other") then
-    if idx + 1 < toks.size && lower toks[idx + 1]! == "target" then
-      otherBeforeTarget := true
-      if lower toks[idx]! == "other" && !hasExplicitQuant then sawPluralHead := true
-      idx := idx + 1
+  if hidx : idx < toks.size then
+    let wIdx := lower toks[idx]
+    if wIdx == "another" || wIdx == "other" then
+      if hidx1 : idx + 1 < toks.size then
+        if lower toks[idx + 1] == "target" then
+          otherBeforeTarget := true
+          if wIdx == "other" && !hasExplicitQuant then sawPluralHead := true
+          idx := idx + 1
 
   let mut isTarget := false
-  if idx < toks.size && lower toks[idx]! == "target" then
-    isTarget := true
-    idx := idx + 1
+  if hidx : idx < toks.size then
+    if lower toks[idx] == "target" then
+      isTarget := true
+      idx := idx + 1
 
   return (idx, quant, hasExplicitQuant, otherBeforeTarget, sawPluralHead, isTarget)
 
@@ -489,21 +501,29 @@ def scanNounTokens (toks : Array String) (idx0 : Nat) (otherBeforeTarget : Bool)
     else (ps.push (ObjectPred.orAny hs), #[])
 
   let nextIsOr (i : Nat) : Bool :=
-    i < toks.size &&
-      (toks[i]!.endsWith "," ||
-        (i + 1 < toks.size && (lower toks[i + 1]! == "or" || lower toks[i + 1]! == "and/or" ||
-          (lower toks[i + 1]! == "and" && i + 2 < toks.size &&
-            ((CardType.ofOracle? (stripTrailingComma toks[i + 2]!)).isSome ||
-             (CardSubtype.ofOracle? (stripTrailingComma toks[i + 2]!)).isSome)))))
+    if hi : i < toks.size then
+      toks[i].endsWith "," ||
+        (if hi1 : i + 1 < toks.size then
+          let w1 := lower toks[i + 1]
+          w1 == "or" || w1 == "and/or" ||
+            (w1 == "and" &&
+              (match toks[i + 2]? with
+               | some t2 =>
+                 let s2 := stripTrailingComma t2
+                 (CardType.ofOracle? s2).isSome || (CardSubtype.ofOracle? s2).isSome
+               | none => false))
+        else false)
+    else false
 
   let colorContinuesOr (i : Nat) : Bool := Id.run do
     if nextIsOr i then return true
     let mut k := i + 1
     while k < toks.size do
-      let w := stripTrailingComma toks[k]!
+      let some tk := toks[k]? | break
+      let w := stripTrailingComma tk
       let wl := lower w
       if wl == "or" || wl == "and/or" then
-        return k + 1 < toks.size && (parseColorWord? (stripTrailingComma toks[k + 1]!)).isSome
+        return (toks[k + 1]?.map (fun t => (parseColorWord? (stripTrailingComma t)).isSome)).getD false
       else if (parseColorWord? w).isSome then
         k := k + 1
       else
@@ -511,41 +531,42 @@ def scanNounTokens (toks : Array String) (idx0 : Nat) (otherBeforeTarget : Bool)
     return false
 
   let isHeadListWord (k : Nat) : Nat :=
-    if k >= toks.size then 0
-    else
-      let w := stripTrailingComma toks[k]!
+    if hk : k < toks.size then
+      let w := stripTrailingComma toks[k]
       if (CardType.ofOracle? w).isSome then 1
-      else if k + 1 < toks.size &&
-          (CardSubtype.ofOracle? s!"{w} {stripTrailingComma toks[k + 1]!}").isSome then 2
+      else if (toks[k + 1]?.map (fun t1 => (CardSubtype.ofOracle? s!"{w} {stripTrailingComma t1}").isSome)).getD false then 2
       else if (CardSubtype.ofOracle? w).isSome then 1
       else if (Supertype.ofOracle? w).isSome then 1
       else 0
+    else 0
 
   let headContinuesOr (i : Nat) : Bool := Id.run do
     if nextIsOr i then return true
     let mut k := i + 1
     while k < toks.size do
-      let w := stripTrailingComma toks[k]!
+      let some tk := toks[k]? | break
+      let w := stripTrailingComma tk
       let wl := lower w
       if wl == "or" || wl == "and/or" || wl == "and" then
-        if k + 1 >= toks.size then return false
-        let nxt := stripTrailingComma toks[k + 1]!
+        let some tk1 := toks[k + 1]? | return false
+        let nxt := stripTrailingComma tk1
+        let nextIsCardType2 :=
+          (toks[k + 2]?.map (fun t2 => (CardType.ofOracle? (stripTrailingComma t2)).isSome)).getD false
         return isHeadListWord (k + 1) > 0 ||
-          ((parseNonSubtype? nxt).isSome && k + 2 < toks.size &&
-            (CardType.ofOracle? (stripTrailingComma toks[k + 2]!)).isSome) ||
-          ((parseNonCardType? nxt).isSome && k + 2 < toks.size &&
-            (CardType.ofOracle? (stripTrailingComma toks[k + 2]!)).isSome)
+          ((parseNonSubtype? nxt).isSome && nextIsCardType2) ||
+          ((parseNonCardType? nxt).isSome && nextIsCardType2)
       else
         let step := isHeadListWord k
         if step > 0 then k := k + step
         else if ((parseNonSubtype? w).isSome || (parseNonCardType? w).isSome) &&
-            k + 1 < toks.size && (CardType.ofOracle? (stripTrailingComma toks[k + 1]!)).isSome then
+            (toks[k + 1]?.map (fun t1 => (CardType.ofOracle? (stripTrailingComma t1)).isSome)).getD false then
           k := k + 2
         else return false
     return false
 
   while idx < toks.size do
-    let rawTok := stripTrailingComma toks[idx]!
+    let some rawTok0 := toks[idx]? | break
+    let rawTok := stripTrailingComma rawTok0
     let tok := lower rawTok
     if tok == "or" || tok == "and/or" ||
         (tok == "and" && !headChoices.isEmpty && isHeadListWord (idx + 1) > 0) then
@@ -563,32 +584,45 @@ def scanNounTokens (toks : Array String) (idx0 : Nat) (otherBeforeTarget : Bool)
       inOrChain := false
       sawAnyNounOrMod := true
       idx := idx + 1
-    else if tok == "attacking" && idx + 2 < toks.size &&
-        lower toks[idx + 1]! == "or" && lower (stripTrailingComma toks[idx + 2]!) == "blocking" then
+    else if tok == "attacking" &&
+        toks[idx + 1]?.map lower == some "or" &&
+        toks[idx + 2]?.map (fun t => lower (stripTrailingComma t)) == some "blocking" then
       (preds, colorChoices) := flushColors preds colorChoices
       (preds, headChoices) := flushHeads preds headChoices
       preds := preds.push (.any #[.combatRole .attacking, .combatRole .blocking])
       inOrChain := false; sawAnyNounOrMod := true; idx := idx + 3
-    else if (inOrChain || !headChoices.isEmpty) && (parseNonSubtype? rawTok).isSome &&
-        idx + 1 < toks.size && (CardType.ofOracle? (stripTrailingComma toks[idx + 1]!)).isSome then
+    else if let some (sub, ty, nextClean) :=
+        (if inOrChain || !headChoices.isEmpty then
+          match parseNonSubtype? rawTok, toks[idx + 1]? with
+          | some sub, some t1 =>
+            let nc := stripTrailingComma t1
+            (CardType.ofOracle? nc).map fun ty => (sub, ty, nc)
+          | _, _ => none
+        else none) then
       (preds, colorChoices) := flushColors preds colorChoices
-      let sub := (parseNonSubtype? rawTok).get!
-      let ty := (CardType.ofOracle? (stripTrailingComma toks[idx + 1]!)).get!
-      if lower (stripTrailingComma toks[idx + 1]!) == lower ty.pluralName then sawPluralHead := true
+      if lower nextClean == lower ty.pluralName then sawPluralHead := true
       headChoices := headChoices.push (.all #[.not (.hasSubtype (.literal sub)), .hasType ty])
       if !headContinuesOr (idx + 1) then
         (preds, headChoices) := flushHeads preds headChoices
       inOrChain := false; sawAnyNounOrMod := true; idx := idx + 2
-    else if (parseNonCardType? rawTok).isSome &&
-        idx + 1 < toks.size && (CardType.ofOracle? (stripTrailingComma toks[idx + 1]!)).isSome &&
-        (inOrChain || !headChoices.isEmpty ||
-          (idx + 3 < toks.size &&
-            (lower toks[idx + 2]! == "or" || lower toks[idx + 2]! == "and/or") &&
-            (parseNonCardType? (stripTrailingComma toks[idx + 3]!)).isSome)) then
+    else if let some (neg, ty, nextClean) :=
+        (match parseNonCardType? rawTok, toks[idx + 1]? with
+        | some neg, some t1 =>
+          let nc := stripTrailingComma t1
+          match CardType.ofOracle? nc with
+          | some ty =>
+            let hasOrNext :=
+              match toks[idx + 2]?, toks[idx + 3]? with
+              | some t2, some t3 =>
+                (lower t2 == "or" || lower t2 == "and/or") &&
+                (parseNonCardType? (stripTrailingComma t3)).isSome
+              | _, _ => false
+            if inOrChain || !headChoices.isEmpty || hasOrNext then some (neg, ty, nc)
+            else none
+          | none => none
+        | _, _ => none) then
       (preds, colorChoices) := flushColors preds colorChoices
-      let neg := (parseNonCardType? rawTok).get!
-      let ty := (CardType.ofOracle? (stripTrailingComma toks[idx + 1]!)).get!
-      if lower (stripTrailingComma toks[idx + 1]!) == lower ty.pluralName then sawPluralHead := true
+      if lower nextClean == lower ty.pluralName then sawPluralHead := true
       headChoices := headChoices.push (.all #[.not (.hasType neg), .hasType ty])
       if !headContinuesOr (idx + 1) then
         (preds, headChoices) := flushHeads preds headChoices
@@ -606,9 +640,8 @@ def scanNounTokens (toks : Array String) (idx0 : Nat) (otherBeforeTarget : Bool)
       inOrChain := false
       sawAnyNounOrMod := true
       idx := idx + 1
-    else if (inOrChain || !headChoices.isEmpty) && (Supertype.ofOracle? rawTok).isSome then
+    else if let some sup := (if inOrChain || !headChoices.isEmpty then Supertype.ofOracle? rawTok else none) then
       (preds, colorChoices) := flushColors preds colorChoices
-      let sup := (Supertype.ofOracle? rawTok).get!
       headChoices := headChoices.push (.hasSupertype sup)
       if !headContinuesOr idx then
         (preds, headChoices) := flushHeads preds headChoices
@@ -617,8 +650,7 @@ def scanNounTokens (toks : Array String) (idx0 : Nat) (otherBeforeTarget : Bool)
       (preds, colorChoices) := flushColors preds colorChoices
       let isSubtypeHere : Bool :=
         (CardSubtype.ofOracle? rawTok).isSome ||
-        (idx + 1 < toks.size &&
-          (CardSubtype.ofOracle? s!"{rawTok} {stripTrailingComma toks[idx + 1]!}").isSome)
+        (toks[idx + 1]?.map (fun t1 => (CardSubtype.ofOracle? s!"{rawTok} {stripTrailingComma t1}").isSome)).getD false
       let isOrChainMod :=
         (inOrChain || headContinuesOr idx) &&
           ((parseNonSubtype? rawTok).isSome || (parseNonCardType? rawTok).isSome)
@@ -629,27 +661,30 @@ def scanNounTokens (toks : Array String) (idx0 : Nat) (otherBeforeTarget : Bool)
         preds := preds.push modPred; sawAnyNounOrMod := true; idx := idx + 1
       else if tok == "worthy" then
         preds := preds.push ObjectPred.worthy; sawAnyNounOrMod := true
-        if idx + 1 < toks.size &&
-            (lower (stripTrailingComma toks[idx + 1]!) == "creature" ||
-             lower (stripTrailingComma toks[idx + 1]!) == "creatures") then
-          if lower (stripTrailingComma toks[idx + 1]!) == "creatures" then sawPluralHead := true
-          idx := idx + 2
-        else
-          idx := idx + 1
-      else if tok == "permanent" && idx + 1 < toks.size &&
-          (lower (stripTrailingComma toks[idx + 1]!) == "card" ||
-           lower (stripTrailingComma toks[idx + 1]!) == "cards") then
-        let nextW := lower (stripTrailingComma toks[idx + 1]!)
+        match toks[idx + 1]?.map (fun t => lower (stripTrailingComma t)) with
+        | some "creature" => idx := idx + 2
+        | some "creatures" => sawPluralHead := true; idx := idx + 2
+        | _ => idx := idx + 1
+      else if let some nextW :=
+          (if tok == "permanent" then
+            match toks[idx + 1]?.map (fun t => lower (stripTrailingComma t)) with
+            | some "card" => some "card"
+            | some "cards" => some "cards"
+            | _ => none
+          else none) then
         if nextW == "cards" then sawPluralHead := true
         preds := preds.push (.isKind .permanentCard)
         sawCardHead := true; sawAnyNounOrMod := true; idx := idx + 2
       else if tok == "permanent" || tok == "permanents" || tok == "source" || tok == "sources" then
         if tok == "permanents" || tok == "sources" then sawPluralHead := true
         sawAnyNounOrMod := true; idx := idx + 1
-      else if tok == "modal" && idx + 1 < toks.size &&
-          (lower (stripTrailingComma toks[idx + 1]!) == "spell" ||
-           lower (stripTrailingComma toks[idx + 1]!) == "spells") then
-        let nextW := lower (stripTrailingComma toks[idx + 1]!)
+      else if let some nextW :=
+          (if tok == "modal" then
+            match toks[idx + 1]?.map (fun t => lower (stripTrailingComma t)) with
+            | some "spell" => some "spell"
+            | some "spells" => some "spells"
+            | _ => none
+          else none) then
         if nextW == "spells" then sawPluralHead := true
         preds := preds.push (.isKind .modalSpell)
         sawSpellHead := true; sawAnyNounOrMod := true; idx := idx + 2
@@ -669,20 +704,23 @@ def scanNounTokens (toks : Array String) (idx0 : Nat) (otherBeforeTarget : Bool)
         preds := preds.push (.not (.hasSupertype sup)); sawAnyNounOrMod := true; idx := idx + 1
       else if let some ty := parseNonCardType? rawTok then
         preds := preds.push (.not (.hasType ty)); sawAnyNounOrMod := true; idx := idx + 1
-      else if tok.startsWith "non-" && idx + 1 < toks.size &&
-          (CardSubtype.ofOracle? s!"{(rawTok.drop 4).copy} {stripTrailingComma toks[idx + 1]!}").isSome then
-        let sub := (CardSubtype.ofOracle? s!"{(rawTok.drop 4).copy} {stripTrailingComma toks[idx + 1]!}").get!
+      else if let some sub :=
+          (if tok.startsWith "non-" then
+            toks[idx + 1]?.bind fun t1 =>
+              CardSubtype.ofOracle? s!"{(rawTok.drop 4).copy} {stripTrailingComma t1}"
+          else none) then
         preds := preds.push (.not (.hasSubtype (.literal sub))); sawAnyNounOrMod := true; idx := idx + 2
       else if let some sub := parseNonSubtype? rawTok then
         preds := preds.push (.not (.hasSubtype (.literal sub))); sawAnyNounOrMod := true; idx := idx + 1
       else
-        let threeWord? : Option CardSubtype :=
-          if idx + 2 < toks.size then
-            CardSubtype.ofOracle? s!"{rawTok} {toks[idx + 1]!} {stripTrailingComma toks[idx + 2]!}"
-          else none
+        let threeWord? : Option (CardSubtype × String) :=
+          match toks[idx + 1]?, toks[idx + 2]? with
+          | some t1, some t2 =>
+            let s3 := s!"{rawTok} {t1} {stripTrailingComma t2}"
+            (CardSubtype.ofOracle? s3).map fun sub => (sub, lower s3)
+          | _, _ => none
         match threeWord? with
-        | some sub =>
-          let threeRaw := lower s!"{rawTok} {toks[idx + 1]!} {stripTrailingComma toks[idx + 2]!}"
+        | some (sub, threeRaw) =>
           if threeRaw == lower sub.pluralName && threeRaw != lower sub.englishName then
             sawPluralHead := true
           let hasMore := headContinuesOr (idx + 2)
@@ -694,13 +732,14 @@ def scanNounTokens (toks : Array String) (idx0 : Nat) (otherBeforeTarget : Bool)
             preds := preds.push (.hasSubtype (.literal sub))
           inOrChain := false; sawAnyNounOrMod := true; idx := idx + 3
         | none =>
-        let twoWord? : Option CardSubtype :=
-          if idx + 1 < toks.size then
-            CardSubtype.ofOracle? s!"{rawTok} {stripTrailingComma toks[idx + 1]!}"
-          else none
+        let twoWord? : Option (CardSubtype × String) :=
+          match toks[idx + 1]? with
+          | some t1 =>
+            let s2 := s!"{rawTok} {stripTrailingComma t1}"
+            (CardSubtype.ofOracle? s2).map fun sub => (sub, lower s2)
+          | none => none
         match twoWord? with
-        | some sub =>
-          let twoRaw := lower s!"{rawTok} {stripTrailingComma toks[idx + 1]!}"
+        | some (sub, twoRaw) =>
           if twoRaw == lower sub.pluralName && twoRaw != lower sub.englishName then
             sawPluralHead := true
           let hasMore := headContinuesOr (idx + 1)

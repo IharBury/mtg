@@ -368,15 +368,16 @@ def allowsZero (ts : TargetSpec) : Bool :=
   !ts.slots.isEmpty && ts.slots.all TargetSlot.allowsZero
 
 /-- Map a flat target position `pos` to `(slotIdx, slot, offsetWithinSlot)`. -/
-def slotAtPos? (ts : TargetSpec) (pos : Nat) : Option (Nat × TargetSlot × Nat) := Id.run do
-  let mut cursor : Nat := 0
-  for i in [0:ts.slots.size] do
-    let s := ts.slots[i]!
-    let w := s.width
-    if pos < cursor + w then
-      return some (i, s, pos - cursor)
-    cursor := cursor + w
-  return Option.none
+def slotAtPos? (ts : TargetSpec) (pos : Nat) : Option (Nat × TargetSlot × Nat) :=
+  let rec go (i cursor : Nat) : Option (Nat × TargetSlot × Nat) :=
+    if h : i < ts.slots.size then
+      let s := ts.slots[i]
+      let w := s.width
+      if pos < cursor + w then some (i, s, pos - cursor)
+      else go (i + 1) (cursor + w)
+    else Option.none
+  termination_by ts.slots.size - i
+  go 0 0
 
 /-- `TargetSlot` owning flat target position `pos` (defaults to slot 0). -/
 def slotAtPos (ts : TargetSpec) (pos : Nat) : TargetSlot :=
@@ -391,14 +392,15 @@ def slotIndexOfPos (ts : TargetSpec) (pos : Nat) : Nat :=
   | Option.none => 0
 
 /-- Half-open flat position range `[start, stop)` occupied by `slotIdx`. -/
-def posRangeOfSlot (ts : TargetSpec) (slotIdx : Nat) : Nat × Nat := Id.run do
-  let mut cursor : Nat := 0
-  for i in [0:ts.slots.size] do
-    let w := ts.slots[i]!.width
-    if i == slotIdx then
-      return (cursor, cursor + w)
-    cursor := cursor + w
-  return (cursor, cursor)
+def posRangeOfSlot (ts : TargetSpec) (slotIdx : Nat) : Nat × Nat :=
+  let rec go (i cursor : Nat) : Nat × Nat :=
+    if h : i < ts.slots.size then
+      let w := ts.slots[i].width
+      if i == slotIdx then (cursor, cursor + w)
+      else go (i + 1) (cursor + w)
+    else (cursor, cursor)
+  termination_by ts.slots.size - i
+  go 0 0
 
 /-- Half-open flat position range `[start, stop)` sharing one instance of the
 word `"target"` containing flat position `pos` (CR 601.2c). -/
@@ -418,49 +420,64 @@ def isOptionalPos (ts : TargetSpec) (pos : Nat) : Bool :=
 def isOptionalSlot (ts : TargetSpec) (slotIdx : Nat) : Bool :=
   (ts.slots[slotIdx]?.map TargetSlot.allowsZero).getD false
 
+/-- Collect unique flat target positions across the listed slot indices. -/
+def collectCrossSlotPositions (ts : TargetSpec) (slotIndices : Array Nat) : Array Nat :=
+  slotIndices.foldl (fun grp si =>
+    let (lo, hi) := ts.posRangeOfSlot si
+    let rec pushRange (p : Nat) (acc : Array Nat) : Array Nat :=
+      if p < hi then
+        let acc' := if acc.contains p then acc else acc.push p
+        pushRange (p + 1) acc'
+      else acc
+    termination_by hi - p
+    pushRange lo grp) #[]
+
+/-- Intra-slot flat-position groups for slots with `width > 1`. -/
+def intraSlotDistinctGroups (ts : TargetSpec) : Array (Array Nat) :=
+  let rec go (i cursor : Nat) (groups : Array (Array Nat)) : Array (Array Nat) :=
+    if h : i < ts.slots.size then
+      let w := ts.slots[i].width
+      let groups' :=
+        if w > 1 then groups.push ((List.range w).toArray.map (· + cursor))
+        else groups
+      go (i + 1) (cursor + w) groups'
+    else groups
+  termination_by ts.slots.size - i
+  go 0 0 #[]
+
 /-- 0-based flat-position groups whose chosen targets must be pairwise distinct
 under CR 115.3 (every slot with width > 1 plus every cross-slot `.distinct`
 constraint). -/
-def distinctPosGroups (ts : TargetSpec) : Array (Array Nat) := Id.run do
-  let mut groups : Array (Array Nat) := #[]
-  let mut cursor : Nat := 0
-  for i in [0:ts.slots.size] do
-    let w := ts.slots[i]!.width
-    if w > 1 then
-      groups := groups.push ((List.range w).toArray.map (· + cursor))
-    cursor := cursor + w
-  for c in ts.crossSlotConstraints do
+def distinctPosGroups (ts : TargetSpec) : Array (Array Nat) :=
+  let init := ts.intraSlotDistinctGroups
+  ts.crossSlotConstraints.foldl (fun groups c =>
     if c.relation == .distinct then
-      let mut grp : Array Nat := #[]
-      for si in c.slots do
-        let (lo, hi) := ts.posRangeOfSlot si
-        for p in [lo:hi] do
-          if !grp.contains p then grp := grp.push p
-      if grp.size > 1 then
-        groups := groups.push grp
-  return groups
+      let grp := ts.collectCrossSlotPositions c.slots
+      if grp.size > 1 then groups.push grp else groups
+    else groups) init
 
 /-- `(constraint, flatPositions)` pairs for all intra-slot `groupConstraint?`s
 and cross-slot `.group` constraints. -/
-def constraintPosGroups (ts : TargetSpec) : Array (GroupTargetConstraint × Array Nat) := Id.run do
-  let mut out : Array (GroupTargetConstraint × Array Nat) := #[]
-  let mut cursor : Nat := 0
-  for i in [0:ts.slots.size] do
-    let s := ts.slots[i]!
-    let w := s.width
-    if let some gc := s.groupConstraint? then
-      out := out.push (gc, (List.range w).toArray.map (· + cursor))
-    cursor := cursor + w
-  for c in ts.crossSlotConstraints do
-    if let .group gc := c.relation then
-      let mut grp : Array Nat := #[]
-      for si in c.slots do
-        let (lo, hi) := ts.posRangeOfSlot si
-        for p in [lo:hi] do
-          if !grp.contains p then grp := grp.push p
-      if !grp.isEmpty then
-        out := out.push (gc, grp)
-  return out
+def constraintPosGroups (ts : TargetSpec) : Array (GroupTargetConstraint × Array Nat) :=
+  let rec goIntra (i cursor : Nat) (out : Array (GroupTargetConstraint × Array Nat)) :
+      Array (GroupTargetConstraint × Array Nat) :=
+    if h : i < ts.slots.size then
+      let s := ts.slots[i]
+      let w := s.width
+      let out' :=
+        match s.groupConstraint? with
+        | some gc => out.push (gc, (List.range w).toArray.map (· + cursor))
+        | Option.none => out
+      goIntra (i + 1) (cursor + w) out'
+    else out
+  termination_by ts.slots.size - i
+  let init := goIntra 0 0 #[]
+  ts.crossSlotConstraints.foldl (fun out c =>
+    match c.relation with
+    | .group gc =>
+      let grp := ts.collectCrossSlotPositions c.slots
+      if !grp.isEmpty then out.push (gc, grp) else out
+    | .distinct => out) init
 
 /-- Constant total-mana-value cap if any slot constrains combined MV ≤ `n`. -/
 def totalMvCap? (ts : TargetSpec) : Option Nat :=
@@ -490,8 +507,8 @@ def defaultPreference (ts : TargetSpec) : TargetPreference :=
 
 /-- Apply `(allowsZero, maxTargets)` bounds when `ts` is a single slot. -/
 def withSlotBounds (ts : TargetSpec) (allowsZero : Bool) (maxTargets : Nat) : TargetSpec :=
-  if ts.slots.size == 1 then
-    { ts with slots := #[ts.slots[0]!.withBounds allowsZero maxTargets] }
+  if h : ts.slots.size = 1 then
+    { ts with slots := #[(ts.slots[0]'(by omega)).withBounds allowsZero maxTargets] }
   else ts
 
 /-- Refine a single-slot `TargetSpec` to target up to `n` targets (CR 115.1c). -/
@@ -500,21 +517,21 @@ def asUpTo (ts : TargetSpec) (n : Nat := 1) : TargetSpec :=
 
 /-- Refine a single-slot `TargetSpec` to target between `lo` and `hi` targets (CR 115.1c). -/
 def asBetween (ts : TargetSpec) (lo hi : Nat) : TargetSpec :=
-  if ts.slots.size == 1 then
-    { ts with slots := #[{ ts.slots[0]! with count := CountRange.ofBounds lo hi }] }
+  if h : ts.slots.size = 1 then
+    { ts with slots := #[{ ts.slots[0]'(by omega) with count := CountRange.ofBounds lo hi }] }
   else ts
 
 /-- Refine a single-slot `TargetSpec` to target any number of targets (CR 115.1c). -/
 def asAnyNumber (ts : TargetSpec) : TargetSpec :=
-  if ts.slots.size == 1 then
-    { ts with slots := #[{ ts.slots[0]! with count := .anyNumber }] }
+  if h : ts.slots.size = 1 then
+    { ts with slots := #[{ ts.slots[0]'(by omega) with count := .anyNumber }] }
   else ts
 
 /-- Refine a single-slot `TargetSpec` to target `"up to that many"` targets
 capped dynamically by `ValueExpr.eventAmount` (CR 603.3d / 608.2b). -/
 def asUpToEventAmount (ts : TargetSpec) : TargetSpec :=
-  if ts.slots.size == 1 then
-    { ts with slots := #[{ ts.slots[0]! with count := .upToX, xBound? := some .eventAmount }] }
+  if h : ts.slots.size = 1 then
+    { ts with slots := #[{ ts.slots[0]'(by omega) with count := .upToX, xBound? := some .eventAmount }] }
   else ts
 
 /-- True when any slot caps its target count dynamically via `ValueExpr.eventAmount`. -/

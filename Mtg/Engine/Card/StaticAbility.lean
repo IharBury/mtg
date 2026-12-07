@@ -32,8 +32,8 @@ namespace Mtg.Engine
 namespace ContinuousModification
 
 /-- Flatten nested `.all` modifications in printed order. -/
-partial def flatten : ContinuousModification → Array ContinuousModification
-  | .all ms => ms.foldl (fun acc m => acc ++ flatten m) #[]
+def flatten : ContinuousModification → Array ContinuousModification
+  | .all ms => ms.attach.foldl (fun acc ⟨m, _⟩ => acc ++ flatten m) #[]
   | m => #[m]
 
 /-- Combine an array of modifications into a canonical single `ContinuousModification`. -/

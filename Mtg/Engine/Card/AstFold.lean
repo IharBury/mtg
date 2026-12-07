@@ -36,6 +36,10 @@ namespace AstFold
 @[inline] private def sc {α : Type} (f : AstFold α) (acc : α) : Bool :=
   f.expr.shortCircuit acc
 
+@[inline] def foldArrayAttach {α β : Type} (f : AstFold α) (xs : Array β) (acc : α)
+    (step : α → (x : β) → x ∈ xs → α) : α :=
+  f.expr.foldArrayAttach xs acc step
+
 @[inline] def foldArray {α β : Type} (f : AstFold α) (step : α → β → α) (acc : α)
     (xs : Array β) : α :=
   f.expr.foldArray step acc xs
@@ -83,7 +87,8 @@ def foldCounterCostTarget {α : Type} (f : AstFold α) (acc : α) : CounterCostT
 
 mutual
 
-partial def foldCostItem {α : Type} (f : AstFold α) (acc : α) : CostItem → α
+def foldCostItem {α : Type} (f : AstFold α) (acc : α) (item : CostItem) : α :=
+  match item with
   | .mana _ | .loyalty _ | .tapSelf | .untapSelf | .payAnyLife | .behold _ | .forage => acc
   | .tapObjects cnt flt | .reveal cnt flt =>
     let acc := f.foldCostCountSpec acc cnt
@@ -105,10 +110,13 @@ partial def foldCostItem {α : Type} (f : AstFold α) (acc : α) : CostItem → 
   | .havePlayerDraw who cnt =>
     let acc := f.expr.foldPlayerExpr acc who
     if f.sc acc then acc else f.expr.foldValueExpr acc cnt
-  | .or choices => f.foldArray (foldCostSpec f) acc choices
+  | .or choices => f.foldArrayAttach choices acc (fun a c _ => foldCostSpec f a c)
+termination_by sizeOf item
 
-partial def foldCostSpec {α : Type} (f : AstFold α) (acc : α) (cs : CostSpec) : α :=
-  f.foldArray (foldCostItem f) acc cs.items
+def foldCostSpec {α : Type} (f : AstFold α) (acc : α) (cs : CostSpec) : α :=
+  match cs with
+  | ⟨items, _⟩ => f.foldArrayAttach items acc (fun a i _ => foldCostItem f a i)
+termination_by sizeOf cs
 
 end
 
@@ -169,7 +177,8 @@ def foldRecipientPred {α : Type} (f : AstFold α) (acc : α) : RecipientPred �
     let acc := f.expr.foldObjectPred acc op
     if f.sc acc then acc else f.expr.foldPlayerFilter acc pf
 
-partial def foldTargetDomain {α : Type} (f : AstFold α) (acc : α) : TargetDomain → α
+def foldTargetDomain {α : Type} (f : AstFold α) (acc : α) (td : TargetDomain) : α :=
+  match td with
   | .object zs pred =>
     let acc := f.expr.foldZoneSetSpec acc zs
     if f.sc acc then acc else f.expr.foldObjectPred acc pred
@@ -178,7 +187,8 @@ partial def foldTargetDomain {α : Type} (f : AstFold α) (acc : α) : TargetDom
   | .stackAbility ctrl src _ =>
     let acc := f.expr.foldPlayerFilter acc ctrl
     if f.sc acc then acc else f.expr.foldObjectPred acc src
-  | .anyOf ds => f.foldArray (foldTargetDomain f) acc ds
+  | .anyOf ds => f.foldArrayAttach ds acc (fun a d _ => foldTargetDomain f a d)
+termination_by sizeOf td
 
 def foldTargetSlot {α : Type} (f : AstFold α) (acc : α) (sl : TargetSlot) : α :=
   let acc := f.foldTargetDomain acc sl.domain
@@ -221,7 +231,8 @@ def foldTargetSubjectFilter {α : Type} (f : AstFold α) (acc : α) : TargetSubj
   | .playerOrPermanent => acc
   | .object pred => f.expr.foldObjectPred acc pred
 
-partial def foldTriggerPattern {α : Type} (f : AstFold α) (acc : α) : TriggerPattern → α
+def foldTriggerPattern {α : Type} (f : AstFold α) (acc : α) (tp : TriggerPattern) : α :=
+  match tp with
   | .zoneChange subj fromZ toZ _ actor? causedBy? =>
     let acc := f.expr.foldObjectPred acc subj
     let acc := if f.sc acc then acc else f.foldZoneEndpointSpec acc fromZ
@@ -273,6 +284,7 @@ partial def foldTriggerPattern {α : Type} (f : AstFold α) (acc : α) : Trigger
   | .or a b =>
     let acc := foldTriggerPattern f acc a
     if f.sc acc then acc else foldTriggerPattern f acc b
+termination_by sizeOf tp
 
 -- Layer 3: Ability supporting types
 
@@ -417,7 +429,8 @@ def foldCostModification {α : Type} (f : AstFold α) (acc : α) : CostModificat
   | .alternativeFree => acc
   | .alternativeCost cs => f.foldCostSpec acc cs
 
-partial def foldRuleModification {α : Type} (f : AstFold α) (acc : α) : RuleModification → α
+def foldRuleModification {α : Type} (f : AstFold α) (acc : α) (rm : RuleModification) : α :=
+  match rm with
   | .player r => f.foldStaticPlayerRule acc r
   | .play r => f.foldStaticPlayRule acc r
   | .combat r => f.foldStaticCombatRule acc r
@@ -426,7 +439,8 @@ partial def foldRuleModification {α : Type} (f : AstFold α) (acc : α) : RuleM
   | .costMod tgt mod _ =>
     let acc := f.foldCostTargetSpec acc tgt
     if f.sc acc then acc else f.foldCostModification acc mod
-  | .all rs => f.foldArray (foldRuleModification f) acc rs
+  | .all rs => f.foldArrayAttach rs acc (fun a r _ => foldRuleModification f a r)
+termination_by sizeOf rm
 
 def foldDestOwnerSpec {α : Type} (f : AstFold α) (acc : α) : DestOwnerSpec → α
   | .controller | .owner => acc
@@ -669,34 +683,44 @@ def foldForEachSpec {α : Type} (f : AstFold α) (acc : α) : ForEachSpec → α
 
 mutual
 
-partial def foldGrantedAbility {α : Type} (f : AstFold α) (acc : α) : GrantedAbility → α
+def foldGrantedAbility {α : Type} (f : AstFold α) (acc : α) (ga : GrantedAbility) : α :=
+  match ga with
   | .keyword kw => f.foldKeywordAbility acc kw
   | .activated ab => foldActivatedAbility f acc ab
   | .triggered ab => foldTriggeredAbility f acc ab
   | .static sa => foldStaticAbility f acc sa
+termination_by sizeOf ga
 
-partial def foldCustomTokenSpec {α : Type} (f : AstFold α) (acc : α) (cs : CustomTokenSpec) : α :=
-  let acc := f.foldOption f.expr.foldValueExpr acc cs.power?
-  let acc := f.foldOption f.expr.foldValueExpr acc cs.toughness?
-  let acc := f.foldArray f.foldKeywordAbility acc cs.keywords
-  f.foldArray (foldGrantedAbility f) acc cs.abilities
+def foldCustomTokenSpec {α : Type} (f : AstFold α) (acc : α) (cs : CustomTokenSpec) : α :=
+  match cs with
+  | ⟨_, _, _, _, _, power?, toughness?, _, keywords, abilities⟩ =>
+    let acc := f.foldOption f.expr.foldValueExpr acc power?
+    let acc := f.foldOption f.expr.foldValueExpr acc toughness?
+    let acc := f.foldArray f.foldKeywordAbility acc keywords
+    f.foldArrayAttach abilities acc (fun a ga _ => foldGrantedAbility f a ga)
+termination_by sizeOf cs
 
-partial def foldCopyModification {α : Type} (f : AstFold α) (acc : α) : CopyModification → α
+def foldCopyModification {α : Type} (f : AstFold α) (acc : α) (cm : CopyModification) : α :=
+  match cm with
   | .setName _ | .setBasePT _ _ | .addSupertypes _ | .addTypes _
   | .addSubtypes _ | .replaceCreatureSubtypes _ | .addColors _ | .removeSupertype _ => acc
   | .addKeywords ks => f.foldArray f.foldKeywordAbility acc ks
   | .addKeywordIfMissing _ kw => f.foldKeywordAbility acc kw
-  | .addAbilities abs => f.foldArray (foldGrantedAbility f) acc abs
+  | .addAbilities abs => f.foldArrayAttach abs acc (fun a ga _ => foldGrantedAbility f a ga)
+termination_by sizeOf cm
 
-partial def foldTokenSpec {α : Type} (f : AstFold α) (acc : α) : TokenSpec → α
+def foldTokenSpec {α : Type} (f : AstFold α) (acc : α) (ts : TokenSpec) : α :=
+  match ts with
   | .predefined _ | .namedCard _ => acc
   | .custom cs => foldCustomTokenSpec f acc cs
   | .copyOf ref mods =>
     let acc := f.expr.foldObjectExpr acc ref
-    if f.sc acc then acc else f.foldArray (foldCopyModification f) acc mods
+    if f.sc acc then acc else f.foldArrayAttach mods acc (fun a m _ => foldCopyModification f a m)
+termination_by sizeOf ts
 
-partial def foldStaticReplacementSpec {α : Type} (f : AstFold α) (acc : α) :
-    StaticReplacementSpec → α
+def foldStaticReplacementSpec {α : Type} (f : AstFold α) (acc : α)
+    (sr : StaticReplacementSpec) : α :=
+  match sr with
   | .entersTapped subj c? =>
     let acc := f.foldStaticSubject acc subj
     f.foldOption f.expr.foldCondition acc c?
@@ -711,10 +735,12 @@ partial def foldStaticReplacementSpec {α : Type} (f : AstFold α) (acc : α) :
   | .asEntersMayCopy flt dur mods _ =>
     let acc := f.expr.foldObjectFilter acc flt
     let acc := if f.sc acc then acc else f.expr.foldDurationExpr acc dur
-    if f.sc acc then acc else f.foldArray (foldCopyModification f) acc mods
+    if f.sc acc then acc else f.foldArrayAttach mods acc (fun a m _ => foldCopyModification f a m)
   | .exileInsteadOfDying sc tok? =>
     let acc := f.expr.foldObjectFilter acc sc
-    f.foldOption (foldTokenSpec f) acc tok?
+    match tok? with
+    | none => acc
+    | some tok => if f.sc acc then acc else foldTokenSpec f acc tok
   | .multiplyTokens w _ | .extraDraw w _ _ | .unspentManaBecomesColorless w
   | .modifyLifeGain w _ _ | .modifyLifeLoss w _ _ | .replaceDrawWithRevealUntil w _
   | .modifyMill w _ _ | .exileInsteadOfGraveyard w _ | .discardToLibraryTop w _ _ =>
@@ -745,14 +771,19 @@ partial def foldStaticReplacementSpec {α : Type} (f : AstFold α) (acc : α) :
     let acc := if f.sc acc then acc else f.expr.foldRecipientFilter acc rec
     if f.sc acc then acc else f.expr.foldValueExpr acc addAmt
   | .healOtherDamageWhenDealt subj => f.foldStaticSubject acc subj
-  | .all specs => f.foldArray (foldStaticReplacementSpec f) acc specs
+  | .all specs => f.foldArrayAttach specs acc (fun a s _ => foldStaticReplacementSpec f a s)
+termination_by sizeOf sr
 
-partial def foldEmblemSpec {α : Type} (f : AstFold α) (acc : α) (e : EmblemSpec) : α :=
-  let acc := f.foldArray (foldStaticAbility f) acc e.staticAbilities
-  let acc := f.foldArray (foldTriggeredAbility f) acc e.triggeredAbilities
-  f.foldArray (foldActivatedAbility f) acc e.activatedAbilities
+def foldEmblemSpec {α : Type} (f : AstFold α) (acc : α) (e : EmblemSpec) : α :=
+  match e with
+  | ⟨staticAbilities, triggeredAbilities, activatedAbilities⟩ =>
+    let acc := f.foldArrayAttach staticAbilities acc (fun a sa _ => foldStaticAbility f a sa)
+    let acc := f.foldArrayAttach triggeredAbilities acc (fun a ta _ => foldTriggeredAbility f a ta)
+    f.foldArrayAttach activatedAbilities acc (fun a aa _ => foldActivatedAbility f a aa)
+termination_by sizeOf e
 
-partial def foldCreateOp {α : Type} (f : AstFold α) (acc : α) : CreateOp → α
+def foldCreateOp {α : Type} (f : AstFold α) (acc : α) (op : CreateOp) : α :=
+  match op with
   | .tokens who cnt spec mods =>
     let acc := f.expr.foldPlayerExpr acc who
     let acc := if f.sc acc then acc else f.expr.foldValueExpr acc cnt
@@ -766,26 +797,34 @@ partial def foldCreateOp {α : Type} (f : AstFold α) (acc : α) : CreateOp → 
     let acc := if f.sc acc then acc else f.expr.foldValueExpr acc cnt
     let acc := if f.sc acc then acc else f.foldDestZoneSpec acc dest
     if f.sc acc then acc else f.foldEnterMods acc mods
+termination_by sizeOf op
 
-partial def foldDelayedTriggerSpec {α : Type} (f : AstFold α) (acc : α)
+def foldDelayedTriggerSpec {α : Type} (f : AstFold α) (acc : α)
     (d : DelayedTriggerSpec) : α :=
   if f.skipDelayed d then acc
   else
-    let acc := f.foldTriggerPattern acc d.pattern
-    let acc := if f.sc acc then acc else f.expr.foldDurationExpr acc d.duration
-    let acc := f.foldOption f.expr.foldCondition acc d.interveningIf?
-    if f.sc acc then acc else foldEffect f acc d.effect
+    match d with
+    | ⟨pattern, _, duration, _, interveningIf?, effect⟩ =>
+      let acc := f.foldTriggerPattern acc pattern
+      let acc := if f.sc acc then acc else f.expr.foldDurationExpr acc duration
+      let acc := f.foldOption f.expr.foldCondition acc interveningIf?
+      if f.sc acc then acc else foldEffect f acc effect
+termination_by sizeOf d
 
-partial def foldModalSpec {α : Type} (f : AstFold α) (acc : α) (m : ModalSpec) : α :=
-  let acc := f.expr.foldValueExpr acc m.minModes
-  let acc := if f.sc acc then acc else f.expr.foldValueExpr acc m.maxModes
-  let acc := f.foldOption (fun a (c, lo, hi) =>
-    let a := f.expr.foldCondition a c
-    let a := if f.sc a then a else f.expr.foldValueExpr a lo
-    if f.sc a then a else f.expr.foldValueExpr a hi) acc m.altCountIf?
-  f.foldArray (foldEffect f) acc m.modes
+def foldModalSpec {α : Type} (f : AstFold α) (acc : α) (m : ModalSpec) : α :=
+  match m with
+  | ⟨minModes, maxModes, altCountIf?, _, _, _, _, modes⟩ =>
+    let acc := f.expr.foldValueExpr acc minModes
+    let acc := if f.sc acc then acc else f.expr.foldValueExpr acc maxModes
+    let acc := f.foldOption (fun a (c, lo, hi) =>
+      let a := f.expr.foldCondition a c
+      let a := if f.sc a then a else f.expr.foldValueExpr a lo
+      if f.sc a then a else f.expr.foldValueExpr a hi) acc altCountIf?
+    f.foldArrayAttach modes acc (fun a eff _ => foldEffect f a eff)
+termination_by sizeOf m
 
-partial def foldInstallEffectOp {α : Type} (f : AstFold α) (acc : α) : InstallEffectOp → α
+def foldInstallEffectOp {α : Type} (f : AstFold α) (acc : α) (op : InstallEffectOp) : α :=
+  match op with
   | .applyContinuous dur aff mod =>
     let acc := f.expr.foldDurationExpr acc dur
     let acc := if f.sc acc then acc else f.expr.foldObjectExpr acc aff
@@ -797,8 +836,9 @@ partial def foldInstallEffectOp {α : Type} (f : AstFold α) (acc : α) : Instal
     let acc := f.expr.foldDurationExpr acc dur
     if f.sc acc then acc else foldStaticReplacementSpec f acc spec
   | .createDelayedTrigger spec => foldDelayedTriggerSpec f acc spec
+termination_by sizeOf op
 
-partial def foldInstruction {α : Type} (f : AstFold α) (acc : α) (instr : Instruction) : α :=
+def foldInstruction {α : Type} (f : AstFold α) (acc : α) (instr : Instruction) : α :=
   let acc := f.onInstruction instr acc
   if f.sc acc || f.skipInstructionChildren instr then acc
   else
@@ -817,7 +857,7 @@ partial def foldInstruction {α : Type} (f : AstFold α) (acc : α) (instr : Ins
     | .installEffect op => foldInstallEffectOp f acc op
     | .queueReflexiveTrigger ab => foldTriggeredAbility f acc ab
     | .noop => acc
-    | .seq steps => f.foldArray (foldInstruction f) acc steps
+    | .seq steps => f.foldArrayAttach steps acc (fun a s _ => foldInstruction f a s)
     | .bind v step cont =>
       let acc := foldInstruction f acc step
       if f.sc acc || f.skipBoundBody v then acc else foldInstruction f acc cont
@@ -850,38 +890,49 @@ partial def foldInstruction {α : Type} (f : AstFold α) (acc : α) (instr : Ins
       else
         let acc := foldInstruction f acc onA
         if f.sc acc then acc else foldInstruction f acc onB
+termination_by sizeOf instr
 
-partial def foldEffect {α : Type} (f : AstFold α) (acc : α) (eff : Effect) : α :=
+def foldEffect {α : Type} (f : AstFold α) (acc : α) (eff : Effect) : α :=
   if f.skipEffect eff then acc
   else
-    let acc := f.foldTargetSpec acc eff.targets
-    if f.sc acc then acc else foldInstruction f acc eff.body
+    match eff with
+    | ⟨targets, body⟩ =>
+      let acc := f.foldTargetSpec acc targets
+      if f.sc acc then acc else foldInstruction f acc body
+termination_by sizeOf eff
 
-partial def foldActivatedAbility {α : Type} (f : AstFold α) (acc : α)
+def foldActivatedAbility {α : Type} (f : AstFold α) (acc : α)
     (ab : ActivatedAbility) : α :=
   if f.skipActivated ab then acc
   else
-    let acc := f.foldCostSpec acc ab.cost
-    let acc := if f.sc acc then acc else foldEffect f acc ab.effect
-    let acc := f.foldOption f.expr.foldCondition acc ab.condition?
-    let acc := f.foldArray f.foldActivationCostReduction acc ab.costReductions
-    f.foldOption f.foldActivationMechanicTag acc ab.tag?
+    match ab with
+    | ⟨cost, effect, _, _, _, _, condition?, costReductions, tag?, _⟩ =>
+      let acc := f.foldCostSpec acc cost
+      let acc := if f.sc acc then acc else foldEffect f acc effect
+      let acc := f.foldOption f.expr.foldCondition acc condition?
+      let acc := f.foldArray f.foldActivationCostReduction acc costReductions
+      f.foldOption f.foldActivationMechanicTag acc tag?
+termination_by sizeOf ab
 
-partial def foldTriggeredAbility {α : Type} (f : AstFold α) (acc : α)
+def foldTriggeredAbility {α : Type} (f : AstFold α) (acc : α)
     (ab : TriggeredAbility) : α :=
   if f.skipTriggered ab then acc
   else
-    let acc := f.foldTriggerPattern acc ab.pattern
-    let acc := f.foldOption f.expr.foldCondition acc ab.interveningIf?
-    if f.sc acc then acc else foldEffect f acc ab.effect
+    match ab with
+    | ⟨_, pattern, _, interveningIf?, _, _, effect⟩ =>
+      let acc := f.foldTriggerPattern acc pattern
+      let acc := f.foldOption f.expr.foldCondition acc interveningIf?
+      if f.sc acc then acc else foldEffect f acc effect
+termination_by sizeOf ab
 
-partial def foldContinuousModification {α : Type} (f : AstFold α) (acc : α) :
-    ContinuousModification → α
+def foldContinuousModification {α : Type} (f : AstFold α) (acc : α)
+    (cm : ContinuousModification) : α :=
+  match cm with
   | .modifyTypes _ | .addAllCreatureTypes | .modifyColors _ | .loseAllAbilities => acc
   | .grantKeywords ks | .loseKeywords ks => f.foldArray f.foldKeywordAbility acc ks
-  | .grantActivated abs => f.foldArray (foldActivatedAbility f) acc abs
-  | .grantTriggered abs => f.foldArray (foldTriggeredAbility f) acc abs
-  | .grantStatic sas => f.foldArray (foldStaticAbility f) acc sas
+  | .grantActivated abs => f.foldArrayAttach abs acc (fun a ab _ => foldActivatedAbility f a ab)
+  | .grantTriggered abs => f.foldArrayAttach abs acc (fun a ab _ => foldTriggeredAbility f a ab)
+  | .grantStatic sas => f.foldArrayAttach sas acc (fun a sa _ => foldStaticAbility f a sa)
   | .copyActivatedFrom src => f.expr.foldObjectFilter acc src
   | .setBasePT p? t? =>
     let acc := f.foldOption f.expr.foldValueExpr acc p?
@@ -893,11 +944,13 @@ partial def foldContinuousModification {α : Type} (f : AstFold α) (acc : α) :
   | .exchangeControl o => f.expr.foldObjectExpr acc o
   | .becomeCopyOf src mods =>
     let acc := f.expr.foldObjectExpr acc src
-    if f.sc acc then acc else f.foldArray (foldCopyModification f) acc mods
+    if f.sc acc then acc else f.foldArrayAttach mods acc (fun a m _ => foldCopyModification f a m)
   | .applyRule r => f.foldRuleModification acc r
-  | .all ms => f.foldArray (foldContinuousModification f) acc ms
+  | .all ms => f.foldArrayAttach ms acc (fun a m _ => foldContinuousModification f a m)
+termination_by sizeOf cm
 
-partial def foldStaticAbility {α : Type} (f : AstFold α) (acc : α) : StaticAbility → α
+def foldStaticAbility {α : Type} (f : AstFold α) (acc : α) (sa : StaticAbility) : α :=
+  match sa with
   | .characteristicDefining cda => f.foldCdaSpec acc cda
   | .continuous cond? sc mod =>
     let acc := f.foldOption f.expr.foldCondition acc cond?
@@ -914,6 +967,7 @@ partial def foldStaticAbility {α : Type} (f : AstFold α) (acc : α) : StaticAb
     let acc := f.foldOption f.expr.foldCondition acc cond?
     if f.sc acc then acc else foldStaticReplacementSpec f acc spec
   | .enchantRestriction slot => f.foldTargetSlot acc slot
+termination_by sizeOf sa
 
 end
 

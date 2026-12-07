@@ -209,8 +209,8 @@ private def exactValueMap : Std.HashMap String ValueExpr :=
           return some (.subtypeCount cat objs)
   if let some rest := sl.dropPrefixLow? "for every " then
     let ws := splitWords rest
-    if ws.size >= 3 then
-      if let some n := parseNatWord? ws[0]! then
+    if hws : ws.size >= 3 then
+      if let some n := parseNatWord? ws[0] then
         if n > 0 then
           let tail := String.intercalate " " (ws.extract 1 ws.size).toList
           if let some (catStr, objStr) := splitFirstCI? tail " among " then
@@ -366,15 +366,15 @@ private partial def parseWithClauseAtom? (raw : String) : Option ObjectPred :=
       else
         let ws := splitWords pre
         let matchedKind? : Option (CounterKind × Nat) :=
-          if ws.size ≥ 2 then
-            match CounterKind.ofPrefix [lower ws[ws.size - 2]!, lower ws[ws.size - 1]!] with
+          if hws2 : ws.size ≥ 2 then
+            match CounterKind.ofPrefix [lower ws[ws.size - 2], lower ws[ws.size - 1]] with
             | some (k, 2) => some (k, 2)
             | _ =>
-              match CounterKind.ofPrefix [lower ws[ws.size - 1]!] with
+              match CounterKind.ofPrefix [lower ws[ws.size - 1]] with
               | some (k, 1) => some (k, 1)
               | _ => none
-          else if ws.size == 1 then
-            match CounterKind.ofPrefix [lower ws[0]!] with
+          else if hws1 : ws.size = 1 then
+            match CounterKind.ofPrefix [lower ws[0]] with
             | some (k, 1) => some (k, 1)
             | _ => none
           else none
@@ -878,18 +878,19 @@ def parseCounterSpec? (raw : String) : Option (CounterKind × ValueExpr) := Id.r
     (dropSuffixCI? s " counters").orElse (fun _ => dropSuffixCI? s " counter")
   let some core := core? | return none
   let cws := splitWordsRaw core
-  if cws.size < 2 then return none
-  if cws.size >= 3 then
-    if let some (kind, kLen) := CounterKind.ofPrefix [lower cws[cws.size - 2]!, lower cws[cws.size - 1]!] then
-      if kLen == 2 then
-        let cntStr := String.intercalate " " (cws.extract 0 (cws.size - 2)).toList
+  if hcws : cws.size < 2 then return none
+  else
+    if hcws3 : cws.size >= 3 then
+      if let some (kind, kLen) := CounterKind.ofPrefix [lower cws[cws.size - 2], lower cws[cws.size - 1]] then
+        if kLen == 2 then
+          let cntStr := String.intercalate " " (cws.extract 0 (cws.size - 2)).toList
+          if let some v := parseCountVal? cntStr then
+            return some (kind, v)
+    if let some (kind, kLen) := CounterKind.ofPrefix [lower cws[cws.size - 1]] then
+      if kLen == 1 then
+        let cntStr := String.intercalate " " (cws.extract 0 (cws.size - 1)).toList
         if let some v := parseCountVal? cntStr then
           return some (kind, v)
-  if let some (kind, kLen) := CounterKind.ofPrefix [lower cws[cws.size - 1]!] then
-    if kLen == 1 then
-      let cntStr := String.intercalate " " (cws.extract 0 (cws.size - 1)).toList
-      if let some v := parseCountVal? cntStr then
-        return some (kind, v)
-  return none
+    return none
 
 end Mtg.Engine.Parser

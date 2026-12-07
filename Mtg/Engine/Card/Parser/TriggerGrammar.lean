@@ -120,13 +120,14 @@ private abbrev AtomicTriggerResult :=
   let restThe ← sl.dropPrefixLow? "the "
   let (ordCtr, onSubj) ← splitFirstCI? restThe " counter is put on "
   let ws := splitWords ordCtr
-  guard (ws.size >= 2)
-  let ord ← parseOrdinalWord? ws[0]!
-  let kWords := (ws.extract 1 ws.size).toList.map lower
-  let (k, consumed) ← CounterKind.ofPrefix kWords
-  guard (consumed == kWords.length)
-  let (pred, _) ← parseTriggerSubjectPred? onSubj cardName
-  return (.putCounters none (some k) pred, .counterThreshold k #[ord], .unlimited, #[.battlefield])
+  if hws : ws.size >= 2 then
+    let ord ← parseOrdinalWord? ws[0]
+    let kWords := (ws.extract 1 ws.size).toList.map lower
+    let (k, consumed) ← CounterKind.ofPrefix kWords
+    guard (consumed == kWords.length)
+    let (pred, _) ← parseTriggerSubjectPred? onSubj cardName
+    return (.putCounters none (some k) pred, .counterThreshold k #[ord], .unlimited, #[.battlefield])
+  else none
 
 @[noinline] private def parsePlayerLedCastTrigger?
     (recParse : String → String → Option AtomicTriggerResult)
@@ -188,8 +189,8 @@ private abbrev AtomicTriggerResult :=
     let afterPoss? := (dropPrefixCI? coreTurn "your ").orElse (fun _ => dropPrefixCI? coreTurn "their ")
     if let some afterPoss := afterPoss? then
       let cws := splitWords afterPoss
-      if cws.size >= 2 then
-        if let some ord := parseOrdinalWord? cws[0]! then
+      if hcws : cws.size >= 2 then
+        if let some ord := parseOrdinalWord? cws[0] then
           let tailW := String.intercalate " " (cws.extract 1 cws.size).toList
           let tailCore := (dropSuffixCI? tailW " spell").getD tailW
           let pred : ObjectPred :=

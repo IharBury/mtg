@@ -29,8 +29,8 @@ def parseExprCountRange? (raw : String) : Option (ExprCountRange × String) :=
     some (.anyNumber, rest)
   else if let some rest := sl.dropPrefixLow? "up to " then
     let ws := splitWordsRaw rest
-    if ws.size >= 2 then
-      match parseCountVal? ws[0]! with
+    if hws : ws.size >= 2 then
+      match parseCountVal? ws[0] with
       | some v =>
         some (.upTo v, String.intercalate " " (ws.extract 1 ws.size).toList)
       | none =>
@@ -48,8 +48,8 @@ def parseExprCountRange? (raw : String) : Option (ExprCountRange × String) :=
     else none
   else
     let ws := splitWordsRaw sl.orig
-    if ws.size >= 2 then
-      match parseCountVal? ws[0]! with
+    if hws : ws.size >= 2 then
+      match parseCountVal? ws[0] with
       | some v =>
         some (.exact v, String.intercalate " " (ws.extract 1 ws.size).toList)
       | none => none

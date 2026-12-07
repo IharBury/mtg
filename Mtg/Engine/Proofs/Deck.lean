@@ -1,10 +1,14 @@
 import Mtg.Engine.Deck
+import Mtg.Engine.Proofs.Primitives
+import Mtg.Engine.Proofs.CardAst
 
 /-!
 # Deck Contract Proofs (`Mtg.Engine.Proofs.Deck`)
 
 Non-precompiled Tier-B kernel-checked post-condition theorem suite for
-`Mtg.Engine.Deck` (`countNames`, `validateDeck`, `isLegalDeck`).
+`Mtg.Engine.Deck` (`countNames`, `validateDeck`, `isLegalDeck`,
+`colorSetSubset`, `cardFullColorIdentity`, `validateCommanderDeck`,
+and `isLegalCommanderDeck`).
 -/
 
 namespace Mtg.Engine
@@ -373,5 +377,769 @@ theorem isLegalDeck_eq_true_iff (fmt : Format) (cards : Array CardDef) :
     simp
   | error _ =>
     simp
+
+/-! ### `colorSetSubset` & `cardFullColorIdentity` -/
+
+theorem colorSetSubset_iff (sub sup : ColorSet) :
+    colorSetSubset sub sup = true ↔ ∀ c : Color, sub.contains c = true → sup.contains c = true := by
+  unfold colorSetSubset
+  simp only [List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true']
+  constructor
+  · intro h c hc
+    have := h c (Color.all_complete c)
+    rcases this with hfalse | htrue
+    · rw [hc] at hfalse; cases hfalse
+    · exact htrue
+  · intro h c _
+    cases hsub : sub.contains c
+    · exact Or.inl rfl
+    · exact Or.inr (h c hsub)
+
+theorem colorSetSubset_refl (s : ColorSet) : colorSetSubset s s = true :=
+  (colorSetSubset_iff s s).mpr (fun _ hc => hc)
+
+theorem colorSetSubset_trans {a b c : ColorSet}
+    (hab : colorSetSubset a b = true) (hbc : colorSetSubset b c = true) :
+    colorSetSubset a c = true :=
+  (colorSetSubset_iff a c).mpr (fun col ha =>
+    (colorSetSubset_iff b c).mp hbc col ((colorSetSubset_iff a b).mp hab col ha))
+
+theorem colorSetSubset_union_left (a b : ColorSet) :
+    colorSetSubset a (a.union b) = true :=
+  (colorSetSubset_iff a (a.union b)).mpr (fun col ha => by
+    rw [ColorSet.union_contains, ha]; rfl)
+
+theorem colorSetSubset_union_right (a b : ColorSet) :
+    colorSetSubset b (a.union b) = true :=
+  (colorSetSubset_iff b (a.union b)).mpr (fun col hb => by
+    rw [ColorSet.union_contains, hb]; simp)
+
+theorem cardFullColorIdentity_otherFace_none (c : CardDef) (h : c.otherFace = none) :
+    cardFullColorIdentity c = faceFullColorIdentity c := by
+  unfold cardFullColorIdentity
+  rw [h]
+
+theorem cardFullColorIdentity_otherFace_some (c back : CardDef) (h : c.otherFace = some back) :
+    cardFullColorIdentity c = (faceFullColorIdentity c).union (faceFullColorIdentity back) := by
+  unfold cardFullColorIdentity
+  rw [h]
+
+private theorem instructionManaColors_preserves_subset :
+    instructionManaColors.Preserves (fun a b => colorSetSubset a b = true) :=
+  { expr := ExprFold.default_preserves_preorder _ colorSetSubset_refl (fun _ _ _ => colorSetSubset_trans)
+    onKeyword := fun kw a => colorSetSubset_union_left a (keywordColors kw)
+    onRecipientExpr := fun _ a => colorSetSubset_refl a
+    onInstruction := fun instr a => by
+      dsimp only [instructionManaColors]
+      match instr with
+      | .player (.addMana _ mp) => exact colorSetSubset_union_left a _
+      | .unlessPays _ cs _ => exact colorSetSubset_union_left a _
+      | .optional _ (some opt) _ _ maxTimes =>
+        match maxTimes with
+        | 1 => exact colorSetSubset_union_left a _
+        | 0 | _ + 2 => exact colorSetSubset_refl a
+      | .optional _ none _ _ _ => exact colorSetSubset_refl a
+      | .moveZone .. | .create .. | .permanent .. | .damage .. | .life ..
+      | .turn .. | .stack .. | .installEffect .. | .queueReflexiveTrigger ..
+      | .noop | .seq .. | .bind .. | .ifCond .. | .chooseModes .. | .forEach ..
+      | .repeatWhile .. | .councilsDilemma .. =>
+        exact colorSetSubset_refl a
+      | .player (.drawCards ..) | .player (.scry ..) | .player (.surveil ..)
+      | .player (.inspectLibrary ..) | .player (.searchLibrary ..) | .player (.reveal ..)
+      | .player (.shuffle ..) | .player (.proliferate ..) | .player (.temptWithRing ..)
+      | .player (.explore ..) | .player (.amass ..) | .player (.connive ..)
+      | .player (.empowerPlaneswalker ..) | .player (.discover ..)
+      | .player (.setStatus ..) | .player (.choose ..)
+      | .player (.giveCounters ..) | .player (.secretNumberBid ..)
+      | .player (.flipCoin ..) | .player (.rollDie ..) =>
+        exact colorSetSubset_refl a }
+
+private theorem foldl_colorSetSubset {α : Type} (xs : Array α) (init : ColorSet)
+    (step : ColorSet → α → ColorSet)
+    (hstep : ∀ acc x, colorSetSubset acc (step acc x) = true) :
+    colorSetSubset init (xs.foldl step init) = true := by
+  rw [← Array.foldl_toList]
+  have hlist : ∀ (l : List α) (a : ColorSet),
+      colorSetSubset a (l.foldl step a) = true := by
+    intro l
+    induction l with
+    | nil => intro a; exact colorSetSubset_refl a
+    | cons x rest ih =>
+      intro a
+      simp only [List.foldl_cons]
+      exact colorSetSubset_trans (hstep a x) (ih (step a x))
+  exact hlist xs.toList init
+
+theorem faceColorIdentity_subset_faceFullColorIdentity (c : CardDef) :
+    colorSetSubset c.faceColorIdentity (faceFullColorIdentity c) = true := by
+  unfold faceFullColorIdentity
+  dsimp only
+  let s0 := c.faceColorIdentity
+  let s1 := c.keywords.foldl (fun acc kw => acc.union (keywordColors kw)) s0
+  let s2 := c.additionalCosts.foldl (fun acc ac => acc.union (costSpecColors ac.cost)) s1
+  let s4 := c.activatedAbilities.foldl (fun acc ab =>
+    let a1 := acc.union (costSpecColors ab.cost)
+    instructionManaColors.foldEffect a1 ab.effect) s2
+  let s5 := c.triggeredAbilities.foldl (fun acc ab => instructionManaColors.foldEffect acc ab.effect) s4
+  let s6 := c.staticAbilities.foldl (fun acc ab => instructionManaColors.foldStaticAbility acc ab) s5
+  let s7 := match c.spellEffect with
+    | some eff => instructionManaColors.foldEffect s6 eff
+    | none => s6
+  let s8 := match c.adventure with
+    | some adv =>
+      let a0 := s7.union adv.manaCost.colors
+      match adv.spellEffect with
+      | some eff => instructionManaColors.foldEffect a0 eff
+      | none => a0
+    | none => s7
+  have h1 : colorSetSubset s0 s1 = true :=
+    foldl_colorSetSubset c.keywords s0 (fun acc kw => acc.union (keywordColors kw))
+      (fun a kw => colorSetSubset_union_left a (keywordColors kw))
+  have h2 : colorSetSubset s0 s2 = true :=
+    colorSetSubset_trans h1
+      (foldl_colorSetSubset c.additionalCosts s1 (fun acc ac => acc.union (costSpecColors ac.cost))
+        (fun a ac => colorSetSubset_union_left a (costSpecColors ac.cost)))
+  have h3 : colorSetSubset s0 s4 = true :=
+    colorSetSubset_trans h2
+      (foldl_colorSetSubset c.activatedAbilities s2
+        (fun acc ab => instructionManaColors.foldEffect (acc.union (costSpecColors ab.cost)) ab.effect)
+        (fun a ab =>
+          colorSetSubset_trans (colorSetSubset_union_left a (costSpecColors ab.cost))
+            (AstFold.foldEffect_rel instructionManaColors_preserves_subset _ ab.effect)))
+  have h4 : colorSetSubset s0 s5 = true :=
+    colorSetSubset_trans h3
+      (foldl_colorSetSubset c.triggeredAbilities s4
+        (fun acc ab => instructionManaColors.foldEffect acc ab.effect)
+        (fun a ab => AstFold.foldEffect_rel instructionManaColors_preserves_subset a ab.effect))
+  have h5 : colorSetSubset s0 s6 = true :=
+    colorSetSubset_trans h4
+      (foldl_colorSetSubset c.staticAbilities s5
+        (fun acc ab => instructionManaColors.foldStaticAbility acc ab)
+        (fun a ab => AstFold.foldStaticAbility_rel instructionManaColors_preserves_subset a ab))
+  have h6 : colorSetSubset s6 s7 = true := by
+    change colorSetSubset s6 (match c.spellEffect with
+      | some eff => instructionManaColors.foldEffect s6 eff
+      | none => s6) = true
+    cases c.spellEffect with
+    | none => exact colorSetSubset_refl s6
+    | some eff => exact AstFold.foldEffect_rel instructionManaColors_preserves_subset s6 eff
+  have h6' : colorSetSubset s0 s7 = true := colorSetSubset_trans h5 h6
+  have h7 : colorSetSubset s7 s8 = true := by
+    change colorSetSubset s7 (match c.adventure with
+      | some adv =>
+        let a0 := s7.union adv.manaCost.colors
+        match adv.spellEffect with
+        | some eff => instructionManaColors.foldEffect a0 eff
+        | none => a0
+      | none => s7) = true
+    cases c.adventure with
+    | none => exact colorSetSubset_refl s7
+    | some adv =>
+      dsimp only
+      have ha := colorSetSubset_union_left s7 adv.manaCost.colors
+      cases adv.spellEffect with
+      | none => exact ha
+      | some eff =>
+        exact colorSetSubset_trans ha (AstFold.foldEffect_rel instructionManaColors_preserves_subset _ eff)
+  have h7' : colorSetSubset s0 s8 = true := colorSetSubset_trans h6' h7
+  have h8 : colorSetSubset s8 (match c.prepareFace with
+      | some pf =>
+        let a0 := s8.union pf.manaCost.colors
+        match pf.spellEffect with
+        | some eff => instructionManaColors.foldEffect a0 eff
+        | none => a0
+      | none => s8) = true := by
+    cases c.prepareFace with
+    | none => exact colorSetSubset_refl s8
+    | some pf =>
+      dsimp only
+      have ha := colorSetSubset_union_left s8 pf.manaCost.colors
+      cases pf.spellEffect with
+      | none => exact ha
+      | some eff =>
+        exact colorSetSubset_trans ha (AstFold.foldEffect_rel instructionManaColors_preserves_subset _ eff)
+  exact colorSetSubset_trans h7' h8
+
+theorem faceColorIdentity_subset_cardFullColorIdentity (c : CardDef) :
+    colorSetSubset c.faceColorIdentity (cardFullColorIdentity c) = true := by
+  cases h : c.otherFace with
+  | none =>
+    rw [cardFullColorIdentity_otherFace_none c h]
+    exact faceColorIdentity_subset_faceFullColorIdentity c
+  | some back =>
+    rw [cardFullColorIdentity_otherFace_some c back h]
+    exact colorSetSubset_trans (faceColorIdentity_subset_faceFullColorIdentity c)
+      (colorSetSubset_union_left _ _)
+
+theorem otherFace_faceColorIdentity_subset_cardFullColorIdentity (c back : CardDef)
+    (h : c.otherFace = some back) :
+    colorSetSubset back.faceColorIdentity (cardFullColorIdentity c) = true := by
+  rw [cardFullColorIdentity_otherFace_some c back h]
+  exact colorSetSubset_trans (faceColorIdentity_subset_faceFullColorIdentity back)
+    (colorSetSubset_union_right _ _)
+
+/-! ### Commander Deck Validation (`validateCommanderDeck`, `isLegalCommanderDeck`) -/
+
+private theorem checkEligibleCommanders_ok_iff (cmds : List CardDef) :
+    checkEligibleCommanders cmds = .ok () ↔
+      ∀ cmd ∈ cmds, isEligibleCommander cmd = true := by
+  induction cmds with
+  | nil => simp [checkEligibleCommanders]
+  | cons cmd rest ih =>
+    unfold checkEligibleCommanders
+    cases hel : isEligibleCommander cmd with
+    | false =>
+      simp only [Bool.not_false, ↓reduceIte]
+      constructor
+      · intro h; cases h
+      · intro hall
+        have := hall cmd List.mem_cons_self
+        rw [hel] at this; cases this
+    | true =>
+      simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, ih]
+      constructor
+      · intro h x hx
+        rcases List.mem_cons.mp hx with rfl | htail
+        · exact hel
+        · exact h x htail
+      · intro h x htail
+        exact h x (List.mem_cons_of_mem _ htail)
+
+private theorem checkCommanderCounts_ok_iff (allCards : Array CardDef)
+    (counts : List (String × Nat)) :
+    checkCommanderCounts allCards counts = .ok () ↔
+      ∀ name n, (name, n) ∈ counts →
+        match
+          (match allCards.find? (fun c => c.name == name) with
+           | some c => commanderDeckCopyLimit? c
+           | none => some 1) with
+        | some maxAllowed => n ≤ maxAllowed
+        | none => True := by
+  induction counts with
+  | nil => simp [checkCommanderCounts]
+  | cons p rest ih =>
+    rcases p with ⟨name, n⟩
+    unfold checkCommanderCounts
+    dsimp only
+    cases hfind : allCards.find? (fun c => c.name == name) with
+    | none =>
+      by_cases hgt : n > 1
+      · simp only [hgt, ↓reduceIte]
+        constructor
+        · intro herr; cases herr
+        · intro hall
+          have hle := hall name n List.mem_cons_self
+          simp only [hfind] at hle
+          omega
+      · simp only [hgt, ↓reduceIte]
+        rw [ih]
+        constructor
+        · intro h name' n' hmem
+          rcases List.mem_cons.mp hmem with hhead | htail
+          · cases hhead
+            simp only [hfind]
+            omega
+          · exact h name' n' htail
+        · intro h name' n' htail
+          exact h name' n' (List.mem_cons_of_mem _ htail)
+    | some c =>
+      dsimp only
+      cases hlim : commanderDeckCopyLimit? c with
+      | none =>
+        dsimp only
+        rw [ih]
+        constructor
+        · intro h name' n' hmem
+          rcases List.mem_cons.mp hmem with hhead | htail
+          · cases hhead
+            simp only [hfind, hlim]
+          · exact h name' n' htail
+        · intro h name' n' htail
+          exact h name' n' (List.mem_cons_of_mem _ htail)
+      | some maxAllowed =>
+        dsimp only
+        by_cases hgt : n > maxAllowed
+        · simp only [hgt, ↓reduceIte]
+          constructor
+          · intro herr; cases herr
+          · intro hall
+            have hle := hall name n List.mem_cons_self
+            simp only [hfind, hlim] at hle
+            omega
+        · simp only [hgt, ↓reduceIte]
+          rw [ih]
+          constructor
+          · intro h name' n' hmem
+            rcases List.mem_cons.mp hmem with hhead | htail
+            · cases hhead
+              simp only [hfind, hlim]
+              omega
+            · exact h name' n' htail
+          · intro h name' n' htail
+            exact h name' n' (List.mem_cons_of_mem _ htail)
+
+private theorem checkCommanderCounts_countNames_ok_iff (allCards : Array CardDef) :
+    checkCommanderCounts allCards (countNames allCards) = .ok () ↔
+      ∀ (name : String) (c : CardDef) (maxAllowed : Nat),
+        allCards.find? (fun card => card.name == name) = some c →
+        commanderDeckCopyLimit? c = some maxAllowed →
+        allCards.toList.countP (fun card => card.name == name) ≤ maxAllowed := by
+  rw [checkCommanderCounts_ok_iff]
+  constructor
+  · intro h name c maxAllowed hfind hlim
+    have hpos : 0 < allCards.toList.countP (fun card => card.name == name) :=
+      (countP_pos_iff_exists_find? allCards name).mpr ⟨c, hfind⟩
+    have hmem : (name, allCards.toList.countP (fun card => card.name == name)) ∈ countNames allCards :=
+      (countNames_mem_iff allCards name _).mpr ⟨rfl, hpos⟩
+    have hcheck := h name _ hmem
+    simp only [hfind, hlim] at hcheck
+    exact hcheck
+  · intro h name n hmem
+    have ⟨hcnt, hpos⟩ := (countNames_mem_iff allCards name n).mp hmem
+    have ⟨c, hfind⟩ := (countP_pos_iff_exists_find? allCards name).mp (hcnt ▸ hpos)
+    cases hlim : commanderDeckCopyLimit? c with
+    | none => simp only [hfind, hlim]
+    | some maxAllowed =>
+      simp only [hfind, hlim]
+      rw [hcnt]
+      exact h name c maxAllowed hfind hlim
+
+private theorem collectExtraColorCandidates_ok_iff (cmdCI : ColorSet)
+    (anyBasicLandsAllowed : Bool) (rbs : Array RulebreakerSpec) (extraColorSpecs : Array ObjectPred)
+    (cs : List CardDef) (acc out : Array CardDef) :
+    collectExtraColorCandidates cmdCI anyBasicLandsAllowed rbs extraColorSpecs cs acc = .ok out ↔
+      (∀ card ∈ cs.filter (fun card => !cardDirectlyAllowedInCommanderCI cmdCI anyBasicLandsAllowed rbs card),
+        extraColorSpecs.any (cardMatchesDeckPred card) = true) ∧
+      out.toList = acc.toList ++ cs.filter (fun card => !cardDirectlyAllowedInCommanderCI cmdCI anyBasicLandsAllowed rbs card) := by
+  induction cs generalizing acc with
+  | nil =>
+    unfold collectExtraColorCandidates
+    simp only [Except.ok.injEq, List.filter_nil, List.not_mem_nil, false_implies, implies_true,
+      List.append_nil, true_and]
+    constructor
+    · intro h; subst h; rfl
+    · intro h; exact Array.ext' h.symm
+  | cons card rest ih =>
+    unfold collectExtraColorCandidates
+    cases hdir : cardDirectlyAllowedInCommanderCI cmdCI anyBasicLandsAllowed rbs card with
+    | true =>
+      simp only [↓reduceIte, List.filter_cons, hdir, Bool.not_true, Bool.false_eq_true]
+      exact ih acc
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte, List.filter_cons, hdir, Bool.not_false]
+      cases hex : extraColorSpecs.any (cardMatchesDeckPred card) with
+      | false =>
+        simp only [Bool.false_eq_true, ↓reduceIte]
+        constructor
+        · intro herr; cases herr
+        · rintro ⟨hall, _⟩
+          have := hall card List.mem_cons_self
+          rw [hex] at this; cases this
+      | true =>
+        simp only [↓reduceIte]
+        rw [ih (acc.push card)]
+        simp only [Array.toList_push, List.append_assoc, List.singleton_append]
+        constructor
+        · rintro ⟨hrest, hout⟩
+          refine ⟨fun c hc => ?_, hout⟩
+          rcases List.mem_cons.mp hc with rfl | htail
+          · exact hex
+          · exact hrest c htail
+        · rintro ⟨hall, hout⟩
+          exact ⟨fun c hc => hall c (List.mem_cons_of_mem _ hc), hout⟩
+
+private theorem collectExtraColorCandidates_exists_ok (cmdCI : ColorSet)
+    (anyBasicLandsAllowed : Bool) (rbs : Array RulebreakerSpec) (extraColorSpecs : Array ObjectPred)
+    (cs : List CardDef) (acc : Array CardDef)
+    (hvalid : ∀ card ∈ cs.filter (fun card => !cardDirectlyAllowedInCommanderCI cmdCI anyBasicLandsAllowed rbs card),
+      extraColorSpecs.any (cardMatchesDeckPred card) = true) :
+    ∃ out, collectExtraColorCandidates cmdCI anyBasicLandsAllowed rbs extraColorSpecs cs acc = .ok out ∧
+      out.toList = acc.toList ++ cs.filter (fun card => !cardDirectlyAllowedInCommanderCI cmdCI anyBasicLandsAllowed rbs card) := by
+  refine ⟨(acc.toList ++ cs.filter (fun card => !cardDirectlyAllowedInCommanderCI cmdCI anyBasicLandsAllowed rbs card)).toArray, ?_, by simp⟩
+  exact (collectExtraColorCandidates_ok_iff cmdCI anyBasicLandsAllowed rbs extraColorSpecs cs acc _).mpr ⟨hvalid, by simp⟩
+
+private theorem checkExpandedColorIdentity_ok_iff (expanded : ColorSet) (cs : List CardDef) :
+    checkExpandedColorIdentity expanded cs = .ok () ↔
+      ∀ card ∈ cs, colorSetSubset (cardFullColorIdentity card) expanded = true := by
+  induction cs with
+  | nil => simp [checkExpandedColorIdentity]
+  | cons card rest ih =>
+    unfold checkExpandedColorIdentity
+    cases hsub : colorSetSubset (cardFullColorIdentity card) expanded with
+    | false =>
+      simp only [Bool.not_false, ↓reduceIte]
+      constructor
+      · intro herr; cases herr
+      · intro hall
+        have := hall card List.mem_cons_self
+        rw [hsub] at this; cases this
+    | true =>
+      simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, ih]
+      constructor
+      · intro h c hc
+        rcases List.mem_cons.mp hc with rfl | htail
+        · exact hsub
+        · exact h c htail
+      · intro h c htail
+        exact h c (List.mem_cons_of_mem _ htail)
+
+private theorem validateExtraColorTail_ok_iff (cmdCI : ColorSet)
+    (anyBasicLandsAllowed : Bool) (rbs : Array RulebreakerSpec)
+    (extraColorSpecs : Array ObjectPred) (cards : Array CardDef) (extraColor? : Option Color) :
+    (Except.bind (collectExtraColorCandidates cmdCI anyBasicLandsAllowed rbs extraColorSpecs cards.toList #[]) fun extraCandidates =>
+       if h : 0 < extraCandidates.size then
+         match extraColor? with
+         | some ec =>
+           Except.bind (checkExpandedColorIdentity (cmdCI.insert ec) extraCandidates.toList) fun _ => Except.ok ()
+         | none =>
+           if (Color.all.filter fun col =>
+                !cmdCI.contains col &&
+                  extraCandidates.all fun card =>
+                    colorSetSubset (cardFullColorIdentity card) (cmdCI.insert col)).isEmpty = true then
+             Except.bind (Except.error (CommanderDeckError.invalidColorIdentity extraCandidates[0].name)) fun (_ : Unit) => Except.ok ()
+           else Except.ok ()
+       else Except.ok ()) = .ok () ↔
+    let extraCands := cards.toList.filter fun card =>
+      !cardDirectlyAllowedInCommanderCI cmdCI anyBasicLandsAllowed rbs card
+    (∀ card ∈ extraCands, extraColorSpecs.any (cardMatchesDeckPred card) = true) ∧
+    (extraCands ≠ [] →
+      match extraColor? with
+      | some ec =>
+        ∀ card ∈ extraCands, colorSetSubset (cardFullColorIdentity card) (cmdCI.insert ec) = true
+      | none =>
+        ∃ col : Color, cmdCI.contains col = false ∧
+          ∀ card ∈ extraCands, colorSetSubset (cardFullColorIdentity card) (cmdCI.insert col) = true) := by
+  dsimp only
+  let extraCandsList := cards.toList.filter fun card =>
+    !cardDirectlyAllowedInCommanderCI cmdCI anyBasicLandsAllowed rbs card
+  cases hcoll : collectExtraColorCandidates cmdCI anyBasicLandsAllowed rbs extraColorSpecs cards.toList #[] with
+  | error e =>
+    simp only [Except.bind]
+    constructor
+    · intro h; cases h
+    · rintro ⟨hvalid, _⟩
+      have ⟨out, hok, _⟩ := collectExtraColorCandidates_exists_ok cmdCI anyBasicLandsAllowed rbs
+        extraColorSpecs cards.toList #[] hvalid
+      rw [hcoll] at hok; cases hok
+  | ok extraCandidates =>
+    have ⟨hcollValid, hcollList⟩ :=
+      (collectExtraColorCandidates_ok_iff cmdCI anyBasicLandsAllowed rbs extraColorSpecs
+        cards.toList #[] extraCandidates).mp hcoll
+    simp only [List.nil_append] at hcollList
+    simp only [Except.bind]
+    by_cases hpos : 0 < extraCandidates.size
+    · have hneList : extraCandsList ≠ [] := by
+        intro hnil
+        have hsz0 : extraCandidates.toList.length = 0 := by
+          rw [hcollList]; exact congrArg List.length hnil
+        simp only [Array.length_toList] at hsz0
+        omega
+      simp only [hpos, ↓reduceDIte]
+      cases extraColor? with
+      | some ec =>
+        simp only
+        cases hce : checkExpandedColorIdentity (cmdCI.insert ec) extraCandidates.toList with
+        | error e =>
+          simp only
+          constructor
+          · intro h; cases h
+          · rintro ⟨_, hexp⟩
+            have hok := (checkExpandedColorIdentity_ok_iff (cmdCI.insert ec) extraCandidates.toList).mpr
+              (by rw [hcollList]; exact hexp hneList)
+            rw [hce] at hok; cases hok
+        | ok u =>
+          cases u
+          have hexp := (checkExpandedColorIdentity_ok_iff (cmdCI.insert ec) extraCandidates.toList).mp hce
+          rw [hcollList] at hexp
+          simp only
+          constructor
+          · intro _; exact ⟨hcollValid, fun _ => hexp⟩
+          · intro _; trivial
+      | none =>
+        simp only
+        generalize hvcEq : (Color.all.filter fun col =>
+          !cmdCI.contains col &&
+            extraCandidates.all fun card =>
+              colorSetSubset (cardFullColorIdentity card) (cmdCI.insert col)) = validColors
+        have hvc_iff : validColors.isEmpty = false ↔
+            ∃ col : Color, cmdCI.contains col = false ∧
+              ∀ card ∈ extraCandsList,
+                colorSetSubset (cardFullColorIdentity card) (cmdCI.insert col) = true := by
+          have hne_iff : validColors.isEmpty = false ↔ ∃ col, col ∈ validColors := by
+            cases validColors with
+            | nil => simp
+            | cons x xs => simp
+          rw [hne_iff, ← hvcEq]
+          constructor
+          · rintro ⟨col, hcol⟩
+            simp only [List.mem_filter, Bool.and_eq_true, Bool.not_eq_true',
+              Array.all_eq_true_iff_forall_mem] at hcol
+            refine ⟨col, hcol.2.1, fun card hcard => ?_⟩
+            have hmemArr : card ∈ extraCandidates := Array.mem_def.mpr (by rw [hcollList]; exact hcard)
+            exact hcol.2.2 card hmemArr
+          · rintro ⟨col, hnot, hall⟩
+            refine ⟨col, ?_⟩
+            simp only [List.mem_filter, Color.all_complete, true_and,
+              Bool.and_eq_true, Bool.not_eq_true', Array.all_eq_true_iff_forall_mem]
+            refine ⟨hnot, fun card hcard => hall card (by dsimp only [extraCandsList]; rw [← hcollList]; exact Array.mem_def.mp hcard)⟩
+        cases hvc : validColors.isEmpty with
+        | true =>
+          simp only [↓reduceIte]
+          constructor
+          · intro h; cases h
+          · rintro ⟨_, hexp⟩
+            have hfalse := hvc_iff.mpr (hexp hneList)
+            rw [hvc] at hfalse; cases hfalse
+        | false =>
+          simp only [Bool.false_eq_true, ↓reduceIte]
+          have hexists := hvc_iff.mp hvc
+          constructor
+          · intro _; exact ⟨hcollValid, fun _ => hexists⟩
+          · intro _; trivial
+    · have hnilList : extraCandsList = [] := by
+        have hsz0 : extraCandidates.size = 0 := by omega
+        have hlen0 : (cards.toList.filter fun card =>
+            !cardDirectlyAllowedInCommanderCI cmdCI anyBasicLandsAllowed rbs card).length = 0 := by
+          rw [← hcollList, Array.length_toList]; exact hsz0
+        exact List.eq_nil_of_length_eq_zero hlen0
+      simp only [hpos, ↓reduceDIte]
+      constructor
+      · intro _; exact ⟨hcollValid, fun hne => False.elim (hne hnilList)⟩
+      · intro _; trivial
+
+private theorem validateAfterCounts_none_ok_iff (allCards cards : Array CardDef)
+    (cmdCI : ColorSet) (anyBasicLandsAllowed : Bool) (rbs : Array RulebreakerSpec)
+    (extraColorSpecs : Array ObjectPred) :
+    (Except.bind (checkCommanderCounts allCards (countNames allCards)) fun _ =>
+       Except.bind (collectExtraColorCandidates cmdCI anyBasicLandsAllowed rbs extraColorSpecs cards.toList #[]) fun extraCandidates =>
+         if h : 0 < extraCandidates.size then
+           if (Color.all.filter fun col =>
+                !cmdCI.contains col &&
+                  extraCandidates.all fun card =>
+                    colorSetSubset (cardFullColorIdentity card) (cmdCI.insert col)).isEmpty = true then
+             Except.bind (Except.error (CommanderDeckError.invalidColorIdentity extraCandidates[0].name)) fun (_ : Unit) => Except.ok ()
+           else Except.ok ()
+         else Except.ok ()) = .ok () ↔
+    (∀ (name : String) (c : CardDef) (maxAllowed : Nat),
+      allCards.find? (fun card => card.name == name) = some c →
+      commanderDeckCopyLimit? c = some maxAllowed →
+      allCards.toList.countP (fun card => card.name == name) ≤ maxAllowed) ∧
+    (let extraCands := cards.toList.filter fun card =>
+      !cardDirectlyAllowedInCommanderCI cmdCI anyBasicLandsAllowed rbs card
+     (∀ card ∈ extraCands, extraColorSpecs.any (cardMatchesDeckPred card) = true) ∧
+     (extraCands ≠ [] →
+       ∃ col : Color, cmdCI.contains col = false ∧
+         ∀ card ∈ extraCands, colorSetSubset (cardFullColorIdentity card) (cmdCI.insert col) = true)) := by
+  dsimp only
+  cases hcnt : checkCommanderCounts allCards (countNames allCards) with
+  | error e =>
+    simp only [Except.bind]
+    constructor
+    · intro h; cases h
+    · rintro ⟨hcntP, _⟩
+      have hok := (checkCommanderCounts_countNames_ok_iff allCards).mpr hcntP
+      rw [hcnt] at hok; cases hok
+  | ok u =>
+    cases u
+    have hcntProp := (checkCommanderCounts_countNames_ok_iff allCards).mp hcnt
+    change (Except.bind (collectExtraColorCandidates cmdCI anyBasicLandsAllowed rbs extraColorSpecs cards.toList #[]) fun extraCandidates => _) = .ok () ↔ _
+    have htail := validateExtraColorTail_ok_iff cmdCI anyBasicLandsAllowed rbs extraColorSpecs cards none
+    dsimp only at htail
+    rw [htail]
+    exact ⟨fun h => ⟨hcntProp, h⟩, fun ⟨_, h⟩ => h⟩
+
+private theorem validateAfterCounts_some_ok_iff (allCards cards : Array CardDef)
+    (cmdCI : ColorSet) (anyBasicLandsAllowed : Bool) (rbs : Array RulebreakerSpec)
+    (extraColorSpecs : Array ObjectPred) (ec : Color) :
+    (Except.bind (checkCommanderCounts allCards (countNames allCards)) fun _ =>
+       if (!extraColorSpecs.isEmpty && cmdCI.contains ec) = true then
+         Except.bind (Except.error (CommanderDeckError.invalidExtraColorChoice ec)) fun (_ : Unit) =>
+           Except.bind (collectExtraColorCandidates cmdCI anyBasicLandsAllowed rbs extraColorSpecs cards.toList #[]) fun extraCandidates =>
+             if _ : 0 < extraCandidates.size then
+               Except.bind (checkExpandedColorIdentity (cmdCI.insert ec) extraCandidates.toList) fun _ => Except.ok ()
+             else Except.ok ()
+       else
+         Except.bind (collectExtraColorCandidates cmdCI anyBasicLandsAllowed rbs extraColorSpecs cards.toList #[]) fun extraCandidates =>
+           if _ : 0 < extraCandidates.size then
+             Except.bind (checkExpandedColorIdentity (cmdCI.insert ec) extraCandidates.toList) fun _ => Except.ok ()
+           else Except.ok ()) = .ok () ↔
+    (∀ (name : String) (c : CardDef) (maxAllowed : Nat),
+      allCards.find? (fun card => card.name == name) = some c →
+      commanderDeckCopyLimit? c = some maxAllowed →
+      allCards.toList.countP (fun card => card.name == name) ≤ maxAllowed) ∧
+    ((!extraColorSpecs.isEmpty) = true → cmdCI.contains ec = false) ∧
+    (let extraCands := cards.toList.filter fun card =>
+      !cardDirectlyAllowedInCommanderCI cmdCI anyBasicLandsAllowed rbs card
+     (∀ card ∈ extraCands, extraColorSpecs.any (cardMatchesDeckPred card) = true) ∧
+     (extraCands ≠ [] →
+       ∀ card ∈ extraCands, colorSetSubset (cardFullColorIdentity card) (cmdCI.insert ec) = true)) := by
+  dsimp only
+  cases hcnt : checkCommanderCounts allCards (countNames allCards) with
+  | error e =>
+    simp only [Except.bind]
+    constructor
+    · intro h; cases h
+    · rintro ⟨hcntP, _⟩
+      have hok := (checkCommanderCounts_countNames_ok_iff allCards).mpr hcntP
+      rw [hcnt] at hok; cases hok
+  | ok u =>
+    cases u
+    have hcntProp := (checkCommanderCounts_countNames_ok_iff allCards).mp hcnt
+    change (if (!extraColorSpecs.isEmpty && cmdCI.contains ec) = true then _ else _) = Except.ok () ↔ _
+    have htail := validateExtraColorTail_ok_iff cmdCI anyBasicLandsAllowed rbs extraColorSpecs cards (some ec)
+    dsimp only at htail
+    cases hne : !extraColorSpecs.isEmpty with
+    | false =>
+      simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+      rw [htail]
+      exact ⟨fun h => ⟨hcntProp, (fun hbad => by cases hbad), h⟩, fun ⟨_, _, h⟩ => h⟩
+    | true =>
+      cases hcon : cmdCI.contains ec with
+      | true =>
+        simp only [Bool.and_self, ↓reduceIte, Except.bind]
+        constructor
+        · intro h; cases h
+        · rintro ⟨_, hex, _⟩
+          cases hex trivial
+      | false =>
+        simp only [Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+        rw [htail]
+        exact ⟨fun h => ⟨hcntProp, (fun _ => trivial), h⟩, fun ⟨_, _, h⟩ => h⟩
+
+theorem validateCommanderDeck_ok_iff (commanders cards : Array CardDef)
+    (extraColor? : Option Color := none) :
+    validateCommanderDeck commanders cards extraColor? = .ok () ↔
+      CommanderDeckValid commanders cards extraColor? := by
+  unfold validateCommanderDeck CommanderDeckValid
+  simp only [throw, throwThe, MonadExceptOf.throw, pure, Except.pure, bind]
+  -- 1. Non-empty commanders check
+  by_cases hcmdEmpty : commanders.isEmpty = true
+  · have hsz : commanders.size = 0 := by rw [Array.isEmpty_iff.mp hcmdEmpty]; rfl
+    simp only [hcmdEmpty, ↓reduceIte, Except.bind]
+    constructor
+    · intro h; cases h
+    · intro h; omega
+  · have hcmdPos : 0 < commanders.size := by
+      have : commanders.size ≠ 0 := fun h0 =>
+        hcmdEmpty (Array.isEmpty_iff.mpr (Array.eq_empty_of_size_eq_zero h0))
+      omega
+    have hcmdEmptyF : commanders.isEmpty = false := Bool.eq_false_iff.mpr hcmdEmpty
+    simp only [hcmdEmptyF, Bool.false_eq_true, ↓reduceIte]
+    -- 1b. CR 702.124: At most 2 commanders, and both must have Partner if 2.
+    by_cases hgt2 : commanders.size > 2
+    · simp only [hgt2, ↓reduceIte, Except.bind]
+      constructor
+      · intro h; cases h
+      · intro hv; have := hv.2.1; omega
+    · have hle2 : commanders.size ≤ 2 := by omega
+      simp only [hgt2, ↓reduceIte]
+      by_cases hpartBad : (commanders.size == 2 && !commanders.all fun c => c.hasSimpleKeyword .partner) = true
+      · simp only [hpartBad, ↓reduceIte, Except.bind]
+        constructor
+        · intro h; cases h
+        · intro hv
+          have ⟨h2b, hnb⟩ := Bool.and_eq_true_iff.mp hpartBad
+          have h2 : commanders.size = 2 := beq_iff_eq.mp h2b
+          have hallT : commanders.all (fun c => c.hasSimpleKeyword .partner) = true :=
+            Array.all_eq_true_iff_forall_mem.mpr fun c hc => hv.2.2.1 h2 c (Array.mem_def.mp hc)
+          simp [hallT] at hnb
+      · have hpartBadF : (commanders.size == 2 && !commanders.all fun c => c.hasSimpleKeyword .partner) = false :=
+          Bool.eq_false_iff.mpr hpartBad
+        have hpartProp : commanders.size = 2 →
+            ∀ cmd ∈ commanders.toList, cmd.hasSimpleKeyword .partner = true := by
+          intro h2 cmd hcmd
+          have hallT : commanders.all (fun c => c.hasSimpleKeyword .partner) = true := by
+            cases hall : commanders.all (fun c => c.hasSimpleKeyword .partner) with
+            | true => rfl
+            | false =>
+              have : (commanders.size == 2 && !commanders.all fun c => c.hasSimpleKeyword .partner) = true := by
+                rw [hall]; simp [h2]
+              exact absurd this hpartBad
+          exact Array.all_eq_true_iff_forall_mem.mp hallT cmd (Array.mem_def.mpr hcmd)
+        simp only [hpartBadF, Bool.false_eq_true, ↓reduceIte]
+        -- 2. Commander eligibility check
+        cases hel : checkEligibleCommanders commanders.toList with
+        | error e =>
+          simp only [Except.bind]
+          constructor
+          · intro h; cases h
+          · intro hv
+            have hok := (checkEligibleCommanders_ok_iff commanders.toList).mpr hv.2.2.2.1
+            rw [hel] at hok; cases hok
+        | ok u =>
+          cases u
+          have helProp := (checkEligibleCommanders_ok_iff commanders.toList).mp hel
+          change (if _ then _ else _) = Except.ok () ↔ _
+          -- 3. Deck size check + delegate remaining checks to none/some tail lemmas
+          cases hnm : (commanders.filterMap CardDef.rulebreaker?).any fun
+              | .noMaxDeckSize => true
+              | _ => false with
+          | true =>
+            simp only [↓reduceIte]
+            by_cases hlt : commanders.size + cards.size < 100
+            · simp only [hlt, ↓reduceIte, Except.bind]
+              constructor
+              · intro h; cases h
+              · intro hv; have := hv.2.2.2.2.1; omega
+            · simp only [hlt, ↓reduceIte]
+              have hge : 100 ≤ commanders.size + cards.size := by omega
+              cases extraColor? with
+              | none =>
+                dsimp only
+                apply Iff.trans (validateAfterCounts_none_ok_iff (commanders ++ cards) cards
+                  (commanderColorIdentity commanders) _ (commanders.filterMap CardDef.rulebreaker?) _)
+                constructor
+                · intro h'
+                  exact ⟨hcmdPos, hle2, hpartProp, helProp, hge, h'.1, (fun _ hc _ => by cases hc), h'.2.1, h'.2.2⟩
+                · intro hv
+                  exact ⟨hv.2.2.2.2.2.1, hv.2.2.2.2.2.2.2.1, hv.2.2.2.2.2.2.2.2⟩
+              | some ec =>
+                dsimp only
+                apply Iff.trans (validateAfterCounts_some_ok_iff (commanders ++ cards) cards
+                  (commanderColorIdentity commanders) _ (commanders.filterMap CardDef.rulebreaker?) _ ec)
+                constructor
+                · intro h'
+                  exact ⟨hcmdPos, hle2, hpartProp, helProp, hge, h'.1, (fun ec' heq => by cases heq; exact h'.2.1), h'.2.2.1, h'.2.2.2⟩
+                · intro hv
+                  exact ⟨hv.2.2.2.2.2.1, hv.2.2.2.2.2.2.1 ec rfl, hv.2.2.2.2.2.2.2.1, hv.2.2.2.2.2.2.2.2⟩
+          | false =>
+            simp only [Bool.false_eq_true, ↓reduceIte]
+            by_cases heq : commanders.size + cards.size = 100
+            · have hne : (commanders.size + cards.size != 100) = false := by simp [heq]
+              simp only [hne, Bool.false_eq_true, ↓reduceIte]
+              cases extraColor? with
+              | none =>
+                dsimp only
+                apply Iff.trans (validateAfterCounts_none_ok_iff (commanders ++ cards) cards
+                  (commanderColorIdentity commanders) _ (commanders.filterMap CardDef.rulebreaker?) _)
+                constructor
+                · intro h'
+                  exact ⟨hcmdPos, hle2, hpartProp, helProp, heq, h'.1, (fun _ hc _ => by cases hc), h'.2.1, h'.2.2⟩
+                · intro hv
+                  exact ⟨hv.2.2.2.2.2.1, hv.2.2.2.2.2.2.2.1, hv.2.2.2.2.2.2.2.2⟩
+              | some ec =>
+                dsimp only
+                apply Iff.trans (validateAfterCounts_some_ok_iff (commanders ++ cards) cards
+                  (commanderColorIdentity commanders) _ (commanders.filterMap CardDef.rulebreaker?) _ ec)
+                constructor
+                · intro h'
+                  exact ⟨hcmdPos, hle2, hpartProp, helProp, heq, h'.1, (fun ec' heq' => by cases heq'; exact h'.2.1), h'.2.2.1, h'.2.2.2⟩
+                · intro hv
+                  exact ⟨hv.2.2.2.2.2.1, hv.2.2.2.2.2.2.1 ec rfl, hv.2.2.2.2.2.2.2.1, hv.2.2.2.2.2.2.2.2⟩
+            · have hne : (commanders.size + cards.size != 100) = true := bne_iff_ne.mpr heq
+              simp only [hne, ↓reduceIte, Except.bind]
+              constructor
+              · intro h; cases h
+              · intro hv; exact absurd hv.2.2.2.2.1 heq
+
+theorem isLegalCommanderDeck_eq_true_iff (commanders cards : Array CardDef)
+    (extraColor? : Option Color := none) :
+    isLegalCommanderDeck commanders cards extraColor? = true ↔
+      CommanderDeckValid commanders cards extraColor? := by
+  rw [← validateCommanderDeck_ok_iff commanders cards extraColor?]
+  unfold isLegalCommanderDeck
+  cases validateCommanderDeck commanders cards extraColor? with
+  | ok u => cases u; simp [Except.toBool]
+  | error _ => simp [Except.toBool]
 
 end Mtg.Engine

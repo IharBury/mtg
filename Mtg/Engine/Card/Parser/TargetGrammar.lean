@@ -52,31 +52,35 @@ private def normalizeTargetObjectPred (zones : ZoneSetSpec) (pred : ObjectPred) 
 `"any number of "`, `"lo or hi "`, `"N "`, `"X "`). Returns `(count, rest, hasExplicitQuant, xBound?)`. -/
 private def stripTargetQuantPrefix (s : String) : CountRange × String × Bool × Option ValueExpr := Id.run do
   let toks := splitWords s
-  if toks.isEmpty then return (.exact 1, s, false, none)
-  let w0 := lower toks[0]!
-  if w0 == "x" && toks.size >= 2 then
-    return (.exactX, String.intercalate " " (toks.toList.drop 1), true, none)
-  if w0 == "any" && toks.size >= 3 && lower toks[1]! == "number" && lower toks[2]! == "of" then
-    return (.anyNumber, String.intercalate " " (toks.toList.drop 3), true, none)
-  if w0 == "up" && toks.size >= 4 && lower toks[1]! == "to" && lower toks[2]! == "that" && lower toks[3]! == "many" then
-    return (.upToX, String.intercalate " " (toks.toList.drop 4), true, some .eventAmount)
-  if w0 == "that" && toks.size >= 3 && lower toks[1]! == "many" &&
-      (lower toks[2]! == "target" || lower toks[2]! == "targets" || lower toks[2]! == "other") then
-    return (.exactX, String.intercalate " " (toks.toList.drop 2), true, some .eventAmount)
-  if w0 == "up" && toks.size >= 3 && lower toks[1]! == "to" && lower toks[2]! == "x" then
-    return (.upToX, String.intercalate " " (toks.toList.drop 3), true, none)
-  if w0 == "up" && toks.size >= 3 && lower toks[1]! == "to" then
-    if let some n := parseNatWord? toks[2]! then
-      return (.upTo n, String.intercalate " " (toks.toList.drop 3), true, none)
-  if toks.size >= 3 && (lower toks[1]! == "or" || lower toks[1]! == "to") then
-    match parseNatWord? toks[0]!, parseNatWord? toks[2]! with
-    | some lo, some hi =>
-      if lo >= 1 && hi > lo then
-        return (.between lo hi, String.intercalate " " (toks.toList.drop 3), true, none)
-    | _, _ => pure ()
-  if let some n := parseNatWord? toks[0]! then
-    if n >= 1 then
-      return (.exact n, String.intercalate " " (toks.toList.drop 1), true, none)
+  if h0 : 0 < toks.size then
+    let w0 := lower toks[0]
+    if w0 == "x" && toks.size >= 2 then
+      return (.exactX, String.intercalate " " (toks.toList.drop 1), true, none)
+    if h3 : toks.size >= 3 then
+      let w1 := lower toks[1]
+      let w2 := lower toks[2]
+      if w0 == "any" && w1 == "number" && w2 == "of" then
+        return (.anyNumber, String.intercalate " " (toks.toList.drop 3), true, none)
+      if h4 : toks.size >= 4 then
+        if w0 == "up" && w1 == "to" && w2 == "that" && lower toks[3] == "many" then
+          return (.upToX, String.intercalate " " (toks.toList.drop 4), true, some .eventAmount)
+      if w0 == "that" && w1 == "many" &&
+          (w2 == "target" || w2 == "targets" || w2 == "other") then
+        return (.exactX, String.intercalate " " (toks.toList.drop 2), true, some .eventAmount)
+      if w0 == "up" && w1 == "to" && w2 == "x" then
+        return (.upToX, String.intercalate " " (toks.toList.drop 3), true, none)
+      if w0 == "up" && w1 == "to" then
+        if let some n := parseNatWord? toks[2] then
+          return (.upTo n, String.intercalate " " (toks.toList.drop 3), true, none)
+      if w1 == "or" || w1 == "to" then
+        match parseNatWord? toks[0], parseNatWord? toks[2] with
+        | some lo, some hi =>
+          if lo >= 1 && hi > lo then
+            return (.between lo hi, String.intercalate " " (toks.toList.drop 3), true, none)
+        | _, _ => pure ()
+    if let some n := parseNatWord? toks[0] then
+      if n >= 1 then
+        return (.exact n, String.intercalate " " (toks.toList.drop 1), true, none)
   return (.exact 1, s, false, none)
 
 /-- Parse a `PlayerPred` after `"player who "` / `"opponent who "` (matching `printPlayerPred`). -/

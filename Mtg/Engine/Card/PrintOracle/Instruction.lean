@@ -370,7 +370,7 @@ partial def printScopedSemiCore (h : PrintOracleHooks) (ctx : PrintCtx) (tgts : 
           s := mergeSlots s (instrMentionedSlots st)
         return out
       String.intercalate "; " parts
-    else if xs.size == 1 then printScopedSemiCore h ctx tgts xs[0]! seen optWho?
+    else if h1 : xs.size = 1 then printScopedSemiCore h ctx tgts xs[0] seen optWho?
     else ""
   | .bind _ st c =>
     let a := printScopedSemiCore h ctx tgts st seen optWho?
@@ -1130,12 +1130,14 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
   | .ifCond cond t e =>
     let condS := toOracleStr cond { ctx with capitalize := false }
     let tTargets : TargetSpec :=
-      match targets.slots[0]?.bind (·.altDomainIf?) with
-      | some (altC, altDom) =>
-        if altC == cond then
-          { targets with slots := targets.slots.set! 0 { targets.slots[0]! with domain := altDom, altDomainIf? := none } }
-        else targets
-      | none => targets
+      if h0 : 0 < targets.slots.size then
+        match targets.slots[0].altDomainIf? with
+        | some (altC, altDom) =>
+          if altC == cond then
+            { targets with slots := targets.slots.set 0 { targets.slots[0] with domain := altDom, altDomainIf? := none } h0 }
+          else targets
+        | none => targets
+      else targets
     let renderScoped (tgts : TargetSpec) (instr : Instruction) (seen : Array Nat) : String :=
       printScopedSemiCore h ctx tgts instr seen
     let base :=
@@ -1235,21 +1237,23 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
         let baseYes :=
           match onYes with
           | .seq steps =>
-            if steps.size == 2 then
-              match steps[1]! with
+            if h2 : steps.size = 2 then
+              let s0 := steps[0]'(by omega)
+              match steps[1]'(by omega) with
               | .queueReflexiveTrigger ab =>
-                let first := stripOptSubj (printInstructionWithCore h { ctx with capitalize := false } targets steps[0]! seenWho)
+                let first := stripOptSubj (printInstructionWithCore h { ctx with capitalize := false } targets s0 seenWho)
                 let reflS := renderScopedOpt ab.effect.targets ab.effect.body #[]
                 s!"{whoS} may {first}{timesS}. When you do, {reflS}"
               | _ =>
-                let first := stripOptSubj (printInstructionWithCore h { ctx with capitalize := false } targets steps[0]! seenWho)
-                let seen1 := mergeSlots seenWho (instrMentionedSlots steps[0]!)
+                let first := stripOptSubj (printInstructionWithCore h { ctx with capitalize := false } targets s0 seenWho)
+                let seen1 := mergeSlots seenWho (instrMentionedSlots s0)
                 let rest := renderScopedOpt targets (.seq (steps.extract 1 steps.size)) seen1
                 if rest.isEmpty then s!"{whoS} may {first}{timesS}"
                 else s!"{whoS} may {first}{timesS}. If {whoS} {doS}, {rest}"
-            else if steps.size >= 2 then
-              let first := stripOptSubj (printInstructionWithCore h { ctx with capitalize := false } targets steps[0]! seenWho)
-              let seen1 := mergeSlots seenWho (instrMentionedSlots steps[0]!)
+            else if hge : steps.size >= 2 then
+              let s0 := steps[0]'(by omega)
+              let first := stripOptSubj (printInstructionWithCore h { ctx with capitalize := false } targets s0 seenWho)
+              let seen1 := mergeSlots seenWho (instrMentionedSlots s0)
               let rest := renderScopedOpt targets (.seq (steps.extract 1 steps.size)) seen1
               if rest.isEmpty then s!"{whoS} may {first}{timesS}"
               else s!"{whoS} may {first}{timesS}. If {whoS} {doS}, {rest}"
@@ -1289,7 +1293,9 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
           | [] => ""
           | [a] => a
           | [a, b] => s!"{a} and {b}"
-          | xs => s!"{String.intercalate ", " xs.dropLast}, and {xs.getLast!}"
+          | a :: b :: c :: rest =>
+            let xs := a :: b :: c :: rest
+            s!"{String.intercalate ", " xs.dropLast}, and {xs.getLast (List.cons_ne_nil _ _)}"
         s!"{uS} unless {payerS} {joined}"
       else
         let cStr := cost.toInlinePhrase
@@ -1304,9 +1310,9 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
         s!"{uS} unless {payerS} {payS}"
     applyCap ctx base
   | .chooseModes spec =>
-    if spec.chooseAtResolution && spec.modes.size == 2 then
-      let m0 := printInstructionWithCore h { ctx with capitalize := false } spec.modes[0]!.targets spec.modes[0]!.body anaphor0
-      let m1 := printInstructionWithCore h { ctx with capitalize := false } spec.modes[1]!.targets spec.modes[1]!.body anaphor0
+    if h2 : spec.chooseAtResolution ∧ spec.modes.size = 2 then
+      let m0 := printInstructionWithCore h { ctx with capitalize := false } (spec.modes[0]'(by omega)).targets (spec.modes[0]'(by omega)).body anaphor0
+      let m1 := printInstructionWithCore h { ctx with capitalize := false } (spec.modes[1]'(by omega)).targets (spec.modes[1]'(by omega)).body anaphor0
       applyCap ctx s!"{m0} or {m1}"
     else
       let header := ModalSpec.modalHeader ctx spec

@@ -213,8 +213,8 @@ def printTriggeredAbilityCore (h : PrintOracleHooks) (ab : TriggeredAbility) : S
       else ""
     match ab.effect.body with
     | .chooseModes spec =>
-      if spec.chooseAtResolution && spec.modes.size == 2 && ab.effect.targets.isEmpty then
-        s!"{TriggeredAbility.eventPrefix ab}{TriggeredAbility.interveningClause ab}, {printEffectCore h { capitalize := false } spec.modes[0]!} or {printEffectCore h { capitalize := false } spec.modes[1]!}.{once}"
+      if h2 : spec.chooseAtResolution ∧ spec.modes.size = 2 ∧ ab.effect.targets.isEmpty then
+        s!"{TriggeredAbility.eventPrefix ab}{TriggeredAbility.interveningClause ab}, {printEffectCore h { capitalize := false } (spec.modes[0]'(by omega))} or {printEffectCore h { capitalize := false } (spec.modes[1]'(by omega))}.{once}"
       else
         let modeTexts := ab.modeEffects.toList.map fun m =>
           let txt := capitalizeAscii (printEffectCore h { capitalize := false } m)
@@ -564,30 +564,38 @@ def renderContinuousRegularCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
   let mainBody :=
     if clauses.isEmpty then ""
     -- Puppet Crafting: Construct creature + base P/T 5/5 in addition to its other types
-    else if sc == StaticAbility.scopeEnchantedPermanent && flat.size == 2 &&
-        (match flat[0]!, flat[1]! with
-         | .modifyTypes tm, .setBasePT (some (.const p)) (some (.const t)) =>
+    else if sc == StaticAbility.scopeEnchantedPermanent &&
+        (match flat.toList with
+         | [.modifyTypes tm, .setBasePT (some (.const p)) (some (.const t))] =>
            tm.subtypes == #[.construct] && p == 5 && t == 5
-         | _, _ => false) then
+         | _ => false) then
       "Enchanted permanent is a Construct creature with base power and toughness 5/5 in addition to its other types."
-    -- "has flying and \"Whenever...\"" (Medic's Kitesail / Reaver Cleaver)
-    else if clauses.length == 3 && (clauses[1]!).startsWith "has " && (clauses[2]!).startsWith "has \"" then
-      let c0 := clauses[0]!
-      let c1 := clauses[1]!
-      let c2 := (clauses[2]!.drop 4).copy
-      s!"{capitalizeAscii subj} {c0} and {c1} and {c2}"
-    -- "gets +2/+2, has first strike and vigilance, and is a legendary Soldier in addition to its other types."
-    else if clauses.length == 3 && (clauses[2]!).startsWith "is a " then
-      s!"{capitalizeAscii subj} {clauses[0]!}, {clauses[1]!}, and {clauses[2]!}."
     else
-      let joined :=
-        match clauses with
-        | [] => ""
-        | [a] => a
-        | [a, b] => s!"{a} and {b}"
-        | xs => s!"{String.intercalate ", " xs.dropLast}, and {xs.getLast!}"
-      if joined.endsWith "\"" then s!"{capitalizeAscii subj} {joined}"
-      else s!"{capitalizeAscii subj} {joined}."
+      match clauses with
+      -- "has flying and \"Whenever...\"" (Medic's Kitesail / Reaver Cleaver)
+      | [c0, c1, c2] =>
+        if c1.startsWith "has " && c2.startsWith "has \"" then
+          s!"{capitalizeAscii subj} {c0} and {c1} and {(c2.drop 4).copy}"
+        -- "gets +2/+2, has first strike and vigilance, and is a legendary Soldier in addition to its other types."
+        else if c2.startsWith "is a " then
+          s!"{capitalizeAscii subj} {c0}, {c1}, and {c2}."
+        else
+          let joined := s!"{c0}, {c1}, and {c2}"
+          if joined.endsWith "\"" then s!"{capitalizeAscii subj} {joined}"
+          else s!"{capitalizeAscii subj} {joined}."
+      | [] => ""
+      | [a] =>
+        if a.endsWith "\"" then s!"{capitalizeAscii subj} {a}"
+        else s!"{capitalizeAscii subj} {a}."
+      | [a, b] =>
+        let joined := s!"{a} and {b}"
+        if joined.endsWith "\"" then s!"{capitalizeAscii subj} {joined}"
+        else s!"{capitalizeAscii subj} {joined}."
+      | a :: b :: c :: d :: rest =>
+        let xs := a :: b :: c :: d :: rest
+        let joined := s!"{String.intercalate ", " xs.dropLast}, and {xs.getLast (List.cons_ne_nil _ _)}"
+        if joined.endsWith "\"" then s!"{capitalizeAscii subj} {joined}"
+        else s!"{capitalizeAscii subj} {joined}."
   let body :=
     String.intercalate " " ((if mainBody.isEmpty then [] else [mainBody]) ++ extraSentences)
   match cond? with

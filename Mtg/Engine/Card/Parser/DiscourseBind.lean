@@ -156,7 +156,7 @@ def resolveObjectAnaphor? (ctx : DiscourseCtx) (phrase : String) : Option Object
   else if l.startsWith "the objects from step " then
     let nStr := (l.drop "the objects from step ".length).trimAscii.copy
     if !nStr.isEmpty && nStr.all Char.isDigit then
-      some (.stepObjects ⟨nStr.toNat!⟩)
+      nStr.toNat?.map fun n => .stepObjects ⟨n⟩
     else none
   else if l == "those exiled cards" then
     match ctx.lastActionVar? with
@@ -246,7 +246,7 @@ def resolvePlayerAnaphor? (ctx : DiscourseCtx) (phrase : String) : Option Player
   if l.startsWith "the player from step " then
     let nStr := (l.drop "the player from step ".length).trimAscii.copy
     if !nStr.isEmpty && nStr.all Char.isDigit then
-      some (.stepPlayers ⟨nStr.toNat!⟩)
+      nStr.toNat?.map fun n => .stepPlayers ⟨n⟩
     else none
   else if l == "the active player" || l == "active player" then
     some .activePlayer
@@ -369,6 +369,13 @@ def flattenInstrSeq (xs : Array Instruction) : Instruction :=
   | [x] => x
   | _ => .seq flat
 
+private def varUsedInStepsFrom (v : VarId) (steps0 : Array (Option VarId × Instruction)) (j : Nat) : Bool :=
+  if hj : j < steps0.size then
+    if instrMentionsVar v steps0[j].2 then true
+    else varUsedInStepsFrom v steps0 (j + 1)
+  else false
+termination_by steps0.size - j
+
 /-- Combine a sequence of `(Option VarId × Instruction)` steps, automatically
 inserting `Instruction.bind v step cont` whenever a later step references `v`
 (CR 608.2c / 614.6), and flattening plain unreferenced steps into `.seq`. -/
@@ -379,35 +386,30 @@ def assembleBoundSteps (steps0 : Array (Option VarId × Instruction)) : Instruct
     | .noop => acc
     | .seq sub => sub.attach.foldl (fun a ⟨x, _⟩ => expandSteps a x) acc
     | other => acc.push (none, other)
-  let steps : Array (Option VarId × Instruction) := Id.run do
-    let mut acc : Array (Option VarId × Instruction) := #[]
-    for i in [:steps0.size] do
-      let (v?, s) := steps0[i]!
-      match v? with
-      | none => acc := expandSteps acc s
-      | some v =>
-        let usedLater := Id.run do
-          let mut used := false
-          for j in [i + 1 : steps0.size] do
-            if instrMentionsVar v steps0[j]!.2 then used := true
-          return used
-        if usedLater then
-          acc := acc.push (some v, s)
-        else
-          acc := expandSteps acc s
-    return acc
+  let rec collectSteps (i : Nat) (acc : Array (Option VarId × Instruction)) :
+      Array (Option VarId × Instruction) :=
+    if hi : i < steps0.size then
+      let (v?, s) := steps0[i]
+      let acc' :=
+        match v? with
+        | none => expandSteps acc s
+        | some v =>
+          if varUsedInStepsFrom v steps0 (i + 1) then acc.push (some v, s)
+          else expandSteps acc s
+      collectSteps (i + 1) acc'
+    else acc
+  termination_by steps0.size - i
+  let steps : Array (Option VarId × Instruction) := collectSteps 0 #[]
   let rec go (idx : Nat) : Instruction :=
-    if idx >= steps.size then .noop
-    else
-      let (v?, step) := steps[idx]!
-      if idx + 1 >= steps.size then step
-      else
+    if hidx : idx < steps.size then
+      let (v?, step) := steps[idx]
+      if hnext : idx + 1 < steps.size then
         let cont := go (idx + 1)
         match v?, step with
         | some v, _ =>
           if instrMentionsVar v cont then
-            if idx + 2 < steps.size then
-              let (vNext?, nextStep) := steps[idx + 1]!
+            if hnext2 : idx + 2 < steps.size then
+              let (vNext?, nextStep) := steps[idx + 1]
               let rest := go (idx + 2)
               if !instrMentionsVar v rest && (vNext?.map (fun vn => !instrMentionsVar vn rest) |>.getD true) then
                 let step' := enableTrackExcessIfNeeded v step nextStep
@@ -426,6 +428,8 @@ def assembleBoundSteps (steps0 : Array (Option VarId × Instruction)) : Instruct
             .bind v innerStep' fullCont
           else flattenInstrSeq #[step, cont]
         | none, _ => flattenInstrSeq #[step, cont]
+      else step
+    else .noop
   termination_by steps.size - idx
   go 0
 
@@ -481,77 +485,87 @@ private def envAstTransform (env : List (VarId × VarId)) : AstTransform :=
   if env.isEmpty then {}
   else { expr := { onVar := renameVar env } }
 
-private partial def normalizeBoundVarsAux (depth : Nat) (env : List (VarId × VarId))
+/-- Total fueled α-renaming helper for `normalizeBoundVars`. Every recursive call
+descends into a strict `Instruction` subterm (`sizeOf child < sizeOf parent`), so
+initial fuel `sizeOf instr` strictly exceeds the maximum possible call depth. -/
+private def normalizeBoundVarsAux (fuel depth : Nat) (env : List (VarId × VarId))
     (instr : Instruction) : Instruction :=
-  let trEnv := envAstTransform env
-  let tr : AstTransform := {
-    expr := trEnv.expr
-    onInstr? := fun
-      | .bind v step cont =>
-        let step' := normalizeBoundVarsAux depth env step
-        let v' : VarId := ⟨depth⟩
-        let cont' := normalizeBoundVarsAux (depth + 1) ((v, v') :: env) cont
-        some (.bind v' step' cont')
-      | .forEach iter v body =>
-        let iter' := trEnv.mapForEachSpec iter
-        let v' : VarId := ⟨depth⟩
-        let body' := normalizeBoundVarsAux (depth + 1) ((v, v') :: env) body
-        some (.forEach iter' v' body')
-      | .optional w cost? y n m =>
-        let w' := trEnv.expr.mapPlayerExpr w
-        match cost? with
-        | some cs =>
-          let cs' := trEnv.mapCostSpec cs
-          match cs'.bindVar? with
-          | some v =>
-            let v' : VarId := ⟨depth⟩
-            let env' := (v, v') :: env
-            some (.optional w' (some { cs' with bindVar? := some v' })
-              (normalizeBoundVarsAux (depth + 1) env' y)
-              (normalizeBoundVarsAux depth env n) m)
+  match fuel with
+  | 0 => (envAstTransform env).mapInstruction instr
+  | fuel' + 1 =>
+    let trEnv := envAstTransform env
+    let tr : AstTransform := {
+      expr := trEnv.expr
+      onInstr? := fun
+        | .bind v step cont =>
+          let step' := normalizeBoundVarsAux fuel' depth env step
+          let v' : VarId := ⟨depth⟩
+          let cont' := normalizeBoundVarsAux fuel' (depth + 1) ((v, v') :: env) cont
+          some (.bind v' step' cont')
+        | .forEach iter v body =>
+          let iter' := trEnv.mapForEachSpec iter
+          let v' : VarId := ⟨depth⟩
+          let body' := normalizeBoundVarsAux fuel' (depth + 1) ((v, v') :: env) body
+          some (.forEach iter' v' body')
+        | .optional w cost? y n m =>
+          let w' := trEnv.expr.mapPlayerExpr w
+          match cost? with
+          | some cs =>
+            let cs' := trEnv.mapCostSpec cs
+            match cs'.bindVar? with
+            | some v =>
+              let v' : VarId := ⟨depth⟩
+              let env' := (v, v') :: env
+              some (.optional w' (some { cs' with bindVar? := some v' })
+                (normalizeBoundVarsAux fuel' (depth + 1) env' y)
+                (normalizeBoundVarsAux fuel' depth env n) m)
+            | none =>
+              some (.optional w' (some cs')
+                (normalizeBoundVarsAux fuel' depth env y)
+                (normalizeBoundVarsAux fuel' depth env n) m)
           | none =>
-            some (.optional w' (some cs')
-              (normalizeBoundVarsAux depth env y)
-              (normalizeBoundVarsAux depth env n) m)
-        | none =>
-          some (.optional w' none
-            (normalizeBoundVarsAux depth env y)
-            (normalizeBoundVarsAux depth env n) m)
-      | .queueReflexiveTrigger ab =>
-        some (.queueReflexiveTrigger { ab with
+            some (.optional w' none
+              (normalizeBoundVarsAux fuel' depth env y)
+              (normalizeBoundVarsAux fuel' depth env n) m)
+        | .queueReflexiveTrigger ab =>
+          some (.queueReflexiveTrigger { ab with
+            pattern := trEnv.mapTriggerPattern ab.pattern
+            interveningIf? := ab.interveningIf?.map trEnv.expr.mapCondition
+            effect := {
+              targets := trEnv.mapTargetSpec ab.effect.targets
+              body := normalizeBoundVarsAux fuel' depth env ab.effect.body
+            } })
+        | _ => none
+      onActivatedAbility? := fun ab =>
+        some { ab with
+          cost := trEnv.mapCostSpec ab.cost
+          effect := {
+            targets := trEnv.mapTargetSpec ab.effect.targets
+            body := normalizeBoundVarsAux fuel' 0 [] ab.effect.body
+          }
+          condition? := ab.condition?.map trEnv.expr.mapCondition
+          costReductions := ab.costReductions.map trEnv.mapActivationCostReduction
+          tag? := ab.tag?.map trEnv.mapActivationMechanicTag }
+      onTriggeredAbility? := fun ab =>
+        let usesOuter := env.any fun (v, _) => instrMentionsVar v ab.effect.body
+        some { ab with
           pattern := trEnv.mapTriggerPattern ab.pattern
           interveningIf? := ab.interveningIf?.map trEnv.expr.mapCondition
           effect := {
             targets := trEnv.mapTargetSpec ab.effect.targets
-            body := normalizeBoundVarsAux depth env ab.effect.body
-          } })
-      | _ => none
-    onActivatedAbility? := fun ab =>
-      some { ab with
-        cost := trEnv.mapCostSpec ab.cost
-        effect := {
-          targets := trEnv.mapTargetSpec ab.effect.targets
-          body := normalizeBoundVarsAux 0 [] ab.effect.body
-        }
-        condition? := ab.condition?.map trEnv.expr.mapCondition
-        costReductions := ab.costReductions.map trEnv.mapActivationCostReduction
-        tag? := ab.tag?.map trEnv.mapActivationMechanicTag }
-    onTriggeredAbility? := fun ab =>
-      let usesOuter := env.any fun (v, _) => instrMentionsVar v ab.effect.body
-      some { ab with
-        pattern := trEnv.mapTriggerPattern ab.pattern
-        interveningIf? := ab.interveningIf?.map trEnv.expr.mapCondition
-        effect := {
-          targets := trEnv.mapTargetSpec ab.effect.targets
-          body := if usesOuter then normalizeBoundVarsAux depth env ab.effect.body
-                  else normalizeBoundVarsAux 0 [] ab.effect.body
-        } }
-  }
-  tr.mapInstruction instr
+            body := if usesOuter then normalizeBoundVarsAux fuel' depth env ab.effect.body
+                    else normalizeBoundVarsAux fuel' 0 [] ab.effect.body
+          } }
+    }
+    tr.mapInstruction instr
+
+private def instrNodeCountFold : AstFold Nat := {
+  onInstruction := fun _ acc => acc + 1
+}
 
 /-- α-rename bound `VarId`s in `instr` canonically (`0, 1, ...` by nesting depth) so
 speculative allocations dropped by `assembleBoundSteps` never leave non-zero gaps. -/
 def normalizeBoundVars (instr : Instruction) : Instruction :=
-  normalizeBoundVarsAux 0 [] instr
+  normalizeBoundVarsAux (instrNodeCountFold.foldInstruction 1 instr) 0 [] instr
 
 end Mtg.Engine.Parser

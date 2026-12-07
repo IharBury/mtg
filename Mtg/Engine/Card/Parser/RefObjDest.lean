@@ -306,10 +306,11 @@ private structure GrantPlayPeelState where
   -- Peel `"up to N of "` / `"up to N spells "` / `"any number of spells "`
   if let some upRest := dropPrefixCI? objRaw "up to " then
     let uws := splitWordsRaw upRest
-    if uws.size >= 3 && (lower uws[1]! == "of" || lower uws[1]! == "spells" || lower uws[1]! == "spell") then
-      if let some n := parseNatWord? uws[0]! then
-        st := { st with spec := { st.spec with maxCasts? := some n } }
-        objRaw := String.intercalate " " (uws.extract 2 uws.size).toList
+    if huws : uws.size >= 3 then
+      if lower uws[1] == "of" || lower uws[1] == "spells" || lower uws[1] == "spell" then
+        if let some n := parseNatWord? uws[0] then
+          st := { st with spec := { st.spec with maxCasts? := some n } }
+          objRaw := String.intercalate " " (uws.extract 2 uws.size).toList
   else if let some anyRest := dropPrefixCI? objRaw "any number of " then
     objRaw := anyRest
 

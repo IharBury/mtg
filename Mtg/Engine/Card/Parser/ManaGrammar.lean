@@ -282,7 +282,7 @@ private def parseManaTypeList? (raw : String) : Option (Array ManaType) := Id.ru
   for p in parts do
     match parseManaTypeSeq? p with
     | some ts =>
-      if ts.size == 1 then out := out.push ts[0]!
+      if hts : ts.size = 1 then out := out.push ts[0]
       else return none
     | none => return none
   return some out
@@ -486,13 +486,14 @@ private def parseStandaloneRiderSentence? (raw : String) : Option SpellRiderSpec
 `"Activate ..."` restriction sentences already stripped) into a `ManaProductionSpec`. -/
 def parseManaProductionSpec (sentences : Array String) (cardName : String := "") :
     Option ManaProductionSpec := Id.run do
-  if sentences.isEmpty then return none
+  let some s0 := sentences[0]? | return none
   let mut idx : Nat := 0
   let mut spec? : Option ManaSpec := none
   let mut dontLoseUntilEot : Bool := false
 
-  if lower sentences[0]! == "choose a color" && sentences.size ≥ 2 then
-    let s1 := replaceCardNameOutsideQuotes sentences[1]! cardName "this permanent"
+  if lower s0 == "choose a color" && sentences.size ≥ 2 then
+    let some s1Raw := sentences[1]? | return none
+    let s1 := replaceCardNameOutsideQuotes s1Raw cardName "this permanent"
     if let some rest := dropPrefixCI? s1 "add one mana of that color for each " then
       let rLow := lower rest
       if rLow == "different power among creatures you control" then
@@ -536,7 +537,7 @@ def parseManaProductionSpec (sentences : Array String) (cardName : String := "")
     spec? := some (.oneOfEachColor objs)
     idx := 1
   else
-    let some rest := dropPrefixCI? sentences[0]! "add " | return none
+    let some rest := dropPrefixCI? s0 "add " | return none
     let some sp := parseManaSpec rest cardName | return none
     spec? := some sp
     idx := 1
@@ -547,7 +548,7 @@ def parseManaProductionSpec (sentences : Array String) (cardName : String := "")
   let mut damageYou : Nat := 0
 
   while idx < sentences.size do
-    let sent := sentences[idx]!
+    let some sent := sentences[idx]? | break
     let sLow := lower sent
     if let some dmg := parseSelfDamageSentence? sent cardName then
       damageYou := damageYou + dmg
