@@ -26,7 +26,9 @@ def orJoin (xs : List String) : String :=
   match xs with
   | [a, b] => s!"{a} or {b}"
   | [] | [_] => String.intercalate "" xs
-  | xs => s!"{String.intercalate ", " xs.dropLast}, or {xs.getLast!}"
+  | a :: b :: c :: rest =>
+    let xs := a :: b :: c :: rest
+    s!"{String.intercalate ", " xs.dropLast}, or {xs.getLast (List.cons_ne_nil _ _)}"
 
 /-- English indefinite article for a noun (`an Elf`, `a Hero`). -/
 def indefinite (noun : String) : String :=

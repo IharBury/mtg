@@ -86,7 +86,8 @@ def mapCounterCostTarget (tr : AstTransform) : CounterCostTarget → CounterCost
 
 mutual
 
-partial def mapCostItem (tr : AstTransform) : CostItem → CostItem
+def mapCostItem (tr : AstTransform) (item : CostItem) : CostItem :=
+  match item with
   | .mana c => .mana c
   | .loyalty s => .loyalty s
   | .tapSelf => .tapSelf
@@ -109,10 +110,13 @@ partial def mapCostItem (tr : AstTransform) : CostItem → CostItem
   | .waterbend amt => .waterbend (tr.expr.mapValueExpr amt)
   | .havePlayerDraw who cnt => .havePlayerDraw (tr.expr.mapPlayerExpr who) (tr.expr.mapValueExpr cnt)
   | .forage => .forage
-  | .or choices => .or (choices.map (mapCostSpec tr))
+  | .or choices => .or (choices.attach.map fun ⟨c, _⟩ => mapCostSpec tr c)
+termination_by sizeOf item
 
-partial def mapCostSpec (tr : AstTransform) (cs : CostSpec) : CostSpec :=
-  { cs with items := cs.items.map (mapCostItem tr) }
+def mapCostSpec (tr : AstTransform) (cs : CostSpec) : CostSpec :=
+  match cs with
+  | ⟨items, bindVar?⟩ => ⟨items.attach.map fun ⟨i, _⟩ => mapCostItem tr i, bindVar?⟩
+termination_by sizeOf cs
 
 end
 
@@ -187,13 +191,15 @@ def mapRecipientPred (tr : AstTransform) : RecipientPred → RecipientPred
   | .otherThan ref => .otherThan (tr.expr.mapObjectRef ref)
   | .filtered op pf => .filtered (tr.expr.mapObjectPred op) (tr.expr.mapPlayerFilter pf)
 
-partial def mapTargetDomain (tr : AstTransform) : TargetDomain → TargetDomain
+def mapTargetDomain (tr : AstTransform) (td : TargetDomain) : TargetDomain :=
+  match td with
   | .object zs pred => .object (tr.expr.mapZoneSetSpec zs) (tr.expr.mapObjectPred pred)
   | .player pf => .player (tr.expr.mapPlayerFilter pf)
   | .anyTarget rp => .anyTarget (tr.mapRecipientPred rp)
   | .stackAbility ctrl src =>
     .stackAbility (tr.expr.mapPlayerFilter ctrl) (tr.expr.mapObjectPred src)
-  | .anyOf ds => .anyOf (ds.map (mapTargetDomain tr))
+  | .anyOf ds => .anyOf (ds.attach.map fun ⟨d, _⟩ => mapTargetDomain tr d)
+termination_by sizeOf td
 
 def mapTargetSlot (tr : AstTransform) (sl : TargetSlot) : TargetSlot :=
   { sl with
@@ -236,7 +242,8 @@ def mapTargetSubjectFilter (tr : AstTransform) : TargetSubjectFilter → TargetS
   | .object pred => .object (tr.expr.mapObjectPred pred)
   | .playerOrPermanent => .playerOrPermanent
 
-partial def mapTriggerPattern (tr : AstTransform) : TriggerPattern → TriggerPattern
+def mapTriggerPattern (tr : AstTransform) (tp : TriggerPattern) : TriggerPattern :=
+  match tp with
   | .zoneChange subj fromZ toZ verb? actor? causedBy? =>
     .zoneChange (tr.expr.mapObjectPred subj) (tr.mapZoneEndpointSpec fromZ)
       (tr.mapZoneEndpointSpec toZ) verb? (actor?.map tr.expr.mapPlayerFilter)
@@ -282,6 +289,7 @@ partial def mapTriggerPattern (tr : AstTransform) : TriggerPattern → TriggerPa
   | .abilityTriggers s => .abilityTriggers (tr.expr.mapObjectPred s)
   | .whenCond inner c => .whenCond (mapTriggerPattern tr inner) (tr.expr.mapCondition c)
   | .or a b => .or (mapTriggerPattern tr a) (mapTriggerPattern tr b)
+termination_by sizeOf tp
 
 -- Layer 3: Ability supporting types
 
@@ -425,7 +433,8 @@ def mapCostModification (tr : AstTransform) : CostModification → CostModificat
   | .alternativeFree => .alternativeFree
   | .alternativeCost cs => .alternativeCost (tr.mapCostSpec cs)
 
-partial def mapRuleModification (tr : AstTransform) : RuleModification → RuleModification
+def mapRuleModification (tr : AstTransform) (rm : RuleModification) : RuleModification :=
+  match rm with
   | .player r => .player (tr.mapStaticPlayerRule r)
   | .play r => .play (tr.mapStaticPlayRule r)
   | .combat r => .combat (tr.mapStaticCombatRule r)
@@ -433,7 +442,8 @@ partial def mapRuleModification (tr : AstTransform) : RuleModification → RuleM
   | .game r => .game (tr.mapStaticGameRule r)
   | .costMod tgt mod next =>
     .costMod (tr.mapCostTargetSpec tgt) (tr.mapCostModification mod) next
-  | .all rs => .all (rs.map (mapRuleModification tr))
+  | .all rs => .all (rs.attach.map fun ⟨r, _⟩ => mapRuleModification tr r)
+termination_by sizeOf rm
 
 def mapDestOwnerSpec (tr : AstTransform) : DestOwnerSpec → DestOwnerSpec
   | .controller => .controller
@@ -650,20 +660,27 @@ def mapForEachSpec (tr : AstTransform) : ForEachSpec → ForEachSpec
 
 mutual
 
-partial def mapGrantedAbility (tr : AstTransform) : GrantedAbility → GrantedAbility
+def mapGrantedAbility (tr : AstTransform) (ga : GrantedAbility) : GrantedAbility :=
+  match ga with
   | .keyword kw => .keyword (tr.mapKeywordAbility kw)
   | .activated ab => .activated (mapActivatedAbility tr ab)
   | .triggered ab => .triggered (mapTriggeredAbility tr ab)
   | .static sa => .static (mapStaticAbility tr sa)
+termination_by sizeOf ga
 
-partial def mapCustomTokenSpec (tr : AstTransform) (cs : CustomTokenSpec) : CustomTokenSpec :=
-  { cs with
-    power? := cs.power?.map tr.expr.mapValueExpr
-    toughness? := cs.toughness?.map tr.expr.mapValueExpr
-    keywords := cs.keywords.map tr.mapKeywordAbility
-    abilities := cs.abilities.map (mapGrantedAbility tr) }
+def mapCustomTokenSpec (tr : AstTransform) (cs : CustomTokenSpec) : CustomTokenSpec :=
+  match cs with
+  | ⟨name?, supertypes, types, subtypes, colors, power?, toughness?, loyalty?, keywords, abilities⟩ =>
+    ⟨name?, supertypes, types, subtypes, colors,
+     power?.map tr.expr.mapValueExpr,
+     toughness?.map tr.expr.mapValueExpr,
+     loyalty?,
+     keywords.map tr.mapKeywordAbility,
+     abilities.attach.map fun ⟨ga, _⟩ => mapGrantedAbility tr ga⟩
+termination_by sizeOf cs
 
-partial def mapCopyModification (tr : AstTransform) : CopyModification → CopyModification
+def mapCopyModification (tr : AstTransform) (cm : CopyModification) : CopyModification :=
+  match cm with
   | .setName n => .setName n
   | .setBasePT p t => .setBasePT p t
   | .addSupertypes ss => .addSupertypes ss
@@ -673,16 +690,21 @@ partial def mapCopyModification (tr : AstTransform) : CopyModification → CopyM
   | .addColors cs => .addColors cs
   | .removeSupertype s => .removeSupertype s
   | .addKeywords ks => .addKeywords (ks.map tr.mapKeywordAbility)
-  | .addAbilities abs => .addAbilities (abs.map (mapGrantedAbility tr))
+  | .addAbilities abs => .addAbilities (abs.attach.map fun ⟨ga, _⟩ => mapGrantedAbility tr ga)
+termination_by sizeOf cm
 
-partial def mapTokenSpec (tr : AstTransform) : TokenSpec → TokenSpec
+def mapTokenSpec (tr : AstTransform) (ts : TokenSpec) : TokenSpec :=
+  match ts with
   | .predefined k => .predefined k
   | .custom cs => .custom (mapCustomTokenSpec tr cs)
-  | .copyOf ref mods => .copyOf (tr.expr.mapObjectExpr ref) (mods.map (mapCopyModification tr))
+  | .copyOf ref mods =>
+    .copyOf (tr.expr.mapObjectExpr ref) (mods.attach.map fun ⟨m, _⟩ => mapCopyModification tr m)
   | .namedCard c => .namedCard c
+termination_by sizeOf ts
 
-partial def mapStaticReplacementSpec (tr : AstTransform) :
-    StaticReplacementSpec → StaticReplacementSpec
+def mapStaticReplacementSpec (tr : AstTransform)
+    (sr : StaticReplacementSpec) : StaticReplacementSpec :=
+  match sr with
   | .entersTapped subj c? =>
     .entersTapped (tr.mapStaticSubject subj) (c?.map tr.expr.mapCondition)
   | .entersTappedUnlessPay cs => .entersTappedUnlessPay (tr.mapCostSpec cs)
@@ -694,9 +716,10 @@ partial def mapStaticReplacementSpec (tr : AstTransform) :
   | .asEntersChoose kind => .asEntersChoose kind
   | .asEntersMayCopy flt dur mods cc =>
     .asEntersMayCopy (tr.expr.mapObjectFilter flt) (tr.expr.mapDurationExpr dur)
-      (mods.map (mapCopyModification tr)) cc
+      (mods.attach.map fun ⟨m, _⟩ => mapCopyModification tr m) cc
   | .exileInsteadOfDying sc tok? =>
-    .exileInsteadOfDying (tr.expr.mapObjectFilter sc) (tok?.map (mapTokenSpec tr))
+    let tok'? := match tok? with | none => none | some tok => some (mapTokenSpec tr tok)
+    .exileInsteadOfDying (tr.expr.mapObjectFilter sc) tok'?
   | .saveFromDestroyRemoveCounters sc k =>
     .saveFromDestroyRemoveCounters (tr.expr.mapObjectFilter sc) k
   | .multiplyTokens w n => .multiplyTokens (tr.expr.mapPlayerFilter w) n
@@ -726,14 +749,19 @@ partial def mapStaticReplacementSpec (tr : AstTransform) :
   | .replaceDrawWithRevealUntil w opt =>
     .replaceDrawWithRevealUntil (tr.expr.mapPlayerFilter w) opt
   | .modifyMill w add mult => .modifyMill (tr.expr.mapPlayerFilter w) add mult
-  | .all specs => .all (specs.map (mapStaticReplacementSpec tr))
+  | .all specs => .all (specs.attach.map fun ⟨s, _⟩ => mapStaticReplacementSpec tr s)
+termination_by sizeOf sr
 
-partial def mapEmblemSpec (tr : AstTransform) (e : EmblemSpec) : EmblemSpec :=
-  { staticAbilities := e.staticAbilities.map (mapStaticAbility tr)
-    triggeredAbilities := e.triggeredAbilities.map (mapTriggeredAbility tr)
-    activatedAbilities := e.activatedAbilities.map (mapActivatedAbility tr) }
+def mapEmblemSpec (tr : AstTransform) (e : EmblemSpec) : EmblemSpec :=
+  match e with
+  | ⟨staticAbilities, triggeredAbilities, activatedAbilities⟩ =>
+    ⟨staticAbilities.attach.map fun ⟨sa, _⟩ => mapStaticAbility tr sa,
+     triggeredAbilities.attach.map fun ⟨ta, _⟩ => mapTriggeredAbility tr ta,
+     activatedAbilities.attach.map fun ⟨aa, _⟩ => mapActivatedAbility tr aa⟩
+termination_by sizeOf e
 
-partial def mapCreateOp (tr : AstTransform) : CreateOp → CreateOp
+def mapCreateOp (tr : AstTransform) (op : CreateOp) : CreateOp :=
+  match op with
   | .tokens who cnt spec mods =>
     .tokens (tr.expr.mapPlayerExpr who) (tr.expr.mapValueExpr cnt)
       (mapTokenSpec tr spec) (tr.mapEnterMods mods)
@@ -741,27 +769,32 @@ partial def mapCreateOp (tr : AstTransform) : CreateOp → CreateOp
   | .conjure who cnt spec dest mods shuf =>
     .conjure (tr.expr.mapPlayerExpr who) (tr.expr.mapValueExpr cnt) spec
       (tr.mapDestZoneSpec dest) (tr.mapEnterMods mods) shuf
+termination_by sizeOf op
 
-partial def mapDelayedTriggerSpec (tr : AstTransform)
+def mapDelayedTriggerSpec (tr : AstTransform)
     (d : DelayedTriggerSpec) : DelayedTriggerSpec :=
   match tr.onDelayedTriggerSpec? d with
   | some custom => custom
   | none =>
-    { d with
-      pattern := tr.mapTriggerPattern d.pattern
-      duration := tr.expr.mapDurationExpr d.duration
-      interveningIf? := d.interveningIf?.map tr.expr.mapCondition
-      effect := mapEffect tr d.effect }
+    match d with
+    | ⟨pattern, grouping, duration, oneShot, interveningIf?, effect⟩ =>
+      ⟨tr.mapTriggerPattern pattern, grouping, tr.expr.mapDurationExpr duration, oneShot,
+       interveningIf?.map tr.expr.mapCondition, mapEffect tr effect⟩
+termination_by sizeOf d
 
-partial def mapModalSpec (tr : AstTransform) (m : ModalSpec) : ModalSpec :=
-  { m with
-    minModes := tr.expr.mapValueExpr m.minModes
-    maxModes := tr.expr.mapValueExpr m.maxModes
-    altCountIf? := m.altCountIf?.map fun (c, lo, hi) =>
-      (tr.expr.mapCondition c, tr.expr.mapValueExpr lo, tr.expr.mapValueExpr hi)
-    modes := m.modes.map (mapEffect tr) }
+def mapModalSpec (tr : AstTransform) (m : ModalSpec) : ModalSpec :=
+  match m with
+  | ⟨minModes, maxModes, altCountIf?, allowRepeat, chooseAtResolution, unusedThisTurn, unusedEver, modes⟩ =>
+    ⟨tr.expr.mapValueExpr minModes,
+     tr.expr.mapValueExpr maxModes,
+     altCountIf?.map fun (c, lo, hi) =>
+       (tr.expr.mapCondition c, tr.expr.mapValueExpr lo, tr.expr.mapValueExpr hi),
+     allowRepeat, chooseAtResolution, unusedThisTurn, unusedEver,
+     modes.attach.map fun ⟨eff, _⟩ => mapEffect tr eff⟩
+termination_by sizeOf m
 
-partial def mapInstallEffectOp (tr : AstTransform) : InstallEffectOp → InstallEffectOp
+def mapInstallEffectOp (tr : AstTransform) (op : InstallEffectOp) : InstallEffectOp :=
+  match op with
   | .applyContinuous dur aff mod =>
     .applyContinuous (tr.expr.mapDurationExpr dur) (tr.expr.mapObjectExpr aff)
       (mapContinuousModification tr mod)
@@ -769,8 +802,9 @@ partial def mapInstallEffectOp (tr : AstTransform) : InstallEffectOp → Install
   | .applyReplacement dur spec =>
     .applyReplacement (tr.expr.mapDurationExpr dur) (mapStaticReplacementSpec tr spec)
   | .createDelayedTrigger spec => .createDelayedTrigger (mapDelayedTriggerSpec tr spec)
+termination_by sizeOf op
 
-partial def mapInstruction (tr : AstTransform) (instr : Instruction) : Instruction :=
+def mapInstruction (tr : AstTransform) (instr : Instruction) : Instruction :=
   match tr.onInstr? instr with
   | some custom => custom
   | none =>
@@ -788,7 +822,7 @@ partial def mapInstruction (tr : AstTransform) (instr : Instruction) : Instructi
       | .installEffect op => .installEffect (mapInstallEffectOp tr op)
       | .queueReflexiveTrigger ab => .queueReflexiveTrigger (mapTriggeredAbility tr ab)
       | .noop => .noop
-      | .seq steps => .seq (steps.map (mapInstruction tr))
+      | .seq steps => .seq (steps.attach.map fun ⟨s, _⟩ => mapInstruction tr s)
       | .bind v step cont => .bind v (mapInstruction tr step) (mapInstruction tr cont)
       | .ifCond cond t e =>
         .ifCond (tr.expr.mapCondition cond) (mapInstruction tr t) (mapInstruction tr e)
@@ -800,35 +834,46 @@ partial def mapInstruction (tr : AstTransform) (instr : Instruction) : Instructi
       | .chooseModes spec => .chooseModes (mapModalSpec tr spec)
       | .forEach iter v body => .forEach (tr.mapForEachSpec iter) v (mapInstruction tr body)
     tr.onInstrPost instr'
+termination_by sizeOf instr
 
-partial def mapEffect (tr : AstTransform) (eff : Effect) : Effect :=
+def mapEffect (tr : AstTransform) (eff : Effect) : Effect :=
   match tr.onEffect? eff with
   | some custom => custom
   | none =>
-    { targets := tr.mapTargetSpec eff.targets
-      body := mapInstruction tr eff.body }
+    match eff with
+    | ⟨targets, body⟩ => ⟨tr.mapTargetSpec targets, mapInstruction tr body⟩
+termination_by sizeOf eff
 
-partial def mapActivatedAbility (tr : AstTransform) (ab : ActivatedAbility) : ActivatedAbility :=
+def mapActivatedAbility (tr : AstTransform) (ab : ActivatedAbility) : ActivatedAbility :=
   match tr.onActivatedAbility? ab with
   | some custom => custom
   | none =>
-    { ab with
-      cost := tr.mapCostSpec ab.cost
-      effect := mapEffect tr ab.effect
-      condition? := ab.condition?.map tr.expr.mapCondition
-      costReductions := ab.costReductions.map tr.mapActivationCostReduction
-      tag? := ab.tag?.map tr.mapActivationMechanicTag }
+    match ab with
+    | ⟨cost, effect, timing, activeZones, turnLimit?, lifetimeLimit?, condition?, costReductions, tag?, anyPlayerCanActivate⟩ =>
+      ⟨tr.mapCostSpec cost,
+       mapEffect tr effect,
+       timing, activeZones, turnLimit?, lifetimeLimit?,
+       condition?.map tr.expr.mapCondition,
+       costReductions.map tr.mapActivationCostReduction,
+       tag?.map tr.mapActivationMechanicTag,
+       anyPlayerCanActivate⟩
+termination_by sizeOf ab
 
-partial def mapTriggeredAbility (tr : AstTransform) (ab : TriggeredAbility) : TriggeredAbility :=
+def mapTriggeredAbility (tr : AstTransform) (ab : TriggeredAbility) : TriggeredAbility :=
   match tr.onTriggeredAbility? ab with
   | some custom => custom
   | none =>
-    { ab with
-      pattern := tr.mapTriggerPattern ab.pattern
-      interveningIf? := ab.interveningIf?.map tr.expr.mapCondition
-      effect := mapEffect tr ab.effect }
+    match ab with
+    | ⟨word, pattern, grouping, interveningIf?, activeZones, limit, effect⟩ =>
+      ⟨word,
+       tr.mapTriggerPattern pattern,
+       grouping,
+       interveningIf?.map tr.expr.mapCondition,
+       activeZones, limit,
+       mapEffect tr effect⟩
+termination_by sizeOf ab
 
-partial def mapContinuousModification (tr : AstTransform) (cm : ContinuousModification) :
+def mapContinuousModification (tr : AstTransform) (cm : ContinuousModification) :
     ContinuousModification :=
   let cm' :=
     match cm with
@@ -837,9 +882,9 @@ partial def mapContinuousModification (tr : AstTransform) (cm : ContinuousModifi
     | .modifyColors m => .modifyColors m
     | .grantKeywords ks => .grantKeywords (ks.map tr.mapKeywordAbility)
     | .loseKeywords ks => .loseKeywords (ks.map tr.mapKeywordAbility)
-    | .grantActivated abs => .grantActivated (abs.map (mapActivatedAbility tr))
-    | .grantTriggered abs => .grantTriggered (abs.map (mapTriggeredAbility tr))
-    | .grantStatic sas => .grantStatic (sas.map (mapStaticAbility tr))
+    | .grantActivated abs => .grantActivated (abs.attach.map fun ⟨ab, _⟩ => mapActivatedAbility tr ab)
+    | .grantTriggered abs => .grantTriggered (abs.attach.map fun ⟨ab, _⟩ => mapTriggeredAbility tr ab)
+    | .grantStatic sas => .grantStatic (sas.attach.map fun ⟨sa, _⟩ => mapStaticAbility tr sa)
     | .copyActivatedFrom src => .copyActivatedFrom (tr.expr.mapObjectFilter src)
     | .loseAllAbilities => .loseAllAbilities
     | .setBasePT p? t? => .setBasePT (p?.map tr.expr.mapValueExpr) (t?.map tr.expr.mapValueExpr)
@@ -847,12 +892,14 @@ partial def mapContinuousModification (tr : AstTransform) (cm : ContinuousModifi
     | .gainControl who => .gainControl (tr.expr.mapPlayerExpr who)
     | .exchangeControl o => .exchangeControl (tr.expr.mapObjectExpr o)
     | .becomeCopyOf src mods =>
-      .becomeCopyOf (tr.expr.mapObjectExpr src) (mods.map (mapCopyModification tr))
+      .becomeCopyOf (tr.expr.mapObjectExpr src) (mods.attach.map fun ⟨m, _⟩ => mapCopyModification tr m)
     | .applyRule r => .applyRule (tr.mapRuleModification r)
-    | .all ms => .all (ms.map (mapContinuousModification tr))
+    | .all ms => .all (ms.attach.map fun ⟨m, _⟩ => mapContinuousModification tr m)
   tr.onContinuousModPost cm'
+termination_by sizeOf cm
 
-partial def mapStaticAbility (tr : AstTransform) : StaticAbility → StaticAbility
+def mapStaticAbility (tr : AstTransform) (sa : StaticAbility) : StaticAbility :=
+  match sa with
   | .characteristicDefining cda => .characteristicDefining (tr.mapCdaSpec cda)
   | .continuous cond? sc mod =>
     .continuous (cond?.map tr.expr.mapCondition) (tr.expr.mapObjectFilter sc)
@@ -865,6 +912,7 @@ partial def mapStaticAbility (tr : AstTransform) : StaticAbility → StaticAbili
   | .replacement cond? spec =>
     .replacement (cond?.map tr.expr.mapCondition) (mapStaticReplacementSpec tr spec)
   | .enchantRestriction slot => .enchantRestriction (tr.mapTargetSlot slot)
+termination_by sizeOf sa
 
 end
 

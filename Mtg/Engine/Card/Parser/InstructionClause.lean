@@ -56,8 +56,8 @@ partial def parseAtomicInstr (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (r
     return some res
 
   let ws := splitWordsRaw norm
-  if ws.isEmpty then return none
-  let lead := lower ws[0]!
+  let some w0 := ws[0]? | return none
+  let lead := lower w0
   let hooks : AtomicInstrHooks := {
     parseAtomic := parseAtomicInstr qp
     parseSingleClause := fun _ _ => none
@@ -175,15 +175,15 @@ private def parseForEachClause?
           let slotsBefore := ctx.slots.size
           let probeCtx := { ctx with lastPlayer? := some (.matching .anyPlayer .thatPlayer) }
           if let some (bodyT, bT, ctxT) := parseSub probeCtx bodyStr then
-            if ctxT.slots.size == slotsBefore + 1 then
-              let slot := ctxT.slots[slotsBefore]!
+            if hslots : ctxT.slots.size = slotsBefore + 1 then
+              let slot := ctxT.slots[slotsBefore]
               if slot.domain != slot.domain.substitutePlayerFilter .thatPlayer .you then
                 let normDom :=
                   if pfFilter == .opponent then
                     slot.domain.substitutePlayerFilter .thatPlayer .opponent
                   else slot.domain
                 let newSlot : TargetSlot := { slot with domain := normDom, forEach? := some pfFilter }
-                let slots' := ctxT.slots.set! slotsBefore newSlot
+                let slots' := ctxT.slots.set slotsBefore newSlot (by omega)
                 let lastSubj' := if ctxT.lastSubject? == some (.target slotsBefore) then some .allTargets else ctxT.lastSubject?
                 return some (replaceTargetSlotWithAll slotsBefore bodyT, bT, { ctxT with slots := slots', lastSubject? := lastSubj' })
       let (v, ctx1) := ctx.allocLoopVar
@@ -199,10 +199,12 @@ private def parseForEachClause?
                let oeNorm :=
                  match oe with
                  | .allTargets =>
-                   if c2.slots.size == 1 && iterLow0.contains "target " then
-                     match c2.slots[0]!.count with
-                     | .between _ _ => ObjectExpr.target 0
-                     | _ => oe
+                   if hc2 : c2.slots.size = 1 then
+                     if iterLow0.contains "target " then
+                       match c2.slots[0].count with
+                       | .between _ _ => ObjectExpr.target 0
+                       | _ => oe
+                     else oe
                    else oe
                  | _ => oe
                some (ForEachSpec.eachObject oeNorm, { c2 with lastSubject? := some (.stepObjects v) })
@@ -325,8 +327,9 @@ private def parseIfCondClause?
                   let slots' := Id.run do
                     let mut arr := ctx1.slots
                     for j in [ctx.slots.size : arr.size] do
-                      if arr[j]!.onlyIf?.isNone then
-                        arr := arr.set! j { arr[j]! with onlyIf? := some cond }
+                      if hj : j < arr.size then
+                        if arr[j].onlyIf?.isNone then
+                          arr := arr.set j { arr[j] with onlyIf? := some cond } hj
                     return arr
                   { ctx1 with slots := slots' }
                 else ctx1
@@ -490,12 +493,12 @@ partial def parseSingleClause (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (
     match sl0.splitLastLow? ", where x is " with
     | some pair => some pair
     | none =>
-      let parts := s0.splitOn ",\" where X is "
-      if parts.length == 2 then some (parts[0]! ++ "\"", parts[1]!)
-      else
-        let partsLow := s0.splitOn ",\" where x is "
-        if partsLow.length == 2 then some (partsLow[0]! ++ "\"", partsLow[1]!)
-        else none
+      match s0.splitOn ",\" where X is " with
+      | [p0, p1] => some (p0 ++ "\"", p1)
+      | _ =>
+        match s0.splitOn ",\" where x is " with
+        | [p0, p1] => some (p0 ++ "\"", p1)
+        | _ => none
   if let some (lhs, xStr0) := whereXSplit? then
     let xStr := cleanClause (replaceCardNameOutsideQuotes xStr0 ctx.cardName "this permanent")
     if let some (instr, bindable, ctx1) := recParse ctx lhs then
@@ -637,13 +640,19 @@ def applyInsteadStep (cond : Condition) (altBody : Instruction) (altTargets : Ta
     (steps : Array (Option VarId × Instruction)) (ctx : DiscourseCtx) :
     Array (Option VarId × Instruction) × DiscourseCtx :=
   let ctx' :=
-    if ctx.slots.size == 1 && altTargets.slots.size == 1 &&
-        ctx.slots[0]!.domain != altTargets.slots[0]!.domain then
-      { ctx with slots := ctx.slots.set! 0 { ctx.slots[0]! with altDomainIf? := some (cond, altTargets.slots[0]!.domain) } }
+    if h1 : ctx.slots.size = 1 then
+      if h2 : altTargets.slots.size = 1 then
+        if ctx.slots[0].domain != altTargets.slots[0].domain then
+          { ctx with slots := ctx.slots.set 0 { ctx.slots[0] with altDomainIf? := some (cond, altTargets.slots[0].domain) } (by omega) }
+        else ctx
+      else ctx
     else ctx
-  if steps.size > 1 && !condHasCastPred cond then
-    let (v?, lastInstr) := steps[steps.size - 1]!
-    (steps.set! (steps.size - 1) (v?, .ifCond cond altBody lastInstr), ctx')
+  if hsteps : steps.size > 1 then
+    if !condHasCastPred cond then
+      let (v?, lastInstr) := steps[steps.size - 1]
+      (steps.set (steps.size - 1) (v?, .ifCond cond altBody lastInstr) (by omega), ctx')
+    else
+      (#[(none, .ifCond cond altBody (assembleBoundSteps steps))], ctx')
   else
     (#[(none, .ifCond cond altBody (assembleBoundSteps steps))], ctx')
 

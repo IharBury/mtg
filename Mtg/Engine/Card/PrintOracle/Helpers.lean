@@ -165,8 +165,9 @@ def printEachObj (ctx : PrintCtx) (targets : TargetSpec) (o : ObjectExpr)
     s!"each {s}"
   | .allTargets =>
     if anaphor0.contains 0 then "each of them"
-    else if targets.slots.size == 1 && targets.slots[0]!.count != .exact 1 then
-      s!"each of {targets.noun}"
+    else if let [sl0] := targets.slots.toList then
+      if sl0.count != .exact 1 then s!"each of {targets.noun}"
+      else printObjRef ctx targets .allTargets anaphor0
     else printObjRef ctx targets .allTargets anaphor0
   | o => printObjRef ctx targets o anaphor0
 
@@ -572,15 +573,18 @@ def printPutChoicePhrase (ctx : PrintCtx) (targets : TargetSpec) (objs : ObjectE
       | _ => s!"manifest {subj}"
     else
       let destS := printDestZone ctx targets dest
-      let altDom? : Option (Condition × TargetDomain) :=
-        targets.slots[0]?.bind (·.altDomainIf?)
-      match objs, mods.choice?, altDom? with
-      | .target 0, none, some (.castPred (.teamworkPaid .this), altDom) =>
-        let altTargets : TargetSpec :=
-          { targets with slots := targets.slots.set! 0 { targets.slots[0]! with domain := altDom, altDomainIf? := none } }
-        s!"choose {printSlotRef targets 0 "target card"}. If this spell was cast using teamwork, instead choose {printSlotRef altTargets 0 "target card"}. Return the chosen card {destS}{sfx}"
-      | _, some ch, _ => s!"put {printPutChoicePhrase ctx targets objs ch subj anaphor0} {destS}{sfx}"
-      | _, none, _ => s!"return {subj} {destS}{sfx}"
+      if h0 : 0 < targets.slots.size then
+        match objs, mods.choice?, targets.slots[0].altDomainIf? with
+        | .target 0, none, some (.castPred (.teamworkPaid .this), altDom) =>
+          let altTargets : TargetSpec :=
+            { targets with slots := targets.slots.set 0 { targets.slots[0] with domain := altDom, altDomainIf? := none } h0 }
+          s!"choose {printSlotRef targets 0 "target card"}. If this spell was cast using teamwork, instead choose {printSlotRef altTargets 0 "target card"}. Return the chosen card {destS}{sfx}"
+        | _, some ch, _ => s!"put {printPutChoicePhrase ctx targets objs ch subj anaphor0} {destS}{sfx}"
+        | _, none, _ => s!"return {subj} {destS}{sfx}"
+      else
+        match mods.choice? with
+        | some ch => s!"put {printPutChoicePhrase ctx targets objs ch subj anaphor0} {destS}{sfx}"
+        | none => s!"return {subj} {destS}{sfx}"
   | .library whose pos opt =>
     let destS := printDestZone ctx targets (.library whose pos opt)
     match mods.choice? with
@@ -899,10 +903,10 @@ end PrintOracle
   | .playerPred .you (.controls { zones := zs, pred := .hasSubtype (.literal sub) } (.const 1)) =>
     if zs == .battlefield then some sub else none
   | .exists (.inZones zs (.all ps)) =>
-    if zs.zones == #[.battlefield] && ps.size == 2 then
-      match ps[0]!, ps[1]! with
-      | .hasSubtype (.literal sub), .controlledBy _ => some sub
-      | _, _ => none
+    if zs.zones == #[.battlefield] then
+      match ps.toList with
+      | [.hasSubtype (.literal sub), .controlledBy _] => some sub
+      | _ => none
     else none
   | _ => none
 

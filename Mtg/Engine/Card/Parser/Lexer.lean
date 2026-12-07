@@ -41,19 +41,42 @@ inductive MechanicLabel where
   | anchor (name : String)
 deriving DecidableEq, Inhabited, BEq
 
+private def isLexWordChar (c : Char) : Bool :=
+  c.isAlphanum || c == '\'' || c == '-'
+
+private def skipCharPred (cs : Array Char) (p : Char → Bool) (j : Nat) : Nat :=
+  if h : j < cs.size then
+    if p cs[j] then skipCharPred cs p (j + 1) else j
+  else j
+termination_by cs.size - j
+
+private def skipCharPredBack (cs : Array Char) (p : Char → Bool) (j : Nat) (hj : j ≤ cs.size) :
+    { k : Nat // k ≤ cs.size } :=
+  if hpos : 0 < j then
+    if p (cs[j - 1]'(by omega)) then skipCharPredBack cs p (j - 1) (by omega)
+    else ⟨j, hj⟩
+  else ⟨j, hj⟩
+
+private def charsMatchAt (cs al : Array Char) (i : Nat) : Bool :=
+  if hfit : i + al.size ≤ cs.size then
+    let rec go (k : Nat) : Bool :=
+      if hk : k < al.size then
+        if cs[i + k]'(by omega) == al[k] then go (k + 1) else false
+      else true
+    termination_by al.size - k
+    go 0
+  else false
+
 /-- Normalize gendered self-pronouns on named legendary creatures/planeswalkers
 (`he`/`she`/`him` → `it`, `he's`/`she's` → `it's`, `his` → `its`, `her` → `its`
 before possessed nouns or `it` otherwise) while preserving player phrases
 (`"he or she"`, `"him or her"`, `"his or her"`). -/
 def normalizeGenderedSelfPronouns (s : String) : String := Id.run do
   let cs := s.toList.toArray
-  let isW (c : Char) : Bool := c.isAlphanum || c == '\'' || c == '-'
-  let nextWordAt (pos : Nat) : String := Id.run do
-    let mut j := pos
-    while j < cs.size && cs[j]! == ' ' do j := j + 1
-    let st := j
-    while j < cs.size && isW cs[j]! do j := j + 1
-    return lowerAscii (String.ofList (cs.extract st j).toList)
+  let nextWordAt (pos : Nat) : String :=
+    let st := skipCharPred cs (· == ' ') pos
+    let ed := skipCharPred cs isLexWordChar st
+    lowerAscii (String.ofList (cs.extract st ed).toList)
   let possessiveAfterHer : Array String := #[
     "power", "toughness", "mana", "owner", "owner's", "controller", "controller's",
     "other", "name", "base", "color", "colors", "type", "types", "subtype", "subtypes",
@@ -62,34 +85,37 @@ def normalizeGenderedSelfPronouns (s : String) : String := Id.run do
   let mut out : String := ""
   let mut i : Nat := 0
   while i < cs.size do
-    if isW cs[i]! && (i == 0 || !isW cs[i - 1]!) then
-      let start := i
-      while i < cs.size && isW cs[i]! do i := i + 1
-      let w := String.ofList (cs.extract start i).toList
-      let lw := lowerAscii w
-      let cap := w.front?.map Char.isUpper |>.getD false
-      let preserveOrPhrase :=
-        (lw == "he" || lw == "him" || lw == "his") &&
-          nextWordAt i == "or"
-      let rep? : Option String :=
-        if preserveOrPhrase then none
-        else if lw == "he's" || lw == "she's" then
-          some (if cap then "It's" else "it's")
-        else if lw == "his" then
-          some (if cap then "Its" else "its")
-        else if lw == "he" || lw == "she" || lw == "him" then
-          some (if cap then "It" else "it")
-        else if lw == "her" then
-          let nw := nextWordAt i
-          if possessiveAfterHer.contains nw then
+    if hi : i < cs.size then
+      let prevOk := if hpos : 0 < i then !isLexWordChar (cs[i - 1]'(by omega)) else true
+      if isLexWordChar cs[i] && prevOk then
+        let start := i
+        i := skipCharPred cs isLexWordChar i
+        let w := String.ofList (cs.extract start i).toList
+        let lw := lowerAscii w
+        let cap := w.front?.map Char.isUpper |>.getD false
+        let preserveOrPhrase :=
+          (lw == "he" || lw == "him" || lw == "his") &&
+            nextWordAt i == "or"
+        let rep? : Option String :=
+          if preserveOrPhrase then none
+          else if lw == "he's" || lw == "she's" then
+            some (if cap then "It's" else "it's")
+          else if lw == "his" then
             some (if cap then "Its" else "its")
-          else
+          else if lw == "he" || lw == "she" || lw == "him" then
             some (if cap then "It" else "it")
-        else none
-      out := out ++ rep?.getD w
-    else
-      out := out.push cs[i]!
-      i := i + 1
+          else if lw == "her" then
+            let nw := nextWordAt i
+            if possessiveAfterHer.contains nw then
+              some (if cap then "Its" else "its")
+            else
+              some (if cap then "It" else "it")
+          else none
+        out := out ++ rep?.getD w
+      else
+        out := out.push cs[i]
+        i := i + 1
+    else break
   return out
 
 /-- Drop CR 207.2a parenthetical reminder text `(...)` (whose first non-space char is
@@ -100,29 +126,34 @@ def dropReminderTextKeepSemantic (s : String) : String := Id.run do
   let mut out : Array Char := #[]
   let mut i : Nat := 0
   while i < cs.size do
-    if cs[i]! == '(' then
-      -- Find matching ')' and inspect first non-space char inside
-      let mut j := i + 1
-      let mut depth : Nat := 1
-      let mut firstNonSpace? : Option Char := none
-      while j < cs.size && depth > 0 do
-        let ch := cs[j]!
-        if firstNonSpace?.isNone && ch != ' ' then
-          firstNonSpace? := some ch
-        if ch == '(' then depth := depth + 1
-        else if ch == ')' then depth := depth - 1
-        j := j + 1
-      let isSemanticLower :=
-        match firstNonSpace? with
-        | some ch => ch.isLower
-        | none => false
-      if isSemanticLower then
-        for k in [i : j] do
-          out := out.push cs[k]!
-      i := j
-    else
-      out := out.push cs[i]!
-      i := i + 1
+    if hi : i < cs.size then
+      if cs[i] == '(' then
+        -- Find matching ')' and inspect first non-space char inside
+        let mut j := i + 1
+        let mut depth : Nat := 1
+        let mut firstNonSpace? : Option Char := none
+        while j < cs.size && depth > 0 do
+          if hj : j < cs.size then
+            let ch := cs[j]
+            if firstNonSpace?.isNone && ch != ' ' then
+              firstNonSpace? := some ch
+            if ch == '(' then depth := depth + 1
+            else if ch == ')' then depth := depth - 1
+            j := j + 1
+          else break
+        let isSemanticLower :=
+          match firstNonSpace? with
+          | some ch => ch.isLower
+          | none => false
+        if isSemanticLower then
+          for k in [i : j] do
+            if hk : k < cs.size then
+              out := out.push cs[k]
+        i := j
+      else
+        out := out.push cs[i]
+        i := i + 1
+    else break
   (collapseWs (String.ofList out.toList)).trimAscii.copy
 
 /-- Preprocess a raw Oracle line: normalize quotes and minus signs, drop CR 207.2a
@@ -184,15 +215,16 @@ def extractLeadingLabel (s : String) : Option MechanicLabel × String := Id.run 
   let mut dashIdx? : Option Nat := none
   let mut inQuote := false
   for i in [0 : cs.size] do
-    let c := cs[i]!
-    if c == '"' then
-      inQuote := !inQuote
-    else if !inQuote then
-      if c == ':' || c == '.' || c == '•' then
-        break
-      if c == '—' then
-        dashIdx? := some i
-        break
+    if hi : i < cs.size then
+      let c := cs[i]
+      if c == '"' then
+        inQuote := !inQuote
+      else if !inQuote then
+        if c == ':' || c == '.' || c == '•' then
+          break
+        if c == '—' then
+          dashIdx? := some i
+          break
   match dashIdx? with
   | none => return (none, stripAbilityWords s)
   | some idx =>
@@ -244,67 +276,66 @@ quotes, keeping quoted multi-sentence abilities intact inside their enclosing
 sentence. Handles both `"Foo. Bar."` and `"Gains \"A. B.\" Bar."`. -/
 def splitTopLevelSentences (s : String) : Array String := Id.run do
   let cs := s.toList.toArray
+  let isSpaceOrNl (c : Char) : Bool := c == ' ' || c == '\n'
   let mut out : Array String := #[]
   let mut cur : Array Char := #[]
   let mut inQuote := false
   let mut i : Nat := 0
   while i < cs.size do
-    let c := cs[i]!
-    if c == '"' then
-      -- Check if closing a quote that ended with `.` followed by whitespace + uppercase/end
-      if inQuote then
-        inQuote := false
-        cur := cur.push c
-        let prevDot := cur.size >= 2 && cur[cur.size - 2]! == '.'
-        let nextSpace := i + 1 < cs.size && (cs[i + 1]! == ' ' || cs[i + 1]! == '\n')
-        if prevDot && nextSpace then
-          -- Peek past spaces: if next char starts a new sentence (not lowercase continuation like `"until end of turn"` or `"and"`)
-          let mut j := i + 1
-          while j < cs.size && (cs[j]! == ' ' || cs[j]! == '\n') do
-            j := j + 1
-          if j < cs.size && cs[j]!.isUpper then
-            let piece := (String.ofList cur.toList).trimAscii.copy
-            if !piece.isEmpty then out := out.push piece
-            cur := #[]
-            i := j
-            continue
-        i := i + 1
-      else
-        inQuote := true
-        cur := cur.push c
-        i := i + 1
-    else if !inQuote && c == '.' then
-      let nextIsSpaceOrEnd :=
-        i + 1 >= cs.size || cs[i + 1]! == ' ' || cs[i + 1]! == '\n'
-      -- Keep honorifics (`Ms.`, `Mr.`, `Dr.`) and acronyms followed by lowercase continuations (`M.O.D.O.K. connives`) intact.
-      let curStr := String.ofList cur.toList
-      let isHonorific :=
-        curStr == "Ms" || curStr == "Mr" || curStr == "Dr" ||
-        curStr == "Lt" || curStr == "Cmdr" || curStr == "U.S.S" || curStr == "H.M.S" ||
-        curStr.endsWith " Ms" || curStr.endsWith " Mr" || curStr.endsWith " Dr" ||
-        curStr.endsWith " Lt" || curStr.endsWith " Cmdr" ||
-        curStr.endsWith " U.S.S" || curStr.endsWith " H.M.S"
-      let isAcronymMidSentence :=
-        if cur.size >= 2 && cur[cur.size - 1]!.isUpper && cur[cur.size - 2]! == '.' then
-          let j := Id.run do
-            let mut k := i + 1
-            while k < cs.size && (cs[k]! == ' ' || cs[k]! == '\n') do k := k + 1
-            return k
-          j < cs.size && cs[j]!.isLower
-        else false
-      if nextIsSpaceOrEnd && !isHonorific && !isAcronymMidSentence then
-        let piece := curStr.trimAscii.copy
-        if !piece.isEmpty then out := out.push piece
-        cur := #[]
-        i := i + 1
-        while i < cs.size && (cs[i]! == ' ' || cs[i]! == '\n') do
+    if hi : i < cs.size then
+      let c := cs[i]
+      if c == '"' then
+        -- Check if closing a quote that ended with `.` followed by whitespace + uppercase/end
+        if inQuote then
+          inQuote := false
+          cur := cur.push c
+          let prevDot := if hcur : cur.size >= 2 then cur[cur.size - 2]'(by omega) == '.' else false
+          let nextSpace := if hnx : i + 1 < cs.size then isSpaceOrNl cs[i + 1] else false
+          if prevDot && nextSpace then
+            -- Peek past spaces: if next char starts a new sentence (not lowercase continuation like `"until end of turn"` or `"and"`)
+            let j := skipCharPred cs isSpaceOrNl (i + 1)
+            if hj : j < cs.size then
+              if cs[j].isUpper then
+                let piece := (String.ofList cur.toList).trimAscii.copy
+                if !piece.isEmpty then out := out.push piece
+                cur := #[]
+                i := j
+                continue
+          i := i + 1
+        else
+          inQuote := true
+          cur := cur.push c
+          i := i + 1
+      else if !inQuote && c == '.' then
+        let nextIsSpaceOrEnd :=
+          if hnx : i + 1 < cs.size then isSpaceOrNl cs[i + 1] else true
+        -- Keep honorifics (`Ms.`, `Mr.`, `Dr.`) and acronyms followed by lowercase continuations (`M.O.D.O.K. connives`) intact.
+        let curStr := String.ofList cur.toList
+        let isHonorific :=
+          curStr == "Ms" || curStr == "Mr" || curStr == "Dr" ||
+          curStr == "Lt" || curStr == "Cmdr" || curStr == "U.S.S" || curStr == "H.M.S" ||
+          curStr.endsWith " Ms" || curStr.endsWith " Mr" || curStr.endsWith " Dr" ||
+          curStr.endsWith " Lt" || curStr.endsWith " Cmdr" ||
+          curStr.endsWith " U.S.S" || curStr.endsWith " H.M.S"
+        let isAcronymMidSentence :=
+          if hcur : cur.size >= 2 then
+            if (cur[cur.size - 1]'(by omega)).isUpper && cur[cur.size - 2]'(by omega) == '.' then
+              let j := skipCharPred cs isSpaceOrNl (i + 1)
+              if hj : j < cs.size then cs[j].isLower else false
+            else false
+          else false
+        if nextIsSpaceOrEnd && !isHonorific && !isAcronymMidSentence then
+          let piece := curStr.trimAscii.copy
+          if !piece.isEmpty then out := out.push piece
+          cur := #[]
+          i := skipCharPred cs isSpaceOrNl (i + 1)
+        else
+          cur := cur.push c
           i := i + 1
       else
         cur := cur.push c
         i := i + 1
-    else
-      cur := cur.push c
-      i := i + 1
+    else break
   let tail := (String.ofList cur.toList).trimAscii.copy
   if !tail.isEmpty then out := out.push tail
   return out
@@ -315,8 +346,7 @@ def extractQuotedSpans (s : String) : Array String := Id.run do
   let mut out : Array String := #[]
   let mut inQuote := false
   let mut cur : Array Char := #[]
-  for i in [0 : cs.size] do
-    let c := cs[i]!
+  for c in cs do
     if c == '"' then
       if inQuote then
         out := out.push (String.ofList cur.toList).trimAscii.copy
@@ -392,14 +422,12 @@ private def replaceSafeShortAlias (seg alias replacement : String) : String := I
   let cs := seg.toList.toArray
   let al := alias.toList.toArray
   if al.isEmpty || cs.size < al.size then return seg
-  let isWordChar (c : Char) : Bool := c.isAlphanum || c == '\'' || c == '-'
-  let prevWordSpan (startIdx : Nat) : Nat × String := Id.run do
-    if startIdx == 0 then return (0, "")
-    let mut j := startIdx
-    while j > 0 && cs[j - 1]! == ' ' do j := j - 1
-    let endW := j
-    while j > 0 && isWordChar cs[j - 1]! do j := j - 1
-    return (j, String.ofList (cs.extract j endW).toList)
+  let prevWordSpan (startIdx : Nat) : Nat × String :=
+    if startIdx == 0 then (0, "")
+    else
+      let ⟨endW, hendW⟩ := skipCharPredBack cs (· == ' ') (min startIdx cs.size) (Nat.min_le_right _ _)
+      let ⟨j, _⟩ := skipCharPredBack cs isLexWordChar endW hendW
+      (j, String.ofList (cs.extract j endW).toList)
   let prevWord (startIdx : Nat) : String :=
     lowerAscii (prevWordSpan startIdx).2
   let inNamedPhrase (startIdx : Nat) : Bool := Id.run do
@@ -417,12 +445,10 @@ private def replaceSafeShortAlias (seg alias replacement : String) : String := I
       if wStart == 0 then return false
       pos := wStart
     return false
-  let nextWord (afterIdx : Nat) : String := Id.run do
-    let mut j := afterIdx
-    while j < cs.size && cs[j]! == ' ' do j := j + 1
-    let st := j
-    while j < cs.size && isWordChar cs[j]! do j := j + 1
-    return lowerAscii (String.ofList (cs.extract st j).toList)
+  let nextWord (afterIdx : Nat) : String :=
+    let st := skipCharPred cs (· == ' ') afterIdx
+    let ed := skipCharPred cs isLexWordChar st
+    lowerAscii (String.ofList (cs.extract st ed).toList)
   let badPrev : Array String := #[
     "named", "empower", "this", "the", "a", "an", "another", "other", "each", "your",
     "white", "blue", "black", "red", "green", "colorless", "legendary"
@@ -435,21 +461,20 @@ private def replaceSafeShortAlias (seg alias replacement : String) : String := I
   let mut out : String := ""
   let mut i : Nat := 0
   while i < cs.size do
-    let mut matched := false
-    if i + al.size <= cs.size then
-      let leftOk := i == 0 || !isWordChar cs[i - 1]!
-      let mut eq := leftOk
-      if eq then
-        for k in [0 : al.size] do
-          if cs[i + k]! != al[k]! then
-            eq := false
-            break
-      if eq then
+    if hi : i < cs.size then
+      let cur := cs[i]
+      let mut matched := false
+      let leftOk := if hpos : 0 < i then !isLexWordChar (cs[i - 1]'(by omega)) else true
+      if leftOk && charsMatchAt cs al i then
         -- Check `'s` possessive or whole-word end
         let afterA := i + al.size
-        let isPoss := afterA + 1 < cs.size && cs[afterA]! == '\'' && cs[afterA + 1]! == 's' &&
-          (afterA + 2 >= cs.size || !isWordChar cs[afterA + 2]!)
-        let rightOk := isPoss || afterA >= cs.size || !isWordChar cs[afterA]!
+        let isPoss :=
+          if hp : afterA + 1 < cs.size then
+            cs[afterA]'(by omega) == '\'' && cs[afterA + 1] == 's' &&
+              (if hp2 : afterA + 2 < cs.size then !isLexWordChar cs[afterA + 2] else true)
+          else false
+        let rightOk :=
+          isPoss || (if ha : afterA < cs.size then !isLexWordChar cs[afterA] else true)
         if rightOk then
           let pw := prevWord i
           let nw := nextWord (if isPoss then afterA + 2 else afterA)
@@ -461,9 +486,10 @@ private def replaceSafeShortAlias (seg alias replacement : String) : String := I
               out := out ++ replacement
               i := afterA
             matched := true
-    if !matched then
-      out := out.push cs[i]!
-      i := i + 1
+      if !matched then
+        out := out.push cur
+        i := i + 1
+    else break
   return out
 
 /-- Replace exact `cn` (and `cn's`) outside `"named <cn>"` / `"name is <cn>"` contexts. -/
@@ -472,24 +498,22 @@ private def replaceFullCardName (seg cn replacement : String) : String := Id.run
   let cs := seg.toList.toArray
   let al := cn.toList.toArray
   if al.isEmpty || cs.size < al.size then return seg
-  let isWordChar (c : Char) : Bool := c.isAlphanum || c == '\'' || c == '-'
   let mut out : String := ""
   let mut i : Nat := 0
   while i < cs.size do
-    let mut matched := false
-    if i + al.size <= cs.size then
-      let leftOk := i == 0 || !isWordChar cs[i - 1]!
-      let mut eq := leftOk
-      if eq then
-        for k in [0 : al.size] do
-          if cs[i + k]! != al[k]! then
-            eq := false
-            break
-      if eq then
+    if hi : i < cs.size then
+      let cur := cs[i]
+      let mut matched := false
+      let leftOk := if hpos : 0 < i then !isLexWordChar (cs[i - 1]'(by omega)) else true
+      if leftOk && charsMatchAt cs al i then
         let afterA := i + al.size
-        let isPoss := afterA + 1 < cs.size && cs[afterA]! == '\'' && cs[afterA + 1]! == 's' &&
-          (afterA + 2 >= cs.size || !isWordChar cs[afterA + 2]!)
-        let rightOk := isPoss || afterA >= cs.size || !isWordChar cs[afterA]!
+        let isPoss :=
+          if hp : afterA + 1 < cs.size then
+            cs[afterA]'(by omega) == '\'' && cs[afterA + 1] == 's' &&
+              (if hp2 : afterA + 2 < cs.size then !isLexWordChar cs[afterA + 2] else true)
+          else false
+        let rightOk :=
+          isPoss || (if ha : afterA < cs.size then !isLexWordChar cs[afterA] else true)
         if rightOk then
           let preLow := lowerAscii (String.ofList (cs.extract (if i >= 12 then i - 12 else 0) i).toList)
           let isLiteralName :=
@@ -504,9 +528,10 @@ private def replaceFullCardName (seg cn replacement : String) : String := Id.run
               out := out ++ replacement
               i := afterA
             matched := true
-    if !matched then
-      out := out.push cs[i]!
-      i := i + 1
+      if !matched then
+        out := out.push cur
+        i := i + 1
+    else break
   return out
 
 /-- Replace card-name aliases with `replacement` strictly outside `"..."` quoted spans
@@ -550,8 +575,7 @@ def replaceCardNameOutsideQuotes (s cardName : String) (replacement : String := 
   let mut out := ""
   let mut cur : Array Char := #[]
   let mut inQuote := false
-  for i in [0 : cs.size] do
-    let c := cs[i]!
+  for c in cs do
     if c == '"' then
       if inQuote then
         out := out ++ "\"" ++ String.ofList cur.toList ++ "\""

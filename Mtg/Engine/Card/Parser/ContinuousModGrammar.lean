@@ -129,11 +129,12 @@ partial def parseContinuousModAtom? (qp : QuotedAbilityParsers) (ctx : Discourse
       (sl.dropPrefixLow? "have base power and toughness ").orElse fun _ =>
       (sl.dropPrefixLow? "base power and toughness become ").orElse fun _ =>
       sl.dropPrefixLow? "base power and toughness becomes " then
-    let parts := ptRest.splitOn "/"
-    if parts.length == 2 then
-      match parseCountVal? parts[0]!, parseCountVal? parts[1]! with
+    match ptRest.splitOn "/" with
+    | [p0, p1] =>
+      match parseCountVal? p0, parseCountVal? p1 with
       | some pv, some tv => return some (.setBasePT (some pv) (some tv), ctx)
       | _, _ => pure ()
+    | _ => pure ()
   if let some pRest := (sl.dropPrefixLow? "has base power ").orElse (fun _ => sl.dropPrefixLow? "have base power ") then
     if let some pv := (parseCountVal? pRest).orElse (fun _ => parseValueExpr pRest) then
       return some (.setBasePT (some pv) none, ctx)
@@ -205,12 +206,12 @@ partial def parseContinuousModAtom? (qp : QuotedAbilityParsers) (ctx : Discourse
     let (core2, ptPair?) :=
       match splitFirstUnquotedCI? core1 " with base power and toughness " with
       | some (a, b) =>
-        let pts := b.splitOn "/"
-        if pts.length == 2 then
-          match parseCountVal? pts[0]!, parseCountVal? pts[1]! with
+        match b.splitOn "/" with
+        | [p0, p1] =>
+          match parseCountVal? p0, parseCountVal? p1 with
           | some pv, some tv => (a, some (pv, tv))
           | _, _ => (core1, none)
-        else (core1, none)
+        | _ => (core1, none)
       | none => (core1, none)
     let (core2b, extraWithMods) : String × Array ContinuousModification :=
       match splitFirstUnquotedCI? core2 " with " with
@@ -235,12 +236,12 @@ partial def parseContinuousModAtom? (qp : QuotedAbilityParsers) (ctx : Discourse
         let wl := lower w
         if wl == "and" || wl == "colorless" then pure ()
         else if w.contains '/' then
-          let pts := w.splitOn "/"
-          if pts.length == 2 then
-            match parseCountVal? pts[0]!, parseCountVal? pts[1]! with
+          match w.splitOn "/" with
+          | [p0, p1] =>
+            match parseCountVal? p0, parseCountVal? p1 with
             | some pv, some tv => inlinePt? := some (pv, tv)
             | _, _ => ok := false; break
-          else ok := false; break
+          | _ => ok := false; break
         else if wl == "legendary" then sups := sups.push .legendary
         else if wl == "snow" then sups := sups.push .snow
         else if wl == "basic" then sups := sups.push .basic

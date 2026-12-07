@@ -122,7 +122,7 @@ structure CardDef where
 deriving Inhabited
 
 /-- Structural equality on `CardDef` recursing over `otherFace : Option CardDef`. -/
-private partial def beqCardDef (a b : CardDef) : Bool :=
+def beqCardDef (a b : CardDef) : Bool :=
   a.name == b.name &&
   a.manaCost == b.manaCost &&
   a.colorIndicator == b.colorIndicator &&
@@ -143,10 +143,14 @@ private partial def beqCardDef (a b : CardDef) : Bool :=
   a.staticAbilities == b.staticAbilities &&
   a.subFaces == b.subFaces &&
   a.deckLimitOverride == b.deckLimitOverride &&
-  match a.otherFace, b.otherFace with
+  match h : a.otherFace, b.otherFace with
   | none, none => true
-  | some fa, some fb => beqCardDef fa fb
+  | some fa, some fb =>
+    have hlt : sizeOf fa < sizeOf a := by
+      cases a; simp_all; omega
+    beqCardDef fa fb
   | _, _ => false
+termination_by sizeOf a
 
 instance : BEq CardDef := ⟨beqCardDef⟩
 
@@ -305,8 +309,10 @@ def additionalCosts (c : CardDef) : Array AdditionalCostSpec :=
 
 /-- Set or replace the `SubFace` of `sf.kind` in `c.subFaces`. -/
 def withSubFace (c : CardDef) (sf : SubFace) : CardDef :=
-  match c.subFaces.findIdx? (·.kind == sf.kind) with
-  | some i => { c with subFaces := c.subFaces.set! i sf }
+  match h : c.subFaces.findIdx? (·.kind == sf.kind) with
+  | some i =>
+    have hi : i < c.subFaces.size := (Array.findIdx?_eq_some_iff_getElem.mp h).1
+    { c with subFaces := c.subFaces.set i sf hi }
   | none => { c with subFaces := c.subFaces.push sf }
 
 /-- Adventure sub-face on `c`, if any (CR 716). -/
@@ -789,10 +795,11 @@ def CardDef.manaSpentInterest (c : CardDef) : CardManaSpentInterest :=
         (mi : StaticManaSpentInterest) : Array (ZoneKind × StaticManaSpentInterest) :=
       if zk == .battlefield || mi.isEmpty then arr
       else
-        match arr.findIdx? (·.1 == zk) with
+        match h : arr.findIdx? (·.1 == zk) with
         | some i =>
-          let (_, prev) := arr[i]!
-          arr.set! i (zk, prev.merge mi)
+          have hi : i < arr.size := (Array.findIdx?_eq_some_iff_getElem.mp h).1
+          let (_, prev) := arr[i]
+          arr.set i (zk, prev.merge mi) hi
         | none => arr.push (zk, mi)
     for kw in c.keywords do
       perm := perm.merge kw.manaSpentInterest
