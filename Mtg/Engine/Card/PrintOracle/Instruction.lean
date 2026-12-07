@@ -1044,67 +1044,276 @@ private partial def printInstallEffectOp (h : PrintOracleHooks) (ctx : PrintCtx)
     let fullBase := if choosePfx.isEmpty then base else s!"{choosePfx}{capitalizeAscii base}"
     applyCap ctx fullBase
 
+@[noinline] private def printSeqCore
+    (recPrint : PrintCtx → TargetSpec → Instruction → Array Nat → String)
+    (ctx : PrintCtx) (targets : TargetSpec) (steps : Array Instruction)
+    (anaphor0 : Array Nat) : String :=
+  let joined :=
+    match steps.toList with
+    | [.player (.drawCards .you n),
+       .moveZone (.inZones (.handOf .you) .anyObject) .graveyard .discard { choice? := some ch, .. }] =>
+      let a := recPrint { ctx with capitalize := false } targets (.player (.drawCards .you n)) anaphor0
+      let b := recPrint { ctx with capitalize := false } targets
+        (.moveZone (.inZones (.handOf .you) .anyObject) .graveyard .discard { choice? := some ch }) anaphor0
+      if ch.unlessMatching?.isSome then s!"{a}. Then {b}"
+      else s!"{a}, then {b}"
+    | [.player (.drawCards who n), .life (.lose who2 m)] =>
+      if who == who2 then
+        let cardsS := match printCountInt n with | some k => cardPhrase k | none => s!"{printVal ctx n} cards"
+        match who with
+        | .you => s!"you draw {cardsS} and lose {printVal ctx m} life"
+        | p => s!"{printPlayerRef ctx targets p anaphor0} draws {cardsS} and loses {printVal ctx m} life"
+      else
+        let a := recPrint { ctx with capitalize := false } targets (.player (.drawCards who n)) anaphor0
+        let seen1 := mergeSlots anaphor0 (playerMentionedSlots who)
+        let b := recPrint { ctx with capitalize := false } targets (.life (.lose who2 m)) seen1
+        s!"{a}. {capitalizeAscii b}"
+    | [.player (.drawCards who n), .life (.gain who2 m)] =>
+      if who == who2 then
+        let cardsS := match printCountInt n with | some k => cardPhrase k | none => s!"{printVal ctx n} cards"
+        match who with
+        | .you => s!"you draw {cardsS} and gain {printVal ctx m} life"
+        | p => s!"{printPlayerRef ctx targets p anaphor0} draws {cardsS} and gains {printVal ctx m} life"
+      else
+        let a := recPrint { ctx with capitalize := false } targets (.player (.drawCards who n)) anaphor0
+        let seen1 := mergeSlots anaphor0 (playerMentionedSlots who)
+        let b := recPrint { ctx with capitalize := false } targets (.life (.gain who2 m)) seen1
+        s!"{a}. {capitalizeAscii b}"
+    | [.installEffect (.applyContinuous dur1 aff1 m1),
+       .installEffect (.applyContinuous dur2 aff2 m2)] =>
+      if dur1 == dur2 && aff1 == aff2 then
+        recPrint { ctx with capitalize := false } targets
+          (.installEffect (.applyContinuous dur1 aff1 (.all #[m1, m2]))) anaphor0
+      else
+        let a := recPrint { ctx with capitalize := false } targets (.installEffect (.applyContinuous dur1 aff1 m1)) anaphor0
+        let seen1 := mergeSlots anaphor0 (objMentionedSlots aff1)
+        let b := recPrint { ctx with capitalize := false } targets (.installEffect (.applyContinuous dur2 aff2 m2)) seen1
+        s!"{a}. {capitalizeAscii b}"
+    | _ =>
+      let parts : List String := Id.run do
+        let mut out : List String := []
+        let mut seen := anaphor0
+        for st in steps do
+          let s := recPrint { ctx with capitalize := false } targets st seen
+          if !s.isEmpty then out := out ++ [s]
+          seen := mergeSlots seen (instrMentionedSlots st)
+        return out
+      match parts with
+      | [] => ""
+      | [p] => p
+      | first :: rest =>
+        String.intercalate ". " (first :: rest.map capitalizeAscii)
+  applyCap ctx joined
+
+@[noinline] private def printIfCondCore (h : PrintOracleHooks)
+    (recPrint : PrintCtx → TargetSpec → Instruction → Array Nat → String)
+    (ctx : PrintCtx) (targets : TargetSpec) (cond : Condition) (t e : Instruction)
+    (anaphor0 : Array Nat) : String :=
+  let condS := toOracleStr cond { ctx with capitalize := false }
+  let tTargets : TargetSpec :=
+    if h0 : 0 < targets.slots.size then
+      match targets.slots[0].altDomainIf? with
+      | some (altC, altDom) =>
+        if altC == cond then
+          { targets with slots := targets.slots.set 0 { targets.slots[0] with domain := altDom, altDomainIf? := none } h0 }
+        else targets
+      | none => targets
+    else targets
+  let renderScoped (tgts : TargetSpec) (instr : Instruction) (seen : Array Nat) : String :=
+    printScopedSemiCore h ctx tgts instr seen
+  let base :=
+    match cond, t, e with
+    | .stepSucceeded _, .queueReflexiveTrigger ab, .noop =>
+      let bodyS := recPrint { ctx with capitalize := false } ab.effect.targets ab.effect.body #[]
+      let isMulti : Bool :=
+        bodyS.contains ". " ||
+        match ab.effect.body with
+        | .seq xs => decide (xs.size ≥ 2)
+        | .bind _ _ _ => true
+        | _ => false
+      if isMulti then
+        s!"when you do, {bodyS}"
+      else
+        let tS := renderScoped tTargets t anaphor0
+        s!"if {condS}, {tS}"
+    | _, _, .noop =>
+      let tS := renderScoped tTargets t anaphor0
+      s!"if {condS}, {tS}"
+    | _, _, _ =>
+      match cond with
+      | .castPred _ =>
+        let eS := renderScoped targets e anaphor0
+        let hasAltDom :=
+          match targets.slots[0]?.bind (·.altDomainIf?) with
+          | some (altC, _) => altC == cond
+          | none => false
+        let seenAfterE := if hasAltDom then anaphor0 else mergeSlots anaphor0 (instrMentionedSlots e)
+        let tS := renderScoped tTargets t seenAfterE
+        s!"{eS}. If {condS}, {tS} instead"
+      | _ =>
+        let tS := renderScoped tTargets t anaphor0
+        let seenAfterT := mergeSlots anaphor0 (instrMentionedSlots t)
+        let eS := renderScoped targets e seenAfterT
+        s!"if {condS}, {tS}. Otherwise, {eS}"
+  applyCap ctx base
+
+@[noinline] private def printOptionalCore (h : PrintOracleHooks)
+    (recPrint : PrintCtx → TargetSpec → Instruction → Array Nat → String)
+    (ctx : PrintCtx) (targets : TargetSpec) (who : PlayerExpr)
+    (cost? : Option CostSpec) (onYes onNo : Instruction) (maxTimes : Nat)
+    (anaphor0 : Array Nat) : String :=
+  let choosePfx :=
+    match who with
+    | .ownerOf (.target 0) | .controllerOf (.target 0) =>
+      if anaphor0.contains 0 then ""
+      else s!"choose {printSlotRef targets 0 "target permanent"}. "
+    | _ => ""
+  let anaphEff := if choosePfx.isEmpty then anaphor0 else mergeSlots anaphor0 #[0]
+  let whoS := printPlayerRef ctx targets who anaphEff
+  let seenWho := mergeSlots anaphEff (playerMentionedSlots who)
+  let doS := if who == .you then "do" else "does"
+  let timesS := if maxTimes > 1 then s!" up to {englishNumber maxTimes} times" else ""
+  let renderScopedOpt (tgts : TargetSpec) (instr : Instruction) (seen : Array Nat) : String :=
+    printScopedSemiCore h ctx tgts instr seen (optWho? := some who)
+  let base :=
+    match cost? with
+    | some cs =>
+      let costPhrase :=
+        match cs.items.toList with
+        | [.mana _] => s!"pay {cs.toInlinePhrase}"
+        | _ =>
+          let s := cs.toInlinePhrase
+          if s.startsWith "{" then s!"pay {s}" else s
+      match onYes with
+      | .queueReflexiveTrigger ab =>
+        let reflS := renderScopedOpt ab.effect.targets ab.effect.body #[]
+        let baseYes := s!"{whoS} may {costPhrase}{timesS}. When you do, {reflS}"
+        match onNo with
+        | .noop => baseYes
+        | _ => s!"{baseYes}. Otherwise, {renderScopedOpt targets onNo seenWho}"
+      | _ =>
+        let yesS := renderScopedOpt targets onYes seenWho
+        if yesS.isEmpty then
+          match onNo with
+          | .noop => s!"{whoS} may {costPhrase}{timesS}"
+          | _ =>
+            let dontS := if who == .you then "don't" else "doesn't"
+            s!"{whoS} may {costPhrase}{timesS}. If {whoS} {dontS}, {renderScopedOpt targets onNo seenWho}"
+        else
+          let baseYes := s!"{whoS} may {costPhrase}{timesS}. If {whoS} {doS}, {yesS}"
+          match onNo with
+          | .noop => baseYes
+          | _ => s!"{baseYes}. Otherwise, {renderScopedOpt targets onNo seenWho}"
+    | none =>
+      let stripOptSubj (s : String) : String :=
+        if who == .you then s
+        else
+          let subWho := printPlayerRef ctx targets who seenWho
+          let tryVerb (third base : String) (str : String) : Option String :=
+            let pfx := s!"{subWho} {third} "
+            if str.startsWith pfx then some s!"{base} {(str.drop pfx.length).copy}"
+            else none
+          (tryVerb "draws" "draw" s)
+            <|> (tryVerb "discards" "discard" s)
+            <|> (tryVerb "creates" "create" s)
+            <|> (tryVerb "searches" "search" s)
+            <|> (tryVerb "sacrifices" "sacrifice" s)
+            <|> (tryVerb "mills" "mill" s)
+            |>.getD s
+      let baseYes :=
+        match onYes with
+        | .seq steps =>
+          if h2 : steps.size = 2 then
+            let s0 := steps[0]'(by omega)
+            match steps[1]'(by omega) with
+            | .queueReflexiveTrigger ab =>
+              let first := stripOptSubj (recPrint { ctx with capitalize := false } targets s0 seenWho)
+              let reflS := renderScopedOpt ab.effect.targets ab.effect.body #[]
+              s!"{whoS} may {first}{timesS}. When you do, {reflS}"
+            | _ =>
+              let first := stripOptSubj (recPrint { ctx with capitalize := false } targets s0 seenWho)
+              let seen1 := mergeSlots seenWho (instrMentionedSlots s0)
+              let rest := renderScopedOpt targets (.seq (steps.extract 1 steps.size)) seen1
+              if rest.isEmpty then s!"{whoS} may {first}{timesS}"
+              else s!"{whoS} may {first}{timesS}. If {whoS} {doS}, {rest}"
+          else if hge : steps.size >= 2 then
+            let s0 := steps[0]'(by omega)
+            let first := stripOptSubj (recPrint { ctx with capitalize := false } targets s0 seenWho)
+            let seen1 := mergeSlots seenWho (instrMentionedSlots s0)
+            let rest := renderScopedOpt targets (.seq (steps.extract 1 steps.size)) seen1
+            if rest.isEmpty then s!"{whoS} may {first}{timesS}"
+            else s!"{whoS} may {first}{timesS}. If {whoS} {doS}, {rest}"
+          else
+            s!"{whoS} may {stripOptSubj (renderScopedOpt targets onYes seenWho)}{timesS}"
+        | .bind _ step (.queueReflexiveTrigger ab) =>
+          let first := stripOptSubj (recPrint { ctx with capitalize := false } targets step seenWho)
+          let reflS := renderScopedOpt ab.effect.targets ab.effect.body #[]
+          s!"{whoS} may {first}{timesS}. When you do, {reflS}"
+        | .bind _ step cont =>
+          let first := stripOptSubj (recPrint { ctx with capitalize := false } targets step seenWho)
+          let seen1 := mergeSlots seenWho (instrMentionedSlots step)
+          let rest := renderScopedOpt targets cont seen1
+          if rest.isEmpty then s!"{whoS} may {first}{timesS}"
+          else s!"{whoS} may {first}{timesS}. If {whoS} {doS}, {rest}"
+        | _ =>
+          s!"{whoS} may {stripOptSubj (renderScopedOpt targets onYes seenWho)}{timesS}"
+      match onNo with
+      | .noop => baseYes
+      | _ => s!"{baseYes}. Otherwise, {renderScopedOpt targets onNo seenWho}"
+  let fullBase := if choosePfx.isEmpty then base else s!"{choosePfx}{capitalizeAscii base}"
+  applyCap ctx fullBase
+
+@[noinline] private def printForEachCore (h : PrintOracleHooks)
+    (recPrint : PrintCtx → TargetSpec → Instruction → Array Nat → String)
+    (ctx : PrintCtx) (targets : TargetSpec) (iter : ForEachSpec) (v : VarId)
+    (body : Instruction) (anaphor0 : Array Nat) : String :=
+  let pref :=
+    match iter with
+    | .eachPlayer pf sim =>
+      let whoS := toOracleStr pf { ctx with capitalize := false }
+      if sim then s!"for each {whoS} simultaneously" else s!"for each {whoS}"
+    | .eachObject o => s!"for each {printObjRef { ctx with plural := false } targets o anaphor0}"
+    | .chosenObjects ch o cnt =>
+      let whoS := printPlayerRef ctx targets ch anaphor0
+      let verb := if ch == PlayerExpr.you then "choose" else "chooses"
+      let cntS := printExprCount ctx cnt
+      let objS := printObjRef { ctx with plural := true } targets o anaphor0
+      s!"{whoS} {verb} {cntS} of {objS}, then for each of them"
+    | .eachTargetSlot => "for each target"
+    | .repeatTimes c => s!"repeat {printVal ctx c} times"
+  let bodyS :=
+    match iter, body with
+    | .eachObject _, .create (.tokens .you (.const 1) (.copyOf (.stepObjects v') copyMods) mods) =>
+      if v == v' then
+        let modParts := copyMods.toList.filterMap h.printCopyModPhrase?
+        let exceptS := if modParts.isEmpty then "" else s!", except {String.intercalate ", " modParts}"
+        let tapS := if mods.tapped then "tapped " else ""
+        s!"create a {tapS}token that's a copy of it{exceptS}{printEnterMods ctx targets mods anaphor0}"
+      else recPrint { ctx with capitalize := false } targets body anaphor0
+    | .eachObject _, .permanent (.attachToPlayer (.stepObjects v') who _) =>
+      if v == v' then
+        s!"attach it to {printPlayerRef ctx targets who anaphor0}"
+      else recPrint { ctx with capitalize := false } targets body anaphor0
+    | .eachObject _, .installEffect (.applyContinuous (.whileHasCounter (.stepObjects v1) k) (.stepObjects v2) (.grantTriggered trs)) =>
+      if v == v1 && v == v2 then
+        let parts := trs.toList.map fun ab =>
+          let s := h.printTriggeredAbility ab
+          let sDot := if s.endsWith "." || s.endsWith "\"" then s else s!"{s}."
+          s!"\"{sDot}\""
+        s!"it has {String.intercalate " and " parts} for as long as it has {k.countersPhrase 1} on it"
+      else recPrint { ctx with capitalize := false } targets body anaphor0
+    | _, _ =>
+      recPrint { ctx with capitalize := false } targets body anaphor0
+  applyCap ctx s!"{pref}, {bodyS}"
+
 partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (targets : TargetSpec) (i : Instruction)
     (anaphor0 : Array Nat := #[]) : String :=
+  let recPrint (c : PrintCtx) (t : TargetSpec) (inst : Instruction) (a : Array Nat) : String :=
+    printInstructionWithCore h c t inst a
   match i with
   | .noop => ""
   | .seq steps =>
-    let joined :=
-      match steps.toList with
-      | [.player (.drawCards .you n),
-         .moveZone (.inZones (.handOf .you) .anyObject) .graveyard .discard { choice? := some ch, .. }] =>
-        let a := printInstructionWithCore h { ctx with capitalize := false } targets (.player (.drawCards .you n)) anaphor0
-        let b := printInstructionWithCore h { ctx with capitalize := false } targets
-          (.moveZone (.inZones (.handOf .you) .anyObject) .graveyard .discard { choice? := some ch }) anaphor0
-        if ch.unlessMatching?.isSome then s!"{a}. Then {b}"
-        else s!"{a}, then {b}"
-      | [.player (.drawCards who n), .life (.lose who2 m)] =>
-        if who == who2 then
-          let cardsS := match printCountInt n with | some k => cardPhrase k | none => s!"{printVal ctx n} cards"
-          match who with
-          | .you => s!"you draw {cardsS} and lose {printVal ctx m} life"
-          | p => s!"{printPlayerRef ctx targets p anaphor0} draws {cardsS} and loses {printVal ctx m} life"
-        else
-          let a := printInstructionWithCore h { ctx with capitalize := false } targets (.player (.drawCards who n)) anaphor0
-          let seen1 := mergeSlots anaphor0 (playerMentionedSlots who)
-          let b := printInstructionWithCore h { ctx with capitalize := false } targets (.life (.lose who2 m)) seen1
-          s!"{a}. {capitalizeAscii b}"
-      | [.player (.drawCards who n), .life (.gain who2 m)] =>
-        if who == who2 then
-          let cardsS := match printCountInt n with | some k => cardPhrase k | none => s!"{printVal ctx n} cards"
-          match who with
-          | .you => s!"you draw {cardsS} and gain {printVal ctx m} life"
-          | p => s!"{printPlayerRef ctx targets p anaphor0} draws {cardsS} and gains {printVal ctx m} life"
-        else
-          let a := printInstructionWithCore h { ctx with capitalize := false } targets (.player (.drawCards who n)) anaphor0
-          let seen1 := mergeSlots anaphor0 (playerMentionedSlots who)
-          let b := printInstructionWithCore h { ctx with capitalize := false } targets (.life (.gain who2 m)) seen1
-          s!"{a}. {capitalizeAscii b}"
-      | [.installEffect (.applyContinuous dur1 aff1 m1),
-         .installEffect (.applyContinuous dur2 aff2 m2)] =>
-        if dur1 == dur2 && aff1 == aff2 then
-          printInstructionWithCore h { ctx with capitalize := false } targets
-            (.installEffect (.applyContinuous dur1 aff1 (.all #[m1, m2]))) anaphor0
-        else
-          let a := printInstructionWithCore h { ctx with capitalize := false } targets (.installEffect (.applyContinuous dur1 aff1 m1)) anaphor0
-          let seen1 := mergeSlots anaphor0 (objMentionedSlots aff1)
-          let b := printInstructionWithCore h { ctx with capitalize := false } targets (.installEffect (.applyContinuous dur2 aff2 m2)) seen1
-          s!"{a}. {capitalizeAscii b}"
-      | _ =>
-        let parts : List String := Id.run do
-          let mut out : List String := []
-          let mut seen := anaphor0
-          for st in steps do
-            let s := printInstructionWithCore h { ctx with capitalize := false } targets st seen
-            if !s.isEmpty then out := out ++ [s]
-            seen := mergeSlots seen (instrMentionedSlots st)
-          return out
-        match parts with
-        | [] => ""
-        | [p] => p
-        | first :: rest =>
-          String.intercalate ". " (first :: rest.map capitalizeAscii)
-    applyCap ctx joined
+    printSeqCore recPrint ctx targets steps anaphor0
   | .bind v step cont =>
     let revealChooseMove? : Option String :=
       match step, cont with
@@ -1122,163 +1331,18 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
     match revealChooseMove? with
     | some s => applyCap ctx s
     | none =>
-      let a := printInstructionWithCore h { ctx with capitalize := false } targets step anaphor0
+      let a := recPrint { ctx with capitalize := false } targets step anaphor0
       let seen1 := mergeSlots anaphor0 (instrMentionedSlots step)
-      let b := printInstructionWithCore h { ctx with capitalize := false } targets cont seen1
+      let b := recPrint { ctx with capitalize := false } targets cont seen1
       let joined := if a.isEmpty then b else if b.isEmpty then a else s!"{a}. {capitalizeAscii b}"
       applyCap ctx joined
   | .ifCond cond t e =>
-    let condS := toOracleStr cond { ctx with capitalize := false }
-    let tTargets : TargetSpec :=
-      if h0 : 0 < targets.slots.size then
-        match targets.slots[0].altDomainIf? with
-        | some (altC, altDom) =>
-          if altC == cond then
-            { targets with slots := targets.slots.set 0 { targets.slots[0] with domain := altDom, altDomainIf? := none } h0 }
-          else targets
-        | none => targets
-      else targets
-    let renderScoped (tgts : TargetSpec) (instr : Instruction) (seen : Array Nat) : String :=
-      printScopedSemiCore h ctx tgts instr seen
-    let base :=
-      match cond, t, e with
-      | .stepSucceeded _, .queueReflexiveTrigger ab, .noop =>
-        let bodyS := printInstructionWithCore h { ctx with capitalize := false } ab.effect.targets ab.effect.body
-        let isMulti : Bool :=
-          bodyS.contains ". " ||
-          match ab.effect.body with
-          | .seq xs => decide (xs.size ≥ 2)
-          | .bind _ _ _ => true
-          | _ => false
-        if isMulti then
-          s!"when you do, {bodyS}"
-        else
-          let tS := renderScoped tTargets t anaphor0
-          s!"if {condS}, {tS}"
-      | _, _, .noop =>
-        let tS := renderScoped tTargets t anaphor0
-        s!"if {condS}, {tS}"
-      | _, _, _ =>
-        match cond with
-        | .castPred _ =>
-          let eS := renderScoped targets e anaphor0
-          let hasAltDom :=
-            match targets.slots[0]?.bind (·.altDomainIf?) with
-            | some (altC, _) => altC == cond
-            | none => false
-          let seenAfterE := if hasAltDom then anaphor0 else mergeSlots anaphor0 (instrMentionedSlots e)
-          let tS := renderScoped tTargets t seenAfterE
-          s!"{eS}. If {condS}, {tS} instead"
-        | _ =>
-          let tS := renderScoped tTargets t anaphor0
-          let seenAfterT := mergeSlots anaphor0 (instrMentionedSlots t)
-          let eS := renderScoped targets e seenAfterT
-          s!"if {condS}, {tS}. Otherwise, {eS}"
-    applyCap ctx base
+    printIfCondCore h recPrint ctx targets cond t e anaphor0
   | .optional who cost? onYes onNo maxTimes =>
-    let choosePfx :=
-      match who with
-      | .ownerOf (.target 0) | .controllerOf (.target 0) =>
-        if anaphor0.contains 0 then ""
-        else s!"choose {printSlotRef targets 0 "target permanent"}. "
-      | _ => ""
-    let anaphEff := if choosePfx.isEmpty then anaphor0 else mergeSlots anaphor0 #[0]
-    let whoS := printPlayerRef ctx targets who anaphEff
-    let seenWho := mergeSlots anaphEff (playerMentionedSlots who)
-    let doS := if who == .you then "do" else "does"
-    let timesS := if maxTimes > 1 then s!" up to {englishNumber maxTimes} times" else ""
-    let renderScopedOpt (tgts : TargetSpec) (instr : Instruction) (seen : Array Nat) : String :=
-      printScopedSemiCore h ctx tgts instr seen (optWho? := some who)
-    let base :=
-      match cost? with
-      | some cs =>
-        let costPhrase :=
-          match cs.items.toList with
-          | [.mana _] => s!"pay {cs.toInlinePhrase}"
-          | _ =>
-            let s := cs.toInlinePhrase
-            if s.startsWith "{" then s!"pay {s}" else s
-        match onYes with
-        | .queueReflexiveTrigger ab =>
-          let reflS := renderScopedOpt ab.effect.targets ab.effect.body #[]
-          let baseYes := s!"{whoS} may {costPhrase}{timesS}. When you do, {reflS}"
-          match onNo with
-          | .noop => baseYes
-          | _ => s!"{baseYes}. Otherwise, {renderScopedOpt targets onNo seenWho}"
-        | _ =>
-          let yesS := renderScopedOpt targets onYes seenWho
-          if yesS.isEmpty then
-            match onNo with
-            | .noop => s!"{whoS} may {costPhrase}{timesS}"
-            | _ =>
-              let dontS := if who == .you then "don't" else "doesn't"
-              s!"{whoS} may {costPhrase}{timesS}. If {whoS} {dontS}, {renderScopedOpt targets onNo seenWho}"
-          else
-            let baseYes := s!"{whoS} may {costPhrase}{timesS}. If {whoS} {doS}, {yesS}"
-            match onNo with
-            | .noop => baseYes
-            | _ => s!"{baseYes}. Otherwise, {renderScopedOpt targets onNo seenWho}"
-      | none =>
-        let stripOptSubj (s : String) : String :=
-          if who == .you then s
-          else
-            let subWho := printPlayerRef ctx targets who seenWho
-            let tryVerb (third base : String) (str : String) : Option String :=
-              let pfx := s!"{subWho} {third} "
-              if str.startsWith pfx then some s!"{base} {(str.drop pfx.length).copy}"
-              else none
-            (tryVerb "draws" "draw" s)
-              <|> (tryVerb "discards" "discard" s)
-              <|> (tryVerb "creates" "create" s)
-              <|> (tryVerb "searches" "search" s)
-              <|> (tryVerb "sacrifices" "sacrifice" s)
-              <|> (tryVerb "mills" "mill" s)
-              |>.getD s
-        let baseYes :=
-          match onYes with
-          | .seq steps =>
-            if h2 : steps.size = 2 then
-              let s0 := steps[0]'(by omega)
-              match steps[1]'(by omega) with
-              | .queueReflexiveTrigger ab =>
-                let first := stripOptSubj (printInstructionWithCore h { ctx with capitalize := false } targets s0 seenWho)
-                let reflS := renderScopedOpt ab.effect.targets ab.effect.body #[]
-                s!"{whoS} may {first}{timesS}. When you do, {reflS}"
-              | _ =>
-                let first := stripOptSubj (printInstructionWithCore h { ctx with capitalize := false } targets s0 seenWho)
-                let seen1 := mergeSlots seenWho (instrMentionedSlots s0)
-                let rest := renderScopedOpt targets (.seq (steps.extract 1 steps.size)) seen1
-                if rest.isEmpty then s!"{whoS} may {first}{timesS}"
-                else s!"{whoS} may {first}{timesS}. If {whoS} {doS}, {rest}"
-            else if hge : steps.size >= 2 then
-              let s0 := steps[0]'(by omega)
-              let first := stripOptSubj (printInstructionWithCore h { ctx with capitalize := false } targets s0 seenWho)
-              let seen1 := mergeSlots seenWho (instrMentionedSlots s0)
-              let rest := renderScopedOpt targets (.seq (steps.extract 1 steps.size)) seen1
-              if rest.isEmpty then s!"{whoS} may {first}{timesS}"
-              else s!"{whoS} may {first}{timesS}. If {whoS} {doS}, {rest}"
-            else
-              s!"{whoS} may {stripOptSubj (renderScopedOpt targets onYes seenWho)}{timesS}"
-          | .bind _ step (.queueReflexiveTrigger ab) =>
-            let first := stripOptSubj (printInstructionWithCore h { ctx with capitalize := false } targets step seenWho)
-            let reflS := renderScopedOpt ab.effect.targets ab.effect.body #[]
-            s!"{whoS} may {first}{timesS}. When you do, {reflS}"
-          | .bind _ step cont =>
-            let first := stripOptSubj (printInstructionWithCore h { ctx with capitalize := false } targets step seenWho)
-            let seen1 := mergeSlots seenWho (instrMentionedSlots step)
-            let rest := renderScopedOpt targets cont seen1
-            if rest.isEmpty then s!"{whoS} may {first}{timesS}"
-            else s!"{whoS} may {first}{timesS}. If {whoS} {doS}, {rest}"
-          | _ =>
-            s!"{whoS} may {stripOptSubj (renderScopedOpt targets onYes seenWho)}{timesS}"
-        match onNo with
-        | .noop => baseYes
-        | _ => s!"{baseYes}. Otherwise, {renderScopedOpt targets onNo seenWho}"
-    let fullBase := if choosePfx.isEmpty then base else s!"{choosePfx}{capitalizeAscii base}"
-    applyCap ctx fullBase
+    printOptionalCore h recPrint ctx targets who cost? onYes onNo maxTimes anaphor0
   | .unlessPays payer cost ifUnpaid =>
     let payerS := printPlayerRef ctx targets payer anaphor0
-    let uS := printInstructionWithCore h { ctx with capitalize := false } targets ifUnpaid anaphor0
+    let uS := recPrint { ctx with capitalize := false } targets ifUnpaid anaphor0
     let hasHaveDraw := cost.items.any fun | .havePlayerDraw _ _ => true | _ => false
     let base :=
       if hasHaveDraw then
@@ -1311,62 +1375,25 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
     applyCap ctx base
   | .chooseModes spec =>
     if h2 : spec.chooseAtResolution ∧ spec.modes.size = 2 then
-      let m0 := printInstructionWithCore h { ctx with capitalize := false } (spec.modes[0]'(by omega)).targets (spec.modes[0]'(by omega)).body anaphor0
-      let m1 := printInstructionWithCore h { ctx with capitalize := false } (spec.modes[1]'(by omega)).targets (spec.modes[1]'(by omega)).body anaphor0
+      let m0 := recPrint { ctx with capitalize := false } (spec.modes[0]'(by omega)).targets (spec.modes[0]'(by omega)).body anaphor0
+      let m1 := recPrint { ctx with capitalize := false } (spec.modes[1]'(by omega)).targets (spec.modes[1]'(by omega)).body anaphor0
       applyCap ctx s!"{m0} or {m1}"
     else
       let header := ModalSpec.modalHeader ctx spec
       let modeLines := spec.modes.toList.map fun m =>
-        let txt := printInstructionWithCore h { ctx with capitalize := true } m.targets m.body
+        let txt := recPrint { ctx with capitalize := true } m.targets m.body #[]
         let txt := if txt.endsWith "." then txt else s!"{txt}."
         s!"• {txt}"
       String.intercalate " " (header :: modeLines)
   | .forEach iter v body =>
-    let pref :=
-      match iter with
-      | .eachPlayer pf sim =>
-        let whoS := toOracleStr pf { ctx with capitalize := false }
-        if sim then s!"for each {whoS} simultaneously" else s!"for each {whoS}"
-      | .eachObject o => s!"for each {printObjRef { ctx with plural := false } targets o anaphor0}"
-      | .chosenObjects ch o cnt =>
-        let whoS := printPlayerRef ctx targets ch anaphor0
-        let verb := if ch == PlayerExpr.you then "choose" else "chooses"
-        let cntS := printExprCount ctx cnt
-        let objS := printObjRef { ctx with plural := true } targets o anaphor0
-        s!"{whoS} {verb} {cntS} of {objS}, then for each of them"
-      | .eachTargetSlot => "for each target"
-      | .repeatTimes c => s!"repeat {printVal ctx c} times"
-    let bodyS :=
-      match iter, body with
-      | .eachObject _, .create (.tokens .you (.const 1) (.copyOf (.stepObjects v') copyMods) mods) =>
-        if v == v' then
-          let modParts := copyMods.toList.filterMap h.printCopyModPhrase?
-          let exceptS := if modParts.isEmpty then "" else s!", except {String.intercalate ", " modParts}"
-          let tapS := if mods.tapped then "tapped " else ""
-          s!"create a {tapS}token that's a copy of it{exceptS}{printEnterMods ctx targets mods anaphor0}"
-        else printInstructionWithCore h { ctx with capitalize := false } targets body anaphor0
-      | .eachObject _, .permanent (.attachToPlayer (.stepObjects v') who _) =>
-        if v == v' then
-          s!"attach it to {printPlayerRef ctx targets who anaphor0}"
-        else printInstructionWithCore h { ctx with capitalize := false } targets body anaphor0
-      | .eachObject _, .installEffect (.applyContinuous (.whileHasCounter (.stepObjects v1) k) (.stepObjects v2) (.grantTriggered trs)) =>
-        if v == v1 && v == v2 then
-          let parts := trs.toList.map fun ab =>
-            let s := h.printTriggeredAbility ab
-            let sDot := if s.endsWith "." || s.endsWith "\"" then s else s!"{s}."
-            s!"\"{sDot}\""
-          s!"it has {String.intercalate " and " parts} for as long as it has {k.countersPhrase 1} on it"
-        else printInstructionWithCore h { ctx with capitalize := false } targets body anaphor0
-      | _, _ =>
-        printInstructionWithCore h { ctx with capitalize := false } targets body anaphor0
-    applyCap ctx s!"{pref}, {bodyS}"
+    printForEachCore h recPrint ctx targets iter v body anaphor0
   | .repeatWhile cond _ step =>
-    let stepS := printInstructionWithCore h { ctx with capitalize := false } targets step anaphor0
+    let stepS := recPrint { ctx with capitalize := false } targets step anaphor0
     let condS := toOracleStr cond { ctx with capitalize := false }
     applyCap ctx s!"{stepS}. If {condS}, repeat this process"
   | .councilsDilemma optA optB _ onA onB =>
-    let aS := printInstructionWithCore h { ctx with capitalize := false } targets onA anaphor0
-    let bS := printInstructionWithCore h { ctx with capitalize := false } targets onB anaphor0
+    let aS := recPrint { ctx with capitalize := false } targets onA anaphor0
+    let bS := recPrint { ctx with capitalize := false } targets onB anaphor0
     applyCap ctx s!"starting with you, each player votes for {optA} or {optB}. For each {optA} vote, {aS}. For each {optB} vote, {bS}"
   | .moveZone objs dest verb mods =>
     printMoveZone ctx targets objs dest verb mods anaphor0

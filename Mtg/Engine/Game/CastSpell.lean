@@ -12,38 +12,23 @@ targets.
 namespace Mtg.Engine
 namespace Game
 
-def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := false)
-    (sneakAttacker : Option ObjectId := none)
-    (beamMeUpCreature : Option ObjectId := none) : Except String Game := do
-  if !g.hasPriority p then
-    throw "You don't have priority"
-  if g.cantCastSpellsThisTurn p then
-    throw "You can't cast spells this turn (CR 101.2)"
-  if g.splitSecondOnStack then
-    throw "A spell with split second is on the stack (CR 702.61a)"
-  if g.combatLocksNonManaAbilities then
-    throw "During combat, players can't cast spells (Yuriko, Blade of the Mighty)"
-  if g.opponentsCantCastOnActiveTurn p then
-    throw "Opponents can't cast spells during that player's turn"
-  let some card := g.findObject? id | throw "no such object"
-  if !g.mayPlay p card then
-    throw (g.playZoneError p card)
-  let bc := g.baseCard card
-  if asAdventure then
-    if bc.adventure.isNone then
-      throw s!"{g.name card} has no Adventure"
-    if g.adventureExileForbidsRecast card (some p) then
-      throw "You may not cast that card as an Adventure this way (CR 716.3d)"
-  let rawFace :=
-    match asAdventure, bc.adventure with
-    | true, some adv => adv.toCardDef
-    | _, _ => bc
-  let grantedSpellKws :=
-    g.staticSpellKeywordGrants p card ++ g.matchingNextSpellKeywords p card
-  let kwFace :=
-    if asAdventure then { rawFace with keywords := KeywordAbility.merge rawFace.keywords grantedSpellKws }
-    else { bc with keywords := KeywordAbility.merge (g.currentKeywords card) grantedSpellKws }
-  let pl := g.player p
+private structure CastSpellPermResolution where
+  origPerm : Option PlayPermission
+  isFlashbackCast : Bool
+  isEscapeCast : Bool
+  hadFlashbackPerm : Bool
+  needsGyChoice : Bool
+  gyOpts : Array GyCastOption
+  fbAnnounced : Bool
+  fbSpec? : Option CostSpec
+  singleEscSpec? : Option CostSpec
+  needsFlashbackDiscard : Bool
+  altCost : Bool
+
+@[noinline] private def validateCastSpellSpecialCosts (g : Game) (p : PlayerId)
+    (card : GameObject) (rawFace kwFace : CardDef)
+    (sneakAttacker beamMeUpCreature : Option ObjectId) :
+    Except String (Option ManaCost × Option ManaCost) := do
   let sneakCost ← match sneakAttacker with
     | none => pure none
     | some a =>
@@ -75,6 +60,12 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
       let some bmuSpec := g.effectiveBeamMeUpCostFor? p card (some cid)
         | throw s!"{g.name crea} can't be beamed up to cast {rawFace.name} this way (CR 702.196b)"
       pure (some bmuSpec.mana)
+  return (sneakCost, chosenBeamMeUpCost)
+
+@[noinline] private def resolveCastSpellPermissions (g : Game) (p : PlayerId)
+    (card : GameObject) (rawFace kwFace : CardDef) (asAdventure : Bool)
+    (sneakAttacker : Option ObjectId) (sneakCost chosenBeamMeUpCost : Option ManaCost) :
+    Except String CastSpellPermResolution := do
   let allPerms := g.allPlayPermissionsFor p card
   let cleanPerms := allPerms.filter PlayPermission.isCleanAlt
   let origPerm : Option PlayPermission :=
@@ -183,22 +174,63 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
       (true, some cs, Game.flashbackRequiresDiscard cs)
     else
       (false, none, false)
+  return {
+    origPerm, isFlashbackCast, isEscapeCast, hadFlashbackPerm, needsGyChoice, gyOpts,
+    fbAnnounced, fbSpec?, singleEscSpec?, needsFlashbackDiscard, altCost
+  }
+
+def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := false)
+    (sneakAttacker : Option ObjectId := none)
+    (beamMeUpCreature : Option ObjectId := none) : Except String Game := do
+  if !g.hasPriority p then
+    throw "You don't have priority"
+  if g.cantCastSpellsThisTurn p then
+    throw "You can't cast spells this turn (CR 101.2)"
+  if g.splitSecondOnStack then
+    throw "A spell with split second is on the stack (CR 702.61a)"
+  if g.combatLocksNonManaAbilities then
+    throw "During combat, players can't cast spells (Yuriko, Blade of the Mighty)"
+  if g.opponentsCantCastOnActiveTurn p then
+    throw "Opponents can't cast spells during that player's turn"
+  let some card := g.findObject? id | throw "no such object"
+  if !g.mayPlay p card then
+    throw (g.playZoneError p card)
+  let bc := g.baseCard card
+  if asAdventure then
+    if bc.adventure.isNone then
+      throw s!"{g.name card} has no Adventure"
+    if g.adventureExileForbidsRecast card (some p) then
+      throw "You may not cast that card as an Adventure this way (CR 716.3d)"
+  let rawFace :=
+    match asAdventure, bc.adventure with
+    | true, some adv => adv.toCardDef
+    | _, _ => bc
+  let grantedSpellKws :=
+    g.staticSpellKeywordGrants p card ++ g.matchingNextSpellKeywords p card
+  let kwFace :=
+    if asAdventure then { rawFace with keywords := KeywordAbility.merge rawFace.keywords grantedSpellKws }
+    else { bc with keywords := KeywordAbility.merge (g.currentKeywords card) grantedSpellKws }
+  let pl := g.player p
+  let (sneakCost, chosenBeamMeUpCost) ←
+    validateCastSpellSpecialCosts g p card rawFace kwFace sneakAttacker beamMeUpCreature
+  let res ←
+    resolveCastSpellPermissions g p card rawFace kwFace asAdventure sneakAttacker sneakCost chosenBeamMeUpCost
   let fromTop :=
     card.zone == .library p && (g.player p).library.back? == some id
-  let prepSrc := origPerm.bind (·.prepareSource)
+  let prepSrc := res.origPerm.bind (·.prepareSource)
   let way : CastWay :=
     if prepSrc.isSome then .alternative "prepare"
     else if asAdventure then .alternative "adventure"
     else if sneakAttacker.isSome then .alternative "sneak"
     else if beamMeUpCreature.isSome then .alternative "beam me up"
-    else if isFlashbackCast then .alternative "flashback"
-    else if isEscapeCast then .alternative "escape"
-    else if origPerm.isSome then .alternative "permission"
+    else if res.isFlashbackCast then .alternative "flashback"
+    else if res.isEscapeCast then .alternative "escape"
+    else if res.origPerm.isSome then .alternative "permission"
     else .normal
   let (g', _) ← g.beginSpellProposal {
     caster := p
     card
-    origPerm
+    origPerm := res.origPerm
     way
     isCopy := if prepSrc.isSome then some true else none
     overridePrinted := if asAdventure then some rawFace else none
@@ -206,22 +238,22 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     moveCause := some (.gameRule .spellCast)
     grantPriorityOnComplete := true
     resolutionCast := false
-    isFlashbackCast
-    hadFlashbackPerm
-    gyCastAnnounced := !needsGyChoice
-    gyCastOptions := if needsGyChoice then gyOpts else #[]
-    flashbackCostAnnounced := fbAnnounced
-    flashbackCostSpec? := fbSpec?
-    chosenAltCast := if isEscapeCast then some .escape else none
-    altCostAnnounced := isEscapeCast
-    altCostSpec? := singleEscSpec?
+    isFlashbackCast := res.isFlashbackCast
+    hadFlashbackPerm := res.hadFlashbackPerm
+    gyCastAnnounced := !res.needsGyChoice
+    gyCastOptions := if res.needsGyChoice then res.gyOpts else #[]
+    flashbackCostAnnounced := res.fbAnnounced
+    flashbackCostSpec? := res.fbSpec?
+    chosenAltCast := if res.isEscapeCast then some .escape else none
+    altCostAnnounced := res.isEscapeCast
+    altCostSpec? := res.singleEscSpec?
     fromTop
     sneakAttacker
     sneakCost
     beamMeUpCreature
     beamMeUpCost := chosenBeamMeUpCost
-    needsDiscardCard := needsFlashbackDiscard
-    alternativeCost := altCost
+    needsDiscardCard := res.needsFlashbackDiscard
+    alternativeCost := res.altCost
     payLifeWhenPerm := true
     beginCastingLog? := some s!"{pl.name} begins casting {rawFace.name}"
     drainResCast := true

@@ -57,6 +57,765 @@ private structure EtbLoopState where
   stayInOriginNoAuraHost : Bool := false
   stayInOriginInstantOrSorceryDfc : Bool := false
 
+private def etbChoosableCardTypes : Array CardType :=
+  #[.creature, .artifact, .battle, .enchantment, .instant, .kindred, .land, .planeswalker, .sorcery]
+
+/-- Collect CR 616.1e / 614.12 interactive enters-tapped-unless-pay and
+"As ~ enters, choose ..." printed self-replacement candidates. -/
+@[noinline] private def collectEtbSelfInteractive (g board : Game) (cur curBf : GameObject)
+    (ctrl : PlayerId) (flatSelfReps : Array StaticReplacementSpec)
+    (curApplied curOrder : Array ReplacementId) (preBfOk : GameObject → Bool)
+    (originStackId? : Option ObjectId) (specs : Array ReplacementSpec) :
+    Array ReplacementSpec := Id.run do
+  let mut specs := specs
+  let mut pushedInteractive616e : Bool := false
+  -- 616.1e / 614.12: interactive pay-life / behold / reveal enters-tapped replacements
+  for sp in flatSelfReps do
+    match sp with
+    | .entersTappedUnlessPay cost =>
+      if !pushedInteractive616e then
+        if let some n := cost.items.findSome? (fun | .payLife (.const k) => some k.toNat | _ => none) then
+          let idPay : ReplacementId :=
+            { kind := .entersUntappedPayLife n, object := some cur.id, player := some ctrl }
+          let idTap : ReplacementId :=
+            { kind := .entersTappedDeclinePayLife, object := some cur.id, player := some ctrl }
+          if !curApplied.contains idPay && !curApplied.contains idTap then
+            pushedInteractive616e := true
+            let canPay :=
+              n == 0 || ((g.player ctrl).life ≥ (n : Int) && !g.lifeLocked ctrl && !g.lifeCantChange ctrl)
+            if canPay || curOrder.contains idPay then
+              specs := specs.push {
+                id := idPay
+                source := some cur.id
+                controller := some ctrl
+                affectedPlayer := ctrl
+                kind := .entersUntappedPayLife cur.id n
+              }
+            specs := specs.push {
+              id := idTap
+              source := some cur.id
+              controller := some ctrl
+              affectedPlayer := ctrl
+              kind := .entersTappedDeclinePayLife cur.id
+            }
+        else if let some sub := cost.items.findSome? (fun | .behold s => some s | _ => none) then
+          let idTap : ReplacementId :=
+            { kind := .entersTappedDeclineBehold, object := some cur.id, player := some ctrl }
+          let beheldAlready :=
+            curApplied.contains idTap ||
+              curApplied.any (fun rid =>
+                rid.object == some cur.id &&
+                  match rid.kind with
+                  | .entersUntappedBehold _ _ => true
+                  | _ => false)
+          if !beheldAlready then
+            pushedInteractive616e := true
+            let bfMatches :=
+              (board.permanentsOf ctrl).filter (fun o => preBfOk o && board.hasSubtype o sub)
+            let handMatches :=
+              (g.player ctrl).hand.filterMap (fun hid =>
+                if hid == cur.id then none
+                else
+                  match g.findObject? hid with
+                  | some ho => if isDiscardableCard ho && board.hasSubtype ho sub then some ho else none
+                  | none => none)
+            for bo in bfMatches ++ handMatches do
+              let idBehold : ReplacementId :=
+                { kind := .entersUntappedBehold bo.id sub, object := some cur.id, player := some ctrl }
+              specs := specs.push {
+                id := idBehold
+                source := some cur.id
+                controller := some ctrl
+                affectedPlayer := ctrl
+                kind := .entersUntappedBehold cur.id bo.id sub
+              }
+            specs := specs.push {
+              id := idTap
+              source := some cur.id
+              controller := some ctrl
+              affectedPlayer := ctrl
+              kind := .entersTappedDeclineBehold cur.id
+            }
+        else if let some pred := cost.items.findSome? (fun | .reveal _ p => some p | _ => none) then
+          let idTap : ReplacementId :=
+            { kind := .entersTappedDeclineRevealHand, object := some cur.id, player := some ctrl }
+          let revealedAlready :=
+            curApplied.contains idTap ||
+              curApplied.any (fun rid =>
+                rid.object == some cur.id &&
+                  match rid.kind with
+                  | .entersUntappedRevealHand _ => true
+                  | _ => false)
+          if !revealedAlready then
+            pushedInteractive616e := true
+            let handMatches :=
+              (g.player ctrl).hand.filterMap (fun hid =>
+                if hid == cur.id || originStackId? == some hid then none
+                else
+                  match g.findObject? hid with
+                  | some ho =>
+                    if isDiscardableCard ho && board.evalStaticPredFull curBf ctrl ho pred then some ho
+                    else none
+                  | none => none)
+            for ho in handMatches do
+              let idRev : ReplacementId :=
+                { kind := .entersUntappedRevealHand ho.id, object := some cur.id, player := some ctrl }
+              specs := specs.push {
+                id := idRev
+                source := some cur.id
+                controller := some ctrl
+                affectedPlayer := ctrl
+                kind := .entersUntappedRevealHand cur.id ho.id
+              }
+            specs := specs.push {
+              id := idTap
+              source := some cur.id
+              controller := some ctrl
+              affectedPlayer := ctrl
+              kind := .entersTappedDeclineRevealHand cur.id
+            }
+    | _ => pure ()
+  -- 616.1e / 614.12: interactive “As ~ enters, choose ...” printed ETB choices
+  for sp in flatSelfReps do
+    if !pushedInteractive616e then
+      match sp with
+      | .asEntersChoose .color =>
+        if cur.status.chosenColor.isNone &&
+            !curApplied.any (fun rid =>
+              rid.object == some cur.id &&
+                match rid.kind with | .asEntersChooseColor _ => true | _ => false) then
+          pushedInteractive616e := true
+          for col in Color.all do
+            specs := specs.push {
+              id := { kind := .asEntersChooseColor col, object := some cur.id, player := some ctrl }
+              source := some cur.id
+              controller := some ctrl
+              affectedPlayer := ctrl
+              kind := .asEntersChooseColor cur.id col
+            }
+      | .asEntersChoose .creatureType =>
+        if cur.status.chosenCreatureType.isNone &&
+            !curApplied.any (fun rid =>
+              rid.object == some cur.id &&
+                match rid.kind with | .asEntersChooseCreatureType _ => true | _ => false) then
+          pushedInteractive616e := true
+          match curOrder.findSome? (fun rid =>
+            if rid.object == some cur.id && rid.player == some ctrl then
+              match rid.kind with
+              | .asEntersChooseCreatureType sub => some (rid, sub)
+              | _ => none
+            else none) with
+          | some (rid, sub) =>
+            specs := specs.push {
+              id := rid
+              source := some cur.id
+              controller := some ctrl
+              affectedPlayer := ctrl
+              kind := .asEntersChooseCreatureType cur.id sub
+            }
+          | none =>
+            specs := specs.push {
+              id := { kind := .asEntersChooseCreatureTypePrompt, object := some cur.id, player := some ctrl }
+              source := some cur.id
+              controller := some ctrl
+              affectedPlayer := ctrl
+              kind := .asEntersChooseCreatureType cur.id .human
+            }
+      | .asEntersChoose .oddOrEven =>
+        if cur.status.chosenOdd.isNone &&
+            !curApplied.any (fun rid =>
+              rid.object == some cur.id &&
+                match rid.kind with | .asEntersChooseOdd _ => true | _ => false) then
+          pushedInteractive616e := true
+          for odd in #[true, false] do
+            specs := specs.push {
+              id := { kind := .asEntersChooseOdd odd, object := some cur.id, player := some ctrl }
+              source := some cur.id
+              controller := some ctrl
+              affectedPlayer := ctrl
+              kind := .asEntersChooseOdd cur.id odd
+            }
+      | .asEntersChoose .nonlandCardName =>
+        if cur.status.chosenName.isNone &&
+            !curApplied.any (fun rid =>
+              rid.object == some cur.id &&
+                match rid.kind with | .asEntersChooseCardName _ => true | _ => false) then
+          pushedInteractive616e := true
+          match curOrder.findSome? (fun rid =>
+            if rid.object == some cur.id && rid.player == some ctrl then
+              match rid.kind with
+              | .asEntersChooseCardName nm => some (rid, nm)
+              | _ => none
+            else none) with
+          | some (rid, nm) =>
+            specs := specs.push {
+              id := rid
+              source := some cur.id
+              controller := some ctrl
+              affectedPlayer := ctrl
+              kind := .asEntersChooseCardName cur.id nm
+            }
+          | none =>
+            specs := specs.push {
+              id := { kind := .asEntersChooseCardNamePrompt, object := some cur.id, player := some ctrl }
+              source := some cur.id
+              controller := some ctrl
+              affectedPlayer := ctrl
+              kind := .asEntersChooseCardName cur.id ""
+            }
+      | .asEntersChoose .cardType =>
+        if cur.status.chosenCardType.isNone &&
+            !curApplied.any (fun rid =>
+              rid.object == some cur.id &&
+                match rid.kind with | .asEntersChooseCardType _ => true | _ => false) then
+          pushedInteractive616e := true
+          for ct in etbChoosableCardTypes do
+            specs := specs.push {
+              id := { kind := .asEntersChooseCardType ct, object := some cur.id, player := some ctrl }
+              source := some cur.id
+              controller := some ctrl
+              affectedPlayer := ctrl
+              kind := .asEntersChooseCardType cur.id ct
+            }
+      | .asEntersChoose (.namedAnchors anchors) =>
+        if cur.status.chosenAnchor.isNone &&
+            !curApplied.any (fun rid =>
+              rid.object == some cur.id &&
+                match rid.kind with | .asEntersChooseAnchor _ => true | _ => false) then
+          pushedInteractive616e := true
+          for anch in anchors do
+            specs := specs.push {
+              id := { kind := .asEntersChooseAnchor anch, object := some cur.id, player := some ctrl }
+              source := some cur.id
+              controller := some ctrl
+              affectedPlayer := ctrl
+              kind := .asEntersChooseAnchor cur.id anch
+            }
+      | .asEntersChoose (.numberRange lo hi) =>
+        if cur.status.chosenNumber.isNone &&
+            !curApplied.any (fun rid =>
+              rid.object == some cur.id &&
+                match rid.kind with | .asEntersChooseNumber _ => true | _ => false) then
+          pushedInteractive616e := true
+          for n in [lo : hi + 1] do
+            let nv := Int.ofNat n
+            specs := specs.push {
+              id := { kind := .asEntersChooseNumber nv, object := some cur.id, player := some ctrl }
+              source := some cur.id
+              controller := some ctrl
+              affectedPlayer := ctrl
+              kind := .asEntersChooseNumber cur.id nv
+            }
+      | _ => pure ()
+  return specs
+
+/-- Collect CR 616.1e printed enters-with-counters (loyalty, printed counters,
+Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
+@[noinline] private def collectEtbSelfCountersAndCopy (g board : Game) (cur curBf : GameObject)
+    (ctrl : PlayerId) (bc : CardDef) (flatSelfReps : Array StaticReplacementSpec)
+    (curApplied : Array ReplacementId) (preBfOk : GameObject → Bool)
+    (originStackId? : Option ObjectId) (specs : Array ReplacementSpec) :
+    Array ReplacementSpec := Id.run do
+  let mut specs := specs
+  -- 616.1e / 614.12: printed enters-with-counters replacements
+  if !cur.status.faceDown then
+    if board.isPlaneswalker curBf then
+      if let some loy := bc.loyalty then
+        if loy > 0 then
+          specs := specs.push {
+            id := { kind := .entersWithLoyalty, object := some cur.id }
+            source := some cur.id
+            controller := some ctrl
+            affectedPlayer := ctrl
+            kind := .entersWithCountersSelf cur.id .loyalty loy.toNat
+          }
+    for sp in flatSelfReps do
+      match sp with
+      | .entersWithCounters .self k amtExpr false =>
+        let xFromSpell : Nat :=
+          ((cur.chosenX.orElse (fun _ => g.chosenXOf? cur.id)).orElse
+            (fun _ => originStackId?.bind g.chosenXOf?)).getD 0
+        let (ridKind, cnt) : ReplacementEffectKind × Nat :=
+          if k == .plusOnePlusOne && amtExpr == .chosenX then
+            (.entersWithXPlusOne, xFromSpell)
+          else if k == .hope && amtExpr == StaticAbility.countBf (.all #[.hasType .creature, .controlledBy .you]) then
+            let others := ((board.creaturesControlledBy ctrl).filter preBfOk).size
+            let selfCount := if board.isCreature curBf then 1 else 0
+            (.entersWithHopePerCreature, others + selfCount)
+          else
+            let n :=
+              match amtExpr with
+              | .chosenX => xFromSpell
+              | .castCount kind .this =>
+                let sid := originStackId?.getD cur.id
+                match kind with
+                | .kicked => GameEvent.timesKicked g.events sid
+                | .squad => GameEvent.timesSquad g.events sid
+                | .replicate => GameEvent.timesReplicate g.events sid
+                | .modesChosen => GameEvent.modesChosenCount g.events sid
+              | .manaSpent .this distinctColors =>
+                let sid := originStackId?.getD cur.id
+                let units := EvalExpr.manaUnitsSpentOn g.events sid
+                if distinctColors then
+                  (units.foldl (fun acc u =>
+                    match u.mana with
+                    | .colored c => if acc.contains c then acc else acc.push c
+                    | .colorless => acc) (#[] : Array Color)).size
+                else units.size
+              | _ => (board.evalStaticValFull curBf ctrl amtExpr preBfOk).toNat
+            let rk :=
+              match k with
+              | .plusOnePlusOne => .entersWithPlusOneCounters
+              | .indestructible => .entersWithIndestructibleCounter
+              | .shield => .entersWithShield
+              | .hope => .entersWithHopePerCreature
+              | _ => .entersWithPlusOneCounters
+            (rk, n)
+        if cnt > 0 then
+          let ck? := if ridKind == .entersWithPlusOneCounters && k != .plusOnePlusOne then some k else none
+          specs := specs.push {
+            id := { kind := ridKind, object := some cur.id, counterKind := ck? }
+            source := some cur.id
+            controller := some ctrl
+            affectedPlayer := ctrl
+            kind := .entersWithCountersSelf cur.id k cnt
+          }
+      | _ => pure ()
+    if board.hasSubtype curBf .saga && (bc.hasSagaChapters || board.finalChapterNumber curBf > 0) then
+      specs := specs.push {
+        id := { kind := .entersWithSagaLore, object := some cur.id }
+        source := some cur.id
+        controller := some ctrl
+        affectedPlayer := ctrl
+        kind := .entersWithCountersSelf cur.id .lore 1
+      }
+    -- CR 702.44a / 702.44d: Sunburst — each instance works separately, using
+    -- copiable creature-ness (ignoring Layer 4 type-changing effects) to choose
+    -- +1/+1 counters vs. charge counters for each color of mana spent to cast it.
+    let sunburstCount : Nat :=
+      KeywordAbility.countSimple (board.currentKeywords curBf) .sunburst
+    if sunburstCount > 0 then
+      let units :=
+        match originStackId? with
+        | some stackId => EvalExpr.manaUnitsSpentOn g.events stackId
+        | none => #[]
+      let cols := units.foldl (fun acc u =>
+        match u.mana with
+        | .colored c => if acc.contains c then acc else acc.push c
+        | .colorless => acc) (#[] : Array Color)
+      if !cols.isEmpty then
+        let k : CounterKind := if bc.isCreature then .plusOnePlusOne else .charge
+        specs := specs.push {
+          id := { kind := .sunburstCounters, object := some cur.id }
+          source := some cur.id
+          controller := some ctrl
+          affectedPlayer := ctrl
+          kind := .entersWithCountersSelf cur.id k (cols.size * sunburstCount)
+        }
+    -- CR 702.63a: Vanishing N — enters with N time counters (each instance works separately).
+    let vanishingTotal : Nat :=
+      (board.currentKeywords curBf).foldl (fun acc kw =>
+        match kw with
+        | .vanishing n => acc + n
+        | _ => acc) 0
+    if vanishingTotal > 0 then
+      specs := specs.push {
+        id := { kind := .entersWithPlusOneCounters, object := some cur.id, counterKind := some .time }
+        source := some cur.id
+        controller := some ctrl
+        affectedPlayer := ctrl
+        kind := .entersWithCountersSelf cur.id .time vanishingTotal
+      }
+  -- 616.1c / 614.12: optional copy-as-enters (`Cursed Mirror`, `Dominion Saboteur`,
+  -- `Colossal Clone Master`, `Voq, Torchbearer`, `Ezri Dax, Newly Joined`, etc.)
+  let copyCandidates (copyFilter : ObjectFilter) : Array GameObject := Id.run do
+    let ownerOk (c : GameObject) : Bool :=
+      match copyFilter.zones.owner with
+      | .any => true
+      | .matching pf => board.matchStaticPlayerFilterFull curBf ctrl pf c.owner preBfOk
+      | .ofPlayer pe =>
+        (board.evalStaticPlayerExprL5 curBf ctrl pe preBfOk
+          (some board.snapshotPT) (some board.currentKeywords) none
+          (some board.liveObjectHasExtraKeyword)).contains c.owner
+    let mut out : Array GameObject := #[]
+    for zk in copyFilter.zones.zones do
+      let pool := if zk == .battlefield then board.battlefield else board.zoneObjects zk
+      for c in pool do
+        if (zk != .battlefield || preBfOk c) && c.id != cur.id && ownerOk c &&
+            board.evalStaticPredFull curBf ctrl c copyFilter.pred preBfOk &&
+            !out.any (·.id == c.id) then
+          out := out.push c
+    return out
+  for sp in flatSelfReps do
+    match sp with
+    | .asEntersMayCopy copyFilter .untilEndOfTurn _ _ =>
+      let idDecline : ReplacementId :=
+        { kind := .declineEntersAsCopy, object := some cur.id, player := some ctrl }
+      let copyDecided :=
+        curApplied.contains idDecline ||
+          curApplied.any (fun rid =>
+            rid.object == some cur.id &&
+              match rid.kind with | .entersAsCopyCreatureUntilEot _ => true | _ => false)
+      if !copyDecided then
+        let matches_ := copyCandidates copyFilter
+        if !matches_.isEmpty then
+          for c in matches_ do
+            specs := specs.push {
+              id := { kind := .entersAsCopyCreatureUntilEot c.id, object := some cur.id, player := some ctrl }
+              source := some cur.id
+              controller := some ctrl
+              affectedPlayer := ctrl
+              kind := .entersAsCopyCreatureUntilEot cur.id c.id
+            }
+          specs := specs.push {
+            id := idDecline
+            source := some cur.id
+            controller := some ctrl
+            affectedPlayer := ctrl
+            kind := .declineEntersAsCopy cur.id
+          }
+    | .asEntersMayCopy copyFilter .indefinite mods _ =>
+      let idDecline : ReplacementId :=
+        { kind := .declineEntersAsCopy, object := some cur.id, player := some ctrl }
+      let copyDecided :=
+        curApplied.contains idDecline ||
+          curApplied.any (fun rid =>
+            rid.object == some cur.id && rid.kind == .entersAsCopy)
+      if !copyDecided then
+        let matches_ := copyCandidates copyFilter
+        if !matches_.isEmpty then
+          for c in matches_ do
+            let baseCopy := board.copiableValues c
+            let modifiedCopy := mods.foldl applyCopyModification baseCopy
+            specs := specs.push {
+              id := { kind := .entersAsCopy, object := some cur.id, grantor := some c.id, player := some ctrl }
+              source := some cur.id
+              controller := some ctrl
+              affectedPlayer := ctrl
+              kind := .entersAsCopy (some cur.id) modifiedCopy
+            }
+          specs := specs.push {
+            id := idDecline
+            source := some cur.id
+            controller := some ctrl
+            affectedPlayer := ctrl
+            kind := .declineEntersAsCopy cur.id
+          }
+    | _ => pure ()
+  return specs
+
+/-- Collect CR 616.1d daybound/back-face, external battlefield replacements,
+active continuous replacement effects, DFC instant/sorcery rejection (CR 712.11b),
+and non-cast Aura host selection (CR 303.4f–g). -/
+@[noinline] private def collectEtbOtherReplacements (g board : Game) (cur curBf : GameObject)
+    (ctrl : PlayerId) (bc : CardDef) (retains applyHope leavingPlay forceBackFace nonCastBattlefield : Bool)
+    (preBattlefield : Option (Array GameObject)) (curApplied : Array ReplacementId)
+    (preBfOk : GameObject → Bool) (st : EtbLoopState) (specs : Array ReplacementSpec) :
+    EtbLoopState × Array ReplacementSpec := Id.run do
+  let mut specs := specs
+  -- 616.1d: intrinsic daybound / back-face-up replacement (CR 702.145b / 712.11)
+  if !cur.status.transformed && (board.unmaskedCopiableValues curBf).otherFace.isSome &&
+      (forceBackFace || (!leavingPlay && retains && bc.daybound && board.isNight)) then
+    specs := specs.push {
+      id := { kind := .entersBackFaceUp, object := some cur.id }
+      source := some cur.id
+      controller := some ctrl
+      affectedPlayer := ctrl
+      kind := .entersBackFaceUp (some cur.id)
+    }
+  -- 616.1e: external enters-with-additional-counters, enters-untapped, and enters-tapped-and-attacking replacements
+  if !cur.status.faceDown then
+    for src in board.battlefield do
+      if src.id != cur.id && preBfOk src then
+        let srcCtrl := board.controllerOf src |>.getD src.owner
+        for ab in board.staticAbilities src do
+          match ab with
+          | .replacement cond? spec =>
+            if cond?.all (fun c => board.evalStaticCondFull src srcCtrl c preBfOk) then
+              for sp in spec.flatten do
+                match sp with
+                | .entersWithCounters (.matching sc) k amtExpr true =>
+                  if applyHope && srcCtrl == ctrl && board.matchesStaticScopeFull src srcCtrl curBf sc then
+                    let bonus : Nat := (board.evalStaticValFull src srcCtrl amtExpr preBfOk).toNat
+                    if bonus > 0 then
+                      specs := specs.push {
+                        id := { kind := .othersEnterWithPlusOneEqualToughness, object := some src.id }
+                        source := some src.id
+                        controller := some srcCtrl
+                        affectedPlayer := ctrl
+                        kind := .entersWithExtraCounters (some cur.id) k bonus
+                      }
+                | .entersUntapped sc =>
+                  if board.matchesStaticScopeFull src srcCtrl curBf sc then
+                    specs := specs.push {
+                      id := { kind := .entersUntapped, object := some cur.id, grantor := some src.id }
+                      source := some src.id
+                      controller := some srcCtrl
+                      affectedPlayer := ctrl
+                      kind := .entersUntapped (some cur.id)
+                    }
+                | .entersTapped (.matching sc) unless? =>
+                  let unlessMet := unless?.any (fun c => board.evalStaticCondFull src srcCtrl c preBfOk)
+                  if !unlessMet && !cur.status.tapped && board.matchesStaticScopeFull src srcCtrl curBf sc then
+                    specs := specs.push {
+                      id := { kind := .entersTappedGlobal, object := some cur.id, grantor := some src.id }
+                      source := some src.id
+                      controller := some srcCtrl
+                      affectedPlayer := ctrl
+                      kind := .entersTappedSelf cur.id
+                    }
+                | .entersTappedAndAttacking sc =>
+                  if board.matchesStaticScopeFull src srcCtrl curBf sc then
+                    let alreadyApplied :=
+                      curApplied.any (fun rid =>
+                        rid.object == some cur.id && rid.grantor == some src.id &&
+                          match rid.kind with | .entersTappedAndAttacking _ => true | _ => false)
+                    if !alreadyApplied then
+                      match cur.status.attackingTarget with
+                      | some existingTgt =>
+                        specs := specs.push {
+                          id := { kind := .entersTappedAndAttacking (some existingTgt), object := some cur.id, grantor := some src.id }
+                          source := some src.id
+                          controller := some srcCtrl
+                          affectedPlayer := ctrl
+                          kind := .entersTappedAndAttacking (some cur.id) (some existingTgt)
+                        }
+                      | none =>
+                        let legalTargets := board.legalEnteringAttackTargets ctrl
+                        if legalTargets.isEmpty then
+                          specs := specs.push {
+                            id := { kind := .entersTappedAndAttacking none, object := some cur.id, grantor := some src.id }
+                            source := some src.id
+                            controller := some srcCtrl
+                            affectedPlayer := ctrl
+                            kind := .entersTappedAndAttacking (some cur.id) none
+                          }
+                        else
+                          for tgt in legalTargets do
+                            specs := specs.push {
+                              id := { kind := .entersTappedAndAttacking (some tgt), object := some cur.id, grantor := some src.id }
+                              source := some src.id
+                              controller := some srcCtrl
+                              affectedPlayer := ctrl
+                              kind := .entersTappedAndAttacking (some cur.id) (some tgt)
+                            }
+                | _ => pure ()
+          | _ => pure ()
+  -- Active `ContinuousEffect.replacement` specs targeting `cur.id` (or `none` wildcard)
+  for (_, eff) in board.activeEffects do
+    match eff with
+    | .replacement spec d =>
+      if board.durationActive d then
+        match spec.kind with
+        | .entersTappedSelf tid | .entersWithCountersSelf tid .. =>
+          if tid == cur.id then
+            specs := specs.push { spec with affectedPlayer := ctrl }
+        | .entersUnderControl tid _ | .entersAsCopy tid _
+        | .entersBackFaceUp tid | .entersWithExtraCounters tid .. =>
+          if tid.isNone || tid == some cur.id then
+            specs := specs.push { spec with affectedPlayer := ctrl }
+        | _ => pure ()
+    | _ => pure ()
+  -- CR 701.27j / 712.11b: a double-faced card (or copy of a double-faced card)
+  -- cannot enter the battlefield with an instant or sorcery face up.
+  if !cur.status.faceDown && cur.printed.otherFace.isSome &&
+      cur.printed.types.any CardType.isInstantOrSorcery then
+    let pendingCtrlCopyFace :=
+      specs.any (fun s => !curApplied.contains s.id && s.tier.rank < ReplacementTier.auraHost.rank)
+    if !pendingCtrlCopyFace then
+      return ({ st with stayInOriginInstantOrSorceryDfc := true }, #[])
+  -- CR 303.4f–g,i: non-cast Aura (or untargeted Aura spell / copy) entering
+  -- `.battlefield` must attach to an object or player it can legally enchant (or remain in
+  -- its origin zone / go to graveyard / cease to exist if none exists).
+  if nonCastBattlefield && !cur.status.faceDown && board.isAura curBf then
+    if let some attachedP := cur.attachedToPlayer then
+      if !board.auraObjCanEnchantPlayer attachedP curBf then
+        return ({ st with stayInOriginNoAuraHost := true }, #[])
+    else if cur.attachedTo.isNone then
+      let pendingCtrlCopyFace :=
+        specs.any (fun s => !curApplied.contains s.id && s.tier.rank < ReplacementTier.auraHost.rank)
+      let hostDecided :=
+        curApplied.any (fun rid =>
+          rid.object == some cur.id &&
+            match rid.kind with | .asEntersAttachAura _ => true | _ => false)
+      if !pendingCtrlCopyFace && !hostDecided then
+        let candidatePool : Array GameObject :=
+          match preBattlefield with
+          | some pb => pb
+          | none =>
+            if g.currentBatch.isSome then
+              g.openBatch.objects.filter GameObject.isOnBattlefield
+            else g.battlefield
+        let legalHosts :=
+          candidatePool.filter (fun (h : GameObject) =>
+            h.id != cur.id && (g.findObject? h.id).any GameObject.isOnBattlefield &&
+              board.auraObjCanEnchant h curBf)
+        if legalHosts.isEmpty then
+          return ({ st with stayInOriginNoAuraHost := true }, #[])
+        else
+          for h in legalHosts do
+            specs := specs.push {
+              id := { kind := .asEntersAttachAura h.id, object := some cur.id, player := some ctrl }
+              source := some cur.id
+              controller := some ctrl
+              affectedPlayer := ctrl
+              kind := .asEntersAttachAura cur.id h.id
+            }
+  return (st, specs)
+
+@[noinline] private def applyEtbCandidateChoice (st : EtbLoopState) (kind : ReplacementKind) :
+    EtbLoopState × Array ReplacementId × Bool :=
+  let cur := st.cur
+  match kind with
+  | .asEntersChooseColor _ col =>
+    ({ st with cur := { cur with status := { cur.status with chosenColor := some col } } }, #[], false)
+  | .asEntersChooseCreatureType _ sub =>
+    ({ st with cur := { cur with status := { cur.status with chosenCreatureType := some sub } } }, #[], false)
+  | .asEntersChooseOdd _ odd =>
+    ({ st with cur := { cur with status := { cur.status with chosenOdd := some odd } } }, #[], false)
+  | .asEntersChooseCardName _ nm =>
+    ({ st with cur := { cur with status := { cur.status with chosenName := some nm } } }, #[], false)
+  | .asEntersChooseCardType _ ct =>
+    ({ st with cur := { cur with status := { cur.status with chosenCardType := some ct } } }, #[], false)
+  | .asEntersChooseAnchor _ anch =>
+    ({ st with cur := { cur with status := { cur.status with chosenAnchor := some anch } } }, #[], false)
+  | .asEntersChooseNumber _ nv =>
+    ({ st with cur := { cur with status := { cur.status with chosenNumber := some nv } } }, #[], false)
+  | _ => (st, #[], false)
+
+@[noinline] private def applyEtbCandidateCopyAndFace (g : Game) (st : EtbLoopState)
+    (spec : ReplacementSpec) (board : Game) (curBf : GameObject)
+    (flatSelfReps : Array StaticReplacementSpec) :
+    EtbLoopState × Array ReplacementId × Bool :=
+  let cur := st.cur
+  match spec.kind with
+  | .entersUnderControl _ newCtrl =>
+    ({ st with cur := { cur with controller := some newCtrl, defaultController := some newCtrl } }, #[], false)
+  | .entersAsCopy _ template =>
+    let keepToken := cur.printed.isToken
+    let newPrinted := { template with
+      isToken := keepToken
+      otherFace := template.otherFace.map (fun f => { f with isToken := keepToken }) }
+    let cst := cur.status
+    let st' :=
+      if cst.faceDown then cst
+      else { cst with prepared := template.entersPrepared }
+    let wantsCopyCounters := flatSelfReps.any fun
+      | .asEntersMayCopy _ _ _ true => true
+      | _ => false
+    let rawCounters' :=
+      if wantsCopyCounters then
+        match spec.id.grantor.bind board.findObject? with
+        | some copiedObj =>
+          copiedObj.status.toCounterBag.foldl (fun acc (ck, cn) =>
+            if cn > 0 then acc.add ck cn else acc) st.rawCounters
+        | none => st.rawCounters
+      else st.rawCounters
+    ({ st with cur := { cur with printed := newPrinted, status := st' }, rawCounters := rawCounters' },
+     #[], false)
+  | .entersAsCopyCreatureUntilEot _ targetId =>
+    match board.findObject? targetId with
+    | some target =>
+      let baseCopy := board.copiableValues target
+      let tempMods : Array CopyModification :=
+        (flatSelfReps.findSome? fun
+          | .asEntersMayCopy _ .untilEndOfTurn mods _ => some mods
+          | _ => none).getD #[.addKeywords #[Keyword.haste]]
+      let modifiedCopy := tempMods.foldl applyCopyModification baseCopy
+      let keepToken := cur.printed.isToken
+      let copyCard : CardDef := { modifiedCopy with
+        isToken := keepToken
+        otherFace := modifiedCopy.otherFace.map (fun f => { f with isToken := keepToken }) }
+      let origPrinted := match st.tempCopy with | some (orig, _) => orig | none => cur.printed
+      let cst := cur.status
+      let st' :=
+        if cst.faceDown then cst
+        else { cst with prepared := copyCard.entersPrepared }
+      ({ st with
+          tempCopy := some (origPrinted, copyCard)
+          cur := { cur with printed := copyCard, status := st' } },
+       #[], false)
+    | none => (st, #[], false)
+  | .entersBackFaceUp _ =>
+    match (board.unmaskedCopiableValues curBf).otherFace with
+    | some back =>
+      let keepToken := cur.printed.isToken
+      let newPrinted := { back with
+        isToken := keepToken
+        otherFace := some { cur.printed with isToken := keepToken, otherFace := none } }
+      let cst := cur.status
+      let st' :=
+        if cst.faceDown then { cst with transformed := true }
+        else { cst with transformed := true, prepared := back.entersPrepared }
+      ({ st with cur := { cur with printed := newPrinted, status := st' } }, #[], false)
+    | none => (st, #[], false)
+  | .asEntersAttachAura _ hid =>
+    if (g.findObject? hid).any (·.isOnBattlefield) then
+      ({ st with cur := { cur with attachedTo := some hid } }, #[], false)
+    else
+      ({ st with stayInOriginNoAuraHost := true }, #[], true)
+  | _ => (st, #[], false)
+
+@[noinline] private def applyEtbCandidateTapAndCounters (st : EtbLoopState)
+    (spec : ReplacementSpec) (board : Game) :
+    EtbLoopState × Array ReplacementId × Bool :=
+  let cur := st.cur
+  let ctrl := cur.controller.getD cur.owner
+  match spec.kind with
+  | .entersTappedSelf _
+  | .entersTappedDeclinePayLife _ | .entersTappedDeclineBehold _
+  | .entersTappedDeclineRevealHand _ =>
+    ({ st with cur := { cur with status := { cur.status with tapped := true } } }, #[], false)
+  | .entersUntappedPayLife _ _ =>
+    (st, #[{ kind := .entersTappedDeclinePayLife, object := some cur.id, player := some ctrl }], false)
+  | .entersUntappedBehold _ _ _ =>
+    (st, #[{ kind := .entersTappedDeclineBehold, object := some cur.id, player := some ctrl }], false)
+  | .entersUntappedRevealHand _ _ =>
+    (st, #[{ kind := .entersTappedDeclineRevealHand, object := some cur.id, player := some ctrl }], false)
+  | .entersUntapped _ =>
+    ({ st with cur := { cur with status := { cur.status with tapped := false } } }, #[], false)
+  | .entersTappedAndAttacking _ tgt? =>
+    let defTarget : Option AttackTarget :=
+      cur.status.attackingTarget.orElse fun _ =>
+        tgt?.bind (fun tgt => board.resolveEnteringAttackTarget? ctrl true (some tgt))
+    ({ st with cur := { cur with status := { cur.status with tapped := true, attackingTarget := defTarget } } },
+     #[], false)
+  | .entersWithCountersSelf _ k n =>
+    if n > 0 then ({ st with rawCounters := st.rawCounters.add k n }, #[], false)
+    else (st, #[], false)
+  | .entersWithExtraCounters _ k n =>
+    let isWeaver := spec.id.kind == .othersEnterWithPlusOneEqualToughness
+    if n > 0 then
+      ({ st with
+          rawWeaverBonus := if isWeaver then st.rawWeaverBonus + n else st.rawWeaverBonus
+          rawCounters := st.rawCounters.add k n },
+       #[], false)
+    else (st, #[], false)
+  | _ => (st, #[], false)
+
+/-- Apply one chosen ETB replacement effect inside `applyEtbReplacements`. -/
+@[noinline] private def applyEtbCandidate (g : Game) (st : EtbLoopState)
+    (chosen : ReplacementCandidate) (spec : ReplacementSpec) (board : Game)
+    (curBf : GameObject) (flatSelfReps : Array StaticReplacementSpec) :
+    EtbLoopState × Array ReplacementId × Bool :=
+  let ctrl := st.cur.controller.getD st.cur.owner
+  let nextCause :=
+    match spec.kind with
+    | .asEntersAttachAura .. => st.curCause
+    | _ => g.wrapReplacedCause chosen.id st.curCause (some ctrl)
+  let st := { st with curCause := nextCause }
+  match spec.kind with
+  | .asEntersChooseColor .. | .asEntersChooseCreatureType .. | .asEntersChooseOdd ..
+  | .asEntersChooseCardName .. | .asEntersChooseCardType .. | .asEntersChooseAnchor ..
+  | .asEntersChooseNumber .. =>
+    applyEtbCandidateChoice st spec.kind
+  | .entersUnderControl .. | .entersAsCopy .. | .entersAsCopyCreatureUntilEot ..
+  | .entersBackFaceUp .. | .asEntersAttachAura .. =>
+    applyEtbCandidateCopyAndFace g st spec board curBf flatSelfReps
+  | .declineEntersAsCopy _ => (st, #[], false)
+  | _ =>
+    applyEtbCandidateTapAndCounters st spec board
+
 def applyEtbReplacements (g : Game) (candidate : GameObject)
     (fromStackTime : Nat := 0) (applyHope : Bool := true)
     (asOf : Nat := g.timestamp) (extraCounters : CounterBag := #[])
@@ -75,8 +834,6 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
       | none =>
         g.currentBatch.isNone ||
           g.openBatch.objects.any (fun pre => pre.id == c.id && pre.isOnBattlefield)
-  let chosableCardTypes : Array CardType :=
-    #[.creature, .artifact, .battle, .enchantment, .instant, .kindred, .land, .planeswalker, .sorcery]
   let mut initRawCounters : CounterBag := #[]
   if fromStackTime > 0 then
     initRawCounters := initRawCounters.add .time fromStackTime
@@ -95,7 +852,7 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
       (applied := applied)
       (order := order)
       (maxSteps := 32)
-      (collectCandidates := fun st curApplied curOrder => Id.run do
+      (collectCandidates := fun st curApplied curOrder =>
         let cur := st.cur
         let ctrl := cur.controller.getD cur.owner
         let curBf : GameObject :=
@@ -114,712 +871,27 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
                   acc ++ spec.flatten
                 else acc
               | _ => acc) #[]
-        let mut specs : Array ReplacementSpec := #[]
-        let mut pushedInteractive616e : Bool := false
-        -- 616.1e / 614.12: intrinsic enters-tapped replacement
-        let selfTap := !cur.status.faceDown && !cur.status.tapped && board.selfEntersTapped ctrl curBf preBfOk
-        if selfTap then
-          specs := specs.push {
-            id := { kind := .entersTappedSelf, object := some cur.id }
-            source := some cur.id
-            controller := some ctrl
-            affectedPlayer := ctrl
-            kind := .entersTappedSelf cur.id
-          }
-        -- 616.1e / 614.12: interactive pay-life / behold enters-tapped replacements
-        for sp in flatSelfReps do
-          match sp with
-          | .entersTappedUnlessPay cost =>
-            if !pushedInteractive616e then
-              if let some n := cost.items.findSome? (fun | .payLife (.const k) => some k.toNat | _ => none) then
-                let idPay : ReplacementId :=
-                  { kind := .entersUntappedPayLife n, object := some cur.id, player := some ctrl }
-                let idTap : ReplacementId :=
-                  { kind := .entersTappedDeclinePayLife, object := some cur.id, player := some ctrl }
-                if !curApplied.contains idPay && !curApplied.contains idTap then
-                  pushedInteractive616e := true
-                  let canPay :=
-                    n == 0 || ((g.player ctrl).life ≥ (n : Int) && !g.lifeLocked ctrl && !g.lifeCantChange ctrl)
-                  if canPay || curOrder.contains idPay then
-                    specs := specs.push {
-                      id := idPay
-                      source := some cur.id
-                      controller := some ctrl
-                      affectedPlayer := ctrl
-                      kind := .entersUntappedPayLife cur.id n
-                    }
-                  specs := specs.push {
-                    id := idTap
-                    source := some cur.id
-                    controller := some ctrl
-                    affectedPlayer := ctrl
-                    kind := .entersTappedDeclinePayLife cur.id
-                  }
-              else if let some sub := cost.items.findSome? (fun | .behold s => some s | _ => none) then
-                let idTap : ReplacementId :=
-                  { kind := .entersTappedDeclineBehold, object := some cur.id, player := some ctrl }
-                let beheldAlready :=
-                  curApplied.contains idTap ||
-                    curApplied.any (fun rid =>
-                      rid.object == some cur.id &&
-                        match rid.kind with
-                        | .entersUntappedBehold _ _ => true
-                        | _ => false)
-                if !beheldAlready then
-                  pushedInteractive616e := true
-                  let bfMatches :=
-                    (board.permanentsOf ctrl).filter (fun o => preBfOk o && board.hasSubtype o sub)
-                  let handMatches :=
-                    (g.player ctrl).hand.filterMap (fun hid =>
-                      if hid == cur.id then none
-                      else
-                        match g.findObject? hid with
-                        | some ho => if isDiscardableCard ho && board.hasSubtype ho sub then some ho else none
-                        | none => none)
-                  for bo in bfMatches ++ handMatches do
-                    let idBehold : ReplacementId :=
-                      { kind := .entersUntappedBehold bo.id sub, object := some cur.id, player := some ctrl }
-                    specs := specs.push {
-                      id := idBehold
-                      source := some cur.id
-                      controller := some ctrl
-                      affectedPlayer := ctrl
-                      kind := .entersUntappedBehold cur.id bo.id sub
-                    }
-                  specs := specs.push {
-                    id := idTap
-                    source := some cur.id
-                    controller := some ctrl
-                    affectedPlayer := ctrl
-                    kind := .entersTappedDeclineBehold cur.id
-                  }
-              else if let some pred := cost.items.findSome? (fun | .reveal _ p => some p | _ => none) then
-                let idTap : ReplacementId :=
-                  { kind := .entersTappedDeclineRevealHand, object := some cur.id, player := some ctrl }
-                let revealedAlready :=
-                  curApplied.contains idTap ||
-                    curApplied.any (fun rid =>
-                      rid.object == some cur.id &&
-                        match rid.kind with
-                        | .entersUntappedRevealHand _ => true
-                        | _ => false)
-                if !revealedAlready then
-                  pushedInteractive616e := true
-                  let handMatches :=
-                    (g.player ctrl).hand.filterMap (fun hid =>
-                      if hid == cur.id || originStackId? == some hid then none
-                      else
-                        match g.findObject? hid with
-                        | some ho =>
-                          if isDiscardableCard ho && board.evalStaticPredFull curBf ctrl ho pred then some ho
-                          else none
-                        | none => none)
-                  for ho in handMatches do
-                    let idRev : ReplacementId :=
-                      { kind := .entersUntappedRevealHand ho.id, object := some cur.id, player := some ctrl }
-                    specs := specs.push {
-                      id := idRev
-                      source := some cur.id
-                      controller := some ctrl
-                      affectedPlayer := ctrl
-                      kind := .entersUntappedRevealHand cur.id ho.id
-                    }
-                  specs := specs.push {
-                    id := idTap
-                    source := some cur.id
-                    controller := some ctrl
-                    affectedPlayer := ctrl
-                    kind := .entersTappedDeclineRevealHand cur.id
-                  }
-          | _ => pure ()
-        -- 616.1e / 614.12: interactive “As ~ enters, choose ...” printed ETB choices
-        for sp in flatSelfReps do
-          if !pushedInteractive616e then
-            match sp with
-            | .asEntersChoose .color =>
-              if cur.status.chosenColor.isNone &&
-                  !curApplied.any (fun rid =>
-                    rid.object == some cur.id &&
-                      match rid.kind with | .asEntersChooseColor _ => true | _ => false) then
-                pushedInteractive616e := true
-                for col in Color.all do
-                  specs := specs.push {
-                    id := { kind := .asEntersChooseColor col, object := some cur.id, player := some ctrl }
-                    source := some cur.id
-                    controller := some ctrl
-                    affectedPlayer := ctrl
-                    kind := .asEntersChooseColor cur.id col
-                  }
-            | .asEntersChoose .creatureType =>
-              if cur.status.chosenCreatureType.isNone &&
-                  !curApplied.any (fun rid =>
-                    rid.object == some cur.id &&
-                      match rid.kind with | .asEntersChooseCreatureType _ => true | _ => false) then
-                pushedInteractive616e := true
-                match curOrder.findSome? (fun rid =>
-                  if rid.object == some cur.id && rid.player == some ctrl then
-                    match rid.kind with
-                    | .asEntersChooseCreatureType sub => some (rid, sub)
-                    | _ => none
-                  else none) with
-                | some (rid, sub) =>
-                  specs := specs.push {
-                    id := rid
-                    source := some cur.id
-                    controller := some ctrl
-                    affectedPlayer := ctrl
-                    kind := .asEntersChooseCreatureType cur.id sub
-                  }
-                | none =>
-                  specs := specs.push {
-                    id := { kind := .asEntersChooseCreatureTypePrompt, object := some cur.id, player := some ctrl }
-                    source := some cur.id
-                    controller := some ctrl
-                    affectedPlayer := ctrl
-                    kind := .asEntersChooseCreatureType cur.id .human
-                  }
-            | .asEntersChoose .oddOrEven =>
-              if cur.status.chosenOdd.isNone &&
-                  !curApplied.any (fun rid =>
-                    rid.object == some cur.id &&
-                      match rid.kind with | .asEntersChooseOdd _ => true | _ => false) then
-                pushedInteractive616e := true
-                for odd in #[true, false] do
-                  specs := specs.push {
-                    id := { kind := .asEntersChooseOdd odd, object := some cur.id, player := some ctrl }
-                    source := some cur.id
-                    controller := some ctrl
-                    affectedPlayer := ctrl
-                    kind := .asEntersChooseOdd cur.id odd
-                  }
-            | .asEntersChoose .nonlandCardName =>
-              if cur.status.chosenName.isNone &&
-                  !curApplied.any (fun rid =>
-                    rid.object == some cur.id &&
-                      match rid.kind with | .asEntersChooseCardName _ => true | _ => false) then
-                pushedInteractive616e := true
-                match curOrder.findSome? (fun rid =>
-                  if rid.object == some cur.id && rid.player == some ctrl then
-                    match rid.kind with
-                    | .asEntersChooseCardName nm => some (rid, nm)
-                    | _ => none
-                  else none) with
-                | some (rid, nm) =>
-                  specs := specs.push {
-                    id := rid
-                    source := some cur.id
-                    controller := some ctrl
-                    affectedPlayer := ctrl
-                    kind := .asEntersChooseCardName cur.id nm
-                  }
-                | none =>
-                  specs := specs.push {
-                    id := { kind := .asEntersChooseCardNamePrompt, object := some cur.id, player := some ctrl }
-                    source := some cur.id
-                    controller := some ctrl
-                    affectedPlayer := ctrl
-                    kind := .asEntersChooseCardName cur.id ""
-                  }
-            | .asEntersChoose .cardType =>
-              if cur.status.chosenCardType.isNone &&
-                  !curApplied.any (fun rid =>
-                    rid.object == some cur.id &&
-                      match rid.kind with | .asEntersChooseCardType _ => true | _ => false) then
-                pushedInteractive616e := true
-                for ct in chosableCardTypes do
-                  specs := specs.push {
-                    id := { kind := .asEntersChooseCardType ct, object := some cur.id, player := some ctrl }
-                    source := some cur.id
-                    controller := some ctrl
-                    affectedPlayer := ctrl
-                    kind := .asEntersChooseCardType cur.id ct
-                  }
-            | .asEntersChoose (.namedAnchors anchors) =>
-              if cur.status.chosenAnchor.isNone &&
-                  !curApplied.any (fun rid =>
-                    rid.object == some cur.id &&
-                      match rid.kind with | .asEntersChooseAnchor _ => true | _ => false) then
-                pushedInteractive616e := true
-                for anch in anchors do
-                  specs := specs.push {
-                    id := { kind := .asEntersChooseAnchor anch, object := some cur.id, player := some ctrl }
-                    source := some cur.id
-                    controller := some ctrl
-                    affectedPlayer := ctrl
-                    kind := .asEntersChooseAnchor cur.id anch
-                  }
-            | .asEntersChoose (.numberRange lo hi) =>
-              if cur.status.chosenNumber.isNone &&
-                  !curApplied.any (fun rid =>
-                    rid.object == some cur.id &&
-                      match rid.kind with | .asEntersChooseNumber _ => true | _ => false) then
-                pushedInteractive616e := true
-                for n in [lo : hi + 1] do
-                  let nv := Int.ofNat n
-                  specs := specs.push {
-                    id := { kind := .asEntersChooseNumber nv, object := some cur.id, player := some ctrl }
-                    source := some cur.id
-                    controller := some ctrl
-                    affectedPlayer := ctrl
-                    kind := .asEntersChooseNumber cur.id nv
-                  }
-            | _ => pure ()
-        -- 616.1e / 614.12: printed enters-with-counters replacements
-        if !cur.status.faceDown then
-          if board.isPlaneswalker curBf then
-            if let some loy := bc.loyalty then
-              if loy > 0 then
-                specs := specs.push {
-                  id := { kind := .entersWithLoyalty, object := some cur.id }
-                  source := some cur.id
-                  controller := some ctrl
-                  affectedPlayer := ctrl
-                  kind := .entersWithCountersSelf cur.id .loyalty loy.toNat
-                }
-          for sp in flatSelfReps do
-            match sp with
-            | .entersWithCounters .self k amtExpr false =>
-              let xFromSpell : Nat :=
-                ((cur.chosenX.orElse (fun _ => g.chosenXOf? cur.id)).orElse
-                  (fun _ => originStackId?.bind g.chosenXOf?)).getD 0
-              let (ridKind, cnt) : ReplacementEffectKind × Nat :=
-                if k == .plusOnePlusOne && amtExpr == .chosenX then
-                  (.entersWithXPlusOne, xFromSpell)
-                else if k == .hope && amtExpr == StaticAbility.countBf (.all #[.hasType .creature, .controlledBy .you]) then
-                  let others := ((board.creaturesControlledBy ctrl).filter preBfOk).size
-                  let selfCount := if board.isCreature curBf then 1 else 0
-                  (.entersWithHopePerCreature, others + selfCount)
-                else
-                  let n :=
-                    match amtExpr with
-                    | .chosenX => xFromSpell
-                    | .castCount kind .this =>
-                      let sid := originStackId?.getD cur.id
-                      match kind with
-                      | .kicked => GameEvent.timesKicked g.events sid
-                      | .squad => GameEvent.timesSquad g.events sid
-                      | .replicate => GameEvent.timesReplicate g.events sid
-                      | .modesChosen => GameEvent.modesChosenCount g.events sid
-                    | .manaSpent .this distinctColors =>
-                      let sid := originStackId?.getD cur.id
-                      let units := EvalExpr.manaUnitsSpentOn g.events sid
-                      if distinctColors then
-                        (units.foldl (fun acc u =>
-                          match u.mana with
-                          | .colored c => if acc.contains c then acc else acc.push c
-                          | .colorless => acc) (#[] : Array Color)).size
-                      else units.size
-                    | _ => (board.evalStaticValFull curBf ctrl amtExpr preBfOk).toNat
-                  let rk :=
-                    match k with
-                    | .plusOnePlusOne => .entersWithPlusOneCounters
-                    | .indestructible => .entersWithIndestructibleCounter
-                    | .shield => .entersWithShield
-                    | .hope => .entersWithHopePerCreature
-                    | _ => .entersWithPlusOneCounters
-                  (rk, n)
-              if cnt > 0 then
-                let ck? := if ridKind == .entersWithPlusOneCounters && k != .plusOnePlusOne then some k else none
-                specs := specs.push {
-                  id := { kind := ridKind, object := some cur.id, counterKind := ck? }
-                  source := some cur.id
-                  controller := some ctrl
-                  affectedPlayer := ctrl
-                  kind := .entersWithCountersSelf cur.id k cnt
-                }
-            | _ => pure ()
-          if board.hasSubtype curBf .saga && (bc.hasSagaChapters || board.finalChapterNumber curBf > 0) then
-            specs := specs.push {
-              id := { kind := .entersWithSagaLore, object := some cur.id }
+        let specs0 : Array ReplacementSpec :=
+          if !cur.status.faceDown && !cur.status.tapped && board.selfEntersTapped ctrl curBf preBfOk then
+            #[{
+              id := { kind := .entersTappedSelf, object := some cur.id }
               source := some cur.id
               controller := some ctrl
               affectedPlayer := ctrl
-              kind := .entersWithCountersSelf cur.id .lore 1
-            }
-          -- CR 702.44a / 702.44d: Sunburst — each instance works separately, using
-          -- copiable creature-ness (ignoring Layer 4 type-changing effects) to choose
-          -- +1/+1 counters vs. charge counters for each color of mana spent to cast it.
-          let sunburstCount : Nat :=
-            KeywordAbility.countSimple (board.currentKeywords curBf) .sunburst
-          if sunburstCount > 0 then
-            let units :=
-              match originStackId? with
-              | some stackId => EvalExpr.manaUnitsSpentOn g.events stackId
-              | none => #[]
-            let cols := units.foldl (fun acc u =>
-              match u.mana with
-              | .colored c => if acc.contains c then acc else acc.push c
-              | .colorless => acc) (#[] : Array Color)
-            if !cols.isEmpty then
-              let k : CounterKind := if bc.isCreature then .plusOnePlusOne else .charge
-              specs := specs.push {
-                id := { kind := .sunburstCounters, object := some cur.id }
-                source := some cur.id
-                controller := some ctrl
-                affectedPlayer := ctrl
-                kind := .entersWithCountersSelf cur.id k (cols.size * sunburstCount)
-              }
-          -- CR 702.63a: Vanishing N — enters with N time counters (each instance works separately).
-          let vanishingTotal : Nat :=
-            (board.currentKeywords curBf).foldl (fun acc kw =>
-              match kw with
-              | .vanishing n => acc + n
-              | _ => acc) 0
-          if vanishingTotal > 0 then
-            specs := specs.push {
-              id := { kind := .entersWithPlusOneCounters, object := some cur.id, counterKind := some .time }
-              source := some cur.id
-              controller := some ctrl
-              affectedPlayer := ctrl
-              kind := .entersWithCountersSelf cur.id .time vanishingTotal
-            }
-        -- 616.1c / 614.12: optional copy-as-enters (`Cursed Mirror`, `Dominion Saboteur`,
-        -- `Colossal Clone Master`, `Voq, Torchbearer`, `Ezri Dax, Newly Joined`, etc.)
-        let copyCandidates (copyFilter : ObjectFilter) : Array GameObject := Id.run do
-          let ownerOk (c : GameObject) : Bool :=
-            match copyFilter.zones.owner with
-            | .any => true
-            | .matching pf => board.matchStaticPlayerFilterFull curBf ctrl pf c.owner preBfOk
-            | .ofPlayer pe =>
-              (board.evalStaticPlayerExprL5 curBf ctrl pe preBfOk
-                (some board.snapshotPT) (some board.currentKeywords) none
-                (some board.liveObjectHasExtraKeyword)).contains c.owner
-          let mut out : Array GameObject := #[]
-          for zk in copyFilter.zones.zones do
-            let pool := if zk == .battlefield then board.battlefield else board.zoneObjects zk
-            for c in pool do
-              if (zk != .battlefield || preBfOk c) && c.id != cur.id && ownerOk c &&
-                  board.evalStaticPredFull curBf ctrl c copyFilter.pred preBfOk &&
-                  !out.any (·.id == c.id) then
-                out := out.push c
-          return out
-        for sp in flatSelfReps do
-          match sp with
-          | .asEntersMayCopy copyFilter .untilEndOfTurn _ _ =>
-            let idDecline : ReplacementId :=
-              { kind := .declineEntersAsCopy, object := some cur.id, player := some ctrl }
-            let copyDecided :=
-              curApplied.contains idDecline ||
-                curApplied.any (fun rid =>
-                  rid.object == some cur.id &&
-                    match rid.kind with | .entersAsCopyCreatureUntilEot _ => true | _ => false)
-            if !copyDecided then
-              let matches_ := copyCandidates copyFilter
-              if !matches_.isEmpty then
-                for c in matches_ do
-                  specs := specs.push {
-                    id := { kind := .entersAsCopyCreatureUntilEot c.id, object := some cur.id, player := some ctrl }
-                    source := some cur.id
-                    controller := some ctrl
-                    affectedPlayer := ctrl
-                    kind := .entersAsCopyCreatureUntilEot cur.id c.id
-                  }
-                specs := specs.push {
-                  id := idDecline
-                  source := some cur.id
-                  controller := some ctrl
-                  affectedPlayer := ctrl
-                  kind := .declineEntersAsCopy cur.id
-                }
-          | .asEntersMayCopy copyFilter .indefinite mods _ =>
-            let idDecline : ReplacementId :=
-              { kind := .declineEntersAsCopy, object := some cur.id, player := some ctrl }
-            let copyDecided :=
-              curApplied.contains idDecline ||
-                curApplied.any (fun rid =>
-                  rid.object == some cur.id && rid.kind == .entersAsCopy)
-            if !copyDecided then
-              let matches_ := copyCandidates copyFilter
-              if !matches_.isEmpty then
-                for c in matches_ do
-                  let baseCopy := board.copiableValues c
-                  let modifiedCopy := mods.foldl applyCopyModification baseCopy
-                  specs := specs.push {
-                    id := { kind := .entersAsCopy, object := some cur.id, grantor := some c.id, player := some ctrl }
-                    source := some cur.id
-                    controller := some ctrl
-                    affectedPlayer := ctrl
-                    kind := .entersAsCopy (some cur.id) modifiedCopy
-                  }
-                specs := specs.push {
-                  id := idDecline
-                  source := some cur.id
-                  controller := some ctrl
-                  affectedPlayer := ctrl
-                  kind := .declineEntersAsCopy cur.id
-                }
-          | _ => pure ()
-        -- 616.1d: intrinsic daybound / back-face-up replacement (CR 702.145b / 712.11)
-        if !cur.status.transformed && (board.unmaskedCopiableValues curBf).otherFace.isSome &&
-            (forceBackFace || (!leavingPlay && retains && bc.daybound && board.isNight)) then
-          specs := specs.push {
-            id := { kind := .entersBackFaceUp, object := some cur.id }
-            source := some cur.id
-            controller := some ctrl
-            affectedPlayer := ctrl
-            kind := .entersBackFaceUp (some cur.id)
-          }
-        -- 616.1e: external enters-with-additional-counters, enters-untapped, and enters-tapped-and-attacking replacements
-        if !cur.status.faceDown then
-          for src in board.battlefield do
-            if src.id != cur.id && preBfOk src then
-              let srcCtrl := board.controllerOf src |>.getD src.owner
-              for ab in board.staticAbilities src do
-                match ab with
-                | .replacement cond? spec =>
-                  if cond?.all (fun c => board.evalStaticCondFull src srcCtrl c preBfOk) then
-                    for sp in spec.flatten do
-                      match sp with
-                      | .entersWithCounters (.matching sc) k amtExpr true =>
-                        if applyHope && srcCtrl == ctrl && board.matchesStaticScopeFull src srcCtrl curBf sc then
-                          let bonus : Nat := (board.evalStaticValFull src srcCtrl amtExpr preBfOk).toNat
-                          if bonus > 0 then
-                            specs := specs.push {
-                              id := { kind := .othersEnterWithPlusOneEqualToughness, object := some src.id }
-                              source := some src.id
-                              controller := some srcCtrl
-                              affectedPlayer := ctrl
-                              kind := .entersWithExtraCounters (some cur.id) k bonus
-                            }
-                      | .entersUntapped sc =>
-                        if board.matchesStaticScopeFull src srcCtrl curBf sc then
-                          specs := specs.push {
-                            id := { kind := .entersUntapped, object := some cur.id, grantor := some src.id }
-                            source := some src.id
-                            controller := some srcCtrl
-                            affectedPlayer := ctrl
-                            kind := .entersUntapped (some cur.id)
-                          }
-                      | .entersTapped (.matching sc) unless? =>
-                        let unlessMet := unless?.any (fun c => board.evalStaticCondFull src srcCtrl c preBfOk)
-                        if !unlessMet && !cur.status.tapped && board.matchesStaticScopeFull src srcCtrl curBf sc then
-                          specs := specs.push {
-                            id := { kind := .entersTappedGlobal, object := some cur.id, grantor := some src.id }
-                            source := some src.id
-                            controller := some srcCtrl
-                            affectedPlayer := ctrl
-                            kind := .entersTappedSelf cur.id
-                          }
-                      | .entersTappedAndAttacking sc =>
-                        if board.matchesStaticScopeFull src srcCtrl curBf sc then
-                          let alreadyApplied :=
-                            curApplied.any (fun rid =>
-                              rid.object == some cur.id && rid.grantor == some src.id &&
-                                match rid.kind with | .entersTappedAndAttacking _ => true | _ => false)
-                          if !alreadyApplied then
-                            match cur.status.attackingTarget with
-                            | some existingTgt =>
-                              specs := specs.push {
-                                id := { kind := .entersTappedAndAttacking (some existingTgt), object := some cur.id, grantor := some src.id }
-                                source := some src.id
-                                controller := some srcCtrl
-                                affectedPlayer := ctrl
-                                kind := .entersTappedAndAttacking (some cur.id) (some existingTgt)
-                              }
-                            | none =>
-                              let legalTargets := board.legalEnteringAttackTargets ctrl
-                              if legalTargets.isEmpty then
-                                specs := specs.push {
-                                  id := { kind := .entersTappedAndAttacking none, object := some cur.id, grantor := some src.id }
-                                  source := some src.id
-                                  controller := some srcCtrl
-                                  affectedPlayer := ctrl
-                                  kind := .entersTappedAndAttacking (some cur.id) none
-                                }
-                              else
-                                for tgt in legalTargets do
-                                  specs := specs.push {
-                                    id := { kind := .entersTappedAndAttacking (some tgt), object := some cur.id, grantor := some src.id }
-                                    source := some src.id
-                                    controller := some srcCtrl
-                                    affectedPlayer := ctrl
-                                    kind := .entersTappedAndAttacking (some cur.id) (some tgt)
-                                  }
-                      | _ => pure ()
-                | _ => pure ()
-        -- Active `ContinuousEffect.replacement` specs targeting `cur.id` (or `none` wildcard)
-        for (_, eff) in board.activeEffects do
-          match eff with
-          | .replacement spec d =>
-            if board.durationActive d then
-              match spec.kind with
-              | .entersTappedSelf tid | .entersWithCountersSelf tid .. =>
-                if tid == cur.id then
-                  specs := specs.push { spec with affectedPlayer := ctrl }
-              | .entersUnderControl tid _ | .entersAsCopy tid _
-              | .entersBackFaceUp tid | .entersWithExtraCounters tid .. =>
-                if tid.isNone || tid == some cur.id then
-                  specs := specs.push { spec with affectedPlayer := ctrl }
-              | _ => pure ()
-          | _ => pure ()
-        -- CR 701.27j / 712.11b: a double-faced card (or copy of a double-faced card)
-        -- cannot enter the battlefield with an instant or sorcery face up.
-        if !cur.status.faceDown && cur.printed.otherFace.isSome &&
-            cur.printed.types.any CardType.isInstantOrSorcery then
-          let pendingCtrlCopyFace :=
-            specs.any (fun s => !curApplied.contains s.id && s.tier.rank < ReplacementTier.auraHost.rank)
-          if !pendingCtrlCopyFace then
-            return ({ st with stayInOriginInstantOrSorceryDfc := true }, #[])
-        -- CR 303.4f–g,i: non-cast Aura (or untargeted Aura spell / copy) entering
-        -- `.battlefield` must attach to an object or player it can legally enchant (or remain in
-        -- its origin zone / go to graveyard / cease to exist if none exists).
-        if nonCastBattlefield && !cur.status.faceDown && board.isAura curBf then
-          if let some attachedP := cur.attachedToPlayer then
-            if !board.auraObjCanEnchantPlayer attachedP curBf then
-              return ({ st with stayInOriginNoAuraHost := true }, #[])
-          else if cur.attachedTo.isNone then
-          let pendingCtrlCopyFace :=
-            specs.any (fun s => !curApplied.contains s.id && s.tier.rank < ReplacementTier.auraHost.rank)
-          let hostDecided :=
-            curApplied.any (fun rid =>
-              rid.object == some cur.id &&
-                match rid.kind with | .asEntersAttachAura _ => true | _ => false)
-          if !pendingCtrlCopyFace && !hostDecided then
-            let candidatePool : Array GameObject :=
-              match preBattlefield with
-              | some pb => pb
-              | none =>
-                if g.currentBatch.isSome then
-                  g.openBatch.objects.filter GameObject.isOnBattlefield
-                else g.battlefield
-            let legalHosts :=
-              candidatePool.filter (fun (h : GameObject) =>
-                h.id != cur.id && (g.findObject? h.id).any GameObject.isOnBattlefield &&
-                  board.auraObjCanEnchant h curBf)
-            if legalHosts.isEmpty then
-              return ({ st with stayInOriginNoAuraHost := true }, #[])
-            else
-              for h in legalHosts do
-                specs := specs.push {
-                  id := { kind := .asEntersAttachAura h.id, object := some cur.id, player := some ctrl }
-                  source := some cur.id
-                  controller := some ctrl
-                  affectedPlayer := ctrl
-                  kind := .asEntersAttachAura cur.id h.id
-                }
-        return (st, specs.map (fun s =>
+              kind := .entersTappedSelf cur.id
+            }]
+          else #[]
+        let specs1 := collectEtbSelfInteractive g board cur curBf ctrl flatSelfReps
+          curApplied curOrder preBfOk originStackId? specs0
+        let specs2 := collectEtbSelfCountersAndCopy g board cur curBf ctrl bc flatSelfReps
+          curApplied preBfOk originStackId? specs1
+        let (st', specs) := collectEtbOtherReplacements g board cur curBf ctrl bc
+          retains applyHope leavingPlay forceBackFace nonCastBattlefield
+          preBattlefield curApplied preBfOk st specs2
+        (st', specs.map (fun s =>
           ((ReplacementOrPrevention.replacement s).toCandidate, (s, board, curBf, flatSelfReps)))))
       (applyChosen := fun st chosen (spec, board, curBf, flatSelfReps) =>
-        let cur := st.cur
-        let ctrl := cur.controller.getD cur.owner
-        let nextCause :=
-          match spec.kind with
-          | .asEntersAttachAura .. => st.curCause
-          | _ => g.wrapReplacedCause chosen.id st.curCause (some ctrl)
-        let st := { st with curCause := nextCause }
-        match spec.kind with
-        | .entersTappedSelf _
-        | .entersTappedDeclinePayLife _ | .entersTappedDeclineBehold _
-        | .entersTappedDeclineRevealHand _ =>
-          ({ st with cur := { cur with status := { cur.status with tapped := true } } }, #[], false)
-        | .entersUntappedPayLife _ _ =>
-          (st, #[{ kind := .entersTappedDeclinePayLife, object := some cur.id, player := some ctrl }], false)
-        | .entersUntappedBehold _ _ _ =>
-          (st, #[{ kind := .entersTappedDeclineBehold, object := some cur.id, player := some ctrl }], false)
-        | .entersUntappedRevealHand _ _ =>
-          (st, #[{ kind := .entersTappedDeclineRevealHand, object := some cur.id, player := some ctrl }], false)
-        | .asEntersChooseColor _ col =>
-          ({ st with cur := { cur with status := { cur.status with chosenColor := some col } } }, #[], false)
-        | .asEntersChooseCreatureType _ sub =>
-          ({ st with cur := { cur with status := { cur.status with chosenCreatureType := some sub } } }, #[], false)
-        | .asEntersChooseOdd _ odd =>
-          ({ st with cur := { cur with status := { cur.status with chosenOdd := some odd } } }, #[], false)
-        | .asEntersChooseCardName _ nm =>
-          ({ st with cur := { cur with status := { cur.status with chosenName := some nm } } }, #[], false)
-        | .asEntersChooseCardType _ ct =>
-          ({ st with cur := { cur with status := { cur.status with chosenCardType := some ct } } }, #[], false)
-        | .asEntersChooseAnchor _ anch =>
-          ({ st with cur := { cur with status := { cur.status with chosenAnchor := some anch } } }, #[], false)
-        | .asEntersChooseNumber _ nv =>
-          ({ st with cur := { cur with status := { cur.status with chosenNumber := some nv } } }, #[], false)
-        | .entersUntapped _ =>
-          ({ st with cur := { cur with status := { cur.status with tapped := false } } }, #[], false)
-        | .entersTappedAndAttacking _ tgt? =>
-          let defTarget : Option AttackTarget :=
-            cur.status.attackingTarget.orElse fun _ =>
-              tgt?.bind (fun tgt => board.resolveEnteringAttackTarget? ctrl true (some tgt))
-          ({ st with cur := { cur with status := { cur.status with tapped := true, attackingTarget := defTarget } } },
-           #[], false)
-        | .entersWithCountersSelf _ k n =>
-          if n > 0 then ({ st with rawCounters := st.rawCounters.add k n }, #[], false)
-          else (st, #[], false)
-        | .entersUnderControl _ newCtrl =>
-          ({ st with cur := { cur with controller := some newCtrl, defaultController := some newCtrl } }, #[], false)
-        | .entersAsCopy _ template =>
-          let keepToken := cur.printed.isToken
-          let newPrinted := { template with
-            isToken := keepToken
-            otherFace := template.otherFace.map (fun f => { f with isToken := keepToken }) }
-          let cst := cur.status
-          let st' :=
-            if cst.faceDown then cst
-            else { cst with prepared := template.entersPrepared }
-          -- If this permanent has `asEntersMayCopy ... (copyCounters := true)` (e.g. Dominion Saboteur),
-          -- copy the counters from the chosen creature onto `rawCounters`.
-          let wantsCopyCounters := flatSelfReps.any fun
-            | .asEntersMayCopy _ _ _ true => true
-            | _ => false
-          let rawCounters' :=
-            if wantsCopyCounters then
-              match spec.id.grantor.bind board.findObject? with
-              | some copiedObj =>
-                copiedObj.status.toCounterBag.foldl (fun acc (ck, cn) =>
-                  if cn > 0 then acc.add ck cn else acc) st.rawCounters
-              | none => st.rawCounters
-            else st.rawCounters
-          ({ st with cur := { cur with printed := newPrinted, status := st' }, rawCounters := rawCounters' },
-           #[], false)
-        | .entersAsCopyCreatureUntilEot _ targetId =>
-          match board.findObject? targetId with
-          | some target =>
-            let baseCopy := board.copiableValues target
-            let tempMods : Array CopyModification :=
-              (flatSelfReps.findSome? fun
-                | .asEntersMayCopy _ .untilEndOfTurn mods _ => some mods
-                | _ => none).getD #[.addKeywords #[Keyword.haste]]
-            let modifiedCopy := tempMods.foldl applyCopyModification baseCopy
-            let keepToken := cur.printed.isToken
-            let copyCard : CardDef := { modifiedCopy with
-              isToken := keepToken
-              otherFace := modifiedCopy.otherFace.map (fun f => { f with isToken := keepToken }) }
-            let origPrinted := match st.tempCopy with | some (orig, _) => orig | none => cur.printed
-            let cst := cur.status
-            let st' :=
-              if cst.faceDown then cst
-              else { cst with prepared := copyCard.entersPrepared }
-            ({ st with
-                tempCopy := some (origPrinted, copyCard)
-                cur := { cur with printed := copyCard, status := st' } },
-             #[], false)
-          | none => (st, #[], false)
-        | .declineEntersAsCopy _ => (st, #[], false)
-        | .entersBackFaceUp _ =>
-          match (board.unmaskedCopiableValues curBf).otherFace with
-          | some back =>
-            let keepToken := cur.printed.isToken
-            let newPrinted := { back with
-              isToken := keepToken
-              otherFace := some { cur.printed with isToken := keepToken, otherFace := none } }
-            let cst := cur.status
-            let st' :=
-              if cst.faceDown then { cst with transformed := true }
-              else { cst with transformed := true, prepared := back.entersPrepared }
-            ({ st with cur := { cur with printed := newPrinted, status := st' } }, #[], false)
-          | none => (st, #[], false)
-        | .asEntersAttachAura _ hid =>
-          if (g.findObject? hid).any (·.isOnBattlefield) then
-            ({ st with cur := { cur with attachedTo := some hid } }, #[], false)
-          else
-            ({ st with stayInOriginNoAuraHost := true }, #[], true)
-        | .entersWithExtraCounters _ k n =>
-          let isWeaver := spec.id.kind == .othersEnterWithPlusOneEqualToughness
-          if n > 0 then
-            ({ st with
-                rawWeaverBonus := if isWeaver then st.rawWeaverBonus + n else st.rawWeaverBonus
-                rawCounters := st.rawCounters.add k n },
-             #[], false)
-          else (st, #[], false)
-        | _ => (st, #[], false))
+        applyEtbCandidate g st chosen spec board curBf flatSelfReps)
   let cur := loop.state.cur
   let rawCounters := loop.state.rawCounters
   let rawWeaverBonus := loop.state.rawWeaverBonus

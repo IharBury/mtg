@@ -1,6 +1,5 @@
 import Mtg.Engine.Card.ExprPrint
 import Mtg.Engine.Game.ActivationCosts.Reservations
-import Mtg.Engine.Game.Layers.Snapshot
 import Mtg.Engine.Game.Timing
 
 /-!

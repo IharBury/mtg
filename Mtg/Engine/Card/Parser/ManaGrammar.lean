@@ -3,7 +3,7 @@ import Mtg.Engine.Card.ManaSpec
 import Mtg.Engine.Card.ActivatedAbility
 import Mtg.Engine.Card.Parser.TextScan
 import Mtg.Engine.Card.Parser.Lexer
-import Mtg.Engine.Card.Parser.ExprGrammar
+import Mtg.Engine.Card.Parser.ExprCondition
 import Mtg.Engine.Card.Parser.CostGrammar
 
 /-!

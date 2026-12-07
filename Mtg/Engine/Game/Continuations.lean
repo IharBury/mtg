@@ -702,6 +702,11 @@ def stepWorkStepWith (g : Game) (drain : TrampolineDrain) (step : WorkStep) : Ga
   | .createTokenBatches batches attacking attackingTarget extraCounters recordRecent cause =>
     (g.createTokenBatches batches (attacking := attacking) (attackingTarget := attackingTarget)
       (extraCounters := extraCounters) (recordRecent := recordRecent) (cause := cause)).1
+  | .conjureCards owner cards destZone enteringController? tapped extraCounters attachToHost? attachToPlayer? cause =>
+    (g.conjureCards owner cards destZone (enteringController? := enteringController?)
+      (tapped := tapped) (extraCounters := extraCounters)
+      (attachToHost? := attachToHost?) (attachToPlayer? := attachToPlayer?)
+      (cause := cause)).1
   | .createTreasureTokens controller n tapped cause =>
     g.createTreasureTokens controller n (tapped := tapped) (cause := cause)
   | .createKindTokens controller kind n tapped attacking attackingTarget resetRecent cause copyEnv attachToPlayer =>

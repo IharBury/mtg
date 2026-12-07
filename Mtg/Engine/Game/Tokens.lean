@@ -54,6 +54,120 @@ private def noTokenCreated (owner : PlayerId) (printed : CardDef) : GameObject :
     owner := owner
     zone := .command }
 
+@[noinline] private def createOneTokenProbeAndSnap (g : Game) (controller : PlayerId)
+    (newId : ObjectId) (obj : GameObject) (etb : EtbReplacementResult) :
+    GameObject × Option AttackTarget × EventObject :=
+  -- CR 508.4a,c: a token that enters the battlefield as a noncreature (or whose
+  -- entering controller cannot legally attack `resolvedAttackTarget`) enters not attacking.
+  let gProbe : Game :=
+    match etb.tempCopyUntilEot with
+    | some (_, copyCard) =>
+      let copyTok := { copyCard with
+        isToken := true
+        otherFace := copyCard.otherFace.map (fun f => { f with isToken := true }) }
+      let objCopy := { obj with printed := copyTok }
+      let g' := g.putObject objCopy
+      { g' with
+        activeEffects := g'.activeEffects.push (⟨g'.nextEffectId⟩, .copy newId copyTok (untilEot := true))
+        nextEffectId := g'.nextEffectId + 1 }
+    | none => g.putObject obj
+  let probeObj := (gProbe.findObject? newId).getD obj
+  let finalCtrl := obj.controller.getD controller
+  let postAttackTarget := obj.status.attackingTarget
+  let postIsAttacking := postAttackTarget.isSome
+  let effectiveAttackTarget : Option AttackTarget :=
+    if gProbe.isCreature probeObj then
+      gProbe.resolveEnteringAttackTarget? finalCtrl postIsAttacking postAttackTarget
+    else none
+  let obj :=
+    if effectiveAttackTarget == obj.status.attackingTarget then
+      obj
+    else
+      { obj with status := { obj.status with attackingTarget := effectiveAttackTarget } }
+  let snapObj : EventObject :=
+    match etb.tempCopyUntilEot with
+    | some (origPrinted, copyCard) =>
+      let origTok := { origPrinted with
+        isToken := true
+        otherFace := origPrinted.otherFace.map (fun f => { f with isToken := true }) }
+      let copyTok := { copyCard with
+        isToken := true
+        otherFace := copyCard.otherFace.map (fun f => { f with isToken := true }) }
+      let gWithCopy :=
+        { g with
+          activeEffects := g.activeEffects.push (⟨g.nextEffectId⟩, .copy newId copyTok (untilEot := true))
+          nextEffectId := g.nextEffectId + 1 }
+      { (gWithCopy.snapshot { obj with printed := copyTok }) with
+        printed := some origTok
+        isCopy := obj.isCopy }
+    | none => g.snapshot obj
+  (obj, effectiveAttackTarget, snapObj)
+
+@[noinline] private def createOneTokenCommit (g : Game) (controller : PlayerId)
+    (printed : CardDef) (newId : ObjectId) (etb : EtbReplacementResult)
+    (recordRecent : Bool) : Game × GameObject :=
+  let obj := etb.candidate
+  if etb.stayInOriginNoAuraHost then
+    (g.logMsg s!"{g.name obj} token can't be attached legally and isn't created (CR 303.4f)",
+     noTokenCreated controller printed)
+  else if etb.stayInOriginInstantOrSorceryDfc then
+    (g.logMsg s!"{g.name obj} token can't enter with an instant or sorcery face up and isn't created (CR 111.5 / 701.27j)",
+     noTokenCreated controller printed)
+  else
+    let (obj, effectiveAttackTarget, snapObj) :=
+      createOneTokenProbeAndSnap g controller newId obj etb
+    let resolvedEtbCause := g.resolveOptionalCause etb.cause (fallbackCtrl := some controller)
+    let g := g.record (GameEvent.created g.turnNumber controller snapObj (cause := resolvedEtbCause))
+    let preCreateEffName :=
+      match g.findObject? newId with
+      | some curObj => g.nameWithToken curObj
+      | none => g.nameWithToken obj
+    let happenedCause := (g.events.findSomeRev? (·.cause?)).getD resolvedEtbCause
+    let baseHappenedCause := happenedCause.unreplaced
+    let g : Game :=
+      match etb.tempCopyUntilEot with
+      | some (_, copyCard) =>
+        let copyTok := { copyCard with
+          isToken := true
+          otherFace := copyCard.otherFace.map (fun f => { f with isToken := true }) }
+        g.createEffect (.copy newId copyTok (untilEot := true)) (cause := some baseHappenedCause)
+      | none => g
+    let g : Game :=
+      match effectiveAttackTarget, g.findObject? newId with
+      | some tgt, some curObj =>
+        if curObj.isOnBattlefield then
+          let alone := !g.battlefield.any (fun x => x.id != curObj.id && x.status.attacking)
+          let atkSnap :=
+            { (g.snapshot curObj) with
+              attacking := true
+              attackingTarget := some tgt
+              attackingAlone := alone }
+          g.record (GameEvent.becameAttacking g.turnNumber atkSnap tgt
+            (cause := resolvedEtbCause))
+        else g
+      | _, _ => g
+    let curTokName :=
+      match g.findObject? newId with
+      | some curObj => g.nameWithToken curObj
+      | none => preCreateEffName
+    let g := g.logMsg s!"{(g.player controller).name} creates {curTokName}"
+    let g :=
+      if etb.weaverBonus > 0 then
+        g.logMsg s!"{curTokName} enters with {etb.weaverBonus} additional +1/+1 counter(s)"
+      else g
+    let g :=
+      match g.findObject? newId with
+      | some curObj => if curObj.isOnBattlefield then g.ensurePreparedCopy curObj else g
+      | none => g
+    let g :=
+      if recordRecent && !g.continuations.isEmpty then
+        g.change (.recentTokenIds (g.recentTokenIds.push newId))
+      else g
+    let retObj :=
+      (g.findObject? newId).orElse (fun _ => g.followMovedToZone? newId (fun _ => true))
+        |>.getD (noTokenCreated controller printed)
+    (g, retObj)
+
 /-- Create one token on the battlefield, running the CR 616.1a–g ETB replacement
 loop for the entering token (CR 111.2 / 608.2c / 614.1c). Callers that must let
 enters-the-battlefield triggers see the token (amass, recruit) invoke
@@ -111,110 +225,8 @@ def createOneToken (g : Game) (controller : PlayerId) (printed : CardDef)
           (.createToken controller printed tapped isAttacking resolvedAttackTarget false extraCounters recordRecent cause 1 attachToPlayer),
          noTokenCreated controller printed)
       | none =>
-      let g := g.consumeReplacementOrder etb.applied
-      let obj := etb.candidate
-      if etb.stayInOriginNoAuraHost then
-        (g.logMsg s!"{g.name obj} token can't be attached legally and isn't created (CR 303.4f)",
-         noTokenCreated controller printed)
-      else if etb.stayInOriginInstantOrSorceryDfc then
-        (g.logMsg s!"{g.name obj} token can't enter with an instant or sorcery face up and isn't created (CR 111.5 / 701.27j)",
-         noTokenCreated controller printed)
-      else
-      -- CR 508.4a,c: a token that enters the battlefield as a noncreature (or whose
-      -- entering controller cannot legally attack `resolvedAttackTarget`) enters not attacking.
-      let gProbe : Game :=
-        match etb.tempCopyUntilEot with
-        | some (_, copyCard) =>
-          let copyTok := { copyCard with
-            isToken := true
-            otherFace := copyCard.otherFace.map (fun f => { f with isToken := true }) }
-          let objCopy := { obj with printed := copyTok }
-          let g' := g.putObject objCopy
-          { g' with
-            activeEffects := g'.activeEffects.push (⟨g'.nextEffectId⟩, .copy newId copyTok (untilEot := true))
-            nextEffectId := g'.nextEffectId + 1 }
-        | none => g.putObject obj
-      let probeObj := (gProbe.findObject? newId).getD obj
-      let finalCtrl := obj.controller.getD controller
-      let postAttackTarget := obj.status.attackingTarget
-      let postIsAttacking := postAttackTarget.isSome
-      let effectiveAttackTarget : Option AttackTarget :=
-        if gProbe.isCreature probeObj then
-          gProbe.resolveEnteringAttackTarget? finalCtrl postIsAttacking postAttackTarget
-        else none
-      let obj :=
-        if effectiveAttackTarget == obj.status.attackingTarget then
-          obj
-        else
-          { obj with status := { obj.status with attackingTarget := effectiveAttackTarget } }
-      let resolvedEtbCause := g.resolveOptionalCause etb.cause (fallbackCtrl := some controller)
-      let snapObj : EventObject :=
-        match etb.tempCopyUntilEot with
-        | some (origPrinted, copyCard) =>
-          let origTok := { origPrinted with
-            isToken := true
-            otherFace := origPrinted.otherFace.map (fun f => { f with isToken := true }) }
-          let copyTok := { copyCard with
-            isToken := true
-            otherFace := copyCard.otherFace.map (fun f => { f with isToken := true }) }
-          let gWithCopy :=
-            { g with
-              activeEffects := g.activeEffects.push (⟨g.nextEffectId⟩, .copy newId copyTok (untilEot := true))
-              nextEffectId := g.nextEffectId + 1 }
-          { (gWithCopy.snapshot { obj with printed := copyTok }) with
-            printed := some origTok
-            isCopy := obj.isCopy }
-        | none => g.snapshot obj
-      let g := g.record (GameEvent.created g.turnNumber controller snapObj (cause := resolvedEtbCause))
-      let preCreateEffName :=
-        match g.findObject? newId with
-        | some curObj => g.nameWithToken curObj
-        | none => g.nameWithToken obj
-      let happenedCause := (g.events.findSomeRev? (·.cause?)).getD resolvedEtbCause
-      let baseHappenedCause := happenedCause.unreplaced
-      let g : Game :=
-        match etb.tempCopyUntilEot with
-        | some (_, copyCard) =>
-          let copyTok := { copyCard with
-            isToken := true
-            otherFace := copyCard.otherFace.map (fun f => { f with isToken := true }) }
-          g.createEffect (.copy newId copyTok (untilEot := true)) (cause := some baseHappenedCause)
-        | none => g
-      let g : Game :=
-        match effectiveAttackTarget, g.findObject? newId with
-        | some tgt, some curObj =>
-          if curObj.isOnBattlefield then
-            let alone := !g.battlefield.any (fun x => x.id != curObj.id && x.status.attacking)
-            let atkSnap :=
-              { (g.snapshot curObj) with
-                attacking := true
-                attackingTarget := some tgt
-                attackingAlone := alone }
-            g.record (GameEvent.becameAttacking g.turnNumber atkSnap tgt
-              (cause := resolvedEtbCause))
-          else g
-        | _, _ => g
-      let curTokName :=
-        match g.findObject? newId with
-        | some curObj => g.nameWithToken curObj
-        | none => preCreateEffName
-      let g := g.logMsg s!"{(g.player controller).name} creates {curTokName}"
-      let g :=
-        if etb.weaverBonus > 0 then
-          g.logMsg s!"{curTokName} enters with {etb.weaverBonus} additional +1/+1 counter(s)"
-        else g
-      let g :=
-        match g.findObject? newId with
-        | some curObj => if curObj.isOnBattlefield then g.ensurePreparedCopy curObj else g
-        | none => g
-      let g :=
-        if recordRecent && !g.continuations.isEmpty then
-          g.change (.recentTokenIds (g.recentTokenIds.push newId))
-        else g
-      let retObj :=
-        (g.findObject? newId).orElse (fun _ => g.followMovedToZone? newId (fun _ => true))
-          |>.getD (noTokenCreated controller printed)
-      (g, retObj)
+        let g := g.consumeReplacementOrder etb.applied
+        createOneTokenCommit g controller printed newId etb recordRecent
     if !hadOpenBatch then (g.flushQueuedLinkedExile, tok) else (g, tok)
 
 /-- A 0/0 black Army creature token of the given subtype (amass). -/
@@ -1251,13 +1263,17 @@ def conjureCards (g : Game) (owner : PlayerId) (cards : Array CardDef)
     (attachToPlayer? : Option PlayerId := none)
     (cause : Option EventCause := none) : Game × Array ObjectId :=
   if cards.isEmpty || !g.stillInGame owner then (g, #[])
+  else if g.sbaPaused then
+    (g.chainWork (.conjureCards owner cards destZone enteringController? tapped
+      extraCounters attachToHost? attachToPlayer? cause), #[])
   else
     let ctrl := enteringController?.getD owner
     let hadOpenBatch := g.currentBatch.isSome
     let (g, ids) := g.withBatchCoreReturn cause fun g => Id.run do
       let mut g := g
       let mut createdIds : Array ObjectId := #[]
-      for rawCard in cards do
+      for i in [0:cards.size] do
+        let rawCard := cards[i]!
         let printed := { rawCard with
           isToken := false
           otherFace := rawCard.otherFace.map (fun f => { f with isToken := false }) }
@@ -1310,23 +1326,68 @@ def conjureCards (g : Game) (owner : PlayerId) (cards : Array CardDef)
               let etb :=
                 g.applyEtbReplacements baseObj (asOf := asOf) (extraCounters := extraCounters)
                   (cause := cause) (nonCastBattlefield := true)
-              let g1 := g.consumeReplacementOrder etb.applied
-              let obj := etb.candidate
-              if etb.stayInOriginNoAuraHost then
-                g := g1.logMsg s!"{g1.name obj} can't be attached legally and isn't conjured (CR 303.4f)"
-              else if etb.stayInOriginInstantOrSorceryDfc then
-                g := g1.logMsg s!"{g1.name obj} can't enter with an instant or sorcery face up and isn't conjured"
-              else
-                let resolvedCause := g1.resolveOptionalCause etb.cause (fallbackCtrl := some owner)
-                let snapObj := g1.snapshot obj
-                let g2 := g1.record (GameEvent.created g1.turnNumber ctrl snapObj (cause := resolvedCause))
-                let g3 := g2.logMsg s!"{(g2.player owner).name} conjures {printed.name} onto the battlefield"
-                let g4 :=
-                  match g3.findObject? newId with
-                  | some curObj => if curObj.isOnBattlefield then g3.ensurePreparedCopy curObj else g3
-                  | none => g3
-                g := g4
-                createdIds := createdIds.push newId
+              match etb.choice? with
+              | some (chooser, choices) =>
+                let rem := cards.extract i cards.size
+                g := g.promptChooseReplacement chooser choices
+                  (.conjureCards owner rem destZone enteringController? tapped
+                    extraCounters attachToHost? attachToPlayer? cause)
+                return (g, createdIds)
+              | none =>
+                let g1 := g.consumeReplacementOrder etb.applied
+                let obj := etb.candidate
+                if etb.stayInOriginNoAuraHost then
+                  g := g1.logMsg s!"{g1.name obj} can't be attached legally and isn't conjured (CR 303.4f)"
+                else if etb.stayInOriginInstantOrSorceryDfc then
+                  g := g1.logMsg s!"{g1.name obj} can't enter with an instant or sorcery face up and isn't conjured"
+                else
+                  let resolvedCause := g1.resolveOptionalCause etb.cause (fallbackCtrl := some owner)
+                  let snapObj : EventObject :=
+                    match etb.tempCopyUntilEot with
+                    | some (origPrinted, copyCard) =>
+                      let origCard : CardDef := { origPrinted with
+                        isToken := false
+                        otherFace := origPrinted.otherFace.map (fun (f : CardDef) => { f with isToken := false }) }
+                      let copyNonTok : CardDef := { copyCard with
+                        isToken := false
+                        otherFace := copyCard.otherFace.map (fun (f : CardDef) => { f with isToken := false }) }
+                      let gWithCopy :=
+                        { g1 with
+                          activeEffects := g1.activeEffects.push (⟨g1.nextEffectId⟩, .copy newId copyNonTok (untilEot := true))
+                          nextEffectId := g1.nextEffectId + 1 }
+                      { (gWithCopy.snapshot { obj with printed := copyNonTok }) with
+                        printed := some origCard
+                        isCopy := obj.isCopy }
+                    | none => g1.snapshot obj
+                  let g2 := g1.record (GameEvent.created g1.turnNumber ctrl snapObj (cause := resolvedCause))
+                  let happenedCause := (g2.events.findSomeRev? (·.cause?)).getD resolvedCause
+                  let baseHappenedCause := happenedCause.unreplaced
+                  let g2 :=
+                    match etb.tempCopyUntilEot with
+                    | some (_, copyCard) =>
+                      let copyNonTok : CardDef := { copyCard with
+                        isToken := false
+                        otherFace := copyCard.otherFace.map (fun (f : CardDef) => { f with isToken := false }) }
+                      g2.createEffect (.copy newId copyNonTok (untilEot := true))
+                        (cause := some baseHappenedCause)
+                    | none => g2
+                  let g3 := g2.logMsg s!"{(g2.player owner).name} conjures {printed.name} onto the battlefield"
+                  let g3 :=
+                    if etb.weaverBonus > 0 then
+                      g3.logMsg s!"{printed.name} enters with {etb.weaverBonus} additional +1/+1 counter(s)"
+                    else g3
+                  let g4 :=
+                    match g3.findObject? newId with
+                    | some curObj => if curObj.isOnBattlefield then g3.ensurePreparedCopy curObj else g3
+                    | none => g3
+                  g := g4
+                  createdIds := createdIds.push newId
+                  if g.sbaPaused then
+                    let rem := cards.extract (i + 1) cards.size
+                    if !rem.isEmpty then
+                      g := g.chainWork (.conjureCards owner rem destZone enteringController? tapped
+                        extraCounters attachToHost? attachToPlayer? cause)
+                    return (g, createdIds)
         | _ =>
           let baseObj : GameObject := {
             id := newId
@@ -1350,6 +1411,12 @@ def conjureCards (g : Game) (owner : PlayerId) (cards : Array CardDef)
             | _ => s!"into {destZone}"
           g := g1.logMsg s!"{(g1.player owner).name} conjures {printed.name} {zoneStr}"
           createdIds := createdIds.push newId
+          if g.sbaPaused then
+            let rem := cards.extract (i + 1) cards.size
+            if !rem.isEmpty then
+              g := g.chainWork (.conjureCards owner rem destZone enteringController? tapped
+                extraCounters attachToHost? attachToPlayer? cause)
+            return (g, createdIds)
       return (g, createdIds)
     if !hadOpenBatch then (g.flushQueuedLinkedExile, ids) else (g, ids)
 

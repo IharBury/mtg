@@ -1511,7 +1511,7 @@ for one item in `runMoveBatch`. Returns `(updatedGame, didArrive)`. -/
 private def finishMoveBatchItem (g : Game) (kind : MoveBatchKind)
     (fromId : ObjectId) (p : PlayerId) (name : String) : Game × Bool :=
   match kind with
-  | .toOwnerGraveyard | .exile | .exileFromGraveyard _ => (g, false)
+  | .toOwnerGraveyard | .exile | .exileFromGraveyard _ | .toLibrary _ => (g, false)
   | .searchedToOwnerGraveyard =>
     if (g.followMovedToZone? fromId (· == .graveyard p)).isSome then
       (g.logMsg s!"{name} is put into {(g.player p).name}'s graveyard", true)
@@ -1614,6 +1614,13 @@ def runMoveBatch (g : Game) (ids : Array ObjectId) (kind : MoveBatchKind)
               if !rem.isEmpty then
                 g := g.chainWork (.moveBatch rem curKind cause none)
               return g
+          | .toLibrary p =>
+            if o.zone != .library p then
+              g := (g.move id (.library p) none (cause := cause)).1
+              if g.sbaPaused then
+                if !rem.isEmpty then
+                  g := g.chainWork (.moveBatch rem curKind cause none)
+                return g
           | .searchedToOwnerGraveyard =>
             let name := g.name o
             let owner := o.owner
@@ -1683,6 +1690,14 @@ def moveCardsToGraveyardLoop (g : Game) (ids : Array ObjectId)
     (cause : Option EventCause := none) : Game :=
   if ids.isEmpty then g
   else g.runMoveBatch ids .toOwnerGraveyard cause
+
+/-- Move each card in `ids` sequentially into `p`'s library, pausing
+via `WorkStep.moveBatch` if any card opens a CR 616.1
+`Pending.chooseReplacement` or `Pending.chooseLegend` choice. -/
+def moveCardsToLibraryLoop (g : Game) (p : PlayerId) (ids : Array ObjectId)
+    (cause : Option EventCause := none) : Game :=
+  if ids.isEmpty then g
+  else g.runMoveBatch ids (.toLibrary p) cause
 
 /-- Read-only board projection after returning a Sneak attacker (`attackerId`,
 CR 702.190 / 734.1) to its owner's hand without opening interactive choices,

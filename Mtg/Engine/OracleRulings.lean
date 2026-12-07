@@ -38,6 +38,7 @@ import Mtg.Engine.MbcOracleTests3
 import Mtg.Engine.MbcOracleTests4
 import Mtg.Engine.MbaOracleTests
 import Mtg.Engine.MbaOracleTests2
+import Mtg.Engine.MbaOracleTests3
 import Mtg.Engine.SpgOracleTests
 import Mtg.Engine.SpgOracleTests2
 import Mtg.Engine.SpgOracleTests3
