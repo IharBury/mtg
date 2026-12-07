@@ -1,6 +1,6 @@
 import Mtg.Engine.Game.TriggerMatch.Replay
 import Mtg.Engine.Proofs.StateIndex
-import Mtg.Engine.Proofs.ColorMana
+import Mtg.Engine.Proofs.ManaCost
 
 /-!
 # Single-Event Reducer, Checkpoint, Task-Stack & Replay Proofs (`Mtg.Engine.Proofs.ReducersReplay`)
@@ -877,10 +877,22 @@ private theorem applyTaskOrBatchChange_preserves (g : Game) (c : EngineChange) :
     | (split <;> exact PreservesStateInv.refl g)
     | exact PreservesStateInv.of_modifyTopFrame ..
 
+private theorem applyTurnPregameChangeA_preserves (g : Game) (c : EngineChange) :
+    PreservesStateInv g (applyTurnPregameChangeA g c) := by
+  unfold applyTurnPregameChangeA
+  split <;> exact PreservesStateInv.refl g
+
+private theorem applyTurnPregameChangeB_preserves (g : Game) (c : EngineChange) :
+    PreservesStateInv g (applyTurnPregameChangeB g c) := by
+  unfold applyTurnPregameChangeB
+  split <;> exact PreservesStateInv.refl g
+
 private theorem applyTurnPregameChange_preserves (g : Game) (c : EngineChange) :
     PreservesStateInv g (applyTurnPregameChange g c) := by
   unfold applyTurnPregameChange
-  split <;> exact PreservesStateInv.refl g
+  split <;> first
+    | exact applyTurnPregameChangeA_preserves g _
+    | exact applyTurnPregameChangeB_preserves g _
 
 private theorem applyQueueLogPfeChange_preserves (g : Game) (c : EngineChange) :
     PreservesStateInv g (applyQueueLogPfeChange g c) := by

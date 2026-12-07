@@ -683,102 +683,148 @@ def activationTagWord : ActivationMechanicTag → String
       else ""
     fin s!"{whoS} may spend {manaS} as though it were mana of any color{forS}"
 
+@[noinline] private def printMayPlayFromRule (ctx : PrintCtx) (targets : TargetSpec)
+    (anaphor0 : Array Nat) (isStatic : Bool) (z : ZoneKind) (p : ObjectPred)
+    (lands linked anyC free once : Bool) (z2? : Option ZoneKind)
+    (enterCtr? : Option CounterKind) (asBeam cantRetSrc : Bool)
+    (zo? : Option PlayerFilter) : String :=
+  let fin := finishRuleClause isStatic
+  let pRef := ruleModPlayerRef ctx targets anaphor0
+  let plainFlags := !linked && !anyC && !free && !once && z2?.isNone && enterCtr?.isNone && !asBeam && zo?.isNone
+  if plainFlags && z == .graveyard && p == .hasType .land && lands then
+    fin "you may play lands from your graveyard"
+  else if plainFlags && z == .library && p == .hasType .creature && !lands then
+    if isStatic then fin "you may cast creature spells from the top of your library"
+    else fin "you may cast creature from library"
+  else if plainFlags && z == .library && p == .hasType .land && lands then
+    if isStatic then fin "you may play lands from the top of your library"
+    else fin "you may play land from library"
+  else if plainFlags && z == .library && p == .anyObject && lands then
+    if isStatic then fin "you may play lands and cast spells from the top of your library"
+    else fin "you may play lands and cast spells from library"
+  else if z == .exile && !lands && linked && anyC && !free && !once && z2?.isNone && enterCtr?.isNone && !asBeam && zo?.isNone then
+    if isStatic then fin "you may cast the exiled card, and mana of any type can be spent to cast that spell"
+    else fin "you may cast any from exile exiled with this using mana of any type"
+  else if asBeam then
+    if isStatic then
+      let what := if p == .anyObject then "each card" else s!"each {toOracleStr p { ctx with plural := false, capitalize := false }} card"
+      let tail := if cantRetSrc then s!" {capitalizeAscii ctx.selfRef} can't be beamed up to cast a spell this way." else ""
+      s!"{capitalizeAscii what} in your graveyard has beam me up. The beam me up cost is equal to that spell's mana cost.{tail}"
+    else "each card in your graveyard has beam me up"
+  else if let some ownerPf := zo? then
+    let ownerS := s!"{pRef ownerPf}'s"
+    let zPhrase := match z with
+      | .hand => s!"{ownerS} hand"
+      | .graveyard => s!"{ownerS} graveyard"
+      | .library => s!"the top of {ownerS} library"
+      | _ => z.englishName
+    let whatS :=
+      if p == .anyObject && lands then "play lands and cast spells"
+      else if p == .anyObject then "cast spells"
+      else if lands then s!"play {toOracleStr p { ctx with plural := true, capitalize := false }}"
+      else s!"cast {toOracleStr p { ctx with plural := true, capitalize := false }}"
+    fin s!"you may {whatS} from {zPhrase}"
+  else if isStatic then
+    if z == .hand && !lands && !linked && !anyC && free && !once && z2?.isNone && enterCtr?.isNone &&
+        p == .stat .manaValue .le (.aggregate .count .one (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .you]))) then
+      "You may cast spells with mana value less than or equal to the number of creatures you control from your hand without paying their mana costs."
+    else
+      let zonePhrase (zk : ZoneKind) : String := match zk with
+        | .library => "the top of your library"
+        | .graveyard => "your graveyard"
+        | .hand => "your hand"
+        | .exile => "exile"
+        | .outside => "outside the game"
+        | _ => zk.englishName
+      let fromS := match z2? with
+        | some z2 => s!"{zonePhrase z} or from {zonePhrase z2}"
+        | none => zonePhrase z
+      let verb := if lands then "play" else "cast"
+      let oncePfx := if once then "Once during each of your turns, you" else "You"
+      if p == .sameAs .this then
+        let freeS := if free then " without paying its mana cost" else ""
+        let anyS := if anyC then ", and mana of any type can be spent to cast it" else ""
+        let ctrS := match enterCtr? with
+          | some k => s!" If you do, it enters with {k.countersPhrase 1} on it."
+          | none => ""
+        s!"{oncePfx} may {verb} this card from {fromS}{freeS}{anyS}.{ctrS}"
+      else
+        let what :=
+          if once then
+            if p == .anyObject then (if lands then "a card" else "a spell")
+            else if p == .isKind .permanentCard then "a permanent card"
+            else
+              let pS := toOracleStr p { ctx with plural := false, capitalize := false }
+              let noun := if lands then (if pS.contains "card" then pS else s!"{pS} card") else if pS.endsWith " spell" then pS else s!"{pS} spell"
+              s!"{indefinite noun} {noun}"
+          else
+            if p == .anyObject then (if lands then "lands" else "spells")
+            else toOracleStr p { ctx with plural := true, capitalize := false }
+        let freeS := if free then " without paying their mana costs" else ""
+        let anyS := if anyC then ", and mana of any type can be spent to cast them" else ""
+        let ctrS := match enterCtr? with
+          | some k => s!" If you cast a spell this way, it enters with {k.countersPhrase 1} on it."
+          | none => ""
+        s!"{oncePfx} may {verb} {what} from {fromS}{freeS}{anyS}.{ctrS}"
+  else
+    let zS := match z2? with | some z2 => s!"{z.englishName} or {z2.englishName}" | none => z.englishName
+    let onceS := if once then "once during each of your turns, " else ""
+    let ctrS := match enterCtr? with | some k => s!" (enters with {k.countersPhrase 1})" | none => ""
+    s!"{onceS}you may {if lands then "play" else "cast"} {toOracleStr p { ctx with capitalize := false }} from {zS}{if linked then " exiled with this" else ""}{if anyC then " using mana of any type" else ""}{if free then " without paying their mana costs" else ""}{ctrS}"
+
+@[noinline] private def printRulebreakerRule (ctx : PrintCtx) (isStatic : Bool)
+    (spec : RulebreakerSpec) : String :=
+  let fin := finishRuleClause isStatic
+  let body :=
+    match spec with
+    | .noMaxDeckSize =>
+      "Rulebreaker — A deck with this commander has no maximum deck size"
+    | .anyColorIdentity pred anyBasic =>
+      if !anyBasic && pred == .hasType .land then
+        "Rulebreaker — A deck with this commander can have any land cards"
+      else
+        let predS :=
+          match pred with
+          | .any ps =>
+            if h : ps.size = 2 then
+              match ps[0]'(by omega), ps[1]'(by omega) with
+              | .all #[.hasType .artifact, .hasType .creature], .hasSubtype (.literal sub) =>
+                if sub == CardSubtype.equipment then "artifact creature and Equipment cards"
+                else s!"artifact creature and {sub.englishName} cards"
+              | _, _ => s!"{toOracleStr pred { ctx with plural := false, capitalize := false }} cards"
+            else s!"{toOracleStr pred { ctx with plural := false, capitalize := false }} cards"
+          | .all #[.hasType .creature, .stat .manaValue .ge (.const n)] =>
+            s!"creature cards with mana value {n} or greater"
+          | .hasSubtype (.literal sub) => s!"{sub.englishName} cards"
+          | .hasType t => s!"{t.oracleWord} cards"
+          | _ => s!"{toOracleStr pred { ctx with plural := false, capitalize := false }} cards"
+        let basicS := if anyBasic then " and any basic land cards" else ""
+        s!"Rulebreaker — A deck with this commander can have {predS} of any color identity{basicS}"
+    | .extraColorFor pred anyBasic =>
+      let predS :=
+        if pred == .any #[.hasType .instant, .hasType .sorcery] then "instant and sorcery cards"
+        else s!"{toOracleStr pred { ctx with plural := false, capitalize := false }} cards"
+      let basicS := if anyBasic then ", and your deck can have any basic land cards" else ""
+      s!"Rulebreaker — If this card is your commander, the color identity of {predS} in your deck can include one color of your choice not in your commander's color identity{basicS}"
+  fin body
+
 @[noinline] private def printPlayRuleMod (ctx : PrintCtx) (targets : TargetSpec)
     (anaphor0 : Array Nat) (isStatic : Bool) (pr : StaticPlayRule) : String :=
   let fin := finishRuleClause isStatic
-  let pRef := ruleModPlayerRef ctx targets anaphor0
   match pr with
   | .lookAtTopOfLibrary _ true => fin "play with the top card of your library revealed"
   | .lookAtTopOfLibrary _ false => fin "you may look at the top card of your library any time"
-  | .mayPlayFrom _ .graveyard (.hasType .land) true false false false false none none false _ none =>
-    fin "you may play lands from your graveyard"
-  | .mayPlayFrom _ .library (.hasType .creature) false false false false false none none false _ none =>
-    if isStatic then fin "you may cast creature spells from the top of your library"
-    else fin "you may cast creature from library"
-  | .mayPlayFrom _ .library (.hasType .land) true false false false false none none false _ none =>
-    if isStatic then fin "you may play lands from the top of your library"
-    else fin "you may play land from library"
-  | .mayPlayFrom _ .library .anyObject true false false false false none none false _ none =>
-    if isStatic then fin "you may play lands and cast spells from the top of your library"
-    else fin "you may play lands and cast spells from library"
-  | .mayPlayFrom _ .exile _ false true true false false none none false _ none =>
-    if isStatic then fin "you may cast the exiled card, and mana of any type can be spent to cast that spell"
-    else fin "you may cast any from exile exiled with this using mana of any type"
   | .mayPlayFrom _ z p lands linked anyC free once z2? enterCtr? asBeam cantRetSrc zo? =>
-    if asBeam then
-      if isStatic then
-        let what := if p == .anyObject then "each card" else s!"each {toOracleStr p { ctx with plural := false, capitalize := false }} card"
-        let tail := if cantRetSrc then s!" {capitalizeAscii ctx.selfRef} can't be beamed up to cast a spell this way." else ""
-        s!"{capitalizeAscii what} in your graveyard has beam me up. The beam me up cost is equal to that spell's mana cost.{tail}"
-      else "each card in your graveyard has beam me up"
-    else if let some ownerPf := zo? then
-      let ownerS := s!"{pRef ownerPf}'s"
-      let zPhrase := match z with
-        | .hand => s!"{ownerS} hand"
-        | .graveyard => s!"{ownerS} graveyard"
-        | .library => s!"the top of {ownerS} library"
-        | _ => z.englishName
-      let whatS :=
-        if p == .anyObject && lands then "play lands and cast spells"
-        else if p == .anyObject then "cast spells"
-        else if lands then s!"play {toOracleStr p { ctx with plural := true, capitalize := false }}"
-        else s!"cast {toOracleStr p { ctx with plural := true, capitalize := false }}"
-      fin s!"you may {whatS} from {zPhrase}"
-    else if isStatic then
-      if z == .hand && !lands && !linked && !anyC && free && !once && z2?.isNone && enterCtr?.isNone &&
-          p == .stat .manaValue .le (.aggregate .count .one (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .you]))) then
-        "You may cast spells with mana value less than or equal to the number of creatures you control from your hand without paying their mana costs."
-      else
-        let zonePhrase (zk : ZoneKind) : String := match zk with
-          | .library => "the top of your library"
-          | .graveyard => "your graveyard"
-          | .hand => "your hand"
-          | .exile => "exile"
-          | .outside => "outside the game"
-          | _ => zk.englishName
-        let fromS := match z2? with
-          | some z2 => s!"{zonePhrase z} or from {zonePhrase z2}"
-          | none => zonePhrase z
-        let verb := if lands then "play" else "cast"
-        let oncePfx := if once then "Once during each of your turns, you" else "You"
-        if p == .sameAs .this then
-          let freeS := if free then " without paying its mana cost" else ""
-          let anyS := if anyC then ", and mana of any type can be spent to cast it" else ""
-          let ctrS := match enterCtr? with
-            | some k => s!" If you do, it enters with {k.countersPhrase 1} on it."
-            | none => ""
-          s!"{oncePfx} may {verb} this card from {fromS}{freeS}{anyS}.{ctrS}"
-        else
-          let what :=
-            if once then
-              if p == .anyObject then (if lands then "a card" else "a spell")
-              else if p == .isKind .permanentCard then "a permanent card"
-              else
-                let pS := toOracleStr p { ctx with plural := false, capitalize := false }
-                let noun := if lands then (if pS.contains "card" then pS else s!"{pS} card") else if pS.endsWith " spell" then pS else s!"{pS} spell"
-                s!"{indefinite noun} {noun}"
-            else
-              if p == .anyObject then (if lands then "lands" else "spells")
-              else toOracleStr p { ctx with plural := true, capitalize := false }
-          let freeS := if free then " without paying their mana costs" else ""
-          let anyS := if anyC then ", and mana of any type can be spent to cast them" else ""
-          let ctrS := match enterCtr? with
-            | some k => s!" If you cast a spell this way, it enters with {k.countersPhrase 1} on it."
-            | none => ""
-          s!"{oncePfx} may {verb} {what} from {fromS}{freeS}{anyS}.{ctrS}"
-    else
-      let zS := match z2? with | some z2 => s!"{z.englishName} or {z2.englishName}" | none => z.englishName
-      let onceS := if once then "once during each of your turns, " else ""
-      let ctrS := match enterCtr? with | some k => s!" (enters with {k.countersPhrase 1})" | none => ""
-      s!"{onceS}you may {if lands then "play" else "cast"} {toOracleStr p { ctx with capitalize := false }} from {zS}{if linked then " exiled with this" else ""}{if anyC then " using mana of any type" else ""}{if free then " without paying their mana costs" else ""}{ctrS}"
+    printMayPlayFromRule ctx targets anaphor0 isStatic z p lands linked anyC free once z2? enterCtr? asBeam cantRetSrc zo?
   | .castAsThoughFlash _ p ts nth =>
     if ts then fin "you may cast this spell as though it had flash"
     else if isStatic then
-      match p, nth with
-      | .hasType .creature, some 1 =>
+      if p == .hasType .creature && nth == some 1 then
         fin "the first creature spell you cast each turn can be cast as though it had flash"
-      | .all #[], none => fin "you may cast spells as though they had flash"
-      | _, _ => fin s!"you may cast {toOracleStr p { ctx with plural := true, capitalize := false }} spells as though they had flash"
+      else if p == .all #[] && nth.isNone then
+        fin "you may cast spells as though they had flash"
+      else
+        fin s!"you may cast {toOracleStr p { ctx with plural := true, capitalize := false }} spells as though they had flash"
     else
       let nthS := match nth with | some n => s!" (nth={n})" | none => ""
       s!"you may cast {toOracleStr p { ctx with capitalize := false }} spells as though they had flash{nthS}"
@@ -850,33 +896,7 @@ def activationTagWord : ActivationMechanicTag → String
     if isStatic then fin "this planeswalker can be your commander"
     else "this card can be your commander"
   | .rulebreaker spec =>
-    let body :=
-      match spec with
-      | .noMaxDeckSize =>
-        "Rulebreaker — A deck with this commander has no maximum deck size"
-      | .anyColorIdentity (.hasType .land) false =>
-        "Rulebreaker — A deck with this commander can have any land cards"
-      | .anyColorIdentity pred anyBasic =>
-        let predS :=
-          match pred with
-          | .any #[.all #[.hasType .artifact, .hasType .creature], .hasSubtype (.literal sub)] =>
-            if sub == CardSubtype.equipment then "artifact creature and Equipment cards"
-            else s!"artifact creature and {sub.englishName} cards"
-          | .all #[.hasType .creature, .stat .manaValue .ge (.const n)] =>
-            s!"creature cards with mana value {n} or greater"
-          | .hasSubtype (.literal sub) => s!"{sub.englishName} cards"
-          | .hasType t => s!"{t.oracleWord} cards"
-          | _ => s!"{toOracleStr pred { ctx with plural := false, capitalize := false }} cards"
-        let basicS := if anyBasic then " and any basic land cards" else ""
-        s!"Rulebreaker — A deck with this commander can have {predS} of any color identity{basicS}"
-      | .extraColorFor pred anyBasic =>
-        let predS :=
-          match pred with
-          | .any #[.hasType .instant, .hasType .sorcery] => "instant and sorcery cards"
-          | _ => s!"{toOracleStr pred { ctx with plural := false, capitalize := false }} cards"
-        let basicS := if anyBasic then ", and your deck can have any basic land cards" else ""
-        s!"Rulebreaker — If this card is your commander, the color identity of {predS} in your deck can include one color of your choice not in your commander's color identity{basicS}"
-    fin body
+    printRulebreakerRule ctx isStatic spec
   | .activateLoyaltyAsInstant _ p =>
     if isStatic then fin "you may activate loyalty abilities of planeswalkers you control on any player's turn any time you could cast an instant"
     else s!"you may activate loyalty abilities of {toOracleStr p { ctx with capitalize := false }} any time you could cast an instant"

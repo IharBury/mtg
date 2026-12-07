@@ -27,36 +27,43 @@ def applyContinuousEffectEvent (g : Game) (e : ContinuousEffectEvent) : Game :=
         nextEffectId := max g.nextEffectId (effectId.raw + 1)
         activeEffects := g.activeEffects.eraseIdx idx (Array.findIdx?_eq_some_iff_getElem.mp h).1 }
 
+@[noinline] private def findEventObjectIdx? (g : Game) (id? : Option ObjectId) : Option Nat :=
+  id?.bind g.findObjectIdx?
+
+private theorem findEventObjectIdx?_lt (g : Game) (id? : Option ObjectId) (i : Nat)
+    (h : findEventObjectIdx? g id? = some i) : i < g.objects.size :=
+  g.option_bind_findObjectIdx?_lt id? i h
+
 @[noinline] def applyPermanentTapPhaseEvent (g : Game) (e : PermanentEvent) : Game :=
   match e with
   | .tapped object _ =>
-    match h : object.id.bind g.findObjectIdx? with
+    match h : findEventObjectIdx? g object.id with
     | some i =>
-      have hi : i < g.objects.size := g.option_bind_findObjectIdx?_lt object.id i h
+      have hi : i < g.objects.size := findEventObjectIdx?_lt g object.id i h
       let o := g.objects[i]
       let s := { o.status with tapped := true }
       g.setObjectAt i { o with status := s } hi rfl rfl
     | none => g
   | .untapped object =>
-    match h : object.id.bind g.findObjectIdx? with
+    match h : findEventObjectIdx? g object.id with
     | some i =>
-      have hi : i < g.objects.size := g.option_bind_findObjectIdx?_lt object.id i h
+      have hi : i < g.objects.size := findEventObjectIdx?_lt g object.id i h
       let o := g.objects[i]
       let s := { o.status with tapped := false }
       g.setObjectAt i { o with status := s } hi rfl rfl
     | none => g
   | .phasedOut object indirectly =>
-    match h : object.id.bind g.findObjectIdx? with
+    match h : findEventObjectIdx? g object.id with
     | some i =>
-      have hi : i < g.objects.size := g.option_bind_findObjectIdx?_lt object.id i h
+      have hi : i < g.objects.size := findEventObjectIdx?_lt g object.id i h
       let o := g.objects[i]
       let pw := if indirectly then o.attachedTo else none
       g.setObjectAt i { o with status := { o.status with phasedOut := true, phasedWith := pw } } hi rfl rfl
     | none => g
   | .phasedIn object _ =>
-    match h : object.id.bind g.findObjectIdx? with
+    match h : findEventObjectIdx? g object.id with
     | some i =>
-      have hi : i < g.objects.size := g.option_bind_findObjectIdx?_lt object.id i h
+      have hi : i < g.objects.size := findEventObjectIdx?_lt g object.id i h
       let o := g.objects[i]
       g.setObjectAt i { o with status := { o.status with
           phasedOut := false
@@ -69,9 +76,9 @@ def applyContinuousEffectEvent (g : Game) (e : ContinuousEffectEvent) : Game :=
 @[noinline] def applyPermanentFaceExertEvent (g : Game) (e : PermanentEvent) : Game :=
   match e with
   | .transformed object nowBackFace =>
-    match h : object.id.bind g.findObjectIdx? with
+    match h : findEventObjectIdx? g object.id with
     | some i =>
-      have hi : i < g.objects.size := g.option_bind_findObjectIdx?_lt object.id i h
+      have hi : i < g.objects.size := findEventObjectIdx?_lt g object.id i h
       let o := g.objects[i]
       let printed :=
         if o.status.transformed != nowBackFace then
@@ -86,30 +93,30 @@ def applyContinuousEffectEvent (g : Game) (e : ContinuousEffectEvent) : Game :=
       g.setObjectAt i { o with printed, status := { o.status with transformed := nowBackFace } } hi rfl rfl
     | none => g
   | .turnedFaceUp object =>
-    match h : object.id.bind g.findObjectIdx? with
+    match h : findEventObjectIdx? g object.id with
     | some i =>
-      have hi : i < g.objects.size := g.option_bind_findObjectIdx?_lt object.id i h
+      have hi : i < g.objects.size := findEventObjectIdx?_lt g object.id i h
       let o := g.objects[i]
       g.setObjectAt i { o with status := { o.status with faceDown := false, manifested := false } } hi rfl rfl
     | none => g
   | .turnedFaceDown object =>
-    match h : object.id.bind g.findObjectIdx? with
+    match h : findEventObjectIdx? g object.id with
     | some i =>
-      have hi : i < g.objects.size := g.option_bind_findObjectIdx?_lt object.id i h
+      have hi : i < g.objects.size := findEventObjectIdx?_lt g object.id i h
       let o := g.objects[i]
       g.setObjectAt i { o with status := { o.status with faceDown := true } } hi rfl rfl
     | none => g
   | .notedManaType object mana =>
-    match h : object.id.bind g.findObjectIdx? with
+    match h : findEventObjectIdx? g object.id with
     | some i =>
-      have hi : i < g.objects.size := g.option_bind_findObjectIdx?_lt object.id i h
+      have hi : i < g.objects.size := findEventObjectIdx?_lt g object.id i h
       let o := g.objects[i]
       g.setObjectAt i { o with status := { o.status with notedManaType := some mana } } hi rfl rfl
     | none => g
   | .exerted object actor =>
-    match h : object.id.bind g.findObjectIdx? with
+    match h : findEventObjectIdx? g object.id with
     | some i =>
-      have hi : i < g.objects.size := g.option_bind_findObjectIdx?_lt object.id i h
+      have hi : i < g.objects.size := findEventObjectIdx?_lt g object.id i h
       let o := g.objects[i]
       let ex :=
         if o.status.exertedUntilNextUntapOf.contains actor then o.status.exertedUntilNextUntapOf
@@ -117,17 +124,17 @@ def applyContinuousEffectEvent (g : Game) (e : ContinuousEffectEvent) : Game :=
       g.setObjectAt i { o with status := { o.status with exertedUntilNextUntapOf := ex } } hi rfl rfl
     | none => g
   | .exertCleared object player =>
-    match h : object.id.bind g.findObjectIdx? with
+    match h : findEventObjectIdx? g object.id with
     | some i =>
-      have hi : i < g.objects.size := g.option_bind_findObjectIdx?_lt object.id i h
+      have hi : i < g.objects.size := findEventObjectIdx?_lt g object.id i h
       let o := g.objects[i]
       let ex := o.status.exertedUntilNextUntapOf.filter (· != player)
       g.setObjectAt i { o with status := { o.status with exertedUntilNextUntapOf := ex } } hi rfl rfl
     | none => g
   | .chosenCopyName object card =>
-    match h : object.id.bind g.findObjectIdx? with
+    match h : findEventObjectIdx? g object.id with
     | some i =>
-      have hi : i < g.objects.size := g.option_bind_findObjectIdx?_lt object.id i h
+      have hi : i < g.objects.size := findEventObjectIdx?_lt g object.id i h
       let o := g.objects[i]
       let chosen :=
         if o.status.chosenCopyNames.contains card then o.status.chosenCopyNames
@@ -185,9 +192,9 @@ private theorem eraseCounterEventIdx_zone (o : GameObject) (k : CounterKind) :
       { g with players := g.players.set p.idx (pl.setCounter kind next) h }
     else g
   | .object object, kind, delta =>
-    match h : object.id.bind g.findObjectIdx? with
+    match h : findEventObjectIdx? g object.id with
     | some i =>
-      have hi : i < g.objects.size := g.option_bind_findObjectIdx?_lt object.id i h
+      have hi : i < g.objects.size := findEventObjectIdx?_lt g object.id i h
       let o := g.objects[i]
       let st' := o.status.applyCounterDelta kind delta
       let o' := { o with status := st' }
@@ -225,9 +232,9 @@ private theorem eraseCounterEventIdx_zone (o : GameObject) (k : CounterKind) :
     (evIdx? : Option Nat) : Game :=
   match e with
   | .attached attachment host _ =>
-    match h : attachment.id.bind g.findObjectIdx? with
+    match h : findEventObjectIdx? g attachment.id with
     | some i =>
-      have hi : i < g.objects.size := g.option_bind_findObjectIdx?_lt attachment.id i h
+      have hi : i < g.objects.size := findEventObjectIdx?_lt g attachment.id i h
       let o := g.objects[i]
       let ts := g.timestamp + 1
       { g.setObjectAt i { o with
@@ -238,16 +245,16 @@ private theorem eraseCounterEventIdx_zone (o : GameObject) (k : CounterKind) :
         timestamp := ts }
     | none => g
   | .unattached attachment _ =>
-    match h : attachment.id.bind g.findObjectIdx? with
+    match h : findEventObjectIdx? g attachment.id with
     | some i =>
-      have hi : i < g.objects.size := g.option_bind_findObjectIdx?_lt attachment.id i h
+      have hi : i < g.objects.size := findEventObjectIdx?_lt g attachment.id i h
       let o := g.objects[i]
       g.setObjectAt i { o with attachedTo := none, attachedEventIdx := none } hi rfl rfl
     | none => g
   | .attachedToPlayer attachment pl _ _ =>
-    match h : attachment.id.bind g.findObjectIdx? with
+    match h : findEventObjectIdx? g attachment.id with
     | some i =>
-      have hi : i < g.objects.size := g.option_bind_findObjectIdx?_lt attachment.id i h
+      have hi : i < g.objects.size := findEventObjectIdx?_lt g attachment.id i h
       let o := g.objects[i]
       let ts := g.timestamp + 1
       { g.setObjectAt i { o with
@@ -258,9 +265,9 @@ private theorem eraseCounterEventIdx_zone (o : GameObject) (k : CounterKind) :
         timestamp := ts }
     | none => g
   | .unattachedFromPlayer attachment _ =>
-    match h : attachment.id.bind g.findObjectIdx? with
+    match h : findEventObjectIdx? g attachment.id with
     | some i =>
-      have hi : i < g.objects.size := g.option_bind_findObjectIdx?_lt attachment.id i h
+      have hi : i < g.objects.size := findEventObjectIdx?_lt g attachment.id i h
       let o := g.objects[i]
       g.setObjectAt i { o with attachedToPlayer := none } hi rfl rfl
     | none => g
@@ -268,9 +275,9 @@ private theorem eraseCounterEventIdx_zone (o : GameObject) (k : CounterKind) :
 
 @[noinline] def applyPermanentDesignationEvent (g : Game) (object : EventObject)
     (d : PermanentDesignation) (gained : Bool) (evIdx? : Option Nat := none) : Game :=
-  match h : object.id.bind g.findObjectIdx? with
+  match h : findEventObjectIdx? g object.id with
   | some i =>
-    have hi : i < g.objects.size := g.option_bind_findObjectIdx?_lt object.id i h
+    have hi : i < g.objects.size := findEventObjectIdx?_lt g object.id i h
     let o := g.objects[i]
     match d with
     | .ringBearer =>

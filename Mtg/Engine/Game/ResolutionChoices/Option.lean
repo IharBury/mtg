@@ -559,7 +559,7 @@ namespace Game
       if opponents.isEmpty then return g.finishResolutionChoice
       else throw "Choose an opponent to copy the spell"
     | _ => throw "Choose an opponent to copy the spell"
-  | .attachAuraToPlayer auraId opponents remainingAuras =>
+  | .attachAuraToPlayer auraId opponents remainingAuras candidatePool =>
     match answer with
     | .mode idx =>
       let some opp := opponents[idx]? | throw "Choose an opponent to attach the Aura to"
@@ -574,12 +574,12 @@ namespace Game
         let nextId := remainingAuras[i]!
         if let some nextAura := g.findObject? nextId then
           if nextAura.isOnBattlefield then
-            let legal := ((g.livingOpponents p).map (·.id)).filter (fun q => g.auraObjCanEnchantPlayer q nextAura)
+            let legal := candidatePool.filter (fun q => g.stillInGame q && g.auraObjCanEnchantPlayer q nextAura)
             if legal.size == 1 then
               g := g.attachAuraToPlayer nextAura legal[0]! (cause := cause)
             else if legal.size > 1 then
               let rest := remainingAuras.extract (i + 1) remainingAuras.size
-              return g.beginResolutionChoice p (.chooseOption (.attachAuraToPlayer nextId legal rest))
+              return g.beginResolutionChoice p (.chooseOption (.attachAuraToPlayer nextId legal rest candidatePool))
                 s!"{(g.player p).name} chooses a player to attach {g.name nextAura} to"
       return g.finishResolutionChoice
     | .decline =>

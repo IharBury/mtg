@@ -66,11 +66,183 @@ private def rebindSharedTriggerTr : ExprTransform := {
     | other => other
 }
 
+@[noinline] private def parseContinuousModGets? (ctx : DiscourseCtx) (ptRest0 : String) :
+    Option (ContinuousModification × DiscourseCtx) := Id.run do
+  let ptRest := (dropPrefixCI? ptRest0 "until end of turn ").getD ptRest0
+  if let some (pv0, tv0) := parsePTDeltaExpr? ptRest then
+    let (pv, tv) :=
+      if ctx.isTrigger && !ctx.isSelfTrigger then
+        (rebindSharedTriggerTr.mapValueExpr pv0, rebindSharedTriggerTr.mapValueExpr tv0)
+      else (pv0, tv0)
+    return some (.modifyPT pv tv, ctx)
+  -- `"+P/+T [until end of turn] for each <X>"` / `"+P/+T for the number of <X>"`
+  let ptClean := ptRest.replace " until end of turn " " "
+  let ptSl := LowerSlice.of ptClean
+  if let some (ptStr, eachStr) := (ptSl.splitFirstLow? " for each ").orElse
+      (fun _ => ptSl.splitFirstLow? " for the number of ") then
+    if let some (p, t) := parsePTDeltaInt? ptStr then
+      let eachLow := lower eachStr
+      let cnt? : Option ValueExpr :=
+        if eachLow.startsWith "card looked at while scrying" ||
+            eachLow.startsWith "card looked at while surveiling" then
+          some .eventAmount
+        else if let some amongStr := (dropPrefixCI? eachStr "color among ").orElse
+            (fun _ => dropPrefixCI? eachStr "colors among ") then
+          (parseNounPhrase amongStr).map fun np =>
+            ValueExpr.colorCountAmong (.inZones np.filter.zones np.filter.pred)
+        else (parseNounPhrase eachStr).map fun np =>
+          let pred :=
+            if ctx.isTrigger && !ctx.isSelfTrigger then rebindSharedTriggerTr.mapObjectPred np.filter.pred
+            else np.filter.pred
+          ValueExpr.aggregate .count .one (.inZones np.filter.zones pred)
+      if let some cnt := cnt? then
+        let pv := if p == 0 then .const 0 else if p == 1 then cnt else .binary .mul (.const p) cnt
+        let tv := if t == 0 then .const 0 else if t == 1 then cnt else .binary .mul (.const t) cnt
+        return some (.modifyPT pv tv, ctx)
+  return none
+
+@[noinline] private def parseContinuousModGains? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
+    (gRest : String) : Option (ContinuousModification × DiscourseCtx) := Id.run do
+  let items := splitTopLevelList gRest
+  if items.isEmpty then return none
+  let mut mods : Array ContinuousModification := #[]
+  let mut kws : Array KeywordAbility := #[]
+  let mut ok := true
+  for it in items do
+    let itT := it.trimAscii.copy
+    if itT.startsWith "\"" then
+      let inner := (itT.replace "\"" "").trimAscii.copy
+      match parseGrantedAbility? qp inner ctx.cardName with
+      | some (.activated ab) => mods := mods.push (.grantActivated #[ab])
+      | some (.triggered ab) => mods := mods.push (.grantTriggered #[ab])
+      | some (.static sa) => mods := mods.push (.grantStatic #[sa])
+      | some (.keyword k) => kws := kws.push k
+      | none => ok := false; break
+    else if let some kw := parseKeywordAbility itT then
+      kws := kws.push kw
+    else
+      ok := false; break
+  if ok then
+    if !kws.isEmpty then
+      let kwsSorted := kws.qsort (fun a b => a.displayOrder < b.displayOrder)
+      mods := #[.grantKeywords kwsSorted] ++ mods
+    match mods.toList with
+    | [m] => return some (m, ctx)
+    | _ :: _ => return some (.all mods, ctx)
+    | [] => pure ()
+  return none
+
+@[noinline] private def parseContinuousModBecomes? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
+    (bRest : String) : Option (ContinuousModification × DiscourseCtx) := Id.run do
+  let bRestLow := lower bRest
+  if bRestLow == "the chosen color in addition to their other colors" ||
+      bRestLow == "the chosen color in addition to its other colors" then
+    return some (.modifyColors { colors := ColorSet.empty, mode := .add, useChosenColorOnSource := true }, ctx)
+  if bRestLow == "the chosen color" then
+    return some (.modifyColors { colors := ColorSet.empty, mode := .set, useChosenColorOnSource := true }, ctx)
+  let (inAdd, core1) :=
+    match (dropSuffixCI? bRest " in addition to its other creature types").orElse fun _ =>
+        (dropSuffixCI? bRest " in addition to their other creature types").orElse fun _ =>
+        (dropSuffixCI? bRest " in addition to its other land types").orElse fun _ =>
+        (dropSuffixCI? bRest " in addition to their other land types").orElse fun _ =>
+        (dropSuffixCI? bRest " in addition to its other types").orElse fun _ =>
+        dropSuffixCI? bRest " in addition to their other types" with
+    | some c => (true, c)
+    | none => (false, bRest)
+  let (core2, ptPair?) :=
+    match splitFirstUnquotedCI? core1 " with base power and toughness " with
+    | some (a, b) =>
+      match b.splitOn "/" with
+      | [p0, p1] =>
+        match parseCountVal? p0, parseCountVal? p1 with
+        | some pv, some tv => (a, some (pv, tv))
+        | _, _ => (core1, none)
+      | _ => (core1, none)
+    | none => (core1, none)
+  let (core2b, extraWithMods) : String × Array ContinuousModification :=
+    match splitFirstUnquotedCI? core2 " with " with
+    | some (a, b) =>
+      if lower b == "all creature types" then (a, #[.addAllCreatureTypes])
+      else
+        match parseContinuousModGains? qp ctx (cleanClause b) with
+        | some (.all ms, _) => (a, ms)
+        | some (m, _) => (a, #[m])
+        | none => (core2, #[])
+    | none => (core2, #[])
+  let core3 := (dropPrefixCI? core2b "an ").orElse (fun _ => dropPrefixCI? core2b "a ") |>.getD core2b
+  let ws := splitWordsRaw core3
+  if !ws.isEmpty then
+    let mut sups : Array Supertype := #[]
+    let mut tys : Array CardType := #[]
+    let mut subs : Array CardSubtype := #[]
+    let mut cols := ColorSet.empty
+    let mut explicitColorless := false
+    let mut inlinePt? : Option (ValueExpr × ValueExpr) := ptPair?
+    let mut ok := true
+    for w in ws do
+      let wl := lower w
+      if wl == "and" then pure ()
+      else if wl == "colorless" then explicitColorless := true
+      else if w.contains '/' then
+        match w.splitOn "/" with
+        | [p0, p1] =>
+          match parseCountVal? p0, parseCountVal? p1 with
+          | some pv, some tv => inlinePt? := some (pv, tv)
+          | _, _ => ok := false; break
+        | _ => ok := false; break
+      else if wl == "legendary" then sups := sups.push .legendary
+      else if wl == "snow" then sups := sups.push .snow
+      else if wl == "basic" then sups := sups.push .basic
+      else if let some col := parseColorWord? w then cols := cols.insert col
+      else if let some ty :=
+          match wl with
+          | "artifact" | "artifacts" => some CardType.artifact
+          | "creature" | "creatures" => some .creature
+          | "enchantment" | "enchantments" => some .enchantment
+          | "land" | "lands" => some .land
+          | "planeswalker" | "planeswalkers" => some .planeswalker
+          | _ => none then
+        tys := tys.push ty
+      else if let some sub := CardSubtype.ofOracle? w then subs := subs.push sub
+      else ok := false; break
+    let (inAddCol, _) :=
+      match (dropSuffixCI? core1 " in addition to its other colors").orElse
+          (fun _ => dropSuffixCI? core1 " in addition to their other colors") with
+      | some c => (true, c)
+      | none => (false, core1)
+    if ok && (!tys.isEmpty || !subs.isEmpty || !sups.isEmpty) then
+      let tm : TypeSetMod := {
+        mode :=
+          if inAdd then .add
+          else if tys.isEmpty && sups.isEmpty && !subs.isEmpty && subs.all CardSubtype.isCreatureType then
+            .setAndKeepNoncreatureSubtypes
+          else .set
+        supertypes := sups
+        types := tys
+        subtypes := subs
+      }
+      let mut ms : Array ContinuousModification := #[.modifyTypes tm]
+      if let some (pv, tv) := inlinePt? then
+        ms := ms.push (.setBasePT (some pv) (some tv))
+      if !cols.isColorless then
+        ms := ms.push (.modifyColors { mode := if inAdd then .add else .set, colors := cols })
+      else if explicitColorless then
+        ms := ms.push (.modifyColors { mode := .set, colors := ColorSet.empty })
+      ms := ms ++ extraWithMods
+      match ms.toList with
+      | [m] => return some (m, ctx)
+      | _ => return some (.all ms, ctx)
+    else if ok && !cols.isColorless then
+      return some (.modifyColors { mode := if inAdd || inAddCol then .add else .set, colors := cols }, ctx)
+    else if lower core3 == "colorless" then
+      return some (.modifyColors { mode := .set, colors := ColorSet.empty }, ctx)
+  return none
+
 /-- Parse a single continuous modification clause on a permanent/creature
 (`"gets +2/+2"`, `"gains flying and lifelink"`, `"gains \"...\""`, `"loses all abilities"`,
 `"has base power and toughness 4/4"`, `"becomes a 4/4 red Dragon creature ..."`,
 `"becomes a copy of <obj>[, except ...]"`, `"can't be blocked"`, `"can't block"`). -/
-partial def parseContinuousModAtom? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
+def parseContinuousModAtom? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
     (raw : String) : Option (ContinuousModification × DiscourseCtx) := Id.run do
   let sl := LowerSlice.ofClean raw
   let l := sl.low
@@ -88,37 +260,8 @@ partial def parseContinuousModAtom? (qp : QuotedAbilityParsers) (ctx : Discourse
       return some (.applyRule (.combat (.cantBeBlockedBy .self np.filter.pred)), ctx)
   -- `"gets +P/+T"` / `"get +P/+T"` (including `"+<V>/+<V>"` and `"+P/+T for each ..."`)
   if let some ptRest0 := (sl.dropPrefixLow? "gets ").orElse (fun _ => sl.dropPrefixLow? "get ") then
-    let ptRest := (dropPrefixCI? ptRest0 "until end of turn ").getD ptRest0
-    if let some (pv0, tv0) := parsePTDeltaExpr? ptRest then
-      let (pv, tv) :=
-        if ctx.isTrigger && !ctx.isSelfTrigger then
-          (rebindSharedTriggerTr.mapValueExpr pv0, rebindSharedTriggerTr.mapValueExpr tv0)
-        else (pv0, tv0)
-      return some (.modifyPT pv tv, ctx)
-    -- `"+P/+T [until end of turn] for each <X>"` / `"+P/+T for the number of <X>"`
-    let ptClean := ptRest.replace " until end of turn " " "
-    let ptSl := LowerSlice.of ptClean
-    if let some (ptStr, eachStr) := (ptSl.splitFirstLow? " for each ").orElse
-        (fun _ => ptSl.splitFirstLow? " for the number of ") then
-      if let some (p, t) := parsePTDeltaInt? ptStr then
-        let eachLow := lower eachStr
-        let cnt? : Option ValueExpr :=
-          if eachLow.startsWith "card looked at while scrying" ||
-              eachLow.startsWith "card looked at while surveiling" then
-            some .eventAmount
-          else if let some amongStr := (dropPrefixCI? eachStr "color among ").orElse
-              (fun _ => dropPrefixCI? eachStr "colors among ") then
-            (parseNounPhrase amongStr).map fun np =>
-              ValueExpr.colorCountAmong (.inZones np.filter.zones np.filter.pred)
-          else (parseNounPhrase eachStr).map fun np =>
-            let pred :=
-              if ctx.isTrigger && !ctx.isSelfTrigger then rebindSharedTriggerTr.mapObjectPred np.filter.pred
-              else np.filter.pred
-            ValueExpr.aggregate .count .one (.inZones np.filter.zones pred)
-        if let some cnt := cnt? then
-          let pv := if p == 0 then .const 0 else if p == 1 then cnt else .binary .mul (.const p) cnt
-          let tv := if t == 0 then .const 0 else if t == 1 then cnt else .binary .mul (.const t) cnt
-          return some (.modifyPT pv tv, ctx)
+    if let some res := parseContinuousModGets? ctx ptRest0 then
+      return some res
   -- `"isn't a(n) <type>"` / `"aren't <types>"` (CR 205.1a / 613.1d, e.g. Mogis)
   if let some negRest := (sl.dropPrefixLow? "isn't ").orElse (fun _ => sl.dropPrefixLow? "aren't ") then
     let core := (dropPrefixCI? negRest "an ").orElse (fun _ => dropPrefixCI? negRest "a ") |>.getD negRest
@@ -147,33 +290,8 @@ partial def parseContinuousModAtom? (qp : QuotedAbilityParsers) (ctx : Discourse
   if let some gRest := (sl.dropPrefixLow? "gains ").orElse fun _ =>
       (sl.dropPrefixLow? "gain ").orElse fun _ =>
       (sl.dropPrefixLow? "has ").orElse fun _ => sl.dropPrefixLow? "have " then
-    let items := splitTopLevelList gRest
-    if !items.isEmpty then
-      let mut mods : Array ContinuousModification := #[]
-      let mut kws : Array KeywordAbility := #[]
-      let mut ok := true
-      for it in items do
-        let itT := it.trimAscii.copy
-        if itT.startsWith "\"" then
-          let inner := (itT.replace "\"" "").trimAscii.copy
-          match parseGrantedAbility? qp inner ctx.cardName with
-          | some (.activated ab) => mods := mods.push (.grantActivated #[ab])
-          | some (.triggered ab) => mods := mods.push (.grantTriggered #[ab])
-          | some (.static sa) => mods := mods.push (.grantStatic #[sa])
-          | some (.keyword k) => kws := kws.push k
-          | none => ok := false; break
-        else if let some kw := parseKeywordAbility itT then
-          kws := kws.push kw
-        else
-          ok := false; break
-      if ok then
-        if !kws.isEmpty then
-          let kwsSorted := kws.qsort (fun a b => a.displayOrder < b.displayOrder)
-          mods := #[.grantKeywords kwsSorted] ++ mods
-        match mods.toList with
-        | [m] => return some (m, ctx)
-        | _ :: _ => return some (.all mods, ctx)
-        | [] => pure ()
+    if let some res := parseContinuousModGains? qp ctx gRest then
+      return some res
   -- `"loses/lose <keywords>"`
   if let some lRest := (sl.dropPrefixLow? "loses ").orElse (fun _ => sl.dropPrefixLow? "lose ") then
     if let some kws := parseKeywordList? lRest then
@@ -200,108 +318,8 @@ partial def parseContinuousModAtom? (qp : QuotedAbilityParsers) (ctx : Discourse
   if let some bRest := (sl.dropPrefixLow? "becomes ").orElse fun _ =>
       (sl.dropPrefixLow? "become ").orElse fun _ =>
       (sl.dropPrefixLow? "is ").orElse fun _ => sl.dropPrefixLow? "are " then
-    let bRestLow := lower bRest
-    if bRestLow == "the chosen color in addition to their other colors" ||
-        bRestLow == "the chosen color in addition to its other colors" then
-      return some (.modifyColors { colors := ColorSet.empty, mode := .add, useChosenColorOnSource := true }, ctx)
-    if bRestLow == "the chosen color" then
-      return some (.modifyColors { colors := ColorSet.empty, mode := .set, useChosenColorOnSource := true }, ctx)
-    let (inAdd, core1) :=
-      match (dropSuffixCI? bRest " in addition to its other creature types").orElse fun _ =>
-          (dropSuffixCI? bRest " in addition to their other creature types").orElse fun _ =>
-          (dropSuffixCI? bRest " in addition to its other land types").orElse fun _ =>
-          (dropSuffixCI? bRest " in addition to their other land types").orElse fun _ =>
-          (dropSuffixCI? bRest " in addition to its other types").orElse fun _ =>
-          dropSuffixCI? bRest " in addition to their other types" with
-      | some c => (true, c)
-      | none => (false, bRest)
-    let (core2, ptPair?) :=
-      match splitFirstUnquotedCI? core1 " with base power and toughness " with
-      | some (a, b) =>
-        match b.splitOn "/" with
-        | [p0, p1] =>
-          match parseCountVal? p0, parseCountVal? p1 with
-          | some pv, some tv => (a, some (pv, tv))
-          | _, _ => (core1, none)
-        | _ => (core1, none)
-      | none => (core1, none)
-    let (core2b, extraWithMods) : String × Array ContinuousModification :=
-      match splitFirstUnquotedCI? core2 " with " with
-      | some (a, b) =>
-        if lower b == "all creature types" then (a, #[.addAllCreatureTypes])
-        else
-          match parseContinuousModAtom? qp ctx s!"gains {b}" with
-          | some (.all ms, _) => (a, ms)
-          | some (m, _) => (a, #[m])
-          | none => (core2, #[])
-      | none => (core2, #[])
-    let core3 := (dropPrefixCI? core2b "an ").orElse (fun _ => dropPrefixCI? core2b "a ") |>.getD core2b
-    let ws := splitWordsRaw core3
-    if !ws.isEmpty then
-      let mut sups : Array Supertype := #[]
-      let mut tys : Array CardType := #[]
-      let mut subs : Array CardSubtype := #[]
-      let mut cols := ColorSet.empty
-      let mut explicitColorless := false
-      let mut inlinePt? : Option (ValueExpr × ValueExpr) := ptPair?
-      let mut ok := true
-      for w in ws do
-        let wl := lower w
-        if wl == "and" then pure ()
-        else if wl == "colorless" then explicitColorless := true
-        else if w.contains '/' then
-          match w.splitOn "/" with
-          | [p0, p1] =>
-            match parseCountVal? p0, parseCountVal? p1 with
-            | some pv, some tv => inlinePt? := some (pv, tv)
-            | _, _ => ok := false; break
-          | _ => ok := false; break
-        else if wl == "legendary" then sups := sups.push .legendary
-        else if wl == "snow" then sups := sups.push .snow
-        else if wl == "basic" then sups := sups.push .basic
-        else if let some col := parseColorWord? w then cols := cols.insert col
-        else if let some ty :=
-            match wl with
-            | "artifact" | "artifacts" => some CardType.artifact
-            | "creature" | "creatures" => some .creature
-            | "enchantment" | "enchantments" => some .enchantment
-            | "land" | "lands" => some .land
-            | "planeswalker" | "planeswalkers" => some .planeswalker
-            | _ => none then
-          tys := tys.push ty
-        else if let some sub := CardSubtype.ofOracle? w then subs := subs.push sub
-        else ok := false; break
-      let (inAddCol, _) :=
-        match (dropSuffixCI? core1 " in addition to its other colors").orElse
-            (fun _ => dropSuffixCI? core1 " in addition to their other colors") with
-        | some c => (true, c)
-        | none => (false, core1)
-      if ok && (!tys.isEmpty || !subs.isEmpty || !sups.isEmpty) then
-        let tm : TypeSetMod := {
-          mode :=
-            if inAdd then .add
-            else if tys.isEmpty && sups.isEmpty && !subs.isEmpty && subs.all CardSubtype.isCreatureType then
-              .setAndKeepNoncreatureSubtypes
-            else .set
-          supertypes := sups
-          types := tys
-          subtypes := subs
-        }
-        let mut ms : Array ContinuousModification := #[.modifyTypes tm]
-        if let some (pv, tv) := inlinePt? then
-          ms := ms.push (.setBasePT (some pv) (some tv))
-        if !cols.isColorless then
-          ms := ms.push (.modifyColors { mode := if inAdd then .add else .set, colors := cols })
-        else if explicitColorless then
-          ms := ms.push (.modifyColors { mode := .set, colors := ColorSet.empty })
-        ms := ms ++ extraWithMods
-        match ms.toList with
-        | [m] => return some (m, ctx)
-        | _ => return some (.all ms, ctx)
-      else if ok && !cols.isColorless then
-        return some (.modifyColors { mode := if inAdd || inAddCol then .add else .set, colors := cols }, ctx)
-      else if lower core3 == "colorless" then
-        return some (.modifyColors { mode := .set, colors := ColorSet.empty }, ctx)
+    if let some res := parseContinuousModBecomes? qp ctx bRest then
+      return some res
   return none
 
 /-- Parse a compound continuous modification clause joined by `", "` / `" and "`

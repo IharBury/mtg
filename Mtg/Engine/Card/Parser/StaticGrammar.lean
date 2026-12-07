@@ -362,8 +362,8 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
   if DiscourseCtx.isSelfPhrase subjStr then some .self
   else (parseStaticScope? subjStr cardName).map .matching
 
-/-- Sections 3b–3e: CDAs, cast/hand/trigger rules, combat & untap rules, and ability cost modifiers. -/
-private def parseCdaAndRuleStatic? (cond? : Option Condition) (b1Sl : LowerSlice)
+/-- Sections 3b–3c: CDAs, cast restriction, max hand size, and extra triggers. -/
+@[noinline] private def parseCdaAndCastRuleStatic? (cond? : Option Condition) (b1Sl : LowerSlice)
     (cardName : String) : Option (Array StaticAbility) := Id.run do
   -- 3b. CDAs (`This power is equal to ...`, `power and toughness are each equal to ...`, Tarmogoyf CDA)
   if let some valStr := (b1Sl.dropPrefixLow? "this permanent's power and toughness are each equal to ").orElse
@@ -400,8 +400,11 @@ private def parseCdaAndRuleStatic? (cond? : Option Condition) (b1Sl : LowerSlice
     if let some (scopeStr, _) := splitFirstUnquotedCI? r " triggers, that ability triggers an additional time" then
       if let some scope := parseStaticScope? scopeStr cardName then
         return some #[.ruleModifying cond? (.trigger (.extraTrigger scope 1))]
+  return none
 
-  -- 3d. Combat & untap rules
+/-- Section 3d (part 1): attack tax, max attackers/blockers, and attack-once / block-only / defender rules. -/
+@[noinline] private def parseCombatLimitStatic? (cond? : Option Condition) (b1Sl : LowerSlice)
+    (cardName : String) : Option (Array StaticAbility) := Id.run do
   if let some r := b1Sl.dropPrefixLow? "creatures can't attack you unless their controller pays " then
     let costStr := (splitFirstUnquotedCI? r " for each").map Prod.fst |>.getD r
     if let some cs := parseCostSpec costStr then
@@ -449,6 +452,11 @@ private def parseCdaAndRuleStatic? (cond? : Option Condition) (b1Sl : LowerSlice
       (fun _ => b1Sl.dropSuffixLow? " can attack as though they didn't have defender") then
     if let some subj := parseStaticRuleSubject? subjStr cardName then
       return some #[.ruleModifying cond? (.combat (.attackDespiteDefender subj))]
+  return none
+
+/-- Sections 3d (part 2)–3e: blocking restrictions, untap rules, and ability cost modifiers. -/
+@[noinline] private def parseBlockUntapAndAbilityCostStatic? (cond? : Option Condition)
+    (b1Sl : LowerSlice) (cardName : String) : Option (Array StaticAbility) := Id.run do
   if let some subjStr := b1Sl.dropSuffixLow? " can't be blocked" then
     if let some subj := parseStaticRuleSubject? subjStr cardName then
       return some #[.ruleModifying cond? (.combat (.cantBeBlocked subj))]
@@ -502,8 +510,14 @@ private def parseCdaAndRuleStatic? (cond? : Option Condition) (b1Sl : LowerSlice
         if let some mc := parseManaCost? amtStr then
           if let some scope := parseStaticScope? scopeStr cardName then
             return some #[.costModifier cond? (.abilities .you (some .powerUp) scope none none) (.reduceGeneric (.const (Int.ofNat mc.genericCount)))]
-
   return none
+
+/-- Sections 3b–3e: CDAs, cast/hand/trigger rules, combat & untap rules, and ability cost modifiers. -/
+@[noinline] private def parseCdaAndRuleStatic? (cond? : Option Condition) (b1Sl : LowerSlice)
+    (cardName : String) : Option (Array StaticAbility) :=
+  (parseCdaAndCastRuleStatic? cond? b1Sl cardName).orElse fun _ =>
+  (parseCombatLimitStatic? cond? b1Sl cardName).orElse fun _ =>
+  parseBlockUntapAndAbilityCostStatic? cond? b1Sl cardName
 
 /-- Section 3f: Extended replacements (damage mods, exert, as-enters copy, die-exile, token replacements). -/
 private def parseExtendedReplacementStatic? (qp : QuotedAbilityParsers) (cond? : Option Condition)

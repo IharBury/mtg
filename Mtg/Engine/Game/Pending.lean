@@ -482,8 +482,10 @@ inductive OptionChoiceKind where
   | secretBidWinner (tied : Array PlayerId) (winningBid : Nat)
   /-- CR 702.144a Demonstrate: choose an opponent to also copy `spellId`. -/
   | demonstrateOpponent (spellId : ObjectId) (opponents : Array PlayerId)
-  /-- CR 303.4d (The Unluckiest Planeswalker): choose an opponent to attach `auraId` to. -/
-  | attachAuraToPlayer (auraId : ObjectId) (opponents : Array PlayerId) (remainingAuras : Array ObjectId)
+  /-- CR 303.4d (The Unluckiest Planeswalker): choose a legal player to attach `auraId` to,
+  carrying the evaluated `candidatePool` across `remainingAuras`. -/
+  | attachAuraToPlayer (auraId : ObjectId) (opponents : Array PlayerId)
+      (remainingAuras : Array ObjectId) (candidatePool : Array PlayerId)
   /-- CR 702.34a: choose which flashback cost to pay when a card has multiple instances of flashback. -/
   | flashbackCost (options : Array CostSpec)
   /-- CR 601.2b / 118.9a: choose which graveyard permission/cost to apply when multiple permissions overlap. -/

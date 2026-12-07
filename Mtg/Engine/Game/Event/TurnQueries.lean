@@ -651,17 +651,5 @@ def wasDealtDamageByThisTurn (events : Array GameEvent) (turn : Nat)
           | _ => false
     | _ => false) lo hi
 
-/-- Whether a once-each-turn static alternative cost from `sourceId` (e.g. Darksteel
-Monolith) has already been used on `turn`. -/
-def usedStaticAltCostSourceThisTurn (events : Array GameEvent) (turn : Nat)
-    (sourceId : ObjectId) (lo : Nat := 0) (hi : Nat := events.size) : Bool :=
-  anyTurnRange events turn (fun e =>
-    match e.change with
-    | .rules (.cast (.announced _ _ _ costs)) =>
-      costs.any fun
-        | .staticAltCostSource sid => sid == sourceId
-        | _ => false
-    | _ => false) lo hi
-
 end GameEvent
 end Mtg.Engine

@@ -273,7 +273,7 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
           (g.findObject? oid).any fun o =>
             let ctrl := (g.controllerOf o).getD o.owner
             departingPlayer? != some ctrl && g.stillInGame ctrl
-      | some (.afterConniveLoop rem) =>
+      | some (.afterConniveLoop rem ..) =>
         rem.any fun (ctrl, _) => departingPlayer? != some ctrl && g.stillInGame ctrl
       | _ => false
     if departingPlayer? == some st.ctx.controller && !hasRemainingWork &&

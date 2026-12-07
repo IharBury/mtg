@@ -1186,6 +1186,29 @@ private partial def printInstallEffectOp (h : PrintOracleHooks) (ctx : PrintCtx)
         String.intercalate ". " (first :: rest.map capitalizeAscii)
   applyCap ctx joined
 
+@[noinline] private def isCreatureCantRegenExileIdiom (cond : Condition) (t e : Instruction) : Bool :=
+  if e != .noop then false
+  else
+    match cond with
+    | .exists (.filter (.target i) (.hasType .creature)) =>
+      match t with
+      | .seq xs =>
+        if h : xs.size = 2 then
+          let firstOk :=
+            match xs[0]'(by omega) with
+            | .installEffect (.applyRule .untilEndOfTurn (.game (.cantBeRegenerated (.matching sc)))) =>
+              sc.zones == .battlefield && sc.pred == .sameAs (.target i)
+            | _ => false
+          if !firstOk then false
+          else
+            match xs[1]'(by omega) with
+            | .installEffect (.applyReplacement .untilEndOfTurn (.exileInsteadOfDying sc none)) =>
+              sc.zones == .battlefield && sc.pred == .sameAs (.target i)
+            | _ => false
+        else false
+      | _ => false
+    | _ => false
+
 @[noinline] private def printIfCondCore (h : PrintOracleHooks)
     (recPrint : PrintCtx → TargetSpec → Instruction → Array Nat → String)
     (ctx : PrintCtx) (targets : TargetSpec) (cond : Condition) (t e : Instruction)
@@ -1203,48 +1226,42 @@ private partial def printInstallEffectOp (h : PrintOracleHooks) (ctx : PrintCtx)
   let renderScoped (tgts : TargetSpec) (instr : Instruction) (seen : Array Nat) : String :=
     printScopedSemiCore h ctx tgts instr seen
   let base :=
-    match cond, t, e with
-    | .exists (.filter (.target i) (.hasType .creature)),
-      .seq #[.installEffect (.applyRule .untilEndOfTurn (.game (.cantBeRegenerated (.matching { zones := .battlefield, pred := .sameAs (.target i') })))),
-             .installEffect (.applyReplacement .untilEndOfTurn (.exileInsteadOfDying { zones := .battlefield, pred := .sameAs (.target i'') } none))],
-      .noop =>
-      if i == i' && i == i'' then
-        "if it's a creature, it can't be regenerated this turn, and if it would die this turn, exile it instead"
-      else
+    if isCreatureCantRegenExileIdiom cond t e then
+      "if it's a creature, it can't be regenerated this turn, and if it would die this turn, exile it instead"
+    else
+      match cond, t, e with
+      | .stepSucceeded _, .queueReflexiveTrigger ab, .noop =>
+        let bodyS := recPrint { ctx with capitalize := false } ab.effect.targets ab.effect.body #[]
+        let isMulti : Bool :=
+          bodyS.contains ". " ||
+          match ab.effect.body with
+          | .seq xs => decide (xs.size ≥ 2)
+          | .bind _ _ _ => true
+          | _ => false
+        if isMulti then
+          s!"when you do, {bodyS}"
+        else
+          let tS := renderScoped tTargets t anaphor0
+          s!"if {condS}, {tS}"
+      | _, _, .noop =>
         let tS := renderScoped tTargets t anaphor0
         s!"if {condS}, {tS}"
-    | .stepSucceeded _, .queueReflexiveTrigger ab, .noop =>
-      let bodyS := recPrint { ctx with capitalize := false } ab.effect.targets ab.effect.body #[]
-      let isMulti : Bool :=
-        bodyS.contains ". " ||
-        match ab.effect.body with
-        | .seq xs => decide (xs.size ≥ 2)
-        | .bind _ _ _ => true
-        | _ => false
-      if isMulti then
-        s!"when you do, {bodyS}"
-      else
-        let tS := renderScoped tTargets t anaphor0
-        s!"if {condS}, {tS}"
-    | _, _, .noop =>
-      let tS := renderScoped tTargets t anaphor0
-      s!"if {condS}, {tS}"
-    | _, _, _ =>
-      match cond with
-      | .castPred _ =>
-        let eS := renderScoped targets e anaphor0
-        let hasAltDom :=
-          match targets.slots[0]?.bind (·.altDomainIf?) with
-          | some (altC, _) => altC == cond
-          | none => false
-        let seenAfterE := if hasAltDom then anaphor0 else mergeSlots anaphor0 (instrMentionedSlots e)
-        let tS := renderScoped tTargets t seenAfterE
-        s!"{eS}. If {condS}, {tS} instead"
-      | _ =>
-        let tS := renderScoped tTargets t anaphor0
-        let seenAfterT := mergeSlots anaphor0 (instrMentionedSlots t)
-        let eS := renderScoped targets e seenAfterT
-        s!"if {condS}, {tS}. Otherwise, {eS}"
+      | _, _, _ =>
+        match cond with
+        | .castPred _ =>
+          let eS := renderScoped targets e anaphor0
+          let hasAltDom :=
+            match targets.slots[0]?.bind (·.altDomainIf?) with
+            | some (altC, _) => altC == cond
+            | none => false
+          let seenAfterE := if hasAltDom then anaphor0 else mergeSlots anaphor0 (instrMentionedSlots e)
+          let tS := renderScoped tTargets t seenAfterE
+          s!"{eS}. If {condS}, {tS} instead"
+        | _ =>
+          let tS := renderScoped tTargets t anaphor0
+          let seenAfterT := mergeSlots anaphor0 (instrMentionedSlots t)
+          let eS := renderScoped targets e seenAfterT
+          s!"if {condS}, {tS}. Otherwise, {eS}"
   applyCap ctx base
 
 @[noinline] private def printOptionalCore (h : PrintOracleHooks)

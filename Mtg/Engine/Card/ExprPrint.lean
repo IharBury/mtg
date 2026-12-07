@@ -388,72 +388,93 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
     { acc with thatClauses := acc.thatClauses ++ ["that isn't attacking or blocking"] }
   | _ => { acc with thatClauses := acc.thatClauses ++ [s!"that isn't {printObjectPredParts ctx inner zones}"] }
 
-@[noinline] private partial def addObjectPredAtomTail (ctx : PrintCtx) (zones : ZoneSetSpec)
+@[noinline] private partial def addObjectPredAtomRelStat (ctx : PrintCtx)
     (a : ObjectPred) (acc : PredPartAcc) : PredPartAcc :=
   match a with
-  | .controlledBy { relation := .you, pred := .any } =>
-    { acc with ctrlSuffix := acc.ctrlSuffix ++ ["you control"] }
-  | .controlledBy { relation := .opponent, pred := .any } =>
-    { acc with ctrlSuffix := acc.ctrlSuffix ++ ["an opponent controls"] }
-  | .controlledBy { relation := .teammate, pred := .any } =>
-    { acc with ctrlSuffix := acc.ctrlSuffix ++ ["a teammate controls"] }
   | .controlledBy pf =>
-    { acc with ctrlSuffix := acc.ctrlSuffix ++ [s!"{printPlayerFilter { ctx with capitalize := false } pf} controls"] }
-  | .ownedBy { relation := .you, pred := .any } =>
-    { acc with ctrlSuffix := acc.ctrlSuffix ++ ["you own"] }
-  | .ownedBy { relation := .opponent, pred := .any } =>
-    { acc with ctrlSuffix := acc.ctrlSuffix ++ ["an opponent owns"] }
+    let s :=
+      if pf.pred == .any then
+        match pf.relation with
+        | .you => "you control"
+        | .opponent => "an opponent controls"
+        | .teammate => "a teammate controls"
+        | _ => s!"{printPlayerFilter { ctx with capitalize := false } pf} controls"
+      else s!"{printPlayerFilter { ctx with capitalize := false } pf} controls"
+    { acc with ctrlSuffix := acc.ctrlSuffix ++ [s] }
   | .ownedBy pf =>
-    { acc with ctrlSuffix := acc.ctrlSuffix ++ [s!"{printPlayerFilter { ctx with capitalize := false } pf} owns"] }
+    let s :=
+      if pf.pred == .any then
+        match pf.relation with
+        | .you => "you own"
+        | .opponent => "an opponent owns"
+        | _ => s!"{printPlayerFilter { ctx with capitalize := false } pf} owns"
+      else s!"{printPlayerFilter { ctx with capitalize := false } pf} owns"
+    { acc with ctrlSuffix := acc.ctrlSuffix ++ [s] }
   | .hasKeyword kw => { acc with withClauses := acc.withClauses ++ [kw.oracleName] }
   | .stat k op rhs =>
     { acc with withClauses := acc.withClauses ++
         [s!"{k.oracleWord} {renderCmpBound op (printValueExpr { ctx with capitalize := false } rhs)}"] }
-  | .statParity k .odd => { acc with withClauses := acc.withClauses ++ [s!"odd {k.oracleWord}"] }
-  | .statParity k .even => { acc with withClauses := acc.withClauses ++ [s!"even {k.oracleWord}"] }
-  | .statParity k .chosenOnSource | .statParity k (.fromStep _) =>
-    { acc with withClauses := acc.withClauses ++ [s!"{k.oracleWord} of the chosen quality"] }
-  | .counterCount (some k) .ge (.const 1) =>
-    { acc with withClauses := acc.withClauses ++ [s!"{k.countersPhrase 1} on it"] }
-  | .counterCount (some k) .eq (.const 0) =>
-    { acc with withClauses := acc.withClauses ++ [s!"no {k.oracleName} counters on it"] }
-  | .counterCount (some k) op rhs =>
-    { acc with withClauses := acc.withClauses ++
-        [s!"{renderCmpBound op (printValueExpr { ctx with capitalize := false } rhs)} {k.oracleName} counters on it"] }
-  | .counterCount none .ge (.const 1) =>
-    { acc with withClauses := acc.withClauses ++ ["a counter on it"] }
-  | .counterCount none .eq (.const 0) =>
-    { acc with withClauses := acc.withClauses ++ ["no counters on it"] }
-  | .counterCount none op rhs =>
-    { acc with withClauses := acc.withClauses ++
-        [s!"{renderCmpBound op (printValueExpr { ctx with capitalize := false } rhs)} counters on it"] }
+  | .statParity k parity =>
+    let s :=
+      match parity with
+      | .odd => s!"odd {k.oracleWord}"
+      | .even => s!"even {k.oracleWord}"
+      | .chosenOnSource | .fromStep _ => s!"{k.oracleWord} of the chosen quality"
+    { acc with withClauses := acc.withClauses ++ [s] }
+  | .counterCount k? op rhs =>
+    let s :=
+      match k? with
+      | some k =>
+        if op == .ge && rhs == .const 1 then s!"{k.countersPhrase 1} on it"
+        else if op == .eq && rhs == .const 0 then s!"no {k.oracleName} counters on it"
+        else s!"{renderCmpBound op (printValueExpr { ctx with capitalize := false } rhs)} {k.oracleName} counters on it"
+      | none =>
+        if op == .ge && rhs == .const 1 then "a counter on it"
+        else if op == .eq && rhs == .const 0 then "no counters on it"
+        else s!"{renderCmpBound op (printValueExpr { ctx with capitalize := false } rhs)} counters on it"
+    { acc with withClauses := acc.withClauses ++ [s] }
+  | _ => acc
+
+@[noinline] private partial def addObjectPredAtomTail (ctx : PrintCtx) (zones : ZoneSetSpec)
+    (a : ObjectPred) (acc : PredPartAcc) : PredPartAcc :=
+  match a with
+  | .controlledBy _ | .ownedBy _ | .hasKeyword _ | .stat .. | .statParity .. | .counterCount .. =>
+    addObjectPredAtomRelStat ctx a acc
   | .named (.literal n) => { acc with thatClauses := acc.thatClauses ++ [s!"named {n}"] }
   | .named .chosenOnSource => { acc with thatClauses := acc.thatClauses ++ ["with the chosen name"] }
-  | .hasDesignation .ringBearer => { acc with thatClauses := acc.thatClauses ++ ["that's a Ring-bearer"] }
-  | .hasDesignation .goaded => { acc with preMods := acc.preMods ++ ["goaded"] }
-  | .hasDesignation .prepared => { acc with preMods := acc.preMods ++ ["prepared"] }
-  | .hasDesignation .harnessed => { acc with preMods := acc.preMods ++ ["harnessed"] }
-  | .hasDesignation .saddled => { acc with preMods := acc.preMods ++ ["saddled"] }
-  | .hasDesignation .solved => { acc with preMods := acc.preMods ++ ["solved"] }
-  | .hasDesignation .suspected => { acc with preMods := acc.preMods ++ ["suspected"] }
-  | .sameAs .this => { acc with thatClauses := acc.thatClauses ++ [s!"that is {ctx.selfRef}"] }
-  | .sameAs (.stepVar _) => { acc with thatClauses := acc.thatClauses ++ ["that is one of those objects"] }
-  | .sameAs _ => { acc with thatClauses := acc.thatClauses ++ ["that is that object"] }
+  | .hasDesignation d =>
+    match d with
+    | .ringBearer => { acc with thatClauses := acc.thatClauses ++ ["that's a Ring-bearer"] }
+    | .goaded => { acc with preMods := acc.preMods ++ ["goaded"] }
+    | .prepared => { acc with preMods := acc.preMods ++ ["prepared"] }
+    | .harnessed => { acc with preMods := acc.preMods ++ ["harnessed"] }
+    | .saddled => { acc with preMods := acc.preMods ++ ["saddled"] }
+    | .solved => { acc with preMods := acc.preMods ++ ["solved"] }
+    | .suspected => { acc with preMods := acc.preMods ++ ["suspected"] }
+  | .sameAs ref =>
+    let s :=
+      match ref with
+      | .this => s!"that is {ctx.selfRef}"
+      | .stepVar _ => "that is one of those objects"
+      | _ => "that is that object"
+    { acc with thatClauses := acc.thatClauses ++ [s] }
   | .attachedTo host =>
     { acc with thatClauses := acc.thatClauses ++ [s!"attached to {printObjectExpr { ctx with capitalize := false } host}"] }
-  | .attachedToPlayer { relation := .you, pred := .any } =>
-    { acc with thatClauses := acc.thatClauses ++ ["attached to you"] }
   | .attachedToPlayer pf =>
-    { acc with thatClauses := acc.thatClauses ++ [s!"attached to {printPlayerFilter { ctx with capitalize := false } pf}"] }
+    let s :=
+      if pf.relation == .you && pf.pred == .any then "attached to you"
+      else s!"attached to {printPlayerFilter { ctx with capitalize := false } pf}"
+    { acc with thatClauses := acc.thatClauses ++ [s] }
   | .hasAttachment f =>
     { acc with withClauses := acc.withClauses ++ [s!"{printObjectFilter { ctx with capitalize := false } f} attached to it"] }
-  | .targets (.object o) =>
-    { acc with thatClauses := acc.thatClauses ++ [s!"that targets {printObjectExpr { ctx with capitalize := false } o}"] }
-  | .targets (.player p) =>
-    { acc with thatClauses := acc.thatClauses ++ [s!"that targets {printPlayerExpr { ctx with capitalize := false } p}"] }
-  | .targets (.either o p) =>
-    { acc with thatClauses := acc.thatClauses ++
-        [s!"that targets {printObjectExpr { ctx with capitalize := false } o} or {printPlayerExpr { ctx with capitalize := false } p}"] }
+  | .targets tgt =>
+    let s :=
+      match tgt with
+      | .object o => s!"that targets {printObjectExpr { ctx with capitalize := false } o}"
+      | .player p => s!"that targets {printPlayerExpr { ctx with capitalize := false } p}"
+      | .either o p =>
+        s!"that targets {printObjectExpr { ctx with capitalize := false } o} or {printPlayerExpr { ctx with capitalize := false } p}"
+    { acc with thatClauses := acc.thatClauses ++ [s] }
   | .shares ch o =>
     match ch with
     | .name =>

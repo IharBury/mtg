@@ -1,4 +1,5 @@
-import Mtg.Engine.Game
+import Mtg.Engine.Rng
+import Mtg.Engine.Game.Interpreter
 
 /-!
 # Game compile-time guards
