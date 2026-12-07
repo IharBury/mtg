@@ -212,6 +212,10 @@ def ReplacementTier.rank : ReplacementTier → Nat
   | .auraHost => 4
   | .other => 5
 
+/-- Every `ReplacementTier` has numeric rank at most `5` (CR 616.1a–e). -/
+theorem ReplacementTier.rank_le_five (t : ReplacementTier) : t.rank ≤ 5 := by
+  cases t <;> decide
+
 /-- Mode for Layer 4 (types) and Layer 5 (colors) continuous effects (CR 205.1a–b / 613.1d–e). -/
 inductive SetOrAdd where
   /-- Replace existing types/subtypes/colors with the given set (CR 205.1a). -/

@@ -15,7 +15,7 @@ namespace Game
 `pred` definitely matches `target` regardless of `target`'s Layer 6 keywords,
 `some false` when it definitely cannot match, and `none` when it depends on
 `target`'s in-progress Layer 6 keywords (including `.hasKeyword` under `.not` / `.any`). -/
-partial def evalStaticPredMaybeTargetKw (g : Game) (src : GameObject) (srcCtrl : PlayerId)
+def evalStaticPredMaybeTargetKw (g : Game) (src : GameObject) (srcCtrl : PlayerId)
     (target : GameObject) (pred : ObjectPred) (ok : GameObject → Bool)
     (ptOf? : Option (GameObject → Int × Int) := none)
     (peerKwOf? : Option (GameObject → Array KeywordAbility) := none)
@@ -25,7 +25,7 @@ partial def evalStaticPredMaybeTargetKw (g : Game) (src : GameObject) (srcCtrl :
     if target.isLkiSnapshot then some (staticLkiHasKeyword target kw)
     else none
   | .all ps =>
-    ps.foldl (fun acc q =>
+    ps.attach.foldl (fun acc ⟨q, _⟩ =>
       match acc with
       | some false => some false
       | _ =>
@@ -34,7 +34,7 @@ partial def evalStaticPredMaybeTargetKw (g : Game) (src : GameObject) (srcCtrl :
         | some true => acc
         | none => none) (some true)
   | .any ps =>
-    ps.foldl (fun acc q =>
+    ps.attach.foldl (fun acc ⟨q, _⟩ =>
       match acc with
       | some true => some true
       | _ =>
@@ -47,6 +47,7 @@ partial def evalStaticPredMaybeTargetKw (g : Game) (src : GameObject) (srcCtrl :
   | other =>
     if predMentionsKeyword other then none
     else some (g.evalStaticPredL5 src srcCtrl target other ok ptOf? peerKwOf? none peerHasKwExtra?)
+termination_by sizeOf pred
 
 /-- Complete Layer 6 state of a game object (CR 613.1f / 613.7 / 613.8). -/
 structure Layer6State where
@@ -67,15 +68,21 @@ structure Layer6State where
   enchantRestrictionOverride? : Option TargetSlot := none
 deriving Inhabited
 
+def layer6KwFieldsHasExtraKeyword (g : Game) (x : GameObject)
+    (kw : Array KeywordAbility) (retainsBase : Bool)
+    (activated : Array ActivatedAbility) (wards : Array CostSpec)
+    (tag : KeywordTag) : Bool :=
+  match tag with
+  | .param .ward => !wards.isEmpty || !(KeywordAbility.wardCosts kw).isEmpty
+  | .param .equip =>
+    kw.any (fun | .equip .. => true | _ => false) ||
+      (retainsBase && !isFaceDownMasked x && (g.baseCard x).activatedAbilities.any (·.isEquip)) ||
+      activated.any (·.isEquip)
+  | _ => false
+
 def layer6StateHasExtraKeyword (g : Game) (x : GameObject) (st : Layer6State)
     (kw : KeywordTag) : Bool :=
-  match kw with
-  | .param .ward => !st.wards.isEmpty || !(KeywordAbility.wardCosts st.kw).isEmpty
-  | .param .equip =>
-    st.kw.any (fun | .equip .. => true | _ => false) ||
-      (st.retainsBase && !isFaceDownMasked x && (g.baseCard x).activatedAbilities.any (·.isEquip)) ||
-      st.activated.any (·.isEquip)
-  | _ => false
+  g.layer6KwFieldsHasExtraKeyword x st.kw st.retainsBase st.activated st.wards kw
 
 def isSourceBoundProtection : KeywordAbility → Bool
   | .protection .chosenCardType
@@ -105,7 +112,7 @@ def oneShotCauseSourceId? : EventCause → Option ObjectId
   | _ => none
 
 structure Layer6Delta where
-  kwDepCheck? : Option (Layer6State → Bool) := none
+  kwDepCheck? : Option (Array KeywordAbility → Bool → Array ActivatedAbility → Array CostSpec → Bool) := none
   rem : AbilityRemoval := .none
   addKw : Array KeywordAbility := #[]
   addStatics : Array StaticAbility := #[]
@@ -175,7 +182,7 @@ def extractContinuousL6 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
         condNeedsDep || cond?.all (fun c => g.evalStaticCondL5 src srcCtrl c (fun _ => true) none peerKwOf? none peerHasKwExtra?)
       if !condOkNow then none
       else
-        let kwDep : Option (Layer6State → Bool) :=
+        let kwDep : Option (Array KeywordAbility → Bool → Array ActivatedAbility → Array CostSpec → Bool) :=
           if !scopeNeedsDep && !condNeedsDep then none
           else
             let peerFn := peerKwOf?.getD g.baseKeywordsWithCounters
@@ -187,11 +194,12 @@ def extractContinuousL6 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
                   (peerFn x).any (fun | .equip .. => true | _ => false) ||
                     (!isFaceDownMasked x && (g.baseCard x).activatedAbilities.any (·.isEquip))
                 | _ => false
-            some fun curSt =>
+            some fun curKw curRetainsBase curActivated curWards =>
               let kwFn : GameObject → Array KeywordAbility := fun x =>
-                if x.id == target.id then curSt.kw else peerFn x
+                if x.id == target.id then curKw else peerFn x
               let extraFn : GameObject → KeywordTag → Bool := fun x kw =>
-                if x.id == target.id then g.layer6StateHasExtraKeyword target curSt kw
+                if x.id == target.id then
+                  g.layer6KwFieldsHasExtraKeyword target curKw curRetainsBase curActivated curWards kw
                 else peerExtraFn x kw
               (!scopeNeedsDep || g.matchesStaticScopeL5 src srcCtrl target sc none (some kwFn) (some extraFn)) &&
                 (!condNeedsDep ||
@@ -403,14 +411,13 @@ structure Layer6UnifiedEntry where
   idx : Nat
   ts : Nat × Nat := (0, 0)
   scope : ObjectScope := .objects #[]
-  kwDepCheck? : Option (Layer6State → Bool) := none
+  kwDepCheck? : Option (Array KeywordAbility → Bool → Array ActivatedAbility → Array CostSpec → Bool) := none
   requiresRetainsBase : Bool := false
   requiresGrantedIdx? : Option Nat := none
   setsGrantedIdx : Bool := false
   rem : AbilityRemoval := .none
   addKw : Array KeywordAbility := #[]
   addStaticsRaw : Array StaticAbility := #[]
-  addStatics : Array (StaticAbility × (Nat × Nat)) := #[]
   addTriggers : Array TriggeredAbility := #[]
   addTriggerEnvs : Array (Array (VarId × StepOutcome)) := #[]
   addActivated : Array ActivatedAbility := #[]

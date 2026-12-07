@@ -208,15 +208,16 @@ namespace GameObject
 def initCounterEventIdx (bag : CounterBag) (evIdx : Nat) : Array (CounterKind × Nat) :=
   bag.foldl (fun acc (k, n) =>
     if n > 0 then
-      match acc.findIdx? (·.1 == k) with
-      | some i => acc.set! i (k, evIdx)
+      match h : acc.findIdx? (·.1 == k) with
+      | some i => acc.set i (k, evIdx) (Array.findIdx?_eq_some_iff_getElem.mp h).1
       | none => acc.push (k, evIdx)
     else acc) #[]
 
 /-- Upsert `(k, evIdx)` into `o.counterEventIdx` (CR 613.7c). -/
 def setCounterEventIdx (o : GameObject) (k : CounterKind) (evIdx : Nat) : GameObject :=
-  match o.counterEventIdx.findIdx? (·.1 == k) with
-  | some i => { o with counterEventIdx := o.counterEventIdx.set! i (k, evIdx) }
+  match h : o.counterEventIdx.findIdx? (·.1 == k) with
+  | some i =>
+    { o with counterEventIdx := o.counterEventIdx.set i (k, evIdx) (Array.findIdx?_eq_some_iff_getElem.mp h).1 }
   | none => { o with counterEventIdx := o.counterEventIdx.push (k, evIdx) }
 
 /-- Remove `k` from `o.counterEventIdx` when its count reaches 0 (CR 613.7c). -/

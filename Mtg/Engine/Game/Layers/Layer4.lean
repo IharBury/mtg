@@ -22,12 +22,12 @@ private inductive L4TsSource where
   | eff (eid : EffectId) (pos : Nat)
 deriving Inhabited
 
-private inductive L4Scope where
+inductive L4Scope where
   | effScope (sc : ObjectScope)
   | staticScope (src : GameObject) (srcCtrl : PlayerId) (cond? : Option Condition) (sc : ObjectFilter)
 deriving Inhabited
 
-private structure Layer4Entry where
+structure Layer4Entry where
   idx : Nat
   ts : Nat × Nat
   scope : L4Scope
@@ -46,7 +46,7 @@ deriving Inhabited
 
 /-- Non-battlefield Layer 4 evaluation (Layers 1, 3, and CR 604.3 / 702.73a type/subtype CDAs),
 used directly by both `evalLayer4Full` and graveyard creature-card queries without circularity. -/
-private def evalLayer4NonBattlefield (g : Game) (o : GameObject) : Layer4Result :=
+def evalLayer4NonBattlefield (g : Game) (o : GameObject) : Layer4Result :=
   let pushDedup {α : Type} [BEq α] (acc elems : Array α) : Array α :=
     elems.foldl (fun a x => if a.contains x then a else a.push x) acc
   let bc := g.baseCard o
@@ -138,15 +138,15 @@ private def matchPlayerFilterL4 (g : Game) (srcCtrl : PlayerId) (pf : PlayerFilt
     | .not .isMonarch => !(g.player cand).isMonarch
     | _ => true
 
-private partial def evalObjPredL4 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
+private def evalObjPredL4 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
     (cand : GameObject) (candL4 : Array CardType × Array CardSubtype × Array Supertype)
     (pred : ObjectPred) : Bool :=
   let effSubs :=
     if candL4.1.contains .creature || candL4.1.contains .kindred then candL4.2.1
     else candL4.2.1.filter CardSubtype.isNoncreature
   match pred with
-  | .all ps => ps.all (evalObjPredL4 g src srcCtrl cand candL4)
-  | .any ps => ps.any (evalObjPredL4 g src srcCtrl cand candL4)
+  | .all ps => ps.attach.all (fun ⟨p, _⟩ => evalObjPredL4 g src srcCtrl cand candL4 p)
+  | .any ps => ps.attach.any (fun ⟨p, _⟩ => evalObjPredL4 g src srcCtrl cand candL4 p)
   | .not p => !evalObjPredL4 g src srcCtrl cand candL4 p
   | .hasType t => candL4.1.contains t
   | .hasSupertype s => candL4.2.2.contains s
@@ -196,11 +196,11 @@ private partial def evalObjPredL4 (g : Game) (src : GameObject) (srcCtrl : Playe
   | .controlledBy pf => (g.controllerOf cand).any (matchPlayerFilterL4 g srcCtrl pf)
   | .ownedBy pf => matchPlayerFilterL4 g srcCtrl pf cand.owner
   | .attachedTo .this => cand.attachedTo == some src.id
-  | .hasAttachment f =>
+  | .hasAttachment { zones := fz, pred := fpred } =>
     g.battlefield.any fun att =>
       att.attachedTo == some cand.id &&
         (let ownerOk :=
-           match f.zones.owner with
+           match fz.owner with
            | .any => true
            | .matching pf => matchPlayerFilterL4 g srcCtrl pf att.owner
            | .ofPlayer .you => att.owner == srcCtrl
@@ -208,16 +208,14 @@ private partial def evalObjPredL4 (g : Game) (src : GameObject) (srcCtrl : Playe
          ownerOk &&
            let attBc := g.baseCard att
            let attL4 := (attBc.types, attBc.subtypes, attBc.supertypes)
-           evalObjPredL4 g src srcCtrl att attL4 f.pred)
+           evalObjPredL4 g src srcCtrl att attL4 fpred)
   | _ => false
+termination_by sizeOf pred
 
-private partial def evalCondL4 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
+private def evalCondL4Atom (g : Game) (src : GameObject) (srcCtrl : PlayerId)
     (o : GameObject) (cur : Array CardType × Array CardSubtype × Array Supertype)
     (cond : Condition) : Bool :=
   match cond with
-  | .not c => !evalCondL4 g src srcCtrl o cur c
-  | .all cs => cs.all (evalCondL4 g src srcCtrl o cur)
-  | .any cs => cs.any (evalCondL4 g src srcCtrl o cur)
   | .isYourTurn => g.isOnActiveTeam srcCtrl
   | .isNight => g.isNight
   | .duringStep st => g.step == st
@@ -272,6 +270,55 @@ private partial def evalCondL4 (g : Game) (src : GameObject) (srcCtrl : PlayerId
               (xBc.types, xBc.subtypes, xBc.supertypes)
           evalObjPredL4 g src srcCtrl x xL4 pred
   | _ => false
+
+private def evalCondL4 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
+    (o : GameObject) (cur : Array CardType × Array CardSubtype × Array Supertype)
+    (cond : Condition) : Bool :=
+  match cond with
+  | .not c => !evalCondL4 g src srcCtrl o cur c
+  | .all cs => cs.attach.all (fun ⟨c, _⟩ => evalCondL4 g src srcCtrl o cur c)
+  | .any cs => cs.attach.any (fun ⟨c, _⟩ => evalCondL4 g src srcCtrl o cur c)
+  | other => evalCondL4Atom g src srcCtrl o cur other
+termination_by sizeOf cond
+
+/-- Single-step CR 305.7 basic-land-type-stripping transition for Layer 4:
+setting a land's subtypes exclusively to one or more basic land types strips
+printed rules text; losing the land type, overwriting with non-basic/mixed land
+subtypes, or removing all basic land types clears the stripped flag. -/
+def stepLayer4Stripped (mod : TypeSetMod)
+    (next : Array CardType × Array CardSubtype × Array Supertype)
+    (stripped : Bool) : Bool :=
+  if !next.1.contains .land then
+    false
+  else if mod.mode == .set && !mod.subtypes.isEmpty then
+    let setLandSubs :=
+      mod.subtypes.filter (fun s => s.kind == .land && !mod.removeSubtypes.contains s)
+    !setLandSubs.isEmpty && setLandSubs.all CardSubtype.isBasicLandType
+  else if stripped && !next.2.1.any CardSubtype.isBasicLandType then
+    false
+  else
+    stripped
+
+def evalLayer4Loop
+    (scopeMatchesL4 : (Array CardType × Array CardSubtype × Array Supertype) → L4Scope → Bool) :
+    Nat → Array Layer4Entry → (Array CardType × Array CardSubtype × Array Supertype) → Bool →
+    (Array CardType × Array CardSubtype × Array Supertype) × Bool
+  | 0, _, cur, stripped => (cur, stripped)
+  | fuel + 1, rem, cur, stripped =>
+    let applicable := rem.filter (fun e => scopeMatchesL4 cur e.scope)
+    if hne : 0 < applicable.size then
+      let applyStep (c : Array CardType × Array CardSubtype × Array Supertype)
+          (e : Layer4Entry) : Array CardType × Array CardSubtype × Array Supertype :=
+        e.mod.apply c.1 c.2.1 c.2.2
+      let dependsOn (a b : Layer4Entry) : Bool :=
+        a.idx != b.idx &&
+          scopeMatchesL4 cur a.scope != scopeMatchesL4 (applyStep cur b) a.scope
+      let chosen :=
+        (applicable.find? (fun a => !applicable.any (fun b => dependsOn a b))).getD (applicable[0]'hne)
+      let next := applyStep cur chosen
+      let stripped' := stepLayer4Stripped chosen.mod next stripped
+      evalLayer4Loop scopeMatchesL4 fuel (rem.filter (fun e => e.idx != chosen.idx)) next stripped'
+    else (cur, stripped)
 
 /-- Unified Layer 4 evaluation of `(types, subtypes, supertypes)` plus CR 305.7
 basic-land-type stripping on `o` in CR 613.7 timestamp order with CR 613.8
@@ -369,7 +416,7 @@ def evalLayer4Full (g : Game) (o : GameObject) (ls? : Option LayerSummary := non
                           | _ => false)
                     | _ => false
           effStrips || staticStrips
-    Id.run do
+    let pending : Array (L4TsSource × Layer4Entry) := Id.run do
       let mut pending : Array (L4TsSource × Layer4Entry) := #[]
       let collectSource (accIn : Array (L4TsSource × Layer4Entry)) (src : GameObject)
           (isBf isEmb : Bool) : Array (L4TsSource × Layer4Entry) := Id.run do
@@ -437,8 +484,8 @@ def evalLayer4Full (g : Game) (o : GameObject) (ls? : Option LayerSummary := non
           pending := collectSource pending src false true
       -- 2. Active `.layered sc (.types ...)` continuous effects.
       if ls.hasType then
-        for pos in [0:g.activeEffects.size] do
-          let (eid, s) := g.activeEffects[pos]!
+        for h : pos in [0:g.activeEffects.size] do
+          let (eid, s) := g.activeEffects[pos]'h.upper
           match s with
           | .layered sc (.types mode ts subs sups remTs remSubs remSups) d =>
             if g.durationActive d && g.effectPhasingAllows o eid sc d then
@@ -450,8 +497,10 @@ def evalLayer4Full (g : Game) (o : GameObject) (ls? : Option LayerSummary := non
                 }
               })
           | _ => pure ()
-      if pending.isEmpty then
-        return { types := initTypes, subtypes := effectiveSubs initTypes initSubs, supertypes := initSups }
+      return pending
+    if pending.isEmpty then
+      { types := initTypes, subtypes := effectiveSubs initTypes initSubs, supertypes := initSups }
+    else
       let scopeMatchesL4 (cur : Array CardType × Array CardSubtype × Array Supertype)
           (sc : L4Scope) : Bool :=
         match sc with
@@ -472,9 +521,6 @@ def evalLayer4Full (g : Game) (o : GameObject) (ls? : Option LayerSummary := non
           zoneOk && ownerOk &&
             evalObjPredL4 g src srcCtrl o cur flt.pred &&
             cond?.all (evalCondL4 g src srcCtrl o cur)
-      let applyStep (cur : Array CardType × Array CardSubtype × Array Supertype)
-          (e : Layer4Entry) : Array CardType × Array CardSubtype × Array Supertype :=
-        e.mod.apply cur.1 cur.2.1 cur.2.2
       let needTs := pending.size >= 2
       let sorted : Array Layer4Entry :=
         if !needTs then
@@ -493,41 +539,11 @@ def evalLayer4Full (g : Game) (o : GameObject) (ls? : Option LayerSummary := non
             if a.ts.1 != b.ts.1 then a.ts.1 < b.ts.1
             else if a.ts.2 != b.ts.2 then a.ts.2 < b.ts.2
             else a.idx < b.idx
-      let mut rem := sorted
-      let mut cur := (initTypes, initSubs, initSups)
-      let mut stripped := false
-      for _ in [0:sorted.size] do
-        let applicable := rem.filter (fun e => scopeMatchesL4 cur e.scope)
-        if applicable.isEmpty then break
-        let dependsOn (a b : Layer4Entry) : Bool :=
-          a.idx != b.idx &&
-            scopeMatchesL4 cur a.scope != scopeMatchesL4 (applyStep cur b) a.scope
-        let chosen :=
-          (applicable.find? (fun a => !applicable.any (fun b => dependsOn a b))).getD applicable[0]!
-        let next := applyStep cur chosen
-        -- CR 305.7 / 613.7: Setting a land's subtype exclusively to one or more
-        -- basic land types without preserving existing types/abilities strips
-        -- printed rules text. Derive this from the latest Layer 4 effect
-        -- determining the land subtypes, clearing it if a later effect removes
-        -- the land type, overwrites land subtypes with non-basic/mixed subtypes,
-        -- or removes all basic land types.
-        if !next.1.contains .land then
-          stripped := false
-        else if chosen.mod.mode == .set && !chosen.mod.subtypes.isEmpty then
-          let setLandSubs :=
-            chosen.mod.subtypes.filter (fun s =>
-              s.kind == .land && !chosen.mod.removeSubtypes.contains s)
-          stripped := !setLandSubs.isEmpty && setLandSubs.all CardSubtype.isBasicLandType
-        else if stripped && !next.2.1.any CardSubtype.isBasicLandType then
-          stripped := false
-        cur := next
-        rem := rem.filter (fun e => e.idx != chosen.idx)
-      return {
-        types := cur.1
+      let (cur, stripped) := evalLayer4Loop scopeMatchesL4 sorted.size sorted (initTypes, initSubs, initSups) false
+      { types := cur.1
         subtypes := effectiveSubs cur.1 cur.2.1
         supertypes := cur.2.2
-        strippedRulesTextByBasicLandSet := stripped
-      }
+        strippedRulesTextByBasicLandSet := stripped }
 
 /-- Unified Layer 4 evaluation of `(types, subtypes, supertypes)` on `o` in
 CR 613.7 timestamp order with CR 613.8 dependency ordering, applying changeling

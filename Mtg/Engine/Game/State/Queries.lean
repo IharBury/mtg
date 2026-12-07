@@ -68,7 +68,7 @@ def inferPreLogTurnIsExtra (g : Game) (ap : PlayerId) (t0 : Nat) : Bool :=
         let pk : PlayerId := ⟨k⟩
         !addedMidLog pk && (g.stillInGame pk || hasLeaveEvent pk)
       let isAliveAt (al : Array Bool) (q : PlayerId) : Bool :=
-        q.idx < n && al[q.idx]!
+        if h : q.idx < al.size then al[q.idx] else false
       if !hasStartingPlayer && t0 >= 2 && g.startingPlayer.idx < n then
         let startSeat := g.startingPlayer
         let startEnd := (g.teamMembers startSeat).back? |>.getD startSeat
@@ -101,12 +101,12 @@ def inferPreLogTurnIsExtra (g : Game) (ap : PlayerId) (t0 : Nat) : Bool :=
         match ev.change with
         | .engine (.startingPlayer _) => break
         | .engine (.addPlayer pl) =>
-          if pl.id.idx < n then
-            scanAlive := scanAlive.set! pl.id.idx (!pl.lost && !pl.leftTheGame)
+          if h : pl.id.idx < scanAlive.size then
+            scanAlive := scanAlive.set pl.id.idx (!pl.lost && !pl.leftTheGame) h
         | .rules (.player (.lost q ..))
         | .rules (.player (.leftGame q)) =>
-          if q.idx < n then
-            scanAlive := scanAlive.set! q.idx false
+          if h : q.idx < scanAlive.size then
+            scanAlive := scanAlive.set q.idx false h
         | .rules (.turn (.turnBegan q false)) =>
           let mut exp? : Option PlayerId := none
           for k in [1 : n + 1] do
@@ -124,10 +124,10 @@ def inferPreLogTurnIsExtra (g : Game) (ap : PlayerId) (t0 : Nat) : Bool :=
       if remTeammates.isEmpty then return false
       let countInProg (stSeats : Array PlayerId) (stExtra : Bool)
           (q : Array PlayerId) : Nat :=
-        if !stExtra || stSeats.isEmpty then 0
-        else Id.run do
-          let curTeam := g.teamMembers stSeats[0]!
-          let lastSeat := stSeats.back!
+        if !stExtra then 0
+        else if hne : 0 < stSeats.size then Id.run do
+          let curTeam := g.teamMembers (stSeats[0]'hne)
+          let lastSeat := stSeats[stSeats.size - 1]'(by omega)
           let mut remIdx : Nat :=
             match curTeam.findIdx? (· == lastSeat) with
             | some k => k + 1
@@ -141,6 +141,7 @@ def inferPreLogTurnIsExtra (g : Game) (ap : PlayerId) (t0 : Nat) : Bool :=
             | none =>
               return cnt
           return cnt
+        else 0
       let seats0 := team.extract 0 (apIdx + 1)
       let mut simSeats := if seats0.isEmpty then #[ap] else seats0
       let mut simExtra := false
@@ -150,20 +151,20 @@ def inferPreLogTurnIsExtra (g : Game) (ap : PlayerId) (t0 : Nat) : Bool :=
         match ev.change with
         | .engine (.startingPlayer _) => return false
         | .engine (.addPlayer pl) =>
-          if pl.id.idx < n then
-            simAlive := simAlive.set! pl.id.idx (!pl.lost && !pl.leftTheGame)
+          if h : pl.id.idx < simAlive.size then
+            simAlive := simAlive.set pl.id.idx (!pl.lost && !pl.leftTheGame) h
         | .rules (.player (.lost q ..))
         | .rules (.player (.leftGame q)) =>
-          if q.idx < n then
-            simAlive := simAlive.set! q.idx false
+          if h : q.idx < simAlive.size then
+            simAlive := simAlive.set q.idx false h
         | .rules (.turn (.extraTurnAdded player _ _)) =>
           let inProg := countInProg simSeats simExtra simQ
           let pTeam := g.teamMembers player
           simQ := simQ.extract 0 inProg ++ pTeam ++ simQ.extract inProg simQ.size
         | .rules (.turn (.turnBegan p extra)) =>
           let sameShared :=
-            extra == simExtra && !simSeats.isEmpty &&
-              g.areTeammates simSeats[0]! p && !simSeats.contains p
+            extra == simExtra &&
+              (simSeats[0]?.any (fun s0 => g.areTeammates s0 p)) && !simSeats.contains p
           let trimmed := (simQ.toList.dropWhile (fun q => !isAliveAt simAlive q)).toArray
           if extra then
             if trimmed[0]? == some p then
@@ -202,8 +203,8 @@ def currentSharedTurnState (g : Game) (limit? : Option Nat := none) :
     let mut seatsExtra : Bool := false
     let mut seenStartOrTurnBegan : Bool := false
     let mut seenPreLogStep : Bool := false
-    for i in [0:endIdx] do
-      let ev := g.events[i]!
+    for h : i in [0:endIdx] do
+      let ev := g.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right _ _))
       match ev.change with
       | .engine (.startingPlayer v) =>
         seats := #[v]
@@ -211,8 +212,7 @@ def currentSharedTurnState (g : Game) (limit? : Option Nat := none) :
         seenStartOrTurnBegan := true
       | .rules (.turn (.turnBegan q extra)) =>
         seenStartOrTurnBegan := true
-        if extra == seatsExtra && !seats.isEmpty &&
-            g.areTeammates seats[0]! q && !seats.contains q then
+        if extra == seatsExtra && seats[0]?.any (fun s0 => g.areTeammates s0 q) && !seats.contains q then
           seats := seats.push q
         else
           seats := #[q]
@@ -227,7 +227,7 @@ def currentSharedTurnState (g : Game) (limit? : Option Nat := none) :
             let s0 := team.extract 0 (apPos + 1)
             seats := if s0.isEmpty then #[ap] else s0
             seatsExtra := g.inferPreLogTurnIsExtra ap ev.turn
-          else if !seats.isEmpty && g.areTeammates seats[0]! ap && !seats.contains ap then
+          else if seats[0]?.any (fun s0 => g.areTeammates s0 ap) && !seats.contains ap then
             seats := seats.push ap
       | _ => pure ()
     if !seenStartOrTurnBegan && !seenPreLogStep then
@@ -308,8 +308,7 @@ def hasTurnBegunSince (g : Game) (eid : EffectId) (p : PlayerId) : Bool :=
       else (seats, seatsExtra, seenCreate, seenTurn)
     | .rules (.turn (.turnBegan q extra)) =>
       let sameSharedTurn :=
-        extra == seatsExtra && !seats.isEmpty &&
-          g.areTeammates seats[0]! q && !seats.contains q
+        extra == seatsExtra && seats[0]?.any (fun s0 => g.areTeammates s0 q) && !seats.contains q
       let seats' := if sameSharedTurn then seats.push q else #[q]
       if !sameSharedTurn && seenCreate && (q == p || g.areTeammates q p) then
         (seats', extra, seenCreate, true)
@@ -330,8 +329,7 @@ def hasTurnAfterBegunSince (g : Game) (eid : EffectId) (p : PlayerId) : Bool :=
       else (seats, seatsExtra, seenCreate, seenTeamTurn, seenAfter)
     | .rules (.turn (.turnBegan q extra)) =>
       let sameSharedTurn :=
-        extra == seatsExtra && !seats.isEmpty &&
-          g.areTeammates seats[0]! q && !seats.contains q
+        extra == seatsExtra && seats[0]?.any (fun s0 => g.areTeammates s0 q) && !seats.contains q
       let seats' := if sameSharedTurn then seats.push q else #[q]
       if sameSharedTurn || !seenCreate || seenAfter then
         (seats', extra, seenCreate, seenTeamTurn, seenAfter)
@@ -379,8 +377,8 @@ def objectEntryTimestamp (g : Game) (obj : GameObject) : Nat × Nat :=
       let oid := obj.id
       let mut alive := false
       let mut ts? : Option Nat := none
-      for i in [0:g.events.size] do
-        match g.events[i]!.change with
+      for h : i in [0:g.events.size] do
+        match (g.events[i]'h.upper).change with
         | .rules (.zone (.moved before after ..)) =>
           if before.id == some oid && after.id != some oid then alive := false
           if after.id == some oid then alive := true; ts? := some i
@@ -421,9 +419,10 @@ def effectTimestamp (g : Game) (eid : EffectId) (pos : Nat) : Nat × Nat :=
     if ix.indexedEventsSize == g.events.size then
       (0, 1000000 + pos)
     else Id.run do
-      for rev in [0:g.events.size] do
+      for h : rev in [0:g.events.size] do
+        have hrev : rev < g.events.size := h.upper
         let i := g.events.size - 1 - rev
-        match g.events[i]!.change with
+        match (g.events[i]'(by omega)).change with
         | .rules (.continuousEffect (.created id _)) =>
           if id == eid then return (1, i)
         | _ => pure ()

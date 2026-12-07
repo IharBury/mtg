@@ -11,6 +11,7 @@ import Mtg.Engine.Proofs.CardAstContracts
 import Mtg.Engine.Proofs.ParserText
 import Mtg.Engine.Proofs.StateIndex
 import Mtg.Engine.Proofs.ReducersReplay
+import Mtg.Engine.Proofs.Layers
 
 /-!
 # Formal Proof Suites (`Mtg.Engine.Proofs`)
