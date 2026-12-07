@@ -128,7 +128,8 @@ def validateResolutionCast (g : Game) (p : PlayerId)
         !rawFace.allowsZeroTargets then
       throw s!"{rawFace.name} has no mode with a legal target"
     if !rawFace.isModal && (rawFace.requiresTarget || rawFace.isAura) &&
-        !g.castFaceHasLegalTarget p rawFace tcs (some o.id) && !rawFace.allowsZeroTargets then
+        !g.castFaceHasLegalTarget p rawFace tcs (some o.id) (allowOverload := !forcedPerm) &&
+        !rawFace.allowsZeroTargets then
       throw s!"{rawFace.name} has no legal target"
     if let some err := g.mandatorySacrificeError? p o.id rawFace then
       throw err
@@ -862,10 +863,67 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
     gPre.reverseProposedSpell? (resumeContinuation := true)
   | .beholdQuality quality _, _ =>
     throw s!"Choose a {quality} you control or reveal a {quality} card from your hand"
+  | .delve maxCards, .decline | .delve maxCards, .objects #[] =>
+    let some _ := gPre.proposedSpell | throw "No spell is waiting for delve"
+    let _ := maxCards
+    let g := g.changes #[
+      .pending .none,
+      .proposal (.delveDone true),
+      .proposal (.delveExiled 0)]
+    return g.advanceProposalWindow .afterPhyrexian
+  | .delve maxCards, .objects ids =>
+    let some prop := gPre.proposedSpell | throw "No spell is waiting for delve"
+    if ids.toList.eraseDups.length != ids.size then
+      throw "Choose each graveyard card only once for delve"
+    if ids.size > maxCards then
+      throw s!"You may exile at most {maxCards} card(s) with delve"
+    let gy := (g.player p).graveyard
+    for id in ids do
+      if !gy.contains id || !(g.findObject? id).any isDiscardableCard then
+        throw "Choose cards from your graveyard to exile for delve (CR 702.66a)"
+    let delveCause := EventCause.costPayment .exile p (some prop.spellId)
+    let g := g.withProposalAction .costAction fun g0 => Id.run do
+      let mut g0 := g0
+      for id in ids do
+        let (g1, _) := g0.move id .exile none (verb := some .exile) (actor := some p)
+          (cause := some delveCause)
+        g0 := g1
+      g0 := g0.record (GameEvent.announced g0.turnNumber prop.spellId
+        (costs := #[.delve ids]) (cause := some delveCause))
+      return g0.logMsg s!"{(g0.player p).name} exiles {ids.size} card(s) from their graveyard (delve)"
+    let newCost := prop.cost.reduceGeneric ids.size
+    let g := g.changes #[
+      .pending .none,
+      .proposal (.cost newCost),
+      .proposal (.delveDone true),
+      .proposal (.delveExiled ids.size)]
+    return g.advanceProposalWindow .afterPhyrexian
+  | .delve maxCards, _ =>
+    throw s!"Choose up to {maxCards} card(s) from your graveyard to exile for delve, or decline"
+  | .havePlayerGainLife amt opponents, .mode idx =>
+    let some prop := gPre.proposedSpell | throw "No spell is waiting for an alternative cost"
+    let some opp := opponents[idx]? | throw "Choose a legal opponent to gain life"
+    if !g.stillInGame opp || g.playerCantGainLife opp then
+      throw s!"{(g.player opp).name} can't gain life (CR 119.7)"
+    let strippedAlt := prop.altCostSpec?.map fun cs =>
+      { cs with items := cs.items.filter fun | .havePlayerGainLife .. => false | _ => true }
+    let g := g.changes #[.pending .none, .proposal (.altCostSpec strippedAlt)]
+    let g := g.withProposalAction .costAction fun g0 =>
+      (g0.gainLife opp amt (cause := some (.costPayment .life prop.caster (some prop.spellId))))
+        |>.logMsg s!"{(g0.player p).name} has {(g0.player opp).name} gain {amt} life as an alternative cost"
+    if let .chooseReplacement .. := g.pending then
+      return g.chainWork (.finishProposedSpellCosts .finalize (!prop.resolutionCast))
+    g.finishProposedSpellCosts .finalize (!prop.resolutionCast)
+  | .havePlayerGainLife amt opponents, .decline =>
+    if opponents.any (fun opp => gPre.stillInGame opp && !gPre.playerCantGainLife opp) then
+      throw s!"Choose an opponent to gain {amt} life"
+    gPre.reverseProposedSpell? (resumeContinuation := true)
+  | .havePlayerGainLife amt _, _ =>
+    throw s!"Choose an opponent to gain {amt} life (mode)"
   | _, _ => return g
 
 /-- Handle `ResolutionChoice.payProposalCost` for all `ProposalCostKind` forms
-(CR 601.2h / 602.2b / 701.4b / 702.122 / 702.194). -/
+(CR 601.2h / 602.2b / 701.4b / 702.66 / 702.122 / 702.194). -/
 def answerPayProposalCost (gPre g : Game) (p : PlayerId)
     (sourceId : ObjectId) (kind : ProposalCostKind) (answer : ChoiceAnswer) :
     Except String Game :=
@@ -880,7 +938,8 @@ def answerPayProposalCost (gPre g : Game) (p : PlayerId)
     answerPayProposalCrew gPre g p sourceId abilityId n answer
   | .zemoBoastExile .. | .teamworkCreatures .. =>
     answerPayProposalZemoAndTeamwork gPre g p sourceId kind answer
-  | .sacrificeArtifactOrCreature | .discardCard | .beholdQuality .. =>
+  | .sacrificeArtifactOrCreature | .discardCard | .beholdQuality ..
+  | .delve .. | .havePlayerGainLife .. =>
     answerPayProposalSacDiscardBehold gPre g p sourceId kind answer
 
 end Game

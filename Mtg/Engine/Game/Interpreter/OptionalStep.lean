@@ -634,7 +634,7 @@ private def pushHandPutBindCont (g : Game) (ctx : InterpCtx) (stack : Array Inte
           (g1, { ctx, queue := #[], pc := 0, stack := stack1 })
         else (g, { ctx, queue, pc, stack })
       else (g, { ctx, queue, pc, stack })
-    | .player (.connive .triggerSubject), _ =>
+    | .player (.connive .triggerSubject _), _ =>
       if !g.stillInGame chooser then (g, { ctx, queue, pc, stack })
       else
         let vid? :=

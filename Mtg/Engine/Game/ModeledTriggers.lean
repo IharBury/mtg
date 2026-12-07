@@ -49,15 +49,18 @@ def commitStagedSpellTargets (g : Game) (spellId : ObjectId) (staged : Array Tar
 /-- Ask to change the spell's target at `index`, then the later slots, staging
 choices across slots before committing (CR 115.3 / 115.7d). -/
 def offerSpellRetarget (g : Game) (controller : PlayerId) (spellId : ObjectId)
-    (index : Nat) (staged : Array Target := #[]) : Game :=
+    (index : Nat) (staged : Array Target := #[]) (mustChange : Bool := false) : Game :=
   match g.stackEntry? spellId with
   | none => g
   | some e =>
     if index < e.targets.size then
       let curStaged := if staged.isEmpty then e.targets else staged
+      let msg :=
+        if mustChange then "Choose a new target for the spell"
+        else "You may choose a new target for the spell"
       g.beginResolutionChoice controller
-        (.retargetStackObjects #[spellId] index curStaged (strictErrors := false))
-        "You may choose a new target for the spell"
+        (.retargetStackObjects #[spellId] index curStaged (strictErrors := mustChange) (mustChange := mustChange))
+        msg
     else
       g.commitStagedSpellTargets spellId staged
 

@@ -124,6 +124,16 @@ def applyContinuousEffectEvent (g : Game) (e : ContinuousEffectEvent) : Game :=
       let ex := o.status.exertedUntilNextUntapOf.filter (· != player)
       g.setObjectAt i { o with status := { o.status with exertedUntilNextUntapOf := ex } } hi rfl rfl
     | none => g
+  | .chosenCopyName object card =>
+    match h : object.id.bind g.findObjectIdx? with
+    | some i =>
+      have hi : i < g.objects.size := g.option_bind_findObjectIdx?_lt object.id i h
+      let o := g.objects[i]
+      let chosen :=
+        if o.status.chosenCopyNames.contains card then o.status.chosenCopyNames
+        else o.status.chosenCopyNames.push card
+      g.setObjectAt i { o with status := { o.status with chosenCopyNames := chosen } } hi rfl rfl
+    | none => g
   | _ => g
 
 private theorem setCounterEventIdx_id (o : GameObject) (k : CounterKind) (idx : Nat) :
@@ -318,7 +328,7 @@ def applyPermanentEvent (g : Game) (e : PermanentEvent) (evIdx? : Option Nat := 
   | .tapped .. | .untapped .. | .phasedOut .. | .phasedIn .. =>
     applyPermanentTapPhaseEvent g e
   | .transformed .. | .turnedFaceUp .. | .turnedFaceDown .. | .notedManaType ..
-  | .exerted .. | .exertCleared .. =>
+  | .exerted .. | .exertCleared .. | .chosenCopyName .. =>
     applyPermanentFaceExertEvent g e
   | .counters target kind delta _ =>
     applyPermanentCounterEvent g target kind delta evIdx?

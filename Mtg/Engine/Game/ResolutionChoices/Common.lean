@@ -104,13 +104,40 @@ def retargetAnswerToTarget? (g : Game) : ChoiceAnswer → Option Target
     if idx < g.players.size then some (Target.player ⟨idx⟩) else none
   | _ => none
 
+/-- True when stack object `c`'s target slot `slotIdx` has at least one legal
+target different from its current target (CR 115.7a). -/
+def hasAlternateLegalTargetForSlot (g : Game) (c : ObjectId) (slotIdx : Nat)
+    (staged : Array Target) : Bool :=
+  match g.findObject? c, g.stackEntry? c with
+  | some obj, some e =>
+    if h : slotIdx < e.targets.size then
+      let curT := e.targets[slotIdx]
+      let baseStaged := if staged.isEmpty then e.targets else staged
+      let spec := g.targetSpecOf obj
+      let selfSource := obj.sourceId.orElse (fun _ => if obj.zone == .stack then some obj.id else none)
+      let selfStackId := if obj.zone == .stack then some obj.id else none
+      let totalPos := e.targets.size + e.skippedOptionalSlots.size
+      let posIndices : Array Nat :=
+        if e.skippedOptionalSlots.isEmpty then (List.range e.targets.size).toArray
+        else ((List.range totalPos).filter (fun s => !e.skippedOptionalSlots.contains s)).toArray
+      let actualPos := posIndices[slotIdx]?.getD slotIdx
+      let stagedSlots := Game.targetSlotsForPosIndices spec posIndices baseStaged
+      let legal := g.legalTargetsForSlot e.controller (spec.slotAtPos actualPos) selfSource selfStackId stagedSlots
+      legal.any fun t =>
+        t != curT &&
+          (slotIdx + 1 < e.targets.size ||
+            g.validTargetArrayForEntry e obj spec (baseStaged.set! slotIdx t) (allowUnchangedIllegal := true))
+    else false
+  | _, _ => false
+
 /-- Advance to the next target slot of `targets[0]` (`slotIdx + 1`), or commit
 `staged` onto `targets[0]` and move on to `targets[1:]` once all slots of `targets[0]`
 have been answered (CR 707.10c / 115.3 / 115.7d). -/
 def advanceRetarget (g : Game) (p : PlayerId) (targets : Array ObjectId)
-    (slotIdx slotCount : Nat) (staged : Array Target) (strictErrors : Bool) : Game :=
+    (slotIdx slotCount : Nat) (staged : Array Target) (strictErrors : Bool)
+    (mustChange : Bool := false) : Game :=
   if slotIdx + 1 < slotCount then
-    g.change (.pending (.resolutionChoice p (.retargetStackObjects targets (slotIdx + 1) staged strictErrors)))
+    g.change (.pending (.resolutionChoice p (.retargetStackObjects targets (slotIdx + 1) staged strictErrors mustChange)))
   else
     let g :=
       match targets[0]? with
@@ -122,20 +149,21 @@ def advanceRetarget (g : Game) (p : PlayerId) (targets : Array ObjectId)
             let spec := g.targetSpecOf obj
             if g.validTargetArrayForEntry e obj spec staged (allowUnchangedIllegal := true) then
               let g := g.setStackEntryTargets c staged (dividedDamage := e.dividedDamage)
-              if strictErrors then g else g.logMsg "A new target is chosen for the spell"
+              if strictErrors && !mustChange then g else g.logMsg "A new target is chosen for the spell"
             else
-              g.logMsg (if strictErrors then "Those targets stay unchanged" else "That target stays unchanged")
-        | _, _ => if strictErrors then g else g.logMsg "The spell is no longer on the stack"
+              g.logMsg (if strictErrors && !mustChange then "Those targets stay unchanged" else "That target stays unchanged")
+        | _, _ => if strictErrors && !mustChange then g else g.logMsg "The spell is no longer on the stack"
       | none => g
     let rest := targets.extract 1 targets.size
     if rest.isEmpty then g.finishResolutionChoice
-    else g.change (.pending (.resolutionChoice p (.retargetStackObjects rest 0 #[] strictErrors)))
+    else g.change (.pending (.resolutionChoice p (.retargetStackObjects rest 0 #[] strictErrors mustChange)))
 
 /-- Handle `ResolutionChoice.retargetStackObjects` for both strict copy retargeting
-(`strictErrors := true`) and spell-retarget effects (`strictErrors := false`, MSH 722). -/
+(`strictErrors := true`), mandatory retargeting (`mustChange := true`, CR 115.7a),
+and optional spell-retarget effects (`strictErrors := false`, MSH 722). -/
 def retargetStackObjectAtSlot (g : Game) (p : PlayerId) (targets : Array ObjectId)
     (slotIdx : Nat) (staged : Array Target) (strictErrors : Bool)
-    (answer : ChoiceAnswer) : Except String Game := do
+    (answer : ChoiceAnswer) (mustChange : Bool := false) : Except String Game := do
   let some c := targets[0]? | return g.finishResolutionChoice
   let curTargets := (g.stackEntry? c).map (·.targets) |>.getD #[]
   let baseStaged := if staged.isEmpty then curTargets else staged
@@ -144,8 +172,8 @@ def retargetStackObjectAtSlot (g : Game) (p : PlayerId) (targets : Array ObjectI
     match g.findObject? c, g.stackEntry? c with
     | some obj, some e =>
       if slotIdx >= e.targets.size then
-        let g := if strictErrors then g else g.logMsg "That target stays unchanged"
-        return advanceRetarget g p targets slotIdx e.targets.size baseStaged strictErrors
+        let g := if strictErrors && !mustChange then g else g.logMsg "That target stays unchanged"
+        return advanceRetarget g p targets slotIdx e.targets.size baseStaged strictErrors mustChange
       let spec := g.targetSpecOf obj
       let selfSource := obj.sourceId.orElse (fun _ => if obj.zone == .stack then some obj.id else none)
       let selfStackId := if obj.zone == .stack then some obj.id else none
@@ -160,27 +188,32 @@ def retargetStackObjectAtSlot (g : Game) (p : PlayerId) (targets : Array ObjectI
         if strictErrors then throw "Illegal target (CR 601.2c)"
         else
           let g := g.logMsg "That target stays unchanged"
-          return advanceRetarget g p targets slotIdx e.targets.size baseStaged strictErrors
+          return advanceRetarget g p targets slotIdx e.targets.size baseStaged strictErrors mustChange
+      if mustChange && e.targets[slotIdx]? == some t &&
+          hasAlternateLegalTargetForSlot g c slotIdx baseStaged then
+        throw "Must choose a different legal target (CR 115.7a)"
       let nextStaged := baseStaged.set! slotIdx t
       if slotIdx + 1 >= e.targets.size &&
           !g.validTargetArrayForEntry e obj spec nextStaged (allowUnchangedIllegal := true) then
         if strictErrors then throw "Illegal target (CR 601.2c)"
         else
           let g := g.logMsg "That target stays unchanged"
-          return advanceRetarget g p targets slotIdx e.targets.size baseStaged strictErrors
+          return advanceRetarget g p targets slotIdx e.targets.size baseStaged strictErrors mustChange
       let g :=
-        if strictErrors then
+        if strictErrors && !mustChange then
           g.logMsg s!"{(g.player p).name} chooses {g.targetLogName t} as the copy's new target"
         else g
-      return advanceRetarget g p targets slotIdx e.targets.size nextStaged strictErrors
+      return advanceRetarget g p targets slotIdx e.targets.size nextStaged strictErrors mustChange
     | _, _ =>
-      if strictErrors then throw "The copy left the stack"
+      if strictErrors && !mustChange then throw "The copy left the stack"
       else return (g.logMsg "The spell is no longer on the stack").finishResolutionChoice
   match answer with
   | .decline =>
-    return advanceRetarget g p targets slotIdx curTargets.size baseStaged strictErrors
+    if mustChange && hasAlternateLegalTargetForSlot g c slotIdx baseStaged then
+      throw "Must choose a new target (CR 115.7a)"
+    return advanceRetarget g p targets slotIdx curTargets.size baseStaged strictErrors mustChange
   | .objects ids =>
-    if strictErrors && slotIdx == 0 && ids.size > 1 then
+    if strictErrors && !mustChange && slotIdx == 0 && ids.size > 1 then
       let some obj := g.findObject? c | throw "The copy left the stack"
       let some e := g.stackEntry? c | throw "The copy left the stack"
       if ids.size != e.targets.size then
@@ -196,12 +229,14 @@ def retargetStackObjectAtSlot (g : Game) (p : PlayerId) (targets : Array ObjectI
       let g := g.logMsg s!"{(g.player p).name} chooses new targets for the copy"
       let rest := targets.extract 1 targets.size
       if rest.isEmpty then return g.finishResolutionChoice
-      return g.change (.pending (.resolutionChoice p (.retargetStackObjects rest 0 #[] strictErrors)))
+      return g.change (.pending (.resolutionChoice p (.retargetStackObjects rest 0 #[] strictErrors mustChange)))
     else
-      applySingleTarget "Choose a new target, or decline to keep it"
+      applySingleTarget (if mustChange then "Choose a new target (CR 115.7a)"
+        else "Choose a new target, or decline to keep it")
   | .mode _ =>
     applySingleTarget "Illegal target (CR 601.2c)"
-  | _ => throw "Choose a new target, or decline to keep it"
+  | _ => throw (if mustChange then "Choose a new target (CR 115.7a)"
+    else "Choose a new target, or decline to keep it")
 
 /-- Execute `payCostPick` for a proposal `.costPicks` step (either directly or
 after `.counterKinds` resolves ambiguous counter kinds) and continue

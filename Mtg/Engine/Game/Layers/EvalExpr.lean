@@ -458,12 +458,16 @@ private def staticOps (src : GameObject) (colorOf : GameObject → ColorSet)
     (ptOf? : Option (GameObject → Int × Int) := none)
     (kwOf? : Option (GameObject → Array KeywordAbility) := none)
     (triggerSubject? : Option GameObject := none)
-    (hasKwExtra? : Option (GameObject → KeywordTag → Bool) := none) :
+    (hasKwExtra? : Option (GameObject → KeywordTag → Bool) := none)
+    (hasNoAbilities? : Option (Game → GameObject → Bool) := none)
+    (hasManaAbility? : Option (Game → GameObject → Bool) := none) :
     EvalExpr.CharacteristicOps :=
   { colorOf := fun _ o => colorOf o
     ptOf? := ptOf?.map (fun f _ o => f o)
     kwOf? := kwOf?.map (fun f _ o => f o)
     hasKwExtra? := hasKwExtra?.map (fun f _ o kw => f o kw)
+    hasNoAbilities? := hasNoAbilities?
+    hasManaAbility? := hasManaAbility?
     ok := ok
     sourceObj? := some src
     triggerSubjectObj? := triggerSubject?
@@ -488,9 +492,11 @@ def matchStaticPlayerFilterCore (g : Game) (src : GameObject) (srcCtrl : PlayerI
     (kwOf? : Option (GameObject → Array KeywordAbility) := none)
     (triggerSubject? : Option GameObject := none)
     (hasKwExtra? : Option (GameObject → KeywordTag → Bool) := none)
-    (eventIdx? : Option Nat := none) : Bool :=
+    (eventIdx? : Option Nat := none)
+    (hasNoAbilities? : Option (Game → GameObject → Bool) := none)
+    (hasManaAbility? : Option (Game → GameObject → Bool) := none) : Bool :=
   EvalExpr.matchesPlayerFilterWith
-    (staticOps src colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra?)
+    (staticOps src colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? hasNoAbilities? hasManaAbility?)
     g (staticEvalEnv src srcCtrl triggerSubject? eventIdx?) pf p
 
 def evalStaticPlayerExprCore (g : Game) (src : GameObject) (srcCtrl : PlayerId)
@@ -499,9 +505,11 @@ def evalStaticPlayerExprCore (g : Game) (src : GameObject) (srcCtrl : PlayerId)
     (kwOf? : Option (GameObject → Array KeywordAbility) := none)
     (triggerSubject? : Option GameObject := none)
     (hasKwExtra? : Option (GameObject → KeywordTag → Bool) := none)
-    (eventIdx? : Option Nat := none) : Array PlayerId :=
+    (eventIdx? : Option Nat := none)
+    (hasNoAbilities? : Option (Game → GameObject → Bool) := none)
+    (hasManaAbility? : Option (Game → GameObject → Bool) := none) : Array PlayerId :=
   EvalExpr.evalPlayerWith
-    (staticOps src colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra?)
+    (staticOps src colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? hasNoAbilities? hasManaAbility?)
     g (staticEvalEnv src srcCtrl triggerSubject? eventIdx?) pe
 
 def evalStaticPredCore (g : Game) (src : GameObject) (srcCtrl : PlayerId)
@@ -511,9 +519,11 @@ def evalStaticPredCore (g : Game) (src : GameObject) (srcCtrl : PlayerId)
     (kwOf? : Option (GameObject → Array KeywordAbility) := none)
     (triggerSubject? : Option GameObject := none)
     (hasKwExtra? : Option (GameObject → KeywordTag → Bool) := none)
-    (eventIdx? : Option Nat := none) : Bool :=
+    (eventIdx? : Option Nat := none)
+    (hasNoAbilities? : Option (Game → GameObject → Bool) := none)
+    (hasManaAbility? : Option (Game → GameObject → Bool) := none) : Bool :=
   EvalExpr.evalObjectPredWith
-    (staticOps src colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra?)
+    (staticOps src colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? hasNoAbilities? hasManaAbility?)
     g (staticEvalEnv src srcCtrl triggerSubject? eventIdx?) (.live target) pred
 
 def evalStaticObjsCore (g : Game) (src : GameObject) (srcCtrl : PlayerId)
@@ -522,9 +532,11 @@ def evalStaticObjsCore (g : Game) (src : GameObject) (srcCtrl : PlayerId)
     (kwOf? : Option (GameObject → Array KeywordAbility) := none)
     (triggerSubject? : Option GameObject := none)
     (hasKwExtra? : Option (GameObject → KeywordTag → Bool) := none)
-    (eventIdx? : Option Nat := none) : Array GameObject :=
+    (eventIdx? : Option Nat := none)
+    (hasNoAbilities? : Option (Game → GameObject → Bool) := none)
+    (hasManaAbility? : Option (Game → GameObject → Bool) := none) : Array GameObject :=
   (EvalExpr.evalObjectsWith
-    (staticOps src colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra?)
+    (staticOps src colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? hasNoAbilities? hasManaAbility?)
     g (staticEvalEnv src srcCtrl triggerSubject? eventIdx?) expr).map fun
       | .live o => o
       | .lki eo => lkiEventObjectAsGameObject eo
@@ -535,9 +547,11 @@ def evalStaticValCore (g : Game) (src : GameObject) (srcCtrl : PlayerId)
     (kwOf? : Option (GameObject → Array KeywordAbility) := none)
     (triggerSubject? : Option GameObject := none)
     (hasKwExtra? : Option (GameObject → KeywordTag → Bool) := none)
-    (eventIdx? : Option Nat := none) : Int :=
+    (eventIdx? : Option Nat := none)
+    (hasNoAbilities? : Option (Game → GameObject → Bool) := none)
+    (hasManaAbility? : Option (Game → GameObject → Bool) := none) : Int :=
   EvalExpr.evalValueWith
-    (staticOps src colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra?)
+    (staticOps src colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? hasNoAbilities? hasManaAbility?)
     g (staticEvalEnv src srcCtrl triggerSubject? eventIdx?) v
 
 def evalStaticCondCore (g : Game) (src : GameObject) (srcCtrl : PlayerId)
@@ -547,9 +561,11 @@ def evalStaticCondCore (g : Game) (src : GameObject) (srcCtrl : PlayerId)
     (kwOf? : Option (GameObject → Array KeywordAbility) := none)
     (triggerSubject? : Option GameObject := none)
     (hasKwExtra? : Option (GameObject → KeywordTag → Bool) := none)
-    (eventIdx? : Option Nat := none) : Bool :=
+    (eventIdx? : Option Nat := none)
+    (hasNoAbilities? : Option (Game → GameObject → Bool) := none)
+    (hasManaAbility? : Option (Game → GameObject → Bool) := none) : Bool :=
   EvalExpr.evalConditionWith
-    (staticOps src colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra?)
+    (staticOps src colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? hasNoAbilities? hasManaAbility?)
     g (staticEvalEnv src srcCtrl triggerSubject? eventIdx?) c
 
 /-- Check whether `target` matches a static ability's `ObjectFilter` scope (CR 604 / 613),
@@ -558,7 +574,9 @@ def matchesStaticScopeCore (g : Game) (src : GameObject) (srcCtrl : PlayerId)
     (target : GameObject) (sc : ObjectFilter) (colorOf : GameObject → ColorSet)
     (ptOf? : Option (GameObject → Int × Int) := none)
     (kwOf? : Option (GameObject → Array KeywordAbility) := none)
-    (hasKwExtra? : Option (GameObject → KeywordTag → Bool) := none) : Bool :=
+    (hasKwExtra? : Option (GameObject → KeywordTag → Bool) := none)
+    (hasNoAbilities? : Option (Game → GameObject → Bool) := none)
+    (hasManaAbility? : Option (Game → GameObject → Bool) := none) : Bool :=
   if StaticAbility.isScopeSelf sc then
     target.id == src.id && sc.zones.zones.contains target.zone.kind &&
       (target.zone != .battlefield || !target.status.phasedOut)
@@ -573,11 +591,11 @@ def matchesStaticScopeCore (g : Game) (src : GameObject) (srcCtrl : PlayerId)
       match sc.zones.owner with
       | .any => true
       | .matching pf =>
-        g.matchStaticPlayerFilterCore src srcCtrl pf target.owner colorOf (fun _ => true) ptOf? kwOf? none hasKwExtra?
+        g.matchStaticPlayerFilterCore src srcCtrl pf target.owner colorOf (fun _ => true) ptOf? kwOf? none hasKwExtra? none hasNoAbilities? hasManaAbility?
       | .ofPlayer pe =>
-        (g.evalStaticPlayerExprCore src srcCtrl pe colorOf (fun _ => true) ptOf? kwOf? none hasKwExtra?).contains target.owner
+        (g.evalStaticPlayerExprCore src srcCtrl pe colorOf (fun _ => true) ptOf? kwOf? none hasKwExtra? none hasNoAbilities? hasManaAbility?).contains target.owner
     sc.zones.zones.contains target.zone.kind && phaseOk && ownerOk &&
-      g.evalStaticPredCore src srcCtrl target sc.pred colorOf (fun _ => true) ptOf? kwOf? none hasKwExtra?
+      g.evalStaticPredCore src srcCtrl target sc.pred colorOf (fun _ => true) ptOf? kwOf? none hasKwExtra? none hasNoAbilities? hasManaAbility?
 
 end Game
 end Mtg.Engine

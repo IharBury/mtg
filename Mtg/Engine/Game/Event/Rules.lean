@@ -44,6 +44,7 @@ inductive PermanentEvent where
   | designation (object : EventObject) (d : PermanentDesignation) (gained : Bool)
   | exerted (object : EventObject) (actor : PlayerId)                        -- 701.43a
   | exertCleared (object : EventObject) (player : PlayerId)                  -- 701.43a
+  | chosenCopyName (object : EventObject) (card : NamedCopyCard)             -- 707.13 (Garth One-Eye)
 deriving Inhabited, BEq
 
 /-- Who or what receives damage (CR 120.1 / 120.2). -/

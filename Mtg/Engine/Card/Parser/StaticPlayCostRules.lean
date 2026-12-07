@@ -91,6 +91,9 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
       return some (some #[.costModifier none .thisSpell (.reduceGeneric (.const k))])
     return some none
 
+  if sl.low == "this spell costs {1} more to cast for each target beyond the first" then
+    return some (some #[.costModifier none .thisSpell (.increaseGeneric (.binary .sub .targetCount (.const 1)))])
+
   if selfLow.contains "without paying its mana cost" && selfLow.contains "commander" then
     return some (some #[StaticAbility.freeCastIfControlCommander])
 
@@ -277,6 +280,48 @@ private def parsePlayRuleStatic? (cleaned : String) (sl : LowerSlice) (cardName 
   -- Dragon's Smile: `"Once during each of your turns, you may pay {0} rather than pay the mana cost for a spell you cast from exile."`
   if sl.low == "once during each of your turns, you may pay {0} rather than pay the mana cost for a spell you cast from exile" then
     return some #[.costModifier none (.spells .you .anyObject none none #[.battlefield] (some .exile) true true) .alternativeFree]
+
+  -- Darksteel Monolith: `"Once each turn, you may pay {0} rather than pay the mana cost for a colorless spell you cast from your hand."`
+  if sl.low == "once each turn, you may pay {0} rather than pay the mana cost for a colorless spell you cast from your hand" then
+    return some #[.costModifier none (.spells .you (.colorCount .eq 0) none none #[.battlefield] (some .hand) false true) .alternativeFree]
+
+  -- Chromatic Orrery & Quicksilver Elemental: spend mana as though it were mana of any color.
+  if sl.low == "you may spend mana as though it were mana of any color" then
+    return some #[.ruleModifying none (.player (.spendManaAsAnyColor .you none false))]
+  if let some rest := sl.dropPrefixLow? "you may spend " then
+    if let some (colPart, tail) := splitFirstCI? rest " mana as though it were mana of any color" then
+      if let some col := parseColorWord? colPart then
+        let tLow := lower (cleanClause tail)
+        if tLow.isEmpty then
+          return some #[.ruleModifying none (.player (.spendManaAsAnyColor .you (some col) false))]
+        if tLow.startsWith "to pay the activation costs of this " && tLow.endsWith "'s abilities" then
+          return some #[.ruleModifying none (.player (.spendManaAsAnyColor .you (some col) true))]
+
+  -- Ward of Bones: `"Each opponent who controls more <X> than you can't play lands / can't cast <X> spells[. The same is true for ...]"`
+  if let some rest := sl.dropPrefixLow? "each opponent who controls more " then
+    if let some (predStr, tail) := splitFirstCI? rest " than you can't " then
+      if let some np := parseNounPhrase predStr then
+        let tLow := lower (cleanClause tail)
+        if tLow == "play lands" then
+          return some #[.ruleModifying none (.player (.cantPlayLands { relation := .opponent, pred := .controlsMoreThan .you np.filter.pred }))]
+        if let some (castPart, extraPart?) :=
+            (match splitFirstCI? tail ". the same is true for " with
+             | some (a, b) => some (a, some b)
+             | none => some (tail, none)) then
+          if let some spRaw := dropPrefixCI? (cleanClause castPart) "cast " then
+            if let some stem := dropSuffixCI? spRaw " spells" then
+              if let some ct := CardType.ofOracle? (lower stem) then
+                let mkRule (ty : CardType) : StaticAbility :=
+                  .ruleModifying none (.player (.cantCastSpells
+                    { relation := .opponent, pred := .controlsMoreThan .you (.hasType ty) }
+                    (.hasType ty)))
+                let mut rules : Array StaticAbility := #[mkRule ct]
+                if let some extra := extraPart? then
+                  let extraParts := splitTopLevelList extra
+                  for ep in extraParts do
+                    if let some ect := CardType.ofOracle? (lower (cleanClause ep)) then
+                      rules := rules.push (mkRule ect)
+                return some rules
 
   if sl.startsWithLow "during your main phase, each card in your graveyard has beam me up" then
     let mainCond : Condition := .all #[.isYourTurn, .any #[.duringPhase .precombatMain, .duringPhase .postcombatMain]]

@@ -102,6 +102,28 @@ def oraclePhrase : ConjureSpec → String
 
 end ConjureSpec
 
+namespace NamedCopyCard
+
+def name : NamedCopyCard → String
+  | .disenchant => "Disenchant"
+  | .braingeyser => "Braingeyser"
+  | .terror => "Terror"
+  | .shivanDragon => "Shivan Dragon"
+  | .regrowth => "Regrowth"
+  | .blackLotus => "Black Lotus"
+
+def ofOracle? (s : String) : Option NamedCopyCard :=
+  match s.trimAscii.copy.map Char.toLower with
+  | "disenchant" => some .disenchant
+  | "braingeyser" => some .braingeyser
+  | "terror" => some .terror
+  | "shivan dragon" => some .shivanDragon
+  | "regrowth" => some .regrowth
+  | "black lotus" => some .blackLotus
+  | _ => none
+
+end NamedCopyCard
+
 namespace GrantedAbility
 
 /-- `Toxic n` (CR 702.164). -/

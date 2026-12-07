@@ -53,7 +53,8 @@ def hasUniqueManaPayment (g : Game) : Bool :=
             ancestryManaMatters g spend (some prop) ||
             !interest.isEmpty
         let includePoolSpend := anyOutcomeMatters
-        match pool.payUnits? prop.cost spend with
+        let effCost := g.effectiveSpendCost p prop.cost (forSource? := prop.sourceId)
+        match pool.payUnits? effCost spend with
         | some (_, spent0) =>
           let handManaObjs :=
             (g.player p).hand.filterMap fun id =>
@@ -79,7 +80,7 @@ def hasUniqueManaPayment (g : Game) : Bool :=
           else
             let outcome0 := spellManaOutcome g spend (some prop) spent0
             let plainFlips :=
-              canExtraPlainSourcesChangeOutcome g pool #[] prop.cost sources #[]
+              canExtraPlainSourcesChangeOutcome g pool #[] effCost sources #[]
                 spend (some (p, prop)) outcome0
             let nonPlainFlips :=
               g.hasUsableNonPlainManaAbility p (some prop) (includePoolSpending := includePoolSpend) &&
@@ -92,7 +93,7 @@ def hasUniqueManaPayment (g : Game) : Bool :=
             !plainFlips && !nonPlainFlips
         | none =>
           !g.hasUsableNonPlainManaAbility p (some prop) (includePoolSpending := includePoolSpend) &&
-            (uniquePayingSourceSet g pool prop.cost sources spend (some (p, prop))).isSome
+            (uniquePayingSourceSet g pool effCost sources spend (some (p, prop))).isSome
   | _, _ => false
 
 end Game

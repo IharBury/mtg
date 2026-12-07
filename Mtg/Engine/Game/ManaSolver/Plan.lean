@@ -391,15 +391,16 @@ sources cannot pay `prop.cost`. -/
 def planManaPayment (g : Game) (p : PlayerId) (prop : ProposedSpell) : Option ManaPlan :=
   let spend := g.proposedManaSpend prop
   let pool := (g.player p).manaPool
-  if pool.canPay prop.cost spend then some { steps := #[] }
+  let effCost := g.effectiveSpendCost p prop.cost (forSource? := prop.sourceId)
+  if pool.canPay effCost spend then some { steps := #[] }
   else
     let sources := g.manaSourcesForProposed p prop
     let avoidArtifacts : Bool :=
       prop.kind == .activatedAbility &&
         prop.activation.any (fun ab => (costPicksOf ab).contains .tapTwoUntappedArtifacts)
     let prepared := sources.filterMap fun (src, types) =>
-      g.prepareManaSource src types prop.cost spend (some prop) (needSingleTapResolution := true)
-    findCostPreservingPrepared? g pool prop.cost prepared spend (some (p, prop)) #[]
+      g.prepareManaSource src types effCost spend (some prop) (needSingleTapResolution := true)
+    findCostPreservingPrepared? g pool effCost prepared spend (some (p, prop)) #[]
       (avoidArtifacts := avoidArtifacts) (needPlan := true)
 
 /-- Plan a complete sequence of plain `{T}` mana activations to pay a standalone
@@ -407,11 +408,12 @@ def planManaPayment (g : Game) (p : PlayerId) (prop : ProposedSpell) : Option Ma
 def planStandaloneManaPayment (g : Game) (p : PlayerId) (cost : ManaCost)
     (spend : ManaSpend := {}) : Option ManaPlan :=
   let pool := (g.player p).manaPool
-  if pool.canPay cost spend then some { steps := #[] }
+  let effCost := g.effectiveSpendCost p cost none
+  if pool.canPay effCost spend then some { steps := #[] }
   else
     let prepared := (g.manaSources p).filterMap fun (src, types) =>
-      g.prepareManaSource src types cost spend none (needSingleTapResolution := true)
-    g.planPrepared pool prepared cost spend (avoidArtifacts := false)
+      g.prepareManaSource src types effCost spend none (needSingleTapResolution := true)
+    g.planPrepared pool prepared effCost spend (avoidArtifacts := false)
 
 /-- Next plain `{T}` mana choice to activate for `prop` (supporting both
 `.tapForMana` single-type taps and mixed-color `.combination` tuples via
@@ -420,6 +422,7 @@ def preferredManaTapChoice (g : Game) (p : PlayerId) (prop : ProposedSpell) :
     Option (GameObject × TapManaChoice) :=
   let spend := g.proposedManaSpend prop
   let pool := (g.player p).manaPool
+  let effCost := g.effectiveSpendCost p prop.cost (forSource? := prop.sourceId)
   let avoidArtifacts : Bool :=
     prop.kind == .activatedAbility &&
       prop.activation.any (fun ab => (costPicksOf ab).contains .tapTwoUntappedArtifacts)
@@ -428,9 +431,9 @@ def preferredManaTapChoice (g : Game) (p : PlayerId) (prop : ProposedSpell) :
     | some plan =>
       if plan.steps.isEmpty then none
       else
-        let helpful := plan.steps.filter (fun (_, ch) => choiceHelpsPay pool ch prop.cost spend)
+        let helpful := plan.steps.filter (fun (_, ch) => choiceHelpsPay pool ch effCost spend)
         let cands := if helpful.isEmpty then plan.steps else helpful
-        let pc := parseManaCost prop.cost
+        let pc := parseManaCost effCost
         let poolVec := pool.spendableVec spend
         let meetsRequiredColor (ch : TapManaChoice) : Bool :=
           match ch.primaryType with
@@ -459,7 +462,7 @@ def preferredManaTapChoice (g : Game) (p : PlayerId) (prop : ProposedSpell) :
         (poolSources : Array (GameObject × Array ManaType)) : Option (GameObject × TapManaChoice) :=
       candSources.foldl (fun acc (src, types) =>
         let others := poolSources.filter (fun (o, _) => o.id != src.id) |>.toList
-        match g.preferredManaChoice p src types prop.cost others spend (some prop) with
+        match g.preferredManaChoice p src types effCost others spend (some prop) with
         | none => acc
         | some ch =>
           match acc with

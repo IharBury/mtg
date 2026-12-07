@@ -356,9 +356,18 @@ private def parseCdaAndRuleStatic? (cond? : Option Condition) (b1Sl : LowerSlice
     if let some cs := parseCostSpec costStr then
       return some #[.ruleModifying cond? (.combat (.attackTax (.hasType .creature) .you cs))]
   if let some rest := b1Sl.dropPrefixLow? "no more than " then
+    if let some (nPart, tail) := (splitFirstUnquotedCI? rest " creatures can block ").orElse
+        (fun _ => splitFirstUnquotedCI? rest " creature can block ") then
+      if let some n := parseNatWord? nPart then
+        let tLow := lower (cleanClause tail)
+        if tLow == "each combat" || tLow.isEmpty then
+          return some #[.ruleModifying cond? (.combat (.maxBlockersEachCombat n))]
     if let some (nPart, tail) := (splitFirstUnquotedCI? rest " creatures can attack ").orElse
         (fun _ => splitFirstUnquotedCI? rest " creature can attack ") then
       if let some n := parseNatWord? nPart then
+        let tLow := lower (cleanClause tail)
+        if tLow == "each combat" || tLow.isEmpty then
+          return some #[.ruleModifying cond? (.combat (.maxAttackersEachCombat n))]
         let subjStr := (dropSuffixCI? tail " each combat").getD tail
         let sLow := lower subjStr
         if sLow == "you" then

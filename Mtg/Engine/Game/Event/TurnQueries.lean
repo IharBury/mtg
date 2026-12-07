@@ -618,5 +618,50 @@ def exertedThisTurn (events : Array GameEvent) (turn : Nat) (obj : ObjectId)
     | .rules (.permanent (.exerted eo _)) => eo.id == some obj
     | _ => false) lo hi
 
+/-- Number of spells cast by any player on `turn` before `spellId` was cast
+(CR 702.40a Storm). Counts spells from any zone even if countered, excludes
+uncast copies, and stops at `spellId`'s own `.spellCast` event so spells cast
+in response to Storm are not counted. -/
+def spellsCastBefore (events : Array GameEvent) (turn : Nat) (spellId? : Option ObjectId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Nat := Id.run do
+  let hi' := min hi events.size
+  let mut n := 0
+  for i in [lo:hi'] do
+    let e := events[i]!
+    if e.turn == turn then
+      match e.change with
+      | .rules (.cast (.spellCast sp _ _)) =>
+        if spellId?.isSome && sp.id == spellId? then
+          return n
+        n := n + 1
+      | _ => pure ()
+  return n
+
+/-- Whether `targetId` was dealt > 0 damage by `sourceId` on `turn` (Sengir Vampire,
+CR 120.4 / Ruling 2409–2410). -/
+def wasDealtDamageByThisTurn (events : Array GameEvent) (turn : Nat)
+    (sourceId targetId : ObjectId) (lo : Nat := 0) (hi : Nat := events.size) : Bool :=
+  anyTurnRange events turn (fun e =>
+    match e.change with
+    | .rules (.damage (.dealt pkts)) =>
+      pkts.any fun pkt =>
+        pkt.amount > 0 && pkt.source.id == some sourceId &&
+          match pkt.recipient with
+          | .permanent o => o.id == some targetId
+          | _ => false
+    | _ => false) lo hi
+
+/-- Whether a once-each-turn static alternative cost from `sourceId` (e.g. Darksteel
+Monolith) has already been used on `turn`. -/
+def usedStaticAltCostSourceThisTurn (events : Array GameEvent) (turn : Nat)
+    (sourceId : ObjectId) (lo : Nat := 0) (hi : Nat := events.size) : Bool :=
+  anyTurnRange events turn (fun e =>
+    match e.change with
+    | .rules (.cast (.announced _ _ _ costs)) =>
+      costs.any fun
+        | .staticAltCostSource sid => sid == sourceId
+        | _ => false
+    | _ => false) lo hi
+
 end GameEvent
 end Mtg.Engine

@@ -512,7 +512,8 @@ def canPaySpellCostFromSources (g : Game) (p : PlayerId) (spellObj : GameObject)
       isCommander := spellObj.isCommander }
   let sources :=
     ((g.manaSources p).filter (fun (src, _) => !excludeIds.contains src.id)).toList
-  g.canPayFromSources (g.player p).manaPool cost sources spend (prop? := prop?)
+  let effCost := g.effectiveSpendCost p cost none
+  g.canPayFromSources (g.player p).manaPool effCost sources spend (prop? := prop?)
 
 /-- Multi-choice `canPayFromSources` counterpart of `canPayAnnouncedAdditional`:
 whether `p` can satisfy `o`'s mandatory behold/sacrifice/discard-or-pay-generic
@@ -546,7 +547,8 @@ def canPayAbilityCostFromSources (g : Game) (p : PlayerId) (o : GameObject)
     else ManaSpend.forAbility (g.types o) (g.supertypes o) (g.subtypes o) (equip := ab.isEquip)
   let sources :=
     ((g.manaSources p).filter (fun (src, _) => !excludeIds.contains src.id)).toList
-  g.canPayFromSources (g.player p).manaPool cost sources spend (prop? := prop?)
+  let effCost := g.effectiveSpendCost p cost (if isTurnFaceUp then none else some o.id)
+  g.canPayFromSources (g.player p).manaPool effCost sources spend (prop? := prop?)
 
 /-- Shared Morph face-down cast legality check (CR 702.37a,c / 708.2) parameterized
 by the caller's cost-affordability predicate `canPay morphObj perm?`. -/

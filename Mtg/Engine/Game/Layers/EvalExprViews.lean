@@ -99,6 +99,8 @@ structure CharacteristicOps where
   ptOf? : Option (Game → GameObject → Int × Int) := none
   kwOf? : Option (Game → GameObject → Array KeywordAbility) := none
   hasKwExtra? : Option (Game → GameObject → KeywordTag → Bool) := none
+  hasNoAbilities? : Option (Game → GameObject → Bool) := none
+  hasManaAbility? : Option (Game → GameObject → Bool) := none
   ok : GameObject → Bool := fun _ => true
   sourceObj? : Option GameObject := none
   triggerSubjectObj? : Option GameObject := none
@@ -364,6 +366,10 @@ def viewChosenColor? : ObjectView → Option Color
   | .live o => o.status.chosenColor
   | .lki eo => eo.chosenColor
 
+def viewChosenCardType? : ObjectView → Option CardType
+  | .live o => o.status.chosenCardType
+  | .lki eo => eo.chosenCardType
+
 def viewChosenName? : ObjectView → Option String
   | .live o => o.status.chosenName
   | .lki eo => eo.chosenName
@@ -440,6 +446,41 @@ def viewStatWith? (ops : CharacteristicOps) (st : Game) (v : ObjectView) (kind :
   | .lki eo, .defense =>
     if eo.faceDown && (eo.zone == .battlefield || eo.zone == .stack) then none
     else ((eo.copiable.orElse (fun _ => eo.printed)).bind (·.defense)).map Int.ofNat
+  | .live o, .powerPlusToughness =>
+    let hasP := st.isCreature o || (o.zone != .battlefield && (st.baseCard o).power.isSome)
+    let hasT := st.isCreature o || (o.zone != .battlefield && (st.baseCard o).toughness.isSome)
+    if !hasP || !hasT then none
+    else if o.isLkiSnapshot then
+      match o.printed.powerValue, o.printed.toughnessValue with
+      | some p, some t => some (p + t)
+      | _, _ => none
+    else match ops.ptOf? with
+      | some f =>
+        let (p, t) := f st o
+        some (p + t)
+      | none =>
+        let bc := st.baseCard o
+        let p := if o.status.faceDown && o.isOnBattlefield then 2 else bc.powerValue.getD 0
+        let t := if o.status.faceDown && o.isOnBattlefield then 2 else bc.toughnessValue.getD 0
+        some (p + t)
+  | .lki eo, .powerPlusToughness =>
+    let p? :=
+      if eo.hasType .creature then eo.power
+      else if eo.zone != .battlefield &&
+          !(eo.faceDown && eo.zone == .stack) &&
+          ((eo.copiable.orElse (fun _ => eo.printed)).bind (·.power)).isSome then
+        eo.power.orElse (fun _ => (eo.copiable.orElse (fun _ => eo.printed)).bind (·.powerValue))
+      else none
+    let t? :=
+      if eo.hasType .creature then eo.toughness
+      else if eo.zone != .battlefield &&
+          !(eo.faceDown && eo.zone == .stack) &&
+          ((eo.copiable.orElse (fun _ => eo.printed)).bind (·.toughness)).isSome then
+        eo.toughness.orElse (fun _ => (eo.copiable.orElse (fun _ => eo.printed)).bind (·.toughnessValue))
+      else none
+    match p?, t? with
+    | some p, some t => some (p + t)
+    | _, _ => none
 
 /-- Mana cost of `v` for devotion / mana-symbol counting (CR 202.1 / 700.5 / 708.2a). -/
 def viewManaCost (st : Game) : ObjectView → ManaCost

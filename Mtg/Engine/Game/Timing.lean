@@ -1,4 +1,5 @@
 import Mtg.Engine.Game.EvalExpr
+import Mtg.Engine.Game.Layers.CombatQueries
 import Mtg.Engine.Game.Layers.PlayPermissions
 
 /-!
@@ -133,7 +134,7 @@ def landPlaysAllowed (g : Game) (p : PlayerId) : Nat :=
 
 /-- Lands remaining this turn (CR 305.2 / 305.3 / 116.2a). -/
 def canPlayLand (g : Game) (p : PlayerId) : Bool :=
-  g.asSorcery? p && g.loggedLandsPlayed p < g.landPlaysAllowed p
+  g.asSorcery? p && !g.playerCantPlayLands p && g.loggedLandsPlayed p < g.landPlaysAllowed p
 
 /-- Actual spell mana value of `card` cast as `face` (CR 118.9c / 202.3e / 702.37c). -/
 def actualCastManaValue (g : Game) (card : GameObject) (face : CardDef) : Nat :=
@@ -686,6 +687,33 @@ def playLandZoneError (g : Game) (p : PlayerId) (o : GameObject) : String :=
     "You may not play that card from the top of your library"
   else
     "That card is not in your hand"
+
+/-- Rewrite colored/hybrid/twobrid/phyrexian symbols to `{1}` while preserving
+`{C}` colorless mana requirements (Chromatic Orrery, Ruling 2483). -/
+def manaCostAsAnyColor (cost : ManaCost) : ManaCost :=
+  { symbols := cost.symbols.map fun
+      | .colored _ | .hybrid _ _ | .twobrid _ | .phyrexian _ => .generic 1
+      | s => s }
+
+/-- Rewrite non-`c` colored/phyrexian symbols to `{d/c}` hybrid so `c` mana may
+be spent as though it were mana of any color (Quicksilver Elemental). -/
+def manaCostColorAsAnyColor (c : Color) (cost : ManaCost) : ManaCost :=
+  { symbols := cost.symbols.map fun
+      | .colored d => if d == c then .colored d else .hybrid d c
+      | .phyrexian d => if d == c then .phyrexian d else .hybrid d c
+      | s => s }
+
+/-- Effective mana cost for pool/flow payment after applying active
+`spendManaAsAnyColor` effects for `p` (Chromatic Orrery, Quicksilver Elemental). -/
+def effectiveSpendCost (g : Game) (p : PlayerId) (cost : ManaCost)
+    (forSource? : Option ObjectId := none) : ManaCost :=
+  if g.playerCanSpendManaAsAnyColor p none forSource? then
+    manaCostAsAnyColor cost
+  else
+    Color.all.foldl (fun acc c =>
+      if g.playerCanSpendManaAsAnyColor p (some c) forSource? then
+        manaCostColorAsAnyColor c acc
+      else acc) cost
 
 end Game
 end Mtg.Engine

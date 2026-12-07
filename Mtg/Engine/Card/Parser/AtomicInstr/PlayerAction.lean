@@ -64,6 +64,9 @@ private def standaloneIdiomMap : Std.HashMap String (Instruction × Bool) :=
     ("there is an additional combat phase after this phase", (.turn (.extraPhase .combat true), false)),
     ("there is an additional combat phase", (.turn (.extraPhase .combat false), false)),
     ("end the combat phase", (.turn (.endPhase .combat), false)),
+    ("end the turn", (.turn .endTurn, false)),
+    ("the player whose turn it is may end the turn", (.optional .activePlayer none (.turn .endTurn) .noop, false)),
+    ("the active player may end the turn", (.optional .activePlayer none (.turn .endTurn) .noop, false)),
     ("take an extra turn after this one", (.turn (.extraTurn .you none), false)),
     ("that player gets an additional upkeep step after this step", (.turn (.extraStep .upkeep true), false)),
     ("after this step, there is an additional upkeep step", (.turn (.extraStep .upkeep true), false)),
@@ -76,6 +79,10 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
     Option (Instruction × Bool × DiscourseCtx) := Id.run do
   if let some (instr, bindable) := standaloneIdiomMap.get? sl.low then
     return some (instr, bindable, ctx)
+  if let some rest := (sl.dropPrefixLow? "change the target of ").orElse
+      (fun _ => sl.dropPrefixLow? "choose new targets for ") then
+    if let some (obj, ctx1) := parseObjWithCtx ctx rest then
+      return some (.stack (.chooseNewTargets obj false), false, ctx1)
   if let some invWho := sl.dropSuffixLow? " investigates" then
     if let some (who, ctx1) := parsePlayerWithCtx ctx invWho then
       return some (Instruction.createTokensFixed .clue 1 who, true, ctx1)
@@ -196,6 +203,14 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
       return some (.noop, false, ctx2)
   return none
 
+private def rebindManaTriggerTr : AstTransform := {
+  expr := {
+    onObjectPred := fun
+      | .shares ch .this => .shares ch .triggerSubject
+      | other => other
+  }
+}
+
 @[noinline] private def parseOtherPlayerStackLead? (ctx : DiscourseCtx) (norm : String)
     (sl : LowerSlice) (lead : String) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
   match lead with
@@ -210,7 +225,11 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
       match sl.dropPrefixLow? "add an additional " with
       | some r => "Add " ++ r
       | none => norm
-    if let some mp := parseManaProductionSpec #[addNorm] ctx.cardName then
+    if let some mp0 := parseManaProductionSpec #[addNorm] ctx.cardName then
+      let mp :=
+        if ctx.isTrigger && !ctx.isSelfTrigger then
+          rebindManaTriggerTr.mapManaProductionSpec mp0
+        else mp0
       return some (.player (.addMana .you mp), false, ctx)
     return none
   | "scry" =>
@@ -286,8 +305,9 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
               | none => (rest, .const 1)
             else (rest, .const 1)
           | none => (rest, .const 1)
+      let chooseOne := (lower objStr).startsWith "a card exiled with "
       if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
-        return some (.stack (.copyStackObject obj copies false), true, ctx1)
+        return some (.stack (.copyStackObject obj copies false none chooseOne), true, ctx1)
     return none
   | "flip" =>
     if sl.low == "flip a coin" then
@@ -304,7 +324,14 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
           dPre.toNat?.orElse fun _ => parseNatWord? dPre
         else none
       if let some sides := sides? then
-        return some (.player (.rollDie .you sides), true, ctx)
+        return some (.player (.rollDie .you sides (.const 1)), true, ctx)
+      if let some cntStr := (dropSuffixCI? dieRest " six-sided dice").orElse
+          (fun _ => dropSuffixCI? dieRest " 6-sided dice") then
+        if let some cnt := parseValueWithCtx ctx cntStr then
+          return some (.player (.rollDie .you 6 cnt), true, ctx)
+      if let some cntStr := dropSuffixCI? dieRest " d20s" then
+        if let some cnt := parseValueWithCtx ctx cntStr then
+          return some (.player (.rollDie .you 20 cnt), true, ctx)
     return none
   | "take" =>
     if sl.startsWithLow "take an extra turn" then
@@ -428,6 +455,9 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
         if let some v := parseValueWithCtx ctx1 nStr then
           return some (.life (.gain who v), true, ctx1)
   if let some (whoStr, tail) := (sl.splitFirstLow? " loses ").orElse (fun _ => sl.splitFirstLow? " lose ") then
+    if lower (cleanClause tail) == "all unspent mana" then
+      if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+        return some (.player (.emptyManaPool who), false, ctx1)
     if let some (lifePart, eachPart) := splitFirstUnquotedCI? tail " life for each " then
       if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
         if let some baseV := parseValueWithCtx ctx1 lifePart then
@@ -455,6 +485,17 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
       if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
         if let some v := parseValueWithCtx ctx1 nStr then
           return some (.life (.lose who v), true, ctx1)
+  if let some (whoStr, tail0) := (sl.splitFirstLow? " adds an additional ").orElse
+      (fun _ => (sl.splitFirstLow? " adds ").orElse
+        (fun _ => (sl.splitFirstLow? " add an additional ").orElse
+          (fun _ => sl.splitFirstLow? " add "))) then
+    if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+      if let some mp0 := parseManaProductionSpec #["Add " ++ tail0] ctx.cardName then
+        let mp :=
+          if ctx.isTrigger && !ctx.isSelfTrigger then
+            rebindManaTriggerTr.mapManaProductionSpec mp0
+          else mp0
+        return some (.player (.addMana who mp), false, ctx1)
   if let some (whoStr, tail) := (sl.splitFirstLow? " creates ").orElse (fun _ => sl.splitFirstLow? " create ") then
     if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
       if let some (spec, mods, ctx2) := parseTokenDesc? qp ctx1 tail parseObjWithCtx then

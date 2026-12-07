@@ -18,7 +18,9 @@ def fullOps : CharacteristicOps :=
   { colorOf := Game.colors
     ptOf? := some Game.snapshotPT
     kwOf? := some Game.currentKeywords
-    hasKwExtra? := some Game.liveObjectHasExtraKeyword }
+    hasKwExtra? := some Game.liveObjectHasExtraKeyword
+    hasNoAbilities? := some Game.objectHasNoAbilities
+    hasManaAbility? := some Game.objectHasManaAbility }
 
 /-- Resolve the `ObjectId`s associated with an `ObjectRef`. -/
 @[inline] def resolveRefIds (g : Game) (env : EvalEnv) (ref : ObjectRef) : Array ObjectId :=

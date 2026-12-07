@@ -520,12 +520,26 @@ def expand : KeywordAbility → ExpandedKeyword
           pattern := .lastCounterRemoved .time (.sameAs .this)
           effect := { body := Instruction.sacrifice .this } }
       ] }
+  -- CR 702.40a: Storm (cast trigger copying this spell for each other spell cast before it this turn)
+  | .simple .storm =>
+    { triggeredAbilities := #[{
+        word := .when
+        pattern := .castSpell .you (.sameAs .this)
+        activeZones := #[.stack]
+        effect := {
+          body := .stack (.copyStackObject .this (.castCount .storm .this) true) } }] }
+  -- CR 702.96a: Overload [cost] (alternative casting cost replacing "target" with "each")
+  | .overload cost =>
+    { alternativeCosts := #[{
+        cost
+        fromZones := #[.hand, .graveyard, .exile, .library, .command]
+        keywordTag? := some .overload }] }
   -- CR 702.194a: Teamwork N (optional additional cost)
   | .teamwork count =>
     { additionalCosts := #[AdditionalCostSpec.opt (CostSpec.teamworkCost count) (some .teamwork)] }
   -- Evergreen combat / evasion / targeting / cast-timing / mana-assist / sunburst / rebound
-  -- / assist / start your engines! / partner keywords are evaluated directly from
-  -- `CardDef.keywords` / `effectiveKeywords`.
+  -- / assist / start your engines! / partner / delve / dredge keywords are evaluated directly
+  -- from `CardDef.keywords` / `effectiveKeywords`.
   | _ => {}
 
 /-- Pure CR 702.1 expansion of an entire keyword array, preserving multiplicity. -/

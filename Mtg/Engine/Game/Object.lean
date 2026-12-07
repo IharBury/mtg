@@ -37,6 +37,13 @@ structure StepOutcome where
   chosenParity? : Option Bool := none
   chosenKeywords : Array KeywordAbility := #[]
   succeeded : Bool := false
+  /-- Maximum number of objects moved by any single player in this step (Windfall). -/
+  maxMovedPerPlayer : Nat := 0
+  /-- Count of odd / even die results rolled in this step (Clown Car). -/
+  oddCount : Nat := 0
+  evenCount : Nat := 0
+  /-- Secondary player group captured by a step (e.g. Wheel of Misfortune non-lowest bidders). -/
+  secondaryPlayers : Array PlayerId := #[]
 deriving Inhabited, BEq
 
 /-- A target chosen while casting a spell or putting an ability on the stack
@@ -402,6 +409,9 @@ inductive ReplacementEffectKind where
   | discardToGraveyardDeclineLeng        -- 614.1a (Library of Leng decline)
   | entersTappedGlobal                   -- 614.1c (Root Maze)
   | preventAllCombatDamage               -- 615 (Darkness)
+  | winOnEmptyLibraryDraw                -- 104.2b / 614.1a (Laboratory Maniac)
+  | dredgeDraw (cardId : ObjectId) (n : Nat) -- 702.52a (Dredge)
+  | declineDredgeDraw                    -- 702.52a (decline optional Dredge)
 deriving DecidableEq, Inhabited, BEq
 
 /-- Identifier for a replacement or prevention effect (CR 614 / 615). -/

@@ -139,6 +139,9 @@ def foldPlayerPred {α : Type} (f : ExprFold α) (acc : α) (p : PlayerPred) : �
   | .controls flt minC =>
     let acc := foldObjectFilter f acc flt
     if f.shortCircuit acc then acc else foldValueExpr f acc minC
+  | .controlsMoreThan who pred =>
+    let acc := foldPlayerExpr f acc who
+    if f.shortCircuit acc then acc else foldObjectPred f acc pred
   | .matchesExpr who => foldPlayerExpr f acc who
 termination_by sizeOf p
 
@@ -149,7 +152,7 @@ def foldPlayerExpr {α : Type} (f : ExprFold α) (acc : α) (pe : PlayerExpr) : 
     match pe with
     | .you | .activePlayer | .defendingPlayer | .monarch | .target _ | .triggerPlayer _
     | .enchantedPlayer => acc
-    | .stepPlayers v => f.onVar v acc
+    | .stepPlayers v | .stepSecondaryPlayers v => f.onVar v acc
     | .controllerOf obj | .ownerOf obj => foldObjectExpr f acc obj
     | .matching _ pred => foldPlayerPred f acc pred
     | .chosenBy ch _ flt =>
@@ -201,6 +204,7 @@ termination_by sizeOf zs
 def foldObjectHistoryPred {α : Type} (f : ExprFold α) (acc : α) (h : ObjectHistoryPred) : α :=
   match h with
   | .enteredThisTurn | .enteredFrom _ _ | .attackedThisTurn | .wasDealtDamageThisTurn
+  | .wasDealtDamageByThisThisTurn
   | .putIntoGraveyardFromBattlefieldThisTurn | .putIntoGraveyardFromAnywhereThisTurn
   | .putIntoGraveyardFromLibraryThisTurn | .drawnThisTurn => acc
   | .dealtDamageThisTurn _ rec? _ =>
@@ -275,7 +279,7 @@ def foldValueExpr {α : Type} (f : ExprFold α) (acc : α) (ve : ValueExpr) : α
   if f.shortCircuit acc then acc
   else
     match ve with
-    | .const _ | .chosenX | .eventAmount | .chosenNumberOnSource => acc
+    | .const _ | .chosenX | .eventAmount | .targetCount | .chosenNumberOnSource => acc
     | .stepMetric _ v => f.onVar v acc
     | .objectStat _ o | .counterCount _ o | .aggregate _ _ o | .basicLandTypeCount o
     | .cardTypeCount o | .subtypeCount _ o | .colorCountAmong o | .manaSymbols _ o
@@ -431,6 +435,7 @@ def mapPlayerPred (tr : ExprTransform) (p : PlayerPred) : PlayerPred :=
     | .isDefendingPlayer => .isDefendingPlayer
     | .metric m op rhs => .metric m op (mapValueExpr tr rhs)
     | .controls flt minC => .controls (mapObjectFilter tr flt) (mapValueExpr tr minC)
+    | .controlsMoreThan who pred => .controlsMoreThan (mapPlayerExpr tr who) (mapObjectPred tr pred)
     | .isSeat idx => .isSeat idx
     | .thatPlayer => .thatPlayer
     | .matchesExpr who => .matchesExpr (mapPlayerExpr tr who)
@@ -449,6 +454,7 @@ def mapPlayerExpr (tr : ExprTransform) (pe : PlayerExpr) : PlayerExpr :=
     | .ownerOf obj => .ownerOf (mapObjectExpr tr obj)
     | .triggerPlayer role => .triggerPlayer role
     | .stepPlayers v => .stepPlayers (tr.onVar v)
+    | .stepSecondaryPlayers v => .stepSecondaryPlayers (tr.onVar v)
     | .matching rel pred => .matching rel (mapPlayerPred tr pred)
     | .chosenBy ch cnt flt => .chosenBy (mapPlayerExpr tr ch) cnt (mapPlayerFilter tr flt)
     | .randomPlayer flt => .randomPlayer (mapPlayerFilter tr flt)
@@ -503,6 +509,7 @@ def mapObjectHistoryPred (tr : ExprTransform) (h : ObjectHistoryPred) : ObjectHi
     let rec'? := match rec? with | none => none | some r => some (mapRecipientFilter tr r)
     .dealtDamageThisTurn co rec'? tto
   | .wasDealtDamageThisTurn => .wasDealtDamageThisTurn
+  | .wasDealtDamageByThisThisTurn => .wasDealtDamageByThisThisTurn
   | .receivedCounterThisTurn k? bp? =>
     let bp'? := match bp? with | none => none | some p => some (mapPlayerFilter tr p)
     .receivedCounterThisTurn k? bp'?
@@ -586,6 +593,7 @@ def mapValueExpr (tr : ExprTransform) (ve : ValueExpr) : ValueExpr :=
     | .const n => .const n
     | .chosenX => .chosenX
     | .eventAmount => .eventAmount
+    | .targetCount => .targetCount
     | .objectStat k obj => .objectStat k (mapObjectExpr tr obj)
     | .counterCount k? obj => .counterCount k? (mapObjectExpr tr obj)
     | .aggregate op m objs => .aggregate op m (mapObjectExpr tr objs)
@@ -688,6 +696,7 @@ private def mentionsTargetFold : ExprFold Bool := {
   onObjectRef := fun r acc => acc || match r with | .target _ => true | _ => false
   onPlayerExpr := fun p acc => acc || match p with | .target _ => true | _ => false
   onObjectExpr := fun o acc => acc || match o with | .target _ | .allTargets => true | _ => false
+  onValueExpr := fun v acc => acc || v == .targetCount
 }
 
 /-- Whether `v` references a chosen target (`ObjectExpr.target` / `PlayerExpr.target`),

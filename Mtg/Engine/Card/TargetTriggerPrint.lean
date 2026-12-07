@@ -404,8 +404,13 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
         | .inZones { owner := .matching pf, .. } =>
           if pf == PlayerFilter.you then "your graveyard" else "a graveyard"
         | _ => "a graveyard"
-      if batch then s!"{s} are put into {gy} from anywhere"
-      else s!"{s} is put into {gy} from anywhere"
+      let fromS :=
+        match fromZ with
+        | .inZones { zones := #[.library], owner := .matching pf } =>
+          if pf == PlayerFilter.you then "from your library" else "from a library"
+        | _ => "from anywhere"
+      if batch then s!"{s} are put into {gy} {fromS}"
+      else s!"{s} is put into {gy} {fromS}"
     else
       s!"{s} changes zones"
   | .createTokens who tp =>

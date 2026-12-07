@@ -58,6 +58,15 @@ partial def evalPlayerPredWith (ops : CharacteristicOps) (g : Game) (env : EvalE
       | some (_, tp) => p == tp
       | none => true
     | .matchesExpr who => (evalPlayerWith ops g env who).contains p
+    | .controlsMoreThan other pred =>
+      let countFor (q : PlayerId) : Nat :=
+        let subEnv := { env with controller := q }
+        let objs := evalObjectsWith ops g subEnv
+          (.inZones .battlefield (.all #[pred, .controlledBy .you]))
+        objs.size
+      let myCnt := countFor p
+      let others := evalPlayerWith ops g env other
+      !others.isEmpty && others.all fun q => myCnt > countFor q
 
 /-- Whether living player `p` (or a departed player when `allowLost` is set for
 LKI permanent queries) satisfies `pf` under `(ops, env)`. -/
@@ -152,6 +161,8 @@ partial def evalPlayerWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
       | _ => #[]
   | .stepPlayers v =>
     (env.stepOutcome? v).map (·.players) |>.getD #[]
+  | .stepSecondaryPlayers v =>
+    (env.stepOutcome? v).map (·.secondaryPlayers) |>.getD #[]
   | .matching rel pred =>
     evalPlayerFilterWith ops g env { relation := rel, pred }
   | .chosenBy _ _ filter =>
@@ -290,6 +301,49 @@ partial def evalObjectPredWith (ops : CharacteristicOps) (g : Game) (env : EvalE
   | .isKind .permanentCard => viewIsPermanentCard st v
   | .isKind .spell => viewIsSpell st v
   | .isKind .modalSpell => viewIsModalSpell st v
+  | .isKind .singleTargetSpell =>
+    viewIsSpell st v &&
+      match v.id? with
+      | some oid =>
+        match st.stack.find? (·.objectId == oid) with
+        | some entry => entry.targets.size == 1
+        | none =>
+          match GameEvent.lastKnownTargetsOf? st.events oid with
+          | some ts => ts.size == 1
+          | none => false
+      | none => false
+  | .isKind .noAbilities =>
+    match v with
+    | .live o =>
+      match ops.hasNoAbilities? with
+      | some f => f st o
+      | none =>
+        let bc := st.baseCard o
+        Game.isFaceDownMasked o ||
+          (bc.keywords.isEmpty && bc.activatedAbilities.isEmpty &&
+            bc.triggeredAbilities.isEmpty && bc.staticAbilities.isEmpty)
+    | .lki eo =>
+      match eo.copiable.orElse (fun _ => eo.printed) with
+      | some bc =>
+        bc.keywords.isEmpty && bc.activatedAbilities.isEmpty &&
+          bc.triggeredAbilities.isEmpty && bc.staticAbilities.isEmpty
+      | none => false
+  | .isKind .hasManaAbility =>
+    match v with
+    | .live o =>
+      match ops.hasManaAbility? with
+      | some f => f st o
+      | none =>
+        (st.baseCard o).allActivatedAbilities.any (·.isManaAbility) ||
+          (o.isOnBattlefield && (st.subtypes o).any (fun s => s.basicLandManaColor?.isSome))
+    | .lki eo =>
+      match eo.copiable.orElse (fun _ => eo.printed) with
+      | some bc => bc.allActivatedAbilities.any (·.isManaAbility)
+      | none => false
+  | .isKind .ofChosenCardType =>
+    match (sourceViewWith? ops g env).bind viewChosenCardType? with
+    | some ct => (viewTypes st v).contains ct
+    | none => false
   | .tapped want => viewTapped v == want
   | .phasedOut want => viewPhasedOut v == want
   | .combatRole role => evalCombatRoleWith ops g env v role
@@ -510,6 +564,12 @@ partial def evalObjectPredWith (ops : CharacteristicOps) (g : Game) (env : EvalE
                   | .permanent eo | .battle eo => eo.id == some oid
                   | .player _ => false
             | _ => false) lo hi
+    | .wasDealtDamageByThisThisTurn =>
+      match v.id?, (ops.sourceObj?.map (·.id)).orElse (fun _ => env.sourceId) with
+      | some oid, some srcId =>
+        let (lo, hi) := st.turnEventRange st.turnNumber
+        GameEvent.wasDealtDamageByThisTurn st.events st.turnNumber srcId oid lo hi
+      | _, _ => false
     | .receivedCounterThisTurn kind? byPlayer? =>
       match v.id? with
       | none => false
@@ -851,6 +911,8 @@ partial def evalValueWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
   | .chosenNumberOnSource =>
     ((resolveRefViewsWith ops g env .this)[0]?.bind viewChosenNumber?).getD 0
   | .eventAmount => env.eventAmount
+  | .targetCount =>
+    Int.ofNat (env.targetSlots.foldl (fun acc slot => acc + slot.size) 0)
   | .objectStat kind objExpr =>
     match (evalObjectsWith ops g env objExpr)[0]? with
     | some v => (viewStatWith? ops st v kind).getD 0
@@ -992,6 +1054,10 @@ partial def evalValueWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
             let cnt := e.chosenMode.toArray.size + e.extraModes.size
             if cnt > 0 then cnt else GameEvent.modesChosenCount st.events oid
           | none => GameEvent.modesChosenCount st.events oid
+        | .storm =>
+          let (lo, hi) := st.turnEventRange st.turnNumber
+          let spellId := GameEvent.stackSpellIdOf st.events oid
+          GameEvent.spellsCastBefore st.events st.turnNumber (some spellId) lo hi
       Int.ofNat n
   | .stepMetric m v =>
     match env.stepOutcome? v with
@@ -999,6 +1065,7 @@ partial def evalValueWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
     | some out =>
       match m with
       | .movedCount => Int.ofNat out.movedCount
+      | .maxMovedPerPlayer => Int.ofNat out.maxMovedPerPlayer
       | .createdCount => Int.ofNat out.createdCount
       | .damageDealt => Int.ofNat out.damageDealt
       | .excessDamage => Int.ofNat out.excessDamage
@@ -1007,6 +1074,8 @@ partial def evalValueWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
       | .sumPower => out.sumPower
       | .chosenNumber => out.chosenNumber
       | .dieResult => Int.ofNat out.dieResult
+      | .oddCount => Int.ofNat out.oddCount
+      | .evenCount => Int.ofNat out.evenCount
   | .countSacrificedThisTurn who pred excludeCostPaid =>
     let pids := evalPlayerWith ops g env who
     if pids.isEmpty then 0

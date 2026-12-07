@@ -32,7 +32,8 @@ def finishProposedSpell (g : Game) : Except String Game := do
                 s!"{(g.player helper).name} may pay up to {cap} generic mana to assist (CR 702.132a)"
     return (← g.payAndFinishProposedSpell prop)
   let spend := g.proposedManaSpend prop
-  if !(g.player prop.caster).manaPool.canPay prop.cost spend ||
+  let effCost := g.effectiveSpendCost prop.caster prop.cost (forSource? := prop.sourceId)
+  if !(g.player prop.caster).manaPool.canPay effCost spend ||
       !g.sourceStillPayable prop ||
       !g.canPayLife prop.caster prop.payLife then
     return (← g.reverseProposedSpell? (resumeContinuation := true))
@@ -44,6 +45,7 @@ def finishProposedSpell (g : Game) : Except String Game := do
     return (← g.reverseProposedSpell? (resumeContinuation := true))
   let g ← g.withProposalActionM .costAction fun g0 => do
     let paid ← g0.payCost prop.caster prop.cost spend (forObject := some prop.spellId)
+      (forSource? := prop.sourceId)
     if prop.kind == .activatedAbility then pure paid
     else paid.payLifeCost prop.caster prop.payLife (forObject := some prop.spellId)
   if prop.kind == .turnFaceUp && !prop.needsSacrificeOther && !prop.needsDiscardCard then
@@ -621,6 +623,18 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                     (useImplicitPermissions := false)).reduceGeneric targetRed
                 canPayManaOrPhyrexian g o altFace cost
                   (o.zone == .hand p) (some o.zone.kind)
+        let overloadOk :=
+          gyAllowsSecondAlt && g.canCastFrontFace p o &&
+            match spellOverloadCost? kwFace with
+            | none => false
+            | some cs =>
+              let altFace := { rawFace with manaCost := cs.mana }
+              let cost :=
+                g.playManaCost casterObj altFace
+                  (flashback := some false) (explicitAltCost := true)
+                  (useImplicitPermissions := false)
+              canPayManaOrPhyrexian g o altFace cost
+                (o.zone == .hand p) (some o.zone.kind)
         let optSacOk :=
           g.canCastFrontFace p o &&
             match optionalSacrificeAnyPred? rawFace with
@@ -636,7 +650,7 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                 let cost := (g.playManaCost casterObj rawFace).reduceGeneric targetRed
                 canPayManaOrPhyrexian g o rawFace cost
                   (o.zone == .hand p) (some o.zone.kind)
-        frontOk || sneakOk || beamMeUpOk || morphOk || impendingOk || altCostSpecOk || evokeOk || optSacOk)
+        frontOk || sneakOk || beamMeUpOk || morphOk || impendingOk || altCostSpecOk || evokeOk || overloadOk || optSacOk)
       if canCast then true
       else
         let canCastAdventure := playable.any (fun o =>
@@ -721,7 +735,8 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                     !g.spellNameForbidden bc.name &&
                       g.timingAllowsCast p bc (card? := some o) &&
                       (!costSpec.manaCost.includesManaPayment ||
-                        g.canPayFromSources (g.player p).manaPool costSpec.manaCost
+                        g.canPayFromSources (g.player p).manaPool
+                          (g.effectiveSpendCost p costSpec.manaCost)
                           (g.manaSources p).toList (spend := {})))
           if canSuspend then true
           else

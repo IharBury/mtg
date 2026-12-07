@@ -493,6 +493,13 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
             controller := some dt.controller, zone := .command }
         let ab : TriggeredAbility :=
           TriggeredAbility.mkTrigger pat eff (grouping := grp) (interveningIf? := intIf?)
+        let isTapForManaDelayed : Bool :=
+          ab.isManaAbility &&
+            (match pat with
+             | .activateAbility _ _ (.tappedForMana _) _ => true
+             | .activateAbility _ _ .manaAbility _ => true
+             | _ => false)
+        if !isTapForManaDelayed then
         let disjuncts := pat.flattenDisjuncts
         let isMultiDisj := disjuncts.size > 1
         let mut st : TriggerDedupState := {}

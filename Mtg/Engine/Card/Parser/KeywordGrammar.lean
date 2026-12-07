@@ -94,6 +94,8 @@ def parseKeywordAbility (raw : String) : Option KeywordAbility := Id.run do
     if let some n := parseNatWord? nStr then return some (.hideaway n)
   if let some nStr := sl.dropPrefixLow? "vanishing " then
     if let some n := parseNatWord? nStr then return some (.vanishing n)
+  if let some nStr := sl.dropPrefixLow? "dredge " then
+    if let some n := parseNatWord? nStr then return some (.dredge n)
 
   -- Champion <quality> (CR 702.72).
   if let some rest := sl.dropPrefixLow? "champion " then
@@ -125,7 +127,7 @@ def parseKeywordAbility (raw : String) : Option KeywordAbility := Id.run do
     if let some kind := GiftKind.ofOracle? giftStr then
       return some (.gift kind)
 
-  -- Parameterized cost keywords (`kicker`, `flashback`, `morph`, `sneak`, `beam me up`, `squad`, `multikicker`, `replicate`, `evoke`, `escape`).
+  -- Parameterized cost keywords (`kicker`, `flashback`, `morph`, `sneak`, `beam me up`, `squad`, `multikicker`, `replicate`, `evoke`, `escape`, `overload`).
   for (kwName, ctor) in #[
       ("kicker", KeywordAbility.kicker),
       ("flashback", KeywordAbility.flashback),
@@ -136,7 +138,8 @@ def parseKeywordAbility (raw : String) : Option KeywordAbility := Id.run do
       ("multikicker", KeywordAbility.multikicker),
       ("replicate", KeywordAbility.replicate),
       ("evoke", KeywordAbility.evoke),
-      ("escape", KeywordAbility.escape)
+      ("escape", KeywordAbility.escape),
+      ("overload", KeywordAbility.overload)
     ] do
     if let some rest := dropKeywordCostPrefix? sl kwName then
       if let some cost := parseCostSpec rest then
@@ -145,7 +148,10 @@ def parseKeywordAbility (raw : String) : Option KeywordAbility := Id.run do
   -- `Impending N—[cost]` and `Suspend N—[cost]`.
   for (kwName, ctor) in #[("impending ", KeywordAbility.impending), ("suspend ", KeywordAbility.suspend)] do
     if let some rest := sl.dropPrefixLow? kwName then
-      let split? := (splitFirstCI? rest "—").orElse fun _ => splitFirstCI? rest " - "
+      let split? :=
+        (splitFirstCI? rest "—").orElse fun _ =>
+        (splitFirstCI? rest " - ").orElse fun _ =>
+        splitFirstCI? rest "-"
       if let some (nStr, costStr) := split? then
         if let some n := parseNatWord? nStr then
           if let some cost := parseCostSpec costStr then

@@ -392,6 +392,8 @@ namespace Game
     g.runInGameAfterRandomWith drain after (guardDeparted := true)
   | .finishEndCombatPhase rem actor cause stage =>
     g.endCombatPhaseContinue rem actor cause stage
+  | .finishEndTurn rem actor cause stage =>
+    g.endTurnContinue rem actor cause stage
   | .turnPermanentsFaceUp actor remainingIds cause =>
     g.turnPermanentsFaceUp actor remainingIds cause
   | .transformPermanents actor remainingIds cause =>
@@ -750,8 +752,8 @@ def stepWorkStepWith (g : Game) (drain : TrampolineDrain) (step : WorkStep) : Ga
       (firstOfYourDrawStep? := some drawStepFirst) (cause := cause)
   | .drawSubDraws p remaining applied cause =>
     g.drawSubDraws p remaining applied (cause := cause)
-  | .connive controller sourceId =>
-    g.applyConnive controller sourceId
+  | .connive controller sourceId count =>
+    g.applyConnive controller sourceId count
   | .finishSbaSweep moves preBattlefield stage pwMoves sagaMoves tokensOutsideBf copiesOutside illegalAuras illegalEquips illegalCreatureAtts legendGroups =>
     (g.finishSbaSweep moves preBattlefield stage pwMoves sagaMoves tokensOutsideBf
       copiesOutside illegalAuras illegalEquips illegalCreatureAtts legendGroups).1
@@ -851,8 +853,8 @@ def stepWorkStepWith (g : Game) (drain : TrampolineDrain) (step : WorkStep) : Ga
     g.applyUnifiedAbility p eff #[] (some sourceId)
   | .finishBeginRecruit p =>
     g.finishBeginRecruit p
-  | .finishConniveDraws controller extraDraws conniveDrawCause stage =>
-    g.finishConniveDraws controller extraDraws conniveDrawCause stage
+  | .finishConniveDraws controller extraDraws conniveDrawCause stage count =>
+    g.finishConniveDraws controller extraDraws conniveDrawCause stage count
   | .amass controller subtype n attach cause =>
     g.amass controller subtype n (attach := attach) (cause := cause)
   | .finishAmassOn controller armyId subtype n attach stage cause =>

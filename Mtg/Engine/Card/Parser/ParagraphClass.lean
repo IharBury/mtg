@@ -363,6 +363,19 @@ def parseRulesCompositional (base : CardDef) (rules : List String) : Except Stri
         { tr with effect := { tr.effect with body := markExileLinked tr.effect.body } }
       activatedAbilities := c.activatedAbilities.map fun ab =>
         { ab with effect := { ab.effect with body := markExileLinked ab.effect.body } } }
+  -- Cloud Key: when a card chooses a card type as it enters, `"of the chosen type"` refers
+  -- to `.isKind .ofChosenCardType` rather than a chosen creature subtype.
+  let choosesCardType := c.staticAbilities.any fun
+    | .replacement _ (.asEntersChoose (.cardType _)) => true
+    | _ => false
+  if choosesCardType then
+    let rebindChosenCardType : StaticAbility → StaticAbility :=
+      ({ expr := {
+          onObjectPred := fun
+            | .hasSubtype .chosenOnSource => .isKind .ofChosenCardType
+            | other => other
+      } } : AstTransform).mapStaticAbility
+    c := { c with staticAbilities := c.staticAbilities.map rebindChosenCardType }
   return .ok c
 
 /-! ### Stage 1 + Stage 3 Full Face, Sub-Face & Card Entry Points -/

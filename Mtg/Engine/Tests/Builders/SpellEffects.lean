@@ -1298,7 +1298,7 @@ def terminalCriticism : Effect :=
 def moltenTide : Effect :=
   fraUntargeted
     (.installEffect (.createDelayedTrigger {
-      pattern := .activateAbility .you (.all #[.hasSubtype (.literal .mountain), .controlledBy .you]) .manaAbility
+      pattern := .activateAbility .you (.all #[.hasSubtype (.literal .mountain), .controlledBy .you]) (.tappedForMana none)
       duration := .untilEndOfTurn
       oneShot := false
       effect := { body := Instruction.addSimpleMana #[.colored .red] }

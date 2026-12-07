@@ -8,6 +8,7 @@ import Mtg.Engine.Catalog.StarTrekStardates
 import Mtg.Engine.Catalog.MysteryBoosterCommander
 import Mtg.Engine.Catalog.MysteryBoosterCommanderAcorn
 import Mtg.Engine.Catalog.SpecialGuests
+import Mtg.Engine.Catalog.TheZetaSet
 
 /-!
 # Catalog helper and single-card parse guards
@@ -186,5 +187,34 @@ open Mtg.Engine.Catalog
 #guard dargoTheShipwrecker.name == "Dargo, the Shipwrecker" &&
   dargoTheShipwrecker.hasSimpleKeyword .partner &&
   dargoTheShipwrecker.modellingError?.isNone
+
+#guard animateDead.name == "Animate Dead" && animateDead.modellingError?.isNone
+#guard doomsday.name == "Doomsday" && doomsday.modellingError?.isNone
+#guard garthOneEye.name == "Garth One-Eye" && garthOneEye.modellingError?.isNone
+#guard obekaBruteChronologist.name == "Obeka, Brute Chronologist" &&
+  obekaBruteChronologist.modellingError?.isNone
+#guard raffineSchemingSeer.name == "Raffine, Scheming Seer" &&
+  raffineSchemingSeer.modellingError?.isNone
+#guard clownCar.name == "Clown Car" && clownCar.modellingError?.isNone
+#guard panopticMirror.name == "Panoptic Mirror" && panopticMirror.modellingError?.isNone
+#guard vandalblast.name == "Vandalblast" &&
+  vandalblast.keywords.any (fun | .overload _ => true | _ => false) &&
+  vandalblast.modellingError?.isNone
+#guard fireball.name == "Fireball" && fireball.modellingError?.isNone
+#guard chromaticOrrery.name == "Chromatic Orrery" && chromaticOrrery.modellingError?.isNone
+#guard darksteelMonolith.name == "Darksteel Monolith" && darksteelMonolith.modellingError?.isNone
+#guard laboratoryManiac.name == "Laboratory Maniac" && laboratoryManiac.modellingError?.isNone
+#guard lifeFromTheLoam.name == "Life from the Loam" &&
+  lifeFromTheLoam.keywords.any (fun | .dredge 3 => true | _ => false) &&
+  lifeFromTheLoam.modellingError?.isNone
+#guard digThroughTime.name == "Dig Through Time" &&
+  digThroughTime.hasSimpleKeyword .delve &&
+  digThroughTime.modellingError?.isNone
+#guard wheelOfMisfortune.name == "Wheel of Misfortune" && wheelOfMisfortune.modellingError?.isNone
+#guard impsMischief.name == "Imp's Mischief" && impsMischief.modellingError?.isNone
+#guard invigorate.name == "Invigorate" && invigorate.modellingError?.isNone
+#guard moxTantalite.name == "Mox Tantalite" &&
+  moxTantalite.keywords.any (fun | .suspend 3 _ => true | _ => false) &&
+  moxTantalite.modellingError?.isNone
 
 end Mtg.Engine.Tests.CatalogGuards

@@ -104,8 +104,8 @@ def execExploreLoopStep (g : Game) (ctx : InterpCtx) (remainingIds : Array Objec
 an earlier creature's draw or discard opens `g.pending` (including
 `Pending.resolutionChoice` for connive discard or Abundance `replaceDraw`)
 or `g.sbaPaused`, preventing `g.conniveSource` or `g.pending` clobbering. -/
-def execConniveLoopStep (g : Game) (remaining : Array (PlayerId × ObjectId)) :
-    Game × Array InterpCont := Id.run do
+def execConniveLoopStep (g : Game) (remaining : Array (PlayerId × ObjectId))
+    (count : Nat := 1) : Game × Array InterpCont := Id.run do
   let mut g := g
   for i in [0:remaining.size] do
     let (fallbackCtrl, oid) := remaining[i]!
@@ -120,9 +120,9 @@ def execConniveLoopStep (g : Game) (remaining : Array (PlayerId × ObjectId)) :
         | some lki => (lki.controller.orElse (fun _ => some lki.owner)).getD fallbackCtrl
         | none => fallbackCtrl
     if g.stillInGame ctrl then
-      g := g.applyConnive ctrl (some oid)
+      g := g.applyConnive ctrl (some oid) count
       if (g.pending != .none || g.sbaPaused) && !rem.isEmpty then
-        return (g, #[.afterConniveLoop rem])
+        return (g, #[.afterConniveLoop rem count])
   return (g, #[])
 
 /-- Pause-safe multi-player CR 701.47 Amass loop. Pauses cleanly whenever a
@@ -1206,7 +1206,7 @@ def execSearchLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       | .hand _, _ => .hand
       | .graveyard, _ => .graveyard
       | .exile, _ => .exileLinked (if spec.mods.linkToSource then ctx.sourceId else none)
-      | .library _ _ _, _ => .topAfterShuffle
+      | .library _ _ _, _ => if spec.shuffle then .topAfterShuffle else .topNoShuffle
     g.beginLibrarySearchObj searcher pred label sdest (count := count)
       (alsoHand := alsoHand)
       (optional := optional)
@@ -1215,6 +1215,7 @@ def execSearchLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       (distinctNames := distinctNames)
       (libraryOwner? := if libOwner == searcher then none else some libOwner)
       (shufflesLibrary? := some (includeLibrary && spec.shuffle))
+      (exileRest := spec.exileRest)
 
 def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
     Game × Option StepOutcome × Array InterpCont :=
@@ -1312,32 +1313,35 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
     let pids := apnapLivingPlayers g (EvalExpr.evalPlayer g env whoExpr)
     let (g', cs) := execAmassLoopStep g pids subtype n cause
     (g', none, cs)
-  | .connive objsExpr =>
-    let live := (resolveLiveObjects g env objsExpr).filter (·.isOnBattlefield)
-    if live.isEmpty then
-      -- CR 701.50a / MSH Ruling 370: if the conniving creature left the
-      -- battlefield, its last-known controller still draws and discards.
-      if objsExpr == .this && (ctx.sourceId.isSome || ctx.sourceSnapshot.isSome) then
-        let lki? := (ctx.sourceId.bind g.lastKnownBefore?).orElse (fun _ => ctx.sourceSnapshot)
-        let ctrl := (lki?.bind (·.controller)).orElse (fun _ => lki?.map (·.owner)) |>.getD ctx.controller
-        (g.applyConnive ctrl (ctx.sourceId.orElse (fun _ => lki?.bind (·.id))), none, #[])
-      else if objsExpr == .triggerSubject && (ctx.triggerSubjectSnapshot.isSome || ctx.triggerSubjectId.isSome) then
-        let lki? := ctx.triggerSubjectSnapshot.orElse (fun _ => ctx.triggerSubjectId.bind g.lastKnownBefore?)
-        let ctrl := (lki?.bind (·.controller)).orElse (fun _ => lki?.map (·.owner)) |>.getD ctx.controller
-        (g.applyConnive ctrl (ctx.triggerSubjectId.orElse (fun _ => lki?.bind (·.id))), none, #[])
-      else
-        (g, none, #[])
+  | .connive objsExpr amtExpr =>
+    let n := (EvalExpr.evalValue g env amtExpr).toNat
+    if n == 0 then (g, none, #[])
     else
-      let rawEntries := live.map fun o => ((g.controllerOf o).getD ctx.controller, o.id)
-      let entries :=
-        if rawEntries.size > 1 then
-          let order := g.apnapOrder
-          order.foldl (fun acc pid =>
-            rawEntries.foldl (fun a pair => if pair.1 == pid then a.push pair else a) acc) #[]
-            ++ rawEntries.filter (fun pair => !order.contains pair.1)
-        else rawEntries
-      let (g', cs) := execConniveLoopStep g entries
-      (g', none, cs)
+      let live := (resolveLiveObjects g env objsExpr).filter (·.isOnBattlefield)
+      if live.isEmpty then
+        -- CR 701.50a / MSH Ruling 370 / SLZ Ruling 2474: if the conniving creature left
+        -- the battlefield, its last-known controller still draws and discards.
+        if objsExpr == .this && (ctx.sourceId.isSome || ctx.sourceSnapshot.isSome) then
+          let lki? := (ctx.sourceId.bind g.lastKnownBefore?).orElse (fun _ => ctx.sourceSnapshot)
+          let ctrl := (lki?.bind (·.controller)).orElse (fun _ => lki?.map (·.owner)) |>.getD ctx.controller
+          (g.applyConnive ctrl (ctx.sourceId.orElse (fun _ => lki?.bind (·.id))) n, none, #[])
+        else if objsExpr == .triggerSubject && (ctx.triggerSubjectSnapshot.isSome || ctx.triggerSubjectId.isSome) then
+          let lki? := ctx.triggerSubjectSnapshot.orElse (fun _ => ctx.triggerSubjectId.bind g.lastKnownBefore?)
+          let ctrl := (lki?.bind (·.controller)).orElse (fun _ => lki?.map (·.owner)) |>.getD ctx.controller
+          (g.applyConnive ctrl (ctx.triggerSubjectId.orElse (fun _ => lki?.bind (·.id))) n, none, #[])
+        else
+          (g, none, #[])
+      else
+        let rawEntries := live.map fun o => ((g.controllerOf o).getD ctx.controller, o.id)
+        let entries :=
+          if rawEntries.size > 1 then
+            let order := g.apnapOrder
+            order.foldl (fun acc pid =>
+              rawEntries.foldl (fun a pair => if pair.1 == pid then a.push pair else a) acc) #[]
+              ++ rawEntries.filter (fun pair => !order.contains pair.1)
+          else rawEntries
+        let (g', cs) := execConniveLoopStep g entries n
+        (g', none, cs)
   | .empowerPlaneswalker _ amtExpr =>
     let n := (EvalExpr.evalValue g env amtExpr).toNat
     (g.empowerJace ctx.controller n (cause := some cause), none, #[])
@@ -1449,7 +1453,7 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
         (g.record (GameEvent.playerCounters g.turnNumber p kind (.put n) (byPlayer := some ctx.controller) (cause := cause)))
           |>.logMsg s!"{(g.player p).name} gets {kind.countersPhrase n}") g
       (g, some { players := ps, countersChanged := Int.ofNat (n * ps.size), succeeded := !ps.isEmpty }, #[])
-  | .secretNumberBid biddersExpr =>
+  | .secretNumberBid biddersExpr trackAllExtremes =>
     let ordered := g.apnapOrder.filter fun q =>
       g.stillInGame q && EvalExpr.matchesPlayerFilter g env biddersExpr q
     if ordered.isEmpty then
@@ -1458,7 +1462,7 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
       let first := ordered[0]!
       let rest := ordered.extract 1 ordered.size
       (g.beginResolutionChoice first
-        (.chooseOption (.secretBid rest #[] ctx.controller))
+        (.chooseOption (.secretBid rest #[] ctx.controller trackAllExtremes))
         s!"{(g.player first).name} secretly chooses a number", none, #[])
   | .flipCoin whoExpr =>
     let flipper := (EvalExpr.evalPlayer g env whoExpr)[0]?.getD ctx.controller
@@ -1468,15 +1472,28 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
         .pending (.resolveRandom (.chooseIndex 2)),
         .afterRandom (.continueInterpreter ctx.controller)]
       (g1, none, #[.afterRandomIndex (.flipCoin flipper .noop .noop cause)])
-  | .rollDie whoExpr sides =>
+  | .rollDie whoExpr sides countExpr =>
     let roller := (EvalExpr.evalPlayer g env whoExpr)[0]?.getD ctx.controller
     if !g.stillInGame roller then (g, some { succeeded := false }, #[])
     else
-      let effSides := max 1 sides
-      let g1 := g.changes #[
-        .pending (.resolveRandom (.chooseIndex effSides)),
-        .afterRandom (.continueInterpreter ctx.controller)]
-      (g1, none, #[.afterRandomIndex (.rollDie roller effSides cause)])
+      let n := (EvalExpr.evalValue g env countExpr).toNat
+      if n == 0 then
+        (g, some { players := #[roller], dieResult := 0, oddCount := 0, evenCount := 0, succeeded := true }, #[])
+      else
+        let effSides := max 1 sides
+        let g1 := g.changes #[
+          .pending (.resolveRandom (.chooseIndex effSides)),
+          .afterRandom (.continueInterpreter ctx.controller)]
+        (g1, none, #[.afterRandomIndex (.rollDie roller effSides cause (n - 1) 0 0)])
+  | .emptyManaPool whoExpr =>
+    let ps := (EvalExpr.evalPlayer g env whoExpr).filter g.stillInGame
+    let g1 := ps.foldl (fun g p =>
+      let pool := (g.player p).manaPool
+      if pool.isEmpty then g
+      else
+        (g.record (GameEvent.manaEmptied g.turnNumber p pool.toUnits false (cause := some cause)))
+          |>.logMsg s!"{(g.player p).name} loses all unspent mana") g
+    (g1, some { players := ps, succeeded := !ps.isEmpty }, #[])
 
 end Game
 end Mtg.Engine

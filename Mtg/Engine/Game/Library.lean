@@ -54,9 +54,25 @@ def drawPaused (g : Game) : Bool :=
     | .resolutionChoice _ (.chooseOption (.mode (.replaceDraw ..) _ _)) => true
     | _ => false
 
+private def cantWinGameLocal (g : Game) (p : PlayerId) : Bool :=
+  let checkPlayer (targetP : PlayerId) : Bool :=
+    let check (o : GameObject) : Bool :=
+      let srcCtrl := (g.controllerOf o).getD o.owner
+      g.stillInGame srcCtrl &&
+        let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
+        (g.staticAbilities o).any fun ab =>
+          ab.anyRule fun cond? r =>
+            match r with
+            | .player (.cantWinGame who) =>
+              cond?.all (EvalExpr.evalCondition g env) &&
+                EvalExpr.matchesPlayerFilter g env who targetP
+            | _ => false
+    g.battlefield.any check || (g.zoneObjects .command).any check
+  checkPlayer p || g.livingPlayers.any (fun pl => g.areTeammates p pl.id && checkPlayer pl.id)
+
 mutual
 /-- Run the CR 616.1 replacement loop for a single card draw by `p`
-(CR 121.2 / 614.5 / 614.6 / 616.1; ruling 193). Each selected draw replacement
+(CR 121.2 / 614.5 / 614.6 / 616.1 / 702.52; ruling 193). Each selected draw replacement
 replaces the single draw with `factor` sub-draws carrying `applied.push chosen.id`
 and `cause := .replaced chosen.id origCause`. -/
 partial def drawOneWithReplacements (g : Game) (p : PlayerId)
@@ -122,6 +138,14 @@ partial def drawOneWithReplacements (g : Game) (p : PlayerId)
                         controller := some oCtrl
                         affectedPlayer := p
                         kind := .replaceDrawWithRevealUntil p optional }
+                  | .winOnEmptyLibraryDraw who =>
+                    if pl.library.isEmpty && EvalExpr.matchesPlayerFilter g env who p then
+                      acc := acc.push {
+                        id := { kind := .winOnEmptyLibraryDraw, object := some o.id }
+                        source := some o.id
+                        controller := some oCtrl
+                        affectedPlayer := p
+                        kind := .winOnEmptyLibraryDraw p }
                   | _ => pure ()
             | _ => pure ()
         for (_, eff) in g.activeEffects do
@@ -138,8 +162,41 @@ partial def drawOneWithReplacements (g : Game) (p : PlayerId)
               | .replaceDrawWithRevealUntil who _ =>
                 if who == p then
                   acc := acc.push { spec with affectedPlayer := p }
+              | .winOnEmptyLibraryDraw who =>
+                if pl.library.isEmpty && who == p then
+                  acc := acc.push { spec with affectedPlayer := p }
               | _ => pure ()
           | _ => pure ()
+        -- CR 702.52a Dredge: optional draw replacement from cards in p's graveyard
+        -- when library has at least N cards.
+        let dredgeDeclined := applied.any (fun r =>
+          match r.kind with
+          | .dredgeDraw .. | .declineDredgeDraw => true
+          | _ => false)
+        if !g.suppressInteractiveReplay && !g.over && !dredgeDeclined then
+          let mut dredgeSpecs : Array ReplacementSpec := #[]
+          for cid in pl.graveyard do
+            if let some o := g.findObject? cid then
+              let bc := g.baseCard o
+              for kw in bc.keywords do
+                match kw with
+                | .dredge n =>
+                  if pl.library.size ≥ n then
+                    dredgeSpecs := dredgeSpecs.push {
+                      id := { kind := .dredgeDraw cid n, object := some cid }
+                      source := some cid
+                      controller := some p
+                      affectedPlayer := p
+                      kind := .dredgeDraw p cid n }
+                | _ => pure ()
+          if !dredgeSpecs.isEmpty then
+            acc := acc ++ dredgeSpecs
+            acc := acc.push {
+              id := { kind := .declineDredgeDraw, object := none }
+              source := none
+              controller := some p
+              affectedPlayer := p
+              kind := .declineDredgeDraw p }
         return acc
     let pairs := specs.map fun s =>
       ((ReplacementOrPrevention.replacement s).toCandidate, s)
@@ -175,6 +232,38 @@ partial def drawOneWithReplacements (g : Game) (p : PlayerId)
             (.chooseOption (.mode (.replaceDraw optional applied' firstOfYourDrawStep cause cause') #[0, 1]
               "choose land (0) or nonland (1) for draw replacement"))
             s!"{(g.player p).name} may choose land (mode 0) or nonland (mode 1) to replace the draw, or decline"
+      | .winOnEmptyLibraryDraw _ =>
+        if cantWinGameLocal g p then
+          g.logMsg s!"{(g.player p).name} can't win the game; empty-library draw replacement has no effect"
+        else
+          let mates := g.livingPlayers.filter (fun pl => pl.id != p && g.areTeammates p pl.id)
+          let winners := (#[p] ++ mates.map (·.id)).filter (fun q => decide (q.idx < g.players.size))
+          let msg := g.formatWinMessage winners (fun q hq => by
+            simp only [winners, Array.mem_filter, decide_eq_true_eq] at hq
+            exact hq.2)
+          (g.record (GameEvent.gameEnded g.turnNumber (.won p) (cause := cause'))).logMsg msg
+      | .dredgeDraw _ cardId n =>
+        let plNow := g.player p
+        let stillInGy := (g.findObject? cardId).any (·.zone == .graveyard p)
+        if stillInGy && plNow.library.size ≥ n then
+          let cardName := ((g.findObject? cardId).map g.name).getD ""
+          let lib := plNow.library
+          let topIds := (Array.range n).map fun k => lib[lib.size - 1 - k]!
+          g.withBatch cause' fun g => Id.run do
+            let mut g := g
+            for mid in topIds do
+              let owner := ((g.findObject? mid).map (·.owner)).getD p
+              let (g', _) := g.move mid (.graveyard owner) none
+                (verb := some .mill) (actor := some p) (cause := cause')
+              g := g'
+            let (g', _) := g.move cardId (.hand p) none
+              (verb := some .returnToHand) (actor := some p) (cause := cause')
+            return g'.logMsg s!"{(g'.player p).name} dredges {cardName} (mills {n} and returns it to hand)"
+        else
+          g.drawOneCard p (firstOfTheirDrawStep? := some firstOfYourDrawStep) (cause := cause)
+      | .declineDredgeDraw _ =>
+        g.drawOneWithReplacements p (applied := applied')
+          (firstOfYourDrawStep? := some firstOfYourDrawStep) (cause := cause)
       | _ =>
         g.drawOneCard p (firstOfTheirDrawStep? := some firstOfYourDrawStep) (cause := cause)
 

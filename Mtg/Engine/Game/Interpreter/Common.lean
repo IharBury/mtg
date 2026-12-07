@@ -26,6 +26,7 @@ interactive sub-choices inside the bound scope are included when no other
 def summarizeStepOutcome (g : Game) (startIdx : Nat) (eid : EffectId)
     (override? : Option StepOutcome := none) : StepOutcome := Id.run do
   let mut out : StepOutcome := {}
+  let mut movedByPlayer : Array (PlayerId × Nat) := #[]
   let hi := g.events.size
   for i in [startIdx:hi] do
     let e := g.events[i]!
@@ -43,8 +44,19 @@ def summarizeStepOutcome (g : Game) (startIdx : Nat) (eid : EffectId)
       match e.change with
       | .rules r =>
         match r with
-        | .zone (.moved before after _ _ _ _ _ _) =>
-          out := { out with movedCount := out.movedCount + 1, succeeded := true }
+        | .zone (.moved before after _ _ _ actor? _ _) =>
+          let who := actor?.getD before.owner
+          let mut nextCount : Nat := 1
+          match movedByPlayer.findIdx? (·.1 == who) with
+          | some idx =>
+            nextCount := movedByPlayer[idx]!.2 + 1
+            movedByPlayer := movedByPlayer.set! idx (who, nextCount)
+          | none =>
+            movedByPlayer := movedByPlayer.push (who, 1)
+          out := { out with
+            movedCount := out.movedCount + 1
+            maxMovedPerPlayer := max out.maxMovedPerPlayer nextCount
+            succeeded := true }
           if let some oid := after.id.orElse (fun _ => before.id) then
             out := { out with objects := pushUniq out.objects oid }
           let pw := (before.power.orElse (fun _ => after.power)).getD 0
@@ -134,7 +146,9 @@ def summarizeStepOutcome (g : Game) (startIdx : Nat) (eid : EffectId)
       return {
         objects := if ov.objects.isEmpty then out.objects else ov.objects
         players := if ov.players.isEmpty then out.players else ov.players
+        secondaryPlayers := if ov.secondaryPlayers.isEmpty then out.secondaryPlayers else ov.secondaryPlayers
         movedCount := max out.movedCount ov.movedCount
+        maxMovedPerPlayer := max out.maxMovedPerPlayer ov.maxMovedPerPlayer
         createdCount := max out.createdCount ov.createdCount
         damageDealt := max out.damageDealt ov.damageDealt
         excessDamage := max out.excessDamage ov.excessDamage
@@ -147,6 +161,8 @@ def summarizeStepOutcome (g : Game) (startIdx : Nat) (eid : EffectId)
         chosenParity? := ov.chosenParity?.orElse (fun _ => out.chosenParity?)
         chosenKeywords := if ov.chosenKeywords.isEmpty then out.chosenKeywords else ov.chosenKeywords
         dieResult := if ov.dieResult != 0 then ov.dieResult else out.dieResult
+        oddCount := max out.oddCount ov.oddCount
+        evenCount := max out.evenCount ov.evenCount
         succeeded := out.succeeded || ov.succeeded
       }
 

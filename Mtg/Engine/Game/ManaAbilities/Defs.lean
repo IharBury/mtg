@@ -84,13 +84,39 @@ def canActivateManaAbility (g : Game) (p : PlayerId) : Bool :=
       q == p && cost.hasMana
     | _ => false
 
-/-- Triggered tap-for-mana mana abilities (CR 106.12 / 605.1b / 605.4a, e.g. Forsaken Monument):
-resolve immediately without using the stack when `p` taps `srcSnap` to activate a mana ability
-that produces `baseMana`. -/
+/-- Triggered tap-for-mana mana abilities (CR 106.12 / 605.1b / 605.4a, e.g. Forsaken Monument,
+Wild Growth, High Tide): resolve immediately without using the stack when `p` taps `srcSnap`
+to activate a mana ability that produces `baseMana`. -/
 def triggeredTapForManaUnits (g : Game) (p : PlayerId) (srcSnap : EventObject)
     (baseMana : Array ManaType) : Array (PlayerId × Array ManaUnit) := Id.run do
   if baseMana.isEmpty then return #[]
   let mut out : Array (PlayerId × Array ManaUnit) := #[]
+  let recipientOf (env : EvalEnv) (eff : Effect) (fallback : PlayerId) : PlayerId :=
+    match eff.body with
+    | .player (.addMana whoExpr _) =>
+      (EvalExpr.evalPlayer g env whoExpr)[0]?.getD fallback
+    | _ => fallback
+  let emitUnits (env : EvalEnv) (trigSrcId : Option ObjectId) (eff : Effect)
+      (fallbackCtrl : PlayerId) (acc : Array (PlayerId × Array ManaUnit)) :
+      Array (PlayerId × Array ManaUnit) :=
+    match eff.manaProduction? with
+    | some mp =>
+      let addTypes :=
+        match g.evalManaSpec env mp.spec with
+        | .fixed ts => ts
+        | .oneOf ts n => match ts[0]? with | some t => Array.replicate n t | none => #[]
+        | .combination ts n => match ts[0]? with | some t => Array.replicate n t | none => #[]
+        | .colorAmong ts incC => match ts[0]? with | some t => #[t] | none => if incC then #[.colorless] else #[]
+      if !addTypes.isEmpty then
+        let recip := recipientOf env eff fallbackCtrl
+        if g.stillInGame recip then
+          let units := addTypes.map fun t =>
+            ({ mana := t, source := trigSrcId, restriction := mp.restriction,
+               riders := mp.allRiders, keepUntilEndOfTurn := mp.dontLoseUntilEot } : ManaUnit)
+          acc.push (recip, units)
+        else acc
+      else acc
+    | none => acc
   for trigSrc in g.battlefield do
     let trigCtrl := (g.controllerOf trigSrc).getD trigSrc.owner
     if g.stillInGame trigCtrl then
@@ -99,6 +125,7 @@ def triggeredTapForManaUnits (g : Game) (p : PlayerId) (srcSnap : EventObject)
         sourceId := some trigSrc.id
         triggerSubjectId := srcSnap.id
         triggerSubjectSnapshot := some srcSnap
+        triggerPlayers := #[(.actor, p)]
       }
       for ab in g.triggeredAbilities trigSrc do
         if ab.isManaAbility then
@@ -113,20 +140,33 @@ def triggeredTapForManaUnits (g : Game) (p : PlayerId) (srcSnap : EventObject)
                 mType?.all (fun mt => baseMana.contains mt) &&
                 EvalExpr.evalObjectPred g env (.lki srcSnap) srcPred &&
                 ab.interveningIf?.all (EvalExpr.evalCondition g env) then
-              match ab.effect.manaProduction? with
-              | some mp =>
-                let addTypes :=
-                  match g.evalManaSpec env mp.spec with
-                  | .fixed ts => ts
-                  | .oneOf ts n => match ts[0]? with | some t => Array.replicate n t | none => #[]
-                  | .combination ts n => match ts[0]? with | some t => Array.replicate n t | none => #[]
-                  | .colorAmong ts incC => match ts[0]? with | some t => #[t] | none => if incC then #[.colorless] else #[]
-                if !addTypes.isEmpty then
-                  let units := addTypes.map fun t =>
-                    ({ mana := t, source := some trigSrc.id, restriction := mp.restriction,
-                       riders := mp.allRiders, keepUntilEndOfTurn := mp.dontLoseUntilEot } : ManaUnit)
-                  out := out.push (trigCtrl, units)
-              | none => pure ()
+              out := emitUnits env (some trigSrc.id) ab.effect trigCtrl out
+          | _ => pure ()
+  for dt in g.delayedTriggers do
+    if g.stillInGame dt.controller then
+      if let .generic pat _ intIf? eff _ _ _ _ := dt.kind then
+        let ab := TriggeredAbility.mkTrigger pat eff (interveningIf? := intIf?)
+        if ab.isManaAbility then
+          match pat with
+          | .activateAbility who srcPred (.tappedForMana _) _
+          | .activateAbility who srcPred .manaAbility _ =>
+            let mType? : Option ManaType :=
+              match pat with
+              | .activateAbility _ _ (.tappedForMana mt) _ => mt
+              | _ => none
+            let env : EvalEnv := {
+              controller := dt.controller
+              sourceId := dt.source.map (·.id)
+              triggerSubjectId := srcSnap.id
+              triggerSubjectSnapshot := some srcSnap
+              triggerPlayers := #[(.actor, p)]
+              stepEnv := dt.stepEnv
+            }
+            if EvalExpr.matchesPlayerFilter g env who p &&
+                mType?.all (fun mt => baseMana.contains mt) &&
+                EvalExpr.evalObjectPred g env (.lki srcSnap) srcPred &&
+                intIf?.all (EvalExpr.evalCondition g env) then
+              out := emitUnits env (dt.source.map (·.id)) eff p out
           | _ => pure ()
   return out
 

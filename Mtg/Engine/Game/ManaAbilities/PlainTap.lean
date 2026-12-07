@@ -480,7 +480,7 @@ def manaAbilityDefAtZeroPlusOnes (g : Game) (p : PlayerId) (o : GameObject)
 /-- Effective mana cost of mana ability `d` on `o` for `p`, applying
 `activationManaCost` reductions. -/
 def manaAbilityEffectiveCost (g : Game) (p : PlayerId) (o : GameObject) (d : ManaAbilityDef) : ManaCost :=
-  g.activationManaCost p d.ability (some o)
+  g.effectiveSpendCost p (g.activationManaCost p d.ability (some o)) (forSource? := some o.id)
 
 /-- Number of mana symbols on `card` matching `col?` (`none` counts all symbols). -/
 def manaSymbolsCountFor (g : Game) (card : GameObject) (col? : Option Color) : Nat :=

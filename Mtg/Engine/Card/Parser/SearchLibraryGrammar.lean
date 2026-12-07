@@ -46,31 +46,34 @@ def parseSearchLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : Na
 
   -- Separate `"<count> <filter> card(s) [with different names]"` from `, reveal ... / , put ... / , exile ... / and put ...`
   -- Try explicit action separators first so comma-separated lists like `"an Aura, Equipment, or Spacecraft card, reveal it..."` stay intact (`Federation Resupply`).
-  let (specPart, afterSpec) :=
-    match pSplitFirstCI? restFor ", reveal " with
-    | some (a, b) => (a, "reveal " ++ b)
+  let (specPart, afterSpec, exileRest) : String × String × Bool :=
+    match pSplitFirstCI? restFor " and exile the rest" with
+    | some (a, b) => (a, b, true)
     | none =>
-      match pSplitFirstCI? restFor ", put " with
-      | some (a, b) => (a, "put " ++ b)
+      match pSplitFirstCI? restFor ", reveal " with
+      | some (a, b) => (a, "reveal " ++ b, false)
       | none =>
-        match pSplitFirstCI? restFor ", exile " with
-        | some (a, b) => (a, "exile " ++ b)
+        match pSplitFirstCI? restFor ", put " with
+        | some (a, b) => (a, "put " ++ b, false)
         | none =>
-          match pSplitFirstCI? restFor ", shuffle" with
-          | some (a, b) => (a, "shuffle" ++ b)
+          match pSplitFirstCI? restFor ", exile " with
+          | some (a, b) => (a, "exile " ++ b, false)
           | none =>
-            match pSplitFirstCI? restFor ", then " with
-            | some (a, b) => (a, "then " ++ b)
+            match pSplitFirstCI? restFor ", shuffle" with
+            | some (a, b) => (a, "shuffle" ++ b, false)
             | none =>
-              match pSplitFirstCI? restFor ", " with
-              | some (a, b) => (a, b)
+              match pSplitFirstCI? restFor ", then " with
+              | some (a, b) => (a, "then " ++ b, false)
               | none =>
-                match pSplitFirstCI? restFor " and put " with
-                | some (a, b) => (a, "put " ++ b)
+                match pSplitFirstCI? restFor ", " with
+                | some (a, b) => (a, b, false)
                 | none =>
-                  match pSplitFirstCI? restFor " and exile " with
-                  | some (a, b) => (a, "unlinked_exile " ++ b)
-                  | none => (restFor, "")
+                  match pSplitFirstCI? restFor " and put " with
+                  | some (a, b) => (a, "put " ++ b, false)
+                  | none =>
+                    match pSplitFirstCI? restFor " and exile " with
+                    | some (a, b) => (a, "unlinked_exile " ++ b, false)
+                    | none => (restFor, "", false)
 
   let mut specCore := pClean specPart
   let mut gc? : Option GroupTargetConstraint := none
@@ -80,35 +83,37 @@ def parseSearchLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : Na
     gc? := some .distinctCardTypes; specCore := b
 
   -- Parse count (`up to N`, `up to X`, `up to that many/much`, `a/an`, `N`)
-  let (count, filterRaw0) : ExprCountRange × String :=
+  -- Track whether an explicit bare numeric word (without `"up to"`) was used so
+  -- unfiltered searches (`"for three cards"`, `"for five cards"`) enforce CR 701.23b `.exact`.
+  let (count0, filterRaw0, bareNumeric) : ExprCountRange × String × Bool :=
     if let some r := pDropPrefixCI? specCore "up to " then
       if let some r2 := (pDropPrefixCI? r "that many ").orElse
           (fun _ => (pDropPrefixCI? r "that much ").orElse
             (fun _ => pDropPrefixCI? r "the number of cards moved this way ")) then
-        (.upTo (ctx2.resolveStepMetric? "that many" |>.getD .eventAmount), r2)
+        (.upTo (ctx2.resolveStepMetric? "that many" |>.getD .eventAmount), r2, false)
       else if let some (vStr, rest) := pSplitFirstCI? r " basic land" then
         let v := (ctx2.resolveStepMetric? vStr).orElse (fun _ => parseCountVal? vStr) |>.getD (.const 1)
-        (.upTo v, ("basic land " ++ rest).trimAscii.copy)
+        (.upTo v, ("basic land " ++ rest).trimAscii.copy, false)
       else
         let ws := pWords r
         if hws : ws.size >= 2 then
           match parseCountVal? ws[0] with
-          | some v => (.upTo v, String.intercalate " " (ws.extract 1 ws.size).toList)
-          | none => (.upTo (.const 1), r)
-        else (.upTo (.const 1), r)
+          | some v => (.upTo v, String.intercalate " " (ws.extract 1 ws.size).toList, false)
+          | none => (.upTo (.const 1), r, false)
+        else (.upTo (.const 1), r, false)
     else if let some r := pDropPrefixCI? specCore "any number of " then
-      (.anyNumber, r)
+      (.anyNumber, r, false)
     else if let some r := (pDropPrefixCI? specCore "that many ").orElse (fun _ => pDropPrefixCI? specCore "that much ") then
-      (.upTo (ctx2.resolveStepMetric? "that many" |>.getD .eventAmount), r)
+      (.upTo (ctx2.resolveStepMetric? "that many" |>.getD .eventAmount), r, false)
     else if let some r := (pDropPrefixCI? specCore "a ").orElse (fun _ => pDropPrefixCI? specCore "an ") then
-      (.upTo (.const 1), r)
+      (.upTo (.const 1), r, false)
     else
       let ws := pWords specCore
       if hws : ws.size >= 2 then
         match parseCountVal? ws[0] with
-        | some v => (.upTo v, String.intercalate " " (ws.extract 1 ws.size).toList)
-        | none => (.upTo (.const 1), specCore)
-      else (.upTo (.const 1), specCore)
+        | some v => (.upTo v, String.intercalate " " (ws.extract 1 ws.size).toList, true)
+        | none => (.upTo (.const 1), specCore, false)
+      else (.upTo (.const 1), specCore, false)
 
   -- Clean trailing `" card"` / `" cards"` (keeping `"permanent card(s)"` intact)
   let mut filterRaw := filterRaw0.trimAscii.copy
@@ -136,6 +141,12 @@ def parseSearchLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : Na
       | [p] => p
       | _ => .all kept
     | other => other
+  let count : ExprCountRange :=
+    if bareNumeric && filterPred == .anyObject then
+      match count0 with
+      | .upTo v => .exact v
+      | other => other
+    else count0
 
   -- Parse `, [reveal it/them,] [put it/them <dest> [and one <dest2>]], [then shuffle]`
   let mut after := afterSpec
@@ -147,86 +158,104 @@ def parseSearchLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : Na
   let mut ctx3 := ctx2
   let mut consumed : Nat := 1
 
-  if let some r := (pDropPrefixCI? after "reveal it, ").orElse
-      (fun _ => (pDropPrefixCI? after "reveal them, ").orElse
-        (fun _ => (pDropPrefixCI? after "reveal that card, ").orElse
-          (fun _ => pDropPrefixCI? after "reveal those cards, "))) then
-    reveal := true; after := r
-
-  -- Special pattern: `"then shuffle and put that card on top"`
-  let mut discardAtRandomBeforeShuffle := false
-  if (pLower after).startsWith "then shuffle and put " && (pLower after).contains "on top" then
-    shuffle := true
-    dest := .library .owner .top false
+  if exileRest then
+    -- Doomsday: next sentence `"Put the chosen cards on top of your library in any order."`
+    if h : idx + consumed < sents.size then
+      let nxt := pClean sents[idx + consumed]
+      let nxtPut :=
+        ((pDropPrefixCI? nxt "put the chosen cards ").orElse fun _ =>
+         pDropPrefixCI? nxt "put those cards ").getD ""
+      if !nxtPut.isEmpty then
+        let nxtNoOrder := (pDropSuffixCI? nxtPut " in any order").getD nxtPut
+        if let some (d1, m1, c3) := parseDestZoneWithMods? ctx3 nxtNoOrder then
+          dest := d1; mods := m1; ctx3 := c3
+          consumed := consumed + 1
   else
-    -- Peel trailing `", then shuffle"` / `"then shuffle"`
-    if let some b := (pDropSuffixCI? after ", then shuffle").orElse
-        (fun _ => (pDropSuffixCI? after ", then shuffle your library").orElse
-          (fun _ => pDropSuffixCI? after " then shuffle")) then
-      shuffle := true; after := b
-    if let some bDisc := pDropSuffixCI? after ", discard a card at random" then
-      discardAtRandomBeforeShuffle := true
-      after := bDisc
-    if pLower after == "unlinked_exile them" || pLower after == "unlinked_exile it" then
-      dest := .exile
-    else if pLower after == "exile them" || pLower after == "exile it" then
-      dest := .exile
-      mods := { mods with linkToSource := true }
-    else
-      -- Parse `"put it/them/that card/one <dest> [and one/the other <dest2>]"`
-      let putBody :=
-        ((pDropPrefixCI? after "put it ").orElse fun _ =>
-         (pDropPrefixCI? after "put them ").orElse fun _ =>
-         (pDropPrefixCI? after "put that card ").orElse fun _ =>
-         (pDropPrefixCI? after "put those cards ").orElse fun _ =>
-         pDropPrefixCI? after "put one ").getD after
-      let (d1Raw, d2Raw?) :=
-        match (pSplitFirstCI? putBody " and one ").orElse (fun _ => pSplitFirstCI? putBody " and the other ") with
-        | some (a, b) => (a, some b)
-        | none => (putBody, none)
-      if let some (d1, m1, c3) := parseDestZoneWithMods? ctx3 d1Raw then
-        dest := d1; mods := m1; ctx3 := c3
-      if let some d2Str := d2Raw? then
-        if let some (d2, m2, c4) := parseDestZoneWithMods? ctx3 d2Str then
-          secondDest? := some (d2, m2); ctx3 := c4
+    if let some r := (pDropPrefixCI? after "reveal it, ").orElse
+        (fun _ => (pDropPrefixCI? after "reveal them, ").orElse
+          (fun _ => (pDropPrefixCI? after "reveal that card, ").orElse
+            (fun _ => pDropPrefixCI? after "reveal those cards, "))) then
+      reveal := true; after := r
 
-  -- Optional next sentence: `"If you search your library this way, shuffle."` or `"Then shuffle."`
-  if h : idx + consumed < sents.size then
-    let nxtLow := pLower (pClean sents[idx + consumed])
-    if nxtLow == "then shuffle" || nxtLow == "shuffle" ||
-        nxtLow == "if you search your library this way, shuffle" ||
-        nxtLow == "if you searched your library this way, shuffle" then
+    -- Special pattern: `"then shuffle and put that card on top"`
+    let mut discardAtRandomBeforeShuffle := false
+    if (pLower after).startsWith "then shuffle and put " && (pLower after).contains "on top" then
       shuffle := true
-      consumed := consumed + 1
+      dest := .library .owner .top false
+    else
+      -- Peel trailing `", then shuffle"` / `"then shuffle"`
+      if let some b := (pDropSuffixCI? after ", then shuffle").orElse
+          (fun _ => (pDropSuffixCI? after ", then shuffle your library").orElse
+            (fun _ => pDropSuffixCI? after " then shuffle")) then
+        shuffle := true; after := b
+      if let some bDisc := pDropSuffixCI? after ", discard a card at random" then
+        discardAtRandomBeforeShuffle := true
+        after := bDisc
+      if pLower after == "unlinked_exile them" || pLower after == "unlinked_exile it" then
+        dest := .exile
+      else if pLower after == "exile them" || pLower after == "exile it" then
+        dest := .exile
+        mods := { mods with linkToSource := true }
+      else
+        -- Parse `"put it/them/that card/one <dest> [and one/the other <dest2>]"`
+        let putBody :=
+          ((pDropPrefixCI? after "put it ").orElse fun _ =>
+           (pDropPrefixCI? after "put them ").orElse fun _ =>
+           (pDropPrefixCI? after "put that card ").orElse fun _ =>
+           (pDropPrefixCI? after "put those cards ").orElse fun _ =>
+           pDropPrefixCI? after "put one ").getD after
+        let (d1Raw, d2Raw?) :=
+          match (pSplitFirstCI? putBody " and one ").orElse (fun _ => pSplitFirstCI? putBody " and the other ") with
+          | some (a, b) => (a, some b)
+          | none => (putBody, none)
+        if let some (d1, m1, c3) := parseDestZoneWithMods? ctx3 d1Raw then
+          dest := d1; mods := m1; ctx3 := c3
+        if let some d2Str := d2Raw? then
+          if let some (d2, m2, c4) := parseDestZoneWithMods? ctx3 d2Str then
+            secondDest? := some (d2, m2); ctx3 := c4
 
-  -- Optional next sentence: `"If <cond>, untap it."`
-  let mut untapIf? : Option Condition := none
-  if h : idx + consumed < sents.size then
-    let nxt := pClean sents[idx + consumed]
-    if let some restIf := pDropPrefixCI? nxt "if " then
-      if let some (cStr, thenStr) := pSplitFirstCI? restIf ", " then
-        let tl := pLower thenStr
-        if tl == "untap it" || tl == "untap that land" then
-          if let some cond := parseCondition cStr then
-            untapIf? := some cond
-            consumed := consumed + 1
+    -- Optional next sentence: `"If you search your library this way, shuffle."` or `"Then shuffle."`
+    if h : idx + consumed < sents.size then
+      let nxtLow := pLower (pClean sents[idx + consumed])
+      if nxtLow == "then shuffle" || nxtLow == "shuffle" ||
+          nxtLow == "if you search your library this way, shuffle" ||
+          nxtLow == "if you searched your library this way, shuffle" then
+        shuffle := true
+        consumed := consumed + 1
 
-  if discardAtRandomBeforeShuffle then
-    let searchStep : Instruction := .player (.searchLibrary {
+    -- Optional next sentence: `"If <cond>, untap it."`
+    let mut untapIf? : Option Condition := none
+    if h : idx + consumed < sents.size then
+      let nxt := pClean sents[idx + consumed]
+      if let some restIf := pDropPrefixCI? nxt "if " then
+        if let some (cStr, thenStr) := pSplitFirstCI? restIf ", " then
+          let tl := pLower thenStr
+          if tl == "untap it" || tl == "untap that land" then
+            if let some cond := parseCondition cStr then
+              untapIf? := some cond
+              consumed := consumed + 1
+
+    if discardAtRandomBeforeShuffle then
+      let searchStep : Instruction := .player (.searchLibrary {
+        searcher, zones, filter := filterPred, count, groupConstraint? := gc?
+        dest, mods, secondDest?, reveal, shuffle := false, exileRest, untapIf?
+      })
+      let discStep : Instruction := .moveZone (.inZones (.handOf searcher) .anyObject) .graveyard .discard {
+        choice? := some { chooser := .player searcher, count := .exact (.const 1), atRandom := true }
+      }
+      let steps : Array Instruction :=
+        if shuffle then #[searchStep, discStep, .player (.shuffle searcher)]
+        else #[searchStep, discStep]
+      return some (.seq steps, consumed, ctx3)
+
+    return some (.player (.searchLibrary {
       searcher, zones, filter := filterPred, count, groupConstraint? := gc?
-      dest, mods, secondDest?, reveal, shuffle := false, untapIf?
-    })
-    let discStep : Instruction := .moveZone (.inZones (.handOf searcher) .anyObject) .graveyard .discard {
-      choice? := some { chooser := .player searcher, count := .exact (.const 1), atRandom := true }
-    }
-    let steps : Array Instruction :=
-      if shuffle then #[searchStep, discStep, .player (.shuffle searcher)]
-      else #[searchStep, discStep]
-    return some (.seq steps, consumed, ctx3)
+      dest, mods, secondDest?, reveal, shuffle, exileRest, untapIf?
+    }), consumed, ctx3)
 
   return some (.player (.searchLibrary {
     searcher, zones, filter := filterPred, count, groupConstraint? := gc?
-    dest, mods, secondDest?, reveal, shuffle, untapIf?
+    dest, mods, secondDest?, reveal, shuffle, exileRest
   }), consumed, ctx3)
 
 /-! ### `RestPlacement` Parser -/

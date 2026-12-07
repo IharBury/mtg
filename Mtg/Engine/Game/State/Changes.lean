@@ -134,6 +134,12 @@ namespace ProposedSpell
   | .assistPaymentDone v => { p with assistPaymentDone := v }
   | .assistPaidGeneric n => { p with assistPaidGeneric := n }
   | .assistedBy v => { p with assistedBy? := v }
+  | .overloadAnnounced v => { p with overloadAnnounced := v }
+  | .overloaded v => { p with overloaded := v }
+  | .delveDone v => { p with delveDone := v }
+  | .delveExiled n => { p with delveExiled := n }
+  | .altCostSourceId v => { p with altCostSourceId? := v }
+  | .freeColorlessAnnounced v => { p with freeColorlessAnnounced := v }
   | _ => p
 
 /-- Apply one `ProposalChange` in isolation (CR 601.2f–h). -/
@@ -154,7 +160,9 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .teamworkPaid _ | .teamworkAnnounced _ | .teamworkCreatures _
   | .teamworkNeed _ | .alternativeCost _ | .origPerm _ | .loyaltyPaid _
   | .choiceCostPaid _ | .assistAnnounced _ | .assistPaymentDone _
-  | .assistPaidGeneric _ | .assistedBy _ =>
+  | .assistPaidGeneric _ | .assistedBy _ | .overloadAnnounced _
+  | .overloaded _ | .delveDone _ | .delveExiled _ | .altCostSourceId _
+  | .freeColorlessAnnounced _ =>
     applyChangeTeamworkAndAssist p c
 
 theorem applyChange_caster (p : ProposedSpell) (c : ProposalChange) :

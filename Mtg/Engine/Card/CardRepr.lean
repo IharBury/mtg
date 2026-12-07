@@ -92,7 +92,7 @@ deriving instance Repr for
   StaticSubject, StaticPlayerRule, RulebreakerSpec, StaticPlayRule, StaticCombatRule,
   StaticTriggerRule, StaticGameRule, CostTargetSpec, CostModification,
   RuleModification, AsEntersChoiceKind, PredefinedToken, NamedCardToken,
-  NamedConjuredCard, ConjureSpec, DestOwnerSpec,
+  NamedConjuredCard, ConjureSpec, NamedCopyCard, DestOwnerSpec,
   DestZoneSpec, GrantPlayPermSpec, DelayedReturnSpec, ExprCountRange,
   MoveChoiceSpec, MoveMods, DelayedTokenAction, EnterMods, RecipientExpr,
   DamageFlags, DamageOp, LifeOp, CounterModifyMode, PermanentOp,

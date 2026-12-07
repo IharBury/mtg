@@ -183,7 +183,15 @@ def applyAlternativeCastToProposed (g : Game) (choice : AlternativeCastChoice) (
     | .impending =>
       return g.changeProposals #[.impendingAnnounced true]
     | .costSpec | .evoke | .escape =>
+      if Game.isNoManaCostSuspendCard rawFace then
+        throw s!"{rawFace.name} has no mana cost and must be cast using an alternative cost (CR 118.6)"
       return g.changeProposals #[.altCostAnnounced true]
+    | .overload =>
+      return g.changeProposals #[.overloadAnnounced true, .overloaded false]
+    | .freeColorless =>
+      if Game.isNoManaCostSuspendCard rawFace then
+        throw s!"{rawFace.name} has no mana cost and must be cast using an alternative cost (CR 118.6)"
+      return g.changeProposals #[.freeColorlessAnnounced true]
   if !prop.gyCastAnnounced || prop.chosenAltCast.isSome || prop.sneakAttacker.isSome || prop.beamMeUpCreature.isSome ||
       GameEvent.castWithFlashback g.events prop.spellId ||
       (prop.origPerm.bind (·.prepareSource)).isSome ||
@@ -328,6 +336,64 @@ def applyAlternativeCastToProposed (g : Game) (choice : AlternativeCastChoice) (
     return g.changeProposals
       #[.chosenAltCast (some .escape), .altCostAnnounced true, .altCostSpec (some cs),
         .cost cost, .payLife cs.payLife, .alternativeCost true, .origPerm altPerm]
+  | .overload =>
+    let some cs := spellOverloadCost? kwFace
+      | throw "That spell has no overload cost"
+    let altFace : CardDef := { rawFace with manaCost := cs.mana }
+    let some altPerm := g.proposalAltCleanPerm? prop altFace
+      | checkCleanPermError s!"{rawFace.name} can't be cast for its overload cost"
+        return g
+    let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.overload]))
+    let g :=
+      if !cs.mana.containsX && spell.chosenX.isSome then
+        g.changeObject spell.id (.chosenX (some 0))
+      else g
+    let spell' := (g.findObject? prop.spellId).getD spell
+    let prop' : ProposedSpell :=
+      { prop with
+        chosenAltCast := some .overload
+        overloadAnnounced := true
+        overloaded := true
+        altCostSpec? := some cs
+        payLife := cs.payLife
+        alternativeCost := true
+        origPerm := altPerm }
+    let (_, cost) := prop'.effectiveFaceAndCost g spell'
+    return g.changeProposals
+      #[.chosenAltCast (some .overload), .overloadAnnounced true, .overloaded true,
+        .altCostSpec (some cs), .cost cost, .payLife cs.payLife,
+        .alternativeCost true, .origPerm altPerm]
+  | .freeColorless =>
+    let some (cs, onceSrc?) := g.spellStaticAltCostWithSource? prop.caster spell rawFace
+        (origZoneKind := prop.original.zone.kind)
+      | throw "That spell has no free colorless alternative cost"
+    let altFace : CardDef := { rawFace with manaCost := cs.mana }
+    let some altPerm := g.proposalAltCleanPerm? prop altFace
+      | checkCleanPermError s!"{rawFace.name} can't be cast for its alternative cost"
+        return g
+    let g :=
+      match onceSrc? with
+      | some srcId => g.record (GameEvent.optionalOnceActed g.turnNumber prop.caster srcId)
+      | none => g
+    let g :=
+      if !cs.mana.containsX && spell.chosenX.isSome then
+        g.changeObject spell.id (.chosenX (some 0))
+      else g
+    let spell' := (g.findObject? prop.spellId).getD spell
+    let prop' : ProposedSpell :=
+      { prop with
+        chosenAltCast := some .freeColorless
+        freeColorlessAnnounced := true
+        altCostSpec? := some cs
+        altCostSourceId? := onceSrc?
+        payLife := cs.payLife
+        alternativeCost := true
+        origPerm := altPerm }
+    let (_, cost) := prop'.effectiveFaceAndCost g spell'
+    return g.changeProposals
+      #[.chosenAltCast (some .freeColorless), .freeColorlessAnnounced true,
+        .altCostSpec (some cs), .altCostSourceId onceSrc?, .cost cost,
+        .payLife cs.payLife, .alternativeCost true, .origPerm altPerm]
 
 /-- Mark the proposed spell kicked and add the kicker cost. Cannot kick twice. -/
 def applyKickerToProposed (g : Game) (kick : Bool) : Except String Game := do

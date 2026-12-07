@@ -482,7 +482,7 @@ namespace Game
 @[noinline] private def answerChooseOptionBidDemoAura (g : Game) (p : PlayerId)
     (kind : OptionChoiceKind) (answer : ChoiceAnswer) : Except String Game := do
   match kind with
-  | .secretBid remaining bids controller =>
+  | .secretBid remaining bids controller trackAllExtremes =>
     let bid? : Option Nat :=
       match answer with
       | .mode n => some n
@@ -494,7 +494,7 @@ namespace Game
     if let some nextBidder := rem'[0]? then
       let rest := rem'.extract 1 rem'.size
       return (g.change (.pending (.resolutionChoice nextBidder
-        (.chooseOption (.secretBid rest bids' controller))))).logMsg
+        (.chooseOption (.secretBid rest bids' controller trackAllExtremes))))).logMsg
         s!"{(g.player nextBidder).name} secretly chooses a number"
     else
       let liveBids := bids'.filter (fun (bp, _) => g.stillInGame bp)
@@ -505,7 +505,18 @@ namespace Game
         return g.deliverInterpDecline.finishResolutionChoice
       let maxBid := liveBids.foldl (fun m (_, b) => max m b) 0
       let winners := (liveBids.filter (fun (_, b) => b == maxBid)).map Prod.fst
-      if winners.size == 1 then
+      if trackAllExtremes then
+        let minBid := liveBids.foldl (fun m (_, b) => min m b) maxBid
+        let nonLowest := (liveBids.filter (fun (_, b) => b > minBid)).map Prod.fst
+        let g := g.logMsg s!"Highest number: {maxBid}; lowest number: {minBid}"
+        match g.deliverStepOutcomeToInterp? {
+          players := winners
+          secondaryPlayers := nonLowest
+          chosenNumber := Int.ofNat maxBid
+          succeeded := true } with
+        | some g' => return g'.finishResolutionChoice
+        | none => return g.finishResolutionChoice
+      else if winners.size == 1 then
         let w := winners[0]!
         let g := g.logMsg s!"{(g.player w).name} has the highest number ({maxBid})"
         match g.deliverStepOutcomeToInterp? { players := #[w], chosenNumber := Int.ofNat maxBid, succeeded := true } with
@@ -714,6 +725,43 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
         .error s!"You can pay at most {maxLife} life (CR 119.4)"
       else
         .ok ((g.deliverPayLifeAmount n).finishResolutionChoice)
+  | .chooseNamedCopyCard sourceId options =>
+    match answer with
+    | .mode idx =>
+      match options[idx]? with
+      | none => .error "Choose one of the available card names"
+      | some chosen =>
+        let cause := g.resolvingOrRuleCause p
+        let srcEo : EventObject :=
+          match g.findObject? sourceId with
+          | some o => g.snapshot o
+          | none => { id := some sourceId }
+        let g := g.record (GameEvent.rules g.turnNumber (.permanent (.chosenCopyName srcEo chosen)) cause)
+        let copyId : ObjectId := ⟨g.nextObjectId⟩
+        let copyObj : GameObject := {
+          id := copyId
+          printed := chosen.toCardDef
+          owner := p
+          controller := some p
+          zone := .outside p
+          timestamp := g.timestamp + 1
+          isCopy := true
+        }
+        let g := g.record (GameEvent.created g.turnNumber p (g.snapshot copyObj) (cause := cause))
+        let g := g.logMsg s!"{(g.player p).name} chooses {chosen.name} and creates a copy of it"
+        .ok (g.change (.pending (.resolutionChoice p (.castDuringResolution {
+          eligible := #[copyId]
+          withoutPaying := false
+          acceptSingle := true
+          defaultTryCast := false
+          agentTryCast := true
+          cleanup := .ceaseCopy
+          prompt := s!"may cast the copy of {chosen.name} (accept/cast), or decline"
+        }))))
+    | .decline =>
+      if options.isEmpty then .ok g.finishResolutionChoice
+      else .error "Choose one of the available card names"
+    | _ => .error "Choose one of the available card names (mode)"
 
 end Game
 end Mtg.Engine

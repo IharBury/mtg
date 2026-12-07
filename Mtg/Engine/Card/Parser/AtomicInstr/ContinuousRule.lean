@@ -392,6 +392,19 @@ def parseSubjectContinuousMod? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
     if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
       return some (.stack (.mayCastOrPlay obj { duration := dur?.getD .untilEndOfTurn, landsAllowed := false, asFlashback := true }), false, ctx1)
 
+  -- 15g3. `"<obj> gains/has all activated abilities of <src> [dur]"` (Quicksilver Elemental)
+  if let some (objStr, copyRest) := (sl.splitFirstLow? " gains all activated abilities of ").orElse
+      (fun _ => sl.splitFirstLow? " has all activated abilities of ") then
+    let (srcStr, dur?) := peelTrailingDuration copyRest (some ctx)
+    if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+      if let some (srcObj, ctx2) := parseObjWithCtx ctx1 srcStr then
+        let srcFilter : ObjectFilter :=
+          match srcObj with
+          | .target i => { zones := .battlefield, pred := .sameAs (.target i) }
+          | .inZones zs pred => { zones := zs, pred }
+          | _ => { zones := .battlefield, pred := .sameAs (.target 0) }
+        return some (.installEffect (.applyContinuous (dur?.getD .untilEndOfTurn) obj (.copyActivatedFrom srcFilter)), false, ctx2)
+
   -- 15h. `"[have] <obj>'s base power and toughness become [equal to ...] [dur]"`
   let basePtNorm := (sl.dropPrefixLow? "have ").getD norm
   let (corePt, durPt?) := peelTrailingDuration basePtNorm (some ctx)

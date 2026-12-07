@@ -211,7 +211,9 @@ def parseCopyModifications? (qp : QuotedAbilityParsers) (raw : String)
         else
           let some ga := parseGrantedAbility? qp itClean cardName | return none
           abs := abs.push ga
-      if !kws.isEmpty then mods := mods.push (.addKeywords kws)
+      if !kws.isEmpty then
+        let sortedKws := kws.qsort (fun a b => a.displayOrder < b.displayOrder)
+        mods := mods.push (.addKeywords sortedKws)
       if !abs.isEmpty then mods := mods.push (.addAbilities abs)
       continue
     -- `"it's / he's / she's / they're ... [in addition to its/his/her other types/colors]"`
@@ -221,17 +223,26 @@ def parseCopyModifications? (qp : QuotedAbilityParsers) (raw : String)
             (fun _ => (sl.dropPrefixLow? "they're ").orElse
               (fun _ => (sl.dropPrefixLow? "they are ").orElse
                 (fun _ => sl.dropPrefixLow? "it is "))))) then
-      let (inAddTypes, core1) :=
-        match (dropSuffixCI? isRest " in addition to its other types").orElse
-            (fun _ => (dropSuffixCI? isRest " in addition to his other types").orElse
-              (fun _ => dropSuffixCI? isRest " in addition to her other types")) with
+      let (inAddBoth, core0) :=
+        match (dropSuffixCI? isRest " in addition to its other colors and types").orElse
+            (fun _ => dropSuffixCI? isRest " in addition to its other types and colors") with
         | some c => (true, c)
         | none => (false, isRest)
+      let (inAddTypes, core1) :=
+        if inAddBoth then (true, core0)
+        else
+          match (dropSuffixCI? core0 " in addition to its other types").orElse
+              (fun _ => (dropSuffixCI? core0 " in addition to his other types").orElse
+                (fun _ => dropSuffixCI? core0 " in addition to her other types")) with
+          | some c => (true, c)
+          | none => (false, core0)
       let (inAddColors, core2) :=
-        match (dropSuffixCI? core1 " in addition to its other colors").orElse
-            (fun _ => dropSuffixCI? core1 " in addition to his other colors") with
-        | some c => (true, c)
-        | none => (false, core1)
+        if inAddBoth then (true, core1)
+        else
+          match (dropSuffixCI? core1 " in addition to its other colors").orElse
+              (fun _ => dropSuffixCI? core1 " in addition to his other colors") with
+          | some c => (true, c)
+          | none => (false, core1)
       let core3 :=
         (dropPrefixCI? core2 "an ").orElse (fun _ => dropPrefixCI? core2 "a ")
           |>.getD core2

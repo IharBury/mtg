@@ -398,7 +398,8 @@ private structure MoveArrivalResult where
     (isCopy : Option Bool) (overridePrinted adventurerCard : Option CardDef)
     (faceDown? : Option Bool) (fromStackTime? : Option Nat)
     (enterMods : Array EnterMod) (quietMove : Bool)
-    (applied : Array ReplacementId) (curCause : Option EventCause) : MoveArrivalResult :=
+    (applied : Array ReplacementId) (curCause : Option EventCause)
+    (attachedToPlayer : Option PlayerId := none) : MoveArrivalResult :=
   let newId : ObjectId := ⟨g.nextObjectId⟩
   let ts := g.timestamp + 1
   let leavingPlay :=
@@ -476,6 +477,7 @@ private structure MoveArrivalResult where
     isCommander := old.isCommander
     adventurerCard := if targetZone == .stack then adventurerCard.orElse (fun _ => old.adventurerCard) else none
     attachedTo := if targetZone == .battlefield then attachedTo else none
+    attachedToPlayer := if targetZone == .battlefield then attachedToPlayer else none
     chosenX := if targetZone == .stack then old.chosenX else none
   }
   if targetZone == .battlefield then
@@ -696,7 +698,8 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
     (cause : Option EventCause := none)
     (suppressInteractive : Bool := false)
     (lkiController? : Option PlayerId := none)
-    (skipUnattachIds : Array ObjectId := #[]) : Game × ObjectId :=
+    (skipUnattachIds : Array ObjectId := #[])
+    (attachedToPlayer : Option PlayerId := none) : Game × ObjectId :=
   let quietMove :=
     suppressInteractive || g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay
   if !quietMove && g.sbaPaused then
@@ -744,7 +747,7 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
         buildMoveArrival g old targetZone asOf controller tapped summoningSick attachedTo applyHope
           resolvedAttackTarget returnedAsArtifact onlyFoodArtifact nightBack extraEntersWith
           preBattlefield isCopy overridePrinted adventurerCard faceDown? fromStackTime? enterMods
-          quietMove applied curCause
+          quietMove applied curCause (attachedToPlayer := attachedToPlayer)
       -- Run the CR 616.1 replacement loop for leaving/destination replacements (CR 614.6).
       let origDest := dest
       let moveRep :=
@@ -1372,7 +1375,8 @@ def putOntoBattlefield (g : Game) (id : ObjectId) (controller : PlayerId)
     (enterMods : Array EnterMod := #[])
     (preBattlefield : Option (Array GameObject) := none)
     (verb : Option ZoneVerb := none) (actor : Option PlayerId := none)
-    (cause : Option EventCause := none) : Game × ObjectId :=
+    (cause : Option EventCause := none)
+    (attachedToPlayer : Option PlayerId := none) : Game × ObjectId :=
   if !g.stillInGame controller then
     let name := g.name (g.object! id)
     (g.logMsg s!"{name} remains in its current zone (CR 800.4b)", id)
@@ -1388,6 +1392,7 @@ def putOntoBattlefield (g : Game) (id : ObjectId) (controller : PlayerId)
       (enterMods := enterMods)
       (preBattlefield := preBattlefield)
       (verb := verb) (actor := actor) (cause := cause)
+      (attachedToPlayer := attachedToPlayer)
 
 /-- Complete the post-move permission and log step of `counterStackSpell` once
 any CR 616.1 replacement choice on the stack-leave move has resolved. -/

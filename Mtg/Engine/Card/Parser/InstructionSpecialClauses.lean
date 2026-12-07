@@ -34,6 +34,15 @@ def parseOneShotReplacementClause? (ctx : DiscourseCtx) (sl0 : LowerSlice) :
     return some (.installEffect (.applyReplacement .untilEndOfTurn .exileOnLeaveStack), false, ctx)
   if sl0.startsWithLow "if a spell cast this way would be put into a graveyard, exile it instead" then
     return some (.installEffect (.applyReplacement .untilEndOfTurn (.exileInsteadOfDying { zones := .stack, pred := .anyObject } none)), false, ctx)
+  if sl0.low == "if it's a creature, it can't be regenerated this turn, and if it would die this turn, exile it instead" ||
+      sl0.low == "if it is a creature, it can't be regenerated this turn, and if it would die this turn, exile it instead" ||
+      sl0.low == "if target is a creature, it can't be regenerated until end of turn; if that creature would die this turn, exile it instead" ||
+      sl0.low == "if it is a creature, it can't be regenerated until end of turn; if that creature would die this turn, exile it instead" then
+    let slotIdx := ctx.lastTargetSlot?.getD 0
+    let subjFilter : ObjectFilter := { zones := .battlefield, pred := .sameAs (.target slotIdx) }
+    let cantRegen := Instruction.installEffect (.applyRule .untilEndOfTurn (.game (.cantBeRegenerated (.matching subjFilter))))
+    let exileDie := Instruction.installEffect (.applyReplacement .untilEndOfTurn (.exileInsteadOfDying subjFilter none))
+    return some (.ifCond (.exists (.filter (.target slotIdx) (.hasType .creature))) (.seq #[cantRegen, exileDie]) .noop, false, ctx)
   if let some ifRest := sl0.dropPrefixLow? "if " then
     if let some (subjStr, _) := (splitFirstUnquotedCI? ifRest " would die this turn, exile it instead").orElse
         (fun _ => splitFirstUnquotedCI? ifRest " would die, exile it instead") then

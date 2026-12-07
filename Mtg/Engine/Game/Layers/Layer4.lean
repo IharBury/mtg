@@ -293,7 +293,11 @@ def evalLayer4Full (g : Game) (o : GameObject) (ls? : Option LayerSummary := non
       if ts.contains .creature || ts.contains .kindred then subs
       else subs.filter CardSubtype.isNoncreature
     let initTypes0 :=
-      if o.status.faceDown || bc.hasProtectionFromChosenCardType then bc.types
+      if o.status.faceDown || bc.hasProtectionFromChosenCardType ||
+          bc.staticAbilities.any (fun
+            | .replacement _ (.asEntersChoose (.cardType allowed)) => !allowed.isEmpty
+            | .costModifier _ (.spells _ (.isKind .ofChosenCardType) ..) _ => true
+            | _ => false) then bc.types
       else
         match o.status.chosenCardType with
         | some t => if bc.types.contains t then bc.types else bc.types.push t
@@ -317,6 +321,53 @@ def evalLayer4Full (g : Game) (o : GameObject) (ls? : Option LayerSummary := non
       if hasAllCreatureTypesCda && (initTypes.contains .creature || initTypes.contains .kindred) then
         pushDedup initSubs0 CardSubtype.allCreatureSubtypes
       else initSubs0
+    -- CR 613.8 (Urborg + Magus of the Moon / Blood Moon): if a CR 305.7 basic-land-type-setting
+    -- effect (e.g. Blood Moon / Magus of the Moon) applies to a land permanent `src`, `src`'s
+    -- own Layer 4 static abilities depend on that effect and cease to exist regardless of timestamp.
+    let anyBasicLandSet := ls.hasBasicLandSet || g.hasActiveBasicLandSetEffect (some ls)
+    let isStrippedByBasicLandSet (src : GameObject) : Bool :=
+      if !anyBasicLandSet || src.status.faceDown then false
+      else
+        let srcBc := if hasCopy then g.baseCard src else src.printed
+        if !srcBc.types.contains .land then false
+        else
+          let srcL4 : Array CardType × Array CardSubtype × Array Supertype :=
+            (srcBc.types, srcBc.subtypes, srcBc.supertypes)
+          let effStrips :=
+            ls.hasBasicLandSet &&
+              g.activeEffects.any fun (eid, s) =>
+                match s with
+                | .layered sc (.types .set _ subs _ _ remSubs _) d =>
+                  let landSubs := subs.filter (fun sub => sub.kind == .land && !remSubs.contains sub)
+                  g.durationActive d && g.effectPhasingAllows src eid sc d &&
+                    !landSubs.isEmpty && landSubs.all CardSubtype.isBasicLandType &&
+                    match sc with
+                    | .objects ids => ids.contains src.id
+                    | .creaturesControlledBy p => g.controlledBy src p && srcL4.1.contains .creature
+                    | .permanentsOfSubtype p s => g.controlledBy src p && srcL4.2.1.contains s
+                    | _ => false
+                | _ => false
+          let staticStrips :=
+            g.battlefield.any fun moon =>
+              moon.id != src.id && !moon.status.faceDown &&
+                let moonBc := if hasCopy then g.baseCard moon else moon.printed
+                !moonBc.types.contains .land && !moonBc.staticAbilities.isEmpty &&
+                  let moonCtrl := (g.controllerOf moon).getD moon.owner
+                  moonBc.staticAbilities.any fun ab =>
+                    match ab with
+                    | .continuous cond? flt mod =>
+                      staticIsBasicLandSet 3 ab &&
+                        (flt.zones.zones.isEmpty || flt.zones.zones.contains .battlefield) &&
+                        evalObjPredL4 g moon moonCtrl src srcL4 flt.pred &&
+                        cond?.all (evalCondL4 g moon moonCtrl src srcL4) &&
+                        mod.flatten.any (fun
+                          | .modifyTypes tm =>
+                            tm.mode == .set && !tm.subtypes.isEmpty &&
+                              (let ls' := tm.subtypes.filter (fun s => s.kind == .land && !tm.removeSubtypes.contains s)
+                               !ls'.isEmpty && ls'.all CardSubtype.isBasicLandType)
+                          | _ => false)
+                    | _ => false
+          effStrips || staticStrips
     Id.run do
       let mut pending : Array (L4TsSource × Layer4Entry) := #[]
       let collectSource (accIn : Array (L4TsSource × Layer4Entry)) (src : GameObject)
@@ -371,13 +422,13 @@ def evalLayer4Full (g : Game) (o : GameObject) (ls? : Option LayerSummary := non
       -- 1. Self, attached Aura (including conditional), peer-permanent, and command-zone emblem
       -- Layer 4 static abilities (CR 114.4 / 613.1d / 613.7 / 613.8).
       for src in g.battlefield do
-        if !src.status.faceDown then
+        if !src.status.faceDown && !isStrippedByBasicLandSet src then
           pending := collectSource pending src true false
       -- CR 614.12: When evaluating Layer 4 on a synthetic entering permanent (`curBf` in
       -- `EtbReplacements`) not yet on `g.battlefield`, include its own self-scoped static
       -- abilities (e.g., Theros Gods checking devotion before entering without counting
       -- themselves in `g.battlefield`).
-      if !o.status.faceDown && !g.battlefield.any (·.id == o.id) then
+      if !o.status.faceDown && !g.battlefield.any (·.id == o.id) && !isStrippedByBasicLandSet o then
         pending := collectSource pending o true false
       for src in g.zoneObjects .command do
         if !src.printed.staticAbilities.isEmpty &&
@@ -539,7 +590,11 @@ def types (g : Game) (o : GameObject) : Array CardType :=
           | _ => false
       if !g.hasAnyL4StaticMatching o modChangesTypes ls.hasCopy then
         let bc := if ls.hasCopy || o.status.faceDown then g.baseCard o else o.printed
-        if o.status.faceDown || bc.hasProtectionFromChosenCardType then bc.types
+        if o.status.faceDown || bc.hasProtectionFromChosenCardType ||
+            bc.staticAbilities.any (fun
+              | .replacement _ (.asEntersChoose (.cardType allowed)) => !allowed.isEmpty
+              | .costModifier _ (.spells _ (.isKind .ofChosenCardType) ..) _ => true
+              | _ => false) then bc.types
         else
           match o.status.chosenCardType with
           | some t => if bc.types.contains t then bc.types else bc.types.push t

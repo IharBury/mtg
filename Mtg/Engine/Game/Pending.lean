@@ -123,6 +123,8 @@ inductive SearchDest where
   /-- The first chosen card onto the battlefield tapped, remaining cards into
   the hand. -/
   | battlefieldTappedThenHand
+  /-- On top of the library in any order without shuffling (Doomsday). -/
+  | topNoShuffle
 deriving DecidableEq, Inhabited, BEq
 
 /-- True when paying `c` involves any mana payment (including inside `.or` branches). -/
@@ -327,6 +329,7 @@ inductive ObjectChoiceAction where
   | finishSearch (dest : SearchDest) (after : Option Instruction := none)
       (kind : String := "a card") (noneEligible : Bool := false) (shufflesLibrary : Bool := true)
       (libraryOwner? : Option PlayerId := none)
+      (exileRest : Bool := false) (searchZones : Array ZoneKind := #[.library])
   | toHand
   | creaturesToBattlefield
   | landsTappedGainLife (life : Nat)
@@ -471,8 +474,9 @@ inductive OptionChoiceKind where
   | assistManaWindow
   /-- CR 702.132a Assist: after both players' mana-ability windows finish, chosen helper pays `0..maxGeneric` generic mana before the caster pays the remaining cost. -/
   | assistPay (maxGeneric : Nat)
-  /-- Secret number bid (Itazura, Lingering Wick): each remaining bidder chooses a Nat ≥ 0. -/
+  /-- Secret number bid (Itazura, Lingering Wick; Wheel of Misfortune when `trackAllExtremes := true`). -/
   | secretBid (remaining : Array PlayerId) (bids : Array (PlayerId × Nat)) (controller : PlayerId)
+      (trackAllExtremes : Bool := false)
   /-- Tie-breaker for `secretBid`: controller chooses one opponent among those tied for `winningBid`. -/
   | secretBidWinner (tied : Array PlayerId) (winningBid : Nat)
   /-- CR 702.144a Demonstrate: choose an opponent to also copy `spellId`. -/
@@ -485,6 +489,8 @@ inductive OptionChoiceKind where
   | graveyardCastPermission (options : Array GyCastOption)
   /-- CR 119.4 (Necrodominance): choose an amount of life `0..maxLife` to pay. -/
   | payLifeAmount (maxLife : Nat) (prompt : String := "choose how much life to pay")
+  /-- CR 707.13 (Garth One-Eye): choose a card name not yet chosen on `sourceId`. -/
+  | chooseNamedCopyCard (sourceId : ObjectId) (options : Array NamedCopyCard)
 deriving Inhabited, BEq
 
 /-- Post-cast or decline cleanup for `ResolutionChoice.castDuringResolution`. -/
@@ -583,6 +589,10 @@ inductive ProposalCostKind where
   | beholdQuality (quality : CardSubtype) (grantPriority : Bool := true)
   | sacrificeArtifactOrCreature
   | discardCard
+  /-- CR 702.66a Delve: exile up to `maxCards` cards from graveyard to pay `{1}` each. -/
+  | delve (maxCards : Nat)
+  /-- Invigorate alternative cost: choose an opponent who can gain life to gain `amount` life. -/
+  | havePlayerGainLife (amount : Nat) (opponents : Array PlayerId)
 deriving Inhabited, BEq
 
 /-- One of eight card-agnostic interactive choice primitives made while an
@@ -600,9 +610,10 @@ inductive ResolutionChoice where
   | chooseOption (kind : OptionChoiceKind)
   /-- 5. Cast one of `spec.eligible` spells as part of resolution (CR 601.2 / 608.2g). -/
   | castDuringResolution (spec : ResolutionCastSpec)
-  /-- 6. Choose new targets for stack objects in `targets` starting at `slotIdx` (CR 115.7d / 707.10c). -/
+  /-- 6. Choose new targets for stack objects in `targets` starting at `slotIdx` (CR 115.7d / 707.10c).
+  When `mustChange` is true (CR 115.7a "Change the target"), at least one target must change if another legal target exists. -/
   | retargetStackObjects (targets : Array ObjectId) (slotIdx : Nat := 0)
-      (staged : Array Target := #[]) (strictErrors : Bool := true)
+      (staged : Array Target := #[]) (strictErrors : Bool := true) (mustChange : Bool := false)
   /-- 7. Pay a non-mana proposal cost for `sourceId` (CR 601.2h / 602.2b). -/
   | payProposalCost (sourceId : ObjectId) (kind : ProposalCostKind)
   /-- 8. Choose what each entering-attacking object in `remaining` attacks (CR 508.4). -/

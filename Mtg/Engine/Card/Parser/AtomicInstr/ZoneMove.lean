@@ -298,6 +298,17 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
       let whoRaw := (dropSuffixCI? libStr " library").getD libStr
       if let some (who, ctx1) := parsePossessivePlayerWithCtx ctx whoRaw then
         return some (.moveZone (.topOfLibrary who cnt) .exile .exile { enterFaceDown := faceDown, linkToSource := linkedSrc, enterCounters := exCounters }, true, ctx1)
+  -- `"exile each opponent's graveyard"` / `"exile <who>'s graveyard"` (`Soul-Guide Lantern`)
+  if let some whoRaw := oSl.dropSuffixLow? " graveyard" then
+    if !whoRaw.contains " from " && !whoRaw.contains " in " then
+      if let some (who, ctx1) := parsePossessivePlayerWithCtx ctx whoRaw then
+        let zs : ZoneSetSpec :=
+          match who with
+          | .matching rel .any => { zones := #[.graveyard], owner := .matching { relation := rel, pred := .any } }
+          | _ => { zones := #[.graveyard], owner := .ofPlayer who }
+        return some (.moveZone (.inZones zs (.isKind .card)) .exile .exile
+          { exileUntilSourceLeaves := untilLeaves, enterFaceDown := faceDown,
+            linkToSource := linkedSrc, enterCounters := exCounters }, true, ctx1)
   -- `"exile all the cards from your hand"` (`Hex Magic`)
   if oSl.low == "all the cards from your hand" || oSl.low == "all cards from your hand" ||
       oSl.low == "card in your hand" then

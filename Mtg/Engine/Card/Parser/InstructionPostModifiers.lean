@@ -446,12 +446,12 @@ open Mtg.Engine.OracleNorm
   -- `"You may choose new targets for the copy/copies."`
   if sLow == "you may choose new targets for the copy" || sLow == "you may choose new targets for the copies" then
     match prev with
-    | .stack (.copyStackObject o n _) =>
-      return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.copyStackObject o n true)) (by omega), idx := idx + 1 }
+    | .stack (.copyStackObject o n _ cp? co) =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.copyStackObject o n true cp? co)) (by omega), idx := idx + 1 }
     | .installEffect (.createDelayedTrigger spec) =>
       match spec.effect.body with
-      | .stack (.copyStackObject o n _) =>
-        let spec' := { spec with effect := { spec.effect with body := .stack (.copyStackObject o n true) } }
+      | .stack (.copyStackObject o n _ cp? co) =>
+        let spec' := { spec with effect := { spec.effect with body := .stack (.copyStackObject o n true cp? co) } }
         return some { st with steps := steps.set (steps.size - 1) (v?, .installEffect (.createDelayedTrigger spec')) (by omega), idx := idx + 1 }
       | _ => pure ()
     | _ => pure ()

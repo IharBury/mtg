@@ -125,6 +125,9 @@ inductive StaticReplacementSpec where
   /-- CR 701.13 / 614.1a: If `who` would mill one or more cards, they mill
   `multFactor * amt + addCount` cards instead. -/
   | modifyMill (who : PlayerFilter := .opponent) (addCount : Nat := 0) (multFactor : Nat := 2)
+  /-- CR 121.4 / 614.1a: If `who` would draw a card while their library has no cards in it,
+  they win the game instead (e.g. Laboratory Maniac). -/
+  | winOnEmptyLibraryDraw (who : PlayerFilter := .you)
   | all (specs : Array StaticReplacementSpec)
 
 /-- Emblem specification (CR 114; functions in the command zone). -/
@@ -237,7 +240,7 @@ structure TriggeredAbility where
   limit : TriggerLimit := .unlimited
   effect : Effect
 
-/-- Compositional Layer 1–7d continuous modification (CR 611.3 / 613; 17 constructors). -/
+/-- Compositional Layer 1–7d continuous modification (CR 611.3 / 613; 18 constructors). -/
 inductive ContinuousModification where
   | modifyTypes (mod : TypeSetMod)
   | addAllCreatureTypes
@@ -254,6 +257,7 @@ inductive ContinuousModification where
   | gainControl (newController : PlayerExpr)
   | exchangeControl (other : ObjectExpr)
   | becomeCopyOf (source : ObjectExpr) (mods : Array CopyModification)
+  | setEnchantRestriction (filter : TargetSlot)
   | applyRule (rule : RuleModification)
   | all (mods : Array ContinuousModification)
 

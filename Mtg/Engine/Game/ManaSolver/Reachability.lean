@@ -53,22 +53,27 @@ partial def canPaySpellCostWithConvokeImprovise (g : Game) (p : PlayerId)
     (fromHand : Bool := spellObj.zone == .hand p)
     (excludeIds : Array ObjectId := #[])
     (castFromZone : Option ZoneKind := none) : Bool :=
+  let stackDummy : GameObject :=
+    { spellObj with
+      id := noSourceSentinelId
+      zone := .stack
+      controller := some p
+      printed := face
+      status :=
+        if face.name == "" then { spellObj.status with faceDown := true }
+        else { spellObj.status with faceDown := false } }
+  let kws := KeywordAbility.merge face.keywords (g.currentKeywords stackDummy)
+  let cost : ManaCost :=
+    if kws.contains (.simple .delve) && cost.genericCount > 0 then
+      let gyCount := ((g.player p).graveyard.filter (fun id =>
+        id != spellObj.id && (g.findObject? id).any isDiscardableCard)).size
+      cost.reduceGeneric (min cost.genericCount gyCount)
+    else cost
   if g.canPaySpellCostFromSources p spellObj cost
       (fromHand := fromHand) (excludeIds := excludeIds) (castFromZone := castFromZone) then
     true
   else
-    let stackDummy : GameObject :=
-      { spellObj with
-        id := noSourceSentinelId
-        zone := .stack
-        controller := some p
-        printed := face
-        status :=
-          if face.name == "" then { spellObj.status with faceDown := true }
-          else { spellObj.status with faceDown := false } }
-    let hasConvoke :=
-      KeywordAbility.hasConvoke face.keywords ||
-        KeywordAbility.hasConvoke (g.currentKeywords stackDummy)
+    let hasConvoke := KeywordAbility.hasConvoke kws
     let hasImprovise := g.spellHasImprovise face p (spellObj? := some stackDummy)
     if !hasConvoke && !hasImprovise then false
     else

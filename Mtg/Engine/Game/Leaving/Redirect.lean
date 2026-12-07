@@ -573,20 +573,32 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
         else (g, .none)
       else (g, .none)
     else (g, pending)
-  | .secretBid remaining bids controller =>
+  | .secretBid remaining bids controller trackAllExtremes =>
     let rem' := remaining.filter g.stillInGame
     let bids' := bids.filter (fun (bp, _) => g.stillInGame bp)
     if p == controller then
       declineAndClearLocal g p q (if q == p then clearProp else #[]) (some p)
     else if q == p then
       if let some nextBidder := rem'[0]? then
-        (g, .resolutionChoice nextBidder (.chooseOption (.secretBid (rem'.extract 1 rem'.size) bids' controller)))
+        (g, .resolutionChoice nextBidder (.chooseOption (.secretBid (rem'.extract 1 rem'.size) bids' controller trackAllExtremes)))
       else if bids'.isEmpty then
         declineAndClearLocal g p q clearProp (some p)
       else
         let maxBid := bids'.foldl (fun m (_, b) => max m b) 0
         let winners := (bids'.filter (fun (_, b) => b == maxBid)).map Prod.fst
-        if winners.size == 1 then
+        if trackAllExtremes then
+          let minBid := bids'.foldl (fun m (_, b) => min m b) maxBid
+          let nonLowest := (bids'.filter (fun (_, b) => b != minBid)).map Prod.fst
+          let gClear := clearPendingAndLocal g clearProp
+          match gClear.deliverStepOutcomeToInterp? {
+            players := winners
+            secondaryPlayers := nonLowest
+            chosenNumber := Int.ofNat maxBid
+            succeeded := true
+          } with
+          | some g' => (g', .none)
+          | none => (gClear, .none)
+        else if winners.size == 1 then
           let gClear := clearPendingAndLocal g clearProp
           match gClear.deliverStepOutcomeToInterp? { players := winners, chosenNumber := Int.ofNat maxBid, succeeded := true } with
           | some g' => (g', .none)
@@ -594,7 +606,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
         else
           (clearPendingAndLocal g clearProp, .resolutionChoice controller (.chooseOption (.secretBidWinner winners maxBid)))
     else if rem' != remaining || bids' != bids then
-      (g, .resolutionChoice q (.chooseOption (.secretBid rem' bids' controller)))
+      (g, .resolutionChoice q (.chooseOption (.secretBid rem' bids' controller trackAllExtremes)))
     else (g, pending)
   | .secretBidWinner tied winningBid =>
     let tied' := tied.filter g.stillInGame
@@ -645,7 +657,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     else (g, pending)
   | .flashbackCost _ | .graveyardCastPermission _ =>
     if q == p then (clearPendingAndLocal g clearProp, .none) else (g, pending)
-  | .payLifeAmount _ _ =>
+  | .payLifeAmount _ _ | .chooseNamedCopyCard _ _ =>
     if q == p then declineAndClearLocal g p q clearProp (some p) else (g, pending)
 
 @[noinline] private def redirectCastDuringResolutionAfterLeave (g : Game) (p q : PlayerId)
@@ -829,7 +841,7 @@ the game (CR 800.4f–h). -/
     redirectChooseOptionAfterLeave g p q pending clearProp kind
   | .castDuringResolution spec =>
     redirectCastDuringResolutionAfterLeave g p q pending clearProp spec
-  | .retargetStackObjects targets slotIdx staged strictErrors =>
+  | .retargetStackObjects targets slotIdx staged strictErrors mustChange =>
     if q == p then
       declineAndClearLocal g p q clearProp (some p)
     else
@@ -837,11 +849,11 @@ the game (CR 800.4f–h). -/
       if live.isEmpty then
         declineAndClearLocal g p q #[] none
       else if live[0]? != targets[0]? then
-        (g, .resolutionChoice q (.retargetStackObjects live 0 #[] strictErrors))
+        (g, .resolutionChoice q (.retargetStackObjects live 0 #[] strictErrors mustChange))
       else
         let staged' := g.revertGoneStagedTargets (live[0]?.bind g.stackEntry?) staged
         if live != targets || staged' != staged then
-          (g, .resolutionChoice q (.retargetStackObjects live slotIdx staged' strictErrors))
+          (g, .resolutionChoice q (.retargetStackObjects live slotIdx staged' strictErrors mustChange))
         else (g, pending)
   | .payProposalCost .. =>
     if q == p || abortedProp then

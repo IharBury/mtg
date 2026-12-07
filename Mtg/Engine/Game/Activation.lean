@@ -247,7 +247,8 @@ def suspendCard (g : Game) (p : PlayerId) (id : ObjectId) : Except String Game :
   let manaCost := costSpec.manaCost
   let mut g := g
   if manaCost.includesManaPayment then
-    let some (_, spentUnits) := pl.manaPool.payUnits? manaCost {}
+    let effManaCost := g.effectiveSpendCost p manaCost
+    let some (_, spentUnits) := pl.manaPool.payUnits? effManaCost {}
       | throw s!"{pl.name} cannot pay {manaCost} to suspend {bc.name}; add mana first"
     g := g.record (GameEvent.manaSpent g.turnNumber p spentUnits
       (forObject := some id)
