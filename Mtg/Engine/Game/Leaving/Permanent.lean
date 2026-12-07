@@ -373,7 +373,14 @@ def isProposalPromptFor (caster : PlayerId) : Pending → Bool
   | .chooseMode q | .chooseTargets q | .activateManaAbilities q | .chooseX q
   | .chooseAdditionalCost q | .chooseAlternativeCast q _ | .chooseKicker q
   | .chooseRepeatableCost q _ | .chooseGift q | .chooseTeamwork q
-  | .resolutionChoice q (.payProposalCost ..) => q == caster
+  | .resolutionChoice q (.payProposalCost ..)
+  | .resolutionChoice q (.chooseBool _ _ _ _ (.phyrexian _) _ _)
+  | .resolutionChoice q (.chooseObjects { action := .chooseAdditionalSacrifice _, .. })
+  | .resolutionChoice q (.chooseOption (.flashbackCost _))
+  | .resolutionChoice q (.chooseOption (.graveyardCastPermission _))
+  | .resolutionChoice q (.chooseOption (.assistPlayer _)) => q == caster
+  | .resolutionChoice _ (.chooseOption .assistManaWindow)
+  | .resolutionChoice _ (.chooseOption (.assistPay _)) => true
   | _ => false
 
 /-- Clear any saved pending prompt belonging to an aborted proposal of `caster`
@@ -411,6 +418,8 @@ def isProposalBoundaryFrame (caster : PlayerId) : TaskFrame → Bool
   | .work (.runModalManaEffect ..)
   | .work (.finishManaAbilityMountainTrigger ..) => true
   | .work (.finishPostStep (.resumeProposalCostAfterLeave q _))
+  | .work (.finishPostStep (.resumeAdditionalSacrificeAfterLeave q))
+  | .work (.finishPostStep (.resumeAssistPlayerAfterLeave q))
   | .work (.finishPostStep (.resumeAssistPayAfterLeave q))
   | .work (.finishPostStep (.resumeChooseModeAfterLeave q))
   | .work (.finishPostStep (.resumeChooseTargetsAfterLeave q)) => q == caster

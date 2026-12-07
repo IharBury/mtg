@@ -698,7 +698,8 @@ def freezeReflexiveTargetEffect (g : Game) (env : EvalEnv) (eff : Effect)
           | .afterLibraryTopBottom .. | .afterExploreLoop .. | .exploreAfterLandMove ..
           | .exploreOfferGraveyard .. | .afterAddManaLoop ..
           | .afterConniveLoop .. | .afterAmassLoop .. | .afterScryLoop ..
-          | .afterSurveilLoop .. | .afterProliferateLoop .. => true
+          | .afterSurveilLoop .. | .afterProliferateLoop ..
+          | .afterFlipCoinLoop .. | .afterRollDieLoop .. => true
           | _ => false
         match stack.back? with
         | some (bc@(.bindClose ..)) =>
@@ -714,7 +715,11 @@ def freezeReflexiveTargetEffect (g : Game) (env : EvalEnv) (eff : Effect)
   | .turn op =>
     (execTurn g ctx op, { ctx, queue, pc, stack }, false)
   | .stack op =>
-    (execStack g ctx op, { ctx, queue, pc, stack }, false)
+    let (g1, conts) := execStackWithConts g ctx op
+    if !conts.isEmpty then
+      let stack := (if pc < queue.size then stack.push (.seqRest queue pc) else stack) ++ conts
+      (g1, { ctx, queue := #[], pc := 0, stack }, false)
+    else (g1, { ctx, queue, pc, stack }, false)
   | .installEffect op =>
     let (g1, ov?) := execInstallEffect g ctx op
     let (g2, stack) :=

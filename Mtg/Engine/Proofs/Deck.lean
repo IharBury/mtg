@@ -1,6 +1,6 @@
 import Mtg.Engine.Deck
 import Mtg.Engine.Proofs.Primitives
-import Mtg.Engine.Proofs.CardAst
+import Mtg.Engine.Proofs.CardAstFold
 
 /-!
 # Deck Contract Proofs (`Mtg.Engine.Proofs.Deck`)

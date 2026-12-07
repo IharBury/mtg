@@ -76,7 +76,7 @@ Every `.rules` event classifies **why** it occurred through [`EventCause`](../Mt
 
 ## `RulesEvent` Families and Single-Writer Semantics
 
-All CR-level occurrences are partitioned across the [`RulesEvent`](../Mtg/Engine/Game/Event/Rules.lean) sub-unions and applied by the pure reducers in [`State/ZoneReducers.lean`](../Mtg/Engine/Game/State/ZoneReducers.lean), [`State/PermanentReducers.lean`](../Mtg/Engine/Game/State/PermanentReducers.lean), [`State/PlayerReducers.lean`](../Mtg/Engine/Game/State/PlayerReducers.lean), [`Layers/ApplyChange.lean`](../Mtg/Engine/Game/Layers/ApplyChange.lean), and [`Layers/ProposalCheckpoint.lean`](../Mtg/Engine/Game/Layers/ProposalCheckpoint.lean):
+All CR-level occurrences are partitioned across the [`RulesEvent`](../Mtg/Engine/Game/Event/Rules.lean) sub-unions and applied by the pure reducers in [`State/ZoneReducers.lean`](../Mtg/Engine/Game/State/ZoneReducers.lean) (with `applyZoneEvent` factored into `@[noinline]` helpers), [`State/PermanentReducers.lean`](../Mtg/Engine/Game/State/PermanentReducers.lean), [`State/PlayerReducers.lean`](../Mtg/Engine/Game/State/PlayerReducers.lean) (with `applyPlayerEvent` factored into `@[noinline]` helpers), [`Layers/ApplyChange.lean`](../Mtg/Engine/Game/Layers/ApplyChange.lean) (with `applyTurnEvent` and `applyChange` factored into `@[noinline]` helpers), and [`Layers/ProposalCheckpoint.lean`](../Mtg/Engine/Game/Layers/ProposalCheckpoint.lean):
 
 ### 1. Zone Changes (`ZoneEvent`, CR 400.6–7 / 111 / 704.5d–e)
 

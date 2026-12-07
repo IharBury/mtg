@@ -669,7 +669,7 @@ private theorem applyZoneEvent_preserves (g : Game) (e : ZoneEvent)
     PreservesStateInv g (g.applyZoneEvent e evIdx?) := by
   cases e with
   | moved before after fromZone toZone _ _ entersWith libPos =>
-    unfold applyZoneEvent; dsimp only
+    unfold applyZoneEvent applyZoneMovedEvent; dsimp only
     split
     · refine PreservesStateInv.trans ?_ (PreservesStateInv.of_insertIntoZoneList _ _ toZone libPos)
       refine PreservesStateInv.trans ?_ (PreservesStateInv.of_remapPerpetualEffects _ _ _)
@@ -693,11 +693,11 @@ private theorem applyZoneEvent_preserves (g : Game) (e : ZoneEvent)
         | some bid => exact PreservesStateInv.of_stripFromZoneList g bid fromZone
       · exact PreservesStateInv.refl g
   | created object controller =>
-    unfold applyZoneEvent; dsimp only
+    unfold applyZoneEvent applyZoneCreatedEvent; dsimp only
     refine PreservesStateInv.trans ?_ (PreservesStateInv.of_insertIntoZoneList _ _ _ _)
     exact PreservesStateInv.of_putObject g _
   | ceasedToExist object =>
-    unfold applyZoneEvent; dsimp only
+    unfold applyZoneEvent applyZoneCeasedEvent; dsimp only
     cases object.id with
     | none => exact PreservesStateInv.refl g
     | some id =>
@@ -918,11 +918,72 @@ private theorem applyRulesEvent_preserves (g : Game) (r : RulesEvent)
   | continuousEffect e => exact applyContinuousEffectEvent_preserves g e
   | delayedTrigger e => exact applyDelayedTriggerEvent_preserves g e
 
+private theorem setPhasedFields_preserves (st : Game) (oid : ObjectId) (pIdx? : Option Nat)
+    (pCtrl? : Option PlayerId) :
+    PreservesStateInv st (setPhasedFields st oid pIdx? pCtrl?) := by
+  unfold setPhasedFields
+  split
+  · exact PreservesStateInv.of_setObjectAt ..
+  · exact PreservesStateInv.refl st
+
+private theorem updatePhasedOutTracking_preserves (g g1 : Game) (c : GameChange)
+    (evIdx? : Option Nat) :
+    PreservesStateInv g1 (updatePhasedOutTracking g g1 c evIdx?) := by
+  unfold updatePhasedOutTracking
+  split
+  · split
+    · exact setPhasedFields_preserves ..
+    · exact PreservesStateInv.refl g1
+  · split
+    · exact PreservesStateInv.refl g1
+    · dsimp only; split
+      · split
+        · exact setPhasedFields_preserves ..
+        · exact (setPhasedFields_preserves ..).trans (setPhasedFields_preserves ..)
+      · exact (setPhasedFields_preserves ..).trans (setPhasedFields_preserves ..)
+  · split
+    · exact PreservesStateInv.refl g1
+    · exact (setPhasedFields_preserves ..).trans (setPhasedFields_preserves ..)
+  · split
+    · dsimp only; split
+      · exact setPhasedFields_preserves ..
+      · exact (setPhasedFields_preserves ..).trans (setPhasedFields_preserves ..)
+    · split
+      · exact setPhasedFields_preserves ..
+      · exact PreservesStateInv.refl g1
+  · exact PreservesStateInv.refl g1
+
+private theorem syncBattlefieldControlChanges_preserves (g2 : Game) (c : GameChange)
+    (preBf : Array (ObjectId × Option PlayerId)) :
+    PreservesStateInv g2 (syncBattlefieldControlChanges g2 c preBf) := by
+  unfold syncBattlefieldControlChanges
+  extract_lets nonInitMatId?
+  apply PreservesStateInv.of_foldl
+  intro gOut o'
+  cases g2.effectiveControllerWithApplied o' with
+  | mk postCtrl applied =>
+    dsimp only
+    cases preBf.find? (·.1 == o'.id) with
+    | some p =>
+      dsimp only
+      split
+      · split
+        · exact PreservesStateInv.of_setObjectAt ..
+        · exact PreservesStateInv.refl gOut
+      · exact PreservesStateInv.refl gOut
+    | none =>
+      dsimp only
+      split
+      · split
+        · exact PreservesStateInv.of_setObjectAt ..
+        · exact PreservesStateInv.refl gOut
+      · exact PreservesStateInv.refl gOut
+
 private theorem applyChange_preserves (g : Game) (c : GameChange)
     (evIdx? : Option Nat := none) :
     PreservesStateInv g (g.applyChange c evIdx?) := by
   unfold applyChange
-  extract_lets capturedExilePerms? hasLayer2Ctrl mayAffectLayer2 preBf g1 g1' setPhasedFields g2
+  extract_lets capturedExilePerms? mayAffectLayer2 preBf g1 g1' g2
   have hg1 : PreservesStateInv g g1 := by
     dsimp only [g1]
     cases c with
@@ -936,60 +997,12 @@ private theorem applyChange_preserves (g : Game) (c : GameChange)
       dsimp only; split
       · exact PreservesStateInv.of_setObjectAt ..
       · exact PreservesStateInv.refl g1
-  have hsetPhased : ∀ (st : Game) (oid : ObjectId) (pIdx? : Option Nat) (pCtrl? : Option PlayerId),
-      PreservesStateInv st (setPhasedFields st oid pIdx? pCtrl?) := by
-    intro st oid pIdx? pCtrl?
-    dsimp only [setPhasedFields]
-    split
-    · exact PreservesStateInv.of_setObjectAt ..
-    · exact PreservesStateInv.refl st
-  have hg2 : PreservesStateInv g1' g2 := by
-    dsimp only [g2]
-    split
-    · split
-      · exact hsetPhased ..
-      · exact PreservesStateInv.refl g1'
-    · split
-      · exact PreservesStateInv.refl g1'
-      · split
-        · split
-          · exact hsetPhased ..
-          · exact (hsetPhased ..).trans (hsetPhased ..)
-        · exact (hsetPhased ..).trans (hsetPhased ..)
-    · split
-      · exact PreservesStateInv.refl g1'
-      · exact (hsetPhased ..).trans (hsetPhased ..)
-    · split
-      · split
-        · exact hsetPhased ..
-        · exact (hsetPhased ..).trans (hsetPhased ..)
-      · split
-        · exact hsetPhased ..
-        · exact PreservesStateInv.refl g1'
-    · exact PreservesStateInv.refl g1'
+  have hg2 : PreservesStateInv g1' g2 :=
+    updatePhasedOutTracking_preserves g g1' c evIdx?
   refine (hg1.trans (hg1'.trans hg2)).trans ?_
   split
   · exact PreservesStateInv.refl g2
-  · apply PreservesStateInv.of_foldl
-    intro gOut o'
-    cases g2.effectiveControllerWithApplied o' with
-    | mk postCtrl applied =>
-      dsimp only
-      cases preBf.find? (·.1 == o'.id) with
-      | some p =>
-        dsimp only
-        split
-        · split
-          · exact PreservesStateInv.of_setObjectAt ..
-          · exact PreservesStateInv.refl gOut
-        · exact PreservesStateInv.refl gOut
-      | none =>
-        dsimp only
-        split
-        · split
-          · exact PreservesStateInv.of_setObjectAt ..
-          · exact PreservesStateInv.refl gOut
-        · exact PreservesStateInv.refl gOut
+  · exact syncBattlefieldControlChanges_preserves g2 c preBf
 
 /-! #### Public `StateIndex.Valid` / `DistinctObjectIds` / `events` Preservation Theorems (All 15 Reducers) -/
 
