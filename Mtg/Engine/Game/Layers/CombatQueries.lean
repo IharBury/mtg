@@ -493,10 +493,11 @@ def staticSpellKeywordGrants (g : Game) (p : PlayerId) (spell : GameObject) : Ar
                   | none => true
                   | some n =>
                     let (lo, hi) := g.turnEventRange g.turnNumber
+                    let hi' := min hi g.events.size
                     let prevCnt := Id.run do
                       let mut cnt : Nat := 0
-                      for i in [lo:hi] do
-                        match g.events[i]!.change with
+                      for h : i in [lo:hi'] do
+                        match (g.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi g.events.size))).change with
                         | .rules (.cast (.spellCast eo q _)) =>
                           if eo.id == some spell.id then break
                           if q == p &&

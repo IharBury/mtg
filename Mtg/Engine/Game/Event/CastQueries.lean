@@ -40,9 +40,10 @@ def lastKnownTargetsOf? (events : Array GameEvent) (oid : ObjectId) : Option (Ar
   if oid == noSourceSentinelId then none
   else Id.run do
     let mut curId := oid
-    for revIdx in [0:events.size] do
+    for h : revIdx in [0:events.size] do
+      have hrev : revIdx < events.size := h.upper
       let idx := events.size - 1 - revIdx
-      match events[idx]!.change with
+      match (events[idx]'(by omega)).change with
       | .rules (.cast (.targeted tid ts _ _)) =>
         if tid == curId then return some ts
       | .rules (.stackObject (.copied original copy _)) =>
@@ -358,10 +359,10 @@ moves under a new `ObjectId` never overwrite an earlier life's departure
 snapshot (CR 400.7). -/
 def lastKnownBefore? (events : Array GameEvent) (id : ObjectId) : Option EventObject := Id.run do
   let mut phasedOutFallback? : Option EventObject := none
-  let mut i := events.size
-  while i > 0 do
-    i := i - 1
-    match events[i]!.change with
+  for h : rev in [0:events.size] do
+    have hrev : rev < events.size := h.upper
+    let i := events.size - 1 - rev
+    match (events[i]'(by omega)).change with
     | .rules (.permanent (.phasedIn eo _)) =>
       if eo.id == some id then
         return phasedOutFallback?

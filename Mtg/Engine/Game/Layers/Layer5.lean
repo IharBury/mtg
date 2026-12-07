@@ -152,8 +152,8 @@ private def evalLayer5Aux (g : Game) : Nat → GameObject → ColorSet
                 raw := pushStaticEntries raw src srcCtrl (g.objectEntryTimestamp src)
                   src.printed.staticAbilities
           if hasActiveCol then
-            for pos in [0:g.activeEffects.size] do
-              let (eid, s) := g.activeEffects[pos]!
+            for h : pos in [0:g.activeEffects.size] do
+              let (eid, s) := g.activeEffects[pos]'h.upper
               match s with
               | .layered sc (.colors mode cols remCols) d =>
                 if g.durationActive d && g.effectPhasingAllows o eid sc d then
@@ -173,14 +173,15 @@ private def evalLayer5Aux (g : Game) : Nat → GameObject → ColorSet
           let mut cur := initCols
           for _ in [0:sorted.size] do
             let applicable := rem.filter (fun e => e.applies cur)
-            if applicable.isEmpty then break
-            let dependsOn (a b : Layer5Entry) : Bool :=
-              a.idx != b.idx &&
-                a.applies cur != a.applies (applyStep cur b)
-            let chosen :=
-              (applicable.find? (fun a => !applicable.any (fun b => dependsOn a b))).getD applicable[0]!
-            cur := applyStep cur chosen
-            rem := rem.filter (fun e => e.idx != chosen.idx)
+            if hne : 0 < applicable.size then
+              let dependsOn (a b : Layer5Entry) : Bool :=
+                a.idx != b.idx &&
+                  a.applies cur != a.applies (applyStep cur b)
+              let chosen :=
+                (applicable.find? (fun a => !applicable.any (fun b => dependsOn a b))).getD (applicable[0]'hne)
+              cur := applyStep cur chosen
+              rem := rem.filter (fun e => e.idx != chosen.idx)
+            else break
           return cur
 
 /-- Evaluated colors of `o` in Layer 5 across active effects and static `.modifyColors`

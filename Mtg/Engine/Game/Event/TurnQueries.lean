@@ -143,8 +143,8 @@ def countersPut (events : Array GameEvent) : Array (EventObject × CounterKind �
     (f : α → GameEvent → α) (lo : Nat := 0) (hi : Nat := events.size) : α := Id.run do
   let hi' := min hi events.size
   let mut acc := init
-  for i in [lo:hi'] do
-    let e := events[i]!
+  for h : i in [lo:hi'] do
+    let e := events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi events.size))
     if e.turn == turn then
       acc := f acc e
   return acc
@@ -153,8 +153,8 @@ def countersPut (events : Array GameEvent) : Array (EventObject × CounterKind �
 @[inline] def anyTurnRange (events : Array GameEvent) (turn : Nat)
     (p : GameEvent → Bool) (lo : Nat := 0) (hi : Nat := events.size) : Bool := Id.run do
   let hi' := min hi events.size
-  for i in [lo:hi'] do
-    let e := events[i]!
+  for h : i in [lo:hi'] do
+    let e := events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi events.size))
     if e.turn == turn && p e then
       return true
   return false
@@ -314,10 +314,10 @@ def manaSpentOn (events : Array GameEvent) (spell : ObjectId) : Nat :=
 /-- Whether `srcId` was recorded as a Treasure permanent at its latest battlefield snapshot, departure, activation, or trigger (CR 109.2 / 608.2h / 702.26b). -/
 def isTreasureSourceInLog (events : Array GameEvent) (srcId : ObjectId) : Bool := Id.run do
   let mut phasedOutFallback : Option Bool := none
-  let mut i := events.size
-  while i > 0 do
-    i := i - 1
-    match events[i]!.change with
+  for h : rev in [0:events.size] do
+    have hrev : rev < events.size := h.upper
+    let i := events.size - 1 - rev
+    match (events[i]'(by omega)).change with
     | .rules (.permanent (.phasedIn snap _)) =>
       if snap.id == some srcId then
         return phasedOutFallback.getD false
@@ -626,8 +626,8 @@ def spellsCastBefore (events : Array GameEvent) (turn : Nat) (spellId? : Option 
     (lo : Nat := 0) (hi : Nat := events.size) : Nat := Id.run do
   let hi' := min hi events.size
   let mut n := 0
-  for i in [lo:hi'] do
-    let e := events[i]!
+  for h : i in [lo:hi'] do
+    let e := events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi events.size))
     if e.turn == turn then
       match e.change with
       | .rules (.cast (.spellCast sp _ _)) =>
