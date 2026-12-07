@@ -473,7 +473,7 @@ theorem findObject?_some_iff_findObjectIdx?_some (g : Game) (id : ObjectId) :
 
 /-- Update the object at array slot `i` when its `id` and `zone` are unchanged ($O(1)$,
 leaving `g.stateIndex` untouched). -/
-@[inline] def setObjectAt (g : Game) (i : Nat) (o : GameObject)
+@[noinline] def setObjectAt (g : Game) (i : Nat) (o : GameObject)
     (hi : i < g.objects.size)
     (_hid : g.objects[i].id = o.id)
     (_hzone : g.objects[i].zone = o.zone) : Game :=

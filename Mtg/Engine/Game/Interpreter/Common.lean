@@ -283,7 +283,28 @@ def evalCastFilter (g : Game) (env : EvalEnv) (o : GameObject) (pred : ObjectPre
   EvalExpr.evalObjectPred g env (.live o)
     (relaxSpellKindForCastFilterTransform.mapObjectPred pred)
 
-def resolvePlayPerm (g : Game) (env : EvalEnv) (spec : GrantPlayPermSpec) :
+/-- Resolve an optional explicit player expression (`copier?`, `beneficiary?`) to a living
+player, defaulting to `fallback` only when `pe?` is `none`. When `pe?` is `some pe`, an
+empty evaluation or all-departed result returns `none` rather than falling back to
+`fallback` (CR 800.4a). -/
+def resolveLivingPlayerOpt (g : Game) (env : EvalEnv) (pe? : Option PlayerExpr)
+    (fallback : PlayerId) : Option PlayerId :=
+  match pe? with
+  | none => if g.stillInGame fallback then some fallback else none
+  | some pe => (EvalExpr.evalPlayer g env pe).find? g.stillInGame
+
+/-- Resolve a `MoveChoiceSpec.chooser` to a living player, returning `none` if the
+resolved chooser has left the game or an explicit `.player pe` evaluates to empty
+(CR 800.4a / 800.4g). -/
+def resolveLivingMoveChooser (g : Game) (env : EvalEnv) (ctx : InterpCtx)
+    (chooser : DestOwnerSpec) : Option PlayerId :=
+  match chooser with
+  | .controller | .owner =>
+    if g.stillInGame ctx.controller then some ctx.controller else none
+  | .player pe => (EvalExpr.evalPlayer g env pe).find? g.stillInGame
+
+def resolvePlayPerm (g : Game) (env : EvalEnv) (spec : GrantPlayPermSpec)
+    (beneficiaryOverride? : Option PlayerId := none) :
     PlayPermission × EffectDuration :=
   let dur := (EvalExpr.evalDuration g env spec.duration).getD .untilEndOfTurn
   let whileEx :=
@@ -300,7 +321,8 @@ def resolvePlayPerm (g : Game) (env : EvalEnv) (spec : GrantPlayPermSpec) :
     if reqSub?.isSome then none
     else spec.condition?.map (·, env.sourceId)
   let beneficiary :=
-    (spec.beneficiary?.bind fun pe => (EvalExpr.evalPlayer g env pe)[0]?).getD env.controller
+    beneficiaryOverride?.getD
+      ((spec.beneficiary?.bind fun pe => (EvalExpr.evalPlayer g env pe).find? g.stillInGame).getD env.controller)
   let perm : PlayPermission := {
     player := beneficiary
     whileExiled := whileEx
@@ -320,10 +342,13 @@ def grantPlayPermToMoved (g : Game) (env : EvalEnv) (fromId : ObjectId)
     (spec : GrantPlayPermSpec) (cause : EventCause) : Game :=
   if spec.maxCasts? == some 0 then g
   else
+  match resolveLivingPlayerOpt g env spec.beneficiary? env.controller with
+  | none => g
+  | some beneficiary =>
   match g.followMovedToZone? fromId (· == .exile) with
   | none => g
   | some moved =>
-    let (perm0, dur0) := resolvePlayPerm g env spec
+    let (perm0, dur0) := resolvePlayPerm g env spec (beneficiaryOverride? := some beneficiary)
     let maxMv? := spec.maxTotalManaValue?.map (fun v => (EvalExpr.evalValue g env v).toNat)
     let forcedPerm := spec.freeCast || spec.payLifeInsteadOfMana
     let canMorph :=

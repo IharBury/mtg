@@ -392,7 +392,7 @@ private def findLastProposalScopeIdx (tasks : Array TaskFrame) (i : Nat)
     g.modifyTopFrame (applyContinuationChange · cc)
   | _ => g
 
-@[noinline] def applyTurnPregameChange (g : Game) (c : EngineChange) : Game :=
+@[noinline] def applyTurnPregameChangeA (g : Game) (c : EngineChange) : Game :=
   match c with
   | .priority v => { g with priority := v }
   | .pendingBlockerAssignments v => { g with pendingBlockerAssignments := v }
@@ -402,6 +402,10 @@ private def findLastProposalScopeIdx (tasks : Array TaskFrame) (i : Nat)
   | .pregameRandom v => { g with pregameRandom := v }
   | .format v => { g with format := v }
   | .brawl v => { g with brawl := v }
+  | _ => g
+
+@[noinline] def applyTurnPregameChangeB (g : Game) (c : EngineChange) : Game :=
+  match c with
   | .consecutivePasses v => { g with consecutivePasses := v }
   | .cleanupGivesPriority v => { g with cleanupGivesPriority := v }
   | .awaitingOpeningBegin v => { g with awaitingOpeningBegin := v }
@@ -411,6 +415,13 @@ private def findLastProposalScopeIdx (tasks : Array TaskFrame) (i : Nat)
   | .mulliganToBottom v => { g with mulliganToBottom := v }
   | .blockersQueue v => { g with blockersQueue := v }
   | _ => g
+
+@[noinline] def applyTurnPregameChange (g : Game) (c : EngineChange) : Game :=
+  match c with
+  | .priority .. | .pendingBlockerAssignments .. | .startingPlayer .. | .pending ..
+  | .nextEffectId .. | .pregameRandom .. | .format .. | .brawl .. =>
+    applyTurnPregameChangeA g c
+  | _ => applyTurnPregameChangeB g c
 
 @[noinline] def applyQueueLogPfeChange (g : Game) (c : EngineChange) : Game :=
   match c with

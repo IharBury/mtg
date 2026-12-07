@@ -662,33 +662,40 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     else if opps' != opponents then
       (g, .resolutionChoice q (.chooseOption (.demonstrateOpponent spellId opps')))
     else (g, pending)
-  | .attachAuraToPlayer auraId opponents remainingAuras =>
+  | .attachAuraToPlayer auraId opponents remainingAuras candidatePool =>
+    let pool' := candidatePool.filter g.stillInGame
     let opps' := opponents.filter fun opp =>
       g.stillInGame opp &&
         (g.findObject? auraId).any (fun a => a.isOnBattlefield && g.auraObjCanEnchantPlayer opp a)
     if q == p then (clearPendingAndLocal g clearProp, .none)
-    else if opps'.isEmpty then
+    else if opps'.size ≤ 1 then
       let cause := some (g.resolvingOrRuleCause q)
+      let gStart :=
+        match opps'[0]?, g.findObject? auraId with
+        | some onlyOpp, some aura =>
+          if aura.isOnBattlefield then (clearPendingLocal g).attachAuraToPlayer aura onlyOpp (cause := cause)
+          else clearPendingLocal g
+        | _, _ => clearPendingLocal g
       let rec advance (g : Game) (i : Nat) : Game × Pending :=
         if h : i < remainingAuras.size then
           let nextId := remainingAuras[i]
           match g.findObject? nextId with
           | some nextAura =>
             if nextAura.isOnBattlefield then
-              let legal := ((g.livingOpponents q).map (·.id)).filter (fun opp => g.auraObjCanEnchantPlayer opp nextAura)
+              let legal := pool'.filter (fun opp => g.stillInGame opp && g.auraObjCanEnchantPlayer opp nextAura)
               if legal.size == 1 then
                 advance (g.attachAuraToPlayer nextAura legal[0]! (cause := cause)) (i + 1)
               else if legal.size > 1 then
                 let rest := remainingAuras.extract (i + 1) remainingAuras.size
                 (g.logMsg s!"{(g.player q).name} chooses a player to attach {g.name nextAura} to",
-                 .resolutionChoice q (.chooseOption (.attachAuraToPlayer nextId legal rest)))
+                 .resolutionChoice q (.chooseOption (.attachAuraToPlayer nextId legal rest pool')))
               else advance g (i + 1)
             else advance g (i + 1)
           | none => advance g (i + 1)
         else (g, .none)
-      advance (clearPendingLocal g) 0
-    else if opps' != opponents then
-      (g, .resolutionChoice q (.chooseOption (.attachAuraToPlayer auraId opps' remainingAuras)))
+      advance gStart 0
+    else if opps' != opponents || pool' != candidatePool then
+      (g, .resolutionChoice q (.chooseOption (.attachAuraToPlayer auraId opps' remainingAuras pool')))
     else (g, pending)
   | .flashbackCost _ | .graveyardCastPermission _ =>
     if abortedProp || q == p then (clearPendingAndLocal g clearProp, .none) else (g, pending)
@@ -900,6 +907,281 @@ the game (CR 800.4f–h). -/
   | .chooseEnteringAttackTarget remaining chosen cause =>
     redirectEnteringAttackTargetAfterLeave g p q pending clearProp remaining chosen cause
 
+@[noinline] private def redirectCombatLegendAfterLeave (g : Game) (p : PlayerId)
+    (pending : Pending) : Game × Pending :=
+  match pending with
+  | .declareAttackers =>
+    if g.activePlayer == p then
+      ((clearPendingLocal g).logMsg "no active player declares attackers (CR 800.4j)", .none)
+    else (g, pending)
+  | .declareBlockers =>
+    let livingMate? :=
+      g.livingPlayers.find? (fun m => g.areTeammates p m.id && g.defendingPlayers.contains m.id)
+        |>.map (·.id)
+    let filtered :=
+      match livingMate? with
+      | some mid =>
+        if g.blockersQueue.contains mid then g.blockersQueue.filter (· != p)
+        else g.blockersQueue.map (fun q => if q == p then mid else q)
+      | none => g.blockersQueue.filter (· != p)
+    if g.currentBlockersPlayer == p then
+      if filtered.isEmpty then
+        let g := clearPendingAndLocal g #[.blockersQueue #[]]
+        let g := g.withBatch (some (.turnBased .declareBlockers)) fun g =>
+          g.battlefield.foldl (fun acc o =>
+            if o.status.attacking && !o.status.blocked then
+              acc.record (GameEvent.remainedUnblocked acc.turnNumber (acc.snapshot o)
+                (cause := some (.turnBased .declareBlockers)))
+            else acc) g
+        (g.logMsg "no active player remains to declare blockers (CR 800.4j)", .none)
+      else
+        (g.change (.blockersQueue filtered), .declareBlockers)
+    else if filtered != g.blockersQueue then
+      (g.change (.blockersQueue filtered), pending)
+    else (g, pending)
+  | .assignCombatDamage q forAttackers =>
+    let cleanAsgns := g.pendingBlockerAssignments.filter fun a =>
+      (g.findObject? a.source).any (·.isOnBattlefield) &&
+        a.toCreatures.all (fun (tid, _) => (g.findObject? tid).any (·.isOnBattlefield))
+    let g :=
+      if cleanAsgns != g.pendingBlockerAssignments then
+        g.change (.pendingBlockerAssignments cleanAsgns)
+      else g
+    let already := cleanAsgns.map (·.source)
+    let playerStillNeeds (r : PlayerId) : Bool :=
+      (g.creaturesAssigningCombatDamage forAttackers).any fun o =>
+        (if forAttackers then g.isOnActiveTeam r && (g.controllerOf o).any g.isOnActiveTeam
+         else g.controlledBy o r) &&
+          !already.contains o.id &&
+          (g.legalCombatDamageRecipients o forAttackers).size ≥ 2 && g.combatDamageAmount o > 0
+    if q == p then
+      if forAttackers then
+        let nextAtk? := (g.teamMembers p).find? fun r =>
+          r != p && g.stillInGame r && playerStillNeeds r
+        match nextAtk? with
+        | some nextAtk =>
+          (g.logMsg s!"{(g.player nextAtk).name} assigns combat damage (CR 800.4h)",
+           .assignCombatDamage nextAtk true)
+        | none =>
+          ((clearPendingAndLocal g #[.pendingBlockerAssignments #[]]).logMsg
+            "no active player assigns combat damage (CR 800.4j)", .none)
+      else
+        let nextP? := g.apnapPlayers.find? fun r =>
+          r != p && !g.isOnActiveTeam r && g.stillInGame r && playerStillNeeds r
+        match nextP? with
+        | some nextP =>
+          (g.logMsg s!"{(g.player nextP).name} assigns combat damage (CR 800.4h)",
+           .assignCombatDamage nextP false)
+        | none => (clearPendingLocal g, .none)
+    else if playerStillNeeds q then (g, pending)
+    else if forAttackers then (clearPendingLocal g, .none)
+    else
+      let nextP? := g.apnapPlayers.find? fun r =>
+        r != q && r != p && !g.isOnActiveTeam r && g.stillInGame r && playerStillNeeds r
+      match nextP? with
+      | some nextP =>
+        (g.logMsg s!"{(g.player nextP).name} assigns combat damage (CR 800.4h)",
+         .assignCombatDamage nextP false)
+      | none => (clearPendingLocal g, .none)
+  | .chooseLegend q name ids =>
+    if q == p then (clearPendingLocal g, .none)
+    else
+      let liveIds := g.validLegendChoiceIds q name ids
+      if liveIds.size < 2 then (clearPendingLocal g, .none)
+      else if liveIds != ids then (g, .chooseLegend q name liveIds)
+      else (g, pending)
+  | _ => (g, pending)
+
+@[noinline] private def redirectChooseReplOrWardAfterLeave (g : Game) (p : PlayerId)
+    (pending : Pending) (abortedProp rewindAbortedProp alreadyClearedProposalCkpt : Bool)
+    (clearProp : Array EngineChange) : Game × Pending :=
+  match pending with
+  | .chooseReplacement q _ =>
+    let caster? := g.proposedSpell.map (·.caster)
+    let nonPropBatchRepl :=
+      g.currentBatch.any (fun info => isNonProposalPausedBatch g caster? info.1)
+    if abortedProp && !nonPropBatchRepl then
+      let closeInfo? := g.findTopPausedCloseBatch?
+      let g :=
+        if !rewindAbortedProp then
+          match caster? with
+          | some c => stripAbortedProposalTasks g c (clearScopes := !alreadyClearedProposalCkpt)
+          | none => g
+        else g
+      let g := if g.pending != .none then g.change (.pending .none) else g
+      let g :=
+        if !rewindAbortedProp && g.proposedSpell.isSome then g.change (.proposedSpell none) else g
+      let g :=
+        match closeInfo? with
+        | some (batchId, startIdx) =>
+          if g.currentBatch.map Prod.fst == some batchId && !g.hasCloseBatchFor batchId then
+            (g.finishOpenBatch batchId startIdx).flushQueuedLinkedExile
+          else g
+        | none => if g.currentBatch.isSome then g.change .clearPausedBatch else g
+      (g, .none)
+    else if q == p then
+      (clearPendingAndLocal g clearProp, .none)
+    else
+      (if clearProp.isEmpty then g else g.changes clearProp, pending)
+  | .payWard q spellId cost chosen =>
+    if q == p then
+      let g := (clearPendingLocal g).logMsg s!"{(g.player p).name} does not pay (CR 800.4f)"
+      match (g.findObject? spellId).filter (·.zone == .stack) with
+      | none => (g, .none)
+      | some o =>
+        if g.controlledBy o p then (g, .none)
+        else
+          let wardCtrl := ((g.resolvingAbility.bind g.findObject?).bind (·.controller)).getD (g.opponent p)
+          let g := g.withFreshScope fun g =>
+            g.counterStackSpell spellId (controller := some wardCtrl)
+          (g, g.pending)
+    else if !(g.findObject? spellId).any (·.zone == .stack) then
+      (clearPendingLocal g, .none)
+    else
+      match cost.items.toList with
+      | [.sacrifice (.count (.const n)) (.filter pred)] =>
+        let need := if n > 0 then n.toNat else 1
+        let left := need - chosen.size
+        let env : EvalEnv := { controller := q }
+        let rem := (g.permanentsOf q).filter fun o =>
+          !chosen.contains o.id && EvalExpr.evalObjectPred g env (.live o) pred
+        if !chosen.isEmpty && rem.size < left then
+          let g := (clearPendingLocal g).logMsg s!"{(g.player q).name} cannot finish paying ward"
+          let wardCtrl := ((g.resolvingAbility.bind g.findObject?).bind (·.controller)).getD (g.opponent q)
+          let g := g.withFreshScope fun g =>
+            g.counterStackSpell spellId (controller := some wardCtrl)
+          (g, g.pending)
+        else (g, pending)
+      | _ => (g, pending)
+  | _ => (g, pending)
+
+@[noinline] private def redirectResolveRandomAfterLeaveWith (g : Game) (drain : TrampolineDrain)
+    (p : PlayerId) (pending : Pending) (req : RandomRequest) : Game × Pending :=
+  match req with
+  | .shuffleLibrary q =>
+    if q == p then
+      if g.pregameRandom != .none then
+        (clearPendingLocal g, .none)
+      else if g.afterRandom == .none ||
+          g.afterRandom.player?.any (fun r => r == p || !g.stillInGame r) then
+        (clearPendingAndLocal g (if g.afterRandom != .none then #[.afterRandom .none] else #[]), .none)
+      else
+        let after := g.afterRandom
+        let g := g.withFreshScope fun g =>
+          (clearPendingAndLocal g #[.afterRandom .none]).chainWork
+            (.finishPostStep (.runAfterRandom after))
+        (g, .none)
+    else if g.afterRandom.player?.any (fun r => r == p || !g.stillInGame r) then
+      (g.change (.afterRandom .none), pending)
+    else (g, pending)
+  | .orderInto ids dest cause =>
+    let destGone :=
+      match dest with
+      | .library q | .hand q | .graveyard q | .outside q => q == p || !g.stillInGame q
+      | _ => false
+    let liveIds := ids.filter (fun id => (g.findObject? id).isSome)
+    if destGone || liveIds.isEmpty then
+      if g.afterRandom == .none ||
+          g.afterRandom.player?.any (fun r => r == p || !g.stillInGame r) then
+        (clearPendingAndLocal g (if g.afterRandom != .none then #[.afterRandom .none] else #[]), .none)
+      else
+        let after := g.afterRandom
+        let g := g.withFreshScope fun g =>
+          (clearPendingAndLocal g #[.afterRandom .none]).chainWork
+            (.finishPostStep (.runAfterRandom after))
+        (g, .none)
+    else if liveIds.size == 1 then
+      let g := g.withFreshScope fun g =>
+        let after := g.afterRandom
+        let clearAfter : Array EngineChange :=
+          if after != .none then #[.afterRandom .none] else #[]
+        let g := (clearPendingAndLocal g clearAfter).moveIdsInOrder liveIds dest (cause := cause)
+        if after != .none && !after.player?.any (fun r => r == p || !g.stillInGame r) then
+          g.chainWork (.finishPostStep (.runAfterRandom after))
+        else g
+      (g, g.pending)
+    else if liveIds != ids then
+      (g, .resolveRandom (.orderInto liveIds dest cause))
+    else (g, pending)
+  | .chooseObject ids =>
+    let liveIds := ids.filter (fun id => (g.findObject? id).isSome)
+    if g.afterRandom.player?.any (fun r => r == p || !g.stillInGame r) then
+      (clearPendingAndLocal g #[.afterRandom .none, .stashedCause none], .none)
+    else if liveIds.isEmpty then
+      let g := clearPendingAndLocal g #[.afterRandom .none]
+      let g :=
+        match g.tasks.back? with
+        | some (.interp st) =>
+          if st.stack.back?.any (fun | .afterRandomObject .. => true | _ => false) then
+            g.withFreshScope fun g => drain g (g.tasks.size - 1)
+          else g.change (.stashedCause none)
+        | _ => g.change (.stashedCause none)
+      (g, g.pending)
+    else if liveIds.size == 1 then
+      let g := g.withFreshScope fun g =>
+        g.autoResolveSingleChooseObjectWith drain liveIds[0]!
+      (g, g.pending)
+    else if liveIds != ids then
+      (g, .resolveRandom (.chooseObject liveIds))
+    else (g, pending)
+  | .chooseIndex _ =>
+    if g.pregameRandom != .none then
+      (g, pending)
+    else
+      let controllerLeft :=
+        g.afterRandom.player?.any (fun r => r == p || !g.stillInGame r) ||
+          (g.currentResolvingContext?.bind Prod.snd) == some p
+      let skipAttachAura (g : Game) : Game × Pending :=
+        let g1 := clearPendingAndLocal g #[.afterRandom .none]
+        let g2 :=
+          match g1.tasks.back? with
+          | some (.interp stTop) =>
+            if stTop.stack.back?.any (fun
+                | .afterRandomIndex (.attachAuraToRandomPlayer ..) _ => true
+                | _ => false) then
+              g1.withFreshScope fun g => drain g (g.tasks.size - 1)
+            else g1
+          | _ => g1
+        (g2, g2.pending)
+      match g.topInterp?.bind (fun st => st.stack.back?.map (fun f => (st, f))) with
+      | some (st, .afterRandomIndex (.attachAuraToRandomPlayer attId legalPlayers restAtts whoExpr cause) _) =>
+        match (g.findObject? attId).filter (·.isOnBattlefield) with
+        | some aura =>
+          let liveLegal := legalPlayers.filter fun q =>
+            q != p && g.stillInGame q && g.auraObjCanEnchantPlayer q aura
+          if liveLegal.size > 1 then
+            if liveLegal != legalPlayers then
+              let g1 := g.updateTopInterp { st with
+                stack := st.stack.pop.push (.afterRandomIndex
+                  (.attachAuraToRandomPlayer attId liveLegal restAtts whoExpr cause) none) }
+              (g1, .resolveRandom (.chooseIndex liveLegal.size))
+            else (g, pending)
+          else if liveLegal.size == 1 then
+            let g1 := g.updateTopInterp { st with
+              stack := st.stack.pop.push (.afterRandomIndex
+                (.attachAuraToRandomPlayer attId liveLegal restAtts whoExpr cause) none) }
+            let g2 := g1.withFreshScope fun g =>
+              ((clearPendingLocal g).deliverRandomIndex 0).finishAfterRandomWith drain false
+            (g2, g2.pending)
+          else
+            skipAttachAura g
+        | none =>
+          skipAttachAura g
+      | some (st, .afterRandomIndex (.flipCoin flipper _ _ _) _) =>
+        if flipper == p || !g.stillInGame flipper then
+          let g1 := clearPendingAndLocal g #[.afterRandom .none]
+          (g1.updateTopInterp { st with stack := st.stack.pop }, .none)
+        else (g, pending)
+      | some (st, .afterRandomIndex (.rollDie roller ..) _) =>
+        if roller == p || !g.stillInGame roller then
+          let g1 := clearPendingAndLocal g #[.afterRandom .none]
+          (g1.updateTopInterp { st with stack := st.stack.pop }, .none)
+        else (g, pending)
+      | _ =>
+        if controllerLeft then
+          (clearPendingAndLocal g #[.afterRandom .none], .none)
+        else (g, pending)
+
 /-- After `p` leaves, pending costs they would pay are not paid (CR 800.4f)
 and other pending choices they would make are skipped or passed on
 (CR 800.4g / 800.4h / 800.4j). Returns `(g, nextPending)` without journaling
@@ -917,298 +1199,37 @@ def redirectPendingAfterLeaveWith (g : Game) (drain : TrampolineDrain) (p : Play
     if abortedProp && !rewindAbortedProp then
       clearAbortedProposalChanges g alreadyClearedProposalCkpt
     else #[]
-  let clearPending (g : Game) : Game :=
-    if g.pending != .none then g.change (.pending .none) else g
-  let clearPendingAnd (g : Game) (cs : Array EngineChange) : Game :=
-    let all := (if g.pending != .none then #[EngineChange.pending .none] else #[]) ++ cs
-    if all.isEmpty then g else g.changes all
   match classifyPendingLeave pending with
   | .noop => (g, .none)
   | .proposalStage q revalidateOnOther? =>
     if q == p || abortedProp ||
         (revalidateOnOther?.isNone &&
           !g.proposedSpell.any (fun prop => prop.caster == q && (g.findObject? prop.spellId).isSome)) then
-      (clearPendingAnd g clearProp, .none)
+      (clearPendingAndLocal g clearProp, .none)
     else
       match revalidateOnOther? with
       | some step =>
         let g := g.withFreshScope fun g =>
-          (clearPending g).chainWork (.finishPostStep step)
+          (clearPendingLocal g).chainWork (.finishPostStep step)
         (g, .none)
       | none => (g, pending)
   | .simpleOwner q onOwnerLeave? =>
     if q == p then
-      let g := clearPendingAnd g clearProp
+      let g := clearPendingAndLocal g clearProp
       let g := g.deliverInterpDecline (some p)
       let g := match onOwnerLeave? with | some f => f g | none => g
       (g, .none)
     else (g, pending)
   | .custom =>
     match pending with
-    | .declareAttackers =>
-      if g.activePlayer == p then
-        ((clearPending g).logMsg "no active player declares attackers (CR 800.4j)", .none)
-      else (g, pending)
-    | .declareBlockers =>
-      let livingMate? :=
-        g.livingPlayers.find? (fun m => g.areTeammates p m.id && g.defendingPlayers.contains m.id)
-          |>.map (·.id)
-      let filtered :=
-        match livingMate? with
-        | some mid =>
-          if g.blockersQueue.contains mid then g.blockersQueue.filter (· != p)
-          else g.blockersQueue.map (fun q => if q == p then mid else q)
-        | none => g.blockersQueue.filter (· != p)
-      if g.currentBlockersPlayer == p then
-        if filtered.isEmpty then
-          let g := clearPendingAnd g #[.blockersQueue #[]]
-          let g := g.withBatch (some (.turnBased .declareBlockers)) fun g =>
-            g.battlefield.foldl (fun acc o =>
-              if o.status.attacking && !o.status.blocked then
-                acc.record (GameEvent.remainedUnblocked acc.turnNumber (acc.snapshot o)
-                  (cause := some (.turnBased .declareBlockers)))
-              else acc) g
-          (g.logMsg "no active player remains to declare blockers (CR 800.4j)", .none)
-        else
-          (g.change (.blockersQueue filtered), .declareBlockers)
-      else if filtered != g.blockersQueue then
-        (g.change (.blockersQueue filtered), pending)
-      else (g, pending)
-    | .assignCombatDamage q forAttackers =>
-      let cleanAsgns := g.pendingBlockerAssignments.filter fun a =>
-        (g.findObject? a.source).any (·.isOnBattlefield) &&
-          a.toCreatures.all (fun (tid, _) => (g.findObject? tid).any (·.isOnBattlefield))
-      let g :=
-        if cleanAsgns != g.pendingBlockerAssignments then
-          g.change (.pendingBlockerAssignments cleanAsgns)
-        else g
-      let already := cleanAsgns.map (·.source)
-      let playerStillNeeds (r : PlayerId) : Bool :=
-        (g.creaturesAssigningCombatDamage forAttackers).any fun o =>
-          (if forAttackers then g.isOnActiveTeam r && (g.controllerOf o).any g.isOnActiveTeam
-           else g.controlledBy o r) &&
-            !already.contains o.id &&
-            (g.legalCombatDamageRecipients o forAttackers).size ≥ 2 && g.combatDamageAmount o > 0
-      if q == p then
-        if forAttackers then
-          let nextAtk? := (g.teamMembers p).find? fun r =>
-            r != p && g.stillInGame r && playerStillNeeds r
-          match nextAtk? with
-          | some nextAtk =>
-            (g.logMsg s!"{(g.player nextAtk).name} assigns combat damage (CR 800.4h)",
-             .assignCombatDamage nextAtk true)
-          | none =>
-            ((clearPendingAnd g #[.pendingBlockerAssignments #[]]).logMsg
-              "no active player assigns combat damage (CR 800.4j)", .none)
-        else
-          let nextP? := g.apnapPlayers.find? fun r =>
-            r != p && !g.isOnActiveTeam r && g.stillInGame r && playerStillNeeds r
-          match nextP? with
-          | some nextP =>
-            (g.logMsg s!"{(g.player nextP).name} assigns combat damage (CR 800.4h)",
-             .assignCombatDamage nextP false)
-          | none => (clearPending g, .none)
-      else if playerStillNeeds q then (g, pending)
-      else if forAttackers then (clearPending g, .none)
-      else
-        let nextP? := g.apnapPlayers.find? fun r =>
-          r != q && r != p && !g.isOnActiveTeam r && g.stillInGame r && playerStillNeeds r
-        match nextP? with
-        | some nextP =>
-          (g.logMsg s!"{(g.player nextP).name} assigns combat damage (CR 800.4h)",
-           .assignCombatDamage nextP false)
-        | none => (clearPending g, .none)
-    | .chooseLegend q name ids =>
-      if q == p then (clearPending g, .none)
-      else
-        let liveIds := g.validLegendChoiceIds q name ids
-        if liveIds.size < 2 then (clearPending g, .none)
-        else if liveIds != ids then (g, .chooseLegend q name liveIds)
-        else (g, pending)
-    | .chooseReplacement q _ =>
-      let caster? := g.proposedSpell.map (·.caster)
-      let nonPropBatchRepl :=
-        g.currentBatch.any (fun info => isNonProposalPausedBatch g caster? info.1)
-      if abortedProp && !nonPropBatchRepl then
-        let closeInfo? := g.findTopPausedCloseBatch?
-        let g :=
-          if !rewindAbortedProp then
-            match caster? with
-            | some c => stripAbortedProposalTasks g c (clearScopes := !alreadyClearedProposalCkpt)
-            | none => g
-          else g
-        let g := if g.pending != .none then g.change (.pending .none) else g
-        let g :=
-          if !rewindAbortedProp && g.proposedSpell.isSome then g.change (.proposedSpell none) else g
-        let g :=
-          match closeInfo? with
-          | some (batchId, startIdx) =>
-            if g.currentBatch.map Prod.fst == some batchId && !g.hasCloseBatchFor batchId then
-              (g.finishOpenBatch batchId startIdx).flushQueuedLinkedExile
-            else g
-          | none => if g.currentBatch.isSome then g.change .clearPausedBatch else g
-        (g, .none)
-      else if q == p then
-        (clearPendingAnd g clearProp, .none)
-      else
-        (if clearProp.isEmpty then g else g.changes clearProp, pending)
-    | .payWard q spellId cost chosen =>
-      if q == p then
-        let g := (clearPending g).logMsg s!"{(g.player p).name} does not pay (CR 800.4f)"
-        match (g.findObject? spellId).filter (·.zone == .stack) with
-        | none => (g, .none)
-        | some o =>
-          if g.controlledBy o p then (g, .none)
-          else
-            let wardCtrl := ((g.resolvingAbility.bind g.findObject?).bind (·.controller)).getD (g.opponent p)
-            let g := g.withFreshScope fun g =>
-              g.counterStackSpell spellId (controller := some wardCtrl)
-            (g, g.pending)
-      else if !(g.findObject? spellId).any (·.zone == .stack) then
-        (clearPending g, .none)
-      else
-        match cost.items.toList with
-        | [.sacrifice (.count (.const n)) (.filter pred)] =>
-          let need := if n > 0 then n.toNat else 1
-          let left := need - chosen.size
-          let env : EvalEnv := { controller := q }
-          let rem := (g.permanentsOf q).filter fun o =>
-            !chosen.contains o.id && EvalExpr.evalObjectPred g env (.live o) pred
-          if !chosen.isEmpty && rem.size < left then
-            let g := (clearPending g).logMsg s!"{(g.player q).name} cannot finish paying ward"
-            let wardCtrl := ((g.resolvingAbility.bind g.findObject?).bind (·.controller)).getD (g.opponent q)
-            let g := g.withFreshScope fun g =>
-              g.counterStackSpell spellId (controller := some wardCtrl)
-            (g, g.pending)
-          else (g, pending)
-        | _ => (g, pending)
+    | .declareAttackers | .declareBlockers | .assignCombatDamage .. | .chooseLegend .. =>
+      redirectCombatLegendAfterLeave g p pending
+    | .chooseReplacement .. | .payWard .. =>
+      redirectChooseReplOrWardAfterLeave g p pending abortedProp rewindAbortedProp alreadyClearedProposalCkpt clearProp
     | .resolutionChoice q choice =>
       redirectResolutionChoiceAfterLeave g p q choice pending abortedProp clearProp
     | .resolveRandom req =>
-      match req with
-      | .shuffleLibrary q =>
-        if q == p then
-          if g.pregameRandom != .none then
-            (clearPending g, .none)
-          else if g.afterRandom == .none ||
-              g.afterRandom.player?.any (fun r => r == p || !g.stillInGame r) then
-            (clearPendingAnd g (if g.afterRandom != .none then #[.afterRandom .none] else #[]), .none)
-          else
-            let after := g.afterRandom
-            let g := g.withFreshScope fun g =>
-              (clearPendingAnd g #[.afterRandom .none]).chainWork
-                (.finishPostStep (.runAfterRandom after))
-            (g, .none)
-        else if g.afterRandom.player?.any (fun r => r == p || !g.stillInGame r) then
-          (g.change (.afterRandom .none), pending)
-        else (g, pending)
-      | .orderInto ids dest cause =>
-        let destGone :=
-          match dest with
-          | .library q | .hand q | .graveyard q | .outside q => q == p || !g.stillInGame q
-          | _ => false
-        let liveIds := ids.filter (fun id => (g.findObject? id).isSome)
-        if destGone || liveIds.isEmpty then
-          if g.afterRandom == .none ||
-              g.afterRandom.player?.any (fun r => r == p || !g.stillInGame r) then
-            (clearPendingAnd g (if g.afterRandom != .none then #[.afterRandom .none] else #[]), .none)
-          else
-            let after := g.afterRandom
-            let g := g.withFreshScope fun g =>
-              (clearPendingAnd g #[.afterRandom .none]).chainWork
-                (.finishPostStep (.runAfterRandom after))
-            (g, .none)
-        else if liveIds.size == 1 then
-          let g := g.withFreshScope fun g =>
-            let after := g.afterRandom
-            let clearAfter : Array EngineChange :=
-              if after != .none then #[.afterRandom .none] else #[]
-            let g := (clearPendingAnd g clearAfter).moveIdsInOrder liveIds dest (cause := cause)
-            if after != .none && !after.player?.any (fun r => r == p || !g.stillInGame r) then
-              g.chainWork (.finishPostStep (.runAfterRandom after))
-            else g
-          (g, g.pending)
-        else if liveIds != ids then
-          (g, .resolveRandom (.orderInto liveIds dest cause))
-        else (g, pending)
-      | .chooseObject ids =>
-        let liveIds := ids.filter (fun id => (g.findObject? id).isSome)
-        if g.afterRandom.player?.any (fun r => r == p || !g.stillInGame r) then
-          (clearPendingAnd g #[.afterRandom .none, .stashedCause none], .none)
-        else if liveIds.isEmpty then
-          let g := clearPendingAnd g #[.afterRandom .none]
-          let g :=
-            match g.tasks.back? with
-            | some (.interp st) =>
-              if st.stack.back?.any (fun | .afterRandomObject .. => true | _ => false) then
-                g.withFreshScope fun g => drain g (g.tasks.size - 1)
-              else g.change (.stashedCause none)
-            | _ => g.change (.stashedCause none)
-          (g, g.pending)
-        else if liveIds.size == 1 then
-          let g := g.withFreshScope fun g =>
-            g.autoResolveSingleChooseObjectWith drain liveIds[0]!
-          (g, g.pending)
-        else if liveIds != ids then
-          (g, .resolveRandom (.chooseObject liveIds))
-        else (g, pending)
-      | .chooseIndex _ =>
-        if g.pregameRandom != .none then
-          (g, pending)
-        else
-          let controllerLeft :=
-            g.afterRandom.player?.any (fun r => r == p || !g.stillInGame r) ||
-              (g.currentResolvingContext?.bind Prod.snd) == some p
-          let skipAttachAura (g : Game) : Game × Pending :=
-            let g1 := clearPendingAnd g #[.afterRandom .none]
-            let g2 :=
-              match g1.tasks.back? with
-              | some (.interp stTop) =>
-                if stTop.stack.back?.any (fun
-                    | .afterRandomIndex (.attachAuraToRandomPlayer ..) _ => true
-                    | _ => false) then
-                  g1.withFreshScope fun g => drain g (g.tasks.size - 1)
-                else g1
-              | _ => g1
-            (g2, g2.pending)
-          match g.topInterp?.bind (fun st => st.stack.back?.map (fun f => (st, f))) with
-          | some (st, .afterRandomIndex (.attachAuraToRandomPlayer attId legalPlayers restAtts whoExpr cause) _) =>
-            match (g.findObject? attId).filter (·.isOnBattlefield) with
-            | some aura =>
-              let liveLegal := legalPlayers.filter fun q =>
-                q != p && g.stillInGame q && g.auraObjCanEnchantPlayer q aura
-              if liveLegal.size > 1 then
-                if liveLegal != legalPlayers then
-                  let g1 := g.updateTopInterp { st with
-                    stack := st.stack.pop.push (.afterRandomIndex
-                      (.attachAuraToRandomPlayer attId liveLegal restAtts whoExpr cause) none) }
-                  (g1, .resolveRandom (.chooseIndex liveLegal.size))
-                else (g, pending)
-              else if liveLegal.size == 1 then
-                let g1 := g.updateTopInterp { st with
-                  stack := st.stack.pop.push (.afterRandomIndex
-                    (.attachAuraToRandomPlayer attId liveLegal restAtts whoExpr cause) none) }
-                let g2 := g1.withFreshScope fun g =>
-                  ((clearPending g).deliverRandomIndex 0).finishAfterRandomWith drain false
-                (g2, g2.pending)
-              else
-                skipAttachAura g
-            | none =>
-              skipAttachAura g
-          | some (st, .afterRandomIndex (.flipCoin flipper _ _ _) _) =>
-            if flipper == p || !g.stillInGame flipper then
-              let g1 := clearPendingAnd g #[.afterRandom .none]
-              (g1.updateTopInterp { st with stack := st.stack.pop }, .none)
-            else (g, pending)
-          | some (st, .afterRandomIndex (.rollDie roller _ _) _) =>
-            if roller == p || !g.stillInGame roller then
-              let g1 := clearPendingAnd g #[.afterRandom .none]
-              (g1.updateTopInterp { st with stack := st.stack.pop }, .none)
-            else (g, pending)
-          | _ =>
-            if controllerLeft then
-              (clearPendingAnd g #[.afterRandom .none], .none)
-            else (g, pending)
+      redirectResolveRandomAfterLeaveWith g drain p pending req
     | _ => (g, pending)
 
 end Game

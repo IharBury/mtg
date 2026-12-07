@@ -232,76 +232,14 @@ partial def buildHoistedPredCtx (ops : CharacteristicOps) (g : Game) (env : Eval
   { sameAsRefs := refs.map (fun r => (r, resolveRefIdsWith ops g env r))
     attachedHostIds := hosts.map (fun h => (h, (evalObjectsWith ops g env h).filterMap ObjectView.id?)) }
 
-/-- Evaluate `ObjectPred` on an `ObjectView` (live or LKI) under `ops`. -/
-partial def evalObjectPredWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
-    (v : ObjectView) (pred : ObjectPred) (hoist : HoistedPredCtx := {}) : Bool :=
-  let st := boardState g env
-  match pred with
-  | .all ps => ps.all (fun q => evalObjectPredWith ops g env v q hoist)
-  | .any ps => ps.any (fun q => evalObjectPredWith ops g env v q hoist)
-  | .not inner => !evalObjectPredWith ops g env v inner hoist
-  | .hasType t => (viewTypes st v).contains t
-  | .hasSupertype s => (viewSupertypes st v).contains s
-  | .hasSubtype (.literal sub) => viewHasSubtype st v sub
-  | .hasSubtype .chosenOnSource =>
-    match (sourceViewWith? ops g env).bind viewChosenSubtype? with
-    | some sub => viewHasSubtype st v sub
-    | none => false
-  | .hasSubtype (.fromStep sv) =>
-    match (env.stepOutcome? sv).bind (·.chosenSubtype?) with
-    | some sub => viewHasSubtype st v sub
-    | none => false
-  | .hasColor (.literal c) => (viewColorsWith ops st v).contains c
-  | .hasColor .chosenOnSource =>
-    match (sourceViewWith? ops g env).bind viewChosenColor? with
-    | some c => (viewColorsWith ops st v).contains c
-    | none => false
-  | .hasColor (.fromStep sv) =>
-    match (env.stepOutcome? sv).bind (·.chosenColor?) with
-    | some c => (viewColorsWith ops st v).contains c
-    | none => false
-  | .hasColor .commanderIdentity =>
-    let pl := st.player env.controller
-    if !pl.hasCommander then false
-    else
-      let cols := viewColorsWith ops st v
-      Color.all.any fun c => pl.commanderColorIdentity.contains c && cols.contains c
-  | .colorCount op n => op.eval (Int.ofNat (viewColorsWith ops st v).count) (Int.ofNat n)
-  | .named (.literal nm) => viewName st v == nm
-  | .named .chosenOnSource =>
-    match (sourceViewWith? ops g env).bind viewChosenName? with
-    | some nm => viewName st v == nm
-    | none => false
-  | .hasKeyword kw => viewHasKeywordWith ops st v kw
-  | .stat kind op rhs =>
-    match viewStatWith? ops st v kind with
-    | some lhs => op.eval lhs (evalValueWith ops g env rhs)
-    | none => false
-  | .statParity kind parity =>
-    match viewStatWith? ops st v kind with
-    | none => false
-    | some val =>
-      let isOdd := val.natAbs % 2 == 1
-      match parity with
-      | .odd => isOdd
-      | .even => !isOdd
-      | .chosenOnSource =>
-        match (sourceViewWith? ops g env).bind viewChosenOdd? with
-        | some wantOdd => isOdd == wantOdd
-        | none => false
-      | .fromStep sv =>
-        match (env.stepOutcome? sv).bind (·.chosenParity?) with
-        | some wantOdd => isOdd == wantOdd
-        | none => false
-  | .isToken want => viewIsToken v == want
-  | .isFaceDown want => viewIsFaceDown v == want
-  | .isCopy want => viewIsCopy st v == want
-  | .isCommander => viewIsCommander v
-  | .isKind .card => viewIsCard st v
-  | .isKind .permanentCard => viewIsPermanentCard st v
-  | .isKind .spell => viewIsSpell st v
-  | .isKind .modalSpell => viewIsModalSpell st v
-  | .isKind .singleTargetSpell =>
+@[noinline] private partial def evalObjectKindPredWith (ops : CharacteristicOps) (g : Game)
+    (env : EvalEnv) (st : Game) (v : ObjectView) (k : ObjectCategory) : Bool :=
+  match k with
+  | .card => viewIsCard st v
+  | .permanentCard => viewIsPermanentCard st v
+  | .spell => viewIsSpell st v
+  | .modalSpell => viewIsModalSpell st v
+  | .singleTargetSpell =>
     viewIsSpell st v &&
       match v.id? with
       | some oid =>
@@ -312,7 +250,7 @@ partial def evalObjectPredWith (ops : CharacteristicOps) (g : Game) (env : EvalE
           | some ts => ts.size == 1
           | none => false
       | none => false
-  | .isKind .noAbilities =>
+  | .noAbilities =>
     match v with
     | .live o =>
       match ops.hasNoAbilities? with
@@ -328,7 +266,7 @@ partial def evalObjectPredWith (ops : CharacteristicOps) (g : Game) (env : EvalE
         bc.keywords.isEmpty && bc.activatedAbilities.isEmpty &&
           bc.triggeredAbilities.isEmpty && bc.staticAbilities.isEmpty
       | none => false
-  | .isKind .hasManaAbility =>
+  | .hasManaAbility =>
     match v with
     | .live o =>
       match ops.hasManaAbility? with
@@ -340,43 +278,15 @@ partial def evalObjectPredWith (ops : CharacteristicOps) (g : Game) (env : EvalE
       match eo.copiable.orElse (fun _ => eo.printed) with
       | some bc => bc.allActivatedAbilities.any (·.isManaAbility)
       | none => false
-  | .isKind .ofChosenCardType =>
+  | .ofChosenCardType =>
     match (sourceViewWith? ops g env).bind viewChosenCardType? with
     | some ct => (viewTypes st v).contains ct
     | none => false
-  | .tapped want => viewTapped v == want
-  | .phasedOut want => viewPhasedOut v == want
-  | .combatRole role => evalCombatRoleWith ops g env v role
-  | .hasDesignation tag => viewHasDesignation st v tag
-  | .counterCount k? op rhs =>
-    op.eval (Int.ofNat (viewCounterCount v k?)) (evalValueWith ops g env rhs)
-  | .sameAs ref =>
-    match v.id? with
-    | some oid =>
-      let ids :=
-        match hoist.sameAsRefs.find? (·.1 == ref) with
-        | some (_, cached) => cached
-        | none => resolveRefIdsWith ops g env ref
-      ids.contains oid
-    | none => false
-  | .otherThan ref =>
-    match v.id? with
-    | some oid =>
-      let ids :=
-        match hoist.sameAsRefs.find? (·.1 == ref) with
-        | some (_, cached) => cached
-        | none => resolveRefIdsWith ops g env ref
-      !ids.contains oid
-    | none => true
-  | .controlledBy pf =>
-    match viewController? st v with
-    | some ctrl =>
-      let allowLost := match v with | .lki _ => true | .live _ => false
-      matchesPlayerFilterWith ops g env pf ctrl (allowLost := allowLost)
-    | none => false
-  | .ownedBy pf =>
-    let allowLost := match v with | .lki _ => true | .live _ => false
-    matchesPlayerFilterWith ops g env pf v.owner (allowLost := allowLost)
+
+@[noinline] private partial def evalObjectRelationPredWith (ops : CharacteristicOps) (g : Game)
+    (env : EvalEnv) (st : Game) (v : ObjectView) (pred : ObjectPred)
+    (hoist : HoistedPredCtx) : Bool :=
+  match pred with
   | .attachedTo hostExpr =>
     let hostIds :=
       match hoist.attachedHostIds.find? (·.1 == hostExpr) with
@@ -485,6 +395,257 @@ partial def evalObjectPredWith (ops : CharacteristicOps) (g : Game) (env : EvalE
         -- CR 201.2a: nameless face-down permanents have no name and never share a name.
         let myName := viewName st v
         !myName.isEmpty && others.any fun other => viewName st other == myName
+  | _ => false
+
+@[noinline] private partial def evalObjectHistoryPredWith (ops : CharacteristicOps) (g : Game)
+    (env : EvalEnv) (st : Game) (v : ObjectView) (hp : ObjectHistoryPred) : Bool :=
+  match hp with
+  | .enteredThisTurn =>
+    match v.id? with
+    | some oid =>
+      let (lo, hi) := st.turnEventRange st.turnNumber
+      GameEvent.objectEntered st.events st.turnNumber oid lo hi
+    | none => false
+  | .attackedThisTurn =>
+    match v.id? with
+    | some oid => st.declaredAsAttackerThisTurn oid
+    | none => false
+  | .dealtDamageThisTurn combatOnly rec? thisTurnOnly =>
+    match v.id? with
+    | none => false
+    | some oid =>
+      let recMatches (r : DamageRecipient) : Bool :=
+        match rec? with
+        | none | some .any => true
+        | some (.player pf) =>
+          match r with
+          | .player p => matchesPlayerFilterWith ops g env pf p
+          | _ => false
+        | some (.object f) =>
+          match r with
+          | .permanent eo | .battle eo => evalObjectPredWith ops g env (.lki eo) f.pred
+          | .player _ => false
+        | some (.playerOrObject pf f) =>
+          match r with
+          | .player p => matchesPlayerFilterWith ops g env pf p
+          | .permanent eo | .battle eo => evalObjectPredWith ops g env (.lki eo) f.pred
+      if thisTurnOnly then
+        let (lo, hi) := st.turnEventRange st.turnNumber
+        GameEvent.anyTurnRange st.events st.turnNumber (fun e =>
+          match e.change with
+          | .rules (.damage (.dealt pkts)) =>
+            pkts.any fun pkt =>
+              pkt.amount > 0 && pkt.source.id == some oid &&
+                (!combatOnly || pkt.combat) && recMatches pkt.recipient
+          | _ => false) lo hi
+      else
+        st.events.foldl (fun dealt e =>
+          match e.change with
+          | .rules (.zone (.moved _ after _ .battlefield ..)) =>
+            if after.id == some oid then false else dealt
+          | .rules (.zone (.created obj _)) =>
+            if obj.zone == .battlefield && obj.id == some oid then false else dealt
+          | .rules (.damage (.dealt pkts)) =>
+            dealt || pkts.any fun pkt =>
+              pkt.amount > 0 && pkt.source.id == some oid &&
+                (!combatOnly || pkt.combat) && recMatches pkt.recipient
+          | _ => dealt) false
+  | .wasDealtDamageThisTurn =>
+    let liveDamaged :=
+      match v with
+      | .live o => !o.isLkiSnapshot && o.status.damage > 0
+      | .lki _ => false
+    liveDamaged ||
+      match v.id? with
+      | none => false
+      | some oid =>
+        let (lo, hi) := st.turnEventRange st.turnNumber
+        GameEvent.anyTurnRange st.events st.turnNumber (fun e =>
+          match e.change with
+          | .rules (.damage (.dealt pkts)) =>
+            pkts.any fun pkt =>
+              pkt.amount > 0 &&
+                match pkt.recipient with
+                | .permanent eo | .battle eo => eo.id == some oid
+                | .player _ => false
+          | _ => false) lo hi
+  | .wasDealtDamageByThisThisTurn =>
+    match v.id?, (ops.sourceObj?.map (·.id)).orElse (fun _ => env.sourceId) with
+    | some oid, some srcId =>
+      let (lo, hi) := st.turnEventRange st.turnNumber
+      GameEvent.wasDealtDamageByThisTurn st.events st.turnNumber srcId oid lo hi
+    | _, _ => false
+  | .receivedCounterThisTurn kind? byPlayer? =>
+    match v.id? with
+    | none => false
+    | some oid =>
+      let (lo, hi) := st.turnEventRange st.turnNumber
+      GameEvent.anyTurnRange st.events st.turnNumber (fun e =>
+        e.countersPutInEvent.any fun (eo, kind, n, actor?) =>
+          eo.id == some oid && n > 0 &&
+            (match kind? with | none => true | some k => kind == k) &&
+            (match byPlayer? with
+             | none => true
+             | some pf =>
+               match actor? with
+               | some p => matchesPlayerFilterWith ops g env pf p
+               | none =>
+                 match eo.controller with
+                 | some c => matchesPlayerFilterWith ops g env pf c
+                 | none => true)) lo hi
+  | .putIntoGraveyardFromBattlefieldThisTurn =>
+    match v.id? with
+    | none => false
+    | some oid =>
+      let (lo, hi) := st.turnEventRange st.turnNumber
+      GameEvent.anyTurnRange st.events st.turnNumber (fun e =>
+        match e.change with
+        | .rules (.zone (.moved _ after .battlefield (.graveyard _) _ _ _ _)) =>
+          after.id == some oid
+        | _ => false) lo hi
+  | .putIntoGraveyardFromAnywhereThisTurn =>
+    match v.id? with
+    | none => false
+    | some oid =>
+      let (lo, hi) := st.turnEventRange st.turnNumber
+      GameEvent.anyTurnRange st.events st.turnNumber (fun e =>
+        match e.change with
+        | .rules (.zone (.moved _ after fromZ (.graveyard _) _ _ _ _)) =>
+          after.id == some oid &&
+            (match fromZ with | .graveyard _ => false | _ => true)
+        | _ => false) lo hi
+  | .putIntoGraveyardFromLibraryThisTurn =>
+    match v.id? with
+    | none => false
+    | some oid =>
+      let (lo, hi) := st.turnEventRange st.turnNumber
+      GameEvent.anyTurnRange st.events st.turnNumber (fun e =>
+        match e.change with
+        | .rules (.zone (.moved _ after (.library _) (.graveyard _) _ _ _ _)) =>
+          after.id == some oid
+        | _ => false) lo hi
+  | .enteredFrom zk yourZone =>
+    match v.id? with
+    | none => false
+    | some oid =>
+      let owner? := if yourZone then some env.controller else none
+      st.events.any fun e =>
+        match e.change with
+        | .rules (.zone (.moved _ after fromZ .battlefield _ _ _ _)) =>
+          after.id == some oid && zoneMatchesKindAndOwner fromZ zk owner?
+        | _ => false
+  | .drawnThisTurn =>
+    match v.id? with
+    | none => false
+    | some oid =>
+      let (lo, hi) := st.turnEventRange st.turnNumber
+      GameEvent.anyTurnRange st.events st.turnNumber (fun e =>
+        match e.change with
+        | .rules (.zone (.moved _ after (.library _) (.hand _) (.draw _ _) _ _ _)) =>
+          after.id == some oid
+        | _ => false) lo hi
+
+/-- Evaluate `ObjectPred` on an `ObjectView` (live or LKI) under `ops`. -/
+partial def evalObjectPredWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
+    (v : ObjectView) (pred : ObjectPred) (hoist : HoistedPredCtx := {}) : Bool :=
+  let st := boardState g env
+  match pred with
+  | .all ps => ps.all (fun q => evalObjectPredWith ops g env v q hoist)
+  | .any ps => ps.any (fun q => evalObjectPredWith ops g env v q hoist)
+  | .not inner => !evalObjectPredWith ops g env v inner hoist
+  | .hasType t => (viewTypes st v).contains t
+  | .hasSupertype s => (viewSupertypes st v).contains s
+  | .hasSubtype (.literal sub) => viewHasSubtype st v sub
+  | .hasSubtype .chosenOnSource =>
+    match (sourceViewWith? ops g env).bind viewChosenSubtype? with
+    | some sub => viewHasSubtype st v sub
+    | none => false
+  | .hasSubtype (.fromStep sv) =>
+    match (env.stepOutcome? sv).bind (·.chosenSubtype?) with
+    | some sub => viewHasSubtype st v sub
+    | none => false
+  | .hasColor (.literal c) => (viewColorsWith ops st v).contains c
+  | .hasColor .chosenOnSource =>
+    match (sourceViewWith? ops g env).bind viewChosenColor? with
+    | some c => (viewColorsWith ops st v).contains c
+    | none => false
+  | .hasColor (.fromStep sv) =>
+    match (env.stepOutcome? sv).bind (·.chosenColor?) with
+    | some c => (viewColorsWith ops st v).contains c
+    | none => false
+  | .hasColor .commanderIdentity =>
+    let pl := st.player env.controller
+    if !pl.hasCommander then false
+    else
+      let cols := viewColorsWith ops st v
+      Color.all.any fun c => pl.commanderColorIdentity.contains c && cols.contains c
+  | .colorCount op n => op.eval (Int.ofNat (viewColorsWith ops st v).count) (Int.ofNat n)
+  | .named (.literal nm) => viewName st v == nm
+  | .named .chosenOnSource =>
+    match (sourceViewWith? ops g env).bind viewChosenName? with
+    | some nm => viewName st v == nm
+    | none => false
+  | .hasKeyword kw => viewHasKeywordWith ops st v kw
+  | .stat kind op rhs =>
+    match viewStatWith? ops st v kind with
+    | some lhs => op.eval lhs (evalValueWith ops g env rhs)
+    | none => false
+  | .statParity kind parity =>
+    match viewStatWith? ops st v kind with
+    | none => false
+    | some val =>
+      let isOdd := val.natAbs % 2 == 1
+      match parity with
+      | .odd => isOdd
+      | .even => !isOdd
+      | .chosenOnSource =>
+        match (sourceViewWith? ops g env).bind viewChosenOdd? with
+        | some wantOdd => isOdd == wantOdd
+        | none => false
+      | .fromStep sv =>
+        match (env.stepOutcome? sv).bind (·.chosenParity?) with
+        | some wantOdd => isOdd == wantOdd
+        | none => false
+  | .isToken want => viewIsToken v == want
+  | .isFaceDown want => viewIsFaceDown v == want
+  | .isCopy want => viewIsCopy st v == want
+  | .isCommander => viewIsCommander v
+  | .isKind k => evalObjectKindPredWith ops g env st v k
+  | .tapped want => viewTapped v == want
+  | .phasedOut want => viewPhasedOut v == want
+  | .combatRole role => evalCombatRoleWith ops g env v role
+  | .hasDesignation tag => viewHasDesignation st v tag
+  | .counterCount k? op rhs =>
+    op.eval (Int.ofNat (viewCounterCount v k?)) (evalValueWith ops g env rhs)
+  | .sameAs ref =>
+    match v.id? with
+    | some oid =>
+      let ids :=
+        match hoist.sameAsRefs.find? (·.1 == ref) with
+        | some (_, cached) => cached
+        | none => resolveRefIdsWith ops g env ref
+      ids.contains oid
+    | none => false
+  | .otherThan ref =>
+    match v.id? with
+    | some oid =>
+      let ids :=
+        match hoist.sameAsRefs.find? (·.1 == ref) with
+        | some (_, cached) => cached
+        | none => resolveRefIdsWith ops g env ref
+      !ids.contains oid
+    | none => true
+  | .controlledBy pf =>
+    match viewController? st v with
+    | some ctrl =>
+      let allowLost := match v with | .lki _ => true | .live _ => false
+      matchesPlayerFilterWith ops g env pf ctrl (allowLost := allowLost)
+    | none => false
+  | .ownedBy pf =>
+    let allowLost := match v with | .lki _ => true | .live _ => false
+    matchesPlayerFilterWith ops g env pf v.owner (allowLost := allowLost)
+  | .attachedTo _ | .attachedToPlayer _ | .hasAttachment _ | .targets _ | .shares _ _ =>
+    evalObjectRelationPredWith ops g env st v pred hoist
   | .wasCast =>
     match v.id? with
     | some oid => GameEvent.wasCast st.events oid (viewIsCopy st v)
@@ -493,152 +654,7 @@ partial def evalObjectPredWith (ops : CharacteristicOps) (g : Game) (env : EvalE
     match v.id? with
     | some oid => objectCastFrom st.events oid zk (viewIsCopy st v)
     | none => false
-  | .history hp =>
-    match hp with
-    | .enteredThisTurn =>
-      match v.id? with
-      | some oid =>
-        let (lo, hi) := st.turnEventRange st.turnNumber
-        GameEvent.objectEntered st.events st.turnNumber oid lo hi
-      | none => false
-    | .attackedThisTurn =>
-      match v.id? with
-      | some oid => st.declaredAsAttackerThisTurn oid
-      | none => false
-    | .dealtDamageThisTurn combatOnly rec? thisTurnOnly =>
-      match v.id? with
-      | none => false
-      | some oid =>
-        let recMatches (r : DamageRecipient) : Bool :=
-          match rec? with
-          | none | some .any => true
-          | some (.player pf) =>
-            match r with
-            | .player p => matchesPlayerFilterWith ops g env pf p
-            | _ => false
-          | some (.object f) =>
-            match r with
-            | .permanent eo | .battle eo => evalObjectPredWith ops g env (.lki eo) f.pred
-            | .player _ => false
-          | some (.playerOrObject pf f) =>
-            match r with
-            | .player p => matchesPlayerFilterWith ops g env pf p
-            | .permanent eo | .battle eo => evalObjectPredWith ops g env (.lki eo) f.pred
-        if thisTurnOnly then
-          let (lo, hi) := st.turnEventRange st.turnNumber
-          GameEvent.anyTurnRange st.events st.turnNumber (fun e =>
-            match e.change with
-            | .rules (.damage (.dealt pkts)) =>
-              pkts.any fun pkt =>
-                pkt.amount > 0 && pkt.source.id == some oid &&
-                  (!combatOnly || pkt.combat) && recMatches pkt.recipient
-            | _ => false) lo hi
-        else
-          st.events.foldl (fun dealt e =>
-            match e.change with
-            | .rules (.zone (.moved _ after _ .battlefield ..)) =>
-              if after.id == some oid then false else dealt
-            | .rules (.zone (.created obj _)) =>
-              if obj.zone == .battlefield && obj.id == some oid then false else dealt
-            | .rules (.damage (.dealt pkts)) =>
-              dealt || pkts.any fun pkt =>
-                pkt.amount > 0 && pkt.source.id == some oid &&
-                  (!combatOnly || pkt.combat) && recMatches pkt.recipient
-            | _ => dealt) false
-    | .wasDealtDamageThisTurn =>
-      let liveDamaged :=
-        match v with
-        | .live o => !o.isLkiSnapshot && o.status.damage > 0
-        | .lki _ => false
-      liveDamaged ||
-        match v.id? with
-        | none => false
-        | some oid =>
-          let (lo, hi) := st.turnEventRange st.turnNumber
-          GameEvent.anyTurnRange st.events st.turnNumber (fun e =>
-            match e.change with
-            | .rules (.damage (.dealt pkts)) =>
-              pkts.any fun pkt =>
-                pkt.amount > 0 &&
-                  match pkt.recipient with
-                  | .permanent eo | .battle eo => eo.id == some oid
-                  | .player _ => false
-            | _ => false) lo hi
-    | .wasDealtDamageByThisThisTurn =>
-      match v.id?, (ops.sourceObj?.map (·.id)).orElse (fun _ => env.sourceId) with
-      | some oid, some srcId =>
-        let (lo, hi) := st.turnEventRange st.turnNumber
-        GameEvent.wasDealtDamageByThisTurn st.events st.turnNumber srcId oid lo hi
-      | _, _ => false
-    | .receivedCounterThisTurn kind? byPlayer? =>
-      match v.id? with
-      | none => false
-      | some oid =>
-        let (lo, hi) := st.turnEventRange st.turnNumber
-        GameEvent.anyTurnRange st.events st.turnNumber (fun e =>
-          e.countersPutInEvent.any fun (eo, kind, n, actor?) =>
-            eo.id == some oid && n > 0 &&
-              (match kind? with | none => true | some k => kind == k) &&
-              (match byPlayer? with
-               | none => true
-               | some pf =>
-                 match actor? with
-                 | some p => matchesPlayerFilterWith ops g env pf p
-                 | none =>
-                   match eo.controller with
-                   | some c => matchesPlayerFilterWith ops g env pf c
-                   | none => true)) lo hi
-    | .putIntoGraveyardFromBattlefieldThisTurn =>
-      match v.id? with
-      | none => false
-      | some oid =>
-        let (lo, hi) := st.turnEventRange st.turnNumber
-        GameEvent.anyTurnRange st.events st.turnNumber (fun e =>
-          match e.change with
-          | .rules (.zone (.moved _ after .battlefield (.graveyard _) _ _ _ _)) =>
-            after.id == some oid
-          | _ => false) lo hi
-    | .putIntoGraveyardFromAnywhereThisTurn =>
-      match v.id? with
-      | none => false
-      | some oid =>
-        let (lo, hi) := st.turnEventRange st.turnNumber
-        GameEvent.anyTurnRange st.events st.turnNumber (fun e =>
-          match e.change with
-          | .rules (.zone (.moved _ after fromZ (.graveyard _) _ _ _ _)) =>
-            after.id == some oid &&
-              (match fromZ with | .graveyard _ => false | _ => true)
-          | _ => false) lo hi
-    | .putIntoGraveyardFromLibraryThisTurn =>
-      match v.id? with
-      | none => false
-      | some oid =>
-        let (lo, hi) := st.turnEventRange st.turnNumber
-        GameEvent.anyTurnRange st.events st.turnNumber (fun e =>
-          match e.change with
-          | .rules (.zone (.moved _ after (.library _) (.graveyard _) _ _ _ _)) =>
-            after.id == some oid
-          | _ => false) lo hi
-    | .enteredFrom zk yourZone =>
-      match v.id? with
-      | none => false
-      | some oid =>
-        let owner? := if yourZone then some env.controller else none
-        st.events.any fun e =>
-          match e.change with
-          | .rules (.zone (.moved _ after fromZ .battlefield _ _ _ _)) =>
-            after.id == some oid && zoneMatchesKindAndOwner fromZ zk owner?
-          | _ => false
-    | .drawnThisTurn =>
-      match v.id? with
-      | none => false
-      | some oid =>
-        let (lo, hi) := st.turnEventRange st.turnNumber
-        GameEvent.anyTurnRange st.events st.turnNumber (fun e =>
-          match e.change with
-          | .rules (.zone (.moved _ after (.library _) (.hand _) (.draw _ _) _ _ _)) =>
-            after.id == some oid
-          | _ => false) lo hi
+  | .history hp => evalObjectHistoryPredWith ops g env st v hp
   | .chosenAnchorIs anchor =>
     viewChosenAnchor? v == some anchor
 

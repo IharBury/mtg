@@ -891,7 +891,7 @@ def chooseTargetsPending (g : Game) (p : PlayerId) : String :=
   | .demonstrateOpponent _ opponents =>
     let names := (List.range opponents.size).map fun i => s!"{i} {(g.player opponents[i]!).name}"
     s!"choose an opponent to also copy the spell (demonstrate): {String.intercalate ", " names}"
-  | .attachAuraToPlayer auraId opponents _ =>
+  | .attachAuraToPlayer auraId opponents _ _ =>
     let aName := ((g.findObject? auraId).map g.name).getD "the Aura"
     let names := (List.range opponents.size).map fun i => s!"{i} {(g.player opponents[i]!).name}"
     s!"choose an opponent to attach {aName} to: {String.intercalate ", " names}"

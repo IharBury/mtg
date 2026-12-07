@@ -197,6 +197,22 @@ roots = [
   "Mtg.Engine.Game.EvalExpr",
 ]
 
+# Small `-O0` precompiled shared library (`dynlib`) holding `TriggerMatch.Tasks`
+# and `TriggerMatch.Replay`, which depend only on `Mtg.Engine.GameCore`. Keeping
+# them out of `Mtg.Engine.Game` lets non-precompiled `Proofs.ReducersReplay`
+# elaborate immediately after `GameCore` and `StateIndex` in parallel with the
+# rest of `Mtg.Engine.Game` while preserving `-O0` C compilation and Windows-safe
+# `dynlib` → `dynlib` load order.
+[[lean_lib]]
+name = "Mtg.Engine.GameReplay"
+precompileModules = true
+moreLeancArgs = ["-O0"]
+roots = []
+globs = [
+  "Mtg.Engine.Game.TriggerMatch.Tasks",
+  "Mtg.Engine.Game.TriggerMatch.Replay",
+]
+
 # Remaining rules engine modules compiled as a precompiled plugin at `-O0` to
 # avoid Clang optimization overhead on large control-flow dispatchers
 # (`Interpreter/*`, `Decisions`, `ResolutionChoices/*`) while hot layer and
@@ -294,8 +310,6 @@ globs = [
   "Mtg.Engine.Game.TriggerMatch.Batch",
   "Mtg.Engine.Game.TriggerMatch.Match",
   "Mtg.Engine.Game.TriggerMatch.Patterns",
-  "Mtg.Engine.Game.TriggerMatch.Replay",
-  "Mtg.Engine.Game.TriggerMatch.Tasks",
   "Mtg.Engine.Game.TriggeredAbilities",
   "Mtg.Engine.Game.Triggers",
   "Mtg.Engine.Game.Turns",

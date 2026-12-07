@@ -1005,7 +1005,10 @@ Glimpse the Impossible, Wheel of Misfortune, Garth One-Eye, Clown Car). -/
           interveningIf? := some (.exists stillExiled)
           effect := { body := .bind vGy gyMove createSpawns }
         })
-        let consumed := if idx + 3 < sents.size && (lower (cleanClause sents[idx + 3]!)).startsWith "those tokens have " then 4 else 3
+        let consumed :=
+          if h3 : idx + 3 < sents.size then
+            if (lower (cleanClause sents[idx + 3])).startsWith "those tokens have " then 4 else 3
+          else 3
         return some {
           ctx := ctx2
           steps := steps.push (some vEx, exI) |>.push (none, playI) |>.push (none, dt)

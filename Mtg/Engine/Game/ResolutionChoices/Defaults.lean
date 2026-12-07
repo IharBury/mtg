@@ -279,7 +279,7 @@ namespace Game
   | .secretBid .. => .chooseMode 0
   | .secretBidWinner tied _ => if tied.isEmpty then .decline else .chooseMode 0
   | .demonstrateOpponent _ opps => if opps.isEmpty then .decline else .chooseMode 0
-  | .attachAuraToPlayer _ opps _ => if opps.isEmpty then .decline else .chooseMode 0
+  | .attachAuraToPlayer _ opps _ _ => if opps.isEmpty then .decline else .chooseMode 0
   | .flashbackCost options =>
     if options.isEmpty then .decline
     else

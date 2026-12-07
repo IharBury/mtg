@@ -137,149 +137,165 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
 
 /-- Multi-sentence optional & reflexive pairs (`[Then ]You may ... If/When you do, ...`,
 `[Then ]<who> may ... If <who> does/doesn't, ...`) (Section 2g). -/
+@[noinline] private def tryParseYouMayPair? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
+    (recParse : String → EffectParseOpts → Option Effect)
+    (sents : Array String) (nxtSl : LowerSlice) (st : EffectLoopState) (mayBody0 : String) :
+    Option EffectLoopState := Id.run do
+  let idx := st.idx
+  let ctx := st.ctx
+  let steps := st.steps
+  let cardName := opts.cardName
+  let (mayBody, maxTimes, parsedCost?) := parseMayUpToCost cardName mayBody0
+  if let some followStr := nxtSl.dropPrefixLow? "if you do, " then
+    let mut onNo : Instruction := .noop
+    let mut extraConsumed : Nat := 0
+    let fLow := lower followStr
+    let refsStepAction := fLow.contains "discarded this way" || fLow.contains "one of those objects"
+    if !refsStepAction then
+      if let some cost0 := parsedCost? then
+        let hasSac := cost0.items.any fun | .sacrifice .. => true | _ => false
+        let (vSac?, ctxForYes) :=
+          if hasSac then
+            let (v, c) := ctx.allocVar
+            (some v, c)
+          else (none, ctx)
+        if let some (onYes, bYes, ctx1) := parseSingleClause qp ctxForYes followStr then
+          let (cost, ctxBase) :=
+            match vSac? with
+            | some v =>
+              if instrMentionsVar v onYes then ({ cost0 with bindVar? := some v }, ctx1)
+              else (cost0, { ctx1 with lastActionVar? := ctx.lastActionVar? })
+            | none => (cost0, ctx1)
+          let mut ctxNext := ctxBase
+          if h2 : idx + 2 < sents.size then
+            let s2 := cleanClause sents[idx + 2]
+            if let some elseStr := (dropPrefixCI? s2 "otherwise, ").orElse (fun _ => dropPrefixCI? s2 "if you don't, ") then
+              if let some (eInstr, _, ctx2) := parseSingleClause qp ctxBase elseStr then
+                onNo := eInstr; ctxNext := ctx2; extraConsumed := 1
+          let (v?, ctxA) := if bYes then let (v, c) := ctxNext.allocVar; (some v, c) else (none, ctxNext)
+          return some { ctx := ctxA, steps := steps.push (v?, .optional .you (some cost) onYes onNo maxTimes), idx := idx + 2 + extraConsumed }
+    if let some (actInstr, b1, ctx1) := parseSingleClause qp ctx mayBody then
+      let (v1?, ctxMid) := if b1 || refsStepAction then let (v, c) := ctx1.allocVar; (some v, c) else (none, ctx1)
+      if let some (onYes, _, ctx2) := parseSingleClause qp ctxMid followStr then
+        let combined := assembleBoundSteps #[(v1?, actInstr), (none, onYes)]
+        return some { ctx := ctx2, steps := steps.push (none, .optional .you none combined .noop maxTimes), idx := idx + 2 }
+  else if let some reflStr := nxtSl.dropPrefixLow? "when you do, " then
+    let reflFull :=
+      if h2 : idx + 2 < sents.size then
+        let s2Clean := cleanClause sents[idx + 2]
+        let s2Low := lower s2Clean
+        if s2Low.startsWith "if excess damage " || s2Low.startsWith "if the excess damage " then
+          reflStr ++ ". " ++ s2Clean
+        else reflStr
+      else reflStr
+    let extraR := if reflFull != reflStr then 1 else 0
+    if let some cost0 := parsedCost? then
+      if let some reflEff := recParse reflFull { cardName, isTrigger := true, initNextVarIdx := ctx.nextVarIdx } then
+        let (cost, reflInstr) : CostSpec × Instruction :=
+          let isBolgSacRefl : Bool :=
+            match reflEff.body with
+            | .bind _ (.damage (.deal _ _ (.objectStat .power .triggerSubject) _)) _ => true
+            | _ => false
+          match cost0.items.toList with
+          | [.sacrifice _ (.filter pred)] =>
+            if isBolgSacRefl then
+              ({ cost0 with bindVar? := some ⟨0⟩ },
+                .queueReflexiveTrigger { word := .when, pattern := .sacrifice .you pred, effect := reflEff })
+            else
+              (cost0, mkReflexiveWhenYouDo reflEff)
+          | _ => (cost0, mkReflexiveWhenYouDo reflEff)
+        return some { st with steps := steps.push (none, .optional .you (some cost) reflInstr .noop maxTimes), idx := idx + 2 + extraR }
+    if let some (actInstr, b1, ctx1) := parseSingleClause qp ctx mayBody then
+      let (v1?, ctx2) := if b1 then let (v, c) := ctx1.allocVar; (some v, c) else (none, ctx1)
+      if let some reflEff := recParse reflFull { cardName, isTrigger := true, initNextVarIdx := ctx2.nextVarIdx } then
+        let combined := assembleBoundSteps #[(v1?, actInstr), (none, mkReflexiveWhenYouDo reflEff)]
+        return some { ctx := ctx2, steps := steps.push (none, .optional .you none combined .noop maxTimes), idx := idx + 2 + extraR }
+  else if let some elseStr := (nxtSl.dropPrefixLow? "if you don't, ").orElse (fun _ => nxtSl.dropPrefixLow? "otherwise, ") then
+    if let some (actInstr, _, ctx1) := parseSingleClause qp ctx mayBody then
+      if let some (elseInstr, eb, ctx2) := parseSingleClause qp ctx1 elseStr then
+        let (v?, ctxA) := if eb then let (v, c) := ctx2.allocVar; (some v, c) else (none, ctx2)
+        return some { ctx := ctxA, steps := steps.push (v?, .optional .you none actInstr elseInstr maxTimes), idx := idx + 2 }
+  return none
+
+@[noinline] private def tryParseOtherMayPair? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
+    (sents : Array String) (nxtSl : LowerSlice) (st : EffectLoopState) (whoStr mayAct0 : String) :
+    Option EffectLoopState := Id.run do
+  let idx := st.idx
+  let ctx := st.ctx
+  let steps := st.steps
+  let cardName := opts.cardName
+  let mayAct := (dropPrefixCI? mayAct0 "have you ").getD mayAct0
+  if let some elseStr := nxtSl.dropPrefixLow? "otherwise, " then
+    if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+      if let some (actInstr, _, ctx2) := parseSingleClause qp ctx1 mayAct then
+        if let some (eInstr, eb, ctx3) := parseSingleClause qp ctx2 elseStr then
+          let (v?, ctxA) := if eb then let (v, c) := ctx3.allocVar; (some v, c) else (none, ctx3)
+          return some { ctx := ctxA, steps := steps.push (v?, .optional who none actInstr eInstr), idx := idx + 2 }
+  else if let some (_, afterIfDo) := (nxtSl.splitFirstLow? " does, ").orElse (fun _ => nxtSl.splitFirstLow? " do, ") then
+    if nxtSl.startsWithLow "if " then
+      if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+        if let some (actInstr0, b1, ctx2) := parseSingleClause qp { ctx1 with lastPlayer? := some who } mayAct then
+          let actInstr := match actInstr0 with
+            | .player (.drawCards .you n) => .player (.drawCards who n)
+            | other => other
+          let (v1?, ctxMid) := if b1 then let (v, c) := ctx2.allocVar; (some v, c) else (none, ctx2)
+          if let some (onYes, _, ctx3) := parseSingleClause qp ctxMid afterIfDo then
+            let mut onNo : Instruction := .noop
+            let mut extra := 0
+            let mut ctxNext := ctx3
+            if h2 : idx + 2 < sents.size then
+              let s2 := cleanClause sents[idx + 2]
+              let s2Sl := LowerSlice.of s2
+              let eStr? : Option String :=
+                (s2Sl.dropPrefixLow? "otherwise, ").orElse fun _ =>
+                (s2Sl.dropPrefixLow? "if they don't, ").orElse fun _ =>
+                (s2Sl.dropPrefixLow? "if that player doesn't, ").orElse fun _ =>
+                if s2Sl.startsWithLow "if they didn't " || s2Sl.startsWithLow "if that player didn't " then
+                  (s2Sl.splitFirstLow? ", ").map Prod.snd
+                else none
+              if let some eStr := eStr? then
+                if let some (eI, _, ctx4) := parseSingleClause qp ctx3 eStr then
+                  onNo := eI; ctxNext := ctx4; extra := 1
+            let combined := assembleBoundSteps #[(v1?, actInstr), (none, onYes)]
+            return some { ctx := ctxNext, steps := steps.push (none, .optional who none combined onNo), idx := idx + 2 + extra }
+  else if let some (_, afterIfDont) := (nxtSl.splitFirstLow? " don't, ").orElse (fun _ => nxtSl.splitFirstLow? " doesn't, ") then
+    if nxtSl.startsWithLow "if " then
+      if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+        let ml := lower mayAct
+        let refersToTarget :=
+          match ctx.lastSubject? with
+          | some (.target _) =>
+            ml == "exile it" || ml == "sacrifice it" || ml.startsWith "exile that " || ml.startsWith "sacrifice that "
+          | _ => false
+        let costNorm := replaceCardNameOutsideQuotes ((dropPrefixCI? mayAct "pay ").getD mayAct) cardName "this permanent"
+        if !refersToTarget then
+          if let some cost := parseCostSpec costNorm then
+            if let some (onNo, _, ctx2) := parseSingleClause qp { ctx1 with lastPlayer? := some who } afterIfDont then
+              let instr :=
+                if ml.startsWith "pay " then Instruction.unlessPays who cost onNo
+                else Instruction.optional who (some cost) .noop onNo
+              return some { ctx := ctx2, steps := steps.push (none, instr), idx := idx + 2 }
+        if let some (actInstr, _, ctx2) := parseSingleClause qp { ctx1 with lastPlayer? := some who } mayAct then
+          if let some (onNo, _, ctx3) := parseSingleClause qp ctx2 afterIfDont then
+            return some { ctx := ctx3, steps := steps.push (none, .optional who none actInstr onNo), idx := idx + 2 }
+  return none
+
 def tryParseOptionalPair? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
     (recParse : String → EffectParseOpts → Option Effect)
     (sents : Array String) (sent : String) (sl : LowerSlice) (st : EffectLoopState) :
     Option EffectLoopState := Id.run do
   let idx := st.idx
   let some nxtRaw := sents[idx + 1]? | return none
-  let ctx := st.ctx
-  let steps := st.steps
-  let cardName := opts.cardName
   let sentNoThenMay := (sl.dropPrefixLow? "then ").getD sent
   let smSl := LowerSlice.of sentNoThenMay
-  let nxt := cleanClause nxtRaw
-  let nxtSl := LowerSlice.of nxt
-
+  let nxtSl := LowerSlice.of (cleanClause nxtRaw)
   if let some mayBody0 := smSl.dropPrefixLow? "you may " then
-    let (mayBody, maxTimes, parsedCost?) := parseMayUpToCost cardName mayBody0
-    if let some followStr := nxtSl.dropPrefixLow? "if you do, " then
-      let mut onNo : Instruction := .noop
-      let mut extraConsumed : Nat := 0
-      let fLow := lower followStr
-      let refsStepAction := fLow.contains "discarded this way" || fLow.contains "one of those objects"
-      if !refsStepAction then
-        if let some cost0 := parsedCost? then
-          let hasSac := cost0.items.any fun | .sacrifice .. => true | _ => false
-          let (vSac?, ctxForYes) :=
-            if hasSac then
-              let (v, c) := ctx.allocVar
-              (some v, c)
-            else (none, ctx)
-          if let some (onYes, bYes, ctx1) := parseSingleClause qp ctxForYes followStr then
-            let (cost, ctxBase) :=
-              match vSac? with
-              | some v =>
-                if instrMentionsVar v onYes then ({ cost0 with bindVar? := some v }, ctx1)
-                else (cost0, { ctx1 with lastActionVar? := ctx.lastActionVar? })
-              | none => (cost0, ctx1)
-            let mut ctxNext := ctxBase
-            if h2 : idx + 2 < sents.size then
-              let s2 := cleanClause sents[idx + 2]
-              if let some elseStr := (dropPrefixCI? s2 "otherwise, ").orElse (fun _ => dropPrefixCI? s2 "if you don't, ") then
-                if let some (eInstr, _, ctx2) := parseSingleClause qp ctxBase elseStr then
-                  onNo := eInstr; ctxNext := ctx2; extraConsumed := 1
-            let (v?, ctxA) := if bYes then let (v, c) := ctxNext.allocVar; (some v, c) else (none, ctxNext)
-            return some { ctx := ctxA, steps := steps.push (v?, .optional .you (some cost) onYes onNo maxTimes), idx := idx + 2 + extraConsumed }
-      if let some (actInstr, b1, ctx1) := parseSingleClause qp ctx mayBody then
-        let (v1?, ctxMid) := if b1 || refsStepAction then let (v, c) := ctx1.allocVar; (some v, c) else (none, ctx1)
-        if let some (onYes, _, ctx2) := parseSingleClause qp ctxMid followStr then
-          let combined := assembleBoundSteps #[(v1?, actInstr), (none, onYes)]
-          return some { ctx := ctx2, steps := steps.push (none, .optional .you none combined .noop maxTimes), idx := idx + 2 }
-    else if let some reflStr := nxtSl.dropPrefixLow? "when you do, " then
-      let reflFull :=
-        if h2 : idx + 2 < sents.size then
-          let s2Clean := cleanClause sents[idx + 2]
-          let s2Low := lower s2Clean
-          if s2Low.startsWith "if excess damage " || s2Low.startsWith "if the excess damage " then
-            reflStr ++ ". " ++ s2Clean
-          else reflStr
-        else reflStr
-      let extraR := if reflFull != reflStr then 1 else 0
-      if let some cost0 := parsedCost? then
-        if let some reflEff := recParse reflFull { cardName, isTrigger := true, initNextVarIdx := ctx.nextVarIdx } then
-          let (cost, reflInstr) : CostSpec × Instruction :=
-            let isBolgSacRefl : Bool :=
-              match reflEff.body with
-              | .bind _ (.damage (.deal _ _ (.objectStat .power .triggerSubject) _)) _ => true
-              | _ => false
-            match cost0.items.toList with
-            | [.sacrifice _ (.filter pred)] =>
-              if isBolgSacRefl then
-                ({ cost0 with bindVar? := some ⟨0⟩ },
-                  .queueReflexiveTrigger { word := .when, pattern := .sacrifice .you pred, effect := reflEff })
-              else
-                (cost0, mkReflexiveWhenYouDo reflEff)
-            | _ => (cost0, mkReflexiveWhenYouDo reflEff)
-          return some { st with steps := steps.push (none, .optional .you (some cost) reflInstr .noop maxTimes), idx := idx + 2 + extraR }
-      if let some (actInstr, b1, ctx1) := parseSingleClause qp ctx mayBody then
-        let (v1?, ctx2) := if b1 then let (v, c) := ctx1.allocVar; (some v, c) else (none, ctx1)
-        if let some reflEff := recParse reflFull { cardName, isTrigger := true, initNextVarIdx := ctx2.nextVarIdx } then
-          let combined := assembleBoundSteps #[(v1?, actInstr), (none, mkReflexiveWhenYouDo reflEff)]
-          return some { ctx := ctx2, steps := steps.push (none, .optional .you none combined .noop maxTimes), idx := idx + 2 + extraR }
-    else if let some elseStr := (nxtSl.dropPrefixLow? "if you don't, ").orElse (fun _ => nxtSl.dropPrefixLow? "otherwise, ") then
-      if let some (actInstr, _, ctx1) := parseSingleClause qp ctx mayBody then
-        if let some (elseInstr, eb, ctx2) := parseSingleClause qp ctx1 elseStr then
-          let (v?, ctxA) := if eb then let (v, c) := ctx2.allocVar; (some v, c) else (none, ctx2)
-          return some { ctx := ctxA, steps := steps.push (v?, .optional .you none actInstr elseInstr maxTimes), idx := idx + 2 }
-
+    if let some res := tryParseYouMayPair? qp opts recParse sents nxtSl st mayBody0 then
+      return some res
   if let some (whoStr, mayAct0) := smSl.splitFirstLow? " may " then
     if lower whoStr != "you" then
-      let mayAct := (dropPrefixCI? mayAct0 "have you ").getD mayAct0
-      if let some elseStr := nxtSl.dropPrefixLow? "otherwise, " then
-        if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
-          if let some (actInstr, _, ctx2) := parseSingleClause qp ctx1 mayAct then
-            if let some (eInstr, eb, ctx3) := parseSingleClause qp ctx2 elseStr then
-              let (v?, ctxA) := if eb then let (v, c) := ctx3.allocVar; (some v, c) else (none, ctx3)
-              return some { ctx := ctxA, steps := steps.push (v?, .optional who none actInstr eInstr), idx := idx + 2 }
-      else if let some (_, afterIfDo) := (nxtSl.splitFirstLow? " does, ").orElse (fun _ => nxtSl.splitFirstLow? " do, ") then
-        if nxtSl.startsWithLow "if " then
-          if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
-            if let some (actInstr0, b1, ctx2) := parseSingleClause qp { ctx1 with lastPlayer? := some who } mayAct then
-              let actInstr := match actInstr0 with
-                | .player (.drawCards .you n) => .player (.drawCards who n)
-                | other => other
-              let (v1?, ctxMid) := if b1 then let (v, c) := ctx2.allocVar; (some v, c) else (none, ctx2)
-              if let some (onYes, _, ctx3) := parseSingleClause qp ctxMid afterIfDo then
-                let mut onNo : Instruction := .noop
-                let mut extra := 0
-                let mut ctxNext := ctx3
-                if h2 : idx + 2 < sents.size then
-                  let s2 := cleanClause sents[idx + 2]
-                  let s2Sl := LowerSlice.of s2
-                  let eStr? : Option String :=
-                    (s2Sl.dropPrefixLow? "otherwise, ").orElse fun _ =>
-                    (s2Sl.dropPrefixLow? "if they don't, ").orElse fun _ =>
-                    (s2Sl.dropPrefixLow? "if that player doesn't, ").orElse fun _ =>
-                    if s2Sl.startsWithLow "if they didn't " || s2Sl.startsWithLow "if that player didn't " then
-                      (s2Sl.splitFirstLow? ", ").map Prod.snd
-                    else none
-                  if let some eStr := eStr? then
-                    if let some (eI, _, ctx4) := parseSingleClause qp ctx3 eStr then
-                      onNo := eI; ctxNext := ctx4; extra := 1
-                let combined := assembleBoundSteps #[(v1?, actInstr), (none, onYes)]
-                return some { ctx := ctxNext, steps := steps.push (none, .optional who none combined onNo), idx := idx + 2 + extra }
-      else if let some (_, afterIfDont) := (nxtSl.splitFirstLow? " don't, ").orElse (fun _ => nxtSl.splitFirstLow? " doesn't, ") then
-        if nxtSl.startsWithLow "if " then
-          if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
-            let ml := lower mayAct
-            let refersToTarget :=
-              match ctx.lastSubject? with
-              | some (.target _) =>
-                ml == "exile it" || ml == "sacrifice it" || ml.startsWith "exile that " || ml.startsWith "sacrifice that "
-              | _ => false
-            let costNorm := replaceCardNameOutsideQuotes ((dropPrefixCI? mayAct "pay ").getD mayAct) cardName "this permanent"
-            if !refersToTarget then
-              if let some cost := parseCostSpec costNorm then
-                if let some (onNo, _, ctx2) := parseSingleClause qp { ctx1 with lastPlayer? := some who } afterIfDont then
-                  let instr :=
-                    if ml.startsWith "pay " then Instruction.unlessPays who cost onNo
-                    else Instruction.optional who (some cost) .noop onNo
-                  return some { ctx := ctx2, steps := steps.push (none, instr), idx := idx + 2 }
-            if let some (actInstr, _, ctx2) := parseSingleClause qp { ctx1 with lastPlayer? := some who } mayAct then
-              if let some (onNo, _, ctx3) := parseSingleClause qp ctx2 afterIfDont then
-                return some { ctx := ctx3, steps := steps.push (none, .optional who none actInstr onNo), idx := idx + 2 }
-
+      if let some res := tryParseOtherMayPair? qp opts sents nxtSl st whoStr mayAct0 then
+        return some res
   return none
 
 /-- Multi-sentence conditional & search/inspect-inside-conditional pairs (Sections 2h, 2i, 2j). -/

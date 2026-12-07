@@ -109,14 +109,11 @@ namespace Game
     stack := pushRests stack liveChosen ++ moveCs
   return (g, stack)
 
-@[noinline] private def stepInterpContObjectsChoice (g : Game) (ctx : InterpCtx)
+@[noinline] private def stepInterpContObjectsRevealPile (g : Game) (ctx : InterpCtx)
     (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)
     (action : InterpObjectsAction) (chosen? : Option (Array ObjectId)) :
     Game × InterpState := Id.run do
   let mut g := g
-  let mut ctx := ctx
-  let mut queue := queue
-  let mut pc := pc
   let mut stack := stack
   let ids := chosen?.getD #[]
   match action with
@@ -202,6 +199,54 @@ namespace Game
           s!"{(g.player p).name} chooses an opponent to choose one of the revealed cards"
         stack := stack.push (.afterChooseExtrapolateOpponent p a b)
     | _ => pure ()
+  | .sequentialPickStep chooser owner remaining picks rest cause =>
+    let env := interpEnv g ctx
+    match chosen? with
+    | none =>
+      let (g1, cs) := stepSequentialPick g env ctx (some chooser) owner remaining picks rest cause
+      g := g1
+      if !cs.isEmpty then stack := stack ++ cs
+    | some picked =>
+      match picks[0]? with
+      | none =>
+        let liveRem := remaining.filter fun id => (g.findObject? id).isSome
+        if rest != .leaveInPlace && (!liveRem.isEmpty || rest == .shuffleIntoLibrary) && g.stillInGame owner then
+          g := g.finishInspectLibraryRest owner rest liveRem cause
+      | some (dest, mods) =>
+        let restPicks := picks.extract 1 picks.size
+        let chosenId? := picked[0]?.filter fun id => (g.findObject? id).isSome
+        let nextRem :=
+          match chosenId? with
+          | some cid => remaining.filter fun id => id != cid && (g.findObject? id).isSome
+          | none => remaining.filter fun id => (g.findObject? id).isSome
+        let (g1, (moveCs, paused)) :=
+          match chosenId? with
+          | some cid =>
+            g.withBatchReturn (some cause) fun g =>
+              let (g', cs) := execMoveLoopStep g env ctx #[cid] dest .put mods cause
+              (g', (cs, g'.sbaPaused || g'.pending != Pending.none || g'.afterRandom != AfterRandom.none))
+          | none => (g, (#[], false))
+        g := g1
+        if paused || !moveCs.isEmpty then
+          stack := stack.push (.onObjectsChoice (.sequentialPickStep chooser owner nextRem restPicks rest cause) none) ++ moveCs
+        else
+          let (g2, cs2) := stepSequentialPick g env ctx (some chooser) owner nextRem restPicks rest cause
+          g := g2
+          if !cs2.isEmpty then stack := stack ++ cs2
+  | _ => pure ()
+  return (g, { ctx, queue, pc, stack })
+
+@[noinline] private def stepInterpContObjectsBoardStack (g : Game) (ctx : InterpCtx)
+    (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)
+    (action : InterpObjectsAction) (chosen? : Option (Array ObjectId)) :
+    Game × InterpState := Id.run do
+  let mut g := g
+  let mut ctx := ctx
+  let mut queue := queue
+  let mut pc := pc
+  let mut stack := stack
+  let ids := chosen?.getD #[]
+  match action with
   | .removeAnyCounterAndDraw p cause =>
     if let some id := ids[0]? then
       if let some cur := g.findObject? id then
@@ -305,46 +350,33 @@ namespace Game
       if !rem.isEmpty then stack := stack.push (.forEachObjectRest v rem body)
       g := g.change (.bindStepOutcome v { objects := #[o0], succeeded := true })
       queue := #[body]; pc := 0
-  | .sequentialPickStep chooser owner remaining picks rest cause =>
-    let env := interpEnv g ctx
-    match chosen? with
-    | none =>
-      let (g1, cs) := stepSequentialPick g env ctx (some chooser) owner remaining picks rest cause
-      g := g1
-      if !cs.isEmpty then stack := stack ++ cs
-    | some picked =>
-      match picks[0]? with
-      | none =>
-        let liveRem := remaining.filter fun id => (g.findObject? id).isSome
-        if rest != .leaveInPlace && (!liveRem.isEmpty || rest == .shuffleIntoLibrary) && g.stillInGame owner then
-          g := g.finishInspectLibraryRest owner rest liveRem cause
-      | some (dest, mods) =>
-        let restPicks := picks.extract 1 picks.size
-        let chosenId? := picked[0]?.filter fun id => (g.findObject? id).isSome
-        let nextRem :=
-          match chosenId? with
-          | some cid => remaining.filter fun id => id != cid && (g.findObject? id).isSome
-          | none => remaining.filter fun id => (g.findObject? id).isSome
-        let (g1, (moveCs, paused)) :=
-          match chosenId? with
-          | some cid =>
-            g.withBatchReturn (some cause) fun g =>
-              let (g', cs) := execMoveLoopStep g env ctx #[cid] dest .put mods cause
-              (g', (cs, g'.sbaPaused || g'.pending != Pending.none || g'.afterRandom != AfterRandom.none))
-          | none => (g, (#[], false))
-        g := g1
-        if paused || !moveCs.isEmpty then
-          stack := stack.push (.onObjectsChoice (.sequentialPickStep chooser owner nextRem restPicks rest cause) none) ++ moveCs
-        else
-          let (g2, cs2) := stepSequentialPick g env ctx (some chooser) owner nextRem restPicks rest cause
-          g := g2
-          if !cs2.isEmpty then stack := stack ++ cs2
   | .copyChosenLinkedCard copiesN mayNewTargets copier? cause =>
     let copier := copier?.getD ctx.controller
-    for cid in chosen?.getD #[] do
-      if let some spell := g.findObject? cid then
-        g := copySingleStackOrCard g copier spell copiesN mayNewTargets cause
+    if g.stillInGame copier then
+      let (g1, targetedCopies) := ids.foldl (fun (acc : Game × Array ObjectId) cid =>
+        match acc.1.findObject? cid with
+        | some spell =>
+          let (g', cs) := copySingleStackOrCardCollecting acc.1 copier spell copiesN cause
+          (g', acc.2 ++ cs)
+        | none => acc) (g, #[])
+      g :=
+        if !mayNewTargets || targetedCopies.isEmpty then g1
+        else
+          g1.beginResolutionChoice copier (.retargetStackObjects targetedCopies 0 #[] true)
+            s!"{(g1.player copier).name} may choose new targets for the copies"
+  | _ => pure ()
   return (g, { ctx, queue, pc, stack })
+
+@[noinline] private def stepInterpContObjectsChoice (g : Game) (ctx : InterpCtx)
+    (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)
+    (action : InterpObjectsAction) (chosen? : Option (Array ObjectId)) :
+    Game × InterpState :=
+  match action with
+  | .putLookedAndRest .. | .splitPilesChoose .. | .revealObjects ..
+  | .exileRevealedHand .. | .extrapolateReveal .. | .sequentialPickStep .. =>
+    stepInterpContObjectsRevealPile g ctx queue pc stack action chosen?
+  | _ =>
+    stepInterpContObjectsBoardStack g ctx queue pc stack action chosen?
 
 @[noinline] private def stepInterpContCollectWorldsPut (g : Game) (ctx : InterpCtx)
     (stack : Array InterpCont) (mode : MultiPlayerCollectMode)
@@ -703,13 +735,10 @@ namespace Game
       g := g.temptWithTheRing ctrl
   return (g, { ctx, queue, pc, stack })
 
-@[noinline] private def stepInterpContLoopTail (g : Game) (ctx : InterpCtx)
+@[noinline] private def stepInterpContLoopSimple (g : Game) (ctx : InterpCtx)
     (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)
     (cont : InterpCont) : Game × InterpState := Id.run do
   let mut g := g
-  let mut ctx := ctx
-  let mut queue := queue
-  let mut pc := pc
   let mut stack := stack
   match cont with
   | .afterSheHulkDamage p startIdx sourceId =>
@@ -799,6 +828,15 @@ namespace Game
     let (g1, cs) := execConjureLoopStep g env remainingPids cards dest tapped extraCounters attachHost? attachPl? shuffleAfter cause
     g := g1
     if !cs.isEmpty then stack := stack ++ cs
+  | _ => pure ()
+  return (g, { ctx, queue, pc, stack })
+
+@[noinline] private def stepInterpContLoopMoveFlicker (g : Game) (ctx : InterpCtx)
+    (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)
+    (cont : InterpCont) : Game × InterpState := Id.run do
+  let mut g := g
+  let mut stack := stack
+  match cont with
   | .afterRevealUntil p rest shuffle dackTargets cause restPlacement? =>
     if !dackTargets.isEmpty then
       g := applyDackOnHits g p dackTargets cause
@@ -951,6 +989,18 @@ namespace Game
     else
       g := g.withBatch (some cause) fun g =>
         execAssimilateObjectsStep g ctx remainingIds linkToSource cause pendingFrom?
+  | _ => pure ()
+  return (g, { ctx, queue, pc, stack })
+
+@[noinline] private def stepInterpContLoopRandomVote (g : Game) (ctx : InterpCtx)
+    (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)
+    (cont : InterpCont) : Game × InterpState := Id.run do
+  let mut g := g
+  let mut ctx := ctx
+  let mut queue := queue
+  let mut pc := pc
+  let mut stack := stack
+  match cont with
   | .afterRandomObject action chosenId? =>
     match action with
     | .discard p =>
@@ -988,7 +1038,7 @@ namespace Game
         if remaining > 0 then
           g := g.changes #[
             .pending (.resolveRandom (.chooseIndex sides)),
-            .afterRandom (.continueInterpreter ctx.controller)]
+            .afterRandom (.continueInterpreter roller)]
           stack := stack.push (.afterRandomIndex (.rollDie roller sides cause (remaining - 1) odd' even'))
         else
           let ov : StepOutcome := {
@@ -1078,11 +1128,28 @@ namespace Game
   | _ => pure ()
   return (g, { ctx, queue, pc, stack })
 
-/-- Execute one popped `InterpCont` continuation frame in the resumable
-instruction machine. -/
-def stepInterpCont (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
-    (pc : Nat) (stack : Array InterpCont) (cont : InterpCont) :
-    Game × InterpState :=
+@[noinline] private def stepInterpContLoopTail (g : Game) (ctx : InterpCtx)
+    (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)
+    (cont : InterpCont) : Game × InterpState :=
+  match cont with
+  | .afterSheHulkDamage .. | .afterPutToBattlefield .. | .afterExileReturnBriefly ..
+  | .afterReturnTappedEndStepExile .. | .logIfCountersIncreased ..
+  | .exploreAfterLandMove .. | .exploreOfferGraveyard ..
+  | .afterExploreLoop .. | .afterAddManaLoop .. | .afterConniveLoop ..
+  | .afterAmassLoop .. | .afterScryLoop .. | .afterSurveilLoop ..
+  | .afterProliferateLoop .. | .afterDiscoverPlayersLoop ..
+  | .afterFlipCoinLoop .. | .afterRollDieLoop ..
+  | .afterCounterStackMatchingLoop .. | .afterConjureLoop .. =>
+    stepInterpContLoopSimple g ctx queue pc stack cont
+  | .afterRandomObject .. | .afterRandomIndex .. | .repeatWhileCheck ..
+  | .councilsDilemmaVote .. | .payAnyLifeStep .. =>
+    stepInterpContLoopRandomVote g ctx queue pc stack cont
+  | _ =>
+    stepInterpContLoopMoveFlicker g ctx queue pc stack cont
+
+@[noinline] private def stepInterpContCoreFlow (g : Game) (ctx : InterpCtx)
+    (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)
+    (cont : InterpCont) : Game × InterpState :=
   match cont with
   | .seqRest rest nextPc bumpEid =>
     let (g, ctx) :=
@@ -1180,6 +1247,12 @@ def stepInterpCont (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
       let stack := if remaining > 1 then stack.push (.repeatRest (remaining - 1) body) else stack
       (g, { ctx, queue := #[body], pc := 0, stack })
     else (g, { ctx, queue, pc, stack })
+  | _ => (g, { ctx, queue, pc, stack })
+
+@[noinline] private def stepInterpContChoiceFlow (g : Game) (ctx : InterpCtx)
+    (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)
+    (cont : InterpCont) : Game × InterpState :=
+  match cont with
   | .onBoolChoice onYes onNo answer? times thenIf? =>
     if answer?.getD false then
       match thenIf? with
@@ -1248,8 +1321,6 @@ def stepInterpCont (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
     if remaining > 0 then
       (g, { ctx, queue := #[.optional who cost? onYes .noop remaining], pc := 0, stack })
     else (g, { ctx, queue, pc, stack })
-  | .onObjectsChoice action chosen? =>
-    stepInterpContObjectsChoice g ctx queue pc stack action chosen?
   | .afterChoosePileSplitter pileChooser looked chosenDest otherDest cause chosenSplitter? =>
     let liveLooked := looked.filter fun id => (g.findObject? id).isSome
     if liveLooked.isEmpty then (g, { ctx, queue, pc, stack })
@@ -1301,6 +1372,24 @@ def stepInterpCont (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
         (g1, { ctx, queue, pc, stack := if cs.isEmpty then stack else stack ++ cs })
       else (g, { ctx, queue, pc, stack })
     else (g, { ctx, queue, pc, stack })
+  | _ => (g, { ctx, queue, pc, stack })
+
+/-- Execute one popped `InterpCont` continuation frame in the resumable
+instruction machine. -/
+def stepInterpCont (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
+    (pc : Nat) (stack : Array InterpCont) (cont : InterpCont) :
+    Game × InterpState :=
+  match cont with
+  | .seqRest .. | .afterDiscoverLoop .. | .afterDiscoverCast .. | .bindClose ..
+  | .ifStepSucceeded .. | .unlinkExileAfterMove .. | .forEachPlayerRest ..
+  | .forEachObjectRest .. | .repeatRest .. =>
+    stepInterpContCoreFlow g ctx queue pc stack cont
+  | .onBoolChoice .. | .chooseBranch .. | .unlessPays .. | .afterOptionalCost ..
+  | .repeatOptional .. | .afterChoosePileSplitter .. | .afterChooseExtrapolateOpponent ..
+  | .afterSplitPilePick .. =>
+    stepInterpContChoiceFlow g ctx queue pc stack cont
+  | .onObjectsChoice action chosen? =>
+    stepInterpContObjectsChoice g ctx queue pc stack action chosen?
   | .collectPlayersChoice mode currentPlayer? rest chosen deliveredObjects? deliveredBool? =>
     let (g1, stack1) :=
       match mode with

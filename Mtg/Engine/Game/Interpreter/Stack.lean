@@ -15,28 +15,26 @@ namespace Game
 /-! ### Action Family 8: `stack` -/
 
 /-- Copy a single stack spell/ability or non-stack exiled/hand/graveyard card
-(CR 707.10 / 707.12). Used by both `StackOp.copyStackObject` and
-`InterpObjectsAction.copyChosenLinkedCard` (Panoptic Mirror). -/
-def copySingleStackOrCard (g : Game) (copier : PlayerId) (spell : GameObject)
-    (copiesN : Nat) (mayNewTargets : Bool) (cause : EventCause) : Game :=
-  if copiesN == 0 then g
+(CR 707.10 / 707.12), returning the updated `Game` and any created stack-copy IDs
+that have at least one target so callers copying multiple spells can open a single
+combined `.retargetStackObjects` prompt. -/
+def copySingleStackOrCardCollecting (g : Game) (copier : PlayerId) (spell : GameObject)
+    (copiesN : Nat) (cause : EventCause) : Game × Array ObjectId :=
+  if copiesN == 0 then (g, #[])
   else if spell.zone == .stack then
     let (g, copies) := (List.range copiesN).foldl (fun (acc : Game × Array ObjectId) _ =>
       let (g, cid?) := acc.1.copyStackSpellWithId spell copier (cause := some cause)
       match cid? with
       | some cid => (g, acc.2.push cid)
       | none => (g, acc.2)) (g, #[])
-    let targeted := copies.any fun cid =>
+    let targetedCopies := copies.filter fun cid =>
       ((g.stackEntry? cid).map (!·.targets.isEmpty)).getD false
-    if !mayNewTargets || copies.isEmpty || !targeted then g
-    else
-      g.beginResolutionChoice copier (.retargetStackObjects copies 0 #[] true)
-        s!"{(g.player copier).name} may choose new targets for the copies"
+    (g, targetedCopies)
   else if !spell.printed.isToken && spell.zone != .battlefield && spell.zone != .command then
     -- CR 707.12: Copying a card in a non-stack, non-battlefield zone creates castable
     -- card copies in that same zone (e.g. Panoptic Mirror, Infinite Diversity, Q).
     let base := g.copiableValues spell
-    g.withBatch (some cause) fun g =>
+    let g1 := g.withBatch (some cause) fun g =>
       (List.range copiesN).foldl (fun g _ =>
         let copyId : ObjectId := ⟨g.nextObjectId⟩
         let copyObj : GameObject := {
@@ -51,8 +49,22 @@ def copySingleStackOrCard (g : Game) (copier : PlayerId) (spell : GameObject)
           isCopy := true
         }
         g.record (GameEvent.created g.turnNumber copier (g.snapshot copyObj) (cause := cause))) g
+    (g1, #[])
   else
-    g.logMsg s!"{g.name spell} is no longer on the stack"
+    (g.logMsg s!"{g.name spell} is no longer on the stack", #[])
+
+/-- Copy a single stack spell/ability or non-stack exiled/hand/graveyard card
+(CR 707.10 / 707.12). Used by both `StackOp.copyStackObject` and
+`InterpObjectsAction.copyChosenLinkedCard` (Panoptic Mirror). -/
+def copySingleStackOrCard (g : Game) (copier : PlayerId) (spell : GameObject)
+    (copiesN : Nat) (mayNewTargets : Bool) (cause : EventCause) : Game :=
+  if copiesN == 0 || !g.stillInGame copier then g
+  else
+    let (g1, targetedCopies) := copySingleStackOrCardCollecting g copier spell copiesN cause
+    if !mayNewTargets || targetedCopies.isEmpty then g1
+    else
+      g1.beginResolutionChoice copier (.retargetStackObjects targetedCopies 0 #[] true)
+        s!"{(g1.player copier).name} may choose new targets for the copies"
 
 /-- Pause-safe multi-spell `.counterStack` (`ifMatchingToBattlefield? = some pred`) loop
 so a later matching spell does not move onto the battlefield while an earlier spell's
@@ -111,37 +123,54 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
     let copiesN := (EvalExpr.evalValue g env copiesExpr).toNat
     if copiesN == 0 then g
     else
-      let copier :=
-        (copier?.bind fun pe => (EvalExpr.evalPlayer g env pe)[0]?).getD ctx.controller
-      if !g.stillInGame copier then g
-      else
+      match resolveLivingPlayerOpt g env copier? ctx.controller with
+      | none => g
+      | some copier =>
         let objs := resolveLiveObjects g env objsExpr
         let targets := if chooseOne then objs.extract 0 1 else objs
-        targets.foldl (fun g spell =>
-          copySingleStackOrCard g copier spell copiesN mayNewTargets cause) g
+        let (g, targetedCopies) := targets.foldl (fun (acc : Game × Array ObjectId) spell =>
+          let (g1, cs) := copySingleStackOrCardCollecting acc.1 copier spell copiesN cause
+          (g1, acc.2 ++ cs)) (g, #[])
+        if !mayNewTargets || targetedCopies.isEmpty then g
+        else
+          g.beginResolutionChoice copier (.retargetStackObjects targetedCopies 0 #[] true)
+            s!"{(g.player copier).name} may choose new targets for the copies"
   | .chooseNewTargets objsExpr optional =>
-    let mustChange := !optional
-    let objs := resolveLiveObjects g env objsExpr
-    if objs.isEmpty && objsExpr == .triggerSubject then
-      let targetingSource (e : StackEntry) : Bool :=
-        e.targets.any fun t =>
-          match t, ctx.sourceId with
-          | Target.permanent id, some sid => id == sid
-          | _, _ => false
-      let fromStack :=
-        g.stack.foldl (fun acc e => if targetingSource e then some e.objectId else acc) none
-      match fromStack with
-      | some spellId => g.offerSpellRetarget ctx.controller spellId 0 (mustChange := mustChange)
-      | none => g
+    if !g.stillInGame ctx.controller then g
     else
-      objs.foldl (fun g o =>
-        if o.zone == .stack then g.offerSpellRetarget ctx.controller o.id 0 (mustChange := mustChange)
-        else g) g
+      let mustChange := !optional
+      let objs := resolveLiveObjects g env objsExpr
+      if objs.isEmpty && objsExpr == .triggerSubject then
+        let targetingSource (e : StackEntry) : Bool :=
+          e.targets.any fun t =>
+            match t, ctx.sourceId with
+            | Target.permanent id, some sid => id == sid
+            | _, _ => false
+        let fromStack :=
+          g.stack.foldl (fun acc e => if targetingSource e then some e.objectId else acc) none
+        match fromStack with
+        | some spellId => g.offerSpellRetarget ctx.controller spellId 0 (mustChange := mustChange)
+        | none => g
+      else
+        let targetedIds := objs.filterMap fun o =>
+          if o.zone == .stack && ((g.stackEntry? o.id).map (!·.targets.isEmpty)).getD false then
+            some o.id
+          else none
+        if targetedIds.isEmpty then g
+        else if targetedIds.size == 1 then
+          g.offerSpellRetarget ctx.controller targetedIds[0]! 0 (mustChange := mustChange)
+        else
+          let curStaged := (g.stackEntry? targetedIds[0]!).map (·.targets) |>.getD #[]
+          let msg :=
+            if mustChange then "Choose new targets for the spells"
+            else "You may choose new targets for the spells"
+          g.beginResolutionChoice ctx.controller
+            (.retargetStackObjects targetedIds 0 curStaged (strictErrors := mustChange) (mustChange := mustChange))
+            msg
   | .mayCastOrPlay objsExpr permSpec =>
     let ids := resolveObjectIds g env objsExpr
     let liveObjs := ids.filterMap g.findObject?
-    let beneficiary :=
-      (permSpec.beneficiary?.bind fun pe => (EvalExpr.evalPlayer g env pe)[0]?).getD ctx.controller
+    let beneficiary? := resolveLivingPlayerOpt g env permSpec.beneficiary? ctx.controller
     let maxMv? := permSpec.maxTotalManaValue?.map (fun v => (EvalExpr.evalValue g env v).toNat)
     let forcedCopyPerm := permSpec.freeCast || permSpec.payLifeInsteadOfMana
     let canMorphObj (o : GameObject) : Bool :=
@@ -166,6 +195,10 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
       finishCopyAndCastCopies g env ctx ids permSpec cause
     else if permSpec.castNow then
       let hasCopies := liveObjs.any (·.isCopy)
+      match beneficiary? with
+      | none =>
+        if hasCopies then g.ceaseExiledCopies (liveObjs.map (·.id)) else g
+      | some beneficiary =>
       let isGySpec :=
         !hasCopies && !permSpec.freeCast && permSpec.exileOnResolveInstead &&
           !permSpec.payLifeInsteadOfMana && !permSpec.anyManaColor &&
@@ -185,7 +218,7 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
           (match objsExpr with
            | .inZones (.handOf .you) (.any #[.hasType .instant, .hasType .sorcery]) => true
            | _ => false)
-      if permSpec.maxCasts? == some 0 || !g.stillInGame beneficiary then
+      if permSpec.maxCasts? == some 0 then
         if hasCopies then g.ceaseExiledCopies (liveObjs.map (·.id)) else g
       else if isGySpec then
         if eligible.isEmpty then
@@ -221,17 +254,19 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
       else
         offerResolutionCastOrPlay g env ctx liveObjs permSpec cause
           (ceaseCopiesOnFinish := hasCopies)
-    else if !permSpec.freeCast && !permSpec.payLifeInsteadOfMana && permSpec.condition?.isNone &&
-        permSpec.extraGenericCost == 0 && permSpec.anyManaColor &&
-        !permSpec.landsAllowed && !permSpec.exileOnResolveInstead &&
-        permSpec.maxCasts? != some 0 && permSpec.maxTotalManaValue?.isNone &&
-        eligible.size <= 1 && permSpec.duration == .untilEndOfTurn &&
-        g.stillInGame beneficiary then
-      g.grantWidowCast beneficiary eligible[0]? (cause := some cause)
     else
-      if ids.isEmpty || permSpec.maxCasts? == some 0 || !g.stillInGame beneficiary then g
+      match beneficiary? with
+      | none => g
+      | some beneficiary =>
+      if !permSpec.freeCast && !permSpec.payLifeInsteadOfMana && permSpec.condition?.isNone &&
+          permSpec.extraGenericCost == 0 && permSpec.anyManaColor &&
+          !permSpec.landsAllowed && !permSpec.exileOnResolveInstead &&
+          permSpec.maxCasts? != some 0 && permSpec.maxTotalManaValue?.isNone &&
+          eligible.size <= 1 && permSpec.duration == .untilEndOfTurn then
+        g.grantWidowCast beneficiary eligible[0]? (cause := some cause)
+      else if ids.isEmpty || permSpec.maxCasts? == some 0 then g
       else
-        let (perm0, dur0) := resolvePlayPerm g env permSpec
+        let (perm0, dur0) := resolvePlayPerm g env permSpec (beneficiaryOverride? := some beneficiary)
         eligible.foldl (fun g id =>
           let (perm, dur) : PlayPermission × EffectDuration :=
             match permSpec.duration with
@@ -253,17 +288,19 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
           |>.logMsg s!"The value of X for {g.name o} becomes {newX}"
       else g) g
   | .demonstrateCopy objsExpr =>
-    let objs := resolveLiveObjects g env objsExpr
-    match objs[0]? with
-    | some spell =>
-      if spell.zone == .stack then
-        g.beginResolutionChoice ctx.controller
-          (.chooseBool s!"may copy {g.name spell} (demonstrate), or decline"
-            (kind := .demonstrateCopy spell.id))
-          s!"{(g.player ctx.controller).name} may copy {g.name spell} (demonstrate)"
-      else
-        g.logMsg s!"{g.name spell} is no longer on the stack"
-    | none => g
+    if !g.stillInGame ctx.controller then g
+    else
+      let objs := resolveLiveObjects g env objsExpr
+      match objs[0]? with
+      | some spell =>
+        if spell.zone == .stack then
+          g.beginResolutionChoice ctx.controller
+            (.chooseBool s!"may copy {g.name spell} (demonstrate), or decline"
+              (kind := .demonstrateCopy spell.id))
+            s!"{(g.player ctx.controller).name} may copy {g.name spell} (demonstrate)"
+        else
+          g.logMsg s!"{g.name spell} is no longer on the stack"
+      | none => g
   | .createNamedCopyAndMayCast options =>
     if !g.stillInGame ctx.controller then g
     else
@@ -301,10 +338,9 @@ def execStackWithConts (g : Game) (ctx : InterpCtx) (op : StackOp) : Game × Arr
     let copiesN := (EvalExpr.evalValue g env copiesExpr).toNat
     if copiesN == 0 then (g, #[])
     else
-      let copier :=
-        (copier?.bind fun pe => (EvalExpr.evalPlayer g env pe)[0]?).getD ctx.controller
-      if !g.stillInGame copier then (g, #[])
-      else
+      match resolveLivingPlayerOpt g env copier? ctx.controller with
+      | none => (g, #[])
+      | some copier =>
         let objs := resolveLiveObjects g env objsExpr
         if objs.isEmpty then (g, #[])
         else if objs.size > 1 then
