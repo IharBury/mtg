@@ -363,7 +363,7 @@ def canPayResolutionCost (g : Game) (p : PlayerId) (cost : CostSpec)
     (times : Nat := 1) : Bool :=
   let manaOk :=
     !cost.mana.includesManaPayment ||
-      (g.player p).manaPool.canPay (repeatManaCost cost.mana times)
+      (g.player p).manaPool.canPay (repeatManaCost cost.mana times) (g.withSpendAsAnyColor p {})
   manaOk && g.canPayResolutionNonManaCost p cost sourceId guard times
 
 

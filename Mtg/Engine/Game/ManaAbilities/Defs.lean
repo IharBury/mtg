@@ -180,29 +180,32 @@ def proposedRestrictionSource (g : Game) (prop : ProposedSpell) : Option GameObj
     | none => some prop.original
   | .turnFaceUp => none
 
-/-- What paying `prop` is for, as `ManaSpendRestriction` checks see it (CR 106.6). -/
+/-- What paying `prop` is for, as `ManaSpendRestriction` and CR 609.4b checks see it (CR 106.6). -/
 def proposedManaSpend (g : Game) (prop : ProposedSpell) : ManaSpend :=
-  match prop.kind with
-  | .activatedAbility =>
-    match g.proposedRestrictionSource prop with
-    | some src =>
-      { equip := prop.activation.any (·.isEquip)
-        abilitySourceTypes := g.types src
-        abilitySourceSupertypes := g.supertypes src
-        abilitySourceSubtypes := g.subtypes src }
-    | none =>
-      { equip := prop.activation.any (·.isEquip) }
-  | .turnFaceUp => {}
-  | .spell =>
-    match g.findObject? prop.spellId with
-    | some o =>
-      { spell := true, fromHand := prop.original.zone == .hand prop.caster
-        castFromZone := some prop.original.zone.kind
-        supertypes := g.supertypes o
-        types := g.types o
-        subtypes := g.subtypes o
-        isCommander := o.isCommander || prop.original.isCommander }
-    | none => {}
+  let base : ManaSpend :=
+    match prop.kind with
+    | .activatedAbility =>
+      match g.proposedRestrictionSource prop with
+      | some src =>
+        { equip := prop.activation.any (·.isEquip)
+          abilitySourceTypes := g.types src
+          abilitySourceSupertypes := g.supertypes src
+          abilitySourceSubtypes := g.subtypes src }
+      | none =>
+        { equip := prop.activation.any (·.isEquip) }
+    | .turnFaceUp => {}
+    | .spell =>
+      match g.findObject? prop.spellId with
+      | some o =>
+        { spell := true, fromHand := prop.original.zone == .hand prop.caster
+          castFromZone := some prop.original.zone.kind
+          supertypes := g.supertypes o
+          types := g.types o
+          subtypes := g.subtypes o
+          isCommander := o.isCommander || prop.original.isCommander }
+      | none => {}
+  g.withSpendAsAnyColor prop.caster base
+    (forSource? := if prop.kind == .activatedAbility then prop.sourceId else none)
 
 /-- Whether mana with restriction `r` may be spent on `prop` (CR 106.6). -/
 def restrictionAllowsProposed (g : Game) (r : Option ManaSpendRestriction) (prop : ProposedSpell) : Bool :=
@@ -222,7 +225,8 @@ def manaAbilityIndexForWithDefs (g : Game) (o : GameObject) (defs : Array ManaAb
   let activeProp? := prop? <|> g.proposedSpell
   let hasSpendContext := activeProp?.isSome || spend != ({} : ManaSpend)
   let sinceIdx := (g.targetProposalCheckpoint?.map (·.eventsSize)).getD g.events.size
-  let abSpend := ManaSpend.forAbility (g.types o) (g.supertypes o) (g.subtypes o)
+  let abSpend := g.withSpendAsAnyColor p
+    (ManaSpend.forAbility (g.types o) (g.supertypes o) (g.subtypes o)) (forSource? := some o.id)
   let propTapReserved : Array ObjectId :=
     match activeProp? with
     | some prop => g.proposedTapReservedIds prop sinceIdx

@@ -84,7 +84,7 @@ namespace Game
     match cost.items.toList with
     | [.mana mc] =>
       let total := repeatManaCost mc times
-      if !(g.player p).manaPool.canPay total then
+      if !(g.player p).manaPool.canPay total (g.withSpendAsAnyColor p {}) then
         throw s!"{(g.player p).name} cannot pay {total}; add mana first"
       let g ← g.payCost p total (forObject := resolvingForObj <|> sourceId)
       let g := g.logMsg s!"{(g.player p).name} pays {total}"
@@ -135,7 +135,8 @@ namespace Game
       let some (direct, basePicks) := splitResolutionNonManaCost cost
         | throw s!"{(g.player p).name} cannot pay {cost.toNotation}"
       let totalMana := repeatManaCost cost.mana times
-      if cost.mana.includesManaPayment && !(g.player p).manaPool.canPay totalMana then
+      if cost.mana.includesManaPayment &&
+          !(g.player p).manaPool.canPay totalMana (g.withSpendAsAnyColor p {}) then
         throw s!"{(g.player p).name} cannot pay {totalMana}; add mana first"
       if !g.canPayResolutionNonManaCost p cost sourceId guard times then
         throw s!"{(g.player p).name} cannot pay {cost.toNotation}"

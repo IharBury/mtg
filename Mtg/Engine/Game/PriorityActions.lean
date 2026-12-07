@@ -32,8 +32,7 @@ def finishProposedSpell (g : Game) : Except String Game := do
                 s!"{(g.player helper).name} may pay up to {cap} generic mana to assist (CR 702.132a)"
     return (← g.payAndFinishProposedSpell prop)
   let spend := g.proposedManaSpend prop
-  let effCost := g.effectiveSpendCost prop.caster prop.cost (forSource? := prop.sourceId)
-  if !(g.player prop.caster).manaPool.canPay effCost spend ||
+  if !(g.player prop.caster).manaPool.canPay prop.cost spend ||
       !g.sourceStillPayable prop ||
       !g.canPayLife prop.caster prop.payLife then
     return (← g.reverseProposedSpell? (resumeContinuation := true))
@@ -732,12 +731,22 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                   match bc.keywords.findSome? (fun | .suspend _ cs => some cs | _ => none) with
                   | none => false
                   | some costSpec =>
+                    let mc := costSpec.manaCost
+                    let spend := g.withSpendAsAnyColor p {}
                     !g.spellNameForbidden bc.name &&
                       g.timingAllowsCast p bc (card? := some o) &&
-                      (!costSpec.manaCost.includesManaPayment ||
-                        g.canPayFromSources (g.player p).manaPool
-                          (g.effectiveSpendCost p costSpec.manaCost)
-                          (g.manaSources p).toList (spend := {})))
+                      (!mc.includesManaPayment ||
+                        if !mc.hasPhyrexian then
+                          g.canPayFromSources (g.player p).manaPool mc (g.manaSources p).toList (spend := spend)
+                        else
+                          let maxLife :=
+                            if !g.canPayLife p 2 then 0
+                            else ((g.player p).life).toNat / 2
+                          (mc.phyrexianVariants maxLife).any fun v =>
+                            let lifePaid := (mc.manaValue - v.manaValue) * 2
+                            (lifePaid == 0 || g.canPayLife p lifePaid) &&
+                              (!v.includesManaPayment ||
+                                g.canPayFromSources (g.player p).manaPool v (g.manaSources p).toList (spend := spend))))
           if canSuspend then true
           else
             let exileObjs := (g.zoneObjects .exile).filter (·.owner == p)

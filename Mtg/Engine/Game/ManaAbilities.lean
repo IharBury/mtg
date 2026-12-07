@@ -692,7 +692,8 @@ def activateManaAbilityWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) 
   let effCost := g.manaAbilityEffectiveCost p o d
   if effCost.containsX then
     throw s!"{pl.name} cannot pay {effCost}"
-  let abSpend := ManaSpend.forAbility (g.types o) (g.supertypes o) (g.subtypes o)
+  let abSpend := g.withSpendAsAnyColor p
+    (ManaSpend.forAbility (g.types o) (g.supertypes o) (g.subtypes o)) (forSource? := some id)
   let spentUnits? ←
     if effCost.includesManaPayment then
       match pl.manaPool.payUnits? effCost abSpend with

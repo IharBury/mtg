@@ -245,14 +245,40 @@ def suspendCard (g : Game) (p : PlayerId) (id : ObjectId) : Except String Game :
     throw s!"{bc.name} can't be suspended now (CR 702.62a)"
   let pl := g.player p
   let manaCost := costSpec.manaCost
+  let spend := g.withSpendAsAnyColor p {}
   let mut g := g
   if manaCost.includesManaPayment then
-    let effManaCost := g.effectiveSpendCost p manaCost
-    let some (_, spentUnits) := pl.manaPool.payUnits? effManaCost {}
-      | throw s!"{pl.name} cannot pay {manaCost} to suspend {bc.name}; add mana first"
-    g := g.record (GameEvent.manaSpent g.turnNumber p spentUnits
-      (forObject := some id)
-      (cause := some (.specialAction .suspend p)))
+    if !manaCost.hasPhyrexian then
+      let some (_, spentUnits) := pl.manaPool.payUnits? manaCost spend
+        | throw s!"{pl.name} cannot pay {manaCost} to suspend {bc.name}; add mana first"
+      g := g.record (GameEvent.manaSpent g.turnNumber p spentUnits
+        (forObject := some id)
+        (cause := some (.specialAction .suspend p)))
+    else
+      let maxLife :=
+        if !g.canPayLife p 2 then 0
+        else ((g.player p).life).toNat / 2
+      let mut best? : Option (Nat × Array ManaUnit) := none
+      for mc in manaCost.phyrexianVariants maxLife do
+        let lifePaid := (manaCost.manaValue - mc.manaValue) * 2
+        if lifePaid == 0 || g.canPayLife p lifePaid then
+          let units? : Option (Array ManaUnit) :=
+            if mc.includesManaPayment then (pl.manaPool.payUnits? mc spend).map Prod.snd
+            else some #[]
+          if let some spentUnits := units? then
+            match best? with
+            | none => best? := some (lifePaid, spentUnits)
+            | some (bestLife, _) => if lifePaid < bestLife then best? := some (lifePaid, spentUnits)
+      let some (lifePaid, spentUnits) := best?
+        | throw s!"{pl.name} cannot pay {manaCost} to suspend {bc.name}; add mana first"
+      if !spentUnits.isEmpty then
+        g := g.record (GameEvent.manaSpent g.turnNumber p spentUnits
+          (forObject := some id)
+          (cause := some (.specialAction .suspend p)))
+      if lifePaid > 0 then
+        g ← g.payLifeCost p lifePaid
+          (forObject := some id)
+          (cause := some (.specialAction .suspend p))
   let cause := some (EventCause.specialAction .suspend p)
   let (g', _) := g.move id .exile none
     (extraEntersWith := if n > 0 then #[(.time, n)] else #[])

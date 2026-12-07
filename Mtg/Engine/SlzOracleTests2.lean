@@ -235,6 +235,54 @@ Quicksilver Elemental, and lets controller spend {U} as any color to activate it
   let qe3 := namedPermanent g3 "Quicksilver Elemental"
   hasCopied && g3.power qe3 == 5 && g3.toughness qe3 == 4
 
+/- CR 609.4b / 107.4c / 107.4e (`Quicksilver Elemental`):
+Blue mana may pay copied `{R/G}` hybrid and `{2/R}` twobrid (for 1 `{U}`) costs both from
+the mana pool and via untapped Islands (`ManaSolver`), while `{W}` alone cannot pay `{2/R}`
+(though `{W}{W}` can) and `{U}` still cannot pay `{C}`. -/
+#guard
+  let hybridDonor := fromOracle [
+    "Hybrid Twobrid Donor", "{2}", "Creature — Horror", "2/2",
+    "{5}{R/G}{R/G}: Hybrid Twobrid Donor gets +3/+0 until end of turn.",
+    "{2/R}: Hybrid Twobrid Donor gets +1/+0 until end of turn.",
+    "{C}: Hybrid Twobrid Donor gets +0/+1 until end of turn."
+  ]
+  let g0 := addPermanent (addPermanent (withBlueMana slzMain ⟨0⟩ 1) quicksilverElemental ⟨0⟩ ⟨0⟩)
+    hybridDonor ⟨1⟩ ⟨1⟩
+  let qe := namedPermanent g0 "Quicksilver Elemental"
+  let donor := namedPermanent g0 "Hybrid Twobrid Donor"
+  let g1 := mustApply (mustApply g0 ⟨0⟩ (.activate qe.id 0)) ⟨0⟩ (.target (.permanent donor.id))
+  let gCopied := Idle.settle (mustApply g1 ⟨0⟩ .pay) 20
+  let qeC := namedPermanent gCopied "Quicksilver Elemental"
+  let abs := gCopied.activatedAbilitiesOf qeC
+  let abHybrid := abs[1]!
+  let abTwobrid := abs[2]!
+  let abColorless := abs[3]!
+  -- 1. Pay {5}{R/G}{R/G} using 7 {U} from pool, AND verify ManaSolver sees 7 untapped Islands as payable!
+  let g7U := withBlueMana gCopied ⟨0⟩ 7
+  let gHybPaid := Idle.settle (mustApply (mustApply g7U ⟨0⟩ (.activate qeC.id 1)) ⟨0⟩ .pay) 20
+  let hybridPoolOk := gHybPaid.power (namedPermanent gHybPaid "Quicksilver Elemental") == 6
+  let g7Isl := (List.range 7).foldl (fun acc _ => addPermanent acc island ⟨0⟩ ⟨0⟩) gCopied
+  let hybridSolverOk := g7Isl.canPayAbilityCostFromSources ⟨0⟩ qeC abHybrid abHybrid.cost.mana
+  -- 2. Pay {2/R} using a SINGLE {U} (pool + 1 Island solver); 1 {W} fails, {W}{W} succeeds!
+  let g1U := withBlueMana gCopied ⟨0⟩ 1
+  let gTbU := Idle.settle (mustApply (mustApply g1U ⟨0⟩ (.activate qeC.id 2)) ⟨0⟩ .pay) 20
+  let twobridBlueOk := gTbU.power (namedPermanent gTbU "Quicksilver Elemental") == 4
+  let g1Isl := addPermanent gCopied island ⟨0⟩ ⟨0⟩
+  let twobridSolverBlueOk := g1Isl.canPayAbilityCostFromSources ⟨0⟩ qeC abTwobrid abTwobrid.cost.mana
+  let g1W := withWhiteMana gCopied ⟨0⟩ 1
+  let gTb1W := Idle.settle (mustApply (mustApply g1W ⟨0⟩ (.activate qeC.id 2)) ⟨0⟩ .pay) 10
+  let twobrid1WReverses := gTb1W.power (namedPermanent gTb1W "Quicksilver Elemental") == 3
+  let g2W := withWhiteMana gCopied ⟨0⟩ 2
+  let gTb2W := Idle.settle (mustApply (mustApply g2W ⟨0⟩ (.activate qeC.id 2)) ⟨0⟩ .pay) 20
+  let twobrid2WOk := gTb2W.power (namedPermanent gTb2W "Quicksilver Elemental") == 4
+  -- 3. {U} CANNOT pay {C} (CR 107.4c) — neither from pool nor via Islands!
+  let gCReverses := Idle.settle (mustApply (mustApply g1U ⟨0⟩ (.activate qeC.id 3)) ⟨0⟩ .pay) 10
+  let colorlessRejected :=
+    gCReverses.toughness (namedPermanent gCReverses "Quicksilver Elemental") == 4 &&
+    !g1Isl.canPayAbilityCostFromSources ⟨0⟩ qeC abColorless abColorless.cost.mana
+  hybridPoolOk && hybridSolverOk && twobridBlueOk && twobridSolverBlueOk &&
+    twobrid1WReverses && twobrid2WOk && colorlessRejected
+
 /-! ## 2372–2411 — Black SLZ cards (`Animate Dead`, `Cruel Reality`, `Cut Down`, `Doomsday`, `Imp's Mischief`, `Sengir Vampire`, `Vito`) -/
 
 #guard (slzRuling 2372).comment.contains "target a creature card in a graveyard"

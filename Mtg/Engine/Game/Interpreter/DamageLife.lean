@@ -457,15 +457,38 @@ def endCombatPhaseContinue (g : Game) (remainingStackIds : Array ObjectId)
   | .afterCombatExpiry => endCombatPhaseAfterCombatExpiry g actor cause
   | .afterPhaseBegin nextStep => endCombatPhaseAfterPhaseBegin g actor cause nextStep
 
-/-- Continue ending the turn per CR 725.1b–f (Obeka, Brute Chronologist),
-exiling every spell and ability on the stack, removing creatures from combat,
-checking SBAs, and skipping directly to the cleanup step. -/
+private def endTurnAfterCombatExpiry (g : Game) (actor : PlayerId) (cause : EventCause) : Game :=
+  if g.over then g
+  else if g.sbaPaused then
+    g.chainWork (.finishPostStep (.finishEndTurn #[] actor cause .afterCombatExpiry))
+  else
+    let curStep := g.step
+    let curPhase := curStep.phase
+    let g := g.emptyManaPools
+    let g := g.record (GameEvent.stepEnded g.turnNumber curStep (cause := some cause))
+    let g :=
+      if curPhase != .ending then
+        (g.record (GameEvent.phaseEnded g.turnNumber curPhase (cause := some cause)))
+          |>.record (GameEvent.phaseBegan g.turnNumber .ending (cause := some cause))
+      else g
+    let g := g.changes #[.consecutivePasses 0, .blockersQueue #[], .cleanupGivesPriority false]
+    let g := g.logMsg "The turn ends (CR 725.1)"
+    g.chainTask (.driver (.turnStep (.beginStepAfterPhaseBegan .cleanup)))
+
+/-- Continue ending the turn per CR 725.1b–f (Obeka, Brute Chronologist):
+exile every spell and ability on the stack (725.1b), check state-based actions
+while creatures are still in combat and "until end of combat" effects are still
+active (725.1c), then end the current phase/step—removing creatures and
+planeswalkers from combat and expiring combat/phase/step effects—and skip
+directly to the cleanup step (725.1d). -/
 def endTurnContinue (g : Game) (remainingStackIds : Array ObjectId)
     (actor : PlayerId) (cause : EventCause)
     (stage : EndCombatPhaseStage := .exileStack) : Game := Id.run do
   match stage with
   | .exileStack =>
     let mut g := g
+    -- CR 725.1b: exile every object on the stack (including the resolving spell/ability);
+    -- copies and abilities cease to exist.
     for i in [:remainingStackIds.size] do
       if g.over then return g
       if g.sbaPaused then
@@ -489,33 +512,33 @@ def endTurnContinue (g : Game) (remainingStackIds : Array ObjectId)
             return g.chainWork
               (.finishPostStep (.finishEndTurn rest actor cause .exileStack))
     if g.over then return g
-    -- CR 725.1c: remove all attacking and blocking creatures/planeswalkers from combat.
-    g := g.battlefield.foldl (fun acc o => acc.removeFromCombat o (cause := some cause)) g
-    -- CR 725.1d: check SBAs without giving priority or stacking triggers yet.
+    -- CR 725.1c: check state-based actions without priority or stacking triggers,
+    -- while creatures and planeswalkers are still in combat and "until end of combat"
+    -- effects are still active.
     g := g.chainTask (.sbaFixpoint {})
     return g.chainWork
       (.finishPostStep (.finishEndTurn #[] actor cause .afterSba))
-  | .afterSba | .afterCombatExpiry | .afterPhaseBegin _ =>
+  | .afterSba =>
     if g.over then return g
-    let mut g := g
-    -- Expire step/combat-scoped effects before skipping to cleanup.
+    if g.sbaPaused then
+      return g.chainWork (.finishPostStep (.finishEndTurn #[] actor cause .afterSba))
+    -- CR 725.1d: end the current phase/step, removing all creatures and planeswalkers
+    -- from combat and expiring combat/phase/step-scoped effects before skipping to cleanup.
+    let g := g.battlefield.foldl (fun acc o => acc.removeFromCombat o (cause := some cause)) g
     let curStep := g.step
     let curPhase := curStep.phase
-    g := g.expireEffectsByDuration
+    let g := g.expireEffectsByDuration
       (fun _ d =>
         d == .untilEndOfCombat ||
           d == .untilEndOfStepOrPhase (.phase curPhase) ||
           d == .untilEndOfStepOrPhase (.step curStep))
       (some cause)
     if g.over then return g
-    g := g.emptyManaPools
-    g := g.record (GameEvent.stepEnded g.turnNumber curStep (cause := some cause))
-    if curPhase != .ending then
-      g := g.record (GameEvent.phaseEnded g.turnNumber curPhase (cause := some cause))
-      g := g.record (GameEvent.phaseBegan g.turnNumber .ending (cause := some cause))
-    g := g.changes #[.consecutivePasses 0, .blockersQueue #[], .cleanupGivesPriority false]
-    g := g.logMsg "The turn ends (CR 725.1)"
-    return g.chainTask (.driver (.turnStep (.beginStepAfterPhaseBegan .cleanup)))
+    if g.sbaPaused then
+      return g.chainWork (.finishPostStep (.finishEndTurn #[] actor cause .afterCombatExpiry))
+    return endTurnAfterCombatExpiry g actor cause
+  | .afterCombatExpiry | .afterPhaseBegin _ =>
+    return endTurnAfterCombatExpiry g actor cause
 
 def execTurn (g : Game) (ctx : InterpCtx) (op : TurnOp) : Game :=
   let env := interpEnv g ctx

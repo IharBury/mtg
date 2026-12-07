@@ -383,7 +383,7 @@ def payGeneric (g : Game) (p : PlayerId) : Except String Game := do
               if ch.isManaOnly && ch.mana.includesManaPayment then some ch.mana else none
           | _ => none
     let some mc := manaToPay? | throw "Not time to pay generic mana"
-    if !(g.player p).manaPool.canPay mc then
+    if !(g.player p).manaPool.canPay mc (g.withSpendAsAnyColor p {}) then
       throw s!"{(g.player p).name} cannot pay {mc}"
     let (g, _) ← g.withFreshTaskScopeReturnM fun g => do
       let forObj :=

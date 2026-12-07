@@ -484,10 +484,11 @@ def canPayAnnouncedAdditional (g : Game) (p : PlayerId) (o : GameObject)
   -- Villain, and artifact-spell mana may pay; creature-source mana pays only
   -- activated abilities, never a spell (MSH 75).
   let spend : ManaSpend :=
-    { spell := true, fromHand := o.zone == .hand p
-      castFromZone := some o.zone.kind
-      supertypes := g.supertypes o, types := g.types o, subtypes := g.subtypes o
-      isCommander := o.isCommander }
+    g.withSpendAsAnyColor p
+      { spell := true, fromHand := o.zone == .hand p
+        castFromZone := some o.zone.kind
+        supertypes := g.supertypes o, types := g.types o, subtypes := g.subtypes o
+        isCommander := o.isCommander }
   g.canPayAnnouncedAdditionalWith p o (fun _ _ cost => available.canPay cost spend)
     (origPerm := origPerm) (explicitAltCost := explicitAltCost)
     (flashback := flashback) (useImplicitPermissions := useImplicitPermissions)
@@ -1028,8 +1029,8 @@ def payCost (g : Game) (p : PlayerId) (cost : ManaCost)
     (forSource? : Option ObjectId := none) :
     Except String Game := do
   let pl := g.player p
-  let effCost := g.effectiveSpendCost p cost (forSource? := forSource?)
-  match pl.manaPool.payUnits? effCost spend with
+  let effSpend := g.withSpendAsAnyColor p spend (forSource? := forSource?)
+  match pl.manaPool.payUnits? cost effSpend with
   | none => throw s!"{pl.name} cannot pay {cost}"
   | some (_, spentUnits) =>
     return g.record

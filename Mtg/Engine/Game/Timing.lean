@@ -688,32 +688,20 @@ def playLandZoneError (g : Game) (p : PlayerId) (o : GameObject) : String :=
   else
     "That card is not in your hand"
 
-/-- Rewrite colored/hybrid/twobrid/phyrexian symbols to `{1}` while preserving
-`{C}` colorless mana requirements (Chromatic Orrery, Ruling 2483). -/
-def manaCostAsAnyColor (cost : ManaCost) : ManaCost :=
-  { symbols := cost.symbols.map fun
-      | .colored _ | .hybrid _ _ | .twobrid _ | .phyrexian _ => .generic 1
-      | s => s }
-
-/-- Rewrite non-`c` colored/phyrexian symbols to `{d/c}` hybrid so `c` mana may
-be spent as though it were mana of any color (Quicksilver Elemental). -/
-def manaCostColorAsAnyColor (c : Color) (cost : ManaCost) : ManaCost :=
-  { symbols := cost.symbols.map fun
-      | .colored d => if d == c then .colored d else .hybrid d c
-      | .phyrexian d => if d == c then .phyrexian d else .hybrid d c
-      | s => s }
-
-/-- Effective mana cost for pool/flow payment after applying active
-`spendManaAsAnyColor` effects for `p` (Chromatic Orrery, Quicksilver Elemental). -/
-def effectiveSpendCost (g : Game) (p : PlayerId) (cost : ManaCost)
-    (forSource? : Option ObjectId := none) : ManaCost :=
+/-- Enrich `spend` with active CR 609.4b any-color mana-spending effects for `p`
+(Chromatic Orrery for any mana, Quicksilver Elemental for `{U}` on its activated
+abilities). Leaves `ManaCost` symbols untouched so `{C}` (CR 107.4c), `{A/B}` /
+`{2/C}` (CR 107.4e), and `{C/P}` pay-2-life alternatives (CR 107.4f) are preserved. -/
+def withSpendAsAnyColor (g : Game) (p : PlayerId) (spend : ManaSpend := {})
+    (forSource? : Option ObjectId := none) : ManaSpend :=
   if g.playerCanSpendManaAsAnyColor p none forSource? then
-    manaCostAsAnyColor cost
+    { spend with spendAsAnyColor := true }
   else
-    Color.all.foldl (fun acc c =>
+    let wild := Color.all.foldl (fun acc c =>
       if g.playerCanSpendManaAsAnyColor p (some c) forSource? then
-        manaCostColorAsAnyColor c acc
-      else acc) cost
+        acc.union (ColorSet.singleton c)
+      else acc) spend.spendColorAsAny
+    { spend with spendColorAsAny := wild }
 
 end Game
 end Mtg.Engine

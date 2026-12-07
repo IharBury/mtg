@@ -298,7 +298,7 @@ The first slice of the engine models the two-player game:
 - *Secret Lair Drop: The Zeta Set* (SLZ): every unique official Gatherer SLZ
   card is parsed from official Gatherer Oracle text and modeled, including
   Delve (CR 702.66), Dredge (CR 702.52), Overload (CR 702.96), Storm
-  (CR 702.40), Connive X (CR 701.47), ending the turn (CR 725.1), graveyard-targeting
+  (CR 702.40), Connive X (CR 701.50), ending the turn (CR 725.1), graveyard-targeting
   reanimation Auras (*Animate Dead*) and player-attached Curses (*Cruel Reality*),
   combined library-and-graveyard exile search (*Doomsday*), empty-library win
   replacements (*Laboratory Maniac*), mandatory target redirection

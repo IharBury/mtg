@@ -876,6 +876,30 @@ theorem spendAnyUnit?_sound (p : ManaPool) (spend : ManaSpend)
           · rcases spendAnyUnit?_takeFirst_sound p _ _ p' u h6 with ⟨hp, htot⟩
             exact ⟨tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr hp))))), htot⟩
 
+theorem spendOneOfColors?_sound (p : ManaPool) (cs : ColorSet) (spend : ManaSpend)
+    (p' : ManaPool) (u : ManaUnit)
+    (h : p.spendOneOfColors? cs spend = some (p', u)) :
+    (u.spendPriorityTier spend).isSome = true ∧ p'.total + 1 = p.total := by
+  unfold spendOneOfColors? at h
+  dsimp only at h
+  rcases option_orElse_eq_some h with h1 | hrest
+  · rcases spendAnyUnit?_takeFirst_sound p _ _ p' u h1 with ⟨hp, htot⟩
+    exact ⟨tierPred_imp_spendPriorityTier u spend (Or.inl hp), htot⟩
+  · rcases option_orElse_eq_some hrest with h2 | hrest
+    · rcases spendAnyUnit?_takeFirst_sound p _ _ p' u h2 with ⟨hp, htot⟩
+      exact ⟨tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inl hp)), htot⟩
+    · rcases option_orElse_eq_some hrest with h3 | hrest
+      · rcases spendAnyUnit?_takeFirst_sound p _ _ p' u h3 with ⟨hp, htot⟩
+        exact ⟨tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inr (Or.inl hp))), htot⟩
+      · rcases option_orElse_eq_some hrest with h4 | hrest
+        · rcases spendAnyUnit?_takeFirst_sound p _ _ p' u h4 with ⟨hp, htot⟩
+          exact ⟨tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inr (Or.inr (Or.inl hp)))), htot⟩
+        · rcases option_orElse_eq_some hrest with h5 | h6
+          · rcases spendAnyUnit?_takeFirst_sound p _ _ p' u h5 with ⟨hp, htot⟩
+            exact ⟨tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl hp))))), htot⟩
+          · rcases spendAnyUnit?_takeFirst_sound p _ _ p' u h6 with ⟨hp, htot⟩
+            exact ⟨tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr hp))))), htot⟩
+
 private theorem all_push_usable {units : Array ManaUnit} {u : ManaUnit} {spend : ManaSpend}
     (hprev : ∀ v ∈ units, (v.spendPriorityTier spend).isSome = true)
     (hu : (u.spendPriorityTier spend).isSome = true) :
@@ -1048,36 +1072,264 @@ private theorem payGenericPass_conservation (rem : Nat) (spend : ManaSpend)
       simp only [Array.size_push] at hrec
       exact ⟨by omega, hrec.2⟩
 
+private theorem payColorlessPass_conservation (syms : Array ManaSymbol) (idx : Nat)
+    (spend : ManaSpend) (pool : ManaPool) (units : Array ManaUnit)
+    (hunits : ∀ u ∈ units, (u.spendPriorityTier spend).isSome = true)
+    (p' : ManaPool) (units' : Array ManaUnit)
+    (h : payColorlessPass syms idx spend pool units = some (p', units')) :
+    p'.total + units'.size = pool.total + units.size ∧
+    ∀ u ∈ units', (u.spendPriorityTier spend).isSome = true := by
+  unfold payColorlessPass at h
+  split at h
+  · next hidx =>
+    cases hsym : syms[idx]'hidx with
+    | colorless =>
+      rw [hsym] at h; dsimp only at h
+      cases hsp : pool.spendOneUnit? .colorless spend with
+      | none => rw [hsp] at h; cases h
+      | some res =>
+        rcases res with ⟨p1, u⟩
+        rw [hsp] at h
+        have hsound := spendOneUnit?_sound pool .colorless spend p1 u hsp
+        have hrec := payColorlessPass_conservation syms (idx + 1) spend p1 (units.push u)
+          (all_push_usable hunits hsound.2.1) p' units' h
+        simp only [Array.size_push] at hrec
+        exact ⟨by omega, hrec.2⟩
+    | generic _ | colored _ | hybrid _ _ | twobrid _ | phyrexian _ | x =>
+      rw [hsym] at h; dsimp only at h
+      exact payColorlessPass_conservation syms (idx + 1) spend pool units hunits p' units' h
+  · cases h
+    exact ⟨rfl, hunits⟩
+termination_by syms.size - idx
+
+private theorem payColorCountPass_conservation (c : Color) (rem : Nat) (spend : ManaSpend)
+    (pool : ManaPool) (units : Array ManaUnit)
+    (hunits : ∀ u ∈ units, (u.spendPriorityTier spend).isSome = true)
+    (p' : ManaPool) (units' : Array ManaUnit)
+    (h : payColorCountPass c rem spend pool units = some (p', units')) :
+    p'.total + units'.size = pool.total + units.size ∧
+    ∀ u ∈ units', (u.spendPriorityTier spend).isSome = true := by
+  induction rem generalizing pool units with
+  | zero => cases h; exact ⟨rfl, hunits⟩
+  | succ rem' ih =>
+    unfold payColorCountPass at h
+    cases hsp : pool.spendOneUnit? (.colored c) spend with
+    | none => rw [hsp] at h; cases h
+    | some res =>
+      rcases res with ⟨p1, u⟩
+      rw [hsp] at h
+      have hsound := spendOneUnit?_sound pool (.colored c) spend p1 u hsp
+      have hrec := ih p1 (units.push u) (all_push_usable hunits hsound.2.1) h
+      simp only [Array.size_push] at hrec
+      exact ⟨by omega, hrec.2⟩
+
+private theorem payColorCountsPass_conservation (counts : List (Color × Nat)) (spend : ManaSpend)
+    (pool : ManaPool) (units : Array ManaUnit)
+    (hunits : ∀ u ∈ units, (u.spendPriorityTier spend).isSome = true)
+    (p' : ManaPool) (units' : Array ManaUnit)
+    (h : payColorCountsPass counts spend pool units = some (p', units')) :
+    p'.total + units'.size = pool.total + units.size ∧
+    ∀ u ∈ units', (u.spendPriorityTier spend).isSome = true := by
+  induction counts generalizing pool units with
+  | nil => cases h; exact ⟨rfl, hunits⟩
+  | cons hd rest ih =>
+    rcases hd with ⟨c, cnt⟩
+    unfold payColorCountsPass at h
+    cases hstep : payColorCountPass c cnt spend pool units with
+    | none => rw [hstep] at h; cases h
+    | some res =>
+      rcases res with ⟨p1, u1⟩
+      rw [hstep] at h
+      have h1 := payColorCountPass_conservation c cnt spend pool units hunits p1 u1 hstep
+      have h2 := ih p1 u1 h1.2 h
+      exact ⟨by omega, h2.2⟩
+
+private theorem payWildPass_conservation (rem : Nat) (wild : ColorSet) (spend : ManaSpend)
+    (pool : ManaPool) (units : Array ManaUnit)
+    (hunits : ∀ u ∈ units, (u.spendPriorityTier spend).isSome = true)
+    (p' : ManaPool) (units' : Array ManaUnit)
+    (h : payWildPass rem wild spend pool units = some (p', units')) :
+    p'.total + units'.size = pool.total + units.size ∧
+    ∀ u ∈ units', (u.spendPriorityTier spend).isSome = true := by
+  induction rem generalizing pool units with
+  | zero => cases h; exact ⟨rfl, hunits⟩
+  | succ rem' ih =>
+    unfold payWildPass at h
+    cases hsp : pool.spendOneOfColors? wild spend with
+    | none => rw [hsp] at h; cases h
+    | some res =>
+      rcases res with ⟨p1, u⟩
+      rw [hsp] at h
+      have hsound := spendOneOfColors?_sound pool wild spend p1 u hsp
+      have hrec := ih p1 (units.push u) (all_push_usable hunits hsound.1) h
+      simp only [Array.size_push] at hrec
+      exact ⟨by omega, hrec.2⟩
+
+private theorem payWildFixedPass_conservation (syms : Array ManaSymbol) (idx : Nat)
+    (wild : ColorSet) (spend : ManaSpend) (pool : ManaPool) (units : Array ManaUnit)
+    (wildNeed : Nat)
+    (hunits : ∀ u ∈ units, (u.spendPriorityTier spend).isSome = true)
+    (p' : ManaPool) (units' : Array ManaUnit) (wildNeed' : Nat)
+    (h : payWildFixedPass syms idx wild spend pool units wildNeed = some (p', units', wildNeed')) :
+    p'.total + units'.size = pool.total + units.size ∧
+    ∀ u ∈ units', (u.spendPriorityTier spend).isSome = true := by
+  unfold payWildFixedPass at h
+  split at h
+  · next hidx =>
+    cases hsym : syms[idx]'hidx with
+    | colorless =>
+      rw [hsym] at h; dsimp only at h
+      cases hsp : pool.spendOneUnit? .colorless spend with
+      | none => rw [hsp] at h; cases h
+      | some res =>
+        rcases res with ⟨p1, u⟩
+        rw [hsp] at h
+        have hsound := spendOneUnit?_sound pool .colorless spend p1 u hsp
+        have hrec := payWildFixedPass_conservation syms (idx + 1) wild spend p1 (units.push u)
+          wildNeed (all_push_usable hunits hsound.2.1) p' units' wildNeed' h
+        simp only [Array.size_push] at hrec
+        exact ⟨by omega, hrec.2⟩
+    | colored d | phyrexian d =>
+      rw [hsym] at h; dsimp only at h
+      split at h
+      · exact payWildFixedPass_conservation syms (idx + 1) wild spend pool units (wildNeed + 1)
+          hunits p' units' wildNeed' h
+      · cases hsp : pool.spendOneUnit? (.colored d) spend with
+        | none =>
+          rw [hsp] at h
+          exact payWildFixedPass_conservation syms (idx + 1) wild spend pool units (wildNeed + 1)
+            hunits p' units' wildNeed' h
+        | some res =>
+          rcases res with ⟨p1, u⟩
+          rw [hsp] at h
+          have hsound := spendOneUnit?_sound pool (.colored d) spend p1 u hsp
+          have hrec := payWildFixedPass_conservation syms (idx + 1) wild spend p1 (units.push u)
+            wildNeed (all_push_usable hunits hsound.2.1) p' units' wildNeed' h
+          simp only [Array.size_push] at hrec
+          exact ⟨by omega, hrec.2⟩
+    | hybrid a b =>
+      rw [hsym] at h; dsimp only at h
+      split at h
+      · split at h
+        · exact payWildFixedPass_conservation syms (idx + 1) wild spend pool units (wildNeed + 1)
+            hunits p' units' wildNeed' h
+        · cases hsp : pool.spendOneUnit? (.colored a) spend with
+          | none =>
+            rw [hsp] at h
+            exact payWildFixedPass_conservation syms (idx + 1) wild spend pool units (wildNeed + 1)
+              hunits p' units' wildNeed' h
+          | some res =>
+            rcases res with ⟨p1, u⟩
+            rw [hsp] at h
+            have hsound := spendOneUnit?_sound pool (.colored a) spend p1 u hsp
+            have hrec := payWildFixedPass_conservation syms (idx + 1) wild spend p1 (units.push u)
+              wildNeed (all_push_usable hunits hsound.2.1) p' units' wildNeed' h
+            simp only [Array.size_push] at hrec
+            exact ⟨by omega, hrec.2⟩
+      · exact payWildFixedPass_conservation syms (idx + 1) wild spend pool units wildNeed
+          hunits p' units' wildNeed' h
+    | twobrid _ | generic _ | x =>
+      rw [hsym] at h; dsimp only at h
+      exact payWildFixedPass_conservation syms (idx + 1) wild spend pool units wildNeed
+        hunits p' units' wildNeed' h
+  · cases h
+    exact ⟨rfl, hunits⟩
+termination_by syms.size - idx
+
+private theorem payUnitsWithAnyColor?_conservation (p : ManaPool) (cost : ManaCost)
+    (spend : ManaSpend) (p' : ManaPool) (units : Array ManaUnit)
+    (h : payUnitsWithAnyColor? p cost spend = some (p', units)) :
+    p'.total + units.size = p.total ∧
+    ∀ u ∈ units, (u.spendPriorityTier spend).isSome = true := by
+  unfold payUnitsWithAnyColor? at h
+  simp only [bind, Option.bind] at h
+  cases hc : payColorlessPass cost.symbols 0 spend p #[] with
+  | none => rw [hc] at h; cases h
+  | some r1 =>
+    rcases r1 with ⟨pool1, units1⟩
+    rw [hc] at h; dsimp only at h
+    have h1 := payColorlessPass_conservation cost.symbols 0 spend p #[]
+      (fun _ hm => by simp at hm) pool1 units1 hc
+    simp only [Array.size_empty, Nat.add_zero] at h1
+    have h2 := payGenericPass_conservation _ spend pool1 units1 h1.2 p' units h
+    exact ⟨by omega, h2.2⟩
+
+private theorem payUnitsWithWild?_conservation (p : ManaPool) (cost : ManaCost)
+    (spend : ManaSpend) (p' : ManaPool) (units : Array ManaUnit)
+    (h : payUnitsWithWild? p cost spend = some (p', units)) :
+    p'.total + units.size = p.total ∧
+    ∀ u ∈ units, (u.spendPriorityTier spend).isSome = true := by
+  unfold payUnitsWithWild? at h
+  simp only [bind, Option.bind] at h
+  cases hf : payWildFixedPass cost.symbols 0 spend.spendColorAsAny spend p #[] 0 with
+  | none => rw [hf] at h; cases h
+  | some r1 =>
+    rcases r1 with ⟨pool1, units1, wildNeed⟩
+    rw [hf] at h; dsimp only at h
+    have h1 := payWildFixedPass_conservation cost.symbols 0 spend.spendColorAsAny spend p #[] 0
+      (fun _ hm => by simp at hm) pool1 units1 wildNeed hf
+    simp only [Array.size_empty, Nat.add_zero] at h1
+    cases hw1 : payWildPass wildNeed spend.spendColorAsAny spend pool1 units1 with
+    | none => rw [hw1] at h; cases h
+    | some r2 =>
+      rcases r2 with ⟨pool2, units2⟩
+      rw [hw1] at h; dsimp only at h
+      have h2 := payWildPass_conservation wildNeed spend.spendColorAsAny spend pool1 units1 h1.2 pool2 units2 hw1
+      split at h
+      · have h3 := payGenericPass_conservation _ spend pool2 units2 h2.2 p' units h
+        exact ⟨by omega, h3.2⟩
+      · split at h
+        · cases h
+        · next natCounts wildFlex genNeed _ =>
+          cases hnc : payColorCountsPass natCounts spend pool2 units2 with
+          | none => rw [hnc] at h; cases h
+          | some r3 =>
+            rcases r3 with ⟨pool3, units3⟩
+            rw [hnc] at h; dsimp only at h
+            have h3 := payColorCountsPass_conservation natCounts spend pool2 units2 h2.2 pool3 units3 hnc
+            cases hw2 : payWildPass wildFlex spend.spendColorAsAny spend pool3 units3 with
+            | none => rw [hw2] at h; cases h
+            | some r4 =>
+              rcases r4 with ⟨pool4, units4⟩
+              rw [hw2] at h; dsimp only at h
+              have h4 := payWildPass_conservation wildFlex spend.spendColorAsAny spend pool3 units3 h3.2 pool4 units4 hw2
+              have h5 := payGenericPass_conservation genNeed spend pool4 units4 h4.2 p' units h
+              exact ⟨by omega, h5.2⟩
+
 theorem payUnits?_conservation (p : ManaPool) (cost : ManaCost) (spend : ManaSpend)
     (p' : ManaPool) (units : Array ManaUnit)
     (h : p.payUnits? cost spend = some (p', units)) :
     p'.total + units.size = p.total ∧
     ∀ u ∈ units, (u.spendPriorityTier spend).isSome = true := by
   unfold payUnits? at h
-  simp only [bind, Option.bind] at h
-  cases hfixed : payFixedPass cost.symbols 0 spend p #[] with
-  | none =>
-    rw [hfixed] at h
-    cases h
-  | some r1 =>
-    rcases r1 with ⟨pool1, units1⟩
-    rw [hfixed] at h
-    dsimp only at h
-    have h1 := payFixedPass_conservation cost.symbols 0 spend p #[]
-      (fun _ hm => by simp at hm) pool1 units1 hfixed
-    simp only [Array.size_empty, Nat.add_zero] at h1
-    split at h
-    · have h3 := payGenericPass_conservation _ spend pool1 units1 h1.2 p' units h
-      exact ⟨by omega, h3.2⟩
-    · split at h
-      · cases h
-      · split at h
-        · cases h
-        · next pool2 units2 hflex =>
-          have h2 := payFlexiblePass_conservation cost.symbols 0 _ _ spend pool1 units1
-            _ _ _ _ _ _ h1.2 pool2 units2 hflex
-          have h3 := payGenericPass_conservation _ spend pool2 units2 h2.2 p' units h
+  split at h
+  · exact payUnitsWithAnyColor?_conservation p cost spend p' units h
+  · split at h
+    · exact payUnitsWithWild?_conservation p cost spend p' units h
+    · simp only [bind, Option.bind] at h
+      cases hfixed : payFixedPass cost.symbols 0 spend p #[] with
+      | none =>
+        rw [hfixed] at h
+        cases h
+      | some r1 =>
+        rcases r1 with ⟨pool1, units1⟩
+        rw [hfixed] at h
+        dsimp only at h
+        have h1 := payFixedPass_conservation cost.symbols 0 spend p #[]
+          (fun _ hm => by simp at hm) pool1 units1 hfixed
+        simp only [Array.size_empty, Nat.add_zero] at h1
+        split at h
+        · have h3 := payGenericPass_conservation _ spend pool1 units1 h1.2 p' units h
           exact ⟨by omega, h3.2⟩
+        · split at h
+          · cases h
+          · split at h
+            · cases h
+            · next pool2 units2 hflex =>
+              have h2 := payFlexiblePass_conservation cost.symbols 0 _ _ spend pool1 units1
+                _ _ _ _ _ _ h1.2 pool2 units2 hflex
+              have h3 := payGenericPass_conservation _ spend pool2 units2 h2.2 p' units h
+              exact ⟨by omega, h3.2⟩
 
 theorem pay?_eq_map_fst (p : ManaPool) (cost : ManaCost) (spend : ManaSpend) :
     p.pay? cost spend = (p.payUnits? cost spend).map Prod.fst := rfl
@@ -1435,30 +1687,34 @@ private theorem solveTwobridsCover_le (twobrids : List (Color × Nat))
 theorem coveredMana_le_manaValue (p : ManaPool) (cost : ManaCost) (spend : ManaSpend) :
     p.coveredMana cost spend ≤ cost.manaValue := by
   unfold coveredMana
-  dsimp only
-  have hfixed := coverFixedPass_le cost.symbols 0 spend p 0
-  simp only [List.drop_zero, Nat.zero_add] at hfixed
-  have hflex := groupFlexibleSymbols_sum cost
-  have hsplit := listSum_fixed_add_flex cost.symbols.toList
-  have hmv := ManaCost.manaValue_eq_listSum cost
-  rcases hgrp : groupFlexibleSymbols cost with ⟨twobrids, hybrids, baseGeneric⟩
-  rw [hgrp] at hflex
-  dsimp only at hflex ⊢
   split
-  · refine Nat.le_trans (Nat.add_le_add_left (Nat.min_le_right _ _) _) ?_
-    omega
-  · apply solveTwobridsCover_le
-    · rw [← Array.foldl_toList,
-        list_foldl_congr (fun acc (x : Color × Color × Nat) => acc + x.2.2) hybrids.toList 0
-          (fun acc x => by rcases x with ⟨_, _, k⟩; rfl),
-        foldl_add_eq_listSum, Nat.zero_add]
-      exact Nat.le_refl _
-    · omega
-    · rw [← Array.foldl_toList,
-        list_foldl_congr (fun acc (x : Color × Color × Nat) => acc + x.2.2) hybrids.toList 0
-          (fun acc x => by rcases x with ⟨_, _, k⟩; rfl),
-        foldl_add_eq_listSum, Nat.zero_add]
-      omega
+  · exact Nat.min_le_right _ _
+  · split
+    · exact Nat.min_le_right _ _
+    · dsimp only
+      have hfixed := coverFixedPass_le cost.symbols 0 spend p 0
+      simp only [List.drop_zero, Nat.zero_add] at hfixed
+      have hflex := groupFlexibleSymbols_sum cost
+      have hsplit := listSum_fixed_add_flex cost.symbols.toList
+      have hmv := ManaCost.manaValue_eq_listSum cost
+      rcases hgrp : groupFlexibleSymbols cost with ⟨twobrids, hybrids, baseGeneric⟩
+      rw [hgrp] at hflex
+      dsimp only at hflex ⊢
+      split
+      · refine Nat.le_trans (Nat.add_le_add_left (Nat.min_le_right _ _) _) ?_
+        omega
+      · apply solveTwobridsCover_le
+        · rw [← Array.foldl_toList,
+            list_foldl_congr (fun acc (x : Color × Color × Nat) => acc + x.2.2) hybrids.toList 0
+              (fun acc x => by rcases x with ⟨_, _, k⟩; rfl),
+            foldl_add_eq_listSum, Nat.zero_add]
+          exact Nat.le_refl _
+        · omega
+        · rw [← Array.foldl_toList,
+            list_foldl_congr (fun acc (x : Color × Color × Nat) => acc + x.2.2) hybrids.toList 0
+              (fun acc x => by rcases x with ⟨_, _, k⟩; rfl),
+            foldl_add_eq_listSum, Nat.zero_add]
+          omega
 
 end ManaPool
 

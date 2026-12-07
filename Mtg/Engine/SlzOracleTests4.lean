@@ -69,7 +69,7 @@ private def slzMain4 : Game :=
 #guard (slzRuling 2516).comment.contains "{T}: Add {B}"
 #guard (slzRuling 2517).comment.contains "Magus of the Moon"
 
-/- Ruling 2481 & shared Chromatic Orrery `{C}` ruling:
+/- Ruling 2481 & CR 107.4c / 609.4b (`Chromatic Orrery`):
 Chromatic Orrery lets you spend colorless mana as colored mana (e.g., cast Grizzly Bears
 with {C}{C}), STILL requires actual {C} for {C} costs, and its {5},{T} ability draws a
 card for each color among permanents you control (max 5; colorless artifacts don't add a color). -/
@@ -93,6 +93,42 @@ card for each color among permanents you control (max 5; colorless artifacts don
   let gC2 := Idle.settle (mustApply gC1 ⟨0⟩ .pay) 10
   let cannotPayCWithG := (gC2.handObjects ⟨0⟩).any (·.name == "Colorless Test") && handSize gC2 ⟨0⟩ == 1
   castWithColorless && drew1Color && cannotPayCWithG
+
+/- CR 107.4f & 609.4b (`Chromatic Orrery` + Phyrexian Suspend & colored Ward):
+With Chromatic Orrery in play, a `Suspend 2—{U/P}` card can STILL be suspended by paying
+2 life with 0 mana (CR 107.4f), OR by paying `{C}` as `{U}` when at 1 life (CR 609.4b);
+and a colored `Ward {U}` cost can be paid with `{C}`. -/
+#guard
+  let phyrSusp := fromOracle ["Phyrexian Suspend Test", "{3}{U}", "Sorcery", "Suspend 2—{U/P}", "Draw a card."]
+  let gBase := addPermanent (addToHand slzMain4 phyrSusp ⟨0⟩) chromaticOrrery ⟨0⟩ ⟨0⟩
+  let ps := handCardNamed gBase ⟨0⟩ "Phyrexian Suspend Test"
+  -- 1. 0 mana + 20 life: suspends via CR 107.4f (pays 2 life -> 18)
+  let gPayLife := mustApply gBase ⟨0⟩ (.suspend ps.id)
+  let payLifeOk :=
+    gBase.hasGameStatePriorityAction ⟨0⟩ &&
+    (gPayLife.player ⟨0⟩).life == 18 &&
+    (gPayLife.zoneObjects .exile).any (fun o => o.name == "Phyrexian Suspend Test" && o.status.time == 2)
+  -- 2. At 1 life (cannot pay 2 life) + {C} in pool: suspends via CR 609.4b ({C} as {U}, life stays 1)
+  let g1Life := (gBase.loseLife ⟨0⟩ 19).addMana ⟨0⟩ .colorless 1
+  let gPayC := mustApply g1Life ⟨0⟩ (.suspend ps.id)
+  let payCOk :=
+    g1Life.hasGameStatePriorityAction ⟨0⟩ &&
+    (gPayC.player ⟨0⟩).life == 1 &&
+    (gPayC.zoneObjects .exile).any (fun o => o.name == "Phyrexian Suspend Test" && o.status.time == 2)
+  -- 3. At 1 life with 0 mana and no untapped mana sources (tap Orrery): cannot suspend
+  let orrB := namedPermanent gBase "Chromatic Orrery"
+  let gBroke := (gBase.loseLife ⟨0⟩ 19).becomeTapped orrB
+  let brokeRejected := !gBroke.hasGameStatePriorityAction ⟨0⟩ && !(gBroke.apply ⟨0⟩ (.suspend ps.id)).isOk
+  -- 4. Paying colored Ward {U} using {C} with Chromatic Orrery in play
+  let wardCre := fromOracle ["Ward Blue Bear", "{1}{U}", "Creature — Bear", "2/2", "Ward {U}"]
+  let gW0 := addPermanent (addPermanent (addToHand ((withRedMana slzMain4 ⟨0⟩ 1).addMana ⟨0⟩ .colorless 1)
+    shock ⟨0⟩) chromaticOrrery ⟨0⟩ ⟨0⟩) wardCre ⟨1⟩ ⟨1⟩
+  let sh := handCardNamed gW0 ⟨0⟩ "Shock"
+  let wb := namedPermanent gW0 "Ward Blue Bear"
+  let gW1 := passBoth (mustApply (proposeTargeted gW0 ⟨0⟩ sh.id (.permanent wb.id)) ⟨0⟩ .pay)
+  let gW2 := Idle.settle (mustApply gW1 ⟨0⟩ .payGeneric) 20
+  let wardWithCOk := !onBattlefield gW2 "Ward Blue Bear"
+  payLifeOk && payCOk && brokeRejected && wardWithCOk
 
 /- Rulings 2482–2483 (`Cloud Key`):
 Choose card type (artifact/creature/enchantment/instant/sorcery) as it enters; spells of

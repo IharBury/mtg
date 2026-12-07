@@ -169,7 +169,8 @@ def prepareManaSource (g : Game) (src : GameObject) (types : Array ManaType)
         maxSpendable := finalMax
       }
 
-/-- Parsed representation of a `ManaCost` for compact 6-type min-cost max-flow. -/
+/-- Parsed representation of a `ManaCost` for compact 6-type min-cost max-flow,
+carrying CR 609.4b any-color spending flags (`anyColor` / `wildMask`). -/
 structure ParsedManaCost where
   fixedNeed : ManaVec
   /-- Distinct unordered hybrid pairs `(min a b, max a b, multiplicity)`. -/
@@ -178,9 +179,13 @@ structure ParsedManaCost where
   twobrids : Array (Nat × Nat)
   genericNeed : Nat
   minUnits : Nat
+  /-- Any mana (including `{C}`) may be spent as any color `0..4` (CR 609.4b). -/
+  anyColor : Bool := false
+  /-- Bitmask of colors `0..4` that may be spent as any color `0..4` (CR 609.4b). -/
+  wildMask : Nat := 0
 deriving Inhabited
 
-def parseManaCost (cost : ManaCost) : ParsedManaCost := Id.run do
+def parseManaCost (cost : ManaCost) (spend : ManaSpend := {}) : ParsedManaCost := Id.run do
   let mut fixed := manaVecZero
   let mut hybs : Array (Nat × Nat × Nat) := #[]
   let mut tbs : Array (Nat × Nat) := #[]
@@ -218,7 +223,14 @@ def parseManaCost (cost : ManaCost) : ParsedManaCost := Id.run do
       gen := gen + n
       minU := minU + n
     | .x => pure ()
-  return { fixedNeed := fixed, hybrids := hybs, twobrids := tbs, genericNeed := gen, minUnits := minU }
+  let wildMask : Nat :=
+    if spend.spendAsAnyColor || spend.spendColorAsAny.isColorless then 0
+    else Color.all.foldl (fun m c =>
+      if spend.spendColorAsAny.contains c then m ||| (1 <<< manaTypeIdx (.colored c)) else m) 0
+  return {
+    fixedNeed := fixed, hybrids := hybs, twobrids := tbs, genericNeed := gen, minUnits := minU
+    anyColor := spend.spendAsAnyColor, wildMask
+  }
 
 private structure FlowEdge where
   to : Nat
@@ -240,7 +252,8 @@ private def flowInf : Int := 1000000000000
 plus an initial spendable mana vector, returning `(minCost, bucketTypeFlows)`
 when the full demand is satisfiable. -/
 private def solveSingleUnitFlow (basePoolVec : ManaVec) (buckets : Array SingleBucket)
-    (fixedNeed : ManaVec) (hybrids : Array (Nat × Nat × Nat)) (genericNeed : Nat) :
+    (fixedNeed : ManaVec) (hybrids : Array (Nat × Nat × Nat)) (genericNeed : Nat)
+    (anyColor : Bool := false) (wildMask : Nat := 0) :
     Option (Int × Array (Array Nat)) := Id.run do
   let hybTotal := hybrids.foldl (fun acc (_, _, c) => acc + c) 0
   let totalNeed := manaVecTotal fixedNeed + hybTotal + genericNeed
@@ -295,6 +308,22 @@ private def solveSingleUnitFlow (basePoolVec : ManaVec) (buckets : Array SingleB
           edges := es''; adj := ad''
           row := row.set! t (some eIdx)
       bucketTypeEdges := bucketTypeEdges.set! k row
+  -- CR 609.4b: wildcard mana-spending edges between Mana nodes (`W..G` = 0..4, `C` = 5).
+  -- Never target node 5 (`{C}`), since colorless is not a color (CR 107.4c).
+  -- Positive unit cost (1) avoids 0-cost cycles and prefers natural color when both exist.
+  if anyColor then
+    for t in [0:6] do
+      for dst in [0:5] do
+        if t != dst then
+          let (_, es', ad') := addEdge (manaBase + t) (manaBase + dst) totalNeed 1 edges adj
+          edges := es'; adj := ad'
+  else if wildMask != 0 then
+    for src in [0:5] do
+      if ((wildMask >>> src) &&& 1) == 1 then
+        for dst in [0:5] do
+          if src != dst then
+            let (_, es', ad') := addEdge (manaBase + src) (manaBase + dst) totalNeed 1 edges adj
+            edges := es'; adj := ad'
   -- Mana -> Sink for fixed colored/colorless demands
   for t in [0:6] do
     let need := fixedNeed[t]!
@@ -375,6 +404,7 @@ partial def solveFlowForParsedCost (basePoolVec : ManaVec)
     (findMinCost : Bool := false) : Option (Int × Array (Array Nat)) :=
   if pc.twobrids.isEmpty then
     solveSingleUnitFlow basePoolVec buckets pc.fixedNeed pc.hybrids pc.genericNeed
+      (anyColor := pc.anyColor) (wildMask := pc.wildMask)
   else
     let maxSupply := manaVecTotal basePoolVec + buckets.foldl (fun acc b => acc + b.cap) 0
     let hybTotal := pc.hybrids.foldl (fun acc (_, _, c) => acc + c) 0
@@ -383,7 +413,8 @@ partial def solveFlowForParsedCost (basePoolVec : ManaVec)
         Option (Int × Array (Array Nat)) :=
       if !findMinCost && best?.isSome then best?
       else if idx ≥ pc.twobrids.size then
-        match solveSingleUnitFlow basePoolVec buckets curFixed pc.hybrids curGen with
+        match solveSingleUnitFlow basePoolVec buckets curFixed pc.hybrids curGen
+            (anyColor := pc.anyColor) (wildMask := pc.wildMask) with
         | none => best?
         | some sol@(c, _) =>
           match best? with
@@ -487,7 +518,7 @@ def canPayFromSources (g : Game) (pool : ManaPool) (cost : ManaCost)
     (spend : ManaSpend := {}) (prop? : Option ProposedSpell := none) : Bool :=
   if pool.canPay cost spend then true
   else
-    let pc := parseManaCost cost
+    let pc := parseManaCost cost spend
     let poolVec := pool.spendableVec spend
     let prepared := sources.toArray.filterMap fun (src, types) =>
       g.prepareManaSource src types cost spend prop? (needSingleTapResolution := false)
@@ -504,16 +535,16 @@ def canPaySpellCostFromSources (g : Game) (p : PlayerId) (spellObj : GameObject)
   let originZone : ZoneKind :=
     castFromZone.getD (match prop? with | some pr => pr.original.zone.kind | none => spellObj.zone.kind)
   let spend : ManaSpend :=
-    { spell := true, fromHand := fromHand
-      castFromZone := some originZone
-      supertypes := g.supertypes spellObj
-      types := g.types spellObj
-      subtypes := g.subtypes spellObj
-      isCommander := spellObj.isCommander }
+    g.withSpendAsAnyColor p
+      { spell := true, fromHand := fromHand
+        castFromZone := some originZone
+        supertypes := g.supertypes spellObj
+        types := g.types spellObj
+        subtypes := g.subtypes spellObj
+        isCommander := spellObj.isCommander } none
   let sources :=
     ((g.manaSources p).filter (fun (src, _) => !excludeIds.contains src.id)).toList
-  let effCost := g.effectiveSpendCost p cost none
-  g.canPayFromSources (g.player p).manaPool effCost sources spend (prop? := prop?)
+  g.canPayFromSources (g.player p).manaPool cost sources spend (prop? := prop?)
 
 /-- Multi-choice `canPayFromSources` counterpart of `canPayAnnouncedAdditional`:
 whether `p` can satisfy `o`'s mandatory behold/sacrifice/discard-or-pay-generic
@@ -543,12 +574,13 @@ def canPayAbilityCostFromSources (g : Game) (p : PlayerId) (o : GameObject)
     (excludeIds : Array ObjectId := #[])
     (prop? : Option ProposedSpell := none) : Bool :=
   let spend : ManaSpend :=
-    if isTurnFaceUp then {}
-    else ManaSpend.forAbility (g.types o) (g.supertypes o) (g.subtypes o) (equip := ab.isEquip)
+    g.withSpendAsAnyColor p
+      (if isTurnFaceUp then {}
+       else ManaSpend.forAbility (g.types o) (g.supertypes o) (g.subtypes o) (equip := ab.isEquip))
+      (forSource? := if isTurnFaceUp then none else some o.id)
   let sources :=
     ((g.manaSources p).filter (fun (src, _) => !excludeIds.contains src.id)).toList
-  let effCost := g.effectiveSpendCost p cost (if isTurnFaceUp then none else some o.id)
-  g.canPayFromSources (g.player p).manaPool effCost sources spend (prop? := prop?)
+  g.canPayFromSources (g.player p).manaPool cost sources spend (prop? := prop?)
 
 /-- Shared Morph face-down cast legality check (CR 702.37a,c / 708.2) parameterized
 by the caller's cost-affordability predicate `canPay morphObj perm?`. -/
@@ -658,6 +690,7 @@ def maxAffordableX (g : Game) (p : PlayerId) (cost : ManaCost)
     | some id => if excludeIds.contains id then excludeIds else excludeIds.push id
     | none => excludeIds
   let rawSources := (g.manaSources p).filter (fun (src, _) => !ids.contains src.id)
+  let spend := g.withSpendAsAnyColor p spend (forSource? := prop?.bind (·.sourceId))
   let pool := (g.player p).manaPool
   let poolVec := pool.spendableVec spend
   let costAt (x : Nat) : ManaCost :=
@@ -672,7 +705,7 @@ def maxAffordableX (g : Game) (p : PlayerId) (cost : ManaCost)
   let probeCap := maxPossibleMana + 4096
   let canPayAt (x : Nat) : Bool :=
     let cx := costAt x
-    let pc := parseManaCost cx
+    let pc := parseManaCost cx spend
     pc.minUnits ≤ maxPossibleMana &&
       (pool.canPay cx spend || canPayPrepared poolVec prepared pc)
   if (costForX?.isNone && !cost.containsX) ||

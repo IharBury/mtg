@@ -360,6 +360,51 @@ like Hullbreaker Horror) and skips straight to cleanup, advancing to opponent's 
     !onBattlefield g3 "Hullbreaker Horror" &&
     g3.turnNumber == turn0 + 1 && g3.activePlayer == ⟨1⟩
 
+/- CR 725.1b–d (`Obeka, Brute Chronologist`):
+Ending the turn checks state-based actions (725.1c) BEFORE removing creatures from combat
+and expiring "until end of combat" effects (725.1d). An attacking 2/2 with 2 marked damage
+kept at 2/3 by either an attacking-only static bonus or an "until end of combat" boost
+survives 725.1c and has its damage cleared during the skipped-to cleanup step! -/
+#guard
+  -- Case 1: static "+0/+1" while attacking
+  let atkBuff := fromOracle ["Attacking Shield", "{1}", "Enchantment",
+    "Attacking creatures you control get +0/+1."]
+  let g0 := addPermanent (addPermanent (addPermanent (addToHand slzMain3 shock ⟨1⟩)
+    obekaBruteChronologist ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩) atkBuff ⟨0⟩ ⟨0⟩
+  let bear := namedPermanent g0 "Grizzly Bears"
+  let obeka := namedPermanent g0 "Obeka, Brute Chronologist"
+  let gAtk := withRedMana
+    (mustApply (skipToPending g0 .declareAttackers 40) ⟨0⟩ (.declareAttackers #[bear.id] (some ⟨1⟩))) ⟨1⟩ 1
+  -- Pass priority to opponent, opponent Shocks attacking 2/3 Bears for 2 damage, Shock resolves!
+  let gP1 := mustApply gAtk ⟨0⟩ .pass
+  let sh := handCardNamed gP1 ⟨1⟩ "Shock"
+  let gShocked := passBoth (mustApply (proposeTargeted gP1 ⟨1⟩ sh.id (.permanent bear.id)) ⟨1⟩ .pay)
+  let bearsAttackingAndDamaged :=
+    gShocked.toughness (namedPermanent gShocked "Grizzly Bears") == 3 &&
+    (namedPermanent gShocked "Grizzly Bears").status.damage == 2
+  -- P0 activates Obeka and ends the turn during declare attackers
+  let gEnd1 := Idle.settle (mustApply (passBoth (mustApply gShocked ⟨0⟩ (.activate obeka.id 0))) ⟨0⟩ .accept) 40
+  let case1Survived := onBattlefield gEnd1 "Grizzly Bears" && gEnd1.activePlayer == ⟨1⟩
+  -- Case 2: "until end of combat" +0/+1 boost
+  let combatGuard := fromOracle ["Combat Guard", "{W}", "Instant",
+    "Target creature gets +0/+1 until end of combat."]
+  let g20 := addPermanent (addPermanent
+    (addToHand (addToHand slzMain3 combatGuard ⟨0⟩) shock ⟨1⟩)
+    obekaBruteChronologist ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩
+  let bear2 := namedPermanent g20 "Grizzly Bears"
+  let obeka2 := namedPermanent g20 "Obeka, Brute Chronologist"
+  let g2Atk := withRedMana (withWhiteMana
+    (mustApply (skipToPending g20 .declareAttackers 40) ⟨0⟩ (.declareAttackers #[bear2.id] (some ⟨1⟩)))
+    ⟨0⟩ 1) ⟨1⟩ 1
+  let cg := handCardNamed g2Atk ⟨0⟩ "Combat Guard"
+  let g2Buffed := passBoth (mustApply (proposeTargeted g2Atk ⟨0⟩ cg.id (.permanent bear2.id)) ⟨0⟩ .pay)
+  let g2P1 := mustApply g2Buffed ⟨0⟩ .pass
+  let sh2 := handCardNamed g2P1 ⟨1⟩ "Shock"
+  let g2Shocked := passBoth (mustApply (proposeTargeted g2P1 ⟨1⟩ sh2.id (.permanent bear2.id)) ⟨1⟩ .pay)
+  let gEnd2 := Idle.settle (mustApply (passBoth (mustApply g2Shocked ⟨0⟩ (.activate obeka2.id 0))) ⟨0⟩ .accept) 40
+  let case2Survived := onBattlefield gEnd2 "Grizzly Bears" && gEnd2.activePlayer == ⟨1⟩
+  bearsAttackingAndDamaged && case1Survived && case2Survived
+
 /- Ruling 2479 (`Raffine, Scheming Seer` — Connive X):
 Attacking with 2 creatures triggers Raffine: target attacking creature connives 2
 (draw 2, discard 2, +1/+1 counter for each nonland card discarded). -/

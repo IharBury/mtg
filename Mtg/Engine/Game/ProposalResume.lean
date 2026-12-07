@@ -1530,13 +1530,12 @@ def payAndFinishProposedSpellWith (g : Game) (drain : TrampolineDrain)
     (prop : ProposedSpell) (alwaysGrantPriorityOnReverse : Bool := false) :
     Except String Game := do
   let spend := g.proposedManaSpend prop
-  let effCost := g.effectiveSpendCost prop.caster prop.cost (forSource? := prop.sourceId)
   let doReverse : Except String Game :=
     if alwaysGrantPriorityOnReverse then
       pure (g.reverseProposedSpellWith drain (resumeContinuation := true) (alwaysGrantPriority := true))
     else
       g.reverseProposedSpell?With drain (resumeContinuation := true)
-  if !(g.player prop.caster).manaPool.canPay effCost spend ||
+  if !(g.player prop.caster).manaPool.canPay prop.cost spend ||
       !g.sourceStillPayable prop ||
       !g.canPayLife prop.caster prop.payLife then
     return (← doReverse)
