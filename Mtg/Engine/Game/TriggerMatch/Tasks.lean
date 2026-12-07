@@ -263,6 +263,8 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
       | some (.afterSurveilLoop rem ..)
       | some (.afterProliferateLoop rem ..)
       | some (.afterDiscoverPlayersLoop rem ..)
+      | some (.afterFlipCoinLoop rem ..)
+      | some (.afterRollDieLoop rem ..)
       | some (.afterConjureLoop rem ..)
       | some (.afterCreateTokensLoop rem ..) =>
         rem.any fun pid => departingPlayer? != some pid && g.stillInGame pid

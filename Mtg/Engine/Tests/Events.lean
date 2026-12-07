@@ -12,6 +12,7 @@ import Mtg.Engine.Tests.Events.Part2a
 import Mtg.Engine.Tests.Events.Part2b
 import Mtg.Engine.Tests.Events.Part2c
 import Mtg.Engine.Tests.Events.Part2d
+import Mtg.Engine.Tests.Events.Part2e
 import Mtg.Engine.Tests.Events.Part3a
 import Mtg.Engine.Tests.Events.Part3b
 import Mtg.Engine.Tests.Events.Part3c
@@ -47,6 +48,7 @@ import Mtg.Engine.Tests.Events.Part12
 import Mtg.Engine.Tests.Events.Part13
 import Mtg.Engine.Tests.Events.Part14
 import Mtg.Engine.Tests.Events.Part15
+import Mtg.Engine.Tests.Events.Part15b
 import Mtg.Engine.Tests.Events.Part16
 import Mtg.Engine.Tests.Events.Part17
 import Mtg.Engine.Tests.Events.Part18
@@ -70,6 +72,8 @@ import Mtg.Engine.Tests.Events.Part28h
 import Mtg.Engine.Tests.Events.Part28i
 import Mtg.Engine.Tests.Events.Part28j
 import Mtg.Engine.Tests.Events.Part28k
+import Mtg.Engine.Tests.Events.Part28l
+import Mtg.Engine.Tests.Events.Part28m
 
 /-!
 # Game events

@@ -1,5 +1,6 @@
 import Mtg.Engine.Tests.CardModelGuards
-import Mtg.Engine.Tests.CardGuards
+import Mtg.Engine.Tests.CardGuardsA
+import Mtg.Engine.Tests.CardGuardsB
 import Mtg.Engine.Tests.CatalogGuards
 import Mtg.Engine.Tests.CatalogHobbitGuards
 import Mtg.Engine.Tests.GameGuards
@@ -14,7 +15,7 @@ This module re-exports the `Mtg.Engine.Tests.*` files. Declarations stay in
 keep working.
 
 - `CardModelGuards`: `Mtg.Engine.CardModel` value/AST `#guard`s (relocated out of precompiled `CardModel`)
-- `CardGuards`: cross-abstraction `Mtg.Engine.Card` `#guard` regression tests (relocated out of precompiled `OracleParser`)
+- `CardGuardsA`, `CardGuardsB`: parallel shards of cross-abstraction `Mtg.Engine.Card` `#guard` regression tests (relocated out of precompiled `OracleParser`)
 - `CatalogGuards`: core `Catalog.lean` helper and individual-card spot `#guard`s (relocated out of catalog modules)
 - `CatalogHobbitGuards`: `Catalog/Hobbit.lean` & `Catalog/HobbitEternal.lean` parse `#guard`s (relocated so `Catalog/` has zero dependency on `Tests/Builders`)
 - `GameGuards`: `Mtg.Engine.Game` / `Deck` / `Rng` `#guard`s (relocated out of precompiled `Game`)

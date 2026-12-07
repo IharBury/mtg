@@ -2,6 +2,7 @@ import Mtg.Engine.OracleData
 import Mtg.Engine.Tests.OracleDataGuards
 import Mtg.Engine.OracleRulingTests
 import Mtg.Engine.OracleRulingTests2
+import Mtg.Engine.OracleRulingTests2b
 import Mtg.Engine.OracleRulingTests3
 import Mtg.Engine.OracleRulingTests4
 import Mtg.Engine.MshOracleTests

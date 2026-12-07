@@ -14,41 +14,59 @@ namespace Game
 
 /-! ### Action Family 8: `stack` -/
 
-def execStack (g : Game) (ctx : InterpCtx) (op : StackOp) : Game :=
-  let env := interpEnv g ctx
-  let cause := interpCause g ctx
+/-- Pause-safe multi-spell `.counterStack` (`ifMatchingToBattlefield? = some pred`) loop
+so a later matching spell does not move onto the battlefield while an earlier spell's
+CR 616.1 ETB replacement pause is open (CR 616.1). -/
+def execCounterStackMatchingLoopStep (g : Game) (ctx : InterpCtx)
+    (remainingIds : Array ObjectId) (exileInstead ifPermCastFree : Bool)
+    (pred : ObjectPred) (cause : EventCause) : Game × Array InterpCont := Id.run do
+  let mut g := g
+  for i in [0:remainingIds.size] do
+    if g.sbaPaused then
+      return (g, #[.afterCounterStackMatchingLoop (remainingIds.extract i remainingIds.size)
+        exileInstead ifPermCastFree pred cause])
+    let oid := remainingIds[i]!
+    let rem := remainingIds.extract (i + 1) remainingIds.size
+    if let some o := g.findObject? oid then
+      if o.zone == .stack then
+        let env := interpEnv g ctx
+        let prevPending := g.pending
+        if o.abilityEffect.isSome || o.triggeredAbility.isSome then
+          g := g.counterStackSpell o.id (exilePermanent := exileInstead)
+            (grantFreeCast := ifPermCastFree) (controller := some ctx.controller)
+        else if (g.staticAbilities o).any (fun ab =>
+            ab.anyRule fun _ r => match r with | .play (.spellCantBeCountered none) => true | _ => false) ||
+            g.uncounterableThisCast o then
+          g := g.logMsg s!"{g.name o} can't be countered"
+        else if !o.isCopy && EvalExpr.evalObjectPred g env (.live o) pred then
+          let name := g.name o
+          let msg := s!"{name} is countered and put onto the battlefield under {(g.player ctx.controller).name}'s control"
+          let (g1, _) := g.move o.id .battlefield (some ctx.controller)
+            (verb := some .counter) (actor := some ctx.controller) (cause := some cause)
+          g :=
+            if g1.sbaPaused then
+              g1.chainWork (.finishPostStep (.enteredBattlefieldSilent o.id false (some msg)))
+            else
+              match g1.followMovedToZone? o.id (· == .battlefield) with
+              | some entered => (g1.logMsg msg).afterPermanentEnters entered
+              | none => g1
+        else
+          g := g.counterStackSpell o.id (exilePermanent := exileInstead)
+            (grantFreeCast := ifPermCastFree) (controller := some ctx.controller)
+        if (g.sbaPaused || (g.pending != prevPending && g.pending != .none)) && !rem.isEmpty then
+          return (g, #[.afterCounterStackMatchingLoop rem exileInstead ifPermCastFree pred cause])
+  return (g, #[])
+
+private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause : EventCause)
+    (op : StackOp) : Game :=
   match op with
-  | .counterStack objsExpr exileInstead ifPermCastFree ifMatchingToBattlefield? =>
+  | .counterStack objsExpr exileInstead ifPermCastFree _ =>
     let objs := resolveLiveObjects g env objsExpr
     objs.foldl (fun g o =>
       if o.zone != .stack then g
       else
-        match ifMatchingToBattlefield? with
-        | some pred =>
-          if o.abilityEffect.isSome || o.triggeredAbility.isSome then
-            g.counterStackSpell o.id (exilePermanent := exileInstead)
-              (grantFreeCast := ifPermCastFree) (controller := some ctx.controller)
-          else if (g.staticAbilities o).any (fun ab =>
-              ab.anyRule fun _ r => match r with | .play (.spellCantBeCountered none) => true | _ => false) ||
-              g.uncounterableThisCast o then
-            g.logMsg s!"{g.name o} can't be countered"
-          else if !o.isCopy && EvalExpr.evalObjectPred g env (.live o) pred then
-            let name := g.name o
-            let msg := s!"{name} is countered and put onto the battlefield under {(g.player ctx.controller).name}'s control"
-            let (g, _) := g.move o.id .battlefield (some ctx.controller)
-              (verb := some .counter) (actor := some ctx.controller) (cause := some cause)
-            if g.sbaPaused then
-              g.chainWork (.finishPostStep (.enteredBattlefieldSilent o.id false (some msg)))
-            else
-              match g.followMovedToZone? o.id (· == .battlefield) with
-              | some entered => (g.logMsg msg).afterPermanentEnters entered
-              | none => g
-          else
-            g.counterStackSpell o.id (exilePermanent := exileInstead)
-              (grantFreeCast := ifPermCastFree) (controller := some ctx.controller)
-        | none =>
-          g.counterStackSpell o.id (exilePermanent := exileInstead)
-            (grantFreeCast := ifPermCastFree) (controller := some ctx.controller)) g
+        g.counterStackSpell o.id (exilePermanent := exileInstead)
+          (grantFreeCast := ifPermCastFree) (controller := some ctx.controller)) g
   | .copyStackObject objsExpr copiesExpr mayNewTargets =>
     let copiesN := (EvalExpr.evalValue g env copiesExpr).toNat
     if copiesN == 0 then g
@@ -233,6 +251,20 @@ def execStack (g : Game) (ctx : InterpCtx) (op : StackOp) : Game :=
       else
         g.logMsg s!"{g.name spell} is no longer on the stack"
     | none => g
+
+def execStackWithConts (g : Game) (ctx : InterpCtx) (op : StackOp) : Game × Array InterpCont :=
+  let env := interpEnv g ctx
+  let cause := interpCause g ctx
+  match op with
+  | .counterStack objsExpr exileInstead ifPermCastFree (some pred) =>
+    let objs := resolveLiveObjects g env objsExpr
+    execCounterStackMatchingLoopStep g ctx (objs.map (·.id)) exileInstead ifPermCastFree pred cause
+  | _ => (execStackNoPause g ctx env cause op, #[])
+
+def execStack (g : Game) (ctx : InterpCtx) (op : StackOp) : Game :=
+  let (g1, conts) := execStackWithConts g ctx op
+  if conts.isEmpty then g1
+  else g1.chainTask (.interp { ctx, queue := #[], stack := conts })
 
 end Game
 end Mtg.Engine

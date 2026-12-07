@@ -3,6 +3,8 @@ import Mtg.Engine.Card.CardRepr
 import Mtg.Engine.Card.NamedCards
 import Mtg.Engine.Catalog.Supported
 import Mtg.Engine.OracleData
+import Mtg.Demo.DeckList
+import Mtg.Demo.WelcomeDecks
 
 /-!
 Native full-catalog verification gate:
@@ -11,12 +13,15 @@ Native full-catalog verification gate:
   card names, `modellingError? == none`, FRA prepare-face completeness, and
   structural `parseOracleCard (renderFullOracle c) == .ok c` round-trips across
   all cards in `supportedCatalogCards`.
+- Verifies full-catalog `Mtg.Demo.supportedCard?` lookups and
+  `Mtg.Demo.parseDeckList` round-trip over `Mtg.Demo.hobbitRed`.
 - Verifies catalog-to-ruling card-name coverage across MSH, FRA, FRC, TRK, TRC,
   and SDS against `uniqueOracleRulings`.
 -/
 
 open Mtg.Engine
 open Mtg.Engine.Catalog
+open Mtg.Demo
 
 def expect (name : String) (text : String) (ok : CardDef → Bool) : IO Nat := do
   match parseOracleCard text with
@@ -151,6 +156,20 @@ def main : IO UInt32 := do
     "Codie, Vociferous Codex", "Library of Leng", "Necrodominance", "Root Maze"
   ] do
     fails := fails + (← checkInvariant s!"supported catalog contains {nm}" (allNames.contains nm))
+
+  -- Full-catalog `DeckList` lookups & Welcome Deck round-trip (relocated from `Demo/DeckTests` & `Demo/Check9a`)
+  fails := fails + (← checkInvariant "supportedCard? full-catalog lookups"
+    ((supportedCard? "Lightning Bolt").isSome &&
+      (supportedCard? "lightning bolt").isSome &&
+      (supportedCard? "Mountain").isSome &&
+      (supportedCard? "Bofur, Reliable Guardian").isSome &&
+      (supportedCard? "Elvish Archdruid").isSome &&
+      (supportedCard? "Black Lotus").isNone &&
+      (supportedCard? "Treasure").isNone))
+  fails := fails + (← checkInvariant "parseDeckList hobbitRed round-trip"
+    (match parseDeckList (hobbitRed.map (·.name)) with
+      | .ok cards => cards.size == 40 && cards.map (·.name) == hobbitRed.map (·.name)
+      | .error _ => false))
 
   -- FRA prepare faces are fully parsed (no unmodeled prepare-face spellEffect)
   fails := fails + (← checkInvariant "FRA prepare faces have spellEffect"

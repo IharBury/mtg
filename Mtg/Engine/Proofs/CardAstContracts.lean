@@ -1,0 +1,382 @@
+import Mtg.Engine.Card.CardDef
+
+/-!
+# Targeting, Keyword Expansion & `CardDef` Contract Proofs (`Mtg.Engine.Proofs.CardAstContracts`)
+
+Non-precompiled Tier-B kernel-checked post-condition theorems for `CountRange`,
+`TargetSpec`, `KeywordAbility.expand`, `beqCardDef`, and `CardDef.withKeyword`.
+-/
+
+namespace Mtg.Engine
+
+/-! ### `Targeting` Post-Conditions -/
+
+namespace CountRange
+
+theorem ofBounds_min_le_maxCount? (minN maxN m : Nat)
+    (hm : (CountRange.ofBounds minN maxN).maxCount? = some m) :
+    (CountRange.ofBounds minN maxN).minCount ≤ m := by
+  by_cases h0 : minN = 0
+  · simp [ofBounds, h0, minCount, maxCount?] at hm ⊢
+  · by_cases heq : minN = max minN maxN
+    · have hbeq : (minN == max minN maxN) = true := beq_iff_eq.mpr heq
+      simp only [ofBounds, beq_false_of_ne h0, Bool.false_eq_true, ↓reduceIte, hbeq,
+        minCount, maxCount?, Option.some.injEq] at hm ⊢
+      omega
+    · have hbeq : (minN == max minN maxN) = false := beq_false_of_ne heq
+      simp only [ofBounds, beq_false_of_ne h0, Bool.false_eq_true, ↓reduceIte, hbeq,
+        minCount, maxCount?, Option.some.injEq] at hm ⊢
+      omega
+
+theorem ofBounds_min_le_max (minN maxN : Nat) (fallback : Nat := 100) :
+    (CountRange.ofBounds minN maxN).minCount ≤ (CountRange.ofBounds minN maxN).maxCount fallback := by
+  unfold maxCount
+  unfold ofBounds
+  dsimp only
+  split
+  · simp [minCount, maxCount?]
+  · split
+    · simp [minCount, maxCount?]
+    · simp [minCount, maxCount?]; omega
+
+end CountRange
+
+namespace TargetSpec
+
+theorem resolveChosenXBounds_slots_size (ts : TargetSpec) (x : Nat) :
+    (ts.resolveChosenXBounds x).slots.size = ts.slots.size := by
+  simp [resolveChosenXBounds]
+
+theorem resolveEventAmountBounds_slots_size (ts : TargetSpec) (amt : Nat) :
+    (ts.resolveEventAmountBounds amt).slots.size = ts.slots.size := by
+  simp [resolveEventAmountBounds]
+
+private def slotsWidthSumFrom (slots : Array TargetSlot) (i : Nat) : Nat :=
+  if h : i < slots.size then
+    slots[i].width + slotsWidthSumFrom slots (i + 1)
+  else 0
+termination_by slots.size - i
+
+private theorem slotsWidthSumFrom_lt (slots : Array TargetSlot) {i : Nat} (h : i < slots.size) :
+    slotsWidthSumFrom slots i = slots[i].width + slotsWidthSumFrom slots (i + 1) := by
+  rw [slotsWidthSumFrom.eq_def]
+  simp [h]
+
+private theorem slotsWidthSumFrom_ge (slots : Array TargetSlot) {i : Nat} (h : ¬ i < slots.size) :
+    slotsWidthSumFrom slots i = 0 := by
+  rw [slotsWidthSumFrom.eq_def]
+  simp [h]
+
+private theorem foldl_width_eq_add_sumFrom (slots : Array TargetSlot) (i acc : Nat) :
+    (slots.toList.drop i).foldl (fun a s => a + s.width) acc = acc + slotsWidthSumFrom slots i := by
+  by_cases h : i < slots.size
+  · rw [slotsWidthSumFrom_lt slots h]
+    have hdrop : slots.toList.drop i = slots[i] :: slots.toList.drop (i + 1) :=
+      List.drop_eq_getElem_cons (by simpa using h)
+    rw [hdrop, List.foldl_cons, foldl_width_eq_add_sumFrom slots (i + 1)]
+    omega
+  · rw [slotsWidthSumFrom_ge slots h]
+    have hge : slots.toList.length ≤ i := by simpa using Nat.le_of_not_lt h
+    rw [List.drop_of_length_le hge]
+    simp
+termination_by slots.size - i
+
+private theorem totalPositions_eq_sumFrom_zero (ts : TargetSpec) :
+    ts.totalPositions = slotsWidthSumFrom ts.slots 0 := by
+  unfold totalPositions
+  rw [← Array.foldl_toList]
+  have h := foldl_width_eq_add_sumFrom ts.slots 0 0
+  simpa using h
+
+private theorem posRangeOfSlot_go_bounds (ts : TargetSpec) (slotIdx i cursor : Nat) :
+    (posRangeOfSlot.go ts slotIdx i cursor).1 ≤ (posRangeOfSlot.go ts slotIdx i cursor).2 ∧
+    (posRangeOfSlot.go ts slotIdx i cursor).2 ≤ cursor + slotsWidthSumFrom ts.slots i := by
+  rw [posRangeOfSlot.go.eq_def]
+  split
+  · rename_i h
+    rw [slotsWidthSumFrom_lt ts.slots h]
+    split
+    · dsimp only; omega
+    · have ih := posRangeOfSlot_go_bounds ts slotIdx (i + 1) (cursor + ts.slots[i].width)
+      dsimp only
+      omega
+  · rename_i h
+    rw [slotsWidthSumFrom_ge ts.slots h]
+    simp
+termination_by ts.slots.size - i
+
+theorem posRangeOfSlot_bounds (ts : TargetSpec) (slotIdx : Nat) :
+    let (lo, hi) := ts.posRangeOfSlot slotIdx
+    lo ≤ hi ∧ hi ≤ ts.totalPositions := by
+  rw [totalPositions_eq_sumFrom_zero]
+  have h := posRangeOfSlot_go_bounds ts slotIdx 0 0
+  simpa [posRangeOfSlot] using h
+
+private theorem pushRange_lt (hi p : Nat) (acc : Array Nat) (ub : Nat)
+    (hhi : hi ≤ ub) (hacc : ∀ x ∈ acc, x < ub) :
+    ∀ x ∈ collectCrossSlotPositions.pushRange hi p acc, x < ub := by
+  unfold collectCrossSlotPositions.pushRange
+  split
+  · rename_i hp
+    apply pushRange_lt hi (p + 1) _ ub hhi
+    intro x hx
+    split at hx
+    · exact hacc x hx
+    · rcases Array.mem_push.mp hx with hmem | rfl
+      · exact hacc x hmem
+      · omega
+  · exact hacc
+termination_by hi - p
+
+theorem collectCrossSlotPositions_lt_totalPositions (ts : TargetSpec) (slotIndices : Array Nat) :
+    ∀ pos ∈ ts.collectCrossSlotPositions slotIndices, pos < ts.totalPositions := by
+  unfold collectCrossSlotPositions
+  rw [← Array.foldl_toList]
+  have hfold : ∀ (xs : List Nat) (acc : Array Nat),
+      (∀ x ∈ acc, x < ts.totalPositions) →
+      ∀ x ∈ xs.foldl (fun grp si =>
+        let (lo, hi) := ts.posRangeOfSlot si
+        collectCrossSlotPositions.pushRange hi lo grp) acc, x < ts.totalPositions := by
+    intro xs
+    induction xs with
+    | nil => intro acc hacc; exact hacc
+    | cons si rest ih =>
+      intro acc hacc
+      apply ih
+      have hb := posRangeOfSlot_bounds ts si
+      exact pushRange_lt (ts.posRangeOfSlot si).2 (ts.posRangeOfSlot si).1 acc ts.totalPositions hb.2 hacc
+  exact hfold slotIndices.toList #[] (by simp)
+
+private theorem intraSlotDistinctGroups_go_lt (ts : TargetSpec) (i cursor : Nat)
+    (groups : Array (Array Nat))
+    (hgroups : ∀ grp ∈ groups, ∀ pos ∈ grp, pos < cursor + slotsWidthSumFrom ts.slots i) :
+    ∀ grp ∈ intraSlotDistinctGroups.go ts i cursor groups,
+      ∀ pos ∈ grp, pos < cursor + slotsWidthSumFrom ts.slots i := by
+  unfold intraSlotDistinctGroups.go
+  split
+  · rename_i h
+    have hsum := slotsWidthSumFrom_lt ts.slots h
+    have hnext := intraSlotDistinctGroups_go_lt ts (i + 1) (cursor + ts.slots[i].width)
+      (if ts.slots[i].width > 1 then groups.push ((List.range ts.slots[i].width).toArray.map (· + cursor)) else groups)
+    have hgroups' : ∀ grp ∈ (if ts.slots[i].width > 1 then groups.push ((List.range ts.slots[i].width).toArray.map (· + cursor)) else groups),
+        ∀ pos ∈ grp, pos < cursor + ts.slots[i].width + slotsWidthSumFrom ts.slots (i + 1) := by
+      intro grp hgrp pos hpos
+      split at hgrp
+      · rcases Array.mem_push.mp hgrp with hmem | rfl
+        · have := hgroups grp hmem pos hpos; omega
+        · simp only [Array.mem_map, List.mem_toArray, List.mem_range] at hpos
+          rcases hpos with ⟨k, hk, rfl⟩
+          omega
+      · have := hgroups grp hgrp pos hpos; omega
+    have hres := hnext hgroups'
+    intro grp hgrp pos hpos
+    have := hres grp hgrp pos hpos
+    omega
+  · exact hgroups
+termination_by ts.slots.size - i
+
+theorem distinctPosGroups_lt_totalPositions (ts : TargetSpec) :
+    ∀ grp ∈ ts.distinctPosGroups, ∀ pos ∈ grp, pos < ts.totalPositions := by
+  unfold distinctPosGroups
+  rw [← Array.foldl_toList]
+  have hinit : ∀ grp ∈ ts.intraSlotDistinctGroups, ∀ pos ∈ grp, pos < ts.totalPositions := by
+    rw [totalPositions_eq_sumFrom_zero]
+    have h := intraSlotDistinctGroups_go_lt ts 0 0 #[] (by simp)
+    simpa [intraSlotDistinctGroups] using h
+  have hfold : ∀ (cs : List CrossSlotConstraint) (acc : Array (Array Nat)),
+      (∀ grp ∈ acc, ∀ pos ∈ grp, pos < ts.totalPositions) →
+      ∀ grp ∈ cs.foldl (fun groups c =>
+        if c.relation == .distinct then
+          let grp := ts.collectCrossSlotPositions c.slots
+          if grp.size > 1 then groups.push grp else groups
+        else groups) acc, ∀ pos ∈ grp, pos < ts.totalPositions := by
+    intro cs
+    induction cs with
+    | nil => intro acc hacc; exact hacc
+    | cons c rest ih =>
+      intro acc hacc
+      apply ih
+      intro grp hgrp pos hpos
+      dsimp only at hgrp
+      split at hgrp
+      · split at hgrp
+        · rcases Array.mem_push.mp hgrp with hmem | rfl
+          · exact hacc grp hmem pos hpos
+          · exact collectCrossSlotPositions_lt_totalPositions ts c.slots pos hpos
+        · exact hacc grp hgrp pos hpos
+      · exact hacc grp hgrp pos hpos
+  exact hfold ts.crossSlotConstraints.toList ts.intraSlotDistinctGroups hinit
+
+private theorem slotAtPos?_go_some (ts : TargetSpec) (pos i cursor idx : Nat) (s : TargetSlot) (off : Nat)
+    (hcur : cursor ≤ pos)
+    (hres : slotAtPos?.go ts pos i cursor = some (idx, s, off)) :
+    idx < ts.slots.size ∧ pos < cursor + slotsWidthSumFrom ts.slots i ∧ off < s.width := by
+  unfold slotAtPos?.go at hres
+  split at hres
+  · rename_i h
+    have hsum := slotsWidthSumFrom_lt ts.slots h
+    dsimp only at hres
+    split at hres
+    · rename_i hlt
+      simp only [Option.some.injEq, Prod.mk.injEq] at hres
+      rcases hres with ⟨rfl, rfl, rfl⟩
+      exact ⟨h, by omega, by omega⟩
+    · rename_i hnotlt
+      have ih := slotAtPos?_go_some ts pos (i + 1) (cursor + ts.slots[i].width) idx s off (by omega) hres
+      exact ⟨ih.1, by omega, ih.2.2⟩
+  · cases hres
+termination_by ts.slots.size - i
+
+theorem slotAtPos?_some_lt (ts : TargetSpec) (pos idx : Nat) (s : TargetSlot) (off : Nat)
+    (hres : ts.slotAtPos? pos = some (idx, s, off)) :
+    idx < ts.slots.size ∧ pos < ts.totalPositions ∧ off < s.width := by
+  rw [totalPositions_eq_sumFrom_zero]
+  have h := slotAtPos?_go_some ts pos 0 0 idx s off (Nat.zero_le pos) hres
+  simpa using h
+
+end TargetSpec
+
+/-! ### `KeywordAbility.expand` CR 702.61b / 702.37e Separation -/
+
+namespace KeywordAbility
+
+/-- CR 702.37e / 702.61b: Morph's turn-face-up ability expands into a `SpecialActionSpec`,
+leaving `activatedAbilities` empty so Split second never forbids turning a permanent face up. -/
+theorem expand_morph_specialAction_separation (cost : CostSpec) :
+    (KeywordAbility.expand (.morph cost)).specialActions = #[.turnFaceUp cost] ∧
+    (KeywordAbility.expand (.morph cost)).activatedAbilities = #[] :=
+  ⟨rfl, rfl⟩
+
+/-- CR 702.62a / 116.2f: Suspend from hand expands into a `SpecialActionSpec`,
+leaving `activatedAbilities` empty. -/
+theorem expand_suspend_specialAction_separation (counters : Nat) (cost : CostSpec) :
+    (KeywordAbility.expand (.suspend counters cost)).specialActions = #[.suspendFromHand counters cost] ∧
+    (KeywordAbility.expand (.suspend counters cost)).activatedAbilities = #[] :=
+  ⟨rfl, rfl⟩
+
+end KeywordAbility
+
+/-! ### `CardDef` Equality & Printed-Characteristic Preservation -/
+
+private theorem array_beq_refl {α : Type} [BEq α] (hrefl : ∀ x : α, (x == x) = true)
+    (xs : Array α) : (xs == xs) = true := by
+  show Array.isEqv xs xs (· == ·) = true
+  rw [Array.isEqv_eq_decide]
+  simp [hrefl]
+
+private theorem option_beq_refl {α : Type} [BEq α] (hrefl : ∀ x : α, (x == x) = true)
+    (o : Option α) : (o == o) = true := by
+  cases o with
+  | none => rfl
+  | some x => exact hrefl x
+
+private theorem manaCost_beq_refl (mc : ManaCost) : (mc == mc) = true := by
+  cases mc with
+  | mk syms =>
+    show (syms == syms) = true
+    exact array_beq_refl (fun s => beq_self_eq_true s) syms
+
+private theorem colorSet_beq_refl (cs : ColorSet) : (cs == cs) = true := by
+  cases cs with
+  | mk w u b r g =>
+    cases w <;> cases u <;> cases b <;> cases r <;> cases g <;> rfl
+
+private theorem supertype_beq_refl (s : Supertype) : (s == s) = true := by
+  cases s <;> rfl
+
+private theorem cardType_beq_refl (t : CardType) : (t == t) = true := by
+  cases t <;> rfl
+
+private theorem cardSubtype_beq_refl (s : CardSubtype) : (s == s) = true := by
+  cases s with
+  | mk id => show (id == id) = true; exact beq_self_eq_true id
+
+private theorem printedStat_beq_refl (p : PrintedStat) : (p == p) = true := by
+  cases p with
+  | fixed n => show (n == n) = true; exact beq_self_eq_true n
+  | star k => show (k == k) = true; exact beq_self_eq_true k
+
+private theorem deckLimit_beq_refl (d : DeckLimit) : (d == d) = true := by
+  cases d with
+  | unlimited => rfl
+  | maxCopies n => exact beq_self_eq_true n
+
+/-- Structural reflexivity of `beqCardDef` (and hence `(c == c) = true`) under
+component `BEq` reflexivity for the nested ability/sub-face AST types. -/
+theorem beqCardDef_refl (c : CardDef)
+    (hkw : ∀ k : KeywordAbility, (k == k) = true)
+    (hsa : ∀ s : SpellAbility, (s == s) = true)
+    (haa : ∀ a : ActivatedAbility, (a == a) = true)
+    (hta : ∀ t : TriggeredAbility, (t == t) = true)
+    (hst : ∀ s : StaticAbility, (s == s) = true)
+    (hsf : ∀ sf : SubFace, (sf == sf) = true) :
+    beqCardDef c c = true := by
+  unfold beqCardDef
+  have h01 : (c.name == c.name) = true := beq_self_eq_true _
+  have h02 : (c.manaCost == c.manaCost) = true := manaCost_beq_refl _
+  have h03 : (c.colorIndicator == c.colorIndicator) = true := option_beq_refl colorSet_beq_refl _
+  have h04 : (c.supertypes == c.supertypes) = true := array_beq_refl supertype_beq_refl _
+  have h05 : (c.types == c.types) = true := array_beq_refl cardType_beq_refl _
+  have h06 : (c.subtypes == c.subtypes) = true := array_beq_refl cardSubtype_beq_refl _
+  have h07 : (c.isToken == c.isToken) = true := beq_self_eq_true _
+  have h08 : (c.power == c.power) = true := option_beq_refl printedStat_beq_refl _
+  have h09 : (c.toughness == c.toughness) = true := option_beq_refl printedStat_beq_refl _
+  have h10 : (c.loyalty == c.loyalty) = true := beq_self_eq_true _
+  have h11 : (c.defense == c.defense) = true := beq_self_eq_true _
+  have h12 : (c.handModifier == c.handModifier) = true := beq_self_eq_true _
+  have h13 : (c.lifeModifier == c.lifeModifier) = true := beq_self_eq_true _
+  have h14 : (c.keywords == c.keywords) = true := array_beq_refl hkw _
+  have h15 : (c.spellAbility == c.spellAbility) = true := option_beq_refl hsa _
+  have h16 : (c.activatedAbilities == c.activatedAbilities) = true := array_beq_refl haa _
+  have h17 : (c.triggeredAbilities == c.triggeredAbilities) = true := array_beq_refl hta _
+  have h18 : (c.staticAbilities == c.staticAbilities) = true := array_beq_refl hst _
+  have h19 : (c.subFaces == c.subFaces) = true := array_beq_refl hsf _
+  have h20 : (c.deckLimitOverride == c.deckLimitOverride) = true := option_beq_refl deckLimit_beq_refl _
+  simp only [h01, h02, h03, h04, h05, h06, h07, h08, h09, h10,
+             h11, h12, h13, h14, h15, h16, h17, h18, h19, h20, Bool.true_and]
+  match hf : c.otherFace with
+  | none => rfl
+  | some back =>
+    have hlt : sizeOf back < sizeOf c := by
+      cases c; simp_all; omega
+    exact beqCardDef_refl back hkw hsa haa hta hst hsf
+termination_by sizeOf c
+
+/-- `(c == c) = true` under component `ReflBEq` instances (including any `LawfulBEq`). -/
+theorem CardDef.beq_refl (c : CardDef)
+    [ReflBEq KeywordAbility] [ReflBEq SpellAbility] [ReflBEq ActivatedAbility]
+    [ReflBEq TriggeredAbility] [ReflBEq StaticAbility] [ReflBEq SubFace] :
+    (c == c) = true :=
+  beqCardDef_refl c beq_self_eq_true beq_self_eq_true beq_self_eq_true
+    beq_self_eq_true beq_self_eq_true beq_self_eq_true
+
+namespace CardDef
+
+/-- `CardDef.withKeyword` preserves all 20 printed characteristics other than `keywords`. -/
+theorem withKeyword_preserves_printed (c : CardDef) (k : KeywordAbility) :
+    (c.withKeyword k).name = c.name ∧
+    (c.withKeyword k).manaCost = c.manaCost ∧
+    (c.withKeyword k).colorIndicator = c.colorIndicator ∧
+    (c.withKeyword k).supertypes = c.supertypes ∧
+    (c.withKeyword k).types = c.types ∧
+    (c.withKeyword k).subtypes = c.subtypes ∧
+    (c.withKeyword k).isToken = c.isToken ∧
+    (c.withKeyword k).power = c.power ∧
+    (c.withKeyword k).toughness = c.toughness ∧
+    (c.withKeyword k).loyalty = c.loyalty ∧
+    (c.withKeyword k).defense = c.defense ∧
+    (c.withKeyword k).handModifier = c.handModifier ∧
+    (c.withKeyword k).lifeModifier = c.lifeModifier ∧
+    (c.withKeyword k).spellAbility = c.spellAbility ∧
+    (c.withKeyword k).activatedAbilities = c.activatedAbilities ∧
+    (c.withKeyword k).triggeredAbilities = c.triggeredAbilities ∧
+    (c.withKeyword k).staticAbilities = c.staticAbilities ∧
+    (c.withKeyword k).otherFace = c.otherFace ∧
+    (c.withKeyword k).subFaces = c.subFaces ∧
+    (c.withKeyword k).deckLimitOverride = c.deckLimitOverride :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+   rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+end CardDef
+
+end Mtg.Engine

@@ -51,7 +51,8 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
   (g.deliverInterpDecline departing?, .none)
 
 @[noinline] private def redirectChooseBoolAfterLeave (g : Game) (p q : PlayerId)
-    (choice : ResolutionChoice) (pending : Pending) (clearProp : Array EngineChange)
+    (choice : ResolutionChoice) (pending : Pending) (abortedProp : Bool)
+    (clearProp : Array EngineChange)
     (prompt : String) (cost? : Option CostSpec) (maxTimes : Nat) (defaultAns : BoolDefault)
     (kind : BoolChoiceKind) (sourceId : Option ObjectId) (guard : BoolChoiceGuard) :
     Game × Pending :=
@@ -95,7 +96,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
         (g, g.pending)
     else (g, pending)
   | .phyrexian _ =>
-    if q == p then (clearPendingAndLocal g clearProp, .none)
+    if q == p || abortedProp then (clearPendingAndLocal g clearProp, .none)
     else (g, pending)
   | .demonstrateCopy spellId =>
     if q == p then (clearPendingAndLocal g clearProp, .none)
@@ -197,9 +198,34 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
         (pruneCollectPlayersLocal g, pending)
 
 @[noinline] private def redirectChooseObjectsAfterLeave (g : Game) (p q : PlayerId)
-    (choice : ResolutionChoice) (pending : Pending) (clearProp : Array EngineChange)
+    (choice : ResolutionChoice) (pending : Pending) (abortedProp : Bool)
+    (clearProp : Array EngineChange)
     (spec : ObjectChoiceSpec) : Game × Pending :=
   match spec.action with
+  | .chooseAdditionalSacrifice spellId =>
+    if q == p || abortedProp then
+      (clearPendingAndLocal g clearProp, .none)
+    else
+      let pred? : Option ObjectPred :=
+        (g.findObject? spellId).bind fun sp => optionalSacrificeAnyPred? (g.baseCard sp)
+      let env : EvalEnv := { controller := q, sourceId := some spellId }
+      let liveIds := spec.candidates.filter fun id =>
+        (g.findObject? id).any fun o =>
+          o.isOnBattlefield && g.controlledBy o q && !g.cantSacrificeObject q o &&
+            pred?.all (fun pred => EvalExpr.evalObjectPred g env (.live o) pred)
+      if liveIds.isEmpty then
+        let g := clearPendingAndLocal g #[
+          .proposal (.additionalSacrificeAnnounced true),
+          .proposal (.additionalSacrificeIds #[])]
+        let g := g.withFreshScope fun g =>
+          g.chainWork (.finishPostStep (.resumeAdditionalSacrificeAfterLeave q))
+        (g, .none)
+      else if liveIds != spec.candidates then
+        (g, .resolutionChoice q (.chooseObjects {
+          spec with
+          candidates := liveIds
+          policy := .range 0 liveIds.size true }))
+      else (g, pending)
   | .extrapolatePick revealer =>
     if p == revealer then
       (clearPendingAndLocal g (if q == p then clearProp else #[]), .none)
@@ -441,8 +467,8 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
         else (g, pending)
 
 @[noinline] private def redirectChooseOptionAfterLeave (g : Game) (p q : PlayerId)
-    (pending : Pending) (clearProp : Array EngineChange) (kind : OptionChoiceKind) :
-    Game × Pending :=
+    (pending : Pending) (abortedProp : Bool) (clearProp : Array EngineChange)
+    (kind : OptionChoiceKind) : Game × Pending :=
   match kind with
   | .mode target _ _ =>
     match target with
@@ -538,14 +564,22 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
   | .subtype .. | .parity .. | .color .. =>
     if q == p then declineAndClearLocal g p q clearProp (some p) else (g, pending)
   | .assistPlayer candidates =>
-    if q == p then (clearPendingAndLocal g clearProp, .none)
+    if abortedProp || q == p then (clearPendingAndLocal g clearProp, .none)
     else
       let cands' := candidates.filter g.stillInGame
-      if cands'.isEmpty then (clearPendingLocal g, .none)
+      if cands'.isEmpty then
+        let g := clearPendingAndLocal g #[
+          .proposal (.assistAnnounced true),
+          .proposal (.assistedBy none),
+          .proposal (.assistPaymentDone true)]
+        let g := g.withFreshScope fun g =>
+          g.chainWork (.finishPostStep (.resumeAssistPlayerAfterLeave q))
+        (g, .none)
       else if cands' != candidates then (g, .resolutionChoice q (.chooseOption (.assistPlayer cands')))
       else (g, pending)
   | .assistManaWindow =>
-    if q == p then
+    if abortedProp then (clearPendingAndLocal g clearProp, .none)
+    else if q == p then
       let g := clearPendingAndLocal g #[
         .proposal (.assistAnnounced true),
         .proposal (.assistedBy none),
@@ -557,7 +591,8 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
       else (g, .none)
     else (g, pending)
   | .assistPay _ =>
-    if q == p then
+    if abortedProp then (clearPendingAndLocal g clearProp, .none)
+    else if q == p then
       -- CR 702.132a: the caster's CR 601.2g mana-ability window already closed
       -- before `assistPay` opened; the departing helper pays nothing, so
       -- continue straight into CR 601.2h caster payment without reopening 601.2g.
@@ -644,7 +679,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
       (g, .resolutionChoice q (.chooseOption (.attachAuraToPlayer auraId opps' remainingAuras)))
     else (g, pending)
   | .flashbackCost _ | .graveyardCastPermission _ =>
-    if q == p then (clearPendingAndLocal g clearProp, .none) else (g, pending)
+    if abortedProp || q == p then (clearPendingAndLocal g clearProp, .none) else (g, pending)
   | .payLifeAmount _ _ =>
     if q == p then declineAndClearLocal g p q clearProp (some p) else (g, pending)
 
@@ -802,9 +837,9 @@ the game (CR 800.4f–h). -/
     (clearProp : Array EngineChange) : Game × Pending :=
   match choice with
   | .chooseBool prompt cost? maxTimes defaultAns kind sourceId guard =>
-    redirectChooseBoolAfterLeave g p q choice pending clearProp prompt cost? maxTimes defaultAns kind sourceId guard
+    redirectChooseBoolAfterLeave g p q choice pending abortedProp clearProp prompt cost? maxTimes defaultAns kind sourceId guard
   | .chooseObjects spec =>
-    redirectChooseObjectsAfterLeave g p q choice pending clearProp spec
+    redirectChooseObjectsAfterLeave g p q choice pending abortedProp clearProp spec
   | .orderObjects ids dest prompt onTop =>
     if q == p then
       declineAndClearLocal g p q (#[.stashedCause none] ++ clearProp) (some p)
@@ -826,7 +861,7 @@ the game (CR 800.4f–h). -/
         (g, .resolutionChoice q (.orderObjects liveIds dest prompt onTop))
       else (g, pending)
   | .chooseOption kind =>
-    redirectChooseOptionAfterLeave g p q pending clearProp kind
+    redirectChooseOptionAfterLeave g p q pending abortedProp clearProp kind
   | .castDuringResolution spec =>
     redirectCastDuringResolutionAfterLeave g p q pending clearProp spec
   | .retargetStackObjects targets slotIdx staged strictErrors =>
@@ -1106,11 +1141,62 @@ def redirectPendingAfterLeaveWith (g : Game) (drain : TrampolineDrain) (p : Play
           (g, .resolveRandom (.chooseObject liveIds))
         else (g, pending)
       | .chooseIndex _ =>
-        if g.pregameRandom == .none &&
-            (g.afterRandom.player?.any (fun r => r == p || !g.stillInGame r) ||
-              (g.currentResolvingContext?.bind Prod.snd) == some p) then
-          (clearPendingAnd g #[.afterRandom .none], .none)
-        else (g, pending)
+        if g.pregameRandom != .none then
+          (g, pending)
+        else
+          let controllerLeft :=
+            g.afterRandom.player?.any (fun r => r == p || !g.stillInGame r) ||
+              (g.currentResolvingContext?.bind Prod.snd) == some p
+          let skipAttachAura (g : Game) : Game × Pending :=
+            let g1 := clearPendingAnd g #[.afterRandom .none]
+            let g2 :=
+              match g1.tasks.back? with
+              | some (.interp stTop) =>
+                if stTop.stack.back?.any (fun
+                    | .afterRandomIndex (.attachAuraToRandomPlayer ..) _ => true
+                    | _ => false) then
+                  g1.withFreshScope fun g => drain g (g.tasks.size - 1)
+                else g1
+              | _ => g1
+            (g2, g2.pending)
+          match g.topInterp?.bind (fun st => st.stack.back?.map (fun f => (st, f))) with
+          | some (st, .afterRandomIndex (.attachAuraToRandomPlayer attId legalPlayers restAtts whoExpr cause) _) =>
+            match (g.findObject? attId).filter (·.isOnBattlefield) with
+            | some aura =>
+              let liveLegal := legalPlayers.filter fun q =>
+                q != p && g.stillInGame q && g.auraObjCanEnchantPlayer q aura
+              if liveLegal.size > 1 then
+                if liveLegal != legalPlayers then
+                  let g1 := g.updateTopInterp { st with
+                    stack := st.stack.pop.push (.afterRandomIndex
+                      (.attachAuraToRandomPlayer attId liveLegal restAtts whoExpr cause) none) }
+                  (g1, .resolveRandom (.chooseIndex liveLegal.size))
+                else (g, pending)
+              else if liveLegal.size == 1 then
+                let g1 := g.updateTopInterp { st with
+                  stack := st.stack.pop.push (.afterRandomIndex
+                    (.attachAuraToRandomPlayer attId liveLegal restAtts whoExpr cause) none) }
+                let g2 := g1.withFreshScope fun g =>
+                  ((clearPending g).deliverRandomIndex 0).finishAfterRandomWith drain false
+                (g2, g2.pending)
+              else
+                skipAttachAura g
+            | none =>
+              skipAttachAura g
+          | some (st, .afterRandomIndex (.flipCoin flipper _ _ _) _) =>
+            if flipper == p || !g.stillInGame flipper then
+              let g1 := clearPendingAnd g #[.afterRandom .none]
+              (g1.updateTopInterp { st with stack := st.stack.pop }, .none)
+            else (g, pending)
+          | some (st, .afterRandomIndex (.rollDie roller _ _) _) =>
+            if roller == p || !g.stillInGame roller then
+              let g1 := clearPendingAnd g #[.afterRandom .none]
+              (g1.updateTopInterp { st with stack := st.stack.pop }, .none)
+            else (g, pending)
+          | _ =>
+            if controllerLeft then
+              (clearPendingAnd g #[.afterRandom .none], .none)
+            else (g, pending)
     | _ => (g, pending)
 
 end Game
