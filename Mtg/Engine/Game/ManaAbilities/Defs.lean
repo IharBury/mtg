@@ -251,7 +251,7 @@ def manaAbilityIndexForWithDefs (g : Game) (o : GameObject) (defs : Array ManaAb
   Id.run do
     let mut best? : Option (Nat × (Bool × Bool × Nat × Bool × Nat × Bool)) := none
     for i in [0 : defs.size] do
-      let d := defs[i]!
+      let some d := defs[i]? | continue
       let isPlain := g.isPlainTapManaAbilityDef p o d
       if g.manaAbilityDefUsable p o d &&
           (if plainOnly then isPlain
@@ -267,7 +267,7 @@ def manaAbilityIndexForWithDefs (g : Game) (o : GameObject) (defs : Array ManaAb
             !effCost.containsX &&
               (plainOnly ||
                 !effCost.includesManaPayment ||
-                ((g.player p).manaPool.payUnits? effCost abSpend).isSome)
+                ((((g.findPlayer? p).map Player.manaPool).getD {}).payUnits? effCost abSpend).isSome)
           let propOk :=
             match activeProp? with
             | none => true
@@ -485,7 +485,7 @@ def tapChoicesForSource (g : Game) (o : GameObject) (types : Array ManaType)
           }
           (curOut.push ch, nextCache)
     for i in [0 : defs.size] do
-      let d := defs[i]!
+      let some d := defs[i]? | continue
       if g.isPlainTapManaAbilityDef p o d && g.manaAbilityDefUsable p o d then
         let spendOk : Bool :=
           match activeProp? with

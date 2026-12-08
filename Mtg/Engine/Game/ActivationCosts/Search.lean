@@ -19,9 +19,10 @@ def costPickCandidates (g : Game) (p : PlayerId) (sourceId : Option ObjectId) (p
     (sacrificeOrExileSource : Bool := false)
     (discardOrExileHandSource : Bool := false) :
     Array ObjectId :=
-  let pl := g.player p
+  let hand := ((g.findPlayer? p).map (·.hand)).getD #[]
+  let graveyard := ((g.findPlayer? p).map (·.graveyard)).getD #[]
   let zoneCards (ids : Array ObjectId) := ids.filterMap g.findObject?
-  let pool := g.cheapestFirst (g.permanentsOf p) ++ zoneCards pl.hand ++ zoneCards pl.graveyard
+  let pool := g.cheapestFirst (g.permanentsOf p) ++ zoneCards hand ++ zoneCards graveyard
   let allowed := pool.filter (g.costPickAllows p sourceId pick
     (tapSource := tapSource)
     (sacrificeOrExileSource := sacrificeOrExileSource)
@@ -385,7 +386,7 @@ def canPayResolutionNonManaCost (g : Game) (p : PlayerId) (cost : CostSpec)
       let spellId? := g.resolvingSpell <|> sourceId
       let onStack := spellId?.any fun sid =>
         (g.findObject? sid).any (fun o => o.zone == .stack && !o.isCopy)
-      let approaches := (g.player p).graveyard.filter fun id =>
+      let approaches := (((g.findPlayer? p).map (·.graveyard)).getD #[]).filter fun id =>
         (g.findObject? id).any (fun o => g.name o == "Sphinx's Approach")
       (if onStack then 1 else 0) + approaches.size ≥ 5
     | [.forage] =>
@@ -445,7 +446,8 @@ def canPayResolutionCost (g : Game) (p : PlayerId) (cost : CostSpec)
     (times : Nat := 1) : Bool :=
   let manaOk :=
     !cost.mana.includesManaPayment ||
-      (g.player p).manaPool.canPay (repeatManaCost cost.mana times) (g.withSpendAsAnyColor p {})
+      (g.findPlayer? p).any (fun pl =>
+        pl.manaPool.canPay (repeatManaCost cost.mana times) (g.withSpendAsAnyColor p {}))
   manaOk && g.canPayResolutionNonManaCost p cost sourceId guard times
 
 

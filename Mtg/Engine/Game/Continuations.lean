@@ -25,7 +25,7 @@ namespace Game
     if rest.isEmpty then g
     else
       g.requestOrderInto rest (.library p)
-        s!"{(g.player p).name} puts the rest on the bottom of their library in a random order"
+        s!"{g.playerName p} puts the rest on the bottom of their library in a random order"
         (cause := cause)
   | .enteredBattlefieldSilent cardId isLand log? =>
     match g.followMovedToZone? cardId (· == .battlefield) with
@@ -69,7 +69,7 @@ namespace Game
             match g.findObject? cid with
             | some o => g.name o
             | none => ((g.lastKnownBefore? cid).map (fun (eo : EventObject) => eo.name)).getD "card"
-          g.logMsg s!"{(g.player p).name} discards {name} (cleanup)"
+          g.logMsg s!"{g.playerName p} discards {name} (cleanup)"
         | none => g
       | none => g
     g.discardCleanupIds p remainingIds
@@ -81,7 +81,7 @@ namespace Game
     g.closeCurrentDiscardBatch
   | .logPutsIntoHand revealer fromId cardName =>
     if (g.followMovedToZone? fromId (· == .hand revealer)).isSome then
-      g.logMsg s!"{(g.player revealer).name} puts {cardName} into their hand"
+      g.logMsg s!"{g.playerName revealer} puts {cardName} into their hand"
     else g
   | .logInfluenceThenScryTwo sourceId beforeInfluence =>
     match g.findObject? sourceId with
@@ -160,8 +160,8 @@ namespace Game
                     g.change (.stackEntry spell.id .clearChosenModes)
                   else
                     g.record (GameEvent.announced g.turnNumber spell.id (modes := validChosen))
-                let more := (List.range effModes.size).any (fun i =>
-                  !validChosen.contains i && g.modeIsChoosable p effModes[i]! (some spell.id))
+                let more := (List.finRange effModes.size).any (fun i =>
+                  !validChosen.contains i.val && g.modeIsChoosable p (effModes[i.val]'i.isLt) (some spell.id))
                 let minModes := g.minModesFor p face
                 if validChosen.size < g.maxModesFor p face && more then
                   g.change (.pending (.chooseMode p))
@@ -343,14 +343,14 @@ namespace Game
         g.logMsg s!"{g.name o} is exiled"
       else
         (g.createEffect (.playPermission o.id { player := controller, fromAdventure := true }) (cause := cause))
-          |>.logMsg s!"{g.name o} is exiled. {(g.player controller).name} may cast it for as long as it remains exiled (CR 716.3d)"
+          |>.logMsg s!"{g.name o} is exiled. {g.playerName controller} may cast it for as long as it remains exiled (CR 716.3d)"
     | none => g
   | .finishExileUntilSourceLeaves sourceId fromId =>
     g.finishExileUntilSourceLeaves sourceId fromId
   | .finishExileUntilNextEndStep controller fromId cause tapped underController tappedIfPred? =>
     g.finishExileUntilNextEndStep controller fromId cause tapped underController tappedIfPred?
   | .logGiftTreasureGiven recipient =>
-    if g.stillInGame recipient then g.logMsg s!"{(g.player recipient).name} is given a Treasure (gift)" else g
+    if g.stillInGame recipient then g.logMsg s!"{g.playerName recipient} is given a Treasure (gift)" else g
   | .resolveCascadeLoop p maxMv cause exiled pendingFromId =>
     g.resolveCascadeLoop p maxMv cause exiled pendingFromId
   | .exileUntilInstantOrSorceryLoop victim controller cause others pendingFromId =>
@@ -368,31 +368,31 @@ namespace Game
     else g
   | .logReturnedToHand fromId to cardName =>
     if (g.followMovedToZone? fromId (· == .hand to)).isSome then
-      g.logMsg s!"{cardName} is returned to {(g.player to).name}'s hand"
+      g.logMsg s!"{cardName} is returned to {g.playerName to}'s hand"
     else g
   | .finishBounceCost p spellId choice label cause =>
     let g := g.record (GameEvent.announced g.turnNumber spellId
       (costs := #[choice]) (cause := cause))
-    g.logMsg s!"{(g.player p).name} pays a {label} cost"
+    g.logMsg s!"{g.playerName p} pays a {label} cost"
   | .finishMoveToOwnerGraveyardLog fromId fromZone owner cardName reason verb =>
     g.finishMoveToOwnerGraveyardLog fromId fromZone owner cardName reason verb
   | .finishSurveilHandMove p fromId cardName remainingGy cause =>
     let g :=
       if (g.followMovedToZone? fromId (· == .hand p)).isSome then
-        g.logMsg s!"{(g.player p).name} puts {cardName} into their hand"
+        g.logMsg s!"{g.playerName p} puts {cardName} into their hand"
       else g
     g.surveilMoveLoop p remainingGy cause
   | .logPutOnOwnerLibrary fromId owner cardName top msgOverride =>
     if (g.followMovedToZone? fromId (· == .library owner)).isSome then
       let side := if top then "top" else "bottom"
-      g.logMsg (msgOverride.getD s!"{(g.player owner).name} puts {cardName} on the {side} of their library")
+      g.logMsg (msgOverride.getD s!"{g.playerName owner} puts {cardName} on the {side} of their library")
     else g
   | .finishZemoBoastExileLogs p sourceId preIds =>
     let g := if g.proposedSpell.isSome then g.changeProposal (.choiceCostPaid true) else g
     let exiledCount := (preIds.filter (fun id => (g.followMovedToZone? id (· == .exile)).isSome)).size
     let g :=
       if exiledCount > 0 then
-        g.logMsg s!"{(g.player p).name} exiles {exiledCount} card(s) from their graveyard"
+        g.logMsg s!"{g.playerName p} exiles {exiledCount} card(s) from their graveyard"
       else g
     if g.proposedSpell.isSome then g
     else
@@ -573,7 +573,7 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
           r != q && g.stillInGame r && playerStillNeeds r)
         match nextAtk? with
         | some nextAtk =>
-          openPromptWith (g.logMsg s!"{(g.player nextAtk).name} assigns combat damage (CR 800.4h)")
+          openPromptWith (g.logMsg s!"{g.playerName nextAtk} assigns combat damage (CR 800.4h)")
             (.assignCombatDamage nextAtk true)
         | none =>
           let g :=
@@ -588,7 +588,7 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
         r != q && !g.isOnActiveTeam r && g.stillInGame r && playerStillNeeds r
       match nextP? with
       | some nextP =>
-        openPromptWith (g.logMsg s!"{(g.player nextP).name} assigns combat damage (CR 800.4h)")
+        openPromptWith (g.logMsg s!"{g.playerName nextP} assigns combat damage (CR 800.4h)")
           (.assignCombatDamage nextP false)
       | none =>
         if g.pending == .none then g else g.change (.pending .none)
@@ -623,8 +623,8 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
                 drain g (g.tasks.size - 1)
               else g.change (.stashedCause none)
             | _ => g.change (.stashedCause none)
-          else if liveIds.size == 1 then
-            g.autoResolveSingleChooseObjectCoreWith drain liveIds[0]!
+          else if h1 : liveIds.size = 1 then
+            g.autoResolveSingleChooseObjectCoreWith drain (liveIds[0]'(by omega))
           else
             openPromptWith g (.resolveRandom (.chooseObject liveIds))
         else
@@ -827,12 +827,12 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
   | .finishBecomeCast caster spellId grantPriority =>
     if g.sbaPaused then
       (g.change (.consecutivePasses 0)).chainWork (.finishBecomeCast caster spellId grantPriority)
-    else if !g.over && g.stillInGame caster && (g.findObject? spellId).any (fun sp =>
+    else if let some sp := (if !g.over && g.stillInGame caster then g.findObject? spellId else none).filter (fun sp =>
         sp.zone == .stack &&
           !g.proposedSpell.any (fun prop =>
             prop.spellId == spellId &&
               prop.maxCastManaValue?.any (fun mx => g.objectManaValue sp > mx))) then
-      g.becomeCastWith drain caster (g.object! spellId) (grantPriority := grantPriority)
+      g.becomeCastWith drain caster sp (grantPriority := grantPriority)
     else if g.proposedSpell.isSome && g.hasProposalScope then
       g.reverseProposedSpellWith drain (resumeContinuation := true)
     else

@@ -46,7 +46,7 @@ def legalPermanentTargets (g : Game) (caster : PlayerId) (pred : GameObject → 
 not apply off the battlefield (CR 702.11b). -/
 def legalGraveyardCardTargets (g : Game) (p : PlayerId) (pred : GameObject → Bool) :
     Array Target :=
-  (g.player p).graveyard.filterMap (fun id =>
+  ((g.findPlayer? p).map (·.graveyard) |>.getD #[]).filterMap (fun id =>
     match g.findObject? id with
     | some o => if isDiscardableCard o && pred o then some (Target.card o.id) else none
     | none => none)
@@ -119,44 +119,9 @@ def effectiveSlotDomain (g : Game) (caster : PlayerId) (slot : TargetSlot)
     let env : EvalEnv := { controller := caster, sourceId := effSource, targetSlots := priorTargetSlots }
     if EvalExpr.evalCondition g env cond then altDomain else slot.domain
 
-/-- Legal targets matching a `TargetDomain` (CR 115.1 / 115.4 / 115.5 / 702.11 / 702.16).
-`sourceId` identifies the source object for `"another"` and protection (CR 702.16b);
-`stackSelfId` identifies the stack spell, ability, or copy whose targets are being
-checked so it cannot target itself under CR 115.5. -/
-partial def legalTargetsForDomain (g : Game) (caster : PlayerId) (domain : TargetDomain)
-    (sourceId : Option ObjectId := none)
-    (stackSelfId : Option ObjectId := none)
-    (priorTargetSlots : Array (Array Target) := #[])
-    (chosenXOverride : Option Nat := none) : Array Target :=
-  let selfStackId : Option ObjectId :=
-    stackSelfId.orElse fun _ =>
-      let stackSource? := sourceId.bind fun sid =>
-        match g.findObject? sid with
-        | some o => if o.zone == .stack then some o.id else none
-        | none => none
-      stackSource?.orElse fun _ =>
-        match g.proposedSpell with
-        | some prop =>
-          if sourceId.isNone || prop.sourceId == sourceId then some prop.spellId else none
-        | none => none
-  let chosenXSourceId : Option ObjectId :=
-    selfStackId.orElse fun _ =>
-      g.resolvingSpell.bind fun rid =>
-        match g.findObject? rid with
-        | some ro =>
-          if sourceId.isNone || some rid == sourceId || ro.sourceId == sourceId then some rid
-          else none
-        | none => none
-  let chosenXVal : Nat :=
-    match chosenXOverride with
-    | some x => x
-    | none =>
-      match chosenXSourceId.bind fun sid => (g.findObject? sid).bind fun o =>
-          o.chosenX.orElse (fun _ => g.chosenXOf? o.id) with
-      | some x => x
-      | none => 0
-  let env : EvalEnv :=
-    { controller := caster, sourceId, targetSlots := priorTargetSlots, chosenX := chosenXVal }
+@[noinline] private def legalTargetsForDomainLeaf (g : Game) (caster : PlayerId)
+    (domain : TargetDomain) (sourceId : Option ObjectId) (selfStackId : Option ObjectId)
+    (env : EvalEnv) : Array Target :=
   match domain with
   | .player pf =>
     let ps := g.livingPlayers.filter fun pl =>
@@ -235,7 +200,7 @@ partial def legalTargetsForDomain (g : Game) (caster : PlayerId) (domain : Targe
             EvalExpr.evalObjectPred g env (.live o) pred)) #[]
       | .hand =>
         matchingOwners.foldl (fun acc pid =>
-          acc ++ (g.player pid).hand.filterMap fun id =>
+          acc ++ ((g.findPlayer? pid).map (·.hand) |>.getD #[]).filterMap fun id =>
             match g.findObject? id with
             | some o =>
               if isDiscardableCard o && EvalExpr.evalObjectPred g env (.live o) pred then
@@ -244,7 +209,7 @@ partial def legalTargetsForDomain (g : Game) (caster : PlayerId) (domain : Targe
             | none => none) #[]
       | .library =>
         matchingOwners.foldl (fun acc pid =>
-          acc ++ (g.player pid).library.filterMap fun id =>
+          acc ++ ((g.findPlayer? pid).map (·.library) |>.getD #[]).filterMap fun id =>
             match g.findObject? id with
             | some o =>
               if isDiscardableCard o && EvalExpr.evalObjectPred g env (.live o) pred then
@@ -264,9 +229,53 @@ partial def legalTargetsForDomain (g : Game) (caster : PlayerId) (domain : Targe
       | .ante | .outside => #[]
     zs.zones.foldl (fun acc zk =>
       (collectZone zk).foldl pushUniqueTarget acc) #[]
+  | .anyOf _ => #[]
+
+/-- Legal targets matching a `TargetDomain` (CR 115.1 / 115.4 / 115.5 / 702.11 / 702.16).
+`sourceId` identifies the source object for `"another"` and protection (CR 702.16b);
+`stackSelfId` identifies the stack spell, ability, or copy whose targets are being
+checked so it cannot target itself under CR 115.5. -/
+def legalTargetsForDomain (g : Game) (caster : PlayerId) (domain : TargetDomain)
+    (sourceId : Option ObjectId := none)
+    (stackSelfId : Option ObjectId := none)
+    (priorTargetSlots : Array (Array Target) := #[])
+    (chosenXOverride : Option Nat := none) : Array Target :=
+  match domain with
   | .anyOf ds =>
-    ds.foldl (fun acc d =>
+    ds.attach.foldl (fun acc ⟨d, _⟩ =>
       (g.legalTargetsForDomain caster d sourceId stackSelfId priorTargetSlots chosenXOverride).foldl pushUniqueTarget acc) #[]
+  | _ =>
+    let selfStackId : Option ObjectId :=
+      stackSelfId.orElse fun _ =>
+        let stackSource? := sourceId.bind fun sid =>
+          match g.findObject? sid with
+          | some o => if o.zone == .stack then some o.id else none
+          | none => none
+        stackSource?.orElse fun _ =>
+          match g.proposedSpell with
+          | some prop =>
+            if sourceId.isNone || prop.sourceId == sourceId then some prop.spellId else none
+          | none => none
+    let chosenXSourceId : Option ObjectId :=
+      selfStackId.orElse fun _ =>
+        g.resolvingSpell.bind fun rid =>
+          match g.findObject? rid with
+          | some ro =>
+            if sourceId.isNone || some rid == sourceId || ro.sourceId == sourceId then some rid
+            else none
+          | none => none
+    let chosenXVal : Nat :=
+      match chosenXOverride with
+      | some x => x
+      | none =>
+        match chosenXSourceId.bind fun sid => (g.findObject? sid).bind fun o =>
+            o.chosenX.orElse (fun _ => g.chosenXOf? o.id) with
+        | some x => x
+        | none => 0
+    let env : EvalEnv :=
+      { controller := caster, sourceId, targetSlots := priorTargetSlots, chosenX := chosenXVal }
+    legalTargetsForDomainLeaf g caster domain sourceId selfStackId env
+termination_by sizeOf domain
 
 /-- Legal single-target candidates for one `TargetSlot`, accounting for
 conditional domain overrides (`altDomainIf?`) and gating (`onlyIf?`). -/
@@ -486,8 +495,10 @@ def findValidAssignment (g : Game) (caster : PlayerId) (sourceId : Option Object
   -- greedy first-available assignment is sound, complete, and linear-time.
   let distinctWithinSingleSlot :=
     distinctGrps.all fun grp =>
-      grp.isEmpty ||
-        let s0 := spec.slotIndexOfPos grp[0]!
+      match grp[0]? with
+      | none => true
+      | some g0 =>
+        let s0 := spec.slotIndexOfPos g0
         grp.all (fun pos => spec.slotIndexOfPos pos == s0)
   let allSameSlotParts : Bool :=
     if !rawConstraintGrps.isEmpty || !distinctWithinSingleSlot then false
@@ -549,10 +560,10 @@ def findValidAssignment (g : Game) (caster : PlayerId) (sourceId : Option Object
             satisfiesPreparedConstraint attrCache pgc (inGrp.push t))
       let fromPick : Option (Array (Nat × Target)) := Id.run do
         for idx in [startIdx : part.size] do
-          let t := part[idx]!
-          if compatible t then
-            if let some ans := go tail (cur.push (pos, t)) (some (pos, curSlot, part, idx)) then
-              return some ans
+          if let some t := part[idx]? then
+            if compatible t then
+              if let some ans := go tail (cur.push (pos, t)) (some (pos, curSlot, part, idx)) then
+                return some ans
         return none
       match fromPick with
       | some ans => some ans
@@ -589,12 +600,12 @@ def findValidTargetsForCount (g : Game) (caster : PlayerId) (sourceId : Option O
         if candidates.size - startIdx < k + 1 then none
         else Id.run do
           for idx in [startIdx:candidates.size] do
-            let t := candidates[idx]!
-            if !picked.contains t then
-              let next := picked.push t
-              if satisfiesPreparedConstraint cache pgc next then
-                if let some ans := go k (idx + 1) next then
-                  return some ans
+            if let some t := candidates[idx]? then
+              if !picked.contains t then
+                let next := picked.push t
+                if satisfiesPreparedConstraint cache pgc next then
+                  if let some ans := go k (idx + 1) next then
+                    return some ans
           return none
     go count 0 #[]
 
@@ -693,7 +704,7 @@ private def exprMentionsTargetSlotFold : ExprFold Bool := {
   onObjectExpr := fun o acc => acc || match o with | .target _ | .allTargets => true | _ => false
 }
 
-private partial def targetDomainMentionsTarget : TargetDomain → Bool
+private def targetDomainMentionsTarget : TargetDomain → Bool
   | .object zs pred =>
     exprMentionsTargetSlotFold.foldZoneSetSpec false zs ||
       exprMentionsTargetSlotFold.foldObjectPred false pred
@@ -706,7 +717,8 @@ private partial def targetDomainMentionsTarget : TargetDomain → Bool
   | .stackAbility ctrl src _ =>
     exprMentionsTargetSlotFold.foldPlayerFilter false ctrl ||
       exprMentionsTargetSlotFold.foldObjectPred false src
-  | .anyOf ds => ds.any targetDomainMentionsTarget
+  | .anyOf ds => ds.attach.any fun ⟨d, _⟩ => targetDomainMentionsTarget d
+termination_by d => sizeOf d
 
 private def slotMentionsTarget (s : TargetSlot) : Bool :=
   targetDomainMentionsTarget s.domain ||
@@ -779,7 +791,7 @@ def legalTargetsForSpec (g : Game) (caster : PlayerId) (spec : TargetSpec)
           | none => raw
       let totalPos := spec.totalPositions
       let indexed := (List.range totalPos).map fun pos =>
-        (pos, slotCands[spec.slotIndexOfPos pos]!)
+        (pos, slotCands[spec.slotIndexOfPos pos]?.getD #[])
       if g.slotAssignmentExists caster sourceId spec indexed #[] then
         slotCands.foldl (· ++ ·) #[]
       else #[]
@@ -793,19 +805,21 @@ def legalTargetsForSpec (g : Game) (caster : PlayerId) (spec : TargetSpec)
             | some gc => raw.filter fun t => g.satisfiesGroupConstraint caster sourceId gc #[t]
             | none => raw
       let candsForSlot (si : Nat) (priorSlots : Array (Array Target)) : Array Target :=
-        let s := spec.slots[si]!
-        if !slotMentionsTarget s then staticSlotCands[si]!
-        else
-          let raw := g.legalTargetsForSlot caster s sourceId stackSelfId priorSlots chosenXOverride
-          match s.groupConstraint? with
-          | some gc => raw.filter fun t => g.satisfiesGroupConstraint caster sourceId gc #[t]
-          | none => raw
+        match spec.slots[si]? with
+        | none => #[]
+        | some s =>
+          if !slotMentionsTarget s then staticSlotCands[si]?.getD #[]
+          else
+            let raw := g.legalTargetsForSlot caster s sourceId stackSelfId priorSlots chosenXOverride
+            match s.groupConstraint? with
+            | some gc => raw.filter fun t => g.satisfiesGroupConstraint caster sourceId gc #[t]
+            | none => raw
       let bucketChosen (chosen : Array (Nat × Target)) : Array (Array Target) := Id.run do
         let mut out : Array (Array Target) := Array.replicate spec.slots.size #[]
         for (p, t) in chosen do
           let si := spec.slotIndexOfPos p
-          if si < out.size then
-            out := out.set! si (out[si]!.push t)
+          if h : si < out.size then
+            out := out.set si ((out[si]'h).push t) h
         return out
       let totalPos := spec.totalPositions
       let distinctGrps := spec.distinctPosGroups
@@ -819,8 +833,8 @@ def legalTargetsForSpec (g : Game) (caster : PlayerId) (spec : TargetSpec)
           else
             let si := spec.slotIndexOfPos pos
             let cands :=
-              if slotMentionsTarget spec.slots[si]! then candsForSlot si (bucketChosen chosen)
-              else staticSlotCands[si]!
+              if (spec.slots[si]?.any slotMentionsTarget) then candsForSlot si (bucketChosen chosen)
+              else staticSlotCands[si]?.getD #[]
             let startIdx : Nat :=
               match prevSym? with
               | some (prevPos, prevSlot, prevPart, prevIdx) =>
@@ -848,10 +862,10 @@ def legalTargetsForSpec (g : Game) (caster : PlayerId) (spec : TargetSpec)
             | none =>
               Id.run do
                 for idx in [startIdx : cands.size] do
-                  let t := cands[idx]!
-                  if compatible t then
-                    if let some ans := go fuel (pos + 1) (chosen.push (pos, t)) (some (pos, si, cands, idx)) then
-                      return some ans
+                  if let some t := cands[idx]? then
+                    if compatible t then
+                      if let some ans := go fuel (pos + 1) (chosen.push (pos, t)) (some (pos, si, cands, idx)) then
+                        return some ans
                 return none
       match go (totalPos + 1) 0 #[] none with
       | none => #[]

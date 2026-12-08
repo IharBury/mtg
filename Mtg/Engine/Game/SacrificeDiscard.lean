@@ -27,14 +27,14 @@ def sacrificePermanentsLoop (g : Game) (remaining : Array (PlayerId × ObjectId)
     let runLoop (g : Game) : Game := Id.run do
       let mut g := g
       let preBf := preBattlefield.getD g.battlefield
-      for i in [0:remaining.size] do
-        let (who, id) := remaining[i]!
+      for h : i in [0:remaining.size] do
+        let (who, id) := remaining[i]'h.upper
         match g.findObject? id with
         | some o =>
           if o.isOnBattlefield then
             let msg :=
               if passiveLog then s!"{g.name o} is sacrificed"
-              else s!"{(g.player who).name} sacrifices {g.name o}"
+              else s!"{g.playerName who} sacrifices {g.name o}"
             g := g.sacrificeToGraveyard o msg
               (cause := cause) (preBattlefield := some preBf)
             if g.sbaPaused then
@@ -104,7 +104,7 @@ def beginDiscardCards (g : Game) (players : Array PlayerId) (count : Nat := 1)
     | none =>
       let skipped := players.filter (fun p => g.stillInGame p && (g.discardableHandIds p).isEmpty)
       let g := g.logForPlayers skipped (fun p =>
-        s!"{(g.player p).name} has no card to discard")
+        s!"{g.playerName p} has no card to discard")
       let g :=
         match g.conniveSource with
         | some sid =>
@@ -121,7 +121,7 @@ def beginDiscardCards (g : Game) (players : Array PlayerId) (count : Nat := 1)
       let skipped := (players.extract 0 prefixIdx).filter (fun q =>
         g.stillInGame q && (g.discardableHandIds q).isEmpty)
       let g := g.logForPlayers skipped (fun q =>
-        s!"{(g.player q).name} has no card to discard")
+        s!"{g.playerName q} has no card to discard")
       let keptSamePlayer := resuming && samePlayer && players[0]? == some p
       let isNonThirstMulti := g.thirstDiscardsLeft == 0 && (count > 1 || !rest.isEmpty)
       let needsBatch := isNonThirstMulti || g.thirstDiscardsLeft > 1
@@ -168,7 +168,7 @@ def beginDiscardCards (g : Game) (players : Array PlayerId) (count : Nat := 1)
           defaultPick
           action := .discardChain rest
           acceptDiscardAlias := true })
-        s!"{(g.player p).name} must discard a card"
+        s!"{g.playerName p} must discard a card"
 
 /-- Execute the remaining `extraDraws`, connive draws, and discard prompt of
 `applyConnive`. -/
@@ -186,8 +186,8 @@ def finishConniveDraws (g : Game) (controller : PlayerId)
     return if g.conniveSource.isSome then g.change (.conniveSource none) else g
   let mut g := g
   if stage == .draws then
-    for i in [0:extraDraws.size] do
-      let (n, rid) := extraDraws[i]!
+    for h : i in [0:extraDraws.size] do
+      let (n, rid) := extraDraws[i]'h.upper
       let c := g.wrapReplacedCause rid none (some controller)
       g := g.draw controller n (cause := c)
       if g.drawPaused then
@@ -268,8 +268,8 @@ def applyConnive (g : Game) (controller : PlayerId) (sourceId : Option ObjectId)
     | none =>
       let g := g.consumeReplacementOrder res.applied
       let g := g.change (.conniveSource sourceId)
-      let g := g.logMsg (if count == 1 then s!"{(g.player controller).name}'s creature connives"
-        else s!"{(g.player controller).name}'s creature connives {count}")
+      let g := g.logMsg (if count == 1 then s!"{g.playerName controller}'s creature connives"
+        else s!"{g.playerName controller}'s creature connives {count}")
       let conniveDrawCause :=
         res.state.foldl (fun acc (_, rid) =>
           g.wrapReplacedCause rid acc (some controller)) none
@@ -320,17 +320,18 @@ def villainConniveTarget? (g : Game) (controller : PlayerId) (sourceId : ObjectI
       let cands :=
         (g.permanentsOf controller).filter (fun x =>
           x.id != sourceId && g.hasSubtype x .villain && g.loggedEntered x.id)
-      if cands.isEmpty then none
-      else
+      match cands[0]? with
+      | none => none
+      | some c0 =>
         some (cands.foldl (fun acc x =>
-          if x.timestamp > acc.timestamp then x else acc) cands[0]!).id
+          if x.timestamp > acc.timestamp then x else acc) c0).id
 
 /-- Sacrifice a permanent to pay a pending `.payWard` sacrifice cost (CR 702.21). -/
 def sacrificeForActivationWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (id : ObjectId) : Except String Game := do
   match g.pending with
   | .payWard q spellId cost chosen =>
     if p != q then
-      throw s!"Only {(g.player q).name} may sacrifice for ward"
+      throw s!"Only {g.playerName q} may sacrifice for ward"
     let some sac := g.findObject? id | throw "no such object"
     match cost.items.toList with
     | [.sacrifice (.count (.const n)) (.filter pred)] =>
@@ -342,14 +343,14 @@ def sacrificeForActivationWith (g : Game) (drain : TrampolineDrain) (p : PlayerI
           !legal.any (·.id == id) then
         throw s!"Can't sacrifice {g.name sac} to pay ward"
       if chosen.isEmpty && legal.size < need then
-        throw s!"{(g.player p).name} can't sacrifice {need} permanents"
+        throw s!"{g.playerName p} can't sacrifice {need} permanents"
       let chosen' := chosen.push id
       if chosen'.size < need then
         return g.change (.pending (.payWard q spellId cost chosen'))
       else if need == 1 then
         let g := (g.withFreshTaskScope fun g =>
           ((g.change (.pending .none)).sacrificeToGraveyard sac
-            s!"{(g.player p).name} sacrifices {g.name sac} (ward)"
+            s!"{g.playerName p} sacrifices {g.name sac} (ward)"
             (cause := some (.costPayment .ward p (some spellId))), ())).1
         return g.afterWardResolvedWith drain
       else
@@ -381,9 +382,9 @@ def discardFromHand (g : Game) (p : PlayerId) (id : ObjectId) (chooser : Option 
       let owner := card.owner
       let msg :=
         match chooser with
-        | some c => s!"{(g.player c).name} chooses {g.name card}. {(g.player p).name} discards it"
-        | none => s!"{(g.player p).name} discards {g.name card}"
-      let randomMsg := s!"{(g.player p).name} discards a card at random"
+        | some c => s!"{g.playerName c} chooses {g.name card}. {g.playerName p} discards it"
+        | none => s!"{g.playerName p} discards {g.name card}"
+      let randomMsg := s!"{g.playerName p} discards a card at random"
       let (g, _) :=
         if atRandom then
           g.withBatchReturn cause fun g =>

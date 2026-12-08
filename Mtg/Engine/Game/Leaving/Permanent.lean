@@ -158,16 +158,16 @@ def sacrificeLeastPowerCreature (g : Game) (p : PlayerId)
   else
     let tied := g.leastPowerCreatures p
     if tied.isEmpty then
-      g.logMsg s!"{(g.player p).name} controls no creatures to sacrifice"
+      g.logMsg s!"{g.playerName p} controls no creatures to sacrifice"
     else
       let pick :=
         match chosen with
         | some chosenId => tied.find? (fun (o : GameObject) => o.id == chosenId)
-        | none => if tied.size == 1 then some tied[0]! else none
+        | none => if h1 : tied.size = 1 then some (tied[0]'(by omega)) else none
       match pick with
       | some o =>
         g.sacrificeToGraveyard o
-          s!"{(g.player p).name} sacrifices {g.name o} (least power)"
+          s!"{g.playerName p} sacrifices {g.name o} (least power)"
       | none =>
         let ids : Array ObjectId := tied.map (fun (o : GameObject) => o.id)
         g.beginResolutionChoice p
@@ -181,7 +181,7 @@ def sacrificeLeastPowerCreature (g : Game) (p : PlayerId)
             liveZone? := some .battlefield
             autoResolveOnSingle := true
           })
-          s!"{(g.player p).name} chooses one of the creatures tied for least power to sacrifice"
+          s!"{g.playerName p} chooses one of the creatures tied for least power to sacrifice"
 
 /-- Remove `o` from the game directly via `ceaseToExist` (without routing
 through `move` to `.exile`), unattaching attachments, cleaning up prepared exile
@@ -196,7 +196,7 @@ def objectLeavesTheGame (g : Game) (o : GameObject) (_leavingPlayer : PlayerId)
   if o.zone == .ante then g
   else
     let reconcileOnLeave (pre post : Game) : Game :=
-      if (post.player _leavingPlayer).leftTheGame then
+      if (post.findPlayer? _leavingPlayer).any (·.leftTheGame) then
         let post :=
           post.objects.foldl (fun acc cur =>
             if !cur.isBattlefieldObject then acc
@@ -208,7 +208,7 @@ def objectLeavesTheGame (g : Game) (o : GameObject) (_leavingPlayer : PlayerId)
                   match pre.controllerOf preObj with
                   | some prev =>
                     if acc.controllerOf cur != some prev &&
-                        (acc.player prev).ringBearerId == some cur.id then
+                        (acc.findPlayer? prev).any (·.ringBearerId == some cur.id) then
                       acc.record (GameEvent.designation acc.turnNumber
                         { acc.snapshot cur with controller := some prev, ringBearer := true }
                         .ringBearer false (cause := .gameRule .playerLeftGame))
@@ -256,14 +256,14 @@ def indexBelowCloseBatch? (g : Game) (target : BatchId) : Option Nat := Id.run d
   let mut i := g.tasks.size
   while i > 0 do
     i := i - 1
-    if let .work (.closeBatch b _) := g.tasks[i]! then
+    if let some (.work (.closeBatch b _)) := g.tasks[i]? then
       if b == target then
         let isPostCloseTail : TaskFrame → Bool
           | .work (.finishLinkedExileMove ..) => true
           | .work (.phaseOutPermanentsLoop #[] _ _ _ true _) => true
           | .work (.phaseInControlledLoop #[] _ _ true _ _) => true
           | _ => false
-        if i > 0 && isPostCloseTail g.tasks[i - 1]! then
+        if i > 0 && (g.tasks[i - 1]?).any isPostCloseTail then
           return some (i - 1)
         else
           return some i
@@ -275,7 +275,8 @@ def hasCloseBatchFor (g : Game) (target : BatchId) : Bool :=
 
 def findEarliestBatchIdx (g : Game) (target : BatchId) : Nat := Id.run do
   for i in [0:g.events.size] do
-    match g.events[i]! with
+    let some ev := g.events[i]? | continue
+    match ev with
     | .engine _ (.pauseBatch bid ..) _ =>
       if bid == target then return i
     | e =>
@@ -309,13 +310,16 @@ lose `prop`'s source (including indirect Layer 2 control loss when `p`'s objects
 or control effects leave) (CR 601.2 / 613.1b / 613.7–613.8 / 800.4a). -/
 def isProposalAbortedByLeave (g : Game) (p : PlayerId) : Bool :=
   let gPreLoss : Game :=
-    if p.idx < g.players.size && (g.player p).lost && !(g.player p).leftTheGame then
-      { g with players := g.players.set! p.idx { g.players[p.idx]! with lost := false } }
+    if hp : p.idx < g.players.size then
+      let pl := g.players[p.idx]'hp
+      if pl.lost && !pl.leftTheGame then
+        { g with players := g.players.set p.idx { pl with lost := false } hp }
+      else g
     else g
   let gAfterLeave : Game := Id.run do
     let plsAfterP :=
-      if p.idx < g.players.size then
-        g.players.set! p.idx { g.players[p.idx]! with lost := true, leftTheGame := true }
+      if hp : p.idx < g.players.size then
+        g.players.set p.idx { g.players[p.idx]'hp with lost := true, leftTheGame := true } hp
       else g.players
     let objsAfterOwned := g.objects.filter (·.owner != p)
     let effsNoCtrlP := g.activeEffects.filter fun (_, e) =>
@@ -333,7 +337,7 @@ def isProposalAbortedByLeave (g : Game) (p : PlayerId) : Bool :=
         !(cur.controlledBy o p ||
             ((o.isOnBattlefield || (o.isBattlefieldObject && fallback == p)) &&
               (cur.appliedControlEffectIds o).isEmpty &&
-              (cur.player fallback).leftTheGame))
+              (cur.findPlayer? fallback).any (·.leftTheGame)))
       if nextObjs.size == cur.objects.size then
         break
       cur := cur.withObjects nextObjs
@@ -440,7 +444,7 @@ def isNonProposalPausedBatch (g : Game) (caster? : Option PlayerId)
     (bid : BatchId) : Bool := Id.run do
   let mut cbIdx? : Option Nat := none
   for i in [0:g.tasks.size] do
-    if let .work (.closeBatch b _) := g.tasks[i]! then
+    if let some (.work (.closeBatch b _)) := g.tasks[i]? then
       if b == bid then cbIdx? := some i
   let some cbIdx := cbIdx? | return false
   match g.targetProposalScope? with
@@ -448,7 +452,8 @@ def isNonProposalPausedBatch (g : Game) (caster? : Option PlayerId)
   | some (scopeEvSz, _, _) =>
     let mut scopeIdx? : Option Nat := none
     for i in [0:g.tasks.size] do
-      if g.tasks[i]!.proposalScopeEventsSize? == some scopeEvSz then
+      let some f := g.tasks[i]? | continue
+      if f.proposalScopeEventsSize? == some scopeEvSz then
         scopeIdx? := some i
     let some scopeIdx := scopeIdx? | return true
     if cbIdx < scopeIdx then return true
@@ -456,8 +461,8 @@ def isNonProposalPausedBatch (g : Game) (caster? : Option PlayerId)
     let mut i := cbIdx
     while i > scopeIdx + 1 do
       i := i - 1
-      match g.tasks[i]! with
-      | .sbaFixpoint _ | .driver (.concedeTail _) | .work (.restorePausedBatch ..) =>
+      match g.tasks[i]? with
+      | some (.sbaFixpoint _) | some (.driver (.concedeTail _)) | some (.work (.restorePausedBatch ..)) =>
         layerStart := i + 1
         break
       | _ => pure ()
@@ -479,7 +484,8 @@ def stripAbortedProposalTasks (g : Game) (caster : PlayerId)
   | some targetEvSz =>
     let mut scopeIdx? : Option Nat := none
     for i in [0:g.tasks.size] do
-      if g.tasks[i]!.proposalScopeEventsSize? == some targetEvSz then
+      let some f := g.tasks[i]? | continue
+      if f.proposalScopeEventsSize? == some targetEvSz then
         scopeIdx? := some i
     match scopeIdx? with
     | none =>
@@ -494,7 +500,7 @@ def stripAbortedProposalTasks (g : Game) (caster : PlayerId)
       let mut scopeCount : Nat := 0
       let mut inProp := true
       for i in [scopeIdx : g.tasks.size] do
-        let f := g.tasks[i]!
+        let some f := g.tasks[i]? | continue
         if inProp then
           if isPostProposalBoundary g f then
             inProp := false
@@ -508,10 +514,11 @@ def stripAbortedProposalTasks (g : Game) (caster : PlayerId)
       let mut out : Array TaskFrame := #[]
       let keepEnd := if clearScopes then scopeIdx else scopeIdx + 1
       for i in [0:min keepEnd g.tasks.size] do
-        out := out.push (clearAbortedProposalPromptInFrame caster g.tasks[i]!)
+        let some f := g.tasks[i]? | continue
+        out := out.push (clearAbortedProposalPromptInFrame caster f)
       let mut inProp2 := true
       for i in [min keepEnd g.tasks.size : g.tasks.size] do
-        let f := g.tasks[i]!
+        let some f := g.tasks[i]? | continue
         if inProp2 then
           if isPostProposalBoundary g f then
             inProp2 := false
@@ -578,7 +585,7 @@ def preBatchLegendSnapshotValid (g : Game)
         if overlapsTarget pIds then
           effCtrls := pushEffCtrl effCtrls q
       for i in [startIdx : g.events.size] do
-        if let .engine _ (.pending (.chooseLegend q _ pIds)) _ := g.events[i]! then
+        if let some (.engine _ (.pending (.chooseLegend q _ pIds)) _) := g.events[i]? then
           if overlapsTarget pIds then
             effCtrls := pushEffCtrl effCtrls q
             for x in pIds do
@@ -620,7 +627,8 @@ def preBatchLegendSnapshotValid (g : Game)
       let mut earliestPromptIdx? : Option Nat := none
       let mut depBid? : Option BatchId := none
       for i in [startIdx : g.events.size] do
-        match g.events[i]! with
+        let some ev := g.events[i]? | continue
+        match ev with
         | .rules _ r cause batch =>
           if let .player (.leftGame _) := r then
             depBid? := batch
@@ -891,11 +899,11 @@ def reopenPendingMayCastFromExile (g : Game)
         let msg :=
           match baseSpec? with
           | none =>
-            s!"{(g.player q).name} may cast up to {left} more spells from among the exiled cards without paying their mana costs"
+            s!"{g.playerName q} may cast up to {left} more spells from among the exiled cards without paying their mana costs"
           | some _ =>
             let payDesc := if spec.withoutPaying then " without paying their mana costs" else ""
             let verb := if spec.landsAllowed then "play" else "cast"
-            s!"{(g.player q).name} may {verb} up to {left} more cards{payDesc}"
+            s!"{g.playerName q} may {verb} up to {left} more cards{payDesc}"
         g.beginResolutionChoice q (.castDuringResolution spec) msg
 
 /-- Reopen a deferred `pendingFreeCopies` stash on `topFrame`, optionally

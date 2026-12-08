@@ -199,7 +199,7 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
   if mask.hasLifeLoss then
     let ap := post.activePlayer
     if post.stillInGame ap then
-      if let some curSp := (post.player ap).speed then
+      if let some curSp := (post.findPlayer? ap).bind (·.speed) then
         if curSp ≥ 1 && curSp < 4 then
           let oppLostLife := batch.any fun ev =>
             match ev.change with
@@ -209,7 +209,7 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
           let (lo, hi) := post.turnEventRange post.turnNumber
           let alreadyIncreasedOrQueued := Id.run do
             for i in [lo:hi] do
-              let ev := post.events[i]!
+              let some ev := post.events[i]? | continue
               match ev.change with
               | .rules (.player (.speedSet q _)) =>
                 if q == ap && ev.cause? == some (.gameRule .speedIncrease) then return true
@@ -486,7 +486,8 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
       if let .generic pat grp intIf? eff oneShot expiry capTgts capSlots := dt.kind then
         let expiryOk : Bool :=
           match expiry with
-          | .whilePlayerHasCounter q k => pre.stillInGame q && decide ((pre.player q).counterCount k > 0)
+          | .whilePlayerHasCounter q k =>
+            pre.stillInGame q && (pre.findPlayer? q).any (fun pl => decide (pl.counterCount k > 0))
           | _ => true
         if expiryOk then
         let mc : TriggerMatchCtx :=
@@ -631,7 +632,7 @@ for one pass (`lookBackPass = true` on `pre`, `false` on `post`). -/
       | _ => pure ()
   else
     for eIdx in [0:batch.size] do
-      let e := batch[eIdx]!
+      let some e := batch[eIdx]? | continue
       for (eo, _, n, _) in e.countersPutInEvent do
         if n > 0 && eo.zone == .battlefield && !eo.phasedOut && !eo.faceDown && isFullEventSnapshot eo then
           let obj := damageSourceObjectFromLki eo
@@ -758,13 +759,15 @@ def matchTriggers (pre : GameSnapshot) (post : Game)
           let mut seenAbCounts : Array (TriggeredAbility × Nat) := #[]
           for (ab, boundEnv) in abs do
             let mut occIdx : Nat := 0
-            match seenAbCounts.findIdx? (fun (a, _) => a == ab) with
+            let curSeen := seenAbCounts
+            match h : curSeen.findIdx? (fun (a, _) => a == ab) with
             | some idx =>
-              let (_, c) := seenAbCounts[idx]!
-              seenAbCounts := seenAbCounts.set! idx (ab, c + 1)
+              have hi : idx < curSeen.size := (Array.findIdx?_eq_some_iff_getElem.mp h).1
+              let (_, c) := curSeen[idx]'hi
+              seenAbCounts := curSeen.set idx (ab, c + 1) hi
               occIdx := c
             | none =>
-              seenAbCounts := seenAbCounts.push (ab, 1)
+              seenAbCounts := curSeen.push (ab, 1)
             -- Path of Ancestry's mana-spent cast trigger is evaluated by `Casting.lean`
             -- via `ancestryManaSpentOn` (CR 106.6 / 608.2h).
             if !ab.isManaSpentCastScry then
@@ -818,9 +821,12 @@ def matchTriggers (pre : GameSnapshot) (post : Game)
                       st := st.merge disjSt
                       stDirty := true
                 if stDirty && isMultiDisj then
-                  match ds.findIdx? (fun (k, _) => k == key) with
-                  | some idx => ds := ds.set! idx (key, st)
-                  | none => ds := ds.push (key, st)
+                  let curDs := ds
+                  match h : curDs.findIdx? (fun (k, _) => k == key) with
+                  | some idx =>
+                    have hi : idx < curDs.size := (Array.findIdx?_eq_some_iff_getElem.mp h).1
+                    ds := curDs.set idx (key, st) hi
+                  | none => ds := curDs.push (key, st)
       return (w, fs, ds)
     -- Pass A: CR 603.10a–f look-back disjuncts evaluated against `pre`.
     let (wA, fsA, dsA) := runPass true waiting firedSources dedupStates

@@ -96,11 +96,11 @@ def stepConcedeTailWith (g : Game) (drain : TrampolineDrain) (st : ConcedeTailSt
   let mut saved? := st.savedPending
   let mut departed := st.departed
   let mut rewindProposal := st.rewindProposal
-  for i in [0:st.remaining.size] do
+  for h : i in [0:st.remaining.size] do
     if g.over then
       return g.completeActiveResolutions
-    let pid := st.remaining[i]!
-    if !(g.player pid).leftTheGame then
+    let pid := st.remaining[i]'h.upper
+    if (g.findPlayer? pid).any (!·.leftTheGame) then
       let wasSbaPaused := g.sbaPaused
       g := g.flushDismissedPausedBatchWith drain saved? (hasDeferredRewind := rewindProposal)
       if g.over then
@@ -190,11 +190,17 @@ def stepConcedeTailWith (g : Game) (drain : TrampolineDrain) (st : ConcedeTailSt
     if g.over then return g.completeActiveResolutions
     else if g.pending != .none then return g
     else if g.pregameRandom != .none then return finishAfterRandomWith g drain true
-    else if !g.mulliganToDeclare.isEmpty then return g.promptMulligan g.mulliganToDeclare[0]!
-    else if !g.willMulligan.isEmpty then return g.resolveDeclaredMulligansWith drain
-    else if !g.mulliganToBottom.isEmpty then return g.promptBottom g.mulliganToBottom[0]!
-    else if g.awaitingOpeningBegin then return g.continueOpeningBeginWith drain #[]
-    else return g.beginMulliganRoundWith drain
+    else
+      match g.mulliganToDeclare[0]? with
+      | some p => return g.promptMulligan p
+      | none =>
+        if !g.willMulligan.isEmpty then return g.resolveDeclaredMulligansWith drain
+        else
+          match g.mulliganToBottom[0]? with
+          | some p => return g.promptBottom p
+          | none =>
+            if g.awaitingOpeningBegin then return g.continueOpeningBeginWith drain #[]
+            else return g.beginMulliganRoundWith drain
   else if st.midResolutionOrBatch then
     if g.sbaPaused then
       return g.chainTask (.driver (.concedeTail { st with

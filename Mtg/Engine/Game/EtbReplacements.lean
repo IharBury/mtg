@@ -83,7 +83,9 @@ private def etbChoosableCardTypes : Array CardType :=
           if !curApplied.contains idPay && !curApplied.contains idTap then
             pushedInteractive616e := true
             let canPay :=
-              n == 0 || ((g.player ctrl).life ≥ (n : Int) && !g.lifeLocked ctrl && !g.lifeCantChange ctrl)
+              n == 0 ||
+                ((g.findPlayer? ctrl).any (fun pl => decide (pl.life ≥ (n : Int))) &&
+                  !g.lifeLocked ctrl && !g.lifeCantChange ctrl)
             if canPay || curOrder.contains idPay then
               specs := specs.push {
                 id := idPay
@@ -114,7 +116,7 @@ private def etbChoosableCardTypes : Array CardType :=
             let bfMatches :=
               (board.permanentsOf ctrl).filter (fun o => preBfOk o && board.hasSubtype o sub)
             let handMatches :=
-              (g.player ctrl).hand.filterMap (fun hid =>
+              (((g.findPlayer? ctrl).map (·.hand)).getD #[]).filterMap (fun hid =>
                 if hid == cur.id then none
                 else
                   match g.findObject? hid with
@@ -150,7 +152,7 @@ private def etbChoosableCardTypes : Array CardType :=
           if !revealedAlready then
             pushedInteractive616e := true
             let handMatches :=
-              (g.player ctrl).hand.filterMap (fun hid =>
+              (((g.findPlayer? ctrl).map (·.hand)).getD #[]).filterMap (fun hid =>
                 if hid == cur.id || originStackId? == some hid then none
                 else
                   match g.findObject? hid with

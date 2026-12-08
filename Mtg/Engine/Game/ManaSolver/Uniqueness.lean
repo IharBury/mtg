@@ -235,7 +235,7 @@ def ancestryManaMatters (g : Game) (spend : ManaSpend)
             if !liveCmds.isEmpty then
               liveCmds.foldl (fun acc o => acc ++ (g.subtypes o).filter CardSubtype.isCreatureType) #[]
             else
-              (g.player prop.caster).commanderCreatureTypes
+              ((g.findPlayer? prop.caster).map (·.commanderCreatureTypes)).getD #[]
           g.isCreature spell &&
             !g.ancestryManaSpentOn spell.id &&
             (g.subtypes spell).any (fun sub => sub.isCreatureType && cmdTypes.contains sub)
@@ -293,7 +293,7 @@ def manaAbilityDefCanChangeOutcome (g : Game) (spend : ManaSpend)
   let p := (g.controllerOf o).getD o.owner
   let spendsPoolMana := (g.manaAbilityEffectiveCost p o d).includesManaPayment
   let anyOutcomeMatters := cbcMatters || crMatters || ancMatters || !interest.isEmpty
-  if spendsPoolMana && anyOutcomeMatters && !(g.player p).manaPool.units.isEmpty then
+  if spendsPoolMana && anyOutcomeMatters && !(((g.findPlayer? p).map Player.manaPool).getD ({} : ManaPool)).units.isEmpty then
     true
   else
   let checkVariant (prodTypes : Array ManaType) (restr : Option ManaSpendRestriction)

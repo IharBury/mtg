@@ -19,7 +19,7 @@ reflexive triggers, and fused scry/draw sequences.
 namespace Mtg.Engine
 namespace Game
 
-private partial def evalCondWithCtx (g : Game) (env : EvalEnv) (ctx : InterpCtx)
+private def evalCondWithCtx (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (cond : Condition) : Bool :=
   match cond with
   | .exists .this =>
@@ -33,10 +33,17 @@ private partial def evalCondWithCtx (g : Game) (env : EvalEnv) (ctx : InterpCtx)
   | .castPred (.giftPromised .this) =>
     ctx.giftPromised || EvalExpr.evalCondition g env cond
   | .not inner => !evalCondWithCtx g env ctx inner
-  | .all #[.exists .this, .forAll .this _] => EvalExpr.evalCondition g env cond
-  | .all cs => cs.all (evalCondWithCtx g env ctx)
-  | .any cs => cs.any (evalCondWithCtx g env ctx)
+  | .all cs =>
+    match cs.toList with
+    | [.exists .this, .forAll .this _] => EvalExpr.evalCondition g env (.all cs)
+    | _ => cs.attach.all fun ⟨c, hc⟩ =>
+      have := Array.sizeOf_lt_of_mem hc
+      evalCondWithCtx g env ctx c
+  | .any cs => cs.attach.any fun ⟨c, hc⟩ =>
+    have := Array.sizeOf_lt_of_mem hc
+    evalCondWithCtx g env ctx c
   | _ => EvalExpr.evalCondition g env cond
+termination_by sizeOf cond
 
 /-- Freeze dynamic `.objectStat .manaValue .triggerSubject` bounds inside a
 reflexive trigger's `TargetSpec` against the resolving outer ability's `env`
@@ -117,7 +124,7 @@ def freezeReflexiveTargetEffect (g : Game) (env : EvalEnv) (eff : Effect)
         g.withBatch none fun g =>
           let perm : PlayPermission := { player := ctx.controller, whileExiled := true, landsAllowed := false }
           let g := (g.createEffect (.playPermission card.id perm)).logMsg
-            s!"{(g.player ctx.controller).name} may cast {g.name card} for as long as it remains exiled"
+            s!"{g.playerName ctx.controller} may cast {g.name card} for as long as it remains exiled"
           targets.foldl (fun g land =>
             if land.isOnBattlefield then
               let g := g.createEffect (.colorlessGrantUntilCast land.id card.id)
@@ -506,7 +513,7 @@ def freezeReflexiveTargetEffect (g : Game) (env : EvalEnv) (eff : Effect)
           action := .resumeInterp
           liveZone? := uniformLiveZone chooser liveCands
         })
-        s!"{(g.player chooser).name} chooses {effLo} object(s)"
+        s!"{g.playerName chooser} chooses {effLo} object(s)"
       (g, { ctx, queue := #[], pc := 0, stack := stack.push (.onObjectsChoice (.forEachChosenObjects v body)) }, false)
   | .eachTargetSlot =>
     (g, { ctx, queue := #[body], pc := 0, stack }, false)
@@ -557,7 +564,7 @@ def freezeReflexiveTargetEffect (g : Game) (env : EvalEnv) (eff : Effect)
     let avail := (List.range spec.modes.size).toArray
     let g := g.beginResolutionChoice chooser
       (.chooseOption (.mode (.interp false "top" none false 0) avail s!"choose one: {phrases}"))
-      s!"{(g.player chooser).name} chooses one: {phrases}"
+      s!"{g.playerName chooser} chooses one: {phrases}"
     (g, { ctx, queue := #[], pc := 0, stack }, false)
   else if let some chosenModes := g.resolvingModes then
     dispatchChosenModes chosenModes
@@ -581,8 +588,8 @@ def freezeReflexiveTargetEffect (g : Game) (env : EvalEnv) (eff : Effect)
           if lifetime then "choose a mode that hasn't been chosen"
           else "choose one that hasn't been chosen this turn"
         let logMsg :=
-          if lifetime then s!"{(g.player ctx.controller).name} chooses a mode that hasn't been chosen"
-          else s!"{(g.player ctx.controller).name} chooses a mode that hasn't been chosen this turn"
+          if lifetime then s!"{g.playerName ctx.controller} chooses a mode that hasn't been chosen"
+          else s!"{g.playerName ctx.controller} chooses a mode that hasn't been chosen this turn"
         let g := g.beginResolutionChoice ctx.controller
           (.chooseOption (.mode (.interp false "top" none false (available[0]?.getD 0)) available prompt))
           logMsg
@@ -596,7 +603,7 @@ def freezeReflexiveTargetEffect (g : Game) (env : EvalEnv) (eff : Effect)
     let avail := (List.range spec.modes.size).toArray
     let g := g.beginResolutionChoice ctx.controller
       (.chooseOption (.mode (.interp false "top" none false 0) avail s!"choose one: {phrases}"))
-      s!"{(g.player ctx.controller).name} chooses one: {phrases}"
+      s!"{g.playerName ctx.controller} chooses one: {phrases}"
     (g, { ctx, queue := #[], pc := 0, stack }, false)
   else if let some m0 := spec.modes[0]? then
     let stack := if pc < queue.size then stack.push (.seqRest queue pc) else stack
@@ -678,10 +685,10 @@ def freezeReflexiveTargetEffect (g : Game) (env : EvalEnv) (eff : Effect)
       | .scry whoExpr scryAmt, some (.player (.drawCards whoExpr' drawAmt)) =>
         let env := interpEnv g ctx
         let pids := (EvalExpr.evalPlayer g env whoExpr).filter g.stillInGame
-        if pids.size == 1 && whoExpr == whoExpr' then
+        if h1 : pids.size = 1 ∧ whoExpr == whoExpr' then
           let drawN := (EvalExpr.evalValue g env drawAmt).toNat
           if drawN > 0 then
-            some (pids[0]!, (EvalExpr.evalValue g env scryAmt).toNat, drawN)
+            some (pids[0]'(by omega), (EvalExpr.evalValue g env scryAmt).toNat, drawN)
           else none
         else none
       | _, _ => none

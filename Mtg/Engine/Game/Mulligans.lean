@@ -26,7 +26,7 @@ def playersStillDecidingMulligan (g : Game) : Array PlayerId :=
 
 def promptMulligan (g : Game) (p : PlayerId) : Game :=
   g.change (.pending (.declareMulligan p))
-    |>.logMsg s!"{g.player p |>.name} may keep or take a mulligan (CR 103.5)"
+    |>.logMsg s!"{g.playerName p} may keep or take a mulligan (CR 103.5)"
 
 /-- CR 103.5c / 903.12g: the first mulligan does not count in a multiplayer
 game or in any Brawl game. -/
@@ -36,14 +36,14 @@ def freeFirstMulligan (g : Game) : Bool :=
 /-- Mulligans that count toward bottoming and the zero-card limit
 (CR 103.5, 103.5c). -/
 def countedMulligans (g : Game) (p : PlayerId) : Nat :=
-  let n := (g.player p).mulligansTaken
+  let n := ((g.findPlayer? p).map (·.mulligansTaken)).getD 0
   if g.freeFirstMulligan then n - 1 else n
 
 def promptBottom (g : Game) (p : PlayerId) : Game :=
   let n := g.countedMulligans p
   let cards := if n == 1 then "1 card" else s!"{n} cards"
   g.change (.pending (.putOnBottom p n))
-    |>.logMsg s!"{g.player p |>.name} puts {cards} on the bottom of their library (CR 103.5)"
+    |>.logMsg s!"{g.playerName p} puts {cards} on the bottom of their library (CR 103.5)"
 
 /-- Cards that may begin the game on the battlefield from an opening hand
 (Quicksilver; MSH 84). -/
@@ -57,7 +57,7 @@ def openingBeginCandidates (g : Game) : Array ObjectId :=
   Id.run do
     let mut ids : Array ObjectId := #[]
     for pid in g.playersInOrderFrom g.startingPlayer (fun pl => g.stillInGame pl.id) do
-      for id in (g.player pid).hand do
+      for id in ((g.findPlayer? pid).map (·.hand)).getD #[] do
         match g.findObject? id with
         | some o =>
           if g.beginsOnBattlefieldFromOpeningHand o then
@@ -68,7 +68,8 @@ def openingBeginCandidates (g : Game) : Array ObjectId :=
 /-- Ask about the next “you may begin the game with this on the battlefield”
 card, or start the first turn when that was why the game was waiting. -/
 partial def continueOpeningBeginWith (g : Game) (drain : TrampolineDrain) (rest : Array ObjectId) : Game :=
-  if rest.isEmpty then
+  match rest[0]? with
+  | none =>
     if g.awaitingOpeningBegin then
       let sp := if g.stillInGame g.startingPlayer then g.startingPlayer else g.nextLiving g.startingPlayer
       let g :=
@@ -76,11 +77,11 @@ partial def continueOpeningBeginWith (g : Game) (drain : TrampolineDrain) (rest 
           g.changes #[.awaitingOpeningBegin false, .startingPlayer sp, .priority sp]
         else
           g.change (.awaitingOpeningBegin false)
-      g.logMsg s!"{g.player g.startingPlayer |>.name} takes the first turn"
+      g.logMsg s!"{g.playerName g.startingPlayer} takes the first turn"
         |>.beginTurnWith drain
     else g
-  else
-    match g.findObject? rest[0]! with
+  | some firstId =>
+    match g.findObject? firstId with
     | some o =>
       if !g.stillInGame o.owner || o.zone != .hand o.owner then
         g.continueOpeningBeginWith drain (rest.extract 1 rest.size)
@@ -88,7 +89,7 @@ partial def continueOpeningBeginWith (g : Game) (drain : TrampolineDrain) (rest 
         g.change (.pending (.resolutionChoice o.owner
           (.chooseBool s!"may begin the game with it on the battlefield ({rest.size} left): accept, or decline"
             (defaultAns := .decline) (kind := .beginOnBattlefield rest))))
-          |>.logMsg s!"{(g.player o.owner).name} may begin the game with {g.name o} on the battlefield"
+          |>.logMsg s!"{g.playerName o.owner} may begin the game with {g.name o} on the battlefield"
     | none => g.continueOpeningBeginWith drain (rest.extract 1 rest.size)
 
 /-- Finish putting an opening-hand card onto the battlefield (`fromId`), then
@@ -128,19 +129,20 @@ def beginMulliganRoundWith (g : Game) (drain : TrampolineDrain) : Game :=
   if g.over then g
   else
     let remaining := g.playersStillDecidingMulligan
-    if remaining.isEmpty then
+    match remaining[0]? with
+    | none =>
       g.finishOpeningHandsWith drain
-    else
+    | some firstP =>
       promptMulligan
         (g.changes #[
           .mulliganToDeclare remaining,
           .willMulligan #[],
           .mulliganToBottom #[] ])
-        remaining[0]!
+        firstP
 
 /-- Shuffle the cards in `p`'s hand back into their library (CR 103.5). -/
 def returnHandToLibrary (g : Game) (p : PlayerId) : Game :=
-  let ids := (g.player p).hand
+  let ids := ((g.findPlayer? p).map (·.hand)).getD #[]
   if ids.isEmpty then g
   else
     g.withBatch (some (.gameRule .mulligan)) fun g =>
@@ -155,22 +157,26 @@ def returnHandToLibrary (g : Game) (p : PlayerId) : Game :=
 hand, after which they may not take further mulligans (CR 103.5). The first
 mulligan in multiplayer or Brawl does not count toward that limit (CR 103.5c). -/
 def canTakeMulligan (g : Game) (p : PlayerId) : Bool :=
-  let pl := g.player p
-  !g.over && !pl.keptOpeningHand && g.countedMulligans p < pl.startingHandSize
+  match g.findPlayer? p with
+  | none => false
+  | some pl => !g.over && !pl.keptOpeningHand && g.countedMulligans p < pl.startingHandSize
 
 /-- Perform one already-declared mulligan: shuffle, then draw a new starting
 hand (CR 103.5). Bottoming is a later choice. -/
 def executeOneMulligan (g : Game) (p : PlayerId) : Game :=
-  let n := (g.player p).mulligansTaken + 1
-  let size := (g.player p).startingHandSize
-  let g := g.changePlayer p (.mulligansTaken n)
-  let g := g.logMsg s!"{g.player p |>.name} takes a mulligan ({n})"
-  let g := g.returnHandToLibrary p
-  let g := (g.change (.pregameRandom (.mulliganDraw p size))).shuffleLibrary p
-  match g.pendingRandom? with
-  | some _ => g
-  | none =>
-    (g.change (.pregameRandom .none)).draw p size (cause := some (.gameRule .mulligan))
+  match g.findPlayer? p with
+  | none => g
+  | some pl =>
+    let n := pl.mulligansTaken + 1
+    let size := pl.startingHandSize
+    let g := g.changePlayer p (.mulligansTaken n)
+    let g := g.logMsg s!"{g.playerName p} takes a mulligan ({n})"
+    let g := g.returnHandToLibrary p
+    let g := (g.change (.pregameRandom (.mulliganDraw p size))).shuffleLibrary p
+    match g.pendingRandom? with
+    | some _ => g
+    | none =>
+      (g.change (.pregameRandom .none)).draw p size (cause := some (.gameRule .mulligan))
 
 /-- Players whose first mulligan is free put no cards on the bottom
 (CR 103.5c). -/
@@ -182,7 +188,7 @@ def skipFreeMulliganBottoms (g : Game) : Game :=
       if g.stillInGame p then
         if g.countedMulligans p == 0 then
           g := g.logMsg
-            s!"{g.player p |>.name} puts no cards on the bottom of their library (CR 103.5c)"
+            s!"{g.playerName p} puts no cards on the bottom of their library (CR 103.5c)"
         else
           need := need.push p
     return g.change (.mulliganToBottom need)
@@ -193,10 +199,9 @@ partial def executeMulliganQueueWith (g : Game) (drain : TrampolineDrain) (rest 
   match rest[0]? with
   | none =>
     let g := g.skipFreeMulliganBottoms
-    if g.mulliganToBottom.isEmpty then
-      g.beginMulliganRoundWith drain
-    else
-      promptBottom g g.mulliganToBottom[0]!
+    match g.mulliganToBottom[0]? with
+    | none => g.beginMulliganRoundWith drain
+    | some firstP => promptBottom g firstP
   | some p =>
     let more := rest.extract 1 rest.size
     if !g.stillInGame p then
@@ -233,7 +238,9 @@ def advancePlayerQueue (g : Game) (who : PlayerId) (queue : Array PlayerId)
   else
     let rest := queue.filter (fun q => q != who && g.stillInGame q)
     let g := store g rest
-    if rest.isEmpty then whenEmpty g else prompt g rest[0]!
+    match rest[0]? with
+    | none => whenEmpty g
+    | some firstP => prompt g firstP
 
 /-- After `who` has declared keep or mulligan, the next declarer in this round
 acts. When the round's declarations are complete, pending mulligans are taken

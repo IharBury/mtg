@@ -24,6 +24,103 @@ def recordTriggeredWithOrigin (g : Game) (source : EventObject) (controller : Pl
   let g := { g with nextBatchId := max g.nextBatchId (origin.raw + 1) }
   g.applyChange ev.change (some evIdx)
 
+def pushInBatch (batchId : BatchId) (g : Game) (ev : GameEvent) : Game :=
+  let (ev, nextBatch) :=
+    match ev with
+    | .rules .. => (ev.withBatch batchId, max g.nextBatchId (batchId.raw + 1))
+    | .engine .. => (ev, g.nextBatchId)
+  let evIdx := g.events.size
+  let g := g.pushEvent ev
+  ({ g with nextBatchId := nextBatch }).applyChange ev.change (some evIdx)
+
+def closeBatchPlayerDesignations (batchId : BatchId) (g : Game) (pl : Player) : Game :=
+  let p := pl.id
+  let g :=
+    if !g.hasEnduringStory p && g.controlsStoried p && g.storiedPermanentCount p ≥ 3 then
+      let g := pushInBatch batchId g (GameEvent.gainedDesignation g.turnNumber p .enduringStory
+        (cause := some (.gameRule .staticAbility)))
+      pushInBatch batchId g (GameEvent.engine g.turnNumber
+        (.logMsg s!"{g.playerName p} has an enduring story"))
+    else g
+  if !g.hasCitysBlessing p && g.controlsAscend p && g.permanentCount p ≥ 10 then
+    let g := pushInBatch batchId g (GameEvent.gainedDesignation g.turnNumber p .citysBlessing
+      (cause := some (.gameRule .staticAbility)))
+    pushInBatch batchId g (GameEvent.engine g.turnNumber
+      (.logMsg s!"{g.playerName p} has the city's blessing"))
+  else g
+
+def closeBatchRingBearer (batchId : BatchId) (g : Game) (pl : Player) : Game :=
+  match pl.ringBearerId with
+  | none => g
+  | some rid =>
+    match g.findObject? rid with
+    | none =>
+      let snap := { (g.lastKnownBefore? rid).getD { id := some rid } with
+        controller := some pl.id, ringBearer := true }
+      pushInBatch batchId g (GameEvent.designation g.turnNumber snap .ringBearer false
+        (cause := .gameRule .staticAbility))
+    | some o =>
+      if o.isBattlefieldObject && g.controlledBy o pl.id then g
+      else
+        pushInBatch batchId g (GameEvent.designation g.turnNumber
+          { g.snapshot o with controller := some pl.id, ringBearer := true }
+          .ringBearer false (cause := .gameRule .staticAbility))
+
+def closeBatchNonCreatureCombat (pre : GameSnapshot) (batchId : BatchId)
+    (acc : Game) (o : GameObject) : Game :=
+  if (o.status.attacking || !o.status.blocking.isEmpty) && !acc.isCreature o &&
+      (pre.findObject? o.id).any (fun prev => prev.isOnBattlefield && pre.isCreature prev) then
+    pushInBatch batchId acc (GameEvent.removedFromCombat acc.turnNumber (acc.snapshot o)
+      (cause := .gameRule .staticAbility))
+  else acc
+
+def closeBatchConsumeDelayed (batchId : BatchId) (acc : Game)
+    (item : PlayerId × DelayedTriggerKind × EventCause) : Game :=
+  let (ctrl, k, c) := item
+  match acc.delayedTriggers.find? (fun dt =>
+      dt.controller == ctrl && dt.kind == k && dt.cause == c) with
+  | some dt => pushInBatch batchId acc (GameEvent.delayedTriggerConsumed acc.turnNumber dt)
+  | none => acc
+
+def closeBatchEnqueueStep (batchId : BatchId) (preWaiting : Array WaitingTrigger)
+    (state : Game × Array WaitingTrigger × Array (ObjectId × TriggeredAbility))
+    (wt : WaitingTrigger) : Game × Array WaitingTrigger × Array (ObjectId × TriggeredAbility) :=
+  let (acc, q, coalesced) := state
+  let key := (wt.source.id, wt.ability)
+  let isSelfDealtDamage (t : WaitingTrigger) : Bool :=
+    (t.pattern == .thisDealtDamage || t.pattern == .thisDealtNoncombatDamage) &&
+      t.ability.grouping == .oncePerBatch
+  let alreadyInPre :=
+    isSelfDealtDamage wt &&
+      preWaiting.any (fun t =>
+        t.source.id == wt.source.id && t.ability == wt.ability &&
+          isSelfDealtDamage t)
+  if alreadyInPre then
+    if coalesced.contains key then
+      (acc, q, coalesced)
+    else
+      let amt := wt.lastKnownPower.getD 0
+      let wt' := acc.waitingTriggers.map (fun t =>
+        if t.source.id == wt.source.id && t.ability == wt.ability &&
+            isSelfDealtDamage t then
+          { t with lastKnownPower := some (t.lastKnownPower.getD 0 + amt) }
+        else t)
+      let acc := pushInBatch batchId acc (GameEvent.engine acc.turnNumber (.waitingTriggers wt'))
+      (acc, q, coalesced.push key)
+  else
+    let srcSnap : EventObject :=
+      if wt.source.id == noSourceSentinelId then
+        { (acc.snapshot wt.source) with
+          id := none
+          controller := wt.source.controller.orElse (fun _ => some wt.controller) }
+      else
+        match acc.findLiveSourceObject? wt.source.id with
+        | some cur => acc.snapshot cur
+        | none => (acc.lastKnownBefore? wt.source.id).getD (acc.snapshot wt.source)
+    let acc :=
+      acc.recordTriggeredWithOrigin srcSnap wt.controller wt.ability batchId
+    (acc, q.push wt, coalesced)
+
 /-- Close an outermost rules-event batch: evaluate `matchTriggers pre g batchEvents`,
 record `TriggerQueueEvent.triggered` for each triggered ability, and enqueue the
 resulting `WaitingTrigger`s (CR 603.2 / 603.2c / 603.3 / 603.10). -/
@@ -31,55 +128,10 @@ def closeBatch (g : Game) (pre : GameSnapshot) (batchId : BatchId)
     (batchEvents : Array GameEvent) : Game :=
   if batchEvents.isEmpty then g
   else
-    let pushInBatch (g : Game) (ev : GameEvent) : Game :=
-      let (ev, nextBatch) :=
-        match ev with
-        | .rules .. => (ev.withBatch batchId, max g.nextBatchId (batchId.raw + 1))
-        | .engine .. => (ev, g.nextBatchId)
-      let evIdx := g.events.size
-      let g := g.pushEvent ev
-      ({ g with nextBatchId := nextBatch }).applyChange ev.change (some evIdx)
-    let g :=
-      g.players.foldl (fun g pl =>
-        let p := pl.id
-        let g :=
-          if !g.hasEnduringStory p && g.controlsStoried p && g.storiedPermanentCount p ≥ 3 then
-            let g := pushInBatch g (GameEvent.gainedDesignation g.turnNumber p .enduringStory
-              (cause := some (.gameRule .staticAbility)))
-            pushInBatch g (GameEvent.engine g.turnNumber
-              (.logMsg s!"{(g.player p).name} has an enduring story"))
-          else g
-        if !g.hasCitysBlessing p && g.controlsAscend p && g.permanentCount p ≥ 10 then
-          let g := pushInBatch g (GameEvent.gainedDesignation g.turnNumber p .citysBlessing
-            (cause := some (.gameRule .staticAbility)))
-          pushInBatch g (GameEvent.engine g.turnNumber
-            (.logMsg s!"{(g.player p).name} has the city's blessing"))
-        else g) g
-    let g :=
-      g.players.foldl (fun g pl =>
-        match pl.ringBearerId with
-        | none => g
-        | some rid =>
-          match g.findObject? rid with
-          | none =>
-            let snap := { (g.lastKnownBefore? rid).getD { id := some rid } with
-              controller := some pl.id, ringBearer := true }
-            pushInBatch g (GameEvent.designation g.turnNumber snap .ringBearer false
-              (cause := .gameRule .staticAbility))
-          | some o =>
-            if o.isBattlefieldObject && g.controlledBy o pl.id then g
-            else
-              pushInBatch g (GameEvent.designation g.turnNumber
-                { g.snapshot o with controller := some pl.id, ringBearer := true }
-                .ringBearer false (cause := .gameRule .staticAbility))) g
+    let g := g.players.foldl (closeBatchPlayerDesignations batchId) g
+    let g := g.players.foldl (closeBatchRingBearer batchId) g
     -- CR 506.4: An attacking or blocking creature that stops being a creature is removed from combat.
-    let g :=
-      g.battlefield.foldl (fun acc o =>
-        if (o.status.attacking || !o.status.blocking.isEmpty) && !acc.isCreature o &&
-            (pre.findObject? o.id).any (fun prev => prev.isOnBattlefield && pre.isCreature prev) then
-          pushInBatch acc (GameEvent.removedFromCombat acc.turnNumber (acc.snapshot o)
-            (cause := .gameRule .staticAbility))
-        else acc) g
+    let g := g.battlefield.foldl (closeBatchNonCreatureCombat pre batchId) g
     let wts :=
       (matchTriggers pre g batchEvents).filter (fun wt =>
         g.stillInGame wt.controller)
@@ -89,51 +141,11 @@ def closeBatch (g : Game) (pre : GameSnapshot) (batchId : BatchId)
         match wt.delayedTrigger with
         | some (k, c) => if k.isOneShot then some (wt.controller, k, c) else none
         | none => none)
-      let g :=
-        firedDelayed.foldl (fun acc (ctrl, k, c) =>
-          match acc.delayedTriggers.find? (fun dt =>
-              dt.controller == ctrl && dt.kind == k && dt.cause == c) with
-          | some dt => pushInBatch acc (GameEvent.delayedTriggerConsumed acc.turnNumber dt)
-          | none => acc) g
+      let g := firedDelayed.foldl (closeBatchConsumeDelayed batchId) g
       let preWaiting := g.waitingTriggers
-      let (g, toEnqueue, _) := wts.foldl
-        (fun (acc, q, coalesced) wt =>
-          let key := (wt.source.id, wt.ability)
-          let isSelfDealtDamage (t : WaitingTrigger) : Bool :=
-            (t.pattern == .thisDealtDamage || t.pattern == .thisDealtNoncombatDamage) &&
-              t.ability.grouping == .oncePerBatch
-          let alreadyInPre :=
-            isSelfDealtDamage wt &&
-              preWaiting.any (fun t =>
-                t.source.id == wt.source.id && t.ability == wt.ability &&
-                  isSelfDealtDamage t)
-          if alreadyInPre then
-            if coalesced.contains key then
-              (acc, q, coalesced)
-            else
-              let amt := wt.lastKnownPower.getD 0
-              let wt' := acc.waitingTriggers.map (fun t =>
-                if t.source.id == wt.source.id && t.ability == wt.ability &&
-                    isSelfDealtDamage t then
-                  { t with lastKnownPower := some (t.lastKnownPower.getD 0 + amt) }
-                else t)
-              let acc := pushInBatch acc (GameEvent.engine acc.turnNumber (.waitingTriggers wt'))
-              (acc, q, coalesced.push key)
-          else
-            let srcSnap : EventObject :=
-              if wt.source.id == noSourceSentinelId then
-                { (acc.snapshot wt.source) with
-                  id := none
-                  controller := wt.source.controller.orElse (fun _ => some wt.controller) }
-              else
-                match acc.findLiveSourceObject? wt.source.id with
-                | some cur => acc.snapshot cur
-                | none => (acc.lastKnownBefore? wt.source.id).getD (acc.snapshot wt.source)
-            let acc :=
-              acc.recordTriggeredWithOrigin srcSnap wt.controller wt.ability batchId
-            (acc, q.push wt, coalesced))
+      let res := wts.foldl (closeBatchEnqueueStep batchId preWaiting)
         (g, #[], (#[] : Array (ObjectId × TriggeredAbility)))
-      if toEnqueue.isEmpty then g else g.enqueueWaitingTriggers toEnqueue
+      if res.2.1.isEmpty then res.1 else res.1.enqueueWaitingTriggers res.2.1
 
 /-- Record a reflexive triggered ability when its embedded action occurs during
 resolution (CR 603.12 / 603.3c–d): allocates a fresh `origin : BatchId`, records
@@ -202,6 +214,29 @@ def applySingleRulesEventInBatch (g : Game) (batchId : BatchId) (e : GameEvent) 
       | none => g
     (g, e')
 
+def recordEngineInline (acc : Game) (c : EngineChange) : Game :=
+  let ev := GameEvent.engine acc.turnNumber c
+  let evIdx := acc.events.size
+  (acc.pushEvent ev).applyChange ev.change (some evIdx)
+
+def flushPfeStep (keepStillPlayable : Bool) (state : Game × Array ObjectId)
+    (oid : ObjectId) : Game × Array ObjectId :=
+  let (acc, clearAcc) := state
+  match acc.findObject? oid with
+  | some o =>
+    if o.zone == .exile then
+      if (acc.activePlayPermissions o).isEmpty &&
+          !acc.livingPlayers.any (fun pl => acc.mayCastExiledBySource pl.id o) then
+        (recordEngineInline acc (.logPlayFromExileExpired oid (acc.name o)), clearAcc)
+      else if keepStillPlayable then
+        (acc, clearAcc)
+      else
+        (acc, clearAcc.push oid)
+    else
+      (acc, clearAcc.push oid)
+  | none =>
+    (acc, clearAcc.push oid)
+
 /-- Flush `g.pendingPfeCheck` once outside any open batch and not paused on a
 CR 616.1 / legend-rule choice: for each tracked exiled card `oid` that is still
 live in `.exile` with neither an active play permission nor a living
@@ -213,28 +248,8 @@ def flushPendingPfeCheck (g : Game) (keepStillPlayable : Bool := false) : Game :
       g.suppressInteractiveReplay then
     g
   else
-    let recordEng (acc : Game) (c : EngineChange) : Game :=
-      let ev := GameEvent.engine acc.turnNumber c
-      let evIdx := acc.events.size
-      (acc.pushEvent ev).applyChange ev.change (some evIdx)
-    let ids := g.pendingPfeCheck
-    let (g1, toClear) :=
-      ids.foldl (fun (acc, clearAcc) oid =>
-        match acc.findObject? oid with
-        | some o =>
-          if o.zone == .exile then
-            if (acc.activePlayPermissions o).isEmpty &&
-                !acc.livingPlayers.any (fun pl => acc.mayCastExiledBySource pl.id o) then
-              (recordEng acc (.logPlayFromExileExpired oid (acc.name o)), clearAcc)
-            else if keepStillPlayable then
-              (acc, clearAcc)
-            else
-              (acc, clearAcc.push oid)
-          else
-            (acc, clearAcc.push oid)
-        | none =>
-          (acc, clearAcc.push oid)) (g, #[])
-    if toClear.isEmpty then g1 else recordEng g1 (.clearPfeCheck toClear)
+    let res := g.pendingPfeCheck.foldl (flushPfeStep keepStillPlayable) (g, #[])
+    if res.2.isEmpty then res.1 else recordEngineInline res.1 (.clearPfeCheck res.2)
 
 /-- Process one `GameEvent`, appending it to `g.events` and applying its
 `GameChange`. When called outside an active batch, a `.rules` event forms its
@@ -250,9 +265,9 @@ def applyEvent (g : Game) (e : GameEvent) : Game :=
       let batchId : BatchId := ⟨g.nextBatchId⟩
       let pre : GameSnapshot := g
       let g0 := { g with currentBatch := some (batchId, none) }
-      let (g1, e') := g0.applySingleRulesEventInBatch batchId e
-      let g2 := { g1 with currentBatch := none }
-      let g3 := g2.closeBatch pre batchId #[e']
+      let res := g0.applySingleRulesEventInBatch batchId e
+      let g2 := { res.1 with currentBatch := none }
+      let g3 := g2.closeBatch pre batchId #[res.2]
       if g3.suppressInteractiveReplay then g3
       else g3.flushPendingPfeCheck (keepStillPlayable := g3.hasPendingPfeWork)
 
@@ -264,7 +279,7 @@ def record (g : Game) (e : GameEvent) : Game :=
 /-- Close a synchronous (non-paused) outermost rules-event batch `batchId` that
 started at `startIdx`, reconstructing its pre-batch `GameSnapshot` from
 `g.openBatch` without emitting extra engine events. -/
-private def finishOpenBatchSync (g : Game) (batchId : BatchId) (startIdx : Nat)
+def finishOpenBatchSync (g : Game) (batchId : BatchId) (startIdx : Nat)
     (suppressInteractive : Bool := false) : Game :=
   let g2 :=
     { g with
@@ -346,18 +361,19 @@ def withBatchCoreReturn {α : Type} (g : Game) (cause : Option EventCause := non
           let mut i := g1.events.size
           while i > 0 do
             i := i - 1
-            match g1.events[i]!.change with
-            | .engine .clearPausedBatch => return none
-            | .engine (.pauseBatch bid c ..) =>
-              pauseIdx? := some (i, bid, c)
-              break
-            | _ => pure ()
+            if hi : i < g1.events.size then
+              match g1.events[i].change with
+              | .engine .clearPausedBatch => return none
+              | .engine (.pauseBatch bid c ..) =>
+                pauseIdx? := some (i, bid, c)
+                break
+              | _ => pure ()
           match pauseIdx? with
           | none => return none
           | some (pIdx, bid0, c0) =>
             let mut cur : BatchId × Option EventCause := (bid0, c0)
-            for j in [pIdx + 1 : g1.events.size] do
-              match g1.events[j]! with
+            for h : j in [pIdx + 1 : g1.events.size] do
+              match g1.events[j]'h.upper with
               | .engine _ (.setPausedBatchCause c') _ =>
                 cur := (cur.1, c')
               | .rules _ _ evCause evBatch =>
@@ -670,6 +686,305 @@ def noteCombatDamageTo (g : Game) (p : PlayerId) (source : EventObject)
     g.resolveOptionalCause cause (fallbackSrc := source.id)
       (defaultCause := .turnBased (.assignCombatDamage false))
   g.record (GameEvent.damagedPlayer g.turnNumber source p 1 true (cause := effCause))
+
+/-! ### Composable Tier-A `HasObject` Lemmas for Batch & Recording -/
+
+private theorem enqueueWaitingTriggers_hasObject_iff (g : Game) (wts : Array WaitingTrigger)
+    (id : ObjectId) :
+    (g.enqueueWaitingTriggers wts).HasObject id ↔ g.HasObject id := by
+  unfold enqueueWaitingTriggers
+  dsimp only
+  split
+  · exact Iff.rfl
+  · rw [applyEngineChange_enqueueWaitingTriggers_hasObject_iff, pushEvent_hasObject_iff]
+
+private theorem recordTriggeredWithOrigin_hasObject_iff (g : Game) (src : EventObject)
+    (ctrl : PlayerId) (ab : TriggeredAbility) (orig : BatchId) (id : ObjectId) :
+    (g.recordTriggeredWithOrigin src ctrl ab orig).HasObject id ↔ g.HasObject id := by
+  unfold recordTriggeredWithOrigin
+  dsimp only [GameEvent.triggered, GameEvent.withBatch, GameEvent.change]
+  rw [applyChange_triggered_hasObject_iff]
+  refine (hasObject_iff_of_sameObjIds rfl (fun _ _ => rfl) rfl rfl rfl id).trans ?_
+  exact g.pushEvent_hasObject_iff _ id
+
+private theorem array_foldl_hasObject_iff {α : Type} {id : ObjectId} (xs : Array α) (f : Game → α → Game)
+    (hf : ∀ g x, (f g x).HasObject id ↔ g.HasObject id) (init : Game) :
+    (xs.foldl f init).HasObject id ↔ init.HasObject id := by
+  rw [← Array.foldl_toList]
+  induction xs.toList generalizing init with
+  | nil => exact Iff.rfl
+  | cons x rest ih =>
+    simp only [List.foldl_cons]
+    exact (ih (f init x)).trans (hf init x)
+
+private theorem array_foldl_fst_hasObject_iff {α β : Type} {id : ObjectId} (xs : Array α)
+    (f : Game × β → α → Game × β)
+    (hf : ∀ st x, (f st x).1.HasObject id ↔ st.1.HasObject id) (init : Game × β) :
+    (xs.foldl f init).1.HasObject id ↔ init.1.HasObject id := by
+  rw [← Array.foldl_toList]
+  induction xs.toList generalizing init with
+  | nil => exact Iff.rfl
+  | cons x rest ih =>
+    simp only [List.foldl_cons]
+    exact (ih (f init x)).trans (hf init x)
+
+private theorem pushInBatch_gainedDesignation_hasObject_iff (batchId : BatchId) (st : Game)
+    (p : PlayerId) (d : PlayerDesignation) (c : Option EventCause) (id : ObjectId) :
+    (pushInBatch batchId st (GameEvent.gainedDesignation st.turnNumber p d (cause := c))).HasObject id ↔ st.HasObject id := by
+  dsimp only [pushInBatch, GameEvent.gainedDesignation, GameEvent.withBatch, GameEvent.change]
+  rw [applyChange_gainedDesignation_hasObject_iff]
+  exact (hasObject_iff_of_sameObjIds rfl (fun _ _ => rfl) rfl rfl rfl id).trans (st.pushEvent_hasObject_iff _ id)
+
+private theorem pushInBatch_logMsg_hasObject_iff (batchId : BatchId) (st : Game)
+    (msg : String) (id : ObjectId) :
+    (pushInBatch batchId st (GameEvent.engine st.turnNumber (.logMsg msg))).HasObject id ↔ st.HasObject id := by
+  dsimp only [pushInBatch, GameEvent.change]
+  rw [applyChange_logMsg_hasObject_iff]
+  exact (hasObject_iff_of_sameObjIds rfl (fun _ _ => rfl) rfl rfl rfl id).trans (st.pushEvent_hasObject_iff _ id)
+
+private theorem pushInBatch_ringBearer_hasObject_iff (batchId : BatchId) (st : Game)
+    (snap : EventObject) (c : EventCause) (id : ObjectId) :
+    (pushInBatch batchId st (GameEvent.designation st.turnNumber snap .ringBearer false (cause := c))).HasObject id ↔ st.HasObject id := by
+  dsimp only [pushInBatch, GameEvent.designation, GameEvent.withBatch, GameEvent.change]
+  rw [applyChange_permDesignation_ringBearer_hasObject_iff]
+  exact (hasObject_iff_of_sameObjIds rfl (fun _ _ => rfl) rfl rfl rfl id).trans (st.pushEvent_hasObject_iff _ id)
+
+private theorem pushInBatch_removedFromCombat_hasObject_iff (batchId : BatchId) (st : Game)
+    (snap : EventObject) (c : EventCause) (id : ObjectId) :
+    (pushInBatch batchId st (GameEvent.removedFromCombat st.turnNumber snap (cause := c))).HasObject id ↔ st.HasObject id := by
+  dsimp only [pushInBatch, GameEvent.removedFromCombat, GameEvent.withBatch, GameEvent.change]
+  rw [applyChange_removedFromCombat_hasObject_iff]
+  exact (hasObject_iff_of_sameObjIds rfl (fun _ _ => rfl) rfl rfl rfl id).trans (st.pushEvent_hasObject_iff _ id)
+
+private theorem pushInBatch_delayedTriggerConsumed_hasObject_iff (batchId : BatchId) (st : Game)
+    (dt : DelayedTrigger) (id : ObjectId) :
+    (pushInBatch batchId st (GameEvent.delayedTriggerConsumed st.turnNumber dt)).HasObject id ↔ st.HasObject id := by
+  dsimp only [pushInBatch, GameEvent.delayedTriggerConsumed, GameEvent.withBatch, GameEvent.change]
+  rw [applyChange_delayedTriggerConsumed_hasObject_iff]
+  exact (hasObject_iff_of_sameObjIds rfl (fun _ _ => rfl) rfl rfl rfl id).trans (st.pushEvent_hasObject_iff _ id)
+
+private theorem pushInBatch_waitingTriggers_hasObject_iff (batchId : BatchId) (st : Game)
+    (wts : Array WaitingTrigger) (id : ObjectId) :
+    (pushInBatch batchId st (GameEvent.engine st.turnNumber (.waitingTriggers wts))).HasObject id ↔ st.HasObject id := by
+  dsimp only [pushInBatch, GameEvent.change]
+  rw [applyChange_waitingTriggers_hasObject_iff]
+  exact (hasObject_iff_of_sameObjIds rfl (fun _ _ => rfl) rfl rfl rfl id).trans (st.pushEvent_hasObject_iff _ id)
+
+private theorem closeBatchPlayerDesignations_hasObject_iff (batchId : BatchId) (g : Game) (pl : Player) (id : ObjectId) :
+    (closeBatchPlayerDesignations batchId g pl).HasObject id ↔ g.HasObject id := by
+  unfold closeBatchPlayerDesignations
+  dsimp only
+  have h1 : ∀ (st : Game),
+      (if !st.hasCitysBlessing pl.id && st.controlsAscend pl.id && st.permanentCount pl.id ≥ 10 then
+        let g1 := pushInBatch batchId st (GameEvent.gainedDesignation st.turnNumber pl.id .citysBlessing
+          (cause := some (.gameRule .staticAbility)))
+        pushInBatch batchId g1 (GameEvent.engine g1.turnNumber
+          (.logMsg s!"{g1.playerName pl.id} has the city's blessing"))
+      else st).HasObject id ↔ st.HasObject id := fun st => by
+    split
+    · rw [pushInBatch_logMsg_hasObject_iff, pushInBatch_gainedDesignation_hasObject_iff]
+    · exact Iff.rfl
+  rw [h1]
+  split
+  · rw [pushInBatch_logMsg_hasObject_iff, pushInBatch_gainedDesignation_hasObject_iff]
+  · exact Iff.rfl
+
+private theorem closeBatchRingBearer_hasObject_iff (batchId : BatchId) (g : Game) (pl : Player) (id : ObjectId) :
+    (closeBatchRingBearer batchId g pl).HasObject id ↔ g.HasObject id := by
+  unfold closeBatchRingBearer
+  cases pl.ringBearerId with
+  | none => exact Iff.rfl
+  | some rid =>
+    dsimp only; split
+    · exact pushInBatch_ringBearer_hasObject_iff ..
+    · split
+      · exact Iff.rfl
+      · exact pushInBatch_ringBearer_hasObject_iff ..
+
+private theorem closeBatchNonCreatureCombat_hasObject_iff (pre : GameSnapshot) (batchId : BatchId)
+    (acc : Game) (o : GameObject) (id : ObjectId) :
+    (closeBatchNonCreatureCombat pre batchId acc o).HasObject id ↔ acc.HasObject id := by
+  unfold closeBatchNonCreatureCombat
+  split
+  · exact pushInBatch_removedFromCombat_hasObject_iff ..
+  · exact Iff.rfl
+
+private theorem closeBatchConsumeDelayed_hasObject_iff (batchId : BatchId) (acc : Game)
+    (item : PlayerId × DelayedTriggerKind × EventCause) (id : ObjectId) :
+    (closeBatchConsumeDelayed batchId acc item).HasObject id ↔ acc.HasObject id := by
+  unfold closeBatchConsumeDelayed
+  dsimp only; split
+  · exact pushInBatch_delayedTriggerConsumed_hasObject_iff ..
+  · exact Iff.rfl
+
+private theorem closeBatchEnqueueStep_hasObject_iff (batchId : BatchId) (preWaiting : Array WaitingTrigger)
+    (state : Game × Array WaitingTrigger × Array (ObjectId × TriggeredAbility))
+    (wt : WaitingTrigger) (id : ObjectId) :
+    (closeBatchEnqueueStep batchId preWaiting state wt).1.HasObject id ↔ state.1.HasObject id := by
+  rcases state with ⟨acc, q, coalesced⟩
+  unfold closeBatchEnqueueStep
+  dsimp only
+  split
+  · split
+    · exact Iff.rfl
+    · exact pushInBatch_waitingTriggers_hasObject_iff batchId acc _ id
+  · exact recordTriggeredWithOrigin_hasObject_iff ..
+
+theorem closeBatch_hasObject_iff (g : Game) (pre : GameSnapshot) (batchId : BatchId)
+    (batchEvents : Array GameEvent) (id : ObjectId) :
+    (g.closeBatch pre batchId batchEvents).HasObject id ↔ g.HasObject id := by
+  unfold closeBatch
+  split
+  · exact Iff.rfl
+  · dsimp only
+    have htail : ∀ (st : Game),
+        (if ((matchTriggers pre st batchEvents).filter (fun wt => st.stillInGame wt.controller)).isEmpty then st
+         else
+           let wts := (matchTriggers pre st batchEvents).filter (fun wt => st.stillInGame wt.controller)
+           let firedDelayed := wts.filterMap (fun wt =>
+             match wt.delayedTrigger with
+             | some (k, c) => if k.isOneShot then some (wt.controller, k, c) else none
+             | none => none)
+           let g1 := firedDelayed.foldl (closeBatchConsumeDelayed batchId) st
+           let res := wts.foldl (closeBatchEnqueueStep batchId g1.waitingTriggers) (g1, #[], #[])
+           if res.2.1.isEmpty then res.1 else res.1.enqueueWaitingTriggers res.2.1).HasObject id ↔ st.HasObject id := by
+      intro st
+      split
+      · exact Iff.rfl
+      · dsimp only
+        have henq : ∀ (r : Game × Array WaitingTrigger × Array (ObjectId × TriggeredAbility)),
+            (if r.2.1.isEmpty then r.1 else r.1.enqueueWaitingTriggers r.2.1).HasObject id ↔ r.1.HasObject id := fun r => by
+          split
+          · exact Iff.rfl
+          · exact enqueueWaitingTriggers_hasObject_iff r.1 r.2.1 id
+        rw [henq]
+        rw [array_foldl_fst_hasObject_iff _ _ (fun s wt => closeBatchEnqueueStep_hasObject_iff batchId _ s wt id)]
+        exact array_foldl_hasObject_iff _ _ (fun acc item => closeBatchConsumeDelayed_hasObject_iff batchId acc item id) st
+    rw [htail]
+    rw [array_foldl_hasObject_iff _ _ (fun acc o => closeBatchNonCreatureCombat_hasObject_iff pre batchId acc o id)]
+    rw [array_foldl_hasObject_iff _ _ (fun acc pl => closeBatchRingBearer_hasObject_iff batchId acc pl id)]
+    exact array_foldl_hasObject_iff _ _ (fun acc pl => closeBatchPlayerDesignations_hasObject_iff batchId acc pl id) g
+
+private theorem flushPfeStep_hasObject_iff (keepStillPlayable : Bool)
+    (state : Game × Array ObjectId) (oid : ObjectId) (id : ObjectId) :
+    (flushPfeStep keepStillPlayable state oid).1.HasObject id ↔ state.1.HasObject id := by
+  rcases state with ⟨acc, clearAcc⟩
+  unfold flushPfeStep
+  dsimp only
+  split
+  · split
+    · split
+      · dsimp only [recordEngineInline, GameEvent.change]
+        rw [applyChange_logPlayFromExileExpired_hasObject_iff, pushEvent_hasObject_iff]
+      · split <;> exact Iff.rfl
+    · exact Iff.rfl
+  · exact Iff.rfl
+
+theorem flushPendingPfeCheck_hasObject_iff (g : Game) (keepStillPlayable : Bool) (id : ObjectId) :
+    (g.flushPendingPfeCheck keepStillPlayable).HasObject id ↔ g.HasObject id := by
+  unfold flushPendingPfeCheck
+  split
+  · exact Iff.rfl
+  · dsimp only
+    have hclr : ∀ (r : Game × Array ObjectId),
+        (if r.2.isEmpty then r.1 else recordEngineInline r.1 (.clearPfeCheck r.2)).HasObject id ↔ r.1.HasObject id := fun r => by
+      split
+      · exact Iff.rfl
+      · dsimp only [recordEngineInline, GameEvent.change]
+        rw [applyChange_clearPfeCheck_hasObject_iff, pushEvent_hasObject_iff]
+    rw [hclr]
+    exact array_foldl_fst_hasObject_iff _ _ (fun s oid => flushPfeStep_hasObject_iff keepStillPlayable s oid id) (g, #[])
+
+private theorem hasObject_withCurrentBatch_iff (g : Game)
+    (cb : Option (BatchId × Option EventCause)) (id : ObjectId) :
+    ({ g with currentBatch := cb }).HasObject id ↔ g.HasObject id :=
+  hasObject_iff_of_sameObjIds rfl (fun _ _ => rfl) rfl rfl rfl id
+
+private theorem hasObject_withBatchMeta_iff (g : Game) (nb : Nat)
+    (cb : Option (BatchId × Option EventCause)) (id : ObjectId) :
+    ({ g with nextBatchId := nb, currentBatch := cb }).HasObject id ↔ g.HasObject id :=
+  hasObject_iff_of_sameObjIds rfl (fun _ _ => rfl) rfl rfl rfl id
+
+private theorem hasObject_withNextEffectId_iff (g : Game) (ne : Nat) (id : ObjectId) :
+    ({ g with nextEffectId := ne }).HasObject id ↔ g.HasObject id :=
+  hasObject_iff_of_sameObjIds rfl (fun _ _ => rfl) rfl rfl rfl id
+
+private theorem applyRulesEvent_preserves_hasObject (g : Game) (turn : Nat) (r : RulesEvent)
+    (cause : EventCause) (batch : Option BatchId) (id : ObjectId)
+    (hstep : ∀ (st : Game) (bid : BatchId), st.HasObject id →
+      (st.applySingleRulesEventInBatch bid (GameEvent.rules turn r cause batch)).1.HasObject id)
+    (h : g.HasObject id) :
+    (g.applyEvent (GameEvent.rules turn r cause batch)).HasObject id := by
+  unfold applyEvent
+  dsimp only
+  cases g.currentBatch with
+  | some bc =>
+    exact hstep g bc.1 h
+  | none =>
+    dsimp only
+    have hfl : ∀ (st : Game), (if st.suppressInteractiveReplay = true then st else st.flushPendingPfeCheck st.hasPendingPfeWork).HasObject id ↔ st.HasObject id := fun st => by
+      split
+      · exact Iff.rfl
+      · exact flushPendingPfeCheck_hasObject_iff st _ id
+    rw [hfl, closeBatch_hasObject_iff, hasObject_withCurrentBatch_iff]
+    exact hstep { g with currentBatch := some (⟨g.nextBatchId⟩, none) } ⟨g.nextBatchId⟩
+      ((hasObject_withCurrentBatch_iff g _ id).mpr h)
+
+private theorem applyRulesEvent_hasObject_iff (g : Game) (turn : Nat) (r : RulesEvent)
+    (cause : EventCause) (batch : Option BatchId) (id : ObjectId)
+    (hstep : ∀ (st : Game) (bid : BatchId),
+      (st.applySingleRulesEventInBatch bid (GameEvent.rules turn r cause batch)).1.HasObject id ↔ st.HasObject id) :
+    (g.applyEvent (GameEvent.rules turn r cause batch)).HasObject id ↔ g.HasObject id := by
+  unfold applyEvent
+  dsimp only
+  cases g.currentBatch with
+  | some bc =>
+    exact hstep g bc.1
+  | none =>
+    dsimp only
+    have hfl : ∀ (st : Game), (if st.suppressInteractiveReplay = true then st else st.flushPendingPfeCheck st.hasPendingPfeWork).HasObject id ↔ st.HasObject id := fun st => by
+      split
+      · exact Iff.rfl
+      · exact flushPendingPfeCheck_hasObject_iff st _ id
+    rw [hfl, closeBatch_hasObject_iff, hasObject_withCurrentBatch_iff, hstep, hasObject_withCurrentBatch_iff]
+
+theorem record_created_preserves_hasObject (g : Game) (turn : Nat) (p : PlayerId)
+    (eo : EventObject) (cause : EventCause) (id : ObjectId) (h : g.HasObject id) :
+    (g.record (GameEvent.created turn p eo (cause := cause))).HasObject id := by
+  unfold record GameEvent.created
+  refine applyRulesEvent_preserves_hasObject g turn (.zone (.created eo p)) cause none id ?_ h
+  intro st bid hst
+  unfold applySingleRulesEventInBatch
+  dsimp only [GameEvent.change]
+  have hbump : ∀ (st' : Game) (b? : Option EffectId),
+      (match b? with | some actualId => { st' with nextEffectId := max st'.nextEffectId (actualId.raw + 1) } | none => st').HasObject id ↔ st'.HasObject id := by
+    intro st' b?
+    cases b? with
+    | none => exact Iff.rfl
+    | some _ => exact hasObject_withNextEffectId_iff st' _ id
+  rw [hbump]
+  have hpush : ∀ (ev : GameEvent) (nb : Nat) (cb : Option (BatchId × Option EventCause)),
+      ({ st.pushEvent ev with nextBatchId := nb, currentBatch := cb }).HasObject id := fun ev nb cb =>
+    (hasObject_withBatchMeta_iff _ nb cb id).mpr ((st.pushEvent_hasObject_iff ev id).mpr hst)
+  split
+  · exact applyChange_zoneCreated_preserves_hasObject _ _ p (some st.events.size) id (hpush _ _ _)
+  · exact applyChange_zoneCreated_preserves_hasObject _ _ p (some st.events.size) id (hpush _ _ _)
+
+theorem record_effectCreated_hasObject_iff (g : Game) (turn : Nat) (eid : EffectId)
+    (eff : ContinuousEffect) (cause : EventCause) (id : ObjectId) :
+    (g.record (GameEvent.effectCreated turn eid eff (cause := cause))).HasObject id ↔ g.HasObject id := by
+  unfold record GameEvent.effectCreated
+  refine applyRulesEvent_hasObject_iff g turn (.continuousEffect (.created eid eff)) cause none id ?_
+  intro st bid
+  unfold applySingleRulesEventInBatch
+  dsimp only [GameEvent.change]
+  have hbump : ∀ (st' : Game) (b? : Option EffectId),
+      (match b? with | some actualId => { st' with nextEffectId := max st'.nextEffectId (actualId.raw + 1) } | none => st').HasObject id ↔ st'.HasObject id := by
+    intro st' b?
+    cases b? with
+    | none => exact Iff.rfl
+    | some _ => exact hasObject_withNextEffectId_iff st' _ id
+  rw [hbump, applyChange_effectCreated_hasObject_iff, hasObject_withBatchMeta_iff, pushEvent_hasObject_iff]
 
 end Game
 end Mtg.Engine

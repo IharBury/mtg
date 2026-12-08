@@ -44,74 +44,76 @@ def dealDamageBatchStep (g : Game) (ctx : InterpCtx)
     | some liveSrc => g.hasDeathtouch liveSrc
     | none => srcSnap?.any (·.hasDeathtouch)
   for i in [0:remaining.size] do
-    let (slotIdx?, r, n) := remaining[i]!
-    if n > 0 then
-      let legal : Bool :=
-        match slotIdx? with
-        | none => true
-        | some si =>
-          match ctx.targetSpec.slots[si]? with
-          | some slot =>
-            (g.legalTargetsForSlot ctx.controller slot ctx.sourceId stackSelf ctx.targetSlots).contains r
+    if let some (slotIdx?, r, n) := remaining[i]? then
+      if n > 0 then
+        let legal : Bool :=
+          match slotIdx? with
           | none => true
-      if !legal then
-        if logIllegalSlot then g := g.illegalAbilityTarget r
-      else
-        let mut curPendingExcess? : Option (ObjectId × Nat × Nat) := none
-        match r with
-        | .permanent oid =>
-          if let some o := g.findObject? oid then
-            let ok :=
-              o.isOnBattlefield &&
-                match oppOnlyCtrl? with
-                | none => true
-                | some c =>
-                  (g.isCreature o || g.isPlaneswalker o) &&
-                    (g.controllerOf o).any (g.isLivingOpponentOf c)
-            if ok then
-              let lethal := if trackExcess then g.lethalDamageThreshold o (deathtouch := srcHasDeathtouch) else 0
-              let pIdx := g.events.size
-              g := g.dealDamageFrom srcName o (Int.ofNat n)
-                (source := srcObj?) (sourceSnap := srcSnap?) (cause := some cause)
-                (suppressLifelink := true)
-              if g.sbaPaused then
-                curPendingExcess? := if trackExcess then some (oid, lethal, pIdx) else none
-              else if trackExcess then
-                let dealt := g.damageDealtToPermanentSince oid pIdx
-                ex := ex + (dealt - lethal)
-        | .player pid =>
-          if g.stillInGame pid then
-            g := g.dealDamageToPlayer pid n (source := srcObj?) (sourceSnap := srcSnap?)
-              (cause := some cause) (suppressLifelink := true)
-        | .card _ => pure ()
-        if g.sbaPaused then
-          let rem := remaining.extract (i + 1) remaining.size
-          g := g.chainTask (.interp {
-            ctx, queue := #[],
-            stack := #[.afterDamageBatch rem srcName srcSnap? startEventIdx cause
-              oppOnlyCtrl? logIllegalSlot trackExcess ex curPendingExcess?] })
-          return (g, ex, true)
+          | some si =>
+            match ctx.targetSpec.slots[si]? with
+            | some slot =>
+              (g.legalTargetsForSlot ctx.controller slot ctx.sourceId stackSelf ctx.targetSlots).contains r
+            | none => true
+        if !legal then
+          if logIllegalSlot then g := g.illegalAbilityTarget r
+        else
+          let mut curPendingExcess? : Option (ObjectId × Nat × Nat) := none
+          match r with
+          | .permanent oid =>
+            if let some o := g.findObject? oid then
+              let ok :=
+                o.isOnBattlefield &&
+                  match oppOnlyCtrl? with
+                  | none => true
+                  | some c =>
+                    (g.isCreature o || g.isPlaneswalker o) &&
+                      (g.controllerOf o).any (g.isLivingOpponentOf c)
+              if ok then
+                let lethal := if trackExcess then g.lethalDamageThreshold o (deathtouch := srcHasDeathtouch) else 0
+                let pIdx := g.events.size
+                g := g.dealDamageFrom srcName o (Int.ofNat n)
+                  (source := srcObj?) (sourceSnap := srcSnap?) (cause := some cause)
+                  (suppressLifelink := true)
+                if g.sbaPaused then
+                  curPendingExcess? := if trackExcess then some (oid, lethal, pIdx) else none
+                else if trackExcess then
+                  let dealt := g.damageDealtToPermanentSince oid pIdx
+                  ex := ex + (dealt - lethal)
+          | .player pid =>
+            if g.stillInGame pid then
+              g := g.dealDamageToPlayer pid n (source := srcObj?) (sourceSnap := srcSnap?)
+                (cause := some cause) (suppressLifelink := true)
+          | .card _ => pure ()
+          if g.sbaPaused then
+            let rem := remaining.extract (i + 1) remaining.size
+            g := g.chainTask (.interp {
+              ctx, queue := #[],
+              stack := #[.afterDamageBatch rem srcName srcSnap? startEventIdx cause
+                oppOnlyCtrl? logIllegalSlot trackExcess ex curPendingExcess?] })
+            return (g, ex, true)
   g := g.applyAggregatedLifelinkSince startEventIdx (cause := some cause)
   return (g, ex, false)
 
-private partial def predMentionsThatPlayer : ObjectPred → Bool
+private def predMentionsThatPlayer : ObjectPred → Bool
   | .controlledBy pf | .ownedBy pf =>
     match pf.pred with
     | .thatPlayer => true
     | _ => false
-  | .all ps | .any ps => ps.any predMentionsThatPlayer
+  | .all ps | .any ps => ps.attach.any fun ⟨p, _⟩ => predMentionsThatPlayer p
   | .not p => predMentionsThatPlayer p
   | _ => false
+termination_by p => sizeOf p
 
-private partial def objExprMentionsThatPlayer : ObjectExpr → Bool
+private def objExprMentionsThatPlayer : ObjectExpr → Bool
   | .inZones _ p => predMentionsThatPlayer p
   | .filter e p => objExprMentionsThatPlayer e || predMentionsThatPlayer p
-  | .union es => es.any objExprMentionsThatPlayer
+  | .union es => es.attach.any fun ⟨e, _⟩ => objExprMentionsThatPlayer e
   | .diff a b => objExprMentionsThatPlayer a || objExprMentionsThatPlayer b
   | .extremum _ _ e => objExprMentionsThatPlayer e
   | _ => false
+termination_by e => sizeOf e
 
-private partial def valExprMentionsThatPlayer : ValueExpr → Bool
+private def valExprMentionsThatPlayer : ValueExpr → Bool
   | .aggregate _ _ e | .basicLandTypeCount e | .cardTypeCount e
   | .subtypeCount _ e | .colorCountAmong e | .objectStat _ e
   | .counterCount _ e | .manaSymbols _ e | .manaSpent e _ | .castCount _ e =>
@@ -123,6 +125,7 @@ private partial def valExprMentionsThatPlayer : ValueExpr → Bool
     | _ => false
   | .binary _ a b => valExprMentionsThatPlayer a || valExprMentionsThatPlayer b
   | _ => false
+termination_by v => sizeOf v
 
 def execDamage (g : Game) (ctx : InterpCtx) (op : DamageOp) : Game × Option StepOutcome :=
   let env := interpEnv g ctx
@@ -280,7 +283,7 @@ def execDamage (g : Game) (ctx : InterpCtx) (op : DamageOp) : Game × Option Ste
               Id.run do
                 let mut pairs : Array (Nat × Target) := #[]
                 for si in [0:env.targetSlots.size] do
-                  for t in env.targetSlots[si]! do
+                  for t in env.targetSlots[si]?.getD #[] do
                     pairs := pairs.push (si, t)
                 return pairs
             | _ => #[]
@@ -315,19 +318,21 @@ def execDamage (g : Game) (ctx : InterpCtx) (op : DamageOp) : Game × Option Ste
             else none
           if flags.divided && !ctx.targets.isEmpty then
             for i in [0:ctx.targets.size] do
-              let r := ctx.targets[i]!
-              if recipients.contains r then
-                let n :=
-                  if i < div.size then div[i]!
-                  else if ctx.targets.size > 0 then
-                    amt / ctx.targets.size + (if i < amt % ctx.targets.size then 1 else 0)
-                  else amt
-                out := out.push (slotFor i, r, n)
+              if let some r := ctx.targets[i]? then
+                if recipients.contains r then
+                  let n :=
+                    match div[i]? with
+                    | some d => d
+                    | none =>
+                      if ctx.targets.size > 0 then
+                        amt / ctx.targets.size + (if i < amt % ctx.targets.size then 1 else 0)
+                      else amt
+                  out := out.push (slotFor i, r, n)
           else
             for i in [0:recipients.size] do
-              let r := recipients[i]!
-              let n := if flags.divided && i < div.size then div[i]! else amt
-              out := out.push (slotFor i, r, n)
+              if let some r := recipients[i]? then
+                let n := if flags.divided then div[i]?.getD amt else amt
+                out := out.push (slotFor i, r, n)
           return out
         let (g, (totalExcess, pausedInLoop)) := g.withBatchReturn (some cause) fun g =>
           let (g', ex, paused) :=
@@ -402,7 +407,7 @@ def execLife (g : Game) (ctx : InterpCtx) (op : LifeOp) : Game :=
   | .set whoExpr amtExpr =>
     let targetLife := EvalExpr.evalValue g env amtExpr
     (EvalExpr.evalPlayer g env whoExpr).foldl (fun g p =>
-      g.setLife p targetLife s!"{(g.player p).name}'s life total becomes {targetLife}" (cause := some cause)) g
+      g.setLife p targetLife s!"{g.playerName p}'s life total becomes {targetLife}" (cause := some cause)) g
 
 /-! ### Action Family 7: `turn` -/
 
@@ -492,22 +497,22 @@ def endCombatPhaseContinue (g : Game) (remainingStackIds : Array ObjectId)
         let rest := remainingStackIds.extract i remainingStackIds.size
         return g.chainWork
           (.finishPostStep (.finishEndCombatPhase rest actor cause .exileStack))
-      let sid := remainingStackIds[i]!
-      match g.findObject? sid with
-      | none => pure ()
-      | some so =>
-        if so.zone == .stack then
-          if so.isCopy || so.abilityEffect.isSome || so.triggeredAbility.isSome then
-            if g.stack.any (·.objectId == sid) then
-              g := g.change (.removeStackEntry sid)
-            g := g.ceaseToExist sid (cause := some cause)
-          else
-            g := (g.move sid .exile none (verb := some .exile) (actor := some actor)
-              (cause := some cause)).1
-          if g.sbaPaused then
-            let rest := remainingStackIds.extract (i + 1) remainingStackIds.size
-            return g.chainWork
-              (.finishPostStep (.finishEndCombatPhase rest actor cause .exileStack))
+      if let some sid := remainingStackIds[i]? then
+        match g.findObject? sid with
+        | none => pure ()
+        | some so =>
+          if so.zone == .stack then
+            if so.isCopy || so.abilityEffect.isSome || so.triggeredAbility.isSome then
+              if g.stack.any (·.objectId == sid) then
+                g := g.change (.removeStackEntry sid)
+              g := g.ceaseToExist sid (cause := some cause)
+            else
+              g := (g.move sid .exile none (verb := some .exile) (actor := some actor)
+                (cause := some cause)).1
+            if g.sbaPaused then
+              let rest := remainingStackIds.extract (i + 1) remainingStackIds.size
+              return g.chainWork
+                (.finishPostStep (.finishEndCombatPhase rest actor cause .exileStack))
     if g.over then return g
     -- CR 725.2c: check state-based actions while creatures/planeswalkers are still
     -- in combat and "until end of combat" effects are still active, yielding to
@@ -557,22 +562,22 @@ def endTurnContinue (g : Game) (remainingStackIds : Array ObjectId)
         let rest := remainingStackIds.extract i remainingStackIds.size
         return g.chainWork
           (.finishPostStep (.finishEndTurn rest actor cause .exileStack))
-      let sid := remainingStackIds[i]!
-      match g.findObject? sid with
-      | none => pure ()
-      | some so =>
-        if so.zone == .stack then
-          if so.isCopy || so.abilityEffect.isSome || so.triggeredAbility.isSome then
-            if g.stack.any (·.objectId == sid) then
-              g := g.change (.removeStackEntry sid)
-            g := g.ceaseToExist sid (cause := some cause)
-          else
-            g := (g.move sid .exile none (verb := some .exile) (actor := some actor)
-              (cause := some cause)).1
-          if g.sbaPaused then
-            let rest := remainingStackIds.extract (i + 1) remainingStackIds.size
-            return g.chainWork
-              (.finishPostStep (.finishEndTurn rest actor cause .exileStack))
+      if let some sid := remainingStackIds[i]? then
+        match g.findObject? sid with
+        | none => pure ()
+        | some so =>
+          if so.zone == .stack then
+            if so.isCopy || so.abilityEffect.isSome || so.triggeredAbility.isSome then
+              if g.stack.any (·.objectId == sid) then
+                g := g.change (.removeStackEntry sid)
+              g := g.ceaseToExist sid (cause := some cause)
+            else
+              g := (g.move sid .exile none (verb := some .exile) (actor := some actor)
+                (cause := some cause)).1
+            if g.sbaPaused then
+              let rest := remainingStackIds.extract (i + 1) remainingStackIds.size
+              return g.chainWork
+                (.finishPostStep (.finishEndTurn rest actor cause .exileStack))
     if g.over then return g
     -- CR 725.1c: check state-based actions without priority or stacking triggers,
     -- while creatures and planeswalkers are still in combat and "until end of combat"
@@ -616,7 +621,7 @@ def execTurn (g : Game) (ctx : InterpCtx) (op : TurnOp) : Game :=
         let teamSeats := (g.teamMembers p).filter (fun q => decide (q.idx < g.players.size) && g.stillInGame q)
         let firstSeat := teamSeats[0]?.getD p
         let whoVerb :=
-          if teamSeats.size ≤ 1 then s!"{(g.player p).name} takes"
+          if teamSeats.size ≤ 1 then s!"{g.playerName p} takes"
           else s!"{g.formatPlayerNames teamSeats (fun q hq => by
             simp only [teamSeats, Array.mem_filter, Bool.and_eq_true, decide_eq_true_eq] at hq
             exact hq.2.1)} take"

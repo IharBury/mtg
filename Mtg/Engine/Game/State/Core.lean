@@ -348,6 +348,9 @@ to a linear scan only if `g.objects` was replaced externally without updating `s
 def HasPlayer (g : Game) (p : PlayerId) : Prop :=
   p.idx < g.players.size
 
+instance instDecidableHasPlayer (g : Game) (p : PlayerId) : Decidable (g.HasPlayer p) :=
+  inferInstanceAs (Decidable (p.idx < g.players.size))
+
 /-- `id` is present in `g.objects` (as observed by `g.findObject?`). -/
 def HasObject (g : Game) (id : ObjectId) : Prop :=
   (g.findObject? id).isSome = true
@@ -467,9 +470,140 @@ theorem findObject?_some_iff_findObjectIdx?_some (g : Game) (id : ObjectId) :
 @[inline] def playerOf (g : Game) (p : PlayerId) (h : g.HasPlayer p) : Player :=
   g.players[p.idx]'h
 
+/-- Checked lookup of player `p` in `g.players` via `Game.playerOf`. -/
+@[inline] def findPlayer? (g : Game) (p : PlayerId) : Option Player :=
+  if h : g.HasPlayer p then some (g.playerOf p h) else none
+
+/-- Display name of player `p` (or `""` if `p` is not a valid seat). -/
+@[inline] def playerName (g : Game) (p : PlayerId) : String :=
+  if h : g.HasPlayer p then (g.playerOf p h).name else ""
+
 /-- Proof-carrying lookup of object `id` in `g.objects`. -/
 @[inline] def object (g : Game) (id : ObjectId) (h : g.HasObject id) : GameObject :=
   (g.findObject? id).get h
+
+theorem findPlayer?_some_hasPlayer {g : Game} {p : PlayerId} {pl : Player}
+    (h : g.findPlayer? p = some pl) : g.HasPlayer p := by
+  unfold findPlayer? at h
+  split at h
+  · assumption
+  · cases h
+
+private theorem objectId_beq_self (id : ObjectId) : (id == id) = true := by
+  cases id with
+  | mk r => exact beq_self_eq_true r
+
+theorem findPlayer?_eq_some_of_hasPlayer (g : Game) (p : PlayerId) (hp : g.HasPlayer p) :
+    g.findPlayer? p = some (g.playerOf p hp) := by
+  unfold findPlayer?
+  simp [hp]
+
+theorem findObject?_some_hasObject {g : Game} {id : ObjectId} {o : GameObject}
+    (h : g.findObject? id = some o) : g.HasObject id := by
+  unfold HasObject
+  simp [h]
+
+theorem object_eq_of_findObject? {g : Game} {id : ObjectId} {o : GameObject}
+    (h : g.findObject? id = some o) :
+    g.object id (findObject?_some_hasObject h) = o := by
+  unfold object
+  simp [h]
+
+theorem object_id (g : Game) (id : ObjectId) (h : g.HasObject id) :
+    (g.object id h).id = id := by
+  unfold object
+  exact g.findObject?_get_id id ((g.findObject? id).get h) (Option.some_get h).symm
+
+theorem hasObject_exists_idx {g : Game} {id : ObjectId} (h : g.HasObject id) :
+    ∃ (k : Nat) (hk : k < g.objects.size), g.objects[k].id = id := by
+  unfold HasObject at h
+  rw [findObject?_some_iff_findObjectIdx?_some] at h
+  cases hf : g.findObjectIdx? id with
+  | none => simp [hf] at h
+  | some i => exact ⟨i, g.findObjectIdx?_lt id i hf, g.findObjectIdx?_get_id id i hf⟩
+
+private theorem array_findIdx?_eq_of_same_id {a b : Array GameObject}
+    (hsz : a.size = b.size)
+    (hid : ∀ (k : Nat) (hk : k < a.size), a[k].id = (b[k]'(hsz ▸ hk)).id)
+    (id : ObjectId) :
+    a.findIdx? (·.id == id) = b.findIdx? (·.id == id) := by
+  have hmap : a.map (·.id == id) = b.map (·.id == id) := by
+    apply Array.ext
+    · simp [hsz]
+    · intro k hk1 hk2
+      simp only [Array.size_map] at hk1
+      simp only [Array.getElem_map]
+      rw [hid k hk1]
+  have haux : ∀ (xs : Array GameObject),
+      xs.findIdx? (·.id == id) = (xs.map (·.id == id)).findIdx? (· == true) := by
+    intro xs
+    cases h1 : xs.findIdx? (·.id == id) with
+    | none =>
+      symm
+      rw [Array.findIdx?_eq_none_iff]
+      intro v hv
+      obtain ⟨o, ho, rfl⟩ := Array.mem_map.mp hv
+      have hfalse := Array.findIdx?_eq_none_iff.mp h1 o ho
+      simp [hfalse]
+    | some i =>
+      symm
+      obtain ⟨hi, hti, hprev⟩ := Array.findIdx?_eq_some_iff_getElem.mp h1
+      rw [Array.findIdx?_eq_some_iff_getElem]
+      refine ⟨by simp [hi], by simp [hti], fun j hj => by simp [hprev j hj]⟩
+  rw [haux a, haux b, hmap]
+
+theorem findObjectIdx?_eq_of_sameObjIds {g1 g2 : Game}
+    (hsz : g1.objects.size = g2.objects.size)
+    (hid : ∀ (k : Nat) (hk : k < g1.objects.size), g1.objects[k].id = (g2.objects[k]'(hsz ▸ hk)).id)
+    (hcnt : g1.stateIndex.objCount = g2.stateIndex.objCount)
+    (hslots : g1.stateIndex.objSlots = g2.stateIndex.objSlots)
+    (hov : g1.stateIndex.objOverflow = g2.stateIndex.objOverflow)
+    (id : ObjectId) :
+    g1.findObjectIdx? id = g2.findObjectIdx? id := by
+  have hfind : g1.stateIndex.findObjIdx? id = g2.stateIndex.findObjIdx? id := by
+    unfold StateIndex.findObjIdx?
+    rw [hslots, hov]
+  have hlin : g1.objects.findIdx? (·.id == id) = g2.objects.findIdx? (·.id == id) :=
+    array_findIdx?_eq_of_same_id hsz hid id
+  have hcntEq : (g1.stateIndex.objCount == g1.objects.size) = (g2.stateIndex.objCount == g2.objects.size) := by
+    rw [hcnt, hsz]
+  unfold findObjectIdx?
+  dsimp only
+  rw [hcntEq, hfind, hlin]
+  split
+  · cases g2.stateIndex.findObjIdx? id with
+    | none => rfl
+    | some idx =>
+      by_cases hlt1 : idx < g1.objects.size
+      · have hlt2 : idx < g2.objects.size := hsz ▸ hlt1
+        simp only [hlt1, hlt2, ↓reduceDIte, hid idx hlt1]
+      · have hlt2 : ¬(idx < g2.objects.size) := fun h => hlt1 (hsz.symm ▸ h)
+        simp only [hlt1, hlt2, ↓reduceDIte]
+  · rfl
+
+theorem hasObject_iff_of_sameObjIds {g1 g2 : Game}
+    (hsz : g1.objects.size = g2.objects.size)
+    (hid : ∀ (k : Nat) (hk : k < g1.objects.size), g1.objects[k].id = (g2.objects[k]'(hsz ▸ hk)).id)
+    (hcnt : g1.stateIndex.objCount = g2.stateIndex.objCount)
+    (hslots : g1.stateIndex.objSlots = g2.stateIndex.objSlots)
+    (hov : g1.stateIndex.objOverflow = g2.stateIndex.objOverflow)
+    (id : ObjectId) :
+    g1.HasObject id ↔ g2.HasObject id := by
+  unfold HasObject
+  rw [findObject?_some_iff_findObjectIdx?_some, findObject?_some_iff_findObjectIdx?_some,
+    findObjectIdx?_eq_of_sameObjIds hsz hid hcnt hslots hov id]
+
+theorem modifyPlayer_hasPlayer_iff (g : Game) (p q : PlayerId) (f : Player → Player) :
+    (g.modifyPlayer p f).HasPlayer q ↔ g.HasPlayer q := by
+  unfold HasPlayer modifyPlayer
+  split <;> simp
+
+theorem modifyPlayer_hasObject_iff (g : Game) (p : PlayerId) (f : Player → Player) (id : ObjectId) :
+    (g.modifyPlayer p f).HasObject id ↔ g.HasObject id := by
+  unfold modifyPlayer
+  split
+  · exact hasObject_iff_of_sameObjIds rfl (fun _ _ => rfl) rfl rfl rfl id
+  · exact Iff.rfl
 
 /-- Update the object at array slot `i` when its `id` and `zone` are unchanged ($O(1)$,
 leaving `g.stateIndex` untouched). -/
@@ -478,6 +612,19 @@ leaving `g.stateIndex` untouched). -/
     (_hid : g.objects[i].id = o.id)
     (_hzone : g.objects[i].zone = o.zone) : Game :=
   { g with objects := g.objects.set i o hi }
+
+theorem setObjectAt_hasObject_iff (g : Game) (i : Nat) (o : GameObject)
+    (hi : i < g.objects.size) (hid : g.objects[i].id = o.id) (hzone : g.objects[i].zone = o.zone)
+    (id : ObjectId) :
+    (g.setObjectAt i o hi hid hzone).HasObject id ↔ g.HasObject id := by
+  refine hasObject_iff_of_sameObjIds (g1 := g.setObjectAt i o hi hid hzone) (g2 := g)
+    (by simp [setObjectAt]) ?_ rfl rfl rfl id
+  intro k hk
+  simp only [setObjectAt, Array.size_set] at hk
+  simp only [setObjectAt, Array.getElem_set]
+  split
+  · rename_i heq; subst heq; exact hid.symm
+  · rfl
 
 /-- Replace `g.objects` with `objs` and rebuild the object/zone portion of `g.stateIndex`. -/
 def withObjects (g : Game) (objs : Array GameObject) : Game :=
@@ -555,6 +702,244 @@ per-turn event caches synchronized in $O(1)$. -/
     else
       g.stateIndex.rebuildEvents evs
   { g with events := evs, stateIndex := ix }
+
+theorem pushEvent_hasObject_iff (g : Game) (e : GameEvent) (id : ObjectId) :
+    (g.pushEvent e).HasObject id ↔ g.HasObject id := by
+  have hobj : (g.pushEvent e).stateIndex.objCount = g.stateIndex.objCount ∧
+      (g.pushEvent e).stateIndex.objSlots = g.stateIndex.objSlots ∧
+      (g.pushEvent e).stateIndex.objOverflow = g.stateIndex.objOverflow := by
+    unfold pushEvent
+    dsimp only
+    split
+    · exact StateIndex.recordEvent_objFields g.stateIndex e g.events.size
+    · exact StateIndex.rebuildEvents_objFields g.stateIndex (g.events.push e)
+  exact hasObject_iff_of_sameObjIds (g1 := g.pushEvent e) (g2 := g)
+    rfl (fun _ _ => rfl) hobj.1 hobj.2.1 hobj.2.2 id
+
+theorem putObject_hasObject (g : Game) (o : GameObject) :
+    (g.putObject o).HasObject o.id := by
+  unfold HasObject
+  rw [findObject?_some_iff_findObjectIdx?_some]
+  unfold putObject
+  let g0 :=
+    if g.stateIndex.objCount == g.objects.size then g
+    else { g with stateIndex := g.stateIndex.rebuildObjects g.objects }
+  have hcnt : g0.stateIndex.objCount = g0.objects.size := by
+    dsimp only [g0]; split
+    · rename_i h; exact beq_iff_eq.mp h
+    · exact StateIndex.rebuildObjects_objCount _ _
+  have hcntB : (g0.stateIndex.objCount == g0.objects.size) = true := beq_iff_eq.mpr hcnt
+  dsimp only
+  split
+  · rename_i i hfind
+    have hi : i < g0.objects.size := g0.findObjectIdx?_lt o.id i hfind
+    have hid : g0.objects[i].id = o.id := g0.findObjectIdx?_get_id o.id i hfind
+    have hidxNotNone : g0.stateIndex.findObjIdx? o.id ≠ none := by
+      intro hnone
+      unfold findObjectIdx? at hfind
+      dsimp only at hfind
+      change (if (g0.stateIndex.objCount == g0.objects.size) = true then
+        match g0.stateIndex.findObjIdx? o.id with
+        | some idx =>
+          if h : idx < g0.objects.size then
+            if (g0.objects[idx].id == o.id) = true then some idx
+            else g0.objects.findIdx? (fun x => x.id == o.id)
+          else g0.objects.findIdx? (fun x => x.id == o.id)
+        | none => none
+      else g0.objects.findIdx? (fun x => x.id == o.id)) = some i at hfind
+      rw [hcntB, hnone] at hfind
+      cases hfind
+    let g1 : Game :=
+      { g0 with
+        objects := g0.objects.set i o hi
+        stateIndex := g0.stateIndex.recordReplace g0.objects[i] o i }
+    have hrepObj : g1.stateIndex.objCount = g0.stateIndex.objCount ∧
+        g1.stateIndex.objSlots = g0.stateIndex.objSlots ∧
+        g1.stateIndex.objOverflow = g0.stateIndex.objOverflow := by
+      dsimp only [g1]
+      unfold StateIndex.recordReplace
+      dsimp only
+      have hb : (g0.objects[i].id == o.id) = true := by rw [hid]; exact objectId_beq_self o.id
+      simp only [hb, ↓reduceIte, Bool.true_and]
+      split
+      · exact ⟨rfl, rfl, rfl⟩
+      · have hr := StateIndex.removeZoneId_objFields g0.stateIndex g0.objects[i].id g0.objects[i].zone
+        have ha := StateIndex.addZoneId_objFields (g0.stateIndex.removeZoneId g0.objects[i].id g0.objects[i].zone) o.id o.zone
+        exact ⟨ha.1.trans hr.1, ha.2.1.trans hr.2.1, ha.2.2.trans hr.2.2⟩
+    have hg1Cnt : g1.stateIndex.objCount = g1.objects.size := by
+      rw [hrepObj.1, hcnt]; simp [g1]
+    have hg1Find : g1.stateIndex.findObjIdx? o.id = g0.stateIndex.findObjIdx? o.id := by
+      unfold StateIndex.findObjIdx?; rw [hrepObj.2.1, hrepObj.2.2]
+    have hlinSome : ((g0.objects.set i o hi).findIdx? (·.id == o.id)).isSome = true := by
+      cases hf : (g0.objects.set i o hi).findIdx? (·.id == o.id) with
+      | some _ => rfl
+      | none =>
+        have hfalse := Array.findIdx?_eq_none_iff.mp hf o (by
+          rw [Array.mem_iff_getElem]
+          exact ⟨i, by simp [hi], by simp⟩)
+        rw [objectId_beq_self o.id] at hfalse
+        cases hfalse
+    change (g1.findObjectIdx? o.id).isSome = true
+    unfold findObjectIdx?
+    dsimp only
+    simp only [beq_iff_eq.mpr hg1Cnt, ↓reduceIte, hg1Find]
+    cases h0 : g0.stateIndex.findObjIdx? o.id with
+    | none => exact absurd h0 hidxNotNone
+    | some j =>
+      dsimp only
+      split
+      · split
+        · rfl
+        · exact hlinSome
+      · exact hlinSome
+  · rename_i hnone
+    let idx := g0.objects.size
+    let g1 : Game :=
+      { g0 with
+        objects := g0.objects.push o
+        stateIndex := g0.stateIndex.recordInsert o idx hcnt.symm }
+    have hg1Cnt : (g1.stateIndex.objCount == g1.objects.size) = true := by
+      simp [g1, StateIndex.recordInsert, idx]
+    have hg1Find : g1.stateIndex.findObjIdx? o.id = some idx := by
+      have ha := StateIndex.addZoneId_objFields (g0.stateIndex.setObjIdx o.id (some idx)) o.id o.zone
+      change (({ (g0.stateIndex.setObjIdx o.id (some idx)).addZoneId o.id o.zone with objCount := idx + 1 }).findObjIdx? o.id) = some idx
+      unfold StateIndex.findObjIdx?
+      dsimp only
+      rw [ha.2.1, ha.2.2]
+      exact StateIndex.setObjIdx_findObjIdx?_self g0.stateIndex o.id (some idx)
+    have hltIdx : idx < g1.objects.size := by simp [g1, idx]
+    have hgetIdx : (g1.objects[idx]'hltIdx).id = o.id := by simp [g1, idx]
+    have hbeq : (o.id == o.id) = true := objectId_beq_self o.id
+    change (g1.findObjectIdx? o.id).isSome = true
+    unfold findObjectIdx?
+    dsimp only
+    simp only [hg1Cnt, ↓reduceIte, hg1Find, hltIdx, ↓reduceDIte, hgetIdx, hbeq, Option.isSome_some]
+
+theorem putObject_hasObject_of_hasObject (g : Game) (o : GameObject) (id : ObjectId)
+    (h : g.HasObject id) : (g.putObject o).HasObject id := by
+  by_cases heq : id = o.id
+  · subst heq; exact putObject_hasObject g o
+  · obtain ⟨k, hk, hkid⟩ := hasObject_exists_idx h
+    unfold HasObject
+    rw [findObject?_some_iff_findObjectIdx?_some]
+    unfold putObject
+    let g0 :=
+      if g.stateIndex.objCount == g.objects.size then g
+      else { g with stateIndex := g.stateIndex.rebuildObjects g.objects }
+    have hg0Objs : g0.objects = g.objects := by dsimp only [g0]; split <;> rfl
+    have hcnt : g0.stateIndex.objCount = g0.objects.size := by
+      dsimp only [g0]; split
+      · rename_i hc; exact beq_iff_eq.mp hc
+      · exact StateIndex.rebuildObjects_objCount _ _
+    have hcntB : (g0.stateIndex.objCount == g0.objects.size) = true := beq_iff_eq.mpr hcnt
+    have hidxNotNone : g0.stateIndex.findObjIdx? id ≠ none := by
+      dsimp only [g0]
+      split
+      · rename_i hc
+        intro hnone
+        unfold HasObject at h
+        rw [findObject?_some_iff_findObjectIdx?_some] at h
+        unfold findObjectIdx? at h
+        dsimp only at h
+        rw [hc, hnone] at h
+        simp at h
+      · have hsome := StateIndex.rebuildObjects_findObjIdx?_isSome_of_mem g.stateIndex g.objects id ⟨k, hk, hkid⟩
+        intro hnone
+        simp [hnone] at hsome
+    dsimp only
+    split
+    · rename_i i hfind
+      have hi : i < g0.objects.size := g0.findObjectIdx?_lt o.id i hfind
+      have hid : g0.objects[i].id = o.id := g0.findObjectIdx?_get_id o.id i hfind
+      let g1 : Game :=
+        { g0 with
+          objects := g0.objects.set i o hi
+          stateIndex := g0.stateIndex.recordReplace g0.objects[i] o i }
+      have hrepObj : g1.stateIndex.objCount = g0.stateIndex.objCount ∧
+          g1.stateIndex.objSlots = g0.stateIndex.objSlots ∧
+          g1.stateIndex.objOverflow = g0.stateIndex.objOverflow := by
+        dsimp only [g1]
+        unfold StateIndex.recordReplace
+        dsimp only
+        have hb : (g0.objects[i].id == o.id) = true := by rw [hid]; exact objectId_beq_self o.id
+        simp only [hb, ↓reduceIte, Bool.true_and]
+        split
+        · exact ⟨rfl, rfl, rfl⟩
+        · have hr := StateIndex.removeZoneId_objFields g0.stateIndex g0.objects[i].id g0.objects[i].zone
+          have ha := StateIndex.addZoneId_objFields (g0.stateIndex.removeZoneId g0.objects[i].id g0.objects[i].zone) o.id o.zone
+          exact ⟨ha.1.trans hr.1, ha.2.1.trans hr.2.1, ha.2.2.trans hr.2.2⟩
+      have hg1Cnt : g1.stateIndex.objCount = g1.objects.size := by
+        rw [hrepObj.1, hcnt]; simp [g1]
+      have hg1Find : g1.stateIndex.findObjIdx? id = g0.stateIndex.findObjIdx? id := by
+        unfold StateIndex.findObjIdx?; rw [hrepObj.2.1, hrepObj.2.2]
+      have hk0 : k < g0.objects.size := hg0Objs ▸ hk
+      have hkid0 : g0.objects[k].id = id := by
+        have : g0.objects[k]'hk0 = g.objects[k]'hk := by simp [hg0Objs]
+        rw [this, hkid]
+      have hne_ik : i ≠ k := fun h => heq (by subst h; rw [← hkid0, hid])
+      have hlinSome : ((g0.objects.set i o hi).findIdx? (·.id == id)).isSome = true := by
+        cases hf : (g0.objects.set i o hi).findIdx? (·.id == id) with
+        | some _ => rfl
+        | none =>
+          have hmem : g0.objects[k] ∈ g0.objects.set i o hi := by
+            rw [Array.mem_iff_getElem]
+            exact ⟨k, by simp [hk0], by simp [Array.getElem_set, hne_ik]⟩
+          have hfalse := Array.findIdx?_eq_none_iff.mp hf g0.objects[k] hmem
+          rw [hkid0, objectId_beq_self id] at hfalse
+          cases hfalse
+      change (g1.findObjectIdx? id).isSome = true
+      unfold findObjectIdx?
+      dsimp only
+      simp only [beq_iff_eq.mpr hg1Cnt, ↓reduceIte, hg1Find]
+      cases h0 : g0.stateIndex.findObjIdx? id with
+      | none => exact absurd h0 hidxNotNone
+      | some j =>
+        dsimp only
+        split
+        · split
+          · rfl
+          · exact hlinSome
+        · exact hlinSome
+    · rename_i hnone
+      let idx := g0.objects.size
+      let g1 : Game :=
+        { g0 with
+          objects := g0.objects.push o
+          stateIndex := g0.stateIndex.recordInsert o idx hcnt.symm }
+      have hg1Cnt : (g1.stateIndex.objCount == g1.objects.size) = true := by
+        simp [g1, StateIndex.recordInsert, idx]
+      have hg1Find : g1.stateIndex.findObjIdx? id = g0.stateIndex.findObjIdx? id := by
+        have ha := StateIndex.addZoneId_objFields (g0.stateIndex.setObjIdx o.id (some idx)) o.id o.zone
+        change (({ (g0.stateIndex.setObjIdx o.id (some idx)).addZoneId o.id o.zone with objCount := idx + 1 }).findObjIdx? id) = _
+        unfold StateIndex.findObjIdx?
+        dsimp only
+        rw [ha.2.1, ha.2.2]
+        exact StateIndex.setObjIdx_findObjIdx?_ne g0.stateIndex o.id id (some idx) heq
+      have hk0 : k < g0.objects.size := hg0Objs ▸ hk
+      have hkid0 : g0.objects[k].id = id := by
+        have : g0.objects[k]'hk0 = g.objects[k]'hk := by simp [hg0Objs]
+        rw [this, hkid]
+      have hlinSome : ((g0.objects.push o).findIdx? (·.id == id)).isSome = true := by
+        cases hf : (g0.objects.push o).findIdx? (·.id == id) with
+        | some _ => rfl
+        | none =>
+          have hmem : g0.objects[k] ∈ g0.objects.push o := Array.mem_push_of_mem o (Array.getElem_mem hk0)
+          have hfalse := Array.findIdx?_eq_none_iff.mp hf g0.objects[k] hmem
+          rw [hkid0, objectId_beq_self id] at hfalse
+          cases hfalse
+      change (g1.findObjectIdx? id).isSome = true
+      unfold findObjectIdx?
+      dsimp only
+      simp only [hg1Cnt, ↓reduceIte, hg1Find]
+      cases h0 : g0.stateIndex.findObjIdx? id with
+      | none => exact absurd h0 hidxNotNone
+      | some j =>
+        dsimp only
+        split
+        · split
+          · rfl
+          · exact hlinSome
+        · exact hlinSome
 
 /-- Half-open `[lo, hi)` event-index slice covering all events on `targetTurn` in $O(1)$
 when turns are monotonic, falling back to `(0, g.events.size)` otherwise. -/
@@ -1186,7 +1571,22 @@ def livingPlayers (g : Game) : Array Player :=
 
 /-- True while `p` has neither lost nor left the game (CR 104 / 800.4). -/
 def stillInGame (g : Game) (p : PlayerId) : Bool :=
-  !(g.player p).lost && !(g.player p).leftTheGame
+  if h : g.HasPlayer p then
+    let pl := g.playerOf p h
+    !pl.lost && !pl.leftTheGame
+  else false
+
+theorem stillInGame_hasPlayer {g : Game} {p : PlayerId} (h : g.stillInGame p = true) :
+    g.HasPlayer p := by
+  unfold stillInGame at h
+  split at h
+  · assumption
+  · cases h
+
+theorem stillInGame_eq_of_hasPlayer (g : Game) (p : PlayerId) (hp : g.HasPlayer p) :
+    g.stillInGame p = (!(g.playerOf p hp).lost && !(g.playerOf p hp).leftTheGame) := by
+  unfold stillInGame
+  simp [hp]
 
 /-- True when living player `p` is the active player or a teammate of the active
 player, i.e., it is `p`'s team's turn (CR 805.4a / 810.2). -/

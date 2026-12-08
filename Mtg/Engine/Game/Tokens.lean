@@ -150,7 +150,7 @@ private def noTokenCreated (owner : PlayerId) (printed : CardDef) : GameObject :
       match g.findObject? newId with
       | some curObj => g.nameWithToken curObj
       | none => preCreateEffName
-    let g := g.logMsg s!"{(g.player controller).name} creates {curTokName}"
+    let g := g.logMsg s!"{g.playerName controller} creates {curTokName}"
     let g :=
       if etb.weaverBonus > 0 then
         g.logMsg s!"{curTokName} enters with {etb.weaverBonus} additional +1/+1 counter(s)"
@@ -575,11 +575,10 @@ def replaceTokenBatchesChoice (g : Game) (initialBatches : Array ProposedTokenBa
     (includeMultiplier : Bool := true) :
     Array ProposedTokenBatch × Array ReplacementId × Option (PlayerId × Array ReplacementId) := Id.run do
   let nonEmpty := initialBatches.filter (·.count > 0)
-  if nonEmpty.isEmpty then
-    return (#[], applied, none)
+  let some firstBatch := nonEmpty[0]? | return (#[], applied, none)
   if !applyFoodBonus then
     return (nonEmpty, applied, none)
-  let ctrl := nonEmpty[0]!.controller
+  let ctrl := firstBatch.controller
   let preBatchPermOk (o : GameObject) : Bool :=
     g.currentBatch.isNone ||
       g.openBatch.objects.any (fun pre => pre.id == o.id && pre.isOnBattlefield)
@@ -784,8 +783,8 @@ def createTokenBatches (g : Game) (batches : Array ProposedTokenBatch)
   let (g, tok) := g.withBatchCoreReturn cause fun g => Id.run do
     let mut g := g
     let mut last : Option GameObject := none
-    for i in [0:batches.size] do
-      let b := batches[i]!
+    for h : i in [0:batches.size] do
+      let b := batches[i]'h.upper
       let isPrimary :=
         !b.isBonus && b.attacking == attacking && b.attackingTarget == attackingTarget &&
           b.extraCounters == extraCounters
@@ -926,7 +925,7 @@ def empowerJaceStep (g : Game) (controller : PlayerId) (n : Nat)
         | .afterTokenCreate =>
           let hasNow := !(g.jacePlaneswalkerTokens controller).isEmpty
           (if hasNow then
-             g.logMsg s!"{(g.player controller).name} creates a Jace planeswalker token"
+             g.logMsg s!"{g.playerName controller} creates a Jace planeswalker token"
            else g, false)
         | _ =>
           if !g.stillInGame controller then (g, false)
@@ -937,7 +936,7 @@ def empowerJaceStep (g : Game) (controller : PlayerId) (n : Nat)
             else
               let hasNow := !(g.jacePlaneswalkerTokens controller).isEmpty
               (if hasNow then
-                 g.logMsg s!"{(g.player controller).name} creates a Jace planeswalker token"
+                 g.logMsg s!"{g.playerName controller} creates a Jace planeswalker token"
                else g, false)
           else (g, false)
       if justCreated || !g.stillInGame controller then g
@@ -1103,7 +1102,7 @@ def resolveTokenPrinted? (g : Game) (spec : TokenSpec) (x : Nat := 0)
     if printed.isInstantOrSorcery then none else some printed
   | .copyOf ref mods =>
     let cands := g.resolveCopyTokenCandidates ref mods x copyEnv (controller := controller)
-    if cands.size == 1 then some cands[0]!.2 else none
+    if h1 : cands.size = 1 then some (cands[0]'(by omega)).2 else none
 
 /-- Token `ObjectId`s created on the battlefield since `startEventIdx` in `g.events`. -/
 def tokensCreatedSince (g : Game) (startEventIdx : Nat) : Array ObjectId :=
@@ -1136,9 +1135,7 @@ def logCreatedTokensSummary (g : Game) (controller : PlayerId) (startEventIdx : 
         let nm := eo.name
         let key := (nm, eo.tapped, eo.attacking)
         match acc.findIdx? (fun (n0, t0, a0, _) => (n0, t0, a0) == key) with
-        | some idx =>
-          let (n0, t0, a0, cnt) := acc[idx]!
-          acc.set! idx (n0, t0, a0, cnt + 1)
+        | some idx => acc.modify idx fun (n0, t0, a0, cnt) => (n0, t0, a0, cnt + 1)
         | none => acc.push (nm, eo.tapped, eo.attacking, 1)) #[]
     let countWord : Nat → String
       | 2 => "two"
@@ -1164,14 +1161,15 @@ def logCreatedTokensSummary (g : Game) (controller : PlayerId) (startEventIdx : 
         s!"{countWord cnt} {stateAdj}{nm} tokens"
     let phrases := groups.map fun (nm, tap, atk, cnt) => phraseFor nm tap atk cnt
     let joined :=
-      match phrases.size with
-      | 0 => ""
-      | 1 => phrases[0]!
-      | 2 => s!"{phrases[0]!} and {phrases[1]!}"
-      | k =>
-        let pre := (phrases.extract 0 (k - 1)).toList
-        s!"{String.intercalate ", " pre}, and {phrases[k - 1]!}"
-    g.logMsg s!"{(g.player controller).name} creates {joined}"
+      match phrases.toList with
+      | [] => ""
+      | [a] => a
+      | [a, b] => s!"{a} and {b}"
+      | _ =>
+        match phrases.back? with
+        | some last => s!"{String.intercalate ", " phrases.pop.toList}, and {last}"
+        | none => ""
+    g.logMsg s!"{g.playerName controller} creates {joined}"
 
 /-- Create `n` tokens specified by `kind` (CR 111 / 707.9 / 111.12). When
 `kind` is `.copyOf` and multiple candidate objects tie (e.g. tied
@@ -1212,11 +1210,12 @@ def createKindTokens (g : Game) (controller : PlayerId) (kind : TokenSpec)
       match kind with
       | .copyOf ref mods =>
         let cands := g.resolveCopyTokenCandidates ref mods x envWithX (controller := controller)
-        if cands.isEmpty then
+        match cands[0]? with
+        | none =>
           g.logMsg "no token is created (CR 111.5 / 111.12)"
-        else if cands.size > 1 then
-          let ids := cands.filterMap Prod.fst
-          if ids.size > 1 then
+        | some firstCand =>
+          let ids := if cands.size > 1 then cands.filterMap Prod.fst else #[]
+          if cands.size > 1 && ids.size > 1 then
             g.beginResolutionChoice controller
               (.chooseObjects {
                 candidates := ids
@@ -1225,25 +1224,16 @@ def createKindTokens (g : Game) (controller : PlayerId) (kind : TokenSpec)
                 defaultPick := .first 1
                 action := .createTokenCopy mods n tapped attacking attackingTarget extraCounters cause envWithX.sourceId
                 autoResolveOnSingle := true })
-              s!"{(g.player controller).name} chooses an object to copy"
+              s!"{g.playerName controller} chooses an object to copy"
           else
             let resolvedTarget := g.resolveEnteringAttackTarget? controller attacking attackingTarget
             let isAttacking := resolvedTarget.isSome
-            (g.createToken controller cands[0]!.2 (tapped := tapped)
+            (g.createToken controller firstCand.2 (tapped := tapped)
               (attacking := isAttacking)
               (attackingTarget := resolvedTarget) (extraCounters := extraCounters)
               (recordRecent := true) (cause := cause)
               (count := n) (attachToPlayer := attachToPlayer)
               (attachToHost := attachToHost)).1
-        else
-          let resolvedTarget := g.resolveEnteringAttackTarget? controller attacking attackingTarget
-          let isAttacking := resolvedTarget.isSome
-          (g.createToken controller cands[0]!.2 (tapped := tapped)
-            (attacking := isAttacking)
-            (attackingTarget := resolvedTarget) (extraCounters := extraCounters)
-            (recordRecent := true) (cause := cause)
-            (count := n) (attachToPlayer := attachToPlayer)
-            (attachToHost := attachToHost)).1
       | _ =>
         match g.resolveTokenPrinted? kind x envWithX (controller := controller) with
         | none => g.logMsg "no token is created (CR 111.5 / 111.12)"
@@ -1333,8 +1323,8 @@ def conjureCards (g : Game) (owner : PlayerId) (cards : Array CardDef)
     let (g, ids) := g.withBatchCoreReturn cause fun g => Id.run do
       let mut g := g
       let mut createdIds : Array ObjectId := #[]
-      for i in [0:cards.size] do
-        let rawCard := cards[i]!
+      for h : i in [0:cards.size] do
+        let rawCard := cards[i]'h.upper
         let printed := { rawCard with
           isToken := false
           otherFace := rawCard.otherFace.map (fun f => { f with isToken := false }) }
@@ -1432,7 +1422,7 @@ def conjureCards (g : Game) (owner : PlayerId) (cards : Array CardDef)
                       g2.createEffect (.copy newId copyNonTok (untilEot := true))
                         (cause := some baseHappenedCause)
                     | none => g2
-                  let g3 := g2.logMsg s!"{(g2.player owner).name} conjures {printed.name} onto the battlefield"
+                  let g3 := g2.logMsg s!"{g2.playerName owner} conjures {printed.name} onto the battlefield"
                   let g3 :=
                     if etb.weaverBonus > 0 then
                       g3.logMsg s!"{printed.name} enters with {etb.weaverBonus} additional +1/+1 counter(s)"
@@ -1470,7 +1460,7 @@ def conjureCards (g : Game) (owner : PlayerId) (cards : Array CardDef)
             | .graveyard _ => "into their graveyard"
             | .exile => "into exile"
             | _ => s!"into {destZone}"
-          g := g1.logMsg s!"{(g1.player owner).name} conjures {printed.name} {zoneStr}"
+          g := g1.logMsg s!"{g1.playerName owner} conjures {printed.name} {zoneStr}"
           createdIds := createdIds.push newId
           if g.sbaPaused then
             let rem := cards.extract (i + 1) cards.size

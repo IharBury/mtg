@@ -18,8 +18,8 @@ namespace Game
   | .interp isUnlessPays counterSpellId? =>
     let g :=
       if guard.declineLog?.isNone then
-        if isUnlessPays then g.logMsg s!"{(g.player p).name} does not pay"
-        else g.logMsg s!"{(g.player p).name} declines"
+        if isUnlessPays then g.logMsg s!"{g.playerName p} does not pay"
+        else g.logMsg s!"{g.playerName p} declines"
       else g
     let hasInterpFrame := g.topInterp?.any fun st =>
       match st.stack.back? with
@@ -40,30 +40,30 @@ namespace Game
       let zoneWord := if searchZones.contains .hand then "hand" else "graveyard"
       if ds.candidates.isEmpty then
         let msg :=
-          if zoneWord == "graveyard" then s!"{(g.player p).name} finds no {searchNoun sKind}"
-          else s!"{(g.player p).name} doesn't search their library"
+          if zoneWord == "graveyard" then s!"{g.playerName p} finds no {searchNoun sKind}"
+          else s!"{g.playerName p} doesn't search their library"
         let g := (g.deliverStepOutcomeToInterp? { objects := #[], movedCount := 0, succeeded := false }).getD g
         return (g.logMsg msg).finishResolutionChoice
       else
         return (g.change (.pending (.resolutionChoice p (.chooseObjects ds)))).logMsg
-          s!"{(g.player p).name} searches their {zoneWord} for {sKind}"
+          s!"{g.playerName p} searches their {zoneWord} for {sKind}"
     | none =>
       let g := (g.deliverStepOutcomeToInterp? { objects := #[], movedCount := 0, succeeded := false }).getD g
-      return (g.logMsg s!"{(g.player p).name} doesn't search their library").finishResolutionChoice
+      return (g.logMsg s!"{g.playerName p} doesn't search their library").finishResolutionChoice
   | .beginOnBattlefield ids =>
     let wasAwaiting := g.awaitingOpeningBegin
     let g :=
       match ids[0]? with
       | some id =>
         match g.findObject? id with
-        | some o => g.logMsg s!"{(g.player o.owner).name} leaves {g.name o} in their hand"
+        | some o => g.logMsg s!"{g.playerName o.owner} leaves {g.name o} in their hand"
         | none => g
       | none => g
     let g := g.continueOpeningBegin (ids.extract 1 ids.size)
     return if wasAwaiting then g else g.finishResolutionChoice
   | .exploreGraveyard cardId _ =>
     let cName := (g.findObject? cardId).map g.name |>.getD "the revealed card"
-    return (g.logMsg s!"{(g.player p).name} leaves {cName} on top of their library").finishResolutionChoice
+    return (g.logMsg s!"{g.playerName p} leaves {cName} on top of their library").finishResolutionChoice
   | .riddlesChoosePile controller faceUp faceDown =>
     return (g.applyRiddlesPiles controller faceUp faceDown true (alreadyRevealed := true)).finishResolutionChoice
   | .phyrexian _ =>
@@ -72,7 +72,7 @@ namespace Game
     let g := g.changes #[.pending .none, .proposal (.cost nextCost)]
     return g.advanceProposalWindow .afterPhyrexian
   | .demonstrateCopy _ =>
-    return (g.logMsg s!"{(g.player p).name} declines to copy the spell (demonstrate)").finishResolutionChoice
+    return (g.logMsg s!"{g.playerName p} declines to copy the spell (demonstrate)").finishResolutionChoice
 
 @[noinline] private def payAnswerChooseBoolCost (g : Game) (p : PlayerId)
     (resolvingForObj sourceId : Option ObjectId) (cost? : Option CostSpec)
@@ -86,10 +86,10 @@ namespace Game
     match cost.items.toList with
     | [.mana mc] =>
       let total := repeatManaCost mc times
-      if !(g.player p).manaPool.canPay total (g.withSpendAsAnyColor p {}) then
-        throw s!"{(g.player p).name} cannot pay {total}; add mana first"
+      if !(g.findPlayer? p).any (fun pl => pl.manaPool.canPay total (g.withSpendAsAnyColor p {})) then
+        throw s!"{g.playerName p} cannot pay {total}; add mana first"
       let g ← g.payCost p total (forObject := resolvingForObj <|> sourceId)
-      let g := g.logMsg s!"{(g.player p).name} pays {total}"
+      let g := g.logMsg s!"{g.playerName p} pays {total}"
       pure (g, true, #[])
     | [.tapSelf] =>
       match (guard.untappedSource? <|> sourceId).bind g.findObject? with
@@ -130,22 +130,22 @@ namespace Game
         pure (g.logMsg "There aren't five cards named Sphinx's Approach to exile", false, #[])
       else
         let g := g.withBatch none fun g => g.exileCardsLoop toExile
-        let exileLog := s!"{(g.player p).name} exiles five cards named Sphinx's Approach"
+        let exileLog := s!"{g.playerName p} exiles five cards named Sphinx's Approach"
         let g := if g.sbaPaused then g.chainWork (.logMessage exileLog) else g.logMsg exileLog
         pure (g, true, #[])
     | _ =>
       let some (direct, basePicks) := splitResolutionNonManaCost cost
-        | throw s!"{(g.player p).name} cannot pay {cost.toNotation}"
+        | throw s!"{g.playerName p} cannot pay {cost.toNotation}"
       let totalMana := repeatManaCost cost.mana times
       if cost.mana.includesManaPayment &&
-          !(g.player p).manaPool.canPay totalMana (g.withSpendAsAnyColor p {}) then
-        throw s!"{(g.player p).name} cannot pay {totalMana}; add mana first"
+          !(g.findPlayer? p).any (fun pl => pl.manaPool.canPay totalMana (g.withSpendAsAnyColor p {})) then
+        throw s!"{g.playerName p} cannot pay {totalMana}; add mana first"
       if !g.canPayResolutionNonManaCost p cost sourceId guard times then
-        throw s!"{(g.player p).name} cannot pay {cost.toNotation}"
+        throw s!"{g.playerName p} cannot pay {cost.toNotation}"
       let mut g := g
       if cost.mana.includesManaPayment then
         g ← g.payCost p totalMana (forObject := resolvingForObj <|> sourceId)
-        g := g.logMsg s!"{(g.player p).name} pays {totalMana}"
+        g := g.logMsg s!"{g.playerName p} pays {totalMana}"
       for item in direct do
         match item with
         | .tapSelf =>
@@ -186,7 +186,7 @@ namespace Game
             let targets := (EvalExpr.evalPlayer g drawEnv who).filter g.stillInGame
             for t in targets do
               g := g.draw t n
-        | _ => throw s!"{(g.player p).name} cannot pay {cost.toNotation}"
+        | _ => throw s!"{g.playerName p} cannot pay {cost.toNotation}"
       let allPicks :=
         if times == 1 then basePicks
         else (List.replicate times basePicks.toList).flatten.toArray
@@ -213,7 +213,7 @@ namespace Game
           { searchSpec with action := .finishSearch dest after k ne sh (some (lo?.getD libOwner)) er sz exileOvr? }
         | _ => searchSpec
       else searchSpec
-    if effSpec.candidates.isEmpty && (g.player libOwner).library.isEmpty then
+    if effSpec.candidates.isEmpty && ((g.findPlayer? libOwner).map (·.library.isEmpty)).getD true then
       match effSpec.action with
       | .finishSearch dest after k _ shuffles lo? exileRest searchZones exileForCtrl? =>
         return (g.finishLibrarySearch chooser #[] dest after k (noneEligible := true) (shufflesLibrary := shuffles) (libraryOwner? := lo?) (exileRest := exileRest) (searchZones := searchZones) (exileForController? := exileForCtrl?)).finishResolutionChoice
@@ -221,8 +221,8 @@ namespace Game
     else
       return (g.change (.pending (.resolutionChoice chooser (.chooseObjects effSpec)))).logMsg
         (if oppCtrl?.isSome then
-           s!"{(g.player chooser).name} controls {(g.player p).name} while searching for {sKind}"
-         else s!"{(g.player p).name} searches for {sKind}")
+           s!"{g.playerName chooser} controls {g.playerName p} while searching for {sKind}"
+         else s!"{g.playerName p} searches for {sKind}")
   | .beginOnBattlefield ids =>
     let wasAwaiting := g.awaitingOpeningBegin
     let rest := ids.extract 1 ids.size
@@ -249,14 +249,13 @@ namespace Game
       let g := g.continueOpeningBegin rest
       return if wasAwaiting then g else g.finishResolutionChoice
   | .exploreGraveyard cardId cause? =>
-    let pl := g.player p
-    if pl.library.back? == some cardId then
+    if let some pl := (g.findPlayer? p).filter (·.library.back? == some cardId) then
       let card? := g.findObject? cardId
       let cName := card?.map g.name |>.getD "the revealed card"
       let destOwner := card?.map (·.owner) |>.getD p
       let destDesc :=
         if destOwner == p then "their graveyard"
-        else s!"{(g.player destOwner).name}'s graveyard"
+        else s!"{g.playerName destOwner}'s graveyard"
       let msg := s!"{pl.name} puts {cName} into {destDesc}"
       let (g, _) := g.move cardId (.graveyard destOwner) none (cause := cause?)
       if let .chooseReplacement .. := g.pending then
@@ -274,7 +273,7 @@ namespace Game
   | .phyrexian col =>
     let some prop := g.proposedSpell | return g.change (.pending .none)
     if !g.canPayLife p (prop.payLife + 2) then
-      throw s!"{(g.player p).name} cannot pay 2 life for \{{col.letter}/P}"
+      throw s!"{g.playerName p} cannot pay 2 life for \{{col.letter}/P}"
     let nextCost := prop.cost.resolveFirstPhyrexian true
     let nextLife := prop.payLife + 2
     let g := g.changes #[.pending .none, .proposal (.cost nextCost), .proposal (.payLife nextLife)]
@@ -291,24 +290,24 @@ namespace Game
       if targeted then
         if let some cid := copyId? then
           return g.beginResolutionChoice p (.retargetStackObjects #[cid] 0 #[] true)
-            s!"{(g.player p).name} may choose new targets for the copy"
+            s!"{g.playerName p} may choose new targets for the copy"
       return g.finishResolutionChoice
     else if targeted then
       -- CR 702.144a / Ruling 1869: caster retargets their copy before chosen opponent copies and retargets.
       let g := g.chainWork (.restorePending
         (.resolutionChoice p (.chooseOption (.demonstrateOpponent spellId opponents)))
-        (promptLog := some s!"{(g.player p).name} chooses an opponent to copy {g.name spell} (demonstrate)"))
+        (promptLog := some s!"{g.playerName p} chooses an opponent to copy {g.name spell} (demonstrate)"))
       if let some cid := copyId? then
         return g.beginResolutionChoice p (.retargetStackObjects #[cid] 0 #[] true)
-          s!"{(g.player p).name} may choose new targets for the copy"
+          s!"{g.playerName p} may choose new targets for the copy"
       return g.finishResolutionChoice
-    else if opponents.size == 1 then
-      let opp := opponents[0]!
+    else if h1 : opponents.size = 1 then
+      let opp := opponents[0]'(by omega)
       let (g, _) := g.copyStackSpellWithId spell opp (cause := cause)
-      return (g.logMsg s!"{(g.player opp).name} copies {g.name spell} (demonstrate)").finishResolutionChoice
+      return (g.logMsg s!"{g.playerName opp} copies {g.name spell} (demonstrate)").finishResolutionChoice
     else
       return g.beginResolutionChoice p (.chooseOption (.demonstrateOpponent spellId opponents))
-        s!"{(g.player p).name} chooses an opponent to copy {g.name spell} (demonstrate)"
+        s!"{g.playerName p} chooses an opponent to copy {g.name spell} (demonstrate)"
 
 /-- Handle `ResolutionChoice.chooseBool`. -/
 def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectId)
@@ -325,15 +324,15 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
         | some sid => g.record (GameEvent.optionalOnceActed g.turnNumber p sid)
         | none => g
       else g
-    if costOk && !chainedPicks.isEmpty then
-      let firstPick := chainedPicks[0]!
-      let restPicks := chainedPicks.extract 1 chainedPicks.size
-      let nextChoice := mkChainedCostPickChoice g p firstPick sourceId restPicks times
-      if g.pending != .none then
-        return g.chainWork (.restorePending (.resolutionChoice p nextChoice) none #[])
-      else
-        return g.beginResolutionChoice p nextChoice
-          s!"{(g.player p).name} chooses what to {firstPick.phrase}"
+    if costOk then
+      if let some firstPick := chainedPicks[0]? then
+        let restPicks := chainedPicks.extract 1 chainedPicks.size
+        let nextChoice := mkChainedCostPickChoice g p firstPick sourceId restPicks times
+        if g.pending != .none then
+          return g.chainWork (.restorePending (.resolutionChoice p nextChoice) none #[])
+        else
+          return g.beginResolutionChoice p nextChoice
+            s!"{g.playerName p} chooses what to {firstPick.phrase}"
     finishAnswerChooseBoolAccept g p kind costOk times
   match answer with
   | .accept => acceptPath 1
@@ -381,7 +380,7 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
       let perPlayer := max 1 g.discardCountPerPlayer
       let g := g.changes #[.pendingDiscardsLeft 0, .discardCountPerPlayer 0]
       return (if remaining.isEmpty then g.closeCurrentDiscardBatch else g.continueAfterDiscard remaining (samePlayer := false) (count := perPlayer)).finishResolutionChoice
-    let g := if drawAfter > 0 then g.logMsg s!"{(g.player p).name} declines to discard" else g
+    let g := if drawAfter > 0 then g.logMsg s!"{g.playerName p} declines to discard" else g
     return g.finishResolutionChoice
   match answer with
   | .discard id => return (← singleDiscardStep id)
@@ -411,7 +410,7 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
       throw "Choose distinct cards from your hand"
     match spec.policy with
     | .discardOrType count escapeType =>
-      let escapeOk := ids.size == 1 && (g.findObject? ids[0]!).any (g.hasType · escapeType)
+      let escapeOk := ids.size == 1 && (ids[0]?.bind g.findObject?).any (g.hasType · escapeType)
       let fullOk := ids.size == Nat.min count hand.size
       if !escapeOk && !fullOk then
         throw s!"Discard a {escapeType.oracleWord} card or {Nat.min count hand.size} card(s)"
@@ -459,7 +458,7 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
         .discardCountPerPlayer perPlayer,
         .pendingDiscardsLeft perPlayer]
       let g := g.logMsg
-        s!"{(g.player p).name} declines to discard {art} {tyWord} card; {(g.player p).name} must discard {n} card(s)"
+        s!"{g.playerName p} declines to discard {art} {tyWord} card; {g.playerName p} must discard {n} card(s)"
       if hand.isEmpty then
         return (g.continueAfterDiscard (#[p] ++ remaining) (samePlayer := true) (count := max 1 n)).finishResolutionChoice
       else
@@ -561,11 +560,11 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
   | .riddlesSplit looked =>
     return (g.continueRiddlesSplit p #[] looked).finishResolutionChoice
   | .attachEquipment .. =>
-    return (g.logMsg s!"{(g.player p).name} declines to attach Equipment").finishResolutionChoice
+    return (g.logMsg s!"{g.playerName p} declines to attach Equipment").finishResolutionChoice
   | .putFromHand _ isArtifact =>
     let g :=
       if isArtifact then
-        g.logMsg s!"{(g.player p).name} declines to put an artifact onto the battlefield"
+        g.logMsg s!"{g.playerName p} declines to put an artifact onto the battlefield"
       else g
     return g.finishResolutionChoice
   | .extrapolatePick _ | .sacrificeOne _ =>
@@ -632,7 +631,7 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
       let some o := g.findObject? id | throw "no such object"
       if !o.isOnBattlefield || !g.controlledBy o p then
         throw s!"Can't sacrifice {g.name o}"
-      return (g.sacrificeToGraveyard o s!"{(g.player p).name} sacrifices {g.name o}{logSuffix}").finishResolutionChoice
+      return (g.sacrificeToGraveyard o s!"{g.playerName p} sacrifices {g.name o}{logSuffix}").finishResolutionChoice
   | .extrapolatePick revealer =>
     match ids[0]? with
     | none => return g.finishResolutionChoice
@@ -644,7 +643,7 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
         if g.sbaPaused then
           g.chainWork (.finishPostStep (.logPutsIntoHand revealer id name))
         else if (g.followMovedToZone? id (· == Zone.hand revealer)).isSome then
-          g.logMsg s!"{(g.player revealer).name} puts {name} into their hand"
+          g.logMsg s!"{g.playerName revealer} puts {name} into their hand"
         else g
       return g.finishResolutionChoice
   | .riddlesSplit looked =>
@@ -652,7 +651,7 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
     return (g.continueRiddlesSplit p ids faceDown).finishResolutionChoice
   | .attachEquipment hostId _ anyNumber =>
     if ids.isEmpty then
-      return (g.logMsg s!"{(g.player p).name} declines to attach Equipment").finishResolutionChoice
+      return (g.logMsg s!"{g.playerName p} declines to attach Equipment").finishResolutionChoice
     let some host := g.findObject? hostId | return g.finishResolutionChoice
     if !host.isOnBattlefield then return g.finishResolutionChoice
     if !anyNumber then
@@ -680,7 +679,7 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
     | none =>
       let g :=
         if isArtifact then
-          g.logMsg s!"{(g.player p).name} declines to put an artifact onto the battlefield"
+          g.logMsg s!"{g.playerName p} declines to put an artifact onto the battlefield"
         else g
       return g.finishResolutionChoice
     | some id =>
@@ -698,7 +697,7 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
           else none
       let (g, newId) := g.putOntoBattlefield id p (tapped := tapped) (cause := effCause?)
       let artLog? : Option String :=
-        if isArtifact then some s!"{(g.player p).name} puts {name} onto the battlefield" else none
+        if isArtifact then some s!"{g.playerName p} puts {name} onto the battlefield" else none
       let g :=
         if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
           g.chainWork (.finishPostStep (.enteredBattlefieldSilent id (isLand && !isArtifact) artLog?))
@@ -725,14 +724,14 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
     let g := gWithProp.changeProposal (.cost newCost)
     let g :=
       if ids.isEmpty then g
-      else g.logMsg s!"{(g.player p).name} announces sacrificing {ids.size} permanent(s) as an additional cost"
+      else g.logMsg s!"{g.playerName p} announces sacrificing {ids.size} permanent(s) as an additional cost"
     return g.advanceProposalWindow .afterAdditionalCost
   | .chooseEscalateTap _ =>
     let g := g.changes #[
       .pending .none,
       .proposal (.escalateAnnounced true),
       .proposal (.escalateTapIds ids)]
-    let g := g.logMsg s!"{(g.player p).name} chooses {ids.size} permanent(s) to tap for escalate (CR 702.120a)"
+    let g := g.logMsg s!"{g.playerName p} chooses {ids.size} permanent(s) to tap for escalate (CR 702.120a)"
     return g.advanceProposalWindow .afterAdditionalCost
   | .choosePreUnattach _ =>
     let some eqId := ids[0]?

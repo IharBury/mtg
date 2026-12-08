@@ -19,7 +19,8 @@ def putCastTriggersOnStack (g : Game) (caster : PlayerId) (spell : GameObject) :
     let mut idx := g.events.size
     while idx > 0 do
       idx := idx - 1
-      match g.events[idx]!.change with
+      let some ev := g.events[idx]? | continue
+      match ev.change with
       | .rules (.cast (.proposed obj _ fz _)) =>
         if obj == spell.id then return some fz
       | .rules (.zone (.moved _ after fz .stack .cast ..)) =>
@@ -95,7 +96,7 @@ def enterFromNickFury (g : Game) (controller : PlayerId) (id : ObjectId)
             if nightBack then
               g.logMsg s!"{g.name entered} enters back face up (night / daybound)"
             else g
-          g.afterPermanentEnters (g.object! newId)
+          g.afterPermanentEnters entered
       | none => g
 
 /-- Tom Bombadil is on the battlefield as a final chapter finishes resolving,
@@ -152,7 +153,7 @@ def resolveAuraSpell (g : Game) (entry : StackEntry) (obj : GameObject) : Game :
             match o.attachedTo.bind g.findObject? with
             | some host => g.logMsg s!"{g.name o} enters the battlefield attached to {g.name host}"
             | none => g.logMsg s!"{g.name o} enters the battlefield"
-          g.afterPermanentEnters (g.object! newId)
+          g.afterPermanentEnters o
         else g
       | none => g
   else
@@ -178,7 +179,7 @@ def resolveAuraSpell (g : Game) (entry : StackEntry) (obj : GameObject) : Game :
           | some o =>
             if o.isOnBattlefield then
               let g := g.logMsg s!"{g.name o} enters the battlefield attached to {hostName}"
-              g.afterPermanentEnters (g.object! newId)
+              g.afterPermanentEnters o
             else g
           | none => g
       else
@@ -189,7 +190,7 @@ def resolveAuraSpell (g : Game) (entry : StackEntry) (obj : GameObject) : Game :
     let auraAsPerm := { obj with controller := some effCtrl }
     if g.playerCanBeTargetedBy entry.controller hostP (some obj.id) &&
         g.auraObjCanEnchantPlayer hostP auraAsPerm then
-      let hostName := (g.player hostP).name
+      let hostName := (g.playerName hostP)
       let (g, newId) := g.putOntoBattlefield obj.id entry.controller
         (attachedToPlayer := some hostP) (verb := some .resolve) (actor := some entry.controller)
         (cause := finishCause)
@@ -200,7 +201,7 @@ def resolveAuraSpell (g : Game) (entry : StackEntry) (obj : GameObject) : Game :
         | some o =>
           if o.isOnBattlefield then
             let g := g.logMsg s!"{g.name o} enters the battlefield attached to {hostName}"
-            g.afterPermanentEnters (g.object! newId)
+            g.afterPermanentEnters o
           else g
         | none => g
     else
@@ -232,7 +233,7 @@ def resolveAdventureSpell (g : Game) (entry : StackEntry) (obj : GameObject) : G
               fromAdventure := true })
             (cause := finishCause)
           g.logMsg
-            s!"{g.name o} is exiled. {(g.player entry.controller).name} may cast it for as long as it remains exiled (CR 716.3d)"
+            s!"{g.name o} is exiled. {g.playerName entry.controller} may cast it for as long as it remains exiled (CR 716.3d)"
       | none => g
 
 /-- Complete the post-`ceaseToExist` CR 608.2n / 715.4 step of `.ability` resolution
@@ -344,7 +345,7 @@ def finishOneResolution (g : Game) (fin : ResolutionFinish) : Game :=
                     match o.attachedTo.bind g.findObject? with
                     | some host => g.logMsg s!"{g.name o} enters the battlefield attached to {g.name host}"
                     | none => g.logMsg s!"{g.name o} enters the battlefield"
-                  g.afterPermanentEnters (g.object! newId)
+                  g.afterPermanentEnters o
                 else g
               | none => g
           else if obj.isCopy then
@@ -552,19 +553,22 @@ def stepReceivePriority (g : Game) (p : PlayerId) (stage : PriorityStage) : Game
       | some q =>
         let mine := g.waitingTriggersOf q
         let allIdentical :=
-          mine.size ≤ 1 ||
-            mine.all (fun w =>
-              w.source.id == mine[0]!.source.id &&
-                w.ability == mine[0]!.ability &&
-                w.pattern == mine[0]!.pattern &&
-                w.causeId == mine[0]!.causeId &&
-                w.causeIds == mine[0]!.causeIds &&
-                w.causeController == mine[0]!.causeController &&
-                w.lastKnownPower == mine[0]!.lastKnownPower &&
-                w.lastKnownToughness == mine[0]!.lastKnownToughness &&
-                w.delayedTrigger == mine[0]!.delayedTrigger &&
-                w.abilityEffect == mine[0]!.abilityEffect &&
-                w.isReflexive == mine[0]!.isReflexive)
+          match mine[0]? with
+          | none => true
+          | some first =>
+            mine.size ≤ 1 ||
+              mine.all (fun w =>
+                w.source.id == first.source.id &&
+                  w.ability == first.ability &&
+                  w.pattern == first.pattern &&
+                  w.causeId == first.causeId &&
+                  w.causeIds == first.causeIds &&
+                  w.causeController == first.causeController &&
+                  w.lastKnownPower == first.lastKnownPower &&
+                  w.lastKnownToughness == first.lastKnownToughness &&
+                  w.delayedTrigger == first.delayedTrigger &&
+                  w.abilityEffect == first.abilityEffect &&
+                  w.isReflexive == first.isReflexive)
         if allIdentical || mine.all (·.ordered) then
           let g := g.putTriggerBatch mine
           let p := g.priorityInstead p
@@ -573,7 +577,7 @@ def stepReceivePriority (g : Game) (p : PlayerId) (stage : PriorityStage) : Game
         else
           let g := g.chainTask (.driver (.receivePriority p .stackingTriggers))
           (g.change (.pending (.chooseTriggerToStack q))).logMsg
-            s!"{(g.player q).name} chooses the order of triggered abilities (CR 603.3b)"
+            s!"{g.playerName q} chooses the order of triggered abilities (CR 603.3b)"
 
 /-- CR 704.3 / 603.3b: finish any completed active resolutions, check state-based
 actions, put waiting triggers on the stack in APNAP order, recheck SBAs, and
@@ -637,7 +641,7 @@ def enterBattlefieldBatch (g : Game) (controller : PlayerId)
   let mut g := g
   let mut enteredAcc := entered
   for i in [0:remainingIds.size] do
-    let id := remainingIds[i]!
+    let some id := remainingIds[i]? | continue
     match g.findObject? id with
     | none => pure ()
     | some o =>
@@ -664,7 +668,7 @@ def enterBattlefieldBatch (g : Game) (controller : PlayerId)
               useCardOwner haste tapped onlyFoodArtifact entryLog extraEntersWith
               cause (some preBf) pauseOnAnyPending)
   for j in [0:enteredAcc.size] do
-    let (fromId, origName) := enteredAcc[j]!
+    let some (fromId, origName) := enteredAcc[j]? | continue
     match g.followMovedToZone? fromId (· == .battlefield) with
     | none => pure ()
     | some enteredObj =>
@@ -674,7 +678,7 @@ def enterBattlefieldBatch (g : Game) (controller : PlayerId)
       | .entersTapped => g := g.logMsg s!"{g.name enteredObj} enters tapped"
       | .playerPuts p =>
         let phrase := if tapped then " onto the battlefield tapped" else " onto the battlefield"
-        g := g.logMsg s!"{(g.player p).name} puts {origName}{phrase}"
+        g := g.logMsg s!"{g.playerName p} puts {origName}{phrase}"
       if haste then
         g := g.createEffect (.keywordsUntilEot enteredObj.id #[Keyword.haste]) (cause := cause)
       if onlyFoodArtifact then

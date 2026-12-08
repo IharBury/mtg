@@ -37,14 +37,16 @@ def decideGameIfFinished (g : Game) : Option Game :=
       some (g.record (GameEvent.gameEnded g.turnNumber .draw) |>.logMsg "The game is a draw")
     else if (living.size == 1 || living.size < g.players.size) &&
         living.all (fun pl => (g.livingOpponents pl.id).isEmpty) then
-      let w := living[0]!
-      if living.any (fun pl => g.playerCantWin pl.id) then none
-      else
-        let winners := (living.map (·.id)).filter (fun p => decide (p.idx < g.players.size))
-        let msg := g.formatWinMessage winners (fun p hp => by
-          simp only [winners, Array.mem_filter, decide_eq_true_eq] at hp
-          exact hp.2)
-        some (g.record (GameEvent.gameEnded g.turnNumber (.won w.id)) |>.logMsg msg)
+      match living[0]? with
+      | none => none
+      | some w =>
+        if living.any (fun pl => g.playerCantWin pl.id) then none
+        else
+          let winners := (living.map (·.id)).filter (fun p => decide (p.idx < g.players.size))
+          let msg := g.formatWinMessage winners (fun p hp => by
+            simp only [winners, Array.mem_filter, decide_eq_true_eq] at hp
+            exact hp.2)
+          some (g.record (GameEvent.gameEnded g.turnNumber (.won w.id)) |>.logMsg msg)
     else none
 
 /-- True when this object is represented by a card (CR 114.4 / 800.4a).
@@ -69,14 +71,14 @@ def changeControl (g : Game) (o : GameObject) (p : PlayerId)
     let g :=
       match g.controllerOf o with
       | some oldCtrl =>
-        if oldCtrl != p && (g.player oldCtrl).ringBearerId == some o.id then
+        if oldCtrl != p && (g.findPlayer? oldCtrl).any (fun (pl : Player) => pl.ringBearerId == some o.id) then
           g.record (GameEvent.designation g.turnNumber
             { g.snapshot o with controller := some oldCtrl, ringBearer := true }
             .ringBearer false (cause := cause.getD (.gameRule .staticAbility)))
         else g
       | none => g
     g.createEffect (.control o.id p untilEot turnEndsLeft untilSourceLeaves) (cause := cause)
-      |>.logMsg s!"{(g.player p).name} gains control of {g.name o}"
+      |>.logMsg s!"{g.playerName p} gains control of {g.name o}"
 
 /-- Reconcile game-over finality, departed Layer 2 `.control` effects, departed
 CR 724 `.controlsPlayer` effects (ended under CR 800.4a), departed non-card
@@ -95,10 +97,10 @@ def reconcilePostReplayDepartures (g : Game) (suppressInteractive : Bool := fals
         | .layered _ (.control c) d =>
           let durDeparts :=
             match d with
-            | .whileControlledBy _ ctrl => (g.player ctrl).leftTheGame
+            | .whileControlledBy _ ctrl => (g.findPlayer? ctrl).any (·.leftTheGame)
             | .whilePlayerHasCounter q _ => !g.stillInGame q
             | _ => false
-          if (g.player c).leftTheGame || durDeparts then some eid else none
+          if (g.findPlayer? c).any (·.leftTheGame) || durDeparts then some eid else none
         | _ => none
     let withoutDepartingCtrl (g0 : Game) : Game :=
       if ctrlEids.isEmpty then g0
@@ -189,10 +191,10 @@ def reconcilePostReplayDepartures (g : Game) (suppressInteractive : Bool := fals
       g.objects.filterMap fun cur =>
         if !cur.isOnBattlefield || alreadyQueued cur.id then none
         else
-          let noLiveCtrl :=
+          let noLiveCtrl : Bool :=
             match g.controllerOf cur with
             | none => true
-            | some c => (g.player c).leftTheGame
+            | some c => (g.findPlayer? c).any (fun pl => pl.leftTheGame)
           if noLiveCtrl then
             let fallback := (cur.defaultController.orElse (fun _ => cur.controller)).getD cur.owner
             let lkiCtrl := (g.controllerOf cur).orElse (fun _ => some fallback)

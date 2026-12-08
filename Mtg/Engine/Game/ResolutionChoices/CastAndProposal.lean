@@ -93,10 +93,10 @@ def validateResolutionCast (g : Game) (p : PlayerId)
       hasPayLifePerm && !hasNonPayLifePerm &&
       !g.canPayLife p (g.objectManaValue o)
   if payLifeOnlyUnpayable then
-    throw s!"{(g.player p).name} can't pay {g.objectManaValue o} life to cast {rawFace.name} (CR 119.4)"
+    throw s!"{g.playerName p} can't pay {g.objectManaValue o} life to cast {rawFace.name} (CR 119.4)"
   if !isFreeCopy && (spec.payLifeInsteadOfMana || rawPerm.any (·.payLifeEqualManaValue)) &&
       !g.canPayLife p (g.objectManaValue o) then
-    throw s!"{(g.player p).name} can't pay {g.objectManaValue o} life to cast {rawFace.name} (CR 119.4)"
+    throw s!"{g.playerName p} can't pay {g.objectManaValue o} life to cast {rawFace.name} (CR 119.4)"
   let forcedPerm :=
     isFreeCopy || spec.payLifeInsteadOfMana ||
       ((o.isCopy || spec.onlyExplicitPerm) && hasPayLifePerm && !hasNonPayLifePerm) ||
@@ -166,7 +166,7 @@ def executeResolutionCast (gPre g : Game) (p : PlayerId)
         else
           let cause := g.lastMoveCauseOf? id
           g.requestOrderInto liveOthers (.library owner)
-            s!"{(g.player owner).name} puts the exiled cards on the bottom of their library in a random order"
+            s!"{g.playerName owner} puts the exiled cards on the bottom of their library in a random order"
             (cause := cause)
       return if g.pending == .none then g.finishResolutionChoice else g
     | .bottomLookedRandom allLooked =>
@@ -177,7 +177,7 @@ def executeResolutionCast (gPre g : Game) (p : PlayerId)
         if rest.isEmpty then g
         else
           g.requestOrderInto rest (.library p)
-            s!"{(g.player p).name} puts the rest on the bottom of their library in a random order"
+            s!"{g.playerName p} puts the rest on the bottom of their library in a random order"
       return if g.pending == .none then g.finishResolutionChoice else g
     | _ =>
       let g := g.change (.pending .none)
@@ -223,9 +223,9 @@ def executeResolutionCast (gPre g : Game) (p : PlayerId)
       payLifeWhenPerm := !isFree
       extraChanges := #[.pending .none, .pendingFreeCopies (some (p, rest, budget - mv, castsLeft - 1))]
       castLog? := some (if isFree then
-        s!"{(g.player p).name} casts a copy of {face.name} without paying its mana cost"
+        s!"{g.playerName p} casts a copy of {face.name} without paying its mana cost"
        else
-        s!"{(g.player p).name} casts a copy of {face.name}")
+        s!"{g.playerName p} casts a copy of {face.name}")
       drainResCast := false
     }
     return if g'.pending == .none && (g'.findObject? newId).any (·.zone == .stack) then
@@ -620,7 +620,9 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
     let g := g.withProposalAction .costAction fun g =>
       g.withBatch cause fun g =>
         crew.foldl (fun g c =>
-          g.becomeTapped (g.object! c.id) (cause := cause)) g
+          match g.findObject? c.id with
+          | some cur => g.becomeTapped cur (cause := cause)
+          | none => g) g
     let paused := match g.pending with | .chooseReplacement .. => true | _ => false
     let g :=
       if paused then
@@ -628,7 +630,7 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
       else if g.proposedSpell.isSome then
         g.changeProposal (.choiceCostPaid true)
       else g
-    let g := g.logMsg s!"{(g.player p).name} crews {vName}"
+    let g := g.logMsg s!"{g.playerName p} crews {vName}"
     match g.proposedSpell.filter (fun pr => g.propHasRemainingExtraCosts pr) with
     | some curProp =>
       let picks := (curProp.activation.map costPicksOf).getD #[]
@@ -659,7 +661,7 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
         (fun acc c => acc + gPre.effectiveCrewPower c sourceId) 0
     if totalAvail < n || !gPre.proposalCostPromptStillPayable p gPre.pending then
       gPre.reverseProposedSpell? (resumeContinuation := true)
-        (extraLog := if totalAvail < n then some s!"{(gPre.player p).name} doesn't crew" else none)
+        (extraLog := if totalAvail < n then some s!"{gPre.playerName p} doesn't crew" else none)
     else if gPre.proposedSpell.any (·.cost.includesManaPayment) then
       throw "Part of the cost is already paid; the activation can't be cancelled"
     else
@@ -720,11 +722,11 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
       match gPre.findObject? sourceId <|> gPre.proposedSpell.map (·.original) with
       | some src => TextChange.applyColor (gPre.evalLayer3 src) .black
       | none => .black
-    let allCands := (gPre.player p).graveyard.filter (fun id =>
+    let allCands := (((gPre.findPlayer? p).map (·.graveyard)).getD #[]).filter (fun id =>
       (gPre.findObject? id).any (fun card => isDiscardableCard card && (gPre.colors card).contains col))
     if !gPre.canPayZemoBoast p allCands col || !gPre.proposalCostPromptStillPayable p gPre.pending then
       gPre.reverseProposedSpell? (resumeContinuation := true)
-        (extraLog := if !gPre.canPayZemoBoast p allCands col then some s!"{(gPre.player p).name} doesn't boast" else none)
+        (extraLog := if !gPre.canPayZemoBoast p allCands col then some s!"{gPre.playerName p} doesn't boast" else none)
     else if gPre.proposedSpell.any (·.cost.includesManaPayment) then
       throw "Part of the cost is already paid; the activation can't be cancelled"
     else
@@ -759,7 +761,7 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
     let isTurnFaceUpSac := g.proposedSpell.any (fun pr => pr.kind == .turnFaceUp)
     let g := g.withProposalAction .costAction fun g =>
       let g := g.sacrificeToGraveyard sac
-        s!"{(g.player p).name} sacrifices {g.name sac}"
+        s!"{g.playerName p} sacrifices {g.name sac}"
         (cause := some (.costPayment .sacrifice p forObject))
       match spellPropId? with
       | some sid =>
@@ -773,7 +775,7 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
         if !paused && (g.discardableHandIds prop.caster).isEmpty then
           return (← g.reverseProposedSpell? (resumeContinuation := true))
         let nextP := Pending.resolutionChoice prop.caster (.payProposalCost prop.spellId .discardCard)
-        let prompt := s!"{(g.player prop.caster).name} must discard a card"
+        let prompt := s!"{g.playerName prop.caster} must discard a card"
         if paused then
           return (g.change (.consecutivePasses 0)).chainWork
             (.restorePending nextP (promptLog := some prompt))
@@ -878,7 +880,7 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
       throw "Choose each graveyard card only once for delve"
     if ids.size > maxCards then
       throw s!"You may exile at most {maxCards} card(s) with delve"
-    let gy := (g.player p).graveyard
+    let gy := ((g.findPlayer? p).map (·.graveyard)).getD #[]
     for id in ids do
       if !gy.contains id || !(g.findObject? id).any isDiscardableCard then
         throw "Choose cards from your graveyard to exile for delve (CR 702.66a)"
@@ -891,7 +893,7 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
         g0 := g1
       g0 := g0.record (GameEvent.announced g0.turnNumber prop.spellId
         (costs := #[.delve ids]) (cause := some delveCause))
-      return g0.logMsg s!"{(g0.player p).name} exiles {ids.size} card(s) from their graveyard (delve)"
+      return g0.logMsg s!"{g0.playerName p} exiles {ids.size} card(s) from their graveyard (delve)"
     let newCost := prop.cost.reduceGeneric ids.size
     let g := g.changes #[
       .pending .none,
@@ -905,13 +907,13 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
     let some prop := gPre.proposedSpell | throw "No spell is waiting for an alternative cost"
     let some opp := opponents[idx]? | throw "Choose a legal opponent to gain life"
     if !g.stillInGame opp || g.playerCantGainLife opp then
-      throw s!"{(g.player opp).name} can't gain life (CR 119.7)"
+      throw s!"{g.playerName opp} can't gain life (CR 119.7)"
     let strippedAlt := prop.altCostSpec?.map fun cs =>
       { cs with items := cs.items.filter fun | .havePlayerGainLife .. => false | _ => true }
     let g := g.changes #[.pending .none, .proposal (.altCostSpec strippedAlt)]
     let g := g.withProposalAction .costAction fun g0 =>
       (g0.gainLife opp amt (cause := some (.costPayment .life prop.caster (some prop.spellId))))
-        |>.logMsg s!"{(g0.player p).name} has {(g0.player opp).name} gain {amt} life as an alternative cost"
+        |>.logMsg s!"{g0.playerName p} has {g0.playerName opp} gain {amt} life as an alternative cost"
     if let .chooseReplacement .. := g.pending then
       return g.chainWork (.finishProposedSpellCosts .finalize (!prop.resolutionCast))
     g.finishProposedSpellCosts .finalize (!prop.resolutionCast)

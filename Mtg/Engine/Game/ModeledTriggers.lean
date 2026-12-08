@@ -26,16 +26,15 @@ def grantWidowCast (g : Game) (controller : PlayerId) (exiled : Option ObjectId)
           player := controller
           anyMana := true
           landsAllowed := false }) (cause := cause)
-          |>.logMsg s!"{(g.player controller).name} may cast {g.name o} until end of turn"
+          |>.logMsg s!"{g.playerName controller} may cast {g.name o} until end of turn"
 
 /-- Commit staged multi-slot retarget choices on `spellId` after all slots have
 been answered (CR 115.3 / 115.7d / MSH 722). -/
 def commitStagedSpellTargets (g : Game) (spellId : ObjectId) (staged : Array Target) : Game :=
   if staged.isEmpty then g
   else
-    match g.stack.findIdx? (fun e => e.objectId == spellId), g.findObject? spellId with
-    | some i, some spell =>
-      let e := g.stack[i]!
+    match g.stack.find? (fun e => e.objectId == spellId), g.findObject? spellId with
+    | some e, some spell =>
       if staged == e.targets then g
       else
         let spec := g.targetSpecOf spell

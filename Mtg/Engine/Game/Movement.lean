@@ -706,7 +706,10 @@ private structure MoveArrivalResult where
     | none => g
   let g :=
     if arr.weaverBonus > 0 then
-      g.logMsg s!"{g.nameWithToken (g.object! newId)} enters with {arr.weaverBonus} additional +1/+1 counter(s)"
+      match g.findObject? newId with
+      | some newObj =>
+        g.logMsg s!"{g.nameWithToken newObj} enters with {arr.weaverBonus} additional +1/+1 counter(s)"
+      | none => g
     else g
   reconcileControlAfterTransitionWith preMove g localHooks (cause := some baseHappenedCause)
 
@@ -920,9 +923,9 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
               g.logMsg s!"{oldName} is exiled instead of leaving the stack (CR 614.6)"
         else if moveRep.shuffleIntoLibrary then
           let revStr := if moveRep.revealOnReplace then "revealed and " else ""
-          g.logMsg s!"{oldName} is {revStr}shuffled into {(g.player old.owner).name}'s library instead of going to a graveyard (CR 614.6)"
+          g.logMsg s!"{oldName} is {revStr}shuffled into {g.playerName old.owner}'s library instead of going to a graveyard (CR 614.6)"
         else if moveRep.libraryPosition? == some .top && verb == some .discard then
-          g.logMsg s!"{oldName} is discarded onto the top of {(g.player old.owner).name}'s library"
+          g.logMsg s!"{oldName} is discarded onto the top of {g.playerName old.owner}'s library"
         else g
       let effLibPos := moveRep.libraryPosition?.orElse (fun _ => libraryPosition)
       let (happened, resolvedFinalCause) :=
@@ -961,7 +964,7 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
             g.recordReflexiveTrigger {
                 controller := p, source := src, ability := ab,
                 pattern := ab.pattern, checked := true }
-              |>.logMsg s!"{(g.player p).name}'s Wolf trigger is waiting to go on the stack"
+              |>.logMsg s!"{g.playerName p}'s Wolf trigger is waiting to go on the stack"
         | none => g
       else g
     | none => g
@@ -975,9 +978,9 @@ private partial def logLinkedExileReturn (g : Game) (fromId : ObjectId) (dest : 
   | some moved =>
     match dest with
     | .hand p =>
-      g.logMsg s!"{g.name moved} returns to {(g.player p).name}'s hand"
+      g.logMsg s!"{g.name moved} returns to {g.playerName p}'s hand"
     | .graveyard p =>
-      g.logMsg s!"{g.name moved} returns to {(g.player p).name}'s graveyard"
+      g.logMsg s!"{g.name moved} returns to {g.playerName p}'s graveyard"
     | .battlefield =>
       match moved.attachedTo with
       | some hid =>
@@ -1007,7 +1010,7 @@ partial def runLinkedExileBatch (g : Game) (ids : Array ObjectId)
     if let some (fromId, dest) := pendingLog then
       g := logLinkedExileReturn g fromId dest
     for i in [0:ids.size] do
-      let exId := ids[i]!
+      let some exId := ids[i]? | continue
       match g.findObject? exId with
       | some o =>
         if o.zone == .exile then
@@ -1062,7 +1065,7 @@ partial def runLinkedExileBatch (g : Game) (ids : Array ObjectId)
             g := logLinkedExileReturn g o.id dest
       | none => pure ()
     for k in [0:entered.size] do
-      let fromId := entered[k]!
+      let some fromId := entered[k]? | continue
       if let some enteredObj := g.followMovedToZone? fromId (· == .battlefield) then
         g := g.afterPermanentEntersInBatch enteredObj
         if !quiet && (match g.pending with | .chooseReplacement .. | .chooseLegend .. => true | _ => false) then
@@ -1123,7 +1126,7 @@ partial def runEndControlExileLoop (g : Game)
           if (g.followMovedToZone? fromId (· == .exile)).isSome then
             g := g.logMsg logLine
         for i in [0:remaining.size] do
-          let (oid, logLine, prevCtrl) := remaining[i]!
+          let some (oid, logLine, prevCtrl) := remaining[i]? | continue
           if let some cur := g.findObject? oid then
             if cur.isBattlefieldObject || cur.zone == .stack || cur.zone == .command then
               let remExileIds := (remaining.extract i remaining.size).map (·.1)
@@ -1385,7 +1388,7 @@ def moveSimultaneousToGraveyard (g : Game) (ids : Array ObjectId)
     let batchCause := cause.orElse (fun _ => g.currentBatch.bind (·.2))
     let mut g := g
     for i in [0:ids.size] do
-      let id := ids[i]!
+      let some id := ids[i]? | continue
       if let some o := g.findObject? id then
         g := g.moveToOwnerGraveyard o s!"{g.name o} is put into its owner's graveyard"
           (preBattlefield := some preBf) (cause := batchCause)
@@ -1414,8 +1417,9 @@ def putOntoBattlefield (g : Game) (id : ObjectId) (controller : PlayerId)
     (cause : Option EventCause := none)
     (attachedToPlayer : Option PlayerId := none) : Game × ObjectId :=
   if !g.stillInGame controller then
-    let name := g.name (g.object! id)
-    (g.logMsg s!"{name} remains in its current zone (CR 800.4b)", id)
+    match g.findObject? id with
+    | some o => (g.logMsg s!"{g.name o} remains in its current zone (CR 800.4b)", id)
+    | none => (g, id)
   else
     g.move id .battlefield (some controller)
       (tapped := tapped) (summoningSick := summoningSick)
@@ -1500,7 +1504,7 @@ def sacrificeToGraveyard (g : Game) (o : GameObject) (reason : String)
     (preBattlefield : Option (Array GameObject) := none) : Game :=
   let actor := (g.controllerOf o).getD o.owner
   if g.cantSacrificeObject actor o then
-    g.logMsg s!"{(g.player actor).name} can't sacrifice {g.name o}"
+    g.logMsg s!"{g.playerName actor} can't sacrifice {g.name o}"
   else
     g.moveToOwnerGraveyard o reason (verb := some .sacrifice) (actor := some actor)
       (preBattlefield := preBattlefield) (cause := cause)
@@ -1510,7 +1514,7 @@ def nextActorWhere (_g : Game) (players : Array PlayerId) (pred : PlayerId → B
     Option (PlayerId × Array PlayerId) :=
   Id.run do
     for i in [0:players.size] do
-      let p := players[i]!
+      let some p := players[i]? | continue
       if pred p then
         return some (p, players.extract (i + 1) players.size)
     return none
@@ -1541,8 +1545,9 @@ def advanceFixedEnteringAttackItems
     Array EnteringAttackItem × Array (EnteringAttackItem × Option AttackTarget) := Id.run do
   let mut idx := 0
   let mut acc := chosen
-  while idx < remaining.size && remaining[idx]!.options.size <= 1 do
-    let item := remaining[idx]!
+  while true do
+    let some item := remaining[idx]? | break
+    if item.options.size > 1 then break
     acc := acc.push (item, item.options[0]?)
     idx := idx + 1
   return (remaining.extract idx remaining.size, acc)
@@ -1555,7 +1560,7 @@ private def finishMoveBatchItem (g : Game) (kind : MoveBatchKind)
   | .toOwnerGraveyard | .exile | .exileFromGraveyard _ | .toLibrary _ => (g, false)
   | .searchedToOwnerGraveyard =>
     if (g.followMovedToZone? fromId (· == .graveyard p)).isSome then
-      (g.logMsg s!"{name} is put into {(g.player p).name}'s graveyard", true)
+      (g.logMsg s!"{name} is put into {g.playerName p}'s graveyard", true)
     else (g, false)
   | .exileLinked actor source =>
     match g.followMovedToZone? fromId (· == .exile) with
@@ -1564,28 +1569,28 @@ private def finishMoveBatchItem (g : Game) (kind : MoveBatchKind)
         match source.bind g.findObject? with
         | some src => g.changeObject src.id (.pushLeaveTriggerExile moved.id)
         | none => g
-      (g.logMsg s!"{(g.player actor).name} exiles {if name.isEmpty then g.name moved else name}", true)
+      (g.logMsg s!"{g.playerName actor} exiles {if name.isEmpty then g.name moved else name}", true)
     | none => (g, false)
   | .returnPermanentToOwnerHand =>
     if (g.followMovedToZone? fromId (· == .hand p)).isSome then
-      (g.logMsg s!"{name} is returned to {(g.player p).name}'s hand", true)
+      (g.logMsg s!"{name} is returned to {g.playerName p}'s hand", true)
     else (g, false)
   | .searchedToHand actor =>
     if (g.followMovedToZone? fromId (· == .hand actor)).isSome then
-      (g.logMsg s!"{(g.player actor).name} reveals {name} and puts it into their hand", true)
+      (g.logMsg s!"{g.playerName actor} reveals {name} and puts it into their hand", true)
     else (g, false)
   | .chosenToOwnerHand actor =>
     if (g.followMovedToZone? fromId (· == .hand p)).isSome then
       let msg :=
-        if p == actor then s!"{(g.player actor).name} puts {name} into their hand"
-        else s!"{(g.player actor).name} puts {name} into {(g.player p).name}'s hand"
+        if p == actor then s!"{g.playerName actor} puts {name} into their hand"
+        else s!"{g.playerName actor} puts {name} into {g.playerName p}'s hand"
       (g.logMsg msg, true)
     else (g, false)
   | .publicToHand actor _ playerPutsStyle _ =>
     if (g.followMovedToZone? fromId (· == .hand actor)).isSome then
       let msg :=
-        if playerPutsStyle then s!"{(g.player actor).name} puts {name} into their hand"
-        else s!"{name} is put into {(g.player actor).name}'s hand"
+        if playerPutsStyle then s!"{g.playerName actor} puts {name} into their hand"
+        else s!"{name} is put into {g.playerName actor}'s hand"
       (g.logMsg msg, true)
     else (g, false)
   | .discard _ logEach =>
@@ -1608,12 +1613,12 @@ def runMoveBatch (g : Game) (ids : Array ObjectId) (kind : MoveBatchKind)
   match curKind with
   | .discard pairs logEach =>
     for i in [0:pairs.size] do
-      let (p, id) := pairs[i]!
+      let some (p, id) := pairs[i]? | continue
       match g.findObject? id with
       | none => pure ()
       | some o =>
         if g.stillInGame p && o.zone == .hand p && isDiscardableCard o then
-          let msg := s!"{(g.player p).name} discards {g.name o}"
+          let msg := s!"{g.playerName p} discards {g.name o}"
           let owner := o.owner
           g := (g.move id (.graveyard owner) none (verb := some .discard)
             (actor := some p) (cause := cause)).1
@@ -1634,11 +1639,11 @@ def runMoveBatch (g : Game) (ids : Array ObjectId) (kind : MoveBatchKind)
       | .publicToHand _ m _ _ => m
       | _ => 0
     for i in [0:ids.size] do
-      let id := ids[i]!
+      let some id := ids[i]? | continue
       let rem := ids.extract (i + 1) ids.size
       match curKind with
       | .exileFromGraveyard p =>
-        if (g.player p).graveyard.contains id then
+        if (g.findPlayer? p).any (·.graveyard.contains id) then
           g := (g.move id .exile none (actor := some p) (cause := cause)).1
           if g.sbaPaused then
             if !rem.isEmpty then

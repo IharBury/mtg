@@ -18,133 +18,159 @@ namespace Game
 private def pushUniq {α : Type} [BEq α] (xs : Array α) (x : α) : Array α :=
   if xs.contains x then xs else xs.push x
 
-/-- Summarize post-replacement `RulesEvent`s recorded in `g.events[startIdx..]`
-whose `EventCause.oneShotEffectId?` matches `eid` (CR 608.2c / 614.6). Events
-explicitly tagged with a different `EffectId` are excluded; untagged events from
-interactive sub-choices inside the bound scope are included when no other
-`EffectId` claims them. `override?` merges explicit choice/excess metadata. -/
-def summarizeStepOutcome (g : Game) (startIdx : Nat) (eid : EffectId)
-    (override? : Option StepOutcome := none) : StepOutcome := Id.run do
-  let mut out : StepOutcome := {}
-  let mut movedByPlayer : Array (PlayerId × Nat) := #[]
-  let hi := g.events.size
-  for i in [startIdx:hi] do
-    let e := g.events[i]!
-    let causeMatch : Bool :=
-      match e.cause? with
-      | none => true
-      | some c =>
-        match c.oneShotEffectId? with
-        | some id => id.raw >= eid.raw
+/-- Whether `e` matches `eid` for CR 608.2c / 614.6 `StepOutcome` summarization:
+excludes `.stateBased` / `.turnBased` causes and lower `EffectId`s. -/
+def stepOutcomeCauseMatches (eid : EffectId) (e : GameEvent) : Bool :=
+  match e.cause? with
+  | none => true
+  | some c =>
+    match c.oneShotEffectId? with
+    | some id => id.raw >= eid.raw
+    | none =>
+      match c with
+      | .stateBased _ | .turnBased _ => false
+      | _ => true
+
+/-- Fold one matching `GameEvent` into `(out, movedByPlayer)` for `summarizeStepOutcome`. -/
+def summarizeStepOutcomeEvent (state : StepOutcome × Array (PlayerId × Nat)) (e : GameEvent) :
+    StepOutcome × Array (PlayerId × Nat) :=
+  let (out, movedByPlayer) := state
+  match e.change with
+  | .engine _ => (out, movedByPlayer)
+  | .rules r =>
+    match r with
+    | .zone (.moved before after _ _ _ actor? _ _) =>
+      let who := actor?.getD before.owner
+      let (movedByPlayer', nextCount) :=
+        match h : movedByPlayer.findIdx? (·.1 == who) with
+        | some idx =>
+          have hi : idx < movedByPlayer.size := (Array.findIdx?_eq_some_iff_getElem.mp h).1
+          let nc := (movedByPlayer[idx]'hi).2 + 1
+          (movedByPlayer.set idx (who, nc) hi, nc)
         | none =>
-          match c with
-          | .stateBased _ | .turnBased _ => false
-          | _ => true
-    if causeMatch then
-      match e.change with
-      | .rules r =>
-        match r with
-        | .zone (.moved before after _ _ _ actor? _ _) =>
-          let who := actor?.getD before.owner
-          let mut nextCount : Nat := 1
-          match movedByPlayer.findIdx? (·.1 == who) with
-          | some idx =>
-            nextCount := movedByPlayer[idx]!.2 + 1
-            movedByPlayer := movedByPlayer.set! idx (who, nextCount)
-          | none =>
-            movedByPlayer := movedByPlayer.push (who, 1)
-          out := { out with
-            movedCount := out.movedCount + 1
-            maxMovedPerPlayer := max out.maxMovedPerPlayer nextCount
-            succeeded := true }
-          if let some oid := after.id.orElse (fun _ => before.id) then
-            out := { out with objects := pushUniq out.objects oid }
-          let pw := (before.power.orElse (fun _ => after.power)).getD 0
-          out := { out with sumPower := out.sumPower + pw }
-        | .zone (.created eo _) =>
-          out := { out with createdCount := out.createdCount + 1, succeeded := true }
-          if let some oid := eo.id then
-            out := { out with objects := pushUniq out.objects oid }
-          out := { out with sumPower := out.sumPower + eo.power.getD 0 }
-        | .damage (.dealt pkts) =>
-          for pkt in pkts do
-            if pkt.amount > 0 then
-              out := { out with damageDealt := out.damageDealt + pkt.amount, succeeded := true }
-              match pkt.recipient with
-              | .permanent eo | .battle eo =>
-                if let some oid := eo.id then
-                  out := { out with objects := pushUniq out.objects oid }
-              | .player pid =>
-                out := { out with players := pushUniq out.players pid }
-        | .life (.gained p n) =>
-          if n > 0 then
-            out := { out with
-              lifeChanged := out.lifeChanged + Int.ofNat n
-              players := pushUniq out.players p
-              succeeded := true }
-        | .life (.lost p n _ _) =>
-          if n > 0 then
-            out := { out with
-              lifeChanged := out.lifeChanged + Int.ofNat n
-              players := pushUniq out.players p
-              succeeded := true }
-        | .permanent (.counters (.object eo) _ (.put n) _)
-        | .permanent (.counters (.object eo) _ (.removed n) _) =>
-          if n > 0 then
-            out := { out with countersChanged := out.countersChanged + Int.ofNat n, succeeded := true }
-            if let some oid := eo.id then
-              out := { out with objects := pushUniq out.objects oid }
-        | .permanent (.counters (.player p) _ (.put n) _)
-        | .permanent (.counters (.player p) _ (.removed n) _) =>
-          if n > 0 then
-            out := { out with
-              countersChanged := out.countersChanged + Int.ofNat n
-              players := pushUniq out.players p
-              succeeded := true }
-        | .permanent (.tapped eo _) | .permanent (.untapped eo) =>
-          out := { out with movedCount := out.movedCount + 1, succeeded := true }
-          if let some oid := eo.id then
-            out := { out with objects := pushUniq out.objects oid }
-        | .permanent (.transformed eo _) | .permanent (.turnedFaceUp eo)
-        | .permanent (.phasedOut eo _) | .permanent (.phasedIn eo _) =>
-          out := { out with succeeded := true }
-          if let some oid := eo.id then
-            out := { out with objects := pushUniq out.objects oid }
-        | .permanent (.attached _ hostId) =>
-          out := { out with succeeded := true, objects := pushUniq out.objects hostId }
-        | .player (.scried p ..) | .player (.surveilled p ..)
-        | .player (.proliferated p ..) | .player (.ringTempted p ..) =>
-          out := { out with players := pushUniq out.players p, succeeded := true }
-        | .player (.searched p _ found) =>
-          let objs := found.foldl pushUniq out.objects
-          out := { out with
-            players := pushUniq out.players p
-            objects := objs
-            succeeded := out.succeeded || !found.isEmpty }
-        | .player (.revealed p ids) =>
-          let objs := ids.foldl pushUniq out.objects
-          out := { out with
-            players := pushUniq out.players p
-            objects := objs
-            succeeded := out.succeeded || !ids.isEmpty }
-        | .stackObject (.copied _ copy _) =>
-          out := { out with createdCount := out.createdCount + 1, succeeded := true }
-          if let some oid := copy.id then
-            out := { out with objects := pushUniq out.objects oid }
-        | .cast (.spellCast eo p _) =>
-          out := { out with players := pushUniq out.players p, succeeded := true }
-          if let some oid := eo.id then
-            out := { out with objects := pushUniq out.objects oid }
-        | _ => pure ()
-      | .engine _ => pure ()
+          (movedByPlayer.push (who, 1), 1)
+      let objs :=
+        match after.id.orElse (fun _ => before.id) with
+        | some oid => pushUniq out.objects oid
+        | none => out.objects
+      let pw := (before.power.orElse (fun _ => after.power)).getD 0
+      ({ out with
+        movedCount := out.movedCount + 1
+        maxMovedPerPlayer := max out.maxMovedPerPlayer nextCount
+        objects := objs
+        sumPower := out.sumPower + pw
+        succeeded := true }, movedByPlayer')
+    | .zone (.created eo _) =>
+      let objs :=
+        match eo.id with
+        | some oid => pushUniq out.objects oid
+        | none => out.objects
+      ({ out with
+        createdCount := out.createdCount + 1
+        objects := objs
+        sumPower := out.sumPower + eo.power.getD 0
+        succeeded := true }, movedByPlayer)
+    | .damage (.dealt pkts) =>
+      let out' := pkts.foldl (fun acc pkt =>
+        if pkt.amount > 0 then
+          let acc := { acc with damageDealt := acc.damageDealt + pkt.amount, succeeded := true }
+          match pkt.recipient with
+          | .permanent eo | .battle eo =>
+            match eo.id with
+            | some oid => { acc with objects := pushUniq acc.objects oid }
+            | none => acc
+          | .player pid =>
+            { acc with players := pushUniq acc.players pid }
+        else acc) out
+      (out', movedByPlayer)
+    | .life (.gained p n) =>
+      if n > 0 then
+        ({ out with
+          lifeChanged := out.lifeChanged + Int.ofNat n
+          players := pushUniq out.players p
+          succeeded := true }, movedByPlayer)
+      else (out, movedByPlayer)
+    | .life (.lost p n _ _) =>
+      if n > 0 then
+        ({ out with
+          lifeChanged := out.lifeChanged + Int.ofNat n
+          players := pushUniq out.players p
+          succeeded := true }, movedByPlayer)
+      else (out, movedByPlayer)
+    | .permanent (.counters (.object eo) _ (.put n) _)
+    | .permanent (.counters (.object eo) _ (.removed n) _) =>
+      if n > 0 then
+        let objs :=
+          match eo.id with
+          | some oid => pushUniq out.objects oid
+          | none => out.objects
+        ({ out with
+          countersChanged := out.countersChanged + Int.ofNat n
+          objects := objs
+          succeeded := true }, movedByPlayer)
+      else (out, movedByPlayer)
+    | .permanent (.counters (.player p) _ (.put n) _)
+    | .permanent (.counters (.player p) _ (.removed n) _) =>
+      if n > 0 then
+        ({ out with
+          countersChanged := out.countersChanged + Int.ofNat n
+          players := pushUniq out.players p
+          succeeded := true }, movedByPlayer)
+      else (out, movedByPlayer)
+    | .permanent (.tapped eo _) | .permanent (.untapped eo) =>
+      let objs :=
+        match eo.id with
+        | some oid => pushUniq out.objects oid
+        | none => out.objects
+      ({ out with movedCount := out.movedCount + 1, objects := objs, succeeded := true }, movedByPlayer)
+    | .permanent (.transformed eo _) | .permanent (.turnedFaceUp eo)
+    | .permanent (.phasedOut eo _) | .permanent (.phasedIn eo _) =>
+      let objs :=
+        match eo.id with
+        | some oid => pushUniq out.objects oid
+        | none => out.objects
+      ({ out with objects := objs, succeeded := true }, movedByPlayer)
+    | .permanent (.attached _ hostId) =>
+      ({ out with succeeded := true, objects := pushUniq out.objects hostId }, movedByPlayer)
+    | .player (.scried p ..) | .player (.surveilled p ..)
+    | .player (.proliferated p ..) | .player (.ringTempted p ..) =>
+      ({ out with players := pushUniq out.players p, succeeded := true }, movedByPlayer)
+    | .player (.searched p _ found) =>
+      let objs := found.foldl pushUniq out.objects
+      ({ out with
+        players := pushUniq out.players p
+        objects := objs
+        succeeded := out.succeeded || !found.isEmpty }, movedByPlayer)
+    | .player (.revealed p ids) =>
+      let objs := ids.foldl pushUniq out.objects
+      ({ out with
+        players := pushUniq out.players p
+        objects := objs
+        succeeded := out.succeeded || !ids.isEmpty }, movedByPlayer)
+    | .stackObject (.copied _ copy _) =>
+      let objs :=
+        match copy.id with
+        | some oid => pushUniq out.objects oid
+        | none => out.objects
+      ({ out with createdCount := out.createdCount + 1, objects := objs, succeeded := true }, movedByPlayer)
+    | .cast (.spellCast eo p _) =>
+      let objs :=
+        match eo.id with
+        | some oid => pushUniq out.objects oid
+        | none => out.objects
+      ({ out with players := pushUniq out.players p, objects := objs, succeeded := true }, movedByPlayer)
+    | _ => (out, movedByPlayer)
+
+/-- Apply `override?` to summarized `out`: `some {}` returns `{}`, while any
+non-empty `ov` merges with `out` preserving `succeeded`, `chosenName?`, and
+taking `max` on count/damage fields. -/
+def mergeStepOutcomeResult (out : StepOutcome) (override? : Option StepOutcome) : StepOutcome :=
   match override? with
-  | none => return out
+  | none => out
   | some ov =>
-    if ov == {} then
-      return {}
+    if ov == {} then {}
     else
-      return {
-        objects := if ov.objects.isEmpty then out.objects else ov.objects
+      { objects := if ov.objects.isEmpty then out.objects else ov.objects
         players := if ov.players.isEmpty then out.players else ov.players
         secondaryPlayers := if ov.secondaryPlayers.isEmpty then out.secondaryPlayers else ov.secondaryPlayers
         movedCount := max out.movedCount ov.movedCount
@@ -159,12 +185,24 @@ def summarizeStepOutcome (g : Game) (startIdx : Nat) (eid : EffectId)
         chosenSubtype? := ov.chosenSubtype?.orElse (fun _ => out.chosenSubtype?)
         chosenColor? := ov.chosenColor?.orElse (fun _ => out.chosenColor?)
         chosenParity? := ov.chosenParity?.orElse (fun _ => out.chosenParity?)
+        chosenName? := ov.chosenName?.orElse (fun _ => out.chosenName?)
         chosenKeywords := if ov.chosenKeywords.isEmpty then out.chosenKeywords else ov.chosenKeywords
         dieResult := if ov.dieResult != 0 then ov.dieResult else out.dieResult
         oddCount := max out.oddCount ov.oddCount
         evenCount := max out.evenCount ov.evenCount
-        succeeded := out.succeeded || ov.succeeded
-      }
+        succeeded := out.succeeded || ov.succeeded }
+
+/-- Summarize post-replacement `RulesEvent`s recorded in `g.events[startIdx..]`
+whose `EventCause.oneShotEffectId?` matches `eid` (CR 608.2c / 614.6). Events
+explicitly tagged with a different `EffectId` are excluded; untagged events from
+interactive sub-choices inside the bound scope are included when no other
+`EffectId` claims them. `override?` merges explicit choice/excess metadata. -/
+def summarizeStepOutcome (g : Game) (startIdx : Nat) (eid : EffectId)
+    (override? : Option StepOutcome := none) : StepOutcome :=
+  let slice := g.events.extract (min startIdx g.events.size) g.events.size
+  let (out, _) := slice.foldl (fun st e =>
+    if stepOutcomeCauseMatches eid e then summarizeStepOutcomeEvent st e else st) ({}, #[])
+  mergeStepOutcomeResult out override?
 
 /-! ### Target Slot Construction & CR 608.2b Validation -/
 
@@ -190,20 +228,19 @@ def buildLegalTargetSlots (g : Game) (controller : PlayerId) (spec : TargetSpec)
         | .card id => (g.findObject? id).any (·.zone == .stack)
         | _ => false)
   for idx in [0:targets.size] do
-    let t := targets[idx]!
-    let pos := posIndices[idx]?.getD idx
-    let si := if !spec.isMultiSlot then 0 else spec.slotIndexOfPos pos
-    let slot := spec.slots[si]?.getD (spec.slotAtPos pos)
-    if isLegalInSlot slot t then
-      if si < slotsOut.size then
-        slotsOut := slotsOut.set! si (slotsOut[si]!.push t)
-    else if skipped.isEmpty && spec.isMultiSlot && slot.allowsZero &&
-        si + 1 < numSlots && slotsOut[si]!.isEmpty &&
-        (announcedSlots[si + 1]?.getD #[]).isEmpty &&
-        isLegalInSlot spec.slots[si + 1]! t then
-      slotsOut := slotsOut.set! (si + 1) (slotsOut[si + 1]!.push t)
-    else
-      illegals := illegals.push t
+    if let some t := targets[idx]? then
+      let pos := posIndices[idx]?.getD idx
+      let si := if !spec.isMultiSlot then 0 else spec.slotIndexOfPos pos
+      let slot := spec.slots[si]?.getD (spec.slotAtPos pos)
+      if isLegalInSlot slot t then
+        slotsOut := slotsOut.modify si (·.push t)
+      else if skipped.isEmpty && spec.isMultiSlot && slot.allowsZero &&
+          (slotsOut[si]?.getD #[]).isEmpty &&
+          (announcedSlots[si + 1]?.getD #[]).isEmpty &&
+          (spec.slots[si + 1]?.any fun nextSlot => isLegalInSlot nextSlot t) then
+        slotsOut := slotsOut.modify (si + 1) (·.push t)
+      else
+        illegals := illegals.push t
   return (slotsOut, illegals)
 
 /-! ### Evaluation Helpers for `InterpCtx` -/
@@ -468,9 +505,11 @@ def applyAfterTokensEnter (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           | some hostExpr =>
             match (resolveLiveObjects g env hostExpr)[0]? with
             | some host =>
-              let curTok := g.object! tid
-              if host.isOnBattlefield && curTok.attachedTo != some host.id then
-                g.attachSourceTo curTok host
+              if host.isOnBattlefield then
+                match g.findObject? tid with
+                | some curTok =>
+                  if curTok.attachedTo != some host.id then g.attachSourceTo curTok host else g
+                | none => g
               else g
             | none => g
           | none => g
@@ -502,9 +541,10 @@ def deliverStepOutcomeOverride (g : Game) (stack : Array InterpCont)
   let mut i := stack.size
   while i > 0 do
     i := i - 1
-    if let .bindClose v sIdx eid body prev? := stack[i]! then
-      let merged := mergeStepOutcomeOverride prev? ov appendObjects
-      return (g, stack.set! i (.bindClose v sIdx eid body (some merged)))
+    if h : i < stack.size then
+      if let .bindClose v sIdx eid body prev? := stack[i]'h then
+        let merged := mergeStepOutcomeOverride prev? ov appendObjects
+        return (g, stack.set i (.bindClose v sIdx eid body (some merged)) h)
   return (g.deliverStepOutcomeToInterp? ov appendObjects |>.getD g, stack)
 
 /-- Restrict `cands` to those attaining the maximum (`wantMax = true`) or

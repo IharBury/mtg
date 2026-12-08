@@ -379,7 +379,7 @@ theorem maxAffordableX_post (g : Game) (p : PlayerId) (cost : ManaCost)
       | none => excludeIds
     let rawSources := (g.manaSources p).filter (fun (src, _) => !ids.contains src.id)
     let effSpend := g.withSpendAsAnyColor p spend (forSource? := prop?.bind (·.sourceId))
-    let pool := (g.player p).manaPool
+    let pool : ManaPool := ((g.findPlayer? p).map Player.manaPool).getD {}
     let poolVec := pool.spendableVec effSpend
     let hpoolVec : poolVec.Valid := pool.spendableVec_valid effSpend
     let costAt (x : Nat) : ManaCost :=
@@ -405,7 +405,7 @@ theorem maxAffordableX_post (g : Game) (p : PlayerId) (cost : ManaCost)
     (¬((costForX?.isNone && !cost.containsX) ||
         minManaUnitsForCost (costAt probeCap) ≤ minManaUnitsForCost c0) = true →
       canPayAt 0 = true → x < probeCap → canPayAt (x + 1) = false) :=
-  maxAffordableXFrom_post g (g.player p).manaPool _ cost _ costForX? prop?
+  maxAffordableXFrom_post g (((g.findPlayer? p).map Player.manaPool).getD ({} : ManaPool)) _ cost _ costForX? prop?
 
 /-! ### 3. `searchCombinations` Size, Subset & Distinctness Contracts -/
 

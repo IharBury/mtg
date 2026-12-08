@@ -493,8 +493,9 @@ def evalManaPaletteWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
     | none => #[]
   | .commanderColorIdentity who =>
     let combined := (evalPlayerWith ops g env who).foldl (fun acc p =>
-      let pl := st.player p
-      if pl.hasCommander then ColorSet.union acc pl.commanderColorIdentity else acc) ColorSet.empty
+      match st.findPlayer? p with
+      | some pl => if pl.hasCommander then ColorSet.union acc pl.commanderColorIdentity else acc
+      | none => acc) ColorSet.empty
     (combined.toList.map ManaType.colored).toArray
   | .colorsAmong objs =>
     let combined := (evalObjectsWith ops g env objs).foldl (fun acc v =>

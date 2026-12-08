@@ -51,7 +51,7 @@ def beginChooseKeyword (g : Game) (p : PlayerId) (id : ObjectId) (options : Arra
     else
       let names := String.intercalate ", " (options.toList.map fun k => ToOracle.toOracle {} k)
       g.beginResolutionChoice p (.chooseOption (.keyword id options))
-        s!"{(g.player p).name} chooses {names} for {g.name o}"
+        s!"{g.playerName p} chooses {names} for {g.name o}"
   | none => g
 
 /-- Set base P/T, optional creature types, and keywords until end of turn. -/
@@ -194,8 +194,8 @@ def untapPermanentsLoop (g : Game) (ids : Array ObjectId)
     return g.chainWork
       (.untapPermanentsLoop ids cause logged sourceId)
   let mut g := g
-  for i in [0:ids.size] do
-    let id := ids[i]!
+  for h : i in [0:ids.size] do
+    let id := ids[i]'h.upper
     match g.findObject? id with
     | some o =>
       if o.isOnBattlefield then
@@ -244,8 +244,8 @@ def effectiveMaxHandSize (g : Game) (p : PlayerId) : Option Nat :=
         | _ => acc) acc) #[]
   let effEntries : Array ((Nat × Nat) × Option Nat) := Id.run do
     let mut acc := entries
-    for i in [0:g.activeEffects.size] do
-      let (eid, eff) := g.activeEffects[i]!
+    for h : i in [0:g.activeEffects.size] do
+      let (eid, eff) := g.activeEffects[i]'h.upper
       match eff with
       | .playerRule q (.maxHandSize limit?) d =>
         if q == p && g.durationActive d then
@@ -255,7 +255,7 @@ def effectiveMaxHandSize (g : Game) (p : PlayerId) : Option Nat :=
   let sorted :=
     effEntries.qsort (fun a b =>
       decide (a.1.1 < b.1.1 || (a.1.1 == b.1.1 && a.1.2 < b.1.2)))
-  sorted.foldl (fun _ (_, maxHs) => maxHs) (g.player p).maxHandSize
+  sorted.foldl (fun _ (_, maxHs) => maxHs) (((g.findPlayer? p).map (·.maxHandSize)).getD (some 7))
 
 /-- Reduce generic mana in `cost` by `n` (improvise taps artifacts for {1}). -/
 def improviseReduce (cost : ManaCost) (n : Nat) : ManaCost :=
@@ -302,7 +302,7 @@ def tapArtifactsForImprovise (g : Game) (p : PlayerId) (ids : Array ObjectId) :
         throw s!"{g.name o} is already tapped"
       g := g.becomeTapped o (cause := cause)
     return g
-  return g.logMsg s!"{(g.player p).name} taps {ids.size} artifact(s) for improvise"
+  return g.logMsg s!"{g.playerName p} taps {ids.size} artifact(s) for improvise"
 
 /-- Put `n` counters of `kind` on `o`. Burden counters keep the total in the log. -/
 def addCounters (g : Game) (o : GameObject) (kind : CounterKind) (n : Nat := 1)
@@ -321,7 +321,7 @@ private def finishAmassOnPost (g : Game) (controller : PlayerId) (armyId : Objec
     (cause : Option EventCause := none) : Game :=
   let armyName := (g.findObject? armyId).map g.name |>.getD "Army"
   let g := g.logMsg
-    s!"{(g.player controller).name} amasses {subtype}s {n} ({armyName} is the amassed Army)"
+    s!"{g.playerName controller} amasses {subtype}s {n} ({armyName} is the amassed Army)"
   match attach with
   | none => g
   | some sid =>
@@ -360,7 +360,7 @@ def finishAmassOn (g : Game) (controller : PlayerId) (armyId : ObjectId)
         let g :=
           if g.hasSubtype army subtype then g
           else g.createEffect (.additionalSubtype army.id subtype) (cause := cause)
-        let army := g.object! army.id
+        let army := (g.findObject? army.id).getD army
         let g := g.addPlusOnePlusOneTo army n (cause := cause)
         if g.sbaPaused then
           g.chainWork (.finishAmassOn controller armyId subtype n attach .postCounters cause)
@@ -378,8 +378,7 @@ def finishFreshAmass (g : Game) (controller : PlayerId) (subtype : CardSubtype)
   let freshArmies :=
     (g.permanentsOf controller).filter (fun o =>
       createdIds.contains o.id && g.hasSubtype o .army)
-  if freshArmies.isEmpty then g
-  else if freshArmies.size > 1 then
+  if freshArmies.size > 1 then
     let g := freshArmies.foldl (fun acc o => acc.afterPermanentEntersInBatch o) g
     let g := g.logMsg s!"the amassed Army entered as a 0/0 creature"
     let ids := freshArmies.map (fun (o : GameObject) => o.id)
@@ -393,14 +392,17 @@ def finishFreshAmass (g : Game) (controller : PlayerId) (subtype : CardSubtype)
           action := .amassArmy subtype n attach
           liveZone? := some .battlefield
           autoResolveOnSingle := true })
-        s!"{(g.player controller).name} chooses an Army to amass"
+        s!"{g.playerName controller} chooses an Army to amass"
     match cause with
     | some c => g.change (.stashedCause (some c))
     | none => g
   else
-    let g := freshArmies.foldl (fun acc o => acc.afterPermanentEnters o) g
-    let g := g.logMsg s!"the amassed Army entered as a 0/0 creature"
-    g.finishAmassOn controller freshArmies[0]!.id subtype n attach (cause := cause)
+    match freshArmies[0]? with
+    | none => g
+    | some army =>
+      let g := freshArmies.foldl (fun acc o => acc.afterPermanentEnters o) g
+      let g := g.logMsg s!"the amassed Army entered as a 0/0 creature"
+      g.finishAmassOn controller army.id subtype n attach (cause := cause)
 
 /-- Amass `subtype` `n`, choosing which Army when `controller` controls more
 than one (CR 701.47). -/
@@ -432,7 +434,7 @@ def amass (g : Game) (controller : PlayerId) (subtype : CardSubtype) (n : Nat)
           action := .amassArmy subtype n attach
           liveZone? := some .battlefield
           autoResolveOnSingle := true })
-        s!"{(g.player controller).name} chooses an Army to amass"
+        s!"{g.playerName controller} chooses an Army to amass"
     match cause with
     | some c => g.change (.stashedCause (some c))
     | none => g
@@ -470,11 +472,11 @@ def grantCantBeBlockedThisTurn (g : Game) (o : GameObject) : Game :=
 
 def grantTypeCostLessThisTurn (g : Game) (p : PlayerId) (ty : CardType) (n : Nat) : Game :=
   g.createEffect (.typeSpellCostLessThisTurn p ty n)
-    |>.logMsg s!"{ty} spells {(g.player p).name} casts this turn cost \{{n}} less"
+    |>.logMsg s!"{ty} spells {g.playerName p} casts this turn cost \{{n}} less"
 
 def grantSupertypeCostLessThisTurn (g : Game) (p : PlayerId) (s : Supertype) (n : Nat) : Game :=
   g.createEffect (.supertypeSpellCostLessThisTurn p s n)
-    |>.logMsg s!"{s} spells {(g.player p).name} casts this turn cost \{{n}} less"
+    |>.logMsg s!"{s} spells {g.playerName p} casts this turn cost \{{n}} less"
 
 partial def finishProliferateEachKind (g : Game) (controller : PlayerId)
     (targetId : ObjectId) (remainingKinds : Array CounterKind)

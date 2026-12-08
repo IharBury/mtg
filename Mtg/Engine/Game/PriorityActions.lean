@@ -29,10 +29,10 @@ def finishProposedSpell (g : Game) : Except String Game := do
             if cap > 0 then
               return (g.change (.pending (.resolutionChoice helper
                 (.chooseOption (.assistPay cap))))).logMsg
-                s!"{(g.player helper).name} may pay up to {cap} generic mana to assist (CR 702.132a)"
+                s!"{g.playerName helper} may pay up to {cap} generic mana to assist (CR 702.132a)"
     return (← g.payAndFinishProposedSpell prop)
   let spend := g.proposedManaSpend prop
-  if !(g.player prop.caster).manaPool.canPay prop.cost spend ||
+  if !(g.findPlayer? prop.caster).any (fun pl => pl.manaPool.canPay prop.cost spend) ||
       !g.sourceStillPayable prop ||
       !g.canPayLife prop.caster prop.payLife then
     return (← g.reverseProposedSpell? (resumeContinuation := true))
@@ -59,13 +59,13 @@ def pay (g : Game) (p : PlayerId) : Except String Game := do
   match g.pending with
   | .activateManaAbilities caster =>
     if caster != p then
-      throw s!"Only {(g.player caster).name} may pay (CR 601.2h)"
+      throw s!"Only {g.playerName caster} may pay (CR 601.2h)"
     g.finishProposedSpell
   | .resolutionChoice q (.chooseOption .assistManaWindow) =>
     if q != p then
-      throw s!"Only {(g.player q).name} may finish activating mana abilities for assist (CR 702.132a)"
+      throw s!"Only {g.playerName q} may finish activating mana abilities for assist (CR 702.132a)"
     let g := (g.change (.pending .none)).logMsg
-      s!"{(g.player p).name} finishes activating mana abilities (CR 702.132a)"
+      s!"{g.playerName p} finishes activating mana abilities (CR 702.132a)"
     return g.advanceProposalWindow .afterPhyrexian
   | .chooseMode _ =>
     throw "Choose a mode first (CR 601.2b)"
@@ -79,7 +79,7 @@ def pay (g : Game) (p : PlayerId) : Except String Game := do
     throw "Choose whether to pay the alternative cost first (CR 601.2b)"
   | .payWard q spellId cost _ =>
     if p != q then
-      throw s!"Only {(g.player q).name} may pay ward"
+      throw s!"Only {g.playerName q} may pay ward"
     match cost.solePoisonCounters? with
     | some n =>
       let (g, _) := g.withFreshTaskScope fun g =>
@@ -87,7 +87,7 @@ def pay (g : Game) (p : PlayerId) : Except String Game := do
           (GameEvent.poisoned g.turnNumber p n (cause := .costPayment .ward p (some spellId)))
         let phrase :=
           if n == 1 then "a poison counter" else s!"{englishNumber n} poison counters"
-        (g.logMsg s!"{(g.player p).name} gets {phrase} (ward)", ())
+        (g.logMsg s!"{g.playerName p} gets {phrase} (ward)", ())
       return g.finishWardAndDrain
     | none =>
       match cost.items.toList with
@@ -123,7 +123,7 @@ def additionalCostChoosesGeneric (g : Game) (p : PlayerId) (prop : ProposedSpell
       | some quality =>
         let hasPerm := (g.permanentsOf p).any (fun o => g.hasSubtype o quality)
         let hasHand :=
-          (g.player p).hand.any (fun id =>
+          (((g.findPlayer? p).map (·.hand)).getD #[]).any (fun id =>
             (g.findObject? id).any (fun card => isDiscardableCard card && g.hasSubtype card quality))
         !(hasPerm || hasHand)
       | none =>
@@ -138,7 +138,7 @@ def announceAdditionalCost (g : Game) (p : PlayerId) (payGeneric : Bool) :
   match g.pending with
   | .chooseAdditionalCost q =>
     if p != q then
-      throw s!"Only {(g.player q).name} may choose an additional cost (CR 601.2b)"
+      throw s!"Only {g.playerName q} may choose an additional cost (CR 601.2b)"
     let some prop := g.proposedSpell
       | throw "No spell is waiting for an additional cost (CR 601.2b)"
     let some spell := g.findObject? prop.spellId
@@ -161,7 +161,7 @@ def announceAdditionalCost (g : Game) (p : PlayerId) (payGeneric : Bool) :
         .needsSacrificeOther false,
         .needsDiscardCard false ]
         |>.logMsg
-          s!"{(g.player p).name} chooses to pay \{{n}} as an additional cost (CR 601.2b)"
+          s!"{g.playerName p} chooses to pay \{{n}} as an additional cost (CR 601.2b)"
     let some branches := g.additionalChoiceCostFor? spell baseFace
       | throw "That spell has no alternative additional cost"
     let genericN : Nat :=
@@ -179,7 +179,7 @@ def announceAdditionalCost (g : Game) (p : PlayerId) (payGeneric : Bool) :
       | some quality =>
         let hasPerm := (g.permanentsOf p).any (fun o => g.hasSubtype o quality)
         let hasHand :=
-          (g.player p).hand.any (fun id =>
+          (((g.findPlayer? p).map (·.hand)).getD #[]).any (fun id =>
             (g.findObject? id).any (fun card => isDiscardableCard card && g.hasSubtype card quality))
         if !(hasPerm || hasHand) then
           throw s!"{g.name spell} requires beholding a {quality}"
@@ -189,7 +189,7 @@ def announceAdditionalCost (g : Game) (p : PlayerId) (payGeneric : Bool) :
           .needsSacrificeOther false,
           .needsDiscardCard false ]
         let g := g.logMsg
-          s!"{(g.player p).name} chooses to behold a {quality} as an additional cost (CR 601.2b)"
+          s!"{g.playerName p} chooses to behold a {quality} as an additional cost (CR 601.2b)"
         return g.afterAdditionalCostAnnounced
       | none =>
         let gSneak := g.probeAfterUnpaidSneak prop
@@ -202,7 +202,7 @@ def announceAdditionalCost (g : Game) (p : PlayerId) (payGeneric : Bool) :
             .needsSacrificeOther true,
             .needsDiscardCard false ]
           let g := g.logMsg
-            s!"{(g.player p).name} chooses to sacrifice an artifact or creature (CR 601.2b)"
+            s!"{g.playerName p} chooses to sacrifice an artifact or creature (CR 601.2b)"
           return g.afterAdditionalCostAnnounced
         else if hasDisc then
           if (gSneak.discardableHandIds p).isEmpty then
@@ -213,7 +213,7 @@ def announceAdditionalCost (g : Game) (p : PlayerId) (payGeneric : Bool) :
             .needsSacrificeOther false,
             .needsDiscardCard true ]
           let g := g.logMsg
-            s!"{(g.player p).name} chooses to discard a card as an additional cost (CR 601.2b)"
+            s!"{g.playerName p} chooses to discard a card as an additional cost (CR 601.2b)"
           return g.afterAdditionalCostAnnounced
         else
           throw "That spell has no alternative additional cost"
@@ -228,7 +228,7 @@ def pass (g : Game) (p : PlayerId) : Except String Game := do
     throw "No player receives priority right now (CR 117.3a / 514.3)"
   if g.priority != p then
     throw "You don't have priority"
-  let g := g.logMsg s!"{g.player p |>.name} passes priority"
+  let g := g.logMsg s!"{g.playerName p} passes priority"
   let g := g.change (.consecutivePasses (g.consecutivePasses + 1))
   if g.consecutivePasses ≥ g.livingPlayers.size then
     let g := g.change (.consecutivePasses 0)
@@ -243,17 +243,17 @@ def pass (g : Game) (p : PlayerId) : Except String Game := do
 def concede (g : Game) (p : PlayerId) : Game :=
   if !g.stillInGame p then g
   else
-    let pl := g.player p
+    let pName := g.playerName p
     let mates :=
       g.players.filter (fun m => m.id != p && g.stillInGame m.id && g.areTeammates p m.id) |>.map (·.id)
     let g := g.record (GameEvent.playerLost g.turnNumber p .conceded (cause := some (.gameRule .playerLeftGame)))
-    let g := g.logMsg s!"{pl.name} concedes (CR 104.3a)"
+    let g := g.logMsg s!"{pName} concedes (CR 104.3a)"
     let g :=
       mates.foldl (fun acc mid =>
-        let mpl := acc.player mid
+        let mName := acc.playerName mid
         let acc := acc.record (GameEvent.playerLost acc.turnNumber mid .conceded
           (cause := some (.gameRule .playerLeftGame)))
-        acc.logMsg s!"{mpl.name} concedes with their team (CR 810.8a)") g
+        acc.logMsg s!"{mName} concedes with their team (CR 810.8a)") g
     match g.decideGameIfFinished with
     | some finished => finished.completeActiveResolutions
     | none =>
@@ -391,15 +391,16 @@ mana would not currently be useful, since tapping their source changes the game.
 def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
   if !g.hasPriority p then false
   else
+    let pl? := g.findPlayer? p
     let gyObjs : Array GameObject :=
-      (g.player p).graveyard.filterMap g.findObject?
+      ((pl?.map (·.graveyard)).getD #[]).filterMap g.findObject?
     let gyPlayable : Array GameObject :=
       gyObjs.filter (g.mayPlayFromGraveyard p)
     let libTopPlayable : Array GameObject :=
-      match (g.player p).library.back?.bind g.findObject? with
+      match (pl?.bind (·.library.back?)).bind g.findObject? with
       | some o => if g.mayPlayFromLibraryTop p o then #[o] else #[]
       | none => #[]
-    let handObjs := (g.player p).hand.filterMap g.findObject?
+    let handObjs := ((pl?.map (·.hand)).getD #[]).filterMap g.findObject?
     let otherHandPlayable : Array GameObject :=
       g.players.foldl (fun acc pl =>
         if pl.id == p || !g.stillInGame pl.id then acc
@@ -427,7 +428,7 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
         else
           let maxLife :=
             if !g0.canPayLife p 2 then 0
-            else ((g0.player p).life).toNat / 2
+            else (((g0.findPlayer? p).map Player.life).getD 0).toNat / 2
           (cost.phyrexianVariants maxLife).any fun mc =>
             g0.canPaySpellCostWithConvokeImprovise p spellObj face mc
               (fromHand := fromHand) (castFromZone := castFromZone)
@@ -768,45 +769,49 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                   | some costSpec =>
                     let mc := costSpec.manaCost
                     let spend := g.withSpendAsAnyColor p {}
+                    let pool : ManaPool := (pl?.map Player.manaPool).getD {}
                     !g.spellNameForbidden bc.name &&
                       g.timingAllowsCast p bc (card? := some o) &&
                       (!mc.includesManaPayment ||
                         if !mc.hasPhyrexian then
-                          g.canPayFromSources (g.player p).manaPool mc (g.manaSources p).toList (spend := spend)
+                          g.canPayFromSources pool mc (g.manaSources p).toList (spend := spend)
                         else
                           let maxLife :=
                             if !g.canPayLife p 2 then 0
-                            else ((g.player p).life).toNat / 2
+                            else ((pl?.map Player.life).getD 0).toNat / 2
                           (mc.phyrexianVariants maxLife).any fun v =>
                             let lifePaid := (mc.manaValue - v.manaValue) * 2
                             (lifePaid == 0 || g.canPayLife p lifePaid) &&
                               (!v.includesManaPayment ||
-                                g.canPayFromSources (g.player p).manaPool v (g.manaSources p).toList (spend := spend))))
+                                g.canPayFromSources pool v (g.manaSources p).toList (spend := spend))))
           if canSuspend then true
           else
             let exileObjs := (g.zoneObjects .exile).filter (·.owner == p)
             let actObjs := perms ++ handObjs ++ gyObjs ++ exileObjs
             actObjs.any (fun o =>
               let abs := g.activatedAbilitiesOf o
-              (List.range abs.size).any (fun idx =>
-                let ab := abs[idx]!
-                let isTurnFaceUp := o.status.faceDown && ab.isTurnFaceUp
-                let rawManaCost := if isTurnFaceUp then ab.cost.mana else g.activationManaCost p ab (some o)
-                let targetRed := if isTurnFaceUp then 0 else g.maxAbilityTargetGenericReduction p o ab
-                let manaCost := rawManaCost.reduceGeneric targetRed
-                let excludeIds := if !isTurnFaceUp && ab.cost.tap then #[o.id] else #[]
-                g.canActivate p o ab (idx? := some idx) &&
-                  (if !manaCost.hasPhyrexian then
-                    g.canPayAbilityCostFromSources p o ab manaCost
-                      (isTurnFaceUp := isTurnFaceUp) (excludeIds := excludeIds)
-                   else
-                    let baseLife := ab.cost.payLife
-                    let maxLife :=
-                      if !g.canPayLife p (baseLife + 2) then 0
-                      else ((g.player p).life - Int.ofNat baseLife).toNat / 2
-                    (manaCost.phyrexianVariants maxLife).any fun mc =>
-                      g.canPayAbilityCostFromSources p o ab mc
-                        (isTurnFaceUp := isTurnFaceUp) (excludeIds := excludeIds))))
+              Id.run do
+                for h : idx in [0:abs.size] do
+                  let ab := abs[idx]'h.upper
+                  let isTurnFaceUp := o.status.faceDown && ab.isTurnFaceUp
+                  let rawManaCost := if isTurnFaceUp then ab.cost.mana else g.activationManaCost p ab (some o)
+                  let targetRed := if isTurnFaceUp then 0 else g.maxAbilityTargetGenericReduction p o ab
+                  let manaCost := rawManaCost.reduceGeneric targetRed
+                  let excludeIds := if !isTurnFaceUp && ab.cost.tap then #[o.id] else #[]
+                  if g.canActivate p o ab (idx? := some idx) &&
+                      (if !manaCost.hasPhyrexian then
+                        g.canPayAbilityCostFromSources p o ab manaCost
+                          (isTurnFaceUp := isTurnFaceUp) (excludeIds := excludeIds)
+                       else
+                        let baseLife := ab.cost.payLife
+                        let maxLife :=
+                          if !g.canPayLife p (baseLife + 2) then 0
+                          else (((pl?.map Player.life).getD 0) - Int.ofNat baseLife).toNat / 2
+                        (manaCost.phyrexianVariants maxLife).any fun mc =>
+                          g.canPayAbilityCostFromSources p o ab mc
+                            (isTurnFaceUp := isTurnFaceUp) (excludeIds := excludeIds)) then
+                    return true
+                return false)
 
 end Game
 end Mtg.Engine

@@ -60,10 +60,10 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
   | .beginOnBattlefield cards =>
     let liveCards := cards.filter fun id =>
       (g.findObject? id).any fun o => g.stillInGame o.owner && o.zone == .hand o.owner
-    if liveCards.isEmpty then
+    match liveCards[0]?.bind g.findObject? with
+    | none =>
       (clearPendingAndLocal g (if q == p then clearProp else #[]), .none)
-    else
-      let firstObj := g.object! liveCards[0]!
+    | some firstObj =>
       let nextOwner := firstObj.owner
       let nextChoice :=
         ResolutionChoice.chooseBool
@@ -71,7 +71,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
           cost? maxTimes defaultAns (.beginOnBattlefield liveCards) sourceId guard
       if q == p then
         let g := (if clearProp.isEmpty then g else g.changes clearProp).logMsg
-          s!"{(g.player nextOwner).name} may begin the game with {g.name firstObj} on the battlefield"
+          s!"{g.playerName nextOwner} may begin the game with {g.name firstObj} on the battlefield"
         (g, .resolutionChoice nextOwner nextChoice)
       else if liveCards != cards then
         (g, .resolutionChoice nextOwner nextChoice)
@@ -130,7 +130,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     else if q == p then
       let g := clearPendingAndLocal g clearProp
       if isUnlessPays then
-        let g := g.logMsg s!"{(g.player p).name} does not pay (CR 800.4f)"
+        let g := g.logMsg s!"{g.playerName p} does not pay (CR 800.4f)"
         match g.topInterp? with
         | some st =>
           match st.stack.back? with
@@ -158,11 +158,11 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
         let hadDecline := hasDeclineBranchLocal g
         let g :=
           if cost?.any (·.hasMana) then
-            g.logMsg s!"{(g.player p).name} does not pay (CR 800.4f)"
+            g.logMsg s!"{g.playerName p} does not pay (CR 800.4f)"
           else if let some msg := guard.leaveDeclineMsg? then
             g.logMsg msg
           else if hadDecline then
-            g.logMsg s!"{(g.player p).name} declines (CR 800.4f)"
+            g.logMsg s!"{g.playerName p} declines (CR 800.4f)"
           else g
         (g.deliverInterpDecline (some p), .none)
     else
@@ -241,16 +241,17 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
          .resolutionChoice opp.id choice)
       | none =>
         let g := clearPendingLocal g
-        match spec.candidates.find? (fun id => (g.findObject? id).isSome) with
-        | some id =>
-          let name := g.name (g.object! id)
+        match spec.candidates.findSome? g.findObject? with
+        | some obj =>
+          let id := obj.id
+          let name := g.name obj
           let g :=
             g.withFreshScope fun g =>
               let (g, _) := g.move id (.hand revealer) none
               if let .chooseReplacement .. := g.pending then
                 g.chainWork (.finishPostStep (.logPutsIntoHand revealer id name))
               else if (g.followMovedToZone? id (· == .hand revealer)).isSome then
-                g.logMsg s!"{(g.player revealer).name} puts {name} into their hand"
+                g.logMsg s!"{g.playerName revealer} puts {name} into their hand"
               else g
           (g, g.pending)
         | none => (g, .none)
@@ -272,7 +273,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
       | none =>
         let skipped := livingRem.filter (fun r => (g.discardableHandIds r).isEmpty)
         let g := g.logForPlayers skipped (fun r =>
-          s!"{(g.player r).name} has no card to discard")
+          s!"{g.playerName r} has no card to discard")
         let g :=
           if g.conniveSource.isSome then
             (g.change (.conniveSource none)).logMsg
@@ -293,7 +294,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
         let prefixIdx := livingRem.findIdx? (· == np) |>.getD 0
         let skipped := (livingRem.extract 0 prefixIdx).filter (fun r => (g.discardableHandIds r).isEmpty)
         let g := g.logForPlayers skipped (fun r =>
-          s!"{(g.player r).name} has no card to discard")
+          s!"{g.playerName r} has no card to discard")
         let nextLeft := if g.discardCountPerPlayer > 1 then g.discardCountPerPlayer else 0
         let npHand := g.discardableHandIds np
         let nextPolicy : ObjectChoicePolicy :=
@@ -309,7 +310,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
           policy := nextPolicy
           action := .discardChain (rest.filter g.stillInGame) recruit drawAfter logSuffix
         }
-        ((g.change (.pendingDiscardsLeft nextLeft)).logMsg s!"{(g.player np).name} must discard a card",
+        ((g.change (.pendingDiscardsLeft nextLeft)).logMsg s!"{g.playerName np} must discard a card",
          .resolutionChoice np (.chooseObjects nextSpec))
   | .createTokenCopy mods count tapped attacking attackingTarget extraCounters cause sourceId attackTargetOptions =>
     if q == p then
@@ -324,18 +325,19 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
         if !attackTargetOptions.isEmpty && liveOpts.isEmpty then false else attacking
       if liveIds.isEmpty then
         (clearPendingLocal g, .none)
-      else if liveIds.size == 1 then
+      else if h1 : liveIds.size = 1 then
+        let onlyId := liveIds[0]'(by omega)
         if liveAttacking && attackingTarget.isNone then
           let g := g.withFreshScope fun g =>
             (clearPendingLocal g).chainWork
               (.createAndMarkTokensAttacking q (.copyOf (.target 0) mods) count tapped true
-                sourceId cause { controller := q, targetSlots := #[#[.permanent liveIds[0]!]] }
+                sourceId cause { controller := q, targetSlots := #[#[.permanent onlyId]] }
                 extraCounters liveOpts)
           (g, .none)
         else
           let g := g.withFreshScope fun g =>
             let g := clearPendingLocal g
-            match g.resolveCopyTokenForObject? liveIds[0]! mods with
+            match g.resolveCopyTokenForObject? onlyId mods with
             | none => g.logMsg "no token is created (CR 111.5 / 111.12)"
             | some printed =>
               let resolvedTarget := g.resolveEnteringAttackTarget? q liveAttacking attackingTarget
@@ -371,11 +373,12 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
           let g := (clearPendingLocal g).change (.stashedCause none)
           g.amass q subtype n attach (cause := cause)
         (g, g.pending)
-      else if liveIds.size == 1 then
+      else if h1 : liveIds.size = 1 then
+        let onlyId := liveIds[0]'(by omega)
         let g := g.withFreshScope fun g =>
           let cause := g.stashedCause
           let g := (clearPendingLocal g).change (.stashedCause none)
-          g.finishAmassOn q liveIds[0]! subtype n attach (cause := cause)
+          g.finishAmassOn q onlyId subtype n attach (cause := cause)
         (g, g.pending)
       else if liveIds != spec.candidates then
         (g, .resolutionChoice q (.chooseObjects { spec with candidates := liveIds }))
@@ -426,7 +429,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
         (g.findObject? id).any fun o =>
           o.isOnBattlefield && g.controlledBy o q && !g.cantSacrificeObject q o
       if liveIds.isEmpty then
-        declineAndClearLocal (g.logMsg s!"{(g.player q).name} has no creature to sacrifice") p q #[] none
+        declineAndClearLocal (g.logMsg s!"{g.playerName q} has no creature to sacrifice") p q #[] none
       else if liveIds != spec.candidates then
         (g, .resolutionChoice q (.chooseObjects { spec with candidates := liveIds }))
       else (g, pending)
@@ -448,7 +451,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
   else if q == p then
     let g :=
       match spec.policy with
-      | .costPick .. => g.logMsg s!"{(g.player p).name} declines (CR 800.4f)"
+      | .costPick .. => g.logMsg s!"{g.playerName p} declines (CR 800.4f)"
       | _ => g
     let extra :=
       match spec.action with
@@ -538,13 +541,14 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
       declineAndClearLocal (g.logMsg "The target is no longer legal") p q #[] none
     else if players'.isEmpty then
       declineAndClearLocal g p q #[] none
-    else if players'.size == 1 then
+    else if h1 : players'.size = 1 then
+      let onlyPl := players'[0]'(by omega)
       let gClear := clearPendingLocal g
       match gClear.deliverStepOutcomeToInterp? { players := players', succeeded := true } with
       | some g' => (g', .none)
       | none =>
         match reqObj? with
-        | some oid => (gClear.applyBlackGateUnblockable oid players'[0]!, .none)
+        | some oid => (gClear.applyBlackGateUnblockable oid onlyPl, .none)
         | none => (gClear, .none)
     else if players' != players then
       (g, .resolutionChoice q (.chooseOption (.player players' reqObj? prompt)))
@@ -724,11 +728,11 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
           | some nextAura =>
             if nextAura.isOnBattlefield then
               let legal := pool'.filter (fun opp => g.stillInGame opp && g.auraObjCanEnchantPlayer opp nextAura)
-              if legal.size == 1 then
-                advance (g.attachAuraToPlayer nextAura legal[0]! (cause := cause)) (i + 1)
+              if h1 : legal.size = 1 then
+                advance (g.attachAuraToPlayer nextAura (legal[0]'(by omega)) (cause := cause)) (i + 1)
               else if legal.size > 1 then
                 let rest := remainingAuras.extract (i + 1) remainingAuras.size
-                (g.logMsg s!"{(g.player q).name} chooses a player to attach {g.name nextAura} to",
+                (g.logMsg s!"{g.playerName q} chooses a player to attach {g.name nextAura} to",
                  .resolutionChoice q (.chooseOption (.attachAuraToPlayer nextId legal rest pool')))
               else advance g (i + 1)
             else advance g (i + 1)
@@ -792,7 +796,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
         let live := (others ++ spec.eligible).filter fun id => (g.findObject? id).any (·.zone == .exile)
         if live.isEmpty then (g, .none)
         else
-          let log := s!"{(g.player owner).name} puts the exiled cards on the bottom of their library in a random order"
+          let log := s!"{g.playerName owner} puts the exiled cards on the bottom of their library in a random order"
           let (g, cause) : Game × Option EventCause :=
             match spec.eligible[0]?.bind g.lastMoveCauseOf? with
             | some c => (g, some c)
@@ -827,7 +831,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
             if liveOthers.isEmpty then g
             else
               g.requestOrderInto liveOthers (.library owner)
-                s!"{(g.player owner).name} puts the exiled cards on the bottom of their library in a random order"
+                s!"{g.playerName owner} puts the exiled cards on the bottom of their library in a random order"
                 (cause := cause)
           (g, g.pending)
         else if liveElig != spec.eligible || liveOthers != others then
@@ -895,14 +899,16 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
   if q != p then
     let remClean := remaining.filterMap (sanitizeEnteringAttackItem g)
     let (restAfter, chosen') := advanceFixedEnteringAttackItems remClean chosenClean
-    if restAfter.isEmpty then
+    match restAfter[0]? with
+    | none =>
       let g := g.withFreshScope fun g =>
         (clearPendingLocal g).chainWork (.commitEnteringAttackItems chosen' cause true)
       (g, .none)
-    else if restAfter != remaining || chosen' != chosen then
-      let nextCtrl := restAfter[0]!.controller
-      (g, .resolutionChoice nextCtrl (.chooseEnteringAttackTarget restAfter chosen' cause))
-    else (g, pending)
+    | some nextItem =>
+      if restAfter != remaining || chosen' != chosen then
+        let nextCtrl := nextItem.controller
+        (g, .resolutionChoice nextCtrl (.chooseEnteringAttackTarget restAfter chosen' cause))
+      else (g, pending)
   else
     let remTail := (remaining.extract 1 remaining.size).filterMap (sanitizeEnteringAttackItem g)
     let (restAfter, chosen') := advanceFixedEnteringAttackItems remTail chosenClean
@@ -911,7 +917,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     | some nextItem =>
       let nextCtrl := nextItem.controller
       let nextNm := g.enteringAttackItemName nextItem
-      (g.logMsg s!"{(g.player nextCtrl).name} chooses what {nextNm} enters attacking",
+      (g.logMsg s!"{g.playerName nextCtrl} chooses what {nextNm} enters attacking",
        .resolutionChoice nextCtrl (.chooseEnteringAttackTarget restAfter chosen' cause))
     | none =>
       let g := g.withFreshScope fun g =>
@@ -942,7 +948,7 @@ the game (CR 800.4f–h). -/
           let g := (clearPendingLocal g).deliverInterpDecline none
           if !onTop && !liveIds.isEmpty then
             g.moveIdsInOrder liveIds dest (cause := cause)
-              (log := s!"{(g.player q).name} puts the rest on the bottom of their library")
+              (log := s!"{g.playerName q} puts the rest on the bottom of their library")
           else g
         (g, g.pending)
       else if liveIds != ids then
@@ -1029,7 +1035,7 @@ the game (CR 800.4f–h). -/
           r != p && g.stillInGame r && playerStillNeeds r
         match nextAtk? with
         | some nextAtk =>
-          (g.logMsg s!"{(g.player nextAtk).name} assigns combat damage (CR 800.4h)",
+          (g.logMsg s!"{g.playerName nextAtk} assigns combat damage (CR 800.4h)",
            .assignCombatDamage nextAtk true)
         | none =>
           ((clearPendingAndLocal g #[.pendingBlockerAssignments #[]]).logMsg
@@ -1039,7 +1045,7 @@ the game (CR 800.4f–h). -/
           r != p && !g.isOnActiveTeam r && g.stillInGame r && playerStillNeeds r
         match nextP? with
         | some nextP =>
-          (g.logMsg s!"{(g.player nextP).name} assigns combat damage (CR 800.4h)",
+          (g.logMsg s!"{g.playerName nextP} assigns combat damage (CR 800.4h)",
            .assignCombatDamage nextP false)
         | none => (clearPendingLocal g, .none)
     else if playerStillNeeds q then (g, pending)
@@ -1049,7 +1055,7 @@ the game (CR 800.4f–h). -/
         r != q && r != p && !g.isOnActiveTeam r && g.stillInGame r && playerStillNeeds r
       match nextP? with
       | some nextP =>
-        (g.logMsg s!"{(g.player nextP).name} assigns combat damage (CR 800.4h)",
+        (g.logMsg s!"{g.playerName nextP} assigns combat damage (CR 800.4h)",
          .assignCombatDamage nextP false)
       | none => (clearPendingLocal g, .none)
   | .chooseLegend q name ids =>
@@ -1094,7 +1100,7 @@ the game (CR 800.4f–h). -/
       (if clearProp.isEmpty then g else g.changes clearProp, pending)
   | .payWard q spellId cost chosen =>
     if q == p then
-      let g := (clearPendingLocal g).logMsg s!"{(g.player p).name} does not pay (CR 800.4f)"
+      let g := (clearPendingLocal g).logMsg s!"{g.playerName p} does not pay (CR 800.4f)"
       match (g.findObject? spellId).filter (·.zone == .stack) with
       | none => (g, .none)
       | some o =>
@@ -1115,7 +1121,7 @@ the game (CR 800.4f–h). -/
         let rem := (g.permanentsOf q).filter fun o =>
           !chosen.contains o.id && EvalExpr.evalObjectPred g env (.live o) pred
         if !chosen.isEmpty && rem.size < left then
-          let g := (clearPendingLocal g).logMsg s!"{(g.player q).name} cannot finish paying ward"
+          let g := (clearPendingLocal g).logMsg s!"{g.playerName q} cannot finish paying ward"
           let wardCtrl := ((g.resolvingAbility.bind g.findObject?).bind (·.controller)).getD (g.opponent q)
           let g := g.withFreshScope fun g =>
             g.counterStackSpell spellId (controller := some wardCtrl)
@@ -1186,9 +1192,10 @@ the game (CR 800.4f–h). -/
           else g.change (.stashedCause none)
         | _ => g.change (.stashedCause none)
       (g, g.pending)
-    else if liveIds.size == 1 then
+    else if h1 : liveIds.size = 1 then
+      let onlyId := liveIds[0]'(by omega)
       let g := g.withFreshScope fun g =>
-        g.autoResolveSingleChooseObjectWith drain liveIds[0]!
+        g.autoResolveSingleChooseObjectWith drain onlyId
       (g, g.pending)
     else if liveIds != ids then
       (g, .resolveRandom (.chooseObject liveIds))

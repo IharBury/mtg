@@ -509,6 +509,87 @@ def applyEngineChange (g : Game) (c : EngineChange) (evIdx? : Option Nat := none
     applyTurnPregameChange g c
   | _ => applyQueueLogPfeChange g c
 
+/-! ### Composable Tier-A `HasObject` & `HasPlayer` Lemmas -/
+
+private theorem insertIntoZoneList_hasObject_iff (g : Game) (oid : ObjectId) (dest : Zone)
+    (libPos : Option LibraryPosition) (id : ObjectId) :
+    (g.insertIntoZoneList oid dest libPos).HasObject id ↔ g.HasObject id := by
+  unfold insertIntoZoneList
+  cases dest with
+  | library p | hand p | graveyard p => exact g.modifyPlayer_hasObject_iff p _ id
+  | stack | battlefield | exile | command | ante | outside _ => exact Iff.rfl
+
+theorem applyMaterializeObject_hasObject (g : Game) (obj : GameObject)
+    (libPos : Option LibraryPosition) (evIdx? : Option Nat) :
+    (applyMaterializeObject g obj libPos evIdx?).HasObject obj.id := by
+  unfold applyMaterializeObject
+  dsimp only
+  rw [insertIntoZoneList_hasObject_iff]
+  refine (hasObject_iff_of_sameObjIds rfl (fun _ _ => rfl) rfl rfl rfl obj.id).mpr ?_
+  exact g.putObject_hasObject _
+
+theorem applyMaterializeObject_preserves_hasObject (g : Game) (obj : GameObject)
+    (libPos : Option LibraryPosition) (evIdx? : Option Nat) (id : ObjectId) (h : g.HasObject id) :
+    (applyMaterializeObject g obj libPos evIdx?).HasObject id := by
+  unfold applyMaterializeObject
+  dsimp only
+  rw [insertIntoZoneList_hasObject_iff]
+  refine (hasObject_iff_of_sameObjIds rfl (fun _ _ => rfl) rfl rfl rfl id).mpr ?_
+  exact g.putObject_hasObject_of_hasObject _ id h
+
+theorem applyEngineChange_logMsg_hasObject_iff (g : Game) (msg : String)
+    (evIdx? : Option Nat) (id : ObjectId) :
+    (g.applyEngineChange (.logMsg msg) evIdx?).HasObject id ↔ g.HasObject id :=
+  hasObject_iff_of_sameObjIds rfl (fun _ _ => rfl) rfl rfl rfl id
+
+theorem applyEngineChange_logMsg_hasPlayer_iff (g : Game) (msg : String)
+    (evIdx? : Option Nat) (p : PlayerId) :
+    (g.applyEngineChange (.logMsg msg) evIdx?).HasPlayer p ↔ g.HasPlayer p :=
+  Iff.rfl
+
+theorem applyEngineChange_pending_hasObject_iff (g : Game) (pend : Pending)
+    (evIdx? : Option Nat) (id : ObjectId) :
+    (g.applyEngineChange (.pending pend) evIdx?).HasObject id ↔ g.HasObject id :=
+  hasObject_iff_of_sameObjIds rfl (fun _ _ => rfl) rfl rfl rfl id
+
+theorem applyEngineChange_pending_hasPlayer_iff (g : Game) (pend : Pending)
+    (evIdx? : Option Nat) (p : PlayerId) :
+    (g.applyEngineChange (.pending pend) evIdx?).HasPlayer p ↔ g.HasPlayer p :=
+  Iff.rfl
+
+theorem applyEngineChange_nextEffectId_hasObject_iff (g : Game) (n : Nat)
+    (evIdx? : Option Nat) (id : ObjectId) :
+    (g.applyEngineChange (.nextEffectId n) evIdx?).HasObject id ↔ g.HasObject id :=
+  hasObject_iff_of_sameObjIds rfl (fun _ _ => rfl) rfl rfl rfl id
+
+theorem applyEngineChange_waitingTriggers_hasObject_iff (g : Game) (wts : Array WaitingTrigger)
+    (evIdx? : Option Nat) (id : ObjectId) :
+    (g.applyEngineChange (.waitingTriggers wts) evIdx?).HasObject id ↔ g.HasObject id :=
+  hasObject_iff_of_sameObjIds rfl (fun _ _ => rfl) rfl rfl rfl id
+
+theorem applyEngineChange_enqueueWaitingTriggers_hasObject_iff (g : Game) (wts : Array WaitingTrigger)
+    (evIdx? : Option Nat) (id : ObjectId) :
+    (g.applyEngineChange (.enqueueWaitingTriggers wts) evIdx?).HasObject id ↔ g.HasObject id := by
+  unfold applyEngineChange applyQueueLogPfeChange applyQueueLogChange
+  dsimp only
+  split
+  · exact Iff.rfl
+  · exact hasObject_iff_of_sameObjIds rfl (fun _ _ => rfl) rfl rfl rfl id
+
+theorem applyEngineChange_logPlayFromExileExpired_hasObject_iff (g : Game) (oid : ObjectId)
+    (nm : String) (evIdx? : Option Nat) (id : ObjectId) :
+    (g.applyEngineChange (.logPlayFromExileExpired oid nm) evIdx?).HasObject id ↔ g.HasObject id :=
+  hasObject_iff_of_sameObjIds rfl (fun _ _ => rfl) rfl rfl rfl id
+
+theorem applyEngineChange_clearPfeCheck_hasObject_iff (g : Game) (oids : Array ObjectId)
+    (evIdx? : Option Nat) (id : ObjectId) :
+    (g.applyEngineChange (.clearPfeCheck oids) evIdx?).HasObject id ↔ g.HasObject id := by
+  unfold applyEngineChange applyQueueLogPfeChange applyPfeChange
+  dsimp only
+  split
+  · exact Iff.rfl
+  · exact hasObject_iff_of_sameObjIds rfl (fun _ _ => rfl) rfl rfl rfl id
+
 
 end Game
 end Mtg.Engine

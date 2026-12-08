@@ -64,7 +64,7 @@ def createAndMarkTokensAttacking (g : Game) (controller : PlayerId)
             defaultPick := .first 1
             action := .createTokenCopy mods n tapped true none extraCounters cause sourceId attackTargetOptions
             autoResolveOnSingle := true })
-          s!"{(g.player controller).name} chooses an object to copy"
+          s!"{g.playerName controller} chooses an object to copy"
     | none =>
       match g.resolveTokenPrinted? kind 0 effectiveCopyEnv (controller := controller) with
       | none =>

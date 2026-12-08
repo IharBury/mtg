@@ -20,11 +20,26 @@ pure Lean (`mutual`) and exposes the standard hook-free entry points with zero
 namespace Mtg.Engine
 namespace Game
 
-mutual
+/-- Whether `f?` is a `.restorePending (.resolveRandom _) ..` work frame, which
+must run even while `g.afterRandom ≠ .none` to restore a pending random prompt. -/
+def isRestoreResolveRandom (f? : Option TaskFrame) : Bool :=
+  match f? with
+  | some (.work (.restorePending (.resolveRandom _) ..)) => true
+  | _ => false
 
-/-- Execute one popped `TaskFrame` inside a fresh synchronous task-chaining scope. -/
-partial def stepTaskFrame (g : Game) (frame : TaskFrame) : Game :=
-  let drain : TrampolineDrain := fun st depth => runUntilIdleOrPrompt st depth
+/-- Whether the trampoline stopping condition holds for `g` at stop depth `stop`:
+the game is over, a prompt is open, `g.tasks.size ≤ stop`, an unhandled
+`afterRandom` continuation is pending without a `.restorePending (.resolveRandom _)`
+frame on top, or the top task frame is a delimited `.proposalScope`. -/
+def trampolineShouldStop (g : Game) (stop : Nat) : Bool :=
+  g.over ||
+    g.pending != .none ||
+    g.tasks.size ≤ stop ||
+    (g.afterRandom != .none && !isRestoreResolveRandom g.tasks.back?) ||
+    g.tasks.back?.any TaskFrame.isProposalScope
+
+/-- Execute one popped `TaskFrame` using an explicit `drain` callback. -/
+def stepTaskFrameWith (g : Game) (drain : TrampolineDrain) (frame : TaskFrame) : Game :=
   match frame with
   | .work step => g.stepWorkStepWith drain step
   | .interp st => g.stepInterpreter st
@@ -38,13 +53,24 @@ partial def stepTaskFrame (g : Game) (frame : TaskFrame) : Game :=
     | .afterWard => g.stepAfterWardWith drain
     | .concedeTail st => g.stepConcedeTailWith drain st
 
-/-- Tail-recursive core trampoline loop: steps `Game.tasks` in LIFO order until
-the game ends (after finishing any pending checkpoint replay), a player/random
-prompt opens, a delimited `.proposalScope` boundary is reached, or
-`g.tasks.size ≤ g.activeStopDepth`. Compiles to a constant-space loop with no
-artificial step cap. -/
-private partial def runTrampolineLoop (g : Game) : Game :=
-  let drain : TrampolineDrain := fun st depth => runUntilIdleOrPrompt st depth
+/-- Finalize `runTrampolineLoop` once `g.over = true` and no checkpoint replay
+frame remains runnable on top of `g.tasks`. -/
+def finalizeOverTrampolineWith (g : Game) (drain : TrampolineDrain) : Game :=
+  let g :=
+    if !g.suppressInteractiveReplay &&
+        g.proposedSpell.any (fun prop =>
+          !g.stillInGame prop.caster || (g.findObject? prop.spellId).isNone) then
+      (if g.pending == .none then g else g.change (.pending .none)).reverseProposedSpellWith drain
+        (resumeContinuation := true) (alwaysGrantPriority := true)
+    else g
+  if g.activeStopDepth == 0 && !g.suppressInteractiveReplay &&
+      (!g.continuations.isEmpty || !g.tasks.isEmpty) then
+    g.completeActiveResolutions
+  else g
+
+/-- Execute one iteration of `runTrampolineLoop` using `drain`.
+Returns `(g', stopped)` where `stopped = true` indicates the loop terminates at `g'`. -/
+def stepTrampolineOnceWith (g : Game) (drain : TrampolineDrain) : Game × Bool :=
   let stop := g.activeStopDepth
   if g.over then
     match g.tasks.back? with
@@ -53,40 +79,51 @@ private partial def runTrampolineLoop (g : Game) : Game :=
         let g := g.change .popTask
         let (g, _) := g.withFreshTaskScope fun g =>
           (g.stepWorkStepWith drain (.continueCheckpointReplay st), ())
-        runTrampolineLoop g
-      else g
-    | _ =>
-      let g :=
-        if !g.suppressInteractiveReplay &&
-            g.proposedSpell.any (fun prop =>
-              !g.stillInGame prop.caster || (g.findObject? prop.spellId).isNone) then
-          (if g.pending == .none then g else g.change (.pending .none)).reverseProposedSpellWith drain
-            (resumeContinuation := true) (alwaysGrantPriority := true)
-        else g
-      if g.activeStopDepth == 0 && !g.suppressInteractiveReplay &&
-          (!g.continuations.isEmpty || !g.tasks.isEmpty) then
-        g.completeActiveResolutions
-      else g
+        (g, false)
+      else (g, true)
+    | _ => (g.finalizeOverTrampolineWith drain, true)
   else if g.pending != .none || g.tasks.size ≤ stop ||
-      (g.afterRandom != .none &&
-        !(match g.tasks.back? with
-          | some (.work (.restorePending (.resolveRandom _) ..)) => true
-          | _ => false)) then
-    g
+      (g.afterRandom != .none && !isRestoreResolveRandom g.tasks.back?) then
+    (g, true)
   else
     match g.tasks.back? with
-    | none | some (.proposalScope ..) => g
+    | none | some (.proposalScope ..) => (g, true)
     | some frame =>
       let gBefore := g
       let g := g.popEmptyTopContinuationFrames.change .popTask
-      let (g, _) := g.withFreshTaskScope fun g => (stepTaskFrame g frame, ())
+      let (g, _) := g.withFreshTaskScope fun g => (g.stepTaskFrameWith drain frame, ())
       let newlyDeparted :=
         g.players.foldl (fun acc pl =>
-          if pl.leftTheGame && !(gBefore.player pl.id).leftTheGame && !acc.contains pl.id then
+          if pl.leftTheGame && !(gBefore.findPlayer? pl.id).any (·.leftTheGame) &&
+              !acc.contains pl.id then
             acc.push pl.id
           else acc) #[]
       let g := if newlyDeparted.isEmpty then g else g.appendDepartedManyToTasks newlyDeparted
-      runTrampolineLoop g
+      (g, false)
+
+/-- Total fueled counterpart of `runTrampolineLoop`, returning `(g', stopped)`
+where `stopped = true` witnesses termination before exhausting `fuel`. -/
+def runTrampolineLoopFuelWith (g : Game) (drain : TrampolineDrain) : Nat → Game × Bool
+  | 0 => (g, false)
+  | fuel + 1 =>
+    let (g', stopped) := g.stepTrampolineOnceWith drain
+    if stopped then (g', true)
+    else runTrampolineLoopFuelWith g' drain fuel
+
+mutual
+
+/-- Execute one popped `TaskFrame` inside a fresh synchronous task-chaining scope. -/
+partial def stepTaskFrame (g : Game) (frame : TaskFrame) : Game :=
+  g.stepTaskFrameWith (fun st depth => runUntilIdleOrPrompt st depth) frame
+
+/-- Tail-recursive core trampoline loop: steps `Game.tasks` in LIFO order until
+the game ends (after finishing any pending checkpoint replay), a player/random
+prompt opens, a delimited `.proposalScope` boundary is reached, or
+`g.tasks.size ≤ g.activeStopDepth`. Compiles to a constant-space loop with no
+artificial step cap. -/
+private partial def runTrampolineLoop (g : Game) : Game :=
+  let (g', stopped) := g.stepTrampolineOnceWith (fun st depth => runUntilIdleOrPrompt st depth)
+  if stopped then g' else runTrampolineLoop g'
 
 /-- Step `Game.tasks` until the game ends, a player/random prompt opens, a
 delimited `.proposalScope` boundary is reached, or `g.tasks.size ≤ g.activeStopDepth`.
@@ -127,6 +164,10 @@ end
 `runUntilIdleOrPrompt` without cross-module `@[extern]` / `@[export]` hooks. -/
 def trampolineDrain : TrampolineDrain :=
   fun st depth => st.runUntilIdleOrPrompt depth
+
+/-- Total fueled trampoline loop specialized to `trampolineDrain`. -/
+def runTrampolineLoopFuel (g : Game) (fuel : Nat) : Game × Bool :=
+  g.runTrampolineLoopFuelWith trampolineDrain fuel
 
 /-! ### Hook-Free Public Wrappers for Lower-Module Trampoline Callers -/
 

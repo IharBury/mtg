@@ -40,7 +40,7 @@ def payLifeCost (g : Game) (p : PlayerId) (n : Nat)
     (cause : Option EventCause := some (.costPayment .life p forObject)) : Except String Game := do
   if n == 0 then
     return g
-  let pl := g.player p
+  let some pl := g.findPlayer? p | throw "no such player"
   if pl.life < (n : Int) then
     throw s!"{pl.name} cannot pay {n} life"
   if g.lifeLocked p || g.lifeCantChange p then
@@ -86,7 +86,7 @@ def payCostPickItemsCheckedCore (g : Game) (p : PlayerId) (abilityId sourceId : 
     else
       let forObj : Option ObjectId := abilityId
       let run (g : Game) : Game × Bool := Id.run do
-        let name := (g.player p).name
+        let name := (g.playerName p)
         let mut g := g
         for (id, i) in ids.zipIdx do
           if g.over || !g.stillInGame p then
@@ -364,7 +364,7 @@ def paySourceCounterSteps (g : Game) (p : PlayerId) (sourceId : ObjectId)
     let srcName := g.name curSrc
     g := g.recordRemoveCounters sourceId .story 1 (byPlayer := some p)
       (cause := some (.costPayment .removeCounters p forObject))
-    g := g.logMsg s!"{(g.player p).name} removes a story counter from {srcName}"
+    g := g.logMsg s!"{g.playerName p} removes a story counter from {srcName}"
     if g.sbaPaused then
       return .paused g { plan with removeStory := false }
   if plan.removeIndestructible && !alreadyPaid .removeCounters .indestructible then
@@ -386,7 +386,7 @@ def paySourceCounterSteps (g : Game) (p : PlayerId) (sourceId : ObjectId)
     let srcName := g.name curSrc
     g := g.recordRemoveCounters sourceId .charge 1 (byPlayer := some p)
       (cause := some (.costPayment .removeCounters p forObject))
-    g := g.logMsg s!"{(g.player p).name} removes a charge counter from {srcName}"
+    g := g.logMsg s!"{g.playerName p} removes a charge counter from {srcName}"
     if g.sbaPaused then
       return .paused g { plan with removeStory := false, removeIndestructible := false, removeCharge := false }
   if let some cnt := plan.removePlusOnes? then
@@ -399,7 +399,7 @@ def paySourceCounterSteps (g : Game) (p : PlayerId) (sourceId : ObjectId)
       if cnt > 0 then
         g := g.recordRemoveCounters sourceId .plusOnePlusOne cnt (byPlayer := some p)
           (cause := some (.costPayment .removeCounters p forObject))
-      g := g.logMsg s!"{(g.player p).name} removes {cnt} +1/+1 counters from {srcName}"
+      g := g.logMsg s!"{g.playerName p} removes {cnt} +1/+1 counters from {srcName}"
       if g.sbaPaused then
         return .paused g
           { plan with removeStory := false, removeIndestructible := false, removePlusOnes? := none }
@@ -440,7 +440,7 @@ def paySourceCounterSteps (g : Game) (p : PlayerId) (sourceId : ObjectId)
       if !curCrew.isOnBattlefield || !g.controlledBy curCrew p || !g.isCreature curCrew || curCrew.status.tapped then
         return .failed g s!"{g.name curCrew} can't be tapped to pay {label}'s crew cost"
       g := g.becomeTapped curCrew (cause := some (.costPayment .tap p forObject))
-      g := g.logMsg s!"{(g.player p).name} taps {g.name curCrew} for {label}"
+      g := g.logMsg s!"{g.playerName p} taps {g.name curCrew} for {label}"
     | none => return .failed g "no such object"
   if plan.putStun && !alreadyPaid .putCounters .stun then
     if g.over || !g.stillInGame p then return .failed g missingErr
@@ -482,12 +482,12 @@ def paySourceZoneRemoval (g : Game) (p : PlayerId) (sourceId : ObjectId)
     | .sacrificeBf =>
       if !src.isOnBattlefield || !g.controlledBy src p then (g, false)
       else
-        (g.sacrificeToGraveyard src s!"{(g.player p).name} sacrifices {g.name src}"
+        (g.sacrificeToGraveyard src s!"{g.playerName p} sacrifices {g.name src}"
           (cause := some (.costPayment .sacrifice p forObject)), true)
     | .exileBf =>
       if !src.isOnBattlefield || !g.controlledBy src p then (g, false)
       else
-        let msg := s!"{(g.player p).name} exiles {g.name src}"
+        let msg := s!"{g.playerName p} exiles {g.name src}"
         let g := (g.move sourceId .exile none (cause := some (.costPayment .exile p forObject))).1
         let g :=
           if let .chooseReplacement .. := g.pending then
@@ -499,7 +499,7 @@ def paySourceZoneRemoval (g : Game) (p : PlayerId) (sourceId : ObjectId)
     | .exileHand =>
       if !(src.zone == .hand src.owner && src.owner == p && isDiscardableCard src) then (g, false)
       else
-        let msg := s!"{(g.player p).name} exiles {g.name src} from their hand"
+        let msg := s!"{g.playerName p} exiles {g.name src} from their hand"
         let g := (g.move sourceId .exile none (cause := some (.costPayment .exile p forObject))).1
         let g :=
           if let .chooseReplacement .. := g.pending then
@@ -511,7 +511,7 @@ def paySourceZoneRemoval (g : Game) (p : PlayerId) (sourceId : ObjectId)
     | .exileGraveyard =>
       if !(src.zone == .graveyard src.owner && src.owner == p && isDiscardableCard src) then (g, false)
       else
-        let msg := s!"{(g.player p).name} exiles {g.name src} from their graveyard"
+        let msg := s!"{g.playerName p} exiles {g.name src} from their graveyard"
         let g := (g.move sourceId .exile none (cause := some (.costPayment .exile p forObject))).1
         let g :=
           if let .chooseReplacement .. := g.pending then
@@ -523,7 +523,7 @@ def paySourceZoneRemoval (g : Game) (p : PlayerId) (sourceId : ObjectId)
     | .discardHand isCycling =>
       if !(src.zone == .hand src.owner && src.owner == p && isDiscardableCard src) then (g, false)
       else
-        let msg := s!"{(g.player p).name} discards {g.name src}"
+        let msg := s!"{g.playerName p} discards {g.name src}"
         let costKind : CostKind := if isCycling then .cycle else .discard
         let (g, _) := g.move sourceId (.graveyard src.owner) none (verb := some .discard)
           (actor := some p) (cause := some (.costPayment costKind p forObject))

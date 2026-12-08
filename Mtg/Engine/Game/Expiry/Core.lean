@@ -252,11 +252,11 @@ def coDepartingIds (g : Game) (seedIds : Array ObjectId)
         cur.controlledBy o p ||
           ((o.isOnBattlefield || (o.isBattlefieldObject && (fallback == p || phasedOutExpiringSimultaneously o))) &&
             (cur.appliedControlEffectIds o).isEmpty &&
-            (cur.player fallback).leftTheGame)
+            (cur.findPlayer? fallback).any (·.leftTheGame))
       | none =>
         (o.isOnBattlefield || (o.isBattlefieldObject && phasedOutExpiringSimultaneously o)) &&
           (cur.appliedControlEffectIds o).isEmpty &&
-          (cur.player fallback).leftTheGame
+          (cur.findPlayer? fallback).any (·.leftTheGame)
     if departing.isEmpty then
       break
     let depIds := departing.map (·.id)
@@ -470,7 +470,7 @@ partial def reconcileControlWithSnapshotWith (preCtrls : Array PreControlEntry) 
               else (acc.players.find? (fun pl => pl.ringBearerId == some cur.id)).map (·.id)
             match prev? with
             | some prev =>
-              if acc.controllerOf cur != some prev && (acc.player prev).ringBearerId == some cur.id then
+              if acc.controllerOf cur != some prev && (acc.findPlayer? prev).any (·.ringBearerId == some cur.id) then
                 acc.record (GameEvent.designation acc.turnNumber
                   { acc.snapshot cur with controller := some prev, ringBearer := true }
                   .ringBearer false (cause := cause.getD (.gameRule .staticAbility)))
@@ -490,7 +490,7 @@ partial def reconcileControlWithSnapshotWith (preCtrls : Array PreControlEntry) 
           if entry.onBattlefield || includePhasedOut then
             if entry.hadControlEffect && (g.appliedControlEffectIds cur).isEmpty then
               let fallback := (cur.defaultController.orElse (fun _ => cur.controller)).getD cur.owner
-              if (g.player fallback).leftTheGame && !alreadyQueuedForExile g cur.id then
+              if (g.findPlayer? fallback).any (·.leftTheGame) && !alreadyQueuedForExile g cur.id then
                 let lkiCtrl :=
                   if includePhasedOut then
                     entry.controller?
@@ -505,7 +505,7 @@ partial def reconcileControlWithSnapshotWith (preCtrls : Array PreControlEntry) 
             if !(g.appliedControlEffectIds cur).isEmpty then none
             else
               let fallback := (cur.defaultController.orElse (fun _ => cur.controller)).getD cur.owner
-              if !(g.player fallback).leftTheGame || alreadyQueuedForExile g cur.id then none
+              if !(g.findPlayer? fallback).any (·.leftTheGame) || alreadyQueuedForExile g cur.id then none
               else
                 let hadPriorCtrl :=
                   entry.hadControlEffect ||
@@ -627,11 +627,11 @@ partial def expireEffectByIdWith (g : Game) (hooks : MovementHooks) (eid : Effec
                         if othersRemain then
                           match curCtrl with
                           | some q =>
-                            if (acc.player q).leftTheGame then acc
-                            else acc.logMsg s!"{objName} returns to {(acc.player q).name}'s control"
+                            if (acc.findPlayer? q).any (·.leftTheGame) then acc
+                            else acc.logMsg s!"{objName} returns to {acc.playerName q}'s control"
                           | none => acc
-                        else if (acc.player p).leftTheGame then acc
-                        else acc.logMsg s!"{objName} returns to {(acc.player p).name}'s control") g
+                        else if (acc.findPlayer? p).any (·.leftTheGame) then acc
+                        else acc.logMsg s!"{objName} returns to {acc.playerName p}'s control") g
             if reconcileControl then
               reconcileControlAfterTransitionWith pre g hooks (cause := some embCause)
             else g
@@ -964,11 +964,11 @@ partial def expireEffectSetWith (g : Game) (hooks : MovementHooks)
                     if othersRemain then
                       match curCtrl with
                       | some q =>
-                        if (acc.player q).leftTheGame then acc
-                        else acc.logMsg s!"{objName} returns to {(acc.player q).name}'s control"
+                        if (acc.findPlayer? q).any (·.leftTheGame) then acc
+                        else acc.logMsg s!"{objName} returns to {acc.playerName q}'s control"
                       | none => acc
-                    else if (acc.player p).leftTheGame then acc
-                    else acc.logMsg s!"{objName} returns to {(acc.player p).name}'s control") g
+                    else if (acc.findPlayer? p).any (·.leftTheGame) then acc
+                    else acc.logMsg s!"{objName} returns to {acc.playerName p}'s control") g
         | .revertsTo =>
           preCtrls.foldl (fun acc entry =>
             if effSkipIds.contains entry.id then acc
@@ -984,12 +984,12 @@ partial def expireEffectSetWith (g : Game) (hooks : MovementHooks)
                     let othersRemain := !(acc.appliedControlEffectIds cur).isEmpty
                     if othersRemain then
                       acc.logMsg
-                        s!"{acc.name cur} reverts to {(acc.player (curCtrl.getD cur.owner)).name}'s control"
+                        s!"{acc.name cur} reverts to {acc.playerName (curCtrl.getD cur.owner)}'s control"
                     else if !entry.hadControlEffect then acc
                     else
                       let dest := (cur.defaultController.orElse (fun _ => cur.controller)).getD cur.owner
-                      if (acc.player dest).leftTheGame then acc
-                      else acc.logMsg s!"{acc.name cur} reverts to {(acc.player dest).name}'s control") g
+                      if (acc.findPlayer? dest).any (·.leftTheGame) then acc
+                      else acc.logMsg s!"{acc.name cur} reverts to {acc.playerName dest}'s control") g
       let shouldReconcile :=
         opts.reconcileControl &&
           (opts.reconcileIfEmpty || !ctrlEids.isEmpty || hadEmbControl ||
@@ -1070,6 +1070,59 @@ def createEffectNoReconcile (g : Game) (eff : ContinuousEffect)
     { runEndControlExileLoop := fun st _ _ _ _ _ => st
       flushQueuedLinkedExile := fun st _ => st }
     eff (cause := cause) (reconcileControl := false)
+
+theorem createEffectNoReconcile_hasObject_iff (g : Game) (eff : ContinuousEffect)
+    (cause : Option EventCause) (id : ObjectId) :
+    (g.createEffectNoReconcile eff cause).HasObject id ↔ g.HasObject id := by
+  unfold createEffectNoReconcile createEffectWith
+  dsimp only
+  have hrec : ∀ (hooks : MovementHooks) (st : Game) (c : EventCause),
+      (match eff with
+       | .layered _ (.control _) _ | .layered _ (.copy _) _ =>
+         if false then reconcileControlAfterTransitionWith st (st.record (GameEvent.effectCreated st.turnNumber ⟨st.nextEffectId⟩ eff (cause := c))) hooks (cause := some c)
+         else st.record (GameEvent.effectCreated st.turnNumber ⟨st.nextEffectId⟩ eff (cause := c))
+       | _ => st.record (GameEvent.effectCreated st.turnNumber ⟨st.nextEffectId⟩ eff (cause := c))).HasObject id ↔ st.HasObject id := by
+    intro hooks st c
+    cases eff with
+    | layered _ le _ =>
+      cases le <;> exact st.record_effectCreated_hasObject_iff _ _ _ _ id
+    | _ => exact st.record_effectCreated_hasObject_iff _ _ _ _ id
+  rw [hrec]
+  have halloc : ∀ (ctrl : Option PlayerId) (src : Option ObjectId),
+      (g.allocDelayedCause ctrl src).1.HasObject id ↔ g.HasObject id := by
+    intro ctrl src
+    unfold allocDelayedCause
+    exact g.change_nextEffectId_hasObject_iff _ id
+  cases cause with
+  | some c =>
+    cases c with
+    | oneShotEffect eid? _ _ =>
+      cases eid? with
+      | some cid =>
+        dsimp only; split
+        · exact g.change_nextEffectId_hasObject_iff _ id
+        · exact Iff.rfl
+      | none =>
+        dsimp only; split
+        · exact g.change_nextEffectId_hasObject_iff _ id
+        · exact Iff.rfl
+    | _ => exact Iff.rfl
+  | none =>
+    cases (g.currentBatch.map Prod.snd).join with
+    | some bc =>
+      cases bc with
+      | oneShotEffect eid? _ _ =>
+        cases eid? with
+        | some _ => exact Iff.rfl
+        | none =>
+          dsimp only; split
+          · exact g.change_nextEffectId_hasObject_iff _ id
+          · exact Iff.rfl
+      | _ => exact Iff.rfl
+    | none =>
+      cases g.currentResolvingContext? with
+      | some sc => exact halloc sc.2 sc.1
+      | none => exact Iff.rfl
 
 /-- Record and apply the expiration of every active continuous effect matching
 `pred`, each under its own `EffectId` (CR 611). -/

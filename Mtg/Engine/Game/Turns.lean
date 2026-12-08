@@ -150,7 +150,7 @@ def clearTurnActivations (g : Game) : Game :=
          | .copyNextInstantSorceryThisTurn _
          | .generic _ _ _ _ _ .untilEndOfTurn _ _ => true
          | .generic _ _ _ _ _ (.whilePlayerHasCounter p k) _ _ =>
-           (g.player p).counterCount k == 0 || !g.stillInGame p
+           !(g.findPlayer? p).any (fun pl => pl.counterCount k > 0) || !g.stillInGame p
          | _ => false))
       for dt in expiredDt do
         g := g.record (GameEvent.delayedTriggerExpired g.turnNumber dt (.turnBased .cleanupClear))
@@ -240,26 +240,26 @@ def discardCleanupIds (g : Game) (p : PlayerId) (ids : Array ObjectId) : Game :=
   if g.sbaPaused then
     return g.chainWork (.finishPostStep (.discardCleanupIds p ids none))
   let mut g := g
-  for i in [0:ids.size] do
-    let id := ids[i]!
-    let pl := g.player p
-    if pl.hand.contains id then
-      match g.findObject? id with
-      | some card =>
-        if isDiscardableCard card then
-          let name := g.name card
-          let owner := card.owner
-          let (g', _) := g.move id (.graveyard owner) none (verb := some .discard) (actor := some p)
-            (cause := some (.turnBased .cleanupDiscard))
-          g := g'
-          if g.sbaPaused then
-            let rem := ids.extract (i + 1) ids.size
-            g := g.chainWork
-              (.finishPostStep (.discardCleanupIds p rem (some (id, owner))))
-            return g
-          if (g.followMovedToZone? id (· == .graveyard owner)).isSome then
-            g := g.logMsg s!"{pl.name} discards {name} (cleanup)"
-      | none => pure ()
+  for h : i in [0:ids.size] do
+    let id := ids[i]'h.upper
+    if let some pl := g.findPlayer? p then
+      if pl.hand.contains id then
+        match g.findObject? id with
+        | some card =>
+          if isDiscardableCard card then
+            let name := g.name card
+            let owner := card.owner
+            let (g', _) := g.move id (.graveyard owner) none (verb := some .discard) (actor := some p)
+              (cause := some (.turnBased .cleanupDiscard))
+            g := g'
+            if g.sbaPaused then
+              let rem := ids.extract (i + 1) ids.size
+              g := g.chainWork
+                (.finishPostStep (.discardCleanupIds p rem (some (id, owner))))
+              return g
+            if (g.followMovedToZone? id (· == .graveyard owner)).isSome then
+              g := g.logMsg s!"{pl.name} discards {name} (cleanup)"
+        | none => pure ()
   return g
 
 /-- Discard down to maximum hand size (CR 514.1). This turn-based action does
@@ -283,7 +283,8 @@ def expireGoadedFor (g : Game) (p : PlayerId) (includeTeammates : Bool := false)
     let matching := o.status.goadedUntilNextTurnOf.filter fun q =>
       q == p || (includeTeammates && g.areTeammates q p)
     matching.foldl (fun acc q =>
-      acc.record (GameEvent.designation acc.turnNumber (acc.snapshot (acc.object! o.id)) (.goaded q) false
+      let cur := (acc.findObject? o.id).getD o
+      acc.record (GameEvent.designation acc.turnNumber (acc.snapshot cur) (.goaded q) false
         (cause := .turnBased .expireAtStepBegin))) g) g
 
 /-- Expire active effects whose duration is `.untilNextTurnOf` `p` (or teammates
@@ -390,14 +391,14 @@ def expireUntilNextTurnEffects (g : Game) (p : PlayerId) : Game :=
                 acc.expireMatching (· == .protectionFromEverything t) (cause := cause)
                   (reconcileControl := false) (preState? := some pre)
                   |>.logMsg
-                    s!"{(acc.player t).name}'s protection from everything ends (CR 800.4m)"
+                    s!"{acc.playerName t}'s protection from everything ends (CR 800.4m)"
               else acc
             let acc :=
               if acc.activeEffects.any (fun (_, s) => isSelfProt s) then
                 acc.expireMatching isSelfProt (cause := cause)
                   (reconcileControl := false) (preState? := some pre)
                   |>.logMsg
-                    s!"{(acc.player t).name}'s protection ends (CR 800.4m)"
+                    s!"{acc.playerName t}'s protection ends (CR 800.4m)"
               else acc
             let acc :=
               if acc.activeEffects.any (fun (_, s) => isSelfHex s) then
@@ -454,10 +455,8 @@ def untapStepPermanents (g : Game) (ids : Array ObjectId) : Game :=
   let baseCause := EventCause.turnBased .untapAll
   Id.run do
     let mut g := g
-    let mut idx := 0
-    while idx < ids.size do
-      let oid := ids[idx]!
-      idx := idx + 1
+    for h : i in [0:ids.size] do
+      let oid := ids[i]'h.upper
       match g.findObject? oid with
       | none => pure ()
       | some o =>
@@ -478,7 +477,7 @@ def untapStepPermanents (g : Game) (ids : Array ObjectId) : Game :=
           let (stunned, applied, cause', choice?) := g.replaceUntap o (cause := some baseCause)
           match choice? with
           | some (chooser, choices) =>
-            let rest := ids.extract (idx - 1) ids.size
+            let rest := ids.extract i ids.size
             g := g.promptChooseReplacement chooser choices (.untapStepPermanents rest)
             return g
           | none =>
@@ -489,18 +488,18 @@ def untapStepPermanents (g : Game) (ids : Array ObjectId) : Game :=
               g := g.recordRemoveCounters o.id .stun 1 (byPlayer := some ap)
                 (cause := some (cause'.getD baseCause))
               if g.sbaPaused then
-                let rest := ids.extract idx ids.size
+                let rest := ids.extract (i + 1) ids.size
                 g := g.chainWork (.untapStepPermanents rest)
                 return g
             else
-              let ctrlName := (g.player ((g.controllerOf o).getD ap)).name
+              let ctrlName := (g.playerName ((g.controllerOf o).getD ap))
               g := g.logMsg s!"{ctrlName} untaps {g.name o}"
               if untap.watches .wouldUntap then
                 let preUntap := g
                 g := g.record untap
                 g := g.expireWhileTappedEffects o.id (cause := some baseCause) (preState? := some preUntap)
                 if g.sbaPaused then
-                  let rest := ids.extract idx ids.size
+                  let rest := ids.extract (i + 1) ids.size
                   g := g.chainWork (.untapStepPermanents rest)
                   return g
     -- CR 701.43a: exert's skip-next-untap effect for `ap` expires at the end of `ap`'s untap step
@@ -543,14 +542,16 @@ private def scanExtraTurnQueue (g : Game) (midRegularShared seatsExtra sameShare
     return (none, #[])
   let mut skipIdx := 0
   let mut departed : Array PlayerId := #[]
-  while skipIdx < g.extraTurns.size && !g.stillInGame g.extraTurns[skipIdx]!.player do
-    let d := g.extraTurns[skipIdx]!.player
+  for h : i in [0:g.extraTurns.size] do
+    let d := (g.extraTurns[i]'h.upper).player
+    if g.stillInGame d then
+      break
     let extraSeatEnding :=
-      seatsExtra && !sameShared && skipIdx < inProgressExtraSeats
+      seatsExtra && !sameShared && i < inProgressExtraSeats
     if !extraSeatEnding && !alreadyExpired.contains d && !departed.contains d then
       departed := departed.push d
-    skipIdx := skipIdx + 1
-  return ((g.extraTurns.extract skipIdx g.extraTurns.size)[0]?, departed)
+    skipIdx := i + 1
+  return (g.extraTurns[skipIdx]?, departed)
 
 /-- Shared pure helper: append any departed teammates of `q` not yet in `alreadyExpired`
 or `base` when starting a new shared turn (CR 800.4k,m / 805.8). -/
@@ -572,10 +573,7 @@ private def nextTurnTarget (g : Game) (seats : Array PlayerId)
     PlayerId × Bool × Bool :=
   let (targetP, targetExtra) : PlayerId × Bool := Id.run do
     if !midRegularShared then
-      let mut sIdx := 0
-      while sIdx < g.extraTurns.size && !g.stillInGame g.extraTurns[sIdx]!.player do
-        sIdx := sIdx + 1
-      if let some entry := (g.extraTurns.extract sIdx g.extraTurns.size)[0]? then
+      if let some entry := g.extraTurns.find? (fun et => g.stillInGame et.player) then
         return (entry.player, true)
     if keepIfLiving && g.stillInGame fallbackP then
       return (fallbackP, false)
@@ -586,8 +584,8 @@ private def nextTurnTarget (g : Game) (seats : Array PlayerId)
         return (q, false)
     return (fallbackP, false)
   let sameShared :=
-    g.stillInGame targetP && targetExtra == seatsExtra && !seats.isEmpty &&
-      g.areTeammates seats[0]! targetP && !seats.contains targetP
+    g.stillInGame targetP && targetExtra == seatsExtra &&
+      seats[0]?.any (fun s0 => g.areTeammates s0 targetP && !seats.contains targetP)
   (targetP, targetExtra, sameShared)
 
 /-- Run `startNextTurn`'s pre-`continueStartNextTurn` setup: expire final-seat EOT
@@ -659,10 +657,10 @@ def expireTurnStartProtectionAndLife (g : Game) (p : PlayerId) : Game :=
       let g := if hadProtOther then g.expireMatching isSelfProt (cause := cause) else g
       let g := if hadLife then g.expireAll (.lifeCantChange q) (cause := cause) else g
       g.logMsg
-        (if hadProt && hadLife then s!"{(g.player q).name}'s protection and life lock end"
-         else if hadProtAll then s!"{(g.player q).name}'s protection from everything ends"
-         else if hadProtOther then s!"{(g.player q).name}'s protection ends"
-         else s!"{(g.player q).name}'s life total can change again")
+        (if hadProt && hadLife then s!"{g.playerName q}'s protection and life lock end"
+         else if hadProtAll then s!"{g.playerName q}'s protection from everything ends"
+         else if hadProtOther then s!"{g.playerName q}'s protection ends"
+         else s!"{g.playerName q}'s life total can change again")
     else g) g
 
 /-- Run `beginTurn`'s CR 500.4 turn-start expiry prefix (before chaining
@@ -724,8 +722,8 @@ private def stepContinueStartNextTurn (g : Game) (nextP : PlayerId)
     return g
   let mut g := g
   let mut alreadyExpired := alreadyExpired
-  for i in [0:remainingDeparted.size] do
-    let dep := remainingDeparted[i]!
+  for h : i in [0:remainingDeparted.size] do
+    let dep := remainingDeparted[i]'h.upper
     if !alreadyExpired.contains dep then
       let teamDead := !(g.teamMembers dep).any g.stillInGame
       if teamDead then
@@ -797,7 +795,7 @@ private def stepContinueStartNextTurn (g : Game) (nextP : PlayerId)
     match nextExtra? with
     | some { player := q, cause := extraCause, rule? := extraRule? } =>
       let sameShared :=
-        seatsExtra && !seats.isEmpty && g.areTeammates seats[0]! q && !seats.contains q
+        seatsExtra && seats[0]?.any (fun s0 => g.areTeammates s0 q && !seats.contains q)
       let nextTurnNum := if sameShared then g.turnNumber else g.turnNumber + 1
       let g := g.record (GameEvent.turnBegan nextTurnNum q (extra := true))
       let g := g.expireFinishedNextTurnPlayerControl
@@ -809,17 +807,17 @@ private def stepContinueStartNextTurn (g : Game) (nextP : PlayerId)
             g.createEffect .powerUpsForbiddenThisTurn (cause := some extraCause)
           else g
         | _ => g
-      (g.logMsg s!"It is now {(g.player q).name}'s extra turn {g.turnNumber}", true)
+      (g.logMsg s!"It is now {g.playerName q}'s extra turn {g.turnNumber}", true)
     | none =>
       if g.stillInGame nextP then
         let sameShared :=
-          !seatsExtra && !seats.isEmpty &&
-            g.areTeammates seats[0]! nextP && !seats.contains nextP
+          !seatsExtra &&
+            seats[0]?.any (fun s0 => g.areTeammates s0 nextP && !seats.contains nextP)
         let nextTurnNum := if sameShared then g.turnNumber else g.turnNumber + 1
         let g := g.record (GameEvent.turnBegan nextTurnNum nextP (extra := false))
         let g := g.expireFinishedNextTurnPlayerControl
         let g := g.change (.cleanupGivesPriority false)
-        (g.logMsg s!"It is now {(g.player nextP).name}'s turn {g.turnNumber}", true)
+        (g.logMsg s!"It is now {g.playerName nextP}'s turn {g.turnNumber}", true)
       else (g, false)
   if runBeginTurn && didBeginTurn && !gNext.over && gNext.stillInGame gNext.activePlayer then
     return gNext.chainTask (.driver (.turnStep .beginTurn))
@@ -892,7 +890,7 @@ def stepTurnMachineWith (g : Game) (drain : TrampolineDrain) (st : TurnMachineSt
       if g.over then g
       else g.chainTask (.driver (.turnStep (.beginStepBody step)))
     | .beginStepBody step =>
-      let g := g.logMsg s!"— Turn {g.turnNumber}, {g.player g.activePlayer |>.name}: {step} —"
+      let g := g.logMsg s!"— Turn {g.turnNumber}, {g.playerName g.activePlayer}: {step} —"
       match step with
       | .untap =>
         let ap := g.activePlayer
@@ -909,9 +907,9 @@ def stepTurnMachineWith (g : Game) (drain : TrampolineDrain) (st : TurnMachineSt
           let msg :=
             if g.skipsFirstDraw then
               let crRef := if (g.teamMembers g.activePlayer).size > 1 then "CR 103.8b / 810.6" else "CR 103.8a"
-              s!"{g.player g.activePlayer |>.name} skips their first draw step ({crRef})"
+              s!"{g.playerName g.activePlayer} skips their first draw step ({crRef})"
             else
-              s!"{g.player g.activePlayer |>.name} skips their draw step (CR 614.10)"
+              s!"{g.playerName g.activePlayer} skips their draw step (CR 614.10)"
           let g := g.logMsg msg
           let g := g.recordPhaseEnded .beginning
           if g.over then g
@@ -1038,23 +1036,23 @@ def stepTurnMachineWith (g : Game) (drain : TrampolineDrain) (st : TurnMachineSt
           else
             let combatBoundIdx? :=
               (List.range g.events.size).reverse.find? fun idx =>
-                let e := g.events[idx]!
-                e.turn == g.turnNumber &&
-                  match e.change with
-                  | .rules (.turn (.phaseBegan .combat))
-                  | .rules (.turn (.phaseEnded .combat)) => true
-                  | _ => false
+                (g.events[idx]?).any fun e =>
+                  e.turn == g.turnNumber &&
+                    match e.change with
+                    | .rules (.turn (.phaseBegan .combat))
+                    | .rules (.turn (.phaseEnded .combat)) => true
+                    | _ => false
             let slice : Array GameEvent :=
               match combatBoundIdx? with
               | some boundIdx => g.events.extract (boundIdx + 1) g.events.size
               | none =>
                 let stepStartIdx? :=
                   (List.range g.events.size).reverse.find? fun idx =>
-                    let e : GameEvent := g.events[idx]!
-                    e.turn == g.turnNumber &&
-                      match e.change with
-                      | .rules (.turn (.stepBegan .declareAttackers _)) => true
-                      | _ => false
+                    (g.events[idx]?).any fun e =>
+                      e.turn == g.turnNumber &&
+                        match e.change with
+                        | .rules (.turn (.stepBegan .declareAttackers _)) => true
+                        | _ => false
                 match stepStartIdx? with
                 | some startIdx => g.events.extract (startIdx + 1) g.events.size
                 | none => g.events.filter (·.turn == g.turnNumber)

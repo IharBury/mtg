@@ -37,7 +37,9 @@ def attachSourceTo (g : Game) (src host : GameObject)
     else
       let effCause := g.resolveOptionalCause cause (fallbackSrc := some src.id) (fallbackCtrl := g.controllerOf src)
       let g := g.record (GameEvent.attached g.turnNumber (g.snapshot src) host.id (previous := src.attachedTo) (cause := effCause))
-      g.logMsg s!"{g.name (g.object! src.id)} attaches to {g.name (g.object! host.id)}"
+      let srcObj := (g.findObject? src.id).getD src
+      let hostObj := (g.findObject? host.id).getD host
+      g.logMsg s!"{g.name srcObj} attaches to {g.name hostObj}"
   | _, _ => g
 
 /-- An object ceases to exist (CR 111.7 / 704.5d / 704.5e), parameterized by
@@ -119,7 +121,8 @@ def attachAuraToPlayer (g : Game) (src : GameObject) (p : PlayerId)
       let effCause := g.resolveOptionalCause cause (fallbackSrc := some src.id) (fallbackCtrl := g.controllerOf src)
       let g := g.record (GameEvent.attachedToPlayer g.turnNumber (g.snapshot src) p
         (previousObj := src.attachedTo) (previousPlayer := src.attachedToPlayer) (cause := effCause))
-      g.logMsg s!"{g.name (g.object! src.id)} attaches to {(g.player p).name}"
+      let srcObj := (g.findObject? src.id).getD src
+      g.logMsg s!"{g.name srcObj} attaches to {g.playerName p}"
   | none => g
 
 /-- Unattach all Auras attached to leaving player `p` (CR 800.4a / 704.5m). -/

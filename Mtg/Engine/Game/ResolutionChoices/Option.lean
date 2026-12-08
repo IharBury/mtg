@@ -47,7 +47,7 @@ namespace Game
             let (g, _) := g.move o.id (.library o.owner) none (libraryPosition := some pos)
             let g :=
               if (g.followMovedToZone? o.id (· == .library o.owner)).isSome then
-                g.logMsg s!"{(g.player o.owner).name} puts {g.name o} on {side} of their library"
+                g.logMsg s!"{g.playerName o.owner} puts {g.name o} on {side} of their library"
               else g
             return g.finishResolutionChoice
           else return g.finishResolutionChoice
@@ -82,7 +82,7 @@ namespace Game
       if chosen.contains idx then throw "That mode was already chosen (CR 700.2d)"
       if !g.triggerModeChoosable p obj e then
         throw "That mode has no legal target (CR 603.3c / 700.2b)"
-      let g := g.logMsg s!"{(g.player p).name} chooses mode {idx + 1} ({e.toNotation})"
+      let g := g.logMsg s!"{g.playerName p} chooses mode {idx + 1} ({e.toNotation})"
       let chosen := chosen.push idx
       let maxEff := Nat.min maxTotal modes.size
       let choosableLeft :=
@@ -140,7 +140,7 @@ namespace Game
           | none => g
         | none => g
       let g := g.record (GameEvent.facedDilemma g.turnNumber p (source? := some objId))
-      let g := g.logMsg s!"{(g.player p).name} chooses mode {idx + 1}"
+      let g := g.logMsg s!"{g.playerName p} chooses mode {idx + 1}"
       return g.finishResolutionChoice
     | .decline =>
       if available.isEmpty then return g.finishResolutionChoice
@@ -164,7 +164,7 @@ namespace Game
     match answer with
     | .mode idx =>
       let some sub := types[idx]? | throw "No such creature type"
-      let g := g.logMsg s!"{(g.player p).name} chooses {sub}"
+      let g := g.logMsg s!"{g.playerName p} chooses {sub}"
       match g.deliverStepOutcomeToInterp? { chosenSubtype? := some sub, succeeded := true } with
       | some g' => return g'.finishResolutionChoice
       | none =>
@@ -176,7 +176,7 @@ namespace Game
       let some sub := CardSubtype.ofOracle? t |
         throw (if mustBeInList then "Choose an existing creature type" else "Choose a creature type")
       if mustBeInList && !types.contains sub then throw "Choose an existing creature type"
-      let g := g.logMsg s!"{(g.player p).name} chooses {sub}"
+      let g := g.logMsg s!"{g.playerName p} chooses {sub}"
       match g.deliverStepOutcomeToInterp? { chosenSubtype? := some sub, succeeded := true } with
       | some g' => return g'.finishResolutionChoice
       | none =>
@@ -192,7 +192,7 @@ namespace Game
     match answer with
     | .mode m =>
       if m > 1 then throw "Choose 0 for even or 1 for odd"
-      let g := g.logMsg s!"{(g.player p).name} chooses {if m == 0 then "even" else "odd"}"
+      let g := g.logMsg s!"{g.playerName p} chooses {if m == 0 then "even" else "odd"}"
       match g.deliverStepOutcomeToInterp? { chosenParity? := some (m == 1), succeeded := true } with
       | some g' => return g'.finishResolutionChoice
       | none => return g.finishResolutionChoice
@@ -204,7 +204,7 @@ namespace Game
       match g.findObject? id with
       | some o =>
         if o.isOnBattlefield then
-          let g := g.logMsg s!"{(g.player p).name} chooses {ToOracle.toOracle {} kw}"
+          let g := g.logMsg s!"{g.playerName p} chooses {ToOracle.toOracle {} kw}"
           return (g.grantKeywordsUntilEot o #[kw]).finishResolutionChoice
         else return g.finishResolutionChoice
       | none => return g.finishResolutionChoice
@@ -249,7 +249,7 @@ namespace Game
       let g := g.addManaUnits p units (cause := addSpec.cause?)
       let suffix := match restriction? with | some u => s!" ({u.label})" | none => ""
       let manaSym := String.intercalate "" (List.replicate perPick (toString mt))
-      let g := g.logMsg s!"{(g.player p).name} adds {manaSym}{suffix}"
+      let g := g.logMsg s!"{g.playerName p} adds {manaSym}{suffix}"
       let g :=
         if manaLeft == 1 && addSpec.damageYou > 0 then
           g.dealDamageToPlayer p addSpec.damageYou
@@ -263,14 +263,14 @@ namespace Game
       match answer with
       | .mode idx =>
         let some col := Color.all[idx]? | throw "Choose white, blue, black, red, or green (0-4)"
-        let g := g.logMsg s!"{(g.player p).name} chooses {col.englishName}"
+        let g := g.logMsg s!"{g.playerName p} chooses {col.englishName}"
         match g.deliverStepOutcomeToInterp? { chosenColor? := some col, succeeded := true } with
         | some g' => return g'.finishResolutionChoice
         | none => return g.finishResolutionChoice
       | .name s =>
         let low := s.trimAscii.toString.toLower
         let some col := Color.all.find? (fun c => c.englishName.toLower == low) | throw "Choose a color"
-        let g := g.logMsg s!"{(g.player p).name} chooses {col.englishName}"
+        let g := g.logMsg s!"{g.playerName p} chooses {col.englishName}"
         match g.deliverStepOutcomeToInterp? { chosenColor? := some col, succeeded := true } with
         | some g' => return g'.finishResolutionChoice
         | none => return g.finishResolutionChoice
@@ -319,11 +319,12 @@ namespace Game
           let removals : Array (CounterKind × Nat) :=
             picks.foldl (fun acc k =>
               match acc.findIdx? (fun (k', _) => k' == k) with
-              | some idx => acc.set! idx (k, acc[idx]!.2 + 1)
+              | some idx => acc.modify idx fun (_, c) => (k, c + 1)
               | none => acc.push (k, 1)) #[]
           g.withBatch (some cause) fun g =>
-            if removals.size == 1 then
-              g.recordRemoveCounters targetId removals[0]!.1 removals[0]!.2
+            if h1 : removals.size = 1 then
+              let (rk, rc) := removals[0]'(by omega)
+              g.recordRemoveCounters targetId rk rc
                 (byPlayer := some p) (cause := some cause)
             else
               g.recordRemoveCountersMulti targetId removals (byPlayer := some p) (cause := some cause)
@@ -349,8 +350,9 @@ namespace Game
           return (commitRemovals g chosen').finishResolutionChoice
         else if lo == hi && (remKinds'.size == 1 || remTotal' ≤ lo - chosen'.size) then
           let autoFill : Array CounterKind :=
-            if remKinds'.size == 1 then
-              Array.replicate (min (lo - chosen'.size) (remCount chosen' remKinds'[0]!)) remKinds'[0]!
+            if h1 : remKinds'.size = 1 then
+              let k0 := remKinds'[0]'(by omega)
+              Array.replicate (min (lo - chosen'.size) (remCount chosen' k0)) k0
             else
               remKinds'.foldl (fun acc k' => acc ++ Array.replicate (remCount chosen' k') k') #[]
           return (commitRemovals g (chosen' ++ autoFill)).finishResolutionChoice
@@ -389,7 +391,7 @@ namespace Game
       | some nextId =>
         let nm := ((g.findObject? nextId).map g.name).getD "the attacking creature"
         (g.change (.pending (.resolutionChoice p (.chooseOption (.attackTarget liveRest optional cause))))).logMsg
-          s!"{(g.player p).name} may reselect what {nm} is attacking"
+          s!"{g.playerName p} may reselect what {nm} is attacking"
       | none => g.finishResolutionChoice
     let some oid := remaining[0]? | return g.finishResolutionChoice
     let rest := remaining.extract 1 remaining.size
@@ -417,7 +419,7 @@ namespace Game
         let effCause := g.resolveOptionalCause cause (fallbackCtrl := some p)
         let who :=
           match tgt with
-          | .player pid => (g.player pid).name
+          | .player pid => (g.playerName pid)
           | .planeswalker pid | .battle pid => ((g.findObject? pid).map g.name).getD "that permanent"
         let snap := { g.snapshot o with attacking := true, attackingTarget := some tgt }
         let g := g.record (GameEvent.becameAttacking g.turnNumber snap tgt (cause := effCause))
@@ -431,7 +433,7 @@ namespace Game
         .proposal (.assistAnnounced true),
         .proposal (.assistedBy none),
         .proposal (.assistPaymentDone true)]
-      let g := g.logMsg s!"{(g.player p).name} does not choose a player to assist"
+      let g := g.logMsg s!"{g.playerName p} does not choose a player to assist"
       return g.advanceProposalWindow .afterPhyrexian
     | .mode idx =>
       let some helper := candidates[idx]? | throw "Choose another player to assist, or decline"
@@ -443,13 +445,13 @@ namespace Game
         .proposal (.assistPaymentDone false),
         .pending (.resolutionChoice helper (.chooseOption .assistManaWindow))]
       return g.logMsg
-        s!"{(g.player p).name} chooses {(g.player helper).name} to assist (CR 702.132a); {(g.player helper).name} may activate mana abilities"
+        s!"{g.playerName p} chooses {g.playerName helper} to assist (CR 702.132a); {g.playerName helper} may activate mana abilities"
     | _ => throw "Choose another player to assist (mode), or decline"
   | .assistManaWindow =>
     match answer with
     | .accept | .decline =>
       let g := (g.change (.pending .none)).logMsg
-        s!"{(g.player p).name} finishes activating mana abilities (CR 702.132a)"
+        s!"{g.playerName p} finishes activating mana abilities (CR 702.132a)"
       return g.advanceProposalWindow .afterPhyrexian
     | _ => throw "Activate mana abilities, or pay/decline when done (CR 702.132a)"
   | .assistPay maxGeneric =>
@@ -467,9 +469,9 @@ namespace Game
       let spend := g.proposedManaSpend prop
       g ← g.withProposalActionM .costAction fun g0 =>
         g0.payCost p (ManaCost.ofGeneric k) (spend := spend) (forObject := some prop.spellId)
-      g := g.logMsg s!"{(g.player p).name} pays \{{k}} to assist casting (CR 702.132a)"
+      g := g.logMsg s!"{g.playerName p} pays \{{k}} to assist casting (CR 702.132a)"
     else
-      g := g.logMsg s!"{(g.player p).name} pays 0 mana to assist"
+      g := g.logMsg s!"{g.playerName p} pays 0 mana to assist"
     let newCost := if k > 0 then prop.cost.reduceGeneric k else prop.cost
     g := g.changes #[
       .pending .none,
@@ -496,11 +498,11 @@ namespace Game
       let rest := rem'.extract 1 rem'.size
       return (g.change (.pending (.resolutionChoice nextBidder
         (.chooseOption (.secretBid rest bids' controller trackAllExtremes))))).logMsg
-        s!"{(g.player nextBidder).name} secretly chooses a number"
+        s!"{g.playerName nextBidder} secretly chooses a number"
     else
       let liveBids := bids'.filter (fun (bp, _) => g.stillInGame bp)
       let revealStr := String.intercalate ", "
-        (liveBids.toList.map fun (bp, b) => s!"{(g.player bp).name}: {b}")
+        (liveBids.toList.map fun (bp, b) => s!"{g.playerName bp}: {b}")
       let g := g.logMsg s!"Secret numbers revealed ({revealStr})"
       if liveBids.isEmpty then
         return g.deliverInterpDecline.finishResolutionChoice
@@ -517,21 +519,21 @@ namespace Game
           succeeded := true } with
         | some g' => return g'.finishResolutionChoice
         | none => return g.finishResolutionChoice
-      else if winners.size == 1 then
-        let w := winners[0]!
-        let g := g.logMsg s!"{(g.player w).name} has the highest number ({maxBid})"
+      else if h1 : winners.size = 1 then
+        let w := winners[0]'(by omega)
+        let g := g.logMsg s!"{g.playerName w} has the highest number ({maxBid})"
         match g.deliverStepOutcomeToInterp? { players := #[w], chosenNumber := Int.ofNat maxBid, succeeded := true } with
         | some g' => return g'.finishResolutionChoice
         | none => return g.finishResolutionChoice
       else
         return (g.change (.pending (.resolutionChoice controller
           (.chooseOption (.secretBidWinner winners maxBid))))).logMsg
-          s!"{(g.player controller).name} chooses an opponent tied for the highest number ({maxBid})"
+          s!"{g.playerName controller} chooses an opponent tied for the highest number ({maxBid})"
   | .secretBidWinner tied winningBid =>
     match answer with
     | .mode idx =>
       let some w := tied[idx]? | throw "Choose one of the tied opponents"
-      let g := g.logMsg s!"{(g.player p).name} chooses {(g.player w).name} (highest number {winningBid})"
+      let g := g.logMsg s!"{g.playerName p} chooses {g.playerName w} (highest number {winningBid})"
       match g.deliverStepOutcomeToInterp? { players := #[w], chosenNumber := Int.ofNat winningBid, succeeded := true } with
       | some g' => return g'.finishResolutionChoice
       | none => return g.finishResolutionChoice
@@ -547,13 +549,13 @@ namespace Game
       if spell.zone != .stack then return g.finishResolutionChoice
       let cause := some (g.resolvingOrRuleCause p)
       let (g, oppCopy?) := g.copyStackSpellWithId spell opp (cause := cause)
-      let g := g.logMsg s!"{(g.player p).name} chooses {(g.player opp).name} to copy {g.name spell} (demonstrate)"
+      let g := g.logMsg s!"{g.playerName p} chooses {g.playerName opp} to copy {g.name spell} (demonstrate)"
       let targeted := oppCopy?.any fun cid =>
         ((g.stackEntry? cid).map (!·.targets.isEmpty)).getD false
       if targeted then
         if let some cid := oppCopy? then
           return g.beginResolutionChoice opp (.retargetStackObjects #[cid] 0 #[] true)
-            s!"{(g.player opp).name} may choose new targets for the copy"
+            s!"{g.playerName opp} may choose new targets for the copy"
       return g.finishResolutionChoice
     | .decline =>
       if opponents.isEmpty then return g.finishResolutionChoice
@@ -568,19 +570,19 @@ namespace Game
       if let some aura := g.findObject? auraId then
         if aura.isOnBattlefield then
           if !g.auraObjCanEnchantPlayer opp aura then
-            throw s!"{g.name aura} can't legally enchant {(g.player opp).name}"
+            throw s!"{g.name aura} can't legally enchant {g.playerName opp}"
           g := g.attachAuraToPlayer aura opp (cause := cause)
-      for i in [0:remainingAuras.size] do
-        let nextId := remainingAuras[i]!
+      for h : i in [0:remainingAuras.size] do
+        let nextId := remainingAuras[i]'h.upper
         if let some nextAura := g.findObject? nextId then
           if nextAura.isOnBattlefield then
             let legal := candidatePool.filter (fun q => g.stillInGame q && g.auraObjCanEnchantPlayer q nextAura)
-            if legal.size == 1 then
-              g := g.attachAuraToPlayer nextAura legal[0]! (cause := cause)
+            if h1 : legal.size = 1 then
+              g := g.attachAuraToPlayer nextAura (legal[0]'(by omega)) (cause := cause)
             else if legal.size > 1 then
               let rest := remainingAuras.extract (i + 1) remainingAuras.size
               return g.beginResolutionChoice p (.chooseOption (.attachAuraToPlayer nextId legal rest candidatePool))
-                s!"{(g.player p).name} chooses a player to attach {g.name nextAura} to"
+                s!"{g.playerName p} chooses a player to attach {g.name nextAura} to"
       return g.finishResolutionChoice
     | .decline =>
       if opponents.isEmpty then return g.finishResolutionChoice
@@ -610,7 +612,7 @@ namespace Game
       .proposal (.flashbackCostSpec (some chosen)),
       .proposal (.needsDiscardCard needsDisc),
       .proposal (.cost newCost)]
-    let g := g.logMsg s!"{(g.player p).name} chooses flashback cost {chosen.toNotation} (CR 702.34a)"
+    let g := g.logMsg s!"{g.playerName p} chooses flashback cost {chosen.toNotation} (CR 702.34a)"
     return g.advanceProposalWindow .entry
   | _ => throw "Choose a flashback cost (mode)"
 
@@ -631,14 +633,14 @@ namespace Game
         .pending .none,
         .proposal (.gyCastAnnounced true),
         .proposal (.cost newCost)]
-      let g := g.logMsg s!"{(g.player p).name} chooses to cast {g.name spell} from their graveyard (CR 601.2b)"
+      let g := g.logMsg s!"{g.playerName p} chooses to cast {g.name spell} from their graveyard (CR 601.2b)"
       return g.advanceProposalWindow .entry
     | .flashback cs =>
       let needsDisc := Game.flashbackRequiresDiscard cs
       if needsDisc && (g.discardableHandIds p).isEmpty then
         throw s!"{g.name spell}'s flashback cost requires discarding a card"
       if !g.canPayLife p cs.payLife then
-        throw s!"{(g.player p).name} cannot pay {cs.toNotation}"
+        throw s!"{g.playerName p} cannot pay {cs.toNotation}"
       let g := g.record (GameEvent.announced g.turnNumber prop.spellId (costs := #[.flashback]))
       let g :=
         if prop.hadFlashbackPerm then
@@ -666,11 +668,11 @@ namespace Game
         .proposal (.alternativeCost true),
         .proposal (.altCostAnnounced true),
         .proposal (.cost newCost)]
-      let g := g.logMsg s!"{(g.player p).name} chooses flashback ({cs.toNotation}) (CR 601.2b / 702.34a)"
+      let g := g.logMsg s!"{g.playerName p} chooses flashback ({cs.toNotation}) (CR 601.2b / 702.34a)"
       return g.advanceProposalWindow .entry
     | .escape cs =>
       if !g.escapeCostPayable p prop.spellId rawFace cs then
-        throw s!"{(g.player p).name} cannot pay {cs.toNotation}"
+        throw s!"{g.playerName p} cannot pay {cs.toNotation}"
       let g := g.record (GameEvent.announced g.turnNumber prop.spellId (costs := #[.escape]))
       let spell' := (g.findObject? prop.spellId).getD spell
       let prop' : ProposedSpell :=
@@ -692,11 +694,11 @@ namespace Game
         .proposal (.payLife cs.payLife),
         .proposal (.alternativeCost true),
         .proposal (.cost newCost)]
-      let g := g.logMsg s!"{(g.player p).name} chooses escape ({cs.toNotation}) (CR 601.2b / 702.138a)"
+      let g := g.logMsg s!"{g.playerName p} chooses escape ({cs.toNotation}) (CR 601.2b / 702.138a)"
       return g.advanceProposalWindow .entry
     | .mayhem cs =>
       if !g.canPayLife p cs.payLife then
-        throw s!"{(g.player p).name} cannot pay {cs.toNotation}"
+        throw s!"{g.playerName p} cannot pay {cs.toNotation}"
       let spell' := (g.findObject? prop.spellId).getD spell
       let prop' : ProposedSpell :=
         { prop with
@@ -717,14 +719,14 @@ namespace Game
         .proposal (.payLife cs.payLife),
         .proposal (.alternativeCost true),
         .proposal (.cost newCost)]
-      let g := g.logMsg s!"{(g.player p).name} chooses mayhem ({cs.toNotation}) (CR 601.2b / 702.187b)"
+      let g := g.logMsg s!"{g.playerName p} chooses mayhem ({cs.toNotation}) (CR 601.2b / 702.187b)"
       return g.advanceProposalWindow .entry
     | .selfGraveyardExtra cs =>
       let needsDisc := cs.items.any fun | .discard .. => true | _ => false
       if needsDisc && (g.discardableHandIds p).isEmpty then
         throw s!"{g.name spell} requires discarding a card"
       if !g.canPayLife p cs.payLife then
-        throw s!"{(g.player p).name} cannot pay {cs.toNotation}"
+        throw s!"{g.playerName p} cannot pay {cs.toNotation}"
       let prop' : ProposedSpell :=
         { prop with
           gyCastAnnounced := true
@@ -738,7 +740,7 @@ namespace Game
         .proposal (.needsDiscardCard (prop.needsDiscardCard || needsDisc)),
         .proposal (.payLife cs.payLife),
         .proposal (.cost newCost)]
-      let g := g.logMsg s!"{(g.player p).name} casts {g.name spell} from their graveyard (CR 601.2b)"
+      let g := g.logMsg s!"{g.playerName p} casts {g.name spell} from their graveyard (CR 601.2b)"
       return g.advanceProposalWindow .entry
   | _ => throw "Choose how to cast the spell from your graveyard (mode)"
 
@@ -795,7 +797,7 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
           isCopy := true
         }
         let g := g.record (GameEvent.created g.turnNumber p (g.snapshot copyObj) (cause := cause))
-        let g := g.logMsg s!"{(g.player p).name} chooses {chosen.name} and creates a copy of it"
+        let g := g.logMsg s!"{g.playerName p} chooses {chosen.name} and creates a copy of it"
         .ok (g.change (.pending (.resolutionChoice p (.castDuringResolution {
           eligible := #[copyId]
           withoutPaying := false
@@ -820,7 +822,7 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
           | some sid =>
             if (g.findObject? sid).isSome then g.changeObject sid (.chosenName (some trimmed)) else g
           | none => g
-        let g := g.logMsg s!"{(g.player p).name} chooses {trimmed}"
+        let g := g.logMsg s!"{g.playerName p} chooses {trimmed}"
         match g.deliverStepOutcomeToInterp? { chosenName? := some trimmed, succeeded := true } with
         | some g' => .ok g'.finishResolutionChoice
         | none => .ok g.finishResolutionChoice
@@ -853,13 +855,13 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
     | none => .error s!"Choose whether to behold a {quality} (accept/mode 0, or decline/mode 1)"
     | some true =>
       if (g.beholdQualityCandidates p quality).isEmpty then
-        .error s!"{(g.player p).name} has no {quality} to behold"
+        .error s!"{g.playerName p} has no {quality} to behold"
       else
         let g := g.changes #[
           .pending .none,
           .proposal (.optionalBeholdAnnounced true),
           .proposal (.needsBehold (some quality))]
-        let g := g.logMsg s!"{(g.player p).name} chooses to behold a {quality} as an additional cost (CR 601.2b)"
+        let g := g.logMsg s!"{g.playerName p} chooses to behold a {quality} as an additional cost (CR 601.2b)"
         .ok (g.advanceProposalWindow .afterAdditionalCost)
     | some false =>
       let g := g.changes #[
@@ -913,7 +915,7 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
         if card.zone == .hand p then
           let cause := EventCause.gameRule .triggeredAbility
           let g := g.record (GameEvent.revealed g.turnNumber p #[cardId] (cause := some cause))
-          let g := g.logMsg s!"{(g.player p).name} reveals {g.name card} for its miracle trigger (CR 702.94a)"
+          let g := g.logMsg s!"{g.playerName p} reveals {g.name card} for its miracle trigger (CR 702.94a)"
           let wt : WaitingTrigger := {
             controller := p
             source := card

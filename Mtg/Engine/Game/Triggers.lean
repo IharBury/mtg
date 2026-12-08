@@ -57,7 +57,7 @@ def beginTriggerModeChoice (g : Game) (p : PlayerId) (obj : GameObject)
     let g := g.changes #[
       .object obj.id (.abilityEffect (some noop)),
       .stackEntry obj.id (.targetsAnnounced true)]
-    g.logMsg s!"{(g.player p).name} chooses 0 modes for {g.name obj} (CR 603.3c)"
+    g.logMsg s!"{g.playerName p} chooses 0 modes for {g.name obj} (CR 603.3c)"
   else
     let prompt := ModeChoiceTarget.triggerModePrompt minTotal maxEff 0
     let what :=
@@ -69,7 +69,7 @@ def beginTriggerModeChoice (g : Game) (p : PlayerId) (obj : GameObject)
       else s!"{minTotal} to {maxEff} modes"
     g.beginResolutionChoice p
       (.chooseOption (.mode (.stackTrigger obj.id minTotal maxEff #[]) #[] prompt))
-      s!"{(g.player p).name} chooses {what} for {g.name obj} (CR 603.3c)"
+      s!"{g.playerName p} chooses {what} for {g.name obj} (CR 603.3c)"
 
 /-- Put a triggered ability of `source` onto the stack (CR 603.3). A modal
 ability's modes are chosen as it is put on the stack (CR 603.3c). -/
@@ -129,84 +129,89 @@ def putTriggeredAbilityOnStack (g : Game) (controller : PlayerId) (source : Game
       triggerCauseController := causeController.orElse (fun _ => cause.bind g.controllerOf)
       triggerCausePlayers := causePlayers
       triggerCausePower := cause.bind (fun c =>
-        if (g.findObject? c.id).any (·.isOnBattlefield) then some (g.power (g.object! c.id))
-        else (g.lastKnownPowerOf? c.id).orElse (fun _ => some (g.power c)))
+        match g.findObject? c.id with
+        | some cur =>
+          if cur.isOnBattlefield then some (g.power cur)
+          else (g.lastKnownPowerOf? c.id).orElse (fun _ => some (g.power c))
+        | none => (g.lastKnownPowerOf? c.id).orElse (fun _ => some (g.power c)))
       triggerCauseStatus := cause.map (·.status)
       triggerCauseCounters := causeCounters
     }
     let g := g.record (GameEvent.triggerPutOnStack g.turnNumber newId srcSnap controller
       (spec := spec) (cause := eventCause))
-    let obj := g.object! newId
-    let srcLabel := if srcIdOpt.isNone then source.name else srcSnap.name
-    let g := g.logMsg s!"{srcLabel}'s {event} is put on the stack"
-    let modal? := (obj.abilityEffect.bind (·.modalSpec?)).orElse (fun _ =>
-      if abilityEffectOverride.isSome then none else ab.modalSpec?)
-    match modal? with
+    match g.findObject? newId with
     | none => g
-    | some ms =>
-      if ms.chooseAtResolution then g
-      else if ms.maxModes == .eventAmount || ms.maxModes == .chosenX then
-        let cap : Nat :=
-          if ms.maxModes == .eventAmount then
-            (lastKnownPower.map Int.toNat).getD 0
+    | some obj =>
+      let srcLabel := if srcIdOpt.isNone then source.name else srcSnap.name
+      let g := g.logMsg s!"{srcLabel}'s {event} is put on the stack"
+      let modal? := (obj.abilityEffect.bind (·.modalSpec?)).orElse (fun _ =>
+        if abilityEffectOverride.isSome then none else ab.modalSpec?)
+      match modal? with
+      | none => g
+      | some ms =>
+        if ms.chooseAtResolution then g
+        else if ms.maxModes == .eventAmount || ms.maxModes == .chosenX then
+          let cap : Nat :=
+            if ms.maxModes == .eventAmount then
+              (lastKnownPower.map Int.toNat).getD 0
+            else
+              (source.chosenX.orElse (fun _ => g.chosenXOf? source.id)).getD 0
+          g.beginTriggerModeChoice controller obj 0 cap
+        else if ms.unusedThisTurn || ms.unusedEver then
+          let lifetime := ms.unusedEver
+          let memory :=
+            match srcIdOpt with
+            | some sid => if lifetime then g.modesChosenEver sid else g.modesChosenThisTurn sid
+            | none => #[]
+          let available := (List.range ms.modes.size).toArray.filter (fun m =>
+            !memory.contains m && (ms.modes[m]?.any (g.triggerModeChoosable controller obj)))
+          let allChosen := (List.range ms.modes.size).all (memory.contains ·)
+          if available.isEmpty then
+            let objName := g.name obj
+            let g := g.ceaseToExist obj.id (cause := some (.gameRule .noLegalMode))
+            let allDesc := if ms.modes.size == 3 then "all three modes" else "all modes"
+            let scopeDesc := if lifetime then "" else " this turn"
+            let msg :=
+              if !allChosen then
+                s!"no legal mode can be chosen. {objName} is removed from the stack (CR 603.3c)"
+              else
+                s!"{allDesc} have been chosen{scopeDesc}. {objName} is removed from the stack (CR 603.3c)"
+            g.logMsg msg
           else
-            (source.chosenX.orElse (fun _ => g.chosenXOf? source.id)).getD 0
-        g.beginTriggerModeChoice controller obj 0 cap
-      else if ms.unusedThisTurn || ms.unusedEver then
-        let lifetime := ms.unusedEver
-        let memory :=
-          match srcIdOpt with
-          | some sid => if lifetime then g.modesChosenEver sid else g.modesChosenThisTurn sid
-          | none => #[]
-        let available := (List.range ms.modes.size).toArray.filter (fun m =>
-          !memory.contains m && (ms.modes[m]?.any (g.triggerModeChoosable controller obj)))
-        let allChosen := (List.range ms.modes.size).all (memory.contains ·)
-        if available.isEmpty then
-          let objName := g.name obj
-          let g := g.ceaseToExist obj.id (cause := some (.gameRule .noLegalMode))
-          let allDesc := if ms.modes.size == 3 then "all three modes" else "all modes"
-          let scopeDesc := if lifetime then "" else " this turn"
-          let msg :=
-            if !allChosen then
-              s!"no legal mode can be chosen. {objName} is removed from the stack (CR 603.3c)"
-            else
-              s!"{allDesc} have been chosen{scopeDesc}. {objName} is removed from the stack (CR 603.3c)"
-          g.logMsg msg
+            let prompt :=
+              if lifetime then
+                s!"{g.playerName controller} chooses a mode that hasn't been chosen (CR 603.3c)"
+              else
+                s!"{g.playerName controller} chooses a mode that hasn't been chosen this turn (CR 603.3c)"
+            g.beginResolutionChoice controller
+              (.chooseOption (.mode (.stackTriggerUnused obj.id srcIdOpt lifetime) available
+                s!"choose an unused mode {available}"))
+              prompt
         else
-          let prompt :=
-            if lifetime then
-              s!"{(g.player controller).name} chooses a mode that hasn't been chosen (CR 603.3c)"
-            else
-              s!"{(g.player controller).name} chooses a mode that hasn't been chosen this turn (CR 603.3c)"
-          g.beginResolutionChoice controller
-            (.chooseOption (.mode (.stackTriggerUnused obj.id srcIdOpt lifetime) available
-              s!"choose an unused mode {available}"))
-            prompt
-      else
-        let env : EvalEnv := {
-          controller
-          sourceId := srcIdOpt
-          sourceSnapshot := some srcSnap
-          triggerSubjectId := (cause.map (·.id)).orElse (fun _ => causeId)
-          triggerSubjectIds := causeIds
-          chosenX := (source.chosenX.orElse (fun _ => g.chosenXOf? source.id)).getD 0
-          eventAmount := lastKnownPower.getD 0
-        }
-        let (minExpr, maxExpr) :=
-          match ms.altCountIf? with
-          | some (cond, altMin, altMax) =>
-            if EvalExpr.evalCondition g env cond then (altMin, altMax)
-            else (ms.minModes, ms.maxModes)
-          | none => (ms.minModes, ms.maxModes)
-        let minTotal := (EvalExpr.evalValue g env minExpr).toNat
-        let maxTotal := max minTotal (EvalExpr.evalValue g env maxExpr).toNat
-        if ms.randomUnless?.any (fun c => !EvalExpr.evalCondition g env c) && ms.modes.size > 0 then
-          g.withContinuationFrame fun g =>
-            g.changes #[
-              .pending (.resolveRandom (.chooseIndex ms.modes.size)),
-              .afterRandom (.chooseRandomTriggerMode controller obj.id none)]
-        else
-          g.beginTriggerModeChoice controller obj minTotal maxTotal
+          let env : EvalEnv := {
+            controller
+            sourceId := srcIdOpt
+            sourceSnapshot := some srcSnap
+            triggerSubjectId := (cause.map (·.id)).orElse (fun _ => causeId)
+            triggerSubjectIds := causeIds
+            chosenX := (source.chosenX.orElse (fun _ => g.chosenXOf? source.id)).getD 0
+            eventAmount := lastKnownPower.getD 0
+          }
+          let (minExpr, maxExpr) :=
+            match ms.altCountIf? with
+            | some (cond, altMin, altMax) =>
+              if EvalExpr.evalCondition g env cond then (altMin, altMax)
+              else (ms.minModes, ms.maxModes)
+            | none => (ms.minModes, ms.maxModes)
+          let minTotal := (EvalExpr.evalValue g env minExpr).toNat
+          let maxTotal := max minTotal (EvalExpr.evalValue g env maxExpr).toNat
+          if ms.randomUnless?.any (fun c => !EvalExpr.evalCondition g env c) && ms.modes.size > 0 then
+            g.withContinuationFrame fun g =>
+              g.changes #[
+                .pending (.resolveRandom (.chooseIndex ms.modes.size)),
+                .afterRandom (.chooseRandomTriggerMode controller obj.id none)]
+          else
+            g.beginTriggerModeChoice controller obj minTotal maxTotal
 
 /-- True when this trigger would be put on the stack with no legal target (CR 603.3d). -/
 def triggerHasNoLegalTarget (g : Game) (controller : PlayerId) (ab : TriggeredAbility)
@@ -322,8 +327,8 @@ def addLoreAfterDrawStepIds (g : Game) (sagaIds : Array ObjectId) : Game :=
   Id.run do
     let mut g := g
     let mut idx := 0
-    while idx < sagaIds.size do
-      let sid := sagaIds[idx]!
+    while h : idx < sagaIds.size do
+      let sid := sagaIds[idx]'h
       idx := idx + 1
       match g.findObject? sid with
       | some o =>
@@ -362,65 +367,89 @@ def becomeTapped (g : Game) (o : GameObject)
       (cause := g.resolveOptionalCause cause (fallbackCtrl := g.controllerOf o))
     (g.record happened).logMsg s!"{oName} becomes tapped"
 
+private def promptTriggerTargetsLoop (fuel : Nat) (g : Game) : Game :=
+  match fuel with
+  | 0 => g
+  | fuel + 1 =>
+    match g.triggerNeedingTargets with
+    | some e =>
+      if g.pending != .none then g
+      else
+        let atRandomSlot? : Option (GameObject × TargetSlot) :=
+          (g.findObject? e.objectId).bind fun o =>
+            let spec : TargetSpec :=
+              (o.abilityEffect.map (·.effectiveTargetSpec)).orElse
+                (fun _ => o.triggeredAbility.map (·.targetSpec)) |>.getD .none
+            let curPos := e.targets.size
+            (spec.slots[curPos]?).bind fun slot =>
+              if slot.atRandom then some (o, slot) else none
+        match atRandomSlot? with
+        | some (o, slot) =>
+          let legal := g.legalTargetsForSlot e.controller slot o.sourceId (some e.objectId)
+            (e.targets.map fun t => #[t])
+          let legalIds := legal.filterMap fun
+            | .permanent id | .card id => some id
+            | _ => none
+          if legalIds.isEmpty then
+            let g := g.ceaseToExist e.objectId (cause := some (.gameRule .noLegalMode))
+            promptTriggerTargetsLoop fuel
+              (g.logMsg s!"{g.name o} has no legal target and is removed from the stack (CR 603.3d)")
+          else if h1 : legalIds.size = 1 then
+            let chosenId := legalIds[0]'(by omega)
+            let chosenObj? := g.findObject? chosenId
+            let tgt : Target :=
+              if chosenObj?.any (·.isOnBattlefield) then .permanent chosenId
+              else .card chosenId
+            let newTargets := e.targets.push tgt
+            let g := g.record (GameEvent.targeted g.turnNumber e.objectId newTargets
+              (division := e.dividedDamage) (skippedOptionalSlots := e.skippedOptionalSlots))
+            let spec : TargetSpec :=
+              (o.abilityEffect.map (·.effectiveTargetSpec)).orElse
+                (fun _ => o.triggeredAbility.map (·.targetSpec)) |>.getD .none
+            let g :=
+              if newTargets.size + e.skippedOptionalSlots.size ≥ spec.totalPositions then
+                g.change (.stackEntry e.objectId (.targetsAnnounced true))
+              else g
+            let chosenName :=
+              match hobj : g.findObject? chosenId with
+              | some _ => g.name (g.object chosenId (g.findObject?_some_hasObject hobj))
+              | none => (chosenObj?.map g.name).getD (toString chosenId)
+            promptTriggerTargetsLoop fuel
+              (g.logMsg s!"{g.name o} targets {chosenName} at random")
+          else
+            g.withContinuationFrame fun g =>
+              g.changes #[
+                .pending (.resolveRandom (.chooseObject legalIds)),
+                .afterRandom (.chooseRandomTriggerTarget e.controller e.objectId none)]
+        | none =>
+          let msg :=
+            match (g.findObject? e.objectId).bind (fun o =>
+                o.abilityEffect.bind (·.targets.divisionInfo?) <|>
+                  o.triggeredAbility.bind (·.targetSpec.divisionInfo?)) with
+            | some (.damage, n, maxTargets) =>
+              s!"{g.playerName e.controller} must divide {n} damage among one to {maxTargets} targets (CR 603.3d / 601.2d)"
+            | some (.counters k, n, maxTargets) =>
+              s!"{g.playerName e.controller} must distribute {k.countersPhrase n} among one to {maxTargets} targets (CR 603.3d / 601.2d)"
+            | none =>
+              s!"{g.playerName e.controller} must choose a target (CR 603.3d / 601.2c)"
+          (g.change (.pending (.chooseTargets e.controller))).logMsg msg
+    | none => g
+
 /-- If a stacked triggered ability still needs targets, prompt its controller
 (CR 603.3d / 601.2c), or initiate random target selection for `TargetSlot.atRandom` (Power Pack). -/
-partial def promptTriggerTargetsIfNeeded (g : Game) : Game :=
-  match g.triggerNeedingTargets with
-  | some e =>
-    if g.pending != .none then g
-    else
-      let atRandomSlot? : Option (GameObject × TargetSlot) :=
-        (g.findObject? e.objectId).bind fun o =>
+def promptTriggerTargetsIfNeeded (g : Game) : Game :=
+  let fuel :=
+    g.stack.foldl (fun acc e =>
+      let pos :=
+        match g.findObject? e.objectId with
+        | some o =>
           let spec : TargetSpec :=
             (o.abilityEffect.map (·.effectiveTargetSpec)).orElse
               (fun _ => o.triggeredAbility.map (·.targetSpec)) |>.getD .none
-          let curPos := e.targets.size
-          (spec.slots[curPos]?).bind fun slot =>
-            if slot.atRandom then some (o, slot) else none
-      match atRandomSlot? with
-      | some (o, slot) =>
-        let legal := g.legalTargetsForSlot e.controller slot o.sourceId (some e.objectId)
-          (e.targets.map fun t => #[t])
-        let legalIds := legal.filterMap fun
-          | .permanent id | .card id => some id
-          | _ => none
-        if legalIds.isEmpty then
-          let g := g.ceaseToExist e.objectId (cause := some (.gameRule .noLegalMode))
-          (g.logMsg s!"{g.name o} has no legal target and is removed from the stack (CR 603.3d)").promptTriggerTargetsIfNeeded
-        else if legalIds.size == 1 then
-          let chosenId := legalIds[0]!
-          let tgt : Target :=
-            if (g.findObject? chosenId).any (·.isOnBattlefield) then .permanent chosenId
-            else .card chosenId
-          let newTargets := e.targets.push tgt
-          let g := g.record (GameEvent.targeted g.turnNumber e.objectId newTargets
-            (division := e.dividedDamage) (skippedOptionalSlots := e.skippedOptionalSlots))
-          let spec : TargetSpec :=
-            (o.abilityEffect.map (·.effectiveTargetSpec)).orElse
-              (fun _ => o.triggeredAbility.map (·.targetSpec)) |>.getD .none
-          let g :=
-            if newTargets.size + e.skippedOptionalSlots.size ≥ spec.totalPositions then
-              g.change (.stackEntry e.objectId (.targetsAnnounced true))
-            else g
-          (g.logMsg s!"{g.name o} targets {g.name (g.object! chosenId)} at random").promptTriggerTargetsIfNeeded
-        else
-          g.withContinuationFrame fun g =>
-            g.changes #[
-              .pending (.resolveRandom (.chooseObject legalIds)),
-              .afterRandom (.chooseRandomTriggerTarget e.controller e.objectId none)]
-      | none =>
-        let msg :=
-          match (g.findObject? e.objectId).bind (fun o =>
-              o.abilityEffect.bind (·.targets.divisionInfo?) <|>
-                o.triggeredAbility.bind (·.targetSpec.divisionInfo?)) with
-          | some (.damage, n, maxTargets) =>
-            s!"{(g.player e.controller).name} must divide {n} damage among one to {maxTargets} targets (CR 603.3d / 601.2d)"
-          | some (.counters k, n, maxTargets) =>
-            s!"{(g.player e.controller).name} must distribute {k.countersPhrase n} among one to {maxTargets} targets (CR 603.3d / 601.2d)"
-          | none =>
-            s!"{(g.player e.controller).name} must choose a target (CR 603.3d / 601.2c)"
-        (g.change (.pending (.chooseTargets e.controller))).logMsg msg
-  | none => g
+          spec.totalPositions
+        | none => 0
+      acc + 1 + pos) 0 + 1
+  promptTriggerTargetsLoop fuel g
 
 /-- CR 603.3b: part 1 is every waiting trigger whose condition is not another
 ability triggering; part 2 is the remainder. -/
@@ -448,7 +477,7 @@ def nextTriggerStackingPlayer? (g : Game) : Option PlayerId :=
 
 /-- Remove `wt` from the waiting list. -/
 def removeWaitingTrigger (g : Game) (wt : WaitingTrigger) : Game :=
-  match g.waitingTriggers.findIdx? (fun w =>
+  match h : g.waitingTriggers.findIdx? (fun w =>
     w.controller == wt.controller && w.source.id == wt.source.id &&
       w.ability == wt.ability && w.pattern == wt.pattern &&
       w.causeId == wt.causeId && w.causeIds == wt.causeIds &&
@@ -460,7 +489,9 @@ def removeWaitingTrigger (g : Game) (wt : WaitingTrigger) : Game :=
       w.abilityEffect == wt.abilityEffect &&
       w.isReflexive == wt.isReflexive) with
   | none => g
-  | some i => g.change (.waitingTriggers (g.waitingTriggers.eraseIdx! i))
+  | some i =>
+    let hi : i < g.waitingTriggers.size := (Array.findIdx?_eq_some_iff_getElem.mp h).1
+    g.change (.waitingTriggers (g.waitingTriggers.eraseIdx i hi))
 
 /-- Put one waiting trigger on the stack. A trigger queued without
 `checked := true` is checked here for “only once each turn” (CR 603.2h) and
@@ -526,21 +557,21 @@ def putTriggerBatch (g : Game) (wts : Array WaitingTrigger) : Game :=
     Id.run do
       let mut g := g
       for i in [0:wts.size] do
-        let wt := wts[i]!
-        g := g.removeWaitingTrigger wt
-        let beforeSize := g.waitingTriggers.size
-        g := g.putWaitingTrigger wt wt.pattern
-        if g.pending != .none then
-          let rem := wts.extract (i + 1) wts.size
-          if !rem.isEmpty then
-            let prependedCount := g.waitingTriggers.size - beforeSize
-            let prepended := g.waitingTriggers.extract 0 prependedCount
-            g := g.change (.waitingTriggers (g.waitingTriggers.extract prependedCount g.waitingTriggers.size))
-            for r in rem do
-              g := g.removeWaitingTrigger r
-            let orderedRem := rem.map ({ · with ordered := true })
-            g := g.change (.waitingTriggers (prepended ++ orderedRem ++ g.waitingTriggers))
-          return g
+        if let some wt := wts[i]? then
+          g := g.removeWaitingTrigger wt
+          let beforeSize := g.waitingTriggers.size
+          g := g.putWaitingTrigger wt wt.pattern
+          if g.pending != .none then
+            let rem := wts.extract (i + 1) wts.size
+            if !rem.isEmpty then
+              let prependedCount := g.waitingTriggers.size - beforeSize
+              let prepended := g.waitingTriggers.extract 0 prependedCount
+              g := g.change (.waitingTriggers (g.waitingTriggers.extract prependedCount g.waitingTriggers.size))
+              for r in rem do
+                g := g.removeWaitingTrigger r
+              let orderedRem := rem.map ({ · with ordered := true })
+              g := g.change (.waitingTriggers (prepended ++ orderedRem ++ g.waitingTriggers))
+            return g
       return g.promptTriggerTargetsIfNeeded
 
 /-- Start scrying `n` as a keyword action (CR 701.22).
@@ -549,17 +580,19 @@ def beginScry (g : Game) (p : PlayerId) (n : Nat) : Game :=
   g.withContinuationFrame fun g =>
     if !g.stillInGame p then g
     else
-      let pl := g.player p
-      let count := min n pl.library.size
-      if n == 0 then
-        g.logMsg s!"{pl.name} scries {n} (no cards to look at)"
-      else if count == 0 then
-        let happened :=
-          GameEvent.looked g.turnNumber p 0 false n (cause := some (g.resolvingOrRuleCause p))
-        let g := g.record happened
-        g.logMsg s!"{pl.name} scries {n} (no cards to look at)"
-      else
-        (g.changes #[.pending (.scry p count n), .surveilReturnMvAtMost none]).logMsg s!"{pl.name} scries {n}"
+      match g.findPlayer? p with
+      | none => g
+      | some pl =>
+        let count := min n pl.library.size
+        if n == 0 then
+          g.logMsg s!"{pl.name} scries {n} (no cards to look at)"
+        else if count == 0 then
+          let happened :=
+            GameEvent.looked g.turnNumber p 0 false n (cause := some (g.resolvingOrRuleCause p))
+          let g := g.record happened
+          g.logMsg s!"{pl.name} scries {n} (no cards to look at)"
+        else
+          (g.changes #[.pending (.scry p count n), .surveilReturnMvAtMost none]).logMsg s!"{pl.name} scries {n}"
 
 /-- Scry `scryN`, then draw `drawN`. An empty library draws immediately.
 The draw waits on `pendingDrawAfterScry` while the scry choice is open. -/

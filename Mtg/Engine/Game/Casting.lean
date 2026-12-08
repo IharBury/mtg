@@ -99,7 +99,7 @@ def spellCastRuleForbiddenError? (g : Game) (p : PlayerId) (card : GameObject) (
                     EvalExpr.evalObjectPred g env spellView pred then
                   let castSoFar := g.countMatchingSpellsCastThisTurn p env pred
                   if castSoFar >= limit then
-                    return some s!"{(g.player p).name} can't cast more than {limit} matching spell(s) each turn ({g.name o})"
+                    return some s!"{g.playerName p} can't cast more than {limit} matching spell(s) each turn ({g.name o})"
               | _ => pure ()
         | _ => pure ()
   return none
@@ -495,7 +495,7 @@ def canPayAnnouncedAdditionalWith (g : Game) (p : PlayerId) (o : GameObject)
           canPayMana payObj rawFace cost
         | .behold quality =>
           (g.permanentsOf p).any (fun perm => g.hasSubtype perm quality) ||
-            (g.player p).hand.any (fun id =>
+            (((g.findPlayer? p).map (·.hand)).getD #[]).any (fun id =>
               id != o.id && (g.findObject? id).any (fun card => isDiscardableCard card && g.hasSubtype card quality))
         | .sacrifice _ (.filter pred) =>
           (g.permanentsOf p).any (fun perm =>
@@ -1042,7 +1042,7 @@ def tapPreservesPostManaCosts (g : Game) (p : PlayerId) (prop : ProposedSpell)
     | none => true
     | some quality =>
       (g.permanentsOf p).any (fun o => g.hasSubtype o quality) ||
-        (g.player p).hand.any (fun id =>
+        (((g.findPlayer? p).map (·.hand)).getD #[]).any (fun id =>
           id != prop.spellId &&
             (g.findObject? id).any (fun card => isDiscardableCard card && g.hasSubtype card quality))
   if !teamworkOk || !beholdOk then false
@@ -1111,7 +1111,7 @@ def payCost (g : Game) (p : PlayerId) (cost : ManaCost)
     (forObject : Option ObjectId := none)
     (forSource? : Option ObjectId := none) :
     Except String Game := do
-  let pl := g.player p
+  let some pl := g.findPlayer? p | throw "no such player"
   let effSpend := g.withSpendAsAnyColor p spend (forSource? := forSource?)
   match pl.manaPool.payUnits? cost effSpend with
   | none => throw s!"{pl.name} cannot pay {cost}"

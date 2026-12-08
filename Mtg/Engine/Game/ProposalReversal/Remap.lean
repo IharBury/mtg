@@ -80,6 +80,7 @@ def remapProposalRepEffKind (ro : ObjectId → ObjectId) :
   | .entersAsCopyCreatureUntilEot tid => .entersAsCopyCreatureUntilEot (ro tid)
   | .asEntersAttachAura hid => .asEntersAttachAura (ro hid)
   | .dredgeDraw cid n => .dredgeDraw (ro cid) n
+  | .devourSacrifice instIdx sacId => .devourSacrifice instIdx (ro sacId)
   | k => k
 
 def remapProposalRepId (ro : ObjectId → ObjectId) (r : ReplacementId) : ReplacementId :=
@@ -118,7 +119,7 @@ def remapProposalRepKind (ro : ObjectId → ObjectId) : ReplacementKind → Repl
   | .modifyCountersPut oid k a m sc? bp? => .modifyCountersPut (oid.map ro) k a m sc? bp?
   | .exileInsteadOfStackLeave oid => .exileInsteadOfStackLeave (oid.map ro)
   | .reboundExile oid p => .reboundExile (ro oid) p
-  | .exileInsteadOfGraveyard oid w => .exileInsteadOfGraveyard (oid.map ro) w
+  | .exileInsteadOfGraveyard oid w wc? => .exileInsteadOfGraveyard (oid.map ro) w wc?
   | .shieldCounterDestroy oid => .shieldCounterDestroy (ro oid)
   | .addNoncombatDamage src b => .addNoncombatDamage (src.map ro) b
   | .multiplyDamage src f => .multiplyDamage (src.map ro) f
@@ -126,6 +127,9 @@ def remapProposalRepKind (ro : ObjectId → ObjectId) : ReplacementKind → Repl
   | .dredgeDraw p cid n => .dredgeDraw p (ro cid) n
   | .redirectDamageToPermanent fr oid p => .redirectDamageToPermanent fr (ro oid) p
   | .exileIfLeavesBattlefield oid => .exileIfLeavesBattlefield (ro oid)
+  | .regenerateDestroy oid => .regenerateDestroy (ro oid)
+  | .devourSacrifice oid instIdx sacId => .devourSacrifice (ro oid) instIdx (ro sacId)
+  | .devourDone oid instIdx devourN => .devourDone (ro oid) instIdx devourN
   | k => k
 
 def remapProposalPrevKind (ro : ObjectId → ObjectId) : PreventionKind → PreventionKind
@@ -145,6 +149,7 @@ def remapProposalDuration (ro : ObjectId → ObjectId) : EffectDuration → Effe
   | .whileSourceHasCounter s k => .whileSourceHasCounter (ro s) k
   | .whileControlledBy s p => .whileControlledBy (ro s) p
   | .whileInZone o z => .whileInZone (ro o) z
+  | .untilControllersNextUntap o => .untilControllersNextUntap (ro o)
   | .untilAnotherExiledWith s => .untilAnotherExiledWith (ro s)
   | d => d
 
@@ -278,6 +283,7 @@ def remapProposalContinuationChange (ro : ObjectId → ObjectId) (re : EffectId 
   | .stagedAttackTokenBatches v => .stagedAttackTokenBatches (v.map (fun b =>
       { b with
         attackingTarget := b.attackingTarget.map (remapProposalAttackTarget ro)
+        attachToHost := b.attachToHost.map ro
         cause := b.cause.map (remapProposalCause ro re) }))
   | .stashedCause v => .stashedCause (v.map (remapProposalCause ro re))
   | .resolvingSpell v => .resolvingSpell (v.map ro)

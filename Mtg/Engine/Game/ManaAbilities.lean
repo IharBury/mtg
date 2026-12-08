@@ -28,7 +28,7 @@ def finishManaAbilityMountainTrigger (g : Game) (p : PlayerId) (_id : ObjectId) 
     if !extraUnits.isEmpty then
       let extraRed := extraUnits.size
       (g.addManaUnits p extraUnits (cause := some (.gameRule .abilityActivated))).logMsg
-        (s!"{(g.player p).name} adds an additional " ++ String.join (List.replicate extraRed "{R}"))
+        (s!"{g.playerName p} adds an additional " ++ String.join (List.replicate extraRed "{R}"))
     else g
 
 def applyTriggeredTapForMana (g : Game) (p : PlayerId) (srcSnap : EventObject)
@@ -40,7 +40,7 @@ def applyTriggeredTapForMana (g : Game) (p : PlayerId) (srcSnap : EventObject)
       else
         let shown := String.join (units.toList.map (fun u => toString u.mana))
         (g.addManaUnits trigCtrl units (cause := some (.gameRule .abilityActivated))).logMsg
-          s!"{(g.player trigCtrl).name} adds an additional {shown}") g
+          s!"{g.playerName trigCtrl} adds an additional {shown}") g
 
 private def departedSinceOptionalCkpt (g : Game) (ckpt? : Option ProposalCheckpoint)
     (seed : Array PlayerId := #[]) : Array PlayerId :=
@@ -147,12 +147,12 @@ def finishActivateManaAbilityPostSacWith (g : Game) (drain : TrampolineDrain) (p
       | none => ""
     let restrNote := ManaSpendRestriction.note restriction
     g :=
-      if mana.isEmpty then g.logMsg s!"{(g.player p).name} {verb} {oname} but adds no mana"
-      else g.logMsg s!"{(g.player p).name} {verb} {oname} for {produced}{restrNote}"
+      if mana.isEmpty then g.logMsg s!"{g.playerName p} {verb} {oname} but adds no mana"
+      else g.logMsg s!"{g.playerName p} {verb} {oname} for {produced}{restrNote}"
     if tap && !mana.isEmpty then
       g := g.applyTriggeredTapForMana p srcSnap mana
   else
-    g := g.logMsg s!"{(g.player p).name} {verb} {oname}'s mana ability"
+    g := g.logMsg s!"{g.playerName p} {verb} {oname}'s mana ability"
   if tap then
     g := match g.proposedSpell with
       | some _ => g.changeProposal (.pushTapped id)
@@ -301,7 +301,7 @@ private def finishActivateManaAbilityPicksCore (g : Game) (drain : TrampolineDra
   for i in [0:picks.size] do
     if g.over || !g.stillInGame p then
       return abortNow g
-    let pick := picks[i]!
+    let some pick := picks[i]? | continue
     let slice := rest.extract 0 pick.count
     rest := rest.extract pick.count rest.size
     if i > 0 then
@@ -335,12 +335,12 @@ private def finishActivateManaAbilityPicksCore (g : Game) (drain : TrampolineDra
   for j in [0:exileSymIds.size] do
     if g.over || !g.stillInGame p then
       return abortNow g
-    let cid := exileSymIds[j]!
+    let some cid := exileSymIds[j]? | continue
     match g.findObject? cid with
     | some card =>
       if card.zone != .graveyard p || !isDiscardableCard card then
         return abortNow g
-      let msg := s!"{(g.player p).name} exiles {g.name card} from their graveyard"
+      let msg := s!"{g.playerName p} exiles {g.name card} from their graveyard"
       g := (g.move cid .exile none (cause := some (.costPayment .exile p (some id)))).1
       if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
         let remSyms := exileSymIds.extract (j + 1) exileSymIds.size
@@ -688,7 +688,7 @@ def activateManaAbilityWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) 
           throw s!"{oname}'s +1/+1 counters are needed for the proposed ability"
   let (pickIds, crewIds, exileSymIds) ←
     validateManaAbilityPickIds g p id oname d costIds propTapReserved propBfRemReserved propNonBfReserved
-  let pl := g.player p
+  let some pl := g.findPlayer? p | throw "Unknown player"
   let effCost := g.manaAbilityEffectiveCost p o d
   if effCost.containsX then
     throw s!"{pl.name} cannot pay {effCost}"
@@ -750,7 +750,7 @@ def tapForManaWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (id : Obj
         validateManaAbilityCostReservations g p o d sinceIdx propBfRemReserved (checkFull := false)
         let effCost := g.manaAbilityEffectiveCost p o d
         if effCost.includesManaPayment || effCost.containsX then
-          throw s!"{(g.player p).name} cannot pay {effCost}"
+          throw s!"{g.playerName p} cannot pay {effCost}"
       if defs.any (fun d =>
           d.ability.condition? == some ActivatedAbility.condEnteredThisTurnOrControlBasicLand &&
           (d.output.withType mana).isSome) && !g.canUseEnteredOrBasicAdd o then

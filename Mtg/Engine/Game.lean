@@ -269,7 +269,9 @@ def mustApply (g : Game) (p : PlayerId) (a : Action) : Game :=
     mustApply g actor (.assignCombatDamage #[])
   | .chooseLegend q name ids, some actor =>
     let liveIds := g.validLegendChoiceIds q name ids
-    mustApply g actor (.keepLegend (g.defaultLegendToKeep (if liveIds.isEmpty then ids else liveIds)))
+    let pool := if liveIds.isEmpty then ids else liveIds
+    if h : 0 < pool.size then mustApply g actor (.keepLegend (g.defaultLegendToKeep pool h))
+    else panic! "empty legend choice list"
   | .chooseTriggerToStack seat, some actor =>
     mustApply g actor (.stackTriggers (g.defaultTriggerSourceIds seat))
   | .payWard _ _ cost chosen, some actor =>
