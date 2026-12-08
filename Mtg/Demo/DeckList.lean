@@ -76,33 +76,42 @@ def isSideboardHeader (raw : String) : Bool :=
 def isDeckHeader (raw : String) : Bool :=
   raw.trimAscii.copy.map Char.toLower == "deck"
 
-/-- Expand a deck list into its main deck and sideboard using `catalog` (CR 100.4). -/
-def parseDeckListWithSideboardIn (catalog : Array CardDef) (lines : Array String) :
-    Except String (Array CardDef × Array CardDef) := do
-  let mut cards : Array CardDef := #[]
-  let mut side : Array CardDef := #[]
-  let mut sideboard := false
-  let mut i : Nat := 0
-  for raw in lines do
-    i := i + 1
+/-- Tail-recursive worker for `parseDeckListWithSideboardIn`. -/
+def parseDeckListWithSideboardLoop (catalog : Array CardDef) (lines : Array String)
+    (idx : Nat) (sideboard : Bool) (cards side : Array CardDef) :
+    Except String (Array CardDef × Array CardDef) :=
+  if h : idx < lines.size then
+    let raw := lines[idx]
+    let lineNo := idx + 1
     if isSideboardHeader raw then
-      sideboard := true
+      parseDeckListWithSideboardLoop catalog lines (idx + 1) true cards side
     else if isDeckHeader raw then
-      sideboard := false
+      parseDeckListWithSideboardLoop catalog lines (idx + 1) false cards side
     else
       match deckListEntry? raw with
-      | none => pure ()
+      | none =>
+        parseDeckListWithSideboardLoop catalog lines (idx + 1) sideboard cards side
       | some (n, name) =>
         if n == 0 then
-          throw s!"line {i}: count must be at least 1"
-        match findCardIn? catalog name with
-        | none => throw s!"line {i}: unsupported card: {name}"
-        | some c =>
-          if sideboard then side := side ++ copies n c
-          else cards := cards ++ copies n c
-  if cards.isEmpty then
-    throw "Deck list is empty"
-  return (cards, side)
+          .error s!"line {lineNo}: count must be at least 1"
+        else
+          match findCardIn? catalog name with
+          | none => .error s!"line {lineNo}: unsupported card: {name}"
+          | some c =>
+            if sideboard then
+              parseDeckListWithSideboardLoop catalog lines (idx + 1) sideboard cards (side ++ copies n c)
+            else
+              parseDeckListWithSideboardLoop catalog lines (idx + 1) sideboard (cards ++ copies n c) side
+  else if cards.isEmpty then
+    .error "Deck list is empty"
+  else
+    .ok (cards, side)
+termination_by lines.size - idx
+
+/-- Expand a deck list into its main deck and sideboard using `catalog` (CR 100.4). -/
+def parseDeckListWithSideboardIn (catalog : Array CardDef) (lines : Array String) :
+    Except String (Array CardDef × Array CardDef) :=
+  parseDeckListWithSideboardLoop catalog lines 0 false #[] #[]
 
 /-- Expand a deck list into cards from `catalog`. Sideboard lines are omitted. -/
 def parseDeckListIn (catalog : Array CardDef) (lines : Array String) : Except String (Array CardDef) :=

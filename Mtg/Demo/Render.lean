@@ -26,10 +26,10 @@ def controlClause (g : Game) (o : GameObject) (group : Option (Option PlayerId) 
     match group with
     | none => true
     | some gp => ctrl != gp
-  let owned := s!"owned by {g.player o.owner |>.name}"
+  let owned := s!"owned by {g.playerName o.owner}"
   let controlled :=
     match ctrl with
-    | some p => s!"controlled by {g.player p |>.name}"
+    | some p => s!"controlled by {g.playerName p}"
     | none => "no controller"
   let parts : List String :=
     (if showOwner then [owned] else []) ++
@@ -54,12 +54,12 @@ def sourceClause (g : Game) (o : GameObject) : String :=
 /-- Identity of a target for stack listings (CR 115). Players print by
 seat name; objects use `objectRef`. -/
 def targetRef (g : Game) : Target → String
-  | .player pid => (g.player pid).name
+  | .player pid => g.playerName pid
   | .permanent oid | .card oid => objectRef g oid
 
 /-- One announced target, with divided damage when that was chosen (CR 601.2d). -/
-def describeStackTarget (g : Game) (e : StackEntry) (i : Nat) : String :=
-  let name := targetRef g (e.targets[i]!)
+def describeStackTarget (g : Game) (e : StackEntry) (i : Nat) (hi : i < e.targets.size) : String :=
+  let name := targetRef g (e.targets[i]'hi)
   match e.dividedDamage[i]? with
   | some n => s!"{name} for {n}"
   | none => name
@@ -84,11 +84,8 @@ def targetClause (g : Game) (e : StackEntry) : String :=
   if e.targets.isEmpty then
     if e.targetsAnnounced then " *no target*" else ""
   else
-    Id.run do
-      let mut refs : Array String := #[]
-      for i in [0:e.targets.size] do
-        refs := refs.push (describeStackTarget g e i)
-      return s!" *targeting {String.intercalate (targetListSeparator g e) refs.toList}*"
+    let refs := (List.finRange e.targets.size).map (fun i => describeStackTarget g e i.val i.isLt)
+    s!" *targeting {String.intercalate (targetListSeparator g e) refs}*"
 
 /-- Leading space when `s` is nonempty; otherwise empty. -/
 def spacedSuffix (s : String) : String :=
@@ -152,7 +149,7 @@ def stackObjectLine (g : Game) (e : StackEntry) (withId : Bool := true) : String
   | none => if withId then s!"{e.objectId} (missing)" else "(missing)"
   | some o =>
     let id := if withId then s!"{o.id} " else ""
-    s!"{id}{g.nameWithToken o}{stackCreatureStats g o}{stackFaceExtras g o}{targetClause g e}{sourceClause g o} (controlled by {g.player e.controller |>.name})"
+    s!"{id}{g.nameWithToken o}{stackCreatureStats g o}{stackFaceExtras g o}{targetClause g e}{sourceClause g o} (controlled by {g.playerName e.controller})"
 
 /-- Like `faceExtras`, but includes keywords and evasion granted by other permanents
 or continuous effects. -/
@@ -238,7 +235,7 @@ def objectLine (g : Game) (o : GameObject) (group : Option (Option PlayerId) := 
       let dest :=
         match o.status.attackingPlaneswalker?.bind g.findObject? with
         | some pw => objectRef g pw.id
-        | none => (g.player (g.defendingPlayerOf o)).name
+        | none => g.playerName (g.defendingPlayerOf o)
       if o.status.blocked then s!" *attacking {dest}, blocked*" else s!" *attacking {dest}*"
     else ""
   let blk :=
@@ -312,14 +309,15 @@ def exilePlayPermissionClause (g : Game) (o : GameObject) : String :=
   else
     let grantees :=
       perms.foldl (fun (acc : Array (PlayerId × Bool)) perm =>
-        match acc.findIdx? (fun (q, _) => q == perm.player) with
+        match hidx : acc.findIdx? (fun (q, _) => q == perm.player) with
         | some idx =>
-          let (_, wasFree) := acc[idx]!
-          acc.set! idx (perm.player, wasFree || perm.withoutManaCost)
+          have hlt : idx < acc.size := (Array.findIdx?_eq_some_iff_getElem.mp hidx).1
+          let (_, wasFree) := acc[idx]'hlt
+          acc.set idx (perm.player, wasFree || perm.withoutManaCost) hlt
         | none => acc.push (perm.player, perm.withoutManaCost)) #[]
     String.join (grantees.toList.map fun (p, isFree) =>
       let free := if isFree then " without paying its mana cost" else ""
-      s!" (may be played by {(g.player p).name}{free})")
+      s!" (may be played by {g.playerName p}{free})")
 
 /-- One card in exile: printed face (mana cost, type line, P/T), a granted play
 permission if any, and a linked-exile return condition (CR 610.3) if any. -/
@@ -414,7 +412,7 @@ def scryLookBlock (g : Game) (viewer : Option PlayerId := none) : Option String 
           s!"{look.boardTitle} ({detail}top last):\n  " ++
             String.intercalate "\n  " cards
     else
-      some s!"{(g.player look.player).name} {look.hiddenActivity}"
+      some s!"{g.playerName look.player} {look.hiddenActivity}"
 
 /-- Looking-at lines inside a player's `state` block while they scry. -/
 def scryLookSection (g : Game) (pl : Player) (viewer : Option PlayerId) : Option String :=
@@ -592,7 +590,7 @@ def combatDamageTargetRefs (g : Game) (source : GameObject) (forAttackers : Bool
       objectRef g o.id)
   if g.canAssignCombatDamageToDefendingPlayer source forAttackers then
     let dest := g.defendingPlayerOf source
-    creatures ++ [(g.player dest).name]
+    creatures ++ [g.playerName dest]
   else creatures
 
 /-- One assigning creature: how much damage it must assign and to whom. -/
@@ -632,7 +630,7 @@ def legendRuleBlock (g : Game) : Option String :=
     if lines.isEmpty then none
     else
       some <|
-        s!"{(g.player p).name} chooses which {name} to keep (CR 704.5j):\n" ++
+        s!"{g.playerName p} chooses which {name} to keep (CR 704.5j):\n" ++
           String.intercalate "\n" lines
   | _ => none
 
@@ -648,12 +646,12 @@ def triggerOrderBlock (g : Game) : Option String :=
   | .chooseTriggerToStack p =>
     let wts := g.waitingTriggersOf p
     let lines :=
-      (Array.range wts.size).toList.map (fun idx =>
-        s!"  [{idx}] {waitingTriggerLine g wts[idx]!}")
+      (List.finRange wts.size).map (fun idx =>
+        s!"  [{idx.val}] {waitingTriggerLine g wts[idx.val]}")
     if lines.isEmpty then none
     else
       some <|
-        s!"{(g.player p).name} chooses the order of triggered abilities (CR 603.3b):\n" ++
+        s!"{g.playerName p} chooses the order of triggered abilities (CR 603.3b):\n" ++
           String.intercalate "\n" lines
   | _ => none
 
@@ -670,7 +668,7 @@ choice, showing the `mode 1` / `mode 2` commands. -/
 def libraryPlacementBlock (g : Game) : Option String :=
   match g.pending with
   | .resolutionChoice p (.chooseOption (.mode (.interp true topLabel cardId? ..) ..)) =>
-    let who := (g.player p).name
+    let who := g.playerName p
     let card :=
       match cardId? with
       | some id => objectRef g id
@@ -703,7 +701,7 @@ other players see only that a search is in progress (CR 400.2). -/
 def librarySearchBlock (g : Game) (viewer : Option PlayerId := none) : Option String :=
   match g.pending with
   | .resolutionChoice p (.chooseBool _ _ _ _ (.maySearch _ _ kind searchZones) ..) =>
-    let who := (g.player p).name
+    let who := g.playerName p
     if searchZones.contains .hand then
       some <|
         s!"{who} may search their hand and/or library for {kind} (CR 701.23):\n" ++
@@ -723,7 +721,7 @@ def librarySearchBlock (g : Game) (viewer : Option PlayerId := none) : Option St
     match spec.searchDisplay? with
     | none => none
     | some sdi =>
-      let who := (g.player p).name
+      let who := g.playerName p
       let eligible := spec.candidates
       let count := match spec.policy with | .range _ hi _ _ => hi | _ => 1
       let kind := sdi.kind
@@ -757,7 +755,7 @@ def librarySearchBlock (g : Game) (viewer : Option PlayerId := none) : Option St
           match spec.action with
           | .finishSearch _ _ _ _ _ lo? _ _ _ s? => lo?.getD (s?.getD p)
           | _ => p
-        let lib := (g.player libOwner).library
+        let lib := ((g.findPlayer? libOwner).map (·.library)).getD #[]
         let handEligible :=
           if isHandOrLib then
             eligible.filter (fun id => (g.findObject? id).any (·.zone == .hand libOwner))
@@ -808,7 +806,7 @@ def librarySearchBlock (g : Game) (viewer : Option PlayerId := none) : Option St
 one instance of the word “target” are chosen together; each further
 instance is a later announcement. -/
 def chooseTargetsPending (g : Game) (p : PlayerId) : String :=
-  let name := (g.player p).name
+  let name := g.playerName p
   match g.objectAwaitingTargets with
   | none => s!" [choose targets (CR 601.2c, {name})]"
   | some o =>
@@ -827,6 +825,9 @@ def chooseTargetsPending (g : Game) (p : PlayerId) : String :=
     else
       s!" [choose targets (CR 601.2c, {name})]"
 
+private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List String :=
+  (List.finRange xs.size).map fun i => s!"{i.val} {f xs[i.val]}"
+
 @[noinline] private def chooseOptionHeaderText (g : Game) (kind : OptionChoiceKind) : String :=
   match kind with
   | .mode target available prompt =>
@@ -838,37 +839,31 @@ def chooseTargetsPending (g : Game) (p : PlayerId) : String :=
     | .stackTriggerUnused .. => s!"choose an unused mode {available}"
     | .replaceDraw .. => "choose land (0) or nonland (1) for draw replacement"
   | .subtype types .. =>
-    s!"choose a creature type: {String.intercalate ", " ((List.range types.size).map (fun i => s!"{i} {types[i]!}"))}"
+    s!"choose a creature type: {String.intercalate ", " (renderIndexed types toString)}"
   | .parity prompt => prompt
   | .keyword _ options _ =>
-    let names : List String :=
-      (List.range options.size).map (fun i => s!"{i} {ToOracle.toOracle {} options[i]!}")
+    let names : List String := renderIndexed options (ToOracle.toOracle {})
     "choose a keyword: " ++ String.intercalate ", " names
   | .player players _ prompt =>
-    let names := (List.range players.size).map (fun i =>
-      s!"{i} {(g.player players[i]!).name}")
+    let names := renderIndexed players g.playerName
     s!"{prompt}: {String.intercalate ", " names}"
   | .color manaLeft restriction? prompt addSpec =>
     if manaLeft > 0 then
       let suffix := match restriction? with | some u => s!" ({u.label})" | none => ""
       let opts := String.intercalate ", "
-        ((List.range addSpec.options.size).map fun i =>
-          let nm := match addSpec.options[i]! with
-            | ManaType.colored c => c.englishName.toLower
-            | ManaType.colorless => "colorless"
-          s!"{i} {nm}")
+        (renderIndexed addSpec.options fun
+          | ManaType.colored c => c.englishName.toLower
+          | ManaType.colorless => "colorless")
       let total := manaLeft * max 1 addSpec.perPick
       s!"choose a color for {total} more mana{suffix}: {opts}"
     else prompt
   | .counterKind tid kinds .. =>
     let objName := ((g.findObject? tid).map (fun (o : GameObject) => g.nameWithToken o)).getD s!"object {tid.raw}"
-    let opts := String.intercalate ", "
-      ((List.range kinds.size).map (fun i => s!"{i} {CounterKind.oracleName kinds[i]!}"))
+    let opts := String.intercalate ", " (renderIndexed kinds CounterKind.oracleName)
     s!"choose a counter kind to remove from {objName}: {opts}, or decline"
   | .counterModify tid kinds mode =>
     let objName := ((g.findObject? tid).map (fun (o : GameObject) => g.nameWithToken o)).getD s!"object {tid.raw}"
-    let opts := String.intercalate ", "
-      ((List.range kinds.size).map (fun i => s!"{i} {CounterKind.oracleName kinds[i]!}"))
+    let opts := String.intercalate ", " (renderIndexed kinds CounterKind.oracleName)
     match mode with
     | .removeCounters lo hi chosen _ =>
       let tail := if chosen.size ≥ lo then ", or decline to finish" else ""
@@ -881,7 +876,7 @@ def chooseTargetsPending (g : Game) (p : PlayerId) : String :=
       | none => "the attacking creature"
     s!"choose what {atkName} is attacking ({remaining.size} left): choose <id> or mode"
   | .assistPlayer candidates =>
-    let names := (List.range candidates.size).map fun i => s!"{i} {(g.player candidates[i]!).name}"
+    let names := renderIndexed candidates g.playerName
     s!"choose another player to assist (or decline): {String.intercalate ", " names}"
   | .assistManaWindow =>
     "may activate mana abilities to assist (CR 702.132a), then pay or decline"
@@ -890,17 +885,17 @@ def chooseTargetsPending (g : Game) (p : PlayerId) : String :=
   | .secretBid .. =>
     "secretly choose a number 0 or greater (chooseX/mode)"
   | .secretBidWinner tied winningBid =>
-    let names := (List.range tied.size).map fun i => s!"{i} {(g.player tied[i]!).name}"
+    let names := renderIndexed tied g.playerName
     s!"choose an opponent tied for highest bid ({winningBid}): {String.intercalate ", " names}"
   | .demonstrateOpponent _ opponents =>
-    let names := (List.range opponents.size).map fun i => s!"{i} {(g.player opponents[i]!).name}"
+    let names := renderIndexed opponents g.playerName
     s!"choose an opponent to also copy the spell (demonstrate): {String.intercalate ", " names}"
   | .attachAuraToPlayer auraId opponents _ _ =>
     let aName := ((g.findObject? auraId).map g.name).getD "the Aura"
-    let names := (List.range opponents.size).map fun i => s!"{i} {(g.player opponents[i]!).name}"
+    let names := renderIndexed opponents g.playerName
     s!"choose a player to attach {aName} to: {String.intercalate ", " names}"
   | .flashbackCost options =>
-    let opts := (List.range options.size).map fun i => s!"{i} {CostSpec.toNotation options[i]!}"
+    let opts := renderIndexed options CostSpec.toNotation
     s!"choose a flashback cost (CR 702.34a): {String.intercalate ", " opts}"
   | .graveyardCastPermission options =>
     let describe : GyCastOption → String
@@ -909,14 +904,14 @@ def chooseTargetsPending (g : Game) (p : PlayerId) : String :=
       | .escape cs => s!"escape {CostSpec.toNotation cs}"
       | .mayhem cs => s!"mayhem {CostSpec.toNotation cs}"
       | .selfGraveyardExtra cs => s!"cast from graveyard (+ {CostSpec.toNotation cs})"
-    let opts := (List.range options.size).map fun i => s!"{i} {describe options[i]!}"
+    let opts := renderIndexed options describe
     s!"choose how to cast from graveyard (CR 601.2b): {String.intercalate ", " opts}"
   | .payLifeAmount maxLife prompt =>
     s!"{prompt} (0–{maxLife}, chooseX/mode or decline)"
   | .entwine cost =>
     s!"pay entwine {CostSpec.toNotation cost} to choose all modes (CR 702.42a, accept/mode 0, or decline/mode 1)"
   | .chooseNamedCopyCard _ options =>
-    let names := (List.range options.size).map fun i => s!"{i} {options[i]!.toCardDef.name}"
+    let names := renderIndexed options (fun c => c.toCardDef.name)
     s!"choose a card name to copy: {String.intercalate ", " names}"
   | .cardName _ prompt =>
     s!"{prompt} (name <card>)"
@@ -1001,8 +996,7 @@ def chooseTargetsPending (g : Game) (p : PlayerId) : String :=
       s!"choose what to {w}: choose <id> ...{cancel}"
     | .counterKinds _ paid tid kinds .. =>
       let objName := ((g.findObject? tid).map (fun (o : GameObject) => g.nameWithToken o)).getD s!"object {tid.raw}"
-      let opts := String.intercalate ", "
-        ((List.range kinds.size).map (fun i => s!"{i} {CounterKind.oracleName kinds[i]!}"))
+      let opts := String.intercalate ", " (renderIndexed kinds CounterKind.oracleName)
       let cancel := if paid then "" else ", or decline to cancel"
       s!"choose a counter kind to remove from {objName}: {opts}{cancel}"
     | .crew _ n => s!"choose creatures with total power {n} to crew: choose <id> ..., or decline"
@@ -1016,22 +1010,21 @@ def chooseTargetsPending (g : Game) (p : PlayerId) : String :=
     | .delve maxCards =>
       s!"exile up to {maxCards} card(s) from your graveyard for delve: choose <id> ..., or decline"
     | .havePlayerGainLife amt opponents =>
-      let names := (List.range opponents.size).map fun i => s!"{i} {(g.player opponents[i]!).name}"
+      let names := renderIndexed opponents g.playerName
       s!"choose an opponent to gain {amt} life: {String.intercalate ", " names}"
   -- 8. chooseEnteringAttackTarget
   | .chooseEnteringAttackTarget remaining _ _ =>
     let options := match remaining[0]? with | some item => item.options | none => #[]
-    let names := (List.range options.size).map (fun i =>
-      match options[i]! with
-      | AttackTarget.player pid => s!"{i} {(g.player pid).name}"
+    let names := renderIndexed options fun
+      | AttackTarget.player pid => g.playerName pid
       | AttackTarget.planeswalker oid | AttackTarget.battle oid =>
         let nm := ((g.findObject? oid).map g.name).getD s!"#{oid.raw}"
-        s!"{i} {nm} (#{oid.raw})")
+        s!"{nm} (#{oid.raw})"
     s!"choose what it enters attacking ({remaining.size} left): {String.intercalate ", " names}"
 
 @[noinline] private def chooseReplacementHeaderTag (g : Game) (p : PlayerId)
     (choices : Array ReplacementId) : String :=
-  let who := g.player p |>.name
+  let who := g.playerName p
   if let some n := choices.findSome? (fun (c : ReplacementId) =>
       match c.kind with | .entersUntappedPayLife n => some n | _ => none) then
     s!" [pay {n} life (accept), or it enters tapped (decline) ({who})]"
@@ -1073,32 +1066,32 @@ def chooseTargetsPending (g : Game) (p : PlayerId) : String :=
     | some cost => s!" [activate mana abilities (CR 601.2g); cost {cost}]"
     | none => " [activate mana abilities (CR 601.2g)]"
   | .chooseMode p =>
-    s!" [choose a mode (CR 601.2b, {g.player p |>.name})]"
+    s!" [choose a mode (CR 601.2b, {g.playerName p})]"
   | .chooseX p =>
-    s!" [choose a value for X (CR 107.3a / 601.2b, {g.player p |>.name})]"
+    s!" [choose a value for X (CR 107.3a / 601.2b, {g.playerName p})]"
   | .chooseTargets p =>
     chooseTargetsPending g p
   | .declareMulligan p =>
-    s!" [mulligan: {g.player p |>.name} may keep or mulligan (CR 103.5)]"
+    s!" [mulligan: {g.playerName p} may keep or mulligan (CR 103.5)]"
   | .putOnBottom p n =>
     let cards := if n == 1 then "1 card" else s!"{n} cards"
-    s!" [mulligan: {g.player p |>.name} puts {cards} on the bottom (CR 103.5)]"
+    s!" [mulligan: {g.playerName p} puts {cards} on the bottom (CR 103.5)]"
   | .scry p n _ =>
-    s!" [scry {n} ({g.player p |>.name})]"
+    s!" [scry {n} ({g.playerName p})]"
   | .surveil p n _ =>
-    s!" [surveil {n} ({g.player p |>.name})]"
+    s!" [surveil {n} ({g.playerName p})]"
   | .chooseAdditionalCost p =>
-    s!" [choose an additional cost (CR 601.2b, {g.player p |>.name})]"
+    s!" [choose an additional cost (CR 601.2b, {g.playerName p})]"
   | .assignCombatDamage p true =>
-    s!" [assign combat damage (CR 510.1c, {g.player p |>.name})]"
+    s!" [assign combat damage (CR 510.1c, {g.playerName p})]"
   | .assignCombatDamage p false =>
-    s!" [assign combat damage (CR 510.1d, {g.player p |>.name})]"
+    s!" [assign combat damage (CR 510.1d, {g.playerName p})]"
   | .chooseLegend p name _ =>
-    s!" [legend rule: {g.player p |>.name} keeps one {name} (CR 704.5j)]"
+    s!" [legend rule: {g.playerName p} keeps one {name} (CR 704.5j)]"
   | .chooseTriggerToStack p =>
-    s!" [choose trigger order (CR 603.3b, {g.player p |>.name})]"
+    s!" [choose trigger order (CR 603.3b, {g.playerName p})]"
   | .payWard p _ cost chosen =>
-    let who := g.player p |>.name
+    let who := g.playerName p
     match cost.soleGenericMana? with
     | some n =>
       s!" [pay \{{n}} or let the spell be countered (ward, {who})]"
@@ -1131,9 +1124,9 @@ def chooseTargetsPending (g : Game) (p : PlayerId) : String :=
       | .freeColorless => "alternative {0} cost (CR 118.9a)"
       | .webSlinging => "web-slinging (CR 702.188)"
       | .mayhem => "mayhem (CR 702.187)"
-    s!" [announce {label}, {g.player p |>.name}]"
+    s!" [announce {label}, {g.playerName p}]"
   | .chooseKicker p =>
-    s!" [announce kicker (CR 702.33, {g.player p |>.name})]"
+    s!" [announce kicker (CR 702.33, {g.playerName p})]"
   | .chooseRepeatableCost p tag =>
     let label :=
       match tag with
@@ -1141,33 +1134,33 @@ def chooseTargetsPending (g : Game) (p : PlayerId) : String :=
       | .squad => "squad (CR 702.157)"
       | .replicate => "replicate (CR 702.56)"
       | _ => "additional cost"
-    s!" [announce {label} times ({g.player p |>.name})]"
+    s!" [announce {label} times ({g.playerName p})]"
   | .chooseGift p =>
-    s!" [announce gift (CR 702.174, {g.player p |>.name})]"
+    s!" [announce gift (CR 702.174, {g.playerName p})]"
   | .chooseTeamwork p =>
-    s!" [announce teamwork (CR 702.194, {g.player p |>.name})]"
+    s!" [announce teamwork (CR 702.194, {g.playerName p})]"
   | .chooseProliferate p n =>
-    s!" [proliferate ({n} more, CR 701.34, {g.player p |>.name})]"
+    s!" [proliferate ({n} more, CR 701.34, {g.playerName p})]"
   | .resolutionChoice p choice =>
-    let who := g.player p |>.name
+    let who := g.playerName p
     let what := resolutionChoiceHeaderText g viewer p choice
     s!" [{what} ({who})]"
   | .resolveRandom req =>
     match req with
     | .shuffleLibrary p =>
-      s!" [shuffle {(g.player p).name}'s library (--norandom)]"
+      s!" [shuffle {g.playerName p}'s library (--norandom)]"
     | .orderInto _ dest _ =>
       let destName :=
         match dest with
-        | .library p => s!"{(g.player p).name}'s library"
-        | .hand p => s!"{(g.player p).name}'s hand"
-        | .graveyard p => s!"{(g.player p).name}'s graveyard"
+        | .library p => s!"{g.playerName p}'s library"
+        | .hand p => s!"{g.playerName p}'s hand"
+        | .graveyard p => s!"{g.playerName p}'s graveyard"
         | .battlefield => "the battlefield"
         | .stack => "the stack"
         | .exile => "exile"
         | .command => "command"
         | .ante => "ante"
-        | .outside p => s!"{(g.player p).name}'s cards outside the game"
+        | .outside p => s!"{g.playerName p}'s cards outside the game"
       s!" [supply a random order into {destName} (--norandom)]"
     | .chooseObject _ =>
       " [pick the randomly chosen object (--norandom)]"
@@ -1181,17 +1174,17 @@ def header (g : Game) (viewer : Option PlayerId := none) : String :=
   let viewTag :=
     match viewer with
     | none => ""
-    | some p => s!" [{g.player p |>.name}'s view]"
+    | some p => s!" [{g.playerName p}'s view]"
   let pending := pendingHeaderTag g viewer
   let result :=
     match g.result with
     | none => ""
-    | some (.won p) => s!"  RESULT: {g.player p |>.name} wins"
+    | some (.won p) => s!"  RESULT: {g.playerName p} wins"
     | some .draw => "  RESULT: draw"
   if g.openingHandsPending then
     s!"Opening hands{viewTag}{pending}{result}"
   else
-    s!"Turn {g.turnNumber} · {g.step} · priority: {g.player g.priority |>.name}{viewTag}{pending}{result}"
+    s!"Turn {g.turnNumber} · {g.step} · priority: {g.playerName g.priority}{viewTag}{pending}{result}"
 
 def snapshot (g : Game) (viewer : Option PlayerId := none) : String :=
   let players := g.players.toList.map (fun pl => playerBlock g pl viewer)
@@ -1259,7 +1252,7 @@ def lifeLine (pl : Player) : String :=
 
 /-- Players whose life totals differ between two game states. -/
 def changedLifeTotals (before after : Game) : Array Player :=
-  after.players.filter (fun pl => (before.player pl.id).life != pl.life)
+  after.players.filter (fun pl => (before.findPlayer? pl.id).map (·.life) != some pl.life)
 
 /-- Current mana pool, matching the snapshot's `mana {pool}` fragment. -/
 def manaLine (pl : Player) : String :=
@@ -1267,25 +1260,25 @@ def manaLine (pl : Player) : String :=
 
 /-- Players whose mana pools differ between two game states. -/
 def changedManaPools (before after : Game) : Array Player :=
-  after.players.filter (fun pl => (before.player pl.id).manaPool != pl.manaPool)
+  after.players.filter (fun pl => (before.findPlayer? pl.id).map (·.manaPool) != some pl.manaPool)
 
 /-- Player-facing name of a zone, using seat names rather than `Player N`. -/
 def zoneLabel (g : Game) : Zone → String
-  | .library p => s!"{g.player p |>.name}'s library"
-  | .hand p => s!"{g.player p |>.name}'s hand"
-  | .graveyard p => s!"{g.player p |>.name}'s graveyard"
+  | .library p => s!"{g.playerName p}'s library"
+  | .hand p => s!"{g.playerName p}'s hand"
+  | .graveyard p => s!"{g.playerName p}'s graveyard"
   | .battlefield => "battlefield"
   | .stack => "stack"
   | .exile => "exile"
   | .command => "command"
   | .ante => "ante"
-  | .outside p => s!"{g.player p |>.name}'s cards outside the game"
+  | .outside p => s!"{g.playerName p}'s cards outside the game"
 
 /-- Object identities currently occupying `z`, in zone order. -/
 def zoneObjectIds (g : Game) : Zone → Array ObjectId
-  | .library p => (g.player p).library
-  | .hand p => (g.player p).hand
-  | .graveyard p => (g.player p).graveyard
+  | .library p => ((g.findPlayer? p).map (·.library)).getD #[]
+  | .hand p => ((g.findPlayer? p).map (·.hand)).getD #[]
+  | .graveyard p => ((g.findPlayer? p).map (·.graveyard)).getD #[]
   | .stack => g.stack.map (fun e => e.objectId)
   | .battlefield => g.battlefield.map (·.id)
   | .exile => (g.zoneObjects .exile).map (·.id)
@@ -1342,63 +1335,67 @@ private def isViewInertDelta (before after : Game) : Bool :=
       before.players.size == after.players.size &&
       (before.events.isEmpty || before.events.back? == after.events[before.events.size - 1]?)) then
     false
-  else Id.run do
-    for i in [before.events.size:after.events.size] do
-      if !isViewInertEvent after.events[i]! then
-        return false
-    return true
+  else
+    let rec go (i : Nat) : Bool :=
+      if h : i < after.events.size then
+        if !isViewInertEvent after.events[i] then false
+        else go (i + 1)
+      else true
+    termination_by after.events.size - i
+    go before.events.size
+
+/-- Two-pass bounds-proven view-difference checker shared by `battlefieldViewChanged`
+and `stackViewChanged`: checks structurally modified elements first, skips full
+rendering across inert engine deltas, and short-circuits on the first differing line. -/
+private def arrayViewChanged {α : Type} (before after : Game) (xsB xsA : Array α)
+    (structDiff : α → α → Bool) (lineDiff : α → α → Bool) : Bool :=
+  if hsz : xsB.size = xsA.size then
+    if xsB.isEmpty then false
+    else
+      let rec pass1 (i : Nat) (checked : Array Bool) (hchk : checked.size = xsB.size)
+          (anyDiff : Bool) : Bool ⊕ (Bool × { c : Array Bool // c.size = xsB.size }) :=
+        if hi : i < xsB.size then
+          let b := xsB[i]
+          let a := xsA[i]'(by omega)
+          if structDiff b a then
+            if lineDiff b a then .inl true
+            else
+              let checked' := checked.set i true (by omega)
+              pass1 (i + 1) checked' (by simp [checked', hchk]) true
+          else
+            pass1 (i + 1) checked hchk anyDiff
+        else .inr (anyDiff, ⟨checked, hchk⟩)
+      termination_by xsB.size - i
+      let rec pass2 (i : Nat) (checked : Array Bool) (hchk : checked.size = xsB.size) : Bool :=
+        if hi : i < xsB.size then
+          if !(checked[i]'(by omega)) then
+            if lineDiff xsB[i] (xsA[i]'(by omega)) then true
+            else pass2 (i + 1) checked hchk
+          else pass2 (i + 1) checked hchk
+        else false
+      termination_by xsB.size - i
+      match pass1 0 (Array.replicate xsB.size false) Array.size_replicate false with
+      | .inl res => res
+      | .inr (anyDiff, ⟨checked, hchk⟩) =>
+        if !anyDiff && isViewInertDelta before after then false
+        else pass2 0 checked hchk
+  else true
 
 /-- Short-circuit equivalent of `battlefieldView before != battlefieldView after`:
 checks size/empty first, tests structurally modified permanents first so common
 changes (tap, damage, counters, combat) exit on the first line, skips rendering
 entirely across inert engine deltas (such as priority passes), and short-circuits
 on the first differing rendered line otherwise. -/
-private def battlefieldViewChanged (before after : Game) : Bool := Id.run do
-  let bfB := before.battlefield
-  let bfA := after.battlefield
-  if bfB.size != bfA.size then return true
-  if bfB.isEmpty then return false
-  let mut checked : Array Bool := Array.replicate bfB.size false
-  let mut anyStructDiff := false
-  for i in [0:bfB.size] do
-    let b := bfB[i]!
-    let a := bfA[i]!
-    if b != a then
-      anyStructDiff := true
-      checked := checked.set! i true
-      if objectLine before b != objectLine after a then
-        return true
-  if !anyStructDiff && isViewInertDelta before after then
-    return false
-  for i in [0:bfB.size] do
-    if !checked[i]! then
-      if objectLine before bfB[i]! != objectLine after bfA[i]! then
-        return true
-  return false
+private def battlefieldViewChanged (before after : Game) : Bool :=
+  arrayViewChanged before after before.battlefield after.battlefield
+    (fun b a => b != a)
+    (fun b a => objectLine before b != objectLine after a)
 
 /-- Short-circuit equivalent of `stackView before != stackView after`. -/
-private def stackViewChanged (before after : Game) : Bool := Id.run do
-  let stB := before.stack
-  let stA := after.stack
-  if stB.size != stA.size then return true
-  if stB.isEmpty then return false
-  let mut checked : Array Bool := Array.replicate stB.size false
-  let mut anyStructDiff := false
-  for i in [0:stB.size] do
-    let eb := stB[i]!
-    let ea := stA[i]!
-    if eb != ea || before.findObject? eb.objectId != after.findObject? ea.objectId then
-      anyStructDiff := true
-      checked := checked.set! i true
-      if stackObjectLine before eb true != stackObjectLine after ea true then
-        return true
-  if !anyStructDiff && isViewInertDelta before after then
-    return false
-  for i in [0:stB.size] do
-    if !checked[i]! then
-      if stackObjectLine before stB[i]! true != stackObjectLine after stA[i]! true then
-        return true
-  return false
+private def stackViewChanged (before after : Game) : Bool :=
+  arrayViewChanged before after before.stack after.stack
+    (fun eb ea => eb != ea || before.findObject? eb.objectId != after.findObject? ea.objectId)
+    (fun eb ea => stackObjectLine before eb true != stackObjectLine after ea true)
 
 /-- Zones whose occupants, order, visible status, or scry look differ between
 two game states. Tapping or untapping a land does not move it, but it does

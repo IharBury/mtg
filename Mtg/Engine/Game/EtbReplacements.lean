@@ -182,9 +182,9 @@ private def etbChoosableCardTypes : Array CardType :=
   -- replacement effect; a creature sacrificed for one instance is not sacrificed for another.
   if !pushedInteractive616e && !cur.status.faceDown then
     let devourVals := board.devourValues curBf
-    for instIdx in [0:devourVals.size] do
+    let mut instIdx := 0
+    for devourN in devourVals do
       if !pushedInteractive616e then
-        let devourN := devourVals[instIdx]!
         let idDone : ReplacementId := { kind := .devourDone instIdx, object := some cur.id, player := some ctrl }
         if !curApplied.contains idDone then
           let otherCreatures :=
@@ -214,6 +214,7 @@ private def etbChoosableCardTypes : Array CardType :=
               affectedPlayer := ctrl
               kind := .devourDone cur.id instIdx devourN
             }
+      instIdx := instIdx + 1
   -- 616.1e / 614.12: interactive “As ~ enters, choose ...” printed ETB choices
   for sp in flatSelfReps do
     if !pushedInteractive616e then

@@ -92,8 +92,11 @@ def main : IO UInt32 := do
       some (StaticAbility.otherCreaturesGet #[.goblin] 2 2)))
   fails := fails + (← expect "Thanos"
     "Thanos, the Mad Titan\n{R}{W}{B}\nLegendary Creature — Eternal Villain\n4/4\nDeathtouch, lifelink\nPower-up — {C}{W}{U}{B}{R}{G}: Put two +1/+1 counters on Thanos. Choose odd or even. Destroy each other creature with mana value of the chosen quality."
-    (fun c => c.activatedAbilities.size == 1 && c.activatedAbilities[0]!.isPowerUp &&
-      KeywordAbility.hasDeathtouch c.keywords && KeywordAbility.hasLifelink c.keywords))
+    (fun c =>
+      match c.activatedAbilities.toList with
+      | [ab] => ab.isPowerUp &&
+        KeywordAbility.hasDeathtouch c.keywords && KeywordAbility.hasLifelink c.keywords
+      | _ => false))
 
   -- Full-catalog set sizes and per-set name uniqueness
   fails := fails + (← checkInvariant "supportedCatalogCards.size == 2761" (supportedCatalogCards.size == 2761))

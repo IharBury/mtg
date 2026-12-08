@@ -290,8 +290,9 @@ def mustApply (g : Game) (p : PlayerId) (a : Action) : Game :=
   | .resolutionChoice _ choice, some actor =>
     mustApply g actor (g.defaultChoiceAction p choice)
   | .chooseReplacement seat choices, some actor =>
-    let chosen := (g.defaultReplacementId seat choices).getD choices[0]!
-    mustApply g actor (.chooseReplacement chosen)
+    match (g.defaultReplacementId seat choices).orElse (fun _ => choices[0]?) with
+    | some chosen => mustApply g actor (.chooseReplacement chosen)
+    | none => panic! "empty replacement choice list"
   | .chooseTargets _, some actor =>
     match g.objectAwaitingTargets with
     | none => panic! "expected a proposed spell or trigger while choosing targets"

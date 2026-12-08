@@ -687,10 +687,13 @@ private structure MoveArrivalResult where
   let g :=
     if dest == .exile && !moveRep.exileCounters.isEmpty then
       moveRep.exileCounters.foldl (fun g k =>
-        if (g.findObject? newId).any (·.zone == .exile) then
-          g.record (GameEvent.counters g.turnNumber none (g.snapshot (g.object! newId)) k 1
-            (cause := resolvedFinalCause))
-        else g) g
+        match g.findObject? newId with
+        | some cur =>
+          if cur.zone == .exile then
+            g.record (GameEvent.counters g.turnNumber none (g.snapshot cur) k 1
+              (cause := resolvedFinalCause))
+          else g
+        | none => g) g
     else g
   let g :=
     match moveRep.reboundController? with

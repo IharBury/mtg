@@ -206,20 +206,22 @@ def activateAbility (g : Game) (p : PlayerId) (id : ObjectId) (abilityIdx : Nat)
     else g
   let manaCost := g.activationManaCost p ab (some o)
   let preUnattachId? : Option ObjectId :=
-    if ab.effect.targets.slots[0]?.any (fun sl =>
-        sl.division? == some (.damage, .objectStat .manaValue .costPaidObjects)) then
-      match ab.cost.items.findSome? (fun | .unattach _ pred .self => some pred | _ => none) with
-      | some pred =>
-        let minT := ab.effect.targets.slots[0]!.minCount
-        let env : EvalEnv := { controller := p, sourceId := some id }
-        let cands := (g.permanentsOf p).filter fun eq =>
-          eq.attachedTo == some id && EvalExpr.evalObjectPred g env (.live eq) pred &&
-            g.objectManaValue eq ≥ minT
-        match cands with
-        | #[onlyEq] => some onlyEq.id
-        | _ => none
-      | none => none
-    else none
+    match ab.effect.targets.slots[0]? with
+    | some sl =>
+      if sl.division? == some (.damage, .objectStat .manaValue .costPaidObjects) then
+        match ab.cost.items.findSome? (fun | .unattach _ pred .self => some pred | _ => none) with
+        | some pred =>
+          let minT := sl.minCount
+          let env : EvalEnv := { controller := p, sourceId := some id }
+          let cands := (g.permanentsOf p).filter fun eq =>
+            eq.attachedTo == some id && EvalExpr.evalObjectPred g env (.live eq) pred &&
+              g.objectManaValue eq ≥ minT
+          match cands with
+          | #[onlyEq] => some onlyEq.id
+          | _ => none
+        | none => none
+      else none
+    | none => none
   let prop : ProposedSpell := {
     caster := p
     cost := manaCost

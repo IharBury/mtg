@@ -9695,8 +9695,13 @@ def uniqueMscOracleRulingCount : Nat := uniqueMscOracleRulings.size
 /-- Number of unique Oracle ruling comments that apply to a MAR card. -/
 def uniqueMarOracleRulingCount : Nat := uniqueMarOracleRulings.size
 
-/-- Look up a unique judge ruling by 1-based id in `uniqueOracleRulings`. -/
+/-- Checked lookup of a unique judge ruling by 1-based id in `uniqueOracleRulings`. -/
+def mshRuling? (id : Nat) : Option OracleRuling :=
+  if id = 0 then none else uniqueOracleRulings[id - 1]?
+
+/-- Look up a unique judge ruling by 1-based id in `uniqueOracleRulings`
+(returns `default` when out of range). -/
 def mshRuling (id : Nat) : OracleRuling :=
-  uniqueOracleRulings[id - 1]!
+  (mshRuling? id).getD default
 
 end Mtg.Engine

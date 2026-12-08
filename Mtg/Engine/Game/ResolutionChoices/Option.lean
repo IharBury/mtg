@@ -892,7 +892,7 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
             .proposal (.entwined true)]
           let g := g.record (GameEvent.announced g.turnNumber prop.spellId (modes := allIdxs))
           let g := g.record (GameEvent.facedDilemma g.turnNumber p (source? := some spell.id))
-          let g := g.logMsg s!"{(g.player p).name} entwines {g.name spell} (CR 702.42a)"
+          let g := g.logMsg s!"{g.playerName p} entwines {g.name spell} (CR 702.42a)"
           .ok (g.afterModesChosen p)
     | some false =>
       let g := g.changes #[

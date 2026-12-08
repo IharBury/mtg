@@ -761,7 +761,7 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
       .pending .none,
       .proposal (.announcedUnattachId (some eqId))]
     let eqName := ((g.findObject? eqId).map g.name).getD "an Equipment"
-    let g := g.logMsg s!"{(g.player p).name} chooses {eqName} to unattach (CR 601.2b)"
+    let g := g.logMsg s!"{g.playerName p} chooses {eqName} to unattach (CR 601.2b)"
     return g.advanceProposalWindow .afterAdditionalCost
   | .discardChain .. | .discardFromRevealedHand .. | .createTokenCopy .. | .payPickThen .. =>
     return g.finishResolutionChoice

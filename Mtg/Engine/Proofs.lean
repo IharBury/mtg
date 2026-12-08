@@ -30,6 +30,7 @@ import Mtg.Engine.Proofs.RulesStartAlloc
 import Mtg.Engine.Proofs.RulesDecisionsCombat
 import Mtg.Engine.Proofs.RulesTargetingInterp
 import Mtg.Engine.Proofs.RulesCore
+import Mtg.Engine.Proofs.DemoAgent
 
 /-!
 # Formal Proof Suites (`Mtg.Engine.Proofs`)

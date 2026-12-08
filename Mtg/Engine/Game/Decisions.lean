@@ -939,9 +939,9 @@ def chooseReplacement (g : Game) (p : PlayerId) (id : ReplacementId) : Except St
           let sacCause := EventCause.costPayment .sacrifice chooser effectiveId.object
           let (g', _) := g.move sacObj.id (.graveyard sacObj.owner) (verb := some .sacrifice)
             (actor := some chooser) (cause := some sacCause)
-          pure (g'.logMsg s!"{(g'.player chooser).name} sacrifices {g.name sacObj} to devour")
+          pure (g'.logMsg s!"{g'.playerName chooser} sacrifices {g.name sacObj} to devour")
         | none =>
-          throw s!"{(g.player chooser).name} cannot sacrifice that creature to devour"
+          throw s!"{g.playerName chooser} cannot sacrifice that creature to devour"
       | .devourDone _ => pure g
       | .entersUntappedBehold beholdId subtype =>
         let okPerm :=

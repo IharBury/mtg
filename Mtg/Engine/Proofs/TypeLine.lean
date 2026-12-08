@@ -483,8 +483,10 @@ private def buildBalancedNatTree (arr : Array (Nat × Nat)) : Nat → Nat → Na
     if lo >= hi then .leaf
     else
       let mid := (lo + hi) / 2
-      let (k, v) := arr[mid]!
-      .node k v (buildBalancedNatTree arr fuel lo mid) (buildBalancedNatTree arr fuel (mid + 1) hi)
+      if h : mid < arr.size then
+        let (k, v) := arr[mid]
+        .node k v (buildBalancedNatTree arr fuel lo mid) (buildBalancedNatTree arr fuel (mid + 1) hi)
+      else .leaf
 
 private def natTreeToExpr : NatTree → Lean.Expr
   | .leaf => Lean.mkConst ``NatTree.leaf
