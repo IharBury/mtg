@@ -196,13 +196,15 @@ private def isRulesEmDashPrefix (head : String) : Bool :=
     !bits.isEmpty && bits.all (fun b => b.all (fun c => c == 'I' || c == 'V' || c == 'X'))
   let isModalHeader :=
     low.startsWith "choose " || low.contains "choose one" || low.contains "choose two" ||
-    low.contains "choose up to" || low.contains "choose both" || low.contains "villainous choice"
+    low.contains "choose three" || low.contains "choose up to" || low.contains "choose both" ||
+    low.contains "villainous choice" || h.startsWith "+"
   let isKeywordDash :=
     low == "ward" || low == "flashback" || low == "equip" || low == "cycling" ||
     low == "kicker" || low == "multikicker" || low == "squad" || low == "replicate" ||
     low == "morph" || low == "sneak" || low == "beam me up" ||
     low == "evoke" || low == "escape" || low == "overload" || low == "web-slinging" ||
     low == "mayhem" || low == "unearth" || low == "miracle" || low == "escalate" ||
+    low == "entwine" ||
     low.startsWith "equip " || low.endsWith "cycling" || low.startsWith "impending " ||
     low.startsWith "suspend "
   isRoman || isModalHeader || isKeywordDash
@@ -222,7 +224,13 @@ def extractLeadingLabel (s : String) : Option MechanicLabel × String := Id.run 
       if c == '"' then
         inQuote := !inQuote
       else if !inQuote then
-        if c == ':' || c == '.' || c == '•' then
+        let isEllipsisDot :=
+          c == '.' &&
+            ((cs[i + 1]? == some '.') ||
+             (cs[i + 1]? == some ' ' && cs[i + 2]? == some '.') ||
+             (i >= 1 && cs[i - 1]? == some '.') ||
+             (i >= 2 && cs[i - 1]? == some ' ' && cs[i - 2]? == some '.'))
+        if c == ':' || (c == '.' && !isEllipsisDot) || c == '•' then
           break
         if c == '—' then
           dashIdx? := some i
@@ -247,8 +255,9 @@ def extractLeadingLabel (s : String) : Option MechanicLabel × String := Id.run 
       headLow.startsWith "if " || headLow.startsWith "as " || headLow.startsWith "during " ||
       headLow.startsWith "for " || headLow.startsWith "choose " || headLow.startsWith "while " ||
       headLow.startsWith "until " || headLow.startsWith "each " || headLow.startsWith "you "
+    let firstAlphaUpper := (head.toList.find? Char.isAlpha).map Char.isUpper |>.getD false
     if headWords.length <= 6 && !head.contains '{' && !startsLikeRulesClause &&
-        (head.front?.map Char.isUpper |>.getD false) then
+        firstAlphaUpper then
       return (none, stripAbilityWords rest)
     return (none, stripAbilityWords s)
 
@@ -530,11 +539,14 @@ private def replaceFullCardName (seg cn replacement : String) : String := Id.run
         let rightOk :=
           isPoss || (if ha : afterA < cs.size then !isLexWordChar cs[afterA] else true)
         if rightOk then
+          let ⟨endW, hendW⟩ := skipCharPredBack cs (fun c => c == ' ' || c == ',') (min i cs.size) (Nat.min_le_right _ _)
+          let ⟨jW, _⟩ := skipCharPredBack cs isLexWordChar endW hendW
+          let pw := lowerAscii (String.ofList (cs.extract jW endW).toList)
           let preLow := lowerAscii (String.ofList (cs.extract (if i >= 12 then i - 12 else 0) i).toList)
           let isLiteralName :=
-            preLow.endsWith "named " || preLow.endsWith "name is " ||
-            preLow.endsWith "this " || preLow.endsWith "a " || preLow.endsWith "an " ||
-            preLow.endsWith "another " || preLow.endsWith "target " || preLow.endsWith "each "
+            pw == "named" || pw == "this" || pw == "a" || pw == "an" ||
+            pw == "another" || pw == "target" || pw == "each" ||
+            preLow.endsWith " name is " || preLow == "name is "
           if !isLiteralName then
             if isPoss then
               out := out ++ replacement ++ "'s"

@@ -104,6 +104,8 @@ structure Status where
   notedManaType : Option ManaType := none
   /-- Card names already chosen on this permanent for CR 707.13 named copy abilities (Garth One-Eye). -/
   chosenCopyNames : Array NamedCopyCard := #[]
+  /-- Active regeneration shields on this permanent this turn (CR 701.19a; cleared at cleanup CR 514.2). -/
+  regenerationShields : Nat := 0
 deriving Inhabited, BEq
 
 namespace Status

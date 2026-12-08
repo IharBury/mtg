@@ -106,6 +106,16 @@ def validateActivation (g : Game) (p : PlayerId) (o : GameObject) (ab : Activate
     throw s!"{g.name o} is already tapped"
   if !g.canPayLife p ab.cost.payLife then
     throw s!"{g.playerName p} cannot pay {ab.cost.payLife} life"
+  if ab.effect.targets.slots[0]?.any (fun sl =>
+      sl.division? == some (.damage, .objectStat .manaValue .costPaidObjects)) then
+    if let some pred := ab.cost.items.findSome? (fun | .unattach _ pred .self => some pred | _ => none) then
+      let minT := (ab.effect.targets.slots[0]?.map (·.minCount)).getD 1
+      let env : EvalEnv := { controller := p, sourceId := some o.id }
+      let validEqs := (g.permanentsOf p).filter fun eq =>
+        eq.attachedTo == some o.id && EvalExpr.evalObjectPred g env (.live eq) pred &&
+          g.objectManaValue eq ≥ minT
+      if validEqs.isEmpty then
+        throw s!"{g.name o}'s ability requires an attached Equipment with mana value at least {minT} (CR 601.2b / 601.2d)"
   if !g.abilityCanChooseTarget p ab (sourceId := some o.id) then
     throw s!"{g.name o}'s ability requires a target"
 
@@ -195,6 +205,21 @@ def activateAbility (g : Game) (p : PlayerId) (id : ObjectId) (abilityIdx : Nat)
         s!"{pName} reveals {g.name o} from their hand"
     else g
   let manaCost := g.activationManaCost p ab (some o)
+  let preUnattachId? : Option ObjectId :=
+    if ab.effect.targets.slots[0]?.any (fun sl =>
+        sl.division? == some (.damage, .objectStat .manaValue .costPaidObjects)) then
+      match ab.cost.items.findSome? (fun | .unattach _ pred .self => some pred | _ => none) with
+      | some pred =>
+        let minT := ab.effect.targets.slots[0]!.minCount
+        let env : EvalEnv := { controller := p, sourceId := some id }
+        let cands := (g.permanentsOf p).filter fun eq =>
+          eq.attachedTo == some id && EvalExpr.evalObjectPred g env (.live eq) pred &&
+            g.objectManaValue eq ≥ minT
+        match cands with
+        | #[onlyEq] => some onlyEq.id
+        | _ => none
+      | none => none
+    else none
   let prop : ProposedSpell := {
     caster := p
     cost := manaCost
@@ -208,6 +233,7 @@ def activateAbility (g : Game) (p : PlayerId) (id : ObjectId) (abilityIdx : Nat)
     needsSacrificeOther := ab.cost.sacrificeAnotherCreatureOrArtifact
     payLife := ab.cost.payLife
     discardSource := ab.cost.discardSource
+    announcedUnattachId := preUnattachId?
     abilityModes := ab.allModes
     targetSpecOverride :=
       if effect.targetSpec != ab.effect.targetSpec then some effect.targetSpec else none

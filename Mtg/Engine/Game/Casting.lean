@@ -798,7 +798,8 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
           !(match prop.original.zone with | .graveyard _ => true | _ => false) then
         some { player := prop.caster, withoutManaCost := true }
       else none)
-  let chosenModeCount := (g.chosenModesOf spell).size
+  let chosenModes := g.chosenModesOf spell
+  let chosenModeCount := chosenModes.size
   let escalateExtra : ManaCost :=
     if chosenModeCount > 1 then
       match kwFace.keywords.findSome? fun | .escalate cs => some cs | _ => none with
@@ -808,7 +809,23 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
         else ManaCost.empty
       | none => ManaCost.empty
     else ManaCost.empty
-  let totalExtra := ((announcedExtraManaCost prop kwFace).addCost extraIncrease).addCost escalateExtra
+  let spreeExtra : ManaCost :=
+    match rawFace.modalSpec? with
+    | some ms =>
+      if ms.modeCosts.isEmpty then ManaCost.empty
+      else chosenModes.foldl (fun acc m =>
+        match ms.modeCosts[m]? with
+        | some mc => acc.addCost mc.mana
+        | none => acc) ManaCost.empty
+    | none => ManaCost.empty
+  let entwineExtra : ManaCost :=
+    if prop.entwined then
+      match kwFace.keywords.findSome? fun | .entwine cs => some cs | _ => none with
+      | some entCs => entCs.mana
+      | none => ManaCost.empty
+    else ManaCost.empty
+  let totalExtra :=
+    ((((announcedExtraManaCost prop kwFace).addCost extraIncrease).addCost escalateExtra).addCost spreeExtra).addCost entwineExtra
   match prop.chosenAltCast with
   | some .morph =>
     let morphObj : GameObject :=

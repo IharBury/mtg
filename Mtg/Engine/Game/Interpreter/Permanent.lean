@@ -27,10 +27,19 @@ def execCreateTokensLoop (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       mods.attachTo?.isSome || mods.delayedAction?.isSome
   let attachPl? : Option PlayerId :=
     mods.attachToPlayer?.bind fun pe => (EvalExpr.evalPlayer g env pe)[0]?
+  let attachHost? : Option ObjectId :=
+    mods.attachTo?.bind fun oe =>
+      ((resolveLiveObjects g env oe).filter (·.isOnBattlefield))[0]?.map (·.id)
   let mut g := g
   for i in [0:pids.size] do
     if let some p := pids[i]? then
       if g.stillInGame p then
+        let isAuraToken :=
+          spec == .predefined .monsterRole ||
+            (g.resolveTokenPrinted? spec ctx.chosenX copyEnv (controller := p)).any (·.subtypes.contains .aura)
+        if isAuraToken && mods.attachTo?.isSome && attachHost?.isNone then
+          g := g.logMsg "Aura token can't be attached legally and isn't created (CR 303.4i)"
+        else
         let startIdx := g.events.size
         let mut requeued := false
         match mods.attacking, mods.attackingPlayer? with
@@ -55,6 +64,7 @@ def execCreateTokensLoop (g : Game) (env : EvalEnv) (ctx : InterpCtx)
               (attacking := oppTargets.size == 1) (attackingTarget := oppTargets[0]?)
               (cause := some cause) (copyEnv := copyEnv) (x := ctx.chosenX)
               (extraCounters := extraCounters) (attachToPlayer := attachPl?)
+              (attachToHost := if isAuraToken then attachHost? else none)
           else
             let envWithX := if ctx.chosenX > 0 then { copyEnv with chosenX := ctx.chosenX } else copyEnv
             let tiedCopyIds? : Option (Array ObjectId × Array CopyModification) :=
@@ -89,6 +99,7 @@ def execCreateTokensLoop (g : Game) (env : EvalEnv) (ctx : InterpCtx)
                   tapped := mods.tapped
                   attacking := true
                   extraCounters := extraCounters
+                  attachToHost := if isAuraToken then attachHost? else none
                   attachToPlayer := attachPl?
                   cause := some cause
                 }
@@ -116,8 +127,10 @@ def execCreateTokensLoop (g : Game) (env : EvalEnv) (ctx : InterpCtx)
             g := g.createKindTokens p spec n (tapped := mods.tapped) (attacking := mods.attacking)
               (cause := some cause) (copyEnv := copyEnv) (x := ctx.chosenX)
               (extraCounters := extraCounters) (attachToPlayer := attachPl?)
+              (attachToHost := if isAuraToken then attachHost? else none)
           else
             g := g.makeTokenSpecBatched p spec n ctx.chosenX extraCounters (some cause) copyEnv attachPl?
+              (if isAuraToken then attachHost? else none)
             if spec == .clue && n == 1 then g := g.logMsg s!"{g.playerName p} investigates"
         if requeued then
           let remThis := pids.extract i pids.size
@@ -233,6 +246,34 @@ def execCreate (g : Game) (ctx : InterpCtx) (op : CreateOp) : Game × Array Inte
         let attachPl? : Option PlayerId :=
           mods.attachToPlayer?.bind fun pe => (EvalExpr.evalPlayer g env pe)[0]?
         execConjureLoopStep g env pids cards dest mods.tapped extraCounters attachHost? attachPl? shuffleAfter cause
+  | .populate whoExpr =>
+    -- CR 701.36a: Populate chooses a creature token you control (without targeting)
+    -- and creates a token that's a copy of it.
+    let pids := (EvalExpr.evalPlayer g env whoExpr).filter g.stillInGame
+    Id.run do
+      let mut g := g
+      for p in pids do
+        if g.stillInGame p then
+          let toks := (g.permanentsOf p).filter fun o => o.printed.isToken && g.isCreature o
+          if toks.size == 1 then
+            let tok := toks[0]!
+            let cv := g.copiableValues tok
+            g := (g.createToken p { cv with isToken := true } (recordRecent := true) (cause := some cause)).1
+          else if toks.size > 1 then
+            let ids := toks.map (·.id)
+            g := g.beginResolutionChoice p
+              (.chooseObjects {
+                candidates := ids
+                prompt := "choose a creature token you control to populate"
+                policy := .range 1 1 false
+                defaultPick := .first 1
+                action := .createTokenCopy #[] 1 false false none #[] (some cause) ctx.sourceId
+                liveZone? := some .battlefield
+                autoResolveOnSingle := true
+              })
+              s!"{(g.player p).name} chooses a creature token to populate"
+            return (g, #[])
+      return (g, #[])
 
 /-! ### Action Family 3: `permanent` -/
 
@@ -397,7 +438,7 @@ def execCounterOpStep (g : Game) (ctx : InterpCtx)
                     msg
           | .moveAll fromExpr kind? =>
             if let some src := (resolveLiveObjects g env fromExpr)[0]? then
-              if src.isOnBattlefield && src.status.hasCounters then
+              if src.id != cur.id && src.isOnBattlefield && src.status.hasCounters then
                 let bag := src.status.toCounterBag.filter fun (k, cnt) => cnt > 0 && kind?.all (· == k)
                 if !bag.isEmpty then
                   g := g.recordRemoveCountersMulti src.id bag (cause := some cause)
@@ -408,7 +449,7 @@ def execCounterOpStep (g : Game) (ctx : InterpCtx)
                     g := putMovedCountersStep g ctx cur.id bag cause
           | .moveOne fromExpr kind =>
             if let some src := (resolveLiveObjects g env fromExpr)[0]? then
-              if src.isOnBattlefield && src.status.counters.count kind > 0 then
+              if src.id != cur.id && src.isOnBattlefield && src.status.counters.count kind > 0 then
                 g := g.recordRemoveCounters src.id kind 1 (cause := some cause)
                 let bag := #[(kind, 1)]
                 if g.sbaPaused then
@@ -1050,20 +1091,54 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
         (.layered (.objects (targets.map (·.id))) (.abilities { keywords := toGrant } .none) dur)
         (cause := some cause)
         |>.logMsg s!"Creatures gain {KeywordAbility.joinedAnd toGrant}", #[])
+  | .regenerate objs =>
+    let live := (resolveLiveObjects g env objs).filter (·.isOnBattlefield)
+    (live.foldl (fun g o =>
+      (g.record (GameEvent.regenerationShieldAdded g.turnNumber (g.snapshot o) (cause := cause)))
+        |>.logMsg s!"{g.name o} gains a regeneration shield") g, #[])
   | .setTapped .. | .modifyCounters .. | .attach .. => (g, #[])
 
-def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) : Game × Array InterpCont :=
+def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) :
+    Game × Option StepOutcome × Array InterpCont :=
   let env := interpEnv g ctx
   let cause := interpCause g ctx
   match op with
   | .setTapped objs tapped choice? =>
-    execPermanentSetTapped g ctx env cause objs tapped choice?
+    let (g1, cs) := execPermanentSetTapped g ctx env cause objs tapped choice?
+    (g1, none, cs)
+  | .modifyCounters (.moveAll fromExpr kind?) objs none =>
+    -- CR 122.5 (Black Panther rulings 7–9): moving counters from a permanent onto
+    -- itself is a no-op; `countersChanged` equals the counters removed from the
+    -- source (not counting any extra counters added by replacement effects on the destination).
+    let live := (resolveLiveObjects g env objs).filter (·.isOnBattlefield)
+    match live[0]?, (resolveLiveObjects g env fromExpr)[0]? with
+    | some cur, some src =>
+      if src.id != cur.id && src.isOnBattlefield && src.status.hasCounters then
+        let bag := src.status.toCounterBag.filter fun (k, cnt) => cnt > 0 && kind?.all (· == k)
+        let removedCount := bag.foldl (fun acc (_, c) => acc + c) 0
+        if removedCount == 0 then
+          (g, none, #[])
+        else
+          let (g1, cs) := g.withBatchReturn (some cause) fun g =>
+            execCounterOpStep g ctx #[cur.id] (.moveAll fromExpr kind?) cause
+          let ov : StepOutcome := {
+            objects := #[src.id, cur.id]
+            countersChanged := Int.ofNat removedCount
+            succeeded := true
+          }
+          (g1, some ov, cs)
+      else
+        (g, none, #[])
+    | _, _ => (g, none, #[])
   | .modifyCounters mode objs choice? =>
-    execPermanentModifyCounters g ctx env cause mode objs choice?
+    let (g1, cs) := execPermanentModifyCounters g ctx env cause mode objs choice?
+    (g1, none, cs)
   | .attach attExpr toExpr chooseFromPool =>
-    execPermanentAttach g ctx env attExpr toExpr chooseFromPool
+    let (g1, cs) := execPermanentAttach g ctx env attExpr toExpr chooseFromPool
+    (g1, none, cs)
   | other =>
-    execPermanentMisc g ctx env cause other
+    let (g1, cs) := execPermanentMisc g ctx env cause other
+    (g1, none, cs)
 
 end Game
 end Mtg.Engine

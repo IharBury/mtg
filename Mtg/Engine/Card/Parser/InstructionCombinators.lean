@@ -177,14 +177,20 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
               if instrMentionsVar v onYes then ({ cost0 with bindVar? := some v }, ctx1)
               else (cost0, { ctx1 with lastActionVar? := ctx.lastActionVar? })
             | none => (cost0, ctx1)
+          let mut onYesFinal := onYes
           let mut ctxNext := ctxBase
           if h2 : idx + 2 < sents.size then
             let s2 := cleanClause sents[idx + 2]
+            let s2Low := lower s2
             if let some elseStr := (dropPrefixCI? s2 "otherwise, ").orElse (fun _ => dropPrefixCI? s2 "if you don't, ") then
               if let some (eInstr, _, ctx2) := parseSingleClause qp ctxBase elseStr then
                 onNo := eInstr; ctxNext := ctx2; extraConsumed := 1
+            else if (match onYes with | .permanent (.setTapped _ true _) => true | _ => false) &&
+                (s2Low.contains "don't untap" || s2Low.contains "doesn't untap") then
+              if let some (fInstr, _, ctx2) := parseSingleClause qp ctxBase s2 then
+                onYesFinal := flattenInstrSeq #[onYes, fInstr]; ctxNext := ctx2; extraConsumed := 1
           let (v?, ctxA) := if bYes then let (v, c) := ctxNext.allocVar; (some v, c) else (none, ctxNext)
-          return some { ctx := ctxA, steps := steps.push (v?, .optional .you (some cost) onYes onNo maxTimes), idx := idx + 2 + extraConsumed }
+          return some { ctx := ctxA, steps := steps.push (v?, .optional .you (some cost) onYesFinal onNo maxTimes), idx := idx + 2 + extraConsumed }
     if let some (actInstr, b1, ctx1) := parseSingleClause qp ctx mayBody then
       let (v1?, ctxMid) := if b1 || refsStepAction then let (v, c) := ctx1.allocVar; (some v, c) else (none, ctx1)
       if let some (onYes, _, ctx2) := parseSingleClause qp ctxMid followStr then
@@ -195,7 +201,11 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
       if h2 : idx + 2 < sents.size then
         let s2Clean := cleanClause sents[idx + 2]
         let s2Low := lower s2Clean
-        if s2Low.startsWith "if excess damage " || s2Low.startsWith "if the excess damage " then
+        if s2Low.startsWith "if excess damage " || s2Low.startsWith "if the excess damage " ||
+            s2Low.startsWith "return it to the battlefield" || s2Low.startsWith "return it onto the battlefield" ||
+            s2Low.startsWith "return them to the battlefield" || s2Low.startsWith "return them onto the battlefield" ||
+            s2Low.startsWith "return that card to the battlefield" || s2Low.startsWith "return that card onto the battlefield" ||
+            s2Low.startsWith "return those cards to the battlefield" || s2Low.startsWith "return those cards onto the battlefield" then
           reflStr ++ ". " ++ s2Clean
         else reflStr
       else reflStr
@@ -306,6 +316,13 @@ def tryParseOptionalPair? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
   if let some mayBody0 := smSl.dropPrefixLow? "you may " then
     if let some res := tryParseYouMayPair? qp opts recParse sents nxtSl st mayBody0 then
       return some res
+  if let some (preStr, mayBody0) := smSl.splitFirstLow? ", then you may " then
+    if let some (preI, bPre, ctxPre) := parseSingleClause qp st.ctx preStr then
+      let (vPre?, ctxAfterPre) :=
+        if bPre then let (v, c) := ctxPre.allocVar; (some v, c) else (none, ctxPre)
+      let stPre : EffectLoopState := { st with ctx := ctxAfterPre, steps := st.steps.push (vPre?, preI) }
+      if let some res := tryParseYouMayPair? qp opts recParse sents nxtSl stPre mayBody0 then
+        return some res
   if let some (whoStr, mayAct0) := smSl.splitFirstLow? " may " then
     if lower whoStr != "you" then
       if let some res := tryParseOtherMayPair? qp opts sents nxtSl st whoStr mayAct0 then

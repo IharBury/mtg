@@ -141,6 +141,28 @@ private theorem findEventObjectIdx?_lt (g : Game) (id? : Option ObjectId) (i : N
         else o.status.chosenCopyNames.push card
       g.setObjectAt i { o with status := { o.status with chosenCopyNames := chosen } } hi rfl rfl
     | none => g
+  | .regenerationShieldAdded object =>
+    match h : findEventObjectIdx? g object.id with
+    | some i =>
+      have hi : i < g.objects.size := findEventObjectIdx?_lt g object.id i h
+      let o := g.objects[i]
+      g.setObjectAt i { o with status := { o.status with regenerationShields := o.status.regenerationShields + 1 } } hi rfl rfl
+    | none => g
+  | .regenerationShieldConsumed object =>
+    match h : findEventObjectIdx? g object.id with
+    | some i =>
+      have hi : i < g.objects.size := findEventObjectIdx?_lt g object.id i h
+      let o := g.objects[i]
+      g.setObjectAt i { o with status := { o.status with regenerationShields := o.status.regenerationShields - 1 } } hi rfl rfl
+    | none => g
+  | .regenerationShieldsCleared objectIds =>
+    objectIds.foldl (fun acc id =>
+      match h : acc.findObjectIdx? id with
+      | some i =>
+        have hi : i < acc.objects.size := acc.findObjectIdx?_lt id i h
+        let o := acc.objects[i]
+        acc.setObjectAt i { o with status := { o.status with regenerationShields := 0 } } hi rfl rfl
+      | none => acc) g
   | _ => g
 
 private theorem setCounterEventIdx_id (o : GameObject) (k : CounterKind) (idx : Nat) :
@@ -339,7 +361,8 @@ def applyPermanentEvent (g : Game) (e : PermanentEvent) (evIdx? : Option Nat := 
   | .tapped .. | .untapped .. | .phasedOut .. | .phasedIn .. =>
     applyPermanentTapPhaseEvent g e
   | .transformed .. | .turnedFaceUp .. | .turnedFaceDown .. | .notedManaType ..
-  | .exerted .. | .exertCleared .. | .chosenCopyName .. =>
+  | .exerted .. | .exertCleared .. | .chosenCopyName ..
+  | .regenerationShieldAdded .. | .regenerationShieldConsumed .. | .regenerationShieldsCleared .. =>
     applyPermanentFaceExertEvent g e
   | .connived .. => g
   | .counters target kind delta _ =>

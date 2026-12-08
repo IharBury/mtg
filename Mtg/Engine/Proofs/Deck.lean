@@ -450,7 +450,7 @@ private theorem instructionManaColors_preserves_subset :
       | .player (.explore ..) | .player (.amass ..) | .player (.connive ..)
       | .player (.empowerPlaneswalker ..) | .player (.discover ..)
       | .player (.setStatus ..) | .player (.choose ..)
-      | .player (.giveCounters ..) | .player (.secretNumberBid ..)
+      | .player (.giveCounters ..) | .player (.removeCounters ..) | .player (.secretNumberBid ..)
       | .player (.flipCoin ..) | .player (.rollDie ..)
       | .player (.emptyManaPool ..) =>
         exact colorSetSubset_refl a }

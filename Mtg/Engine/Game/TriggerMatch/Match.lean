@@ -34,8 +34,10 @@ CR 603.2d `extraTriggerCopies`, and Windcrag Siege Mardu attack doubling. -/
        | .activateAbility _ _ (.tappedForMana _) _ => true
        | .activateAbility _ _ .manaAbility _ => true
        | _ => false) then (w, fs)
-  else if !whenConds.all (board.evalTriggerCond controller (some source) cause ·) then (w, fs)
-  else if !board.triggerConditionHolds controller ab cause (some source) then (w, fs)
+  else if !whenConds.all (board.evalTriggerCond controller (some source) cause ·
+      (causeController := causeController)) then (w, fs)
+  else if !board.triggerConditionHolds controller ab cause (some source)
+      (causeController := causeController) then (w, fs)
   else if ab.onceEachTurn &&
       (post.loggedTriggeredThisTurn source.id ab ||
         fs.any (fun (sid, a) => sid == source.id && a == ab)) then (w, fs)
@@ -520,8 +522,10 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
               if !oneShot || !(st.firedOnce || disjSt.firedOnce) then
                 let dupForOr := isMultiDisj && st.isDup grp h
                 if !dupForOr then
-                  let whenOk := whenConds.all (board.evalTriggerCond dt.controller (some src) h.cause · (matchCtx? := some mc))
-                  let intIfOk := intIf?.all (board.evalTriggerCond dt.controller (some src) h.cause · (matchCtx? := some mc))
+                  let whenOk := whenConds.all (board.evalTriggerCond dt.controller (some src) h.cause ·
+                    (matchCtx? := some mc) (causeController := h.causeController))
+                  let intIfOk := intIf?.all (board.evalTriggerCond dt.controller (some src) h.cause ·
+                    (matchCtx? := some mc) (causeController := h.causeController))
                   if whenOk && intIfOk then
                     let lkiSnaps : Array (ObjectId × EventObject) :=
                       match atomicPat, h.causeController with

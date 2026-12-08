@@ -283,7 +283,10 @@ mode. Spell-counter modes are skipped unless an opponent's spell is a legal
 target, so the demonstration agent does not counter its own spells. -/
 def defaultMode (g : Game) (p : PlayerId) (spell : GameObject) : Option Nat :=
   let chosen := g.chosenModesOf spell
-  let legal := (g.legalModes p spell).filter (!chosen.contains ·)
+  let allowRepeat := (g.baseCard spell).modalSpec?.any (·.allowRepeat)
+  let legal :=
+    if allowRepeat then g.legalModes p spell
+    else (g.legalModes p spell).filter (!chosen.contains ·)
   let modes := g.evalSpellModes p spell
   let modeAt? (i : Nat) : Option Effect := modes[i]?
   let avoidOwnCounter (i : Nat) : Bool :=
@@ -322,9 +325,52 @@ private def resolveObjTargetSpec (g : Game) (obj : GameObject) (spec : TargetSpe
   let spec1 := g.pruneInactiveOnlyIfSpec ctrl spec1 srcId stackId
   let chosenX? :=
     (obj.chosenX.orElse (fun _ => g.chosenXOf? obj.id)).orElse (fun _ => obj.sourceId.bind g.chosenXOf?)
-  match chosenX? with
-  | some x => spec1.resolveChosenXBounds x
-  | none => spec1
+  let spec2 :=
+    match chosenX? with
+    | some x => spec1.resolveChosenXBounds x
+    | none => spec1
+  -- Materialize dynamic `division?` expressions (e.g. Captain America's unattach-Equipment MV).
+  let materializeDiv (sl : TargetSlot) : TargetSlot :=
+    match sl.division? with
+    | some (kind, expr) =>
+      match expr with
+      | .const _ => sl
+      | _ =>
+        let env : EvalEnv := { controller := ctrl, sourceId := srcId, chosenX := chosenX?.getD 0 }
+        let direct := EvalExpr.evalValue g env expr
+        if direct > 0 then
+          { sl with division? := some (kind, .const direct) }
+        else if expr == .objectStat .manaValue .costPaidObjects then
+          match g.proposedSpell with
+          | some prop =>
+            if prop.spellId == obj.id then
+              -- CR 601.2b / 601.2d: Use the exact mana value of the Equipment announced
+              -- for the unattach cost rather than taking a maximum over all attached Equipment.
+              match prop.announcedUnattachId.bind g.findObject? with
+              | some eq =>
+                { sl with division? := some (kind, .const (Int.ofNat (g.objectManaValue eq))) }
+              | none =>
+                let unattachPred? : Option ObjectPred :=
+                  prop.activation.bind fun ab =>
+                    ab.cost.items.findSome? fun
+                      | .unattach _ pred .self => some pred
+                      | _ => none
+                match unattachPred?, srcId with
+                | some pred, some sid =>
+                  let cands := (g.permanentsOf ctrl).filter fun eq =>
+                    eq.attachedTo == some sid && EvalExpr.evalObjectPred g env (.live eq) pred
+                  match cands with
+                  | #[onlyEq] =>
+                    { sl with division? := some (kind, .const (Int.ofNat (g.objectManaValue onlyEq))) }
+                  | _ => { sl with division? := some (kind, .const 0) }
+                | _, _ => sl
+            else sl
+          | none => sl
+        else sl
+    | none => sl
+  if spec2.slots.any (fun sl => match sl.division? with | some (_, .const _) | none => false | _ => true) then
+    { spec2 with slots := spec2.slots.map materializeDiv }
+  else spec2
 
 /-- Targeting specification of the object currently being announced (CR 601.2c). -/
 def targetSpecOf (g : Game) (obj : GameObject) : TargetSpec :=

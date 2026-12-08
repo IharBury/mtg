@@ -932,6 +932,17 @@ def chooseReplacement (g : Game) (p : PlayerId) (id : ReplacementId) : Except St
       match effectiveId.kind with
       | .entersUntappedPayLife n =>
         g.payLifeCost chooser n (forObject := effectiveId.object)
+      | .devourSacrifice _ sacId =>
+        match (g.findObject? sacId).filter (fun o =>
+            o.isOnBattlefield && g.controlledBy o chooser && g.isCreature o && !g.cantSacrificeObject chooser o) with
+        | some sacObj =>
+          let sacCause := EventCause.costPayment .sacrifice chooser effectiveId.object
+          let (g', _) := g.move sacObj.id (.graveyard sacObj.owner) (verb := some .sacrifice)
+            (actor := some chooser) (cause := some sacCause)
+          pure (g'.logMsg s!"{(g'.player chooser).name} sacrifices {g.name sacObj} to devour")
+        | none =>
+          throw s!"{(g.player chooser).name} cannot sacrifice that creature to devour"
+      | .devourDone _ => pure g
       | .entersUntappedBehold beholdId subtype =>
         let okPerm :=
           (g.findObject? beholdId).any (fun o =>

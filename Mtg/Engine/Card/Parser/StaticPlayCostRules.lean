@@ -176,6 +176,24 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
           StaticAbility.condOtherCardsInGraveyardAtLeast n.toNat
         | other => other
       return some #[.ruleModifying none (.play (.castRestriction cond))]
+  if let some onlyRest := sl.dropPrefixLow? "cast this spell only " then
+    let oSl := LowerSlice.of onlyRest
+    if let some duringRest := oSl.dropPrefixLow? "during " then
+      if let some spStr := dropSuffixCI? duringRest " on your turn" then
+        match parseStepOrPhase? spStr with
+        | some (.step st) =>
+          return some #[.ruleModifying none (.play (.castRestriction (.all #[.duringStep st, .isYourTurn])))]
+        | some (.phase ph) =>
+          return some #[.ruleModifying none (.play (.castRestriction (.all #[.duringPhase ph, .isYourTurn])))]
+        | none => pure ()
+      match parseStepOrPhase? duringRest with
+      | some (.step st) =>
+        return some #[.ruleModifying none (.play (.castRestriction (.duringStep st)))]
+      | some (.phase ph) =>
+        return some #[.ruleModifying none (.play (.castRestriction (.duringPhase ph)))]
+      | none => pure ()
+    if let some cond := parseStaticCondition? onlyRest cardName then
+      return some #[.ruleModifying none (.play (.castRestriction cond))]
   if let some flashRest := sl.dropPrefixLow? "you may cast " then
     if let some spStr := dropSuffixCI? flashRest " spells as though they had flash" then
       let pred? : Option ObjectPred :=

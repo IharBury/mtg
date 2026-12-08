@@ -753,14 +753,18 @@ def librarySearchBlock (g : Game) (viewer : Option PlayerId := none) : Option St
           ([s!"{who} searches their graveyard for {kind} (library is not shuffled):",
             hint] ++ lines)
       else if canSeeSearch g viewer p then
-        let lib := (g.player p).library
+        let libOwner :=
+          match spec.action with
+          | .finishSearch _ _ _ _ _ lo? _ _ _ s? => lo?.getD (s?.getD p)
+          | _ => p
+        let lib := (g.player libOwner).library
         let handEligible :=
           if isHandOrLib then
-            eligible.filter (fun id => (g.findObject? id).any (·.zone == .hand p))
+            eligible.filter (fun id => (g.findObject? id).any (·.zone == .hand libOwner))
           else #[]
         let gyEligible :=
           if isGyOrLib then
-            eligible.filter (fun id => (g.findObject? id).any (·.zone == .graveyard p))
+            eligible.filter (fun id => (g.findObject? id).any (·.zone == .graveyard libOwner))
           else #[]
         let hint :=
           if eligible.isEmpty then
@@ -909,6 +913,8 @@ def chooseTargetsPending (g : Game) (p : PlayerId) : String :=
     s!"choose how to cast from graveyard (CR 601.2b): {String.intercalate ", " opts}"
   | .payLifeAmount maxLife prompt =>
     s!"{prompt} (0–{maxLife}, chooseX/mode or decline)"
+  | .entwine cost =>
+    s!"pay entwine {CostSpec.toNotation cost} to choose all modes (CR 702.42a, accept/mode 0, or decline/mode 1)"
   | .chooseNamedCopyCard _ options =>
     let names := (List.range options.size).map fun i => s!"{i} {options[i]!.toCardDef.name}"
     s!"choose a card name to copy: {String.intercalate ", " names}"
@@ -1044,6 +1050,8 @@ def chooseTargetsPending (g : Game) (p : PlayerId) : String :=
     s!" [choose a color as it enters: 0 white, 1 blue, 2 black, 3 red, 4 green ({who})]"
   else if choices.any (fun (c : ReplacementId) => c.kind == ReplacementEffectKind.asEntersChooseCreatureTypePrompt) then
     s!" [choose a creature type as it enters: name <type> ({who})]"
+  else if choices.any (fun (c : ReplacementId) => match c.kind with | .devourDone _ => true | _ => false) then
+    s!" [sacrifice a creature to devour (choose <id>), or decline to finish ({who})]"
   else if choices.any (fun (c : ReplacementId) => c.kind == ReplacementEffectKind.asEntersChooseCardNamePrompt) then
     s!" [name a nonland card as it enters: name <card name> ({who})]"
   else if choices.any (fun c => match c.kind with | .asEntersChooseOdd _ => true | _ => false) then

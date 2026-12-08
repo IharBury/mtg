@@ -208,17 +208,16 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
   let some rest := sl.dropPrefixLow? "move " | return none
   if let some (whatPart, ontoPart) := splitFirstUnquotedCI? rest " onto " then
     if let some (ctrPart, fromPart) := splitFirstUnquotedCI? whatPart " from " then
-      match parseObjWithCtx ctx fromPart, parseObjWithCtx ctx ontoPart with
-      | some (srcObj, _), some (dstObj, c2) =>
-        let cl := lower ctrPart
-        if cl.startsWith "all " then
-          let rem := (dropPrefixCI? ctrPart "all ").getD ""
-          let kCore := ((dropSuffixCI? rem " counters").orElse fun _ => dropSuffixCI? rem " counter") |>.getD rem
-          let kind? := if kCore.isEmpty then none else (CounterKind.ofPrefix ((splitWordsRaw kCore).toList.map lower)).map Prod.fst
-          return some (.permanent (.modifyCounters (.moveAll srcObj kind?) dstObj), false, c2)
-        else if let some (k, _) := parseCounterSpec? ctrPart then
-          return some (.permanent (.modifyCounters (.moveOne srcObj k) dstObj), false, c2)
-      | _, _ => pure ()
+      if let some (srcObj, c1) := parseObjWithCtx ctx fromPart then
+        if let some (dstObj, c2) := parseObjWithCtx c1 ontoPart then
+          let cl := lower ctrPart
+          if cl.startsWith "all " then
+            let rem := (dropPrefixCI? ctrPart "all ").getD ""
+            let kCore := ((dropSuffixCI? rem " counters").orElse fun _ => dropSuffixCI? rem " counter") |>.getD rem
+            let kind? := if kCore.isEmpty then none else (CounterKind.ofPrefix ((splitWordsRaw kCore).toList.map lower)).map Prod.fst
+            return some (.permanent (.modifyCounters (.moveAll srcObj kind?) dstObj), true, c2)
+          else if let some (k, _) := parseCounterSpec? ctrPart then
+            return some (.permanent (.modifyCounters (.moveOne srcObj k) dstObj), true, c2)
   return none
 
 @[noinline] private def applyCreateTokenEachMult (eachMult? : Option String) (baseCnt : ValueExpr)
@@ -398,7 +397,7 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
               if let some (poolObj, ctx1) := parseObjWithCtx ctx objStr then
                 return some (.permanent (.setTapped poolObj false (some { chooser := .controller, count := .upTo (.const (Int.ofNat n)) })), false, ctx1)
       if let some (obj, ctx1) := parseObjWithCtx ctx rest then
-        return some (Instruction.untap obj, false, ctx1)
+        return some (Instruction.untap obj, false, { ctx1 with lastSubject? := some obj })
     return none
   | "attach" =>
     if let some rest := sl.dropPrefixLow? "attach " then
@@ -512,6 +511,11 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
       if let some amt := parseValueWithCtx ctx amtStr then
         return some (.permanent (.monstrosity .this amt), true, ctx)
     return none
+  | "regenerate" =>
+    if let some rest := sl.dropPrefixLow? "regenerate " then
+      if let some (obj, ctx1) := parseObjWithCtx ctx rest then
+        return some (.permanent (.regenerate obj), false, ctx1)
+    return none
   | _ => return none
 
 @[noinline] private def parseConjureLead? (ctx : DiscourseCtx) (sl : LowerSlice) :
@@ -578,7 +582,7 @@ def parsePermCounterLead? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHooks)
   | "conjure" => parseConjureLead? ctx sl
   | "remove" => parseRemoveLead? ctx sl
   | "tap" | "untap" | "attach" => parseTapUntapAttachLead? ctx sl lead
-  | "distribute" | "double" | "assimilate" | "transform" | "turn" | "goad" | "harness" | "suspect" | "note" | "monstrosity" =>
+  | "distribute" | "double" | "assimilate" | "transform" | "turn" | "goad" | "harness" | "suspect" | "note" | "monstrosity" | "regenerate" =>
     parseSimplePermLead? ctx sl lead
   | _ => none
 

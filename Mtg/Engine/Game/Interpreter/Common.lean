@@ -507,7 +507,8 @@ def applyAfterTokensEnter (g : Game) (env : EvalEnv) (ctx : InterpCtx)
             | some host =>
               if host.isOnBattlefield then
                 match g.findObject? tid with
-                | some curTok => g.attachSourceTo curTok host
+                | some curTok =>
+                  if curTok.attachedTo != some host.id then g.attachSourceTo curTok host else g
                 | none => g
               else g
             | none => g

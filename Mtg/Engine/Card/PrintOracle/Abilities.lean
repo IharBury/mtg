@@ -112,6 +112,9 @@ def printCopyModPhraseCore? (h : PrintOracleHooks) : CopyModification → Option
     else some s!"it has {String.intercalate " and " (qs.map fun q => s!"\"{q}\"")}"
   | .keepSelfAbility =>
     some "it has this ability"
+  | .setHalfOriginalPT roundUp =>
+    let roundS := if roundUp then "rounded up" else "rounded down"
+    some s!"its power is half that creature's power and its toughness is half that creature's toughness, {roundS}"
 
 def printCustomTokenNounCore (h : PrintOracleHooks) (s : CustomTokenSpec) : String :=
   let supParts := s.supertypes.toList.map Supertype.oracleWord
@@ -439,7 +442,7 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
         "This land enters tapped. As it enters, choose a color."
       else if let #[.entersTapped .self none, .asEntersChoose (.colorExcept c)] := flat then
         s!"This land enters tapped. As it enters, choose a color other than {c.englishName}."
-      else if let #[.preventDamageToPlayer w none false none (some k1), .preventDamage (.matching sc) none none false (some k2) none] := flat then
+      else if let #[.preventDamageToPlayer w none false none (some k1) false none, .preventDamage (.matching sc) none none false (some k2) none false] := flat then
         if k1 == k2 then
           let wS := if w == .you then "you" else toOracleStr w { ctx with capitalize := false }
           let scS := toOracleStr sc { ctx with plural := false, capitalize := false }
@@ -499,6 +502,8 @@ def renderContinuousRegularCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
       match m with
       | .modifyPT p t =>
         out := out ++ [renderDynamicModifyPT ctx getVerb p t]
+      | .doublePT =>
+        out := out ++ ["have power and toughness doubled"]
       | .switchPT =>
         out := out ++ ["have power and toughness switched"]
       | .setBasePT (some (.const p)) (some (.const t)) =>

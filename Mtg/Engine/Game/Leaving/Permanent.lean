@@ -381,9 +381,11 @@ def isProposalPromptFor (caster : PlayerId) : Pending → Bool
   | .resolutionChoice q (.chooseBool _ _ _ _ (.phyrexian _) _ _)
   | .resolutionChoice q (.chooseObjects { action := .chooseAdditionalSacrifice _, .. })
   | .resolutionChoice q (.chooseObjects { action := .chooseEscalateTap _, .. })
+  | .resolutionChoice q (.chooseObjects { action := .choosePreUnattach _, .. })
   | .resolutionChoice q (.chooseOption (.flashbackCost _))
   | .resolutionChoice q (.chooseOption (.graveyardCastPermission _))
   | .resolutionChoice q (.chooseOption (.optionalBehold _))
+  | .resolutionChoice q (.chooseOption (.entwine _))
   | .resolutionChoice q (.chooseOption (.assistPlayer _)) => q == caster
   | .resolutionChoice _ (.chooseOption .assistManaWindow)
   | .resolutionChoice _ (.chooseOption (.assistPay _)) => true
@@ -975,9 +977,10 @@ of the graveyard (CR 614.1). -/
 def destroyPermanent (g : Game) (o : GameObject)
     (cause : Option EventCause := none)
     (preBattlefield : Option (Array GameObject) := none)
-    (reason : Option String := none) : Game :=
+    (reason : Option String := none)
+    (cantBeRegenerated : Bool := false) : Game :=
   if g.sbaPaused then
-    g.chainWork (.destroyPermanent o.id cause preBattlefield reason)
+    g.chainWork (.destroyPermanent o.id cause preBattlefield reason cantBeRegenerated)
   else
   let (checkG, checkO) := g.preBatchDestroyCheck o
   if checkG.hasIndestructible checkO then
@@ -985,8 +988,17 @@ def destroyPermanent (g : Game) (o : GameObject)
   else
   let ctrl := g.controllerOf o
   let affected := ctrl.getD o.owner
+  let noRegen := cantBeRegenerated || checkG.cantBeRegenerated checkO
   let mutSpecs : Array ReplacementSpec := Id.run do
     let mut s : Array ReplacementSpec := #[]
+    if !noRegen && o.status.regenerationShields > 0 then
+      s := s.push {
+        id := { kind := .regenerateDestroy, object := some o.id }
+        source := some o.id
+        controller := ctrl
+        affectedPlayer := affected
+        kind := .regenerateDestroy o.id
+      }
     if o.status.shield > 0 then
       s := s.push {
         id := { kind := .shieldCounterDestroy, object := some o.id }
@@ -1026,26 +1038,42 @@ def destroyPermanent (g : Game) (o : GameObject)
   match res.choice?, res.state with
   | some (chooser, choices), _ =>
     g.promptChooseReplacement chooser choices
-      (.destroyPermanent o.id cause preBattlefield reason)
+      (.destroyPermanent o.id cause preBattlefield reason cantBeRegenerated)
   | none, some chosenId =>
     let g := g.consumeReplacementOrder #[chosenId]
     let cause' := g.wrapReplacedCause chosenId cause ctrl
     let finalCause := g.resolveOptionalCause cause' (fallbackCtrl := ctrl)
     let oName := g.name o
-    let (remKind, remAll, healDmg, remMsg) : CounterKind × Bool × Bool × String :=
-      match chosenId.kind with
-      | .saveFromDestroyRemoveCounters k =>
-        (k, true, true, s!"All {k.oracleName} counters are removed from {oName} and all damage is healed instead of destroying it")
-      | _ =>
-        (.shield, false, false, s!"A shield counter is removed from {oName} instead of destroying it")
-    let remAmt := if remAll then o.status.counterCount remKind else 1
-    let g := g.recordRemoveCounters o.id remKind remAmt (byPlayer := ctrl) (noActor := ctrl.isNone)
-      (cause := some finalCause)
-    let g :=
-      if healDmg then
-        g.record (GameEvent.damageMarkedCleared g.turnNumber #[o.id] (cause := finalCause))
-      else g
-    g.logMsg remMsg
+    match chosenId.kind with
+    | .regenerateDestroy =>
+      let g := g.record (GameEvent.regenerationShieldConsumed g.turnNumber (g.snapshot o) (cause := finalCause))
+      let g :=
+        if o.status.damage != 0 then
+          g.record (GameEvent.damageMarkedCleared g.turnNumber #[o.id] (cause := finalCause))
+        else g
+      let o := (g.findObject? o.id).getD o
+      let g :=
+        if !o.status.tapped then
+          g.record (GameEvent.tapped g.turnNumber (g.snapshot o) true (g.controlledBy o g.activePlayer) (cause := finalCause))
+        else g
+      let o := (g.findObject? o.id).getD o
+      let g := g.removeFromCombat o (cause := some finalCause)
+      g.logMsg s!"{oName} regenerates"
+    | _ =>
+      let (remKind, remAll, healDmg, remMsg) : CounterKind × Bool × Bool × String :=
+        match chosenId.kind with
+        | .saveFromDestroyRemoveCounters k =>
+          (k, true, true, s!"All {k.oracleName} counters are removed from {oName} and all damage is healed instead of destroying it")
+        | _ =>
+          (.shield, false, false, s!"A shield counter is removed from {oName} instead of destroying it")
+      let remAmt := if remAll then o.status.counterCount remKind else 1
+      let g := g.recordRemoveCounters o.id remKind remAmt (byPlayer := ctrl) (noActor := ctrl.isNone)
+        (cause := some finalCause)
+      let g :=
+        if healDmg then
+          g.record (GameEvent.damageMarkedCleared g.turnNumber #[o.id] (cause := finalCause))
+        else g
+      g.logMsg remMsg
   | none, none =>
     g.moveToOwnerGraveyard o (reason.getD s!"{g.name o} is destroyed") (verb := some .destroy)
       (preBattlefield := preBattlefield) (cause := cause)

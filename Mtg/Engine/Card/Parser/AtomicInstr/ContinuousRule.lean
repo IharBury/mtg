@@ -419,6 +419,10 @@ def parseSubjectContinuousMod? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
     let (_, dur?) := peelTrailingDuration ("x " ++ untapTail) (some ctx)
     if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
       return some (.installEffect (.applyContinuous (dur?.getD .untilEndOfTurn) obj (.applyRule (.game (.cantBecomeUntapped .self)))), false, ctx1)
+  if let some (objStr, _) := (sl.splitFirstLow? " doesn't untap during its controller's next untap step").orElse
+      (fun _ => sl.splitFirstLow? " don't untap during their controllers' next untap steps") then
+    if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+      return some (.installEffect (.applyContinuous .untilControllersNextUntap obj (.applyRule (.game (.doesntUntapDuringUntapStep .self)))), false, ctx1)
 
   -- 15g. `"<obj> gains your choice of <kw1>, <kw2>, or <kw3> until end of turn"`
   if let some (objStr, choiceRest) := sl.splitFirstLow? " gains your choice of " then

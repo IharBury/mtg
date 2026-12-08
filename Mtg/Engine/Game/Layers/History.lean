@@ -617,6 +617,8 @@ private def durationActiveCoreAt (g : Game) (d : EffectDuration) (evIdx : Nat) :
       g.objectTappedAt src evIdx
   | .untilSourceLeaves src =>
     (g.objectZoneAndPhasedOutAt? src evIdx).any (fun (z, _) => z == .battlefield)
+  | .untilControllersNextUntap oid =>
+    (g.objectZoneAndPhasedOutAt? oid evIdx).any (fun (z, _) => z == .battlefield)
   | .whileSourceHasCounter src k =>
     (g.objectZoneAndPhasedOutAt? src evIdx).any (fun (z, ph) => z == .battlefield && !ph) &&
       g.objectCounterCountAt src k evIdx > 0

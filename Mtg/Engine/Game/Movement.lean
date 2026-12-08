@@ -42,6 +42,8 @@ structure ZoneMoveReplacementResult where
   libraryPosition? : Option LibraryPosition := none
   declinedLengSources : Array ObjectId := #[]
   reboundController? : Option PlayerId := none
+  /-- Counters to put on the card in exile when a replacement exiles it with counters (Dauthi Voidwalker). -/
+  exileCounters : Array CounterKind := #[]
   headSource : Option GameObject := none
   applied : Array ReplacementId := #[]
   cause : Option EventCause := none
@@ -260,22 +262,27 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
           for src in bf do
             let srcCtrl := (board.controllerOf src).getD src.owner
             let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
-            let matchesExileAll : Bool :=
-              (board.staticAbilities src).any fun ab =>
-                ab.anyReplacement fun cond? sp =>
-                  cond?.all (EvalExpr.evalCondition board env) &&
-                    match sp with
-                    | .exileInsteadOfGraveyard ownerFilter includeTokens =>
-                      (includeTokens || !old.printed.isToken) &&
-                        EvalExpr.matchesPlayerFilter board env ownerFilter gyOwner
-                    | _ => false
-            if matchesExileAll then
+            let exileMatch? : Option (Option CounterKind) :=
+              (board.staticAbilities src).findSome? fun ab =>
+                match ab with
+                | .replacement cond? spec =>
+                  if cond?.all (EvalExpr.evalCondition board env) then
+                    spec.flatten.findSome? fun
+                      | .exileInsteadOfGraveyard ownerFilter includeTokens withCtr? =>
+                        if (includeTokens || !old.printed.isToken) &&
+                            EvalExpr.matchesPlayerFilter board env ownerFilter gyOwner then
+                          some withCtr?
+                        else none
+                      | _ => none
+                  else none
+                | _ => none
+            if let some withCtr? := exileMatch? then
               specs := specs.push (
                 { id := { kind := .exileAllGraveyard, object := some src.id }
                   source := some src.id
                   controller := some srcCtrl
                   affectedPlayer := affected
-                  kind := .exileInsteadOfGraveyard (some old.id) false }, none, false)
+                  kind := .exileInsteadOfGraveyard (some old.id) false withCtr? }, none, false)
         -- CR 614.1a / 701.9: discard-to-top-of-library replacement (Library of Leng).
         -- Applies only when discarding from hand to graveyard due to a spell/ability effect
         -- (never costs or cleanup discard when `effectsOnly := true`).
@@ -326,7 +333,7 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
               | .exileInsteadOfStackLeave tid =>
                 if (tid.isNone || tid == some old.id) && proposed.watches .wouldLeaveStack && curDest != .exile then
                   specs := specs.push ({ spec with affectedPlayer := affected }, none, false)
-              | .exileInsteadOfGraveyard tid wolf =>
+              | .exileInsteadOfGraveyard tid wolf _ =>
                 if spec.id.kind != .exileInstantSorceryInstead &&
                     spec.id.kind != .untilEotExileIfDies &&
                     (tid.isNone || tid == some old.id) &&
@@ -343,7 +350,19 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
       (fun st chosen (spec, hSrc, isFinality) =>
         let curCause := g.wrapReplacedCause chosen.id st.cause (some affected)
         match spec.kind with
-        | .exileInsteadOfStackLeave _ | .exileInsteadOfGraveyard .. | .exileIfLeavesBattlefield _ =>
+        | .exileInsteadOfGraveyard _ _ withCtr? =>
+          let exCtrs :=
+            match withCtr? with
+            | some k => st.exileCounters.push k
+            | none => st.exileCounters
+          { st with
+            dest := .exile
+            exileInstead := true
+            finalityExile := st.finalityExile || isFinality
+            exileCounters := exCtrs
+            headSource := if hSrc.isSome then hSrc else st.headSource
+            cause := curCause }
+        | .exileInsteadOfStackLeave _ | .exileIfLeavesBattlefield _ =>
           { st with
             dest := .exile
             exileInstead := true
@@ -665,6 +684,14 @@ private structure MoveArrivalResult where
             else g)
       else g
     | none => g
+  let g :=
+    if dest == .exile && !moveRep.exileCounters.isEmpty then
+      moveRep.exileCounters.foldl (fun g k =>
+        if (g.findObject? newId).any (·.zone == .exile) then
+          g.record (GameEvent.counters g.turnNumber none (g.snapshot (g.object! newId)) k 1
+            (cause := resolvedFinalCause))
+        else g) g
+    else g
   let g :=
     match moveRep.reboundController? with
     | some rbCtrl =>

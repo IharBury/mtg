@@ -830,6 +830,9 @@ private partial def printValueExpr (ctx : PrintCtx) : ValueExpr → String
     let predS := printObjectPredParts { ctx with plural := true, capitalize := false } pred .battlefield
     let oth := if exclCost then "other " else ""
     s!"the number of {oth}{predS} {whoS} sacrificed this turn"
+  | .maxSameNameCount objs =>
+    let objsS := printObjectExpr { ctx with plural := true, capitalize := false } objs
+    s!"the largest number of {objsS} with the same name as one another"
   | .binary op a b => printValueBinary ctx op a b
 
 end
@@ -992,6 +995,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
   | .exists (.inZones zs pred) =>
     if zs == .yourGraveyard && pred == .sameAs .this then
       "this card is in your graveyard"
+    else if zs == .anyGraveyard && (match pred with | .sameAs (.stepVar _) => true | _ => false) then
+      "that creature dies this way"
     else if zs == .battlefield && pred == .all #[.isCommander, .controlledBy .you, .ownedBy .you] then
       "you control your commander"
     else
@@ -1018,6 +1023,16 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
   | .playerPred (.matching .opponent (.controlsMoreThan .you pred)) .any =>
     let noun := printObjectPredParts { ctx with plural := true, capitalize := false } pred .battlefield
     s!"an opponent controls more {noun} than you"
+  | .playerPred (.matching .opponent (.controls f minC)) .any =>
+    match minC with
+    | .const 1 =>
+      let noun := printObjectFilter { ctx with plural := false, capitalize := false } f
+      s!"an opponent controls {indefinite noun} {noun}"
+    | _ =>
+      let noun := printObjectFilter { ctx with plural := true, capitalize := false } f
+      s!"an opponent controls {printValueExpr { ctx with capitalize := false } minC} or more {noun}"
+  | .playerPred (.matching .opponent (.metric .spellsCastThisTurn .ge n)) .any =>
+    s!"an opponent cast {printValueExpr { ctx with capitalize := false } n} or more spells this turn"
   | .playerPred who pred =>
     s!"{printPlayerExpr { ctx with capitalize := false } who} {printPlayerPred { ctx with capitalize := false } pred}"
   | .castPred cp => printCastPred cp
@@ -1064,6 +1079,7 @@ instance : ToOracle DurationExpr where
       | .untilEndOfStepOrPhase sp => s!"until end of the {sp.englishName}"
       | .untilStepOrPhase sp => s!"until the {sp.englishName}"
       | .untilYourNextStep st => s!"until your next {st.englishName}"
+      | .untilControllersNextUntap => "during its controller's next untap step"
       | .untilNextTurnOf .you => "until your next turn"
       | .untilNextTurnOf who =>
         s!"until {printPlayerExpr { ctx with capitalize := false } who}'s next turn"

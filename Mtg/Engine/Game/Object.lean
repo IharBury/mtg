@@ -420,6 +420,12 @@ inductive ReplacementEffectKind where
   | preventDamagePutCounters             -- 615 (Panther Habit)
   | redirectDamage                       -- 614.9 (Heroic Sacrifice)
   | exileIfLeavesBattlefield             -- 702.84a (Unearth)
+  | regenerateDestroy                    -- 701.19a (Regenerate)
+  | devourSacrifice (instIdx : Nat) (sacId : ObjectId)   -- 702.82a / 113.2c (Devour)
+  | devourDone (instIdx : Nat)                           -- 702.82a / 113.2c (Devour finish)
+  | preventDamageDealBack                -- 615 (Comeuppance)
+  | preventDamagePutCounterOnSource      -- 615 (Nine Lives)
+  | exileFoundWhileSearching             -- 614.1a (Opposition Agent)
 deriving DecidableEq, Inhabited, BEq
 
 /-- Identifier for a replacement or prevention effect (CR 614 / 615). -/

@@ -225,7 +225,7 @@ def defaultReplacementId (g : Game) (p : PlayerId) (choices : Array ReplacementI
       choices.find? (fun c =>
         match c.kind with
         | .entersTappedDeclinePayLife | .entersTappedDeclineBehold
-        | .declineEntersAsCopy | .declineDredgeDraw => true
+        | .declineEntersAsCopy | .declineDredgeDraw | .devourDone _ => true
         | _ => false))
     |>.orElse (fun _ => choices[0]?)
   base?.map fun c =>
@@ -354,6 +354,7 @@ partial def continueCostPicksWith (g : Game) (drain : TrampolineDrain) (prop : P
               if prop.originalSnapshot.name.isEmpty then g.name prop.original
               else prop.originalSnapshot.name
             let srcName := ((g.findObject? sid).map g.name).getD fallbackName
+            let g := if g.pending != .none then g.change (.pending .none) else g
             return (if g.consecutivePasses != 0 then g.change (.consecutivePasses 0) else g).becomeActivatedWith drain prop.caster
               srcName (some sid) prop.activation
               (abilityId := some prop.spellId)
@@ -361,6 +362,35 @@ partial def continueCostPicksWith (g : Game) (drain : TrampolineDrain) (prop : P
               (sourceOriginal := some prop.original)
           else
             g.continueCostPicksWith drain prop restPicks true
+      | .custom (.unattach _ _ .self) =>
+        match prop.announcedUnattachId with
+        | some eqId =>
+          if (g.findObject? eqId).any (fun o =>
+              o.isOnBattlefield && o.attachedTo == some sid && g.controlledBy o prop.caster) then
+            let g ← g.payCostPickWith drain prop.caster (some prop.spellId) (some sid) pick #[eqId]
+              (tapSource := prop.tapSource) (sacrificeOrExileSource := sacSrc)
+              (discardOrExileHandSource := discSrc)
+            if g.proposedSpell.isNone then
+              return g
+            let restPicks := picks.extract 1 picks.size
+            if prop.kind != .spell && !g.propHasRemainingExtraCosts prop (remainingPicks := restPicks) then
+              let fallbackName :=
+                if prop.originalSnapshot.name.isEmpty then g.name prop.original
+                else prop.originalSnapshot.name
+              let srcName := ((g.findObject? sid).map g.name).getD fallbackName
+              let g := if g.pending != .none then g.change (.pending .none) else g
+              return (if g.consecutivePasses != 0 then g.change (.consecutivePasses 0) else g).becomeActivatedWith drain prop.caster
+                srcName (some sid) prop.activation
+                (abilityId := some prop.spellId)
+                (sourceSnapshot := some prop.originalSnapshot)
+                (sourceOriginal := some prop.original)
+            else
+              g.continueCostPicksWith drain prop restPicks true
+          else
+            g.reverseProposedSpell?With drain (resumeContinuation := true)
+        | none =>
+          let g := g.changes #[.pending (.resolutionChoice prop.caster (.payProposalCost sid (.costPicks picks paid))), .consecutivePasses 0]
+          return g.logMsg s!"{(g.player prop.caster).name} chooses how to {pick.phrase}"
       | _ =>
         let g := g.changes #[.pending (.resolutionChoice prop.caster (.payProposalCost sid (.costPicks picks paid))), .consecutivePasses 0]
         return g.logMsg s!"{g.playerName prop.caster} chooses how to {pick.phrase}"
@@ -1083,6 +1113,13 @@ private def ProposalStage.rank : ProposalStage → Nat
   else if r ≤ 1 && prop.cost.containsX then
     openP (.chooseX p)
       s!"{pName} must choose a value for X (CR 107.3a / 601.2b)"
+  else if r ≤ 2 && face.isModal && !prop.entwineAnnounced &&
+      (kwFace.keywords.any fun | .entwine _ => true | _ => false) &&
+      (let effModes := g.evalSpellModes p spell
+       !effModes.isEmpty && effModes.all (fun e => g.modeIsChoosable p e (some prop.spellId))) then
+    let entCost := (kwFace.keywords.findSome? fun | .entwine cs => some cs | _ => none).getD {}
+    openP (.resolutionChoice p (.chooseOption (.entwine entCost)))
+      s!"{pName} may pay the entwine cost to choose all modes (CR 702.42a)"
   else if r ≤ 2 && face.isModal then
     let tcs := g.evalLayer3 spell
     if prop.resolutionCast &&
@@ -1227,12 +1264,56 @@ def advanceProposalWindowWith (g : Game) (drain : TrampolineDrain) (stage : Prop
         match prop.activation with
         | some ab => !ab.isModal && (g.expandEachOpponentEffect p ab.effect (sourceId := prop.sourceId)).requiresTarget
         | none => g.proposedNeedsTarget prop
+      let preUnattachCands? : Option (Array ObjectId) :=
+        if prop.announcedUnattachId.isSome then none
+        else
+          match prop.activation, prop.sourceId with
+          | some ab, some sid =>
+            if ab.effect.targets.slots[0]?.any (fun sl =>
+                sl.division? == some (.damage, .objectStat .manaValue .costPaidObjects)) then
+              match ab.cost.items.findSome? (fun | .unattach _ pred .self => some pred | _ => none) with
+              | some pred =>
+                let minT := ab.effect.targets.slots[0]!.minCount
+                let env : EvalEnv := { controller := p, sourceId := some sid }
+                let cands := (g.permanentsOf p).filterMap fun eq =>
+                  if eq.attachedTo == some sid && EvalExpr.evalObjectPred g env (.live eq) pred &&
+                      g.objectManaValue eq ≥ minT then
+                    some eq.id
+                  else none
+                some cands
+              | none => none
+            else none
+          | _, _ => none
       if r ≤ 1 && needsX then
         openProposalWindowPrompt g prop? beginCastingLog? (.chooseX p)
           s!"{pName} must choose a value for X (CR 107.3a / 601.2b)"
       else if r ≤ 2 && needsMode then
         openProposalWindowPrompt g prop? beginCastingLog? (.chooseMode p)
           s!"{pName} must choose a mode (CR 601.2b)"
+      else if r ≤ 3 && preUnattachCands?.isSome then
+        let cands := preUnattachCands?.getD #[]
+        match cands with
+        | #[] =>
+          let gStored := if let some pr := prop? then g.change (.proposedSpell (some pr)) else g
+          gStored.reverseProposedSpellWith drain (resumeContinuation := true)
+            (extraLog := some s!"{pName} has no legal Equipment to unattach (CR 601.2b)")
+        | #[onlyEqId] =>
+          let prop' := { prop with announcedUnattachId := some onlyEqId }
+          if needsTarget then
+            openProposalWindowPrompt g (some prop') beginCastingLog? (.chooseTargets p)
+              s!"{pName} must choose a target (CR 601.2c)"
+          else
+            finalizeProposalPaymentWith g drain stage prop' (some prop') drainResCast beginCastingLog?
+        | _ =>
+          openProposalWindowPrompt g prop? beginCastingLog?
+            (.resolutionChoice p (.chooseObjects {
+              candidates := cands
+              prompt := "choose an Equipment to unattach (CR 601.2b)"
+              policy := .range 1 1 false
+              defaultPick := .first 1
+              action := .choosePreUnattach prop.spellId
+              liveZone? := some .battlefield }))
+            s!"{pName} must choose an Equipment to unattach (CR 601.2b)"
       else if r ≤ 4 && needsTarget then
         openProposalWindowPrompt g prop? beginCastingLog? (.chooseTargets p)
           s!"{pName} must choose a target (CR 601.2c)"
@@ -1264,6 +1345,17 @@ def afterAdditionalCostAnnouncedWith (g : Game) (drain : TrampolineDrain) : Game
 /-- After modes are chosen: additional costs, optional/alternative costs, then
 targets (CR 601.2b–c). -/
 def afterModesChosenWith (g : Game) (drain : TrampolineDrain) (_p : PlayerId) : Game :=
+  let g :=
+    match g.proposedSpell with
+    | some prop =>
+      if prop.kind == ProposalKind.spell then
+        match g.findObject? prop.spellId with
+        | some spell =>
+          let (_, newCost) := prop.effectiveFaceAndCost g spell
+          if newCost != prop.cost then g.changeProposal (.cost newCost) else g
+        | none => g
+      else g
+    | none => g
   g.advanceProposalWindowWith drain .afterModes
 
 /-- Declarative specification for `Game.beginSpellProposalWith`, unifying normal

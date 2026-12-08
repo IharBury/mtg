@@ -146,10 +146,11 @@ namespace PrintOracle
     let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
     let art := if !isStatic || noun.startsWith "another " then "" else s!"{indefinite noun} "
     fin s!"if {art}{noun} would be destroyed, instead remove all {k.oracleName} counters from it and all damage already dealt to it is healed"
-  | .multiplyTokens _ factor =>
+  | .multiplyTokens who factor =>
     let multS := if isStatic then timesPhrase factor else s!"{factor} times"
     let ofS := if isStatic then " of those tokens" else ""
-    fin s!"if one or more tokens would be created under your control, {multS} that many{ofS} are created instead"
+    let scopeS := if who == .any then "" else " under your control"
+    fin s!"if one or more tokens would be created{scopeS}, {multS} that many{ofS} are created instead"
   | .extraTokenWith _ pred tok cnt =>
     if isStatic && pred == .hasSubtype (.literal .food) && tok == .predefined .treasure && cnt == 1 then
       "If you would create a Food token, create a Treasure token in addition."
@@ -194,10 +195,16 @@ namespace PrintOracle
     let subjS := if subj == .self then ctx.selfRef else printReplSubject ctx targets anaphor0 subj
     let revS := if rev then s!"reveal {subjS} and " else ""
     fin s!"if {subjS} would be put into a graveyard from anywhere, {revS}shuffle it into its owner's library instead"
-  | .exileInsteadOfGraveyard owner incTok =>
+  | .exileInsteadOfGraveyard owner incTok withCounter? =>
     let whatS := if incTok then "a card or token" else "a card"
-    let gyS := if owner == .you then "your graveyard" else s!"{toOracleStr owner { ctx with capitalize := false }}'s graveyard"
-    fin s!"if {whatS} would be put into {gyS} from anywhere, exile it instead"
+    let gyS :=
+      if owner == .you then "your graveyard"
+      else if owner == .any then "a graveyard"
+      else s!"{toOracleStr owner { ctx with capitalize := false }}'s graveyard"
+    let ctrS := match withCounter? with
+      | some k => s!" with {k.countersPhrase 1} on it"
+      | none => ""
+    fin s!"if {whatS} would be put into {gyS} from anywhere, exile it{ctrS} instead"
   | .discardToLibraryTop w eo opt =>
     let whoS := if w == .you then "you" else toOracleStr w { ctx with capitalize := false }
     let causeS := if eo then "an effect causes" else "a spell, ability, or cost causes"
@@ -215,6 +222,15 @@ namespace PrintOracle
     else
       let whoS := toOracleStr who { ctx with capitalize := false }
       fin s!"if {whoS} would draw a card while their library has no cards in it, they win the game instead"
+  | .exileFoundWhileSearching who ctrlMayPlay anyColor =>
+    let whoS := if who == .opponent then "an opponent" else toOracleStr who { ctx with capitalize := false }
+    let playS :=
+      if ctrlMayPlay && anyColor then
+        ". You may play those cards for as long as they remain exiled, and you may spend mana as though it were mana of any color to cast them"
+      else if ctrlMayPlay then
+        ". You may play those cards for as long as they remain exiled"
+      else ""
+    fin s!"while {whoS} is searching their library, they exile each card they find{playS}"
   | _ => ""
 
 @[noinline] private def printReplDamage (ctx : PrintCtx) (targets : TargetSpec)
@@ -222,7 +238,7 @@ namespace PrintOracle
   let fin := finishRuleClause isStatic
   let subjStr := printReplSubject ctx targets anaphor0
   match spec with
-  | .preventDamage s amt? srcPred? combatOnly allBut? putCtr? =>
+  | .preventDamage s amt? srcPred? combatOnly allBut? putCtr? dealBack =>
     let dmgW := if combatOnly then "combat damage" else "damage"
     let byS := match srcPred? with
       | some p => s!" by {toOracleStr p { ctx with plural := true, capitalize := false }}"
@@ -230,6 +246,7 @@ namespace PrintOracle
     let ctrS := match putCtr? with
       | some k => s!". If damage is prevented this way, put that many {k.oracleName} counters on it"
       | none => ""
+    let backS := if dealBack then ". If damage from a creature source is prevented this way, this spell deals that much damage to that creature. If damage from a noncreature source is prevented this way, this spell deals that much damage to the source's controller" else ""
     match allBut?, amt?, putCtr? with
     | none, none, some k =>
       if isStatic && !combatOnly && srcPred?.isNone then
@@ -242,48 +259,55 @@ namespace PrintOracle
         fin s!"if {subj} would be dealt damage, prevent that damage and put that many {k.oracleName} counters on it"
       else if isStatic then
         match s with
-        | .self => fin s!"prevent all {dmgW} that would be dealt to this{byS}{ctrS}"
-        | .matching sc => fin s!"prevent all {dmgW} that would be dealt to {toOracleStr sc { ctx with plural := true, capitalize := false }}{byS}{ctrS}"
+        | .self => fin s!"prevent all {dmgW} that would be dealt to this{byS}{ctrS}{backS}"
+        | .matching sc => fin s!"prevent all {dmgW} that would be dealt to {toOracleStr sc { ctx with plural := true, capitalize := false }}{byS}{ctrS}{backS}"
       else if combatOnly then
-        s!"prevent all combat damage that would be dealt to {subjStr s}{byS}{ctrS}"
-      else s!"prevent all damage that would be dealt by {subjStr s}{byS}{ctrS}"
+        s!"prevent all combat damage that would be dealt to {subjStr s}{byS}{ctrS}{backS}"
+      else s!"prevent all damage that would be dealt by {subjStr s}{byS}{ctrS}{backS}"
     | some k, _, _ =>
       let subj := match s with
         | .self => if isStatic then "this" else subjStr s
         | .matching sc => if isStatic then toOracleStr sc { ctx with plural := true, capitalize := false } else subjStr s
-      fin s!"prevent all but {k} of the {dmgW} that would be dealt to {subj}{byS}{ctrS}"
+      fin s!"prevent all but {k} of the {dmgW} that would be dealt to {subj}{byS}{ctrS}{backS}"
     | none, none, none =>
       if isStatic then
         match s with
-        | .self => fin s!"prevent all {dmgW} that would be dealt to this{byS}{ctrS}"
-        | .matching sc => fin s!"prevent all {dmgW} that would be dealt to {toOracleStr sc { ctx with plural := true, capitalize := false }}{byS}{ctrS}"
+        | .self => fin s!"prevent all {dmgW} that would be dealt to this{byS}{ctrS}{backS}"
+        | .matching sc => fin s!"prevent all {dmgW} that would be dealt to {toOracleStr sc { ctx with plural := true, capitalize := false }}{byS}{ctrS}{backS}"
       else if combatOnly then
-        s!"prevent all combat damage that would be dealt to {subjStr s}{byS}{ctrS}"
-      else s!"prevent all damage that would be dealt by {subjStr s}{byS}{ctrS}"
+        s!"prevent all combat damage that would be dealt to {subjStr s}{byS}{ctrS}{backS}"
+      else if dealBack then
+        s!"prevent all damage that would be dealt to {subjStr s}{byS}{ctrS}{backS}"
+      else s!"prevent all damage that would be dealt by {subjStr s}{byS}{ctrS}{backS}"
     | none, some amt, _ =>
       if isStatic then
         match s with
-        | .self => fin s!"prevent {toOracleStr amt { ctx with capitalize := false }} of the {dmgW} that would be dealt to this{byS}{ctrS}"
-        | .matching sc => fin s!"prevent {toOracleStr amt { ctx with capitalize := false }} of the {dmgW} that would be dealt to {toOracleStr sc { ctx with plural := true, capitalize := false }}{byS}{ctrS}"
-      else s!"prevent the next {printVal ctx amt} {dmgW} that would be dealt to {subjStr s}{byS}{ctrS}"
-  | .preventDamageToPlayer w amt? combatOnly srcPred? allBut? =>
+        | .self => fin s!"prevent {toOracleStr amt { ctx with capitalize := false }} of the {dmgW} that would be dealt to this{byS}{ctrS}{backS}"
+        | .matching sc => fin s!"prevent {toOracleStr amt { ctx with capitalize := false }} of the {dmgW} that would be dealt to {toOracleStr sc { ctx with plural := true, capitalize := false }}{byS}{ctrS}{backS}"
+      else s!"prevent the next {printVal ctx amt} {dmgW} that would be dealt to {subjStr s}{byS}{ctrS}{backS}"
+  | .preventDamageToPlayer w amt? combatOnly srcPred? allBut? dealBack putSrcCtr? =>
     let dmgW := if combatOnly then "combat damage" else "damage"
     let wS := if w == .you then "you" else toOracleStr w { ctx with capitalize := false }
+    let srcCtrS := match putSrcCtr? with
+      | some k => s!" and put {k.countersPhrase 1} on {ctx.selfRef}"
+      | none => ""
+    let backS := if dealBack then ". If damage from a creature source is prevented this way, this spell deals that much damage to that creature. If damage from a noncreature source is prevented this way, this spell deals that much damage to the source's controller" else ""
     let srcPfx := match srcPred? with
       | some (.controlledBy { relation := .opponent, pred := .any }) =>
         s!"if a source an opponent controls would deal {dmgW} to {wS}, "
       | some p => s!"if {indefinite (toOracleStr p { ctx with plural := false, capitalize := false })} {toOracleStr p { ctx with plural := false, capitalize := false }} would deal {dmgW} to {wS}, "
-      | none => ""
+      | none =>
+        if putSrcCtr?.isSome then s!"if a source would deal {dmgW} to {wS}, " else ""
     match allBut?, amt? with
     | some k, _ =>
-      if srcPfx.isEmpty then fin s!"prevent all but {k} of the {dmgW} that would be dealt to {wS}"
-      else fin s!"{srcPfx}prevent all but {k} of that damage"
+      if srcPfx.isEmpty then fin s!"prevent all but {k} of the {dmgW} that would be dealt to {wS}{srcCtrS}{backS}"
+      else fin s!"{srcPfx}prevent all but {k} of that damage{srcCtrS}{backS}"
     | none, none =>
-      if srcPfx.isEmpty then fin s!"prevent all {dmgW} that would be dealt to {wS}"
-      else fin s!"{srcPfx}prevent that damage"
+      if srcPfx.isEmpty then fin s!"prevent all {dmgW} that would be dealt to {wS}{srcCtrS}{backS}"
+      else fin s!"{srcPfx}prevent that damage{srcCtrS}{backS}"
     | none, some amt =>
-      if srcPfx.isEmpty then fin s!"prevent the next {printVal ctx amt} {dmgW} that would be dealt to {wS}"
-      else fin s!"{srcPfx}prevent {printVal ctx amt} of that damage"
+      if srcPfx.isEmpty then fin s!"prevent the next {printVal ctx amt} {dmgW} that would be dealt to {wS}{srcCtrS}{backS}"
+      else fin s!"{srcPfx}prevent {printVal ctx amt} of that damage{srcCtrS}{backS}"
   | .redirectDamage fromRec toObj =>
     let fromS := match fromRec with
       | .player pf => if pf == PlayerFilter.you then "you" else toOracleStr pf { ctx with capitalize := false }
@@ -403,7 +427,8 @@ partial def printReplSpecCore (h : PrintOracleHooks) (ctx : PrintCtx) (targets :
   | .extraTokenWith .. | .replaceTokens .. | .extraDraw .. | .redirectDraw ..
   | .extraDrawOnConnive .. | .exileOnLeaveStack | .shuffleIntoLibraryInsteadOfGraveyard ..
   | .exileInsteadOfGraveyard .. | .discardToLibraryTop ..
-  | .replaceDrawWithRevealUntil .. | .winOnEmptyLibraryDraw .. =>
+  | .replaceDrawWithRevealUntil .. | .winOnEmptyLibraryDraw ..
+  | .exileFoundWhileSearching .. =>
     printReplDeathTokensDraw h ctx targets spec anaphor0 isStatic
   | .preventDamage .. | .preventDamageToPlayer .. | .redirectDamage .. | .modifyDamage ..
   | .healOtherDamageWhenDealt .. =>
@@ -413,12 +438,27 @@ partial def printReplSpecCore (h : PrintOracleHooks) (ctx : PrintCtx) (targets :
     printReplCountersLifeMill ctx spec isStatic
   | .all xs =>
     if !isStatic &&
-        xs == #[.preventDamage (.matching { zones := .battlefield, pred := .anyObject }) none none true none none,
-                .preventDamageToPlayer .any none true none none] then
+        xs == #[.preventDamage (.matching { zones := .battlefield, pred := .anyObject }) none none true none none false,
+                .preventDamageToPlayer .any none true none none false none] then
       "prevent all combat damage that would be dealt"
+    else if !isStatic then
+      match xs with
+      | #[.preventDamage (.matching { zones := .battlefield, pred := .anyObject }) none (some sp1) true none none false,
+          .preventDamageToPlayer .any none true (some sp2) none false none] =>
+        if sp1 == sp2 then
+          s!"prevent all combat damage that would be dealt by {toOracleStr sp1 { ctx with plural := true, capitalize := false }}"
+        else
+          String.intercalate ". " (xs.toList.map fun x => printReplSpecCore h ctx targets x anaphor0 isStatic)
+      | #[.preventDamageToPlayer .you none false (some sp1) none true none,
+          .preventDamage (.matching { zones := .battlefield, pred := .all #[.hasType .planeswalker, .controlledBy .you] }) none (some sp2) false none none true] =>
+        if sp1 == sp2 && sp1 == .not (.controlledBy .you) then
+          "prevent all damage that would be dealt to you and planeswalkers you control by sources you don't control. If damage from a creature source is prevented this way, this spell deals that much damage to that creature. If damage from a noncreature source is prevented this way, this spell deals that much damage to the source's controller"
+        else
+          String.intercalate ". " (xs.toList.map fun x => printReplSpecCore h ctx targets x anaphor0 isStatic)
+      | _ =>
+        String.intercalate ". " (xs.toList.map fun x => printReplSpecCore h ctx targets x anaphor0 isStatic)
     else
-      let sep := if isStatic then " " else ". "
-      String.intercalate sep (xs.toList.map fun x => printReplSpecCore h ctx targets x anaphor0 isStatic)
+      String.intercalate " " (xs.toList.map fun x => printReplSpecCore h ctx targets x anaphor0 isStatic)
 
 /-- Shared `;`-joining renderer for scoped instruction blocks inside conditionals,
 optional branches, delayed triggers, and reflexive triggers. -/
@@ -538,6 +578,11 @@ private def printCreateOp (h : PrintOracleHooks) (ctx : PrintCtx) (targets : Tar
       | .you => s!"conjure {itemS} {destS}{attachS}{shufS}"
       | p => s!"{printPlayerRef ctx targets p anaphor0} conjures {itemS} {destS}{attachS}{shufS}"
     applyCap ctx base
+  | .populate who =>
+    let base := match who with
+      | .you => "populate"
+      | p => s!"{printPlayerRef ctx targets p anaphor0} populates"
+    applyCap ctx base
 
 private def printPermanentOp (ctx : PrintCtx) (targets : TargetSpec)
     (op : PermanentOp) (anaphor0 : Array Nat) : String :=
@@ -649,6 +694,8 @@ private def printPermanentOp (ctx : PrintCtx) (targets : TargetSpec)
     applyCap ctx s!"{toS} gain shared {String.intercalate ", " kwNames} {durS} if {indefinite fromS} {fromS} has it"
   | .monstrosity _ n =>
     applyCap ctx s!"monstrosity {printVal ctx n}"
+  | .regenerate objs =>
+    applyCap ctx s!"regenerate {printObjRef ctx targets objs anaphor0}"
 
 private def printDamageOp (ctx : PrintCtx) (targets : TargetSpec)
     (op : DamageOp) (anaphor0 : Array Nat) : String :=
@@ -699,8 +746,9 @@ private def printDamageOp (ctx : PrintCtx) (targets : TargetSpec)
           | .both o p => s!"{printEachObj ctx targets o seenAfterSrc} and {printPlayerRef ctx targets p seenAfterSrc}"
           | .allTargets => if !targets.isEmpty then targets.noun else "those targets"
         s!" to {toS}"
+    let excessS := if flags.excessToController then ". Excess damage is dealt to that creature's controller instead" else ""
     let cantPrev := if flags.cantBePrevented then ". Damage can't be prevented" else ""
-    let base := s!"{printObjRef ctx targets src anaphor0} deals {amtS}{divS}{cantPrev}"
+    let base := s!"{printObjRef ctx targets src anaphor0} deals {amtS}{divS}{excessS}{cantPrev}"
     applyCap ctx base
   | .fight a b oneWay =>
     let aS := printObjRef ctx targets a anaphor0
@@ -899,6 +947,13 @@ private def printPlayerOp (ctx : PrintCtx) (targets : TargetSpec)
       | some n => kind.countersPhrase n
       | none => s!"{printVal ctx amt} {kind.oracleName} counters"
     applyCap ctx s!"{whoS} {verb} {cntS}"
+  | .removeCounters who kind? =>
+    let whoS := printPlayerRef ctx targets who anaphor0
+    let verb := if who == .you then "lose" else "loses"
+    let whatS := match kind? with
+      | some k => s!"all {k.oracleName} counters"
+      | none => "all counters"
+    applyCap ctx s!"{whoS} {verb} {whatS}"
   | .secretNumberBid pf trackAllExtremes =>
     let whoS := if pf == .opponent then "each opponent" else if pf == .any then "each player" else s!"each {toOracleStr pf { ctx with capitalize := false }}"
     if trackAllExtremes then
@@ -1022,6 +1077,7 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
     s!"{if isPlural then "get" else "gets"} +1/+1 for each card looked at while scrying this way"
   | .modifyPT p t =>
     s!"{if isPlural then "get" else "gets"} {printSignedValExpr ctx p}/{printSignedValExpr ctx t}"
+  | .doublePT => "double power and toughness"
   | .switchPT => "switch power and toughness"
   | .grantKeywords ks => s!"{if isPlural then "gain" else "gains"} {KeywordAbility.joinedAnd ks}"
   | .loseKeywords ks => s!"{if isPlural then "lose" else "loses"} {KeywordAbility.joinedAnd ks}"
@@ -1124,7 +1180,12 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
     | _, .modifyPT (.objectStat .power pObj) (.const 0) =>
       if pObj == aff then s!"double {subj}'s power{durSp}"
       else s!"{subj} {renderMod mod}{durSp}"
+    | _, .doublePT => s!"double the power and toughness of {subj}{durSp}"
     | _, .switchPT => s!"switch {subj}'s power and toughness{durSp}"
+    | .untilControllersNextUntap, .applyRule (.game (.doesntUntapDuringUntapStep .self)) =>
+      let verb := if isPlural then "don't" else "doesn't"
+      let poss := if isPlural then "their controllers' next untap steps" else "its controller's next untap step"
+      s!"{subj} {verb} untap during {poss}"
     | _, .modifyPT (.binary .sub (.const 0) pInner) (.binary .sub (.const 0) tInner) =>
       if pInner == tInner && pInner != .chosenX && pInner != .eventAmount then
         s!"{subj} {vGet} -X/-X{durSp}, where X is {printVal ctx pInner}"

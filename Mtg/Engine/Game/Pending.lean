@@ -163,7 +163,8 @@ def isTapPick : CostPick → Bool
 
 /-- Whether `pick` removes chosen battlefield permanents (sacrifice, return, or battlefield exile). -/
 def isBfSacRemoval : CostPick → Bool
-  | .custom (.tapObjects ..) | .custom (.discard ..) | .custom (.removeCounters ..) => false
+  | .custom (.tapObjects ..) | .custom (.discard ..) | .custom (.removeCounters ..)
+  | .custom (.unattach ..) => false
   | .custom (.exile _ zones _ _) => zones.zones.contains .battlefield
   | _ => true
 
@@ -195,7 +196,8 @@ def count : CostPick → Nat
     | .putOnLibrary (.count (.const n)) _ _ _
     | .removeCounters (.count (.const n)) _ _
     | .tapObjects (.count (.const n)) _
-    | .returnToHand (.count (.const n)) _ => if n > 0 then n.toNat else 1
+    | .returnToHand (.count (.const n)) _
+    | .unattach (.count (.const n)) _ _ => if n > 0 then n.toNat else 1
     | _ => 1
 
 end CostPick
@@ -218,6 +220,7 @@ def costPickOfItem? : CostItem → Option CostPick
   | item@(.removeCounters (.count _) none .self)
   | item@(.tapObjects (.count _) _)
   | item@(.returnToHand _ (.filter _))
+  | item@(.unattach (.count _) _ _)
   | item@(.or _) =>
     some (.custom item)
   | _ => none
@@ -335,6 +338,8 @@ inductive ObjectChoiceAction where
       (kind : String := "a card") (noneEligible : Bool := false) (shufflesLibrary : Bool := true)
       (libraryOwner? : Option PlayerId := none)
       (exileRest : Bool := false) (searchZones : Array ZoneKind := #[.library])
+      (exileForController? : Option (PlayerId × Bool) := none)
+      (searcher? : Option PlayerId := none)
   | toHand
   | creaturesToBattlefield
   | landsTappedGainLife (life : Nat)
@@ -359,6 +364,8 @@ inductive ObjectChoiceAction where
   | chooseAdditionalSacrifice (spellId : ObjectId)
   /-- Choose untapped permanents to tap for Escalate (CR 702.120a, Collective Effort). -/
   | chooseEscalateTap (spellId : ObjectId)
+  /-- Choose which attached Equipment to unattach at CR 601.2b before dividing damage (Captain America). -/
+  | choosePreUnattach (spellId : ObjectId)
 deriving Inhabited, BEq
 
 /-- Declarative specification for `ResolutionChoice.chooseObjects`. -/
@@ -511,6 +518,8 @@ inductive OptionChoiceKind where
   | optionalBehold (quality : CardSubtype)
   /-- CR 702.94a (Molecule Man): choose whether to reveal a drawn card for its miracle trigger. -/
   | miracleReveal (cardId : ObjectId) (cost : CostSpec)
+  /-- CR 702.42a (Savage Beating): announce whether to pay a modal spell's entwine cost. -/
+  | entwine (cost : CostSpec)
 deriving Inhabited, BEq
 
 /-- Post-cast or decline cleanup for `ResolutionChoice.castDuringResolution`. -/

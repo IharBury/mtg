@@ -430,7 +430,7 @@ def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : GameObject)
   match dest, verb with
   | .graveyard, .destroy =>
     (if o.isOnBattlefield then
-       g.destroyPermanent o (cause := some cause)
+       g.destroyPermanent o (cause := some cause) (cantBeRegenerated := mods.cantBeRegenerated)
      else g, none)
   | .graveyard, .sacrifice =>
     if o.isOnBattlefield then

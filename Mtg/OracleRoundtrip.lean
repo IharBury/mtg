@@ -16,7 +16,7 @@ Native full-catalog verification gate:
 - Verifies full-catalog `Mtg.Demo.supportedCard?` lookups and
   `Mtg.Demo.parseDeckList` round-trip over `Mtg.Demo.hobbitRed`.
 - Verifies catalog-to-ruling card-name coverage across MSH, FRA, FRC, TRK, TRC,
-  SDS, MBC, MBA, SPG, SLZ, PRM, and MSC against `uniqueOracleRulings`.
+  SDS, MBC, MBA, SPG, SLZ, PRM, MSC, and MAR against `uniqueOracleRulings`.
 -/
 
 open Mtg.Engine
@@ -96,7 +96,7 @@ def main : IO UInt32 := do
       KeywordAbility.hasDeathtouch c.keywords && KeywordAbility.hasLifelink c.keywords))
 
   -- Full-catalog set sizes and per-set name uniqueness
-  fails := fails + (← checkInvariant "supportedCatalogCards.size == 2667" (supportedCatalogCards.size == 2667))
+  fails := fails + (← checkInvariant "supportedCatalogCards.size == 2761" (supportedCatalogCards.size == 2761))
   fails := fails + (← checkInvariant "hobbitCards.size == 193" (hobbitCards.size == 193))
   fails := fails + (← checkInvariant "hobbitEternalCards.size == 117" (hobbitEternalCards.size == 117))
   fails := fails + (← checkInvariant "mshCards.size == 286" (mshCards.size == 286))
@@ -111,6 +111,7 @@ def main : IO UInt32 := do
   fails := fails + (← checkInvariant "theZetaSetCards.size == 121" (theZetaSetCards.size == 121))
   fails := fails + (← checkInvariant "prmCards.size == 29" (prmCards.size == 29))
   fails := fails + (← checkInvariant "marvelSuperHeroesCommanderCards.size == 616" (marvelSuperHeroesCommanderCards.size == 616))
+  fails := fails + (← checkInvariant "marCards.size == 94" (marCards.size == 94))
 
   let (hobNames, hobDups) := nameSetOf hobbitCards
   let (hocNames, hocDups) := nameSetOf hobbitEternalCards
@@ -126,12 +127,13 @@ def main : IO UInt32 := do
   let (slzNames, slzDups) := nameSetOf theZetaSetCards
   let (prmNames, prmDups) := nameSetOf prmCards
   let (mscNames, mscDups) := nameSetOf marvelSuperHeroesCommanderCards
+  let (marNames, marDups) := nameSetOf marCards
   let _ := (hobNames, hocNames)
   for (setLabel, dups) in [
     ("HOB", hobDups), ("HOC", hocDups), ("MSH", mshDups),
     ("FRA", fraDups), ("FRC", frcDups), ("TRK", trkDups), ("TRC", trcDups),
     ("SDS", sdsDups), ("MBC", mbcDups), ("MBA", mbaDups), ("SPG", spgDups),
-    ("SLZ", slzDups), ("PRM", prmDups), ("MSC", mscDups)
+    ("SLZ", slzDups), ("PRM", prmDups), ("MSC", mscDups), ("MAR", marDups)
   ] do
     if !dups.isEmpty then
       IO.println s!"DUPLICATE NAMES [{setLabel}]: {dups.toList}"
@@ -172,7 +174,12 @@ def main : IO UInt32 := do
     "Molecule Man", "Galactus, Devourer of Worlds", "Council of Reeds",
     "Spark Double", "Heroic Sacrifice", "Reed Richards, Smartest Man",
     "Hyperion, Supreme Hero", "Typhoid Mary, Fractured", "Power Pack",
-    "Hulk's Thunderclap", "Damocles Base, Sword of Kang", "Tri-Sentinel, Act of Vengeance"
+    "Hulk's Thunderclap", "Damocles Base, Sword of Kang", "Tri-Sentinel, Act of Vengeance",
+    "Black Panther, Wakandan King", "Captain America, First Avenger",
+    "Iron Man, Titan of Innovation", "Storm, Force of Nature", "Wolverine, Best There Is",
+    "Comeuppance", "Dauthi Voidwalker", "Final Showdown", "Nine Lives",
+    "Opposition Agent", "Ravenous Tyrannosaurus", "Saw in Half",
+    "Skithiryx, the Blight Dragon", "Teferi's Protection", "Three Steps Ahead"
   ] do
     fails := fails + (← checkInvariant s!"supported catalog contains {nm}" (allNames.contains nm))
 
@@ -341,6 +348,20 @@ def main : IO UInt32 := do
     (mscRuledCards.size == 279))
   fails := fails + (← checkInvariant s!"MSC ruling-card associations == 885 (got {mscAssocCount})"
     (mscAssocCount == 885))
+
+  fails := fails + (← checkInvariant "MAR ruling cards in marCards"
+    (uniqueMarOracleRulings.all fun r =>
+      r.cards.any marNames.contains &&
+        (if r.sets.all (· == "mar") then r.cards.all marNames.contains else true)))
+  let (marRuledCards, marAssocCount) :=
+    uniqueMarOracleRulings.foldl (init := ((Std.HashSet.emptyWithCapacity 128 : Std.HashSet String), 0))
+      fun (seen, cnt) r =>
+        r.cards.foldl (init := (seen, cnt)) fun (s, k) n =>
+          if marNames.contains n then (s.insert n, k + 1) else (s, k)
+  fails := fails + (← checkInvariant s!"MAR unique ruled cards == 74 (got {marRuledCards.size})"
+    (marRuledCards.size == 74))
+  fails := fails + (← checkInvariant s!"MAR ruling-card associations == 329 (got {marAssocCount})"
+    (marAssocCount == 329))
 
   -- Single pass over supportedCatalogCards + NamedConjuredCard.all + NamedCopyCard.all:
   -- non-empty name, modellingError?, and structural round-trip

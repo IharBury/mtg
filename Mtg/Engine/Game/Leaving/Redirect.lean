@@ -226,7 +226,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
           candidates := liveIds
           policy := .range 0 liveIds.size true }))
       else (g, pending)
-  | .chooseEscalateTap _ =>
+  | .chooseEscalateTap _ | .choosePreUnattach _ =>
     if q == p || abortedProp then
       (clearPendingAndLocal g clearProp, .none)
     else (g, pending)
@@ -488,7 +488,8 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     (clearProp : Array EngineChange)
     (spec : ObjectChoiceSpec) : Game × Pending :=
   match spec.action with
-  | .chooseAdditionalSacrifice .. | .extrapolatePick .. | .discardFromRevealedHand ..
+  | .chooseAdditionalSacrifice .. | .chooseEscalateTap .. | .choosePreUnattach ..
+  | .extrapolatePick .. | .discardFromRevealedHand ..
   | .discardChain .. | .createTokenCopy .. =>
     redirectChooseObjectsSpecialA g p q choice pending abortedProp clearProp spec
   | .amassArmy .. | .keepDestroyRest | .attachEquipment ..
@@ -741,7 +742,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     else if opps' != opponents || pool' != candidatePool then
       (g, .resolutionChoice q (.chooseOption (.attachAuraToPlayer auraId opps' remainingAuras pool')))
     else (g, pending)
-  | .flashbackCost _ | .graveyardCastPermission _ | .optionalBehold _ =>
+  | .flashbackCost _ | .graveyardCastPermission _ | .optionalBehold _ | .entwine _ =>
     if abortedProp || q == p then (clearPendingAndLocal g clearProp, .none) else (g, pending)
   | .miracleReveal _ _ =>
     if q == p then (clearPendingAndLocal g clearProp, .none) else (g, pending)
@@ -770,7 +771,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
   | .secretBid .. | .secretBidWinner .. =>
     redirectChooseOptionAssistAndBid g p q pending abortedProp clearProp kind
   | .demonstrateOpponent .. | .attachAuraToPlayer .. | .flashbackCost ..
-  | .graveyardCastPermission .. | .optionalBehold .. | .miracleReveal ..
+  | .graveyardCastPermission .. | .optionalBehold .. | .entwine .. | .miracleReveal ..
   | .payLifeAmount .. | .chooseNamedCopyCard .. | .cardName .. | .drawUpTo .. =>
     redirectChooseOptionDemoAuraAndCost g p q pending abortedProp clearProp kind
 

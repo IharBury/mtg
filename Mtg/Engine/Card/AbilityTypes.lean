@@ -140,6 +140,8 @@ inductive StaticPlayerRule where
   e.g. Chromatic Orrery, Quicksilver Elemental). -/
   | spendManaAsAnyColor (who : PlayerFilter := .you) (fromColor? : Option Color := none)
       (forAbilitiesOfThisOnly : Bool := false)
+  /-- CR 724: you control matching players while they're searching their libraries (e.g. Opposition Agent). -/
+  | controlWhileSearching (who : PlayerFilter := .opponent)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Pre-game Commander deckbuilding rulebreaker exception (MBC; 3 constructors). -/
@@ -431,6 +433,8 @@ inductive PredefinedToken where
   | vibranium
   /-- CR 111.10x: Red and green Heartwood artifact token. -/
   | heartwood
+  /-- CR 111.10k: Colorless Monster Role enchantment Aura token ("Enchant creature; +1/+1 and trample"). -/
+  | monsterRole
 deriving DecidableEq, Inhabited, BEq
 
 /-- Named-card reference token (CR 111.11; 7 constructors). -/
@@ -651,6 +655,8 @@ structure DamageFlags where
   /-- Damage divided evenly, rounded down, among legal targets at resolution (CR 608.2c, e.g. Fireball). -/
   dividedEvenly : Bool := false
   trackExcess : Bool := false
+  /-- CR 120.4a: Excess damage beyond lethal is dealt to that creature's controller instead (e.g. Ravenous Tyrannosaurus). -/
+  excessToController : Bool := false
   cantBePrevented : Bool := false
 deriving DecidableEq, Inhabited, BEq
 
@@ -713,6 +719,8 @@ inductive PermanentOp where
   /-- CR 701.37: Monstrosity N — if this creature isn't monstrous, put N +1/+1 counters on it
   and it becomes monstrous. -/
   | monstrosity (objs : ObjectExpr) (n : ValueExpr)
+  /-- CR 701.19: Regenerate matching permanent(s) (creates a one-shot regeneration shield until EOT). -/
+  | regenerate (objs : ObjectExpr)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Card source inspected by `PlayerOp.inspectLibrary` (5 constructors). -/
@@ -829,6 +837,8 @@ inductive PlayerOp where
   | choose (who : PlayerExpr) (kind : ResolutionChoiceKind)
   /-- Give `amount` counters of `kind` to each player evaluated from `who` (CR 122.1). -/
   | giveCounters (who : PlayerExpr) (kind : CounterKind) (amount : ValueExpr)
+  /-- Remove all counters (or all counters of `kind`) from each player evaluated from `who` (CR 122.1, e.g. Final Act). -/
+  | removeCounters (who : PlayerExpr) (kind? : Option CounterKind := none)
   /-- Each player matching `bidders` secretly chooses a number 0 or greater; numbers are
   revealed. When `trackAllExtremes := false`, controller chooses one bidder tied for the
   highest number (`stepPlayers` = winner, `stepMetric .chosenNumber` = highest bid).

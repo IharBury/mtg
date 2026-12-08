@@ -54,15 +54,17 @@ def groupRulesParagraphs (lines : List String) : Array String := Id.run do
         let prevLow := pLower prev
         let isModalHeader :=
           prevLow.contains "choose one" || prevLow.contains "choose two" ||
-          prevLow.contains "choose up to" || prevLow.contains "choose both" ||
-          prevLow.contains "choose any number" || prevLow.contains "choose x" ||
-          prev.endsWith "—"
+          prevLow.contains "choose three" || prevLow.contains "choose up to" ||
+          prevLow.contains "choose both" || prevLow.contains "choose any number" ||
+          prevLow.contains "choose x" || prev.endsWith "—"
         if isModalHeader then
           out := out.set (out.size - 1) (prev ++ " " ++ pre) (by omega)
         else
           let stripped := (pre.drop 1).trimAscii.copy
           if !stripped.isEmpty then
             out := out.push stripped
+      else if prev.startsWith "+ " && pre.startsWith "+ " then
+        out := out.set (out.size - 1) (prev ++ "\n" ++ pre) (by omega)
       else if isStationStriationHeader prev && !isStationStriationHeader pre then
         out := out.set (out.size - 1) (prev ++ "\n" ++ pre) (by omega)
       else
@@ -269,6 +271,7 @@ def parseRulesCompositional (base : CardDef) (rules : List String) : Except Stri
         bLow.startsWith "this spell costs " ||
         bLow.startsWith "this spell can't be countered" ||
         bLow.startsWith "you can't cast this spell" ||
+        bLow.startsWith "cast this spell only " ||
         bLow.startsWith "you may cast this spell as though it had flash" ||
         bLow.endsWith " can be your commander." ||
         bLow.endsWith " can be your commander" ||

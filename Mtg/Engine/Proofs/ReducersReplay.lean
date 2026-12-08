@@ -540,7 +540,11 @@ private theorem applyPermanentFaceExertEvent_preserves (g : Game) (e : Permanent
     PreservesStateInv g (applyPermanentFaceExertEvent g e) := by
   unfold applyPermanentFaceExertEvent
   split <;> try exact PreservesStateInv.refl g
-  all_goals (split; exact PreservesStateInv.of_setObjectAt ..; exact PreservesStateInv.refl g)
+  all_goals first
+    | (split; exact PreservesStateInv.of_setObjectAt ..; exact PreservesStateInv.refl g)
+    | (apply PreservesStateInv.of_foldl; intro acc id; split
+       · exact PreservesStateInv.of_setObjectAt ..
+       · exact PreservesStateInv.refl acc)
 
 private theorem applyPermanentCounterEvent_preserves (g : Game) (target : CounterTarget)
     (kind : CounterKind) (delta : CounterDelta) (evIdx? : Option Nat) :

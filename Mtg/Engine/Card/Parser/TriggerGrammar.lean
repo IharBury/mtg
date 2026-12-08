@@ -261,6 +261,9 @@ private abbrev AtomicTriggerResult :=
     some (.drawCard who, .perOccurrence, .unlimited, #[.battlefield])
   | "draw a card during your turn" | "draws a card during your turn" =>
     some (.whenCond (.drawCard who) .isYourTurn, .perOccurrence, .unlimited, #[.battlefield])
+  | "draw a card during their turn" | "draws a card during their turn" =>
+    some (.whenCond (.drawCard who) (.playerPred (.triggerPlayer .actor) .isActivePlayer),
+      .perOccurrence, .unlimited, #[.battlefield])
   | "draw a card except the first one they draw in each of their draw steps"
   | "draws a card except the first one they draw in each of their draw steps" =>
     some (.drawCard who (exceptFirstDrawStep := true), .perOccurrence, .unlimited, #[.battlefield])
@@ -268,6 +271,9 @@ private abbrev AtomicTriggerResult :=
     some (.drawCard who, .perOccurrence, .nthEachTurn 2, #[.battlefield])
   | "gain life" | "gains life" =>
     some (.gainLife who, .perOccurrence, .unlimited, #[.battlefield])
+  | "gain life during their turn" | "gains life during their turn" =>
+    some (.whenCond (.gainLife who) (.playerPred (.triggerPlayer .actor) .isActivePlayer),
+      .perOccurrence, .unlimited, #[.battlefield])
   | "lose life" | "loses life" =>
     some (.loseLife who, .perOccurrence, .unlimited, #[.battlefield])
   | "discard this card" | "discard this permanent" =>
@@ -500,6 +506,26 @@ private abbrev AtomicTriggerResult :=
         return some res
       if let some res := parsePlayerLedVerbTrigger? who rSl cardName then
         return some res
+  -- Filtered player-led triggers (`"an opponent who controls <np> draws a card / gains life ..."`)
+  let filteredPrefixes : List (String × PlayerRelation) := [
+    ("an opponent who controls ", .opponent),
+    ("any opponent who controls ", .opponent),
+    ("a player who controls ", .anyPlayer),
+    ("any player who controls ", .anyPlayer)
+  ]
+  for (fpfx, rel) in filteredPrefixes do
+    if let some rest := sl.dropPrefixLow? fpfx then
+      let rSl := LowerSlice.of rest
+      for verbSep in #[" draws ", " draw ", " gains ", " gain ", " loses ", " lose ", " casts ", " cast "] do
+        if let some (ctrlPart, afterVerb) := rSl.splitFirstLow? verbSep false then
+          if let some np := parseNounPhrase ctrlPart then
+            let who : PlayerFilter := { relation := rel, pred := .controls np.filter (.const 1) }
+            let verbClause := (verbSep.trimAscii.copy ++ " " ++ afterVerb).trimAscii.copy
+            let vSl := LowerSlice.of verbClause
+            if let some res := parsePlayerLedExactTrigger? who vSl.low then
+              return some res
+            if let some res := parsePlayerLedVerbTrigger? who vSl cardName then
+              return some res
   return none
 
 @[noinline] private def parsePassiveCounterAndDamageTrigger?
@@ -712,7 +738,11 @@ private abbrev AtomicTriggerResult :=
       if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
         return some (.connives pred, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
 
-  -- Combat declarations
+  -- Combat declarations (optional trailing `"for the first time each turn"`)
+  let (combatSl, atkFirstTimeLim) : LowerSlice × TriggerLimit :=
+    match sl.dropSuffixLow? " for the first time each turn" with
+    | some pre => (LowerSlice.of pre, .onceEachTurn)
+    | none => (sl, .unlimited)
   for (sfx, mkPat) in [
       (" attacks a player alone", fun p n => TriggerPattern.attacks p (.player .any) (alone := true) (minAttackers := n)),
       (" attacks alone", fun p n => TriggerPattern.attacks p .any (alone := true) (minAttackers := n)),
@@ -732,7 +762,7 @@ private abbrev AtomicTriggerResult :=
       (" block", fun p _ => TriggerPattern.blocks p),
       (" becomes blocked", fun p _ => TriggerPattern.becomesBlocked p)
     ] do
-    if let some subjStr0 := sl.dropSuffixLow? sfx then
+    if let some subjStr0 := combatSl.dropSuffixLow? sfx then
       let (subjStr, minN, forceBatch) : String × Nat × Bool :=
         match splitFirstCI? subjStr0 " or more " with
         | some (nStr, restS) =>
@@ -748,7 +778,7 @@ private abbrev AtomicTriggerResult :=
             | .attacks _ (.player _) .. => BatchGrouping.perPlayerInBatch
             | _ => .oncePerBatch
           else .perOccurrence
-        return some (pat, grp, .unlimited, #[.battlefield])
+        return some (pat, grp, atkFirstTimeLim, #[.battlefield])
 
   -- Generalized `"<subj> attacks <filtered player>"` (Namor, Okoye)
   for mid in #[" attacks ", " attack "] do
@@ -1003,7 +1033,15 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
     return some res
   if let some res := parseCombatAndTargetTrigger? sl cardName then
     return some res
-  return parseTapAndZoneTrigger? sl cardName
+  if let some res := parseTapAndZoneTrigger? sl cardName then
+    return some res
+  -- CR 603.8 state-triggered abilities (`"When there are nine or more incarnation counters on this enchantment, ..."`)
+  if sl.startsWithLow "there are " || sl.startsWithLow "there is " ||
+      sl.startsWithLow "the number of " || sl.startsWithLow "you control " ||
+      sl.startsWithLow "you have " then
+    if let some cond := parseCondition s then
+      return some (.stateCondition cond, .perOccurrence, .unlimited, #[.battlefield])
+  return none
 
 private partial def splitTriggerDisjunctClauses (word : TriggerWord) (s : String) :
     Array (TriggerWord × String) :=

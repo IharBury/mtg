@@ -476,6 +476,34 @@ def stepFinishResolution (g : Game) : Game :=
       g.chainTask (.driver .finishResolution)
     else g
 
+/-- CR 603.8: Queue state-triggered abilities (`TriggerPattern.stateCondition`) whose
+condition currently holds and that are not already on the stack or waiting to be put
+on the stack (e.g. Nine Lives). -/
+def queueStateTriggers (g : Game) : Game := Id.run do
+  let mut g := g
+  for o in g.battlefield do
+    if let some ctrl := g.controllerOf o then
+      if g.stillInGame ctrl then
+        let env : EvalEnv := { controller := ctrl, sourceId := some o.id }
+        for ab in g.triggeredAbilities o do
+          match ab.pattern with
+          | .stateCondition cond =>
+            let alreadyOnStack := g.stack.any fun se =>
+              (g.findObject? se.objectId).any fun so =>
+                so.sourceId == some o.id && so.triggeredAbility == some ab
+            let alreadyWaiting := g.waitingTriggers.any fun wt =>
+              wt.source.id == o.id && wt.ability == ab
+            if !alreadyOnStack && !alreadyWaiting && EvalExpr.evalCondition g env cond then
+              let wt : WaitingTrigger := {
+                controller := ctrl
+                source := o
+                ability := ab
+                pattern := ab.pattern
+              }
+              g := g.change (.waitingTriggers (g.waitingTriggers.push wt))
+          | _ => pure ()
+  return g
+
 /-- Trampoline step for `ControlDriver.receivePriority` (CR 117.3 / 603.3b /
 704.3): complete active resolutions, run SBAs via `.sbaFixpoint`, stack waiting
 triggers in APNAP order, recheck SBAs, and grant priority to `p` once idle. -/
@@ -505,6 +533,7 @@ def stepReceivePriority (g : Game) (p : PlayerId) (stage : PriorityStage) : Game
           let g := g.chainTask (.sbaFixpoint {})
           g.chainTask (.driver (.receivePriority p .afterSba))
     | .afterSba | .stackingTriggers =>
+      let g := g.queueStateTriggers
       if g.triggerNeedingTargets.isSome then
         (g.chainTask (.driver (.receivePriority p stage))).promptTriggerTargetsIfNeeded
       else

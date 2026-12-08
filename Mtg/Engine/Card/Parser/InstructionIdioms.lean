@@ -32,6 +32,65 @@ Parley, surveil-reveal, shared keywords, Promise of Loyalty, Troi, and T'Pring. 
         selfExileNorm == "until end of turn, if this spell would leave the stack, exile it instead" then
       return some { st with steps := steps.push (none, .installEffect (.applyReplacement .untilEndOfTurn .exileOnLeaveStack)), idx := idx + 1 }
 
+  -- 2a0a. 3-sentence `Comeuppance` prevention + dealback (Gatherer & canonical rendered forms)
+  if sLow == "prevent all damage that would be dealt to you and planeswalkers you control this turn by sources you don't control" ||
+      sLow == "prevent all damage that would be dealt to you and planeswalkers you control by sources you don't control" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause sents[idx + 2])
+      if s1.startsWith "if damage from a creature source is prevented this way" &&
+          s2.startsWith "if damage from a noncreature source is prevented this way" then
+        let notYou := ObjectPred.not (.controlledBy .you)
+        let pwYou : ObjectFilter := { zones := .battlefield, pred := .all #[.hasType .planeswalker, .controlledBy .you] }
+        let repl : StaticReplacementSpec := .all #[
+          .preventDamageToPlayer .you none false (some notYou) none true none,
+          .preventDamage (.matching pwYou) none (some notYou) false none none true
+        ]
+        return some { st with steps := steps.push (none, .installEffect (.applyReplacement .untilEndOfTurn repl)), idx := idx + 3 }
+
+  -- 2a0a1. `Winds of Change`: per-player shuffle hand into library, then draw that many cards
+  if sLow == "each player shuffles the cards from their hand into their library, then draws that many cards" then
+    let (vP, ctx1) := ctx.allocLoopVar
+    let (vM, ctx2) := ctx1.allocVar
+    let body : Instruction :=
+      .bind vM
+        (.moveZone (.inZones (.handOf (.stepPlayers vP)) .anyObject) (.library .owner .shuffledIn false) .shuffleIntoLibrary {})
+        (.player (.drawCards (.stepPlayers vP) (.stepMetric .movedCount vM)))
+    return some { ctx := ctx2, steps := steps.push (none, .forEach (.eachPlayer .any) vP body), idx := idx + 1 }
+  if sLow == "for each a player, shuffle card in that player's hand into its owner's library" then
+    if h1 : idx + 1 < sents.size then
+      if lower (cleanClause sents[idx + 1]) == "that player draws the number of cards moved this way cards" then
+        let (vP, ctx1) := ctx.allocLoopVar
+        let (vM, ctx2) := ctx1.allocVar
+        let body : Instruction :=
+          .bind vM
+            (.moveZone (.inZones (.handOf (.stepPlayers vP)) .anyObject) (.library .owner .shuffledIn false) .shuffleIntoLibrary {})
+            (.player (.drawCards (.stepPlayers vP) (.stepMetric .movedCount vM)))
+        return some { ctx := ctx2, steps := steps.push (none, .forEach (.eachPlayer .any) vP body), idx := idx + 2 }
+
+  -- 2a0a2. Non-targeted 2-sentence `"Choose a/an <noun>. <follow-up referencing it>"` (`Final Showdown`, `Dauthi Voidwalker`)
+  if let some chooseRest := sl.dropPrefixLow? "choose " then
+    let crLow := lower chooseRest
+    let isSpecialChoose :=
+      crLow.contains "target " || crLow.contains "from outside the game" ||
+      crLow == "odd or even" || crLow == "a color" || crLow == "a creature type" ||
+      crLow == "a card name" || crLow == "one of them" ||
+      crLow.startsWith "a player" || crLow.startsWith "an opponent" ||
+      crLow.startsWith "a card name"
+    if !isSpecialChoose then
+      if h1 : idx + 1 < sents.size then
+        if let some np := parseNounPhrase chooseRest then
+          if !np.isTarget && (np.quantifier == .singular || np.quantifier == .exact 1) then
+            let (vCh, ctx1) := ctx.allocLoopVar
+            let followCtx : DiscourseCtx := { ctx1 with lastSubject? := some (.stepObjects vCh), lastActionVar? := some vCh }
+            if let some (bodyI, _, ctx2) := parseSingleClause qp followCtx sents[idx + 1] then
+              let pool := np.filter.toExpr
+              return some {
+                ctx := ctx2
+                steps := steps.push (none, .forEach (.chosenObjects .you pool (.exact (.const 1))) vCh bodyI)
+                idx := idx + 2
+              }
+
   -- 2a. Multi-sentence `Add <mana>. Spend this mana only ... / This mana can't be spent ... / Until end of turn, you don't lose this mana...`
   if sl.startsWithLow "add " then
     if h1 : idx + 1 < sents.size then

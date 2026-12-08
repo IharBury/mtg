@@ -198,19 +198,46 @@ namespace Game
   | .interp .. =>
     let g := g.deliverBoolChoice costOk (if costOk then times else 0)
     return g.finishResolutionChoice
-  | .maySearch searchSpec _ sKind _ =>
+  | .maySearch searchSpec _ sKind zones =>
+    let searcher :=
+      match searchSpec.action with
+      | .finishSearch _ _ _ _ _ _ _ _ _ s? => s?.getD p
+      | _ => p
     let libOwner :=
       match searchSpec.action with
-      | .finishSearch _ _ _ _ _ lo? _ _ => lo?.getD p
-      | _ => p
-    if searchSpec.candidates.isEmpty && ((g.findPlayer? libOwner).map (·.library.isEmpty)).getD true then
-      match searchSpec.action with
-      | .finishSearch dest after k _ shuffles lo? exileRest searchZones =>
-        return (g.finishLibrarySearch p #[] dest after k (noneEligible := true) (shufflesLibrary := shuffles) (libraryOwner? := lo?) (exileRest := exileRest) (searchZones := searchZones)).finishResolutionChoice
+      | .finishSearch _ _ _ _ _ lo? _ _ _ _ => lo?.getD searcher
+      | _ => searcher
+    let oppCtrl? :=
+      if zones.contains .library && libOwner == searcher then g.searchControllerOverride? searcher
+      else none
+    let chooser := oppCtrl?.getD searcher
+    let exileOvr? :=
+      if zones.contains .library && libOwner == searcher then
+        g.exileFoundWhileSearchingController? searcher oppCtrl?
+      else none
+    let effSpec : ObjectChoiceSpec :=
+      if oppCtrl?.isSome || exileOvr?.isSome then
+        match searchSpec.action with
+        | .finishSearch dest after k ne sh lo? er sz _ s? =>
+          { searchSpec with
+            action := .finishSearch dest after k ne sh
+              (lo?.orElse fun _ => some libOwner) er sz exileOvr?
+              (if oppCtrl?.isSome then some searcher else s?) }
+        | _ => searchSpec
+      else searchSpec
+    if effSpec.candidates.isEmpty && ((g.findPlayer? libOwner).map (·.library.isEmpty)).getD true then
+      match effSpec.action with
+      | .finishSearch dest after k _ shuffles lo? exileRest searchZones exileForCtrl? s? =>
+        return (g.finishLibrarySearch chooser #[] dest after k (noneEligible := true)
+          (shufflesLibrary := shuffles) (libraryOwner? := lo?) (exileRest := exileRest)
+          (searchZones := searchZones) (exileForController? := exileForCtrl?)
+          (searcher? := s?.orElse fun _ => some searcher)).finishResolutionChoice
       | _ => return g.finishResolutionChoice
     else
-      return (g.change (.pending (.resolutionChoice p (.chooseObjects searchSpec)))).logMsg
-        s!"{g.playerName p} searches for {sKind}"
+      return (g.change (.pending (.resolutionChoice chooser (.chooseObjects effSpec)))).logMsg
+        (if oppCtrl?.isSome then
+           s!"{g.playerName chooser} controls {g.playerName searcher} while searching for {sKind}"
+         else s!"{g.playerName searcher} searches for {sKind}")
   | .beginOnBattlefield ids =>
     let wasAwaiting := g.awaitingOpeningBegin
     let rest := ids.extract 1 ids.size
@@ -538,8 +565,11 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
   | .resumeInterp =>
     let g := match spec.declineLog? with | some msg => g.logMsg msg | none => g
     return (g.deliverObjectsChoice #[]).finishResolutionChoice
-  | .finishSearch dest after kind noneEligible shufflesLibrary libraryOwner? exileRest searchZones =>
-    return (g.finishLibrarySearch p #[] dest after kind (noneEligible := noneEligible) (shufflesLibrary := shufflesLibrary) (libraryOwner? := libraryOwner?) (exileRest := exileRest) (searchZones := searchZones)).finishResolutionChoice
+  | .finishSearch dest after kind noneEligible shufflesLibrary libraryOwner? exileRest searchZones exileForCtrl? searcher? =>
+    return (g.finishLibrarySearch p #[] dest after kind (noneEligible := noneEligible)
+      (shufflesLibrary := shufflesLibrary) (libraryOwner? := libraryOwner?) (exileRest := exileRest)
+      (searchZones := searchZones) (exileForController? := exileForCtrl?)
+      (searcher? := searcher?)).finishResolutionChoice
   | .toHand | .creaturesToBattlefield | .landsTappedGainLife _
   | .keepDestroyRest | .amassArmy .. | .putCounters .. =>
     let cause := g.stashedCause.orElse (fun _ => spec.candidates[0]?.bind g.lastMoveCauseOf?)
@@ -565,6 +595,8 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
     return g.advanceProposalWindow .afterAdditionalCost
   | .chooseEscalateTap _ =>
     throw "Must choose untapped creature(s) to tap for escalate (CR 702.120a)"
+  | .choosePreUnattach _ =>
+    throw "Must choose an attached Equipment to unattach (CR 601.2b)"
   | .discardChain .. | .discardFromRevealedHand .. | .createTokenCopy .. | .payPickThen .. =>
     return g.finishResolutionChoice
 
@@ -603,8 +635,11 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
   match spec.action with
   | .resumeInterp =>
     return (g.deliverObjectsChoice ids).finishResolutionChoice
-  | .finishSearch dest after kind noneEligible shufflesLibrary libraryOwner? exileRest searchZones =>
-    return (g.finishLibrarySearch p ids dest after kind (noneEligible := noneEligible) (shufflesLibrary := shufflesLibrary) (libraryOwner? := libraryOwner?) (exileRest := exileRest) (searchZones := searchZones)).finishResolutionChoice
+  | .finishSearch dest after kind noneEligible shufflesLibrary libraryOwner? exileRest searchZones exileForCtrl? searcher? =>
+    return (g.finishLibrarySearch p ids dest after kind (noneEligible := noneEligible)
+      (shufflesLibrary := shufflesLibrary) (libraryOwner? := libraryOwner?) (exileRest := exileRest)
+      (searchZones := searchZones) (exileForController? := exileForCtrl?)
+      (searcher? := searcher?)).finishResolutionChoice
   | .toHand | .creaturesToBattlefield | .landsTappedGainLife _
   | .keepDestroyRest | .amassArmy .. | .putCounters .. =>
     let cause := g.stashedCause.orElse (fun _ => spec.candidates[0]?.bind g.lastMoveCauseOf?)
@@ -718,6 +753,15 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
       .proposal (.escalateAnnounced true),
       .proposal (.escalateTapIds ids)]
     let g := g.logMsg s!"{g.playerName p} chooses {ids.size} permanent(s) to tap for escalate (CR 702.120a)"
+    return g.advanceProposalWindow .afterAdditionalCost
+  | .choosePreUnattach _ =>
+    let some eqId := ids[0]?
+      | throw "Must choose an attached Equipment to unattach (CR 601.2b)"
+    let g := g.changes #[
+      .pending .none,
+      .proposal (.announcedUnattachId (some eqId))]
+    let eqName := ((g.findObject? eqId).map g.name).getD "an Equipment"
+    let g := g.logMsg s!"{(g.player p).name} chooses {eqName} to unattach (CR 601.2b)"
     return g.advanceProposalWindow .afterAdditionalCost
   | .discardChain .. | .discardFromRevealedHand .. | .createTokenCopy .. | .payPickThen .. =>
     return g.finishResolutionChoice

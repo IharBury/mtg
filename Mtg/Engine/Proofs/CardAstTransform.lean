@@ -92,6 +92,9 @@ theorem id_mapCostItem (item : CostItem) : ({} : AstTransform).mapCostItem item 
     rw [id_mapCostCountSpec cnt, ExprTransform.id_mapZoneSetSpec zs, id_mapSelfOrFilter what]
   | .putCounters cnt _ tgt =>
     unfold mapCostItem; rw [ExprTransform.id_mapValueExpr cnt, id_mapCounterCostTarget tgt]
+  | .unattach cnt pred host =>
+    unfold mapCostItem
+    rw [id_mapCostCountSpec cnt, ExprTransform.id_mapObjectPred pred, id_mapSelfOrFilter host]
   | .havePlayerDraw who cnt | .havePlayerGainLife who cnt =>
     unfold mapCostItem; rw [ExprTransform.id_mapPlayerExpr who, ExprTransform.id_mapValueExpr cnt]
   | .or choices =>
@@ -226,10 +229,10 @@ theorem id_mapTriggerPattern (tp : TriggerPattern) :
   | .exerts .. | .damageDealt .. | .gainLife .. | .loseLife .. | .castSpell ..
   | .copySpell .. | .playLand ..
   | .activateAbility .. | .becomesTarget .. | .spellCountered .. | .playerAction ..
-  | .stepBegins .. | .stackObjectResolves .. | .abilityTriggers .. =>
+  | .stepBegins .. | .stackObjectResolves .. | .abilityTriggers .. | .stateCondition .. =>
     simp [mapTriggerPattern, ExprTransform.id_mapObjectPred, id_mapZoneEndpointSpec,
       ExprTransform.id_mapPlayerFilter, id_mapAttackTargetFilter, ExprTransform.id_mapRecipientFilter,
-      id_mapTargetSubjectFilter, id_mapTurnOwnerSpec,
+      id_mapTargetSubjectFilter, id_mapTurnOwnerSpec, ExprTransform.id_mapCondition,
       option_map_id_of ExprTransform.id_mapPlayerFilter,
       option_map_id_of ExprTransform.id_mapRecipientFilter]
 termination_by sizeOf tp
@@ -491,7 +494,7 @@ termination_by sizeOf cs
 theorem id_mapCopyModification (cm : CopyModification) :
     ({} : AstTransform).mapCopyModification cm = cm := by
   match cm with
-  | .setName _ | .setBasePT _ _ | .addSupertypes _ | .addTypes _
+  | .setName _ | .setBasePT _ _ | .setHalfOriginalPT _ | .addSupertypes _ | .addTypes _
   | .addSubtypes _ | .replaceCreatureSubtypes _ | .addColors _ | .removeSupertype _
   | .keepSelfAbility => unfold mapCopyModification; rfl
   | .addKeywords ks =>
@@ -562,7 +565,8 @@ theorem id_mapStaticReplacementSpec (sr : StaticReplacementSpec) :
   | .entersTappedAndAttackingSameDefender | .modifyLifeGain .. | .modifyLifeLoss ..
   | .replaceDrawWithRevealUntil .. | .modifyMill ..
   | .redirectDraw .. | .shuffleIntoLibraryInsteadOfGraveyard ..
-  | .exileInsteadOfGraveyard .. | .discardToLibraryTop .. | .winOnEmptyLibraryDraw .. =>
+  | .exileInsteadOfGraveyard .. | .discardToLibraryTop .. | .winOnEmptyLibraryDraw ..
+  | .exileFoundWhileSearching .. =>
     simp [mapStaticReplacementSpec, id_mapStaticSubject,
       option_map_id_of ExprTransform.id_mapCondition, id_mapCostSpec,
       ExprTransform.id_mapObjectFilter, ExprTransform.id_mapValueExpr,
@@ -605,6 +609,8 @@ theorem id_mapCreateOp (op : CreateOp) : ({} : AstTransform).mapCreateOp op = op
     unfold mapCreateOp
     rw [ExprTransform.id_mapPlayerExpr who, ExprTransform.id_mapValueExpr cnt,
         id_mapDestZoneSpec dest, id_mapEnterMods mods]
+  | .populate who =>
+    unfold mapCreateOp; rw [ExprTransform.id_mapPlayerExpr who]
 termination_by sizeOf op
 
 theorem id_mapDelayedTriggerSpec (d : DelayedTriggerSpec) :
@@ -619,15 +625,15 @@ termination_by sizeOf d
 
 theorem id_mapModalSpec (m : ModalSpec) : ({} : AstTransform).mapModalSpec m = m := by
   match m with
-  | ⟨minModes, maxModes, altCountIf?, allowRepeat, chooseAtResolution, unusedThisTurn, unusedEver, chooser?, randomUnless?, modes⟩ =>
+  | ⟨minModes, maxModes, altCountIf?, allowRepeat, chooseAtResolution, unusedThisTurn, unusedEver, chooser?, randomUnless?, modes, modeCosts⟩ =>
     unfold mapModalSpec
     rw [ExprTransform.id_mapValueExpr minModes, ExprTransform.id_mapValueExpr maxModes,
         option_map_id_of (fun (c, lo, hi) => by simp [ExprTransform.id_mapCondition, ExprTransform.id_mapValueExpr]),
         option_map_id_of ExprTransform.id_mapPlayerExpr,
         option_map_id_of ExprTransform.id_mapCondition,
-        array_attach_map_id]
+        array_attach_map_id, array_map_id_of id_mapCostSpec]
     intro eff heff
-    have : sizeOf eff < sizeOf (ModalSpec.mk minModes maxModes altCountIf? allowRepeat chooseAtResolution unusedThisTurn unusedEver chooser? randomUnless? modes) := by
+    have : sizeOf eff < sizeOf (ModalSpec.mk minModes maxModes altCountIf? allowRepeat chooseAtResolution unusedThisTurn unusedEver chooser? randomUnless? modes modeCosts) := by
       have := Array.sizeOf_lt_of_mem heff; simp; omega
     exact id_mapEffect eff
 termination_by sizeOf m
@@ -722,7 +728,7 @@ theorem id_mapContinuousModification (cm : ContinuousModification) :
     ({} : AstTransform).mapContinuousModification cm = cm := by
   match cm with
   | .modifyTypes _ | .addAllCreatureTypes | .addChosenCreatureType | .modifyColors _
-  | .loseAllAbilities | .switchPT => unfold mapContinuousModification; rfl
+  | .loseAllAbilities | .switchPT | .doublePT => unfold mapContinuousModification; rfl
   | .grantKeywords ks =>
     unfold mapContinuousModification; dsimp only [id]; rw [array_map_id_of id_mapKeywordAbility]
   | .loseKeywords ks =>

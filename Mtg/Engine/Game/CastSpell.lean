@@ -341,7 +341,8 @@ def announceMode (g : Game) (p : PlayerId) (mode : Nat) : Except String Game := 
       if !g.modeIsChoosable p effect (some spell.id) then
         throw "That mode has no legal target (CR 700.2a)"
       let chosen := g.chosenModesOf spell
-      if chosen.contains mode then
+      let allowRepeat := face.modalSpec?.any (·.allowRepeat)
+      if !allowRepeat && chosen.contains mode then
         throw "That mode was already chosen (CR 700.2)"
       if !chosen.isEmpty then
         if let some escCs := face.keywords.findSome? (fun | .escalate cs => some cs | _ => none) then
@@ -358,7 +359,7 @@ def announceMode (g : Game) (p : PlayerId) (mode : Nat) : Except String Game := 
         s!"{g.playerName p} chooses mode {mode + 1} ({effect.toNotation}) (CR 601.2b)"
       let chosen := chosen.push mode
       let more := (List.range effModes.size).any (fun i =>
-        !chosen.contains i && (effModes[i]?).any (fun m => g.modeIsChoosable p m (some spell.id)))
+        (allowRepeat || !chosen.contains i) && (effModes[i]?).any (fun m => g.modeIsChoosable p m (some spell.id)))
       let minModes := g.minModesFor p face
       let maxModes := g.maxModesFor p face
       if chosen.size < maxModes && more then

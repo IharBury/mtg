@@ -307,6 +307,10 @@ inductive SimpleKeyword where
   | storm
   /-- CR 702.100: Whenever a creature you control enters, if it has greater power or toughness than this creature, put a +1/+1 counter on this creature. -/
   | evolve
+  /-- CR 702.90: Deals damage to creatures as `-1 / -1` counters and to players as poison counters. -/
+  | infect
+  /-- CR 702.172: Choose one or more additional costs as you cast this spell. -/
+  | spree
 deriving DecidableEq, Inhabited, BEq
 
 namespace SimpleKeyword
@@ -354,6 +358,8 @@ def oracleName : SimpleKeyword → String
   | .delve => "delve"
   | .storm => "storm"
   | .evolve => "evolve"
+  | .infect => "infect"
+  | .spree => "spree"
 
 /-- Every `SimpleKeyword` in canonical display order. -/
 def all : List SimpleKeyword := [
@@ -362,7 +368,8 @@ def all : List SimpleKeyword := [
   .firstStrike, .doubleStrike, .fear, .storied, .prowess, .ascend, .shadow,
   .changeling, .splitSecond, .convoke, .improvise, .daybound, .nightbound,
   .cascade, .myriad, .undying, .extort, .station, .sunburst,
-  .battleCry, .melee, .rebound, .undaunted, .partner, .delve, .storm, .evolve
+  .battleCry, .melee, .rebound, .undaunted, .partner, .delve, .storm, .evolve,
+  .infect, .spree
 ]
 
 /-- Parse a case-insensitive Oracle name into a `SimpleKeyword`. -/
@@ -409,6 +416,8 @@ def ofName? (s : String) : Option SimpleKeyword :=
   | "delve" => some .delve
   | "storm" => some .storm
   | "evolve" => some .evolve
+  | "infect" => some .infect
+  | "spree" => some .spree
   | _ => none
 
 /-- True when multiple instances of `kw` trigger or apply separately
@@ -464,6 +473,8 @@ inductive ParamKeywordTag where
   | unearth
   | miracle
   | escalate
+  | devour
+  | entwine
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 namespace ParamKeywordTag
@@ -509,6 +520,8 @@ def oracleName : ParamKeywordTag → String
   | .unearth => "unearth"
   | .miracle => "miracle"
   | .escalate => "escalate"
+  | .devour => "devour"
+  | .entwine => "entwine"
 
 /-- Parse a case-insensitive Oracle keyword name into its `ParamKeywordTag`. -/
 def ofOracle? (raw : String) : Option ParamKeywordTag :=
@@ -553,6 +566,8 @@ def ofOracle? (raw : String) : Option ParamKeywordTag :=
   | "unearth" => some .unearth
   | "miracle" => some .miracle
   | "escalate" => some .escalate
+  | "devour" => some .devour
+  | "entwine" => some .entwine
   | _ =>
     if low.endsWith "walk" && low.length > 4 then
       let stem := (low.dropEnd 4).copy

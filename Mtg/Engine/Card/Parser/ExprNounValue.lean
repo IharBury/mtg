@@ -210,8 +210,12 @@ private def exactValueMap : Std.HashMap String ValueExpr :=
           if !cols.isEmpty && cols.length == parts.length then
             return some (.manaSymbols (ColorSet.ofList cols) objs)
   -- Domain / Delirium / colors-among / subtype counts.
-  if let some rest := sl.dropPrefixLow? "the number of basic land types among " then
+  if let some rest := (sl.dropPrefixLow? "the number of basic land types among ").orElse
+      (fun _ => sl.dropPrefixLow? "for each basic land type among ") then
     return (parseObj rest).map ValueExpr.basicLandTypeCount
+  if let some rest := sl.dropPrefixLow? "the largest number of " then
+    if let some objsStr := dropSuffixCI? rest " with the same name as one another" then
+      return (parseObj objsStr).map ValueExpr.maxSameNameCount
   if let some rest := sl.dropPrefixLow? "the number of card types among " then
     return (parseObj rest).map ValueExpr.cardTypeCount
   if let some rest := (sl.dropPrefixLow? "the number of colors among ").orElse
@@ -729,13 +733,19 @@ private partial def peelNounTrailingClauses (s0 : String) :
     if !progress then
       if let some (lhs, rhs) := sl.splitLastLow? " attacking " false then
         let ll := lower lhs
-        if !ll.endsWith " or" && !ll.endsWith "target" && ll != "a" && ll != "an" && ll != "each" then
+        let rl := lower rhs
+        if !ll.endsWith " or" && !ll.endsWith "target" && ll != "a" && ll != "an" &&
+            ll != "each" && ll != "all" && ll != "any" && ll != "other" && ll != "another" &&
+            rl != "creature" && rl != "creatures" then
           if let some who := parsePlayerExpr? rhs then
             extraPreds := #[.combatRole (.attackingPlayer who)] ++ extraPreds; s := lhs; progress := true
     if !progress then
       if let some (lhs, rhs) := sl.splitLastLow? " blocking " false then
         let ll := lower lhs
-        if !ll.endsWith " or" && !ll.endsWith "target" && ll != "a" && ll != "an" && ll != "each" then
+        let rl := lower rhs
+        if !ll.endsWith " or" && !ll.endsWith "target" && ll != "a" && ll != "an" &&
+            ll != "each" && ll != "all" && ll != "any" && ll != "other" && ll != "another" &&
+            rl != "creature" && rl != "creatures" then
           if let some atk := parseObjectExpr? rhs then
             extraPreds := #[.combatRole (.blockingObject atk)] ++ extraPreds; s := lhs; progress := true
     if !progress then
@@ -872,7 +882,11 @@ partial def parseNounPhrase (raw : String) : Option ParsedNounPhrase := Id.run d
   let s2 := (dropPrefixCI? s1 "each of ").getD s1
   let toks := (splitWords s2).map fun w => if w.endsWith "," then (w.dropEnd 1).copy else w
   if toks.isEmpty then return none
-  let (idx, quant, hasExplicitQuant, otherBeforeTarget, sawPluralLead, isTarget) := parseNounLeadingQuant toks
+  let (idx0, quant, hasExplicitQuant, otherBeforeTarget, sawPluralLead, isTarget) := parseNounLeadingQuant toks
+  let (idx, zones0, explicitZone) : Nat × ZoneSetSpec × Bool :=
+    if !explicitZone && toks[idx0]?.map (fun t => lower (stripTrailingComma t)) == some "exiled" then
+      (idx0 + 1, .exile, true)
+    else (idx0, zones0, explicitZone)
 
   -- 3. Scan modifiers and head noun(s).
   let some (preds, sawPluralBody, sawSpellHead, sawCardHead) := scanNounTokens toks idx otherBeforeTarget | return none

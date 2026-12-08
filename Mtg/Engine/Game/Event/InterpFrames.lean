@@ -22,6 +22,7 @@ structure ProposedTokenBatch where
   attacking : Bool := false
   attackingTarget : Option AttackTarget := none
   extraCounters : CounterBag := #[]
+  attachToHost : Option ObjectId := none
   attachToPlayer : Option PlayerId := none
   cause : Option EventCause := none
   isBonus : Bool := false

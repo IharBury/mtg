@@ -122,16 +122,19 @@ def eventSuppressedByKarn (g : Game) (e : GameEvent) : Bool :=
 /-- True when any CR 603.4 intervening `"if"` clause (and optional-once-per-turn
 guard) holds for `ab` given `controller`, `source`, and `cause`. -/
 def triggerConditionHolds (g : Game) (controller : PlayerId) (ab : TriggeredAbility)
-    (cause : Option GameObject := none) (source : Option GameObject := none) : Bool :=
+    (cause : Option GameObject := none) (source : Option GameObject := none)
+    (causeController : Option PlayerId := none) : Bool :=
   let optOnceOk :=
     !ab.optionalOnceEachTurn ||
       match source with
       | some s => !g.optionalOnceUsedThisTurn s.id
       | none => true
   let whenOk :=
-    ab.pattern.outerWhenConds.all (g.evalTriggerCond controller source cause ·)
+    ab.pattern.outerWhenConds.all
+      (g.evalTriggerCond controller source cause · (causeController := causeController))
   optOnceOk && whenOk &&
-    ab.interveningIf?.all (g.evalTriggerCond controller source cause ·)
+    ab.interveningIf?.all
+      (g.evalTriggerCond controller source cause · (causeController := causeController))
 
 /-- Cheap event-family bitmask over a committed `batch` so `matchTriggers` skips
 non-matching `TriggerPattern`s in O(1) without running predicate evaluators. -/
@@ -277,6 +280,7 @@ def patternCouldMatchMask (m : BatchEventMask) : TriggerPattern → Bool
   | .abilityTriggers .. => m.hasTriggered
   | .whenCond inner _ => patternCouldMatchMask m inner
   | .or a b => patternCouldMatchMask m a || patternCouldMatchMask m b
+  | .stateCondition _ => false
 
 /-- Matched trigger occurrence payload before `BatchGrouping` aggregation. -/
 structure TriggerMatchPayload where
@@ -1412,7 +1416,7 @@ applying `ab.grouping` for families that do not self-aggregate. -/
   | .playerAction .. | .stepBegins .. | .stackObjectResolves .. | .abilityTriggers .. =>
     applyBatchGrouping ab.grouping
       (matchStepAndMiscPattern pre post batch src srcCtrl pat matchCtx?)
-  | .whenCond .. | .or .. => #[]
+  | .whenCond .. | .or .. | .stateCondition _ => #[]
 
 end Game
 end Mtg.Engine

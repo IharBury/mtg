@@ -71,6 +71,13 @@ def hasHaste (g : Game) (o : GameObject) : Bool :=
 def hasShadow (g : Game) (o : GameObject) : Bool :=
   g.hasSimpleKeyword o .shadow
 
+def hasInfect (g : Game) (o : GameObject) : Bool :=
+  g.hasSimpleKeyword o .infect
+
+/-- Individual Devour N instances on `o` (CR 113.2c / 702.82a–b: each instance functions independently). -/
+def devourValues (g : Game) (o : GameObject) : Array Nat :=
+  KeywordAbility.devourValues (g.currentKeywords o)
+
 def hasVigilance (g : Game) (o : GameObject) : Bool :=
   g.hasSimpleKeyword o .vigilance
 

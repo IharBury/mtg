@@ -194,6 +194,12 @@ private def evalCostPaidObjects (ops : CharacteristicOps) (g st : Game) (env : E
             | some oid => pushUnique acc oid
             | none => acc
           else acc
+        | some (.costPayment .unattach _ (some forObj)), .rules (.permanent (.unattached eo _)) =>
+          if matchIds.contains forObj then
+            match eo.id with
+            | some oid => pushUnique acc oid
+            | none => acc
+          else acc
         | _, _ => acc) #[]
       dedupViews (ids.filterMap (resolveObjectView? g env))
 
@@ -969,6 +975,22 @@ private def evalBasicLandTypeCount (st : Game) (views : Array ObjectView) : Int 
   let basics : Array CardSubtype := #[.plains, .island, .swamp, .mountain, .forest]
   Int.ofNat (basics.filter (fun b => views.any fun v => viewHasSubtype st v b)).size
 
+/-- Largest number of objects among `views` that share the same non-empty name
+(CR 201.2 / Mechanized Production). -/
+private def evalMaxSameNameCount (st : Game) (views : Array ObjectView) : Int := Id.run do
+  let mut counts : Array (String × Nat) := #[]
+  for v in views do
+    let nm := viewName st v
+    if !nm.isEmpty then
+      match counts.findIdx? (·.1 == nm) with
+      | some i =>
+        if hi : i < counts.size then
+          counts := counts.set i (nm, counts[i].2 + 1) hi
+      | none =>
+        counts := counts.push (nm, 1)
+  let best := counts.foldl (fun acc (_, c) => max acc c) 0
+  return Int.ofNat best
+
 private def evalCardTypeCount (st : Game) (views : Array ObjectView) : Int :=
   let seen := views.foldl (fun acc v => (viewTypes st v).foldl pushUnique acc) #[]
   Int.ofNat seen.size
@@ -1387,6 +1409,8 @@ def evalValueWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
     evalAggregateViews ops st op metric (evalObjectsWith ops g env objsExpr)
   | .basicLandTypeCount objsExpr =>
     evalBasicLandTypeCount st (evalObjectsWith ops g env objsExpr)
+  | .maxSameNameCount objsExpr =>
+    evalMaxSameNameCount st (evalObjectsWith ops g env objsExpr)
   | .cardTypeCount objsExpr =>
     evalCardTypeCount st (evalObjectsWith ops g env objsExpr)
   | .subtypeCount cat objsExpr =>

@@ -54,6 +54,8 @@ inductive CopyModification where
   | addAbilities (abilities : Array GrantedAbility)
   /-- Keep the source permanent's own triggering/activated ability on the copy (CR 707.9a, e.g. Hulkling). -/
   | keepSelfAbility
+  /-- Set copy's base power and toughness to half the original creature's LKI P/T (rounded up when `roundUp`; CR 707.9b/d, e.g. Saw in Half). -/
+  | setHalfOriginalPT (roundUp : Bool := true)
 
 /-- Unified, parameterized token specification (CR 111 / 707.9; 4 constructors). -/
 inductive TokenSpec where
@@ -97,9 +99,11 @@ inductive StaticReplacementSpec where
   | preventDamage (subject : StaticSubject := .self) (amount? : Option ValueExpr := none)
       (sourcePred? : Option ObjectPred := none) (combatOnly : Bool := false)
       (allBut? : Option Nat := none) (putCountersKind? : Option CounterKind := none)
+      (dealBackToSourceOrController : Bool := false)
   | preventDamageToPlayer (who : PlayerFilter) (amount? : Option ValueExpr := none)
       (combatOnly : Bool := false) (sourcePred? : Option ObjectPred := none)
-      (allBut? : Option Nat := none)
+      (allBut? : Option Nat := none) (dealBackToSourceOrController : Bool := false)
+      (putCountersOnSource? : Option CounterKind := none)
   /-- CR 614.9: Redirect all damage that would be dealt to `fromRecipient` to `toObj` instead
   (if `toObj` is still on the battlefield, e.g. Heroic Sacrifice). -/
   | redirectDamage (fromRecipient : RecipientFilter) (toObj : ObjectExpr)
@@ -114,8 +118,9 @@ inductive StaticReplacementSpec where
   and shuffle it into its owner's library instead (e.g. Nexus of Fate). -/
   | shuffleIntoLibraryInsteadOfGraveyard (subject : StaticSubject := .self) (reveal : Bool := true)
   /-- CR 614.1a: If a card (or token when `includeTokens`) would be put into `owner`'s graveyard
-  from anywhere, exile it instead (e.g. Necrodominance). -/
+  from anywhere, exile it instead (optionally with a `withCounter?` counter on it; e.g. Necrodominance, Rest in Peace, Dauthi Voidwalker). -/
   | exileInsteadOfGraveyard (owner : PlayerFilter := .you) (includeTokens : Bool := true)
+      (withCounter? : Option CounterKind := none)
   /-- CR 614.1a / 701.9: If an effect (when `effectsOnly`, not a cost) causes `who` to discard a
   card, discard it, but they may (when `optional`) put it on top of their library instead of into
   their graveyard (e.g. Library of Leng). -/
@@ -137,6 +142,11 @@ inductive StaticReplacementSpec where
   /-- CR 121.4 / 614.1a: If `who` would draw a card while their library has no cards in it,
   they win the game instead (e.g. Laboratory Maniac). -/
   | winOnEmptyLibraryDraw (who : PlayerFilter := .you)
+  /-- CR 614.1a: While a matching player is searching their library, they exile each card they find
+  (and when `controllerMayPlay`, this permanent's controller may play those cards while exiled,
+  optionally spending mana as though it were any color; e.g. Opposition Agent). -/
+  | exileFoundWhileSearching (who : PlayerFilter := .opponent) (controllerMayPlay : Bool := true)
+      (anyColorMana : Bool := true)
   | all (specs : Array StaticReplacementSpec)
 
 /-- Emblem specification (CR 114; functions in the command zone). -/
@@ -152,6 +162,8 @@ inductive CreateOp where
   /-- Conjure non-token card(s) into a zone (MBA). -/
   | conjure (who : PlayerExpr) (count : ValueExpr) (spec : ConjureSpec)
       (dest : DestZoneSpec) (mods : EnterMods := {}) (shuffleAfter : Bool := false)
+  /-- CR 701.36: Populate — `who` creates a token that's a copy of a creature token they control. -/
+  | populate (who : PlayerExpr := .you)
 
 /-- Delayed triggered ability specification (CR 603.7). -/
 structure DelayedTriggerSpec where
@@ -177,6 +189,8 @@ structure ModalSpec where
   chooser? : Option PlayerExpr := none
   /-- When `some cond`, mode is chosen at random unless `cond` holds (e.g. Typhoid Mary). -/
   randomUnless? : Option Condition := none
+  /-- Per-mode additional costs for Spree spells (CR 702.172a; empty for non-Spree modal effects). -/
+  modeCosts : Array CostSpec := #[]
   modes : Array Effect
 
 /-- Continuous-effect & delayed-trigger installation aligned with
@@ -269,6 +283,8 @@ inductive ContinuousModification where
   | loseAllAbilities
   | setBasePT (power? toughness? : Option ValueExpr)
   | modifyPT (power toughness : ValueExpr)
+  /-- CR 701.10: Double each affected creature's power and toughness (locks in +P/+T at resolution). -/
+  | doublePT
   | switchPT
   | gainControl (newController : PlayerExpr)
   | exchangeControl (other : ObjectExpr)
