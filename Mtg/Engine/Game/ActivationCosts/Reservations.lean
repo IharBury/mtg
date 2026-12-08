@@ -203,29 +203,35 @@ ambiguous object so the player can choose which counter kind to remove. -/
 def resolveCostCounterKinds (g : Game) (remIds : Array ObjectId)
     (chosen : Array (ObjectId × CounterKind) := #[]) :
     Sum (ObjectId × Array CounterKind × Array ObjectId × Array (ObjectId × CounterKind))
-        (Array (ObjectId × CounterKind)) := Id.run do
-  let mut acc := chosen
-  for i in [0:remIds.size] do
-    let tid := remIds[i]!
-    let tail := remIds.extract (i + 1) remIds.size
-    let bag :=
-      match g.findObject? tid with
-      | some o => o.status.toCounterBag
-      | none => #[]
-    let remBag := bag.filterMap fun (k, n) =>
-      let used := (acc.filter (fun (id, ck) => id == tid && ck == k)).size
-      if n > used then some (k, n - used) else none
-    let remTotal := remBag.foldl (fun s (_, n) => s + n) 0
-    let remNeedOnTid := 1 + (tail.filter (· == tid)).size
-    if remBag.isEmpty then
-      return .inr acc
-    else if remBag.size == 1 || remTotal ≤ remNeedOnTid then
-      acc := acc.push (tid, remBag[0]!.1)
+        (Array (ObjectId × CounterKind)) :=
+  let rec go (i : Nat) (acc : Array (ObjectId × CounterKind)) :
+      Sum (ObjectId × Array CounterKind × Array ObjectId × Array (ObjectId × CounterKind))
+          (Array (ObjectId × CounterKind)) :=
+    if hi : i < remIds.size then
+      let tid := remIds[i]'hi
+      let tail := remIds.extract (i + 1) remIds.size
+      let bag : Array (CounterKind × Nat) :=
+        match g.findObject? tid with
+        | some o => o.status.toCounterBag
+        | none => #[]
+      let remBag := bag.filterMap fun (k, n) =>
+        let used := (acc.filter (fun (id, ck) => id == tid && ck == k)).size
+        if n > used then some (k, n - used) else none
+      let remTotal := remBag.foldl (fun s (_, n) => s + n) 0
+      let remNeedOnTid := 1 + (tail.filter (· == tid)).size
+      if hpos : 0 < remBag.size then
+        if remBag.size == 1 || remTotal ≤ remNeedOnTid then
+          go (i + 1) (acc.push (tid, (remBag[0]'hpos).1))
+        else
+          .inl (tid, remBag.map Prod.fst, tail, acc)
+      else
+        .inr acc
     else
-      return .inl (tid, remBag.map Prod.fst, tail, acc)
-  return .inr acc
+      .inr acc
+  termination_by remIds.size - i
+  go 0 chosen
 
-private partial def costItemAllowsObject (g : Game) (p : PlayerId) (sourceId : Option ObjectId)
+private def costItemAllowsObject (g : Game) (p : PlayerId) (sourceId : Option ObjectId)
     (item : CostItem) (o : GameObject)
     (tapSource sacrificeOrExileSource discardOrExileHandSource : Bool) : Bool :=
   let perm := o.isOnBattlefield && g.controlledBy o p
@@ -260,10 +266,17 @@ private partial def costItemAllowsObject (g : Game) (p : PlayerId) (sourceId : O
   | .returnToHand _ (.filter pred) =>
     perm && (!sacrificeOrExileSource || other) && EvalExpr.evalObjectPred g env (.live o) pred
   | .or choices =>
-    choices.any fun c =>
-      c.items.any fun sub =>
+    choices.attach.any fun ⟨c, hc⟩ =>
+      c.items.attach.any fun ⟨sub, hsub⟩ =>
+        have h1 : sizeOf sub < sizeOf c.items := Array.sizeOf_lt_of_mem hsub
+        have h2 : sizeOf c.items < sizeOf c := by cases c; simp; omega
+        have h3 : sizeOf c < sizeOf choices := Array.sizeOf_lt_of_mem hc
         costItemAllowsObject g p sourceId sub o tapSource sacrificeOrExileSource discardOrExileHandSource
   | _ => false
+termination_by sizeOf item
+decreasing_by
+  simp only [CostItem.or.sizeOf_spec]
+  omega
 
 /-- Whether `o` can pay `pick` for `p`'s ability of `sourceId`. -/
 def costPickAllows (g : Game) (p : PlayerId) (sourceId : Option ObjectId) (pick : CostPick)

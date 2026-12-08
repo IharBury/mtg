@@ -57,8 +57,8 @@ private def pickViableTapChoice (pool : ManaPool) (cost : ManaCost)
   if viable.isEmpty then none
   else
     let singleViable := viable.filter (fun (ch : TapManaChoice) => ch.singleTapType?.isSome)
-    if !singleViable.isEmpty then
-      let first := singleViable[0]!
+    if hne : 0 < singleViable.size then
+      let first := singleViable[0]'hne
       match Color.all.findSome? (fun c =>
         let req := cost.coloredCount c
         let held := pool.usable (.colored c) spend
@@ -106,152 +106,544 @@ def preferredManaType (g : Game) (p : PlayerId) (src : GameObject)
   (g.preferredManaChoice p src types cost others spend).map
     TapManaChoice.primaryType
 
+private def pickSingleSourceChoice (s : PreparedManaSource) (hs : s.Valid) (t : Fin 6) :
+    TapManaChoice :=
+  have htIdx : t.val < s.singleChoiceIdx.size := by rw [hs.2.2.1]; exact t.isLt
+  match hopt : s.singleChoiceIdx[t.val]'htIdx with
+  | some cIdx =>
+    have hc : cIdx < s.choices.size := hs.2.2.2 _ (Array.getElem_mem htIdx) cIdx hopt
+    s.choices[cIdx]'hc
+  | none => s.choices[0]'hs.choices_pos
+
+private def materializeSingleBucketType (srcs : Array PreparedManaSource)
+    (hsrcs : ∀ s ∈ srcs, s.Valid) (t : Fin 6) :
+    Nat → Nat → Array (GameObject × TapManaChoice) → Nat × Array (GameObject × TapManaChoice)
+  | 0, sIdx, steps => (sIdx, steps)
+  | need + 1, sIdx, steps =>
+    if h : sIdx < srcs.size then
+      let s := srcs[sIdx]'h
+      let ch := pickSingleSourceChoice s (hsrcs s (Array.getElem_mem h)) t
+      materializeSingleBucketType srcs hsrcs t need (sIdx + 1) (steps.push (s.obj, ch))
+    else (sIdx, steps)
+
+private def materializeSingleBucket (srcs : Array PreparedManaSource)
+    (hsrcs : ∀ s ∈ srcs, s.Valid) (row : Array Nat) :
+    List (Fin 6) → Nat → Array (GameObject × TapManaChoice) → Array (GameObject × TapManaChoice)
+  | [], _, steps => steps
+  | t :: rest, sIdx, steps =>
+    let need := row[t.val]?.getD 0
+    let (sIdx', steps') := materializeSingleBucketType srcs hsrcs t need sIdx steps
+    materializeSingleBucket srcs hsrcs row rest sIdx' steps'
+
 /-- Build concrete single-unit `(GameObject × TapManaChoice)` steps from a
 `solveFlowForParsedCost` bucket assignment. -/
 private def materializeSingleSteps (bucketSources : Array (Array PreparedManaSource))
-    (assigns : Array (Array Nat)) : Array (GameObject × TapManaChoice) := Id.run do
-  let mut steps : Array (GameObject × TapManaChoice) := #[]
-  for k in [0 : bucketSources.size] do
-    let srcs := bucketSources[k]!
-    let row := assigns[k]!
-    let mut sIdx : Nat := 0
-    -- Colorless first (t = 5), then W..G, so earlier sources tap for colorless when tied.
-    let typeOrder : Array Nat := #[5, 0, 1, 2, 3, 4]
-    for t in typeOrder do
-      let need := row[t]!
-      for _ in [0 : need] do
-        if h : sIdx < srcs.size then
-          let s := srcs[sIdx]
-          sIdx := sIdx + 1
-          let ch :=
-            match s.singleChoiceIdx[t]! with
-            | some cIdx => s.choices[cIdx]!
-            | none => s.choices[0]!
-          steps := steps.push (s.obj, ch)
-  return steps
+    (hsrcs : ∀ bs ∈ bucketSources, ∀ s ∈ bs, s.Valid)
+    (assigns : Array (Array Nat)) : Array (GameObject × TapManaChoice) :=
+  -- Colorless first (t = 5), then W..G, so earlier sources tap for colorless when tied.
+  let typeOrder : List (Fin 6) :=
+    [⟨5, by decide⟩, ⟨0, by decide⟩, ⟨1, by decide⟩, ⟨2, by decide⟩, ⟨3, by decide⟩, ⟨4, by decide⟩]
+  let rec go (k : Nat) (steps : Array (GameObject × TapManaChoice)) :
+      Array (GameObject × TapManaChoice) :=
+    if hk : k < bucketSources.size then
+      let srcs := bucketSources[k]'hk
+      let row := assigns[k]?.getD #[]
+      let steps' := materializeSingleBucket srcs (hsrcs srcs (Array.getElem_mem hk)) row typeOrder 0 steps
+      go (k + 1) steps'
+    else steps
+  termination_by bucketSources.size - k
+  go 0 #[]
 
-/-- Compute an optimal concrete `ManaPlan` over `sources` paying `cost` from
-`pool`, minimizing creature/artifact taps and dropping redundant multi-unit
-sources. -/
-partial def planPrepared (g : Game) (pool : ManaPool) (sources : Array PreparedManaSource)
-    (cost : ManaCost) (spend : ManaSpend := {}) (avoidArtifacts : Bool := false) :
-    Option ManaPlan := Id.run do
-  if pool.canPay cost spend then
-    return some { steps := #[] }
-  let pc := parseManaCost cost spend
-  let poolVec := pool.spendableVec spend
-  let mut bucketKeys : Array (Nat × Nat) := #[]
-  let mut bucketSources : Array (Array PreparedManaSource) := #[]
-  let mut detMulti : Array (PreparedManaSource × Nat × ManaVec × Int) := #[]
-  let mut branchMulti : Array (PreparedManaSource × Int) := #[]
-  for s in sources do
+private abbrev PlanMultiEntry := PreparedManaSource × Nat × ManaVec × Int
+
+private def PlanMultiEntry.Valid (e : PlanMultiEntry) : Prop :=
+  e.1.Valid ∧ e.2.1 < e.1.choices.size ∧ e.2.2.1.Valid
+
+private def insertPlanMultiSorted (x : PlanMultiEntry) (xs : Array PlanMultiEntry) :
+    Array PlanMultiEntry :=
+  let rec go (i : Nat) (out : Array PlanMultiEntry) (inserted : Bool) : Array PlanMultiEntry :=
+    if hi : i < xs.size then
+      let y := xs[i]'hi
+      if !inserted && x.2.2.2 < y.2.2.2 then
+        go (i + 1) ((out.push x).push y) true
+      else
+        go (i + 1) (out.push y) inserted
+    else
+      if inserted then out else out.push x
+  termination_by xs.size - i
+  go 0 #[] false
+
+private theorem insertPlanMultiSorted_valid (x : PlanMultiEntry) (hx : x.Valid)
+    (xs : Array PlanMultiEntry) (hxs : ∀ e ∈ xs, e.Valid) :
+    ∀ e ∈ insertPlanMultiSorted x xs, e.Valid := by
+  unfold insertPlanMultiSorted
+  suffices ∀ (i : Nat) (out : Array PlanMultiEntry) (inserted : Bool),
+      (∀ e ∈ out, e.Valid) →
+      ∀ e ∈ insertPlanMultiSorted.go x xs i out inserted, e.Valid from
+    this 0 #[] false (fun _ h => by simp at h)
+  intro i out inserted hout
+  unfold insertPlanMultiSorted.go
+  split
+  · rename_i hi
+    dsimp only
+    split
+    · apply insertPlanMultiSorted_valid_go
+      intro e he
+      rcases Array.mem_push.mp he with h1 | rfl
+      · rcases Array.mem_push.mp h1 with h0 | rfl
+        · exact hout e h0
+        · exact hx
+      · exact hxs _ (Array.getElem_mem hi)
+    · apply insertPlanMultiSorted_valid_go
+      intro e he
+      rcases Array.mem_push.mp he with h0 | rfl
+      · exact hout e h0
+      · exact hxs _ (Array.getElem_mem hi)
+  · split
+    · exact hout
+    · intro e he
+      rcases Array.mem_push.mp he with h0 | rfl
+      · exact hout e h0
+      · exact hx
+where
+  insertPlanMultiSorted_valid_go (i : Nat) (out : Array PlanMultiEntry) (inserted : Bool)
+      (hout : ∀ e ∈ out, e.Valid) :
+      ∀ e ∈ insertPlanMultiSorted.go x xs i out inserted, e.Valid := by
+    unfold insertPlanMultiSorted.go
+    split
+    · rename_i hi
+      dsimp only
+      split
+      · apply insertPlanMultiSorted_valid_go
+        intro e he
+        rcases Array.mem_push.mp he with h1 | rfl
+        · rcases Array.mem_push.mp h1 with h0 | rfl
+          · exact hout e h0
+          · exact hx
+        · exact hxs _ (Array.getElem_mem hi)
+      · apply insertPlanMultiSorted_valid_go
+        intro e he
+        rcases Array.mem_push.mp he with h0 | rfl
+        · exact hout e h0
+        · exact hxs _ (Array.getElem_mem hi)
+    · split
+      · exact hout
+      · intro e he
+        rcases Array.mem_push.mp he with h0 | rfl
+        · exact hout e h0
+        · exact hx
+  termination_by xs.size - i
+
+private def sortPlanMulti (xs : Array PlanMultiEntry) : Array PlanMultiEntry :=
+  xs.foldl (fun acc x => insertPlanMultiSorted x acc) #[]
+
+private theorem sortPlanMulti_valid (xs : Array PlanMultiEntry) (hxs : ∀ e ∈ xs, e.Valid) :
+    ∀ e ∈ sortPlanMulti xs, e.Valid := by
+  unfold sortPlanMulti
+  rw [← Array.foldl_toList]
+  have hxs' : ∀ e ∈ xs.toList, e.Valid := fun e he => hxs e (Array.mem_def.mpr he)
+  suffices ∀ (ls : List PlanMultiEntry) (acc : Array PlanMultiEntry),
+      (∀ e ∈ ls, e.Valid) → (∀ e ∈ acc, e.Valid) →
+      ∀ e ∈ ls.foldl (fun acc x => insertPlanMultiSorted x acc) acc, e.Valid from
+    this xs.toList #[] hxs' (fun _ h => by simp at h)
+  intro ls
+  induction ls with
+  | nil => intro acc _ hacc; exact hacc
+  | cons x rest ih =>
+    intro acc hls hacc
+    exact ih _ (fun e he => hls e (List.mem_cons_of_mem x he))
+      (insertPlanMultiSorted_valid x (hls x List.mem_cons_self) acc hacc)
+
+private def sumPlanMultiVec (arr : Array PlanMultiEntry) (harr : ∀ e ∈ arr, e.Valid)
+    (idx : Nat) (acc : ManaVec) (hacc : acc.Valid) : ManaVec :=
+  if hi : idx < arr.size then
+    let e := arr[idx]'hi
+    have he := harr e (Array.getElem_mem hi)
+    let acc' := manaVecAdd acc e.2.2.1 hacc he.2.2
+    sumPlanMultiVec arr harr (idx + 1) acc' (manaVecAdd_valid acc e.2.2.1 hacc he.2.2)
+  else acc
+termination_by arr.size - idx
+
+private theorem sumPlanMultiVec_valid (arr : Array PlanMultiEntry) (harr : ∀ e ∈ arr, e.Valid)
+    (idx : Nat) (acc : ManaVec) (hacc : acc.Valid) :
+    (sumPlanMultiVec arr harr idx acc hacc).Valid := by
+  unfold sumPlanMultiVec
+  split
+  · exact sumPlanMultiVec_valid arr harr (idx + 1) _ _
+  · exact hacc
+termination_by arr.size - idx
+
+private def classifyPlanSources (g : Game) (avoidArtifacts : Bool)
+    (sources : Array PreparedManaSource) (hsrc : ∀ s ∈ sources, s.Valid) (idx : Nat)
+    (bucketKeys : Array (Nat × Nat)) (bucketSources : Array (Array PreparedManaSource))
+    (hbk : bucketSources.size = bucketKeys.size)
+    (detMulti : Array PlanMultiEntry) (branchMulti : Array (PreparedManaSource × Int)) :
+    Array (Nat × Nat) × Array (Array PreparedManaSource) ×
+      Array PlanMultiEntry × Array (PreparedManaSource × Int) :=
+  if hi : idx < sources.size then
+    let s := sources[idx]'hi
+    have hs : s.Valid := hsrc s (Array.getElem_mem hi)
     let rk := sourceTapRank g s.obj avoidArtifacts
     let uc := rankUnitCost rk
     if s.isSingleUnit then
       let key := (s.singleMask, rk)
-      match bucketKeys.findIdx? (· == key) with
-      | some j => bucketSources := bucketSources.set! j (bucketSources[j]!.push s)
+      match hfind : bucketKeys.findIdx? (· == key) with
+      | some j =>
+        have hjK : j < bucketKeys.size := (Array.findIdx?_eq_some_iff_getElem.mp hfind).1
+        have hjS : j < bucketSources.size := by rw [hbk]; exact hjK
+        let bucketSources' := bucketSources.set j ((bucketSources[j]'hjS).push s) hjS
+        classifyPlanSources g avoidArtifacts sources hsrc (idx + 1)
+          bucketKeys bucketSources' (by simp [bucketSources', hbk]) detMulti branchMulti
       | none =>
-        bucketKeys := bucketKeys.push key
-        bucketSources := bucketSources.push #[s]
+        classifyPlanSources g avoidArtifacts sources hsrc (idx + 1)
+          (bucketKeys.push key) (bucketSources.push #[s]) (by simp [hbk]) detMulti branchMulti
     else if s.spendableChoices.size == 1 then
-      let (v, _, cIdx) := s.spendableChoices[0]!
-      detMulti := detMulti.push (s, cIdx, v, uc)
+      let e0 := s.spendableChoices[0]'hs.1
+      let detMulti' := detMulti.push (s, e0.2.2, e0.1, uc)
+      classifyPlanSources g avoidArtifacts sources hsrc (idx + 1)
+        bucketKeys bucketSources hbk detMulti' branchMulti
     else
-      branchMulti := branchMulti.push (s, uc)
-  let singleBuckets : Array SingleBucket :=
-    (List.range bucketKeys.size).toArray.map fun k =>
-      { mask := bucketKeys[k]!.1
-        cap := bucketSources[k]!.size
-        unitCost := rankUnitCost bucketKeys[k]!.2 }
-  let tryWithMulti (chosenMulti : Array (PreparedManaSource × Nat × ManaVec × Int)) :
-      Option (Int × Array (GameObject × TapManaChoice)) := Id.run do
-    -- Sort chosen multi-unit sources by rank ascending so we prune higher-rank / later ones first.
-    let mut active := chosenMulti.qsort (fun a b => a.2.2.2 < b.2.2.2)
-    let multiVec (arr : Array (PreparedManaSource × Nat × ManaVec × Int)) : ManaVec :=
-      arr.foldl (fun acc (_, _, v, _) => manaVecAdd acc v) poolVec
-    let multiCost (arr : Array (PreparedManaSource × Nat × ManaVec × Int)) : Int :=
-      arr.foldl (fun acc (_, _, _, uc) => acc + uc) 0
-    let some (initFlowCost, initAssign) :=
-        solveFlowForParsedCost (multiVec active) singleBuckets pc (findMinCost := true)
-      | return none
-    let mut bestFlowCost := initFlowCost
-    let mut bestAssign := initAssign
-    let mut bestTotalCost := initFlowCost + multiCost active
-    -- Drop redundant multi-unit sources in reverse preference order (creatures & later sources first).
-    let mut i := active.size
-    while i > 0 do
-      i := i - 1
-      let cand := active.eraseIdxIfInBounds i
-      if let some (fc, fa) := solveFlowForParsedCost (multiVec cand) singleBuckets pc (findMinCost := true) then
-        let tc := fc + multiCost cand
+      classifyPlanSources g avoidArtifacts sources hsrc (idx + 1)
+        bucketKeys bucketSources hbk detMulti (branchMulti.push (s, uc))
+  else (bucketKeys, bucketSources, detMulti, branchMulti)
+termination_by sources.size - idx
+
+private theorem classifyPlanSources_valid (g : Game) (avoidArtifacts : Bool)
+    (sources : Array PreparedManaSource) (hsrc : ∀ s ∈ sources, s.Valid) (idx : Nat)
+    (bucketKeys : Array (Nat × Nat)) (bucketSources : Array (Array PreparedManaSource))
+    (hbk : bucketSources.size = bucketKeys.size)
+    (hbs : ∀ bs ∈ bucketSources, ∀ s ∈ bs, s.Valid)
+    (detMulti : Array PlanMultiEntry) (hdet : ∀ e ∈ detMulti, e.Valid)
+    (branchMulti : Array (PreparedManaSource × Int)) (hbr : ∀ e ∈ branchMulti, e.1.Valid) :
+    let res := classifyPlanSources g avoidArtifacts sources hsrc idx bucketKeys bucketSources hbk detMulti branchMulti
+    res.2.1.size = res.1.size ∧
+    (∀ bs ∈ res.2.1, ∀ s ∈ bs, s.Valid) ∧
+    (∀ e ∈ res.2.2.1, e.Valid) ∧
+    (∀ e ∈ res.2.2.2, e.1.Valid) := by
+  unfold classifyPlanSources
+  split
+  · rename_i hi
+    have hs : (sources[idx]'hi).Valid := hsrc _ (Array.getElem_mem hi)
+    dsimp only
+    split
+    · split
+      · rename_i j hfind
+        have hjK : j < bucketKeys.size := (Array.findIdx?_eq_some_iff_getElem.mp hfind).1
+        have hjS : j < bucketSources.size := by rw [hbk]; exact hjK
+        apply classifyPlanSources_valid
+        · intro bs hbs' s hs'
+          rcases Array.mem_or_eq_of_mem_set hbs' with h1 | rfl
+          · exact hbs bs h1 s hs'
+          · rcases Array.mem_push.mp hs' with h2 | rfl
+            · exact hbs (bucketSources[j]'hjS) (Array.getElem_mem hjS) s h2
+            · exact hs
+        · exact hdet
+        · exact hbr
+      · apply classifyPlanSources_valid
+        · intro bs hbs' s hs'
+          rcases Array.mem_push.mp hbs' with h1 | rfl
+          · exact hbs bs h1 s hs'
+          · simp at hs'; subst hs'; exact hs
+        · exact hdet
+        · exact hbr
+    · split
+      · apply classifyPlanSources_valid g avoidArtifacts sources hsrc (idx + 1) bucketKeys bucketSources hbk hbs _ _ branchMulti hbr
+        intro e he
+        rcases Array.mem_push.mp he with h1 | rfl
+        · exact hdet e h1
+        · have he0 := hs.2.1 _ (Array.getElem_mem hs.1)
+          exact ⟨hs, he0.2.2, he0.1⟩
+      · apply classifyPlanSources_valid g avoidArtifacts sources hsrc (idx + 1) bucketKeys bucketSources hbk hbs detMulti hdet _ _
+        intro e he
+        rcases Array.mem_push.mp he with h1 | rfl
+        · exact hbr e h1
+        · exact hs
+  · exact ⟨hbk, hbs, hdet, hbr⟩
+termination_by sources.size - idx
+
+private def groupBranchMulti (branchMulti : Array (PreparedManaSource × Int)) (idx : Nat)
+    (groups : Array (Array ManaVec × Array (PreparedManaSource × Int))) :
+    Array (Array ManaVec × Array (PreparedManaSource × Int)) :=
+  if hi : idx < branchMulti.size then
+    let entry := branchMulti[idx]'hi
+    let s := entry.1
+    let vecs := s.spendableChoices.map (·.1)
+    let groups' :=
+      match hfind : groups.findIdx? (fun (vs, _) => vs == vecs) with
+      | some j =>
+        have hj : j < groups.size := (Array.findIdx?_eq_some_iff_getElem.mp hfind).1
+        let gr := groups[j]'hj
+        groups.set j (gr.1, gr.2.push entry) hj
+      | none => groups.push (vecs, #[entry])
+    groupBranchMulti branchMulti (idx + 1) groups'
+  else groups
+termination_by branchMulti.size - idx
+
+private theorem groupBranchMulti_valid (branchMulti : Array (PreparedManaSource × Int))
+    (hbr : ∀ e ∈ branchMulti, e.1.Valid) (idx : Nat)
+    (groups : Array (Array ManaVec × Array (PreparedManaSource × Int)))
+    (hgr : ∀ gr ∈ groups,
+      0 < gr.1.size ∧ (∀ v ∈ gr.1, v.Valid) ∧
+      ∀ m ∈ gr.2, m.1.Valid ∧ m.1.spendableChoices.size = gr.1.size) :
+    ∀ gr ∈ groupBranchMulti branchMulti idx groups,
+      0 < gr.1.size ∧ (∀ v ∈ gr.1, v.Valid) ∧
+      ∀ m ∈ gr.2, m.1.Valid ∧ m.1.spendableChoices.size = gr.1.size := by
+  unfold groupBranchMulti
+  split
+  · rename_i hi
+    have hs : (branchMulti[idx]'hi).1.Valid := hbr _ (Array.getElem_mem hi)
+    apply groupBranchMulti_valid branchMulti hbr (idx + 1)
+    intro gr hmem
+    split at hmem
+    · rename_i j hfind
+      have hj : j < groups.size := (Array.findIdx?_eq_some_iff_getElem.mp hfind).1
+      have hpred : (groups[j]'hj).1 == (branchMulti[idx]'hi).1.spendableChoices.map (·.1) :=
+        (Array.findIdx?_eq_some_iff_getElem.mp hfind).2.1
+      have heqVecs : (groups[j]'hj).1 = (branchMulti[idx]'hi).1.spendableChoices.map (·.1) :=
+        beq_iff_eq.mp hpred
+      rcases Array.mem_or_eq_of_mem_set hmem with h1 | rfl
+      · exact hgr gr h1
+      · have hjgr := hgr (groups[j]'hj) (Array.getElem_mem hj)
+        refine ⟨hjgr.1, hjgr.2.1, fun m hm => ?_⟩
+        rcases Array.mem_push.mp hm with h2 | rfl
+        · exact hjgr.2.2 m h2
+        · exact ⟨hs, by dsimp only; rw [heqVecs]; simp⟩
+    · rcases Array.mem_push.mp hmem with h1 | rfl
+      · exact hgr gr h1
+      · refine ⟨by simp [hs.1], fun v hv => ?_, fun m hm => ?_⟩
+        · rcases Array.mem_map.mp hv with ⟨e, he, rfl⟩
+          exact (hs.2.1 e he).1
+        · simp at hm; subst hm
+          exact ⟨hs, by simp⟩
+  · exact hgr
+termination_by branchMulti.size - idx
+
+private def materializePlanMultiSteps (active : Array PlanMultiEntry)
+    (hactive : ∀ e ∈ active, e.Valid) (idx : Nat)
+    (steps : Array (GameObject × TapManaChoice)) : Array (GameObject × TapManaChoice) :=
+  if hi : idx < active.size then
+    let e := active[idx]'hi
+    have he := hactive e (Array.getElem_mem hi)
+    materializePlanMultiSteps active hactive (idx + 1) (steps.push (e.1.obj, e.1.choices[e.2.1]'he.2.1))
+  else steps
+termination_by active.size - idx
+
+private def prunePlanMultiLoop (poolVec : ManaVec) (hpool : poolVec.Valid)
+    (singleBuckets : Array SingleBucket) (pc : ParsedManaCost) (hpc : pc.Valid) :
+    Nat → (active : Array PlanMultiEntry) → (∀ e ∈ active, e.Valid) →
+    Int → Array (Array Nat) → Int →
+    Array PlanMultiEntry × Int × Array (Array Nat)
+  | 0, active, _, _, bestAssign, bestTotalCost => (active, bestTotalCost, bestAssign)
+  | k + 1, active, hactive, bestFlowCost, bestAssign, bestTotalCost =>
+    if hk : k < active.size then
+      let cand := active.eraseIdx k hk
+      have hcand : ∀ e ∈ cand, e.Valid := fun e he => hactive e (Array.mem_of_mem_eraseIdx he)
+      let candVec := sumPlanMultiVec cand hcand 0 poolVec hpool
+      have hcandVec := sumPlanMultiVec_valid cand hcand 0 poolVec hpool
+      let candCost := cand.foldl (fun acc (_, _, _, uc) => acc + uc) 0
+      match solveFlowForParsedCost candVec hcandVec singleBuckets pc hpc (findMinCost := true) with
+      | some (fc, fa) =>
+        let tc := fc + candCost
         if tc ≤ bestTotalCost then
-          active := cand
-          bestFlowCost := fc
-          bestAssign := fa
-          bestTotalCost := tc
-    let mut steps : Array (GameObject × TapManaChoice) := #[]
-    for (s, cIdx, _, _) in active do
-      steps := steps.push (s.obj, s.choices[cIdx]!)
-    steps := steps ++ materializeSingleSteps bucketSources bestAssign
-    return some (bestTotalCost, steps)
-  let bestSol? : Option (Int × Array (GameObject × TapManaChoice)) :=
-    if branchMulti.isEmpty then
-      tryWithMulti detMulti
-    else Id.run do
-      -- Group identical branching multi-unit sources by their spendable vector signatures.
-      let mut groups : Array (Array ManaVec × Array (PreparedManaSource × Int)) := #[]
-      for (s, uc) in branchMulti do
-        let vecs := s.spendableChoices.map (·.1)
-        match groups.findIdx? (fun (vs, _) => vs == vecs) with
-        | some j =>
-          let (vs, arr) := groups[j]!
-          groups := groups.set! j (vs, arr.push (s, uc))
-        | none => groups := groups.push (vecs, #[(s, uc)])
-      let rec goBranch (gIdx : Nat)
-          (picked : Array (PreparedManaSource × Nat × ManaVec × Int))
-          (best? : Option (Int × Array (GameObject × TapManaChoice))) :
-          Option (Int × Array (GameObject × TapManaChoice)) :=
-        if gIdx ≥ groups.size then
-          match tryWithMulti (detMulti ++ picked) with
-          | none => best?
-          | some sol@(tc, _) =>
-            match best? with
-            | none => some sol
-            | some (bc, _) => if tc < bc then some sol else best?
+          prunePlanMultiLoop poolVec hpool singleBuckets pc hpc k cand hcand fc fa tc
         else
-          let (vecs, members) := groups[gIdx]!
-          foldMultisetVecs vecs members.size best? (fun _ => false) fun _ counts acc =>
-            let nextPicked := Id.run do
-              let mut out := picked
-              let mut mIdx : Nat := 0
-              for vIdx in [0 : counts.size] do
-                let take := counts[vIdx]!
-                for _ in [0 : take] do
-                  if h : mIdx < members.size then
-                    let (s, uc) := members[mIdx]
-                    mIdx := mIdx + 1
-                    let (v, _, cIdx) := s.spendableChoices[vIdx]!
-                    out := out.push (s, cIdx, v, uc)
-              return out
-            goBranch (gIdx + 1) nextPicked acc
-      goBranch 0 #[] none
-  match bestSol? with
-  | none => return none
-  | some (_, rawSteps) =>
-    -- Order steps greedily by `betterManaTap` so step 0 matches preferred interactive order.
-    let mut rem := rawSteps
-    let mut ordered : Array (GameObject × TapManaChoice) := #[]
-    while !rem.isEmpty do
-      let mut bestIdx : Nat := 0
-      for i in [1 : rem.size] do
-        let (src, ch) := rem[i]!
-        let (bSrc, bCh) := rem[bestIdx]!
-        if g.betterManaTap src ch.primaryType bSrc bCh.primaryType (avoidArtifacts := avoidArtifacts) then
-          bestIdx := i
-      ordered := ordered.push rem[bestIdx]!
-      rem := rem.eraseIdxIfInBounds bestIdx
-    return some { steps := ordered }
+          prunePlanMultiLoop poolVec hpool singleBuckets pc hpc k active hactive bestFlowCost bestAssign bestTotalCost
+      | none =>
+        prunePlanMultiLoop poolVec hpool singleBuckets pc hpc k active hactive bestFlowCost bestAssign bestTotalCost
+    else
+      prunePlanMultiLoop poolVec hpool singleBuckets pc hpc k active hactive bestFlowCost bestAssign bestTotalCost
+
+private theorem prunePlanMultiLoop_valid (poolVec : ManaVec) (hpool : poolVec.Valid)
+    (singleBuckets : Array SingleBucket) (pc : ParsedManaCost) (hpc : pc.Valid)
+    (n : Nat) (active : Array PlanMultiEntry) (hactive : ∀ e ∈ active, e.Valid)
+    (bestFlowCost : Int) (bestAssign : Array (Array Nat)) (bestTotalCost : Int) :
+    ∀ e ∈ (prunePlanMultiLoop poolVec hpool singleBuckets pc hpc n active hactive
+      bestFlowCost bestAssign bestTotalCost).1, e.Valid := by
+  induction n generalizing active bestFlowCost bestAssign bestTotalCost with
+  | zero => exact hactive
+  | succ k ih =>
+    unfold prunePlanMultiLoop
+    split
+    · dsimp only
+      split
+      · split
+        · exact ih _ _ _ _ _
+        · exact ih active hactive _ _ _
+      · exact ih active hactive _ _ _
+    · exact ih active hactive _ _ _
+
+private def expandBranchCounts (members : Array (PreparedManaSource × Int))
+    (vecsLen : Nat) (hmem : ∀ m ∈ members, m.1.Valid ∧ m.1.spendableChoices.size = vecsLen)
+    (counts : Array Nat) (hcnt : counts.size = vecsLen)
+    (vIdx mIdx : Nat) (out : Array PlanMultiEntry) : Array PlanMultiEntry :=
+  if hv : vIdx < counts.size then
+    let take := counts[vIdx]'hv
+    let rec takeLoop : Nat → Nat → Array PlanMultiEntry → Nat × Array PlanMultiEntry
+      | 0, mi, acc => (mi, acc)
+      | rem + 1, mi, acc =>
+        if hm : mi < members.size then
+          let m := members[mi]'hm
+          have hmValid := hmem m (Array.getElem_mem hm)
+          have hvCh : vIdx < m.1.spendableChoices.size := by omega
+          let chEntry := m.1.spendableChoices[vIdx]'hvCh
+          takeLoop rem (mi + 1) (acc.push (m.1, chEntry.2.2, chEntry.1, m.2))
+        else (mi, acc)
+    let (mIdx', out') := takeLoop take mIdx out
+    expandBranchCounts members vecsLen hmem counts hcnt (vIdx + 1) mIdx' out'
+  else out
+termination_by counts.size - vIdx
+
+private theorem expandBranchCounts_valid (members : Array (PreparedManaSource × Int))
+    (vecsLen : Nat) (hmem : ∀ m ∈ members, m.1.Valid ∧ m.1.spendableChoices.size = vecsLen)
+    (counts : Array Nat) (hcnt : counts.size = vecsLen)
+    (vIdx mIdx : Nat) (out : Array PlanMultiEntry) (hout : ∀ e ∈ out, e.Valid) :
+    ∀ e ∈ expandBranchCounts members vecsLen hmem counts hcnt vIdx mIdx out, e.Valid := by
+  unfold expandBranchCounts
+  split
+  · rename_i hv
+    have htake : ∀ (rem mi : Nat) (acc : Array PlanMultiEntry),
+        (∀ e ∈ acc, e.Valid) →
+        ∀ e ∈ (expandBranchCounts.takeLoop members vecsLen hmem counts hcnt vIdx hv rem mi acc).2, e.Valid := by
+      intro rem
+      induction rem with
+      | zero => intro mi acc hacc; exact hacc
+      | succ r ih =>
+        intro mi acc hacc
+        unfold expandBranchCounts.takeLoop
+        split
+        · rename_i hm
+          apply ih
+          intro e he
+          rcases Array.mem_push.mp he with h1 | rfl
+          · exact hacc e h1
+          · have hmV := hmem (members[mi]'hm) (Array.getElem_mem hm)
+            have hvCh : vIdx < (members[mi]'hm).1.spendableChoices.size := by omega
+            have hchV := hmV.1.2.1 _ (Array.getElem_mem hvCh)
+            exact ⟨hmV.1, hchV.2.2, hchV.1⟩
+        · exact hacc
+    exact expandBranchCounts_valid members vecsLen hmem counts hcnt (vIdx + 1) _ _
+      (htake (counts[vIdx]'hv) mIdx out hout)
+  · exact hout
+termination_by counts.size - vIdx
+
+private def findBestPlanStepIdx (g : Game) (avoidArtifacts : Bool)
+    (rem : Array (GameObject × TapManaChoice)) (hne : 0 < rem.size)
+    (i bestIdx : Nat) (hbest : bestIdx < rem.size) : { j : Nat // j < rem.size } :=
+  if hi : i < rem.size then
+    let (src, ch) := rem[i]'hi
+    let (bSrc, bCh) := rem[bestIdx]'hbest
+    if g.betterManaTap src ch.primaryType bSrc bCh.primaryType (avoidArtifacts := avoidArtifacts) then
+      findBestPlanStepIdx g avoidArtifacts rem hne (i + 1) i hi
+    else
+      findBestPlanStepIdx g avoidArtifacts rem hne (i + 1) bestIdx hbest
+  else ⟨bestIdx, hbest⟩
+termination_by rem.size - i
+
+private def orderPlanSteps (g : Game) (avoidArtifacts : Bool)
+    (rem ordered : Array (GameObject × TapManaChoice)) : Array (GameObject × TapManaChoice) :=
+  if hne : 0 < rem.size then
+    let best := findBestPlanStepIdx g avoidArtifacts rem hne 1 0 hne
+    let ordered' := ordered.push (rem[best.val]'best.property)
+    let rem' := rem.eraseIdx best.val best.property
+    orderPlanSteps g avoidArtifacts rem' ordered'
+  else ordered
+termination_by rem.size
+decreasing_by
+  simp [Array.size_eraseIdx]
+  omega
+
+private def planBranchSearch
+    (detMulti : Array PlanMultiEntry) (hdet : ∀ e ∈ detMulti, e.Valid)
+    (groups : Array (Array ManaVec × Array (PreparedManaSource × Int)))
+    (hgr : ∀ gr ∈ groups,
+      0 < gr.1.size ∧ (∀ v ∈ gr.1, v.Valid) ∧
+      ∀ m ∈ gr.2, m.1.Valid ∧ m.1.spendableChoices.size = gr.1.size)
+    (tryWithMulti : (arr : Array PlanMultiEntry) → (∀ e ∈ arr, e.Valid) →
+      Option (Int × Array (GameObject × TapManaChoice)))
+    (gIdx : Nat)
+    (picked : Array PlanMultiEntry) (hpicked : ∀ e ∈ picked, e.Valid)
+    (best? : Option (Int × Array (GameObject × TapManaChoice))) :
+    Option (Int × Array (GameObject × TapManaChoice)) :=
+  if hg : gIdx < groups.size then
+    let gr := groups[gIdx]'hg
+    have hgrEl := hgr gr (Array.getElem_mem hg)
+    foldMultisetVecs gr.1 hgrEl.1 hgrEl.2.1 gr.2.size best? (fun _ => false)
+      fun _ _ counts hcnt acc =>
+        let nextPicked := expandBranchCounts gr.2 gr.1.size hgrEl.2.2 counts hcnt 0 0 picked
+        have hnext : ∀ e ∈ nextPicked, e.Valid :=
+          expandBranchCounts_valid gr.2 gr.1.size hgrEl.2.2 counts hcnt 0 0 picked hpicked
+        planBranchSearch detMulti hdet groups hgr tryWithMulti (gIdx + 1) nextPicked hnext acc
+  else
+    have hall : ∀ e ∈ detMulti ++ picked, e.Valid := fun e he => by
+      rcases Array.mem_append.mp he with h1 | h2
+      · exact hdet e h1
+      · exact hpicked e h2
+    match tryWithMulti (detMulti ++ picked) hall with
+    | none => best?
+    | some sol@(tc, _) =>
+      match best? with
+      | none => some sol
+      | some (bc, _) => if tc < bc then some sol else best?
+termination_by groups.size - gIdx
+
+/-- Compute an optimal concrete `ManaPlan` over `sources` paying `cost` from
+`pool`, minimizing creature/artifact taps and dropping redundant multi-unit
+sources. -/
+def planPrepared (g : Game) (pool : ManaPool) (sources : Array PreparedManaSource)
+    (hsrc : ∀ s ∈ sources, s.Valid)
+    (cost : ManaCost) (spend : ManaSpend := {}) (avoidArtifacts : Bool := false) :
+    Option ManaPlan :=
+  if pool.canPay cost spend then
+    some { steps := #[] }
+  else
+    let pc := parseManaCost cost spend
+    have hpc : pc.Valid := parseManaCost_valid cost spend
+    let poolVec := pool.spendableVec spend
+    have hpool : poolVec.Valid := pool.spendableVec_valid spend
+    let cls := classifyPlanSources g avoidArtifacts sources hsrc 0 #[] #[] rfl #[] #[]
+    have hCls := classifyPlanSources_valid g avoidArtifacts sources hsrc 0 #[] #[] rfl
+      (fun _ h => by simp at h) #[] (fun _ h => by simp at h) #[] (fun _ h => by simp at h)
+    let bucketKeys := cls.1
+    let bucketSources := cls.2.1
+    let detMulti := cls.2.2.1
+    let branchMulti := cls.2.2.2
+    let singleBuckets : Array SingleBucket :=
+      Array.ofFn fun (k : Fin bucketKeys.size) =>
+        have hkS : k.val < bucketSources.size := by rw [hCls.1]; exact k.isLt
+        { mask := (bucketKeys[k.val]'k.isLt).1
+          cap := (bucketSources[k.val]'hkS).size
+          unitCost := rankUnitCost (bucketKeys[k.val]'k.isLt).2 }
+    let tryWithMulti (chosenMulti : Array PlanMultiEntry) (hchosen : ∀ e ∈ chosenMulti, e.Valid) :
+        Option (Int × Array (GameObject × TapManaChoice)) :=
+      -- Sort chosen multi-unit sources by rank ascending so we prune higher-rank / later ones first.
+      let active0 := sortPlanMulti chosenMulti
+      have hactive0 : ∀ e ∈ active0, e.Valid := sortPlanMulti_valid chosenMulti hchosen
+      let initVec := sumPlanMultiVec active0 hactive0 0 poolVec hpool
+      have hinitVec := sumPlanMultiVec_valid active0 hactive0 0 poolVec hpool
+      let initMultiCost := active0.foldl (fun acc (_, _, _, uc) => acc + uc) 0
+      match solveFlowForParsedCost initVec hinitVec singleBuckets pc hpc (findMinCost := true) with
+      | none => none
+      | some (initFlowCost, initAssign) =>
+        let pruned := prunePlanMultiLoop poolVec hpool singleBuckets pc hpc active0.size
+          active0 hactive0 initFlowCost initAssign (initFlowCost + initMultiCost)
+        have hpruned : ∀ e ∈ pruned.1, e.Valid :=
+          prunePlanMultiLoop_valid poolVec hpool singleBuckets pc hpc active0.size
+            active0 hactive0 initFlowCost initAssign (initFlowCost + initMultiCost)
+        let steps := materializePlanMultiSteps pruned.1 hpruned 0 #[] ++
+          materializeSingleSteps bucketSources hCls.2.1 pruned.2.2
+        some (pruned.2.1, steps)
+    let bestSol? : Option (Int × Array (GameObject × TapManaChoice)) :=
+      if branchMulti.isEmpty then
+        tryWithMulti detMulti hCls.2.2.1
+      else
+        let groups := groupBranchMulti branchMulti 0 #[]
+        have hgr := groupBranchMulti_valid branchMulti hCls.2.2.2 0 #[] (fun _ h => by simp at h)
+        planBranchSearch detMulti hCls.2.2.1 groups hgr tryWithMulti 0 #[] (fun _ h => by simp at h) none
+    match bestSol? with
+    | none => none
+    | some (_, rawSteps) =>
+      -- Order steps greedily by `betterManaTap` so step 0 matches preferred interactive order.
+      some { steps := orderPlanSteps g avoidArtifacts rawSteps #[] }
 
 /-- Equivalence-class signature for critical mana sources when checking/planning
 post-mana cost preservation (uses `effectiveCrewPowerInt`, CR 601.2g–h / 702.122a). -/
@@ -309,66 +701,154 @@ def isCriticalPostManaSource (g : Game) (p : PlayerId) (prop : ProposedSpell)
           (discardOrExileHandSource := discSrc)
       | _ => false
 
+def partitionPrepared (pred : PreparedManaSource → Bool)
+    (arr : Array PreparedManaSource) (idx : Nat)
+    (yesAcc noAcc : Array PreparedManaSource) :
+    Array PreparedManaSource × Array PreparedManaSource :=
+  if hi : idx < arr.size then
+    let s := arr[idx]'hi
+    if pred s then partitionPrepared pred arr (idx + 1) (yesAcc.push s) noAcc
+    else partitionPrepared pred arr (idx + 1) yesAcc (noAcc.push s)
+  else (yesAcc, noAcc)
+termination_by arr.size - idx
+
+theorem partitionPrepared_valid (pred : PreparedManaSource → Bool)
+    (arr : Array PreparedManaSource) (harr : ∀ s ∈ arr, s.Valid) (idx : Nat)
+    (yesAcc noAcc : Array PreparedManaSource)
+    (hyes : ∀ s ∈ yesAcc, s.Valid) (hno : ∀ s ∈ noAcc, s.Valid) :
+    let res := partitionPrepared pred arr idx yesAcc noAcc
+    (∀ s ∈ res.1, s.Valid) ∧ (∀ s ∈ res.2, s.Valid) := by
+  unfold partitionPrepared
+  split
+  · rename_i hi
+    dsimp only
+    split
+    · apply partitionPrepared_valid pred arr harr (idx + 1) _ noAcc _ hno
+      intro s hs
+      rcases Array.mem_push.mp hs with h1 | rfl
+      · exact hyes s h1
+      · exact harr _ (Array.getElem_mem hi)
+    · apply partitionPrepared_valid pred arr harr (idx + 1) yesAcc _ hyes _
+      intro s hs
+      rcases Array.mem_push.mp hs with h1 | rfl
+      · exact hno s h1
+      · exact harr _ (Array.getElem_mem hi)
+  · exact ⟨hyes, hno⟩
+termination_by arr.size - idx
+
+private def findChoiceTapPlan (s : PreparedManaSource) (hs : s.Valid)
+    (curPool : ManaPool) (curVec : ManaVec) (hcur : curVec.Valid)
+    (chosenIds : Array ObjectId) (chosenSteps : Array (GameObject × TapManaChoice))
+    (needPlan : Bool)
+    (cont : ManaPool → (v : ManaVec) → v.Valid → Array ObjectId →
+      Array (GameObject × TapManaChoice) → Option ManaPlan)
+    (j : Nat) : Option ManaPlan :=
+  if hj : j < s.spendableChoices.size then
+    let entry := s.spendableChoices[j]'hj
+    have hentry := hs.2.1 entry (Array.getElem_mem hj)
+    let ch := s.choices[entry.2.2]'hentry.2.2
+    let nextPool := if needPlan then ch.applyToPool curPool else curPool
+    let nextSteps := if needPlan then chosenSteps.push (s.obj, ch) else chosenSteps
+    match cont nextPool (manaVecAdd curVec entry.1 hcur hentry.1)
+        (manaVecAdd_valid curVec entry.1 hcur hentry.1) (chosenIds.push s.obj.id) nextSteps with
+    | some pl => some pl
+    | none => findChoiceTapPlan s hs curPool curVec hcur chosenIds chosenSteps needPlan cont (j + 1)
+  else none
+termination_by s.spendableChoices.size - j
+
+private def findCostPreservingGo (g : Game) (p : PlayerId) (prop : ProposedSpell)
+    (cost : ManaCost) (spend : ManaSpend) (pc : ParsedManaCost) (hpc : pc.Valid)
+    (freeArr : Array PreparedManaSource) (hfree : ∀ s ∈ freeArr, s.Valid)
+    (keyedCrit : Array (PreparedManaSource × PostManaSourceKey))
+    (hcrit : ∀ entry ∈ keyedCrit, entry.1.Valid)
+    (avoidArtifacts needPlan : Bool)
+    (curPool : ManaPool) (curVec : ManaVec) (hcur : curVec.Valid)
+    (chosenIds : Array ObjectId) (chosenSteps : Array (GameObject × TapManaChoice))
+    (skippedKeys : Array PostManaSourceKey) (idx : Nat) : Option ManaPlan :=
+  if !g.tapPreservesPostManaCosts p prop chosenIds then none
+  else if canPayPrepared curVec hcur freeArr hfree pc hpc then
+    if !needPlan then some { steps := #[] }
+    else
+      match g.planPrepared curPool freeArr hfree cost spend (avoidArtifacts := avoidArtifacts) with
+      | some freePlan => some { steps := chosenSteps ++ freePlan.steps }
+      | none => none
+  else
+    let remPrepared := (keyedCrit.extract idx keyedCrit.size).map (·.1)
+    have hrem : ∀ s ∈ remPrepared ++ freeArr, s.Valid := by
+      intro s hs
+      rcases Array.mem_append.mp hs with h1 | h2
+      · rcases Array.mem_map.mp h1 with ⟨entry, hentry, rfl⟩
+        have hmem : entry ∈ keyedCrit := by
+          rw [Array.mem_def] at hentry ⊢
+          rw [Array.toList_extract] at hentry
+          exact List.mem_of_mem_drop (List.mem_of_mem_take hentry)
+        exact hcrit entry hmem
+      · exact hfree s h2
+    if !canPayPrepared curVec hcur (remPrepared ++ freeArr) hrem pc hpc then none
+    else if hidx : idx < keyedCrit.size then
+      let entry := keyedCrit[idx]'hidx
+      let s := entry.1
+      let k := entry.2
+      have hs : s.Valid := hcrit entry (Array.getElem_mem hidx)
+      let tryTap : Option ManaPlan :=
+        if skippedKeys.contains k then none
+        else
+          findChoiceTapPlan s hs curPool curVec hcur chosenIds chosenSteps needPlan
+            (fun nextPool nextVec hnextVec nextIds nextSteps =>
+              findCostPreservingGo g p prop cost spend pc hpc freeArr hfree keyedCrit hcrit
+                avoidArtifacts needPlan nextPool nextVec hnextVec nextIds nextSteps skippedKeys (idx + 1))
+            0
+      match tryTap with
+      | some pl => some pl
+      | none =>
+        let nextSkip := if skippedKeys.contains k then skippedKeys else skippedKeys.push k
+        findCostPreservingGo g p prop cost spend pc hpc freeArr hfree keyedCrit hcrit
+          avoidArtifacts needPlan curPool curVec hcur chosenIds chosenSteps nextSkip (idx + 1)
+    else none
+termination_by keyedCrit.size - idx
+
 /-- Core cost-preserving subset / plan solver shared by
 `hasCostPreservingPaymentSubset` and `planManaPayment` (CR 601.2g–h).
 Prepares each source once, solves non-critical sources via compact flow, and
 collapses skipped identical critical sources using `effectiveCrewPowerInt`. -/
-partial def findCostPreservingPrepared? (g : Game) (pool : ManaPool) (cost : ManaCost)
-    (prepared : Array PreparedManaSource) (spend : ManaSpend)
-    (prop? : Option (PlayerId × ProposedSpell))
+def findCostPreservingPrepared? (g : Game) (pool : ManaPool) (cost : ManaCost)
+    (prepared : Array PreparedManaSource) (hprep : ∀ s ∈ prepared, s.Valid)
+    (spend : ManaSpend) (prop? : Option (PlayerId × ProposedSpell))
     (preTappedIds : Array ObjectId := #[])
     (avoidArtifacts : Bool := false)
     (needPlan : Bool := false) : Option ManaPlan :=
   let pc := parseManaCost cost spend
+  have hpc : pc.Valid := parseManaCost_valid cost spend
   let poolVec := pool.spendableVec spend
+  have hpool : poolVec.Valid := pool.spendableVec_valid spend
   match prop? with
   | none =>
-    if needPlan then g.planPrepared pool prepared cost spend (avoidArtifacts := avoidArtifacts)
-    else if canPayPrepared poolVec prepared pc then some { steps := #[] }
+    if needPlan then g.planPrepared pool prepared hprep cost spend (avoidArtifacts := avoidArtifacts)
+    else if canPayPrepared poolVec hpool prepared hprep pc hpc then some { steps := #[] }
     else none
   | some (p, prop) =>
     if !g.tapPreservesPostManaCosts p prop preTappedIds then none
     else if g.tapPreservesPostManaCosts p prop (preTappedIds ++ prepared.map (·.obj.id)) then
-      if needPlan then g.planPrepared pool prepared cost spend (avoidArtifacts := avoidArtifacts)
-      else if canPayPrepared poolVec prepared pc then some { steps := #[] }
+      if needPlan then g.planPrepared pool prepared hprep cost spend (avoidArtifacts := avoidArtifacts)
+      else if canPayPrepared poolVec hpool prepared hprep pc hpc then some { steps := #[] }
       else none
     else
       let (allPicks, sacSrc, discSrc) := proposalPostManaCritInfo prop
-      let (critArr, freeArr) :=
-        prepared.partition (fun s => isCriticalPostManaSource g p prop allPicks sacSrc discSrc s.obj)
+      let pred (s : PreparedManaSource) : Bool :=
+        isCriticalPostManaSource g p prop allPicks sacSrc discSrc s.obj
+      let part := partitionPrepared pred prepared 0 #[] #[]
+      have hPart := partitionPrepared_valid pred prepared hprep 0 #[] #[]
+        (fun _ h => by simp at h) (fun _ h => by simp at h)
+      let critArr := part.1
+      let freeArr := part.2
       let keyedCrit : Array (PreparedManaSource × PostManaSourceKey) :=
         critArr.map fun s => (s, postManaSourceKey g p prop allPicks sacSrc discSrc s.obj s.choices)
-      let rec go (curPool : ManaPool) (curVec : ManaVec) (chosenIds : Array ObjectId)
-          (chosenSteps : Array (GameObject × TapManaChoice))
-          (skippedKeys : Array PostManaSourceKey) (idx : Nat) : Option ManaPlan :=
-        if !g.tapPreservesPostManaCosts p prop chosenIds then none
-        else if canPayPrepared curVec freeArr pc then
-          if !needPlan then some { steps := #[] }
-          else
-            match g.planPrepared curPool freeArr cost spend (avoidArtifacts := avoidArtifacts) with
-            | some freePlan => some { steps := chosenSteps ++ freePlan.steps }
-            | none => none
-        else
-          let remPrepared := (keyedCrit.extract idx keyedCrit.size).map (·.1)
-          if !canPayPrepared curVec (remPrepared ++ freeArr) pc then none
-          else if h : idx ≥ keyedCrit.size then none
-          else
-            let (s, k) := keyedCrit[idx]
-            let tryTap : Option ManaPlan :=
-              if skippedKeys.contains k then none
-              else
-                s.spendableChoices.findSome? fun (v, _, cIdx) =>
-                  let ch := s.choices[cIdx]!
-                  let nextPool := if needPlan then ch.applyToPool curPool else curPool
-                  let nextSteps := if needPlan then chosenSteps.push (s.obj, ch) else chosenSteps
-                  go nextPool (manaVecAdd curVec v) (chosenIds.push s.obj.id)
-                    nextSteps skippedKeys (idx + 1)
-            match tryTap with
-            | some pl => some pl
-            | none =>
-              let nextSkip := if skippedKeys.contains k then skippedKeys else skippedKeys.push k
-              go curPool curVec chosenIds chosenSteps nextSkip (idx + 1)
-      go pool poolVec preTappedIds #[] #[] 0
+      have hcrit : ∀ entry ∈ keyedCrit, entry.1.Valid := by
+        intro entry hentry
+        rcases Array.mem_map.mp hentry with ⟨s, hs, rfl⟩
+        exact hPart.1 s hs
+      findCostPreservingGo g p prop cost spend pc hpc freeArr hPart.2 keyedCrit hcrit
+        avoidArtifacts needPlan pool poolVec hpool preTappedIds #[] #[] 0
 
 /-- Whether some subset of `sources` (combined with `preTappedIds` and `pool`)
 pays `cost` while preserving `prop?`'s unpaid post-mana `.crew` and tap
@@ -380,9 +860,10 @@ def hasCostPreservingPaymentSubset (g : Game) (pool : ManaPool) (cost : ManaCost
     (prop? : Option (PlayerId × ProposedSpell) := none)
     (preTappedIds : Array ObjectId := #[]) : Bool :=
   let activeProp? := prop?.map (·.2)
-  let prepared := sources.filterMap fun (src, types) =>
-    g.prepareManaSource src types cost spend activeProp? (needSingleTapResolution := false)
-  (findCostPreservingPrepared? g pool cost prepared spend prop? preTappedIds (needPlan := false)).isSome
+  let prepared := prepareSourcesValid g sources cost spend activeProp? false
+  (findCostPreservingPrepared? g pool cost prepared
+    (prepareSourcesValid_valid g sources cost spend activeProp? false)
+    spend prop? preTappedIds (needPlan := false)).isSome
 
 /-- Plan a complete sequence of plain `{T}` mana activations to pay `prop` while
 preserving `prop`'s unpaid post-mana costs (CR 601.2g–h). Returns `some plan`
@@ -397,22 +878,23 @@ def planManaPayment (g : Game) (p : PlayerId) (prop : ProposedSpell) : Option Ma
     let avoidArtifacts : Bool :=
       prop.kind == .activatedAbility &&
         prop.activation.any (fun ab => (costPicksOf ab).contains .tapTwoUntappedArtifacts)
-    let prepared := sources.filterMap fun (src, types) =>
-      g.prepareManaSource src types prop.cost spend (some prop) (needSingleTapResolution := true)
-    findCostPreservingPrepared? g pool prop.cost prepared spend (some (p, prop)) #[]
-      (avoidArtifacts := avoidArtifacts) (needPlan := true)
+    let prepared := prepareSourcesValid g sources prop.cost spend (some prop) true
+    findCostPreservingPrepared? g pool prop.cost prepared
+      (prepareSourcesValid_valid g sources prop.cost spend (some prop) true)
+      spend (some (p, prop)) #[] (avoidArtifacts := avoidArtifacts) (needPlan := true)
 
 /-- Plan a complete sequence of plain `{T}` mana activations to pay a standalone
 `cost` (e.g. ward or resolution mana payment, CR 605.3a / 702.21a). -/
 def planStandaloneManaPayment (g : Game) (p : PlayerId) (cost : ManaCost)
     (spend : ManaSpend := {}) : Option ManaPlan :=
-  let spend := g.withSpendAsAnyColor p spend none
+  let effSpend := g.withSpendAsAnyColor p spend none
   let pool := (g.player p).manaPool
-  if pool.canPay cost spend then some { steps := #[] }
+  if pool.canPay cost effSpend then some { steps := #[] }
   else
-    let prepared := (g.manaSources p).filterMap fun (src, types) =>
-      g.prepareManaSource src types cost spend none (needSingleTapResolution := true)
-    g.planPrepared pool prepared cost spend (avoidArtifacts := false)
+    let rawSources := g.manaSources p
+    let prepared := prepareSourcesValid g rawSources cost effSpend none true
+    g.planPrepared pool prepared (prepareSourcesValid_valid g rawSources cost effSpend none true)
+      cost effSpend (avoidArtifacts := false)
 
 /-- Next plain `{T}` mana choice to activate for `prop` (supporting both
 `.tapForMana` single-type taps and mixed-color `.combination` tuples via
@@ -432,16 +914,22 @@ def preferredManaTapChoice (g : Game) (p : PlayerId) (prop : ProposedSpell) :
         let helpful := plan.steps.filter (fun (_, ch) => choiceHelpsPay pool ch prop.cost spend)
         let cands := if helpful.isEmpty then plan.steps else helpful
         let pc := parseManaCost prop.cost spend
+        have hpc : pc.Valid := parseManaCost_valid prop.cost spend
         let poolVec := pool.spendableVec spend
+        have hpool : poolVec.Valid := pool.spendableVec_valid spend
         let anyColorNeed : Bool :=
-          (List.range 5).any (fun ci => pc.fixedNeed[ci]! > poolVec[ci]!) ||
+          (List.finRange 5).any (fun ci =>
+            pc.fixedNeed[ci.val]'(by have := hpc.1; unfold ManaVec.Valid at this; omega) >
+              poolVec[ci.val]'(by unfold ManaVec.Valid at hpool; omega)) ||
             !pc.hybrids.isEmpty || !pc.twobrids.isEmpty
         let meetsRequiredColor (ch : TapManaChoice) : Bool :=
           match ch.primaryType with
           | .colorless => spend.spendAsAnyColor && anyColorNeed
           | .colored c =>
             let i := manaTypeIdx (.colored c)
-            pc.fixedNeed[i]! > poolVec[i]! ||
+            have hi : i < 6 := manaTypeIdx_lt_six _
+            pc.fixedNeed[i]'(by have := hpc.1; unfold ManaVec.Valid at this; omega) >
+                poolVec[i]'(by unfold ManaVec.Valid at hpool; omega) ||
               pc.hybrids.any (fun (a, b, _) => a == i || b == i) ||
               pc.twobrids.any (fun (ci, _) => ci == i) ||
               ((spend.spendAsAnyColor || spend.spendColorAsAny.contains c) && anyColorNeed)
