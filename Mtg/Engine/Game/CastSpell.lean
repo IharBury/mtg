@@ -495,38 +495,12 @@ def announceTargetChoices (g : Game) (p : PlayerId)
         assigned := assigned + n
         targets := targets.push t
         amounts := amounts.push n
-      let allowedTotals? : Option (Array Nat) :=
-        match g.proposedSpell with
-        | some prop =>
-          if prop.spellId == obj.id then
-            match prop.activation, prop.sourceId with
-            | some ab, some sid =>
-              if ab.effect.targets.slots[0]?.any (fun sl =>
-                  sl.division? == some (.damage, .objectStat .manaValue .costPaidObjects)) then
-                match ab.cost.items.findSome? (fun | .unattach _ pred .self => some pred | _ => none) with
-                | some pred =>
-                  let env : EvalEnv := { controller := p, sourceId := some sid }
-                  let mvs := (g.permanentsOf p).filterMap fun eq =>
-                    if eq.attachedTo == some sid && EvalExpr.evalObjectPred g env (.live eq) pred then
-                      some (g.objectManaValue eq)
-                    else none
-                  if mvs.isEmpty then none else some mvs
-                | none => none
-              else none
-            | _, _ => none
-          else none
-        | none => none
-      match allowedTotals? with
-      | some mvs =>
-        if !mvs.contains assigned then
-          throw s!"Assigned damage ({assigned}) must match an attached Equipment's mana value (CR 601.2d)"
-      | none =>
-        if assigned > total then
-          throw (if isDamage then s!"Only {total} damage remains to divide (CR 601.2d)"
-            else s!"Only {total} {unitNoun} remain to divide (CR 601.2d)")
-        if assigned < total then
-          throw (if isDamage then "Must assign all remaining damage among the chosen targets (CR 601.2d)"
-            else s!"Must assign all remaining {unitNoun} among the chosen targets (CR 601.2d)")
+      if assigned > total then
+        throw (if isDamage then s!"Only {total} damage remains to divide (CR 601.2d)"
+          else s!"Only {total} {unitNoun} remain to divide (CR 601.2d)")
+      if assigned < total then
+        throw (if isDamage then "Must assign all remaining damage among the chosen targets (CR 601.2d)"
+          else s!"Must assign all remaining {unitNoun} among the chosen targets (CR 601.2d)")
       let mut g := g.setStackEntryTargets obj.id targets amounts
       for (t, n) in assignments do
         g := g.logMsg <|

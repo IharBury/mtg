@@ -181,7 +181,25 @@ private def marMain : Game :=
   let partialIllegalOk :=
     !onBattlefield gBRes "Grizzly Bears" &&
     (gBRes.player ⟨1⟩).life == oppLifeB0 - 1
-  zeroRejected && throwOk && partialIllegalOk
+  -- CR 601.2b / Ruling 2922: With both MV 3 and MV 1 Equipment attached, choosing the MV 1
+  -- Equipment locks the division total to 1 (rejecting 3) and unattaches ONLY the MV 1 Equipment.
+  let shortBlade : CardDef := equipment "Short Blade" (ManaCost.ofGeneric 1) "" (ManaCost.ofGeneric 1)
+  let gM0 := addPermanent (withRedMana marMain ⟨0⟩ 4) captainAmericaFirstAvenger ⟨0⟩ ⟨0⟩
+  let capM := namedPermanent gM0 "Captain America, First Avenger"
+  let gM0 := addAttachedAura (addAttachedAura gM0 swordOfFireAndIce capM ⟨0⟩ ⟨0⟩) shortBlade capM ⟨0⟩ ⟨0⟩
+  let blade := namedPermanent gM0 "Short Blade"
+  let oppLifeM0 := (gM0.player ⟨1⟩).life
+  let gM1 := mustApply gM0 ⟨0⟩ (.activate capM.id 0)
+  let gM2 := mustApply gM1 ⟨0⟩ (.choosePermanents #[blade.id])
+  let threeRejectedForMv1 := !(gM2.apply ⟨0⟩ (.divideDamage #[(.player ⟨1⟩, 3)])).isOk
+  let gM3 := mustApply gM2 ⟨0⟩ (.divideDamage #[(.player ⟨1⟩, 1)])
+  let gMRes := Idle.settle (mustApply gM3 ⟨0⟩ .pay) 40
+  let multiEquipOk :=
+    threeRejectedForMv1 &&
+    (namedPermanent gMRes "Short Blade").attachedTo.isNone &&
+    (namedPermanent gMRes "Sword of Fire and Ice").attachedTo == some capM.id &&
+    (gMRes.player ⟨1⟩).life == oppLifeM0 - 1
+  zeroRejected && throwOk && partialIllegalOk && multiEquipOk
 
 /-! ## 2933 — `Comeuppance` -/
 
@@ -226,7 +244,19 @@ private def marMain : Game :=
   let creatureCombatOk :=
     (gCRes.player ⟨0⟩).life == myLifeC0 &&
     !onBattlefield gCRes "Rumbling Baloth"
-  noncreatureOk && creatureCombatOk
+  -- 3. CR 104.4b: Two Comeuppances reflecting noncreature damage back and forth end in a draw
+  let gD0 := withWhiteMana (addToHand marMain comeuppance ⟨0⟩) ⟨0⟩ 4
+  let com0 := handCardNamed gD0 ⟨0⟩ "Comeuppance"
+  let gD1 := Idle.settle (mustApply (mustApply gD0 ⟨0⟩ (.cast com0.id)) ⟨0⟩ .pay) 30
+  let gD1 := withWhiteMana (withRedMana (addToHand (addToHand gD1 comeuppance ⟨1⟩) lightningBolt ⟨1⟩) ⟨1⟩ 1) ⟨1⟩ 4
+  let gD1 := mustApply gD1 ⟨0⟩ .pass
+  let com1 := handCardNamed gD1 ⟨1⟩ "Comeuppance"
+  let gD2 := Idle.settle (mustApply (mustApply gD1 ⟨1⟩ (.cast com1.id)) ⟨1⟩ .pay) 30
+  let gD2 := mustApply gD2 ⟨0⟩ .pass
+  let boltD := handCardNamed gD2 ⟨1⟩ "Lightning Bolt"
+  let gDRes := Idle.settle (mustApply (proposeTargeted gD2 ⟨1⟩ boltD.id (.player ⟨0⟩)) ⟨1⟩ .pay) 40
+  let twoComeuppanceDrawOk := gDRes.over && gDRes.result == some .draw
+  noncreatureOk && creatureCombatOk && twoComeuppanceDrawOk
 
 /-! ## 2938–2939 — `Dauthi Voidwalker` -/
 
@@ -471,7 +501,7 @@ Casting `Final Act` with modes 0 (destroy all creatures), 3 (exile all graveyard
 1. Casting `Monstrous Rage` on `Grizzly Bears` gives `+2/+0` until EOT plus a colorless
    Monster Role Aura token (`+1/+1` and trample): Bear becomes 5/3 with trample (3023).
 2. Casting a second `Monstrous Rage` from the SAME player `⟨0⟩` creates a second Monster Role;
-   the Role SBA (CR 704.5y) puts the older Role into its owner's graveyard, leaving only ONE
+   the Role SBA (CR 704.5z) puts the older Role into its owner's graveyard, leaving only ONE
    Role attached to Bear (Bear becomes 7/3 this turn, not 8/4, 3020).
 3. Opponent `⟨1⟩` casting `Monstrous Rage` on the same Bear creates a Monster Role controlled
    by `⟨1⟩`; BOTH Roles remain attached because they have different controllers (3017). -/

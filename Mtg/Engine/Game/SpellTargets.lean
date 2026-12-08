@@ -351,23 +351,26 @@ private def resolveObjTargetSpec (g : Game) (obj : GameObject) (spec : TargetSpe
           match g.proposedSpell with
           | some prop =>
             if prop.spellId == obj.id then
-              let unattachPred? : Option ObjectPred :=
-                prop.activation.bind fun ab =>
-                  ab.cost.items.findSome? fun
-                    | .unattach _ pred .self => some pred
-                    | _ => none
-              match unattachPred?, srcId with
-              | some pred, some sid =>
-                let mvs := (g.permanentsOf ctrl).filterMap fun eq =>
-                  if eq.attachedTo == some sid && EvalExpr.evalObjectPred g env (.live eq) pred then
-                    some (g.objectManaValue eq)
-                  else none
-                if mvs.isEmpty then
-                  { sl with division? := some (kind, .const 0) }
-                else
-                  let maxMv := mvs.foldl max 0
-                  { sl with division? := some (kind, .const (Int.ofNat maxMv)) }
-              | _, _ => sl
+              -- CR 601.2b / 601.2d: Use the exact mana value of the Equipment announced
+              -- for the unattach cost rather than taking a maximum over all attached Equipment.
+              match prop.announcedUnattachId.bind g.findObject? with
+              | some eq =>
+                { sl with division? := some (kind, .const (Int.ofNat (g.objectManaValue eq))) }
+              | none =>
+                let unattachPred? : Option ObjectPred :=
+                  prop.activation.bind fun ab =>
+                    ab.cost.items.findSome? fun
+                      | .unattach _ pred .self => some pred
+                      | _ => none
+                match unattachPred?, srcId with
+                | some pred, some sid =>
+                  let cands := (g.permanentsOf ctrl).filter fun eq =>
+                    eq.attachedTo == some sid && EvalExpr.evalObjectPred g env (.live eq) pred
+                  match cands with
+                  | #[onlyEq] =>
+                    { sl with division? := some (kind, .const (Int.ofNat (g.objectManaValue onlyEq))) }
+                  | _ => { sl with division? := some (kind, .const 0) }
+                | _, _ => sl
             else sl
           | none => sl
         else sl

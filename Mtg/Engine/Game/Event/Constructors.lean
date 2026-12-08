@@ -212,17 +212,17 @@ def connived (turn : Nat) (object : EventObject) (controller : PlayerId)
     (cause : EventCause := .oneShotEffect none none none) : GameEvent :=
   rules turn (.permanent (.connived object controller)) cause
 
-/-- A regeneration shield was created on `object` (CR 701.15a). -/
+/-- A regeneration shield was created on `object` (CR 701.19a). -/
 def regenerationShieldAdded (turn : Nat) (object : EventObject)
     (cause : EventCause) : GameEvent :=
   rules turn (.permanent (.regenerationShieldAdded object)) cause
 
-/-- One regeneration shield on `object` was consumed replacing destruction (CR 701.15a). -/
+/-- One regeneration shield on `object` was consumed replacing destruction (CR 701.19a). -/
 def regenerationShieldConsumed (turn : Nat) (object : EventObject)
     (cause : EventCause) : GameEvent :=
   rules turn (.permanent (.regenerationShieldConsumed object)) cause
 
-/-- All remaining regeneration shields on `objects` expired during cleanup (CR 514.2 / 701.15a). -/
+/-- All remaining regeneration shields on `objects` expired during cleanup (CR 514.2 / 701.19a). -/
 def regenerationShieldsCleared (turn : Nat) (objects : Array ObjectId)
     (cause : EventCause := .turnBased .cleanupClear) : GameEvent :=
   rules turn (.permanent (.regenerationShieldsCleared objects)) cause

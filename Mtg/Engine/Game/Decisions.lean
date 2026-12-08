@@ -856,7 +856,7 @@ def chooseReplacement (g : Game) (p : PlayerId) (id : ReplacementId) : Except St
       match effectiveId.kind with
       | .entersUntappedPayLife n =>
         g.payLifeCost chooser n (forObject := effectiveId.object)
-      | .devourSacrifice sacId =>
+      | .devourSacrifice _ sacId =>
         match (g.findObject? sacId).filter (fun o =>
             o.isOnBattlefield && g.controlledBy o chooser && g.isCreature o && !g.cantSacrificeObject chooser o) with
         | some sacObj =>
@@ -866,7 +866,7 @@ def chooseReplacement (g : Game) (p : PlayerId) (id : ReplacementId) : Except St
           pure (g'.logMsg s!"{(g'.player chooser).name} sacrifices {g.name sacObj} to devour")
         | none =>
           throw s!"{(g.player chooser).name} cannot sacrifice that creature to devour"
-      | .devourDone => pure g
+      | .devourDone _ => pure g
       | .entersUntappedBehold beholdId subtype =>
         let okPerm :=
           (g.findObject? beholdId).any (fun o =>

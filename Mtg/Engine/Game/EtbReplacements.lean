@@ -52,7 +52,7 @@ private structure EtbLoopState where
   cur : GameObject
   rawCounters : CounterBag := #[]
   rawWeaverBonus : Nat := 0
-  devourCount : Nat := 0
+  devourCounts : Array (Nat × Nat) := #[]
   curCause : Option EventCause := none
   tempCopy : Option (CardDef × CardDef) := none
   stayInOriginNoAuraHost : Bool := false
@@ -176,37 +176,42 @@ private def etbChoosableCardTypes : Array CardType :=
               kind := .entersTappedDeclineRevealHand cur.id
             }
     | _ => pure ()
-  -- 616.1e / CR 702.82a: Devour N ("As this creature enters, you may sacrifice any number of creatures.
-  -- It enters with N times that many +1/+1 counters on it.")
+  -- 616.1e / CR 113.2c / 702.82a–b: Each Devour N instance is an independent
+  -- replacement effect; a creature sacrificed for one instance is not sacrificed for another.
   if !pushedInteractive616e && !cur.status.faceDown then
-    let devourN := board.devourTotal curBf
-    if devourN > 0 then
-      let idDone : ReplacementId := { kind := .devourDone, object := some cur.id, player := some ctrl }
-      if !curApplied.contains idDone then
-        let otherCreatures :=
-          (board.permanentsOf ctrl).filter fun o =>
-            preBfOk o && o.id != cur.id && board.isCreature o && !board.cantSacrificeObject ctrl o &&
-              !curApplied.any (fun rid => rid.object == some cur.id && rid.kind == .devourSacrifice o.id)
-        let devouredSoFar :=
-          curApplied.any (fun rid =>
-            rid.object == some cur.id && match rid.kind with | .devourSacrifice _ => true | _ => false)
-        if !otherCreatures.isEmpty || devouredSoFar then
-          pushedInteractive616e := true
-          for o in otherCreatures do
+    let devourVals := board.devourValues curBf
+    for instIdx in [0:devourVals.size] do
+      if !pushedInteractive616e then
+        let devourN := devourVals[instIdx]!
+        let idDone : ReplacementId := { kind := .devourDone instIdx, object := some cur.id, player := some ctrl }
+        if !curApplied.contains idDone then
+          let otherCreatures :=
+            (board.permanentsOf ctrl).filter fun o =>
+              preBfOk o && o.id != cur.id && board.isCreature o && !board.cantSacrificeObject ctrl o &&
+                !curApplied.any (fun rid =>
+                  rid.object == some cur.id &&
+                    match rid.kind with | .devourSacrifice _ sid => sid == o.id | _ => false)
+          let devouredForThisInst :=
+            curApplied.any (fun rid =>
+              rid.object == some cur.id &&
+                match rid.kind with | .devourSacrifice i _ => i == instIdx | _ => false)
+          if !otherCreatures.isEmpty || devouredForThisInst then
+            pushedInteractive616e := true
+            for o in otherCreatures do
+              specs := specs.push {
+                id := { kind := .devourSacrifice instIdx o.id, object := some cur.id, player := some ctrl }
+                source := some cur.id
+                controller := some ctrl
+                affectedPlayer := ctrl
+                kind := .devourSacrifice cur.id instIdx o.id
+              }
             specs := specs.push {
-              id := { kind := .devourSacrifice o.id, object := some cur.id, player := some ctrl }
+              id := idDone
               source := some cur.id
               controller := some ctrl
               affectedPlayer := ctrl
-              kind := .devourSacrifice cur.id o.id
+              kind := .devourDone cur.id instIdx devourN
             }
-          specs := specs.push {
-            id := idDone
-            source := some cur.id
-            controller := some ctrl
-            affectedPlayer := ctrl
-            kind := .devourDone cur.id devourN
-          }
   -- 616.1e / 614.12: interactive “As ~ enters, choose ...” printed ETB choices
   for sp in flatSelfReps do
     if !pushedInteractive616e then
@@ -852,10 +857,16 @@ and non-cast Aura host selection (CR 303.4f–g). -/
           rawCounters := st.rawCounters.add k n },
        #[], false)
     else (st, #[], false)
-  | .devourSacrifice _ _ =>
-    ({ st with devourCount := st.devourCount + 1 }, #[], false)
-  | .devourDone _ devourN =>
-    let total := st.devourCount * devourN
+  | .devourSacrifice _ instIdx _ =>
+    let updated :=
+      if st.devourCounts.any (fun (i, _) => i == instIdx) then
+        st.devourCounts.map (fun (i, c) => if i == instIdx then (i, c + 1) else (i, c))
+      else
+        st.devourCounts.push (instIdx, 1)
+    ({ st with devourCounts := updated }, #[], false)
+  | .devourDone _ instIdx devourN =>
+    let cnt := (st.devourCounts.find? (fun (i, _) => i == instIdx)).map Prod.snd |>.getD 0
+    let total := cnt * devourN
     if total > 0 then
       ({ st with rawCounters := st.rawCounters.add .plusOnePlusOne total }, #[], false)
     else (st, #[], false)

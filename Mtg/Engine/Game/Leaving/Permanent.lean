@@ -377,6 +377,7 @@ def isProposalPromptFor (caster : PlayerId) : Pending → Bool
   | .resolutionChoice q (.chooseBool _ _ _ _ (.phyrexian _) _ _)
   | .resolutionChoice q (.chooseObjects { action := .chooseAdditionalSacrifice _, .. })
   | .resolutionChoice q (.chooseObjects { action := .chooseEscalateTap _, .. })
+  | .resolutionChoice q (.chooseObjects { action := .choosePreUnattach _, .. })
   | .resolutionChoice q (.chooseOption (.flashbackCost _))
   | .resolutionChoice q (.chooseOption (.graveyardCastPermission _))
   | .resolutionChoice q (.chooseOption (.optionalBehold _))

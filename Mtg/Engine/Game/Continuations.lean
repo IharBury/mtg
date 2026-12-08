@@ -643,11 +643,11 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
   match step with
   | .shuffleThen p onDone =>
     g.shuffleThen p onDone
-  | .dealDamageToPlayer p n source unpreventable cause suppressLifelink =>
+  | .dealDamageToPlayer p n source unpreventable cause suppressLifelink reflectedFrom =>
     let srcObj := g.damageSourceObjFromSnapshot? source
     g.dealDamageToPlayer p (Int.ofNat n) (preventable := !unpreventable)
       (source := srcObj) (sourceSnap := source) (cause := cause)
-      (suppressLifelink := suppressLifelink)
+      (suppressLifelink := suppressLifelink) (reflectedFrom := reflectedFrom)
   | .dealDamageToPlayers players n source cause startEventIdx suppressLifelink =>
     let srcObj := g.damageSourceObjFromSnapshot? source
     g.dealDamageToPlayers players (Int.ofNat n) (source := srcObj) (sourceSnap := source)

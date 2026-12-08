@@ -818,7 +818,7 @@ def markDamageOn (g : Game) (o : GameObject) (n : Int) (msg : String)
           match (src?.bind g.controllerOf).orElse (fun _ => srcEvent.controller) with
           | some sc =>
             if g.stillInGame sc then
-              g.chainWork (.dealDamageToPlayer sc backAmt backSnap? false (some backCause) false)
+              g.chainWork (.dealDamageToPlayer sc backAmt backSnap? false (some backCause) false #[(backSrcId?, sc)])
             else g
           | none => g) g
     g.logMsg s!"Damage that would be dealt to {g.name o} is prevented"
@@ -1147,7 +1147,8 @@ def dealDamageToPlayer (g : Game) (pid : PlayerId) (n : Int)
     (preventable := true) (source : Option GameObject := none)
     (sourceSnap : Option EventObject := none)
     (cause : Option EventCause := none)
-    (suppressLifelink : Bool := false) : Game :=
+    (suppressLifelink : Bool := false)
+    (reflectedFrom : Array (Option ObjectId × PlayerId) := #[]) : Game :=
   let source :=
     source.orElse (fun _ => g.damageSourceObjFromSnapshot? sourceSnap)
       |>.orElse (fun _ => g.resolvingMovedDamageSource?)
@@ -1158,7 +1159,7 @@ def dealDamageToPlayer (g : Game) (pid : PlayerId) (n : Int)
   let pl := g.player pid
   if g.sbaPaused then
     g.chainWork
-      (.dealDamageToPlayer pid n.toNat srcSnap (!preventable) cause suppressLifelink)
+      (.dealDamageToPlayer pid n.toNat srcSnap (!preventable) cause suppressLifelink reflectedFrom)
   else if !g.stillInGame pid then g
   else
   let rep :=
@@ -1167,7 +1168,7 @@ def dealDamageToPlayer (g : Game) (pid : PlayerId) (n : Int)
   match rep.choice? with
   | some (chooser, choices) =>
     g.promptChooseReplacement chooser choices
-      (.dealDamageToPlayer pid n.toNat srcSnap (!preventable) cause suppressLifelink)
+      (.dealDamageToPlayer pid n.toNat srcSnap (!preventable) cause suppressLifelink reflectedFrom)
   | none =>
   let g := g.consumeReplacementOrder rep.applied
   let g := g.consumeFinitePreventions rep.consumedPreventions (cause := rep.cause)
@@ -1218,7 +1219,7 @@ def dealDamageToPlayer (g : Game) (pid : PlayerId) (n : Int)
       let srcIsCreature : Bool :=
         effSrc?.any g.isCreature || origEvent.types.contains .creature
       rep.dealBackSpecs.foldl (fun g (backSrcId?, backCtrl?, backAmt) =>
-        if backAmt == 0 then g
+        if g.over || backAmt == 0 then g
         else
           let backObj? := backSrcId?.bind g.damageSourceById?
           let backSnap? := backSrcId?.bind g.damageSourceEventById?
@@ -1236,30 +1237,28 @@ def dealDamageToPlayer (g : Game) (pid : PlayerId) (n : Int)
             match srcCtrl? with
             | some sc =>
               if g.stillInGame sc then
-                -- Prevent infinite deal-back loops between two Comeuppances by running direct player damage
-                -- through `dealDamageToPlayer` only when `sc != pid` or via `chainWork` if nested.
-                if sc != pid then
-                  g.chainWork (.dealDamageToPlayer sc backAmt backSnap? false (some backCause) false)
+                let refKey := (backSrcId?, sc)
+                if reflectedFrom.contains refKey then
+                  -- CR 104.4b: infinite mandatory damage-reflection loop (e.g. two Comeuppances)
+                  -- with no way to stop ends the game in a draw.
+                  (g.record (GameEvent.gameEnded g.turnNumber .draw (cause := some backCause))).logMsg
+                    "The game is a draw (CR 104.4b)"
                 else
-                  let g := g.record (GameEvent.damagedPlayer g.turnNumber (backSnap?.getD default) sc backAmt false (cause := backCause))
-                  if g.lifeLocked sc || g.lifeCantChange sc then g
-                  else
-                    let (lossAmt, lossCause) := g.replaceLifeLossAmount sc backAmt backCause
-                    (g.record (GameEvent.life g.turnNumber sc lossAmt false true false (cause := lossCause))).logMsg
-                      s!"{(g.player sc).name} is dealt {backAmt} damage"
+                  g.chainWork (.dealDamageToPlayer sc backAmt backSnap? false (some backCause) false
+                    (reflectedFrom.push refKey))
               else g
             | none => g) g
   if rep.prevented && preventable && g.protectionFromEverything pid &&
       !(source.any (fun src => (g.preventDamageGrantedBy src).any g.grantorStillInPlay)) then
-    (applyDealBack (recordPlayerPrevented g)).logMsg s!"damage to {pl.name} is prevented (protection from everything)"
+    applyDealBack ((recordPlayerPrevented g).logMsg s!"damage to {pl.name} is prevented (protection from everything)")
   else if rep.prevented && preventable &&
       (g.playerProtectedFromStatic pid effSrc? || g.playerProtectedFromRule pid effSrc?) &&
       !(source.any (fun src => (g.preventDamageGrantedBy src).any g.grantorStillInPlay)) then
-    (applyDealBack (recordPlayerPrevented g)).logMsg s!"damage to {pl.name} is prevented (protection)"
+    applyDealBack ((recordPlayerPrevented g).logMsg s!"damage to {pl.name} is prevented (protection)")
   else if (rep.prevented || rep.amount == 0) && source.isSome then
-    (applyDealBack (recordPlayerPrevented g)).logMsg s!"damage from the source is prevented"
+    applyDealBack ((recordPlayerPrevented g).logMsg s!"damage from the source is prevented")
   else if rep.prevented then
-    (applyDealBack (recordPlayerPrevented g)).logMsg s!"damage to {pl.name} is prevented"
+    applyDealBack ((recordPlayerPrevented g).logMsg s!"damage to {pl.name} is prevented")
   else
     let g := if preventable && rep.preventedAmount > 0 then recordPlayerPrevented g else g
     let n := rep.amount

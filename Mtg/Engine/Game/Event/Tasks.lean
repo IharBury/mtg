@@ -229,6 +229,7 @@ inductive WorkStep where
   | dealDamageToPlayer (p : PlayerId) (n : Nat)
       (source : Option EventObject) (unpreventable : Bool)
       (cause : Option EventCause) (suppressLifelink : Bool := false)
+      (reflectedFrom : Array (Option ObjectId × PlayerId) := #[])
   | dealDamageToPlayers (players : Array PlayerId) (n : Nat)
       (source : Option EventObject) (cause : Option EventCause)
       (startEventIdx : Option Nat := none) (suppressLifelink : Bool := false)

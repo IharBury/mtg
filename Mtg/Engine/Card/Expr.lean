@@ -319,7 +319,7 @@ inductive DurationExpr where
   | untilEndOfStepOrPhase (s : StepOrPhase)
   | untilStepOrPhase (s : StepOrPhase)
   | untilYourNextStep (step : Step)
-  /-- Lasts until the affected permanent's controller's next untap step (CR 611.2b, e.g. Lorthos, Tangle). -/
+  /-- Lasts until the affected permanent's controller's next untap step (CR 611.2a, e.g. Lorthos, Tangle). -/
   | untilControllersNextUntap
   | untilNextTurnOf (who : PlayerExpr)
   | untilEndOfNextTurnOf (who : PlayerExpr)

@@ -351,8 +351,8 @@ The first slice of the engine models the two-player game:
   Devour (CR 702.82, *Ravenous Tyrannosaurus*), Spree (CR 702.172, *Final
   Showdown*, *Three Steps Ahead*), Entwine (CR 702.42, *Savage Beating*),
   repeatable modal choices (*Mystic Confluence*), Monster Role tokens and the
-  Role Aura state-based action (CR 704.5y, *Monstrous Rage*), Populate
-  (CR 701.30, *Sundering Growth*), CR 603.8 state triggers and unpreventable
+  Role Aura state-based action (CR 704.5z, *Monstrous Rage*), Populate
+  (CR 701.36, *Sundering Growth*), CR 603.8 state triggers and unpreventable
   damage counter placement (*Nine Lives*), damage-reflecting prevention shields
   (*Comeuppance*), source-filtered combat prevention (*Arachnogenesis*),
   unattach-Equipment activation costs with dynamic divided damage (*Captain

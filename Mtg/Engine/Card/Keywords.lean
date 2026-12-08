@@ -449,9 +449,9 @@ def countSimple (ks : Array KeywordAbility) (s : SimpleKeyword) : Nat :=
 @[inline] def hasInfect (ks : Array KeywordAbility) : Bool := hasSimple ks .infect
 @[inline] def hasSpree (ks : Array KeywordAbility) : Bool := hasSimple ks .spree
 
-/-- Total devour factor across all `.devour n` instances in `ks` (CR 702.82). -/
-def devourTotal (ks : Array KeywordAbility) : Nat :=
-  ks.foldl (fun acc k => match k with | .devour n => acc + n | _ => acc) 0
+/-- Individual devour factors for each `.devour n` instance in `ks` (CR 113.2c / 702.82a–b). -/
+def devourValues (ks : Array KeywordAbility) : Array Nat :=
+  ks.filterMap fun | .devour n => if n > 0 then some n else none | _ => none
 
 /-- Extract the entwine `CostSpec`, if present in `ks` (CR 702.42). -/
 def entwineCost? (ks : Array KeywordAbility) : Option CostSpec :=

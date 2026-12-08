@@ -74,12 +74,9 @@ def hasShadow (g : Game) (o : GameObject) : Bool :=
 def hasInfect (g : Game) (o : GameObject) : Bool :=
   g.hasSimpleKeyword o .infect
 
-/-- Sum of all Devour N keyword abilities on `o` (CR 702.82b: multiple instances work separately). -/
-def devourTotal (g : Game) (o : GameObject) : Nat :=
-  (g.currentKeywords o).foldl (fun acc kw =>
-    match kw with
-    | .devour n => acc + n
-    | _ => acc) 0
+/-- Individual Devour N instances on `o` (CR 113.2c / 702.82a–b: each instance functions independently). -/
+def devourValues (g : Game) (o : GameObject) : Array Nat :=
+  KeywordAbility.devourValues (g.currentKeywords o)
 
 def hasVigilance (g : Game) (o : GameObject) : Bool :=
   g.hasSimpleKeyword o .vigilance

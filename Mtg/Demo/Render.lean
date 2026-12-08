@@ -1046,7 +1046,7 @@ def chooseTargetsPending (g : Game) (p : PlayerId) : String :=
     s!" [choose a color as it enters: 0 white, 1 blue, 2 black, 3 red, 4 green ({who})]"
   else if choices.any (fun (c : ReplacementId) => c.kind == ReplacementEffectKind.asEntersChooseCreatureTypePrompt) then
     s!" [choose a creature type as it enters: name <type> ({who})]"
-  else if choices.any (fun (c : ReplacementId) => c.kind == ReplacementEffectKind.devourDone) then
+  else if choices.any (fun (c : ReplacementId) => match c.kind with | .devourDone _ => true | _ => false) then
     s!" [sacrifice a creature to devour (choose <id>), or decline to finish ({who})]"
   else if choices.any (fun (c : ReplacementId) => c.kind == ReplacementEffectKind.asEntersChooseCardNamePrompt) then
     s!" [name a nonland card as it enters: name <card name> ({who})]"

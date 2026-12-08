@@ -246,7 +246,32 @@ cast `Sword of Fire and Ice` from exile spending any color of mana. -/
     onBattlefield g8 "Indestructible Bear" &&
     indesAfter.status.damage == 2 &&
     (g8.player ⟨1⟩).life == oppLifeBefore - 7
-  devour3Ok && excessDamageOk
+  -- CR 113.2c / 702.82a–b: Multiple Devour instances work independently; sacrificing one
+  -- creature for Devour 1 and one for Devour 2 yields 1 + 2 = 3 counters (not 6).
+  let multiDevour : CardDef :=
+    { (creature "Dual Devourer" (ManaCost.ofGeneric 2) #[.dinosaur] 2 2) with
+      keywords := #[.devour 1, .devour 2] }
+  let gMD0 := addPermanent (addPermanent (withGreenMana (addToHand marMain3 multiDevour ⟨0⟩) ⟨0⟩ 2)
+    grizzlyBears ⟨0⟩ ⟨0⟩) rumblingBaloth ⟨0⟩ ⟨0⟩
+  let bearMD := namedPermanent gMD0 "Grizzly Bears"
+  let balothMD := namedPermanent gMD0 "Rumbling Baloth"
+  let mdHand := handCardNamed gMD0 ⟨0⟩ "Dual Devourer"
+  let gMD1 := passBoth (mustApply (mustApply gMD0 ⟨0⟩ (.cast mdHand.id)) ⟨0⟩ .pay)
+  -- Instance 0 (Devour 1): sacrifice Grizzly Bears, then decline to finish instance 0 (+1 counter)
+  let gMD2 := mustApply gMD1 ⟨0⟩ (.choosePermanents #[bearMD.id])
+  let gMD3 := mustApply gMD2 ⟨0⟩ .decline
+  -- Instance 1 (Devour 2): sacrifice Rumbling Baloth, then decline to finish instance 1 (+2 counters)
+  let gMD4 := mustApply gMD3 ⟨0⟩ (.choosePermanents #[balothMD.id])
+  let gMD5 := match gMD4.pending with
+    | .chooseReplacement p _ => mustApply gMD4 p .decline
+    | _ => gMD4
+  let gMDRes := Idle.settle gMD5 40
+  let mdBf := namedPermanent gMDRes "Dual Devourer"
+  let multiDevourOk :=
+    !onBattlefield gMDRes "Grizzly Bears" &&
+    !onBattlefield gMDRes "Rumbling Baloth" &&
+    mdBf.status.counterCount .plusOnePlusOne == 3
+  devour3Ok && excessDamageOk && multiDevourOk
 
 /-! ## 3068–3069 — `Reanimate` (graveyard card MV, not Clone copy MV) -/
 

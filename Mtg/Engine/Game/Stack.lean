@@ -109,6 +109,9 @@ structure ProposedSpell where
   payLife : Nat := 0
   /-- Discard the source from hand as part of the activation cost (CR 702.29). -/
   discardSource : Bool := false
+  /-- Equipment chosen at CR 601.2b to unattach when an ability's divided damage
+  depends on that Equipment's mana value (Captain America, First Avenger). -/
+  announcedUnattachId : Option ObjectId := none
   /-- Modes of a modal activated ability, announced at CR 601.2b. -/
   abilityModes : Array Effect := #[]
   /-- Override the announced targeting specification (e.g. Equip Human). -/

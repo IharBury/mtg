@@ -363,6 +363,8 @@ inductive ObjectChoiceAction where
   | chooseAdditionalSacrifice (spellId : ObjectId)
   /-- Choose untapped permanents to tap for Escalate (CR 702.120a, Collective Effort). -/
   | chooseEscalateTap (spellId : ObjectId)
+  /-- Choose which attached Equipment to unattach at CR 601.2b before dividing damage (Captain America). -/
+  | choosePreUnattach (spellId : ObjectId)
 deriving Inhabited, BEq
 
 /-- Declarative specification for `ResolutionChoice.chooseObjects`. -/

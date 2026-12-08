@@ -114,7 +114,7 @@ private def applyActionFor (g : Game) (p : PlayerId) : Action → Except String 
           match c.kind with
           | .entersTappedDeclinePayLife | .entersTappedDeclineBehold
           | .entersTappedDeclineRevealHand | .declineEntersAsCopy
-          | .declineReplaceTokens | .devourDone => true
+          | .declineReplaceTokens | .devourDone _ => true
           | _ => false) with
       | some id => g.chooseReplacement p id
       | none => g.decline p
@@ -160,7 +160,7 @@ private def applyActionFor (g : Game) (p : PlayerId) : Action → Except String 
             | .entersUntappedBehold bid _ => bid == tid
             | .entersUntappedRevealHand rid => rid == tid
             | .asEntersAttachAura hid => hid == tid
-            | .devourSacrifice sid => sid == tid
+            | .devourSacrifice _ sid => sid == tid
             | _ => false) with
         | some id => g.chooseReplacement p id
         | none => throw "Not time to choose permanents"

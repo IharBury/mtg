@@ -222,7 +222,7 @@ def createOneToken (g : Game) (controller : PlayerId) (printed : CardDef)
               }
               g.auraObjCanEnchant host probeAura
       if !auraHostOk then
-        (g.logMsg s!"{printed.name} token can't be attached legally and isn't created (CR 303.4f)",
+        (g.logMsg s!"{printed.name} token can't be attached legally and isn't created (CR 303.4i)",
          noTokenCreated controller printed)
       else
       let baseObj : GameObject := {

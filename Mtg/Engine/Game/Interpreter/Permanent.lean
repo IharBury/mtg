@@ -38,7 +38,7 @@ def execCreateTokensLoop (g : Game) (env : EvalEnv) (ctx : InterpCtx)
         spec == .predefined .monsterRole ||
           (g.resolveTokenPrinted? spec ctx.chosenX copyEnv (controller := p)).any (·.subtypes.contains .aura)
       if isAuraToken && mods.attachTo?.isSome && attachHost?.isNone then
-        g := g.logMsg "Aura token can't be attached legally and isn't created (CR 303.4f)"
+        g := g.logMsg "Aura token can't be attached legally and isn't created (CR 303.4i)"
       else
       let startIdx := g.events.size
       let mut requeued := false
@@ -247,7 +247,7 @@ def execCreate (g : Game) (ctx : InterpCtx) (op : CreateOp) : Game × Array Inte
           mods.attachToPlayer?.bind fun pe => (EvalExpr.evalPlayer g env pe)[0]?
         execConjureLoopStep g env pids cards dest mods.tapped extraCounters attachHost? attachPl? shuffleAfter cause
   | .populate whoExpr =>
-    -- CR 701.30a: Populate chooses a creature token you control (without targeting)
+    -- CR 701.36a: Populate chooses a creature token you control (without targeting)
     -- and creates a token that's a copy of it.
     let pids := (EvalExpr.evalPlayer g env whoExpr).filter g.stillInGame
     Id.run do

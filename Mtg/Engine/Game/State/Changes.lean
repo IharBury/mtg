@@ -179,6 +179,7 @@ namespace ProposedSpell
   | .webSlingingAnnounced v => { p with webSlingingAnnounced := v }
   | .entwineAnnounced v => { p with entwineAnnounced := v }
   | .entwined v => { p with entwined := v }
+  | .announcedUnattachId id => { p with announcedUnattachId := id }
   | _ => p
 
 @[noinline] def applyChangeTeamworkAndAssist (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
@@ -213,7 +214,7 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .assistPaidGeneric _ | .assistedBy _ | .overloadAnnounced _
   | .overloaded _ | .delveDone _ | .delveExiled _ | .altCostSourceId _
   | .freeColorlessAnnounced _ | .webSlingingAnnounced _
-  | .entwineAnnounced _ | .entwined _ =>
+  | .entwineAnnounced _ | .entwined _ | .announcedUnattachId _ =>
     applyChangeTeamworkAndAssist p c
 
 theorem applyChange_caster (p : ProposedSpell) (c : ProposalChange) :

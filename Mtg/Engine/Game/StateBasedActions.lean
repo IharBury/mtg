@@ -441,7 +441,7 @@ def runSingleSbaPass (g : Game) : Game × Bool :=
                 g.auraObjCanEnchantPlayer attachedP o
               else false
             if !legal then some o.id else none)
-      -- CR 704.5y (Role tokens): if a permanent has more than one Role attached to it
+      -- CR 704.5z (Role tokens): if a permanent has more than one Role attached to it
       -- controlled by the same player, put all except the one with the latest timestamp
       -- into their owners' graveyards.
       let supersededRoles : Array ObjectId := Id.run do

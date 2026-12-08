@@ -162,7 +162,7 @@ inductive CreateOp where
   /-- Conjure non-token card(s) into a zone (MBA). -/
   | conjure (who : PlayerExpr) (count : ValueExpr) (spec : ConjureSpec)
       (dest : DestZoneSpec) (mods : EnterMods := {}) (shuffleAfter : Bool := false)
-  /-- CR 701.30: Populate — `who` creates a token that's a copy of a creature token they control. -/
+  /-- CR 701.36: Populate — `who` creates a token that's a copy of a creature token they control. -/
   | populate (who : PlayerExpr := .you)
 
 /-- Delayed triggered ability specification (CR 603.7). -/
@@ -283,7 +283,7 @@ inductive ContinuousModification where
   | loseAllAbilities
   | setBasePT (power? toughness? : Option ValueExpr)
   | modifyPT (power toughness : ValueExpr)
-  /-- CR 701.9: Double each affected creature's power and toughness (locks in +P/+T at resolution). -/
+  /-- CR 701.10: Double each affected creature's power and toughness (locks in +P/+T at resolution). -/
   | doublePT
   | switchPT
   | gainControl (newController : PlayerExpr)

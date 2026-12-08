@@ -93,6 +93,7 @@ inductive ProposalChange where
   | webSlingingAnnounced (v : Bool)
   | entwineAnnounced (v : Bool)
   | entwined (v : Bool)
+  | announcedUnattachId (id : Option ObjectId)
 deriving Inhabited, BEq
 
 /-- The kind of replacement effect (CR 614 / 616.1a–e). -/
@@ -204,12 +205,12 @@ inductive ReplacementKind where
   | redirectDamageToPermanent (fromRec : RecipientFilter) (toObject : ObjectId) (controller : PlayerId)
   /-- CR 702.84a: If `object` would leave the battlefield to a zone other than exile, exile it instead (Unearth). -/
   | exileIfLeavesBattlefield (object : ObjectId)
-  /-- CR 701.15a: Regeneration replacement shield saves `object` from destruction. -/
+  /-- CR 701.19a: Regeneration replacement shield saves `object` from destruction. -/
   | regenerateDestroy (object : ObjectId)
-  /-- CR 702.82a: Sacrifice `sacId` as `object` enters for Devour. -/
-  | devourSacrifice (object sacId : ObjectId)
-  /-- CR 702.82a: Finish Devour choices on `object` and enter with `devourN * count` `+1/+1` counters. -/
-  | devourDone (object : ObjectId) (devourN : Nat)
+  /-- CR 702.82a / 113.2c: Sacrifice `sacId` as `object` enters for Devour instance `instIdx`. -/
+  | devourSacrifice (object : ObjectId) (instIdx : Nat) (sacId : ObjectId)
+  /-- CR 702.82a / 113.2c: Finish Devour instance `instIdx` on `object` and enter with `devourN * count` `+1/+1` counters. -/
+  | devourDone (object : ObjectId) (instIdx devourN : Nat)
 deriving Inhabited, BEq
 
 /-- Priority tier of a `ReplacementKind` under CR 616.1a–e. -/

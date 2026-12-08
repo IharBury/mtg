@@ -433,7 +433,7 @@ inductive PredefinedToken where
   | vibranium
   /-- CR 111.10x: Red and green Heartwood artifact token. -/
   | heartwood
-  /-- CR 111.10g: Colorless Monster Role enchantment Aura token ("Enchant creature; +1/+1 and trample"). -/
+  /-- CR 111.10k: Colorless Monster Role enchantment Aura token ("Enchant creature; +1/+1 and trample"). -/
   | monsterRole
 deriving DecidableEq, Inhabited, BEq
 
@@ -719,7 +719,7 @@ inductive PermanentOp where
   /-- CR 701.37: Monstrosity N — if this creature isn't monstrous, put N +1/+1 counters on it
   and it becomes monstrous. -/
   | monstrosity (objs : ObjectExpr) (n : ValueExpr)
-  /-- CR 701.15: Regenerate matching permanent(s) (creates a one-shot regeneration shield until EOT). -/
+  /-- CR 701.19: Regenerate matching permanent(s) (creates a one-shot regeneration shield until EOT). -/
   | regenerate (objs : ObjectExpr)
 deriving Inhabited, BEq, HasTextChange
 

@@ -578,6 +578,8 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
     return g.advanceProposalWindow .afterAdditionalCost
   | .chooseEscalateTap _ =>
     throw "Must choose untapped creature(s) to tap for escalate (CR 702.120a)"
+  | .choosePreUnattach _ =>
+    throw "Must choose an attached Equipment to unattach (CR 601.2b)"
   | .discardChain .. | .discardFromRevealedHand .. | .createTokenCopy .. | .payPickThen .. =>
     return g.finishResolutionChoice
 
@@ -731,6 +733,15 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
       .proposal (.escalateAnnounced true),
       .proposal (.escalateTapIds ids)]
     let g := g.logMsg s!"{(g.player p).name} chooses {ids.size} permanent(s) to tap for escalate (CR 702.120a)"
+    return g.advanceProposalWindow .afterAdditionalCost
+  | .choosePreUnattach _ =>
+    let some eqId := ids[0]?
+      | throw "Must choose an attached Equipment to unattach (CR 601.2b)"
+    let g := g.changes #[
+      .pending .none,
+      .proposal (.announcedUnattachId (some eqId))]
+    let eqName := ((g.findObject? eqId).map g.name).getD "an Equipment"
+    let g := g.logMsg s!"{(g.player p).name} chooses {eqName} to unattach (CR 601.2b)"
     return g.advanceProposalWindow .afterAdditionalCost
   | .discardChain .. | .discardFromRevealedHand .. | .createTokenCopy .. | .payPickThen .. =>
     return g.finishResolutionChoice

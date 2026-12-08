@@ -225,7 +225,7 @@ def clearEOT (g : Game) : Game :=
         for o in g.objects.filter (fun o => o.zone == .battlefield && o.status.saddled) do
           g := g.record (GameEvent.designation g.turnNumber (g.snapshot o) .saddled false
             (cause := .turnBased .cleanupClear))
-        -- CR 514.2 / 701.15a: clear all unused regeneration shields at cleanup.
+        -- CR 514.2 / 701.19a: clear all unused regeneration shields at cleanup.
         let regenIds :=
           (g.objects.filter (fun o => o.zone == .battlefield && o.status.regenerationShields > 0)).map (·.id)
         if !regenIds.isEmpty then
