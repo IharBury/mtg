@@ -33,21 +33,28 @@ def costPickCandidates (g : Game) (p : PlayerId) (sourceId : Option ObjectId) (p
     else allowed
   ordered.map (·.id)
 
+/-- Structural helper for `searchCombinations`: enumerate `left`-element
+combinations from `cands[start..]` extending `picked`. -/
+def searchCombinationsGo {α : Type} (cands : Array ObjectId) (isDone : α → Bool)
+    (onPicked : Array ObjectId → α → α)
+    (start left : Nat) (picked : Array ObjectId) (acc : α) : α :=
+  if isDone acc then acc
+  else if hleft : left = 0 then onPicked picked acc
+  else if h : start + left > cands.size then acc
+  else
+    have hstart : start < cands.size := by omega
+    let acc1 := searchCombinationsGo cands isDone onPicked (start + 1) (left - 1)
+      (picked.push (cands[start]'hstart)) acc
+    if isDone acc1 then acc1
+    else searchCombinationsGo cands isDone onPicked (start + 1) left picked acc1
+termination_by cands.size - start
+
 /-- Branch-and-bound fold over `k`-element combinations of `cands`, short-circuiting
 as soon as `isDone acc` becomes true. -/
 def searchCombinations {α : Type} (cands : Array ObjectId) (k : Nat)
     (init : α) (isDone : α → Bool)
     (onPicked : Array ObjectId → α → α) : α :=
-  let rec go (start left : Nat) (picked : Array ObjectId) (acc : α) : α :=
-    if isDone acc then acc
-    else if left = 0 then onPicked picked acc
-    else if h : start + left > cands.size then acc
-    else
-      let acc1 := go (start + 1) (left - 1) (picked.push cands[start]!) acc
-      if isDone acc1 then acc1
-      else go (start + 1) left picked acc1
-  termination_by cands.size - start
-  go 0 k #[] init
+  searchCombinationsGo cands isDone onPicked 0 k #[] init
 
 /-- Configuration for unified disjoint `CostPick` backtracking (`Game.searchDisjointPicks`). -/
 structure CostPickSearchCfg where
@@ -64,56 +71,90 @@ structure CostPickSearchCfg where
   stopWhenNoRemainingTapPicks : Bool := false
 deriving Inhabited
 
-/-- Unified branch-and-bound disjoint `CostPick` assignment solver shared by
-`ActivationCosts`, `LandsAndMana`, and `Agent` (CR 118.10 / 602.2b). Honors
-`CostPick.isTapPick`, `CostPick.isBfSacRemoval`, `CostPick.isNonBfRemoval`, and
-`.removeCounters` counter multiplicity. Calls `onComplete firstSlice tappedIds removedIds acc`
-for each valid full assignment until `isDone acc` holds. -/
-partial def searchDisjointPicks {α : Type} (g : Game) (p : PlayerId)
+/-- Filtered candidate array for `picks[idx]` during disjoint `CostPick` search. -/
+def costPickStepCands (g : Game) (p : PlayerId) (picks : Array CostPick)
+    (cfg : CostPickSearchCfg) (idx : Nat) (hidx : idx < picks.size)
+    (used tappedIds : Array ObjectId) : Array ObjectId :=
+  let pick := picks[idx]'hidx
+  let isTapPick := pick.isTapPick
+  let isBfSacPick := pick.isBfSacRemoval
+  let isNonBfPick := pick.isNonBfRemoval
+  let laterSacAttachedEquip :=
+    isBfSacPick && (picks.extract (idx + 1) picks.size).any CostPick.isSacrificeEquipmentAttachedToSource
+  let baseCands :=
+    (g.costPickCandidates p cfg.sourceId pick
+      (tapSource := cfg.tapSource)
+      (sacrificeOrExileSource := cfg.sacrificeOrExileSource || laterSacAttachedEquip)
+      (discardOrExileHandSource := cfg.discardOrExileHandSource)).filter fun cid =>
+        !used.contains cid &&
+          !(isTapPick && (cfg.preTappedIds.contains cid || tappedIds.contains cid)) &&
+          !(isBfSacPick && cfg.bfSacReservedIds.contains cid &&
+            (g.findObject? cid).any (·.isOnBattlefield)) &&
+          !(isNonBfPick && cfg.nonBfReservedIds.contains cid &&
+            (g.findObject? cid).any (!·.isOnBattlefield))
+  match pick with
+  | .custom (.removeCounters _ kind? _) =>
+    baseCands.foldl (fun acc cid =>
+      match g.findObject? cid with
+      | some o => acc ++ Array.replicate (matchingCounterCount o kind?) cid
+      | none => acc) #[]
+  | _ => baseCands
+
+/-- Total disjoint `CostPick` backtracking driver without tap-pick early exit
+(`termination_by picks.size - idx`). -/
+def searchDisjointPicksNoStop {α : Type} (g : Game) (p : PlayerId)
     (picks : Array CostPick) (cfg : CostPickSearchCfg)
-    (init : α) (isDone : α → Bool)
+    (isDone : α → Bool)
     (onComplete : Array ObjectId → Array ObjectId → Array ObjectId → α → α)
-    (canContinue : Array ObjectId → α → Bool := fun _ _ => true) : α :=
-  let rec go (idx : Nat) (used tappedIds removedIds firstSlice : Array ObjectId) (acc : α) : α :=
-    if isDone acc || !canContinue tappedIds acc then acc
-    else if idx ≥ picks.size then
-      onComplete firstSlice tappedIds removedIds acc
-    else if cfg.stopWhenNoRemainingTapPicks &&
+    (canContinue : Array ObjectId → α → Bool)
+    (idx : Nat) (used tappedIds removedIds firstSlice : Array ObjectId) (acc : α) : α :=
+  if isDone acc || !canContinue tappedIds acc then acc
+  else if hidx : idx < picks.size then
+    let pick := picks[idx]'hidx
+    let isTapPick := pick.isTapPick
+    let isBfSacPick := pick.isBfSacRemoval
+    let isNonBfPick := pick.isNonBfRemoval
+    let cands := costPickStepCands g p picks cfg idx hidx used tappedIds
+    if cands.size < pick.count then acc
+    else
+      searchCombinations cands pick.count acc isDone fun picked curAcc =>
+        let nextFirst := if idx == 0 then picked else firstSlice
+        let nextTap := if isTapPick then tappedIds ++ picked else tappedIds
+        let nextRem :=
+          if isBfSacPick || isNonBfPick then removedIds ++ picked else removedIds
+        searchDisjointPicksNoStop g p picks cfg isDone onComplete canContinue
+          (idx + 1) (used ++ picked) nextTap nextRem nextFirst curAcc
+  else
+    onComplete firstSlice tappedIds removedIds acc
+termination_by picks.size - idx
+
+/-- Total disjoint `CostPick` backtracking driver supporting
+`cfg.stopWhenNoRemainingTapPicks` (`termination_by picks.size - idx`). -/
+def searchDisjointPicksGo {α : Type} (g : Game) (p : PlayerId)
+    (picks : Array CostPick) (cfg : CostPickSearchCfg)
+    (isDone : α → Bool)
+    (onComplete : Array ObjectId → Array ObjectId → Array ObjectId → α → α)
+    (canContinue : Array ObjectId → α → Bool)
+    (idx : Nat) (used tappedIds removedIds firstSlice : Array ObjectId) (acc : α) : α :=
+  if isDone acc || !canContinue tappedIds acc then acc
+  else if hidx : idx < picks.size then
+    if cfg.stopWhenNoRemainingTapPicks &&
         !(picks.extract idx picks.size).any CostPick.isTapPick then
       let remOk :=
-        searchDisjointPicks g p (picks.extract idx picks.size)
+        searchDisjointPicksNoStop g p (picks.extract idx picks.size)
           { cfg with
             used
             preTappedIds := cfg.preTappedIds ++ tappedIds
             stopWhenNoRemainingTapPicks := false }
-          false id (fun _ _ _ _ => true)
+          id (fun _ _ _ _ => true) (fun _ _ => true)
+          0 used #[] #[] #[] false
       if remOk then onComplete firstSlice tappedIds removedIds acc else acc
     else
-      let pick := picks[idx]!
+      let pick := picks[idx]'hidx
       let isTapPick := pick.isTapPick
       let isBfSacPick := pick.isBfSacRemoval
       let isNonBfPick := pick.isNonBfRemoval
-      let laterSacAttachedEquip :=
-        isBfSacPick && (picks.extract (idx + 1) picks.size).any CostPick.isSacrificeEquipmentAttachedToSource
-      let baseCands :=
-        (g.costPickCandidates p cfg.sourceId pick
-          (tapSource := cfg.tapSource)
-          (sacrificeOrExileSource := cfg.sacrificeOrExileSource || laterSacAttachedEquip)
-          (discardOrExileHandSource := cfg.discardOrExileHandSource)).filter fun cid =>
-            !used.contains cid &&
-              !(isTapPick && (cfg.preTappedIds.contains cid || tappedIds.contains cid)) &&
-              !(isBfSacPick && cfg.bfSacReservedIds.contains cid &&
-                (g.findObject? cid).any (·.isOnBattlefield)) &&
-              !(isNonBfPick && cfg.nonBfReservedIds.contains cid &&
-                (g.findObject? cid).any (!·.isOnBattlefield))
-      let cands : Array ObjectId :=
-        match pick with
-        | .custom (.removeCounters _ kind? _) =>
-          baseCands.foldl (fun acc cid =>
-            match g.findObject? cid with
-            | some o => acc ++ Array.replicate (matchingCounterCount o kind?) cid
-            | none => acc) #[]
-        | _ => baseCands
+      let cands := costPickStepCands g p picks cfg idx hidx used tappedIds
       if cands.size < pick.count then acc
       else
         searchCombinations cands pick.count acc isDone fun picked curAcc =>
@@ -121,8 +162,23 @@ partial def searchDisjointPicks {α : Type} (g : Game) (p : PlayerId)
           let nextTap := if isTapPick then tappedIds ++ picked else tappedIds
           let nextRem :=
             if isBfSacPick || isNonBfPick then removedIds ++ picked else removedIds
-          go (idx + 1) (used ++ picked) nextTap nextRem nextFirst curAcc
-  go 0 cfg.used #[] #[] #[] init
+          searchDisjointPicksGo g p picks cfg isDone onComplete canContinue
+            (idx + 1) (used ++ picked) nextTap nextRem nextFirst curAcc
+  else
+    onComplete firstSlice tappedIds removedIds acc
+termination_by picks.size - idx
+
+/-- Unified branch-and-bound disjoint `CostPick` assignment solver shared by
+`ActivationCosts`, `LandsAndMana`, and `Agent` (CR 118.10 / 602.2b). Honors
+`CostPick.isTapPick`, `CostPick.isBfSacRemoval`, `CostPick.isNonBfRemoval`, and
+`.removeCounters` counter multiplicity. Calls `onComplete firstSlice tappedIds removedIds acc`
+for each valid full assignment until `isDone acc` holds. -/
+def searchDisjointPicks {α : Type} (g : Game) (p : PlayerId)
+    (picks : Array CostPick) (cfg : CostPickSearchCfg)
+    (init : α) (isDone : α → Bool)
+    (onComplete : Array ObjectId → Array ObjectId → Array ObjectId → α → α)
+    (canContinue : Array ObjectId → α → Bool := fun _ _ => true) : α :=
+  searchDisjointPicksGo g p picks cfg isDone onComplete canContinue 0 cfg.used #[] #[] #[] init
 
 /-- First valid candidate slice for `picks[0]` (in `cheapestFirst` order) that
 leaves the remaining `picks` payable with distinct objects (CR 602.2b / 118.10). -/
@@ -161,6 +217,49 @@ def costPicksPayable (g : Game) (p : PlayerId) (sourceId : Option ObjectId) (pic
         used, preTappedIds, bfSacReservedIds := sacReservedIds, nonBfReservedIds }
       false id (fun _ _ _ _ => true)
 
+private def crewSuffixPowersGo (powers : Array Nat) :
+    (i : Nat) → i ≤ powers.size → (out : Array Nat) → out.size = powers.size + 1 → Array Nat
+  | 0, _, out, _ => out
+  | k + 1, hk, out, hout =>
+    have hkP : k < powers.size := by omega
+    have hkOut : k < out.size := by omega
+    have hk1Out : k + 1 < out.size := by omega
+    let out' := out.set k (out[k + 1]'hk1Out + powers[k]'hkP) hkOut
+    crewSuffixPowersGo powers k (by omega) out' (by simp [out', hout])
+
+private theorem crewSuffixPowersGo_size (powers : Array Nat) (i : Nat) (hi : i ≤ powers.size)
+    (out : Array Nat) (hout : out.size = powers.size + 1) :
+    (crewSuffixPowersGo powers i hi out hout).size = powers.size + 1 := by
+  induction i generalizing out with
+  | zero => exact hout
+  | succ k ih => exact ih (by omega) _ (by simp [hout])
+
+private def searchCrewSelectionsGo {α : Type} (cands : Array GameObject)
+    (powers : Array Nat) (hpowSz : powers.size = cands.size)
+    (sufPow : Array Nat) (hsufSz : sufPow.size = powers.size + 1)
+    (crewN : Nat) (isDone : α → Bool) (onCrew : Array ObjectId → α → α)
+    (canContinue : Array ObjectId → α → Bool)
+    (idx : Nat) (curPow : Nat) (picked : Array ObjectId) (acc : α) : α :=
+  if isDone acc || !canContinue picked acc then acc
+  else if curPow ≥ crewN then onCrew picked acc
+  else if h : idx < cands.size then
+    have hSufIdx : idx < sufPow.size := by omega
+    if curPow + sufPow[idx]'hSufIdx < crewN then acc
+    else
+      have hPowIdx : idx < powers.size := by omega
+      let pwr := powers[idx]'hPowIdx
+      if pwr == 0 then
+        searchCrewSelectionsGo cands powers hpowSz sufPow hsufSz crewN isDone onCrew canContinue
+          (idx + 1) curPow picked acc
+      else
+        let acc1 := searchCrewSelectionsGo cands powers hpowSz sufPow hsufSz crewN isDone onCrew canContinue
+          (idx + 1) (curPow + pwr) (picked.push (cands[idx]'h).id) acc
+        if isDone acc1 then acc1
+        else searchCrewSelectionsGo cands powers hpowSz sufPow hsufSz crewN isDone onCrew canContinue
+          (idx + 1) curPow picked acc1
+  else acc
+termination_by cands.size - idx
+
 /-- Unified branch-and-bound search over subsets of untapped creatures with total
 effective crew power ≥ `crewN` (`g.effectiveCrewPower`, CR 702.122a), invoking
 `onCrew` for each qualifying subset until `isDone acc` holds. -/
@@ -184,28 +283,11 @@ def searchCrewSelections {α : Type} (g : Game) (p : PlayerId) (vehicleId : Obje
     if canContinue #[] init then onCrew #[] init else init
   else
     let powers := cands.map (fun c => g.effectiveCrewPower c vehicleId)
-    let sufPow : Array Nat := Id.run do
-      let mut out := Array.replicate (cands.size + 1) 0
-      let mut i := cands.size
-      while i > 0 do
-        i := i - 1
-        out := out.set! i (out[i + 1]! + powers[i]!)
-      return out
-    let rec go (idx : Nat) (curPow : Nat) (picked : Array ObjectId) (acc : α) : α :=
-      if isDone acc || !canContinue picked acc then acc
-      else if curPow ≥ crewN then onCrew picked acc
-      else if h : idx ≥ cands.size then acc
-      else if curPow + sufPow[idx]! < crewN then acc
-      else
-        let pwr := powers[idx]!
-        if pwr == 0 then
-          go (idx + 1) curPow picked acc
-        else
-          let acc1 := go (idx + 1) (curPow + pwr) (picked.push cands[idx]!.id) acc
-          if isDone acc1 then acc1
-          else go (idx + 1) curPow picked acc1
-    termination_by cands.size - idx
-    go 0 0 #[] init
+    let sufPow := crewSuffixPowersGo powers powers.size (Nat.le_refl _)
+      (Array.replicate (powers.size + 1) 0) (by simp)
+    searchCrewSelectionsGo cands powers (Array.size_map ..) sufPow
+      (crewSuffixPowersGo_size powers powers.size (Nat.le_refl _) _ (by simp))
+      crewN isDone onCrew canContinue 0 0 #[] init
 
 /-- Find a subset of untapped creatures `p` controls (excluding `vehicleId` when
 `excludeSelf || tapSource`) with total effective crew power at least `crewN`

@@ -25,8 +25,7 @@ private def convokeImproviseStepCosts (cost : ManaCost) (colors? : Option ColorS
   let mut out : Array ManaCost := #[]
   if let some colors := colors? then
     let mut seenSyms : Array ManaSymbol := #[]
-    for i in [0:syms.size] do
-      let s := syms[i]!
+    for (s, i) in syms.zipIdx do
       let matchesCol :=
         match s with
         | .colored c => colors.contains c
@@ -37,18 +36,47 @@ private def convokeImproviseStepCosts (cost : ManaCost) (colors? : Option ColorS
       if matchesCol && !seenSyms.contains s then
         seenSyms := seenSyms.push s
         out := out.push { symbols := without i }
-  if let some i := syms.findIdx? (fun | .generic n => n > 0 | _ => false) then
-    if let .generic n := syms[i]! then
+  match hfind : syms.findIdx? (fun | .generic n => n > 0 | _ => false) with
+  | none => pure ()
+  | some i =>
+    have hi : i < syms.size := (Array.findIdx?_eq_some_iff_getElem.mp hfind).1
+    if let .generic n := syms[i]'hi then
       let reduced : ManaCost :=
         if n == 1 then { symbols := without i }
-        else { symbols := syms.set! i (.generic (n - 1)) }
+        else { symbols := syms.set i (.generic (n - 1)) hi }
       out := out.push reduced
   return out
+
+private def convokeImproviseDfs (g : Game) (p : PlayerId) (spellObj : GameObject)
+    (fromHand : Bool) (castFromZone : Option ZoneKind)
+    (helpers : Array (ObjectId × Option ColorSet × Bool))
+    (idx : Nat) (curCost : ManaCost) (curExcl : Array ObjectId) (budget : Nat) : Bool × Nat :=
+  if g.canPaySpellCostFromSources p spellObj curCost
+      (fromHand := fromHand) (excludeIds := curExcl) (castFromZone := castFromZone) then
+    (true, budget)
+  else if budget == 0 then
+    (false, 0)
+  else if hidx : idx < helpers.size then
+    let (oid, cols?, isManaSrc) := helpers[idx]'hidx
+    let nextExcl := if isManaSrc then curExcl.push oid else curExcl
+    let stepCosts := convokeImproviseStepCosts curCost cols?
+    let (hitTap, remBudget) :=
+      stepCosts.foldl (fun (found, b) c' =>
+        if found || b == 0 then (found, b)
+        else convokeImproviseDfs g p spellObj fromHand castFromZone helpers
+          (idx + 1) c' nextExcl (b - 1)) (false, budget)
+    if hitTap || remBudget == 0 then (hitTap, remBudget)
+    else if isManaSrc || stepCosts.isEmpty then
+      convokeImproviseDfs g p spellObj fromHand castFromZone helpers (idx + 1) curCost curExcl remBudget
+    else (false, remBudget)
+  else
+    (false, budget)
+termination_by helpers.size - idx
 
 /-- Whether `p` can pay `cost` for spell `spellObj` (`face`) using pool + plain
 mana sources plus Convoke (untapped creatures, CR 702.51a) and/or Improvise
 (untapped artifacts, CR 702.126a). -/
-partial def canPaySpellCostWithConvokeImprovise (g : Game) (p : PlayerId)
+def canPaySpellCostWithConvokeImprovise (g : Game) (p : PlayerId)
     (spellObj : GameObject) (face : CardDef) (cost : ManaCost)
     (fromHand : Bool := spellObj.zone == .hand p)
     (excludeIds : Array ObjectId := #[])
@@ -96,26 +124,8 @@ partial def canPaySpellCostWithConvokeImprovise (g : Game) (p : PlayerId)
             let n := Color.all.foldl (fun acc c => if cs.contains c then acc + 1 else acc) 0
             if n == 0 then 90 else n
         let helpers := rawHelpers.qsort (fun a b => helperRank a < helperRank b)
-        let rec dfs (idx : Nat) (curCost : ManaCost) (curExcl : Array ObjectId)
-            (budget : Nat) : Bool × Nat :=
-          if g.canPaySpellCostFromSources p spellObj curCost
-              (fromHand := fromHand) (excludeIds := curExcl) (castFromZone := castFromZone) then
-            (true, budget)
-          else if idx ≥ helpers.size || budget == 0 then
-            (false, budget)
-          else
-            let (oid, cols?, isManaSrc) := helpers[idx]!
-            let nextExcl := if isManaSrc then curExcl.push oid else curExcl
-            let stepCosts := convokeImproviseStepCosts curCost cols?
-            let (hitTap, remBudget) :=
-              stepCosts.foldl (fun (found, b) c' =>
-                if found || b == 0 then (found, b)
-                else dfs (idx + 1) c' nextExcl (b - 1)) (false, budget)
-            if hitTap || remBudget == 0 then (hitTap, remBudget)
-            else if isManaSrc || stepCosts.isEmpty then
-              dfs (idx + 1) curCost curExcl remBudget
-            else (false, remBudget)
-        let (hit, rem) := dfs 0 cost excludeIds 256
+        let (hit, rem) :=
+          convokeImproviseDfs g p spellObj fromHand castFromZone helpers 0 cost excludeIds 256
         hit || rem == 0
 
 /-! ### Non-Plain CR 605 Mana Abilities Reachability -/
@@ -137,13 +147,99 @@ private def zeroOutputManaAbilityChangesState (o : GameObject) (d : ManaAbilityD
     d.isBoast || d.isExhaust || d.isPowerUp ||
     (d.removeAnyNumberPlusOne && o.status.plusOnePlusOne > 0)
 
+private def searchNonPlainEffChoices (s : PreparedManaSource) (hs : s.Valid)
+    (curVec : ManaVec) (hcur : curVec.Valid) (tappedIds : Array ObjectId)
+    (cont : (v : ManaVec) → v.Valid → Array ObjectId → Bool) (j : Nat) : Bool :=
+  if hj : j < s.spendableChoices.size then
+    let entry := s.spendableChoices[j]'hj
+    have hentry := hs.2.1 entry (Array.getElem_mem hj)
+    if cont (manaVecAdd curVec entry.1 hcur hentry.1)
+        (manaVecAdd_valid curVec entry.1 hcur hentry.1) (tappedIds.push s.obj.id) then
+      true
+    else
+      searchNonPlainEffChoices s hs curVec hcur tappedIds cont (j + 1)
+  else false
+termination_by s.spendableChoices.size - j
+
+private def searchNonPlainEffCost (picksOkWith : Array ObjectId → Bool)
+    (pcEff : ParsedManaCost) (hpcEff : pcEff.Valid)
+    (freeArr : Array PreparedManaSource) (hfree : ∀ s ∈ freeArr, s.Valid)
+    (critArr : Array PreparedManaSource) (hcrit : ∀ s ∈ critArr, s.Valid)
+    (idx : Nat) (curVec : ManaVec) (hcur : curVec.Valid)
+    (tappedIds : Array ObjectId) : Bool :=
+  if !picksOkWith tappedIds then false
+  else if canPayPrepared curVec hcur freeArr hfree pcEff hpcEff then true
+  else
+    let rem := critArr.extract idx critArr.size
+    have hrem : ∀ s ∈ rem ++ freeArr, s.Valid := by
+      intro s hs
+      rcases Array.mem_append.mp hs with h1 | h2
+      · have hmem : s ∈ critArr := by
+          rw [Array.mem_def] at h1 ⊢
+          rw [Array.toList_extract] at h1
+          exact List.mem_of_mem_drop (List.mem_of_mem_take h1)
+        exact hcrit s hmem
+      · exact hfree s h2
+    if !canPayPrepared curVec hcur (rem ++ freeArr) hrem pcEff hpcEff then false
+    else if hidx : idx < critArr.size then
+      let s := critArr[idx]'hidx
+      have hs : s.Valid := hcrit s (Array.getElem_mem hidx)
+      searchNonPlainEffChoices s hs curVec hcur tappedIds
+        (fun nextVec hnextVec nextTapped =>
+          searchNonPlainEffCost picksOkWith pcEff hpcEff freeArr hfree critArr hcrit
+            (idx + 1) nextVec hnextVec nextTapped) 0 ||
+        searchNonPlainEffCost picksOkWith pcEff hpcEff freeArr hfree critArr hcrit
+          (idx + 1) curVec hcur tappedIds
+    else false
+termination_by critArr.size - idx
+
+private def canPayNonPlainEffCost (g : Game) (p : PlayerId) (prop? : Option ProposedSpell)
+    (o : GameObject) (d : ManaAbilityDef) (effCost : ManaCost)
+    (effSrcs : Array (GameObject × Array ManaType))
+    (picksOkWith : Array ObjectId → Bool) : Bool :=
+  let spendEff := g.withSpendAsAnyColor p
+    (ManaSpend.forAbility (g.types o) (g.supertypes o) (g.subtypes o)) (forSource? := some o.id)
+  let pcEff := parseManaCost effCost spendEff
+  have hpcEff : pcEff.Valid := parseManaCost_valid effCost spendEff
+  let poolEffVec := (g.player p).manaPool.spendableVec spendEff
+  have hpoolEff : poolEffVec.Valid := ManaPool.spendableVec_valid (g.player p).manaPool spendEff
+  let preparedEff := prepareSourcesValid g effSrcs effCost spendEff none false
+  have hprepEff : ∀ s ∈ preparedEff, s.Valid :=
+    prepareSourcesValid_valid g effSrcs effCost spendEff none false
+  if picksOkWith (preparedEff.map (·.obj.id)) then
+    (g.player p).manaPool.canPay effCost spendEff ||
+      canPayPrepared poolEffVec hpoolEff preparedEff hprepEff pcEff hpcEff
+  else
+    let (propAllPicks, propSacSrc, propDiscSrc) :=
+      match prop? with
+      | some prop => proposalPostManaCritInfo prop
+      | none => (#[], false, false)
+    let isCrit (s : GameObject) : Bool :=
+      g.isCreature s || g.isArtifact s ||
+        (d.tap && s.id == o.id) ||
+        d.picks.any (fun pk =>
+          match pk with
+          | .custom (.tapObjects ..) | .custom (.or _) =>
+            g.costPickAllows p (some o.id) pk s
+              (tapSource := d.tap)
+              (sacrificeOrExileSource := d.sacrificeSelf || d.exileSelf)
+              (discardOrExileHandSource := d.discardSelf || d.exileSelfFromHand)
+          | _ => false) ||
+        prop?.any (fun prop =>
+          isCriticalPostManaSource g p prop propAllPicks propSacSrc propDiscSrc s)
+    let part := partitionPrepared (fun (s : PreparedManaSource) => isCrit s.obj) preparedEff 0 #[] #[]
+    have hpart := partitionPrepared_valid (fun (s : PreparedManaSource) => isCrit s.obj)
+      preparedEff hprepEff 0 #[] #[] (by intro _ h; simp at h) (by intro _ h; simp at h)
+    searchNonPlainEffCost picksOkWith pcEff hpcEff part.2 hpart.2 part.1 hpart.1
+      0 poolEffVec hpoolEff #[]
+
 /-- Whether `p` currently controls a usable non-plain CR 605 mana ability
 (`!isPlainTapManaAbilityDef`, such as Treasures, life/mana filter lands, or
 counter-removal mana abilities). When `prop? = some prop`, also requires that
 the source is not reserved for `prop`'s non-mana costs and that the ability can
 produce mana covering `prop.cost` (or another usable mana ability's mana cost),
 or spend pool mana when `includePoolSpending` is true. -/
-partial def hasUsableNonPlainManaAbility (g : Game) (p : PlayerId)
+def hasUsableNonPlainManaAbility (g : Game) (p : PlayerId)
     (prop? : Option ProposedSpell := none)
     (includePoolSpending : Bool := false) : Bool :=
   let sinceIdx := (g.targetProposalCheckpoint?.map (·.eventsSize)).getD g.events.size
@@ -333,53 +429,13 @@ partial def hasUsableNonPlainManaAbility (g : Game) (p : PlayerId)
   let canPayEffCost (o : GameObject) (d : ManaAbilityDef) (effCost : ManaCost) : Bool :=
     if !effCost.includesManaPayment then true
     else
-      let spendEff := g.withSpendAsAnyColor p
-        (ManaSpend.forAbility (g.types o) (g.supertypes o) (g.subtypes o)) (forSource? := some o.id)
       let effSrcs :=
         plainManaSrcs.filter fun (src, _) =>
           !(d.tap && src.id == o.id) && !propTapReservedIds.contains src.id
-      let picksOkWith (extraTapped : Array ObjectId) : Bool :=
-        existsValidDCrewAndPicks o d extraTapped
-      let pcEff := parseManaCost effCost spendEff
-      let poolEffVec := (g.player p).manaPool.spendableVec spendEff
-      let preparedEff := effSrcs.filterMap fun (src, types) =>
-        g.prepareManaSource src types effCost spendEff none (needSingleTapResolution := false)
-      if picksOkWith (preparedEff.map (·.obj.id)) then
-        (g.player p).manaPool.canPay effCost spendEff || canPayPrepared poolEffVec preparedEff pcEff
-      else
-        let (propAllPicks, propSacSrc, propDiscSrc) :=
-          match prop? with
-          | some prop => proposalPostManaCritInfo prop
-          | none => (#[], false, false)
-        let isCrit (s : GameObject) : Bool :=
-          g.isCreature s || g.isArtifact s ||
-            (d.tap && s.id == o.id) ||
-            d.picks.any (fun pk =>
-              match pk with
-              | .custom (.tapObjects ..) | .custom (.or _) =>
-                g.costPickAllows p (some o.id) pk s
-                  (tapSource := d.tap)
-                  (sacrificeOrExileSource := d.sacrificeSelf || d.exileSelf)
-                  (discardOrExileHandSource := d.discardSelf || d.exileSelfFromHand)
-              | _ => false) ||
-            prop?.any (fun prop =>
-              isCriticalPostManaSource g p prop propAllPicks propSacSrc propDiscSrc s)
-        let (critArr, freeArr) := preparedEff.partition (fun (s : PreparedManaSource) => isCrit s.obj)
-        let rec searchEff (idx : Nat) (curVec : ManaVec) (tappedIds : Array ObjectId) : Bool :=
-          if !picksOkWith tappedIds then false
-          else if canPayPrepared curVec freeArr pcEff then true
-          else
-            let rem := critArr.extract idx critArr.size
-            if !canPayPrepared curVec (rem ++ freeArr) pcEff then false
-            else if h : idx ≥ critArr.size then false
-            else
-              let s := critArr[idx]
-              s.spendableChoices.any (fun (v, _, _) =>
-                searchEff (idx + 1) (manaVecAdd curVec v) (tappedIds.push s.obj.id)) ||
-                searchEff (idx + 1) curVec tappedIds
-        searchEff 0 poolEffVec #[]
+      canPayNonPlainEffCost g p prop? o d effCost effSrcs
+        (fun extraTapped => existsValidDCrewAndPicks o d extraTapped)
   let hasProducibleChoice (o : GameObject) (d : ManaAbilityDef) (effCost : ManaCost) : Bool :=
-    !(d.allChoicesFor (fun ts => if ts.size > 1 then #[ts[0]!] else ts)).isEmpty ||
+    !(d.allChoicesFor (fun ts => if h : 1 < ts.size then #[ts[0]'(by omega)] else ts)).isEmpty ||
       d.extraEffect?.isSome || d.modeChoices.any (·.output?.isNone) ||
       (prop?.isNone && manaAbilityAllowsZeroOutput d && zeroOutputManaAbilityChangesState o d effCost) ||
       (includePoolSpending && effCost.includesManaPayment &&

@@ -75,11 +75,10 @@ def payCostPickItemsCheckedCore (g : Game) (p : PlayerId) (abilityId sourceId : 
       | .custom (.removeCounters _ none _) =>
         counterKinds.isEmpty ||
           (counterKinds.size == ids.size &&
-            (List.range ids.size).all fun i =>
-              let id := ids[i]!
-              let k := counterKinds[i]!
-              let neededK := (List.range ids.size).foldl (fun acc j =>
-                if ids[j]! == id && counterKinds[j]! == k then acc + 1 else acc) 0
+            let pairs := ids.zip counterKinds
+            pairs.all fun (id, k) =>
+              let neededK := pairs.foldl (fun acc (id', k') =>
+                if id' == id && k' == k then acc + 1 else acc) 0
               (g.findObject? id).any (fun o => o.status.counterCount k >= neededK))
       | _ => true
     if g.over || !g.stillInGame p || !ids.all (itemPayable g) || !counterKindsPayable then
@@ -89,10 +88,9 @@ def payCostPickItemsCheckedCore (g : Game) (p : PlayerId) (abilityId sourceId : 
       let run (g : Game) : Game × Bool := Id.run do
         let name := (g.player p).name
         let mut g := g
-        for i in [0:ids.size] do
+        for (id, i) in ids.zipIdx do
           if g.over || !g.stillInGame p then
             return (if g.currentBatch.isNone then abortOrNoop g else g, false)
-          let id := ids[i]!
           match g.findObject? id with
           | none =>
             return (if g.currentBatch.isNone then abortOrNoop g else g, false)
@@ -553,11 +551,10 @@ def validateRemoveCountersPick (g : Game) (p : PlayerId) (sourceId : Option Obje
   if kind?.isNone && !counterKinds.isEmpty then
     if counterKinds.size != ids.size then
       throw "Choose a counter kind to remove"
-    for i in [0:ids.size] do
-      let id := ids[i]!
-      let k := counterKinds[i]!
-      let neededK := (List.range ids.size).foldl (fun acc j =>
-        if ids[j]! == id && counterKinds[j]! == k then acc + 1 else acc) 0
+    let pairs := ids.zip counterKinds
+    for (id, k) in pairs do
+      let neededK := pairs.foldl (fun acc (id', k') =>
+        if id' == id && k' == k then acc + 1 else acc) 0
       let some o := g.findObject? id | throw "no such object"
       if o.status.counterCount k < neededK then
         throw s!"{g.name o} doesn't have {k.countersPhrase neededK} to remove"

@@ -45,16 +45,16 @@ def ManaSpentInterest.isEmpty (i : ManaSpentInterest) : Bool :=
   !i.fromTreasure && i.fromSourceIds.isEmpty && i.colors.isEmpty &&
     !i.anyAmount && !i.anyColorCount && i.riders.isEmpty
 
-private def pushUnique {α : Type} [BEq α] (xs : Array α) (x : α) : Array α :=
+def ManaSpentInterest.pushUnique {α : Type} [BEq α] (xs : Array α) (x : α) : Array α :=
   if xs.contains x then xs else xs.push x
 
 def ManaSpentInterest.merge (a b : ManaSpentInterest) : ManaSpentInterest :=
   { fromTreasure := a.fromTreasure || b.fromTreasure
-    fromSourceIds := b.fromSourceIds.foldl pushUnique a.fromSourceIds
-    colors := b.colors.foldl pushUnique a.colors
+    fromSourceIds := b.fromSourceIds.foldl ManaSpentInterest.pushUnique a.fromSourceIds
+    colors := b.colors.foldl ManaSpentInterest.pushUnique a.colors
     anyAmount := a.anyAmount || b.anyAmount
     anyColorCount := a.anyColorCount || b.anyColorCount
-    riders := b.riders.foldl pushUnique a.riders }
+    riders := b.riders.foldl ManaSpentInterest.pushUnique a.riders }
 
 /-- Merge a precompiled `StaticManaSpentInterest` into `acc`, binding
 `fromSource` to `owner?` when present. -/
@@ -65,12 +65,14 @@ def ManaSpentInterest.mergeStatic (acc : ManaSpentInterest) (owner? : Option Obj
     { fromTreasure := acc.fromTreasure || s.fromTreasure
       fromSourceIds :=
         match owner? with
-        | some id => if s.fromSource then pushUnique acc.fromSourceIds id else acc.fromSourceIds
+        | some id =>
+          if s.fromSource then ManaSpentInterest.pushUnique acc.fromSourceIds id
+          else acc.fromSourceIds
         | none => acc.fromSourceIds
-      colors := s.colors.foldl pushUnique acc.colors
+      colors := s.colors.foldl ManaSpentInterest.pushUnique acc.colors
       anyAmount := acc.anyAmount || s.anyAmount
       anyColorCount := acc.anyColorCount || s.anyColorCount
-      riders := s.riders.foldl pushUnique acc.riders }
+      riders := s.riders.foldl ManaSpentInterest.pushUnique acc.riders }
 
 /-- Whether spending mana with a `.cantBeCountered` rider changes the outcome of
 paying for `prop?` by granting `.uncounterableThisCast` (CR 106.6). -/
@@ -93,11 +95,11 @@ def creatureSpellRiderMatters (g : Game) (spend : ManaSpend)
     | some prop =>
       prop.kind == .spell && (g.findObject? prop.spellId).any g.isCreature
 
-private partial def modIsLayer3Or6 : ContinuousModification → Bool
-  | .grantKeywords _ | .loseKeywords _ | .grantActivated _ | .grantTriggered _
-  | .grantStatic _ | .copyActivatedFrom _ | .loseAllAbilities | .becomeCopyOf .. => true
-  | .all mods => mods.any modIsLayer3Or6
-  | _ => false
+private def modIsLayer3Or6 : ContinuousModification → Bool :=
+  modAnyLeaf fun
+    | .grantKeywords _ | .loseKeywords _ | .grantActivated _ | .grantTriggered _
+    | .grantStatic _ | .copyActivatedFrom _ | .loseAllAbilities | .becomeCopyOf .. => true
+    | _ => false
 
 /-- Aggregate all `ManaSpentPred` and `ValueExpr.manaSpent` interests across the
 proposed spell, all live objects in active zones, waiting triggers,
@@ -367,10 +369,54 @@ private def sameLeftoverPool (a b : ManaPool) : Bool :=
   ua.size == ub.size &&
     ua.all (fun x => (ua.filter (· == x)).size == (ub.filter (· == x)).size)
 
+private def anyDistinctPermGo (blocks : Array (Array ManaUnit))
+    (onPerm : Array (Array ManaUnit) → Bool) :
+    Nat → Array (Array ManaUnit) → Nat → Nat → Bool × Nat
+  | _, _, _, 0 => (true, 0)
+  | 0, chosen, _, rem => (onPerm chosen, rem - 1)
+  | left + 1, chosen, usedMask, rem => Id.run do
+    let mut r := rem
+    let mut tried : Array (Array ManaUnit) := #[]
+    for i in List.finRange blocks.size do
+      if !maskBit usedMask i.val then
+        let blk := blocks[i.val]'i.isLt
+        if !tried.contains blk then
+          tried := tried.push blk
+          let (hit, r') :=
+            anyDistinctPermGo blocks onPerm left (chosen.push blk) (usedMask ||| (1 <<< i.val)) r
+          if hit then return (true, r')
+          r := r'
+    return (false, r)
+
+private def canExtraPlainDfs (g : Game) (prop? : Option (PlayerId × ProposedSpell))
+    (extraEntries : Array (GameObject × Array TapManaChoice))
+    (flips : Array (Array ManaUnit) → Bool) (maxDepth : Nat)
+    (idx depth : Nat) (curExtra : Array (Array ManaUnit))
+    (usedIds : Array ObjectId) (budget : Nat) : Bool × Nat :=
+  if budget == 0 then (false, 0)
+  else if depth ≥ maxDepth then (false, budget)
+  else if hidx : idx < extraEntries.size then
+    let (src, cs) := extraEntries[idx]'hidx
+    let nextIds := usedIds.push src.id
+    let (hitTake, remBudget) :=
+      if prop?.all (fun (p, prop) => g.tapPreservesPostManaCosts p prop nextIds) then
+        cs.foldl (fun (found, b) ch =>
+          if found || b == 0 then (found, b)
+          else
+            let nextExtra := curExtra.push (ch.applyToPool {}).units
+            if flips nextExtra then (true, b - 1)
+            else canExtraPlainDfs g prop? extraEntries flips maxDepth
+              (idx + 1) (depth + 1) nextExtra nextIds (b - 1)) (false, budget)
+      else (false, budget)
+    if hitTake || remBudget == 0 then (hitTake, remBudget)
+    else canExtraPlainDfs g prop? extraEntries flips maxDepth (idx + 1) depth curExtra usedIds remBudget
+  else (false, budget)
+termination_by extraEntries.size - idx
+
 /-- Whether tapping one or more cost-preserving extra plain sources in
 `allSources \ baseIds` alongside `minSubBlocks` on top of `initPool` can change
 `SpellManaOutcome` away from `outcome0` (CR 106.6). -/
-partial def canExtraPlainSourcesChangeOutcome (g : Game) (initPool : ManaPool)
+def canExtraPlainSourcesChangeOutcome (g : Game) (initPool : ManaPool)
     (minSubBlocks : Array (Array ManaUnit)) (cost : ManaCost)
     (allSources : Array (GameObject × Array ManaType))
     (baseIds : Array ObjectId) (spend : ManaSpend)
@@ -406,27 +452,9 @@ partial def canExtraPlainSourcesChangeOutcome (g : Game) (initPool : ManaPool)
             checkBlocks (base.extract 0 pos ++ #[ex] ++ base.extract pos k)
       let anyDistinctPermWithinBudget (blocks : Array (Array ManaUnit)) (budget : Nat)
           (onPerm : Array (Array ManaUnit) → Bool) : Bool :=
-        let n := blocks.size
-        let rec go (chosen : Array (Array ManaUnit)) (usedMask : Nat) (rem : Nat) : Bool × Nat :=
-          if rem == 0 then
-            (true, 0)
-          else if chosen.size == n then
-            (onPerm chosen, rem - 1)
-          else Id.run do
-            let mut r := rem
-            let mut tried : Array (Array ManaUnit) := #[]
-            for i in [0:n] do
-              if !maskBit usedMask i then
-                let blk := blocks[i]!
-                if !tried.contains blk then
-                  tried := tried.push blk
-                  let (hit, r') := go (chosen.push blk) (usedMask ||| (1 <<< i)) r
-                  if hit then return (true, r')
-                  r := r'
-            return (false, r)
-        (go #[] 0 budget).1
-      if extraBlocks.size == 1 then
-        let ex := extraBlocks[0]!
+        (anyDistinctPermGo blocks onPerm blocks.size #[] 0 budget).1
+      if h1 : extraBlocks.size = 1 then
+        let ex := extraBlocks[0]'(by omega)
         if minSubBlocks.size ≤ 1 then
           testBaseWithSingleExtra minSubBlocks ex
         else
@@ -552,28 +580,21 @@ partial def canExtraPlainSourcesChangeOutcome (g : Game) (initPool : ManaPool)
       if greedyFlips then true
       else
         let maxDepth := min extraEntries.size (max 2 cost.manaValue)
-        let rec dfs (idx depth : Nat) (curExtra : Array (Array ManaUnit))
-            (usedIds : Array ObjectId) (budget : Nat) : Bool × Nat :=
-          if budget == 0 then (false, 0)
-          else if depth ≥ maxDepth || idx ≥ extraEntries.size then (false, budget)
-          else
-            let (src, cs) := extraEntries[idx]!
-            let nextIds := usedIds.push src.id
-            let (hitTake, remBudget) :=
-              if prop?.all (fun (p, prop) => g.tapPreservesPostManaCosts p prop nextIds) then
-                cs.foldl (fun (found, b) ch =>
-                  if found || b == 0 then (found, b)
-                  else
-                    let nextExtra := curExtra.push (ch.applyToPool {}).units
-                    if flips nextExtra then (true, b - 1)
-                    else dfs (idx + 1) (depth + 1) nextExtra nextIds (b - 1)) (false, budget)
-              else (false, budget)
-            if hitTake || remBudget == 0 then (hitTake, remBudget)
-            else dfs (idx + 1) depth curExtra usedIds remBudget
-        let (hit, remBudget) := dfs 0 0 #[] baseIds 256
+        let (hit, remBudget) :=
+          canExtraPlainDfs g prop? extraEntries flips maxDepth 0 0 #[] baseIds 256
         hit || remBudget == 0
 
-private partial def minSubOrderFlips (g : Game) (initPool : ManaPool)
+private def minSubPermSearch (blocks : Array (Array ManaUnit))
+    (testOrder : Array (Array ManaUnit) → Bool) :
+    Nat → Array (Array ManaUnit) → Nat → Bool
+  | 0, chosen, _ => testOrder chosen
+  | left + 1, chosen, usedMask =>
+    (List.finRange blocks.size).any fun i =>
+      if maskBit usedMask i.val then false
+      else minSubPermSearch blocks testOrder left
+        (chosen.push (blocks[i.val]'i.isLt)) (usedMask ||| (1 <<< i.val))
+
+private def minSubOrderFlips (g : Game) (initPool : ManaPool)
     (blocks : Array (Array ManaUnit)) (cost : ManaCost) (spend : ManaSpend)
     (activeProp? : Option ProposedSpell) (left0 : ManaPool)
     (out0 : SpellManaOutcome) : Bool :=
@@ -587,31 +608,80 @@ private partial def minSubOrderFlips (g : Game) (initPool : ManaPool)
   let k := blocks.size
   if k < 2 || left0.units.isEmpty then false
   else if k ≤ 4 then
-    let rec permSearch (chosen : Array (Array ManaUnit)) (usedMask : Nat) : Bool :=
-      if chosen.size == k then
-        testOrder chosen
-      else
-        (List.range k).any fun i =>
-          if maskBit usedMask i then false
-          else permSearch (chosen.push blocks[i]!) (usedMask ||| (1 <<< i))
-    permSearch #[] 0
+    minSubPermSearch blocks testOrder blocks.size #[] 0
   else Id.run do
     if testOrder blocks.reverse then return true
-    for j in [0:k] do
-      let bj := blocks[j]!
-      let rest := blocks.extract 0 j ++ blocks.extract (j + 1) k
-      if j > 0 && testOrder (#[bj] ++ rest) then return true
-      if j + 1 < k && testOrder (rest.push bj) then return true
+    for j in List.finRange blocks.size do
+      let bj := blocks[j.val]'j.isLt
+      let rest := blocks.extract 0 j.val ++ blocks.extract (j.val + 1) blocks.size
+      if j.val > 0 && testOrder (#[bj] ++ rest) then return true
+      if j.val + 1 < blocks.size && testOrder (rest.push bj) then return true
     let mut swaps := 0
-    for i in [0:k] do
-      for j in [i + 1:k] do
-        if blocks[i]! != blocks[j]! && swaps < 64 then
-          swaps := swaps + 1
-          let swapped := (blocks.set! i blocks[j]!).set! j blocks[i]!
-          if testOrder swapped then return true
+    for i in List.finRange blocks.size do
+      for j in List.finRange blocks.size do
+        if i.val < j.val then
+          let bi := blocks[i.val]'i.isLt
+          let bj := blocks[j.val]'j.isLt
+          if bi != bj && swaps < 64 then
+            swaps := swaps + 1
+            let b1 := blocks.set i.val bj i.isLt
+            let swapped := b1.set j.val bi (by simp [b1])
+            if testOrder swapped then return true
     return false
 
-private partial def uniqueSubsetHasUniqueOutcome (g : Game) (pool : ManaPool) (cost : ManaCost)
+private def sameBlockSeq (a b : Array (Array ManaUnit)) : Bool :=
+  if hsz : a.size = b.size then
+    (List.finRange a.size).all fun i =>
+      sameLeftoverPool { units := a[i.val]'i.isLt } { units := b[i.val]'(hsz ▸ i.isLt) }
+  else false
+
+private def collectUniqueOutcomes (g : Game) (pool : ManaPool) (cost : ManaCost)
+    (spend : ManaSpend) (activeProp? : Option ProposedSpell)
+    (needReps : Bool) (minUnits : Nat)
+    (srcArr : Array (GameObject × Array TapManaChoice × Nat))
+    (sufMax : Array Nat) (hsuf : sufMax.size = srcArr.size + 1)
+    (curPool : ManaPool) (addedBlocks : Array (Array ManaUnit)) (idx : Nat)
+    (outcomes : Array (ManaPool × SpellManaOutcome))
+    (repAdded : Array (Array (Array ManaUnit)))
+    (repOverflow : Bool) (budget : Nat) :
+    Array (ManaPool × SpellManaOutcome) × Array (Array (Array ManaUnit)) × Bool × Nat :=
+  if outcomes.size ≥ 2 || repOverflow || budget == 0 then
+    (outcomes, repAdded, repOverflow, budget)
+  else if hidx : idx < srcArr.size then
+    if curPool.total + sufMax[idx]'(by omega) < minUnits then
+      (outcomes, repAdded, repOverflow, budget)
+    else
+      let (_, cs, _) := srcArr[idx]'hidx
+      cs.foldl (fun (acc, reps, ov, b) (ch : TapManaChoice) =>
+        if acc.size ≥ 2 || ov || b == 0 then (acc, reps, ov, b)
+        else
+          let blk := (ch.applyToPool {}).units
+          collectUniqueOutcomes g pool cost spend activeProp? needReps minUnits srcArr sufMax hsuf
+            (ch.applyToPool curPool) (addedBlocks.push blk) (idx + 1) acc reps ov b)
+        (outcomes, repAdded, repOverflow, budget)
+  else
+    match curPool.payUnits? cost spend with
+    | none => (outcomes, repAdded, repOverflow, budget - 1)
+    | some (leftPool, spentUnits) =>
+      let rOut := spellManaOutcome g spend activeProp? spentUnits
+      if addedBlocks.size ≥ 2 && !leftPool.units.isEmpty &&
+          minSubOrderFlips g pool addedBlocks cost spend activeProp? leftPool rOut then
+        (outcomes, repAdded, true, budget - 1)
+      else
+        let (repAdded, repOverflow) :=
+          if !needReps || repAdded.any (fun a => sameBlockSeq a addedBlocks) then
+            (repAdded, repOverflow)
+          else if repAdded.size < 64 then
+            (repAdded.push addedBlocks, repOverflow)
+          else
+            (repAdded, true)
+        if outcomes.any (fun (lp, ro) => ro == rOut && sameLeftoverPool lp leftPool) then
+          (outcomes, repAdded, repOverflow, budget - 1)
+        else
+          (outcomes.push (leftPool, rOut), repAdded, repOverflow, budget - 1)
+termination_by srcArr.size - idx
+
+private def uniqueSubsetHasUniqueOutcome (g : Game) (pool : ManaPool) (cost : ManaCost)
     (allSources minSub : Array (GameObject × Array ManaType))
     (spend : ManaSpend := {})
     (prop? : Option (PlayerId × ProposedSpell) := none) : Bool :=
@@ -642,54 +712,12 @@ private partial def uniqueSubsetHasUniqueOutcome (g : Game) (pool : ManaPool) (c
       (maxZeroReps? := some maxZeroReps) (needSingleTapResolution := false)
     let maxOut := cs.foldl (fun m (ch : TapManaChoice) => max m ch.totalSize) 0
     (src, cs, maxOut)
-  let sufMax : Array Nat := Id.run do
-    let mut out := Array.replicate (srcArr.size + 1) 0
-    let mut i := srcArr.size
-    while i > 0 do
-      i := i - 1
-      out := out.set! i (srcArr[i]!.2.2 + out[i + 1]!)
-    return out
-  let sameBlockSeq (a b : Array (Array ManaUnit)) : Bool :=
-    a.size == b.size &&
-      (List.range a.size).all fun i =>
-        sameLeftoverPool { units := a[i]! } { units := b[i]! }
-  let rec collect (curPool : ManaPool) (addedBlocks : Array (Array ManaUnit)) (idx : Nat)
-      (outcomes : Array (ManaPool × SpellManaOutcome)) (repAdded : Array (Array (Array ManaUnit)))
-      (repOverflow : Bool) (budget : Nat) :
-      Array (ManaPool × SpellManaOutcome) × Array (Array (Array ManaUnit)) × Bool × Nat :=
-    if outcomes.size ≥ 2 || repOverflow || budget == 0 then
-      (outcomes, repAdded, repOverflow, budget)
-    else if idx ≥ srcArr.size then
-      match curPool.payUnits? cost spend with
-      | none => (outcomes, repAdded, repOverflow, budget - 1)
-      | some (leftPool, spentUnits) =>
-        let rOut := spellManaOutcome g spend activeProp? spentUnits
-        if addedBlocks.size ≥ 2 && !leftPool.units.isEmpty &&
-            minSubOrderFlips g pool addedBlocks cost spend activeProp? leftPool rOut then
-          (outcomes, repAdded, true, budget - 1)
-        else
-          let (repAdded, repOverflow) :=
-            if !needReps || repAdded.any (fun a => sameBlockSeq a addedBlocks) then
-              (repAdded, repOverflow)
-            else if repAdded.size < 64 then
-              (repAdded.push addedBlocks, repOverflow)
-            else
-              (repAdded, true)
-          if outcomes.any (fun (lp, ro) => ro == rOut && sameLeftoverPool lp leftPool) then
-            (outcomes, repAdded, repOverflow, budget - 1)
-          else
-            (outcomes.push (leftPool, rOut), repAdded, repOverflow, budget - 1)
-    else if curPool.total + sufMax[idx]! < minUnits then
-      (outcomes, repAdded, repOverflow, budget)
-    else
-      let (_, cs, _) := srcArr[idx]!
-      cs.foldl (fun (acc, reps, ov, b) (ch : TapManaChoice) =>
-        if acc.size ≥ 2 || ov || b == 0 then (acc, reps, ov, b)
-        else
-          let blk := (ch.applyToPool {}).units
-          collect (ch.applyToPool curPool) (addedBlocks.push blk) (idx + 1) acc reps ov b)
-        (outcomes, repAdded, repOverflow, budget)
-  let (outcomes, repAdded, repOverflow, remBudget) := collect pool #[] 0 #[] #[] false 4096
+  let sufMax := buildSuffixSums srcArr.size (fun i hi => (srcArr[i]'hi).2.2)
+  have hsuf : sufMax.size = srcArr.size + 1 :=
+    buildSuffixSums_size srcArr.size (fun i hi => (srcArr[i]'hi).2.2)
+  let (outcomes, repAdded, repOverflow, remBudget) :=
+    collectUniqueOutcomes g pool cost spend activeProp? needReps minUnits srcArr sufMax hsuf
+      pool #[] 0 #[] #[] false 4096
   if remBudget == 0 || repOverflow then false
   else
     match outcomes with
@@ -701,6 +729,38 @@ private partial def uniqueSubsetHasUniqueOutcome (g : Game) (pool : ManaPool) (c
           canExtraPlainSourcesChangeOutcome g pool minSubBlocks cost allSources minSubIds
             spend prop? outcome0
     | _ => false
+
+private def collectPreparedAt (n : Nat) (indexed : Array (Option PreparedManaSource))
+    (hsize : indexed.size = n) (indices : Array (Fin n)) (idx : Nat)
+    (acc : Array PreparedManaSource) : Array PreparedManaSource :=
+  if hi : idx < indices.size then
+    let k := indices[idx]'hi
+    match indexed[k.val]'(by omega) with
+    | some s => collectPreparedAt n indexed hsize indices (idx + 1) (acc.push s)
+    | none => collectPreparedAt n indexed hsize indices (idx + 1) acc
+  else acc
+termination_by indices.size - idx
+
+private theorem collectPreparedAt_valid (n : Nat) (indexed : Array (Option PreparedManaSource))
+    (hsize : indexed.size = n)
+    (hvalid : ∀ (k : Fin n) (s : PreparedManaSource), indexed[k.val]'(by omega) = some s → s.Valid)
+    (indices : Array (Fin n)) (idx : Nat) (acc : Array PreparedManaSource)
+    (hacc : ∀ s ∈ acc, s.Valid) :
+    ∀ s ∈ collectPreparedAt n indexed hsize indices idx acc, s.Valid := by
+  unfold collectPreparedAt
+  split
+  · rename_i hi
+    dsimp only
+    split
+    · rename_i s hsEq
+      apply collectPreparedAt_valid n indexed hsize hvalid indices (idx + 1) _
+      intro x hx
+      rcases Array.mem_push.mp hx with h1 | rfl
+      · exact hacc x h1
+      · exact hvalid (indices[idx]'hi) x hsEq
+    · exact collectPreparedAt_valid n indexed hsize hvalid indices (idx + 1) acc hacc
+  · exact hacc
+termination_by indices.size - idx
 
 /-- The unique inclusion-minimal non-empty set of sources that can pay `cost`,
 if any, computed via exact $O(|P|)$ forced-source probing with equivalence-class
@@ -719,26 +779,39 @@ def uniquePayingSourceSet (g : Game) (pool : ManaPool) (cost : ManaCost)
   else
     let activeProp? := prop?.map (·.2)
     let pc := parseManaCost cost spend
+    have hpc : pc.Valid := parseManaCost_valid cost spend
     let poolVec := pool.spendableVec spend
-    let indexedPrepared : Array (Nat × Option PreparedManaSource) :=
-      (List.range sources.size).toArray.map fun i =>
-        let (src, types) := sources[i]!
-        (i, g.prepareManaSource src types cost spend activeProp? (needSingleTapResolution := false))
-    let preparedAt (indices : Array Nat) : Array PreparedManaSource :=
-      indices.filterMap fun i => indexedPrepared[i]!.2
-    let subOkIndices (indices : Array Nat) : Bool :=
-      let ids := indices.map (fun i => sources[i]!.1.id)
+    have hpoolVec : poolVec.Valid := ManaPool.spendableVec_valid pool spend
+    let indexedPrepared : Array (Option PreparedManaSource) :=
+      sources.map fun (src, types) =>
+        g.prepareManaSource src types cost spend activeProp? (needSingleTapResolution := false)
+    have hidxSize : indexedPrepared.size = sources.size := by simp [indexedPrepared]
+    have hidxValid : ∀ (k : Fin sources.size) (s : PreparedManaSource),
+        indexedPrepared[k.val]'(by omega) = some s → s.Valid := by
+      intro k s hsEq
+      simp only [indexedPrepared, Array.getElem_map] at hsEq
+      exact prepareManaSource_valid g (sources[k.val]'k.isLt).1 (sources[k.val]'k.isLt).2
+        cost spend activeProp? false s hsEq
+    let preparedAt (indices : Array (Fin sources.size)) : Array PreparedManaSource :=
+      collectPreparedAt sources.size indexedPrepared hidxSize indices 0 #[]
+    have preparedAt_valid (indices : Array (Fin sources.size)) :
+        ∀ s ∈ preparedAt indices, s.Valid :=
+      collectPreparedAt_valid sources.size indexedPrepared hidxSize hidxValid indices 0 #[]
+        (by intro _ h; simp at h)
+    let subOkIndices (indices : Array (Fin sources.size)) : Bool :=
+      let ids := indices.map (fun i => (sources[i.val]'i.isLt).1.id)
       prop?.all (fun (p, prop) => g.tapPreservesPostManaCosts p prop ids) &&
-        (pool.canPay cost spend || canPayPrepared poolVec (preparedAt indices) pc)
-    let anySubsetOkIndices (indices : Array Nat) : Bool :=
-      (findCostPreservingPrepared? g pool cost (preparedAt indices) spend prop? #[]
-        (needPlan := false)).isSome
-    let checkOutcome (indices : Array Nat) : Option (Array (GameObject × Array ManaType)) :=
-      let minSub := indices.map (fun i => sources[i]!)
+        (pool.canPay cost spend ||
+          canPayPrepared poolVec hpoolVec (preparedAt indices) (preparedAt_valid indices) pc hpc)
+    let anySubsetOkIndices (indices : Array (Fin sources.size)) : Bool :=
+      (findCostPreservingPrepared? g pool cost (preparedAt indices) (preparedAt_valid indices)
+        spend prop? #[] (needPlan := false)).isSome
+    let checkOutcome (indices : Array (Fin sources.size)) : Option (Array (GameObject × Array ManaType)) :=
+      let minSub := indices.map (fun i => sources[i.val]'i.isLt)
       if uniqueSubsetHasUniqueOutcome g pool cost sources minSub spend prop? then
         some minSub
       else none
-    let allIndices := (List.range sources.size).toArray
+    let allIndices : Array (Fin sources.size) := Array.finRange sources.size
     if pool.canPay cost spend then
       -- Only a single valid singleton can be the unique non-empty paying subset.
       let validSingles := allIndices.filter (fun i => subOkIndices #[i])
@@ -747,8 +820,8 @@ def uniquePayingSourceSet (g : Game) (pool : ManaPool) (cost : ManaCost)
       none
     else Id.run do
       -- Probe once per symmetry equivalence class of sources.
-      let symKey (i : Nat) : Option PostManaSourceKey :=
-        match indexedPrepared[i]!.2 with
+      let symKey (i : Fin sources.size) : Option PostManaSourceKey :=
+        match indexedPrepared[i.val]'(by omega) with
         | none => none
         | some s =>
           match prop? with
@@ -759,8 +832,8 @@ def uniquePayingSourceSet (g : Game) (pool : ManaPool) (cost : ManaCost)
             some (false, false, false, false, false, 0, #[],
               s.choices.map (fun ch => (ch.baseAdded, ch.extraRed, ch.restriction, ch.riders)))
       let mut keyCache : Array (PostManaSourceKey × Bool) := #[]
-      let mut forcedIndices : Array Nat := #[]
-      for i in [0 : sources.size] do
+      let mut forcedIndices : Array (Fin sources.size) := #[]
+      for i in Array.finRange sources.size do
         match symKey i with
         | none => pure () -- Unusable source can never be forced.
         | some k =>
@@ -768,7 +841,7 @@ def uniquePayingSourceSet (g : Game) (pool : ManaPool) (cost : ManaCost)
           match keyCache.find? (·.1 == k) with
           | some (_, f) => isForced := f
           | none =>
-            let withoutI := allIndices.extract 0 i ++ allIndices.extract (i + 1) sources.size
+            let withoutI := allIndices.extract 0 i.val ++ allIndices.extract (i.val + 1) sources.size
             let f := !anySubsetOkIndices withoutI
             keyCache := keyCache.push (k, f)
             isForced := f
