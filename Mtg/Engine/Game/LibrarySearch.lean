@@ -133,7 +133,8 @@ def placeSearchedBatch (g : Game) (p : PlayerId) (ids : Array ObjectId) (tapped 
   if preBattlefield.isSome then run g preBattlefield
   else g.withBatch cause fun g => run g (some g.battlefield)
 
-/-- Finish the post-`placeSearched` steps (moving remaining cards to hand and
+/-- Finish the post-`placeSearched` steps (moving remaining cards to hand for
+`.battlefieldTappedThenHand`, delivering post-move `.hand` `StepOutcome`s, and
 optionally shuffling) of `finishLibrarySearch`. -/
 def finishSearchAfterPlace (g : Game) (p : PlayerId) (_fromId : Option ObjectId)
     (dest : SearchDest) (after : Option Instruction) (shufflesLibrary : Bool)
@@ -146,6 +147,13 @@ def finishSearchAfterPlace (g : Game) (p : PlayerId) (_fromId : Option ObjectId)
       if handRest.isEmpty then g
       else g.withBatch cause fun g =>
         g.placeSearchedHandLoop p handRest (cause := cause)
+    | .hand =>
+      let movedToHand := handRest.filterMap fun id => (g.followMovedToZone? id (· == .hand p)).map (·.id)
+      (g.deliverStepOutcomeToInterp? {
+        objects := movedToHand
+        movedCount := movedToHand.size
+        succeeded := !movedToHand.isEmpty
+      }).getD g
     | _ => g
   if shufflesLibrary then g.shuffleSearch libOwner after else g
 
@@ -209,13 +217,10 @@ def finishLibrarySearch (g : Game) (p : PlayerId) (ids : Array ObjectId)
       let g := exileUnchosen g cause
       let g := g.withBatch (some cause) fun g =>
         g.placeSearchedHandLoop p ids (cause := some cause)
-      let movedToHand := ids.filterMap fun id => (g.followMovedToZone? id (· == .hand p)).map (·.id)
-      let g := (g.deliverStepOutcomeToInterp? {
-        objects := movedToHand
-        movedCount := movedToHand.size
-        succeeded := !movedToHand.isEmpty
-      }).getD g
-      if shufflesLibrary then g.shuffleSearch libOwner after else g
+      if g.pending != .none then
+        g.chainWork (.finishSearchAfterPlace p none dest after shufflesLibrary ids (some cause) libraryOwner?)
+      else
+        g.finishSearchAfterPlace p none dest after shufflesLibrary ids (some cause) libraryOwner?
     | .graveyard =>
       let (g, cause) := allocSearchStepCause g
       let g := recordSearchIfNeeded g cause

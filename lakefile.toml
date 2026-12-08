@@ -213,6 +213,21 @@ globs = [
   "Mtg.Engine.Game.TriggerMatch.Replay",
 ]
 
+# Small `-O0` precompiled shared library (`dynlib`) holding the pure
+# `Mtg.Engine.Mana`-only min-cost max-flow core (`ManaSolver.FlowNet`). Keeping
+# it out of `Mtg.Engine.Game` lets `FlowNet` elaborate immediately after `Mana`,
+# links `Mtg.Engine.ManaFlow:shared` right after `Mtg.Engine.CardModel:shared`,
+# and lets all non-precompiled `Proofs.ManaSolverFlow*` suites elaborate in
+# parallel with `GameCore`, `OracleParser`, `Catalog`, `GameReplay`, and
+# `Mtg.Engine.Game` while preserving `-O0` C compilation and Windows-safe
+# `dynlib` → `dynlib` load order.
+[[lean_lib]]
+name = "Mtg.Engine.ManaFlow"
+precompileModules = true
+moreLeancArgs = ["-O0"]
+roots = []
+globs = ["Mtg.Engine.Game.ManaSolver.FlowNet"]
+
 # Remaining rules engine modules compiled as a precompiled plugin at `-O0` to
 # avoid Clang optimization overhead on large control-flow dispatchers
 # (`Interpreter/*`, `Decisions`, `ResolutionChoices/*`) while hot layer and
