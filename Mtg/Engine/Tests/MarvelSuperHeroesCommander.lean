@@ -242,4 +242,43 @@ private def mscCardMain : Game :=
     | none => false
   castFromExileOk
 
+/-! ### `Hulkling, Young Avenger` (CR 707.9a `.keepSelfAbility` keeps only the resolving ability) -/
+
+#guard
+  -- Hulkling copies Impossible Man (which has its own `{2}{U}` copy activated ability),
+  -- then Hulkling's trigger fires again the same turn targeting Grizzly Bears:
+  -- Hulkling keeps ONLY its own resolving trigger, NOT Impossible Man's copy ability.
+  let g0 := addPermanent (addPermanent (addPermanent (everyColor mscCardMain ⟨0⟩ 4)
+    hulklingYoungAvenger ⟨0⟩ ⟨0⟩) impossibleMan ⟨1⟩ ⟨1⟩) grizzlyBears ⟨1⟩ ⟨1⟩
+  let g0 := addToHand (addToHand g0 shock ⟨0⟩) shock ⟨0⟩
+  let imp := namedPermanent g0 "Impossible Man"
+  let bear := namedPermanent g0 "Grizzly Bears"
+  let shk1 := handCardNamed g0 ⟨0⟩ "Shock"
+  let gCast1 := mustApply (proposeTargeted g0 ⟨0⟩ shk1.id (.player ⟨1⟩)) ⟨0⟩ .pay
+  let gAfter1 :=
+    match gCast1.pending with
+    | .chooseTargets p => Idle.settle (mustApply gCast1 p (.target (.permanent imp.id))) 40
+    | _ => Idle.settle gCast1 40
+  let hulk1 := namedPermanent gAfter1 "Hulkling, Young Avenger"
+  let step1Ok :=
+    gAfter1.power hulk1 == 4 && gAfter1.toughness hulk1 == 4 &&
+    gAfter1.hasKeyword hulk1 (· == .simple .flying) &&
+    (gAfter1.activatedAbilitiesOf hulk1).size == 1 &&
+    (gAfter1.triggeredAbilities hulk1).size == 1
+  -- Second noncreature spell triggers Hulkling again targeting Grizzly Bears
+  let shk2 := handCardNamed gAfter1 ⟨0⟩ "Shock"
+  let gCast2 := mustApply (proposeTargeted gAfter1 ⟨0⟩ shk2.id (.player ⟨1⟩)) ⟨0⟩ .pay
+  let gAfter2 :=
+    match gCast2.pending with
+    | .chooseTargets p => Idle.settle (mustApply gCast2 p (.target (.permanent bear.id))) 40
+    | _ => Idle.settle gCast2 40
+  let hulk2 := namedPermanent gAfter2 "Hulkling, Young Avenger"
+  let step2Ok :=
+    gAfter2.power hulk2 == 4 && gAfter2.toughness hulk2 == 4 &&
+    gAfter2.hasKeyword hulk2 (· == .simple .flying) &&
+    (gAfter2.subtypes hulk2).contains .bear &&
+    (gAfter2.triggeredAbilities hulk2).size == 1 &&
+    (gAfter2.activatedAbilitiesOf hulk2).isEmpty
+  step1Ok && step2Ok
+
 end Mtg.Engine.Tests.MarvelSuperHeroesCommander

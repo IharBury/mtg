@@ -230,8 +230,32 @@ private partial def applyContinuousModToObj (g : Game) (env : EvalEnv) (ctx : In
       else g
     | some src =>
       let base := { g.copiableValues src with isToken := o.printed.isToken }
-      let selfCard := g.copiableValues o
-      let printed := mods.foldl (applyCopyModification (selfCard? := some selfCard)) base
+      let selfAbility? : Option GrantedAbility :=
+        if !mods.contains .keepSelfAbility then none
+        else
+          let hasKeepSelfCopy : Instruction → Bool :=
+            ({ onInstruction := fun i acc => acc || match i with
+                | .installEffect (.applyContinuous _ _ (.becomeCopyOf _ ms)) =>
+                  ms.contains .keepSelfAbility
+                | _ => false
+             } : AstFold Bool).foldInstruction false
+          match g.resolvingAbilityObject? with
+          | some abObj =>
+            match abObj.triggeredAbility with
+            | some ta => some (.triggered ta)
+            | none =>
+              match abObj.abilityEffect with
+              | some eff =>
+                ((g.activatedAbilitiesOf o).find? fun aa =>
+                  aa.effect == eff && hasKeepSelfCopy aa.effect.body).map .activated
+              | none =>
+                ((g.activatedAbilitiesOf o).find? fun aa =>
+                  hasKeepSelfCopy aa.effect.body).map .activated
+          | none =>
+            ((g.triggeredAbilities o).find? fun ta => hasKeepSelfCopy ta.effect.body).map .triggered
+              |>.orElse fun _ =>
+                ((g.activatedAbilitiesOf o).find? fun aa => hasKeepSelfCopy aa.effect.body).map .activated
+      let printed := mods.foldl (applyCopyModification (selfAbility? := selfAbility?)) base
       (g.createEffect (.layered (.objects #[o.id]) (.copy printed) dur) (cause := some cause)).logMsg
         s!"{g.name o} becomes a copy of {g.name src}"
   | .applyRule rule =>
