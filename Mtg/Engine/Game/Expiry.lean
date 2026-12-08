@@ -101,7 +101,7 @@ def restoreCopiesUntilNextTurn (g : Game) (p : PlayerId) (departed : Bool := fal
     match d with
     | .untilNextTurnOf q =>
       q == p || (!departed && acc.areTeammates q p) || deadTeamTeammate q
-    | .untilEndOfNextTurnOf q =>
+    | .untilEndOfNextTurnOf q | .untilNextStepOf q _ =>
       departed && (q == p || deadTeamTeammate q)
     | _ => false)
     (cause := some (.turnBased .expireAtStepBegin))

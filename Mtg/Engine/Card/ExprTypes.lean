@@ -40,7 +40,7 @@ end CmpOp
 
 /-- Binary arithmetic operator for `ValueExpr.binary` (CR 107.1a). -/
 inductive ArithOp where
-  | add | sub | mul | divFloor | divCeil | max | min
+  | add | sub | mul | divFloor | divCeil | max | min | absDiff
 deriving DecidableEq, Inhabited, BEq
 
 namespace ArithOp
@@ -57,6 +57,7 @@ def eval : ArithOp → Int → Int → Int
     else -Int.fdiv (-a + (-b) - 1) (-b)
   | .max, a, b => Max.max a b
   | .min, a, b => Min.min a b
+  | .absDiff, a, b => Int.ofNat (a - b).natAbs
 
 end ArithOp
 
@@ -129,6 +130,8 @@ inductive PlayerMetric where
   | opponentsAttackedThisCombat
   | speed
   | startingDeckSize
+  | startingLife
+  | commanderCastCount
   | counterCount (kind : CounterKind)
 deriving DecidableEq, Inhabited, BEq
 
@@ -155,6 +158,7 @@ inductive StepMetric where
   | dieResult
   | oddCount
   | evenCount
+  | distinctPlayersAffected
 deriving DecidableEq, Inhabited, BEq
 
 /-- Named player role carried by a triggering event (`PlayerExpr.triggerPlayer`). -/
@@ -162,6 +166,7 @@ inductive TriggerPlayerRole where
   | actor
   | caster
   | damagedPlayer
+  | defendingPlayer
   | controllerOfSubject
   | ownerOfSubject
   | giftOpponent
@@ -300,6 +305,8 @@ inductive SimpleKeyword where
   | delve
   /-- CR 702.40: When you cast this spell, copy it for each spell cast before it this turn. -/
   | storm
+  /-- CR 702.100: Whenever a creature you control enters, if it has greater power or toughness than this creature, put a +1/+1 counter on this creature. -/
+  | evolve
 deriving DecidableEq, Inhabited, BEq
 
 namespace SimpleKeyword
@@ -346,6 +353,7 @@ def oracleName : SimpleKeyword → String
   | .partner => "partner"
   | .delve => "delve"
   | .storm => "storm"
+  | .evolve => "evolve"
 
 /-- Every `SimpleKeyword` in canonical display order. -/
 def all : List SimpleKeyword := [
@@ -354,7 +362,7 @@ def all : List SimpleKeyword := [
   .firstStrike, .doubleStrike, .fear, .storied, .prowess, .ascend, .shadow,
   .changeling, .splitSecond, .convoke, .improvise, .daybound, .nightbound,
   .cascade, .myriad, .undying, .extort, .station, .sunburst,
-  .battleCry, .melee, .rebound, .undaunted, .partner, .delve, .storm
+  .battleCry, .melee, .rebound, .undaunted, .partner, .delve, .storm, .evolve
 ]
 
 /-- Parse a case-insensitive Oracle name into a `SimpleKeyword`. -/
@@ -400,14 +408,15 @@ def ofName? (s : String) : Option SimpleKeyword :=
   | "partner" => some .partner
   | "delve" => some .delve
   | "storm" => some .storm
+  | "evolve" => some .evolve
   | _ => none
 
 /-- True when multiple instances of `kw` trigger or apply separately
-(CR 702.40b / 702.44d / 702.83b / 702.85 / 702.91b / 702.101b / 702.108b /
-702.116b / 702.121b / 702.125b). -/
+(CR 702.40b / 702.44d / 702.83b / 702.85 / 702.91b / 702.100d / 702.101b /
+702.108b / 702.116b / 702.121b / 702.125c). -/
 def isCumulative : SimpleKeyword → Bool
   | .sunburst | .prowess | .cascade | .exalted | .myriad | .extort
-  | .battleCry | .melee | .undaunted | .storm => true
+  | .battleCry | .melee | .undaunted | .storm | .evolve => true
   | _ => false
 
 instance : ToString SimpleKeyword := ⟨oracleName⟩
@@ -451,6 +460,10 @@ inductive ParamKeywordTag where
   | dredge
   | webSlinging
   | firebending
+  | mayhem
+  | unearth
+  | miracle
+  | escalate
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 namespace ParamKeywordTag
@@ -492,6 +505,10 @@ def oracleName : ParamKeywordTag → String
   | .dredge => "dredge"
   | .webSlinging => "web-slinging"
   | .firebending => "firebending"
+  | .mayhem => "mayhem"
+  | .unearth => "unearth"
+  | .miracle => "miracle"
+  | .escalate => "escalate"
 
 /-- Parse a case-insensitive Oracle keyword name into its `ParamKeywordTag`. -/
 def ofOracle? (raw : String) : Option ParamKeywordTag :=
@@ -532,6 +549,10 @@ def ofOracle? (raw : String) : Option ParamKeywordTag :=
   | "dredge" => some .dredge
   | "web-slinging" => some .webSlinging
   | "firebending" => some .firebending
+  | "mayhem" => some .mayhem
+  | "unearth" => some .unearth
+  | "miracle" => some .miracle
+  | "escalate" => some .escalate
   | _ =>
     if low.endsWith "walk" && low.length > 4 then
       let stem := (low.dropEnd 4).copy
@@ -611,6 +632,9 @@ inductive CastContextPred where
   | castDuringYourMainPhase (obj : ObjectRef := .this)
   | manaSpentMatches (pred : ManaSpentPred) (obj : ObjectRef := .this)
   | hasXInManaCost (obj : ObjectRef := .this)
+  | additionalCostPaid (obj : ObjectRef := .this)
+  | beheld (subtype : CardSubtype) (obj : ObjectRef := .this)
+  | castByYouFromOtherThanHand (obj : ObjectRef := .this)
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 namespace CastContextPred
@@ -628,6 +652,9 @@ def objRef : CastContextPred → ObjectRef
   | .castDuringYourMainPhase obj => obj
   | .manaSpentMatches _ obj => obj
   | .hasXInManaCost obj => obj
+  | .additionalCostPaid obj => obj
+  | .beheld _ obj => obj
+  | .castByYouFromOtherThanHand obj => obj
 
 /-- Replace the `ObjectRef` carried by `pred` (exhaustive across all variants). -/
 def mapObjRef (f : ObjectRef → ObjectRef) : CastContextPred → CastContextPred
@@ -642,6 +669,9 @@ def mapObjRef (f : ObjectRef → ObjectRef) : CastContextPred → CastContextPre
   | .castDuringYourMainPhase obj => .castDuringYourMainPhase (f obj)
   | .manaSpentMatches mp obj => .manaSpentMatches mp (f obj)
   | .hasXInManaCost obj => .hasXInManaCost (f obj)
+  | .additionalCostPaid obj => .additionalCostPaid (f obj)
+  | .beheld sub obj => .beheld sub (f obj)
+  | .castByYouFromOtherThanHand obj => .castByYouFromOtherThanHand (f obj)
 
 end CastContextPred
 

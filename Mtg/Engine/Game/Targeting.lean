@@ -713,6 +713,36 @@ private def slotMentionsTarget (s : TargetSlot) : Bool :=
     (s.onlyIf?.map Condition.mentionsTarget |>.getD false) ||
     (s.altDomainIf?.map (fun (c, d) => c.mentionsTarget || targetDomainMentionsTarget d) |>.getD false)
 
+/-- Drop `TargetSlot`s whose target-independent `onlyIf?` gate is currently false
+(e.g. Hulk's Thunderclap's third target when its optional additional cost was not announced),
+remapping `crossSlotConstraints` indices to the surviving active slots. -/
+def pruneInactiveOnlyIfSpec (g : Game) (caster : PlayerId) (spec : TargetSpec)
+    (sourceId : Option ObjectId := none)
+    (stackSelfId : Option ObjectId := none)
+    (chosenXOverride : Option Nat := none) : TargetSpec :=
+  if !spec.slots.any (fun s => s.onlyIf?.any (!·.mentionsTarget)) then spec
+  else
+    let effSource := sourceId.orElse fun _ => (g.proposedSpell.map (·.spellId)).orElse fun _ => g.resolvingSpell
+    let chosenXVal :=
+      chosenXOverride.getD
+        ((stackSelfId.orElse fun _ => g.proposedSpell.map (·.spellId)).bind (fun sid =>
+          (g.findObject? sid).bind fun o => o.chosenX.orElse (fun _ => g.chosenXOf? o.id)) |>.getD 0)
+    let env : EvalEnv := { controller := caster, sourceId := effSource, chosenX := chosenXVal }
+    let keptIdx : Array (Nat × TargetSlot) :=
+      (spec.slots.foldl (init := (#[], 0)) fun (acc, i) s =>
+        let active :=
+          match s.onlyIf? with
+          | some cond => if cond.mentionsTarget then true else EvalExpr.evalCondition g env cond
+          | none => true
+        (if active then acc.push (i, s) else acc, i + 1)).1
+    let remap (oldIdx : Nat) : Option Nat :=
+      keptIdx.findIdx? (fun (oi, _) => oi == oldIdx)
+    let newSlots := keptIdx.map (·.2)
+    let newCross := spec.crossSlotConstraints.filterMap fun c =>
+      let rs := c.slots.filterMap remap
+      if rs.size == c.slots.size then some { c with slots := rs } else none
+    { slots := newSlots, crossSlotConstraints := newCross }
+
 /-- Legal targets for a unified `TargetSpec` (CR 115.1 / 115.3 / 115.5 / 601.2c / 603.3d).
 Returns `#[]` when required slots cannot all be filled simultaneously while
 respecting CR 115.3 distinctness, cross-slot `priorTargetSlots` dependencies,
@@ -722,6 +752,7 @@ def legalTargetsForSpec (g : Game) (caster : PlayerId) (spec : TargetSpec)
     (stackSelfId : Option ObjectId := none)
     (chosenXOverride : Option Nat := none) : Array Target :=
   let spec := g.expandForEachSpec caster spec (stackObjId := stackSelfId) (sourceId := sourceId)
+  let spec := g.pruneInactiveOnlyIfSpec caster spec sourceId stackSelfId chosenXOverride
   match spec.slots.toList with
   | [] => #[]
   | [slot] =>

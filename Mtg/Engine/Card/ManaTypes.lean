@@ -271,6 +271,8 @@ structure ManaSpend where
   abilitySourceSubtypes : Array CardSubtype := #[]
   /-- Activating an equip ability. -/
   equip : Bool := false
+  /-- Activating a power-up ability (CR 702.193). -/
+  powerUp : Bool := false
   /-- Whether any mana (colored or colorless) may be spent as though it were mana of
   any color (CR 609.4b, e.g. Chromatic Orrery; `{C}` still requires `{C}`, CR 107.4c). -/
   spendAsAnyColor : Bool := false
@@ -294,11 +296,13 @@ def forSpell (types : Array CardType := #[]) (supertypes : Array Supertype := #[
 def forAbility (sourceTypes : Array CardType := #[])
     (sourceSupertypes : Array Supertype := #[])
     (sourceSubtypes : Array CardSubtype := #[])
-    (equip : Bool := false) : ManaSpend :=
+    (equip : Bool := false)
+    (powerUp : Bool := false) : ManaSpend :=
   { abilitySourceTypes := sourceTypes
     abilitySourceSupertypes := sourceSupertypes
     abilitySourceSubtypes := sourceSubtypes
-    equip }
+    equip
+    powerUp }
 
 def hasSupertype (s : ManaSpend) (sup : Supertype) : Bool :=
   s.supertypes.any (· == sup)
@@ -323,6 +327,7 @@ end ManaSpend
 /-- Predicate over an activated ability being paid for with restricted mana (CR 106.6). -/
 inductive ManaAbilityPred where
   | equip
+  | powerUp
   | sourceMatches (pred : ManaObjectPred)
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
@@ -331,11 +336,13 @@ namespace ManaAbilityPred
 def satisfies (p : ManaAbilityPred) (s : ManaSpend) : Bool :=
   match p with
   | .equip => s.equip
+  | .powerUp => s.powerUp
   | .sourceMatches pred =>
     !s.spell && pred.satisfies s.abilitySourceTypes s.abilitySourceSupertypes s.abilitySourceSubtypes
 
 def label : ManaAbilityPred → String
   | .equip => "equip abilities"
+  | .powerUp => "power-up abilities"
   | .sourceMatches pred => s!"abilities of {pred.label} sources"
 
 end ManaAbilityPred
@@ -394,11 +401,14 @@ def resolveChosenSubtype (chosen? : Option CardSubtype) : ManaSpendRestriction �
   | .onlyForAbilities (.sourceMatches pred) =>
     .onlyForAbilities (.sourceMatches (pred.resolveChosenSubtype chosen?))
   | .onlyForAbilities .equip => .onlyForAbilities .equip
+  | .onlyForAbilities .powerUp => .onlyForAbilities .powerUp
   | .onlyForSpellsOrAbilities sp (.sourceMatches ab) rs =>
     .onlyForSpellsOrAbilities (sp.resolveChosenSubtype chosen?)
       (.sourceMatches (ab.resolveChosenSubtype chosen?)) rs
   | .onlyForSpellsOrAbilities sp .equip rs =>
     .onlyForSpellsOrAbilities (sp.resolveChosenSubtype chosen?) .equip rs
+  | .onlyForSpellsOrAbilities sp .powerUp rs =>
+    .onlyForSpellsOrAbilities (sp.resolveChosenSubtype chosen?) .powerUp rs
   | .cantSpendOnSpells pred => .cantSpendOnSpells (pred.resolveChosenSubtype chosen?)
   | .notFromZone z => .notFromZone z
 

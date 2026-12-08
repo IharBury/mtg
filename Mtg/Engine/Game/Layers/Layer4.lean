@@ -425,7 +425,7 @@ def evalLayer4Full (g : Game) (o : GameObject) (ls? : Option LayerSummary := non
         if !srcBc.staticAbilities.isEmpty then
           let hasL4Mod := srcBc.staticAbilities.any fun
             | .continuous _ _ mod =>
-              modAnyLeaf (fun | .modifyTypes _ | .addAllCreatureTypes => true | _ => false) mod
+              modAnyLeaf (fun | .modifyTypes _ | .addAllCreatureTypes | .addChosenCreatureType => true | _ => false) mod
             | _ => false
           if hasL4Mod then
             let srcTcs :=
@@ -464,6 +464,13 @@ def evalLayer4Full (g : Game) (o : GameObject) (ls? : Option LayerSummary := non
                         scope := .staticScope src srcCtrl cond? sc
                         mod := { mode := .addDedup, subtypes := CardSubtype.allCreatureSubtypes }
                       })
+                    | .addChosenCreatureType =>
+                      if let some sub := src.status.chosenCreatureType then
+                        acc := acc.push (tsSrc, {
+                          idx := acc.size, ts := (0, 0)
+                          scope := .staticScope src srcCtrl cond? sc
+                          mod := { mode := .addDedup, subtypes := #[sub] }
+                        })
                     | _ => pure ()
               | _ => pure ()
         return acc

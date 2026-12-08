@@ -29,6 +29,7 @@ inductive ObjectChange where
   | pushLinkedObject (id : ObjectId)
   | exiledBy (v : Option ObjectId)
   | chosenX (v : Option Nat)
+  | chosenName (v : Option String)
 deriving Inhabited, BEq
 
 /-- One pregame or format-setup change on a `Player` (CR 102 / 103). -/
@@ -56,6 +57,9 @@ inductive ProposalChange where
   | flashbackCostSpec (v : Option CostSpec)
   | additionalSacrificeAnnounced (v : Bool)
   | additionalSacrificeIds (ids : Array ObjectId)
+  | optionalBeholdAnnounced (v : Bool)
+  | escalateAnnounced (v : Bool)
+  | escalateTapIds (ids : Array ObjectId)
   | kicked (v : Bool)
   | kickerAnnounced (v : Bool)
   | timesKicked (n : Nat)
@@ -193,6 +197,10 @@ inductive ReplacementKind where
   | dredgeDraw (player : PlayerId) (cardId : ObjectId) (n : Nat)
   /-- CR 616.1e / 702.52a: Declines optional Dredge replacement on this draw. -/
   | declineDredgeDraw (player : PlayerId)
+  /-- CR 614.9: Redirects damage dealt to `fromRec` to `toObject` instead (Heroic Sacrifice). -/
+  | redirectDamageToPermanent (fromRec : RecipientFilter) (toObject : ObjectId) (controller : PlayerId)
+  /-- CR 702.84a: If `object` would leave the battlefield to a zone other than exile, exile it instead (Unearth). -/
+  | exileIfLeavesBattlefield (object : ObjectId)
 deriving Inhabited, BEq
 
 /-- Priority tier of a `ReplacementKind` under CR 616.1a–e. -/
@@ -235,6 +243,12 @@ inductive PreventionKind where
   | preventNextDamageToPlayer (player : PlayerId) (amount : Nat)
   /-- CR 615: Prevent all combat damage that would be dealt to any permanent or player (Darkness). -/
   | preventAllCombatDamage
+  /-- CR 615: Prevent all but `keep` damage that would be dealt to `target` (Hyperion, Supreme Hero). -/
+  | preventAllButDamageToPermanent (target : ObjectId) (keep : Nat)
+  /-- CR 615: Prevent all but `keep` damage that would be dealt to `player` (Hyperion, Supreme Hero). -/
+  | preventAllButDamageToPlayer (player : PlayerId) (keep : Nat)
+  /-- CR 615: Prevent all damage that would be dealt to `target` and put that many `kind` counters on it (Panther Habit). -/
+  | preventDamagePutCounters (target : ObjectId) (kind : CounterKind)
 deriving Inhabited, BEq
 
 /-- A prevention effect specification (CR 615). -/
@@ -287,8 +301,13 @@ inductive EffectDuration where
   | untilStepOrPhase (s : StepOrPhase)
   /-- Expires as `p`'s next turn begins (CR 611.2a). -/
   | untilNextTurnOf (p : PlayerId)
+  /-- Expires as `step` begins on `p`'s next turn (or later this turn if `p`'s turn
+  and `step` hasn't begun yet, CR 611.2a). -/
+  | untilNextStepOf (p : PlayerId) (step : Step)
   /-- Ends in cleanup of `p`'s first turn that began after creation (CR 611.2a). -/
   | untilEndOfNextTurnOf (p : PlayerId)
+  /-- Expires when `src` exiles another card (Superior Foes of Spider-Man, CR 611.2a / 400.7). -/
+  | untilAnotherExiledWith (src : ObjectId)
   /-- Lasts for as long as `src` remains on the battlefield (CR 611.2b / 702.26f). -/
   | whileSourceOnBattlefield (src : ObjectId)
   /-- Lasts for as long as `src` remains tapped on the battlefield (CR 611.2b). -/
@@ -314,7 +333,8 @@ deriving DecidableEq, Inhabited, BEq
 duration whose affected set is locked in when created (CR 611.2b–c / 702.26b,d,e). -/
 def EffectDuration.isTimedResolvingDuration : EffectDuration → Bool
   | .untilEndOfTurn | .untilEndOfCombat | .untilEndOfStepOrPhase _ | .untilStepOrPhase _
-  | .untilNextTurnOf _ | .untilEndOfNextTurnOf _ | .untilSourceLeaves _ => true
+  | .untilNextTurnOf _ | .untilNextStepOf _ _ | .untilEndOfNextTurnOf _
+  | .untilSourceLeaves _ | .untilAnotherExiledWith _ => true
   | .whileSourceOnBattlefield _ | .whileTapped _ | .whileSourceHasCounter _ _
   | .whilePlayerHasCounter _ _
   | .whileControlledBy _ _ | .whileInZone _ _ | .indefinite | .perpetual => false
@@ -399,6 +419,7 @@ inductive PlayerRule where
   | mountainExtraRed (n : Nat := 1)
   | nextSpellCantBeCountered
   | nextSpellHasKeyword (filter : ObjectPred) (kw : KeywordAbility)
+  | nextSpellHasFlash (filter : ObjectPred)
   | cantAttackJaces (jaceController : PlayerId)
   | cantAttackPlayer (target : Option PlayerId := none)
   | assignCombatDamageEqualToughness
@@ -440,6 +461,9 @@ inductive GameRule where
   | commandEmblem (object : ObjectId)
   | extraTrigger (object : ObjectId) (extra : Nat)
   | cantBeRegenerated (object : ObjectId)
+  | returnOnOpponentMonarch (exiled : ObjectId) (exiler : PlayerId)
+  | mustAttackPlayer (object : ObjectId) (target : PlayerId)
+  | cantActivateAbilitiesOf (object : ObjectId)
 deriving Inhabited, BEq
 
 /-- Continuous permission to play or cast an object or spend mana on it (CR 611.2 / 701.18). -/

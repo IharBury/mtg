@@ -903,6 +903,8 @@ def chooseTargetsPending (g : Game) (p : PlayerId) : String :=
       | .normalStatic => "cast normally from graveyard"
       | .flashback cs => s!"flashback {CostSpec.toNotation cs}"
       | .escape cs => s!"escape {CostSpec.toNotation cs}"
+      | .mayhem cs => s!"mayhem {CostSpec.toNotation cs}"
+      | .selfGraveyardExtra cs => s!"cast from graveyard (+ {CostSpec.toNotation cs})"
     let opts := (List.range options.size).map fun i => s!"{i} {describe options[i]!}"
     s!"choose how to cast from graveyard (CR 601.2b): {String.intercalate ", " opts}"
   | .payLifeAmount maxLife prompt =>
@@ -910,6 +912,15 @@ def chooseTargetsPending (g : Game) (p : PlayerId) : String :=
   | .chooseNamedCopyCard _ options =>
     let names := (List.range options.size).map fun i => s!"{i} {options[i]!.toCardDef.name}"
     s!"choose a card name to copy: {String.intercalate ", " names}"
+  | .cardName _ prompt =>
+    s!"{prompt} (name <card>)"
+  | .drawUpTo maxCards _ _ prompt =>
+    s!"{prompt} (0–{maxCards}, mode <n> or decline)"
+  | .optionalBehold quality =>
+    s!"may behold a {quality} as an additional cost (accept/mode 0, or decline/mode 1)"
+  | .miracleReveal cardId cost =>
+    let nm := ((g.findObject? cardId).map g.name).getD "drawn card"
+    s!"may reveal {nm} for miracle {cost.toNotation} (accept/mode 0, or decline/mode 1)"
 
 @[noinline] private def resolutionChoiceHeaderText (g : Game) (viewer : Option PlayerId)
     (p : PlayerId) (choice : ResolutionChoice) : String :=
@@ -1111,6 +1122,7 @@ def chooseTargetsPending (g : Game) (p : PlayerId) : String :=
       | .overload => "overload (CR 702.96)"
       | .freeColorless => "alternative {0} cost (CR 118.9a)"
       | .webSlinging => "web-slinging (CR 702.188)"
+      | .mayhem => "mayhem (CR 702.187)"
     s!" [announce {label}, {g.player p |>.name}]"
   | .chooseKicker p =>
     s!" [announce kicker (CR 702.33, {g.player p |>.name})]"

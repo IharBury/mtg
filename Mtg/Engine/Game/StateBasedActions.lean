@@ -14,6 +14,21 @@ namespace Game
 def legendaryPermanentsOf (g : Game) (p : PlayerId) : Array GameObject :=
   (g.permanentsOf p).filter (g.treatedAsLegendary)
 
+/-- True when a static `StaticGameRule.legendRuleDisabled` exempts permanent `o`
+controlled by `p` from the legend rule (CR 704.5j, e.g. Council of Reeds). -/
+def legendRuleExemptForObject (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
+  g.battlefieldAndEmblems.any fun src =>
+    let srcCtrl := (g.controllerOf src).getD src.owner
+    let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
+    (g.staticAbilities src).any fun ab =>
+      ab.anyRule fun cond? r =>
+        match r with
+        | .game (.legendRuleDisabled who scope?) =>
+          EvalExpr.matchesPlayerFilter g env who p &&
+            cond?.all (EvalExpr.evalCondition g env) &&
+            scope?.all (EvalExpr.evalObjectPred g env (.live o))
+        | _ => false
+
 /-- All legend-rule groups that need a choice (CR 704.5j / 201.2a): two or
 more legendary permanents with the same name controlled by the same player,
 taking players in APNAP order. When `onlyIds` is supplied, restricts candidate
@@ -25,9 +40,10 @@ def legendRuleGroups (g : Game)
     let mut out : Array (PlayerId × String × Array ObjectId) := #[]
     for p in g.apnapPlayers.filter (fun p => !g.legendRuleOffThisTurn p) do
       let legs := (g.legendaryPermanentsOf p).filter (fun o =>
-        match onlyIds with
-        | some ids => ids.contains o.id
-        | none => true)
+        !g.legendRuleExemptForObject p o &&
+          match onlyIds with
+          | some ids => ids.contains o.id
+          | none => true)
       let mut seen : Array String := #[]
       for o in legs do
         let nm := g.name o

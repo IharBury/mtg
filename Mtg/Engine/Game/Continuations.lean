@@ -347,8 +347,8 @@ namespace Game
     | none => g
   | .finishExileUntilSourceLeaves sourceId fromId =>
     g.finishExileUntilSourceLeaves sourceId fromId
-  | .finishExileUntilNextEndStep controller fromId cause =>
-    g.finishExileUntilNextEndStep controller fromId cause
+  | .finishExileUntilNextEndStep controller fromId cause tapped underController tappedIfPred? =>
+    g.finishExileUntilNextEndStep controller fromId cause tapped underController tappedIfPred?
   | .logGiftTreasureGiven recipient =>
     if g.stillInGame recipient then g.logMsg s!"{(g.player recipient).name} is given a Treasure (gift)" else g
   | .resolveCascadeLoop p maxMv cause exiled pendingFromId =>

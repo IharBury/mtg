@@ -2072,7 +2072,7 @@ def canPayAbilityCostFromSources (g : Game) (p : PlayerId) (o : GameObject)
   let spend : ManaSpend :=
     g.withSpendAsAnyColor p
       (if isTurnFaceUp then {}
-       else ManaSpend.forAbility (g.types o) (g.supertypes o) (g.subtypes o) (equip := ab.isEquip))
+       else ManaSpend.forAbility (g.types o) (g.supertypes o) (g.subtypes o) (equip := ab.isEquip) (powerUp := ab.isPowerUp))
       (forSource? := if isTurnFaceUp then none else some o.id)
   let sources :=
     ((g.manaSources p).filter (fun (src, _) => !excludeIds.contains src.id)).toList

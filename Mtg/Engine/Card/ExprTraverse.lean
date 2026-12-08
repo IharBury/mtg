@@ -120,7 +120,7 @@ def foldCastContextPred {α : Type} (f : ExprFold α) (acc : α) (cp : CastConte
     | .manaSpentMatches mp _ => f.onManaSpentPred mp acc
     | .wasKicked _ | .giftPromised _ | .impendingPaid _ | .teamworkPaid _
     | .sneakPaid _ | .beamMeUpPaid _ | .evokePaid _ | .castFrom _ _ _ | .castDuringYourMainPhase _
-    | .hasXInManaCost _ => acc
+    | .hasXInManaCost _ | .additionalCostPaid _ | .beheld _ _ | .castByYouFromOtherThanHand _ => acc
 
 mutual
 
@@ -132,7 +132,7 @@ termination_by sizeOf pf
 def foldPlayerPred {α : Type} (f : ExprFold α) (acc : α) (p : PlayerPred) : α :=
   match p with
   | .any | .hasDesignation _ | .isMonarch | .isActivePlayer
-  | .isDefendingPlayer | .isSeat _ | .thatPlayer => acc
+  | .isDefendingPlayer | .isSeat _ | .thatPlayer | .mostLifeAmongOpponents => acc
   | .all ps | .anyOf ps => f.foldArrayAttach ps acc (fun a p' _ => foldPlayerPred f a p')
   | .not inner => foldPlayerPred f acc inner
   | .metric _ _ rhs => foldValueExpr f acc rhs
@@ -206,7 +206,7 @@ def foldObjectHistoryPred {α : Type} (f : ExprFold α) (acc : α) (h : ObjectHi
   | .enteredThisTurn | .enteredFrom _ _ | .attackedThisTurn | .wasDealtDamageThisTurn
   | .wasDealtDamageByThisThisTurn
   | .putIntoGraveyardFromBattlefieldThisTurn | .putIntoGraveyardFromAnywhereThisTurn
-  | .putIntoGraveyardFromLibraryThisTurn | .drawnThisTurn => acc
+  | .putIntoGraveyardFromLibraryThisTurn | .drawnThisTurn | .discardedThisTurn => acc
   | .dealtDamageThisTurn _ rec? _ =>
     match rec? with
     | none => acc
@@ -228,7 +228,7 @@ def foldObjectPred {α : Type} (f : ExprFold α) (acc : α) (op : ObjectPred) : 
       | .not p => foldObjectPred f acc p
       | .hasType _ | .hasSupertype _ | .colorCount _ _ | .named _ | .hasKeyword _
       | .isToken _ | .isFaceDown _ | .isCopy _ | .isCommander | .isKind _
-      | .tapped _ | .phasedOut _ | .hasDesignation _ | .wasCast | .castFrom _
+      | .tapped _ | .phasedOut _ | .hasDesignation _ | .isModified | .wasCast | .castFrom _
       | .chosenAnchorIs _ => acc
       | .hasSubtype sr => f.foldSubtypeRef acc sr
       | .hasColor cr => f.foldColorRef acc cr
@@ -255,7 +255,10 @@ def foldObjectExpr {α : Type} (f : ExprFold α) (acc : α) (oe : ObjectExpr) : 
   if f.shortCircuit acc then acc
   else
     match oe with
-    | .this | .target _ | .allTargets | .attachedHost | .triggerSubject | .costPaidObjects => acc
+    | .this | .target _ | .allTargets | .attachedHost | .triggerSubject | .costPaidObjects
+    | .convokedByThis => acc
+    | .candidate => acc
+    | .spellsCastThisTurn who => foldPlayerFilter f acc who
     | .stepObjects v => f.onVar v acc
     | .targetsOf o | .linkedExile o | .linkedObjects o | .extremum _ _ o =>
       foldObjectExpr f acc o
@@ -281,7 +284,7 @@ def foldValueExpr {α : Type} (f : ExprFold α) (acc : α) (ve : ValueExpr) : α
     match ve with
     | .const _ | .chosenX | .eventAmount | .targetCount | .chosenNumberOnSource => acc
     | .stepMetric _ v => f.onVar v acc
-    | .objectStat _ o | .counterCount _ o | .aggregate _ _ o | .basicLandTypeCount o
+    | .objectStat _ o | .objectBaseStat _ o | .counterCount _ o | .aggregate _ _ o | .basicLandTypeCount o
     | .cardTypeCount o | .subtypeCount _ o | .colorCountAmong o | .manaSymbols _ o
     | .manaSpent o _ | .castCount _ o =>
       foldObjectExpr f acc o
@@ -305,6 +308,7 @@ def foldLibraryPosSpec {α : Type} (f : ExprFold α) (acc : α) : LibraryPosSpec
 
 def foldEventPattern {α : Type} (f : ExprFold α) (acc : α) : EventPattern → α
   | .permanentEntered p _ | .permanentDied p _ | .permanentLeftBattlefield p
+  | .sacrificedPermanent p
   | .permanentReturnedToHand p | .attackedWith p _ | .castSpell p
   | .discardedCard p | .exerted p => f.foldObjectPred acc p
   | .drewCard _ | .milledCard _ | .gainedLife _ | .lostLife _ | .dealtDamage _ _
@@ -319,7 +323,7 @@ def foldEventHistoryPred {α : Type} (f : ExprFold α) (acc : α) (hp : EventHis
     | .eventOccurredThisTurn who pat | .eventOccurredLastTurn who pat =>
       let acc := f.foldPlayerFilter acc who
       if f.shortCircuit acc then acc else f.foldEventPattern acc pat
-    | .nthResolutionThisTurn _ | .optionalOnceUnusedThisTurn => acc
+    | .nthResolutionThisTurn _ | .optionalOnceUnusedThisTurn | .playerAttackedYouLastTurn => acc
 
 def foldCondition {α : Type} (f : ExprFold α) (acc : α) (c : Condition) : α :=
   let acc := f.onCondition c acc
@@ -339,20 +343,21 @@ def foldCondition {α : Type} (f : ExprFold α) (acc : α) (c : Condition) : α 
     | .castPred cp => f.foldCastContextPred acc cp
     | .turnHistory hp => f.foldEventHistoryPred acc hp
     | .stepSucceeded v => f.onVar v acc
-    | .duringStep _ | .duringPhase _ | .isYourTurn | .isNight => acc
+    | .duringStep _ | .duringPhase _ | .beforeFirstCombatAttackers | .isYourTurn | .isNight => acc
     | .all cs | .any cs => f.foldArrayAttach cs acc (fun a c' _ => foldCondition f a c')
     | .not inner => foldCondition f acc inner
 termination_by sizeOf c
 
 def foldDurationExpr {α : Type} (f : ExprFold α) (acc : α) : DurationExpr → α
   | .untilEndOfTurn | .untilEndOfCombat | .untilEndOfStepOrPhase _
-  | .untilStepOrPhase _ | .indefinite | .perpetual => acc
+  | .untilStepOrPhase _ | .untilYourNextStep _ | .indefinite | .perpetual => acc
   | .untilNextTurnOf w | .untilEndOfNextTurnOf w | .whilePlayerHasCounter w _ =>
     f.foldPlayerExpr acc w
   | .whileControlledBy o w =>
     let acc := f.foldObjectExpr acc o
     if f.shortCircuit acc then acc else f.foldPlayerExpr acc w
-  | .untilLeavesBattlefield o | .whileHasCounter o _ | .whileInZone o _ | .whileTapped o =>
+  | .untilLeavesBattlefield o | .whileHasCounter o _ | .whileInZone o _ | .whileTapped o
+  | .untilAnotherExiledWith o =>
     f.foldObjectExpr acc o
 
 end ExprFold
@@ -439,6 +444,7 @@ def mapPlayerPred (tr : ExprTransform) (p : PlayerPred) : PlayerPred :=
     | .isSeat idx => .isSeat idx
     | .thatPlayer => .thatPlayer
     | .matchesExpr who => .matchesExpr (mapPlayerExpr tr who)
+    | .mostLifeAmongOpponents => .mostLifeAmongOpponents
   tr.onPlayerPred p'
 termination_by sizeOf p
 
@@ -517,6 +523,7 @@ def mapObjectHistoryPred (tr : ExprTransform) (h : ObjectHistoryPred) : ObjectHi
   | .putIntoGraveyardFromAnywhereThisTurn => .putIntoGraveyardFromAnywhereThisTurn
   | .putIntoGraveyardFromLibraryThisTurn => .putIntoGraveyardFromLibraryThisTurn
   | .drawnThisTurn => .drawnThisTurn
+  | .discardedThisTurn => .discardedThisTurn
 termination_by sizeOf h
 
 def mapObjectPred (tr : ExprTransform) (op : ObjectPred) : ObjectPred :=
@@ -543,6 +550,7 @@ def mapObjectPred (tr : ExprTransform) (op : ObjectPred) : ObjectPred :=
     | .phasedOut v => .phasedOut v
     | .combatRole r => .combatRole (mapCombatRolePred tr r)
     | .hasDesignation tag => .hasDesignation tag
+    | .isModified => .isModified
     | .counterCount k? cmp rhs => .counterCount k? cmp (mapValueExpr tr rhs)
     | .sameAs r => .sameAs (tr.mapObjectRef r)
     | .otherThan r => .otherThan (tr.mapObjectRef r)
@@ -578,6 +586,9 @@ def mapObjectExpr (tr : ExprTransform) (oe : ObjectExpr) : ObjectExpr :=
     | .linkedExile src => .linkedExile (mapObjectExpr tr src)
     | .linkedObjects src => .linkedObjects (mapObjectExpr tr src)
     | .costPaidObjects => .costPaidObjects
+    | .convokedByThis => .convokedByThis
+    | .candidate => .candidate
+    | .spellsCastThisTurn who => .spellsCastThisTurn (mapPlayerFilter tr who)
     | .inZones zs pred => .inZones (mapZoneSetSpec tr zs) (mapObjectPred tr pred)
     | .topOfLibrary owner cnt => .topOfLibrary (mapPlayerExpr tr owner) (mapValueExpr tr cnt)
     | .extremum dir m among => .extremum dir m (mapObjectExpr tr among)
@@ -595,6 +606,7 @@ def mapValueExpr (tr : ExprTransform) (ve : ValueExpr) : ValueExpr :=
     | .eventAmount => .eventAmount
     | .targetCount => .targetCount
     | .objectStat k obj => .objectStat k (mapObjectExpr tr obj)
+    | .objectBaseStat k obj => .objectBaseStat k (mapObjectExpr tr obj)
     | .counterCount k? obj => .counterCount k? (mapObjectExpr tr obj)
     | .aggregate op m objs => .aggregate op m (mapObjectExpr tr objs)
     | .basicLandTypeCount objs => .basicLandTypeCount (mapObjectExpr tr objs)
@@ -627,6 +639,7 @@ def mapEventPattern (tr : ExprTransform) : EventPattern → EventPattern
   | .permanentEntered p n => .permanentEntered (tr.mapObjectPred p) n
   | .permanentDied p n => .permanentDied (tr.mapObjectPred p) n
   | .permanentLeftBattlefield p => .permanentLeftBattlefield (tr.mapObjectPred p)
+  | .sacrificedPermanent p => .sacrificedPermanent (tr.mapObjectPred p)
   | .permanentReturnedToHand p => .permanentReturnedToHand (tr.mapObjectPred p)
   | .attackedWith p n => .attackedWith (tr.mapObjectPred p) n
   | .castSpell p => .castSpell (tr.mapObjectPred p)
@@ -649,6 +662,7 @@ def mapEventHistoryPred (tr : ExprTransform) : EventHistoryPred → EventHistory
     .eventOccurredThisTurn (tr.mapPlayerFilter who) (tr.mapEventPattern pat)
   | .eventOccurredLastTurn who pat =>
     .eventOccurredLastTurn (tr.mapPlayerFilter who) (tr.mapEventPattern pat)
+  | .playerAttackedYouLastTurn => .playerAttackedYouLastTurn
   | .nthResolutionThisTurn n => .nthResolutionThisTurn n
   | .optionalOnceUnusedThisTurn => .optionalOnceUnusedThisTurn
 
@@ -665,6 +679,7 @@ def mapCondition (tr : ExprTransform) (c : Condition) : Condition :=
     | .stepSucceeded v => .stepSucceeded (tr.onVar v)
     | .duringStep s => .duringStep s
     | .duringPhase p => .duringPhase p
+    | .beforeFirstCombatAttackers => .beforeFirstCombatAttackers
     | .isYourTurn => .isYourTurn
     | .isNight => .isNight
     | .all cs => .all (cs.attach.map fun ⟨c', _⟩ => mapCondition tr c')
@@ -678,6 +693,7 @@ def mapDurationExpr (tr : ExprTransform) : DurationExpr → DurationExpr
   | .untilEndOfCombat => .untilEndOfCombat
   | .untilEndOfStepOrPhase sp => .untilEndOfStepOrPhase sp
   | .untilStepOrPhase sp => .untilStepOrPhase sp
+  | .untilYourNextStep st => .untilYourNextStep st
   | .untilNextTurnOf w => .untilNextTurnOf (tr.mapPlayerExpr w)
   | .untilEndOfNextTurnOf w => .untilEndOfNextTurnOf (tr.mapPlayerExpr w)
   | .whileControlledBy o w => .whileControlledBy (tr.mapObjectExpr o) (tr.mapPlayerExpr w)
@@ -686,6 +702,7 @@ def mapDurationExpr (tr : ExprTransform) : DurationExpr → DurationExpr
   | .whilePlayerHasCounter w k => .whilePlayerHasCounter (tr.mapPlayerExpr w) k
   | .whileInZone o z => .whileInZone (tr.mapObjectExpr o) z
   | .whileTapped o => .whileTapped (tr.mapObjectExpr o)
+  | .untilAnotherExiledWith o => .untilAnotherExiledWith (tr.mapObjectExpr o)
   | .indefinite => .indefinite
   | .perpetual => .perpetual
 

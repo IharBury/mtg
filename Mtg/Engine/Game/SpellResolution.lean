@@ -60,17 +60,19 @@ def resolveDelayedTrigger (g : Game) (controller : PlayerId) (kind : DelayedTrig
           g.applyUnifiedAbility controller eff targets sourceId
       if g.currentBatch.isSome then run g
       else g.withBatch (some cause) run
-  | .endStepReturn id =>
+  | .endStepReturn id tapped underController tappedIfPred? =>
     match g.findObject? id with
     | none => g
     | some o =>
       if o.zone == .exile then
-        let owner := o.owner
-        if !g.stillInGame owner then
+        let dstP := underController.getD o.owner
+        if !g.stillInGame dstP || !g.stillInGame o.owner then
           g.logMsg s!"{g.name o} remains in its current zone (CR 800.4b)"
         else
           let isLand := g.isLand o
-          let (g', _) := g.putOntoBattlefield id owner (cause := some cause)
+          let enterTapped := tapped || tappedIfPred?.any fun pred =>
+            EvalExpr.evalObjectPred g { controller := controller } (.live o) pred
+          let (g', _) := g.putOntoBattlefield id dstP (tapped := enterTapped) (cause := some cause)
           if g'.sbaPaused then
             g'.chainWork (.finishPostStep (.returnedBattlefieldEndStep id isLand))
           else
@@ -187,6 +189,24 @@ def resolveDelayedTrigger (g : Game) (controller : PlayerId) (kind : DelayedTrig
           g.beginResolutionChoice controller
             (.castDuringResolution (.suspended oid))
             s!"{(g.player controller).name} may cast suspended {g.name o} from exile without paying its mana cost (CR 702.62a)"
+        else g
+      | none => g
+  | .miracleCast oid cost =>
+    if !g.stillInGame controller then g
+    else
+      match g.findObject? oid with
+      | some o =>
+        if o.zone == .hand controller && isCastableObject o && !g.isLand o then
+          g.beginResolutionChoice controller
+            (.castDuringResolution {
+              eligible := #[oid]
+              withoutPaying := false
+              altCostSpec? := some cost
+              acceptSingle := true
+              defaultTryCast := false
+              prompt := s!"cast {g.name o} for its miracle cost ({cost.toNotation}) (accept), or decline"
+            })
+            s!"{(g.player controller).name} may cast {g.name o} for its miracle cost ({cost.toNotation}) (CR 702.94a)"
         else g
       | none => g
   | .generic pat _ _ eff _ _ capTgts capSlots =>
@@ -490,7 +510,9 @@ def resolveTopWith (g : Game) (drain : TrampolineDrain) : Game :=
             (g.isInstantOrSorcery obj && !entry.targets.isEmpty &&
               match g.spellEffectOf obj entry.chosenMode entry.extraModes (kicked := kicked) with
               | some e =>
-                g.targetsAllIllegalForSpec entry.controller e.effectiveTargetSpec entry.targets
+                let activeSpec := g.pruneInactiveOnlyIfSpec entry.controller e.effectiveTargetSpec
+                  (some obj.id) (some obj.id)
+                g.targetsAllIllegalForSpec entry.controller activeSpec entry.targets
                   (skippedOptionalSlots := entry.skippedOptionalSlots)
                   (sourceId := some obj.id)
                   (stackSelfId := some obj.id)

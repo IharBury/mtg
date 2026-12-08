@@ -51,6 +51,17 @@ private def applyEnterModsToMoved (g : Game) (env : EvalEnv) (ctx : InterpCtx)
             if host.isOnBattlefield then g.attachSourceTo (g.object! enteredId) host else g
           | none => g
         | none => g
+      let g :=
+        if mods.exileIfWouldLeaveBattlefield then
+          let rspec : ReplacementSpec := {
+            id := { kind := .exileIfLeavesBattlefield, object := some enteredId }
+            source := ctx.sourceId.orElse (fun _ => some enteredId)
+            controller := some ctx.controller
+            affectedPlayer := entered.owner
+            kind := .exileIfLeavesBattlefield enteredId
+          }
+          g.createEffect (.replacement rspec (.whileInZone enteredId .battlefield)) (cause := some cause)
+        else g
       g
 
 /-- Prompt `ctx.controller` to optionally transform `enteredId` when `mods.mayTransformOnEnter`
@@ -118,12 +129,33 @@ def finishExileMove (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       if mods.linkToSource then
         match ctx.sourceId with
         | some sid =>
+          let g := g.changeObject moved.id (.exiledBy (some sid))
           if (g.findObject? sid).isSome then
             g.changeObject sid
               (if mods.championExile then .pushLeaveTriggerExile moved.id else .pushLinkedExile moved.id)
           else g
         | none => g
       else g
+    let g :=
+      if mods.grantSuspend &&
+          !(g.evalLayer6Fast moved).kw.any (fun | .suspend _ _ => true | _ => false) then
+        g.createEffect
+          (.layered (.objects #[moved.id])
+            (.abilities { keywords := #[.suspend 0 {}] } .none)
+            (.whileInZone moved.id .exile))
+          (cause := some cause)
+      else g
+    let g :=
+      if mods.exileUntilOpponentBecomesMonarch && !moved.printed.isToken then
+        g.createEffect
+          (.gameRule (.returnOnOpponentMonarch moved.id ctx.controller) (.whileInZone moved.id .exile))
+          (cause := some cause)
+      else g
+    let g :=
+      match ctx.sourceId with
+      | some sid =>
+        g.expireMatching (fun e => e.duration == .untilAnotherExiledWith sid) (cause := some cause)
+      | none => g
     let g :=
       match mods.grantPlayPerm? with
       | some gp =>
@@ -438,8 +470,13 @@ def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : GameObject)
               stack := #[.afterExileImmediateReturn dstP o.id tapped mods false cause] }), none)
           else
             (finishExileImmediateReturn g ctx dstP o.id tapped mods false cause, none)
-      | some (.atNextEndStep _ _) =>
-        (g.exileUntilNextEndStep o (cause := some cause), none)
+      | some (.atNextEndStep tapped under tappedIfPred?) =>
+        let under? :=
+          match under with
+          | .owner => none
+          | _ => some (resolveDestPlayer g env o under)
+        (g.exileUntilNextEndStep o (cause := some cause) (tapped := tapped)
+          (underController := under?) (tappedIfPred? := tappedIfPred?), none)
       | some (.returnThenExileAtEndStep tapped under) =>
         let dstP := resolveDestPlayer g env o under
         let (g, _) := g.move o.id .exile none (cause := some cause)
@@ -463,14 +500,19 @@ def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : GameObject)
         let exileCounters : CounterBag := mods.enterCounters.filterMap fun (k, ve) =>
           let n := (EvalExpr.evalValue g env ve).toNat
           if n > 0 then some (k, n) else none
-        let (g, _) := g.move o.id .exile none
-          (verb := some verb)
-          (extraEntersWith := exileCounters)
-          (faceDown? := if mods.enterFaceDown then some true else none) (cause := some cause)
-        if g.sbaPaused then
-          (g, some (.afterExileMove o.id oName mods cause))
-        else
+        if o.zone == .exile then
+          let g := exileCounters.foldl (fun acc (k, n) =>
+            acc.recordPutCounters o.id k n (byPlayer := some ctx.controller) (cause := some cause)) g
           (finishExileMove g env ctx o.id oName mods cause, none)
+        else
+          let (g, _) := g.move o.id .exile none
+            (verb := some verb)
+            (extraEntersWith := exileCounters)
+            (faceDown? := if mods.enterFaceDown then some true else none) (cause := some cause)
+          if g.sbaPaused then
+            (g, some (.afterExileMove o.id oName mods cause))
+          else
+            (finishExileMove g env ctx o.id oName mods cause, none)
   | .battlefield under, _ =>
     let dstP := resolveDestPlayer g env o under
     let baseCounters : CounterBag := mods.enterCounters.filterMap fun (k, ve) =>
@@ -801,6 +843,44 @@ def execCopyAndCastExileOnly (g : Game) (ctx : InterpCtx)
         xs := xs.push moved.id
   return (g, xs)
 
+/-- Step through `onePerType` keep-selection for `Tragic Arrogance`: for each `CardType` in
+`remTypes`, choose one matching permanent of `victim` (auto-picking if only 1 exists, skipping if
+0 exist), then have `victim` sacrifice every other permanent in `allCands` simultaneously. -/
+def stepOnePerTypeKeep (g : Game) (chooser victim : PlayerId) (allCands : Array ObjectId)
+    (remTypes : Array CardType) (kept : Array ObjectId) (cause : EventCause) :
+    Game × Array InterpCont := Id.run do
+  let mut kept := kept
+  for i in [0 : remTypes.size] do
+    let ct := remTypes[i]!
+    let typeCands := allCands.filter fun oid =>
+      (g.findObject? oid).any fun o => o.isOnBattlefield && (g.types o).contains ct
+    if typeCands.size == 1 then
+      let pick := typeCands[0]!
+      if !kept.contains pick then kept := kept.push pick
+    else if typeCands.size > 1 then
+      let rest := remTypes.extract (i + 1) remTypes.size
+      let g' := g.beginResolutionChoice chooser
+        (.chooseObjects {
+          candidates := typeCands
+          prompt := s!"choose {ct.oracleWord} for {(g.player victim).name} to keep"
+          policy := .range 1 1 false
+          defaultPick := .first 1
+          action := .resumeInterp
+          liveZone? := some .battlefield
+          autoResolveOnSingle := true
+        })
+        s!"{(g.player chooser).name} chooses {ct.oracleWord} for {(g.player victim).name} to keep"
+      return (g', #[.onObjectsChoice (.onePerTypeKeep chooser victim allCands rest kept cause)])
+  let toSac := allCands.filter fun oid =>
+    !kept.contains oid &&
+      (g.findObject? oid).any fun o => o.isOnBattlefield && !g.cantSacrificeObject victim o
+  if toSac.isEmpty then
+    return (g, #[])
+  else
+    let preBf := g.battlefield
+    let pairs := toSac.map fun oid => (victim, oid)
+    return (g.withBatch (some cause) fun g =>
+      g.sacrificePermanentsLoop pairs (preBattlefield := some preBf) (cause := some cause), #[])
 
 end Game
 end Mtg.Engine

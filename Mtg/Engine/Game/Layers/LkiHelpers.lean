@@ -587,7 +587,8 @@ def applyGrantedAbility (c : CardDef) (ab : GrantedAbility) : CardDef :=
   | .triggered t => { c with triggeredAbilities := c.triggeredAbilities.push t }
 
 /-- Apply a CR 707.9 copy exception to a copied `CardDef`. -/
-def applyCopyModification (c : CardDef) (m : CopyModification) : CardDef :=
+def applyCopyModification (c : CardDef) (m : CopyModification)
+    (selfAbility? : Option GrantedAbility := none) : CardDef :=
   match m with
   | .setName name => { c with name }
   | .setBasePT power toughness =>
@@ -622,6 +623,10 @@ def applyCopyModification (c : CardDef) (m : CopyModification) : CardDef :=
     else { c with keywords := KeywordAbility.add c.keywords kw }
   | .addAbilities abs =>
     abs.foldl applyGrantedAbility c
+  | .keepSelfAbility =>
+    match selfAbility? with
+    | some ga => applyGrantedAbility c ga
+    | none => c
 
 end Game
 end Mtg.Engine

@@ -32,11 +32,12 @@ Parley, surveil-reveal, shared keywords, Promise of Loyalty, Troi, and T'Pring. 
         selfExileNorm == "until end of turn, if this spell would leave the stack, exile it instead" then
       return some { st with steps := steps.push (none, .installEffect (.applyReplacement .untilEndOfTurn .exileOnLeaveStack)), idx := idx + 1 }
 
-  -- 2a. Multi-sentence `Add <mana>. Spend this mana only ... / Until end of turn, you don't lose this mana...`
+  -- 2a. Multi-sentence `Add <mana>. Spend this mana only ... / This mana can't be spent ... / Until end of turn, you don't lose this mana...`
   if sl.startsWithLow "add " then
     if h1 : idx + 1 < sents.size then
       let n1Low := lower sents[idx + 1]
-      if n1Low.startsWith "spend this mana only" || n1Low.contains "don't lose this mana as steps and phases end" then
+      if n1Low.startsWith "spend this mana only" || n1Low.startsWith "this mana can't be spent" ||
+          n1Low.contains "don't lose this mana as steps and phases end" then
         if let some mp := parseManaProductionSpec #[sents[idx], sents[idx + 1]] cardName then
           return some { st with steps := steps.push (none, .player (.addMana .you mp)), idx := idx + 2 }
 
@@ -343,6 +344,46 @@ Parley, surveil-reveal, shared keywords, Promise of Loyalty, Troi, and T'Pring. 
       steps := steps.push (none, shufI) |>.push (some vRev, revI) |>.push (none, putI)
       idx := idx + consumed
     }
+
+  -- 2a12b. `Tragic Arrogance`: 2-sentence `"For each player, you choose from among the permanents that player controls an artifact, a creature, an enchantment, and a planeswalker. Then each player sacrifices all other nonland permanents they control."`
+  if sl.startsWithLow "for each player, you choose from among the permanents that player controls " then
+    if h1 : idx + 1 < sents.size then
+      let s1Low := lower (cleanClause sents[idx + 1])
+      if s1Low.contains "sacrifices all other nonland permanents" then
+        let typePart := (sl.dropPrefixLow? "for each player, you choose from among the permanents that player controls ").getD ""
+        let parts := splitTopLevelList typePart
+        let cts := parts.filterMap fun p =>
+          let pc := ((dropPrefixCI? (cleanClause p) "an ").orElse fun _ => dropPrefixCI? (cleanClause p) "a ") |>.getD (cleanClause p)
+          CardType.ofOracle? (lower pc)
+        if cts.size >= 2 && cts.size == parts.size then
+          let (vPl, ctx1) := ctx.allocLoopVar
+          let pool : ObjectExpr := .inZones .battlefield (.all #[.not (.hasType .land), .controlledBy (.ofExpr (.stepPlayers vPl))])
+          let ch : MoveChoiceSpec := { chooser := .controller, count := .exact (.const 1), invertSelection := true, onePerType := cts }
+          return some {
+            ctx := ctx1
+            steps := steps.push (none, .forEach (.eachPlayer .any) vPl (.moveZone pool .graveyard .sacrifice { choice? := some ch }))
+            idx := idx + 2
+          }
+
+  -- 2a12c. `Willie Lumpkin, Postman`: `"<A> and <who> may <B>. If they do, <C>."`
+  if let some (lhsA, rhsMay) := sl.splitFirstLow? " and " then
+    if (lower rhsMay).contains " may " then
+      if h1 : idx + 1 < sents.size then
+        let s1 := cleanClause sents[idx + 1]
+        if let some ifDoBody := (dropPrefixCI? s1 "if they do, ").orElse (fun _ => dropPrefixCI? s1 "if that player does, ") then
+          if let some (whoStr, mayAct) := splitFirstUnquotedCI? rhsMay " may " then
+            if lower whoStr != "you" then
+              if let some (iA, bA, ctx1) := parseSingleClause qp ctx lhsA then
+                if let some (who, ctx2) := parsePlayerWithCtx ctx1 whoStr then
+                  if let some (iB0, _, ctx3) := parseSingleClause qp { ctx2 with lastPlayer? := some who } mayAct then
+                    let iB := match iB0 with | .player (.drawCards .you n upTo) => .player (.drawCards who n upTo) | other => other
+                    if let some (iC, _, ctx4) := parseSingleClause qp { ctx3 with lastPlayer? := some who } ifDoBody then
+                      let (vA?, ctx5) := if bA then let (v, c) := ctx4.allocVar; (some v, c) else (none, ctx4)
+                      return some {
+                        ctx := ctx5
+                        steps := steps.push (vA?, iA) |>.push (none, .optional who none (flattenInstrSeq #[iB, iC]) .noop)
+                        idx := idx + 2
+                      }
 
   -- 2a12. `Massimo, the Magician`: grant combat-damage copy-and-cast trigger to `.triggerSubject`
   -- referencing the bound exile `VarId` (Gatherer & canonical rendered forms)
@@ -721,12 +762,15 @@ Salt Vampire, Vulcan Mind-Meld, Pavel Chekov, and opponent-reveal discard/exile.
   let cardName := opts.cardName
 
   -- 2d2. Multi-sentence reflexive trigger
-  let reflPrefix? : Option (Option ObjectPred × String) :=
-    if let some r := sl.dropPrefixLow? "when one or more cards are milled this way, " then some (none, r)
+  let reflPrefix? : Option (Option ObjectPred × Bool × String) :=
+    if let some r := sl.dropPrefixLow? "when one or more cards are milled this way, " then some (none, false, r)
     else if let some r := sl.dropPrefixLow? "when you do, " then
-      if idx + 1 < sents.size then some (none, r) else none
+      if idx + 1 < sents.size then some (none, false, r) else none
     else if let some afterWhen := sl.dropPrefixLow? "when " then
       if let some (evPart, bodyPart) := splitFirstUnquotedCI? afterWhen " this way, " then
+        if (lower evPart).startsWith "excess damage is dealt" then
+          some (none, true, bodyPart)
+        else
         let filt? : Option ObjectPred :=
           let dRest? :=
             (dropPrefixCI? evPart "you discard one or more ").orElse fun _ =>
@@ -741,24 +785,27 @@ Salt Vampire, Vulcan Mind-Meld, Pavel Chekov, and opponent-reveal discard/exile.
                 match kept.toList with | [] => .anyObject | [p] => p | _ => .all kept
               | other => other
         let filtClean? := match filt? with | some .anyObject => none | other => other
-        some (filtClean?, bodyPart)
+        some (filtClean?, false, bodyPart)
       else none
     else none
-  if let some (filt?, reflStart) := reflPrefix? then
+  if let some (filt?, isExcess, reflStart) := reflPrefix? then
     let reflSents : Array String := #[reflStart] ++ (sents.extract (idx + 1) sents.size).map cleanClause
     let reflJoined := String.intercalate ". " reflSents.toList
     if let some reflEff := recParse reflJoined { cardName, isTrigger := true, initNextVarIdx := ctx.nextVarIdx } then
       let v := ctx.lastActionVar?.getD ⟨0⟩
       let cond : Condition :=
-        match filt? with
-        | some fp => .exists (.filter (.stepObjects v) fp)
-        | none => .stepSucceeded v
+        if isExcess then .cmp .gt (.stepMetric .excessDamage v) (.const 0)
+        else
+          match filt? with
+          | some fp => .exists (.filter (.stepObjects v) fp)
+          | none => .stepSucceeded v
       return some { st with steps := steps.push (none, .ifCond cond (mkReflexiveWhenYouDo reflEff) .noop), idx := sents.size }
 
   -- 2d3. Multi-sentence delayed trigger
   if sl.startsWithLow "until end of turn, at the beginning of " ||
       sl.startsWithLow "at the beginning of the next combat this turn, " ||
       sl.startsWithLow "when you next cast " ||
+      (sl.startsWithLow "at the beginning of your next " && idx + 1 < sents.size) ||
       (sl.startsWithLow "at the beginning of the next end step, " &&
         (sLow.contains "reveal cards " || sLow.contains "look at " || idx + 1 < sents.size)) then
     let trigStr :=
@@ -774,13 +821,17 @@ Salt Vampire, Vulcan Mind-Meld, Pavel Chekov, and opponent-reveal discard/exile.
         cardName, isTrigger := true, initLastActionVar? := ctx.lastActionVar?,
         initLastSubject? := ctx.lastSubject?, initNextVarIdx := ctx.nextVarIdx
       } then
-        let isOneShot := sl.startsWithLow "at the beginning of the next " || sl.startsWithLow "when you next "
+        let isOneShot := sl.startsWithLow "at the beginning of the next " ||
+          sl.startsWithLow "at the beginning of your next " || sl.startsWithLow "when you next "
+        let dur : DurationExpr :=
+          if sl.startsWithLow "at the beginning of your next " then .indefinite
+          else .untilEndOfTurn
         return some {
           st with
           steps := steps.push (none, .installEffect (.createDelayedTrigger {
             pattern := hdr.pattern
             grouping := hdr.grouping
-            duration := .untilEndOfTurn
+            duration := dur
             oneShot := isOneShot
             interveningIf? := hdr.interveningIf?
             effect := bodyEff
@@ -793,14 +844,16 @@ Salt Vampire, Vulcan Mind-Meld, Pavel Chekov, and opponent-reveal discard/exile.
     if h1 : idx + 1 < sents.size then
       let nxt := cleanClause sents[idx + 1]
       let nxtLow := lower nxt
-      if nxtLow.startsWith "if that player does, " || nxtLow.startsWith "if the number of those objects " then
+      if nxtLow.startsWith "if that player does, " || nxtLow.startsWith "if the number of those objects " ||
+          nxtLow.startsWith "if the number of the objects from step " then
         if let some (iterStr0, bodyStart) := splitFirstUnquotedCI? forRest ", " then
           let iterStr := ((dropPrefixCI? iterStr0 "a ").orElse fun _ => dropPrefixCI? iterStr0 "an ") |>.getD iterStr0
           if let some pf := (parsePlayerFilter? iterStr0).orElse (fun _ => parsePlayerFilter? iterStr) then
-            let (v, ctx1) := ctx.allocVar
+            let (v, ctx1) := ctx.allocLoopVar
             let subJoined := bodyStart ++ ". " ++ nxt
             if let some subEff := recParse subJoined {
-              cardName, isTrigger := opts.isTrigger, initLastPlayer? := some (.stepPlayers v)
+              cardName, isTrigger := opts.isTrigger, initLastPlayer? := some (.stepPlayers v),
+              initNextVarIdx := ctx1.nextVarIdx
             } then
               return some { ctx := ctx1, steps := steps.push (none, .forEach (.eachPlayer pf) v subEff.body), idx := idx + 2 }
 
@@ -826,6 +879,28 @@ Salt Vampire, Vulcan Mind-Meld, Pavel Chekov, and opponent-reveal discard/exile.
                   let body := Instruction.bind vDisc (Instruction.discardFixed n (.stepPlayers vLoop))
                     (.ifCond (.cmp .lt (.aggregate .count .one (.filter (.stepObjects vDisc) filtPred)) (.const m)) followInstr .noop)
                   return some { ctx := ctx3, steps := steps.push (none, .forEach (.eachPlayer .opponent) vLoop body), idx := idx + 2 }
+
+  -- 2d4c. Multi-sentence `"sacrifice it / you may sacrifice it. If you do, <s1>. <s2>..."` (`Glorious Purpose`)
+  if (sLow == "sacrifice it" || sLow == "sacrifice this permanent" || sLow == "sacrifice this enchantment" ||
+      sLow == "you may sacrifice it" || sLow == "you may sacrifice this permanent" || sLow == "you may sacrifice this enchantment") &&
+      idx + 2 < sents.size then
+    if let some s1 := sents[idx + 1]? then
+      if let some afterIfDo := dropPrefixCI? (cleanClause s1) "if you do, " then
+        let restSents := #[afterIfDo] ++ (sents.extract (idx + 2) sents.size).map cleanClause
+        let restJoined := String.intercalate ". " restSents.toList
+        if let some (sacI, _, ctx1) := parseSingleClause qp ctx sent then
+          let (vSac, ctx2) := ctx1.allocVar
+          if let some restEff := recParse restJoined {
+            cardName, isTrigger := opts.isTrigger, initNextVarIdx := ctx2.nextVarIdx,
+            initLastActionVar? := some vSac, initLastSubject? := ctx2.lastSubject?,
+            initLastPlayer? := ctx2.lastPlayer?
+          } then
+            if restEff.targets == .none then
+              return some {
+                ctx := ctx2
+                steps := steps.push (some vSac, sacI) |>.push (none, .ifCond (.stepSucceeded vSac) restEff.body .noop)
+                idx := sents.size
+              }
 
   -- 2e. `"If <castPred>, instead choose <altTarget>."`
   if let some ifRest := sl.dropPrefixLow? "if " then

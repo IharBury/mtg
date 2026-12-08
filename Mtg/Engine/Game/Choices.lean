@@ -241,8 +241,61 @@ def mustAttackCanDeclineIfOnlyAttackCosts (onlyAttacksRequireCost : Bool) : Bool
 def hasAttacksIfAble (g : Game) (o : GameObject) : Bool :=
   g.anyBattlefieldStaticRule fun src srcCtrl outerScope? r =>
     match r with
-    | .combat (.attacksEachCombatIfAble rs) => g.ruleScopeMatches src srcCtrl o outerScope? rs
+    | .combat (.attacksEachCombatIfAble rs none unlessCond?) =>
+      let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
+      g.ruleScopeMatches src srcCtrl o outerScope? rs &&
+        !(unlessCond?.any (EvalExpr.evalCondition g env))
     | _ => false
+
+/-- Targeted must-attack requirements on `o` (CR 508.1d, e.g. Galactus, Devourer of Worlds
+and Silver Surfer, Galactus's Herald). Each inner array lists the player(s) satisfying one
+requirement (e.g. opponents tied for most life). -/
+def requiredAttackPlayers (g : Game) (o : GameObject) : Array (Array PlayerId) := Id.run do
+  let mut reqs : Array (Array PlayerId) := #[]
+  for (_, eff) in g.activeEffects do
+    match eff with
+    | .gameRule (.mustAttackPlayer oid tgtP) d =>
+      if oid == o.id && g.durationActive d then
+        reqs := reqs.push #[tgtP]
+    | _ => pure ()
+  let checkRule (src : GameObject) (srcCtrl : PlayerId) (env : EvalEnv)
+      (cond? : Option Condition) (outerScope? : Option ObjectFilter)
+      (r : RuleModification) : Array PlayerId :=
+    match r with
+    | .combat (.attacksEachCombatIfAble rs (some tgtExpr) unlessCond?) =>
+      if cond?.all (EvalExpr.evalCondition g env) &&
+          g.ruleScopeMatches src srcCtrl o outerScope? rs &&
+          !(unlessCond?.any (EvalExpr.evalCondition g env)) then
+        (EvalExpr.evalPlayer g env tgtExpr).filter g.stillInGame
+      else #[]
+    | _ => #[]
+  for src in g.battlefieldAndEmblems do
+    let srcCtrl := (g.controllerOf src).getD src.owner
+    let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
+    for ab in g.staticAbilities src do
+      match ab with
+      | .ruleModifying cond? rule =>
+        for r in rule.flatten do
+          let ps := checkRule src srcCtrl env cond? none r
+          if !ps.isEmpty then reqs := reqs.push ps
+      | .continuous cond? sc mod =>
+        for m in mod.flatten do
+          match m with
+          | .applyRule rule =>
+            for r in rule.flatten do
+              let ps := checkRule src srcCtrl env cond? (some sc) r
+              if !ps.isEmpty then reqs := reqs.push ps
+          | _ => pure ()
+      | _ => pure ()
+  return reqs
+
+/-- True when `o` controlled by `p` can legally attack player `targetP` without paying an attack tax. -/
+def canAttackPlayerCostFree (g : Game) (o : GameObject) (p targetP : PlayerId) : Bool :=
+  g.isLivingOpponentOf p targetP &&
+    g.attackTaxPerCreature targetP == 0 &&
+    !g.playerCantAttackTarget p targetP &&
+    !g.creatureCantAttackDest o targetP false &&
+    !(g.hasFlying o && g.leftoverFlyingRestriction targetP)
 
 /-- Every legal attack target (player or planeswalker) charges a cost to be attacked. -/
 def everyAttackCosts (g : Game) (o : GameObject) : Bool :=

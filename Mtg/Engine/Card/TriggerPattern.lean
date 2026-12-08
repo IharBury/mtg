@@ -184,6 +184,8 @@ inductive ActivatedTriggerKind where
   /-- CR 106.12 / 605.1b: activating a mana ability that includes `{T}` in its cost,
   optionally filtering to a specific produced mana type (e.g. `{C}` on Forsaken Monument). -/
   | tappedForMana (manaType? : Option ManaType := none)
+  /-- Activating a power-up ability (CR 702.193, e.g. Marvel Boy, Noh-Varr). -/
+  | powerUp
 deriving DecidableEq, Inhabited, BEq
 
 /-- Stack source category watched by `TriggerPattern.becomesTarget`. -/
@@ -242,6 +244,13 @@ inductive TriggerPattern where
   | attacks (attacker : ObjectPred) (target : AttackTargetFilter := .any)
       (alone : Bool := false) (minAttackers : Nat := 1)
       (minTotalPower? : Option Int := none)
+      (mustIncludeSelf : Bool := false)
+      (exactAttackers? : Option Nat := none)
+  /-- One or more matching creatures attack and aren't blocked in declare blockers step (CR 509.1h, e.g. Coveted Jewel). -/
+  | attackersUnblocked (attacker : ObjectPred := .hasType .creature)
+      (target : AttackTargetFilter := .any)
+  /-- A matching creature connives (CR 701.50, e.g. Glorious Purpose, Iron Monger, Ultron Unlimited). -/
+  | connives (subject : ObjectPred)
   /-- A matching creature is declared as a blocker (CR 509.1). -/
   | blocks (blocker : ObjectPred)
   /-- A matching attacking creature becomes blocked (CR 509.3c). -/
@@ -265,6 +274,8 @@ inductive TriggerPattern where
       (manaSymbolColor? : Option Color := none)
       (duringTurnOf? : Option PlayerFilter := none)
       (hasXInManaCost : Bool := false)
+      (notFromZone? : Option ZoneKind := none)
+      (onlySingleTarget : Bool := false)
   /-- A player copies a matching spell on the stack (CR 707.10, e.g. Kalamax, Archmage Emeritus). -/
   | copySpell (copier : PlayerFilter) (spell : ObjectPred := .anyObject)
   /-- A player plays a matching land (CR 305.1, e.g. Burgeoning — does not fire on put-onto-battlefield). -/
@@ -385,7 +396,7 @@ def defaultWord : TriggerPattern → TriggerWord
   | .zoneChange (.sameAs .this) _ _ _ _ _
   | .zoneChange (.all #[.sameAs .this, .hasType .creature]) _ _ _ _ _
   | .zoneChange (.sameAs .attachedHost) _ (.inZones { zones := #[.graveyard], .. }) _ _ _
-  | .castSpell _ (.sameAs .this) _ _ _ _ _ _ _ _
+  | .castSpell _ (.sameAs .this) ..
   | .spellCountered (.sameAs .this)
   | .discard _ (.sameAs .this) _
   | .putCounters none (some .lore) (.sameAs .this)
@@ -438,6 +449,7 @@ def label : TriggerPattern → String
   | .becomesTapped _ _ _ _ => "tap trigger"
   | .becomesUntapped _ => "untap trigger"
   | .exerts _ => "exert trigger"
+  | .connives _ => "connive trigger"
   | .phasesOut _ => "phases-out trigger"
   | .becomesUnattached _ _ => "unattach trigger"
   | .controlLost _ _ => "control-lost trigger"
@@ -446,9 +458,10 @@ def label : TriggerPattern → String
   | .putCounters _ _ _ => "put-counters trigger"
   | .lastCounterRemoved _ _ => "last-counter-removed trigger"
   | .championed _ _ => "champion trigger"
-  | .attacks _ _ true _ _ => "attacks-alone trigger"
-  | .attacks _ _ _ _ (some _) => "total-power-attack trigger"
-  | .attacks _ _ _ _ _ => "attack trigger"
+  | .attacks _ _ true _ _ _ _ => "attacks-alone trigger"
+  | .attacks _ _ _ _ (some _) _ _ => "total-power-attack trigger"
+  | .attacks .. => "attack trigger"
+  | .attackersUnblocked _ _ => "attackers-unblocked trigger"
   | .blocks _ => "blocks trigger"
   | .becomesBlocked _ => "becomes-blocked trigger"
   | .damageDealt _ (.object { pred := .sameAs .this, .. }) false true _ _ => "noncombat-damage trigger"
@@ -457,9 +470,9 @@ def label : TriggerPattern → String
   | .damageDealt _ _ _ _ _ _ => "damage trigger"
   | .gainLife _ => "gain-life trigger"
   | .loseLife _ _ _ => "lose-life trigger"
-  | .castSpell _ (.sameAs .this) _ _ _ _ _ _ _ _ => "cast trigger"
-  | .castSpell _ _ _ (some .fromTreasure) _ _ _ _ _ _ => "treasure-cast trigger"
-  | .castSpell _ _ _ _ _ _ _ _ _ _ => "cast trigger"
+  | .castSpell _ (.sameAs .this) .. => "cast trigger"
+  | .castSpell _ _ _ (some .fromTreasure) .. => "treasure-cast trigger"
+  | .castSpell .. => "cast trigger"
   | .copySpell _ _ => "copy-spell trigger"
   | .playLand _ _ => "play-land trigger"
   | .activateAbility _ _ (.loyalty _) _ => "loyalty trigger"

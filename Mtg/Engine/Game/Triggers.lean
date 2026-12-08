@@ -80,6 +80,7 @@ def putTriggeredAbilityOnStack (g : Game) (controller : PlayerId) (source : Game
     (causeController : Option PlayerId := none)
     (causeIds : Array ObjectId := #[])
     (causePlayers : Array PlayerId := #[])
+    (causeCounters : CounterBag := #[])
     (eventCause : Option EventCause := none)
     (delayedTrigger : Option (DelayedTriggerKind × EventCause) := none)
     (delayedStepEnv : Array (VarId × StepOutcome) := #[])
@@ -131,6 +132,7 @@ def putTriggeredAbilityOnStack (g : Game) (controller : PlayerId) (source : Game
         if (g.findObject? c.id).any (·.isOnBattlefield) then some (g.power (g.object! c.id))
         else (g.lastKnownPowerOf? c.id).orElse (fun _ => some (g.power c)))
       triggerCauseStatus := cause.map (·.status)
+      triggerCauseCounters := causeCounters
     }
     let g := g.record (GameEvent.triggerPutOnStack g.turnNumber newId srcSnap controller
       (spec := spec) (cause := eventCause))
@@ -198,7 +200,13 @@ def putTriggeredAbilityOnStack (g : Game) (controller : PlayerId) (source : Game
           | none => (ms.minModes, ms.maxModes)
         let minTotal := (EvalExpr.evalValue g env minExpr).toNat
         let maxTotal := max minTotal (EvalExpr.evalValue g env maxExpr).toNat
-        g.beginTriggerModeChoice controller obj minTotal maxTotal
+        if ms.randomUnless?.any (fun c => !EvalExpr.evalCondition g env c) && ms.modes.size > 0 then
+          g.withContinuationFrame fun g =>
+            g.changes #[
+              .pending (.resolveRandom (.chooseIndex ms.modes.size)),
+              .afterRandom (.chooseRandomTriggerMode controller obj.id none)]
+        else
+          g.beginTriggerModeChoice controller obj minTotal maxTotal
 
 /-- True when this trigger would be put on the stack with no legal target (CR 603.3d). -/
 def triggerHasNoLegalTarget (g : Game) (controller : PlayerId) (ab : TriggeredAbility)
@@ -222,6 +230,7 @@ def putTriggerOrFizzle (g : Game) (controller : PlayerId) (source : GameObject)
     (causeController : Option PlayerId := none)
     (causeIds : Array ObjectId := #[])
     (causePlayers : Array PlayerId := #[])
+    (causeCounters : CounterBag := #[])
     (eventCause : Option EventCause := none)
     (delayedTrigger : Option (DelayedTriggerKind × EventCause) := none)
     (delayedStepEnv : Array (VarId × StepOutcome) := #[])
@@ -242,6 +251,7 @@ def putTriggerOrFizzle (g : Game) (controller : PlayerId) (source : GameObject)
     g.putTriggeredAbilityOnStack controller source ab event lastKnownPower lastKnownToughness
       (cause := cause) (causeId := causeId) (causeController := causeController)
       (causeIds := causeIds) (causePlayers := causePlayers)
+      (causeCounters := causeCounters)
       (eventCause := eventCause)
       (delayedTrigger := delayedTrigger)
       (delayedStepEnv := delayedStepEnv)
@@ -257,6 +267,7 @@ def putQueuedTrigger (g : Game) (controller : PlayerId) (source : GameObject)
     (causeController : Option PlayerId := none)
     (causeIds : Array ObjectId := #[])
     (causePlayers : Array PlayerId := #[])
+    (causeCounters : CounterBag := #[])
     (eventCause : Option EventCause := none)
     (delayedTrigger : Option (DelayedTriggerKind × EventCause) := none)
     (delayedStepEnv : Array (VarId × StepOutcome) := #[])
@@ -272,6 +283,7 @@ def putQueuedTrigger (g : Game) (controller : PlayerId) (source : GameObject)
       g.putTriggerOrFizzle controller source ab label lastKnownPower lastKnownToughness
         (cause := cause) (causeId := causeId) (causeController := causeController)
         (causeIds := causeIds) (causePlayers := causePlayers)
+        (causeCounters := causeCounters)
         (eventCause := eventCause)
         (delayedTrigger := delayedTrigger)
         (delayedStepEnv := delayedStepEnv)
@@ -283,6 +295,7 @@ def putQueuedTrigger (g : Game) (controller : PlayerId) (source : GameObject)
         lastKnownPower lastKnownToughness (cause := cause) (causeId := causeId)
         (causeController := causeController)
         (causeIds := causeIds) (causePlayers := causePlayers)
+        (causeCounters := causeCounters)
         (eventCause := eventCause) (delayedTrigger := delayedTrigger)
         (delayedStepEnv := delayedStepEnv)
         (triggerLkiObjects := triggerLkiObjects)
@@ -350,23 +363,63 @@ def becomeTapped (g : Game) (o : GameObject)
     (g.record happened).logMsg s!"{oName} becomes tapped"
 
 /-- If a stacked triggered ability still needs targets, prompt its controller
-(CR 603.3d / 601.2c). -/
-def promptTriggerTargetsIfNeeded (g : Game) : Game :=
+(CR 603.3d / 601.2c), or initiate random target selection for `TargetSlot.atRandom` (Power Pack). -/
+partial def promptTriggerTargetsIfNeeded (g : Game) : Game :=
   match g.triggerNeedingTargets with
   | some e =>
     if g.pending != .none then g
     else
-      let msg :=
-        match (g.findObject? e.objectId).bind (fun o =>
-            o.abilityEffect.bind (·.targets.divisionInfo?) <|>
-              o.triggeredAbility.bind (·.targetSpec.divisionInfo?)) with
-        | some (.damage, n, maxTargets) =>
-          s!"{(g.player e.controller).name} must divide {n} damage among one to {maxTargets} targets (CR 603.3d / 601.2d)"
-        | some (.counters k, n, maxTargets) =>
-          s!"{(g.player e.controller).name} must distribute {k.countersPhrase n} among one to {maxTargets} targets (CR 603.3d / 601.2d)"
-        | none =>
-          s!"{(g.player e.controller).name} must choose a target (CR 603.3d / 601.2c)"
-      (g.change (.pending (.chooseTargets e.controller))).logMsg msg
+      let atRandomSlot? : Option (GameObject × TargetSlot) :=
+        (g.findObject? e.objectId).bind fun o =>
+          let spec : TargetSpec :=
+            (o.abilityEffect.map (·.effectiveTargetSpec)).orElse
+              (fun _ => o.triggeredAbility.map (·.targetSpec)) |>.getD .none
+          let curPos := e.targets.size
+          (spec.slots[curPos]?).bind fun slot =>
+            if slot.atRandom then some (o, slot) else none
+      match atRandomSlot? with
+      | some (o, slot) =>
+        let legal := g.legalTargetsForSlot e.controller slot o.sourceId (some e.objectId)
+          (e.targets.map fun t => #[t])
+        let legalIds := legal.filterMap fun
+          | .permanent id | .card id => some id
+          | _ => none
+        if legalIds.isEmpty then
+          let g := g.ceaseToExist e.objectId (cause := some (.gameRule .noLegalMode))
+          (g.logMsg s!"{g.name o} has no legal target and is removed from the stack (CR 603.3d)").promptTriggerTargetsIfNeeded
+        else if legalIds.size == 1 then
+          let chosenId := legalIds[0]!
+          let tgt : Target :=
+            if (g.findObject? chosenId).any (·.isOnBattlefield) then .permanent chosenId
+            else .card chosenId
+          let newTargets := e.targets.push tgt
+          let g := g.record (GameEvent.targeted g.turnNumber e.objectId newTargets
+            (division := e.dividedDamage) (skippedOptionalSlots := e.skippedOptionalSlots))
+          let spec : TargetSpec :=
+            (o.abilityEffect.map (·.effectiveTargetSpec)).orElse
+              (fun _ => o.triggeredAbility.map (·.targetSpec)) |>.getD .none
+          let g :=
+            if newTargets.size + e.skippedOptionalSlots.size ≥ spec.totalPositions then
+              g.change (.stackEntry e.objectId (.targetsAnnounced true))
+            else g
+          (g.logMsg s!"{g.name o} targets {g.name (g.object! chosenId)} at random").promptTriggerTargetsIfNeeded
+        else
+          g.withContinuationFrame fun g =>
+            g.changes #[
+              .pending (.resolveRandom (.chooseObject legalIds)),
+              .afterRandom (.chooseRandomTriggerTarget e.controller e.objectId none)]
+      | none =>
+        let msg :=
+          match (g.findObject? e.objectId).bind (fun o =>
+              o.abilityEffect.bind (·.targets.divisionInfo?) <|>
+                o.triggeredAbility.bind (·.targetSpec.divisionInfo?)) with
+          | some (.damage, n, maxTargets) =>
+            s!"{(g.player e.controller).name} must divide {n} damage among one to {maxTargets} targets (CR 603.3d / 601.2d)"
+          | some (.counters k, n, maxTargets) =>
+            s!"{(g.player e.controller).name} must distribute {k.countersPhrase n} among one to {maxTargets} targets (CR 603.3d / 601.2d)"
+          | none =>
+            s!"{(g.player e.controller).name} must choose a target (CR 603.3d / 601.2c)"
+        (g.change (.pending (.chooseTargets e.controller))).logMsg msg
   | none => g
 
 /-- CR 603.3b: part 1 is every waiting trigger whose condition is not another
@@ -420,6 +473,7 @@ def putWaitingTrigger (g : Game) (wt : WaitingTrigger) (pattern : TriggerPattern
       wt.lastKnownPower wt.lastKnownToughness
       (cause := wt.cause) (causeId := wt.causeId) (causeController := wt.causeController)
       (causeIds := wt.causeIds) (causePlayers := wt.causePlayers)
+      (causeCounters := wt.causeCounters)
       (eventCause := wt.eventCause) (delayedTrigger := wt.delayedTrigger)
       (delayedStepEnv := wt.delayedStepEnv)
       (triggerLkiObjects := wt.triggerLkiObjects)

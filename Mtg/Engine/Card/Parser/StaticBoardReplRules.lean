@@ -70,6 +70,11 @@ private def parseFlexCounterCount? (rawC : String) : Option (ValueExpr × Option
   if let some rest := sl.dropPrefixLow? "you can't sacrifice " then
     if let some np := parseNounPhrase rest then
       return some #[.ruleModifying none (.player (.cantSacrifice .you np.filter.pred))]
+  if let some subjStr := sl.dropSuffixLow? " can't be sacrificed" then
+    if isSelfObjectPhrase subjStr then
+      return some #[.ruleModifying none (.player (.cantSacrifice .any (.sameAs .this)))]
+    else if let some np := parseNounPhrase subjStr then
+      return some #[.ruleModifying none (.player (.cantSacrifice .any np.filter.pred))]
   if let some (subjStr, maxRest) := sl.splitFirstLow? " can't be blocked by more than " false then
     let nWord := (splitWordsRaw maxRest).getD 0 ""
     if let some n := parseNatWord? nWord then
@@ -105,6 +110,37 @@ private def parseFlexCounterCount? (rawC : String) : Option (ValueExpr × Option
       return some #[.ruleModifying none (.game (.cantBeBeamedUp (.matching ObjectFilter.enchantedPermanent)))]
     else if let some np := parseNounPhrase subjStr then
       return some #[.ruleModifying none (.game (.cantBeBeamedUp (.matching np.filter)))]
+  if let some rest := (sl.dropPrefixLow? "the \"legend rule\" doesn't apply to ").orElse
+      (fun _ => sl.dropPrefixLow? "the legend rule doesn't apply to ") then
+    let rLow := lower rest
+    if rLow == "permanents you control" then
+      return some #[.ruleModifying none (.game (.legendRuleDisabled .you none))]
+    if let some what := dropSuffixCI? rest " you control" then
+      if let some np := parseNounPhrase what then
+        return some #[.ruleModifying none (.game (.legendRuleDisabled .you (some np.filter.pred)))]
+  if let some subjStr := sl.dropSuffixLow? " can't attack or block, and its activated abilities can't be activated" then
+    let subj? : Option StaticSubject :=
+      if isSelfObjectPhrase subjStr then some .self
+      else if lower subjStr == "enchanted permanent" then some (.matching ObjectFilter.enchantedPermanent)
+      else if lower subjStr == "enchanted creature" then some (.matching ObjectFilter.enchantedCreature)
+      else if lower subjStr == "equipped creature" then some (.matching ObjectFilter.equippedCreature)
+      else (parseNounPhrase subjStr).map fun np => .matching np.filter
+    if let some subj := subj? then
+      return some #[.ruleModifying none (.all #[
+        .combat (.cantAttack subj),
+        .combat (.cantBlock subj none),
+        .game (.cantActivateAbilitiesOf subj)
+      ])]
+  if let some rest := sl.dropPrefixLow? "activated abilities of " then
+    if let some subjStr := dropSuffixCI? rest " can't be activated" then
+      let subj? : Option StaticSubject :=
+        if isSelfObjectPhrase subjStr then some .self
+        else if lower subjStr == "enchanted permanent" then some (.matching ObjectFilter.enchantedPermanent)
+        else if lower subjStr == "enchanted creature" then some (.matching ObjectFilter.enchantedCreature)
+        else if lower subjStr == "equipped creature" then some (.matching ObjectFilter.equippedCreature)
+        else (parseNounPhrase subjStr).map fun np => .matching np.filter
+      if let some subj := subj? then
+        return some #[.ruleModifying none (.game (.cantActivateAbilitiesOf subj))]
   if let some (subjStr, rest) := sl.splitFirstLow? " can't be the target of " false then
     let rSl := LowerSlice.of rest
     let (abOnly, fromPart?) :=
@@ -187,6 +223,12 @@ private def parseFlexCounterCount? (rawC : String) : Option (ValueExpr × Option
     if let some (nounStr, _) := splitFirstCI? rest ", you may have that creature assign its combat damage as though it weren't blocked" then
       if let some np := parseNounPhrase nounStr then
         return some #[.ruleModifying none (.combat (.mayAssignDamageAsUnblocked np.filter))]
+  if let some rest := sl.dropPrefixLow? "you may have " then
+    if let some subjStr := dropSuffixCI? rest " assign its combat damage as though it weren't blocked" then
+      if isSelfObjectPhrase subjStr then
+        return some #[.ruleModifying none (.combat (.mayAssignDamageAsUnblocked StaticAbility.scopeSelf))]
+      else if let some np := parseNounPhrase subjStr then
+        return some #[.ruleModifying none (.combat (.mayAssignDamageAsUnblocked np.filter))]
   if selfLow.contains "you can't lose the game" && selfLow.contains "your opponents can't win the game" then
     return some #[StaticAbility.cantLoseAndOpponentsCantWin]
   if selfLow.contains "creatures you control can't have -1/-1 counters put on them" then
@@ -215,6 +257,29 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
 @[noinline] private def parseIfLifeMillDamageReplStatic? (sl : LowerSlice) :
     Option (Array StaticAbility) := Id.run do
   let selfLow := sl.low
+  if let some rest := sl.dropPrefixLow? "double all damage " then
+    if let some srcStr0 := dropSuffixCI? rest " would deal" then
+      let srcStr := (dropPrefixCI? srcStr0 "that ").getD srcStr0
+      if lower srcStr == "creature sources you control" then
+        let sc : ObjectFilter := { zones := .allZones, pred := .all #[.hasType .creature, .controlledBy .you] }
+        return some #[.replacement none (.modifyDamage sc false .any 2 (.const 0))]
+      else if let some np := parseNounPhrase srcStr then
+        let sc := if (lower srcStr).contains "source" then { np.filter with zones := .allZones } else np.filter
+        return some #[.replacement none (.modifyDamage sc false .any 2 (.const 0))]
+  if let some rest := sl.dropPrefixLow? "if a source an opponent controls would deal damage to you, prevent " then
+    if let some amtStr := dropSuffixCI? rest " of that damage" then
+      if let some amt := parseValueExpr amtStr then
+        return some #[.replacement none (.preventDamageToPlayer .you (some amt) false (some (.controlledBy .opponent)) none)]
+  if let some rest := sl.dropPrefixLow? "if a source would deal damage to you or " then
+    if let some (objStr, tail) := splitFirstCI? rest ", prevent all but " then
+      if let some nStr := dropSuffixCI? tail " of that damage" then
+        match parseNounPhrase objStr, parseNatWord? nStr with
+        | some np, some k =>
+          return some #[.replacement none (.all #[
+            .preventDamageToPlayer .you none false none (some k),
+            .preventDamage (.matching np.filter) none none false (some k) none
+          ])]
+        | _, _ => pure ()
   if let some rest := sl.dropPrefixLow? "if you would gain life, you gain " then
     if let some multStr := dropSuffixCI? rest " times that much life instead" then
       if let some m := parseNatWord? multStr then
@@ -271,7 +336,12 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
             else if let some np := parseNounPhrase toStr then some (.object np.filter)
             else none
           else none
-        let srcSc? : Option ObjectFilter := (parseNounPhrase srcStr).map (·.filter)
+        let srcSc? : Option ObjectFilter :=
+          let sLow := lower srcStr
+          if sLow == "another source you control" then
+            some { zones := .allZones, pred := .all #[.otherThan .this, .controlledBy .you] }
+          else (parseNounPhrase srcStr).map fun np =>
+            if sLow.contains "source" then { np.filter with zones := .allZones } else np.filter
         if let (some srcSc, some rec) := (srcSc?, rec?) then
           let rLow := lower replPart
           if let some (_, afterPlus) := splitFirstCI? replPart "that much damage plus " then
@@ -331,6 +401,19 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
 @[noinline] private def parseIfEtbDestroyCounterReplStatic? (sl : LowerSlice) :
     Option (Array StaticAbility) := Id.run do
   if let some rest := sl.dropPrefixLow? "if " then
+    if let some (subjStr, afterDmg) := splitFirstCI? rest " would be dealt damage, prevent that damage and put that many " then
+      if let some kindStr := dropSuffixCI? afterDmg " counters on it" then
+        let kWords := (splitWordsRaw kindStr).toList.map lower
+        let subj? : Option StaticSubject :=
+          if isSelfObjectPhrase subjStr then some .self
+          else if lower subjStr == "equipped creature" then some (.matching ObjectFilter.equippedCreature)
+          else if lower subjStr == "enchanted creature" then some (.matching ObjectFilter.enchantedCreature)
+          else (parseNounPhrase subjStr).map fun np => .matching np.filter
+        match subj?, CounterKind.ofPrefix kWords with
+        | some subj, some (k, consumed) =>
+          if consumed == kWords.length then
+            return some #[.replacement none (.preventDamage subj none none false none (some k))]
+        | _, _ => pure ()
     if let some (scopeStr, condTail) := splitFirstCI? rest " would enter while " then
       if let some condStr := dropSuffixCI? condTail ", instead it enters tapped and attacking" then
         match parseNounPhrase scopeStr, parseCondition condStr with
@@ -510,7 +593,18 @@ private def parseEtbReplStatic? (cleaned : String) (sl : LowerSlice) (cardName :
             return some #[StaticAbility.entersWithCounters kind total]
         | v, none => return some #[StaticAbility.entersWithCounters kind v]
         | _, _ => pure ()
+  if let some rest := sl.dropPrefixLow? "the first time you would draw a card each turn except the first card you draw during each of your draw steps, you draw " then
+    if let some nStr := dropSuffixCI? rest " cards instead" then
+      if let some n := parseNatWord? nStr then
+        return some #[.replacement none (.extraDraw .you n true true)]
+  if let some colStr := (sl.dropPrefixLow? "this land enters tapped. as it enters, choose a color other than ").orElse
+      (fun _ => sl.dropPrefixLow? "this permanent enters tapped. as it enters, choose a color other than ") then
+    if let some c := parseColorWord? colStr then
+      return some #[.replacement none (.all #[.entersTapped .self none, .asEntersChoose (.colorExcept c)])]
   if sl.startsWithLow "as " && selfLow.contains " enters, choose " then
+    if let some (_, colStr) := sl.splitFirstLow? "choose a color other than " false then
+      if let some c := parseColorWord? colStr then
+        return some #[.replacement none (.asEntersChoose (.colorExcept c))]
     if sl.endsWithLow "choose a creature type" then
       return some #[StaticAbility.asEntersChooseCreatureType]
     if sl.endsWithLow "choose odd or even" then

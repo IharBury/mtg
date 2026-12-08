@@ -142,7 +142,7 @@ def parseDestZoneWithMods? (ctx : DiscourseCtx) (raw : String) :
       return some (.battlefield (.player (.controllerOf obj)), mods, ctx')
     else if let some (p, c2) := parsePossessivePlayerWithCtx ctx' ctrlCore then
       return some (.battlefield (.player p), mods, c2)
-    return some (.battlefield .controller, mods, ctx')
+    return none
 
   -- Hand
   if low == "into your hand" || low == "to your hand" then
@@ -208,6 +208,8 @@ private structure GrantPlayPeelState where
   let slLead := LowerSlice.of s
   if let some r := slLead.dropPrefixLow? "until the end of your next turn, " then
     st := { spec := { st.spec with duration := .untilEndOfNextTurnOf .you }, hasDur := true }; s := r
+  else if let some r := slLead.dropPrefixLow? "until your next end step, " then
+    st := { spec := { st.spec with duration := .untilYourNextStep .end }, hasDur := true }; s := r
   else if let some r := slLead.dropPrefixLow? "until your next turn, " then
     st := { spec := { st.spec with duration := .untilNextTurnOf .you }, hasDur := true }; s := r
   else if let some r := slLead.dropPrefixLow? "until end of turn, " then
@@ -260,6 +262,16 @@ private structure GrantPlayPeelState where
   let slTrail := LowerSlice.of s
   if let some b := slTrail.dropSuffixLow? " until the end of your next turn" then
     st := { spec := { st.spec with duration := .untilEndOfNextTurnOf .you }, hasDur := true }; s := b
+  else if let some b := slTrail.dropSuffixLow? " until your next end step" then
+    st := { spec := { st.spec with duration := .untilYourNextStep .end }, hasDur := true }; s := b
+  else if let some b := (slTrail.dropSuffixLow? " until you exile another card with this permanent").orElse
+      (fun _ => (slTrail.dropSuffixLow? " until you exile another card with this creature").orElse
+        (fun _ => slTrail.dropSuffixLow? " until you exile another card with this")) then
+    st := { spec := { st.spec with duration := .untilAnotherExiledWith .this }, hasDur := true }; s := b
+  else if let some b := (slTrail.dropSuffixLow? " for as long as you control this permanent").orElse
+      (fun _ => (slTrail.dropSuffixLow? " for as long as you control this creature").orElse
+        (fun _ => slTrail.dropSuffixLow? " for as long as you control this")) then
+    st := { spec := { st.spec with duration := .whileControlledBy .this .you }, hasDur := true }; s := b
   else if let some b := slTrail.dropSuffixLow? " until your next turn" then
     st := { spec := { st.spec with duration := .untilNextTurnOf .you }, hasDur := true }; s := b
   else if let some b := (slTrail.dropSuffixLow? " until end of turn").orElse
@@ -303,7 +315,7 @@ private structure GrantPlayPeelState where
   else
     return none
 
-  -- Peel `"up to N of "` / `"up to N spells "` / `"any number of spells "`
+  -- Peel `"up to N of "` / `"up to N spells "` / `"any number of spells "` / `"one of "`
   if let some upRest := dropPrefixCI? objRaw "up to " then
     let uws := splitWordsRaw upRest
     if huws : uws.size >= 3 then
@@ -311,11 +323,16 @@ private structure GrantPlayPeelState where
         if let some n := parseNatWord? uws[0] then
           st := { st with spec := { st.spec with maxCasts? := some n } }
           objRaw := String.intercalate " " (uws.extract 2 uws.size).toList
+  else if let some oneOfRest := dropPrefixCI? objRaw "one of " then
+    st := { st with spec := { st.spec with maxCasts? := some 1 } }
+    objRaw := oneOfRest
   else if let some anyRest := dropPrefixCI? objRaw "any number of " then
     objRaw := anyRest
 
   -- Peel `"<pred> [with total mana value <V> or less] from among <objs>"`
+  let mut fromAmongStep? : Bool := false
   if let some fromAmong := dropPrefixCI? objRaw "from among " then
+    fromAmongStep? := lower fromAmong == "them"
     objRaw := fromAmong
   else if let some (predPart0, fromAmong) := splitFirstUnquotedCI? objRaw " from among " then
     let pLow0 := lower predPart0
@@ -333,7 +350,10 @@ private structure GrantPlayPeelState where
     if !pCore.isEmpty && lower pCore != "spells" && lower pCore != "spell" then
       if let some np := parseNounPhrase pCore then
         st := { st with spec := { st.spec with filter? := some np.filter.pred } }
+    fromAmongStep? := lower fromAmong == "them"
     objRaw := fromAmong
+  if fromAmongStep? && ctxWork.lastActionVar?.isSome then
+    objRaw := "those cards"
 
   -- Peel `"with total mana value <V> or less"` / `"with mana value less than or equal to <V>"`
   if let some (b, mvPart) := splitFirstUnquotedCI? objRaw " with total mana value " then
@@ -366,6 +386,10 @@ private structure GrantPlayPeelState where
   if let some pre := dropSuffixCI? objRaw " spell from your graveyard" then
     objRaw := pre ++ " card in your graveyard"
     spec := { spec with castNow := true }
+  else if (lower objRaw).startsWith "target " && (lower objRaw).endsWith " from your graveyard" then
+    if let some pre := dropSuffixCI? objRaw " from your graveyard" then
+      objRaw := pre ++ " in your graveyard"
+      spec := { spec with castNow := !st0.hasDur && !spec.asFlashback }
   if lower objRaw == "a spell from their hand" then
     let handOwner := spec.beneficiary?.getD (ctxWork.lastPlayer?.getD .you)
     return some (.inZones (.handOf handOwner) .anyObject, {

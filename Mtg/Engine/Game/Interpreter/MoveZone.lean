@@ -254,6 +254,12 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
 @[noinline] private def execMoveZoneSacrificeChoice (g : Game)
     (objs : ObjectExpr) (ch : MoveChoiceSpec) (chooser : PlayerId) (cands : Array GameObject)
     (lo hi : Nat) (cause : EventCause) : Game × Array InterpCont :=
+  if !ch.onePerType.isEmpty && ch.invertSelection then
+    if cands.isEmpty then (g, #[])
+    else
+      let victim := (cands[0]?.bind g.controllerOf).getD chooser
+      stepOnePerTypeKeep g chooser victim (cands.map (·.id)) ch.onePerType #[] cause
+  else
   let cands := cands.filter (fun o => !g.cantSacrificeObject chooser o)
   let isCreatureSac :=
     match objs with
@@ -638,7 +644,7 @@ def execMoveZone (g : Game) (ctx : InterpCtx) (objs : ObjectExpr) (dest : DestZo
         execMoveZoneRevealChoice g env ctx objs dest verb mods ch chooser cands lo hi cause
       else if verb == .discard && !ch.invertSelection then
         execMoveZoneDiscardChoice g env ctx objs dest verb mods ch chooser cands lo hi isFiltered cause
-      else if verb == .sacrifice && !ch.invertSelection then
+      else if verb == .sacrifice && (!ch.invertSelection || !ch.onePerType.isEmpty) then
         execMoveZoneSacrificeChoice g objs ch chooser cands lo hi cause
       else
         execMoveZoneGeneralChoice g env ctx objs dest verb mods ch chooser cands lo hi isFiltered cause

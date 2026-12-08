@@ -78,7 +78,7 @@ partial def parseAtomicInstr (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (r
         parseMoveZone? ctx norm sl
     | "create" | "conjure" | "distribute" | "remove" | "double"
     | "assimilate" | "tap" | "untap" | "attach"
-    | "transform" | "turn" | "goad" | "harness" | "suspect" | "note" =>
+    | "transform" | "turn" | "goad" | "harness" | "suspect" | "note" | "monstrosity" =>
       parsePermCounterLead? qp hooks ctx norm sl lead
     | "reselect" | "add" | "draw" | "scry" | "surveil"
     | "discover" | "proliferate" | "amass" | "empower"
@@ -86,7 +86,7 @@ partial def parseAtomicInstr (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (r
     | "flip" | "roll" =>
       parsePlayerStackTurnLead? ctx norm sl lead
     | "gain" | "exchange" | "lose"
-    | "prevent" | "deals" | "you" =>
+    | "prevent" | "deals" | "have" | "you" =>
       parseDamageLifeLead? qp hooks ctx norm sl lead
     | "for" | "until" | "this" =>
       parseLeadingDurationRule? qp hooks ctx norm sl lead
@@ -137,7 +137,16 @@ private def parseForEachClause?
           let mult := ValueExpr.playerMetric .opponentsAttackedThisTurn .you
           let total := if cnt == .const 1 then mult else .binary .mul cnt mult
           return some (.create (.tokens who total sp mods), bC, ctxC)
-      if iterLow0.endsWith " this way" then
+      if iterLow0 == "card you've discarded this turn" || iterLow0 == "card you discarded this turn" then
+        if let some (.create (.tokens who cnt sp mods), bC, ctxC) := parseSub ctx bodyStr then
+          let mult := ValueExpr.playerMetric .cardsDiscardedThisTurn .you
+          let total := if cnt == .const 1 then mult else .binary .mul cnt mult
+          return some (.create (.tokens who total sp mods), bC, ctxC)
+      let bodyLow := lower bodyStr
+      let bodyRefsPerObjectOwner :=
+        bodyLow.contains "its controller" || bodyLow.contains "its owner" ||
+        bodyLow.contains "their controller" || bodyLow.contains "their owner"
+      if iterLow0.endsWith " this way" && !bodyRefsPerObjectOwner then
         if let some v := ctx.lastActionVar? then
           for sfx in #[" revealed this way", " discarded this way", " exiled this way", " destroyed this way"] do
             if let some predPart := dropSuffixCI? iterStr0 sfx then
@@ -328,7 +337,8 @@ private def parseIfCondClause?
               match cond with
               | .castPred (.wasKicked _) | .castPred (.giftPromised _)
               | .castPred (.teamworkPaid _) | .castPred (.sneakPaid _)
-              | .castPred (.beamMeUpPaid _) | .castPred (.impendingPaid _) =>
+              | .castPred (.beamMeUpPaid _) | .castPred (.impendingPaid _)
+              | .castPred (.additionalCostPaid _) | .castPred (.beheld _ _) =>
                 if ctx1.slots.size > ctx.slots.size then
                   let slots' := Id.run do
                     let mut arr := ctx1.slots
@@ -463,8 +473,8 @@ partial def parseSingleClause (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (
   let s0Low := sl0.low
   let recParse := parseSingleClause qp
 
-  -- Peel optional leading `"Then "`
-  if let some rest := sl0.dropPrefixLow? "then " then
+  -- Peel optional leading `"Then "` / `"Also "`
+  if let some rest := (sl0.dropPrefixLow? "then ").orElse (fun _ => sl0.dropPrefixLow? "also ") then
     return recParse ctx rest
 
   -- Scoped multi-step sequence joined by `"; "` (inside `ifCond` / `optional` / `Otherwise`)
@@ -655,7 +665,7 @@ def parseMayUpToCost (cardName mayBody0 : String) : String × Nat × Option Cost
     let mb := (dropPrefixCI? mayBody "pay ").getD mayBody
     if hasNamedSelf then mb else replaceCardNameOutsideQuotes mb cardName "this permanent"
   let parsedCost? :=
-    if lower costFullNorm == "exile this permanent" then none
+    if lower costFullNorm == "exile this permanent" || lower costFullNorm == "exile this card" then none
     else (parseCostSpec costFullNorm).orElse (fun _ => parseCostSpec costStrippedNorm)
   (mayBody, maxTimes, parsedCost?)
 

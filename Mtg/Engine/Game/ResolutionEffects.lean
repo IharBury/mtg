@@ -49,35 +49,47 @@ def putPalantirInfluence (g : Game) (sourceId : ObjectId) (target : Option Playe
 costs (CR 707.10), returning the new copy's `ObjectId` (if created). The copy
 is not cast. -/
 def copyStackSpellWithId (g : Game) (src : GameObject) (controller : PlayerId)
-    (cause : Option EventCause := none) : Game × Option ObjectId :=
+    (cause : Option EventCause := none) (nonlegendary : Bool := false) : Game × Option ObjectId :=
   let dispName := if src.status.faceDown then "face-down spell" else g.name src
   if !g.stillInGame controller then
     (g.logMsg s!"A copy of {dispName} is not created (CR 800.4d)", none)
   else
     let copyId : ObjectId := ⟨g.nextObjectId⟩
     let baseSnap := g.snapshot src
+    let stripLeg (c : CardDef) : CardDef :=
+      { c with
+        supertypes := c.supertypes.filter (· != .legendary)
+        otherFace := c.otherFace.map fun f =>
+          { f with supertypes := f.supertypes.filter (· != .legendary) } }
     let copySnap : EventObject :=
       if src.status.faceDown then
         let masked := g.copiableValues src
+        let effMasked := if nonlegendary then stripLeg masked else masked
         { baseSnap with
           id := some copyId
           name := ""
           owner := controller
           controller := some controller
           zone := .stack
+          supertypes := if nonlegendary then baseSnap.supertypes.filter (· != .legendary) else baseSnap.supertypes
           isCopy := true
           isCommander := false
-          printed := some masked
-          copiable := some masked
+          printed := some effMasked
+          copiable := some effMasked
           adventurerCard := none
           faceDown := true
         }
       else
+        let effCard? : Option CardDef :=
+          if nonlegendary then some (stripLeg (g.copiableValues src)) else none
         { baseSnap with
           id := some copyId
           owner := controller
           controller := some controller
           zone := .stack
+          supertypes := if nonlegendary then baseSnap.supertypes.filter (· != .legendary) else baseSnap.supertypes
+          printed := effCard?.orElse (fun _ => baseSnap.printed)
+          copiable := effCard?.orElse (fun _ => baseSnap.copiable)
           isCopy := true
           isCommander := false
         }

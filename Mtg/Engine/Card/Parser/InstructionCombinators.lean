@@ -218,7 +218,10 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
         return some { st with steps := steps.push (none, .optional .you (some cost) reflInstr .noop maxTimes), idx := idx + 2 + extraR }
     if let some (actInstr, b1, ctx1) := parseSingleClause qp ctx mayBody then
       let (v1?, ctx2) := if b1 then let (v, c) := ctx1.allocVar; (some v, c) else (none, ctx1)
-      if let some reflEff := recParse reflFull { cardName, isTrigger := true, initNextVarIdx := ctx2.nextVarIdx } then
+      if let some reflEff := recParse reflFull {
+        cardName, isTrigger := true, isSelfTrigger := opts.isSelfTrigger,
+        initLastSubject? := ctx2.lastSubject?, initNextVarIdx := ctx2.nextVarIdx
+      } then
         let combined := assembleBoundSteps #[(v1?, actInstr), (none, mkReflexiveWhenYouDo reflEff)]
         return some { ctx := ctx2, steps := steps.push (none, .optional .you none combined .noop maxTimes), idx := idx + 2 + extraR }
   else if let some elseStr := (nxtSl.dropPrefixLow? "if you don't, ").orElse (fun _ => nxtSl.dropPrefixLow? "otherwise, ") then
@@ -387,7 +390,10 @@ def finalizeEffectBody (steps : Array (Option VarId × Instruction)) : Instructi
     | _ => body0
   match body0' with
   | .seq #[.installEffect (.applyContinuous dur1 aff1 m1), .installEffect (.applyContinuous dur2 aff2 m2)] =>
-    if dur1 == dur2 && aff1 == aff2 then
+    let isCtrlMod : ContinuousModification → Bool
+      | .gainControl _ | .exchangeControl _ => true
+      | _ => false
+    if dur1 == dur2 && aff1 == aff2 && !isCtrlMod m1 && !isCtrlMod m2 then
       .installEffect (.applyContinuous dur1 aff1 (.all #[m1, m2]))
     else body0'
   | _ => body0'

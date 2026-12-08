@@ -384,10 +384,11 @@ def parseCostItem (raw : String) : Option CostItem := Id.run do
       return some (.waterbend v)
 
   if let some rest := sl.dropPrefixLow? "behold " then
-    let subStr :=
+    let subStr0 :=
       if let some r := dropPrefixCI? rest "an " then r
       else if let some r := dropPrefixCI? rest "a " then r
       else rest
+    let subStr := (dropSuffixCI? subStr0 " creature").getD subStr0
     if let some sub := CardSubtype.ofOracle? subStr then
       return some (.behold sub)
 

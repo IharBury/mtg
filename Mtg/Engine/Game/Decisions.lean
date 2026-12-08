@@ -54,6 +54,7 @@ def announceAlternativeCast (g : Game) (p : PlayerId) (pay : Bool) : Except Stri
        | .overload, true => s!"{(g.player p).name} casts the spell for its overload cost"
        | .freeColorless, true => s!"{(g.player p).name} casts the colorless spell for \{0}"
        | .webSlinging, true => s!"{(g.player p).name} casts the spell for its web-slinging cost"
+       | .mayhem, true => s!"{(g.player p).name} casts the spell for its mayhem cost"
        | _, false => s!"{(g.player p).name} pays the printed cost")
     if choice == .morph && !pay then
       return g.advanceProposalWindow .afterMorph

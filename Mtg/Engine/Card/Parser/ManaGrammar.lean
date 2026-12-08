@@ -127,6 +127,8 @@ private def parseAbilityClause? (raw : String) : Option ManaAbilityPred :=
   let sl := LowerSlice.of s
   if sl.low == "equip abilities" || sl.low == "an equip ability" then
     some .equip
+  else if sl.low == "power-up abilities" || sl.low == "a power-up ability" then
+    some .powerUp
   else
     let afterOf? : Option String :=
       (sl.dropPrefixLow? "abilities of ").orElse fun _ =>
@@ -331,6 +333,8 @@ def parseManaSpec (raw : String) (cardName : String := "") : Option ManaSpec := 
         else parseObjectExpr? objsStr
       if let some objs := objs? then
         return some (.sequence (ts.map fun t => (t, ValueExpr.count objs)))
+      if let some v := (parseValueExpr ("for each " ++ objsStr)).orElse (fun _ => parseValueExpr ("the number of " ++ objsStr)) then
+        return some (.sequence (ts.map fun t => (t, v)))
 
   if let some restAmt := sl.dropPrefixLow? "an amount of " then
     if let some (symStr, valStr) := splitFirstCI? restAmt " equal to " then
@@ -413,8 +417,15 @@ def parseManaSpec (raw : String) (cardName : String := "") : Option ManaSpec := 
         if ts.size ≥ 2 then
           return some (.combination (.explicit ts) amt)
 
+  if let some preChosen := sl.dropSuffixLow? " or one mana of the chosen color" then
+    if let some ts := parseManaTypeList? preChosen then
+      if !ts.isEmpty then
+        return some (.oneOf (.explicitPlusChosenColor ts) (.const 1))
+
   if lowS == "one mana of any color" || lowS == "one mana of any one color" then
     return some (.oneOf .anyColor (.const 1))
+  if lowS == "that much mana of any one color" || lowS == "that much mana of any color" then
+    return some (.oneOf .anyColor .eventAmount)
   if let some (head, valStr) := sl.splitFirstLow? ", where x is " false then
     let hl := lower head
     if hl == "x mana of any one color" || hl == "x mana of any color" then

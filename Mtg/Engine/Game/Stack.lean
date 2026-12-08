@@ -63,6 +63,7 @@ inductive AlternativeCastChoice where
   | overload
   | freeColorless
   | webSlinging
+  | mayhem
 deriving DecidableEq, Inhabited, BEq
 
 /-- One legal graveyard permission/cost way to cast a spell from a graveyard when
@@ -75,6 +76,11 @@ inductive GyCastOption where
   | flashback (cost : CostSpec)
   /-- Cast via Escape for `cost` (CR 702.138a). -/
   | escape (cost : CostSpec)
+  /-- Cast via Mayhem for `cost` if discarded this turn (CR 702.187b). -/
+  | mayhem (cost : CostSpec)
+  /-- Cast via a self-static graveyard play permission with extra additional cost
+  (e.g. Alien Symbiosis, Dragon Man). -/
+  | selfGraveyardExtra (cost : CostSpec)
 deriving Inhabited, BEq
 
 /-- Snapshot of a spell or activated ability whose total cost is being paid
@@ -134,6 +140,12 @@ structure ProposedSpell where
   additionalSacrificeAnnounced : Bool := false
   /-- Permanents chosen to sacrifice as an optional additional cost (paid at CR 601.2h). -/
   additionalSacrificeIds : Array ObjectId := #[]
+  /-- Whether an optional behold additional cost has been announced (CR 601.2b, Hulk's Thunderclap). -/
+  optionalBeholdAnnounced : Bool := false
+  /-- Whether an escalate tap cost has been announced (CR 702.120a, Collective Effort). -/
+  escalateAnnounced : Bool := false
+  /-- Permanents chosen to tap for Escalate at CR 601.2h. -/
+  escalateTapIds : Array ObjectId := #[]
   /-- The proposed spell will be kicked if this is true. -/
   kicked : Bool := false
   /-- Kicker has been announced (paid or declined). -/

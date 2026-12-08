@@ -328,6 +328,7 @@ def executeResolutionCast (gPre g : Game) (p : PlayerId)
       (payLifeInsteadOfMana := spec.payLifeInsteadOfMana)
       (anyMana := spec.anyMana)
       (extraGenericCost := spec.extraGenericCost)
+      (altCostSpec? := spec.altCostSpec?)
     let g' :=
       if spec.ceaseCopiesOnFinish && g'.pending == .none && g'.proposedSpell.isNone then
         g'.ceaseExiledCopies spec.eligible

@@ -366,11 +366,13 @@ def grantPlayPermToMoved (g : Game) (env : EvalEnv) (fromId : ObjectId)
         match spec.duration with
         | .whileInZone _ .exile | .indefinite =>
           ({ perm0 with whileExiled := true }, EffectDuration.whileInZone moved.id .exile)
+        | .untilAnotherExiledWith _ =>
+          ({ perm0 with whileExiled := true }, dur0)
         | _ => (perm0, dur0)
       let turnEnds :=
         match dur with
         | .untilEndOfNextTurnOf _ => 2
-        | .whileInZone _ .exile | .indefinite => 0
+        | .whileInZone _ .exile | .indefinite | .untilAnotherExiledWith _ => 0
         | _ => 1
       g.createEffect (.playPermission moved.id perm (turnEnds := turnEnds) (d := dur))
         (cause := some cause)
@@ -448,6 +450,13 @@ def applyAfterTokensEnter (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           if !mods.grantKeywordsUntilEot.isEmpty then
             (g.createEffect (.keywordsUntilEot tok.id mods.grantKeywordsUntilEot) (cause := some cause))
               |>.logMsg s!"{g.name tok} gains {KeywordAbility.joinedAnd mods.grantKeywordsUntilEot} until end of turn"
+          else g
+        let g :=
+          if !mods.grantKeywordsIndefinite.isEmpty then
+            (g.createEffect
+              (.layered (.objects #[tok.id]) (.abilities { keywords := mods.grantKeywordsIndefinite } .none) .indefinite)
+              (cause := some cause))
+              |>.logMsg s!"{g.name tok} gains {KeywordAbility.joinedAnd mods.grantKeywordsIndefinite}"
           else g
         let g :=
           if mods.goaded || mods.goadIndefinitely then

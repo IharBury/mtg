@@ -68,6 +68,39 @@ def hulkPowerUpGenericReduction (g : Game) (p : PlayerId) (sourceId : ObjectId) 
         else acc
       | _ => acc) acc) 0
 
+/-- Number of power-up abilities `p` has activated this turn (Advancing the Spirit). -/
+def powerUpActivationsThisTurn (g : Game) (p : PlayerId) : Nat :=
+  let (lo, hi) := g.turnEventRange g.turnNumber
+  Id.run do
+    let mut n := 0
+    for i in [lo : hi] do
+      match g.events[i]!.change with
+      | .rules (.cast (.abilityActivated _ _ act (.nonMana _ _ true ..)))
+      | .rules (.cast (.abilityActivated _ _ act (.mana _ true _))) =>
+        if act == p then n := n + 1
+      | _ => pure ()
+    return n
+
+/-- True when a static or active `cantActivateAbilitiesOf` rule prevents activating
+abilities of `o` (CR 101.2 / 602.5, e.g. Secure Detention). -/
+def cantActivateAbilitiesOfObject (g : Game) (o : GameObject) : Bool :=
+  g.activeEffects.any (fun (_, e) =>
+    match e with
+    | .gameRule (.cantActivateAbilitiesOf oid) d => oid == o.id && g.durationActive d
+    | _ => false) ||
+  g.battlefieldAndEmblems.any (fun src =>
+    let srcCtrl := (g.controllerOf src).getD src.owner
+    let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
+    (g.staticAbilities src).any fun ab =>
+      ab.anyRule fun cond? r =>
+        match r with
+        | .game (.cantActivateAbilitiesOf subj) =>
+          cond?.all (EvalExpr.evalCondition g env) &&
+            match subj with
+            | .self => src.id == o.id
+            | .matching sc => EvalExpr.evalObjectPred g env (.live o) sc.pred
+        | _ => false)
+
 def activationManaCost (g : Game) (p : PlayerId) (ab : ActivatedAbility)
     (source : Option GameObject := none) (chosenX : Option Nat := none)
     (targets : Array Target := #[]) : ManaCost :=
@@ -82,8 +115,22 @@ def activationManaCost (g : Game) (p : PlayerId) (ab : ActivatedAbility)
         let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
         (g.staticAbilities o).any fun sab =>
           match sab with
-          | .costModifier cond? (.abilities act (some (.equip _)) sc none (some 1)) .alternativeFree =>
+          | .costModifier cond? (.abilities act (some (.equip _)) sc none (some 1) yourTurnOnly) .alternativeFree =>
             EvalExpr.matchesPlayerFilter g env act p &&
+              (!yourTurnOnly || g.isOnActiveTeam srcCtrl) &&
+              cond?.all (EvalExpr.evalCondition g env) &&
+              source.all (fun s => EvalExpr.evalObjectPred g env (.live s) sc.pred)
+          | _ => false)
+  let firstPowerUpFree :=
+    ab.isPowerUp && g.powerUpActivationsThisTurn p == 0 &&
+      g.battlefieldAndEmblems.any (fun o =>
+        let srcCtrl := (g.controllerOf o).getD o.owner
+        let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
+        (g.staticAbilities o).any fun sab =>
+          match sab with
+          | .costModifier cond? (.abilities act (some .powerUp) sc none (some 1) yourTurnOnly) .alternativeFree =>
+            EvalExpr.matchesPlayerFilter g env act p &&
+              (!yourTurnOnly || g.isOnActiveTeam srcCtrl) &&
               cond?.all (EvalExpr.evalCondition g env) &&
               source.all (fun s => EvalExpr.evalObjectPred g env (.live s) sc.pred)
           | _ => false)
@@ -95,11 +142,12 @@ def activationManaCost (g : Game) (p : PlayerId) (ab : ActivatedAbility)
         let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
         (g.staticAbilities o).foldl (fun acc sab =>
           match sab with
-          | .costModifier cond? (.abilities act tag? sc none none) (.reduceGeneric amt) =>
+          | .costModifier cond? (.abilities act tag? sc none none yourTurnOnly) (.reduceGeneric amt) =>
             let tagOk := match tag? with
               | none => true
               | some t => ab.tag? == some t || (match t with | .equip _ => ab.isEquip | _ => false)
             if tagOk && EvalExpr.matchesPlayerFilter g env act p &&
+                (!yourTurnOnly || g.isOnActiveTeam srcCtrl) &&
                 cond?.all (EvalExpr.evalCondition g env) &&
                 source.any (fun s => EvalExpr.evalObjectPred g env (.live s) sc.pred) then
               acc + (EvalExpr.evalValue g env amt).toNat
@@ -108,8 +156,13 @@ def activationManaCost (g : Game) (p : PlayerId) (ab : ActivatedAbility)
   let declRed : Nat :=
     if ab.costReductions.isEmpty then 0
     else EvalExpr.evalActivationCostReductions g p (source.map (·.id)) ab.costReductions targets
+  let manaReds : Array ManaCost :=
+    if ab.costReductions.isEmpty then #[]
+    else EvalExpr.evalActivationManaReductions g p (source.map (·.id)) ab.costReductions targets
+  let applyManaReds (c : ManaCost) : ManaCost :=
+    manaReds.foldl (fun acc r => acc.reduceByCost r) c
   let cost :=
-    if firstEquipFree then ManaCost.empty
+    if firstEquipFree || firstPowerUpFree then ManaCost.empty
     else if ab.isPowerUp then
       match source with
       | some o =>
@@ -117,10 +170,10 @@ def activationManaCost (g : Game) (p : PlayerId) (ab : ActivatedAbility)
           if g.loggedEntered o.id then
             ab.cost.mana.reduceByCost (g.copiableValues o).manaCost
           else ab.cost.mana
-        (withX afterEnter).reduceGeneric (g.hulkPowerUpGenericReduction p o.id + declRed)
-      | none => (withX ab.cost.mana).reduceGeneric declRed
-    else if declRed + generalAbRed > 0 then
-      (withX ab.cost.mana).reduceGeneric (declRed + generalAbRed)
+        (applyManaReds (withX afterEnter)).reduceGeneric (g.hulkPowerUpGenericReduction p o.id + declRed)
+      | none => (applyManaReds (withX ab.cost.mana)).reduceGeneric declRed
+    else if declRed + generalAbRed > 0 || !manaReds.isEmpty then
+      (applyManaReds (withX ab.cost.mana)).reduceGeneric (declRed + generalAbRed)
     else withX ab.cost.mana
   ManaCost.afterReduction ab.cost.mana cost
 
@@ -551,6 +604,8 @@ def validateActivationRules (g : Game) (p : PlayerId) (o : GameObject)
   if g.cantActivateAbilitiesThisTurn p then
     throw s!"{(g.player p).name} can't activate abilities this turn"
   let oname := g.name o
+  if g.cantActivateAbilitiesOfObject o then
+    throw s!"{oname}'s activated abilities can't be activated"
   if ab.isBoast then
     let boastUsed :=
       if isMana then false

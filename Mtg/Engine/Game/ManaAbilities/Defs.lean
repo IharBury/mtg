@@ -189,11 +189,13 @@ def proposedManaSpend (g : Game) (prop : ProposedSpell) : ManaSpend :=
       match g.proposedRestrictionSource prop with
       | some src =>
         { equip := prop.activation.any (·.isEquip)
+          powerUp := prop.activation.any (·.isPowerUp)
           abilitySourceTypes := g.types src
           abilitySourceSupertypes := g.supertypes src
           abilitySourceSubtypes := g.subtypes src }
       | none =>
-        { equip := prop.activation.any (·.isEquip) }
+        { equip := prop.activation.any (·.isEquip)
+          powerUp := prop.activation.any (·.isPowerUp) }
     | .turnFaceUp => {}
     | .spell =>
       match g.findObject? prop.spellId with

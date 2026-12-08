@@ -13,7 +13,7 @@ Layer-2 parameterized keyword abilities and keyword counters:
 - Functorial Layer 3 `HasTextChange` (canonical `ToOracle` lives in `Mtg.Engine.Card.CostManaPrint`), and multiplicity-
   preserving array helpers for cumulative keywords (CR 702.21b / 702.44d /
   702.83b / 702.85 / 702.91b / 702.101b / 702.108b / 702.116b / 702.121b /
-  702.125b / 702.164b).
+  702.125c / 702.164b).
 
 Non-keyword `"can't be blocked"` (CR 509.1b) is not a CR 702 keyword and lives
 on `StaticAbility.cantBeBlocked` / Layer 6 continuous effects.
@@ -159,6 +159,14 @@ inductive KeywordAbility where
   | webSlinging (cost : CostSpec)
   /-- Firebending `n` (CR 702.189): whenever this creature attacks, add `n` `{R}`; until end of combat, you don't lose this mana as steps and phases end. -/
   | firebending (count : Nat)
+  /-- Mayhem `[cost]` (CR 702.187): alternative cost to cast this card from your graveyard if you discarded it this turn. -/
+  | mayhem (cost : CostSpec)
+  /-- Unearth `[cost]` (CR 702.84): return this card from your graveyard to the battlefield as a sorcery; it gains haste; exile at next end step or if it would leave. -/
+  | unearth (cost : CostSpec)
+  /-- Miracle `[cost]` (CR 702.94): when you draw this card if it's the first card you drew this turn, you may reveal and cast it for `[cost]`. -/
+  | miracle (cost : CostSpec)
+  /-- Escalate `[cost]` (CR 702.120): pay `[cost]` for each mode chosen beyond the first. -/
+  | escalate (cost : CostSpec)
 deriving Inhabited, BEq, HasTextChange
 
 /-- All 15 CR 122.1b keyword counters mapped to the `KeywordAbility` they grant
@@ -282,6 +290,10 @@ def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
   | .dredge _, .param .dredge => true
   | .webSlinging _, .param .webSlinging => true
   | .firebending _, .param .firebending => true
+  | .mayhem _, .param .mayhem => true
+  | .unearth _, .param .unearth => true
+  | .miracle _, .param .miracle => true
+  | .escalate _, .param .escalate => true
   | _, _ => false
 
 /-- Extract the ward `CostSpec`, if `kw` is `.ward`. -/
@@ -333,39 +345,44 @@ def displayOrder : KeywordAbility → Nat
   | .simple .partner => 39
   | .simple .delve => 40
   | .simple .storm => 41
-  | .ward _ => 42
-  | .protection _ => 43
-  | .toxic _ => 44
-  | .affinity _ => 45
-  | .equip _ _ => 46
-  | .cycling _ _ => 47
-  | .kicker _ => 48
-  | .gift _ => 49
-  | .flashback _ => 50
-  | .morph _ => 51
-  | .impending _ _ => 52
-  | .sneak _ => 53
-  | .crew _ => 54
-  | .teamwork _ => 55
-  | .beamMeUp _ => 56
-  | .squad _ => 57
-  | .multikicker _ => 58
-  | .suspend _ _ => 59
-  | .replicate _ => 60
-  | .hideaway _ => 61
-  | .livingWeapon => 62
-  | .assist => 63
-  | .demonstrate => 64
-  | .saddle _ => 65
-  | .startYourEngines => 66
-  | .evoke _ => 67
-  | .escape _ => 68
-  | .champion _ => 69
-  | .vanishing _ => 70
-  | .overload _ => 71
-  | .dredge _ => 72
-  | .webSlinging _ => 73
-  | .firebending _ => 74
+  | .simple .evolve => 42
+  | .ward _ => 43
+  | .protection _ => 44
+  | .toxic _ => 45
+  | .affinity _ => 46
+  | .equip _ _ => 47
+  | .cycling _ _ => 48
+  | .kicker _ => 49
+  | .gift _ => 50
+  | .flashback _ => 51
+  | .morph _ => 52
+  | .impending _ _ => 53
+  | .sneak _ => 54
+  | .crew _ => 55
+  | .teamwork _ => 56
+  | .beamMeUp _ => 57
+  | .squad _ => 58
+  | .multikicker _ => 59
+  | .suspend _ _ => 60
+  | .replicate _ => 61
+  | .hideaway _ => 62
+  | .livingWeapon => 63
+  | .assist => 64
+  | .demonstrate => 65
+  | .saddle _ => 66
+  | .startYourEngines => 67
+  | .evoke _ => 68
+  | .escape _ => 69
+  | .champion _ => 70
+  | .vanishing _ => 71
+  | .overload _ => 72
+  | .dredge _ => 73
+  | .webSlinging _ => 74
+  | .firebending _ => 75
+  | .mayhem _ => 76
+  | .unearth _ => 77
+  | .miracle _ => 78
+  | .escalate _ => 79
 
 /-- Append `k` to `ks`, retaining multiplicity when `k.isCumulative` and
 deduplicating otherwise. -/
@@ -418,6 +435,7 @@ def countSimple (ks : Array KeywordAbility) (s : SimpleKeyword) : Nat :=
 @[inline] def hasRebound (ks : Array KeywordAbility) : Bool := hasSimple ks .rebound
 @[inline] def hasDelve (ks : Array KeywordAbility) : Bool := hasSimple ks .delve
 @[inline] def hasStorm (ks : Array KeywordAbility) : Bool := hasSimple ks .storm
+@[inline] def hasEvolve (ks : Array KeywordAbility) : Bool := hasSimple ks .evolve
 /-- True when `ks` grants unconditional hexproof (CR 702.11). -/
 def hasHexproof (ks : Array KeywordAbility) : Bool :=
   ks.any fun | .hexproof none => true | _ => false
@@ -494,6 +512,7 @@ def undaunted : KeywordAbility := .simple .undaunted
 def partner : KeywordAbility := .simple .partner
 def delve : KeywordAbility := .simple .delve
 def storm : KeywordAbility := .simple .storm
+def evolve : KeywordAbility := .simple .evolve
 def islandwalk : KeywordAbility := KeywordAbility.islandwalk
 end Keyword
 

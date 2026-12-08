@@ -43,6 +43,43 @@ def parseOneShotReplacementClause? (ctx : DiscourseCtx) (sl0 : LowerSlice) :
     let cantRegen := Instruction.installEffect (.applyRule .untilEndOfTurn (.game (.cantBeRegenerated (.matching subjFilter))))
     let exileDie := Instruction.installEffect (.applyReplacement .untilEndOfTurn (.exileInsteadOfDying subjFilter none))
     return some (.ifCond (.exists (.filter (.target slotIdx) (.hasType .creature))) (.seq #[cantRegen, exileDie]) .noop, false, ctx)
+  if let some restRedir := (sl0.dropPrefixLow? "until end of turn, all damage that would be dealt to ").orElse
+      (fun _ => sl0.dropPrefixLow? "all damage that would be dealt to ") then
+    if let some (fromStr, toPart0) := splitFirstUnquotedCI? restRedir " is dealt to " then
+      let toPart := (dropSuffixCI? toPart0 " (if it's still on the battlefield)").getD toPart0
+      if let some toObjStr := dropSuffixCI? toPart " instead" then
+        let fromRec? : Option RecipientFilter :=
+          if let some (pStr, oStr) := (splitFirstUnquotedCI? fromStr " and ").orElse
+              (fun _ => splitFirstUnquotedCI? fromStr " or ") then
+            match parsePlayerFilter? pStr, parseNounPhrase oStr with
+            | some pf, some np => some (.playerOrObject pf np.filter)
+            | _, _ => none
+          else if let some pf := parsePlayerFilter? fromStr then some (.player pf)
+          else (parseNounPhrase fromStr).map fun np => .object np.filter
+        if let some fromRec := fromRec? then
+          let toObj? : Option ObjectExpr :=
+            if lower toObjStr == "the chosen creature" || lower toObjStr == "the chosen permanent" ||
+                lower toObjStr == "it" then
+              ctx.lastSubject?.orElse fun _ => some (.target (ctx.lastTargetSlot?.getD 0))
+            else ctx.resolveObjectAnaphor? toObjStr
+          if let some toObj := toObj? then
+            return some (.installEffect (.applyReplacement .untilEndOfTurn (.redirectDamage fromRec toObj)), false, ctx)
+  if let some restRedir := (sl0.dropPrefixLow? "until end of turn, if damage would be dealt to ").orElse
+      (fun _ => sl0.dropPrefixLow? "if damage would be dealt to ") then
+    if let some (fromStr, toPart) := splitFirstUnquotedCI? restRedir ", it's dealt to " then
+      if let some toObjStr := dropSuffixCI? toPart " instead" then
+        let fromRec? : Option RecipientFilter :=
+          if let some (pStr, oStr) := (splitFirstUnquotedCI? fromStr " or ").orElse
+              (fun _ => splitFirstUnquotedCI? fromStr " and ") then
+            match parsePlayerFilter? pStr, parseNounPhrase oStr with
+            | some pf, some np => some (.playerOrObject pf np.filter)
+            | _, _ => none
+          else if let some pf := parsePlayerFilter? fromStr then some (.player pf)
+          else (parseNounPhrase fromStr).map fun np => .object np.filter
+        if let some fromRec := fromRec? then
+          let toObj? : Option ObjectExpr := ctx.resolveObjectAnaphor? toObjStr
+          if let some toObj := toObj? then
+            return some (.installEffect (.applyReplacement .untilEndOfTurn (.redirectDamage fromRec toObj)), false, ctx)
   if let some ifRest := sl0.dropPrefixLow? "if " then
     if let some (subjStr, _) := (splitFirstUnquotedCI? ifRest " would die this turn, exile it instead").orElse
         (fun _ => splitFirstUnquotedCI? ifRest " would die, exile it instead") then
@@ -65,30 +102,91 @@ def parseDelayedTriggerClause?
     (ctx : DiscourseCtx) (s0 : String) (sl0 : LowerSlice) :
     Option (Instruction × Bool × DiscourseCtx) := Id.run do
   let s0Low := sl0.low
+  if let some bodyBeforeUpk := sl0.dropSuffixLow? " at the beginning of the next turn's upkeep" then
+    let subCtx : DiscourseCtx := { cardName := ctx.cardName, isTrigger := true, lastSubject? := ctx.lastSubject?, lastPlayer? := ctx.lastPlayer?, lastActionVar? := ctx.lastActionVar?, nextVarIdx := ctx.nextVarIdx }
+    if let some (effBody, _, subCtx') := parseSubClause subCtx bodyBeforeUpk then
+      let eff : Effect := { targets := subCtx'.toTargetSpec, body := effBody }
+      return some (.installEffect (.createDelayedTrigger {
+        pattern := .stepBegins .upkeep (.player .any)
+        duration := .indefinite
+        oneShot := true
+        effect := eff
+      }), false, ctx)
   if sl0.startsWithLow "when you next " || sl0.startsWithLow "until end of turn, when" ||
+      sl0.startsWithLow "until your next turn, when" ||
       sl0.startsWithLow "until end of turn, at " || sl0.startsWithLow "at the beginning of the next " ||
       sl0.startsWithLow "at the beginning of your next " ||
       sl0.startsWithLow "at the beginning of each " ||
-      ((sl0.startsWithLow "whenever " || sl0.startsWithLow "when ") && (s0Low.contains " until " || s0Low.contains " this turn,")) then
+      ((sl0.startsWithLow "whenever " || sl0.startsWithLow "when ") && (s0Low.contains " until " || s0Low.contains " this turn," || s0Low.contains " this combat,")) then
     let (dur, trigStr0, oneShot) : DurationExpr × String × Bool :=
       if let some r := sl0.dropPrefixLow? "until end of turn, " then
         (.untilEndOfTurn, r, false)
+      else if let some r := sl0.dropPrefixLow? "until your next turn, " then
+        (.untilNextTurnOf .you, r, false)
       else if let some r := sl0.dropPrefixLow? "when you next " then
         (.untilEndOfTurn, "whenever you " ++ r.replace " this turn" "", true)
       else if s0Low.contains " until your next turn," then
         (.untilNextTurnOf .you, s0.replace " until your next turn" "", false)
       else if s0Low.contains " until end of turn," then
         (.untilEndOfTurn, s0.replace " until end of turn" "", false)
+      else if s0Low.contains " until end of combat," then
+        (.untilEndOfCombat, s0.replace " until end of combat," ",", false)
+      else if s0Low.contains " this combat," then
+        (.untilEndOfCombat, s0.replace " this combat," ",", false)
       else if s0Low.contains " this turn," then
-        (.untilEndOfTurn, s0.replace " this turn," ",", sl0.startsWithLow "when you ")
+        (.untilEndOfTurn, s0.replace " this turn," ",", sl0.startsWithLow "when ")
       else if s0Low.contains " for the rest of the game," then
         (.indefinite, s0.replace " for the rest of the game" "", false)
+      else if sl0.startsWithLow "at the beginning of the next upkeep," ||
+          sl0.startsWithLow "at the beginning of your next upkeep," then
+        (.indefinite, s0, true)
       else (.untilEndOfTurn, s0, true)
     let (trigStr, boundSubj?) : String × Option ObjectRef :=
+      let tSl := LowerSlice.of trigStr0
+      if let some r := (tSl.dropPrefixLow? "whenever any of those creatures ").orElse
+          (fun _ => tSl.dropPrefixLow? "whenever either of those creatures ") then
+        let ref : ObjectRef :=
+          match ctx.lastSubject? with
+          | some (.target i) => .target i
+          | some (.stepObjects v) => .stepVar v
+          | _ => if ctx.isTrigger then .triggerSubject else .this
+        ("whenever this permanent " ++ r, some ref)
+      else if let some r := (tSl.dropPrefixLow? "when target ").orElse (fun _ => tSl.dropPrefixLow? "whenever target ") then
+        let ws := splitWordsRaw r
+        if hws : ws.size >= 2 then
+          if ws[0].all Char.isDigit then
+            match ws[0].toNat? with
+            | some n =>
+              if n >= 1 then
+                let restT := String.intercalate " " (ws.extract 1 ws.size).toList
+                let kw := if tSl.startsWithLow "when " then "when " else "whenever "
+                (kw ++ "this permanent " ++ restT, some (.target (n - 1)))
+              else (trigStr0, none)
+            | none => (trigStr0, none)
+          else (trigStr0, none)
+        else (trigStr0, none)
+      else if let some r := (tSl.dropPrefixLow? "when the ").orElse (fun _ => tSl.dropPrefixLow? "whenever the ") then
+        -- Match definite `"when the <slot description> dies..."` against prior target slots (`Fight for the Throne`)
+        let kw := if tSl.startsWithLow "when " then "when " else "whenever "
+        let matchSlot? : Option (Nat × String) := Id.run do
+          for verb in #[" dies", " leaves the battlefield", " attacks", " blocks", " deals "] do
+            if let some (subjPart, afterVerb) := splitFirstUnquotedCI? r verb then
+              if let some np := parseNounPhrase subjPart then
+                for i in [0 : ctx.slots.size] do
+                  if hi : i < ctx.slots.size then
+                    match ctx.slots[i].domain with
+                    | .object zs pred =>
+                      if zs == np.filter.zones && pred == np.filter.pred then
+                        return some (i, verb ++ afterVerb)
+                    | _ => pure ()
+          return none
+        match matchSlot? with
+        | some (slotIdx, tailVerb) => (kw ++ "this permanent" ++ tailVerb, some (.target slotIdx))
+        | none => (trigStr0, none)
+      else
       match ctx.lastSubject? with
       | some (.target i) =>
         let ref : ObjectRef := .target i
-        let tSl := LowerSlice.of trigStr0
         if let some r := tSl.dropPrefixLow? "when it " then ("when this permanent " ++ r, some ref)
         else if let some r := tSl.dropPrefixLow? "whenever it " then ("whenever this permanent " ++ r, some ref)
         else if let some r := tSl.dropPrefixLow? "when that creature " then ("when this permanent " ++ r, some ref)
@@ -107,7 +205,8 @@ def parseDelayedTriggerClause?
           | .zoneChange pr f t vc ch => .zoneChange (rebindPatVar v pr) f t vc ch
           | other => other
         | none => pat0
-      let subCtx : DiscourseCtx := { cardName := ctx.cardName, isTrigger := true, lastSubject? := ctx.lastSubject?, lastActionVar? := ctx.lastActionVar?, nextVarIdx := ctx.nextVarIdx }
+      let subSubj? := if boundSubj?.isSome then some .triggerSubject else ctx.lastSubject?
+      let subCtx : DiscourseCtx := { cardName := ctx.cardName, isTrigger := true, lastSubject? := subSubj?, lastActionVar? := ctx.lastActionVar?, nextVarIdx := ctx.nextVarIdx }
       if let some (effBody, _, subCtx') := parseSubClause subCtx hdr.effectText then
         let eff : Effect := { targets := subCtx'.toTargetSpec, body := effBody }
         return some (.installEffect (.createDelayedTrigger {

@@ -22,6 +22,8 @@ private structure CastSpellPermResolution where
   fbAnnounced : Bool
   fbSpec? : Option CostSpec
   singleEscSpec? : Option CostSpec
+  singleMayhemSpec? : Option CostSpec := none
+  singleSelfGyExtraSpec? : Option CostSpec := none
   needsFlashbackDiscard : Bool
   altCost : Bool
 
@@ -129,12 +131,22 @@ private structure CastSpellPermResolution where
     match gyOpts.toList with
     | [.escape cs] => some cs
     | _ => none
+  let singleMayhemSpec? : Option CostSpec :=
+    match gyOpts.toList with
+    | [.mayhem cs] => some cs
+    | _ => none
+  let singleSelfGyExtraSpec? : Option CostSpec :=
+    match gyOpts.toList with
+    | [.selfGraveyardExtra cs] => some cs
+    | _ => none
   let needsGyChoice :=
-    !gyOpts.isEmpty && !allFbGy && gyOpts != #[.normalStatic] && singleEscSpec?.isNone
+    !gyOpts.isEmpty && !allFbGy && gyOpts != #[.normalStatic] &&
+      singleEscSpec?.isNone && singleMayhemSpec?.isNone && singleSelfGyExtraSpec?.isNone
   let isFlashbackCast := allFbGy
   let isEscapeCast := singleEscSpec?.isSome
+  let isMayhemCast := singleMayhemSpec?.isSome
   if (sneakCost.isSome || chosenBeamMeUpCost.isSome) &&
-      ((sneakCost.isSome && chosenBeamMeUpCost.isSome) || isFlashbackCast || isEscapeCast ||
+      ((sneakCost.isSome && chosenBeamMeUpCost.isSome) || isFlashbackCast || isEscapeCast || isMayhemCast ||
         (origPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue) &&
           !g.mayCastExiledBySource p card)) then
     throw "You can't apply more than one alternative cost to a spell (CR 118.9a)"
@@ -147,7 +159,7 @@ private structure CastSpellPermResolution where
   let morphPermOk :=
     allPerms.isEmpty || !cleanPerms.isEmpty || g.mayCastExiledBySource p card
   let morphCandidateOk :=
-    !asAdventure && sneakCost.isNone && chosenBeamMeUpCost.isNone && !isFlashbackCast && !isEscapeCast && morphPermOk &&
+    !asAdventure && sneakCost.isNone && chosenBeamMeUpCost.isNone && !isFlashbackCast && !isEscapeCast && !isMayhemCast && morphPermOk &&
       kwFace.morph.isSome &&
       !fromGraveyard && g.canCastMorphFaceDown p card
   let origPerm :=
@@ -160,7 +172,7 @@ private structure CastSpellPermResolution where
       }
     else origPerm
   let altCost :=
-    sneakCost.isSome || chosenBeamMeUpCost.isSome || isFlashbackCast || isEscapeCast ||
+    sneakCost.isSome || chosenBeamMeUpCost.isSome || isFlashbackCast || isEscapeCast || isMayhemCast ||
       origPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue)
   let hasMorphChoice :=
     morphCandidateOk && (origPerm.bind (·.prepareSource)).isNone
@@ -168,7 +180,10 @@ private structure CastSpellPermResolution where
     g.validateFrontFaceCast p card rawFace (sneakCost := sneakCost) (sneakAttacker := sneakAttacker) (origPermOverride := origPerm)
   let fbOnly := gyOpts.filterMap (fun | .flashback cs => some cs | _ => none)
   let (fbAnnounced, fbSpec?, needsFlashbackDiscard) : Bool × Option CostSpec × Bool :=
-    if !isFlashbackCast then (true, none, false)
+    if !isFlashbackCast then
+      let needsSelfExtraDisc := singleSelfGyExtraSpec?.any fun cs =>
+        cs.items.any fun | .discard .. => true | _ => false
+      (true, none, needsSelfExtraDisc)
     else if fbOnly.size == 1 then
       let cs := fbOnly[0]!
       (true, some cs, Game.flashbackRequiresDiscard cs)
@@ -176,7 +191,7 @@ private structure CastSpellPermResolution where
       (false, none, false)
   return {
     origPerm, isFlashbackCast, isEscapeCast, hadFlashbackPerm, needsGyChoice, gyOpts,
-    fbAnnounced, fbSpec?, singleEscSpec?, needsFlashbackDiscard, altCost
+    fbAnnounced, fbSpec?, singleEscSpec?, singleMayhemSpec?, singleSelfGyExtraSpec?, needsFlashbackDiscard, altCost
   }
 
 def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := false)
@@ -240,6 +255,7 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     else if beamMeUpCreature.isSome then .alternative "beam me up"
     else if res.isFlashbackCast then .alternative "flashback"
     else if res.isEscapeCast then .alternative "escape"
+    else if res.singleMayhemSpec?.isSome then .alternative "mayhem"
     else if res.origPerm.isSome then .alternative "permission"
     else .normal
   let (g', _) ← g.beginSpellProposal {
@@ -260,9 +276,12 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     gyCastOptions := if res.needsGyChoice then res.gyOpts else #[]
     flashbackCostAnnounced := res.fbAnnounced
     flashbackCostSpec? := res.fbSpec?
-    chosenAltCast := if res.isEscapeCast then some .escape else none
-    altCostAnnounced := res.isEscapeCast
-    altCostSpec? := res.singleEscSpec?
+    chosenAltCast :=
+      if res.isEscapeCast then some .escape
+      else if res.singleMayhemSpec?.isSome then some .mayhem
+      else none
+    altCostAnnounced := res.isEscapeCast || res.singleMayhemSpec?.isSome
+    altCostSpec? := res.singleEscSpec?.orElse (fun _ => res.singleMayhemSpec?)
     fromTop
     sneakAttacker
     sneakCost
@@ -324,6 +343,14 @@ def announceMode (g : Game) (p : PlayerId) (mode : Nat) : Except String Game := 
       let chosen := g.chosenModesOf spell
       if chosen.contains mode then
         throw "That mode was already chosen (CR 700.2)"
+      if !chosen.isEmpty then
+        if let some escCs := face.keywords.findSome? (fun | .escalate cs => some cs | _ => none) then
+          if let some tapPred := escCs.items.findSome? (fun | .tapObjects _ pred => some pred | _ => none) then
+            let env : EvalEnv := { controller := p, sourceId := some spell.id }
+            let untapped := (g.permanentsOf p).filter fun perm =>
+              !perm.status.tapped && EvalExpr.evalObjectPred g env (.live perm) tapPred
+            if untapped.size < chosen.size then
+              throw s!"Not enough untapped permanents to pay escalate for {chosen.size + 1} modes (CR 702.120a)"
       let g := if chosen.isEmpty then g.setProposedMode mode else g.addProposedExtraMode mode
       -- CR 700.17: facing a dilemma occurs once per modal spell/ability when one or more modes are chosen.
       let g := if chosen.isEmpty then g.record (GameEvent.facedDilemma g.turnNumber p (source? := some spell.id)) else g

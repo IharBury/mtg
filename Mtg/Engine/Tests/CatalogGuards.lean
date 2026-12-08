@@ -10,6 +10,7 @@ import Mtg.Engine.Catalog.MysteryBoosterCommanderAcorn
 import Mtg.Engine.Catalog.SpecialGuests
 import Mtg.Engine.Catalog.TheZetaSet
 import Mtg.Engine.Catalog.PromoCards
+import Mtg.Engine.Catalog.MarvelSuperHeroesCommander
 
 /-!
 # Catalog helper and single-card parse guards
@@ -235,5 +236,27 @@ open Mtg.Engine.Catalog
 #guard unluckyCabbageMerchant.name == "Unlucky Cabbage Merchant" && unluckyCabbageMerchant.modellingError?.isNone
 #guard courierOfComestibles.name == "Courier of Comestibles" && courierOfComestibles.modellingError?.isNone
 #guard sokkaBoldBoomeranger.name == "Sokka, Bold Boomeranger" && sokkaBoldBoomeranger.modellingError?.isNone
+
+#guard moleculeMan.name == "Molecule Man" && moleculeMan.modellingError?.isNone
+#guard galactusDevourerOfWorlds.name == "Galactus, Devourer of Worlds" &&
+  galactusDevourerOfWorlds.modellingError?.isNone
+#guard councilOfReeds.name == "Council of Reeds" && councilOfReeds.modellingError?.isNone
+#guard sparkDouble.name == "Spark Double" && sparkDouble.modellingError?.isNone
+#guard heroicSacrifice.name == "Heroic Sacrifice" && heroicSacrifice.modellingError?.isNone
+#guard reedRichardsSmartestMan.name == "Reed Richards, Smartest Man" &&
+  reedRichardsSmartestMan.modellingError?.isNone
+#guard hyperionSupremeHero.name == "Hyperion, Supreme Hero" && hyperionSupremeHero.modellingError?.isNone
+#guard typhoidMaryFractured.name == "Typhoid Mary, Fractured" && typhoidMaryFractured.modellingError?.isNone
+#guard powerPack.name == "Power Pack" && powerPack.modellingError?.isNone
+#guard hulksThunderclap.name == "Hulk's Thunderclap" && hulksThunderclap.modellingError?.isNone
+#guard collectiveEffort.name == "Collective Effort" &&
+  collectiveEffort.keywords.any (fun | .escalate _ => true | _ => false) &&
+  collectiveEffort.modellingError?.isNone
+#guard tragicArrogance.name == "Tragic Arrogance" && tragicArrogance.modellingError?.isNone
+#guard progenitorsIcon.name == "Progenitor's Icon" && progenitorsIcon.modellingError?.isNone
+#guard damoclesBaseSwordOfKang.name == "Damocles Base, Sword of Kang" &&
+  damoclesBaseSwordOfKang.modellingError?.isNone
+#guard triSentinelActOfVengeance.name == "Tri-Sentinel, Act of Vengeance" &&
+  triSentinelActOfVengeance.modellingError?.isNone
 
 end Mtg.Engine.Tests.CatalogGuards

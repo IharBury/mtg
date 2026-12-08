@@ -231,6 +231,14 @@ def stripAbilityWord (s : String) : String :=
     if rest.isEmpty then s
     else
       let h := head.trimAscii.copy
+      let hLow := h.map Char.toLower
+      let isKeywordDash :=
+        hLow == "ward" || hLow == "flashback" || hLow == "equip" || hLow == "cycling" ||
+        hLow == "kicker" || hLow == "multikicker" || hLow == "squad" || hLow == "replicate" ||
+        hLow == "morph" || hLow == "sneak" || hLow == "evoke" || hLow == "escape" ||
+        hLow == "overload" || hLow == "web-slinging" || hLow == "mayhem" ||
+        hLow == "unearth" || hLow == "miracle" || hLow == "escalate" ||
+        hLow.endsWith "cycling"
       let known :=
         h == "Power-up" || h == "Street Justice" || h == "Legal Justice" ||
         h == "Cosmic Awareness" || h == "Unbreakable Skin" || h == "Enrage" ||
@@ -246,7 +254,7 @@ def stripAbilityWord (s : String) : String :=
         h == "Mental Organism" || h == "Tyrannosaurus Rex" ||
         h == "Ferocious" || h == "Alliance" || h == "Boast" ||
         h == "Threshold"
-      if h.isEmpty || (h.contains ' ' && !known) then s
+      if h.isEmpty || isKeywordDash || (h.contains ' ' && !known) then s
       else (String.intercalate "—" rest).trimAscii.copy
   | [] => s
 

@@ -549,6 +549,55 @@ def expand : KeywordAbility → ExpandedKeyword
           body := .player (.addMana .you {
             spec := .fixed (Array.replicate count (.colored .red))
             dontLoseUntilEndOfCombat := true }) } }] }
+  -- CR 702.100a: Evolve (intervening-if ETB trigger for creatures you control with greater P or T)
+  | .simple .evolve =>
+    { triggeredAbilities := #[{
+        word := .whenever
+        pattern := .zoneChange (.all #[.otherThan .this, .hasType .creature, .controlledBy .you])
+          .any .battlefield
+        interveningIf? := some (.any #[
+          .cmp .gt (.objectStat .power .triggerSubject) (.objectStat .power .this),
+          .cmp .gt (.objectStat .toughness .triggerSubject) (.objectStat .toughness .this)])
+        effect := {
+          body := .permanent (.modifyCounters (.put .plusOnePlusOne (.const 1)) .this) } }] }
+  -- CR 702.187b: Mayhem [cost] (alternative cost from graveyard if you discarded this card this turn)
+  | .mayhem cost =>
+    { alternativeCosts := #[{
+        cost
+        fromZones := #[.graveyard]
+        condition? := some (.forAll .this (.history .discardedThisTurn))
+        keywordTag? := some .mayhem }] }
+  -- CR 702.84a: Unearth [cost] (graveyard sorcery-speed activated ability; returns with haste,
+  -- delayed end-step exile, and leave-battlefield replacement to exile unless already exiling)
+  | .unearth cost =>
+    { activatedAbilities := #[{
+        cost
+        timing := .sorcery
+        activeZones := #[.graveyard]
+        effect := {
+          body := .bind ⟨0⟩
+            (.moveZone (.inZones .yourGraveyard (.sameAs .this)) (.battlefield .controller) .put
+              { exileIfWouldLeaveBattlefield := true })
+            (.ifCond (.stepSucceeded ⟨0⟩)
+              (.seq #[
+                .installEffect (.applyContinuous .indefinite (.stepObjects ⟨0⟩)
+                  (.grantKeywords #[Keyword.haste])),
+                .installEffect (.createDelayedTrigger {
+                  pattern := .stepBegins .end (.player .any)
+                  duration := .indefinite
+                  oneShot := true
+                  effect := { body := .moveZone (.stepObjects ⟨0⟩) .exile .exile } })
+              ])
+              .noop) } }] }
+  -- CR 702.94a: Miracle [cost] (alternative cost when drawn as first card of turn)
+  | .miracle cost =>
+    { alternativeCosts := #[{
+        cost
+        fromZones := #[.hand]
+        keywordTag? := some .miracle }] }
+  -- CR 702.120a: Escalate [cost] (additional cost per mode chosen beyond the first)
+  | .escalate cost =>
+    { additionalCosts := #[AdditionalCostSpec.opt cost (some .escalate)] }
   -- CR 702.194a: Teamwork N (optional additional cost)
   | .teamwork count =>
     { additionalCosts := #[AdditionalCostSpec.opt (CostSpec.teamworkCost count) (some .teamwork)] }

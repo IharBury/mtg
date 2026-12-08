@@ -292,7 +292,7 @@ namespace CardDef
 #guard (Effect.plusOneThenFight 2).toNotation ==
   "put 2 +1/+1 counters on target creature you control. It fights target creature an opponent controls"
 #guard Effect.plusOneThenEachOtherIfFromGy.toNotation ==
-  "put a +1/+1 counter on target creature you control. If this spell was cast from a graveyard, put a +1/+1 counter on each other creature you control"
+  "put a +1/+1 counter on target creature you control. If this spell was cast from a graveyard, put a +1/+1 counter on each creature you control other than the chosen creature"
 #guard (Effect.drawIfFromGy 1 2).body ==
   .ifCond (.castPred (.castFrom .graveyard .this)) (Instruction.drawFixed 2) (Instruction.drawFixed 1)
 #guard (Effect.drawIfFromGy 1 2).toNotation ==

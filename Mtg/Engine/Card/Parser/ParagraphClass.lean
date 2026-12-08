@@ -349,13 +349,27 @@ def parseRulesCompositional (base : CardDef) (rules : List String) : Except Stri
         | .player (.addMana _ mp) => manaMentionsLinkedExile mp
         | _ => false
     } : AstFold Bool).foldInstruction false i
+  let staticMentionsLinkedExile (sa : StaticAbility) : Bool :=
+    match sa with
+    | .ruleModifying _ (.play (.mayPlayFrom _ .exile _ _ true ..)) => true
+    | _ =>
+      ({ expr := {
+          shortCircuit := id
+          onObjectExpr := fun o acc => acc || match o with | .linkedExile .this => true | _ => false
+        } } : AstFold Bool).foldStaticAbility false sa
   let hasLinkedExileRef :=
+    c.staticAbilities.any staticMentionsLinkedExile ||
     c.triggeredAbilities.any (fun tr => instrMentionsLinkedExile tr.effect.body) ||
     c.activatedAbilities.any (fun ab => instrMentionsLinkedExile ab.effect.body)
   if hasLinkedExileRef then
     let markExileLinked : Instruction → Instruction :=
       ({ onInstrPost := fun
           | .moveZone o .exile .exile mods => .moveZone o .exile .exile { mods with linkToSource := true }
+          | .player (.inspectLibrary spec) =>
+            match spec.action with
+            | .moveAll .exile mods flt =>
+              .player (.inspectLibrary { spec with action := .moveAll .exile { mods with linkToSource := true } flt })
+            | _ => .player (.inspectLibrary spec)
           | other => other
       } : AstTransform).mapInstruction
     c := { c with

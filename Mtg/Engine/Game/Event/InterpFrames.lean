@@ -140,6 +140,8 @@ inductive PostStep where
       (cause : Option EventCause)
   | finishExileUntilSourceLeaves (sourceId : Option ObjectId) (fromId : ObjectId)
   | finishExileUntilNextEndStep (controller : PlayerId) (fromId : ObjectId) (cause : EventCause)
+      (tapped : Bool := false) (underController : Option PlayerId := none)
+      (tappedIfPred? : Option ObjectPred := none)
   | logGiftTreasureGiven (recipient : PlayerId)
   | resolveCascadeLoop (p : PlayerId) (maxMv : Nat) (cause : EventCause)
       (exiled : Array ObjectId := #[]) (pendingFromId : Option ObjectId := none)
@@ -329,6 +331,7 @@ inductive InterpObjectsAction where
   /-- Move chosen looked-at/revealed cards to `dest` (`mods`) and place each owner's unchosen cards according to `rest`. -/
   | putLookedAndRest (ownersLooked : Array (PlayerId × Array ObjectId)) (dest : DestZoneSpec)
       (mods : MoveMods) (rest : RestPlacement) (cause : EventCause) (revealTaken : Bool := false)
+      (secondTake? : Option (ObjectPred × ExprCountRange × DestZoneSpec × MoveMods) := none)
   /-- After `splitter` separates `looked` into two piles, prompt `pileChooser` to choose a pile. -/
   | splitPilesChoose (splitter pileChooser : PlayerId) (looked : Array ObjectId)
       (chosenDest otherDest : DestZoneSpec) (cause : EventCause)
@@ -373,6 +376,10 @@ inductive InterpObjectsAction where
   /-- Create copy(ies) of the single chosen linked exiled card (Panoptic Mirror). -/
   | copyChosenLinkedCard (copies : Nat) (mayRetarget : Bool)
       (copier? : Option PlayerId) (cause : EventCause)
+  /-- Tragic Arrogance: choose one permanent of each `CardType` for `victim` to keep,
+  then have `victim` sacrifice all other `allCands` in one simultaneous batch. -/
+  | onePerTypeKeep (chooser victim : PlayerId) (allCands : Array ObjectId)
+      (remainingTypes : Array CardType) (kept : Array ObjectId) (cause : EventCause)
 deriving Inhabited, BEq
 
 /-- APNAP simultaneous multi-player choice mode for `InterpCont.collectPlayersChoice` (CR 101.4). -/
@@ -475,6 +482,11 @@ inductive InterpCont where
   | afterSplitPilePick (pile1 pile2 : Array ObjectId)
       (chosenDest otherDest : DestZoneSpec) (cause : EventCause)
       (choosePile1? : Option Bool := none)
+  /-- Run a second `takeMatching` pick over remaining looked-at cards (e.g. Wakanda Forever!),
+  then place remaining cards according to `rest`. -/
+  | afterInspectSecondTake (chooser : PlayerId) (ownersRem : Array (PlayerId × Array ObjectId))
+      (filter : ObjectPred) (cnt : ExprCountRange) (dest : DestZoneSpec) (mods : MoveMods)
+      (rest : RestPlacement) (cause : EventCause) (revealTaken : Bool := false)
   /-- Unified APNAP simultaneous multi-player choice collector (CR 101.4 / 701.9b / 701.21). -/
   | collectPlayersChoice (mode : MultiPlayerCollectMode) (currentPlayer? : Option PlayerId)
       (rest : Array PlayerId) (chosen : Array (PlayerId × Array ObjectId))

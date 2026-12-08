@@ -103,13 +103,18 @@ inductive AfterRandom where
   | putOnTop (p : PlayerId) (ids : Array ObjectId)
   /-- Resume the suspended `TaskFrame.interp` stashed on `Game.tasks`. -/
   | continueInterpreter (p : PlayerId)
+  /-- Deliver a randomly chosen mode index for a triggered ability on the stack (Typhoid Mary). -/
+  | chooseRandomTriggerMode (p : PlayerId) (triggerId : ObjectId) (idx? : Option Nat := none)
+  /-- Deliver a randomly chosen target object for a triggered ability on the stack (Power Pack). -/
+  | chooseRandomTriggerTarget (p : PlayerId) (triggerId : ObjectId) (oid? : Option ObjectId := none)
 deriving DecidableEq, Inhabited, BEq
 
 /-- Player whose in-game library, hand, life total, or target control this
 `AfterRandom` follow-up acts on, or `none` for `.none` (CR 800.4a). -/
 def AfterRandom.player? : AfterRandom → Option PlayerId
   | .none => Option.none
-  | .gainLife q _ | .putOnTop q _ | .continueInterpreter q => some q
+  | .gainLife q _ | .putOnTop q _ | .continueInterpreter q
+  | .chooseRandomTriggerMode q _ _ | .chooseRandomTriggerTarget q _ _ => some q
 
 /-- Where cards found by a library search go (CR 701.23). -/
 inductive SearchDest where
@@ -352,6 +357,8 @@ inductive ObjectChoiceAction where
   | payPickThen (pick : CostPick) (next : Instruction) (sourceId : Option ObjectId := none)
       (restPicks : Array CostPick := #[]) (paidTimes : Nat := 1)
   | chooseAdditionalSacrifice (spellId : ObjectId)
+  /-- Choose untapped permanents to tap for Escalate (CR 702.120a, Collective Effort). -/
+  | chooseEscalateTap (spellId : ObjectId)
 deriving Inhabited, BEq
 
 /-- Declarative specification for `ResolutionChoice.chooseObjects`. -/
@@ -494,6 +501,16 @@ inductive OptionChoiceKind where
   | payLifeAmount (maxLife : Nat) (prompt : String := "choose how much life to pay")
   /-- CR 707.13 (Garth One-Eye): choose a card name not yet chosen on `sourceId`. -/
   | chooseNamedCopyCard (sourceId : ObjectId) (options : Array NamedCopyCard)
+  /-- CR 201.4 (The Clone Saga Ch III): choose a card name during resolution. -/
+  | cardName (sourceId? : Option ObjectId := none) (prompt : String := "choose a card name")
+  /-- CR 121 (Arcane Denial): choose how many cards `0..maxCards` to draw. -/
+  | drawUpTo (maxCards : Nat) (remaining : Array PlayerId) (cause : EventCause)
+      (prompt : String := "choose how many cards to draw")
+  /-- CR 601.2b / 701.4 (Hulk's Thunderclap, Hyperion's Atomic Vision): announce whether to pay
+  an optional behold additional cost. -/
+  | optionalBehold (quality : CardSubtype)
+  /-- CR 702.94a (Molecule Man): choose whether to reveal a drawn card for its miracle trigger. -/
+  | miracleReveal (cardId : ObjectId) (cost : CostSpec)
 deriving Inhabited, BEq
 
 /-- Post-cast or decline cleanup for `ResolutionChoice.castDuringResolution`. -/
@@ -531,6 +548,7 @@ structure ResolutionCastSpec where
   payLifeInsteadOfMana : Bool := false
   anyMana : Bool := false
   extraGenericCost : Nat := 0
+  altCostSpec? : Option CostSpec := none
   ceaseCopiesOnFinish : Bool := false
   filter : ResolutionCastFilter := .any
   cleanup : ResolutionCastCleanup := .none

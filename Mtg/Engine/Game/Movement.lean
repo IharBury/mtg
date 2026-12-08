@@ -333,6 +333,9 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
                     (match curDest with | .graveyard _ => true | _ => false) && curDest != .exile then
                   let srcObj := if wolf then spec.source.bind board.findObject? else none
                   specs := specs.push ({ spec with affectedPlayer := affected }, srcObj, false)
+              | .exileIfLeavesBattlefield tid =>
+                if tid == old.id && old.zone == .battlefield && curDest != .battlefield && curDest != .exile then
+                  specs := specs.push ({ spec with affectedPlayer := affected }, none, false)
               | _ => pure ()
           | _ => pure ()
         return specs.map fun (s, hSrc, isFin) =>
@@ -340,7 +343,7 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
       (fun st chosen (spec, hSrc, isFinality) =>
         let curCause := g.wrapReplacedCause chosen.id st.cause (some affected)
         match spec.kind with
-        | .exileInsteadOfStackLeave _ | .exileInsteadOfGraveyard .. =>
+        | .exileInsteadOfStackLeave _ | .exileInsteadOfGraveyard .. | .exileIfLeavesBattlefield _ =>
           { st with
             dest := .exile
             exileInstead := true

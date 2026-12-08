@@ -185,21 +185,34 @@ def parsePlayerFilter? (raw : String) : Option PlayerFilter :=
   match low with
   | "you" | "your" => some .you
   | "enchanted player" => some (.ofExpr .enchantedPlayer)
-  | "an opponent" | "opponent" | "opponents" | "each opponent" | "any opponent" => some .opponent
+  | "an opponent" | "opponent" | "opponents" | "each opponent" | "any opponent"
+  | "one of your opponents" | "your opponents" => some .opponent
   | "a teammate" | "teammate" | "teammates" | "each teammate" => some .teammate
   | "a player" | "player" | "players" | "each player" | "any player" => some .any
+  | "the monarch" | "monarch" => some { relation := .anyPlayer, pred := .isMonarch }
+  | "a player who has more life than you" => some { relation := .anyPlayer, pred := .metric .life .gt (.playerMetric .life .you) }
+  | "an opponent with the most life among your opponents"
+  | "an opponent who has the most life or is tied for most life among your opponents" =>
+    some { relation := .opponent, pred := .mostLifeAmongOpponents }
   | _ =>
     match splitFirstCI? low " who " with
     | some (head, predStr) =>
       let rel? : Option PlayerRelation :=
         match head.trimAscii.copy with
-        | "a player" | "player" | "players" | "any player" => some .anyPlayer
-        | "an opponent" | "opponent" | "opponents" | "any opponent" => some .opponent
-        | "a teammate" | "teammate" | "teammates" => some .teammate
+        | "a player" | "player" | "players" | "any player" | "each player" => some .anyPlayer
+        | "an opponent" | "opponent" | "opponents" | "any opponent" | "each opponent" => some .opponent
+        | "a teammate" | "teammate" | "teammates" | "each teammate" => some .teammate
         | _ => none
       match rel? with
       | some rel =>
-        if let some rest := (dropPrefixCI? predStr "doesn't have ").orElse (fun _ => dropPrefixCI? predStr "don't have ") then
+        if predStr == "is the monarch" then
+          some { relation := rel, pred := .isMonarch }
+        else if predStr == "has more life than you" || predStr == "has life total greater than your life total" then
+          some { relation := rel, pred := .metric .life .gt (.playerMetric .life .you) }
+        else if predStr == "has the most life or is tied for most life among your opponents" ||
+            predStr == "has the most life among your opponents" then
+          some { relation := rel, pred := .mostLifeAmongOpponents }
+        else if let some rest := (dropPrefixCI? predStr "doesn't have ").orElse (fun _ => dropPrefixCI? predStr "don't have ") then
           let ws := (splitWords rest).toList.map lower
           match CounterKind.matchPhrase ws with
           | some (_, k, consumed) =>
@@ -294,6 +307,8 @@ def nounZoneSuffixes : Array (String × ZoneSetSpec) := #[
   (" from opponents graveyards", .opponentGraveyard),
   (" in that player's graveyard", { zones := #[.graveyard], owner := .matching .thatPlayer }),
   (" from that player's graveyard", { zones := #[.graveyard], owner := .matching .thatPlayer }),
+  (" in their graveyard", { zones := #[.graveyard], owner := .matching .thatPlayer }),
+  (" from their graveyard", { zones := #[.graveyard], owner := .matching .thatPlayer }),
   (" in a graveyard", .anyGraveyard),
   (" from a graveyard", .anyGraveyard),
   (" in any graveyard", .anyGraveyard),
@@ -334,7 +349,8 @@ def nounCtrlSuffixes : Array (String × Array ObjectPred) := #[
   (" you own", #[.ownedBy .you]),
   (" an opponent owns", #[.ownedBy .opponent]),
   (" opponents own", #[.ownedBy .opponent]),
-  (" that player owns", #[.ownedBy .thatPlayer])
+  (" that player owns", #[.ownedBy .thatPlayer]),
+  (" they own", #[.ownedBy .thatPlayer])
 ]
 
 /-- `O(1)` exact-token modifier lookup table for `parseNounPhrase`.
@@ -359,12 +375,14 @@ def nounModifierMap : Std.HashMap String (ObjectPred × Bool) :=
     ("nontoken", (.isToken false, false)),
     ("commander", (.isCommander, false)),
     ("commanders", (.isCommander, true)),
+    ("modified", (.isModified, false)),
     ("goaded", (.hasDesignation .goaded, false)),
     ("prepared", (.hasDesignation .prepared, false)),
     ("harnessed", (.hasDesignation .harnessed, false)),
     ("saddled", (.hasDesignation .saddled, false)),
     ("solved", (.hasDesignation .solved, false)),
     ("suspected", (.hasDesignation .suspected, false)),
+    ("monstrous", (.hasDesignation .monstrous, false)),
     ("colorless", (.colorCount .eq 0, false)),
     ("monocolored", (.colorCount .eq 1, false)),
     ("multicolored", (.colorCount .ge 2, false)),
@@ -382,9 +400,10 @@ private def predRank (p : ObjectPred) : Nat :=
     | .otherThan .this => 1
     | .tapped _ | .combatRole .attacking | .combatRole .blocking
     | .combatRole .blocked | .combatRole .unblocked
-    | .isFaceDown _ | .isCommander
+    | .isFaceDown _ | .isCommander | .isModified
     | .hasDesignation .goaded | .hasDesignation .prepared | .hasDesignation .harnessed
-    | .hasDesignation .saddled | .hasDesignation .solved | .hasDesignation .suspected => 2
+    | .hasDesignation .saddled | .hasDesignation .solved | .hasDesignation .suspected
+    | .hasDesignation .monstrous => 2
     | .any #[.combatRole .attacking, .combatRole .blocking] => 2
     | .colorCount .eq 0 | .colorCount .eq 1 | .colorCount .ge 2 => 3
     | .not (.hasType _) => 4
@@ -555,7 +574,7 @@ def scanNounTokens (toks : Array String) (idx0 : Nat) (otherBeforeTarget : Bool)
           (toks[k + 2]?.map (fun t2 => (CardType.ofOracle? (stripTrailingComma t2)).isSome)).getD false
         return isHeadListWord (k + 1) > 0 ||
           ((parseNonSubtype? nxt).isSome && nextIsCardType2) ||
-          ((parseNonCardType? nxt).isSome && nextIsCardType2)
+          (parseNonCardType? nxt).isSome
       else
         let step := isHeadListWord k
         if step > 0 then k := k + step
@@ -704,7 +723,14 @@ def scanNounTokens (toks : Array String) (idx0 : Nat) (otherBeforeTarget : Bool)
       else if let some sup := parseNonSupertype? rawTok then
         preds := preds.push (.not (.hasSupertype sup)); sawAnyNounOrMod := true; idx := idx + 1
       else if let some ty := parseNonCardType? rawTok then
-        preds := preds.push (.not (.hasType ty)); sawAnyNounOrMod := true; idx := idx + 1
+        let hasMore := headContinuesOr idx
+        if inOrChain || hasMore || !headChoices.isEmpty then
+          headChoices := headChoices.push (.not (.hasType ty))
+          if !hasMore then
+            (preds, headChoices) := flushHeads preds headChoices
+        else
+          preds := preds.push (.not (.hasType ty))
+        inOrChain := false; sawAnyNounOrMod := true; idx := idx + 1
       else if let some sub :=
           (if tok.startsWith "non-" then
             toks[idx + 1]?.bind fun t1 =>

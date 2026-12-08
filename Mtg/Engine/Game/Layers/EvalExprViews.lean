@@ -97,6 +97,7 @@ evaluation, Layer-7 P/T recursion, and full post-Layer-7 runtime queries
 structure CharacteristicOps where
   colorOf : Game → GameObject → ColorSet
   ptOf? : Option (Game → GameObject → Int × Int) := none
+  basePtOf? : Option (Game → GameObject → Int × Int) := none
   kwOf? : Option (Game → GameObject → Array KeywordAbility) := none
   hasKwExtra? : Option (Game → GameObject → KeywordTag → Bool) := none
   hasNoAbilities? : Option (Game → GameObject → Bool) := none
@@ -104,6 +105,7 @@ structure CharacteristicOps where
   ok : GameObject → Bool := fun _ => true
   sourceObj? : Option GameObject := none
   triggerSubjectObj? : Option GameObject := none
+  candidateView? : Option ObjectView := none
   lazyChosenX : Bool := false
   allRandomPlayers : Bool := false
 
@@ -491,6 +493,51 @@ def viewManaCost (st : Game) : ObjectView → ManaCost
     if eo.faceDown && (eo.zone == .battlefield || eo.zone == .stack) then ManaCost.empty
     else ((eo.copiable.orElse (fun _ => eo.printed)).map (·.manaCost)).getD ManaCost.empty
 
+/-- Evaluate the base power/toughness (after Layer 7a/7b, before 7c/7d) or other
+characteristic of `v` (CR 208.1 / 613.4a–b). -/
+def viewBaseStatWith? (ops : CharacteristicOps) (st : Game) (v : ObjectView) (kind : StatKind) :
+    Option Int :=
+  let basePower? : Option Int :=
+    match v with
+    | .live o =>
+      let hasStat := st.isCreature o || (o.zone != .battlefield && (st.baseCard o).power.isSome)
+      if !hasStat then none
+      else if o.isLkiSnapshot then o.printed.powerValue
+      else match ops.basePtOf? with
+        | some f => some (f st o).1
+        | none =>
+          let bc := st.baseCard o
+          some (if o.status.faceDown && o.isOnBattlefield then 2 else bc.powerValue.getD 0)
+    | .lki eo =>
+      eo.basePower.orElse fun _ =>
+        if eo.hasType .creature then
+          (eo.copiable.orElse (fun _ => eo.printed)).bind (·.powerValue) |>.orElse fun _ => eo.power
+        else none
+  let baseToughness? : Option Int :=
+    match v with
+    | .live o =>
+      let hasStat := st.isCreature o || (o.zone != .battlefield && (st.baseCard o).toughness.isSome)
+      if !hasStat then none
+      else if o.isLkiSnapshot then o.printed.toughnessValue
+      else match ops.basePtOf? with
+        | some f => some (f st o).2
+        | none =>
+          let bc := st.baseCard o
+          some (if o.status.faceDown && o.isOnBattlefield then 2 else bc.toughnessValue.getD 0)
+    | .lki eo =>
+      eo.baseToughness.orElse fun _ =>
+        if eo.hasType .creature then
+          (eo.copiable.orElse (fun _ => eo.printed)).bind (·.toughnessValue) |>.orElse fun _ => eo.toughness
+        else none
+  match kind with
+  | .power => basePower?
+  | .toughness => baseToughness?
+  | .powerPlusToughness =>
+    match basePower?, baseToughness? with
+    | some p, some t => some (p + t)
+    | _, _ => none
+  | _ => viewStatWith? ops st v kind
+
 /-- Whether `v` currently has keyword `kw` under `ops` (CR 613.1f / 702). -/
 def viewHasKeywordWith (ops : CharacteristicOps) (st : Game) (v : ObjectView) (kw : KeywordTag) :
     Bool :=
@@ -548,6 +595,8 @@ def viewHasDesignation (st : Game) (v : ObjectView) (tag : PermanentDesignationT
   | .lki eo, .solved => eo.solved
   | .live o, .suspected => o.status.suspected
   | .lki eo, .suspected => eo.suspected
+  | .live o, .monstrous => o.status.monstrous
+  | .lki eo, .monstrous => eo.monstrous
 
 /-- Whether `pred` explicitly requests phased-out permanents (CR 702.26b). -/
 def predMentionsPhasedOut : ObjectPred → Bool
@@ -692,6 +741,13 @@ def evalPlayerMetricSingleWith (ops : CharacteristicOps) (g : Game) (env : EvalE
   | .opponentsAttackedThisCombat => Int.ofNat (st.opponentsAttackedThisCombat p)
   | .speed => Int.ofNat pl.speedValue
   | .startingDeckSize => Int.ofNat pl.startingDeckSize
+  | .startingLife => pl.startingLife
+  | .commanderCastCount =>
+    Int.ofNat (st.events.foldl (fun n e =>
+      match e.change with
+      | .rules (.cast (.spellCast spellSnap q .command)) =>
+        if q == p && spellSnap.isCommander then n + 1 else n
+      | _ => n) 0)
   | .counterCount k => Int.ofNat (pl.counterCount k)
   | .one => 1
 

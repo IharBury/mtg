@@ -694,6 +694,52 @@ namespace Game
         .proposal (.cost newCost)]
       let g := g.logMsg s!"{(g.player p).name} chooses escape ({cs.toNotation}) (CR 601.2b / 702.138a)"
       return g.advanceProposalWindow .entry
+    | .mayhem cs =>
+      if !g.canPayLife p cs.payLife then
+        throw s!"{(g.player p).name} cannot pay {cs.toNotation}"
+      let spell' := (g.findObject? prop.spellId).getD spell
+      let prop' : ProposedSpell :=
+        { prop with
+          gyCastAnnounced := true
+          gyCastOptions := #[]
+          chosenAltCast := some .mayhem
+          altCostAnnounced := true
+          altCostSpec? := some cs
+          payLife := cs.payLife
+          alternativeCost := true }
+      let (_, newCost) := prop'.effectiveFaceAndCost g spell'
+      let g := g.changes #[
+        .pending .none,
+        .proposal (.gyCastAnnounced true),
+        .proposal (.chosenAltCast (some .mayhem)),
+        .proposal (.altCostAnnounced true),
+        .proposal (.altCostSpec (some cs)),
+        .proposal (.payLife cs.payLife),
+        .proposal (.alternativeCost true),
+        .proposal (.cost newCost)]
+      let g := g.logMsg s!"{(g.player p).name} chooses mayhem ({cs.toNotation}) (CR 601.2b / 702.187b)"
+      return g.advanceProposalWindow .entry
+    | .selfGraveyardExtra cs =>
+      let needsDisc := cs.items.any fun | .discard .. => true | _ => false
+      if needsDisc && (g.discardableHandIds p).isEmpty then
+        throw s!"{g.name spell} requires discarding a card"
+      if !g.canPayLife p cs.payLife then
+        throw s!"{(g.player p).name} cannot pay {cs.toNotation}"
+      let prop' : ProposedSpell :=
+        { prop with
+          gyCastAnnounced := true
+          gyCastOptions := #[]
+          needsDiscardCard := prop.needsDiscardCard || needsDisc
+          payLife := cs.payLife }
+      let (_, newCost) := prop'.effectiveFaceAndCost g spell
+      let g := g.changes #[
+        .pending .none,
+        .proposal (.gyCastAnnounced true),
+        .proposal (.needsDiscardCard (prop.needsDiscardCard || needsDisc)),
+        .proposal (.payLife cs.payLife),
+        .proposal (.cost newCost)]
+      let g := g.logMsg s!"{(g.player p).name} casts {g.name spell} from their graveyard (CR 601.2b)"
+      return g.advanceProposalWindow .entry
   | _ => throw "Choose how to cast the spell from your graveyard (mode)"
 
 /-- Handle `ResolutionChoice.chooseOption`. -/
@@ -763,6 +809,97 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
       if options.isEmpty then .ok g.finishResolutionChoice
       else .error "Choose one of the available card names"
     | _ => .error "Choose one of the available card names (mode)"
+  | .cardName sourceId? _ =>
+    match answer with
+    | .name nm =>
+      let trimmed := nm.trimAscii.toString
+      if trimmed.isEmpty then .error "Choose a card name"
+      else
+        let g :=
+          match sourceId? with
+          | some sid =>
+            if (g.findObject? sid).isSome then g.changeObject sid (.chosenName (some trimmed)) else g
+          | none => g
+        let g := g.logMsg s!"{(g.player p).name} chooses {trimmed}"
+        match g.deliverStepOutcomeToInterp? { chosenName? := some trimmed, succeeded := true } with
+        | some g' => .ok g'.finishResolutionChoice
+        | none => .ok g.finishResolutionChoice
+    | _ => .error "Choose a card name"
+  | .drawUpTo maxCards remaining cause prompt =>
+    let amt? : Option Nat :=
+      match answer with
+      | .decline => some 0
+      | .mode n => some n
+      | _ => none
+    match amt? with
+    | none => .error s!"Choose how many cards to draw (0 to {maxCards}), or decline"
+    | some n =>
+      if n > maxCards then .error s!"You may draw at most {maxCards} card(s)"
+      else
+        let g := if n > 0 then g.draw p n (cause := some cause) else g
+        let livingRem := remaining.filter g.stillInGame
+        match livingRem[0]? with
+        | some nextP =>
+          .ok (g.change (.pending (.resolutionChoice nextP
+            (.chooseOption (.drawUpTo maxCards (livingRem.extract 1 livingRem.size) cause prompt)))))
+        | none => .ok g.finishResolutionChoice
+  | .optionalBehold quality =>
+    let chosenYes? : Option Bool :=
+      match answer with
+      | .accept | .mode 0 => some true
+      | .mode 1 | .decline => some false
+      | _ => none
+    match chosenYes? with
+    | none => .error s!"Choose whether to behold a {quality} (accept/mode 0, or decline/mode 1)"
+    | some true =>
+      if (g.beholdQualityCandidates p quality).isEmpty then
+        .error s!"{(g.player p).name} has no {quality} to behold"
+      else
+        let g := g.changes #[
+          .pending .none,
+          .proposal (.optionalBeholdAnnounced true),
+          .proposal (.needsBehold (some quality))]
+        let g := g.logMsg s!"{(g.player p).name} chooses to behold a {quality} as an additional cost (CR 601.2b)"
+        .ok (g.advanceProposalWindow .afterAdditionalCost)
+    | some false =>
+      let g := g.changes #[
+        .pending .none,
+        .proposal (.optionalBeholdAnnounced true),
+        .proposal (.needsBehold none)]
+      .ok (g.advanceProposalWindow .afterAdditionalCost)
+  | .miracleReveal cardId cost =>
+    let chosenYes? : Option Bool :=
+      match answer with
+      | .accept | .mode 0 => some true
+      | .mode 1 | .decline => some false
+      | _ => none
+    match chosenYes? with
+    | none => .error "Choose whether to reveal for miracle (accept/mode 0, or decline/mode 1)"
+    | some false => .ok g.finishResolutionChoice
+    | some true =>
+      match g.findObject? cardId with
+      | some card =>
+        if card.zone == .hand p then
+          let cause := EventCause.gameRule .triggeredAbility
+          let g := g.record (GameEvent.revealed g.turnNumber p #[cardId] (cause := some cause))
+          let g := g.logMsg s!"{(g.player p).name} reveals {g.name card} for its miracle trigger (CR 702.94a)"
+          let wt : WaitingTrigger := {
+            controller := p
+            source := card
+            ability := {
+              word := .when
+              pattern := .drawCard .you
+              effect := default
+            }
+            pattern := .drawCard .you
+            checked := true
+            delayedTrigger := some (.miracleCast cardId cost, cause)
+            eventCause := cause
+          }
+          let g := g.change (.waitingTriggers (g.waitingTriggers.push wt))
+          .ok g.finishResolutionChoice
+        else .ok g.finishResolutionChoice
+      | none => .ok g.finishResolutionChoice
 
 end Game
 end Mtg.Engine

@@ -193,6 +193,20 @@ private def etbChoosableCardTypes : Array CardType :=
               affectedPlayer := ctrl
               kind := .asEntersChooseColor cur.id col
             }
+      | .asEntersChoose (.colorExcept excluded) =>
+        if cur.status.chosenColor.isNone &&
+            !curApplied.any (fun rid =>
+              rid.object == some cur.id &&
+                match rid.kind with | .asEntersChooseColor _ => true | _ => false) then
+          pushedInteractive616e := true
+          for col in Color.all.filter (· != excluded) do
+            specs := specs.push {
+              id := { kind := .asEntersChooseColor col, object := some cur.id, player := some ctrl }
+              source := some cur.id
+              controller := some ctrl
+              affectedPlayer := ctrl
+              kind := .asEntersChooseColor cur.id col
+            }
       | .asEntersChoose .creatureType =>
         if cur.status.chosenCreatureType.isNone &&
             !curApplied.any (fun rid =>
@@ -453,7 +467,7 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
     return out
   for sp in flatSelfReps do
     match sp with
-    | .asEntersMayCopy copyFilter .untilEndOfTurn _ _ =>
+    | .asEntersMayCopy copyFilter .untilEndOfTurn _ _ _ =>
       let idDecline : ReplacementId :=
         { kind := .declineEntersAsCopy, object := some cur.id, player := some ctrl }
       let copyDecided :=
@@ -479,7 +493,7 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
             affectedPlayer := ctrl
             kind := .declineEntersAsCopy cur.id
           }
-    | .asEntersMayCopy copyFilter .indefinite mods _ =>
+    | .asEntersMayCopy copyFilter .indefinite mods _ _ =>
       let idDecline : ReplacementId :=
         { kind := .declineEntersAsCopy, object := some cur.id, player := some ctrl }
       let copyDecided :=
@@ -705,18 +719,28 @@ and non-cast Aura host selection (CR 303.4f–g). -/
     let st' :=
       if cst.faceDown then cst
       else { cst with prepared := template.entersPrepared }
-    let wantsCopyCounters := flatSelfReps.any fun
-      | .asEntersMayCopy _ _ _ true => true
-      | _ => false
+    let ctrl := cur.controller.getD cur.owner
+    let curAfterCopy : GameObject := { cur with printed := newPrinted, status := st' }
+    let curBfAfterCopy : GameObject := { curAfterCopy with zone := .battlefield, controller := some ctrl }
     let rawCounters' :=
-      if wantsCopyCounters then
-        match spec.id.grantor.bind board.findObject? with
-        | some copiedObj =>
-          copiedObj.status.toCounterBag.foldl (fun acc (ck, cn) =>
-            if cn > 0 then acc.add ck cn else acc) st.rawCounters
-        | none => st.rawCounters
-      else st.rawCounters
-    ({ st with cur := { cur with printed := newPrinted, status := st' }, rawCounters := rawCounters' },
+      flatSelfReps.foldl (fun acc sp =>
+        match sp with
+        | .asEntersMayCopy _ _ _ copyCounters enterCountersIf =>
+          let acc1 :=
+            if copyCounters then
+              match spec.id.grantor.bind board.findObject? with
+              | some copiedObj =>
+                copiedObj.status.toCounterBag.foldl (fun a (ck, cn) =>
+                  if cn > 0 then a.add ck cn else a) acc
+              | none => acc
+            else acc
+          enterCountersIf.foldl (fun a (pred, ck, vExpr) =>
+            if board.evalStaticPredFull curBfAfterCopy ctrl curBfAfterCopy pred (fun _ => true) then
+              let n := (board.evalStaticValFull curBfAfterCopy ctrl vExpr (fun _ => true)).toNat
+              if n > 0 then a.add ck n else a
+            else a) acc1
+        | _ => acc) st.rawCounters
+    ({ st with cur := curAfterCopy, rawCounters := rawCounters' },
      #[], false)
   | .entersAsCopyCreatureUntilEot _ targetId =>
     match board.findObject? targetId with
@@ -724,7 +748,7 @@ and non-cast Aura host selection (CR 303.4f–g). -/
       let baseCopy := board.copiableValues target
       let tempMods : Array CopyModification :=
         (flatSelfReps.findSome? fun
-          | .asEntersMayCopy _ .untilEndOfTurn mods _ => some mods
+          | .asEntersMayCopy _ .untilEndOfTurn mods _ _ => some mods
           | _ => none).getD #[.addKeywords #[Keyword.haste]]
       let modifiedCopy := tempMods.foldl applyCopyModification baseCopy
       let keepToken := cur.printed.isToken

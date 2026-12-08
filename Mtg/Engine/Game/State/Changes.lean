@@ -47,6 +47,7 @@ def applyChange (o : GameObject) (c : ObjectChange) : GameObject :=
     else { o with linkedObjects := o.linkedObjects.push id }
   | .exiledBy v => { o with exiledBy := v }
   | .chosenX v => { o with chosenX := v }
+  | .chosenName v => { o with status := { o.status with chosenName := v } }
 
 theorem applyChange_id (o : GameObject) (c : ObjectChange) :
     (o.applyChange c).id = o.id := by
@@ -117,6 +118,9 @@ namespace ProposedSpell
   match c with
   | .additionalSacrificeAnnounced v => { p with additionalSacrificeAnnounced := v }
   | .additionalSacrificeIds ids => { p with additionalSacrificeIds := ids }
+  | .optionalBeholdAnnounced v => { p with optionalBeholdAnnounced := v }
+  | .escalateAnnounced v => { p with escalateAnnounced := v }
+  | .escalateTapIds ids => { p with escalateTapIds := ids }
   | .kicked v => { p with kicked := v }
   | .kickerAnnounced v => { p with kickerAnnounced := v }
   | .timesKicked n => { p with timesKicked := n, kicked := n > 0 }
@@ -138,6 +142,7 @@ namespace ProposedSpell
 @[noinline] def applyChangeModesAndExtra (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   match c with
   | .additionalSacrificeAnnounced _ | .additionalSacrificeIds _
+  | .optionalBeholdAnnounced _ | .escalateAnnounced _ | .escalateTapIds _
   | .kicked _ | .kickerAnnounced _ | .timesKicked _ | .timesSquad _
   | .squadAnnounced _ =>
     applyChangeModesCore p c
@@ -194,6 +199,7 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .flashbackCostSpec _ =>
     applyChangeCostAndAlt p c
   | .additionalSacrificeAnnounced _ | .additionalSacrificeIds _
+  | .optionalBeholdAnnounced _ | .escalateAnnounced _ | .escalateTapIds _
   | .kicked _ | .kickerAnnounced _ | .timesKicked _ | .timesSquad _
   | .squadAnnounced _ | .timesReplicate _ | .replicateAnnounced _
   | .giftTo _ | .giftAnnounced _ | .additionalGeneric _ | .needsBehold _

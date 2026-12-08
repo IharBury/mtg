@@ -59,7 +59,7 @@ def printGrantedAbilityQuoteCore? (h : PrintOracleHooks) : GrantedAbility → Op
     match sa with
     | .ruleModifying none (.combat (.cantBlock .self none)) =>
       some "This token can't block."
-    | .ruleModifying none (.combat (.attacksEachCombatIfAble .self)) =>
+    | .ruleModifying none (.combat (.attacksEachCombatIfAble .self none none)) =>
       some "This token attacks each combat if able."
     | .ruleModifying none (.combat (.maxBlockers .self n)) =>
       let w := if n == 1 then "one creature" else s!"{englishNumber n} creatures"
@@ -110,6 +110,8 @@ def printCopyModPhraseCore? (h : PrintOracleHooks) : CopyModification → Option
     let qs := abs.toList.filterMap (printGrantedAbilityQuoteCore? h)
     if qs.isEmpty then none
     else some s!"it has {String.intercalate " and " (qs.map fun q => s!"\"{q}\"")}"
+  | .keepSelfAbility =>
+    some "it has this ability"
 
 def printCustomTokenNounCore (h : PrintOracleHooks) (s : CustomTokenSpec) : String :=
   let supParts := s.supertypes.toList.map Supertype.oracleWord
@@ -123,7 +125,7 @@ def printCustomTokenNounCore (h : PrintOracleHooks) (s : CustomTokenSpec) : Stri
   let subtypeParts := s.subtypes.toList.map CardSubtype.englishName
   let typeParts := s.types.toList.map CardType.oracleWord
   let extraKws := s.abilities.filterMap fun | .keyword k => some k | _ => none
-  let kwList := KeywordAbility.toOracleList (s.keywords ++ extraKws)
+  let kwList := (s.keywords ++ extraKws).toList.map (KeywordAbility.toOracleStr { capitalize := false })
   let kwSuffix :=
     if kwList.isEmpty then []
     else ["with " ++ String.intercalate " and " kwList]
@@ -215,7 +217,12 @@ def printTriggeredAbilityCore (h : PrintOracleHooks) (ab : TriggeredAbility) : S
     match ab.effect.body with
     | .chooseModes spec =>
       if h2 : spec.chooseAtResolution ∧ spec.modes.size = 2 ∧ ab.effect.targets.isEmpty then
-        s!"{TriggeredAbility.eventPrefix ab}{TriggeredAbility.interveningClause ab}, {printEffectCore h { capitalize := false } (spec.modes[0]'(by omega))} or {printEffectCore h { capitalize := false } (spec.modes[1]'(by omega))}.{once}"
+        match spec.chooser? with
+        | some who =>
+          let whoS := printPlayerRef { capitalize := false } .none who
+          s!"{TriggeredAbility.eventPrefix ab}{TriggeredAbility.interveningClause ab}, {whoS} faces a villainous choice — {printEffectCore h { capitalize := true } (spec.modes[0]'(by omega))}, or {printEffectCore h { capitalize := false } (spec.modes[1]'(by omega))}.{once}"
+        | none =>
+          s!"{TriggeredAbility.eventPrefix ab}{TriggeredAbility.interveningClause ab}, {printEffectCore h { capitalize := false } (spec.modes[0]'(by omega))} or {printEffectCore h { capitalize := false } (spec.modes[1]'(by omega))}.{once}"
       else
         let modeTexts := ab.modeEffects.toList.map fun m =>
           let txt := capitalizeAscii (printEffectCore h { capitalize := false } m)
@@ -248,6 +255,19 @@ def printTriggeredAbilityCore (h : PrintOracleHooks) (ab : TriggeredAbility) : S
         let tS := h.printInstructionWith { capitalize := false } ab.effect.targets t #[]
         let cS := ToOracle.toOracle { selfRef := "this permanent", capitalize := false } cond
         if !tS.isEmpty && !tS.contains '.' then s!"{tS} if {cS}"
+        else printEffectCore h { capitalize := false } ab.effect
+      | none, .seq steps =>
+        if hge : steps.size >= 2 then
+          match steps[0]'(by omega) with
+          | .ifCond cond t .noop =>
+            let tS := h.printInstructionWith { capitalize := false } ab.effect.targets t #[]
+            let cS := ToOracle.toOracle { selfRef := "this permanent", capitalize := false } cond
+            if !tS.isEmpty && !tS.contains '.' then
+              let seen1 := instrMentionedSlots (steps[0]'(by omega))
+              let restS := h.printInstructionWith { capitalize := true } ab.effect.targets (.seq (steps.extract 1 steps.size)) seen1
+              s!"{tS} if {cS}. {restS}"
+            else printEffectCore h { capitalize := false } ab.effect
+          | _ => printEffectCore h { capitalize := false } ab.effect
         else printEffectCore h { capitalize := false } ab.effect
       | _, _ => printEffectCore h { capitalize := false } ab.effect
     let clause :=
@@ -319,6 +339,18 @@ def printActivatedAbilityCore (h : PrintOracleHooks) (ctx : PrintCtx) (ab : Acti
           s!"Return this card from your graveyard to the battlefield{rawBody0.drop putBf.length}"
         else
           rawBody0
+      else if ab.activeZones == #[.graveyard, .exile] then
+        let putBf := s!"Put {ctx.selfRef} onto the battlefield"
+        let retBf := s!"Return {ctx.selfRef} to the battlefield"
+        let retSelf := s!"Return {ctx.selfRef} "
+        if rawBody0.startsWith putBf then
+          s!"Return this card from your graveyard or from exile to the battlefield{rawBody0.drop putBf.length}"
+        else if rawBody0.startsWith retBf then
+          s!"Return this card from your graveyard or from exile to the battlefield{rawBody0.drop retBf.length}"
+        else if rawBody0.startsWith retSelf then
+          s!"Return this card from your graveyard or from exile {rawBody0.drop retSelf.length}"
+        else
+          rawBody0
       else
         rawBody0
     let prefixTag :=
@@ -365,6 +397,10 @@ def printActivatedAbilityCore (h : PrintOracleHooks) (ctx : PrintCtx) (ab : Acti
               clauses := clauses ++ [s!"Activate only if there are {cards} in your graveyard."]
             | .duringStep st =>
               clauses := clauses ++ [s!"Activate only during the {st.englishName}."]
+            | .all #[.isYourTurn, .duringStep .upkeep] =>
+              clauses := clauses ++ ["Activate only during your upkeep."]
+            | .beforeFirstCombatAttackers =>
+              clauses := clauses ++ ["Activate only during your turn, before attackers are declared."]
             | _ =>
               clauses := clauses ++ [s!"Activate only if {toOracleStr cond { ctx with capitalize := false }}."]
       if let some n := ab.turnLimit? then
@@ -401,6 +437,15 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
     let body :=
       if flat == #[.entersTapped .self none, .asEntersChoose .color] then
         "This land enters tapped. As it enters, choose a color."
+      else if let #[.entersTapped .self none, .asEntersChoose (.colorExcept c)] := flat then
+        s!"This land enters tapped. As it enters, choose a color other than {c.englishName}."
+      else if let #[.preventDamageToPlayer w none false none (some k1), .preventDamage (.matching sc) none none false (some k2) none] := flat then
+        if k1 == k2 then
+          let wS := if w == .you then "you" else toOracleStr w { ctx with capitalize := false }
+          let scS := toOracleStr sc { ctx with plural := false, capitalize := false }
+          s!"If a source would deal damage to {wS} or {indefinite scS} {scS}, prevent all but {k1} of that damage."
+        else
+          String.intercalate " " (flat.toList.map fun s => h.printReplSpec ctx targets s anaphor0 true)
       else
         String.intercalate " " (flat.toList.map fun s => h.printReplSpec ctx targets s anaphor0 true)
     match cond? with
@@ -454,9 +499,11 @@ def renderContinuousRegularCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
       match m with
       | .modifyPT p t =>
         out := out ++ [renderDynamicModifyPT ctx getVerb p t]
+      | .switchPT =>
+        out := out ++ ["have power and toughness switched"]
       | .setBasePT (some (.const p)) (some (.const t)) =>
         -- Merged below with modifyTypes when paired (e.g. Construct 5/5)
-        out := out ++ [s!"with base power and toughness {p}/{t}"]
+        out := out ++ [s!"{haveVerb} base power and toughness {p}/{t}"]
       | .setBasePT (some p) (some t) =>
         out := out ++ [s!"{haveVerb} base power and toughness {toOracleStr p { ctx with capitalize := false }}/{toOracleStr t { ctx with capitalize := false }}"]
       | .setBasePT (some p) none =>
@@ -510,6 +557,8 @@ def renderContinuousRegularCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
         out := out ++ [s!"gains \"{lowerFirstAscii (renderEnchant ctx sl)}\""]
       | .addAllCreatureTypes =>
         out := out ++ [s!"{isVerb} all creature types"]
+      | .addChosenCreatureType =>
+        out := out ++ [s!"{isVerb} the chosen type in addition to its other types"]
       | .modifyTypes tm =>
         if tm.supertypes.isEmpty && tm.subtypes.isEmpty && tm.types.isEmpty && !tm.removeTypes.isEmpty then
           let remStr := String.intercalate " or " (tm.removeTypes.toList.map CardType.oracleWord)

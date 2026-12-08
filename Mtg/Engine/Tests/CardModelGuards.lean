@@ -494,7 +494,7 @@ namespace Mtg.Engine.TokenSpec
 #guard oracleNoun .illusion11blue == "1/1 blue Illusion creature token"
 #guard oracleNoun .leviathan88hexproof == "8/8 blue Leviathan creature token with hexproof"
 #guard oracleNoun .gingerbrute ==
-  "1/1 colorless Food Golem artifact creature token with haste named Gingerbrute with \"{1}: This token can't be blocked until end of turn by permanent without haste.\" and \"{2}, {T}, Sacrifice this: You gain 3 life.\""
+  "1/1 colorless Food Golem artifact creature token with haste named Gingerbrute with \"{1}: This token can't be blocked by permanent without haste until end of turn.\" and \"{2}, {T}, Sacrifice this: You gain 3 life.\""
 #guard oracleNoun .incubator == "Incubator token"
 #guard oracleNoun .map == "Map token"
 #guard pluralNoun .treasure == "Treasure tokens"

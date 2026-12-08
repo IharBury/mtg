@@ -325,6 +325,7 @@ private theorem eraseCounterEventIdx_zone (o : GameObject) (k : CounterKind) :
     | .suspected =>
       let evIdx := if gained then evIdx?.orElse (fun _ => o.status.suspectedEventIdx) else none
       g.setObjectAt i { o with status := { o.status with suspected := gained, suspectedEventIdx := evIdx } } hi rfl rfl
+    | .monstrous => g.setObjectAt i { o with status := { o.status with monstrous := gained } } hi rfl rfl
   | none =>
     match d, gained, object.id with
     | .ringBearer, false, some oid =>
@@ -340,6 +341,7 @@ def applyPermanentEvent (g : Game) (e : PermanentEvent) (evIdx? : Option Nat := 
   | .transformed .. | .turnedFaceUp .. | .turnedFaceDown .. | .notedManaType ..
   | .exerted .. | .exertCleared .. | .chosenCopyName .. =>
     applyPermanentFaceExertEvent g e
+  | .connived .. => g
   | .counters target kind delta _ =>
     applyPermanentCounterEvent g target kind delta evIdx?
   | .attached .. | .unattached .. | .attachedToPlayer .. | .unattachedFromPlayer .. =>

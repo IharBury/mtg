@@ -323,6 +323,27 @@ The first slice of the engine models the two-player game:
   Lesson-threshold cost reductions (*Gran-Gran*), Food-search and sacrifice
   triggers (*Courier of Comestibles*, *Unlucky Cabbage Merchant*, *Spicy
   Oatmeal Pizza*), and its official Gatherer Oracle rulings
+- *Magic: The Gathering | Marvel Super Heroes Commander* (MSC): every unique
+  official Gatherer MSC card is parsed from official Gatherer Oracle text and
+  modeled, including Miracle (CR 702.94, *Molecule Man*), Mayhem (CR 702.187,
+  *Abomination, World Ravager*), Unearth (CR 702.84, *Tri-Sentinel, Act of
+  Vengeance*), Escalate (CR 702.120, *Collective Effort*), Monstrosity
+  (CR 701.37, *Fleecemane Lion*), Background commander grants (*Folk Hero*),
+  creature-scoped legend-rule exemption (*Council of Reeds*), nonlegendary
+  copy clones with post-copy conditional counters (*Spark Double*), damage
+  redirection (*Heroic Sacrifice*), prevent-all-but-N and prevent-to-counters
+  shields (*Hyperion, Supreme Hero*, *Panther Habit*), opponent-chosen
+  villainous choices (*Damocles Base, Sword of Kang*), random trigger modes
+  and targets (*Typhoid Mary, Fractured*, *Power Pack*), untargeted
+  one-per-type sacrifice (*Tragic Arrogance*), targeted must-attack
+  requirements (*Galactus, Devourer of Worlds*, *Silver Surfer, Galactus's
+  Herald*), monarch exile-return (*Palace Jailer*), optional Behold
+  additional costs (*Hulk's Thunderclap*), Power-up mana restrictions and
+  free first activation (*Quinjet Technician*, *Advancing the Spirit*),
+  next-spell flash grants (*Progenitor's Icon*), once-each-turn extra draw
+  replacements (*Reed Richards, Smartest Man*), self-graveyard casting with
+  extra discard costs (*Alien Symbiosis*, *Dragon Man, Reformed Robot*), and
+  its official Gatherer Oracle rulings
 - cleanup without priority except the CR 514.3a state-based-action window
 - a console demo with a heuristic opponent or multiplayer interactive play,
   including choosing the starting player (CR 103.1), `autopay` to activate

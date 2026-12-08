@@ -36,8 +36,12 @@ private def stripSpellKind : ObjectPred → ObjectPred
   | other => other
 
 private def parseSpellRulePred (sp : String) : ObjectPred :=
-  let pStr := ((dropSuffixCI? sp " spells").orElse fun _ => dropSuffixCI? sp " spell") |>.getD sp
-  stripSpellKind ((parseNounPhrase pStr).orElse (fun _ => parseNounPhrase (pStr ++ " spell")) |>.map (·.filter.pred) |>.getD .anyObject)
+  let spLow := lower (cleanClause sp)
+  if spLow == "spell of the chosen type" || spLow == "spells of the chosen type" then
+    .hasSubtype .chosenOnSource
+  else
+    let pStr := ((dropSuffixCI? sp " spells").orElse fun _ => dropSuffixCI? sp " spell") |>.getD sp
+    stripSpellKind ((parseNounPhrase pStr).orElse (fun _ => parseNounPhrase (pStr ++ " spell")) |>.map (·.filter.pred) |>.getD .anyObject)
 
 def patchInstrDur (dur : DurationExpr) (instr : Instruction) : Instruction :=
   let tr : AstTransform := {
@@ -55,14 +59,15 @@ def patchInstrDur (dur : DurationExpr) (instr : Instruction) : Instruction :=
 private def untilBodyVerbSeps : Array (String × String) := #[
   (" becomes ", "becomes"), (" become ", "become"), (" gets ", "gets"), (" get ", "get"),
   (" gains ", "gains"), (" gain ", "gain"), (" has ", "has"), (" have ", "have"),
-  (" loses ", "loses"), (" lose ", "lose")
+  (" loses ", "loses"), (" lose ", "lose"), (" attacks ", "attacks"), (" attack ", "attack")
 ]
 
 private def subjectContModVerbSeps : Array (String × String) := #[
   (" each get ", "get"), (" each gain ", "gain"), (" each lose ", "lose"), (" each have ", "have"),
   (" gets ", "gets"), (" get ", "get"), (" gains ", "gains"), (" gain ", "gain"),
   (" loses ", "loses"), (" lose ", "lose"), (" becomes ", "becomes"), (" become ", "become"),
-  (" has ", "has"), (" have ", "have"), (" can't ", "can't"), (" is ", "is"), (" are ", "are")
+  (" has ", "has"), (" have ", "have"), (" can't ", "can't"), (" doesn't ", "doesn't"),
+  (" don't ", "don't"), (" attacks ", "attacks"), (" is ", "is"), (" are ", "are")
 ]
 
 /-- One-shot spell cost/cant-be-countered/keyword rules (before lead-verb dispatch):
@@ -88,6 +93,10 @@ def parseLeadingSpellRule? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlic
       if let some kw := parseKeywordAbility kwPart then
         let pred := parseSpellRulePred spellPart
         return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.play (.grantKeywordToSpells .you pred kw true))), false, ctx)
+    if let some spellPart := (ncSl.dropSuffixLow? " you cast this turn can be cast as though it had flash").orElse
+        (fun _ => ncSl.dropSuffixLow? " you cast can be cast as though it had flash") then
+      let pred := parseSpellRulePred spellPart
+      return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.play (.castAsThoughFlash .you pred false none true))), false, ctx)
     if let some spellPart := (ncSl.dropSuffixLow? " you cast this turn can't be countered").orElse
         (fun _ => ncSl.dropSuffixLow? " you cast can't be countered") then
       let pred := parseSpellRulePred spellPart
@@ -96,6 +105,12 @@ def parseLeadingSpellRule? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlic
         (fun _ => ncSl.dropSuffixLow? " you cast can be cast without paying its mana cost") then
       let pred := parseSpellRulePred spellPart
       return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.costMod (.spells .you pred none none #[.battlefield]) .alternativeFree true)), false, ctx)
+  if let some nextFlashRest := sl.dropPrefixLow? "you may cast the next " then
+    let (nfCore, dur?) := peelTrailingDuration nextFlashRest (some ctx)
+    if let some spellPart := (dropSuffixCI? nfCore " you cast as though it had flash").orElse
+        (fun _ => dropSuffixCI? nfCore " you cast this turn as though it had flash") then
+      let pred := parseSpellRulePred spellPart
+      return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.play (.castAsThoughFlash .you pred false none true))), false, ctx)
   if let some (spellPart, costPart) := sl.splitFirstLow? " spells you cast this turn cost " then
     if let some amtStr := dropSuffixCI? costPart " less to cast" then
       let pred := parseSpellRulePred spellPart
@@ -328,15 +343,31 @@ def parseStandaloneRuleEffect? (ctx : DiscourseCtx) (_norm : String) (sl : Lower
           ])), false, ctx)
         | _, _, _ => pure ()
     else
-      let (pwClean, dur?) := peelTrailingDuration tail (some ctx)
+      let (pwClean0, dur?) := peelTrailingDuration tail (some ctx)
+      let (pwClean, durEff) :=
+        match dropSuffixCI? pwClean0 " during their next turn" with
+        | some pre => (pre, match parsePlayerWithCtx ctx atkStr with | some (w, _) => DurationExpr.untilEndOfNextTurnOf w | none => dur?.getD .untilEndOfTurn)
+        | none => (pwClean0, dur?.getD .untilEndOfTurn)
+      if let some (who, ctx1) := parsePlayerWithCtx ctx atkStr then
+        if who != .you then
+          if let some pwNp := parseNounPhrase pwClean then
+            return some (.installEffect (.applyRule durEff
+              (.combat (.cantAttackPlayer (.all #[.hasType .creature, .controlledBy (.ofExpr who)]) .you (some pwNp.filter.pred) true))), false, ctx1)
       if let some anaphObj := ctx.resolveObjectAnaphor? atkStr then
         if let some pwNp := parseNounPhrase pwClean then
-          return some (.installEffect (.applyContinuous (dur?.getD .untilEndOfTurn) anaphObj
+          return some (.installEffect (.applyContinuous durEff anaphObj
             (.applyRule (.combat (.cantAttackPlayer .anyObject .you (some pwNp.filter.pred) true)))), false, ctx)
       match parseNounPhrase atkStr, parseNounPhrase pwClean with
       | some atkNp, some pwNp =>
-        return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn)
-          (.combat (.cantAttackPlayer atkNp.filter.pred .you (some pwNp.filter.pred) true))), false, ctx)
+        let atkPred :=
+          match ctx.lastPlayer?.orElse (fun _ => ctx.triggerPlayerRole?) with
+          | some lp =>
+            ({ onObjectPred := fun
+                | .controlledBy { relation := .anyPlayer, pred := .thatPlayer } => .controlledBy (.ofExpr lp)
+                | p => p } : ExprTransform).mapObjectPred atkNp.filter.pred
+          | none => atkNp.filter.pred
+        return some (.installEffect (.applyRule durEff
+          (.combat (.cantAttackPlayer atkPred .you (some pwNp.filter.pred) true))), false, ctx)
       | _, _ => pure ()
   if let some (atkStr, tail) := sl.splitFirstLow? " can't attack you" then
     let tLow := lower tail
@@ -474,6 +505,7 @@ def parseSubjectContinuousMod? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
           let lastSubj' :=
             match obj with
             | .target _ | .attachedHost | .this | .triggerSubject | .allTargets => some obj
+            | .inZones .. => if ctx2.lastSubject?.isNone then some obj else ctx2.lastSubject?
             | _ => ctx2.lastSubject?
           let bindable :=
             match obj, cm with

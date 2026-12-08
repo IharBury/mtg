@@ -263,6 +263,9 @@ private def countSacrificedWith (st : Game) (env : EvalEnv)
     match env.triggerPlayers.find? (·.1 == .actor) with
     | some (_, tp) => p == tp
     | none => true
+  | .mostLifeAmongOpponents =>
+    let opps := st.livingOpponents env.controller
+    opps.any (·.id == p) && opps.all fun q => (st.player p).life ≥ q.life
   | _ => false
 
 @[noinline] private def evalPlayerLeaf (ops : CharacteristicOps) (g : Game)
@@ -488,6 +491,22 @@ private def viewBlockingAnyIn (v : ObjectView) (atkIds : Array ObjectId) : Bool 
   | .tapped want => viewTapped v == want
   | .phasedOut want => viewPhasedOut v == want
   | .hasDesignation tag => viewHasDesignation st v tag
+  | .isModified =>
+    match v with
+    | .live o =>
+      if o.isLkiSnapshot then
+        !o.status.counters.isEmpty
+      else
+        o.isOnBattlefield &&
+          (!o.status.counters.isEmpty ||
+            let oCtrl := st.controllerOf o
+            st.battlefield.any fun att =>
+              att.attachedTo == some o.id &&
+                let attV := ObjectView.live att
+                ((viewTypes st attV).contains .artifact && viewHasSubtype st attV .equipment) ||
+                ((viewTypes st attV).contains .enchantment && viewHasSubtype st attV .aura &&
+                  oCtrl.isSome && st.controllerOf att == oCtrl))
+    | .lki eo => eo.modified || !eo.counters.isEmpty
   | .sameAs ref =>
     match v.id? with
     | some oid =>
@@ -684,6 +703,16 @@ private def targetsContainPlayerIds (tgts : Array Target) (pids : Array PlayerId
         | .rules (.zone (.moved _ after (.library _) (.hand _) (.draw _ _) _ _ _)) =>
           after.id == some oid
         | _ => false) lo hi
+  | .discardedThisTurn =>
+    match v.id? with
+    | none => false
+    | some oid =>
+      let (lo, hi) := st.turnEventRange st.turnNumber
+      GameEvent.anyTurnRange st.events st.turnNumber (fun e =>
+        match e.change with
+        | .rules (.zone (.moved _ after (.hand _) _ .discard _ _ _)) =>
+          after.id == some oid
+        | _ => false) lo hi
   | _ => false
 
 @[noinline] private def evalDealtDamageThisTurnCore (st : Game) (v : ObjectView)
@@ -751,6 +780,30 @@ private def targetsContainPlayerIds (tgts : Array Target) (pids : Array PlayerId
           | none => a
         | .player _ => a) acc) #[])
   | .costPaidObjects => evalCostPaidObjects ops g st env
+  | .convokedByThis =>
+    let spellId? :=
+      (env.sourceId.orElse (fun _ => env.sourceSnapshot.bind (·.id))).map
+        (GameEvent.stackSpellIdOf st.events)
+    match spellId? with
+    | none => #[]
+    | some sid =>
+      let tappedIds : Array ObjectId := st.events.foldl (fun acc e =>
+        match e.change, e.cause? with
+        | .rules (.permanent (.tapped tappedObj)), some (.costPayment .convoke _ forObj) =>
+          if forObj == some sid then
+            match tappedObj.id with
+            | some oid => pushUnique acc oid
+            | none => acc
+          else acc
+        | _, _ => acc) #[]
+      tappedIds.filterMap fun oid =>
+        match st.findObject? oid with
+        | some o => if o.isOnBattlefield then some (.live o) else none
+        | none => none
+  | .candidate =>
+    match ops.candidateView? with
+    | some cv => #[cv]
+    | none => #[]
   | _ => #[]
 
 @[noinline] private def evalExtremumViews (ops : CharacteristicOps) (st : Game)
@@ -858,6 +911,7 @@ private def evalDiffViews (lhs rhs : Array ObjectView) : Array ObjectView :=
       | .dieResult => Int.ofNat out.dieResult
       | .oddCount => Int.ofNat out.oddCount
       | .evenCount => Int.ofNat out.evenCount
+      | .distinctPlayersAffected => Int.ofNat out.players.size
   | _ => 0
 
 private def evalObjectStatViews (ops : CharacteristicOps) (st : Game)
@@ -1187,7 +1241,7 @@ def evalObjectPredWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
   | .not inner => !evalObjectPredWith ops g env v inner hoist
   | .stat kind op rhs =>
     match viewStatWith? ops st v kind with
-    | some lhs => op.eval lhs (evalValueWith ops g env rhs)
+    | some lhs => op.eval lhs (evalValueWith { ops with candidateView? := some v } g env rhs)
     | none => false
   | .combatRole role => evalCombatRoleWith ops g env st v role
   | .counterCount k? op rhs =>
@@ -1283,6 +1337,18 @@ def evalObjectsWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
     evalLinkedExileViews st env (evalObjectsWith ops g env srcExpr) (srcExpr == .this)
   | .linkedObjects srcExpr =>
     evalLinkedObjectsViews st (evalObjectsWith ops g env srcExpr)
+  | .spellsCastThisTurn pf =>
+    let ps := evalPlayerFilterWith ops g env pf
+    if ps.isEmpty then #[]
+    else
+      let (lo, hi) := st.turnEventRange st.turnNumber
+      let raw : Array ObjectView :=
+        GameEvent.foldTurnRange st.events st.turnNumber #[] (fun acc e =>
+          match e.change with
+          | .rules (.cast (.spellCast spellSnap q _)) =>
+            if ps.contains q then acc.push (.lki spellSnap) else acc
+          | _ => acc) lo hi
+      dedupViews raw
   | .targetsOf stackObj =>
     evalTargetsOfViews g st env (evalObjectsWith ops g env stackObj)
   | .filter inner pred =>
@@ -1303,6 +1369,10 @@ def evalValueWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
   match expr with
   | .objectStat kind objExpr =>
     evalObjectStatViews ops st kind (evalObjectsWith ops g env objExpr)
+  | .objectBaseStat kind objExpr =>
+    match (evalObjectsWith ops g env objExpr)[0]? with
+    | some v => (viewBaseStatWith? ops st v kind).getD 0
+    | none => 0
   | .counterCount kind? objExpr =>
     evalCounterCountViews kind? (evalObjectsWith ops g env objExpr)
   | .aggregate op metric objsExpr =>

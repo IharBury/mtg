@@ -52,6 +52,8 @@ inductive CopyModification where
   (CR 707.9b, e.g. Flesh Duplicate's vanishing 3). -/
   | addKeywordIfMissing (tag : KeywordTag) (keyword : KeywordAbility)
   | addAbilities (abilities : Array GrantedAbility)
+  /-- Keep the source permanent's own triggering/activated ability on the copy (CR 707.9a, e.g. Hulkling). -/
+  | keepSelfAbility
 
 /-- Unified, parameterized token specification (CR 111 / 707.9; 4 constructors). -/
 inductive TokenSpec where
@@ -72,6 +74,7 @@ inductive StaticReplacementSpec where
   | asEntersChoose (kind : AsEntersChoiceKind)
   | asEntersMayCopy (copyFilter : ObjectFilter) (duration : DurationExpr := .indefinite)
       (mods : Array CopyModification) (copyCounters : Bool := false)
+      (enterCountersIf : Array (ObjectPred × CounterKind × ValueExpr) := #[])
   | exileInsteadOfDying (scope : ObjectFilter) (bonusToken? : Option TokenSpec)
   | saveFromDestroyRemoveCounters (scope : ObjectFilter) (kind : CounterKind)
   | multiplyTokens (who : PlayerFilter := .you) (factor : Nat := 2)
@@ -81,6 +84,7 @@ inductive StaticReplacementSpec where
       (replacement : TokenSpec) (optional : Bool := false)
   | extraDraw (who : PlayerFilter := .you) (drawCount : Nat := 2)
       (exceptFirstDrawStep : Bool := false)
+      (onceEachTurn : Bool := false)
   /-- CR 614.1a / 616.1: If `fromWho` would draw a card (except first draw-step draw when
   `exceptFirstDrawStep := true`), instead that player skips that draw and `toWho` draws a card
   (e.g. Notion Thief). -/
@@ -92,8 +96,13 @@ inductive StaticReplacementSpec where
       (byPlayer? : Option PlayerFilter := none) (addCount : Nat := 1) (multFactor : Nat := 1)
   | preventDamage (subject : StaticSubject := .self) (amount? : Option ValueExpr := none)
       (sourcePred? : Option ObjectPred := none) (combatOnly : Bool := false)
+      (allBut? : Option Nat := none) (putCountersKind? : Option CounterKind := none)
   | preventDamageToPlayer (who : PlayerFilter) (amount? : Option ValueExpr := none)
-      (combatOnly : Bool := false)
+      (combatOnly : Bool := false) (sourcePred? : Option ObjectPred := none)
+      (allBut? : Option Nat := none)
+  /-- CR 614.9: Redirect all damage that would be dealt to `fromRecipient` to `toObj` instead
+  (if `toObj` is still on the battlefield, e.g. Heroic Sacrifice). -/
+  | redirectDamage (fromRecipient : RecipientFilter) (toObj : ObjectExpr)
   | modifyDamage (sourceScope : ObjectFilter) (noncombatOnly : Bool := false)
       (recipient : RecipientFilter := .any) (multiplier : Nat := 1)
       (addAmount : ValueExpr := .const 0)
@@ -163,6 +172,11 @@ structure ModalSpec where
   chooseAtResolution : Bool := false
   unusedThisTurn : Bool := false
   unusedEver : Bool := false
+  /-- Player choosing the mode(s) when `chooseAtResolution := true` (`none` = controller;
+  set for Villainous Choice CR 701.55, e.g. Damocles Base). -/
+  chooser? : Option PlayerExpr := none
+  /-- When `some cond`, mode is chosen at random unless `cond` holds (e.g. Typhoid Mary). -/
+  randomUnless? : Option Condition := none
   modes : Array Effect
 
 /-- Continuous-effect & delayed-trigger installation aligned with
@@ -244,6 +258,7 @@ structure TriggeredAbility where
 inductive ContinuousModification where
   | modifyTypes (mod : TypeSetMod)
   | addAllCreatureTypes
+  | addChosenCreatureType
   | modifyColors (mod : ColorSetMod)
   | grantKeywords (keywords : Array KeywordAbility)
   | loseKeywords (keywords : Array KeywordAbility)
@@ -254,6 +269,7 @@ inductive ContinuousModification where
   | loseAllAbilities
   | setBasePT (power? toughness? : Option ValueExpr)
   | modifyPT (power toughness : ValueExpr)
+  | switchPT
   | gainControl (newController : PlayerExpr)
   | exchangeControl (other : ObjectExpr)
   | becomeCopyOf (source : ObjectExpr) (mods : Array CopyModification)

@@ -60,6 +60,9 @@ deriving Inhabited, BEq, HasTextChange
 structure ActivationCostReduction where
   amount : ValueExpr
   condition? : Option Condition := none
+  /-- Optional colored/full mana reduction (e.g. `{1}{U}` on Flying Drone). When `some m`,
+  reduces by `m` instead of generic `amount`. -/
+  manaReduction? : Option ManaCost := none
 deriving Inhabited, BEq, HasTextChange
 
 /-! ### 2. Static Ability Supporting Types (CR 601.2f / 604 / 613 / 614–616) -/
@@ -170,10 +173,12 @@ inductive StaticPlayRule where
       (enterCounter? : Option CounterKind := none)
       (asBeamMeUp : Bool := false) (cantReturnSource : Bool := false)
       (zoneOwner? : Option PlayerFilter := none)
+      (extraCost? : Option CostSpec := none)
   /-- Players may cast matching spells (or this spell when `thisSpell := true`) as though
   they had flash (CR 601.3b). -/
   | castAsThoughFlash (who : PlayerFilter := .you) (spellPred : ObjectPred := .anyObject)
       (thisSpell : Bool := false) (nthEachTurn? : Option Nat := none)
+      (nextOnly : Bool := false)
   /-- This spell (`spellPred := none`) or matching spells can't be countered (CR 101.2 / 701.6). -/
   | spellCantBeCountered (spellPred : Option ObjectPred := none)
   /-- The next matching spell cast by `who` can't be countered (CR 101.2 / 701.6). -/
@@ -193,6 +198,8 @@ inductive StaticPlayRule where
   (CR 702.34a, e.g. Iroh, Grand Lotus). -/
   | grantFlashback (who : PlayerFilter := .you) (cardPred : ObjectPred)
       (fixedCost? : Option CostSpec := none)
+  /-- Each card matching `cardPred` in `who`'s hand has miracle `cost` (CR 702.94a, e.g. Molecule Man). -/
+  | grantMiracle (who : PlayerFilter := .you) (cardPred : ObjectPred) (cost : CostSpec)
   /-- This spell can't be cast unless `unlessCond` holds (CR 601.2 / 101.2). -/
   | castRestriction (unlessCond : Condition)
   /-- If this card is in your opening hand, you may begin the game with it on the
@@ -229,8 +236,11 @@ inductive StaticCombatRule where
   or planeswalkers matching `planeswalkerPred?` controlled by `defending` (CR 508.1c). -/
   | cantAttackPlayer (attackerPred : ObjectPred) (defending : PlayerFilter := .you)
       (planeswalkerPred? : Option ObjectPred := none) (includePlayer : Bool := true)
-  /-- Matching creatures attack each combat if able (CR 508.1d). -/
+  /-- Matching creatures attack each combat if able (CR 508.1d), optionally targeting `targetPlayer?`
+  and optionally negated when `unlessCond?` holds (e.g. Galactus, Silver Surfer). -/
   | attacksEachCombatIfAble (subject : StaticSubject := .self)
+      (targetPlayer? : Option PlayerExpr := none)
+      (unlessCond? : Option Condition := none)
   /-- Matching creatures are goaded by this effect's controller (CR 701.15b). -/
   | goaded (subject : StaticSubject := .self)
   /-- Matching creatures may be exerted as they attack (CR 701.43a–b). -/
@@ -319,10 +329,13 @@ inductive StaticGameRule where
   | planeswalkersSurviveZeroLoyalty (scope : ObjectFilter)
   /-- Matching permanents can't have counters of `counterKind?` (`none` = any) put on them (CR 122.1). -/
   | cantHaveCountersPutOn (scope : ObjectFilter) (counterKind? : Option CounterKind)
-  /-- The legend rule doesn't apply to permanents controlled by `who` (CR 704.5j). -/
-  | legendRuleDisabled (who : PlayerFilter := .you)
+  /-- The legend rule doesn't apply to permanents controlled by `who` (optionally limited
+  to permanents matching `scope?`, CR 704.5j, e.g. Council of Reeds). -/
+  | legendRuleDisabled (who : PlayerFilter := .you) (scope? : Option ObjectPred := none)
   /-- Matching permanents can't be regenerated (CR 701.19, e.g. Disintegrate). -/
   | cantBeRegenerated (subject : StaticSubject := .self)
+  /-- Activated abilities of matching permanents can't be activated (CR 101.2 / 602.5, e.g. Secure Detention). -/
+  | cantActivateAbilitiesOf (subject : StaticSubject := .self)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Target spells or activated abilities of a cost modifier
@@ -343,6 +356,7 @@ inductive CostTargetSpec where
       (sourceScope : ObjectFilter := { zones := .battlefield, pred := .anyObject })
       (targetPred? : Option ObjectPred := none)
       (nthEachTurn? : Option Nat := none)
+      (duringYourTurnOnly : Bool := false)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Cost modification applied by `StaticAbility.costModifier` or `RuleModification.costMod`
@@ -382,6 +396,7 @@ end RuleModification
 /-- Choice made as a permanent enters the battlefield (CR 614.1c / 614.12; 7 constructors). -/
 inductive AsEntersChoiceKind where
   | color
+  | colorExcept (excluded : Color)
   | creatureType
   | cardType (allowed : Array CardType := #[])
   | nonlandCardName
@@ -513,8 +528,10 @@ deriving Inhabited, BEq, HasTextChange
 inductive DelayedReturnSpec where
   /-- Exile then immediately return to the battlefield (CR 400.7). -/
   | immediately (tapped : Bool := false) (under : DestOwnerSpec := .owner)
-  /-- Return to the battlefield at the beginning of the next end step (CR 603.7). -/
+  /-- Return to the battlefield at the beginning of the next end step (CR 603.7),
+  entering tapped unconditionally (`tapped := true`) or when matching `tappedIfPred?`. -/
   | atNextEndStep (tapped : Bool := false) (under : DestOwnerSpec := .owner)
+      (tappedIfPred? : Option ObjectPred := none)
   /-- Return to the battlefield immediately, then exile it at the beginning of the next end step. -/
   | returnThenExileAtEndStep (tapped : Bool := false) (under : DestOwnerSpec := .controller)
   /-- If moved object satisfies `cond`, return it immediately and exile it at the next end step. -/
@@ -544,6 +561,9 @@ structure MoveChoiceSpec where
   unlessMatching? : Option ObjectPred := none
   /-- Restrict choices to objects achieving the extremum (`true` = max, `false` = min) of `metric`. -/
   extremeMetric? : Option (Bool × ObjectMetric) := none
+  /-- Choose up to one permanent of each listed `CardType` (a multi-type permanent may satisfy
+  multiple types; CR 608.2c, e.g. Tragic Arrogance). -/
+  onePerType : Array CardType := #[]
 deriving Inhabited, BEq, HasTextChange
 
 /-- Modifiers applied to objects moved by `Instruction.moveZone` (CR 608.2c / 610.3). -/
@@ -580,6 +600,13 @@ structure MoveMods where
   enterAsPredefined? : Option PredefinedToken := none
   enterKeywords : Array KeywordAbility := #[]
   enterLoseAllAbilities : Bool := false
+  /-- CR 702.62: If exiled card doesn't have suspend, it gains suspend (e.g. Kang Prime, Doom's Time Platform). -/
+  grantSuspend : Bool := false
+  /-- CR 726: Exile until an opponent becomes the monarch (e.g. Palace Jailer). -/
+  exileUntilOpponentBecomesMonarch : Bool := false
+  /-- CR 702.84a: If the entering permanent would leave the battlefield, exile it instead
+  (unless it is already moving to exile; Unearth). -/
+  exileIfWouldLeaveBattlefield : Bool := false
 deriving Inhabited, BEq, HasTextChange
 
 /-- Delayed cleanup scheduled on tokens created by `CreateOp.tokens` (4 constructors). -/
@@ -601,6 +628,8 @@ structure EnterMods where
   attachToPlayer? : Option PlayerExpr := none
   counters : Array (CounterKind × ValueExpr) := #[]
   grantKeywordsUntilEot : Array KeywordAbility := #[]
+  /-- Non-copiable indefinite keyword grants on created tokens (CR 611.2a / 707.2, e.g. Helm of the Host). -/
+  grantKeywordsIndefinite : Array KeywordAbility := #[]
   delayedAction? : Option DelayedTokenAction := none
 deriving Inhabited, BEq, HasTextChange
 
@@ -650,6 +679,7 @@ inductive CounterModifyMode where
   | copyMissingKeywords (fromObj : ObjectExpr)
   | double (kind? : Option CounterKind := none)
   | putAnotherOfChosen
+  | putEventCounters
 deriving Inhabited, BEq, HasTextChange
 
 /-- Permanent-state actions aligned with `RulesEvent.permanent` (CR 701; 13 constructors). -/
@@ -680,6 +710,9 @@ inductive PermanentOp where
   keyword, grant all concrete matching keywords to `toObjs` for `duration`. -/
   | shareKeywords (fromScope : ObjectFilter) (toObjs : ObjectExpr)
       (keywords : Array KeywordTag) (duration : DurationExpr := .untilEndOfTurn)
+  /-- CR 701.37: Monstrosity N — if this creature isn't monstrous, put N +1/+1 counters on it
+  and it becomes monstrous. -/
+  | monstrosity (objs : ObjectExpr) (n : ValueExpr)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Card source inspected by `PlayerOp.inspectLibrary` (5 constructors). -/
@@ -709,6 +742,7 @@ inductive InspectAction where
   /-- Choose matching cards from the inspected set and move them to `dest`. -/
   | takeMatching (filter : ObjectPred) (count : ExprCountRange) (dest : DestZoneSpec)
       (mods : MoveMods := {}) (revealTaken : Bool := false) (atRandom : Bool := false)
+      (secondTake? : Option (ObjectPred × ExprCountRange × DestZoneSpec × MoveMods) := none)
   /-- Sequentially pick one remaining inspected card for each `(dest, mods)` in order
   (e.g. Expressive Iteration: 1 to hand, 1 to bottom, 1 to exile with play permission). -/
   | sequentialPicks (picks : Array (DestZoneSpec × MoveMods))
@@ -766,12 +800,13 @@ inductive ResolutionChoiceKind where
   | oddOrEven
   | keyword (options : Array KeywordAbility)
   | playerWithMostLife
+  | cardName
 deriving Inhabited, BEq, HasTextChange
 
 /-- Player actions aligned with `RulesEvent.player` (CR 106 / 121 / 701 / 705 / 706 / 726;
 22 constructors). -/
 inductive PlayerOp where
-  | drawCards (who : PlayerExpr) (amount : ValueExpr)
+  | drawCards (who : PlayerExpr) (amount : ValueExpr) (upTo : Bool := false)
   | scry (who : PlayerExpr) (amount : ValueExpr)
   | surveil (who : PlayerExpr) (amount : ValueExpr)
   | inspectLibrary (spec : InspectLibrarySpec)
@@ -846,6 +881,7 @@ inductive StackOp where
       (mayChooseNewTargets : Bool := true)
       (copier? : Option PlayerExpr := none)
       (chooseOne : Bool := false)
+      (nonlegendary : Bool := false)
   | chooseNewTargets (objs : ObjectExpr) (optional : Bool := true)
   | mayCastOrPlay (objs : ObjectExpr) (perm : GrantPlayPermSpec)
   /-- Modify the value of `X` on matching stack objects to `value` (Glava). -/

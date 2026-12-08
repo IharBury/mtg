@@ -564,6 +564,8 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
       .proposal (.additionalSacrificeAnnounced true),
       .proposal (.additionalSacrificeIds #[])]
     return g.advanceProposalWindow .afterAdditionalCost
+  | .chooseEscalateTap _ =>
+    throw "Must choose untapped creature(s) to tap for escalate (CR 702.120a)"
   | .discardChain .. | .discardFromRevealedHand .. | .createTokenCopy .. | .payPickThen .. =>
     return g.finishResolutionChoice
 
@@ -710,6 +712,13 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
     let g :=
       if ids.isEmpty then g
       else g.logMsg s!"{(g.player p).name} announces sacrificing {ids.size} permanent(s) as an additional cost"
+    return g.advanceProposalWindow .afterAdditionalCost
+  | .chooseEscalateTap _ =>
+    let g := g.changes #[
+      .pending .none,
+      .proposal (.escalateAnnounced true),
+      .proposal (.escalateTapIds ids)]
+    let g := g.logMsg s!"{(g.player p).name} chooses {ids.size} permanent(s) to tap for escalate (CR 702.120a)"
     return g.advanceProposalWindow .afterAdditionalCost
   | .discardChain .. | .discardFromRevealedHand .. | .createTokenCopy .. | .payPickThen .. =>
     return g.finishResolutionChoice

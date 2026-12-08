@@ -677,8 +677,19 @@ partial def finishProposedSpellCostsWith (g : Game) (drain : TrampolineDrain) (s
   let runStage (g : Game) : Except String Game := do
     match stage with
     | .teamwork =>
-      if prop.teamworkPaid && !prop.teamworkCreatures.isEmpty then
-        match g.tapTeamworkCreaturesForProposed prop with
+      let tapEscalate (g : Game) : Except String Game :=
+        if prop.escalateTapIds.isEmpty then pure g
+        else
+          prop.escalateTapIds.foldlM (fun acc oid =>
+            match acc.findObject? oid with
+            | some o =>
+              if o.isOnBattlefield && !o.status.tapped && acc.controlledBy o prop.caster then
+                pure (acc.becomeTapped o (cause := some (.costPayment .tap prop.caster (some prop.spellId))))
+              else
+                throw s!"{acc.name o} can no longer be tapped for escalate"
+            | none => throw "Permanent can no longer be tapped for escalate") g
+      let runAfterTeamwork (g : Game) : Except String Game := do
+        match tapEscalate g with
         | .ok g =>
           if let .chooseReplacement .. := g.pending then
             return g.chainWork (.finishProposedSpellCosts .behold grantPriority)
@@ -686,8 +697,17 @@ partial def finishProposedSpellCostsWith (g : Game) (drain : TrampolineDrain) (s
             g.finishProposedSpellCostsWith drain .behold grantPriority (drainResCast := drainResCast)
         | .error _ =>
           g.reverseProposedSpell?With drain (resumeContinuation := true)
+      if prop.teamworkPaid && !prop.teamworkCreatures.isEmpty then
+        match g.tapTeamworkCreaturesForProposed prop with
+        | .ok g =>
+          if let .chooseReplacement .. := g.pending then
+            return g.chainWork (.finishProposedSpellCosts .behold grantPriority)
+          else
+            runAfterTeamwork g
+        | .error _ =>
+          g.reverseProposedSpell?With drain (resumeContinuation := true)
       else
-        g.finishProposedSpellCostsWith drain .behold grantPriority (drainResCast := drainResCast)
+        runAfterTeamwork g
     | .behold =>
       if prop.needsBehold.isSome then
         match g.payBeholdForProposed prop (grantPriority := grantPriority) with
@@ -1100,6 +1120,47 @@ private def ProposalStage.rank : ProposalStage → Nat
         action := .chooseAdditionalSacrifice prop.spellId
         liveZone? := some .battlefield }))
       s!"{pl.name} may sacrifice any number of artifacts and/or creatures as an additional cost (CR 601.2b)"
+  else if !prop.escalateAnnounced && (g.chosenModesOf spell).size > 1 &&
+      (kwFace.keywords.any fun
+        | .escalate cs => cs.items.any (fun | .tapObjects .. => true | _ => false)
+        | _ => false) then
+    let extra := (g.chosenModesOf spell).size - 1
+    let tapPred :=
+      (kwFace.keywords.findSome? fun
+        | .escalate cs => cs.items.findSome? (fun | .tapObjects _ pred => some pred | _ => none)
+        | _ => none).getD .anyObject
+    let env : EvalEnv := { controller := p, sourceId := some prop.spellId }
+    let cands :=
+      ((g.permanentsOf p).filter fun perm =>
+        !perm.status.tapped && EvalExpr.evalObjectPred g env (.live perm) tapPred).map (·.id)
+    if cands.size < extra then
+      (ensureStored g).reverseProposedSpellWith drain (resumeContinuation := true)
+        (extraLog := some s!"{pl.name} can't pay the escalate cost (CR 702.120a)")
+    else
+      openP
+        (.resolutionChoice p (.chooseObjects {
+          candidates := cands
+          prompt := s!"tap {extra} untapped creature(s) for escalate"
+          policy := .range extra extra false
+          defaultPick := .first extra
+          action := .chooseEscalateTap prop.spellId
+          liveZone? := some .battlefield
+          autoResolveOnSingle := cands.size == extra }))
+        s!"{pl.name} must tap {extra} untapped creature(s) for escalate (CR 702.120a)"
+  else if !prop.optionalBeholdAnnounced &&
+      (match face.additionalCosts.findSome? fun ac =>
+          if ac.optional && !ac.repeatable then
+            ac.cost.items.findSome? (fun | .behold s => some s | _ => none)
+          else none with
+       | some sub => !(g.beholdQualityCandidates p sub).isEmpty
+       | none => false) then
+    let sub :=
+      (face.additionalCosts.findSome? fun ac =>
+        if ac.optional && !ac.repeatable then
+          ac.cost.items.findSome? (fun | .behold s => some s | _ => none)
+        else none).getD .human
+    openP (.resolutionChoice p (.chooseOption (.optionalBehold sub)))
+      s!"{pl.name} may behold a {sub} as an additional cost (CR 601.2b)"
   else if !prop.kickerAnnounced && kwFace.kicker.isSome then
     openP (.chooseKicker p)
       s!"{pl.name} may kick the spell (CR 702.33 / 601.2b)"
@@ -1351,7 +1412,7 @@ def castAsPartOfResolutionWith (g : Game) (drain : TrampolineDrain) (p : PlayerI
     (maxManaValue? : Option Nat := none) (onlyExplicitPerm : Bool := false)
     (grantHasteWhileControlled : Bool := false)
     (payLifeInsteadOfMana : Bool := false) (anyMana : Bool := false)
-    (extraGenericCost : Nat := 0) : Game :=
+    (extraGenericCost : Nat := 0) (altCostSpec? : Option CostSpec := none) : Game :=
   let clearCkpt (g : Game) : Game :=
     if g.hasProposalScope then g.change .clearProposalScope else g
   match g.findObject? id with
@@ -1446,10 +1507,11 @@ def castAsPartOfResolutionWith (g : Game) (drain : TrampolineDrain) (p : PlayerI
             anyMana := basePm.anyMana || anyMana
             extraGenericCost := basePm.extraGenericCost + extraGenericCost }
       let altCostUsed :=
-        withoutManaCost ||
+        withoutManaCost || altCostSpec?.isSome ||
           origPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue)
       let way : CastWay :=
         if withoutManaCost then .alternative "withoutManaCost"
+        else if altCostSpec?.isSome then .alternative "miracle"
         else if origPerm.any (·.payLifeEqualManaValue) then .alternative "pay life"
         else if rawPerm.isSome then .alternative "permission"
         else .normal
@@ -1467,9 +1529,11 @@ def castAsPartOfResolutionWith (g : Game) (drain : TrampolineDrain) (p : PlayerI
         grantHasteWhileControlled
         maxCastManaValue? := maxManaValue?
         isFlashbackCast := false
+        altCostAnnounced := altCostSpec?.isSome
+        altCostSpec?
         exileInstantSorceryInstead
         alternativeCost := altCostUsed
-        payLifeWhenPerm := !withoutManaCost
+        payLifeWhenPerm := !withoutManaCost && altCostSpec?.isNone
         castLog? := some s!"{(g.player p).name} casts {name} as the ability resolves"
         drainResCast := false
       } with
@@ -1506,6 +1570,39 @@ def runInGameAfterRandomWith (g : Game) (drain : TrampolineDrain) (after : After
         drain g (g.tasks.size - 1)
       else g
     | _ => g
+  | .chooseRandomTriggerMode p tid idx? =>
+    match idx?, g.findObject? tid with
+    | some idx, some trigObj =>
+      let g := g.record (GameEvent.announced g.turnNumber tid (modes := #[idx]))
+      let modes := g.triggerModesOf trigObj
+      let g :=
+        match combineTriggerModes (modes.map (fun m =>
+            g.expandEachOpponentEffect p m (some tid) (sourceId := trigObj.sourceId))) #[idx] with
+        | some eff =>
+          let g := g.changeObject tid (.abilityEffect (some eff))
+          if !eff.requiresTarget then g.change (.stackEntry tid (.targetsAnnounced true)) else g
+        | none => g
+      let g := g.logMsg s!"{(g.player p).name} chooses mode {idx + 1} for {g.name trigObj} at random"
+      g.afterTriggerTargetsChosenWith drain
+    | _, _ => g.afterTriggerTargetsChosenWith drain
+  | .chooseRandomTriggerTarget _ tid oid? =>
+    match oid?, g.stackEntry? tid with
+    | some oid, some e =>
+      let tgt : Target :=
+        if (g.findObject? oid).any (·.isOnBattlefield) then .permanent oid
+        else .card oid
+      let newTargets := e.targets.push tgt
+      let g := g.setStackEntryTargets tid newTargets e.dividedDamage
+      let done : Bool :=
+        match g.findObject? tid with
+        | some trigObj => decide (newTargets.size + e.skippedOptionalSlots.size ≥ (g.targetSpecOf trigObj).totalPositions)
+        | none => true
+      let g := if done then g.markTargetsAnnounced tid true else g
+      let tgtName := (g.findObject? oid).map g.name |>.getD "card"
+      let trigName := (g.findObject? tid).map g.name |>.getD "trigger"
+      let g := g.logMsg s!"{trigName} targets {tgtName} at random"
+      g.afterTriggerTargetsChosenWith drain
+    | _, _ => g.afterTriggerTargetsChosenWith drain
 
 mutual
 

@@ -18,22 +18,29 @@ namespace Game
     (stack : Array InterpCont) (ids : Array ObjectId)
     (ownersLooked : Array (PlayerId × Array ObjectId)) (dest : DestZoneSpec)
     (mods : MoveMods) (rest : RestPlacement) (cause : EventCause)
-    (revealTaken : Bool) : Game × Array InterpCont := Id.run do
+    (revealTaken : Bool)
+    (secondTake? : Option (ObjectPred × ExprCountRange × DestZoneSpec × MoveMods) := none) :
+    Game × Array InterpCont := Id.run do
   let mut g := g
   let mut stack := stack
   let env := interpEnv g ctx
   let liveChosen := ids.filter fun id => (g.findObject? id).isSome
   let p := ownersLooked[0]?.map Prod.fst |>.getD ctx.controller
   let pushRests (st : Array InterpCont) (skipIds : Array ObjectId) : Array InterpCont :=
-    if rest == .leaveInPlace then st
-    else
-      let shuffle := rest == .shuffleIntoLibrary
-      ownersLooked.reverse.foldl (fun acc (ownerP, ownerLooked) =>
-        if !g.stillInGame ownerP then acc
-        else
-          let pRest := ownerLooked.filter (!skipIds.contains ·)
-          if pRest.isEmpty && !shuffle then acc
-          else acc.push (.afterRevealUntil ownerP pRest shuffle #[] cause (some rest))) st
+    match secondTake? with
+    | some (f2, cnt2, dest2, mods2) =>
+      let ownersRem := ownersLooked.map fun (op, ls) => (op, ls.filter (!skipIds.contains ·))
+      st.push (.afterInspectSecondTake ctx.controller ownersRem f2 cnt2 dest2 mods2 rest cause revealTaken)
+    | none =>
+      if rest == .leaveInPlace then st
+      else
+        let shuffle := rest == .shuffleIntoLibrary
+        ownersLooked.reverse.foldl (fun acc (ownerP, ownerLooked) =>
+          if !g.stillInGame ownerP then acc
+          else
+            let pRest := ownerLooked.filter (!skipIds.contains ·)
+            if pRest.isEmpty && !shuffle then acc
+            else acc.push (.afterRevealUntil ownerP pRest shuffle #[] cause (some rest))) st
   match dest with
   | .hand toWho =>
     if !liveChosen.isEmpty then
@@ -117,8 +124,8 @@ namespace Game
   let mut stack := stack
   let ids := chosen?.getD #[]
   match action with
-  | .putLookedAndRest ownersLooked dest mods rest cause revealTaken =>
-    let (g1, st1) := stepInterpContPutLookedAndRest g ctx stack ids ownersLooked dest mods rest cause revealTaken
+  | .putLookedAndRest ownersLooked dest mods rest cause revealTaken secondTake? =>
+    let (g1, st1) := stepInterpContPutLookedAndRest g ctx stack ids ownersLooked dest mods rest cause revealTaken secondTake?
     g := g1; stack := st1
   | .splitPilesChoose splitter pileChooser looked chosenDest otherDest cause =>
     let pile1 := ids.filter fun id => (g.findObject? id).isSome
@@ -364,6 +371,11 @@ namespace Game
         else
           g1.beginResolutionChoice copier (.retargetStackObjects targetedCopies 0 #[] true)
             s!"{(g1.player copier).name} may choose new targets for the copies"
+  | .onePerTypeKeep chooser victim allCands remTypes kept cause =>
+    let kept' := ids.foldl (fun acc id => if acc.contains id then acc else acc.push id) kept
+    let (g1, cs) := stepOnePerTypeKeep g chooser victim allCands remTypes kept' cause
+    g := g1
+    if !cs.isEmpty then stack := stack ++ cs
   | _ => pure ()
   return (g, { ctx, queue, pc, stack })
 
@@ -1161,6 +1173,27 @@ namespace Game
         (g.change (.nextEffectId (id.raw + 1)), { ctx with oneShotEffectId := id })
       else (g, ctx)
     (g, { ctx, queue := rest, pc := nextPc, stack })
+  | .afterInspectSecondTake chooser ownersRem filter cnt dest mods rest cause revealTaken =>
+    let env := interpEnv g ctx
+    let allRem : Array ObjectId := ownersRem.foldl (fun acc (_, ls) => acc ++ ls) #[]
+    let (lo, hi) := evalInterpCountRange g env cnt
+    let eligible := allRem.filter fun id =>
+      (g.findObject? id).any fun o => EvalExpr.evalObjectPred g env (.live o) filter
+    let pushRests (st : Array InterpCont) (skipIds : Array ObjectId) : Array InterpCont :=
+      if rest == .leaveInPlace then st
+      else
+        let shuffle := rest == .shuffleIntoLibrary
+        ownersRem.reverse.foldl (fun acc (ownerP, ownerLooked) =>
+          if !g.stillInGame ownerP then acc
+          else
+            let pRest := ownerLooked.filter (!skipIds.contains ·)
+            if pRest.isEmpty && !shuffle then acc
+            else acc.push (.afterRevealUntil ownerP pRest shuffle #[] cause (some rest))) st
+    if eligible.isEmpty || hi == 0 || !g.stillInGame chooser then
+      (g, { ctx, queue, pc, stack := pushRests stack #[] })
+    else
+      let (g1, _, conts) := promptInspectTakeMatching g chooser ownersRem eligible lo hi dest mods rest cause revealTaken none
+      (g1, { ctx, queue, pc, stack := stack ++ conts })
   | .afterDiscoverLoop p maxMv missed cause pendingFromId? =>
     let (g1, ov?, conts) := execDiscoverLoop g p maxMv missed cause pendingFromId?
     let (g2, stack) :=
@@ -1383,7 +1416,7 @@ def stepInterpCont (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
     (pc : Nat) (stack : Array InterpCont) (cont : InterpCont) :
     Game × InterpState :=
   match cont with
-  | .seqRest .. | .afterDiscoverLoop .. | .afterDiscoverCast .. | .bindClose ..
+  | .seqRest .. | .afterInspectSecondTake .. | .afterDiscoverLoop .. | .afterDiscoverCast .. | .bindClose ..
   | .ifStepSucceeded .. | .unlinkExileAfterMove .. | .forEachPlayerRest ..
   | .forEachObjectRest .. | .repeatRest .. =>
     stepInterpContCoreFlow g ctx queue pc stack cont

@@ -55,6 +55,10 @@ private def parseModalHeader? (header : String) (modeCount : Nat := 1) : Option 
           altCountIf? := some (cond, .const 1, .const (Int.ofNat (max 3 modeCount)))
           modes := #[]
         }
+  if let some (_, afterIf) := sl.splitFirstLow? "choose one at random. if " then
+    if let some (condStr, _) := splitFirstUnquotedCI? afterIf ", you choose one instead" then
+      if let some cond := parseCondition condStr then
+        return some { minModes := .const 1, maxModes := .const 1, randomUnless? := some cond, modes := #[] }
   if hl.contains "choose one that hasn't been chosen this turn" then
     return some { minModes := .const 1, maxModes := .const 1, unusedThisTurn := true, modes := #[] }
   if hl.contains "choose one that hasn't been chosen" then
@@ -103,7 +107,19 @@ def tryParseModalEffect? (qp : QuotedAbilityParsers) (cleaned : String) (opts : 
       let some baseSpec := parseModalHeader? modalHdr modeTexts.length | return none
       let mut modes : Array Effect := #[]
       for mTxt in modeTexts do
-        let mBody := (extractLeadingLabel mTxt).snd
+        let mBody0 := (extractLeadingLabel mTxt).snd
+        -- Strip CR 207.2d flavor words on modal bullets (`Date Night — ...`, `Mary — ...`)
+        let mBody :=
+          match mBody0.splitOn " — " with
+          | fl :: rest :: more =>
+            let flTrim := fl.trimAscii.copy
+            let flLow := lower flTrim
+            if !flTrim.isEmpty && !flTrim.contains '.' && !flTrim.contains ':' && !flTrim.contains '{' &&
+                !flLow.startsWith "choose " && !flLow.contains "villainous choice" &&
+                (splitWordsRaw flTrim).size <= 5 then
+              String.intercalate " — " (rest :: more)
+            else mBody0
+          | _ => mBody0
         let some mEff := recParse mBody mOpts | return none
         modes := modes.push mEff
       return some { targets := .none, body := .chooseModes { baseSpec with modes } }
@@ -129,5 +145,38 @@ def tryParseModalEffect? (qp : QuotedAbilityParsers) (cleaned : String) (opts : 
         return some { targets := prefEff.targets, body := assembleBoundSteps #[(none, prefEff.body), (none, mkReflexiveWhenYouDo modalEff)] }
     return parseModalCore hdr opts
   | _ => return none
+
+/-- Parse a CR 701.55 villainous choice clause:
+`"<who> faces a villainous choice — <mode1>, or <mode2>"`. -/
+def tryParseVillainousChoice? (cleaned : String) (opts : EffectParseOpts)
+    (recParse : String → EffectParseOpts → Option Effect) : Option Effect := Id.run do
+  let sl := LowerSlice.of cleaned
+  let some (whoStr, bodyStr) :=
+      (sl.splitFirstLow? " faces a villainous choice — ").orElse
+        (fun _ => (sl.splitFirstLow? " faces a villainous choice—").orElse
+          (fun _ => sl.splitFirstLow? " face a villainous choice — ")) | return none
+  let baseCtx : DiscourseCtx := {
+    cardName := opts.cardName
+    isTrigger := opts.isTrigger
+    isSelfTrigger := opts.isSelfTrigger
+    isSpell := opts.isSpell
+    lastPlayer? := opts.initLastPlayer?
+    triggerPlayerRole? := opts.initTriggerPlayerRole?
+  }
+  let some (who, ctx1) := parsePlayerWithCtx baseCtx whoStr | return none
+  let some (m1Str, m2Str) := splitFirstUnquotedCI? bodyStr ", or " | return none
+  let mOpts : EffectParseOpts := { opts with initLastPlayer? := some who }
+  let some e1 := recParse m1Str mOpts | return none
+  let some e2 := recParse m2Str mOpts | return none
+  return some {
+    targets := ctx1.toTargetSpec
+    body := .chooseModes {
+      minModes := .const 1
+      maxModes := .const 1
+      modes := #[e1, e2]
+      chooseAtResolution := true
+      chooser? := some who
+    }
+  }
 
 end Mtg.Engine.Parser

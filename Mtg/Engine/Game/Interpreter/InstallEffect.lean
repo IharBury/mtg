@@ -161,6 +161,16 @@ private partial def applyContinuousModToObj (g : Game) (env : EvalEnv) (ctx : In
     g.createEffect (.layered (.objects #[o.id])
       (.types .addDedup #[] CardSubtype.allCreatureSubtypes #[]) dur)
       (cause := some cause)
+  | .addChosenCreatureType =>
+    match (ctx.sourceId.bind g.findObject?).bind (·.status.chosenCreatureType) with
+    | some sub =>
+      g.createEffect (.layered (.objects #[o.id])
+        (.types .addDedup #[] #[sub] #[]) dur)
+        (cause := some cause)
+    | none => g
+  | .switchPT =>
+    (g.createEffect (.layered (.objects #[o.id]) .ptSwitch dur) (cause := some cause)).logMsg
+      s!"{g.name o}'s power and toughness are switched"
   | .modifyColors cm =>
     g.createEffect (.layered (.objects #[o.id])
       (.colors cm.mode cm.colors cm.removeColors) dur) (cause := some cause)
@@ -220,7 +230,32 @@ private partial def applyContinuousModToObj (g : Game) (env : EvalEnv) (ctx : In
       else g
     | some src =>
       let base := { g.copiableValues src with isToken := o.printed.isToken }
-      let printed := mods.foldl applyCopyModification base
+      let selfAbility? : Option GrantedAbility :=
+        if !mods.contains .keepSelfAbility then none
+        else
+          let hasKeepSelfCopy : Instruction → Bool :=
+            ({ onInstruction := fun i acc => acc || match i with
+                | .installEffect (.applyContinuous _ _ (.becomeCopyOf _ ms)) =>
+                  ms.contains .keepSelfAbility
+                | _ => false
+             } : AstFold Bool).foldInstruction false
+          match g.resolvingAbilityObject? with
+          | some abObj =>
+            match abObj.triggeredAbility with
+            | some ta => some (.triggered ta)
+            | none =>
+              match abObj.abilityEffect with
+              | some eff =>
+                ((g.activatedAbilitiesOf o).find? fun aa =>
+                  aa.effect == eff && hasKeepSelfCopy aa.effect.body).map .activated
+              | none =>
+                ((g.activatedAbilitiesOf o).find? fun aa =>
+                  hasKeepSelfCopy aa.effect.body).map .activated
+          | none =>
+            ((g.triggeredAbilities o).find? fun ta => hasKeepSelfCopy ta.effect.body).map .triggered
+              |>.orElse fun _ =>
+                ((g.activatedAbilitiesOf o).find? fun aa => hasKeepSelfCopy aa.effect.body).map .activated
+      let printed := mods.foldl (applyCopyModification (selfAbility? := selfAbility?)) base
       (g.createEffect (.layered (.objects #[o.id]) (.copy printed) dur) (cause := some cause)).logMsg
         s!"{g.name o} becomes a copy of {g.name src}"
   | .applyRule rule =>
@@ -247,6 +282,9 @@ private partial def applyContinuousModToObj (g : Game) (env : EvalEnv) (ctx : In
     | .combat (.cantAttackPlayer _ defFilter pw? incl) =>
       (EvalExpr.evalPlayerFilter g env defFilter).foldl (fun g defP =>
         g.createEffect (.gameRule (.cantAttackPlayer o.id defP pw?.isSome incl pw?) dur) (cause := some cause)) g
+    | .combat (.attacksEachCombatIfAble _ (some tgtP) none) =>
+      (EvalExpr.evalPlayer g env tgtP).foldl (fun g p =>
+        g.createEffect (.gameRule (.mustAttackPlayer o.id p) dur) (cause := some cause)) g
     | .game (.cantBecomeUntapped .self) =>
       match dur with
       | .whileSourceOnBattlefield sid =>
@@ -257,6 +295,8 @@ private partial def applyContinuousModToObj (g : Game) (env : EvalEnv) (ctx : In
     | .game (.cantBeRegenerated _) =>
       (g.createEffect (.gameRule (.cantBeRegenerated o.id) dur) (cause := some cause)).logMsg
         s!"{g.name o} can't be regenerated"
+    | .game (.cantActivateAbilitiesOf _) =>
+      g.createEffect (.gameRule (.cantActivateAbilitiesOf o.id) dur) (cause := some cause)
     | _ =>
       g.createEffect (.layered (.objects #[o.id]) (.abilities { staticAbilities := #[.ruleModifying none rule] } .none) dur)
         (cause := some cause)
@@ -363,6 +403,24 @@ private partial def applyRuleMod (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     | .grantKeywordToSpells who spellPred kw true =>
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
         g.createEffect (.playerRule p (.nextSpellHasKeyword spellPred kw) dur) (cause := some cause)) g
+    | .castAsThoughFlash who spellPred false _ true =>
+      let chosenSub? : Option CardSubtype :=
+        ctx.sourceId.bind g.findObject? |>.bind (·.status.chosenCreatureType)
+      let rec resolveSub : ObjectPred → Option ObjectPred
+        | .hasSubtype .chosenOnSource => chosenSub?.map (fun s => .hasSubtype (.literal s))
+        | .all ps =>
+          let mapped := ps.filterMap resolveSub
+          if mapped.size == ps.size then some (.all mapped) else none
+        | .any ps =>
+          let mapped := ps.filterMap resolveSub
+          if mapped.size == ps.size then some (.any mapped) else none
+        | .not p => (resolveSub p).map .not
+        | p => some p
+      match resolveSub spellPred with
+      | none => g
+      | some resolvedPred =>
+        (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+          g.createEffect (.playerRule p (.nextSpellHasFlash resolvedPred) dur) (cause := some cause)) g
     | .mayPlayFrom who .hand _ landsAllowed _ _ _ _ _ _ _ _ (some ownerFilter) =>
       let owners := EvalExpr.evalPlayerFilter g env ownerFilter
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
@@ -624,6 +682,18 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
           }
           (g.createEffect (.prevention spec dur) (cause := some cause)).logMsg
             s!"Prevent the next {amt} damage that would be dealt to {(g.player p).name}") g
+  | .redirectDamage fromRec toObj =>
+    match (resolveLiveObjects g env toObj).find? (·.isOnBattlefield) with
+    | none => g
+    | some tgt =>
+      let rspec : ReplacementSpec := {
+        id := { kind := .redirectDamage, object := some tgt.id, grantor := ctx.sourceId }
+        source := ctx.sourceId
+        controller := some ctx.controller
+        affectedPlayer := ctx.controller
+        kind := .redirectDamageToPermanent fromRec tgt.id ctx.controller
+      }
+      g.createEffect (.replacement rspec dur) (cause := some cause)
   | .modifyCountersPut scope kind? byPl? addCnt multFactor =>
     if addCnt == 0 && multFactor <= 1 then g
     else
@@ -716,6 +786,30 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
       | none => .matchesExpr pe
     | other => other
   let boundPat := ({ expr := { onPlayerPred := resolveOuterPlayerPred } } : AstTransform).mapTriggerPattern spec.pattern
+  -- Step-begins delayed triggers have no `triggerSubject` of their own when they fire;
+  -- capture the outer trigger's subject (following CR 400.7 zone change to graveyard/exile
+  -- when applicable) into a fresh `stepEnv` binding so references like `"return that card"`
+  -- resolve to that exact object at the step and fail if it changed zones again.
+  let (eff, stepEnv) : Effect × Array (VarId × StepOutcome) :=
+    match boundPat, ctx.triggerSubjectId with
+    | .stepBegins _ _, some tid =>
+      let resolvedIds : Array ObjectId :=
+        let base := if !ctx.triggerSubjectIds.isEmpty then ctx.triggerSubjectIds else #[tid]
+        base.filterMap fun id =>
+          match g.findObject? id with
+          | some o => some o.id
+          | none => (g.followMovedToZone? id (fun | .graveyard _ | .exile => true | _ => false)).map (·.id)
+      let freshVar : VarId := ⟨stepEnv.foldl (fun acc (v, _) => max acc (v.idx + 1)) 100⟩
+      let tr : AstTransform := {
+        expr := {
+          onObjectExpr := fun | .triggerSubject => .stepObjects freshVar | o => o
+          onObjectRef := fun | .triggerSubject => .stepVar freshVar | r => r
+        }
+      }
+      let eff' := tr.mapEffect eff
+      if eff' == eff then (eff, stepEnv)
+      else (eff', stepEnv.push (freshVar, { objects := resolvedIds, succeeded := !resolvedIds.isEmpty }))
+    | _, _ => (eff, stepEnv)
   g.registerDelayedTrigger {
     controller := ctx.controller
     source := src

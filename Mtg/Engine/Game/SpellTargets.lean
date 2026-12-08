@@ -326,6 +326,7 @@ private def resolveObjTargetSpec (g : Game) (obj : GameObject) (spec : TargetSpe
     if spec.slots.any (fun s => s.forEach?.isSome || s.xBound?.isSome) then
       g.expandForEachSpec ctrl spec (stackObjId := stackId) (sourceId := srcId)
     else spec
+  let spec1 := g.pruneInactiveOnlyIfSpec ctrl spec1 srcId stackId
   let chosenX? :=
     (obj.chosenX.orElse (fun _ => g.chosenXOf? obj.id)).orElse (fun _ => obj.sourceId.bind g.chosenXOf?)
   match chosenX? with

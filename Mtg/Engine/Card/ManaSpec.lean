@@ -19,6 +19,7 @@ namespace Mtg.Engine
 /-- Symbolic palette of mana types a mana ability can produce (CR 106.1 / 106.7). -/
 inductive ManaPoolPalette where
   | explicit (types : Array ManaType)
+  | explicitPlusChosenColor (fixed : Array ManaType)
   | anyColor
   | chosenColorOnSource
   | commanderColorIdentity (who : PlayerExpr := .you)
@@ -104,6 +105,8 @@ def staticPossibleTypes : ManaSpec → Array ManaType
   | .sequence items => items.map Prod.fst
   | .oneOf (.explicit ts) _ | .combination (.explicit ts) _ | .colorAmong (.explicit ts) _ => ts
   | .oneOf .anyColor _ | .combination .anyColor _ | .colorAmong .anyColor _
+  | .oneOf (.explicitPlusChosenColor _) _ | .combination (.explicitPlusChosenColor _) _
+  | .colorAmong (.explicitPlusChosenColor _) _
   | .oneOf .chosenColorOnSource _ | .combination .chosenColorOnSource _
   | .colorAmong .chosenColorOnSource _
   | .oneOf (.commanderColorIdentity _) _ | .combination (.commanderColorIdentity _) _

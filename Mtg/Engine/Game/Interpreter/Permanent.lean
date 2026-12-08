@@ -22,7 +22,8 @@ def execCreateTokensLoop (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (extraCounters : CounterBag) (copyEnv : StoredEvalEnv) (cause : EventCause) :
     Game × Array InterpCont := Id.run do
   let hasPostMods : Bool :=
-    !mods.grantKeywordsUntilEot.isEmpty || mods.goaded || mods.goadIndefinitely ||
+    !mods.grantKeywordsUntilEot.isEmpty || !mods.grantKeywordsIndefinite.isEmpty ||
+      mods.goaded || mods.goadIndefinitely ||
       mods.attachTo?.isSome || mods.delayedAction?.isSome
   let attachPl? : Option PlayerId :=
     mods.attachToPlayer?.bind fun pe => (EvalExpr.evalPlayer g env pe)[0]?
@@ -431,6 +432,10 @@ def execCounterOpStep (g : Game) (ctx : InterpCtx)
             let dstBefore := cur.status.toCounterBag
             let msg := s!"Counters are put on {g.name cur}"
             g := copyCountersFromBagStep g ctx cur.id bag dstBefore msg cause
+        | .putEventCounters =>
+          let bag := (g.resolvingAbilityObject?.map (·.triggerCauseCounters)).getD #[]
+          if !bag.isEmpty then
+            g := putMovedCountersStep g ctx cur.id bag cause
         | .copyMissingKeywords fromExpr =>
           if let some other := (resolveLiveObjects g env fromExpr)[0]? then
             if other.isOnBattlefield then
@@ -899,7 +904,24 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
           if value then g.logMsg s!"{g.name o} becomes suspected"
           else g.logMsg s!"{g.name o} is no longer suspected"
       | .ringBearer =>
-        if value then g.setRingBearer ctx.controller (some o.id) (cause := some cause) else g) g, #[])
+        if value then g.setRingBearer ctx.controller (some o.id) (cause := some cause) else g
+      | .monstrous =>
+        if value == o.status.monstrous then g
+        else
+          let g := g.record (GameEvent.designation g.turnNumber (g.snapshot o) .monstrous value (cause := cause))
+          if value then g.logMsg s!"{g.name o} becomes monstrous" else g) g, #[])
+  | .monstrosity objs amtExpr =>
+    let n := (EvalExpr.evalValue g env amtExpr).toNat
+    let live := (resolveLiveObjects g env objs).filter (fun o => o.isOnBattlefield && !o.status.monstrous)
+    (live.foldl (fun g o =>
+      let g := if n > 0 then g.addPlusOnePlusOneTo o n (byPlayer := some ctx.controller) (cause := some cause) else g
+      match g.findObject? o.id with
+      | some cur =>
+        if cur.isOnBattlefield then
+          (g.record (GameEvent.designation g.turnNumber (g.snapshot cur) .monstrous true (cause := cause)))
+            |>.logMsg s!"{g.name cur} becomes monstrous"
+        else g
+      | none => g) g, #[])
   | .removeFromCombat objs =>
     let live := (resolveLiveObjects g env objs).filter (fun o =>
       o.isOnBattlefield && (o.status.attacking || o.status.blocking.size > 0 || o.status.blocked))

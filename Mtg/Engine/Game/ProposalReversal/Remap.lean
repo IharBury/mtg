@@ -124,6 +124,8 @@ def remapProposalRepKind (ro : ObjectId → ObjectId) : ReplacementKind → Repl
   | .multiplyDamage src f => .multiplyDamage (src.map ro) f
   | .stunCounterUntap oid => .stunCounterUntap (ro oid)
   | .dredgeDraw p cid n => .dredgeDraw p (ro cid) n
+  | .redirectDamageToPermanent fr oid p => .redirectDamageToPermanent fr (ro oid) p
+  | .exileIfLeavesBattlefield oid => .exileIfLeavesBattlefield (ro oid)
   | k => k
 
 def remapProposalPrevKind (ro : ObjectId → ObjectId) : PreventionKind → PreventionKind
@@ -132,6 +134,8 @@ def remapProposalPrevKind (ro : ObjectId → ObjectId) : PreventionKind → Prev
   | .protectionPreventDamage pid sid => .protectionPreventDamage (ro pid) (ro sid)
   | .shieldCounterPreventDamage oid => .shieldCounterPreventDamage (ro oid)
   | .preventNextDamageToPermanent tid n => .preventNextDamageToPermanent (ro tid) n
+  | .preventAllButDamageToPermanent tid k => .preventAllButDamageToPermanent (ro tid) k
+  | .preventDamagePutCounters tid k => .preventDamagePutCounters (ro tid) k
   | k => k
 
 def remapProposalDuration (ro : ObjectId → ObjectId) : EffectDuration → EffectDuration
@@ -141,6 +145,7 @@ def remapProposalDuration (ro : ObjectId → ObjectId) : EffectDuration → Effe
   | .whileSourceHasCounter s k => .whileSourceHasCounter (ro s) k
   | .whileControlledBy s p => .whileControlledBy (ro s) p
   | .whileInZone o z => .whileInZone (ro o) z
+  | .untilAnotherExiledWith s => .untilAnotherExiledWith (ro s)
   | d => d
 
 def remapProposalScope (ro : ObjectId → ObjectId) : ObjectScope → ObjectScope
@@ -157,6 +162,10 @@ def remapProposalGameRule (ro : ObjectId → ObjectId) : GameRule → GameRule
   | .uncounterable o => .uncounterable (ro o)
   | .commandEmblem o => .commandEmblem (ro o)
   | .extraTrigger o n => .extraTrigger (ro o) n
+  | .cantBeRegenerated o => .cantBeRegenerated (ro o)
+  | .returnOnOpponentMonarch o p => .returnOnOpponentMonarch (ro o) p
+  | .mustAttackPlayer o p => .mustAttackPlayer (ro o) p
+  | .cantActivateAbilitiesOf o => .cantActivateAbilitiesOf (ro o)
   | r => r
 
 def remapProposalPlayPermSpec (ro : ObjectId → ObjectId) :
@@ -217,13 +226,14 @@ def remapProposalResolutionCastSpec (ro : ObjectId → ObjectId)
 
 def remapProposalDelayedKind (ro : ObjectId → ObjectId) :
     DelayedTriggerKind → DelayedTriggerKind
-  | .endStepReturn oid => .endStepReturn (ro oid)
+  | .endStepReturn oid t u p => .endStepReturn (ro oid) t u p
   | .endStepExile oid => .endStepExile (ro oid)
   | .endStepSacrifice oid => .endStepSacrifice (ro oid)
   | .endStepSacrificeUnless oid cond => .endStepSacrificeUnless (ro oid) cond
   | .endOfCombatExile oid => .endOfCombatExile (ro oid)
   | .endOfCombatSacrifice oid => .endOfCombatSacrifice (ro oid)
   | .endStepGraveReturn oid c => .endStepGraveReturn (ro oid) c
+  | .miracleCast oid cs => .miracleCast (ro oid) cs
   | .copyNextInstantSorceryThisTurn (some (sid, fp)) =>
     .copyNextInstantSorceryThisTurn (some (sid.map ro, fp))
   | .generic pat grp intIf? eff oneShot expiry capTgts capSlots =>
@@ -274,6 +284,8 @@ def remapProposalContinuationChange (ro : ObjectId → ObjectId) (re : EffectId 
   | .resolvingAbility v => .resolvingAbility (v.map ro)
   | .afterRandom v => .afterRandom (match v with
       | .putOnTop p ids => .putOnTop p (ids.map ro)
+      | .chooseRandomTriggerMode q tid idx? => .chooseRandomTriggerMode q (ro tid) idx?
+      | .chooseRandomTriggerTarget q tid oid? => .chooseRandomTriggerTarget q (ro tid) (oid?.map ro)
       | ar => ar)
   | .resolutionFinish v => .resolutionFinish (v.map fun
       | .ability oid snap ctrl sid sc =>
