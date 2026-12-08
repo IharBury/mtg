@@ -243,9 +243,8 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
     return some (.moveZone obj .exile .exile { exileUntilSourceLeaves := untilLeaves, enterFaceDown := faceDown, linkToSource := linkedSrc, enterCounters := exCounters }, true, ctx1)
   return none
 
-@[noinline] private def parseExileLead? (ctx : DiscourseCtx) (sl : LowerSlice) :
-    Option (Instruction × Bool × DiscourseCtx) := Id.run do
-  let some rest := sl.dropPrefixLow? "exile " | return none
+@[noinline] private def peelExileLeadMods (rest : String) :
+    String × Bool × Bool × Bool × Array (CounterKind × ValueExpr) := Id.run do
   let rSl := LowerSlice.of rest
   let mut objRaw0 := rest
   let mut untilLeaves := false
@@ -268,7 +267,11 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
       | some (k, v) => (b, #[(k, v)])
       | none => (objRaw2, #[])
     | none => (objRaw2, #[])
-  let oSl := LowerSlice.of objRaw
+  return (objRaw, untilLeaves, linkedSrc, faceDown, exCounters)
+
+@[noinline] private def parseExileGraveyardOrTopLib? (ctx : DiscourseCtx) (oSl : LowerSlice)
+    (untilLeaves faceDown linkedSrc : Bool) (exCounters : Array (CounterKind × ValueExpr)) :
+    Option (Instruction × Bool × DiscourseCtx) := Id.run do
   let objGyLow := (oSl.dropPrefixLow? "all cards from ").map lower |>.getD oSl.low
   if objGyLow == "target opponent's graveyard" then
     let (idx, ctx1) := ctx.pushTargetSlot { domain := .player .opponent }
@@ -309,6 +312,11 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
         return some (.moveZone (.inZones zs (.isKind .card)) .exile .exile
           { exileUntilSourceLeaves := untilLeaves, enterFaceDown := faceDown,
             linkToSource := linkedSrc, enterCounters := exCounters }, true, ctx1)
+  return none
+
+@[noinline] private def parseExileSpecialForms? (ctx : DiscourseCtx) (oSl : LowerSlice)
+    (untilLeaves faceDown linkedSrc : Bool) (exCounters : Array (CounterKind × ValueExpr)) :
+    Option (Instruction × Bool × DiscourseCtx) := Id.run do
   -- `"exile all the cards from your hand"` (`Hex Magic`)
   if oSl.low == "all the cards from your hand" || oSl.low == "all cards from your hand" ||
       oSl.low == "card in your hand" then
@@ -335,14 +343,25 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
       return some (.moveZone (.union #[lhsObj, chosenSlot]) .exile .exile
         { choice? := some ch, exileUntilSourceLeaves := untilLeaves,
           enterFaceDown := faceDown, linkToSource := linkedSrc, enterCounters := exCounters }, true, ctx1)
-  -- `"exile that card / it from your/a graveyard"`
-  let objRawClean :=
-    if oSl.startsWithLow "that card from " || oSl.startsWithLow "it from " then
-      ((oSl.dropSuffixLow? " from your graveyard").orElse fun _ =>
-       (oSl.dropSuffixLow? " from a graveyard").orElse fun _ =>
-       oSl.dropSuffixLow? " from its owner's graveyard") |>.getD objRaw
-    else objRaw
-  parseExileChoiceLead? ctx objRawClean untilLeaves faceDown linkedSrc exCounters
+  return none
+
+@[noinline] private def parseExileLead? (ctx : DiscourseCtx) (sl : LowerSlice) :
+    Option (Instruction × Bool × DiscourseCtx) :=
+  match sl.dropPrefixLow? "exile " with
+  | none => none
+  | some rest =>
+    let (objRaw, untilLeaves, linkedSrc, faceDown, exCounters) := peelExileLeadMods rest
+    let oSl := LowerSlice.of objRaw
+    (parseExileGraveyardOrTopLib? ctx oSl untilLeaves faceDown linkedSrc exCounters).orElse fun _ =>
+    (parseExileSpecialForms? ctx oSl untilLeaves faceDown linkedSrc exCounters).orElse fun _ =>
+      -- `"exile that card / it from your/a graveyard"`
+      let objRawClean :=
+        if oSl.startsWithLow "that card from " || oSl.startsWithLow "it from " then
+          ((oSl.dropSuffixLow? " from your graveyard").orElse fun _ =>
+           (oSl.dropSuffixLow? " from a graveyard").orElse fun _ =>
+           oSl.dropSuffixLow? " from its owner's graveyard") |>.getD objRaw
+        else objRaw
+      parseExileChoiceLead? ctx objRawClean untilLeaves faceDown linkedSrc exCounters
 
 @[noinline] private def parseReturnLead? (ctx : DiscourseCtx) (sl : LowerSlice) :
     Option (Instruction × Bool × DiscourseCtx) := Id.run do

@@ -1,0 +1,457 @@
+import Mtg.Engine.Game.Layers.Layer6
+import Mtg.Engine.Proofs.LayersLayer13
+
+/-!
+# CR 613.1f Layer 6 Fast-vs-Full Agreement Proofs (`Mtg.Engine.Proofs.LayersLayer6`)
+
+Non-precompiled Tier-B kernel-checked post-condition theorem suite for
+`evalLayer6Fast` vs. `evalLayer6` in `Layers/Layer6.lean`:
+- `Layer6State.EqUpToStaticTs` & `Layer6State.EqUpToStaticTs.refl`
+- `applyLayer6Entry_eqUpToStaticTs`, `finalizeLayer6State_eqUpToStaticTs`,
+  `evalLayer6Loop_eqUpToStaticTs`, `runLayer6Entries_eqUpToStaticTs`,
+  `evalLayer6LkiSnapshot_eqUpToStaticTs`, `evalLayer6Step_eqUpToStaticTs`,
+  `evalLayer6Aux_eqUpToStaticTs`, `evalLayer6Fast_eqUpToStaticTs_evalLayer6`
+- Individual field projections (`evalLayer6Fast_kw`, `evalLayer6Fast_retainsBase`,
+  `evalLayer6Fast_retainsLandMana`, `evalLayer6Fast_triggers`,
+  `evalLayer6Fast_triggerEnvs`, `evalLayer6Fast_activated`, `evalLayer6Fast_wards`,
+  `evalLayer6Fast_prowessCount`, `evalLayer6Fast_ironFistCount`,
+  `evalLayer6Fast_manaGrants`, `evalLayer6Fast_lanternGrant`,
+  `evalLayer6Fast_colorlessGrant`, `evalLayer6Fast_enchantRestrictionOverride?`,
+  `evalLayer6Fast_statics_fst`).
+-/
+
+namespace Mtg.Engine
+namespace Game
+
+/-! ### Layer 6 Fast-vs-Full Agreement (`Layers/Layer6.lean`) -/
+
+/-- Two `Layer6State`s agree on every field except static-ability timestamps
+(preserving the ordered list of `StaticAbility`s in `staticsWithTs`). -/
+structure Layer6State.EqUpToStaticTs (a b : Layer6State) : Prop where
+  retainsBase : a.retainsBase = b.retainsBase
+  retainsLandMana : a.retainsLandMana = b.retainsLandMana
+  activeGrantedIdx : a.activeGrantedIdx = b.activeGrantedIdx
+  kw : a.kw = b.kw
+  statics : a.staticsWithTs.map Prod.fst = b.staticsWithTs.map Prod.fst
+  triggers : a.triggers = b.triggers
+  triggerEnvs : a.triggerEnvs = b.triggerEnvs
+  activated : a.activated = b.activated
+  wards : a.wards = b.wards
+  prowessCount : a.prowessCount = b.prowessCount
+  ironFistCount : a.ironFistCount = b.ironFistCount
+  manaGrants : a.manaGrants = b.manaGrants
+  lanternGrant : a.lanternGrant = b.lanternGrant
+  colorlessGrant : a.colorlessGrant = b.colorlessGrant
+  enchantRestrictionOverride? : a.enchantRestrictionOverride? = b.enchantRestrictionOverride?
+
+theorem Layer6State.EqUpToStaticTs.refl (s : Layer6State) : EqUpToStaticTs s s :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- Two `Layer6UnifiedEntry` records agree on every field except `ts`. -/
+private def Layer6UnifiedEntry.EqUpToTs (e₁ e₂ : Layer6UnifiedEntry) : Prop :=
+  ∃ t, e₂ = { e₁ with ts := t }
+
+private theorem Layer6UnifiedEntry.EqUpToTs.refl (e : Layer6UnifiedEntry) :
+    EqUpToTs e e :=
+  ⟨e.ts, by cases e; rfl⟩
+
+private theorem applyLayer6Removal_eqUpToStaticTs (trackKw isOnBf : Bool) (rem : AbilityRemoval)
+    {s₁ s₂ : Layer6State} (hs : Layer6State.EqUpToStaticTs s₁ s₂) :
+    Layer6State.EqUpToStaticTs
+      (applyLayer6Removal trackKw isOnBf rem s₁)
+      (applyLayer6Removal trackKw isOnBf rem s₂) := by
+  cases rem with
+  | none => exact hs
+  | loseIndestructible =>
+    unfold applyLayer6Removal
+    dsimp only
+    split
+    · exact ⟨hs.retainsBase, hs.retainsLandMana, hs.activeGrantedIdx, by rw [hs.kw],
+        hs.statics, hs.triggers, hs.triggerEnvs, hs.activated, hs.wards, hs.prowessCount,
+        hs.ironFistCount, hs.manaGrants, hs.lanternGrant, hs.colorlessGrant,
+        hs.enchantRestrictionOverride?⟩
+    · exact hs
+  | loseKeywords ks =>
+    unfold applyLayer6Removal
+    dsimp only
+    split
+    · exact ⟨hs.retainsBase, hs.retainsLandMana, hs.activeGrantedIdx, by rw [hs.kw],
+        hs.statics, hs.triggers, hs.triggerEnvs, hs.activated, hs.wards, hs.prowessCount,
+        hs.ironFistCount, hs.manaGrants, hs.lanternGrant, hs.colorlessGrant,
+        hs.enchantRestrictionOverride?⟩
+    · exact hs
+  | all => exact Layer6State.EqUpToStaticTs.refl {}
+
+theorem applyLayer6Entry_eqUpToStaticTs (mode : Layer6Mode) (trackKw isOnBf : Bool)
+    (tsOf₁ tsOf₂ : Layer6UnifiedEntry → Nat × Nat)
+    {s₁ s₂ : Layer6State} (hs : Layer6State.EqUpToStaticTs s₁ s₂)
+    {e₁ e₂ : Layer6UnifiedEntry} (he : Layer6UnifiedEntry.EqUpToTs e₁ e₂) :
+    Layer6State.EqUpToStaticTs
+      (applyLayer6Entry mode trackKw isOnBf tsOf₁ s₁ e₁)
+      (applyLayer6Entry mode trackKw isOnBf tsOf₂ s₂ e₂) := by
+  rcases he with ⟨t, rfl⟩
+  unfold applyLayer6Entry
+  have hbase : Layer6State.EqUpToStaticTs
+      (applyLayer6Removal trackKw isOnBf e₁.rem s₁)
+      (applyLayer6Removal trackKw isOnBf e₁.rem s₂) :=
+    applyLayer6Removal_eqUpToStaticTs trackKw isOnBf e₁.rem hs
+  have haddStatics :
+      (if mode == .keywords || e₁.addStaticsRaw.isEmpty then (#[] : Array (StaticAbility × (Nat × Nat)))
+       else e₁.addStaticsRaw.map (·, tsOf₁ e₁)).map Prod.fst =
+      (if mode == .keywords || e₁.addStaticsRaw.isEmpty then (#[] : Array (StaticAbility × (Nat × Nat)))
+       else e₁.addStaticsRaw.map (·, tsOf₂ { e₁ with ts := t })).map Prod.fst := by
+    split
+    · rfl
+    · simp [Array.map_map]
+  have hench :
+      e₁.enchantRestrictionOverride?.orElse (fun _ => (applyLayer6Removal trackKw isOnBf e₁.rem s₁).enchantRestrictionOverride?) =
+      e₁.enchantRestrictionOverride?.orElse (fun _ => (applyLayer6Removal trackKw isOnBf e₁.rem s₂).enchantRestrictionOverride?) := by
+    cases e₁.enchantRestrictionOverride? with
+    | some _ => rfl
+    | none => exact hbase.enchantRestrictionOverride?
+  dsimp only
+  split
+  · exact ⟨hbase.retainsBase, rfl, by rw [hbase.activeGrantedIdx], by rw [hbase.kw], rfl,
+      rfl, rfl, by rw [hbase.activated], rfl, rfl, rfl, rfl, rfl, rfl, hench⟩
+  · split
+    · refine ⟨hbase.retainsBase, rfl, by rw [hbase.activeGrantedIdx], by rw [hbase.kw], ?_,
+        rfl, rfl, by rw [hbase.activated], rfl, rfl, rfl, rfl, rfl, rfl, hench⟩
+      dsimp only
+      rw [Array.map_append, Array.map_append, hbase.statics, haddStatics]
+    · refine ⟨hbase.retainsBase, hbase.retainsLandMana, by rw [hbase.activeGrantedIdx],
+        by rw [hbase.kw], ?_,
+        by rw [hbase.triggers],
+        by rw [hbase.triggerEnvs, hbase.triggers],
+        by rw [hbase.activated], rfl, rfl,
+        by rw [hbase.ironFistCount], by rw [hbase.manaGrants],
+        by rw [hbase.lanternGrant], by rw [hbase.colorlessGrant], hench⟩
+      dsimp only
+      rw [Array.map_append, Array.map_append, hbase.statics, haddStatics]
+
+theorem finalizeLayer6State_eqUpToStaticTs (mode : Layer6Mode) (trackKw : Bool)
+    (o : GameObject) (bc : CardDef) (oTcs : Array TextChange)
+    (intrinsicLandMana : Array ActivatedAbility)
+    {s₁ s₂ : Layer6State} (hs : Layer6State.EqUpToStaticTs s₁ s₂) :
+    Layer6State.EqUpToStaticTs
+      (finalizeLayer6State mode trackKw o bc oTcs intrinsicLandMana s₁)
+      (finalizeLayer6State mode trackKw o bc oTcs intrinsicLandMana s₂) := by
+  unfold finalizeLayer6State
+  split
+  · exact hs
+  · split
+    · exact ⟨hs.retainsBase, hs.retainsLandMana, hs.activeGrantedIdx, hs.kw, hs.statics,
+        hs.triggers, hs.triggerEnvs, by rw [hs.kw, hs.activated], by rw [hs.kw],
+        hs.prowessCount, hs.ironFistCount, hs.manaGrants, hs.lanternGrant, hs.colorlessGrant,
+        hs.enchantRestrictionOverride?⟩
+    · exact ⟨hs.retainsBase, hs.retainsLandMana, hs.activeGrantedIdx, hs.kw, hs.statics,
+        by rw [hs.retainsBase, hs.kw, hs.triggers],
+        by rw [hs.retainsBase, hs.kw, hs.triggerEnvs],
+        by rw [hs.retainsBase, hs.retainsLandMana, hs.kw, hs.activated],
+        by rw [hs.kw], by rw [hs.kw],
+        hs.ironFistCount, hs.manaGrants, hs.lanternGrant, hs.colorlessGrant,
+        hs.enchantRestrictionOverride?⟩
+
+theorem evalLayer6Loop_eqUpToStaticTs
+    (entryApplies : Layer6State → Layer6UnifiedEntry → Bool)
+    (applyStep₁ applyStep₂ : Layer6State → Layer6UnifiedEntry → Layer6State)
+    (hAp : ∀ s₁ s₂ e, Layer6State.EqUpToStaticTs s₁ s₂ → entryApplies s₁ e = entryApplies s₂ e)
+    (hStep : ∀ s₁ s₂ e, Layer6State.EqUpToStaticTs s₁ s₂ →
+      Layer6State.EqUpToStaticTs (applyStep₁ s₁ e) (applyStep₂ s₂ e))
+    (fuel : Nat) (rem : Array Layer6UnifiedEntry)
+    {s₁ s₂ : Layer6State} (hs : Layer6State.EqUpToStaticTs s₁ s₂) :
+    Layer6State.EqUpToStaticTs
+      (evalLayer6Loop entryApplies applyStep₁ fuel rem s₁)
+      (evalLayer6Loop entryApplies applyStep₂ fuel rem s₂) := by
+  induction fuel generalizing rem s₁ s₂ with
+  | zero => exact hs
+  | succ fuel' ih =>
+    unfold evalLayer6Loop
+    have hfilt : rem.filter (fun e => entryApplies s₁ e) = rem.filter (fun e => entryApplies s₂ e) := by
+      congr 1; funext e; exact hAp s₁ s₂ e hs
+    dsimp only
+    rw [hfilt]
+    split
+    · rename_i hne
+      have hdep : ∀ a b,
+          (a.idx != b.idx && (entryApplies s₁ a != entryApplies (applyStep₁ s₁ b) a)) =
+          (a.idx != b.idx && (entryApplies s₂ a != entryApplies (applyStep₂ s₂ b) a)) := by
+        intro a b
+        rw [hAp s₁ s₂ a hs, hAp (applyStep₁ s₁ b) (applyStep₂ s₂ b) a (hStep s₁ s₂ b hs)]
+      have hchosen :
+          ((rem.filter (fun e => entryApplies s₂ e)).find? (fun a =>
+            !(rem.filter (fun e => entryApplies s₂ e)).any (fun b =>
+              a.idx != b.idx && (entryApplies s₁ a != entryApplies (applyStep₁ s₁ b) a)))).getD
+            ((rem.filter (fun e => entryApplies s₂ e))[0]'hne) =
+          ((rem.filter (fun e => entryApplies s₂ e)).find? (fun a =>
+            !(rem.filter (fun e => entryApplies s₂ e)).any (fun b =>
+              a.idx != b.idx && (entryApplies s₂ a != entryApplies (applyStep₂ s₂ b) a)))).getD
+            ((rem.filter (fun e => entryApplies s₂ e))[0]'hne) := by
+        congr 2; funext a; congr 2; funext b; exact hdep a b
+      rw [hchosen]
+      exact ih _ (hStep s₁ s₂ _ hs)
+    · exact hs
+
+private theorem evalLayer6Loop_singleton
+    (entryApplies : Layer6State → Layer6UnifiedEntry → Bool)
+    (applyStep : Layer6State → Layer6UnifiedEntry → Layer6State)
+    (e : Layer6UnifiedEntry) (s : Layer6State) :
+    evalLayer6Loop entryApplies applyStep 1 #[e] s =
+      if entryApplies s e then applyStep s e else s := by
+  unfold evalLayer6Loop
+  dsimp only
+  cases hcond : entryApplies s e
+  · have hfilt : (#[e].filter (fun x => entryApplies s x)) = #[] := by simp [hcond]
+    rw [hfilt]
+    simp
+  · have hfilt : (#[e].filter (fun x => entryApplies s x)) = #[e] := by simp [hcond]
+    rw [hfilt]
+    have hne : 0 < (#[e] : Array Layer6UnifiedEntry).size := by simp
+    have hfind : (#[e].find? (fun a => !(#[e].any (fun b =>
+        a.idx != b.idx && (entryApplies s a != entryApplies (applyStep s b) a))))) = some e := by
+      simp
+    have hrem0 : (#[e].filter (fun x => x.idx != e.idx)) = #[] := by simp
+    simp only [hne, ↓reduceDIte, hfind, Option.getD_some, hrem0, ↓reduceIte]
+    rfl
+
+theorem runLayer6Entries_eqUpToStaticTs (mode : Layer6Mode) (trackKw isOnBf : Bool)
+    (oObjTs : Unit → Nat × Nat) (mkResolveTs : (Nat × Nat) → L6TsSource → Nat × Nat)
+    (entryApplies : Layer6State → Layer6UnifiedEntry → Bool)
+    (finalize : Layer6State → Layer6State)
+    (pending : Array (L6TsSource × Layer6UnifiedEntry))
+    {s₁ s₂ : Layer6State} (hs : Layer6State.EqUpToStaticTs s₁ s₂)
+    (hApState : ∀ a b e, Layer6State.EqUpToStaticTs a b → entryApplies a e = entryApplies b e)
+    (hApTs : ∀ s e₁ e₂, Layer6UnifiedEntry.EqUpToTs e₁ e₂ → entryApplies s e₁ = entryApplies s e₂)
+    (hFin : ∀ a b, Layer6State.EqUpToStaticTs a b →
+      Layer6State.EqUpToStaticTs (finalize a) (finalize b)) :
+    Layer6State.EqUpToStaticTs
+      (runLayer6Entries false mode trackKw isOnBf oObjTs mkResolveTs entryApplies finalize pending s₁)
+      (runLayer6Entries true mode trackKw isOnBf oObjTs mkResolveTs entryApplies finalize pending s₂) := by
+  unfold runLayer6Entries
+  by_cases hemp : pending.isEmpty = true
+  · simp only [hemp, ↓reduceIte]
+    exact hFin s₁ s₂ hs
+  · simp only [hemp, ↓reduceIte]
+    by_cases hsz1 : pending.size = 1
+    · have h1F : (pending.size == 1 && !false) = true := by simp [hsz1]
+      have h1T : (pending.size == 1 && !true) = false := by simp
+      simp only [h1F, h1T, ↓reduceDIte, ↓reduceIte, Bool.false_eq_true]
+      have hpos1 : 0 < pending.size := by omega
+      let p0 := pending[0]'hpos1
+      have hpendEq : pending = #[p0] := by
+        cases hto : pending.toList with
+        | nil =>
+          have : pending.size = 0 := by rw [← Array.length_toList, hto]; rfl
+          omega
+        | cons x xs =>
+          cases xs with
+          | nil =>
+            have h0 : p0 = x := by
+              change pending[0]'hpos1 = x
+              rw [← Array.getElem_toList (h := hpos1)]
+              simp [hto]
+            apply Array.ext'
+            rw [hto, h0]
+          | cons y ys =>
+            have : pending.size = ys.length + 2 := by rw [← Array.length_toList, hto]; rfl
+            omega
+      have hrawEq : (pending.map fun (src, e) => { e with ts := mkResolveTs (oObjTs ()) src }) =
+          #[{ p0.2 with ts := mkResolveTs (oObjTs ()) p0.1 }] := by
+        rw [hpendEq]
+        simp
+      rw [hrawEq]
+      dsimp only
+      have hlt2 : (1 : Nat) < 2 := by omega
+      simp only [List.size_toArray, List.length_cons, List.length_nil, Nat.zero_add, hlt2,
+        ↓reduceIte]
+      rw [evalLayer6Loop_singleton]
+      have heEq : Layer6UnifiedEntry.EqUpToTs p0.2 { p0.2 with ts := mkResolveTs (oObjTs ()) p0.1 } :=
+        ⟨mkResolveTs (oObjTs ()) p0.1, rfl⟩
+      have hApEq : entryApplies s₁ (pending[0]'hpos1).2 =
+          entryApplies s₂ { p0.2 with ts := mkResolveTs (oObjTs ()) p0.1 } := by
+        change entryApplies s₁ p0.2 = _
+        rw [hApState s₁ s₂ p0.2 hs, hApTs s₂ p0.2 _ heEq]
+      rw [hApEq]
+      split
+      · exact hFin _ _ (applyLayer6Entry_eqUpToStaticTs mode trackKw isOnBf _ _ hs heEq)
+      · exact hFin s₁ s₂ hs
+    · have h1F : (pending.size == 1 && !false) = false := by
+        simp [hsz1]
+      have h1T : (pending.size == 1 && !true) = false := by simp
+      simp only [h1F, h1T, Bool.false_eq_true, ↓reduceDIte, ↓reduceIte]
+      apply hFin
+      exact evalLayer6Loop_eqUpToStaticTs entryApplies _ _ hApState
+        (fun a b e hab => applyLayer6Entry_eqUpToStaticTs mode trackKw isOnBf _ _ hab
+          (Layer6UnifiedEntry.EqUpToTs.refl e))
+        _ _ hs
+
+theorem evalLayer6LkiSnapshot_eqUpToStaticTs (g : Game) (mode : Layer6Mode) (o : GameObject) :
+    Layer6State.EqUpToStaticTs
+      (evalLayer6LkiSnapshot g false mode o)
+      (evalLayer6LkiSnapshot g true mode o) := by
+  unfold evalLayer6LkiSnapshot
+  refine ⟨rfl, rfl, rfl, rfl, ?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  by_cases hm : (mode == .keywords) = true
+  · simp [hm]
+  · simp [hm, Array.map_map]
+
+private theorem mkLayer6InitState_eqUpToStaticTs (mode : Layer6Mode) (trackKw : Bool)
+    (o : GameObject) (bc : CardDef) (oTcs : Array TextChange)
+    (intrinsicLandMana : Array ActivatedAbility)
+    (mappedOwnStatics : Array StaticAbility) (isMaskedOrStripped : Bool)
+    (ts₁ ts₂ : Nat × Nat) :
+    Layer6State.EqUpToStaticTs
+      (mkLayer6InitState mode trackKw o bc oTcs intrinsicLandMana mappedOwnStatics isMaskedOrStripped ts₁)
+      (mkLayer6InitState mode trackKw o bc oTcs intrinsicLandMana mappedOwnStatics isMaskedOrStripped ts₂) := by
+  unfold mkLayer6InitState
+  dsimp only
+  split
+  · exact Layer6State.EqUpToStaticTs.refl _
+  · split
+    · refine ⟨rfl, rfl, rfl, rfl, ?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+      dsimp only
+      split
+      · rfl
+      · simp [Array.map_map]
+    · refine ⟨rfl, rfl, rfl, rfl, ?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+      dsimp only
+      split
+      · rfl
+      · simp [Array.map_map]
+
+private theorem layer6EntryApplies_eqUpToStaticTs (g : Game) (o : GameObject)
+    (oIsCreature : Bool) (l4Subtypes : Array CardSubtype)
+    {s₁ s₂ : Layer6State} (hs : Layer6State.EqUpToStaticTs s₁ s₂)
+    (e : Layer6UnifiedEntry) :
+    layer6EntryApplies g o oIsCreature l4Subtypes s₁ e =
+      layer6EntryApplies g o oIsCreature l4Subtypes s₂ e := by
+  unfold layer6EntryApplies
+  rw [hs.retainsBase, hs.activeGrantedIdx, hs.kw, hs.activated, hs.wards]
+
+private theorem layer6EntryApplies_eqUpToTs (g : Game) (o : GameObject)
+    (oIsCreature : Bool) (l4Subtypes : Array CardSubtype)
+    (s : Layer6State) {e₁ e₂ : Layer6UnifiedEntry}
+    (he : Layer6UnifiedEntry.EqUpToTs e₁ e₂) :
+    layer6EntryApplies g o oIsCreature l4Subtypes s e₁ =
+      layer6EntryApplies g o oIsCreature l4Subtypes s e₂ := by
+  rcases he with ⟨t, rfl⟩
+  rfl
+
+private theorem evalLayer6FromPrepared_eqUpToStaticTs (g : Game) (mode : Layer6Mode)
+    (o : GameObject) (bc : CardDef) (ts₁ ts₂ : Nat × Nat)
+    (baseTs₁ baseTs₂ : Unit → Nat × Nat) (hbt : baseTs₁ () = baseTs₂ ())
+    (prep : Layer6Prepared) :
+    Layer6State.EqUpToStaticTs
+      (evalLayer6FromPrepared g false mode o bc ts₁ baseTs₁ prep)
+      (evalLayer6FromPrepared g true mode o bc ts₂ baseTs₂ prep) := by
+  unfold evalLayer6FromPrepared
+  have hres : (fun objTs => resolveL6Ts g o objTs (baseTs₁ ())) =
+      (fun objTs => resolveL6Ts g o objTs (baseTs₂ ())) := by
+    rw [hbt]
+  dsimp only
+  rw [hres]
+  exact runLayer6Entries_eqUpToStaticTs mode prep.trackKw o.isOnBattlefield
+    (fun () => g.objectEntryTimestamp o)
+    (fun objTs => resolveL6Ts g o objTs (baseTs₂ ()))
+    (layer6EntryApplies g o prep.oIsCreature prep.l4Subtypes)
+    (finalizeLayer6State mode prep.trackKw o bc prep.oTcs prep.intrinsicLandMana)
+    prep.pending
+    (mkLayer6InitState_eqUpToStaticTs mode prep.trackKw o bc prep.oTcs prep.intrinsicLandMana
+      prep.mappedOwnStatics prep.isMaskedOrStripped ts₁ ts₂)
+    (fun a b e hab => layer6EntryApplies_eqUpToStaticTs g o prep.oIsCreature prep.l4Subtypes hab e)
+    (fun s e₁ e₂ he => layer6EntryApplies_eqUpToTs g o prep.oIsCreature prep.l4Subtypes s he)
+    (fun a b hab => finalizeLayer6State_eqUpToStaticTs mode prep.trackKw o bc prep.oTcs
+      prep.intrinsicLandMana hab)
+
+theorem evalLayer6Step_eqUpToStaticTs (g : Game) (mode : Layer6Mode)
+    (evalPeer? : Option (Bool → Layer6Mode → GameObject → Layer6State))
+    (o : GameObject) :
+    Layer6State.EqUpToStaticTs
+      (evalLayer6Step g false mode evalPeer? o)
+      (evalLayer6Step g true mode evalPeer? o) := by
+  unfold evalLayer6Step
+  split
+  · exact evalLayer6LkiSnapshot_eqUpToStaticTs g mode o
+  · have hbc : (g.baseCardWithTs o).1 = g.baseCard o := g.baseCardWithTs_fst o
+    cases hpair : g.baseCardWithTs o with
+    | mk bc0 ts0 =>
+      rw [hpair] at hbc
+      dsimp only at hbc
+      subst hbc
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      exact evalLayer6FromPrepared_eqUpToStaticTs g mode o (g.baseCard o) (0, 0) ts0
+        (fun () => (g.baseCard o, ts0).2) (fun () => ts0) rfl
+        (evalLayer6Prepare g mode evalPeer? o (g.baseCard o))
+
+theorem evalLayer6Aux_eqUpToStaticTs (g : Game) (mode : Layer6Mode)
+    (peerFuel : Nat) (o : GameObject) :
+    Layer6State.EqUpToStaticTs
+      (evalLayer6Aux g false mode peerFuel o)
+      (evalLayer6Aux g true mode peerFuel o) := by
+  cases peerFuel with
+  | zero => exact evalLayer6Step_eqUpToStaticTs g mode none o
+  | succ fuel' => exact evalLayer6Step_eqUpToStaticTs g mode _ o
+
+theorem evalLayer6Fast_eqUpToStaticTs_evalLayer6 (g : Game) (o : GameObject) :
+    Layer6State.EqUpToStaticTs (g.evalLayer6Fast o) (g.evalLayer6 o) :=
+  evalLayer6Aux_eqUpToStaticTs g .full 2 o
+
+theorem evalLayer6Fast_kw (g : Game) (o : GameObject) :
+    (g.evalLayer6Fast o).kw = (g.evalLayer6 o).kw :=
+  (g.evalLayer6Fast_eqUpToStaticTs_evalLayer6 o).kw
+
+theorem evalLayer6Fast_retainsBase (g : Game) (o : GameObject) :
+    (g.evalLayer6Fast o).retainsBase = (g.evalLayer6 o).retainsBase :=
+  (g.evalLayer6Fast_eqUpToStaticTs_evalLayer6 o).retainsBase
+
+theorem evalLayer6Fast_retainsLandMana (g : Game) (o : GameObject) :
+    (g.evalLayer6Fast o).retainsLandMana = (g.evalLayer6 o).retainsLandMana :=
+  (g.evalLayer6Fast_eqUpToStaticTs_evalLayer6 o).retainsLandMana
+
+theorem evalLayer6Fast_triggers (g : Game) (o : GameObject) :
+    (g.evalLayer6Fast o).triggers = (g.evalLayer6 o).triggers :=
+  (g.evalLayer6Fast_eqUpToStaticTs_evalLayer6 o).triggers
+
+theorem evalLayer6Fast_triggerEnvs (g : Game) (o : GameObject) :
+    (g.evalLayer6Fast o).triggerEnvs = (g.evalLayer6 o).triggerEnvs :=
+  (g.evalLayer6Fast_eqUpToStaticTs_evalLayer6 o).triggerEnvs
+
+theorem evalLayer6Fast_activated (g : Game) (o : GameObject) :
+    (g.evalLayer6Fast o).activated = (g.evalLayer6 o).activated :=
+  (g.evalLayer6Fast_eqUpToStaticTs_evalLayer6 o).activated
+
+theorem evalLayer6Fast_wards (g : Game) (o : GameObject) :
+    (g.evalLayer6Fast o).wards = (g.evalLayer6 o).wards :=
+  (g.evalLayer6Fast_eqUpToStaticTs_evalLayer6 o).wards
+
+theorem evalLayer6Fast_prowessCount (g : Game) (o : GameObject) :
+    (g.evalLayer6Fast o).prowessCount = (g.evalLayer6 o).prowessCount :=
+  (g.evalLayer6Fast_eqUpToStaticTs_evalLayer6 o).prowessCount
+
+theorem evalLayer6Fast_ironFistCount (g : Game) (o : GameObject) :
+    (g.evalLayer6Fast o).ironFistCount = (g.evalLayer6 o).ironFistCount :=
+  (g.evalLayer6Fast_eqUpToStaticTs_evalLayer6 o).ironFistCount
+
+theorem evalLayer6Fast_manaGrants (g : Game) (o : GameObject) :
+    (g.evalLayer6Fast o).manaGrants = (g.evalLayer6 o).manaGrants :=
+  (g.evalLayer6Fast_eqUpToStaticTs_evalLayer6 o).manaGrants
+
+theorem evalLayer6Fast_lanternGrant (g : Game) (o : GameObject) :
+    (g.evalLayer6Fast o).lanternGrant = (g.evalLayer6 o).lanternGrant :=
+  (g.evalLayer6Fast_eqUpToStaticTs_evalLayer6 o).lanternGrant
+
+theorem evalLayer6Fast_colorlessGrant (g : Game) (o : GameObject) :
+    (g.evalLayer6Fast o).colorlessGrant = (g.evalLayer6 o).colorlessGrant :=
+  (g.evalLayer6Fast_eqUpToStaticTs_evalLayer6 o).colorlessGrant
+
+theorem evalLayer6Fast_enchantRestrictionOverride? (g : Game) (o : GameObject) :
+    (g.evalLayer6Fast o).enchantRestrictionOverride? =
+      (g.evalLayer6 o).enchantRestrictionOverride? :=
+  (g.evalLayer6Fast_eqUpToStaticTs_evalLayer6 o).enchantRestrictionOverride?
+
+theorem evalLayer6Fast_statics_fst (g : Game) (o : GameObject) :
+    (g.evalLayer6Fast o).staticsWithTs.map Prod.fst =
+      (g.evalLayer6 o).staticsWithTs.map Prod.fst :=
+  (g.evalLayer6Fast_eqUpToStaticTs_evalLayer6 o).statics
+
+end Game
+end Mtg.Engine

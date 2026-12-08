@@ -19,8 +19,8 @@ open Mtg.Engine.OracleNorm
 
 /-! ### Novel Fallback Rules (Spell Cost Modifiers, Additional Lands, Lord Buffs) -/
 
-private def parseNovelStaticFallbackCore (cond? : Option Condition) (bSl : LowerSlice) (cardName : String) :
-    Option (Array StaticAbility) := Id.run do
+@[noinline] private def parseNovelSpellCostOrGrantStatic? (cond? : Option Condition)
+    (bSl : LowerSlice) : Option (Array StaticAbility) := Id.run do
   -- Additional lands: `"you may play N additional land(s) on each of your turns"`
   if let some rest := bSl.dropPrefixLow? "you may play " then
     let beforeAdd := (dropSuffixCI? rest " on each of your turns").getD rest
@@ -116,7 +116,10 @@ private def parseNovelStaticFallbackCore (cond? : Option Condition) (bSl : Lower
       if let some (caster, sp) := casterPred? then
         if let some kw := parseKeywordAbility kwStr then
           return some #[.ruleModifying cond? (.play (.grantKeywordToSpells caster sp kw false))]
+  return none
 
+@[noinline] private def parseNovelEachGrantStatic? (cond? : Option Condition) (bSl : LowerSlice) :
+    Option (Array StaticAbility) := Id.run do
   -- Singular spell keyword grant (`"Each [pred] spell you cast [that's one or more colors] has <kw>"`, Amazing Spider-Man)
   if let some restEach := bSl.dropPrefixLow? "each " then
     -- Graveyard flashback grant (`"Each <pred> card in your graveyard has flashback..."`, Iroh, Grand Lotus)
@@ -167,7 +170,10 @@ private def parseNovelStaticFallbackCore (cond? : Option Condition) (bSl : Lower
             else basePred
           if let some kw := parseKeywordAbility kwStr then
             return some #[.ruleModifying cond? (.play (.grantKeywordToSpells .you fullPred kw false))]
+  return none
 
+@[noinline] private def parseNovelPTBuffOrGoadStatic? (cond? : Option Condition)
+    (bSl : LowerSlice) (cardName : String) : Option (Array StaticAbility) := Id.run do
   -- Meatsqueak: `"For every <N> <objs>, <scope> get(s) +P/+T"`
   if let some everyRest := bSl.dropPrefixLow? "for every " then
     if let some (everyPart, bodyPart) := splitFirstUnquotedCI? everyRest ", " then
@@ -247,8 +253,13 @@ private def parseNovelStaticFallbackCore (cond? : Option Condition) (bSl : Lower
       return some #[.ruleModifying cond? (.combat (.goaded .self))]
     else if let some sc := parseStaticScope? subjStr cardName then
       return some #[.ruleModifying cond? (.combat (.goaded (.matching sc)))]
-
   return none
+
+@[noinline] private def parseNovelStaticFallbackCore (cond? : Option Condition) (bSl : LowerSlice)
+    (cardName : String) : Option (Array StaticAbility) :=
+  (parseNovelSpellCostOrGrantStatic? cond? bSl).orElse fun _ =>
+  (parseNovelEachGrantStatic? cond? bSl).orElse fun _ =>
+  parseNovelPTBuffOrGoadStatic? cond? bSl cardName
 
 private def parseNovelStaticFallbackTail (cond? : Option Condition) (bSl : LowerSlice) (cardName : String) :
     Option (Array StaticAbility) := Id.run do
@@ -519,9 +530,9 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
   (parseCombatLimitStatic? cond? b1Sl cardName).orElse fun _ =>
   parseBlockUntapAndAbilityCostStatic? cond? b1Sl cardName
 
-/-- Section 3f: Extended replacements (damage mods, exert, as-enters copy, die-exile, token replacements). -/
-private def parseExtendedReplacementStatic? (qp : QuotedAbilityParsers) (cond? : Option Condition)
-    (normSl b1Sl : LowerSlice) (cardName : String) : Option (Array StaticAbility) := Id.run do
+@[noinline] private def parseExtendedDamageExertCopyRepl? (qp : QuotedAbilityParsers)
+    (cond? : Option Condition) (normSl b1Sl : LowerSlice) (cardName : String) :
+    Option (Array StaticAbility) := Id.run do
   let low := normSl.low
   let bLow := b1Sl.low
   if bLow.contains "would deal noncombat damage to an opponent or a permanent an opponent controls" then
@@ -566,6 +577,11 @@ private def parseExtendedReplacementStatic? (qp : QuotedAbilityParsers) (cond? :
           | some ex => parseCopyModifications? qp ex cardName
         if let some copyMods := copyMods? then
           return some #[.replacement none (.asEntersMayCopy np.filter (dur?.getD .indefinite) copyMods copyCtrs)]
+  return none
+
+@[noinline] private def parseExtendedDieAndTokenRepl? (qp : QuotedAbilityParsers)
+    (cond? : Option Condition) (normSl : LowerSlice) (cardName : String) :
+    Option (Array StaticAbility) := Id.run do
   if let some ifRest := normSl.dropPrefixLow? "if " then
     if let some (scopeStr, afterDie) := splitFirstUnquotedCI? ifRest " would die, exile it instead" then
       if let some np := parseNounPhrase scopeStr then
@@ -616,6 +632,13 @@ private def parseExtendedReplacementStatic? (qp : QuotedAbilityParsers) (cond? :
           if let some (tok, _, _) := parseTokenDesc? qp { cardName } desc parseObjWithCtx then
             return some #[.replacement none (.extraTokenWith .you fPred tok cnt)]
   return none
+
+/-- Section 3f: Extended replacements (damage mods, exert, as-enters copy, die-exile, token replacements). -/
+@[noinline] private def parseExtendedReplacementStatic? (qp : QuotedAbilityParsers)
+    (cond? : Option Condition) (normSl b1Sl : LowerSlice) (cardName : String) :
+    Option (Array StaticAbility) :=
+  (parseExtendedDamageExertCopyRepl? qp cond? normSl b1Sl cardName).orElse fun _ =>
+  parseExtendedDieAndTokenRepl? qp cond? normSl cardName
 
 /-- Sections 3g–4: paired hexproof, graveyard-ability copy, general `<scope> <ContinuousMod>`,
 and novel fallback rules. -/

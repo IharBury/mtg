@@ -638,8 +638,8 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
         openPromptWith g nextP
       else g
 
-/-- Single-step executor for `TaskFrame.work step` on the trampoline. -/
-def stepWorkStepWith (g : Game) (drain : TrampolineDrain) (step : WorkStep) : Game :=
+@[noinline] private def stepWorkStepDamageMove (g : Game) (drain : TrampolineDrain)
+    (step : WorkStep) : Game :=
   match step with
   | .shuffleThen p onDone =>
     g.shuffleThen p onDone
@@ -713,6 +713,10 @@ def stepWorkStepWith (g : Game) (drain : TrampolineDrain) (step : WorkStep) : Ga
     | some tgt =>
       g.destroyPermanent tgt (preBattlefield := preBattlefield) (cause := cause) (reason := reason)
     | none => g
+  | _ => g
+
+@[noinline] private def stepWorkStepTokensDrawUntap (g : Game) (step : WorkStep) : Game :=
+  match step with
   | .createToken controller card tapped attacking attackingTarget applyFoodBonus extraCounters recordRecent cause count attachToPlayer =>
     (g.createToken controller card (tapped := tapped) (attacking := attacking)
       (attackingTarget := attackingTarget) (applyFoodBonus := applyFoodBonus)
@@ -797,6 +801,11 @@ def stepWorkStepWith (g : Game) (drain : TrampolineDrain) (step : WorkStep) : Ga
     g.copyNontokenCreaturesStep controller snapshots cause
   | .finishManaAbilityMountainTrigger player sourceId =>
     g.finishManaAbilityMountainTrigger player sourceId
+  | _ => g
+
+@[noinline] private def stepWorkStepProposalAndActivation (g : Game) (drain : TrampolineDrain)
+    (step : WorkStep) : Game :=
+  match step with
   | .restorePending p promptLog departed rewindProposal =>
     g.stepRestorePending drain p promptLog departed rewindProposal
   | .closeBatch batchId startIdx =>
@@ -868,6 +877,11 @@ def stepWorkStepWith (g : Game) (drain : TrampolineDrain) (step : WorkStep) : Ga
       (keepUntilEot := keepUntilEot)
   | .runModalManaEffect p sourceId eff =>
     g.applyUnifiedAbility p eff #[] (some sourceId)
+  | _ => g
+
+@[noinline] private def stepWorkStepSearchAndModes (g : Game) (drain : TrampolineDrain)
+    (step : WorkStep) : Game :=
+  match step with
   | .finishBeginRecruit p =>
     g.finishBeginRecruit p
   | .finishConniveDraws controller extraDraws conniveDrawCause stage count =>
@@ -906,6 +920,11 @@ def stepWorkStepWith (g : Game) (drain : TrampolineDrain) (step : WorkStep) : Ga
     g.runSpellModesAndEmpower controller modeEffects remainingTargets castFromGraveyard kicked giftPromised chosenX sourceId skippedOptionalSlots lastKnownPower lastKnownToughness
   | .empowerJace controller n stage targetId cause =>
     g.empowerJaceStep controller n stage targetId cause
+  | _ => g
+
+@[noinline] private def stepWorkStepLoopsAndPhasing (g : Game) (drain : TrampolineDrain)
+    (step : WorkStep) : Game :=
+  match step with
   | .destroyPermanentsLoop remainingIds logMsgAfter preBattlefield cause =>
     g.destroyPermanentsLoop remainingIds
       (logMsgAfter := logMsgAfter)
@@ -1001,6 +1020,40 @@ def stepWorkStepWith (g : Game) (drain : TrampolineDrain) (step : WorkStep) : Ga
     g.phaseInControlledLoop remainingIds (cause := cause) (preCtrls := preCtrls)
       (reconcile := reconcile) (allowDirectSingle := allowDirectSingle)
       (preStateSnap := preStateSnap)
+  | _ => g
+
+/-- Single-step executor for `TaskFrame.work step` on the trampoline. -/
+def stepWorkStepWith (g : Game) (drain : TrampolineDrain) (step : WorkStep) : Game :=
+  match step with
+  | .shuffleThen .. | .dealDamageToPlayer .. | .dealDamageToPlayers ..
+  | .dealDamageFrom .. | .dealFightDamage .. | .dealDamageToPermanent ..
+  | .markDamageOn .. | .dealAssignedCombatDamage .. | .gainLife .. | .mill ..
+  | .putCounters .. | .move .. | .moveSimultaneousToGraveyard .. | .destroyPermanent .. =>
+    stepWorkStepDamageMove g drain step
+  | .createToken .. | .createTokenBatches .. | .conjureCards ..
+  | .createTreasureTokens .. | .createKindTokens .. | .createAndMarkTokensAttacking ..
+  | .commitEnteringAttackItems .. | .finishEnteringAttackCards ..
+  | .finishEnteringAttackCard .. | .afterLastPermanentEnters ..
+  | .addExtraCombatDamageStep | .draw .. | .drawOne .. | .drawSubDraws ..
+  | .connive .. | .finishSbaSweep .. | .untapPermanent .. | .untapStepPermanents ..
+  | .addLoreAfterDrawStep .. | .copyNontokenCreatures .. | .finishManaAbilityMountainTrigger .. =>
+    stepWorkStepTokensDrawUntap g step
+  | .restorePending .. | .closeBatch .. | .restorePausedBatch .. | .completeActivation
+  | .finishBecomeActivated .. | .finishBecomeCast .. | .finishPostCast ..
+  | .finishProposedSpellCosts .. | .finishTurnFaceUp .. | .endProposalAction ..
+  | .payCostPickItems .. | .finishActivationExtraCosts .. | .finishPostLoyaltyActivated ..
+  | .finishActivateManaAbilityPicks .. | .finishActivateManaAbilityPostSac ..
+  | .runModalManaEffect .. =>
+    stepWorkStepProposalAndActivation g drain step
+  | .finishBeginRecruit .. | .finishConniveDraws .. | .amass .. | .finishAmassOn ..
+  | .finishFreshAmass .. | .finishPlaceSearched .. | .finishSearchAfterPlace ..
+  | .surveilMoveLoop .. | .finishSurveilPostMove .. | .finishLibraryLook
+  | .requestOrderInto .. | .finishProliferateEachKind .. | .finishProliferateTarget ..
+  | .finishChooseDiscardCard .. | .finishRecruitDiscard .. | .finishBeginOnBattlefield ..
+  | .loseLifeAfterDraw .. | .continueSpellModes .. | .empowerJace .. =>
+    stepWorkStepSearchAndModes g drain step
+  | _ =>
+    stepWorkStepLoopsAndPhasing g drain step
 
 end Game
 end Mtg.Engine

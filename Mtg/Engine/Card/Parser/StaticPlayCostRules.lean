@@ -120,10 +120,9 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
 
   return none
 
-private def parsePlayRuleStatic? (cleaned : String) (sl : LowerSlice) (cardName : String) :
-    Option (Array StaticAbility) := Id.run do
+@[noinline] private def parseCastEscapeGraveyardPlayRule? (cleaned : String) (sl : LowerSlice)
+    (cardName : String) : Option (Array StaticAbility) := Id.run do
   let selfLow := sl.low
-  -- 4. Play rules (flashIf, castExiled, graveyard restriction, finality-graveyard, once-each-turn, beam-me-up, commander)
   if let some restCant := sl.dropPrefixLow? "you can't cast " then
     let rLow := lower restCant
     if rLow == "permanent spells" then
@@ -210,6 +209,11 @@ private def parsePlayRuleStatic? (cleaned : String) (sl : LowerSlice) (cardName 
           return some #[.ruleModifying none (.play (.mayPlayFrom .you z1 (stripSpellCard np.filter.pred) landsAllowed
             (onceEachTurn := true) (secondZone? := z2?) (enterCounter? := enterCtr?)))]
         | _, _ => pure ()
+  return none
+
+@[noinline] private def parseRulebreakerStatic? (cleaned : String) (sl : LowerSlice) :
+    Option (Array StaticAbility) := Id.run do
+  let selfLow := sl.low
   -- Rulebreaker abilities (MBC)
   if let some rbRest := sl.dropPrefixLow? "a deck with this commander " then
     let rbSl := LowerSlice.of rbRest
@@ -253,7 +257,11 @@ private def parsePlayRuleStatic? (cleaned : String) (sl : LowerSlice) (cardName 
             | other => other
         if let some pred := pred? then
           return some #[.ruleModifying none (.play (.rulebreaker (.extraColorFor pred anyBasic)))]
+  return none
 
+@[noinline] private def parseSpellKeywordSpendWardPlayRule? (sl : LowerSlice) :
+    Option (Array StaticAbility) := Id.run do
+  let selfLow := sl.low
   -- First-spell keyword grant (`"The first [pred] spell you cast [during each of your turns | each turn] has <kw>"`, Yume / Elda)
   if let some firstRest := sl.dropPrefixLow? "the first " then
     if let some (spellTurnPart, kwStr) := splitFirstCI? firstRest " has " then
@@ -278,15 +286,15 @@ private def parsePlayRuleStatic? (cleaned : String) (sl : LowerSlice) (cardName 
             return some #[.ruleModifying none (.play (.grantKeywordToSpells .you pred kw false (some 1) yourTurn))]
 
   -- Dragon's Smile: `"Once during each of your turns, you may pay {0} rather than pay the mana cost for a spell you cast from exile."`
-  if sl.low == "once during each of your turns, you may pay {0} rather than pay the mana cost for a spell you cast from exile" then
+  if selfLow == "once during each of your turns, you may pay {0} rather than pay the mana cost for a spell you cast from exile" then
     return some #[.costModifier none (.spells .you .anyObject none none #[.battlefield] (some .exile) true true) .alternativeFree]
 
   -- Darksteel Monolith: `"Once each turn, you may pay {0} rather than pay the mana cost for a colorless spell you cast from your hand."`
-  if sl.low == "once each turn, you may pay {0} rather than pay the mana cost for a colorless spell you cast from your hand" then
+  if selfLow == "once each turn, you may pay {0} rather than pay the mana cost for a colorless spell you cast from your hand" then
     return some #[.costModifier none (.spells .you (.colorCount .eq 0) none none #[.battlefield] (some .hand) false true) .alternativeFree]
 
   -- Chromatic Orrery & Quicksilver Elemental: spend mana as though it were mana of any color.
-  if sl.low == "you may spend mana as though it were mana of any color" then
+  if selfLow == "you may spend mana as though it were mana of any color" then
     return some #[.ruleModifying none (.player (.spendManaAsAnyColor .you none false))]
   if let some rest := sl.dropPrefixLow? "you may spend " then
     if let some (colPart, tail) := splitFirstCI? rest " mana as though it were mana of any color" then
@@ -330,8 +338,13 @@ private def parsePlayRuleStatic? (cleaned : String) (sl : LowerSlice) (cardName 
       (.play (.mayPlayFrom .you .graveyard .anyObject false (asBeamMeUp := true) (cantReturnSource := exclSelf)))]
   if sl.endsWithLow " can be your commander" then
     return some #[StaticAbility.canBeCommander]
-
   return none
+
+@[noinline] private def parsePlayRuleStatic? (cleaned : String) (sl : LowerSlice) (cardName : String) :
+    Option (Array StaticAbility) :=
+  (parseCastEscapeGraveyardPlayRule? cleaned sl cardName).orElse fun _ =>
+  (parseRulebreakerStatic? cleaned sl).orElse fun _ =>
+  parseSpellKeywordSpendWardPlayRule? sl
 
 /-- Parse Aura Enchant restrictions, spell cost modifiers, and play rules.
 Returns `none` when no Enchant or spell-cost arm committed (caller may fall

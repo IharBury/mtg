@@ -174,7 +174,7 @@ def playersDepartedSinceCheckpoint (g : Game) (ckpt : ProposalCheckpoint)
     else acc) #[]
   extra.foldl (fun acc p => if acc.contains p then acc else acc.push p) since
 
-@[noinline] def applyContinuationChange (f : ContinuationFrame)
+@[noinline] private def applyContinuationChangeA (f : ContinuationFrame)
     (cc : ContinuationChange) : ContinuationFrame :=
   match cc with
   | .pendingDrawAfterScry v => { f with pendingDrawAfterScry := v }
@@ -191,6 +191,11 @@ def playersDepartedSinceCheckpoint (g : Game) (ckpt : ProposalCheckpoint)
   | .thirstDiscardType v => { f with thirstDiscardType := v }
   | .pendingDiscardsLeft v => { f with pendingDiscardsLeft := v }
   | .discardCountPerPlayer v => { f with discardCountPerPlayer := v }
+  | _ => f
+
+@[noinline] private def applyContinuationChangeB (f : ContinuationFrame)
+    (cc : ContinuationChange) : ContinuationFrame :=
+  match cc with
   | .discardBatch v => { f with discardBatch := v }
   | .stagedAttackTokenBatches v => { f with stagedAttackTokenBatches := v }
   | .stashedCause v => { f with stashedCause := v }
@@ -204,6 +209,17 @@ def playersDepartedSinceCheckpoint (g : Game) (ckpt : ProposalCheckpoint)
   | .stepEnv v => { f with stepEnv := v }
   | .bindStepOutcome v o =>
     { f with stepEnv := (f.stepEnv.filter (·.1 != v)).push (v, o) }
+  | _ => f
+
+@[noinline] def applyContinuationChange (f : ContinuationFrame)
+    (cc : ContinuationChange) : ContinuationFrame :=
+  match cc with
+  | .pendingDrawAfterScry .. | .recentTokenIds .. | .pendingFreeCopies ..
+  | .pendingMayCastFromExile .. | .postCastCleanup .. | .surveilReturnMvAtMost ..
+  | .conniveSource .. | .thirstDiscardsLeft .. | .thirstDiscardType ..
+  | .pendingDiscardsLeft .. | .discardCountPerPlayer .. =>
+    applyContinuationChangeA f cc
+  | _ => applyContinuationChangeB f cc
 
 def applyMaterializeObject (g : Game) (obj : GameObject)
     (libPos : Option LibraryPosition) (evIdx? : Option Nat) : Game :=
@@ -329,7 +345,7 @@ private def findLastProposalScopeIdx (tasks : Array TaskFrame) (i : Nat)
         proposalCheckpoints := nextCkpts }
   | _ => g
 
-@[noinline] def applyTaskOrBatchChange (g : Game) (c : EngineChange) : Game :=
+@[noinline] def applyTaskChange (g : Game) (c : EngineChange) : Game :=
   match c with
   | .pushTask frame =>
     { g with tasks := g.tasks.push frame }
@@ -354,6 +370,10 @@ private def findLastProposalScopeIdx (tasks : Array TaskFrame) (i : Nat)
       taskInsertBase := nextBase
       taskStopDepths := nextStopDepths
       proposalCheckpoints := nextCkpts }
+  | _ => g
+
+@[noinline] def applyBatchOrContChange (g : Game) (c : EngineChange) : Game :=
+  match c with
   | .pauseBatch batchId cause startIdx? snap? =>
     let snap : OpenBatchSnapshot :=
       match snap? with
@@ -392,6 +412,12 @@ private def findLastProposalScopeIdx (tasks : Array TaskFrame) (i : Nat)
     g.modifyTopFrame (applyContinuationChange · cc)
   | _ => g
 
+@[noinline] def applyTaskOrBatchChange (g : Game) (c : EngineChange) : Game :=
+  match c with
+  | .pushTask .. | .popTask | .insertTask .. | .setTasks .. =>
+    applyTaskChange g c
+  | _ => applyBatchOrContChange g c
+
 @[noinline] def applyTurnPregameChangeA (g : Game) (c : EngineChange) : Game :=
   match c with
   | .priority v => { g with priority := v }
@@ -423,7 +449,7 @@ private def findLastProposalScopeIdx (tasks : Array TaskFrame) (i : Nat)
     applyTurnPregameChangeA g c
   | _ => applyTurnPregameChangeB g c
 
-@[noinline] def applyQueueLogPfeChange (g : Game) (c : EngineChange) : Game :=
+@[noinline] def applyQueueLogChange (g : Game) (c : EngineChange) : Game :=
   match c with
   | .log v => { g with log := v }
   | .logMsg msg => { g with log := g.log.push msg }
@@ -439,6 +465,10 @@ private def findLastProposalScopeIdx (tasks : Array TaskFrame) (i : Nat)
   | .replacementOrder ids => { g with replacementOrder := ids }
   | .castingFromTop v => { g with castingFromTop := v }
   | .sbaChecked => g
+  | _ => g
+
+@[noinline] def applyPfeChange (g : Game) (c : EngineChange) : Game :=
+  match c with
   | .queuePfeCheck oid =>
     if g.pendingPfeCheck.contains oid then g
     else { g with pendingPfeCheck := g.pendingPfeCheck.push oid }
@@ -450,6 +480,12 @@ private def findLastProposalScopeIdx (tasks : Array TaskFrame) (i : Nat)
       pendingPfeCheck := g.pendingPfeCheck.filter (· != oid)
       log := g.log.push s!"{cardName} can no longer be played from exile" }
   | _ => g
+
+@[noinline] def applyQueueLogPfeChange (g : Game) (c : EngineChange) : Game :=
+  match c with
+  | .queuePfeCheck .. | .clearPfeCheck .. | .logPlayFromExileExpired .. =>
+    applyPfeChange g c
+  | _ => applyQueueLogChange g c
 
 /-- Process one `EngineChange` in isolation. -/
 def applyEngineChange (g : Game) (c : EngineChange) (evIdx? : Option Nat := none) : Game :=

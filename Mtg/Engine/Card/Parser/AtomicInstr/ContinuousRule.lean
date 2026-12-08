@@ -207,11 +207,7 @@ def parseStandaloneRuleEffect? (ctx : DiscourseCtx) (_norm : String) (sl : Lower
           .you (some (.all #[.hasSubtype (.literal sub), .hasType .planeswalker])) false))), false, ctx)
   return none
 
-/-- Subject-verb rule-modifying clauses (Sections 15d2, 15d3, 15e):
-shared keywords, protection from chosen color, `can't attack`, `can't cast`,
-`can't activate abilities`, `plays with their hand revealed`, `may play lands and cast spells from ...`,
-`assign combat damage equal to toughness`, `can't attack you [or ...]`. -/
-def parseSubjectRuleMod? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
+@[noinline] private def parseSubjectSharedOrProtRule? (ctx : DiscourseCtx) (sl : LowerSlice) :
     Option (Instruction × Bool × DiscourseCtx) := Id.run do
   -- 15d2. Shared keywords (`Concerted Effort`)
   if let some (toStr, shTail) := sl.splitFirstLow? " gain shared " then
@@ -240,7 +236,10 @@ def parseSubjectRuleMod? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice)
     if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
       let colRef : ColorRef := match ctx1.lastActionVar? with | some v => .fromStep v | none => .chosenOnSource
       return some (.installEffect (.applyContinuous (dur?.getD .untilEndOfTurn) obj (.grantKeywords #[.protection (.color colRef)])), false, ctx1)
+  return none
 
+@[noinline] private def parseSubjectPlayerRestrictionRule? (ctx : DiscourseCtx) (sl : LowerSlice) :
+    Option (Instruction × Bool × DiscourseCtx) := Id.run do
   -- 15e. `"<player> can't attack [dur]"` / `"<player> can't cast ..."` / `"<player> can't activate abilities"` / `"<player> plays with their hand revealed"` / `"you may play lands and cast spells from <player>'s hand"`
   if let some (whoStr, tail) := sl.splitFirstLow? " can't attack" then
     let (core, dur?) := peelTrailingDuration ("x " ++ tail) (some ctx)
@@ -309,6 +308,10 @@ def parseSubjectRuleMod? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice)
         return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn)
           (.play (.mayPlayFrom .you .hand .anyObject (landsAllowed := true) (zoneOwner? := some pf)))),
           false, { ctx1 with lastPlayer? := some who })
+  return none
+
+@[noinline] private def parseSubjectAttackRestrictionRule? (ctx : DiscourseCtx) (sl : LowerSlice) :
+    Option (Instruction × Bool × DiscourseCtx) := Id.run do
   if let some (scopeStr, tail) := sl.splitFirstLow? " assign combat damage equal to toughness if greater" then
     let (_, dur?) := peelTrailingDuration ("x" ++ tail) (some ctx)
     if let some np := parseNounPhrase scopeStr then
@@ -356,6 +359,16 @@ def parseSubjectRuleMod? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice)
           (.combat (.cantAttackPlayer atkNp.filter.pred .you (some pwNp.filter.pred) false))), false, ctx)
       | _, _ => pure ()
   return none
+
+/-- Subject-verb rule-modifying clauses (Sections 15d2, 15d3, 15e):
+shared keywords, protection from chosen color, `can't attack`, `can't cast`,
+`can't activate abilities`, `plays with their hand revealed`, `may play lands and cast spells from ...`,
+`assign combat damage equal to toughness`, `can't attack you [or ...]`. -/
+def parseSubjectRuleMod? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
+    Option (Instruction × Bool × DiscourseCtx) :=
+  (parseSubjectSharedOrProtRule? ctx sl).orElse fun _ =>
+  (parseSubjectPlayerRestrictionRule? ctx sl).orElse fun _ =>
+  parseSubjectAttackRestrictionRule? ctx sl
 
 /-- Subject-verb continuous-modification clauses (Sections 15f `can't become untapped`,
 15g, 15g2, 15h, 15i): `<obj> can't become untapped`, `<obj> gains your choice of ...`,

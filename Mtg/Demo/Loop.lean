@@ -166,192 +166,235 @@ private def resolveRngStep (norandom : Bool) (g : Game)
     let res := g.resolvePendingRandom rng.1 rng.2
     (⟨res.1, g.resolvePendingRandom_ne_zero rng.1 rng.2⟩, res.2)
 
+private structure InteractiveState where
+  g : Game
+  rng : { r : Rng // r.state ≠ 0 }
+  seen : Nat
+  playerView : Bool
+  lastActor : Option PlayerId
+  pending : List String
+  passUntilGoals : Array PassUntilGoal
+
+@[noinline] private partial def runInteractiveAgentTurns (norandom : Bool) (you : PlayerId)
+    (st : InteractiveState) : IO InteractiveState := do
+  let mut g := st.g
+  let mut rng := st.rng
+  let mut seen := st.seen
+  let mut passUntilGoals := st.passUntilGoals
+  while !g.over && g.pendingRandom?.isNone &&
+      (match g.actor with | some p => p != you | none => false) do
+    passUntilGoals := activePassUntilGoals g passUntilGoals
+    if (resumablePassUntilGoal? g passUntilGoals).isSome then
+      break
+    let actorName :=
+      match g.actor with
+      | some p => (g.player p).name
+      | none => "Agent"
+    let actorId :=
+      match g.actor with
+      | some p => p
+      | none => you
+    let chosen :=
+      match g.actor with
+      | some p => Agent.choose g p
+      | none => none
+    if !isPassSequenceAction (chosen.getD .pass) then
+      passUntilGoals := interruptPassUntilGoals passUntilGoals actorId
+    match Agent.step g with
+    | .error e =>
+      IO.println s!"{actorName} could not act: {e}"
+      break
+    | .ok g' =>
+      let (rng', g') := resolveRngStep norandom g' rng
+      rng := rng'
+      seen ← refreshAfterStep g g' seen (humanView st.playerView)
+      g := g'
+  return { st with g, rng, seen, passUntilGoals }
+
+@[noinline] private def tryInteractiveAutoSteps (output : Option IO.FS.Handle)
+    (sameFile controlAll norandom : Bool) (st : InteractiveState) :
+    IO (Bool × InteractiveState) := do
+  let mut st := st
+  if controlAll && st.g.actor != st.lastActor then
+    match st.g.actor with
+    | some p =>
+      IO.println s!"{st.g.player p |>.name} to act."
+      if st.playerView then
+        printState st.g (some p)
+    | none => pure ()
+    st := { st with lastActor := st.g.actor }
+  if let some step := autoTargetStep? st.g st.pending then
+    match step with
+    | .error e =>
+      IO.println s!"{actorDisplayName st.g} could not automatically target: {e}"
+      return (true, st)
+    | .ok (g', line) =>
+      let (rng', g') := resolveRngStep norandom g' st.rng
+      let seen ← recordAndRefresh output sameFile st.g g' st.seen st.playerView controlAll #[line]
+      return (true, { st with g := g', rng := rng', seen })
+  if let some step := autoPayStep? st.g st.pending then
+    match step with
+    | .error e =>
+      IO.println s!"{actorDisplayName st.g} could not automatically pay: {e}"
+      return (true, st)
+    | .ok (g', cmds) =>
+      let (rng', g') := resolveRngStep norandom g' st.rng
+      let seen ← recordAndRefresh output sameFile st.g g' st.seen st.playerView controlAll cmds
+      return (true, { st with g := g', rng := rng', seen })
+  if shouldAutoNoAttack st.g st.pending then
+    let some p := st.g.actor | return (true, st)
+    match applyAutoAction st.g p (.declareAttackers #[]) "declare no attackers" with
+    | .error e =>
+      IO.println e
+      return (true, st)
+    | .ok g' =>
+      let (rng', g') := resolveRngStep norandom g' st.rng
+      let seen ← recordAndRefresh output sameFile st.g g' st.seen st.playerView controlAll #["noattack"]
+      return (true, { st with g := g', rng := rng', seen })
+  if shouldAutoNoBlock st.g st.pending then
+    let some p := st.g.actor | return (true, st)
+    match applyAutoAction st.g p (.declareBlockers #[]) "declare no blockers" with
+    | .error e =>
+      IO.println e
+      return (true, st)
+    | .ok g' =>
+      let (rng', g') := resolveRngStep norandom g' st.rng
+      let seen ← recordAndRefresh output sameFile st.g g' st.seen st.playerView controlAll #["noblock"]
+      return (true, { st with g := g', rng := rng', seen })
+  st := { st with passUntilGoals := activePassUntilGoals st.g st.passUntilGoals }
+  match resumablePassUntilGoal? st.g st.passUntilGoals with
+  | some goal =>
+    match resumePassUntilGoal st.g goal with
+    | .error e =>
+      IO.println s!"! {e}"
+      st := { st with passUntilGoals := st.passUntilGoals.filter (fun existing => existing != goal) }
+    | .ok r =>
+      if !r.commands.isEmpty then
+        let (rng', g') := resolveRngStep norandom r.game st.rng
+        let seen ← recordAndRefresh output sameFile st.g g' st.seen st.playerView controlAll r.commands
+        return (true, { st with g := g', rng := rng', seen })
+  | none => pure ()
+  if shouldAutoPass st.g st.pending then
+    let some p := st.g.actor | return (true, st)
+    match applyAutoAction st.g p .pass "pass" with
+    | .error e =>
+      IO.println e
+      return (true, st)
+    | .ok g' =>
+      let (rng', g') := resolveRngStep norandom g' st.rng
+      let seen ← recordAndRefresh output sameFile st.g g' st.seen st.playerView controlAll #["pass"]
+      return (true, { st with g := g', rng := rng', seen })
+  return (false, st)
+
+@[noinline] private def handleInteractiveUserCommand (output : Option IO.FS.Handle)
+    (sameFile controlAll norandom : Bool) (you : PlayerId) (youName : String)
+    (st : InteractiveState) : IO (Bool × InteractiveState) := do
+  let prompt :=
+    if controlAll then
+      match st.g.actor with
+      | some p => s!"mtg ({st.g.player p |>.name})> "
+      | none => "mtg> "
+    else
+      "mtg> "
+  IO.print prompt
+  (← IO.getStdout).flush
+  let (line, rest, fromInput) ← nextSessionCommand st.pending
+  let st := { st with pending := rest }
+  if line.isEmpty then
+    return (false, st)
+  let parts := line.splitOn " "
+  let cmd := parts.headD ""
+  match cmd with
+  | "quit" | "exit" =>
+    IO.println "Goodbye."
+    return (true, st)
+  | "help" =>
+    IO.println (helpInteractive controlAll youName)
+    return (false, st)
+  | "first" =>
+    IO.println "! Starting player already chosen (CR 103.1)"
+    return (false, st)
+  | "state" =>
+    printState st.g (currentView st.g st.playerView controlAll)
+    return (false, st)
+  | "visible" =>
+    match applyVisible (parts.drop 1) with
+    | .error e =>
+      IO.println s!"! {e}"
+      return (false, st)
+    | .ok none =>
+      match currentView st.g true controlAll with
+      | some p => printState st.g (some p)
+      | none => printState st.g (some you)
+      return (false, st)
+    | .ok (some on) =>
+      if on then
+        let who :=
+          match currentView st.g true controlAll with
+          | some p => (st.g.player p).name
+          | none => youName
+        IO.println s!"Showing only information {who} can see."
+        printState st.g (currentView st.g true controlAll)
+      else
+        IO.println "Showing full game information."
+      return (false, { st with playerView := on })
+  | _ =>
+    match actingPlayer st.g with
+    | .error e =>
+      IO.println s!"! {e}"
+      return (false, st)
+    | .ok actor =>
+      let args := parts.drop 1
+      let accept := otherPlayerHasPassUntilGoal st.passUntilGoals actor
+      match applyLoggedAction st.g cmd args line accept with
+      | .error e =>
+        IO.println s!"! {e}"
+        return (false, st)
+      | .ok (g', recorded) =>
+        let (rng', g') := resolveRngStep norandom g' st.rng
+        for rec in recorded do
+          recordAcceptedCommand output sameFile fromInput rec
+        let seen ← refreshAfterStep st.g g' st.seen (currentView g' st.playerView controlAll)
+        let passUntilGoals := goalsAfterCommand st.g g' actor cmd args st.passUntilGoals
+        if g'.over then
+          printState g' (currentView g' st.playerView controlAll)
+        return (false, { st with g := g', rng := rng', seen, passUntilGoals })
+
 partial def interactiveLoop (g : Game) (startVisible : Bool)
     (controlAll : Bool) (pending : List String)
     (output : Option IO.FS.Handle) (sameFile : Bool)
     (norandom : Bool) (rng : Rng) (hrng : rng.state ≠ 0) :
     IO Unit := do
-  let mut g := g
-  let mut rng : { r : Rng // r.state ≠ 0 } := ⟨rng, hrng⟩
-  let mut seen := g.log.size
-  let mut playerView := startVisible
-  let mut lastActor : Option PlayerId := g.actor
-  let mut pending := pending
-  let mut passUntilGoals : Array PassUntilGoal := #[]
   let you : PlayerId := ⟨0⟩
   let youName := (g.player you).name
+  let mut st : InteractiveState := {
+    g
+    rng := ⟨rng, hrng⟩
+    seen := g.log.size
+    playerView := startVisible
+    lastActor := g.actor
+    pending
+    passUntilGoals := #[]
+  }
   IO.println (helpInteractive controlAll youName)
-  while !g.over do
-    if !norandom && g.pendingRandom?.isSome then
-      let (rng', g') := resolveRngStep false g rng
-      rng := rng'
-      seen ← refreshAfterStep g g' seen (currentView g' playerView controlAll)
-      g := g'
+  while !st.g.over do
+    if !norandom && st.g.pendingRandom?.isSome then
+      let (rng', g') := resolveRngStep false st.g st.rng
+      let seen ← refreshAfterStep st.g g' st.seen (currentView g' st.playerView controlAll)
+      st := { st with g := g', rng := rng', seen }
       continue
     -- Interactive: let the heuristic play every other seat until you must act.
     if !controlAll then
-      while !g.over && g.pendingRandom?.isNone &&
-          (match g.actor with | some p => p != you | none => false) do
-        passUntilGoals := activePassUntilGoals g passUntilGoals
-        if (resumablePassUntilGoal? g passUntilGoals).isSome then
-          break
-        let actorName :=
-          match g.actor with
-          | some p => (g.player p).name
-          | none => "Agent"
-        let actorId :=
-          match g.actor with
-          | some p => p
-          | none => you
-        let chosen :=
-          match g.actor with
-          | some p => Agent.choose g p
-          | none => none
-        if !isPassSequenceAction (chosen.getD .pass) then
-          passUntilGoals := interruptPassUntilGoals passUntilGoals actorId
-        match Agent.step g with
-        | .error e =>
-          IO.println s!"{actorName} could not act: {e}"
-          break
-        | .ok g' =>
-          let (rng', g') := resolveRngStep norandom g' rng
-          rng := rng'
-          seen ← refreshAfterStep g g' seen (humanView playerView)
-          g := g'
-    if g.over then break
-    if controlAll && g.actor != lastActor then
-      match g.actor with
-      | some p =>
-        IO.println s!"{g.player p |>.name} to act."
-        if playerView then
-          printState g (some p)
-      | none => pure ()
-      lastActor := g.actor
-    if let some step := autoTargetStep? g pending then
-      match step with
-      | .error e =>
-        IO.println s!"{actorDisplayName g} could not automatically target: {e}"
-      | .ok (g', line) =>
-        let (rng', g') := resolveRngStep norandom g' rng
-        rng := rng'
-        seen ← recordAndRefresh output sameFile g g' seen playerView controlAll #[line]
-        g := g'
-      continue
-    if let some step := autoPayStep? g pending then
-      match step with
-      | .error e =>
-        IO.println s!"{actorDisplayName g} could not automatically pay: {e}"
-      | .ok (g', cmds) =>
-        let (rng', g') := resolveRngStep norandom g' rng
-        rng := rng'
-        seen ← recordAndRefresh output sameFile g g' seen playerView controlAll cmds
-        g := g'
-      continue
-    if shouldAutoNoAttack g pending then
-      let some p := g.actor | continue
-      match applyAutoAction g p (.declareAttackers #[]) "declare no attackers" with
-      | .error e => IO.println e
-      | .ok g' =>
-        let (rng', g') := resolveRngStep norandom g' rng
-        rng := rng'
-        seen ← recordAndRefresh output sameFile g g' seen playerView controlAll #["noattack"]
-        g := g'
-      continue
-    if shouldAutoNoBlock g pending then
-      let some p := g.actor | continue
-      match applyAutoAction g p (.declareBlockers #[]) "declare no blockers" with
-      | .error e => IO.println e
-      | .ok g' =>
-        let (rng', g') := resolveRngStep norandom g' rng
-        rng := rng'
-        seen ← recordAndRefresh output sameFile g g' seen playerView controlAll #["noblock"]
-        g := g'
-      continue
-    passUntilGoals := activePassUntilGoals g passUntilGoals
-    match resumablePassUntilGoal? g passUntilGoals with
-    | some goal =>
-      match resumePassUntilGoal g goal with
-      | .error e =>
-        IO.println s!"! {e}"
-        passUntilGoals := passUntilGoals.filter (fun existing => existing != goal)
-      | .ok r =>
-        if !r.commands.isEmpty then
-          let (rng', g') := resolveRngStep norandom r.game rng
-          rng := rng'
-          seen ← recordAndRefresh output sameFile g g' seen playerView controlAll r.commands
-          g := g'
-          continue
-    | none => pure ()
-    if shouldAutoPass g pending then
-      let some p := g.actor | continue
-      match applyAutoAction g p .pass "pass" with
-      | .error e => IO.println e
-      | .ok g' =>
-        let (rng', g') := resolveRngStep norandom g' rng
-        rng := rng'
-        seen ← recordAndRefresh output sameFile g g' seen playerView controlAll #["pass"]
-        g := g'
-      continue
-    let prompt :=
-      if controlAll then
-        match g.actor with
-        | some p => s!"mtg ({g.player p |>.name})> "
-        | none => "mtg> "
-      else
-        "mtg> "
-    IO.print prompt
-    (← IO.getStdout).flush
-    let (line, rest, fromInput) ← nextSessionCommand pending
-    pending := rest
-    if line.isEmpty then
-      continue
-    let parts := line.splitOn " "
-    let cmd := parts.headD ""
-    match cmd with
-    | "quit" | "exit" =>
-      IO.println "Goodbye."
-      return
-    | "help" => IO.println (helpInteractive controlAll youName)
-    | "first" =>
-      IO.println "! Starting player already chosen (CR 103.1)"
-    | "state" => printState g (currentView g playerView controlAll)
-    | "visible" =>
-      match applyVisible (parts.drop 1) with
-      | .error e => IO.println s!"! {e}"
-      | .ok none =>
-        match currentView g true controlAll with
-        | some p => printState g (some p)
-        | none => printState g (some you)
-      | .ok (some on) =>
-        playerView := on
-        if on then
-          let who :=
-            match currentView g true controlAll with
-            | some p => (g.player p).name
-            | none => youName
-          IO.println s!"Showing only information {who} can see."
-          printState g (currentView g true controlAll)
-        else
-          IO.println "Showing full game information."
-    | _ =>
-      match actingPlayer g with
-      | .error e => IO.println s!"! {e}"
-      | .ok actor =>
-        let args := parts.drop 1
-        let accept := otherPlayerHasPassUntilGoal passUntilGoals actor
-        match applyLoggedAction g cmd args line accept with
-        | .error e => IO.println s!"! {e}"
-        | .ok (g', recorded) =>
-          let (rng', g') := resolveRngStep norandom g' rng
-          rng := rng'
-          for rec in recorded do
-            recordAcceptedCommand output sameFile fromInput rec
-          seen ← refreshAfterStep g g' seen (currentView g' playerView controlAll)
-          passUntilGoals := goalsAfterCommand g g' actor cmd args passUntilGoals
-          g := g'
-          if g.over then
-            printState g (currentView g playerView controlAll)
-  printResult g
+      st ← runInteractiveAgentTurns norandom you st
+    if st.g.over then break
+    let (handled, st') ← tryInteractiveAutoSteps output sameFile controlAll norandom st
+    st := st'
+    if handled then continue
+    let (shouldQuit, st') ←
+      handleInteractiveUserCommand output sameFile controlAll norandom you youName st
+    st := st'
+    if shouldQuit then return
+  printResult st.g
 
 /-- Heuristic game. When `--norandom` leaves a random event pending, the host
 supplies the result from `--input` or the console. -/

@@ -197,7 +197,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
       else
         (pruneCollectPlayersLocal g, pending)
 
-@[noinline] private def redirectChooseObjectsAfterLeave (g : Game) (p q : PlayerId)
+@[noinline] private def redirectChooseObjectsSpecialA (g : Game) (p q : PlayerId)
     (choice : ResolutionChoice) (pending : Pending) (abortedProp : Bool)
     (clearProp : Array EngineChange)
     (spec : ObjectChoiceSpec) : Game × Pending :=
@@ -348,6 +348,12 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
             extraCounters cause sourceId liveOpts
         }))
       else (g, pending)
+  | _ => (g, pending)
+
+@[noinline] private def redirectChooseObjectsSpecialB (g : Game) (p q : PlayerId)
+    (pending : Pending) (clearProp : Array EngineChange)
+    (spec : ObjectChoiceSpec) : Game × Pending :=
+  match spec.action with
   | .amassArmy subtype n attach =>
     if q == p then
       declineAndClearLocal g p q (#[.stashedCause none] ++ clearProp) (some p)
@@ -428,46 +434,64 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
       if liveIds != spec.candidates then
         (g, .resolutionChoice q (.chooseObjects { spec with candidates := liveIds }))
       else (g, pending)
-  | _ =>
-    if spec.subjectPlayer? == some p then
-      declineAndClearLocal g p q (if q == p then clearProp else #[]) (some p)
-    else if q == p then
-      let g :=
-        match spec.policy with
-        | .costPick .. => g.logMsg s!"{(g.player p).name} declines (CR 800.4f)"
-        | _ => g
-      let extra :=
-        match spec.action with
-        | .toHand | .creaturesToBattlefield | .landsTappedGainLife _ | .putCounters .. =>
-          #[.stashedCause none] ++ clearProp
-        | _ => clearProp
-      declineAndClearLocal g p q extra (some p)
-    else
-      let g := pruneCollectPlayersLocal g
-      if spec.requiredLiveObject?.any (fun rid => !(g.findObject? rid).any (·.isOnBattlefield)) then
-        declineAndClearLocal g p q #[] none
-      else
-        let liveIds := g.liveObjectCandidates q spec
-        let autoMin :=
-          match spec.policy with
-          | .range _ mx false _ => if spec.autoResolveOnSingle then mx else 0
-          | _ => if spec.autoResolveOnSingle then 1 else 0
-        if spec.autoResolveOnSingle && liveIds.size ≤ autoMin && spec.action == .resumeInterp then
-          let g := (clearPendingLocal g).deliverObjectsChoice liveIds
-          (g, .none)
-        else if liveIds.isEmpty && !spec.candidates.isEmpty then
-          let extra : Array EngineChange :=
-            match spec.action with
-            | .toHand | .creaturesToBattlefield | .landsTappedGainLife _ | .putCounters .. =>
-              #[.stashedCause none]
-            | _ => #[]
-          declineAndClearLocal g p q extra none
-        else if liveIds != spec.candidates then
-          (g, .resolutionChoice q (.chooseObjects { spec with candidates := liveIds }))
-        else (g, pending)
+  | _ => (g, pending)
 
-@[noinline] private def redirectChooseOptionAfterLeave (g : Game) (p q : PlayerId)
-    (pending : Pending) (abortedProp : Bool) (clearProp : Array EngineChange)
+@[noinline] private def redirectChooseObjectsDefault (g : Game) (p q : PlayerId)
+    (pending : Pending) (clearProp : Array EngineChange)
+    (spec : ObjectChoiceSpec) : Game × Pending :=
+  if spec.subjectPlayer? == some p then
+    declineAndClearLocal g p q (if q == p then clearProp else #[]) (some p)
+  else if q == p then
+    let g :=
+      match spec.policy with
+      | .costPick .. => g.logMsg s!"{(g.player p).name} declines (CR 800.4f)"
+      | _ => g
+    let extra :=
+      match spec.action with
+      | .toHand | .creaturesToBattlefield | .landsTappedGainLife _ | .putCounters .. =>
+        #[.stashedCause none] ++ clearProp
+      | _ => clearProp
+    declineAndClearLocal g p q extra (some p)
+  else
+    let g := pruneCollectPlayersLocal g
+    if spec.requiredLiveObject?.any (fun rid => !(g.findObject? rid).any (·.isOnBattlefield)) then
+      declineAndClearLocal g p q #[] none
+    else
+      let liveIds := g.liveObjectCandidates q spec
+      let autoMin :=
+        match spec.policy with
+        | .range _ mx false _ => if spec.autoResolveOnSingle then mx else 0
+        | _ => if spec.autoResolveOnSingle then 1 else 0
+      if spec.autoResolveOnSingle && liveIds.size ≤ autoMin && spec.action == .resumeInterp then
+        let g := (clearPendingLocal g).deliverObjectsChoice liveIds
+        (g, .none)
+      else if liveIds.isEmpty && !spec.candidates.isEmpty then
+        let extra : Array EngineChange :=
+          match spec.action with
+          | .toHand | .creaturesToBattlefield | .landsTappedGainLife _ | .putCounters .. =>
+            #[.stashedCause none]
+          | _ => #[]
+        declineAndClearLocal g p q extra none
+      else if liveIds != spec.candidates then
+        (g, .resolutionChoice q (.chooseObjects { spec with candidates := liveIds }))
+      else (g, pending)
+
+@[noinline] private def redirectChooseObjectsAfterLeave (g : Game) (p q : PlayerId)
+    (choice : ResolutionChoice) (pending : Pending) (abortedProp : Bool)
+    (clearProp : Array EngineChange)
+    (spec : ObjectChoiceSpec) : Game × Pending :=
+  match spec.action with
+  | .chooseAdditionalSacrifice .. | .extrapolatePick .. | .discardFromRevealedHand ..
+  | .discardChain .. | .createTokenCopy .. =>
+    redirectChooseObjectsSpecialA g p q choice pending abortedProp clearProp spec
+  | .amassArmy .. | .keepDestroyRest | .attachEquipment ..
+  | .sacrificeOne .. | .finishSearch .. =>
+    redirectChooseObjectsSpecialB g p q pending clearProp spec
+  | _ =>
+    redirectChooseObjectsDefault g p q pending clearProp spec
+
+@[noinline] private def redirectChooseOptionCore (g : Game) (p q : PlayerId)
+    (pending : Pending) (clearProp : Array EngineChange)
     (kind : OptionChoiceKind) : Game × Pending :=
   match kind with
   | .mode target _ _ =>
@@ -563,6 +587,12 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
       else (g, pending)
   | .subtype .. | .parity .. | .color .. =>
     if q == p then declineAndClearLocal g p q clearProp (some p) else (g, pending)
+  | _ => (g, pending)
+
+@[noinline] private def redirectChooseOptionAssistAndBid (g : Game) (p q : PlayerId)
+    (pending : Pending) (abortedProp : Bool) (clearProp : Array EngineChange)
+    (kind : OptionChoiceKind) : Game × Pending :=
+  match kind with
   | .assistPlayer candidates =>
     if abortedProp || q == p then (clearPendingAndLocal g clearProp, .none)
     else
@@ -655,6 +685,12 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     else if tied' != tied then
       (g, .resolutionChoice q (.chooseOption (.secretBidWinner tied' winningBid)))
     else (g, pending)
+  | _ => (g, pending)
+
+@[noinline] private def redirectChooseOptionDemoAuraAndCost (g : Game) (p q : PlayerId)
+    (pending : Pending) (abortedProp : Bool) (clearProp : Array EngineChange)
+    (kind : OptionChoiceKind) : Game × Pending :=
+  match kind with
   | .demonstrateOpponent spellId opponents =>
     let opps' := opponents.filter g.stillInGame
     if q == p then (clearPendingAndLocal g clearProp, .none)
@@ -701,6 +737,21 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     if abortedProp || q == p then (clearPendingAndLocal g clearProp, .none) else (g, pending)
   | .payLifeAmount _ _ | .chooseNamedCopyCard _ _ =>
     if q == p then declineAndClearLocal g p q clearProp (some p) else (g, pending)
+  | _ => (g, pending)
+
+@[noinline] private def redirectChooseOptionAfterLeave (g : Game) (p q : PlayerId)
+    (pending : Pending) (abortedProp : Bool) (clearProp : Array EngineChange)
+    (kind : OptionChoiceKind) : Game × Pending :=
+  match kind with
+  | .mode .. | .keyword .. | .player .. | .counterKind ..
+  | .counterModify .. | .attackTarget .. | .subtype .. | .parity .. | .color .. =>
+    redirectChooseOptionCore g p q pending clearProp kind
+  | .assistPlayer .. | .assistManaWindow | .assistPay ..
+  | .secretBid .. | .secretBidWinner .. =>
+    redirectChooseOptionAssistAndBid g p q pending abortedProp clearProp kind
+  | .demonstrateOpponent .. | .attachAuraToPlayer .. | .flashbackCost ..
+  | .graveyardCastPermission .. | .payLifeAmount .. | .chooseNamedCopyCard .. =>
+    redirectChooseOptionDemoAuraAndCost g p q pending abortedProp clearProp kind
 
 @[noinline] private def redirectCastDuringResolutionAfterLeave (g : Game) (p q : PlayerId)
     (pending : Pending) (clearProp : Array EngineChange) (spec : ResolutionCastSpec) :

@@ -10,6 +10,54 @@ characteristics, combat designations, and Layer-6 ability summaries.
 namespace Mtg.Engine
 namespace Game
 
+@[noinline] private def snapshotPowerToughness (g : Game) (o : GameObject) (bc : CardDef)
+    (isCrea : Bool) : Option Int × Option Int :=
+  if o.isLkiSnapshot then
+    (o.printed.powerValue, o.printed.toughnessValue)
+  else if o.zone == .battlefield then
+    let wantP := isCrea || bc.power.isSome
+    let wantT := isCrea || bc.toughness.isSome
+    if wantP || wantT then
+      let (p, t) := g.snapshotPT o
+      (if wantP then some p else none, if wantT then some t else none)
+    else (none, none)
+  else
+    let lkp := g.lastKnownPowerOf? o.id
+    let lkt := g.lastKnownToughnessOf? o.id
+    let needP := lkp.isNone && (isCrea || bc.power.isSome)
+    let needT := lkt.isNone && (isCrea || bc.toughness.isSome)
+    if needP || needT then
+      let (p, t) := g.snapshotPT o
+      (lkp.orElse (fun _ => if needP then some p else none),
+       lkt.orElse (fun _ => if needT then some t else none))
+    else (lkp, lkt)
+
+@[noinline] private def snapshotManaValue (g : Game) (o : GameObject) (bc : CardDef) : Nat :=
+  if o.status.faceDown && (o.zone == .battlefield || o.zone == .stack) then 0
+  else if o.zone != .stack then bc.manaCost.manaValue
+  else if o.isLkiSnapshot then
+    match o.chosenX with
+    | some x => (bc.manaCost.substituteX x).manaValue
+    | none => bc.manaCost.manaValue
+  else
+    let x := (o.chosenX.orElse (fun _ => g.chosenXOf? o.id)).getD 0
+    (bc.manaCost.substituteX x).manaValue
+
+@[noinline] private def snapshotAttackingAlone (g : Game) (o : GameObject) : Bool :=
+  if o.isLkiSnapshot then (o.lkiLayer6.map (·.attackingAlone)).getD false
+  else
+    o.status.attacking &&
+      (g.battlefield.filter (fun x => x.status.attacking)).size == 1
+
+@[noinline] private def snapshotRingBearer (g : Game) (o : GameObject) (ctrl? : Option PlayerId) :
+    Bool :=
+  if o.isLkiSnapshot then (o.lkiLayer6.map (·.ringBearer)).getD false
+  else o.isOnBattlefield &&
+    g.players.any (fun pl => pl.ringBearerId == some o.id && ctrl? == some pl.id)
+
+@[noinline] private def snapshotIsCopy (g : Game) (o : GameObject) : Bool :=
+  o.isCopy || (g.layerSummary.hasCopy && g.hasActiveCopy o)
+
 /-- Snapshot `o` as an `EventObject` with Layer 1–7 characteristics (CR 113.7a / 613.1). -/
 def snapshot (g : Game) (o : GameObject) : EventObject :=
   let bc := g.baseCard o
@@ -18,36 +66,8 @@ def snapshot (g : Game) (o : GameObject) : EventObject :=
   let isCrea := l4.types.contains .creature
   let l6 := g.evalLayer6Fast o
   let curKw := l6.kw
-  let (pw, tg) : Option Int × Option Int :=
-    if o.isLkiSnapshot then
-      (o.printed.powerValue, o.printed.toughnessValue)
-    else if o.zone == .battlefield then
-      let wantP := isCrea || bc.power.isSome
-      let wantT := isCrea || bc.toughness.isSome
-      if wantP || wantT then
-        let (p, t) := g.snapshotPT o
-        (if wantP then some p else none, if wantT then some t else none)
-      else (none, none)
-    else
-      let lkp := g.lastKnownPowerOf? o.id
-      let lkt := g.lastKnownToughnessOf? o.id
-      let needP := lkp.isNone && (isCrea || bc.power.isSome)
-      let needT := lkt.isNone && (isCrea || bc.toughness.isSome)
-      if needP || needT then
-        let (p, t) := g.snapshotPT o
-        (lkp.orElse (fun _ => if needP then some p else none),
-         lkt.orElse (fun _ => if needT then some t else none))
-      else (lkp, lkt)
-  let mv : Nat :=
-    if o.status.faceDown && (o.zone == .battlefield || o.zone == .stack) then 0
-    else if o.zone != .stack then bc.manaCost.manaValue
-    else if o.isLkiSnapshot then
-      match o.chosenX with
-      | some x => (bc.manaCost.substituteX x).manaValue
-      | none => bc.manaCost.manaValue
-    else
-      let x := (o.chosenX.orElse (fun _ => g.chosenXOf? o.id)).getD 0
-      (bc.manaCost.substituteX x).manaValue
+  let (pw, tg) := snapshotPowerToughness g o bc isCrea
+  let mv := snapshotManaValue g o bc
   let isAtk := o.status.attacking || o.lkiLayer6.any (·.attacking)
   { id := some o.id
     controller := ctrl?
@@ -70,11 +90,7 @@ def snapshot (g : Game) (o : GameObject) : EventObject :=
     tapped := o.status.tapped
     attacking := isAtk
     blocked := isAtk && o.status.blocked
-    attackingAlone :=
-      if o.isLkiSnapshot then (o.lkiLayer6.map (·.attackingAlone)).getD false
-      else
-        o.status.attacking &&
-          (g.battlefield.filter (fun x => x.status.attacking)).size == 1
+    attackingAlone := snapshotAttackingAlone g o
     blocking := !o.status.blocking.isEmpty
     blockingIds := o.status.blocking
     phasedOut := o.status.phasedOut
@@ -89,16 +105,13 @@ def snapshot (g : Game) (o : GameObject) : EventObject :=
     goaded := o.status.goaded || o.lkiLayer6.any (·.goaded)
     goadedBy := o.status.goadedBy
     goadedUntilNextTurnOf := o.status.goadedUntilNextTurnOf
-    ringBearer :=
-      if o.isLkiSnapshot then (o.lkiLayer6.map (·.ringBearer)).getD false
-      else o.isOnBattlefield &&
-        g.players.any (fun pl => pl.ringBearerId == some o.id && ctrl? == some pl.id)
+    ringBearer := snapshotRingBearer g o ctrl?
     attachedTo := o.attachedTo
     attachedToPlayer := o.attachedToPlayer
     notedManaType := o.status.notedManaType
     counters := o.status.toCounterBag
     token := o.printed.isToken
-    isCopy := o.isCopy || (g.layerSummary.hasCopy && g.hasActiveCopy o)
+    isCopy := snapshotIsCopy g o
     isCommander := o.isCommander
     changeling := KeywordAbility.hasSimple curKw .changeling
     chosenOdd := o.status.chosenOdd

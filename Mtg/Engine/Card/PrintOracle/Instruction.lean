@@ -928,146 +928,153 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
       | last :: restRev => s!"{String.intercalate ", " restRev.reverse}, and {last}"
     applyCap ctx s!"choose a card name that hasn't been chosen from among {listS}. Create a copy of the card with the chosen name. You may cast the copy"
 
-private partial def printInstallEffectOp (h : PrintOracleHooks) (ctx : PrintCtx) (targets : TargetSpec)
-    (op : InstallEffectOp) (anaphor0 : Array Nat) : String :=
+@[noinline] private partial def renderContinuousMod (h : PrintOracleHooks) (ctx : PrintCtx)
+    (targets : TargetSpec) (dur : DurationExpr) (anaphor0 : Array Nat)
+    (subj : String) (isPlural : Bool) : ContinuousModification → String
+  | .modifyPT (.const p) (.const t) =>
+    s!"{if isPlural then "get" else "gets"} {signedStat p}/{signedStat t}"
+  | .modifyPT .eventAmount .eventAmount =>
+    s!"{if isPlural then "get" else "gets"} +1/+1 for each card looked at while scrying this way"
+  | .modifyPT p t =>
+    s!"{if isPlural then "get" else "gets"} {printSignedValExpr ctx p}/{printSignedValExpr ctx t}"
+  | .grantKeywords ks => s!"{if isPlural then "gain" else "gains"} {KeywordAbility.joinedAnd ks}"
+  | .loseKeywords ks => s!"{if isPlural then "lose" else "loses"} {KeywordAbility.joinedAnd ks}"
+  | .grantActivated abs =>
+    let parts := abs.toList.map fun ab =>
+      let s := h.printActivatedAbility { ctx with capitalize := true } ab
+      let sDot := if s.endsWith "." || s.endsWith "\"" then s else s!"{s}."
+      s!"\"{sDot}\""
+    s!"{if isPlural then "gain" else "gains"} {String.intercalate " and " parts}"
+  | .grantTriggered trs =>
+    let parts := trs.toList.map fun ab =>
+      let s := h.printTriggeredAbility ab
+      let sDot := if s.endsWith "." || s.endsWith "\"" then s else s!"{s}."
+      s!"\"{sDot}\""
+    s!"{if isPlural then "gain" else "gains"} {String.intercalate " and " parts}"
+  | .grantStatic sas =>
+    let renderGrantedStatic : StaticAbility → String
+      | .ruleModifying cond? r =>
+        s!"\"{renderRuleMod ctx cond? r targets anaphor0}\""
+      | .replacement cond? spec =>
+        s!"\"{h.renderStaticReplacement ctx cond? spec targets anaphor0}\""
+      | sa =>
+        let s := h.printStaticAbility { ctx with capitalize := true } sa
+        let sDot := if s.endsWith "." || s.endsWith "\"" then s else s!"{s}."
+        s!"\"{sDot}\""
+    let parts := sas.toList.map renderGrantedStatic
+    s!"{if isPlural then "gain" else "gains"} {String.intercalate " and " parts}"
+  | .copyActivatedFrom src =>
+    match src.pred with
+    | .sameAs (.target i) =>
+      s!"{if isPlural then "gain" else "gains"} all activated abilities of {printObjRef ctx targets (.target i) anaphor0}"
+    | _ =>
+      s!"{if isPlural then "have" else "has"} all activated abilities of {toOracleStr src { ctx with capitalize := false }}"
+  | .loseAllAbilities => s!"{if isPlural then "lose" else "loses"} all abilities"
+  | .setBasePT (some p) (some t) => s!"{if isPlural then "have" else "has"} base power and toughness {printVal ctx p}/{printVal ctx t}"
+  | .setBasePT (some p) none => s!"{if isPlural then "have" else "has"} base power {printVal ctx p}"
+  | .setBasePT none (some t) => s!"{if isPlural then "have" else "has"} base toughness {printVal ctx t}"
+  | .setBasePT none none => "keeps base power and toughness"
+  | .modifyTypes tm => s!"{if isPlural then "become" else "becomes"} {printTypeSetMod tm}"
+  | .addAllCreatureTypes => s!"{if isPlural then "have" else "has"} all creature types"
+  | .modifyColors cm =>
+    let colStr :=
+      if cm.useChosenColorOnSource then "the chosen color"
+      else
+        let cols := cm.colors.toList.map Color.englishName
+        if cols.isEmpty then "colorless" else String.intercalate " and " cols
+    if cm.mode == .add then
+      let addS := if isPlural then "in addition to their other colors" else "in addition to its other colors"
+      let verb := if cm.useChosenColorOnSource then (if isPlural then "are" else "is") else (if isPlural then "become" else "becomes")
+      s!"{verb} {colStr} {addS}"
+    else s!"{if isPlural then "become" else "becomes"} {colStr}"
+  | .gainControl w =>
+    match w with
+    | .you => s!"gain control of {subj}"
+    | p => s!"{printPlayerRef ctx targets p anaphor0} gains control of {subj}"
+  | .exchangeControl other => s!"exchange control of {subj} and {printObjRef ctx targets other anaphor0}"
+  | .becomeCopyOf src mods =>
+    let modParts := mods.toList.filterMap h.printCopyModPhrase?
+    let mS := if modParts.isEmpty then "" else s!", except {String.intercalate ", " modParts}"
+    s!"{if isPlural then "become" else "becomes"} a copy of {printObjRef ctx targets src anaphor0}{mS}"
+  | .setEnchantRestriction sl =>
+    s!"{if isPlural then "gain" else "gains"} \"{lowerFirstAscii (renderEnchant ctx sl)}\""
+  | .applyRule (.combat (.cantBeBlocked .self)) => "can't be blocked"
+  | .applyRule (.combat (.cantBlock .self none)) => "can't block"
+  | .applyRule r => printRuleMod ctx targets (some dur) r
+  | .all ms => String.intercalate " and " (ms.toList.map (renderContinuousMod h ctx targets dur anaphor0 subj isPlural))
+
+@[noinline] private def printApplyContinuousOp (h : PrintOracleHooks) (ctx : PrintCtx)
+    (targets : TargetSpec) (dur : DurationExpr) (aff : ObjectExpr)
+    (mod : ContinuousModification) (anaphor0 : Array Nat) : String :=
+  let isPlural := match aff with | .inZones _ _ | .union _ => true | _ => false
+  let subj :=
+    if aff == .inZones .battlefield (.hasType .creature) then "all creatures"
+    else if isPlural then printObjRef { ctx with plural := true } targets aff anaphor0
+    else printObjRef ctx targets aff anaphor0
+  let durS := toOracleStr dur { ctx with capitalize := false }
+  let durSp := if durS.isEmpty then "" else s!" {durS}"
+  let vGet := if isPlural then "get" else "gets"
+  let vBecome := if isPlural then "become" else "becomes"
+  let renderMod (m : ContinuousModification) : String :=
+    renderContinuousMod h ctx targets dur anaphor0 subj isPlural m
+  let base :=
+    match dur, mod with
+    | _, .modifyPT (.objectStat .power pObj) (.objectStat .toughness tObj) =>
+      if pObj == aff && tObj == aff then s!"double {subj}'s power and toughness{durSp}"
+      else s!"{subj} {renderMod mod}{durSp}"
+    | _, .modifyPT (.objectStat .power pObj) (.const 0) =>
+      if pObj == aff then s!"double {subj}'s power{durSp}"
+      else s!"{subj} {renderMod mod}{durSp}"
+    | _, .modifyPT (.binary .sub (.const 0) pInner) (.binary .sub (.const 0) tInner) =>
+      if pInner == tInner && pInner != .chosenX && pInner != .eventAmount then
+        s!"{subj} {vGet} -X/-X{durSp}, where X is {printVal ctx pInner}"
+      else s!"{subj} {renderMod mod}{durSp}"
+    | .untilEndOfTurn, .all ms =>
+      match ms.toList with
+      | .modifyTypes tm :: .setBasePT (some p) (some t) :: rest =>
+        let sups := tm.supertypes.toList.map Supertype.englishName
+        let subs := tm.subtypes.toList.map CardSubtype.englishName
+        let tys := tm.types.toList.map CardType.oracleWord
+        let words := String.intercalate " " (sups ++ subs ++ tys)
+        let tailS :=
+          if rest.isEmpty then ""
+          else " and " ++ String.intercalate " and " (rest.map renderMod)
+        let addS := if tm.mode == .add || tm.mode == .addDedup then " in addition to its other types" else ""
+        s!"until end of turn, {subj} {vBecome} {indefinite words} {words} with base power and toughness {printVal ctx p}/{printVal ctx t}{addS}{tailS}"
+      | _ => s!"{subj} {renderMod mod}{durSp}"
+    | _, .gainControl _ | _, .exchangeControl _ => s!"{renderMod mod}{durSp}"
+    | _, .applyRule (.combat (.cantBeBlocked .self)) =>
+      let turnS := if dur == .untilEndOfTurn then " this turn" else durSp
+      s!"{subj} can't be blocked{turnS}"
+    | _, .applyRule (.combat (.cantBlock .self none)) =>
+      let turnS := if dur == .untilEndOfTurn then " this turn" else durSp
+      s!"{subj} can't block{turnS}"
+    | _, .applyRule (.combat (.cantBeBlockedBy .self bp)) =>
+      s!"{subj} can't be blocked{durSp} by {toOracleStr bp { ctx with capitalize := false }}"
+    | _, .applyRule (.combat (.goaded .self)) =>
+      s!"{subj} {if isPlural then "are" else "is"} goaded{durSp}"
+    | _, .applyRule (.combat (.cantAttackPlayer .anyObject df pp? incl)) =>
+      let dfS := match df with
+        | { relation := .anyPlayer, pred := .matchesExpr pe } => printPlayerRef ctx targets pe anaphor0
+        | _ => toOracleStr df { ctx with capitalize := false }
+      let tgtS :=
+        match incl, pp? with
+        | true, some pp => s!"{dfS} or {toOracleStr pp { ctx with plural := true, capitalize := false }}"
+        | true, none => dfS
+        | false, some pp => toOracleStr pp { ctx with plural := true, capitalize := false }
+        | false, none => dfS
+      s!"{subj} can't attack {tgtS}{durSp}"
+    | _, .applyRule (.game (.cantBecomeUntapped .self)) =>
+      s!"{subj} can't become untapped{durSp}"
+    | _, .applyRule (.game (.doesntUntapDuringUntapStep .self none)) =>
+      s!"{subj} doesn't untap during its controller's untap step{durSp}"
+    | .perpetual, _ => s!"{subj} perpetually {renderMod mod}"
+    | _, _ => s!"{subj} {renderMod mod}{durSp}"
+  applyCap ctx base
+
+@[noinline] private def printApplyRuleOrReplOp (h : PrintOracleHooks) (ctx : PrintCtx)
+    (targets : TargetSpec) (op : InstallEffectOp) (anaphor0 : Array Nat) : String :=
   match op with
-  | .applyContinuous dur aff mod =>
-    let isPlural := match aff with | .inZones _ _ | .union _ => true | _ => false
-    let subj :=
-      if aff == .inZones .battlefield (.hasType .creature) then "all creatures"
-      else if isPlural then printObjRef { ctx with plural := true } targets aff anaphor0
-      else printObjRef ctx targets aff anaphor0
-    let durS := toOracleStr dur { ctx with capitalize := false }
-    let durSp := if durS.isEmpty then "" else s!" {durS}"
-    let vGet := if isPlural then "get" else "gets"
-    let vGain := if isPlural then "gain" else "gains"
-    let vLose := if isPlural then "lose" else "loses"
-    let vHave := if isPlural then "have" else "has"
-    let vBecome := if isPlural then "become" else "becomes"
-    let rec renderMod : ContinuousModification → String
-      | .modifyPT (.const p) (.const t) => s!"{vGet} {signedStat p}/{signedStat t}"
-      | .modifyPT .eventAmount .eventAmount =>
-        s!"{vGet} +1/+1 for each card looked at while scrying this way"
-      | .modifyPT p t => s!"{vGet} {printSignedValExpr ctx p}/{printSignedValExpr ctx t}"
-      | .grantKeywords ks => s!"{vGain} {KeywordAbility.joinedAnd ks}"
-      | .loseKeywords ks => s!"{vLose} {KeywordAbility.joinedAnd ks}"
-      | .grantActivated abs =>
-        let parts := abs.toList.map fun ab =>
-          let s := h.printActivatedAbility { ctx with capitalize := true } ab
-          let sDot := if s.endsWith "." || s.endsWith "\"" then s else s!"{s}."
-          s!"\"{sDot}\""
-        s!"{vGain} {String.intercalate " and " parts}"
-      | .grantTriggered trs =>
-        let parts := trs.toList.map fun ab =>
-          let s := h.printTriggeredAbility ab
-          let sDot := if s.endsWith "." || s.endsWith "\"" then s else s!"{s}."
-          s!"\"{sDot}\""
-        s!"{vGain} {String.intercalate " and " parts}"
-      | .grantStatic sas =>
-        let renderGrantedStatic : StaticAbility → String
-          | .ruleModifying cond? r =>
-            s!"\"{renderRuleMod ctx cond? r targets anaphor0}\""
-          | .replacement cond? spec =>
-            s!"\"{h.renderStaticReplacement ctx cond? spec targets anaphor0}\""
-          | sa =>
-            let s := h.printStaticAbility { ctx with capitalize := true } sa
-            let sDot := if s.endsWith "." || s.endsWith "\"" then s else s!"{s}."
-            s!"\"{sDot}\""
-        let parts := sas.toList.map renderGrantedStatic
-        s!"{vGain} {String.intercalate " and " parts}"
-      | .copyActivatedFrom src =>
-        match src.pred with
-        | .sameAs (.target i) =>
-          s!"{vGain} all activated abilities of {printObjRef ctx targets (.target i) anaphor0}"
-        | _ =>
-          s!"{vHave} all activated abilities of {toOracleStr src { ctx with capitalize := false }}"
-      | .loseAllAbilities => s!"{vLose} all abilities"
-      | .setBasePT (some p) (some t) => s!"{vHave} base power and toughness {printVal ctx p}/{printVal ctx t}"
-      | .setBasePT (some p) none => s!"{vHave} base power {printVal ctx p}"
-      | .setBasePT none (some t) => s!"{vHave} base toughness {printVal ctx t}"
-      | .setBasePT none none => "keeps base power and toughness"
-      | .modifyTypes tm => s!"{vBecome} {printTypeSetMod tm}"
-      | .addAllCreatureTypes => s!"{vHave} all creature types"
-      | .modifyColors cm =>
-        let colStr :=
-          if cm.useChosenColorOnSource then "the chosen color"
-          else
-            let cols := cm.colors.toList.map Color.englishName
-            if cols.isEmpty then "colorless" else String.intercalate " and " cols
-        if cm.mode == .add then
-          let addS := if isPlural then "in addition to their other colors" else "in addition to its other colors"
-          let verb := if cm.useChosenColorOnSource then (if isPlural then "are" else "is") else vBecome
-          s!"{verb} {colStr} {addS}"
-        else s!"{vBecome} {colStr}"
-      | .gainControl w =>
-        match w with
-        | .you => s!"gain control of {subj}"
-        | p => s!"{printPlayerRef ctx targets p anaphor0} gains control of {subj}"
-      | .exchangeControl other => s!"exchange control of {subj} and {printObjRef ctx targets other anaphor0}"
-      | .becomeCopyOf src mods =>
-        let modParts := mods.toList.filterMap h.printCopyModPhrase?
-        let mS := if modParts.isEmpty then "" else s!", except {String.intercalate ", " modParts}"
-        s!"{vBecome} a copy of {printObjRef ctx targets src anaphor0}{mS}"
-      | .setEnchantRestriction sl =>
-        s!"{vGain} \"{lowerFirstAscii (renderEnchant ctx sl)}\""
-      | .applyRule (.combat (.cantBeBlocked .self)) => "can't be blocked"
-      | .applyRule (.combat (.cantBlock .self none)) => "can't block"
-      | .applyRule r => printRuleMod ctx targets (some dur) r
-      | .all ms => String.intercalate " and " (ms.toList.map renderMod)
-    let base :=
-      match dur, mod with
-      | _, .modifyPT (.objectStat .power pObj) (.objectStat .toughness tObj) =>
-        if pObj == aff && tObj == aff then s!"double {subj}'s power and toughness{durSp}"
-        else s!"{subj} {renderMod mod}{durSp}"
-      | _, .modifyPT (.objectStat .power pObj) (.const 0) =>
-        if pObj == aff then s!"double {subj}'s power{durSp}"
-        else s!"{subj} {renderMod mod}{durSp}"
-      | _, .modifyPT (.binary .sub (.const 0) pInner) (.binary .sub (.const 0) tInner) =>
-        if pInner == tInner && pInner != .chosenX && pInner != .eventAmount then
-          s!"{subj} {vGet} -X/-X{durSp}, where X is {printVal ctx pInner}"
-        else s!"{subj} {renderMod mod}{durSp}"
-      | .untilEndOfTurn, .all ms =>
-        match ms.toList with
-        | .modifyTypes tm :: .setBasePT (some p) (some t) :: rest =>
-          let sups := tm.supertypes.toList.map Supertype.englishName
-          let subs := tm.subtypes.toList.map CardSubtype.englishName
-          let tys := tm.types.toList.map CardType.oracleWord
-          let words := String.intercalate " " (sups ++ subs ++ tys)
-          let tailS :=
-            if rest.isEmpty then ""
-            else " and " ++ String.intercalate " and " (rest.map renderMod)
-          let addS := if tm.mode == .add || tm.mode == .addDedup then " in addition to its other types" else ""
-          s!"until end of turn, {subj} {vBecome} {indefinite words} {words} with base power and toughness {printVal ctx p}/{printVal ctx t}{addS}{tailS}"
-        | _ => s!"{subj} {renderMod mod}{durSp}"
-      | _, .gainControl _ | _, .exchangeControl _ => s!"{renderMod mod}{durSp}"
-      | _, .applyRule (.combat (.cantBeBlocked .self)) =>
-        let turnS := if dur == .untilEndOfTurn then " this turn" else durSp
-        s!"{subj} can't be blocked{turnS}"
-      | _, .applyRule (.combat (.cantBlock .self none)) =>
-        let turnS := if dur == .untilEndOfTurn then " this turn" else durSp
-        s!"{subj} can't block{turnS}"
-      | _, .applyRule (.combat (.cantBeBlockedBy .self bp)) =>
-        s!"{subj} can't be blocked{durSp} by {toOracleStr bp { ctx with capitalize := false }}"
-      | _, .applyRule (.combat (.goaded .self)) =>
-        s!"{subj} {if isPlural then "are" else "is"} goaded{durSp}"
-      | _, .applyRule (.combat (.cantAttackPlayer .anyObject df pp? incl)) =>
-        let dfS := match df with
-          | { relation := .anyPlayer, pred := .matchesExpr pe } => printPlayerRef ctx targets pe anaphor0
-          | _ => toOracleStr df { ctx with capitalize := false }
-        let tgtS :=
-          match incl, pp? with
-          | true, some pp => s!"{dfS} or {toOracleStr pp { ctx with plural := true, capitalize := false }}"
-          | true, none => dfS
-          | false, some pp => toOracleStr pp { ctx with plural := true, capitalize := false }
-          | false, none => dfS
-        s!"{subj} can't attack {tgtS}{durSp}"
-      | _, .applyRule (.game (.cantBecomeUntapped .self)) =>
-        s!"{subj} can't become untapped{durSp}"
-      | _, .applyRule (.game (.doesntUntapDuringUntapStep .self none)) =>
-        s!"{subj} doesn't untap during its controller's untap step{durSp}"
-      | .perpetual, _ => s!"{subj} perpetually {renderMod mod}"
-      | _, _ => s!"{subj} {renderMod mod}{durSp}"
-    applyCap ctx base
   | .applyRule dur rule =>
     let rS := printRuleMod ctx targets (some dur) rule anaphor0
     let seenAfterRule := mergeSlots anaphor0 (ruleModMentionedSlots rule)
@@ -1092,38 +1099,51 @@ private partial def printInstallEffectOp (h : PrintOracleHooks) (ctx : PrintCtx)
       else if dur == .untilEndOfTurn && sS.startsWith "if " then s!"until end of turn, {sS}"
       else s!"{sS} {durS}"
     applyCap ctx base
+  | _ => ""
+
+@[noinline] private def printCreateDelayedTriggerOp (h : PrintOracleHooks) (ctx : PrintCtx)
+    (targets : TargetSpec) (spec : DelayedTriggerSpec) (anaphor0 : Array Nat) : String :=
+  let patSlots := trigPatMentionedSlots spec.pattern
+  let choosePfx :=
+    if patSlots.contains 0 && !anaphor0.contains 0 && !targets.isEmpty then
+      s!"choose {printSlotRef targets 0 "target creature"}. "
+    else ""
+  let anaphEff := if choosePfx.isEmpty then anaphor0 else mergeSlots anaphor0 #[0]
+  let clauseS := spec.pattern.renderClause { ctx with capitalize := false } spec.grouping
+  let patS := s!"{spec.pattern.defaultWord.toOracleStr} {clauseS}"
+  let durS := toOracleStr spec.duration { ctx with capitalize := false }
+  let effTargets := if spec.effect.targets.isEmpty then targets else spec.effect.targets
+  let effAnaphor := if spec.effect.targets.isEmpty then anaphEff else #[]
+  let effS := printScopedSemiCore h ctx effTargets spec.effect.body effAnaphor
+  let base :=
+    if spec.oneShot && clauseS.startsWith "you " then
+      let dur := if spec.duration == .untilEndOfTurn then " this turn"
+                 else if durS.isEmpty then "" else s!" {durS}"
+      s!"when you next {clauseS.drop 4}{dur}, {effS}"
+    else if spec.oneShot && spec.pattern == .stepEachEndStep then
+      s!"at the beginning of the next end step, {effS}"
+    else if spec.oneShot && spec.pattern == .stepYourEndStep then
+      s!"at the beginning of your next end step, {effS}"
+    else if spec.oneShot && spec.pattern == .stepEachBeginCombat then
+      s!"at the beginning of the next combat this turn, {effS}"
+    else if spec.oneShot && spec.pattern == .stepEachUpkeep then
+      s!"at the beginning of the next upkeep, {effS}"
+    else if spec.duration == .untilEndOfTurn then
+      s!"until end of turn, {patS}, {effS}"
+    else if durS.isEmpty then s!"{patS}, {effS}"
+    else s!"{patS} {durS}, {effS}"
+  let fullBase := if choosePfx.isEmpty then base else s!"{choosePfx}{capitalizeAscii base}"
+  applyCap ctx fullBase
+
+@[noinline] private def printInstallEffectOp (h : PrintOracleHooks) (ctx : PrintCtx) (targets : TargetSpec)
+    (op : InstallEffectOp) (anaphor0 : Array Nat) : String :=
+  match op with
+  | .applyContinuous dur aff mod =>
+    printApplyContinuousOp h ctx targets dur aff mod anaphor0
+  | .applyRule .. | .applyReplacement .. =>
+    printApplyRuleOrReplOp h ctx targets op anaphor0
   | .createDelayedTrigger spec =>
-    let patSlots := trigPatMentionedSlots spec.pattern
-    let choosePfx :=
-      if patSlots.contains 0 && !anaphor0.contains 0 && !targets.isEmpty then
-        s!"choose {printSlotRef targets 0 "target creature"}. "
-      else ""
-    let anaphEff := if choosePfx.isEmpty then anaphor0 else mergeSlots anaphor0 #[0]
-    let clauseS := spec.pattern.renderClause { ctx with capitalize := false } spec.grouping
-    let patS := s!"{spec.pattern.defaultWord.toOracleStr} {clauseS}"
-    let durS := toOracleStr spec.duration { ctx with capitalize := false }
-    let effTargets := if spec.effect.targets.isEmpty then targets else spec.effect.targets
-    let effAnaphor := if spec.effect.targets.isEmpty then anaphEff else #[]
-    let effS := printScopedSemiCore h ctx effTargets spec.effect.body effAnaphor
-    let base :=
-      if spec.oneShot && clauseS.startsWith "you " then
-        let dur := if spec.duration == .untilEndOfTurn then " this turn"
-                   else if durS.isEmpty then "" else s!" {durS}"
-        s!"when you next {clauseS.drop 4}{dur}, {effS}"
-      else if spec.oneShot && spec.pattern == .stepEachEndStep then
-        s!"at the beginning of the next end step, {effS}"
-      else if spec.oneShot && spec.pattern == .stepYourEndStep then
-        s!"at the beginning of your next end step, {effS}"
-      else if spec.oneShot && spec.pattern == .stepEachBeginCombat then
-        s!"at the beginning of the next combat this turn, {effS}"
-      else if spec.oneShot && spec.pattern == .stepEachUpkeep then
-        s!"at the beginning of the next upkeep, {effS}"
-      else if spec.duration == .untilEndOfTurn then
-        s!"until end of turn, {patS}, {effS}"
-      else if durS.isEmpty then s!"{patS}, {effS}"
-      else s!"{patS} {durS}, {effS}"
-    let fullBase := if choosePfx.isEmpty then base else s!"{choosePfx}{capitalizeAscii base}"
-    applyCap ctx fullBase
+    printCreateDelayedTriggerOp h ctx targets spec anaphor0
 
 @[noinline] private def printSeqCore
     (recPrint : PrintCtx → TargetSpec → Instruction → Array Nat → String)

@@ -1262,24 +1262,26 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
       | _ => s!"As long as {renderConditionClause ctx c}, {lowerFirstAscii body}"
     | _ => s!"As long as {renderConditionClause ctx c}, {lowerFirstAscii body}"
 
-def renderCostMod (ctx : PrintCtx) (cond? : Option Condition) (tgt : CostTargetSpec)
+@[noinline] private def wrapCostModCond (ctx : PrintCtx) (cond? : Option Condition)
+    (base : String) : String :=
+  match cond? with
+  | none => base
+  | some .isYourTurn => s!"During your turn, {lowerFirstAscii base}"
+  | some c => s!"As long as {renderConditionClause ctx c}, {lowerFirstAscii base}"
+
+@[noinline] private def renderThisSpellCostMod (ctx : PrintCtx) (cond? : Option Condition)
     (mod : CostModification) : String :=
-  let wrapCond (base : String) : String :=
-    match cond? with
-    | none => base
-    | some .isYourTurn => s!"During your turn, {lowerFirstAscii base}"
-    | some c => s!"As long as {renderConditionClause ctx c}, {lowerFirstAscii base}"
-  match tgt, mod with
-  | .thisSpell, .alternativeFree =>
+  match mod with
+  | .alternativeFree =>
     match cond? with
     | some c => s!"If {renderConditionClause ctx c}, you may cast this spell without paying its mana cost."
     | none => "You may cast this spell without paying its mana cost."
-  | .thisSpell, .alternativeCost cs =>
+  | .alternativeCost cs =>
     let costStr := lowerFirstAscii cs.toNotation
     match cond? with
     | some c => s!"If {renderConditionClause ctx c}, you may {costStr} rather than pay this spell's mana cost."
     | none => s!"You may {costStr} rather than pay this spell's mana cost."
-  | .thisSpell, .reduceGeneric amt =>
+  | .reduceGeneric amt =>
     let (amtSym, whereClause) :=
       match amt with
       | .const n => (s!"\{{n.toNat}}", "")
@@ -1289,13 +1291,13 @@ def renderCostMod (ctx : PrintCtx) (cond? : Option Condition) (tgt : CostTargetS
       | none => ""
       | some c => s!" if {renderConditionClause ctx c}"
     s!"This spell costs {amtSym} less to cast{condClause}{whereClause}."
-  | .thisSpell, .increaseGeneric (.binary .sub .targetCount (.const 1)) =>
+  | .increaseGeneric (.binary .sub .targetCount (.const 1)) =>
     if cond?.isNone then
       "This spell costs {1} more to cast for each target beyond the first."
     else
       let condClause := match cond? with | some c => s!" if {renderConditionClause ctx c}" | none => ""
       s!"This spell costs \{1} more to cast for each target beyond the first{condClause}."
-  | .thisSpell, .increaseGeneric amt =>
+  | .increaseGeneric amt =>
     let (amtSym, whereClause) :=
       match amt with
       | .const n => (s!"\{{n.toNat}}", "")
@@ -1305,120 +1307,136 @@ def renderCostMod (ctx : PrintCtx) (cond? : Option Condition) (tgt : CostTargetS
       | none => ""
       | some c => s!" if {renderConditionClause ctx c}"
     s!"This spell costs {amtSym} more to cast{condClause}{whereClause}."
-  | .spells caster pred nth? notFrom? az fromZ? yourTurn once, mod =>
-    if once && yourTurn && fromZ? == some .exile && mod == .alternativeFree &&
-        pred == .anyObject && caster == .you && nth?.isNone && notFrom?.isNone &&
-        az == #[.battlefield] then
-      wrapCond "Once during each of your turns, you may pay {0} rather than pay the mana cost for a spell you cast from exile."
-    else if once && !yourTurn && fromZ? == some .hand && mod == .alternativeFree &&
-        pred == .colorCount .eq 0 && caster == .you && nth?.isNone && notFrom?.isNone &&
-        az == #[.battlefield] then
-      wrapCond "Once each turn, you may pay {0} rather than pay the mana cost for a colorless spell you cast from your hand."
-    else
-    let dir := match mod with
-      | .reduceGeneric _ => "less"
-      | .increaseGeneric _ => "more"
-      | .alternativeFree => "free"
-      | .alternativeCost _ => "alternative"
-    let (amtSym, whereClause) :=
-      match mod with
-      | .reduceGeneric (.const n) | .increaseGeneric (.const n) => (s!"\{{n.toNat}}", "")
-      | .reduceGeneric (.objectStat .power .attachedHost) =>
-        ("{X}", ", where X is equipped creature's power")
-      | .reduceGeneric (.objectStat .power .this) =>
-        ("{X}", ", where X is this creature's power")
-      | .reduceGeneric v | .increaseGeneric v =>
-        ("{X}", s!", where X is {toOracleStr v { ctx with capitalize := false }}")
-      | .alternativeFree => ("{0}", "")
-      | .alternativeCost cs => (cs.toNotation, "")
-    let whoS :=
-      match caster with
-      | { relation := .you, pred := .any } => "you cast"
-      | { relation := .opponent, pred := .any } => "your opponents cast"
-      | pf => s!"{toOracleStr pf { ctx with capitalize := false }} casts"
-    let isEminence := az.contains .command
-    let fromZS := match fromZ? with
-      | some z => s!" from {z.englishName}"
+
+@[noinline] private def renderSpellsCostMod (ctx : PrintCtx) (cond? : Option Condition)
+    (caster : PlayerFilter) (pred : ObjectPred) (nth? : Option Nat)
+    (notFrom? : Option ZoneKind) (az : Array ZoneKind) (fromZ? : Option ZoneKind)
+    (yourTurn once : Bool) (mod : CostModification) : String :=
+  if once && yourTurn && fromZ? == some .exile && mod == .alternativeFree &&
+      pred == .anyObject && caster == .you && nth?.isNone && notFrom?.isNone &&
+      az == #[.battlefield] then
+    wrapCostModCond ctx cond? "Once during each of your turns, you may pay {0} rather than pay the mana cost for a spell you cast from exile."
+  else if once && !yourTurn && fromZ? == some .hand && mod == .alternativeFree &&
+      pred == .colorCount .eq 0 && caster == .you && nth?.isNone && notFrom?.isNone &&
+      az == #[.battlefield] then
+    wrapCostModCond ctx cond? "Once each turn, you may pay {0} rather than pay the mana cost for a colorless spell you cast from your hand."
+  else
+  let dir := match mod with
+    | .reduceGeneric _ => "less"
+    | .increaseGeneric _ => "more"
+    | .alternativeFree => "free"
+    | .alternativeCost _ => "alternative"
+  let (amtSym, whereClause) :=
+    match mod with
+    | .reduceGeneric (.const n) | .increaseGeneric (.const n) => (s!"\{{n.toNat}}", "")
+    | .reduceGeneric (.objectStat .power .attachedHost) =>
+      ("{X}", ", where X is equipped creature's power")
+    | .reduceGeneric (.objectStat .power .this) =>
+      ("{X}", ", where X is this creature's power")
+    | .reduceGeneric v | .increaseGeneric v =>
+      ("{X}", s!", where X is {toOracleStr v { ctx with capitalize := false }}")
+    | .alternativeFree => ("{0}", "")
+    | .alternativeCost cs => (cs.toNotation, "")
+  let whoS :=
+    match caster with
+    | { relation := .you, pred := .any } => "you cast"
+    | { relation := .opponent, pred := .any } => "your opponents cast"
+    | pf => s!"{toOracleStr pf { ctx with capitalize := false }} casts"
+  let isEminence := az.contains .command
+  let fromZS := match fromZ? with
+    | some z => s!" from {z.englishName}"
+    | none => ""
+  let (subj, isSing) :=
+    match nth?, notFrom?, pred with
+    | some 1, none, .hasType .creature => (s!"The first creature spell {whoS}{fromZS} each turn", true)
+    | none, some .hand, .all #[] => (s!"Spells {whoS} from anywhere other than your hand", false)
+    | none, none, .all #[] => (s!"Spells {whoS}{fromZS}", false)
+    | none, none, .isKind .ofChosenCardType => (s!"Spells {whoS}{fromZS} of the chosen type", false)
+    | none, none, .all #[.otherThan .this, .hasSubtype (.literal s)] =>
+      (s!"Other {s} spells {whoS}{fromZS}", false)
+    | none, none, .hasSubtype (.literal s) => (s!"{s} spells {whoS}{fromZS}", false)
+    | none, none, .hasType t => (s!"{t} spells {whoS}{fromZS}", false)
+    | none, none, .hasSupertype s => (s!"{s} spells {whoS}{fromZS}", false)
+    | none, none, .not (.hasType .creature) => (s!"Noncreature spells {whoS}{fromZS}", false)
+    | none, none, .any #[.hasType .instant, .hasType .sorcery] =>
+      (s!"Instant and sorcery spells {whoS}{fromZS}", false)
+    | none, none, .all #[.any #[.hasType .instant, .hasType .sorcery], .stat .manaValue .ge (.const n)] =>
+      (s!"Instant and sorcery spells {whoS}{fromZS} with mana value {n} or greater", false)
+    | _, _, _ =>
+      let fromS := match notFrom? with
+        | some z => s!" from anywhere other than your {z.englishName}"
+        | none => fromZS
+      let predEmpty := pred == ObjectPred.all #[] || pred == ObjectPred.anyObject
+      match nth? with
+      | some n =>
+        let ord := if n == 1 then "first" else s!"{n}th"
+        let pS := if predEmpty then "" else s!"{toOracleStr pred { ctx with plural := false, capitalize := false }} "
+        (s!"The {ord} {pS}spell {whoS}{fromS} each turn", true)
+      | none =>
+        if predEmpty then (s!"Spells {whoS}{fromS}", false)
+        else
+          let pS := toOracleStr pred { ctx with plural := false, capitalize := true }
+          (s!"{pS} spells {whoS}{fromS}", false)
+  let verb := if isSing then "costs" else "cost"
+  let eminPrefix := if isEminence then "Eminence — " else ""
+  let eminSuffix :=
+    if isEminence then " as long as this creature is in the command zone or on the battlefield"
+    else ""
+  let core := s!"{subj} {verb} {amtSym} {dir} to cast{whereClause}{eminSuffix}."
+  s!"{eminPrefix}{wrapCostModCond ctx cond? core}"
+
+@[noinline] private def renderAbilitiesCostMod (ctx : PrintCtx) (cond? : Option Condition)
+    (tag? : Option ActivationMechanicTag) (sc : ObjectFilter) (tgt? : Option ObjectPred)
+    (nth? : Option Nat) (mod : CostModification) : String :=
+  match tag?, tgt?, nth?, mod with
+  | some (.equip _), some (.sameAs .this), none, .reduceGeneric (.const n) =>
+    wrapCostModCond ctx cond? s!"Equip abilities you activate that target this creature cost \{{n.toNat}} less to activate."
+  | some (.equip _), none, some 1, .alternativeFree =>
+    let prefixS := match cond? with
+      | some c => s!"As long as {renderConditionClause ctx c}, "
       | none => ""
-    let (subj, isSing) :=
-      match nth?, notFrom?, pred with
-      | some 1, none, .hasType .creature => (s!"The first creature spell {whoS}{fromZS} each turn", true)
-      | none, some .hand, .all #[] => (s!"Spells {whoS} from anywhere other than your hand", false)
-      | none, none, .all #[] => (s!"Spells {whoS}{fromZS}", false)
-      | none, none, .isKind .ofChosenCardType => (s!"Spells {whoS}{fromZS} of the chosen type", false)
-      | none, none, .all #[.otherThan .this, .hasSubtype (.literal s)] =>
-        (s!"Other {s} spells {whoS}{fromZS}", false)
-      | none, none, .hasSubtype (.literal s) => (s!"{s} spells {whoS}{fromZS}", false)
-      | none, none, .hasType t => (s!"{t} spells {whoS}{fromZS}", false)
-      | none, none, .hasSupertype s => (s!"{s} spells {whoS}{fromZS}", false)
-      | none, none, .not (.hasType .creature) => (s!"Noncreature spells {whoS}{fromZS}", false)
-      | none, none, .any #[.hasType .instant, .hasType .sorcery] =>
-        (s!"Instant and sorcery spells {whoS}{fromZS}", false)
-      | none, none, .all #[.any #[.hasType .instant, .hasType .sorcery], .stat .manaValue .ge (.const n)] =>
-        (s!"Instant and sorcery spells {whoS}{fromZS} with mana value {n} or greater", false)
-      | _, _, _ =>
-        let fromS := match notFrom? with
-          | some z => s!" from anywhere other than your {z.englishName}"
-          | none => fromZS
-        let predEmpty := pred == ObjectPred.all #[] || pred == ObjectPred.anyObject
-        match nth? with
-        | some n =>
-          let ord := if n == 1 then "first" else s!"{n}th"
-          let pS := if predEmpty then "" else s!"{toOracleStr pred { ctx with plural := false, capitalize := false }} "
-          (s!"The {ord} {pS}spell {whoS}{fromS} each turn", true)
-        | none =>
-          if predEmpty then (s!"Spells {whoS}{fromS}", false)
-          else
-            let pS := toOracleStr pred { ctx with plural := false, capitalize := true }
-            (s!"{pS} spells {whoS}{fromS}", false)
+    s!"{prefixS}you may pay \{0} rather than pay the equip cost of the first equip ability you activate each turn."
+  | some .powerUp, none, none, .reduceGeneric (.const n) =>
+    let (scS, _) := renderScopeSubject ctx sc
+    wrapCostModCond ctx cond? s!"Power-up abilities of {scS} cost \{{n.toNat}} less to activate."
+  | _, _, _, _ =>
+    let (scS, _) := renderScopeSubject ctx sc
+    let kindPlural := match tag? with
+      | some t => s!"{activationTagWord t} abilities"
+      | none => "activated abilities"
+    let kindSing := match tag? with
+      | some t => s!"{activationTagWord t} ability"
+      | none => "activated ability"
+    let (head, isSing) := match nth? with
+      | some 1 => (s!"The first {kindSing} of {scS}", true)
+      | some n => (s!"The {n}th {kindSing} of {scS}", true)
+      | none => (s!"{capitalizeAscii kindPlural} of {scS}", false)
+    let tgtS := match tgt? with
+      | some (.sameAs .this) => " that target this permanent"
+      | some p => s!" that target {toOracleStr p { ctx with capitalize := false }}"
+      | none => ""
+    let turnS := if nth?.isSome then " each turn" else ""
     let verb := if isSing then "costs" else "cost"
-    let eminPrefix := if isEminence then "Eminence — " else ""
-    let eminSuffix :=
-      if isEminence then " as long as this creature is in the command zone or on the battlefield"
-      else ""
-    let core := s!"{subj} {verb} {amtSym} {dir} to cast{whereClause}{eminSuffix}."
-    s!"{eminPrefix}{wrapCond core}"
-  | .abilities _ tag? sc tgt? nth?, mod =>
-    match tag?, tgt?, nth?, mod with
-    | some (.equip _), some (.sameAs .this), none, .reduceGeneric (.const n) =>
-      wrapCond s!"Equip abilities you activate that target this creature cost \{{n.toNat}} less to activate."
-    | some (.equip _), none, some 1, .alternativeFree =>
-      let prefixS := match cond? with
-        | some c => s!"As long as {renderConditionClause ctx c}, "
-        | none => ""
-      s!"{prefixS}you may pay \{0} rather than pay the equip cost of the first equip ability you activate each turn."
-    | some .powerUp, none, none, .reduceGeneric (.const n) =>
-      let (scS, _) := renderScopeSubject ctx sc
-      wrapCond s!"Power-up abilities of {scS} cost \{{n.toNat}} less to activate."
-    | _, _, _, _ =>
-      let (scS, _) := renderScopeSubject ctx sc
-      let kindPlural := match tag? with
-        | some t => s!"{activationTagWord t} abilities"
-        | none => "activated abilities"
-      let kindSing := match tag? with
-        | some t => s!"{activationTagWord t} ability"
-        | none => "activated ability"
-      let (head, isSing) := match nth? with
-        | some 1 => (s!"The first {kindSing} of {scS}", true)
-        | some n => (s!"The {n}th {kindSing} of {scS}", true)
-        | none => (s!"{capitalizeAscii kindPlural} of {scS}", false)
-      let tgtS := match tgt? with
-        | some (.sameAs .this) => " that target this permanent"
-        | some p => s!" that target {toOracleStr p { ctx with capitalize := false }}"
-        | none => ""
-      let turnS := if nth?.isSome then " each turn" else ""
-      let verb := if isSing then "costs" else "cost"
-      let tail := match mod with
-        | .reduceGeneric (.const n) => s!"{verb} \{{n.toNat}} less to activate."
-        | .reduceGeneric v => s!"{verb} \{X} less to activate, where X is {toOracleStr v { ctx with capitalize := false }}."
-        | .increaseGeneric (.const n) => s!"{verb} \{{n.toNat}} more to activate."
-        | .increaseGeneric v => s!"{verb} \{X} more to activate, where X is {toOracleStr v { ctx with capitalize := false }}."
-        | .alternativeFree =>
-          if isSing then "may be activated without paying its activation cost."
-          else "may be activated without paying their activation costs."
-        | .alternativeCost cs =>
-          s!"may be activated by paying {cs.toNotation}."
-      wrapCond s!"{head}{tgtS}{turnS} {tail}"
+    let tail := match mod with
+      | .reduceGeneric (.const n) => s!"{verb} \{{n.toNat}} less to activate."
+      | .reduceGeneric v => s!"{verb} \{X} less to activate, where X is {toOracleStr v { ctx with capitalize := false }}."
+      | .increaseGeneric (.const n) => s!"{verb} \{{n.toNat}} more to activate."
+      | .increaseGeneric v => s!"{verb} \{X} more to activate, where X is {toOracleStr v { ctx with capitalize := false }}."
+      | .alternativeFree =>
+        if isSing then "may be activated without paying its activation cost."
+        else "may be activated without paying their activation costs."
+      | .alternativeCost cs =>
+        s!"may be activated by paying {cs.toNotation}."
+    wrapCostModCond ctx cond? s!"{head}{tgtS}{turnS} {tail}"
+
+def renderCostMod (ctx : PrintCtx) (cond? : Option Condition) (tgt : CostTargetSpec)
+    (mod : CostModification) : String :=
+  match tgt with
+  | .thisSpell => renderThisSpellCostMod ctx cond? mod
+  | .spells caster pred nth? notFrom? az fromZ? yourTurn once =>
+    renderSpellsCostMod ctx cond? caster pred nth? notFrom? az fromZ? yourTurn once mod
+  | .abilities _ tag? sc tgt? nth? =>
+    renderAbilitiesCostMod ctx cond? tag? sc tgt? nth? mod
 
 def renderEnchant (ctx : PrintCtx) (slot : TargetSlot) : String :=
   match slot.domain with

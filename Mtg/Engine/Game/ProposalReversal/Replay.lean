@@ -354,129 +354,159 @@ private def ensurePayloadCause (minPostCkptEffId : Nat) (ro : ObjectId → Objec
   | _ =>
     (gCur.record ev.toGameEvent, liveMap, effRev, matIds)
 
+@[noinline] private def replayKeptZoneMoved
+    (fullKeptStream : Array (Bool × CheckpointReplayEvent))
+    (revMap : Array (ObjectId × ObjectId)) (minPostCkptEffId : Nat)
+    (fromAction : Bool) (st : ReplayStepState) (t : Nat)
+    (before after : EventObject) (fromZ toZ : Zone) (verb : ZoneVerb)
+    (actor : Option PlayerId) (entersWith : CounterBag)
+    (libPos : Option LibraryPosition) (cause : EventCause) (batch : Option BatchId) :
+    ReplayStepState :=
+  let (gCur, liveMap, effRev, matIds) := st
+  let ro := replayRoWith revMap liveMap gCur
+  let beforeBase := remapProposalEventObjNoId ro before
+  let (b', remapped, hasLiveOrig) :=
+    match beforeBase.id with
+    | some bid =>
+      let origId := ro bid
+      let followed := gCur.followMoved origId
+      let resolvedObj? :=
+        (if followed != origId then gCur.findObject? followed else none).orElse
+          (fun _ => gCur.findObject? origId)
+      match resolvedObj? with
+      | some origObj =>
+        let liveId := origObj.id
+        let bRemap :=
+          if liveId == bid && origObj.zone == beforeBase.zone then beforeBase
+          else { beforeBase with id := some liveId, zone := origObj.zone }
+        (bRemap, liveId != bid, true)
+      | none =>
+        (if origId == bid then beforeBase else { beforeBase with id := some origId },
+          origId != bid, false)
+    | none => (beforeBase, false, true)
+  if !fromAction && before.id.isSome && !hasLiveOrig then
+    st
+  else
+    let destDeparted : Bool :=
+      match toZ with
+      | .outside _ => false
+      | .library p | .hand p | .graveyard p =>
+        (gCur.player p).leftTheGame || (gCur.player after.owner).leftTheGame
+      | .battlefield | .stack =>
+        (gCur.player after.owner).leftTheGame ||
+          after.controller.any (fun c => (gCur.player c).leftTheGame)
+      | .exile | .command | .ante =>
+        (gCur.player after.owner).leftTheGame
+    if destDeparted then
+      st
+    else
+      let rawSourceOnBattlefield := fromZ == .battlefield
+      let (cause', effRev1) := ensureRulesCause minPostCkptEffId ro gCur effRev cause
+      let afterBase := remapProposalEventObjNoId ro after
+      let (after', liveMap') :=
+        if after.id == before.id then
+          let lm1 :=
+            match before.id, b'.id with
+            | some bid, some liveId =>
+              let r1 := resolveProposalRevId revMap bid
+              if liveId != resolveProposalRevId liveMap r1 then
+                liveMap.push (r1, liveId)
+              else liveMap
+            | _, _ => liveMap
+          ({ afterBase with id := b'.id }, lm1)
+        else
+          match after.id with
+          | some rawAfterId =>
+            let (freshAfterId, lm1) := replayMintObjId revMap gCur liveMap rawAfterId
+            ({ afterBase with id := some freshAfterId }, lm1)
+          | none => (afterBase, liveMap)
+      let fromZ' := if hasLiveOrig && before.id.isSome then b'.zone else fromZ
+      let gCur := queueUnreturnedLinked fullKeptStream revMap liveMap' batch b' fromZ' toZ rawSourceOnBattlefield gCur
+      let gCur :=
+        match b'.id with
+        | some oid =>
+          if remapped && hasLiveOrig && fromZ' != toZ then
+            cleanupRemappedLeavingId oid cause' gCur
+          else gCur
+        | none => gCur
+      let gNext :=
+        gCur.record (.rules t (.zone (.moved b' after' fromZ' toZ verb actor entersWith libPos)) cause' batch)
+      (gNext, liveMap', effRev1, matIds)
+
+@[noinline] private def replayKeptZoneCreated
+    (revMap : Array (ObjectId × ObjectId)) (minPostCkptEffId : Nat)
+    (st : ReplayStepState) (t : Nat)
+    (obj : EventObject) (ctrl : PlayerId) (cause : EventCause) (batch : Option BatchId) :
+    ReplayStepState :=
+  let (gCur, liveMap, effRev, matIds) := st
+  let ro := replayRoWith revMap liveMap gCur
+  if (gCur.player obj.owner).leftTheGame || (gCur.player ctrl).leftTheGame ||
+      obj.controller.any (fun c => (gCur.player c).leftTheGame) then
+    st
+  else
+    let (cause', effRev1) := ensureRulesCause minPostCkptEffId ro gCur effRev cause
+    let objBase := remapProposalEventObjNoId ro obj
+    let (obj', liveMap') :=
+      match obj.id with
+      | some rawId =>
+        let (freshId, lm1) := replayMintObjId revMap gCur liveMap rawId
+        ({ objBase with id := some freshId }, lm1)
+      | none => (objBase, liveMap)
+    (gCur.record (.rules t (.zone (.created obj' ctrl)) cause' batch), liveMap', effRev1, matIds)
+
+@[noinline] private def replayKeptZoneCeased
+    (fullKeptStream : Array (Bool × CheckpointReplayEvent))
+    (revMap : Array (ObjectId × ObjectId)) (minPostCkptEffId : Nat)
+    (fromAction : Bool) (st : ReplayStepState) (t : Nat)
+    (obj : EventObject) (cause : EventCause) (batch : Option BatchId) :
+    ReplayStepState :=
+  let (gCur, liveMap, effRev, matIds) := st
+  let ro := replayRoWith revMap liveMap gCur
+  let objBase := remapProposalEventObjNoId ro obj
+  match objBase.id with
+  | none =>
+    let (cause', effRev1) := ensureRulesCause minPostCkptEffId ro gCur effRev cause
+    (gCur.record (.rules t (.zone (.ceasedToExist objBase)) cause' batch), liveMap, effRev1, matIds)
+  | some oid =>
+    let rawSourceOnBattlefield := obj.zone == .battlefield
+    let origId := ro oid
+    let followed := gCur.followMoved origId
+    let resolvedObj? :=
+      (if followed != origId then gCur.findObject? followed else none).orElse
+        (fun _ => gCur.findObject? origId)
+    match resolvedObj? with
+    | none =>
+      if fromAction then
+        let (cause', effRev1) := ensureRulesCause minPostCkptEffId ro gCur effRev cause
+        (gCur.record (.rules t (.zone (.ceasedToExist { objBase with id := some origId })) cause' batch),
+          liveMap, effRev1, matIds)
+      else st
+    | some origObj =>
+      let (cause', effRev1) := ensureRulesCause minPostCkptEffId ro gCur effRev cause
+      let liveId := origObj.id
+      let obj' :=
+        if liveId == oid && origObj.zone == objBase.zone then objBase
+        else { objBase with id := some liveId, zone := origObj.zone }
+      let gCur := queueUnreturnedLinked fullKeptStream revMap liveMap batch obj' origObj.zone (.outside origObj.owner) rawSourceOnBattlefield gCur
+      let gCur :=
+        if liveId == oid then gCur
+        else cleanupRemappedLeavingId liveId cause' gCur
+      (gCur.record (.rules t (.zone (.ceasedToExist obj')) cause' batch), liveMap, effRev1, matIds)
+
 @[noinline] private def replayKeptZoneEvent
     (fullKeptStream : Array (Bool × CheckpointReplayEvent))
     (revMap : Array (ObjectId × ObjectId)) (minPostCkptEffId : Nat)
     (fromAction : Bool) (st : ReplayStepState) (t : Nat)
     (ze : ZoneEvent) (cause : EventCause) (batch : Option BatchId) :
     ReplayStepState :=
-  let (gCur, liveMap, effRev, matIds) := st
-  let ro := replayRoWith revMap liveMap gCur
   match ze with
   | .moved before after fromZ toZ verb actor entersWith libPos =>
-    let beforeBase := remapProposalEventObjNoId ro before
-    let (b', remapped, hasLiveOrig) :=
-      match beforeBase.id with
-      | some bid =>
-        let origId := ro bid
-        let followed := gCur.followMoved origId
-        let resolvedObj? :=
-          (if followed != origId then gCur.findObject? followed else none).orElse
-            (fun _ => gCur.findObject? origId)
-        match resolvedObj? with
-        | some origObj =>
-          let liveId := origObj.id
-          let bRemap :=
-            if liveId == bid && origObj.zone == beforeBase.zone then beforeBase
-            else { beforeBase with id := some liveId, zone := origObj.zone }
-          (bRemap, liveId != bid, true)
-        | none =>
-          (if origId == bid then beforeBase else { beforeBase with id := some origId },
-            origId != bid, false)
-      | none => (beforeBase, false, true)
-    if !fromAction && before.id.isSome && !hasLiveOrig then
-      st
-    else
-      let destDeparted : Bool :=
-        match toZ with
-        | .outside _ => false
-        | .library p | .hand p | .graveyard p =>
-          (gCur.player p).leftTheGame || (gCur.player after.owner).leftTheGame
-        | .battlefield | .stack =>
-          (gCur.player after.owner).leftTheGame ||
-            after.controller.any (fun c => (gCur.player c).leftTheGame)
-        | .exile | .command | .ante =>
-          (gCur.player after.owner).leftTheGame
-      if destDeparted then
-        st
-      else
-        let rawSourceOnBattlefield := fromZ == .battlefield
-        let (cause', effRev1) := ensureRulesCause minPostCkptEffId ro gCur effRev cause
-        let afterBase := remapProposalEventObjNoId ro after
-        let (after', liveMap') :=
-          if after.id == before.id then
-            let lm1 :=
-              match before.id, b'.id with
-              | some bid, some liveId =>
-                let r1 := resolveProposalRevId revMap bid
-                if liveId != resolveProposalRevId liveMap r1 then
-                  liveMap.push (r1, liveId)
-                else liveMap
-              | _, _ => liveMap
-            ({ afterBase with id := b'.id }, lm1)
-          else
-            match after.id with
-            | some rawAfterId =>
-              let (freshAfterId, lm1) := replayMintObjId revMap gCur liveMap rawAfterId
-              ({ afterBase with id := some freshAfterId }, lm1)
-            | none => (afterBase, liveMap)
-        let fromZ' := if hasLiveOrig && before.id.isSome then b'.zone else fromZ
-        let gCur := queueUnreturnedLinked fullKeptStream revMap liveMap' batch b' fromZ' toZ rawSourceOnBattlefield gCur
-        let gCur :=
-          match b'.id with
-          | some oid =>
-            if remapped && hasLiveOrig && fromZ' != toZ then
-              cleanupRemappedLeavingId oid cause' gCur
-            else gCur
-          | none => gCur
-        let gNext :=
-          gCur.record (.rules t (.zone (.moved b' after' fromZ' toZ verb actor entersWith libPos)) cause' batch)
-        (gNext, liveMap', effRev1, matIds)
+    replayKeptZoneMoved fullKeptStream revMap minPostCkptEffId fromAction st t
+      before after fromZ toZ verb actor entersWith libPos cause batch
   | .created obj ctrl =>
-    if (gCur.player obj.owner).leftTheGame || (gCur.player ctrl).leftTheGame ||
-        obj.controller.any (fun c => (gCur.player c).leftTheGame) then
-      st
-    else
-      let (cause', effRev1) := ensureRulesCause minPostCkptEffId ro gCur effRev cause
-      let objBase := remapProposalEventObjNoId ro obj
-      let (obj', liveMap') :=
-        match obj.id with
-        | some rawId =>
-          let (freshId, lm1) := replayMintObjId revMap gCur liveMap rawId
-          ({ objBase with id := some freshId }, lm1)
-        | none => (objBase, liveMap)
-      (gCur.record (.rules t (.zone (.created obj' ctrl)) cause' batch), liveMap', effRev1, matIds)
+    replayKeptZoneCreated revMap minPostCkptEffId st t obj ctrl cause batch
   | .ceasedToExist obj =>
-    let objBase := remapProposalEventObjNoId ro obj
-    match objBase.id with
-    | none =>
-      let (cause', effRev1) := ensureRulesCause minPostCkptEffId ro gCur effRev cause
-      (gCur.record (.rules t (.zone (.ceasedToExist objBase)) cause' batch), liveMap, effRev1, matIds)
-    | some oid =>
-      let rawSourceOnBattlefield := obj.zone == .battlefield
-      let origId := ro oid
-      let followed := gCur.followMoved origId
-      let resolvedObj? :=
-        (if followed != origId then gCur.findObject? followed else none).orElse
-          (fun _ => gCur.findObject? origId)
-      match resolvedObj? with
-      | none =>
-        if fromAction then
-          let (cause', effRev1) := ensureRulesCause minPostCkptEffId ro gCur effRev cause
-          (gCur.record (.rules t (.zone (.ceasedToExist { objBase with id := some origId })) cause' batch),
-            liveMap, effRev1, matIds)
-        else st
-      | some origObj =>
-        let (cause', effRev1) := ensureRulesCause minPostCkptEffId ro gCur effRev cause
-        let liveId := origObj.id
-        let obj' :=
-          if liveId == oid && origObj.zone == objBase.zone then objBase
-          else { objBase with id := some liveId, zone := origObj.zone }
-        let gCur := queueUnreturnedLinked fullKeptStream revMap liveMap batch obj' origObj.zone (.outside origObj.owner) rawSourceOnBattlefield gCur
-        let gCur :=
-          if liveId == oid then gCur
-          else cleanupRemappedLeavingId liveId cause' gCur
-        (gCur.record (.rules t (.zone (.ceasedToExist obj')) cause' batch), liveMap, effRev1, matIds)
+    replayKeptZoneCeased fullKeptStream revMap minPostCkptEffId fromAction st t obj cause batch
 
 @[noinline] private def replayKeptPlayerEvent (revMap : Array (ObjectId × ObjectId))
     (minPostCkptEffId : Nat) (fromAction : Bool) (st : ReplayStepState) (t : Nat)
@@ -607,52 +637,58 @@ private def ensurePayloadCause (minPostCkptEffId : Nat) (ro : ObjectId → Objec
     (gCur.record (.rules t (.damage de') cause' batch), liveMap, effRev1, matIds)
   | _ => st
 
-@[noinline] private def replayKeptCastStackCombatEvent (revMap : Array (ObjectId × ObjectId))
+@[noinline] private def replayKeptCastEvent (revMap : Array (ObjectId × ObjectId))
+    (minPostCkptEffId : Nat) (st : ReplayStepState) (t : Nat)
+    (ce : CastEvent) (cause : EventCause) (batch : Option BatchId) :
+    ReplayStepState :=
+  let (gCur, liveMap, effRev, matIds) := st
+  let ro := replayRoWith revMap liveMap gCur
+  match ce with
+  | .abilityActivated ability source player kind =>
+    if (gCur.player player).leftTheGame then st
+    else
+      let (cause', effRev1) := ensureRulesCause minPostCkptEffId ro gCur effRev cause
+      let source' := remapProposalEventObj ro source
+      let (ability', liveMap') :=
+        match kind with
+        | .nonMana .. =>
+          if !matIds.contains ability then
+            replayMintObjId revMap gCur liveMap ability
+          else
+            (ro ability, liveMap)
+        | .mana .. => (ro ability, liveMap)
+      (gCur.record (.rules t (.cast (.abilityActivated ability' source' player kind)) cause' batch),
+        liveMap', effRev1, matIds)
+  | .proposed obj p fz way =>
+    let (cause', effRev1) := ensureRulesCause minPostCkptEffId ro gCur effRev cause
+    (gCur.record (.rules t (.cast (.proposed (ro obj) p fz way)) cause' batch), liveMap, effRev1, matIds)
+  | .announced obj modes x costs =>
+    let (cause', effRev1) := ensureRulesCause minPostCkptEffId ro gCur effRev cause
+    let costs' := costs.map fun
+      | .teamwork ids => .teamwork (ids.map ro)
+      | .behold id => .behold (ro id)
+      | .sacrifice id => .sacrifice (ro id)
+      | .discard id => .discard (ro id)
+      | .sneak ret atk => .sneak (ro ret) (atk.map (remapProposalAttackTarget ro))
+      | .beamMeUp id => .beamMeUp (ro id)
+      | c => c
+    (gCur.record (.rules t (.cast (.announced (ro obj) modes x costs')) cause' batch), liveMap, effRev1, matIds)
+  | .targeted obj tgts div sk =>
+    let (cause', effRev1) := ensureRulesCause minPostCkptEffId ro gCur effRev cause
+    (gCur.record (.rules t (.cast (.targeted (ro obj) (tgts.map (remapProposalTarget ro)) div sk)) cause' batch),
+      liveMap, effRev1, matIds)
+  | .spellCast eo p fz =>
+    let (cause', effRev1) := ensureRulesCause minPostCkptEffId ro gCur effRev cause
+    (gCur.record (.rules t (.cast (.spellCast (remapProposalEventObj ro eo) p fz)) cause' batch),
+      liveMap, effRev1, matIds)
+
+@[noinline] private def replayKeptTriggerQueueOrStackEvent (revMap : Array (ObjectId × ObjectId))
     (minPostCkptEffId : Nat) (st : ReplayStepState) (t : Nat)
     (r : RulesEvent) (cause : EventCause) (batch : Option BatchId) :
     ReplayStepState :=
   let (gCur, liveMap, effRev, matIds) := st
   let ro := replayRoWith revMap liveMap gCur
   match r with
-  | .cast ce =>
-    match ce with
-    | .abilityActivated ability source player kind =>
-      if (gCur.player player).leftTheGame then st
-      else
-        let (cause', effRev1) := ensureRulesCause minPostCkptEffId ro gCur effRev cause
-        let source' := remapProposalEventObj ro source
-        let (ability', liveMap') :=
-          match kind with
-          | .nonMana .. =>
-            if !matIds.contains ability then
-              replayMintObjId revMap gCur liveMap ability
-            else
-              (ro ability, liveMap)
-          | .mana .. => (ro ability, liveMap)
-        (gCur.record (.rules t (.cast (.abilityActivated ability' source' player kind)) cause' batch),
-          liveMap', effRev1, matIds)
-    | .proposed obj p fz way =>
-      let (cause', effRev1) := ensureRulesCause minPostCkptEffId ro gCur effRev cause
-      (gCur.record (.rules t (.cast (.proposed (ro obj) p fz way)) cause' batch), liveMap, effRev1, matIds)
-    | .announced obj modes x costs =>
-      let (cause', effRev1) := ensureRulesCause minPostCkptEffId ro gCur effRev cause
-      let costs' := costs.map fun
-        | .teamwork ids => .teamwork (ids.map ro)
-        | .behold id => .behold (ro id)
-        | .sacrifice id => .sacrifice (ro id)
-        | .discard id => .discard (ro id)
-        | .sneak ret atk => .sneak (ro ret) (atk.map (remapProposalAttackTarget ro))
-        | .beamMeUp id => .beamMeUp (ro id)
-        | c => c
-      (gCur.record (.rules t (.cast (.announced (ro obj) modes x costs')) cause' batch), liveMap, effRev1, matIds)
-    | .targeted obj tgts div sk =>
-      let (cause', effRev1) := ensureRulesCause minPostCkptEffId ro gCur effRev cause
-      (gCur.record (.rules t (.cast (.targeted (ro obj) (tgts.map (remapProposalTarget ro)) div sk)) cause' batch),
-        liveMap, effRev1, matIds)
-    | .spellCast eo p fz =>
-      let (cause', effRev1) := ensureRulesCause minPostCkptEffId ro gCur effRev cause
-      (gCur.record (.rules t (.cast (.spellCast (remapProposalEventObj ro eo) p fz)) cause' batch),
-        liveMap, effRev1, matIds)
   | .triggerQueue tqe =>
     match tqe with
     | .putOnStack stackObj source ctrl spec =>
@@ -696,6 +732,15 @@ private def ensurePayloadCause (minPostCkptEffId : Nat) (ro : ObjectId → Objec
       let (cause', effRev1) := ensureRulesCause minPostCkptEffId ro gCur effRev cause
       (gCur.record (.rules t (.stackObject (.removedOnResolution (remapProposalEventObj ro eo))) cause' batch),
         liveMap, effRev1, matIds)
+  | _ => st
+
+@[noinline] private def replayKeptCombatEffDelayedEvent (revMap : Array (ObjectId × ObjectId))
+    (minPostCkptEffId : Nat) (st : ReplayStepState) (t : Nat)
+    (r : RulesEvent) (cause : EventCause) (batch : Option BatchId) :
+    ReplayStepState :=
+  let (gCur, liveMap, effRev, matIds) := st
+  let ro := replayRoWith revMap liveMap gCur
+  match r with
   | .combat cbe =>
     let (cause', effRev1) := ensureRulesCause minPostCkptEffId ro gCur effRev cause
     let cbe' : CombatEvent :=
@@ -752,6 +797,18 @@ private def ensurePayloadCause (minPostCkptEffId : Nat) (ro : ObjectId → Objec
   | other =>
     let (cause', effRev1) := ensureRulesCause minPostCkptEffId ro gCur effRev cause
     (gCur.record (.rules t other cause' batch), liveMap, effRev1, matIds)
+
+@[noinline] private def replayKeptCastStackCombatEvent (revMap : Array (ObjectId × ObjectId))
+    (minPostCkptEffId : Nat) (st : ReplayStepState) (t : Nat)
+    (r : RulesEvent) (cause : EventCause) (batch : Option BatchId) :
+    ReplayStepState :=
+  match r with
+  | .cast ce =>
+    replayKeptCastEvent revMap minPostCkptEffId st t ce cause batch
+  | .triggerQueue _ | .stackObject _ =>
+    replayKeptTriggerQueueOrStackEvent revMap minPostCkptEffId st t r cause batch
+  | _ =>
+    replayKeptCombatEffDelayedEvent revMap minPostCkptEffId st t r cause batch
 
 /-- Step one `CheckpointReplayEvent` inside `replayKeptStreamCore` (CR 734.1–734.2 /
 800.4a). -/

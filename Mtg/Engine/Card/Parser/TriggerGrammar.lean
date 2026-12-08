@@ -291,8 +291,8 @@ private abbrev AtomicTriggerResult :=
     some (.playLand who, .perOccurrence, .unlimited, #[.battlefield])
   | _ => none
 
-@[noinline] private def parsePlayerLedVerbTrigger? (who : PlayerFilter)
-    (rSl : LowerSlice) (cardName : String) : Option AtomicTriggerResult := Id.run do
+@[noinline] private def parsePlayerLedDrawDiscardCopyPlayTrigger? (who : PlayerFilter)
+    (rSl : LowerSlice) : Option AtomicTriggerResult := Id.run do
   if let some drawStr := (rSl.dropPrefixLow? "draw ").orElse (fun _ => rSl.dropPrefixLow? "draws ") then
     if let some coreTurn := (dropSuffixCI? drawStr " in a turn").orElse (fun _ => dropSuffixCI? drawStr " each turn") then
       if let some afterPoss := (dropPrefixCI? coreTurn "your ").orElse (fun _ => dropPrefixCI? coreTurn "their ") then
@@ -328,6 +328,10 @@ private abbrev AtomicTriggerResult :=
         (.castSpell who .anyObject (fromZone? := some z))
         (.zoneChange (.hasType .land) (.ofZone z) (.ofZone .battlefield) (some .playLand) (some who))
       return some (pat, .perOccurrence, .unlimited, #[.battlefield])
+  return none
+
+@[noinline] private def parsePlayerLedBoardManaTrigger? (who : PlayerFilter)
+    (rSl : LowerSlice) (cardName : String) : Option AtomicTriggerResult := Id.run do
   if let some exStr := (rSl.dropPrefixLow? "exert ").orElse (fun _ => rSl.dropPrefixLow? "exerts ") then
     if let some (pred, isBatch) := parseTriggerSubjectPred? exStr cardName then
       return some (.exerts pred, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
@@ -365,6 +369,10 @@ private abbrev AtomicTriggerResult :=
       (fun _ => rSl.dropPrefixLow? "activates an ability of ") then
     if let some (pred, _) := parseTriggerSubjectPred? srcStr cardName then
       return some (.activateAbility who pred .any, .perOccurrence, .unlimited, #[.battlefield])
+  return none
+
+@[noinline] private def parsePlayerLedAttackCounterTrigger? (who : PlayerFilter)
+    (rSl : LowerSlice) (cardName : String) : Option AtomicTriggerResult := Id.run do
   if let some atkRest0 := (rSl.dropPrefixLow? "attack with ").orElse (fun _ => rSl.dropPrefixLow? "attacks with ") then
     let (atkRest, firstTimeLimit) : String × TriggerLimit :=
       match dropSuffixCI? atkRest0 " for the first time each turn" with
@@ -402,6 +410,12 @@ private abbrev AtomicTriggerResult :=
       if let some (pred, subjBatch) := parseTriggerSubjectPred? subjPart cardName then
         return some (.putCounters (some who) kind? pred, if isBatch || subjBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
   return none
+
+@[noinline] private def parsePlayerLedVerbTrigger? (who : PlayerFilter)
+    (rSl : LowerSlice) (cardName : String) : Option AtomicTriggerResult :=
+  (parsePlayerLedDrawDiscardCopyPlayTrigger? who rSl).orElse fun _ =>
+  (parsePlayerLedBoardManaTrigger? who rSl cardName).orElse fun _ =>
+  parsePlayerLedAttackCounterTrigger? who rSl cardName
 
 @[noinline] private def parsePlayerLedTrigger?
     (recParse : String → String → Option AtomicTriggerResult)
