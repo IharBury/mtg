@@ -127,6 +127,104 @@ private structure PredPartAcc where
       headNoun ++ acc.ctrlSuffix ++ zoneSuffix ++ withSuffix ++ withoutSuffix ++ acc.thatClauses
   String.intercalate " " (parts.filter (!·.isEmpty))
 
+@[noinline] private def printValueAggregate (op : AggOp) (metric : ObjectMetric)
+    (objsS : String) : String :=
+  match op, metric with
+  | .count, _ => s!"the number of {objsS}"
+  | .sum, .stat k => s!"the total {k.oracleWord} of {objsS}"
+  | .sum, .counterCount (some k) => s!"the total number of {k.oracleName} counters on {objsS}"
+  | .sum, _ => s!"the total among {objsS}"
+  | .max, .stat k => s!"the greatest {k.oracleWord} among {objsS}"
+  | .min, .stat k => s!"the least {k.oracleWord} among {objsS}"
+  | .countDistinct, .stat k => s!"the number of different {k.pluralOracleWord} among {objsS}"
+  | .countDistinct, .name => s!"the number of differently named {objsS}"
+  | .max, _ => s!"the greatest value among {objsS}"
+  | .min, _ => s!"the least value among {objsS}"
+  | .countDistinct, _ => s!"the number of different values among {objsS}"
+
+@[noinline] private def printValuePlayerMetric (m : PlayerMetric) (isYou : Bool)
+    (poss subj : String) : String :=
+  match m with
+  | .one => s!"the number of players matching {subj}"
+  | .life => s!"{poss} life total"
+  | .handSize => s!"the number of cards in {poss} hand"
+  | .librarySize => s!"the number of cards in {poss} library"
+  | .graveyardSize => s!"the number of cards in {poss} graveyard"
+  | .landsPlayedThisTurn =>
+    if isYou then "the number of lands you've played this turn"
+    else s!"the number of lands {subj} played this turn"
+  | .spellsCastThisTurn =>
+    if isYou then "the number of spells you've cast this turn"
+    else s!"the number of spells {subj} cast this turn"
+  | .cardsDrawnThisTurn =>
+    if isYou then "the number of cards you've drawn this turn"
+    else s!"the number of cards {subj} drew this turn"
+  | .cardsDiscardedThisTurn =>
+    if isYou then "the number of cards you've discarded this turn"
+    else s!"the number of cards {subj} discarded this turn"
+  | .cardsMilledThisTurn =>
+    if isYou then "the number of cards put into your graveyard from your library this turn"
+    else s!"the number of cards put into {poss} graveyard from {poss} library this turn"
+  | .otherSpellsManaValueThisTurn =>
+    if isYou then "the total mana value of other spells you've cast this turn"
+    else s!"the total mana value of other spells {subj} cast this turn"
+  | .lifeGainedThisTurn => s!"the amount of life {subj} gained this turn"
+  | .lifeLostThisTurn => s!"the amount of life {subj} lost this turn"
+  | .unspentMana =>
+    if isYou then "the amount of unspent mana you have"
+    else s!"the amount of unspent mana {subj} has"
+  | .poisonCounters =>
+    if isYou then "the number of poison counters you have"
+    else s!"the number of poison counters {subj} has"
+  | .opponentsCount =>
+    if isYou then "the number of opponents you have"
+    else s!"the number of opponents {subj} has"
+  | .dilemmasFacedThisTurn =>
+    if isYou then "the number of dilemmas you've faced this turn"
+    else s!"the number of dilemmas {subj} faced this turn"
+  | .spellsCastThisGame =>
+    if isYou then "the number of spells you've cast this game"
+    else s!"the number of spells {subj} cast this game"
+  | .extraTurnsBegunThisGame =>
+    if isYou then "the number of extra turns you've begun this game"
+    else s!"the number of extra turns {subj} begun this game"
+  | .opponentsAttackedThisTurn =>
+    if isYou then "the number of opponents you attacked this turn"
+    else s!"the number of opponents {subj} attacked this turn"
+  | .opponentsAttackedThisCombat =>
+    if isYou then "the number of opponents you attacked this combat"
+    else s!"the number of opponents {subj} attacked this combat"
+  | .speed =>
+    if isYou then "your speed" else s!"{poss} speed"
+  | .startingDeckSize =>
+    if isYou then "the number of cards in your starting deck"
+    else s!"the number of cards in {poss} starting deck"
+  | .counterCount k =>
+    if isYou then s!"the number of {k.oracleName} counters you have"
+    else s!"the number of {k.oracleName} counters {subj} has"
+
+@[noinline] private def printValueCastCount (k : CastCountKind) (objS : String) : String :=
+  match k with
+  | .kicked => s!"the number of times {objS} was kicked"
+  | .squad => s!"the number of times {objS}'s squad cost was paid"
+  | .replicate => s!"the number of times {objS}'s replicate cost was paid"
+  | .modesChosen => s!"the number of times you chose a mode for {objS}"
+  | .storm => s!"the number of spells cast before {objS} this turn"
+
+@[noinline] private def printValueStepMetric : StepMetric → String
+  | .movedCount => "the number of cards moved this way"
+  | .createdCount => "the number of tokens created this way"
+  | .damageDealt => "the amount of damage dealt this way"
+  | .excessDamage => "the excess damage dealt this way"
+  | .lifeChanged => "that much life"
+  | .countersChanged => "the number of counters modified this way"
+  | .sumPower => "the total power of creatures affected this way"
+  | .chosenNumber => "the chosen number"
+  | .dieResult => "the result"
+  | .maxMovedPerPlayer => "the greatest number of cards a player discarded this way"
+  | .oddCount => "the number of odd results"
+  | .evenCount => "the number of even results"
+
 mutual
 
 private partial def printPlayerFilter (ctx : PrintCtx) (pf : PlayerFilter) : String :=
@@ -623,6 +721,29 @@ private partial def printObjectExpr (ctx : PrintCtx) : ObjectExpr → String
   | .diff a b =>
     s!"{printObjectExpr { ctx with capitalize := false } a} other than {printObjectExpr { ctx with capitalize := false } b}"
 
+@[noinline] private partial def printValueBinary (ctx : PrintCtx) (op : ArithOp)
+    (a b : ValueExpr) : String :=
+  match op, a, b with
+  | .mul, .const 2, x => s!"twice {printValueExpr { ctx with capitalize := false } x}"
+  | .divFloor, x, .const 2 =>
+    s!"half {printValueExpr { ctx with capitalize := false } x}, rounded down"
+  | .divCeil, x, .const 2 =>
+    s!"half {printValueExpr { ctx with capitalize := false } x}, rounded up"
+  | .add, a, b =>
+    s!"{printValueExpr { ctx with capitalize := false } a} plus {printValueExpr { ctx with capitalize := false } b}"
+  | .sub, a, b =>
+    s!"{printValueExpr { ctx with capitalize := false } a} minus {printValueExpr { ctx with capitalize := false } b}"
+  | .mul, a, b =>
+    s!"{printValueExpr { ctx with capitalize := false } a} times {printValueExpr { ctx with capitalize := false } b}"
+  | .divFloor, a, b =>
+    s!"{printValueExpr { ctx with capitalize := false } a} divided by {printValueExpr { ctx with capitalize := false } b}, rounded down"
+  | .divCeil, a, b =>
+    s!"{printValueExpr { ctx with capitalize := false } a} divided by {printValueExpr { ctx with capitalize := false } b}, rounded up"
+  | .max, a, b =>
+    s!"the greater of {printValueExpr { ctx with capitalize := false } a} and {printValueExpr { ctx with capitalize := false } b}"
+  | .min, a, b =>
+    s!"the lesser of {printValueExpr { ctx with capitalize := false } a} and {printValueExpr { ctx with capitalize := false } b}"
+
 private partial def printValueExpr (ctx : PrintCtx) : ValueExpr → String
   | .const n => toString n
   | .chosenX => "X"
@@ -633,28 +754,8 @@ private partial def printValueExpr (ctx : PrintCtx) : ValueExpr → String
     s!"the number of {k.oracleName} counters on {printObjectExpr { ctx with plural := false, capitalize := false } obj}"
   | .counterCount none obj =>
     s!"the number of counters on {printObjectExpr { ctx with plural := false, capitalize := false } obj}"
-  | .aggregate .count _ objs =>
-    s!"the number of {printObjectExpr { ctx with plural := true, capitalize := false } objs}"
-  | .aggregate .sum (.stat k) objs =>
-    s!"the total {k.oracleWord} of {printObjectExpr { ctx with plural := true, capitalize := false } objs}"
-  | .aggregate .sum (.counterCount (some k)) objs =>
-    s!"the total number of {k.oracleName} counters on {printObjectExpr { ctx with plural := true, capitalize := false } objs}"
-  | .aggregate .sum _ objs =>
-    s!"the total among {printObjectExpr { ctx with plural := true, capitalize := false } objs}"
-  | .aggregate .max (.stat k) objs =>
-    s!"the greatest {k.oracleWord} among {printObjectExpr { ctx with plural := true, capitalize := false } objs}"
-  | .aggregate .min (.stat k) objs =>
-    s!"the least {k.oracleWord} among {printObjectExpr { ctx with plural := true, capitalize := false } objs}"
-  | .aggregate .countDistinct (.stat k) objs =>
-    s!"the number of different {k.pluralOracleWord} among {printObjectExpr { ctx with plural := true, capitalize := false } objs}"
-  | .aggregate .countDistinct .name objs =>
-    s!"the number of differently named {printObjectExpr { ctx with plural := true, capitalize := false } objs}"
-  | .aggregate .max _ objs =>
-    s!"the greatest value among {printObjectExpr { ctx with plural := true, capitalize := false } objs}"
-  | .aggregate .min _ objs =>
-    s!"the least value among {printObjectExpr { ctx with plural := true, capitalize := false } objs}"
-  | .aggregate .countDistinct _ objs =>
-    s!"the number of different values among {printObjectExpr { ctx with plural := true, capitalize := false } objs}"
+  | .aggregate op metric objs =>
+    printValueAggregate op metric (printObjectExpr { ctx with plural := true, capitalize := false } objs)
   | .basicLandTypeCount objs =>
     s!"the number of basic land types among {printObjectExpr { ctx with plural := true, capitalize := false } objs}"
   | .cardTypeCount objs =>
@@ -667,64 +768,7 @@ private partial def printValueExpr (ctx : PrintCtx) : ValueExpr → String
     let isYou := who == .you
     let poss := if isYou then "your" else s!"{printPlayerExpr { ctx with capitalize := false } who}'s"
     let subj := if isYou then "you" else printPlayerExpr { ctx with capitalize := false } who
-    match m with
-    | .one => s!"the number of players matching {subj}"
-    | .life => s!"{poss} life total"
-    | .handSize => s!"the number of cards in {poss} hand"
-    | .librarySize => s!"the number of cards in {poss} library"
-    | .graveyardSize => s!"the number of cards in {poss} graveyard"
-    | .landsPlayedThisTurn =>
-      if isYou then "the number of lands you've played this turn"
-      else s!"the number of lands {subj} played this turn"
-    | .spellsCastThisTurn =>
-      if isYou then "the number of spells you've cast this turn"
-      else s!"the number of spells {subj} cast this turn"
-    | .cardsDrawnThisTurn =>
-      if isYou then "the number of cards you've drawn this turn"
-      else s!"the number of cards {subj} drew this turn"
-    | .cardsDiscardedThisTurn =>
-      if isYou then "the number of cards you've discarded this turn"
-      else s!"the number of cards {subj} discarded this turn"
-    | .cardsMilledThisTurn =>
-      if isYou then "the number of cards put into your graveyard from your library this turn"
-      else s!"the number of cards put into {poss} graveyard from {poss} library this turn"
-    | .otherSpellsManaValueThisTurn =>
-      if isYou then "the total mana value of other spells you've cast this turn"
-      else s!"the total mana value of other spells {subj} cast this turn"
-    | .lifeGainedThisTurn => s!"the amount of life {subj} gained this turn"
-    | .lifeLostThisTurn => s!"the amount of life {subj} lost this turn"
-    | .unspentMana =>
-      if isYou then "the amount of unspent mana you have"
-      else s!"the amount of unspent mana {subj} has"
-    | .poisonCounters =>
-      if isYou then "the number of poison counters you have"
-      else s!"the number of poison counters {subj} has"
-    | .opponentsCount =>
-      if isYou then "the number of opponents you have"
-      else s!"the number of opponents {subj} has"
-    | .dilemmasFacedThisTurn =>
-      if isYou then "the number of dilemmas you've faced this turn"
-      else s!"the number of dilemmas {subj} faced this turn"
-    | .spellsCastThisGame =>
-      if isYou then "the number of spells you've cast this game"
-      else s!"the number of spells {subj} cast this game"
-    | .extraTurnsBegunThisGame =>
-      if isYou then "the number of extra turns you've begun this game"
-      else s!"the number of extra turns {subj} begun this game"
-    | .opponentsAttackedThisTurn =>
-      if isYou then "the number of opponents you attacked this turn"
-      else s!"the number of opponents {subj} attacked this turn"
-    | .opponentsAttackedThisCombat =>
-      if isYou then "the number of opponents you attacked this combat"
-      else s!"the number of opponents {subj} attacked this combat"
-    | .speed =>
-      if isYou then "your speed" else s!"{poss} speed"
-    | .startingDeckSize =>
-      if isYou then "the number of cards in your starting deck"
-      else s!"the number of cards in {poss} starting deck"
-    | .counterCount k =>
-      if isYou then s!"the number of {k.oracleName} counters you have"
-      else s!"the number of {k.oracleName} counters {subj} has"
+    printValuePlayerMetric m isYou poss subj
   | .maxControlled who pred =>
     let whoS := printPlayerFilter { ctx with plural := false, capitalize := false } who
     let noun := printObjectPredParts { ctx with plural := true, capitalize := false } pred .battlefield
@@ -739,28 +783,9 @@ private partial def printValueExpr (ctx : PrintCtx) : ValueExpr → String
     s!"the amount of mana spent to cast {printObjectExpr { ctx with plural := false, capitalize := false } obj}"
   | .manaSpent obj true =>
     s!"the number of colors of mana spent to cast {printObjectExpr { ctx with plural := false, capitalize := false } obj}"
-  | .castCount .kicked obj =>
-    s!"the number of times {printObjectExpr { ctx with plural := false, capitalize := false } obj} was kicked"
-  | .castCount .squad obj =>
-    s!"the number of times {printObjectExpr { ctx with plural := false, capitalize := false } obj}'s squad cost was paid"
-  | .castCount .replicate obj =>
-    s!"the number of times {printObjectExpr { ctx with plural := false, capitalize := false } obj}'s replicate cost was paid"
-  | .castCount .modesChosen obj =>
-    s!"the number of times you chose a mode for {printObjectExpr { ctx with plural := false, capitalize := false } obj}"
-  | .castCount .storm obj =>
-    s!"the number of spells cast before {printObjectExpr { ctx with plural := false, capitalize := false } obj} this turn"
-  | .stepMetric .movedCount _ => "the number of cards moved this way"
-  | .stepMetric .createdCount _ => "the number of tokens created this way"
-  | .stepMetric .damageDealt _ => "the amount of damage dealt this way"
-  | .stepMetric .excessDamage _ => "the excess damage dealt this way"
-  | .stepMetric .lifeChanged _ => "that much life"
-  | .stepMetric .countersChanged _ => "the number of counters modified this way"
-  | .stepMetric .sumPower _ => "the total power of creatures affected this way"
-  | .stepMetric .chosenNumber _ => "the chosen number"
-  | .stepMetric .dieResult _ => "the result"
-  | .stepMetric .maxMovedPerPlayer _ => "the greatest number of cards a player discarded this way"
-  | .stepMetric .oddCount _ => "the number of odd results"
-  | .stepMetric .evenCount _ => "the number of even results"
+  | .castCount k obj =>
+    printValueCastCount k (printObjectExpr { ctx with plural := false, capitalize := false } obj)
+  | .stepMetric m _ => printValueStepMetric m
   | .targetCount => "the number of targets"
   | .chosenNumberOnSource => "the chosen number"
   | .countSacrificedThisTurn who pred exclCost =>
@@ -768,25 +793,7 @@ private partial def printValueExpr (ctx : PrintCtx) : ValueExpr → String
     let predS := printObjectPredParts { ctx with plural := true, capitalize := false } pred .battlefield
     let oth := if exclCost then "other " else ""
     s!"the number of {oth}{predS} {whoS} sacrificed this turn"
-  | .binary .mul (.const 2) x => s!"twice {printValueExpr { ctx with capitalize := false } x}"
-  | .binary .divFloor x (.const 2) =>
-    s!"half {printValueExpr { ctx with capitalize := false } x}, rounded down"
-  | .binary .divCeil x (.const 2) =>
-    s!"half {printValueExpr { ctx with capitalize := false } x}, rounded up"
-  | .binary .add a b =>
-    s!"{printValueExpr { ctx with capitalize := false } a} plus {printValueExpr { ctx with capitalize := false } b}"
-  | .binary .sub a b =>
-    s!"{printValueExpr { ctx with capitalize := false } a} minus {printValueExpr { ctx with capitalize := false } b}"
-  | .binary .mul a b =>
-    s!"{printValueExpr { ctx with capitalize := false } a} times {printValueExpr { ctx with capitalize := false } b}"
-  | .binary .divFloor a b =>
-    s!"{printValueExpr { ctx with capitalize := false } a} divided by {printValueExpr { ctx with capitalize := false } b}, rounded down"
-  | .binary .divCeil a b =>
-    s!"{printValueExpr { ctx with capitalize := false } a} divided by {printValueExpr { ctx with capitalize := false } b}, rounded up"
-  | .binary .max a b =>
-    s!"the greater of {printValueExpr { ctx with capitalize := false } a} and {printValueExpr { ctx with capitalize := false } b}"
-  | .binary .min a b =>
-    s!"the lesser of {printValueExpr { ctx with capitalize := false } a} and {printValueExpr { ctx with capitalize := false } b}"
+  | .binary op a b => printValueBinary ctx op a b
 
 end
 

@@ -167,193 +167,220 @@ private def greedyTapExclForPicks (g : Game) (p : PlayerId) (sid? : Option Objec
       return none
   return some tExcl
 
+@[noinline] private def chooseXCostForX (g : Game) (p : PlayerId) (prop : ProposedSpell)
+    (x : Nat) : ManaCost :=
+  match prop.kind, prop.activation, prop.sourceId.bind g.findObject? with
+  | .activatedAbility, some ab, src =>
+    g.activationManaCost p ab (source := src) (chosenX := some x)
+  | .spell, _, _ =>
+    match g.findObject? prop.spellId with
+    | none => prop.cost.substituteX x
+    | some spell =>
+      let baseFace := g.baseCard spell
+      let upcomingAddGen : Nat :=
+        if !baseFace.announcesAdditionalCost ||
+            prop.additionalGeneric > 0 || prop.needsBehold.isSome ||
+            prop.needsSacrificeOther || prop.needsDiscardCard ||
+            !g.additionalCostChoosesGeneric p prop then
+          0
+        else
+          match g.additionalChoiceCostFor? spell baseFace with
+          | some branches => (branches.findSome? CostSpec.soleGenericMana?).getD 0
+          | none => 0
+      (prop.effectiveFaceAndCost g spell
+        (extraIncrease := ManaCost.ofGeneric upcomingAddGen)
+        (chosenX? := some x)).2
+  | _, _, _ => prop.cost.substituteX x
+
+@[noinline] private def chooseXPickInfo (g : Game) (p : PlayerId) (prop : ProposedSpell) :
+    Option ObjectId × Array CostPick × Bool × Bool × Array ObjectId × Option Nat :=
+  match prop.kind with
+  | .activatedAbility =>
+    let picks :=
+      match prop.activation with
+      | some ab =>
+        costPicksWithSacrificeOther (costPicksOf ab)
+          (prop.needsSacrificeOther || ab.cost.sacrificeAnotherCreatureOrArtifact)
+      | none =>
+        if prop.needsSacrificeOther then #[.sacrificeAnotherCreatureOrArtifact] else #[]
+    let sSrc :=
+      prop.sacrificeSource ||
+        prop.activation.any (fun ab =>
+          ab.cost.sacrificeSource || ab.cost.exileSourceFromBattlefield)
+    let dSrc :=
+      prop.discardSource ||
+        prop.activation.any (fun ab =>
+          ab.cost.discardSource || ab.cost.exileSourceFromHand)
+    let cr? : Option Nat :=
+      if prop.choiceCostPaid then none
+      else prop.activation.bind (fun ab => ab.cost.crewPower?)
+    (prop.sourceId, picks, sSrc, dSrc, #[], cr?)
+  | .spell =>
+    let spellObj := (g.findObject? prop.spellId).getD prop.original
+    let spellFace := g.baseCard spellObj
+    let unchosenAdd :=
+      spellFace.announcesAdditionalCost &&
+        prop.additionalGeneric == 0 && prop.needsBehold.isNone &&
+        !prop.needsSacrificeOther && !prop.needsDiscardCard &&
+        !g.additionalCostChoosesGeneric p prop
+    let choiceBranches := (g.additionalChoiceCostFor? spellObj spellFace).getD #[]
+    let choiceHasBehold := choiceBranches.any fun cs =>
+      cs.items.any fun | .behold _ => true | _ => false
+    let choiceHasSac := choiceBranches.any fun cs =>
+      cs.items.any fun | .sacrifice .. => true | _ => false
+    let choiceHasDisc := choiceBranches.any fun cs =>
+      cs.items.any fun | .discard .. => true | _ => false
+    let willSacOther :=
+      prop.needsSacrificeOther ||
+        (unchosenAdd && !choiceHasBehold && choiceHasSac)
+    let willDiscCard :=
+      prop.needsDiscardCard ||
+        (unchosenAdd && !choiceHasBehold && !choiceHasSac && choiceHasDisc)
+    let sacPick : Array CostPick :=
+      if !willSacOther then #[]
+      else
+        match g.spellSacrificeCostPredFor? spellObj spellFace with
+        | some pred => #[.custom (.sacrifice (.exact 1) (.filter (.all #[.otherThan .this, pred])))]
+        | none => #[.sacrificeAnotherCreatureOrArtifact]
+    let discPick : Array CostPick :=
+      if willDiscCard then #[.discardACard] else #[]
+    (some prop.spellId, sacPick ++ discPick, false, false,
+      prop.sneakAttacker.toArray ++ prop.beamMeUpCreature.toArray, none)
+  | .turnFaceUp =>
+    let picks :=
+      (if prop.needsSacrificeOther then #[.sacrificeAnotherCreatureOrArtifact] else #[]) ++
+        (if prop.needsDiscardCard then #[.discardACard] else #[])
+    (prop.sourceId, picks, false, false, #[], none)
+
+@[noinline] private def chooseXForExtraExcl (g : Game) (p : PlayerId) (prop : ProposedSpell)
+    (baseExcl extraExcl : Array ObjectId) : Nat :=
+  g.maxAffordableX p prop.cost
+    (spend := g.proposedManaSpend prop)
+    (excludeIds := baseExcl ++ extraExcl)
+    (costForX? := some (chooseXCostForX g p prop))
+    (prop? := some prop)
+
+@[noinline] private def chooseXEvalForCrew (g gPicks : Game) (p : PlayerId)
+    (prop : ProposedSpell) (baseExcl : Array ObjectId) (upperX : Nat)
+    (sid? : Option ObjectId) (allPicks : Array CostPick) (sacSrc discSrc : Bool)
+    (sacReservedIds crewExcl : Array ObjectId) (best? : Option Nat) : Option Nat :=
+  let updateBest (b? : Option Nat) (cand : Nat) : Option Nat :=
+    match b? with
+    | none => some cand
+    | some b => some (max b cand)
+  let canBeatBest (b? : Option Nat) (curExcl : Array ObjectId) : Bool :=
+    match b? with
+    | none => true
+    | some b => b < upperX && chooseXForExtraExcl g p prop baseExcl curExcl > b
+  if !canBeatBest best? crewExcl then best?
+  else
+    let best1? :=
+      match greedyTapExclForPicks gPicks p sid? allPicks prop.tapSource sacSrc discSrc
+          crewExcl sacReservedIds with
+      | some tExcl => updateBest best? (chooseXForExtraExcl g p prop baseExcl (crewExcl ++ tExcl))
+      | none => best?
+    if best1? == some upperX then best1?
+    else
+      gPicks.searchDisjointPicks p allPicks
+        { sourceId := sid?
+          tapSource := prop.tapSource
+          sacrificeOrExileSource := sacSrc
+          discardOrExileHandSource := discSrc
+          preTappedIds := crewExcl
+          bfSacReservedIds := sacReservedIds
+          stopWhenNoRemainingTapPicks := true }
+        best1? (fun b? => b? == some upperX)
+        (fun _ tapExcl _ curBest? =>
+          updateBest curBest? (chooseXForExtraExcl g p prop baseExcl (crewExcl ++ tapExcl)))
+        (canContinue := fun tapExcl curBest? => canBeatBest curBest? (crewExcl ++ tapExcl))
+
+@[noinline] private def chooseXManaBound (g : Game) (p : PlayerId) (prop : ProposedSpell)
+    (baseExcl : Array ObjectId) : Option Nat :=
+  if !prop.cost.containsX then none
+  else
+    let upperX := chooseXForExtraExcl g p prop baseExcl #[]
+    let (sid?, allPicks, sacSrc, discSrc, sacReservedIds, crewN?) := chooseXPickInfo g p prop
+    if allPicks.isEmpty && crewN?.isNone then
+      some upperX
+    else
+      let gPicks := if prop.kind == .spell then g.probeAfterUnpaidSneak prop else g
+      let evalForCrew (crewExcl : Array ObjectId) (best? : Option Nat) : Option Nat :=
+        chooseXEvalForCrew g gPicks p prop baseExcl upperX sid? allPicks sacSrc discSrc
+          sacReservedIds crewExcl best?
+      let canBeatBest (b? : Option Nat) (curExcl : Array ObjectId) : Bool :=
+        match b? with
+        | none => true
+        | some b => b < upperX && chooseXForExtraExcl g p prop baseExcl curExcl > b
+      let bestX? : Option Nat :=
+        match crewN?, sid? with
+        | some n, some sid =>
+          let exclSelf := (prop.activation.map (fun a => crewExcludesSelf a.cost)).getD true
+          let cands := orderedCrewCands g p sid exclSelf prop.tapSource
+          let initBest? :=
+            match g.firstPayableCrewSelection? p sid n allPicks
+                (tapSource := prop.tapSource)
+                (sacrificeOrExileSource := sacSrc)
+                (discardOrExileHandSource := discSrc)
+                (orderedCands? := some cands)
+                (disjointFromAllPicks := false)
+                (excludeSelf := exclSelf) with
+            | some picked => evalForCrew picked none
+            | none => none
+          if initBest? == some upperX then initBest?
+          else
+            g.searchCrewSelections p sid n initBest? (fun b? => b? == some upperX)
+              (fun picked curBest? => evalForCrew picked curBest?)
+              (orderedCands? := some cands)
+              (excludeSelf := exclSelf)
+              (tapSource := prop.tapSource)
+              (canContinue := fun picked curBest? => canBeatBest curBest? picked)
+        | _, _ => evalForCrew #[] none
+      some (bestX?.getD 0)
+
+@[noinline] private def chooseXNonManaBounds (g : Game) (prop : ProposedSpell) : Array Nat :=
+  let minusLoyaltyBound? : Option Nat :=
+    if prop.loyaltyX && prop.activation.bind (·.cost.loyalty) == some .minusX then
+      let loyalty := ((prop.sourceId.bind g.findObject?).map (·.status.loyaltyCounters)).getD 0
+      some (loyalty - 1)
+    else none
+  let plusOneBound? : Option Nat :=
+    if prop.removePlusOneX then
+      some (((prop.sourceId.bind g.findObject?).map (·.status.plusOnePlusOne)).getD 0)
+    else none
+  let maxMvBound? : Option Nat :=
+    if prop.kind == .spell then
+      prop.maxCastManaValue?.bind fun mx =>
+        (g.findObject? prop.spellId).map fun sp =>
+          let mc := (g.baseCard sp).manaCost
+          let baseMv := (mc.substituteX 0).manaValue
+          let xCount := (mc.symbols.filter (· == .x)).size
+          if baseMv > mx || xCount == 0 then 0
+          else (mx - baseMv) / xCount
+    else none
+  #[minusLoyaltyBound?, plusOneBound?, maxMvBound?].filterMap id
+
 /-- Choose `{X}` during CR 107.3a / 601.2b, honoring mana affordability (via
 `ManaSolver.maxAffordableX`), crew/tap-pick reservation (via shared
 `ActivationCosts.searchCrewSelections` / `searchDisjointPicks` using
 `effectiveCrewPower`), loyalty, +1/+1 counter, and max-MV caps. -/
-private def chooseX (g : Game) (p : PlayerId) : Option Action :=
+@[noinline] private def chooseX (g : Game) (p : PlayerId) : Option Action :=
   match g.proposedSpell with
   | none => some (.chooseX 0)
   | some prop =>
     let sinceIdx := (g.targetProposalCheckpoint?.map (·.eventsSize)).getD g.events.size
     let baseExcl := g.proposedTapReservedIds prop sinceIdx
-    let costForX (x : Nat) : ManaCost :=
-      match prop.kind, prop.activation, prop.sourceId.bind g.findObject? with
-      | .activatedAbility, some ab, src =>
-        g.activationManaCost p ab (source := src) (chosenX := some x)
-      | .spell, _, _ =>
-        match g.findObject? prop.spellId with
-        | none => prop.cost.substituteX x
-        | some spell =>
-          let baseFace := g.baseCard spell
-          let upcomingAddGen : Nat :=
-            if !baseFace.announcesAdditionalCost ||
-                prop.additionalGeneric > 0 || prop.needsBehold.isSome ||
-                prop.needsSacrificeOther || prop.needsDiscardCard ||
-                !g.additionalCostChoosesGeneric p prop then
-              0
-            else
-              match g.additionalChoiceCostFor? spell baseFace with
-              | some branches => (branches.findSome? CostSpec.soleGenericMana?).getD 0
-              | none => 0
-          (prop.effectiveFaceAndCost g spell
-            (extraIncrease := ManaCost.ofGeneric upcomingAddGen)
-            (chosenX? := some x)).2
-      | _, _, _ => prop.cost.substituteX x
-    let xForExtraExcl (extraExcl : Array ObjectId) : Nat :=
-      g.maxAffordableX p prop.cost
-        (spend := g.proposedManaSpend prop)
-        (excludeIds := baseExcl ++ extraExcl)
-        (costForX? := some costForX)
-        (prop? := some prop)
-    let manaBound? : Option Nat :=
-      if !prop.cost.containsX then none
-      else
-        let upperX := xForExtraExcl #[]
-        let (sid?, allPicks, sacSrc, discSrc, sacReservedIds, crewN?) :
-            Option ObjectId × Array CostPick × Bool × Bool × Array ObjectId × Option Nat :=
-          match prop.kind with
-          | .activatedAbility =>
-            let picks :=
-              match prop.activation with
-              | some ab =>
-                costPicksWithSacrificeOther (costPicksOf ab)
-                  (prop.needsSacrificeOther || ab.cost.sacrificeAnotherCreatureOrArtifact)
-              | none =>
-                if prop.needsSacrificeOther then #[.sacrificeAnotherCreatureOrArtifact] else #[]
-            let sSrc :=
-              prop.sacrificeSource ||
-                prop.activation.any (fun ab =>
-                  ab.cost.sacrificeSource || ab.cost.exileSourceFromBattlefield)
-            let dSrc :=
-              prop.discardSource ||
-                prop.activation.any (fun ab =>
-                  ab.cost.discardSource || ab.cost.exileSourceFromHand)
-            let cr? : Option Nat :=
-              if prop.choiceCostPaid then none
-              else prop.activation.bind (fun ab => ab.cost.crewPower?)
-            (prop.sourceId, picks, sSrc, dSrc, #[], cr?)
-          | .spell =>
-            let spellObj := (g.findObject? prop.spellId).getD prop.original
-            let spellFace := g.baseCard spellObj
-            let unchosenAdd :=
-              spellFace.announcesAdditionalCost &&
-                prop.additionalGeneric == 0 && prop.needsBehold.isNone &&
-                !prop.needsSacrificeOther && !prop.needsDiscardCard &&
-                !g.additionalCostChoosesGeneric p prop
-            let choiceBranches := (g.additionalChoiceCostFor? spellObj spellFace).getD #[]
-            let choiceHasBehold := choiceBranches.any fun cs =>
-              cs.items.any fun | .behold _ => true | _ => false
-            let choiceHasSac := choiceBranches.any fun cs =>
-              cs.items.any fun | .sacrifice .. => true | _ => false
-            let choiceHasDisc := choiceBranches.any fun cs =>
-              cs.items.any fun | .discard .. => true | _ => false
-            let willSacOther :=
-              prop.needsSacrificeOther ||
-                (unchosenAdd && !choiceHasBehold && choiceHasSac)
-            let willDiscCard :=
-              prop.needsDiscardCard ||
-                (unchosenAdd && !choiceHasBehold && !choiceHasSac && choiceHasDisc)
-            let sacPick : Array CostPick :=
-              if !willSacOther then #[]
-              else
-                match g.spellSacrificeCostPredFor? spellObj spellFace with
-                | some pred => #[.custom (.sacrifice (.exact 1) (.filter (.all #[.otherThan .this, pred])))]
-                | none => #[.sacrificeAnotherCreatureOrArtifact]
-            let discPick : Array CostPick :=
-              if willDiscCard then #[.discardACard] else #[]
-            (some prop.spellId, sacPick ++ discPick, false, false,
-              prop.sneakAttacker.toArray ++ prop.beamMeUpCreature.toArray, none)
-          | .turnFaceUp =>
-            let picks :=
-              (if prop.needsSacrificeOther then #[.sacrificeAnotherCreatureOrArtifact] else #[]) ++
-                (if prop.needsDiscardCard then #[.discardACard] else #[])
-            (prop.sourceId, picks, false, false, #[], none)
-        if allPicks.isEmpty && crewN?.isNone then
-          some upperX
-        else
-          let gPicks := if prop.kind == .spell then g.probeAfterUnpaidSneak prop else g
-          let updateBest (best? : Option Nat) (cand : Nat) : Option Nat :=
-            match best? with
-            | none => some cand
-            | some b => some (max b cand)
-          let canBeatBest (best? : Option Nat) (curExcl : Array ObjectId) : Bool :=
-            match best? with
-            | none => true
-            | some b => b < upperX && xForExtraExcl curExcl > b
-          let evalForCrew (crewExcl : Array ObjectId) (best? : Option Nat) : Option Nat :=
-            if !canBeatBest best? crewExcl then best?
-            else
-              let best1? :=
-                match greedyTapExclForPicks gPicks p sid? allPicks prop.tapSource sacSrc discSrc
-                    crewExcl sacReservedIds with
-                | some tExcl => updateBest best? (xForExtraExcl (crewExcl ++ tExcl))
-                | none => best?
-              if best1? == some upperX then best1?
-              else
-                gPicks.searchDisjointPicks p allPicks
-                  { sourceId := sid?
-                    tapSource := prop.tapSource
-                    sacrificeOrExileSource := sacSrc
-                    discardOrExileHandSource := discSrc
-                    preTappedIds := crewExcl
-                    bfSacReservedIds := sacReservedIds
-                    stopWhenNoRemainingTapPicks := true }
-                  best1? (fun b? => b? == some upperX)
-                  (fun _ tapExcl _ curBest? => updateBest curBest? (xForExtraExcl (crewExcl ++ tapExcl)))
-                  (canContinue := fun tapExcl curBest? => canBeatBest curBest? (crewExcl ++ tapExcl))
-          let bestX? : Option Nat :=
-            match crewN?, sid? with
-            | some n, some sid =>
-              let exclSelf := (prop.activation.map (fun a => crewExcludesSelf a.cost)).getD true
-              let cands := orderedCrewCands g p sid exclSelf prop.tapSource
-              let initBest? :=
-                match g.firstPayableCrewSelection? p sid n allPicks
-                    (tapSource := prop.tapSource)
-                    (sacrificeOrExileSource := sacSrc)
-                    (discardOrExileHandSource := discSrc)
-                    (orderedCands? := some cands)
-                    (disjointFromAllPicks := false)
-                    (excludeSelf := exclSelf) with
-                | some picked => evalForCrew picked none
-                | none => none
-              if initBest? == some upperX then initBest?
-              else
-                g.searchCrewSelections p sid n initBest? (fun b? => b? == some upperX)
-                  (fun picked curBest? => evalForCrew picked curBest?)
-                  (orderedCands? := some cands)
-                  (excludeSelf := exclSelf)
-                  (tapSource := prop.tapSource)
-                  (canContinue := fun picked curBest? => canBeatBest curBest? picked)
-            | _, _ => evalForCrew #[] none
-          some (bestX?.getD 0)
-    let minusLoyaltyBound? : Option Nat :=
-      if prop.loyaltyX && prop.activation.bind (·.cost.loyalty) == some .minusX then
-        let loyalty := ((prop.sourceId.bind g.findObject?).map (·.status.loyaltyCounters)).getD 0
-        some (loyalty - 1)
-      else none
-    let plusOneBound? : Option Nat :=
-      if prop.removePlusOneX then
-        some (((prop.sourceId.bind g.findObject?).map (·.status.plusOnePlusOne)).getD 0)
-      else none
-    let maxMvBound? : Option Nat :=
-      if prop.kind == .spell then
-        prop.maxCastManaValue?.bind fun mx =>
-          (g.findObject? prop.spellId).map fun sp =>
-            let mc := (g.baseCard sp).manaCost
-            let baseMv := (mc.substituteX 0).manaValue
-            let xCount := (mc.symbols.filter (· == .x)).size
-            if baseMv > mx || xCount == 0 then 0
-            else (mx - baseMv) / xCount
-      else none
-    let bounds := #[manaBound?, minusLoyaltyBound?, plusOneBound?, maxMvBound?].filterMap id
+    let manaBound? := chooseXManaBound g p prop baseExcl
+    let bounds :=
+      match manaBound? with
+      | some mb => #[mb] ++ chooseXNonManaBounds g prop
+      | none => chooseXNonManaBounds g prop
     match bounds[0]? with
     | some b0 => some (.chooseX (bounds.foldl min b0))
     | none =>
       if prop.loyaltyX && prop.activation.bind (·.cost.loyalty) == some .plusX then
         some (.chooseX 1)
       else
-        some (.chooseX (xForExtraExcl #[]))
+        some (.chooseX (chooseXForExtraExcl g p prop baseExcl #[]))
 
 /-- Choose how to respond to a pending ward cost (CR 702.21a). -/
 private def chooseWard (g : Game) (p : PlayerId) (cost : CostSpec)

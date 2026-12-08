@@ -638,12 +638,26 @@ private theorem applyPlayerLibraryEvent_preserves (g : Game) (e : PlayerEvent) :
     | (split <;> exact PreservesStateInv.refl g)
     | exact PreservesStateInv.refl g
 
+private theorem applyPlayerRingMonarchDesignationEvent_preserves (g : Game) (e : PlayerEvent) :
+    PreservesStateInv g (applyPlayerRingMonarchDesignationEvent g e) := by
+  unfold applyPlayerRingMonarchDesignationEvent
+  split <;> first
+    | (split <;> exact PreservesStateInv.refl g)
+    | exact PreservesStateInv.refl g
+
+private theorem applyPlayerLifecycleEvent_preserves (g : Game) (e : PlayerEvent) :
+    PreservesStateInv g (applyPlayerLifecycleEvent g e) := by
+  unfold applyPlayerLifecycleEvent
+  split <;> first
+    | (split <;> exact PreservesStateInv.refl g)
+    | exact PreservesStateInv.refl g
+
 private theorem applyPlayerStatusEvent_preserves (g : Game) (e : PlayerEvent) :
     PreservesStateInv g (applyPlayerStatusEvent g e) := by
   unfold applyPlayerStatusEvent
   split <;> first
-    | (split <;> exact PreservesStateInv.refl g)
-    | exact PreservesStateInv.refl g
+    | exact applyPlayerRingMonarchDesignationEvent_preserves g _
+    | exact applyPlayerLifecycleEvent_preserves g _
 
 private theorem applyPlayerEvent_preserves (g : Game) (e : PlayerEvent) :
     PreservesStateInv g (g.applyPlayerEvent e) := by
@@ -869,13 +883,25 @@ private theorem applyProposalOrScopeChange_preserves (g : Game) (c : EngineChang
     | exact PreservesStateInv.refl g
     | (split <;> exact PreservesStateInv.refl g)
 
-private theorem applyTaskOrBatchChange_preserves (g : Game) (c : EngineChange) :
-    PreservesStateInv g (applyTaskOrBatchChange g c) := by
-  unfold applyTaskOrBatchChange
+private theorem applyTaskChange_preserves (g : Game) (c : EngineChange) :
+    PreservesStateInv g (applyTaskChange g c) := by
+  unfold applyTaskChange
+  split <;> exact PreservesStateInv.refl g
+
+private theorem applyBatchOrContChange_preserves (g : Game) (c : EngineChange) :
+    PreservesStateInv g (applyBatchOrContChange g c) := by
+  unfold applyBatchOrContChange
   split <;> first
     | exact PreservesStateInv.refl g
     | (split <;> exact PreservesStateInv.refl g)
     | exact PreservesStateInv.of_modifyTopFrame ..
+
+private theorem applyTaskOrBatchChange_preserves (g : Game) (c : EngineChange) :
+    PreservesStateInv g (applyTaskOrBatchChange g c) := by
+  unfold applyTaskOrBatchChange
+  split <;> first
+    | exact applyTaskChange_preserves g _
+    | exact applyBatchOrContChange_preserves g _
 
 private theorem applyTurnPregameChangeA_preserves (g : Game) (c : EngineChange) :
     PreservesStateInv g (applyTurnPregameChangeA g c) := by
@@ -894,12 +920,26 @@ private theorem applyTurnPregameChange_preserves (g : Game) (c : EngineChange) :
     | exact applyTurnPregameChangeA_preserves g _
     | exact applyTurnPregameChangeB_preserves g _
 
+private theorem applyQueueLogChange_preserves (g : Game) (c : EngineChange) :
+    PreservesStateInv g (applyQueueLogChange g c) := by
+  unfold applyQueueLogChange
+  split <;> first
+    | exact PreservesStateInv.refl g
+    | (split <;> exact PreservesStateInv.refl g)
+
+private theorem applyPfeChange_preserves (g : Game) (c : EngineChange) :
+    PreservesStateInv g (applyPfeChange g c) := by
+  unfold applyPfeChange
+  split <;> first
+    | exact PreservesStateInv.refl g
+    | (split <;> exact PreservesStateInv.refl g)
+
 private theorem applyQueueLogPfeChange_preserves (g : Game) (c : EngineChange) :
     PreservesStateInv g (applyQueueLogPfeChange g c) := by
   unfold applyQueueLogPfeChange
   split <;> first
-    | exact PreservesStateInv.refl g
-    | (split <;> exact PreservesStateInv.refl g)
+    | exact applyPfeChange_preserves g _
+    | exact applyQueueLogChange_preserves g _
 
 private theorem applyEngineChange_preserves (g : Game) (c : EngineChange)
     (evIdx? : Option Nat := none) :

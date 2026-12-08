@@ -83,7 +83,7 @@ end Player
 
 namespace ProposedSpell
 
-@[noinline] def applyChangeCostAndAlt (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
+@[noinline] private def applyChangeCostCore (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   match c with
   | .cost v => { p with cost := v }
   | .reduceCostBy mc => { p with cost := p.cost.reduceByCost mc }
@@ -92,6 +92,10 @@ namespace ProposedSpell
   | .needsSacrificeOther v => { p with needsSacrificeOther := v }
   | .needsDiscardCard v => { p with needsDiscardCard := v }
   | .chosenAltCast v => { p with chosenAltCast := v }
+  | _ => p
+
+@[noinline] private def applyChangeAltCast (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
+  match c with
   | .morphAnnounced v => { p with morphAnnounced := v }
   | .impendingAnnounced v => { p with impendingAnnounced := v }
   | .altCostAnnounced v => { p with altCostAnnounced := v }
@@ -102,7 +106,14 @@ namespace ProposedSpell
   | .flashbackCostSpec v => { p with flashbackCostSpec? := v }
   | _ => p
 
-@[noinline] def applyChangeModesAndExtra (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
+@[noinline] def applyChangeCostAndAlt (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
+  match c with
+  | .cost _ | .reduceCostBy _ | .tapped _ | .pushTapped _
+  | .needsSacrificeOther _ | .needsDiscardCard _ | .chosenAltCast _ =>
+    applyChangeCostCore p c
+  | _ => applyChangeAltCast p c
+
+@[noinline] private def applyChangeModesCore (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   match c with
   | .additionalSacrificeAnnounced v => { p with additionalSacrificeAnnounced := v }
   | .additionalSacrificeIds ids => { p with additionalSacrificeIds := ids }
@@ -111,6 +122,10 @@ namespace ProposedSpell
   | .timesKicked n => { p with timesKicked := n, kicked := n > 0 }
   | .timesSquad n => { p with timesSquad := n }
   | .squadAnnounced v => { p with squadAnnounced := v }
+  | _ => p
+
+@[noinline] private def applyChangeExtraCosts (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
+  match c with
   | .timesReplicate n => { p with timesReplicate := n }
   | .replicateAnnounced v => { p with replicateAnnounced := v }
   | .giftTo v => { p with giftTo := v }
@@ -120,7 +135,15 @@ namespace ProposedSpell
   | .payLife v => { p with payLife := v }
   | _ => p
 
-@[noinline] def applyChangeTeamworkAndAssist (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
+@[noinline] def applyChangeModesAndExtra (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
+  match c with
+  | .additionalSacrificeAnnounced _ | .additionalSacrificeIds _
+  | .kicked _ | .kickerAnnounced _ | .timesKicked _ | .timesSquad _
+  | .squadAnnounced _ =>
+    applyChangeModesCore p c
+  | _ => applyChangeExtraCosts p c
+
+@[noinline] private def applyChangeTeamworkCore (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   match c with
   | .teamworkPaid v => { p with teamworkPaid := v }
   | .teamworkAnnounced v => { p with teamworkAnnounced := v }
@@ -129,12 +152,20 @@ namespace ProposedSpell
   | .alternativeCost v => { p with alternativeCost := v }
   | .origPerm v => { p with origPerm := v }
   | .loyaltyPaid v => { p with loyaltyPaid := v }
+  | _ => p
+
+@[noinline] private def applyChangeAssistCore (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
+  match c with
   | .choiceCostPaid v => { p with choiceCostPaid := v }
   | .assistAnnounced v => { p with assistAnnounced := v }
   | .assistPaymentDone v => { p with assistPaymentDone := v }
   | .assistPaidGeneric n => { p with assistPaidGeneric := n }
   | .assistedBy v => { p with assistedBy? := v }
   | .overloadAnnounced v => { p with overloadAnnounced := v }
+  | _ => p
+
+@[noinline] private def applyChangeDelveAndMisc (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
+  match c with
   | .overloaded v => { p with overloaded := v }
   | .delveDone v => { p with delveDone := v }
   | .delveExiled n => { p with delveExiled := n }
@@ -142,6 +173,16 @@ namespace ProposedSpell
   | .freeColorlessAnnounced v => { p with freeColorlessAnnounced := v }
   | .webSlingingAnnounced v => { p with webSlingingAnnounced := v }
   | _ => p
+
+@[noinline] def applyChangeTeamworkAndAssist (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
+  match c with
+  | .teamworkPaid _ | .teamworkAnnounced _ | .teamworkCreatures _
+  | .teamworkNeed _ | .alternativeCost _ | .origPerm _ | .loyaltyPaid _ =>
+    applyChangeTeamworkCore p c
+  | .choiceCostPaid _ | .assistAnnounced _ | .assistPaymentDone _
+  | .assistPaidGeneric _ | .assistedBy _ | .overloadAnnounced _ =>
+    applyChangeAssistCore p c
+  | _ => applyChangeDelveAndMisc p c
 
 /-- Apply one `ProposalChange` in isolation (CR 601.2f–h). -/
 def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=

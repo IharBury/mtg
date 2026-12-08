@@ -130,7 +130,7 @@ def applyLifeEvent (g : Game) (e : LifeEvent) : Game :=
     else g
   | _ => g
 
-@[noinline] def applyPlayerStatusEvent (g : Game) (e : PlayerEvent) : Game :=
+@[noinline] def applyPlayerRingMonarchDesignationEvent (g : Game) (e : PlayerEvent) : Game :=
   match e with
   | .ringTempted p bearer stage =>
     if h : p.idx < g.players.size then
@@ -149,6 +149,10 @@ def applyLifeEvent (g : Game) (e : LifeEvent) : Game :=
         | .enduringStory => { pl with enduringStory := true }
       { g with players := g.players.set p.idx pl' h }
     else g
+  | _ => g
+
+@[noinline] def applyPlayerLifecycleEvent (g : Game) (e : PlayerEvent) : Game :=
+  match e with
   | .lost p _ =>
     if h : p.idx < g.players.size then
       let pl := g.players[p.idx]
@@ -171,6 +175,12 @@ def applyLifeEvent (g : Game) (e : LifeEvent) : Game :=
   | .gameEnded res =>
     { g with result := some res }
   | _ => g
+
+@[noinline] def applyPlayerStatusEvent (g : Game) (e : PlayerEvent) : Game :=
+  match e with
+  | .ringTempted .. | .becameMonarch .. | .gainedDesignation .. =>
+    applyPlayerRingMonarchDesignationEvent g e
+  | _ => applyPlayerLifecycleEvent g e
 
 /-- Apply a `PlayerEvent` to `g` (CR 104, 106.4, 500.5, 701.4, 701.20–25, 701.34, 701.54, 702.131, 726, 800.4a). -/
 def applyPlayerEvent (g : Game) (e : PlayerEvent) : Game :=
