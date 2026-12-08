@@ -286,7 +286,7 @@ def foldValueExpr {α : Type} (f : ExprFold α) (acc : α) (ve : ValueExpr) : α
     | .stepMetric _ v => f.onVar v acc
     | .objectStat _ o | .objectBaseStat _ o | .counterCount _ o | .aggregate _ _ o | .basicLandTypeCount o
     | .cardTypeCount o | .subtypeCount _ o | .colorCountAmong o | .manaSymbols _ o
-    | .manaSpent o _ | .castCount _ o =>
+    | .manaSpent o _ | .castCount _ o | .maxSameNameCount o =>
       foldObjectExpr f acc o
     | .playerMetric _ who => foldPlayerExpr f acc who
     | .maxControlled pf pred =>
@@ -350,7 +350,7 @@ termination_by sizeOf c
 
 def foldDurationExpr {α : Type} (f : ExprFold α) (acc : α) : DurationExpr → α
   | .untilEndOfTurn | .untilEndOfCombat | .untilEndOfStepOrPhase _
-  | .untilStepOrPhase _ | .untilYourNextStep _ | .indefinite | .perpetual => acc
+  | .untilStepOrPhase _ | .untilYourNextStep _ | .untilControllersNextUntap | .indefinite | .perpetual => acc
   | .untilNextTurnOf w | .untilEndOfNextTurnOf w | .whilePlayerHasCounter w _ =>
     f.foldPlayerExpr acc w
   | .whileControlledBy o w =>
@@ -622,6 +622,7 @@ def mapValueExpr (tr : ExprTransform) (ve : ValueExpr) : ValueExpr :=
     | .chosenNumberOnSource => .chosenNumberOnSource
     | .countSacrificedThisTurn who pred excl =>
       .countSacrificedThisTurn (mapPlayerExpr tr who) (mapObjectPred tr pred) excl
+    | .maxSameNameCount objs => .maxSameNameCount (mapObjectExpr tr objs)
     | .binary op a b => .binary op (mapValueExpr tr a) (mapValueExpr tr b)
   tr.onValueExpr ve'
 termination_by sizeOf ve
@@ -694,6 +695,7 @@ def mapDurationExpr (tr : ExprTransform) : DurationExpr → DurationExpr
   | .untilEndOfStepOrPhase sp => .untilEndOfStepOrPhase sp
   | .untilStepOrPhase sp => .untilStepOrPhase sp
   | .untilYourNextStep st => .untilYourNextStep st
+  | .untilControllersNextUntap => .untilControllersNextUntap
   | .untilNextTurnOf w => .untilNextTurnOf (tr.mapPlayerExpr w)
   | .untilEndOfNextTurnOf w => .untilEndOfNextTurnOf (tr.mapPlayerExpr w)
   | .whileControlledBy o w => .whileControlledBy (tr.mapObjectExpr o) (tr.mapPlayerExpr w)

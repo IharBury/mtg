@@ -102,10 +102,17 @@ def renderSpellEffectLines (e : Effect) : List String :=
   match e.modalSpec? with
   | some ms =>
     if !ms.chooseAtResolution then
-      let modeStrs := ms.modes.toList.map fun (m : Effect) =>
-        let s := m.toOracle { capitalize := true }
-        if s.isEmpty || s.endsWith "." || s.endsWith "\"" then s else s!"{s}."
-      [s!"{modalHeader ms} • {String.intercalate " • " modeStrs}"]
+      if !ms.modeCosts.isEmpty && ms.modeCosts.size == ms.modes.size then
+        (List.range ms.modes.size).map fun i =>
+          let cStr := ms.modeCosts[i]!.toNotation
+          let s := ms.modes[i]!.toOracle { capitalize := true }
+          let s := if s.isEmpty || s.endsWith "." || s.endsWith "\"" then s else s!"{s}."
+          s!"+ {cStr} — {s}"
+      else
+        let modeStrs := ms.modes.toList.map fun (m : Effect) =>
+          let s := m.toOracle { capitalize := true }
+          if s.isEmpty || s.endsWith "." || s.endsWith "\"" then s else s!"{s}."
+        [s!"{modalHeader ms} • {String.intercalate " • " modeStrs}"]
     else
       let s := e.toOracle { capitalize := true }
       if s.isEmpty then []

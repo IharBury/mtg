@@ -622,6 +622,9 @@ private def ensurePayloadCause (minPostCkptEffId : Nat) (ro : ObjectId → Objec
       | .exertCleared eo p => .exertCleared (remapProposalEventObj ro eo) p
       | .connived eo p => .connived (remapProposalEventObj ro eo) p
       | .chosenCopyName eo name => .chosenCopyName (remapProposalEventObj ro eo) name
+      | .regenerationShieldAdded eo => .regenerationShieldAdded (remapProposalEventObj ro eo)
+      | .regenerationShieldConsumed eo => .regenerationShieldConsumed (remapProposalEventObj ro eo)
+      | .regenerationShieldsCleared oids => .regenerationShieldsCleared (oids.map ro)
     (gCur.record (.rules t (.permanent pe') cause' batch), liveMap, effRev1, matIds)
   | .damage de =>
     let (cause', effRev1) := ensureRulesCause minPostCkptEffId ro gCur effRev cause

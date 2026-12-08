@@ -75,14 +75,19 @@ private def parseModalHeader? (header : String) (modeCount : Nat := 1) : Option 
     return some { minModes := .const 0, maxModes := .const 1, modes := #[] }
   if hl.contains "choose up to two" || hl.contains "choose up to 2" then
     return some { minModes := .const 0, maxModes := .const 2, modes := #[] }
+  let allowRepeat := hl.contains "you may choose the same mode more than once"
   if hl.contains "choose one or more" then
-    return some { minModes := .const 1, maxModes := .const (Int.ofNat (max 1 modeCount)), modes := #[] }
+    return some { minModes := .const 1, maxModes := .const (Int.ofNat (max 1 modeCount)), allowRepeat, modes := #[] }
   if hl.contains "choose one or both" then
-    return some { minModes := .const 1, maxModes := .const 2, modes := #[] }
+    return some { minModes := .const 1, maxModes := .const 2, allowRepeat, modes := #[] }
+  if hl.contains "choose four" then
+    return some { minModes := .const 4, maxModes := .const 4, allowRepeat, modes := #[] }
+  if hl.contains "choose three" then
+    return some { minModes := .const 3, maxModes := .const 3, allowRepeat, modes := #[] }
   if hl.contains "choose two" then
-    return some { minModes := .const 2, maxModes := .const 2, modes := #[] }
+    return some { minModes := .const 2, maxModes := .const 2, allowRepeat, modes := #[] }
   if hl.contains "choose one" then
-    return some { minModes := .const 1, maxModes := .const 1, modes := #[] }
+    return some { minModes := .const 1, maxModes := .const 1, allowRepeat, modes := #[] }
   return none
 
 /-- Parse modal bullet (`•`) effects, including target-only bullet lists and
@@ -145,6 +150,31 @@ def tryParseModalEffect? (qp : QuotedAbilityParsers) (cleaned : String) (opts : 
         return some { targets := prefEff.targets, body := assembleBoundSteps #[(none, prefEff.body), (none, mkReflexiveWhenYouDo modalEff)] }
     return parseModalCore hdr opts
   | _ => return none
+
+/-- Parse CR 702.172 Spree modal lines (`"+ <cost> — <effect>\n+ <cost> — <effect>..."`). -/
+def tryParseSpreeEffect? (raw : String) (opts : EffectParseOpts)
+    (recParse : String → EffectParseOpts → Option Effect) : Option Effect := Id.run do
+  let lines := raw.splitOn "\n" |>.map (·.trimAscii.copy) |>.filter (!·.isEmpty)
+  if lines.isEmpty || !lines.all (·.startsWith "+ ") then return none
+  let mut modes : Array Effect := #[]
+  let mut modeCosts : Array CostSpec := #[]
+  for line in lines do
+    let rest := (line.drop 2).copy.trimAscii.copy
+    let some (costStr, modeStr) := splitFirstCI? rest "—" | return none
+    let some cost := parseCostSpec costStr | return none
+    let some mEff := recParse modeStr opts | return none
+    modes := modes.push mEff
+    modeCosts := modeCosts.push cost
+  if modes.isEmpty then return none
+  return some {
+    targets := .none
+    body := .chooseModes {
+      minModes := .const 1
+      maxModes := .const (Int.ofNat modes.size)
+      modes
+      modeCosts
+    }
+  }
 
 /-- Parse a CR 701.55 villainous choice clause:
 `"<who> faces a villainous choice — <mode1>, or <mode2>"`. -/

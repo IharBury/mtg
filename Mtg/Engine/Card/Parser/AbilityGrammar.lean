@@ -198,6 +198,7 @@ private def isSelfTriggerPattern : TriggerPattern → Bool
   | .becomesTarget (.object (.sameAs .this)) .. => true
   | .damageDealt (.sameAs .this) .. => true
   | .damageDealt _ (.object { pred := .sameAs .this, .. }) .. => true
+  | .stateCondition _ => true
   | .putCounters _ _ (.sameAs .this) => true
   | .discard _ (.sameAs .this) _ => true
   | .stepBegins _ _ _ => true

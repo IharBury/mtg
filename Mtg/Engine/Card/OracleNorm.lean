@@ -237,7 +237,7 @@ def stripAbilityWord (s : String) : String :=
         hLow == "kicker" || hLow == "multikicker" || hLow == "squad" || hLow == "replicate" ||
         hLow == "morph" || hLow == "sneak" || hLow == "evoke" || hLow == "escape" ||
         hLow == "overload" || hLow == "web-slinging" || hLow == "mayhem" ||
-        hLow == "unearth" || hLow == "miracle" || hLow == "escalate" ||
+        hLow == "unearth" || hLow == "miracle" || hLow == "escalate" || hLow == "entwine" ||
         hLow.endsWith "cycling"
       let known :=
         h == "Power-up" || h == "Street Justice" || h == "Legal Justice" ||

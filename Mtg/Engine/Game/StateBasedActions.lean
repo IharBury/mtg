@@ -430,7 +430,7 @@ def runSingleSbaPass (g : Game) : Game × Bool :=
               else none
             | none => none
           else none)
-      let illegalAuras : Array ObjectId :=
+      let illegalAuras0 : Array ObjectId :=
         preBf.filterMap (fun o =>
           if !g.isAura o then none
           else
@@ -441,6 +441,24 @@ def runSingleSbaPass (g : Game) : Game × Bool :=
                 g.auraObjCanEnchantPlayer attachedP o
               else false
             if !legal then some o.id else none)
+      -- CR 704.5y (Role tokens): if a permanent has more than one Role attached to it
+      -- controlled by the same player, put all except the one with the latest timestamp
+      -- into their owners' graveyards.
+      let supersededRoles : Array ObjectId := Id.run do
+        let mut out : Array ObjectId := #[]
+        let roles := preBf.filter fun o =>
+          g.isAura o && g.hasSubtype o .role && o.attachedTo.isSome && !illegalAuras0.contains o.id
+        for r in roles do
+          if let (some hostId, some ctrl) := (r.attachedTo, g.controllerOf r) then
+            let sameGroup := roles.filter fun r2 =>
+              r2.attachedTo == some hostId && g.controllerOf r2 == some ctrl
+            if sameGroup.size > 1 then
+              let maxTs := sameGroup.foldl (fun acc r2 => max acc r2.timestamp) 0
+              let latestId := (sameGroup.find? (fun r2 => r2.timestamp == maxTs)).map (·.id)
+              if latestId != some r.id && !out.contains r.id then
+                out := out.push r.id
+        return out
+      let illegalAuras : Array ObjectId := illegalAuras0 ++ supersededRoles
       let illegalEquips : Array (ObjectId × ObjectId) :=
         preBf.filterMap (fun o =>
           if !g.isEquipment o then none

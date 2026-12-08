@@ -98,6 +98,8 @@ def parseKeywordAbility (raw : String) : Option KeywordAbility := Id.run do
     if let some n := parseNatWord? nStr then return some (.dredge n)
   if let some nStr := sl.dropPrefixLow? "firebending " then
     if let some n := parseNatWord? nStr then return some (.firebending n)
+  if let some nStr := sl.dropPrefixLow? "devour " then
+    if let some n := parseNatWord? nStr then return some (.devour n)
 
   -- Champion <quality> (CR 702.72).
   if let some rest := sl.dropPrefixLow? "champion " then
@@ -146,7 +148,8 @@ def parseKeywordAbility (raw : String) : Option KeywordAbility := Id.run do
       ("mayhem", KeywordAbility.mayhem),
       ("unearth", KeywordAbility.unearth),
       ("miracle", KeywordAbility.miracle),
-      ("escalate", KeywordAbility.escalate)
+      ("escalate", KeywordAbility.escalate),
+      ("entwine", KeywordAbility.entwine)
     ] do
     if let some rest := dropKeywordCostPrefix? sl kwName then
       if let some cost := parseCostSpec rest then

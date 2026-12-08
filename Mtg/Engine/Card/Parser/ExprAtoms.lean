@@ -243,12 +243,20 @@ def parseSimpleObjectExpr? (raw : String) : Option ObjectExpr :=
   | "target" | "target permanent" | "target creature" | "target spell" | "target card" =>
     some (.target 0)
   | "enchanted creature" | "equipped creature" | "enchanted permanent"
+  | "enchanted artifact" | "enchanted land"
   | "enchanted or equipped permanent" | "fortified land" => some .attachedHost
   | "that object" | "that creature" | "that permanent" | "that spell" | "that card" =>
     some .triggerSubject
   | "those objects" | "those creatures" | "those cards" | "those permanents" =>
     some (.stepObjects ⟨0⟩)
-  | _ => none
+  | _ =>
+    if let some nStr := dropPrefixCI? s "the objects from step " then
+      if !nStr.isEmpty && nStr.all Char.isDigit then
+        nStr.toNat?.map fun n => .stepObjects ⟨n⟩
+      else none
+    else if s == "the sacrificed artifact" || s == "sacrificed artifact" then
+      some (.stepObjects ⟨0⟩)
+    else none
 
 /-- Parse a `SubtypeCategory` from phrases like `"planeswalker types"`, `"creature types"`, etc. -/
 def parseSubtypeCategory? (raw : String) : Option SubtypeCategory :=
@@ -574,7 +582,8 @@ def scanNounTokens (toks : Array String) (idx0 : Nat) (otherBeforeTarget : Bool)
           (toks[k + 2]?.map (fun t2 => (CardType.ofOracle? (stripTrailingComma t2)).isSome)).getD false
         return isHeadListWord (k + 1) > 0 ||
           ((parseNonSubtype? nxt).isSome && nextIsCardType2) ||
-          (parseNonCardType? nxt).isSome
+          (parseNonCardType? nxt).isSome ||
+          (lower nxt == "modified" && nextIsCardType2)
       else
         let step := isHeadListWord k
         if step > 0 then k := k + step
@@ -589,9 +598,24 @@ def scanNounTokens (toks : Array String) (idx0 : Nat) (otherBeforeTarget : Bool)
     let rawTok := stripTrailingComma rawTok0
     let tok := lower rawTok
     if tok == "or" || tok == "and/or" ||
-        (tok == "and" && !headChoices.isEmpty && isHeadListWord (idx + 1) > 0) then
+        (tok == "and" && !headChoices.isEmpty &&
+          (isHeadListWord (idx + 1) > 0 ||
+            ((toks[idx + 1]?.map (fun t => lower (stripTrailingComma t)) == some "modified") &&
+             (toks[idx + 2]?.map (fun t => (CardType.ofOracle? (stripTrailingComma t)).isSome)).getD false))) then
       inOrChain := true
       idx := idx + 1
+    else if let some (ty, nextClean) :=
+        (if (inOrChain || !headChoices.isEmpty) && tok == "modified" then
+          toks[idx + 1]?.bind fun t1 =>
+            let nc := stripTrailingComma t1
+            (CardType.ofOracle? nc).map fun ty => (ty, nc)
+        else none) then
+      (preds, colorChoices) := flushColors preds colorChoices
+      if lower nextClean == lower ty.pluralName then sawPluralHead := true
+      headChoices := headChoices.push (.all #[.isModified, .hasType ty])
+      if !headContinuesOr (idx + 1) then
+        (preds, headChoices) := flushHeads preds headChoices
+      inOrChain := false; sawAnyNounOrMod := true; idx := idx + 2
     else if let some c := parseColorWord? rawTok then
       (preds, headChoices) := flushHeads preds headChoices
       let continues := inOrChain || !colorChoices.isEmpty || colorContinuesOr idx

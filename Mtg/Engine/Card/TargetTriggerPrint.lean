@@ -868,6 +868,8 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
   | .abilityTriggers s =>
     if s == .anyObject then "an ability triggers"
     else s!"an ability of {subjPhrase ctx s} triggers"
+  | .stateCondition cond =>
+    ToOracle.toOracle { ctx with capitalize := false } cond
   | _ => ""
 
 /-- Render the trigger clause after the leading `When` / `Whenever` / `At` word,
@@ -889,7 +891,7 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
   | pat@(.spellCountered ..) =>
     renderCastActivateClause ctx pat
   | pat@(.playerAction ..) | pat@(.stepBegins ..) | pat@(.stackObjectResolves ..)
-  | pat@(.abilityTriggers ..) =>
+  | pat@(.abilityTriggers ..) | pat@(.stateCondition ..) =>
     renderStepAndPlayerClause ctx pat
   | .whenCond inner (.castPred (.teamworkPaid .triggerSubject)) =>
     s!"{inner.renderClause ctx grouping limit} using teamwork"

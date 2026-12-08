@@ -214,7 +214,7 @@ def defaultReplacementId (g : Game) (p : PlayerId) (choices : Array ReplacementI
       choices.find? (fun c =>
         match c.kind with
         | .entersTappedDeclinePayLife | .entersTappedDeclineBehold
-        | .declineEntersAsCopy | .declineDredgeDraw => true
+        | .declineEntersAsCopy | .declineDredgeDraw | .devourDone => true
         | _ => false))
     |>.orElse (fun _ => choices[0]?)
   base?.map fun c =>
@@ -1068,6 +1068,13 @@ private def ProposalStage.rank : ProposalStage → Nat
   else if r ≤ 1 && prop.cost.containsX then
     openP (.chooseX p)
       s!"{pl.name} must choose a value for X (CR 107.3a / 601.2b)"
+  else if r ≤ 2 && face.isModal && !prop.entwineAnnounced &&
+      (kwFace.keywords.any fun | .entwine _ => true | _ => false) &&
+      (let effModes := g.evalSpellModes p spell
+       !effModes.isEmpty && effModes.all (fun e => g.modeIsChoosable p e (some prop.spellId))) then
+    let entCost := (kwFace.keywords.findSome? fun | .entwine cs => some cs | _ => none).getD {}
+    openP (.resolutionChoice p (.chooseOption (.entwine entCost)))
+      s!"{pl.name} may pay the entwine cost to choose all modes (CR 702.42a)"
   else if r ≤ 2 && face.isModal then
     let tcs := g.evalLayer3 spell
     if prop.resolutionCast &&
@@ -1249,6 +1256,17 @@ def afterAdditionalCostAnnouncedWith (g : Game) (drain : TrampolineDrain) : Game
 /-- After modes are chosen: additional costs, optional/alternative costs, then
 targets (CR 601.2b–c). -/
 def afterModesChosenWith (g : Game) (drain : TrampolineDrain) (_p : PlayerId) : Game :=
+  let g :=
+    match g.proposedSpell with
+    | some prop =>
+      if prop.kind == ProposalKind.spell then
+        match g.findObject? prop.spellId with
+        | some spell =>
+          let (_, newCost) := prop.effectiveFaceAndCost g spell
+          if newCost != prop.cost then g.changeProposal (.cost newCost) else g
+        | none => g
+      else g
+    | none => g
   g.advanceProposalWindowWith drain .afterModes
 
 /-- Declarative specification for `Game.beginSpellProposalWith`, unifying normal

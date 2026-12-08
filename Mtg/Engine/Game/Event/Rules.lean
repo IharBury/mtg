@@ -46,6 +46,9 @@ inductive PermanentEvent where
   | exertCleared (object : EventObject) (player : PlayerId)                  -- 701.43a
   | connived (object : EventObject) (controller : PlayerId)                  -- 701.50a
   | chosenCopyName (object : EventObject) (card : NamedCopyCard)             -- 707.13 (Garth One-Eye)
+  | regenerationShieldAdded (object : EventObject)                           -- 701.15a
+  | regenerationShieldConsumed (object : EventObject)                        -- 701.15a
+  | regenerationShieldsCleared (objects : Array ObjectId)                    -- 514.2 / 701.15a
 deriving Inhabited, BEq
 
 /-- Who or what receives damage (CR 120.1 / 120.2). -/

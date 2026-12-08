@@ -238,6 +238,10 @@ structure ProposedSpell where
   freeColorlessAnnounced : Bool := false
   /-- Web-slinging alternative cost choice has been announced (CR 702.188a). -/
   webSlingingAnnounced : Bool := false
+  /-- Entwine optional additional cost choice has been announced (CR 702.42a). -/
+  entwineAnnounced : Bool := false
+  /-- True when casting this modal spell with its Entwine cost paid (CR 702.42a). -/
+  entwined : Bool := false
 deriving Inhabited, BEq
 
 end Mtg.Engine

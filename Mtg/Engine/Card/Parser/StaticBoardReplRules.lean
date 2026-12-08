@@ -37,6 +37,9 @@ private def parseFlexCounterCount? (rawC : String) : Option (ValueExpr × Option
 @[noinline] private def parseBoardPlayerCombatRuleStatic? (sl : LowerSlice) :
     Option (Array StaticAbility) := Id.run do
   -- 5a. Player / Combat / Game rules
+  if sl.low == "you control your opponents while they're searching their libraries" ||
+      sl.low == "you control your opponents while they are searching their libraries" then
+    return some #[.ruleModifying none (.player (.controlWhileSearching .opponent))]
   if sl.low == "skip your draw step" then
     return some #[.ruleModifying none (.player (.skipStep .you .draw))]
   if let some restSkip := sl.dropPrefixLow? "skip your " then
@@ -260,12 +263,19 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
   if let some rest := sl.dropPrefixLow? "double all damage " then
     if let some srcStr0 := dropSuffixCI? rest " would deal" then
       let srcStr := (dropPrefixCI? srcStr0 "that ").getD srcStr0
-      if lower srcStr == "creature sources you control" then
+      if isSelfObjectPhrase srcStr then
+        return some #[.replacement none (.modifyDamage StaticAbility.scopeSelf false .any 2 (.const 0))]
+      else if lower srcStr == "creature sources you control" then
         let sc : ObjectFilter := { zones := .allZones, pred := .all #[.hasType .creature, .controlledBy .you] }
         return some #[.replacement none (.modifyDamage sc false .any 2 (.const 0))]
       else if let some np := parseNounPhrase srcStr then
         let sc := if (lower srcStr).contains "source" then { np.filter with zones := .allZones } else np.filter
         return some #[.replacement none (.modifyDamage sc false .any 2 (.const 0))]
+  if let some rest := sl.dropPrefixLow? "if a source would deal damage to you, prevent that damage and put " then
+    if let some (ctrStr, onStr) := splitLastCI? rest " on " then
+      if isSelfObjectPhrase onStr then
+        if let some (_, some k) := parseCounterPhrase? ctrStr then
+          return some #[.replacement none (.preventDamageToPlayer .you none false none none false (some k))]
   if let some rest := sl.dropPrefixLow? "if a source an opponent controls would deal damage to you, prevent " then
     if let some amtStr := dropSuffixCI? rest " of that damage" then
       if let some amt := parseValueExpr amtStr then
@@ -326,7 +336,9 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
           if rClean.isEmpty then some .any
           else if let some toStr := dropPrefixCI? rClean "to " then
             let tl := lower toStr
-            if tl == "an opponent or a permanent an opponent controls" then
+            if tl == "a permanent or player" || tl == "a permanent or a player" || tl == "a player or permanent" then
+              some .any
+            else if tl == "an opponent or a permanent an opponent controls" then
               some (.playerOrObject .opponent { zones := .battlefield, pred := .controlledBy .opponent })
             else if let some (pPart, oPart) := splitFirstCI? toStr " or " then
               match parsePlayerFilter? pPart, parseNounPhrase oPart with
@@ -357,6 +369,8 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
                 else none
               if let some m := mult? then
                 return some #[.replacement none (.modifyDamage srcSc noncombat rec m (.const 0))]
+          if rLow.contains "triple" then
+            return some #[.replacement none (.modifyDamage srcSc noncombat rec 3 (.const 0))]
           else if rLow.contains "double" then
             return some #[.replacement none (.modifyDamage srcSc noncombat rec 2 (.const 0))]
   return none
@@ -376,10 +390,33 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
           return some #[.replacement none (.shuffleIntoLibraryInsteadOfGraveyard .self reveal)]
         else if let some np := parseNounPhrase subjStr then
           return some #[.replacement none (.shuffleIntoLibraryInsteadOfGraveyard (.matching np.filter) reveal)]
-  if sl.startsWithLow "if a card or token would be put into your graveyard from anywhere, exile it instead" then
-    return some #[.replacement none (.exileInsteadOfGraveyard .you true)]
-  if sl.startsWithLow "if a card would be put into your graveyard from anywhere, exile it instead" then
-    return some #[.replacement none (.exileInsteadOfGraveyard .you false)]
+  if sl.startsWithLow "while an opponent is searching their library, they exile each card they find" then
+    let ctrlMayPlay := selfLow.contains "you may play those cards"
+    let anyColor := selfLow.contains "mana of any color"
+    return some #[.replacement none (.exileFoundWhileSearching .opponent ctrlMayPlay anyColor)]
+  if sl.startsWithLow "if a card or token would be put into " || sl.startsWithLow "if a card would be put into " then
+    let incTok := sl.startsWithLow "if a card or token would be put into "
+    let afterPfx :=
+      if incTok then (sl.dropPrefixLow? "if a card or token would be put into ").getD ""
+      else (sl.dropPrefixLow? "if a card would be put into ").getD ""
+    if let some (gyPart, replPart) := splitFirstCI? afterPfx " from anywhere, " then
+      let owner? : Option PlayerFilter :=
+        match lower gyPart with
+        | "your graveyard" => some .you
+        | "a graveyard" => some .any
+        | "an opponent's graveyard" => some .opponent
+        | _ => none
+      let rLow := lower replPart
+      if let some owner := owner? then
+        if rLow == "exile it instead" || rLow == "instead exile it" then
+          return some #[.replacement none (.exileInsteadOfGraveyard owner incTok none)]
+        let exRest? :=
+          (dropPrefixCI? replPart "instead exile it with ").orElse fun _ =>
+            (dropPrefixCI? replPart "exile it with ").bind fun r => dropSuffixCI? r " instead"
+        if let some exRest := exRest? then
+          if let some ctrStr := dropSuffixCI? exRest " on it" then
+            if let some (_, some k) := parseCounterPhrase? ctrStr then
+              return some #[.replacement none (.exileInsteadOfGraveyard owner incTok (some k))]
   if sl.startsWithLow "if an effect causes you to discard a card" &&
       selfLow.contains "put it on top of your library instead of into your graveyard" then
     return some #[.replacement none (.discardToLibraryTop .you)]
@@ -634,13 +671,16 @@ private def parseEtbReplStatic? (cleaned : String) (sl : LowerSlice) (cardName :
     return some #[StaticAbility.asEntersMayCopyCreatureHasteUntilEot]
   if selfLow.contains "if you would create a food token" && selfLow.contains "treasure" then
     return some #[StaticAbility.foodAlsoCreatesTreasure]
-  if selfLow.contains "twice that many of those tokens are created instead" then
-    return some #[StaticAbility.tokenDoubling]
+  if selfLow.contains "twice that many of those tokens are created instead" ||
+      selfLow.contains "creates twice that many of those tokens instead" then
+    let who : PlayerFilter := if selfLow.contains "under your control" then .you else .any
+    return some #[.replacement none (.multiplyTokens who 2)]
   if let some (beforeTimes, _) := sl.splitFirstLow? " times that many of those tokens are created instead" false then
     let factorWord := (beforeTimes.splitOn ",").getLastD beforeTimes |>.trimAscii.copy
     if let some factor := parseNatWord? factorWord then
       if factor > 1 then
-        return some #[.replacement none (.multiplyTokens .you factor)]
+        let who : PlayerFilter := if selfLow.contains "under your control" then .you else .any
+        return some #[.replacement none (.multiplyTokens who factor)]
   if selfLow.contains "except the first one you draw in each of your draw steps" then
     return some #[StaticAbility.drawTwoExceptFirstDrawStep]
   return none

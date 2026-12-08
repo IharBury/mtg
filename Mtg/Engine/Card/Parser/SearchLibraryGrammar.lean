@@ -256,7 +256,12 @@ def parseSearchLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : Na
   let some (zonesRaw, restFor) := pSplitFirstCI? afterSearch " for " | return none
   let some (zones, ctx2) := parseZoneSetWithCtx ctx1 zonesRaw | return none
   let (specPart, afterSpec, exileRest) := splitSearchActionPart restFor
-  let (count, filterPred, gc?) := parseSearchCountAndFilter ctx2 specPart
+  let (count, filterPred0, gc?) := parseSearchCountAndFilter ctx2 specPart
+  let filterPred : ObjectPred :=
+    match ctx2.lastActionVar? with
+    | some v =>
+      ({ onObjectExpr := fun | .stepObjects ⟨0⟩ => .stepObjects v | o => o } : ExprTransform).mapObjectPred filterPred0
+    | none => filterPred0
   let parsed := parseSearchAfterClauses ctx2 sents idx afterSpec exileRest
   if exileRest then
     return some (.player (.searchLibrary {

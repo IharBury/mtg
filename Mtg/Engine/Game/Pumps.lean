@@ -90,6 +90,11 @@ def hostCantBecomeUntapped (g : Game) (o : GameObject) : Bool :=
 /-- Static rule preventing `o` from untapping during its controller's untap step
 (CR 502.3; e.g. Enchanted River's Grasp, Infinite Coursework). -/
 def hostSkipsUntapStep (g : Game) (o : GameObject) : Bool :=
+  g.activeEffects.any (fun (_, s) =>
+    match s with
+    | .gameRule (.cantUntap tid _) (.untilControllersNextUntap _) =>
+      tid == o.id && g.durationActive (.untilControllersNextUntap tid)
+    | _ => false) ||
   g.anyBattlefieldStaticRule fun src srcCtrl outerScope? r =>
     match r with
     | .game (.doesntUntapDuringUntapStep rs unlessCond?) =>

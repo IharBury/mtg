@@ -171,6 +171,14 @@ private partial def applyContinuousModToObj (g : Game) (env : EvalEnv) (ctx : In
   | .switchPT =>
     (g.createEffect (.layered (.objects #[o.id]) .ptSwitch dur) (cause := some cause)).logMsg
       s!"{g.name o}'s power and toughness are switched"
+  | .doublePT =>
+    let pw := g.power o
+    let tw := g.toughness o
+    match dur with
+    | .untilEndOfTurn => g.pumpPermanent o pw tw
+    | _ =>
+      (g.createEffect (.layered (.objects #[o.id]) (.ptModify pw tw) dur) (cause := some cause)).logMsg
+        s!"{g.name o}'s power and toughness are doubled ({signedStat pw}/{signedStat tw})"
   | .modifyColors cm =>
     g.createEffect (.layered (.objects #[o.id])
       (.colors cm.mode cm.colors cm.removeColors) dur) (cause := some cause)
@@ -289,6 +297,14 @@ private partial def applyContinuousModToObj (g : Game) (env : EvalEnv) (ctx : In
       match dur with
       | .whileSourceOnBattlefield sid =>
         g.createEffect (.cantUntapWhileSource o.id sid) (cause := some cause)
+      | _ =>
+        g.createEffect (.layered (.objects #[o.id]) (.abilities { staticAbilities := #[.ruleModifying none rule] } .none) dur)
+          (cause := some cause)
+    | .game (.doesntUntapDuringUntapStep .self none) =>
+      match dur with
+      | .untilControllersNextUntap _ =>
+        (g.createEffect (.gameRule (.cantUntap o.id (ctx.sourceId.getD o.id)) (.untilControllersNextUntap o.id)) (cause := some cause)).logMsg
+          s!"{g.name o} doesn't untap during its controller's next untap step"
       | _ =>
         g.createEffect (.layered (.objects #[o.id]) (.abilities { staticAbilities := #[.ruleModifying none rule] } .none) dur)
           (cause := some cause)
@@ -611,8 +627,16 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
     live.foldl (fun g o =>
       (g.createEffect (.exileIfDiesUntilEot o.id) (cause := some cause)).logMsg
         s!"If {g.name o} would die this turn, exile it instead") g
-  | .preventDamage _ none _ true | .preventDamageToPlayer _ none true => g
-  | .preventDamage subj amount? _ _ =>
+  | .preventDamage _ none _ true .. | .preventDamageToPlayer _ none true .. => g
+  | .preventDamage (.matching filter) none srcPred? false none none true =>
+    let pspec : PreventionSpec := {
+      id := { kind := .preventDamageDealBack, grantor := ctx.sourceId }
+      source := ctx.sourceId
+      controller := some ctx.controller
+      kind := .preventDamageToMatchingDealBack filter srcPred? ctx.controller true
+    }
+    g.createEffect (.prevention pspec dur) (cause := some cause)
+  | .preventDamage subj amount? _ _ .. =>
     let live : Array GameObject :=
       match subj with
       | .self =>
@@ -655,17 +679,23 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
             kind := .preventNextDamageToPermanent o.id amt
           }
           g.createEffect (.prevention pspec dur) (cause := some cause)) g
-  | .preventDamageToPlayer who amount? _ =>
+  | .preventDamageToPlayer who amount? _ srcPred? _ dealBack putSrcCtr? =>
     match amount? with
     | none =>
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
-        let spec : PreventionSpec := {
-          id := { kind := .preventAllDamageToPlayer, player := some p }
-          source := ctx.sourceId
-          controller := some ctx.controller
-          affectedPlayer := p
-          kind := .preventAllDamageToPlayer p
-        }
+        let spec : PreventionSpec :=
+          if srcPred?.isSome || dealBack || putSrcCtr?.isSome then
+            { id := { kind := if dealBack then .preventDamageDealBack else if putSrcCtr?.isSome then .preventDamagePutCounterOnSource else .preventAllDamageToPlayer, player := some p, grantor := ctx.sourceId, counterKind := putSrcCtr? }
+              source := ctx.sourceId
+              controller := some ctx.controller
+              affectedPlayer := p
+              kind := .preventDamageToPlayerWith p srcPred? dealBack putSrcCtr? }
+          else
+            { id := { kind := .preventAllDamageToPlayer, player := some p }
+              source := ctx.sourceId
+              controller := some ctx.controller
+              affectedPlayer := p
+              kind := .preventAllDamageToPlayer p }
         (g.createEffect (.prevention spec dur) (cause := some cause)).logMsg
           s!"Prevent all damage that would be dealt to {(g.player p).name}") g
     | some amtExpr =>
@@ -721,15 +751,20 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
   | some dur =>
     let flat := spec.flatten
     let hasCombatAll := flat.any fun
-      | .preventDamage _ none _ true | .preventDamageToPlayer _ none true => true
+      | .preventDamage _ none _ true .. | .preventDamageToPlayer _ none true .. => true
       | _ => false
+    let combatSrcPred? : Option ObjectPred :=
+      flat.findSome? fun
+        | .preventDamage _ none srcPred? true .. => srcPred?
+        | .preventDamageToPlayer _ none true srcPred? .. => srcPred?
+        | _ => none
     let g :=
       if hasCombatAll then
         let pspec : PreventionSpec := {
           id := { kind := .preventAllCombatDamage, grantor := ctx.sourceId }
           source := ctx.sourceId
           controller := some ctx.controller
-          kind := .preventAllCombatDamage
+          kind := .preventAllCombatDamage combatSrcPred? (some ctx.controller)
         }
         (g.createEffect (.prevention pspec dur) (cause := some cause)).logMsg
           "Prevent all combat damage that would be dealt"
@@ -961,7 +996,11 @@ def execInstallEffect (g : Game) (ctx : InterpCtx) (op : InstallEffectOp) :
   match op with
   | .applyContinuous durExpr affectedExpr mod =>
     let isGainControl := match mod with | .gainControl _ => true | _ => false
-    match EvalExpr.evalDuration g env durExpr with
+    let isPerObjNextUntap := durExpr == .untilControllersNextUntap
+    let resolvedDur? :=
+      if isPerObjNextUntap then some .indefinite
+      else EvalExpr.evalDuration g env durExpr
+    match resolvedDur? with
     | none =>
       match mod with
       | .gainControl _ =>
@@ -969,7 +1008,7 @@ def execInstallEffect (g : Game) (ctx : InterpCtx) (op : InstallEffectOp) :
          some {})
       | _ => (g, none)
     | some dur =>
-      if !effectDurationStillValid g dur then
+      if !isPerObjNextUntap && !effectDurationStillValid g dur then
         match mod with
         | .gainControl _ =>
           (g.logMsg s!"{g.effectSourceName ctx.sourceId} has left the battlefield. You won't gain control.",
@@ -1030,7 +1069,8 @@ def execInstallEffect (g : Game) (ctx : InterpCtx) (op : InstallEffectOp) :
               live.foldl (fun g o =>
                 match g.findObject? o.id with
                 | some cur =>
-                  if objEligible cur then applyContinuousModToObj g env ctx cur dur mod cause else g
+                  let objDur := if isPerObjNextUntap then .untilControllersNextUntap cur.id else dur
+                  if objEligible cur then applyContinuousModToObj g env ctx cur objDur mod cause else g
                 | none => g) g
             (g', some { objects := live.map (·.id), movedCount := live.size, succeeded := !live.isEmpty })
   | other => (execInstallEffectNonContinuous g env ctx cause other, none)

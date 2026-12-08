@@ -909,6 +909,8 @@ def chooseTargetsPending (g : Game) (p : PlayerId) : String :=
     s!"choose how to cast from graveyard (CR 601.2b): {String.intercalate ", " opts}"
   | .payLifeAmount maxLife prompt =>
     s!"{prompt} (0–{maxLife}, chooseX/mode or decline)"
+  | .entwine cost =>
+    s!"pay entwine {CostSpec.toNotation cost} to choose all modes (CR 702.42a, accept/mode 0, or decline/mode 1)"
   | .chooseNamedCopyCard _ options =>
     let names := (List.range options.size).map fun i => s!"{i} {options[i]!.toCardDef.name}"
     s!"choose a card name to copy: {String.intercalate ", " names}"
@@ -1044,6 +1046,8 @@ def chooseTargetsPending (g : Game) (p : PlayerId) : String :=
     s!" [choose a color as it enters: 0 white, 1 blue, 2 black, 3 red, 4 green ({who})]"
   else if choices.any (fun (c : ReplacementId) => c.kind == ReplacementEffectKind.asEntersChooseCreatureTypePrompt) then
     s!" [choose a creature type as it enters: name <type> ({who})]"
+  else if choices.any (fun (c : ReplacementId) => c.kind == ReplacementEffectKind.devourDone) then
+    s!" [sacrifice a creature to devour (choose <id>), or decline to finish ({who})]"
   else if choices.any (fun (c : ReplacementId) => c.kind == ReplacementEffectKind.asEntersChooseCardNamePrompt) then
     s!" [name a nonland card as it enters: name <card name> ({who})]"
   else if choices.any (fun c => match c.kind with | .asEntersChooseOdd _ => true | _ => false) then

@@ -281,7 +281,7 @@ def doesNothing : Instruction → Bool
   | .forEach _ _ body => doesNothing body
   | .repeatWhile _ _ step => doesNothing step
   | .councilsDilemma _ _ _ onA onB => doesNothing onA && doesNothing onB
-  | .chooseModes ⟨_, _, _, _, _, _, _, _, _, modes⟩ =>
+  | .chooseModes ⟨_, _, _, _, _, _, _, _, _, _, modes⟩ =>
     modes.isEmpty || modes.attach.all fun ⟨⟨_, body⟩, hm⟩ =>
       have h1 : sizeOf body < sizeOf modes := by
         have hlt := Array.sizeOf_lt_of_mem hm
@@ -324,7 +324,7 @@ termination_by sizeOf e
 
 private def instrHasModalTargets (i : Instruction) : Bool :=
   match i with
-  | .chooseModes ⟨_, _, _, _, _, _, _, _, _, modes⟩ =>
+  | .chooseModes ⟨_, _, _, _, _, _, _, _, _, _, modes⟩ =>
     modes.attach.any fun ⟨m, _⟩ => hasOwnTargets m
   | .seq steps => steps.attach.any fun ⟨s, _⟩ => instrHasModalTargets s
   | .bind _ step cont => instrHasModalTargets step || instrHasModalTargets cont
@@ -573,7 +573,7 @@ termination_by sizeOf e
 
 private def classifyForAgentInstr (spec : TargetSpec) (instr : Instruction) : SpellCastKind :=
   match instr with
-  | .chooseModes ⟨_, _, _, _, _, _, _, _, _, modes⟩ =>
+  | .chooseModes ⟨_, _, _, _, _, _, _, _, _, _, modes⟩ =>
     if h0 : 0 < modes.size then
       have hmem : modes[0] ∈ modes := Array.getElem_mem h0
       have h1 : sizeOf modes[0] < sizeOf modes := Array.sizeOf_lt_of_mem hmem

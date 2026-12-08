@@ -484,7 +484,8 @@ def putWaitingTrigger (g : Game) (wt : WaitingTrigger) (pattern : TriggerPattern
     if wt.ability.onceEachTurn && g.loggedTriggeredThisTurn wt.source.id wt.ability then g
     else if wt.ability.onceEver && g.loggedTriggeredEver wt.source.id wt.ability then g
     else if wt.ability.optionalOnceEachTurn && g.optionalOnceUsedThisTurn wt.source.id then g
-    else if !g.triggerConditionHolds wt.controller wt.ability wt.cause (some wt.source) then g
+    else if !g.triggerConditionHolds wt.controller wt.ability wt.cause (some wt.source)
+        (causeController := wt.causeController) then g
     else
       let originBatch :=
         match g.currentBatch with

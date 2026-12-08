@@ -205,7 +205,15 @@ def parseDelayedTriggerClause?
           | .zoneChange pr f t vc ch => .zoneChange (rebindPatVar v pr) f t vc ch
           | other => other
         | none => pat0
-      let subSubj? := if boundSubj?.isSome then some .triggerSubject else ctx.lastSubject?
+      let isObjEventPat : Bool :=
+        match pat with
+        | .stepBegins .. | .playerAction .. | .gainLife .. | .loseLife .. | .stateCondition .. => false
+        | _ => true
+      let effLow := lower hdr.effectText
+      let refsOuterStep := effLow.contains "this way" || effLow.contains "the objects from step "
+      let subSubj? :=
+        if boundSubj?.isSome || (isObjEventPat && !refsOuterStep) then some .triggerSubject
+        else ctx.lastSubject?
       let subCtx : DiscourseCtx := { cardName := ctx.cardName, isTrigger := true, lastSubject? := subSubj?, lastActionVar? := ctx.lastActionVar?, nextVarIdx := ctx.nextVarIdx }
       if let some (effBody, _, subCtx') := parseSubClause subCtx hdr.effectText then
         let eff : Effect := { targets := subCtx'.toTargetSpec, body := effBody }

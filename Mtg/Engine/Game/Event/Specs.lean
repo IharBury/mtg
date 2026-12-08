@@ -91,6 +91,8 @@ inductive ProposalChange where
   | altCostSourceId (v : Option ObjectId)
   | freeColorlessAnnounced (v : Bool)
   | webSlingingAnnounced (v : Bool)
+  | entwineAnnounced (v : Bool)
+  | entwined (v : Bool)
 deriving Inhabited, BEq
 
 /-- The kind of replacement effect (CR 614 / 616.1a–e). -/
@@ -151,8 +153,9 @@ inductive ReplacementKind where
   | exileInsteadOfStackLeave (object : Option ObjectId)
   /-- CR 616.1e / 702.88a: Rebound exiles `object` as it resolves from stack and creates a next-upkeep cast delayed trigger for `controller`. -/
   | reboundExile (object : ObjectId) (controller : PlayerId)
-  /-- CR 616.1e / 614.1a: Exiles `object` instead of putting it into a graveyard (optionally queueing a reflexive Wolf trigger). -/
+  /-- CR 616.1e / 614.1a: Exiles `object` instead of putting it into a graveyard (optionally queueing a reflexive Wolf trigger or putting a `withCounter?` counter on the exiled card). -/
   | exileInsteadOfGraveyard (object : Option ObjectId) (createsWolf : Bool := false)
+      (withCounter? : Option CounterKind := none)
   /-- CR 616.1e / 122.1c: Removes a shield counter from `object` instead of destroying it. -/
   | shieldCounterDestroy (object : ObjectId)
   /-- CR 616.1e / 121.2: Replaces a card draw by `player` with `factor` card draws. -/
@@ -201,6 +204,12 @@ inductive ReplacementKind where
   | redirectDamageToPermanent (fromRec : RecipientFilter) (toObject : ObjectId) (controller : PlayerId)
   /-- CR 702.84a: If `object` would leave the battlefield to a zone other than exile, exile it instead (Unearth). -/
   | exileIfLeavesBattlefield (object : ObjectId)
+  /-- CR 701.15a: Regeneration replacement shield saves `object` from destruction. -/
+  | regenerateDestroy (object : ObjectId)
+  /-- CR 702.82a: Sacrifice `sacId` as `object` enters for Devour. -/
+  | devourSacrifice (object sacId : ObjectId)
+  /-- CR 702.82a: Finish Devour choices on `object` and enter with `devourN * count` `+1/+1` counters. -/
+  | devourDone (object : ObjectId) (devourN : Nat)
 deriving Inhabited, BEq
 
 /-- Priority tier of a `ReplacementKind` under CR 616.1a–e. -/
@@ -241,14 +250,20 @@ inductive PreventionKind where
   | preventNextDamageToPermanent (target : ObjectId) (amount : Nat)
   /-- CR 615.7: Prevent the next `amount` damage that would be dealt to `player`. -/
   | preventNextDamageToPlayer (player : PlayerId) (amount : Nat)
-  /-- CR 615: Prevent all combat damage that would be dealt to any permanent or player (Darkness). -/
-  | preventAllCombatDamage
+  /-- CR 615: Prevent all combat damage that would be dealt to any permanent or player (Darkness, Arachnogenesis). -/
+  | preventAllCombatDamage (sourcePred? : Option ObjectPred := none) (controller? : Option PlayerId := none)
   /-- CR 615: Prevent all but `keep` damage that would be dealt to `target` (Hyperion, Supreme Hero). -/
   | preventAllButDamageToPermanent (target : ObjectId) (keep : Nat)
   /-- CR 615: Prevent all but `keep` damage that would be dealt to `player` (Hyperion, Supreme Hero). -/
   | preventAllButDamageToPlayer (player : PlayerId) (keep : Nat)
   /-- CR 615: Prevent all damage that would be dealt to `target` and put that many `kind` counters on it (Panther Habit). -/
   | preventDamagePutCounters (target : ObjectId) (kind : CounterKind)
+  /-- CR 615: Prevent damage to `player` from matching sources, optionally dealing back to source/controller (Comeuppance) or putting a counter on the effect's source (Nine Lives). -/
+  | preventDamageToPlayerWith (player : PlayerId) (sourcePred? : Option ObjectPred := none)
+      (dealBack : Bool := false) (putCounterOnSource? : Option CounterKind := none)
+  /-- CR 615: Prevent damage to battlefield permanents matching `targetFilter` from matching sources, optionally dealing back to source/controller (Comeuppance). -/
+  | preventDamageToMatchingDealBack (targetFilter : ObjectFilter) (sourcePred? : Option ObjectPred := none)
+      (controller : PlayerId) (dealBack : Bool := true)
 deriving Inhabited, BEq
 
 /-- A prevention effect specification (CR 615). -/
@@ -304,6 +319,8 @@ inductive EffectDuration where
   /-- Expires as `step` begins on `p`'s next turn (or later this turn if `p`'s turn
   and `step` hasn't begun yet, CR 611.2a). -/
   | untilNextStepOf (p : PlayerId) (step : Step)
+  /-- Ends after `obj`'s current controller's next untap step (CR 611.2a; Lorthos, Tangle). -/
+  | untilControllersNextUntap (obj : ObjectId)
   /-- Ends in cleanup of `p`'s first turn that began after creation (CR 611.2a). -/
   | untilEndOfNextTurnOf (p : PlayerId)
   /-- Expires when `src` exiles another card (Superior Foes of Spider-Man, CR 611.2a / 400.7). -/
@@ -333,7 +350,7 @@ deriving DecidableEq, Inhabited, BEq
 duration whose affected set is locked in when created (CR 611.2b–c / 702.26b,d,e). -/
 def EffectDuration.isTimedResolvingDuration : EffectDuration → Bool
   | .untilEndOfTurn | .untilEndOfCombat | .untilEndOfStepOrPhase _ | .untilStepOrPhase _
-  | .untilNextTurnOf _ | .untilNextStepOf _ _ | .untilEndOfNextTurnOf _
+  | .untilNextTurnOf _ | .untilNextStepOf _ _ | .untilControllersNextUntap _ | .untilEndOfNextTurnOf _
   | .untilSourceLeaves _ | .untilAnotherExiledWith _ => true
   | .whileSourceOnBattlefield _ | .whileTapped _ | .whileSourceHasCounter _ _
   | .whilePlayerHasCounter _ _

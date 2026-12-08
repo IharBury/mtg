@@ -324,7 +324,7 @@ theorem foldValueExpr_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}
   | .stepMetric _ v => exact h.onVar v _
   | .objectStat _ o | .objectBaseStat _ o | .counterCount _ o | .aggregate _ _ o | .basicLandTypeCount o
   | .cardTypeCount o | .subtypeCount _ o | .colorCountAmong o | .manaSymbols _ o
-  | .manaSpent o _ | .castCount _ o => exact foldObjectExpr_rel h _ o
+  | .manaSpent o _ | .castCount _ o | .maxSameNameCount o => exact foldObjectExpr_rel h _ o
   | .playerMetric _ who => exact foldPlayerExpr_rel h _ who
   | .maxControlled pf pred =>
     exact step_if h.trans (foldPlayerFilter_rel h _ pf) (foldObjectPred_rel h _ pred)
@@ -397,7 +397,8 @@ theorem foldDurationExpr_rel {α : Type} {f : ExprFold α} {R : α → α → Pr
     R acc (f.foldDurationExpr acc d) := by
   cases d with
   | untilEndOfTurn | untilEndOfCombat | untilEndOfStepOrPhase _
-  | untilStepOrPhase _ | untilYourNextStep _ | indefinite | perpetual => exact h.refl acc
+  | untilStepOrPhase _ | untilYourNextStep _ | untilControllersNextUntap
+  | indefinite | perpetual => exact h.refl acc
   | untilNextTurnOf w | untilEndOfNextTurnOf w | whilePlayerHasCounter w _ =>
     exact foldPlayerExpr_rel h acc w
   | whileControlledBy o w =>

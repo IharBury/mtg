@@ -220,6 +220,39 @@ def execDamage (g : Game) (ctx : InterpCtx) (op : DamageOp) : Game × Option Ste
             let g := g.withBatch (some cause) fun g =>
               (dealDamageBatchStep g ctx items srcName srcSnap? startIdx cause).1
             (g, none)
+      else if flags.excessToController && !flags.divided && !flags.dividedEvenly then
+        -- CR 120.4a (Ravenous Tyrannosaurus): simultaneously deal lethal damage to each target creature
+        -- and any excess damage to that creature's controller (ignoring prevention/indestructible).
+        let srcHasDt : Bool :=
+          match srcSnap?.bind (fun eo => eo.id.bind g.findLiveSourceObject?) with
+          | some liveSrc => g.hasDeathtouch liveSrc
+          | none => srcObj?.any g.hasDeathtouch || srcSnap?.any (·.hasDeathtouch)
+        let items : Array (Option Nat × Target × Nat) := Id.run do
+          let mut out : Array (Option Nat × Target × Nat) := #[]
+          for r in recipients do
+            match r with
+            | .permanent oid =>
+              if let some o := (g.findObject? oid).filter (·.isOnBattlefield) then
+                if g.isCreature o then
+                  let lethal := g.lethalDamageThreshold o (deathtouch := srcHasDt)
+                  let toCreature := min amt lethal
+                  let excess := amt - toCreature
+                  if toCreature > 0 then
+                    out := out.push (none, .permanent oid, toCreature)
+                  if excess > 0 then
+                    if let some ctrl := g.controllerOf o then
+                      out := out.push (none, .player ctrl, excess)
+                else
+                  out := out.push (none, .permanent oid, amt)
+            | other =>
+              out := out.push (none, other, amt)
+          return out
+        if items.isEmpty then (g, none)
+        else
+          let startIdx := g.events.size
+          let g := g.withBatch (some cause) fun g =>
+            (dealDamageBatchStep g ctx items srcName srcSnap? startIdx cause).1
+          (g, none)
       else if !flags.divided && !flags.trackExcess then
         let allPlayers := recipients.all fun | .player _ => true | _ => false
         let allPerms := recipients.all fun | .permanent _ => true | _ => false
@@ -284,7 +317,11 @@ def execDamage (g : Game) (ctx : InterpCtx) (op : DamageOp) : Game × Option Ste
             for i in [0:ctx.targets.size] do
               let r := ctx.targets[i]!
               if recipients.contains r then
-                let n := if i < div.size then div[i]! else amt
+                let n :=
+                  if i < div.size then div[i]!
+                  else if ctx.targets.size > 0 then
+                    amt / ctx.targets.size + (if i < amt % ctx.targets.size then 1 else 0)
+                  else amt
                 out := out.push (slotFor i, r, n)
           else
             for i in [0:recipients.size] do
@@ -337,7 +374,25 @@ def execLife (g : Game) (ctx : InterpCtx) (op : LifeOp) : Game :=
     if n == 0 then g
     else (EvalExpr.evalPlayer g env whoExpr).foldl (fun g p => g.gainLife p n (cause := some cause)) g
   | .lose whoExpr amtExpr =>
-    let n := (EvalExpr.evalValue g env amtExpr).toNat
+    -- Reanimate ruling 155: when losing life equal to the mana value of a creature
+    -- just put onto the battlefield from a graveyard (e.g. a Clone that copied a
+    -- different creature), use the card's mana value in the graveyard (X = 0).
+    let reanimateGyMv? : Option Nat :=
+      match amtExpr with
+      | .objectStat .manaValue (.stepObjects v) =>
+        match env.stepEnv.find? (·.1 == v) with
+        | some (_, out) =>
+          match out.objects[0]? with
+          | some oid =>
+            g.events.findSomeRev? fun e =>
+              match e.change with
+              | .rules (.zone (.moved before after (.graveyard _) .battlefield ..)) =>
+                if after.id == some oid then some before.manaValue else none
+              | _ => none
+          | none => none
+        | none => none
+      | _ => none
+    let n := reanimateGyMv?.getD (EvalExpr.evalValue g env amtExpr).toNat
     if n == 0 then
       match amtExpr with
       | .aggregate .count .one (.inZones .battlefield (.all #[.hasSubtype (.literal s), .attachedTo .this])) =>

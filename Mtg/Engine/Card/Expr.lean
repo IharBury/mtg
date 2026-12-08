@@ -208,6 +208,8 @@ inductive ValueExpr where
   | stepMetric (metric : StepMetric) (v : VarId)
   | chosenNumberOnSource
   | countSacrificedThisTurn (who : PlayerExpr) (pred : ObjectPred) (excludeCostPaid : Bool := false)
+  /-- Largest count of objects in `objs` sharing any single non-empty name (e.g. Mechanized Production). -/
+  | maxSameNameCount (objs : ObjectExpr)
   | binary (op : ArithOp) (lhs rhs : ValueExpr)
 
 end
@@ -317,6 +319,8 @@ inductive DurationExpr where
   | untilEndOfStepOrPhase (s : StepOrPhase)
   | untilStepOrPhase (s : StepOrPhase)
   | untilYourNextStep (step : Step)
+  /-- Lasts until the affected permanent's controller's next untap step (CR 611.2b, e.g. Lorthos, Tangle). -/
+  | untilControllersNextUntap
   | untilNextTurnOf (who : PlayerExpr)
   | untilEndOfNextTurnOf (who : PlayerExpr)
   | whileControlledBy (obj : ObjectExpr) (who : PlayerExpr)

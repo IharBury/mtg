@@ -160,6 +160,9 @@ partial def parseValueWithCtx (ctx : DiscourseCtx) (raw : String) : Option Value
       match parseValueWithCtx ctx a, parseValueWithCtx ctx b with
       | some va, some vb => return some (.binary .absDiff va vb)
       | _, _ => pure ()
+  if let some twiceRest := sl.dropPrefixLow? "twice " then
+    if let some v := parseValueWithCtx ctx twiceRest then
+      return some (.binary .mul (.const 2) v)
   if let some halfRest := sl.dropPrefixLow? "half " then
     if let some inner := (dropSuffixCI? halfRest ", rounded up").orElse (fun _ => dropSuffixCI? halfRest " rounded up") then
       if let some v := parseValueWithCtx ctx inner then
@@ -173,6 +176,9 @@ partial def parseValueWithCtx (ctx : DiscourseCtx) (raw : String) : Option Value
   if l == "that much" && ctx.lastActionWasLife then
     if let some v := ctx.lastActionVar? then
       return some (.stepMetric .lifeChanged v)
+  if (l == "that much" || l == "that many") && ctx.lastActionWasCounters then
+    if let some v := ctx.lastActionVar? then
+      return some (.stepMetric .countersChanged v)
   if let some rest := sl.dropPrefixLow? "the greatest mana value among " then
     if let some (obj, _) := parseObjWithCtx ctx rest then
       return some (.aggregate .max (.stat .manaValue) obj)
@@ -216,6 +222,8 @@ partial def parseValueWithCtx (ctx : DiscourseCtx) (raw : String) : Option Value
     return some (.objectStat .power .costPaidObjects)
   if l == "the sacrificed creature's mana value" || l == "sacrificed creature's mana value" ||
       l == "those exiled cards's mana value" then
+    return some (.objectStat .manaValue .costPaidObjects)
+  if l == "that equipment's mana value" && ctx.lastSubject?.isNone && !ctx.isTrigger then
     return some (.objectStat .manaValue .costPaidObjects)
   if l == "the result" then
     return some (.stepMetric .dieResult (ctx.lastActionVar?.getD ⟨0⟩))

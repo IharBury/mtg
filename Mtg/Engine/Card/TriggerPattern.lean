@@ -298,6 +298,9 @@ inductive TriggerPattern where
   | stackObjectResolves (pred : ObjectPred)
   /-- Another triggered ability triggers (CR 603.3b part 2). -/
   | abilityTriggers (source : ObjectPred := .anyObject)
+  /-- State-triggered ability (CR 603.8, e.g. Nine Lives: triggers whenever `cond`
+  holds and an instance of this ability isn't already on the stack). -/
+  | stateCondition (cond : Condition)
   /-- Non-intervening trigger-time condition (CR 603.2: checked when the event
   occurs, NOT rechecked on resolution — e.g. `"while you control..."`,
   `"while you're the monarch"`, CR 702.186 `∞` harnessed). -/
@@ -402,7 +405,8 @@ def defaultWord : TriggerPattern → TriggerWord
   | .putCounters none (some .lore) (.sameAs .this)
   | .putCounters none (some .plan) (.sameAs .this)
   | .lastCounterRemoved _ (.sameAs .this)
-  | .championed _ (.sameAs .this) => .when
+  | .championed _ (.sameAs .this)
+  | .stateCondition _ => .when
   | .whenCond inner _ => inner.defaultWord
   | .or a b =>
     match a.defaultWord, b.defaultWord with
@@ -498,6 +502,7 @@ def label : TriggerPattern → String
   | .stepBegins _ _ _ => "step trigger"
   | .stackObjectResolves _ => "saga-chapter trigger"
   | .abilityTriggers _ => "ability-trigger trigger"
+  | .stateCondition _ => "state trigger"
   | .whenCond inner _ => inner.label
   | .or a _ => a.label
 

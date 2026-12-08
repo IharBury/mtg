@@ -78,7 +78,7 @@ partial def parseAtomicInstr (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (r
         parseMoveZone? ctx norm sl
     | "create" | "conjure" | "distribute" | "remove" | "double"
     | "assimilate" | "tap" | "untap" | "attach"
-    | "transform" | "turn" | "goad" | "harness" | "suspect" | "note" | "monstrosity" =>
+    | "transform" | "turn" | "goad" | "harness" | "suspect" | "note" | "monstrosity" | "regenerate" =>
       parsePermCounterLead? qp hooks ctx norm sl lead
     | "reselect" | "add" | "draw" | "scry" | "surveil"
     | "discover" | "proliferate" | "amass" | "empower"
@@ -241,6 +241,18 @@ private def parseThenSplitClause?
     (ctx : DiscourseCtx) (sl0 : LowerSlice) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
   if let some (lhs, rhs0) := sl0.splitFirstLow? ", then " then
     if let some (i1, b1, ctx1) := parseSub ctx lhs then
+      -- Fold immediate flicker (`"Exile <obj>, then return it to the battlefield under ..."`) into `DelayedReturnSpec.immediately`
+      let rl0 := lower rhs0
+      if let .moveZone exObj .exile .exile exMods := i1 then
+        if exMods.delayedReturn?.isNone &&
+            (rl0.startsWith "return it to the battlefield" || rl0.startsWith "return it onto the battlefield" ||
+             rl0.startsWith "return them to the battlefield" || rl0.startsWith "return them onto the battlefield" ||
+             rl0.startsWith "return that card to the battlefield" || rl0.startsWith "return that card onto the battlefield" ||
+             rl0.startsWith "return those cards to the battlefield" || rl0.startsWith "return those cards onto the battlefield") &&
+            !rl0.contains "at the beginning of" && !rl0.contains "with " then
+          let tap := rl0.contains " tapped"
+          let retOwner : DestOwnerSpec := if rl0.contains "under your control" then .controller else .owner
+          return some (.moveZone exObj .exile .exile { exMods with delayedReturn? := some (.immediately tap retOwner) }, b1, ctx1)
       let (v1?, ctxMid0) := if b1 then let (v, c) := ctx1.allocVar; (some v, c) else (none, ctx1)
       let ctxMid :=
         match v1?, i1 with
@@ -459,6 +471,9 @@ private def parseCompoundClause?
       if let some (i1, b1, ctx1) := parseAtom ctx a then
         if let some (i2, b2, ctx2) := parseAtom ctx1 b then
           return some (flattenInstrSeq #[i1, i2], b1 || b2, ctx2)
+        if (lower b).startsWith "search " then
+          if let some (i2, b2, ctx2) := parseSub ctx1 b then
+            return some (flattenInstrSeq #[i1, i2], b1 || b2, ctx2)
   return none
 
 /-- Parse one single-sentence clause (handling `", where X is ..."`, leading `"Then "`,
@@ -540,6 +555,14 @@ partial def parseSingleClause (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (
   if sl0.startsWithLow "search " || s0Low.contains " searches " then
     if let some (instr, _, ctx1) := parseSearchLibrarySeq? ctx #[s0] 0 then
       return some (instr, true, ctx1)
+  if !sl0.startsWithLow "if " && !sl0.startsWithLow "when " && !sl0.startsWithLow "whenever " &&
+      !sl0.startsWithLow "for each " && !sl0.startsWithLow "at the beginning of " &&
+      !sl0.startsWithLow "until " && !sl0.startsWithLow "you may " then
+    if let some (preS, afterS) := sl0.splitFirstLow? ", search " then
+      if let some (i1, b1, ctx1) := parseAtomicInstr qp ctx preS then
+        let (v1?, ctxMid) := if b1 then let (v, c) := ctx1.allocVar; (some v, c) else (none, ctx1)
+        if let some (i2, _, ctx2) := parseSearchLibrarySeq? ctxMid #["search " ++ afterS] 0 then
+          return some (assembleBoundSteps #[(v1?, i1), (none, i2)], true, ctx2)
   if sl0.startsWithLow "reveal cards from the top of " || sl0.startsWithLow "look at the top " ||
       sl0.startsWithLow "reveal the top " then
     if let some (instr, _, ctx1) := parseInspectLibrarySeq? ctx #[s0] 0 then

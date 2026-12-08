@@ -147,6 +147,10 @@ def parseCopyModifications? (qp : QuotedAbilityParsers) (raw : String)
   let cleaned := (cleanClause raw).trimAscii.copy
   let body := (dropPrefixCI? cleaned "except ").getD cleaned
   if body.isEmpty then return some #[]
+  let bodyLow := lower body
+  if (bodyLow.startsWith "their power is half " || bodyLow.startsWith "its power is half ") &&
+      bodyLow.contains "toughness is half " then
+    return some #[.setHalfOriginalPT (!bodyLow.contains "rounded down")]
   let rawClauses := splitCopyModClauses body
   let mut mods : Array CopyModification := #[]
   for clause0 in rawClauses do
@@ -303,6 +307,7 @@ def parsePredefinedTokenWord? (raw : String) : Option PredefinedToken :=
   | "vibranium" => some .vibranium
   | "heartwood" => some .heartwood
   | "powerstone" => some .powerstone
+  | "monster role" => some .monsterRole
   | _ => none
 
 /-- Parse card-name-shorthand tokens (`Lotus`, `Gingerbrute`, and CR 111.11 named-card tokens). -/

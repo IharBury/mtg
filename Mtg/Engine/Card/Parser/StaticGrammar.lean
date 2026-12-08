@@ -408,7 +408,8 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
     if let some n := parseNatWord? nStr then
       return some #[.ruleModifying cond? (.player (.maxHandSize .you (some n)))]
   if let some r := b1Sl.dropPrefixLow? "if a triggered ability of " then
-    if let some (scopeStr, _) := splitFirstUnquotedCI? r " triggers, that ability triggers an additional time" then
+    if let some (scopeStr, _) := (splitFirstUnquotedCI? r " triggers, that ability triggers an additional time").orElse
+        (fun _ => splitFirstUnquotedCI? r " triggers, it triggers an additional time") then
       if let some scope := parseStaticScope? scopeStr cardName then
         return some #[.ruleModifying cond? (.trigger (.extraTrigger scope 1))]
   return none

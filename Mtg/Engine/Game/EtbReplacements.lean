@@ -52,6 +52,7 @@ private structure EtbLoopState where
   cur : GameObject
   rawCounters : CounterBag := #[]
   rawWeaverBonus : Nat := 0
+  devourCount : Nat := 0
   curCause : Option EventCause := none
   tempCopy : Option (CardDef × CardDef) := none
   stayInOriginNoAuraHost : Bool := false
@@ -175,6 +176,37 @@ private def etbChoosableCardTypes : Array CardType :=
               kind := .entersTappedDeclineRevealHand cur.id
             }
     | _ => pure ()
+  -- 616.1e / CR 702.82a: Devour N ("As this creature enters, you may sacrifice any number of creatures.
+  -- It enters with N times that many +1/+1 counters on it.")
+  if !pushedInteractive616e && !cur.status.faceDown then
+    let devourN := board.devourTotal curBf
+    if devourN > 0 then
+      let idDone : ReplacementId := { kind := .devourDone, object := some cur.id, player := some ctrl }
+      if !curApplied.contains idDone then
+        let otherCreatures :=
+          (board.permanentsOf ctrl).filter fun o =>
+            preBfOk o && o.id != cur.id && board.isCreature o && !board.cantSacrificeObject ctrl o &&
+              !curApplied.any (fun rid => rid.object == some cur.id && rid.kind == .devourSacrifice o.id)
+        let devouredSoFar :=
+          curApplied.any (fun rid =>
+            rid.object == some cur.id && match rid.kind with | .devourSacrifice _ => true | _ => false)
+        if !otherCreatures.isEmpty || devouredSoFar then
+          pushedInteractive616e := true
+          for o in otherCreatures do
+            specs := specs.push {
+              id := { kind := .devourSacrifice o.id, object := some cur.id, player := some ctrl }
+              source := some cur.id
+              controller := some ctrl
+              affectedPlayer := ctrl
+              kind := .devourSacrifice cur.id o.id
+            }
+          specs := specs.push {
+            id := idDone
+            source := some cur.id
+            controller := some ctrl
+            affectedPlayer := ctrl
+            kind := .devourDone cur.id devourN
+          }
   -- 616.1e / 614.12: interactive “As ~ enters, choose ...” printed ETB choices
   for sp in flatSelfReps do
     if !pushedInteractive616e then
@@ -819,6 +851,13 @@ and non-cast Aura host selection (CR 303.4f–g). -/
           rawWeaverBonus := if isWeaver then st.rawWeaverBonus + n else st.rawWeaverBonus
           rawCounters := st.rawCounters.add k n },
        #[], false)
+    else (st, #[], false)
+  | .devourSacrifice _ _ =>
+    ({ st with devourCount := st.devourCount + 1 }, #[], false)
+  | .devourDone _ devourN =>
+    let total := st.devourCount * devourN
+    if total > 0 then
+      ({ st with rawCounters := st.rawCounters.add .plusOnePlusOne total }, #[], false)
     else (st, #[], false)
   | _ => (st, #[], false)
 

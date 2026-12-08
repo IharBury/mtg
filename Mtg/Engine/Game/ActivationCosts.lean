@@ -131,6 +131,15 @@ def payCostPickItemsCheckedCore (g : Game) (p : PlayerId) (abilityId sourceId : 
               g := (g.move id (.hand o.owner) none (verb := some .returnToHand) (actor := some p)
                 (cause := some (.costPayment .returnToHand p forObj))).1
               g := g.logMsg s!"{name} returns {oName} to its owner's hand"
+            | .custom (.unattach ..) =>
+              match o.attachedTo with
+              | some hostId =>
+                let oName := g.name o
+                g := (g.record (GameEvent.unattached g.turnNumber (g.snapshot o) hostId
+                  (cause := .costPayment .unattach p forObj))).logMsg
+                  s!"{name} unattaches {oName} to pay a cost"
+              | none =>
+                return (if g.currentBatch.isNone then abortOrNoop g else g, false)
             | .custom (.removeCounters _ kind? _) =>
               let chosenKind? : Option CounterKind :=
                 match kind? with
@@ -194,6 +203,7 @@ def payCostPickItemsCheckedCore (g : Game) (p : PlayerId) (abilityId sourceId : 
           | .custom (.putOnLibrary ..) => .putOnLibrary
           | .custom (.exile ..) => .exile
           | .custom (.returnToHand ..) => .returnToHand
+          | .custom (.unattach ..) => .unattach
           | .custom (.removeCounters ..) => .removeCounters
           | .custom (.discard ..) => .discard
           | _ => .sacrifice

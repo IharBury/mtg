@@ -1555,6 +1555,19 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
         (g.record (GameEvent.playerCounters g.turnNumber p kind (.put n) (byPlayer := some ctx.controller) (cause := cause)))
           |>.logMsg s!"{(g.player p).name} gets {kind.countersPhrase n}") g
       (g, some { players := ps, countersChanged := Int.ofNat (n * ps.size), succeeded := !ps.isEmpty }, #[])
+  | .removeCounters whoExpr kind? =>
+    let ps := (EvalExpr.evalPlayer g env whoExpr).filter g.stillInGame
+    let (g1, totalRemoved) := ps.foldl (fun (acc : Game × Nat) p =>
+      let (g, tot) := acc
+      let pl := g.player p
+      let matching := pl.counters.filter fun (k, cnt) => cnt > 0 && kind?.all (· == k)
+      matching.foldl (fun (acc2 : Game × Nat) (k, cnt) =>
+        let (g, tot) := acc2
+        let g := (g.record (GameEvent.playerCounters g.turnNumber p k (.removed cnt)
+          (byPlayer := some ctx.controller) (cause := cause)))
+          |>.logMsg s!"{(g.player p).name} loses {k.countersPhrase cnt}"
+        (g, tot + cnt)) (g, tot)) (g, 0)
+    (g1, some { players := ps, countersChanged := Int.ofNat totalRemoved, succeeded := totalRemoved > 0 }, #[])
   | .secretNumberBid biddersExpr trackAllExtremes =>
     let ordered := g.apnapOrder.filter fun q =>
       g.stillInGame q && EvalExpr.matchesPlayerFilter g env biddersExpr q

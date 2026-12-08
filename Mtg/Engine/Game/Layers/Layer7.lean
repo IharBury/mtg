@@ -677,7 +677,8 @@ def evalTriggerPred (g : Game) (src : GameObject) (srcCtrl : PlayerId)
 (live on battlefield or LKI when departed) and `.triggerSubject` to `cause`. -/
 def evalTriggerCond (g : Game) (controller : PlayerId) (source : Option GameObject)
     (cause : Option GameObject) (cond : Condition)
-    (matchCtx? : Option TriggerMatchCtx := none) : Bool :=
+    (matchCtx? : Option TriggerMatchCtx := none)
+    (causeController : Option PlayerId := none) : Bool :=
   match cond with
   | .exists .this =>
     match source with
@@ -700,12 +701,26 @@ def evalTriggerCond (g : Game) (controller : PlayerId) (source : Option GameObje
         controller := some controller, zone := .command }
   match matchCtx? with
   | none =>
-    g.evalStaticCondL5 srcObj controller cond (fun _ => true)
-      (some g.snapshotPT) (some g.currentKeywords) cause (some g.liveObjectHasExtraKeyword)
-      none (some Game.objectHasNoAbilities) (some Game.objectHasManaAbility)
+    match causeController with
+    | some actor =>
+      let env : EvalEnv := {
+        controller := controller
+        sourceId := if srcObj.id == noSourceSentinelId then none else some srcObj.id
+        triggerSubjectId := cause.map (·.id)
+        triggerPlayers := #[(.actor, actor)]
+      }
+      EvalExpr.evalConditionWith (triggerOps srcObj (fun _ => true) cause) g env cond
+    | none =>
+      g.evalStaticCondL5 srcObj controller cond (fun _ => true)
+        (some g.snapshotPT) (some g.currentKeywords) cause (some g.liveObjectHasExtraKeyword)
+        none (some Game.objectHasNoAbilities) (some Game.objectHasManaAbility)
   | some mc =>
-    EvalExpr.evalConditionWith (triggerOps srcObj (fun _ => true) cause) g
-      (triggerEvalEnv srcObj controller cause mc) cond
+    let baseEnv := triggerEvalEnv srcObj controller cause mc
+    let env :=
+      match causeController with
+      | some actor => { baseEnv with triggerPlayers := baseEnv.triggerPlayers.push (.actor, actor) }
+      | none => baseEnv
+    EvalExpr.evalConditionWith (triggerOps srcObj (fun _ => true) cause) g env cond
 
 /-- Generic mana each creature must pay to attack `defender` (Dáin, CR 508.1d / 508.1h). -/
 def attackTaxPerCreature (g : Game) (defender : PlayerId) : Nat :=
@@ -754,57 +769,54 @@ def replaceCountersPutChoice (g : Game) (target : GameObject) (kind : CounterKin
           if curN == 0 then #[]
           else Id.run do
             let mut pairs : Array (ReplacementCandidate × (Nat × Nat)) := #[]
-            -- Battlefield permanents controlled by `target`'s controller
-            match tCtrl with
-            | some c =>
-              let perms :=
-                if entersWith then (g.permanentsOf c).filter preBfOk
-                else g.permanentsOf c
-              let allPerms :=
-                match entering with
-                | some ent =>
-                  if !ent.status.faceDown && g.controllerOf ent == some c &&
-                      !perms.any (·.id == ent.id) then
-                    perms.push ent
-                  else perms
-                | none => perms
-              let notSelfEntering (o : GameObject) : Bool :=
-                match entering with
-                | some ent => o.id != ent.id
-                | none => true
-              for o in allPerms do
-                if notSelfEntering o && !o.status.faceDown then
-                  for ab in g.staticAbilities o do
-                    match ab with
-                    | .replacement cond? spec =>
-                      if cond?.all (fun cd => g.evalStaticCondFull o c cd) then
-                        for sp in spec.flatten do
-                          match sp with
-                          | .modifyCountersPut sc k? byPl? addCnt multFactor =>
-                            let kindOk := match k? with | none => true | some k => k == kind
-                            let putterOk :=
-                              match byPl? with
-                              | none => true
-                              | some pf => who.any (fun p => g.matchStaticPlayerFilterFull o c pf p)
-                            let scopeOk := g.matchesStaticScopeFull o c target sc
-                            if kindOk && putterOk && scopeOk && (addCnt > 0 || multFactor > 1) then
-                              let rid : ReplacementId :=
-                                if multFactor > 1 then
-                                  { kind := .multiplyCountersPut, object := some o.id, counterKind := some kind }
-                                else if k?.isNone then
-                                  { kind := .extraCounterOnPermanents, object := some o.id, counterKind := some kind }
-                                else
-                                  { kind := .extraPlusOneCounter, object := some o.id }
-                              let spec : ReplacementSpec :=
-                                { id := rid
-                                  source := some o.id
-                                  controller := some c
-                                  affectedPlayer := affected
-                                  kind := .modifyCountersPut (some target.id) (some kind) addCnt multFactor }
-                              pairs := pairs.push ((ReplacementOrPrevention.replacement spec).toCandidate, (addCnt, multFactor))
-                          | _ => pure ()
-                    | _ => pure ()
-            | none => pure ()
+            -- Battlefield permanents (all controllers, so symmetric effects like Primal Vigor apply to every creature)
+            let perms :=
+              if entersWith then g.battlefield.filter preBfOk
+              else g.battlefield
+            let allPerms :=
+              match entering with
+              | some ent =>
+                if !ent.status.faceDown && !perms.any (·.id == ent.id) then
+                  perms.push ent
+                else perms
+              | none => perms
+            let notSelfEntering (o : GameObject) : Bool :=
+              match entering with
+              | some ent => o.id != ent.id
+              | none => true
+            for o in allPerms do
+              if notSelfEntering o && !o.status.faceDown then
+                let oCtrl := (g.controllerOf o).getD o.owner
+                for ab in g.staticAbilities o do
+                  match ab with
+                  | .replacement cond? spec =>
+                    if cond?.all (fun cd => g.evalStaticCondFull o oCtrl cd) then
+                      for sp in spec.flatten do
+                        match sp with
+                        | .modifyCountersPut sc k? byPl? addCnt multFactor =>
+                          let kindOk := match k? with | none => true | some k => k == kind
+                          let putterOk :=
+                            match byPl? with
+                            | none => true
+                            | some pf => who.any (fun p => g.matchStaticPlayerFilterFull o oCtrl pf p)
+                          let scopeOk := g.matchesStaticScopeFull o oCtrl target sc
+                          if kindOk && putterOk && scopeOk && (addCnt > 0 || multFactor > 1) then
+                            let rid : ReplacementId :=
+                              if multFactor > 1 then
+                                { kind := .multiplyCountersPut, object := some o.id, counterKind := some kind }
+                              else if k?.isNone then
+                                { kind := .extraCounterOnPermanents, object := some o.id, counterKind := some kind }
+                              else
+                                { kind := .extraPlusOneCounter, object := some o.id }
+                            let spec : ReplacementSpec :=
+                              { id := rid
+                                source := some o.id
+                                controller := some oCtrl
+                                affectedPlayer := affected
+                                kind := .modifyCountersPut (some target.id) (some kind) addCnt multFactor }
+                            pairs := pairs.push ((ReplacementOrPrevention.replacement spec).toCandidate, (addCnt, multFactor))
+                        | _ => pure ()
+                  | _ => pure ()
             -- Active `ContinuousEffect.replacement` effects matching `modifyCountersPut`
             for (_, eff) in g.activeEffects do
               match eff with

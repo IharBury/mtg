@@ -356,6 +356,7 @@ def resolveTopWith (g : Game) (drain : TrampolineDrain) : Game :=
               (g.findObject? cid).orElse fun _ =>
                 (g.lastKnownBefore? cid).map (lkiEventObjectAsGameObject ·)
             !g.evalTriggerCond entry.controller srcObj? causeObj? cond (matchCtx? := some mc)
+              (causeController := obj.triggerCauseController)
           | _ => false
         if dtFizzles then
           let g := g.withResolvingContext ctxSrc entry.controller fun g =>

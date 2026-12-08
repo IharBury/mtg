@@ -198,19 +198,31 @@ namespace Game
   | .interp .. =>
     let g := g.deliverBoolChoice costOk (if costOk then times else 0)
     return g.finishResolutionChoice
-  | .maySearch searchSpec _ sKind _ =>
+  | .maySearch searchSpec _ sKind zones =>
     let libOwner :=
       match searchSpec.action with
-      | .finishSearch _ _ _ _ _ lo? _ _ => lo?.getD p
+      | .finishSearch _ _ _ _ _ lo? _ _ _ => lo?.getD p
       | _ => p
-    if searchSpec.candidates.isEmpty && (g.player libOwner).library.isEmpty then
-      match searchSpec.action with
-      | .finishSearch dest after k _ shuffles lo? exileRest searchZones =>
-        return (g.finishLibrarySearch p #[] dest after k (noneEligible := true) (shufflesLibrary := shuffles) (libraryOwner? := lo?) (exileRest := exileRest) (searchZones := searchZones)).finishResolutionChoice
+    let oppCtrl? := if zones.contains .library then g.searchControllerOverride? p else none
+    let chooser := oppCtrl?.getD p
+    let exileOvr? := if zones.contains .library then g.exileFoundWhileSearchingController? p oppCtrl? else none
+    let effSpec : ObjectChoiceSpec :=
+      if oppCtrl?.isSome || exileOvr?.isSome then
+        match searchSpec.action with
+        | .finishSearch dest after k ne sh lo? er sz _ =>
+          { searchSpec with action := .finishSearch dest after k ne sh (some (lo?.getD libOwner)) er sz exileOvr? }
+        | _ => searchSpec
+      else searchSpec
+    if effSpec.candidates.isEmpty && (g.player libOwner).library.isEmpty then
+      match effSpec.action with
+      | .finishSearch dest after k _ shuffles lo? exileRest searchZones exileForCtrl? =>
+        return (g.finishLibrarySearch chooser #[] dest after k (noneEligible := true) (shufflesLibrary := shuffles) (libraryOwner? := lo?) (exileRest := exileRest) (searchZones := searchZones) (exileForController? := exileForCtrl?)).finishResolutionChoice
       | _ => return g.finishResolutionChoice
     else
-      return (g.change (.pending (.resolutionChoice p (.chooseObjects searchSpec)))).logMsg
-        s!"{(g.player p).name} searches for {sKind}"
+      return (g.change (.pending (.resolutionChoice chooser (.chooseObjects effSpec)))).logMsg
+        (if oppCtrl?.isSome then
+           s!"{(g.player chooser).name} controls {(g.player p).name} while searching for {sKind}"
+         else s!"{(g.player p).name} searches for {sKind}")
   | .beginOnBattlefield ids =>
     let wasAwaiting := g.awaitingOpeningBegin
     let rest := ids.extract 1 ids.size
@@ -539,8 +551,8 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
   | .resumeInterp =>
     let g := match spec.declineLog? with | some msg => g.logMsg msg | none => g
     return (g.deliverObjectsChoice #[]).finishResolutionChoice
-  | .finishSearch dest after kind noneEligible shufflesLibrary libraryOwner? exileRest searchZones =>
-    return (g.finishLibrarySearch p #[] dest after kind (noneEligible := noneEligible) (shufflesLibrary := shufflesLibrary) (libraryOwner? := libraryOwner?) (exileRest := exileRest) (searchZones := searchZones)).finishResolutionChoice
+  | .finishSearch dest after kind noneEligible shufflesLibrary libraryOwner? exileRest searchZones exileForCtrl? =>
+    return (g.finishLibrarySearch p #[] dest after kind (noneEligible := noneEligible) (shufflesLibrary := shufflesLibrary) (libraryOwner? := libraryOwner?) (exileRest := exileRest) (searchZones := searchZones) (exileForController? := exileForCtrl?)).finishResolutionChoice
   | .toHand | .creaturesToBattlefield | .landsTappedGainLife _
   | .keepDestroyRest | .amassArmy .. | .putCounters .. =>
     let cause := g.stashedCause.orElse (fun _ => spec.candidates[0]?.bind g.lastMoveCauseOf?)
@@ -604,8 +616,8 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
   match spec.action with
   | .resumeInterp =>
     return (g.deliverObjectsChoice ids).finishResolutionChoice
-  | .finishSearch dest after kind noneEligible shufflesLibrary libraryOwner? exileRest searchZones =>
-    return (g.finishLibrarySearch p ids dest after kind (noneEligible := noneEligible) (shufflesLibrary := shufflesLibrary) (libraryOwner? := libraryOwner?) (exileRest := exileRest) (searchZones := searchZones)).finishResolutionChoice
+  | .finishSearch dest after kind noneEligible shufflesLibrary libraryOwner? exileRest searchZones exileForCtrl? =>
+    return (g.finishLibrarySearch p ids dest after kind (noneEligible := noneEligible) (shufflesLibrary := shufflesLibrary) (libraryOwner? := libraryOwner?) (exileRest := exileRest) (searchZones := searchZones) (exileForController? := exileForCtrl?)).finishResolutionChoice
   | .toHand | .creaturesToBattlefield | .landsTappedGainLife _
   | .keepDestroyRest | .amassArmy .. | .putCounters .. =>
     let cause := g.stashedCause.orElse (fun _ => spec.candidates[0]?.bind g.lastMoveCauseOf?)

@@ -225,6 +225,12 @@ def clearEOT (g : Game) : Game :=
         for o in g.objects.filter (fun o => o.zone == .battlefield && o.status.saddled) do
           g := g.record (GameEvent.designation g.turnNumber (g.snapshot o) .saddled false
             (cause := .turnBased .cleanupClear))
+        -- CR 514.2 / 701.15a: clear all unused regeneration shields at cleanup.
+        let regenIds :=
+          (g.objects.filter (fun o => o.zone == .battlefield && o.status.regenerationShields > 0)).map (·.id)
+        if !regenIds.isEmpty then
+          g := g.record (GameEvent.regenerationShieldsCleared g.turnNumber regenIds
+            (cause := .turnBased .cleanupClear))
         return g
 
 /-- Discard `ids` during cleanup (CR 514.1), pausing and chaining
@@ -502,6 +508,12 @@ def untapStepPermanents (g : Game) (ids : Array ObjectId) : Game :=
     for o in g.battlefield do
       if o.status.exertedUntilNextUntapOf.contains ap then
         g := g.record (GameEvent.exertCleared g.turnNumber (g.snapshot o) ap (cause := baseCause))
+    -- CR 611.2a (Lorthos / Tangle): expire `untilControllersNextUntap` effects on permanents `ap` currently controls.
+    g := g.expireEffectsByDuration (fun _ d =>
+      match d with
+      | .untilControllersNextUntap oid =>
+        (g.findObject? oid).any (fun o => o.isOnBattlefield && g.controlledBy o ap)
+      | _ => false) (some baseCause)
     return g
 
 def expireFinishedNextTurnPlayerControl (g : Game) : Game :=

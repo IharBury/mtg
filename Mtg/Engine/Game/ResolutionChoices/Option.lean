@@ -867,6 +867,37 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
         .proposal (.optionalBeholdAnnounced true),
         .proposal (.needsBehold none)]
       .ok (g.advanceProposalWindow .afterAdditionalCost)
+  | .entwine _ =>
+    let chosenYes? : Option Bool :=
+      match answer with
+      | .accept | .mode 0 => some true
+      | .mode 1 | .decline => some false
+      | _ => none
+    match chosenYes? with
+    | none => .error "Choose whether to entwine the spell (accept/mode 0, or decline/mode 1)"
+    | some true =>
+      match g.proposedSpell with
+      | none => .error "No spell is waiting for entwine (CR 702.42a)"
+      | some prop =>
+        match g.findObject? prop.spellId with
+        | none => .error "The spell left the stack"
+        | some spell =>
+          let effModes := g.evalSpellModes p spell
+          let allIdxs := (List.range effModes.size).toArray
+          let g := g.changes #[
+            .pending .none,
+            .proposal (.entwineAnnounced true),
+            .proposal (.entwined true)]
+          let g := g.record (GameEvent.announced g.turnNumber prop.spellId (modes := allIdxs))
+          let g := g.record (GameEvent.facedDilemma g.turnNumber p (source? := some spell.id))
+          let g := g.logMsg s!"{(g.player p).name} entwines {g.name spell} (CR 702.42a)"
+          .ok (g.afterModesChosen p)
+    | some false =>
+      let g := g.changes #[
+        .pending .none,
+        .proposal (.entwineAnnounced true),
+        .proposal (.entwined false)]
+      .ok (g.advanceProposalWindow .entry)
   | .miracleReveal cardId cost =>
     let chosenYes? : Option Bool :=
       match answer with

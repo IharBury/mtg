@@ -167,6 +167,10 @@ inductive KeywordAbility where
   | miracle (cost : CostSpec)
   /-- Escalate `[cost]` (CR 702.120): pay `[cost]` for each mode chosen beyond the first. -/
   | escalate (cost : CostSpec)
+  /-- Devour `factor` (CR 702.82): as this creature enters, you may sacrifice any number of creatures; it enters with `factor` times that many +1/+1 counters on it. -/
+  | devour (factor : Nat)
+  /-- Entwine `[cost]` (CR 702.42): choose all modes if you pay `[cost]` as an additional cost. -/
+  | entwine (cost : CostSpec)
 deriving Inhabited, BEq, HasTextChange
 
 /-- All 15 CR 122.1b keyword counters mapped to the `KeywordAbility` they grant
@@ -218,7 +222,7 @@ multiplicity (CR 113.2c; 702.21b / 702.33c / 702.41b / 702.44d / 702.56b /
 def isCumulative : KeywordAbility → Bool
   | .simple s => s.isCumulative
   | .ward _ | .toxic _ | .affinity _ | .squad _ | .multikicker _ | .replicate _ | .hideaway _
-  | .livingWeapon | .demonstrate | .vanishing _ | .firebending _ => true
+  | .livingWeapon | .demonstrate | .vanishing _ | .firebending _ | .devour _ => true
   | _ => false
 
 /-- Parse a single lowercase/mixed-case inline keyword name (all `SimpleKeyword`s,
@@ -294,6 +298,8 @@ def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
   | .unearth _, .param .unearth => true
   | .miracle _, .param .miracle => true
   | .escalate _, .param .escalate => true
+  | .devour _, .param .devour => true
+  | .entwine _, .param .entwine => true
   | _, _ => false
 
 /-- Extract the ward `CostSpec`, if `kw` is `.ward`. -/
@@ -346,43 +352,47 @@ def displayOrder : KeywordAbility → Nat
   | .simple .delve => 40
   | .simple .storm => 41
   | .simple .evolve => 42
-  | .ward _ => 43
-  | .protection _ => 44
-  | .toxic _ => 45
-  | .affinity _ => 46
-  | .equip _ _ => 47
-  | .cycling _ _ => 48
-  | .kicker _ => 49
-  | .gift _ => 50
-  | .flashback _ => 51
-  | .morph _ => 52
-  | .impending _ _ => 53
-  | .sneak _ => 54
-  | .crew _ => 55
-  | .teamwork _ => 56
-  | .beamMeUp _ => 57
-  | .squad _ => 58
-  | .multikicker _ => 59
-  | .suspend _ _ => 60
-  | .replicate _ => 61
-  | .hideaway _ => 62
-  | .livingWeapon => 63
-  | .assist => 64
-  | .demonstrate => 65
-  | .saddle _ => 66
-  | .startYourEngines => 67
-  | .evoke _ => 68
-  | .escape _ => 69
-  | .champion _ => 70
-  | .vanishing _ => 71
-  | .overload _ => 72
-  | .dredge _ => 73
-  | .webSlinging _ => 74
-  | .firebending _ => 75
-  | .mayhem _ => 76
-  | .unearth _ => 77
-  | .miracle _ => 78
-  | .escalate _ => 79
+  | .simple .infect => 43
+  | .simple .spree => 44
+  | .ward _ => 45
+  | .protection _ => 46
+  | .toxic _ => 47
+  | .affinity _ => 48
+  | .equip _ _ => 49
+  | .cycling _ _ => 50
+  | .kicker _ => 51
+  | .gift _ => 52
+  | .flashback _ => 53
+  | .morph _ => 54
+  | .impending _ _ => 55
+  | .sneak _ => 56
+  | .crew _ => 57
+  | .teamwork _ => 58
+  | .beamMeUp _ => 59
+  | .squad _ => 60
+  | .multikicker _ => 61
+  | .suspend _ _ => 62
+  | .replicate _ => 63
+  | .hideaway _ => 64
+  | .livingWeapon => 65
+  | .assist => 66
+  | .demonstrate => 67
+  | .saddle _ => 68
+  | .startYourEngines => 69
+  | .evoke _ => 70
+  | .escape _ => 71
+  | .champion _ => 72
+  | .vanishing _ => 73
+  | .overload _ => 74
+  | .dredge _ => 75
+  | .webSlinging _ => 76
+  | .firebending _ => 77
+  | .mayhem _ => 78
+  | .unearth _ => 79
+  | .miracle _ => 80
+  | .escalate _ => 81
+  | .devour _ => 82
+  | .entwine _ => 83
 
 /-- Append `k` to `ks`, retaining multiplicity when `k.isCumulative` and
 deduplicating otherwise. -/
@@ -436,6 +446,16 @@ def countSimple (ks : Array KeywordAbility) (s : SimpleKeyword) : Nat :=
 @[inline] def hasDelve (ks : Array KeywordAbility) : Bool := hasSimple ks .delve
 @[inline] def hasStorm (ks : Array KeywordAbility) : Bool := hasSimple ks .storm
 @[inline] def hasEvolve (ks : Array KeywordAbility) : Bool := hasSimple ks .evolve
+@[inline] def hasInfect (ks : Array KeywordAbility) : Bool := hasSimple ks .infect
+@[inline] def hasSpree (ks : Array KeywordAbility) : Bool := hasSimple ks .spree
+
+/-- Total devour factor across all `.devour n` instances in `ks` (CR 702.82). -/
+def devourTotal (ks : Array KeywordAbility) : Nat :=
+  ks.foldl (fun acc k => match k with | .devour n => acc + n | _ => acc) 0
+
+/-- Extract the entwine `CostSpec`, if present in `ks` (CR 702.42). -/
+def entwineCost? (ks : Array KeywordAbility) : Option CostSpec :=
+  ks.findSome? fun | .entwine c => some c | _ => none
 /-- True when `ks` grants unconditional hexproof (CR 702.11). -/
 def hasHexproof (ks : Array KeywordAbility) : Bool :=
   ks.any fun | .hexproof none => true | _ => false
@@ -513,6 +533,8 @@ def partner : KeywordAbility := .simple .partner
 def delve : KeywordAbility := .simple .delve
 def storm : KeywordAbility := .simple .storm
 def evolve : KeywordAbility := .simple .evolve
+def infect : KeywordAbility := .simple .infect
+def spree : KeywordAbility := .simple .spree
 def islandwalk : KeywordAbility := KeywordAbility.islandwalk
 end Keyword
 

@@ -149,6 +149,8 @@ inductive CostItem where
   | havePlayerGainLife (who : PlayerExpr) (amount : ValueExpr)
   /-- Forage (CR 701.61): exile three cards from your graveyard or sacrifice a Food. -/
   | forage
+  /-- Unattach matching attachment(s) from `fromObj` as a cost (CR 701.3, e.g. Captain America). -/
+  | unattach (count : CostCountSpec) (filter : ObjectPred) (fromObj : SelfOrFilter := .self)
   /-- Choice combinator: pay any one of `choices` (CR 118.8 / 601.2b). -/
   | or (choices : Array CostSpec)
 
@@ -196,6 +198,7 @@ def costKind? : CostItem → Option CostKind
   | .havePlayerDraw _ _ => none
   | .havePlayerGainLife _ _ => some .life
   | .forage => none
+  | .unattach _ _ _ => some .unattach
   | .or _ => none
 
 /-- True when paying this item moves an object to or from a library (CR 605.1a). -/

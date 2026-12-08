@@ -634,7 +634,7 @@ def freezeReflexiveTargetEffect (g : Game) (env : EvalEnv) (eff : Effect)
       (g1, { ctx, queue := #[], pc := 0, stack }, false)
     else (g1, { ctx, queue, pc, stack }, false)
   | .permanent op =>
-    let (g1, conts) :=
+    let (g1, ov?, conts) :=
       match op with
       | .modifyCounters (.put kind countExpr) objs none =>
         let env := interpEnv g ctx
@@ -643,17 +643,22 @@ def freezeReflexiveTargetEffect (g : Game) (env : EvalEnv) (eff : Effect)
           let n := (EvalExpr.evalValue g env countExpr).toNat
           if n > 0 then
             let cause := interpCause g ctx
-            g.withBatchReturn (some cause) fun g =>
+            let (g', cs) := g.withBatchReturn (some cause) fun g =>
               execCounterOpStep g ctx (live.map GameObject.id) (.put kind (.const (Int.ofNat n))) cause
-          else (g, #[])
+            (g', none, cs)
+          else (g, none, #[])
         else
           execPermanent g ctx op
       | _ =>
         execPermanent g ctx op
+    let (g2, stack) :=
+      match ov? with
+      | some ov => deliverStepOutcomeOverride g1 stack ov
+      | none => (g1, stack)
     if !conts.isEmpty then
       let stack := (if pc < queue.size then stack.push (.seqRest queue pc) else stack) ++ conts
-      (g1, { ctx, queue := #[], pc := 0, stack }, false)
-    else (g1, { ctx, queue, pc, stack }, false)
+      (g2, { ctx, queue := #[], pc := 0, stack }, false)
+    else (g2, { ctx, queue, pc, stack }, false)
   | .damage op =>
     if g.sbaPaused then
       let stack := if pc < queue.size then stack.push (.seqRest queue pc) else stack

@@ -186,6 +186,7 @@ inductive CostKind where
   | putCounters         -- CR 118.3 / 122.1
   | cycle               -- CR 702.29
   | reveal              -- CR 118.3 / 701.20 (reveal card(s) from hand as a cost)
+  | unattach            -- CR 701.3 (unattach an Equipment as a cost)
 deriving DecidableEq, Inhabited, BEq
 
 /-- Priority tiers for choosing among multiple applicable replacement or

@@ -186,6 +186,10 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("you cast this spell", .all #[.exists .this, .forAll .this .wasCast]),
     ("you cast this permanent", .all #[.exists .this, .forAll .this .wasCast]),
     ("you cast this creature", .all #[.exists .this, .forAll .this .wasCast]),
+    ("it was cast", .all #[.exists .this, .forAll .this .wasCast]),
+    ("this permanent was cast", .all #[.exists .this, .forAll .this .wasCast]),
+    ("this artifact was cast", .all #[.exists .this, .forAll .this .wasCast]),
+    ("this creature was cast", .all #[.exists .this, .forAll .this .wasCast]),
     ("they were a creature", .exists (.filter .this (.hasType .creature))),
     ("it was a creature", .exists (.filter .this (.hasType .creature))),
     ("this permanent was a creature", .exists (.filter .this (.hasType .creature))),
@@ -326,6 +330,11 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
       if tLow.contains "counter" && tLow.endsWith " this way" then
         if let some n := parseNatWord? nPart then
           return some (.cmp .ge (.stepMetric .countersChanged stepVar) (.const (Int.ofNat n)))
+  if let some (nPart, tailCtr) := slI.splitFirstLow? " or more " then
+    let tLow := lower tailCtr
+    if tLow.contains "counter" && (tLow.endsWith " are moved this way" || tLow.endsWith " were moved this way") then
+      if let some n := parseNatWord? nPart then
+        return some (.cmp .ge (.stepMetric .countersChanged stepVar) (.const (Int.ofNat n)))
   if l == "it's attacking" || l == "this permanent is attacking" || l == "this creature is attacking" then
     let subj := opts.lastSubject?.getD (if opts.isTrigger && !opts.isSelfTrigger then .triggerSubject else .this)
     return some (.exists (.filter subj (.combatRole .attacking)))
@@ -349,6 +358,8 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
     return some (.not (.exists (.filter .this (.hasType .creature))))
   if l.contains "excess damage was dealt" && l.contains "this way" then
     return some (.cmp .gt (.stepMetric .excessDamage stepVar) (.const 0))
+  if l == "that creature dies this way" || l == "it dies this way" || l == "that permanent dies this way" then
+    return some (.exists (.inZones .anyGraveyard (.sameAs (.stepVar stepVar))))
   if l == "you do" || l == "they do" || l == "that player does" || l == "that opponent does" ||
       l == "a card is exiled this way" || l == "a card was exiled this way" ||
       l == "you cast a spell this way" || l == "you cast it this way" ||
@@ -623,6 +634,16 @@ private def parseInstrModeCondition? (opts : CondParseOpts)
     if let some z := parseZoneKind? zStr then
       return some (.castPred (.castFrom z .this yourZ))
   -- Turn history (`... this turn` / `... last turn`).
+  if let some (subjStr, dmgRest) := (sl.splitFirstLow? " dealt combat damage to " false).orElse
+      (fun _ => sl.splitFirstLow? " dealt damage to " false) then
+    let isCombat := sl.low.contains " dealt combat damage to "
+    if parseSimpleObjectExpr? subjStr == some .this then
+      if let some recCore := dropSuffixCI? dmgRest " this turn" then
+        match parsePlayerFilter? recCore with
+        | some pf => return some (.exists (.filter .this (.history (.dealtDamageThisTurn isCombat (some (.player pf))))))
+        | none =>
+          if let some np := parseNounPhrase recCore then
+            return some (.exists (.filter .this (.history (.dealtDamageThisTurn isCombat (some (.object np.filter))))))
   if let some hp := parseTurnHistory? s then
     return some (.turnHistory hp)
   return none
@@ -652,6 +673,10 @@ private def parseInstrModeCondition? (opts : CondParseOpts)
         match parseValueExpr cntStr, parseNounPhrase s!"{npStr} you control" with
         | some v, some np => return some (.cmp .ge (.aggregate .countDistinct .name np.filter.toExpr) v)
         | _, _ => pure ()
+      if let some npStr := dropSuffixCI? tailPow " with the same name as one another" then
+        match parseValueExpr cntStr, parseNounPhrase s!"{npStr} you control" with
+        | some v, some np => return some (.cmp .ge (.maxSameNameCount np.filter.toExpr) v)
+        | _, _ => pure ()
     if let some (cntStr, npStr) := splitFirstCI? rest " or more differently named " then
       match parseValueExpr cntStr, parseNounPhrase s!"{npStr} you control" with
       | some v, some np => return some (.cmp .ge (.aggregate .countDistinct .name np.filter.toExpr) v)
@@ -666,6 +691,14 @@ private def parseInstrModeCondition? (opts : CondParseOpts)
       | _, _ => pure ()
     if let some np := parseNounPhrase s!"{rest} you control" then
       return some (.exists np.filter.toExpr)
+  if let some rest := sl.dropPrefixLow? "an opponent controls " then
+    if let some (cntStr, npStr) := splitFirstCI? rest " or more " then
+      match parseValueExpr cntStr, parseNounPhrase npStr with
+      | some v, some np =>
+        return some (.playerPred (.matching .opponent (.controls np.filter v)) .any)
+      | _, _ => pure ()
+    if let some np := parseNounPhrase rest then
+      return some (.playerPred (.matching .opponent (.controls np.filter (.const 1))) .any)
   if let some rest := sl.dropPrefixLow? "there are no " then
     if let some (ctrStr, objStr) := splitFirstCI? rest " counters on " then
       let ctrWords := (splitWords ctrStr).toList.map lower
@@ -779,6 +812,11 @@ private def parseInstrModeCondition? (opts : CondParseOpts)
         (fun _ => dropSuffixCI? rest " spell this turn") then
       if let some (op, v) := parseCmpBound? boundStr then
         return some (.cmp op (.playerMetric .spellsCastThisTurn .you) v)
+  if let some rest := (sl.dropPrefixLow? "an opponent has cast ").orElse (fun _ => sl.dropPrefixLow? "an opponent cast ") then
+    if let some boundStr := (dropSuffixCI? rest " spells this turn").orElse
+        (fun _ => dropSuffixCI? rest " spell this turn") then
+      if let some (op, v) := parseCmpBound? boundStr then
+        return some (.playerPred (.matching .opponent (.metric .spellsCastThisTurn op v)) .any)
   -- Cast beheld check (`you beheld a <Sub>` / `a <Sub> was beheld`).
   if let some rest := sl.dropPrefixLow? "you beheld " then
     let subStr := ((dropPrefixCI? rest "an ").orElse fun _ => dropPrefixCI? rest "a ") |>.getD rest

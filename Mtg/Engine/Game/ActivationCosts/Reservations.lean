@@ -265,6 +265,29 @@ private def costItemAllowsObject (g : Game) (p : PlayerId) (sourceId : Option Ob
     perm && (!tapSource || other) && !o.status.tapped && EvalExpr.evalObjectPred g env (.live o) pred
   | .returnToHand _ (.filter pred) =>
     perm && (!sacrificeOrExileSource || other) && EvalExpr.evalObjectPred g env (.live o) pred
+  | .unattach _ pred host =>
+    let hostId? : Option ObjectId :=
+      match host with
+      | .self => sourceId
+      | .filter hp =>
+        (g.battlefield.find? fun h => EvalExpr.evalObjectPred g env (.live h) hp).map (·.id)
+    let mvOk : Bool :=
+      match g.proposedSpell with
+      | some prop =>
+        if prop.sourceId == sourceId then
+          match prop.activation, g.stackEntry? prop.spellId with
+          | some ab, some se =>
+            let divAmt := assignedDividedDamage se
+            if divAmt > 0 &&
+                ab.effect.targets.slots[0]?.any (fun sl =>
+                  sl.division? == some (.damage, .objectStat .manaValue .costPaidObjects)) then
+              g.objectManaValue o == divAmt
+            else true
+          | _, _ => true
+        else true
+      | none => true
+    perm && hostId?.isSome && o.attachedTo == hostId? &&
+      EvalExpr.evalObjectPred g env (.live o) pred && mvOk
   | .or choices =>
     choices.attach.any fun ⟨c, hc⟩ =>
       c.items.attach.any fun ⟨sub, hsub⟩ =>

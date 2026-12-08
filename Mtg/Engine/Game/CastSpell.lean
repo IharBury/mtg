@@ -341,7 +341,8 @@ def announceMode (g : Game) (p : PlayerId) (mode : Nat) : Except String Game := 
       if !g.modeIsChoosable p effect (some spell.id) then
         throw "That mode has no legal target (CR 700.2a)"
       let chosen := g.chosenModesOf spell
-      if chosen.contains mode then
+      let allowRepeat := face.modalSpec?.any (·.allowRepeat)
+      if !allowRepeat && chosen.contains mode then
         throw "That mode was already chosen (CR 700.2)"
       if !chosen.isEmpty then
         if let some escCs := face.keywords.findSome? (fun | .escalate cs => some cs | _ => none) then
@@ -358,7 +359,7 @@ def announceMode (g : Game) (p : PlayerId) (mode : Nat) : Except String Game := 
         s!"{(g.player p).name} chooses mode {mode + 1} ({effect.toNotation}) (CR 601.2b)"
       let chosen := chosen.push mode
       let more := (List.range effModes.size).any (fun i =>
-        !chosen.contains i && g.modeIsChoosable p effModes[i]! (some spell.id))
+        (allowRepeat || !chosen.contains i) && g.modeIsChoosable p effModes[i]! (some spell.id))
       let minModes := g.minModesFor p face
       let maxModes := g.maxModesFor p face
       if chosen.size < maxModes && more then
@@ -494,12 +495,38 @@ def announceTargetChoices (g : Game) (p : PlayerId)
         assigned := assigned + n
         targets := targets.push t
         amounts := amounts.push n
-      if assigned > total then
-        throw (if isDamage then s!"Only {total} damage remains to divide (CR 601.2d)"
-          else s!"Only {total} {unitNoun} remain to divide (CR 601.2d)")
-      if assigned < total then
-        throw (if isDamage then "Must assign all remaining damage among the chosen targets (CR 601.2d)"
-          else s!"Must assign all remaining {unitNoun} among the chosen targets (CR 601.2d)")
+      let allowedTotals? : Option (Array Nat) :=
+        match g.proposedSpell with
+        | some prop =>
+          if prop.spellId == obj.id then
+            match prop.activation, prop.sourceId with
+            | some ab, some sid =>
+              if ab.effect.targets.slots[0]?.any (fun sl =>
+                  sl.division? == some (.damage, .objectStat .manaValue .costPaidObjects)) then
+                match ab.cost.items.findSome? (fun | .unattach _ pred .self => some pred | _ => none) with
+                | some pred =>
+                  let env : EvalEnv := { controller := p, sourceId := some sid }
+                  let mvs := (g.permanentsOf p).filterMap fun eq =>
+                    if eq.attachedTo == some sid && EvalExpr.evalObjectPred g env (.live eq) pred then
+                      some (g.objectManaValue eq)
+                    else none
+                  if mvs.isEmpty then none else some mvs
+                | none => none
+              else none
+            | _, _ => none
+          else none
+        | none => none
+      match allowedTotals? with
+      | some mvs =>
+        if !mvs.contains assigned then
+          throw s!"Assigned damage ({assigned}) must match an attached Equipment's mana value (CR 601.2d)"
+      | none =>
+        if assigned > total then
+          throw (if isDamage then s!"Only {total} damage remains to divide (CR 601.2d)"
+            else s!"Only {total} {unitNoun} remain to divide (CR 601.2d)")
+        if assigned < total then
+          throw (if isDamage then "Must assign all remaining damage among the chosen targets (CR 601.2d)"
+            else s!"Must assign all remaining {unitNoun} among the chosen targets (CR 601.2d)")
       let mut g := g.setStackEntryTargets obj.id targets amounts
       for (t, n) in assignments do
         g := g.logMsg <|

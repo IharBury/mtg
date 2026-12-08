@@ -695,6 +695,9 @@ def activationTagWord : ActivationMechanicTag → String
       if forAbilitiesOfThisOnly then s!" to pay the activation costs of {ctx.selfRef}'s abilities"
       else ""
     fin s!"{whoS} may spend {manaS} as though it were mana of any color{forS}"
+  | .controlWhileSearching w =>
+    let whoS := if w == .opponent then "your opponents" else pRefPl w
+    fin s!"you control {whoS} while they're searching their libraries"
 
 @[noinline] private def printMayPlayFromRule (ctx : PrintCtx) (targets : TargetSpec)
     (anaphor0 : Array Nat) (isStatic : Bool) (z : ZoneKind) (p : ObjectPred)

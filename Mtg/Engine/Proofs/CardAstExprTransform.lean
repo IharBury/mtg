@@ -232,7 +232,7 @@ theorem id_mapValueExpr (ve : ValueExpr) :
   | .const _ | .chosenX | .eventAmount | .targetCount | .stepMetric _ _ | .chosenNumberOnSource => unfold mapValueExpr; rfl
   | .objectStat _ o | .objectBaseStat _ o | .counterCount _ o | .aggregate _ _ o | .basicLandTypeCount o
   | .cardTypeCount o | .subtypeCount _ o | .colorCountAmong o | .manaSymbols _ o
-  | .manaSpent o _ | .castCount _ o =>
+  | .manaSpent o _ | .castCount _ o | .maxSameNameCount o =>
     unfold mapValueExpr; dsimp only [id]; rw [id_mapObjectExpr o]
   | .playerMetric _ who => unfold mapValueExpr; dsimp only [id]; rw [id_mapPlayerExpr who]
   | .maxControlled pf pred =>

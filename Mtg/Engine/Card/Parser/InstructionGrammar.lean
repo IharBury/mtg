@@ -23,12 +23,14 @@ open Mtg.Engine.OracleNorm
 configured via structured `EffectParseOpts`. -/
 partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
     (opts : EffectParseOpts := {}) : Option Effect := Id.run do
+  let recParse : String → EffectParseOpts → Option Effect :=
+    fun r o => parseCompositionalEffect qp r o
+  if raw.trimAscii.copy.startsWith "+ " then
+    return tryParseSpreeEffect? raw opts recParse
   let cleaned := (preprocessOracleLine raw).trimAscii.copy
   if cleaned.isEmpty then return none
 
   -- 1. Modal bullets `•` and CR 701.55 villainous choice
-  let recParse : String → EffectParseOpts → Option Effect :=
-    fun raw o => parseCompositionalEffect qp raw o
   if cleaned.contains "•" then
     return tryParseModalEffect? qp cleaned opts recParse
   if (lower cleaned).contains " faces a villainous choice" || (lower cleaned).contains " face a villainous choice" then
@@ -119,6 +121,10 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
         match instr with
         | .life _ | .forEach _ _ (.life _) => true
         | _ => false
+      let wasCounters :=
+        match instr with
+        | .permanent (.modifyCounters ..) => true
+        | _ => false
       let ctrKind? :=
         match instr with
         | .permanent (.modifyCounters (.put k _) _ _) => some k
@@ -141,7 +147,7 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
           else st.steps.push (v?, instr)
         | _, _ => st.steps.push (v?, instr)
       st := {
-        ctx := { ctx2 with lastActionWasLife := wasLife, lastCounterKind? := ctrKind? }
+        ctx := { ctx2 with lastActionWasLife := wasLife, lastActionWasCounters := wasCounters, lastCounterKind? := ctrKind? }
         steps := nextSteps
         idx := st.idx + 1
       }

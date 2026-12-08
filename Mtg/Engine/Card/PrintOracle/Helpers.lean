@@ -977,20 +977,25 @@ end PrintOracle
   else if ms.unusedEver then
     "choose one that hasn't been chosen —"
   else
-    match ms.minModes, ms.maxModes with
-    | .const 1, .const 1 => "choose one —"
-    | .const 1, .const 2 => "choose one or both —"
-    | .const 1, .const n =>
-      if n.toNat >= ms.modes.size && ms.modes.size >= 3 then "choose one or more —"
-      else s!"choose 1 to {n.toNat} —"
-    | .const 2, .const 2 => "choose two —"
-    | .const 0, .const 1 => "choose up to one —"
-    | .const 0, .const n => s!"choose up to {englishNumber n.toNat} —"
-    | .const 0, .eventAmount => "choose up to that many —"
-    | .const 0, maxV =>
-      s!"choose up to X, where X is {PrintOracle.printVal { ctx with capitalize := false } maxV} —"
-    | _, _ =>
-      s!"choose {PrintOracle.printVal ctx ms.minModes} to {PrintOracle.printVal ctx ms.maxModes} —"
+    let core :=
+      match ms.minModes, ms.maxModes with
+      | .const 1, .const 1 => "choose one"
+      | .const 1, .const 2 => "choose one or both"
+      | .const 1, .const n =>
+        if n.toNat >= ms.modes.size && ms.modes.size >= 3 then "choose one or more"
+        else s!"choose 1 to {n.toNat}"
+      | .const n, .const m =>
+        if n == m && n ≥ 2 then s!"choose {englishNumber n.toNat}"
+        else if n == 0 && m == 1 then "choose up to one"
+        else if n == 0 then s!"choose up to {englishNumber m.toNat}"
+        else s!"choose {n.toNat} to {m.toNat}"
+      | .const 0, .eventAmount => "choose up to that many"
+      | .const 0, maxV =>
+        s!"choose up to X, where X is {PrintOracle.printVal { ctx with capitalize := false } maxV}"
+      | _, _ =>
+        s!"choose {PrintOracle.printVal ctx ms.minModes} to {PrintOracle.printVal ctx ms.maxModes}"
+    if ms.allowRepeat then s!"{core}. You may choose the same mode more than once."
+    else s!"{core} —"
 
 /-- Shared modal header string used by spell, activated, triggered, and `CardDef` printing. -/
 def ModalSpec.modalHeader (ctx : PrintCtx := { capitalize := true }) (ms : ModalSpec) : String :=

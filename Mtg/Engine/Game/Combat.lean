@@ -585,6 +585,11 @@ def dealAssignedCombatDamageWith (g : Game) (drain : TrampolineDrain) (startIdx 
                 return g.chainWork (.dealAssignedCombatDamage (k + 1))
             else
             let pl := g.player defn
+            g := rep.putCountersOnSource.foldl (fun g (sid, k, cnt) =>
+              if cnt > 0 && (g.findObject? sid).any (·.isOnBattlefield) then
+                let sCtrl := (g.findObject? sid).bind g.controllerOf
+                g.recordPutCounters sid k cnt (byPlayer := sCtrl) (cause := rep.cause)
+              else g) g
             if rep.prevented then
               if rep.preventedAmount > 0 then
                 let prevCause :=
@@ -592,6 +597,15 @@ def dealAssignedCombatDamageWith (g : Game) (drain : TrampolineDrain) (startIdx 
                     (fallbackCtrl := (g.controllerOf src).orElse (fun _ => some defn))
                 g := g.record (GameEvent.damagePrevented g.turnNumber srcEvent (.player defn)
                   rep.preventedAmount prevCause)
+              for (backSrcId?, backCtrl?, backAmt) in rep.dealBackSpecs do
+                if backAmt > 0 then
+                  let backObj? := backSrcId?.bind g.damageSourceById?
+                  let backSnap? := backSrcId?.bind g.damageSourceEventById?
+                  let backName := (backObj?.map g.name).orElse (fun _ => backSnap?.map (·.name)) |>.getD "The source"
+                  let backCause := EventCause.oneShotEffect none backSrcId? backCtrl?
+                  if let some liveSrc := (g.findObject? src.id).filter (·.isOnBattlefield) then
+                    g := g.dealDamageFrom backName liveSrc (Int.ofNat backAmt)
+                      (source := backObj?) (sourceSnap := backSnap?) (cause := some backCause)
               if g.playerProtectedFrom defn (some src) then
                 g := g.logMsg s!"combat damage to {pl.name} is prevented"
               else
@@ -605,10 +619,16 @@ def dealAssignedCombatDamageWith (g : Game) (drain : TrampolineDrain) (startIdx 
                   rep.preventedAmount prevCause)
               let toPlayer := rep.amount
               let dealtCause := rep.cause.getD (.turnBased (.dealCombatDamage fs))
+              let hasInf := g.damageSourceHasInfect (some src) srcEvent
               if toPlayer > 0 then
                 g := g.record (GameEvent.damagedPlayer g.turnNumber srcEvent defn toPlayer.toNat true
                   (cause := dealtCause))
-              if g.lifeLocked defn || g.lifeCantChange defn then
+              if hasInf then
+                if toPlayer > 0 then
+                  g := g.record (GameEvent.poisoned g.turnNumber defn toPlayer.toNat
+                    (cause := dealtCause))
+                  g := g.logMsg s!"{g.name src} deals {toPlayer} combat damage to {pl.name} ({(g.player defn).poison} poison)"
+              else if g.lifeLocked defn || g.lifeCantChange defn then
                 g := g.logMsg s!"{pl.name}'s life total can't change"
               else
                 if toPlayer > 0 then
@@ -619,7 +639,7 @@ def dealAssignedCombatDamageWith (g : Game) (drain : TrampolineDrain) (startIdx 
                 g := g.record (GameEvent.poisoned g.turnNumber defn srcEvent.toxic
                   (cause := dealtCause))
                 g := g.logMsg s!"{pl.name} gets {srcEvent.toxic} poison counter(s) (toxic)"
-              if !(g.lifeLocked defn || g.lifeCantChange defn) then
+              if !hasInf && !(g.lifeLocked defn || g.lifeCantChange defn) then
                 if src.status.blocked then
                   g := g.logMsg
                     s!"{g.name src} tramples for {toPlayer} to {pl.name} ({(g.player defn).life} life)"

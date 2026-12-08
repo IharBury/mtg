@@ -311,7 +311,7 @@ namespace Game
   | .drawUpTo maxCards _ _ _ =>
     let avail := min maxCards (g.player p).library.size
     if avail == 0 then .decline else .chooseMode avail
-  | .optionalBehold _ | .miracleReveal _ _ => .decline
+  | .optionalBehold _ | .entwine _ | .miracleReveal _ _ => .decline
 
 @[noinline] private def defaultPayProposalCostAction (g : Game) (p : PlayerId)
     (sourceId : ObjectId) (kind : ProposalCostKind) (forAgent : Bool) : Action :=

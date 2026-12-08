@@ -270,22 +270,25 @@ open Mtg.Engine.OracleNorm
         | _, _ => pure ()
     | _ => pure ()
 
-  -- `"Return it/them to the battlefield ... at the beginning of the next end step"`
+  -- `"Return it/them to the battlefield ... [at the beginning of the next end step]"`
   let sLowNoThen :=
     (sl.dropPrefixLow? "then ").orElse (fun _ => sl.dropPrefixLow? "if you do, ") |>.map lower |>.getD sLow
   if (sLowNoThen.startsWith "return it to the battlefield" || sLowNoThen.startsWith "return it onto the battlefield" ||
       sLowNoThen.startsWith "return them to the battlefield" || sLowNoThen.startsWith "return them onto the battlefield" ||
-      sLowNoThen.startsWith "return that card to the battlefield" || sLowNoThen.startsWith "return those cards to the battlefield" ||
-      sLowNoThen.startsWith "return those cards onto the battlefield" || sLowNoThen.startsWith "return those lands to the battlefield" ||
-      sLowNoThen.startsWith "return those lands onto the battlefield") &&
-      sLowNoThen.contains "at the beginning of the next end step" then
+      sLowNoThen.startsWith "return that card to the battlefield" || sLowNoThen.startsWith "return that card onto the battlefield" ||
+      sLowNoThen.startsWith "return those cards to the battlefield" || sLowNoThen.startsWith "return those cards onto the battlefield" ||
+      sLowNoThen.startsWith "return those lands to the battlefield" || sLowNoThen.startsWith "return those lands onto the battlefield") then
     match prev with
     | .moveZone obj .exile .exile mods =>
       if mods.delayedReturn?.isNone then
         let tap := sLowNoThen.contains " tapped"
         let retOwner : DestOwnerSpec := if sLowNoThen.contains "under your control" then .controller else .owner
-        let dr : DelayedReturnSpec := .atNextEndStep tap retOwner none
-        return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj .exile .exile { mods with delayedReturn? := some dr }) (by omega), idx := idx + 1 }
+        if sLowNoThen.contains "at the beginning of the next end step" then
+          let dr : DelayedReturnSpec := .atNextEndStep tap retOwner none
+          return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj .exile .exile { mods with delayedReturn? := some dr }) (by omega), idx := idx + 1 }
+        else if !sLowNoThen.contains "with " then
+          let dr : DelayedReturnSpec := .immediately tap retOwner
+          return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj .exile .exile { mods with delayedReturn? := some dr }) (by omega), idx := idx + 1 }
     | _ => pure ()
 
   -- `"If a <pred> enters this way, it enters tapped."` (`Silver Surfer, Cosmic Voyager`)
@@ -529,6 +532,24 @@ open Mtg.Engine.OracleNorm
     (sl : LowerSlice) (st : EffectLoopState) : Option EffectLoopState := Id.run do
   let idx := st.idx
   let sLow := sl.low
+  -- `"Excess damage is dealt to that creature's controller instead."` (`Ravenous Tyrannosaurus`)
+  if sLow == "excess damage is dealt to that creature's controller instead" ||
+      sLow == "excess damage is dealt to that permanent's controller instead" then
+    match prev with
+    | .damage (.deal src to amt fl) =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .damage (.deal src to amt { fl with excessToController := true })) (by omega), idx := idx + 1 }
+    | _ => pure ()
+
+  -- `"Round up each time."` / `"Round down each time."` (`Saw in Half`)
+  if sLow == "round up each time" || sLow == "round down each time" then
+    let roundUp := sLow == "round up each time"
+    let patchHalf : Instruction → Instruction := fun instr =>
+      ({ onInstrPost := fun
+          | .create (.tokens w c (.copyOf obj cms) m) =>
+            .create (.tokens w c (.copyOf obj (cms.map fun | .setHalfOriginalPT _ => .setHalfOriginalPT roundUp | other => other)) m)
+          | other => other } : AstTransform).mapInstruction instr
+    return some { st with steps := steps.set (steps.size - 1) (v?, patchHalf prev) (by omega), idx := idx + 1 }
+
   -- `"Damage can't be prevented."`
   if sLow == "damage can't be prevented" then
     match prev with
@@ -539,18 +560,22 @@ open Mtg.Engine.OracleNorm
   -- `"You may choose new targets / a new target for the copy/copies."`
   if sLow == "you may choose new targets for the copy" || sLow == "you may choose new targets for the copies" ||
       sLow == "you may choose a new target for the copy" || sLow == "you may choose a new target for the copies" then
-    match prev with
-    | .stack (.copyStackObject o n _ cp? co nl) =>
-      return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.copyStackObject o n true cp? co nl)) (by omega), idx := idx + 1 }
-    | .optional w c (.stack (.copyStackObject o n _ cp? co nl)) noI mt =>
-      return some { st with steps := steps.set (steps.size - 1) (v?, .optional w c (.stack (.copyStackObject o n true cp? co nl)) noI mt) (by omega), idx := idx + 1 }
-    | .installEffect (.createDelayedTrigger spec) =>
-      match spec.effect.body with
-      | .stack (.copyStackObject o n _ cp? co nl) =>
-        let spec' := { spec with effect := { spec.effect with body := .stack (.copyStackObject o n true cp? co nl) } }
-        return some { st with steps := steps.set (steps.size - 1) (v?, .installEffect (.createDelayedTrigger spec')) (by omega), idx := idx + 1 }
-      | _ => pure ()
-    | _ => pure ()
+    for k in [0 : steps.size] do
+      let j := steps.size - 1 - k
+      if hj : j < steps.size then
+        let (vj?, stj) := steps[j]
+        match stj with
+        | .stack (.copyStackObject o n _ cp? co nl) =>
+          return some { st with steps := steps.set j (vj?, .stack (.copyStackObject o n true cp? co nl)) hj, idx := idx + 1 }
+        | .optional w c (.stack (.copyStackObject o n _ cp? co nl)) noI mt =>
+          return some { st with steps := steps.set j (vj?, .optional w c (.stack (.copyStackObject o n true cp? co nl)) noI mt) hj, idx := idx + 1 }
+        | .installEffect (.createDelayedTrigger spec) =>
+          match spec.effect.body with
+          | .stack (.copyStackObject o n _ cp? co nl) =>
+            let spec' := { spec with effect := { spec.effect with body := .stack (.copyStackObject o n true cp? co nl) } }
+            return some { st with steps := steps.set j (vj?, .installEffect (.createDelayedTrigger spec')) hj, idx := idx + 1 }
+          | _ => pure ()
+        | _ => pure ()
 
   -- Counter-exile / counter-free-cast / counter-to-battlefield (`Desertion`) modifiers
   if sl.startsWithLow "if that spell is countered this way, exile it" ||

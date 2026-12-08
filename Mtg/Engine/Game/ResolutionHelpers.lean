@@ -229,10 +229,11 @@ optionally logging `logMsgAfter` once all finish. -/
 def destroyPermanentsLoop (g : Game) (remainingIds : Array ObjectId)
     (logMsgAfter : Option String := none)
     (preBattlefield : Option (Array GameObject) := none)
-    (cause : Option EventCause := none) : Game :=
+    (cause : Option EventCause := none)
+    (cantBeRegenerated : Bool := false) : Game :=
   if g.sbaPaused then
     g.chainWork
-      (.destroyPermanentsLoop remainingIds logMsgAfter preBattlefield cause)
+      (.destroyPermanentsLoop remainingIds logMsgAfter preBattlefield cause cantBeRegenerated)
   else
     let runLoop (g : Game) : Game := Id.run do
       let mut g := g
@@ -243,11 +244,12 @@ def destroyPermanentsLoop (g : Game) (remainingIds : Array ObjectId)
         | some o =>
           if o.isOnBattlefield then
             g := g.destroyPermanent o (cause := cause) (preBattlefield := some preBf)
+              (cantBeRegenerated := cantBeRegenerated)
             if g.sbaPaused then
               let rem := remainingIds.extract (i + 1) remainingIds.size
               if !rem.isEmpty || logMsgAfter.isSome then
                 g := g.chainWork
-                  (.destroyPermanentsLoop rem logMsgAfter (some preBf) cause)
+                  (.destroyPermanentsLoop rem logMsgAfter (some preBf) cause cantBeRegenerated)
               return g
         | none => pure ()
       if let some msg := logMsgAfter then

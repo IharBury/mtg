@@ -13,6 +13,7 @@ import Mtg.Engine.Catalog.SpecialGuests
 import Mtg.Engine.Catalog.TheZetaSet
 import Mtg.Engine.Catalog.PromoCards
 import Mtg.Engine.Catalog.MarvelSuperHeroesCommander
+import Mtg.Engine.Catalog.MarvelUniverse
 
 /-!
 # Supported catalog
@@ -44,5 +45,6 @@ open Catalog
     ++ Catalog.theZetaSetCards
     ++ Catalog.prmCards
     ++ Catalog.marvelSuperHeroesCommanderCards
+    ++ Catalog.marCards
 
 end Mtg.Engine

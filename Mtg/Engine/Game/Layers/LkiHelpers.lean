@@ -588,13 +588,21 @@ def applyGrantedAbility (c : CardDef) (ab : GrantedAbility) : CardDef :=
 
 /-- Apply a CR 707.9 copy exception to a copied `CardDef`. -/
 def applyCopyModification (c : CardDef) (m : CopyModification)
-    (selfAbility? : Option GrantedAbility := none) : CardDef :=
+    (selfAbility? : Option GrantedAbility := none)
+    (origPT? : Option (Int × Int) := none) : CardDef :=
   match m with
   | .setName name => { c with name }
   | .setBasePT power toughness =>
     { c with
       power := some (.fixed power)
       toughness := some (.fixed toughness)
+      staticAbilities := c.staticAbilities.filter (!StaticAbility.isPTDefiningCDA ·) }
+  | .setHalfOriginalPT roundUp =>
+    let (p0, t0) := origPT?.getD (c.powerValue.getD 0, c.toughnessValue.getD 0)
+    let half (x : Int) : Int := if roundUp then Int.fdiv (x + 1) 2 else Int.fdiv x 2
+    { c with
+      power := some (.fixed (half p0))
+      toughness := some (.fixed (half t0))
       staticAbilities := c.staticAbilities.filter (!StaticAbility.isPTDefiningCDA ·) }
   | .addSupertypes sups =>
     let merged := sups.foldl (fun acc s => if acc.contains s then acc else acc.push s) c.supertypes

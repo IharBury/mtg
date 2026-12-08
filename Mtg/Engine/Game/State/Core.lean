@@ -592,6 +592,8 @@ private def durationActiveCore (g : Game) (d : EffectDuration) : Bool :=
     (g.findObject? src).any (fun o => o.isOnBattlefield && o.status.tapped)
   | .untilSourceLeaves src =>
     (g.findObject? src).any (fun o => o.zone == .battlefield)
+  | .untilControllersNextUntap oid =>
+    (g.findObject? oid).any (fun o => o.zone == .battlefield)
   | .whileSourceHasCounter src k =>
     (g.findObject? src).any (fun o => o.isOnBattlefield && o.status.counterCount k > 0)
   | .whilePlayerHasCounter p k =>

@@ -468,7 +468,10 @@ def applyAfterTokensEnter (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           | some hostExpr =>
             match (resolveLiveObjects g env hostExpr)[0]? with
             | some host =>
-              if host.isOnBattlefield then g.attachSourceTo (g.object! tid) host else g
+              let curTok := g.object! tid
+              if host.isOnBattlefield && curTok.attachedTo != some host.id then
+                g.attachSourceTo curTok host
+              else g
             | none => g
           | none => g
         let g :=

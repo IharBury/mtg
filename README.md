@@ -344,6 +344,28 @@ The first slice of the engine models the two-player game:
   replacements (*Reed Richards, Smartest Man*), self-graveyard casting with
   extra discard costs (*Alien Symbiosis*, *Dragon Man, Reformed Robot*), and
   its official Gatherer Oracle rulings
+- *Source Material Cards* / *Marvel Universe* (MAR): every unique official
+  Gatherer MAR card is parsed from official Gatherer Oracle text and modeled,
+  including Infect (CR 702.90, *Skithiryx, the Blight Dragon*), Regenerate
+  (CR 701.19, *Skithiryx, the Blight Dragon*, *Wolverine, Best There Is*),
+  Devour (CR 702.82, *Ravenous Tyrannosaurus*), Spree (CR 702.172, *Final
+  Showdown*, *Three Steps Ahead*), Entwine (CR 702.42, *Savage Beating*),
+  repeatable modal choices (*Mystic Confluence*), Monster Role tokens and the
+  Role Aura state-based action (CR 704.5y, *Monstrous Rage*), Populate
+  (CR 701.30, *Sundering Growth*), CR 603.8 state triggers and unpreventable
+  damage counter placement (*Nine Lives*), damage-reflecting prevention shields
+  (*Comeuppance*), source-filtered combat prevention (*Arachnogenesis*),
+  unattach-Equipment activation costs with dynamic divided damage (*Captain
+  America, First Avenger*), counter-moving life/draw triggers (*Black Panther,
+  Wakandan King*), last-known-information halved token copies (*Saw in Half*),
+  symmetric global token and `+1/+1`-counter doubling (*Primal Vigor*),
+  opponent-controlled library searches with exile-and-cast permissions
+  (*Opposition Agent*), opponent-graveyard void-counter exile replacements
+  (*Dauthi Voidwalker*), skipped controller next-untap locks (*Lorthos, the
+  Tidemaker*, *Tangle*), beginning-of-combat power/toughness doubling
+  (*Unnatural Growth*), opponent counter removal (*Final Act*), same-name
+  artifact win checks (*Mechanized Production*), and its official Gatherer
+  Oracle rulings
 - cleanup without priority except the CR 514.3a state-based-action window
 - a console demo with a heuristic opponent or multiplayer interactive play,
   including choosing the starting player (CR 103.1), `autopay` to activate

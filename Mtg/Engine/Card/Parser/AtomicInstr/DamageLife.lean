@@ -64,8 +64,17 @@ open Mtg.Engine.OracleNorm
 
 @[noinline] private def parsePreventLead? (ctx : DiscourseCtx)
     (sl : LowerSlice) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
-  if sl.startsWithLow "prevent all combat damage that would be dealt this turn" ||
-      sl.startsWithLow "prevent all combat damage that would be dealt until end of turn" then
+  if let some byRest := (sl.dropPrefixLow? "prevent all combat damage that would be dealt this turn by ").orElse
+      (fun _ => (sl.dropPrefixLow? "prevent all combat damage that would be dealt until end of turn by ").orElse
+        (fun _ => sl.dropPrefixLow? "prevent all combat damage that would be dealt by ")) then
+    let (srcStr, dur?) := peelTrailingDuration byRest (some ctx)
+    if let some np := parseNounPhrase srcStr then
+      let sp := np.filter.pred
+      return some (.installEffect (.applyReplacement (dur?.getD .untilEndOfTurn)
+        (.all #[.preventDamage (.matching { zones := .battlefield, pred := .anyObject }) none (some sp) true,
+                .preventDamageToPlayer .any none true (some sp)])), false, ctx)
+  if sl.low == "prevent all combat damage that would be dealt this turn" ||
+      sl.low == "prevent all combat damage that would be dealt until end of turn" then
     return some (.installEffect (.applyReplacement .untilEndOfTurn
       (.all #[.preventDamage (.matching { zones := .battlefield, pred := .anyObject }) none none true,
               .preventDamageToPlayer .any none true])), false, ctx)
@@ -333,6 +342,16 @@ def parseSubjectDamageFight? (hooks : AtomicInstrHooks) (ctx : DiscourseCtx)
         return some (.damage (.deal src .allTargets amt { divided := true }), true, ctx2)
       | _, _, _ => pure ()
     if let some afterEq := tSl.dropPrefixLow? "damage equal to " then
+      if let some (eqStr, divPart) := splitFirstUnquotedCI? afterEq " divided as you choose among " then
+        match parseObjWithCtx ctx srcStr, parseValueWithCtx ctx eqStr, parseDividedMaxTargets? divPart with
+        | some (src, ctx1), some amt, some (maxT, dom) =>
+          let (_, ctx2) := ctx1.pushTargetSlot {
+            domain := dom
+            count := if maxT == 0 then .anyNumber else .between 1 maxT
+            division? := some (.damage, amt)
+          }
+          return some (.damage (.deal src .allTargets amt { divided := true }), true, ctx2)
+        | _, _, _ => pure ()
       if let some (eqStr, recStr) := splitFirstUnquotedCI? afterEq " to " then
         match parseObjWithCtx ctx srcStr with
         | some (src, ctx1) =>

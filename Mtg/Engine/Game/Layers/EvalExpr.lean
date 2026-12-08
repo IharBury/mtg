@@ -437,6 +437,7 @@ def evalDurationWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
   | .untilStepOrPhase sp => some (.untilStepOrPhase sp)
   | .untilNextTurnOf who => ((evalPlayerWith ops g env who)[0]?).map EffectDuration.untilNextTurnOf
   | .untilYourNextStep step => some (.untilNextStepOf env.controller step)
+  | .untilControllersNextUntap => env.sourceId.map EffectDuration.untilControllersNextUntap
   | .untilEndOfNextTurnOf who =>
     ((evalPlayerWith ops g env who)[0]?).map EffectDuration.untilEndOfNextTurnOf
   | .untilAnotherExiledWith obj =>

@@ -436,6 +436,17 @@ def parseCostItem (raw : String) : Option CostItem := Id.run do
   if let some rest0 := sl.dropPrefixLow? "reveal " then
     if let some item := parseRevealCostItem? rest0 then return some item
 
+  if let some rest := sl.dropPrefixLow? "unattach " then
+    if let some (whatStr, fromStr) := splitLastCI? rest " from " then
+      let fromObj? : Option SelfOrFilter :=
+        if isSelfObjectPhrase fromStr then some .self
+        else (parseNounPhrase fromStr).map fun np => .filter np.filter.pred
+      if let some fromObj := fromObj? then
+        if let some np := parseNounPhrase whatStr then
+          if !np.isTarget then
+            if let some cnt := nounQuantToCostCount np.quantifier then
+              return some (.unattach cnt np.filter.pred fromObj)
+
   if let some rest := sl.dropPrefixLow? "have " then
     if let some (whoStr, drawTail) := splitFirstCI? rest " draw " then
       if let some nStr := (dropSuffixCI? drawTail " cards").orElse (fun _ => dropSuffixCI? drawTail " card") then

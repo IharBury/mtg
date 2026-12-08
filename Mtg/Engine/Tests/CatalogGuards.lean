@@ -11,6 +11,7 @@ import Mtg.Engine.Catalog.SpecialGuests
 import Mtg.Engine.Catalog.TheZetaSet
 import Mtg.Engine.Catalog.PromoCards
 import Mtg.Engine.Catalog.MarvelSuperHeroesCommander
+import Mtg.Engine.Catalog.MarvelUniverse
 
 /-!
 # Catalog helper and single-card parse guards
@@ -258,5 +259,36 @@ open Mtg.Engine.Catalog
   damoclesBaseSwordOfKang.modellingError?.isNone
 #guard triSentinelActOfVengeance.name == "Tri-Sentinel, Act of Vengeance" &&
   triSentinelActOfVengeance.modellingError?.isNone
+
+#guard blackPantherWakandanKing.name == "Black Panther, Wakandan King" &&
+  blackPantherWakandanKing.modellingError?.isNone
+#guard captainAmericaFirstAvenger.name == "Captain America, First Avenger" &&
+  captainAmericaFirstAvenger.modellingError?.isNone
+#guard comeuppance.name == "Comeuppance" && comeuppance.modellingError?.isNone
+#guard dauthiVoidwalker.name == "Dauthi Voidwalker" && dauthiVoidwalker.modellingError?.isNone
+#guard finalShowdown.name == "Final Showdown" &&
+  finalShowdown.hasSimpleKeyword .spree && finalShowdown.modellingError?.isNone
+#guard ironManTitanOfInnovation.name == "Iron Man, Titan of Innovation" &&
+  ironManTitanOfInnovation.modellingError?.isNone
+#guard monstrousRage.name == "Monstrous Rage" && monstrousRage.modellingError?.isNone
+#guard mysticConfluence.name == "Mystic Confluence" && mysticConfluence.modellingError?.isNone
+#guard nineLives.name == "Nine Lives" && nineLives.modellingError?.isNone
+#guard oppositionAgent.name == "Opposition Agent" && oppositionAgent.modellingError?.isNone
+#guard ravenousTyrannosaurus.name == "Ravenous Tyrannosaurus" &&
+  ravenousTyrannosaurus.keywords.any (fun | .devour 3 => true | _ => false) &&
+  ravenousTyrannosaurus.modellingError?.isNone
+#guard savageBeating.name == "Savage Beating" &&
+  savageBeating.keywords.any (fun | .entwine _ => true | _ => false) &&
+  savageBeating.modellingError?.isNone
+#guard sawInHalf.name == "Saw in Half" && sawInHalf.modellingError?.isNone
+#guard skithiryxTheBlightDragon.name == "Skithiryx, the Blight Dragon" &&
+  skithiryxTheBlightDragon.hasSimpleKeyword .infect &&
+  skithiryxTheBlightDragon.modellingError?.isNone
+#guard stormForceOfNature.name == "Storm, Force of Nature" &&
+  stormForceOfNature.modellingError?.isNone
+#guard threeStepsAhead.name == "Three Steps Ahead" &&
+  threeStepsAhead.hasSimpleKeyword .spree && threeStepsAhead.modellingError?.isNone
+#guard wolverineBestThereIs.name == "Wolverine, Best There Is" &&
+  wolverineBestThereIs.modellingError?.isNone
 
 end Mtg.Engine.Tests.CatalogGuards

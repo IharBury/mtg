@@ -737,7 +737,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     else if opps' != opponents || pool' != candidatePool then
       (g, .resolutionChoice q (.chooseOption (.attachAuraToPlayer auraId opps' remainingAuras pool')))
     else (g, pending)
-  | .flashbackCost _ | .graveyardCastPermission _ | .optionalBehold _ =>
+  | .flashbackCost _ | .graveyardCastPermission _ | .optionalBehold _ | .entwine _ =>
     if abortedProp || q == p then (clearPendingAndLocal g clearProp, .none) else (g, pending)
   | .miracleReveal _ _ =>
     if q == p then (clearPendingAndLocal g clearProp, .none) else (g, pending)
@@ -766,7 +766,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
   | .secretBid .. | .secretBidWinner .. =>
     redirectChooseOptionAssistAndBid g p q pending abortedProp clearProp kind
   | .demonstrateOpponent .. | .attachAuraToPlayer .. | .flashbackCost ..
-  | .graveyardCastPermission .. | .optionalBehold .. | .miracleReveal ..
+  | .graveyardCastPermission .. | .optionalBehold .. | .entwine .. | .miracleReveal ..
   | .payLifeAmount .. | .chooseNamedCopyCard .. | .cardName .. | .drawUpTo .. =>
     redirectChooseOptionDemoAuraAndCost g p q pending abortedProp clearProp kind
 

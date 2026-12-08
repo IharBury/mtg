@@ -708,20 +708,22 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
       (lkiController? := lkiController?) (skipUnattachIds := skipUnattachIds)).1
   | .moveSimultaneousToGraveyard ids preBattlefield cause =>
     g.moveSimultaneousToGraveyard ids (preBattlefield := preBattlefield) (cause := cause)
-  | .destroyPermanent targetId cause preBattlefield reason =>
+  | .destroyPermanent targetId cause preBattlefield reason cantBeRegenerated =>
     match g.findObject? targetId with
     | some tgt =>
-      g.destroyPermanent tgt (preBattlefield := preBattlefield) (cause := cause) (reason := reason)
+      g.destroyPermanent tgt (preBattlefield := preBattlefield) (cause := cause)
+        (reason := reason) (cantBeRegenerated := cantBeRegenerated)
     | none => g
   | _ => g
 
 @[noinline] private def stepWorkStepTokensDrawUntap (g : Game) (step : WorkStep) : Game :=
   match step with
-  | .createToken controller card tapped attacking attackingTarget applyFoodBonus extraCounters recordRecent cause count attachToPlayer =>
+  | .createToken controller card tapped attacking attackingTarget applyFoodBonus extraCounters recordRecent cause count attachToPlayer attachToHost =>
     (g.createToken controller card (tapped := tapped) (attacking := attacking)
       (attackingTarget := attackingTarget) (applyFoodBonus := applyFoodBonus)
       (extraCounters := extraCounters) (recordRecent := recordRecent)
-      (cause := cause) (count := count) (attachToPlayer := attachToPlayer)).1
+      (cause := cause) (count := count) (attachToPlayer := attachToPlayer)
+      (attachToHost := attachToHost)).1
   | .createTokenBatches batches attacking attackingTarget extraCounters recordRecent cause =>
     (g.createTokenBatches batches (attacking := attacking) (attackingTarget := attackingTarget)
       (extraCounters := extraCounters) (recordRecent := recordRecent) (cause := cause)).1
@@ -732,10 +734,10 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
       (cause := cause)).1
   | .createTreasureTokens controller n tapped cause =>
     g.createTreasureTokens controller n (tapped := tapped) (cause := cause)
-  | .createKindTokens controller kind n tapped attacking attackingTarget resetRecent cause copyEnv attachToPlayer =>
+  | .createKindTokens controller kind n tapped attacking attackingTarget resetRecent cause copyEnv attachToPlayer attachToHost =>
     g.createKindTokens controller kind n (tapped := tapped) (attacking := attacking)
       (attackingTarget := attackingTarget) (resetRecent := resetRecent) (cause := cause)
-      (copyEnv := copyEnv) (attachToPlayer := attachToPlayer)
+      (copyEnv := copyEnv) (attachToPlayer := attachToPlayer) (attachToHost := attachToHost)
   | .createAndMarkTokensAttacking controller kind n tapped holds sourceId cause copyEnv extraCounters attackTargetOptions =>
     g.createAndMarkTokensAttacking controller kind n tapped holds (sourceId := sourceId)
       (cause := cause) (copyEnv := copyEnv) (extraCounters := extraCounters)
@@ -925,10 +927,11 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
 @[noinline] private def stepWorkStepLoopsAndPhasing (g : Game) (drain : TrampolineDrain)
     (step : WorkStep) : Game :=
   match step with
-  | .destroyPermanentsLoop remainingIds logMsgAfter preBattlefield cause =>
+  | .destroyPermanentsLoop remainingIds logMsgAfter preBattlefield cause cantBeRegenerated =>
     g.destroyPermanentsLoop remainingIds
       (logMsgAfter := logMsgAfter)
       (preBattlefield := preBattlefield) (cause := cause)
+      (cantBeRegenerated := cantBeRegenerated)
   | .sacrificePermanentsLoop remaining preBattlefield cause createBeastFor passiveLog =>
     g.sacrificePermanentsLoop remaining
       (preBattlefield := preBattlefield) (cause := cause)

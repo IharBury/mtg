@@ -534,7 +534,14 @@ partial def parseObjWithCtx (ctx : DiscourseCtx) (raw : String) :
       if let some (aObj, ctx0) := lhsRes? then
         if let some (bObj, ctx1) := parseObjWithCtx ctx0 rhsU then
           return some (.union #[aObj, bObj], ctx1)
-  return parseObjTargetAndNounPhrase? ctx sl
+  match parseObjTargetAndNounPhrase? ctx sl with
+  | some res => return some res
+  | none =>
+    if let some (lhsU, rhsU) := sl.splitFirstLow? " and " then
+      if let some (aObj, ctx0) := parseObjWithCtx ctx lhsU then
+        if let some (bObj, ctx1) := parseObjWithCtx ctx0 rhsU then
+          return some (.union #[aObj, bObj], ctx1)
+    return none
 
 /-- Parse a damage recipient (`"any target"`, `"any other target"`, `"each opponent"`,
 `"each creature"`, `"each creature and each player"`, `"target ..."`, `"it"`, etc.). -/

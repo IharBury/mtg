@@ -193,6 +193,16 @@ partial def renderCostItem (ctx : PrintCtx) (item : CostItem) : String :=
         | _ => ToOracle.toOracle { ctx with capitalize := false } who
       s!"have {whoS} gain {ToOracle.toOracle { ctx with capitalize := false } amt} life"
     | .forage => "forage"
+    | .unattach cnt flt fromObj =>
+      let predS := ToOracle.toOracle { ctx with capitalize := false } flt
+      let fromS := match fromObj with
+        | .self => ctx.selfRef
+        | .filter fp => ToOracle.toOracle { ctx with capitalize := false } fp
+      let objS := match cnt with
+        | .count (.const 1) => s!"{indefinite predS} {predS}"
+        | .count (.const n) => s!"{englishNumber n.toNat} {ToOracle.toOracle { ctx with plural := true, capitalize := false } flt}"
+        | _ => s!"{predS}"
+      s!"unattach {objS} from {fromS}"
     | .or choices =>
       let parts := choices.toList.map fun c =>
         match c.items.toList with
@@ -615,6 +625,10 @@ def toOracleStr (ctx : PrintCtx) (kw : KeywordAbility) : String :=
     | .escalate cost =>
       if cost.isManaOnly && !cost.isEmpty then s!"escalate {cost.manaCost}"
       else s!"escalate—{cost.toNotation}."
+    | .devour n => s!"devour {n}"
+    | .entwine cost =>
+      if cost.isManaOnly && !cost.isEmpty then s!"entwine {cost.manaCost}"
+      else s!"entwine—{cost.toNotation}."
   if ctx.capitalize then capitalizeAscii raw else raw
 
 instance : ToOracle KeywordAbility := ⟨toOracleStr⟩
