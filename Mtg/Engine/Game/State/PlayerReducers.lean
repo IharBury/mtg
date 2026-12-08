@@ -90,8 +90,9 @@ def applyLifeEvent (g : Game) (e : LifeEvent) : Game :=
                 if retained u then u else { u with mana := .colorless }) }
           else
             let conv := units.foldl (fun (acc : Array ManaUnit) target =>
-              match acc.findIdx? (· == target) with
-              | some i => acc.set! i { target with mana := .colorless }
+              match hIdx : acc.findIdx? (· == target) with
+              | some i => acc.set i { target with mana := .colorless }
+                  (Array.findIdx?_eq_some_iff_getElem.mp hIdx).1
               | none => acc) pl.manaPool.units
             { units := conv }
         else if !units.isEmpty then

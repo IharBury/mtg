@@ -19,6 +19,11 @@ import Mtg.Engine.Proofs.LayersLayer4
 import Mtg.Engine.Proofs.LayersLayer6
 import Mtg.Engine.Proofs.LayersReplacement
 import Mtg.Engine.Proofs.LayersSnapshot
+import Mtg.Engine.Proofs.ManaSolverFlowBase
+import Mtg.Engine.Proofs.ManaSolverFlowAugment
+import Mtg.Engine.Proofs.ManaSolverFlowBuckets
+import Mtg.Engine.Proofs.ManaSolverFlowDemands
+import Mtg.Engine.Proofs.ManaSolverFlowSummary
 import Mtg.Engine.Proofs.ManaSolverFlow
 import Mtg.Engine.Proofs.ManaSolver
 

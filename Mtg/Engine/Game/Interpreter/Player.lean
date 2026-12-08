@@ -1211,56 +1211,59 @@ private def execInspectLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
 def execSearchLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (spec : SearchLibrarySpec) (optional : Bool := false)
     (searcherOverride? : Option PlayerId := none) : Game :=
-  let searcher :=
+  let searcher? : Option PlayerId :=
     match searcherOverride? with
-    | some p => p
-    | none => (EvalExpr.evalPlayer g env spec.searcher)[0]?.getD ctx.controller
-  let libraryOwner? : Option PlayerId :=
-    match spec.zones.owner with
-    | .ofPlayer pe => (EvalExpr.evalPlayer g env pe)[0]?
-    | .matching pf => (EvalExpr.evalPlayerFilter g env pf)[0]?
-    | .any => none
-  let libOwner := libraryOwner?.getD searcher
-  if !g.stillInGame searcher || !g.stillInGame libOwner then g
-  else
-    let alsoHand := spec.zones.zones.contains .hand
-    let alsoGraveyard := spec.zones.zones.contains .graveyard
-    let includeLibrary := spec.zones.zones.contains .library
-    let distinctNames := spec.groupConstraint? == some .distinctNames
-    let count :=
-      match spec.count with
-      | .anyNumber =>
-        (if includeLibrary then (g.player libOwner).library.size else 0) +
-          (if alsoHand then (g.player libOwner).hand.size else 0) +
-          (if alsoGraveyard then (g.player libOwner).graveyard.size else 0)
-      | _ => (evalInterpCountRange g env spec.count).2
-    let pred (o : GameObject) : Bool :=
-      EvalExpr.evalObjectPred g env (.live o) spec.filter
-    let rawLabel := ToOracle.toOracle {} spec.filter
-    let label :=
-      if rawLabel.endsWith " card" || rawLabel.endsWith " cards" ||
-          rawLabel.contains " card " || rawLabel.contains " cards " then rawLabel
-      else s!"{rawLabel} card"
-    let extraCounters : CounterBag := spec.mods.enterCounters.filterMap fun (k, ve) =>
-      let n := (EvalExpr.evalValue g env ve).toNat
-      if n > 0 then some (k, n) else none
-    let sdest : SearchDest :=
-      match spec.dest, spec.secondDest? with
-      | .battlefield _, some (.hand _, _) => .battlefieldTappedThenHand
-      | .battlefield _, _ => .battlefield spec.mods.tapped extraCounters
-      | .hand _, _ => .hand
-      | .graveyard, _ => .graveyard
-      | .exile, _ => .exileLinked (if spec.mods.linkToSource then ctx.sourceId else none)
-      | .library _ _ _, _ => if spec.shuffle then .topAfterShuffle else .topNoShuffle
-    g.beginLibrarySearchObj searcher pred label sdest (count := count)
-      (alsoHand := alsoHand)
-      (optional := optional)
-      (alsoGraveyard := alsoGraveyard)
-      (includeLibrary := includeLibrary)
-      (distinctNames := distinctNames)
-      (libraryOwner? := if libOwner == searcher then none else some libOwner)
-      (shufflesLibrary? := some (includeLibrary && spec.shuffle))
-      (exileRest := spec.exileRest)
+    | some p => if g.stillInGame p then some p else none
+    | none => resolveLivingPlayerOpt g env (some spec.searcher) ctx.controller
+  match searcher? with
+  | none => g
+  | some searcher =>
+    let libOwner? : Option PlayerId :=
+      match spec.zones.owner with
+      | .any => some searcher
+      | .ofPlayer pe => resolveLivingPlayerOpt g env (some pe) searcher
+      | .matching pf => (EvalExpr.evalPlayerFilter g env pf).find? g.stillInGame
+    match libOwner? with
+    | none => g
+    | some libOwner =>
+      let alsoHand := spec.zones.zones.contains .hand
+      let alsoGraveyard := spec.zones.zones.contains .graveyard
+      let includeLibrary := spec.zones.zones.contains .library
+      let distinctNames := spec.groupConstraint? == some .distinctNames
+      let count :=
+        match spec.count with
+        | .anyNumber =>
+          (if includeLibrary then (g.player libOwner).library.size else 0) +
+            (if alsoHand then (g.player libOwner).hand.size else 0) +
+            (if alsoGraveyard then (g.player libOwner).graveyard.size else 0)
+        | _ => (evalInterpCountRange g env spec.count).2
+      let pred (o : GameObject) : Bool :=
+        EvalExpr.evalObjectPred g env (.live o) spec.filter
+      let rawLabel := ToOracle.toOracle {} spec.filter
+      let label :=
+        if rawLabel.endsWith " card" || rawLabel.endsWith " cards" ||
+            rawLabel.contains " card " || rawLabel.contains " cards " then rawLabel
+        else s!"{rawLabel} card"
+      let extraCounters : CounterBag := spec.mods.enterCounters.filterMap fun (k, ve) =>
+        let n := (EvalExpr.evalValue g env ve).toNat
+        if n > 0 then some (k, n) else none
+      let sdest : SearchDest :=
+        match spec.dest, spec.secondDest? with
+        | .battlefield _, some (.hand _, _) => .battlefieldTappedThenHand
+        | .battlefield _, _ => .battlefield spec.mods.tapped extraCounters
+        | .hand _, _ => .hand
+        | .graveyard, _ => .graveyard
+        | .exile, _ => .exileLinked (if spec.mods.linkToSource then ctx.sourceId else none)
+        | .library _ _ _, _ => if spec.shuffle then .topAfterShuffle else .topNoShuffle
+      g.beginLibrarySearchObj searcher pred label sdest (count := count)
+        (alsoHand := alsoHand)
+        (optional := optional)
+        (alsoGraveyard := alsoGraveyard)
+        (includeLibrary := includeLibrary)
+        (distinctNames := distinctNames)
+        (libraryOwner? := if libOwner == searcher then none else some libOwner)
+        (shufflesLibrary? := some (includeLibrary && spec.shuffle))
+        (exileRest := spec.exileRest)
 
 /-- Pause-safe multi-player APNAP `.flipCoin` loop (CR 101.4 / 705 / 805.6–7). -/
 def execFlipCoinLoopStep (g : Game) (remainingPids : Array PlayerId)
