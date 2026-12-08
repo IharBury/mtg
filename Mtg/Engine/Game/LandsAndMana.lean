@@ -29,7 +29,7 @@ def finishPlayLand (g : Game) (p : PlayerId) (id : ObjectId) (tapped : Bool := f
       (tapped := tapped)
       (verb := some .playLand) (actor := some p)
       (cause := some (.specialAction .playLand p))
-    let g := g.logMsg s!"{(g.player p).name} plays {g.name card}"
+    let g := g.logMsg s!"{g.playerName p} plays {g.name card}"
     if let .chooseReplacement .. := g.pending then
       g.chainWork (.afterLastPermanentEnters (some id) (isPlayLand := true))
     else
@@ -114,7 +114,7 @@ def availableManaExceptIds (g : Game) (p : PlayerId) (excludeIds : Array ObjectI
           let isTreasure := g.hasSubtype src .treasure
           (addRestrictedMana pool base r riders (source := some src.id) (fromTreasure := isTreasure)).addUnits extra
         | none => pool)
-    (g.player p).manaPool
+    (((g.findPlayer? p).map (·.manaPool)).getD {})
 
 /-- Mana in `p`'s pool plus mana from each of their untapped sources, skipping
 `exclude` (used when that source's `{T}` is part of an activation cost).

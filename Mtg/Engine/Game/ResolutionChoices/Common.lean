@@ -66,7 +66,7 @@ def finishPayPickThen (g : Game) (p : PlayerId) (abId sourceId : Option ObjectId
       return g.chainWork (.restorePending (.resolutionChoice p nextChoice) none #[])
     else
       return g.beginResolutionChoice p nextChoice
-        s!"{(g.player p).name} chooses what to {nextPick.phrase}"
+        s!"{g.playerName p} chooses what to {nextPick.phrase}"
   else
     let g := g.deliverBoolChoice true paidTimes
     return g.finishResolutionChoice
@@ -81,7 +81,7 @@ def continueRiddlesSplit (g : Game) (controller : PlayerId)
   let g :=
     faceUp.foldl (fun acc id =>
       match acc.findObject? id with
-      | some o => acc.logMsg s!"{(acc.player controller).name} reveals {acc.name o}"
+      | some o => acc.logMsg s!"{acc.playerName controller} reveals {acc.name o}"
       | none => acc) g
   match (g.livingOpponents controller)[0]? with
   | some opp =>
@@ -90,7 +90,7 @@ def continueRiddlesSplit (g : Game) (controller : PlayerId)
         (defaultAns := .accept)
         (kind := .riddlesChoosePile controller faceUp faceDown)
         (guard := { subjectPlayer? := some controller }))
-      s!"{opp.name} chooses which pile goes to {(g.player controller).name}'s hand"
+      s!"{opp.name} chooses which pile goes to {g.playerName controller}'s hand"
   | none =>
     g.applyRiddlesPiles controller faceUp faceDown false (alreadyRevealed := true)
 
@@ -126,7 +126,7 @@ def hasAlternateLegalTargetForSlot (g : Game) (c : ObjectId) (slotIdx : Nat)
       legal.any fun t =>
         t != curT &&
           (slotIdx + 1 < e.targets.size ||
-            g.validTargetArrayForEntry e obj spec (baseStaged.set! slotIdx t) (allowUnchangedIllegal := true))
+            g.validTargetArrayForEntry e obj spec (baseStaged.setIfInBounds slotIdx t) (allowUnchangedIllegal := true))
     else false
   | _, _ => false
 
@@ -192,7 +192,7 @@ def retargetStackObjectAtSlot (g : Game) (p : PlayerId) (targets : Array ObjectI
       if mustChange && e.targets[slotIdx]? == some t &&
           hasAlternateLegalTargetForSlot g c slotIdx baseStaged then
         throw "Must choose a different legal target (CR 115.7a)"
-      let nextStaged := baseStaged.set! slotIdx t
+      let nextStaged := baseStaged.setIfInBounds slotIdx t
       if slotIdx + 1 >= e.targets.size &&
           !g.validTargetArrayForEntry e obj spec nextStaged (allowUnchangedIllegal := true) then
         if strictErrors then throw "Illegal target (CR 601.2c)"
@@ -201,7 +201,7 @@ def retargetStackObjectAtSlot (g : Game) (p : PlayerId) (targets : Array ObjectI
           return advanceRetarget g p targets slotIdx e.targets.size baseStaged strictErrors mustChange
       let g :=
         if strictErrors && !mustChange then
-          g.logMsg s!"{(g.player p).name} chooses {g.targetLogName t} as the copy's new target"
+          g.logMsg s!"{g.playerName p} chooses {g.targetLogName t} as the copy's new target"
         else g
       return advanceRetarget g p targets slotIdx e.targets.size nextStaged strictErrors mustChange
     | _, _ =>
@@ -226,7 +226,7 @@ def retargetStackObjectAtSlot (g : Game) (p : PlayerId) (targets : Array ObjectI
       if !g.validTargetArrayForEntry e obj spec cand (allowUnchangedIllegal := true) then
         throw "Illegal target (CR 601.2c)"
       let g := g.setStackEntryTargets c cand (dividedDamage := e.dividedDamage)
-      let g := g.logMsg s!"{(g.player p).name} chooses new targets for the copy"
+      let g := g.logMsg s!"{g.playerName p} chooses new targets for the copy"
       let rest := targets.extract 1 targets.size
       if rest.isEmpty then return g.finishResolutionChoice
       return g.change (.pending (.resolutionChoice p (.retargetStackObjects rest 0 #[] strictErrors mustChange)))

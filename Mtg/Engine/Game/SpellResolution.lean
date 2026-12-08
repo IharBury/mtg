@@ -43,12 +43,12 @@ def resolveDelayedTrigger (g : Game) (controller : PlayerId) (kind : DelayedTrig
   | .speedIncrease p =>
     if !g.stillInGame p then g
     else
-      match (g.player p).speed with
+      match (g.findPlayer? p).bind (·.speed) with
       | some s =>
         if s < 4 then
           let next := s + 1
           (g.record (GameEvent.speedSet g.turnNumber p next (cause := .gameRule .speedIncrease)))
-            |>.logMsg s!"{(g.player p).name}'s speed increases to {next} (CR 702.179d)"
+            |>.logMsg s!"{g.playerName p}'s speed increases to {next} (CR 702.179d)"
         else g
       | none => g
   | .atNextStep _ eff | .onAttackThisTurn eff =>
@@ -177,7 +177,7 @@ def resolveDelayedTrigger (g : Game) (controller : PlayerId) (kind : DelayedTrig
         if o.zone == .exile && isCastableObject o && !g.isLand o then
           g.beginResolutionChoice controller
             (.castDuringResolution (.exileCasts #[oid] 1))
-            s!"{(g.player controller).name} may cast {g.name o} from exile without paying its mana cost"
+            s!"{g.playerName controller} may cast {g.name o} from exile without paying its mana cost"
         else g
       | none => g
   | .suspendCast oid =>
@@ -188,7 +188,7 @@ def resolveDelayedTrigger (g : Game) (controller : PlayerId) (kind : DelayedTrig
         if o.zone == .exile && isCastableObject o && !g.isLand o then
           g.beginResolutionChoice controller
             (.castDuringResolution (.suspended oid))
-            s!"{(g.player controller).name} may cast suspended {g.name o} from exile without paying its mana cost (CR 702.62a)"
+            s!"{g.playerName controller} may cast suspended {g.name o} from exile without paying its mana cost (CR 702.62a)"
         else g
       | none => g
   | .miracleCast oid cost =>
@@ -206,7 +206,7 @@ def resolveDelayedTrigger (g : Game) (controller : PlayerId) (kind : DelayedTrig
               defaultTryCast := false
               prompt := s!"cast {g.name o} for its miracle cost ({cost.toNotation}) (accept), or decline"
             })
-            s!"{(g.player controller).name} may cast {g.name o} for its miracle cost ({cost.toNotation}) (CR 702.94a)"
+            s!"{g.playerName controller} may cast {g.name o} for its miracle cost ({cost.toNotation}) (CR 702.94a)"
         else g
       | none => g
   | .generic pat _ _ eff _ _ capTgts capSlots =>
@@ -309,15 +309,15 @@ partial def runSpellModesAndEmpower (g : Game) (controller : PlayerId)
         restSkipped lastKnownPower lastKnownToughness
 
 def resolveTopWith (g : Game) (drain : TrampolineDrain) : Game :=
-  if g.stack.isEmpty then g
-  else
+  match g.stack.back? with
+  | none => g
+  | some entry =>
     let runWithResolutionFrame (g : Game) (frame : ContinuationFrame) (body : Game → Game) : Game :=
       let (g, stop, _) := g.withProtectedTaskPrefix fun g =>
         let g := g.change (.pushContinuationFrame frame)
         let g := g.pushTask (.driver .finishResolution)
         g.withFreshTaskScope fun g => (body g, ())
       drain g stop
-    let entry := g.stack.back!
     match g.findObject? entry.objectId with
     | none => (g.change .popStack).logMsg "The spell left the stack unexpectedly"
     | some obj =>
@@ -340,7 +340,7 @@ def resolveTopWith (g : Game) (drain : TrampolineDrain) : Game :=
         let dtInterveningFails : Bool :=
           match dtKind with
           | .speedIncrease p =>
-            match (g.player p).speed with
+            match (g.findPlayer? p).bind (·.speed) with
             | some s => !(s < 4)
             | none => true
           | .generic _ _ (some cond) _ _ _ capTgts capSlots =>

@@ -46,7 +46,9 @@ def matchesProtectionQuality (g : Game) (holder src : GameObject) (q : Protectio
     | none => false
   | .color (.fromStep _) => false
   | .color .commanderIdentity =>
-    let pl := g.player youP
+    match g.findPlayer? youP with
+    | none => false
+    | some pl =>
     if !pl.hasCommander then false
     else
       let cols := g.colors src

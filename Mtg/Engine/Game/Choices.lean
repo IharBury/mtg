@@ -30,10 +30,11 @@ def beholdQuality (g : Game) (p : PlayerId) (quality : CardSubtype)
   else
     let hasPerm := (g.permanentsOf p).any (fun o => g.hasSubtype o quality)
     let handMatch? :=
-      (g.player p).hand.find? (fun id =>
-        match g.findObject? id with
-        | some o => isDiscardableCard o && g.hasSubtype o quality
-        | none => false)
+      (g.findPlayer? p).bind fun pl =>
+        pl.hand.find? (fun id =>
+          match g.findObject? id with
+          | some o => isDiscardableCard o && g.hasSubtype o quality
+          | none => false)
     if hasPerm || handMatch?.isSome then
       let effCause := g.resolveOptionalCause cause (fallbackCtrl := some p)
       let g := g.withBatch (some effCause) fun g =>
@@ -44,9 +45,9 @@ def beholdQuality (g : Game) (p : PlayerId) (quality : CardSubtype)
             | none => g
           else g
         g.record (GameEvent.beheld g.turnNumber p quality (cause := effCause))
-      g.logMsg s!"{(g.player p).name} beholds a {quality}"
+      g.logMsg s!"{g.playerName p} beholds a {quality}"
     else
-      g.logMsg s!"{(g.player p).name} does not behold a {quality}"
+      g.logMsg s!"{g.playerName p} does not behold a {quality}"
 
 /-- The creature type `p` chooses for “choose a creature type”: the type most
 common among creatures they control. -/
@@ -121,39 +122,40 @@ partial def exileUntilInstantOrSorceryLoop (g : Game) (victim controller : Playe
   let mut stuck := false
   if let some fid := pendingFromId then
     if let some moved := g.followMovedToZone? fid (· == .exile) then
-      g := g.logMsg s!"{(g.player victim).name} exiles {g.name moved} face up"
+      g := g.logMsg s!"{g.playerName victim} exiles {g.name moved} face up"
       if g.isInstantOrSorcery moved then
         found := some moved.id
       else
         others := others.push moved.id
-    else if (g.player victim).library.back? == some fid then
+    else if (g.findPlayer? victim).bind (·.library.back?) == some fid then
       stuck := true
-  while found.isNone && !stuck && g.stillInGame victim && !(g.player victim).library.isEmpty do
-    let top := (g.player victim).library.back!
-    let name := g.name (g.object! top)
+  while found.isNone && !stuck && g.stillInGame victim do
+    let some top := (g.findPlayer? victim).bind (·.library.back?) | break
+    let name := ((g.findObject? top).map g.name).getD ""
     let (g', _) := g.move top .exile none (cause := cause)
     g := g'
     if g.sbaPaused then
       return g.chainWork
         (.finishPostStep (.exileUntilInstantOrSorceryLoop victim controller cause others (some top)))
     if let some moved := g.followMovedToZone? top (· == .exile) then
-      g := g.logMsg s!"{(g.player victim).name} exiles {name} face up"
+      g := g.logMsg s!"{g.playerName victim} exiles {name} face up"
       if g.isInstantOrSorcery moved then
         found := some moved.id
       else
         others := others.push moved.id
-    else if (g.player victim).library.back? == some top then
+    else if (g.findPlayer? victim).bind (·.library.back?) == some top then
       stuck := true
   match found with
   | none =>
     if !g.stillInGame victim then return g
     else
       return g.requestOrderInto others (.library victim)
-        s!"{(g.player victim).name} randomizes the exiled cards; they become that player's library"
+        s!"{g.playerName victim} randomizes the exiled cards; they become that player's library"
         (cause := cause)
   | some instId =>
     if !g.stillInGame controller then return g
     else
+      let instName := ((g.findObject? instId).map g.name).getD ""
       return g.beginResolutionChoice controller
         (.castDuringResolution {
           eligible := #[instId]
@@ -161,7 +163,7 @@ partial def exileUntilInstantOrSorceryLoop (g : Game) (victim controller : Playe
           acceptSingle := true
           cleanup := .bottomExiledRandom victim others
           prompt := "may cast the exiled instant or sorcery without paying its mana cost (accept), or decline" })
-        s!"{(g.player controller).name} may cast {g.name (g.object! instId)} without paying its mana cost"
+        s!"{g.playerName controller} may cast {instName} without paying its mana cost"
 
 /-- Pause-safe loop moving the chosen Riddles pile to `p`'s hand before moving
 the other pile to the graveyard (CR 616.1 / 704.3). -/
@@ -180,8 +182,8 @@ def applyRiddlesToHandLoop (g : Game) (p : PlayerId)
   else
     let runHand (g : Game) : Game × Bool := Id.run do
       let mut g := g
-      for i in [0:remainingHand.size] do
-        let id := remainingHand[i]!
+      for h : i in [0:remainingHand.size] do
+        let id := remainingHand[i]'h.upper
         g := (g.move id (.hand p) none).1
         if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
           let rem := remainingHand.extract (i + 1) remainingHand.size
@@ -214,14 +216,14 @@ The face-down pile is not revealed when it is the one that goes to hand. -/
 def applyRiddlesPiles (g : Game) (p : PlayerId) (faceUp faceDown : Array ObjectId)
     (chooseFaceDown : Bool) (alreadyRevealed : Bool := false) : Game :=
   let g := g.logMsg
-    s!"{(g.player p).name} separates {faceUp.size} face-up and {faceDown.size} face-down"
+    s!"{g.playerName p} separates {faceUp.size} face-up and {faceDown.size} face-down"
   let g :=
     if !alreadyRevealed && !faceUp.isEmpty then
       let g := g.record (GameEvent.revealed g.turnNumber p faceUp
         (cause := some (g.resolvingOrRuleCause p)))
       faceUp.foldl (fun acc id =>
         match acc.findObject? id with
-        | some o => acc.logMsg s!"{(acc.player p).name} reveals {acc.name o}"
+        | some o => acc.logMsg s!"{acc.playerName p} reveals {acc.name o}"
         | none => acc) g
     else g
   let toHand := if chooseFaceDown then faceDown else faceUp
@@ -458,13 +460,13 @@ of their library into their graveyard (CR 701.44a / 701.44c). -/
 def offerExploreMayGraveyard (g : Game) (p : PlayerId) (cardId : ObjectId)
     (cause : Option EventCause := none) : Game :=
   if !g.stillInGame p then g
-  else if (g.player p).library.back? != some cardId then g
+  else if (g.findPlayer? p).bind (·.library.back?) != some cardId then g
   else
     let cName := (g.findObject? cardId).map g.name |>.getD "the revealed card"
     g.beginResolutionChoice p
       (.chooseBool s!"may put {cName} into your graveyard (accept), or decline"
         (defaultAns := .decline) (kind := .exploreGraveyard cardId cause))
-      s!"{(g.player p).name} may put {cName} into their graveyard"
+      s!"{g.playerName p} may put {cName} into their graveyard"
 
 end Game
 end Mtg.Engine

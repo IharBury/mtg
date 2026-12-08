@@ -18,43 +18,46 @@ def drawOneCard (g : Game) (p : PlayerId)
     (cause : Option EventCause := none) : Game :=
   if !g.stillInGame p then g
   else
-    let pl := g.player p
-    if pl.library.isEmpty then
-      let g := g.record (GameEvent.drawFromEmptyAttempted g.turnNumber p (cause := cause))
-      g.logMsg s!"{pl.name} tries to draw from an empty library"
-    else
-      let top := pl.library.back!
-      let cardName := g.name (g.object! top)
-      let nth := GameEvent.draws g.events g.turnNumber p + 1
-      let firstOfTheirDrawStep :=
-        firstOfTheirDrawStep?.getD
-          (g.step == .draw && g.isOnActiveTeam p &&
-            !GameEvent.drewFirstOfDrawStep g.events g.turnNumber p)
-      -- Opening hands are drawn before anyone keeps (CR 103.5). They are not
-      -- “cards drawn this turn” once that counter is cleared for the first turn.
-      let verb : Option ZoneVerb :=
-        if pl.keptOpeningHand then some (.draw nth firstOfTheirDrawStep) else some .put
-      let cause := cause.orElse (fun _ =>
-        if !pl.keptOpeningHand then
-          some (.gameRule (if pl.mulligansTaken > 0 then .mulligan else .openingHandDraw))
-        else if firstOfTheirDrawStep then
-          some (.turnBased .drawStepDraw)
-        else none)
-      let (g, _) := g.move top (.hand p) none (verb := verb) (actor := some p) (cause := cause)
-      let pl := g.player p
-      let g := g.logMsg s!"{pl.name} draws {cardName}"
-      -- CR 702.94a Miracle: if this is the first card p drew this turn and it has miracle,
-      -- p may reveal it as they draw it to put the miracle trigger on the stack.
-      if pl.keptOpeningHand && nth == 1 && !g.suppressInteractiveReplay && !g.over && g.pending == .none then
-        match g.followMovedToZone? top (· == .hand p) with
-        | some drawn =>
-          match g.miracleCostOf? p drawn with
-          | some miracleCs =>
-            g.beginResolutionChoice p (.chooseOption (.miracleReveal drawn.id miracleCs))
-              s!"{pl.name} may reveal {g.name drawn} for its miracle cost ({miracleCs.mana.toNotation}) (CR 702.94a)"
+    match g.findPlayer? p with
+    | none => g
+    | some pl =>
+      match pl.library.back? with
+      | none =>
+        let g := g.record (GameEvent.drawFromEmptyAttempted g.turnNumber p (cause := cause))
+        g.logMsg s!"{pl.name} tries to draw from an empty library"
+      | some top =>
+        let cardName := ((g.findObject? top).map g.name).getD ""
+        let nth := GameEvent.draws g.events g.turnNumber p + 1
+        let firstOfTheirDrawStep :=
+          firstOfTheirDrawStep?.getD
+            (g.step == .draw && g.isOnActiveTeam p &&
+              !GameEvent.drewFirstOfDrawStep g.events g.turnNumber p)
+        -- Opening hands are drawn before anyone keeps (CR 103.5). They are not
+        -- “cards drawn this turn” once that counter is cleared for the first turn.
+        let verb : Option ZoneVerb :=
+          if pl.keptOpeningHand then some (.draw nth firstOfTheirDrawStep) else some .put
+        let cause := cause.orElse (fun _ =>
+          if !pl.keptOpeningHand then
+            some (.gameRule (if pl.mulligansTaken > 0 then .mulligan else .openingHandDraw))
+          else if firstOfTheirDrawStep then
+            some (.turnBased .drawStepDraw)
+          else none)
+        let (g, _) := g.move top (.hand p) none (verb := verb) (actor := some p) (cause := cause)
+        let plName := g.playerName p
+        let kept := ((g.findPlayer? p).map (·.keptOpeningHand)).getD pl.keptOpeningHand
+        let g := g.logMsg s!"{plName} draws {cardName}"
+        -- CR 702.94a Miracle: if this is the first card p drew this turn and it has miracle,
+        -- p may reveal it as they draw it to put the miracle trigger on the stack.
+        if kept && nth == 1 && !g.suppressInteractiveReplay && !g.over && g.pending == .none then
+          match g.followMovedToZone? top (· == .hand p) with
+          | some drawn =>
+            match g.miracleCostOf? p drawn with
+            | some miracleCs =>
+              g.beginResolutionChoice p (.chooseOption (.miracleReveal drawn.id miracleCs))
+                s!"{plName} may reveal {g.name drawn} for its miracle cost ({miracleCs.mana.toNotation}) (CR 702.94a)"
+            | none => g
           | none => g
-        | none => g
-      else g
+        else g
 
 /-- Whether a card draw is currently paused awaiting a replacement/legend prompt
 (`sbaPaused`) or a reveal-until draw replacement choice
@@ -94,7 +97,9 @@ partial def drawOneWithReplacements (g : Game) (p : PlayerId)
     (cause : Option EventCause := none) : Game :=
   if !g.stillInGame p || g.drewFromEmpty p then g
   else
-    let pl := g.player p
+  match g.findPlayer? p with
+  | none => g
+  | some pl =>
     let firstOfYourDrawStep :=
       firstOfYourDrawStep?.getD
         (g.step == .draw && g.isOnActiveTeam p &&
@@ -128,12 +133,13 @@ partial def drawOneWithReplacements (g : Game) (p : PlayerId)
                       if !onceEachTurn then false
                       else
                         let (lo, hi) := g.turnEventRange g.turnNumber
+                        let hi' := min hi g.events.size
                         let rec causeHasRid (r : ReplacementId) : EventCause → Bool
                           | .replaced id inner => id == r || causeHasRid r inner
                           | _ => false
                         Id.run do
-                          for i in [lo : hi] do
-                            let ev := g.events[i]!
+                          for h : i in [lo:hi'] do
+                            let ev := g.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi g.events.size))
                             if ev.cause?.any (causeHasRid rid) then
                               return true
                             match ev.change with
@@ -264,10 +270,10 @@ partial def drawOneWithReplacements (g : Game) (p : PlayerId)
           g.beginResolutionChoice p
             (.chooseOption (.mode (.replaceDraw optional applied' firstOfYourDrawStep cause cause') #[0, 1]
               "choose land (0) or nonland (1) for draw replacement"))
-            s!"{(g.player p).name} may choose land (mode 0) or nonland (mode 1) to replace the draw, or decline"
+            s!"{g.playerName p} may choose land (mode 0) or nonland (mode 1) to replace the draw, or decline"
       | .winOnEmptyLibraryDraw _ =>
         if cantWinGameLocal g p then
-          g.logMsg s!"{(g.player p).name} can't win the game; empty-library draw replacement has no effect"
+          g.logMsg s!"{g.playerName p} can't win the game; empty-library draw replacement has no effect"
         else
           let mates := g.livingPlayers.filter (fun pl => pl.id != p && g.areTeammates p pl.id)
           let winners := (#[p] ++ mates.map (·.id)).filter (fun q => decide (q.idx < g.players.size))
@@ -276,12 +282,15 @@ partial def drawOneWithReplacements (g : Game) (p : PlayerId)
             exact hq.2)
           (g.record (GameEvent.gameEnded g.turnNumber (.won p) (cause := cause'))).logMsg msg
       | .dredgeDraw _ cardId n =>
-        let plNow := g.player p
+        let lib := ((g.findPlayer? p).map (·.library)).getD #[]
         let stillInGy := (g.findObject? cardId).any (·.zone == .graveyard p)
-        if stillInGy && plNow.library.size ≥ n then
+        if stillInGy && lib.size ≥ n then
           let cardName := ((g.findObject? cardId).map g.name).getD ""
-          let lib := plNow.library
-          let topIds := (Array.range n).map fun k => lib[lib.size - 1 - k]!
+          let m := min n lib.size
+          let topIds := (Array.finRange m).map fun k =>
+            lib[lib.size - 1 - k.val]'(by
+              have hk : k.val < lib.size := Nat.lt_of_lt_of_le k.isLt (Nat.min_le_right n lib.size)
+              omega)
           g.withBatch cause' fun g => Id.run do
             let mut g := g
             for mid in topIds do
@@ -291,7 +300,7 @@ partial def drawOneWithReplacements (g : Game) (p : PlayerId)
               g := g'
             let (g', _) := g.move cardId (.hand p) none
               (verb := some .returnToHand) (actor := some p) (cause := cause')
-            return g'.logMsg s!"{(g'.player p).name} dredges {cardName} (mills {n} and returns it to hand)"
+            return g'.logMsg s!"{g'.playerName p} dredges {cardName} (mills {n} and returns it to hand)"
         else
           g.drawOneCard p (firstOfTheirDrawStep? := some firstOfYourDrawStep) (cause := cause)
       | .declineDredgeDraw _ =>
@@ -327,23 +336,25 @@ def draw (g : Game) (p : PlayerId) (n : Nat := 1)
     match cause with
     | some c => (g, some c)
     | none =>
-      let pl := g.player p
-      let firstOfTheirDrawStep :=
-        g.step == .draw && g.isOnActiveTeam p &&
-          !GameEvent.drewFirstOfDrawStep g.events g.turnNumber p
-      if n == 0 || g.drewFromEmpty p || pl.library.isEmpty || !pl.keptOpeningHand ||
-          firstOfTheirDrawStep then
-        (g, none)
-      else
-        match g.currentBatch with
-        | some (_, some (.oneShotEffect (some bid) bsrc bctrl)) =>
-          (g, some (.oneShotEffect (some bid) bsrc (bctrl.orElse (fun _ => some p))))
-        | _ =>
-          match g.currentResolvingContext? with
-          | some (src, ctrl) =>
-            let (g, c) := g.allocDelayedCause (ctrl.orElse (fun _ => some p)) src
-            (g, some c)
-          | none => (g, none)
+      match g.findPlayer? p with
+      | none => (g, none)
+      | some pl =>
+        let firstOfTheirDrawStep :=
+          g.step == .draw && g.isOnActiveTeam p &&
+            !GameEvent.drewFirstOfDrawStep g.events g.turnNumber p
+        if n == 0 || g.drewFromEmpty p || pl.library.isEmpty || !pl.keptOpeningHand ||
+            firstOfTheirDrawStep then
+          (g, none)
+        else
+          match g.currentBatch with
+          | some (_, some (.oneShotEffect (some bid) bsrc bctrl)) =>
+            (g, some (.oneShotEffect (some bid) bsrc (bctrl.orElse (fun _ => some p))))
+          | _ =>
+            match g.currentResolvingContext? with
+            | some (src, ctrl) =>
+              let (g, c) := g.allocDelayedCause (ctrl.orElse (fun _ => some p)) src
+              (g, some c)
+            | none => (g, none)
   Id.run do
     let mut g := g0
     for i in [0:n] do
@@ -361,7 +372,7 @@ def draw (g : Game) (p : PlayerId) (n : Nat := 1)
 def finishBeginRecruit (g : Game) (p : PlayerId) : Game :=
   if !g.stillInGame p then g
   else if (g.discardableHandIds p).isEmpty then
-    g.logMsg s!"{(g.player p).name} has no card to discard"
+    g.logMsg s!"{g.playerName p} has no card to discard"
   else
     let hand := g.discardableHandIds p
     g.beginResolutionChoice p
@@ -372,7 +383,7 @@ def finishBeginRecruit (g : Game) (p : PlayerId) : Game :=
         defaultPick := .last 1
         action := .discardChain #[] (recruit := true)
         acceptDiscardAlias := true })
-      s!"{(g.player p).name} discards a card. If it is not a land, they create a Human Soldier token"
+      s!"{g.playerName p} discards a card. If it is not a land, they create a Human Soldier token"
 
 /-- Draw, then discard; if the discarded card is not a land, create a
 1/1 white Human Soldier (the Recruit keyword action). -/
@@ -388,7 +399,7 @@ entered its owner's hand (rather than redirecting to exile, e.g. under CR 702.34
 def finishReturnStackSpell (g : Game) (spellId : ObjectId) (owner : PlayerId)
     (name : String) : Game :=
   if (g.followMovedToZone? spellId (· == .hand owner)).isSome then
-    g.logMsg s!"{name} is returned to {(g.player owner).name}'s hand"
+    g.logMsg s!"{name} is returned to {g.playerName owner}'s hand"
   else g
 
 /-- Return a spell on the stack to its owner's hand. -/
@@ -424,18 +435,20 @@ cards becomes `Pending.resolveRandom`. -/
 def shuffleLibrary (g : Game) (p : PlayerId) : Game :=
   if !g.stillInGame p then g
   else
-    let pl := g.player p
-    if pl.library.size ≤ 1 then
-      let shuffleCause : EventCause :=
-        match g.pregameRandom with
-        | .openingShuffles _ => .gameRule .openingHandDraw
-        | .mulliganDraw .. | .mulliganQueue .. => .gameRule .mulligan
-        | _ => g.resolvingOrRuleCause p
-      (g.record (GameEvent.shuffled g.turnNumber p pl.library (cause := some shuffleCause)))
-        |>.logMsg s!"{pl.name} shuffles their library"
-    else
-      g.change (.pending (.resolveRandom (.shuffleLibrary p)))
-        |>.logMsg s!"{pl.name} shuffles their library"
+    match g.findPlayer? p with
+    | none => g
+    | some pl =>
+      if pl.library.size ≤ 1 then
+        let shuffleCause : EventCause :=
+          match g.pregameRandom with
+          | .openingShuffles _ => .gameRule .openingHandDraw
+          | .mulliganDraw .. | .mulliganQueue .. => .gameRule .mulligan
+          | _ => g.resolvingOrRuleCause p
+        (g.record (GameEvent.shuffled g.turnNumber p pl.library (cause := some shuffleCause)))
+          |>.logMsg s!"{pl.name} shuffles their library"
+      else
+        g.change (.pending (.resolveRandom (.shuffleLibrary p)))
+          |>.logMsg s!"{pl.name} shuffles their library"
 
 /-- Record `after` and shuffle. If `--norandom` pauses, `after` stays on the
 game until the host supplies an order. -/
@@ -478,13 +491,13 @@ def moveIdsInOrderLoop (g : Game) (ids : Array ObjectId) (dest : Zone)
     Id.run do
       let mut g := g
       let mut placed := placedCount
-      for i in [0:ids.size] do
+      for h : i in [0:ids.size] do
         if !g.stillInGame p then
           if !log.isEmpty && placed > 0 then
             g := g.logMsg log
           return g
-        let id := ids[i]!
-        let libSize := ((g.player p).library.filter (· != id)).size
+        let id := ids[i]'h.upper
+        let libSize := ((g.findPlayer? p).map (fun pl => (pl.library.filter (· != id)).size)).getD 0
         let pos : LibraryPosition :=
           if placed == 0 then .bottom
           else .fromTop (libSize - Nat.min placed libSize)
@@ -504,14 +517,14 @@ def moveIdsInOrderLoop (g : Game) (ids : Array ObjectId) (dest : Zone)
     Id.run do
       let mut g := g
       let mut placed := placedCount
-      for i in [0:ids.size] do
+      for h : i in [0:ids.size] do
         if match dest with
           | .hand p | .graveyard p | .outside p => !g.stillInGame p
           | _ => false then
           if !log.isEmpty && placed > 0 then
             g := g.logMsg log
           return g
-        let id := ids[i]!
+        let id := ids[i]'h.upper
         let (g', _) := g.move id dest none (cause := cause)
         g := g'
         if isPaused g then
@@ -561,7 +574,7 @@ def putIdsOnTop (g : Game) (p : PlayerId) (ids : Array ObjectId) : Game :=
               g := g.record (GameEvent.moved g.turnNumber snap (.library p) (.library p)
                 (after := some snap) (verb := some .put) (actor := some p)
                 (libraryPosition := some .top) (cause := moveCause))
-              g := g.logMsg s!"{(g.player p).name} puts {name} on top of their library"
+              g := g.logMsg s!"{g.playerName p} puts {name} on top of their library"
             else pure ()
           | none => pure ()
         return g
@@ -599,7 +612,7 @@ def putRestOnBottomRandom (g : Game) (p : PlayerId) (ids : Array ObjectId)
   if ids.isEmpty then g
   else
     g.requestOrderInto ids (.library p)
-      s!"{(g.player p).name} puts the rest on the bottom of their library in a random order"
+      s!"{g.playerName p} puts the rest on the bottom of their library in a random order"
       (cause := cause)
 
 /-- Execute a reveal-until land/nonland draw replacement (Pavel Chekov, First Posting):
@@ -611,32 +624,32 @@ def applyReplaceDrawRevealUntil (g : Game) (p : PlayerId) (wantLand : Bool)
   if !g.stillInGame p then g
   else
     let kindLabel := if wantLand then "land" else "nonland"
-    let lib := (g.player p).library
+    let lib := ((g.findPlayer? p).map (·.library)).getD #[]
     let (revealed, hit?) := Id.run do
       let mut rev : Array ObjectId := #[]
       let mut hit : Option ObjectId := none
-      let mut i := lib.size
-      while i > 0 && hit.isNone do
-        i := i - 1
-        let cid := lib[i]!
+      for h : revIdx in [0:lib.size] do
+        if hit.isSome then break
+        have hrev : revIdx < lib.size := h.upper
+        let cid := lib[lib.size - 1 - revIdx]'(by omega)
         rev := rev.push cid
         if let some o := g.findObject? cid then
           if g.isLand o == wantLand then
             hit := some cid
       return (rev, hit)
-    let g := g.logMsg s!"{(g.player p).name} chooses {kindLabel}"
+    let g := g.logMsg s!"{g.playerName p} chooses {kindLabel}"
     let g :=
       if revealed.isEmpty then g
       else
         let names := revealed.filterMap (fun id => (g.findObject? id).map g.name)
         let effCause := g.resolveOptionalCause cause (fallbackCtrl := some p)
         (g.record (GameEvent.revealed g.turnNumber p revealed (cause := some effCause)))
-          |>.logMsg s!"{(g.player p).name} reveals {String.intercalate ", " names.toList}"
+          |>.logMsg s!"{g.playerName p} reveals {String.intercalate ", " names.toList}"
     match hit? with
     | some hitId =>
       let hitName := ((g.findObject? hitId).map g.name).getD "a card"
       let (g, _) := g.move hitId (.hand p) none (verb := some .put) (actor := some p) (cause := cause)
-      let g := g.logMsg s!"{(g.player p).name} puts {hitName} into their hand"
+      let g := g.logMsg s!"{g.playerName p} puts {hitName} into their hand"
       let rest := revealed.filter (· != hitId)
       g.putRestOnBottomRandom p rest (cause := cause)
     | none =>
@@ -660,9 +673,9 @@ def runPostCastCleanup (g : Game) : Game :=
         let bottomed := if cast then others else others.push cardId
         let msg :=
           if cast then
-            s!"{(g.player caster).name} puts the other exiled cards on the bottom of their library in a random order"
+            s!"{g.playerName caster} puts the other exiled cards on the bottom of their library in a random order"
           else
-            s!"{(g.player caster).name} puts the exiled cards on the bottom of their library in a random order"
+            s!"{g.playerName caster} puts the exiled cards on the bottom of their library in a random order"
         g.requestOrderInto bottomed (.library caster) msg (cause := cause)
     | .grimaBottom victim cardId others =>
       if !g.stillInGame victim then g
@@ -677,7 +690,7 @@ def runPostCastCleanup (g : Game) : Game :=
           else #[]
         let pile := (others ++ uncast).filter (fun id => (g.findObject? id).any (·.zone == .exile))
         let msg :=
-          s!"{(g.player victim).name} puts the exiled cards that weren't cast on the bottom of their library in a random order"
+          s!"{g.playerName victim} puts the exiled cards that weren't cast on the bottom of their library in a random order"
         g.requestOrderInto pile (.library victim) msg (cause := cause)
     | .copyCeaseToExist copyId =>
       let landed := g.followMoved copyId
@@ -712,7 +725,7 @@ def runPostCastCleanup (g : Game) : Game :=
         if unchosen.isEmpty then g
         else
           let msg :=
-            s!"{(g.player caster).name} puts the rest on the bottom of their library in a random order"
+            s!"{g.playerName caster} puts the rest on the bottom of their library in a random order"
           g.requestOrderInto unchosen (.library caster) msg
 
 end Game

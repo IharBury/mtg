@@ -678,15 +678,19 @@ def manaSpentByAnotherPlayer? (events : Array GameEvent) (oid : ObjectId)
 def evalPlayerMetricSingleWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
     (m : PlayerMetric) (p : PlayerId) : Int :=
   let st := boardState g env
-  let pl := st.player p
+  let pl? := st.findPlayer? p
   let (lo, hi) := st.turnEventRange st.turnNumber
   match m with
-  | .life => pl.life
+  | .life => (pl?.map (·.life)).getD 0
   | .handSize =>
-    Int.ofNat (pl.hand.filter (fun id => (st.findObject? id).any Game.isDiscardableCard)).size
-  | .librarySize => Int.ofNat pl.library.size
+    match pl? with
+    | some pl => Int.ofNat (pl.hand.filter (fun id => (st.findObject? id).any Game.isDiscardableCard)).size
+    | none => 0
+  | .librarySize => Int.ofNat ((pl?.map (·.library.size)).getD 0)
   | .graveyardSize =>
-    Int.ofNat (pl.graveyard.filter (fun id => (st.findObject? id).any Game.isDiscardableCard)).size
+    match pl? with
+    | some pl => Int.ofNat (pl.graveyard.filter (fun id => (st.findObject? id).any Game.isDiscardableCard)).size
+    | none => 0
   | .landsPlayedThisTurn => Int.ofNat (GameEvent.landsPlayed st.events st.turnNumber p lo hi)
   | .spellsCastThisTurn => Int.ofNat (GameEvent.spellsCast st.events st.turnNumber p lo hi)
   | .dilemmasFacedThisTurn => Int.ofNat (GameEvent.dilemmasFaced st.events st.turnNumber p lo hi)
@@ -734,21 +738,21 @@ def evalPlayerMetricSingleWith (ops : CharacteristicOps) (g : Game) (env : EvalE
     Int.ofNat (sumOther - ownFallback)
   | .lifeGainedThisTurn => Int.ofNat (GameEvent.lifeGained st.events st.turnNumber p lo hi)
   | .lifeLostThisTurn => Int.ofNat (GameEvent.lifeLost st.events st.turnNumber p lo hi)
-  | .unspentMana => Int.ofNat pl.manaPool.total
-  | .poisonCounters => Int.ofNat pl.poison
+  | .unspentMana => Int.ofNat ((pl?.map (·.manaPool.total)).getD 0)
+  | .poisonCounters => Int.ofNat ((pl?.map (·.poison)).getD 0)
   | .opponentsCount => Int.ofNat (st.livingOpponents p).size
   | .opponentsAttackedThisTurn => Int.ofNat (st.opponentsAttackedThisTurn p)
   | .opponentsAttackedThisCombat => Int.ofNat (st.opponentsAttackedThisCombat p)
-  | .speed => Int.ofNat pl.speedValue
-  | .startingDeckSize => Int.ofNat pl.startingDeckSize
-  | .startingLife => pl.startingLife
+  | .speed => Int.ofNat ((pl?.map (·.speedValue)).getD 0)
+  | .startingDeckSize => Int.ofNat ((pl?.map (·.startingDeckSize)).getD 0)
+  | .startingLife => (pl?.map (·.startingLife)).getD 0
   | .commanderCastCount =>
     Int.ofNat (st.events.foldl (fun n e =>
       match e.change with
       | .rules (.cast (.spellCast spellSnap q .command)) =>
         if q == p && spellSnap.isCommander then n + 1 else n
       | _ => n) 0)
-  | .counterCount k => Int.ofNat (pl.counterCount k)
+  | .counterCount k => Int.ofNat ((pl?.map (·.counterCount k)).getD 0)
   | .one => 1
 
 /-- Pre-resolved `.sameAs`/`.otherThan`/`.attachedTo` lookup tables hoisted once

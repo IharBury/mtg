@@ -58,8 +58,8 @@ private def indirectPhaseOutPairs (g : Game) (rootId : ObjectId) :
   let mut queue : Array ObjectId := #[rootId]
   let mut seen : Array ObjectId := #[rootId]
   let mut qIdx := 0
-  while qIdx < queue.size do
-    let hostId := queue[qIdx]!
+  while true do
+    let some hostId := queue[qIdx]? | break
     qIdx := qIdx + 1
     for att in g.attachmentsOfId hostId do
       if att.isOnBattlefield && !seen.contains att.id then
@@ -83,13 +83,15 @@ private def attachmentDepth (g : Game) (o : GameObject) : Nat :=
 (scanning forward for the earliest event carrying the same `some bid` batch tag,
 even across unbatched replacement prompts inside a paused batch, CR 702.26b,g–h / 800.4c). -/
 def phaseOutBatchStartIdx (g : Game) (idx : Nat) : Nat :=
-  if idx ≥ g.events.size then g.events.size
-  else
-    match g.events[idx]!.batch with
+  match g.events[idx]? with
+  | none => g.events.size
+  | some ev =>
+    match ev.batch with
     | none => idx
     | some bid => Id.run do
       for k in [0 : idx + 1] do
-        if g.events[k]!.batch == some bid then
+        let some e := g.events[k]? | continue
+        if e.batch == some bid then
           return k
       return idx
 
@@ -229,7 +231,7 @@ partial def phaseOutPermanentsLoop (g : Game) (remainingIds : Array ObjectId)
       let orderedIds := ordered.map (·.id)
       let snapCtrls := preCtrls.getD g.capturePreControlSnapshot
       let batchCause :=
-        g.resolveOptionalCause cause (fallbackCtrl := g.controllerOf ordered[0]!)
+        g.resolveOptionalCause cause (fallbackCtrl := ordered[0]?.bind g.controllerOf)
           (defaultCause := .turnBased .phaseInOut)
       return g.withPhasingBatch (some batchCause) reconcile snapCtrls
         (fun gPost => preCtrls.isSome || entryEvLen < gPost.events.size) false
@@ -255,7 +257,7 @@ partial def phaseOutPermanentsLoop (g : Game) (remainingIds : Array ObjectId)
   let preLoopGame := g
   let mut g := g
   for i in [0:remainingIds.size] do
-    let id := remainingIds[i]!
+    let some id := remainingIds[i]? | continue
     if let some o := g.findObject? id then
       if o.isOnBattlefield then
         g := g.phaseOut o (cause := cause) (preSnaps := preSnaps) (reconcile := false)
@@ -292,7 +294,7 @@ def phaseOutPermanents (g : Game) (targets : Array GameObject)
       d1 < d2 || (d1 == d2 && i1 < i2))).map (fun (_, _, o) => o)
     let sortedIds := sorted.map (·.id)
     let batchCause :=
-      g.resolveOptionalCause cause (fallbackCtrl := g.controllerOf sorted[0]!)
+      g.resolveOptionalCause cause (fallbackCtrl := sorted[0]?.bind g.controllerOf)
         (defaultCause := .turnBased .phaseInOut)
     let startIdx := g.events.size
     let preCtrls := g.capturePreControlSnapshot
@@ -328,21 +330,22 @@ def phaseIn (g : Game) (o : GameObject) (cause : Option EventCause := none)
         fun inOpenBatch _ g =>
           let pre := g
           let g := g.record (GameEvent.phasedIn g.turnNumber (g.snapshot live) false (cause := resolvedCause))
-          let oName := g.name (g.object! live.id)
+          let oName := (g.findObject? live.id).map g.name |>.getD (g.name live)
           let g := g.logMsg s!"{oName} phases in"
           let g := Id.run do
             let mut acc := g
             let mut queue : Array ObjectId := #[live.id]
             let mut qIdx := 0
-            while qIdx < queue.size do
-              let hostId := queue[qIdx]!
+            while true do
+              let some hostId := queue[qIdx]? | break
               qIdx := qIdx + 1
               let hostName := (acc.findObject? hostId).map acc.name |>.getD oName
               for att in acc.objects do
                 if att.zone == .battlefield && att.status.phasedOut &&
                     att.status.phasedWith == some hostId && att.attachedTo == some hostId then
                   acc := acc.record (GameEvent.phasedIn acc.turnNumber (acc.snapshot att) true (cause := resolvedCause))
-                  acc := acc.logMsg s!"{acc.name (acc.object! att.id)} phases in still attached to {hostName}"
+                  let attName := (acc.findObject? att.id).map acc.name |>.getD (acc.name att)
+                  acc := acc.logMsg s!"{attName} phases in still attached to {hostName}"
                   queue := queue.push att.id
             return acc
           if inOpenBatch then
@@ -365,7 +368,7 @@ partial def phaseInControlledLoop (g : Game) (remainingIds : Array ObjectId)
         (.phaseInControlledLoop remainingIds cause preCtrls reconcile allowDirectSingle preStateSnap)
   let singleDirectPhaseIn :=
     allowDirectSingle && remainingIds.size == 1 &&
-      (g.findObject? remainingIds[0]!).any (fun o => o.zone == .battlefield && o.status.phasedOut)
+      (remainingIds[0]?.bind g.findObject?).any (fun o => o.zone == .battlefield && o.status.phasedOut)
   let entryEvLen := g.events.size
   if !remainingIds.isEmpty && g.currentBatch.isNone then
     let liveObjs := remainingIds.filterMap fun id =>
@@ -376,7 +379,7 @@ partial def phaseInControlledLoop (g : Game) (remainingIds : Array ObjectId)
     else
       let snapCtrls := preCtrls.getD g.capturePreControlSnapshot
       let batchCause :=
-        g.resolveOptionalCause cause (fallbackCtrl := g.controllerOf liveObjs[0]!)
+        g.resolveOptionalCause cause (fallbackCtrl := liveObjs[0]?.bind g.controllerOf)
           (defaultCause := .turnBased .phaseInOut)
       return g.withPhasingBatch (some batchCause) reconcile snapCtrls
         (fun gPost => preCtrls.isSome || entryEvLen < gPost.events.size) true
@@ -393,7 +396,7 @@ partial def phaseInControlledLoop (g : Game) (remainingIds : Array ObjectId)
   let preLoopGame := g
   let mut g := g
   for i in [0:remainingIds.size] do
-    let id := remainingIds[i]!
+    let some id := remainingIds[i]? | continue
     if let some o := g.findObject? id then
       if o.zone == .battlefield && o.status.phasedOut && (singleDirectPhaseIn || g.canPhaseInDirectly o) then
         g := g.phaseIn o (cause := cause) (reconcile := false)
@@ -419,7 +422,8 @@ private def departedNextTurnWouldHaveBegunSince (g : Game) (dep : PlayerId)
     (sinceIdx? : Option Nat) : Bool := Id.run do
   let start := match sinceIdx? with | some idx => idx + 1 | none => 0
   for i in [start : g.events.size] do
-    match g.events[i]!.change with
+    let some ev := g.events[i]? | continue
+    match ev.change with
     | .rules (.turn (.departedTurnSkipped p)) =>
       if p == dep || g.areTeammates p dep then return true
     | _ => pure ()
@@ -453,7 +457,8 @@ def phaseInControlled (g : Game) (p : PlayerId) (includeTeammates : Bool := fals
               Id.run do
                 let mut orphanIdx? : Option Nat := none
                 for i in [startAt:g.events.size] do
-                  match g.events[i]!.change with
+                  let some ev := g.events[i]? | continue
+                  match ev.change with
                   | .rules (.permanent (.attached att newHost _)) =>
                     if att.id == some o.id then
                       if newHost == hostId then orphanIdx? := none

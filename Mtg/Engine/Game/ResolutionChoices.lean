@@ -20,10 +20,10 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
   if p != q then
     match choice with
     | .chooseObjects { action := .attachEquipment .., .. } =>
-      throw s!"Only {(g.player q).name} may attach Equipment"
+      throw s!"Only {g.playerName q} may attach Equipment"
     | .chooseBool .. =>
-      throw s!"Only {(g.player q).name} may accept or decline"
-    | _ => throw s!"Only {(g.player q).name} may choose"
+      throw s!"Only {g.playerName q} may accept or decline"
+    | _ => throw s!"Only {g.playerName q} may choose"
   g.withFreshTaskScopeM fun g => do
   let gPre := g
   let g := g.change (.pending .none)
@@ -52,14 +52,14 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
       let cause := g.stashedCause.orElse (fun _ => ids[0]?.bind g.lastMoveCauseOf?)
       let g := if g.stashedCause.isSome then g.change (.stashedCause none) else g
       return (g.moveIdsInOrder ordered dest (cause := cause)
-        (log := s!"{(g.player p).name} puts the rest on the bottom of their library in the chosen order")).finishResolutionChoice
+        (log := s!"{g.playerName p} puts the rest on the bottom of their library in the chosen order")).finishResolutionChoice
     | .decline =>
       if onTop then
         return (g.putIdsOnTop topOwner ids).finishResolutionChoice
       let cause := g.stashedCause.orElse (fun _ => ids[0]?.bind g.lastMoveCauseOf?)
       let g := if g.stashedCause.isSome then g.change (.stashedCause none) else g
       return (g.moveIdsInOrder ids dest (cause := cause)
-        (log := s!"{(g.player p).name} puts the rest on the bottom of their library in the chosen order")).finishResolutionChoice
+        (log := s!"{g.playerName p} puts the rest on the bottom of their library in the chosen order")).finishResolutionChoice
     | _ =>
       throw (if onTop then "Choose the order for the top of your library"
         else "Choose the order for the bottom of your library")
@@ -76,13 +76,13 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
         | some cardId =>
           let cause := g.lastMoveCauseOf? cardId
           return (g.requestOrderInto (others.push cardId) (.library owner)
-            s!"{(g.player owner).name} puts the exiled cards on the bottom of their library in a random order"
+            s!"{g.playerName owner} puts the exiled cards on the bottom of their library in a random order"
             (cause := cause)).finishResolutionChoice
         | none => return g.finishResolutionChoice
       | .bottomLookedRandom allLooked =>
-        let g := g.logMsg s!"{(g.player p).name} declines to cast a spell"
+        let g := g.logMsg s!"{g.playerName p} declines to cast a spell"
         let rest := allLooked.filter fun id => (g.findObject? id).any (·.zone == .library p)
-        let msg := s!"{(g.player p).name} puts the rest on the bottom of their library in a random order"
+        let msg := s!"{g.playerName p} puts the rest on the bottom of their library in a random order"
         let g := if rest.isEmpty then g else g.requestOrderInto rest (.library p) msg
         return g.finishResolutionChoice
       | .ceaseCopy =>
@@ -97,8 +97,8 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
       | .multiExile _ =>
         let g := if spec.ceaseCopiesOnFinish then g.ceaseExiledCopies spec.eligible else g
         let msg :=
-          if spec.landsAllowed then s!"{(g.player p).name} declines to play a card"
-          else s!"{(g.player p).name} declines to cast a spell"
+          if spec.landsAllowed then s!"{g.playerName p} declines to play a card"
+          else s!"{g.playerName p} declines to cast a spell"
         return ((g.change (.pendingMayCastFromExile none))
           |>.logMsg msg).finishResolutionChoice
       | .multiFreeCopies _ _ =>
@@ -112,9 +112,9 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
         let g := if spec.ceaseCopiesOnFinish then g.ceaseExiledCopies spec.eligible else g
         let msg :=
           if spec.grantHasteWhileControlled then
-            s!"{(g.player p).name} declines to cast the suspended card"
-          else if spec.landsAllowed then s!"{(g.player p).name} declines to play a card"
-          else s!"{(g.player p).name} declines to cast a spell"
+            s!"{g.playerName p} declines to cast the suspended card"
+          else if spec.landsAllowed then s!"{g.playerName p} declines to play a card"
+          else s!"{g.playerName p} declines to cast a spell"
         return (g.logMsg msg).finishResolutionChoice
     | .accept =>
       if !spec.acceptSingle then
@@ -147,7 +147,7 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
         let nextCtrl := nextItem.controller
         let nextNm := g.enteringAttackItemName nextItem
         return (g.change (.pending (.resolutionChoice nextCtrl (.chooseEnteringAttackTarget restAfter chosen' cause)))).logMsg
-          s!"{(g.player nextCtrl).name} chooses what {nextNm} enters attacking"
+          s!"{g.playerName nextCtrl} chooses what {nextNm} enters attacking"
       | none =>
         return (g.commitEnteringAttackItems chosen' cause).finishResolutionChoice
     | ans =>
@@ -166,11 +166,11 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
         | throw "Choose a player, planeswalker, or battle to attack (CR 508.4)"
       let who :=
         match tgt with
-        | .player pid => (g.player pid).name
+        | .player pid => (g.playerName pid)
         | .planeswalker oid | .battle oid =>
           ((g.findObject? oid).map g.name).getD "that permanent"
       let nm := g.enteringAttackItemName item
-      let g := g.logMsg s!"{(g.player p).name} chooses {who} for {nm} to attack"
+      let g := g.logMsg s!"{g.playerName p} chooses {who} for {nm} to attack"
       let (restAfter, chosen') :=
         advanceFixedEnteringAttackItems (remaining.extract 1 remaining.size) (chosen.push (item, some tgt))
       match restAfter[0]? with
@@ -178,7 +178,7 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
         let nextCtrl := nextItem.controller
         let nextNm := g.enteringAttackItemName nextItem
         return (g.change (.pending (.resolutionChoice nextCtrl (.chooseEnteringAttackTarget restAfter chosen' cause)))).logMsg
-          s!"{(g.player nextCtrl).name} chooses what {nextNm} enters attacking"
+          s!"{g.playerName nextCtrl} chooses what {nextNm} enters attacking"
       | none =>
         return (g.commitEnteringAttackItems chosen' cause).finishResolutionChoice
 

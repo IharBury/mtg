@@ -19,10 +19,10 @@ namespace Game
 def beginMayDiscardDraw (g : Game) (p : PlayerId) (n : Nat) : Game :=
   if !g.stillInGame p then g
   else
-    let pl := g.player p
+    let pName := g.playerName p
     let hand := g.discardableHandIds p
     if hand.isEmpty then
-      g.logMsg s!"{pl.name} has no card to discard"
+      g.logMsg s!"{pName} has no card to discard"
     else
       g.beginResolutionChoice p
         (.chooseObjects {
@@ -32,7 +32,7 @@ def beginMayDiscardDraw (g : Game) (p : PlayerId) (n : Nat) : Game :=
           defaultPick := .agentLast 1
           action := .discardChain #[] (drawAfter := n)
           acceptDiscardAlias := true })
-        s!"{pl.name} may discard a card. If they do, they draw {n}"
+        s!"{pName} may discard a card. If they do, they draw {n}"
 
 /-- Start “sacrifices a creature of their choice” for `p` (CR 701.21 / 608.2d). -/
 def beginSacrificeCreature (g : Game) (p : PlayerId) : Game :=
@@ -40,7 +40,7 @@ def beginSacrificeCreature (g : Game) (p : PlayerId) : Game :=
   else
     let choices := g.sacrificeCreatureChoices p
     if choices.isEmpty then
-      g.logMsg s!"{(g.player p).name} has no creature to sacrifice"
+      g.logMsg s!"{g.playerName p} has no creature to sacrifice"
     else
       g.beginResolutionChoice p
         (.chooseObjects {
@@ -51,7 +51,7 @@ def beginSacrificeCreature (g : Game) (p : PlayerId) : Game :=
           action := .sacrificeOne ""
           acceptSacrificeAlias := true
           liveZone? := some .battlefield })
-        s!"{(g.player p).name} must sacrifice a creature of their choice"
+        s!"{g.playerName p} must sacrifice a creature of their choice"
 
 /-- As the Ring tempts `p`: get The Ring emblem if needed, gain its next
 ability, then choose a Ring-bearer if `p` controls a creature. Re-choosing
@@ -59,15 +59,15 @@ the same creature still counts as choosing it. -/
 def temptWithTheRing (g : Game) (p : PlayerId) (chosen : Option ObjectId := none) : Game :=
   if !g.stillInGame p then g
   else
-    let pl := g.player p
-    let nextAbilities := min 4 (pl.theRingAbilities + 1)
-    let gainedEmblem := pl.theRingAbilities == 0
+    let curAbilities := ((g.findPlayer? p).map (·.theRingAbilities)).getD 0
+    let nextAbilities := min 4 (curAbilities + 1)
+    let gainedEmblem := curAbilities == 0
     let g :=
       if gainedEmblem then
-        g.logMsg s!"{(g.player p).name} gets an emblem named The Ring"
+        g.logMsg s!"{g.playerName p} gets an emblem named The Ring"
       else g
     let g := g.logMsg
-      s!"{(g.player p).name}'s emblem named The Ring gains its next ability ({nextAbilities})"
+      s!"{g.playerName p}'s emblem named The Ring gains its next ability ({nextAbilities})"
     let choices := g.ringBearerChoices p
     let pick :=
       match chosen with
@@ -80,9 +80,10 @@ def temptWithTheRing (g : Game) (p : PlayerId) (chosen : Option ObjectId := none
       let g :=
         match pick with
         | some id =>
-          g.logMsg s!"{(g.player p).name} chooses {g.name (g.object! id)} as their Ring-bearer"
+          let chosenName := ((g.findObject? id).map g.name).getD ""
+          g.logMsg s!"{g.playerName p} chooses {chosenName} as their Ring-bearer"
         | none =>
-          g.logMsg s!"{(g.player p).name} controls no creature to become Ring-bearer"
+          g.logMsg s!"{g.playerName p} controls no creature to become Ring-bearer"
       g.record (GameEvent.ringTempted g.turnNumber p pick nextAbilities
         (cause := some (g.resolvingOrRuleCause p)))
 
@@ -94,7 +95,7 @@ def givePromisedGift (g : Game) (to : PlayerId) : Game :=
     if let .chooseReplacement .. := g.pending then
       g.chainWork (.finishPostStep (.logGiftTreasureGiven to))
     else
-      g.logMsg s!"{(g.player to).name} is given a Treasure (gift)"
+      g.logMsg s!"{g.playerName to} is given a Treasure (gift)"
 
 /-- Pause-safe loop for `resolveCascade` (CR 702.85a / 616.1). -/
 partial def resolveCascadeLoop (g : Game) (p : PlayerId) (maxMv : Nat)
@@ -111,7 +112,7 @@ partial def resolveCascadeLoop (g : Game) (p : PlayerId) (maxMv : Nat)
       | some card =>
         let exiled := exiled.push card.id
         if !g.isLand card && g.objectManaValue card < maxMv then
-          let g := g.logMsg s!"{(g.player p).name} exiles cards for cascade (less than {maxMv})"
+          let g := g.logMsg s!"{g.playerName p} exiles cards for cascade (less than {maxMv})"
           let others := exiled.filter (· != card.id)
           g.beginResolutionChoice p
             (.castDuringResolution {
@@ -120,7 +121,7 @@ partial def resolveCascadeLoop (g : Game) (p : PlayerId) (maxMv : Nat)
               acceptSingle := true
               cleanup := .bottomExiledRandom p others
               prompt := "cascade: cast the exiled card without paying its mana cost (accept), or decline" })
-            s!"{(g.player p).name} may cast {g.name card} without paying its mana cost (cascade)"
+            s!"{g.playerName p} may cast {g.name card} without paying its mana cost (cascade)"
         else
           g.resolveCascadeLoop p maxMv cause exiled none
       | none =>
@@ -131,11 +132,11 @@ partial def resolveCascadeLoop (g : Game) (p : PlayerId) (maxMv : Nat)
         (.finishPostStep (.resolveCascadeLoop p maxMv cause exiled none))
     else if !g.stillInGame p then g
     else
-      match (g.player p).library.back? with
+      match (g.findPlayer? p).bind (·.library.back?) with
       | none =>
-        let g := g.logMsg s!"{(g.player p).name} exiles cards for cascade (less than {maxMv})"
+        let g := g.logMsg s!"{g.playerName p} exiles cards for cascade (less than {maxMv})"
         g.requestOrderInto exiled (.library p)
-          s!"No cheaper nonland card was exiled; {(g.player p).name} puts the exiled cards on the bottom of their library in a random order"
+          s!"No cheaper nonland card was exiled; {g.playerName p} puts the exiled cards on the bottom of their library in a random order"
           (cause := some cause)
       | some id =>
         let (g, _) := g.move id .exile none (cause := some cause)
@@ -265,7 +266,7 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
     | checkCleanAltPermError g prop spell s!"{rawFace.name} can't be cast for its alternative cost"
       return g
   if !g.canPayStaticAltCostNonMana prop.caster prop.spellId cs then
-    throw s!"{(g.player prop.caster).name} cannot pay {cs.toNotation}"
+    throw s!"{g.playerName prop.caster} cannot pay {cs.toNotation}"
   let g :=
     match onceSrc? with
     | some srcId => g.record (GameEvent.optionalOnceActed g.turnNumber prop.caster srcId)
@@ -297,7 +298,7 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
     | checkCleanAltPermError g prop spell s!"{rawFace.name} can't be cast for its evoke cost"
       return g
   if !g.canPayStaticAltCostNonMana prop.caster prop.spellId cs then
-    throw s!"{(g.player prop.caster).name} cannot pay {cs.toNotation}"
+    throw s!"{g.playerName prop.caster} cannot pay {cs.toNotation}"
   let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.evoke]))
   let g :=
     if !cs.mana.containsX && spell.chosenX.isSome then

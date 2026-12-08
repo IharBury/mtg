@@ -157,7 +157,7 @@ def beginMayCastFromLooked (g : Game) (p : PlayerId) (n : Nat) (maxMv : Int) :
     Game :=
   if !g.stillInGame p then g
   else
-    let lib := (g.player p).library
+    let lib := ((g.findPlayer? p).map (·.library)).getD #[]
     let take := min n lib.size
     let ids := lib.extract (lib.size - take) lib.size
     if ids.isEmpty then
@@ -167,7 +167,7 @@ def beginMayCastFromLooked (g : Game) (p : PlayerId) (n : Nat) (maxMv : Int) :
         (cause := some (g.resolvingOrRuleCause p)))
       g.beginResolutionChoice p
         (.castDuringResolution (.looked p ids maxMv))
-        s!"{(g.player p).name} looks at the top {ids.size} cards. You may cast a spell from among them with mana value {maxMv} or less as this ability resolves"
+        s!"{g.playerName p} looks at the top {ids.size} cards. You may cast a spell from among them with mana value {maxMv} or less as this ability resolves"
 
 /-- Mill opponents without returning a reflexive-trigger flag, deferring across
 any open `Pending.chooseReplacement` pause. -/
@@ -178,8 +178,8 @@ def millOpponentsOnly (g : Game) (opponents : Array PlayerId) (n : Nat)
   else
     g.withBatch cause fun g => Id.run do
       let mut g := g
-      for i in [0:opponents.size] do
-        let pid := opponents[i]!
+      for h : i in [0:opponents.size] do
+        let pid := opponents[i]'h.upper
         g := g.mill pid n (cause := cause)
         if g.sbaPaused then
           let rem := opponents.extract (i + 1) opponents.size
@@ -242,7 +242,7 @@ def sourcePowerAtResolution (g : Game) (sourceId : Option ObjectId)
 
 /-- Top `count` cards of `p`'s library (last = current top). -/
 def scryLookedIds (g : Game) (p : PlayerId) (count : Nat) : Array ObjectId :=
-  let lib := (g.player p).library
+  let lib := ((g.findPlayer? p).map (·.library)).getD #[]
   let n := min count lib.size
   lib.extract (lib.size - n) lib.size
 
@@ -254,7 +254,7 @@ def logLookAtTop (g : Game) (p : PlayerId) (n : Nat)
     if looked.isEmpty then g
     else g.record (GameEvent.lookedAt g.turnNumber p looked
       (cause := some (g.resolvingOrRuleCause p sourceId)))
-  g.logMsg s!"{(g.player p).name} looks at the top {n} cards"
+  g.logMsg s!"{g.playerName p} looks at the top {n} cards"
 
 /-- A stack object to stand for `sourceId` as an ability's source. -/
 def abilitySourceFor (g : Game) (controller : PlayerId) (sourceId : Option ObjectId) : GameObject :=
@@ -313,7 +313,7 @@ def offerExileCasts (g : Game) (caster : PlayerId) (spells : Array ObjectId)
   else
     g.beginResolutionChoice caster
       (.castDuringResolution (.exileCasts spells casts))
-      s!"{(g.player caster).name} may cast up to {casts} spells from among the exiled cards without paying their mana costs"
+      s!"{g.playerName caster} may cast up to {casts} spells from among the exiled cards without paying their mana costs"
 
 /-- Apply one post-entry counter change to the permanent `id` (enters-with
 effects and counters were already pre-seeded and recorded on arrival by
@@ -363,14 +363,12 @@ def finishEnteringAttackCard (g : Game) (newId : ObjectId)
       | [] =>
         match logKind with
         | .putOntoBattlefield =>
-          let entered := g.object! newId
-          let g := g.logMsg s!"{g.name entered} is put onto the battlefield"
-          g.afterPermanentEnters entered
+          let g := g.logMsg s!"{g.name cur} is put onto the battlefield"
+          g.afterPermanentEnters cur
         | .grimReaper =>
-          let entered := g.object! newId
-          let enteredName := g.name entered
+          let enteredName := g.name cur
           let g := g.logMsg s!"{enteredName} gets a finality counter"
-          g.afterPermanentEnters entered |>.logMsg s!"{enteredName} enters tapped and attacking"
+          g.afterPermanentEnters cur |>.logMsg s!"{enteredName} enters tapped and attacking"
 
 /-- Run post-entry modifications, logs, and `afterPermanentEnters` for all
 cards that entered the battlefield simultaneously in `commitEnteringAttackItems`. -/
@@ -418,9 +416,9 @@ def commitEnteringAttackItems (g : Game)
           let g :=
             if !staged.isEmpty then
               let n := min staged.size chosen.size
-              let finalBatches : Array ProposedTokenBatch := (List.range n).toArray.map fun i =>
-                let b := staged[i]!
-                let atkTgt := chosen[i]!.2
+              let finalBatches : Array ProposedTokenBatch := (Array.finRange n).map fun i =>
+                let b := staged[i.val]'(Nat.lt_of_lt_of_le i.isLt (Nat.min_le_left staged.size chosen.size))
+                let atkTgt := (chosen[i.val]'(Nat.lt_of_lt_of_le i.isLt (Nat.min_le_right staged.size chosen.size))).2
                 { b with
                   attacking := atkTgt.isSome
                   attackingTarget := atkTgt }
@@ -473,8 +471,8 @@ def commitEnteringAttackItems (g : Game)
             let preBf := preBattlefield.getD g.battlefield
             let mut g := g
             let mut entries := postEntries
-            for i in [0:chosen.size] do
-              let (item, atkTgt) := chosen[i]!
+            for h : i in [0:chosen.size] do
+              let (item, atkTgt) := chosen[i]'h.upper
               match item with
               | .token .. => pure ()
               | .card cardId enteringController effectController tapped returnedAsArtifact extraEntersWith mods logKind _ =>
@@ -517,7 +515,7 @@ def promptEnteringAttackItems (g : Game) (items : Array EnteringAttackItem)
       let ctrl := first.controller
       let nm := g.enteringAttackItemName first
       g.beginResolutionChoice ctrl (.chooseEnteringAttackTarget rest chosen cause)
-        s!"{(g.player ctrl).name} chooses what {nm} enters attacking"
+        s!"{g.playerName ctrl} chooses what {nm} enters attacking"
     | none =>
       g.commitEnteringAttackItems chosen cause
 
@@ -534,11 +532,11 @@ def revealHand (g : Game) (p : PlayerId) (recordEvent : Bool := true) : Game :=
       match g.findObject? id with
       | some o => if acc == "" then g.name o else s!"{acc}, {g.name o}"
       | none => acc) ""
-  g.logMsg s!"{(g.player p).name} reveals their hand ({names})"
+  g.logMsg s!"{g.playerName p} reveals their hand ({names})"
 
 /-- Cards in `p`'s hand that a “reveal your hand, you choose” effect may pick. -/
 def revealedHandChoices (g : Game) (p : PlayerId) (permanentOnly : Bool) : Array ObjectId :=
-  (g.player p).hand.filter (fun id =>
+  (((g.findPlayer? p).map (·.hand)).getD #[]).filter (fun id =>
     match g.findObject? id with
     | some o =>
       isDiscardableCard o && !g.isLand o && (!permanentOnly || g.isPermanentCard o)
@@ -550,20 +548,20 @@ def beginRevealDiscard (g : Game) (chooser victim : PlayerId) (permanentOnly : B
   let cands := g.revealedHandChoices victim permanentOnly
   if cands.isEmpty then
     let what := if permanentOnly then "nonland permanent card" else "nonland card"
-    g.logMsg s!"{(g.player victim).name} has no {what} to discard"
+    g.logMsg s!"{g.playerName victim} has no {what} to discard"
   else
     let what := if permanentOnly then "a nonland permanent card" else "a nonland card"
     g.beginResolutionChoice chooser
       (.chooseObjects {
         candidates := cands
-        prompt := s!"choose {what} from {(g.player victim).name}'s hand to discard"
+        prompt := s!"choose {what} from {g.playerName victim}'s hand to discard"
         policy := .range 1 1 false
         defaultPick := .first 1
         action := .discardFromRevealedHand victim permanentOnly
         subjectPlayer? := some victim
         acceptDiscardAlias := true
       })
-      s!"{(g.player chooser).name} chooses a card from {(g.player victim).name}'s hand"
+      s!"{g.playerName chooser} chooses a card from {g.playerName victim}'s hand"
 
 /-- All CR 603.4 / 608.2a intervening-“if” conditions rechecked on trigger
 resolution before pushing `resolutionFinish`. -/

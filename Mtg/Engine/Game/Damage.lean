@@ -111,10 +111,10 @@ def shieldRemovedInCurrentCombatBatch (g : Game) (oid : ObjectId) : Bool :=
   | some (bid, _) => Id.run do
     let startIdx := g.openBatch.startIdx?.getD 0
     for i in [startIdx : g.events.size] do
-      let e := g.events[i]!
-      if e.batch == some bid then
-        if let .rules (.permanent (.counters (.object eo) .shield (.removed _) _)) := e.change then
-          if eo.id == some oid then return true
+      if let some e := g.events[i]? then
+        if e.batch == some bid then
+          if let .rules (.permanent (.counters (.object eo) .shield (.removed _) _)) := e.change then
+            if eo.id == some oid then return true
     return false
   | none => false
 
@@ -770,9 +770,11 @@ def gainLife (g : Game) (p : PlayerId) (n : Nat)
             | _ => false
   if n == 0 || !proposed.watches .wouldGainLife then g
   else if cantGain then
-    g.logMsg s!"{(g.player p).name} can't gain life"
+    g.logMsg s!"{g.playerName p} can't gain life"
   else
-    let pl := g.player p
+  match g.findPlayer? p with
+  | none => g
+  | some pl =>
     if g.lifeLocked p || g.lifeCantChange p then
       g.logMsg s!"{pl.name}'s life total can't change"
     else
@@ -1029,12 +1031,14 @@ def dealDamageToPlayer (g : Game) (pid : PlayerId) (n : Int)
     (sourceSnap.map g.refreshOrKeepDamageSnapshot)
       |>.orElse (fun _ => source.map g.snapshotDamageSource)
       |>.orElse (fun _ => g.resolvingDamageSourceEvent?)
-  let pl := g.player pid
   if g.sbaPaused then
     g.chainWork
       (.dealDamageToPlayer pid n.toNat srcSnap (!preventable) cause suppressLifelink)
   else if !g.stillInGame pid then g
   else
+  match g.findPlayer? pid with
+  | none => g
+  | some pl =>
   let rep :=
     g.replaceDamage n (src? := source) (srcEvent? := srcSnap) (recipientPlayer? := some pid)
       (unpreventable := !preventable) (cause := cause)
@@ -1138,18 +1142,20 @@ def applyAggregatedLifelinkSince (g : Game) (startIdx : Nat)
     return g
   let mut gains : Array (PlayerId × Nat × Option EventCause × Bool) := #[]
   for i in [startIdx : g.events.size] do
-    let ev := g.events[i]!
-    if let .rules (.damage (.dealt pkts)) := ev.change then
-      for pkt in pkts do
-        if !pkt.combat && pkt.amount > 0 then
-          if let some ctrl := g.lifelinkControllerOf pkt.source.id (some pkt.source) then
-            match gains.findIdx? (fun (p, _, _, _) => p == ctrl) with
-            | some idx =>
-              let (_, prevAmt, prevCause?, allSame) := gains[idx]!
-              let sameNow := allSame && prevCause? == ev.cause?
-              gains := gains.set! idx (ctrl, prevAmt + pkt.amount, prevCause?, sameNow)
-            | none =>
-              gains := gains.push (ctrl, pkt.amount, ev.cause?, true)
+    if let some ev := g.events[i]? then
+      if let .rules (.damage (.dealt pkts)) := ev.change then
+        for pkt in pkts do
+          if !pkt.combat && pkt.amount > 0 then
+            if let some ctrl := g.lifelinkControllerOf pkt.source.id (some pkt.source) then
+              let curGains := gains
+              match h : curGains.findIdx? (fun (p, _, _, _) => p == ctrl) with
+              | some idx =>
+                have hi : idx < curGains.size := (Array.findIdx?_eq_some_iff_getElem.mp h).1
+                let (_, prevAmt, prevCause?, allSame) := curGains[idx]'hi
+                let sameNow := allSame && prevCause? == ev.cause?
+                gains := curGains.set idx (ctrl, prevAmt + pkt.amount, prevCause?, sameNow) hi
+              | none =>
+                gains := curGains.push (ctrl, pkt.amount, ev.cause?, true)
   let mut g := g
   let rec stripReplaced : EventCause → EventCause
     | .replaced _ inner => stripReplaced inner
@@ -1188,8 +1194,8 @@ def dealDamageToPlayers (g : Game) (players : Array PlayerId) (n : Int)
     let mut g := g
     let sIdx := startEventIdx.getD g.events.size
     let c := cause.orElse (fun _ => g.currentBatch.bind (·.2))
-    for i in [0:players.size] do
-      let pid := players[i]!
+    for h : i in [0:players.size] do
+      let pid := players[i]'h.upper
       if g.stillInGame pid then
         g := g.dealDamageToPlayer pid n (source := source) (sourceSnap := srcSnap)
           (cause := c) (suppressLifelink := true)
@@ -1254,14 +1260,16 @@ def loseLife (g : Game) (p : PlayerId) (n : Nat)
     if n == 0 then g else g.chainWork (.loseLifeAfterDraw p n cause)
   else if n == 0 || !g.stillInGame p then g
   else
-    let pl := g.player p
-    if g.lifeLocked p || g.lifeCantChange p then
-      g.logMsg s!"{pl.name}'s life total can't change"
-    else
-      let effCause := g.resolveOptionalCause cause (fallbackCtrl := some p)
-      let (lossAmt, lossCause) := g.replaceLifeLossAmount p n effCause
-      (g.record (GameEvent.life g.turnNumber p lossAmt false (cause := lossCause))).logMsg
-        s!"{pl.name} loses {lossAmt} life ({pl.life - (lossAmt : Int)} life)"
+    match g.findPlayer? p with
+    | none => g
+    | some pl =>
+      if g.lifeLocked p || g.lifeCantChange p then
+        g.logMsg s!"{pl.name}'s life total can't change"
+      else
+        let effCause := g.resolveOptionalCause cause (fallbackCtrl := some p)
+        let (lossAmt, lossCause) := g.replaceLifeLossAmount p n effCause
+        (g.record (GameEvent.life g.turnNumber p lossAmt false (cause := lossCause))).logMsg
+          s!"{pl.name} loses {lossAmt} life ({pl.life - (lossAmt : Int)} life)"
 
 /-- Set `p`'s life total to `life` and log `msg` (CR 119.5): if `life` is
 greater than `p`'s current life total, `p` gains the difference via `gainLife`;
@@ -1272,21 +1280,23 @@ def setLife (g : Game) (p : PlayerId) (life : Int) (msg : String)
     g.chainWork (.setLife p life msg cause)
   else if !g.stillInGame p then g
   else
-    let pl := g.player p
-    if g.lifeLocked p || g.lifeCantChange p then
-      g.logMsg msg
-    else if life > pl.life then
-      let g := g.gainLife p (life - pl.life).toNat (cause := cause)
-      if g.sbaPaused then
-        g.chainWork (.logMessage msg)
+    match g.findPlayer? p with
+    | none => g
+    | some pl =>
+      if g.lifeLocked p || g.lifeCantChange p then
+        g.logMsg msg
+      else if life > pl.life then
+        let g := g.gainLife p (life - pl.life).toNat (cause := cause)
+        if g.sbaPaused then
+          g.chainWork (.logMessage msg)
+        else
+          g.logMsg msg
+      else if life < pl.life then
+        let effCause := g.resolveOptionalCause cause (fallbackCtrl := some p)
+        let (lossAmt, lossCause) := g.replaceLifeLossAmount p (pl.life - life).toNat effCause
+        (g.record (GameEvent.life g.turnNumber p lossAmt false (cause := lossCause))).logMsg msg
       else
         g.logMsg msg
-    else if life < pl.life then
-      let effCause := g.resolveOptionalCause cause (fallbackCtrl := some p)
-      let (lossAmt, lossCause) := g.replaceLifeLossAmount p (pl.life - life).toNat effCause
-      (g.record (GameEvent.life g.turnNumber p lossAmt false (cause := lossCause))).logMsg msg
-    else
-      g.logMsg msg
 
 /-- If a shuffle is waiting for a `--norandom` result, leave it. Otherwise
 run a stored life-gain after-action. -/
@@ -1305,9 +1315,10 @@ def continueIfShuffled (g : Game) : Game :=
 def damageDealtSince (g : Game) (startIdx : Nat) : Nat := Id.run do
   let mut total : Nat := 0
   for i in [startIdx : g.events.size] do
-    if let .rules (.damage (.dealt pkts)) := g.events[i]!.change then
-      for pkt in pkts do
-        total := total + pkt.amount
+    if let some ev := g.events[i]? then
+      if let .rules (.damage (.dealt pkts)) := ev.change then
+        for pkt in pkts do
+          total := total + pkt.amount
   return total
 
 /-- Total damage dealt to permanent `oid` recorded in `g.events[startIdx:]`
@@ -1315,12 +1326,13 @@ def damageDealtSince (g : Game) (startIdx : Nat) : Nat := Id.run do
 def damageDealtToPermanentSince (g : Game) (oid : ObjectId) (startIdx : Nat) : Nat := Id.run do
   let mut total : Nat := 0
   for i in [startIdx : g.events.size] do
-    if let .rules (.damage (.dealt pkts)) := g.events[i]!.change then
-      for pkt in pkts do
-        match pkt.recipient with
-        | .permanent eo | .battle eo =>
-          if eo.id == some oid then total := total + pkt.amount
-        | .player _ => pure ()
+    if let some ev := g.events[i]? then
+      if let .rules (.damage (.dealt pkts)) := ev.change then
+        for pkt in pkts do
+          match pkt.recipient with
+          | .permanent eo | .battle eo =>
+            if eo.id == some oid then total := total + pkt.amount
+          | .player _ => pure ()
   return total
 
 /-- Lethal damage threshold of `o` before dealing damage (CR 120.4a / 702.2c;

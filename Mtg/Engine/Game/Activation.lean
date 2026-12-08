@@ -29,7 +29,7 @@ def canPayActivationNonManaCost (g : Game) (p : PlayerId) (o : GameObject) (ab :
     ab.cost.exileManaSymbols?.isNone ||
       (o.isOnBattlefield &&
         let col := TextChange.applyColor (g.evalLayer3 o) .black
-        g.canPayZemoBoast p ((g.player p).graveyard.filter (fun id =>
+        g.canPayZemoBoast p ((((g.findPlayer? p).map (·.graveyard)).getD #[]).filter (fun id =>
           (g.findObject? id).any (fun card => isDiscardableCard card && (g.colors card).contains col))) col)
   let crewOrPicksOk :=
     match ab.cost.crewPower? with
@@ -105,7 +105,7 @@ def validateActivation (g : Game) (p : PlayerId) (o : GameObject) (ab : Activate
   if ab.cost.removeAnyNumberPlusOne && ab.cost.tap && o.status.tapped then
     throw s!"{g.name o} is already tapped"
   if !g.canPayLife p ab.cost.payLife then
-    throw s!"{(g.player p).name} cannot pay {ab.cost.payLife} life"
+    throw s!"{g.playerName p} cannot pay {ab.cost.payLife} life"
   if !g.abilityCanChooseTarget p ab (sourceId := some o.id) then
     throw s!"{g.name o}'s ability requires a target"
 
@@ -150,7 +150,6 @@ def activateAbility (g : Game) (p : PlayerId) (id : ObjectId) (abilityIdx : Nat)
       else unmasked.morph
     match turnUpCost? with
     | some cost =>
-      let pl := g.player p
       let g := (g.pushProposalScope p .turnFaceUp).change (.consecutivePasses 0)
       if cost.includesManaPayment then
         let prop : ProposedSpell := {
@@ -163,38 +162,37 @@ def activateAbility (g : Game) (p : PlayerId) (id : ObjectId) (abilityIdx : Nat)
           kind := .turnFaceUp
         }
         let g := g.changes #[.pending (.activateManaAbilities p), .proposedSpell (some prop)]
-        return g.logMsg s!"{pl.name} may activate mana abilities to turn {g.name o} face up (CR 601.2g / 702.37e)"
+        return g.logMsg s!"{g.playerName p} may activate mana abilities to turn {g.name o} face up (CR 601.2g / 702.37e)"
       else
         return g.completeTurnFaceUp p o.id
     | none => throw s!"{g.name o} is face down"
   let defs := g.manaAbilityDefs o
-  if let some i := (List.range defs.size).find? (fun i => defs[i]!.activatedIdx == some abilityIdx) then
-    -- A mana ability doesn't use the stack (CR 605.3b).
-    let d := defs[i]!
-    if d.picks.isEmpty && !d.hasExtraInteractiveCost && d.modeChoices.isEmpty then
-      if let .fixed m := d.output then
-        return (← g.activateManaAbility p id i m)
-    throw s!"{g.name o}'s ability is a mana ability: choose the mana it adds and what pays its cost (CR 605.3)"
+  if let some i := defs.findIdx? (fun d => d.activatedIdx == some abilityIdx) then
+    if let some d := defs[i]? then
+      -- A mana ability doesn't use the stack (CR 605.3b).
+      if d.picks.isEmpty && !d.hasExtraInteractiveCost && d.modeChoices.isEmpty then
+        if let .fixed m := d.output then
+          return (← g.activateManaAbility p id i m)
+      throw s!"{g.name o}'s ability is a mana ability: choose the mana it adds and what pays its cost (CR 605.3)"
   if !g.hasPriority p then
     throw "You don't have priority"
   g.validateActivation p o ab (idx? := some abilityIdx)
   let loyaltyX := ab.cost.loyaltySymbols.any fun
     | .minusX | .plusX => true
     | _ => false
-  let o := g.object! id
   let origSnap := g.snapshot o
-  let pl := g.player p
+  let pName := g.playerName p
   let effect := g.expandEachOpponentEffect p ab.effect (sourceId := some id)
   let g := g.pushProposalScope p .activatedAbility
   let (g, abilityObj) := g.putStackAbility o p
     (abilityEffect := if ab.isModal then none else some effect)
   let newId := abilityObj.id
-  let g := g.logMsg s!"{pl.name} begins activating {g.name o}"
+  let g := g.logMsg s!"{pName} begins activating {g.name o}"
   let g :=
     if o.zone == .hand p && !ab.cost.discardSource && !ab.cost.exileSourceFromHand then
       (g.record (GameEvent.revealed g.turnNumber p #[o.id]
         (cause := some (.gameRule .abilityActivated)))).logMsg
-        s!"{pl.name} reveals {g.name o} from their hand"
+        s!"{pName} reveals {g.name o} from their hand"
     else g
   let manaCost := g.activationManaCost p ab (some o)
   let prop : ProposedSpell := {
@@ -243,7 +241,7 @@ def suspendCard (g : Game) (p : PlayerId) (id : ObjectId) : Except String Game :
     throw s!"Spells named {bc.name} can't be cast (CR 702.62a)"
   if !g.timingAllowsCast p bc (card? := some o) then
     throw s!"{bc.name} can't be suspended now (CR 702.62a)"
-  let pl := g.player p
+  let some pl := g.findPlayer? p | throw "no such player"
   let manaCost := costSpec.manaCost
   let spend := g.withSpendAsAnyColor p {}
   let mut g := g
@@ -257,7 +255,7 @@ def suspendCard (g : Game) (p : PlayerId) (id : ObjectId) : Except String Game :
     else
       let maxLife :=
         if !g.canPayLife p 2 then 0
-        else ((g.player p).life).toNat / 2
+        else pl.life.toNat / 2
       let mut best? : Option (Nat × Array ManaUnit) := none
       for mc in manaCost.phyrexianVariants maxLife do
         let lifePaid := (manaCost.manaValue - mc.manaValue) * 2

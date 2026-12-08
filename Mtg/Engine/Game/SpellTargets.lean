@@ -76,7 +76,7 @@ def combinedModesEffect (modes : Array Effect) : Option Effect :=
 
 /-- Shift all target-slot indices inside `instr` by `delta`, preserving nested
 granted, reflexive, delayed, or modal `Effect`s that declare their own target slots. -/
-partial def shiftInstrTargetSlots (delta : Nat) (instr : Instruction) : Instruction :=
+def shiftInstrTargetSlots (delta : Nat) (instr : Instruction) : Instruction :=
   if delta == 0 then instr
   else
     let exprTr : ExprTransform := {
@@ -84,37 +84,29 @@ partial def shiftInstrTargetSlots (delta : Nat) (instr : Instruction) : Instruct
       onPlayerExpr := fun | .target s => .target (s + delta) | p => p
       onObjectExpr := fun | .target s => .target (s + delta) | o => o
     }
+    let baseTr : AstTransform := { expr := exprTr }
     let tr : AstTransform := {
       expr := exprTr
       onRecipientExpr := fun | .targetSlot s => .targetSlot (s + delta) | r => r
       onEffect? := fun eff =>
-        if eff.hasOwnTargets then some eff
-        else some { eff with body := shiftInstrTargetSlots delta eff.body }
+        if eff.hasOwnTargets then some eff else none
       onActivatedAbility? := fun ab =>
-        let ownTargets := ab.effect.hasOwnTargets
-        let baseTr : AstTransform := { expr := exprTr }
-        some { ab with
-          cost := baseTr.mapCostSpec ab.cost
-          effect :=
-            if ownTargets then ab.effect
-            else { ab.effect with body := shiftInstrTargetSlots delta ab.effect.body }
-          condition? := ab.condition?.map exprTr.mapCondition
-          costReductions :=
-            if ownTargets then ab.costReductions
-            else ab.costReductions.map baseTr.mapActivationCostReduction
-          tag? := ab.tag?.map baseTr.mapActivationMechanicTag }
+        if ab.effect.hasOwnTargets then
+          some { ab with
+            cost := baseTr.mapCostSpec ab.cost
+            condition? := ab.condition?.map exprTr.mapCondition
+            tag? := ab.tag?.map baseTr.mapActivationMechanicTag }
+        else none
       onInstr? := fun
         | .queueReflexiveTrigger ab =>
-          let baseTr : AstTransform := { expr := exprTr }
-          let eff' :=
-            if ab.effect.hasOwnTargets then ab.effect
-            else { ab.effect with body := shiftInstrTargetSlots delta ab.effect.body }
-          let slots' := eff'.targets.slots.map fun sl =>
-            { sl with xBound? := sl.xBound?.map exprTr.mapValueExpr }
-          some (.queueReflexiveTrigger { ab with
-            pattern := baseTr.mapTriggerPattern ab.pattern
-            interveningIf? := ab.interveningIf?.map exprTr.mapCondition
-            effect := { eff' with targets := { eff'.targets with slots := slots' } } })
+          if ab.effect.hasOwnTargets then
+            let slots' := ab.effect.targets.slots.map fun sl =>
+              { sl with xBound? := sl.xBound?.map exprTr.mapValueExpr }
+            some (.queueReflexiveTrigger { ab with
+              pattern := baseTr.mapTriggerPattern ab.pattern
+              interveningIf? := ab.interveningIf?.map exprTr.mapCondition
+              effect := { ab.effect with targets := { ab.effect.targets with slots := slots' } } })
+          else none
         | _ => none
     }
     tr.mapInstruction instr
@@ -276,8 +268,9 @@ def legalModes (g : Game) (p : PlayerId) (o : GameObject) : Array Nat :=
     Id.run do
       let mut acc : Array Nat := #[]
       for i in [0:modes.size] do
-        if g.modeIsChoosable p modes[i]! (some o.id) then
-          acc := acc.push i
+        if let some m := modes[i]? then
+          if g.modeIsChoosable p m (some o.id) then
+            acc := acc.push i
       return acc
 
 /-- True when `e` targets a stack spell an opponent of `p` controls. -/
@@ -447,18 +440,20 @@ def legalProposedTargets (g : Game) (p : PlayerId) (o : GameObject) : Array Targ
           if grp.contains curPos then
             for idx in [0:already.size] do
               if grp.contains (priorPos[idx]?.getD idx) then
-                out := out.push already[idx]!
+                if let some a := already[idx]? then
+                  out := out.push a
         return out
   let priorSlots : Array (Array Target) := Id.run do
     let mut out : Array (Array Target) := Array.replicate spec.slots.size #[]
     for idx in [0:already.size] do
       let si := spec.slotIndexOfPos (priorPos[idx]?.getD idx)
-      if si < out.size then
-        out := out.set! si (out[si]!.push already[idx]!)
+      if h : si < out.size then
+        if let some a := already[idx]? then
+          out := out.set si ((out[si]'h).push a) h
     return out
   let legal := (g.legalTargetsForSlot p slot selfSource selfStackId priorSlots).filter (fun t => !forbidden.contains t)
   let priorChosen : Array (Nat × Target) :=
-    (List.range already.size).toArray.map (fun idx => (priorPos[idx]?.getD idx, already[idx]!))
+    already.mapIdx (fun idx a => (priorPos[idx]?.getD idx, a))
   let constraintGrps := spec.constraintPosGroups
   let legal :=
     if constraintGrps.any (fun (_, grp) => grp.contains curPos) then
@@ -489,8 +484,9 @@ def legalProposedTargets (g : Game) (p : PlayerId) (o : GameObject) : Array Targ
         let mut cache : Array (Option (Array Target)) := Array.replicate spec.slots.size none
         for s in remPositions do
           let si := spec.slotIndexOfPos s
-          if cache[si]?.join.isNone then
-            cache := cache.set! si (some (g.legalTargetsForSlot p (spec.slotAtPos s) selfSource selfStackId priorSlots))
+          if h : si < cache.size then
+            if (cache[si]'h).isNone then
+              cache := cache.set si (some (g.legalTargetsForSlot p (spec.slotAtPos s) selfSource selfStackId priorSlots)) h
         return cache
       let remainingPos : List (Nat × Array Target) :=
         remPositions.map fun s => (s, (slotCands[spec.slotIndexOfPos s]?.join).getD #[])
@@ -626,9 +622,9 @@ def defaultAbilityMode (g : Game) (p : PlayerId) (modes : Array Effect)
     Id.run do
       let mut acc : Array (Nat × Effect) := #[]
       for i in [0:modes.size] do
-        let e := modes[i]!
-        if g.modeIsChoosable p e sourceId then
-          acc := acc.push (i, e)
+        if let some e := modes[i]? then
+          if g.modeIsChoosable p e sourceId then
+            acc := acc.push (i, e)
       return acc
   let findKind (pred : Effect → Bool) : Option Nat :=
     (choosable.find? (fun (_, e) => pred e)).map (·.1)
@@ -647,7 +643,7 @@ def defaultAbilityMode (g : Game) (p : PlayerId) (modes : Array Effect)
     choosable[0]?.map (·.1)
 
 def targetLogName (g : Game) : Target → String
-  | .player pid => (g.player pid).name
+  | .player pid => g.playerName pid
   | .permanent oid | .card oid =>
     match g.findObject? oid with
     | some o => g.name o
@@ -677,22 +673,24 @@ def activeTargetPosIndices (spec : TargetSpec) (targets : Array Target)
       let mut suffixMin : Array Nat := Array.replicate (numSlots + 1) 0
       for k in [0:numSlots] do
         let i := numSlots - 1 - k
-        suffixMin := suffixMin.set! i (suffixMin[i + 1]! + spec.slots[i]!.minCount)
+        if h1 : i < spec.slots.size then
+          if h2 : i + 1 < suffixMin.size then
+            suffixMin := suffixMin.set i ((suffixMin[i + 1]'h2) + (spec.slots[i]'h1).minCount) (by omega)
       let mut out : Array Nat := #[]
       let mut rem := targets.size
       let mut cursor : Nat := 0
       for i in [0:numSlots] do
-        let s := spec.slots[i]!
-        let w := s.width
-        let reserve := suffixMin[i + 1]!
-        let avail := rem - min rem reserve
-        let take :=
-          if i + 1 == numSlots then min w rem
-          else min w avail
-        for off in [0:take] do
-          out := out.push (cursor + off)
-        rem := rem - take
-        cursor := cursor + w
+        if let some s := spec.slots[i]? then
+          let w := s.width
+          let reserve := suffixMin[i + 1]?.getD 0
+          let avail := rem - min rem reserve
+          let take :=
+            if i + 1 == numSlots then min w rem
+            else min w avail
+          for off in [0:take] do
+            out := out.push (cursor + off)
+          rem := rem - take
+          cursor := cursor + w
       return out
 
 /-- Bucket `targets` into `spec.slots` indices using `posIndices` so cross-slot
@@ -702,9 +700,10 @@ def targetSlotsForPosIndices (spec : TargetSpec) (posIndices : Array Nat)
     (targets : Array Target) : Array (Array Target) := Id.run do
   let mut out : Array (Array Target) := Array.replicate spec.slots.size #[]
   for idx in [0:Nat.min targets.size posIndices.size] do
-    let si := spec.slotIndexOfPos posIndices[idx]!
-    if si < out.size then
-      out := out.set! si (out[si]!.push targets[idx]!)
+    if let (some pos, some t) := (posIndices[idx]?, targets[idx]?) then
+      let si := spec.slotIndexOfPos pos
+      if h : si < out.size then
+        out := out.set si ((out[si]'h).push t) h
   return out
 
 /-- CR 608.2b / 115.1c: true when `targets` is non-empty, `spec` has targets,
@@ -721,19 +720,20 @@ def targetsAllIllegalForSpec (g : Game) (controller : PlayerId)
     let posIndices := activeTargetPosIndices spec targets skippedOptionalSlots
     let announcedSlots := targetSlotsForPosIndices spec posIndices targets
     let survivingPairs : Array (Nat × Target) :=
-      (List.range targets.size).toArray.filterMap fun i =>
-        let t := targets[i]!
+      (targets.mapIdx fun i t => (i, t)).filterMap fun (i, t) =>
         let pos := posIndices[i]?.getD i
         let slot := spec.slotAtPos pos
         let legal := g.legalTargetsForSlot controller slot sourceId stackSelfId announcedSlots
         if legal.contains t then some (pos, t)
         else if skippedOptionalSlots.isEmpty && spec.isMultiSlot && slot.allowsZero &&
-            spec.slotIndexOfPos pos + 1 < spec.slots.size &&
             (announcedSlots[spec.slotIndexOfPos pos + 1]?.getD #[]).isEmpty then
           let nextSi := spec.slotIndexOfPos pos + 1
-          let nextLegal := g.legalTargetsForSlot controller spec.slots[nextSi]! sourceId stackSelfId announcedSlots
-          if nextLegal.contains t then some ((spec.posRangeOfSlot nextSi).1, t)
-          else none
+          match spec.slots[nextSi]? with
+          | some nextSlot =>
+            let nextLegal := g.legalTargetsForSlot controller nextSlot sourceId stackSelfId announcedSlots
+            if nextLegal.contains t then some ((spec.posRangeOfSlot nextSi).1, t)
+            else none
+          | none => none
         else none
     if survivingPairs.isEmpty then true
     else
@@ -770,8 +770,7 @@ multi-target arrays), and checks all `GroupTargetConstraint`s. -/
 def validTargetArrayForEntry (g : Game) (e : StackEntry) (obj : GameObject)
     (spec : TargetSpec) (candidate : Array Target)
     (allowUnchangedIllegal : Bool := false) : Bool :=
-  if candidate.size != e.targets.size then false
-  else
+  if hsz : candidate.size = e.targets.size then
     let selfSource := obj.sourceId.orElse (fun _ => if obj.zone == .stack then some obj.id else none)
     let selfStackId := if obj.zone == .stack then some obj.id else none
     let totalPos := candidate.size + e.skippedOptionalSlots.size
@@ -780,36 +779,40 @@ def validTargetArrayForEntry (g : Game) (e : StackEntry) (obj : GameObject)
       else ((List.range totalPos).filter (fun s => !e.skippedOptionalSlots.contains s)).toArray
     let origSlots := targetSlotsForPosIndices spec posIndices e.targets
     let candidateSlots := targetSlotsForPosIndices spec posIndices candidate
-    let slotsOk :=
-      posIndices.size == candidate.size &&
-        (List.range candidate.size).all fun idx =>
-          let pos := posIndices[idx]!
+    if hpos : posIndices.size = candidate.size then
+      let slotsOk :=
+        (List.finRange candidate.size).all fun idx =>
+          let pos := posIndices[idx.val]'(by omega)
+          let candT := candidate[idx.val]'idx.isLt
+          let origT := e.targets[idx.val]'(by omega)
           let slot := spec.slotAtPos pos
-          (allowUnchangedIllegal && candidate[idx]! == e.targets[idx]! &&
+          (allowUnchangedIllegal && candT == origT &&
             !slotDependencyChanged slot origSlots candidateSlots) ||
-            (g.legalTargetsForSlot e.controller slot selfSource selfStackId candidateSlots).contains candidate[idx]!
-    let distinctOk :=
-      if spec.isSingleSlot then
-        candidate.toList.eraseDups.length == candidate.size
-      else
-        spec.distinctPosGroups.all fun grp =>
-          let picked := (List.range candidate.size).filterMap fun idx =>
-            if grp.contains posIndices[idx]! then some candidate[idx]! else none
-          picked.eraseDups.length == picked.length
-    let posTargetAt (arr : Array Target) (s : Nat) : Option Target :=
-      if spec.isSingleSlot then arr[s]?
-      else (posIndices.findIdx? (· == s)).bind (fun idx => arr[idx]?)
-    let relationOk :=
-      (allowUnchangedIllegal && candidate == e.targets) ||
-        spec.constraintPosGroups.all fun (gc, grp) =>
-          (allowUnchangedIllegal &&
-            grp.all fun s => posTargetAt candidate s == posTargetAt e.targets s) ||
-            let picked : Array Target :=
-              if spec.isSingleSlot then candidate
-              else ((List.range candidate.size).filterMap fun idx =>
-                if grp.contains posIndices[idx]! then some candidate[idx]! else none).toArray
-            g.satisfiesGroupConstraint e.controller selfSource gc picked
-    slotsOk && distinctOk && relationOk
+            (g.legalTargetsForSlot e.controller slot selfSource selfStackId candidateSlots).contains candT
+      let distinctOk :=
+        if spec.isSingleSlot then
+          candidate.toList.eraseDups.length == candidate.size
+        else
+          spec.distinctPosGroups.all fun grp =>
+            let picked := (List.finRange candidate.size).filterMap fun idx =>
+              if grp.contains (posIndices[idx.val]'(by omega)) then some (candidate[idx.val]'idx.isLt) else none
+            picked.eraseDups.length == picked.length
+      let posTargetAt (arr : Array Target) (s : Nat) : Option Target :=
+        if spec.isSingleSlot then arr[s]?
+        else (posIndices.findIdx? (· == s)).bind (fun idx => arr[idx]?)
+      let relationOk :=
+        (allowUnchangedIllegal && candidate == e.targets) ||
+          spec.constraintPosGroups.all fun (gc, grp) =>
+            (allowUnchangedIllegal &&
+              grp.all fun s => posTargetAt candidate s == posTargetAt e.targets s) ||
+              let picked : Array Target :=
+                if spec.isSingleSlot then candidate
+                else ((List.finRange candidate.size).filterMap fun idx =>
+                  if grp.contains (posIndices[idx.val]'(by omega)) then some (candidate[idx.val]'idx.isLt) else none).toArray
+              g.satisfiesGroupConstraint e.controller selfSource gc picked
+      slotsOk && distinctOk && relationOk
+    else false
+  else false
 
 end Game
 end Mtg.Engine

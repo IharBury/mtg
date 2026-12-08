@@ -30,7 +30,7 @@ def applyBlackGateUnblockable (g : Game) (attackerId : ObjectId)
           | none => (g, .gameRule .continuousEffect)
         let g := g.createEffect (.cantBeBlockedByPlayerUntilEot attackerId chosen) (cause := some effCause)
         g.logMsg
-          s!"{g.name o} can't be blocked by creatures {(g.player chosen).name} controls this turn"
+          s!"{g.name o} can't be blocked by creatures {g.playerName chosen} controls this turn"
 
 /-- Record and apply the creation of multiple continuous effects in order (CR 611),
 reconciling control transitions once across the entire batch. -/
@@ -259,13 +259,13 @@ def setPlayerControl (g : Game) (you them : PlayerId) (onNextTurn : Bool := fals
     let g :=
       g.createEffect (.playerControl you them onNextTurn)
         |>.logMsg
-          s!"{(g.player you).name} controls {(g.player them).name} during their next turn"
+          s!"{g.playerName you} controls {g.playerName them} during their next turn"
     match g.players.find? (fun pl => g.areTeammates them pl.id) with
     | some mate =>
       if mate.id == you then g
       else
         g.logMsg
-          s!"{(g.player you).name} also controls {mate.name} (Two-Headed Giant team)"
+          s!"{g.playerName you} also controls {mate.name} (Two-Headed Giant team)"
     | none => g
 
 /-- Format and append the post-replacement log message for putting `k` counters
@@ -292,7 +292,7 @@ def logPutCounters (g : Game) (o : GameObject) (kind : CounterKind)
     | .countArePutOn =>
       g.logMsg s!"{k} {cName} counter(s) are put on {oName}"
     | .playerPutsOn player =>
-      let pName := (g.player player).name
+      let pName := (g.playerName player)
       g.logMsg s!"{pName} puts {kind.countersPhrase k} on {oName}"
     | .entersWith =>
       g.logMsg s!"{oName} enters with {kind.countersPhrase k}"

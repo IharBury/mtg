@@ -15,11 +15,14 @@ is never removed. Not a triggered ability. -/
 def grantDesignationIfNeeded (g : Game) (p : PlayerId)
     (already : Player → Bool) (qualifies : Game → PlayerId → Bool)
     (designation : PlayerDesignation) (msg : String) : Game :=
-  if already (g.player p) then g
-  else if qualifies g p then
-    g.record (GameEvent.gainedDesignation g.turnNumber p designation
-      (cause := some (.gameRule .staticAbility))) |>.logMsg s!"{(g.player p).name} {msg}"
-  else g
+  match g.findPlayer? p with
+  | none => g
+  | some pl =>
+    if already pl then g
+    else if qualifies g p then
+      g.record (GameEvent.gainedDesignation g.turnNumber p designation
+        (cause := some (.gameRule .staticAbility))) |>.logMsg s!"{g.playerName p} {msg}"
+    else g
 
 /-- Grant an enduring story if `p` now qualifies. The designation is on the
 player and is never removed. Not a triggered ability. -/
@@ -31,11 +34,11 @@ def grantEnduringStoryIfNeeded (g : Game) (p : PlayerId) : Game :=
 
 /-- Whether `p` has an emblem named The Ring. -/
 def hasTheRing (g : Game) (p : PlayerId) : Bool :=
-  (g.player p).theRingAbilities > 0
+  (g.findPlayer? p).any (·.theRingAbilities > 0)
 
 /-- Number of The Ring abilities `p`'s emblem currently has. -/
 def theRingAbilityCount (g : Game) (p : PlayerId) : Nat :=
-  (g.player p).theRingAbilities
+  ((g.findPlayer? p).map (·.theRingAbilities)).getD 0
 
 /-- Creatures `p` controls that can be chosen as Ring-bearer. -/
 def ringBearerChoices (g : Game) (p : PlayerId) : Array GameObject :=
@@ -48,7 +51,7 @@ def setRingBearer (g : Game) (p : PlayerId) (chosen : Option ObjectId)
   g.withBatchCore (some effCause) fun g =>
     let effCause := g.resolveOptionalCause (cause.orElse (fun _ => g.resolvingOneShotCause p)) (fallbackCtrl := some p)
     let g :=
-      match (g.player p).ringBearerId with
+      match (g.findPlayer? p).bind (·.ringBearerId) with
       | some oldId =>
         if some oldId == chosen then g
         else

@@ -69,7 +69,10 @@ def untilTurnOfPump (g : Game) (o : GameObject) : Array (PlayerId × Int × Int)
 
 /-- Instant and sorcery cards in `p`'s graveyard (Glamdring). -/
 def instantSorceryInGraveyard (g : Game) (p : PlayerId) : Nat :=
-  (g.player p).graveyard.filter (fun id =>
+  match g.findPlayer? p with
+  | none => 0
+  | some pl =>
+  pl.graveyard.filter (fun id =>
     match g.findObject? id with
     | some c => isDiscardableCard c && g.isInstantOrSorcery c
     | none => false) |>.size
@@ -181,7 +184,9 @@ private def evalLayer7bAux (g : Game)
       let (bc, baseTs) := g.baseCardWithTs o
       let youP := g.you o
       let handP : Int :=
-        Int.ofNat ((g.player youP).hand.filter (fun id => (g.findObject? id).any isDiscardableCard)).size
+        match g.findPlayer? youP with
+        | some pl => Int.ofNat (pl.hand.filter (fun id => (g.findObject? id).any isDiscardableCard)).size
+        | none => 0
       let l6 := g.evalLayer6 o
       let hasPrintedPtCda :=
         l6.retainsBase && bc.staticAbilities.any StaticAbility.isPTDefiningCDA
@@ -892,8 +897,10 @@ def controlsAnySubtype (g : Game) (p : PlayerId) (subtypes : Array CardSubtype)
 
 /-- Whether `p` can pay `n` life (CR 119.4 / 119.8 / 800.4a). Paying 0 life is always legal for a player in the game. -/
 def canPayLife (g : Game) (p : PlayerId) (n : Nat) : Bool :=
-  g.stillInGame p &&
-    (n == 0 || ((g.player p).life ≥ (n : Int) && !g.lifeLocked p && !g.lifeCantChange p))
+  if h : g.stillInGame p then
+    let pl := g.playerOf p (stillInGame_hasPlayer h)
+    n == 0 || (pl.life ≥ (n : Int) && !g.lifeLocked p && !g.lifeCantChange p)
+  else false
 
 /-- Characteristic power before pumps, counters, and attached bonuses. -/
 def basePower (g : Game) (o : GameObject) : Int :=

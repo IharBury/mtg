@@ -93,7 +93,7 @@ def canPaySpellCostWithConvokeImprovise (g : Game) (p : PlayerId)
   let kws := KeywordAbility.merge face.keywords (g.currentKeywords stackDummy)
   let cost : ManaCost :=
     if kws.contains (.simple .delve) && cost.genericCount > 0 then
-      let gyCount := ((g.player p).graveyard.filter (fun id =>
+      let gyCount := ((((g.findPlayer? p).map (·.graveyard)).getD #[]).filter (fun id =>
         id != spellObj.id && (g.findObject? id).any isDiscardableCard)).size
       cost.reduceGeneric (min cost.genericCount gyCount)
     else cost
@@ -201,13 +201,14 @@ private def canPayNonPlainEffCost (g : Game) (p : PlayerId) (prop? : Option Prop
     (ManaSpend.forAbility (g.types o) (g.supertypes o) (g.subtypes o)) (forSource? := some o.id)
   let pcEff := parseManaCost effCost spendEff
   have hpcEff : pcEff.Valid := parseManaCost_valid effCost spendEff
-  let poolEffVec := (g.player p).manaPool.spendableVec spendEff
-  have hpoolEff : poolEffVec.Valid := ManaPool.spendableVec_valid (g.player p).manaPool spendEff
+  let pool : ManaPool := ((g.findPlayer? p).map Player.manaPool).getD {}
+  let poolEffVec := pool.spendableVec spendEff
+  have hpoolEff : poolEffVec.Valid := ManaPool.spendableVec_valid pool spendEff
   let preparedEff := prepareSourcesValid g effSrcs effCost spendEff none false
   have hprepEff : ∀ s ∈ preparedEff, s.Valid :=
     prepareSourcesValid_valid g effSrcs effCost spendEff none false
   if picksOkWith (preparedEff.map (·.obj.id)) then
-    (g.player p).manaPool.canPay effCost spendEff ||
+    pool.canPay effCost spendEff ||
       canPayPrepared poolEffVec hpoolEff preparedEff hprepEff pcEff hpcEff
   else
     let (propAllPicks, propSacSrc, propDiscSrc) :=
@@ -245,11 +246,11 @@ def hasUsableNonPlainManaAbility (g : Game) (p : PlayerId)
   let sinceIdx := (g.targetProposalCheckpoint?.map (·.eventsSize)).getD g.events.size
   let perms := g.permanentsOf p
   let handManaObjs :=
-    (g.player p).hand.filterMap fun id =>
+    (((g.findPlayer? p).map (·.hand)).getD #[]).filterMap fun id =>
       (g.findObject? id).bind fun o =>
         if !(g.activatedAbilitiesOf o).isEmpty then some o else none
   let gyManaObjs :=
-    (g.player p).graveyard.filterMap fun id =>
+    (((g.findPlayer? p).map (·.graveyard)).getD #[]).filterMap fun id =>
       (g.findObject? id).bind fun o =>
         if !(g.activatedAbilitiesOf o).isEmpty then some o else none
   let manaObjs := perms ++ handManaObjs ++ gyManaObjs
@@ -277,7 +278,7 @@ def hasUsableNonPlainManaAbility (g : Game) (p : PlayerId)
         | some quality =>
           perms.any (fun perm =>
             !removedIds.contains perm.id && g.hasSubtype perm quality) ||
-            (g.player p).hand.any (fun id =>
+            (((g.findPlayer? p).map (·.hand)).getD #[]).any (fun id =>
               !removedIds.contains id &&
                 (g.findObject? id).any (fun card => isDiscardableCard card && g.hasSubtype card quality))
       if !beholdOk then false
@@ -439,7 +440,7 @@ def hasUsableNonPlainManaAbility (g : Game) (p : PlayerId)
       d.extraEffect?.isSome || d.modeChoices.any (·.output?.isNone) ||
       (prop?.isNone && manaAbilityAllowsZeroOutput d && zeroOutputManaAbilityChangesState o d effCost) ||
       (includePoolSpending && effCost.includesManaPayment &&
-        (!(g.player p).manaPool.units.isEmpty || canPayEffCost o d effCost) &&
+        (!(((g.findPlayer? p).map Player.manaPool).getD ({} : ManaPool)).units.isEmpty || canPayEffCost o d effCost) &&
         manaAbilityAllowsZeroOutput d)
   let usableAbilityOn (o : GameObject) (d : ManaAbilityDef) (requireNonPlain : Bool) : Bool :=
     let d := effectiveDefForProp o d
@@ -510,7 +511,7 @@ def hasUsableNonPlainManaAbility (g : Game) (p : PlayerId)
           let effCost := g.manaAbilityEffectiveCost p o d
           let poolSpendLaunder :=
             includePoolSpending && effCost.includesManaPayment &&
-              (!(g.player p).manaPool.units.isEmpty || canPayEffCost o d effCost)
+              (!(((g.findPlayer? p).map Player.manaPool).getD ({} : ManaPool)).units.isEmpty || canPayEffCost o d effCost)
           usableAbilityOn o d true &&
             (poolSpendLaunder || d.extraEffect?.isSome || d.modeChoices.any (·.output?.isNone) ||
               let dedupForProp (ts : Array ManaType) : Array ManaType :=

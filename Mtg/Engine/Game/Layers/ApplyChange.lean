@@ -486,5 +486,377 @@ def applyChange (g : Game) (c : GameChange) (evIdx? : Option Nat := none) : Game
   if !mayAffectLayer2 then g2
   else syncBattlefieldControlChanges g2 c preBf
 
+/-! ### Composable Tier-A `HasObject` & `HasPlayer` Preservation Lemmas -/
+
+private theorem setPhasedFields_hasObject_iff (g : Game) (oid : ObjectId)
+    (pIdx? : Option Nat) (pCtrl? : Option PlayerId) (id : ObjectId) :
+    (setPhasedFields g oid pIdx? pCtrl?).HasObject id ↔ g.HasObject id := by
+  unfold setPhasedFields
+  split
+  · exact setObjectAt_hasObject_iff ..
+  · exact Iff.rfl
+
+private theorem setPhasedFields_players_size (g : Game) (oid : ObjectId)
+    (pIdx? : Option Nat) (pCtrl? : Option PlayerId) :
+    (setPhasedFields g oid pIdx? pCtrl?).players.size = g.players.size := by
+  unfold setPhasedFields
+  split <;> rfl
+
+private theorem updatePhasedOutTracking_hasObject_iff (g g1 : Game) (c : GameChange)
+    (evIdx? : Option Nat) (id : ObjectId) :
+    (updatePhasedOutTracking g g1 c evIdx?).HasObject id ↔ g1.HasObject id := by
+  unfold updatePhasedOutTracking
+  split
+  · split
+    · dsimp only; exact setPhasedFields_hasObject_iff ..
+    · exact Iff.rfl
+  · split
+    · exact Iff.rfl
+    · dsimp only; split
+      · split
+        · exact setPhasedFields_hasObject_iff ..
+        · rw [setPhasedFields_hasObject_iff, setPhasedFields_hasObject_iff]
+      · rw [setPhasedFields_hasObject_iff, setPhasedFields_hasObject_iff]
+  · split
+    · exact Iff.rfl
+    · dsimp only; rw [setPhasedFields_hasObject_iff, setPhasedFields_hasObject_iff]
+  · split
+    · dsimp only; split
+      · exact setPhasedFields_hasObject_iff ..
+      · rw [setPhasedFields_hasObject_iff, setPhasedFields_hasObject_iff]
+    · split
+      · exact setPhasedFields_hasObject_iff ..
+      · exact Iff.rfl
+  · exact Iff.rfl
+
+private theorem updatePhasedOutTracking_players_size (g g1 : Game) (c : GameChange)
+    (evIdx? : Option Nat) :
+    (updatePhasedOutTracking g g1 c evIdx?).players.size = g1.players.size := by
+  unfold updatePhasedOutTracking
+  split
+  · split
+    · dsimp only; exact setPhasedFields_players_size ..
+    · rfl
+  · split
+    · rfl
+    · dsimp only; split
+      · split
+        · exact setPhasedFields_players_size ..
+        · rw [setPhasedFields_players_size, setPhasedFields_players_size]
+      · rw [setPhasedFields_players_size, setPhasedFields_players_size]
+  · split
+    · rfl
+    · dsimp only; rw [setPhasedFields_players_size, setPhasedFields_players_size]
+  · split
+    · dsimp only; split
+      · exact setPhasedFields_players_size ..
+      · rw [setPhasedFields_players_size, setPhasedFields_players_size]
+    · split
+      · exact setPhasedFields_players_size ..
+      · rfl
+  · rfl
+
+private theorem syncBattlefieldControlChanges_step_hasObject_iff (gOut : Game) (oid : ObjectId)
+    (cond sick' cc' : Bool) (id : ObjectId) :
+    (if cond = true then
+      match hidx : gOut.findObjectIdx? oid with
+      | some idx =>
+        have hi : idx < gOut.objects.size := gOut.findObjectIdx?_lt oid idx hidx
+        let cur := gOut.objects[idx]
+        gOut.setObjectAt idx
+          { cur with status := { cur.status with summoningSick := sick', controlChanged := cc' } }
+          hi rfl rfl
+      | none => gOut
+    else gOut).HasObject id ↔ gOut.HasObject id := by
+  split
+  · split
+    · exact setObjectAt_hasObject_iff ..
+    · exact Iff.rfl
+  · exact Iff.rfl
+
+private theorem syncBattlefieldControlChanges_step_players_size (gOut : Game) (oid : ObjectId)
+    (cond sick' cc' : Bool) :
+    (if cond = true then
+      match hidx : gOut.findObjectIdx? oid with
+      | some idx =>
+        have hi : idx < gOut.objects.size := gOut.findObjectIdx?_lt oid idx hidx
+        let cur := gOut.objects[idx]
+        gOut.setObjectAt idx
+          { cur with status := { cur.status with summoningSick := sick', controlChanged := cc' } }
+          hi rfl rfl
+      | none => gOut
+    else gOut).players.size = gOut.players.size := by
+  split
+  · split <;> rfl
+  · rfl
+
+private theorem syncBattlefieldControlChanges_hasObject_iff (g2 : Game) (c : GameChange)
+    (preBf : Array (ObjectId × Option PlayerId)) (id : ObjectId) :
+    (syncBattlefieldControlChanges g2 c preBf).HasObject id ↔ g2.HasObject id := by
+  unfold syncBattlefieldControlChanges
+  dsimp only
+  rw [← Array.foldl_toList]
+  generalize (g2.zoneObjects .battlefield).toList = xs
+  suffices ∀ (init : Game), (xs.foldl (fun gOut o' =>
+      let (postCtrl, applied) := g2.effectiveControllerWithApplied o'
+      let (sick', cc') :=
+        match preBf.find? (·.1 == o'.id) with
+        | some (_, preCtrl) =>
+          let ctrlChangedNow := preCtrl != postCtrl
+          (o'.status.summoningSick || ctrlChangedNow,
+           o'.status.controlChanged || ctrlChangedNow || !applied.isEmpty)
+        | none =>
+          let matArrival := (match c with | .engine (.materializeObject obj _ false) => some obj.id | _ => none) == some o'.id
+          (o'.status.summoningSick || matArrival,
+           o'.status.controlChanged || !applied.isEmpty)
+      if sick' != o'.status.summoningSick || cc' != o'.status.controlChanged then
+        match hidx : gOut.findObjectIdx? o'.id with
+        | some idx =>
+          have hi : idx < gOut.objects.size := gOut.findObjectIdx?_lt o'.id idx hidx
+          let cur := gOut.objects[idx]
+          gOut.setObjectAt idx
+            { cur with status := { cur.status with summoningSick := sick', controlChanged := cc' } }
+            hi rfl rfl
+        | none => gOut
+      else gOut) init).HasObject id ↔ init.HasObject id from this g2
+  induction xs with
+  | nil => intro init; exact Iff.rfl
+  | cons x rest ih =>
+    intro init
+    simp only [List.foldl_cons]
+    rw [ih]
+    exact syncBattlefieldControlChanges_step_hasObject_iff init x.id _ _ _ id
+
+private theorem syncBattlefieldControlChanges_players_size (g2 : Game) (c : GameChange)
+    (preBf : Array (ObjectId × Option PlayerId)) :
+    (syncBattlefieldControlChanges g2 c preBf).players.size = g2.players.size := by
+  unfold syncBattlefieldControlChanges
+  dsimp only
+  rw [← Array.foldl_toList]
+  generalize (g2.zoneObjects .battlefield).toList = xs
+  suffices ∀ (init : Game), (xs.foldl (fun gOut o' =>
+      let (postCtrl, applied) := g2.effectiveControllerWithApplied o'
+      let (sick', cc') :=
+        match preBf.find? (·.1 == o'.id) with
+        | some (_, preCtrl) =>
+          let ctrlChangedNow := preCtrl != postCtrl
+          (o'.status.summoningSick || ctrlChangedNow,
+           o'.status.controlChanged || ctrlChangedNow || !applied.isEmpty)
+        | none =>
+          let matArrival := (match c with | .engine (.materializeObject obj _ false) => some obj.id | _ => none) == some o'.id
+          (o'.status.summoningSick || matArrival,
+           o'.status.controlChanged || !applied.isEmpty)
+      if sick' != o'.status.summoningSick || cc' != o'.status.controlChanged then
+        match hidx : gOut.findObjectIdx? o'.id with
+        | some idx =>
+          have hi : idx < gOut.objects.size := gOut.findObjectIdx?_lt o'.id idx hidx
+          let cur := gOut.objects[idx]
+          gOut.setObjectAt idx
+            { cur with status := { cur.status with summoningSick := sick', controlChanged := cc' } }
+            hi rfl rfl
+        | none => gOut
+      else gOut) init).players.size = init.players.size from this g2
+  induction xs with
+  | nil => intro init; rfl
+  | cons x rest ih =>
+    intro init
+    simp only [List.foldl_cons]
+    rw [ih]
+    exact syncBattlefieldControlChanges_step_players_size init x.id _ _ _
+
+theorem applyChange_hasObject_iff_step (g : Game) (c : GameChange) (evIdx? : Option Nat)
+    (id : ObjectId) :
+    (g.applyChange c evIdx?).HasObject id ↔
+      (match c with
+       | .rules r => g.applyRulesEvent r evIdx?
+       | .engine e => g.applyEngineChange e evIdx?).HasObject id := by
+  unfold applyChange
+  dsimp only
+  have htail : ∀ (g1 : Game),
+      (if (!g.changeMayAffectLayer2 c) = true then
+        updatePhasedOutTracking g g1 c evIdx?
+       else
+        syncBattlefieldControlChanges (updatePhasedOutTracking g g1 c evIdx?) c
+          (if (!g.changeMayAffectLayer2 c) = true then #[]
+           else (g.zoneObjects .battlefield).map fun o => (o.id, g.controllerOf o))).HasObject id ↔
+        g1.HasObject id := by
+    intro g1
+    split
+    · exact updatePhasedOutTracking_hasObject_iff g g1 c evIdx? id
+    · rw [syncBattlefieldControlChanges_hasObject_iff]
+      exact updatePhasedOutTracking_hasObject_iff g g1 c evIdx? id
+  rw [htail]
+  split
+  · split
+    · exact setObjectAt_hasObject_iff ..
+    · exact Iff.rfl
+  · exact Iff.rfl
+
+theorem applyChange_players_size_eq_step (g : Game) (c : GameChange) (evIdx? : Option Nat) :
+    (g.applyChange c evIdx?).players.size =
+      (match c with
+       | .rules r => g.applyRulesEvent r evIdx?
+       | .engine e => g.applyEngineChange e evIdx?).players.size := by
+  unfold applyChange
+  dsimp only
+  have htail : ∀ (g1 : Game),
+      (if (!g.changeMayAffectLayer2 c) = true then
+        updatePhasedOutTracking g g1 c evIdx?
+       else
+        syncBattlefieldControlChanges (updatePhasedOutTracking g g1 c evIdx?) c
+          (if (!g.changeMayAffectLayer2 c) = true then #[]
+           else (g.zoneObjects .battlefield).map fun o => (o.id, g.controllerOf o))).players.size =
+        g1.players.size := by
+    intro g1
+    split
+    · exact updatePhasedOutTracking_players_size g g1 c evIdx?
+    · rw [syncBattlefieldControlChanges_players_size]
+      exact updatePhasedOutTracking_players_size g g1 c evIdx?
+  rw [htail]
+  split
+  · split <;> rfl
+  · rfl
+
+theorem applyChange_materializeObject_hasObject (g : Game) (obj : GameObject)
+    (libPos : Option LibraryPosition) (isInitial : Bool) (evIdx? : Option Nat) :
+    (g.applyChange (.engine (.materializeObject obj libPos isInitial)) evIdx?).HasObject obj.id := by
+  rw [applyChange_hasObject_iff_step]
+  exact applyMaterializeObject_hasObject g obj libPos evIdx?
+
+theorem applyChange_materializeObject_preserves_hasObject (g : Game) (obj : GameObject)
+    (libPos : Option LibraryPosition) (isInitial : Bool) (evIdx? : Option Nat)
+    (id : ObjectId) (h : g.HasObject id) :
+    (g.applyChange (.engine (.materializeObject obj libPos isInitial)) evIdx?).HasObject id := by
+  rw [applyChange_hasObject_iff_step]
+  exact applyMaterializeObject_preserves_hasObject g obj libPos evIdx? id h
+
+theorem applyChange_logMsg_hasObject_iff (g : Game) (msg : String)
+    (evIdx? : Option Nat) (id : ObjectId) :
+    (g.applyChange (.engine (.logMsg msg)) evIdx?).HasObject id ↔ g.HasObject id := by
+  rw [applyChange_hasObject_iff_step]
+  exact applyEngineChange_logMsg_hasObject_iff g msg evIdx? id
+
+theorem applyChange_logMsg_hasPlayer_iff (g : Game) (msg : String)
+    (evIdx? : Option Nat) (p : PlayerId) :
+    (g.applyChange (.engine (.logMsg msg)) evIdx?).HasPlayer p ↔ g.HasPlayer p := by
+  unfold HasPlayer
+  rw [applyChange_players_size_eq_step]
+  exact applyEngineChange_logMsg_hasPlayer_iff g msg evIdx? p
+
+theorem applyChange_pending_hasObject_iff (g : Game) (pend : Pending)
+    (evIdx? : Option Nat) (id : ObjectId) :
+    (g.applyChange (.engine (.pending pend)) evIdx?).HasObject id ↔ g.HasObject id := by
+  rw [applyChange_hasObject_iff_step]
+  exact applyEngineChange_pending_hasObject_iff g pend evIdx? id
+
+theorem applyChange_pending_hasPlayer_iff (g : Game) (pend : Pending)
+    (evIdx? : Option Nat) (p : PlayerId) :
+    (g.applyChange (.engine (.pending pend)) evIdx?).HasPlayer p ↔ g.HasPlayer p := by
+  unfold HasPlayer
+  rw [applyChange_players_size_eq_step]
+  exact applyEngineChange_pending_hasPlayer_iff g pend evIdx? p
+
+theorem applyChange_nextEffectId_hasObject_iff (g : Game) (n : Nat)
+    (evIdx? : Option Nat) (id : ObjectId) :
+    (g.applyChange (.engine (.nextEffectId n)) evIdx?).HasObject id ↔ g.HasObject id := by
+  rw [applyChange_hasObject_iff_step]
+  exact applyEngineChange_nextEffectId_hasObject_iff g n evIdx? id
+
+theorem applyChange_waitingTriggers_hasObject_iff (g : Game) (wts : Array WaitingTrigger)
+    (evIdx? : Option Nat) (id : ObjectId) :
+    (g.applyChange (.engine (.waitingTriggers wts)) evIdx?).HasObject id ↔ g.HasObject id := by
+  rw [applyChange_hasObject_iff_step]
+  exact applyEngineChange_waitingTriggers_hasObject_iff g wts evIdx? id
+
+theorem applyChange_enqueueWaitingTriggers_hasObject_iff (g : Game) (wts : Array WaitingTrigger)
+    (evIdx? : Option Nat) (id : ObjectId) :
+    (g.applyChange (.engine (.enqueueWaitingTriggers wts)) evIdx?).HasObject id ↔ g.HasObject id := by
+  rw [applyChange_hasObject_iff_step]
+  exact applyEngineChange_enqueueWaitingTriggers_hasObject_iff g wts evIdx? id
+
+theorem applyChange_logPlayFromExileExpired_hasObject_iff (g : Game) (oid : ObjectId)
+    (nm : String) (evIdx? : Option Nat) (id : ObjectId) :
+    (g.applyChange (.engine (.logPlayFromExileExpired oid nm)) evIdx?).HasObject id ↔ g.HasObject id := by
+  rw [applyChange_hasObject_iff_step]
+  exact applyEngineChange_logPlayFromExileExpired_hasObject_iff g oid nm evIdx? id
+
+theorem applyChange_clearPfeCheck_hasObject_iff (g : Game) (oids : Array ObjectId)
+    (evIdx? : Option Nat) (id : ObjectId) :
+    (g.applyChange (.engine (.clearPfeCheck oids)) evIdx?).HasObject id ↔ g.HasObject id := by
+  rw [applyChange_hasObject_iff_step]
+  exact applyEngineChange_clearPfeCheck_hasObject_iff g oids evIdx? id
+
+theorem applyChange_zoneCreated_preserves_hasObject (g : Game) (eo : EventObject)
+    (controller : PlayerId) (evIdx? : Option Nat) (id : ObjectId) (h : g.HasObject id) :
+    (g.applyChange (.rules (.zone (.created eo controller))) evIdx?).HasObject id := by
+  rw [applyChange_hasObject_iff_step]
+  unfold applyRulesEvent applyZoneEvent applyZoneCreatedEvent
+  dsimp only
+  have hins : ∀ (g1 : Game) (oid : ObjectId) (z : Zone), (g1.insertIntoZoneList oid z).HasObject id ↔ g1.HasObject id := by
+    intro g1 oid z
+    unfold insertIntoZoneList
+    cases z with
+    | library p | hand p | graveyard p => exact g1.modifyPlayer_hasObject_iff p _ id
+    | stack | battlefield | exile | command | ante | outside _ => exact Iff.rfl
+  rw [hins]
+  refine (hasObject_iff_of_sameObjIds rfl (fun _ _ => rfl) rfl rfl rfl id).mpr ?_
+  exact g.putObject_hasObject_of_hasObject _ id h
+
+theorem applyChange_effectCreated_hasObject_iff (g : Game) (eid : EffectId)
+    (spec : ContinuousEffectSpec) (evIdx? : Option Nat) (id : ObjectId) :
+    (g.applyChange (.rules (.continuousEffect (.created eid spec))) evIdx?).HasObject id ↔ g.HasObject id := by
+  rw [applyChange_hasObject_iff_step]
+  exact hasObject_iff_of_sameObjIds rfl (fun _ _ => rfl) rfl rfl rfl id
+
+theorem applyChange_gainedDesignation_hasObject_iff (g : Game) (p : PlayerId)
+    (d : PlayerDesignation) (evIdx? : Option Nat) (id : ObjectId) :
+    (g.applyChange (.rules (.player (.gainedDesignation p d))) evIdx?).HasObject id ↔ g.HasObject id := by
+  rw [applyChange_hasObject_iff_step]
+  unfold applyRulesEvent applyPlayerEvent applyPlayerStatusEvent applyPlayerRingMonarchDesignationEvent
+  dsimp only; split
+  · exact hasObject_iff_of_sameObjIds rfl (fun _ _ => rfl) rfl rfl rfl id
+  · exact Iff.rfl
+
+theorem applyChange_permDesignation_ringBearer_hasObject_iff (g : Game) (eo : EventObject)
+    (val : Bool) (evIdx? : Option Nat) (id : ObjectId) :
+    (g.applyChange (.rules (.permanent (.designation eo .ringBearer val))) evIdx?).HasObject id ↔ g.HasObject id := by
+  rw [applyChange_hasObject_iff_step]
+  unfold applyRulesEvent applyPermanentEvent applyPermanentDesignationEvent
+  dsimp only; split
+  · split
+    · split
+      · exact g.modifyPlayer_hasObject_iff _ _ id
+      · exact hasObject_iff_of_sameObjIds rfl (fun _ _ => rfl) rfl rfl rfl id
+    · split
+      · exact Iff.rfl
+      · exact hasObject_iff_of_sameObjIds rfl (fun _ _ => rfl) rfl rfl rfl id
+  · split
+    · exact hasObject_iff_of_sameObjIds rfl (fun _ _ => rfl) rfl rfl rfl id
+    · exact Iff.rfl
+
+theorem applyChange_removedFromCombat_hasObject_iff (g : Game) (eo : EventObject)
+    (evIdx? : Option Nat) (id : ObjectId) :
+    (g.applyChange (.rules (.combat (.removedFromCombat eo))) evIdx?).HasObject id ↔ g.HasObject id := by
+  rw [applyChange_hasObject_iff_step]
+  unfold applyRulesEvent applyCombatEvent
+  dsimp only; split
+  · exact setObjectAt_hasObject_iff ..
+  · exact Iff.rfl
+
+theorem applyChange_delayedTriggerConsumed_hasObject_iff (g : Game) (dt : DelayedTrigger)
+    (evIdx? : Option Nat) (id : ObjectId) :
+    (g.applyChange (.rules (.delayedTrigger (.consumed dt))) evIdx?).HasObject id ↔ g.HasObject id := by
+  rw [applyChange_hasObject_iff_step]
+  unfold applyRulesEvent applyDelayedTriggerEvent
+  dsimp only; split
+  · exact hasObject_iff_of_sameObjIds rfl (fun _ _ => rfl) rfl rfl rfl id
+  · exact Iff.rfl
+
+theorem applyChange_triggered_hasObject_iff (g : Game) (src : EventObject) (ctrl : PlayerId)
+    (ab : TriggeredAbility) (orig : BatchId) (evIdx? : Option Nat) (id : ObjectId) :
+    (g.applyChange (.rules (.triggerQueue (.triggered src ctrl ab orig))) evIdx?).HasObject id ↔ g.HasObject id := by
+  rw [applyChange_hasObject_iff_step]
+  exact Iff.rfl
+
 end Game
 end Mtg.Engine

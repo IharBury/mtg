@@ -74,11 +74,12 @@ def powerUpActivationsThisTurn (g : Game) (p : PlayerId) : Nat :=
   Id.run do
     let mut n := 0
     for i in [lo : hi] do
-      match g.events[i]!.change with
-      | .rules (.cast (.abilityActivated _ _ act (.nonMana _ _ true ..)))
-      | .rules (.cast (.abilityActivated _ _ act (.mana _ true _))) =>
-        if act == p then n := n + 1
-      | _ => pure ()
+      if let some ev := g.events[i]? then
+        match ev.change with
+        | .rules (.cast (.abilityActivated _ _ act (.nonMana _ _ true ..)))
+        | .rules (.cast (.abilityActivated _ _ act (.mana _ true _))) =>
+          if act == p then n := n + 1
+        | _ => pure ()
     return n
 
 /-- True when a static or active `cantActivateAbilitiesOf` rule prevents activating
@@ -428,7 +429,7 @@ private def populateManaAbilityOutputs (g : Game) (p : PlayerId) (o : GameObject
       evalActivatedManaMode g o p mode (chosenX := chosenX)
     let manaOuts := modes.filterMap (·.output?)
     let summaryOut : ManaOutput :=
-      if manaOuts.size == 1 then manaOuts[0]!
+      if h1 : manaOuts.size = 1 then manaOuts[0]'(by omega)
       else
         let ts := uniqMana (manaOuts.foldl (fun acc out => acc ++ out.producibleTypes) #[])
         if ts.isEmpty then .fixed #[] else .oneOf ts 1
@@ -468,7 +469,7 @@ private def populateManaAbilityOutputs (g : Game) (p : PlayerId) (o : GameObject
           let restSteps := steps.extract 1 steps.size
           let restEff? : Option Effect :=
             if restSteps.isEmpty then none
-            else if restSteps.size == 1 then some { ab.effect with body := restSteps[0]! }
+            else if h1 : restSteps.size = 1 then some { ab.effect with body := restSteps[0]'(by omega) }
             else some { ab.effect with body := .seq restSteps }
           { base with
             output := normOut
@@ -519,8 +520,8 @@ def manaAbilityDefOfActivated (g : Game) (o : GameObject) (i : Nat)
 `activatedAbilitiesOf` (CR 305.6 / 305.7 / 605.1a / 613.1f). -/
 def manaAbilityDefs (g : Game) (o : GameObject) : Array ManaAbilityDef :=
   let abs := g.activatedAbilitiesOf o
-  (List.range abs.size).toArray.filterMap fun i =>
-    g.manaAbilityDefOfActivated o i abs[i]!
+  (Array.finRange abs.size).filterMap fun i =>
+    g.manaAbilityDefOfActivated o i.val (abs[i.val]'i.isLt)
 
 /-- Re-evaluate a `removeAnyNumberPlusOne` mana ability definition at `chosenX := 0`
 (when `o`'s existing +1/+1 counters are reserved for an active proposed spell/ability
@@ -558,7 +559,7 @@ def canPayExileManaSymbols (g : Game) (p : PlayerId) (srcId : ObjectId)
   if minSyms == 0 then true
   else
     let eligible :=
-      (g.player p).graveyard.filterMap fun cid =>
+      (((g.findPlayer? p).map (·.graveyard)).getD #[]).filterMap fun cid =>
         if excludedIds.contains cid then none
         else
           (g.findObject? cid).bind fun card =>
@@ -602,7 +603,7 @@ def validateActivationRules (g : Game) (p : PlayerId) (o : GameObject)
     (ab : ActivatedAbility) (resolvedIdx? : Option Nat)
     (isMana : Bool := false) : Except String Unit := do
   if g.cantActivateAbilitiesThisTurn p then
-    throw s!"{(g.player p).name} can't activate abilities this turn"
+    throw s!"{g.playerName p} can't activate abilities this turn"
   let oname := g.name o
   if g.cantActivateAbilitiesOfObject o then
     throw s!"{oname}'s activated abilities can't be activated"

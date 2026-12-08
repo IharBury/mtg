@@ -63,7 +63,7 @@ def declareAttackersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (id
     let mut decls : Array (EventObject × AttackTarget) := #[]
     let mut steps : Array (ObjectId × PlayerId × Option GameObject) := #[]
     for i in [0:ids.size] do
-      let id := ids[i]!
+      let some id := ids[i]? | pure ()
       let some o := g.findObject? id | throw "no such object"
       if !g.canAttack o then
         throw s!"{g.name o} cannot attack"
@@ -96,11 +96,11 @@ def declareAttackersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (id
         | some pw => pure ((g.controllerOf pw).getD pw.owner)
         | none => g.resolveAttackDestination p want
       if g.playerCantAttackTarget p dest pw?.isSome then
-        throw s!"{(g.player p).name} can't attack {(g.player dest).name}"
+        throw s!"{g.playerName p} can't attack {g.playerName dest}"
       if g.creatureCantAttackDest o dest pw?.isSome pw? then
-        throw s!"{g.name o} can't attack {(g.player dest).name}"
+        throw s!"{g.name o} can't attack {g.playerName dest}"
       if pw?.isNone && g.hasFlying o && g.leftoverFlyingRestriction dest then
-        throw s!"{g.name o} can't attack {(g.player dest).name}"
+        throw s!"{g.name o} can't attack {g.playerName dest}"
       let goaders := g.effectiveGoadersOf o
       if !goaders.isEmpty then
         let satisfied :=
@@ -138,11 +138,11 @@ def declareAttackersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (id
         let some oNow := g.findObject? id | throw "no such object"
         g := g.record (GameEvent.exerted g.turnNumber (g.snapshot oNow) p
           (cause := .turnBased .declareAttackers))
-        g := g.logMsg s!"{g.player p |>.name} exerts {g.name oNow}"
+        g := g.logMsg s!"{g.playerName p} exerts {g.name oNow}"
       g := g.logMsg
         (match pw? with
-         | some pw => s!"{g.player p |>.name} attacks {g.name pw} with {g.name o}"
-         | none => s!"{g.player p |>.name} attacks {(g.player dest).name} with {g.name o}")
+         | some pw => s!"{g.playerName p} attacks {g.name pw} with {g.name o}"
+         | none => s!"{g.playerName p} attacks {g.playerName dest} with {g.name o}")
     return g
   let mut g := g
   -- Global attacker cap (CR 508.1c, e.g. Dueling Grounds).
@@ -218,12 +218,12 @@ def declareAttackersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (id
       | _ => acc
     | none => acc) 0
   if tax > 0 then
-    if !(g.player p).manaPool.canPay (ManaCost.ofGeneric tax) then
-      throw s!"{(g.player p).name} must pay {tax} to attack"
+    if !(g.findPlayer? p).any (fun pl => pl.manaPool.canPay (ManaCost.ofGeneric tax)) then
+      throw s!"{g.playerName p} must pay {tax} to attack"
     g ← g.payCost p (ManaCost.ofGeneric tax)
-    g := g.logMsg s!"{(g.player p).name} pays {tax} to attack"
+    g := g.logMsg s!"{g.playerName p} pays {tax} to attack"
   if ids.isEmpty then
-    g := g.logMsg s!"{g.player p |>.name} does not attack"
+    g := g.logMsg s!"{g.playerName p} does not attack"
   g := g.change (.pending .none)
   if g.tasks.isEmpty then
     g := g.promptTriggerTargetsIfNeeded
@@ -241,7 +241,7 @@ def declareBlockersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ass
     if acc.contains bid then acc else acc.push bid) #[]
   if let some cap := g.maxBlockersForPlayer p then
     if distinctBlockers.size > cap then
-      throw s!"{(g.player p).name} can't block with more than {cap} creature(s) this combat"
+      throw s!"{g.playerName p} can't block with more than {cap} creature(s) this combat"
   if let some cap := g.maxBlockersEachCombat? then
     let alreadyBlocking := (g.battlefield.filter (fun o => !o.status.blocking.isEmpty)).size
     if alreadyBlocking + distinctBlockers.size > cap then
@@ -296,7 +296,7 @@ def declareBlockersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ass
     return (g, rest)
   let mut g := g
   if assignments.isEmpty then
-    g := g.logMsg s!"{g.player p |>.name} does not block"
+    g := g.logMsg s!"{g.playerName p} does not block"
   if rest.isEmpty then
     return drain (g.changes #[.pending .none, .blockersQueue #[]] |>.ensureControlOwner g.activePlayer) 0
   else
@@ -305,6 +305,33 @@ def declareBlockersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ass
 /-- Sum of combat damage this assignment sends to creatures. -/
 def creatureDamageTotal (asgn : CreatureCombatAssignment) : Int :=
   asgn.toCreatures.foldl (fun acc (_, n) => acc + n) 0
+
+def trampleAssignStep (g : Game) (srcId : ObjectId) (hasDeathtouch : Bool)
+    (state : Int × Array (ObjectId × Int) × Array CreatureCombatAssignment)
+    (b : GameObject) : Int × Array (ObjectId × Int) × Array CreatureCombatAssignment :=
+  let (remaining, toCreatures, already) := state
+  let need := g.lethalRemaining b already (fromDeathtouch := hasDeathtouch)
+  let amt := min remaining need
+  (remaining - amt,
+   toCreatures.push (b.id, amt),
+   already.push { source := srcId, toCreatures := #[(b.id, amt)] })
+
+private theorem trampleAssignStep_size (g : Game) (srcId : ObjectId) (hasDt : Bool)
+    (blockers : Array GameObject)
+    (init : Int × Array (ObjectId × Int) × Array CreatureCombatAssignment) :
+    (blockers.foldl (trampleAssignStep g srcId hasDt) init).2.1.size =
+      init.2.1.size + blockers.size := by
+  rw [← Array.foldl_toList]
+  have hlen : blockers.size = blockers.toList.length := rfl
+  rw [hlen]
+  induction blockers.toList generalizing init with
+  | nil => simp
+  | cons b rest ih =>
+    rcases init with ⟨rem, tc, alr⟩
+    simp only [List.foldl_cons, List.length_cons, trampleAssignStep]
+    rw [ih]
+    simp only [Array.size_push]
+    omega
 
 /-- A legal default assignment for `source` (CR 510.1c–d, 702.19).
 Without trample, all damage goes to the first remaining recipient — one
@@ -317,37 +344,36 @@ def defaultCombatAssignment (g : Game) (source : GameObject) (forAttackers : Boo
   let playerDmg := if !liveDest then 0 else dmg
   if forAttackers then
     let blockers := g.blockersOf source.id
-    if blockers.isEmpty then
+    if h : 0 < blockers.size then
+      if g.hasTrample source then
+        let res := blockers.foldl (trampleAssignStep g source.id (g.hasDeathtouch source))
+          (dmg, #[], already)
+        let remaining := res.1
+        let toCreatures := res.2.1
+        if liveDest then
+          { source := source.id, toCreatures := toCreatures, toPlayer := remaining }
+        else
+          have htc : 0 < toCreatures.size := by
+            have hs : toCreatures.size = (#[] : Array (ObjectId × Int)).size + blockers.size :=
+              trampleAssignStep_size g source.id (g.hasDeathtouch source) blockers (dmg, #[], already)
+            omega
+          let (b0, amt0) := toCreatures[0]'htc
+          { source := source.id
+            toCreatures := toCreatures.set 0 (b0, amt0 + remaining) htc
+            toPlayer := 0 }
+      else
+        { source := source.id, toCreatures := #[((blockers[0]'h).id, dmg)] }
+    else
       if (source.status.blocked && !g.hasTrample source && !g.creatureMayAssignDamageAsUnblocked source) || !liveDest then
         { source := source.id }
       else
         { source := source.id, toPlayer := playerDmg }
-    else if g.hasTrample source then
-      Id.run do
-        let mut remaining := dmg
-        let mut toCreatures : Array (ObjectId × Int) := #[]
-        let mut already := already
-        for b in blockers do
-          let need := g.lethalRemaining b already (fromDeathtouch := g.hasDeathtouch source)
-          let amt := min remaining need
-          toCreatures := toCreatures.push (b.id, amt)
-          already := already.push { source := source.id, toCreatures := #[(b.id, amt)] }
-          remaining := remaining - amt
-        if liveDest then
-          return { source := source.id, toCreatures := toCreatures, toPlayer := remaining }
-        else
-          let (b0, amt0) := toCreatures[0]!
-          return {
-            source := source.id
-            toCreatures := toCreatures.set! 0 (b0, amt0 + remaining)
-            toPlayer := 0
-          }
-    else
-      { source := source.id, toCreatures := #[(blockers[0]!.id, dmg)] }
   else
     let targets := g.creaturesBlockedBy source
-    if targets.isEmpty then { source := source.id }
-    else { source := source.id, toCreatures := #[(targets[0]!.id, dmg)] }
+    if h : 0 < targets.size then
+      { source := source.id, toCreatures := #[((targets[0]'h).id, dmg)] }
+    else
+      { source := source.id }
 
 /-- Fill in a default for every assigning creature not listed in `listed`. -/
 def completeCombatAssignments (g : Game) (forAttackers : Bool)
@@ -369,6 +395,10 @@ def completeCombatAssignments (g : Game) (forAttackers : Bool)
       seen := seen.push o.id
   return acc
 
+def combatNoDupRecipientsList : List ObjectId → Bool
+  | [] => true
+  | x :: xs => !xs.contains x && combatNoDupRecipientsList xs
+
 /-- Check one creature's assignment against CR 510.1a–d and trample (702.19b).
 `batch` is the complete assignment for this half of 510.1, so lethal can
 include damage from other creatures (CR 510.1e / 702.19b). -/
@@ -382,18 +412,14 @@ def checkCombatAssignment (g : Game) (asgn : CreatureCombatAssignment) (forAttac
   let dmg := g.combatDamageAmount src
   if asgn.toPlayer < 0 || asgn.toCreatures.any (fun (_, n) => n < 0) then
     throw "Combat damage amounts cannot be negative"
-  let mut seenTargets : Array ObjectId := #[]
-  for (tid, _) in asgn.toCreatures do
-    if seenTargets.contains tid then
-      throw "Duplicate combat damage recipient"
-    seenTargets := seenTargets.push tid
+  if !combatNoDupRecipientsList (asgn.toCreatures.toList.map Prod.fst) then
+    throw "Duplicate combat damage recipient"
   let recipients := g.legalCombatDamageRecipients src forAttackers
-  for (tid, _) in asgn.toCreatures do
-    if !recipients.any (fun r => r.id == tid) then
-      if forAttackers then
-        throw s!"{srcName} must assign combat damage to the creatures blocking it (CR 510.1c)"
-      else
-        throw s!"{srcName} must assign combat damage to the creatures it's blocking (CR 510.1d)"
+  if !asgn.toCreatures.all (fun (tid, _) => recipients.any (fun r => r.id == tid)) then
+    if forAttackers then
+      throw s!"{srcName} must assign combat damage to the creatures blocking it (CR 510.1c)"
+    else
+      throw s!"{srcName} must assign combat damage to the creatures it's blocking (CR 510.1d)"
   let toCreatures := creatureDamageTotal asgn
   let liveDest := g.hasLiveAttackDestination src
   if forAttackers then
@@ -480,15 +506,15 @@ private def recordBatchCombatDamageSlice (evs : Array GameEvent) (bid : BatchId)
     (lo hi : Nat) (dealtBySrc : Std.HashMap ObjectId (Nat × Option EventObject)) :
     Std.HashMap ObjectId (Nat × Option EventObject) := Id.run do
   let mut acc := dealtBySrc
-  for i in [lo : hi] do
-    let e := evs[i]!
-    if e.batch == some bid then
-      if let .rules (.damage (.dealt pkts)) := e.change then
-        for pkt in pkts do
-          if pkt.combat then
-            if let some sid := pkt.source.id then
-              let (prevAmt, prevSnap?) := acc.getD sid (0, none)
-              acc := acc.insert sid (prevAmt + pkt.amount, prevSnap?.orElse (fun _ => some pkt.source))
+  for i in [lo : min hi evs.size] do
+    if let some e := evs[i]? then
+      if e.batch == some bid then
+        if let .rules (.damage (.dealt pkts)) := e.change then
+          for pkt in pkts do
+            if pkt.combat then
+              if let some sid := pkt.source.id then
+                let (prevAmt, prevSnap?) := acc.getD sid (0, none)
+                acc := acc.insert sid (prevAmt + pkt.amount, prevSnap?.orElse (fun _ => some pkt.source))
   return acc
 
 /-- Apply assigned combat damage simultaneously (CR 510.2 / 702.15b). -/
@@ -511,8 +537,9 @@ def dealAssignedCombatDamageWith (g : Game) (drain : TrampolineDrain) (startIdx 
       else {}
     for k in [startIdx:steps.size] do
       let evBefore := g.events.size
-      match steps[k]! with
-      | .checkEmpty srcId toPlayer =>
+      match steps[k]? with
+      | none => pure ()
+      | some (.checkEmpty srcId toPlayer) =>
         if let some src := (g.findObject? srcId).filter (·.isOnBattlefield) then
           let recipients :=
             if src.status.attacking then g.blockersOf src.id else g.creaturesBlockedBy src
@@ -523,7 +550,7 @@ def dealAssignedCombatDamageWith (g : Game) (drain : TrampolineDrain) (startIdx 
           else if !src.status.blocking.isEmpty && recipients.isEmpty then
             g := g.logMsg
               s!"{g.name src} is not blocking any creatures and assigns no combat damage (CR 510.1d)"
-      | .toCreature srcId tid amt =>
+      | some (.toCreature srcId tid amt) =>
         if let (some src, some t) :=
             ((g.findObject? srcId).filter (·.isOnBattlefield),
              (g.findObject? tid).filter (·.isOnBattlefield)) then
@@ -542,7 +569,7 @@ def dealAssignedCombatDamageWith (g : Game) (drain : TrampolineDrain) (startIdx 
             dealtBySrc := recordBatchCombatDamageSlice g.events bid evBefore g.events.size dealtBySrc
           if g.sbaPaused then
             return g.chainWork (.dealAssignedCombatDamage (k + 1))
-      | .toPlayerOrPw srcId amt =>
+      | some (.toPlayerOrPw srcId amt) =>
         if let some src := (g.findObject? srcId).filter (·.isOnBattlefield) then
           let srcEvent := g.snapshot src
           let defn := g.defendingPlayerOf src
@@ -584,7 +611,7 @@ def dealAssignedCombatDamageWith (g : Game) (drain : TrampolineDrain) (startIdx 
               if g.sbaPaused then
                 return g.chainWork (.dealAssignedCombatDamage (k + 1))
             else
-            let pl := g.player defn
+            let defnName := g.playerName defn
             if rep.prevented then
               if rep.preventedAmount > 0 then
                 let prevCause :=
@@ -593,7 +620,7 @@ def dealAssignedCombatDamageWith (g : Game) (drain : TrampolineDrain) (startIdx 
                 g := g.record (GameEvent.damagePrevented g.turnNumber srcEvent (.player defn)
                   rep.preventedAmount prevCause)
               if g.playerProtectedFrom defn (some src) then
-                g := g.logMsg s!"combat damage to {pl.name} is prevented"
+                g := g.logMsg s!"combat damage to {defnName} is prevented"
               else
                 g := g.logMsg s!"combat damage from {g.name src} is prevented"
             else
@@ -609,7 +636,7 @@ def dealAssignedCombatDamageWith (g : Game) (drain : TrampolineDrain) (startIdx 
                 g := g.record (GameEvent.damagedPlayer g.turnNumber srcEvent defn toPlayer.toNat true
                   (cause := dealtCause))
               if g.lifeLocked defn || g.lifeCantChange defn then
-                g := g.logMsg s!"{pl.name}'s life total can't change"
+                g := g.logMsg s!"{defnName}'s life total can't change"
               else
                 if toPlayer > 0 then
                   let (lossAmt, lossCause) := g.replaceLifeLossAmount defn toPlayer.toNat dealtCause
@@ -618,17 +645,18 @@ def dealAssignedCombatDamageWith (g : Game) (drain : TrampolineDrain) (startIdx 
               if toPlayer > 0 && srcEvent.toxic > 0 then
                 g := g.record (GameEvent.poisoned g.turnNumber defn srcEvent.toxic
                   (cause := dealtCause))
-                g := g.logMsg s!"{pl.name} gets {srcEvent.toxic} poison counter(s) (toxic)"
+                g := g.logMsg s!"{defnName} gets {srcEvent.toxic} poison counter(s) (toxic)"
               if !(g.lifeLocked defn || g.lifeCantChange defn) then
+                let defnLife := (g.findPlayer? defn).map (·.life) |>.getD 0
                 if src.status.blocked then
                   g := g.logMsg
-                    s!"{g.name src} tramples for {toPlayer} to {pl.name} ({(g.player defn).life} life)"
+                    s!"{g.name src} tramples for {toPlayer} to {defnName} ({defnLife} life)"
                 else
                   g := g.logMsg
-                    s!"{g.name src} deals {toPlayer} combat damage to {pl.name} ({(g.player defn).life} life)"
+                    s!"{g.name src} deals {toPlayer} combat damage to {defnName} ({defnLife} life)"
               if let some (bid, _) := g.currentBatch then
                 dealtBySrc := recordBatchCombatDamageSlice g.events bid evBefore g.events.size dealtBySrc
-      | .lifelink srcId =>
+      | some (.lifelink srcId) =>
         let (totalDealt, lkiSnap?) := dealtBySrc.getD srcId (0, none)
         if totalDealt > 0 then
           let lifelinkCtrl? : Option PlayerId :=
@@ -680,7 +708,7 @@ def continueBlockerCombatAssignmentWith (g : Game) (drain : TrampolineDrain) : G
   match nextP? with
   | some nextP =>
     g.change (.pending (.assignCombatDamage nextP false))
-      |>.logMsg s!"{(g.player nextP).name} assigns combat damage (CR 510.1d)"
+      |>.logMsg s!"{g.playerName nextP} assigns combat damage (CR 510.1d)"
   | none =>
     let accum := g.pendingBlockerAssignments.filter (fun a =>
       assigning.any (·.id == a.source))
@@ -703,7 +731,7 @@ def beginCombatDamageAssignmentWith (g : Game) (drain : TrampolineDrain) : Game 
     g.ensureControlOwnerAndDrainIfIdleWith drain g.activePlayer
   else if g.needsCombatDamageChoice true then
     g.change (.pending (.assignCombatDamage g.activePlayer true))
-      |>.logMsg s!"{(g.player g.activePlayer).name} assigns combat damage (CR 510.1c)"
+      |>.logMsg s!"{g.playerName g.activePlayer} assigns combat damage (CR 510.1c)"
   else
     (g.withFreshTaskScope fun g =>
       match g.storeCombatAssignments true #[] with
@@ -720,7 +748,7 @@ def announceCombatDamageWith (g : Game) (drain : TrampolineDrain) (p : PlayerId)
   match g.pending with
   | .assignCombatDamage q forAttackers =>
     if p != q then
-      throw s!"Only {(g.player q).name} may assign combat damage (CR 510.1)"
+      throw s!"Only {g.playerName q} may assign combat damage (CR 510.1)"
     let prevBase := g.taskInsertBase
     let runBody (g : Game) : Except String Game := do
       if forAttackers then

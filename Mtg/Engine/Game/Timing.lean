@@ -598,9 +598,10 @@ def staticGrantedFlashbackCosts (g : Game) (p : PlayerId) (o : GameObject) (face
 /-- True when `oid` was discarded this turn (CR 702.187b Mayhem). -/
 def wasDiscardedThisTurn (g : Game) (oid : ObjectId) : Bool :=
   let (lo, hi) := g.turnEventRange g.turnNumber
+  let hi' := min hi g.events.size
   Id.run do
-    for i in [lo : hi] do
-      match g.events[i]!.change with
+    for h : i in [lo : hi'] do
+      match (g.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi g.events.size))).change with
       | .rules (.zone (.moved before after _ _ .discard _ _ _)) =>
         if after.id == some oid || before.id == some oid then
           return true
@@ -744,7 +745,7 @@ def controlsPlayLandsFromTop (g : Game) (p : PlayerId) : Bool :=
 
 def mayPlayFromLibraryTop (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   o.zone == .library p &&
-    (g.player p).library.back? == some o.id &&
+    (g.findPlayer? p).bind (·.library.back?) == some o.id &&
     (((g.isCreature o || ({ g.baseCard o with keywords := g.currentKeywords o }).morph.isSome) &&
         g.controlsCastCreaturesFromTop p) ||
       (g.isLand o && g.controlsPlayLandsFromTop p) ||
@@ -773,7 +774,7 @@ def mayPlayLandFromGraveyard (g : Game) (p : PlayerId) (o : GameObject) : Bool :
 Excludes cast-only creature permissions such as Elven Chorus. -/
 def mayPlayLandFromLibraryTop (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   o.zone == .library p &&
-    (g.player p).library.back? == some o.id &&
+    (g.findPlayer? p).bind (·.library.back?) == some o.id &&
     g.isLand o && g.controlsPlayLandsFromTop p
 
 /-- Whether `p` may play or cast `o` from another player's hand (e.g. Sen Triplets, CR 601.3 / 305.1). -/
@@ -798,13 +799,13 @@ cast-only permissions (Elven Chorus creature-only library top, flashback,
 `withoutManaCost`, `payLifeEqualManaValue`, `prepareSource`, or `fromAdventure`). -/
 def mayPlayLand (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   isDiscardableCard o && g.isLand o &&
-    ((g.player p).hand.contains o.id || g.mayPlayLandFromExile p o ||
+    ((g.findPlayer? p).any (·.hand.contains o.id) || g.mayPlayLandFromExile p o ||
       g.mayPlayLandFromGraveyard p o || g.mayPlayLandFromLibraryTop p o ||
       g.mayPlayLandFromOtherHand p o)
 
 def mayPlay (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   isCastableObject o &&
-    ((g.player p).hand.contains o.id || g.mayPlayFromExile p o || g.mayCastExiledBySource p o ||
+    ((g.findPlayer? p).any (·.hand.contains o.id) || g.mayPlayFromExile p o || g.mayCastExiledBySource p o ||
       g.mayPlayFromGraveyard p o || g.mayPlayFromLibraryTop p o ||
       g.mayPlayFromOtherHand p o)
 

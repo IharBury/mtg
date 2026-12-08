@@ -20,7 +20,7 @@ def extraTriggerCopies (g : Game) (controller : PlayerId) (source : GameObject)
   if !source.isOnBattlefield then 0
   else
   let story :=
-    (g.player controller).enduringStory ||
+    (g.findPlayer? controller).any (·.enduringStory) ||
       (g.controlsStoried controller && g.storiedPermanentCount controller >= 3)
   (g.permanentsOf controller).foldl (fun acc o =>
     (g.staticAbilities o).foldl (fun acc ab =>
@@ -404,18 +404,21 @@ def applyBatchGrouping (grouping : BatchGrouping) (hits : Array TriggerMatchPayl
     let mergeCounters (xs : Array TriggerMatchPayload) : CounterBag :=
       xs.foldl (fun acc p =>
         p.eventCounters.foldl (fun bag (k, n) =>
-          match bag.findIdx? (fun (bk, _) => bk == k) with
+          match h : bag.findIdx? (fun (bk, _) => bk == k) with
           | some i =>
-            let (_, cur) := bag[i]!
-            bag.set! i (k, cur + n)
+            have hi : i < bag.size := (Array.findIdx?_eq_some_iff_getElem.mp h).1
+            let (_, cur) := bag[i]'hi
+            Array.set bag i (k, cur + n) hi
           | none => if n > 0 then bag.push (k, n) else bag) acc) #[]
     match grouping with
     | .perOccurrence | .counterThreshold .. => hits
     | .oncePerBatch =>
-      let first := hits[0]!
-      #[{ first with
-          causeIds := if first.causeIds.isEmpty then #[] else mergeIds hits
-          eventCounters := mergeCounters hits }]
+      match hits[0]? with
+      | none => #[]
+      | some first =>
+        #[{ first with
+            causeIds := if first.causeIds.isEmpty then #[] else mergeIds hits
+            eventCounters := mergeCounters hits }]
     | .perPlayerInBatch =>
       Id.run do
         let mut seen : Array PlayerId := #[]
@@ -462,7 +465,7 @@ and spell countered (CR 603.6a/c / 603.10a,e / 701.6 / 701.9 / 701.21 / 702.29a)
     Array TriggerMatchPayload := Id.run do
   let mut hits : Array TriggerMatchPayload := #[]
   for eIdx in [0:batch.size] do
-    let e := batch[eIdx]!
+    let some e := batch[eIdx]? | continue
     match pat, e.change with
     | .zoneChange subj fromZ toZ verb? actor? causedBy?, .rules (.zone (.created obj ctrl)) =>
       if obj.zone == .battlefield && !obj.phasedOut && !post.eventSuppressedByKarn e then
@@ -552,7 +555,7 @@ and spell countered (CR 603.6a/c / 603.10a,e / 701.6 / 701.9 / 701.21 / 702.29a)
             groupPlayer? := some sacPlayer, groupSourceId? := some beforeObj.id }
     | .drawCard who exceptFirstDrawStep nth?,
         .rules (.zone (.moved _ _ (.library libP) (.hand handP) (.draw drawIdx inDrawStep) _ _ _)) =>
-      if libP == handP && (post.player handP).keptOpeningHand &&
+      if libP == handP && (post.findPlayer? handP).any (·.keptOpeningHand) &&
           post.matchTriggerPlayerFilter src srcCtrl who handP (matchCtx? := matchCtx?) &&
           (!exceptFirstDrawStep || !(inDrawStep && drawIdx == 1)) then
         let nthOk :=
@@ -650,7 +653,7 @@ control-lost, and counter placement including Saga chapters and plan thresholds
   | _ => pure ()
   let mut tappedBeforeThisIdx : Array ObjectId := #[]
   for eIdx in [0:batch.size] do
-    let e := batch[eIdx]!
+    let some e := batch[eIdx]? | continue
     match pat with
     | .putCounters putter? kind? subj =>
       let isZoneArrival : Bool :=
@@ -814,7 +817,7 @@ def triggerUsesEventAmount (ab : TriggeredAbility) : Bool :=
         (post.controllerOf pw).any (post.matchTriggerPlayerFilter src srcCtrl pf · (matchCtx? := matchCtx?))
     | _, _ => false
   for eIdx in [0:batch.size] do
-    let e := batch[eIdx]!
+    let some e := batch[eIdx]? | continue
     match pat, e.change with
     | .attacks attPred tgtFilter alone minAtk minTotalPow? mustIncludeSelf exactAtk?,
         .rules (.combat (.attackersDeclared _ decls)) =>
@@ -922,7 +925,8 @@ def triggerUsesEventAmount (ab : TriggeredAbility) : Bool :=
     if duringYourTurn && !post.isOnActiveTeam srcCtrl then return #[]
     let mut matched : Array (Nat × GameObject × Option GameObject × Option PlayerId × Nat) := #[]
     for eIdx in [0:batch.size] do
-      match batch[eIdx]!.change with
+      let some e := batch[eIdx]? | continue
+      match e.change with
       | .rules (.damage (.dealt pkts)) =>
         for pkt in pkts do
           if pkt.amount > 0 && exactAmount?.all (· == pkt.amount) &&
@@ -960,14 +964,16 @@ def triggerUsesEventAmount (ab : TriggeredAbility) : Bool :=
         if !srcObjs.any (·.id == ds.id) then srcObjs := srcObjs.push ds
         if let some d := pl? then
           if !dmgPlayers.contains d then dmgPlayers := dmgPlayers.push d
-      let (eIdx0, _, _, pl0?, _) := matched[0]!
-      return #[{
-        eventIdx := eIdx0
-        cause := srcObjs[0]?
-        causeIds := srcObjs.map (·.id)
-        causeController := pl0?
-        causePlayers := dmgPlayers
-        lastKnownPower := some (Int.ofNat total) }]
+      match matched[0]? with
+      | none => return #[]
+      | some (eIdx0, _, _, pl0?, _) =>
+        return #[{
+          eventIdx := eIdx0
+          cause := srcObjs[0]?
+          causeIds := srcObjs.map (·.id)
+          causeController := pl0?
+          causePlayers := dmgPlayers
+          lastKnownPower := some (Int.ofNat total) }]
     | .perPlayerInBatch =>
       let mut players : Array PlayerId := #[]
       let mut out : Array TriggerMatchPayload := #[]
@@ -977,10 +983,10 @@ def triggerUsesEventAmount (ab : TriggeredAbility) : Bool :=
             players := players.push d
             let grp := matched.filter (fun (_, _, _, p?, _) => p? == some d)
             let tot := grp.foldl (fun a (_, _, _, _, amt) => a + amt) 0
-            let (eIdx0, ds0, _, _, _) := grp[0]!
-            out := out.push {
-              eventIdx := eIdx0, cause := some ds0, causeController := some d,
-              lastKnownPower := some (Int.ofNat tot), groupPlayer? := some d }
+            if let some (eIdx0, ds0, _, _, _) := grp[0]? then
+              out := out.push {
+                eventIdx := eIdx0, cause := some ds0, causeController := some d,
+                lastKnownPower := some (Int.ofNat tot), groupPlayer? := some d }
       return out
     | .perSourceInBatch =>
       -- When source is wildcard (`creatureYouControlDealtDamage`, She-Hulk), group by
@@ -1008,7 +1014,8 @@ def triggerUsesEventAmount (ab : TriggeredAbility) : Bool :=
   | .gainLife who =>
     let mut hits : Array TriggerMatchPayload := #[]
     for eIdx in [0:batch.size] do
-      match batch[eIdx]!.change with
+      let some e := batch[eIdx]? | continue
+      match e.change with
       | .rules (.life (.gained p amount)) =>
         if amount > 0 && post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then
           hits := hits.push {
@@ -1019,7 +1026,7 @@ def triggerUsesEventAmount (ab : TriggeredAbility) : Bool :=
   | .loseLife who exactAmount? fromSpellOrAbilityOf? =>
     let mut hits : Array TriggerMatchPayload := #[]
     for eIdx in [0:batch.size] do
-      let e := batch[eIdx]!
+      let some e := batch[eIdx]? | continue
       match e.change with
       | .rules (.life (.lost p amount fromDamage _)) =>
         if amount > 0 && exactAmount?.all (· == amount) &&
@@ -1096,7 +1103,7 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
     (matchCtx? : Option TriggerMatchCtx := none) : Array TriggerMatchPayload := Id.run do
   let mut hits : Array TriggerMatchPayload := #[]
   for eIdx in [0:batch.size] do
-    let e := batch[eIdx]!
+    let some e := batch[eIdx]? | continue
     match pat with
     | .castSpell caster spellPred fromZ? manaSpent? mustBePrepared nthFilter? targets? manaSymbolColor?
         duringTurnOf? hasXInManaCost notFromZ? onlySingleTarget =>
@@ -1273,7 +1280,7 @@ and ability-triggers-ability (CR 500 / 603.1 / 603.3b / 603.10f). -/
     Array TriggerMatchPayload := Id.run do
   let mut hits : Array TriggerMatchPayload := #[]
   for eIdx in [0:batch.size] do
-    let e := batch[eIdx]!
+    let some e := batch[eIdx]? | continue
     match pat, e.change with
     | .playerAction who .scry, .rules (.player (.scried p _ _ lookedAt _)) =>
       if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then

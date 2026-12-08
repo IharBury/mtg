@@ -49,24 +49,24 @@ namespace Game
       let (g1, _) := g.withBatchReturn (some cause) fun g => Id.run do
         let mut g := g
         for i in [0:liveChosen.size] do
-          let id := liveChosen[i]!
-          if let some o := g.findObject? id then
-            let dstP := resolveDestPlayer g env o toWho
-            let name := g.name o
-            let (g', _) := g.move id (.hand dstP) none (cause := some cause)
-            g := g'
-            if g.sbaPaused then
-              let rem := liveChosen.extract (i + 1) liveChosen.size
-              if !rem.isEmpty then
-                g := g.chainTask (.interp {
-                  ctx, queue := #[],
-                  stack := #[.afterMoveLoop rem dest .put mods cause] })
-              return (g, true)
-            else if (g.followMovedToZone? id (· == .hand dstP)).isSome then
-              if revealTaken then
-                g := g.logMsg s!"{(g.player dstP).name} reveals {name} and puts it into their hand"
-              else
-                g := g.logMsg s!"{(g.player dstP).name} puts {name} into their hand"
+          if let some id := liveChosen[i]? then
+            if let some o := g.findObject? id then
+              let dstP := resolveDestPlayer g env o toWho
+              let name := g.name o
+              let (g', _) := g.move id (.hand dstP) none (cause := some cause)
+              g := g'
+              if g.sbaPaused then
+                let rem := liveChosen.extract (i + 1) liveChosen.size
+                if !rem.isEmpty then
+                  g := g.chainTask (.interp {
+                    ctx, queue := #[],
+                    stack := #[.afterMoveLoop rem dest .put mods cause] })
+                return (g, true)
+              else if (g.followMovedToZone? id (· == .hand dstP)).isSome then
+                if revealTaken then
+                  g := g.logMsg s!"{g.playerName dstP} reveals {name} and puts it into their hand"
+                else
+                  g := g.logMsg s!"{g.playerName dstP} puts {name} into their hand"
         return (g, g.sbaPaused)
       g := g1
     stack := pushRests stack liveChosen
@@ -95,7 +95,7 @@ namespace Game
           g := g.record (GameEvent.revealed g.turnNumber p liveChosen (cause := some cause))
           g := liveChosen.foldl (fun g id =>
             match g.findObject? id with
-            | some c => g.logMsg s!"{(g.player p).name} reveals {g.name c}"
+            | some c => g.logMsg s!"{g.playerName p} reveals {g.name c}"
             | none => g) g
         let (g1, cs) := g.withBatchReturn (some cause) fun g =>
           execMoveLoopStep g env ctx liveChosen dest .put mods cause
@@ -108,7 +108,7 @@ namespace Game
         g := g.record (GameEvent.revealed g.turnNumber p liveChosen (cause := some cause))
         g := liveChosen.foldl (fun g id =>
           match g.findObject? id with
-          | some c => g.logMsg s!"{(g.player p).name} reveals {g.name c}"
+          | some c => g.logMsg s!"{g.playerName p} reveals {g.name c}"
           | none => g) g
       let (g1, cs) := g.withBatchReturn (some cause) fun g =>
         execMoveLoopStep g env ctx liveChosen dest .put mods cause
@@ -135,7 +135,7 @@ namespace Game
       else String.intercalate ", " (xs.filterMap fun id => (g.findObject? id).map g.name).toList
     let p1Desc := fmtPile pile1
     let p2Desc := fmtPile pile2
-    g := g.logMsg s!"{(g.player splitter).name} separates the cards into Pile 1 [{p1Desc}] and Pile 2 [{p2Desc}]"
+    g := g.logMsg s!"{g.playerName splitter} separates the cards into Pile 1 [{p1Desc}] and Pile 2 [{p2Desc}]"
     if g.stillInGame pileChooser then
       let defaultAns : BoolDefault := if pile1.size ≥ pile2.size then .accept else .decline
       stack := stack.push (.afterSplitPilePick pile1 pile2 chosenDest otherDest cause)
@@ -143,14 +143,14 @@ namespace Game
         (.chooseBool s!"choose Pile 1 [{p1Desc}] (accept) or Pile 2 [{p2Desc}] (decline)"
           (defaultAns := defaultAns)
           (guard := { subjectPlayer? := some pileChooser }))
-        s!"{(g.player pileChooser).name} chooses one of the piles"
+        s!"{g.playerName pileChooser} chooses one of the piles"
   | .revealObjects p cause remainingPids whoExpr objsExpr count? accumObjs accumPlayers =>
     let liveIds := ids.filter fun id => (g.findObject? id).isSome
     if !liveIds.isEmpty then
       g := g.record (GameEvent.revealed g.turnNumber p liveIds (cause := some cause))
       g := liveIds.foldl (fun g id =>
         match g.findObject? id with
-        | some c => g.logMsg s!"{(g.player p).name} reveals {g.name c}"
+        | some c => g.logMsg s!"{g.playerName p} reveals {g.name c}"
         | none => g) g
     let nextObjs := accumObjs ++ liveIds
     let nextPlayers := if liveIds.isEmpty then accumPlayers else accumPlayers.push p
@@ -176,20 +176,22 @@ namespace Game
           stack := stack.push (.onObjectsChoice (.exileRevealedHand p victim sourceId cause) (some #[id]))
         else if let some ex := g.followMovedToZone? id (· == .exile) then
           g := (g.changeObject ex.id (.exiledBy sourceId)).logMsg
-            s!"{(g.player p).name} exiles {g.name ex} from {(g.player victim).name}'s hand"
+            s!"{g.playerName p} exiles {g.name ex} from {g.playerName victim}'s hand"
       else if let some ex := g.followMovedToZone? id (· == .exile) then
         g := (g.changeObject ex.id (.exiledBy sourceId)).logMsg
-          s!"{(g.player p).name} exiles {g.name ex} from {(g.player victim).name}'s hand"
+          s!"{g.playerName p} exiles {g.name ex} from {g.playerName victim}'s hand"
   | .extrapolateReveal p chooserExpr =>
     match ids with
     | #[a, b] =>
       g := g.record (GameEvent.revealed g.turnNumber p #[a, b]
         (cause := some (g.resolvingOrRuleCause p)))
-      g := g.logMsg s!"{(g.player p).name} reveals {g.name (g.object! a)} and {g.name (g.object! b)}"
+      let nameA := ((g.findObject? a).map g.name).getD ""
+      let nameB := ((g.findObject? b).map g.name).getD ""
+      g := g.logMsg s!"{g.playerName p} reveals {nameA} and {nameB}"
       let env := interpEnv g ctx
       let choosers := (EvalExpr.evalPlayer g env chooserExpr).filter g.stillInGame
-      if choosers.size == 1 then
-        let oppId := choosers[0]!
+      if h1 : choosers.size = 1 then
+        let oppId := choosers[0]'(by omega)
         g := g.beginResolutionChoice oppId
           (.chooseObjects {
             candidates := #[a, b]
@@ -199,11 +201,11 @@ namespace Game
             action := .extrapolatePick p
             subjectPlayer? := some p
           })
-          s!"{(g.player oppId).name} chooses one of them"
+          s!"{g.playerName oppId} chooses one of them"
       else if choosers.size > 1 then
         g := g.beginResolutionChoice p
           (.chooseOption (.player choosers none "choose an opponent to choose one of the revealed cards"))
-          s!"{(g.player p).name} chooses an opponent to choose one of the revealed cards"
+          s!"{g.playerName p} chooses an opponent to choose one of the revealed cards"
         stack := stack.push (.afterChooseExtrapolateOpponent p a b)
     | _ => pure ()
   | .sequentialPickStep chooser owner remaining picks rest cause =>
@@ -325,7 +327,7 @@ namespace Game
             g.record (GameEvent.revealed g.turnNumber chooser #[o.id] (cause := some effCause))
           else g
         g.record (GameEvent.beheld g.turnNumber chooser quality (cause := effCause))
-      g := g.logMsg s!"{(g.player chooser).name} beholds a {quality}"
+      g := g.logMsg s!"{g.playerName chooser} beholds a {quality}"
       if g.currentResolvingContext?.isSome then
         let id : EffectId := ⟨max 1 g.nextEffectId⟩
         g := g.change (.nextEffectId (id.raw + 1))
@@ -334,7 +336,7 @@ namespace Game
         queue := #[onYes]; pc := 0
     | none =>
       if g.stillInGame chooser then
-        g := g.logMsg s!"{(g.player chooser).name} does not behold a {quality}"
+        g := g.logMsg s!"{g.playerName chooser} does not behold a {quality}"
       if onNo != .noop then
         queue := #[onNo]; pc := 0
   | .modifyCountersObjects mode cause =>
@@ -370,7 +372,7 @@ namespace Game
         if !mayNewTargets || targetedCopies.isEmpty then g1
         else
           g1.beginResolutionChoice copier (.retargetStackObjects targetedCopies 0 #[] true)
-            s!"{(g1.player copier).name} may choose new targets for the copies"
+            s!"{g1.playerName copier} may choose new targets for the copies"
   | .onePerTypeKeep chooser victim allCands remTypes kept cause =>
     let kept' := ids.foldl (fun acc id => if acc.contains id then acc else acc.push id) kept
     let (g1, cs) := stepOnePerTypeKeep g chooser victim allCands remTypes kept' cause
@@ -404,11 +406,11 @@ namespace Game
       allChosen := allChosen.push (prevP, picked)
   let mut rem := rest
   let mut prompted := false
-  while !rem.isEmpty && !prompted do
-    let pid := rem[0]!
+  while !prompted do
+    let some pid := rem[0]? | break
     rem := rem.extract 1 rem.size
     if g.stillInGame pid then
-      let eligible := (g.player pid).hand.filter fun id =>
+      let eligible := (((g.findPlayer? pid).map (·.hand)).getD #[]).filter fun id =>
         (g.findObject? id).any (fun o => isDiscardableCard o && g.isCreature o)
       if !eligible.isEmpty then
         stack := stack.push (.collectPlayersChoice mode (some pid) rem allChosen)
@@ -421,7 +423,7 @@ namespace Game
             action := .resumeInterp
             liveZone? := some .hand
           })
-          s!"{(g.player pid).name} may put any number of creature cards from their hand onto the battlefield"
+          s!"{g.playerName pid} may put any number of creature cards from their hand onto the battlefield"
         prompted := true
   if !prompted then
     let allIds := allChosen.foldl (fun acc (_, ids) => acc ++ ids) #[]
@@ -452,11 +454,11 @@ namespace Game
       allChosen := allChosen.push (prevP, picked)
   let mut rem := rest
   let mut prompted := false
-  while !rem.isEmpty && !prompted do
-    let pid := rem[0]!
+  while !prompted do
+    let some pid := rem[0]? | break
     rem := rem.extract 1 rem.size
     if g.stillInGame pid then
-      let eligible := (g.player pid).hand.filter fun id =>
+      let eligible := (((g.findPlayer? pid).map (·.hand)).getD #[]).filter fun id =>
         (g.findObject? id).any fun o =>
           isDiscardableCard o && EvalExpr.evalObjectPred g env (.live o) pred
       if !eligible.isEmpty && maxPer > 0 then
@@ -474,7 +476,7 @@ namespace Game
             action := .resumeInterp
             liveZone? := some .hand
           })
-          s!"{(g.player pid).name} may put a card from their hand onto the battlefield"
+          s!"{g.playerName pid} may put a card from their hand onto the battlefield"
         prompted := true
   if !prompted then
     let allIds := allChosen.foldl (fun acc (_, ids) => acc ++ ids) #[]
@@ -507,12 +509,12 @@ namespace Game
     if g.stillInGame prevP && !picked.isEmpty then
       if isDamager then
         if let some o := picked[0]?.bind g.findObject? then
-          g := g.logMsg s!"{(g.player prevP).name} chooses {g.name o}"
+          g := g.logMsg s!"{g.playerName prevP} chooses {g.name o}"
       allChosen := allChosen.push (prevP, picked)
   let mut rem := rest
   let mut prompted := false
-  while !rem.isEmpty && !prompted do
-    let pid := rem[0]!
+  while !prompted do
+    let some pid := rem[0]? | break
     rem := rem.extract 1 rem.size
     if g.stillInGame pid then
       let cands : Array ObjectId :=
@@ -529,10 +531,10 @@ namespace Game
             !g.cantSacrificeObject pid o && EvalExpr.evalObjectPred g env (.live o) pred).map (·.id)
       if cands.isEmpty then
         if allowEmptyMsg then
-          g := g.logMsg (if isDamager then s!"{(g.player pid).name} controls no creature that dealt combat damage this turn"
-            else s!"{(g.player pid).name} has no creature to sacrifice")
-      else if isDamager && cands.size == 1 then
-        allChosen := allChosen.push (pid, #[cands[0]!])
+          g := g.logMsg (if isDamager then s!"{g.playerName pid} controls no creature that dealt combat damage this turn"
+            else s!"{g.playerName pid} has no creature to sacrifice")
+      else if h1 : isDamager = true ∧ cands.size = 1 then
+        allChosen := allChosen.push (pid, #[cands[0]'(by omega)])
       else
         stack := stack.push (.collectPlayersChoice mode (some pid) rem allChosen)
         let prompt :=
@@ -540,10 +542,10 @@ namespace Game
           else if isNontoken then "sacrifice a nontoken creature: choose <id>"
           else "sacrifice a creature"
         let logMsg :=
-          if isDamager then s!"{(g.player pid).name} chooses a creature that dealt combat damage to sacrifice"
-          else if isNontoken then s!"{(g.player pid).name} sacrifices a nontoken creature"
-          else if createBeastFor?.isSome then s!"{(g.player pid).name} sacrifices a creature"
-          else s!"{(g.player pid).name} must sacrifice a creature"
+          if isDamager then s!"{g.playerName pid} chooses a creature that dealt combat damage to sacrifice"
+          else if isNontoken then s!"{g.playerName pid} sacrifices a nontoken creature"
+          else if createBeastFor?.isSome then s!"{g.playerName pid} sacrifices a creature"
+          else s!"{g.playerName pid} must sacrifice a creature"
         g := g.beginResolutionChoice pid
           (.chooseObjects {
             candidates := cands
@@ -597,8 +599,8 @@ namespace Game
       allChosen := allChosen.push (prevP, picked)
   let mut rem := rest
   let mut prompted := false
-  while !rem.isEmpty && !prompted do
-    let pid := rem[0]!
+  while !prompted do
+    let some pid := rem[0]? | break
     rem := rem.extract 1 rem.size
     if g.stillInGame pid then
       let handObjs : Array GameObject :=
@@ -618,7 +620,7 @@ namespace Game
       let hand := handObjs.map (·.id)
       if hi == 0 || hand.isEmpty then
         if hand.isEmpty then
-          g := g.logMsg s!"{(g.player pid).name} has no cards to discard"
+          g := g.logMsg s!"{g.playerName pid} has no cards to discard"
         allChosen := allChosen.push (pid, #[])
       else if hand.size ≤ lo then
         allChosen := allChosen.push (pid, hand)
@@ -630,9 +632,9 @@ namespace Game
           else if lo == hiEff then s!"discard {lo} cards"
           else s!"discard {lo} to {hiEff} card(s)"
         let logMsg :=
-          if canDecline then s!"{(g.player pid).name} may discard up to {hiEff} card(s)"
-          else if lo == hiEff then s!"{(g.player pid).name} discards {lo} cards"
-          else s!"{(g.player pid).name} chooses {lo} to {hiEff} card(s) to discard"
+          if canDecline then s!"{g.playerName pid} may discard up to {hiEff} card(s)"
+          else if lo == hiEff then s!"{g.playerName pid} discards {lo} cards"
+          else s!"{g.playerName pid} chooses {lo} to {hiEff} card(s) to discard"
         stack := stack.push (.collectPlayersChoice mode (some pid) rem allChosen)
         g := g.beginResolutionChoice pid
           (.chooseObjects {
@@ -673,18 +675,18 @@ namespace Game
     if deliveredBool? == some true then
       allChosen := allChosen.push (prevP, #[])
     else if g.stillInGame prevP then
-      g := g.logMsg s!"{(g.player prevP).name} keeps their hand"
+      g := g.logMsg s!"{g.playerName prevP} keeps their hand"
   let mut rem := rest
   let mut prompted := false
-  while !rem.isEmpty && !prompted do
-    let pid := rem[0]!
+  while !prompted do
+    let some pid := rem[0]? | break
     rem := rem.extract 1 rem.size
     if g.stillInGame pid then
       stack := stack.push (.collectPlayersChoice mode (some pid) rem allChosen)
       g := g.beginResolutionChoice pid
         (.chooseBool s!"may discard your hand and draw {drawCount} cards (accept), or decline"
           (defaultAns := .decline))
-        s!"{(g.player pid).name} may discard their hand and draw {drawCount} cards"
+        s!"{g.playerName pid} may discard their hand and draw {drawCount} cards"
       prompted := true
   if !prompted then
     let acceptedLiving := (allChosen.map Prod.fst).filter g.stillInGame
@@ -709,7 +711,7 @@ namespace Game
   | .worldsAfterPut exiledVar validChosen =>
     for (cid, owner, name) in validChosen do
       if (g.followMovedToZone? cid (· == .battlefield)).isSome then
-        g := g.logMsg s!"{(g.player owner).name} puts {name} onto the battlefield"
+        g := g.logMsg s!"{g.playerName owner} puts {name} onto the battlefield"
     let exiled := (g.currentStepEnv.find? (·.1 == exiledVar)).map (·.2.objects) |>.getD #[]
     let stillExiled := exiled.filter fun id => (g.findObject? id).any (·.zone == .exile)
     g := g.change (.bindStepOutcome exiledVar {
@@ -784,8 +786,8 @@ namespace Game
     if (g.followMovedToZone? cardId (· == .hand destOwner)).isSome then
       let destDesc :=
         if destOwner == controller then "their hand"
-        else s!"{(g.player destOwner).name}'s hand"
-      g := g.logMsg s!"{(g.player controller).name} explores and puts {cardName} into {destDesc}"
+        else s!"{g.playerName destOwner}'s hand"
+      g := g.logMsg s!"{g.playerName controller} explores and puts {cardName} into {destDesc}"
   | .exploreOfferGraveyard controller cardId cause? =>
     g := g.offerExploreMayGraveyard controller cardId (cause := cause?)
   | .afterExploreLoop remainingIds cause =>
@@ -1034,7 +1036,7 @@ namespace Game
     | .flipCoin flipper onWin onLose _ =>
       if g.stillInGame flipper then
         let won := chosenIdx?.getD 0 == 0
-        g := g.logMsg s!"{(g.player flipper).name} flips a coin and {if won then "wins" else "loses"} the flip"
+        g := g.logMsg s!"{g.playerName flipper} flips a coin and {if won then "wins" else "loses"} the flip"
         let ov : StepOutcome := { players := #[flipper], succeeded := won }
         let (g2, st') := deliverStepOutcomeOverride g stack ov
         g := g2; stack := st'
@@ -1046,7 +1048,7 @@ namespace Game
         let res := chosenIdx?.getD 0 + 1
         let odd' := oddAcc + (if res % 2 == 1 then 1 else 0)
         let even' := evenAcc + (if res % 2 == 0 then 1 else 0)
-        g := g.logMsg s!"{(g.player roller).name} rolls a {sides}-sided die and gets {res}"
+        g := g.logMsg s!"{g.playerName roller} rolls a {sides}-sided die and gets {res}"
         if remaining > 0 then
           g := g.changes #[
             .pending (.resolveRandom (.chooseIndex sides)),
@@ -1076,18 +1078,18 @@ namespace Game
         let mut paused := false
         for idx in [0:restAtts.size] do
           if !paused then
-            let aid := restAtts[idx]!
-            if let some liveAtt := (g.findObject? aid).filter (·.isOnBattlefield) then
-              let legal := candidates.filter (fun q => g.stillInGame q && g.auraObjCanEnchantPlayer q liveAtt)
-              if legal.size == 1 then
-                g := g.attachAuraToPlayer liveAtt legal[0]! (cause := some cause)
-              else if legal.size > 1 then
-                let rem := restAtts.extract (idx + 1) restAtts.size
-                g := g.changes #[
-                  .pending (.resolveRandom (.chooseIndex legal.size)),
-                  .afterRandom (.continueInterpreter ctx.controller)]
-                stack := stack.push (.afterRandomIndex (.attachAuraToRandomPlayer liveAtt.id legal rem whoExpr cause))
-                paused := true
+            if let some aid := restAtts[idx]? then
+              if let some liveAtt := (g.findObject? aid).filter (·.isOnBattlefield) then
+                let legal := candidates.filter (fun q => g.stillInGame q && g.auraObjCanEnchantPlayer q liveAtt)
+                if h1 : legal.size = 1 then
+                  g := g.attachAuraToPlayer liveAtt (legal[0]'(by omega)) (cause := some cause)
+                else if legal.size > 1 then
+                  let rem := restAtts.extract (idx + 1) restAtts.size
+                  g := g.changes #[
+                    .pending (.resolveRandom (.chooseIndex legal.size)),
+                    .afterRandom (.continueInterpreter ctx.controller)]
+                  stack := stack.push (.afterRandomIndex (.attachAuraToRandomPlayer liveAtt.id legal rem whoExpr cause))
+                  paused := true
   | .repeatWhileCheck v cond step maxIter =>
     let env := interpEnv g ctx
     if maxIter > 0 && EvalExpr.evalCondition g env cond then
@@ -1105,10 +1107,10 @@ namespace Game
       match deliveredChoice? with
       | some 0 =>
         vA := vA.push voter
-        g := g.logMsg s!"{(g.player voter).name} votes for {optA}"
+        g := g.logMsg s!"{g.playerName voter} votes for {optA}"
       | some _ =>
         vB := vB.push voter
-        g := g.logMsg s!"{(g.player voter).name} votes for {optB}"
+        g := g.logMsg s!"{g.playerName voter} votes for {optB}"
       | none => pure ()
     let livingRem := remainingVoters.filter g.stillInGame
     if let some nextVoter := livingRem[0]? then
@@ -1117,7 +1119,7 @@ namespace Game
       g := g.beginResolutionChoice nextVoter
         (.chooseOption (.mode (.interp false optA none false 0) #[0, 1]
           s!"vote for {optA} (mode 0) or {optB} (mode 1)"))
-        s!"{(g.player nextVoter).name} votes for {optA} or {optB}"
+        s!"{g.playerName nextVoter} votes for {optA} or {optB}"
     else
       if !vB.isEmpty && onB != .noop then
         stack := stack.push (.forEachPlayerRest v vB onB)
@@ -1137,7 +1139,7 @@ namespace Game
           queue := #[onNo]; pc := 0
     else
       if g.stillInGame payer then
-        g := g.logMsg s!"{(g.player payer).name} pays 0 life"
+        g := g.logMsg s!"{g.playerName payer} pays 0 life"
       if onNo != .noop then
         queue := #[onNo]; pc := 0
   | _ => pure ()
@@ -1391,7 +1393,7 @@ namespace Game
           action := .extrapolatePick rev
           subjectPlayer? := some rev
         })
-        s!"{(g.player oppId).name} chooses one of them"
+        s!"{g.playerName oppId} chooses one of them"
       (g1, { ctx, queue, pc, stack })
     | none => (g, { ctx, queue, pc, stack })
   | .afterSplitPilePick pile1 pile2 chosenDest otherDest cause choosePile1? =>
@@ -1399,7 +1401,7 @@ namespace Game
     let chosenPile := (if pickedPile1 then pile1 else pile2).filter fun id => (g.findObject? id).isSome
     let otherPile := (if pickedPile1 then pile2 else pile1).filter fun id => (g.findObject? id).isSome
     if !chosenPile.isEmpty || !otherPile.isEmpty then
-      let g := g.logMsg s!"{(g.player ctx.controller).name} chooses Pile {if pickedPile1 then 1 else 2}"
+      let g := g.logMsg s!"{g.playerName ctx.controller} chooses Pile {if pickedPile1 then 1 else 2}"
       let env := interpEnv g ctx
       let stack := if !otherPile.isEmpty then stack.push (.afterMoveLoop otherPile otherDest .put {} cause) else stack
       if !chosenPile.isEmpty then

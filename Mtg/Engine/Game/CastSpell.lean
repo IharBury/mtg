@@ -184,8 +184,8 @@ private structure CastSpellPermResolution where
       let needsSelfExtraDisc := singleSelfGyExtraSpec?.any fun cs =>
         cs.items.any fun | .discard .. => true | _ => false
       (true, none, needsSelfExtraDisc)
-    else if fbOnly.size == 1 then
-      let cs := fbOnly[0]!
+    else if h1 : fbOnly.size = 1 then
+      let cs := fbOnly[0]'(by omega)
       (true, some cs, Game.flashbackRequiresDiscard cs)
     else
       (false, none, false)
@@ -240,13 +240,13 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     if asAdventure || asBackFace then
       { rawFace with keywords := KeywordAbility.merge rawFace.keywords grantedSpellKws }
     else { bc with keywords := KeywordAbility.merge (g.currentKeywords card) grantedSpellKws }
-  let pl := g.player p
+  let pName := g.playerName p
   let (sneakCost, chosenBeamMeUpCost) ←
     validateCastSpellSpecialCosts g p evalCard rawFace kwFace sneakAttacker beamMeUpCreature
   let res ←
     resolveCastSpellPermissions g p evalCard rawFace kwFace asAdventure sneakAttacker sneakCost chosenBeamMeUpCost
   let fromTop :=
-    card.zone == .library p && (g.player p).library.back? == some id
+    card.zone == .library p && ((g.findPlayer? p).bind (·.library.back?)) == some id
   let prepSrc := res.origPerm.bind (·.prepareSource)
   let way : CastWay :=
     if prepSrc.isSome then .alternative "prepare"
@@ -290,7 +290,7 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     needsDiscardCard := res.needsFlashbackDiscard
     alternativeCost := res.altCost
     payLifeWhenPerm := true
-    beginCastingLog? := some s!"{pl.name} begins casting {rawFace.name}"
+    beginCastingLog? := some s!"{pName} begins casting {rawFace.name}"
     drainResCast := true
   }
   return g'
@@ -301,7 +301,7 @@ def announceMode (g : Game) (p : PlayerId) (mode : Nat) : Except String Game := 
   match g.pending with
   | .chooseMode caster =>
     if caster != p then
-      throw s!"Only {(g.player caster).name} may choose a mode (CR 601.2b)"
+      throw s!"Only {g.playerName caster} may choose a mode (CR 601.2b)"
     let some prop := g.proposedSpell
       | throw "No spell or ability is waiting for a mode (CR 601.2b)"
     match prop.kind with
@@ -324,10 +324,10 @@ def announceMode (g : Game) (p : PlayerId) (mode : Nat) : Except String Game := 
           g.change (.proposedSpell (some { prop with targetSpecOverride := nextOverride }))
         else g
       let g := g.logMsg
-        s!"{(g.player p).name} chooses a mode: {rawChosen.toNotation} (CR 601.2b)"
+        s!"{g.playerName p} chooses a mode: {rawChosen.toNotation} (CR 601.2b)"
       if chosen.requiresTarget then
         let g := g.change (.pending (.chooseTargets p))
-        return g.logMsg s!"{(g.player p).name} must choose a target (CR 601.2c)"
+        return g.logMsg s!"{g.playerName p} must choose a target (CR 601.2c)"
       return g.afterTargetsChosen
     | .spell =>
       let some spell := g.findObject? prop.spellId | throw "The spell left the stack"
@@ -355,19 +355,19 @@ def announceMode (g : Game) (p : PlayerId) (mode : Nat) : Except String Game := 
       -- CR 700.17: facing a dilemma occurs once per modal spell/ability when one or more modes are chosen.
       let g := if chosen.isEmpty then g.record (GameEvent.facedDilemma g.turnNumber p (source? := some spell.id)) else g
       let g := g.logMsg
-        s!"{(g.player p).name} chooses mode {mode + 1} ({effect.toNotation}) (CR 601.2b)"
+        s!"{g.playerName p} chooses mode {mode + 1} ({effect.toNotation}) (CR 601.2b)"
       let chosen := chosen.push mode
       let more := (List.range effModes.size).any (fun i =>
-        !chosen.contains i && g.modeIsChoosable p effModes[i]! (some spell.id))
+        !chosen.contains i && (effModes[i]?).any (fun m => g.modeIsChoosable p m (some spell.id)))
       let minModes := g.minModesFor p face
       let maxModes := g.maxModesFor p face
       if chosen.size < maxModes && more then
         let g := g.change (.pending (.chooseMode p))
         let promptMsg :=
           if chosen.size < minModes then
-            s!"{(g.player p).name} must choose another mode (CR 700.2)"
+            s!"{g.playerName p} must choose another mode (CR 700.2)"
           else
-            s!"{(g.player p).name} may choose another mode, or decline (CR 700.2)"
+            s!"{g.playerName p} may choose another mode, or decline (CR 700.2)"
         return g.logMsg promptMsg
       if chosen.size < minModes then
         return (← g.reverseProposedSpell? (resumeContinuation := true))
@@ -382,16 +382,16 @@ def announceX (g : Game) (p : PlayerId) (x : Nat) : Except String Game := do
   match g.pending with
   | .chooseX caster =>
     if caster != p then
-      throw s!"Only {(g.player caster).name} may choose a value for X (CR 601.2b)"
+      throw s!"Only {g.playerName caster} may choose a value for X (CR 601.2b)"
     let some prop := g.proposedSpell
       | throw "No spell or ability is waiting for X (CR 601.2b)"
-    let some _obj := g.findObject? prop.spellId
+    let some obj := g.findObject? prop.spellId
       | throw "The spell or ability left the stack"
     if !g.sourceStillPayable prop then
       return (← g.reverseProposedSpell? (resumeContinuation := true))
     if prop.kind == .spell then
       if let some mx := prop.maxCastManaValue? then
-        let stackFace := g.baseCard (g.object! prop.spellId)
+        let stackFace := g.baseCard obj
         if (stackFace.manaCost.substituteX x).manaValue > mx then
           throw s!"The resulting spell's mana value can't exceed {mx} (CR 701.57a)"
     let g := g.record (GameEvent.announced g.turnNumber prop.spellId (x := some x))
@@ -411,17 +411,17 @@ def announceX (g : Game) (p : PlayerId) (x : Nat) : Except String Game := do
       | .activatedAbility, some ab, src =>
         g.activationManaCost p ab (source := src) (chosenX := some x)
       | .spell, _, _ =>
-        let spell := g.object! prop.spellId
+        let spell := (g.findObject? prop.spellId).getD obj
         (prop.effectiveFaceAndCost g spell).2
       | _, _, _ => prop.cost.substituteX x
     let extraChanges : Array ProposalChange :=
       if prop.kind == .spell && prop.origPerm.any (·.payLifeEqualManaValue) then
-        #[.payLife (g.objectManaValue (g.object! prop.spellId))]
+        #[.payLife (g.objectManaValue ((g.findObject? prop.spellId).getD obj))]
       else #[]
     let g := g.changeProposals (#[.cost cost] ++ extraChanges)
     let prop := g.proposedSpell.getD prop
     let g := g.logMsg
-      s!"{(g.player p).name} chooses X = {x} (CR 107.3a / 601.2b)"
+      s!"{g.playerName p} chooses X = {x} (CR 107.3a / 601.2b)"
     match prop.kind with
     | .activatedAbility =>
       return g.advanceProposalWindow .afterX
@@ -448,7 +448,7 @@ def announceTargetChoices (g : Game) (p : PlayerId)
   match g.pending with
   | .chooseTargets caster =>
     if caster != p then
-      throw s!"Only {(g.player caster).name} may choose targets (CR 601.2c)"
+      throw s!"Only {g.playerName caster} may choose targets (CR 601.2c)"
     let some obj := g.objectAwaitingTargets | throw "No spell is waiting for a target (CR 601.2c)"
     if choices.isEmpty then
       throw "Choose a target (CR 601.2c)"
@@ -467,8 +467,10 @@ def announceTargetChoices (g : Game) (p : PlayerId)
         throw (if isDamage then "All damage has already been divided (CR 601.2d)"
           else s!"All {unitNoun} have already been divided (CR 601.2d)")
       let assignments : Array (Target × Nat) ←
-        if choices.size == 1 && choices[0]!.2.isNone then
-          pure #[(choices[0]!.1, total)]
+        if h1 : choices.size = 1 then
+          match choices[0]'(by omega) with
+          | (t, none) => pure #[(t, total)]
+          | (t, some n) => pure #[(t, n)]
         else if choices.any (fun c => c.2.isNone) then
           throw (if isDamage then "Each target must be assigned a damage amount (CR 601.2d)"
             else "Each target must be assigned a counter amount (CR 601.2d)")
@@ -505,9 +507,9 @@ def announceTargetChoices (g : Game) (p : PlayerId)
         g := g.logMsg <|
           match kind with
           | .damage =>
-            s!"{(g.player p).name} chooses {g.targetLogName t} to be dealt {n} damage (CR 601.2d)"
+            s!"{g.playerName p} chooses {g.targetLogName t} to be dealt {n} damage (CR 601.2d)"
           | .counters ck =>
-            s!"{(g.player p).name} chooses {g.targetLogName t} to get {ck.countersPhrase n} (CR 601.2d)"
+            s!"{g.playerName p} chooses {g.targetLogName t} to get {ck.countersPhrase n} (CR 601.2d)"
       if g.proposedSpell.any (·.spellId == obj.id) then
         return g.afterTargetsChosen
       return g.afterTriggerTargetsChosen
@@ -540,7 +542,7 @@ def announceTargetChoices (g : Game) (p : PlayerId)
         let mut g := g.setStackEntryTargets obj.id targets
         for t in targets do
           g := g.logMsg
-            s!"{(g.player p).name} chooses {g.targetLogName t} as a target (CR 601.2c)"
+            s!"{g.playerName p} chooses {g.targetLogName t} as a target (CR 601.2c)"
         if g.proposedSpell.any (·.spellId == obj.id) then
           return g.afterTargetsChosen
         return g.afterTriggerTargetsChosen
@@ -567,7 +569,7 @@ def announceTargetChoices (g : Game) (p : PlayerId)
       g := g.setStackEntryTargets obj.id curTargets
       for (t, _) in choices do
         g := g.logMsg
-          s!"{(g.player p).name} chooses {g.targetLogName t} as a target (CR 601.2c)"
+          s!"{g.playerName p} chooses {g.targetLogName t} as a target (CR 601.2c)"
       if g.currentTargetSlot obj < spec.totalPositions then
         return (g.markTargetsAnnounced obj.id false).change (.pending (.chooseTargets p))
       if g.proposedSpell.any (·.spellId == obj.id) then

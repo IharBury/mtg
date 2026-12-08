@@ -43,7 +43,7 @@ def hasUniqueManaPayment (g : Game) : Bool :=
                     (hasImprovise && g.isArtifact o && prop.cost.genericCount > 0)))
       if canConvokeOrImprovise then false
       else
-        let pool := (g.player p).manaPool
+        let pool := ((g.findPlayer? p).map (·.manaPool)).getD {}
         let spend := g.proposedManaSpend prop
         let sources := g.manaSourcesForProposed p prop
         let interest := spellManaSpentInterest g spend (some prop)
@@ -56,11 +56,11 @@ def hasUniqueManaPayment (g : Game) : Bool :=
         match pool.payUnits? prop.cost spend with
         | some (_, spent0) =>
           let handManaObjs :=
-            (g.player p).hand.filterMap fun id =>
+            (((g.findPlayer? p).map (·.hand)).getD #[]).filterMap fun id =>
               (g.findObject? id).bind fun o =>
                 if !(g.activatedAbilitiesOf o).isEmpty then some o else none
           let gyManaObjs :=
-            (g.player p).graveyard.filterMap fun id =>
+            (((g.findPlayer? p).map (·.graveyard)).getD #[]).filterMap fun id =>
               (g.findObject? id).bind fun o =>
                 if !(g.activatedAbilitiesOf o).isEmpty then some o else none
           let manaObjs := g.permanentsOf p ++ handManaObjs ++ gyManaObjs

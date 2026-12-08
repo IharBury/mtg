@@ -22,10 +22,11 @@ def deliverRandomObject (g : Game) (chosenId? : Option ObjectId) : Game :=
     let mut i := g.tasks.size
     while i > 0 do
       i := i - 1
-      if let .interp st := g.tasks[i]! then
-        if let some (.afterRandomObject act _) := st.stack.back? then
-          let st' := { st with stack := st.stack.pop.push (.afterRandomObject act chosenId?) }
-          return g.change (.setTasks (g.tasks.set! i (.interp st')))
+      if hi : i < g.tasks.size then
+        if let .interp st := g.tasks[i]'hi then
+          if let some (.afterRandomObject act _) := st.stack.back? then
+            let st' := { st with stack := st.stack.pop.push (.afterRandomObject act chosenId?) }
+            return g.change (.setTasks (g.tasks.set i (.interp st') hi))
     return g
 
 private abbrev ReplayStepState :=
@@ -272,9 +273,9 @@ private def ensurePayloadCause (minPostCkptEffId : Nat) (ro : ObjectId → Objec
   | .materializeObject obj libPos isInitial =>
     let objDeparted :=
       obj.zone != .ante &&
-        ((gCur.player obj.owner).leftTheGame ||
+        ((gCur.findPlayer? obj.owner).any (·.leftTheGame) ||
           ((obj.zone == .stack || obj.zone == .battlefield) &&
-            obj.controller.any (fun c => (gCur.player c).leftTheGame)))
+            obj.controller.any (fun c => (gCur.findPlayer? c).any (·.leftTheGame))))
     if objDeparted then st
     else
       let matIds' := if matIds.contains obj.id then matIds else matIds.push obj.id
@@ -307,9 +308,8 @@ private def ensurePayloadCause (minPostCkptEffId : Nat) (ro : ObjectId → Objec
     else
       let nextRulesCid? : Option EffectId := Id.run do
         for j in [fullIdx + 1 : fullKeptStream.size] do
-          match fullKeptStream[j]!.2 with
-          | .rules _ _ nextCause _ => return nextCause.oneShotEffectId?
-          | _ => pure ()
+          if let some (_, .rules _ _ nextCause _) := fullKeptStream[j]? then
+            return nextCause.oneShotEffectId?
         return none
       match nextRulesCid? with
       | some cid =>
@@ -328,7 +328,7 @@ private def ensurePayloadCause (minPostCkptEffId : Nat) (ro : ObjectId → Objec
   | .pushStack se =>
     let objId' := ro se.objectId
     if !((gCur.findObject? objId').any (·.zone == .stack) &&
-        !(gCur.player se.controller).leftTheGame) then
+        !(gCur.findPlayer? se.controller).any (·.leftTheGame)) then
       st
     else
       let (gCur1, se', effRev1) := ensureStackEntry minPostCkptEffId ro gCur effRev se
@@ -348,9 +348,9 @@ private def ensurePayloadCause (minPostCkptEffId : Nat) (ro : ObjectId → Objec
     (gCur.record (.engine t (.pendingBlockerAssignments asgns')), liveMap, effRev, matIds)
   | .priority nextP =>
     let gNext :=
-      if fromAction || (gCur.player gCur.priority).leftTheGame then
+      if fromAction || (gCur.findPlayer? gCur.priority).any (·.leftTheGame) then
         let nextP' :=
-          if (gCur.player nextP).leftTheGame && !gCur.livingPlayers.isEmpty then
+          if (gCur.findPlayer? nextP).any (·.leftTheGame) && !gCur.livingPlayers.isEmpty then
             gCur.nextLiving nextP
           else nextP
         gCur.record (.engine t (.priority nextP'))
@@ -396,12 +396,12 @@ private def ensurePayloadCause (minPostCkptEffId : Nat) (ro : ObjectId → Objec
       match toZ with
       | .outside _ => false
       | .library p | .hand p | .graveyard p =>
-        (gCur.player p).leftTheGame || (gCur.player after.owner).leftTheGame
+        (gCur.findPlayer? p).any (·.leftTheGame) || (gCur.findPlayer? after.owner).any (·.leftTheGame)
       | .battlefield | .stack =>
-        (gCur.player after.owner).leftTheGame ||
-          after.controller.any (fun c => (gCur.player c).leftTheGame)
+        (gCur.findPlayer? after.owner).any (·.leftTheGame) ||
+          after.controller.any (fun c => (gCur.findPlayer? c).any (·.leftTheGame))
       | .exile | .command | .ante =>
-        (gCur.player after.owner).leftTheGame
+        (gCur.findPlayer? after.owner).any (·.leftTheGame)
     if destDeparted then
       st
     else
@@ -445,8 +445,8 @@ private def ensurePayloadCause (minPostCkptEffId : Nat) (ro : ObjectId → Objec
     ReplayStepState :=
   let (gCur, liveMap, effRev, matIds) := st
   let ro := replayRoWith revMap liveMap gCur
-  if (gCur.player obj.owner).leftTheGame || (gCur.player ctrl).leftTheGame ||
-      obj.controller.any (fun c => (gCur.player c).leftTheGame) then
+  if (gCur.findPlayer? obj.owner).any (·.leftTheGame) || (gCur.findPlayer? ctrl).any (·.leftTheGame) ||
+      obj.controller.any (fun c => (gCur.findPlayer? c).any (·.leftTheGame)) then
     st
   else
     let (cause', effRev1) := ensureRulesCause minPostCkptEffId ro gCur effRev cause
@@ -523,7 +523,7 @@ private def ensurePayloadCause (minPostCkptEffId : Nat) (ro : ObjectId → Objec
   | .shuffled p newOrder =>
     let (cause', effRev1) := ensureRulesCause minPostCkptEffId ro gCur effRev cause
     let mappedOrder := newOrder.map ro
-    let curLib := (gCur.player p).library
+    let curLib := ((gCur.findPlayer? p).map (·.library)).getD #[]
     let kept := mappedOrder.filter curLib.contains
     let missing := curLib.filter (!kept.contains ·)
     (gCur.record (.rules t (.player (.shuffled p (kept ++ missing))) cause' batch), liveMap, effRev1, matIds)
@@ -546,11 +546,11 @@ private def ensurePayloadCause (minPostCkptEffId : Nat) (ro : ObjectId → Objec
       let (cause', effRev1) := ensureRulesCause minPostCkptEffId ro gCur effRev cause
       (gCur.record (.rules t (.player (.lookedAt p validIds)) cause' batch), liveMap, effRev1, matIds)
   | .becameMonarch heir prev =>
-    if (gCur.player heir).leftTheGame && gCur.livingPlayers.isEmpty then st
+    if (gCur.findPlayer? heir).any (·.leftTheGame) && gCur.livingPlayers.isEmpty then st
     else
       let (cause', effRev1) := ensureRulesCause minPostCkptEffId ro gCur effRev cause
       let gNext :=
-        if (gCur.player heir).leftTheGame then
+        if (gCur.findPlayer? heir).any (·.leftTheGame) then
           let heir' :=
             if gCur.stillInGame gCur.activePlayer && gCur.activePlayer != heir then
               gCur.activePlayer
@@ -563,7 +563,7 @@ private def ensurePayloadCause (minPostCkptEffId : Nat) (ro : ObjectId → Objec
           gCur.record (.rules t (.player (.becameMonarch heir prev)) cause' batch)
       (gNext, liveMap, effRev1, matIds)
   | .manaAdded p units =>
-    if (gCur.player p).leftTheGame then st
+    if (gCur.findPlayer? p).any (·.leftTheGame) then st
     else
       let (cause', effRev1) := ensureRulesCause minPostCkptEffId ro gCur effRev cause
       let pe' := PlayerEvent.manaAdded p (units.map (fun u => { u with source := u.source.map ro }))
@@ -651,7 +651,7 @@ private def ensurePayloadCause (minPostCkptEffId : Nat) (ro : ObjectId → Objec
   let ro := replayRoWith revMap liveMap gCur
   match ce with
   | .abilityActivated ability source player kind =>
-    if (gCur.player player).leftTheGame then st
+    if (gCur.findPlayer? player).any (·.leftTheGame) then st
     else
       let (cause', effRev1) := ensureRulesCause minPostCkptEffId ro gCur effRev cause
       let source' := remapProposalEventObj ro source
@@ -698,7 +698,7 @@ private def ensurePayloadCause (minPostCkptEffId : Nat) (ro : ObjectId → Objec
   | .triggerQueue tqe =>
     match tqe with
     | .putOnStack stackObj source ctrl spec =>
-      if (gCur.player ctrl).leftTheGame then st
+      if (gCur.findPlayer? ctrl).any (·.leftTheGame) then st
       else
         let source' := remapProposalEventObj ro source
         let (gCur1, spec', effRev1) := ensureStackTriggerSpec minPostCkptEffId ro gCur effRev spec
@@ -717,7 +717,7 @@ private def ensurePayloadCause (minPostCkptEffId : Nat) (ro : ObjectId → Objec
   | .stackObject soe =>
     match soe with
     | .copied original copy ctrl =>
-      if (gCur.player ctrl).leftTheGame then st
+      if (gCur.findPlayer? ctrl).any (·.leftTheGame) then st
       else
         let (cause', effRev1) := ensureRulesCause minPostCkptEffId ro gCur effRev cause
         let original' := ro original
@@ -784,7 +784,7 @@ private def ensurePayloadCause (minPostCkptEffId : Nat) (ro : ObjectId → Objec
   | .delayedTrigger dte =>
     match dte with
     | .created dt =>
-      if (gCur.player dt.controller).leftTheGame then st
+      if (gCur.findPlayer? dt.controller).any (·.leftTheGame) then st
       else
         let (gCur1, dt', effRev1) := ensureDelayedTrigger minPostCkptEffId ro gCur effRev dt
         let (cause', effRev2) := ensureRulesCause minPostCkptEffId ro gCur1 effRev1 cause
@@ -880,7 +880,7 @@ def replayKeptStreamCoreWith (g : Game) (drain : TrampolineDrain) (st : Checkpoi
   let mut materializedIds : Array ObjectId := Id.run do
     let mut ids : Array ObjectId := #[]
     for i in [0:startCursor] do
-      if let (_, .engine _ (.materializeObject obj _ _) _) := fullKeptStream[i]! then
+      if let some (_, .engine _ (.materializeObject obj _ _) _) := fullKeptStream[i]? then
         if !ids.contains obj.id then
           ids := ids.push obj.id
     return ids
@@ -892,7 +892,7 @@ def replayKeptStreamCoreWith (g : Game) (drain : TrampolineDrain) (st : Checkpoi
     if isProposalReplayPaused gAcc then
       break
     let fullIdx0 := idx
-    let (fromAct0, ev0) := fullKeptStream[idx]!
+    let some (fromAct0, ev0) := fullKeptStream[idx]? | break
     match ev0 with
     | .engine .. =>
       let (gNext, l1, e1, m1) :=
@@ -922,7 +922,7 @@ def replayKeptStreamCoreWith (g : Game) (drain : TrampolineDrain) (st : Checkpoi
       idx := idx + 1
       while idx < fullKeptStream.size do
         let fullIdxCur := idx
-        let (fa, nextEv) := fullKeptStream[idx]!
+        let some (fa, nextEv) := fullKeptStream[idx]? | break
         match nextEv with
         | .rules _ _ _ (some bid2) =>
           if bid2 == bid then
@@ -935,7 +935,8 @@ def replayKeptStreamCoreWith (g : Game) (drain : TrampolineDrain) (st : Checkpoi
           let nextRulesMatches : Bool := Id.run do
             let mut j := idx + 1
             while j < fullKeptStream.size do
-              match fullKeptStream[j]!.2 with
+              let some (_, evj) := fullKeptStream[j]? | break
+              match evj with
               | .engine .. => j := j + 1
               | .rules _ _ _ (some bid2) => return bid2 == bid
               | .rules _ _ _ none => return false

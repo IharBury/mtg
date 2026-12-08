@@ -169,7 +169,7 @@ def deliverPayLifeAmount (g : Game) (amt : Nat) : Game :=
     | _ => none
 
 /-- Merge a new `StepOutcome` override into an existing `bindClose` override so
-distinct fields (e.g. tracked `excessDamage` and a later color/subtype/parity/player
+distinct fields (e.g. tracked `excessDamage` and a later color/subtype/parity/name/player
 choice within the same bound step) preserve each other. When `appendObjects` is
 `true`, non-empty `objects` are unioned (preserving order without duplicates) and
 `movedCount` is summed across sequential per-player sub-steps (e.g. multi-player
@@ -201,6 +201,7 @@ def mergeStepOutcomeOverride (prev? : Option StepOutcome) (ov : StepOutcome)
       chosenSubtype? := ov.chosenSubtype? <|> prev.chosenSubtype?
       chosenColor? := ov.chosenColor? <|> prev.chosenColor?
       chosenParity? := ov.chosenParity? <|> prev.chosenParity?
+      chosenName? := ov.chosenName? <|> prev.chosenName?
       chosenKeywords := if ov.chosenKeywords.isEmpty then prev.chosenKeywords else ov.chosenKeywords
       succeeded := prev.succeeded || ov.succeeded }
 
@@ -667,6 +668,62 @@ def appendDepartedManyToTasks (g : Game) (dep : Array PlayerId) : Game :=
 /-- Whether any triggered abilities are waiting to be placed onto the stack (CR 603.3b). -/
 def hasWaitingTriggers (g : Game) : Bool :=
   !g.waitingTriggers.isEmpty
+
+/-! ### Composable Tier-A `HasObject` & `HasPlayer` Lemmas -/
+
+theorem change_materializeObject_hasObject (g : Game) (obj : GameObject)
+    (libPos : Option LibraryPosition := none) (isInitial : Bool := true) :
+    (g.change (.materializeObject obj libPos isInitial)).HasObject obj.id := by
+  unfold change applyEngineEvent
+  dsimp only [GameEvent.change]
+  exact applyChange_materializeObject_hasObject ..
+
+theorem change_materializeObject_preserves_hasObject (g : Game) (obj : GameObject)
+    (libPos : Option LibraryPosition) (isInitial : Bool) (id : ObjectId) (h : g.HasObject id) :
+    (g.change (.materializeObject obj libPos isInitial)).HasObject id := by
+  unfold change applyEngineEvent
+  dsimp only [GameEvent.change]
+  exact applyChange_materializeObject_preserves_hasObject _ _ _ _ _ id ((g.pushEvent_hasObject_iff _ id).mpr h)
+
+theorem change_logMsg_hasObject_iff (g : Game) (msg : String) (id : ObjectId) :
+    (g.change (.logMsg msg)).HasObject id ↔ g.HasObject id := by
+  unfold change applyEngineEvent
+  dsimp only [GameEvent.change]
+  rw [applyChange_logMsg_hasObject_iff, pushEvent_hasObject_iff]
+
+theorem logMsg_hasObject_iff (g : Game) (msg : String) (id : ObjectId) :
+    (g.logMsg msg).HasObject id ↔ g.HasObject id :=
+  g.change_logMsg_hasObject_iff msg id
+
+theorem change_logMsg_hasPlayer_iff (g : Game) (msg : String) (p : PlayerId) :
+    (g.change (.logMsg msg)).HasPlayer p ↔ g.HasPlayer p := by
+  unfold change applyEngineEvent
+  dsimp only [GameEvent.change]
+  rw [applyChange_logMsg_hasPlayer_iff]
+  exact Iff.rfl
+
+theorem logMsg_hasPlayer_iff (g : Game) (msg : String) (p : PlayerId) :
+    (g.logMsg msg).HasPlayer p ↔ g.HasPlayer p :=
+  g.change_logMsg_hasPlayer_iff msg p
+
+theorem change_pending_hasObject_iff (g : Game) (pend : Pending) (id : ObjectId) :
+    (g.change (.pending pend)).HasObject id ↔ g.HasObject id := by
+  unfold change applyEngineEvent
+  dsimp only [GameEvent.change]
+  rw [applyChange_pending_hasObject_iff, pushEvent_hasObject_iff]
+
+theorem change_pending_hasPlayer_iff (g : Game) (pend : Pending) (p : PlayerId) :
+    (g.change (.pending pend)).HasPlayer p ↔ g.HasPlayer p := by
+  unfold change applyEngineEvent
+  dsimp only [GameEvent.change]
+  rw [applyChange_pending_hasPlayer_iff]
+  exact Iff.rfl
+
+theorem change_nextEffectId_hasObject_iff (g : Game) (n : Nat) (id : ObjectId) :
+    (g.change (.nextEffectId n)).HasObject id ↔ g.HasObject id := by
+  unfold change applyEngineEvent
+  dsimp only [GameEvent.change]
+  rw [applyChange_nextEffectId_hasObject_iff, pushEvent_hasObject_iff]
 
 end Game
 end Mtg.Engine

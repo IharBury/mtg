@@ -77,7 +77,10 @@ def evalLayer4NonBattlefield (g : Game) (o : GameObject) : Layer4Result :=
 
 /-- Creature cards in `p`'s graveyard (evaluated via non-battlefield Layer 1–4 CDAs, CR 113.6). -/
 def gyCreatureCards (g : Game) (p : PlayerId) : Nat :=
-  (g.player p).graveyard.foldl (fun acc id =>
+  match g.findPlayer? p with
+  | none => 0
+  | some pl =>
+  pl.graveyard.foldl (fun acc id =>
     match g.findObject? id with
     | some c =>
       if isDiscardableCard c && (g.evalLayer4NonBattlefield c).types.contains .creature then acc + 1
@@ -130,12 +133,12 @@ private def matchPlayerFilterL4 (g : Game) (srcCtrl : PlayerId) (pf : PlayerFilt
   else
     match pf.pred with
     | .any => true
-    | .isMonarch => (g.player cand).isMonarch
+    | .isMonarch => (g.findPlayer? cand).any (·.isMonarch)
     | .isActivePlayer => cand == g.activePlayer
-    | .hasDesignation .citysBlessing => (g.player cand).citysBlessing
-    | .hasDesignation .enduringStory => (g.player cand).enduringStory
+    | .hasDesignation .citysBlessing => (g.findPlayer? cand).any (·.citysBlessing)
+    | .hasDesignation .enduringStory => (g.findPlayer? cand).any (·.enduringStory)
     | .not .isActivePlayer => cand != g.activePlayer
-    | .not .isMonarch => !(g.player cand).isMonarch
+    | .not .isMonarch => !(g.findPlayer? cand).any (·.isMonarch)
     | _ => true
 
 private def evalObjPredL4 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
@@ -247,9 +250,9 @@ private def evalCondL4Atom (g : Game) (src : GameObject) (srcCtrl : PlayerId)
             acc + xBc.manaCost.symbolsIncludingColors cols
           else acc) 0
       cmpOpEvalL4 op (Int.ofNat total) n
-  | .playerPred .you (.hasDesignation .citysBlessing) => (g.player srcCtrl).citysBlessing
-  | .playerPred .you (.hasDesignation .enduringStory) => (g.player srcCtrl).enduringStory
-  | .playerPred .you .isMonarch => (g.player srcCtrl).isMonarch
+  | .playerPred .you (.hasDesignation .citysBlessing) => (g.findPlayer? srcCtrl).any (·.citysBlessing)
+  | .playerPred .you (.hasDesignation .enduringStory) => (g.findPlayer? srcCtrl).any (·.enduringStory)
+  | .playerPred .you .isMonarch => (g.findPlayer? srcCtrl).any (·.isMonarch)
   | .playerPred .you .isActivePlayer => g.activePlayer == srcCtrl
   | .exists (.inZones zs pred) =>
     if !zs.zones.isEmpty && !zs.zones.contains .battlefield then false
@@ -763,7 +766,10 @@ def creaturesControlledBy (g : Game) (p : PlayerId) : Array GameObject :=
 /-- Cards of `subtype` in `p`'s graveyard (evaluated via Layer 4, CR 113.6 / 702.73a). -/
 def graveyardCardsOfSubtype (g : Game) (p : PlayerId) (subtype : CardSubtype) :
     Array GameObject :=
-  (g.player p).graveyard.filterMap (fun id =>
+  match g.findPlayer? p with
+  | none => #[]
+  | some pl =>
+  pl.graveyard.filterMap (fun id =>
     match g.findObject? id with
     | some card => if isDiscardableCard card && g.hasSubtype card subtype then some card else none
     | none => none)
@@ -805,7 +811,7 @@ def stackEntry? (g : Game) (objectId : ObjectId) : Option StackEntry :=
 
 /-- Whether `p` currently has an enduring story. -/
 def hasEnduringStory (g : Game) (p : PlayerId) : Bool :=
-  (g.player p).enduringStory
+  (g.findPlayer? p).any (·.enduringStory)
 
 /-- A permanent counts once toward Storied even if it is legendary, an
 artifact, and a Saga. -/
@@ -819,7 +825,7 @@ def storiedPermanentCount (g : Game) (p : PlayerId) : Nat :=
 
 /-- Whether `p` currently has the city's blessing. -/
 def hasCitysBlessing (g : Game) (p : PlayerId) : Bool :=
-  (g.player p).citysBlessing
+  (g.findPlayer? p).any (·.citysBlessing)
 
 /-- Number of permanents `p` currently controls (phased-out objects do not
 count). -/

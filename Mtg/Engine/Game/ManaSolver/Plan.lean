@@ -85,7 +85,7 @@ def preferredManaChoice (g : Game) (p : PlayerId) (src : GameObject)
     (types : Array ManaType) (cost : ManaCost)
     (others : List (GameObject × Array ManaType) := []) (spend : ManaSpend := {})
     (prop? : Option ProposedSpell := none) : Option TapManaChoice :=
-  let pool := (g.player p).manaPool
+  let pool : ManaPool := ((g.findPlayer? p).map Player.manaPool).getD {}
   let allChoices := g.tapChoicesForSource src types cost (prop? := prop?) (spend := spend)
   let helpful := allChoices.filter (fun (ch : TapManaChoice) =>
     choiceHelpsPay pool ch cost spend)
@@ -871,7 +871,7 @@ with `plan.steps` empty if the pool already pays `prop.cost`, or `none` if plain
 sources cannot pay `prop.cost`. -/
 def planManaPayment (g : Game) (p : PlayerId) (prop : ProposedSpell) : Option ManaPlan :=
   let spend := g.proposedManaSpend prop
-  let pool := (g.player p).manaPool
+  let pool : ManaPool := ((g.findPlayer? p).map Player.manaPool).getD {}
   if pool.canPay prop.cost spend then some { steps := #[] }
   else
     let sources := g.manaSourcesForProposed p prop
@@ -888,7 +888,7 @@ def planManaPayment (g : Game) (p : PlayerId) (prop : ProposedSpell) : Option Ma
 def planStandaloneManaPayment (g : Game) (p : PlayerId) (cost : ManaCost)
     (spend : ManaSpend := {}) : Option ManaPlan :=
   let effSpend := g.withSpendAsAnyColor p spend none
-  let pool := (g.player p).manaPool
+  let pool : ManaPool := ((g.findPlayer? p).map Player.manaPool).getD {}
   if pool.canPay cost effSpend then some { steps := #[] }
   else
     let rawSources := g.manaSources p
@@ -902,7 +902,7 @@ def planStandaloneManaPayment (g : Game) (p : PlayerId) (cost : ManaCost)
 def preferredManaTapChoice (g : Game) (p : PlayerId) (prop : ProposedSpell) :
     Option (GameObject × TapManaChoice) :=
   let spend := g.proposedManaSpend prop
-  let pool := (g.player p).manaPool
+  let pool : ManaPool := ((g.findPlayer? p).map Player.manaPool).getD {}
   let avoidArtifacts : Bool :=
     prop.kind == .activatedAbility &&
       prop.activation.any (fun ab => (costPicksOf ab).contains .tapTwoUntappedArtifacts)

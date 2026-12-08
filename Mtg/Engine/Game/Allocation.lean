@@ -31,8 +31,40 @@ def allocObject (g : Game) (printed : CardDef) (owner : PlayerId) (zone : Zone)
     isCommander,
     defaultController := if zone == .battlefield then controller else none
   }
-  let g := g.change (.materializeObject obj)
-  (g, g.object! id)
+  let g' := g.change (.materializeObject obj)
+  have hobj : g'.HasObject id := g.change_materializeObject_hasObject obj
+  (g', g'.object id hobj)
+
+theorem allocObject_hasObject (g : Game) (printed : CardDef) (owner : PlayerId) (zone : Zone)
+    (controller : Option PlayerId := none) (status : Status := {})
+    (abilityEffect : Option Effect := none)
+    (triggeredAbility : Option TriggeredAbility := none)
+    (sourceId : Option ObjectId := none)
+    (attachedTo : Option ObjectId := none)
+    (adventurerCard : Option CardDef := none)
+    (isCommander : Bool := false) :
+    let res := g.allocObject printed owner zone controller status abilityEffect
+      triggeredAbility sourceId attachedTo adventurerCard isCommander
+    res.1.HasObject res.2.id := by
+  unfold allocObject
+  dsimp only
+  rw [object_id]
+  exact g.change_materializeObject_hasObject _
+
+theorem allocObject_preserves_hasObject (g : Game) (printed : CardDef) (owner : PlayerId) (zone : Zone)
+    (controller : Option PlayerId := none) (status : Status := {})
+    (abilityEffect : Option Effect := none)
+    (triggeredAbility : Option TriggeredAbility := none)
+    (sourceId : Option ObjectId := none)
+    (attachedTo : Option ObjectId := none)
+    (adventurerCard : Option CardDef := none)
+    (isCommander : Bool := false)
+    (id : ObjectId) (h : g.HasObject id) :
+    (g.allocObject printed owner zone controller status abilityEffect
+      triggeredAbility sourceId attachedTo adventurerCard isCommander).1.HasObject id := by
+  unfold allocObject
+  dsimp only
+  exact g.change_materializeObject_preserves_hasObject _ none true id h
 
 /-- Push a stack entry for an already-allocated object (CR 601.2a / 602.2a / 603.3). -/
 def putStackEntry (g : Game) (controller : PlayerId) (objectId : ObjectId)
@@ -207,35 +239,148 @@ loyalty, +1/+1, indestructible, shield, X +1/+1, prepared, and hope. The
 counters and `prepared` status are placed in `moved.after` / `created.object`
 and `entersWith` during the atomic zone change; this step logs the entry
 effects, queues loyalty-put triggers, and creates the exiled prepare copy. -/
-def applyEntersWith (g : Game) (o : GameObject) : Game :=
+
+theorem enterWithLoyalty_hasObject_iff (g : Game) (o : GameObject) (id : ObjectId) :
+    (g.enterWithLoyalty o).HasObject id ↔ g.HasObject id := by
+  unfold enterWithLoyalty
+  split
+  · exact Iff.rfl
+  · dsimp only; split
+    · split
+      · exact g.logMsg_hasObject_iff _ id
+      · exact Iff.rfl
+    · exact Iff.rfl
+
+theorem enterWithPlusOnes_hasObject_iff (g : Game) (o : GameObject) (id : ObjectId) :
+    (g.enterWithPlusOnes o).HasObject id ↔ g.HasObject id := by
+  unfold enterWithPlusOnes
+  split
+  · exact Iff.rfl
+  · dsimp only
+    by_cases hcond :
+        (!(g.staticAbilities o).any (fun ab =>
+            ab.anyReplacement fun _ sp =>
+              match sp with
+              | .entersWithCounters .self .plusOnePlusOne (.const n) false => n > 0
+              | _ => false) &&
+          (if g.wasCast o.id then
+            GameEvent.plusOneCounterManaRidersSpentOn g.events (GameEvent.stackSpellIdOf g.events o.id)
+          else 0) == 0) = true
+    · simp only [hcond, ite_true]
+    · simp only [hcond]
+      exact g.logMsg_hasObject_iff _ id
+
+theorem enterWithIndestructibleCounter_hasObject_iff (g : Game) (o : GameObject) (id : ObjectId) :
+    (g.enterWithIndestructibleCounter o).HasObject id ↔ g.HasObject id := by
+  unfold enterWithIndestructibleCounter
+  dsimp only; split
+  · exact g.logMsg_hasObject_iff _ id
+  · exact Iff.rfl
+
+theorem enterWithShield_hasObject_iff (g : Game) (o : GameObject) (id : ObjectId) :
+    (g.enterWithShield o).HasObject id ↔ g.HasObject id := by
+  unfold enterWithShield
+  split
+  · exact Iff.rfl
+  · dsimp only; split
+    · exact Iff.rfl
+    · exact g.logMsg_hasObject_iff _ id
+
+theorem enterWithXPlusOnes_hasObject_iff (g : Game) (o : GameObject) (id : ObjectId) :
+    (g.enterWithXPlusOnes o).HasObject id ↔ g.HasObject id := by
+  unfold enterWithXPlusOnes
+  dsimp only; split
+  · exact g.logMsg_hasObject_iff _ id
+  · exact Iff.rfl
+
+theorem createPreparedCopy_preserves_hasObject (g : Game) (o : GameObject) (face : SubFace)
+    (cause : Option EventCause) (id : ObjectId) (h : g.HasObject id) :
+    (g.createPreparedCopy o face cause).HasObject id := by
+  unfold createPreparedCopy
+  dsimp only
+  rw [createEffectNoReconcile_hasObject_iff]
+  exact g.record_created_preserves_hasObject _ _ _ _ id h
+
+theorem ensurePreparedCopy_preserves_hasObject (g : Game) (o : GameObject) (id : ObjectId)
+    (h : g.HasObject id) :
+    (g.ensurePreparedCopy o).HasObject id := by
+  unfold ensurePreparedCopy
+  split
+  · exact h
+  · split
+    · exact h
+    · rw [logMsg_hasObject_iff]
+      exact createPreparedCopy_preserves_hasObject g o _ _ id h
+
+theorem enterWithHope_hasObject_iff (g : Game) (o : GameObject) (id : ObjectId) :
+    (g.enterWithHope o).HasObject id ↔ g.HasObject id := by
+  unfold enterWithHope
+  dsimp only; split
+  · exact g.logMsg_hasObject_iff _ id
+  · exact Iff.rfl
+
+def applyEntersWith (g : Game) (o : GameObject) (h : g.HasObject o.id) : Game :=
   let id := o.id
-  let g := g.enterWithLoyalty (g.object! id)
-  let g := g.enterWithPlusOnes (g.object! id)
-  let g := g.enterWithIndestructibleCounter (g.object! id)
-  let g := g.enterWithShield (g.object! id)
-  let g := g.enterWithXPlusOnes (g.object! id)
-  let g := g.ensurePreparedCopy (g.object! id)
-  g.enterWithHope (g.object! id)
+  let g1 := g.enterWithLoyalty (g.object id h)
+  have h1 : g1.HasObject id := (g.enterWithLoyalty_hasObject_iff _ id).mpr h
+  let g2 := g1.enterWithPlusOnes (g1.object id h1)
+  have h2 : g2.HasObject id := (g1.enterWithPlusOnes_hasObject_iff _ id).mpr h1
+  let g3 := g2.enterWithIndestructibleCounter (g2.object id h2)
+  have h3 : g3.HasObject id := (g2.enterWithIndestructibleCounter_hasObject_iff _ id).mpr h2
+  let g4 := g3.enterWithShield (g3.object id h3)
+  have h4 : g4.HasObject id := (g3.enterWithShield_hasObject_iff _ id).mpr h3
+  let g5 := g4.enterWithXPlusOnes (g4.object id h4)
+  have h5 : g5.HasObject id := (g4.enterWithXPlusOnes_hasObject_iff _ id).mpr h4
+  let g6 := g5.ensurePreparedCopy (g5.object id h5)
+  have h6 : g6.HasObject id := g5.ensurePreparedCopy_preserves_hasObject _ id h5
+  g6.enterWithHope (g6.object id h6)
+
+theorem applyEntersWith_preserves_hasObject (g : Game) (o : GameObject)
+    (h : g.HasObject o.id) (id : ObjectId) (hid : g.HasObject id) :
+    (g.applyEntersWith o h).HasObject id := by
+  unfold applyEntersWith
+  dsimp only
+  rw [enterWithHope_hasObject_iff]
+  apply ensurePreparedCopy_preserves_hasObject
+  rw [enterWithXPlusOnes_hasObject_iff, enterWithShield_hasObject_iff,
+    enterWithIndestructibleCounter_hasObject_iff, enterWithPlusOnes_hasObject_iff,
+    enterWithLoyalty_hasObject_iff]
+  exact hid
+
+private def addLoreLogs (g : Game) (oName : String) (i n : Nat) : Game :=
+  if h : i < n then
+    addLoreLogs (g.logMsg s!"{oName} gets a lore counter ({i + 1})") oName (i + 1) n
+  else g
+termination_by n - i
+
+private theorem addLoreLogs_hasObject_iff (g : Game) (oName : String) (i n : Nat) (id : ObjectId) :
+    (addLoreLogs g oName i n).HasObject id ↔ g.HasObject id := by
+  unfold addLoreLogs
+  split
+  · rw [addLoreLogs_hasObject_iff, logMsg_hasObject_iff]
+  · exact Iff.rfl
+termination_by n - i
 
 /-- As a Saga enters, put a lore counter on it (CR 715.3a). The lore counter(s)
 are placed in `entersWith` during the zone change, so we log the lore
 counter(s) on `o`. -/
 def addLoreAsSagaEnters (g : Game) (o : GameObject) : Game :=
   if (g.controllerOf o).isSome && g.hasSubtype o .saga && !o.status.faceDown && o.status.lore > 0 then
-    let oName := g.name o
-    Id.run do
-      let mut g := g
-      for i in [0:o.status.lore] do
-        let lore := i + 1
-        g := g.logMsg s!"{oName} gets a lore counter ({lore})"
-      return g
+    addLoreLogs g (g.name o) 0 o.status.lore
   else g
+
+theorem addLoreAsSagaEnters_hasObject_iff (g : Game) (o : GameObject) (id : ObjectId) :
+    (g.addLoreAsSagaEnters o).HasObject id ↔ g.HasObject id := by
+  unfold addLoreAsSagaEnters
+  split
+  · exact addLoreLogs_hasObject_iff ..
+  · exact Iff.rfl
 
 /-- Batch-scoped post-entry effects (`applyEntersWith`, `addLoreAsSagaEnters`,
 and Karn's trigger-suppression log) without prompting stack-placement trigger
 targets yet (used inside simultaneous-entry batches such as `runLinkedExileBatch`). -/
 def afterPermanentEntersInBatch (g : Game) (o : GameObject) : Game :=
-  match g.findObject? o.id with
+  match hfind : g.findObject? o.id with
   | none => g
   | some cur =>
     if !cur.isOnBattlefield then
@@ -243,13 +388,17 @@ def afterPermanentEntersInBatch (g : Game) (o : GameObject) : Game :=
         g.chainWork (.afterLastPermanentEnters (some o.id))
       else g
     else
-      let g := g.applyEntersWith (g.object! o.id)
-      let o := g.object! o.id
-      let g := g.addLoreAsSagaEnters o
-      let o := g.object! o.id
-      if g.enteringCausesNoTriggers o then
-        g.logMsg s!"{g.name o} entering doesn't cause abilities to trigger"
-      else g
+      have h0 : g.HasObject o.id := findObject?_some_hasObject hfind
+      have hcurId : cur.id = o.id := g.findObject?_get_id o.id cur hfind
+      let g1 := g.applyEntersWith cur (hcurId ▸ h0)
+      have h1 : g1.HasObject o.id := g.applyEntersWith_preserves_hasObject cur (hcurId ▸ h0) o.id h0
+      let o1 := g1.object o.id h1
+      let g2 := g1.addLoreAsSagaEnters o1
+      have h2 : g2.HasObject o.id := (g1.addLoreAsSagaEnters_hasObject_iff o1 o.id).mpr h1
+      let o2 := g2.object o.id h2
+      if g2.enteringCausesNoTriggers o2 then
+        g2.logMsg s!"{g2.name o2} entering doesn't cause abilities to trigger"
+      else g2
 
 end Game
 end Mtg.Engine

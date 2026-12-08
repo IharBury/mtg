@@ -81,18 +81,20 @@ def beginSurveil (g : Game) (p : PlayerId) (n : Nat) : Game :=
   g.withContinuationFrame fun g =>
     if !g.stillInGame p then g
     else
-      let pl := g.player p
-      let count := min n pl.library.size
-      if n == 0 then
-        g.logMsg s!"{pl.name} surveils {n} (no cards to look at)"
-      else if count == 0 then
-        let happened :=
-          GameEvent.looked g.turnNumber p 0 true n (cause := some (g.resolvingOrRuleCause p))
-        let g := g.record happened
-        g.logMsg s!"{pl.name} surveils {n} (no cards to look at)"
-      else
-        (g.change (.pending (.surveil p count n))).logMsg
-          s!"{pl.name} surveils {n}"
+      match g.findPlayer? p with
+      | none => g
+      | some pl =>
+        let count := min n pl.library.size
+        if n == 0 then
+          g.logMsg s!"{pl.name} surveils {n} (no cards to look at)"
+        else if count == 0 then
+          let happened :=
+            GameEvent.looked g.turnNumber p 0 true n (cause := some (g.resolvingOrRuleCause p))
+          let g := g.record happened
+          g.logMsg s!"{pl.name} surveils {n} (no cards to look at)"
+        else
+          (g.change (.pending (.surveil p count n))).logMsg
+            s!"{pl.name} surveils {n}"
 
 /-- Mill each card in `remainingIds` (or `freshCount` top cards when resuming a
 deferred player mill) sequentially inside an open or standalone batch, pausing
@@ -105,20 +107,20 @@ def millCardsLoop (g : Game) (p : PlayerId) (remainingIds : Array ObjectId)
       (.millCardsLoop p remainingIds emptyTail cause logCard freshCount)
   let mut g := g
   if let some name := logCard then
-    g := g.logMsg s!"{(g.player p).name} mills {name}"
+    g := g.logMsg s!"{g.playerName p} mills {name}"
   if !g.stillInGame p then
     return g
   let mut ids := remainingIds
   let mut tail := emptyTail
   if let some n := freshCount then
-    let pl := g.player p
+    let some pl := g.findPlayer? p | return g
     if n > 0 && pl.library.isEmpty then
       return g.logMsg s!"{pl.name} mills nothing (empty library)"
     let count := min n pl.library.size
     ids := (pl.library.extract (pl.library.size - count) pl.library.size).reverse
     tail := count < n
-  for i in [0:ids.size] do
-    let top := ids[i]!
+  for h : i in [0:ids.size] do
+    let top := ids[i]'h.upper
     match g.findObject? top with
     | some o =>
       if o.zone == .library p then
@@ -130,10 +132,10 @@ def millCardsLoop (g : Game) (p : PlayerId) (remainingIds : Array ObjectId)
           let rem := ids.extract (i + 1) ids.size
           return g.chainWork
             (.millCardsLoop p rem tail cause (some name) none)
-        g := g.logMsg s!"{(g.player p).name} mills {name}"
+        g := g.logMsg s!"{g.playerName p} mills {name}"
     | none => pure ()
   if tail then
-    g := g.logMsg s!"{(g.player p).name} mills nothing (empty library)"
+    g := g.logMsg s!"{g.playerName p} mills nothing (empty library)"
   return g
 
 /-- Evaluate CR 616.1 mill-modifying replacement effects (e.g., Bruvac the Grandiloquent)
@@ -237,8 +239,8 @@ def destroyPermanentsLoop (g : Game) (remainingIds : Array ObjectId)
     let runLoop (g : Game) : Game := Id.run do
       let mut g := g
       let preBf := preBattlefield.getD g.battlefield
-      for i in [0:remainingIds.size] do
-        let id := remainingIds[i]!
+      for h : i in [0:remainingIds.size] do
+        let id := remainingIds[i]'h.upper
         match g.findObject? id with
         | some o =>
           if o.isOnBattlefield then
@@ -263,8 +265,8 @@ for each exiled card in `enteredFromIds` that returned to the battlefield. -/
 private def flickerPostReturn (g : Game) (enteredFromIds : Array ObjectId)
     (logText : String) : Game := Id.run do
   let mut g := g
-  for k in [0:enteredFromIds.size] do
-    let eid := enteredFromIds[k]!
+  for h : k in [0:enteredFromIds.size] do
+    let eid := enteredFromIds[k]'h.upper
     match g.followMovedToZone? eid (· == .battlefield) with
     | some retObj =>
       g := g.logMsg s!"{g.name retObj} {logText}"
@@ -286,8 +288,8 @@ private def flickerReturnBatchLoop (g : Game) (remainingIds : Array ObjectId)
     (preBattlefield : Option (Array GameObject) := none) : Game := Id.run do
   let preBf := preBattlefield.getD g.battlefield
   let mut g := g
-  for i in [0:remainingIds.size] do
-    let eid := remainingIds[i]!
+  for h : i in [0:remainingIds.size] do
+    let eid := remainingIds[i]'h.upper
     match g.findObject? eid with
     | some o =>
       if o.zone == .exile && !o.printed.isToken then
@@ -336,8 +338,8 @@ private def flickerExileBatchLoop (g : Game) (remainingIds : Array ObjectId)
     (onlyLandTapped : Bool) (clearExileFields : Bool)
     (cause : Option EventCause) : Game := Id.run do
   let mut g := g
-  for i in [0:remainingIds.size] do
-    let id := remainingIds[i]!
+  for h : i in [0:remainingIds.size] do
+    let id := remainingIds[i]'h.upper
     match g.findObject? id with
     | some o =>
       if o.zone != .exile then
@@ -416,16 +418,16 @@ def revealUntilCards (g : Game) (p : PlayerId) (pred : GameObject → Bool) (lim
     let mut hits : Array ObjectId := #[]
     let mut rest : Array ObjectId := #[]
     let mut shown : Array ObjectId := #[]
-    let lib := (g.player p).library
-    let mut idx := lib.size
-    while hits.size < limit && idx > 0 do
-      idx := idx - 1
-      let cid := lib[idx]!
-      let card := g.object! cid
-      shown := shown.push cid
-      g := g.logMsg s!"{(g.player p).name} reveals {g.name card}"
-      if pred card then hits := hits.push cid
-      else rest := rest.push cid
+    let lib := ((g.findPlayer? p).map (·.library)).getD #[]
+    for h : revIdx in [0:lib.size] do
+      if hits.size ≥ limit then break
+      have hrev : revIdx < lib.size := h.upper
+      let cid := lib[lib.size - 1 - revIdx]'(by omega)
+      if let some card := g.findObject? cid then
+        shown := shown.push cid
+        g := g.logMsg s!"{g.playerName p} reveals {g.name card}"
+        if pred card then hits := hits.push cid
+        else rest := rest.push cid
     if !shown.isEmpty then
       g := g.record (GameEvent.revealed g.turnNumber p shown
         (cause := some (cause.getD (g.resolvingOrRuleCause p))))
@@ -442,7 +444,7 @@ def restBottomCards (g : Game) (p : PlayerId) (rest : Array ObjectId) (shuffle :
   else if rest.isEmpty then g
   else
     g.requestOrderInto rest (.library p)
-      s!"{(g.player p).name} puts the rest on the bottom of their library in a random order"
+      s!"{g.playerName p} puts the rest on the bottom of their library in a random order"
       (cause := cause)
 
 def proliferateTarget (g : Game) (controller : PlayerId) (targets : Array Target)
@@ -464,23 +466,25 @@ def proliferateTarget (g : Game) (controller : PlayerId) (targets : Array Target
           else g.logMsg s!"{g.name o} has no counters"
         | none => g.logMsg "The target is no longer legal"
       | Target.player pid =>
-        let pl := g.player pid
-        let hasPoison := g.teamPoison pid > 0
-        let otherKinds := pl.counters.filterMap fun (k, cnt) =>
-          if k != .poison && cnt > 0 then some k else none
-        if hasPoison || !otherKinds.isEmpty then
-          let g :=
-            if hasPoison then
-              (g.record (GameEvent.poisoned g.turnNumber pid 1 (byPlayer := some controller) (cause := effCause)))
-                |>.logMsg s!"{pl.name} gets a poison counter"
-            else g
-          let g :=
-            otherKinds.foldl (fun g kind =>
-              (g.record (GameEvent.playerCounters g.turnNumber pid kind (.put 1)
-                (byPlayer := some controller) (cause := effCause)))
-                |>.logMsg s!"{pl.name} gets another counter") g
-          g.record (GameEvent.proliferated g.turnNumber controller (players := #[pid]) (cause := effCause))
-        else g.logMsg s!"{pl.name} has no counters"
+        match g.findPlayer? pid with
+        | none => g.logMsg "The target is no longer legal"
+        | some pl =>
+          let hasPoison := g.teamPoison pid > 0
+          let otherKinds := pl.counters.filterMap fun (k, cnt) =>
+            if k != .poison && cnt > 0 then some k else none
+          if hasPoison || !otherKinds.isEmpty then
+            let g :=
+              if hasPoison then
+                (g.record (GameEvent.poisoned g.turnNumber pid 1 (byPlayer := some controller) (cause := effCause)))
+                  |>.logMsg s!"{pl.name} gets a poison counter"
+              else g
+            let g :=
+              otherKinds.foldl (fun g kind =>
+                (g.record (GameEvent.playerCounters g.turnNumber pid kind (.put 1)
+                  (byPlayer := some controller) (cause := effCause)))
+                  |>.logMsg s!"{pl.name} gets another counter") g
+            g.record (GameEvent.proliferated g.turnNumber controller (players := #[pid]) (cause := effCause))
+          else g.logMsg s!"{pl.name} has no counters"
       | Target.card _ => g.logMsg "The target is no longer legal") sourceId
     (some "The target is no longer legal")
 
@@ -552,7 +556,7 @@ def finishChooseCards (g : Game) (p : PlayerId) (chosen : Array ObjectId)
   | .amassArmy subtype n attach =>
     match chosen[0]? with
     | some id => g.finishAmassOn p id subtype n attach (cause := stashed)
-    | none => g.logMsg s!"{(g.player p).name} doesn't choose an Army"
+    | none => g.logMsg s!"{g.playerName p} doesn't choose an Army"
   | .putCounters kind n =>
     let liveChosen := chosen.filterMap fun id =>
       (g.findObject? id).filter (·.isOnBattlefield)
@@ -635,7 +639,7 @@ def finishMillChooseForHand (g : Game) (p : PlayerId) (preIds : Array ObjectId)
     g.finishChooseCards p eligible .toHand (cause := cause)
   else
     g.offerCardChoice p eligible max .toHand
-      s!"{(g.player p).name} chooses cards to put into their hand"
+      s!"{g.playerName p} chooses cards to put into their hand"
       (cause := cause) (minCount := if mustOne then 1 else 0)
 
 /-- Execute a post-mill CR 701.17c hand-selection follow-up once all cards in
@@ -673,46 +677,48 @@ def millWithFollowUp (g : Game) (p : PlayerId) (n : Nat)
       g.promptChooseReplacement chooser choices (.mill p n cause followUp?)
     | none =>
       let g := g.consumeReplacementOrder applied
-      let (g, baseCause?) : Game × Option EventCause :=
-        match cause, followUp? with
-        | some c, _ => (g, some c)
-        | none, some _ =>
-          if finalN == 0 || (g.player p).library.isEmpty then (g, none)
-          else
-            match g.currentResolvingContext? with
-            | some (src, ctrl) =>
-              let (g, c) := g.allocDelayedCause (ctrl.orElse (fun _ => some p)) src
-              (g, some c)
-            | none => (g, none)
-        | none, none => (g, none)
-      let replacedCause :=
-        match cause, baseCause? with
-        | none, some bc =>
-          applied.foldl (fun cur rid => g.wrapReplacedCause rid cur (some p)) (some bc)
-        | _, _ => cause'
-      let defaultCause :=
-        replacedCause.orElse (fun _ =>
-          if finalN == 0 || (g.player p).library.isEmpty then none
-          else g.currentResolvingContext?.map fun (src, ctrl) =>
-            .oneShotEffect none src (ctrl.orElse (fun _ => some p)))
-      let pl := g.player p
-      let count := min finalN pl.library.size
-      let tops := (pl.library.extract (pl.library.size - count) pl.library.size).reverse
-      let g :=
-        g.withBatch defaultCause fun g =>
-          if finalN > 0 && pl.library.isEmpty then
-            g.logMsg s!"{pl.name} mills nothing (empty library)"
-          else
-            g.millCardsLoop p tops (emptyTail := count < finalN) (cause := defaultCause)
-      match followUp? with
+      match g.findPlayer? p with
       | none => g
-      | some fu =>
-        if g.sbaPaused then
-          g.chainWork
-            (.finishMillChooseForHand p tops fu.types fu.matchedPreIds fu.max fu.mustOne
-              fu.allMatches fu.maxPut baseCause?)
-        else
-          g.runMillFollowUp p tops fu baseCause? syncPred?
+      | some pl =>
+        let (g, baseCause?) : Game × Option EventCause :=
+          match cause, followUp? with
+          | some c, _ => (g, some c)
+          | none, some _ =>
+            if finalN == 0 || pl.library.isEmpty then (g, none)
+            else
+              match g.currentResolvingContext? with
+              | some (src, ctrl) =>
+                let (g, c) := g.allocDelayedCause (ctrl.orElse (fun _ => some p)) src
+                (g, some c)
+              | none => (g, none)
+          | none, none => (g, none)
+        let replacedCause :=
+          match cause, baseCause? with
+          | none, some bc =>
+            applied.foldl (fun cur rid => g.wrapReplacedCause rid cur (some p)) (some bc)
+          | _, _ => cause'
+        let defaultCause :=
+          replacedCause.orElse (fun _ =>
+            if finalN == 0 || pl.library.isEmpty then none
+            else g.currentResolvingContext?.map fun (src, ctrl) =>
+              .oneShotEffect none src (ctrl.orElse (fun _ => some p)))
+        let count := min finalN pl.library.size
+        let tops := (pl.library.extract (pl.library.size - count) pl.library.size).reverse
+        let g :=
+          g.withBatch defaultCause fun g =>
+            if finalN > 0 && pl.library.isEmpty then
+              g.logMsg s!"{pl.name} mills nothing (empty library)"
+            else
+              g.millCardsLoop p tops (emptyTail := count < finalN) (cause := defaultCause)
+        match followUp? with
+        | none => g
+        | some fu =>
+          if g.sbaPaused then
+            g.chainWork
+              (.finishMillChooseForHand p tops fu.types fu.matchedPreIds fu.max fu.mustOne
+                fu.allMatches fu.maxPut baseCause?)
+          else
+            g.runMillFollowUp p tops fu baseCause? syncPred?
 
 /-- Put the top `n` cards of `p`'s library into their graveyard (CR 701.17),
 applying CR 616.1 mill-modifying replacement effects (e.g., Bruvac). -/
@@ -727,7 +733,7 @@ def millThenPutFromGy (g : Game) (p : PlayerId) (n : Nat)
     (types : Array CardType := #[]) : Game :=
   let matchedPreIds :=
     if types.isEmpty then
-      (g.player p).library.filter (fun id => (g.findObject? id).any pred)
+      (((g.findPlayer? p).map (·.library)).getD #[]).filter (fun id => (g.findObject? id).any pred)
     else #[]
   let fu : MillFollowUp :=
     { types, matchedPreIds, allMatches := true, maxPut }
@@ -738,7 +744,7 @@ def millThenChooseForHand (g : Game) (p : PlayerId) (n : Nat)
     (types : Array CardType := #[]) : Game :=
   let matchedPreIds :=
     if types.isEmpty then
-      (g.player p).library.filter (fun id => (g.findObject? id).any pred)
+      (((g.findPlayer? p).map (·.library)).getD #[]).filter (fun id => (g.findObject? id).any pred)
     else #[]
   let fu : MillFollowUp :=
     { types, matchedPreIds, max, mustOne, allMatches := false }
@@ -767,14 +773,14 @@ def offerBottomAnyOrder (g : Game) (p : PlayerId) (ids : Array ObjectId)
           | none => (g, none)
     if ids.size ≤ 1 then
       g.moveIdsInOrder ids (.library p) (cause := cause)
-        (log := s!"{(g.player p).name} puts the rest on the bottom of their library")
+        (log := s!"{g.playerName p} puts the rest on the bottom of their library")
     else
       let g :=
         g.beginResolutionChoice p
           (.orderObjects ids (.library p)
             s!"put {ids.size} card(s) on the bottom in any order: choose <id> ... with the first card on the bottom"
             (onTop := false))
-          s!"{(g.player p).name} puts the rest on the bottom of their library in any order"
+          s!"{g.playerName p} puts the rest on the bottom of their library in any order"
       match cause with
       | some c => g.change (.stashedCause (some c))
       | none => g
@@ -814,13 +820,13 @@ def transformPermanent (g : Game) (controller : PlayerId) (sourceId : Option Obj
 def transformPermanents (g : Game) (actor : PlayerId) (ids : Array ObjectId)
     (cause : EventCause) : Game := Id.run do
   let mut g := g
-  for i in [0:ids.size] do
+  for h : i in [0:ids.size] do
     if g.over then return g
     if g.sbaPaused then
       let rem := ids.extract i ids.size
       return g.chainWork (.finishPostStep (.transformPermanents actor rem cause))
     let prevPending := g.pending
-    g := g.transformPermanent actor (some ids[i]!) (cause := some cause)
+    g := g.transformPermanent actor (some (ids[i]'h.upper)) (cause := some cause)
     if g.sbaPaused || (g.pending != prevPending && g.pending != .none) then
       let rem := ids.extract (i + 1) ids.size
       if !rem.isEmpty then
@@ -835,13 +841,13 @@ def outsideCards (g : Game) (p : PlayerId) : Array GameObject :=
 /-- Give `p`'s sideboard cards object identities outside the game, so an
 effect can reveal or move them (CR 400.11b). -/
 def materializeSideboard (g : Game) (p : PlayerId) : Game :=
-  let side := (g.player p).sideboard
+  let side := ((g.findPlayer? p).map (·.sideboard)).getD #[]
   let g := g.changePlayer p (.sideboard #[])
   side.foldl (fun g card => (g.allocObject card p (.outside p)).1) g
 
 /-- Cards named `cardName` in `p`'s graveyard. -/
 def graveyardCardsNamed (g : Game) (p : PlayerId) (cardName : String) : Array ObjectId :=
-  (g.player p).graveyard.filter (fun id =>
+  (((g.findPlayer? p).map (·.graveyard)).getD #[]).filter (fun id =>
     (g.findObject? id).any (fun o => isDiscardableCard o && g.name o == cardName))
 
 /-- Give `p` an emblem or effect object in the command zone (CR 114.1–114.5). -/
@@ -883,20 +889,20 @@ partial def exileOpponentLibrariesLoop (g : Game) (remainingOpps : Array PlayerI
       | some pid =>
         opps := opps.extract 1 opps.size
         if g.stillInGame pid then
-          let lib := (g.player pid).library
+          let lib := ((g.findPlayer? pid).map (·.library)).getD #[]
           cOpp := some pid
           ids := lib.extract 1 lib.size
           anyMoved := ids.isEmpty
     | some pid =>
       if !g.stillInGame pid then
         if anyMoved then
-          g := g.logMsg s!"All but the bottom card of {(g.player pid).name}'s library are exiled"
+          g := g.logMsg s!"All but the bottom card of {g.playerName pid}'s library are exiled"
         cOpp := none
       else
         match ids[0]? with
         | none =>
           if anyMoved then
-            g := g.logMsg s!"All but the bottom card of {(g.player pid).name}'s library are exiled"
+            g := g.logMsg s!"All but the bottom card of {g.playerName pid}'s library are exiled"
           cOpp := none
         | some cid =>
           ids := ids.extract 1 ids.size
