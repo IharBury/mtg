@@ -1,5 +1,4 @@
 import Mtg.Engine.Game.ManaSolver.Uniqueness
-import Mtg.Engine.Proofs.ManaSolverFlow
 
 /-!
 # Mana Solver & Activation-Cost Search Contract Proofs (`Mtg.Engine.Proofs.ManaSolver`)
@@ -8,9 +7,6 @@ Non-precompiled Tier-B kernel-checked post-condition suite for Phase 6
 (`Game/ManaSolver/*` and `Game/ActivationCosts/*`):
 - `ManaVec` algebraic laws (`manaVecTotal_zero`, `manaVecTotal_addAt`,
   `manaVecTotal_add`, `manaVecTotal_addScaled`, `manaVecSingleIdx?_some_iff`)
-- `solveSingleUnitFlow` soundness (`solveSingleUnitFlow_sound`): shape, bucket
-  capacity & mask-bit bounds, colorless isolation (CR 609.4b), total supply
-  coverage, and constructive per-type/hybrid/generic/wildcard routing witness
 - `maxAffordableX` binary-search post-conditions (`bracketMaxTrue_post`,
   `bsearchMaxTrue_post`, `maxAffordableXSearch_post`, `maxAffordableXFrom_post`,
   `maxAffordableX_post`)
@@ -21,6 +17,9 @@ Non-precompiled Tier-B kernel-checked post-condition suite for Phase 6
 - `ManaSpentInterest.merge` commutativity, idempotence, and associativity on
   field membership (`ManaSpentInterest.merge_comm`, `ManaSpentInterest.merge_idem`,
   `ManaSpentInterest.merge_assoc`)
+
+`solveSingleUnitFlow` soundness (`solveSingleUnitFlow_sound`) lives in the
+parallel `Mtg.Engine.Proofs.ManaSolverFlow` suite (rooted on `Mtg.Engine.ManaFlow`).
 -/
 
 namespace Mtg.Engine
