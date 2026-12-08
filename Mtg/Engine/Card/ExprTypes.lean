@@ -412,7 +412,7 @@ def ofName? (s : String) : Option SimpleKeyword :=
   | _ => none
 
 /-- True when multiple instances of `kw` trigger or apply separately
-(CR 702.40b / 702.44d / 702.83b / 702.85 / 702.91b / 702.100b / 702.101b /
+(CR 702.40b / 702.44d / 702.83b / 702.85 / 702.91b / 702.100d / 702.101b /
 702.108b / 702.116b / 702.121b / 702.125b). -/
 def isCumulative : SimpleKeyword → Bool
   | .sunburst | .prowess | .cascade | .exalted | .myriad | .extort

@@ -249,7 +249,7 @@ inductive TriggerPattern where
   /-- One or more matching creatures attack and aren't blocked in declare blockers step (CR 509.1h, e.g. Coveted Jewel). -/
   | attackersUnblocked (attacker : ObjectPred := .hasType .creature)
       (target : AttackTargetFilter := .any)
-  /-- A matching creature connives (CR 701.47, e.g. Glorious Purpose, Iron Monger, Ultron Unlimited). -/
+  /-- A matching creature connives (CR 701.50, e.g. Glorious Purpose, Iron Monger, Ultron Unlimited). -/
   | connives (subject : ObjectPred)
   /-- A matching creature is declared as a blocker (CR 509.1). -/
   | blocks (blocker : ObjectPred)

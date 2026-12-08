@@ -506,7 +506,7 @@ inductive OptionChoiceKind where
   /-- CR 121 (Arcane Denial): choose how many cards `0..maxCards` to draw. -/
   | drawUpTo (maxCards : Nat) (remaining : Array PlayerId) (cause : EventCause)
       (prompt : String := "choose how many cards to draw")
-  /-- CR 601.2b / 701.62 (Hulk's Thunderclap, Hyperion's Atomic Vision): announce whether to pay
+  /-- CR 601.2b / 701.4 (Hulk's Thunderclap, Hyperion's Atomic Vision): announce whether to pay
   an optional behold additional cost. -/
   | optionalBehold (quality : CardSubtype)
   /-- CR 702.94a (Molecule Man): choose whether to reveal a drawn card for its miracle trigger. -/
