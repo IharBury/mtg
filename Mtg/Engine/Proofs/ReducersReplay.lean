@@ -1421,6 +1421,11 @@ theorem mergeStepOutcomeOverride_chosenParity? (prev ov : StepOutcome)
     (mergeStepOutcomeOverride (some prev) ov appendObjects).chosenParity? =
       (ov.chosenParity? <|> prev.chosenParity?) := rfl
 
+theorem mergeStepOutcomeOverride_chosenName? (prev ov : StepOutcome)
+    (appendObjects : Bool := false) :
+    (mergeStepOutcomeOverride (some prev) ov appendObjects).chosenName? =
+      (ov.chosenName? <|> prev.chosenName?) := rfl
+
 theorem mergeStepOutcomeOverride_dieResult (prev ov : StepOutcome)
     (appendObjects : Bool := false) :
     (mergeStepOutcomeOverride (some prev) ov appendObjects).dieResult =

@@ -169,7 +169,7 @@ def deliverPayLifeAmount (g : Game) (amt : Nat) : Game :=
     | _ => none
 
 /-- Merge a new `StepOutcome` override into an existing `bindClose` override so
-distinct fields (e.g. tracked `excessDamage` and a later color/subtype/parity/player
+distinct fields (e.g. tracked `excessDamage` and a later color/subtype/parity/name/player
 choice within the same bound step) preserve each other. When `appendObjects` is
 `true`, non-empty `objects` are unioned (preserving order without duplicates) and
 `movedCount` is summed across sequential per-player sub-steps (e.g. multi-player
@@ -201,6 +201,7 @@ def mergeStepOutcomeOverride (prev? : Option StepOutcome) (ov : StepOutcome)
       chosenSubtype? := ov.chosenSubtype? <|> prev.chosenSubtype?
       chosenColor? := ov.chosenColor? <|> prev.chosenColor?
       chosenParity? := ov.chosenParity? <|> prev.chosenParity?
+      chosenName? := ov.chosenName? <|> prev.chosenName?
       chosenKeywords := if ov.chosenKeywords.isEmpty then prev.chosenKeywords else ov.chosenKeywords
       succeeded := prev.succeeded || ov.succeeded }
 
