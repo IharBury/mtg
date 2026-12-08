@@ -201,9 +201,12 @@ def parseCopyModifications? (qp : QuotedAbilityParsers) (raw : String)
       if items.isEmpty then return none
       let mut kws : Array KeywordAbility := #[]
       let mut abs : Array GrantedAbility := #[]
+      let mut keepSelf := false
       for it in items do
         let itClean := it.trimAscii.copy
-        if itClean.startsWith "\"" then
+        if lower itClean == "this ability" then
+          keepSelf := true
+        else if itClean.startsWith "\"" then
           let some ga := parseGrantedAbility? qp itClean cardName | return none
           abs := abs.push ga
         else if let some kw := parseKeywordAbility itClean then
@@ -215,6 +218,7 @@ def parseCopyModifications? (qp : QuotedAbilityParsers) (raw : String)
         let sortedKws := kws.qsort (fun a b => a.displayOrder < b.displayOrder)
         mods := mods.push (.addKeywords sortedKws)
       if !abs.isEmpty then mods := mods.push (.addAbilities abs)
+      if keepSelf then mods := mods.push .keepSelfAbility
       continue
     -- `"it's / he's / she's / they're ... [in addition to its/his/her other types/colors]"`
     if let some isRest := (sl.dropPrefixLow? "it's ").orElse

@@ -12,16 +12,21 @@ namespace Mtg.Engine
 namespace Game
 
 /-- Deliver a randomly chosen object `chosenId?` (`some id` when selected, `none` when all
-candidates vanished) into the topmost `TaskFrame.interp` waiting on `InterpCont.afterRandomObject`. -/
-def deliverRandomObject (g : Game) (chosenId? : Option ObjectId) : Game := Id.run do
-  let mut i := g.tasks.size
-  while i > 0 do
-    i := i - 1
-    if let .interp st := g.tasks[i]! then
-      if let some (.afterRandomObject act _) := st.stack.back? then
-        let st' := { st with stack := st.stack.pop.push (.afterRandomObject act chosenId?) }
-        return g.change (.setTasks (g.tasks.set! i (.interp st')))
-  return g
+candidates vanished) into a pending `AfterRandom.chooseRandomTriggerTarget` or the topmost
+`TaskFrame.interp` waiting on `InterpCont.afterRandomObject`. -/
+def deliverRandomObject (g : Game) (chosenId? : Option ObjectId) : Game :=
+  match g.afterRandom with
+  | .chooseRandomTriggerTarget p tid none =>
+    g.change (.afterRandom (.chooseRandomTriggerTarget p tid chosenId?))
+  | _ => Id.run do
+    let mut i := g.tasks.size
+    while i > 0 do
+      i := i - 1
+      if let .interp st := g.tasks[i]! then
+        if let some (.afterRandomObject act _) := st.stack.back? then
+          let st' := { st with stack := st.stack.pop.push (.afterRandomObject act chosenId?) }
+          return g.change (.setTasks (g.tasks.set! i (.interp st')))
+    return g
 
 private abbrev ReplayStepState :=
   Game × Array (ObjectId × ObjectId) × Array (EffectId × EffectId) × Array ObjectId
@@ -615,6 +620,7 @@ private def ensurePayloadCause (minPostCkptEffId : Nat) (ro : ObjectId → Objec
       | .designation eo d v => .designation (remapProposalEventObj ro eo) d v
       | .exerted eo a => .exerted (remapProposalEventObj ro eo) a
       | .exertCleared eo p => .exertCleared (remapProposalEventObj ro eo) p
+      | .connived eo p => .connived (remapProposalEventObj ro eo) p
       | .chosenCopyName eo name => .chosenCopyName (remapProposalEventObj ro eo) name
     (gCur.record (.rules t (.permanent pe') cause' batch), liveMap, effRev1, matIds)
   | .damage de =>

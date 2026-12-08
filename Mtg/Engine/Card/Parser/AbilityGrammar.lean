@@ -85,6 +85,8 @@ private def exactActRestrMap : Std.HashMap String (ActRestrictions → ActRestri
     ("any player may activate this ability but only as a sorcery",
       fun r => { r with anyPlayerCanActivate := true, timing := .sorcery }),
     ("activate only during your turn", fun r => { r with condition? := conjoinCond? r.condition? .isYourTurn }),
+    ("activate only during your upkeep", fun r => { r with condition? := conjoinCond? r.condition? (.all #[.isYourTurn, .duringStep .upkeep]) }),
+    ("activate only during your turn, before attackers are declared", fun r => { r with condition? := conjoinCond? r.condition? .beforeFirstCombatAttackers }),
     ("activate only once each turn", fun r => { r with turnLimit? := some 1 }),
     ("activate only once", fun r => { r with lifetimeLimit? := some 1 }),
     ("activate only during your turn and only once each turn",
@@ -150,8 +152,10 @@ private def peelActivatedRestrictions (sents : Array String) (cardName : String)
           r := { r with costReductions := r.costReductions.push { amount := scaled } }
         else kept := kept.push s0
       else if let some (amtPart, condPart) := rSl.splitFirstLow? " less to activate if " then
+        let mcOpt := parseManaCost? amtPart
+        let isColoredMc : Bool := match mcOpt with | some mc => mc.symbols.any (fun | .generic _ => false | _ => true) | none => false
         let amt :=
-          match parseManaCost? amtPart with
+          match mcOpt with
           | some mc => ValueExpr.const (Int.ofNat mc.genericCount)
           | none => (parseCountVal? amtPart).getD (.const 1)
         let cond? : Option Condition :=
@@ -161,7 +165,18 @@ private def peelActivatedRestrictions (sents : Array String) (cardName : String)
           else parseStaticOrInstrCond? condPart cardName
         match cond? with
         | some cond =>
-          r := { r with costReductions := r.costReductions.push { amount := amt, condition? := some cond } }
+          let red : ActivationCostReduction :=
+            if isColoredMc then { amount := .const 0, manaReduction? := mcOpt, condition? := some cond }
+            else { amount := amt, condition? := some cond }
+          r := { r with costReductions := r.costReductions.push red }
+        | none => kept := kept.push s0
+      else if let some amtPart := rSl.dropSuffixLow? " less to activate" then
+        match parseManaCost? amtPart with
+        | some mc =>
+          let red : ActivationCostReduction :=
+            if mc.symbols.any (fun | .generic _ => false | _ => true) then { amount := .const 0, manaReduction? := some mc }
+            else { amount := .const (Int.ofNat mc.genericCount) }
+          r := { r with costReductions := r.costReductions.push red }
         | none => kept := kept.push s0
       else kept := kept.push s0
     else
@@ -173,6 +188,7 @@ private def peelActivatedRestrictions (sents : Array String) (cardName : String)
 private def isSelfTriggerPattern : TriggerPattern → Bool
   | .zoneChange (.sameAs .this) .. => true
   | .attacks (.sameAs .this) .. => true
+  | .attacks _ _ _ _ _ true _ => true
   | .blocks (.sameAs .this) => true
   | .becomesBlocked (.sameAs .this) => true
   | .becomesTapped (.sameAs .this) .. => true
@@ -214,7 +230,13 @@ private def triggerPlayerRoleOf : TriggerPattern → Option PlayerExpr
     else some .activePlayer
   | .zoneChange pred .. =>
     if pred == .sameAs .this then none else some (.controllerOf .triggerSubject)
-  | .attacks pred .. | .blocks pred | .becomesBlocked pred
+  | .attacks pred atkTgt .. =>
+    match atkTgt with
+    | .player { relation := .you, pred := .any } => some (.controllerOf .triggerSubject)
+    | .player { relation := .anyPlayer, pred := .matchesExpr p } => some p
+    | .player _ => some (.triggerPlayer .defendingPlayer)
+    | _ => if pred == .sameAs .this then none else some (.controllerOf .triggerSubject)
+  | .blocks pred | .becomesBlocked pred
   | .becomesTapped pred .. | .becomesUntapped pred | .phasesOut pred =>
     if pred == .sameAs .this then none else some (.controllerOf .triggerSubject)
   | .castSpell _ _ _ (some .byAnotherPlayer) .. =>
@@ -229,6 +251,7 @@ private def triggerPlayerRoleOf : TriggerPattern → Option PlayerExpr
 private def condMentionsThisFold : ExprFold Bool := {
   shortCircuit := id
   onObjectExpr := fun o acc => acc || o == .this
+  onObjectRef := fun r acc => acc || r == .this
 }
 
 def condMentionsThis (c : Condition) : Bool :=
@@ -338,13 +361,16 @@ partial def parseActivatedAbilityComp (raw : String) (cardName : String := "") :
   let mut condition? := restr.condition?
   let mut tag? : Option ActivationMechanicTag := none
   let effLow := lower effBodyText
+  let effGyOrExile : Bool :=
+    effLow.contains "from your graveyard or from exile"
   let effGyZone : Bool :=
     effLow.contains "this card from your graveyard" || effLow.contains "this permanent from your graveyard"
   let effHandZone : Bool :=
     effLow.contains "this card from your hand" || effLow.contains "this permanent from your hand"
   let activeZones :=
     restr.extraZones?.getD
-      (if effGyZone then #[.graveyard]
+      (if effGyOrExile then #[.graveyard, .exile]
+       else if effGyZone then #[.graveyard]
        else if effHandZone then #[.hand]
        else inferActiveZonesFromCost cost costNorm)
 

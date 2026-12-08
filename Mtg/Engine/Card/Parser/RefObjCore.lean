@@ -65,7 +65,8 @@ partial def parsePlayerWithCtx (ctx : DiscourseCtx) (raw : String) : Option (Pla
   let l := sl.low
   if l.isEmpty then return none
   if l == "you" || l == "your" then return some (.you, ctx)
-  if l == "each opponent" || l == "each opponent's" || l == "your opponents" || l == "opponents" then
+  if l == "each opponent" || l == "each opponent's" || l == "your opponents" || l == "opponents" ||
+      l == "each other player" || l == "each other player's" then
     return some (.opponents, ctx)
   if l == "each other opponent" || l == "each other opponent's" then
     let excl := ctx.triggerPlayerRole?.getD (.triggerPlayer .damagedPlayer)
@@ -312,9 +313,12 @@ private def remapZoneSetTarget0 (idx : Nat) (zs : ZoneSetSpec) : ZoneSetSpec :=
     return some (.linkedExile .this, ctx)
   if l == "all permanent cards exiled this way" || l == "permanent cards exiled this way" then
     return some (.filter (.stepObjects (ctx.lastActionVar?.getD ⟨0⟩)) (.isKind .permanentCard), ctx)
+  if l == "creatures that convoked this spell" || l == "each creature that convoked this spell" ||
+      l == "creatures that convoked this permanent" || l == "creatures that convoked it" then
+    return some (.convokedByThis, ctx)
   if l == "the sacrificed creature" || l == "the sacrificed permanent" || l == "the sacrificed artifact" ||
       l == "the exiled cards that weren't cast this way" || l == "cards exiled this way" ||
-      l == "all cards exiled this way" then
+      l == "all cards exiled this way" || l == "permanent exiled this way" || l == "card exiled this way" then
     return some (.stepObjects (ctx.lastActionVar?.getD ⟨0⟩), ctx)
   if l == "each chosen creature" || l == "each chosen permanent" || l == "those chosen cards" then
     let expr := ctx.lastSubject?.getD (if ctx.slots.size > 0 then .target (ctx.lastTargetSlot?.getD 0) else .allTargets)
@@ -329,7 +333,7 @@ private def remapZoneSetTarget0 (idx : Nat) (zs : ZoneSetSpec) : ZoneSetSpec :=
   if let some (npStr, excStr) := sl.splitFirstLow? " except for " then
     match parseNounPhrase npStr, parseNounPhrase excStr with
     | some np, some excNp =>
-      return some (.inZones np.filter.zones (.all #[np.filter.pred, .not excNp.filter.pred]), ctx)
+      return some (.inZones np.filter.zones (ObjectPred.andAll #[np.filter.pred, .not excNp.filter.pred]), ctx)
     | _, _ => pure ()
   return none
 
@@ -374,9 +378,10 @@ private def remapZoneSetTarget0 (idx : Nat) (zs : ZoneSetSpec) : ZoneSetSpec :=
           { ctx1 with crossConstraints := ctx1.crossConstraints.push { slots := #[idx - 1, idx], relation := .distinct } }
         else ctx1
       let expr : ObjectExpr :=
-        match slot.count with
-        | .exact 1 | .upTo 1 => .target idx
-        | _ => .allTargets
+        if idx > 0 then .target idx
+        else match slot.count with
+          | .exact 1 | .upTo 1 => .target idx
+          | _ => .allTargets
       return some (expr, ctx2)
   -- Simple object expressions (`"enchanted creature"`, `"equipped creature"`, `"attacking creatures"`, etc.)
   if let some oe := parseSimpleObjectExpr? s then
@@ -499,7 +504,10 @@ partial def parseObjWithCtx (ctx : DiscourseCtx) (raw : String) :
           | .target i => .target i
           | _ => .this
         if let some np := parseNounPhrase npStr then
-          return some (.inZones np.filter.zones (.all #[np.filter.pred, .otherThan exclRef]), ctx)
+          let predAtoms := match np.filter.pred with
+            | .all ps => #[.otherThan exclRef] ++ ps
+            | p => #[.otherThan exclRef, p]
+          return some (.inZones np.filter.zones (ObjectPred.andAll predAtoms), ctx)
   -- `"for each opponent, up to one target creature that player controls"` (`Hapatra`, `Celebrate the Mountain-king`)
   if sl.startsWithLow "for each opponent, " || sl.startsWithLow "for each player, " then
     if let some slot := parseTargetSlot s then

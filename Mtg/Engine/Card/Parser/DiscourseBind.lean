@@ -102,9 +102,10 @@ def pushTargetSlot (ctx : DiscourseCtx) (slot : TargetSlot) : Nat × DiscourseCt
     | .player _ => true
     | _ => false
   let objExpr : ObjectExpr :=
-    match slot.count with
-    | .exact 1 | .upTo 1 => .target idx
-    | _ => .allTargets
+    if idx > 0 then .target idx
+    else match slot.count with
+      | .exact 1 | .upTo 1 => .target idx
+      | _ => .allTargets
   let ctx' : DiscourseCtx := {
     ctx with
     slots := ctx.slots.push slot
@@ -197,7 +198,12 @@ def resolveObjectAnaphor? (ctx : DiscourseCtx) (phrase : String) : Option Object
       l == "the exiled card" ||
       l == "the amassed army" || l == "that token" || l == "that card" || l == "those lands" then
     match ctx.lastActionVar? with
-    | some v => some (.stepObjects v)
+    | some v =>
+      if l == "that card" then
+        match ctx.lastRevealUntilPred? with
+        | some pred => some (.filter (.stepObjects v) pred)
+        | none => some (.stepObjects v)
+      else some (.stepObjects v)
     | none =>
       match ctx.lastSubject? with
       | some subj => some subj
@@ -220,21 +226,32 @@ def resolveObjectAnaphor? (ctx : DiscourseCtx) (phrase : String) : Option Object
           | none => false
         | _ => false) then
     some .triggerSubject
-  else if l == "it" || l == "them" || l == "they" ||
+  else if l == "it" || l == "them" || l == "they" || l == "each of them" ||
       l == "that object" || l == "that creature" || l == "that permanent" ||
       l == "that artifact" || l == "that enchantment" ||
       l == "that spell" || l == "that land" || l == "that planeswalker" ||
-      l == "that target" || l == "those targets" || l == "that nonland permanent" then
-    match ctx.lastSubject? with
-    | some subj => some subj
-    | none =>
-      match ctx.lastActionVar? with
-      | some v => some (.stepObjects v)
+      l == "that target" || l == "those targets" || l == "that nonland permanent" ||
+      (l.startsWith "that " && (CardSubtype.ofOracle? ((l.drop 5).trimAscii.copy)).isSome) then
+    if l.startsWith "that " && (CardSubtype.ofOracle? ((l.drop 5).trimAscii.copy)).isSome &&
+        ctx.isTrigger && !ctx.isSelfTrigger && !ctx.attachedHostCtx &&
+        (ctx.lastSubject?.isNone || ctx.lastSubject? == some .this) then
+      some .triggerSubject
+    else
+      match ctx.lastSubject? with
+      | some subj => some subj
       | none =>
-        if ctx.attachedHostCtx then some .attachedHost
-        else if ctx.isSelfTrigger then some .this
-        else if ctx.isTrigger then some .triggerSubject
-        else some .this
+        match ctx.lastActionVar? with
+        | some v => some (.stepObjects v)
+        | none =>
+          if ctx.attachedHostCtx then some .attachedHost
+          else if ctx.isSelfTrigger then some .this
+          else if ctx.isTrigger then some .triggerSubject
+          else some .this
+  else if l == "that nonland card" then
+    match ctx.lastActionVar?, ctx.lastRevealUntilPred? with
+    | some v, some pred => some (.filter (.stepObjects v) pred)
+    | some v, none => some (.filter (.stepObjects v) (.not (.hasType .land)))
+    | none, _ => ctx.lastSubject?
   else
     none
 
@@ -268,11 +285,14 @@ def resolvePlayerAnaphor? (ctx : DiscourseCtx) (phrase : String) : Option Player
     match ctx.lastPlayer? with
     | some p => some p
     | none =>
-      match ctx.lastSubject? with
-      | some (obj@(.target _)) => some (.controllerOf obj)
-      | _ =>
-        if ctx.isTrigger then some (ctx.triggerPlayerRole?.getD (.triggerPlayer .actor))
-        else some (.controllerOf lastObj)
+      match ctx.triggerPlayerRole? with
+      | some tp => some tp
+      | none =>
+        match ctx.lastSubject? with
+        | some (obj@(.target _)) => some (.controllerOf obj)
+        | _ =>
+          if ctx.isTrigger then some (.triggerPlayer .actor)
+          else some (.controllerOf lastObj)
   else
     none
 
@@ -294,6 +314,8 @@ def resolveStepMetric? (ctx : DiscourseCtx) (phrase : String) : Option ValueExpr
     else if l.contains "counters removed this way" || l.contains "counters put this way" ||
         l.contains "counters modified this way" then
       some (.stepMetric .countersChanged v)
+    else if l == "the number of players affected this way" then
+      some (.stepMetric .distinctPlayersAffected v)
     else if l.contains "tokens created this way" then
       some (.stepMetric .createdCount v)
     else if l.contains "total power" && l.contains "this way" then

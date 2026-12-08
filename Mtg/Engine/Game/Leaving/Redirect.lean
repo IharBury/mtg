@@ -226,6 +226,10 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
           candidates := liveIds
           policy := .range 0 liveIds.size true }))
       else (g, pending)
+  | .chooseEscalateTap _ =>
+    if q == p || abortedProp then
+      (clearPendingAndLocal g clearProp, .none)
+    else (g, pending)
   | .extrapolatePick revealer =>
     if p == revealer then
       (clearPendingAndLocal g (if q == p then clearProp else #[]), .none)
@@ -733,10 +737,22 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     else if opps' != opponents || pool' != candidatePool then
       (g, .resolutionChoice q (.chooseOption (.attachAuraToPlayer auraId opps' remainingAuras pool')))
     else (g, pending)
-  | .flashbackCost _ | .graveyardCastPermission _ =>
+  | .flashbackCost _ | .graveyardCastPermission _ | .optionalBehold _ =>
     if abortedProp || q == p then (clearPendingAndLocal g clearProp, .none) else (g, pending)
-  | .payLifeAmount _ _ | .chooseNamedCopyCard _ _ =>
+  | .miracleReveal _ _ =>
+    if q == p then (clearPendingAndLocal g clearProp, .none) else (g, pending)
+  | .payLifeAmount _ _ | .chooseNamedCopyCard _ _ | .cardName _ _ =>
     if q == p then declineAndClearLocal g p q clearProp (some p) else (g, pending)
+  | .drawUpTo maxCards rem cause prompt =>
+    let livingRem := rem.filter g.stillInGame
+    if q == p then
+      match livingRem[0]? with
+      | some nextP =>
+        (g, .resolutionChoice nextP (.chooseOption (.drawUpTo maxCards (livingRem.extract 1 livingRem.size) cause prompt)))
+      | none => (clearPendingAndLocal g clearProp, .none)
+    else if livingRem != rem then
+      (g, .resolutionChoice q (.chooseOption (.drawUpTo maxCards livingRem cause prompt)))
+    else (g, pending)
   | _ => (g, pending)
 
 @[noinline] private def redirectChooseOptionAfterLeave (g : Game) (p q : PlayerId)
@@ -750,7 +766,8 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
   | .secretBid .. | .secretBidWinner .. =>
     redirectChooseOptionAssistAndBid g p q pending abortedProp clearProp kind
   | .demonstrateOpponent .. | .attachAuraToPlayer .. | .flashbackCost ..
-  | .graveyardCastPermission .. | .payLifeAmount .. | .chooseNamedCopyCard .. =>
+  | .graveyardCastPermission .. | .optionalBehold .. | .miracleReveal ..
+  | .payLifeAmount .. | .chooseNamedCopyCard .. | .cardName .. | .drawUpTo .. =>
     redirectChooseOptionDemoAuraAndCost g p q pending abortedProp clearProp kind
 
 @[noinline] private def redirectCastDuringResolutionAfterLeave (g : Game) (p q : PlayerId)

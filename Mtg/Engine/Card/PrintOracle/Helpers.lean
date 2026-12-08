@@ -74,9 +74,11 @@ def printPermDesignationTag : PermanentDesignationTag → String
   | .saddled => "saddled"
   | .solved => "solved"
   | .suspected => "suspected"
+  | .monstrous => "monstrous"
 
 def printAsEntersChoicePhrase : AsEntersChoiceKind → String
   | .color => "a color"
+  | .colorExcept excl => s!"a color other than {excl.englishName}"
   | .creatureType => "a creature type"
   | .cardType allowed =>
     if allowed.isEmpty then "a card type"
@@ -342,14 +344,25 @@ def printMoveSuffix (ctx : PrintCtx) (targets : TargetSpec) (mods : MoveMods)
     parts := parts ++ ["with no abilities"]
   if mods.exileUntilSourceLeaves then
     parts := parts ++ [s!"until {ctx.selfRef} leaves the battlefield"]
+  if mods.exileUntilOpponentBecomesMonarch then
+    parts := parts ++ ["until an opponent becomes the monarch"]
+  if mods.grantSuspend then
+    parts := parts ++ [". If it doesn't have suspend, it gains suspend"]
+  if mods.exileIfWouldLeaveBattlefield then
+    parts := parts ++ [". If it would leave the battlefield, exile it instead of putting it anywhere else"]
   if mods.linkToSource then
     parts := parts ++ [s!"linked to {ctx.selfRef}"]
   if let some dr := mods.delayedReturn? then
     let drS := match dr with
       | .immediately tap u =>
         s!". Return it {printDestZone ctx targets (.battlefield u)}{if tap then " tapped" else ""}"
-      | .atNextEndStep tap u =>
-        s!". Return it {printDestZone ctx targets (.battlefield u)}{if tap then " tapped" else ""} at the beginning of the next end step"
+      | .atNextEndStep tap u tappedIf? =>
+        let tifS := match tappedIf? with
+          | some p =>
+            let pS := toOracleStr p { ctx with plural := false, capitalize := false }
+            s!". If {indefinite pS} {pS} enters this way, it enters tapped"
+          | none => ""
+        s!". Return it {printDestZone ctx targets (.battlefield u)}{if tap then " tapped" else ""} at the beginning of the next end step{tifS}"
       | .returnThenExileAtEndStep tap u =>
         s!". Return it {printDestZone ctx targets (.battlefield u)}{if tap then " tapped" else ""}, then exile it at the beginning of the next end step"
       | .returnIfThenExileAtEndStep cond tap u =>
@@ -392,7 +405,10 @@ def printMoveChoice (ctx : PrintCtx) (targets : TargetSpec) (ch : MoveChoiceSpec
     | some (true, m) => s!" with greatest {printObjectMetric m}"
     | some (false, m) => s!" with least {printObjectMetric m}"
     | none => ""
-  s!"{chooserS}{cntS}{filterS}{gcS}{extS}{randS}{revS}{invS}{unlessS}"
+  let optS :=
+    if ch.onePerType.isEmpty then ""
+    else s!" one of each of {String.intercalate ", " (ch.onePerType.toList.map CardType.oracleWord)}"
+  s!"{chooserS}{cntS}{filterS}{optS}{gcS}{extS}{randS}{revS}{invS}{unlessS}"
 
 def printZoneSetPlace (ctx : PrintCtx) (targets : TargetSpec) (zs : ZoneSetSpec)
     (anaphor0 : Array Nat := #[]) : Option String :=
@@ -419,7 +435,7 @@ def printPutChoicePhrase (ctx : PrintCtx) (targets : TargetSpec) (objs : ObjectE
     | _ => false
   let isSimple :=
     simpleCount && ch.chooser == .controller && ch.filter?.isNone && ch.groupConstraint?.isNone &&
-    !ch.invertSelection && !ch.atRandom && !ch.revealFirst &&
+    !ch.invertSelection && !ch.atRandom && !ch.revealFirst && ch.onePerType.isEmpty &&
     ch.unlessMatching?.isNone && ch.extremeMetric?.isNone
   if isSimple then
     match objs with
@@ -479,7 +495,19 @@ def printPutChoicePhrase (ctx : PrintCtx) (targets : TargetSpec) (objs : ObjectE
   | some ch =>
     match printRevealOppHand? ctx targets objs ch sfx "Exile that card" anaphor0 with
     | some s => s
-    | none => s!"exile {printMoveChoice ctx targets ch} from {subj}{sfx}"
+    | none =>
+      match ch.chooser, objs with
+      | .player w, .inZones { zones := #[.battlefield], .. } (.all ps) =>
+        let ctrlPred := ObjectPred.controlledBy { relation := .anyPlayer, pred := .matchesExpr w }
+        if ps.contains ctrlPred && ch.filter?.isNone && !ch.atRandom && !ch.invertSelection && ch.onePerType.isEmpty then
+          let basePred := ObjectPred.andAll (ps.filter (· != ctrlPred))
+          let baseS := toOracleStr basePred { ctx with plural := false, capitalize := false }
+          let whoS := printPlayerRef ctx targets w anaphor0
+          let verb := if w == .you then "exile" else "exiles"
+          let cntS := if ch.count == .exact (.const 1) then indefinite baseS else printExprCount ctx ch.count
+          s!"{whoS} {verb} {cntS} {baseS} they control{sfx}"
+        else s!"exile {printMoveChoice ctx targets ch} from {subj}{sfx}"
+      | _, _ => s!"exile {printMoveChoice ctx targets ch} from {subj}{sfx}"
   | none => s!"exile {subj}{sfx}"
 
 @[noinline] private def printMoveZoneReturn (ctx : PrintCtx) (targets : TargetSpec)
@@ -654,6 +682,8 @@ def printEnterMods (ctx : PrintCtx) (targets : TargetSpec) (mods : EnterMods)
     parts := parts ++ [s!"with {cnt} on it"]
   if !mods.grantKeywordsUntilEot.isEmpty then
     parts := parts ++ [s!"with {KeywordAbility.joinedAnd mods.grantKeywordsUntilEot} until end of turn"]
+  if !mods.grantKeywordsIndefinite.isEmpty then
+    parts := parts ++ [s!". That token gains {KeywordAbility.joinedAnd mods.grantKeywordsIndefinite}"]
   if let some da := mods.delayedAction? then
     let daS := match da with
       | .sacrificeAtEndStep => ". Sacrifice them at the beginning of the next end step"
@@ -682,7 +712,8 @@ def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectL
       s!"{verb} {cntS} of {printPossessivePlayer ctx targets w} library"
     | .revealUntil w pred cnt ex =>
       let verb := if ex then "exile" else "reveal"
-      let rawP := toOracleStr pred { ctx with capitalize := false }
+      let rawP := toOracleStr (ObjectFilter.mk .exile pred) { ctx with capitalize := false }
+      let rawP := (rawP.replace " in exile" "").trimAscii.copy
       let pS := if rawP.endsWith " card" then (rawP.dropEnd 5).copy else rawP
       let cntS := match printCountInt cnt with
         | some 1 =>
@@ -710,21 +741,27 @@ def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectL
         s!"{base}. {chS} chooses one of them"
   let actS :=
     match spec.action with
-    | .takeMatching pred cnt dest mods rev rand =>
+    | .takeMatching pred cnt dest mods rev rand sec? =>
       let revS := if rev then "reveal it and " else ""
       let randS := if rand then " at random" else ""
       let sfx := printMoveSuffix ctx targets mods
-      let whatS :=
-        if pred == .all #[] || pred == .isKind .card then
-          s!"{printExprCount ctx cnt} card(s)"
+      let renderTakeWhat (p : ObjectPred) (c : ExprCountRange) : String :=
+        if p == .all #[] || p == .isKind .card then
+          s!"{printExprCount ctx c} card(s)"
         else
-          let rawP := toOracleStr pred { ctx with capitalize := false }
+          let rawP := toOracleStr p { ctx with capitalize := false }
           let pS := if rawP.endsWith " card" then (rawP.dropEnd 5).copy else rawP
           if pS.contains " permanent card" || pS.contains " card " then
-            s!"{printExprCount ctx cnt} {pS}"
+            s!"{printExprCount ctx c} {pS}"
           else
-            s!"{printExprCount ctx cnt} {pS} card(s)"
-      s!"{revS}put {whatS} from among them{randS} {printDestZone ctx targets dest}{sfx}"
+            s!"{printExprCount ctx c} {pS} card(s)"
+      let whatS := renderTakeWhat pred cnt
+      let firstS := s!"{revS}put {whatS} from among them{randS} {printDestZone ctx targets dest}{sfx}"
+      match sec? with
+      | none => firstS
+      | some (p2, c2, d2, m2) =>
+        let what2 := renderTakeWhat p2 c2
+        s!"{firstS}. You may put {what2} from among them {printDestZone ctx targets d2}{printMoveSuffix ctx targets m2}"
     | .sequentialPicks picks =>
       let pickStrs := picks.toList.map fun (dest, mods) =>
         match dest with
@@ -958,23 +995,30 @@ end PrintOracle
 /-- Shared modal header string used by spell, activated, triggered, and `CardDef` printing. -/
 def ModalSpec.modalHeader (ctx : PrintCtx := { capitalize := true }) (ms : ModalSpec) : String :=
   let raw :=
-    match ms.altCountIf? with
-    | some (.castPred (.teamworkPaid .this), _, _) =>
-      "choose one. If this spell was cast using teamwork, choose both instead —"
-    | some (cond, minM, maxM) =>
-      if let some sub := modalAltSubtype? cond then
-        s!"choose one. If you control a {sub}, you may choose two instead —"
-      else
-        match minM, maxM with
-        | .const 1, .const n =>
-          if n >= 3 then
-            s!"choose one. If {toOracleStr cond { ctx with capitalize := false }}, choose one or more instead —"
-          else
+    match ms.randomUnless?, ms.chooser? with
+    | some cond, _ =>
+      s!"choose one at random. If {toOracleStr cond { ctx with capitalize := false }}, you choose one instead —"
+    | none, some who =>
+      let whoS := PrintOracle.printPlayerRef { ctx with capitalize := false } .none who
+      s!"{whoS} faces a villainous choice —"
+    | none, none =>
+      match ms.altCountIf? with
+      | some (.castPred (.teamworkPaid .this), _, _) =>
+        "choose one. If this spell was cast using teamwork, choose both instead —"
+      | some (cond, minM, maxM) =>
+        if let some sub := modalAltSubtype? cond then
+          s!"choose one. If you control a {sub}, you may choose two instead —"
+        else
+          match minM, maxM with
+          | .const 1, .const n =>
+            if n >= 3 then
+              s!"choose one. If {toOracleStr cond { ctx with capitalize := false }}, choose one or more instead —"
+            else
+              s!"choose one. If {toOracleStr cond { ctx with capitalize := false }}, you may choose two instead —"
+          | _, .const 2 =>
             s!"choose one. If {toOracleStr cond { ctx with capitalize := false }}, you may choose two instead —"
-        | _, .const 2 =>
-          s!"choose one. If {toOracleStr cond { ctx with capitalize := false }}, you may choose two instead —"
-        | _, _ => modalHeaderFallback ctx ms
-    | none => modalHeaderFallback ctx ms
+          | _, _ => modalHeaderFallback ctx ms
+      | none => modalHeaderFallback ctx ms
   if ctx.capitalize then capitalizeAscii raw else raw
 
 end Mtg.Engine

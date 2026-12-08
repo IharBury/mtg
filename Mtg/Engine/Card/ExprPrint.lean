@@ -199,6 +199,12 @@ private structure PredPartAcc where
   | .startingDeckSize =>
     if isYou then "the number of cards in your starting deck"
     else s!"the number of cards in {poss} starting deck"
+  | .startingLife =>
+    if isYou then "your starting life total"
+    else s!"{poss} starting life total"
+  | .commanderCastCount =>
+    if isYou then "the number of times you've cast your commander from the command zone this game"
+    else s!"the number of times {subj} cast their commander from the command zone this game"
   | .counterCount k =>
     if isYou then s!"the number of {k.oracleName} counters you have"
     else s!"the number of {k.oracleName} counters {subj} has"
@@ -224,6 +230,7 @@ private structure PredPartAcc where
   | .maxMovedPerPlayer => "the greatest number of cards a player discarded this way"
   | .oddCount => "the number of odd results"
   | .evenCount => "the number of even results"
+  | .distinctPlayersAffected => "the number of players affected this way"
 
 mutual
 
@@ -247,6 +254,7 @@ private partial def printPlayerPred (ctx : PrintCtx) : PlayerPred → String
   | .isMonarch => "is the monarch"
   | .isActivePlayer => "is the active player"
   | .isDefendingPlayer => "is the defending player"
+  | .mostLifeAmongOpponents => "has the most life or is tied for most life among your opponents"
   | .metric (.counterCount k) .eq (.const 0) => s!"doesn't have {k.countersPhrase 1}"
   | .metric (.counterCount k) .ge (.const 1) => s!"has {k.countersPhrase 1}"
   | .metric .speed .ge (.const 4) => "has max speed"
@@ -277,6 +285,8 @@ private partial def printPlayerPred (ctx : PrintCtx) : PlayerPred → String
       | .opponentsAttackedThisCombat => "number of opponents attacked this combat"
       | .speed => "speed"
       | .startingDeckSize => "starting deck size"
+      | .startingLife => "starting life total"
+      | .commanderCastCount => "number of times you've cast your commander from the command zone this game"
       | .counterCount k => s!"{k.oracleName} counters"
     s!"has {mS} {renderCmpBound op rhsS}"
   | .controls f minC =>
@@ -309,6 +319,7 @@ private partial def printPlayerExpr (ctx : PrintCtx) : PlayerExpr → String
   | .triggerPlayer .ownerOfSubject => "its owner"
   | .triggerPlayer .giftOpponent => "the chosen opponent"
   | .triggerPlayer .assistingPlayer => "that player"
+  | .triggerPlayer .defendingPlayer => "defending player"
   | .stepPlayers _ => "that player"
   | .stepSecondaryPlayers _ => "each player who didn't choose the lowest number"
   | .enchantedPlayer => "enchanted player"
@@ -368,13 +379,16 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
     { acc with superMods := acc.superMods ++ ["historic"] }
   else if ps == #[.combatRole .attacking, .combatRole .blocking] then
     { acc with preMods := acc.preMods ++ ["attacking or blocking"] }
-  else if let some (op1, rhs1) :=
+  else if let some (op0, rhs0) :=
       (match ps.toList with
-       | [.stat .power op1 rhs1, .stat .toughness op2 rhs2] =>
-         if op1 == op2 && rhs1 == rhs2 then some (op1, rhs1) else none
+       | .stat _ op0 rhs0 :: rest =>
+         if !rest.isEmpty && rest.all (fun | .stat _ op rhs => op == op0 && rhs == rhs0 | _ => false) then
+           some (op0, rhs0)
+         else none
        | _ => none) then
+    let ks := ps.toList.filterMap (fun | .stat k _ _ => some k.oracleWord | _ => none)
     { acc with withClauses := acc.withClauses ++
-        [s!"power or toughness {renderCmpBound op1 (printValueExpr { ctx with capitalize := false } rhs1)}"] }
+        [s!"{orJoin ks} {renderCmpBound op0 (printValueExpr { ctx with capitalize := false } rhs0)}"] }
   else if ps.all (fun | .hasType _ => true | _ => false) then
     let ws := ps.toList.filterMap (fun
       | .hasType t => some (if ctx.plural && typeIsHead then t.pluralName else t.oracleWord)
@@ -414,6 +428,7 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
       | .all #[.not (.hasSubtype (.literal s)), .hasType t]
       | .all #[.hasType t, .not (.hasSubtype (.literal s))] =>
         some s!"non-{s.englishName} {if ctx.plural && typeIsHead then t.pluralName else t.oracleWord}"
+      | .not (.hasType neg) => some s!"non{neg.oracleWord}"
       | _ => none
     let mixedWords := ps.toList.filterMap mixedWord?
     if mixedWords.length == ps.size && !mixedWords.isEmpty then
@@ -463,6 +478,7 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
     | .putIntoGraveyardFromAnywhereThisTurn => "that were put there from anywhere this turn"
     | .putIntoGraveyardFromLibraryThisTurn => "that was put there from their library this turn"
     | .drawnThisTurn => "drawn this turn"
+    | .discardedThisTurn => "that was discarded this turn"
   { acc with thatClauses := acc.thatClauses ++ [clause] }
 
 @[noinline] private partial def addObjectPredNotAtom (ctx : PrintCtx) (zones : ZoneSetSpec)
@@ -496,8 +512,8 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
         | .you => "you control"
         | .opponent => "an opponent controls"
         | .teammate => "a teammate controls"
-        | _ => s!"{printPlayerFilter { ctx with capitalize := false } pf} controls"
-      else s!"{printPlayerFilter { ctx with capitalize := false } pf} controls"
+        | _ => s!"{printPlayerFilter { ctx with capitalize := false, plural := false } pf} controls"
+      else s!"{printPlayerFilter { ctx with capitalize := false, plural := false } pf} controls"
     { acc with ctrlSuffix := acc.ctrlSuffix ++ [s] }
   | .ownedBy pf =>
     let s :=
@@ -505,8 +521,8 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
         match pf.relation with
         | .you => "you own"
         | .opponent => "an opponent owns"
-        | _ => s!"{printPlayerFilter { ctx with capitalize := false } pf} owns"
-      else s!"{printPlayerFilter { ctx with capitalize := false } pf} owns"
+        | _ => s!"{printPlayerFilter { ctx with capitalize := false, plural := false } pf} owns"
+      else s!"{printPlayerFilter { ctx with capitalize := false, plural := false } pf} owns"
     { acc with ctrlSuffix := acc.ctrlSuffix ++ [s] }
   | .hasKeyword kw => { acc with withClauses := acc.withClauses ++ [kw.oracleName] }
   | .stat k op rhs =>
@@ -549,6 +565,7 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
     | .saddled => { acc with preMods := acc.preMods ++ ["saddled"] }
     | .solved => { acc with preMods := acc.preMods ++ ["solved"] }
     | .suspected => { acc with preMods := acc.preMods ++ ["suspected"] }
+    | .monstrous => { acc with preMods := acc.preMods ++ ["monstrous"] }
   | .sameAs ref =>
     let s :=
       match ref with
@@ -607,6 +624,8 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
     { acc with preMods := acc.preMods ++ [if ctx.plural then "other" else "another"] }
   | .otherThan .attachedHost =>
     { acc with thatClauses := acc.thatClauses ++ ["other than enchanted creature"] }
+  | .otherThan (.target _) =>
+    { acc with thatClauses := acc.thatClauses ++ ["other than the chosen creature"] }
   | .otherThan _ =>
     { acc with preMods := acc.preMods ++ [if ctx.plural then "other" else "another"] }
   | .tapped true => { acc with preMods := acc.preMods ++ ["tapped"] }
@@ -625,6 +644,7 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
   | .isToken true => acc
   | .isToken false => { acc with preMods := acc.preMods ++ ["nontoken"] }
   | .isCommander => { acc with preMods := acc.preMods ++ ["commander"] }
+  | .isModified => { acc with preMods := acc.preMods ++ ["modified"] }
   | .isCopy true => { acc with thatClauses := acc.thatClauses ++ ["that's a copy"] }
   | .isCopy false => { acc with thatClauses := acc.thatClauses ++ ["that isn't a copy"] }
   | .phasedOut true => { acc with thatClauses := acc.thatClauses ++ ["that's phased out"] }
@@ -655,10 +675,15 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
 
 private partial def printObjectPredParts (ctx : PrintCtx) (pred : ObjectPred)
     (zones : ZoneSetSpec) : String :=
-  let rawAtoms : List ObjectPred :=
-    match pred with
-    | .all ps => ps.toList
+  if pred == .all #[.isCommander, .ownedBy .you] && zones == .battlefield then
+    "your commander"
+  else if pred == .all #[.isCommander, .controlledBy .you, .ownedBy .you] && zones == .battlefield then
+    "your commander you control"
+  else
+  let rec flattenAll : ObjectPred → List ObjectPred
+    | .all ps => ps.toList.flatMap flattenAll
     | single => [single]
+  let rawAtoms : List ObjectPred := flattenAll pred
   let worthyAtoms : List ObjectPred :=
     [.hasSupertype .legendary,
      .not (.hasSubtype (.literal .villain)),
@@ -698,10 +723,16 @@ private partial def printObjectExpr (ctx : PrintCtx) : ObjectExpr → String
   | .attachedHost => "enchanted or equipped permanent"
   | .triggerSubject => "that object"
   | .targetsOf stackObj => s!"objects targeted by {printObjectExpr { ctx with capitalize := false } stackObj}"
-  | .stepObjects _ => "those objects"
+  | .stepObjects v => if v.idx == 0 then "those objects" else s!"the objects from step {v.idx}"
   | .linkedExile src => s!"cards exiled with {printObjectExpr { ctx with capitalize := false } src}"
   | .linkedObjects src => s!"objects linked with {printObjectExpr { ctx with capitalize := false } src}"
   | .costPaidObjects => "those exiled cards"
+  | .convokedByThis => s!"creatures that convoked {ctx.selfRef}"
+  | .candidate => "it"
+  | .spellsCastThisTurn pf =>
+    if pf == .any then "spells cast this turn"
+    else if pf == .you then "spells you've cast this turn"
+    else s!"spells {printPlayerFilter { ctx with capitalize := false } pf} cast this turn"
   | .inZones zs pred => printObjectPredParts ctx pred zs
   | .topOfLibrary owner cnt =>
     let whoS :=
@@ -743,6 +774,8 @@ private partial def printObjectExpr (ctx : PrintCtx) : ObjectExpr → String
     s!"the greater of {printValueExpr { ctx with capitalize := false } a} and {printValueExpr { ctx with capitalize := false } b}"
   | .min, a, b =>
     s!"the lesser of {printValueExpr { ctx with capitalize := false } a} and {printValueExpr { ctx with capitalize := false } b}"
+  | .absDiff, a, b =>
+    s!"the difference between {printValueExpr { ctx with capitalize := false } a} and {printValueExpr { ctx with capitalize := false } b}"
 
 private partial def printValueExpr (ctx : PrintCtx) : ValueExpr → String
   | .const n => toString n
@@ -750,6 +783,10 @@ private partial def printValueExpr (ctx : PrintCtx) : ValueExpr → String
   | .eventAmount => "that amount"
   | .objectStat k obj =>
     s!"{printObjectExpr { ctx with plural := false, capitalize := false } obj}'s {k.oracleWord}"
+  | .objectBaseStat k .candidate =>
+    s!"its base {k.oracleWord}"
+  | .objectBaseStat k obj =>
+    s!"{printObjectExpr { ctx with plural := false, capitalize := false } obj}'s base {k.oracleWord}"
   | .counterCount (some k) obj =>
     s!"the number of {k.oracleName} counters on {printObjectExpr { ctx with plural := false, capitalize := false } obj}"
   | .counterCount none obj =>
@@ -823,6 +860,7 @@ private def printEventHistory (ctx : PrintCtx) : EventHistoryPred → String
     s!"{printPlayerFilter { ctx with capitalize := false } pf} surveilled this turn"
   | .eventOccurredThisTurn who pat => printEventAtTurn ctx who pat "this turn"
   | .eventOccurredLastTurn who pat => printEventAtTurn ctx who pat "last turn"
+  | .playerAttackedYouLastTurn => "a player attacked you during their last turn"
   | .nthResolutionThisTurn 1 => "this is the first time this ability has resolved this turn"
   | .nthResolutionThisTurn 2 => "this is the second time this ability has resolved this turn"
   | .nthResolutionThisTurn 3 => "this is the third time this ability has resolved this turn"
@@ -860,6 +898,10 @@ where
     | .permanentLeftBattlefield pred =>
       let noun := printObjectPredParts { ctx with plural := false, capitalize := false } pred .battlefield
       s!"{indefinite noun} {noun} left the battlefield {whenS}"
+    | .sacrificedPermanent (.all #[]) => s!"{whoS} sacrificed a permanent {whenS}"
+    | .sacrificedPermanent pred =>
+      let noun := printObjectPredParts { ctx with plural := false, capitalize := false } pred .battlefield
+      s!"{whoS} sacrificed {indefinite noun} {noun} {whenS}"
     | .permanentReturnedToHand pred =>
       let noun := printObjectPredParts { ctx with plural := false, capitalize := false } pred .battlefield
       let toHand :=
@@ -932,6 +974,14 @@ private def printCastPred : CastContextPred → String
     "another player spent mana to cast this spell"
   | .hasXInManaCost _ =>
     "this spell has {X} in its mana cost"
+  | .additionalCostPaid _ =>
+    "this spell's additional cost was paid"
+  | .beheld sub _ =>
+    s!"you beheld {indefinite sub.englishName} {sub.englishName}"
+  | .castByYouFromOtherThanHand .triggerSubject =>
+    "you cast it from anywhere other than your hand"
+  | .castByYouFromOtherThanHand _ =>
+    "you cast this spell from anywhere other than your hand"
 
 private partial def printCondition (ctx : PrintCtx) : Condition → String
   | .cmp .ge (.playerMetric .speed .you) (.const 4) => "you have max speed"
@@ -942,9 +992,12 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
   | .exists (.inZones zs pred) =>
     if zs == .yourGraveyard && pred == .sameAs .this then
       "this card is in your graveyard"
+    else if zs == .battlefield && pred == .all #[.isCommander, .controlledBy .you, .ownedBy .you] then
+      "you control your commander"
     else
       let noun := printObjectPredParts { ctx with plural := false, capitalize := false } pred zs
-      s!"there is {indefinite noun} {noun}"
+      if noun.startsWith "your " then s!"there is {noun}"
+      else s!"there is {indefinite noun} {noun}"
   | .exists objs =>
     s!"there is {printObjectExpr { ctx with plural := false, capitalize := false } objs}"
   | .forAll objs pred =>
@@ -972,8 +1025,11 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
   | .stepSucceeded _ => "you do"
   | .duringStep s => s!"it's the {s.englishName}"
   | .duringPhase p => s!"it's the {p.englishName}"
+  | .beforeFirstCombatAttackers => "it's before the declare attackers step of your first combat phase"
   | .isYourTurn => "it's your turn"
   | .isNight => "it's night"
+  | .all #[.exists .this, .forAll .this .wasCast] =>
+    "you cast it"
   | .all #[.exists .this, .forAll .this (.history (.enteredFrom z yourZ))] =>
     let zS := if yourZ then s!"your {z.englishName}" else renderZonePhrase z
     s!"it entered from {zS}"
@@ -992,6 +1048,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
   | .not .isNight => "it's day"
   | .not (.all #[.exists .this, .forAll .this (.hasDesignation .solved)]) =>
     s!"{ctx.selfRef} isn't solved"
+  | .not (.playerPred (.matching .anyPlayer .isMonarch) .any) =>
+    "there is no monarch"
   | .not c => s!"not ({printCondition { ctx with capitalize := false } c})"
 
 instance : ToOracle Condition where
@@ -1005,6 +1063,7 @@ instance : ToOracle DurationExpr where
       | .untilEndOfCombat => "until end of combat"
       | .untilEndOfStepOrPhase sp => s!"until end of the {sp.englishName}"
       | .untilStepOrPhase sp => s!"until the {sp.englishName}"
+      | .untilYourNextStep st => s!"until your next {st.englishName}"
       | .untilNextTurnOf .you => "until your next turn"
       | .untilNextTurnOf who =>
         s!"until {printPlayerExpr { ctx with capitalize := false } who}'s next turn"
@@ -1029,6 +1088,8 @@ instance : ToOracle DurationExpr where
         s!"for as long as {printObjectExpr { ctx with capitalize := false } obj} remains in {renderZonePhrase z}"
       | .whileTapped obj =>
         s!"for as long as {printObjectExpr { ctx with capitalize := false } obj} remains tapped"
+      | .untilAnotherExiledWith obj =>
+        s!"until you exile another card with {printObjectExpr { ctx with capitalize := false } obj}"
       | .indefinite => "for the rest of the game"
       | .perpetual => "perpetually"
     applyCap ctx s

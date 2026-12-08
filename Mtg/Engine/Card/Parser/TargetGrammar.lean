@@ -208,7 +208,10 @@ partial def parseTargetSlot (raw : String) : Option TargetSlot := Id.run do
       (fun _ => dropPrefixCI? s "for each player ") then
     forEach? := some .any; s := rest
 
-  -- 2. Optional trailing `GroupTargetConstraint` suffix.
+  -- 2. Optional trailing `chosen at random` / `GroupTargetConstraint` suffix.
+  let mut atRandom := false
+  if let some pre := (dropSuffixCI? s " chosen at random").orElse (fun _ => dropSuffixCI? s " at random") then
+    atRandom := true; s := pre
   let mut gc? : Option GroupTargetConstraint := none
   let sl := LowerSlice.of s
   if let some (lhs, rhs) := sl.splitLastLow? " with total mana value " false then
@@ -236,7 +239,7 @@ partial def parseTargetSlot (raw : String) : Option TargetSlot := Id.run do
         if pf == .opponent then domain.substitutePlayerFilter .thatPlayer .opponent
         else domain
       | none => domain
-    { domain, count, groupConstraint? := gc?, forEach?, xBound? }
+    { domain, count, groupConstraint? := gc?, forEach?, xBound?, atRandom }
 
   let low := lower s
   -- 3. CR 115.4 `"any target"` / `"any other target"` and bare quantified targets.

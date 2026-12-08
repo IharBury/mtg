@@ -26,11 +26,14 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
   let cleaned := (preprocessOracleLine raw).trimAscii.copy
   if cleaned.isEmpty then return none
 
-  -- 1. Modal bullets `•`
+  -- 1. Modal bullets `•` and CR 701.55 villainous choice
   let recParse : String → EffectParseOpts → Option Effect :=
     fun raw o => parseCompositionalEffect qp raw o
   if cleaned.contains "•" then
     return tryParseModalEffect? qp cleaned opts recParse
+  if (lower cleaned).contains " faces a villainous choice" || (lower cleaned).contains " face a villainous choice" then
+    if let some vcEff := tryParseVillainousChoice? cleaned opts recParse then
+      return some vcEff
 
   -- 2. Split top-level sentences (quote-aware)
   let sents := splitTopLevelSentences cleaned
@@ -89,8 +92,23 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
             (sl.splitFirstLow? ", then ").isSome &&
               (sents[st.idx + 1]?.any fun nxt => (lower nxt).contains "this way")
           | _ => false
+      let prevWasExile : Bool :=
+        match st.steps.back? with
+        | some (some _, .moveZone _ .exile _ _) => true
+        | _ => false
+      let preserveExileVar : Bool :=
+        (st.ctx.lastRevealUntilPred?.isSome || prevWasExile) &&
+          (match instr with | .damage _ => true | _ => false) &&
+          !(sents[st.idx + 1]?.any fun nxt =>
+            let nl := lower nxt
+            nl.contains "damage" || nl.contains "excess")
       let (v?, ctx2a) :=
-        if bindable || bindFirstOfThenDraw then let (v, c) := ctx1b.allocVar; (some v, c)
+        if preserveExileVar then
+          let subj' :=
+            if prevWasExile && (st.ctx.lastSubject?.isNone || st.ctx.lastSubject? == some .this) then none
+            else st.ctx.lastSubject?
+          (none, { ctx1b with lastSubject? := subj' })
+        else if bindable || bindFirstOfThenDraw then let (v, c) := ctx1b.allocVar; (some v, c)
         else (none, ctx1b)
       let ctx2 :=
         match v?, instr with
@@ -130,6 +148,22 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
     | none => return none
 
   if st.steps.isEmpty then return none
-  return some { targets := st.ctx.toTargetSpec, body := finalizeEffectBody st.steps }
+  let body0 := finalizeEffectBody st.steps
+  let body :=
+    if st.ctx.slots.size >= 2 then
+      let mentionsSlot1Fold : AstFold Bool := {
+        expr := {
+          shortCircuit := id
+          onObjectExpr := fun o acc => acc || o == .target 1
+          onPlayerExpr := fun p acc => acc || p == .target 1
+          onObjectRef := fun r acc => acc || r == .target 1
+        }
+        onRecipientExpr := fun r acc => acc || r == .targetSlot 1
+      }
+      if mentionsSlot1Fold.foldInstruction false body0 then
+        ({ expr := { onObjectExpr := fun | .allTargets => .target 0 | o => o } } : AstTransform).mapInstruction body0
+      else body0
+    else body0
+  return some { targets := st.ctx.toTargetSpec, body }
 
 end Mtg.Engine.Parser

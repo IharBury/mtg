@@ -176,9 +176,19 @@ open Mtg.Engine.OracleNorm
   if let some rest := sl.dropPrefixLow? "you sacrifice " then
     if let some res := hooks.parseAtomic ctx ("sacrifice " ++ rest) then return some res
   if let some rest := sl.dropPrefixLow? "you draw " then
-    if let some nStr := (dropSuffixCI? rest " cards").orElse (fun _ => dropSuffixCI? rest " card") then
-      if let some v := parseValueWithCtx ctx nStr then
-        return some (.player (.drawCards .you v), true, ctx)
+    let rSl := LowerSlice.of rest
+    for (sep, isGain) in #[
+        (" cards and gain ", true), (" card and gain ", true),
+        (" cards and lose ", false), (" card and lose ", false)
+      ] do
+      if let some (cntStr, lifeTail) := rSl.splitFirstLow? sep then
+        if let some lifeStr := dropSuffixCI? lifeTail " life" then
+          match parseValueWithCtx ctx cntStr, parseValueWithCtx ctx lifeStr with
+          | some dv, some lv =>
+            let lifeI := if isGain then Instruction.life (.gain .you lv) else .life (.lose .you lv)
+            return some (.seq #[.player (.drawCards .you dv), lifeI], true, ctx)
+          | _, _ => pure ()
+    if let some res := hooks.parseAtomic ctx ("draw " ++ rest) then return some res
   if let some rest := sl.dropPrefixLow? "you get " then
     if let some emb := parseEmblemSpec? qp rest then
       return some (.create (.emblem .you emb), false, ctx)
@@ -238,6 +248,14 @@ def parseDamageLifeLead? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHooks)
   | "gain" | "exchange" | "lose" => parseGainExchangeLoseLead? ctx sl lead
   | "prevent" => parsePreventLead? ctx sl
   | "deals" => hooks.parseAtomic ctx ("this permanent " ++ norm)
+  | "have" =>
+    match sl.dropPrefixLow? "have " with
+    | some haveRest =>
+      let normalizedHave :=
+        haveRest.replace " deal " " deals " |>.replace " connive" " connives"
+          |>.replace " fight " " fights " |>.replace " become " " becomes "
+      hooks.parseAtomic ctx normalizedHave
+    | none => none
   | "you" => (parseYouActionLead? qp hooks ctx sl).orElse fun _ => parseYouRuleLead? hooks ctx norm sl
   | _ => none
 
@@ -255,22 +273,30 @@ def predHasPlaneswalker (p : ObjectPred) : Bool :=
 /-- Subject-verb damage, fight, and connive clauses (Sections 15a0, 15a, 15b). -/
 def parseSubjectDamageFight? (hooks : AtomicInstrHooks) (ctx : DiscourseCtx)
     (norm : String) (sl : LowerSlice) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
-  -- 15a0. `"<slot0> each deal damage equal to their power to <rec>"`
+  -- 15a0. `"<slot0 / obj> each deal damage equal to their power to <rec>"`
   if let some (srcStr, tail) := sl.splitFirstLow? " each deal " then
     if let some afterEq := dropPrefixCI? tail "damage equal to their power to " then
-      if let some slot0 := parseTargetSlot srcStr then
-        let (idx0, ctx1) := ctx.pushTargetSlot slot0
+      let srcRes? : Option (ObjectExpr × DiscourseCtx) :=
+        match parseTargetSlot srcStr with
+        | some slot0 =>
+          let (idx0, ctx1) := ctx.pushTargetSlot slot0
+          some (.target idx0, ctx1)
+        | none => parseObjWithCtx ctx srcStr
+      if let some (srcObj, ctx1) := srcRes? then
         if let some (recObj, ctx2) := parseObjWithCtx ctx1 afterEq then
           let (v, ctx3) := ctx2.allocLoopVar
           let dealI := Instruction.damage (.fight (.stepObjects v) recObj true)
-          return some (.forEach (.eachObject (.target idx0)) v dealI, true, ctx3)
+          return some (.forEach (.eachObject srcObj) v dealI, true, ctx3)
         if let some (rec, ctx2) := parseRecipientWithCtx ctx1 afterEq then
           let (v, ctx3) := ctx2.allocLoopVar
           let dealI := Instruction.damage (.deal (.stepObjects v) rec (.objectStat .power (.stepObjects v)))
-          return some (.forEach (.eachObject (.target idx0)) v dealI, true, ctx3)
+          return some (.forEach (.eachObject srcObj) v dealI, true, ctx3)
 
   -- 15a. `"<src> deals <amt> damage [divided as you choose among ...] to <recipient> [and <amt2> damage to <rec2>]"`
-  let dealsSl := if sl.startsWithLow "deals " then LowerSlice.of ("this permanent " ++ norm) else sl
+  let dealsSl :=
+    if sl.startsWithLow "deals " then LowerSlice.of ("this permanent " ++ norm)
+    else if sl.startsWithLow "this permanent deal " then LowerSlice.of ("this permanent deals " ++ (norm.drop 20).copy)
+    else sl
   if let some (srcStr, tail) := dealsSl.splitFirstLow? " deals " then
     let tSl := LowerSlice.of tail
     if let some (firstDmg, secondDmg) := tSl.splitFirstLow? " and " then
@@ -327,6 +353,8 @@ def parseSubjectDamageFight? (hooks : AtomicInstrHooks) (ctx : DiscourseCtx)
               if isCreatureTarget then
                 return some (.damage (.fight src recObj true), true, ctx2)
           if let some amt := parseValueWithCtx ctxForVal eqStr then
+            if lower (cleanClause recStr) == "itself" then
+              return some (.damage (.deal src (.objects src) amt), true, { ctx1 with lastSubject? := some src })
             if let some (rec, ctx2) := parseRecipientWithCtx ctxForRec recStr then
               let ctxOut := match rec with | .players p => if p != .you then { ctx2 with lastPlayer? := some p } else ctx2 | _ => ctx2
               return some (.damage (.deal src rec amt), true, ctxOut)
@@ -352,6 +380,7 @@ def parseSubjectDamageFight? (hooks : AtomicInstrHooks) (ctx : DiscourseCtx)
         if let some amt := parseValueWithCtx ctx1 amtStr then
           if let some (rec, ctx2) := parseRecipientWithCtx ctx1 recStr then
             let ctxOut := match rec with | .players p => if p != .you then { ctx2 with lastPlayer? := some p } else ctx2 | _ => ctx2
+            let ctxOut := match src with | .target _ => { ctxOut with lastSubject? := some src } | _ => ctxOut
             return some (.damage (.deal src rec amt), true, ctxOut)
 
   -- 15b. `"<a> fights <b>"` / `"<obj> connives [amt]"`

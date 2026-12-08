@@ -587,7 +587,8 @@ def applyGrantedAbility (c : CardDef) (ab : GrantedAbility) : CardDef :=
   | .triggered t => { c with triggeredAbilities := c.triggeredAbilities.push t }
 
 /-- Apply a CR 707.9 copy exception to a copied `CardDef`. -/
-def applyCopyModification (c : CardDef) (m : CopyModification) : CardDef :=
+def applyCopyModification (c : CardDef) (m : CopyModification)
+    (selfCard? : Option CardDef := none) : CardDef :=
   match m with
   | .setName name => { c with name }
   | .setBasePT power toughness =>
@@ -622,6 +623,16 @@ def applyCopyModification (c : CardDef) (m : CopyModification) : CardDef :=
     else { c with keywords := KeywordAbility.add c.keywords kw }
   | .addAbilities abs =>
     abs.foldl applyGrantedAbility c
+  | .keepSelfAbility =>
+    match selfCard? with
+    | some sc =>
+      let keepTrig := sc.triggeredAbilities.filter fun tr =>
+        ({ onInstruction := fun i acc => acc || match i with
+            | .installEffect (.applyContinuous _ _ (.becomeCopyOf ..)) => true
+            | _ => false
+         } : AstFold Bool).foldInstruction false tr.effect.body
+      { c with triggeredAbilities := c.triggeredAbilities ++ keepTrig }
+    | none => c
 
 end Game
 end Mtg.Engine

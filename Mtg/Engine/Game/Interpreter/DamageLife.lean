@@ -304,12 +304,19 @@ def execDamage (g : Game) (ctx : InterpCtx) (op : DamageOp) : Game × Option Ste
     match (resolveLiveObjects g env aExpr)[0]?, (resolveLiveObjects g env bExpr)[0]? with
     | some a, some b =>
       if a.isOnBattlefield && g.isCreature a && b.isOnBattlefield && g.isCreature b then
+        let lethalB := g.lethalDamageThreshold b (deathtouch := g.hasDeathtouch a)
+        let pIdx := g.events.size
         if oneWay then
           let pw := (g.power a).toNat
           if pw == 0 then (g, none)
-          else (g.dealDamageFrom (g.name a) b (Int.ofNat pw) (source := some a) (cause := some cause), none)
+          else
+            let g' := g.dealDamageFrom (g.name a) b (Int.ofNat pw) (source := some a) (cause := some cause)
+            let dealt := g'.damageDealtToPermanentSince b.id pIdx
+            (g', some { excessDamage := dealt - lethalB, succeeded := true })
         else
-          (g.fightCreatures a b (cause := some cause), none)
+          let g' := g.fightCreatures a b (cause := some cause)
+          let dealt := g'.damageDealtToPermanentSince b.id pIdx
+          (g', some { excessDamage := dealt - lethalB, succeeded := true })
       else if !oneWay && a.isOnBattlefield && g.isCreature a then
         (g.logMsg s!"{g.name a} has nothing to fight", none)
       else (g, none)

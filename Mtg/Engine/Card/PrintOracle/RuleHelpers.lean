@@ -39,6 +39,13 @@ namespace PrintOracle
   | _ => none
 
 def renderCostReduction (ctx : PrintCtx) (r : ActivationCostReduction) : String :=
+  if let some mc := r.manaReduction? then
+    match r.condition? with
+    | some c =>
+      s!"This ability costs {mc} less to activate if {toOracleStr c { ctx with capitalize := false }}."
+    | none =>
+      s!"This ability costs {mc} less to activate."
+  else
   match r.amount, r.condition? with
   | .const n, some c =>
     if isControlLegendaryCreatureCond c then
@@ -111,13 +118,13 @@ private def renderDefaultEventPrefix (word : TriggerWord) (grouping : BatchGroup
 
 @[noinline] private def matchSpecialOrPrefix? (a b : TriggerPattern) : Option String :=
   match a, b with
-  | .zoneChange (.sameAs .this) fromZ toZ verb? actor?,
-    .attacks (.sameAs .this) .any false 1 none =>
+  | .zoneChange (.sameAs .this) fromZ toZ verb? actor? none,
+    .attacks (.sameAs .this) .any false 1 none false none =>
     if isEntersBattlefieldZoneChange fromZ toZ verb? actor? then
       some "Whenever this creature enters or attacks"
     else none
-  | .castSpell pf (.hasColor (.literal .green)) none none false none none none,
-    .zoneChange (.all ps) fromZ toZ verb? actor? =>
+  | .castSpell pf (.hasColor (.literal .green)) none none false none none none none false none false,
+    .zoneChange (.all ps) fromZ toZ verb? actor? none =>
     if pf == .you && isEntersBattlefieldZoneChange fromZ toZ verb? actor? then
       match ps.toList with
       | [.hasSubtype (.literal s), .controlledBy ctrl] =>
@@ -306,6 +313,9 @@ def renderConditionClause (ctx : PrintCtx) (c : Condition) : String :=
       | _ =>
         let noun := toOracleStr pred { ctx with plural := false, capitalize := false }
         s!"it targets {indefinite noun} {noun}"
+    | .exists (.filter (.target 0) pred) =>
+      let noun := toOracleStr pred { ctx with plural := false, capitalize := false }
+      s!"it targets {indefinite noun} {noun}"
     | _ => toOracleStr c { ctx with capitalize := false }
 
 def renderCda (ctx : PrintCtx) : CdaSpec → String
@@ -576,7 +586,10 @@ def activationTagWord : ActivationMechanicTag → String
   | .dontLoseForZeroLife w => fin s!"{pRef w} don't lose the game for having 0 or less life"
   | .cantWinGame w => fin s!"{pRefPl w} can't win the game"
   | .cantSacrifice w pred =>
-    fin s!"{pRefPl w} can't sacrifice {toOracleStr pred { ctx with plural := true, capitalize := false }}"
+    if isStatic && w == .any && pred == .sameAs .this then
+      fin "this permanent can't be sacrificed"
+    else
+      fin s!"{pRefPl w} can't sacrifice {toOracleStr pred { ctx with plural := true, capitalize := false }}"
   | .cantAttack w => fin s!"{pRef w} can't attack"
   | .hexproof w q? =>
     let verb := if w == .you || isStatic then "have" else "has"
@@ -687,10 +700,10 @@ def activationTagWord : ActivationMechanicTag → String
     (anaphor0 : Array Nat) (isStatic : Bool) (z : ZoneKind) (p : ObjectPred)
     (lands linked anyC free once : Bool) (z2? : Option ZoneKind)
     (enterCtr? : Option CounterKind) (asBeam cantRetSrc : Bool)
-    (zo? : Option PlayerFilter) : String :=
+    (zo? : Option PlayerFilter) (extraCost? : Option CostSpec) : String :=
   let fin := finishRuleClause isStatic
   let pRef := ruleModPlayerRef ctx targets anaphor0
-  let plainFlags := !linked && !anyC && !free && !once && z2?.isNone && enterCtr?.isNone && !asBeam && zo?.isNone
+  let plainFlags := !linked && !anyC && !free && !once && z2?.isNone && enterCtr?.isNone && !asBeam && zo?.isNone && extraCost?.isNone
   if plainFlags && z == .graveyard && p == .hasType .land && lands then
     fin "you may play lands from your graveyard"
   else if plainFlags && z == .library && p == .hasType .creature && !lands then
@@ -702,6 +715,9 @@ def activationTagWord : ActivationMechanicTag → String
   else if plainFlags && z == .library && p == .anyObject && lands then
     if isStatic then fin "you may play lands and cast spells from the top of your library"
     else fin "you may play lands and cast spells from library"
+  else if z == .exile && lands && linked && p == .anyObject && !anyC && !free && !once && z2?.isNone && enterCtr?.isNone && !asBeam && zo?.isNone && extraCost?.isNone then
+    if isStatic then fin "you may play cards exiled with this permanent"
+    else fin "you may play cards exiled with this"
   else if z == .exile && !lands && linked && anyC && !free && !once && z2?.isNone && enterCtr?.isNone && !asBeam && zo?.isNone then
     if isStatic then fin "you may cast the exiled card, and mana of any type can be spent to cast that spell"
     else fin "you may cast any from exile exiled with this using mana of any type"
@@ -747,7 +763,10 @@ def activationTagWord : ActivationMechanicTag → String
         let ctrS := match enterCtr? with
           | some k => s!" If you do, it enters with {k.countersPhrase 1} on it."
           | none => ""
-        s!"{oncePfx} may {verb} this card from {fromS}{freeS}{anyS}.{ctrS}"
+        let extraS := match extraCost? with
+          | some ec => s!" by {lowerFirstAscii ec.toInlinePhrase} in addition to paying its other costs"
+          | none => ""
+        s!"{oncePfx} may {verb} this card from {fromS}{freeS}{anyS}{extraS}.{ctrS}"
       else
         let what :=
           if once then
@@ -762,10 +781,13 @@ def activationTagWord : ActivationMechanicTag → String
             else toOracleStr p { ctx with plural := true, capitalize := false }
         let freeS := if free then " without paying their mana costs" else ""
         let anyS := if anyC then ", and mana of any type can be spent to cast them" else ""
+        let extraS := match extraCost? with
+          | some ec => s!" by {lowerFirstAscii ec.toInlinePhrase} in addition to paying their other costs"
+          | none => ""
         let ctrS := match enterCtr? with
           | some k => s!" If you cast a spell this way, it enters with {k.countersPhrase 1} on it."
           | none => ""
-        s!"{oncePfx} may {verb} {what} from {fromS}{freeS}{anyS}.{ctrS}"
+        s!"{oncePfx} may {verb} {what} from {fromS}{freeS}{anyS}{extraS}.{ctrS}"
   else
     let zS := match z2? with | some z2 => s!"{z.englishName} or {z2.englishName}" | none => z.englishName
     let onceS := if once then "once during each of your turns, " else ""
@@ -814,17 +836,20 @@ def activationTagWord : ActivationMechanicTag → String
   match pr with
   | .lookAtTopOfLibrary _ true => fin "play with the top card of your library revealed"
   | .lookAtTopOfLibrary _ false => fin "you may look at the top card of your library any time"
-  | .mayPlayFrom _ z p lands linked anyC free once z2? enterCtr? asBeam cantRetSrc zo? =>
-    printMayPlayFromRule ctx targets anaphor0 isStatic z p lands linked anyC free once z2? enterCtr? asBeam cantRetSrc zo?
-  | .castAsThoughFlash _ p ts nth =>
+  | .mayPlayFrom _ z p lands linked anyC free once z2? enterCtr? asBeam cantRetSrc zo? extraCost? =>
+    printMayPlayFromRule ctx targets anaphor0 isStatic z p lands linked anyC free once z2? enterCtr? asBeam cantRetSrc zo? extraCost?
+  | .castAsThoughFlash _ p ts nth nextOnly =>
     if ts then fin "you may cast this spell as though it had flash"
+    else if nextOnly then
+      let pS := if p == .all #[] then "" else s!"{toOracleStr p { ctx with plural := false, capitalize := false }} "
+      fin s!"you may cast the next {pS}spell you cast as though it had flash"
     else if isStatic then
       if p == .hasType .creature && nth == some 1 then
         fin "the first creature spell you cast each turn can be cast as though it had flash"
       else if p == .all #[] && nth.isNone then
         fin "you may cast spells as though they had flash"
       else
-        fin s!"you may cast {toOracleStr p { ctx with plural := true, capitalize := false }} spells as though they had flash"
+        fin s!"you may cast {toOracleStr p { ctx with plural := false, capitalize := false }} spells as though they had flash"
     else
       let nthS := match nth with | some n => s!" (nth={n})" | none => ""
       s!"you may cast {toOracleStr p { ctx with capitalize := false }} spells as though they had flash{nthS}"
@@ -886,6 +911,14 @@ def activationTagWord : ActivationMechanicTag → String
         if cs.isManaOnly && !cs.isEmpty then s!"flashback {cs.manaCost}"
         else s!"flashback—{cs.toNotation}"
       fin s!"{what} in your graveyard has {fbS}"
+  | .grantMiracle _ p cs =>
+    let what :=
+      if p == .anyObject then "each card"
+      else s!"each {toOracleStr p { ctx with plural := false, capitalize := false }} card"
+    let mirS :=
+      if cs.isManaOnly && !cs.isEmpty then s!"miracle {cs.manaCost}"
+      else s!"miracle—{cs.toNotation}"
+    fin s!"{what} you draw has {mirS}"
   | .castRestriction c =>
     if isStatic then fin s!"you can't cast this spell unless {renderConditionClause ctx c}"
     else s!"cast this spell only if {toOracleStr c { ctx with capitalize := false }}"
@@ -928,9 +961,15 @@ def activationTagWord : ActivationMechanicTag → String
       | false, some pp => toOracleStr pp { ctx with plural := true, capitalize := false }
       | false, none => dfS
     fin s!"{apS} can't attack {tgtS}"
-  | .attacksEachCombatIfAble s =>
+  | .attacksEachCombatIfAble s tgt? unless? =>
     let (subj, pl) := subjPhrase s
-    fin s!"{subj} {if pl then "attack" else "attacks"} each combat if able"
+    let tgtS := match tgt? with
+      | some who => s!" {printPlayerRef ctx targets who anaphor0}"
+      | none => ""
+    let unlS := match unless? with
+      | some c => s!" unless {condStr c}"
+      | none => ""
+    fin s!"{subj} {if pl then "attack" else "attacks"}{tgtS} each combat if able{unlS}"
   | .goaded s =>
     let (subj, pl) := subjPhrase s
     fin s!"{subj} {if pl then "are" else "is"} goaded"
@@ -1011,8 +1050,11 @@ def activationTagWord : ActivationMechanicTag → String
     if isStatic then fin "if this creature's power is negative, it assigns combat damage as though its power were positive"
     else s!"{(subjPhrase s).1} assigns negative power as positive"
   | .mayAssignDamageAsUnblocked sc =>
-    let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
-    fin s!"for each {noun}, you may have that creature assign its combat damage as though it weren't blocked"
+    if sc == StaticAbility.scopeSelf then
+      fin "you may have this creature assign its combat damage as though it weren't blocked"
+    else
+      let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
+      fin s!"for each {noun}, you may have that creature assign its combat damage as though it weren't blocked"
 
 @[noinline] private def printTriggerRuleMod (ctx : PrintCtx) (targets : TargetSpec)
     (anaphor0 : Array Nat) (isStatic : Bool) (tr : StaticTriggerRule) : String :=
@@ -1137,15 +1179,20 @@ def activationTagWord : ActivationMechanicTag → String
     let scS := if isStatic then (renderScopeSubject ctx sc).1 else toOracleStr sc { ctx with plural := true, capitalize := false }
     let kS := match k? with | some k => s!"{k.oracleName} " | none => ""
     fin s!"{scS} can't have {kS}counters put on them"
-  | .legendRuleDisabled _ =>
-    if isStatic then fin "the \"legend rule\" doesn't apply to permanents you control"
-    else "the legend rule doesn't apply to permanents you control"
+  | .legendRuleDisabled _ scope? =>
+    let whatS := match scope? with
+      | none => "permanents you control"
+      | some p => s!"{toOracleStr p { ctx with plural := true, capitalize := false }} you control"
+    if isStatic then fin s!"the \"legend rule\" doesn't apply to {whatS}"
+    else s!"the legend rule doesn't apply to {whatS}"
   | .cantBeRegenerated s =>
     match s with
     | .matching { zones := .battlefield, pred := .sameAs (.target _) } =>
       if !isStatic then "it can't be regenerated"
       else fin s!"{(subjPhrase s).1} can't be regenerated"
     | _ => fin s!"{(subjPhrase s).1} can't be regenerated"
+  | .cantActivateAbilitiesOf s =>
+    fin s!"activated abilities of {(subjPhrase s).1} can't be activated"
 
 @[noinline] private def printCostRuleMod (ctx : PrintCtx) (dur? : Option DurationExpr)
     (isStatic : Bool) (appliesTo : CostTargetSpec) (mod : CostModification) (nextOnly : Bool) :
@@ -1173,10 +1220,11 @@ def activationTagWord : ActivationMechanicTag → String
         else ""
       let onceS := if once then " (once)" else ""
       s!"{pref}{pS} spells you cast{fzS}{turnS}{nthS}{nfS}{onceS}"
-    | .abilities _ tag? sc _ nth =>
-      let tS := match tag? with | some (.equip _) => "equip" | _ => "activated"
+    | .abilities _ tag? sc _ nth dyt =>
+      let tS := match tag? with | some t => activationTagWord t | none => "activated"
       let nthS := match nth with | some n => s!" (nth={n})" | none => ""
-      s!"{tS} abilities of {toOracleStr sc { ctx with capitalize := false }}{nthS}"
+      let dytS := if dyt then " during your turn" else ""
+      s!"{tS} abilities of {toOracleStr sc { ctx with capitalize := false }}{nthS}{dytS}"
   match mod with
   | .reduceGeneric (.const n) => fin s!"{subjS} cost \{{n.toNat}} less to cast"
   | .reduceGeneric v => fin s!"{subjS} cost \{{printVal ctx v}} less to cast"
@@ -1213,7 +1261,7 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
     if flat == #[.player (.cantLoseGame .you), .player (.cantWinGame .opponent)] then
       some "You can't lose the game and your opponents can't win the game."
     else if flat == #[.play (.lookAtTopOfLibrary .you false),
-        .play (.mayPlayFrom .you .library .anyObject true false false false false none none false false none)] then
+        .play (.mayPlayFrom .you .library .anyObject true false false false false none none false false none none)] then
       some "You may look at the top card of your library any time and you may play lands and cast spells from the top of your library."
     else
       match flat.toList with
@@ -1225,6 +1273,16 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
         if s1 == s2 then
           let (subj, _) := renderSubjectPhrase ctx s1
           some s!"{subj} can't attack or block."
+        else none
+      | [.combat (.cantAttack s1), .combat (.cantBlock s2 none), .game (.cantActivateAbilitiesOf s3)] =>
+        if s1 == s2 && s2 == s3 then
+          let (subj, _) := renderSubjectPhrase ctx s1
+          some s!"{subj} can't attack or block, and its activated abilities can't be activated."
+        else none
+      | [.combat (.cantAttackUnless s1 c1), .combat (.cantBlock s2 (some c2))] =>
+        if s1 == s2 && c1 == c2 then
+          let (subj, _) := renderSubjectPhrase ctx s1
+          some s!"{subj} can't attack or block unless {renderConditionClause ctx c1}."
         else none
       | [.game (.doesntUntapDuringUntapStep s none), .game (.cantBeBeamedUp s')] =>
         if s == s' then
@@ -1253,7 +1311,7 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
     s!"Solved — {body}"
   | some c =>
     match rule with
-    | .play (.castAsThoughFlash _ _ true _) =>
+    | .play (.castAsThoughFlash _ _ true _ _) =>
       s!"You may cast this spell as though it had flash if {renderConditionClause ctx c}."
     | .combat (.cantBeBlocked .self) =>
       match c with
@@ -1387,19 +1445,21 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
 
 @[noinline] private def renderAbilitiesCostMod (ctx : PrintCtx) (cond? : Option Condition)
     (tag? : Option ActivationMechanicTag) (sc : ObjectFilter) (tgt? : Option ObjectPred)
-    (nth? : Option Nat) (mod : CostModification) : String :=
-  match tag?, tgt?, nth?, mod with
-  | some (.equip _), some (.sameAs .this), none, .reduceGeneric (.const n) =>
+    (nth? : Option Nat) (dyt : Bool) (mod : CostModification) : String :=
+  match tag?, tgt?, nth?, dyt, mod with
+  | some (.equip _), some (.sameAs .this), none, false, .reduceGeneric (.const n) =>
     wrapCostModCond ctx cond? s!"Equip abilities you activate that target this creature cost \{{n.toNat}} less to activate."
-  | some (.equip _), none, some 1, .alternativeFree =>
+  | some (.equip _), none, some 1, false, .alternativeFree =>
     let prefixS := match cond? with
       | some c => s!"As long as {renderConditionClause ctx c}, "
       | none => ""
     s!"{prefixS}you may pay \{0} rather than pay the equip cost of the first equip ability you activate each turn."
-  | some .powerUp, none, none, .reduceGeneric (.const n) =>
+  | some .powerUp, none, some 1, true, .alternativeFree =>
+    wrapCostModCond ctx cond? "You may pay {0} rather than pay the power-up cost of the first power-up ability you activate during each of your turns."
+  | some .powerUp, none, none, false, .reduceGeneric (.const n) =>
     let (scS, _) := renderScopeSubject ctx sc
     wrapCostModCond ctx cond? s!"Power-up abilities of {scS} cost \{{n.toNat}} less to activate."
-  | _, _, _, _ =>
+  | _, _, _, _, _ =>
     let (scS, _) := renderScopeSubject ctx sc
     let kindPlural := match tag? with
       | some t => s!"{activationTagWord t} abilities"
@@ -1415,7 +1475,7 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
       | some (.sameAs .this) => " that target this permanent"
       | some p => s!" that target {toOracleStr p { ctx with capitalize := false }}"
       | none => ""
-    let turnS := if nth?.isSome then " each turn" else ""
+    let turnS := if nth?.isSome then (if dyt then " during each of your turns" else " each turn") else ""
     let verb := if isSing then "costs" else "cost"
     let tail := match mod with
       | .reduceGeneric (.const n) => s!"{verb} \{{n.toNat}} less to activate."
@@ -1435,8 +1495,8 @@ def renderCostMod (ctx : PrintCtx) (cond? : Option Condition) (tgt : CostTargetS
   | .thisSpell => renderThisSpellCostMod ctx cond? mod
   | .spells caster pred nth? notFrom? az fromZ? yourTurn once =>
     renderSpellsCostMod ctx cond? caster pred nth? notFrom? az fromZ? yourTurn once mod
-  | .abilities _ tag? sc tgt? nth? =>
-    renderAbilitiesCostMod ctx cond? tag? sc tgt? nth? mod
+  | .abilities _ tag? sc tgt? nth? dyt =>
+    renderAbilitiesCostMod ctx cond? tag? sc tgt? nth? dyt mod
 
 def renderEnchant (ctx : PrintCtx) (slot : TargetSlot) : String :=
   match slot.domain with

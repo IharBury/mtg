@@ -301,6 +301,47 @@ def sneakAttackTarget? (events : Array GameEvent) (spell : ObjectId) : Option (O
       else none
     | _ => none
 
+/-- `spell` (or the spell it was copied from) had a `quality` card or permanent
+beheld as an additional cost to cast it (CR 701.4 / 707.10). -/
+def beheldFor (events : Array GameEvent) (spell : ObjectId) (quality : CardSubtype) : Bool :=
+  let sid := stackSpellIdOf events spell
+  let root := rootCopiedSpellId events spell
+  events.any fun e =>
+    match e.change, e.cause? with
+    | .rules (.player (.beheld _ q)), some (.costPayment .behold _ (some aid)) =>
+      q == quality && (aid == spell || aid == sid || aid == root)
+    | _, _ => false
+
+/-- `spell` (or the spell it was copied from) had an optional additional cost paid
+as it was cast (CR 118.8 / 707.10, e.g. Hulk's Thunderclap). -/
+def additionalCostPaid (events : Array GameEvent) (spell : ObjectId) : Bool :=
+  let sid := stackSpellIdOf events spell
+  let root := rootCopiedSpellId events spell
+  events.any fun e =>
+    match e.change with
+    | .rules (.cast (.announced obj _ _ costs)) =>
+      (obj == spell || obj == sid || obj == root) &&
+        costs.any fun
+          | .kicker | .behold _ | .sacrifice _ | .discard _ | .gift _ | .teamwork _ => true
+          | .multikicker n | .squad n | .replicate n | .genericMana n => n > 0
+          | _ => false
+    | _ => false
+
+/-- `spell` was cast by `caster` from any zone other than `caster`'s hand (CR 400.7d / 707.10,
+e.g. Alex Wilder, Runaway). Uncast copies return `false`. -/
+def castByFromOtherThanHand (events : Array GameEvent) (spell : ObjectId) (caster : PlayerId)
+    (isCopy : Bool := false) : Bool :=
+  if isCopy || isUncastStackCopy events spell then false
+  else
+    let sid := stackSpellIdOf events spell
+    events.any fun e =>
+      match e.change with
+      | .rules (.cast (.spellCast s q fromZ)) =>
+        (s.id == some sid || s.id == some spell) && q == caster && fromZ != .hand caster
+      | .rules (.cast (.proposed obj q fromZ _)) =>
+        (obj == sid || obj == spell) && q == caster && fromZ != .hand caster
+      | _ => false
+
 /-- `spell` was cast for its beam me up cost (or copied from a beam-me-up spell, CR 702.196a / 707.10). -/
 def beamMeUpPaid (events : Array GameEvent) (spell : ObjectId) : Bool :=
   let sid := stackSpellIdOf events spell

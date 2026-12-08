@@ -76,6 +76,18 @@ def closeCurrentDiscardBatch (g : Game) : Game :=
     else g
   | none => g
 
+/-- Record `PermanentEvent.connived` for `sid` (CR 701.50a–b), using its live
+snapshot if on the battlefield or LKI snapshot if it left the battlefield. -/
+def recordConnivedEvent (g : Game) (sid : ObjectId) (fallbackCtrl : PlayerId) : Game :=
+  let (snap, ctrl) : EventObject × PlayerId :=
+    match g.findObject? sid with
+    | some o => (g.snapshot o, (g.controllerOf o).getD fallbackCtrl)
+    | none =>
+      match g.lastKnownBefore? sid with
+      | some eo => (eo, eo.controller.getD fallbackCtrl)
+      | none => ({ id := some sid, controller := some fallbackCtrl }, fallbackCtrl)
+  g.record (GameEvent.connived g.turnNumber snap ctrl)
+
 /-- Ask the next player who has a card to discard, or resume priority.
 `count` is how many cards each player in `players` must discard, one at a time.
 Across multi-card / multi-player prompts (`count > 1`, `thirstDiscardsLeft > 1`,
@@ -94,10 +106,12 @@ def beginDiscardCards (g : Game) (players : Array PlayerId) (count : Nat := 1)
       let g := g.logForPlayers skipped (fun p =>
         s!"{(g.player p).name} has no card to discard")
       let g :=
-        if g.conniveSource.isSome then
-          (g.change (.conniveSource none)).logMsg
+        match g.conniveSource with
+        | some sid =>
+          let ctrl := players[0]?.getD g.activePlayer
+          ((g.change (.conniveSource none)).recordConnivedEvent sid ctrl).logMsg
             "No card is discarded; the conniving creature does not receive a +1/+1 counter"
-        else g
+        | none => g
       let g := g.changes #[
         .pending .none, .thirstDiscardsLeft 0,
         .pendingDiscardsLeft 0, .discardCountPerPlayer 0]
@@ -185,7 +199,10 @@ def finishConniveDraws (g : Game) (controller : PlayerId)
       return g.chainWork
         (.finishConniveDraws controller #[] conniveDrawCause .discardOnly count)
   if (g.discardableHandIds controller).isEmpty then
+    let sid? := g.conniveSource
     g := g.change (.conniveSource none)
+    if let some sid := sid? then
+      g := g.recordConnivedEvent sid controller
     return g.logMsg "No card is discarded; the conniving creature does not receive a +1/+1 counter"
   else
     return g.beginDiscardCards #[controller] (count := count)
@@ -267,19 +284,22 @@ def finishConniveDiscards (g : Game) (discarded : Array GameObject)
   | some sid =>
     let g := if clearSource then g.change (.conniveSource none) else g
     let nonlands := (discarded.filter (fun c => !g.isLand c)).size
-    if nonlands == 0 then
-      if clearSource then
-        g.logMsg "A land was discarded; the conniving creature does not receive a +1/+1 counter"
-      else g
-    else
-      match g.findObject? sid with
-      | some o =>
-        if o.isOnBattlefield then
-          g.addPlusOnePlusOneTo o nonlands (byPlayer := g.controllerOf o)
-        else
+    let fallbackCtrl := (discarded[0]?.map (·.owner)).getD g.activePlayer
+    let g :=
+      if nonlands == 0 then
+        if clearSource then
+          g.logMsg "A land was discarded; the conniving creature does not receive a +1/+1 counter"
+        else g
+      else
+        match g.findObject? sid with
+        | some o =>
+          if o.isOnBattlefield then
+            g.addPlusOnePlusOneTo o nonlands (byPlayer := g.controllerOf o)
+          else
+            g.logMsg "The conniving creature has left the battlefield; no +1/+1 counter is put"
+        | none =>
           g.logMsg "The conniving creature has left the battlefield; no +1/+1 counter is put"
-      | none =>
-        g.logMsg "The conniving creature has left the battlefield; no +1/+1 counter is put"
+    if clearSource then g.recordConnivedEvent sid fallbackCtrl else g
 
 /-- Finish a pending connive after a single card is discarded. -/
 def finishConniveDiscard (g : Game) (discarded : GameObject)

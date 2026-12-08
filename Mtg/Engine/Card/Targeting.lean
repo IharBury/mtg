@@ -122,6 +122,8 @@ structure TargetSlot where
   /-- Optional dynamic value binding `X` when `count` is `.exactX` or `.upToX`
   (CR 603.3d, e.g. `"up to X target creatures, where X is ..."`). -/
   xBound? : Option ValueExpr := none
+  /-- True when the target for this slot is chosen at random (CR 115.1 / 601.2c, e.g. Power Pack). -/
+  atRandom : Bool := false
 deriving Inhabited, BEq, HasTextChange
 
 /-- Cross-slot relational requirement linking distinct `"target"` slots in one

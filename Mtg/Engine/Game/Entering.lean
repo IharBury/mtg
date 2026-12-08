@@ -664,5 +664,29 @@ def enterBattlefieldBatch (g : Game) (controller : PlayerId)
         return g
   return g
 
+/-- Return cards exiled with "until an opponent becomes the monarch" (Palace Jailer, CR 610.3)
+immediately when `newMonarch` becomes the monarch if `newMonarch` is an opponent of the exiler. -/
+def returnExiledOnOpponentMonarch (g : Game) (newMonarch : PlayerId)
+    (cause : Option EventCause := none) : Game := Id.run do
+  let matching : Array (EffectId × ObjectId) := g.activeEffects.filterMap fun (eid, e) =>
+    match e with
+    | .gameRule (.returnOnOpponentMonarch exiledId exiler) d =>
+      if newMonarch != exiler && !g.areTeammates newMonarch exiler && g.durationActive d then
+        some (eid, exiledId)
+      else none
+    | _ => none
+  if matching.isEmpty then return g
+  let mut g := g
+  for (eid, exiledId) in matching do
+    g := g.expireEffectById eid (cause := cause)
+    if let some o := g.findObject? exiledId then
+      if o.zone == .exile && !o.printed.isToken && g.stillInGame o.owner then
+        let oName := g.name o
+        let (g1, _) := g.putOntoBattlefield exiledId o.owner (cause := cause)
+        g := g1
+        if let some ent := g.followMovedToZone? exiledId (· == .battlefield) then
+          g := (g.logMsg s!"{oName} returns to the battlefield").afterPermanentEnters ent
+  return g
+
 end Game
 end Mtg.Engine

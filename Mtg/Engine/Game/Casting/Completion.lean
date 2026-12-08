@@ -626,6 +626,20 @@ def becomeCastWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (spell : 
         (g.createEffect (.uncounterableThisCast spell.id)).logMsg
           s!"{g.name spell} can't be countered"
       else g
+    -- Progenitor's Icon: consume one matching next-spell-has-flash effect on cast.
+    let g :=
+      if !GameEvent.isUncastStackCopy g.events spell.id then
+        match g.activeEffects.find? fun (_, eff) =>
+          match eff with
+          | .playerRule q (.nextSpellHasFlash spellPred) d =>
+            q == p && g.durationActive d &&
+              (match spellPred with
+               | .anyObject => true
+               | _ => EvalExpr.evalObjectPred g { controller := p } (.live spell) spellPred)
+          | _ => false with
+        | some (eid, _) => g.expireEffectById eid (cause := some (.gameRule .spellCast))
+        | none => g
+      else g
     let g := g.putCastTriggersOnStack p spell
     let liveCmds := g.objects.filter (fun o => o.owner == p && o.isCommander)
     let cmdTypes :=

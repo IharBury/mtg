@@ -58,6 +58,7 @@ def materializeSeat (g : Game) (seatIdx : Nat) (seat : Seat) (teamSize : Nat := 
     id := pid
     name := seat.name
     life := startingLife
+    startingLife := startingLife
     hasCommander := hasCommander
     commanderColorIdentity := commanderColorIdentity
     commanderCreatureTypes := commanderCreatureTypes

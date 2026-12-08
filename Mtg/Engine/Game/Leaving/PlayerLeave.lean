@@ -327,8 +327,9 @@ def playerLeavesGameCoreWith (g : Game) (drain : TrampolineDrain) (p : PlayerId)
             if g.stillInGame g.activePlayer && g.activePlayer != p then g.activePlayer
             else if !g.isSharedTurnFinalSeat then g.nextLiving g.activePlayer
             else g.nextLiving p
-          (g.record (GameEvent.becameMonarch g.turnNumber heir (some p) (cause := cause))).logMsg
+          let g := (g.record (GameEvent.becameMonarch g.turnNumber heir (some p) (cause := cause))).logMsg
             s!"{(g.player heir).name} becomes the monarch (CR 726.4)"
+          g.returnExiledOnOpponentMonarch heir (cause := cause)
         else g
       let ctrlEids :=
         g.activeEffects.filterMap fun (eid, e) =>

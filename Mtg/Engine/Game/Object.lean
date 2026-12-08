@@ -34,6 +34,7 @@ structure StepOutcome where
   dieResult : Nat := 0
   chosenSubtype? : Option CardSubtype := none
   chosenColor? : Option Color := none
+  chosenName? : Option String := none
   chosenParity? : Option Bool := none
   chosenKeywords : Array KeywordAbility := #[]
   succeeded : Bool := false
@@ -155,6 +156,8 @@ structure GameObject where
   triggerCausePower : Option Int := none
   /-- The causing object's status (its counters) as it last existed. -/
   triggerCauseStatus : Option Status := none
+  /-- Counters put in the triggering event (Captain Marvel, Apex Avenger). -/
+  triggerCauseCounters : CounterBag := #[]
   /-- All causing object IDs when a batch-level trigger tracks multiple causing
   objects (e.g. Tamiyo, Upriser Crowned's combat-damage stun trigger). -/
   triggerCauseIds : Array ObjectId := #[]
@@ -413,6 +416,10 @@ inductive ReplacementEffectKind where
   | winOnEmptyLibraryDraw                -- 104.2b / 614.1a (Laboratory Maniac)
   | dredgeDraw (cardId : ObjectId) (n : Nat) -- 702.52a (Dredge)
   | declineDredgeDraw                    -- 702.52a (decline optional Dredge)
+  | preventAllButDamage                  -- 615 (Hyperion, Supreme Hero)
+  | preventDamagePutCounters             -- 615 (Panther Habit)
+  | redirectDamage                       -- 614.9 / 615 (Heroic Sacrifice)
+  | exileIfLeavesBattlefield             -- 702.84a (Unearth)
 deriving DecidableEq, Inhabited, BEq
 
 /-- Identifier for a replacement or prevention effect (CR 614 / 615). -/
@@ -478,8 +485,9 @@ inductive DelayedTriggerKind where
   | atNextStep (step : Step) (effect : Effect)
   /-- Whenever `controller` attacks this turn, trigger with `effect` (non-one-shot, expires at cleanup). -/
   | onAttackThisTurn (effect : Effect)
-  /-- Return `objectId` from exile to the battlefield under its owner's control at the beginning of the next end step. -/
-  | endStepReturn (objectId : ObjectId)
+  /-- Return `objectId` from exile to the battlefield at the beginning of the next end step. -/
+  | endStepReturn (objectId : ObjectId) (tapped : Bool := false)
+      (underController : Option PlayerId := none) (tappedIfPred? : Option ObjectPred := none)
   /-- Exile `objectId` from the battlefield at the beginning of the next end step. -/
   | endStepExile (objectId : ObjectId)
   /-- Sacrifice `objectId` at the beginning of the next end step. -/
@@ -500,6 +508,8 @@ inductive DelayedTriggerKind where
   | reboundCast (objectId : ObjectId)
   /-- When the last time counter is removed from `objectId` in exile, `controller` may cast it without paying its mana cost; if it's a creature spell, it gains haste until `controller` loses control of the spell or the permanent it becomes (CR 702.62a Suspend). -/
   | suspendCast (objectId : ObjectId)
+  /-- Miracle triggered ability (CR 702.94a): `controller` may cast `objectId` from hand for `cost`. -/
+  | miracleCast (objectId : ObjectId) (cost : CostSpec)
   /-- Inherent Start your engines! speed-increase triggered ability (CR 702.179d). -/
   | speedIncrease (player : PlayerId)
   /-- General CR 603.7 delayed triggered ability matching `pattern`, optionally gated by
@@ -546,6 +556,8 @@ structure EventObject where
   subtypes        : Array CardSubtype    := #[]
   power           : Option Int           := none
   toughness       : Option Int           := none
+  basePower       : Option Int           := none
+  baseToughness   : Option Int           := none
   loyalty         : Option Nat           := none
   keywords        : Array KeywordAbility := #[]
   toxic           : Nat                  := 0
@@ -568,6 +580,8 @@ structure EventObject where
   saddled         : Bool                 := false
   solved          : Bool                 := false
   suspected       : Bool                 := false
+  monstrous       : Bool                 := false
+  modified        : Bool                 := false
   goaded                : Bool                 := false
   goadedBy              : Array PlayerId       := #[]
   goadedUntilNextTurnOf : Array PlayerId       := #[]
@@ -632,6 +646,8 @@ structure WaitingTrigger where
   causeController : Option PlayerId := none
   /-- All causing/damaged players for a batch-level trigger (e.g. Malcolm, Breeches). -/
   causePlayers : Array PlayerId := #[]
+  /-- Counters put in the triggering event (Captain Marvel, Apex Avenger). -/
+  causeCounters : CounterBag := #[]
   /-- Rules cause for putting this trigger onto the stack (CR 603.3). -/
   eventCause : Option EventCause := none
   /-- Delayed trigger payload when this waiting trigger came from a CR 603.7 delayed triggered ability. -/

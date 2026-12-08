@@ -459,6 +459,21 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
   if let some subjStr := b1Sl.dropSuffixLow? " attacks each combat if able" then
     if let some subj := parseStaticRuleSubject? subjStr cardName then
       return some #[.ruleModifying cond? (.combat (.attacksEachCombatIfAble subj))]
+  if let some (subjStr, restAtk) := b1Sl.splitFirstLow? " attacks " then
+    if let some (tgtStr, afterAble) := splitFirstUnquotedCI? restAtk " each combat if able" then
+      if let some subj := parseStaticRuleSubject? subjStr cardName then
+        let tgt? : Option PlayerExpr :=
+          (parsePlayerExpr? tgtStr).orElse fun _ =>
+            (parsePlayerFilter? tgtStr).map fun pf => .matching pf.relation pf.pred
+        let unlessCond? : Option Condition :=
+          if afterAble.isEmpty then none
+          else match dropPrefixCI? afterAble "unless " with
+            | some uStr => parseStaticOrInstrCond? uStr cardName
+            | none => none
+        let unlessOk := afterAble.isEmpty || unlessCond?.isSome
+        if let some tgt := tgt? then
+          if unlessOk then
+            return some #[.ruleModifying cond? (.combat (.attacksEachCombatIfAble subj (some tgt) unlessCond?))]
   if let some subjStr := (b1Sl.dropSuffixLow? " can attack as though it didn't have defender").orElse
       (fun _ => b1Sl.dropSuffixLow? " can attack as though they didn't have defender") then
     if let some subj := parseStaticRuleSubject? subjStr cardName then
@@ -480,10 +495,17 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
       let nWord := (splitWordsRaw excStr).getD 0 ""
       if let some n := parseNatWord? nWord then
         return some #[.ruleModifying cond? (.combat (.minBlockers subj n))]
+  if let some (subjStr, uStr) := b1Sl.splitFirstLow? " can't attack or block unless " then
+    if let some subj := parseStaticRuleSubject? subjStr cardName then
+      if let some uCond := parseStaticOrInstrCond? uStr cardName then
+        return some #[.ruleModifying cond? (.all #[.combat (.cantAttackUnless subj uCond), .combat (.cantBlock subj (some uCond))])]
   if let some (subjStr, uStr) := b1Sl.splitFirstLow? " can't attack unless " then
     if let some subj := parseStaticRuleSubject? subjStr cardName then
       if let some uCond := parseStaticOrInstrCond? uStr cardName then
         return some #[.ruleModifying cond? (.combat (.cantAttackUnless subj uCond))]
+  if let some atkStr := b1Sl.dropSuffixLow? " can't attack you" then
+    if let some np := parseNounPhrase atkStr then
+      return some #[.ruleModifying cond? (.combat (.cantAttackPlayer np.filter.pred .you none true))]
   if let some (subjStr, uStr) := b1Sl.splitFirstLow? " can't block unless " then
     if let some subj := parseStaticRuleSubject? subjStr cardName then
       if let some uCond := parseStaticOrInstrCond? uStr cardName then
@@ -560,7 +582,8 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
       |>.orElse fun _ => (normSl.splitFirstLow? " enter as a copy of ").map Prod.snd
     if let some afterCopy0 := afterCopy0? then
       let copyCtrs := (lower afterCopy0).contains "same number and kinds of counters"
-      let afterCopy := (splitTopLevelSentences afterCopy0).getD 0 afterCopy0 |>.trimAscii.copy
+      let copySents := splitTopLevelSentences afterCopy0
+      let afterCopy := copySents.getD 0 afterCopy0 |>.trimAscii.copy
       let (refAndDur, excStr?) :=
         match splitFirstUnquotedCI? afterCopy ", except " with
         | some (a, b) => (a, some b)
@@ -571,12 +594,52 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
       let fClean := ((dropPrefixCI? filterStr "any ").orElse fun _ =>
         (dropPrefixCI? filterStr "a ").orElse fun _ => dropPrefixCI? filterStr "an ") |>.getD filterStr
       if let some np := parseNounPhrase fClean then
+        let mut enterCtrsIf : Array (ObjectPred × CounterKind × ValueExpr) := #[]
+        let parseEnterCtrClause? (rawCl : String) : Option (ObjectPred × CounterKind × ValueExpr) :=
+          let cl := cleanClause rawCl
+          match splitFirstUnquotedCI? cl " on it if it's " with
+          | some (ctrPart0, predPart) =>
+            let ctrPart1 := (dropPrefixCI? ctrPart0 "it enters with ").getD ctrPart0
+            let ctrPart := (dropPrefixCI? ctrPart1 "an additional ").map ("a " ++ ·)
+              |>.orElse (fun _ => (dropPrefixCI? ctrPart1 "additional ").map ("a " ++ ·))
+              |>.getD (ctrPart1.replace " additional " " ")
+            match parseCounterSpec? ctrPart, parseNounPhrase predPart with
+            | some (k, v), some pNp => some (pNp.filter.pred, k, v)
+            | _, _ => none
+          | none => none
+        let mut keptExcParts : Array String := #[]
+        if let some ex := excStr? then
+          -- Split inline `"it enters with ... on it if it's ..."` clauses from regular copy mods
+          let exClauses := ex.splitOn ", " |>.map (·.trimAscii.copy) |>.filter (!·.isEmpty)
+          let mut anyEnterCtr := false
+          for ec0 in exClauses do
+            let ec := (dropPrefixCI? ec0 "and ").getD ec0
+            if let some tri := parseEnterCtrClause? ec then
+              enterCtrsIf := enterCtrsIf.push tri
+              anyEnterCtr := true
+            else
+              keptExcParts := keptExcParts.push ec0
+          if !anyEnterCtr then
+            keptExcParts := #[ex]
+        -- Also parse trailing `"If it's <pred>, it enters with <ctr> on it"` sentences (canonical round-trip)
+        for sIdx in [1 : copySents.size] do
+          if hs : sIdx < copySents.size then
+            let sClean := cleanClause copySents[sIdx]
+            if let some ifRest := dropPrefixCI? sClean "if it's " then
+              if let some (predPart, entPart) := splitFirstUnquotedCI? ifRest ", it enters with " then
+                let ctrPart0 := (dropSuffixCI? entPart " on it").getD entPart
+                let ctrPart := (dropPrefixCI? ctrPart0 "an additional ").map ("a " ++ ·)
+                  |>.getD (ctrPart0.replace " additional " " ")
+                match parseCounterSpec? ctrPart, parseNounPhrase predPart with
+                | some (k, v), some pNp => enterCtrsIf := enterCtrsIf.push (pNp.filter.pred, k, v)
+                | _, _ => pure ()
+        let remExc := String.intercalate ", " keptExcParts.toList |>.trimAscii.copy
+        let remExcClean := (dropPrefixCI? remExc "and ").getD remExc
         let copyMods? :=
-          match excStr? with
-          | none => some #[]
-          | some ex => parseCopyModifications? qp ex cardName
+          if remExcClean.isEmpty then some #[]
+          else parseCopyModifications? qp remExcClean cardName
         if let some copyMods := copyMods? then
-          return some #[.replacement none (.asEntersMayCopy np.filter (dur?.getD .indefinite) copyMods copyCtrs)]
+          return some #[.replacement none (.asEntersMayCopy np.filter (dur?.getD .indefinite) copyMods copyCtrs enterCtrsIf)]
   return none
 
 @[noinline] private def parseExtendedDieAndTokenRepl? (qp : QuotedAbilityParsers)
@@ -616,6 +679,9 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
           if let some (tok, _, _) := parseTokenDesc? qp { cardName } replStr parseObjWithCtx then
             return some #[.replacement cond? (.replaceTokens .you np.filter.pred tok true)]
   if let some ifRest := normSl.dropPrefixLow? "if you would create " then
+    if let some afterPlus := dropPrefixCI? ifRest "one or more tokens, instead create those tokens plus an additional " then
+      if let some (tok, _, _) := parseTokenDesc? qp { cardName } afterPlus parseObjWithCtx then
+        return some #[.replacement cond? (.extraTokenWith .you .anyObject tok 1)]
     if let some (fromStr, afterCreate) := splitFirstUnquotedCI? ifRest ", create " then
       if let some tokPart := dropSuffixCI? afterCreate " in addition" then
         let fClean := ((dropPrefixCI? fromStr "a ").orElse fun _ => dropPrefixCI? fromStr "an ") |>.getD fromStr
@@ -672,7 +738,7 @@ private def parseContinuousTailStatic? (qp : QuotedAbilityParsers) (cond? : Opti
   for (sepLow, verbW) in #[
     (" gets ", "gets"), (" get ", "get"), (" has ", "has"), (" have ", "have"),
     (" loses ", "loses"), (" lose ", "lose"), (" isn't ", "isn't"), (" aren't ", "aren't"),
-    (" is ", "is"), (" are ", "are")
+    (" is ", "is"), (" are ", "are"), (" can't ", "can't")
   ] do
     if let some (scopeStr, modRest) := bmSl.splitFirstLow? sepLow then
       if let some scope := parseStaticScope? scopeStr cardName then
@@ -759,9 +825,11 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
   -- 3. Conditional & extended compositional static forms:
   let norm := cleanClause (replaceCardNameOutsideQuotes body0 cardName "this permanent")
   let normSl := LowerSlice.of norm
-  -- Muckslinger: `"<scope> gets +P/+T as long as it's not attacking or blocking"`
+  -- Muckslinger / Intrepid Ace: `"<scope> gets +P/+T as long as it's not / it isn't attacking or blocking"`
   if let some preNotCombat := (normSl.dropSuffixLow? " as long as it's not attacking or blocking").orElse
-      (fun _ => normSl.dropSuffixLow? " as long as they're not attacking or blocking") then
+      (fun _ => (normSl.dropSuffixLow? " as long as they're not attacking or blocking").orElse
+        (fun _ => (normSl.dropSuffixLow? " as long as it isn't attacking or blocking").orElse
+          (fun _ => normSl.dropSuffixLow? " as long as they aren't attacking or blocking"))) then
     if let some sas := parseStaticAbilityWith qp preNotCombat cardName then
       let extraPred : ObjectPred := .not (.any #[.combatRole .attacking, .combatRole .blocking])
       let addNotCombat : StaticAbility → StaticAbility

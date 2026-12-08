@@ -44,6 +44,7 @@ inductive PlayerPred where
   | isSeat (idx : Nat)
   | thatPlayer
   | matchesExpr (who : PlayerExpr)
+  | mostLifeAmongOpponents
 
 /-- Pure expression evaluating to zero, one, or more players (14 constructors). -/
 inductive PlayerExpr where
@@ -111,6 +112,7 @@ inductive ObjectHistoryPred where
   | putIntoGraveyardFromLibraryThisTurn
   | enteredFrom (zone : ZoneKind) (yourZone : Bool := false)
   | drawnThisTurn
+  | discardedThisTurn
 
 /-- Pure predicate over an object's Layer 1–7d characteristics, status, relations,
 and turn/cast history (35 constructors, < 40 tag budget). -/
@@ -139,6 +141,7 @@ inductive ObjectPred where
   | phasedOut (v : Bool := true)
   | combatRole (role : CombatRolePred)
   | hasDesignation (tag : PermanentDesignationTag)
+  | isModified
   | counterCount (kind? : Option CounterKind) (op : CmpOp) (rhs : ValueExpr)
   -- Relations (9)
   | sameAs (ref : ObjectRef)
@@ -173,6 +176,9 @@ inductive ObjectExpr where
   | linkedExile (source : ObjectExpr)
   | linkedObjects (source : ObjectExpr)
   | costPaidObjects
+  | convokedByThis
+  | candidate
+  | spellsCastThisTurn (who : PlayerFilter)
   | inZones (zones : ZoneSetSpec) (pred : ObjectPred)
   | topOfLibrary (owner : PlayerExpr) (count : ValueExpr)
   | extremum (dir : ExtremumDir) (metric : StatKind) (among : ObjectExpr)
@@ -187,6 +193,7 @@ inductive ValueExpr where
   | eventAmount
   | targetCount
   | objectStat (kind : StatKind) (obj : ObjectExpr)
+  | objectBaseStat (kind : StatKind) (obj : ObjectExpr)
   | counterCount (kind? : Option CounterKind) (obj : ObjectExpr)
   | aggregate (op : AggOp) (metric : ObjectMetric) (objs : ObjectExpr)
   | basicLandTypeCount (objs : ObjectExpr)
@@ -254,6 +261,7 @@ inductive EventPattern where
   | permanentEntered (pred : ObjectPred) (minCount : Nat := 1)
   | permanentDied (pred : ObjectPred) (minCount : Nat := 1)
   | permanentLeftBattlefield (pred : ObjectPred)
+  | sacrificedPermanent (pred : ObjectPred := .all #[])
   | permanentReturnedToHand (pred : ObjectPred)
   | attackedWith (pred : ObjectPred) (minCount : Nat := 1)
   | castSpell (pred : ObjectPred)
@@ -276,6 +284,7 @@ inductive EventHistoryPred where
   | surveilledThisTurn (who : PlayerFilter := { relation := .you, pred := .any })
   | eventOccurredThisTurn (who : PlayerFilter) (pattern : EventPattern)
   | eventOccurredLastTurn (who : PlayerFilter) (pattern : EventPattern)
+  | playerAttackedYouLastTurn
   | nthResolutionThisTurn (n : Nat)
   | optionalOnceUnusedThisTurn
 deriving Inhabited, BEq, HasTextChange
@@ -292,6 +301,7 @@ inductive Condition where
   | stepSucceeded (v : VarId)
   | duringStep (step : Step)
   | duringPhase (phase : Phase)
+  | beforeFirstCombatAttackers
   | isYourTurn
   | isNight
   | all (conds : Array Condition)
@@ -306,6 +316,7 @@ inductive DurationExpr where
   | untilEndOfCombat
   | untilEndOfStepOrPhase (s : StepOrPhase)
   | untilStepOrPhase (s : StepOrPhase)
+  | untilYourNextStep (step : Step)
   | untilNextTurnOf (who : PlayerExpr)
   | untilEndOfNextTurnOf (who : PlayerExpr)
   | whileControlledBy (obj : ObjectExpr) (who : PlayerExpr)
@@ -314,6 +325,7 @@ inductive DurationExpr where
   | whilePlayerHasCounter (who : PlayerExpr) (kind : CounterKind)
   | whileInZone (obj : ObjectExpr) (zone : ZoneKind)
   | whileTapped (obj : ObjectExpr)
+  | untilAnotherExiledWith (source : ObjectExpr)
   | indefinite
   | perpetual
 deriving Inhabited, BEq, HasTextChange

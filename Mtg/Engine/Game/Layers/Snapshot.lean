@@ -68,6 +68,12 @@ def snapshot (g : Game) (o : GameObject) : EventObject :=
   let curKw := l6.kw
   let (pw, tg) := snapshotPowerToughness g o bc isCrea
   let mv := snapshotManaValue g o bc
+  let (bpw, btg) : Option Int × Option Int :=
+    if !isCrea then (none, none)
+    else if o.isLkiSnapshot then (o.printed.powerValue, o.printed.toughnessValue)
+    else
+      let (bp, bt) := g.characteristicBasePT o
+      (some bp, some bt)
   let isAtk := o.status.attacking || o.lkiLayer6.any (·.attacking)
   { id := some o.id
     controller := ctrl?
@@ -81,6 +87,8 @@ def snapshot (g : Game) (o : GameObject) : EventObject :=
     subtypes := l4.subtypes
     power := pw
     toughness := tg
+    basePower := bpw
+    baseToughness := btg
     loyalty := bc.loyalty.map Int.toNat
     keywords := curKw
     toxic := KeywordAbility.toxicTotal curKw
@@ -102,6 +110,16 @@ def snapshot (g : Game) (o : GameObject) : EventObject :=
     saddled := o.status.saddled
     solved := o.status.solved
     suspected := o.status.suspected
+    monstrous := o.status.monstrous
+    modified :=
+      o.isOnBattlefield &&
+        (!o.status.counters.isEmpty ||
+          g.battlefield.any fun att =>
+            att.attachedTo == some o.id &&
+              let attL4 := g.evalLayer4Full att
+              (attL4.types.contains .artifact && attL4.subtypes.contains .equipment) ||
+              (attL4.types.contains .enchantment && attL4.subtypes.contains .aura &&
+                ctrl?.isSome && g.controllerOf att == ctrl?))
     goaded := o.status.goaded || o.lkiLayer6.any (·.goaded)
     goadedBy := o.status.goadedBy
     goadedUntilNextTurnOf := o.status.goadedUntilNextTurnOf

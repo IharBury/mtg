@@ -155,6 +155,21 @@ partial def parseValueWithCtx (ctx : DiscourseCtx) (raw : String) : Option Value
     match parseValueWithCtx ctx a, parseValueWithCtx ctx b with
     | some va, some vb => return some (.binary .add va vb)
     | _, _ => pure ()
+  if let some diffRest := sl.dropPrefixLow? "the difference between " then
+    if let some (a, b) := splitFirstUnquotedCI? diffRest " and " then
+      match parseValueWithCtx ctx a, parseValueWithCtx ctx b with
+      | some va, some vb => return some (.binary .absDiff va vb)
+      | _, _ => pure ()
+  if let some halfRest := sl.dropPrefixLow? "half " then
+    if let some inner := (dropSuffixCI? halfRest ", rounded up").orElse (fun _ => dropSuffixCI? halfRest " rounded up") then
+      if let some v := parseValueWithCtx ctx inner then
+        return some (.binary .divCeil v (.const 2))
+    if let some inner := (dropSuffixCI? halfRest ", rounded down").orElse (fun _ => dropSuffixCI? halfRest " rounded down") then
+      if let some v := parseValueWithCtx ctx inner then
+        return some (.binary .divFloor v (.const 2))
+  if let some whoRaw := sl.dropSuffixLow? " life total" then
+    if let some (who, _) := parsePossessivePlayerWithCtx ctx whoRaw then
+      return some (.playerMetric .life who)
   if l == "that much" && ctx.lastActionWasLife then
     if let some v := ctx.lastActionVar? then
       return some (.stepMetric .lifeChanged v)
@@ -210,8 +225,24 @@ partial def parseValueWithCtx (ctx : DiscourseCtx) (raw : String) : Option Value
   if l == "its toughness" || l == "that creature's toughness" || l == "that permanent's toughness" then
     let obj := statObjFor (l != "its toughness")
     return some (.objectStat .toughness obj)
+  if l == "that nonland card's mana value" then
+    let obj : ObjectExpr :=
+      match ctx.lastActionVar?, ctx.lastRevealUntilPred? with
+      | some v, some pred => .filter (.stepObjects v) pred
+      | some v, none => .filter (.stepObjects v) (.not (.hasType .land))
+      | none, _ => statObjFor true
+    return some (.objectStat .manaValue obj)
+  if l == "that card's mana value" then
+    let obj :=
+      match ctx.lastActionVar? with
+      | some v =>
+        match ctx.lastRevealUntilPred? with
+        | some pred => .filter (.stepObjects v) pred
+        | none => .stepObjects v
+      | none => statObjFor true
+    return some (.objectStat .manaValue obj)
   if l == "its mana value" || l == "that creature's mana value" || l == "that permanent's mana value" ||
-      l == "that spell's mana value" || l == "that card's mana value" || l == "that object's mana value" ||
+      l == "that spell's mana value" || l == "that object's mana value" ||
       l == "that artifact's mana value" || l == "that enchantment's mana value" ||
       l == "that land's mana value" || l == "that planeswalker's mana value" ||
       l == "target's mana value" then
@@ -219,6 +250,9 @@ partial def parseValueWithCtx (ctx : DiscourseCtx) (raw : String) : Option Value
       if l == "target's mana value" then .target (ctx.lastTargetSlot?.getD 0)
       else statObjFor (l != "its mana value")
     return some (.objectStat .manaValue obj)
+  if let some objRaw := sl.dropSuffixLow? "'s mana value" then
+    if let some (obj, _) := parseObjWithCtx ctx objRaw then
+      return some (.objectStat .manaValue obj)
   if l == "the amount of mana spent to cast that spell" ||
       l == "the amount of mana spent to cast that object" then
     return some (.manaSpent .triggerSubject)
@@ -276,6 +310,10 @@ partial def parseValueWithCtx (ctx : DiscourseCtx) (raw : String) : Option Value
     if let some attPart := rSl.dropSuffixLow? " attached to this permanent" then
       if let some np := parseNounPhrase attPart then
         return some (.aggregate .count .one (.inZones .battlefield (.all #[np.filter.pred, .attachedTo .this])))
+    if let some handRest := rSl.dropPrefixLow? "cards in " then
+      if let some whoRaw := dropSuffixCI? handRest " hand" then
+        if let some (who, _) := parsePossessivePlayerWithCtx ctx whoRaw then
+          return some (.playerMetric .handSize who)
     if rSl.startsWithLow "cards in " || rSl.low == "opponents you have" || rSl.low == "opponents" then
       if let some v := parseValueExpr s then
         return some v

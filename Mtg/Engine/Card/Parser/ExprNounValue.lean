@@ -18,10 +18,13 @@ open Mtg.Engine.OracleNorm
 private def exactValueMap : Std.HashMap String ValueExpr :=
   Std.HashMap.ofList [
     ("x", .chosenX),
+    ("that amount", .eventAmount),
     ("the number of cards moved this way", .stepMetric .movedCount ⟨0⟩),
     ("the number of cards drawn this way", .stepMetric .movedCount ⟨0⟩),
     ("the number of creatures returned to your hand this way", .stepMetric .movedCount ⟨0⟩),
     ("the number of cards exiled this way", .stepMetric .movedCount ⟨0⟩),
+    ("the number of players affected this way", .stepMetric .distinctPlayersAffected ⟨0⟩),
+    ("for each opponent who drew a card this way", .stepMetric .distinctPlayersAffected ⟨0⟩),
     ("the number of tokens created this way", .stepMetric .createdCount ⟨0⟩),
     ("the amount of damage dealt this way", .stepMetric .damageDealt ⟨0⟩),
     ("the excess damage dealt this way", .stepMetric .excessDamage ⟨0⟩),
@@ -42,6 +45,12 @@ private def exactValueMap : Std.HashMap String ValueExpr :=
     ("the number of dilemmas you've faced this turn", .playerMetric .dilemmasFacedThisTurn .you),
     ("for each dilemma you've faced this turn", .playerMetric .dilemmasFacedThisTurn .you),
     ("the number of cards you've drawn this turn", .playerMetric .cardsDrawnThisTurn .you),
+    ("for each card you've drawn this turn", .playerMetric .cardsDrawnThisTurn .you),
+    ("the number of cards you've discarded this turn", .playerMetric .cardsDiscardedThisTurn .you),
+    ("for each card you've discarded this turn", .playerMetric .cardsDiscardedThisTurn .you),
+    ("your starting life total", .playerMetric .startingLife .you),
+    ("the number of times you've cast your commander from the command zone this game", .playerMetric .commanderCastCount .you),
+    ("for each time you've cast your commander from the command zone this game", .playerMetric .commanderCastCount .you),
     ("the amount of life you gained this turn", .playerMetric .lifeGainedThisTurn .you),
     ("the amount of life you lost this turn", .playerMetric .lifeLostThisTurn .you),
     ("the amount of unspent mana you have", .playerMetric .unspentMana .you),
@@ -79,7 +88,8 @@ private def exactValueMap : Std.HashMap String ValueExpr :=
 @[noinline] private def parseValueCombinator? (parseVal : String → Option ValueExpr)
     (sl : LowerSlice) : Option ValueExpr := Id.run do
   -- Infix additive arithmetic (`plus`, `minus`) binds looser than prefix `twice`.
-  if !sl.startsWithLow "half " && !sl.startsWithLow "the greater of " && !sl.startsWithLow "the lesser of " then
+  if !sl.startsWithLow "half " && !sl.startsWithLow "the greater of " &&
+      !sl.startsWithLow "the lesser of " && !sl.startsWithLow "the difference between " then
     if let some (a, b) := sl.splitLastLow? " plus " false then
       match parseVal a, parseVal b with
       | some va, some vb => return some (.binary .add va vb)
@@ -106,6 +116,11 @@ private def exactValueMap : Std.HashMap String ValueExpr :=
     if let some (a, b) := splitFirstCI? rest " and " then
       match parseVal a, parseVal b with
       | some va, some vb => return some (.binary .min va vb)
+      | _, _ => pure ()
+  if let some rest := sl.dropPrefixLow? "the difference between " then
+    if let some (a, b) := splitFirstCI? rest " and " then
+      match parseVal a, parseVal b with
+      | some va, some vb => return some (.binary .absDiff va vb)
       | _, _ => pure ()
   -- Infix arithmetic (`plus`, `minus`, `times`, `divided by`).
   if let some (a, b) := sl.splitLastLow? " plus " false then
@@ -147,6 +162,8 @@ private def exactValueMap : Std.HashMap String ValueExpr :=
   -- Player metrics (`<who>'s life total`, `your life`, `the number of cards in <who> hand/library/graveyard`, etc.).
   if sl.low == "your life" then
     return some (.playerMetric .life .you)
+  if sl.low == "their life" || sl.low == "his or her life" then
+    return some (.playerMetric .life (.triggerPlayer .actor))
   if let some pre := sl.dropSuffixLow? " life total" then
     let whoStr := (dropSuffixCI? pre "'s").getD pre
     if let some who := parsePlayerExpr? whoStr then
@@ -201,6 +218,9 @@ private def exactValueMap : Std.HashMap String ValueExpr :=
       (fun _ => (sl.dropPrefixLow? "the number of color among ").orElse
         (fun _ => sl.dropPrefixLow? "for each color among ")) then
     return (parseObj rest).map ValueExpr.colorCountAmong
+  if let some rest := sl.dropPrefixLow? "the number of colors " then
+    if let some objStr := (dropSuffixCI? rest " is").orElse (fun _ => dropSuffixCI? rest " are") then
+      return (parseObj objStr).map ValueExpr.colorCountAmong
   if let some rest := sl.dropPrefixLow? "the number of differently named " then
     return (parseObj rest).map fun objs => .aggregate .countDistinct .name objs
   if let some rest := sl.dropPrefixLow? "the number of different " then
@@ -268,10 +288,17 @@ private def exactValueMap : Std.HashMap String ValueExpr :=
     return (parseObj rest).map fun objs => .aggregate .count .one objs
   if let some rest := sl.dropPrefixLow? "for each " then
     return (parseObj rest).map fun objs => .aggregate .count .one objs
-  -- Object stats (`<obj>'s <stat>` or `its <stat>`).
+  -- Object stats (`<obj>'s [base] <stat>` or `its [base] <stat>`).
+  if let some rest := sl.dropPrefixLow? "its base " then
+    if let some sk := parseStatKind? rest then
+      return some (.objectBaseStat sk .this)
   if let some rest := sl.dropPrefixLow? "its " then
     if let some sk := parseStatKind? rest then
       return some (.objectStat sk .this)
+  if let some (objStr, statStr) := sl.splitLastLow? "'s base " false then
+    match parseObj objStr, parseStatKind? statStr with
+    | some obj, some sk => return some (.objectBaseStat sk obj)
+    | _, _ => pure ()
   if let some (objStr, statStr) := sl.splitLastLow? "'s " false then
     match parseObj objStr, parseStatKind? statStr with
     | some obj, some sk => return some (.objectStat sk obj)
@@ -347,8 +374,20 @@ private partial def parseWithClauseAtom? (raw : String) : Option ObjectPred :=
   else if let some rest := sl.dropPrefixLow? "power or toughness " then
     (parseCmpBound? rest).map fun (op, v) =>
       .any #[.stat .power op v, .stat .toughness op v]
+  else if let some rest := sl.dropPrefixLow? "power, toughness, or mana value " then
+    (parseCmpBound? rest).map fun (op, v) =>
+      .any #[.stat .power op v, .stat .toughness op v, .stat .manaValue op v]
+  else if low == "greater power" || low == "power greater than this creature's power" ||
+      low == "power greater than this permanent's power" then
+    some (.stat .power .gt (.objectStat .power .this))
+  else if low == "power greater than its base power" then
+    some (.stat .power .gt (.objectBaseStat .power .candidate))
   else if low == "equal or lesser mana value than that spell" || low == "mana value less than or equal to that spell's mana value" then
     some (.stat .manaValue .le (.objectStat .manaValue .triggerSubject))
+  else if low == "mana value less than or equal to its power" ||
+      low == "mana value less than or equal to this permanent's power" ||
+      low == "mana value less than or equal to this creature's power" then
+    some (.stat .manaValue .le (.objectStat .power .this))
   else if low == "lesser mana value" || low == "lesser mana value than that spell" ||
       low == "mana value less than that spell's mana value" then
     some (.stat .manaValue .lt (.objectStat .manaValue .triggerSubject))
@@ -452,6 +491,8 @@ private partial def parseThatClause? (raw : String) : Option ObjectPred :=
   else if low == "isn't attacking or blocking" || low == "aren't attacking or blocking" ||
       low == "is not attacking or blocking" || low == "are not attacking or blocking" then
     some (.not (.any #[.combatRole .attacking, .combatRole .blocking]))
+  else if low == "was discarded this turn" || low == "were discarded this turn" then
+    some (.history .discardedThisTurn)
   else if low == "entered this turn" || low == "entered the battlefield this turn" then
     some (.history .enteredThisTurn)
   else if low == "attacked this turn" then
@@ -523,6 +564,13 @@ partial def parseObjectExpr? (raw : String) : Option ObjectExpr :=
   let s := sl.orig
   if let some obj := parseSimpleObjectExpr? s then
     some obj
+  else if sl.low == "creatures that convoked this spell" || sl.low == "each creature that convoked this spell" ||
+      sl.low == "creatures that convoked this permanent" || sl.low == "creatures that convoked it" then
+    some .convokedByThis
+  else if sl.low == "spells cast this turn" then
+    some (.spellsCastThisTurn .any)
+  else if sl.low == "spells you've cast this turn" || sl.low == "spells you cast this turn" then
+    some (.spellsCastThisTurn .you)
   else if let some (baseStr, predStr) := sl.splitFirstLow? " matching " false then
     match parseObjectExpr? baseStr, parseNounPhrase predStr with
     | some b, some np => some (.filter b np.filter.pred)
@@ -595,7 +643,15 @@ partial def parseObjectExpr? (raw : String) : Option ObjectExpr :=
     | some a, some b => some (.diff a b)
     | _, _ => none
   else
-    (parseNounPhrase s).map fun np => np.filter.toExpr
+    match parseNounPhrase s with
+    | some np => some np.filter.toExpr
+    | none =>
+      match sl.splitFirstLow? " and " false with
+      | some (lhs, rhs) =>
+        match parseObjectExpr? lhs, parseObjectExpr? rhs with
+        | some a, some b => some (.union #[a, b])
+        | _, _ => none
+      | none => none
 
 /-- Peel trailing `that`/`with`/`without`/zone/controller suffixes right-to-left using
 `LowerSlice` (one lowercase pass per peeled clause). -/
@@ -641,6 +697,13 @@ private partial def peelNounTrailingClauses (s0 : String) :
     if !progress then
       if let some pre := sl.dropSuffixLow? " other than enchanted creature" then
         extraPreds := #[.otherThan .attachedHost] ++ extraPreds; s := pre; progress := true
+      else if let some pre := (sl.dropSuffixLow? " other than this permanent").orElse
+          (fun _ => (sl.dropSuffixLow? " other than this creature").orElse
+            (fun _ => sl.dropSuffixLow? " other than this")) then
+        extraPreds := #[.otherThan .this] ++ extraPreds; s := pre; progress := true
+    if !progress then
+      if let some pre := sl.dropSuffixLow? " with the chosen name" then
+        extraPreds := #[.named .chosenOnSource] ++ extraPreds; s := pre; progress := true
     if !progress then
       if let some pre := sl.dropSuffixLow? " of the chosen type" then
         extraPreds := #[.hasSubtype .chosenOnSource] ++ extraPreds; s := pre; progress := true
@@ -744,6 +807,11 @@ private partial def peelNounTrailingClauses (s0 : String) :
 partial def parseNounPhrase (raw : String) : Option ParsedNounPhrase := Id.run do
   let s0 := cleanClause raw
   if s0.isEmpty then return none
+  let low0 := lower s0
+  if low0 == "your commander" then
+    return some { quantifier := .singular, isTarget := false, filter := { zones := .battlefield, pred := .all #[.isCommander, .ownedBy .you] } }
+  if low0 == "your commander you control" then
+    return some { quantifier := .singular, isTarget := false, filter := { zones := .battlefield, pred := .all #[.isCommander, .controlledBy .you, .ownedBy .you] } }
 
   -- 0. Compound `"<A> card or <B>"` / `"<A> or <B>"` disjunctions with per-branch modifiers.
   let stripPlainCard (p : ObjectPred) : ObjectPred :=

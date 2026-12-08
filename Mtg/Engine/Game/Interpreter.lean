@@ -166,7 +166,8 @@ def applyUnified (g : Game) (controller : PlayerId) (effect : Effect)
   let resolvedX :=
     (chosenX <|> g.resolvingSpell.bind g.chosenXOf? <|>
       g.resolvingAbility.bind g.chosenXOf? <|> sourceId.bind g.chosenXOf?).getD 0
-  let spec0 := effect.effectiveTargetSpec
+  let stackSelf := g.resolvingAbility.orElse (fun _ => g.resolvingSpell)
+  let spec0 := g.pruneInactiveOnlyIfSpec controller effect.effectiveTargetSpec sourceId stackSelf (some resolvedX)
   let (spec, targets) :=
     if !isSpell && spec0.hasEventAmountBound then
       let evtAmt := (lastKnownPower.getD 0).toNat
@@ -176,10 +177,9 @@ def applyUnified (g : Game) (controller : PlayerId) (effect : Effect)
         else targets
       (spec', tgts')
     else (spec0, targets)
-  let effectForCheck := if spec == spec0 then effect else { effect with targets := spec }
+  let effectForCheck := if spec == effect.effectiveTargetSpec then effect else { effect with targets := spec }
   let effectiveSkipped :=
     if skippedOptionalSlots.isEmpty then g.resolvingSkippedSlots else skippedOptionalSlots
-  let stackSelf := g.resolvingAbility.orElse (fun _ => g.resolvingSpell)
   let allTargetsIllegal :=
     effectForCheck.requiresTarget &&
       !((effectForCheck.allowsZeroTargets || spec.allowsZero) && targets.isEmpty) &&

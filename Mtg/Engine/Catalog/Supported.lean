@@ -12,6 +12,7 @@ import Mtg.Engine.Catalog.MysteryBoosterCommanderAcorn
 import Mtg.Engine.Catalog.SpecialGuests
 import Mtg.Engine.Catalog.TheZetaSet
 import Mtg.Engine.Catalog.PromoCards
+import Mtg.Engine.Catalog.MarvelSuperHeroesCommander
 
 /-!
 # Supported catalog
@@ -42,5 +43,6 @@ open Catalog
     ++ Catalog.specialGuestsCards
     ++ Catalog.theZetaSetCards
     ++ Catalog.prmCards
+    ++ Catalog.marvelSuperHeroesCommanderCards
 
 end Mtg.Engine

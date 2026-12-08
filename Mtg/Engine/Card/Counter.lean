@@ -56,6 +56,8 @@ inductive CounterKind where
   | tide
   | acorn
   | tower
+  | page
+  | saurian
 deriving Inhabited, BEq, DecidableEq
 
 namespace CounterKind
@@ -104,6 +106,8 @@ def oracleName : CounterKind → String
   | .tide => "tide"
   | .acorn => "acorn"
   | .tower => "tower"
+  | .page => "page"
+  | .saurian => "saurian"
 
 /-- Every counter kind, in constructor order. -/
 def all : List CounterKind := [
@@ -112,7 +116,7 @@ def all : List CounterKind := [
   .indestructible, .lifelink, .hone, .shadow, .lore, .story, .time, .haste,
   .vigilance, .flying, .menace, .reach, .deathtouch, .firstStrike, .doubleStrike,
   .decayed, .exalted, .hexproof, .poison, .peace, .promotion, .vow,
-  .contract, .odor, .tide, .acorn, .tower
+  .contract, .odor, .tide, .acorn, .tower, .page, .saurian
 ]
 
 private def words (s : String) : List String :=

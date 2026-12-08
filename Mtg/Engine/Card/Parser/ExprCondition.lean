@@ -54,7 +54,9 @@ private def staticExactCondMap : Std.HashMap String Condition :=
     ("you control an equipment", .exists (.inZones .battlefield (.all #[.hasSubtype (.literal .equipment), .controlledBy .you]))),
     ("you control a planeswalker", .exists (.inZones .battlefield (.all #[.hasType .planeswalker, .controlledBy .you]))),
     ("you control a commander", .exists (.inZones .battlefield (.all #[.isCommander, .controlledBy .you]))),
+    ("you control your commander", .exists (.inZones .battlefield (.all #[.isCommander, .controlledBy .you, .ownedBy .you]))),
     ("you control two or more other lands", .cmp .ge (.aggregate .count .one (.inZones .battlefield (.all #[.otherThan .this, .hasType .land, .controlledBy .you]))) (.const 2)),
+    ("you control two or fewer other lands", .cmp .le (.aggregate .count .one (.inZones .battlefield (.all #[.otherThan .this, .hasType .land, .controlledBy .you]))) (.const 2)),
     ("a creature died this turn", .turnHistory (.eventOccurredThisTurn .any (.permanentDied (.hasType .creature)))),
     ("you've cast a noncreature spell this turn", .turnHistory (.eventOccurredThisTurn .you (.castSpell (.not (.hasType .creature))))),
     ("an opponent has cast a spell this turn", .turnHistory (.eventOccurredThisTurn .opponent (.castSpell .anyObject))),
@@ -133,6 +135,21 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("this creature has counters on it", Condition.thisMatches (.counterCount none .ge (.const 1))),
     ("your library has no cards in it", .cmp .eq (.playerMetric .librarySize .you) (.const 0)),
     ("you didn't cast a spell this turn", .not (.turnHistory (.eventOccurredThisTurn .you (.castSpell .anyObject)))),
+    ("you haven't cast a spell this turn", .not (.turnHistory (.eventOccurredThisTurn .you (.castSpell .anyObject)))),
+    ("there is no monarch", .not (.playerPred (.matching .anyPlayer .isMonarch) .any)),
+    ("that player is the monarch", .playerPred (.triggerPlayer .actor) .isMonarch),
+    ("that player is the active player", .playerPred (.triggerPlayer .actor) .isActivePlayer),
+    ("it isn't that player's turn", .not (.playerPred (.triggerPlayer .actor) .isActivePlayer)),
+    ("it's not that player's turn", .not (.playerPred (.triggerPlayer .actor) .isActivePlayer)),
+    ("you control your commander", .exists (.inZones .battlefield (.all #[.isCommander, .controlledBy .you, .ownedBy .you]))),
+    ("it's before the declare attackers step of your first combat phase", .beforeFirstCombatAttackers),
+    ("during your turn, before attackers are declared", .all #[.isYourTurn, .beforeFirstCombatAttackers]),
+    ("this spell's additional cost was paid", .castPred (.additionalCostPaid .this)),
+    ("it's cast using teamwork", .castPred (.teamworkPaid .this)),
+    ("you cast this spell from anywhere other than your hand", .castPred (.castByYouFromOtherThanHand .this)),
+    ("you cast it from anywhere other than your hand", .castPred (.castByYouFromOtherThanHand .triggerSubject)),
+    ("this permanent dealt damage to it this turn", Condition.triggerSubjectMatches (.history .wasDealtDamageByThisThisTurn)),
+    ("this creature dealt damage to it this turn", Condition.triggerSubjectMatches (.history .wasDealtDamageByThisThisTurn)),
     ("this artifact is untapped", .exists (.filter .this (.tapped false))),
     ("this permanent is untapped", .exists (.filter .this (.tapped false))),
     ("this creature is untapped", .exists (.filter .this (.tapped false))),
@@ -235,6 +252,9 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
     if let some nStr := rSl.dropSuffixLow? " or more other lands" then
       if let some n := parseNatWord? nStr then
         return some (.cmp .ge (.aggregate .count .one (.inZones .battlefield (.all #[.otherThan .this, .hasType .land, .controlledBy .you]))) (.const n))
+    if let some nStr := rSl.dropSuffixLow? " or fewer other lands" then
+      if let some n := parseNatWord? nStr then
+        return some (.cmp .le (.aggregate .count .one (.inZones .battlefield (.all #[.otherThan .this, .hasType .land, .controlledBy .you]))) (.const n))
     if let some subStr := rSl.dropPrefixLow? "another " then
       if let some sub := CardSubtype.ofOracle? subStr then
         return some (.exists (.inZones .battlefield (.all #[.otherThan .this, .hasSubtype (.literal sub), .controlledBy .you])))
@@ -309,8 +329,15 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
   if l == "it's attacking" || l == "this permanent is attacking" || l == "this creature is attacking" then
     let subj := opts.lastSubject?.getD (if opts.isTrigger && !opts.isSelfTrigger then .triggerSubject else .this)
     return some (.exists (.filter subj (.combatRole .attacking)))
+  if l == "that creature is attacking" || l == "that permanent is attacking" then
+    let key := if l.startsWith "that creature" then "that creature" else "that permanent"
+    let subj := (opts.parseObj? key).orElse (fun _ => opts.lastSubject?) |>.getD .triggerSubject
+    return some (.exists (.filter subj (.combatRole .attacking)))
   if l == "it wasn't attacking" || l == "it isn't attacking" then
     let subj := opts.lastSubject?.getD (if opts.isTrigger then .triggerSubject else .this)
+    return some (.not (.exists (.filter subj (.combatRole .attacking))))
+  if l == "that creature isn't attacking" || l == "that creature wasn't attacking" then
+    let subj := (opts.parseObj? "that creature").orElse (fun _ => opts.lastSubject?) |>.getD .triggerSubject
     return some (.not (.exists (.filter subj (.combatRole .attacking))))
   if l == "it isn't a token" || l == "they're not a token" then
     let subj := opts.lastSubject?.getD (if opts.isSelfTrigger then .this else .triggerSubject)
@@ -323,7 +350,9 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
   if l.contains "excess damage was dealt" && l.contains "this way" then
     return some (.cmp .gt (.stepMetric .excessDamage stepVar) (.const 0))
   if l == "you do" || l == "they do" || l == "that player does" || l == "that opponent does" ||
-      l == "a card is exiled this way" || l == "a card was exiled this way" then
+      l == "a card is exiled this way" || l == "a card was exiled this way" ||
+      l == "you cast a spell this way" || l == "you cast it this way" ||
+      l == "you play a card this way" then
     return some (.stepSucceeded stepVar)
   if let some drawRest := slI.dropPrefixLow? "you draw " then
     if let some nStr := dropSuffixCI? drawRest " or more cards this way" then
@@ -500,6 +529,14 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
     match opts.parseObj? lhsStr, parseNounPhrase rhsStr with
     | some obj, some np => return some (.exists (.filter obj np.filter.pred))
     | _, _ => pure ()
+  if let some predStr := (slI.dropPrefixLow? "it's not ").orElse
+      (fun _ => (slI.dropPrefixLow? "it isn't ").orElse
+      (fun _ => (slI.dropPrefixLow? "it is not ").orElse
+      (fun _ => (slI.dropPrefixLow? "that creature isn't ").orElse
+      (fun _ => slI.dropPrefixLow? "that creature is not ")))) then
+    if let some np := parseNounPhrase predStr then
+      let subj := opts.lastSubject?.getD (opts.lastActionVar?.map .stepObjects |>.getD .triggerSubject)
+      return some (.not (.exists (.filter subj np.filter.pred)))
   if let some predStr := (slI.dropPrefixLow? "it's ").orElse (fun _ => slI.dropPrefixLow? "that creature's ") then
     if let some np := parseNounPhrase predStr then
       let subj := opts.lastSubject?.getD (opts.lastActionVar?.map .stepObjects |>.getD .triggerSubject)
@@ -623,6 +660,10 @@ private def parseInstrModeCondition? (opts : CondParseOpts)
       match parseValueExpr cntStr, parseNounPhrase s!"{npStr} you control" with
       | some v, some np => return some (.cmp .ge (.aggregate .count .one np.filter.toExpr) v)
       | _, _ => pure ()
+    if let some (cntStr, npStr) := splitFirstCI? rest " or fewer " then
+      match parseValueExpr cntStr, parseNounPhrase s!"{npStr} you control" with
+      | some v, some np => return some (.cmp .le (.aggregate .count .one np.filter.toExpr) v)
+      | _, _ => pure ()
     if let some np := parseNounPhrase s!"{rest} you control" then
       return some (.exists np.filter.toExpr)
   if let some rest := sl.dropPrefixLow? "there are no " then
@@ -666,7 +707,10 @@ private def parseInstrModeCondition? (opts : CondParseOpts)
             (np.filter.pred == .isKind .card || np.filter.pred == .anyObject) then
           return some (.cmp .ge (.playerMetric .graveyardSize .you) v)
         return some (.cmp .ge (.aggregate .count .one np.filter.toExpr) v)
-      | _, _ => pure ()
+      | _, _ =>
+        match parseValueExpr cntStr, parseObjectExpr? tail with
+        | some v, some oe => return some (.cmp .ge (.aggregate .count .one oe) v)
+        | _, _ => pure ()
     if let some np := parseNounPhrase rest then
       return some (.exists np.filter.toExpr)
   if let some rest := sl.dropPrefixLow? "there is " then
@@ -709,6 +753,10 @@ private def parseInstrModeCondition? (opts : CondParseOpts)
         return some (.cmp op (.playerMetric .startingDeckSize .you) v)
   if let some rest := sl.dropPrefixLow? "you have " then
     let rSl := LowerSlice.of rest
+    if let some atLeast := rSl.dropPrefixLow? "at least " then
+      if let some nStr := dropSuffixCI? atLeast " life more than your starting life total" then
+        if let some n := parseNatWord? nStr then
+          return some (.cmp .ge (.playerMetric .life .you) (.binary .add (.playerMetric .startingLife .you) (.const (Int.ofNat n))))
     if rSl.low == "no cards in hand" || rSl.low == "no cards in your hand" then
       return some (.cmp .eq (.playerMetric .handSize .you) (.const 0))
     if let some boundStr := rSl.dropSuffixLow? " opponents" then
@@ -731,6 +779,17 @@ private def parseInstrModeCondition? (opts : CondParseOpts)
         (fun _ => dropSuffixCI? rest " spell this turn") then
       if let some (op, v) := parseCmpBound? boundStr then
         return some (.cmp op (.playerMetric .spellsCastThisTurn .you) v)
+  -- Cast beheld check (`you beheld a <Sub>` / `a <Sub> was beheld`).
+  if let some rest := sl.dropPrefixLow? "you beheld " then
+    let subStr := ((dropPrefixCI? rest "an ").orElse fun _ => dropPrefixCI? rest "a ") |>.getD rest
+    let subStr := (dropSuffixCI? subStr " creature").getD subStr
+    if let some sub := CardSubtype.ofOracle? subStr then
+      return some (.castPred (.beheld sub .this))
+  if let some pre := sl.dropSuffixLow? " was beheld" then
+    let subStr := ((dropPrefixCI? pre "an ").orElse fun _ => dropPrefixCI? pre "a ") |>.getD pre
+    let subStr := (dropSuffixCI? subStr " creature").getD subStr
+    if let some sub := CardSubtype.ofOracle? subStr then
+      return some (.castPred (.beheld sub .this))
   -- General numeric comparison (`<lhs> is <cmpBound>`).
   if let some (lhs, rhs) := sl.splitFirstLow? " is " false then
     match parseValueExpr lhs, parseCmpBound? rhs with
@@ -786,6 +845,12 @@ private partial def parseGeneralCondition? (raw : String) : Option Condition := 
   -- `O(1)` exact-string condition table (covers ~90 general idioms).
   if let some c := generalExactCondMap.get? low then
     return some c
+  if let some restNot := (sl.dropPrefixLow? "it's not ").orElse
+      (fun _ => (sl.dropPrefixLow? "it isn't ").orElse
+      (fun _ => sl.dropPrefixLow? "it is not ")) then
+    let subStr := ((dropPrefixCI? restNot "an ").orElse fun _ => dropPrefixCI? restNot "a ") |>.getD restNot
+    if let some sub := CardSubtype.ofOracle? subStr then
+      return some (.not (.exists (.filter .triggerSubject (.hasSubtype (.literal sub)))))
   if low == "you're the defending player" || low == "you are the defending player" then
     return some (.playerPred .you .isDefendingPlayer)
   if low == "it's on the battlefield" || low == "it is on the battlefield" ||

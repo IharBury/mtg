@@ -17,6 +17,7 @@ expression evaluation (CR 613). -/
 def fullOps : CharacteristicOps :=
   { colorOf := Game.colors
     ptOf? := some Game.snapshotPT
+    basePtOf? := some Game.characteristicBasePT
     kwOf? := some Game.currentKeywords
     hasKwExtra? := some Game.liveObjectHasExtraKeyword
     hasNoAbilities? := some Game.objectHasNoAbilities
@@ -115,13 +116,32 @@ def evalActivationCostReductions (g : Game) (p : PlayerId) (sourceId : Option Ob
       sourceId := sourceId
       targetSlots := targets.map fun t => #[t] }
   reductions.foldl (fun acc red =>
-    if targets.isEmpty && red.mentionsTarget then acc
+    if red.manaReduction?.isSome || (targets.isEmpty && red.mentionsTarget) then acc
     else
       let ok := match red.condition? with
         | none => true
         | some cond => evalCondition g env cond
       if ok then acc + (evalValue g env red.amount).toNat
       else acc) 0
+
+/-- Active colored/full mana reductions across an `ActivatedAbility`'s `costReductions`
+(e.g. Flying Drone's `{1}{U}` reduction). -/
+def evalActivationManaReductions (g : Game) (p : PlayerId) (sourceId : Option ObjectId)
+    (reductions : Array ActivationCostReduction) (targets : Array Target := #[]) : Array ManaCost :=
+  let env : EvalEnv :=
+    { controller := p
+      sourceId := sourceId
+      targetSlots := targets.map fun t => #[t] }
+  reductions.filterMap fun red =>
+    match red.manaReduction? with
+    | none => none
+    | some mc =>
+      if targets.isEmpty && red.mentionsTarget then none
+      else
+        let ok := match red.condition? with
+          | none => true
+          | some cond => evalCondition g env cond
+        if ok then some mc else none
 
 /-- Synthesize an `ObjectView` for evaluating spell predicates against a card face
 (`face`, which may be an Adventure, MDFC back face, or prepare face) with its

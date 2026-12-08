@@ -142,7 +142,11 @@ def parseKeywordAbility (raw : String) : Option KeywordAbility := Id.run do
       ("evoke", KeywordAbility.evoke),
       ("escape", KeywordAbility.escape),
       ("overload", KeywordAbility.overload),
-      ("web-slinging", KeywordAbility.webSlinging)
+      ("web-slinging", KeywordAbility.webSlinging),
+      ("mayhem", KeywordAbility.mayhem),
+      ("unearth", KeywordAbility.unearth),
+      ("miracle", KeywordAbility.miracle),
+      ("escalate", KeywordAbility.escalate)
     ] do
     if let some rest := dropKeywordCostPrefix? sl kwName then
       if let some cost := parseCostSpec rest then

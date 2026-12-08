@@ -1,4 +1,5 @@
 import Mtg.Engine.Game.Movement
+import Mtg.Engine.Game.Timing
 
 /-!
 # Draws, shuffles, and library order (CR 121)
@@ -41,7 +42,19 @@ def drawOneCard (g : Game) (p : PlayerId)
         else none)
       let (g, _) := g.move top (.hand p) none (verb := verb) (actor := some p) (cause := cause)
       let pl := g.player p
-      g.logMsg s!"{pl.name} draws {cardName}"
+      let g := g.logMsg s!"{pl.name} draws {cardName}"
+      -- CR 702.94a Miracle: if this is the first card p drew this turn and it has miracle,
+      -- p may reveal it as they draw it to put the miracle trigger on the stack.
+      if pl.keptOpeningHand && nth == 1 && !g.suppressInteractiveReplay && !g.over && g.pending == .none then
+        match g.followMovedToZone? top (· == .hand p) with
+        | some drawn =>
+          match g.miracleCostOf? p drawn with
+          | some miracleCs =>
+            g.beginResolutionChoice p (.chooseOption (.miracleReveal drawn.id miracleCs))
+              s!"{pl.name} may reveal {g.name drawn} for its miracle cost ({miracleCs.mana.toNotation}) (CR 702.94a)"
+          | none => g
+        | none => g
+      else g
 
 /-- Whether a card draw is currently paused awaiting a replacement/legend prompt
 (`sbaPaused`) or a reveal-until draw replacement choice
@@ -109,10 +122,30 @@ partial def drawOneWithReplacements (g : Game) (p : PlayerId)
               if cond?.all (EvalExpr.evalCondition g env) then
                 for sp in spec.flatten do
                   match sp with
-                  | .extraDraw who factor exceptFirst =>
-                    if EvalExpr.matchesPlayerFilter g env who p && (!exceptFirst || !firstOfYourDrawStep) then
+                  | .extraDraw who factor exceptFirst onceEachTurn =>
+                    let rid : ReplacementId := { kind := .drawTwoExceptFirstDrawStep, object := some o.id }
+                    let alreadyUsedThisTurn : Bool :=
+                      if !onceEachTurn then false
+                      else
+                        let (lo, hi) := g.turnEventRange g.turnNumber
+                        let rec causeHasRid (r : ReplacementId) : EventCause → Bool
+                          | .replaced id inner => id == r || causeHasRid r inner
+                          | _ => false
+                        Id.run do
+                          for i in [lo : hi] do
+                            let ev := g.events[i]!
+                            if ev.cause?.any (causeHasRid rid) then
+                              return true
+                            match ev.change with
+                            | .rules (.zone (.moved _ _ _ (.hand q) (.draw _ isFirstDs) _ _ _)) =>
+                              if q == p && (!exceptFirst || !isFirstDs) then
+                                return true
+                            | _ => pure ()
+                          return false
+                    if EvalExpr.matchesPlayerFilter g env who p && (!exceptFirst || !firstOfYourDrawStep) &&
+                        !alreadyUsedThisTurn then
                       acc := acc.push {
-                        id := { kind := .drawTwoExceptFirstDrawStep, object := some o.id }
+                        id := rid
                         source := some o.id
                         controller := some oCtrl
                         affectedPlayer := p

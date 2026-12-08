@@ -20,6 +20,8 @@ structure Player where
   id : PlayerId
   name : String
   life : Int := 20
+  /-- Starting life total for this game (CR 103.4 / 810.4 / 903.7). -/
+  startingLife : Int := 20
   maxHandSize : Option Nat := some 7
   /-- Cards drawn as the game begins (CR 103.5); normally seven. -/
   startingHandSize : Nat := 7

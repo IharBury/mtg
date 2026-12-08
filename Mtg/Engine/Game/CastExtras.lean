@@ -190,7 +190,7 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
     return g.changeProposals #[.morphAnnounced true]
   | .impending =>
     return g.changeProposals #[.impendingAnnounced true]
-  | .costSpec | .evoke | .escape =>
+  | .costSpec | .evoke | .escape | .mayhem =>
     if Game.isNoManaCostSuspendCard rawFace then
       throw s!"{rawFace.name} has no mana cost and must be cast using an alternative cost (CR 118.6)"
     return g.changeProposals #[.altCostAnnounced true]
@@ -341,6 +341,28 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
     #[.chosenAltCast (some .escape), .altCostAnnounced true, .altCostSpec (some cs),
       .cost cost, .payLife cs.payLife, .alternativeCost true, .origPerm altPerm]
 
+@[noinline] private def applyMayhemToProposed (g : Game) (prop : ProposedSpell)
+    (spell : GameObject) (rawFace : CardDef) : Except String Game := do
+  let mayhemCosts := g.playableMayhemCosts prop.caster prop.original rawFace
+  let some cs := mayhemCosts[0]?
+    | throw "That spell has no mayhem cost"
+  let altFace : CardDef := { rawFace with manaCost := cs.mana }
+  let some altPerm := g.proposalAltCleanPerm? prop altFace
+    | checkCleanAltPermError g prop spell s!"{rawFace.name} can't be cast for its mayhem cost"
+      return g
+  let prop' : ProposedSpell :=
+    { prop with
+      chosenAltCast := some .mayhem
+      altCostAnnounced := true
+      altCostSpec? := some cs
+      payLife := cs.payLife
+      alternativeCost := true
+      origPerm := altPerm }
+  let (_, cost) := prop'.effectiveFaceAndCost g spell
+  return g.changeProposals
+    #[.chosenAltCast (some .mayhem), .altCostAnnounced true, .altCostSpec (some cs),
+      .cost cost, .payLife cs.payLife, .alternativeCost true, .origPerm altPerm]
+
 @[noinline] private def applyOverloadToProposed (g : Game) (prop : ProposedSpell)
     (spell : GameObject) (rawFace kwFace : CardDef) : Except String Game := do
   let some cs := spellOverloadCost? kwFace
@@ -458,6 +480,7 @@ def applyAlternativeCastToProposed (g : Game) (choice : AlternativeCastChoice) (
   | .overload => applyOverloadToProposed g prop spell rawFace kwFace
   | .freeColorless => applyFreeColorlessToProposed g prop spell rawFace
   | .webSlinging => applyWebSlingingToProposed g prop spell rawFace kwFace
+  | .mayhem => applyMayhemToProposed g prop spell rawFace
 
 /-- Mark the proposed spell kicked and add the kicker cost. Cannot kick twice. -/
 def applyKickerToProposed (g : Game) (kick : Bool) : Except String Game := do
@@ -536,17 +559,21 @@ def pickTeamworkCreatures (g : Game) (p : PlayerId) (need : Nat) : Array ObjectI
 /-- Finish registering `.endStepReturn` for `exileUntilNextEndStep` once `g.move`
 to `.exile` completes. -/
 def finishExileUntilNextEndStep (g : Game) (ctrl : PlayerId) (fromId : ObjectId)
-    (cause : EventCause) : Game :=
+    (cause : EventCause) (tapped : Bool := false) (underController : Option PlayerId := none)
+    (tappedIfPred? : Option ObjectPred := none) : Game :=
   match g.followMovedToZone? fromId (· == .exile) with
   | none => g
   | some moved =>
     let g := g.registerDelayedTrigger
-      { controller := ctrl, source := some moved, kind := .endStepReturn moved.id, cause }
+      { controller := ctrl, source := some moved
+        kind := .endStepReturn moved.id tapped underController tappedIfPred?, cause }
     g.logMsg s!"{g.name moved} is exiled until the beginning of the next end step"
 
 /-- Exile `o` and return it at the beginning of the next end step. -/
 def exileUntilNextEndStep (g : Game) (o : GameObject)
-    (cause : Option EventCause := none) : Game :=
+    (cause : Option EventCause := none) (tapped : Bool := false)
+    (underController : Option PlayerId := none)
+    (tappedIfPred? : Option ObjectPred := none) : Game :=
   let curCtrl := g.controllerOf o
   let (g, cause) :=
     match cause with
@@ -556,9 +583,9 @@ def exileUntilNextEndStep (g : Game) (o : GameObject)
   let (g, _) := g.move o.id .exile none (cause := some cause)
   if let .chooseReplacement .. := g.pending then
     g.chainWork
-      (.finishPostStep (.finishExileUntilNextEndStep ctrl o.id cause))
+      (.finishPostStep (.finishExileUntilNextEndStep ctrl o.id cause tapped underController tappedIfPred?))
   else
-    g.finishExileUntilNextEndStep ctrl o.id cause
+    g.finishExileUntilNextEndStep ctrl o.id cause tapped underController tappedIfPred?
 
 end Game
 end Mtg.Engine

@@ -219,7 +219,9 @@ private def inspectMovesLibrary (spec : InspectLibrarySpec) : Bool :=
   let actionMoves :=
     match spec.action with
     | .none => false
-    | .takeMatching _ _ dest _ _ _
+    | .takeMatching _ _ dest _ _ _ sec? =>
+      let movesDest (d : DestZoneSpec) := if fromOutside then destIsLibrary d else !destIsLibrary d
+      movesDest dest || sec?.any fun (_, _, d2, _) => movesDest d2
     | .moveAll dest _ _
     | .distributeEachOpponent dest _ =>
       if fromOutside then destIsLibrary dest else !destIsLibrary dest
@@ -242,8 +244,8 @@ private def movesToOrFromLibraryFold : AstFold Bool := {
   onInstruction := fun instr acc =>
     acc || match instr with
       | .moveZone objs dest _ _ => destIsLibrary dest || objExprReadsLibrary objs
-      | .player (.drawCards _ (.const 0)) => false
-      | .player (.drawCards _ _) => true
+      | .player (.drawCards _ (.const 0) _) => false
+      | .player (.drawCards _ _ _) => true
       | .player (.surveil _ _) => true
       | .player (.inspectLibrary spec) => inspectMovesLibrary spec
       | .player (.searchLibrary spec) =>
@@ -279,7 +281,7 @@ def doesNothing : Instruction → Bool
   | .forEach _ _ body => doesNothing body
   | .repeatWhile _ _ step => doesNothing step
   | .councilsDilemma _ _ _ onA onB => doesNothing onA && doesNothing onB
-  | .chooseModes ⟨_, _, _, _, _, _, _, modes⟩ =>
+  | .chooseModes ⟨_, _, _, _, _, _, _, _, _, modes⟩ =>
     modes.isEmpty || modes.attach.all fun ⟨⟨_, body⟩, hm⟩ =>
       have h1 : sizeOf body < sizeOf modes := by
         have hlt := Array.sizeOf_lt_of_mem hm
@@ -322,7 +324,7 @@ termination_by sizeOf e
 
 private def instrHasModalTargets (i : Instruction) : Bool :=
   match i with
-  | .chooseModes ⟨_, _, _, _, _, _, _, modes⟩ =>
+  | .chooseModes ⟨_, _, _, _, _, _, _, _, _, modes⟩ =>
     modes.attach.any fun ⟨m, _⟩ => hasOwnTargets m
   | .seq steps => steps.attach.any fun ⟨s, _⟩ => instrHasModalTargets s
   | .bind _ step cont => instrHasModalTargets step || instrHasModalTargets cont
@@ -571,7 +573,7 @@ termination_by sizeOf e
 
 private def classifyForAgentInstr (spec : TargetSpec) (instr : Instruction) : SpellCastKind :=
   match instr with
-  | .chooseModes ⟨_, _, _, _, _, _, _, modes⟩ =>
+  | .chooseModes ⟨_, _, _, _, _, _, _, _, _, modes⟩ =>
     if h0 : 0 < modes.size then
       have hmem : modes[0] ∈ modes := Array.getElem_mem h0
       have h1 : sizeOf modes[0] < sizeOf modes := Array.sizeOf_lt_of_mem hmem
@@ -679,7 +681,7 @@ private def classifyForAgentInstr (spec : TargetSpec) (instr : Instruction) : Sp
   | .permanent (.modifyCounters (.put .plusOnePlusOne _) _ _) => .pump
   | .permanent (.setTapped _ true _) => .pump
   | .permanent (.phaseOut _ _) => .counter
-  | .player (.drawCards _ _) | .player (.scry _ _) | .player (.surveil _ _)
+  | .player (.drawCards _ _ _) | .player (.scry _ _) | .player (.surveil _ _)
   | .player (.inspectLibrary _) | .player (.searchLibrary _)
   | .player (.addMana _ _) => .draw
   | .player (.amass _ _ _) => .pump

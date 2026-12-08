@@ -586,7 +586,7 @@ private theorem applyPermanentDesignationEvent_preserves (g : Game) (object : Ev
         · exact PreservesStateInv.of_modifyPlayer ..
         · exact PreservesStateInv.refl g
       · split <;> exact PreservesStateInv.refl g
-    | goaded _ _ | prepared | harnessed | saddled | solved | suspected =>
+    | goaded _ _ | prepared | harnessed | saddled | solved | suspected | monstrous =>
       exact PreservesStateInv.of_setObjectAt ..
   · split <;> exact PreservesStateInv.refl g
 
@@ -595,6 +595,7 @@ private theorem applyPermanentEvent_preserves (g : Game) (e : PermanentEvent)
     PreservesStateInv g (g.applyPermanentEvent e evIdx?) := by
   unfold applyPermanentEvent
   split <;> first
+    | exact PreservesStateInv.refl g
     | exact applyPermanentTapPhaseEvent_preserves g _
     | exact applyPermanentFaceExertEvent_preserves g _
     | exact applyPermanentCounterEvent_preserves g _ _ _ evIdx?
@@ -1476,8 +1477,17 @@ theorem modifyTopInterpCont_preserves_indexValid {g : Game}
 theorem deliverRandomIndex_preserves_indexValid {g : Game} (idx : Nat)
     (hval : g.stateIndex.Valid g.objects g.events) (hdist : DistinctObjectIds g.objects) :
     (g.deliverRandomIndex idx).stateIndex.Valid
-      (g.deliverRandomIndex idx).objects (g.deliverRandomIndex idx).events :=
-  modifyTopInterpCont_preserves_indexValid _ hval hdist
+      (g.deliverRandomIndex idx).objects (g.deliverRandomIndex idx).events := by
+  unfold deliverRandomIndex
+  split
+  · split
+    · exact updateTopInterp_preserves_indexValid _ hval hdist
+    · split
+      · exact change_preserves_indexValid _ hval hdist
+      · exact hval
+  · split
+    · exact change_preserves_indexValid _ hval hdist
+    · exact hval
 
 theorem deliverPayLifeAmount_preserves_indexValid {g : Game} (amt : Nat)
     (hval : g.stateIndex.Valid g.objects g.events) (hdist : DistinctObjectIds g.objects) :
@@ -1491,7 +1501,7 @@ theorem deliverRandomIndex_updates_top {g : Game} {st : InterpState}
     (hback : st.stack.back? = some (.afterRandomIndex action prev?)) :
     g.deliverRandomIndex idx =
       g.updateTopInterp { st with stack := st.stack.pop.push (.afterRandomIndex action (some idx)) } := by
-  simp [deliverRandomIndex, modifyTopInterpCont, htop, hback]
+  simp [deliverRandomIndex, htop, hback]
 
 theorem deliverPayLifeAmount_updates_top {g : Game} {st : InterpState}
     {payer : PlayerId} {onYes onNo : Instruction} {cause : EventCause}

@@ -90,6 +90,12 @@ open Mtg.Engine.OracleNorm
       if let some np := parseNounPhrase npStr then
         return some (wrap pf (.discardedCard np.filter.pred))
 
+  if let some (whoStr, npStr) := bSl.splitFirstLow? " sacrificed " false then
+    if let some pf := parsePlayerFilter? whoStr then
+      if lower npStr == "a permanent" then return some (wrap pf (.sacrificedPermanent .anyObject))
+      if let some np := parseNounPhrase npStr then
+        return some (wrap pf (.sacrificedPermanent np.filter.pred))
+
   if let some (whoStr, rest) := bSl.splitFirstLow? " milled " false then
     if let some pf := parsePlayerFilter? whoStr then
       let rl := lower rest
@@ -166,6 +172,8 @@ open Mtg.Engine.OracleNorm
 def parseTurnHistory? (raw : String) : Option EventHistoryPred := Id.run do
   let sl := LowerSlice.ofClean raw
   let low := sl.low
+  if low == "a player attacked you during their last turn" then
+    return some .playerAttackedYouLastTurn
   if low == "you've scried this turn" || low == "you scried this turn" then
     return some (.scriedThisTurn .you)
   if low == "you've surveilled this turn" || low == "you surveilled this turn" then
@@ -206,6 +214,12 @@ def parseDuration (raw : String) : Option DurationExpr := Id.run do
   if low == "until your next turn" then return some (.untilNextTurnOf .you)
   if low == "until the end of your next turn" || low == "until end of your next turn" then
     return some (.untilEndOfNextTurnOf .you)
+  if let some stepStr := sl.dropPrefixLow? "until your next " then
+    if let some st := parseStep? stepStr then
+      return some (.untilYourNextStep st)
+  if let some objStr := sl.dropPrefixLow? "until you exile another card with " then
+    if let some obj := parseObjectExpr? objStr then
+      return some (.untilAnotherExiledWith obj)
 
   if let some rest := (sl.dropPrefixLow? "until the end of ").orElse (fun _ => sl.dropPrefixLow? "until end of ") then
     if let some whoStr := dropSuffixCI? rest "'s next turn" then

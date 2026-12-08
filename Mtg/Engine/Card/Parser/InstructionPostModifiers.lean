@@ -78,6 +78,7 @@ open Mtg.Engine.OracleNorm
     if sLow.contains "random order" then .bottomRandom
     else if sLow.contains "bottom" then .bottomAnyOrder
     else if sLow.contains "shuffle" then .shuffleIntoLibrary
+    else if sLow.contains "into your hand" || sLow.contains "to your hand" then .hand
     else .graveyard
   let mut sawMayCast := false
   let mut inspVar? : Option VarId := none
@@ -101,6 +102,7 @@ open Mtg.Engine.OracleNorm
       | .bottomRandom => .library .owner .bottomRandom
       | .bottomAnyOrder => .library .owner .bottom
       | .shuffleIntoLibrary => .library .owner .top
+      | .hand => .hand .controller
       | _ => .graveyard
     let mods : MoveMods := if rp == .shuffleIntoLibrary then { shuffleAfter := true } else {}
     return some { st with steps := steps.push (none, .moveZone (.stepObjects v) dest .put mods), idx := st.idx + 1 }
@@ -151,10 +153,12 @@ open Mtg.Engine.OracleNorm
       sl.startsWithLow "sacrifice them at the beginning of the next end step" ||
       sl.startsWithLow "sacrifice that token at the beginning of the next end step" ||
       sl.startsWithLow "sacrifice those tokens at the beginning of the next end step" ||
+      sl.startsWithLow "sacrifice the tokens at the beginning of the next end step" ||
       sl.startsWithLow "exile it at the beginning of the next end step" ||
       sl.startsWithLow "exile them at the beginning of the next end step" ||
       sl.startsWithLow "exile that token at the beginning of the next end step" ||
       sl.startsWithLow "exile those tokens at the beginning of the next end step" ||
+      sl.startsWithLow "exile the tokens at the beginning of the next end step" ||
       sLow == "at the beginning of the next end step, sacrifice it" ||
       sLow == "at the beginning of the next end step, sacrifice them" ||
       sLow == "at the beginning of the next end step, exile it" ||
@@ -280,9 +284,22 @@ open Mtg.Engine.OracleNorm
       if mods.delayedReturn?.isNone then
         let tap := sLowNoThen.contains " tapped"
         let retOwner : DestOwnerSpec := if sLowNoThen.contains "under your control" then .controller else .owner
-        let dr : DelayedReturnSpec := .atNextEndStep tap retOwner
+        let dr : DelayedReturnSpec := .atNextEndStep tap retOwner none
         return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj .exile .exile { mods with delayedReturn? := some dr }) (by omega), idx := idx + 1 }
     | _ => pure ()
+
+  -- `"If a <pred> enters this way, it enters tapped."` (`Silver Surfer, Cosmic Voyager`)
+  if let some ifRest := sl.dropPrefixLow? "if " then
+    if let some predStr := dropSuffixCI? ifRest " enters this way, it enters tapped" then
+      if let some np := parseNounPhrase predStr then
+        match prev with
+        | .moveZone obj .exile .exile mods =>
+          match mods.delayedReturn? with
+          | some (.atNextEndStep tap retOwner none) =>
+            let dr : DelayedReturnSpec := .atNextEndStep tap retOwner (some np.filter.pred)
+            return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj .exile .exile { mods with delayedReturn? := some dr }) (by omega), idx := idx + 1 }
+          | _ => pure ()
+        | _ => pure ()
 
   return none
 
@@ -398,6 +415,75 @@ open Mtg.Engine.OracleNorm
     if let some st' := tryFoldEnterCountersIf? steps hsteps v? prev sl st then
       return some st'
 
+  -- `"If a <pred> enters this way, it enters with <ctr> on it."` (`Heroic Return`, `Winter Soldier`)
+  if let some ifRest := sl.dropPrefixLow? "if " then
+    if let some (predStr, entTail) := splitFirstUnquotedCI? ifRest " enters this way, it enters with " then
+      let ctrClean0 := (dropSuffixCI? entTail " on it").getD entTail
+      let ctrClean := (dropPrefixCI? ctrClean0 "an additional ").map ("a " ++ ·)
+        |>.orElse (fun _ => (dropPrefixCI? ctrClean0 "additional ").map ("a " ++ ·))
+        |>.getD (ctrClean0.replace " additional " " ")
+      match parseNounPhrase predStr, parseCounterSpec? ctrClean with
+      | some np, some (k, v) =>
+        let patched? : Option Instruction :=
+          match prev with
+          | .moveZone obj dest rsn mods =>
+            some (.moveZone obj dest rsn { mods with enterCountersIf := mods.enterCountersIf.push (np.filter.pred, k, v) })
+          | .optional w c (.moveZone obj dest rsn mods) noI mt =>
+            some (.optional w c (.moveZone obj dest rsn { mods with enterCountersIf := mods.enterCountersIf.push (np.filter.pred, k, v) }) noI mt)
+          | _ => none
+        if let some pI := patched? then
+          return some { st with steps := steps.set (steps.size - 1) (v?, pI) (by omega), idx := idx + 1 }
+      | _, _ => pure ()
+
+  -- `"It enters tapped and attacking[ and gains <kws> until end of turn]."` (`Nick Fury, Spymaster`, `Living Laser`)
+  if sLow == "the tokens enter tapped and attacking" || sLow == "those tokens enter tapped and attacking" ||
+      sLow == "it enters tapped and attacking" then
+    match prev with
+    | .create (.tokens w c sp m) =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .create (.tokens w c sp { m with tapped := true, attacking := true })) (by omega), idx := idx + 1 }
+    | .moveZone obj dest rsn mods =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj dest rsn { mods with tapped := true, attacking := true }) (by omega), idx := idx + 1 }
+    | .optional w c (.moveZone obj dest rsn mods) noI mt =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .optional w c (.moveZone obj dest rsn { mods with tapped := true, attacking := true }) noI mt) (by omega), idx := idx + 1 }
+    | _ => pure ()
+  if let some kwTail0 := sl.dropPrefixLow? "it enters tapped and attacking and gains " then
+    let kwTail := (dropSuffixCI? kwTail0 " until end of turn").getD kwTail0
+    if let some kws := parseKeywordList? kwTail then
+      let (vMove, ctx1) := st.ctx.allocVar
+      let grantI : Instruction := .installEffect (.applyContinuous .untilEndOfTurn (.stepObjects vMove) (.grantKeywords kws))
+      match prev with
+      | .moveZone obj dest rsn mods =>
+        let bound := Instruction.bind vMove (.moveZone obj dest rsn { mods with tapped := true, attacking := true }) grantI
+        return some { st with ctx := ctx1, steps := steps.set (steps.size - 1) (v?, bound) (by omega), idx := idx + 1 }
+      | .optional w c (.moveZone obj dest rsn mods) noI mt =>
+        let bound := Instruction.bind vMove (.moveZone obj dest rsn { mods with tapped := true, attacking := true }) grantI
+        return some { st with ctx := ctx1, steps := steps.set (steps.size - 1) (v?, .optional w c bound noI mt) (by omega), idx := idx + 1 }
+      | _ => pure ()
+
+  -- `"If it doesn't have suspend, it gains suspend."` (`Doom's Time Platform`, `Kang Prime`)
+  if sLow == "if it doesn't have suspend, it gains suspend" || sLow == "if that card doesn't have suspend, it gains suspend" then
+    match prev with
+    | .moveZone obj .exile .exile mods =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj .exile .exile { mods with grantSuspend := true }) (by omega), idx := idx + 1 }
+    | .player (.inspectLibrary spec) =>
+      match spec.action with
+      | .moveAll .exile m flt =>
+        return some { st with steps := steps.set (steps.size - 1) (v?, .player (.inspectLibrary { spec with action := .moveAll .exile { m with grantSuspend := true } flt })) (by omega), idx := idx + 1 }
+      | _ => pure ()
+    | _ => pure ()
+
+  -- `"Put <N> time counters on that card."` after `inspectLibrary (.revealUntil ... exileWhile:=true)` (`Kang Prime`)
+  if let some putRest := sl.dropPrefixLow? "put " then
+    if let some ctrStr := dropSuffixCI? putRest " on that card" then
+      if let some (k, amt) := parseCounterSpec? ctrStr then
+        match prev with
+        | .player (.inspectLibrary spec) =>
+          match spec.source, spec.action with
+          | .revealUntil _ _ _ true, .none =>
+            return some { st with steps := steps.set (steps.size - 1) (v?, .player (.inspectLibrary { spec with action := .moveAll .exile { enterCounters := #[(k, amt)] } })) (by omega), idx := idx + 1 }
+          | _, _ => pure ()
+        | _ => pure ()
+
   -- `"If you search your library this way, shuffle."`
   if sLow == "if you search your library this way, shuffle" || sLow == "if you searched your library this way, shuffle" then
     for k in [0 : steps.size] do
@@ -421,11 +507,18 @@ open Mtg.Engine.OracleNorm
         return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj .exile .exile { mods with grantPlayPerm? := some { gpp with payLifeInsteadOfMana := true } }) (by omega), idx := idx + 1 }
     | _ => pure ()
 
-  -- `"If an instant or sorcery spell cast this way would be put into your graveyard, exile it instead."`
-  if sLow.contains "spell cast this way would be put into" && sLow.contains "exile it instead" then
+  -- `"If an instant or sorcery spell cast this way / If that spell would be put into your graveyard, exile it instead."`
+  if (sLow.contains "spell cast this way would be put into" || sLow.startsWith "if that spell would be put into") &&
+      sLow.contains "exile it instead" then
     match prev with
     | .stack (.mayCastOrPlay o gpp) =>
       return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.mayCastOrPlay o { gpp with exileOnResolveInstead := true })) (by omega), idx := idx + 1 }
+    | .installEffect (.createDelayedTrigger spec) =>
+      match spec.effect.body with
+      | .stack (.mayCastOrPlay o gpp) =>
+        let spec' := { spec with effect := { spec.effect with body := .stack (.mayCastOrPlay o { gpp with exileOnResolveInstead := true }) } }
+        return some { st with steps := steps.set (steps.size - 1) (v?, .installEffect (.createDelayedTrigger spec')) (by omega), idx := idx + 1 }
+      | _ => pure ()
     | _ => pure ()
 
   return none
@@ -443,15 +536,18 @@ open Mtg.Engine.OracleNorm
       return some { st with steps := steps.set (steps.size - 1) (v?, .damage (.deal src to amt { fl with cantBePrevented := true })) (by omega), idx := idx + 1 }
     | _ => pure ()
 
-  -- `"You may choose new targets for the copy/copies."`
-  if sLow == "you may choose new targets for the copy" || sLow == "you may choose new targets for the copies" then
+  -- `"You may choose new targets / a new target for the copy/copies."`
+  if sLow == "you may choose new targets for the copy" || sLow == "you may choose new targets for the copies" ||
+      sLow == "you may choose a new target for the copy" || sLow == "you may choose a new target for the copies" then
     match prev with
-    | .stack (.copyStackObject o n _ cp? co) =>
-      return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.copyStackObject o n true cp? co)) (by omega), idx := idx + 1 }
+    | .stack (.copyStackObject o n _ cp? co nl) =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.copyStackObject o n true cp? co nl)) (by omega), idx := idx + 1 }
+    | .optional w c (.stack (.copyStackObject o n _ cp? co nl)) noI mt =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .optional w c (.stack (.copyStackObject o n true cp? co nl)) noI mt) (by omega), idx := idx + 1 }
     | .installEffect (.createDelayedTrigger spec) =>
       match spec.effect.body with
-      | .stack (.copyStackObject o n _ cp? co) =>
-        let spec' := { spec with effect := { spec.effect with body := .stack (.copyStackObject o n true cp? co) } }
+      | .stack (.copyStackObject o n _ cp? co nl) =>
+        let spec' := { spec with effect := { spec.effect with body := .stack (.copyStackObject o n true cp? co nl) } }
         return some { st with steps := steps.set (steps.size - 1) (v?, .installEffect (.createDelayedTrigger spec')) (by omega), idx := idx + 1 }
       | _ => pure ()
     | _ => pure ()
@@ -531,13 +627,19 @@ open Mtg.Engine.OracleNorm
     (sl.dropPrefixLow? "those tokens gain ").orElse fun _ =>
     sl.dropPrefixLow? "that token gains "
   if let some kwTail0 := kwGrantTail? then
-    let kwTail := (dropSuffixCI? kwTail0 " until end of turn").getD kwTail0
+    let (kwTail, isEot) :=
+      match dropSuffixCI? kwTail0 " until end of turn" with
+      | some a => (a, true)
+      | none => (kwTail0, false)
     if let some kws := parseKeywordList? kwTail then
+      let addKws (m : EnterMods) : EnterMods :=
+        if isEot then { m with grantKeywordsUntilEot := m.grantKeywordsUntilEot ++ kws }
+        else { m with grantKeywordsIndefinite := m.grantKeywordsIndefinite ++ kws }
       match prev with
       | .create (.tokens w c sp m) =>
-        return some { st with steps := steps.set (steps.size - 1) (v?, .create (.tokens w c sp { m with grantKeywordsUntilEot := m.grantKeywordsUntilEot ++ kws })) (by omega), idx := idx + 1 }
+        return some { st with steps := steps.set (steps.size - 1) (v?, .create (.tokens w c sp (addKws m))) (by omega), idx := idx + 1 }
       | .forEach it fv (.create (.tokens w c sp m)) =>
-        return some { st with steps := steps.set (steps.size - 1) (v?, .forEach it fv (.create (.tokens w c sp { m with grantKeywordsUntilEot := m.grantKeywordsUntilEot ++ kws }))) (by omega), idx := idx + 1 }
+        return some { st with steps := steps.set (steps.size - 1) (v?, .forEach it fv (.create (.tokens w c sp (addKws m)))) (by omega), idx := idx + 1 }
       | _ => pure ()
 
   return none
@@ -593,6 +695,17 @@ def tryFoldPostStepModifier? (qp : QuotedAbilityParsers) (opts : EffectParseOpts
     -- Conditional exile-return-exile & delayed end-step return folding
     if let some st' := tryFoldDelayedExileReturn? sents sl steps hsteps v? prev st then
       return some st'
+
+    -- `"Choose one of them. Until ..., you may play that card."` (`Heroes' Hangout`)
+    if sLow == "choose one of them" then
+      if h1 : idx + 1 < sents.size then
+        match prev with
+        | .moveZone obj .exile .exile mods =>
+          if mods.grantPlayPerm?.isNone then
+            if let some (_, gpp, ctx1) := parseGrantPlayPermClause? ctx sents[idx + 1] then
+              let gpp1 : GrantPlayPermSpec := { gpp with maxCasts? := some 1 }
+              return some { ctx := ctx1, steps := steps.set (steps.size - 1) (v?, .moveZone obj .exile .exile { mods with grantPlayPerm? := some gpp1 }) (by omega), idx := idx + 2 }
+        | _ => pure ()
 
     -- Trailing play-permission sentence folding into preceding exile `MoveZone`
     if let some st' := tryFoldTrailingPlayPerm? ctx sents sent steps hsteps v? prev st then

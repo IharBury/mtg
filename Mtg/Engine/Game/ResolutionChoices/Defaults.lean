@@ -167,13 +167,17 @@ namespace Game
         match propSpell? with
         | some (prop, spell) => g.escapeCostPayable p prop.spellId (g.baseCard spell) cs
         | none => g.canPayLife p cs.payLife
+      | .mayhem cs => g.canPayLife p cs.payLife
+      | .selfGraveyardExtra cs =>
+        let needsDisc := cs.items.any fun | .discard .. => true | _ => false
+        (!needsDisc || !(g.discardableHandIds p).isEmpty) && g.canPayLife p cs.payLife
     let idxs := if playableIdxs.isEmpty then List.range options.size else playableIdxs
     if forAgent then
       let optMana (opt : GyCastOption) : ManaCost :=
         match opt with
-        | .normalStatic =>
+        | .normalStatic | .selfGraveyardExtra _ =>
           (propSpell?.map fun (_, s) => (g.baseCard s).manaCost).getD ManaCost.zero
-        | .flashback cs | .escape cs => cs.mana
+        | .flashback cs | .escape cs | .mayhem cs => cs.mana
       let affordable := idxs.filter fun i =>
         match propSpell? with
         | some (prop, spell) =>
@@ -185,9 +189,9 @@ namespace Game
             controller := some p }
           let cost :=
             match options[i]! with
-            | .normalStatic =>
+            | .normalStatic | .selfGraveyardExtra _ =>
               g.playManaCost preSpell rawFace (flashback := some false) (useImplicitPermissions := false)
-            | .flashback cs | .escape cs =>
+            | .flashback cs | .escape cs | .mayhem cs =>
               g.playManaCost preSpell { rawFace with manaCost := cs.mana }
                 (flashback := some false) (explicitAltCost := true) (useImplicitPermissions := false)
           g.canPaySpellCostFromSources p spell cost (fromHand := false) (prop? := some prop)
@@ -298,6 +302,16 @@ namespace Game
   | .payLifeAmount _ _ => .decline
   | .chooseNamedCopyCard _ options =>
     if options.isEmpty then .decline else .chooseMode 0
+  | .cardName _ _ =>
+    let pick :=
+      ((g.permanentsOf p).find? g.isCreature).map g.name
+        |>.orElse (fun _ => (g.battlefield.find? g.isCreature).map g.name)
+        |>.getD "Grizzly Bears"
+    .chooseName pick
+  | .drawUpTo maxCards _ _ _ =>
+    let avail := min maxCards (g.player p).library.size
+    if avail == 0 then .decline else .chooseMode avail
+  | .optionalBehold _ | .miracleReveal _ _ => .decline
 
 @[noinline] private def defaultPayProposalCostAction (g : Game) (p : PlayerId)
     (sourceId : ObjectId) (kind : ProposalCostKind) (forAgent : Bool) : Action :=

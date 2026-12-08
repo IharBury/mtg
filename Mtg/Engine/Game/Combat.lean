@@ -191,6 +191,25 @@ def declareAttackersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (id
                   a.status.attacking && a.status.attackingPlaneswalker? == some pw.id))
       if !onlyBlockedByTomik then
         throw s!"{g.name o} must attack if able"
+    for allowed in g.requiredAttackPlayers o do
+      let legalCostFree := allowed.filter fun q =>
+        g.canAttackPlayerCostFree o p q &&
+          (match g.maxAttackersAtPlayer q with
+           | some cap =>
+             (g.battlefield.filter (fun a =>
+               a.status.attacking && a.status.attackingTarget == some (.player q))).size < cap
+           | none => true)
+      if !legalCostFree.isEmpty && !globalCapReached && (ids.contains o.id || g.canAttack o) then
+        if !ids.contains o.id then
+          throw s!"{g.name o} must attack if able"
+        else
+          let curObj := (g.findObject? o.id).getD o
+          let okTarget :=
+            match curObj.status.attackingTarget with
+            | some (.player q) => allowed.contains q
+            | _ => false
+          if !okTarget then
+            throw s!"{g.name o} must attack the required player if able"
   let tax := ids.foldl (fun acc id =>
     match g.findObject? id with
     | some o =>
@@ -554,6 +573,17 @@ def dealAssignedCombatDamageWith (g : Game) (drain : TrampolineDrain) (startIdx 
               return g.promptChooseReplacement chooser choices (.dealAssignedCombatDamage k)
             g := g.consumeReplacementOrder rep.applied
             g := g.consumeFinitePreventions rep.consumedPreventions (cause := rep.cause)
+            if let some redirObj := rep.redirectedTo?.bind g.findObject? |>.filter (·.isOnBattlefield) then
+              g := g.markDamageOn redirObj amt
+                s!"{g.name src} deals {rep.amount} combat damage to {g.name redirObj} (redirected)"
+                (deathtouch := g.hasDeathtouch src) (combat := true)
+                (source := some srcEvent) (sourceObj := some src)
+                (replaced := some { rep with redirectedTo? := none }) (consumeOrder := false) (cause := rep.cause)
+              if let some (bid, _) := g.currentBatch then
+                dealtBySrc := recordBatchCombatDamageSlice g.events bid evBefore g.events.size dealtBySrc
+              if g.sbaPaused then
+                return g.chainWork (.dealAssignedCombatDamage (k + 1))
+            else
             let pl := g.player defn
             if rep.prevented then
               if rep.preventedAmount > 0 then

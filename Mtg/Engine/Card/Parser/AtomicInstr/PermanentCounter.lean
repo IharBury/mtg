@@ -38,6 +38,8 @@ open Mtg.Engine.OracleNorm
     let (mult, cMult) : ValueExpr × DiscourseCtx :=
       if eLow == "card you've discarded this turn" || eLow == "card you discarded this turn" then
         (ValueExpr.playerMetric .cardsDiscardedThisTurn .you, ctx1)
+      else if eLow == "card in your hand" || eLow == "cards in your hand" then
+        (ValueExpr.playerMetric .handSize .you, ctx1)
       else
         match splitFirstUnquotedCI? eachStr " counter on " with
         | some (kPart, srcPart) =>
@@ -46,10 +48,23 @@ open Mtg.Engine.OracleNorm
           | _, _ => (.const 1, ctx1)
         | none =>
           match parseObjWithCtx ctx1 eachStr with
-          | some (eachObj, cE) => (ValueExpr.aggregate .count .one eachObj, cE)
+          | some (eachObj0, cE) =>
+            let eachObj :=
+              if ctx1.isTrigger && !ctx1.isSelfTrigger then
+                ({ onObjectPred := fun
+                    | .combatRole (.blockingObject .this) => .combatRole (.blockingObject .triggerSubject)
+                    | p => p } : ExprTransform).mapObjectExpr eachObj0
+              else eachObj0
+            (ValueExpr.aggregate .count .one eachObj, cE)
           | none =>
             if let some np := parseNounPhrase eachStr then
-              (ValueExpr.aggregate .count .one (.inZones np.filter.zones np.filter.pred), ctx1)
+              let pred :=
+                if ctx1.isTrigger && !ctx1.isSelfTrigger then
+                  ({ onObjectPred := fun
+                      | .combatRole (.blockingObject .this) => .combatRole (.blockingObject .triggerSubject)
+                      | p => p } : ExprTransform).mapObjectPred np.filter.pred
+                else np.filter.pred
+              (ValueExpr.aggregate .count .one (.inZones np.filter.zones pred), ctx1)
             else ((parseValueWithCtx ctx1 eachStr).getD (.const 1), ctx1)
     (if baseCnt == .const 1 then mult else .binary .mul baseCnt mult, cMult)
 
@@ -87,13 +102,23 @@ def parsePutCounters? (hooks : AtomicInstrHooks) (ctx : DiscourseCtx) (_norm : S
       | some (dstObj, _), some (srcObj, c2) =>
         return some (.permanent (.modifyCounters (.copyMissingKeywords srcObj) dstObj), false, c2)
       | _, _ => pure ()
+  if ctr0Low == "the same number and kind of counters" || ctr0Low == "the same number and kinds of counters" then
+    if let some (dstObj, ctx1) := parseObjWithCtx ctx onRest0 then
+      return some (.permanent (.modifyCounters .putEventCounters dstObj), true, ctx1)
   if ctr0Low == "its counters" || ctr0Low == "those counters" then
     if let some (dstObj, ctx1) := parseObjWithCtx ctx onRest0 then
       let srcObj :=
         if ctr0Low == "those counters" && ctx.isTrigger && !ctx.isSelfTrigger then ObjectExpr.triggerSubject
-        else if ctx.isTrigger then ObjectExpr.this
         else ctx.lastSubject?.getD .this
       return some (.permanent (.modifyCounters (.copyFromLki srcObj) dstObj), false, ctx1)
+  if let some kindTail := dropPrefixCI? ctrPart0 "its " then
+    if let some kindCore := (dropSuffixCI? kindTail " counters").orElse (fun _ => dropSuffixCI? kindTail " counter") then
+      let kWords := (splitWordsRaw kindCore).toList.map lower
+      if let some (k, consumed) := CounterKind.ofPrefix kWords then
+        if consumed == kWords.length then
+          if let some (dstObj, ctx1) := parseObjWithCtx ctx onRest0 then
+            let srcObj := if ctx.isTrigger then ObjectExpr.this else ctx.lastSubject?.getD .this
+            return some (.permanent (.modifyCounters (.put k (.counterCount (some k) srcObj)) dstObj), true, ctx1)
   -- `"for every <N> cards in your graveyard"` (`Recursive Recruitment`)
   let (onRest1, divEvery?) : String × Option (Nat × ValueExpr) :=
     match splitFirstUnquotedCI? onRest0 " for every " with
@@ -151,10 +176,14 @@ def parsePutCounters? (hooks : AtomicInstrHooks) (ctx : DiscourseCtx) (_norm : S
     | some (k1, v1), some (k2, v2) =>
       let onTarget := (dropPrefixCI? onRest "each of ").getD onRest
       if let some (obj, ctx1) := parseObjWithCtx ctx onTarget then
+        let lastSubj' :=
+          match obj with
+          | .this | .target _ | .attachedHost => some obj
+          | _ => ctx1.lastSubject?
         return some (.seq #[
           .permanent (.modifyCounters (.put k1 v1) obj),
           .permanent (.modifyCounters (.put k2 v2) obj)
-        ], true, ctx1)
+        ], true, { ctx1 with lastSubject? := lastSubj' })
     | _, _ => pure ()
   if let some (kind, baseCnt) := parsePutCounterSpecWithCtx? ctx ctrPart then
     let onTarget := (dropPrefixCI? onRest "each of ").getD onRest
@@ -417,8 +446,9 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
       if let some (ctrPart, amongPart) := splitFirstUnquotedCI? rest " among " then
         if let some (k, amt) := parseCounterSpec? ctrPart then
           if let some slot := parseTargetSlot amongPart then
-            let (_, ctx1) := ctx.pushTargetSlot { slot with division? := some (.counters k, amt) }
-            return some (.permanent (.modifyCounters (.distribute k amt) .allTargets), true, ctx1)
+            let (idx, ctx1) := ctx.pushTargetSlot { slot with division? := some (.counters k, amt) }
+            let obj : ObjectExpr := if idx > 0 then .target idx else .allTargets
+            return some (.permanent (.modifyCounters (.distribute k amt) obj), true, ctx1)
     return none
   | "double" =>
     if let some rest := sl.dropPrefixLow? "double the number of " then
@@ -476,6 +506,11 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
   | "note" =>
     if sl.low == "note the type of mana spent to pay this activation cost" then
       return some (.permanent (.noteActivationManaType .this), false, ctx)
+    return none
+  | "monstrosity" =>
+    if let some amtStr := sl.dropPrefixLow? "monstrosity " then
+      if let some amt := parseValueWithCtx ctx amtStr then
+        return some (.permanent (.monstrosity .this amt), true, ctx)
     return none
   | _ => return none
 
@@ -543,7 +578,7 @@ def parsePermCounterLead? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHooks)
   | "conjure" => parseConjureLead? ctx sl
   | "remove" => parseRemoveLead? ctx sl
   | "tap" | "untap" | "attach" => parseTapUntapAttachLead? ctx sl lead
-  | "distribute" | "double" | "assimilate" | "transform" | "turn" | "goad" | "harness" | "suspect" | "note" =>
+  | "distribute" | "double" | "assimilate" | "transform" | "turn" | "goad" | "harness" | "suspect" | "note" | "monstrosity" =>
     parseSimplePermLead? ctx sl lead
   | _ => none
 

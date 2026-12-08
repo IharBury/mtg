@@ -489,7 +489,7 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                        canPayAdd g o fbFace targetRed (explicitAltCost := true) (flashback := some false)
                          (fromHand := false) (castFromZone := some o.zone.kind)
                          (faceOverride? := some fbFace)
-                   | .escape cs =>
+                   | .escape cs | .mayhem cs =>
                      let escFace := { rawFace with manaCost := cs.mana }
                      let escCost := g.playManaCost casterObj escFace
                        (flashback := some false) (explicitAltCost := true) (useImplicitPermissions := false)
@@ -498,6 +498,10 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                        canPayAdd g o escFace targetRed (explicitAltCost := true) (flashback := some false)
                          (fromHand := false) (castFromZone := some o.zone.kind)
                          (faceOverride? := some escFace)
+                   | .selfGraveyardExtra _ =>
+                     payOk (g.playManaCost casterObj rawFace
+                       (flashback := some false) (useImplicitPermissions := false))
+                       (fb? := some false)
                else
                  payOk (g.playManaCost casterObj rawFace
                    (flashback := some false) (useImplicitPermissions := false))
@@ -719,7 +723,7 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                         canPayAdd g o fbFace targetRed (explicitAltCost := true) (flashback := some false)
                           (fromHand := false) (castFromZone := some o.zone.kind)
                           (faceOverride? := some fbFace)
-                    | .escape cs =>
+                    | .escape cs | .mayhem cs =>
                       let escFace := { face with manaCost := cs.mana }
                       let escCost := g.playManaCost casterObj escFace
                         (flashback := some false) (explicitAltCost := true) (useImplicitPermissions := false)
@@ -728,6 +732,10 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                         canPayAdd g o escFace targetRed (explicitAltCost := true) (flashback := some false)
                           (fromHand := false) (castFromZone := some o.zone.kind)
                           (faceOverride? := some escFace)
+                    | .selfGraveyardExtra _ =>
+                      payAdv (g.playManaCost casterObj face
+                        (flashback := some false) (useImplicitPermissions := false))
+                        (fb? := some false)
                 else
                   payAdv (g.playManaCost casterObj face
                     (flashback := some false) (useImplicitPermissions := false))

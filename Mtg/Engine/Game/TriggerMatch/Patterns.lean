@@ -147,11 +147,13 @@ structure BatchEventMask where
   hasTap : Bool := false
   hasUntap : Bool := false
   hasExert : Bool := false
+  hasConnive : Bool := false
   hasPhaseOut : Bool := false
   hasUnattach : Bool := false
   hasCounters : Bool := false
   hasControlLost : Bool := false
   hasAttack : Bool := false
+  hasRemainedUnblocked : Bool := false
   hasBlock : Bool := false
   hasBecameBlocked : Bool := false
   hasDamage : Bool := false
@@ -204,11 +206,13 @@ def BatchEventMask.ofBatch (batch : Array GameEvent) (hasControlLost : Bool) :
       | .permanent (.tapped _ _) => { m with hasTap := true }
       | .permanent (.untapped _) => { m with hasUntap := true }
       | .permanent (.exerted _ _) => { m with hasExert := true }
+      | .permanent (.connived _ _) => { m with hasConnive := true }
       | .permanent (.phasedOut _ _) => { m with hasPhaseOut := true }
       | .permanent (.unattached _ _) => { m with hasUnattach := true }
       | .permanent (.counters ..) => { m with hasCounters := true }
       | .permanent _ => m
       | .combat (.attackersDeclared _ _) => { m with hasAttack := true }
+      | .combat (.remainedUnblocked _) => { m with hasRemainedUnblocked := true }
       | .combat (.blockersDeclared _ _) => { m with hasBlock := true }
       | .combat (.becameBlocked _ _) => { m with hasBecameBlocked := true }
       | .combat _ => m
@@ -249,11 +253,13 @@ def patternCouldMatchMask (m : BatchEventMask) : TriggerPattern → Bool
   | .becomesTapped .. => m.hasTap
   | .becomesUntapped .. => m.hasUntap
   | .exerts .. => m.hasExert
+  | .connives .. => m.hasConnive
   | .phasesOut .. => m.hasPhaseOut
   | .becomesUnattached .. => m.hasUnattach
   | .controlLost .. => m.hasControlLost
   | .putCounters .. | .lastCounterRemoved .. => m.hasCounters
   | .attacks .. => m.hasAttack
+  | .attackersUnblocked .. => m.hasRemainedUnblocked
   | .blocks .. => m.hasBlock
   | .becomesBlocked .. => m.hasBecameBlocked
   | .damageDealt .. => m.hasDamage
@@ -283,6 +289,7 @@ structure TriggerMatchPayload where
   lastKnownToughness : Option Int := none
   eventCause : Option EventCause := none
   overrideAbility : Option TriggeredAbility := none
+  eventCounters : CounterBag := #[]
   groupPlayer? : Option PlayerId := none
   groupSourceId? : Option ObjectId := none
 deriving Inhabited
@@ -394,11 +401,21 @@ def applyBatchGrouping (grouping : BatchGrouping) (hits : Array TriggerMatchPayl
           | some o => if acc.contains o.id then acc else acc.push o.id
           | none => acc
         p.causeIds.foldl (fun a id => if a.contains id then a else a.push id) acc) #[]
+    let mergeCounters (xs : Array TriggerMatchPayload) : CounterBag :=
+      xs.foldl (fun acc p =>
+        p.eventCounters.foldl (fun bag (k, n) =>
+          match bag.findIdx? (fun (bk, _) => bk == k) with
+          | some i =>
+            let (_, cur) := bag[i]!
+            bag.set! i (k, cur + n)
+          | none => if n > 0 then bag.push (k, n) else bag) acc) #[]
     match grouping with
     | .perOccurrence | .counterThreshold .. => hits
     | .oncePerBatch =>
       let first := hits[0]!
-      #[{ first with causeIds := if first.causeIds.isEmpty then #[] else mergeIds hits }]
+      #[{ first with
+          causeIds := if first.causeIds.isEmpty then #[] else mergeIds hits
+          eventCounters := mergeCounters hits }]
     | .perPlayerInBatch =>
       Id.run do
         let mut seen : Array PlayerId := #[]
@@ -410,7 +427,7 @@ def applyBatchGrouping (grouping : BatchGrouping) (hits : Array TriggerMatchPayl
               seen := seen.push pid
               let group := hits.filter (fun x => x.groupPlayer?.orElse (fun _ => x.causeController) == some pid)
               let merged := if h.causeIds.isEmpty then #[] else mergeIds group
-              out := out.push { h with causeIds := merged }
+              out := out.push { h with causeIds := merged, eventCounters := mergeCounters group }
           | none =>
             out := out.push h
         return out
@@ -423,7 +440,8 @@ def applyBatchGrouping (grouping : BatchGrouping) (hits : Array TriggerMatchPayl
           | some sid =>
             if !seen.contains sid then
               seen := seen.push sid
-              out := out.push h
+              let group := hits.filter (fun x => x.groupSourceId?.orElse (fun _ => x.cause.map (·.id)) == some sid)
+              out := out.push { h with eventCounters := mergeCounters group }
           | none =>
             out := out.push h
         return out
@@ -683,6 +701,7 @@ control-lost, and counter placement including Saga chapters and plan thresholds
                 hits := hits.push {
                   eventIdx := eIdx, cause := some targetObj,
                   causeController := actor?.orElse (fun _ => eo.controller),
+                  eventCounters := #[(kind, n)],
                   groupPlayer? := actor?, groupSourceId? := some targetObj.id }
     | _ =>
       match pat, e.change with
@@ -719,6 +738,14 @@ control-lost, and counter placement including Saga chapters and plan thresholds
               eventIdx := eIdx, cause := some exObj,
               causeController := some actor,
               groupSourceId? := some exObj.id }
+      | .connives subj, .rules (.permanent (.connived obj ctrl)) =>
+        let cObj := findTriggerEventObj post obj
+        if post.evalTriggerPred src srcCtrl cObj subj (matchCtx? := matchCtx?) then
+          hits := hits.push {
+            eventIdx := eIdx, cause := some cObj,
+            causeController := (post.controllerOf cObj).orElse (fun _ => some ctrl),
+            groupPlayer? := (post.controllerOf cObj).orElse (fun _ => some ctrl),
+            groupSourceId? := some cObj.id }
       | .phasesOut subj, .rules (.permanent (.phasedOut before _)) =>
         if !before.phasedOut then
           let bObj := findTriggerEventObj pre before
@@ -789,7 +816,7 @@ def triggerUsesEventAmount (ab : TriggeredAbility) : Bool :=
   for eIdx in [0:batch.size] do
     let e := batch[eIdx]!
     match pat, e.change with
-    | .attacks attPred tgtFilter alone minAtk minTotalPow?,
+    | .attacks attPred tgtFilter alone minAtk minTotalPow? mustIncludeSelf exactAtk?,
         .rules (.combat (.attackersDeclared _ decls)) =>
       let allAttacking := post.battlefield.filter (fun o => post.isCreature o && o.status.attacking)
       let matched : Array (GameObject × AttackTarget) :=
@@ -806,7 +833,8 @@ def triggerUsesEventAmount (ab : TriggeredAbility) : Bool :=
                 | _, _ => false
             if aloneOk then some (aObj, tgt) else none
           else none
-      if !matched.isEmpty then
+      let selfOk := !mustIncludeSelf || matched.any (·.1.id == src.id)
+      if !matched.isEmpty && selfOk then
         let totalPowOk :=
           match minTotalPow? with
           | none => true
@@ -822,28 +850,47 @@ def triggerUsesEventAmount (ab : TriggeredAbility) : Bool :=
               | _ => acc) #[]
             for d in players do
               let grp := matched.filter (fun (_, tgt) => tgt == .player d)
-              if grp.size ≥ minAtk then
+              let countOk := match exactAtk? with
+                | some k => grp.size == k
+                | none => grp.size ≥ minAtk
+              if countOk then
                 let grpIds := grp.map (·.1.id)
                 hits := hits.push {
                   eventIdx := eIdx, cause := grp[0]?.map Prod.fst,
                   causeIds := grpIds, causeController := some d,
                   lastKnownPower := if countIntoLk then some (Int.ofNat grp.size) else none,
                   groupPlayer? := some d }
-          else if matched.size ≥ minAtk then
-            if grouping == .oncePerBatch then
-              let grpIds := matched.map (·.1.id)
-              hits := hits.push {
-                eventIdx := eIdx, cause := matched[0]?.map Prod.fst, causeIds := grpIds,
-                lastKnownPower := if countIntoLk then some (Int.ofNat matched.size) else none }
-            else
-              for (aObj, tgt) in matched do
-                let lkp := if aObj.id == src.id then some (post.snapshotPower aObj) else none
-                let lkt := if aObj.id == src.id then some (post.snapshotToughness aObj) else none
-                let defP? := match tgt with | .player d => some d | _ => none
+          else
+            let countOk := match exactAtk? with
+              | some k => matched.size == k && decls.size == k
+              | none => matched.size ≥ minAtk
+            if countOk then
+              if grouping == .oncePerBatch then
+                let grpIds := matched.map (·.1.id)
                 hits := hits.push {
-                  eventIdx := eIdx, cause := some aObj, causeController := defP?,
-                  lastKnownPower := lkp, lastKnownToughness := lkt,
-                  groupSourceId? := some aObj.id }
+                  eventIdx := eIdx, cause := matched[0]?.map Prod.fst, causeIds := grpIds,
+                  lastKnownPower := if countIntoLk then some (Int.ofNat matched.size) else none }
+              else
+                for (aObj, tgt) in matched do
+                  let lkp := if aObj.id == src.id then some (post.snapshotPower aObj) else none
+                  let lkt := if aObj.id == src.id then some (post.snapshotToughness aObj) else none
+                  let defP? := match tgt with | .player d => some d | _ => none
+                  hits := hits.push {
+                    eventIdx := eIdx, cause := some aObj, causeController := defP?,
+                    lastKnownPower := lkp, lastKnownToughness := lkt,
+                    groupSourceId? := some aObj.id }
+    | .attackersUnblocked attPred tgtFilter, .rules (.combat (.remainedUnblocked eo)) =>
+      let aObj := (eo.id.bind post.findLiveSourceObject?).getD (damageSourceObjectFromLki eo)
+      let tgtOk :=
+        match aObj.status.attackingTarget with
+        | some tgt => attackTargetMatches tgt tgtFilter
+        | none => tgtFilter == AttackTargetFilter.any
+      if tgtOk && post.evalTriggerPred src srcCtrl aObj attPred (matchCtx? := matchCtx?) then
+        let atkCtrl? := (post.controllerOf aObj).orElse (fun _ => eo.controller)
+        hits := hits.push {
+          eventIdx := eIdx, cause := some aObj, causeIds := #[aObj.id],
+          causeController := atkCtrl?, groupPlayer? := atkCtrl?,
+          groupSourceId? := some aObj.id }
     | .blocks blockerPred, .rules (.combat (.blockersDeclared _ decls)) =>
       let mut seenBlockers : Array ObjectId := #[]
       for (blockerSnap, _) in decls do
@@ -1052,7 +1099,7 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
     let e := batch[eIdx]!
     match pat with
     | .castSpell caster spellPred fromZ? manaSpent? mustBePrepared nthFilter? targets? manaSymbolColor?
-        duringTurnOf? hasXInManaCost =>
+        duringTurnOf? hasXInManaCost notFromZ? onlySingleTarget =>
       match e.change with
       | .rules (.cast (.spellCast spellSnap casterP evFrom)) =>
         let turnOk := duringTurnOf?.all fun pf =>
@@ -1066,6 +1113,10 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
             let fromOk :=
               fromZ?.all fun zk =>
                 evFrom.kind == zk || (zk == .hand && post.castFromHand castObj.id)
+            let notFromOk :=
+              notFromZ?.all fun zk =>
+                if zk == .hand then evFrom != .hand casterP
+                else evFrom.kind != zk
             let manaOk :=
               manaSpent?.all fun mp =>
                 match mp with
@@ -1100,21 +1151,32 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
                         else acc
                       | _ => acc) 0
                   cnt == n
+            let spellTgts : Array Target := ((post.stackEntry? castObj.id).map (·.targets)).getD #[]
+            let uniqueTgts : Array Target := spellTgts.foldl (fun acc t => if acc.contains t then acc else acc.push t) #[]
             let tgtOk :=
-              targets?.all fun rf =>
-                let tgts := ((post.stackEntry? castObj.id).map (·.targets)).getD #[]
-                tgts.any (targetMatchesRecipient post src srcCtrl · rf matchCtx?)
+              if onlySingleTarget then
+                uniqueTgts.size == 1 &&
+                  targets?.all fun rf => uniqueTgts.all (targetMatchesRecipient post src srcCtrl · rf matchCtx?)
+              else
+                targets?.all fun rf =>
+                  spellTgts.any (targetMatchesRecipient post src srcCtrl · rf matchCtx?)
             let symCount? : Option Nat :=
               manaSymbolColor?.map fun c =>
                 (EvalExpr.viewManaCost post (.live castObj)).symbolsIncludingColor c
             let symOk := symCount?.all (· > 0)
-            if fromOk && manaOk && prepOk && nthOk && tgtOk && symOk then
+            if fromOk && notFromOk && manaOk && prepOk && nthOk && tgtOk && symOk then
               let lkp : Option Int :=
                 match symCount? with
                 | some n => some (Int.ofNat n)
                 | none => if post.isCreature castObj then some (Int.ofNat spellSnap.manaValue) else none
+              let causeObj :=
+                if onlySingleTarget then
+                  match uniqueTgts[0]? with
+                  | some (Target.permanent tid) => (post.findObject? tid).getD castObj
+                  | _ => castObj
+                else castObj
               hits := hits.push {
-                eventIdx := eIdx, cause := some castObj, causeController := some casterP,
+                eventIdx := eIdx, cause := some causeObj, causeController := some casterP,
                 lastKnownPower := lkp, groupPlayer? := some casterP,
                 groupSourceId? := some castObj.id }
       | _ => pure ()
@@ -1157,6 +1219,7 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
             | .loyalty minRem, .nonMana (some k) .. =>
               let removed := if k < 0 then (-k).toNat else 0
               (removed ≥ minRem, if minRem > 0 then some (Int.ofNat removed) else none)
+            | .powerUp, .nonMana _ _ true .. | .powerUp, .mana _ true _ => (true, none)
             | _, _ => (false, none)
           let hasXOk :=
             !hasXInManaCost ||
@@ -1316,16 +1379,20 @@ applying `ab.grouping` for families that do not self-aggregate. -/
   | .drawCard .. | .discard .. | .spellCountered .. | .playLand .. | .championed .. =>
     applyBatchGrouping ab.grouping
       (matchZoneAndResourcePattern pre post batch board src srcCtrl ab.grouping pat ab.limit matchCtx?)
-  | .becomesTapped .. | .becomesUntapped .. | .exerts .. | .phasesOut ..
+  | .becomesTapped .. | .becomesUntapped .. | .exerts .. | .connives .. | .phasesOut ..
   | .becomesUnattached .. | .controlLost .. | .putCounters .. | .lastCounterRemoved .. =>
     applyBatchGrouping ab.grouping
       (matchPermanentStatePattern pre post batch board src srcCtrl ab pat controlLostList matchCtx?)
-  | .attacks .. | .blocks .. | .becomesBlocked .. =>
+  | .attacks .. | .attackersUnblocked .. | .blocks .. | .becomesBlocked .. =>
     -- `.attacks` already implements `.perPlayerInBatch` / `.oncePerBatch` / `.perOccurrence`.
     match pat with
     | .attacks .. =>
       matchCombatPattern post batch src srcCtrl ab.grouping pat
         (countIntoLk := triggerUsesEventAmount ab) (matchCtx? := matchCtx?)
+    | .attackersUnblocked .. =>
+      -- Coveted Jewel (2HG ruling): triggers once per distinct attacking player with unblocked attackers.
+      let effGrouping := if ab.grouping == .oncePerBatch then .perPlayerInBatch else ab.grouping
+      applyBatchGrouping effGrouping (matchCombatPattern post batch src srcCtrl effGrouping pat (matchCtx? := matchCtx?))
     | _ => applyBatchGrouping ab.grouping (matchCombatPattern post batch src srcCtrl ab.grouping pat (matchCtx? := matchCtx?))
   | .damageDealt .. | .gainLife .. | .loseLife .. =>
     -- `.damageDealt` already implements `.oncePerBatch` / `.perPlayerInBatch` / `.perSourceInBatch` with summed amounts.

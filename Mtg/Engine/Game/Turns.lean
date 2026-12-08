@@ -34,7 +34,12 @@ def expireAtPhaseBegin (g : Game) (ph : Phase) : Game :=
 
 /-- Expire effects lasting until `st` begins (CR 500.4). -/
 def expireAtStepBegin (g : Game) (st : Step) : Game :=
-  g.expireEffectsByDuration (fun _ d => d == .untilStepOrPhase (.step st))
+  g.expireEffectsByDuration
+    (fun _ d =>
+      match d with
+      | .untilStepOrPhase (.step s) => s == st
+      | .untilNextStepOf p s => s == st && (g.activePlayer == p || g.areTeammates g.activePlayer p)
+      | _ => false)
     (some (.turnBased .expireAtStepBegin))
 
 /-- Record `TurnEvent.stepEnded st` and expire effects ending with `st` (CR 500.5). -/
@@ -59,7 +64,11 @@ def recordPhaseBegan (g : Game) (ph : Phase) : Game :=
 
 /-- Record `TurnEvent.stepBegan st` and expire effects lasting until `st` begins (CR 500.4). -/
 def recordStepBegan (g : Game) (st : Step) : Game :=
-  let hasExpiry := g.activeEffects.any (fun (_, e) => e.duration == .untilStepOrPhase (.step st))
+  let hasExpiry := g.activeEffects.any fun (_, e) =>
+    match e.duration with
+    | .untilStepOrPhase (.step s) => s == st
+    | .untilNextStepOf p s => s == st && (g.activePlayer == p || g.areTeammates g.activePlayer p)
+    | _ => false
   let body (g : Game) : Game :=
     (g.record (GameEvent.stepped g.turnNumber st g.activePlayer)).expireAtStepBegin st
   if hasExpiry then g.withBatch none body else body g
@@ -345,7 +354,7 @@ def expireUntilNextTurnEffects (g : Game) (p : PlayerId) : Game :=
           match e with
           | .layered _ (.copy _) d | .layered _ (.control _) d | .gameRule (.commandEmblem _) d =>
             match d with
-            | .untilNextTurnOf q | .untilEndOfNextTurnOf q => matchesDeparted q
+            | .untilNextTurnOf q | .untilNextStepOf q _ | .untilEndOfNextTurnOf q => matchesDeparted q
             | _ => false
           | .playerRule q .lifeCantChange (.untilNextTurnOf q')
           | .playerRule q .protectionFromEverything (.untilNextTurnOf q')
@@ -358,7 +367,7 @@ def expireUntilNextTurnEffects (g : Game) (p : PlayerId) : Game :=
           | .permission _ (.playFromExile ..) _ => false
           | e =>
             match e.duration with
-            | .untilNextTurnOf q | .untilEndOfNextTurnOf q => matchesDeparted q
+            | .untilNextTurnOf q | .untilNextStepOf q _ | .untilEndOfNextTurnOf q => matchesDeparted q
             | _ => false
         let expireSelfProtAndLife (g0 : Game) (_ : Game) (_ : Array ObjectId) : Game :=
           targets.foldl (fun acc t =>

@@ -207,6 +207,11 @@ def exertCleared (turn : Nat) (object : EventObject) (player : PlayerId)
     (cause : EventCause := .turnBased .untapAll) : GameEvent :=
   rules turn (.permanent (.exertCleared object player)) cause
 
+/-- `object` connived under `controller`'s control (CR 701.50a). -/
+def connived (turn : Nat) (object : EventObject) (controller : PlayerId)
+    (cause : EventCause := .oneShotEffect none none none) : GameEvent :=
+  rules turn (.permanent (.connived object controller)) cause
+
 /-- Counters were put on or removed from `object` (CR 122.1). -/
 def counters (turn : Nat) (player : Option PlayerId) (object : EventObject)
     (kind : CounterKind) (n : Nat) (removed : Bool := false)

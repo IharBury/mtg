@@ -196,12 +196,13 @@ private def isRulesEmDashPrefix (head : String) : Bool :=
     !bits.isEmpty && bits.all (fun b => b.all (fun c => c == 'I' || c == 'V' || c == 'X'))
   let isModalHeader :=
     low.startsWith "choose " || low.contains "choose one" || low.contains "choose two" ||
-    low.contains "choose up to" || low.contains "choose both"
+    low.contains "choose up to" || low.contains "choose both" || low.contains "villainous choice"
   let isKeywordDash :=
     low == "ward" || low == "flashback" || low == "equip" || low == "cycling" ||
     low == "kicker" || low == "multikicker" || low == "squad" || low == "replicate" ||
     low == "morph" || low == "sneak" || low == "beam me up" ||
-    low == "evoke" || low == "escape" ||
+    low == "evoke" || low == "escape" || low == "overload" || low == "web-slinging" ||
+    low == "mayhem" || low == "unearth" || low == "miracle" || low == "escalate" ||
     low.startsWith "equip " || low.endsWith "cycling" || low.startsWith "impending " ||
     low.startsWith "suspend "
   isRoman || isModalHeader || isKeywordDash
@@ -377,31 +378,44 @@ private def safeShortAlias? (cardName : String) : Option String :=
         match cn.splitOn " of " with
         | a :: _ :: _ => some a.trimAscii.copy
         | _ =>
-          match cn.splitOn " the " with
+          match cn.splitOn " and the " with
           | a :: _ :: _ => some a.trimAscii.copy
           | _ =>
-            match cn.splitOn " " with
-            | [a, _] =>
-              let al := lowerAscii a
-              if a.length >= 3 && (a.front?.map Char.isUpper |>.getD false) &&
-                  al != "enchanted" && al != "equipped" && al != "the" && al != "a" && al != "an" then
-                some a.trimAscii.copy
-              else none
-            | title :: _ :: rest =>
-              let titles : Array String := #[
-                "Captain", "Commander", "Dr.", "Ensign", "Lieutenant",
-                "Admiral", "General", "Mr.", "Ms."
-              ]
-              if titles.contains title then
-                match rest.getLast? with
-                | some last =>
-                  let lastClean := last.trimAscii.copy
-                  if !lastClean.isEmpty && (lastClean.front?.map Char.isUpper |>.getD false) then
-                    some s!"{title} {lastClean}"
-                  else none
-                | none => none
-              else none
-            | _ => none
+            match cn.splitOn " the " with
+            | a :: _ :: _ => some a.trimAscii.copy
+            | _ =>
+              match cn.splitOn " " with
+              | [a, _] =>
+                let al := lowerAscii a
+                let isActionVerb :=
+                  al == "destroy" || al == "exile" || al == "return" || al == "counter" ||
+                  al == "draw" || al == "create" || al == "sacrifice" || al == "discard" ||
+                  al == "put" || al == "choose" || al == "tap" || al == "untap" ||
+                  al == "search" || al == "reveal" || al == "switch" || al == "double" ||
+                  al == "copy" || al == "cast" || al == "play" || al == "gain" ||
+                  al == "lose" || al == "target" || al == "fight" || al == "mill" ||
+                  al == "scry" || al == "surveil" || al == "move" || al == "remove" ||
+                  al == "attach" || al == "prevent" || al == "transform" || al == "goad" ||
+                  al == "equip" || al == "enchant"
+                if a.length >= 3 && (a.front?.map Char.isUpper |>.getD false) && !isActionVerb &&
+                    al != "enchanted" && al != "equipped" && al != "the" && al != "a" && al != "an" then
+                  some a.trimAscii.copy
+                else none
+              | title :: _ :: rest =>
+                let titles : Array String := #[
+                  "Captain", "Commander", "Dr.", "Ensign", "Lieutenant",
+                  "Admiral", "General", "Mr.", "Ms."
+                ]
+                if titles.contains title then
+                  match rest.getLast? with
+                  | some last =>
+                    let lastClean := last.trimAscii.copy
+                    if !lastClean.isEmpty && (lastClean.front?.map Char.isUpper |>.getD false) then
+                      some s!"{title} {lastClean}"
+                    else none
+                  | none => none
+                else none
+              | _ => none
     match short? with
     | none => none
     | some s =>
@@ -426,7 +440,7 @@ private def replaceSafeShortAlias (seg alias replacement : String) : String := I
   let prevWordSpan (startIdx : Nat) : Nat × String :=
     if startIdx == 0 then (0, "")
     else
-      let ⟨endW, hendW⟩ := skipCharPredBack cs (· == ' ') (min startIdx cs.size) (Nat.min_le_right _ _)
+      let ⟨endW, hendW⟩ := skipCharPredBack cs (fun c => c == ' ' || c == ',') (min startIdx cs.size) (Nat.min_le_right _ _)
       let ⟨j, _⟩ := skipCharPredBack cs isLexWordChar endW hendW
       (j, String.ofList (cs.extract j endW).toList)
   let prevWord (startIdx : Nat) : String :=

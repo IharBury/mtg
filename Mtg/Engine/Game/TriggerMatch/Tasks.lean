@@ -142,11 +142,24 @@ def deliverModeChoice (g : Game) (idx : Nat) : Game :=
       some (.councilsDilemmaVote v optA optB onA onB cur rem vA vB (some idx))
     | _ => none
 
-/-- Deliver a resolved random index (`RandomRequest.chooseIndex`) to the topmost `TaskFrame.interp`. -/
+/-- Deliver a resolved random index (`RandomRequest.chooseIndex`) to the topmost `TaskFrame.interp`
+or a pending `AfterRandom.chooseRandomTriggerMode`. -/
 def deliverRandomIndex (g : Game) (idx : Nat) : Game :=
-  g.modifyTopInterpCont fun
-    | .afterRandomIndex action _ => some (.afterRandomIndex action (some idx))
-    | _ => none
+  match g.topInterp? with
+  | some st =>
+    match st.stack.back? with
+    | some (.afterRandomIndex action _) =>
+      g.updateTopInterp { st with stack := st.stack.pop.push (.afterRandomIndex action (some idx)) }
+    | _ =>
+      match g.afterRandom with
+      | .chooseRandomTriggerMode p tid none =>
+        g.change (.afterRandom (.chooseRandomTriggerMode p tid (some idx)))
+      | _ => g
+  | none =>
+    match g.afterRandom with
+    | .chooseRandomTriggerMode p tid none =>
+      g.change (.afterRandom (.chooseRandomTriggerMode p tid (some idx)))
+    | _ => g
 
 /-- Deliver a chosen pay-any-life amount (`OptionChoiceKind.payLifeAmount`) to the topmost `TaskFrame.interp`. -/
 def deliverPayLifeAmount (g : Game) (amt : Nat) : Game :=

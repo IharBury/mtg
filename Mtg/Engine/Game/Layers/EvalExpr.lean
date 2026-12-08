@@ -106,6 +106,28 @@ def evalCastPredWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
       | .byAnotherPlayer => (manaSpentByAnotherPlayer? st.events oid).isSome
   | .hasXInManaCost ref =>
     (resolveRefViewsWith ops g env ref).any fun v => (viewManaCost st v).containsX
+  | .additionalCostPaid ref =>
+    evalObj ref fun oid =>
+      GameEvent.additionalCostPaid st.events oid ||
+        (match st.proposedSpell with
+         | some prop =>
+           prop.spellId == oid &&
+             (prop.needsBehold.isSome || prop.additionalGeneric > 0 ||
+              prop.needsSacrificeOther || prop.needsDiscardCard ||
+              !prop.additionalSacrificeIds.isEmpty || prop.kicked ||
+              prop.giftTo.isSome || prop.teamworkPaid)
+         | none => false)
+  | .beheld sub ref =>
+    evalObj ref fun oid =>
+      GameEvent.beheldFor st.events oid sub ||
+        (match st.proposedSpell with
+         | some prop => prop.spellId == oid && prop.needsBehold == some sub
+         | none => false)
+  | .castByYouFromOtherThanHand ref =>
+    (resolveRefViewsWith ops g env ref).any fun v =>
+      match v.id? with
+      | some oid => GameEvent.castByFromOtherThanHand st.events oid env.controller (viewIsCopy st v)
+      | none => false
 
 /-- Players matching `who` for historical turn-event checks, recognizing players
 who later left the game when `who.pred == .any` (CR 800.4i / Ruling 226). -/
@@ -206,6 +228,14 @@ def evalEventPatternOnTurnWith (ops : CharacteristicOps) (g : Game) (env : EvalE
           !before.phasedOut && matchesOwnerOrCtrl before.controller &&
             evalObjectPredWith ops g { env with eventIdx? := some i } (.lki before) pred
         | _ => false
+    | .sacrificedPermanent pred =>
+      anyEventOnTurn fun i e =>
+        match e.change with
+        | .rules (.zone (.moved before _ .battlefield _ .sacrifice actor _ _)) =>
+          !before.phasedOut &&
+            matchesOwnerOrCtrl (actor.orElse fun _ => before.controller) &&
+            evalObjectPredWith ops g { env with eventIdx? := some i } (.lki before) pred
+        | _ => false
     | .facedDilemma minCount =>
       let count : Nat :=
         GameEvent.foldTurnRange st.events targetTurn 0 (fun n e =>
@@ -300,6 +330,41 @@ def evalEventHistoryWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
     match env.sourceId with
     | none => true
     | some sid => !st.optionalOnceUsedThisTurn sid
+  | .playerAttackedYouLastTurn =>
+    st.players.any fun pl =>
+      let p := pl.id
+      if p == env.controller || st.areTeammates p env.controller then false
+      else Id.run do
+        let skipCurTurn := st.isOnActiveTeam p
+        let mut sawTurn1Began := false
+        let mut inP :=
+          (p == st.startingPlayer || st.areTeammates p st.startingPlayer) &&
+            !(st.turnNumber == 1 && skipCurTurn)
+        let mut attacked := false
+        for e in st.events do
+          if skipCurTurn && e.turn == st.turnNumber then
+            break
+          match e.change with
+          | .rules (.turn (.turnBegan q _)) =>
+            if e.turn == 1 then sawTurn1Began := true
+            if q == p || st.areTeammates q p then
+              inP := true
+              attacked := false
+            else
+              inP := false
+          | .rules (.turn (.departedTurnSkipped q)) =>
+            if q == p || st.areTeammates q p then
+              inP := false
+              attacked := false
+          | .rules (.combat (.attackersDeclared attackerP decls)) =>
+            let activeForP :=
+              inP || (e.turn == 1 && !sawTurn1Began &&
+                (attackerP == p || st.areTeammates attackerP p))
+            if activeForP && (attackerP == p || st.areTeammates attackerP p) then
+              if decls.any (fun (_, tgt) => tgt == .player env.controller) then
+                attacked := true
+          | _ => pure ()
+        return attacked
 
 /-- Evaluate a pure `Condition` over `(g, env)` under `ops` (CR 603.4 / 608.2 / 611). -/
 def evalConditionWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
@@ -341,6 +406,20 @@ def evalConditionWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
   | .stepSucceeded v => (env.stepOutcome? v).map (·.succeeded) |>.getD false
   | .duringStep s => st.step == s
   | .duringPhase ph => st.step.phase == ph
+  | .beforeFirstCombatAttackers =>
+    let beforeAtkStep :=
+      match st.step with
+      | .untap | .upkeep | .draw | .precombatMain | .beginningOfCombat => true
+      | _ => false
+    if !st.isOnActiveTeam env.controller || !beforeAtkStep then false
+    else
+      let (lo, hi) := st.turnEventRange st.turnNumber
+      !GameEvent.anyTurnRange st.events st.turnNumber (fun e =>
+        match e.change with
+        | .rules (.turn (.stepBegan .declareAttackers _))
+        | .rules (.turn (.phaseEnded .combat))
+        | .rules (.combat (.attackersDeclared _ _)) => true
+        | _ => false) lo hi
   | .isYourTurn => st.isOnActiveTeam env.controller
   | .isNight => st.isNight
   | .all cs => cs.attach.all (fun ⟨c, _⟩ => evalConditionWith ops g env c)
@@ -357,8 +436,11 @@ def evalDurationWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
   | .untilEndOfStepOrPhase sp => some (.untilEndOfStepOrPhase sp)
   | .untilStepOrPhase sp => some (.untilStepOrPhase sp)
   | .untilNextTurnOf who => ((evalPlayerWith ops g env who)[0]?).map EffectDuration.untilNextTurnOf
+  | .untilYourNextStep step => some (.untilNextStepOf env.controller step)
   | .untilEndOfNextTurnOf who =>
     ((evalPlayerWith ops g env who)[0]?).map EffectDuration.untilEndOfNextTurnOf
+  | .untilAnotherExiledWith obj =>
+    (evalObjectIdWith? ops g env obj).map EffectDuration.untilAnotherExiledWith
   | .whileTapped obj =>
     (evalObjectIdWith? ops g env obj).map EffectDuration.whileTapped
   | .untilLeavesBattlefield obj =>
@@ -399,6 +481,10 @@ def evalManaPaletteWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
   let st := boardState g env
   match palette with
   | .explicit ts => ts
+  | .explicitPlusChosenColor ts =>
+    match (sourceViewWith? ops g env).bind viewChosenColor? with
+    | some c => pushUnique ts (.colored c)
+    | none => ts
   | .anyColor => anyColorMana
   | .chosenColorOnSource =>
     match (sourceViewWith? ops g env).bind viewChosenColor? with

@@ -44,6 +44,7 @@ inductive PermanentEvent where
   | designation (object : EventObject) (d : PermanentDesignation) (gained : Bool)
   | exerted (object : EventObject) (actor : PlayerId)                        -- 701.43a
   | exertCleared (object : EventObject) (player : PlayerId)                  -- 701.43a
+  | connived (object : EventObject) (controller : PlayerId)                  -- 701.50a
   | chosenCopyName (object : EventObject) (card : NamedCopyCard)             -- 707.13 (Garth One-Eye)
 deriving Inhabited, BEq
 
@@ -233,6 +234,7 @@ structure StackTriggerSpec where
   triggerCausePlayers : Array PlayerId := #[]
   triggerCausePower : Option Int := none
   triggerCauseStatus : Option Status := none
+  triggerCauseCounters : CounterBag := #[]
 deriving Inhabited, BEq
 
 /-- Triggered ability queueing and stack placement events (CR 603.2 / 603.3). -/

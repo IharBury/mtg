@@ -36,6 +36,8 @@ private def exactContinuousModMap : Std.HashMap String ContinuousModification :=
     ("have all creature types", .addAllCreatureTypes),
     ("is all creature types", .addAllCreatureTypes),
     ("are all creature types", .addAllCreatureTypes),
+    ("is the chosen type in addition to its other types", .addChosenCreatureType),
+    ("are the chosen type in addition to their other types", .addChosenCreatureType),
     ("is goaded", .applyRule (.combat (.goaded .self))),
     ("are goaded", .applyRule (.combat (.goaded .self))),
     ("can't be blocked", .applyRule (.combat (.cantBeBlocked .self))),
@@ -86,6 +88,8 @@ private def rebindSharedTriggerTr : ExprTransform := {
         if eachLow.startsWith "card looked at while scrying" ||
             eachLow.startsWith "card looked at while surveiling" then
           some .eventAmount
+        else if eachLow == "card in your hand" || eachLow == "cards in your hand" then
+          some (.playerMetric .handSize .you)
         else if let some amongStr := (dropPrefixCI? eachStr "color among ").orElse
             (fun _ => dropPrefixCI? eachStr "colors among ") then
           (parseNounPhrase amongStr).map fun np =>
@@ -256,8 +260,22 @@ def parseContinuousModAtom? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
   if let some bpStr := (sl.dropPrefixLow? "can't be blocked until end of turn by ").orElse
       (fun _ => (sl.dropPrefixLow? "can't be blocked this turn by ").orElse
         (fun _ => sl.dropPrefixLow? "can't be blocked by ")) then
+    if let some (p1Str, p2Str) := splitFirstUnquotedCI? bpStr " and/or " then
+      match parseNounPhrase p1Str, parseNounPhrase p2Str with
+      | some np1, some np2 =>
+        return some (.applyRule (.combat (.cantBeBlockedBy .self (.any #[np1.filter.pred, np2.filter.pred]))), ctx)
+      | _, _ => pure ()
     if let some np := parseNounPhrase bpStr then
       return some (.applyRule (.combat (.cantBeBlockedBy .self np.filter.pred)), ctx)
+    if let some (p1Str, p2Str) := splitLastUnquotedCI? bpStr " or " then
+      match parseNounPhrase p1Str, parseNounPhrase p2Str with
+      | some np1, some np2 =>
+        return some (.applyRule (.combat (.cantBeBlockedBy .self (.any #[np1.filter.pred, np2.filter.pred]))), ctx)
+      | _, _ => pure ()
+  if let some atkRest := (sl.dropPrefixLow? "attacks ").orElse (fun _ => sl.dropPrefixLow? "attack ") then
+    if let some tgtStr := dropSuffixCI? atkRest " each combat if able" then
+      if let some (who, ctx1) := parsePlayerWithCtx ctx tgtStr then
+        return some (.applyRule (.combat (.attacksEachCombatIfAble .self (some who) none)), ctx1)
   -- `"gets +P/+T"` / `"get +P/+T"` (including `"+<V>/+<V>"` and `"+P/+T for each ..."`)
   if let some ptRest0 := (sl.dropPrefixLow? "gets ").orElse (fun _ => sl.dropPrefixLow? "get ") then
     if let some res := parseContinuousModGets? ctx ptRest0 then

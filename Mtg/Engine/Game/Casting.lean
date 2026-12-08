@@ -323,6 +323,13 @@ def legalGraveyardCastOptions (g : Game) (p : PlayerId) (o : GameObject) (rawFac
   for cs in g.playableEscapeCosts p o rawFace do
     if g.escapeCostPayable p o.id rawFace cs then
       out := out.push (.escape cs)
+  for cs in g.playableMayhemCosts p o rawFace do
+    if g.canPayLife p cs.payLife then
+      out := out.push (.mayhem cs)
+  for cs in g.selfGraveyardExtraCosts p o rawFace do
+    let needsDisc := cs.items.any fun | .discard .. => true | _ => false
+    if (!needsDisc || (g.discardableHandIds p).any (· != o.id)) && g.canPayLife p cs.payLife then
+      out := out.push (.selfGraveyardExtra cs)
   return out
 
 /-- True when `face` has Suspend and no printed mana cost (CR 118.6 / 702.62a),
@@ -791,7 +798,17 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
           !(match prop.original.zone with | .graveyard _ => true | _ => false) then
         some { player := prop.caster, withoutManaCost := true }
       else none)
-  let totalExtra := (announcedExtraManaCost prop kwFace).addCost extraIncrease
+  let chosenModeCount := (g.chosenModesOf spell).size
+  let escalateExtra : ManaCost :=
+    if chosenModeCount > 1 then
+      match kwFace.keywords.findSome? fun | .escalate cs => some cs | _ => none with
+      | some escCs =>
+        if escCs.mana.includesManaPayment then
+          (List.range (chosenModeCount - 1)).foldl (fun acc _ => acc.addCost escCs.mana) ManaCost.empty
+        else ManaCost.empty
+      | none => ManaCost.empty
+    else ManaCost.empty
+  let totalExtra := ((announcedExtraManaCost prop kwFace).addCost extraIncrease).addCost escalateExtra
   match prop.chosenAltCast with
   | some .morph =>
     let morphObj : GameObject :=
@@ -819,7 +836,7 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
         (explicitAltCost := true)
         (useImplicitPermissions := false)
     (impFace, cost)
-  | some .costSpec | some .evoke | some .escape | some .overload | some .freeColorless | some .webSlinging =>
+  | some .costSpec | some .evoke | some .escape | some .overload | some .freeColorless | some .webSlinging | some .mayhem =>
     let altMana := (prop.altCostSpec?.map (·.mana)).getD ManaCost.empty
     let altFace : CardDef := { rawFace with manaCost := altMana }
     let cost :=

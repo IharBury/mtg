@@ -96,6 +96,8 @@ structure Status where
   solved : Bool := false
   /-- Suspected designation (CR 701.60); grants menace and "can't block" in Layer 6, not copiable. -/
   suspected : Bool := false
+  /-- Monstrous designation (CR 701.31b); persists until the permanent leaves the battlefield, not copiable. -/
+  monstrous : Bool := false
   /-- `Game.events` index when this permanent became suspected (CR 613.7 / 701.60c). -/
   suspectedEventIdx : Option Nat := none
   /-- Last noted mana type paid for an activation cost (e.g. Jeweled Amulet). -/

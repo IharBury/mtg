@@ -299,6 +299,7 @@ def toOracleSentence (r : ManaSpendRestriction) : String :=
   | .onlyForSpells pred rs =>
     let objPhrase :=
       match pred with
+      | .and (.hasType .creature) .hasChosenSubtype => "a creature spell of the chosen type"
       | .or _ (.or _ _) => s!"{pred.label} spells"
       | .hasSubtype _ =>
         if rs.isEmpty then s!"{pred.label} spells"
@@ -316,6 +317,7 @@ def toOracleSentence (r : ManaSpendRestriction) : String :=
       let abClause :=
         match ab with
         | .equip => "or activate equip abilities"
+        | .powerUp => "or activate power-up abilities"
         | .sourceMatches ap => s!"and activate abilities of {ap.label} sources"
       s!"Spend this mana only to cast {sp.label} spells {abClause}{riderText rs}."
   | .cantSpendOnSpells (.not (.hasType .artifact)) =>
@@ -331,6 +333,7 @@ end ManaSpendRestriction
 instance : ToOracle ManaPoolPalette where
   toOracle ctx
     | .explicit ts => manaSymbolsText ts " or "
+    | .explicitPlusChosenColor ts => s!"{manaSymbolsText ts " or "} or one mana of the chosen color"
     | .anyColor => "any color"
     | .chosenColorOnSource => "the chosen color"
     | .lastNotedManaType => "this artifact's last noted type"
@@ -377,6 +380,8 @@ instance : ToOracle ManaSpec where
             s!"{toOracleStr other { ctx with capitalize := false }} \{{t.letter}}"
         String.intercalate "" (parts.filter (!·.isEmpty))
       | .oneOf (.explicit ts) (.const 1) => manaSymbolsText ts " or "
+      | .oneOf (.explicitPlusChosenColor ts) (.const 1) =>
+        s!"{manaSymbolsText ts " or "} or one mana of the chosen color"
       | .oneOf .anyColor (.const 1) => "one mana of any color"
       | .oneOf .anyColor (.const n) => s!"{englishNumber n.toNat} mana of any one color"
       | .oneOf .anyColor amt =>
@@ -598,6 +603,18 @@ def toOracleStr (ctx : PrintCtx) (kw : KeywordAbility) : String :=
       if cost.isManaOnly && !cost.isEmpty then s!"web-slinging {cost.manaCost}"
       else s!"web-slinging—{cost.toNotation}."
     | .firebending n => s!"firebending {n}"
+    | .mayhem cost =>
+      if cost.isManaOnly && !cost.isEmpty then s!"mayhem {cost.manaCost}"
+      else s!"mayhem—{cost.toNotation}."
+    | .unearth cost =>
+      if cost.isManaOnly && !cost.isEmpty then s!"unearth {cost.manaCost}"
+      else s!"unearth—{cost.toNotation}."
+    | .miracle cost =>
+      if cost.isManaOnly && !cost.isEmpty then s!"miracle {cost.manaCost}"
+      else s!"miracle—{cost.toNotation}."
+    | .escalate cost =>
+      if cost.isManaOnly && !cost.isEmpty then s!"escalate {cost.manaCost}"
+      else s!"escalate—{cost.toNotation}."
   if ctx.capitalize then capitalizeAscii raw else raw
 
 instance : ToOracle KeywordAbility := ⟨toOracleStr⟩

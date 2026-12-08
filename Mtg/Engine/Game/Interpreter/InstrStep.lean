@@ -548,13 +548,16 @@ def freezeReflexiveTargetEffect (g : Game) (env : EvalEnv) (eff : Effect)
         let stack := if pc < queue.size then stack.push (.seqRest queue pc) else stack
         (g, { ctx, queue := modeInstrs, pc := 0, stack }, false)
   if spec.chooseAtResolution && spec.modes.size > 1 then
+    let chooser :=
+      spec.chooser?.bind (fun pe => (EvalExpr.evalPlayer g (interpEnv g ctx) pe).find? g.stillInGame)
+        |>.getD ctx.controller
     let stack := (if pc < queue.size then stack.push (.seqRest queue pc) else stack).push
       (.chooseBranch (spec.modes.map (·.body)) false)
     let phrases := String.intercalate " or " (spec.modes.toList.map (·.toNotation))
     let avail := (List.range spec.modes.size).toArray
-    let g := g.beginResolutionChoice ctx.controller
+    let g := g.beginResolutionChoice chooser
       (.chooseOption (.mode (.interp false "top" none false 0) avail s!"choose one: {phrases}"))
-      s!"{(g.player ctx.controller).name} chooses one: {phrases}"
+      s!"{(g.player chooser).name} chooses one: {phrases}"
     (g, { ctx, queue := #[], pc := 0, stack }, false)
   else if let some chosenModes := g.resolvingModes then
     dispatchChosenModes chosenModes
@@ -694,7 +697,7 @@ def freezeReflexiveTargetEffect (g : Game) (env : EvalEnv) (eff : Effect)
           | .afterDiscoverLoop ..
           | .afterDiscoverCast .. | .afterDiscoverPlayersLoop .. | .onObjectsChoice ..
           | .afterChoosePileSplitter .. | .afterChooseExtrapolateOpponent ..
-          | .afterInspectBattlefieldMove .. | .afterMoveLoop .. | .afterMayTransform ..
+          | .afterInspectBattlefieldMove .. | .afterInspectSecondTake .. | .afterMoveLoop .. | .afterMayTransform ..
           | .afterLibraryTopBottom .. | .afterExploreLoop .. | .exploreAfterLandMove ..
           | .exploreOfferGraveyard .. | .afterAddManaLoop ..
           | .afterConniveLoop .. | .afterAmassLoop .. | .afterScryLoop ..

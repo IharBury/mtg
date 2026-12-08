@@ -207,6 +207,15 @@ def timingAllowsCast (g : Game) (p : PlayerId) (face : CardDef)
                | _ => EvalExpr.evalObjectPred g env spellView spellPred) &&
               nth?.all (fun n => g.countMatchingSpellsCastThisTurn p env spellPred + 1 == n)
           | _ => false
+  let hasNextSpellFlash :=
+    g.activeEffects.any fun (_, eff) =>
+      match eff with
+      | .playerRule q (.nextSpellHasFlash spellPred) d =>
+        q == p && g.durationActive d &&
+          (match spellPred with
+           | .anyObject => true
+           | _ => EvalExpr.evalObjectPred g { controller := p } spellView spellPred)
+      | _ => false
   let prioOk :=
     if !requirePriority then true
     else if excludeStackId.isSome || ignorePending then
@@ -237,7 +246,7 @@ def timingAllowsCast (g : Game) (p : PlayerId) (face : CardDef)
     !faceTypes.contains .instant && !faceTypes.contains .land &&
       !KeywordAbility.hasFlash (g.currentKeywords spellObj) && !originHasFlash
   prioOk &&
-  (if faceHasSorcerySpeed && !hasSelfFlash && !hasPeerFlash then
+  (if faceHasSorcerySpeed && !hasSelfFlash && !hasPeerFlash && !hasNextSpellFlash then
     sorceryOk else true)
 
 /-- True when `perm` is a clean (non-alternative, non-prepare) play permission
@@ -586,6 +595,95 @@ def staticGrantedFlashbackCosts (g : Game) (p : PlayerId) (o : GameObject) (face
         | _ => pure ()
   return out
 
+/-- True when `oid` was discarded this turn (CR 702.187a Mayhem). -/
+def wasDiscardedThisTurn (g : Game) (oid : ObjectId) : Bool :=
+  let (lo, hi) := g.turnEventRange g.turnNumber
+  Id.run do
+    for i in [lo : hi] do
+      match g.events[i]!.change with
+      | .rules (.zone (.moved before after _ _ .discard _ _ _)) =>
+        if after.id == some oid || before.id == some oid then
+          return true
+      | _ => pure ()
+    return false
+
+/-- All payable Mayhem costs for casting `o` (`face`) from `p`'s graveyard (CR 702.187a). -/
+def playableMayhemCosts (g : Game) (p : PlayerId) (o : GameObject) (face : CardDef) :
+    Array CostSpec := Id.run do
+  if o.zone != .graveyard p || o.owner != p || !isDiscardableCard o || face.isLand ||
+      !g.wasDiscardedThisTurn o.id then
+    return #[]
+  let mut out : Array CostSpec := #[]
+  let kwFace :=
+    if face == g.baseCard o then { face with keywords := g.currentKeywords o }
+    else face
+  for kw in kwFace.keywords do
+    if let .mayhem cs := kw then
+      if !out.contains cs then
+        out := out.push cs
+  return out
+
+/-- Self-static graveyard play permissions with an extra additional cost
+(e.g. Alien Symbiosis, Dragon Man: "You may cast this card from your graveyard
+by discarding a card in addition to paying its other costs"). -/
+def selfGraveyardExtraCosts (g : Game) (p : PlayerId) (o : GameObject) (face : CardDef) :
+    Array CostSpec := Id.run do
+  if o.zone != .graveyard p || o.owner != p || !isDiscardableCard o || face.isLand then
+    return #[]
+  let env : EvalEnv := { controller := p, sourceId := some o.id }
+  let mut out : Array CostSpec := #[]
+  for ab in face.staticAbilities do
+    match ab with
+    | .ruleModifying cond? rm =>
+      if cond?.all (EvalExpr.evalCondition g env) then
+        for r in rm.flatten do
+          match r with
+          | .play (.mayPlayFrom who .graveyard pred _ _ _ _ _ _ _ _ _ _ (some extraCs)) =>
+            if EvalExpr.matchesPlayerFilter g env who p &&
+                EvalExpr.evalObjectPred g env (.live o) pred then
+              if !out.contains extraCs then
+                out := out.push extraCs
+          | _ => pure ()
+    | _ => pure ()
+  return out
+
+/-- Active Miracle cost for card `o` in `p`'s hand (CR 702.94a), combining printed
+`.miracle` keywords and battlefield hand-zone `.grantKeywords` statics (e.g. Molecule Man). -/
+def miracleCostOf? (g : Game) (p : PlayerId) (o : GameObject) : Option CostSpec :=
+  if o.zone != .hand p || !isDiscardableCard o || g.isLand o then none
+  else
+    let printed? := (g.baseCard o).keywords.findSome? fun
+      | .miracle cs => some cs
+      | _ => none
+    printed?.orElse fun _ =>
+      g.battlefieldAndEmblems.findSome? fun src =>
+        let srcCtrl := (g.controllerOf src).getD src.owner
+        if !g.stillInGame srcCtrl then none
+        else
+          let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
+          (g.staticAbilities src).findSome? fun ab =>
+            match ab with
+            | .continuous cond? sc (.grantKeywords kws) =>
+              if sc.zones.zones.contains .hand &&
+                  cond?.all (EvalExpr.evalCondition g env) &&
+                  (match sc.zones.owner with
+                   | .any => true
+                   | .matching pf => EvalExpr.matchesPlayerFilter g env pf o.owner
+                   | .ofPlayer pe => (EvalExpr.evalPlayer g env pe).contains o.owner) &&
+                  EvalExpr.evalObjectPred g env (.live o) sc.pred then
+                kws.findSome? fun | .miracle cs => some cs | _ => none
+              else none
+            | .ruleModifying cond? rm =>
+              if cond?.all (EvalExpr.evalCondition g env) then
+                rm.flatten.findSome? fun
+                  | .play (.grantMiracle who pred cs) =>
+                    if EvalExpr.matchesPlayerFilter g env who p &&
+                        EvalExpr.evalObjectPred g env (.live o) pred then some cs
+                    else none
+                  | _ => none
+              else none
+            | _ => none
+
 def mayPlayFromGraveyard (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   let bc := g.baseCard o
   let kwFace := { bc with keywords := g.currentKeywords o }
@@ -599,9 +697,15 @@ def mayPlayFromGraveyard (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   let hasPlayableEsc :=
     !(g.playableEscapeCosts p o bc).isEmpty ||
       bc.adventure.any (fun adv => !(g.playableEscapeCosts p o adv.toCardDef).isEmpty)
+  let hasPlayableMayhem :=
+    !(g.playableMayhemCosts p o bc).isEmpty
+  let hasSelfGyExtra :=
+    !(g.selfGraveyardExtraCosts p o bc).isEmpty
   o.zone == .graveyard p && o.owner == p && isDiscardableCard o &&
     (hasPlayableFb ||
       hasPlayableEsc ||
+      hasPlayableMayhem ||
+      hasSelfGyExtra ||
       (g.effectiveBeamMeUpCost? p o).isSome ||
       (g.isLand o && g.controlsPlayLandsFromGraveyard p) ||
       g.controlsStaticPlayFromZone p o .graveyard)
