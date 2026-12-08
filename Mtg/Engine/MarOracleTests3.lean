@@ -166,7 +166,43 @@ cast `Sword of Fire and Ice` from exile spending any color of mana. -/
   let agentCanCastExiled :=
     onBattlefield gCastSw "Sword of Fire and Ice" &&
     (namedPermanent gCastSw "Sword of Fire and Ice").controller == some ⟨0⟩
-  agentControlsSearch && exiledNotInHand && agentCanCastExiled
+  let lastSearch (g : Game) : Option (PlayerId × PlayerId × Array ObjectId) :=
+    g.events.findSomeRev? fun e =>
+      match e.change with
+      | .rules (.player (.searched searcher libOwner found)) => some (searcher, libOwner, found)
+      | _ => none
+  -- Both finding and declining under Opposition Agent record `⟨1⟩` (the searching opponent)
+  -- as the searcher, not `⟨0⟩` (the controller making choices for them) (CR 701.23 / ruling 3053).
+  let foundEventOk := lastSearch gPicked == some (⟨1⟩, ⟨1⟩, #[swInLib.id])
+  let gDeclined := Idle.settle (mustApply gCast ⟨0⟩ .decline) 40
+  let declineEventOk := lastSearch gDeclined == some (⟨1⟩, ⟨1⟩, #[])
+  -- Searching another player's library (e.g. Thada Adel) records `(searcher, libOwner)`
+  -- on both finding and declining, and Opposition Agent does not override another player's library.
+  let gOtherLib := addToLibraryTop g0 swordOfFireAndIce ⟨0⟩
+  let swInP0Lib := (gOtherLib.objects.find? (fun o => o.name == "Sword of Fire and Ice" && o.zone == .library ⟨0⟩)).get!
+  let gCrossStart := gOtherLib.beginLibrarySearchObj ⟨1⟩ (fun o => o.printed.isArtifact) "an artifact card"
+    .hand (libraryOwner? := some ⟨0⟩)
+  let crossSearcherKeepsChoice :=
+    match gCrossStart.pending with
+    | .resolutionChoice p _ => p == ⟨1⟩
+    | _ => false
+  let gCrossFound := Idle.settle (mustApply gCrossStart ⟨1⟩ (.choosePermanents #[swInP0Lib.id])) 40
+  let gCrossDecline := Idle.settle (mustApply gCrossStart ⟨1⟩ .decline) 40
+  let crossEventsOk :=
+    lastSearch gCrossFound == some (⟨1⟩, ⟨0⟩, #[swInP0Lib.id]) &&
+    lastSearch gCrossDecline == some (⟨1⟩, ⟨0⟩, #[])
+  -- Direct 3-role separation (`chooser := ⟨0⟩`, `searcher? := some ⟨1⟩`, `libraryOwner? := some ⟨0⟩`)
+  -- records `(⟨1⟩, ⟨0⟩)` on both non-empty and empty paths without conflating any role.
+  let gRoleFound := gOtherLib.finishLibrarySearch ⟨0⟩ #[swInP0Lib.id] .hand none "an artifact card"
+    (libraryOwner? := some ⟨0⟩) (searcher? := some ⟨1⟩)
+  let gRoleDecline := gOtherLib.finishLibrarySearch ⟨0⟩ #[] .hand none "an artifact card"
+    (libraryOwner? := some ⟨0⟩) (searcher? := some ⟨1⟩)
+  let roleSepOk :=
+    lastSearch gRoleFound == some (⟨1⟩, ⟨0⟩, #[swInP0Lib.id]) &&
+    (gRoleFound.handObjects ⟨1⟩).any (·.name == "Sword of Fire and Ice") &&
+    lastSearch gRoleDecline == some (⟨1⟩, ⟨0⟩, #[])
+  agentControlsSearch && exiledNotInHand && agentCanCastExiled &&
+    foundEventOk && declineEventOk && crossSearcherKeepsChoice && crossEventsOk && roleSepOk
 
 /-! ## 3059–3060 — `Primal Vigor` (symmetric doubling for all players) -/
 

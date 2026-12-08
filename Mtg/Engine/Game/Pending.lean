@@ -339,6 +339,7 @@ inductive ObjectChoiceAction where
       (libraryOwner? : Option PlayerId := none)
       (exileRest : Bool := false) (searchZones : Array ZoneKind := #[.library])
       (exileForController? : Option (PlayerId × Bool) := none)
+      (searcher? : Option PlayerId := none)
   | toHand
   | creaturesToBattlefield
   | landsTappedGainLife (life : Nat)

@@ -753,14 +753,18 @@ def librarySearchBlock (g : Game) (viewer : Option PlayerId := none) : Option St
           ([s!"{who} searches their graveyard for {kind} (library is not shuffled):",
             hint] ++ lines)
       else if canSeeSearch g viewer p then
-        let lib := (g.player p).library
+        let libOwner :=
+          match spec.action with
+          | .finishSearch _ _ _ _ _ lo? _ _ _ s? => lo?.getD (s?.getD p)
+          | _ => p
+        let lib := (g.player libOwner).library
         let handEligible :=
           if isHandOrLib then
-            eligible.filter (fun id => (g.findObject? id).any (·.zone == .hand p))
+            eligible.filter (fun id => (g.findObject? id).any (·.zone == .hand libOwner))
           else #[]
         let gyEligible :=
           if isGyOrLib then
-            eligible.filter (fun id => (g.findObject? id).any (·.zone == .graveyard p))
+            eligible.filter (fun id => (g.findObject? id).any (·.zone == .graveyard libOwner))
           else #[]
         let hint :=
           if eligible.isEmpty then
