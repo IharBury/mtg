@@ -10,10 +10,11 @@ Re-exports `Interpreter.MoveZoneHelpers` alongside `flattenPredAtoms`,
 namespace Mtg.Engine
 namespace Game
 
-private partial def flattenPredAtoms (pred : ObjectPred) : Array ObjectPred :=
+private def flattenPredAtoms (pred : ObjectPred) : Array ObjectPred :=
   match pred with
-  | .all ps => ps.foldl (fun acc p => acc ++ flattenPredAtoms p) #[]
+  | .all ps => ps.attach.foldl (fun acc ⟨p, _⟩ => acc ++ flattenPredAtoms p) #[]
   | p => #[p]
+termination_by sizeOf pred
 
 /-- Recognizes standard nonland (`some false`) and nonland-permanent (`some true`)
 revealed-hand predicates (ignoring redundant `.isKind .card` atoms). Any narrower
@@ -22,7 +23,7 @@ private def standardRevealedHandPred? (pred : ObjectPred) : Option Bool :=
   let atoms := (flattenPredAtoms pred).filter (· != .isKind .card)
   let nonland := ObjectPred.not (.hasType .land)
   let permCard := ObjectPred.isKind .permanentCard
-  if atoms.size == 1 && atoms[0]! == nonland then
+  if atoms.size == 1 && atoms[0]? == some nonland then
     some false
   else if atoms.size == 2 && atoms.contains nonland && atoms.contains permCard then
     some true
@@ -52,16 +53,16 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
       else none
     if let some permanentOnly := stdPerm? then
       let choices := g.revealedHandChoices victim permanentOnly
-      if choices.size == 1 then
+      if h1 : choices.size = 1 then
         let g := g.revealHand victim
-        (g.discardFromHand victim choices[0]! (chooser := some chooser), #[])
+        (g.discardFromHand victim (choices[0]'(by omega)) (chooser := some chooser), #[])
       else
         (g.beginRevealDiscard chooser victim permanentOnly, #[])
     else
       let g := g.revealHand victim
       let handCands := cands.filter fun o => o.zone == .hand victim && isDiscardableCard o
       if handCands.isEmpty || hi == 0 then
-        (g.logMsg s!"{(g.player victim).name} has no matching card to discard", #[])
+        (g.logMsg s!"{g.playerName victim} has no matching card to discard", #[])
       else if handCands.size ≤ lo then
         let discChooser? := if victim == chooser then none else some chooser
         g.withBatchReturn (some cause) fun g =>
@@ -72,9 +73,9 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
         let canDecline := lo == 0
         let discChooser? := if victim == chooser then none else some chooser
         let prompt :=
-          if canDecline then s!"choose up to {hiEff} revealed card(s) from {(g.player victim).name}'s hand to discard, or decline"
-          else if lo == hiEff then s!"choose {lo} revealed card(s) from {(g.player victim).name}'s hand to discard"
-          else s!"choose {lo} to {hiEff} revealed card(s) from {(g.player victim).name}'s hand to discard"
+          if canDecline then s!"choose up to {hiEff} revealed card(s) from {g.playerName victim}'s hand to discard, or decline"
+          else if lo == hiEff then s!"choose {lo} revealed card(s) from {g.playerName victim}'s hand to discard"
+          else s!"choose {lo} to {hiEff} revealed card(s) from {g.playerName victim}'s hand to discard"
         (g.beginResolutionChoice chooser
           (.chooseObjects {
             candidates := handCands.map (·.id)
@@ -87,7 +88,7 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
             liveZone? := uniformLiveZone chooser handCands
             autoResolveOnSingle := lo > 0 && lo == hiEff
           })
-          s!"{(g.player chooser).name} chooses from {(g.player victim).name}'s revealed hand",
+          s!"{g.playerName chooser} chooses from {g.playerName victim}'s revealed hand",
          #[.onObjectsChoice (.moveObjects dest verb { mods with choice? := none } #[] cause discChooser?)])
   | .exile, some (victim, pred) =>
     let stdNonland :=
@@ -100,24 +101,24 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
       let g := g.revealHand victim
       let choices := g.revealedHandChoices victim false
       if choices.isEmpty then
-        (g.logMsg s!"{(g.player victim).name} has no nonland card", #[])
+        (g.logMsg s!"{g.playerName victim} has no nonland card", #[])
       else
         (g.beginResolutionChoice chooser
           (.chooseObjects {
             candidates := choices
-            prompt := s!"choose a nonland card from {(g.player victim).name}'s hand to exile"
+            prompt := s!"choose a nonland card from {g.playerName victim}'s hand to exile"
             policy := .range 1 1 false
             defaultPick := .first 1
             action := .resumeInterp
             subjectPlayer? := some victim
           })
-          s!"{(g.player chooser).name} chooses a nonland card to exile",
+          s!"{g.playerName chooser} chooses a nonland card to exile",
          #[.onObjectsChoice (.exileRevealedHand chooser victim ctx.sourceId cause)])
     else
       let g := g.revealHand victim
       let handCands := cands.filter fun o => o.zone == .hand victim && isDiscardableCard o
       if handCands.isEmpty || hi == 0 then
-        (g.logMsg s!"{(g.player victim).name} has no matching card to exile", #[])
+        (g.logMsg s!"{g.playerName victim} has no matching card to exile", #[])
       else if handCands.size ≤ lo then
         g.withBatchReturn (some cause) fun g =>
           execMoveLoopStep g env ctx (handCands.map (·.id)) dest verb { mods with choice? := none } cause
@@ -125,9 +126,9 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
         let hiEff := min hi handCands.size
         let canDecline := lo == 0
         let prompt :=
-          if canDecline then s!"choose up to {hiEff} revealed card(s) from {(g.player victim).name}'s hand to exile, or decline"
-          else if lo == hiEff then s!"choose {lo} revealed card(s) from {(g.player victim).name}'s hand to exile"
-          else s!"choose {lo} to {hiEff} revealed card(s) from {(g.player victim).name}'s hand to exile"
+          if canDecline then s!"choose up to {hiEff} revealed card(s) from {g.playerName victim}'s hand to exile, or decline"
+          else if lo == hiEff then s!"choose {lo} revealed card(s) from {g.playerName victim}'s hand to exile"
+          else s!"choose {lo} to {hiEff} revealed card(s) from {g.playerName victim}'s hand to exile"
         (g.beginResolutionChoice chooser
           (.chooseObjects {
             candidates := handCands.map (·.id)
@@ -139,7 +140,7 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
             liveZone? := uniformLiveZone chooser handCands
             autoResolveOnSingle := lo > 0 && lo == hiEff
           })
-          s!"{(g.player chooser).name} chooses from {(g.player victim).name}'s revealed hand",
+          s!"{g.playerName chooser} chooses from {g.playerName victim}'s revealed hand",
          #[.onObjectsChoice (.moveObjects dest verb { mods with choice? := none } #[] cause)])
   | _, _ =>
     let cands := cands.filter fun o =>
@@ -150,7 +151,7 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
       | some own =>
         let revNames := String.intercalate ", " (cands.toList.map g.name)
         (g.record (GameEvent.revealed g.turnNumber own (cands.map GameObject.id) (cause := some cause))).logMsg
-          s!"{(g.player own).name} reveals {revNames}"
+          s!"{g.playerName own} reveals {revNames}"
       | none => g
     if cands.isEmpty || hi == 0 then (g, #[])
     else if cands.size ≤ lo then
@@ -174,7 +175,7 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
           liveZone? := uniformLiveZone chooser cands
           autoResolveOnSingle := lo > 0 && lo == hiEff
         })
-        s!"{(g.player chooser).name} chooses from the revealed cards",
+        s!"{g.playerName chooser} chooses from the revealed cards",
        #[.onObjectsChoice (.moveObjects dest verb { mods with choice? := none } #[] cause)])
 
 @[noinline] private def execMoveZoneDiscardChoice (g : Game) (env : EvalEnv) (ctx : InterpCtx)
@@ -189,9 +190,9 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
     | .player pe => (EvalExpr.evalPlayer g env pe).filter g.stillInGame
   if ch.atRandom then
     if cands.isEmpty || hi == 0 then
-      (g.logMsg s!"{(g.player chooser).name} has no card to discard", #[])
-    else if cands.size == 1 then
-      (g.discardFromHandRandomly chooser cands[0]!.id, #[])
+      (g.logMsg s!"{g.playerName chooser} has no card to discard", #[])
+    else if h1 : cands.size = 1 then
+      (g.discardFromHandRandomly chooser (cands[0]'(by omega)).id, #[])
     else
       let remCont : Array InterpCont :=
         if hi > 1 then
@@ -217,7 +218,7 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
         (.discardCards lo hi none (some objs) ch.filter? ch.extremeMetric?)
         none ordered #[]])
   else if cands.isEmpty then
-    (g.logMsg s!"{(g.player chooser).name} has no card to discard", #[])
+    (g.logMsg s!"{g.playerName chooser} has no card to discard", #[])
   else if cands.size ≤ lo then
     let handOwner? : Option PlayerId := cands[0]?.bind fun o =>
       match o.zone with | .hand q => some q | _ => none
@@ -248,7 +249,7 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
         liveZone? := uniformLiveZone chooser cands
         autoResolveOnSingle := lo > 0 && lo == hiEff
       })
-      s!"{(g.player chooser).name} chooses card(s) to discard",
+      s!"{g.playerName chooser} chooses card(s) to discard",
      #[.onObjectsChoice (.moveObjects dest verb { mods with choice? := none } #[] cause discChooser?)])
 
 @[noinline] private def execMoveZoneSacrificeChoice (g : Game)
@@ -268,9 +269,9 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
     | _ => false
   if cands.isEmpty || hi == 0 then
     if isCreatureSac then
-      (g.logMsg s!"{(g.player chooser).name} has no creature to sacrifice", #[])
+      (g.logMsg s!"{g.playerName chooser} has no creature to sacrifice", #[])
     else
-      (g.logMsg s!"{(g.player chooser).name} has no permanent to sacrifice", #[])
+      (g.logMsg s!"{g.playerName chooser} has no permanent to sacrifice", #[])
   else if ch.extremeMetric?.isNone && lo == 1 && hi == 1 && cands.all (g.isCreature ·) &&
       cands.size == (g.sacrificeCreatureChoices chooser).size then
     (g.beginSacrificeCreature chooser, #[])
@@ -291,7 +292,7 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
         liveZone? := some .battlefield
         autoResolveOnSingle := true
       })
-      s!"{(g.player chooser).name} has creatures tied for least power and chooses one to sacrifice", #[])
+      s!"{g.playerName chooser} has creatures tied for least power and chooses one to sacrifice", #[])
   else
     let hiEff := min hi cands.size
     let canDecline := lo == 0
@@ -311,7 +312,7 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
         liveZone? := some .battlefield
         autoResolveOnSingle := lo > 0 && lo == hiEff
       })
-      s!"{(g.player chooser).name} chooses permanent(s) to sacrifice",
+      s!"{g.playerName chooser} chooses permanent(s) to sacrifice",
      #[.onObjectsChoice (.sacrificeObjects chooser cause)])
 
 @[noinline] private def execMoveZoneGeneralChoice (g : Game) (env : EvalEnv) (ctx : InterpCtx)
@@ -321,7 +322,7 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
   if ch.invertSelection && verb == .destroy then
     let ids := cands.map (·.id)
     (g.offerCardChoice chooser ids hi .keepDestroyRest
-      s!"{(g.player chooser).name} chooses up to {hi} creatures to keep" (cause := some cause), #[])
+      s!"{g.playerName chooser} chooses up to {hi} creatures to keep" (cause := some cause), #[])
   else if dest == .battlefield .controller && !cands.isEmpty &&
       chooser == ctx.controller && lo == 0 && !mods.tapped && !moveModsHasExtraEnterMods mods &&
       cands.all (fun o => o.zone == .hand chooser && g.isCreature o) then
@@ -329,7 +330,7 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
     if cardIds.isEmpty then (g, #[])
     else
       (g.offerCardChoice chooser cardIds hi .creaturesToBattlefield
-        s!"{(g.player chooser).name} may put creature cards from their hand onto the battlefield"
+        s!"{g.playerName chooser} may put creature cards from their hand onto the battlefield"
         (cause := some cause), #[])
   else if dest == .library .owner .bottom && verb == .put &&
       !cands.isEmpty && !isFiltered && lo == hi && lo > 0 && !mods.shuffleAfter &&
@@ -338,7 +339,7 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
     if cnt == 0 then (g, #[])
     else
       ((g.change (.pending (.putOnBottom chooser cnt))).logMsg
-        s!"{(g.player chooser).name} puts a card from their hand on the bottom of their library", #[])
+        s!"{g.playerName chooser} puts a card from their hand on the bottom of their library", #[])
   else
     let cands := cands.filter fun o =>
       match o.zone with | .hand _ | .graveyard _ => isDiscardableCard o | _ => true
@@ -391,7 +392,7 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
           liveZone? := uniformLiveZone chooser cands
           autoResolveOnSingle := lo > 0 && lo == hiEff
         })
-        s!"{(g.player chooser).name} chooses object(s)",
+        s!"{g.playerName chooser} chooses object(s)",
        #[.onObjectsChoice (.moveObjects dest verb { mods with choice? := none } linkedExileSrcIds cause)])
 
 @[noinline] private def resolveMoveZoneDirectTargets (g : Game) (env : EvalEnv) (ctx : InterpCtx)
@@ -486,7 +487,7 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
       | .topOfLibrary whoExpr _, .exile =>
         if mods.grantPlayPerm?.isSome then
           (EvalExpr.evalPlayer g env whoExpr).foldl (fun g p =>
-            g.logMsg s!"{(g.player p).name} has no cards in their library to exile") g
+            g.logMsg s!"{g.playerName p} has no cards in their library to exile") g
         else g
       | .target slotIdx, _ =>
         if ctx.targets[slotIdx]?.isSome then
@@ -495,13 +496,15 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
       | .inZones (.handOf whoExpr) _, .graveyard =>
         if verb == .discard then
           (EvalExpr.evalPlayer g env whoExpr).foldl (fun g p =>
-            g.logMsg s!"{(g.player p).name} discards 0 card(s)") g
+            g.logMsg s!"{g.playerName p} discards 0 card(s)") g
         else g
       | _, _ => g
     (g, #[])
-  else if objs == .triggerSubject && dest == .hand .owner &&
-      targets.size == 1 && targets[0]!.printed.isToken then
-    (g.logMsg s!"{g.name targets[0]!} ceases to exist", #[])
+  else if h1tok : objs == .triggerSubject && dest == .hand .owner &&
+      targets.size == 1 && (targets[0]?.any (·.printed.isToken)) then
+    match targets[0]? with
+    | some t0 => (g.logMsg s!"{g.name t0} ceases to exist", #[])
+    | none => (g, #[])
   else if objs == .linkedExile .this && dest == .battlefield .owner && verb == .put then
     (g.withBatch (some cause) fun g =>
       g.returnLinkedExileLoop (targets.map (·.id)) (cause := some cause), #[])
@@ -578,8 +581,8 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
       (g, #[.afterImmediateFlickerStartReturn items mods exileAtEndStep briefLog cause])
     else
       startImmediateFlickerReturnBatch g ctx items mods exileAtEndStep briefLog cause
-  else if targets.size == 1 then
-    let o := targets[0]!
+  else if h1 : targets.size = 1 then
+    let o := targets[0]'(by omega)
     match dest with
     | .library _ _ true =>
       let (g, cont?) := moveOneObject g env ctx o dest verb mods cause
@@ -594,10 +597,13 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
     match dest with
     | .library whose .bottomRandom false =>
       let ids := targets.map (·.id)
-      let dstP := resolveDestPlayer g env targets[0]! whose
-      (g.requestOrderInto ids (.library dstP)
-        s!"{(g.player dstP).name} puts those cards on the bottom of their library in a random order"
-        (cause := some cause), #[])
+      match targets[0]? with
+      | some t0 =>
+        let dstP := resolveDestPlayer g env t0 whose
+        (g.requestOrderInto ids (.library dstP)
+          s!"{g.playerName dstP} puts those cards on the bottom of their library in a random order"
+          (cause := some cause), #[])
+      | none => (g, #[])
     | _ =>
       g.withBatchReturn (some cause) fun g =>
         execMoveLoopStep g env ctx (targets.map (·.id)) dest verb mods cause
@@ -613,7 +619,7 @@ def execMoveZone (g : Game) (ctx : InterpCtx) (objs : ObjectExpr) (dest : DestZo
     let pids := EvalExpr.evalPlayer g env whoExpr
     let g' :=
       if pids.isEmpty then g
-      else if pids.size == 1 then g.mill pids[0]! n (cause := some cause)
+      else if h1 : pids.size = 1 then g.mill (pids[0]'(by omega)) n (cause := some cause)
       else g.millOpponentsOnly pids n (cause := some cause)
     (g', #[])
   | _, _, _ =>

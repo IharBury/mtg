@@ -126,18 +126,21 @@ private def collectInZonesCandidates (ops : CharacteristicOps) (st : Game) (env 
         if ownerOk o then acc := acc.push (.live o)
     | .library =>
       for p in owners do
-        for oid in (st.player p).library do
-          if let some o := st.findObject? oid then acc := acc.push (.live o)
+        if let some pl := st.findPlayer? p then
+          for oid in pl.library do
+            if let some o := st.findObject? oid then acc := acc.push (.live o)
     | .hand =>
       for p in owners do
-        for oid in (st.player p).hand do
-          if let some o := st.findObject? oid then
-            if Game.isDiscardableCard o then acc := acc.push (.live o)
+        if let some pl := st.findPlayer? p then
+          for oid in pl.hand do
+            if let some o := st.findObject? oid then
+              if Game.isDiscardableCard o then acc := acc.push (.live o)
     | .graveyard =>
       for p in owners do
-        for oid in (st.player p).graveyard do
-          if let some o := st.findObject? oid then
-            if Game.isDiscardableCard o then acc := acc.push (.live o)
+        if let some pl := st.findPlayer? p then
+          for oid in pl.graveyard do
+            if let some o := st.findObject? oid then
+              if Game.isDiscardableCard o then acc := acc.push (.live o)
     | .outside =>
       let outs := st.zoneObjects .outside
       if !outs.isEmpty then
@@ -150,14 +153,15 @@ private def collectTopOfLibrary (st : Game) (owners : Array PlayerId) (n : Nat) 
     Array ObjectView := Id.run do
   let mut out : Array ObjectView := #[]
   for p in owners do
-    let lib := (st.player p).library
-    let takeN := min n lib.size
-    for h : k in [0:takeN] do
-      have hk : k < takeN := h.upper
-      have hle : takeN ≤ lib.size := Nat.min_le_right n lib.size
-      let idx := lib.size - 1 - k
-      if let some o := st.findObject? (lib[idx]'(by omega)) then
-        out := out.push (.live o)
+    if let some pl := st.findPlayer? p then
+      let lib := pl.library
+      let takeN := min n lib.size
+      for h : k in [0:takeN] do
+        have hk : k < takeN := h.upper
+        have hle : takeN ≤ lib.size := Nat.min_le_right n lib.size
+        let idx := lib.size - 1 - k
+        if let some o := st.findObject? (lib[idx]'(by omega)) then
+          out := out.push (.live o)
   return out
 
 private def evalCostPaidObjects (ops : CharacteristicOps) (g st : Game) (env : EvalEnv) :
@@ -253,9 +257,9 @@ private def countSacrificedWith (st : Game) (env : EvalEnv)
     (env : EvalEnv) (st : Game) (p : PlayerId) (pred : PlayerPred) : Bool :=
   match pred with
   | .any => true
-  | .hasDesignation .citysBlessing => (st.player p).citysBlessing
-  | .hasDesignation .enduringStory => (st.player p).enduringStory
-  | .isMonarch => (st.player p).isMonarch
+  | .hasDesignation .citysBlessing => (st.findPlayer? p).any (·.citysBlessing)
+  | .hasDesignation .enduringStory => (st.findPlayer? p).any (·.enduringStory)
+  | .isMonarch => (st.findPlayer? p).any (·.isMonarch)
   | .isActivePlayer => st.activePlayer == p
   | .isDefendingPlayer => (evalDefendingPlayer ops g env).contains p
   | .isSeat idx => p.idx == idx
@@ -265,7 +269,9 @@ private def countSacrificedWith (st : Game) (env : EvalEnv)
     | none => true
   | .mostLifeAmongOpponents =>
     let opps := st.livingOpponents env.controller
-    opps.any (·.id == p) && opps.all fun q => (st.player p).life ≥ q.life
+    match st.findPlayer? p with
+    | some pl => opps.any (·.id == p) && opps.all fun q => pl.life ≥ q.life
+    | none => false
   | _ => false
 
 @[noinline] private def evalPlayerLeaf (ops : CharacteristicOps) (g : Game)
@@ -276,7 +282,7 @@ private def countSacrificedWith (st : Game) (env : EvalEnv)
   | .defendingPlayer => evalDefendingPlayer ops g env
   | .monarch =>
     let ordered := st.playersInOrderFrom st.activePlayer (fun pl => st.stillInGame pl.id)
-    ordered.filter fun p => (st.player p).isMonarch
+    ordered.filter fun p => (st.findPlayer? p).any (·.isMonarch)
   | .target slot =>
     (env.targetSlots[slot]?.getD #[]).filterMap fun
       | .player p => if st.stillInGame p then some p else none
@@ -455,7 +461,9 @@ private def viewBlockingAnyIn (v : ObjectView) (atkIds : Array ObjectId) : Bool 
     | some c => (viewColorsWith ops st v).contains c
     | none => false
   | .hasColor .commanderIdentity =>
-    let pl := st.player env.controller
+    match st.findPlayer? env.controller with
+    | none => false
+    | some pl =>
     if !pl.hasCommander then false
     else
       let cols := viewColorsWith ops st v

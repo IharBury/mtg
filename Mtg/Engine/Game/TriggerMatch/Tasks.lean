@@ -668,5 +668,61 @@ def appendDepartedManyToTasks (g : Game) (dep : Array PlayerId) : Game :=
 def hasWaitingTriggers (g : Game) : Bool :=
   !g.waitingTriggers.isEmpty
 
+/-! ### Composable Tier-A `HasObject` & `HasPlayer` Lemmas -/
+
+theorem change_materializeObject_hasObject (g : Game) (obj : GameObject)
+    (libPos : Option LibraryPosition := none) (isInitial : Bool := true) :
+    (g.change (.materializeObject obj libPos isInitial)).HasObject obj.id := by
+  unfold change applyEngineEvent
+  dsimp only [GameEvent.change]
+  exact applyChange_materializeObject_hasObject ..
+
+theorem change_materializeObject_preserves_hasObject (g : Game) (obj : GameObject)
+    (libPos : Option LibraryPosition) (isInitial : Bool) (id : ObjectId) (h : g.HasObject id) :
+    (g.change (.materializeObject obj libPos isInitial)).HasObject id := by
+  unfold change applyEngineEvent
+  dsimp only [GameEvent.change]
+  exact applyChange_materializeObject_preserves_hasObject _ _ _ _ _ id ((g.pushEvent_hasObject_iff _ id).mpr h)
+
+theorem change_logMsg_hasObject_iff (g : Game) (msg : String) (id : ObjectId) :
+    (g.change (.logMsg msg)).HasObject id ↔ g.HasObject id := by
+  unfold change applyEngineEvent
+  dsimp only [GameEvent.change]
+  rw [applyChange_logMsg_hasObject_iff, pushEvent_hasObject_iff]
+
+theorem logMsg_hasObject_iff (g : Game) (msg : String) (id : ObjectId) :
+    (g.logMsg msg).HasObject id ↔ g.HasObject id :=
+  g.change_logMsg_hasObject_iff msg id
+
+theorem change_logMsg_hasPlayer_iff (g : Game) (msg : String) (p : PlayerId) :
+    (g.change (.logMsg msg)).HasPlayer p ↔ g.HasPlayer p := by
+  unfold change applyEngineEvent
+  dsimp only [GameEvent.change]
+  rw [applyChange_logMsg_hasPlayer_iff]
+  exact Iff.rfl
+
+theorem logMsg_hasPlayer_iff (g : Game) (msg : String) (p : PlayerId) :
+    (g.logMsg msg).HasPlayer p ↔ g.HasPlayer p :=
+  g.change_logMsg_hasPlayer_iff msg p
+
+theorem change_pending_hasObject_iff (g : Game) (pend : Pending) (id : ObjectId) :
+    (g.change (.pending pend)).HasObject id ↔ g.HasObject id := by
+  unfold change applyEngineEvent
+  dsimp only [GameEvent.change]
+  rw [applyChange_pending_hasObject_iff, pushEvent_hasObject_iff]
+
+theorem change_pending_hasPlayer_iff (g : Game) (pend : Pending) (p : PlayerId) :
+    (g.change (.pending pend)).HasPlayer p ↔ g.HasPlayer p := by
+  unfold change applyEngineEvent
+  dsimp only [GameEvent.change]
+  rw [applyChange_pending_hasPlayer_iff]
+  exact Iff.rfl
+
+theorem change_nextEffectId_hasObject_iff (g : Game) (n : Nat) (id : ObjectId) :
+    (g.change (.nextEffectId n)).HasObject id ↔ g.HasObject id := by
+  unfold change applyEngineEvent
+  dsimp only [GameEvent.change]
+  rw [applyChange_nextEffectId_hasObject_iff, pushEvent_hasObject_iff]
+
 end Game
 end Mtg.Engine

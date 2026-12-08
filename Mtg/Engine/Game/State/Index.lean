@@ -438,5 +438,344 @@ termination_by evs.size - i
 def rebuildEvents (ix : StateIndex) (evs : Array GameEvent) : StateIndex :=
   rebuildEventsLoop ix.clearEventCaches evs 0
 
+/-! ### Composable Tier-A Object-Lookup & Preservation Lemmas -/
+
+private local instance instLawfulBEqObjectIdTI : LawfulBEq ObjectId where
+  eq_of_beq {a b} h := by
+    cases a; cases b
+    rename_i r1 r2
+    change (r1 == r2) = true at h
+    exact congrArg ObjectId.mk (beq_iff_eq.mp h)
+  rfl {a} := by
+    cases a with
+    | mk r => exact beq_self_eq_true r
+
+private local instance instLawfulHashableObjectIdTI : LawfulHashable ObjectId where
+  hash_eq {a b} h := by rw [eq_of_beq h]
+
+private theorem setSlot_get_aux (slots : Array Nat) (raw val k : Nat) :
+    (if h : k < (setSlot slots raw val).size then (setSlot slots raw val)[k] else 0) =
+      if k = raw then val else (if h : k < slots.size then slots[k] else 0) := by
+  unfold setSlot
+  split
+  · rename_i hlt
+    by_cases hk : k < slots.size
+    · simp only [Array.size_set, hk, ↓reduceDIte, Array.getElem_set]
+      by_cases hkr : k = raw
+      · subst hkr; simp
+      · have hrk : raw ≠ k := fun h => hkr h.symm
+        simp [hkr, hrk]
+    · have hkr : k ≠ raw := fun h => hk (h ▸ hlt)
+      simp [hk, hkr]
+  · rename_i hge
+    split
+    · rename_i hv0
+      have hv : val = 0 := beq_iff_eq.mp hv0
+      by_cases hkr : k = raw
+      · subst hkr; simp [hge, hv]
+      · simp [hkr]
+    · dsimp only
+      have hsz : (slots ++ Array.replicate (raw + 1 - slots.size) 0).size = raw + 1 := by
+        simp; omega
+      by_cases hkr : k = raw
+      · subst hkr
+        have hklt : k < (slots ++ Array.replicate (k + 1 - slots.size) 0).size := by omega
+        simp only [Array.size_set, hklt, ↓reduceDIte, Array.getElem_set_self, ↓reduceIte]
+      · by_cases hk : k < raw + 1
+        · have hklt : k < (slots ++ Array.replicate (raw + 1 - slots.size) 0).size := by omega
+          have hrk : raw ≠ k := fun h => hkr h.symm
+          simp only [Array.size_set, hklt, ↓reduceDIte, Array.getElem_set, hrk, ↓reduceIte, hkr,
+            Array.getElem_append]
+          by_cases hks : k < slots.size
+          · simp [hks]
+          · simp [hks]
+        · have hklt : ¬(k < (slots ++ Array.replicate (raw + 1 - slots.size) 0).size) := by omega
+          have hks : ¬(k < slots.size) := by omega
+          simp only [Array.size_set, hklt, ↓reduceDIte, hkr, ↓reduceIte, hks]
+
+private theorem findObjIdx?_of_lt_cap_ti (ix : StateIndex) (id : ObjectId)
+    (hcap : id.raw < stateIndexSlotCap) :
+    ix.findObjIdx? id =
+      let v := if h : id.raw < ix.objSlots.size then ix.objSlots[id.raw] else 0
+      if v == 0 then none else some (v - 1) := by
+  unfold findObjIdx?
+  simp only [hcap, ↓reduceIte]
+  split <;> rfl
+
+theorem setObjIdx_findObjIdx?_self (ix : StateIndex) (id : ObjectId) (idx? : Option Nat) :
+    (ix.setObjIdx id idx?).findObjIdx? id = idx? := by
+  by_cases hcap : id.raw < stateIndexSlotCap
+  · rw [findObjIdx?_of_lt_cap_ti _ _ hcap]
+    unfold setObjIdx
+    simp only [hcap, ↓reduceIte]
+    have hget := setSlot_get_aux ix.objSlots id.raw (match idx? with | some i => i + 1 | none => 0) id.raw
+    simp only [↓reduceIte] at hget
+    rw [hget]
+    cases idx? <;> simp
+  · unfold setObjIdx findObjIdx?
+    simp only [hcap, ↓reduceIte]
+    cases idx? <;> simp
+
+theorem setObjIdx_findObjIdx?_ne (ix : StateIndex) (id q : ObjectId) (idx? : Option Nat)
+    (hne : q ≠ id) :
+    (ix.setObjIdx id idx?).findObjIdx? q = ix.findObjIdx? q := by
+  have hrawNe : q.raw ≠ id.raw := by
+    intro h
+    apply hne
+    cases q; cases id
+    exact congrArg ObjectId.mk h
+  by_cases hcapId : id.raw < stateIndexSlotCap
+  · by_cases hcapQ : q.raw < stateIndexSlotCap
+    · rw [findObjIdx?_of_lt_cap_ti _ _ hcapQ, findObjIdx?_of_lt_cap_ti _ _ hcapQ]
+      unfold setObjIdx
+      simp only [hcapId, ↓reduceIte]
+      have hget := setSlot_get_aux ix.objSlots id.raw (match idx? with | some i => i + 1 | none => 0) q.raw
+      simp only [hrawNe, ↓reduceIte] at hget
+      rw [hget]
+    · unfold setObjIdx findObjIdx?
+      simp only [hcapId, hcapQ, ↓reduceIte]
+  · by_cases hcapQ : q.raw < stateIndexSlotCap
+    · unfold setObjIdx findObjIdx?
+      cases idx? <;> simp [hcapId, hcapQ]
+    · unfold setObjIdx findObjIdx?
+      cases idx? with
+      | none =>
+        simp only [hcapId, hcapQ, ↓reduceIte, Std.HashMap.get?_erase]
+        have hbeq : (id == q) = false := by
+          cases h : (id == q) with
+          | false => rfl
+          | true => exact absurd (eq_of_beq h).symm hne
+        simp [hbeq]
+      | some i =>
+        simp only [hcapId, hcapQ, ↓reduceIte, Std.HashMap.get?_insert]
+        have hbeq : (id == q) = false := by
+          cases h : (id == q) with
+          | false => rfl
+          | true => exact absurd (eq_of_beq h).symm hne
+        simp [hbeq]
+
+theorem addZoneId_objFields (ix : StateIndex) (id : ObjectId) (z : Zone) :
+    (ix.addZoneId id z).objCount = ix.objCount ∧
+    (ix.addZoneId id z).objSlots = ix.objSlots ∧
+    (ix.addZoneId id z).objOverflow = ix.objOverflow := by
+  cases z <;> exact ⟨rfl, rfl, rfl⟩
+
+theorem removeZoneId_objFields (ix : StateIndex) (id : ObjectId) (z : Zone) :
+    (ix.removeZoneId id z).objCount = ix.objCount ∧
+    (ix.removeZoneId id z).objSlots = ix.objSlots ∧
+    (ix.removeZoneId id z).objOverflow = ix.objOverflow := by
+  cases z <;> exact ⟨rfl, rfl, rfl⟩
+
+theorem recordEvent_objFields (ix : StateIndex) (e : GameEvent) (evIdx : Nat) :
+    (ix.recordEvent e evIdx).objCount = ix.objCount ∧
+    (ix.recordEvent e evIdx).objSlots = ix.objSlots ∧
+    (ix.recordEvent e evIdx).objOverflow = ix.objOverflow := by
+  unfold recordEvent
+  dsimp only
+  have h1 : ∀ (ix1 : StateIndex),
+      ix1.objCount = ix.objCount → ix1.objSlots = ix.objSlots → ix1.objOverflow = ix.objOverflow →
+      (if evIdx == 0 then
+        { ix1 with
+          turnRanges := (Array.replicate (e.turn + 1) (0, 0)).set e.turn (0, 1) (by simp)
+          turnsMonotonic := true, maxRecordedTurn := e.turn, indexedEventsSize := 1 }
+      else if ix1.turnsMonotonic && e.turn >= ix1.maxRecordedTurn then
+        if e.turn == ix1.maxRecordedTurn then
+          { ix1 with
+            turnRanges :=
+              if h : e.turn < ix1.turnRanges.size then
+                let (lo, _) := ix1.turnRanges[e.turn]
+                ix1.turnRanges.set e.turn (lo, evIdx + 1) h
+              else
+                let grown := ix1.turnRanges ++ Array.replicate (e.turn + 1 - ix1.turnRanges.size) (0, 0)
+                grown.set e.turn (evIdx, evIdx + 1) (by simp [grown]; omega)
+            indexedEventsSize := evIdx + 1 }
+        else
+          { ix1 with
+            turnRanges :=
+              if h : e.turn < ix1.turnRanges.size then
+                ix1.turnRanges.set e.turn (evIdx, evIdx + 1) h
+              else
+                let grown := ix1.turnRanges ++ Array.replicate (e.turn + 1 - ix1.turnRanges.size) (0, 0)
+                grown.set e.turn (evIdx, evIdx + 1) (by simp [grown]; omega)
+            maxRecordedTurn := e.turn, indexedEventsSize := evIdx + 1 }
+      else
+        { ix1 with turnsMonotonic := false, indexedEventsSize := evIdx + 1 }).objCount = ix.objCount ∧
+      (if evIdx == 0 then
+        { ix1 with
+          turnRanges := (Array.replicate (e.turn + 1) (0, 0)).set e.turn (0, 1) (by simp)
+          turnsMonotonic := true, maxRecordedTurn := e.turn, indexedEventsSize := 1 }
+      else if ix1.turnsMonotonic && e.turn >= ix1.maxRecordedTurn then
+        if e.turn == ix1.maxRecordedTurn then
+          { ix1 with
+            turnRanges :=
+              if h : e.turn < ix1.turnRanges.size then
+                let (lo, _) := ix1.turnRanges[e.turn]
+                ix1.turnRanges.set e.turn (lo, evIdx + 1) h
+              else
+                let grown := ix1.turnRanges ++ Array.replicate (e.turn + 1 - ix1.turnRanges.size) (0, 0)
+                grown.set e.turn (evIdx, evIdx + 1) (by simp [grown]; omega)
+            indexedEventsSize := evIdx + 1 }
+        else
+          { ix1 with
+            turnRanges :=
+              if h : e.turn < ix1.turnRanges.size then
+                ix1.turnRanges.set e.turn (evIdx, evIdx + 1) h
+              else
+                let grown := ix1.turnRanges ++ Array.replicate (e.turn + 1 - ix1.turnRanges.size) (0, 0)
+                grown.set e.turn (evIdx, evIdx + 1) (by simp [grown]; omega)
+            maxRecordedTurn := e.turn, indexedEventsSize := evIdx + 1 }
+      else
+        { ix1 with turnsMonotonic := false, indexedEventsSize := evIdx + 1 }).objSlots = ix.objSlots ∧
+      (if evIdx == 0 then
+        { ix1 with
+          turnRanges := (Array.replicate (e.turn + 1) (0, 0)).set e.turn (0, 1) (by simp)
+          turnsMonotonic := true, maxRecordedTurn := e.turn, indexedEventsSize := 1 }
+      else if ix1.turnsMonotonic && e.turn >= ix1.maxRecordedTurn then
+        if e.turn == ix1.maxRecordedTurn then
+          { ix1 with
+            turnRanges :=
+              if h : e.turn < ix1.turnRanges.size then
+                let (lo, _) := ix1.turnRanges[e.turn]
+                ix1.turnRanges.set e.turn (lo, evIdx + 1) h
+              else
+                let grown := ix1.turnRanges ++ Array.replicate (e.turn + 1 - ix1.turnRanges.size) (0, 0)
+                grown.set e.turn (evIdx, evIdx + 1) (by simp [grown]; omega)
+            indexedEventsSize := evIdx + 1 }
+        else
+          { ix1 with
+            turnRanges :=
+              if h : e.turn < ix1.turnRanges.size then
+                ix1.turnRanges.set e.turn (evIdx, evIdx + 1) h
+              else
+                let grown := ix1.turnRanges ++ Array.replicate (e.turn + 1 - ix1.turnRanges.size) (0, 0)
+                grown.set e.turn (evIdx, evIdx + 1) (by simp [grown]; omega)
+            maxRecordedTurn := e.turn, indexedEventsSize := evIdx + 1 }
+      else
+        { ix1 with turnsMonotonic := false, indexedEventsSize := evIdx + 1 }).objOverflow = ix.objOverflow := by
+    intro ix1 h1 h2 h3
+    split <;> try (exact ⟨h1, h2, h3⟩)
+    split <;> try (exact ⟨h1, h2, h3⟩)
+    split <;> exact ⟨h1, h2, h3⟩
+  apply h1
+  · split <;> try rfl
+    split <;> rfl
+  · split <;> try rfl
+    split <;> rfl
+  · split <;> try rfl
+    split <;> rfl
+
+private theorem rebuildEventsLoop_objFields (cur : StateIndex) (evs : Array GameEvent) (i : Nat) :
+    (rebuildEventsLoop cur evs i).objCount = cur.objCount ∧
+    (rebuildEventsLoop cur evs i).objSlots = cur.objSlots ∧
+    (rebuildEventsLoop cur evs i).objOverflow = cur.objOverflow := by
+  unfold rebuildEventsLoop
+  split
+  · have hstep := recordEvent_objFields cur evs[i] i
+    have ih := rebuildEventsLoop_objFields (cur.recordEvent evs[i] i) evs (i + 1)
+    exact ⟨ih.1.trans hstep.1, ih.2.1.trans hstep.2.1, ih.2.2.trans hstep.2.2⟩
+  · exact ⟨rfl, rfl, rfl⟩
+termination_by evs.size - i
+
+theorem rebuildEvents_objFields (ix : StateIndex) (evs : Array GameEvent) :
+    (ix.rebuildEvents evs).objCount = ix.objCount ∧
+    (ix.rebuildEvents evs).objSlots = ix.objSlots ∧
+    (ix.rebuildEvents evs).objOverflow = ix.objOverflow :=
+  rebuildEventsLoop_objFields ix.clearEventCaches evs 0
+
+private theorem rebuildObjectsLoop_findObjIdx?_isSome (ix : StateIndex) (objs : Array GameObject)
+    (i : Nat) (slots : Array Nat) (overflow : Std.HashMap ObjectId Nat)
+    (bf stk ex cmd ant out : Array ObjectId)
+    (hmax : ∀ k (hk : k < objs.size), objs[k].id.raw < stateIndexSlotCap → objs[k].id.raw < slots.size)
+    (id : ObjectId)
+    (hpre : (if id.raw < stateIndexSlotCap then
+              if h : id.raw < slots.size then slots[id.raw] ≠ 0 else False
+            else (overflow.get? id).isSome = true) ∨
+            ∃ (k : Nat) (hk : k < objs.size), i ≤ k ∧ objs[k].id = id) :
+    ((rebuildObjectsLoop ix objs i slots overflow bf stk ex cmd ant out hmax).findObjIdx? id).isSome = true := by
+  unfold rebuildObjectsLoop
+  split
+  · rename_i hi
+    dsimp only
+    let o := objs[i]
+    let slots' :=
+      if hcap : o.id.raw < stateIndexSlotCap then
+        slots.set o.id.raw (i + 1) (hmax i hi hcap)
+      else slots
+    let overflow' :=
+      if o.id.raw < stateIndexSlotCap then overflow
+      else overflow.insert o.id i
+    have hpre' : (if id.raw < stateIndexSlotCap then
+                    if h : id.raw < slots'.size then slots'[id.raw] ≠ 0 else False
+                  else (overflow'.get? id).isSome = true) ∨
+                  ∃ (k : Nat) (hk : k < objs.size), i + 1 ≤ k ∧ objs[k].id = id := by
+      by_cases heq : o.id = id
+      · left
+        subst heq
+        by_cases hcap : o.id.raw < stateIndexSlotCap
+        · have hlt : o.id.raw < slots.size := hmax i hi hcap
+          simp only [hcap, ↓reduceIte, slots', ↓reduceDIte, Array.size_set, hlt,
+            Array.getElem_set_self]
+          omega
+        · simp [hcap, overflow']
+      · rcases hpre with hcur | ⟨k, hk, hik, hkid⟩
+        · left
+          have hrawNe : o.id.raw ≠ id.raw := fun hr => heq (by
+            cases h1 : o.id with | mk r1 =>
+            cases h2 : id with | mk r2 =>
+            rw [h1, h2] at hr
+            exact congrArg ObjectId.mk hr)
+          by_cases hcap : id.raw < stateIndexSlotCap
+          · simp only [hcap, ↓reduceIte] at hcur ⊢
+            by_cases hcapO : o.id.raw < stateIndexSlotCap
+            · simp only [slots', hcapO, ↓reduceDIte, Array.size_set]
+              split at hcur
+              · rename_i hlt
+                simp only [hlt, ↓reduceDIte, Array.getElem_set, hrawNe, ↓reduceIte]
+                exact hcur
+              · exact False.elim hcur
+            · simp only [slots', hcapO, ↓reduceDIte]
+              exact hcur
+          · simp only [hcap, ↓reduceIte] at hcur ⊢
+            by_cases hcapO : o.id.raw < stateIndexSlotCap
+            · simp only [overflow', hcapO, ↓reduceIte]
+              exact hcur
+            · have hbeq : (o.id == id) = false := by
+                cases hb : (o.id == id) with
+                | false => rfl
+                | true => exact absurd (eq_of_beq hb) heq
+              simp only [overflow', hcapO, ↓reduceIte, Std.HashMap.get?_insert, hbeq, ↓reduceIte]
+              exact hcur
+        · by_cases hki : k = i
+          · subst hki; exact absurd hkid heq
+          · right; exact ⟨k, hk, by omega, hkid⟩
+    cases o.zone <;> exact rebuildObjectsLoop_findObjIdx?_isSome ix objs (i + 1) slots' overflow' _ _ _ _ _ _ _ id hpre'
+  · rename_i hge
+    unfold findObjIdx?
+    dsimp only
+    rcases hpre with hcur | ⟨k, hk, hik, _⟩
+    · by_cases hcap : id.raw < stateIndexSlotCap
+      · simp only [hcap, ↓reduceIte] at hcur ⊢
+        split at hcur
+        · rename_i hlt
+          simp only [hlt, ↓reduceDIte]
+          have hbeq : (slots[id.raw] == 0) = false := by
+            cases hb : (slots[id.raw] == 0) with
+            | false => rfl
+            | true => exact absurd (beq_iff_eq.mp hb) hcur
+          simp [hbeq]
+        · exact False.elim hcur
+      · simp only [hcap, ↓reduceIte] at hcur ⊢
+        exact hcur
+    · omega
+termination_by objs.size - i
+
+theorem rebuildObjects_findObjIdx?_isSome_of_mem (ix : StateIndex) (objs : Array GameObject)
+    (id : ObjectId) (hex : ∃ (k : Nat) (hk : k < objs.size), objs[k].id = id) :
+    ((ix.rebuildObjects objs).findObjIdx? id).isSome = true := by
+  unfold rebuildObjects
+  obtain ⟨k, hk, hkid⟩ := hex
+  exact rebuildObjectsLoop_findObjIdx?_isSome ix objs 0 _ _ _ _ _ _ _ _ _ id
+    (Or.inr ⟨k, hk, Nat.zero_le k, hkid⟩)
+
 end StateIndex
 end Mtg.Engine

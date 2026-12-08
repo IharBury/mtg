@@ -371,7 +371,7 @@ def isRingBearer (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   if o.isLkiSnapshot then
     (o.lkiLayer6.map (·.ringBearer)).getD false && o.controller == some p
   else
-    o.isOnBattlefield && (g.player p).ringBearerId == some o.id && g.controlledBy o p
+    o.isOnBattlefield && (g.findPlayer? p).any (·.ringBearerId == some o.id) && g.controlledBy o p
 
 /-- Whether `o` is any player's Ring-bearer (CR 701.54a). -/
 def isAnyRingBearer (g : Game) (o : GameObject) : Bool :=
@@ -379,7 +379,7 @@ def isAnyRingBearer (g : Game) (o : GameObject) : Bool :=
   else if !o.isOnBattlefield then false
   else
     match g.controllerOf o with
-    | some p => (g.player p).ringBearerId == some o.id
+    | some p => (g.findPlayer? p).any (·.ringBearerId == some o.id)
     | none => false
 
 /-- Whether `o` is a non-token, non-copy card that can legally be discarded
@@ -395,8 +395,9 @@ def isCastableObject (o : GameObject) : Bool :=
 /-- Object IDs of cards in `p`'s hand that can legally be discarded, excluding
 bounced tokens and non-card copies awaiting SBAs (CR 108.2b / 111.7–8 / 704.5d–e). -/
 def discardableHandIds (g : Game) (p : PlayerId) : Array ObjectId :=
-  (g.player p).hand.filter fun id =>
-    (g.findObject? id).any isDiscardableCard
+  match g.findPlayer? p with
+  | some pl => pl.hand.filter fun id => (g.findObject? id).any isDiscardableCard
+  | none => #[]
 
 
 -- Layer 3: Text-changing effects (CR 612 / 613.1c / 613.7 / 613.8)

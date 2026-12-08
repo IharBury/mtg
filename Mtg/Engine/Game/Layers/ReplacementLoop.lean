@@ -344,9 +344,9 @@ def resolveAttackDestination (g : Game) (p : PlayerId) (defender : Option Player
     else .ok d
   | some d =>
     if d == p then throw "cannot attack yourself"
-    else if !g.stillInGame d then throw s!"{(g.player d).name} has already lost"
+    else if !g.stillInGame d then throw s!"{g.playerName d} has already lost"
     else if !(g.livingOpponents p).any (fun pl => pl.id == d) then
-      throw s!"{(g.player d).name} is not an opponent"
+      throw s!"{g.playerName d} is not an opponent"
     else .ok d
 
 def nextLivingGo (g : Game) (p : PlayerId) (k : Nat) : PlayerId :=
@@ -422,7 +422,9 @@ def canSeeAs (g : Game) (viewer whose : PlayerId) : Bool :=
 /-- Cards in `whose` hand that `viewer` may look at. -/
 def visibleHand (g : Game) (viewer whose : PlayerId) : Array GameObject :=
   if g.canSeeAs viewer whose then
-    (g.player whose).hand.filterMap (fun id => g.findObject? id)
+    match g.findPlayer? whose with
+    | some pl => pl.hand.filterMap (fun id => g.findObject? id)
+    | none => #[]
   else #[]
 
 /-- Controlling a player does not let you look at their sideboard

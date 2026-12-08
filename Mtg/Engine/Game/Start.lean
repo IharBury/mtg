@@ -14,22 +14,57 @@ namespace Mtg.Engine
 
 namespace Start
 
-def seatTeamSize (seats : Array Seat) (seatIdx : Nat) : Nat := Id.run do
-  let n := seats.size
-  if seatIdx ≥ n then return 1
-  if !seats.any (·.teammate.isSome) then return 1
-  let linked (a b : Nat) : Bool :=
-    a < n && b < n && a != b &&
-      (seats[a]!.teammate == some ⟨b⟩ || seats[b]!.teammate == some ⟨a⟩)
-  let mut team : Array Nat := #[seatIdx]
-  let mut idx := 0
-  while idx < team.size do
-    let u := team[idx]!
-    for v in [0:n] do
-      if !team.contains v && linked u v then
-        team := team.push v
-    idx := idx + 1
-  return team.size
+private def seatsLinked (seats : Array Seat) (a b : Nat) : Bool :=
+  if ha : a < seats.size then
+    if hb : b < seats.size then
+      a != b && (seats[a].teammate == some ⟨b⟩ || seats[b].teammate == some ⟨a⟩)
+    else false
+  else false
+
+private def seatTeamExpand (seats : Array Seat) (u : Nat) (team : Array Nat) : Array Nat :=
+  (Array.range seats.size).foldl (fun acc v =>
+    if !acc.contains v && seatsLinked seats u v then acc.push v else acc) team
+
+private theorem seatTeamExpand_size_ge (seats : Array Seat) (u : Nat) (team : Array Nat) :
+    team.size ≤ (seatTeamExpand seats u team).size := by
+  unfold seatTeamExpand
+  rw [← Array.foldl_toList]
+  generalize (Array.range seats.size).toList = xs
+  induction xs generalizing team with
+  | nil => exact Nat.le_refl _
+  | cons v rest ih =>
+    simp only [List.foldl_cons]
+    refine Nat.le_trans ?_ (ih _)
+    split <;> simp
+
+private def seatTeamSizeLoop (seats : Array Seat) (team : Array Nat) (idx fuel : Nat) : Array Nat :=
+  match fuel with
+  | 0 => team
+  | fuel' + 1 =>
+    if hidx : idx < team.size then
+      seatTeamSizeLoop seats (seatTeamExpand seats team[idx] team) (idx + 1) fuel'
+    else team
+
+private theorem seatTeamSizeLoop_size_ge (seats : Array Seat) (team : Array Nat) (idx fuel : Nat) :
+    team.size ≤ (seatTeamSizeLoop seats team idx fuel).size := by
+  induction fuel generalizing team idx with
+  | zero => exact Nat.le_refl _
+  | succ fuel' ih =>
+    unfold seatTeamSizeLoop
+    split
+    · exact Nat.le_trans (seatTeamExpand_size_ge seats _ team) (ih _ _)
+    · exact Nat.le_refl _
+
+def seatTeamSize (seats : Array Seat) (seatIdx : Nat) : Nat :=
+  if seatIdx ≥ seats.size || !seats.any (·.teammate.isSome) then 1
+  else (seatTeamSizeLoop seats #[seatIdx] 0 (seats.size + 1)).size
+
+theorem seatTeamSize_pos (seats : Array Seat) (seatIdx : Nat) :
+    1 ≤ seatTeamSize seats seatIdx := by
+  unfold seatTeamSize
+  split
+  · exact Nat.le_refl 1
+  · exact seatTeamSizeLoop_size_ge seats #[seatIdx] 0 (seats.size + 1)
 
 def materializeSeat (g : Game) (seatIdx : Nat) (seat : Seat) (teamSize : Nat := 1) :
     Except String Game := do
@@ -67,17 +102,11 @@ def materializeSeat (g : Game) (seatIdx : Nat) (seat : Seat) (teamSize : Nat := 
     teammate := seat.teammate
   }
   let g := g.change (.addPlayer player)
-  return Id.run do
-    let mut g := g
-    for card in seat.deck do
-      let (g', _) := g.allocObject card pid (.library pid)
-      g := g'
-    for cmd in seat.commanders do
-      let (g', _) := g.allocObject cmd pid .command (isCommander := true)
-      g := g'
-    return g
+  let g := seat.deck.foldl (fun g card => (g.allocObject card pid (.library pid)).1) g
+  let g := seat.commanders.foldl (fun g cmd => (g.allocObject cmd pid .command (isCommander := true)).1) g
+  return g
 
-private def startAfterSeats (cfg : StartConfig) (g : Game) : Game × Rng :=
+def startAfterSeats (cfg : StartConfig) (g : Game) : Game × Rng :=
   let rng0 := Rng.ofSeed cfg.seed
   let hrng0 : rng0.state ≠ 0 := Rng.ofSeed_ne_zero cfg.seed
   -- Determine starting player (CR 103.1).
@@ -98,17 +127,20 @@ private def startAfterSeats (cfg : StartConfig) (g : Game) : Game × Rng :=
           g.players.foldl (fun reps pl =>
             if reps.any (fun rep => rep == pl.id || g.areTeammates rep pl.id) then reps
             else reps.push pl.id) #[]
-        let sp : PlayerId := teamFirstSeats[nextRes.2.toNat % teamFirstSeats.size]!
+        let sp : PlayerId :=
+          if hreps : 0 < teamFirstSeats.size then
+            teamFirstSeats[nextRes.2.toNat % teamFirstSeats.size]'(Nat.mod_lt _ hreps)
+          else ⟨0⟩
         let g1 := g.changes #[.startingPlayer sp, .priority sp]
         let g1 := g1.logMsg s!"Rules: {Mtg.Engine.Rules.identification}"
-        let g1 := g1.logMsg s!"Starting player: {g1.player sp |>.name}"
+        let g1 := g1.logMsg s!"Starting player: {g1.playerName sp}"
         (⟨nextRes.1, Rng.next_ne_zero rng0 hrng0⟩, g1.continueOpeningShuffles 0)
     | some i =>
       let startIdx := i % g.players.size
       let sp : PlayerId := ((g.teamMembers ⟨startIdx⟩).find? g.stillInGame).getD ⟨startIdx⟩
       let g1 := g.changes #[.startingPlayer sp, .priority sp]
       let g1 := g1.logMsg s!"Rules: {Mtg.Engine.Rules.identification}"
-      let g1 := g1.logMsg s!"Starting player: {g1.player sp |>.name}"
+      let g1 := g1.logMsg s!"Starting player: {g1.playerName sp}"
       (⟨rng0, hrng0⟩, g1.continueOpeningShuffles 0)
   if cfg.norandom then
     (g1, rng1.1)
@@ -128,11 +160,16 @@ private theorem startAfterSeats_rng_ne_zero (cfg : StartConfig) (g : Game) :
       exact Rng.ofSeed_ne_zero cfg.seed
   · exact Game.resolvePendingRandom_ne_zero _ _ _
 
-private def materializeAllSeats (cfg : StartConfig) (g : Game) : Except String Game := do
-  let mut g := g
-  for i in [0:cfg.seats.size] do
-    g ← materializeSeat g i cfg.seats[i]! (teamSize := seatTeamSize cfg.seats i)
-  return g
+def materializeAllSeatsLoop (cfg : StartConfig) (g : Game) (i : Nat) : Except String Game :=
+  if hi : i < cfg.seats.size then
+    match materializeSeat g i cfg.seats[i] (teamSize := seatTeamSize cfg.seats i) with
+    | .ok g' => materializeAllSeatsLoop cfg g' (i + 1)
+    | .error e => .error e
+  else .ok g
+termination_by cfg.seats.size - i
+
+def materializeAllSeats (cfg : StartConfig) (g : Game) : Except String Game :=
+  materializeAllSeatsLoop cfg g 0
 
 def startWithRng (cfg : StartConfig) : Except String (Game × Rng) := do
   if cfg.seats.size < 2 then

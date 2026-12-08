@@ -560,7 +560,7 @@ def canPaySpellCostFromSources (g : Game) (p : PlayerId) (spellObj : GameObject)
         isCommander := spellObj.isCommander } none
   let sources :=
     ((g.manaSources p).filter (fun (src, _) => !excludeIds.contains src.id)).toList
-  g.canPayFromSources (g.player p).manaPool cost sources spend (prop? := prop?)
+  g.canPayFromSources (((g.findPlayer? p).map (·.manaPool)).getD {}) cost sources spend (prop? := prop?)
 
 /-- Multi-choice `canPayFromSources` counterpart of `canPayAnnouncedAdditional`:
 whether `p` can satisfy `o`'s mandatory behold/sacrifice/discard-or-pay-generic
@@ -596,7 +596,7 @@ def canPayAbilityCostFromSources (g : Game) (p : PlayerId) (o : GameObject)
       (forSource? := if isTurnFaceUp then none else some o.id)
   let sources :=
     ((g.manaSources p).filter (fun (src, _) => !excludeIds.contains src.id)).toList
-  g.canPayFromSources (g.player p).manaPool cost sources spend (prop? := prop?)
+  g.canPayFromSources (((g.findPlayer? p).map (·.manaPool)).getD {}) cost sources spend (prop? := prop?)
 
 /-- Shared Morph face-down cast legality check (CR 702.37a,c / 708.2) parameterized
 by the caller's cost-affordability predicate `canPay morphObj perm?`. -/
@@ -737,7 +737,7 @@ def maxAffordableX (g : Game) (p : PlayerId) (cost : ManaCost)
     | none => excludeIds
   let rawSources := (g.manaSources p).filter (fun (src, _) => !ids.contains src.id)
   let effSpend := g.withSpendAsAnyColor p spend (forSource? := prop?.bind (·.sourceId))
-  let pool := (g.player p).manaPool
+  let pool := ((g.findPlayer? p).map (·.manaPool)).getD {}
   maxAffordableXFrom g pool rawSources cost effSpend costForX? prop?
 
 end Game

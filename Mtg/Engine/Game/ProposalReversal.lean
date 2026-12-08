@@ -105,7 +105,7 @@ def reverseToProposalCheckpointCore?With (g : Game) (drain : TrampolineDrain)
     let mut depReplacementPending : Bool := false
     let mut depPausedBatch? : Option BatchId := none
     for idx in [0:slice.size] do
-      let ev := slice[idx]!
+      let some ev := slice[idx]? | continue
       if firstDepIdx?.any (idx ≥ ·) then
         match ev with
         | .rules _ (.player (.lost p ..)) _ _ =>
@@ -285,17 +285,21 @@ def reverseToProposalCheckpointCore?With (g : Game) (drain : TrampolineDrain)
         let (ia, ist) := markIrrev act? st? irrevActs irrevStIdxs
         irrevActs := ia; irrevStIdxs := ist
       | .rules _ (.player (.manaAdded p added)) _ _ =>
-        if h : p.idx < pools.size then
-          let curPool := pools[p.idx]
-          pools := pools.set! p.idx (curPool ++ added.map (·, act?))
+        let curPools := pools
+        if h : p.idx < curPools.size then
+          let curPool := curPools[p.idx]'h
+          pools := curPools.set p.idx (curPool ++ added.map (·, act?)) h
       | .rules _ (.player (.manaSpent p spent _)) _ _ =>
-        if h : p.idx < pools.size then
-          let mut curPool := pools[p.idx]
+        let curPools := pools
+        if h : p.idx < curPools.size then
+          let mut curPool := curPools[p.idx]'h
           for mu in spent do
-            match curPool.findIdx? (fun (u', _) => u' == mu) with
+            let snap := curPool
+            match hkFind : snap.findIdx? (fun (u', _) => u' == mu) with
             | some k =>
-              let (_, prodAct?) := curPool[k]!
-              curPool := curPool.eraseIdx! k
+              have hk : k < snap.size := (Array.findIdx?_eq_some_iff_getElem.mp hkFind).1
+              let (_, prodAct?) := snap[k]'hk
+              curPool := snap.eraseIdx k hk
               match act?, prodAct? with
               | some cAct, some pAct =>
                 if cAct != pAct && !deps.contains (cAct, pAct) then
@@ -308,15 +312,16 @@ def reverseToProposalCheckpointCore?With (g : Game) (drain : TrampolineDrain)
                   if pAct < cAct && pKind == .manaAbility (some srcId) && !deps.contains (cAct, pAct) then
                     deps := deps.push (cAct, pAct)
               | _, _ => pure ()
-          pools := pools.set! p.idx curPool
+          pools := curPools.set p.idx curPool h
       | .rules _ (.player (.manaEmptied p _ keptColorless)) _ _ =>
-        if h : p.idx < pools.size then
-          let curPool := pools[p.idx]
+        let curPools := pools
+        if h : p.idx < curPools.size then
+          let curPool := curPools[p.idx]'h
           let nextPool :=
             if keptColorless then
               curPool.map (fun (u', tag) => ({ u' with mana := .colorless }, tag))
             else #[]
-          pools := pools.set! p.idx nextPool
+          pools := curPools.set p.idx nextPool h
       | _ => pure ()
   -- Transitively close `irrevActs` over upstream mana dependencies.
   let mut changed := true
@@ -392,7 +397,8 @@ def reverseToProposalCheckpointCore?With (g : Game) (drain : TrampolineDrain)
     return gAcc
   let findEarliestIdx (g0 : Game) (target : BatchId) : Nat := Id.run do
     for i in [0:g0.events.size] do
-      match g0.events[i]! with
+      let some ev := g0.events[i]? | continue
+      match ev with
       | .engine _ (.pauseBatch bid ..) _ =>
         if bid == target then return i
       | e =>

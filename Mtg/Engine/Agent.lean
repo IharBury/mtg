@@ -819,7 +819,9 @@ def choose (g : Game) (actor : PlayerId) : Option Action :=
     | .assignCombatDamage _ _ => some (.assignCombatDamage #[])
     | .chooseLegend q name ids =>
       let liveIds := g.validLegendChoiceIds q name ids
-      some (.keepLegend (defaultLegendToKeep g (if liveIds.isEmpty then ids else liveIds)))
+      let pool := if liveIds.isEmpty then ids else liveIds
+      if h : 0 < pool.size then some (.keepLegend (defaultLegendToKeep g pool h))
+      else none
     | .chooseTriggerToStack q =>
       some (.stackTriggers (defaultTriggerSourceIds g q))
     | .payWard _ _ cost chosen => chooseWard g p cost chosen

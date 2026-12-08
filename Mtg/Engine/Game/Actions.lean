@@ -13,7 +13,7 @@ resolution helpers that return owned creatures or destroy the rest.
 namespace Mtg.Engine
 namespace Game
 
-private def applyActionFor (g : Game) (p : PlayerId) : Action → Except String Game
+def applyActionFor (g : Game) (p : PlayerId) : Action → Except String Game
   | .pass => g.pass p
   | .playLand id =>
     match g.pending with
@@ -255,6 +255,8 @@ def applyAction (g : Game) (caller : PlayerId) (action : Action) : Except String
   | .supplyOrder ids => return (← g.supplyOrder ids)
   | .supplyIndex i => return (← g.supplyIndex i)
   | _ =>
+    if g.over then
+      throw "The game is over"
     let p ←
       match g.rawActor with
       | some whose =>
@@ -262,7 +264,7 @@ def applyAction (g : Game) (caller : PlayerId) (action : Action) : Except String
         else
           match g.controllingPlayerOf? whose with
           | some ctrl =>
-            throw s!"{(g.player ctrl).name} controls {(g.player whose).name} and makes their choices (CR 724.5)"
+            throw s!"{g.playerName ctrl} controls {g.playerName whose} and makes their choices (CR 724.5)"
           | none => pure caller
       | none => pure caller
     applyActionFor g p action
@@ -285,7 +287,7 @@ def apply (g : Game) (p : PlayerId) (a : Action) : Except String Game := do
   return g
 
 def handObjects (g : Game) (p : PlayerId) : Array GameObject :=
-  (g.player p).hand.filterMap (fun id => g.findObject? id)
+  (((g.findPlayer? p).map (·.hand)).getD #[]).filterMap (fun id => g.findObject? id)
 
 end Game
 end Mtg.Engine

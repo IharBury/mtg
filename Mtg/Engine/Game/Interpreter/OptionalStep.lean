@@ -41,43 +41,45 @@ namespace Game
     (whoExpr : PlayerExpr) (chooser : PlayerId) (cost : CostSpec)
     (onYes onNo : Instruction) (maxTimes : Nat) (picks : Array CostPick) :
     Game × InterpState :=
-  let pick := picks[0]!
-  let restPicks := picks.extract 1 picks.size
-  let need := pick.count
-  let isSingleDiscardDraw :=
-    picks.size == 1 && need == 1 && onNo == .noop && maxTimes == 1 && cost.bindVar?.isNone &&
-      chooser == ctx.controller &&
-      (match pick with | .custom (.discard _ .hand) => true | _ => false) &&
-      (match onYes with | .player (.drawCards .you (.const _)) => true | _ => false)
-  if isSingleDiscardDraw then
-    let n := match onYes with | .player (.drawCards _ (.const k)) => k.toNat | _ => 1
-    (g.beginMayDiscardDraw chooser n, { ctx, queue, pc, stack })
-  else
-    let cands := g.costPickCandidates chooser ctx.sourceId pick
-    if cands.size ≥ need && g.costPicksPayable chooser ctx.sourceId picks then
-      let isSacArtOrDisc := cost == CostSpec.sacrificeArtifactOrDiscardCard
-      let isOrPick := match pick with | .custom (.or _) => true | _ => false
-      let isDiscPick := match pick with | .custom (.discard ..) => true | _ => false
-      let stack1 := (if pc < queue.size then stack.push (.seqRest queue pc) else stack).push
-        (.afterOptionalCost whoExpr cost onYes onNo g.events.size (maxTimes - 1))
-      let g1 := g.beginResolutionChoice chooser
-        (.chooseObjects {
-          candidates := cands
-          prompt := s!"may {pick.phrase}, or decline"
-          policy := .costPick pick ctx.sourceId (canDecline := true)
-          defaultPick := if isSacArtOrDisc then .agentArtifactOrLastHand else .decline
-          action := .payPickThen pick .noop ctx.sourceId restPicks 1
-          acceptSacrificeAlias := pick.isBfSacRemoval || isOrPick
-          acceptDiscardAlias := isDiscPick || isOrPick
-          liveZone? := if pick.isBfSacRemoval && !isOrPick then some .battlefield else none
-        })
-        s!"{(g.player chooser).name} may {pick.phrase}"
-      (g1, { ctx, queue := #[], pc := 0, stack := stack1 })
-    else if onNo != .noop then
-      let stack1 := if pc < queue.size then stack.push (.seqRest queue pc) else stack
-      (g, { ctx, queue := #[onNo], pc := 0, stack := stack1 })
+  match picks[0]? with
+  | none => (g, { ctx, queue, pc, stack })
+  | some pick =>
+    let restPicks := picks.extract 1 picks.size
+    let need := pick.count
+    let isSingleDiscardDraw :=
+      picks.size == 1 && need == 1 && onNo == .noop && maxTimes == 1 && cost.bindVar?.isNone &&
+        chooser == ctx.controller &&
+        (match pick with | .custom (.discard _ .hand) => true | _ => false) &&
+        (match onYes with | .player (.drawCards .you (.const _)) => true | _ => false)
+    if isSingleDiscardDraw then
+      let n := match onYes with | .player (.drawCards _ (.const k)) => k.toNat | _ => 1
+      (g.beginMayDiscardDraw chooser n, { ctx, queue, pc, stack })
     else
-      (g, { ctx, queue, pc, stack })
+      let cands := g.costPickCandidates chooser ctx.sourceId pick
+      if cands.size ≥ need && g.costPicksPayable chooser ctx.sourceId picks then
+        let isSacArtOrDisc := cost == CostSpec.sacrificeArtifactOrDiscardCard
+        let isOrPick := match pick with | .custom (.or _) => true | _ => false
+        let isDiscPick := match pick with | .custom (.discard ..) => true | _ => false
+        let stack1 := (if pc < queue.size then stack.push (.seqRest queue pc) else stack).push
+          (.afterOptionalCost whoExpr cost onYes onNo g.events.size (maxTimes - 1))
+        let g1 := g.beginResolutionChoice chooser
+          (.chooseObjects {
+            candidates := cands
+            prompt := s!"may {pick.phrase}, or decline"
+            policy := .costPick pick ctx.sourceId (canDecline := true)
+            defaultPick := if isSacArtOrDisc then .agentArtifactOrLastHand else .decline
+            action := .payPickThen pick .noop ctx.sourceId restPicks 1
+            acceptSacrificeAlias := pick.isBfSacRemoval || isOrPick
+            acceptDiscardAlias := isDiscPick || isOrPick
+            liveZone? := if pick.isBfSacRemoval && !isOrPick then some .battlefield else none
+          })
+          s!"{g.playerName chooser} may {pick.phrase}"
+        (g1, { ctx, queue := #[], pc := 0, stack := stack1 })
+      else if onNo != .noop then
+        let stack1 := if pc < queue.size then stack.push (.seqRest queue pc) else stack
+        (g, { ctx, queue := #[onNo], pc := 0, stack := stack1 })
+      else
+        (g, { ctx, queue, pc, stack })
 
 @[noinline] private def stepInterpOptionalWithCost (g : Game) (ctx : InterpCtx)
     (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)
@@ -89,11 +91,11 @@ namespace Game
     if !g.stillInGame chooser then (g, { ctx, queue, pc, stack })
     else
       let bfMatches := ((g.permanentsOf chooser).filter (fun o => g.hasSubtype o sub)).map (·.id)
-      let handMatches := (g.player chooser).hand.filter fun id =>
+      let handMatches := (((g.findPlayer? chooser).map (·.hand)).getD #[]).filter fun id =>
         (g.findObject? id).any fun o => isDiscardableCard o && g.hasSubtype o sub
       let cands := bfMatches ++ handMatches
       if cands.isEmpty then
-        let g1 := g.logMsg s!"{(g.player chooser).name} does not behold a {sub}"
+        let g1 := g.logMsg s!"{g.playerName chooser} does not behold a {sub}"
         if onNo != .noop then
           let stack1 := if pc < queue.size then stack.push (.seqRest queue pc) else stack
           (g1, { ctx, queue := #[onNo], pc := 0, stack := stack1 })
@@ -110,7 +112,7 @@ namespace Game
             defaultPick := .first 1
             action := .resumeInterp
           })
-          s!"{(g.player chooser).name} may behold a {sub}"
+          s!"{g.playerName chooser} may behold a {sub}"
         (g1, { ctx, queue := #[], pc := 0, stack := stack1 })
   | [.forage] =>
     if !g.stillInGame chooser then (g, { ctx, queue, pc, stack })
@@ -124,7 +126,7 @@ namespace Game
       let canExile := (g.costPickCandidates chooser ctx.sourceId exilePick).size ≥ 3
       let canSacFood := (g.costPickCandidates chooser ctx.sourceId sacFoodPick).size ≥ 1
       if !canExile && !canSacFood then
-        let g1 := g.logMsg s!"{(g.player chooser).name} can't forage"
+        let g1 := g.logMsg s!"{g.playerName chooser} can't forage"
         if onNo != .noop then
           let stack1 := if pc < queue.size then stack.push (.seqRest queue pc) else stack
           (g1, { ctx, queue := #[onNo], pc := 0, stack := stack1 })
@@ -144,7 +146,7 @@ namespace Game
         let prompt := "may forage: exile three cards from your graveyard (mode 1), sacrifice a Food (mode 2), or decline (mode 3)"
         let g1 := g.beginResolutionChoice chooser
           (.chooseOption (.mode (.interp false "forage" none false 2) #[0, 1, 2] prompt))
-          s!"{(g.player chooser).name} may forage"
+          s!"{g.playerName chooser} may forage"
         (g1, { ctx, queue := #[], pc := 0, stack := stack1 })
   | [.mana mc] =>
     let isUltron := match onYes with
@@ -169,16 +171,16 @@ namespace Game
     let declLog? : Option String :=
       if isRefl then some "The cost isn't paid. The reflexive ability doesn't trigger."
       else if isExtort then some "Extort is not paid"
-      else if isUltron then some s!"{(g.player chooser).name} doesn't pay {mc}"
+      else if isUltron then some s!"{g.playerName chooser} doesn't pay {mc}"
       else none
     let prompt :=
       if isExtort then "may pay {W/B} (extort)"
       else if isDraw1Gen then s!"may pay {shown} to draw a card"
       else s!"may pay {shown}{timesStr}"
     let logMsg :=
-      if isExtort then s!"{(g.player chooser).name} may pay \{W/B} (extort)"
-      else if isDraw1Gen then s!"{(g.player chooser).name} may pay {shown} to draw a card"
-      else s!"{(g.player chooser).name} may pay {shown}{timesStr}"
+      if isExtort then s!"{g.playerName chooser} may pay \{W/B} (extort)"
+      else if isDraw1Gen then s!"{g.playerName chooser} may pay {shown} to draw a card"
+      else s!"{g.playerName chooser} may pay {shown}{timesStr}"
     openOptionalBoolPrompt g ctx queue pc stack whoExpr chooser prompt logMsg onYes onNo
       (some cost) maxTimes defAns { declineLog? := declLog? } (useAfterCost := true)
   | [.tapSelf] =>
@@ -188,7 +190,7 @@ namespace Game
         let srcName := g.effectSourceName (some sid)
         openOptionalBoolPrompt g ctx queue pc stack whoExpr chooser
           s!"may tap {srcName} (accept), or decline"
-          s!"{(g.player chooser).name} may tap {srcName}" onYes onNo
+          s!"{g.playerName chooser} may tap {srcName}" onYes onNo
           (some cost) 1 .decline
           { liveOnBattlefield := #[sid], untappedSource? := some sid } (useAfterCost := true)
       else (g, { ctx, queue, pc, stack })
@@ -199,7 +201,7 @@ namespace Game
       if src.isOnBattlefield && src.status.plusOnePlusOne > 0 then
         openOptionalBoolPrompt g ctx queue pc stack whoExpr chooser
           s!"may remove a +1/+1 counter from {g.name src} (accept), or decline"
-          s!"{(g.player chooser).name} may remove a +1/+1 counter from {g.name src}" onYes onNo
+          s!"{g.playerName chooser} may remove a +1/+1 counter from {g.name src}" onYes onNo
           (some cost) 1 .decline
           { liveOnBattlefield := #[src.id], counterOnSource? := some (src.id, .plusOnePlusOne) }
           (useAfterCost := true)
@@ -215,14 +217,14 @@ namespace Game
       let maxLife : Nat :=
         if g.lifeLocked chooser || g.lifeCantChange chooser then 0
         else
-          let life := (g.player chooser).life
+          let life := ((g.findPlayer? chooser).map (·.life)).getD 0
           if life > 0 then life.toNat else 0
       let cause := interpCause g ctx
       let stack1 := (if pc < queue.size then stack.push (.seqRest queue pc) else stack).push
         (.payAnyLifeStep chooser onYes onNo cause)
       let g1 := g.beginResolutionChoice chooser
         (.chooseOption (.payLifeAmount maxLife s!"may pay any amount of life (0 to {maxLife})"))
-        s!"{(g.player chooser).name} may pay any amount of life"
+        s!"{g.playerName chooser} may pay any amount of life"
       (g1, { ctx, queue := #[], pc := 0, stack := stack1 })
   | [.payLife amtExpr] =>
     let n := (EvalExpr.evalValue g env amtExpr).toNat
@@ -234,16 +236,16 @@ namespace Game
       let frozenCost : CostSpec := { cost with items := #[.payLife (.const (Int.ofNat n))] }
       let declLog? : Option String :=
         if isKingpin then some "The Kingpin's cost wasn't paid"
-        else some s!"{(g.player chooser).name} declines to pay {n} life"
+        else some s!"{g.playerName chooser} declines to pay {n} life"
       let logMsg :=
         if isKingpin then s!"You may pay {n} life"
-        else s!"{(g.player chooser).name} may pay {n} life"
+        else s!"{g.playerName chooser} may pay {n} life"
       openOptionalBoolPrompt g ctx queue pc stack whoExpr chooser
         s!"may pay {n} life (accept), or decline" logMsg onYes onNo
         (some frozenCost) maxTimes .decline { declineLog? := declLog? } (useAfterCost := true)
     else
       let g1 := g.logMsg (if isKingpin then "The Kingpin's cost wasn't paid"
-        else s!"{(g.player chooser).name} declines to pay {n} life")
+        else s!"{g.playerName chooser} declines to pay {n} life")
       if onNo != .noop then
         let stack1 := if pc < queue.size then stack.push (.seqRest queue pc) else stack
         (g1, { ctx, queue := #[onNo], pc := 0, stack := stack1 })
@@ -255,7 +257,7 @@ namespace Game
           (g.graveyardCardsNamed chooser "Sphinx's Approach").size ≥ 4 then
         openOptionalBoolPrompt g ctx queue pc stack whoExpr chooser
           "may exile Sphinx's Approach and four cards named Sphinx's Approach from your graveyard (accept), or decline"
-          s!"{(g.player chooser).name} may exile Sphinx's Approach and four cards named Sphinx's Approach"
+          s!"{g.playerName chooser} may exile Sphinx's Approach and four cards named Sphinx's Approach"
           onYes onNo (some cost) 1 .accept {} (useAfterCost := true)
       else (g, { ctx, queue, pc, stack })
     | none => (g, { ctx, queue, pc, stack })
@@ -278,7 +280,7 @@ namespace Game
       else
         openOptionalBoolPrompt g ctx queue pc stack whoExpr chooser
           s!"may pay {cost.toNotation} (accept), or decline"
-          s!"{(g.player chooser).name} may pay {cost.toNotation}" onYes onNo
+          s!"{g.playerName chooser} may pay {cost.toNotation}" onYes onNo
           (some cost) maxTimes .decline {} (useAfterCost := true)
 
 private def pushHandPutBindCont (g : Game) (ctx : InterpCtx) (stack : Array InterpCont)
@@ -315,7 +317,7 @@ private def pushHandPutBindCont (g : Game) (ctx : InterpCtx) (stack : Array Inte
         lo ≤ 1 && hi == 1 && ch.filter?.isNone && ch.extremeMetric?.isNone &&
           !ch.revealFirst && !ch.invertSelection && !ch.atRandom
   if isPlainSingleHandPut then
-    let eligible := (g.player chooser).hand.filter fun id =>
+    let eligible := (((g.findPlayer? chooser).map (·.hand)).getD #[]).filter fun id =>
       (g.findObject? id).any fun o => isDiscardableCard o && EvalExpr.evalObjectPred g env (.live o) pred
     if eligible.isEmpty then
       if onNo != .noop then
@@ -330,9 +332,9 @@ private def pushHandPutBindCont (g : Game) (ctx : InterpCtx) (stack : Array Inte
         else if isArt then "may put an artifact card from your hand onto the battlefield, or decline"
         else "may put a matching card from your hand onto the battlefield, or decline"
       let logMsg :=
-        if isLand && mods.tapped then s!"{(g.player chooser).name} may put a land card from their hand onto the battlefield tapped"
-        else if isArt then s!"{(g.player chooser).name} may put an artifact card from their hand onto the battlefield"
-        else s!"{(g.player chooser).name} may put a card from their hand onto the battlefield"
+        if isLand && mods.tapped then s!"{g.playerName chooser} may put a land card from their hand onto the battlefield tapped"
+        else if isArt then s!"{g.playerName chooser} may put an artifact card from their hand onto the battlefield"
+        else s!"{g.playerName chooser} may put a card from their hand onto the battlefield"
       let g1 := g.beginResolutionChoice chooser
         (.chooseObjects {
           candidates := eligible
@@ -346,7 +348,7 @@ private def pushHandPutBindCont (g : Game) (ctx : InterpCtx) (stack : Array Inte
         logMsg
       (g1, { ctx, queue := #[], pc := 0, stack := stack1 })
   else
-    let handObjs0 := (g.player chooser).hand.filterMap fun id =>
+    let handObjs0 := (((g.findPlayer? chooser).map (·.hand)).getD #[]).filterMap fun id =>
       (g.findObject? id).filter fun o => isDiscardableCard o && EvalExpr.evalObjectPred g env (.live o) pred
     let handObjs1 :=
       match mods.choice?.bind (·.filter?) with
@@ -385,9 +387,9 @@ private def pushHandPutBindCont (g : Game) (ctx : InterpCtx) (stack : Array Inte
           s!"may put up to {hiEff} {cardLabel}(s) from your hand onto the battlefield{tappedTxt}, or decline"
       let logMsg :=
         if hiEff == 1 then
-          s!"{(g.player chooser).name} may put a {cardLabel} from their hand onto the battlefield{tappedTxt}"
+          s!"{g.playerName chooser} may put a {cardLabel} from their hand onto the battlefield{tappedTxt}"
         else
-          s!"{(g.player chooser).name} may put up to {hiEff} {cardLabel}(s) from their hand onto the battlefield{tappedTxt}"
+          s!"{g.playerName chooser} may put up to {hiEff} {cardLabel}(s) from their hand onto the battlefield{tappedTxt}"
       let stack2 := stack1.push (.onObjectsChoice
         (.moveObjects (.battlefield .controller) .put { mods with choice? := none } #[] moveCause))
       let g1 := g.beginResolutionChoice chooser
@@ -409,18 +411,16 @@ private def pushHandPutBindCont (g : Game) (ctx : InterpCtx) (stack : Array Inte
   else
     match onYes with
     | .seq xs =>
-      if xs.size == 2 then
-        match xs[0]!, xs[1]! with
-        | .player (.drawCards .you amtExpr), .player (.drawCards .opponents (.const 1)) =>
-          if (EvalExpr.evalValue g env amtExpr).toNat == 0 then
-            some s!"{(g.player chooser).name} controls no artifacts"
-          else none
-        | .player (.drawCards .you (.manaSpent .triggerSubject)), _ =>
-          if (EvalExpr.evalValue g env (.manaSpent .triggerSubject)).toNat == 0 then
-            some "No mana was spent to cast that spell"
-          else none
-        | _, _ => none
-      else none
+      match xs.toList with
+      | [.player (.drawCards .you amtExpr), .player (.drawCards .opponents (.const 1))] =>
+        if (EvalExpr.evalValue g env amtExpr).toNat == 0 then
+          some s!"{g.playerName chooser} controls no artifacts"
+        else none
+      | [.player (.drawCards .you (.manaSpent .triggerSubject)), _] =>
+        if (EvalExpr.evalValue g env (.manaSpent .triggerSubject)).toNat == 0 then
+          some "No mana was spent to cast that spell"
+        else none
+      | _ => none
     | .moveZone .triggerSubject .exile .exile m =>
       if chooser == ctx.controller &&
           m == { grantPlayPerm? := some { duration := .untilEndOfNextTurnOf .you, landsAllowed := true } } then
@@ -472,31 +472,27 @@ private def pushHandPutBindCont (g : Game) (ctx : InterpCtx) (stack : Array Inte
           match onYes with
           | .bind _ (.moveZone (.inZones (.handOf .you) .anyObject) .graveyard .discard _) _ => true
           | .seq xs =>
-            xs.size == 2 &&
-              match xs[0]! with
-              | .moveZone (.inZones (.handOf .you) .anyObject) .graveyard .discard _ => true
-              | _ => false
+            match xs.toList with
+            | [.moveZone (.inZones (.handOf .you) .anyObject) .graveyard .discard _, _] => true
+            | _ => false
           | _ => false
       let drawOppPair? : Option (ValueExpr × ValueExpr) :=
         if !noIsNoop then none
         else
           match onYes with
           | .seq xs =>
-            if xs.size == 2 then
-              match xs[0]!, xs[1]! with
-              | .player (.drawCards .you amtExpr), .player (.drawCards .opponents oppAmt) =>
-                some (amtExpr, oppAmt)
-              | _, _ => none
-            else none
+            match xs.toList with
+            | [.player (.drawCards .you amtExpr), .player (.drawCards .opponents oppAmt)] =>
+              some (amtExpr, oppAmt)
+            | _ => none
           | _ => none
       let isDrawManaSpentSeq : Bool :=
         noIsNoop &&
           match onYes with
           | .seq xs =>
-            xs.size == 2 &&
-              match xs[0]! with
-              | .player (.drawCards .you (.manaSpent .triggerSubject)) => true
-              | _ => false
+            match xs.toList with
+            | [.player (.drawCards .you (.manaSpent .triggerSubject)), _] => true
+            | _ => false
           | _ => false
       let defAns : BoolDefault :=
         if isDrawManaSpentSeq then .accept
@@ -515,7 +511,7 @@ private def pushHandPutBindCont (g : Game) (ctx : InterpCtx) (stack : Array Inte
           | _ => .acceptForAgentUnlessBad
       let guard : BoolChoiceGuard :=
         if isDiscardHandSeq then
-          { declineLog? := some s!"{(g.player chooser).name} does not discard their hand" }
+          { declineLog? := some s!"{g.playerName chooser} does not discard their hand" }
         else if !noIsNoop then {}
         else
           match onYes with
@@ -539,7 +535,7 @@ private def pushHandPutBindCont (g : Game) (ctx : InterpCtx) (stack : Array Inte
           | _ => (onYes, none)
       let optLog : String :=
         if !noIsNoop then
-          s!"{(g.player chooser).name} may choose whether to resolve the optional effect"
+          s!"{g.playerName chooser} may choose whether to resolve the optional effect"
         else
           match onYes with
           | .moveZone .triggerSubject .exile .exile _ =>
@@ -548,11 +544,11 @@ private def pushHandPutBindCont (g : Game) (ctx : InterpCtx) (stack : Array Inte
             s!"You may exile {cName}"
           | .create (.tokens .you (.const 1) tok _) =>
             if tok == .wall04defender then
-              s!"{(g.player chooser).name} may create a 0/4 Wall creature token with defender"
+              s!"{g.playerName chooser} may create a 0/4 Wall creature token with defender"
             else
-              s!"{(g.player chooser).name} may choose whether to resolve the optional effect"
+              s!"{g.playerName chooser} may choose whether to resolve the optional effect"
           | _ =>
-            s!"{(g.player chooser).name} may choose whether to resolve the optional effect"
+            s!"{g.playerName chooser} may choose whether to resolve the optional effect"
       openOptionalBoolPrompt g ctx queue pc stack whoExpr chooser
         "may choose whether to resolve the optional effect (accept), or decline"
         optLog effYes onNo none 1 defAns guard false effThenIf?
@@ -563,10 +559,9 @@ private def pushHandPutBindCont (g : Game) (ctx : InterpCtx) (stack : Array Inte
     match onYes with
     | .moveZone (.target 0) (.library .owner .top false) .put _ => true
     | .seq xs =>
-      xs.size == 2 &&
-        match xs[0]!, xs[1]! with
-        | .moveZone (.target 0) (.library .owner .top false) .put _, .damage .. => true
-        | _, _ => false
+      match xs.toList with
+      | [.moveZone (.target 0) (.library .owner .top false) .put _, .damage ..] => true
+      | _ => false
     | _ => false
   | _ => false
 
@@ -604,7 +599,7 @@ private def pushHandPutBindCont (g : Game) (ctx : InterpCtx) (stack : Array Inte
       let g1 := g.beginResolutionChoice o.owner
         (.chooseOption (.mode (.interp true "top" (some o.id) false 1 (some o.owner)) #[0, 1]
           s!"put {g.name o} on top or bottom of your library"))
-        s!"{(g.player o.owner).name} may put {g.name o} on top of their library"
+        s!"{g.playerName o.owner} may put {g.name o} on top of their library"
       (g1, { ctx, queue := #[], pc := 0, stack := stack1 })
     else (g, { ctx, queue, pc, stack })
   | none => (g, { ctx, queue, pc, stack })
@@ -625,8 +620,8 @@ private def pushHandPutBindCont (g : Game) (ctx : InterpCtx) (stack : Array Inte
           (defaultAns := .decline) (sourceId := ctx.sourceId)
           (guard := {
             liveTarget? := some tgt
-            declineLog? := some s!"{(g.player chooser).name} declines to have The Sensational She-Hulk deal damage" }))
-        s!"{(g.player chooser).name} may have {g.effectSourceName ctx.sourceId} deal {amt} damage"
+            declineLog? := some s!"{g.playerName chooser} declines to have The Sensational She-Hulk deal damage" }))
+        s!"{g.playerName chooser} may have {g.effectSourceName ctx.sourceId} deal {amt} damage"
       (g1, { ctx, queue := #[], pc := 0, stack := stack1 })
     else (g, { ctx, queue, pc, stack })
   else (g, { ctx, queue, pc, stack })
@@ -649,10 +644,10 @@ private def pushHandPutBindCont (g : Game) (ctx : InterpCtx) (stack : Array Inte
       let ctx := { ctx with triggerSubjectId := some vid }
       openOptionalBoolPrompt g ctx queue pc stack whoExpr chooser
         s!"may have {who} connive"
-        s!"{(g.player chooser).name} may have {who} connive (do this only once each turn)"
+        s!"{g.playerName chooser} may have {who} connive (do this only once each turn)"
         onYes onNo none 1 .acceptForAgent
         { optionalOnceSource? := ctx.sourceId
-          declineLog? := some s!"{(g.player chooser).name} declines to have the Villain connive" }
+          declineLog? := some s!"{g.playerName chooser} declines to have the Villain connive" }
     | none =>
       if onNo != .noop then
         let stack1 := if pc < queue.size then stack.push (.seqRest queue pc) else stack
@@ -677,7 +672,7 @@ private def pushHandPutBindCont (g : Game) (ctx : InterpCtx) (stack : Array Inte
           requiredLiveObject? := some host.id
           liveZone? := some .battlefield
         })
-        s!"{(g.player chooser).name} may attach an Equipment to {g.name host}"
+        s!"{g.playerName chooser} may attach an Equipment to {g.name host}"
       (g1, { ctx, queue, pc, stack })
     else (g, { ctx, queue, pc, stack })
   | none => (g, { ctx, queue, pc, stack })
@@ -709,7 +704,7 @@ private def pushHandPutBindCont (g : Game) (ctx : InterpCtx) (stack : Array Inte
     openOptionalBoolPrompt g ctx queue pc stack whoExpr chooser
       "may exile the top card of your library (accept), or decline"
       "You may exile the top card of your library" onYes onNo
-      none 1 .accept { declineLog? := some s!"{(g.player chooser).name} doesn't exile the top card" }
+      none 1 .accept { declineLog? := some s!"{g.playerName chooser} doesn't exile the top card" }
   else
     let noIsNoop := onNo == .noop
     match onYes with
@@ -721,8 +716,8 @@ private def pushHandPutBindCont (g : Game) (ctx : InterpCtx) (stack : Array Inte
           (g, { ctx, queue := #[onNo], pc := 0, stack := stack1 })
         else
           openOptionalBoolPrompt g ctx queue pc stack whoExpr chooser
-            s!"may have {(g.player ctx.controller).name} draw a card (accept), or decline"
-            s!"{(g.player chooser).name} may have {(g.player ctx.controller).name} draw a card"
+            s!"may have {g.playerName ctx.controller} draw a card (accept), or decline"
+            s!"{g.playerName chooser} may have {g.playerName ctx.controller} draw a card"
             onYes onNo none 1 .decline { subjectPlayer? := some ctx.controller }
       else
         stepInterpOptionalNoCostFallback g ctx queue pc stack env whoExpr chooser onYes onNo
@@ -796,15 +791,14 @@ def stepInterpUnlessPays (g : Game) (ctx : InterpCtx) (queue : Array Instruction
       (counterTarget? : Option ObjectId)
       (g0 : Game) (q0 : Array Instruction) (pc0 : Nat) (st0 : Array InterpCont) :
       Game × Array Instruction × Nat × Array InterpCont :=
-    let nonManaPicks? : Option (Array CostPick) :=
+    let nonManaPicks? : Option (CostPick × Array CostPick) :=
       if cost.hasMana then none
       else
         match splitResolutionNonManaCost cost with
-        | some (direct, picks) => if direct.isEmpty && !picks.isEmpty then some picks else none
+        | some (direct, picks) => if direct.isEmpty then picks[0]?.map (·, picks) else none
         | none => none
     match nonManaPicks? with
-    | some picks =>
-      let pick := picks[0]!
+    | some (pick, picks) =>
       let restPicks := picks.extract 1 picks.size
       let cands := g0.costPickCandidates payer ctx.sourceId pick
       if cands.size ≥ pick.count && g0.costPicksPayable payer ctx.sourceId picks then
@@ -822,7 +816,7 @@ def stepInterpUnlessPays (g : Game) (ctx : InterpCtx) (queue : Array Instruction
             acceptDiscardAlias := isDiscPick || isOrPick
             liveZone? := if pick.isBfSacRemoval && !isOrPick then some .battlefield else none
           })
-          s!"{(g0.player payer).name} may {pick.phrase}"
+          s!"{g0.playerName payer} may {pick.phrase}"
         (g1, #[], 0, st1)
       else
         let st1 := if pc0 < q0.size then st0.push (.seqRest q0 pc0) else st0
@@ -851,7 +845,7 @@ def stepInterpUnlessPays (g : Game) (ctx : InterpCtx) (queue : Array Instruction
       match g.findObject? spellId with
       | some o =>
         if o.zone == .stack then
-          let who := (g.player payer).name
+          let who := g.playerName payer
           let costPhrase :=
             match cost.soleGenericMana? with
             | some n => s!"pay \{{n}}"
@@ -875,7 +869,7 @@ def stepInterpUnlessPays (g : Game) (ctx : InterpCtx) (queue : Array Instruction
         let payer := (g.stackEntry? spell.id).map (·.controller) |>.getD spell.owner
         let (g1, q1, pc1, st1) := openUnlessPays payer
           s!"may pay {costTxt} or {g.name spell} is countered"
-          s!"{(g.player payer).name} may pay {costTxt} or {g.name spell} is countered"
+          s!"{g.playerName payer} may pay {costTxt} or {g.name spell} is countered"
           (some spell.id) g queue pc stack
         g := g1; queue := q1; pc := pc1; stack := st1
     | none => pure ()
@@ -886,8 +880,8 @@ def stepInterpUnlessPays (g : Game) (ctx : InterpCtx) (queue : Array Instruction
     if !g.isOnActiveTeam ctx.controller && g.stillInGame g.activePlayer then
       let ap := g.activePlayer
       let (g1, q1, pc1, st1) := openUnlessPays ap
-        s!"may pay {costTxt} or your creatures can't attack Jaces {(g.player ctx.controller).name} controls this turn"
-        s!"{(g.player ap).name} may pay {costTxt} or their creatures can't attack Jaces {(g.player ctx.controller).name} controls this turn"
+        s!"may pay {costTxt} or your creatures can't attack Jaces {g.playerName ctx.controller} controls this turn"
+        s!"{g.playerName ap} may pay {costTxt} or their creatures can't attack Jaces {g.playerName ctx.controller} controls this turn"
         none g queue pc stack
       g := g1; queue := q1; pc := pc1; stack := st1
   else
@@ -896,7 +890,7 @@ def stepInterpUnlessPays (g : Game) (ctx : InterpCtx) (queue : Array Instruction
       if g.stillInGame payer then
         let (g1, q1, pc1, st1) := openUnlessPays payer
           s!"may pay {costTxt}"
-          s!"{(g.player payer).name} may pay {costTxt}"
+          s!"{g.playerName payer} may pay {costTxt}"
           none g queue pc stack
         g := g1; queue := q1; pc := pc1; stack := st1
     | none => pure ()

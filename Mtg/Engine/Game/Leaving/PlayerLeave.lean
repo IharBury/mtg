@@ -32,7 +32,7 @@ and kind-specific object IDs still exist (and any `.asEntersAttachAura` host is
 still on the battlefield) (CR 616.1 / 800.4a). -/
 def replacementChoiceValid (g : Game) (q : PlayerId) (choices : Array ReplacementId)
     (allowLost : Bool := false) : Bool :=
-  (if allowLost then !(g.player q).leftTheGame else g.stillInGame q) &&
+  (if allowLost then (g.findPlayer? q).any (!·.leftTheGame) else g.stillInGame q) &&
     choices.all fun c =>
       c.object.all (fun oid => (g.findObject? oid).isSome) &&
         c.grantor.all (fun gid => (g.findObject? gid).isSome) &&
@@ -89,7 +89,8 @@ def openBatchAwaitedPausePrompt (g : Game) : Bool :=
       let mut inCurBid := true
       let mut lastNonNone? : Option Pending := none
       for i in [startIdx : endIdx] do
-        match g.events[i]! with
+        let some ev := g.events[i]? | continue
+        match ev with
         | .engine _ .clearPausedBatch _ =>
           inCurBid := false
         | .engine _ (.pauseBatch bid ..) _ =>
@@ -127,11 +128,12 @@ def rewindAbortedProposalOnLeaveWith (g : Game) (drain : TrampolineDrain)
       | some (scopeEvSz, _, _) => Id.run do
         let mut scopeIdx := g.tasks.size
         for i in [0:g.tasks.size] do
-          if g.tasks[i]!.proposalScopeEventsSize? == some scopeEvSz then
+          let some f := g.tasks[i]? | continue
+          if f.proposalScopeEventsSize? == some scopeEvSz then
             scopeIdx := i
         let mut out : Array TaskFrame := #[]
         for i in [scopeIdx + 1 : g.tasks.size] do
-          let f := g.tasks[i]!
+          let some f := g.tasks[i]? | continue
           match f with
           | .sbaFixpoint _ | .driver (.concedeTail _) =>
             out := out.push (f.appendDepartedMany allDeparted)
@@ -141,7 +143,7 @@ def rewindAbortedProposalOnLeaveWith (g : Game) (drain : TrampolineDrain)
     match g.reverseToProposalCheckpoint?With drain with
     | .error _ => g
     | .ok g =>
-      let name := (g.player prop.caster).name
+      let name := (g.playerName prop.caster)
       let reversed :=
         match prop.kind with
         | .spell => "the casting is reversed (CR 601.2 / 734.1)"
@@ -258,11 +260,11 @@ def playerLeavesGameCoreWith (g : Game) (drain : TrampolineDrain) (p : PlayerId)
     (departedIn : Array PlayerId := #[])
     (rewindProposalIn : Bool := false) :
     Game × Option Pending × Bool :=
-  if (g.player p).leftTheGame then (g, none, rewindProposalIn)
+  if (g.findPlayer? p).all (·.leftTheGame) then (g, none, rewindProposalIn)
   else
     let departed := if departedIn.contains p then departedIn else departedIn.push p
     let cause := some (EventCause.gameRule .playerLeftGame)
-    let wasMonarch := (g.player p).isMonarch
+    let wasMonarch := (g.findPlayer? p).any (·.isMonarch)
     let owned := g.objects.filter (fun o =>
       o.owner == p && o.zone != .ante &&
         (o.zone != .stack || representedByCard o || g.controlledBy o p))
@@ -312,15 +314,18 @@ def playerLeavesGameCoreWith (g : Game) (drain : TrampolineDrain) (p : PlayerId)
     let g := { g with taskInsertBase := some startTaskSize }
     let (g, savedPreLeavePending?) := g.withBatchCoreReturn cause fun g =>
       let preLeave : Game :=
-        if (g.player p).lost then
+        if (g.findPlayer? p).any (·.lost) then
           { g with players := g.players.modify p.idx (fun pl => { pl with lost := false }) }
         else g
       let g := g.record (GameEvent.playerLeftGame g.turnNumber p (cause := cause))
-      let g := g.logMsg s!"{(g.player p).name} leaves the game"
+      let g := g.logMsg s!"{g.playerName p} leaves the game"
       let g :=
-        if !(g.player p).manaPool.isEmpty then
-          g.record (GameEvent.manaEmptied g.turnNumber p (g.player p).manaPool.toUnits false (cause := cause))
-        else g
+        match g.findPlayer? p with
+        | some pl =>
+          if !pl.manaPool.isEmpty then
+            g.record (GameEvent.manaEmptied g.turnNumber p pl.manaPool.toUnits false (cause := cause))
+          else g
+        | none => g
       let g :=
         if wasMonarch && !g.over && g.livingPlayers.size > 1 then
           let heir :=
@@ -328,7 +333,7 @@ def playerLeavesGameCoreWith (g : Game) (drain : TrampolineDrain) (p : PlayerId)
             else if !g.isSharedTurnFinalSeat then g.nextLiving g.activePlayer
             else g.nextLiving p
           let g := (g.record (GameEvent.becameMonarch g.turnNumber heir (some p) (cause := cause))).logMsg
-            s!"{(g.player heir).name} becomes the monarch (CR 726.4)"
+            s!"{g.playerName heir} becomes the monarch (CR 726.4)"
           g.returnExiledOnOpponentMonarch heir (cause := cause)
         else g
       let ctrlEids :=
@@ -497,7 +502,7 @@ def playerLeavesGameCoreWith (g : Game) (drain : TrampolineDrain) (p : PlayerId)
           (g.controlledBy o p ||
             ((o.isOnBattlefield || (o.isBattlefieldObject && fallback == p)) &&
               (g.appliedControlEffectIds o).isEmpty &&
-              (g.player fallback).leftTheGame)))
+              (g.findPlayer? fallback).any (·.leftTheGame))))
       let exileQueue := still.filterMap fun o =>
         (g.findObject? o.id).map fun cur =>
           let fallback := (cur.defaultController.orElse (fun _ => cur.controller)).getD cur.owner
@@ -568,7 +573,7 @@ def playerLeavesGameCoreWith (g : Game) (drain : TrampolineDrain) (p : PlayerId)
                 else
                   let c := g.lastMoveCauseOf? cardId
                   orderBottomInCleanup g live (.library owner)
-                    s!"{(g.player owner).name} puts the exiled cards on the bottom of their library in a random order"
+                    s!"{g.playerName owner} puts the exiled cards on the bottom of their library in a random order"
                     (cause := c)
               else (g, curPending)
             else (g, curPending)
@@ -603,7 +608,7 @@ def playerLeavesGameCoreWith (g : Game) (drain : TrampolineDrain) (p : PlayerId)
                 if unchosen.isEmpty then (g, curPending)
                 else
                   orderBottomInCleanup g unchosen (.library caster)
-                    s!"{(g.player caster).name} puts the rest on the bottom of their library in a random order"
+                    s!"{g.playerName caster} puts the rest on the bottom of their library in a random order"
               else (g, curPending)
             else (g, curPending)
           | none => (g, curPending)
@@ -646,11 +651,11 @@ def playerLeavesGameCoreWith (g : Game) (drain : TrampolineDrain) (p : PlayerId)
                 let msg :=
                   match baseSpec? with
                   | none =>
-                    s!"{(g.player q).name} may cast up to {left} more spells from among the exiled cards without paying their mana costs"
+                    s!"{g.playerName q} may cast up to {left} more spells from among the exiled cards without paying their mana costs"
                   | some _ =>
                     let payDesc := if spec.withoutPaying then " without paying their mana costs" else ""
                     let verb := if spec.landsAllowed then "play" else "cast"
-                    s!"{(g.player q).name} may {verb} up to {left} more cards{payDesc}"
+                    s!"{g.playerName q} may {verb} up to {left} more cards{payDesc}"
                 let g := (g.change (.pendingMayCastFromExile none)).logMsg msg
                 (g, nextP)
               else if alive != ids then
@@ -930,7 +935,7 @@ def leavePlayersWhoLostCoreWith (g : Game) (drain : TrampolineDrain)
     for pl in g.players do
       if g.over then
         return (g, none, departed, false)
-      if pl.lost && !(g.player pl.id).leftTheGame then
+      if pl.lost && (g.findPlayer? pl.id).any (!·.leftTheGame) then
         if flushDismissed then
           g := g.flushDismissedPausedBatchWith drain saved? (hasDeferredRewind := rewindProposal)
         if g.over then

@@ -26,6 +26,10 @@ import Mtg.Engine.Proofs.ManaSolverFlowDemands
 import Mtg.Engine.Proofs.ManaSolverFlowSummary
 import Mtg.Engine.Proofs.ManaSolverFlow
 import Mtg.Engine.Proofs.ManaSolver
+import Mtg.Engine.Proofs.RulesStartAlloc
+import Mtg.Engine.Proofs.RulesDecisionsCombat
+import Mtg.Engine.Proofs.RulesTargetingInterp
+import Mtg.Engine.Proofs.RulesCore
 
 /-!
 # Formal Proof Suites (`Mtg.Engine.Proofs`)

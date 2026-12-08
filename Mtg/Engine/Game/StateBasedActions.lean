@@ -29,6 +29,16 @@ def legendRuleExemptForObject (g : Game) (p : PlayerId) (o : GameObject) : Bool 
             scope?.all (EvalExpr.evalObjectPred g env (.live o))
         | _ => false
 
+private def legendGroupsForPlayer (g : Game) (p : PlayerId) (legs : Array GameObject) :
+    Array (PlayerId × String × Array ObjectId) :=
+  (legs.foldl (fun (seen, out) o =>
+    let nm := g.name o
+    if seen.contains nm then (seen, out)
+    else
+      let group := legs.filter (fun x => g.name x == nm)
+      let out' := if group.size ≥ 2 then out.push (p, nm, group.map (·.id)) else out
+      (seen.push nm, out')) (#[], #[])).2
+
 /-- All legend-rule groups that need a choice (CR 704.5j / 201.2a): two or
 more legendary permanents with the same name controlled by the same player,
 taking players in APNAP order. When `onlyIds` is supplied, restricts candidate
@@ -36,23 +46,13 @@ permanents to those present at the start of the SBA pass (CR 704.3). -/
 def legendRuleGroups (g : Game)
     (onlyIds : Option (Array ObjectId) := none) :
     Array (PlayerId × String × Array ObjectId) :=
-  Id.run do
-    let mut out : Array (PlayerId × String × Array ObjectId) := #[]
-    for p in g.apnapPlayers.filter (fun p => !g.legendRuleOffThisTurn p) do
-      let legs := (g.legendaryPermanentsOf p).filter (fun o =>
-        !g.legendRuleExemptForObject p o &&
-          match onlyIds with
-          | some ids => ids.contains o.id
-          | none => true)
-      let mut seen : Array String := #[]
-      for o in legs do
-        let nm := g.name o
-        if !seen.contains nm then
-          seen := seen.push nm
-          let group := legs.filter (fun x => g.name x == nm)
-          if group.size ≥ 2 then
-            out := out.push (p, nm, group.map (·.id))
-    return out
+  (g.apnapPlayers.filter (fun p => !g.legendRuleOffThisTurn p)).foldl (fun out p =>
+    let legs := (g.legendaryPermanentsOf p).filter (fun o =>
+      !g.legendRuleExemptForObject p o &&
+        match onlyIds with
+        | some ids => ids.contains o.id
+        | none => true)
+    out ++ legendGroupsForPlayer g p legs) #[]
 
 /-- True while a player must choose which legendary permanent to keep. -/
 def legendChoicePending? (g : Game) : Bool :=
@@ -76,12 +76,12 @@ def planeswalkersSurviveZeroLoyalty (g : Game) (controller : Option PlayerId) : 
           | _ => false)
 
 /-- Default legend-rule choice: the copy that entered most recently. -/
-def defaultLegendToKeep (g : Game) (ids : Array ObjectId) : ObjectId :=
+def defaultLegendToKeep (g : Game) (ids : Array ObjectId) (h : 0 < ids.size) : ObjectId :=
   ids.foldl (fun best id =>
     match g.findObject? best, g.findObject? id with
     | some a, some b => if b.timestamp ≥ a.timestamp then id else best
     | _, some _ => id
-    | _, none => best) (ids[0]!)
+    | _, none => best) (ids[0]'h)
 
 /-- Execute the remaining permanent-removal and unattachment actions of a
 single CR 704.3 state-based action pass inside the currently open batch using
@@ -109,169 +109,169 @@ def finishSbaSweep (g : Game) (moves : Array SbaGraveyardMove)
   if let .counterAnnihilation startIdx := stage then
     -- CR 704.5q: +1/+1 and -1/-1 counters on one permanent are removed in pairs.
     for i in [startIdx:preBf.size] do
-      let o := preBf[i]!
-      match g.findObject? o.id with
-      | some curBefore =>
-        if curBefore.isOnBattlefield then
-          let k := Nat.min curBefore.status.plusOnePlusOne curBefore.status.minusOneMinusOne
-          if k > 0 then
-            let oName0 := g.name curBefore
-            let cause := EventCause.stateBased .counterAnnihilation
-            g := g.recordRemoveCountersMulti o.id #[(.plusOnePlusOne, k), (.minusOneMinusOne, k)]
-              (noActor := true) (cause := some cause)
-            let oName :=
-              match g.findObject? o.id with
-              | some cur => if cur.isOnBattlefield then g.name cur else oName0
-              | none => oName0
-            g := g.logMsg s!"{k} +1/+1 and -1/-1 counter pair(s) are removed from {oName}"
-            changed := true
-            if g.sbaPaused then
-              return (g.chainWork (.finishSbaSweep moves preBf (.counterAnnihilation (i + 1))
-                pwMoves sagaMoves tokensOutsideBf copiesOutside illegalAuras
-                illegalEquips illegalCreatureAtts legendGroups), (true, true))
-      | none => pure ()
+      if let some o := preBf[i]? then
+        match g.findObject? o.id with
+        | some curBefore =>
+          if curBefore.isOnBattlefield then
+            let k := Nat.min curBefore.status.plusOnePlusOne curBefore.status.minusOneMinusOne
+            if k > 0 then
+              let oName0 := g.name curBefore
+              let cause := EventCause.stateBased .counterAnnihilation
+              g := g.recordRemoveCountersMulti o.id #[(.plusOnePlusOne, k), (.minusOneMinusOne, k)]
+                (noActor := true) (cause := some cause)
+              let oName :=
+                match g.findObject? o.id with
+                | some cur => if cur.isOnBattlefield then g.name cur else oName0
+                | none => oName0
+              g := g.logMsg s!"{k} +1/+1 and -1/-1 counter pair(s) are removed from {oName}"
+              changed := true
+              if g.sbaPaused then
+                return (g.chainWork (.finishSbaSweep moves preBf (.counterAnnihilation (i + 1))
+                  pwMoves sagaMoves tokensOutsideBf copiesOutside illegalAuras
+                  illegalEquips illegalCreatureAtts legendGroups), (true, true))
+        | none => pure ()
   if isCounterStage || stage == .dyingCreatures then
     for i in [0:moves.size] do
-      let m := moves[i]!
-      match g.findObject? m.objectId with
-      | some o =>
-        if o.isOnBattlefield then
-          if m.verb == some .destroy then
-            g := g.destroyPermanent o (cause := some (.stateBased m.sba))
-              (preBattlefield := some preBf) (reason := some m.reason)
-          else
-            g := g.moveToOwnerGraveyard o m.reason (verb := m.verb) (actor := m.actor)
-              (preBattlefield := some preBf)
-              (cause := some (.stateBased m.sba))
-          changed := true
-          if let .chooseReplacement _ _ := g.pending then
-            let rem := moves.extract (i + 1) moves.size
-            return (g.chainWork (.finishSbaSweep rem preBf .dyingCreatures
-              pwMoves sagaMoves tokensOutsideBf copiesOutside illegalAuras
-              illegalEquips illegalCreatureAtts legendGroups), (true, true))
-      | none => pure ()
+      if let some m := moves[i]? then
+        match g.findObject? m.objectId with
+        | some o =>
+          if o.isOnBattlefield then
+            if m.verb == some .destroy then
+              g := g.destroyPermanent o (cause := some (.stateBased m.sba))
+                (preBattlefield := some preBf) (reason := some m.reason)
+            else
+              g := g.moveToOwnerGraveyard o m.reason (verb := m.verb) (actor := m.actor)
+                (preBattlefield := some preBf)
+                (cause := some (.stateBased m.sba))
+            changed := true
+            if let .chooseReplacement _ _ := g.pending then
+              let rem := moves.extract (i + 1) moves.size
+              return (g.chainWork (.finishSbaSweep rem preBf .dyingCreatures
+                pwMoves sagaMoves tokensOutsideBf copiesOutside illegalAuras
+                illegalEquips illegalCreatureAtts legendGroups), (true, true))
+        | none => pure ()
     g := g.change .sbaChecked
   if isCounterStage || stage == .dyingCreatures || stage == .planeswalkersAndLegend then
     -- Planeswalkers with 0 loyalty captured at start of pass (CR 704.5i).
     let pwList : Array SbaGraveyardMove :=
       if stage == .planeswalkersAndLegend then moves else pwMoves
     for i in [0:pwList.size] do
-      let m := pwList[i]!
-      match g.findObject? m.objectId with
-      | some o =>
-        if o.isOnBattlefield then
-          g := g.moveToOwnerGraveyard o m.reason (verb := m.verb) (actor := m.actor)
-            (preBattlefield := some preBf)
-            (cause := some (.stateBased m.sba))
-          changed := true
-          if let .chooseReplacement _ _ := g.pending then
-            let rem := pwList.extract (i + 1) pwList.size
-            return (g.chainWork (.finishSbaSweep rem preBf .planeswalkersAndLegend
-              #[] sagaMoves tokensOutsideBf copiesOutside illegalAuras
-              illegalEquips illegalCreatureAtts legendGroups), (true, true))
-      | none => pure ()
+      if let some m := pwList[i]? then
+        match g.findObject? m.objectId with
+        | some o =>
+          if o.isOnBattlefield then
+            g := g.moveToOwnerGraveyard o m.reason (verb := m.verb) (actor := m.actor)
+              (preBattlefield := some preBf)
+              (cause := some (.stateBased m.sba))
+            changed := true
+            if let .chooseReplacement _ _ := g.pending then
+              let rem := pwList.extract (i + 1) pwList.size
+              return (g.chainWork (.finishSbaSweep rem preBf .planeswalkersAndLegend
+                #[] sagaMoves tokensOutsideBf copiesOutside illegalAuras
+                illegalEquips illegalCreatureAtts legendGroups), (true, true))
+        | none => pure ()
     -- Legend rule (CR 704.5j): groups captured at the start of the pass before
     -- `playerLost`, CR 704.5q counter annihilation, `dyingCreatures`, and `pwMoves`
     -- (CR 704.3 / 704.8 / 800.4a). Pause so a living controller chooses one to
     -- keep, chaining the rest of this SBA pass so `keepLegend` finishes the pass
     -- in the same batch before Pass 2 runs (CR 704.3 / 603.2c).
     for gi in [0:legendGroups.size] do
-      let (p, name, rawIds) := legendGroups[gi]!
-      if !(g.player p).leftTheGame then
-        let ids := g.validLegendChoiceIds p name rawIds (requireStillInGame := false)
-        if ids.size ≥ 2 then
-          let restGroups := legendGroups.extract (gi + 1) legendGroups.size
-          if g.stillInGame p then
-            g := g.change (.pending (.chooseLegend p name ids))
-            g := g.logMsg
-              s!"{(g.player p).name} chooses which {name} to keep (legend rule, CR 704.5j)"
-            g := g.chainWork (.finishSbaSweep #[] preBf .planeswalkersAndLegend
-              #[] sagaMoves tokensOutsideBf copiesOutside illegalAuras
-              illegalEquips illegalCreatureAtts restGroups)
-            return (g, (true, true))
-          else
-            let keptId := g.defaultLegendToKeep ids
-            let others := ids.filter (· != keptId)
-            if let some kept := g.findObject? keptId then
-              g := g.logMsg s!"{(g.player p).name} keeps {g.name kept} (legend rule, CR 704.5j)"
-            for oi in [0:others.size] do
-              let other := others[oi]!
-              match g.findObject? other with
-              | some o =>
-                if (g.validLegendChoiceIds p name rawIds (requireStillInGame := false)).contains o.id then
-                  g := g.moveToOwnerGraveyard o
-                    s!"{g.name o} is put into its owner's graveyard (legend rule, CR 704.5j)"
-                    (preBattlefield := some preBf)
-                    (cause := some (.stateBased .legendRule))
-                  changed := true
-                  if let .chooseReplacement _ _ := g.pending then
-                    let remOthers := others.extract (oi + 1) others.size
-                    let tail := WorkStep.finishSbaSweep #[] preBf .planeswalkersAndLegend
-                      #[] sagaMoves tokensOutsideBf copiesOutside illegalAuras
-                      illegalEquips illegalCreatureAtts restGroups
-                    if !remOthers.isEmpty then
-                      g := g.chainWork (.moveSimultaneousToGraveyard remOthers (some preBf)
-                        (some (.stateBased .legendRule)))
-                    return (g.chainWork tail, (true, true))
-              | none => pure ()
+      if let some (p, name, rawIds) := legendGroups[gi]? then
+        if (g.findPlayer? p).any (!·.leftTheGame) then
+          let ids := g.validLegendChoiceIds p name rawIds (requireStillInGame := false)
+          if hge : ids.size ≥ 2 then
+            let restGroups := legendGroups.extract (gi + 1) legendGroups.size
+            if g.stillInGame p then
+              g := g.change (.pending (.chooseLegend p name ids))
+              g := g.logMsg
+                s!"{g.playerName p} chooses which {name} to keep (legend rule, CR 704.5j)"
+              g := g.chainWork (.finishSbaSweep #[] preBf .planeswalkersAndLegend
+                #[] sagaMoves tokensOutsideBf copiesOutside illegalAuras
+                illegalEquips illegalCreatureAtts restGroups)
+              return (g, (true, true))
+            else
+              let keptId := g.defaultLegendToKeep ids (by omega)
+              let others := ids.filter (· != keptId)
+              if let some kept := g.findObject? keptId then
+                g := g.logMsg s!"{g.playerName p} keeps {g.name kept} (legend rule, CR 704.5j)"
+              for oi in [0:others.size] do
+                if let some other := others[oi]? then
+                  match g.findObject? other with
+                  | some o =>
+                    if (g.validLegendChoiceIds p name rawIds (requireStillInGame := false)).contains o.id then
+                      g := g.moveToOwnerGraveyard o
+                        s!"{g.name o} is put into its owner's graveyard (legend rule, CR 704.5j)"
+                        (preBattlefield := some preBf)
+                        (cause := some (.stateBased .legendRule))
+                      changed := true
+                      if let .chooseReplacement _ _ := g.pending then
+                        let remOthers := others.extract (oi + 1) others.size
+                        let tail := WorkStep.finishSbaSweep #[] preBf .planeswalkersAndLegend
+                          #[] sagaMoves tokensOutsideBf copiesOutside illegalAuras
+                          illegalEquips illegalCreatureAtts restGroups
+                        if !remOthers.isEmpty then
+                          g := g.chainWork (.moveSimultaneousToGraveyard remOthers (some preBf)
+                            (some (.stateBased .legendRule)))
+                        return (g.chainWork tail, (true, true))
+                  | none => pure ()
   if isCounterStage || stage == .dyingCreatures || stage == .planeswalkersAndLegend ||
       stage == .tokensOutside then
     -- Tokens in zones other than the battlefield at start of pass cease to exist (CR 704.5d).
     for ti in [0:tokensOutsideBf.size] do
-      let tid := tokensOutsideBf[ti]!
-      match g.findObject? tid with
-      | some o =>
-        if o.printed.isToken && o.zone != .battlefield then
-          let oName := g.name o
-          g := g.ceaseToExist o.id (cause := some (.stateBased .tokenOutsideBattlefield))
-          g := g.logMsg s!"{oName} ceases to exist (token left the battlefield)"
-          changed := true
-          if g.sbaPaused then
-            let remToks := tokensOutsideBf.extract (ti + 1) tokensOutsideBf.size
-            return (g.chainWork (.finishSbaSweep #[] preBf .tokensOutside
-              #[] sagaMoves remToks copiesOutside illegalAuras
-              illegalEquips illegalCreatureAtts #[]), (true, true))
-      | none => pure ()
+      if let some tid := tokensOutsideBf[ti]? then
+        match g.findObject? tid with
+        | some o =>
+          if o.printed.isToken && o.zone != .battlefield then
+            let oName := g.name o
+            g := g.ceaseToExist o.id (cause := some (.stateBased .tokenOutsideBattlefield))
+            g := g.logMsg s!"{oName} ceases to exist (token left the battlefield)"
+            changed := true
+            if g.sbaPaused then
+              let remToks := tokensOutsideBf.extract (ti + 1) tokensOutsideBf.size
+              return (g.chainWork (.finishSbaSweep #[] preBf .tokensOutside
+                #[] sagaMoves remToks copiesOutside illegalAuras
+                illegalEquips illegalCreatureAtts #[]), (true, true))
+        | none => pure ()
   if isCounterStage || stage == .dyingCreatures || stage == .planeswalkersAndLegend ||
       stage == .tokensOutside || stage == .copiesOutside then
     -- Non-token copies outside stack and battlefield at start of pass cease to exist (CR 704.5e;
     -- FRA ruling 736 exempts a prepared creature's associated spell copy in exile).
     for ci in [0:copiesOutside.size] do
-      let cid := copiesOutside[ci]!
-      match g.findObject? cid with
-      | some o =>
-        if o.isCopy && !o.printed.isToken && o.zone != .stack && o.zone != .battlefield &&
-            !(o.zone == .exile &&
-              (g.playPermissionEntriesOf o.id).any (fun (_, _, perm, _) => perm.prepareSource.isSome)) then
-          let oName := g.name o
-          g := g.ceaseToExist o.id (cause := some (.stateBased .copyOutsideStackOrBf))
-          g := g.logMsg s!"{oName} ceases to exist (copy outside stack or battlefield, CR 704.5e)"
-          changed := true
-          if g.sbaPaused then
-            let remCopies := copiesOutside.extract (ci + 1) copiesOutside.size
-            return (g.chainWork (.finishSbaSweep #[] preBf .copiesOutside
-              #[] sagaMoves #[] remCopies illegalAuras
-              illegalEquips illegalCreatureAtts #[]), (true, true))
-      | none => pure ()
+      if let some cid := copiesOutside[ci]? then
+        match g.findObject? cid with
+        | some o =>
+          if o.isCopy && !o.printed.isToken && o.zone != .stack && o.zone != .battlefield &&
+              !(o.zone == .exile &&
+                (g.playPermissionEntriesOf o.id).any (fun (_, _, perm, _) => perm.prepareSource.isSome)) then
+            let oName := g.name o
+            g := g.ceaseToExist o.id (cause := some (.stateBased .copyOutsideStackOrBf))
+            g := g.logMsg s!"{oName} ceases to exist (copy outside stack or battlefield, CR 704.5e)"
+            changed := true
+            if g.sbaPaused then
+              let remCopies := copiesOutside.extract (ci + 1) copiesOutside.size
+              return (g.chainWork (.finishSbaSweep #[] preBf .copiesOutside
+                #[] sagaMoves #[] remCopies illegalAuras
+                illegalEquips illegalCreatureAtts #[]), (true, true))
+        | none => pure ()
   if stage != .illegalAttachments then
     -- Saga with lore at or past its final chapter and no chapter on the
     -- stack captured at start of pass is sacrificed (CR 715.4 / 704.5s).
     let sagaList : Array SbaGraveyardMove :=
       if stage == .finalChapterSagas then moves else sagaMoves
     for i in [0:sagaList.size] do
-      let m := sagaList[i]!
-      match g.findObject? m.objectId with
-      | some o =>
-        if o.isOnBattlefield then
-          g := g.moveToOwnerGraveyard o m.reason (verb := m.verb) (actor := m.actor)
-            (preBattlefield := some preBf)
-            (cause := some (.stateBased m.sba))
-          changed := true
-          if let .chooseReplacement _ _ := g.pending then
-            let rem := sagaList.extract (i + 1) sagaList.size
-            return (g.chainWork (.finishSbaSweep rem preBf .finalChapterSagas
-              #[] #[] #[] #[] illegalAuras illegalEquips illegalCreatureAtts #[]), (true, true))
-      | none => pure ()
+      if let some m := sagaList[i]? then
+        match g.findObject? m.objectId with
+        | some o =>
+          if o.isOnBattlefield then
+            g := g.moveToOwnerGraveyard o m.reason (verb := m.verb) (actor := m.actor)
+              (preBattlefield := some preBf)
+              (cause := some (.stateBased m.sba))
+            changed := true
+            if let .chooseReplacement _ _ := g.pending then
+              let rem := sagaList.extract (i + 1) sagaList.size
+              return (g.chainWork (.finishSbaSweep rem preBf .finalChapterSagas
+                #[] #[] #[] #[] illegalAuras illegalEquips illegalCreatureAtts #[]), (true, true))
+        | none => pure ()
   do
     -- Unattached or illegally attached Auras captured at start of pass (CR 704.5m).
     let auraList : Array SbaGraveyardMove :=
@@ -289,19 +289,19 @@ def finishSbaSweep (g : Game) (moves : Array SbaGraveyardMove)
             else none
           | none => none)
     for i in [0:auraList.size] do
-      let m := auraList[i]!
-      match g.findObject? m.objectId with
-      | some o =>
-        if o.isOnBattlefield then
-          g := g.moveToOwnerGraveyard o m.reason (verb := m.verb) (actor := m.actor)
-            (preBattlefield := some preBf)
-            (cause := some (.stateBased m.sba))
-          changed := true
-          if let .chooseReplacement _ _ := g.pending then
-            let rem := auraList.extract (i + 1) auraList.size
-            return (g.chainWork (.finishSbaSweep rem preBf .illegalAttachments
-              #[] #[] #[] #[] #[] illegalEquips illegalCreatureAtts #[]), (true, true))
-      | none => pure ()
+      if let some m := auraList[i]? then
+        match g.findObject? m.objectId with
+        | some o =>
+          if o.isOnBattlefield then
+            g := g.moveToOwnerGraveyard o m.reason (verb := m.verb) (actor := m.actor)
+              (preBattlefield := some preBf)
+              (cause := some (.stateBased m.sba))
+            changed := true
+            if let .chooseReplacement _ _ := g.pending then
+              let rem := auraList.extract (i + 1) auraList.size
+              return (g.chainWork (.finishSbaSweep rem preBf .illegalAttachments
+                #[] #[] #[] #[] #[] illegalEquips illegalCreatureAtts #[]), (true, true))
+        | none => pure ()
   -- Illegally attached Equipment captured at start of pass (CR 704.5n / 702.16d).
   for (eqId, hostId) in illegalEquips do
     match g.findObject? eqId with
@@ -344,17 +344,99 @@ def normalizePendingLegendChoice (g : Game) : Game × Bool × Bool :=
       (g.change (.pending .none), false, true)
   | _ => (g, false, false)
 
-/-- Perform a single simultaneous CR 704.5 state-based action pass inside a
-batch without chaining `.sbaFixpoint` or running `leavePlayersWhoLostCore`.
-Returns `(g, didAnyAction)`. -/
-def runSingleSbaPass (g : Game) : Game × Bool :=
+/-- CR 704.5aa (Start your engines!): a player with no speed who controls a
+permanent with start your engines! gets speed 1. -/
+def sbaApplyStartYourEngines (preBf : Array GameObject) (g : Game) (changed : Bool) :
+    Game × Bool :=
+  g.players.foldl (fun (g, changed) pl =>
+    match g.findPlayer? pl.id with
+    | none => (g, changed)
+    | some curPl =>
+      if g.stillInGame pl.id && curPl.speed.isNone then
+        let hasSye := preBf.any fun o =>
+          g.controlledBy o pl.id &&
+            KeywordAbility.hasTag (g.currentKeywords o) (.param .startYourEngines)
+        if hasSye then
+          let g := g.record (GameEvent.speedSet g.turnNumber pl.id 1
+            (cause := .stateBased .startYourEngines))
+          let g := g.logMsg s!"{curPl.name}'s speed becomes 1 (Start your engines!, CR 704.5aa)"
+          (g, true)
+        else (g, changed)
+      else (g, changed)) (g, changed)
+
+/-- CR 704.5a–c / 704.6a–b / 810.8a,c,d / 810.11: mark losing players (and their
+Two-Headed Giant teammates) during a simultaneous SBA pass. -/
+def sbaApplyPlayerLosses (g : Game) (changed : Bool) : Game × Bool :=
+  let hasCantLose (g : Game) (pid : PlayerId) : Bool :=
+    g.objects.any fun o =>
+      (o.isOnBattlefield || o.zone == .command) &&
+        let srcCtrl := (g.controllerOf o).getD o.owner
+        g.stillInGame srcCtrl &&
+          let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
+          (g.staticAbilities o).any fun ab =>
+            ab.anyRule fun cond? r =>
+              match r with
+              | .player (.cantLoseGame who) =>
+                cond?.all (EvalExpr.evalCondition g env) &&
+                  EvalExpr.matchesPlayerFilter g env who pid
+              | _ => false
+  g.players.foldl (fun (g, changed) pl =>
+    match g.findPlayer? pl.id with
+    | none => (g, changed)
+    | some curPl =>
+      if !g.stillInGame pl.id then (g, changed)
+      else
+        let shielded :=
+          hasCantLose g pl.id ||
+            g.livingPlayers.any (fun mate =>
+              g.areTeammates pl.id mate.id && hasCantLose g mate.id)
+        if shielded then (g, changed)
+        else
+          let team := g.teamMembers pl.id
+          let poisonThreshold :=
+            if team.size ≤ 1 then 10 else 10 + 5 * (team.size - 1)
+          let poisonLoss := g.teamPoison pl.id ≥ poisonThreshold
+          let loss? : Option (LossReason × StateBasedAction) :=
+            if curPl.life ≤ 0 && !g.dontLoseForZeroLife pl.id then some (.lifeZeroOrLess, .lifeZeroOrLess)
+            else if g.drewFromEmpty pl.id then some (.decked, .drewFromEmpty)
+            else if poisonLoss then some (.poison, .tenPoison)
+            else none
+          match loss? with
+          | none => (g, changed)
+          | some (lossReason, sbaKind) =>
+            let g := g.record (GameEvent.playerLost g.turnNumber pl.id lossReason
+              (cause := some (.stateBased sbaKind)))
+            let detail :=
+              match lossReason with
+              | .lifeZeroOrLess => s!"life total {curPl.life}"
+              | .decked => "drew from empty library"
+              | .poison => "poison"
+              | _ => "state-based action"
+            let g := g.logMsg s!"{curPl.name} loses the game ({detail})"
+            let g := g.players.foldl (fun g mate =>
+              if mate.id != pl.id && g.stillInGame mate.id && g.areTeammates pl.id mate.id then
+                let g := g.record (GameEvent.playerLost g.turnNumber mate.id lossReason
+                  (cause := some (.stateBased sbaKind)))
+                g.logMsg s!"{mate.name} loses the game (teammate lost; CR 810.8a)"
+              else g) g
+            (g, true)) (g, changed)
+
+/-- Callback-parameterized single CR 704.5 state-based action pass inside an
+atomic event batch, abstracting `flushQueuedLinkedExile` and `finishSbaSweep`
+so single-step `CoreInv` preservation can be proved assumption-guarantee. -/
+def runSingleSbaPassWith (g : Game)
+    (flushLinkedExile : Game → Game)
+    (runSweep : Game → Array SbaGraveyardMove → Array GameObject →
+      Array SbaGraveyardMove → Array SbaGraveyardMove → Array ObjectId →
+      Array ObjectId → Array ObjectId → Array (ObjectId × ObjectId) →
+      Array (ObjectId × ObjectId) → Array (PlayerId × String × Array ObjectId) →
+      Bool → Game × (Bool × Bool)) : Game × Bool :=
   if g.over || g.sbaPaused then (g, false)
   else
-    let (g, (changed, _paused)) := g.withBatchReturn none fun g => Id.run do
-      let mut g := g
-      let mut changed := false
-      if let .chooseReplacement _ _ := g.pending then
-        return (g, (changed, true))
+    let (g, (changed, _paused)) := g.withBatchCoreReturn none fun g =>
+      match g.pending with
+      | .chooseReplacement _ _ => (g, (false, true))
+      | _ =>
       -- Capture all applicable CR 704.5 state-based actions simultaneously
       -- against the start-of-pass state BEFORE recording `GameEvent.playerLost`
       -- or applying CR 704.5q counter annihilation so a player losing in this
@@ -462,78 +544,26 @@ def runSingleSbaPass (g : Game) : Game × Bool :=
             if g.isCreature o || g.isBattle o || (!g.isAura o && !g.isEquipment o) then
               some (o.id, hostId)
             else none)
-      -- CR 704.5aa (Start your engines!): a player with no speed who controls a
-      -- permanent with start your engines! gets speed 1.
-      for pl in g.players do
-        let curPl := g.player pl.id
-        if g.stillInGame pl.id && curPl.speed.isNone then
-          let hasSye := preBf.any fun o =>
-            g.controlledBy o pl.id &&
-              KeywordAbility.hasTag (g.currentKeywords o) (.param .startYourEngines)
-          if hasSye then
-            g := g.record (GameEvent.speedSet g.turnNumber pl.id 1
-              (cause := .stateBased .startYourEngines))
-            g := g.logMsg s!"{curPl.name}'s speed becomes 1 (Start your engines!, CR 704.5aa)"
-            changed := true
-      -- Players losing (CR 704.5a–c / 704.6a–b / 810.8a,c,d / 810.11). They
-      -- leave after this SBA pass if the game continues (CR 800.4 / 800.4a).
-      let hasCantLose (g : Game) (pid : PlayerId) : Bool :=
-        g.objects.any fun o =>
-          (o.isOnBattlefield || o.zone == .command) &&
-            let srcCtrl := (g.controllerOf o).getD o.owner
-            g.stillInGame srcCtrl &&
-              let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
-              (g.staticAbilities o).any fun ab =>
-                ab.anyRule fun cond? r =>
-                  match r with
-                  | .player (.cantLoseGame who) =>
-                    cond?.all (EvalExpr.evalCondition g env) &&
-                      EvalExpr.matchesPlayerFilter g env who pid
-                  | _ => false
-      for pl in g.players do
-        let curPl := g.player pl.id
-        if g.stillInGame pl.id then
-          let shielded :=
-            hasCantLose g pl.id ||
-              g.livingPlayers.any (fun mate =>
-                g.areTeammates pl.id mate.id && hasCantLose g mate.id)
-          if shielded then
-            pure ()
-          else
-            let team := g.teamMembers pl.id
-            let poisonThreshold :=
-              if team.size ≤ 1 then 10 else 10 + 5 * (team.size - 1)
-            let poisonLoss := g.teamPoison pl.id ≥ poisonThreshold
-            let loss? : Option (LossReason × StateBasedAction) :=
-              if curPl.life ≤ 0 && !g.dontLoseForZeroLife pl.id then some (.lifeZeroOrLess, .lifeZeroOrLess)
-              else if g.drewFromEmpty pl.id then some (.decked, .drewFromEmpty)
-              else if poisonLoss then some (.poison, .tenPoison)
-              else none
-            match loss? with
-            | none => pure ()
-            | some (lossReason, sbaKind) =>
-              g := g.record (GameEvent.playerLost g.turnNumber pl.id lossReason
-                (cause := some (.stateBased sbaKind)))
-              let detail :=
-                match lossReason with
-                | .lifeZeroOrLess => s!"life total {curPl.life}"
-                | .decked => "drew from empty library"
-                | .poison => "poison"
-                | _ => "state-based action"
-              g := g.logMsg s!"{curPl.name} loses the game ({detail})"
-              for mate in g.players do
-                if mate.id != pl.id && g.stillInGame mate.id && g.areTeammates pl.id mate.id then
-                  g := g.record (GameEvent.playerLost g.turnNumber mate.id lossReason
-                    (cause := some (.stateBased sbaKind)))
-                  g := g.logMsg s!"{mate.name} loses the game (teammate lost; CR 810.8a)"
-              changed := true
+      let (g, changed) := sbaApplyStartYourEngines preBf g false
+      let (g, changed) := sbaApplyPlayerLosses g changed
       match g.decideGameIfFinished with
-      | some finished => return (finished, (true, true))
-      | none => pure ()
-      return g.finishSbaSweep victims preBf (.counterAnnihilation 0) pwMoves sagaMoves tokensOutsideBf
-        copiesOutside illegalAuras illegalEquips illegalCreatureAtts legendGroups
-        (changedIn := changed)
+      | some finished => (finished, (true, true))
+      | none =>
+        runSweep g victims preBf pwMoves sagaMoves tokensOutsideBf
+          copiesOutside illegalAuras illegalEquips illegalCreatureAtts legendGroups changed
+    let g := flushLinkedExile g
     (g, changed || g.sbaPaused)
+
+/-- Perform a single simultaneous CR 704.5 state-based action pass inside a
+batch without chaining `.sbaFixpoint` or running `leavePlayersWhoLostCore`.
+Returns `(g, didAnyAction)`. -/
+def runSingleSbaPass (g : Game) : Game × Bool :=
+  g.runSingleSbaPassWith Game.flushQueuedLinkedExile
+    (fun g victims preBf pwMoves sagaMoves tokensOutsideBf copiesOutside
+        illegalAuras illegalEquips illegalCreatureAtts legendGroups changed =>
+      g.finishSbaSweep victims preBf (.counterAnnihilation 0) pwMoves sagaMoves
+        tokensOutsideBf copiesOutside illegalAuras illegalEquips illegalCreatureAtts
+        legendGroups (changedIn := changed))
 
 private def chainSbaFixpoint (g : Game) (st : SbaFixpointState) : Game :=
   match g.currentBatch with

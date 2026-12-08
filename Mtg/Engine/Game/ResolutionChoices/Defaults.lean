@@ -52,16 +52,18 @@ namespace Game
         (g.findObject? id).isSome || (g.lastKnownBefore? id).isSome
     | _ => g.liveObjectCandidates p spec
   let emitSingleOrMulti (ids : Array ObjectId) : Action :=
-    if ids.isEmpty then .decline
-    else if ids.size == 1 && spec.acceptDiscardAlias &&
-        (match spec.action with | .discardChain .. => true | _ => false) then
-      .discard ids[0]!
-    else if ids.size == 1 && spec.acceptCastAlias then
-      .cast ids[0]!
-    else if ids.size == 1 && spec.acceptSacrificeAlias &&
-        (match spec.action with | .sacrificeOne _ => true | _ => false) then
-      .sacrifice ids[0]!
-    else .choosePermanents ids
+    match ids[0]? with
+    | none => .decline
+    | some first =>
+      if ids.size == 1 && spec.acceptDiscardAlias &&
+          (match spec.action with | .discardChain .. => true | _ => false) then
+        .discard first
+      else if ids.size == 1 && spec.acceptCastAlias then
+        .cast first
+      else if ids.size == 1 && spec.acceptSacrificeAlias &&
+          (match spec.action with | .sacrificeOne _ => true | _ => false) then
+        .sacrifice first
+      else .choosePermanents ids
   match spec.defaultPick with
   | .decline => .decline
   | .first count =>
@@ -153,12 +155,13 @@ namespace Game
 
 @[noinline] private def defaultGyCastPermAction (g : Game) (p : PlayerId)
     (options : Array GyCastOption) (forAgent : Bool) : Action :=
-  if options.isEmpty then .decline
+  if h : options.size = 0 then .decline
   else
+    let allIdxs := List.finRange options.size
     let propSpell? := g.proposedSpell.bind fun prop =>
       (g.findObject? prop.spellId).map fun s => (prop, s)
-    let playableIdxs := (List.range options.size).filter fun i =>
-      match options[i]! with
+    let playableIdxs := allIdxs.filter fun i =>
+      match options[i.val]'i.isLt with
       | .normalStatic => true
       | .flashback cs =>
         (!Game.flashbackRequiresDiscard cs || !(g.discardableHandIds p).isEmpty) &&
@@ -171,7 +174,8 @@ namespace Game
       | .selfGraveyardExtra cs =>
         let needsDisc := cs.items.any fun | .discard .. => true | _ => false
         (!needsDisc || !(g.discardableHandIds p).isEmpty) && g.canPayLife p cs.payLife
-    let idxs := if playableIdxs.isEmpty then List.range options.size else playableIdxs
+    let idxs := if playableIdxs.isEmpty then allIdxs else playableIdxs
+    let zeroIdx : Fin options.size := ⟨0, Nat.pos_of_ne_zero h⟩
     if forAgent then
       let optMana (opt : GyCastOption) : ManaCost :=
         match opt with
@@ -188,7 +192,7 @@ namespace Game
             exiledBy := prop.original.exiledBy
             controller := some p }
           let cost :=
-            match options[i]! with
+            match options[i.val]'i.isLt with
             | .normalStatic | .selfGraveyardExtra _ =>
               g.playManaCost preSpell rawFace (flashback := some false) (useImplicitPermissions := false)
             | .flashback cs | .escape cs | .mayhem cs =>
@@ -198,11 +202,11 @@ namespace Game
         | none => true
       let pool := if affordable.isEmpty then idxs else affordable
       let best := pool.foldl (fun best i =>
-        if (optMana options[i]!).manaValue < (optMana options[best]!).manaValue then i else best)
-        (pool.headD 0)
-      .chooseMode best
+        if (optMana (options[i.val]'i.isLt)).manaValue < (optMana (options[best.val]'best.isLt)).manaValue then i else best)
+        (pool.headD zeroIdx)
+      .chooseMode best.val
     else
-      .chooseMode (idxs.headD 0)
+      .chooseMode (idxs.headD zeroIdx).val
 
 @[noinline] private def defaultChooseOptionAction (g : Game) (p : PlayerId)
     (kind : OptionChoiceKind) (forAgent : Bool) : Action :=
@@ -241,8 +245,7 @@ namespace Game
   | .color manaLeft _ _ addSpec =>
     if manaLeft > 0 && addSpec.options.isEmpty then .decline else .chooseMode 0
   | .counterKind tid kinds _ chosen .. =>
-    let validIdx? := (List.range kinds.size).find? fun idx =>
-      let k := kinds[idx]!
+    let validIdx? := kinds.findIdx? fun k =>
       let usedK := (chosen.filter (fun (id', k') => id' == tid && k' == k)).size
       (g.findObject? tid).any (fun o => o.status.counterCount k > usedK)
     match validIdx? with
@@ -256,15 +259,14 @@ namespace Game
       | .removeCounters lo _ chosen _ =>
         if chosen.size ≥ lo then .decline
         else
-          let validIdx? := (List.range kinds.size).find? fun idx =>
-            let k := kinds[idx]!
+          let validIdx? := kinds.findIdx? fun k =>
             o.status.counterCount k > (chosen.filter (· == k)).size
           match validIdx? with
           | some idx => .chooseMode idx
           | none => .decline
       | .putAnother _ =>
-        let validIdx? := (List.range kinds.size).find? fun idx =>
-          o.status.counterCount kinds[idx]! > 0
+        let validIdx? := kinds.findIdx? fun k =>
+          o.status.counterCount k > 0
         match validIdx? with
         | some idx => .chooseMode idx
         | none => .decline
@@ -285,18 +287,20 @@ namespace Game
   | .demonstrateOpponent _ opps => if opps.isEmpty then .decline else .chooseMode 0
   | .attachAuraToPlayer _ opps _ _ => if opps.isEmpty then .decline else .chooseMode 0
   | .flashbackCost options =>
-    if options.isEmpty then .decline
+    if h : options.size = 0 then .decline
     else
-      let playableIdxs := (List.range options.size).filter fun i =>
-        !Game.flashbackRequiresDiscard options[i]! || !(g.discardableHandIds p).isEmpty
-      let idxs := if playableIdxs.isEmpty then List.range options.size else playableIdxs
+      let allIdxs := List.finRange options.size
+      let playableIdxs := allIdxs.filter fun i =>
+        !Game.flashbackRequiresDiscard (options[i.val]'i.isLt) || !(g.discardableHandIds p).isEmpty
+      let idxs := if playableIdxs.isEmpty then allIdxs else playableIdxs
+      let zeroIdx : Fin options.size := ⟨0, Nat.pos_of_ne_zero h⟩
       if forAgent then
         let best := idxs.foldl (fun best i =>
-          if options[i]!.mana.manaValue < options[best]!.mana.manaValue then i else best)
-          (idxs.headD 0)
-        .chooseMode best
+          if (options[i.val]'i.isLt).mana.manaValue < (options[best.val]'best.isLt).mana.manaValue then i else best)
+          (idxs.headD zeroIdx)
+        .chooseMode best.val
       else
-        .chooseMode (idxs.headD 0)
+        .chooseMode (idxs.headD zeroIdx).val
   | .graveyardCastPermission options =>
     defaultGyCastPermAction g p options forAgent
   | .payLifeAmount _ _ => .decline
@@ -309,7 +313,7 @@ namespace Game
         |>.getD "Grizzly Bears"
     .chooseName pick
   | .drawUpTo maxCards _ _ _ =>
-    let avail := min maxCards (g.player p).library.size
+    let avail := min maxCards (((g.findPlayer? p).map (·.library.size)).getD 0)
     if avail == 0 then .decline else .chooseMode avail
   | .optionalBehold _ | .miracleReveal _ _ => .decline
 
@@ -338,8 +342,7 @@ namespace Game
     if !g.proposalCostPromptStillPayable p (.resolutionChoice p (.payProposalCost sourceId kind)) then
       .decline
     else
-      let validIdx? := (List.range kinds.size).find? fun idx =>
-        let k := kinds[idx]!
+      let validIdx? := kinds.findIdx? fun k =>
         let usedK := (chosen.filter (fun (id', k') => id' == tid && k' == k)).size
         (g.findObject? tid).any (fun o => o.status.counterCount k > usedK)
       match validIdx? with
@@ -379,7 +382,7 @@ namespace Game
       match g.findObject? sourceId <|> g.proposedSpell.map (·.original) with
       | some src => TextChange.applyColor (g.evalLayer3 src) .black
       | none => .black
-    let cands := (g.player p).graveyard.filter (fun id =>
+    let cands := (((g.findPlayer? p).map (·.graveyard)).getD #[]).filter (fun id =>
       (g.findObject? id).any (fun card => isDiscardableCard card && (g.colors card).contains col))
     if g.canPayZemoBoast p cands col then .choosePermanents cands else .decline
   | .teamworkCreatures need =>
@@ -401,7 +404,7 @@ namespace Game
   | .delve maxCards =>
     if !forAgent || maxCards == 0 then .decline
     else
-      let gy := (g.player p).graveyard.filter (fun id => (g.findObject? id).any isDiscardableCard)
+      let gy := (((g.findPlayer? p).map (·.graveyard)).getD #[]).filter (fun id => (g.findObject? id).any isDiscardableCard)
       let take := min maxCards gy.size
       if take == 0 then .decline
       else .choosePermanents (gy.extract 0 take)
@@ -455,7 +458,7 @@ def defaultChoiceAction (g : Game) (p : PlayerId) (choice : ResolutionChoice)
             match legal.find? (fun t =>
                 t != curT &&
                   (slotIdx + 1 < e.targets.size ||
-                    g.validTargetArrayForEntry e obj spec (baseStaged.set! slotIdx t) (allowUnchangedIllegal := true))) with
+                    g.validTargetArrayForEntry e obj spec (baseStaged.setIfInBounds slotIdx t) (allowUnchangedIllegal := true))) with
             | some (.permanent oid) | some (.card oid) => .choosePermanents #[oid]
             | some (.player pid) => .chooseMode pid.idx
             | none => .decline

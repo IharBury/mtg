@@ -71,7 +71,7 @@ def copySingleStackOrCard (g : Game) (copier : PlayerId) (spell : GameObject)
     if !mayNewTargets || targetedCopies.isEmpty then g1
     else
       g1.beginResolutionChoice copier (.retargetStackObjects targetedCopies 0 #[] true)
-        s!"{(g1.player copier).name} may choose new targets for the copies"
+        s!"{g1.playerName copier} may choose new targets for the copies"
 
 /-- Pause-safe multi-spell `.counterStack` (`ifMatchingToBattlefield? = some pred`) loop
 so a later matching spell does not move onto the battlefield while an earlier spell's
@@ -84,36 +84,36 @@ def execCounterStackMatchingLoopStep (g : Game) (ctx : InterpCtx)
     if g.sbaPaused then
       return (g, #[.afterCounterStackMatchingLoop (remainingIds.extract i remainingIds.size)
         exileInstead ifPermCastFree pred cause])
-    let oid := remainingIds[i]!
-    let rem := remainingIds.extract (i + 1) remainingIds.size
-    if let some o := g.findObject? oid then
-      if o.zone == .stack then
-        let env := interpEnv g ctx
-        let prevPending := g.pending
-        if o.abilityEffect.isSome || o.triggeredAbility.isSome then
-          g := g.counterStackSpell o.id (exilePermanent := exileInstead)
-            (grantFreeCast := ifPermCastFree) (controller := some ctx.controller)
-        else if (g.staticAbilities o).any (fun ab =>
-            ab.anyRule fun _ r => match r with | .play (.spellCantBeCountered none) => true | _ => false) ||
-            g.uncounterableThisCast o then
-          g := g.logMsg s!"{g.name o} can't be countered"
-        else if !o.isCopy && EvalExpr.evalObjectPred g env (.live o) pred then
-          let name := g.name o
-          let msg := s!"{name} is countered and put onto the battlefield under {(g.player ctx.controller).name}'s control"
-          let (g1, _) := g.move o.id .battlefield (some ctx.controller)
-            (verb := some .counter) (actor := some ctx.controller) (cause := some cause)
-          g :=
-            if g1.sbaPaused then
-              g1.chainWork (.finishPostStep (.enteredBattlefieldSilent o.id false (some msg)))
-            else
-              match g1.followMovedToZone? o.id (· == .battlefield) with
-              | some entered => (g1.logMsg msg).afterPermanentEnters entered
-              | none => g1
-        else
-          g := g.counterStackSpell o.id (exilePermanent := exileInstead)
-            (grantFreeCast := ifPermCastFree) (controller := some ctx.controller)
-        if (g.sbaPaused || (g.pending != prevPending && g.pending != .none)) && !rem.isEmpty then
-          return (g, #[.afterCounterStackMatchingLoop rem exileInstead ifPermCastFree pred cause])
+    if let some oid := remainingIds[i]? then
+      let rem := remainingIds.extract (i + 1) remainingIds.size
+      if let some o := g.findObject? oid then
+        if o.zone == .stack then
+          let env := interpEnv g ctx
+          let prevPending := g.pending
+          if o.abilityEffect.isSome || o.triggeredAbility.isSome then
+            g := g.counterStackSpell o.id (exilePermanent := exileInstead)
+              (grantFreeCast := ifPermCastFree) (controller := some ctx.controller)
+          else if (g.staticAbilities o).any (fun ab =>
+              ab.anyRule fun _ r => match r with | .play (.spellCantBeCountered none) => true | _ => false) ||
+              g.uncounterableThisCast o then
+            g := g.logMsg s!"{g.name o} can't be countered"
+          else if !o.isCopy && EvalExpr.evalObjectPred g env (.live o) pred then
+            let name := g.name o
+            let msg := s!"{name} is countered and put onto the battlefield under {g.playerName ctx.controller}'s control"
+            let (g1, _) := g.move o.id .battlefield (some ctx.controller)
+              (verb := some .counter) (actor := some ctx.controller) (cause := some cause)
+            g :=
+              if g1.sbaPaused then
+                g1.chainWork (.finishPostStep (.enteredBattlefieldSilent o.id false (some msg)))
+              else
+                match g1.followMovedToZone? o.id (· == .battlefield) with
+                | some entered => (g1.logMsg msg).afterPermanentEnters entered
+                | none => g1
+          else
+            g := g.counterStackSpell o.id (exilePermanent := exileInstead)
+              (grantFreeCast := ifPermCastFree) (controller := some ctx.controller)
+          if (g.sbaPaused || (g.pending != prevPending && g.pending != .none)) && !rem.isEmpty then
+            return (g, #[.afterCounterStackMatchingLoop rem exileInstead ifPermCastFree pred cause])
   return (g, #[])
 
 private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause : EventCause)
@@ -141,7 +141,7 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
         if !mayNewTargets || targetedCopies.isEmpty then g
         else
           g.beginResolutionChoice copier (.retargetStackObjects targetedCopies 0 #[] true)
-            s!"{(g.player copier).name} may choose new targets for the copies"
+            s!"{g.playerName copier} may choose new targets for the copies"
   | .chooseNewTargets objsExpr optional =>
     if !g.stillInGame ctx.controller then g
     else
@@ -163,17 +163,18 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
           if o.zone == .stack && ((g.stackEntry? o.id).map (!·.targets.isEmpty)).getD false then
             some o.id
           else none
-        if targetedIds.isEmpty then g
-        else if targetedIds.size == 1 then
-          g.offerSpellRetarget ctx.controller targetedIds[0]! 0 (mustChange := mustChange)
-        else
-          let curStaged := (g.stackEntry? targetedIds[0]!).map (·.targets) |>.getD #[]
-          let msg :=
-            if mustChange then "Choose new targets for the spells"
-            else "You may choose new targets for the spells"
-          g.beginResolutionChoice ctx.controller
-            (.retargetStackObjects targetedIds 0 curStaged (strictErrors := mustChange) (mustChange := mustChange))
-            msg
+        if h0 : 0 < targetedIds.size then
+          if targetedIds.size == 1 then
+            g.offerSpellRetarget ctx.controller (targetedIds[0]'h0) 0 (mustChange := mustChange)
+          else
+            let curStaged := (g.stackEntry? (targetedIds[0]'h0)).map (·.targets) |>.getD #[]
+            let msg :=
+              if mustChange then "Choose new targets for the spells"
+              else "You may choose new targets for the spells"
+            g.beginResolutionChoice ctx.controller
+              (.retargetStackObjects targetedIds 0 curStaged (strictErrors := mustChange) (mustChange := mustChange))
+              msg
+        else g
   | .mayCastOrPlay objsExpr permSpec =>
     let ids := resolveObjectIds g env objsExpr
     let liveObjs := ids.filterMap g.findObject?
@@ -229,7 +230,7 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
         if hasCopies then g.ceaseExiledCopies (liveObjs.map (·.id)) else g
       else if isGySpec then
         if eligible.isEmpty then
-          g.logMsg s!"{(g.player beneficiary).name} has no artifact, instant, or sorcery card in their graveyard to cast"
+          g.logMsg s!"{g.playerName beneficiary} has no artifact, instant, or sorcery card in their graveyard to cast"
         else
           g.beginResolutionChoice beneficiary
             (.castDuringResolution {
@@ -241,11 +242,11 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
               filter := .fromGraveyardArtifactInstantOrSorcery
               prompt := "may cast an artifact, instant, or sorcery card from your graveyard, or decline"
             })
-            s!"{(g.player beneficiary).name} may cast an artifact, instant, or sorcery card from their graveyard"
+            s!"{g.playerName beneficiary} may cast an artifact, instant, or sorcery card from their graveyard"
       else if isHandInstSorc then
         let maxMv := maxMv?.getD 1000
         if eligible.isEmpty then
-          g.logMsg s!"{(g.player beneficiary).name} has no instant or sorcery with mana value {maxMv} or less"
+          g.logMsg s!"{g.playerName beneficiary} has no instant or sorcery with mana value {maxMv} or less"
         else
           g.beginResolutionChoice beneficiary
             (.castDuringResolution {
@@ -257,7 +258,7 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
               filter := .fromHandInstantOrSorcery beneficiary
               prompt := s!"may cast an instant or sorcery spell with mana value {maxMv} or less from your hand without paying its mana cost, or decline"
             })
-            s!"{(g.player beneficiary).name} may cast an instant or sorcery spell with mana value {maxMv} or less without paying its mana cost"
+            s!"{g.playerName beneficiary} may cast an instant or sorcery spell with mana value {maxMv} or less without paying its mana cost"
       else
         offerResolutionCastOrPlay g env ctx liveObjs permSpec cause
           (ceaseCopiesOnFinish := hasCopies)
@@ -304,7 +305,7 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
           g.beginResolutionChoice ctx.controller
             (.chooseBool s!"may copy {g.name spell} (demonstrate), or decline"
               (kind := .demonstrateCopy spell.id))
-            s!"{(g.player ctx.controller).name} may copy {g.name spell} (demonstrate)"
+            s!"{g.playerName ctx.controller} may copy {g.name spell} (demonstrate)"
         else
           g.logMsg s!"{g.name spell} is no longer on the stack"
       | none => g
@@ -328,11 +329,11 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
               | _ => acc) #[]
       let remaining := options.filter (!used.contains ·)
       if remaining.isEmpty then
-        g.logMsg s!"{(g.player ctx.controller).name} has no remaining card names to choose for {g.effectSourceName ctx.sourceId}"
+        g.logMsg s!"{g.playerName ctx.controller} has no remaining card names to choose for {g.effectSourceName ctx.sourceId}"
       else
         g.beginResolutionChoice ctx.controller
           (.chooseOption (.chooseNamedCopyCard srcId remaining))
-          s!"{(g.player ctx.controller).name} chooses a card name for {g.effectSourceName ctx.sourceId}"
+          s!"{g.playerName ctx.controller} chooses a card name for {g.effectSourceName ctx.sourceId}"
 
 def execStackWithConts (g : Game) (ctx : InterpCtx) (op : StackOp) : Game × Array InterpCont :=
   let env := interpEnv g ctx
@@ -349,21 +350,22 @@ def execStackWithConts (g : Game) (ctx : InterpCtx) (op : StackOp) : Game × Arr
       | none => (g, #[])
       | some copier =>
         let objs := resolveLiveObjects g env objsExpr
-        if objs.isEmpty then (g, #[])
-        else if objs.size > 1 then
-          let cands := objs.map (·.id)
-          let g1 := g.beginResolutionChoice copier
-            (.chooseObjects {
-              candidates := cands
-              prompt := "choose a card to copy"
-              policy := .range 1 1 false
-              defaultPick := .first 1
-              action := .resumeInterp
-            })
-            s!"{(g.player copier).name} chooses an exiled card to copy"
-          (g1, #[.onObjectsChoice (.copyChosenLinkedCard copiesN mayNewTargets (some copier) cause)])
-        else
-          (copySingleStackOrCard g copier objs[0]! copiesN mayNewTargets cause, #[])
+        if h0 : 0 < objs.size then
+          if objs.size > 1 then
+            let cands := objs.map (·.id)
+            let g1 := g.beginResolutionChoice copier
+              (.chooseObjects {
+                candidates := cands
+                prompt := "choose a card to copy"
+                policy := .range 1 1 false
+                defaultPick := .first 1
+                action := .resumeInterp
+              })
+              s!"{g.playerName copier} chooses an exiled card to copy"
+            (g1, #[.onObjectsChoice (.copyChosenLinkedCard copiesN mayNewTargets (some copier) cause)])
+          else
+            (copySingleStackOrCard g copier (objs[0]'h0) copiesN mayNewTargets cause, #[])
+        else (g, #[])
   | _ => (execStackNoPause g ctx env cause op, #[])
 
 def execStack (g : Game) (ctx : InterpCtx) (op : StackOp) : Game :=

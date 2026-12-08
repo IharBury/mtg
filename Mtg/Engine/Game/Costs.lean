@@ -24,7 +24,7 @@ def returnToHand (g : Game) (id : ObjectId) (to : PlayerId)
     if let .chooseReplacement .. := g.pending then
       g.chainWork (.finishPostStep (.logReturnedToHand id to name))
     else if (g.followMovedToZone? id (· == .hand to)).isSome then
-      g.logMsg s!"{name} is returned to {(g.player to).name}'s hand"
+      g.logMsg s!"{name} is returned to {g.playerName to}'s hand"
     else g
 
 /-- Shared bounce-cost payment helper for Sneak and Beam Me Up (CR 702.196a / MSH sneak),
@@ -38,7 +38,7 @@ private def payReturnToHandCost (g : Game) (p : PlayerId) (spellId returnedId : 
   if g.sbaPaused then
     return g.chainWork (.finishPostStep (.finishBounceCost p spellId choice label cause))
   let g := g.record (GameEvent.announced g.turnNumber spellId (costs := #[choice]) (cause := cause))
-  return g.logMsg s!"{(g.player p).name} pays a {label} cost"
+  return g.logMsg s!"{g.playerName p} pays a {label} cost"
 
 /-- Pay sneak: return an unblocked attacker you control to hand and mark
 the spell. The creature enters tapped and attacking the same player. -/

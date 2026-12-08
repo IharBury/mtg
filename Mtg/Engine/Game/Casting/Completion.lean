@@ -30,7 +30,7 @@ def reverseProposedSpellCore?With (g : Game) (drain : TrampolineDrain) (resumeCo
   | none => return (g, false, false)
   | some prop =>
     let g := g.popNestedManaProposalScope
-    let name := (g.player prop.caster).name
+    let name := (g.playerName prop.caster)
     let ckpt? := g.currentProposalCheckpoint?
     let baseTriggers := (ckpt?.map (·.state.waitingTriggers.size)).getD 0
     let baseEventSize := (ckpt?.map (·.eventsSize)).getD g.events.size
@@ -48,15 +48,16 @@ def reverseProposedSpellCore?With (g : Game) (drain : TrampolineDrain) (resumeCo
         | some (scopeEvSz, _, _) => Id.run do
           let mut scopeIdx := g.tasks.size
           for i in [0:g.tasks.size] do
-            if g.tasks[i]!.proposalScopeEventsSize? == some scopeEvSz then
-              scopeIdx := i
+            if let some f := g.tasks[i]? then
+              if f.proposalScopeEventsSize? == some scopeEvSz then
+                scopeIdx := i
           let mut out : Array TaskFrame := #[]
           for i in [scopeIdx + 1 : g.tasks.size] do
-            let f := g.tasks[i]!
-            match f with
-            | .sbaFixpoint _ | .driver (.concedeTail _) =>
-              out := out.push (f.appendDepartedMany allDeparted)
-            | _ => pure ()
+            if let some f := g.tasks[i]? then
+              match f with
+              | .sbaFixpoint _ | .driver (.concedeTail _) =>
+                out := out.push (f.appendDepartedMany allDeparted)
+              | _ => pure ()
           return out
     let reversed :=
       match prop.kind with
@@ -377,14 +378,14 @@ def finishActivationExtraCostsWith (g : Game) (drain : TrampolineDrain) (p : Pla
     if !(src.zone == .hand src.owner && src.owner == p && isDiscardableCard src) then
       throw s!"{g.name src} is not in your hand"
     if !g.canPayLife p payLife then
-      throw s!"{(g.player p).name} cannot pay {payLife} life"
+      throw s!"{g.playerName p} cannot pay {payLife} life"
     return some (← g.payLifeCost p payLife (forObject := forObject))
   let fromExileAb := rawFromExile && !rawFromGy && !rawFromHand && !needsBfSource
   if fromExileAb then
     if !(src.zone == .exile && src.owner == p && isDiscardableCard src) then
       throw s!"{g.name src} is not in exile"
     if !g.canPayLife p payLife then
-      throw s!"{(g.player p).name} cannot pay {payLife} life"
+      throw s!"{g.playerName p} cannot pay {payLife} life"
     return some (← g.payLifeCost p payLife (forObject := forObject))
   return none
 
@@ -400,7 +401,7 @@ def finishActivationExtraCostsWith (g : Game) (drain : TrampolineDrain) (p : Pla
   if !src.isOnBattlefield then
     if alreadySacrificedForCost || alreadyDiscardedFromHandForCost then
       if !g.canPayLife p payLife then
-        throw s!"{(g.player p).name} cannot pay {payLife} life"
+        throw s!"{g.playerName p} cannot pay {payLife} life"
       return (← g.payLifeCost p payLife (forObject := forObject))
     throw "The source is no longer on the battlefield"
   if !g.controlledBy src p && !alreadySacrificedForCost && !ab.any (·.anyPlayerCanActivate) then
@@ -409,7 +410,7 @@ def finishActivationExtraCostsWith (g : Game) (drain : TrampolineDrain) (p : Pla
   if tapNeeded && src.status.tapped then
     throw s!"{g.name src} is already tapped"
   if !g.canPayLife p payLife then
-    throw s!"{(g.player p).name} cannot pay {payLife} life"
+    throw s!"{g.playerName p} cannot pay {payLife} life"
   let chosenX := ((forObject.bind g.findObject?).bind (·.chosenX)).getD 0
   if let some a := ab then
     g.validateSourceBattlefieldCounters src forObject a chosenX removePlusOnes sinceIdx
@@ -492,7 +493,7 @@ def payActivationExtraCostsWith (g : Game) (drain : TrampolineDrain) (p : Player
   let some src := g.findObject? sourceId | do
     if alreadySacrificedForCost || alreadyDiscardedFromHandForCost then
       if !g.canPayLife p payLife then
-        throw s!"{(g.player p).name} cannot pay {payLife} life"
+        throw s!"{g.playerName p} cannot pay {payLife} life"
       return (← g.payLifeCost p payLife (forObject := forObject))
     throw "The source is no longer in play"
   if let some g' ← payActivationNonBfExtraCosts g drain p sourceId src forObject payLife
@@ -507,7 +508,7 @@ private def insertAfterWardDriver (g : Game) : Game :=
     let mut i := g.tasks.size
     while i > 0 do
       i := i - 1
-      if g.tasks[i]!.isProposalScope then return i + 1
+      if (g.tasks[i]?).any (·.isProposalScope) then return i + 1
     return 0
   let hasAfterWardAboveScope : Bool :=
     (g.tasks.extract scopeFloor g.tasks.size).any fun
@@ -517,7 +518,7 @@ private def insertAfterWardDriver (g : Game) : Game :=
   else
     let insertAt : Nat := Id.run do
       for i in [scopeFloor : g.tasks.size] do
-        if !g.tasks[i]!.isDriver then return i
+        if (g.tasks[i]?).any (!·.isDriver) then return i
       return g.tasks.size
     let g' := g.change (.insertTask insertAt (.driver .afterWard))
     match g.taskInsertBase with
@@ -611,7 +612,7 @@ def becomeCastWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (spell : 
             (.whileControlledBy spell.id p))
           (cause := some (.gameRule .spellCast))
       else g
-    let g := g.logMsg s!"{(g.player p).name} casts {g.name spell}"
+    let g := g.logMsg s!"{g.playerName p} casts {g.name spell}"
     -- Emrakul, the Exigent Doom: the granted mana ability lasts until the card
     -- is cast from exile, so it can help pay for that spell (ruling 729).
     let g := g.battlefield.foldl (fun g land =>
@@ -646,7 +647,7 @@ def becomeCastWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (spell : 
       if !liveCmds.isEmpty then
         liveCmds.foldl (fun acc o => acc ++ (g.subtypes o).filter CardSubtype.isCreatureType) #[]
       else
-        (g.player p).commanderCreatureTypes
+        ((g.findPlayer? p).map (·.commanderCreatureTypes)).getD #[]
     let g :=
       if g.pending == .none && g.isCreature spell &&
           g.ancestryManaSpentOn spell.id &&
@@ -717,7 +718,7 @@ def finishPostLoyaltyActivatedWith (g : Game) (drain : TrampolineDrain) (p : Pla
     let g := g.changes (clearProp ++ clearCkpt)
     let g := g.record (GameEvent.abilityActivated g.turnNumber abilityObjId source p
       (.nonMana loyaltyDelta isEquip isPowerUp isBoast abilityIdx isExhaust hasXInManaCost))
-    let g := g.logMsg s!"{(g.player p).name} activates {sourceName}"
+    let g := g.logMsg s!"{g.playerName p} activates {sourceName}"
     g.ensureControlOwnerAndDrainIfIdleWith drain p
 
 /-- Turn face-down permanent `id` face up and reconcile control/linked-exile
@@ -730,7 +731,7 @@ def turnPermanentFaceUp (g : Game) (actor : PlayerId) (id : ObjectId)
     let pre := g
     let g := g.record (GameEvent.turnedFaceUp g.turnNumber (g.snapshot o) (cause := cause))
     let objName := (g.findObject? id).map g.name |>.getD (g.name o)
-    let g := g.logMsg s!"{(g.player actor).name} turns {objName} face up"
+    let g := g.logMsg s!"{g.playerName actor} turns {objName} face up"
     (reconcileControlAfterTransition pre g (cause := some cause)).flushQueuedLinkedExile
 
 /-- Turn each face-down permanent in `ids` face up in order, pausing and
@@ -745,7 +746,8 @@ def turnPermanentsFaceUp (g : Game) (actor : PlayerId) (ids : Array ObjectId)
       let rem := ids.extract i ids.size
       return g.chainWork (.finishPostStep (.turnPermanentsFaceUp actor rem cause))
     let prevPending := g.pending
-    g := g.turnPermanentFaceUp actor ids[i]! (cause := cause)
+    if let some oid := ids[i]? then
+      g := g.turnPermanentFaceUp actor oid (cause := cause)
     if g.sbaPaused || (g.pending != prevPending && g.pending != .none) then
       let rem := ids.extract (i + 1) ids.size
       if !rem.isEmpty then
@@ -882,7 +884,7 @@ def completeActivationWith (g : Game) (drain : TrampolineDrain) (prop : Proposed
     if g.proposedSpell.isNone then
       return g
     if prop.needsSacrificeOther then
-      let prompt := s!"{(g.player prop.caster).name} must sacrifice another creature or artifact"
+      let prompt := s!"{g.playerName prop.caster} must sacrifice another creature or artifact"
       let sacPending := Pending.resolutionChoice prop.caster (.payProposalCost sid .sacrificeArtifactOrCreature)
       if let .chooseReplacement .. := g.pending then
         return (g.change (.consecutivePasses 0)).chainWork

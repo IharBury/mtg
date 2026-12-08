@@ -407,8 +407,10 @@ def agentKeptLegend : Game :=
 #guard
   match twoBofursSBA.pending with
   | .chooseLegend _ _ ids =>
-    (namedPermanent agentKeptLegend "Bofur, Reliable Guardian").id ==
-      twoBofursSBA.defaultLegendToKeep ids
+    if h : 0 < ids.size then
+      (namedPermanent agentKeptLegend "Bofur, Reliable Guardian").id ==
+        twoBofursSBA.defaultLegendToKeep ids h
+    else false
   | _ => false
 
 /-- An Aura on the discarded legend is put into the graveyard (CR 704.5m). -/

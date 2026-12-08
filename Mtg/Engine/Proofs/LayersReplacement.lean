@@ -472,16 +472,6 @@ theorem runReplacementLoop_choice?_nonempty {α β : Type} (g : Game) (init : α
     1 ≤ choices.size :=
   runReplacementLoopGo_choice?_nonempty g collectCandidates applyChosen maxSteps init applied order h
 
-private theorem player_eq_playerOf (g : Game) (q : PlayerId) (hq : g.HasPlayer q) :
-    g.player q = g.playerOf q hq := by
-  unfold player playerOf
-  exact getElem!_pos g.players q.idx hq
-
-private theorem stillInGame_eq_of_hasPlayer (g : Game) (q : PlayerId) (hq : g.HasPlayer q) :
-    g.stillInGame q = (!(g.playerOf q hq).lost && !(g.playerOf q hq).leftTheGame) := by
-  unfold stillInGame
-  rw [player_eq_playerOf g q hq]
-
 private theorem nextLivingGo_hasPlayer (g : Game) (p : PlayerId) (hp : g.HasPlayer p) (k : Nat) :
     g.HasPlayer (nextLivingGo g p k) := by
   unfold nextLivingGo

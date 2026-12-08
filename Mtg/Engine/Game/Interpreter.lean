@@ -40,67 +40,62 @@ private def nthResolutionFold : AstFold Bool := {
 def hasNthResolutionCheck (instr : Instruction) : Bool :=
   nthResolutionFold.foldInstruction false instr
 
-/-- Resume the unified `Instruction` continuation-stack machine from `st`. -/
-partial def resumeInterpreter (g : Game) (st : InterpState) : Game :=
-  g.withTaskScope fun g => Id.run do
-  let mut g := g
-  let mut prevPending := g.pending
-  let mut prevRandom := g.afterRandom
-  let mut prevSbaCount := g.scopedSbaFixpointCount
-  let mut ctx := st.ctx
-  let mut queue := st.queue
-  let mut pc := st.pc
-  let mut stack := st.stack
-  let mut fuel : Nat := 2000
-  let mut stepped : Bool := false
-  let shouldPause (g : Game) (curSt : InterpState) (pBefore : Pending) (rBefore : AfterRandom)
-      (sbaBefore : Nat) : Game × Bool :=
-    let sbaQueued := g.scopedSbaFixpointCount > sbaBefore
-    if g.pending == .none && g.afterRandom == .none then
-      if sbaQueued then
-        if curSt.isQueueEmpty && curSt.stack.isEmpty then (g, true)
-        else (g.chainTask (.interp curSt), true)
-      else (g, false)
-    else if curSt.isQueueEmpty && curSt.stack.isEmpty then
-      if g.pending != pBefore || g.afterRandom != rBefore || sbaQueued then (g, true)
-      else (g, false)
-    else if g.sbaPaused then
-      (g.chainTask (.interp curSt), true)
-    else if g.pending != pBefore && g.pending != .none then
-      match g.pending with
-      | .resolveRandom .. =>
-        let g := g.chainTask (.interp curSt)
-        let g := if g.afterRandom == .none then g.change (.afterRandom (.continueInterpreter curSt.ctx.controller)) else g
-        (g, true)
-      | _ =>
-        (g.chainTask (.interp curSt), true)
-    else if g.afterRandom != rBefore && g.afterRandom != .none then
-      (g.chainTask (.interp curSt), true)
-    else if sbaQueued then
-      (g.chainTask (.interp curSt), true)
+private def interpreterShouldPause (g : Game) (curSt : InterpState)
+    (pBefore : Pending) (rBefore : AfterRandom) (sbaBefore : Nat) : Game × Bool :=
+  let sbaQueued := g.scopedSbaFixpointCount > sbaBefore
+  if g.pending == .none && g.afterRandom == .none then
+    if sbaQueued then
+      if curSt.isQueueEmpty && curSt.stack.isEmpty then (g, true)
+      else (g.chainTask (.interp curSt), true)
     else (g, false)
-  while fuel > 0 do
-    fuel := fuel - 1
-    if stepped then
-      let (gPaused, didPause) := shouldPause g { ctx, queue, pc, stack } prevPending prevRandom prevSbaCount
-      if didPause then return gPaused
-    stepped := true
-    prevPending := g.pending
-    prevRandom := g.afterRandom
-    prevSbaCount := g.scopedSbaFixpointCount
-    match queue[pc]? with
-    | none =>
-      -- Pop the top continuation frame on `stack`.
-      match stack.back? with
-      | none => return g
-      | some cont =>
-        let (g', st') := stepInterpCont g ctx queue pc stack.pop cont
-        g := g'; ctx := st'.ctx; queue := st'.queue; pc := st'.pc; stack := st'.stack
-    | some instr =>
-      let (g', st', earlyReturn) := stepInterpInstr g ctx queue (pc + 1) stack instr
-      if earlyReturn then return g'
-      g := g'; ctx := st'.ctx; queue := st'.queue; pc := st'.pc; stack := st'.stack
-  return g
+  else if curSt.isQueueEmpty && curSt.stack.isEmpty then
+    if g.pending != pBefore || g.afterRandom != rBefore || sbaQueued then (g, true)
+    else (g, false)
+  else if g.sbaPaused then
+    (g.chainTask (.interp curSt), true)
+  else if g.pending != pBefore && g.pending != .none then
+    match g.pending with
+    | .resolveRandom .. =>
+      let g := g.chainTask (.interp curSt)
+      let g := if g.afterRandom == .none then g.change (.afterRandom (.continueInterpreter curSt.ctx.controller)) else g
+      (g, true)
+    | _ =>
+      (g.chainTask (.interp curSt), true)
+  else if g.afterRandom != rBefore && g.afterRandom != .none then
+    (g.chainTask (.interp curSt), true)
+  else if sbaQueued then
+    (g.chainTask (.interp curSt), true)
+  else (g, false)
+
+private def resumeInterpreterLoop :
+    Nat → Game → InterpState → Bool → Pending → AfterRandom → Nat → Game
+  | 0, g, _, _, _, _, _ => g
+  | fuel + 1, g, st, stepped, prevPending, prevRandom, prevSbaCount =>
+    let (gPaused, didPause) :=
+      if stepped then interpreterShouldPause g st prevPending prevRandom prevSbaCount
+      else (g, false)
+    if didPause then gPaused
+    else
+      let curPending := g.pending
+      let curRandom := g.afterRandom
+      let curSbaCount := g.scopedSbaFixpointCount
+      match st.queue[st.pc]? with
+      | none =>
+        -- Pop the top continuation frame on `stack`.
+        match st.stack.back? with
+        | none => g
+        | some cont =>
+          let (g', st') := stepInterpCont g st.ctx st.queue st.pc st.stack.pop cont
+          resumeInterpreterLoop fuel g' st' true curPending curRandom curSbaCount
+      | some instr =>
+        let (g', st', earlyReturn) := stepInterpInstr g st.ctx st.queue (st.pc + 1) st.stack instr
+        if earlyReturn then g'
+        else resumeInterpreterLoop fuel g' st' true curPending curRandom curSbaCount
+
+/-- Resume the unified `Instruction` continuation-stack machine from `st`. -/
+def resumeInterpreter (g : Game) (st : InterpState) : Game :=
+  g.withTaskScope fun g =>
+    resumeInterpreterLoop 2000 g st false g.pending g.afterRandom g.scopedSbaFixpointCount
 
 /-- Run a single `Instruction` under `ctx` inside a fresh continuation frame (or
 reusing the active frame when already inside one). -/
