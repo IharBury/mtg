@@ -52,7 +52,7 @@ inductive CopyModification where
   (CR 707.9b, e.g. Flesh Duplicate's vanishing 3). -/
   | addKeywordIfMissing (tag : KeywordTag) (keyword : KeywordAbility)
   | addAbilities (abilities : Array GrantedAbility)
-  /-- Keep the source permanent's own triggering/activated ability on the copy (CR 707.9b, e.g. Hulkling). -/
+  /-- Keep the source permanent's own triggering/activated ability on the copy (CR 707.9a, e.g. Hulkling). -/
   | keepSelfAbility
 
 /-- Unified, parameterized token specification (CR 111 / 707.9; 4 constructors). -/
@@ -100,7 +100,7 @@ inductive StaticReplacementSpec where
   | preventDamageToPlayer (who : PlayerFilter) (amount? : Option ValueExpr := none)
       (combatOnly : Bool := false) (sourcePred? : Option ObjectPred := none)
       (allBut? : Option Nat := none)
-  /-- CR 614.9 / 615: Redirect all damage that would be dealt to `fromRecipient` to `toObj` instead
+  /-- CR 614.9: Redirect all damage that would be dealt to `fromRecipient` to `toObj` instead
   (if `toObj` is still on the battlefield, e.g. Heroic Sacrifice). -/
   | redirectDamage (fromRecipient : RecipientFilter) (toObj : ObjectExpr)
   | modifyDamage (sourceScope : ObjectFilter) (noncombatOnly : Bool := false)

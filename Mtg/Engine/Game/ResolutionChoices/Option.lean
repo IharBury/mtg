@@ -717,7 +717,7 @@ namespace Game
         .proposal (.payLife cs.payLife),
         .proposal (.alternativeCost true),
         .proposal (.cost newCost)]
-      let g := g.logMsg s!"{(g.player p).name} chooses mayhem ({cs.toNotation}) (CR 601.2b / 702.187a)"
+      let g := g.logMsg s!"{(g.player p).name} chooses mayhem ({cs.toNotation}) (CR 601.2b / 702.187b)"
       return g.advanceProposalWindow .entry
     | .selfGraveyardExtra cs =>
       let needsDisc := cs.items.any fun | .discard .. => true | _ => false

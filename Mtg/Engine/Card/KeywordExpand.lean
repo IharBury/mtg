@@ -560,7 +560,7 @@ def expand : KeywordAbility → ExpandedKeyword
           .cmp .gt (.objectStat .toughness .triggerSubject) (.objectStat .toughness .this)])
         effect := {
           body := .permanent (.modifyCounters (.put .plusOnePlusOne (.const 1)) .this) } }] }
-  -- CR 702.187a: Mayhem [cost] (alternative cost from graveyard if you discarded this card this turn)
+  -- CR 702.187b: Mayhem [cost] (alternative cost from graveyard if you discarded this card this turn)
   | .mayhem cost =>
     { alternativeCosts := #[{
         cost

@@ -626,12 +626,16 @@ def applyCopyModification (c : CardDef) (m : CopyModification)
   | .keepSelfAbility =>
     match selfCard? with
     | some sc =>
-      let keepTrig := sc.triggeredAbilities.filter fun tr =>
+      let hasCopy : Instruction → Bool :=
         ({ onInstruction := fun i acc => acc || match i with
             | .installEffect (.applyContinuous _ _ (.becomeCopyOf ..)) => true
             | _ => false
-         } : AstFold Bool).foldInstruction false tr.effect.body
-      { c with triggeredAbilities := c.triggeredAbilities ++ keepTrig }
+         } : AstFold Bool).foldInstruction false
+      let keepTrig := sc.triggeredAbilities.filter (fun tr => hasCopy tr.effect.body)
+      let keepAct := sc.activatedAbilities.filter (fun act => hasCopy act.effect.body)
+      { c with
+        triggeredAbilities := c.triggeredAbilities ++ keepTrig
+        activatedAbilities := c.activatedAbilities ++ keepAct }
     | none => c
 
 end Game

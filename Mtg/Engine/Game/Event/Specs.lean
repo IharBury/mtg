@@ -197,7 +197,7 @@ inductive ReplacementKind where
   | dredgeDraw (player : PlayerId) (cardId : ObjectId) (n : Nat)
   /-- CR 616.1e / 702.52a: Declines optional Dredge replacement on this draw. -/
   | declineDredgeDraw (player : PlayerId)
-  /-- CR 614.9 / 615: Redirects damage dealt to `fromRec` to `toObject` instead (Heroic Sacrifice). -/
+  /-- CR 614.9: Redirects damage dealt to `fromRec` to `toObject` instead (Heroic Sacrifice). -/
   | redirectDamageToPermanent (fromRec : RecipientFilter) (toObject : ObjectId) (controller : PlayerId)
   /-- CR 702.84a: If `object` would leave the battlefield to a zone other than exile, exile it instead (Unearth). -/
   | exileIfLeavesBattlefield (object : ObjectId)

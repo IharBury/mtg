@@ -595,7 +595,7 @@ def staticGrantedFlashbackCosts (g : Game) (p : PlayerId) (o : GameObject) (face
         | _ => pure ()
   return out
 
-/-- True when `oid` was discarded this turn (CR 702.187a Mayhem). -/
+/-- True when `oid` was discarded this turn (CR 702.187b Mayhem). -/
 def wasDiscardedThisTurn (g : Game) (oid : ObjectId) : Bool :=
   let (lo, hi) := g.turnEventRange g.turnNumber
   Id.run do
@@ -607,7 +607,7 @@ def wasDiscardedThisTurn (g : Game) (oid : ObjectId) : Bool :=
       | _ => pure ()
     return false
 
-/-- All payable Mayhem costs for casting `o` (`face`) from `p`'s graveyard (CR 702.187a). -/
+/-- All payable Mayhem costs for casting `o` (`face`) from `p`'s graveyard (CR 702.187b). -/
 def playableMayhemCosts (g : Game) (p : PlayerId) (o : GameObject) (face : CardDef) :
     Array CostSpec := Id.run do
   if o.zone != .graveyard p || o.owner != p || !isDiscardableCard o || face.isLand ||

@@ -628,7 +628,7 @@ structure EnterMods where
   attachToPlayer? : Option PlayerExpr := none
   counters : Array (CounterKind × ValueExpr) := #[]
   grantKeywordsUntilEot : Array KeywordAbility := #[]
-  /-- Non-copiable indefinite keyword grants on created tokens (CR 707.9 / Helm of the Host). -/
+  /-- Non-copiable indefinite keyword grants on created tokens (CR 611.2a / 707.2, e.g. Helm of the Host). -/
   grantKeywordsIndefinite : Array KeywordAbility := #[]
   delayedAction? : Option DelayedTokenAction := none
 deriving Inhabited, BEq, HasTextChange

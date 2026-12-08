@@ -76,7 +76,7 @@ inductive GyCastOption where
   | flashback (cost : CostSpec)
   /-- Cast via Escape for `cost` (CR 702.138a). -/
   | escape (cost : CostSpec)
-  /-- Cast via Mayhem for `cost` if discarded this turn (CR 702.187a). -/
+  /-- Cast via Mayhem for `cost` if discarded this turn (CR 702.187b). -/
   | mayhem (cost : CostSpec)
   /-- Cast via a self-static graveyard play permission with extra additional cost
   (e.g. Alien Symbiosis, Dragon Man). -/

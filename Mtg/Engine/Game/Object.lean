@@ -418,7 +418,7 @@ inductive ReplacementEffectKind where
   | declineDredgeDraw                    -- 702.52a (decline optional Dredge)
   | preventAllButDamage                  -- 615 (Hyperion, Supreme Hero)
   | preventDamagePutCounters             -- 615 (Panther Habit)
-  | redirectDamage                       -- 614.9 / 615 (Heroic Sacrifice)
+  | redirectDamage                       -- 614.9 (Heroic Sacrifice)
   | exileIfLeavesBattlefield             -- 702.84a (Unearth)
 deriving DecidableEq, Inhabited, BEq
 

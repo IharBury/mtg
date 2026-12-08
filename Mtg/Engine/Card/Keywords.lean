@@ -13,7 +13,7 @@ Layer-2 parameterized keyword abilities and keyword counters:
 - Functorial Layer 3 `HasTextChange` (canonical `ToOracle` lives in `Mtg.Engine.Card.CostManaPrint`), and multiplicity-
   preserving array helpers for cumulative keywords (CR 702.21b / 702.44d /
   702.83b / 702.85 / 702.91b / 702.101b / 702.108b / 702.116b / 702.121b /
-  702.125b / 702.164b).
+  702.125c / 702.164b).
 
 Non-keyword `"can't be blocked"` (CR 509.1b) is not a CR 702 keyword and lives
 on `StaticAbility.cantBeBlocked` / Layer 6 continuous effects.
