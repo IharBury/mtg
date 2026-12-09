@@ -192,6 +192,12 @@ private def markAssimilateLinked (i : Instruction) : Instruction :=
       | some sas => .ok { c with staticAbilities := c.staticAbilities ++ sas }
       | none => .error s!"unrecognized Oracle line on {c.name}: {pre}"
 
+  -- 4c. CR 702.186a–b: ∞ (Infinity) static ability (`"∞ — [Ability]"`)
+  if lbl? == some .infinity then
+    return some <| match parseStaticAbilityComp pre c.name with
+      | some sas => .ok { c with staticAbilities := c.staticAbilities ++ sas }
+      | none => .error s!"unrecognized Oracle line on {c.name}: {pre}"
+
   -- 5. Equip-with-cost-reduction / turn-limit (`"Equip {3}. This ability costs ..."`, `"Equip—Sacrifice ... Activate only once each turn."`)
   if (bLow.startsWith "equip " || bLow.startsWith "equip—") && !hasTopLevelColon body && body.contains '.' then
     if let some ab := parseActivatedAbilityComp pre c.name then
@@ -404,11 +410,13 @@ def parseRulesCompositional (base : CardDef) (rules : List String) : Except Stri
   -- 2. If any ability on `c` queries `ObjectExpr.linkedExile .this` or `ManaSpec.anyColorAmongLinkedExile`,
   --    mark exile `MoveZone` instructions on `c` with `linkToSource := true` (e.g. `Chrome Mox` Imprint).
   let hasLinkedObjRef :=
+    c.staticAbilities.any (fun sa => linkedObjectsFold.foldStaticAbility false sa) ||
     c.triggeredAbilities.any (fun tr => instrMentionsLinkedObjects tr.effect.body) ||
     c.activatedAbilities.any (fun ab => instrMentionsLinkedObjects ab.effect.body) ||
     (c.spellAbility.map (fun sa => instrMentionsLinkedObjects sa.effect.body) |>.getD false)
   if hasLinkedObjRef then
     c := { c with
+      staticAbilities := c.staticAbilities.map markAssimilateLinkedTransform.mapStaticAbility
       triggeredAbilities := c.triggeredAbilities.map fun tr =>
         { tr with effect := { tr.effect with body := markAssimilateLinked tr.effect.body } }
       activatedAbilities := c.activatedAbilities.map fun ab =>
@@ -428,31 +436,43 @@ def parseRulesCompositional (base : CardDef) (rules : List String) : Except Stri
         | .player (.addMana _ mp) => manaMentionsLinkedExile mp
         | _ => false
     } : AstFold Bool).foldEffect false eff
+  let rec staticHasLinkedExilePlayRule : Nat → StaticAbility → Bool
+    | 0, _ => false
+    | _ + 1, .ruleModifying _ (.play (.mayPlayFrom _ .exile _ _ true ..)) => true
+    | fuel + 1, .continuous _ _ mod =>
+      mod.flatten.any fun
+        | .grantStatic sas => sas.any (staticHasLinkedExilePlayRule fuel)
+        | _ => false
+    | _ + 1, _ => false
   let staticMentionsLinkedExile (sa : StaticAbility) : Bool :=
-    match sa with
-    | .ruleModifying _ (.play (.mayPlayFrom _ .exile _ _ true ..)) => true
-    | _ =>
+    staticHasLinkedExilePlayRule 4 sa ||
       ({ expr := {
           shortCircuit := id
           onObjectExpr := fun o acc => acc || match o with | .linkedExile .this => true | _ => false
           onObjectPred := fun p acc => acc || p == .isKind .exiledWithSource
-        } } : AstFold Bool).foldStaticAbility false sa
+        }
+         onInstruction := fun instr acc => acc || match instr with
+          | .player (.addMana _ mp) => manaMentionsLinkedExile mp
+          | _ => false
+      } : AstFold Bool).foldStaticAbility false sa
   let hasLinkedExileRef :=
     c.staticAbilities.any staticMentionsLinkedExile ||
     c.triggeredAbilities.any (fun tr => effectMentionsLinkedExile tr.effect) ||
     c.activatedAbilities.any (fun ab => effectMentionsLinkedExile ab.effect)
   if hasLinkedExileRef then
-    let markExileLinked : Instruction → Instruction :=
-      ({ onInstrPost := fun
-          | .moveZone o .exile .exile mods => .moveZone o .exile .exile { mods with linkToSource := true }
-          | .player (.inspectLibrary spec) =>
-            match spec.action with
-            | .moveAll .exile mods flt =>
-              .player (.inspectLibrary { spec with action := .moveAll .exile { mods with linkToSource := true } flt })
-            | _ => .player (.inspectLibrary spec)
-          | other => other
-      } : AstTransform).mapInstruction
+    let markExileLinkedTr : AstTransform := {
+      onInstrPost := fun
+        | .moveZone o .exile .exile mods => .moveZone o .exile .exile { mods with linkToSource := true }
+        | .player (.inspectLibrary spec) =>
+          match spec.action with
+          | .moveAll .exile mods flt =>
+            .player (.inspectLibrary { spec with action := .moveAll .exile { mods with linkToSource := true } flt })
+          | _ => .player (.inspectLibrary spec)
+        | other => other
+    }
+    let markExileLinked : Instruction → Instruction := markExileLinkedTr.mapInstruction
     c := { c with
+      staticAbilities := c.staticAbilities.map markExileLinkedTr.mapStaticAbility
       triggeredAbilities := c.triggeredAbilities.map fun tr =>
         { tr with effect := { tr.effect with body := markExileLinked tr.effect.body } }
       activatedAbilities := c.activatedAbilities.map fun ab =>

@@ -1148,6 +1148,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     s!"it entered from {zS}"
   | .all #[.exists .this, .forAll .this (.hasDesignation .solved)] =>
     s!"{ctx.selfRef} is solved"
+  | .all #[.exists .this, .forAll .this (.hasDesignation .harnessed)] =>
+    s!"{ctx.selfRef} is harnessed"
   | .all #[.exists .this, .forAll .this (.hasDesignation (.classLevel n))] =>
     s!"{ctx.selfRef} is level {n} or greater"
   | .all cs =>
@@ -1163,6 +1165,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
   | .not .isNight => "it's day"
   | .not (.all #[.exists .this, .forAll .this (.hasDesignation .solved)]) =>
     s!"{ctx.selfRef} isn't solved"
+  | .not (.all #[.exists .this, .forAll .this (.hasDesignation .harnessed)]) =>
+    s!"{ctx.selfRef} isn't harnessed"
   | .not (.playerPred (.matching .anyPlayer .isMonarch) .any) =>
     "there is no monarch"
   | .not c => s!"not ({printCondition { ctx with capitalize := false } c})"

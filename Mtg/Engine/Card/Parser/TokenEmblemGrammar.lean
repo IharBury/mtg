@@ -64,8 +64,17 @@ def parseGrantedAbility? (qp : QuotedAbilityParsers) (raw : String)
   if let some kw := parseKeywordAbility s then
     return some (.keyword kw)
   -- Strip optional ability word before classifying triggered/activated/static
-  let (_, body) := extractLeadingLabel s
+  let (lbl?, body) := extractLeadingLabel s
   let selfAlias := if tokenName.isEmpty then "this token" else tokenName
+  if lbl? == some .infinity then
+    let normFull :=
+      let b1 :=
+        if tokenName.isEmpty then s
+        else replaceCardNameOutsideQuotes s tokenName "this permanent"
+      b1.replace "this token" "this permanent" |>.replace "This token" "This permanent"
+    if let some sa := qp.parseStatic normFull selfAlias then
+      return some (.static sa)
+    return none
   let normBody :=
     let b1 :=
       if tokenName.isEmpty then body

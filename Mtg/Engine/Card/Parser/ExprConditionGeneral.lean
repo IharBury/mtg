@@ -44,6 +44,22 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("this permanent is not solved", .not (Condition.thisMatches (.hasDesignation .solved))),
     ("it isn't solved", .not (Condition.thisMatches (.hasDesignation .solved))),
     ("it is not solved", .not (Condition.thisMatches (.hasDesignation .solved))),
+    ("this permanent is harnessed", Condition.thisMatches (.hasDesignation .harnessed)),
+    ("this artifact is harnessed", Condition.thisMatches (.hasDesignation .harnessed)),
+    ("this creature is harnessed", Condition.thisMatches (.hasDesignation .harnessed)),
+    ("this enchantment is harnessed", Condition.thisMatches (.hasDesignation .harnessed)),
+    ("it is harnessed", Condition.thisMatches (.hasDesignation .harnessed)),
+    ("it's harnessed", Condition.thisMatches (.hasDesignation .harnessed)),
+    ("this permanent isn't harnessed", .not (Condition.thisMatches (.hasDesignation .harnessed))),
+    ("this permanent is not harnessed", .not (Condition.thisMatches (.hasDesignation .harnessed))),
+    ("this artifact isn't harnessed", .not (Condition.thisMatches (.hasDesignation .harnessed))),
+    ("this artifact is not harnessed", .not (Condition.thisMatches (.hasDesignation .harnessed))),
+    ("this creature isn't harnessed", .not (Condition.thisMatches (.hasDesignation .harnessed))),
+    ("this creature is not harnessed", .not (Condition.thisMatches (.hasDesignation .harnessed))),
+    ("this enchantment isn't harnessed", .not (Condition.thisMatches (.hasDesignation .harnessed))),
+    ("this enchantment is not harnessed", .not (Condition.thisMatches (.hasDesignation .harnessed))),
+    ("it isn't harnessed", .not (Condition.thisMatches (.hasDesignation .harnessed))),
+    ("it is not harnessed", .not (Condition.thisMatches (.hasDesignation .harnessed))),
     ("it isn't a token", .not (.exists (.filter .this .isToken))),
     ("they're not a token", .not (.exists (.filter .this .isToken))),
     ("this creature isn't a token", .not (.exists (.filter .this .isToken))),
@@ -569,6 +585,7 @@ partial def parseGeneralCondition? (raw : String) : Option Condition := Id.run d
   -- Top-level `" and "` / `" or "` splitting at paren depth 0.
   let isAtomicAllCond : Condition → Bool
     | .all #[.exists .this, .forAll .this (.hasDesignation .solved)] => true
+    | .all #[.exists .this, .forAll .this (.hasDesignation .harnessed)] => true
     | _ => false
   if let some (lhs, rhs) := sl.splitTopLevelParenLow? " and " then
     match parseGeneralCondition? lhs, parseGeneralCondition? rhs with
