@@ -2,7 +2,7 @@
 
 `Mtg.Engine.Game` records every state transition on an append-only event journal (`Game.events`) aligned with the *Magic: The Gathering* Comprehensive Rules **effective 6 November 2026** (`MagicCompRules 20261106.txt`, pinned in [`Rules.effectiveDate`](../Mtg/Engine/Rules.lean)). Every CR-level occurrence has a single writer, a mandatory CR cause, an optional simultaneous batch identifier, and deterministic replay (`Game.replayEvents g.events == g`).
 
-See [`architecture.md`](./architecture.md) for the overall system map, [`card-and-ability-model.md`](./card-and-ability-model.md) for the `Mtg.Engine.Card` AST, [`oracle-parser.md`](./oracle-parser.md) for the compositional Oracle parser, and [`game-evaluation.md`](./game-evaluation.md) for expression evaluation, CR 613 layers, targeting, the resumable `Instruction` interpreter, and the `TaskFrame` trampoline.
+See [`architecture.md`](./architecture.md) for the overall system map, [`card-and-ability-model.md`](./card-and-ability-model.md) for the `Mtg.Engine.Card` AST, [`oracle-parser.md`](./oracle-parser.md) for the compositional Oracle parser, [`game-evaluation.md`](./game-evaluation.md) for expression evaluation, CR 613 layers, targeting, the resumable `Instruction` interpreter, and the `TaskFrame` trampoline, and [`function-contracts.md`](./function-contracts.md) for formal pre-conditions, `StateIndex`/`CoreInv` preservation, and the `Mtg.Engine.Proofs` architecture.
 
 ---
 

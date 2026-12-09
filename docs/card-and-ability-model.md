@@ -2,7 +2,7 @@
 
 The `Mtg.Engine.CardModel` precompiled plugin (AST/model modules under `Mtg/Engine/Card/` up through [`CardDef.lean`](../Mtg/Engine/Card/CardDef.lean) plus shared value modules `Color`, `Mana`, `Turn`, `TypeLine`, and `Zone`, re-exported alongside the `-O0` `Mtg.Engine.CardPrint` plugin and the `Mtg.Engine.OracleParser` plugin via `Mtg.Engine.Card`) defines the card-agnostic, CR-aligned AST shared by the compositional Oracle parser, the canonical `ToOracle` printer, and the runtime rules engine.
 
-See [`architecture.md`](./architecture.md) for the overall system map, [`oracle-parser.md`](./oracle-parser.md) for how printed Oracle text parses into these types, [`event-architecture.md`](./event-architecture.md) for the CR-aligned event journal and state model, and [`game-evaluation.md`](./game-evaluation.md) for how `Mtg.Engine.Game` evaluates them.
+See [`architecture.md`](./architecture.md) for the overall system map, [`oracle-parser.md`](./oracle-parser.md) for how printed Oracle text parses into these types, [`event-architecture.md`](./event-architecture.md) for the CR-aligned event journal and state model, [`game-evaluation.md`](./game-evaluation.md) for how `Mtg.Engine.Game` evaluates them, and [`function-contracts.md`](./function-contracts.md) for formal pre-conditions, total traversals, and kernel-checked post-condition suites across `Mtg.Engine.Card` and `Mtg.Engine.Proofs`.
 
 ## Module Stratification
 
