@@ -217,6 +217,8 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
     some (.drawCard who, .perOccurrence, .nthEachTurn 2, #[.battlefield])
   | "gain life" | "gains life" =>
     some (.gainLife who, .perOccurrence, .unlimited, #[.battlefield])
+  | "gain life for the first time each turn" | "gains life for the first time each turn" =>
+    some (.gainLife who, .perOccurrence, .nthEachTurn 1, #[.battlefield])
   | "gain life during their turn" | "gains life during their turn" =>
     some (.whenCond (.gainLife who) (.playerPred (.triggerPlayer .actor) .isActivePlayer),
       .perOccurrence, .unlimited, #[.battlefield])

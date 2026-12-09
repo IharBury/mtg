@@ -219,9 +219,10 @@ private def inspectMovesLibrary (spec : InspectLibrarySpec) : Bool :=
   let actionMoves :=
     match spec.action with
     | .none => false
-    | .takeMatching _ _ dest _ _ _ sec? =>
+    | .takeMatching _ _ dest _ _ _ sec? split? =>
       let movesDest (d : DestZoneSpec) := if fromOutside then destIsLibrary d else !destIsLibrary d
-      movesDest dest || sec?.any fun (_, _, d2, _) => movesDest d2
+      movesDest dest || (sec?.any fun (_, _, d2, _) => movesDest d2) ||
+        (split?.any fun (_, d3, _) => movesDest d3)
     | .moveAll dest _ _
     | .distributeEachOpponent dest _ =>
       if fromOutside then destIsLibrary dest else !destIsLibrary dest
@@ -237,6 +238,7 @@ private def inspectMovesLibrary (spec : InspectLibrarySpec) : Bool :=
   match spec.source with
   | .millCards _ _ => true
   | .revealUntil _ _ _ true => true
+  | .exileUntilTotalMv _ _ => true
   | _ => actionMoves || restMoves
 
 private def movesToOrFromLibraryFold : AstFold Bool := {
@@ -250,7 +252,8 @@ private def movesToOrFromLibraryFold : AstFold Bool := {
       | .player (.inspectLibrary spec) => inspectMovesLibrary spec
       | .player (.searchLibrary spec) =>
         spec.zones.zones.contains .library || destIsLibrary spec.dest ||
-          spec.secondDest?.any (fun (d, _) => destIsLibrary d)
+          spec.secondDest?.any (fun (d, _) => destIsLibrary d) ||
+          spec.altDest?.any (fun (d, _) => destIsLibrary d)
       | .player (.explore _) => true
       | .player (.connive _) => true
       | .player (.discover _ _) => true

@@ -40,12 +40,14 @@ end CmpOp
 
 /-- Binary arithmetic operator for `ValueExpr.binary` (CR 107.1a). -/
 inductive ArithOp where
-  | add | sub | mul | divFloor | divCeil | max | min | absDiff
+  | add | sub | mul | divFloor | divCeil | max | min | absDiff | pow
 deriving DecidableEq, Inhabited, BEq
 
 namespace ArithOp
 
-/-- Evaluate `op` on two integers. Division by zero yields `0` (CR 107.1a). -/
+/-- Evaluate `op` on two integers. Division by zero yields `0` (CR 107.1a).
+Exponentiation clamps negative exponents to `0` and positive exponents to `30`
+to prevent runaway integer allocation. -/
 def eval : ArithOp → Int → Int → Int
   | .add, a, b => a + b
   | .sub, a, b => a - b
@@ -58,6 +60,7 @@ def eval : ArithOp → Int → Int → Int
   | .max, a, b => Max.max a b
   | .min, a, b => Min.min a b
   | .absDiff, a, b => Int.ofNat (a - b).natAbs
+  | .pow, a, b => if b < 0 then 0 else a ^ (Min.min b.toNat 30)
 
 end ArithOp
 
@@ -142,6 +145,7 @@ inductive CastCountKind where
   | replicate
   | modesChosen
   | storm
+  | casualty
 deriving DecidableEq, Inhabited, BEq
 
 /-- Post-replacement numeric outcome read from a bound step (`ValueExpr.stepMetric`, CR 614.6). -/
@@ -159,6 +163,7 @@ inductive StepMetric where
   | oddCount
   | evenCount
   | distinctPlayersAffected
+  | headsCount
 deriving DecidableEq, Inhabited, BEq
 
 /-- Named player role carried by a triggering event (`PlayerExpr.triggerPlayer`). -/
@@ -311,6 +316,12 @@ inductive SimpleKeyword where
   | infect
   /-- CR 702.172: Choose one or more additional costs as you cast this spell. -/
   | spree
+  /-- CR 702.191: Whenever you cast a spell, if this permanent is a creature and the amount of mana
+  spent to cast that spell is greater than this creature's power or toughness, put a +1/+1 counter on it. -/
+  | increment
+  /-- CR 702.192: First time a spell you control with this name resolves, create a recurring
+  precombat-main delayed trigger to copy and cast it free; then exile this spell. -/
+  | paradigm
 deriving DecidableEq, Inhabited, BEq
 
 namespace SimpleKeyword
@@ -360,6 +371,8 @@ def oracleName : SimpleKeyword → String
   | .evolve => "evolve"
   | .infect => "infect"
   | .spree => "spree"
+  | .increment => "increment"
+  | .paradigm => "paradigm"
 
 /-- Every `SimpleKeyword` in canonical display order. -/
 def all : List SimpleKeyword := [
@@ -369,7 +382,7 @@ def all : List SimpleKeyword := [
   .changeling, .splitSecond, .convoke, .improvise, .daybound, .nightbound,
   .cascade, .myriad, .undying, .extort, .station, .sunburst,
   .battleCry, .melee, .rebound, .undaunted, .partner, .delve, .storm, .evolve,
-  .infect, .spree
+  .infect, .spree, .increment, .paradigm
 ]
 
 /-- Parse a case-insensitive Oracle name into a `SimpleKeyword`. -/
@@ -418,6 +431,8 @@ def ofName? (s : String) : Option SimpleKeyword :=
   | "evolve" => some .evolve
   | "infect" => some .infect
   | "spree" => some .spree
+  | "increment" => some .increment
+  | "paradigm" => some .paradigm
   | _ => none
 
 /-- True when multiple instances of `kw` trigger or apply separately
@@ -425,7 +440,7 @@ def ofName? (s : String) : Option SimpleKeyword :=
 702.108b / 702.116b / 702.121b / 702.125c). -/
 def isCumulative : SimpleKeyword → Bool
   | .sunburst | .prowess | .cascade | .exalted | .myriad | .extort
-  | .battleCry | .melee | .undaunted | .storm | .evolve => true
+  | .battleCry | .melee | .undaunted | .storm | .evolve | .increment => true
   | _ => false
 
 instance : ToString SimpleKeyword := ⟨oracleName⟩
@@ -475,6 +490,7 @@ inductive ParamKeywordTag where
   | escalate
   | devour
   | entwine
+  | casualty
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 namespace ParamKeywordTag
@@ -522,6 +538,7 @@ def oracleName : ParamKeywordTag → String
   | .escalate => "escalate"
   | .devour => "devour"
   | .entwine => "entwine"
+  | .casualty => "casualty"
 
 /-- Parse a case-insensitive Oracle keyword name into its `ParamKeywordTag`. -/
 def ofOracle? (raw : String) : Option ParamKeywordTag :=
@@ -568,6 +585,7 @@ def ofOracle? (raw : String) : Option ParamKeywordTag :=
   | "escalate" => some .escalate
   | "devour" => some .devour
   | "entwine" => some .entwine
+  | "casualty" => some .casualty
   | _ =>
     if low.endsWith "walk" && low.length > 4 then
       let stem := (low.dropEnd 4).copy
@@ -708,6 +726,8 @@ inductive ObjectCategory where
   | hasManaAbility
   /-- An object whose card types include the card type chosen on the source permanent (CR 614.12, e.g. Cloud Key). -/
   | ofChosenCardType
+  /-- A card or spell whose mana cost contains `{X}` (CR 107.3, e.g. Paradox Surveyor). -/
+  | hasXInManaCost
 deriving DecidableEq, Inhabited, BEq
 
 end Mtg.Engine

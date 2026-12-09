@@ -678,6 +678,18 @@ def execTurn (g : Game) (ctx : InterpCtx) (op : TurnOp) : Game :=
           g.logMsg "After this main phase, there is an additional combat phase followed by an additional main phase"
         else
           g.logMsg "Attacking creatures untap. After this phase, there is an additional combat phase"
+  | .skipTurns whoExpr countExpr =>
+    let n := (EvalExpr.evalValue g env countExpr).toNat
+    if n == 0 then g
+    else
+      let pids := EvalExpr.evalPlayer g env whoExpr
+      pids.foldl (fun g p =>
+        if !g.stillInGame p then g
+        else
+          let cur := (g.findPlayer? p).map (·.skippedTurns) |>.getD 0
+          let g := g.change (.player p (.skippedTurns (cur + n)))
+          let turnsS := if n == 1 then "turn" else s!"{n} turns"
+          g.logMsg s!"{g.playerName p} skips their next {turnsS}") g
   | .endPhase ph =>
     -- CR 725.2g: attempting to end the combat phase outside a combat phase does nothing.
     if ph != .combat || g.step.phase != .combat then g

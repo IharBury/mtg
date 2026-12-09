@@ -330,7 +330,7 @@ def foldEventPattern {α : Type} (f : ExprFold α) (acc : α) : EventPattern →
   | .permanentEntered p _ | .permanentDied p _ | .permanentLeftBattlefield p
   | .sacrificedPermanent p
   | .permanentReturnedToHand p | .attackedWith p _ | .castSpell p
-  | .discardedCard p | .exerted p => f.foldObjectPred acc p
+  | .discardedCard p | .exerted p | .cardExiled p | .cardLeftGraveyard p => f.foldObjectPred acc p
   | .drewCard _ | .milledCard _ | .gainedLife _ | .lostLife _ | .dealtDamage _ _
   | .activatedLoyalty | .beheld _ | .proliferated | .facedDilemma _ => acc
 
@@ -652,6 +652,8 @@ def mapEventPattern (tr : ExprTransform) : EventPattern → EventPattern
   | .proliferated => .proliferated
   | .facedDilemma n => .facedDilemma n
   | .exerted p => .exerted (tr.mapObjectPred p)
+  | .cardExiled p => .cardExiled (tr.mapObjectPred p)
+  | .cardLeftGraveyard p => .cardLeftGraveyard (tr.mapObjectPred p)
 
 def mapEventHistoryPred (tr : ExprTransform) : EventHistoryPred → EventHistoryPred
   | .scriedThisTurn who => .scriedThisTurn (tr.mapPlayerFilter who)

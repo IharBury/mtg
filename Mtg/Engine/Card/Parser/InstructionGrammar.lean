@@ -116,6 +116,11 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
         match v?, instr with
         | some v, .installEffect (.applyContinuous _ _ (.gainControl .you)) =>
           { ctx2a with lastPlayer? := some (.stepPlayers v) }
+        | some v, .create (.tokens ..) =>
+          let nextIsInstead := sents[st.idx + 1]?.any fun nxt => (lower nxt).contains " instead"
+          if !nextIsInstead && !(ctx2a.lastSubject?.isNone && ctx2a.isTrigger) then
+            { ctx2a with lastSubject? := some (.stepObjects v) }
+          else ctx2a
         | _, _ => ctx2a
       let wasLife :=
         match instr with

@@ -171,6 +171,9 @@ inductive KeywordAbility where
   | devour (factor : Nat)
   /-- Entwine `[cost]` (CR 702.42): choose all modes if you pay `[cost]` as an additional cost. -/
   | entwine (cost : CostSpec)
+  /-- Casualty `power` (CR 702.153): as you cast this spell, you may sacrifice a creature with
+  power `power` or greater; when you do, copy the spell and you may choose new targets. -/
+  | casualty (power : Nat)
 deriving Inhabited, BEq, HasTextChange
 
 /-- All 15 CR 122.1b keyword counters mapped to the `KeywordAbility` they grant
@@ -222,7 +225,7 @@ multiplicity (CR 113.2c; 702.21b / 702.33c / 702.41b / 702.44d / 702.56b /
 def isCumulative : KeywordAbility → Bool
   | .simple s => s.isCumulative
   | .ward _ | .toxic _ | .affinity _ | .squad _ | .multikicker _ | .replicate _ | .hideaway _
-  | .livingWeapon | .demonstrate | .vanishing _ | .firebending _ | .devour _ => true
+  | .livingWeapon | .demonstrate | .vanishing _ | .firebending _ | .devour _ | .casualty _ => true
   | _ => false
 
 /-- Parse a single lowercase/mixed-case inline keyword name (all `SimpleKeyword`s,
@@ -300,6 +303,7 @@ def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
   | .escalate _, .param .escalate => true
   | .devour _, .param .devour => true
   | .entwine _, .param .entwine => true
+  | .casualty _, .param .casualty => true
   | _, _ => false
 
 /-- Extract the ward `CostSpec`, if `kw` is `.ward`. -/
@@ -354,45 +358,48 @@ def displayOrder : KeywordAbility → Nat
   | .simple .evolve => 42
   | .simple .infect => 43
   | .simple .spree => 44
-  | .ward _ => 45
-  | .protection _ => 46
-  | .toxic _ => 47
-  | .affinity _ => 48
-  | .equip _ _ => 49
-  | .cycling _ _ => 50
-  | .kicker _ => 51
-  | .gift _ => 52
-  | .flashback _ => 53
-  | .morph _ => 54
-  | .impending _ _ => 55
-  | .sneak _ => 56
-  | .crew _ => 57
-  | .teamwork _ => 58
-  | .beamMeUp _ => 59
-  | .squad _ => 60
-  | .multikicker _ => 61
-  | .suspend _ _ => 62
-  | .replicate _ => 63
-  | .hideaway _ => 64
-  | .livingWeapon => 65
-  | .assist => 66
-  | .demonstrate => 67
-  | .saddle _ => 68
-  | .startYourEngines => 69
-  | .evoke _ => 70
-  | .escape _ => 71
-  | .champion _ => 72
-  | .vanishing _ => 73
-  | .overload _ => 74
-  | .dredge _ => 75
-  | .webSlinging _ => 76
-  | .firebending _ => 77
-  | .mayhem _ => 78
-  | .unearth _ => 79
-  | .miracle _ => 80
-  | .escalate _ => 81
-  | .devour _ => 82
-  | .entwine _ => 83
+  | .simple .increment => 45
+  | .simple .paradigm => 46
+  | .ward _ => 47
+  | .protection _ => 48
+  | .toxic _ => 49
+  | .affinity _ => 50
+  | .equip _ _ => 51
+  | .cycling _ _ => 52
+  | .kicker _ => 53
+  | .gift _ => 54
+  | .flashback _ => 55
+  | .morph _ => 56
+  | .impending _ _ => 57
+  | .sneak _ => 58
+  | .crew _ => 59
+  | .teamwork _ => 60
+  | .beamMeUp _ => 61
+  | .squad _ => 62
+  | .multikicker _ => 63
+  | .suspend _ _ => 64
+  | .replicate _ => 65
+  | .hideaway _ => 66
+  | .livingWeapon => 67
+  | .assist => 68
+  | .demonstrate => 69
+  | .saddle _ => 70
+  | .startYourEngines => 71
+  | .evoke _ => 72
+  | .escape _ => 73
+  | .champion _ => 74
+  | .vanishing _ => 75
+  | .overload _ => 76
+  | .dredge _ => 77
+  | .webSlinging _ => 78
+  | .firebending _ => 79
+  | .mayhem _ => 80
+  | .unearth _ => 81
+  | .miracle _ => 82
+  | .escalate _ => 83
+  | .devour _ => 84
+  | .entwine _ => 85
+  | .casualty _ => 86
 
 /-- Append `k` to `ks`, retaining multiplicity when `k.isCumulative` and
 deduplicating otherwise. -/

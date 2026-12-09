@@ -166,7 +166,11 @@ def resolveObjectAnaphor? (ctx : DiscourseCtx) (phrase : String) : Option Object
     match ctx.lastActionVar? with
     | some v => some (.stepObjects v)
     | none => some .costPaidObjects
-  else if l.endsWith " this way" then
+  else if l.endsWith " this way" && !l.contains " equal to " && !l.startsWith "up to " &&
+      (l.startsWith "it " || l.startsWith "them " || l.startsWith "that " || l.startsWith "those " ||
+       l.startsWith "the " || l.startsWith "cards " || l.startsWith "permanents " ||
+       l.startsWith "creatures " || l.startsWith "tokens " || l.startsWith "lands " ||
+       l.startsWith "artifacts " || l.startsWith "spells " || l.startsWith "objects ") then
     match ctx.lastActionVar? with
     | some v => some (.stepObjects v)
     | none =>
@@ -210,7 +214,7 @@ def resolveObjectAnaphor? (ctx : DiscourseCtx) (phrase : String) : Option Object
       match ctx.lastSubject? with
       | some subj => some subj
       | none => if ctx.isTrigger then some .triggerSubject else none
-  else if ((l == "that permanent" || ((l == "that land" || l == "that object") && !ctx.isSelfTrigger)) &&
+  else if ((l == "that permanent" || ((l == "that land" || l == "that spell" || l == "that object") && !ctx.isSelfTrigger)) &&
         ctx.isTrigger && ctx.lastSubject?.isNone) ||
       ((l == "that permanent" || l == "that creature" || l == "that artifact" ||
         l == "that enchantment" || l == "that land" || l == "that spell" || l == "that object") &&
@@ -322,6 +326,8 @@ def resolveStepMetric? (ctx : DiscourseCtx) (phrase : String) : Option ValueExpr
       some (.stepMetric .createdCount v)
     else if l.contains "total power" && l.contains "this way" then
       some (.stepMetric .sumPower v)
+    else if l.contains "coins that came up heads" || l.contains "coin that came up heads" then
+      some (.stepMetric .headsCount v)
     else if l.startsWith "the greatest " || l.startsWith "the least " || l.startsWith "the total " ||
         l.startsWith "the number of colors" || l.startsWith "twice " || l.startsWith "half " ||
         l.contains " plus " || l.contains " minus " || l.contains " times " || l.contains " divided by " then

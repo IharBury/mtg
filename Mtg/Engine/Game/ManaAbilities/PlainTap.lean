@@ -83,11 +83,12 @@ def powerUpActivationsThisTurn (g : Game) (p : PlayerId) : Nat :=
     return n
 
 /-- True when a static or active `cantActivateAbilitiesOf` rule prevents activating
-abilities of `o` (CR 101.2 / 602.5, e.g. Secure Detention). -/
-def cantActivateAbilitiesOfObject (g : Game) (o : GameObject) : Bool :=
+abilities of `o` (CR 101.2 / 602.5, e.g. Secure Detention, Petrified Hamlet). -/
+def cantActivateAbilitiesOfObject (g : Game) (o : GameObject) (isMana : Bool := false) : Bool :=
   g.activeEffects.any (fun (_, e) =>
     match e with
-    | .gameRule (.cantActivateAbilitiesOf oid) d => oid == o.id && g.durationActive d
+    | .gameRule (.cantActivateAbilitiesOf oid unlessMana) d =>
+      oid == o.id && !(unlessMana && isMana) && g.durationActive d
     | _ => false) ||
   g.battlefieldAndEmblems.any (fun src =>
     let srcCtrl := (g.controllerOf src).getD src.owner
@@ -95,11 +96,14 @@ def cantActivateAbilitiesOfObject (g : Game) (o : GameObject) : Bool :=
     (g.staticAbilities src).any fun ab =>
       ab.anyRule fun cond? r =>
         match r with
-        | .game (.cantActivateAbilitiesOf subj) =>
-          cond?.all (EvalExpr.evalCondition g env) &&
+        | .game (.cantActivateAbilitiesOf subj unlessMana) =>
+          !(unlessMana && isMana) &&
+            cond?.all (EvalExpr.evalCondition g env) &&
             match subj with
             | .self => src.id == o.id
-            | .matching sc => EvalExpr.evalObjectPred g env (.live o) sc.pred
+            | .matching sc =>
+              sc.zones.zones.contains o.zone.kind &&
+                EvalExpr.evalObjectPred g env (.live o) sc.pred
         | _ => false)
 
 def activationManaCost (g : Game) (p : PlayerId) (ab : ActivatedAbility)
@@ -606,7 +610,7 @@ def validateActivationRules (g : Game) (p : PlayerId) (o : GameObject)
   if g.cantActivateAbilitiesThisTurn p then
     throw s!"{g.playerName p} can't activate abilities this turn"
   let oname := g.name o
-  if g.cantActivateAbilitiesOfObject o then
+  if g.cantActivateAbilitiesOfObject o (isMana := isMana) then
     throw s!"{oname}'s activated abilities can't be activated"
   if ab.isBoast then
     let boastUsed :=

@@ -203,8 +203,11 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
                   return some (replaceTargetSlotWithAll slotsBefore bodyT, bT, { ctxT with slots := slots', lastSubject? := lastSubj' })
       let (v, ctx1) := ctx.allocLoopVar
       if let some (pf, iterCtx) :=
-          (if iterLow0 == "of them" || iterLow0 == "each target" then
-             let subj := ctx.lastSubject?.getD .allTargets
+          (if iterLow0 == "of them" || iterLow0 == "each target" || iterLow0 == "of those cards" then
+             let subj :=
+               if iterLow0 == "of those cards" then
+                 ctx.lastActionVar?.map ObjectExpr.stepObjects |>.orElse (fun _ => ctx.lastSubject?) |>.getD .allTargets
+               else ctx.lastSubject?.getD .allTargets
              some (ForEachSpec.eachObject subj, { ctx1 with lastSubject? := some (.stepObjects v) })
            else match parsePlayerFilter? iterNoSim |>.orElse (fun _ => parsePlayerFilter? iterStr) with
            | some pf => some (ForEachSpec.eachPlayer pf isSim, { ctx1 with lastPlayer? := some (.stepPlayers v) })
@@ -385,6 +388,10 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
         | _ => return some (.optional .you none inner .noop, b, ctx1)
   if let some (whoStr, mayRest0) := sl0.splitFirstLow? " may " then
     if lower whoStr != "you" then
+      let m0Low := lower mayRest0
+      if m0Low.startsWith "play " || m0Low.startsWith "cast " then
+        if let some (obj, perm, ctx1) := parseGrantPlayPermClause? ctx sl0.orig then
+          return some (.stack (.mayCastOrPlay obj perm), false, ctx1)
       if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
         match who with
         | .matching rel pred =>
@@ -445,6 +452,17 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
           if let some (i2, b2, ctx2) := parseSub ctx1 (addPlayerSubj midB) then
             if let some (i3, b3, ctx3) := parseSub ctx2 (addPlayerSubj tailC) then
               return some (flattenInstrSeq #[i1, i2, i3], b1 || b2 || b3, ctx3)
+
+  -- Compound `"create <token> and put <counters> on it"` (binding the created token var so `"it"` targets the token)
+  if let some (a, b) := sl0.splitFirstLow? " and put " then
+    if let some (i1, b1, ctx1) := parseAtom ctx a then
+      match i1 with
+      | .create (.tokens ..) =>
+        let (v1, ctxMid0) := ctx1.allocVar
+        let ctxMid := { ctxMid0 with lastSubject? := some (.stepObjects v1) }
+        if let some (i2, b2, ctx2) := parseSub ctxMid ("put " ++ b) then
+          return some (assembleBoundSteps #[(some v1, i1), (none, i2)], b1 || b2, ctx2)
+      | _ => pure ()
 
   -- Compound `"<A> and <B>"`
   if let some (a, b) := sl0.splitFirstLow? " and " then
@@ -530,7 +548,15 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
           let (idx, c2) := ctx1.pushTargetSlot { domain := .player .opponent }
           (xStr.replace "target opponent's" "that player's", { c2 with lastPlayer? := some (.target idx) })
         else (xStr, ctx1)
-      if let some xVal := parseValueWithCtx ctxVal xStrEff then
+      if let some xVal0 := parseValueWithCtx ctxVal xStrEff then
+        -- In `"Whenever you cast a creature spell, that creature enters with X ... where X is ... to cast it"`,
+        -- `"to cast it"` refers to the cast spell (`.triggerSubject`), not `this`.
+        let xVal :=
+          if ctx.isTrigger && !ctx.isSelfTrigger && xLow.endsWith " to cast it" then
+            match xVal0 with
+            | .manaSpent .this isColors => .manaSpent .triggerSubject isColors
+            | other => other
+          else xVal0
         let slots' := substSlotsX xVal ctxVal.slots
         return some (substInstrX xVal instr, bindable, { ctxVal with slots := slots', boundX? := some xVal })
   return none

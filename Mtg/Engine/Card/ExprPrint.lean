@@ -216,6 +216,7 @@ private structure PredPartAcc where
   | .replicate => s!"the number of times {objS}'s replicate cost was paid"
   | .modesChosen => s!"the number of times you chose a mode for {objS}"
   | .storm => s!"the number of spells cast before {objS} this turn"
+  | .casualty => s!"the number of times {objS}'s casualty cost was paid"
 
 @[noinline] private def printValueStepMetric : StepMetric → String
   | .movedCount => "the number of cards moved this way"
@@ -231,6 +232,7 @@ private structure PredPartAcc where
   | .oddCount => "the number of odd results"
   | .evenCount => "the number of even results"
   | .distinctPlayersAffected => "the number of players affected this way"
+  | .headsCount => "the number of coins that came up heads"
 
 mutual
 
@@ -258,6 +260,7 @@ private partial def printPlayerPred (ctx : PrintCtx) : PlayerPred → String
   | .metric (.counterCount k) .eq (.const 0) => s!"doesn't have {k.countersPhrase 1}"
   | .metric (.counterCount k) .ge (.const 1) => s!"has {k.countersPhrase 1}"
   | .metric .speed .ge (.const 4) => "has max speed"
+  | .metric .handSize .gt (.playerMetric .handSize .you) => "has more cards in hand than you"
   | .metric m op rhs =>
     let rhsS := printValueExpr { ctx with capitalize := false } rhs
     let mS :=
@@ -673,6 +676,7 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
   | .isKind .noAbilities => { acc with withClauses := acc.withClauses ++ ["no abilities"] }
   | .isKind .hasManaAbility => { acc with withClauses := acc.withClauses ++ ["mana abilities"] }
   | .isKind .ofChosenCardType => { acc with thatClauses := acc.thatClauses ++ ["of the chosen type"] }
+  | .isKind .hasXInManaCost => { acc with withClauses := acc.withClauses ++ ["{X} in its mana cost"] }
   | _ => acc
 
 @[noinline] private partial def addObjectPredAtom (ctx : PrintCtx) (zones : ZoneSetSpec)
@@ -792,6 +796,8 @@ private partial def printObjectExpr (ctx : PrintCtx) : ObjectExpr → String
     s!"the lesser of {printValueExpr { ctx with capitalize := false } a} and {printValueExpr { ctx with capitalize := false } b}"
   | .absDiff, a, b =>
     s!"the difference between {printValueExpr { ctx with capitalize := false } a} and {printValueExpr { ctx with capitalize := false } b}"
+  | .pow, a, b =>
+    s!"{printValueExpr { ctx with capitalize := false } a}^{printValueExpr { ctx with capitalize := false } b}"
 
 private partial def printValueExpr (ctx : PrintCtx) : ValueExpr → String
   | .const n => toString n
@@ -962,6 +968,23 @@ where
     | .exerted pred =>
       let noun := printObjectPredParts { ctx with plural := false, capitalize := false } pred .battlefield
       s!"{noun} was exerted {whenS}"
+    | .cardExiled pred =>
+      if pred == .isKind .card || pred == .all #[] then
+        s!"one or more cards were put into exile {whenS}"
+      else
+        let noun := printObjectPredParts { ctx with plural := false, capitalize := false } pred .exile
+        s!"{indefinite noun} {noun} was put into exile {whenS}"
+    | .cardLeftGraveyard pred =>
+      let gyS :=
+        match who with
+        | { relation := .you, pred := .any } => "your graveyard"
+        | { relation := .anyPlayer, pred := .any } => "a graveyard"
+        | pf => s!"{printPlayerFilter { ctx with capitalize := false } pf}'s graveyard"
+      if pred == .isKind .card || pred == .all #[] then
+        s!"a card left {gyS} {whenS}"
+      else
+        let noun := printObjectPredParts { ctx with plural := false, capitalize := false } pred .yourGraveyard
+        s!"{indefinite noun} {noun} left {gyS} {whenS}"
 
 private def printCastPred : CastContextPred → String
   | .wasKicked _ => "this spell was kicked"
@@ -1049,6 +1072,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
       s!"an opponent controls {printValueExpr { ctx with capitalize := false } minC} or more {noun}"
   | .playerPred (.matching .opponent (.metric .spellsCastThisTurn .ge n)) .any =>
     s!"an opponent cast {printValueExpr { ctx with capitalize := false } n} or more spells this turn"
+  | .playerPred (.matching .opponent (.metric .handSize .gt (.playerMetric .handSize .you))) .any =>
+    "an opponent has more cards in hand than you"
   | .playerPred who pred =>
     s!"{printPlayerExpr { ctx with capitalize := false } who} {printPlayerPred { ctx with capitalize := false } pred}"
   | .castPred cp => printCastPred cp

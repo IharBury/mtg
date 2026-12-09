@@ -990,6 +990,7 @@ def triggerUsesEventAmount (ab : TriggeredAbility) : Bool :=
 @[noinline] def matchDamageAndLifePattern (pre : GameSnapshot) (post : Game)
     (batch : Array GameEvent) (src : GameObject) (srcCtrl : PlayerId)
     (grouping : BatchGrouping) (pat : TriggerPattern)
+    (limit : TriggerLimit := .unlimited)
     (matchCtx? : Option TriggerMatchCtx := none) : Array TriggerMatchPayload := Id.run do
   match pat with
   | .damageDealt srcPred recFilter combatOnly noncombatOnly duringYourTurn exactAmount? =>
@@ -1084,14 +1085,37 @@ def triggerUsesEventAmount (ab : TriggeredAbility) : Bool :=
           lastKnownPower := some (Int.ofNat amt), groupSourceId? := some ds.id }
   | .gainLife who =>
     let mut hits : Array TriggerMatchPayload := #[]
+    let batchStart := post.events.size - batch.size
+    let (turnLo, _) := post.turnEventRange post.turnNumber
     for eIdx in [0:batch.size] do
       let some e := batch[eIdx]? | continue
       match e.change with
       | .rules (.life (.gained p amount)) =>
         if amount > 0 && post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then
-          hits := hits.push {
-            eventIdx := eIdx, causeController := some p,
-            lastKnownPower := some (Int.ofNat amount), groupPlayer? := some p }
+          let nthOk : Bool :=
+            match limit with
+            | .nthEachTurn n =>
+              Id.run do
+                let mut cnt : Nat := 0
+                for j in [turnLo : batchStart] do
+                  if let some pe := post.events[j]? then
+                    if pe.turn == post.turnNumber then
+                      match pe.change with
+                      | .rules (.life (.gained q amt)) =>
+                        if q == p && amt > 0 then cnt := cnt + 1
+                      | _ => pure ()
+                for j in [0 : eIdx] do
+                  if let some pe := batch[j]? then
+                    match pe.change with
+                    | .rules (.life (.gained q amt)) =>
+                      if q == p && amt > 0 then cnt := cnt + 1
+                    | _ => pure ()
+                return cnt + 1 == n
+            | _ => true
+          if nthOk then
+            hits := hits.push {
+              eventIdx := eIdx, causeController := some p,
+              lastKnownPower := some (Int.ofNat amount), groupPlayer? := some p }
       | _ => pure ()
     return hits
   | .loseLife who exactAmount? fromSpellOrAbilityOf? =>
@@ -1475,8 +1499,8 @@ applying `ab.grouping` for families that do not self-aggregate. -/
   | .damageDealt .. | .gainLife .. | .loseLife .. =>
     -- `.damageDealt` already implements `.oncePerBatch` / `.perPlayerInBatch` / `.perSourceInBatch` with summed amounts.
     match pat with
-    | .damageDealt .. => matchDamageAndLifePattern pre post batch src srcCtrl ab.grouping pat matchCtx?
-    | _ => applyBatchGrouping ab.grouping (matchDamageAndLifePattern pre post batch src srcCtrl ab.grouping pat matchCtx?)
+    | .damageDealt .. => matchDamageAndLifePattern pre post batch src srcCtrl ab.grouping pat ab.limit matchCtx?
+    | _ => applyBatchGrouping ab.grouping (matchDamageAndLifePattern pre post batch src srcCtrl ab.grouping pat ab.limit matchCtx?)
   | .castSpell .. | .copySpell .. | .activateAbility .. | .becomesTarget .. =>
     applyBatchGrouping ab.grouping
       (matchCastAndTargetPattern pre post batch src srcCtrl pat ab.limit matchCtx?)

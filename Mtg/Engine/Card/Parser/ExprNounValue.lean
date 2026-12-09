@@ -152,7 +152,8 @@ open Mtg.Engine.OracleNorm
   if let some (lhs, rhs) := sl.splitLastLow? " named " false then
     let rhsLow := lower rhs
     let hasCtrlTail := ctrlPreds.isEmpty && nounCtrlSuffixes.any fun (sfx, _) => rhsLow.endsWith sfx
-    if !rhs.isEmpty && !hasCtrlTail then
+    let hasZoneTail := !explicitZone && nounZoneSuffixes.any fun (sfx, _) => rhsLow.endsWith sfx
+    if !rhs.isEmpty && !hasCtrlTail && !hasZoneTail then
       return some (lhs, zones, explicitZone, ctrlPreds, #[.named (.literal rhs)] ++ extraPreds)
   if let some pre := sl.dropSuffixLow? " other than enchanted creature" then
     return some (pre, zones, explicitZone, ctrlPreds, #[.otherThan .attachedHost] ++ extraPreds)
@@ -321,6 +322,8 @@ private partial def parseWithClauseAtom? (raw : String) : Option ObjectPred :=
     some (.isKind .noAbilities)
   else if low == "mana abilities" || low == "a mana ability" then
     some (.isKind .hasManaAbility)
+  else if low == "{x} in its mana cost" then
+    some (.isKind .hasXInManaCost)
   else if let some objStr := sl.dropPrefixLow? "the same name as " then
     (parseSimpleObjectExpr? objStr).map (.shares .name ·)
   else if let some rest := sl.dropPrefixLow? "total power and toughness " then

@@ -755,6 +755,7 @@ private def manaSpentFold : AstFold StaticManaSpentInterest := {
   onKeyword := fun kw acc =>
     match kw with
     | .simple .sunburst => acc.merge { anyColorCount := true }
+    | .simple .increment => acc.merge { anyAmount := true }
     | _ => acc
   skipTriggered := TriggeredAbility.isManaSpentCastScry
 }

@@ -304,6 +304,22 @@ def evalEventPatternOnTurnWith (ops : CharacteristicOps) (g : Game) (env : EvalE
         match e.change with
         | .rules (.player (.proliferated q _ _)) => pids.contains q
         | _ => false) lo hi
+    | .cardExiled pred =>
+      anyEventOnTurn fun i e =>
+        match e.change with
+        | .rules (.zone (.moved before after fromZ .exile _ _ _ _)) =>
+          fromZ != .exile && !before.token && !before.isCopy && !after.token && !after.isCopy &&
+            (anyPlayer || pids.contains after.owner) &&
+            evalObjectPredWith ops g { env with eventIdx? := some i } (.lki after) pred
+        | _ => false
+    | .cardLeftGraveyard pred =>
+      anyEventOnTurn fun i e =>
+        match e.change with
+        | .rules (.zone (.moved before _ (.graveyard gyOwner) toZ _ _ _ _)) =>
+          toZ != .graveyard gyOwner && !before.token && !before.isCopy &&
+            (anyPlayer || pids.contains gyOwner) &&
+            evalObjectPredWith ops g { env with eventIdx? := some i } (.lki before) pred
+        | _ => false
 
 /-- Evaluate an `EventHistoryPred` against `st.events` (`boardState g env`) under `ops`. -/
 def evalEventHistoryWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)

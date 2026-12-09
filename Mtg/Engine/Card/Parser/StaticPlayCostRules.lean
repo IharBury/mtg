@@ -50,7 +50,21 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
     return some none
 
   if sl.startsWithLow "this spell costs " && selfLow.contains " less to cast" then
-    let some k := firstGenericBraceNat? cleaned | return some none
+    let costMod? : Option CostModification :=
+      match splitFirstCI? cleaned " less to cast" with
+      | some (lhsCost, _) =>
+        match dropPrefixCI? lhsCost "this spell costs " with
+        | some manaStr =>
+          match parseManaCost? manaStr with
+          | some mc =>
+            if mc.symbols.any (fun | .generic _ => false | _ => true) then
+              some (.reduceMana mc)
+            else some (.reduceGeneric (.const (Int.ofNat mc.genericCount)))
+          | none => (firstGenericBraceNat? cleaned).map fun k => .reduceGeneric (.const k)
+        | none => (firstGenericBraceNat? cleaned).map fun k => .reduceGeneric (.const k)
+      | none => (firstGenericBraceNat? cleaned).map fun k => .reduceGeneric (.const k)
+    let some cm := costMod? | return some none
+    let k : Nat := (firstGenericBraceNat? cleaned).getD 1
     if selfLow.contains "less to cast for each permanent sacrificed this way and " &&
         selfLow.contains "less to cast for each " then
       if let some (_, tailAnd) := splitFirstCI? cleaned "less to cast for each permanent sacrificed this way and " then
@@ -71,27 +85,28 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
         let amt := if k == 1 then cnt else ValueExpr.binary .mul (.const (Int.ofNat k)) cnt
         return some (some #[.costModifier none .thisSpell (.reduceGeneric amt)])
       return some none
-    if selfLow.contains "targets" && selfLow.contains "dealt damage this turn" then
+    let isPlainGeneric : Bool := match cm with | .reduceGeneric _ => true | _ => false
+    if isPlainGeneric && selfLow.contains "targets" && selfLow.contains "dealt damage this turn" then
       return some (some #[StaticAbility.costReductionIfTargetDamaged k])
-    if selfLow.contains "targets" && selfLow.contains "tapped creature" then
+    if isPlainGeneric && selfLow.contains "targets" && selfLow.contains "tapped creature" then
       return some (some #[StaticAbility.costReductionIfTargetTapped k])
-    if selfLow.contains "targets" && selfLow.contains "attacking nontoken" then
+    if isPlainGeneric && selfLow.contains "targets" && selfLow.contains "attacking nontoken" then
       return some (some #[StaticAbility.costReductionIfTargetAttackingNontoken k])
-    if selfLow.contains "targets" && selfLow.contains "attacking creature" then
+    if isPlainGeneric && selfLow.contains "targets" && selfLow.contains "attacking creature" then
       return some (some #[StaticAbility.costReductionIfTargetAttacking k])
-    if selfLow.contains "if a creature died this turn" then
+    if isPlainGeneric && selfLow.contains "if a creature died this turn" then
       return some (some #[StaticAbility.costReductionIfCreatureDied k])
-    if selfLow.contains "if you've cast a noncreature spell this turn" then
+    if isPlainGeneric && selfLow.contains "if you've cast a noncreature spell this turn" then
       return some (some #[StaticAbility.costsLessIfCastNoncreature k])
     if let some (_, condStr) := splitFirstCI? cleaned " less to cast if " then
       if let some tgtPredStr := dropPrefixCI? condStr "it targets " then
         if let some np := parseNounPhrase tgtPredStr then
-          return some (some #[.costModifier (some (.exists (.filter (.target 0) np.filter.pred))) .thisSpell (.reduceGeneric (.const k))])
+          return some (some #[.costModifier (some (.exists (.filter (.target 0) np.filter.pred))) .thisSpell cm])
       if let some cond := parseStaticCondition? condStr cardName then
-        return some (some #[.costModifier (some cond) .thisSpell (.reduceGeneric (.const k))])
+        return some (some #[.costModifier (some cond) .thisSpell cm])
       return some none
     if sl.endsWithLow " less to cast" then
-      return some (some #[.costModifier none .thisSpell (.reduceGeneric (.const k))])
+      return some (some #[.costModifier none .thisSpell cm])
     return some none
 
   if sl.low == "this spell costs {1} more to cast for each target beyond the first" then
@@ -390,6 +405,8 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
       (.play (.mayPlayFrom .you .graveyard .anyObject false (asBeamMeUp := true) (cantReturnSource := exclSelf)))]
   if sl.endsWithLow " can be your commander" then
     return some #[StaticAbility.canBeCommander]
+  if selfLow == "this spell can't be copied" then
+    return some #[.ruleModifying none (.play (.spellCantBeCopied none))]
   return none
 
 @[noinline] private def parsePlayRuleStatic? (cleaned : String) (sl : LowerSlice) (cardName : String) :

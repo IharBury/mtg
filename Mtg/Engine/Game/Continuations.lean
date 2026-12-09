@@ -754,13 +754,14 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
     | some entered =>
       g.finishEnteringAttackCard entered.id effectController cardName mods logKind (cause := cause)
     | none => g
-  | .afterLastPermanentEnters fromId isPlayLand attachedToHost =>
+  | .afterLastPermanentEnters fromId isPlayLand attachedToHost copyMods? =>
     match fromId.bind (fun id => g.followMovedToZone? id (· == .battlefield)) with
     | some entered =>
       if isPlayLand then
         let g := if entered.status.tapped then g.logMsg s!"{g.name entered} enters tapped" else g
         g.afterLandEnters entered
       else
+        let g := g.applySpellCopyEnterMods entered copyMods? (.gameRule .permanentSpellResolved)
         let g :=
           match (attachedToHost <|> entered.attachedTo).bind g.findObject? with
           | some host => g.logMsg s!"{g.name entered} enters the battlefield attached to {g.name host}"

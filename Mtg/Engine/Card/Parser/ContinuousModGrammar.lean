@@ -94,11 +94,12 @@ private def rebindSharedTriggerTr : ExprTransform := {
             (fun _ => dropPrefixCI? eachStr "colors among ") then
           (parseNounPhrase amongStr).map fun np =>
             ValueExpr.colorCountAmong (.inZones np.filter.zones np.filter.pred)
-        else (parseNounPhrase eachStr).map fun np =>
+        else ((parseNounPhrase eachStr).map fun np =>
           let pred :=
             if ctx.isTrigger && !ctx.isSelfTrigger then rebindSharedTriggerTr.mapObjectPred np.filter.pred
             else np.filter.pred
-          ValueExpr.aggregate .count .one (.inZones np.filter.zones pred)
+          ValueExpr.aggregate .count .one (.inZones np.filter.zones pred)).orElse fun _ =>
+            (parseValueExpr ("for each " ++ eachStr)).orElse fun _ => parseValueExpr eachStr
       if let some cnt := cnt? then
         let pv := if p == 0 then .const 0 else if p == 1 then cnt else .binary .mul (.const p) cnt
         let tv := if t == 0 then .const 0 else if t == 1 then cnt else .binary .mul (.const t) cnt
@@ -156,12 +157,17 @@ private def rebindSharedTriggerTr : ExprTransform := {
   let (core2, ptPair?) :=
     match splitFirstUnquotedCI? core1 " with base power and toughness " with
     | some (a, b) =>
-      match b.splitOn "/" with
-      | [p0, p1] =>
-        match parseCountVal? p0, parseCountVal? p1 with
-        | some pv, some tv => (a, some (pv, tv))
-        | _, _ => (core1, none)
-      | _ => (core1, none)
+      if let some eqStr := dropPrefixCI? b "each equal to " then
+        match parseValueExpr eqStr with
+        | some v => (a, some (v, v))
+        | none => (core1, none)
+      else
+        match b.splitOn "/" with
+        | [p0, p1] =>
+          match parseCountVal? p0, parseCountVal? p1 with
+          | some pv, some tv => (a, some (pv, tv))
+          | _, _ => (core1, none)
+        | _ => (core1, none)
     | none => (core1, none)
   let (core2b, extraWithMods) : String × Array ContinuousModification :=
     match splitFirstUnquotedCI? core2 " with " with

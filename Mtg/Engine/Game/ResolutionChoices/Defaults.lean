@@ -303,15 +303,24 @@ namespace Game
         .chooseMode (idxs.headD zeroIdx).val
   | .graveyardCastPermission options =>
     defaultGyCastPermAction g p options forAgent
-  | .payLifeAmount _ _ => .decline
+  | .payLifeAmount _ _ | .payManaX _ _ => .decline
   | .chooseNamedCopyCard _ options =>
     if options.isEmpty then .decline else .chooseMode 0
-  | .cardName _ _ =>
+  | .cardName _ _ landsOnly =>
     let pick :=
-      ((g.permanentsOf p).find? g.isCreature).map g.name
-        |>.orElse (fun _ => (g.battlefield.find? g.isCreature).map g.name)
-        |>.getD "Grizzly Bears"
+      if landsOnly then
+        (g.battlefield.find? g.isLand).map g.name |>.getD "Plains"
+      else
+        ((g.permanentsOf p).find? g.isCreature).map g.name
+          |>.orElse (fun _ => (g.battlefield.find? g.isCreature).map g.name)
+          |>.getD "Grizzly Bears"
     .chooseName pick
+  | .tapOrUntap objectIds _ _ =>
+    match objectIds[0]?.bind g.findObject? with
+    | some o =>
+      if o.status.tapped && g.controlledBy o p then .chooseMode 1 else .chooseMode 0
+    | none => .chooseMode 0
+  | .searchHandOrGraveyard .. => .chooseMode 0
   | .drawUpTo maxCards _ _ _ =>
     let avail := min maxCards (((g.findPlayer? p).map (·.library.size)).getD 0)
     if avail == 0 then .decline else .chooseMode avail

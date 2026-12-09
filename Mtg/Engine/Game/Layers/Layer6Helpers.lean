@@ -100,7 +100,8 @@ def expandedKeywordTriggers (ks : Array KeywordAbility) : Array TriggeredAbility
   ks.foldl (fun acc k =>
     match k with
     | .simple .exalted | .simple .decayed | .simple .myriad | .simple .undying
-    | .simple .battleCry | .simple .melee | .simple .storm | .demonstrate | .livingWeapon
+    | .simple .battleCry | .simple .melee | .simple .storm | .simple .increment
+    | .demonstrate | .livingWeapon
     | .squad _ | .hideaway _ | .suspend _ _ | .replicate _
     | .evoke _ | .champion _ | .vanishing _ | .firebending _ =>
       acc ++ (KeywordAbility.expand k).triggeredAbilities

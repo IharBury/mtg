@@ -396,13 +396,8 @@ theorem id_mapInspectSource (s : InspectSource) :
 theorem id_mapInspectAction (a : InspectAction) :
     ({} : AstTransform).mapInspectAction a = a := by
   cases a with
-  | takeMatching flt cnt dest mods rev rand sec? =>
-    cases sec? with
-    | none =>
-      simp [mapInspectAction, ExprTransform.id_mapObjectPred, id_mapExprCountRange,
-        id_mapDestZoneSpec, id_mapMoveMods]
-    | some p =>
-      rcases p with ⟨p2, c2, d2, m2⟩
+  | takeMatching flt cnt dest mods rev rand sec? split? =>
+    cases sec? <;> cases split? <;>
       simp [mapInspectAction, ExprTransform.id_mapObjectPred, id_mapExprCountRange,
         id_mapDestZoneSpec, id_mapMoveMods]
   | _ =>
@@ -416,15 +411,18 @@ theorem id_mapInspectLibrarySpec (s : InspectLibrarySpec) :
 
 theorem id_mapSearchLibrarySpec (s : SearchLibrarySpec) :
     ({} : AstTransform).mapSearchLibrarySpec s = s := by
-  cases s
-  simp [mapSearchLibrarySpec, ExprTransform.id_mapPlayerExpr, ExprTransform.id_mapZoneSetSpec,
-    ExprTransform.id_mapObjectPred, id_mapExprCountRange,
-    option_map_id_of id_mapGroupTargetConstraint, id_mapDestZoneSpec, id_mapMoveMods,
-    option_map_id_of ExprTransform.id_mapCondition]
+  cases s with
+  | mk _ _ _ _ _ _ _ _ secondDest? altDest? _ _ _ =>
+    cases secondDest? <;> cases altDest? <;>
+      simp [mapSearchLibrarySpec, ExprTransform.id_mapPlayerExpr, ExprTransform.id_mapZoneSetSpec,
+        ExprTransform.id_mapObjectPred, id_mapExprCountRange,
+        option_map_id_of id_mapGroupTargetConstraint, id_mapDestZoneSpec, id_mapMoveMods,
+        option_map_id_of ExprTransform.id_mapCondition]
 
 theorem id_mapResolutionChoiceKind (k : ResolutionChoiceKind) :
     ({} : AstTransform).mapResolutionChoiceKind k = k := by
-  cases k <;> simp [mapResolutionChoiceKind, array_map_id_of id_mapKeywordAbility]
+  cases k <;> simp [mapResolutionChoiceKind, array_map_id_of id_mapKeywordAbility,
+    option_map_id_of ExprTransform.id_mapObjectExpr]
 
 theorem id_mapPlayerOp (op : PlayerOp) : ({} : AstTransform).mapPlayerOp op = op := by
   cases op <;> simp [mapPlayerOp, ExprTransform.id_mapPlayerExpr, ExprTransform.id_mapValueExpr,
@@ -434,13 +432,13 @@ theorem id_mapPlayerOp (op : PlayerOp) : ({} : AstTransform).mapPlayerOp op = op
     id_mapResolutionChoiceKind, ExprTransform.id_mapPlayerFilter]
 
 theorem id_mapTurnOp (op : TurnOp) : ({} : AstTransform).mapTurnOp op = op := by
-  cases op <;> simp [mapTurnOp, ExprTransform.id_mapPlayerExpr,
+  cases op <;> simp [mapTurnOp, ExprTransform.id_mapPlayerExpr, ExprTransform.id_mapValueExpr,
     option_map_id_of id_mapRuleModification]
 
 theorem id_mapStackOp (op : StackOp) : ({} : AstTransform).mapStackOp op = op := by
   cases op <;> simp [mapStackOp, ExprTransform.id_mapObjectExpr, ExprTransform.id_mapValueExpr,
     id_mapGrantPlayPermSpec, option_map_id_of ExprTransform.id_mapObjectPred,
-    option_map_id_of ExprTransform.id_mapPlayerExpr]
+    option_map_id_of ExprTransform.id_mapPlayerExpr, option_map_id_of id_mapEnterMods]
 
 theorem id_mapForEachSpec (fe : ForEachSpec) : ({} : AstTransform).mapForEachSpec fe = fe := by
   cases fe <;> simp [mapForEachSpec, ExprTransform.id_mapPlayerFilter,

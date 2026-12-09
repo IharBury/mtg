@@ -436,6 +436,8 @@ private def viewBlockingAnyIn (v : ObjectView) (atkIds : Array ObjectId) : Bool 
     match (sourceViewWith? ops g env).bind viewChosenCardType? with
     | some ct => (viewTypes st v).contains ct
     | none => false
+  | .hasXInManaCost =>
+    (viewManaCost st v).containsX
 
 @[noinline] private def evalObjectPredLeaf (ops : CharacteristicOps) (g : Game)
     (env : EvalEnv) (st : Game) (v : ObjectView) (hoist : HoistedPredCtx)
@@ -920,6 +922,7 @@ private def evalDiffViews (lhs rhs : Array ObjectView) : Array ObjectView :=
       | .dieResult => Int.ofNat out.dieResult
       | .oddCount => Int.ofNat out.oddCount
       | .evenCount => Int.ofNat out.evenCount
+      | .headsCount => Int.ofNat out.headsCount
       | .distinctPlayersAffected => Int.ofNat out.players.size
   | _ => 0
 
@@ -1058,6 +1061,12 @@ private def evalManaSymbols (st : Game) (cols : ColorSet) (views : Array ObjectV
         if fromEv > 0 then fromEv
         else match st.proposedSpell with
           | some prop => if prop.spellId == oid then prop.timesReplicate else 0
+          | none => 0
+      | .casualty =>
+        let fromEv := GameEvent.timesCasualty st.events oid
+        if fromEv > 0 then fromEv
+        else match st.proposedSpell with
+          | some prop => if prop.spellId == oid then prop.timesCasualty else 0
           | none => 0
       | .modesChosen =>
         match st.stack.find? (·.objectId == oid) with

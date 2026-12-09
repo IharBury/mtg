@@ -105,6 +105,14 @@ open Mtg.Engine.OracleNorm
       let sSl := LowerSlice.of subjStr
       let casterPred? : Option (PlayerFilter × ObjectPred) :=
         if sSl.low == "spells you cast" then some (.you, .anyObject)
+        else if sSl.low == "spells you cast from your hand" then some (.you, .castFrom .hand)
+        else if let some pStr := sSl.dropSuffixLow? " spells you cast from your hand" then
+          (parseNounPhrase (pStr ++ " spells")).map fun np =>
+            let sp := match np.filter.pred with
+              | .isKind .spell => .castFrom .hand
+              | .all ps => ObjectPred.andAll ((ps.filter (· != .isKind .spell)).push (.castFrom .hand))
+              | other => ObjectPred.andAll #[other, .castFrom .hand]
+            (.you, sp)
         else if let some pStr := sSl.dropSuffixLow? " spells you cast" then
           (parseNounPhrase (pStr ++ " spells")).map fun np =>
             let sp := match np.filter.pred with

@@ -45,14 +45,28 @@ def putPalantirInfluence (g : Game) (sourceId : ObjectId) (target : Option Playe
               if after > before then g.logMsg s!"{g.name src} gets an influence counter" else g
             (g, some (some (after > before)))
 
+/-- True when `src` on the stack has a static rule preventing it from being
+copied (CR 101.2, e.g. Choreographed Sparks). -/
+def spellCantBeCopied (g : Game) (src : GameObject) : Bool :=
+  (g.staticAbilities src).any fun ab =>
+    ab.anyRule fun cond? r =>
+      match r with
+      | .play .spellCantBeCopied =>
+        let ctrl := (g.controllerOf src).getD src.owner
+        cond?.all (EvalExpr.evalCondition g { controller := ctrl, sourceId := some src.id })
+      | _ => false
+
 /-- Copy a spell on the stack, with its modes, targets, X, and paid optional
 costs (CR 707.10), returning the new copy's `ObjectId` (if created). The copy
 is not cast. -/
 def copyStackSpellWithId (g : Game) (src : GameObject) (controller : PlayerId)
-    (cause : Option EventCause := none) (nonlegendary : Bool := false) : Game × Option ObjectId :=
+    (cause : Option EventCause := none) (nonlegendary : Bool := false)
+    (enterMods? : Option EnterMods := none) : Game × Option ObjectId :=
   let dispName := if src.status.faceDown then "face-down spell" else g.name src
   if !g.stillInGame controller then
     (g.logMsg s!"A copy of {dispName} is not created (CR 800.4d)", none)
+  else if g.spellCantBeCopied src then
+    (g.logMsg s!"{dispName} can't be copied", none)
   else
     let copyId : ObjectId := ⟨g.nextObjectId⟩
     let baseSnap := g.snapshot src
@@ -101,6 +115,28 @@ def copyStackSpellWithId (g : Game) (src : GameObject) (controller : PlayerId)
           (fallbackSrc := some src.id) (fallbackCtrl := some controller)
     let g := g.record (GameEvent.stackObjectCopied g.turnNumber src.id copySnap controller
       (cause := resolvedCause))
+    let g :=
+      match enterMods? with
+      | some em =>
+        let g := g.change (.object copyId (.spellCopyEnterMods (some em)))
+        let g :=
+          if !em.grantKeywordsIndefinite.isEmpty then
+            g.createEffect (.layered (.objects #[copyId]) (.abilities { keywords := em.grantKeywordsIndefinite } .none) .indefinite)
+              (cause := some resolvedCause)
+          else g
+        let g :=
+          if !em.grantKeywordsUntilEot.isEmpty then
+            g.createEffect (.layered (.objects #[copyId]) (.abilities { keywords := em.grantKeywordsUntilEot } .none) .untilEndOfTurn)
+              (cause := some resolvedCause)
+          else g
+        match em.delayedAction? with
+        | some .sacrificeAtEndStep =>
+          let trig : TriggeredAbility :=
+            { pattern := .stepEachEndStep, effect := { body := .moveZone .this .graveyard .sacrifice {} } }
+          g.createEffect (.layered (.objects #[copyId]) (.abilities { triggeredAbilities := #[trig] } .none) .indefinite)
+            (cause := some resolvedCause)
+        | _ => g
+      | none => g
     (g.logMsg s!"A copy of {dispName} is created", some copyId)
 
 /-- Why `id` cannot be cast from a pending Cosmic Cube look, if it cannot. -/

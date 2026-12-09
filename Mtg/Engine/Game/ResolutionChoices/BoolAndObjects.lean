@@ -593,6 +593,17 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
       .proposal (.additionalSacrificeAnnounced true),
       .proposal (.additionalSacrificeIds #[])]
     return g.advanceProposalWindow .afterAdditionalCost
+  | .chooseCasualtySacrifice _ _ =>
+    let some prop := g.proposedSpell | return g.change (.pending .none)
+    let some spell := g.findObject? prop.spellId | return g.change (.pending .none)
+    let powers := (g.proposedSpellKeywords prop spell).filterMap fun | .casualty n => some n | _ => none
+    let nextIdx := prop.casualtyPendingIdx + 1
+    let done := nextIdx >= powers.size
+    let g := g.changes #[
+      .pending .none,
+      .proposal (.casualtyPendingIdx nextIdx),
+      .proposal (.casualtyAnnounced done)]
+    return g.advanceProposalWindow .afterAdditionalCost
   | .chooseEscalateTap _ =>
     throw "Must choose untapped creature(s) to tap for escalate (CR 702.120a)"
   | .choosePreUnattach _ =>
@@ -717,6 +728,35 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
       if ids.isEmpty then g
       else g.logMsg s!"{g.playerName p} announces sacrificing {ids.size} permanent(s) as an additional cost"
     return g.advanceProposalWindow .afterAdditionalCost
+  | .chooseCasualtySacrifice _ minPower =>
+    let some prop := g.proposedSpell | return g.change (.pending .none)
+    let some spell := g.findObject? prop.spellId | return g.change (.pending .none)
+    let powers := (g.proposedSpellKeywords prop spell).filterMap fun | .casualty n => some n | _ => none
+    let nextIdx := prop.casualtyPendingIdx + 1
+    let done := nextIdx >= powers.size
+    match ids[0]? with
+    | none =>
+      let g := g.changes #[
+        .pending .none,
+        .proposal (.casualtyPendingIdx nextIdx),
+        .proposal (.casualtyAnnounced done)]
+      return g.advanceProposalWindow .afterAdditionalCost
+    | some cid =>
+      let some perm := g.findObject? cid | throw "That creature is no longer on the battlefield"
+      if !(perm.isOnBattlefield && g.isCreature perm && g.controlledBy perm p &&
+          !g.cantSacrificeObject p perm && g.power perm ≥ Int.ofNat minPower &&
+          !prop.additionalSacrificeIds.contains cid && !prop.casualtySacrificeIds.contains cid) then
+        throw s!"Must choose a creature you control with power {minPower} or greater not already chosen (CR 702.153a)"
+      let newTimes := prop.timesCasualty + 1
+      let g := g.record (GameEvent.announced g.turnNumber prop.spellId (costs := #[.casualty newTimes]))
+      let g := g.changes #[
+        .pending .none,
+        .proposal (.timesCasualty newTimes),
+        .proposal (.casualtySacrificeIds (prop.casualtySacrificeIds.push cid)),
+        .proposal (.casualtyPendingIdx nextIdx),
+        .proposal (.casualtyAnnounced done)]
+      let g := g.logMsg s!"{g.playerName p} announces casualty {minPower} (sacrificing {g.name perm})"
+      return g.advanceProposalWindow .afterAdditionalCost
   | .chooseEscalateTap _ =>
     let g := g.changes #[
       .pending .none,
@@ -781,7 +821,7 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
     answerChooseObjectsAttachEquipment g p hostId anyNumber ids
   | .putFromHand tapped isArtifact =>
     answerChooseObjectsPutFromHand g p tapped isArtifact ids
-  | .chooseAdditionalSacrifice _ | .chooseEscalateTap _ | .choosePreUnattach _ =>
+  | .chooseAdditionalSacrifice _ | .chooseCasualtySacrifice _ _ | .chooseEscalateTap _ | .choosePreUnattach _ =>
     answerChooseObjectsProposalPick g p spec.action ids
   | .discardChain .. | .discardFromRevealedHand .. | .createTokenCopy .. | .payPickThen .. =>
     return g.finishResolutionChoice

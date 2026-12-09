@@ -65,6 +65,7 @@ inductive ReplayableEngineChange where
   | brawl (v : Bool)
   | consecutivePasses (v : Nat)
   | cleanupGivesPriority (v : Bool)
+  | dropFirstExtraTurn
   | awaitingOpeningBegin (v : Bool)
   | mulliganToDeclare (v : Array PlayerId)
   | willMulligan (v : Array PlayerId)
@@ -319,6 +320,7 @@ inductive WorkStep where
       (logKind : EnteringAttackLog) (cause : Option EventCause)
   | afterLastPermanentEnters (fromId : Option ObjectId := none) (isPlayLand : Bool := false)
       (attachedToHost : Option ObjectId := none)
+      (copyMods? : Option EnterMods := none)
   | addExtraCombatDamageStep
   | shuffleThen (player : PlayerId) (onDone : AfterRandom)
   | draw (p : PlayerId) (n : Nat) (cause : Option EventCause)
@@ -664,6 +666,7 @@ inductive EngineChange where
   | brawl (v : Bool)
   | consecutivePasses (v : Nat)
   | cleanupGivesPriority (v : Bool)
+  | dropFirstExtraTurn
   | awaitingOpeningBegin (v : Bool)
   | mulliganToDeclare (v : Array PlayerId)
   | willMulligan (v : Array PlayerId)
@@ -717,6 +720,7 @@ def EngineChange.toReplayable? : EngineChange → Option ReplayableEngineChange
   | .brawl v => some (.brawl v)
   | .consecutivePasses v => some (.consecutivePasses v)
   | .cleanupGivesPriority v => some (.cleanupGivesPriority v)
+  | .dropFirstExtraTurn => some .dropFirstExtraTurn
   | .awaitingOpeningBegin v => some (.awaitingOpeningBegin v)
   | .mulliganToDeclare v => some (.mulliganToDeclare v)
   | .willMulligan v => some (.willMulligan v)
@@ -758,6 +762,7 @@ def ReplayableEngineChange.toEngineChange : ReplayableEngineChange → EngineCha
   | .brawl v => .brawl v
   | .consecutivePasses v => .consecutivePasses v
   | .cleanupGivesPriority v => .cleanupGivesPriority v
+  | .dropFirstExtraTurn => .dropFirstExtraTurn
   | .awaitingOpeningBegin v => .awaitingOpeningBegin v
   | .mulliganToDeclare v => .mulliganToDeclare v
   | .willMulligan v => .willMulligan v

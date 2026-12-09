@@ -168,6 +168,14 @@ def deliverPayLifeAmount (g : Game) (amt : Nat) : Game :=
       some (.payAnyLifeStep payer onYes onNo cause (some amt))
     | _ => none
 
+/-- Deliver a chosen pay-`{X}` decision (`OptionChoiceKind.payManaX`: `some x` = paid X,
+`none` = declined) to the topmost `TaskFrame.interp`. -/
+def deliverPayManaX (g : Game) (chosenX? : Option Nat) : Game :=
+  g.modifyTopInterpCont fun
+    | .payManaXStep payer mc onYes onNo cause _ =>
+      some (.payManaXStep payer mc onYes onNo cause (some chosenX?))
+    | _ => none
+
 /-- Merge a new `StepOutcome` override into an existing `bindClose` override so
 distinct fields (e.g. tracked `excessDamage` and a later color/subtype/parity/name/player
 choice within the same bound step) preserve each other. When `appendObjects` is

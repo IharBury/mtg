@@ -258,7 +258,15 @@ def printTriggeredAbilityCore (h : PrintOracleHooks) (ab : TriggeredAbility) : S
         let tS := h.printInstructionWith { capitalize := false } ab.effect.targets t #[]
         let cS := ToOracle.toOracle { selfRef := "this permanent", capitalize := false } cond
         if !tS.isEmpty && !tS.contains '.' then s!"{tS} if {cS}"
-        else printEffectCore h { capitalize := false } ab.effect
+        else
+          match t with
+          | .stack (.copyStackObject ..) =>
+            match tS.splitOn ". " with
+            | first :: rest =>
+              if !rest.isEmpty then s!"{first} if {cS}. {String.intercalate ". " rest}"
+              else printEffectCore h { capitalize := false } ab.effect
+            | [] => printEffectCore h { capitalize := false } ab.effect
+          | _ => printEffectCore h { capitalize := false } ab.effect
       | none, .seq steps =>
         if hge : steps.size >= 2 then
           match steps[0]'(by omega) with

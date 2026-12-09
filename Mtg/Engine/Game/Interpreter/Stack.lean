@@ -19,11 +19,13 @@ namespace Game
 that have at least one target so callers copying multiple spells can open a single
 combined `.retargetStackObjects` prompt. -/
 def copySingleStackOrCardCollecting (g : Game) (copier : PlayerId) (spell : GameObject)
-    (copiesN : Nat) (cause : EventCause) (nonlegendary : Bool := false) : Game × Array ObjectId :=
+    (copiesN : Nat) (cause : EventCause) (nonlegendary : Bool := false)
+    (enterMods? : Option EnterMods := none) : Game × Array ObjectId :=
   if copiesN == 0 then (g, #[])
   else if spell.zone == .stack then
     let (g, copies) := (List.range copiesN).foldl (fun (acc : Game × Array ObjectId) _ =>
-      let (g, cid?) := acc.1.copyStackSpellWithId spell copier (cause := some cause) (nonlegendary := nonlegendary)
+      let (g, cid?) := acc.1.copyStackSpellWithId spell copier (cause := some cause)
+        (nonlegendary := nonlegendary) (enterMods? := enterMods?)
       match cid? with
       | some cid => (g, acc.2.push cid)
       | none => (g, acc.2)) (g, #[])
@@ -126,7 +128,7 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
       else
         g.counterStackSpell o.id (exilePermanent := exileInstead)
           (grantFreeCast := ifPermCastFree) (controller := some ctx.controller)) g
-  | .copyStackObject objsExpr copiesExpr mayNewTargets copier? chooseOne nonlegendary =>
+  | .copyStackObject objsExpr copiesExpr mayNewTargets copier? chooseOne nonlegendary enterMods? =>
     let copiesN := (EvalExpr.evalValue g env copiesExpr).toNat
     if copiesN == 0 then g
     else
@@ -136,7 +138,7 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
         let objs := resolveLiveObjects g env objsExpr
         let targets := if chooseOne then objs.extract 0 1 else objs
         let (g, targetedCopies) := targets.foldl (fun (acc : Game × Array ObjectId) spell =>
-          let (g1, cs) := copySingleStackOrCardCollecting acc.1 copier spell copiesN cause nonlegendary
+          let (g1, cs) := copySingleStackOrCardCollecting acc.1 copier spell copiesN cause nonlegendary enterMods?
           (g1, acc.2 ++ cs)) (g, #[])
         if !mayNewTargets || targetedCopies.isEmpty then g
         else

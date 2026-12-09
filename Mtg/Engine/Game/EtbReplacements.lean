@@ -407,6 +407,7 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
                 | .kicked => GameEvent.timesKicked g.events sid
                 | .squad => GameEvent.timesSquad g.events sid
                 | .replicate => GameEvent.timesReplicate g.events sid
+                | .casualty => GameEvent.timesCasualty g.events sid
                 | .modesChosen => GameEvent.modesChosenCount g.events sid
                 | .storm =>
                   let (lo, hi) := g.turnEventRange g.turnNumber
@@ -569,7 +570,7 @@ and non-cast Aura host selection (CR 303.4f–g). -/
 @[noinline] private def collectEtbOtherReplacements (g board : Game) (cur curBf : GameObject)
     (ctrl : PlayerId) (bc : CardDef) (retains applyHope leavingPlay forceBackFace nonCastBattlefield : Bool)
     (preBattlefield : Option (Array GameObject)) (curApplied : Array ReplacementId)
-    (preBfOk : GameObject → Bool) (st : EtbLoopState) (specs : Array ReplacementSpec) :
+    (preBfOk : GameObject → Bool) (originStackId? : Option ObjectId) (st : EtbLoopState) (specs : Array ReplacementSpec) :
     EtbLoopState × Array ReplacementSpec := Id.run do
   let mut specs := specs
   -- 616.1d: intrinsic daybound / back-face-up replacement (CR 702.145b / 712.11)
@@ -671,7 +672,7 @@ and non-cast Aura host selection (CR 303.4f–g). -/
             specs := specs.push { spec with affectedPlayer := ctrl }
         | .entersUnderControl tid _ | .entersAsCopy tid _
         | .entersBackFaceUp tid | .entersWithExtraCounters tid .. =>
-          if tid.isNone || tid == some cur.id then
+          if tid.isNone || tid == some cur.id || (originStackId?.isSome && tid == originStackId?) then
             specs := specs.push { spec with affectedPlayer := ctrl }
         | _ => pure ()
     | _ => pure ()
@@ -984,7 +985,7 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
           curApplied preBfOk originStackId? specs1
         let (st', specs) := collectEtbOtherReplacements g board cur curBf ctrl bc
           retains applyHope leavingPlay forceBackFace nonCastBattlefield
-          preBattlefield curApplied preBfOk st specs2
+          preBattlefield curApplied preBfOk originStackId? st specs2
         (st', specs.map (fun s =>
           ((ReplacementOrPrevention.replacement s).toCandidate, (s, board, curBf, flatSelfReps)))))
       (applyChosen := fun st chosen (spec, board, curBf, flatSelfReps) =>

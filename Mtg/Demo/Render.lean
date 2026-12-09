@@ -908,13 +908,19 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
     s!"choose how to cast from graveyard (CR 601.2b): {String.intercalate ", " opts}"
   | .payLifeAmount maxLife prompt =>
     s!"{prompt} (0–{maxLife}, chooseX/mode or decline)"
+  | .payManaX _ prompt =>
+    s!"{prompt}"
   | .entwine cost =>
     s!"pay entwine {CostSpec.toNotation cost} to choose all modes (CR 702.42a, accept/mode 0, or decline/mode 1)"
   | .chooseNamedCopyCard _ options =>
     let names := renderIndexed options (fun c => c.toCardDef.name)
     s!"choose a card name to copy: {String.intercalate ", " names}"
-  | .cardName _ prompt =>
+  | .cardName _ prompt _ =>
     s!"{prompt} (name <card>)"
+  | .tapOrUntap _ _ prompt =>
+    s!"{prompt} (mode 0 = tap, mode 1 = untap)"
+  | .searchHandOrGraveyard .. =>
+    "put searched card into your hand (mode 0) or graveyard (mode 1)"
   | .drawUpTo maxCards _ _ prompt =>
     s!"{prompt} (0–{maxCards}, mode <n> or decline)"
   | .optionalBehold quality =>

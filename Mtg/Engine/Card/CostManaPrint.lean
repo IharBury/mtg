@@ -603,6 +603,7 @@ def toOracleStr (ctx : PrintCtx) (kw : KeywordAbility) : String :=
     | .escalate cost => formatCostKeyword "escalate" cost
     | .devour n => s!"devour {n}"
     | .entwine cost => formatCostKeyword "entwine" cost
+    | .casualty n => s!"casualty {n}"
   if ctx.capitalize then capitalizeAscii raw else raw
 
 instance : ToOracle KeywordAbility := ⟨toOracleStr⟩

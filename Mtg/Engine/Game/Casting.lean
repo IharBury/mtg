@@ -317,8 +317,11 @@ def legalGraveyardCastOptions (g : Game) (p : PlayerId) (o : GameObject) (rawFac
   if g.controlsStaticPlayFromZone p checkObj .graveyard then
     out := out.push .normalStatic
   for cs in g.playableFlashbackCosts o rawFace hadFlashbackPerm do
+    let nonDiscCs : CostSpec := { cs with items := cs.items.filter fun | .discard .. => false | _ => true }
+    let extraPicks := costPicksOfCostSpec nonDiscCs
     if (!Game.flashbackRequiresDiscard cs || (g.discardableHandIds p).any (· != o.id)) &&
-        g.canPayLife p cs.payLife then
+        g.canPayLife p cs.payLife &&
+        (extraPicks.isEmpty || g.costPicksPayable p (some o.id) extraPicks) then
       out := out.push (.flashback cs)
   for cs in g.playableEscapeCosts p o rawFace do
     if g.escapeCostPayable p o.id rawFace cs then
@@ -1134,8 +1137,8 @@ def lockInTargetCostReduction (g : Game) : Game :=
       if targets.isEmpty then g
       else
         let isSpell := prop.kind == .spell
-        let (nSpellTargetRed, nSpellTargetInc) : Nat × Nat :=
-          if !isSpell then (0, 0)
+        let (nSpellTargetRed, nSpellTargetManaReds, nSpellTargetInc) : Nat × Array ManaCost × Nat :=
+          if !isSpell then (0, #[], 0)
           else
             let faceStatics := g.staticAbilities spell
             let spellEnv : EvalEnv :=
@@ -1143,19 +1146,24 @@ def lockInTargetCostReduction (g : Game) : Game :=
                 sourceId := some spell.id
                 targetSlots := targets.map (fun t => #[t])
                 chosenX := spell.chosenX.getD 0 }
-            faceStatics.foldl (fun (redAcc, incAcc) ab =>
+            faceStatics.foldl (fun (redAcc, manaRedAcc, incAcc) ab =>
               match ab with
               | .costModifier cond? .thisSpell (.reduceGeneric amt) =>
                 if (cond?.any Condition.mentionsTarget || amt.mentionsTarget) &&
                     cond?.all (EvalExpr.evalCondition g spellEnv) then
-                  (redAcc + (EvalExpr.evalValue g spellEnv amt).toNat, incAcc)
-                else (redAcc, incAcc)
+                  (redAcc + (EvalExpr.evalValue g spellEnv amt).toNat, manaRedAcc, incAcc)
+                else (redAcc, manaRedAcc, incAcc)
+              | .costModifier cond? .thisSpell (.reduceMana mc) =>
+                if cond?.any Condition.mentionsTarget &&
+                    cond?.all (EvalExpr.evalCondition g spellEnv) then
+                  (redAcc, manaRedAcc.push mc, incAcc)
+                else (redAcc, manaRedAcc, incAcc)
               | .costModifier cond? .thisSpell (.increaseGeneric amt) =>
                 if (cond?.any Condition.mentionsTarget || amt.mentionsTarget) &&
                     cond?.all (EvalExpr.evalCondition g spellEnv) then
-                  (redAcc, incAcc + (EvalExpr.evalValue g spellEnv amt).toNat)
-                else (redAcc, incAcc)
-              | _ => (redAcc, incAcc)) (0, 0)
+                  (redAcc, manaRedAcc, incAcc + (EvalExpr.evalValue g spellEnv amt).toNat)
+                else (redAcc, manaRedAcc, incAcc)
+              | _ => (redAcc, manaRedAcc, incAcc)) (0, #[], 0)
         let nActTarget :=
           match prop.activation with
           | some ab =>
@@ -1194,6 +1202,7 @@ def lockInTargetCostReduction (g : Game) : Game :=
             let (_, recomputed) := prop.effectiveFaceAndCost g spell
               (extraIncrease := ManaCost.ofGeneric nSpellTargetInc)
             g.changeProposal (.cost recomputed)
+        let g := nSpellTargetManaReds.foldl (fun g mc => g.changeProposal (.reduceCostBy mc)) g
         let nRed := nSpellTargetRed + nActTarget + nEquip
         if nRed == 0 then g
         else g.changeProposal (.reduceCostBy (ManaCost.ofGeneric nRed))

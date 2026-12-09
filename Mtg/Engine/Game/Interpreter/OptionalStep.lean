@@ -156,6 +156,21 @@ namespace Game
     (whoExpr : PlayerExpr) (chooser : PlayerId) (cost : CostSpec) (mc : ManaCost)
     (onYes onNo : Instruction) (maxTimes : Nat) :
     Game × InterpState :=
+  if mc.containsX then
+    if !g.stillInGame chooser then
+      if onNo != .noop then
+        let stack1 := if pc < queue.size then stack.push (.seqRest queue pc) else stack
+        (g, { ctx, queue := #[onNo], pc := 0, stack := stack1 })
+      else (g, { ctx, queue, pc, stack })
+    else
+      let cause := interpCause g ctx
+      let stack1 := (if pc < queue.size then stack.push (.seqRest queue pc) else stack).push
+        (.payManaXStep chooser mc onYes onNo cause)
+      let g1 := g.beginResolutionChoice chooser
+        (.chooseOption (.payManaX mc s!"may pay {mc} (chooseX/mode, or decline)"))
+        s!"{g.playerName chooser} may pay {mc}"
+      (g1, { ctx, queue := #[], pc := 0, stack := stack1 })
+  else
   let isUltron := match onYes with
     | .bind _ (.create (.tokens _ (.const 1) (.copyOf .triggerSubject _) _)) _ => true
     | _ => false

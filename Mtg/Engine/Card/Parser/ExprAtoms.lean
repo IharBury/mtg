@@ -354,6 +354,7 @@ def nounCtrlSuffixes : Array (String × Array ObjectPred) := #[
   (" they controlled", #[.controlledBy .thatPlayer]),
   (" a teammate controls", #[.controlledBy .teammate]),
   (" a player controls", #[.controlledBy .any]),
+  (" you don't own", #[.not (.ownedBy .you)]),
   (" you own", #[.ownedBy .you]),
   (" an opponent owns", #[.ownedBy .opponent]),
   (" opponents own", #[.ownedBy .opponent]),
