@@ -23,6 +23,7 @@ def applyActionFor (g : Game) (p : PlayerId) : Action → Except String Game
     | _ => g.playLand p id
   | .tapForMana id m => g.tapForMana p id m
   | .activateManaAbility id idx mana costIds => g.activateManaAbility p id idx mana costIds
+  | .payLifeForColorless amount => g.payLifeForColorlessMana p amount
   | .cast id =>
     match g.pending with
     | .resolutionChoice _ (.castDuringResolution ..) => g.answerResolutionChoice p (.objects #[id])
@@ -102,7 +103,7 @@ def applyActionFor (g : Game) (p : PlayerId) : Action → Except String Game
       if spec.acceptDiscardAlias then
         g.answerResolutionChoice p (.discard id)
       else throw "Not time to discard a card (CR 701.9)"
-    | .resolutionChoice _ (.payProposalCost _ .discardCard)
+    | .resolutionChoice _ (.payProposalCost _ (.discardCard _))
     | .resolutionChoice _ (.payProposalCost _ (.costPicks ..)) =>
       g.answerResolutionChoice p (.discard id)
     | _ => g.discardForDraw p id

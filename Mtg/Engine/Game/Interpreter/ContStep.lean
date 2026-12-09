@@ -20,7 +20,8 @@ namespace Game
     (mods : MoveMods) (rest : RestPlacement) (cause : EventCause)
     (revealTaken : Bool)
     (secondTake? : Option (ObjectPred × ExprCountRange × DestZoneSpec × MoveMods) := none)
-    (splitDest? : Option (ObjectPred × DestZoneSpec × MoveMods) := none) :
+    (splitDest? : Option (ObjectPred × DestZoneSpec × MoveMods) := none)
+    (attachEquipmentTo? : Option ObjectExpr := none) :
     Game × Array InterpCont := Id.run do
   let mut g := g
   let mut stack := stack
@@ -129,7 +130,13 @@ namespace Game
         let (g1, cs) := g.withBatchReturn (some cause) fun g =>
           execMoveLoopStep g env ctx liveChosen dest .put mods cause
         g := g1; moveCs := cs
-      stack := pushRests stack liveChosen ++ moveCs
+      let attachCs : Array InterpCont :=
+        match attachEquipmentTo? with
+        | some ae =>
+          if liveChosen.isEmpty then #[]
+          else #[.afterInspectAttachEquipment chooser liveChosen ae cause]
+        | none => #[]
+      stack := pushRests stack liveChosen ++ attachCs ++ moveCs
   | _ =>
     let mut moveCs : Array InterpCont := #[]
     if !liveChosen.isEmpty then
@@ -153,9 +160,17 @@ namespace Game
   let mut stack := stack
   let ids := chosen?.getD #[]
   match action with
-  | .putLookedAndRest chooser ownersLooked dest mods rest cause revealTaken secondTake? splitDest? =>
-    let (g1, st1) := stepInterpContPutLookedAndRest g ctx stack ids chooser ownersLooked dest mods rest cause revealTaken secondTake? splitDest?
+  | .putLookedAndRest chooser ownersLooked dest mods rest cause revealTaken secondTake? splitDest? attachEquipmentTo? =>
+    let (g1, st1) := stepInterpContPutLookedAndRest g ctx stack ids chooser ownersLooked dest mods rest cause revealTaken secondTake? splitDest? attachEquipmentTo?
     g := g1; stack := st1
+  | .excludeOneThenCast controller allExiled castPerm cause =>
+    let env := interpEnv g ctx
+    let remaining := allExiled.filter fun id => !ids.contains id && (g.findObject? id).any (·.zone == .exile)
+    if !ids.isEmpty then
+      let exclName := ((ids[0]?.bind g.findObject?).map g.name).getD "a card"
+      g := g.logMsg s!"{exclName} is excluded"
+    if !remaining.isEmpty && g.stillInGame controller then
+      g := offerResolutionCastOrPlay g env { ctx with controller } (remaining.filterMap g.findObject?) castPerm cause
   | .splitPilesChoose splitter pileChooser looked chosenDest otherDest cause =>
     let pile1 := ids.filter fun id => (g.findObject? id).isSome
     let pile2 := looked.filter fun id => !pile1.contains id && (g.findObject? id).isSome
@@ -417,7 +432,8 @@ namespace Game
     Game × InterpState :=
   match action with
   | .putLookedAndRest .. | .splitPilesChoose .. | .revealObjects ..
-  | .exileRevealedHand .. | .extrapolateReveal .. | .sequentialPickStep .. =>
+  | .exileRevealedHand .. | .extrapolateReveal .. | .sequentialPickStep ..
+  | .excludeOneThenCast .. =>
     stepInterpContObjectsRevealPile g ctx queue pc stack action chosen?
   | _ =>
     stepInterpContObjectsBoardStack g ctx queue pc stack action chosen?
@@ -1144,7 +1160,7 @@ namespace Game
       stack := stack.push (.bindClose v startIdx id .noop none)
       ctx := { ctx with oneShotEffectId := id }
       queue := #[step]; pc := 0
-  | .councilsDilemmaVote v optA optB onA onB currentVoter? remainingVoters votesA votesB deliveredChoice? =>
+  | .councilsDilemmaVote v optA optB onA onB currentVoter? remainingVoters votesA votesB deliveredChoice? batched =>
     let mut vA := votesA
     let mut vB := votesB
     if let some voter := currentVoter? then
@@ -1159,11 +1175,19 @@ namespace Game
     let livingRem := remainingVoters.filter g.stillInGame
     if let some nextVoter := livingRem[0]? then
       let restVoters := livingRem.extract 1 livingRem.size
-      stack := stack.push (.councilsDilemmaVote v optA optB onA onB (some nextVoter) restVoters vA vB)
+      stack := stack.push (.councilsDilemmaVote v optA optB onA onB (some nextVoter) restVoters vA vB none batched)
       g := g.beginResolutionChoice nextVoter
         (.chooseOption (.mode (.interp false optA none false 0) #[0, 1]
           s!"vote for {optA} (mode 0) or {optB} (mode 1)"))
         s!"{g.playerName nextVoter} votes for {optA} or {optB}"
+    else if batched then
+      let sentinelIdx := Nat.pow 2 40
+      if !vB.isEmpty && onB != .noop then
+        stack := stack.push (.bindClose v sentinelIdx ctx.oneShotEffectId onB
+          (some { players := vB, chosenNumber := Int.ofNat vB.size, succeeded := true }))
+      if !vA.isEmpty && onA != .noop then
+        stack := stack.push (.bindClose v sentinelIdx ctx.oneShotEffectId onA
+          (some { players := vA, chosenNumber := Int.ofNat vA.size, succeeded := true }))
     else
       if !vB.isEmpty && onB != .noop then
         stack := stack.push (.forEachPlayerRest v vB onB)
@@ -1200,6 +1224,103 @@ namespace Game
   | _ => pure ()
   return (g, { ctx, queue, pc, stack })
 
+@[noinline] private def stepInterpContLoopSoc (g : Game) (ctx : InterpCtx)
+    (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)
+    (cont : InterpCont) : Game × InterpState :=
+  let finishExile (g0 : Game) (st0 : Array InterpCont) (ex : Array ObjectId) : Game × InterpState :=
+    let ov : StepOutcome := { objects := ex, movedCount := ex.size, succeeded := !ex.isEmpty }
+    let (g1, st1) := deliverStepOutcomeOverride g0 st0 ov (appendObjects := false)
+    (g1, { ctx, queue, pc, stack := st1 })
+  match cont with
+  | .afterExileAsManyAsYouChoose p exiled cause pendingTop? deliveredBool? =>
+    match pendingTop? with
+    | some prevTop =>
+      let (g, curExiled) :=
+        match g.followMovedToZone? prevTop (· == .exile) with
+        | some moved => (g.logMsg s!"{g.playerName p} exiles {g.name moved}", exiled.push moved.id)
+        | none => (g, exiled)
+      if g.stillInGame p && !((g.findPlayer? p).map (·.library.isEmpty)).getD true then
+        let g1 := g.beginResolutionChoice p
+          (.chooseBool "may exile the top card of your library, or decline" (defaultAns := .decline) (kind := .interp))
+          s!"{g.playerName p} may exile the top card of their library"
+        (g1, { ctx, queue, pc, stack := stack.push (.afterExileAsManyAsYouChoose p curExiled cause none none) })
+      else
+        finishExile g stack curExiled
+    | none =>
+      match deliveredBool? with
+      | some true =>
+        if !g.stillInGame p then finishExile g stack exiled
+        else
+          match (g.findPlayer? p).bind (·.library.back?) with
+          | none => finishExile g stack exiled
+          | some topId =>
+            let (g, _) := g.move topId .exile none (cause := some cause)
+            if g.sbaPaused then
+              (g, { ctx, queue, pc, stack := stack.push (.afterExileAsManyAsYouChoose p exiled cause (some topId) none) })
+            else
+              let (g, curExiled) :=
+                match g.followMovedToZone? topId (· == .exile) with
+                | some moved => (g.logMsg s!"{g.playerName p} exiles {g.name moved}", exiled.push moved.id)
+                | none => (g, exiled)
+              if g.stillInGame p && !((g.findPlayer? p).map (·.library.isEmpty)).getD true then
+                let g1 := g.beginResolutionChoice p
+                  (.chooseBool "may exile the top card of your library, or decline" (defaultAns := .decline) (kind := .interp))
+                  s!"{g.playerName p} may exile the top card of their library"
+                (g1, { ctx, queue, pc, stack := stack.push (.afterExileAsManyAsYouChoose p curExiled cause none none) })
+              else
+                finishExile g stack curExiled
+      | _ => finishExile g stack exiled
+  | .afterFaceDownFaceUpPileChoice controller faceDownPile faceUpPile chosenDest otherCastPerm otherRestDest cause chosenPile? =>
+    let env := interpEnv g ctx
+    let idx := chosenPile?.getD 0
+    let (chosenPile, otherPile) := if idx == 0 then (faceDownPile, faceUpPile) else (faceUpPile, faceDownPile)
+    let (g, moveCs) :=
+      if chosenPile.isEmpty then (g, #[])
+      else g.withBatchReturn (some cause) fun g =>
+        execMoveLoopStep g env ctx chosenPile chosenDest .put {} cause
+    let g := otherPile.foldl (fun g oid =>
+      match (g.findObject? oid).filter (fun o => o.zone == .exile && o.status.faceDown) with
+      | some o => g.record (GameEvent.turnedFaceUp g.turnNumber (g.snapshot o) (cause := cause))
+      | none => g) g
+    let liveOther := otherPile.filterMap fun oid => (g.findObject? oid).filter (·.zone == .exile)
+    let stack := stack.push (.afterAbstractPerformanceCast otherPile otherRestDest cause)
+    let g :=
+      if !liveOther.isEmpty && g.stillInGame controller && moveCs.isEmpty && !g.sbaPaused then
+        offerResolutionCastOrPlay g env { ctx with controller } liveOther otherCastPerm cause
+      else g
+    (g, { ctx, queue, pc, stack := stack ++ moveCs })
+  | .afterAbstractPerformanceCast otherPile otherRestDest cause =>
+    let env := interpEnv g ctx
+    let remIds := otherPile.filter fun oid => (g.findObject? oid).any (·.zone == .exile)
+    if remIds.isEmpty then (g, { ctx, queue, pc, stack })
+    else
+      let (g, moveCs) := g.withBatchReturn (some cause) fun g =>
+        execMoveLoopStep g env ctx remIds otherRestDest .put {} cause
+      (g, { ctx, queue, pc, stack := stack ++ moveCs })
+  | .afterInspectAttachEquipment controller movedFromIds attachExpr _cause =>
+    let env := interpEnv g ctx
+    let enteredEqs := movedFromIds.filterMap fun fid =>
+      (g.followMovedToZone? fid (· == .battlefield)).filter (fun o => o.isOnBattlefield && g.isEquipment o)
+    match enteredEqs[0]? with
+    | some eq =>
+      let legalHosts := (resolveLiveObjects g env attachExpr).filter fun h =>
+        h.isOnBattlefield && g.canAttachEquipmentTo eq h
+      if !legalHosts.isEmpty && g.stillInGame controller then
+        let g1 := g.beginResolutionChoice controller
+          (.chooseObjects {
+            candidates := legalHosts.map (·.id)
+            prompt := s!"may attach {g.name eq} to a matching creature, or decline"
+            policy := .range 0 1 true
+            defaultPick := .first 1
+            action := .resumeInterp
+            liveZone? := some .battlefield
+          })
+          s!"{g.playerName controller} may attach {g.name eq} to a creature"
+        (g1, { ctx, queue, pc, stack := stack.push (.onObjectsChoice (.attachObjectToChosen eq.id)) })
+      else (g, { ctx, queue, pc, stack })
+    | none => (g, { ctx, queue, pc, stack })
+  | _ => (g, { ctx, queue, pc, stack })
+
 @[noinline] private def stepInterpContLoopTail (g : Game) (ctx : InterpCtx)
     (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)
     (cont : InterpCont) : Game × InterpState :=
@@ -1216,6 +1337,9 @@ namespace Game
   | .afterRandomObject .. | .afterRandomIndex .. | .repeatWhileCheck ..
   | .councilsDilemmaVote .. | .payAnyLifeStep .. | .payManaXStep .. =>
     stepInterpContLoopRandomVote g ctx queue pc stack cont
+  | .afterExileAsManyAsYouChoose .. | .afterFaceDownFaceUpPileChoice ..
+  | .afterAbstractPerformanceCast .. | .afterInspectAttachEquipment .. =>
+    stepInterpContLoopSoc g ctx queue pc stack cont
   | _ =>
     stepInterpContLoopMoveFlicker g ctx queue pc stack cont
 

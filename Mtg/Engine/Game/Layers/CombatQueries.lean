@@ -76,6 +76,63 @@ def protectedFrom (g : Game) (o src : GameObject) : Bool :=
     | .protection q => g.matchesProtectionQuality o src q
     | _ => false
 
+/-- Protection check specifically for whether battlefield Aura `auraObj` is detached by
+protection on `host` (CR 702.16c), honoring `keepSourceAura` exemptions such as
+Flickering Ward ("This effect doesn't remove Flickering Ward") while still detaching
+if another source grants matching protection. -/
+def protectedFromAura (g : Game) (host auraObj : GameObject) : Bool :=
+  let l6 := evalLayer6Aux g false .keywords 2 host
+  let exemptKws : Array KeywordAbility :=
+    l6.keepProtectionSourceAuras.foldl (fun acc (aid, ks) =>
+      if aid == auraObj.id then acc ++ ks else acc) #[]
+  if exemptKws.isEmpty then
+    l6.kw.any fun
+      | .protection q => g.matchesProtectionQuality host auraObj q
+      | _ => false
+  else
+    let nonExemptProt := l6.kw.any fun k =>
+      !exemptKws.contains k &&
+        match k with
+        | .protection q => g.matchesProtectionQuality host auraObj q
+        | _ => false
+    if nonExemptProt then true
+    else
+      -- Check if any OTHER source (printed, another attachment/permanent, or another active effect)
+      -- also grants an exempt protection keyword matching `auraObj`.
+      let printedMatch :=
+        l6.retainsBase &&
+          (resolveProtectionKeywords host (g.baseCard host).keywords (dropUnchosen := false)).any fun k =>
+            exemptKws.contains k &&
+              match k with
+              | .protection q => g.matchesProtectionQuality host auraObj q
+              | _ => false
+      let otherAttMatch :=
+        g.battlefield.any fun other =>
+          other.id != auraObj.id && !other.status.faceDown &&
+            let otherCtrl := (g.controllerOf other).getD other.owner
+            (g.staticAbilities other).any fun ab =>
+              match g.extractContinuousL6 other otherCtrl host ab .keywords true with
+              | some d =>
+                d.addKw.any fun k =>
+                  exemptKws.contains k &&
+                    match k with
+                    | .protection q => g.matchesProtectionQuality host auraObj q
+                    | _ => false
+              | none => false
+      let otherEffMatch :=
+        g.activeEffects.any fun (eid, s) =>
+          match s with
+          | .layered sc (.abilities add _) d =>
+            add.keepSourceAuraId? != some auraObj.id && !add.keywords.isEmpty &&
+              g.durationActive d && g.scopeMatches sc host (eid? := some eid) (dur? := some d) &&
+              add.keywords.any fun k =>
+                exemptKws.contains k &&
+                  match k with
+                  | .protection q => g.matchesProtectionQuality host auraObj q
+                  | _ => false
+          | _ => false
+      printedMatch || otherAttMatch || otherEffMatch
+
 /-- Whether spell/ability source `src` matches `"hexproof from [quality]"` `q`
 evaluated with respect to `holder` (CR 702.11d / 613.1c–f). -/
 def matchesQualityFilter (g : Game) (holder src : GameObject) (q : QualityFilter)
@@ -107,7 +164,7 @@ def auraObjCanEnchant (g : Game) (host auraObj : GameObject) : Bool :=
   let auraCtrl := g.you auraObj
   match g.effectiveEnchantRestriction? auraObj with
   | none =>
-    host.isOnBattlefield && !g.protectedFrom host auraObj && g.isCreature host
+    host.isOnBattlefield && !g.protectedFromAura host auraObj && g.isCreature host
   | some slot =>
     let matchesDom (dom : TargetDomain) : Bool :=
       match dom with
@@ -117,7 +174,7 @@ def auraObjCanEnchant (g : Game) (host auraObj : GameObject) : Bool :=
             host.isOnBattlefield
           else
             zs.zones.contains host.zone.kind
-        let protOk := !host.isOnBattlefield || !g.protectedFrom host auraObj
+        let protOk := !host.isOnBattlefield || !g.protectedFromAura host auraObj
         zoneOk && protOk && g.evalStaticPredFull auraObj auraCtrl host pred
       | .anyOf ds => ds.any fun
           | .object zs pred =>
@@ -126,7 +183,7 @@ def auraObjCanEnchant (g : Game) (host auraObj : GameObject) : Bool :=
                 host.isOnBattlefield
               else
                 zs.zones.contains host.zone.kind
-            let protOk := !host.isOnBattlefield || !g.protectedFrom host auraObj
+            let protOk := !host.isOnBattlefield || !g.protectedFromAura host auraObj
             zoneOk && protOk && g.evalStaticPredFull auraObj auraCtrl host pred
           | _ => false
       | _ => false
@@ -746,6 +803,7 @@ def canBlock (g : Game) (blocker attacker : GameObject) : Bool :=
   (!g.hasFlying attacker ||
     g.hasFlying blocker || g.hasReach blocker) &&
   (!g.hasFear attacker || g.isArtifact blocker || (g.colors blocker).contains .black) &&
+  (!g.hasSkulk attacker || g.snapshotPower blocker ≤ g.snapshotPower attacker) &&
   !(g.hasFlying blocker &&
     match g.controllerOf attacker with
     | some p => g.leftoverFlyingRestriction p
@@ -1074,6 +1132,22 @@ def playerCanSpendManaAsAnyColor (g : Game) (p : PlayerId)
             g.matchStaticPlayerFilterFull src srcCtrl pf p &&
               fromColor?.all (fun c => manaColor == some c) &&
               (!forAbilitiesOfThisOnly || forSource? == some src.id)
+          | _ => false
+
+/-- Whether player `p` may pay 1 life to add `{C}` any time they could activate a mana ability (Channel). -/
+def playerCanPayLifeForColorlessAsManaAbility (g : Game) (p : PlayerId) : Bool :=
+  g.activeEffects.any (fun (_, s) =>
+    match s with
+    | .playerRule q .payLifeForColorlessAsManaAbility d => q == p && g.durationActive d
+    | _ => false) ||
+  g.battlefieldAndEmblems.any fun src =>
+    let srcCtrl := (g.controllerOf src).getD src.owner
+    (g.staticAbilities src).any fun ab =>
+      ab.anyRule fun cond? r =>
+        cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
+          match r with
+          | .player (.payLifeForColorlessAsManaAbility pf) =>
+            g.matchStaticPlayerFilterFull src srcCtrl pf p
           | _ => false
 
 end Game

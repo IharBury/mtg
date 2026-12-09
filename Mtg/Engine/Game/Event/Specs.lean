@@ -31,6 +31,7 @@ inductive ObjectChange where
   | chosenX (v : Option Nat)
   | chosenName (v : Option String)
   | spellCopyEnterMods (v : Option EnterMods)
+  | bestowed (v : Bool)
 deriving Inhabited, BEq
 
 /-- One pregame or format-setup change on a `Player` (CR 102 / 103). -/
@@ -101,6 +102,10 @@ inductive ProposalChange where
   | entwineAnnounced (v : Bool)
   | entwined (v : Bool)
   | announcedUnattachId (id : Option ObjectId)
+  | bestowAnnounced (v : Bool)
+  | grantDieExileGainLife (v : Option Nat)
+  | discardCardPred (v : Option ObjectPred)
+  | staticGyOnceSourceId (v : Option ObjectId)
 deriving Inhabited, BEq
 
 /-- The kind of replacement effect (CR 614 / 616.1a–e). -/
@@ -218,6 +223,8 @@ inductive ReplacementKind where
   | devourSacrifice (object : ObjectId) (instIdx : Nat) (sacId : ObjectId)
   /-- CR 702.82a / 113.2c: Finish Devour instance `instIdx` on `object` and enter with `devourN * count` `+1/+1` counters. -/
   | devourDone (object : ObjectId) (instIdx devourN : Nat)
+  /-- CR 614.1a: Put `object` on the bottom of its owner's library instead of into a graveyard (Quintorius, Loremaster). -/
+  | bottomOfLibraryInsteadOfGraveyard (object : ObjectId)
 deriving Inhabited, BEq
 
 /-- Priority tier of a `ReplacementKind` under CR 616.1a–e. -/
@@ -272,6 +279,9 @@ inductive PreventionKind where
   /-- CR 615: Prevent damage to battlefield permanents matching `targetFilter` from matching sources, optionally dealing back to source/controller (Comeuppance). -/
   | preventDamageToMatchingDealBack (targetFilter : ObjectFilter) (sourcePred? : Option ObjectPred := none)
       (controller : PlayerId) (dealBack : Bool := true)
+  /-- CR 615: Prevent all damage (or combat damage) that would be dealt to `player` and create that many `token`s under `controller`'s control (Inkshield). -/
+  | preventDamageToPlayerCreateTokens (player : PlayerId) (combatOnly : Bool := true)
+      (controller : PlayerId) (token : CardDef)
 deriving Inhabited, BEq
 
 /-- A prevention effect specification (CR 615). -/
@@ -394,6 +404,8 @@ structure AbilitySet where
   boundStepEnv : Array (VarId × StepOutcome) := #[]
   /-- Layer-6 override of an Aura's enchant restriction (Animate Dead, CR 303.4 / 613.1f). -/
   enchantRestrictionOverride? : Option TargetSlot := none
+  /-- Source Aura ID exempted from protection granted by this `AbilitySet` (Flickering Ward, CR 702.16c). -/
+  keepSourceAuraId? : Option ObjectId := none
 deriving Inhabited, BEq
 
 /-- Abilities removed by a Layer 6 effect (CR 613.1f). -/
@@ -460,6 +472,8 @@ inductive PlayerRule where
   | mayPlayFromHandOf (owner : PlayerId) (landsAllowed : Bool := true)
   | maxBlockersPerPlayer (maxBlockers : Nat)
   | spendManaAsAnyColor (fromColor? : Option Color := none) (forSource? : Option ObjectId := none)
+  /-- Any time this player could activate a mana ability, they may pay 1 life to add `{C}` (Channel). -/
+  | payLifeForColorlessAsManaAbility
 deriving Inhabited, BEq
 
 /-- Continuous rule or restriction effect affecting game rules or objects (CR 611.2c / 613.11). -/
@@ -490,6 +504,8 @@ inductive GameRule where
   | mustAttackPlayer (object : ObjectId) (target : PlayerId)
   | cantActivateAbilitiesOf (object : ObjectId) (unlessMana : Bool := false)
   | damageCantBePrevented
+  /-- Permanents matching `(controller, scope)` can't have any of `keywords` (CR 101.2 / 613.1f, Arcane Lighthouse). -/
+  | cantHaveKeywords (controller : PlayerId) (scope : ObjectFilter) (keywords : Array KeywordAbility)
 deriving Inhabited, BEq
 
 /-- Continuous permission to play or cast an object or spend mana on it (CR 611.2 / 701.18). -/
@@ -828,6 +844,7 @@ inductive AdditionalCostChoice where
   | delve (exiled : Array ObjectId)
   | staticAltCostSource (source : ObjectId)
   | webSlinging
+  | bestow
 deriving DecidableEq, Inhabited, BEq
 
 /-- Whether an activated ability is a non-mana or mana ability (CR 602.2b / 605.3b). -/

@@ -550,6 +550,7 @@ def canPaySpellCostFromSources (g : Game) (p : PlayerId) (spellObj : GameObject)
     (castFromZone : Option ZoneKind := none) : Bool :=
   let originZone : ZoneKind :=
     castFromZone.getD (match prop? with | some pr => pr.original.zone.kind | none => spellObj.zone.kind)
+  let hasX := (g.baseCard spellObj).manaCost.containsX
   let spend : ManaSpend :=
     g.withSpendAsAnyColor p
       { spell := true, fromHand := fromHand
@@ -557,7 +558,10 @@ def canPaySpellCostFromSources (g : Game) (p : PlayerId) (spellObj : GameObject)
         supertypes := g.supertypes spellObj
         types := g.types spellObj
         subtypes := g.subtypes spellObj
-        isCommander := spellObj.isCommander } none
+        isCommander := spellObj.isCommander
+        manaValue := g.objectManaValue spellObj
+        hasXInManaCost := hasX
+        costContainsX := hasX || cost.containsX } none
   let sources :=
     ((g.manaSources p).filter (fun (src, _) => !excludeIds.contains src.id)).toList
   g.canPayFromSources (((g.findPlayer? p).map (·.manaPool)).getD {}) cost sources spend (prop? := prop?)
@@ -592,7 +596,9 @@ def canPayAbilityCostFromSources (g : Game) (p : PlayerId) (o : GameObject)
   let spend : ManaSpend :=
     g.withSpendAsAnyColor p
       (if isTurnFaceUp then {}
-       else ManaSpend.forAbility (g.types o) (g.supertypes o) (g.subtypes o) (equip := ab.isEquip) (powerUp := ab.isPowerUp))
+       else
+         let abSp := ManaSpend.forAbility (g.types o) (g.supertypes o) (g.subtypes o) (equip := ab.isEquip) (powerUp := ab.isPowerUp)
+         { abSp with costContainsX := ab.cost.mana.containsX || cost.containsX })
       (forSource? := if isTurnFaceUp then none else some o.id)
   let sources :=
     ((g.manaSources p).filter (fun (src, _) => !excludeIds.contains src.id)).toList

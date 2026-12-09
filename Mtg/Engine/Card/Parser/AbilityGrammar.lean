@@ -118,6 +118,11 @@ private def peelActivatedRestrictions (sents : Array String) (cardName : String)
     let sl := LowerSlice.ofClean s0
     if let some upd := exactActRestrMap.get? sl.low then
       r := upd r
+    else if let some condStr := sl.dropPrefixLow? "activate only as a sorcery and only if " then
+      if let some c := parseStaticOrInstrCond? condStr cardName then
+        r := { r with timing := .sorcery, condition? := conjoinCond? r.condition? c }
+      else
+        kept := kept.push s0
     else if let some condStr := sl.dropPrefixLow? "activate only if " then
       if let some c := parseStaticOrInstrCond? condStr cardName then
         r := { r with condition? := conjoinCond? r.condition? c }
@@ -334,6 +339,26 @@ partial def parseActivatedAbilityComp (raw : String) (cardName : String := "") :
     else costNorm
   let some cost0 := parseCostSpec costStr | return none
 
+  -- 4b. CR 716.2a Class level-up activated ability (`{cost}: Level N`).
+  if lbl?.isNone then
+    let effTrim := lower (stripTrailingPeriod (cleanClause rawEff0))
+    if let some nStr := dropPrefixCI? effTrim "level " then
+      if let some n := parseNatWord? nStr then
+        if n ≥ 2 then
+          let lvlCond : Condition :=
+            if n == 2 then
+              .not (Condition.thisMatches (.hasDesignation (.classLevel 2)))
+            else
+              .all #[Condition.thisMatches (.hasDesignation (.classLevel (n - 1))),
+                     .not (Condition.thisMatches (.hasDesignation (.classLevel n)))]
+          return some {
+            cost := cost0
+            effect := { body := .permanent (.setDesignation .this (.classLevel n) true) }
+            timing := .sorcery
+            activeZones := #[.battlefield]
+            condition? := some lvlCond
+          }
+
   -- 5. Peel trailing activation restrictions from effect sentences
   let rawEffNorm := replaceCardNameOutsideQuotes rawEff0 cardName "this permanent"
   let effSents := splitTopLevelSentences rawEffNorm
@@ -458,6 +483,17 @@ partial def parseTriggeredAbilityComp (raw : String) (cardName : String := "") :
       if (lower hdr.effectText).contains "those creatures" then
         eff := { eff with body := .installEffect (.applyContinuous dur (.filter (.targetsOf .triggerSubject) tgtFilter.pred) mod) }
     | _, _ => pure ()
+    -- On `"if ... and you control a prime number of <lands>, ... put that many +1/+1 counters"` (`Zimone, All-Questioning`),
+    -- `"that many"` refers to the prime-checked count expression from the intervening-if condition.
+    let findPrimeVal? : Condition → Option ValueExpr
+      | .isPrime v => some v
+      | .all cs => cs.findSome? fun | .isPrime v => some v | _ => none
+      | _ => none
+    if let some primeV := interv?.bind findPrimeVal? then
+      let tr : AstTransform := {
+        expr := { onValueExpr := fun | .eventAmount => primeV | other => other }
+      }
+      eff := { eff with body := tr.mapInstruction eff.body }
     -- Fold `chosenAnchorIs` intervening-if onto `effect.body` for round-trip parity with `Core.lean`.
     match interv? with
     | some cond@(.exists (.filter .this (.chosenAnchorIs _))) =>

@@ -121,6 +121,8 @@ def deliverBoolChoice (g : Game) (ans : Bool) (times : Nat := 1) : Game :=
       some (.afterMayTransform oid cause (some ans))
     | .collectPlayersChoice mode cur rest ch dObj _ =>
       some (.collectPlayersChoice mode cur rest ch dObj (some ans))
+    | .afterExileAsManyAsYouChoose p ex cause pt? _ =>
+      some (.afterExileAsManyAsYouChoose p ex cause pt? (some ans))
     | _ => none
 
 /-- Deliver chosen object IDs to the topmost `TaskFrame.interp`. -/
@@ -138,8 +140,10 @@ def deliverModeChoice (g : Game) (idx : Nat) : Game :=
       some (.chooseBranch branches isLib (some idx) recUnused)
     | .afterLibraryTopBottom oid whose topPos verb mods cause _ =>
       some (.afterLibraryTopBottom oid whose topPos verb mods cause (some idx))
-    | .councilsDilemmaVote v optA optB onA onB cur rem vA vB _ =>
-      some (.councilsDilemmaVote v optA optB onA onB cur rem vA vB (some idx))
+    | .councilsDilemmaVote v optA optB onA onB cur rem vA vB _ batched =>
+      some (.councilsDilemmaVote v optA optB onA onB cur rem vA vB (some idx) batched)
+    | .afterFaceDownFaceUpPileChoice ctrl fd fu cd ocp ord cause _ =>
+      some (.afterFaceDownFaceUpPileChoice ctrl fd fu cd ocp ord cause (some idx))
     | _ => none
 
 /-- Deliver a resolved random index (`RandomRequest.chooseIndex`) to the topmost `TaskFrame.interp`
@@ -333,12 +337,18 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
         let livingCh := ch.filter fun (pid, _) => departingPlayer? != some pid && g.stillInGame pid
         g.updateTopInterp { st with
           stack := st.stack.pop.push (.collectPlayersChoice mode cur' livingRest livingCh (some #[]) (some false)) }
-      | some (.councilsDilemmaVote v optA optB onA onB cur rem vA vB _) =>
+      | some (.councilsDilemmaVote v optA optB onA onB cur rem vA vB _ batched) =>
         let cur' := if departingPlayer?.isSome && cur == departingPlayer? then none else cur
         let livingRem := rem.filter fun pid => departingPlayer? != some pid && g.stillInGame pid
         let choice? := if cur'.isSome then some 0 else none
         g.updateTopInterp { st with
-          stack := st.stack.pop.push (.councilsDilemmaVote v optA optB onA onB cur' livingRem vA vB choice?) }
+          stack := st.stack.pop.push (.councilsDilemmaVote v optA optB onA onB cur' livingRem vA vB choice? batched) }
+      | some (.afterExileAsManyAsYouChoose p ex cause pt? _) =>
+        g.updateTopInterp { st with
+          stack := st.stack.pop.push (.afterExileAsManyAsYouChoose p ex cause pt? (some false)) }
+      | some (.afterFaceDownFaceUpPileChoice ctrl fd fu cd ocp ord cause _) =>
+        g.updateTopInterp { st with
+          stack := st.stack.pop.push (.afterFaceDownFaceUpPileChoice ctrl fd fu cd ocp ord cause (some 0)) }
       | some (.payAnyLifeStep payer onYes onNo cause _) =>
         g.updateTopInterp { st with
           stack := st.stack.pop.push (.payAnyLifeStep payer onYes onNo cause (some 0)) }

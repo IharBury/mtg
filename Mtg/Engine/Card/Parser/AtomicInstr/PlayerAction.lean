@@ -129,6 +129,8 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
   if let some valStr := sl.dropPrefixLow? "have the value of x become " then
     if let some v := parseValueWithCtx ctx valStr then
       return some (.stack (.setChosenX .triggerSubject v), false, ctx)
+  if sl.low == "double the value of x" then
+    return some (.stack (.setChosenX .triggerSubject (.binary .mul (.const 2) (.spellChosenX .triggerSubject))), false, ctx)
   return none
 
 
@@ -152,6 +154,10 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
       eSl.low == "player affected this way" then
     let amt := match ctx.lastActionVar? with | some v => ValueExpr.stepMetric .distinctPlayersAffected v | none => .eventAmount
     return some (.player (.drawCards .you amt), false, ctx)
+  if eSl.low == "counter removed this way" || eSl.low == "counters removed this way" ||
+      eSl.low == "counter modified this way" || eSl.low == "counters modified this way" then
+    let amt := match ctx.lastActionVar? with | some v => ValueExpr.stepMetric .countersChanged v | none => .eventAmount
+    return some (.player (.drawCards .you amt), false, ctx)
   if eSl.endsWithLow " tapped this way" || eSl.endsWithLow " destroyed this way" ||
       eSl.endsWithLow " exiled this way" || eSl.endsWithLow " sacrificed this way" ||
       eSl.endsWithLow " discarded this way" then
@@ -162,6 +168,8 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
     | some (ek, _), some (srcObj, ctx1) =>
       return some (.player (.drawCards .you (.counterCount (some ek) srcObj)), true, ctx1)
     | _, _ => pure ()
+  if let some (obj, ctx1) := parseObjWithCtx ctx eachStr then
+    return some (.player (.drawCards .you (.aggregate .count .one obj)), false, ctx1)
   if let some np := parseNounPhrase eachStr then
     let amt := ValueExpr.aggregate .count .one (.inZones np.filter.zones np.filter.pred)
     return some (.player (.drawCards .you amt), false, ctx)
@@ -269,24 +277,40 @@ private def rebindManaTriggerTr : AstTransform := {
       match sl.dropPrefixLow? "add an additional " with
       | some r => "Add " ++ r
       | none => norm
-    if let some mp0 := parseManaProductionSpec #[addNorm] ctx.cardName then
+    let addLow := lower addNorm
+    let (ctxAdd, pushedIdx?) : DiscourseCtx × Option Nat :=
+      if addLow.contains "target opponent" then
+        let (idx, c1) := ctx.pushTargetSlot { domain := .player .opponent }
+        (c1, some idx)
+      else if addLow.contains "target player" then
+        let (idx, c1) := ctx.pushTargetSlot { domain := .player .any }
+        (c1, some idx)
+      else (ctx, none)
+    if let some mp0 := parseManaProductionSpec #[addNorm] ctxAdd.cardName then
+      let mp1 :=
+        match pushedIdx? with
+        | some idx =>
+          if idx > 0 then
+            ({ expr := { onPlayerExpr := fun | .target 0 => .target idx | p => p } } : AstTransform).mapManaProductionSpec mp0
+          else mp0
+        | none => mp0
       let mp :=
-        if ctx.isTrigger && !ctx.isSelfTrigger then
-          rebindManaTriggerTr.mapManaProductionSpec mp0
-        else if !ctx.isTrigger then
+        if ctxAdd.isTrigger && !ctxAdd.isSelfTrigger then
+          rebindManaTriggerTr.mapManaProductionSpec mp1
+        else if !ctxAdd.isTrigger && pushedIdx?.isNone then
           let slotOpt : Option Nat :=
-            match ctx.lastSubject? with
+            match ctxAdd.lastSubject? with
             | some (.target slotIdx) => some slotIdx
-            | _ => ctx.lastTargetSlot?
+            | _ => ctxAdd.lastTargetSlot?
           match slotOpt with
           | some slotIdx =>
             let tr : AstTransform := {
               expr := { onObjectExpr := fun | .triggerSubject => .target slotIdx | o => o }
             }
-            tr.mapManaProductionSpec mp0
-          | none => mp0
-        else mp0
-      return some (.player (.addMana .you mp), false, ctx)
+            tr.mapManaProductionSpec mp1
+          | none => mp1
+        else mp1
+      return some (.player (.addMana .you mp), false, ctxAdd)
     return none
   | "scry" =>
     if let some nStr := sl.dropPrefixLow? "scry " then
@@ -356,7 +380,9 @@ private def rebindManaTriggerTr : AstTransform := {
       let (rest0, inlineRetarget) :=
         match (dropSuffixCI? rest00 " and you may choose new targets for the copy").orElse
             (fun _ => (dropSuffixCI? rest00 " and you may choose new targets for the copies").orElse
-              (fun _ => dropSuffixCI? rest00 " and may choose new targets for the copy")) with
+              (fun _ => (dropSuffixCI? rest00 " and may choose new targets for the copy").orElse
+                (fun _ => (dropSuffixCI? rest00 " and you may choose a new target for the copy").orElse
+                  (fun _ => dropSuffixCI? rest00 " and may choose a new target for the copy")))) with
         | some b => (b, true)
         | none => (rest00, false)
       let (rest, nonleg) :=
@@ -384,6 +410,9 @@ private def rebindManaTriggerTr : AstTransform := {
               else (rest, .const 1)
             | none => (rest, .const 1)
       let chooseOne := (lower objStr).startsWith "a card exiled with "
+      let objLow := lower (cleanClause objStr)
+      if objLow == "that spell or ability" || objLow == "that spell or activated ability" then
+        return some (.stack (.copyStackObject .triggerSubject copies inlineRetarget none chooseOne nonleg none none true), true, ctx)
       if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
         return some (.stack (.copyStackObject obj copies inlineRetarget none chooseOne nonleg), true, ctx1)
     return none
@@ -495,14 +524,23 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
         if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
           if let some v := parseValueWithCtx ctx1 nStr then
             return some (.player (.drawCards who v true), true, { ctx1 with lastPlayer? := some who })
+    if let some (cnt1Str, addStr) := (splitFirstUnquotedCI? tail " cards plus ").orElse
+        (fun _ => splitFirstUnquotedCI? tail " card plus ") then
+      if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+        let ctxW := { ctx1 with lastPlayer? := some who }
+        match parseValueWithCtx ctxW cnt1Str, parseValueWithCtx ctxW addStr with
+        | some v1, some v2 =>
+          return some (.player (.drawCards who (.binary .add v1 v2)), true, ctxW)
+        | _, _ => pure ()
     if let some nStr := (dropSuffixCI? tail " cards").orElse (fun _ => dropSuffixCI? tail " card") then
       if let some otherStr := dropPrefixCI? whoStr "you and " then
         if let some (other, ctx1) := parsePlayerWithCtx ctx otherStr then
           if let some v := parseValueWithCtx ctx1 nStr then
             return some (.seq #[.player (.drawCards .you v), .player (.drawCards other v)], true, ctx1)
       if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
-        if let some v := parseValueWithCtx ctx1 nStr then
-          return some (.player (.drawCards who v), true, { ctx1 with lastPlayer? := some who })
+        let ctxW := { ctx1 with lastPlayer? := some who }
+        if let some v := parseValueWithCtx ctxW nStr then
+          return some (.player (.drawCards who v), true, ctxW)
   if let some (whoStr, tail) := (sl.splitFirstLow? " gets ").orElse (fun _ => sl.splitFirstLow? " get ") then
     if (lower tail).contains "counter" then
       if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
@@ -560,7 +598,9 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
 
 @[noinline] private def parseSubjectPlayerLose? (ctx : DiscourseCtx) (sl : LowerSlice) :
     Option (Instruction × Bool × DiscourseCtx) := Id.run do
-  let some (whoStr, tail) := (sl.splitFirstLow? " loses ").orElse (fun _ => sl.splitFirstLow? " lose ") | return none
+  let some (whoStr, tail) := (sl.splitFirstLow? " each lose ").orElse
+      (fun _ => (sl.splitFirstLow? " each loses ").orElse
+        (fun _ => (sl.splitFirstLow? " loses ").orElse (fun _ => sl.splitFirstLow? " lose "))) | return none
   let tCleanLow := lower (cleanClause tail)
   if tCleanLow == "all unspent mana" then
     if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then

@@ -13,6 +13,7 @@ import Mtg.Engine.Catalog.PromoCards
 import Mtg.Engine.Catalog.MarvelSuperHeroesCommander
 import Mtg.Engine.Catalog.MarvelUniverse
 import Mtg.Engine.Catalog.SecretsOfStrixhaven
+import Mtg.Engine.Catalog.SecretsOfStrixhavenCommander
 
 /-!
 # Catalog helper and single-card parse guards
@@ -332,5 +333,42 @@ open Mtg.Engine.Catalog
   wildgrowthArchaic.modellingError?.isNone
 #guard greatHallOfTheBiblioplex.name == "Great Hall of the Biblioplex" &&
   greatHallOfTheBiblioplex.modellingError?.isNone
+
+#guard abstractPerformance.name == "Abstract Performance" &&
+  abstractPerformance.modellingError?.isNone
+#guard advancedReconstruction.name == "Advanced Reconstruction" &&
+  advancedReconstruction.hasSubtype .class &&
+  advancedReconstruction.modellingError?.isNone
+#guard angelOfIndemnity.name == "Angel of Indemnity" &&
+  angelOfIndemnity.modellingError?.isNone
+#guard eidolonOfCountlessBattles.name == "Eidolon of Countless Battles" &&
+  eidolonOfCountlessBattles.modellingError?.isNone
+#guard eldraziConscription.name == "Eldrazi Conscription" &&
+  eldraziConscription.modellingError?.isNone
+#guard guardianScalelord.name == "Guardian Scalelord" &&
+  guardianScalelord.modellingError?.isNone
+#guard fatefulTempest.name == "Fateful Tempest" &&
+  fatefulTempest.modellingError?.isNone
+#guard danceWithCalamity.name == "Dance with Calamity" &&
+  danceWithCalamity.modellingError?.isNone
+#guard darksteelMutation.name == "Darksteel Mutation" &&
+  darksteelMutation.modellingError?.isNone
+#guard flickeringWard.name == "Flickering Ward" &&
+  flickeringWard.modellingError?.isNone
+#guard inkshield.name == "Inkshield" &&
+  inkshield.modellingError?.isNone
+#guard serraParagon.name == "Serra Paragon" &&
+  serraParagon.modellingError?.isNone
+#guard shadrixSilverquill.name == "Shadrix Silverquill" &&
+  shadrixSilverquill.modellingError?.isNone
+#guard veyranVoiceOfDuality.name == "Veyran, Voice of Duality" &&
+  veyranVoiceOfDuality.modellingError?.isNone
+#guard unboundFlourishing.name == "Unbound Flourishing" &&
+  unboundFlourishing.modellingError?.isNone
+#guard mirrorwingDragon.name == "Mirrorwing Dragon" &&
+  mirrorwingDragon.modellingError?.isNone
+#guard defacingDuskmage.name == "Defacing Duskmage" &&
+  defacingDuskmage.prepareFace.any (fun a => a.name == "Vandal's Edit") &&
+  defacingDuskmage.modellingError?.isNone
 
 end Mtg.Engine.Tests.CatalogGuards

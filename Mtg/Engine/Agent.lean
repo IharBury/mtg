@@ -358,7 +358,11 @@ private def greedyTapExclForPicks (g : Game) (p : PlayerId) (sid? : Option Objec
           if baseMv > mx || xCount == 0 then 0
           else (mx - baseMv) / xCount
     else none
-  #[minusLoyaltyBound?, plusOneBound?, maxMvBound?].filterMap id
+  let maxXBound? : Option Nat :=
+    if prop.kind == .spell then
+      (g.findObject? prop.spellId).bind (g.maxXForSpell? prop.caster)
+    else none
+  #[minusLoyaltyBound?, plusOneBound?, maxMvBound?, maxXBound?].filterMap id
 
 /-- Choose `{X}` during CR 107.3a / 601.2b, honoring mana affordability (via
 `ManaSolver.maxAffordableX`), crew/tap-pick reservation (via shared

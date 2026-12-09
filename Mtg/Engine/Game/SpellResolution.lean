@@ -607,6 +607,15 @@ partial def runSpellModesAndEmpower (g : Game) (controller : PlayerId)
   let giftTo := g.giftPromisedTo? obj.id
   let chosenX := g.chosenXOf? obj.id
   let auraTargetsAllIllegal := spellAuraTargetsAllIllegal g entry obj
+  -- CR 702.103e: If a bestowed Aura spell's target is illegal as it tries to resolve,
+  -- it does not fizzle — its bestow effect ends and it resolves as an enchantment creature.
+  let (g, obj, auraTargetsAllIllegal) :=
+    if auraTargetsAllIllegal && obj.status.bestowed then
+      let g := g.change (.object obj.id (.bestowed false))
+      let obj' := (g.findObject? obj.id).getD { obj with status := { obj.status with bestowed := false } }
+      (g.logMsg s!"{g.name obj'}'s target is illegal; it stops being an Aura and resolves as a creature (CR 702.103e)",
+        obj', false)
+    else (g, obj, auraTargetsAllIllegal)
   let allTargetsIllegal :=
     auraTargetsAllIllegal ||
       (g.isInstantOrSorcery obj && !entry.targets.isEmpty &&

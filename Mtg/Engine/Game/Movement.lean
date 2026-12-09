@@ -343,6 +343,9 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
               | .exileIfLeavesBattlefield tid =>
                 if tid == old.id && old.zone == .battlefield && curDest != .battlefield && curDest != .exile then
                   specs := specs.push ({ spec with affectedPlayer := affected }, none, false)
+              | .bottomOfLibraryInsteadOfGraveyard tid =>
+                if tid == old.id && (match curDest with | .graveyard _ => true | _ => false) then
+                  specs := specs.push ({ spec with affectedPlayer := affected }, none, false)
               | _ => pure ()
           | _ => pure ()
         return specs.map fun (s, hSrc, isFin) =>
@@ -385,6 +388,11 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
           { st with
             dest := .library old.owner
             libraryPosition? := some .top
+            cause := curCause }
+        | .bottomOfLibraryInsteadOfGraveyard _ =>
+          { st with
+            dest := .library old.owner
+            libraryPosition? := some .bottom
             cause := curCause }
         | .discardToGraveyardDeclineLeng _ =>
           let declined' :=
@@ -481,9 +489,10 @@ private structure MoveArrivalResult where
         summoningSick := summoningSick
         attackingTarget := resolvedAttackTarget
         prepared := prepared
-        transformed := castBackFace }
+        transformed := castBackFace
+        bestowed := old.status.bestowed && attachedTo.isSome }
     else if targetZone == .stack then
-      { faceDown := faceDown, transformed := castBackFace }
+      { faceDown := faceDown, transformed := castBackFace, bestowed := old.status.bestowed }
     else if targetZone == .exile then
       { faceDown := faceDown }
     else {}
@@ -513,9 +522,12 @@ private structure MoveArrivalResult where
       installArrivalEffects g newId none preImpendingNotCreature
         returnedAsArtifact onlyFoodArtifact enterMods (record := false)
     let manaRiderPlusOnes : Nat :=
-      if old.zone == .stack && g.isCreature old then
+      (if old.zone == .stack && g.isCreature old then
         GameEvent.plusOneCounterManaRidersSpentOn g.events old.id
-      else 0
+       else 0) +
+      (if old.zone == .stack then
+        GameEvent.commanderPlusOneRidersSpentOn g.events old.id old.owner old.isCommander
+       else 0)
     let effectiveExtraCounters : CounterBag :=
       if manaRiderPlusOnes > 0 then
         extraEntersWith.add .plusOnePlusOne manaRiderPlusOnes
@@ -662,25 +674,43 @@ private structure MoveArrivalResult where
               else g
             -- CR 702.62a: A creature spell cast via suspend gains haste until its
             -- controller loses control of the spell or the permanent it becomes.
+            let g :=
+              if old.zone == .stack then
+                match preMove.activeEffects.findSome? (fun (eid, eff) =>
+                  match eff with
+                  | .layered (.objects ids) (.abilities ab _) (.whileControlledBy sid ctrl) =>
+                    if sid == old.id && ids.contains old.id && ab.keywords.contains Keyword.haste &&
+                        preMove.controllerOf old == some ctrl &&
+                        preMove.durationActive (.whileControlledBy sid ctrl) then
+                      some (eid, ctrl)
+                    else none
+                  | _ => none) with
+                | some (oldEid, ctrl) =>
+                  let g := g.expireEffectByIdWith localHooks oldEid (cause := some baseHappenedCause)
+                  if (g.findObject? newId).any (fun o => o.isOnBattlefield && g.controllerOf o == some ctrl) then
+                    g.createEffectWith localHooks
+                      (.layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none)
+                        (.whileControlledBy newId ctrl))
+                      (cause := some baseHappenedCause)
+                  else g
+                | none => g
+              else g
+            -- Serra Paragon / stack-granted triggered abilities: transfer `.whileInZone old.id .stack`
+            -- triggered-ability grants onto the permanent it becomes on the battlefield (CR 400.7a).
             if old.zone == .stack then
-              match preMove.activeEffects.findSome? (fun (eid, eff) =>
+              preMove.activeEffects.foldl (fun g (oldEid, eff) =>
                 match eff with
-                | .layered (.objects ids) (.abilities ab _) (.whileControlledBy sid ctrl) =>
-                  if sid == old.id && ids.contains old.id && ab.keywords.contains Keyword.haste &&
-                      preMove.controllerOf old == some ctrl &&
-                      preMove.durationActive (.whileControlledBy sid ctrl) then
-                    some (eid, ctrl)
-                  else none
-                | _ => none) with
-              | some (oldEid, ctrl) =>
-                let g := g.expireEffectByIdWith localHooks oldEid (cause := some baseHappenedCause)
-                if (g.findObject? newId).any (fun o => o.isOnBattlefield && g.controllerOf o == some ctrl) then
-                  g.createEffectWith localHooks
-                    (.layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none)
-                      (.whileControlledBy newId ctrl))
-                    (cause := some baseHappenedCause)
-                else g
-              | none => g
+                | .layered (.objects ids) (.abilities ab .none) (.whileInZone sid .stack) =>
+                  if sid == old.id && ids.contains old.id && !ab.triggeredAbilities.isEmpty &&
+                      preMove.durationActive (.whileInZone sid .stack) then
+                    let g := g.expireEffectByIdWith localHooks oldEid (cause := some baseHappenedCause)
+                    if (g.findObject? newId).any (·.isOnBattlefield) then
+                      g.createEffectWith localHooks
+                        (.layered (.objects #[newId]) (.abilities ab .none) .indefinite)
+                        (cause := some baseHappenedCause)
+                    else g
+                  else g
+                | _ => g) g
             else g)
       else g
     | none => g

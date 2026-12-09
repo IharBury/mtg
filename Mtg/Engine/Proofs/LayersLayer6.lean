@@ -128,28 +128,45 @@ theorem applyLayer6Entry_eqUpToStaticTs (mode : Layer6Mode) (trackKw isOnBf : Bo
       dsimp only
       rw [Array.map_append, Array.map_append, hbase.statics, haddStatics]
 
-theorem finalizeLayer6State_eqUpToStaticTs (mode : Layer6Mode) (trackKw : Bool)
+theorem finalizeLayer6State_eqUpToStaticTs (g : Game) (mode : Layer6Mode) (trackKw : Bool)
     (o : GameObject) (bc : CardDef) (oTcs : Array TextChange)
     (intrinsicLandMana : Array ActivatedAbility)
     {s₁ s₂ : Layer6State} (hs : Layer6State.EqUpToStaticTs s₁ s₂) :
     Layer6State.EqUpToStaticTs
-      (finalizeLayer6State mode trackKw o bc oTcs intrinsicLandMana s₁)
-      (finalizeLayer6State mode trackKw o bc oTcs intrinsicLandMana s₂) := by
+      (finalizeLayer6State g mode trackKw o bc oTcs intrinsicLandMana s₁)
+      (finalizeLayer6State g mode trackKw o bc oTcs intrinsicLandMana s₂) := by
   unfold finalizeLayer6State
+  extract_lets _ st₁ kwEq₁ _ baseTrigs₁ impTrig₁ kwTrigs₁ baseOwnAct₁ kwActRaw₁ kwAct₁
+    baseLandMana₁ prefixTrigs₁ finalTrigEnvs₁ st₂ kwEq₂ baseTrigs₂ impTrig₂ kwTrigs₂
+    baseOwnAct₂ kwActRaw₂ kwAct₂ baseLandMana₂ prefixTrigs₂ finalTrigEnvs₂
+  have hst : Layer6State.EqUpToStaticTs st₁ st₂ := by
+    dsimp only [st₁, st₂]
+    rw [hs.kw]
+    split
+    · split
+      · exact hs
+      · exact applyLayer6Removal_eqUpToStaticTs true true _ hs
+    · exact hs
   split
-  · exact hs
+  · exact hst
   · split
-    · exact ⟨hs.retainsBase, hs.retainsLandMana, hs.activeGrantedIdx, hs.kw, hs.statics,
-        hs.triggers, hs.triggerEnvs, by rw [hs.kw, hs.activated], by rw [hs.kw],
-        hs.prowessCount, hs.ironFistCount, hs.manaGrants, hs.lanternGrant, hs.colorlessGrant,
-        hs.enchantRestrictionOverride?⟩
-    · exact ⟨hs.retainsBase, hs.retainsLandMana, hs.activeGrantedIdx, hs.kw, hs.statics,
-        by rw [hs.retainsBase, hs.kw, hs.triggers],
-        by rw [hs.retainsBase, hs.kw, hs.triggerEnvs],
-        by rw [hs.retainsBase, hs.retainsLandMana, hs.kw, hs.activated],
-        by rw [hs.kw], by rw [hs.kw],
-        hs.ironFistCount, hs.manaGrants, hs.lanternGrant, hs.colorlessGrant,
-        hs.enchantRestrictionOverride?⟩
+    · refine ⟨hst.retainsBase, hst.retainsLandMana, hst.activeGrantedIdx, hst.kw, hst.statics,
+        hst.triggers, hst.triggerEnvs, ?_, by rw [hst.kw],
+        hst.prowessCount, hst.ironFistCount, hst.manaGrants, hst.lanternGrant, hst.colorlessGrant,
+        hst.enchantRestrictionOverride?⟩
+      simp only [kwEq₁, kwEq₂, hst.kw, hst.activated]
+    · refine ⟨hst.retainsBase, hst.retainsLandMana, hst.activeGrantedIdx, hst.kw, hst.statics,
+        ?_, ?_, ?_, by rw [hst.kw], by rw [hst.kw],
+        hst.ironFistCount, hst.manaGrants, hst.lanternGrant, hst.colorlessGrant,
+        hst.enchantRestrictionOverride?⟩
+      · simp only [prefixTrigs₁, prefixTrigs₂, baseTrigs₁, baseTrigs₂, impTrig₁, impTrig₂,
+          kwTrigs₁, kwTrigs₂, hst.retainsBase, hst.kw, hst.triggers]
+      · simp only [finalTrigEnvs₁, finalTrigEnvs₂, prefixTrigs₁, prefixTrigs₂, baseTrigs₁,
+          baseTrigs₂, impTrig₁, impTrig₂, kwTrigs₁, kwTrigs₂, hst.retainsBase, hst.kw,
+          hst.triggerEnvs]
+      · simp only [baseOwnAct₁, baseOwnAct₂, kwAct₁, kwAct₂, kwActRaw₁, kwActRaw₂,
+          baseLandMana₁, baseLandMana₂, hst.retainsBase, hst.retainsLandMana, hst.kw,
+          hst.activated]
 
 theorem evalLayer6Loop_eqUpToStaticTs
     (entryApplies : Layer6State → Layer6UnifiedEntry → Bool)
@@ -353,13 +370,13 @@ private theorem evalLayer6FromPrepared_eqUpToStaticTs (g : Game) (mode : Layer6M
     (fun () => g.objectEntryTimestamp o)
     (fun objTs => resolveL6Ts g o objTs (baseTs₂ ()))
     (layer6EntryApplies g o prep.oIsCreature prep.l4Subtypes)
-    (finalizeLayer6State mode prep.trackKw o bc prep.oTcs prep.intrinsicLandMana)
+    (finalizeLayer6State g mode prep.trackKw o bc prep.oTcs prep.intrinsicLandMana)
     prep.pending
     (mkLayer6InitState_eqUpToStaticTs mode prep.trackKw o bc prep.oTcs prep.intrinsicLandMana
       prep.mappedOwnStatics prep.isMaskedOrStripped ts₁ ts₂)
     (fun a b e hab => layer6EntryApplies_eqUpToStaticTs g o prep.oIsCreature prep.l4Subtypes hab e)
     (fun s e₁ e₂ he => layer6EntryApplies_eqUpToTs g o prep.oIsCreature prep.l4Subtypes s he)
-    (fun a b hab => finalizeLayer6State_eqUpToStaticTs mode prep.trackKw o bc prep.oTcs
+    (fun a b hab => finalizeLayer6State_eqUpToStaticTs g mode prep.trackKw o bc prep.oTcs
       prep.intrinsicLandMana hab)
 
 theorem evalLayer6Step_eqUpToStaticTs (g : Game) (mode : Layer6Mode)

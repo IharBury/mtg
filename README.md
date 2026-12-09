@@ -124,7 +124,7 @@ player view. With `--interactive`, that player is the first named player; with
 | `Mtg/Engine/Proofs.lean`, `Mtg/Engine/Proofs/` | Non-precompiled Tier-B kernel-checked formal proof suites covering primitives, subtypes, decks, mana, Card AST traversals, parser scanning, `StateIndex`, reducers/replay, CR 613 layers, replacement loops, `ManaSolver`, rules pipelines/trampoline, and Agent/Demo contracts. |
 | `Mtg/Engine/Tests/` | Compile-time engine smoke tests, card-model guards, test builders, and regression suites. |
 | `Mtg/Demo.lean`, `Mtg/Demo/` | Console demonstration, text rendering, Welcome Deck lists, and deck-list file parsing. |
-| `Mtg/OracleRoundtrip.lean` | `lake exe oracle-roundtrip`: verifies full-catalog invariants, FRA/SOS prepare-face completeness, spot-check `Mtg.Demo.supportedCard?` lookups and `Mtg.Demo.parseDeckList` `hobbitRed` round-trip, catalog-to-ruling coverage, and 100% structural `BEq CardDef` round-trip (`renderFullOracle` → `parseOracleCard`) across all cards in `supportedCatalogCards`, `NamedConjuredCard.all`, and `NamedCopyCard.all`. |
+| `Mtg/OracleRoundtrip.lean` | `lake exe oracle-roundtrip`: verifies full-catalog invariants, FRA/SOS/SOC prepare-face completeness, spot-check `Mtg.Demo.supportedCard?` lookups and `Mtg.Demo.parseDeckList` `hobbitRed` round-trip, catalog-to-ruling coverage, and 100% structural `BEq CardDef` round-trip (`renderFullOracle` → `parseOracleCard`) across all cards in `supportedCatalogCards`, `NamedConjuredCard.all`, and `NamedCopyCard.all`. |
 
 ## Architecture documentation
 
@@ -396,6 +396,38 @@ The first slice of the engine models the two-player game:
   Archaic*), LKI counter copying across simultaneous CR 704.5f/704.5q deaths
   (*Ambitious Augmenter*, *Scolding Administrator*), and its official Gatherer
   Oracle rulings
+- *Secrets of Strixhaven Commander* (SOC): every unique official Gatherer SOC
+  card is parsed from official Gatherer Oracle text and modeled, including
+  Bestow (CR 702.103, *Eidolon of Countless Battles*), Class enchantments and
+  leveling (CR 716, *Advanced Reconstruction*, *Wizard Class*), Echo
+  (CR 702.30, *Karmic Guide*), Encore (CR 702.141, *Angel of Indemnity*),
+  Backup (CR 702.165, *Guardian Scalelord*), Annihilator (CR 702.86, *Eldrazi
+  Conscription*), Retrace (CR 702.81, *Throes of Chaos*), Skulk (CR 702.118),
+  Devoid (CR 702.114), Gravestorm (CR 702.69), Strive (*Twinflame*), command-zone
+  commander casting and commander tax (CR 903.8) with commander-cast riders
+  (*Opal Palace*, *Study Hall*), permanent-spell `{X}` doubling and instant/sorcery/ability
+  `{X}` copying (*Unbound Flourishing*), magecraft and prowess trigger doubling
+  (*Veyran, Voice of Duality*), single-target spell copying (*Mirrorwing
+  Dragon*), linked leaves-the-battlefield Spirit token copies (*Hofri
+  Ghostforge*), type/ability-overwriting Auras (*Darksteel Mutation*,
+  *Flickering Ward*), hexproof/shroud removal and prohibition (*Arcane
+  Lighthouse*), optional zero-or-two distinct-player modal combat triggers
+  (*Shadrix Silverquill*), combat-damage-prevention token shields (*Inkshield*),
+  batched Council's dilemma voting (*Fateful Tempest*), face-down/face-up pile
+  splits (*Abstract Performance*), push-your-luck top-library exile (*Dance with
+  Calamity*), opponent-excluded multi-library exile (*Plargg and Nassari*),
+  once-per-turn graveyard permanent plays with exile-and-gain-life triggers
+  (*Serra Paragon*), graveyard alternative costs (*Raffine's Guidance*),
+  linked-exile graveyard targeting and bottom-of-library replacements
+  (*Quintorius, Loremaster*), total-mana-value capped library takes (*Ao, the
+  Dawn Sky*), optional Equipment entry attachment (*Armored Skyhunter*),
+  upkeep counter-moving choices (*Forgotten Ancient*), pay-life-for-colorless
+  mana abilities (*Yavimaya Bloomsage // Channel*), non-mana library-milling
+  mana-producing abilities under 6 November 2026 CR 605.1a (*Millikin*),
+  `{X}`-only mana restrictions (*Elementalist's Palette*), player-count `{X}`
+  caps (*Open the Way*), counter-scaled attack taxes (*Nils, Discipline
+  Enforcer*), multiplayer life-comparison attack triggers (*Breena, the
+  Demagogue*, *Combat Calligrapher*), and its official Gatherer Oracle rulings
 - cleanup without priority except the CR 514.3a state-based-action window
 - a console demo with a heuristic opponent or multiplayer interactive play,
   including choosing the starting player (CR 103.1), `autopay` to activate

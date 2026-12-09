@@ -106,6 +106,13 @@ structure Status where
   chosenCopyNames : Array NamedCopyCard := #[]
   /-- Active regeneration shields on this permanent this turn (CR 701.19a; cleared at cleanup CR 514.2). -/
   regenerationShields : Nat := 0
+  /-- CR 716.2: Current Class level (starts at 1 when a Class enters the battlefield; not copiable). -/
+  classLevel : Nat := 1
+  /-- CR 702.30a: True when this permanent came under its controller's control since the beginning
+  of their last upkeep and has not yet resolved its echo check (not copiable). -/
+  echoUnpaid : Bool := false
+  /-- CR 702.103: True while cast for its bestow cost and acting as an Aura on stack or battlefield. -/
+  bestowed : Bool := false
 deriving Inhabited, BEq
 
 namespace Status
@@ -139,6 +146,7 @@ namespace Status
 @[inline] def peace (s : Status) : Nat := s.counters.count .peace
 @[inline] def promotion (s : Status) : Nat := s.counters.count .promotion
 @[inline] def acorn (s : Status) : Nat := s.counters.count .acorn
+@[inline] def study (s : Status) : Nat := s.counters.count .study
 
 /-- True when this permanent has a counter (CR 122.1). -/
 def hasCounters (s : Status) : Bool :=

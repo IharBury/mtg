@@ -45,6 +45,7 @@ inductive PlayerPred where
   | thatPlayer
   | matchesExpr (who : PlayerExpr)
   | mostLifeAmongOpponents
+  | moreLifeThanAnotherOpponent
 
 /-- Pure expression evaluating to zero, one, or more players (14 constructors). -/
 inductive PlayerExpr where
@@ -67,6 +68,7 @@ inductive PlayerExpr where
 inductive CombatRolePred where
   | attacking
   | attackingPlayer (who : PlayerExpr)
+  | attackingPlayerOrPlaneswalker (who : PlayerExpr)
   | attackingAlone
   | blocking
   | blockingObject (attacker : ObjectExpr)
@@ -129,7 +131,7 @@ inductive ObjectPred where
   | colorCount (op : CmpOp) (n : Nat)
   | named (name : NameRef)
   | hasKeyword (kw : KeywordTag)
-  | stat (kind : StatKind) (op : CmpOp) (rhs : ValueExpr)
+  | stat (kind : StatKind) (op : CmpOp) (rhs : ValueExpr) (baseOnly : Bool := false)
   | statParity (kind : StatKind) (parity : ParityRef)
   -- Status & identity (CR 110.5 / 111 / 708) (10)
   | isToken (v : Bool := true)
@@ -208,6 +210,10 @@ inductive ValueExpr where
   | stepMetric (metric : StepMetric) (v : VarId)
   | chosenNumberOnSource
   | countSacrificedThisTurn (who : PlayerExpr) (pred : ObjectPred) (excludeCostPaid : Bool := false)
+  /-- Count of turn events (permanents entering or dying) matching `(who, pred)` this turn (CR 400.7d). -/
+  | countTurnEvents (kind : TurnEventCountKind) (who : PlayerFilter) (pred : ObjectPred)
+  /-- Value of `X` chosen for a spell/ability on the stack (CR 107.3, e.g. Unbound Flourishing, Brass Infiniscope). -/
+  | spellChosenX (obj : ObjectExpr)
   /-- Largest count of objects in `objs` sharing any single non-empty name (e.g. Mechanized Production). -/
   | maxSameNameCount (objs : ObjectExpr)
   | binary (op : ArithOp) (lhs rhs : ValueExpr)
@@ -267,6 +273,7 @@ inductive EventPattern where
   | permanentReturnedToHand (pred : ObjectPred)
   | attackedWith (pred : ObjectPred) (minCount : Nat := 1)
   | castSpell (pred : ObjectPred)
+  | castOrCopySpell (pred : ObjectPred)
   | drewCard (minCount : Nat := 1)
   | discardedCard (pred : ObjectPred := .all #[])
   | milledCard (minCount : Nat := 1)
@@ -308,6 +315,8 @@ inductive Condition where
   | beforeFirstCombatAttackers
   | isYourTurn
   | isNight
+  /-- True when `v` evaluates to a prime number (`2, 3, 5, 7, ...`; e.g. Zimone, All-Questioning). -/
+  | isPrime (v : ValueExpr)
   | all (conds : Array Condition)
   | any (conds : Array Condition)
   | not (cond : Condition)

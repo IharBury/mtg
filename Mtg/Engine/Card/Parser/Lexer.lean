@@ -38,6 +38,7 @@ inductive MechanicLabel where
   | maxSpeed
   | toSolve
   | solved
+  | classLevel (n : Nat)
   | anchor (name : String)
 deriving DecidableEq, Inhabited, BEq
 
@@ -183,7 +184,11 @@ def classifyMechanicLabel? (raw : String) : Option MechanicLabel :=
   | "solved" => some .solved
   | "jeskai" => some (.anchor "Jeskai")
   | "mardu" => some (.anchor "Mardu")
-  | _ => none
+  | other =>
+    if let some nStr := other.dropPrefix? "level " then
+      let s := nStr.copy.trimAscii.copy
+      if !s.isEmpty && s.all Char.isDigit then s.toNat?.map .classLevel else none
+    else none
 
 /-- True when `head` before `—` is a keyword em-dash introduction rather than an
 ability/flavor word (`Ward—`, `Flashback—`, `Equip—`, `Cycling—`, `Kicker—`,
@@ -204,7 +209,7 @@ private def isRulesEmDashPrefix (head : String) : Bool :=
     low == "morph" || low == "sneak" || low == "beam me up" ||
     low == "evoke" || low == "escape" || low == "overload" || low == "web-slinging" ||
     low == "mayhem" || low == "unearth" || low == "miracle" || low == "escalate" ||
-    low == "entwine" ||
+    low == "entwine" || low == "echo" || low == "encore" || low == "bestow" ||
     low.startsWith "equip " || low.endsWith "cycling" || low.startsWith "impending " ||
     low.startsWith "suspend "
   isRoman || isModalHeader || isKeywordDash

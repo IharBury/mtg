@@ -870,6 +870,9 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
       s!"choose a counter to remove from {objName} ({chosen.size}/{hi}): {opts}{tail}"
     | .putAnother _ =>
       s!"choose a counter kind on {objName} to put another of: {opts}"
+    | .moveCountersTo destId kind maxCount _ =>
+      let dstName := ((g.findObject? destId).map g.name).getD s!"object {destId.raw}"
+      s!"choose 0–{maxCount} {kind.oracleName} counter(s) to move from {objName} onto {dstName} (mode <n> or decline)"
   | .attackTarget remaining .. =>
     let atkName := match remaining[0]? with
       | some atkId => ((g.findObject? atkId).map g.name).getD s!"#{atkId.raw}"
@@ -904,6 +907,7 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
       | .escape cs => s!"escape {CostSpec.toNotation cs}"
       | .mayhem cs => s!"mayhem {CostSpec.toNotation cs}"
       | .selfGraveyardExtra cs => s!"cast from graveyard (+ {CostSpec.toNotation cs})"
+      | .selfGraveyardAlt cs => s!"cast from graveyard ({CostSpec.toNotation cs})"
     let opts := renderIndexed options describe
     s!"choose how to cast from graveyard (CR 601.2b): {String.intercalate ", " opts}"
   | .payLifeAmount maxLife prompt =>
@@ -1010,7 +1014,10 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
       "exile black cards with 15+ black mana symbols from your graveyard: choose <id> ..., or decline"
     | .teamworkCreatures need => s!"tap creatures for teamwork {need} (CR 702.194)"
     | .sacrificeArtifactOrCreature => "sacrifice a creature or artifact"
-    | .discardCard => "discard a card as an additional cost"
+    | .discardCard filter? =>
+      match filter? with
+      | some (.hasType .land) => "discard a land card as an additional cost"
+      | _ => "discard a card as an additional cost"
     | .beholdQuality quality _ =>
       s!"behold a {quality} (choose a {quality} you control or reveal a {quality} card from your hand)"
     | .delve maxCards =>
@@ -1130,6 +1137,7 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
       | .freeColorless => "alternative {0} cost (CR 118.9a)"
       | .webSlinging => "web-slinging (CR 702.188)"
       | .mayhem => "mayhem (CR 702.187)"
+      | .bestow => "bestow (CR 702.103)"
     s!" [announce {label}, {g.playerName p}]"
   | .chooseKicker p =>
     s!" [announce kicker (CR 702.33, {g.playerName p})]"

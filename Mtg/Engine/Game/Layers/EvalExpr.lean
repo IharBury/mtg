@@ -62,6 +62,12 @@ def evalCastPredWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
         (match st.proposedSpell with
          | some prop => prop.spellId == oid && prop.chosenAltCast == some .evoke
          | none => false)
+  | .escapePaid ref =>
+    evalObj ref fun oid =>
+      GameEvent.castForEscape st.events oid ||
+        (match st.proposedSpell with
+         | some prop => prop.spellId == oid && prop.chosenAltCast == some .escape
+         | none => false)
   | .castFrom zk ref yourZone =>
     let owner? := if yourZone then some env.controller else none
     (resolveRefViewsWith ops g env ref).any fun v =>
@@ -263,6 +269,15 @@ def evalEventPatternOnTurnWith (ops : CharacteristicOps) (g : Game) (env : EvalE
         | .rules (.cast (.spellCast eo q _)) =>
           pids.contains q && evalObjectPredWith ops g { env with eventIdx? := some i } (.lki eo) pred
         | _ => false
+    | .castOrCopySpell pred =>
+      anyEventOnTurn fun i e =>
+        match e.change with
+        | .rules (.cast (.spellCast eo q _)) =>
+          pids.contains q && evalObjectPredWith ops g { env with eventIdx? := some i } (.lki eo) pred
+        | .rules (.stackObject (.copied _ copy ctrl)) =>
+          pids.contains ctrl && !copy.types.isEmpty &&
+            evalObjectPredWith ops g { env with eventIdx? := some i } (.lki copy) pred
+        | _ => false
     | .drewCard minCount =>
       pids.any fun p => GameEvent.draws st.events targetTurn p lo hi ≥ minCount
     | .discardedCard pred =>
@@ -438,6 +453,17 @@ def evalConditionWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
         | _ => false) lo hi
   | .isYourTurn => st.isOnActiveTeam env.controller
   | .isNight => st.isNight
+  | .isPrime v =>
+    let n := evalValueWith ops g env v
+    if n < 2 then false
+    else
+      let k := n.toNat
+      Id.run do
+        let mut d := 2
+        while d * d ≤ k do
+          if k % d == 0 then return false
+          d := d + 1
+        return true
   | .all cs => cs.attach.all (fun ⟨c, _⟩ => evalConditionWith ops g env c)
   | .any cs => cs.attach.any (fun ⟨c, _⟩ => evalConditionWith ops g env c)
   | .not c => !evalConditionWith ops g env c

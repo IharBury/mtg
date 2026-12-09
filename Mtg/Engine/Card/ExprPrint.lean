@@ -145,7 +145,9 @@ private structure PredPartAcc where
 @[noinline] private def printValuePlayerMetric (m : PlayerMetric) (isYou : Bool)
     (poss subj : String) : String :=
   match m with
-  | .one => s!"the number of players matching {subj}"
+  | .one =>
+    if subj == "each player" then "the number of players in the game"
+    else s!"the number of players matching {subj}"
   | .life => s!"{poss} life total"
   | .handSize => s!"the number of cards in {poss} hand"
   | .librarySize => s!"the number of cards in {poss} library"
@@ -205,6 +207,9 @@ private structure PredPartAcc where
   | .commanderCastCount =>
     if isYou then "the number of times you've cast your commander from the command zone this game"
     else s!"the number of times {subj} cast their commander from the command zone this game"
+  | .commanderColorIdentityCount =>
+    if isYou then "the number of colors in your commanders' color identity"
+    else s!"the number of colors in {poss} commanders' color identity"
   | .counterCount k =>
     if isYou then s!"the number of {k.oracleName} counters you have"
     else s!"the number of {k.oracleName} counters {subj} has"
@@ -257,6 +262,7 @@ private partial def printPlayerPred (ctx : PrintCtx) : PlayerPred → String
   | .isActivePlayer => "is the active player"
   | .isDefendingPlayer => "is the defending player"
   | .mostLifeAmongOpponents => "has the most life or is tied for most life among your opponents"
+  | .moreLifeThanAnotherOpponent => "has more life than another of your opponents"
   | .metric (.counterCount k) .eq (.const 0) => s!"doesn't have {k.countersPhrase 1}"
   | .metric (.counterCount k) .ge (.const 1) => s!"has {k.countersPhrase 1}"
   | .metric .speed .ge (.const 4) => "has max speed"
@@ -290,6 +296,7 @@ private partial def printPlayerPred (ctx : PrintCtx) : PlayerPred → String
       | .startingDeckSize => "starting deck size"
       | .startingLife => "starting life total"
       | .commanderCastCount => "number of times you've cast your commander from the command zone this game"
+      | .commanderColorIdentityCount => "number of colors in commanders' color identity"
       | .counterCount k => s!"{k.oracleName} counters"
     s!"has {mS} {renderCmpBound op rhsS}"
   | .controls f minC =>
@@ -382,14 +389,14 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
     { acc with superMods := acc.superMods ++ ["historic"] }
   else if ps == #[.combatRole .attacking, .combatRole .blocking] then
     { acc with preMods := acc.preMods ++ ["attacking or blocking"] }
-  else if let some (op0, rhs0) :=
+  else if let some (op0, rhs0, base0) :=
       (match ps.toList with
-       | .stat _ op0 rhs0 :: rest =>
-         if !rest.isEmpty && rest.all (fun | .stat _ op rhs => op == op0 && rhs == rhs0 | _ => false) then
-           some (op0, rhs0)
+       | .stat _ op0 rhs0 base0 :: rest =>
+         if !rest.isEmpty && rest.all (fun | .stat _ op rhs b => op == op0 && rhs == rhs0 && b == base0 | _ => false) then
+           some (op0, rhs0, base0)
          else none
        | _ => none) then
-    let ks := ps.toList.filterMap (fun | .stat k _ _ => some k.oracleWord | _ => none)
+    let ks := ps.toList.filterMap (fun | .stat k _ _ _ => some (if base0 then s!"base {k.oracleWord}" else k.oracleWord) | _ => none)
     { acc with withClauses := acc.withClauses ++
         [s!"{orJoin ks} {renderCmpBound op0 (printValueExpr { ctx with capitalize := false } rhs0)}"] }
   else if ps.all (fun | .hasType _ => true | _ => false) then
@@ -528,9 +535,10 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
       else s!"{printPlayerFilter { ctx with capitalize := false, plural := false } pf} owns"
     { acc with ctrlSuffix := acc.ctrlSuffix ++ [s] }
   | .hasKeyword kw => { acc with withClauses := acc.withClauses ++ [kw.oracleName] }
-  | .stat k op rhs =>
+  | .stat k op rhs baseOnly =>
+    let w := if baseOnly then s!"base {k.oracleWord}" else k.oracleWord
     { acc with withClauses := acc.withClauses ++
-        [s!"{k.oracleWord} {renderCmpBound op (printValueExpr { ctx with capitalize := false } rhs)}"] }
+        [s!"{w} {renderCmpBound op (printValueExpr { ctx with capitalize := false } rhs)}"] }
   | .statParity k parity =>
     let s :=
       match parity with
@@ -569,6 +577,8 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
     | .solved => { acc with preMods := acc.preMods ++ ["solved"] }
     | .suspected => { acc with preMods := acc.preMods ++ ["suspected"] }
     | .monstrous => { acc with preMods := acc.preMods ++ ["monstrous"] }
+    | .classLevel n => { acc with thatClauses := acc.thatClauses ++ [s!"that is level {n} or greater"] }
+    | .echoUnpaid => { acc with thatClauses := acc.thatClauses ++ ["whose echo cost hasn't been paid"] }
   | .sameAs ref =>
     let s :=
       match ref with
@@ -639,6 +649,10 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
   | .combatRole .attackingAlone => { acc with thatClauses := acc.thatClauses ++ ["that's attacking alone"] }
   | .combatRole (.attackingPlayer who) =>
     { acc with thatClauses := acc.thatClauses ++ [s!"attacking {printPlayerExpr { ctx with capitalize := false } who}"] }
+  | .combatRole (.attackingPlayerOrPlaneswalker .you) =>
+    { acc with thatClauses := acc.thatClauses ++ ["attacking you or a planeswalker you control"] }
+  | .combatRole (.attackingPlayerOrPlaneswalker who) =>
+    { acc with thatClauses := acc.thatClauses ++ [s!"attacking {printPlayerExpr { ctx with capitalize := false } who} or a planeswalker they control"] }
   | .combatRole (.blockingObject o) =>
     { acc with thatClauses := acc.thatClauses ++ [s!"blocking {printObjectExpr { ctx with capitalize := false } o}"] }
   | .isFaceDown true => { acc with preMods := acc.preMods ++ ["face-down"] }
@@ -677,6 +691,7 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
   | .isKind .hasManaAbility => { acc with withClauses := acc.withClauses ++ ["mana abilities"] }
   | .isKind .ofChosenCardType => { acc with thatClauses := acc.thatClauses ++ ["of the chosen type"] }
   | .isKind .hasXInManaCost => { acc with withClauses := acc.withClauses ++ ["{X} in its mana cost"] }
+  | .isKind .exiledWithSource => { acc with thatClauses := acc.thatClauses ++ [s!"exiled with {ctx.selfRef}"] }
   | _ => acc
 
 @[noinline] private partial def addObjectPredAtom (ctx : PrintCtx) (zones : ZoneSetSpec)
@@ -852,6 +867,24 @@ private partial def printValueExpr (ctx : PrintCtx) : ValueExpr → String
     let predS := printObjectPredParts { ctx with plural := true, capitalize := false } pred .battlefield
     let oth := if exclCost then "other " else ""
     s!"the number of {oth}{predS} {whoS} sacrificed this turn"
+  | .countTurnEvents .enteredBattlefield who pred =>
+    let predS := printObjectPredParts { ctx with plural := true, capitalize := false } pred .battlefield
+    let whoS :=
+      match who with
+      | { relation := .you, pred := .any } => " under your control"
+      | { relation := .anyPlayer, pred := .any } => ""
+      | pf => s!" under {printPlayerFilter { ctx with capitalize := false } pf}'s control"
+    s!"the number of {predS} that entered the battlefield{whoS} this turn"
+  | .countTurnEvents .died who pred =>
+    let predS := printObjectPredParts { ctx with plural := true, capitalize := false } pred .battlefield
+    let whoS :=
+      match who with
+      | { relation := .you, pred := .any } => " under your control"
+      | { relation := .anyPlayer, pred := .any } => ""
+      | pf => s!" under {printPlayerFilter { ctx with capitalize := false } pf}'s control"
+    s!"the number of {predS} that died{whoS} this turn"
+  | .spellChosenX obj =>
+    s!"the value of X of {printObjectExpr { ctx with plural := false, capitalize := false } obj}"
   | .maxSameNameCount objs =>
     let objsS := printObjectExpr { ctx with plural := true, capitalize := false } objs
     s!"the largest number of {objsS} with the same name as one another"
@@ -945,6 +978,9 @@ where
     | .castSpell pred =>
       let noun := printObjectPredParts { ctx with plural := false, capitalize := false } pred .stack
       s!"{whoS} cast {indefinite noun} {noun} {whenS}"
+    | .castOrCopySpell pred =>
+      let noun := printObjectPredParts { ctx with plural := false, capitalize := false } pred .stack
+      s!"{whoS} cast or copied {indefinite noun} {noun} {whenS}"
     | .drewCard 1 => s!"{whoS} drew a card {whenS}"
     | .drewCard n => s!"{whoS} drew {englishNumber n} or more cards {whenS}"
     | .discardedCard (.all #[]) => s!"{whoS} discarded a card {whenS}"
@@ -994,6 +1030,7 @@ private def printCastPred : CastContextPred → String
   | .sneakPaid _ => "its sneak cost was paid"
   | .beamMeUpPaid _ => "its beam me up cost was paid"
   | .evokePaid _ => "its evoke cost was paid"
+  | .escapePaid _ => "this creature escaped"
   | .castFrom z _ yourZ =>
     let zS := if yourZ then s!"your {z.englishName}" else renderZonePhrase z
     s!"this spell was cast from {zS}"
@@ -1012,6 +1049,10 @@ private def printCastPred : CastContextPred → String
     "haste-granting mana was spent to cast this spell"
   | .manaSpentMatches (.withRider (.entersWithPlusOneCounters n)) _ =>
     s!"+{n}/+{n}-counter mana was spent to cast this spell"
+  | .manaSpentMatches (.withRider .commanderCastCountPlusOneCounters) _ =>
+    "commander-counter mana was spent to cast this spell"
+  | .manaSpentMatches (.withRider .onCommanderCastScryCount) _ =>
+    "commander-scry mana was spent to cast this spell"
   | .manaSpentMatches .byAnotherPlayer _ =>
     "another player spent mana to cast this spell"
   | .hasXInManaCost _ =>
@@ -1074,6 +1115,10 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     s!"an opponent cast {printValueExpr { ctx with capitalize := false } n} or more spells this turn"
   | .playerPred (.matching .opponent (.metric .handSize .gt (.playerMetric .handSize .you))) .any =>
     "an opponent has more cards in hand than you"
+  | .playerPred (.matching .opponent (.metric .life op v)) .any =>
+    s!"an opponent has {renderCmpBound op (printValueExpr { ctx with capitalize := false } v)} life"
+  | .playerPred (.matching .anyPlayer (.metric .handSize op v)) .any =>
+    s!"a player has {renderCmpBound op (printValueExpr { ctx with capitalize := false } v)} cards in hand"
   | .playerPred who pred =>
     s!"{printPlayerExpr { ctx with capitalize := false } who} {printPlayerPred { ctx with capitalize := false } pred}"
   | .castPred cp => printCastPred cp
@@ -1084,6 +1129,7 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
   | .beforeFirstCombatAttackers => "it's before the declare attackers step of your first combat phase"
   | .isYourTurn => "it's your turn"
   | .isNight => "it's night"
+  | .isPrime v => s!"{printValueExpr { ctx with capitalize := false } v} is a prime number"
   | .all #[.exists .this, .forAll .this .wasCast] =>
     "you cast it"
   | .all #[.exists .this, .forAll .this (.history (.enteredFrom z yourZ))] =>
@@ -1091,6 +1137,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     s!"it entered from {zS}"
   | .all #[.exists .this, .forAll .this (.hasDesignation .solved)] =>
     s!"{ctx.selfRef} is solved"
+  | .all #[.exists .this, .forAll .this (.hasDesignation (.classLevel n))] =>
+    s!"{ctx.selfRef} is level {n} or greater"
   | .all cs =>
     String.intercalate " and " (cs.toList.map (printCondition { ctx with capitalize := false }))
   | .any #[.all #[.exists .this, .forAll .this (.history (.enteredFrom z yourZ))],

@@ -727,7 +727,7 @@ def evalTriggerCond (g : Game) (controller : PlayerId) (source : Option GameObje
       | none => baseEnv
     EvalExpr.evalConditionWith (triggerOps srcObj (fun _ => true) cause) g env cond
 
-/-- Generic mana each creature must pay to attack `defender` (Dáin, CR 508.1d / 508.1h). -/
+/-- Generic mana each creature must pay to attack `defender` (flat taxes such as Dáin / Ghostly Prison, CR 508.1d / 508.1h). -/
 def attackTaxPerCreature (g : Game) (defender : PlayerId) : Nat :=
   (g.permanentsOf defender).foldl (fun acc src =>
     (g.staticAbilities src).foldl (fun acc ab =>
@@ -736,13 +736,55 @@ def attackTaxPerCreature (g : Game) (defender : PlayerId) : Nat :=
         if cond?.all (fun c => g.evalStaticCondFull src defender c) then
           rule.flatten.foldl (fun a r =>
             match r with
-            | .combat (.attackTax _ df cost) =>
+            | .combat (.attackTax _ df cost _ false) =>
               if g.matchStaticPlayerFilterFull src defender df defender then
                 a + cost.manaCost.manaValue
               else a
             | _ => a) acc
         else acc
       | _ => acc) acc) 0
+
+/-- Generic mana `attacker` must pay to attack `defender` (or a planeswalker `defender` controls
+when `isPlaneswalker := true`), including per-counter taxes such as Nils, Discipline Enforcer
+and planeswalker-specific attack taxes (CR 508.1d / 508.1h). -/
+def attackTaxForCreature (g : Game) (attacker : GameObject) (defender : PlayerId)
+    (isPlaneswalker : Bool := false) (pwObj? : Option GameObject := none) : Nat :=
+  let counterCnt := attacker.status.toCounterBag.foldl (fun s (_, n) => s + n) 0
+  g.battlefield.foldl (fun acc src =>
+    let srcCtrl := (g.controllerOf src).getD src.owner
+    (g.staticAbilities src).foldl (fun acc ab =>
+      match ab with
+      | .ruleModifying cond? rule =>
+        if cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) then
+          rule.flatten.foldl (fun a r =>
+            match r with
+            | .combat (.attackTax atkPred df cost inclPw perCounter) =>
+              if (!isPlaneswalker || inclPw) &&
+                  g.matchStaticPlayerFilterFull src srcCtrl df defender &&
+                  g.evalStaticPredFull src srcCtrl attacker atkPred then
+                if perCounter then a + counterCnt * max 1 cost.manaCost.manaValue
+                else a + cost.manaCost.manaValue
+              else a
+            | .combat (.attackPlaneswalkerTax atkPred pwPred cost) =>
+              if isPlaneswalker &&
+                  g.evalStaticPredFull src srcCtrl attacker atkPred &&
+                  pwObj?.all (fun pw => g.evalStaticPredFull src srcCtrl pw pwPred) then
+                a + cost.manaCost.manaValue
+              else a
+            | _ => a) acc
+        else acc
+      | _ => acc) acc) 0
+
+/-- True when `p` faces any attack tax (flat or creature-specific) against any living opponent
+or their planeswalkers (CR 508.1h / 605.3a). -/
+def hasAnyAttackTaxFor (g : Game) (p : PlayerId) : Bool :=
+  (g.livingOpponents p).any fun opp =>
+    g.attackTaxPerCreature opp.id > 0 ||
+      (g.permanentsOf p).any fun o =>
+        g.isCreature o &&
+          (g.attackTaxForCreature o opp.id false > 0 ||
+            (g.permanentsOf opp.id).any fun pw =>
+              g.isPlaneswalker pw && g.attackTaxForCreature o opp.id true (some pw) > 0)
 
 /-- CR 616.1 replacement loop for putting `n` counters of `kind` on `target`
 (CR 122.6 / 614.1a / 614.12), returning `(count, applied, cause, choice?, remainingOrder)`. -/

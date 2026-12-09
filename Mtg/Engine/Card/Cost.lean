@@ -61,6 +61,8 @@ inductive CostCountSpec where
   | count (n : ValueExpr)
   /-- Any number (`0` or more; `X` when bound) of matching objects. -/
   | anyNumber
+  /-- One or more matching objects (e.g. Plumb the Forbidden). -/
+  | oneOrMore
   /-- Any number of matching objects with total power at least `n`
   (Crew CR 702.122a / Teamwork CR 702.194a). -/
   | totalPowerAtLeast (n : ValueExpr)
@@ -151,6 +153,8 @@ inductive CostItem where
   | forage
   /-- Unattach matching attachment(s) from `fromObj` as a cost (CR 701.3, e.g. Captain America). -/
   | unattach (count : CostCountSpec) (filter : ObjectPred) (fromObj : SelfOrFilter := .self)
+  /-- Mill `count` card(s) from your library (CR 701.13 / 118.3, e.g. Millikin). -/
+  | mill (count : ValueExpr)
   /-- Choice combinator: pay any one of `choices` (CR 118.8 / 601.2b). -/
   | or (choices : Array CostSpec)
 
@@ -199,6 +203,7 @@ def costKind? : CostItem → Option CostKind
   | .havePlayerGainLife _ _ => some .life
   | .forage => none
   | .unattach _ _ _ => some .unattach
+  | .mill _ => some .mill
   | .or _ => none
 
 /-- True when paying this item moves an object to or from a library (CR 605.1a). -/
@@ -206,6 +211,7 @@ def movesToOrFromLibrary : CostItem → Bool
   | .exile _ zones _ _ => zones.zones.contains .library
   | .putOnLibrary _ _ _ _ => true
   | .havePlayerDraw _ _ => true
+  | .mill _ => true
   | .or cs =>
     cs.attach.any fun ⟨c, hc⟩ =>
       c.items.attach.any fun ⟨item, hitem⟩ =>

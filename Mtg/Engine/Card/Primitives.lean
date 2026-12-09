@@ -129,6 +129,10 @@ inductive PermanentDesignationTag where
   | solved
   | suspected
   | monstrous
+  /-- CR 716.2: Class enchantment has reached level `level` or greater. -/
+  | classLevel (level : Nat)
+  /-- CR 702.30a: Permanent came under its controller's control since the beginning of their last upkeep (echo unpaid). -/
+  | echoUnpaid
 deriving DecidableEq, Inhabited, BEq
 
 /-- Designations a permanent can have on the battlefield (CR 400.7 / 701.15b / 701.37b / 701.54b / 701.60b / 702.171b / 720). -/
@@ -141,6 +145,8 @@ inductive PermanentDesignation where
   | solved                                                      -- CR 720.3b
   | suspected                                                   -- CR 701.60b
   | monstrous                                                   -- CR 701.37b
+  | classLevel (level : Nat)                                    -- CR 716.2
+  | echoUnpaid                                                  -- CR 702.30a
 deriving DecidableEq, Inhabited, BEq
 
 /-- Project a concrete `PermanentDesignation` to its parameter-free `PermanentDesignationTag`. -/
@@ -153,6 +159,8 @@ def PermanentDesignation.tag : PermanentDesignation → PermanentDesignationTag
   | .solved => .solved
   | .suspected => .suspected
   | .monstrous => .monstrous
+  | .classLevel lvl => .classLevel lvl
+  | .echoUnpaid => .echoUnpaid
 
 /-- Lasting player designations (CR 702.131). -/
 inductive PlayerDesignation where
@@ -178,6 +186,7 @@ inductive CostKind where
   | delve               -- CR 702.66
   | emerge              -- CR 702.119
   | casualty            -- CR 702.153
+  | mill                -- CR 701.13 / 118.3 ("Mill a card" as a cost, e.g. Millikin)
   | bargain             -- CR 702.166
   | ward                -- CR 702.21
   | teamwork            -- CR 702.194
@@ -230,6 +239,9 @@ inductive SetOrAdd where
   | addDedup
   /-- Replace existing creature subtypes with the given subtypes while keeping noncreature subtypes (CR 205.1a). -/
   | setAndKeepNoncreatureSubtypes
+  /-- Replace card types with `types` and creature subtypes with `subtypes`, retaining
+  correlated noncreature subtypes (CR 205.3d, e.g. Darksteel Mutation retaining Equipment). -/
+  | setKeepCorrelatedNoncreature
 deriving DecidableEq, Inhabited, BEq
 
 /-- Compositional Layer 4 type/subtype/supertype modification (CR 205.1a–b / 205.3d / 613.1d). -/
@@ -291,6 +303,15 @@ def apply (m : TypeSetMod) (ts : Array CardType) (subs : Array CardSubtype)
     let subs2 := if m.removeSubtypes.isEmpty then subs1 else subs1.filter (!m.removeSubtypes.contains ·)
     let sups1 := if m.removeSupertypes.isEmpty then sups else sups.filter (!m.removeSupertypes.contains ·)
     (ts', subs2 ++ m.subtypes, pushDedup sups1 m.supertypes)
+  | .setKeepCorrelatedNoncreature =>
+    let ts1 := if m.types.isEmpty then ts else m.types
+    let ts' := if m.removeTypes.isEmpty then ts1 else ts1.filter (!m.removeTypes.contains ·)
+    let subs1 :=
+      subs.filter (fun s => s.isNoncreature && CardSubtype.isCorrelatedWith ts' s)
+    let subs2 := if m.removeSubtypes.isEmpty then subs1 else subs1.filter (!m.removeSubtypes.contains ·)
+    let sups1 := if m.supertypes.isEmpty then sups else m.supertypes
+    let sups' := if m.removeSupertypes.isEmpty then sups1 else sups1.filter (!m.removeSupertypes.contains ·)
+    (ts', pushDedup subs2 m.subtypes, sups')
 
 end TypeSetMod
 
@@ -311,7 +332,7 @@ def apply (m : ColorSetMod) (cur : ColorSet) : ColorSet :=
     match m.mode with
     | .set => m.colors
     | .add | .addDedup => ColorSet.union cur m.colors
-    | .setAndKeepNoncreatureSubtypes => cur
+    | .setAndKeepNoncreatureSubtypes | .setKeepCorrelatedNoncreature => cur
   ColorSet.diff base m.removeColors
 
 end ColorSetMod

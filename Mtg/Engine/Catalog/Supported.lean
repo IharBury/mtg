@@ -15,6 +15,7 @@ import Mtg.Engine.Catalog.PromoCards
 import Mtg.Engine.Catalog.MarvelSuperHeroesCommander
 import Mtg.Engine.Catalog.MarvelUniverse
 import Mtg.Engine.Catalog.SecretsOfStrixhaven
+import Mtg.Engine.Catalog.SecretsOfStrixhavenCommander
 
 /-!
 # Supported catalog
@@ -48,5 +49,6 @@ open Catalog
     ++ Catalog.marvelSuperHeroesCommanderCards
     ++ Catalog.marCards
     ++ Catalog.secretsOfStrixhavenCards
+    ++ Catalog.secretsOfStrixhavenCommanderCards
 
 end Mtg.Engine

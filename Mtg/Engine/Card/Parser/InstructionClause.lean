@@ -471,7 +471,7 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
         let bl := lower b
         if bl.startsWith "lose " || bl.startsWith "gain " then "you " ++ b
         else if bl.startsWith "loses " || bl.startsWith "gains " || bl.startsWith "discards " || bl.startsWith "draws " ||
-            bl.startsWith "gets " || bl.startsWith "get " then
+            bl.startsWith "gets " || bl.startsWith "get " || bl.startsWith "sacrifice " || bl.startsWith "sacrifices " then
           match ctx1.lastPlayer? with
           | some _ => "that player " ++ b
           | none => b

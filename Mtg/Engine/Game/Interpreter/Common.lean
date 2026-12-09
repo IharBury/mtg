@@ -372,6 +372,7 @@ def resolvePlayPerm (g : Game) (env : EvalEnv) (spec : GrantPlayPermSpec)
     landsAllowed := spec.landsAllowed
     allowLandsWithoutManaCost := spec.landsAllowed && spec.freeCast
     extraGenericCost := spec.extraGenericCost
+    bottomOfLibraryOnGraveyard := spec.bottomOfLibraryOnGraveyard
   }
   (perm, dur)
 
@@ -500,6 +501,25 @@ def applyAfterTokensEnter (g : Game) (env : EvalEnv) (ctx : InterpCtx)
             g.record (GameEvent.designation g.turnNumber (g.snapshot tok)
               (.goaded ctx.controller false) true (cause := cause))
           else g
+        let g :=
+          match mods.mustAttackPlayer? with
+          | some tgtPExpr =>
+            (EvalExpr.evalPlayer g env tgtPExpr).foldl (fun g tgtP =>
+              if g.stillInGame tgtP then
+                g.createEffect (.gameRule (.mustAttackPlayer tok.id tgtP) .untilEndOfTurn)
+                  (cause := some cause)
+              else g) g
+          | none => g
+        let g :=
+          match mods.linkObjects? with
+          | some linkExpr =>
+            let linkedIds := resolveObjectIds g env linkExpr
+            if linkedIds.isEmpty then g
+            else
+              g.changes #[
+                .object tok.id (.leaveTriggerExile linkedIds),
+                .object tok.id (.linkedObjects linkedIds)]
+          | none => g
         let g :=
           match mods.attachTo? with
           | some hostExpr =>

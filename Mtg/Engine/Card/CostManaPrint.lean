@@ -73,6 +73,9 @@ private def renderCountedNoun (cnt : CostCountSpec) (pred : ObjectPred) (isCard 
   | .anyNumber =>
     let noun := renderCostPredNoun pred true isCard ctx
     s!"any number of {noun}"
+  | .oneOrMore =>
+    let noun := renderCostPredNoun pred true isCard ctx
+    s!"one or more {noun}"
   | .totalPowerAtLeast n =>
     let noun := renderCostPredNoun pred true isCard ctx
     s!"any number of {noun} with total power {ToOracle.toOracle { ctx with capitalize := false } n} or more"
@@ -203,6 +206,9 @@ partial def renderCostItem (ctx : PrintCtx) (item : CostItem) : String :=
         | .count (.const n) => s!"{englishNumber n.toNat} {ToOracle.toOracle { ctx with plural := true, capitalize := false } flt}"
         | _ => s!"{predS}"
       s!"unattach {objS} from {fromS}"
+    | .mill (.const 1) => "mill a card"
+    | .mill (.const n) => s!"mill {englishNumber n.toNat} cards"
+    | .mill e => s!"mill {ToOracle.toOracle { ctx with capitalize := false } e} cards"
     | .or choices =>
       let parts := choices.toList.map fun c =>
         match c.items.toList with
@@ -285,6 +291,10 @@ def toClause : SpellRiderSpec → String
     ", and that creature enters with an additional +1/+1 counter on it"
   | .entersWithPlusOneCounters n =>
     s!", and that creature enters with {n} additional +1/+1 counters on it"
+  | .commanderCastCountPlusOneCounters =>
+    ", and that commander enters with a number of additional +1/+1 counters on it equal to the number of times it's been cast from the command zone this game"
+  | .onCommanderCastScryCount =>
+    ", and when you spend this mana to cast your commander, scry X, where X is the number of times it's been cast from the command zone this game"
 
 /-- Standalone sentence for an unrestricted mana rider (CR 106.6). -/
 def toStandaloneSentence : SpellRiderSpec → String
@@ -294,6 +304,10 @@ def toStandaloneSentence : SpellRiderSpec → String
     "If that mana is spent to cast a creature spell, that creature enters with an additional +1/+1 counter on it."
   | .entersWithPlusOneCounters n =>
     s!"If that mana is spent to cast a creature spell, that creature enters with {n} additional +1/+1 counters on it."
+  | .commanderCastCountPlusOneCounters =>
+    "If you spend this mana to cast your commander, it enters with a number of additional +1/+1 counters on it equal to the number of times it's been cast from the command zone this game."
+  | .onCommanderCastScryCount =>
+    "When you spend this mana to cast your commander, scry X, where X is the number of times it's been cast from the command zone this game."
 
 end SpellRiderSpec
 
@@ -306,6 +320,12 @@ def toOracleSentence (r : ManaSpendRestriction) : String :=
   match r with
   | .onlyForSpells .isCommander rs =>
     s!"Spend this mana only to cast your commander{riderText rs}."
+  | .onlyForSpells (.or (.manaValueAtLeast n) .hasXInManaCost) rs =>
+    s!"Spend this mana only to cast spells with mana value {n} or greater or spells with \{X} in their mana costs{riderText rs}."
+  | .onlyForSpells (.manaValueAtLeast n) rs =>
+    s!"Spend this mana only to cast spells with mana value {n} or greater{riderText rs}."
+  | .onlyForSpells .hasXInManaCost rs =>
+    s!"Spend this mana only to cast spells with \{X} in their mana costs{riderText rs}."
   | .onlyForSpells pred rs =>
     let objPhrase :=
       match pred with
@@ -338,6 +358,8 @@ def toOracleSentence (r : ManaSpendRestriction) : String :=
     "This mana can't be spent to cast spells from your hand."
   | .notFromZone z =>
     s!"This mana can't be spent to cast spells from your {z}."
+  | .onlyForCostsWithX =>
+    "Spend this mana only on costs that contain {X}."
 end ManaSpendRestriction
 
 instance : ToOracle ManaPoolPalette where
@@ -604,6 +626,11 @@ def toOracleStr (ctx : PrintCtx) (kw : KeywordAbility) : String :=
     | .devour n => s!"devour {n}"
     | .entwine cost => formatCostKeyword "entwine" cost
     | .casualty n => s!"casualty {n}"
+    | .annihilator n => s!"annihilator {n}"
+    | .echo cost => formatCostKeyword "echo" cost
+    | .encore cost => formatCostKeyword "encore" cost
+    | .backup n => s!"backup {n}"
+    | .bestow cost => formatCostKeyword "bestow" cost
   if ctx.capitalize then capitalizeAscii raw else raw
 
 instance : ToOracle KeywordAbility := ⟨toOracleStr⟩

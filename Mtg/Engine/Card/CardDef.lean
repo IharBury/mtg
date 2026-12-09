@@ -269,6 +269,33 @@ def hasDelve (c : CardDef) : Bool :=
 def hasStorm (c : CardDef) : Bool :=
   KeywordAbility.hasStorm c.keywords
 
+/-- Printed Bestow `CostSpec`, if any (CR 702.103). -/
+def bestowCost? (c : CardDef) : Option CostSpec :=
+  c.keywords.findSome? fun | .bestow cost => some cost | _ => none
+
+/-- Printed Backup counts on `c`, preserving multiplicity (CR 702.165). -/
+def backupCounts (c : CardDef) : Array Nat :=
+  c.keywords.filterMap fun | .backup n => some n | _ => none
+
+/-- True when `c` has Echo (CR 702.30). -/
+def hasEcho (c : CardDef) : Bool :=
+  c.keywords.any fun | .echo _ => true | _ => false
+
+/-- Printed abilities appearing below `Backup` on `c` (CR 702.165c). -/
+def backupFollowingAbilities (c : CardDef) : Array GrantedAbility :=
+  let afterIdx? := c.keywords.findIdx? fun | .backup _ => true | _ => false
+  let kwAfter : Array GrantedAbility :=
+    match afterIdx? with
+    | some idx =>
+      ((c.keywords.extract (idx + 1) c.keywords.size).filter fun
+        | .backup _ => false
+        | _ => true).map .keyword
+    | none => #[]
+  kwAfter ++
+    c.activatedAbilities.map .activated ++
+    c.triggeredAbilities.map .triggered ++
+    c.staticAbilities.map .static
+
 /-- True when `t` is among this card's types. -/
 def hasType (c : CardDef) (t : CardType) : Bool := c.types.any (· == t)
 
@@ -355,11 +382,13 @@ def additionalChoiceCost? (c : CardDef) : Option (Array CostSpec) :=
       | .or choices => some choices
       | _ => none
 
-/-- Color from color indicator, otherwise from mana cost (CR 202.2). -/
+/-- Color from Devoid CDA (CR 702.114a), color indicator, or mana cost (CR 202.2). -/
 def colors (c : CardDef) : ColorSet :=
-  match c.colorIndicator with
-  | some cs => cs
-  | none => c.manaCost.colors
+  if KeywordAbility.hasDevoid c.keywords then ColorSet.empty
+  else
+    match c.colorIndicator with
+    | some cs => cs
+    | none => c.manaCost.colors
 
 /-- Commander color identity of this face: mana cost, color indicator, and
 basic land types (CR 903.4). Does not look at the other face. -/

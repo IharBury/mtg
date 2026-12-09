@@ -79,8 +79,7 @@ def canActivateManaAbility (g : Game) (p : PlayerId) : Bool :=
     | .resolutionChoice q (.castDuringResolution spec) =>
       q == p && !spec.withoutPaying
     | .declareAttackers =>
-      g.activePlayer == p &&
-        (g.livingOpponents p).any (fun opp => g.attackTaxPerCreature opp.id > 0)
+      g.activePlayer == p && g.hasAnyAttackTaxFor p
     | .payWard q _ cost _ =>
       q == p && cost.hasMana
     | _ => false
@@ -193,20 +192,26 @@ def proposedManaSpend (g : Game) (prop : ProposedSpell) : ManaSpend :=
           powerUp := prop.activation.any (·.isPowerUp)
           abilitySourceTypes := g.types src
           abilitySourceSupertypes := g.supertypes src
-          abilitySourceSubtypes := g.subtypes src }
+          abilitySourceSubtypes := g.subtypes src
+          costContainsX := prop.activation.any (·.cost.mana.containsX) || prop.cost.containsX }
       | none =>
         { equip := prop.activation.any (·.isEquip)
-          powerUp := prop.activation.any (·.isPowerUp) }
+          powerUp := prop.activation.any (·.isPowerUp)
+          costContainsX := prop.activation.any (·.cost.mana.containsX) || prop.cost.containsX }
     | .turnFaceUp => {}
     | .spell =>
       match g.findObject? prop.spellId with
       | some o =>
+        let hasX := (g.baseCard o).manaCost.containsX
         { spell := true, fromHand := prop.original.zone == .hand prop.caster
           castFromZone := some prop.original.zone.kind
           supertypes := g.supertypes o
           types := g.types o
           subtypes := g.subtypes o
-          isCommander := o.isCommander || prop.original.isCommander }
+          isCommander := o.isCommander || prop.original.isCommander
+          manaValue := g.objectManaValue o
+          hasXInManaCost := hasX
+          costContainsX := hasX || prop.cost.containsX }
       | none => {}
   g.withSpendAsAnyColor prop.caster base
     (forSource? := if prop.kind == .activatedAbility then prop.sourceId else none)

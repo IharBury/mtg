@@ -421,6 +421,42 @@ def plusOneCounterManaRidersSpentOn (events : Array GameEvent) (spell : ObjectId
       else acc
     | _, _ => acc) 0
 
+/-- Total number of mana units carrying spell rider `rider` spent to cast `spell`
+(CR 106.6 / 106.12; e.g. Opal Palace, Study Hall). -/
+def riderManaUnitCountSpentOn (events : Array GameEvent) (spell : ObjectId)
+    (rider : SpellRiderSpec) : Nat :=
+  let preCast := events.extract 0 (castEventBound events spell)
+  preCast.foldl (fun acc e =>
+    match e.change, e.cause? with
+    | .rules (.player (.manaSpent _ units forObj)), some (.costPayment .mana _ oid?) =>
+      if forObj == some spell || oid? == some spell then
+        acc + (units.filter (·.hasRider rider)).size
+      else acc
+    | .rules (.player (.manaSpent _ units forObj)), _ =>
+      if forObj == some spell then
+        acc + (units.filter (·.hasRider rider)).size
+      else acc
+    | _, _ => acc) 0
+
+/-- Total number of times player `p` has cast their commander from the command zone
+this game (CR 903.8; e.g. Opal Palace, Study Hall). -/
+def commanderCastCountFromCommand (events : Array GameEvent) (p : PlayerId) : Nat :=
+  events.foldl (fun n e =>
+    match e.change with
+    | .rules (.cast (.spellCast spellSnap q .command)) =>
+      if q == p && spellSnap.isCommander then n + 1 else n
+    | _ => n) 0
+
+/-- Total number of additional +1/+1 counters granted by Opal Palace
+(`.commanderCastCountPlusOneCounters`) mana spent to cast commander `spell` owned by `owner`. -/
+def commanderPlusOneRidersSpentOn (events : Array GameEvent) (spell : ObjectId)
+    (owner : PlayerId) (isCommander : Bool) : Nat :=
+  if !isCommander then 0
+  else
+    let units := riderManaUnitCountSpentOn events spell .commanderCastCountPlusOneCounters
+    if units == 0 then 0
+    else units * commanderCastCountFromCommand events owner
+
 /-- Whether mana carrying a `.cantBeCountered` spell rider (e.g. Delighted Halfling)
 was spent to cast `spell` (CR 106.6 / 106.12). -/
 def legendaryManaSpentOn (events : Array GameEvent) (spell : ObjectId) : Bool :=

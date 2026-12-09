@@ -165,6 +165,14 @@ private def markAssimilateLinked (i : Instruction) : Instruction :=
         if let some sas := parseStaticAbilityComp ("This spell costs " ++ restSent) c.name then
           let c' := appendAdditionalCost c ac
           return some (.ok { c' with staticAbilities := c'.staticAbilities ++ sas })
+    if let some (addSent, whenRest) := pSplitFirstCI? norm ". when you do, " then
+      if let some ac := parseAdditionalCostSpec addSent then
+        let copyTrigLine := "When you cast this spell, if this spell's additional cost was paid, " ++ whenRest
+        let copyTrigLine := copyTrigLine.replace "for each creature sacrificed this way" "X times, where X is the number of those exiled cards"
+        let copyTrigLine := copyTrigLine.replace "for each permanent sacrificed this way" "X times, where X is the number of those exiled cards"
+        if let some trs := parseTriggeredAbilityComp copyTrigLine c.name then
+          let c' := appendAdditionalCost c ac
+          return some (.ok { c' with triggeredAbilities := c'.triggeredAbilities ++ trs })
 
   -- 4. CR 715.2b Saga chapter line (`"I — ..."`, `"I, II — ..."`)
   if (parseChapterHeader pre).isSome then
@@ -244,6 +252,7 @@ private def markAssimilateLinked (i : Instruction) : Instruction :=
   if isSpell then
     let looksLikeSpellStatic :=
       bLow.startsWith "this spell costs " ||
+      bLow.startsWith "x can't be greater than " ||
       bLow.startsWith "this spell can't be countered" ||
       bLow.startsWith "this spell can't be copied" ||
       bLow.startsWith "you can't cast this spell" ||
@@ -291,12 +300,45 @@ private def markAssimilateLinked (i : Instruction) : Instruction :=
       return .ok (c, spellParas.push body)
     return .error s!"unrecognized Oracle line on {c.name}: {pre}"
 
+private def parseClassLevelAbility (n : Nat) (body : String) (cardName : String) :
+    Option StaticAbility := Id.run do
+  let pre := body.trimAscii.copy
+  if pre.isEmpty then return none
+  let cond := Condition.thisMatches (.hasDesignation (.classLevel n))
+  let (_, inner) := extractLeadingLabel pre
+  let iLow := pLower inner
+  if !hasTopLevelColon inner && !inner.contains '"' then
+    if let some kws := parseKeywordLine inner then
+      if !kws.isEmpty then
+        return some (.continuous (some cond) StaticAbility.scopeSelf (.grantKeywords kws))
+  if hasTopLevelColon inner then
+    if let some ab := parseActivatedAbilityComp pre cardName then
+      return some (.continuous (some cond) StaticAbility.scopeSelf (.grantActivated #[ab]))
+  if iLow.startsWith "when " || iLow.startsWith "whenever " || iLow.startsWith "at " then
+    if let some trs := parseTriggeredAbilityComp pre cardName then
+      return some (.continuous (some cond) StaticAbility.scopeSelf (.grantTriggered trs))
+  if let some sas := parseStaticAbilityComp pre cardName then
+    return some (.continuous (some cond) StaticAbility.scopeSelf (.grantStatic sas))
+  return none
+
+private def classLevelActivated? (c : CardDef) (prevLen : Nat) : Option Nat :=
+  if h : prevLen < c.activatedAbilities.size then
+    match c.activatedAbilities[c.activatedAbilities.size - 1]'(by omega) |>.effect.body with
+    | .permanent (.setDesignation .this (.classLevel n) true) => some n
+    | _ => none
+  else none
+
 /-- Parse all rules paragraphs of a `CardDef` face using the compositional Stage 2–5
 pipeline. Every paragraph must parse cleanly; unrecognized lines return `.error`. -/
 def parseRulesCompositional (base : CardDef) (rules : List String) : Except String CardDef := Id.run do
   let paras := groupRulesParagraphs rules
   let mut c := base
   let isSpell := c.isInstantOrSorcery
+  let hasExplicitLevelLabels := paras.any fun p =>
+    match (extractLeadingLabel p.trimAscii.copy).1 with
+    | some (.classLevel _) => true
+    | _ => false
+  let mut curClassLevel : Option Nat := none
 
   -- Group consecutive pure one-shot spell paragraphs on Instants/Sorceries that share
   -- discourse anaphora (`"Exile target creature."` / `"Its controller..."`) when needed,
@@ -312,8 +354,40 @@ def parseRulesCompositional (base : CardDef) (rules : List String) : Except Stri
       | none => .error s!"unrecognized spell text on {card.name}: {joined}"
 
   for para in paras do
+    let pre := para.trimAscii.copy
+    if pre.startsWith "//Level_" && pre.endsWith "//" then
+      let mid := ((pre.drop 8).copy.dropEnd 2).copy
+      if let some n := mid.toNat? then
+        if !hasExplicitLevelLabels then curClassLevel := some n
+      continue
+    let (lbl?, body) := extractLeadingLabel pre
+    if let some (.classLevel n) := lbl? then
+      match parseClassLevelAbility n body c.name with
+      | some sa => c := { c with staticAbilities := c.staticAbilities.push sa }
+      | none => return .error s!"unrecognized Oracle line on {c.name}: {pre}"
+      continue
+    let isLevelUpLine : Bool :=
+      if hasTopLevelColon body then
+        match splitTopLevelColon body with
+        | some (_, rhs) =>
+          let rLow := pLower (pClean rhs)
+          (pDropPrefixCI? rLow "level ").isSome
+        | none => false
+      else false
+    if !hasExplicitLevelLabels && !isLevelUpLine then
+      if let some lvl := curClassLevel then
+        match parseClassLevelAbility lvl pre c.name with
+        | some sa =>
+          c := { c with staticAbilities := c.staticAbilities.push sa }
+          continue
+        | none => return .error s!"unrecognized Oracle line on {c.name}: {pre}"
+    let prevActLen := c.activatedAbilities.size
     match classifyRulesParaStep isSpell c spellParas para with
-    | .ok (c', sp') => c := c'; spellParas := sp'
+    | .ok (c', sp') =>
+      c := c'; spellParas := sp'
+      if !hasExplicitLevelLabels then
+        if let some n := classLevelActivated? c prevActLen then
+          curClassLevel := some n
     | .error err => return .error err
 
   match flushSpell c spellParas with
@@ -338,15 +412,16 @@ def parseRulesCompositional (base : CardDef) (rules : List String) : Except Stri
     | .oneOf (.colorsAmong (.linkedExile .this)) _ => true
     | .colorAmong (.colorsAmong (.linkedExile .this)) _ => true
     | _ => false
-  let instrMentionsLinkedExile (i : Instruction) : Bool :=
+  let effectMentionsLinkedExile (eff : Effect) : Bool :=
     ({ expr := {
         shortCircuit := id
         onObjectExpr := fun o acc => acc || match o with | .linkedExile .this => true | _ => false
+        onObjectPred := fun p acc => acc || p == .isKind .exiledWithSource
       }
        onInstruction := fun instr acc => acc || match instr with
         | .player (.addMana _ mp) => manaMentionsLinkedExile mp
         | _ => false
-    } : AstFold Bool).foldInstruction false i
+    } : AstFold Bool).foldEffect false eff
   let staticMentionsLinkedExile (sa : StaticAbility) : Bool :=
     match sa with
     | .ruleModifying _ (.play (.mayPlayFrom _ .exile _ _ true ..)) => true
@@ -354,11 +429,12 @@ def parseRulesCompositional (base : CardDef) (rules : List String) : Except Stri
       ({ expr := {
           shortCircuit := id
           onObjectExpr := fun o acc => acc || match o with | .linkedExile .this => true | _ => false
+          onObjectPred := fun p acc => acc || p == .isKind .exiledWithSource
         } } : AstFold Bool).foldStaticAbility false sa
   let hasLinkedExileRef :=
     c.staticAbilities.any staticMentionsLinkedExile ||
-    c.triggeredAbilities.any (fun tr => instrMentionsLinkedExile tr.effect.body) ||
-    c.activatedAbilities.any (fun ab => instrMentionsLinkedExile ab.effect.body)
+    c.triggeredAbilities.any (fun tr => effectMentionsLinkedExile tr.effect) ||
+    c.activatedAbilities.any (fun ab => effectMentionsLinkedExile ab.effect)
   if hasLinkedExileRef then
     let markExileLinked : Instruction → Instruction :=
       ({ onInstrPost := fun

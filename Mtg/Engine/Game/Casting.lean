@@ -122,6 +122,31 @@ def spellWebSlingingCost? (kwFace : CardDef) : Option CostSpec :=
     | .webSlinging cs => some cs
     | _ => none
 
+/-- Printed or granted Bestow alternative cost on `kwFace`, if any (CR 702.103a). -/
+def spellBestowCost? (kwFace : CardDef) : Option CostSpec :=
+  kwFace.keywords.findSome? fun
+    | .bestow cs => some cs
+    | _ => none
+
+/-- Upper bound on the value chosen for `{X}` on `obj` from any `StaticPlayRule.maxXValue`
+(e.g. Open the Way: "X can't be greater than the number of players in the game"). -/
+def maxXForSpell? (g : Game) (p : PlayerId) (obj : GameObject) : Option Nat :=
+  let env : EvalEnv := { controller := p, sourceId := some obj.id }
+  (g.staticAbilities obj).foldl (fun acc ab =>
+    match ab with
+    | .ruleModifying cond? rm =>
+      if cond?.all (EvalExpr.evalCondition g env) then
+        rm.flatten.foldl (fun a r =>
+          match r with
+          | .play (.maxXValue limExpr) =>
+            let lim := (EvalExpr.evalValue g env limExpr).toNat
+            match a with
+            | none => some lim
+            | some prev => some (min prev lim)
+          | _ => a) acc
+      else acc
+    | _ => acc) none
+
 /-- True when `p` currently can't gain life or their life total can't change
 (CR 119.7 / Invigorate Ruling 2449). -/
 def playerCantGainLife (g : Game) (p : PlayerId) : Bool :=
@@ -138,12 +163,14 @@ def playerCantGainLife (g : Game) (p : PlayerId) : Bool :=
                 EvalExpr.matchesPlayerFilter g env who p
             | _ => false
 
-/-- Optional `"sacrifice any number of ..."` additional cost predicate on `face`, if any (e.g. Dargo). -/
+/-- Optional `"sacrifice any number of ..."` or `"sacrifice one or more ..."` additional cost
+predicate on `face`, if any (e.g. Dargo, Plumb the Forbidden). -/
 def optionalSacrificeAnyPred? (face : CardDef) : Option ObjectPred :=
   face.additionalCosts.findSome? fun ac =>
     if ac.optional then
       ac.cost.items.findSome? fun
         | .sacrifice .anyNumber (.filter pred) => some pred
+        | .sacrifice .oneOrMore (.filter pred) => some pred
         | _ => none
     else none
 
@@ -331,8 +358,13 @@ def legalGraveyardCastOptions (g : Game) (p : PlayerId) (o : GameObject) (rawFac
       out := out.push (.mayhem cs)
   for cs in g.selfGraveyardExtraCosts p o rawFace do
     let needsDisc := cs.items.any fun | .discard .. => true | _ => false
-    if (!needsDisc || (g.discardableHandIds p).any (· != o.id)) && g.canPayLife p cs.payLife then
+    let discPred? := discardPredOfCostSpec? cs
+    if (!needsDisc || !(g.discardableHandIdsMatching p discPred? (some o.id)).isEmpty) &&
+        g.canPayLife p cs.payLife then
       out := out.push (.selfGraveyardExtra cs)
+  for cs in g.selfGraveyardAltCosts p o rawFace do
+    if g.canPayStaticAltCostNonMana p o.id cs then
+      out := out.push (.selfGraveyardAlt cs)
   return out
 
 /-- True when `face` has Suspend and no printed mana cost (CR 118.6 / 702.62a),
@@ -521,12 +553,16 @@ def canPayAnnouncedAdditional (g : Game) (p : PlayerId) (o : GameObject)
   -- CR 106.6: pure `ManaSpend` for this spell — Elf, instant/sorcery, Hero,
   -- Villain, and artifact-spell mana may pay; creature-source mana pays only
   -- activated abilities, never a spell (MSH 75).
+  let hasX := (g.baseCard o).manaCost.containsX
   let spend : ManaSpend :=
     g.withSpendAsAnyColor p
       { spell := true, fromHand := o.zone == .hand p
         castFromZone := some o.zone.kind
         supertypes := g.supertypes o, types := g.types o, subtypes := g.subtypes o
-        isCommander := o.isCommander }
+        isCommander := o.isCommander
+        manaValue := g.objectManaValue o
+        hasXInManaCost := hasX
+        costContainsX := hasX }
   g.canPayAnnouncedAdditionalWith p o (fun _ _ cost => available.canPay cost spend)
     (origPerm := origPerm) (explicitAltCost := explicitAltCost)
     (flashback := flashback) (useImplicitPermissions := useImplicitPermissions)
@@ -761,6 +797,28 @@ def proposalCanChooseWebSlinging (g : Game) (prop : ProposedSpell) : Bool :=
           (g.proposalAltCleanPerm? prop { rawFace with manaCost := cs.mana }).isSome
         | none => false
 
+/-- Whether `prop` may legally offer choosing Bestow at CR 601.2b (CR 702.103a–b / 118.9a).
+Requires a legal creature target for the resulting bestowed Aura spell. -/
+def proposalCanChooseBestow (g : Game) (prop : ProposedSpell) : Bool :=
+  !prop.bestowAnnounced && prop.chosenAltCast.isNone &&
+    prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone &&
+    !GameEvent.castWithFlashback g.events prop.spellId &&
+    (prop.origPerm.bind (·.prepareSource)).isNone &&
+    !g.isForcedWithoutManaCostProposal prop &&
+    match g.findObject? prop.spellId with
+    | none => false
+    | some spell =>
+      !spell.isAdventureSpell &&
+        let rawFace := g.baseCard spell
+        let kwFace := { rawFace with keywords := g.proposedSpellKeywords prop spell }
+        match spellBestowCost? kwFace with
+        | some cs =>
+          let bestowObj := { spell with status := { spell.status with bestowed := true } }
+          !(g.legalAuraTargetsOf prop.caster bestowObj).isEmpty &&
+            (g.proposalAltCleanPerm? prop { rawFace with manaCost := cs.mana }).isSome &&
+            g.canPayStaticAltCostNonMana prop.caster prop.spellId cs
+        | none => false
+
 /-- Total mana from all announced optional/repeatable additional costs on `prop`
 (`additionalGeneric`, `kicker`, `multikicker`, `squad`, and `replicate`). -/
 def announcedExtraManaCost (prop : ProposedSpell) (kwFace : CardDef) : ManaCost :=
@@ -866,6 +924,18 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
         (explicitAltCost := true)
         (useImplicitPermissions := false)
     (impFace, cost)
+  | some .bestow =>
+    let altMana := (prop.altCostSpec?.map (·.mana)).getD ManaCost.empty
+    let altFace : CardDef := { rawFace with manaCost := altMana }
+    let bestowObj : GameObject :=
+      { basePreSpell with status := { basePreSpell.status with bestowed := true } }
+    let cost :=
+      g.playManaCost bestowObj altFace totalExtra
+        (origPerm := effPerm)
+        (flashback := some isFb)
+        (explicitAltCost := true)
+        (useImplicitPermissions := false)
+    (altFace, cost)
   | some .costSpec | some .evoke | some .escape | some .overload | some .freeColorless | some .webSlinging | some .mayhem =>
     let altMana := (prop.altCostSpec?.map (·.mana)).getD ManaCost.empty
     let altFace : CardDef := { rawFace with manaCost := altMana }
@@ -1147,8 +1217,9 @@ def lockInTargetCostReduction (g : Game) : Game :=
       if targets.isEmpty then g
       else
         let isSpell := prop.kind == .spell
-        let (nSpellTargetRed, nSpellTargetManaReds, nSpellTargetInc) : Nat × Array ManaCost × Nat :=
-          if !isSpell then (0, #[], 0)
+        let (nSpellTargetRed, nSpellTargetManaReds, nSpellTargetInc, nSpellTargetManaIncs) :
+            Nat × Array ManaCost × Nat × Array ManaCost :=
+          if !isSpell then (0, #[], 0, #[])
           else
             let faceStatics := g.staticAbilities spell
             let spellEnv : EvalEnv :=
@@ -1156,24 +1227,30 @@ def lockInTargetCostReduction (g : Game) : Game :=
                 sourceId := some spell.id
                 targetSlots := targets.map (fun t => #[t])
                 chosenX := spell.chosenX.getD 0 }
-            faceStatics.foldl (fun (redAcc, manaRedAcc, incAcc) ab =>
+            faceStatics.foldl (fun (redAcc, manaRedAcc, incAcc, manaIncAcc) ab =>
               match ab with
               | .costModifier cond? .thisSpell (.reduceGeneric amt) =>
                 if (cond?.any Condition.mentionsTarget || amt.mentionsTarget) &&
                     cond?.all (EvalExpr.evalCondition g spellEnv) then
-                  (redAcc + (EvalExpr.evalValue g spellEnv amt).toNat, manaRedAcc, incAcc)
-                else (redAcc, manaRedAcc, incAcc)
+                  (redAcc + (EvalExpr.evalValue g spellEnv amt).toNat, manaRedAcc, incAcc, manaIncAcc)
+                else (redAcc, manaRedAcc, incAcc, manaIncAcc)
               | .costModifier cond? .thisSpell (.reduceMana mc) =>
                 if cond?.any Condition.mentionsTarget &&
                     cond?.all (EvalExpr.evalCondition g spellEnv) then
-                  (redAcc, manaRedAcc.push mc, incAcc)
-                else (redAcc, manaRedAcc, incAcc)
+                  (redAcc, manaRedAcc.push mc, incAcc, manaIncAcc)
+                else (redAcc, manaRedAcc, incAcc, manaIncAcc)
               | .costModifier cond? .thisSpell (.increaseGeneric amt) =>
                 if (cond?.any Condition.mentionsTarget || amt.mentionsTarget) &&
                     cond?.all (EvalExpr.evalCondition g spellEnv) then
-                  (redAcc, manaRedAcc, incAcc + (EvalExpr.evalValue g spellEnv amt).toNat)
-                else (redAcc, manaRedAcc, incAcc)
-              | _ => (redAcc, manaRedAcc, incAcc)) (0, #[], 0)
+                  (redAcc, manaRedAcc, incAcc + (EvalExpr.evalValue g spellEnv amt).toNat, manaIncAcc)
+                else (redAcc, manaRedAcc, incAcc, manaIncAcc)
+              | .costModifier cond? .thisSpell (.increaseManaPerExtraTarget mc) =>
+                if targets.size > 1 && cond?.all (EvalExpr.evalCondition g spellEnv) then
+                  let extra := targets.size - 1
+                  let repeated : ManaCost := { symbols := Array.flatten (Array.replicate extra mc.symbols) }
+                  (redAcc, manaRedAcc, incAcc, manaIncAcc.push repeated)
+                else (redAcc, manaRedAcc, incAcc, manaIncAcc)
+              | _ => (redAcc, manaRedAcc, incAcc, manaIncAcc)) (0, #[], 0, #[])
         let nActTarget :=
           match prop.activation with
           | some ab =>
@@ -1206,11 +1283,12 @@ def lockInTargetCostReduction (g : Game) : Game :=
             | none => 0
           | _, _ => 0
         let g :=
-          if nSpellTargetInc == 0 then g
+          if nSpellTargetInc == 0 && nSpellTargetManaIncs.isEmpty then g
           else
-            -- CR 601.2f: apply target-based cost increases (e.g. Fireball) BEFORE reductions.
+            -- CR 601.2f: apply target-based cost increases (e.g. Fireball, Strive/Twinflame) BEFORE reductions.
+            let extraInc := nSpellTargetManaIncs.foldl ManaCost.addCost (ManaCost.ofGeneric nSpellTargetInc)
             let (_, recomputed) := prop.effectiveFaceAndCost g spell
-              (extraIncrease := ManaCost.ofGeneric nSpellTargetInc)
+              (extraIncrease := extraInc)
             g.changeProposal (.cost recomputed)
         let g := nSpellTargetManaReds.foldl (fun g mc => g.changeProposal (.reduceCostBy mc)) g
         let nRed := nSpellTargetRed + nActTarget + nEquip

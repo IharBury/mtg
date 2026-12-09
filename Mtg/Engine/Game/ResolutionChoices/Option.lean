@@ -34,7 +34,7 @@ namespace Game
       let hasBranch := g.topInterp?.any fun st =>
         match st.stack.back? with
         | some (.chooseBranch ..) | some (.afterLibraryTopBottom ..)
-        | some (.councilsDilemmaVote ..) => true
+        | some (.councilsDilemmaVote ..) | some (.afterFaceDownFaceUpPileChoice ..) => true
         | _ => false
       if hasBranch then
         return (g.deliverModeChoice idx).finishResolutionChoice
@@ -67,7 +67,10 @@ namespace Game
         let sorted := picked.qsort (· < ·)
         let g := g.record (GameEvent.announced g.turnNumber obj.id (modes := sorted))
         let g := g.record (GameEvent.facedDilemma g.turnNumber p (source? := some obj.id))
-        match combineTriggerModes (modes.map (fun m => g.expandEachOpponentEffect p m (some obj.id) (sourceId := obj.sourceId))) sorted with
+        let distinctTgts :=
+          (obj.triggeredAbility.bind (·.modalSpec?) |>.orElse (fun _ => obj.abilityEffect.bind (·.modalSpec?))).any
+            (·.distinctTargetsAcrossModes)
+        match combineTriggerModes (modes.map (fun m => g.expandEachOpponentEffect p m (some obj.id) (sourceId := obj.sourceId))) sorted (distinctTargets := distinctTgts) with
         | none => g.finishResolutionChoice
         | some eff =>
           let g := g.changeObject obj.id (.abilityEffect (some eff))
@@ -103,7 +106,10 @@ namespace Game
     | .decline =>
       let some obj := g.findObject? objId | return g.finishResolutionChoice
       let modes := g.triggerModesOf obj
-      if chosen.size ≥ minTotal then
+      let isOptModal :=
+        (obj.triggeredAbility.bind (·.modalSpec?) |>.orElse (fun _ => obj.abilityEffect.bind (·.modalSpec?))).any
+          (·.optional)
+      if chosen.size ≥ minTotal || (chosen.isEmpty && isOptModal) then
         return commitModes g obj modes chosen
       else
         let choosableLeft :=
@@ -378,6 +384,31 @@ namespace Game
         if kinds.all (fun k => o.status.counterCount k == 0) then return g.finishResolutionChoice
         else throw "Choose a counter kind"
       | _ => throw "Choose a counter kind"
+    | .moveCountersTo destId kind maxCount cause =>
+      let some src := g.findObject? targetId | return g.finishResolutionChoice
+      let some dst := g.findObject? destId | return g.finishResolutionChoice
+      if !src.isOnBattlefield || !dst.isOnBattlefield then return g.finishResolutionChoice
+      let avail := min maxCount (src.status.counterCount kind)
+      match answer with
+      | .decline =>
+        return g.finishResolutionChoice
+      | .mode n =>
+        if n > avail then
+          throw s!"Cannot move more than {avail} {kind.oracleName} counter(s)"
+        if n == 0 then
+          return g.finishResolutionChoice
+        let g := g.recordRemoveCounters src.id kind n (byPlayer := some p) (cause := some cause)
+        let g :=
+          if g.sbaPaused then
+            g.chainTask (.interp {
+              ctx := { controller := p }, queue := #[],
+              stack := #[.afterMoveCountersPut dst.id #[(kind, n)] cause] })
+          else if kind == .plusOnePlusOne then
+            g.addPlusOnePlusOneTo dst n (byPlayer := some p) (cause := some cause)
+          else
+            g.putCountersDeferredLog dst.id kind n (some p) .isPutOn (cause := some cause)
+        return g.finishResolutionChoice
+      | _ => throw s!"Choose 0 to {avail} {kind.oracleName} counter(s) to move, or decline"
   | _ => return g
 
 @[noinline] private def answerChooseOptionCombatAssist (g : Game) (p : PlayerId)
@@ -618,12 +649,20 @@ namespace Game
 
 @[noinline] private def applyGyCastNormalStatic (g : Game) (p : PlayerId)
     (prop : ProposedSpell) (spell : GameObject) : Except String Game := do
+  let checkGyObj := if spell.isAdventureSpell then { prop.original with printed := g.baseCard spell } else prop.original
+  let (onceSrc?, grantDie?) := (g.staticPlayFromZoneGrants? p checkGyObj .graveyard).getD (none, none)
   let prop' : ProposedSpell :=
-    { prop with gyCastAnnounced := true, gyCastOptions := #[] }
+    { prop with
+      gyCastAnnounced := true
+      gyCastOptions := #[]
+      staticGyOnceSourceId? := onceSrc?
+      grantDieExileGainLife? := grantDie? }
   let (_, newCost) := prop'.effectiveFaceAndCost g spell
   let g := g.changes #[
     .pending .none,
     .proposal (.gyCastAnnounced true),
+    .proposal (.staticGyOnceSourceId onceSrc?),
+    .proposal (.grantDieExileGainLife grantDie?),
     .proposal (.cost newCost)]
   let g := g.logMsg s!"{g.playerName p} chooses to cast {g.name spell} from their graveyard (CR 601.2b)"
   return g.advanceProposalWindow .entry
@@ -724,8 +763,9 @@ namespace Game
 @[noinline] private def applyGyCastSelfExtra (g : Game) (p : PlayerId)
     (prop : ProposedSpell) (spell : GameObject) (cs : CostSpec) : Except String Game := do
   let needsDisc := cs.items.any fun | .discard .. => true | _ => false
-  if needsDisc && (g.discardableHandIds p).isEmpty then
-    throw s!"{g.name spell} requires discarding a card"
+  let discPred? := discardPredOfCostSpec? cs
+  if needsDisc && (g.discardableHandIdsMatching p discPred?).isEmpty then
+    throw s!"{g.name spell} requires discarding a matching card"
   if !g.canPayLife p cs.payLife then
     throw s!"{g.playerName p} cannot pay {cs.toNotation}"
   let prop' : ProposedSpell :=
@@ -733,15 +773,44 @@ namespace Game
       gyCastAnnounced := true
       gyCastOptions := #[]
       needsDiscardCard := prop.needsDiscardCard || needsDisc
+      discardCardPred? := discPred? <|> prop.discardCardPred?
       payLife := cs.payLife }
   let (_, newCost) := prop'.effectiveFaceAndCost g spell
   let g := g.changes #[
     .pending .none,
     .proposal (.gyCastAnnounced true),
     .proposal (.needsDiscardCard (prop.needsDiscardCard || needsDisc)),
+    .proposal (.discardCardPred (discPred? <|> prop.discardCardPred?)),
     .proposal (.payLife cs.payLife),
     .proposal (.cost newCost)]
   let g := g.logMsg s!"{g.playerName p} casts {g.name spell} from their graveyard (CR 601.2b)"
+  return g.advanceProposalWindow .entry
+
+@[noinline] private def applyGyCastSelfAlt (g : Game) (p : PlayerId)
+    (prop : ProposedSpell) (spell : GameObject) (cs : CostSpec) : Except String Game := do
+  if !g.canPayStaticAltCostNonMana p prop.spellId cs then
+    throw s!"{g.playerName p} cannot pay {cs.toNotation}"
+  let spell' := (g.findObject? prop.spellId).getD spell
+  let prop' : ProposedSpell :=
+    { prop with
+      gyCastAnnounced := true
+      gyCastOptions := #[]
+      chosenAltCast := some .costSpec
+      altCostAnnounced := true
+      altCostSpec? := some cs
+      payLife := cs.payLife
+      alternativeCost := true }
+  let (_, newCost) := prop'.effectiveFaceAndCost g spell'
+  let g := g.changes #[
+    .pending .none,
+    .proposal (.gyCastAnnounced true),
+    .proposal (.chosenAltCast (some .costSpec)),
+    .proposal (.altCostAnnounced true),
+    .proposal (.altCostSpec (some cs)),
+    .proposal (.payLife cs.payLife),
+    .proposal (.alternativeCost true),
+    .proposal (.cost newCost)]
+  let g := g.logMsg s!"{g.playerName p} casts {g.name spell} from their graveyard for {cs.toNotation} (CR 601.2b)"
   return g.advanceProposalWindow .entry
 
 @[noinline] private def answerChooseOptionGyCast (g : Game) (p : PlayerId)
@@ -758,6 +827,7 @@ namespace Game
     | .escape cs => applyGyCastEscape g p prop spell rawFace cs
     | .mayhem cs => applyGyCastMayhem g p prop spell cs
     | .selfGraveyardExtra cs => applyGyCastSelfExtra g p prop spell cs
+    | .selfGraveyardAlt cs => applyGyCastSelfAlt g p prop spell cs
   | _ => throw "Choose how to cast the spell from your graveyard (mode)"
 
 /-- Handle `ResolutionChoice.chooseOption`. -/

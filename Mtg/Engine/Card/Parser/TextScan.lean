@@ -1373,7 +1373,7 @@ def isSelfObjectPhrase (raw : String) : Bool :=
   | "~" | "this" | "it" | "this permanent" | "this creature" | "this artifact"
   | "this enchantment" | "this land" | "this planeswalker" | "this equipment"
   | "this vehicle" | "this spacecraft" | "this aura" | "this card" | "this spell"
-  | "this saga" | "this case" | "this token" | "this tokens" | "this emblem" => true
+  | "this saga" | "this case" | "this class" | "this token" | "this tokens" | "this emblem" => true
   | _ => false
 
 /-- Extract the first `{N}` generic mana amount in `s`, if any, via byte scanning. -/

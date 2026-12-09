@@ -284,7 +284,8 @@ private theorem eraseCounterEventIdx_zone (o : GameObject) (k : CounterKind) :
     | some i =>
       have hi : i < g.objects.size := findEventObjectIdx?_lt g attachment.id i h
       let o := g.objects[i]
-      g.setObjectAt i { o with attachedTo := none, attachedEventIdx := none } hi rfl rfl
+      let st := if o.status.bestowed then { o.status with bestowed := false } else o.status
+      g.setObjectAt i { o with status := st, attachedTo := none, attachedEventIdx := none } hi rfl rfl
     | none => g
   | .attachedToPlayer attachment pl _ _ =>
     match h : findEventObjectIdx? g attachment.id with
@@ -350,6 +351,8 @@ private theorem eraseCounterEventIdx_zone (o : GameObject) (k : CounterKind) :
     let evIdx := if gained then evIdx?.orElse (fun _ => st.suspectedEventIdx) else none
     { st with suspected := gained, suspectedEventIdx := evIdx }
   | .monstrous => { st with monstrous := gained }
+  | .classLevel lvl => { st with classLevel := if gained then max st.classLevel lvl else 1 }
+  | .echoUnpaid => { st with echoUnpaid := gained }
   | .ringBearer => st
 
 @[noinline] def applyPermanentDesignationEvent (g : Game) (object : EventObject)

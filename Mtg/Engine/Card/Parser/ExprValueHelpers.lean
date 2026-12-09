@@ -34,10 +34,17 @@ def exactValueMap : Std.HashMap String ValueExpr :=
     ("the number of counters modified this way", .stepMetric .countersChanged ⟨0⟩),
     ("the total power of creatures affected this way", .stepMetric .sumPower ⟨0⟩),
     ("the result", .stepMetric .dieResult ⟨0⟩),
+    ("the sacrificed creature's power", .objectStat .power .costPaidObjects),
+    ("sacrificed creature's power", .objectStat .power .costPaidObjects),
+    ("those exiled cards's power", .objectStat .power .costPaidObjects),
     ("the sacrificed creature's mana value", .objectStat .manaValue .costPaidObjects),
     ("sacrificed creature's mana value", .objectStat .manaValue .costPaidObjects),
     ("those exiled cards's mana value", .objectStat .manaValue .costPaidObjects),
     ("the number of those exiled cards", .aggregate .count .one .costPaidObjects),
+    ("the number of colors in your commanders' color identity", .playerMetric .commanderColorIdentityCount .you),
+    ("the number of colors in your commander's color identity", .playerMetric .commanderColorIdentityCount .you),
+    ("the number of players in the game", .playerMetric .one (.matching .anyPlayer .any)),
+    ("the number of players", .playerMetric .one (.matching .anyPlayer .any)),
     ("the chosen number", .chosenNumberOnSource),
     ("the number of lands you've played this turn", .playerMetric .landsPlayedThisTurn .you),
     ("the number of spells you've cast this turn", .playerMetric .spellsCastThisTurn .you),
@@ -209,6 +216,16 @@ def exactValueMap : Std.HashMap String ValueExpr :=
     if let some whoStr := dropSuffixCI? rest " lost this turn" then
       if let some who := parsePlayerExpr? whoStr then
         return some (.playerMetric .lifeLostThisTurn who)
+  if let some rest := (sl.dropPrefixLow? "the number of times ").orElse
+      (fun _ => sl.dropPrefixLow? "for each time ") then
+    if let some whoPre := (dropSuffixCI? rest " cast their commander from the command zone this game").orElse
+        (fun _ => (dropSuffixCI? rest "'ve cast a commander from the command zone this game").orElse
+          (fun _ => dropSuffixCI? rest " cast a commander from the command zone this game")) then
+      if let some who := parsePlayerExpr? whoPre then
+        return some (.playerMetric .commanderCastCount who)
+  if let some objStr := sl.dropPrefixLow? "the value of x of " then
+    if let some obj := parseObj objStr then
+      return some (.spellChosenX obj)
   return none
 
 @[noinline] private def parseValueAggregateAndCounterA? (parseObj : String → Option ObjectExpr)
@@ -306,6 +323,30 @@ def exactValueMap : Std.HashMap String ValueExpr :=
       match parseObj predRaw with
       | some (.inZones _ pred) =>
         return some (.countSacrificedThisTurn .you pred exclCost)
+      | _ => pure ()
+    if let some preEnt := (dropSuffixCI? rest " you had enter the battlefield under your control this turn").orElse
+        (fun _ => (dropSuffixCI? rest " that entered the battlefield under your control this turn").orElse
+          (fun _ => dropSuffixCI? rest " that entered under your control this turn")) then
+      match parseObj preEnt with
+      | some (.inZones _ pred) =>
+        return some (.countTurnEvents .enteredBattlefield .you pred)
+      | _ => pure ()
+    if let some preEnt := (dropSuffixCI? rest " that entered the battlefield this turn").orElse
+        (fun _ => dropSuffixCI? rest " that entered this turn") then
+      match parseObj preEnt with
+      | some (.inZones _ pred) =>
+        return some (.countTurnEvents .enteredBattlefield .any pred)
+      | _ => pure ()
+    if let some preDied := (dropSuffixCI? rest " that died under your control this turn").orElse
+        (fun _ => dropSuffixCI? rest " you controlled that died this turn") then
+      match parseObj preDied with
+      | some (.inZones _ pred) =>
+        return some (.countTurnEvents .died .you pred)
+      | _ => pure ()
+    if let some preDied := dropSuffixCI? rest " that died this turn" then
+      match parseObj preDied with
+      | some (.inZones _ pred) =>
+        return some (.countTurnEvents .died .any pred)
       | _ => pure ()
   if let some rest := sl.dropPrefixLow? "the number of " then
     return (parseObj rest).map fun objs => .aggregate .count .one objs

@@ -128,12 +128,38 @@ def finishSagaFinalChapter (g : Game) (controller : PlayerId)
   | none => g
   | some tom => g.logMsg s!"{g.name tom}'s last ability triggers"
 
+/-- Serra Paragon triggered ability granted to a land/permanent played from graveyard. -/
+def serraParagonDieTrigger (gainLife : Nat) : TriggeredAbility :=
+  { word := .when
+    pattern := .zoneChange (.sameAs .this) .battlefield .graveyard
+    effect := {
+      body := .seq #[
+        .moveZone .triggerSubject .exile .exile {},
+        .life (.gain .you (.const gainLife))
+      ]
+    } }
+
 /-- Resolve an Aura spell, attaching it (CR 303.4 / 608.3c) or putting it into
-the graveyard when its target is illegal (CR 608.2b / 608.3b). -/
+the graveyard when its target is illegal (CR 608.2b / 608.3b / 702.103e). -/
 def resolveAuraSpell (g : Game) (entry : StackEntry) (obj : GameObject) : Game :=
   let finishCause := some (EventCause.gameRule .permanentSpellResolved)
   let toGraveyard (g : Game) : Game :=
-    if obj.isCopy then
+    if obj.status.bestowed then
+      -- CR 702.103e: If a bestowed Aura spell's target is illegal on resolution, it stops being
+      -- an Aura and enters the battlefield as an enchantment creature instead of going to graveyard.
+      let g := g.change (.object obj.id (.bestowed false))
+      let (g, newId) := g.putOntoBattlefield obj.id entry.controller
+        (verb := some .resolve) (actor := some entry.controller) (cause := finishCause)
+      if let .chooseReplacement .. := g.pending then
+        g.chainWork (.afterLastPermanentEnters (some obj.id))
+      else
+        match g.findObject? newId with
+        | some o =>
+          if o.isOnBattlefield then
+            (g.logMsg s!"{g.name o} enters the battlefield as a creature (CR 702.103e)").afterPermanentEnters o
+          else g
+        | none => g
+    else if obj.isCopy then
       (g.ceaseToExist obj.id (cause := some (.stateBased .copyOutsideStackOrBf))).logMsg
         s!"{g.name obj} ceases to exist (illegal Aura target, CR 704.5e)"
     else

@@ -21,7 +21,10 @@ Edition (MBC) live in `Mtg.Engine.Catalog.MysteryBoosterCommander`. Cards from
 Mystery Booster Commander Edition (Acorn) (MBA) live in
 `Mtg.Engine.Catalog.MysteryBoosterCommanderAcorn`. Cards from Special Guests
 (SPG) live in `Mtg.Engine.Catalog.SpecialGuests`. Cards from Secret Lair Drop:
-The Zeta Set (SLZ) live in `Mtg.Engine.Catalog.TheZetaSet`.
+The Zeta Set (SLZ) live in `Mtg.Engine.Catalog.TheZetaSet`. Cards from Secrets
+of Strixhaven (SOS) live in `Mtg.Engine.Catalog.SecretsOfStrixhaven`. Cards
+from Secrets of Strixhaven Commander (SOC) live in
+`Mtg.Engine.Catalog.SecretsOfStrixhavenCommander`.
 Catalog Oracle text follows official Gatherer Oracle text; when Scryfall does
 not match Gatherer, Gatherer is authoritative.
 Decklists that use them live in `Mtg.Demo`.

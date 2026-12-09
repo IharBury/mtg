@@ -135,7 +135,16 @@ inductive PlayerMetric where
   | startingDeckSize
   | startingLife
   | commanderCastCount
+  | commanderColorIdentityCount
   | counterCount (kind : CounterKind)
+deriving DecidableEq, Inhabited, BEq
+
+/-- Kind of turn event counted by `ValueExpr.countTurnEvents`. -/
+inductive TurnEventCountKind where
+  /-- Permanents that entered the battlefield under matching player's control this turn (even if they later left). -/
+  | enteredBattlefield
+  /-- Permanents that were put into a graveyard from the battlefield (under matching player's control) this turn. -/
+  | died
 deriving DecidableEq, Inhabited, BEq
 
 /-- Multiplicity kind queried by `ValueExpr.castCount` (CR 700.2 / 702.33c / 702.40 / 702.56 / 702.157). -/
@@ -322,6 +331,14 @@ inductive SimpleKeyword where
   /-- CR 702.192: First time a spell you control with this name resolves, create a recurring
   precombat-main delayed trigger to copy and cast it free; then exile this spell. -/
   | paradigm
+  /-- CR 702.118: This creature can't be blocked by creatures with greater power. -/
+  | skulk
+  /-- CR 702.114: CDA — This card has no color (in all zones). -/
+  | devoid
+  /-- CR 702.69: When you cast this spell, copy it for each permanent put into a graveyard from the battlefield this turn. -/
+  | gravestorm
+  /-- CR 702.81: You may cast this card from your graveyard by discarding a land card in addition to paying its other costs. -/
+  | retrace
 deriving DecidableEq, Inhabited, BEq
 
 namespace SimpleKeyword
@@ -373,6 +390,10 @@ def oracleName : SimpleKeyword → String
   | .spree => "spree"
   | .increment => "increment"
   | .paradigm => "paradigm"
+  | .skulk => "skulk"
+  | .devoid => "devoid"
+  | .gravestorm => "gravestorm"
+  | .retrace => "retrace"
 
 /-- Every `SimpleKeyword` in canonical display order. -/
 def all : List SimpleKeyword := [
@@ -382,7 +403,7 @@ def all : List SimpleKeyword := [
   .changeling, .splitSecond, .convoke, .improvise, .daybound, .nightbound,
   .cascade, .myriad, .undying, .extort, .station, .sunburst,
   .battleCry, .melee, .rebound, .undaunted, .partner, .delve, .storm, .evolve,
-  .infect, .spree, .increment, .paradigm
+  .infect, .spree, .increment, .paradigm, .skulk, .devoid, .gravestorm, .retrace
 ]
 
 /-- Parse a case-insensitive Oracle name into a `SimpleKeyword`. -/
@@ -433,6 +454,10 @@ def ofName? (s : String) : Option SimpleKeyword :=
   | "spree" => some .spree
   | "increment" => some .increment
   | "paradigm" => some .paradigm
+  | "skulk" => some .skulk
+  | "devoid" => some .devoid
+  | "gravestorm" => some .gravestorm
+  | "retrace" => some .retrace
   | _ => none
 
 /-- True when multiple instances of `kw` trigger or apply separately
@@ -440,7 +465,7 @@ def ofName? (s : String) : Option SimpleKeyword :=
 702.108b / 702.116b / 702.121b / 702.125c). -/
 def isCumulative : SimpleKeyword → Bool
   | .sunburst | .prowess | .cascade | .exalted | .myriad | .extort
-  | .battleCry | .melee | .undaunted | .storm | .evolve | .increment => true
+  | .battleCry | .melee | .undaunted | .storm | .evolve | .increment | .gravestorm => true
   | _ => false
 
 instance : ToString SimpleKeyword := ⟨oracleName⟩
@@ -491,6 +516,11 @@ inductive ParamKeywordTag where
   | devour
   | entwine
   | casualty
+  | annihilator
+  | echo
+  | encore
+  | backup
+  | bestow
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 namespace ParamKeywordTag
@@ -539,6 +569,11 @@ def oracleName : ParamKeywordTag → String
   | .devour => "devour"
   | .entwine => "entwine"
   | .casualty => "casualty"
+  | .annihilator => "annihilator"
+  | .echo => "echo"
+  | .encore => "encore"
+  | .backup => "backup"
+  | .bestow => "bestow"
 
 /-- Parse a case-insensitive Oracle keyword name into its `ParamKeywordTag`. -/
 def ofOracle? (raw : String) : Option ParamKeywordTag :=
@@ -586,6 +621,11 @@ def ofOracle? (raw : String) : Option ParamKeywordTag :=
   | "devour" => some .devour
   | "entwine" => some .entwine
   | "casualty" => some .casualty
+  | "annihilator" => some .annihilator
+  | "echo" => some .echo
+  | "encore" => some .encore
+  | "backup" => some .backup
+  | "bestow" => some .bestow
   | _ =>
     if low.endsWith "walk" && low.length > 4 then
       let stem := (low.dropEnd 4).copy
@@ -661,6 +701,7 @@ inductive CastContextPred where
   | sneakPaid (obj : ObjectRef := .this)
   | beamMeUpPaid (obj : ObjectRef := .this)
   | evokePaid (obj : ObjectRef := .this)
+  | escapePaid (obj : ObjectRef := .this)
   | castFrom (zone : ZoneKind) (obj : ObjectRef := .this) (yourZone : Bool := false)
   | castDuringYourMainPhase (obj : ObjectRef := .this)
   | manaSpentMatches (pred : ManaSpentPred) (obj : ObjectRef := .this)
@@ -681,6 +722,7 @@ def objRef : CastContextPred → ObjectRef
   | .sneakPaid obj => obj
   | .beamMeUpPaid obj => obj
   | .evokePaid obj => obj
+  | .escapePaid obj => obj
   | .castFrom _ obj _ => obj
   | .castDuringYourMainPhase obj => obj
   | .manaSpentMatches _ obj => obj
@@ -698,6 +740,7 @@ def mapObjRef (f : ObjectRef → ObjectRef) : CastContextPred → CastContextPre
   | .sneakPaid obj => .sneakPaid (f obj)
   | .beamMeUpPaid obj => .beamMeUpPaid (f obj)
   | .evokePaid obj => .evokePaid (f obj)
+  | .escapePaid obj => .escapePaid (f obj)
   | .castFrom z obj yourZ => .castFrom z (f obj) yourZ
   | .castDuringYourMainPhase obj => .castDuringYourMainPhase (f obj)
   | .manaSpentMatches mp obj => .manaSpentMatches mp (f obj)
@@ -728,6 +771,8 @@ inductive ObjectCategory where
   | ofChosenCardType
   /-- A card or spell whose mana cost contains `{X}` (CR 107.3, e.g. Paradox Surveyor). -/
   | hasXInManaCost
+  /-- A card currently exiled with this ability's source (`o.exiledBy == some sourceId`, CR 607). -/
+  | exiledWithSource
 deriving DecidableEq, Inhabited, BEq
 
 end Mtg.Engine

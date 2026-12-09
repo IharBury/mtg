@@ -280,7 +280,10 @@ namespace Game
           let sorted := validChosen.qsort (· < ·)
           let g := g.record (GameEvent.announced g.turnNumber obj.id (modes := sorted))
           let g := g.record (GameEvent.facedDilemma g.turnNumber p (source? := some obj.id))
-          match combineTriggerModes (modes.map (fun m => g.expandEachOpponentEffect p m (some obj.id) (sourceId := obj.sourceId))) sorted with
+          let distinctTgts :=
+            (obj.triggeredAbility.bind (·.modalSpec?) |>.orElse (fun _ => obj.abilityEffect.bind (·.modalSpec?))).any
+              (·.distinctTargetsAcrossModes)
+          match combineTriggerModes (modes.map (fun m => g.expandEachOpponentEffect p m (some obj.id) (sourceId := obj.sourceId))) sorted (distinctTargets := distinctTgts) with
           | none => finishMode g
           | some eff =>
             let g := g.changeObject obj.id (.abilityEffect (some eff))

@@ -130,7 +130,7 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
       else
         g.counterStackSpell o.id (exilePermanent := exileInstead)
           (grantFreeCast := ifPermCastFree) (controller := some ctx.controller)) g
-  | .copyStackObject objsExpr copiesExpr mayNewTargets copier? chooseOne nonlegendary enterMods? =>
+  | .copyStackObject objsExpr copiesExpr mayNewTargets copier? chooseOne nonlegendary enterMods? forEachOtherLegalTarget? _allowAbility =>
     let copiesN := (EvalExpr.evalValue g env copiesExpr).toNat
     if copiesN == 0 then g
     else
@@ -139,13 +139,42 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
       | some copier =>
         let objs := resolveLiveObjects g env objsExpr
         let targets := if chooseOne then objs.extract 0 1 else objs
-        let (g, targetedCopies) := targets.foldl (fun (acc : Game × Array ObjectId) spell =>
-          let (g1, cs) := copySingleStackOrCardCollecting acc.1 copier spell copiesN cause nonlegendary enterMods?
-          (g1, acc.2 ++ cs)) (g, #[])
-        if !mayNewTargets || targetedCopies.isEmpty then g
-        else
-          g.beginResolutionChoice copier (.retargetStackObjects targetedCopies 0 #[] true)
-            s!"{g.playerName copier} may choose new targets for the copies"
+        match forEachOtherLegalTarget? with
+        | some otherFilter =>
+          -- Mirrorwing Dragon: copy the spell once for each other matching permanent the spell
+          -- could legally target, each copy targeting a different one of those permanents.
+          let filterEnv : EvalEnv := { env with controller := copier }
+          targets.foldl (fun g spell =>
+            if spell.zone != .stack then g
+            else
+              let origEntry? := g.stackEntry? spell.id
+              let origTargets := (origEntry?.map (·.targets)).getD #[]
+              let origDiv := (origEntry?.map (·.dividedDamage)).getD #[]
+              let spec := g.targetSpecOf spell
+              let legalForSpell :=
+                match spec.slots[0]? with
+                | some slot0 => g.legalTargetsForSlot copier slot0 (some spell.id) (some spell.id)
+                | none => #[]
+              let otherCands := (resolveLiveObjects g filterEnv otherFilter.toExpr).filter fun c =>
+                c.isOnBattlefield &&
+                  !origTargets.contains (.permanent c.id) &&
+                  legalForSpell.contains (.permanent c.id)
+              otherCands.foldl (fun g cand =>
+                let (g, cid?) := g.copyStackSpellWithId spell copier (cause := some cause)
+                  (nonlegendary := nonlegendary) (enterMods? := enterMods?)
+                match cid? with
+                | some cid =>
+                  let g := g.setStackEntryTargets cid #[.permanent cand.id] origDiv
+                  g.logMsg s!"Copy of {g.name spell} targets {g.name cand}"
+                | none => g) g) g
+        | none =>
+          let (g, targetedCopies) := targets.foldl (fun (acc : Game × Array ObjectId) spell =>
+            let (g1, cs) := copySingleStackOrCardCollecting acc.1 copier spell copiesN cause nonlegendary enterMods?
+            (g1, acc.2 ++ cs)) (g, #[])
+          if !mayNewTargets || targetedCopies.isEmpty then g
+          else
+            g.beginResolutionChoice copier (.retargetStackObjects targetedCopies 0 #[] true)
+              s!"{g.playerName copier} may choose new targets for the copies"
   | .chooseNewTargets objsExpr optional =>
     if !g.stillInGame ctx.controller then g
     else

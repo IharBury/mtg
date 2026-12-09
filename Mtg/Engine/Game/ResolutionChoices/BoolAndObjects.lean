@@ -25,7 +25,8 @@ namespace Game
       match st.stack.back? with
       | some (.onBoolChoice ..) | some (.afterOptionalCost ..)
       | some (.unlessPays ..) | some (.collectPlayersChoice ..)
-      | some (.afterSplitPilePick ..) | some (.afterMayTransform ..) => true
+      | some (.afterSplitPilePick ..) | some (.afterMayTransform ..)
+      | some (.afterExileAsManyAsYouChoose ..) => true
       | _ => false
     let g :=
       if hasInterpFrame then g.deliverBoolChoice false 0
@@ -385,11 +386,11 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
     let canDecline :=
       hand.isEmpty ||
         match spec.policy with
-        | .range minC _ cd _ => cd || minC == 0
+        | .range minC _ cd _ _ => cd || minC == 0
         | .costPick _ _ cd => cd
         | .discardOrType .. => false
     if !canDecline then throw "Choose a card to discard"
-    if hand.isEmpty && drawAfter > 0 && (match spec.policy with | .range minC _ _ _ => minC > 0 | _ => false) then
+    if hand.isEmpty && drawAfter > 0 && (match spec.policy with | .range minC _ _ _ _ => minC > 0 | _ => false) then
       return (g.draw p drawAfter).finishResolutionChoice
     if !recruit && drawAfter == 0 && (g.pendingDiscardsLeft > 0 || !remaining.isEmpty) then
       let perPlayer := max 1 g.discardCountPerPlayer
@@ -417,7 +418,7 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
   | .objects #[id] =>
     let singleStep :=
       recruit || drawAfter > 0 || g.pendingDiscardsLeft > 1 || g.thirstDiscardsLeft > 0 ||
-        (match spec.policy with | .range _ maxC _ _ => maxC <= 1 | .discardOrType .. => true | _ => false)
+        (match spec.policy with | .range _ maxC _ _ _ => maxC <= 1 | .discardOrType .. => true | _ => false)
     if singleStep then return (← singleDiscardStep id)
     else throw "Choose the required cards to discard"
   | .objects ids =>
@@ -442,7 +443,7 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
         else
           g.continueAfterDiscard remaining (samePlayer := false) (count := perPlayer)
       return g.finishResolutionChoice
-    | .range minC maxC _ _ =>
+    | .range minC maxC _ _ _ =>
       let lo := Nat.min minC hand.size
       let hi := Nat.min maxC hand.size
       if ids.size < lo || ids.size > hi then
@@ -613,7 +614,7 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
 
 @[noinline] private def validateGeneralObjectPick (g : Game) (p : PlayerId)
     (spec : ObjectChoiceSpec) (effMin maxCount : Nat) (distinctNames : Bool)
-    (ids : Array ObjectId) : Except String Unit := do
+    (maxTotalManaValue? : Option Nat) (ids : Array ObjectId) : Except String Unit := do
   if ids.toList.eraseDups.length != ids.size then
     throw "Choose each card only once"
   if ids.size > maxCount then
@@ -643,6 +644,10 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
     let names := ids.filterMap (fun id => (g.findObject? id).map g.name)
     if names.toList.eraseDups.length != names.size then
       throw "Choose cards with different names"
+  if let some maxMv := maxTotalManaValue? then
+    let totalMv := ids.foldl (fun acc id => acc + ((g.findObject? id).map g.objectManaValue).getD 0) 0
+    if totalMv > maxMv then
+      throw s!"Total mana value of chosen cards ({totalMv}) exceeds {maxMv}"
 
 @[noinline] private def answerChooseObjectsAttachEquipment (g : Game) (p : PlayerId)
     (hostId : ObjectId) (anyNumber : Bool) (ids : Array ObjectId) : Except String Game := do
@@ -726,7 +731,9 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
     let g := gWithProp.changeProposal (.cost newCost)
     let g :=
       if ids.isEmpty then g
-      else g.logMsg s!"{g.playerName p} announces sacrificing {ids.size} permanent(s) as an additional cost"
+      else
+        (g.record (GameEvent.announced g.turnNumber prop.spellId (costs := ids.map .sacrifice))).logMsg
+          s!"{g.playerName p} announces sacrificing {ids.size} permanent(s) as an additional cost"
     return g.advanceProposalWindow .afterAdditionalCost
   | .chooseCasualtySacrifice _ minPower =>
     let some prop := g.proposedSpell | return g.change (.pending .none)
@@ -777,8 +784,8 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
 
 @[noinline] private def answerChooseObjectsGeneralPick (g : Game) (p : PlayerId)
     (spec : ObjectChoiceSpec) (effMin maxCount : Nat) (distinctNames : Bool)
-    (ids : Array ObjectId) : Except String Game := do
-  validateGeneralObjectPick g p spec effMin maxCount distinctNames ids
+    (maxTotalManaValue? : Option Nat) (ids : Array ObjectId) : Except String Game := do
+  validateGeneralObjectPick g p spec effMin maxCount distinctNames maxTotalManaValue? ids
   match spec.action with
   | .resumeInterp =>
     return (g.deliverObjectsChoice ids).finishResolutionChoice
@@ -845,15 +852,15 @@ def answerChooseObjects (g : Game) (p : PlayerId) (resolvingForObj : Option Obje
   | _ =>
     -- 6. General range-validated `chooseObjects`.
     let live := g.liveObjectCandidates p spec
-    let (minCount, maxCount, canDecline, distinctNames) : Nat × Nat × Bool × Bool :=
+    let (minCount, maxCount, canDecline, distinctNames, maxTotalMv?) : Nat × Nat × Bool × Bool × Option Nat :=
       match spec.policy with
-      | .range lo hi cd dn => (lo, hi, cd, dn)
-      | .discardOrType n _ => (n, n, false, false)
-      | .costPick pick _ cd => (pick.count, pick.count, cd, false)
+      | .range lo hi cd dn mv? => (lo, hi, cd, dn, mv?)
+      | .discardOrType n _ => (n, n, false, false, none)
+      | .costPick pick _ cd => (pick.count, pick.count, cd, false, none)
     let effMin := Nat.min minCount live.size
     match answer with
     | .decline => answerChooseObjectsGeneralDecline g p spec canDecline effMin
-    | .objects ids => answerChooseObjectsGeneralPick g p spec effMin maxCount distinctNames ids
+    | .objects ids => answerChooseObjectsGeneralPick g p spec effMin maxCount distinctNames maxTotalMv? ids
     | _ => .error s!"Choose objects ({spec.prompt})"
 
 end Game

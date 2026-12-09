@@ -66,6 +66,11 @@ def prunePerpetualEffects (g : Game) (id : ObjectId) : Game :=
   let sick :=
     if after.printed.isSome then after.summoningSick
     else true
+  let echoUnpaid :=
+    toZone == .battlefield && !faceDown &&
+      (after.echoUnpaid || printed.hasEcho || after.keywords.any (fun | .echo _ => true | _ => false))
+  let bestowed :=
+    (toZone == .stack || (toZone == .battlefield && after.attachedTo.isSome)) && after.bestowed
   let baseStatus : Status :=
     if toZone == .battlefield then
       { faceDown := faceDown
@@ -82,9 +87,12 @@ def prunePerpetualEffects (g : Game) (id : ObjectId) : Game :=
         chosenAnchor := if !faceDown then after.chosenAnchor else none
         chosenNumber := if !faceDown then after.chosenNumber else none
         prepared := prepared
-        transformed := after.transformed }
+        transformed := after.transformed
+        classLevel := after.classLevel
+        echoUnpaid := echoUnpaid
+        bestowed := bestowed }
     else if toZone == .stack then
-      { faceDown := faceDown, transformed := after.transformed }
+      { faceDown := faceDown, transformed := after.transformed, bestowed := bestowed }
     else if toZone == .exile then
       { faceDown := faceDown }
     else {}
@@ -206,6 +214,10 @@ def prunePerpetualEffects (g : Game) (id : ObjectId) : Game :=
         !faceDown &&
           if object.copiable.isSome then object.prepared
           else object.prepared || printed.entersPrepared
+      let echoUnpaid :=
+        !faceDown &&
+          (object.echoUnpaid || printed.hasEcho || object.keywords.any (fun | .echo _ => true | _ => false))
+      let bestowed := object.attachedTo.isSome && object.bestowed
       { tapped := object.tapped
         summoningSick := true
         attackingTarget := object.attackingTarget
@@ -219,9 +231,12 @@ def prunePerpetualEffects (g : Game) (id : ObjectId) : Game :=
         chosenAnchor := if !faceDown then object.chosenAnchor else none
         chosenNumber := if !faceDown then object.chosenNumber else none
         prepared := prepared
-        transformed := object.transformed }
+        transformed := object.transformed
+        classLevel := object.classLevel
+        echoUnpaid := echoUnpaid
+        bestowed := bestowed }
     else if object.zone == Zone.stack || object.zone == Zone.exile then
-      { faceDown := object.faceDown }
+      { faceDown := object.faceDown, bestowed := object.zone == .stack && object.bestowed }
     else {}
   let status :=
     if object.counters.isEmpty then baseStatus

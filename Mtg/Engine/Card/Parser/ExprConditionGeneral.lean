@@ -95,6 +95,15 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("it isn't that player's turn", .not (.playerPred (.triggerPlayer .actor) .isActivePlayer)),
     ("it's not that player's turn", .not (.playerPred (.triggerPlayer .actor) .isActivePlayer)),
     ("you control your commander", .exists (.inZones .battlefield (.all #[.isCommander, .controlledBy .you, .ownedBy .you]))),
+    ("you control a commander", .exists (.inZones .battlefield (.all #[.isCommander, .controlledBy .you]))),
+    ("that opponent has more life than another of your opponents", .playerPred (.triggerPlayer .defendingPlayer) .moreLifeThanAnotherOpponent),
+    ("defending player has more life than another of your opponents", .playerPred (.triggerPlayer .defendingPlayer) .moreLifeThanAnotherOpponent),
+    ("the defending player has more life than another of your opponents", .playerPred (.triggerPlayer .defendingPlayer) .moreLifeThanAnotherOpponent),
+    ("none of those creatures attacked you", .not (.exists (.filter (.inZones .battlefield (.all #[.hasType .creature, .combatRole (.attackingPlayer .you)])) (.sameAs .triggerSubject)))),
+    ("two or more of those creatures are attacking you and/or planeswalkers you control",
+      .cmp .ge (.aggregate .count .one (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .opponent, .combatRole (.attackingPlayerOrPlaneswalker .you)]))) (.const 2)),
+    ("it's attacking one of your opponents", .exists (.filter .attachedHost (.combatRole (.attackingPlayer .opponents)))),
+    ("it is attacking one of your opponents", .exists (.filter .attachedHost (.combatRole (.attackingPlayer .opponents)))),
     ("it's before the declare attackers step of your first combat phase", .beforeFirstCombatAttackers),
     ("during your turn, before attackers are declared", .all #[.isYourTurn, .beforeFirstCombatAttackers]),
     ("this spell's additional cost was paid", .castPred (.additionalCostPaid .this)),
@@ -286,6 +295,9 @@ private def generalExactCondMap : Std.HashMap String Condition :=
   if let some rest := sl.dropPrefixLow? "you control no " then
     if let some np := parseNounPhrase s!"{rest} you control" then
       return some (.not (.exists np.filter.toExpr))
+  if let some rest := sl.dropPrefixLow? "you control a prime number of " then
+    if let some np := parseNounPhrase s!"{rest} you control" then
+      return some (.isPrime (.aggregate .count .one np.filter.toExpr))
   if let some rest := sl.dropPrefixLow? "you control " then
     if let some atLeastRest := dropPrefixCI? rest "at least " then
       let aws := splitWords atLeastRest
@@ -367,7 +379,10 @@ private def generalExactCondMap : Std.HashMap String Condition :=
           if consumed == ctrWords.length then
             return some (.cmp .ge (.aggregate .sum (.counterCount (some k)) objs) v)
         | _, _, _ => pure ()
-      match parseValueExpr cntStr, parseNounPhrase tail with
+      let tailNp? :=
+        if (lower tail).contains " exiled with " then none
+        else parseNounPhrase tail
+      match parseValueExpr cntStr, tailNp? with
       | some v, some np =>
         if np.filter.zones == .yourGraveyard &&
             (np.filter.pred == .isKind .card || np.filter.pred == .anyObject) then
@@ -467,6 +482,33 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     let subStr := (dropSuffixCI? subStr " creature").getD subStr
     if let some sub := CardSubtype.ofOracle? subStr then
       return some (.castPred (.beheld sub .this))
+  if let some rest := sl.dropPrefixLow? "an opponent has " then
+    let rSl := LowerSlice.of rest
+    if let some boundStr := rSl.dropSuffixLow? " life" then
+      if let some (op, v) := parseCmpBound? boundStr then
+        return some (.playerPred (.matching .opponent (.metric .life op v)) .any)
+    if let some boundStr := (rSl.dropSuffixLow? " cards in hand").orElse (fun _ => rSl.dropSuffixLow? " cards in their hand") then
+      if let some (op, v) := parseCmpBound? boundStr then
+        return some (.playerPred (.matching .opponent (.metric .handSize op v)) .any)
+  if let some rest := sl.dropPrefixLow? "a player has " then
+    let rSl := LowerSlice.of rest
+    if let some boundStr := (rSl.dropSuffixLow? " cards in hand").orElse (fun _ => rSl.dropSuffixLow? " card in hand") then
+      if let some (op, v) := parseCmpBound? boundStr then
+        return some (.playerPred (.matching .anyPlayer (.metric .handSize op v)) .any)
+    if let some boundStr := rSl.dropSuffixLow? " life" then
+      if let some (op, v) := parseCmpBound? boundStr then
+        return some (.playerPred (.matching .anyPlayer (.metric .life op v)) .any)
+  if let some (lhs, rhs) := sl.splitFirstLow? " controls more " false then
+    if let some predStr := dropSuffixCI? rhs " than you" then
+      if let some np := parseNounPhrase predStr then
+        let lLow := lower lhs
+        if lLow == "that player" || lLow == "that opponent" then
+          return some (.playerPred (.triggerPlayer .actor) (.controlsMoreThan .you np.filter.pred))
+        else if let some pe := parsePlayerExpr? lhs then
+          return some (.playerPred pe (.controlsMoreThan .you np.filter.pred))
+  if let some pre := sl.dropSuffixLow? " is a prime number" then
+    if let some v := parseValueExpr pre then
+      return some (.isPrime v)
   -- General numeric comparison (`<lhs> is <cmpBound>`).
   if let some (lhs, rhs) := sl.splitFirstLow? " is " false then
     match parseValueExpr lhs, parseCmpBound? rhs with
@@ -483,6 +525,7 @@ partial def parseGeneralCondition? (raw : String) : Option Condition := Id.run d
     return (parseGeneralCondition? rest).map Condition.not
   if let some rest := dropPrefixCI? s "if " then s := rest
   else if let some rest := dropPrefixCI? s "as long as " then s := rest
+  if let some pre := dropSuffixCI? s " as you cast this spell" then s := pre
 
   let sl := LowerSlice.of s
   if let some rest := sl.dropPrefixLow? "not (" then

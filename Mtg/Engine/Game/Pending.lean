@@ -302,7 +302,7 @@ deriving Inhabited, BEq
 /-- Selection validation rule for `ResolutionChoice.chooseObjects`. -/
 inductive ObjectChoicePolicy where
   | range (minCount maxCount : Nat) (canDecline : Bool := minCount == 0)
-      (distinctNames : Bool := false)
+      (distinctNames : Bool := false) (maxTotalManaValue? : Option Nat := none)
   | discardOrType (count : Nat) (escapeType : CardType)
   | costPick (pick : CostPick) (sourceId : Option ObjectId := none) (canDecline : Bool := true)
 deriving Inhabited, BEq
@@ -464,6 +464,8 @@ inductive CounterChoiceMode where
   | removeCounters (lo hi : Nat) (chosen : Array CounterKind) (cause : EventCause)
   /-- Choose a counter kind on `targetId` and put another counter of that kind on it. -/
   | putAnother (cause : EventCause)
+  /-- Choose `0..maxCount` counters of `kind` to move from `targetId` onto `destId` (e.g. Forgotten Ancient). -/
+  | moveCountersTo (destId : ObjectId) (kind : CounterKind) (maxCount : Nat) (cause : EventCause)
 deriving Inhabited, BEq
 
 /-- Semantic kind for `ResolutionChoice.chooseOption`. -/
@@ -631,7 +633,7 @@ inductive ProposalCostKind where
   | teamworkCreatures (need : Nat)
   | beholdQuality (quality : CardSubtype) (grantPriority : Bool := true)
   | sacrificeArtifactOrCreature
-  | discardCard
+  | discardCard (filter? : Option ObjectPred := none)
   /-- CR 702.66a Delve: exile up to `maxCards` cards from graveyard to pay `{1}` each. -/
   | delve (maxCards : Nat)
   /-- Invigorate alternative cost: choose an opponent who can gain life to gain `amount` life. -/

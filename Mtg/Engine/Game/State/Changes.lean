@@ -49,6 +49,7 @@ def applyChange (o : GameObject) (c : ObjectChange) : GameObject :=
   | .chosenX v => { o with chosenX := v }
   | .chosenName v => { o with status := { o.status with chosenName := v } }
   | .spellCopyEnterMods v => { o with spellCopyEnterMods? := v }
+  | .bestowed v => { o with status := { o.status with bestowed := v } }
 
 theorem applyChange_id (o : GameObject) (c : ObjectChange) :
     (o.applyChange c).id = o.id := by
@@ -193,6 +194,10 @@ namespace ProposedSpell
   | .entwineAnnounced v => { p with entwineAnnounced := v }
   | .entwined v => { p with entwined := v }
   | .announcedUnattachId id => { p with announcedUnattachId := id }
+  | .bestowAnnounced v => { p with bestowAnnounced := v }
+  | .grantDieExileGainLife v => { p with grantDieExileGainLife? := v }
+  | .discardCardPred v => { p with discardCardPred? := v }
+  | .staticGyOnceSourceId v => { p with staticGyOnceSourceId? := v }
   | _ => p
 
 @[noinline] def applyChangeTeamworkAndAssist (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
@@ -228,7 +233,9 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .assistPaidGeneric _ | .assistedBy _ | .overloadAnnounced _
   | .overloaded _ | .delveDone _ | .delveExiled _ | .altCostSourceId _
   | .freeColorlessAnnounced _ | .webSlingingAnnounced _
-  | .entwineAnnounced _ | .entwined _ | .announcedUnattachId _ =>
+  | .entwineAnnounced _ | .entwined _ | .announcedUnattachId _
+  | .bestowAnnounced _ | .grantDieExileGainLife _
+  | .discardCardPred _ | .staticGyOnceSourceId _ =>
     applyChangeTeamworkAndAssist p c
 
 theorem applyChange_caster (p : ProposedSpell) (c : ProposalChange) :

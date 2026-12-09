@@ -760,5 +760,20 @@ def tapForManaWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (id : Obj
   let some added := d.output.withType mana | throw s!"{g.nameWithToken o} cannot produce {mana}"
   g.activateManaAbilityWith drain p id i added
 
+/-- Channel special mana ability: pay `amount` life to add `amount` `{C}` (CR 605.3). -/
+def payLifeForColorlessMana (g : Game) (p : PlayerId) (amount : Nat := 1) : Except String Game := do
+  if amount == 0 then
+    throw "Must pay at least 1 life"
+  if !g.canActivateManaAbility p then
+    throw "You can't activate a mana ability now (CR 605.3a)"
+  if !g.playerCanPayLifeForColorlessAsManaAbility p then
+    throw "You don't have an active effect allowing you to pay life for {C}"
+  if !g.canPayLife p amount then
+    throw s!"{g.playerName p} cannot pay {amount} life"
+  let g ← g.payLifeCost p amount (cause := some (.costPayment .life p none))
+  let units : Array ManaUnit := Array.replicate amount { mana := .colorless }
+  let g := g.addManaUnits p units (cause := some (.gameRule .abilityActivated))
+  return g.logMsg s!"{g.playerName p} pays {amount} life to add {amount} \{C}"
+
 end Game
 end Mtg.Engine

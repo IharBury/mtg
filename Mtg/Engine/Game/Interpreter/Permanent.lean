@@ -24,7 +24,8 @@ def execCreateTokensLoop (g : Game) (env : EvalEnv) (ctx : InterpCtx)
   let hasPostMods : Bool :=
     !mods.grantKeywordsUntilEot.isEmpty || !mods.grantKeywordsIndefinite.isEmpty ||
       mods.goaded || mods.goadIndefinitely ||
-      mods.attachTo?.isSome || mods.delayedAction?.isSome
+      mods.attachTo?.isSome || mods.delayedAction?.isSome ||
+      mods.mustAttackPlayer?.isSome || mods.linkObjects?.isSome
   let attachPl? : Option PlayerId :=
     mods.attachToPlayer?.bind fun pe => (EvalExpr.evalPlayer g env pe)[0]?
   let attachHost? : Option ObjectId :=
@@ -487,6 +488,13 @@ def execCounterOpStep (g : Game) (ctx : InterpCtx)
                       ctx, queue := #[], stack := #[.afterMoveCountersPut cur.id bag cause] })
                   else
                     g := putMovedCountersStep g ctx cur.id bag cause
+          | .moveAnyNumber fromExpr kind =>
+            if let some src := (resolveLiveObjects g env fromExpr)[0]? then
+              let avail := src.status.counters.count kind
+              if src.id != cur.id && src.isOnBattlefield && avail > 0 then
+                g := g.beginResolutionChoice ctx.controller
+                  (.chooseOption (.counterModify src.id #[kind] (.moveCountersTo cur.id kind avail cause)))
+                  s!"{g.playerName ctx.controller} may move 0 to {avail} {kind.oracleName} counter(s) from {g.name src} onto {g.name cur}"
           | .copyFromLki fromExpr =>
             let bag? : Option CounterBag :=
               if fromExpr == .triggerSubject then
@@ -982,7 +990,12 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
         if value == o.status.monstrous then g
         else
           let g := g.record (GameEvent.designation g.turnNumber (g.snapshot o) .monstrous value (cause := cause))
-          if value then g.logMsg s!"{g.name o} becomes monstrous" else g) g, #[])
+          if value then g.logMsg s!"{g.name o} becomes monstrous" else g
+      | .classLevel lvl =>
+        let g := g.record (GameEvent.designation g.turnNumber (g.snapshot o) (.classLevel lvl) value (cause := cause))
+        if value then g.logMsg s!"{g.name o} becomes level {lvl}" else g
+      | .echoUnpaid =>
+        g.record (GameEvent.designation g.turnNumber (g.snapshot o) .echoUnpaid value (cause := cause))) g, #[])
   | .monstrosity objs amtExpr =>
     let n := (EvalExpr.evalValue g env amtExpr).toNat
     let live := (resolveLiveObjects g env objs).filter (fun o => o.isOnBattlefield && !o.status.monstrous)

@@ -192,6 +192,20 @@ private def parseFlexCounterCount? (rawC : String) : Option (ValueExpr × Option
     Option (Array StaticAbility) := Id.run do
   let selfLow := sl.low
   -- 5b. Extra-trigger, alternative-cost & named shortcut rules
+  if sl.startsWithLow "if you casting or copying " && selfLow.contains " causes a triggered ability of " &&
+      sl.endsWithLow " to trigger, that ability triggers an additional time" then
+    if let some rest := sl.dropPrefixLow? "if you casting or copying " then
+      if let some (spStr, afterSp) := splitFirstCI? rest " causes a triggered ability of " then
+        if let some scStr := dropSuffixCI? afterSp " to trigger, that ability triggers an additional time" then
+          let spCore := (dropSuffixCI? spStr " spell").getD spStr
+          match parseNounPhrase spCore, parseNounPhrase scStr with
+          | some spNp, some scNp =>
+            let spPred := match spNp.filter.pred with
+              | .isKind .spell => .anyObject
+              | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
+              | other => other
+            return some #[.ruleModifying none (.trigger (.extraTrigger scNp.filter 1 (some (.castOrCopySpell spPred))))]
+          | _, _ => pure ()
   if sl.startsWithLow "if you gaining life causes a triggered ability of " &&
       sl.endsWithLow " to trigger, that ability triggers an additional time" then
     if let some rest := sl.dropPrefixLow? "if you gaining life causes a triggered ability of " then
@@ -633,6 +647,11 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
       | some np, some (v, some kind), none =>
         return some #[.replacement none (.entersWithCounters (.matching np.filter) kind v isAdd)]
       | _, _, _ => pure ()
+  if let some (head, afterEsc) := sl.splitFirstLow? " escapes with " false then
+    if isSelfObjectPhrase head then
+      let trimmed := (dropSuffixCI? afterEsc " on it").getD afterEsc
+      if let some (cntVal, some kind) := parseFlexCounterCount? trimmed then
+        return some #[.replacement (some (.castPred (.escapePaid .this))) (.entersWithCounters .self kind cntVal false)]
   if let some (head, afterWith00) := sl.splitFirstLow? " enters with " false then
     if isSelfObjectPhrase head then
       let (afterWith0, extraTapped?) : String × Option StaticAbility :=

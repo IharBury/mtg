@@ -45,6 +45,32 @@ def expireAtStepBegin (g : Game) (st : Step) : Game :=
 /-- Record `TurnEvent.stepEnded st` and expire effects ending with `st` (CR 500.5). -/
 def recordStepEnded (g : Game) (st : Step) : Game :=
   g.withBatch none fun g =>
+    let g :=
+      if st == .upkeep then
+        -- CR 702.30a: Clear echoUnpaid on permanents that were already under the active team's
+        -- control at the beginning of this upkeep (covering countered echo triggers).
+        let upkeepStartIdx : Nat := Id.run do
+          let mut i := g.events.size
+          while i > 0 do
+            i := i - 1
+            if let some ev := g.events[i]? then
+              if ev.turn == g.turnNumber then
+                match ev.change with
+                | .rules (.turn (.stepBegan .upkeep _)) => return i
+                | _ => pure ()
+          return g.events.size
+        let enteredDuringUpkeep (oid : ObjectId) : Bool :=
+          (g.events.extract upkeepStartIdx g.events.size).any fun ev =>
+            match ev.change with
+            | .rules (.zone (.moved _ after _ .battlefield ..)) => after.id == some oid
+            | .rules (.zone (.created eo _)) => eo.zone == .battlefield && eo.id == some oid
+            | _ => false
+        (g.battlefield.filter fun o =>
+          o.status.echoUnpaid && (g.controllerOf o).any g.isOnActiveTeam &&
+            !enteredDuringUpkeep o.id).foldl (fun g o =>
+              g.record (GameEvent.designation g.turnNumber (g.snapshot o) .echoUnpaid false
+                (cause := .turnBased .cleanupClear))) g
+      else g
     (g.record (GameEvent.stepEnded g.turnNumber st
       (cause := some (.gameRule .stepAdvance)))).expireAtStepEnd st
 

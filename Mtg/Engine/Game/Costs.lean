@@ -167,7 +167,7 @@ private def evalSpellCostMods (g : Game) (card : GameObject) (face : CardDef) (c
           | .reduceGeneric amt =>
             if !amt.mentionsTarget then (inc, red + (EvalExpr.evalValue g selfEnv amt).toNat, mreds) else (inc, red, mreds)
           | .reduceMana mc => (inc, red, mreds.push mc)
-          | .alternativeFree | .alternativeCost _ => (inc, red, mreds)
+          | .alternativeFree | .alternativeCost _ | .increaseManaPerExtraTarget _ => (inc, red, mreds)
         else (inc, red, mreds)
       | _ => (inc, red, mreds)) (0, 0, (#[] : Array ManaCost))
   let peerObjs := g.battlefield ++ g.zoneObjects .command
@@ -196,7 +196,7 @@ private def evalSpellCostMods (g : Game) (card : GameObject) (face : CardDef) (c
               if !amt.mentionsTarget then (inc, red + (EvalExpr.evalValue g env amt).toNat, mreds, omni)
               else (inc, red, mreds, omni)
             | .reduceMana mc => (inc, red, mreds.push mc, omni)
-            | .alternativeFree | .alternativeCost _ => (inc, red, mreds, omni)
+            | .alternativeFree | .alternativeCost _ | .increaseManaPerExtraTarget _ => (inc, red, mreds, omni)
           else (inc, red, mreds, omni)
         | _ =>
           if checkOmnipresent && !omni && isBfOrEmblem then
@@ -295,9 +295,14 @@ def playManaCost (g : Game) (card : GameObject) (face : CardDef)
   let checkOmni :=
     checkFreeAlt && card.zone == .hand caster && printedMc?.any (fun mc => !mc.containsX)
   let mods := evalSpellCostMods g cardForCaster face caster checkFreeAlt checkOmni
-  -- Cost-increasing static abilities (Thalia, Zero, Incorporeal Sensate, etc., CR 601.2f).
+  -- Cost-increasing static abilities (Thalia, Zero, Incorporeal Sensate, etc., CR 601.2f)
+  -- plus CR 903.8 commander tax (`{2}` per prior cast from the command zone).
   let permExtra := (effPerm.map (·.extraGenericCost)).getD 0
-  let tax := mods.increase + permExtra
+  let cmdTax :=
+    if card.zone == .command && card.isCommander then
+      2 * GameEvent.commanderCastCountFromCommand g.events caster
+    else 0
+  let tax := mods.increase + permExtra + cmdTax
   let increase := if tax == 0 then increase else increase.addCost (ManaCost.ofGeneric tax)
   let totalRed := mods.reduction + thisTurnSpellCostReduction g caster faceTypes faceSups
   let usePermFree :=

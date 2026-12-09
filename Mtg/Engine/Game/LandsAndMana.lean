@@ -25,10 +25,27 @@ def finishPlayLand (g : Game) (p : PlayerId) (id : ObjectId) (tapped : Bool := f
   match g.findObject? id with
   | none => g
   | some card =>
+    let gyGrant? :=
+      if card.zone == .graveyard p then g.staticPlayFromZoneGrants? p card .graveyard else none
+    let g :=
+      match gyGrant?.bind Prod.fst with
+      | some onceSrc => g.record (GameEvent.optionalOnceActed g.turnNumber p onceSrc)
+      | none => g
     let (g, newId) := g.putOntoBattlefield id p
       (tapped := tapped)
       (verb := some .playLand) (actor := some p)
       (cause := some (.specialAction .playLand p))
+    let g :=
+      match gyGrant?.bind Prod.snd with
+      | some lifeGain =>
+        if (g.findObject? newId).any GameObject.isOnBattlefield then
+          g.createEffect
+            (.layered (.objects #[newId])
+              (.abilities { triggeredAbilities := #[serraParagonDieTrigger lifeGain] } .none)
+              .indefinite)
+            (cause := some (.specialAction .playLand p))
+        else g
+      | none => g
     let g := g.logMsg s!"{g.playerName p} plays {g.name card}"
     if let .chooseReplacement .. := g.pending then
       g.chainWork (.afterLastPermanentEnters (some id) (isPlayLand := true))

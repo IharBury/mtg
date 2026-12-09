@@ -65,6 +65,10 @@ def extraTriggerCopies (g : Game) (controller : PlayerId) (source : GameObject)
                       g.evalStaticPredFull o controller (lkiEventObjectAsGameObject before) pred
                   | .castSpell pred, .rules (.cast (.spellCast eo _ _)) =>
                     g.evalStaticPredFull o controller (lkiEventObjectAsGameObject eo) pred
+                  | .castOrCopySpell pred, .rules (.cast (.spellCast eo casterP _)) =>
+                    casterP == controller && g.evalStaticPredFull o controller (lkiEventObjectAsGameObject eo) pred
+                  | .castOrCopySpell pred, .rules (.stackObject (.copied _ copy copier)) =>
+                    copier == controller && g.evalStaticPredFull o controller (lkiEventObjectAsGameObject copy) pred
                   | .drewCard _, .rules (.zone (.moved _ _ (.library _) (.hand _) (.draw _) ..)) => true
                   | .discardedCard pred, .rules (.zone (.moved before _ (.hand _) _ .discard ..)) =>
                     g.evalStaticPredFull o controller (lkiEventObjectAsGameObject before) pred
@@ -1271,8 +1275,12 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
                 match symCount? with
                 | some n => some (Int.ofNat n)
                 | none => if post.isCreature castObj then some (Int.ofNat spellSnap.manaValue) else none
+              let targetsSelfOnly :=
+                match targets? with
+                | some (.object f) => f.pred == .sameAs .this
+                | _ => false
               let causeObj :=
-                if onlySingleTarget then
+                if onlySingleTarget && !targetsSelfOnly then
                   match uniqueTgts[0]? with
                   | some (Target.permanent tid) => (post.findObject? tid).getD castObj
                   | _ => castObj

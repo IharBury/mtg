@@ -341,6 +341,7 @@ inductive InterpObjectsAction where
       (revealTaken : Bool := false)
       (secondTake? : Option (ObjectPred × ExprCountRange × DestZoneSpec × MoveMods) := none)
       (splitDest? : Option (ObjectPred × DestZoneSpec × MoveMods) := none)
+      (attachEquipmentTo? : Option ObjectExpr := none)
   /-- After `splitter` separates `looked` into two piles, prompt `pileChooser` to choose a pile. -/
   | splitPilesChoose (splitter pileChooser : PlayerId) (looked : Array ObjectId)
       (chosenDest otherDest : DestZoneSpec) (cause : EventCause)
@@ -390,6 +391,9 @@ inductive InterpObjectsAction where
   then have `victim` sacrifice all other `allCands` in one simultaneous batch. -/
   | onePerTypeKeep (chooser victim : PlayerId) (allCands : Array ObjectId)
       (remainingTypes : Array CardType) (kept : Array ObjectId) (cause : EventCause)
+  /-- Plargg and Nassari: opponent chose 1 exiled card to exclude; offer casting from the rest. -/
+  | excludeOneThenCast (controller : PlayerId) (allExiled : Array ObjectId)
+      (castPerm : GrantPlayPermSpec) (cause : EventCause)
 deriving Inhabited, BEq
 
 /-- APNAP simultaneous multi-player choice mode for `InterpCont.collectPlayersChoice` (CR 101.4). -/
@@ -675,16 +679,30 @@ inductive InterpCont where
   | afterRandomIndex (action : RandomIndexAction) (chosenIdx? : Option Nat := none)
   /-- Evaluate `cond` after `step` bound `v`; if true (and `maxIter > 0`), repeat `step`. -/
   | repeatWhileCheck (v : VarId) (cond : Condition) (step : Instruction) (maxIter : Nat := 100)
-  /-- CR 705 / Council's dilemma turn-order voting state (e.g. Expropriate). -/
+  /-- CR 705 / Council's dilemma turn-order voting state (e.g. Expropriate, Fateful Tempest). -/
   | councilsDilemmaVote (v : VarId) (optA optB : String) (onA onB : Instruction)
       (currentVoter? : Option PlayerId) (remainingVoters : Array PlayerId)
       (votesA votesB : Array PlayerId) (deliveredChoice? : Option Nat := none)
+      (batched : Bool := false)
   /-- CR 119.4 pay-any-amount-of-life choice continuation (e.g. Necrodominance). -/
   | payAnyLifeStep (payer : PlayerId) (onYes onNo : Instruction) (cause : EventCause)
       (chosenAmount? : Option Nat := none)
   /-- CR 107.3a / 608.2d optional pay `{X}` mana cost continuation (e.g. Tester of the Tangential). -/
   | payManaXStep (payer : PlayerId) (mc : ManaCost) (onYes onNo : Instruction) (cause : EventCause)
       (chosenX? : Option (Option Nat) := none)
+  /-- Dance with Calamity: iterative "as many times as you choose, you may exile the top card of your library". -/
+  | afterExileAsManyAsYouChoose (player : PlayerId) (exiled : Array ObjectId) (cause : EventCause)
+      (pendingTop? : Option ObjectId := none) (deliveredBool? : Option Bool := none)
+  /-- Abstract Performance: opponent chooses pile 0 (face-down) or pile 1 (face-up). -/
+  | afterFaceDownFaceUpPileChoice (controller : PlayerId) (faceDownPile faceUpPile : Array ObjectId)
+      (chosenDest : DestZoneSpec) (otherCastPerm : GrantPlayPermSpec) (otherRestDest : DestZoneSpec)
+      (cause : EventCause) (chosenPile? : Option Nat := none)
+  /-- Abstract Performance: after optional free cast from the unchosen pile, move remaining cards to `otherRestDest`. -/
+  | afterAbstractPerformanceCast (otherPile : Array ObjectId) (otherRestDest : DestZoneSpec)
+      (cause : EventCause)
+  /-- Armored Skyhunter: after Equipment(s) enter via `takeMatching`, optionally attach to a matching creature. -/
+  | afterInspectAttachEquipment (controller : PlayerId) (movedFromIds : Array ObjectId)
+      (attachExpr : ObjectExpr) (cause : EventCause)
 deriving Inhabited, BEq
 
 /-- Complete resumable state of the unified `Instruction` interpreter. -/

@@ -205,6 +205,10 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
     if Game.isNoManaCostSuspendCard rawFace then
       throw s!"{rawFace.name} has no mana cost and must be cast using an alternative cost (CR 118.6)"
     return g.changeProposals #[.webSlingingAnnounced true]
+  | .bestow =>
+    if Game.isNoManaCostSuspendCard rawFace then
+      throw s!"{rawFace.name} has no mana cost and must be cast using an alternative cost (CR 118.6)"
+    return g.changeProposals #[.bestowAnnounced true]
 
 @[noinline] private def applyMorphToProposed (g : Game) (prop : ProposedSpell)
     (spell : GameObject) (kwFace : CardDef) : Except String Game := do
@@ -457,6 +461,39 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
       .altCostSpec (some fullCs), .cost cost, .payLife fullCs.payLife,
       .alternativeCost true, .origPerm altPerm]
 
+@[noinline] private def applyBestowToProposed (g : Game) (prop : ProposedSpell)
+    (spell : GameObject) (rawFace kwFace : CardDef) : Except String Game := do
+  let some cs := spellBestowCost? kwFace
+    | throw "That spell has no bestow cost"
+  let bestowProbe := { spell with status := { spell.status with bestowed := true } }
+  if (g.legalAuraTargetsOf prop.caster bestowProbe).isEmpty then
+    throw "No legal creature target for bestow (CR 702.103b)"
+  let altFace : CardDef := { rawFace with manaCost := cs.mana }
+  let some altPerm := g.proposalAltCleanPerm? prop altFace
+    | checkCleanAltPermError g prop spell s!"{rawFace.name} can't be cast for its bestow cost"
+      return g
+  if !g.canPayStaticAltCostNonMana prop.caster prop.spellId cs then
+    throw s!"{g.playerName prop.caster} cannot pay {cs.toNotation}"
+  let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.bestow]))
+  let g := g.changeObject spell.id (.bestowed true)
+  let g :=
+    if !cs.mana.containsX && spell.chosenX.isSome then
+      g.changeObject spell.id (.chosenX (some 0))
+    else g
+  let spell' := (g.findObject? prop.spellId).getD bestowProbe
+  let prop' : ProposedSpell :=
+    { prop with
+      chosenAltCast := some .bestow
+      bestowAnnounced := true
+      altCostSpec? := some cs
+      payLife := cs.payLife
+      alternativeCost := true
+      origPerm := altPerm }
+  let (_, cost) := prop'.effectiveFaceAndCost g spell'
+  return g.changeProposals
+    #[.chosenAltCast (some .bestow), .bestowAnnounced true, .altCostSpec (some cs),
+      .cost cost, .payLife cs.payLife, .alternativeCost true, .origPerm altPerm]
+
 /-- Apply an alternative casting cost choice (Morph face-down CR 702.37a or
 Impending CR 702.176a) to the proposed spell (CR 118.9a / 601.2b,f). -/
 def applyAlternativeCastToProposed (g : Game) (choice : AlternativeCastChoice) (pay : Bool) :
@@ -482,6 +519,7 @@ def applyAlternativeCastToProposed (g : Game) (choice : AlternativeCastChoice) (
   | .freeColorless => applyFreeColorlessToProposed g prop spell rawFace
   | .webSlinging => applyWebSlingingToProposed g prop spell rawFace kwFace
   | .mayhem => applyMayhemToProposed g prop spell rawFace
+  | .bestow => applyBestowToProposed g prop spell rawFace kwFace
 
 /-- Mark the proposed spell kicked and add the kicker cost. Cannot kick twice. -/
 def applyKickerToProposed (g : Game) (kick : Bool) : Except String Game := do

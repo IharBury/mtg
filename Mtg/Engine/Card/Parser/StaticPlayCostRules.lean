@@ -111,6 +111,10 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
 
   if sl.low == "this spell costs {1} more to cast for each target beyond the first" then
     return some (some #[.costModifier none .thisSpell (.increaseGeneric (.binary .sub .targetCount (.const 1)))])
+  if let some rest := sl.dropPrefixLow? "this spell costs " then
+    if let some manaStr := dropSuffixCI? rest " more to cast for each target beyond the first" then
+      if let some mc := parseManaCost? manaStr then
+        return some (some #[.costModifier none .thisSpell (.increaseManaPerExtraTarget mc)])
 
   if selfLow.contains "without paying its mana cost" && selfLow.contains "commander" then
     return some (some #[StaticAbility.freeCastIfControlCommander])
@@ -118,6 +122,22 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
   -- 3. Multi-spell / Eminence / first-creature / not-from-hand / power-up cost modifiers & flash
   if sl.low == "you may pay {0} rather than pay the power-up cost of the first power-up ability you activate during each of your turns" then
     return some (some #[.costModifier none (.abilities .you (some .powerUp) { zones := .battlefield, pred := .anyObject } none (some 1) true) .alternativeFree])
+  if let some restX := sl.dropPrefixLow? "the first spell you cast with {x} in its mana cost each turn costs " then
+    if let some (_, afterWhere) := splitFirstCI? restX " less to cast, where x is " then
+      if let some v := parseValueExpr afterWhere then
+        return some (some #[.costModifier none (.spells .you (.isKind .hasXInManaCost) (nthEachTurn? := some 1)) (.reduceGeneric v)])
+    if let some (amtPart, eachPart) := splitFirstCI? restX " less to cast for each " then
+      let k := (firstGenericBraceNat? amtPart).getD 1
+      let val? := (parseValueExpr ("the number of " ++ eachPart)).orElse
+        (fun _ => (parseValueExpr ("for each " ++ eachPart)).orElse fun _ => parseValueExpr eachPart)
+      if let some v := val? then
+        let total := if k == 1 then v else .binary .mul (.const (Int.ofNat k)) v
+        return some (some #[.costModifier none (.spells .you (.isKind .hasXInManaCost) (nthEachTurn? := some 1)) (.reduceGeneric total)])
+  if let some restTgt := sl.dropPrefixLow? "spells you cast that target " then
+    if let some (objPart, costPart) := splitFirstCI? restTgt " cost " then
+      if let some amtPart := dropSuffixCI? costPart " less to cast" then
+        if let (some np, some k) := (parseNounPhrase objPart, firstGenericBraceNat? amtPart) then
+          return some (some #[.costModifier none (.spells .you (.targets (.object np.filter.toExpr))) (.reduceGeneric (.const (Int.ofNat k)))])
   if sl.startsWithLow "the first creature spell you cast each turn costs " then
     let some k := firstGenericBraceNat? cleaned | return some none
     if selfLow.contains "as though it had flash" then
@@ -143,6 +163,9 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
 @[noinline] private def parseCastEscapeGraveyardPlayRule? (cleaned : String) (sl : LowerSlice)
     (cardName : String) : Option (Array StaticAbility) := Id.run do
   let selfLow := sl.low
+  if let some maxXRest := sl.dropPrefixLow? "x can't be greater than " then
+    if let some v := parseValueExpr maxXRest then
+      return some #[.ruleModifying none (.play (.maxXValue v))]
   if let some restCant := sl.dropPrefixLow? "you can't cast " then
     let rLow := lower restCant
     if rLow == "permanent spells" then
@@ -223,6 +246,10 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
         return some #[.ruleModifying none (.play (.castAsThoughFlash .you pred false none false))]
   if let some afterGy := (sl.dropPrefixLow? "you may cast this card from your graveyard by ").orElse
       (fun _ => sl.dropPrefixLow? "you may cast this permanent from your graveyard by ") then
+    if let some payPart := dropPrefixCI? afterGy "paying " then
+      if let some costStr := dropSuffixCI? payPart " rather than paying its mana cost" then
+        if let some altCost := parseCostSpec costStr then
+          return some #[.ruleModifying none (.play (.mayPlayFrom .you .graveyard (.sameAs .this) false (altCost? := some altCost) (thisCardOnly := true)))]
     if let some costPart0 := dropSuffixCI? afterGy " in addition to paying its other costs" then
       let costPart :=
         (dropPrefixCI? costPart0 "discarding ").map ("discard " ++ ·)
@@ -236,6 +263,10 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
       sl.startsWithLow "you may cast this permanent from your graveyard." then
     if selfLow.contains "enters with a finality counter on it" then
       return some #[.ruleModifying none (.play (.mayPlayFrom .you .graveyard (.sameAs .this) false (enterCounter? := some .finality)))]
+  if sl.startsWithLow "once during each of your turns, you may play a land from your graveyard or cast a permanent spell with mana value 3 or less from your graveyard." then
+    if selfLow.contains "exile it and you gain 2 life" then
+      let pred : ObjectPred := .any #[.hasType .land, .all #[.isKind .permanentCard, .stat .manaValue .le (.const 3) false]]
+      return some #[.ruleModifying none (.play (.mayPlayFrom .you .graveyard pred true (onceEachTurn := true) (grantDieExileGainLife? := some 2)))]
   if let some onceRest := sl.dropPrefixLow? "once during each of your turns, you may " then
     let oSl := LowerSlice.of onceRest
     let (landsAllowed, playRest?) : Bool × Option String :=

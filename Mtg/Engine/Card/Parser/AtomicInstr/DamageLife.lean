@@ -34,7 +34,11 @@ open Mtg.Engine.OracleNorm
         let ctx2 := { ctx1 with lastSubject? := some obj }
         return some (.installEffect (.applyContinuous (dur?.getD .indefinite) obj (.gainControl .you)), true, ctx2)
     if let some rest := sl.dropPrefixLow? "gain " then
-      if let some nStr := dropSuffixCI? rest " life" then
+      let lifeStr? :=
+        (dropSuffixCI? rest " life").orElse fun _ =>
+        ((dropSuffixCI? rest " life, rounded down").map (· ++ ", rounded down")).orElse fun _ =>
+        (dropSuffixCI? rest " life, rounded up").map (· ++ ", rounded up")
+      if let some nStr := lifeStr? then
         if let some v := parseValueWithCtx ctx nStr then
           return some (.life (.gain .you v), true, ctx)
     return none
@@ -127,7 +131,20 @@ open Mtg.Engine.OracleNorm
     if let some res := hooks.parseAtomic ctx ("scry " ++ rest) then return some res
   if let some rest := sl.dropPrefixLow? "you copy " then
     if let some res := hooks.parseAtomic ctx ("copy " ++ rest) then return some res
+  if let some rest := sl.dropPrefixLow? "you return " then
+    if let some res := hooks.parseAtomic ctx ("return " ++ rest) then return some res
+  if let some rest := sl.dropPrefixLow? "you add " then
+    if let some res := hooks.parseAtomic ctx ("add " ++ rest) then return some res
+  if let some rest := sl.dropPrefixLow? "you exile " then
+    if let some res := hooks.parseAtomic ctx ("exile " ++ rest) then return some res
+  if let some rest := sl.dropPrefixLow? "you destroy " then
+    if let some res := hooks.parseAtomic ctx ("destroy " ++ rest) then return some res
+  if let some rest := sl.dropPrefixLow? "you discard " then
+    if let some res := hooks.parseAtomic ctx ("discard " ++ rest) then return some res
   if let some rest := sl.dropPrefixLow? "you gain " then
+    if let some eqPart := dropPrefixCI? rest "life and draw cards equal to " then
+      if let some v := parseValueWithCtx ctx eqPart then
+        return some (.seq #[.life (.gain .you v), .player (.drawCards .you v)], true, ctx)
     if let some (lifePart, eachPart) := splitFirstUnquotedCI? rest " life for each " then
       if let some baseV := parseValueWithCtx ctx lifePart then
         let eLow := lower eachPart
@@ -153,7 +170,11 @@ open Mtg.Engine.OracleNorm
     if let some eqPart := dropPrefixCI? rest "life equal to " then
       if let some v := parseValueWithCtx ctx eqPart then
         return some (.life (.gain .you v), true, ctx)
-    if let some nStr := dropSuffixCI? rest " life" then
+    let lifeStr? :=
+      (dropSuffixCI? rest " life").orElse fun _ =>
+      ((dropSuffixCI? rest " life, rounded down").map (· ++ ", rounded down")).orElse fun _ =>
+      (dropSuffixCI? rest " life, rounded up").map (· ++ ", rounded up")
+    if let some nStr := lifeStr? then
       if let some v := parseValueWithCtx ctx nStr then
         return some (.life (.gain .you v), true, ctx)
   if let some rest := sl.dropPrefixLow? "you lose " then
@@ -191,7 +212,11 @@ open Mtg.Engine.OracleNorm
         (" cards and lose ", false), (" card and lose ", false)
       ] do
       if let some (cntStr, lifeTail) := rSl.splitFirstLow? sep then
-        if let some lifeStr := dropSuffixCI? lifeTail " life" then
+        let lifeStr? :=
+          (dropSuffixCI? lifeTail " life").orElse fun _ =>
+          ((dropSuffixCI? lifeTail " life, rounded down").map (· ++ ", rounded down")).orElse fun _ =>
+          (dropSuffixCI? lifeTail " life, rounded up").map (· ++ ", rounded up")
+        if let some lifeStr := lifeStr? then
           match parseValueWithCtx ctx cntStr, parseValueWithCtx ctx lifeStr with
           | some dv, some lv =>
             let lifeI := if isGain then Instruction.life (.gain .you lv) else .life (.lose .you lv)
@@ -357,6 +382,13 @@ def predHasPlaneswalker (p : ObjectPred) : Bool :=
     (srcStr : String) (tSl : LowerSlice) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
   if let some afterDmgTo := tSl.dropPrefixLow? "damage to " then
     if let some (recStr, eqStr) := splitFirstUnquotedCI? afterDmgTo " equal to " then
+      if lower (cleanClause srcStr) == "each creature" && lower (cleanClause recStr) == "itself" then
+        let (v, ctx1) := ctx.allocLoopVar
+        let selfObj : ObjectExpr := .stepObjects v
+        let ctxForVal := { ctx1 with lastSubject? := some selfObj }
+        if let some amt := parseValueWithCtx ctxForVal eqStr then
+          return some (.forEach (.eachObject (.inZones .battlefield (.hasType .creature))) v
+            (.damage (.deal selfObj (.objects selfObj) amt)), true, ctx1)
       if let some (src, ctx1) := parseObjWithCtx ctx srcStr then
         let ctxForVal := { ctx1 with lastSubject? := some src }
         if let some amt := parseValueWithCtx ctxForVal eqStr then

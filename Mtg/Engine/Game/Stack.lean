@@ -64,6 +64,7 @@ inductive AlternativeCastChoice where
   | freeColorless
   | webSlinging
   | mayhem
+  | bestow
 deriving DecidableEq, Inhabited, BEq
 
 /-- One legal graveyard permission/cost way to cast a spell from a graveyard when
@@ -79,8 +80,10 @@ inductive GyCastOption where
   /-- Cast via Mayhem for `cost` if discarded this turn (CR 702.187b). -/
   | mayhem (cost : CostSpec)
   /-- Cast via a self-static graveyard play permission with extra additional cost
-  (e.g. Alien Symbiosis, Dragon Man). -/
+  (e.g. Alien Symbiosis, Dragon Man, Retrace). -/
   | selfGraveyardExtra (cost : CostSpec)
+  /-- Cast via a self-static graveyard play permission with an alternative cost (e.g. Raffine's Guidance). -/
+  | selfGraveyardAlt (cost : CostSpec)
 deriving Inhabited, BEq
 
 /-- Snapshot of a spell or activated ability whose total cost is being paid
@@ -253,6 +256,15 @@ structure ProposedSpell where
   entwineAnnounced : Bool := false
   /-- True when casting this modal spell with its Entwine cost paid (CR 702.42a). -/
   entwined : Bool := false
+  /-- Bestow alternative cost choice has been announced (CR 702.103a). -/
+  bestowAnnounced : Bool := false
+  /-- If `some n`, this spell was cast via a `StaticPlayRule.mayPlayFrom` permission that grants
+  "When this permanent is put into a graveyard from the battlefield, exile it and you gain n life" (Serra Paragon). -/
+  grantDieExileGainLife? : Option Nat := none
+  /-- Optional filter on the mandatory discard additional cost (e.g. Retrace requires discarding a land card). -/
+  discardCardPred? : Option ObjectPred := none
+  /-- Source permanent of a once-each-turn static graveyard play permission (e.g. Serra Paragon). -/
+  staticGyOnceSourceId? : Option ObjectId := none
 deriving Inhabited, BEq
 
 end Mtg.Engine

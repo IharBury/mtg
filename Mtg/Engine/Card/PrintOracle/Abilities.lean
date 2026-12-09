@@ -296,6 +296,12 @@ def printActivatedAbilityCore (h : PrintOracleHooks) (ctx : PrintCtx) (ab : Acti
   | some (.saddle n) => s!"Saddle {n}"
   | some .station => "Station"
   | _ =>
+  match ab.effect.body with
+  | .permanent (.setDesignation .this (.classLevel n) true) =>
+    if ab.timing == .sorcery && ab.turnLimit?.isNone && ab.lifetimeLimit?.isNone then
+      s!"{ab.cost.toNotation}: Level {n}"
+    else s!"{ab.cost.toNotation}: {ctx.selfRef}'s level becomes {n}."
+  | _ =>
   if ab.isEquip then
     let pay := if ab.cost.payLife != 0 then s!", Pay {ab.cost.payLife} life" else ""
     let subtype? :=
@@ -401,7 +407,7 @@ def printActivatedAbilityCore (h : PrintOracleHooks) (ctx : PrintCtx) (ab : Acti
             clauses := clauses ++ ["Activate only if there are twenty-five or more loyalty counters among Jaces you control."]
           else
             match cond with
-            | .exists (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .you, .stat .toughness .ge (.const n)])) =>
+            | .exists (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .you, .stat .toughness .ge (.const n) false])) =>
               clauses := clauses ++ [s!"Activate only if you control a creature with toughness {n.toNat} or greater."]
             | .cmp .ge (.aggregate .count .one (.inZones .yourGraveyard (.all #[.isCard, .hasType .creature]))) (.const n) =>
               let cards := if n == 1 then "a creature card" else s!"{n.toNat} or more creature cards"
@@ -443,6 +449,11 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
   | some c, .entersTappedAndAttacking sc =>
     let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
     s!"If {indefinite noun} {noun} would enter while {renderConditionClause ctx c}, instead it enters tapped and attacking."
+  | some (.castPred (.escapePaid .this)), .entersWithCounters .self k v false =>
+    let cnt := match printCountInt v with
+      | some n => k.countersPhrase n
+      | none => s!"{printVal ctx v} {k.oracleName} counters"
+    s!"This creature escapes with {cnt} on it."
   | _, _ =>
     let flat := spec.flatten
     let body :=
@@ -503,8 +514,10 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
   | .setBasePT none (some t) =>
     ([s!"{haveVerb} base toughness {toOracleStr t { ctx with capitalize := false }}"], [])
   | .setBasePT none none => ([], [])
-  | .grantKeywords ks =>
-    if ks.isEmpty then ([], []) else ([s!"{haveVerb} {renderKeywordsAndWards ks}"], [])
+  | .grantKeywords ks keepAura =>
+    if ks.isEmpty then ([], [])
+    else if keepAura then ([s!"{haveVerb} {renderKeywordsAndWards ks}"], ["This effect doesn't remove this Aura."])
+    else ([s!"{haveVerb} {renderKeywordsAndWards ks}"], [])
   | .loseKeywords ks =>
     if ks.isEmpty then ([], []) else ([s!"{loseVerb} {KeywordAbility.joinedAnd ks}"], [])
   | .grantActivated abs =>
@@ -559,6 +572,7 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
       let inAdd := match tm.mode with
         | .add | .addDedup => " in addition to its other types"
         | .set | .setAndKeepNoncreatureSubtypes => ""
+        | .setKeepCorrelatedNoncreature => " and loses all other card types and creature types"
       ([s!"{isVerb} {indefinite desc} {desc}{inAdd}"], [])
   | .modifyColors cm =>
     let desc :=
@@ -610,7 +624,7 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
 def renderContinuousRegularCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? : Option Condition)
     (sc : ObjectFilter) (mod : ContinuousModification) : String :=
   let flat := mod.flatten
-  let kwOnlyMod := !flat.isEmpty && flat.all fun | .grantKeywords _ => true | _ => false
+  let kwOnlyMod := !flat.isEmpty && flat.all fun | .grantKeywords _ _ => true | _ => false
   let (subj0, isPl) :=
     if kwOnlyMod then
       match sc.zones.zones.toList, sc.pred with
@@ -629,13 +643,13 @@ def renderContinuousRegularCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
       | .applyRule (.player (.hexproof { relation := .you, pred := .any } none)) => true
       | _ => false) &&
     flat.any (fun
-      | .grantKeywords ks => ks.any (fun | .hexproof none => true | _ => false)
+      | .grantKeywords ks _ => ks.any (fun | .hexproof none => true | _ => false)
       | _ => false)
   let foldedPlayerProtQual? : Option ProtectionQuality :=
     flat.findSome? fun
       | .applyRule (.player (.protectionFrom { relation := .you, pred := .any } q)) =>
         if flat.any (fun
-            | .grantKeywords ks => ks.any (fun | .protection q' => q' == q | _ => false)
+            | .grantKeywords ks _ => ks.any (fun | .protection q' => q' == q | _ => false)
             | _ => false) then
           some q
         else none
@@ -663,6 +677,18 @@ def renderContinuousRegularCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
            tm.subtypes == #[.construct] && p == 5 && t == 5
          | _ => false) then
       "Enchanted permanent is a Construct creature with base power and toughness 5/5 in addition to its other types."
+    -- Darksteel Mutation: set types keeping correlated noncreature + base P/T + lose all abilities + grant keywords
+    else if let [.modifyTypes tm, .setBasePT (some (.const p)) (some (.const t)), .loseAllAbilities, .grantKeywords ks false] := flat.toList then
+      if tm.mode == .setKeepCorrelatedNoncreature && !ks.isEmpty then
+        let supStr := String.intercalate " " (tm.supertypes.toList.map Supertype.oracleWord)
+        let subStr := String.intercalate " " (tm.subtypes.toList.map CardSubtype.englishName)
+        let typStr := String.intercalate " " (tm.types.toList.map CardType.oracleWord)
+        let desc := String.intercalate " " ([supStr, subStr, typStr].filter (!·.isEmpty))
+        let loseSubj := if isPl then "they lose" else "it loses"
+        s!"{capitalizeAscii subj} {isVerb} {indefinite desc} {desc} with base power and toughness {p}/{t} and {haveVerb} {renderKeywordsAndWards ks}, and {loseSubj} all other abilities, card types, and creature types."
+      else
+        let joined := s!"{String.intercalate ", " clauses.dropLast}, and {clauses.getLastD ""}"
+        if joined.endsWith "\"" then s!"{capitalizeAscii subj} {joined}" else s!"{capitalizeAscii subj} {joined}."
     else
       match clauses with
       -- "has flying and \"Whenever...\"" (Medic's Kitesail / Reaver Cleaver)
@@ -709,7 +735,7 @@ def renderContinuousCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? : Option
         for m in flat do
           match m with
           | .modifyTypes _ | .setBasePT _ _ => pure ()
-          | .grantKeywords ks =>
+          | .grantKeywords ks _ =>
             if !ks.isEmpty then
               out := out ++ (KeywordAbility.renderOracleLines ks)
           | .grantActivated abs =>
@@ -728,6 +754,28 @@ def renderContinuousCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? : Option
       | first :: rest =>
         let head := s!"{pfx} {first}"
         String.intercalate "\n" (head :: rest)
+    else renderContinuousRegularCore h ctx cond? sc mod
+  | some (.all #[.exists .this, .forAll .this (.hasDesignation (.classLevel n))]) =>
+    if sc == StaticAbility.scopeSelf then
+      let flat := mod.flatten
+      let abLines : List String := Id.run do
+        let mut out : List String := []
+        for m in flat do
+          match m with
+          | .grantKeywords ks _ =>
+            if !ks.isEmpty then out := out ++ (KeywordAbility.renderOracleLines ks)
+          | .grantActivated abs =>
+            for ab in abs do out := out ++ [printActivatedAbilityCore h ctx ab]
+          | .grantTriggered trs =>
+            for tr in trs do out := out ++ [printTriggeredAbilityCore h tr]
+          | .grantStatic sas =>
+            for sa in sas do out := out ++ [h.printStaticAbility ctx sa]
+          | _ => pure ()
+        return out
+      match abLines with
+      | [single] => s!"Level {n} — {single}"
+      | first :: rest => String.intercalate "\n" (s!"Level {n} — {first}" :: rest.map (s!"Level {n} — " ++ ·))
+      | [] => renderContinuousRegularCore h ctx cond? sc mod
     else renderContinuousRegularCore h ctx cond? sc mod
   | _ => renderContinuousRegularCore h ctx cond? sc mod
 

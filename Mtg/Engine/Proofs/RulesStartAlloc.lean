@@ -134,23 +134,31 @@ private theorem syncBattlefieldControlChanges_format (g2 : Game) (c : GameChange
   have hfold : ∀ (ls : List GameObject) (acc : Game),
       (ls.foldl (fun gOut o' =>
         let (postCtrl, applied) := g2.effectiveControllerWithApplied o'
-        let (sick', cc') :=
+        let (sick', cc', echo') :=
           match preBf.find? (·.1 == o'.id) with
           | some (_, preCtrl) =>
             let ctrlChangedNow := preCtrl != postCtrl
+            let echoNow :=
+              o'.status.echoUnpaid ||
+                (ctrlChangedNow && (o'.printed.hasEcho || (g2.evalLayer6Fast o').kw.any (fun | .echo _ => true | _ => false)))
             (o'.status.summoningSick || ctrlChangedNow,
-             o'.status.controlChanged || ctrlChangedNow || !applied.isEmpty)
+             o'.status.controlChanged || ctrlChangedNow || !applied.isEmpty,
+             echoNow)
           | none =>
             let matArrival := nonInitMatId? == some o'.id
+            let echoNow :=
+              o'.status.echoUnpaid ||
+                (matArrival && (o'.printed.hasEcho || (g2.evalLayer6Fast o').kw.any (fun | .echo _ => true | _ => false)))
             (o'.status.summoningSick || matArrival,
-             o'.status.controlChanged || !applied.isEmpty)
-        if sick' != o'.status.summoningSick || cc' != o'.status.controlChanged then
+             o'.status.controlChanged || !applied.isEmpty,
+             echoNow)
+        if sick' != o'.status.summoningSick || cc' != o'.status.controlChanged || echo' != o'.status.echoUnpaid then
           match hidx : gOut.findObjectIdx? o'.id with
           | some idx =>
             have hi : idx < gOut.objects.size := gOut.findObjectIdx?_lt o'.id idx hidx
             let cur := gOut.objects[idx]
             gOut.setObjectAt idx
-              { cur with status := { cur.status with summoningSick := sick', controlChanged := cc' } }
+              { cur with status := { cur.status with summoningSick := sick', controlChanged := cc', echoUnpaid := echo' } }
               hi rfl rfl
           | none => gOut
         else gOut) acc).format = acc.format := by

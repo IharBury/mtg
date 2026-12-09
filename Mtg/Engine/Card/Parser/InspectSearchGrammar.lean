@@ -201,7 +201,9 @@ private structure InspectSourceParse where
   let some (libPart, untilPart0) := (pSplitFirstCI? r " library until you reveal ").orElse
       (fun _ => (pSplitFirstCI? r " library until you exile ").orElse
         (fun _ => (pSplitFirstCI? r " library until they exile ").orElse
-          (fun _ => pSplitFirstCI? r " library until they reveal "))) | return none
+          (fun _ => (pSplitFirstCI? r " library until they reveal ").orElse
+            (fun _ => (pDropPrefixCI? r "it until you reveal ").map ("your", ·) |>.orElse
+              (fun _ => (pDropPrefixCI? r "it until you exile ").map ("your", ·)))))) | return none
   let some (who, c1) := parsePossessivePlayerWithCtx ctxSubj libPart | return none
   -- Peel optional inline `", put ..."` (`Synthetic Destiny`) and `", where X is <V>"` (`Dack Fayden`)
   let (untilPart1, ruInlineAct?) :=
@@ -401,6 +403,9 @@ private def adjustInspectDest (byRevealer : Bool) (destRaw : String) (d : DestZo
         if let some np := parseNounPhrase predPart then
           if let some (d, m, c2) := parseDestZoneWithMods? c destPart then
             return some (.moveAll (adjustInspectDest byRevealer destPart d) m (stripCardKindPred np.filter.pred), c2)
+  -- `"Exile that card"` (`Creative Technique`)
+  if pLower s == "exile that card" then
+    return some (.moveAll .exile {}, c)
   -- `"Put all of them <dest>"` / `"Put all [creature] cards revealed this way <dest>"` / `"Put that card <dest>"` / `"Put those creature/land cards <dest>"`
   let moveAllRest? : Option String :=
     (pDropPrefixCI? s "put all of them ").orElse fun _ =>
@@ -483,6 +488,12 @@ private def adjustInspectDest (byRevealer : Bool) (destRaw : String) (d : DestZo
     if let some (whatPart0, destPart0) := fromSplit? then
       let mut whatPart := whatPart0
       let mut destPart := destPart0.trimAscii.copy
+      let mut gc? : Option GroupTargetConstraint := none
+      if let some (wPre, mvRest) := pSplitLastCI? whatPart " with total mana value " then
+        if let some vStr := pDropSuffixCI? mvRest " or less" then
+          if let some v := parseValueExpr vStr then
+            gc? := some (.totalManaValueAtMost v)
+            whatPart := wPre
       if let some d := pDropPrefixCI? destPart "at random " then
         atRand := true; destPart := d
       if let some w := pDropPrefixCI? whatPart "a random " then
@@ -504,7 +515,7 @@ private def adjustInspectDest (byRevealer : Bool) (destRaw : String) (d : DestZo
           |>.orElse (fun _ => (parseNounPhrase (fRaw ++ " card")).map (·.filter.pred))
           |>.getD .anyObject
       if let some (d, m, c2) := parseDestZoneWithMods? c destPart then
-        return some (.takeMatching (stripCardKindPred rawPred) cnt d m revTaken atRand, c2)
+        return some (.takeMatching (stripCardKindPred rawPred) cnt d m revTaken atRand none none gc? none, c2)
   return none
 
 /-- Parse a take/moveAll/distribute sentence (optionally also carrying inline
@@ -531,7 +542,9 @@ private def adjustInspectDest (byRevealer : Bool) (destRaw : String) (d : DestZo
   -- Preserve split-destination `"reveal ... from among them, put all ... and the rest ..."` (`Zimone's Experiment`).
   let (s, extraRest?) : String × Option RestPlacement :=
     if (pLower s1b).contains " from among them, put all " then (s1b, none)
-    else match (pSplitFirstCI? s1b " and the rest ").orElse (fun _ => pSplitFirstCI? s1b " and the other ") with
+    else match (pSplitFirstCI? s1b " and put the rest ").orElse
+        (fun _ => (pSplitFirstCI? s1b " and the rest ").orElse
+          (fun _ => pSplitFirstCI? s1b " and the other ")) with
     | some (a, b) => (a, parseRestPlacement? ("put the rest " ++ b))
     | none =>
       match pSplitFirstCI? s1b ", then shuffle the rest" with
@@ -605,6 +618,33 @@ private structure InspectTrailState where
           | _ => pure ()
         | _ => pure ()
 
+  -- Check optional `"If an Equipment is put onto the battlefield this way, you may attach it to <obj>."` (`Armored Skyhunter`)
+  if h : idx + consumed < sents.size then
+    let nxtClean := pClean sents[idx + consumed]
+    if let some eqTargetStr := pDropPrefixCI? nxtClean "if an equipment is put onto the battlefield this way, you may attach it to " then
+      if let some np := parseNounPhrase eqTargetStr then
+        match action with
+        | .takeMatching pred cnt d m rev rand sec? split? gc? none =>
+          action := .takeMatching pred cnt d m rev rand sec? split? gc? (some np.filter.pred)
+          consumed := consumed + 1
+        | _ => pure ()
+
+  -- Check optional `"An opponent chooses a [nonland] card exiled this way. You may cast up to two spells from among the other cards exiled this way without paying their mana costs."` (`Plargg and Nassari`)
+  if h : idx + consumed + 1 < sents.size then
+    let nxt1 := pClean (sents[idx + consumed]'(by omega))
+    let nxt2 := pClean sents[idx + consumed + 1]
+    if let some (chWhoStr, chTail) := pSplitFirstCI? nxt1 " chooses " then
+      let chTailLow := pLower chTail
+      if chTailLow == "a card exiled this way" || chTailLow == "a nonland card exiled this way" then
+        let chooser : PlayerExpr :=
+          if pLower chWhoStr == "an opponent" then .opponents
+          else (parsePlayerWithCtx ctx1 chWhoStr).map Prod.fst |>.getD .opponents
+        let nxt2Norm := nxt2.replace "the other cards exiled this way" "those cards"
+        let fakeCtx := { ctx1 with lastActionVar? := some ⟨0⟩ }
+        if let some (_, gpp, _) := parseGrantPlayPermClause? fakeCtx nxt2Norm then
+          action := .excludeOneThenCast chooser gpp
+          consumed := consumed + 2
+
   -- Check optional `"If it's a double-faced card, you may transform it."` (`Nick Fury`)
   if h : idx + consumed < sents.size then
     let nxtLow := pLower (pClean sents[idx + consumed])
@@ -670,6 +710,43 @@ def parseInspectLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : N
   let some s0Raw := sents[idx]? | return none
   let s0 := pClean s0Raw
   let l0 := pLower s0
+
+  -- 0a. `"Exile the top <N> cards of your library in a face-down pile, then exile the top <N> cards of your library in a face-up pile. An opponent chooses one of those piles. Put that pile <d1>. Look at the cards in the other pile. <cast>. Put the rest <d2>."` (`Abstract Performance`)
+  if let some fdRest := pDropPrefixCI? s0 "exile the top " then
+    if let some (cntStr, _) := pSplitFirstCI? fdRest " cards of your library in a face-down pile, then exile the top " then
+      if h5 : idx + 5 < sents.size then
+        if let some cnt := parseCountVal? cntStr then
+          let s1 := pClean (sents[idx + 1]'(by omega))
+          let s2 := pClean (sents[idx + 2]'(by omega))
+          let s3 := pLower (pClean (sents[idx + 3]'(by omega)))
+          let s4 := pClean (sents[idx + 4]'(by omega))
+          let s5 := pClean sents[idx + 5]
+          if let some (chWhoStr, _) := pSplitFirstCI? s1 " chooses one of those piles" then
+            if s3 == "look at the cards in the other pile" then
+              if let some d1Str := pDropPrefixCI? s2 "put that pile " then
+                if let some d2Str := pDropPrefixCI? s5 "put the rest " then
+                  let chooser : PlayerExpr :=
+                    if pLower chWhoStr == "an opponent" then .opponents
+                    else (parsePlayerWithCtx ctx chWhoStr).map Prod.fst |>.getD .opponents
+                  let fakeCtx := { ctx with lastActionVar? := some ⟨0⟩ }
+                  match parseDestZoneWithMods? ctx d1Str,
+                        parseGrantPlayPermClause? fakeCtx s4,
+                        parseDestZoneWithMods? ctx d2Str with
+                  | some (d1, _, _), some (_, gpp, _), some (d2, _, _) =>
+                    return some (.player (.inspectLibrary {
+                      source := .topCards .you cnt false
+                      action := .faceDownFaceUpPiles cnt chooser d1 gpp d2
+                      rest := .leaveInPlace
+                    }), 6, ctx)
+                  | _, _, _ => pure ()
+
+  -- 0b. `"As many times as you choose, you may exile the top card of your library"` (`Dance with Calamity`)
+  if l0 == "as many times as you choose, you may exile the top card of your library" then
+    return some (.player (.inspectLibrary {
+      source := .exileAsManyAsYouChoose .you
+      action := .none
+      rest := .leaveInPlace
+    }), 1, ctx)
 
   -- 1. `"Exile all but the bottom card of <player>'s library"`
   if let some libWho := (pDropPrefixCI? s0 "exile all but the bottom card of ").orElse

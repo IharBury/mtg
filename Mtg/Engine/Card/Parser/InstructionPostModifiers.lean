@@ -548,6 +548,17 @@ open Mtg.Engine.OracleNorm
       | _ => pure ()
     | _ => pure ()
 
+  -- Quintorius, Loremaster: `"If that spell would be put into a graveyard, put it on the bottom of its owner's library instead."`
+  if (sLow.contains "spell cast this way would be put into" || sLow.startsWith "if that spell would be put into") &&
+      sLow.contains "bottom of its owner's library instead" then
+    match prev with
+    | .stack (.mayCastOrPlay o gpp) =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.mayCastOrPlay o { gpp with bottomOfLibraryOnGraveyard := true })) (by omega), idx := idx + 1 }
+    | .moveZone obj .exile .exile mods =>
+      if let some gpp := mods.grantPlayPerm? then
+        return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj .exile .exile { mods with grantPlayPerm? := some { gpp with bottomOfLibraryOnGraveyard := true } }) (by omega), idx := idx + 1 }
+    | _ => pure ()
+
   return none
 
 @[noinline] private def tryFoldInlinePostStepA? (steps : Array (Option VarId × Instruction))
@@ -597,16 +608,18 @@ open Mtg.Engine.OracleNorm
       if hj : j < steps.size then
         let (vj?, stj) := steps[j]
         match stj with
-        | .stack (.copyStackObject o n _ cp? co nl em?) =>
-          return some { st with steps := steps.set j (vj?, .stack (.copyStackObject o n true cp? co nl em?)) hj, idx := idx + 1 }
-        | .optional w c (.stack (.copyStackObject o n _ cp? co nl em?)) noI mt =>
-          return some { st with steps := steps.set j (vj?, .optional w c (.stack (.copyStackObject o n true cp? co nl em?)) noI mt) hj, idx := idx + 1 }
-        | .ifCond c (.stack (.copyStackObject o n _ cp? co nl em?)) e =>
-          return some { st with steps := steps.set j (vj?, .ifCond c (.stack (.copyStackObject o n true cp? co nl em?)) e) hj, idx := idx + 1 }
+        | .stack (.copyStackObject o n _ cp? co nl em? fe? aa) =>
+          return some { st with steps := steps.set j (vj?, .stack (.copyStackObject o n true cp? co nl em? fe? aa)) hj, idx := idx + 1 }
+        | .optional w c (.stack (.copyStackObject o n _ cp? co nl em? fe? aa)) noI mt =>
+          return some { st with steps := steps.set j (vj?, .optional w c (.stack (.copyStackObject o n true cp? co nl em? fe? aa)) noI mt) hj, idx := idx + 1 }
+        | .ifCond c (.stack (.copyStackObject o n _ cp? co nl em? fe? aa)) e =>
+          return some { st with steps := steps.set j (vj?, .ifCond c (.stack (.copyStackObject o n true cp? co nl em? fe? aa)) e) hj, idx := idx + 1 }
+        | .ifCond c (.optional w c2 (.stack (.copyStackObject o n _ cp? co nl em? fe? aa)) noI mt) e =>
+          return some { st with steps := steps.set j (vj?, .ifCond c (.optional w c2 (.stack (.copyStackObject o n true cp? co nl em? fe? aa)) noI mt) e) hj, idx := idx + 1 }
         | .installEffect (.createDelayedTrigger spec) =>
           match spec.effect.body with
-          | .stack (.copyStackObject o n _ cp? co nl em?) =>
-            let spec' := { spec with effect := { spec.effect with body := .stack (.copyStackObject o n true cp? co nl em?) } }
+          | .stack (.copyStackObject o n _ cp? co nl em? fe? aa) =>
+            let spec' := { spec with effect := { spec.effect with body := .stack (.copyStackObject o n true cp? co nl em? fe? aa) } }
             return some { st with steps := steps.set j (vj?, .installEffect (.createDelayedTrigger spec')) hj, idx := idx + 1 }
           | _ => pure ()
         | _ => pure ()

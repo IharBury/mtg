@@ -75,6 +75,8 @@ def printPermDesignationTag : PermanentDesignationTag → String
   | .solved => "solved"
   | .suspected => "suspected"
   | .monstrous => "monstrous"
+  | .classLevel n => s!"level {n}"
+  | .echoUnpaid => "echo unpaid"
 
 def printAsEntersChoicePhrase : AsEntersChoiceKind → String
   | .color => "a color"
@@ -289,6 +291,7 @@ def printGrantPlayPerm (ctx : PrintCtx) (targets : TargetSpec) (objStr : String)
   let copyPfx := if perm.copyAndCast then s!"copy {objStr}. " else ""
   let nowS := if perm.castNow then " now" else s!" {durS}"
   let exS := if perm.exileOnResolveInstead then ". If a spell cast this way would be put into a graveyard, exile it instead" else ""
+  let botS := if perm.bottomOfLibraryOnGraveyard then ". If that spell would be put into a graveyard, put it on the bottom of its owner's library instead" else ""
   let condS :=
     match perm.condition? with
     | some c => s!" if {toOracleStr c { ctx with capitalize := false }}"
@@ -297,7 +300,7 @@ def printGrantPlayPerm (ctx : PrintCtx) (targets : TargetSpec) (objStr : String)
     match perm.beneficiary? with
     | some p => printPlayerRef ctx targets p anaphor0
     | none => "you"
-  s!"{copyPfx}{whoS} may {verb} {countS}{noun}{mvS}{nowS}{payS}{fbS}{condS}{taxS}{exS}"
+  s!"{copyPfx}{whoS} may {verb} {countS}{noun}{mvS}{nowS}{payS}{fbS}{condS}{taxS}{exS}{botS}"
 
 def printTypeSetMod (m : TypeSetMod) : String :=
   let sups := m.supertypes.toList.map Supertype.englishName
@@ -313,6 +316,8 @@ def printTypeSetMod (m : TypeSetMod) : String :=
       words
     else
       s!"{words} (loses other creature types)"
+  | .setKeepCorrelatedNoncreature =>
+    s!"{words} (loses other card types and creature types)"
 
 def printMoveSuffix (ctx : PrintCtx) (targets : TargetSpec) (mods : MoveMods)
     (anaphor0 : Array Nat := #[]) : String := Id.run do
@@ -662,7 +667,19 @@ def printMoveZone (ctx : PrintCtx) (targets : TargetSpec)
         | _ => s!"{printPlayerRef ctx targets w anaphor0} mills {cardsS}{sfx}"
       | _ => s!"mill {subj}{sfx}"
     | .put, _ => printMoveZonePut ctx targets objs dest mods subj sfx anaphor0
-    | .shuffleIntoLibrary, _ => s!"shuffle {subj} into its owner's library{sfx}"
+    | .shuffleIntoLibrary, _ =>
+      let playerSlot0? : Option String :=
+        if objs == .target 1 && !anaphor0.contains 0 then
+          match (targets.slots[0]? : Option TargetSlot) with
+          | some s0 =>
+            match s0.domain with
+            | .player _ => some (printSlotRef targets 0 "target player")
+            | _ => none
+          | none => none
+        else none
+      match playerSlot0? with
+      | some p0 => s!"{p0} shuffles {subj} into their library{sfx}"
+      | none => s!"shuffle {subj} into its owner's library{sfx}"
     | _, _ => s!"move {subj} {printDestZone ctx targets dest}{sfx}"
   applyCap ctx base
 
@@ -674,6 +691,10 @@ def printEnterMods (ctx : PrintCtx) (targets : TargetSpec) (mods : EnterMods)
     parts := parts ++ [s!"attacking {printPlayerRef ctx targets pe anaphor0} or a planeswalker they control"]
   | true, none => parts := parts ++ ["attacking"]
   | false, none => pure ()
+  if let some pe := mods.mustAttackPlayer? then
+    parts := parts ++ [s!"that attack {printPlayerRef ctx targets pe anaphor0} this turn if able"]
+  if let some lo := mods.linkObjects? then
+    parts := parts ++ [s!"(linked to {printObjRef ctx targets lo anaphor0})"]
   if mods.goaded then parts := parts ++ ["goaded"]
   if let some host := mods.attachTo? then
     parts := parts ++ [s!"attached to {printObjRef ctx targets host anaphor0}"]
@@ -724,7 +745,11 @@ def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectL
           s!"{indefinite pS} {pS} card"
         | some n => s!"{englishNumber n} {pS} cards"
         | none => s!"{printVal ctx cnt} {pS} cards"
-      s!"{verb} cards from the top of {printPossessivePlayer ctx targets w} library until you {verb} {cntS}"
+      if w == .eachPlayer then
+        let v3 := if ex then "exiles" else "reveals"
+        s!"each player {v3} cards from the top of their library until they {verb} {cntS}"
+      else
+        s!"{verb} cards from the top of {printPossessivePlayer ctx targets w} library until you {verb} {cntS}"
     | .exileUntilTotalMv w minMv =>
       s!"exile cards from the top of {printPossessivePlayer ctx targets w} library until you exile cards with total mana value {printVal ctx minMv} or greater"
     | .millCards w cnt =>
@@ -737,6 +762,9 @@ def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectL
         s!"exile all but the bottom card of {printPossessivePlayer ctx targets w} library"
       else
         s!"exile all cards from {printPossessivePlayer ctx targets w} library except the bottom card"
+    | .exileAsManyAsYouChoose w =>
+      if w == .you then "as many times as you choose, you may exile the top card of your library"
+      else s!"as many times as {printPlayerRef ctx targets w} chooses, they may exile the top card of {printPossessivePlayer ctx targets w} library"
     | .outsideTheGame _ n =>
       let base := s!"choose {englishNumber n} card(s) from outside the game"
       if spec.chooser == .you then base
@@ -745,9 +773,13 @@ def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectL
           if spec.chooser == .opponents then "An opponent"
           else capitalizeAscii (printPlayerRef ctx targets spec.chooser)
         s!"{base}. {chS} chooses one of them"
+  let srcS :=
+    match spec.action with
+    | .faceDownFaceUpPiles .. => ""
+    | _ => srcS
   let actS :=
     match spec.action with
-    | .takeMatching pred cnt dest mods rev rand sec? split? =>
+    | .takeMatching pred cnt dest mods rev rand sec? split? gc? attachEq? =>
       let revS := if rev then "reveal it and " else ""
       let randS := if rand then " at random" else ""
       let sfx := printMoveSuffix ctx targets mods
@@ -763,13 +795,25 @@ def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectL
             s!"{printExprCount ctx c} {pS}"
           else
             s!"{printExprCount ctx c} {pS} card(s)"
+      let gcS := match gc? with
+        | some (.totalManaValueAtMost cap) => s!" with total mana value {printVal ctx cap} or less"
+        | some .distinctControllers => " with different controllers"
+        | some .distinctNames => " with different names"
+        | some .distinctCardTypes => " of each card type"
+        | some (.shareCharacteristic c) => s!" that share {printSharedCharacteristic c}"
+        | none => ""
+      let attachEqS := match attachEq? with
+        | some ap =>
+          let apS := toOracleStr ap { ctx with plural := false, capitalize := false }
+          s!". If an Equipment is put onto the battlefield this way, you may attach it to {indefinite apS} {apS}"
+        | none => ""
       let whatS := renderTakeWhat pred cnt
       let firstS :=
         match split? with
-        | none => s!"{revS}put {whatS} from among them{randS} {printDestZone ctx targets dest}{sfx}"
+        | none => s!"{revS}put {whatS}{gcS} from among them{randS} {printDestZone ctx targets dest}{sfx}{attachEqS}"
         | some (sp, sd, sm) =>
           let spS := toOracleStr sp { ctx with capitalize := false }
-          s!"reveal {whatS} from among them, put all {spS} cards revealed this way {printDestZone ctx targets sd}{printMoveSuffix ctx targets sm} and the rest {printDestZone ctx targets dest}{sfx}"
+          s!"reveal {whatS}{gcS} from among them, put all {spS} cards revealed this way {printDestZone ctx targets sd}{printMoveSuffix ctx targets sm} and the rest {printDestZone ctx targets dest}{sfx}{attachEqS}"
       match sec? with
       | none => firstS
       | some (p2, c2, d2, m2) =>
@@ -799,6 +843,17 @@ def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectL
         if d2 == .graveyard && d1 == .hand .controller then "into your graveyard"
         else printDestZone ctx targets d2
       s!"separate them into {pilesS}. {chS} chooses one of the piles. Put that pile {printDestZone ctx targets d1} and the other {d2S}"
+    | .faceDownFaceUpPiles countEach ch chosenDest otherCastPerm otherRestDest =>
+      let chS :=
+        if ch == .opponents then "An opponent"
+        else capitalizeAscii (printPlayerRef ctx targets ch)
+      let cntS := match printCountInt countEach with | some n => englishNumber n | none => printVal ctx countEach
+      s!"exile the top {cntS} cards of your library in a face-down pile, then exile the top {cntS} cards of your library in a face-up pile. {chS} chooses one of those piles. Put that pile {printDestZone ctx targets chosenDest}. Look at the cards in the other pile. {capitalizeAscii (printGrantPlayPerm ctx targets "them" otherCastPerm)}. Put the rest {printDestZone ctx targets otherRestDest}"
+    | .excludeOneThenCast ch castPerm =>
+      let chS :=
+        if ch == .opponents then "An opponent"
+        else capitalizeAscii (printPlayerRef ctx targets ch)
+      s!"{chS} chooses a card exiled this way. {capitalizeAscii (printGrantPlayPerm ctx targets "the other cards exiled this way" castPerm)}"
     | .distributeEachOpponent dest mods =>
       s!"put one of those cards {printDestZone ctx targets dest} for each opponent{printMoveSuffix ctx targets mods}"
     | .moveAll dest mods filter =>
@@ -1018,8 +1073,10 @@ end PrintOracle
         s!"choose up to X, where X is {PrintOracle.printVal { ctx with capitalize := false } maxV}"
       | _, _ =>
         s!"choose {PrintOracle.printVal ctx ms.minModes} to {PrintOracle.printVal ctx ms.maxModes}"
-    if ms.allowRepeat then s!"{core}. You may choose the same mode more than once."
-    else s!"{core} —"
+    let core := if ms.optional then s!"you may {core}" else core
+    let distS := if ms.distinctTargetsAcrossModes then ". Each mode must target a different player" else ""
+    if ms.allowRepeat then s!"{core}{distS}. You may choose the same mode more than once."
+    else s!"{core}{distS} —"
 
 /-- Shared modal header string used by spell, activated, triggered, and `CardDef` printing. -/
 def ModalSpec.modalHeader (ctx : PrintCtx := { capitalize := true }) (ms : ModalSpec) : String :=
