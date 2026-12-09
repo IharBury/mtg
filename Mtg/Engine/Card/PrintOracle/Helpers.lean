@@ -505,9 +505,13 @@ def printPutChoicePhrase (ctx : PrintCtx) (targets : TargetSpec) (objs : ObjectE
           let whoS := printPlayerRef ctx targets w anaphor0
           let verb := if w == .you then "exile" else "exiles"
           let cntS := if ch.count == .exact (.const 1) then indefinite baseS else printExprCount ctx ch.count
-          s!"{whoS} {verb} {cntS} {baseS} they control{sfx}"
-        else s!"exile {printMoveChoice ctx targets ch} from {subj}{sfx}"
-      | _, _ => s!"exile {printMoveChoice ctx targets ch} from {subj}{sfx}"
+          let extS := match ch.extremeMetric? with
+            | some (true, m) => s!" with the greatest {printObjectMetric m}"
+            | some (false, m) => s!" with the least {printObjectMetric m}"
+            | none => ""
+          s!"{whoS} {verb} {cntS} {baseS} they control{extS}{sfx}"
+        else s!"exile {printPutChoicePhrase ctx targets objs ch subj anaphor0}{sfx}"
+      | _, _ => s!"exile {printPutChoicePhrase ctx targets objs ch subj anaphor0}{sfx}"
   | none => s!"exile {subj}{sfx}"
 
 @[noinline] private def printMoveZoneReturn (ctx : PrintCtx) (targets : TargetSpec)
@@ -721,6 +725,8 @@ def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectL
         | some n => s!"{englishNumber n} {pS} cards"
         | none => s!"{printVal ctx cnt} {pS} cards"
       s!"{verb} cards from the top of {printPossessivePlayer ctx targets w} library until you {verb} {cntS}"
+    | .exileUntilTotalMv w minMv =>
+      s!"exile cards from the top of {printPossessivePlayer ctx targets w} library until you exile cards with total mana value {printVal ctx minMv} or greater"
     | .millCards w cnt =>
       let cntS := match printCountInt cnt with | some n => cardPhrase n | none => s!"{printVal ctx cnt} cards"
       match w with
@@ -741,13 +747,15 @@ def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectL
         s!"{base}. {chS} chooses one of them"
   let actS :=
     match spec.action with
-    | .takeMatching pred cnt dest mods rev rand sec? =>
+    | .takeMatching pred cnt dest mods rev rand sec? split? =>
       let revS := if rev then "reveal it and " else ""
       let randS := if rand then " at random" else ""
       let sfx := printMoveSuffix ctx targets mods
       let renderTakeWhat (p : ObjectPred) (c : ExprCountRange) : String :=
         if p == .all #[] || p == .isKind .card then
           s!"{printExprCount ctx c} card(s)"
+        else if p == .any #[.hasType .land, .isKind .hasXInManaCost] then
+          s!"{printExprCount ctx c} land card or card with \{X} in its mana cost"
         else
           let rawP := toOracleStr p { ctx with capitalize := false }
           let pS := if rawP.endsWith " card" then (rawP.dropEnd 5).copy else rawP
@@ -756,7 +764,12 @@ def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectL
           else
             s!"{printExprCount ctx c} {pS} card(s)"
       let whatS := renderTakeWhat pred cnt
-      let firstS := s!"{revS}put {whatS} from among them{randS} {printDestZone ctx targets dest}{sfx}"
+      let firstS :=
+        match split? with
+        | none => s!"{revS}put {whatS} from among them{randS} {printDestZone ctx targets dest}{sfx}"
+        | some (sp, sd, sm) =>
+          let spS := toOracleStr sp { ctx with capitalize := false }
+          s!"reveal {whatS} from among them, put all {spS} cards revealed this way {printDestZone ctx targets sd}{printMoveSuffix ctx targets sm} and the rest {printDestZone ctx targets dest}{sfx}"
       match sec? with
       | none => firstS
       | some (p2, c2, d2, m2) =>
@@ -930,6 +943,17 @@ def printSearchLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : SearchLib
   let secondS := match spec.secondDest? with
     | some (d2, m2) => s!" and one {printDestZone ctx targets d2}{printMoveSuffix ctx targets m2}"
     | none => ""
+  let altS := match spec.altDest? with
+    | some (d2, m2) =>
+      let d2S :=
+        if spec.zones == ZoneSetSpec.libraryOf .you || spec.zones == ZoneSetSpec.yourLibrary then
+          match d2 with
+          | .graveyard => "or graveyard"
+          | _ => s!" or {printDestZone ctx targets d2 seenSearcher}"
+        else s!" or {printDestZone ctx targets d2 seenSearcher}"
+      let space := if d2S.startsWith "or " then " " else ""
+      s!"{space}{d2S}{printMoveSuffix ctx targets m2}"
+    | none => ""
   let shufS := if spec.shuffle then ", then shuffle" else ""
   let untapS := match spec.untapIf? with
     | some c => s!". If {toOracleStr c { ctx with capitalize := false }}, untap it"
@@ -943,10 +967,10 @@ def printSearchLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : SearchLib
         s!"on top of {printPossessivePlayer ctx targets libOwner seenSearcher} library in any order"
       else destS
     applyCap ctx s!"{whoPfx} {zonesS} for {cntS} {filterAndCard}{gcS} and exile the rest. Put the chosen cards {topS}{sfx}{shufS}{untapS}"
-  else if spec.dest == .library .owner .top false && spec.shuffle && secondS.isEmpty && sfx.isEmpty then
+  else if spec.dest == .library .owner .top false && spec.shuffle && secondS.isEmpty && altS.isEmpty && sfx.isEmpty then
     applyCap ctx s!"{whoPfx} {zonesS} for {cntS} {filterAndCard}{gcS}{revS} then shuffle and put that card on top{untapS}"
   else
-    applyCap ctx s!"{whoPfx} {zonesS} for {cntS} {filterAndCard}{gcS}{revS} put {pronWord} {destS}{sfx}{secondS}{shufS}{untapS}"
+    applyCap ctx s!"{whoPfx} {zonesS} for {cntS} {filterAndCard}{gcS}{revS} put {pronWord} {destS}{sfx}{altS}{secondS}{shufS}{untapS}"
 
 def printDividedAmong (maxTargets : Nat) : String :=
   if maxTargets == 3 then "one, two, or three targets"

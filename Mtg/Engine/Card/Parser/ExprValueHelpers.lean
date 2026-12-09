@@ -64,11 +64,23 @@ def exactValueMap : Std.HashMap String ValueExpr :=
     ("for each opponent you attacked this combat", .playerMetric .opponentsAttackedThisCombat .you),
     ("the number of colors of mana spent to cast this spell", .manaSpent .this true),
     ("the number of colors of mana spent to cast this permanent", .manaSpent .this true),
+    ("the number of colors of mana spent to cast this creature", .manaSpent .this true),
     ("the number of colors of mana spent to cast it", .manaSpent .this true),
+    ("for each color of mana spent to cast this spell", .manaSpent .this true),
+    ("for each color of mana spent to cast this permanent", .manaSpent .this true),
+    ("for each color of mana spent to cast this creature", .manaSpent .this true),
+    ("for each color of mana spent to cast it", .manaSpent .this true),
+    ("the number of colors of mana spent to cast that spell", .manaSpent .triggerSubject true),
+    ("the number of colors of mana spent to cast that object", .manaSpent .triggerSubject true),
+    ("for each color of mana spent to cast that spell", .manaSpent .triggerSubject true),
+    ("for each color of mana spent to cast that object", .manaSpent .triggerSubject true),
     ("the amount of mana spent to cast this spell", .manaSpent .this false),
     ("the amount of mana spent to cast this permanent", .manaSpent .this false),
     ("the amount of mana spent to cast it", .manaSpent .this false),
     ("the amount of mana spent to cast that spell", .manaSpent .triggerSubject false),
+    ("the amount of mana spent to cast that object", .manaSpent .triggerSubject false),
+    ("the amount of mana spent to cast target", .manaSpent (.target 0) false),
+    ("the number of coins that came up heads", .stepMetric .headsCount ⟨0⟩),
     ("your speed", .playerMetric .speed .you),
     ("your starting deck size", .playerMetric .startingDeckSize .you),
     ("the number of cards in your starting deck", .playerMetric .startingDeckSize .you),
@@ -143,6 +155,10 @@ def exactValueMap : Std.HashMap String ValueExpr :=
       ((dropSuffixCI? b " rounded down").getD b)
     match parseVal a, parseVal b' with
     | some va, some vb => return some (.binary .divFloor va vb)
+    | _, _ => pure ()
+  if let some (a, b) := sl.splitFirstLow? "^" false then
+    match parseVal a, parseVal b with
+    | some va, some vb => return some (.binary .pow va vb)
     | _, _ => pure ()
   return none
 

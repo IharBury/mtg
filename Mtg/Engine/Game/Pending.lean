@@ -128,6 +128,8 @@ inductive SearchDest where
   /-- The first chosen card onto the battlefield tapped, remaining cards into
   the hand. -/
   | battlefieldTappedThenHand
+  /-- Put the found card(s) into the searcher's hand or graveyard (e.g. Dina's Guidance). -/
+  | handOrGraveyard
   /-- On top of the library in any order without shuffling (Doomsday). -/
   | topNoShuffle
 deriving DecidableEq, Inhabited, BEq
@@ -362,6 +364,8 @@ inductive ObjectChoiceAction where
   | payPickThen (pick : CostPick) (next : Instruction) (sourceId : Option ObjectId := none)
       (restPicks : Array CostPick := #[]) (paidTimes : Nat := 1)
   | chooseAdditionalSacrifice (spellId : ObjectId)
+  /-- Choose a creature with power ≥ `minPower` to sacrifice for Casualty N (CR 702.153a). -/
+  | chooseCasualtySacrifice (spellId : ObjectId) (minPower : Nat)
   /-- Choose untapped permanents to tap for Escalate (CR 702.120a, Collective Effort). -/
   | chooseEscalateTap (spellId : ObjectId)
   /-- Choose which attached Equipment to unattach at CR 601.2b before dividing damage (Captain America). -/
@@ -506,10 +510,19 @@ inductive OptionChoiceKind where
   | graveyardCastPermission (options : Array GyCastOption)
   /-- CR 119.4 (Necrodominance): choose an amount of life `0..maxLife` to pay. -/
   | payLifeAmount (maxLife : Nat) (prompt : String := "choose how much life to pay")
+  /-- CR 107.3a / 608.2d (e.g. Tester of the Tangential): choose a value for X and pay `mc.substituteX x`, or decline. -/
+  | payManaX (mc : ManaCost) (prompt : String := "choose X to pay, or decline")
   /-- CR 707.13 (Garth One-Eye): choose a card name not yet chosen on `sourceId`. -/
   | chooseNamedCopyCard (sourceId : ObjectId) (options : Array NamedCopyCard)
-  /-- CR 201.4 (The Clone Saga Ch III): choose a card name during resolution. -/
+  /-- CR 201.4 (The Clone Saga Ch III, Petrified Hamlet): choose a card name during resolution. -/
   | cardName (sourceId? : Option ObjectId := none) (prompt : String := "choose a card name")
+      (landsOnly : Bool := false)
+  /-- Choose whether to tap (0) or untap (1) permanents (e.g. Elite Interceptor // Rejoinder). -/
+  | tapOrUntap (objectIds : Array ObjectId) (cause : EventCause)
+      (prompt : String := "choose tap (0) or untap (1)")
+  /-- Choose whether to put searched card(s) into hand (0) or graveyard (1) (e.g. Dina's Guidance). -/
+  | searchHandOrGraveyard (cardIds : Array ObjectId) (libOwner : PlayerId)
+      (shufflesLibrary : Bool) (after : Option Instruction) (cause : EventCause)
   /-- CR 121 (Arcane Denial): choose how many cards `0..maxCards` to draw. -/
   | drawUpTo (maxCards : Nat) (remaining : Array PlayerId) (cause : EventCause)
       (prompt : String := "choose how many cards to draw")

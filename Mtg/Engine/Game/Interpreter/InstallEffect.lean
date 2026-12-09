@@ -333,8 +333,11 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
   | .game (.cantBeRegenerated _) =>
     (g.createEffect (.gameRule (.cantBeRegenerated o.id) dur) (cause := some cause)).logMsg
       s!"{g.name o} can't be regenerated"
-  | .game (.cantActivateAbilitiesOf _) =>
-    g.createEffect (.gameRule (.cantActivateAbilitiesOf o.id) dur) (cause := some cause)
+  | .game (.cantActivateAbilitiesOf _ unlessMana) =>
+    g.createEffect (.gameRule (.cantActivateAbilitiesOf o.id unlessMana) dur) (cause := some cause)
+  | .game .damageCantBePrevented =>
+    (g.createEffect (.gameRule .damageCantBePrevented dur) (cause := some cause)).logMsg
+      "Damage can't be prevented"
   | _ =>
     g.createEffect (.layered (.objects #[o.id]) (.abilities { staticAbilities := #[.ruleModifying none rule] } .none) dur)
       (cause := some cause)
@@ -596,6 +599,9 @@ termination_by p => sizeOf p
       live.foldl (fun g o =>
         (g.createEffect (.gameRule (.cantBeRegenerated o.id) dur) (cause := some cause)).logMsg
           s!"{g.name o} can't be regenerated") g
+    | .damageCantBePrevented =>
+      (g.createEffect (.gameRule .damageCantBePrevented dur) (cause := some cause)).logMsg
+        "Damage can't be prevented"
     | _ => g
   | .costMod target mod _ =>
     match target, mod with
@@ -805,6 +811,29 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
         controller := some ctx.controller
         affectedPlayer := ctx.controller
         kind := .modifyCountersPut none kind? addCnt multFactor (some scope) byPl?
+      }
+      g.createEffect (.replacement rspec dur) (cause := some cause)
+  | .entersWithCounters subj kind amtExpr _ =>
+    let cnt := (EvalExpr.evalValue g env amtExpr).toNat
+    if cnt == 0 then g
+    else
+      let targetId? : Option ObjectId :=
+        match subj with
+        | .self => ctx.triggerSubjectId.orElse (fun _ => ctx.sourceId)
+        | .matching _ => ctx.triggerSubjectId
+      let eid : EffectId := ⟨g.nextEffectId⟩
+      let rspec : ReplacementSpec := {
+        id := {
+          kind := .entersWithPlusOneCounters
+          object := targetId?
+          grantor := ctx.sourceId
+          counterKind := some kind
+          effectId := some eid
+        }
+        source := ctx.sourceId
+        controller := some ctx.controller
+        affectedPlayer := ctx.controller
+        kind := .entersWithExtraCounters targetId? kind cnt
       }
       g.createEffect (.replacement rspec dur) (cause := some cause)
   | _ => g

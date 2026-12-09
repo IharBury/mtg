@@ -457,6 +457,20 @@ def execCounterOpStep (g : Game) (ctx : InterpCtx)
                     ctx, queue := #[], stack := #[.afterMoveCountersPut cur.id bag cause] })
                 else
                   g := putMovedCountersStep g ctx cur.id bag cause
+          | .moveCount fromExpr kind countExpr =>
+            let req := (EvalExpr.evalValue g env countExpr).toNat
+            if req > 0 then
+              if let some src := (resolveLiveObjects g env fromExpr)[0]? then
+                let avail := src.status.counters.count kind
+                let n := min req avail
+                if src.id != cur.id && src.isOnBattlefield && n > 0 then
+                  g := g.recordRemoveCounters src.id kind n (cause := some cause)
+                  let bag := #[(kind, n)]
+                  if g.sbaPaused then
+                    g := g.chainTask (.interp {
+                      ctx, queue := #[], stack := #[.afterMoveCountersPut cur.id bag cause] })
+                  else
+                    g := putMovedCountersStep g ctx cur.id bag cause
           | .copyFromLki fromExpr =>
             let bag? : Option CounterBag :=
               if fromExpr == .triggerSubject then
@@ -971,6 +985,14 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
     (live.foldl (fun g o =>
       (g.record (GameEvent.removedFromCombat g.turnNumber (g.snapshot o) (cause := cause)))
         |>.logMsg s!"{g.name o} is removed from combat (CR 506.4)") g, #[])
+  | .tapOrUntap objs =>
+    let live := (resolveLiveObjects g env objs).filter (·.isOnBattlefield)
+    if live.isEmpty || !g.stillInGame ctx.controller then (g, #[])
+    else
+      let names := String.intercalate ", " (live.toList.map g.name)
+      (g.beginResolutionChoice ctx.controller
+        (.chooseOption (.tapOrUntap (live.map (·.id)) cause s!"choose tap (0) or untap (1) for {names}"))
+        s!"{g.playerName ctx.controller} chooses whether to tap or untap {names}", #[])
   | .attachToPlayer attExpr whoExpr atRandom =>
     let atts := (resolveLiveObjects g env attExpr).filter (fun o => o.isOnBattlefield && g.isAura o)
     let (chooser?, candidates) : Option PlayerId × Array PlayerId :=

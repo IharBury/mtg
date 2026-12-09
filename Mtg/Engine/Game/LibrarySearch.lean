@@ -392,6 +392,21 @@ def finishLibrarySearch (g : Game) (p : PlayerId) (ids : Array ObjectId)
           (.finishSearchAfterPlace searcher ids[0]? dest after shufflesLibrary handRest (some cause) libraryOwner?)
       else
         g.finishSearchAfterPlace searcher ids[0]? dest after shufflesLibrary handRest (some cause) libraryOwner?
+    | .handOrGraveyard =>
+      let (g, cause) := allocSearchStepCause g
+      let g := recordSearchIfNeeded g cause
+      let g := exileUnchosen g cause
+      if ids.isEmpty then
+        if shufflesLibrary then g.shuffleThen libOwner (searchAfter searcher after) else g
+      else
+        let g := g.record (GameEvent.revealed g.turnNumber searcher ids (cause := some cause))
+        let g := ids.foldl (fun g id =>
+          match g.findObject? id with
+          | some o => g.logMsg s!"{g.playerName searcher} reveals {g.name o}"
+          | none => g) g
+        g.beginResolutionChoice searcher
+          (.chooseOption (.searchHandOrGraveyard ids libOwner shufflesLibrary after cause))
+          s!"{g.playerName searcher} chooses whether to put the card into their hand or graveyard"
 
 /-- Construct the declarative `ObjectChoiceSpec` for a CR 701.23 zone search. -/
 def mkSearchObjectSpec (eligible : Array ObjectId) (count : Nat) (dest : SearchDest)

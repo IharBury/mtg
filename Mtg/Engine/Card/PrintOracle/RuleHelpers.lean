@@ -859,6 +859,9 @@ def activationTagWord : ActivationMechanicTag → String
   | .spellCantBeCountered none => fin "this spell can't be countered"
   | .spellCantBeCountered (some p) =>
     fin s!"{toOracleStr p { ctx with plural := isStatic, capitalize := false }} spells can't be countered"
+  | .spellCantBeCopied none => fin "this spell can't be copied"
+  | .spellCantBeCopied (some p) =>
+    fin s!"{toOracleStr p { ctx with plural := isStatic, capitalize := false }} spells can't be copied"
   | .nextSpellCantBeCountered _ p =>
     if isStatic then fin "the next spell you cast can't be countered"
     else fin s!"the next {toOracleStr p { ctx with capitalize := false }} spell you cast can't be countered"
@@ -886,13 +889,21 @@ def activationTagWord : ActivationMechanicTag → String
         | _ => s!"{toOracleStr stripped { ctx with plural := false, capitalize := false }} "
       fin s!"each {pS}spell you cast that's one or more colors has {kwS}"
     else
-      let pS := if p == .anyObject then "" else s!"{toOracleStr p { ctx with plural := false, capitalize := false }} "
+      let (pCore, fromHandS) : ObjectPred × String :=
+        match p with
+        | .castFrom .hand => (.anyObject, " from your hand")
+        | .all ps =>
+          if ps.contains (.castFrom .hand) then
+            (ObjectPred.andAll (ps.filter (· != .castFrom .hand)), " from your hand")
+          else (p, "")
+        | other => (other, "")
+      let pS := if pCore == .anyObject then "" else s!"{toOracleStr pCore { ctx with plural := false, capitalize := false }} "
       if let some n := nth? then
         let ord := if n == 1 then "first" else if n == 2 then "second" else s!"{n}th"
         let turnS := if duringYourTurn then "during each of your turns" else "each turn"
-        fin s!"the {ord} {pS}spell you cast {turnS} has {kwS}"
-      else if nextOnly then fin s!"the next {pS}spell you cast has {kwS}"
-      else fin s!"{pS}spells you cast have {kwS}"
+        fin s!"the {ord} {pS}spell you cast{fromHandS} {turnS} has {kwS}"
+      else if nextOnly then fin s!"the next {pS}spell you cast{fromHandS} has {kwS}"
+      else fin s!"{pS}spells you cast{fromHandS} have {kwS}"
   | .grantEscape _ p cs =>
     let what :=
       if p == .anyObject then "each card"
@@ -1194,8 +1205,16 @@ def activationTagWord : ActivationMechanicTag → String
       if !isStatic then "it can't be regenerated"
       else fin s!"{(subjPhrase s).1} can't be regenerated"
     | _ => fin s!"{(subjPhrase s).1} can't be regenerated"
-  | .cantActivateAbilitiesOf s =>
-    fin s!"activated abilities of {(subjPhrase s).1} can't be activated"
+  | .cantActivateAbilitiesOf s unlessMana =>
+    let subjS :=
+      match s with
+      | .matching { zones, pred := .named .chosenOnSource } =>
+        if zones == ZoneSetSpec.allZones then "sources with the chosen name" else (subjPhrase s).1
+      | _ => (subjPhrase s).1
+    let unlessS := if unlessMana then " unless they're mana abilities" else ""
+    fin s!"activated abilities of {subjS} can't be activated{unlessS}"
+  | .damageCantBePrevented =>
+    fin "damage can't be prevented"
 
 @[noinline] private def printCostRuleMod (ctx : PrintCtx) (dur? : Option DurationExpr)
     (isStatic : Bool) (appliesTo : CostTargetSpec) (mod : CostModification) (nextOnly : Bool) :
@@ -1231,6 +1250,7 @@ def activationTagWord : ActivationMechanicTag → String
   match mod with
   | .reduceGeneric (.const n) => fin s!"{subjS} cost \{{n.toNat}} less to cast"
   | .reduceGeneric v => fin s!"{subjS} cost \{{printVal ctx v}} less to cast"
+  | .reduceMana m => fin s!"{subjS} cost {m} less to cast"
   | .increaseGeneric (.const n) => fin s!"{subjS} cost \{{n.toNat}} more to cast"
   | .increaseGeneric v => fin s!"{subjS} cost \{{printVal ctx v}} more to cast"
   | .alternativeFree => fin s!"{subjS} can be cast without paying its mana cost"
@@ -1277,7 +1297,7 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
           let (subj, _) := renderSubjectPhrase ctx s1
           some s!"{subj} can't attack or block."
         else none
-      | [.combat (.cantAttack s1), .combat (.cantBlock s2 none), .game (.cantActivateAbilitiesOf s3)] =>
+      | [.combat (.cantAttack s1), .combat (.cantBlock s2 none), .game (.cantActivateAbilitiesOf s3 false)] =>
         if s1 == s2 && s2 == s3 then
           let (subj, _) := renderSubjectPhrase ctx s1
           some s!"{subj} can't attack or block, and its activated abilities can't be activated."
@@ -1342,6 +1362,12 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
     match cond? with
     | some c => s!"If {renderConditionClause ctx c}, you may {costStr} rather than pay this spell's mana cost."
     | none => s!"You may {costStr} rather than pay this spell's mana cost."
+  | .reduceMana m =>
+    let condClause :=
+      match cond? with
+      | none => ""
+      | some c => s!" if {renderConditionClause ctx c}"
+    s!"This spell costs {m} less to cast{condClause}."
   | .reduceGeneric amt =>
     let (amtSym, whereClause) :=
       match amt with
@@ -1383,13 +1409,14 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
     wrapCostModCond ctx cond? "Once each turn, you may pay {0} rather than pay the mana cost for a colorless spell you cast from your hand."
   else
   let dir := match mod with
-    | .reduceGeneric _ => "less"
+    | .reduceGeneric _ | .reduceMana _ => "less"
     | .increaseGeneric _ => "more"
     | .alternativeFree => "free"
     | .alternativeCost _ => "alternative"
   let (amtSym, whereClause) :=
     match mod with
     | .reduceGeneric (.const n) | .increaseGeneric (.const n) => (s!"\{{n.toNat}}", "")
+    | .reduceMana m => (toString m, "")
     | .reduceGeneric (.objectStat .power .attachedHost) =>
       ("{X}", ", where X is equipped creature's power")
     | .reduceGeneric (.objectStat .power .this) =>
@@ -1483,6 +1510,7 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
     let tail := match mod with
       | .reduceGeneric (.const n) => s!"{verb} \{{n.toNat}} less to activate."
       | .reduceGeneric v => s!"{verb} \{X} less to activate, where X is {toOracleStr v { ctx with capitalize := false }}."
+      | .reduceMana m => s!"{verb} {m} less to activate."
       | .increaseGeneric (.const n) => s!"{verb} \{{n.toNat}} more to activate."
       | .increaseGeneric v => s!"{verb} \{X} more to activate, where X is {toOracleStr v { ctx with capitalize := false }}."
       | .alternativeFree =>

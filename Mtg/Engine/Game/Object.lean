@@ -43,6 +43,8 @@ structure StepOutcome where
   /-- Count of odd / even die results rolled in this step (Clown Car). -/
   oddCount : Nat := 0
   evenCount : Nat := 0
+  /-- Count of heads results from coin flips in this step (Ral Zarek, Guest Lecturer). -/
+  headsCount : Nat := 0
   /-- Secondary player group captured by a step (e.g. Wheel of Misfortune non-lowest bidders). -/
   secondaryPlayers : Array PlayerId := #[]
 deriving Inhabited, BEq
@@ -171,6 +173,9 @@ structure GameObject where
   exilePlayPermissions : Option (Array PlayPermission) := none
   /-- This object is a copy (CR 707 / 707.10). Copies of spells are not cast. -/
   isCopy : Bool := false
+  /-- Optional enter-the-battlefield modifiers carried by a permanent spell copy on the stack
+  (CR 707.10f, e.g. Choreographed Sparks granting haste and an end-step sacrifice trigger). -/
+  spellCopyEnterMods? : Option EnterMods := none
   /-- This object is a commander (CR 903.3). Persists across zone changes. -/
   isCommander : Bool := false
   /-- Value chosen for `{X}` while this spell is on the stack (CR 107.3a).
@@ -518,6 +523,10 @@ inductive DelayedTriggerKind where
   | miracleCast (objectId : ObjectId) (cost : CostSpec)
   /-- Inherent Start your engines! speed-increase triggered ability (CR 702.179d). -/
   | speedIncrease (player : PlayerId)
+  /-- Recurring Paradigm delayed triggered ability (CR 702.192a): at the beginning of each of
+  `controller`'s precombat main phases, create a copy of `snapshot` in exile and `controller`
+  may cast it without paying its mana cost. -/
+  | paradigmCast (cardName : String) (snapshot : CardDef)
   /-- General CR 603.7 delayed triggered ability matching `pattern`, optionally gated by
   `interveningIf?`, executing `effect` with frozen `capturedTargets`/`capturedTargetSlots`
   (and lexical `DelayedTrigger.stepEnv`). -/
@@ -531,6 +540,7 @@ deriving Inhabited, BEq
 /-- Whether this delayed trigger fires at most once and is removed from `Game.delayedTriggers` when it triggers (CR 603.7b). -/
 def DelayedTriggerKind.isOneShot : DelayedTriggerKind → Bool
   | .onAttackThisTurn _ => false
+  | .paradigmCast _ _ => false
   | .generic _ _ _ _ oneShot _ _ _ => oneShot
   | _ => true
 

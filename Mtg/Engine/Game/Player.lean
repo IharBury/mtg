@@ -65,6 +65,10 @@ structure Player where
   speed : Option Nat := none
   /-- Number of cards in this player's starting deck (Whtz, the Bibliophile). -/
   startingDeckSize : Nat := 0
+  /-- Number of upcoming turns this player will skip (CR 614.10a, Ral Zarek). -/
+  skippedTurns : Nat := 0
+  /-- Names of spells with Paradigm this player has already resolved this game (CR 702.192a). -/
+  paradigmResolvedNames : Array String := #[]
 deriving Inhabited, BEq
 
 namespace Player

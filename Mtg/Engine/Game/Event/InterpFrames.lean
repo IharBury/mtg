@@ -321,6 +321,7 @@ deriving Inhabited, BEq
 /-- Continuation action for a random index selected by `RandomRequest.chooseIndex`. -/
 inductive RandomIndexAction where
   | flipCoin (player : PlayerId) (onWin onLose : Instruction) (cause : EventCause)
+      (remaining : Nat := 0) (headsAcc : Nat := 0)
   | rollDie (player : PlayerId) (sides : Nat) (cause : EventCause)
       (remaining : Nat := 0) (oddAcc : Nat := 0) (evenAcc : Nat := 0)
   | attachAuraToRandomPlayer (attId : ObjectId) (legalPlayers : Array PlayerId)
@@ -333,6 +334,7 @@ inductive InterpObjectsAction where
   | putLookedAndRest (ownersLooked : Array (PlayerId × Array ObjectId)) (dest : DestZoneSpec)
       (mods : MoveMods) (rest : RestPlacement) (cause : EventCause) (revealTaken : Bool := false)
       (secondTake? : Option (ObjectPred × ExprCountRange × DestZoneSpec × MoveMods) := none)
+      (splitDest? : Option (ObjectPred × DestZoneSpec × MoveMods) := none)
   /-- After `splitter` separates `looked` into two piles, prompt `pileChooser` to choose a pile. -/
   | splitPilesChoose (splitter pileChooser : PlayerId) (looked : Array ObjectId)
       (chosenDest otherDest : DestZoneSpec) (cause : EventCause)
@@ -402,6 +404,10 @@ inductive MultiPlayerCollectMode where
       (extremeMetric? : Option (Bool × ObjectMetric) := none)
   /-- Each player may choose to discard their hand and draw `drawCount` cards simultaneously. -/
   | mayWheel (drawCount : Nat)
+  /-- Each player simultaneously chooses half the cards in their hand (rounded down/up) to discard (Pox Plague). -/
+  | discardHalfHand (roundUp : Bool := false)
+  /-- Each player simultaneously chooses half the permanents they control matching `pred` to sacrifice (Pox Plague). -/
+  | sacrificeHalfPermanents (pred : ObjectPred := .anyObject) (roundUp : Bool := false)
 deriving Inhabited, BEq
 
 /-- Post-batch continuation for `InterpCont.afterMultiPlayerBatch`. -/
@@ -538,7 +544,12 @@ inductive InterpCont where
   | afterDiscoverPlayersLoop (remainingPids : Array PlayerId) (maxMv : Nat) (cause : EventCause)
   /-- Remaining players in a multi-player APNAP CR 705 coin-flip loop. -/
   | afterFlipCoinLoop (remainingPids : Array PlayerId) (onWin onLose : Instruction)
-      (cause : EventCause)
+      (cause : EventCause) (count : Nat := 1)
+  /-- Pause-safe loop for `InspectSource.exileUntilTotalMv` (e.g. Improvisation Capstone). -/
+  | afterExileUntilTotalMv (player : PlayerId) (minTotalMv totalMv : Nat)
+      (exiled : Array ObjectId) (action : InspectAction)
+      (chooser? : Option PlayerId) (cause : EventCause)
+      (pendingTop? : Option ObjectId := none)
   /-- Remaining players in a multi-player APNAP CR 706 die-roll loop. -/
   | afterRollDieLoop (remainingPids : Array PlayerId) (sides : Nat) (cause : EventCause)
       (count : Nat := 1)
@@ -662,6 +673,9 @@ inductive InterpCont where
   /-- CR 119.4 pay-any-amount-of-life choice continuation (e.g. Necrodominance). -/
   | payAnyLifeStep (payer : PlayerId) (onYes onNo : Instruction) (cause : EventCause)
       (chosenAmount? : Option Nat := none)
+  /-- CR 107.3a / 608.2d optional pay `{X}` mana cost continuation (e.g. Tester of the Tangential). -/
+  | payManaXStep (payer : PlayerId) (mc : ManaCost) (onYes onNo : Instruction) (cause : EventCause)
+      (chosenX? : Option (Option Nat) := none)
 deriving Inhabited, BEq
 
 /-- Complete resumable state of the unified `Instruction` interpreter. -/

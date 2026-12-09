@@ -193,6 +193,7 @@ def mapKeywordAbility (tr : AstTransform) : KeywordAbility → KeywordAbility
   | .escalate c => .escalate (tr.mapCostSpec c)
   | .devour n => .devour n
   | .entwine c => .entwine (tr.mapCostSpec c)
+  | .casualty n => .casualty n
 
 -- Layer 2: Targeting
 
@@ -395,6 +396,7 @@ def mapStaticPlayRule (tr : AstTransform) : StaticPlayRule → StaticPlayRule
   | .castAsThoughFlash w p ts nth no =>
     .castAsThoughFlash (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p) ts nth no
   | .spellCantBeCountered p? => .spellCantBeCountered (p?.map tr.expr.mapObjectPred)
+  | .spellCantBeCopied p? => .spellCantBeCopied (p?.map tr.expr.mapObjectPred)
   | .nextSpellCantBeCountered w p =>
     .nextSpellCantBeCountered (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p)
   | .grantKeywordToSpells w p kw nextOnly nth? yourTurn =>
@@ -473,7 +475,8 @@ def mapStaticGameRule (tr : AstTransform) : StaticGameRule → StaticGameRule
   | .legendRuleDisabled w sc? =>
     .legendRuleDisabled (tr.expr.mapPlayerFilter w) (sc?.map tr.expr.mapObjectPred)
   | .cantBeRegenerated s => .cantBeRegenerated (tr.mapStaticSubject s)
-  | .cantActivateAbilitiesOf s => .cantActivateAbilitiesOf (tr.mapStaticSubject s)
+  | .cantActivateAbilitiesOf s um => .cantActivateAbilitiesOf (tr.mapStaticSubject s) um
+  | .damageCantBePrevented => .damageCantBePrevented
 
 def mapCostTargetSpec (tr : AstTransform) : CostTargetSpec → CostTargetSpec
   | .thisSpell => .thisSpell
@@ -486,6 +489,7 @@ def mapCostTargetSpec (tr : AstTransform) : CostTargetSpec → CostTargetSpec
 
 def mapCostModification (tr : AstTransform) : CostModification → CostModification
   | .reduceGeneric v => .reduceGeneric (tr.expr.mapValueExpr v)
+  | .reduceMana m => .reduceMana m
   | .increaseGeneric v => .increaseGeneric (tr.expr.mapValueExpr v)
   | .alternativeFree => .alternativeFree
   | .alternativeCost cs => .alternativeCost (tr.mapCostSpec cs)
@@ -598,6 +602,7 @@ def mapCounterModifyMode (tr : AstTransform) : CounterModifyMode → CounterModi
   | .remove k? c => .remove k? (tr.mapExprCountRange c)
   | .moveAll src k? => .moveAll (tr.expr.mapObjectExpr src) k?
   | .moveOne src k => .moveOne (tr.expr.mapObjectExpr src) k
+  | .moveCount src k c => .moveCount (tr.expr.mapObjectExpr src) k (tr.expr.mapValueExpr c)
   | .copyFromLki src => .copyFromLki (tr.expr.mapObjectExpr src)
   | .copyMissingKeywords src => .copyMissingKeywords (tr.expr.mapObjectExpr src)
   | .double k? => .double k?
@@ -607,6 +612,7 @@ def mapCounterModifyMode (tr : AstTransform) : CounterModifyMode → CounterModi
 def mapPermanentOp (tr : AstTransform) : PermanentOp → PermanentOp
   | .setTapped o t ch? =>
     .setTapped (tr.expr.mapObjectExpr o) t (ch?.map tr.mapMoveChoiceSpec)
+  | .tapOrUntap o => .tapOrUntap (tr.expr.mapObjectExpr o)
   | .modifyCounters m o ch? =>
     .modifyCounters (tr.mapCounterModifyMode m) (tr.expr.mapObjectExpr o)
       (ch?.map tr.mapMoveChoiceSpec)
@@ -632,17 +638,21 @@ def mapInspectSource (tr : AstTransform) : InspectSource → InspectSource
   | .topCards w c rev => .topCards (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr c) rev
   | .revealUntil w p c ex =>
     .revealUntil (tr.expr.mapPlayerExpr w) (tr.expr.mapObjectPred p) (tr.expr.mapValueExpr c) ex
+  | .exileUntilTotalMv w c =>
+    .exileUntilTotalMv (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr c)
   | .millCards w c => .millCards (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr c)
   | .allButBottom w => .allButBottom (tr.expr.mapPlayerExpr w)
   | .outsideTheGame w n => .outsideTheGame (tr.expr.mapPlayerExpr w) n
 
 def mapInspectAction (tr : AstTransform) : InspectAction → InspectAction
-  | .takeMatching flt cnt dest mods rev rand sec? =>
+  | .takeMatching flt cnt dest mods rev rand sec? split? =>
     .takeMatching (tr.expr.mapObjectPred flt) (tr.mapExprCountRange cnt)
       (tr.mapDestZoneSpec dest) (tr.mapMoveMods mods) rev rand
       (sec?.map fun (p2, c2, d2, m2) =>
         (tr.expr.mapObjectPred p2, tr.mapExprCountRange c2,
          tr.mapDestZoneSpec d2, tr.mapMoveMods m2))
+      (split?.map fun (sp, sd, sm) =>
+        (tr.expr.mapObjectPred sp, tr.mapDestZoneSpec sd, tr.mapMoveMods sm))
   | .sequentialPicks picks =>
     .sequentialPicks (picks.map fun (d, m) => (tr.mapDestZoneSpec d, tr.mapMoveMods m))
   | .splitIntoPiles sp ch n d1 d2 =>
@@ -669,15 +679,17 @@ def mapSearchLibrarySpec (tr : AstTransform) (s : SearchLibrarySpec) : SearchLib
     dest := tr.mapDestZoneSpec s.dest
     mods := tr.mapMoveMods s.mods
     secondDest? := s.secondDest?.map fun (d, m) => (tr.mapDestZoneSpec d, tr.mapMoveMods m)
+    altDest? := s.altDest?.map fun (d, m) => (tr.mapDestZoneSpec d, tr.mapMoveMods m)
     untapIf? := s.untapIf?.map tr.expr.mapCondition }
 
 def mapResolutionChoiceKind (tr : AstTransform) : ResolutionChoiceKind → ResolutionChoiceKind
   | .creatureType => .creatureType
   | .color => .color
   | .oddOrEven => .oddOrEven
-  | .keyword ks => .keyword (ks.map tr.mapKeywordAbility)
+  | .keyword ks r? => .keyword (ks.map tr.mapKeywordAbility) (r?.map tr.expr.mapObjectExpr)
   | .playerWithMostLife => .playerWithMostLife
   | .cardName => .cardName
+  | .landCardName => .landCardName
 
 def mapPlayerOp (tr : AstTransform) : PlayerOp → PlayerOp
   | .drawCards w a ut => .drawCards (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr a) ut
@@ -705,7 +717,7 @@ def mapPlayerOp (tr : AstTransform) : PlayerOp → PlayerOp
   | .giveCounters w k a => .giveCounters (tr.expr.mapPlayerExpr w) k (tr.expr.mapValueExpr a)
   | .removeCounters w k? => .removeCounters (tr.expr.mapPlayerExpr w) k?
   | .secretNumberBid pf tae => .secretNumberBid (tr.expr.mapPlayerFilter pf) tae
-  | .flipCoin w => .flipCoin (tr.expr.mapPlayerExpr w)
+  | .flipCoin w c => .flipCoin (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr c)
   | .rollDie w s c => .rollDie (tr.expr.mapPlayerExpr w) s (tr.expr.mapValueExpr c)
 
 def mapTurnOp (tr : AstTransform) : TurnOp → TurnOp
@@ -714,13 +726,14 @@ def mapTurnOp (tr : AstTransform) : TurnOp → TurnOp
   | .extraStep st ac => .extraStep st ac
   | .endPhase ph => .endPhase ph
   | .endTurn => .endTurn
+  | .skipTurns w c => .skipTurns (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr c)
 
 def mapStackOp (tr : AstTransform) : StackOp → StackOp
   | .counterStack o ex fc mp? =>
     .counterStack (tr.expr.mapObjectExpr o) ex fc (mp?.map tr.expr.mapObjectPred)
-  | .copyStackObject o n nt copier? chooseOne nonleg =>
+  | .copyStackObject o n nt copier? chooseOne nonleg em? =>
     .copyStackObject (tr.expr.mapObjectExpr o) (tr.expr.mapValueExpr n) nt
-      (copier?.map tr.expr.mapPlayerExpr) chooseOne nonleg
+      (copier?.map tr.expr.mapPlayerExpr) chooseOne nonleg (em?.map tr.mapEnterMods)
   | .chooseNewTargets o opt => .chooseNewTargets (tr.expr.mapObjectExpr o) opt
   | .mayCastOrPlay o p => .mayCastOrPlay (tr.expr.mapObjectExpr o) (tr.mapGrantPlayPermSpec p)
   | .setChosenX o v => .setChosenX (tr.expr.mapObjectExpr o) (tr.expr.mapValueExpr v)

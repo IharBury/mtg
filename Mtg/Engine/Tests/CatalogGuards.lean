@@ -12,6 +12,7 @@ import Mtg.Engine.Catalog.TheZetaSet
 import Mtg.Engine.Catalog.PromoCards
 import Mtg.Engine.Catalog.MarvelSuperHeroesCommander
 import Mtg.Engine.Catalog.MarvelUniverse
+import Mtg.Engine.Catalog.SecretsOfStrixhaven
 
 /-!
 # Catalog helper and single-card parse guards
@@ -290,5 +291,46 @@ open Mtg.Engine.Catalog
   threeStepsAhead.hasSimpleKeyword .spree && threeStepsAhead.modellingError?.isNone
 #guard wolverineBestThereIs.name == "Wolverine, Best There Is" &&
   wolverineBestThereIs.modellingError?.isNone
+
+#guard theDawningArchaic.name == "The Dawning Archaic" &&
+  theDawningArchaic.modellingError?.isNone
+#guard restorationSeminar.name == "Restoration Seminar" &&
+  restorationSeminar.hasSimpleKeyword .paradigm &&
+  restorationSeminar.modellingError?.isNone
+#guard pensiveProfessor.name == "Pensive Professor" &&
+  pensiveProfessor.hasSimpleKeyword .increment &&
+  pensiveProfessor.modellingError?.isNone
+#guard eliteInterceptor.name == "Elite Interceptor" &&
+  eliteInterceptor.entersPrepared &&
+  eliteInterceptor.prepareFace.any (fun a => a.name == "Rejoinder") &&
+  eliteInterceptor.modellingError?.isNone
+#guard silverquillTheDisputant.name == "Silverquill, the Disputant" &&
+  silverquillTheDisputant.modellingError?.isNone
+#guard quandrixTheProof.name == "Quandrix, the Proof" &&
+  quandrixTheProof.hasSimpleKeyword .cascade &&
+  quandrixTheProof.modellingError?.isNone
+#guard prismariTheInspiration.name == "Prismari, the Inspiration" &&
+  prismariTheInspiration.modellingError?.isNone
+#guard loreholdTheHistorian.name == "Lorehold, the Historian" &&
+  loreholdTheHistorian.modellingError?.isNone
+#guard witherbloomTheBalancer.name == "Witherbloom, the Balancer" &&
+  witherbloomTheBalancer.modellingError?.isNone
+#guard choreographedSparks.name == "Choreographed Sparks" &&
+  choreographedSparks.modellingError?.isNone
+#guard impracticalJoke.name == "Impractical Joke" &&
+  impracticalJoke.modellingError?.isNone
+#guard petrifiedHamlet.name == "Petrified Hamlet" &&
+  petrifiedHamlet.modellingError?.isNone
+#guard ralZarekGuestLecturer.name == "Ral Zarek, Guest Lecturer" &&
+  ralZarekGuestLecturer.modellingError?.isNone
+#guard improvisationCapstone.name == "Improvisation Capstone" &&
+  improvisationCapstone.hasSimpleKeyword .paradigm &&
+  improvisationCapstone.modellingError?.isNone
+#guard poxPlague.name == "Pox Plague" &&
+  poxPlague.modellingError?.isNone
+#guard wildgrowthArchaic.name == "Wildgrowth Archaic" &&
+  wildgrowthArchaic.modellingError?.isNone
+#guard greatHallOfTheBiblioplex.name == "Great Hall of the Biblioplex" &&
+  greatHallOfTheBiblioplex.modellingError?.isNone
 
 end Mtg.Engine.Tests.CatalogGuards

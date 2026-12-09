@@ -216,6 +216,7 @@ def parseDestZoneWithMods? (ctx : DiscourseCtx) (raw : String) :
 private structure GrantPlayPeelState where
   spec : GrantPlayPermSpec := { duration := .untilEndOfTurn, landsAllowed := false }
   hasDur : Bool := false
+  endOfNextTurnOwnerRaw? : Option String := none
 
 @[noinline] private def peelGrantPlayLeadingAndRiders (raw : String) : String × GrantPlayPeelState := Id.run do
   let mut s := cleanClause raw
@@ -288,7 +289,10 @@ private structure GrantPlayPeelState where
   -- Peel trailing duration clauses
   let slTrail := LowerSlice.of s
   if let some b := slTrail.dropSuffixLow? " until the end of your next turn" then
-    st := { spec := { st.spec with duration := .untilEndOfNextTurnOf .you }, hasDur := true }; s := b
+    st := { st with spec := { st.spec with duration := .untilEndOfNextTurnOf .you }, hasDur := true }; s := b
+  else if let some (b, afterEndOf) := slTrail.splitLastLow? " until the end of " then
+    if let some whoRaw := dropSuffixCI? afterEndOf " next turn" then
+      st := { st with hasDur := true, endOfNextTurnOwnerRaw? := some whoRaw }; s := b
   else if let some b := slTrail.dropSuffixLow? " until your next end step" then
     st := { spec := { st.spec with duration := .untilYourNextStep .end }, hasDur := true }; s := b
   else if let some b := (slTrail.dropSuffixLow? " until you exile another card with this permanent").orElse
@@ -345,6 +349,15 @@ private structure GrantPlayPeelState where
     else return none
   else
     return none
+
+  if let some ownerRaw := st.endOfNextTurnOwnerRaw? then
+    let ownerP? : Option PlayerExpr :=
+      if lower ownerRaw == "their" then
+        st.spec.beneficiary?.orElse fun _ => ctxWork.lastPlayer?
+      else
+        (parsePossessivePlayerWithCtx ctxWork ownerRaw).map Prod.fst
+    if let some p := ownerP? then
+      st := { st with spec := { st.spec with duration := .untilEndOfNextTurnOf p } }
 
   -- Peel `"up to N of "` / `"up to N spells "` / `"any number of spells "` / `"one of "`
   if let some upRest := dropPrefixCI? objRaw "up to " then

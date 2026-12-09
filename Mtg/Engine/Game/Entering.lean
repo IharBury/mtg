@@ -264,6 +264,31 @@ def finishAbilityResolutionTail (g : Game) (snap : EventObject) (controller : Pl
         (sourceId := sourceId) (ability := ab?)
         (cause := some (.gameRule .abilityFinishedResolving)))
 
+/-- Apply enter-the-battlefield modifiers carried by a permanent spell copy on the stack
+(CR 400.7a / 707.10f, e.g. Choreographed Sparks granting haste and an end-step sacrifice trigger). -/
+def applySpellCopyEnterMods (g : Game) (o : GameObject)
+    (mods? : Option EnterMods) (cause : EventCause) : Game :=
+  match mods? with
+  | none => g
+  | some em =>
+    let g :=
+      if !em.grantKeywordsIndefinite.isEmpty then
+        g.createEffect (.layered (.objects #[o.id]) (.abilities { keywords := em.grantKeywordsIndefinite } .none) .indefinite)
+          (cause := some cause)
+      else g
+    let g :=
+      if !em.grantKeywordsUntilEot.isEmpty then
+        g.createEffect (.layered (.objects #[o.id]) (.abilities { keywords := em.grantKeywordsUntilEot } .none) .untilEndOfTurn)
+          (cause := some cause)
+      else g
+    match em.delayedAction? with
+    | some .sacrificeAtEndStep =>
+      let trig : TriggeredAbility :=
+        { pattern := .stepEachEndStep, effect := { body := .moveZone .this .graveyard .sacrifice {} } }
+      g.createEffect (.layered (.objects #[o.id]) (.abilities { triggeredAbilities := #[trig] } .none) .indefinite)
+        (cause := some cause)
+    | _ => g
+
 /-- Perform the final CR 608.2n / 608.2p / 608.3 stack-exit and `StackObjectEvent.resolved`
 step for one finished `ResolutionFinish`. -/
 def finishOneResolution (g : Game) (fin : ResolutionFinish) : Game :=
@@ -316,12 +341,39 @@ def finishOneResolution (g : Game) (fin : ResolutionFinish) : Game :=
         -- CR 702.34a: only a spell actually cast via Flashback is exiled; a non-Flashback
         -- graveyard cast (Bilbo's `mayCastFromGraveyard`) goes to the graveyard as usual.
         let hasFlashback := g.castViaFlashback obj
+        -- CR 702.192a: Paradigm spell abilities — on first resolution of a spell you control
+        -- with this name, install the recurring precombat-main delayed trigger, then exile this spell.
+        let hasParadigm := (g.currentKeywords obj).contains (.simple .paradigm)
+        let g :=
+          if hasParadigm then
+            let cardName := (g.copiableValues obj).name
+            let alreadyResolvedByCtrl :=
+              (g.findPlayer? entry.controller).any (·.paradigmResolvedNames.contains cardName) ||
+                g.events.any fun e =>
+                  match e.change with
+                  | .rules (.stackObject (.resolved eo 0 none none)) =>
+                    eo.controller == some entry.controller && eo.name == cardName && !eo.types.isEmpty
+                  | _ => false
+            if !cardName.isEmpty && !alreadyResolvedByCtrl then
+              let snapshot := { g.copiableValues obj with
+                isToken := false
+                otherFace := (g.copiableValues obj).otherFace.map (fun f => { f with isToken := false }) }
+              let g := g.change (.player entry.controller (.addParadigmResolvedName cardName))
+              (g.registerDelayedTrigger {
+                controller := entry.controller
+                source := some obj
+                kind := .paradigmCast cardName snapshot
+                cause := finishCause
+              }).logMsg s!"{cardName} establishes a paradigm for {g.playerName entry.controller} (CR 702.192a)"
+            else g
+          else g
         let g :=
           if obj.isAdventureSpell then
             g.resolveAdventureSpell entry obj
           else if g.isAura obj then
             g.resolveAuraSpell entry obj
           else if g.isPermanentCard obj && !g.isLand obj then
+            let copyMods? := obj.spellCopyEnterMods?
             let sneak := g.sneakPaid obj.id
             let sneakWhom := g.sneakAttackWhom? obj.id
             let sneakTarget :=
@@ -329,18 +381,19 @@ def finishOneResolution (g : Game) (fin : ResolutionFinish) : Game :=
                 (g.sneakAttackTarget? obj.id).orElse (fun _ => sneakWhom.map AttackTarget.player)
               else none
             let (g, newId) := g.putOntoBattlefield obj.id entry.controller
-              (tapped := sneak)
+              (tapped := sneak || copyMods?.any (·.tapped))
               (attacking := sneak)
               (attackingTarget := sneakTarget)
               (verb := some .resolve)
               (actor := some entry.controller)
               (cause := some finishCause)
             if let .chooseReplacement .. := g.pending then
-              g.chainWork (.afterLastPermanentEnters (some obj.id))
+              g.chainWork (.afterLastPermanentEnters (some obj.id) (copyMods? := copyMods?))
             else
               match g.findObject? newId with
               | some o =>
                 if o.isOnBattlefield then
+                  let g := g.applySpellCopyEnterMods o copyMods? finishCause
                   let g :=
                     match o.attachedTo.bind g.findObject? with
                     | some host => g.logMsg s!"{g.name o} enters the battlefield attached to {g.name host}"
@@ -351,15 +404,16 @@ def finishOneResolution (g : Game) (fin : ResolutionFinish) : Game :=
           else if obj.isCopy then
             (g.ceaseToExist obj.id (cause := some (.stateBased .copyOutsideStackOrBf))).logMsg
               s!"The copy of {g.name obj} ceases to exist (CR 704.5e)"
-          else if hasFlashback then
+          else if hasFlashback || hasParadigm then
             let objName := g.name obj
+            let tag := if hasFlashback then "flashback" else "paradigm"
             let (g, _) := g.move obj.id .exile none
               (verb := some .resolve) (actor := some entry.controller) (cause := some finishCause)
             if let .chooseReplacement .. := g.pending then
               g.chainWork
-                (.finishPostStep (.logExiledIfInExile obj.id s!"{objName} is exiled (flashback)"))
+                (.finishPostStep (.logExiledIfInExile obj.id s!"{objName} is exiled ({tag})"))
             else if (g.followMovedToZone? obj.id (· == .exile)).isSome then
-              g.logMsg s!"{objName} is exiled (flashback)"
+              g.logMsg s!"{objName} is exiled ({tag})"
             else g
           else
             g.moveToOwnerGraveyard obj s!"{g.name obj} goes to the graveyard"

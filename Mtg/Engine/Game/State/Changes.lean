@@ -48,6 +48,7 @@ def applyChange (o : GameObject) (c : ObjectChange) : GameObject :=
   | .exiledBy v => { o with exiledBy := v }
   | .chosenX v => { o with chosenX := v }
   | .chosenName v => { o with status := { o.status with chosenName := v } }
+  | .spellCopyEnterMods v => { o with spellCopyEnterMods? := v }
 
 theorem applyChange_id (o : GameObject) (c : ObjectChange) :
     (o.applyChange c).id = o.id := by
@@ -75,10 +76,18 @@ def applyChange (pl : Player) (c : PlayerChange) : Player :=
   | .mulligansTaken v => { pl with mulligansTaken := v }
   | .keptOpeningHand v => { pl with keptOpeningHand := v }
   | .sideboard v => { pl with sideboard := v }
+  | .skippedTurns v => { pl with skippedTurns := v }
+  | .addParadigmResolvedName name =>
+    if pl.paradigmResolvedNames.contains name then pl
+    else { pl with paradigmResolvedNames := pl.paradigmResolvedNames.push name }
 
 theorem applyChange_id (pl : Player) (c : PlayerChange) :
     (pl.applyChange c).id = pl.id := by
-  cases c <;> rfl
+  cases c with
+  | addParadigmResolvedName name =>
+    simp only [applyChange]
+    split <;> rfl
+  | _ => rfl
 
 end Player
 
@@ -132,6 +141,10 @@ namespace ProposedSpell
   match c with
   | .timesReplicate n => { p with timesReplicate := n }
   | .replicateAnnounced v => { p with replicateAnnounced := v }
+  | .timesCasualty n => { p with timesCasualty := n }
+  | .casualtyAnnounced v => { p with casualtyAnnounced := v }
+  | .casualtyPendingIdx n => { p with casualtyPendingIdx := n }
+  | .casualtySacrificeIds ids => { p with casualtySacrificeIds := ids }
   | .giftTo v => { p with giftTo := v }
   | .giftAnnounced v => { p with giftAnnounced := v }
   | .additionalGeneric v => { p with additionalGeneric := v }
@@ -205,6 +218,7 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .optionalBeholdAnnounced _ | .escalateAnnounced _ | .escalateTapIds _
   | .kicked _ | .kickerAnnounced _ | .timesKicked _ | .timesSquad _
   | .squadAnnounced _ | .timesReplicate _ | .replicateAnnounced _
+  | .timesCasualty _ | .casualtyAnnounced _ | .casualtyPendingIdx _ | .casualtySacrificeIds _
   | .giftTo _ | .giftAnnounced _ | .additionalGeneric _ | .needsBehold _
   | .payLife _ =>
     applyChangeModesAndExtra p c

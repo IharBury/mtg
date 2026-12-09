@@ -208,15 +208,15 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
   else if let some (.hasType ty) := ch.unlessMatching? then
     let g := g.changes #[.thirstDiscardsLeft lo, .thirstDiscardType ty]
     (g.beginDiscardCards choosers, #[])
-  else if !isFiltered && lo == hi then
-    (g.beginDiscardCards choosers lo, #[])
   else if choosers.size > 1 then
     let ordered := g.apnapOrder.filter fun p => g.stillInGame p && choosers.contains p
     if ordered.isEmpty then (g, #[])
     else
       (g, #[.collectPlayersChoice
-        (.discardCards lo hi none (some objs) ch.filter? ch.extremeMetric?)
+        (.discardCards lo hi none (if isFiltered then some objs else none) ch.filter? ch.extremeMetric?)
         none ordered #[]])
+  else if !isFiltered && lo == hi then
+    (g.beginDiscardCards choosers lo, #[])
   else if cands.isEmpty then
     (g.logMsg s!"{g.playerName chooser} has no card to discard", #[])
   else if cands.size ≤ lo then

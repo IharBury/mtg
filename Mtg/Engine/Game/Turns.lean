@@ -791,6 +791,33 @@ private def stepContinueStartNextTurn (g : Game) (nextP : PlayerId)
           return (nextP, newly)
       if g.stillInGame nextP' && (nextP' != nextP || !newlyDeparted.isEmpty) then
         return g.chainTask (.driver (.turnStep (.continueStartNextTurn nextP' newlyDeparted runBeginTurn alreadyExpired)))
+  -- CR 614.10a: if the player who is about to take the next turn (extra or regular)
+  -- has a pending skip-turn replacement effect, skip that turn and advance to whoever
+  -- would take the turn after it.
+  match nextExtra? with
+  | some { player := q, .. } =>
+    let sk := (g.findPlayer? q).map (·.skippedTurns) |>.getD 0
+    if sk > 0 then
+      g := g.change (.player q (.skippedTurns (sk - 1)))
+      g := g.change .dropFirstExtraTurn
+      g := g.logMsg s!"{g.playerName q} skips their extra turn (CR 614.10a)"
+      let n := g.players.size
+      let afterP : PlayerId :=
+        if n == 0 then q
+        else
+          match g.extraTurns.find? (fun e => g.stillInGame e.player) with
+          | some e => e.player
+          | none => ⟨(regEnd.idx + 1) % n⟩
+      return g.chainTask (.driver (.turnStep (.continueStartNextTurn afterP #[] runBeginTurn alreadyExpired)))
+  | none =>
+    if g.stillInGame nextP then
+      let sk := (g.findPlayer? nextP).map (·.skippedTurns) |>.getD 0
+      if sk > 0 then
+        g := g.change (.player nextP (.skippedTurns (sk - 1)))
+        g := g.logMsg s!"{g.playerName nextP} skips their turn (CR 614.10a)"
+        let n := g.players.size
+        let afterP : PlayerId := if n == 0 then nextP else ⟨(nextP.idx + 1) % n⟩
+        return g.chainTask (.driver (.turnStep (.continueStartNextTurn afterP #[] runBeginTurn alreadyExpired)))
   let (gNext, didBeginTurn) : Game × Bool :=
     match nextExtra? with
     | some { player := q, cause := extraCause, rule? := extraRule? } =>

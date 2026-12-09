@@ -80,6 +80,20 @@ def parseOneShotReplacementClause? (ctx : DiscourseCtx) (sl0 : LowerSlice) :
           let toObj? : Option ObjectExpr := ctx.resolveObjectAnaphor? toObjStr
           if let some toObj := toObj? then
             return some (.installEffect (.applyReplacement .untilEndOfTurn (.redirectDamage fromRec toObj)), false, ctx)
+  -- One-shot ETB counters replacement (`Wildgrowth Archaic`: `"[Until end of turn, ]that creature/permanent enters with X additional +1/+1 counters on it"`)
+  let etbCore := (sl0.dropPrefixLow? "until end of turn, ").getD sl0.orig
+  let etbSl := LowerSlice.of etbCore
+  if let some afterWith0 := (etbSl.dropPrefixLow? "that creature enters with ").orElse
+      (fun _ => etbSl.dropPrefixLow? "that permanent enters with ") then
+    let afterWith := (dropSuffixCI? afterWith0 " on it").getD afterWith0
+    let isAdd := (lower afterWith).contains "additional "
+    let ctrClean :=
+      (dropPrefixCI? afterWith "an additional ").map ("a " ++ ·)
+      |>.orElse (fun _ => (dropPrefixCI? afterWith "additional ").map ("a " ++ ·))
+      |>.getD (afterWith.replace " additional " " ")
+    if let some (k, v) := parseCounterSpec? ctrClean then
+      let subj : StaticSubject := .matching { zones := .battlefield, pred := .sameAs .triggerSubject }
+      return some (.installEffect (.applyReplacement .untilEndOfTurn (.entersWithCounters subj k v isAdd)), false, ctx)
   if let some ifRest := sl0.dropPrefixLow? "if " then
     if let some (subjStr, _) := (splitFirstUnquotedCI? ifRest " would die this turn, exile it instead").orElse
         (fun _ => splitFirstUnquotedCI? ifRest " would die, exile it instead") then
@@ -108,6 +122,28 @@ def parseDelayedTriggerClause?
       let eff : Effect := { targets := subCtx'.toTargetSpec, body := effBody }
       return some (.installEffect (.createDelayedTrigger {
         pattern := .stepBegins .upkeep (.player .any)
+        duration := .indefinite
+        oneShot := true
+        effect := eff
+      }), false, ctx)
+  if let some bodyBeforeMain := sl0.dropSuffixLow? " at the beginning of your next main phase" then
+    let subCtx : DiscourseCtx := { cardName := ctx.cardName, isTrigger := false, lastSubject? := ctx.lastSubject?, lastTargetSlot? := ctx.lastTargetSlot?, lastPlayer? := ctx.lastPlayer?, lastActionVar? := ctx.lastActionVar?, nextVarIdx := ctx.nextVarIdx }
+    if let some (effBody, _, subCtx') := parseSubClause subCtx bodyBeforeMain then
+      let eff : Effect := { targets := subCtx'.toTargetSpec, body := effBody }
+      return some (.installEffect (.createDelayedTrigger {
+        pattern := .or .stepYourFirstMain (.stepBegins .postcombatMain (.player .you))
+        duration := .indefinite
+        oneShot := true
+        effect := eff
+      }), false, ctx)
+  if let some bodyAfterMain := (sl0.dropPrefixLow? "at the beginning of your next main phase, ").orElse
+      (fun _ => (sl0.dropPrefixLow? "at the beginning of your precombat main phase or your postcombat main phase, ").orElse
+      (fun _ => sl0.dropPrefixLow? "at the beginning of your first main phase or your second main phase, ")) then
+    let subCtx : DiscourseCtx := { cardName := ctx.cardName, isTrigger := false, lastSubject? := ctx.lastSubject?, lastTargetSlot? := ctx.lastTargetSlot?, lastPlayer? := ctx.lastPlayer?, lastActionVar? := ctx.lastActionVar?, nextVarIdx := ctx.nextVarIdx }
+    if let some (effBody, _, subCtx') := parseSubClause subCtx bodyAfterMain then
+      let eff : Effect := { targets := subCtx'.toTargetSpec, body := effBody }
+      return some (.installEffect (.createDelayedTrigger {
+        pattern := .or .stepYourFirstMain (.stepBegins .postcombatMain (.player .you))
         duration := .indefinite
         oneShot := true
         effect := eff

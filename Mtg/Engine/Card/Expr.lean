@@ -278,6 +278,8 @@ inductive EventPattern where
   | proliferated
   | facedDilemma (minCount : Nat := 1)
   | exerted (pred : ObjectPred)
+  | cardExiled (pred : ObjectPred := .isKind .card)
+  | cardLeftGraveyard (pred : ObjectPred := .isKind .card)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Turn-history predicate evaluated over `Game.events` (`Condition.turnHistory`). -/
