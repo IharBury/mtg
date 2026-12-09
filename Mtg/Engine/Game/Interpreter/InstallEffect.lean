@@ -196,8 +196,16 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
         (cause := some cause)
     | none => g
   | .modifyColors cm =>
-    g.createEffect (.layered (.objects #[o.id])
-      (.colors cm.mode cm.colors cm.removeColors) dur) (cause := some cause)
+    let effColors? : Option ColorSet :=
+      match cm.useStepColor? with
+      | some vIdx =>
+        (g.currentStepEnv.find? (·.1 == ⟨vIdx⟩)).bind (·.2.chosenColor?) |>.map ColorSet.singleton
+      | none => some cm.colors
+    match effColors? with
+    | some cols =>
+      g.createEffect (.layered (.objects #[o.id])
+        (.colors cm.mode cols cm.removeColors) dur) (cause := some cause)
+    | none => g
   | _ => g
 
 @[noinline] private def applyContinuousModBecomeCopy (g : Game) (env : EvalEnv) (ctx : InterpCtx)

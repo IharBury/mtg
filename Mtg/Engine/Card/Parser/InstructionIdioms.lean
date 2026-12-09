@@ -68,6 +68,18 @@ multi-sentence mana production, and Emergent Ultimatum. -/
             (.player (.drawCards (.stepPlayers vP) (.stepMetric .movedCount vM)))
         return some { ctx := ctx2, steps := steps.push (none, .forEach (.eachPlayer .any) vP body), idx := idx + 2 }
 
+  -- 2a0a1a. `Turtles in Time`: each player may shuffle hand + graveyard into library, then each player who does draws 7
+  if sLow == "each player may shuffle their hand and graveyard into their library, then each player who does draws seven cards" then
+    let (vP, ctx1) := ctx.allocLoopVar
+    let body : Instruction :=
+      .optional (.stepPlayers vP) none
+        (.seq #[
+          .moveZone (.inZones { zones := #[.hand, .graveyard], owner := .ofPlayer (.stepPlayers vP) } .anyObject)
+            (.library .owner .shuffledIn false) .shuffleIntoLibrary {},
+          .player (.drawCards (.stepPlayers vP) (.const 7))
+        ]) .noop
+    return some { ctx := ctx1, steps := steps.push (none, .forEach (.eachPlayer .any) vP body), idx := idx + 1 }
+
   -- 2a0a1b. `Pox Plague`: each player loses half life, then discards half hand, then sacrifices half permanents (rounded down each time)
   if sLow == "each player loses half their life, then discards half the cards in their hand, then sacrifices half the permanents they control of their choice" then
     let roundDownNext :=

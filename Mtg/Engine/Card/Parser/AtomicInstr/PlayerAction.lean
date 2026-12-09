@@ -186,7 +186,8 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
       return some (.player (.drawCards .you v), true, ctx)
   if let some eqStr0 := rSl.dropPrefixLow? "cards equal to " then
     if lower eqStr0 == "the difference" then
-      return some (.player (.drawCards .you (.binary .max (.const 0) (.binary .sub (.const 10) (.playerMetric .handSize .you)))), true, ctx)
+      let cap := ctx.diffThreshold?.getD 10
+      return some (.player (.drawCards .you (.binary .max (.const 0) (.binary .sub (.const cap) (.playerMetric .handSize .you)))), true, ctx)
     let eqLow := lower eqStr0
     let (eqStr, ctxD) : String × DiscourseCtx :=
       if eqLow.contains "target player's" then

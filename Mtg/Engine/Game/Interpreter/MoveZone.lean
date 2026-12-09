@@ -319,7 +319,14 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
     (objs : ObjectExpr) (dest : DestZoneSpec) (verb : ZoneVerb) (mods : MoveMods)
     (ch : MoveChoiceSpec) (chooser : PlayerId) (cands : Array GameObject)
     (lo hi : Nat) (isFiltered : Bool) (cause : EventCause) : Game × Array InterpCont :=
-  if ch.invertSelection && verb == .destroy then
+  if !ch.onePerType.isEmpty && !ch.invertSelection then
+    let cands := cands.filter fun o =>
+      match o.zone with | .hand _ | .graveyard _ => isDiscardableCard o | _ => true
+    if cands.isEmpty then (g, #[])
+    else
+      stepOnePerTypeMove g env ctx chooser (cands.map (·.id)) ch.onePerType #[] dest verb
+        { mods with choice? := none } cause
+  else if ch.invertSelection && verb == .destroy then
     let ids := cands.map (·.id)
     (g.offerCardChoice chooser ids hi .keepDestroyRest
       s!"{g.playerName chooser} chooses up to {hi} creatures to keep" (cause := some cause), #[])
@@ -553,11 +560,11 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
     | none => (g, #[])
   else if dest == .exile && !mods.exileUntilSourceLeaves &&
       (match mods.delayedReturn? with
-       | some (.immediately _ under) =>
-         !moveModsHasExtraEnterMods mods &&
+       | some (.immediately _ under attacking) =>
+         !attacking && !moveModsHasExtraEnterMods mods &&
            targets.all (fun o => resolveDestPlayer g env o under == o.owner)
        | _ => false) then
-    let tapped := match mods.delayedReturn? with | some (.immediately t _) => t | _ => false
+    let tapped := match mods.delayedReturn? with | some (.immediately t _ _) => t | _ => false
     (g.flickerPermanents (targets.map (·.id))
       (logText := "is exiled, then returned to the battlefield")
       (tapped := tapped) (cause := some cause), #[])
@@ -567,30 +574,30 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
        | some (.returnThenExileAtEndStep ..)
        | some (.returnIfThenExileAtEndStep ..) => true
        | _ => false) then
-    let (items, exileAtEndStep, briefLog) : Array ImmediateFlickerItem × Bool × Bool :=
+    let (items, exileAtEndStep, briefLog, effMods) : Array ImmediateFlickerItem × Bool × Bool × MoveMods :=
       match mods.delayedReturn? with
-      | some (.immediately tapped under) =>
+      | some (.immediately tapped under attacking) =>
         (targets.map fun o =>
           { origId := o.id, dstP := resolveDestPlayer g env o under, cardName := g.name o,
             tapped, returnable := true },
-         false, false)
+         false, false, if attacking then { mods with attacking := true } else mods)
       | some (.returnThenExileAtEndStep tapped under) =>
         (targets.map fun o =>
           { origId := o.id, dstP := resolveDestPlayer g env o under, cardName := g.name o,
             tapped, returnable := true },
-         true, false)
+         true, false, mods)
       | some (.returnIfThenExileAtEndStep pred tapped under) =>
         (targets.map fun o =>
           { origId := o.id, dstP := resolveDestPlayer g env o under, cardName := g.name o,
             tapped, returnable := EvalExpr.evalObjectPred g env (.live o) pred },
-         true, true)
-      | _ => (#[], false, false)
+         true, true, mods)
+      | _ => (#[], false, false, mods)
     let g := g.withBatch (some cause) fun g =>
-      execImmediateFlickerExileLoop g ctx items items mods exileAtEndStep briefLog cause
+      execImmediateFlickerExileLoop g ctx items items effMods exileAtEndStep briefLog cause
     if g.sbaPaused then
-      (g, #[.afterImmediateFlickerStartReturn items mods exileAtEndStep briefLog cause])
+      (g, #[.afterImmediateFlickerStartReturn items effMods exileAtEndStep briefLog cause])
     else
-      startImmediateFlickerReturnBatch g ctx items mods exileAtEndStep briefLog cause
+      startImmediateFlickerReturnBatch g ctx items effMods exileAtEndStep briefLog cause
   else if h1 : targets.size = 1 then
     let o := targets[0]'(by omega)
     match dest with

@@ -38,6 +38,20 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
               return some { st with steps := steps.set (steps.size - 1) (v?, .ifCond cond alt prev) (by omega), idx := idx + 1 }
             | _ => pure ()
 
+  -- Form 0b: `"If <cond>, they enter tapped and attacking"` / `"If <cond>, it enters tapped and attacking"` (`The Last Ronin's Technique`)
+  if let some ifRest := sl.dropPrefixLow? "if " then
+    if let some (condStr, enterRest) := splitFirstUnquotedCI? ifRest ", " then
+      let eLow := lower enterRest
+      if eLow == "they enter tapped and attacking" || eLow == "it enters tapped and attacking" then
+        if let some cond := parseInstrCondition? condStr cardName (some { ctx with lastActionVar? := none }) then
+          if hsteps : 0 < steps.size then
+            let (v?, prev) := steps[steps.size - 1]
+            match prev with
+            | .create (.tokens w c sp m) =>
+              let alt := Instruction.create (.tokens w c sp { m with tapped := true, attacking := true })
+              return some { st with steps := steps.set (steps.size - 1) (v?, .ifCond cond alt prev) (by omega), idx := idx + 1 }
+            | _ => pure ()
+
   -- Form 1: `"<alt> instead if <cond>"`
   if let some (altPart, condPart) := sl.splitFirstLow? " instead if " then
     if let some cond := parseInstrCondition? condPart cardName (some ctx) then
@@ -187,7 +201,16 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
     let refsStepAction := fLow.contains "discarded this way" || fLow.contains "one of those objects" ||
       (!costIsSacOrBehold && (fLow.contains "those cards" || fLow.contains "those objects"))
     if !refsStepAction && searchFollow?.isNone then
-      if let some cost0 := parsedCost? then
+      if let some cost0Raw := parsedCost? then
+        let cost0 : CostSpec :=
+          let mbLow := lower mayBody0
+          if ctx.isTrigger && !ctx.isSelfTrigger && ctx.lastSubject?.isNone &&
+              mbLow.contains "its " && !mbLow.contains "this " then
+            let tr : AstTransform := {
+              expr := { onValueExpr := fun | .objectStat k .this => .objectStat k .triggerSubject | other => other }
+            }
+            tr.mapCostSpec cost0Raw
+          else cost0Raw
         let hasSac := cost0.items.any fun | .sacrifice .. => true | _ => false
         let (vSac?, ctxForYes) :=
           if hasSac then
@@ -393,8 +416,33 @@ def tryParseConditionalPair? (qp : QuotedAbilityParsers) (opts : EffectParseOpts
             let mut consumed := 1
             if h1 : idx + 1 < sents.size then
               if let some elseStr := dropPrefixCI? (cleanClause sents[idx + 1]) "otherwise, " then
-                if let some (ei, _, ctx2) := parseSingleClause qp ctx1 elseStr then
+                let retAndIts? : Option (Instruction × DiscourseCtx) :=
+                  match (splitFirstUnquotedCI? elseStr " and it's ").orElse
+                      (fun _ => splitFirstUnquotedCI? elseStr " and it is ") with
+                  | some (retPart, animPart) =>
+                    match parseSingleClause qp ctx1 retPart with
+                    | some (retI@(.moveZone _ (.battlefield _) _ _), _, ctxRet) =>
+                      let (vRet, ctxBind) := ctxRet.allocVar
+                      let animCtx := { ctxBind with lastSubject? := some (.stepObjects vRet) }
+                      match parseSingleClause qp animCtx ("it is " ++ animPart) with
+                      | some (.installEffect (.applyContinuous dur o cm), _, ctxAnim) =>
+                        let patchKeepCorr : ContinuousModification → ContinuousModification := fun m =>
+                          let items := match m with | .all ms => ms | x => #[x]
+                          let patched := items.map fun
+                            | .modifyTypes tm =>
+                              .modifyTypes { tm with mode := if tm.mode == .set then .setKeepCorrelatedNoncreature else tm.mode }
+                            | other => other
+                          match patched.toList with | [x] => x | _ => .all patched
+                        some (.bind vRet retI (.installEffect (.applyContinuous dur o (patchKeepCorr cm))), ctxAnim)
+                      | _ => none
+                    | _ => none
+                  | none => none
+                match retAndIts? with
+                | some (ei, ctx2) =>
                   eInstr := ei; ctxOut := ctx2; consumed := 2
+                | none =>
+                  if let some (ei, _, ctx2) := parseSingleClause qp ctx1 elseStr then
+                    eInstr := ei; ctxOut := ctx2; consumed := 2
             let (v?, ctxA) := if bT then let (v, c) := ctxOut.allocVar; (some v, c) else (none, ctxOut)
             return some { ctx := ctxA, steps := steps.push (v?, .ifCond cond tInstr eInstr), idx := idx + consumed }
 

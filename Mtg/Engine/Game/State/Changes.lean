@@ -198,6 +198,9 @@ namespace ProposedSpell
   | .grantDieExileGainLife v => { p with grantDieExileGainLife? := v }
   | .discardCardPred v => { p with discardCardPred? := v }
   | .staticGyOnceSourceId v => { p with staticGyOnceSourceId? := v }
+  | .staticEnterCounter v => { p with staticEnterCounter? := v }
+  | .sneakCostAnnounced v => { p with sneakCostAnnounced := v }
+  | .sneakCost v => { p with sneakCost? := v }
   | _ => p
 
 @[noinline] def applyChangeTeamworkAndAssist (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
@@ -235,7 +238,8 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .freeColorlessAnnounced _ | .webSlingingAnnounced _
   | .entwineAnnounced _ | .entwined _ | .announcedUnattachId _
   | .bestowAnnounced _ | .grantDieExileGainLife _
-  | .discardCardPred _ | .staticGyOnceSourceId _ =>
+  | .discardCardPred _ | .staticGyOnceSourceId _
+  | .staticEnterCounter _ | .sneakCostAnnounced _ | .sneakCost _ =>
     applyChangeTeamworkAndAssist p c
 
 theorem applyChange_caster (p : ProposedSpell) (c : ProposalChange) :

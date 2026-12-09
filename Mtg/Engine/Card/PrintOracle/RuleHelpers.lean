@@ -714,10 +714,11 @@ def activationTagWord : ActivationMechanicTag → String
     (enterCtr? : Option CounterKind) (asBeam cantRetSrc : Bool)
     (zo? : Option PlayerFilter) (extraCost? : Option CostSpec)
     (altCost? : Option CostSpec) (thisCardOnly : Bool)
-    (grantDieExileGainLife? : Option Nat) : String :=
+    (grantDieExileGainLife? : Option Nat)
+    (asSneak : Bool := false) (enterCounterCreaturesOnly : Bool := false) : String :=
   let fin := finishRuleClause isStatic
   let pRef := ruleModPlayerRef ctx targets anaphor0
-  let plainFlags := !linked && !anyC && !free && !once && z2?.isNone && enterCtr?.isNone && !asBeam && zo?.isNone && extraCost?.isNone && altCost?.isNone && !thisCardOnly && grantDieExileGainLife?.isNone
+  let plainFlags := !linked && !anyC && !free && !once && z2?.isNone && enterCtr?.isNone && !asBeam && !asSneak && zo?.isNone && extraCost?.isNone && altCost?.isNone && !thisCardOnly && grantDieExileGainLife?.isNone
   if plainFlags && z == .graveyard && p == .hasType .land && lands then
     fin "you may play lands from your graveyard"
   else if plainFlags && z == .library && p == .hasType .creature && !lands then
@@ -741,6 +742,17 @@ def activationTagWord : ActivationMechanicTag → String
       let tail := if cantRetSrc then s!" {capitalizeAscii ctx.selfRef} can't be beamed up to cast a spell this way." else ""
       s!"{capitalizeAscii what} in your graveyard has beam me up. The beam me up cost is equal to that spell's mana cost.{tail}"
     else "each card in your graveyard has beam me up"
+  else if asSneak then
+    let what :=
+      if p == .anyObject then "spells"
+      else if p == .hasType .creature then "creature spells"
+      else s!"{toOracleStr p { ctx with plural := false, capitalize := false }} spells"
+    let fromS := match z with
+      | .graveyard => "your graveyard"
+      | .library => "the top of your library"
+      | .exile => "exile"
+      | _ => z.englishName
+    fin s!"you may cast {what} from {fromS} using their sneak abilities"
   else if let some ownerPf := zo? then
     let ownerS := s!"{pRef ownerPf}'s"
     let zPhrase := match z with
@@ -790,6 +802,30 @@ def activationTagWord : ActivationMechanicTag → String
       else if once && lands && z == .graveyard && grantDieExileGainLife?.isSome &&
           p == .any #[.hasType .land, .all #[.isKind .permanentCard, .stat .manaValue .le (.const 3) false]] then
         s!"Once during each of your turns, you may play a land from your graveyard or cast a permanent spell with mana value 3 or less from your graveyard.{dieGainS}"
+      else if !once && lands && z == .library &&
+          (match p with | .any ps => ps.size >= 2 && ps[0]? == some (.hasType .land) | _ => false) then
+        let rest := match p with | .any ps => ps.extract 1 ps.size | _ => #[]
+        let restNames := rest.toList.map fun rp =>
+          match rp with
+          | .hasSubtype (.literal s) => s.englishName
+          | .hasType t => t.oracleWord
+          | other => toOracleStr other { ctx with plural := false, capitalize := false }
+        let restStr :=
+          match restNames with
+          | [a] => a
+          | [a, b] => s!"{a} or {b}"
+          | xs =>
+            match xs.reverse with
+            | last :: revInit => s!"{String.intercalate ", " revInit.reverse}, or {last}"
+            | [] => ""
+        let ctrS := match enterCtr? with
+          | some k =>
+            if enterCounterCreaturesOnly then
+              s!" If you cast a creature spell this way, that creature enters with an additional {k.oracleName} counter on it."
+            else
+              s!" If you cast a spell this way, it enters with {k.countersPhrase 1} on it."
+          | none => ""
+        s!"You may play lands and cast {restStr} spells from the top of your library.{ctrS}"
       else
         let what :=
           if once then
@@ -811,7 +847,11 @@ def activationTagWord : ActivationMechanicTag → String
           | some ec => s!" by {lowerFirstAscii ec.toInlinePhrase} in addition to paying their other costs"
           | none => ""
         let ctrS := match enterCtr? with
-          | some k => s!" If you cast a spell this way, it enters with {k.countersPhrase 1} on it."
+          | some k =>
+            if enterCounterCreaturesOnly then
+              s!" If you cast a creature spell this way, that creature enters with an additional {k.oracleName} counter on it."
+            else
+              s!" If you cast a spell this way, it enters with {k.countersPhrase 1} on it."
           | none => ""
         s!"{oncePfx} may {verb} {what} from {fromS}{freeS}{altS}{anyS}{extraS}.{ctrS}{dieGainS}"
   else
@@ -862,8 +902,8 @@ def activationTagWord : ActivationMechanicTag → String
   match pr with
   | .lookAtTopOfLibrary _ true => fin "play with the top card of your library revealed"
   | .lookAtTopOfLibrary _ false => fin "you may look at the top card of your library any time"
-  | .mayPlayFrom _ z p lands linked anyC free once z2? enterCtr? asBeam cantRetSrc zo? extraCost? altCost? thisCardOnly grantDieExileGainLife? =>
-    printMayPlayFromRule ctx targets anaphor0 isStatic z p lands linked anyC free once z2? enterCtr? asBeam cantRetSrc zo? extraCost? altCost? thisCardOnly grantDieExileGainLife?
+  | .mayPlayFrom _ z p lands linked anyC free once z2? enterCtr? asBeam cantRetSrc zo? extraCost? altCost? thisCardOnly grantDieExileGainLife? asSneak enterCtrCreaturesOnly =>
+    printMayPlayFromRule ctx targets anaphor0 isStatic z p lands linked anyC free once z2? enterCtr? asBeam cantRetSrc zo? extraCost? altCost? thisCardOnly grantDieExileGainLife? asSneak enterCtrCreaturesOnly
   | .castAsThoughFlash _ p ts nth nextOnly =>
     if ts then fin "you may cast this spell as though it had flash"
     else if nextOnly then
@@ -960,6 +1000,15 @@ def activationTagWord : ActivationMechanicTag → String
       if cs.isManaOnly && !cs.isEmpty then s!"miracle {cs.manaCost}"
       else s!"miracle—{cs.toNotation}"
     fin s!"{what} you draw has {mirS}"
+  | .grantSneak _ p cs =>
+    let what :=
+      if p == .anyObject then "cards"
+      else if p == .hasType .creature then "creature cards"
+      else s!"{toOracleStr p { ctx with plural := false, capitalize := false }} cards"
+    let snkS :=
+      if cs.isManaOnly && !cs.isEmpty then s!"sneak {cs.manaCost}"
+      else s!"sneak—{cs.toNotation}"
+    fin s!"{what} in your graveyard have {snkS}"
   | .castRestriction (.beforeStep st) =>
     fin s!"cast this spell only before the {st.englishName}"
   | .castRestriction c =>
@@ -1091,6 +1140,8 @@ def activationTagWord : ActivationMechanicTag → String
     fin s!"{(subjPhrase s).1} can't be blocked except by {englishNumber n} or more creatures"
   | .maxBlockers s n =>
     fin s!"{(subjPhrase s).1} can't be blocked by more than {englishNumber n} creature(s)"
+  | .mustBeBlockedIfAble s =>
+    fin s!"{(subjPhrase s).1} must be blocked if able"
   | .assignCombatDamageByToughness sc onlyGt =>
     if isStatic then
       let (subj, _) := renderScopeSubject ctx sc

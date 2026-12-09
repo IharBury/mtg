@@ -900,6 +900,9 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
   | .flashbackCost options =>
     let opts := renderIndexed options CostSpec.toNotation
     s!"choose a flashback cost (CR 702.34a): {String.intercalate ", " opts}"
+  | .sneakCost options =>
+    let opts := renderIndexed options ManaCost.toNotation
+    s!"choose a sneak cost (CR 702.190a): {String.intercalate ", " opts}"
   | .graveyardCastPermission options =>
     let describe : GyCastOption → String
       | .normalStatic => "cast normally from graveyard"

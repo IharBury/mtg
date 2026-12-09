@@ -257,6 +257,8 @@ inductive TriggerPattern where
   | blocks (blocker : ObjectPred)
   /-- A matching attacking creature becomes blocked (CR 509.3c). -/
   | becomesBlocked (attacker : ObjectPred)
+  /-- A matching permanent gains a designation (e.g. `"When this Class becomes level 2"`, CR 717.2a). -/
+  | becomesDesignation (subject : ObjectPred) (tag : PermanentDesignationTag)
   /-- A matching permanent is exerted (CR 701.43a–b). -/
   | exerts (subject : ObjectPred)
   /-- Damage is dealt from `source` to `recipient` (CR 120 / 510.2). -/
@@ -408,6 +410,7 @@ def defaultWord : TriggerPattern → TriggerWord
   | .putCounters none (some .plan) (.sameAs .this)
   | .lastCounterRemoved _ (.sameAs .this)
   | .championed _ (.sameAs .this)
+  | .becomesDesignation (.sameAs .this) _
   | .stateCondition _ => .when
   | .whenCond inner _ => inner.defaultWord
   | .or a b =>
@@ -458,6 +461,8 @@ def label : TriggerPattern → String
   | .connives _ => "connive trigger"
   | .evolves _ => "evolve trigger"
   | .phasesOut _ => "phases-out trigger"
+  | .becomesDesignation _ (.classLevel n) => s!"level-{n} trigger"
+  | .becomesDesignation _ _ => "designation trigger"
   | .becomesUnattached _ _ => "unattach trigger"
   | .controlLost _ _ => "control-lost trigger"
   | .putCounters _ (some .lore) (.sameAs .this) => "saga chapter"

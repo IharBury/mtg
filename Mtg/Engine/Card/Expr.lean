@@ -115,6 +115,7 @@ inductive ObjectHistoryPred where
   | enteredFrom (zone : ZoneKind) (yourZone : Bool := false)
   | drawnThisTurn
   | discardedThisTurn
+  | crewedThisTurn (vehicle : ObjectExpr)
 
 /-- Pure predicate over an object's Layer 1–7d characteristics, status, relations,
 and turn/cast history (35 constructors, < 40 tag budget). -/
@@ -315,6 +316,7 @@ inductive Condition where
   | beforeStep (step : Step)
   | duringPhase (phase : Phase)
   | beforeFirstCombatAttackers
+  | isFirstCombatPhaseOfTurn
   | isYourTurn
   | isNight
   /-- True when `v` evaluates to a prime number (`2, 3, 5, 7, ...`; e.g. Zimone, All-Questioning). -/

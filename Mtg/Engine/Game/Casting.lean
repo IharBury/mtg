@@ -957,8 +957,9 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
     let bmuCost? :=
       prop.beamMeUpCreature.bind fun cid =>
         g.effectiveBeamMeUpCostFor? prop.caster prop.original (some cid)
+    let sneakCost? := prop.sneakCost?.orElse (fun _ => kwFace.sneakCost)
     let (costFace, hasExplicitAlt, fbFlag) : CardDef × Bool × Bool :=
-      match prop.sneakAttacker, kwFace.sneakCost, prop.beamMeUpCreature, bmuCost?, (if isFb then prop.flashbackCostSpec? else none) with
+      match prop.sneakAttacker, sneakCost?, prop.beamMeUpCreature, bmuCost?, (if isFb then prop.flashbackCostSpec? else none) with
       | some _, some sc, _, _, _ => ({ rawFace with manaCost := sc }, true, isFb)
       | _, _, some _, some bmu, _ => ({ rawFace with manaCost := bmu.mana }, true, false)
       | _, _, _, _, some fbCs => ({ rawFace with manaCost := fbCs.mana }, true, false)

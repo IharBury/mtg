@@ -91,24 +91,28 @@ private inductive DestModPeelResult where
   else
     return .unmatched
 
-@[noinline] private def peelOneDestModFlag? (sl : LowerSlice) (mods : MoveMods) :
-    Option (String × MoveMods) := Id.run do
+@[noinline] private def peelOneDestModFlag? (ctx : DiscourseCtx) (sl : LowerSlice) (mods : MoveMods) :
+    Option (String × MoveMods × DiscourseCtx) := Id.run do
+  if let some (b, atkWhoStr) := (sl.splitLastLow? " tapped and attacking ").orElse
+      (fun _ => sl.splitLastLow? ", tapped and attacking ") then
+    if let some (atkWho, ctx1) := parsePlayerWithCtx ctx atkWhoStr then
+      return some (b, { mods with tapped := true, attacking := true, attackingPlayer? := some atkWho }, ctx1)
   if let some b := (sl.dropSuffixLow? " tapped and attacking").orElse (fun _ => sl.dropSuffixLow? ", tapped and attacking") then
-    return some (b, { mods with tapped := true, attacking := true })
+    return some (b, { mods with tapped := true, attacking := true }, ctx)
   else if let some b := (sl.dropSuffixLow? " tapped").orElse (fun _ => sl.dropSuffixLow? ", tapped") then
-    return some (b, { mods with tapped := true })
+    return some (b, { mods with tapped := true }, ctx)
   else if let some b := (sl.dropSuffixLow? " attacking").orElse (fun _ => sl.dropSuffixLow? ", attacking") then
-    return some (b, { mods with attacking := true })
+    return some (b, { mods with attacking := true }, ctx)
   else if let some b := sl.dropSuffixLow? " transformed" then
-    return some (b, { mods with mayTransformOnEnter := true })
+    return some (b, { mods with mayTransformOnEnter := true }, ctx)
   else if let some b := sl.dropSuffixLow? " face down" then
-    return some (b, { mods with enterFaceDown := true })
+    return some (b, { mods with enterFaceDown := true }, ctx)
   else if let some b := sl.dropSuffixLow? " goaded" then
-    return some (b, { mods with goaded := true })
+    return some (b, { mods with goaded := true }, ctx)
   else if let some b := sl.dropSuffixLow? " assimilated" then
-    return some (b, { mods with assimilateOnEnter := true })
+    return some (b, { mods with assimilateOnEnter := true }, ctx)
   else if let some b := sl.dropSuffixLow? " linked to this permanent" then
-    return some (b, { mods with linkToSource := true })
+    return some (b, { mods with linkToSource := true }, ctx)
   else
     return none
 
@@ -132,8 +136,8 @@ def parseDestZoneWithMods? (ctx : DiscourseCtx) (raw : String) :
       s := s1; mods := m1; progress := true
     | .stopped => pure ()
     | .unmatched =>
-      if let some (s1, m1) := peelOneDestModFlag? sl mods then
-        s := s1; mods := m1; progress := true
+      if let some (s1, m1, c1) := peelOneDestModFlag? ctx' sl mods then
+        s := s1; mods := m1; ctx' := c1; progress := true
     if !progress then
       if let some (b, hostStr) := sl.splitLastLow? " attached to " then
         if let some (hostObj, c2) := parseObjWithCtx ctx' hostStr then

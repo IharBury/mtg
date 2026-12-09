@@ -795,6 +795,11 @@ private def chooseActivate (g : Game) (p : PlayerId) : Option Action :=
     | none => chooseCast g p
   | none => chooseCast g p
 
+/-- Choose legal blockers for `p`, satisfying the maximum number of `mustBeBlockedIfAble`
+requirements (CR 509.1c) while otherwise declaring no blocks. -/
+private def chooseBlockers (g : Game) (p : PlayerId) : Option Action :=
+  some (.declareBlockers (g.optimalMustBlockAssignments p).2)
+
 /-- Choose a single legal action for `actor`, or `none` if that player is not to act. -/
 def choose (g : Game) (actor : PlayerId) : Option Action :=
   if g.over then none
@@ -803,7 +808,7 @@ def choose (g : Game) (actor : PlayerId) : Option Action :=
     let p := g.rawActor.getD actor
     match g.pending with
     | .declareAttackers => chooseAttackers g p
-    | .declareBlockers => some (.declareBlockers #[])
+    | .declareBlockers => chooseBlockers g p
     | .activateManaAbilities _ => chooseManaPayment g p
     | .chooseMode _ =>
       match g.proposedSpell with

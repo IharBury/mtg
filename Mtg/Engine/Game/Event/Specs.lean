@@ -106,6 +106,9 @@ inductive ProposalChange where
   | grantDieExileGainLife (v : Option Nat)
   | discardCardPred (v : Option ObjectPred)
   | staticGyOnceSourceId (v : Option ObjectId)
+  | staticEnterCounter (v : Option CounterKind)
+  | sneakCostAnnounced (v : Bool)
+  | sneakCost (v : Option ManaCost)
 deriving Inhabited, BEq
 
 /-- The kind of replacement effect (CR 614 / 616.1a–e). -/

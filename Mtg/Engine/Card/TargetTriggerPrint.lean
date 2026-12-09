@@ -592,6 +592,8 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
           match att, tgt, grouping with
           | .all #[.hasSubtype (.literal s), .controlledBy .you], .any, .oncePerBatch =>
             s!"you attack with one or more {s.pluralName}"
+          | .hasType .creature, .playerOrPlaneswalker { relation := .opponent, pred := .any }, .oncePerBatch =>
+            "one or more of your opponents are attacked"
           | _, _, _ =>
             s!"one or more {subjPhrase ctx att (plural := true)} attack{suffix}"
       else
@@ -625,6 +627,19 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       s!"one or more {subjPhrase ctx s (plural := true)} evolve"
     else
       s!"{subjPhrase ctx s} evolves"
+  | .becomesDesignation s tag =>
+    let tagS := match tag with
+      | .classLevel n => s!"level {n}"
+      | .solved => "solved"
+      | .saddled => "saddled"
+      | .monstrous => "monstrous"
+      | .suspected => "suspected"
+      | .prepared => "prepared"
+      | .harnessed => "harnessed"
+      | .goaded => "goaded"
+      | .ringBearer => "the Ring-bearer"
+      | .echoUnpaid => "echo unpaid"
+    s!"{subjPhrase ctx s} becomes {tagS}"
   | .damageDealt src rec combatOnly noncombatOnly duringYourTurn exactAmt? =>
     let dmg :=
       if combatOnly then "combat damage"
@@ -654,17 +669,21 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
           else if src == .controlledBy .you then "a source you control"
           else subjPhrase ctx src
         let v := if batch then "deal" else "deals"
-        let recS :=
-          match rec with
-          | .any => "a player or permanent"
-          | .player pf =>
+        match rec with
+        | .any =>
+          if exactAmt?.isNone then s!"{s} {v} {amtS}{turnS}"
+          else s!"{s} {v} {amtS} to a player or permanent{turnS}"
+        | .player pf =>
+          let recS :=
             if grouping == BatchGrouping.oncePerBatch && pf == PlayerFilter.opponent then "your opponents"
             else playerClause ctx pf
-          | .object f => subjPhrase ctx f.pred (zone := f.zones)
-          | .playerOrObject pf f =>
-            let objS := ToOracle.toOracle { ctx with capitalize := false } f
-            s!"{playerClause ctx pf} or {objS}"
-        s!"{s} {v} {amtS} to {recS}{turnS}"
+          s!"{s} {v} {amtS} to {recS}{turnS}"
+        | .object f =>
+          let recS := subjPhrase ctx f.pred (zone := f.zones)
+          s!"{s} {v} {amtS} to {recS}{turnS}"
+        | .playerOrObject pf f =>
+          let objS := ToOracle.toOracle { ctx with capitalize := false } f
+          s!"{s} {v} {amtS} to {playerClause ctx pf} or {objS}{turnS}"
   | .gainLife who => s!"{playerClause ctx who} {pluralVerb who "gains" "gain"} life"
   | .loseLife who exactAmt? (some fromCtrl) =>
     let amtS := match exactAmt? with | some n => s!"exactly {n} life" | none => "life"
@@ -917,7 +936,7 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
     let base := s!"{playerClause ctx who} {pluralVerb who "loses" "lose"} life"
     if limit == .nthEachTurn 1 then s!"{base} for the first time each turn" else base
   | pat@(.attacks ..) | pat@(.attackersUnblocked ..) | pat@(.blocks ..) | pat@(.becomesBlocked ..)
-  | pat@(.exerts ..) | pat@(.connives ..) | pat@(.evolves ..) | pat@(.damageDealt ..) | pat@(.loseLife ..) =>
+  | pat@(.exerts ..) | pat@(.connives ..) | pat@(.evolves ..) | pat@(.becomesDesignation ..) | pat@(.damageDealt ..) | pat@(.loseLife ..) =>
     renderCombatDamageLifeClause ctx grouping pat
   | pat@(.castSpell ..) | pat@(.copySpell ..) | pat@(.playLand ..)
   | pat@(.activateAbility ..) | pat@(.becomesTarget ..)

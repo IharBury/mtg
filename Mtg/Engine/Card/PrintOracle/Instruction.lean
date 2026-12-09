@@ -1249,6 +1249,7 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
   | .modifyColors cm =>
     let colStr :=
       if cm.useChosenColorOnSource then "the chosen color"
+      else if cm.useStepColor?.isSome then "the color of your choice"
       else
         let cols := cm.colors.toList.map Color.englishName
         if cols.isEmpty then "colorless" else String.intercalate " and " cols
@@ -1364,9 +1365,10 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
           let tailS :=
             if rest.isEmpty then ""
             else " and " ++ String.intercalate " and " (rest.map renderMod)
+          let keepS := if tm.mode == .setKeepCorrelatedNoncreature then " losing other card types and creature types" else ""
           let addS := if tm.mode == .add || tm.mode == .addDedup then " in addition to its other types" else ""
           let pfx := if dur == .untilEndOfTurn then "until end of turn, " else ""
-          s!"{pfx}{subj} {vBecome} {indefinite words} {words} with base power and toughness {printVal ctx p}/{printVal ctx t}{addS}{tailS}"
+          s!"{pfx}{subj} {vBecome} {indefinite words} {words}{keepS} with base power and toughness {printVal ctx p}/{printVal ctx t}{addS}{tailS}"
         | _ => s!"{subj} {renderMod mod}{durSp}"
       else if dur == .perpetual then s!"{subj} perpetually {renderMod mod}"
       else s!"{subj} {renderMod mod}{durSp}"
@@ -1766,6 +1768,14 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
   let specialForEach? : Option String :=
     match iter, body with
     | .eachPlayer { relation := .anyPlayer, pred := .any } false,
+      .optional (.stepPlayers v1) none
+        (.seq #[.moveZone (.inZones { zones := #[.hand, .graveyard], owner := .ofPlayer (.stepPlayers v2) } .anyObject)
+                  (.library .owner .shuffledIn false) .shuffleIntoLibrary m1,
+                .player (.drawCards (.stepPlayers v3) (.const 7) false)]) .noop 1 =>
+      if v == v1 && v == v2 && v == v3 && m1 == {} then
+        some (applyCap ctx "each player may shuffle their hand and graveyard into their library, then each player who does draws seven cards")
+      else none
+    | .eachPlayer { relation := .anyPlayer, pred := .any } false,
       .moveZone (.inZones _ (.all #[.not (.hasType .land), .controlledBy _])) .graveyard .sacrifice
         { choice? := some ch, .. } =>
       if !ch.onePerType.isEmpty && ch.invertSelection then
@@ -1890,6 +1900,13 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
         .life (.lose .you (.objectStat .manaValue (.stepObjects v'))) =>
         if v == v' && m1 == {} then
           some "reveal the top card of your library and put that card into your hand. You lose life equal to its mana value"
+        else none
+      | .player (.choose .you .color),
+        .installEffect (.applyContinuous dur obj (.all #[.modifyColors { colors := cs, mode := .set, useChosenColorOnSource := false, useStepColor? := some vIdx, .. }, .grantKeywords #[.hexproof (some (.color (.fromStep v')))]])) =>
+        if cs.isColorless && vIdx == v.idx && v' == v then
+          let objS := printObjRef ctx targets obj anaphor0
+          let durS := toOracleStr dur { ctx with capitalize := false }
+          some s!"{objS} becomes the color of your choice and gains hexproof from that color {durS}"
         else none
       | _, _ => none
     match revealChooseMove? with

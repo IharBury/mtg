@@ -144,6 +144,8 @@ inductive PostStep where
   | finishExileUntilNextEndStep (controller : PlayerId) (fromId : ObjectId) (cause : EventCause)
       (tapped : Bool := false) (underController : Option PlayerId := none)
       (tappedIfPred? : Option ObjectPred := none)
+  | finishExileUntilNextEndStepUnlessPays (controller : PlayerId) (fromId : ObjectId) (cost : CostSpec)
+      (cause : EventCause) (tapped : Bool := false) (underController : Option PlayerId := none)
   | logGiftTreasureGiven (recipient : PlayerId)
   | resolveCascadeLoop (p : PlayerId) (maxMv : Nat) (cause : EventCause)
       (exiled : Array ObjectId := #[]) (pendingFromId : Option ObjectId := none)
@@ -391,6 +393,11 @@ inductive InterpObjectsAction where
   then have `victim` sacrifice all other `allCands` in one simultaneous batch. -/
   | onePerTypeKeep (chooser victim : PlayerId) (allCands : Array ObjectId)
       (remainingTypes : Array CardType) (kept : Array ObjectId) (cause : EventCause)
+  /-- Michelangelo, Improviser: choose up to one card of each `CardType` from `allCands`,
+  then move all chosen cards simultaneously to `dest` in one batch. -/
+  | onePerTypeMove (chooser : PlayerId) (allCands : Array ObjectId)
+      (remainingTypes : Array CardType) (picked : Array ObjectId)
+      (dest : DestZoneSpec) (verb : ZoneVerb) (mods : MoveMods) (cause : EventCause)
   /-- Plargg and Nassari: opponent chose 1 exiled card to exclude; offer casting from the rest. -/
   | excludeOneThenCast (controller : PlayerId) (allExiled : Array ObjectId)
       (castPerm : GrantPlayPermSpec) (cause : EventCause)
@@ -415,6 +422,8 @@ inductive MultiPlayerCollectMode where
       (extremeMetric? : Option (Bool × ObjectMetric) := none)
   /-- Each player may choose to discard their hand and draw `drawCount` cards simultaneously. -/
   | mayWheel (drawCount : Nat)
+  /-- Each player may choose to shuffle their hand and graveyard into their library and draw `drawCount` cards (Turtles in Time). -/
+  | mayWheelShuffleGy (drawCount : Nat)
   /-- Each player simultaneously chooses half the cards in their hand (rounded down/up) to discard (Pox Plague). -/
   | discardHalfHand (roundUp : Bool := false)
   /-- Each player simultaneously chooses half the permanents they control matching `pred` to sacrifice (Pox Plague). -/
@@ -435,6 +444,8 @@ inductive MultiPlayerAfterBatch where
       (minMatch : Nat) (matchPred : ObjectPred) (follow : Instruction)
   /-- Draw `drawCount` cards for each remaining wheel player. -/
   | wheelDraws (drawCount : Nat) (remainingPlayers : Array PlayerId)
+  /-- Shuffle each accepting player's library, then have `allDrawing` players draw `drawCount` cards (Turtles in Time). -/
+  | shuffleThenWheelDraws (drawCount : Nat) (remainingShuffle allDrawing : Array PlayerId)
   /-- Tempt `controller` with the Ring after simultaneous combat-damager sacrifices. -/
   | temptRing (controller : PlayerId)
   /-- Shuffle each searching player's library once after simultaneous battlefield entry (CR 701.23h / 701.23i). -/

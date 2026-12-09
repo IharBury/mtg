@@ -254,6 +254,7 @@ def declareBlockersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ass
     if alreadyBlocking + distinctBlockers.size > cap then
       throw s!"No more than {cap} creature(s) can block each combat"
   let (g, rest) ← g.withBatchExcept (some (.turnBased .declareBlockers)) fun g => do
+    let gBefore := g
     let mut g := g
     let mut decls : Array (EventObject × ObjectId) := #[]
     for (blockerId, attackerId) in assignments do
@@ -294,6 +295,19 @@ def declareBlockersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ass
         if n > 0 && !g.legalBlockerCount o n then
           let cap := (g.maxBlockersAllowed o).getD 0
           throw s!"{g.name o} can't be blocked by more than {cap} creature(s)"
+    -- CR 509.1c: enforce "must be blocked if able" requirements for defending player `p`'s team:
+    -- the declaration must satisfy the maximum number of requirements simultaneously achievable
+    -- while respecting all restrictions, evasion, menace, and blocker caps.
+    let (maxObeyable, _) := gBefore.optimalMustBlockAssignments p
+    if maxObeyable > 0 then
+      let obeyedCount : Nat :=
+        (g.battlefield.filter fun o =>
+          o.status.attacking && gBefore.mustBeBlockedIfAble o &&
+            (let defP := gBefore.defendingPlayerOf o; defP == p || gBefore.areTeammates defP p) &&
+            (gBefore.blockersOf o.id).isEmpty &&
+            !(g.blockersOf o.id).isEmpty).size
+      if obeyedCount < maxObeyable then
+        throw s!"Must satisfy as many blocking requirements as possible (CR 509.1c: obeyed {obeyedCount} of {maxObeyable})"
     let rest := g.blockersQueue.extract 1 g.blockersQueue.size
     if rest.isEmpty then
       for o in g.battlefield do

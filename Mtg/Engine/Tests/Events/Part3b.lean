@@ -328,7 +328,7 @@ private def gZmPaid : Game := mustApply (mustApply gZm0 me (.activate zmId 0)) m
     gCrPaid.stack.size == 1 &&
     gCrPaid.events.any (fun e =>
       match e.change, e.cause? with
-      | .rules (.permanent (.tapped eo _)), some (.costPayment .tap p _) => eo.id == some pilotId && p == me
+      | .rules (.permanent (.tapped eo _)), some (.costPayment .crew p _) => eo.id == some pilotId && p == me
       | _, _ => false)
   let crewDeclineBlocked : Bool := !(gCrAsk.apply me .decline).isOk
   let crewDecOk : Bool :=

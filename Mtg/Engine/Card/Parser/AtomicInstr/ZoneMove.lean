@@ -101,6 +101,20 @@ def parsePutZoneMove? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
     for sep in putChoiceDestSeps do
       if let some (poolPart, tailPart) := afSl.splitFirstLow? sep then
         let destFull := (sep.trimAscii.copy ++ " " ++ tailPart).trimAscii.copy
+        -- `"put a creature card and/or a land card from your hand onto the battlefield"` (`Michelangelo, Improviser`)
+        if (lower choicePart).contains " and/or " then
+          let pieces := choicePart.splitOn " and/or " |>.map cleanClause |>.filter (!·.isEmpty)
+          let parsedTypes : List CardType := pieces.filterMap fun pc =>
+            let p1 := ((dropPrefixCI? pc "an ").orElse fun _ => dropPrefixCI? pc "a ") |>.getD pc
+            let p2 := (dropSuffixCI? p1 " card").getD p1
+            CardType.ofOracle? p2
+          if parsedTypes.length == pieces.length && parsedTypes.length >= 2 then
+            if let some (zs, ctx1) := parseZoneSetWithCtx ctx0 poolPart then
+              if let some (dest, mods, ctx2) := parseDestZoneWithMods? ctx1 destFull then
+                let cts := parsedTypes.toArray
+                let pred := ObjectPred.orAny (cts.map ObjectPred.hasType)
+                let ch : MoveChoiceSpec := { chooser, count := .upTo (.const (Int.ofNat cts.size)), onePerType := cts, groupConstraint? }
+                return some (.moveZone (.inZones zs pred) dest .put { mods with choice? := some ch }, true, ctx2)
         let poolAndCount? : Option (ObjectExpr × ExprCountRange × DiscourseCtx) :=
           match parseObjWithCtx ctx0 poolPart with
           | some (poolObj0, ctx1) =>
@@ -492,6 +506,18 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
             (parseObjWithCtx ctx poolS).map fun (poolObj, c1) =>
               let cntR := (parseExprCountRange? (chS0 ++ " card")).map Prod.fst |>.getD (.exact (.const 1))
               (poolObj, { chooser := .controller, count := cntR, atRandom := retAtRandom || chAtRand }, c1)
+          else if !chL0.contains "target " && chL0.contains " and/or " then
+            let pieces := chS0.splitOn " and/or " |>.map cleanClause |>.filter (!·.isEmpty)
+            let parsedTypes : List CardType := pieces.filterMap fun pc =>
+              let p1 := ((dropPrefixCI? pc "an ").orElse fun _ => dropPrefixCI? pc "a ") |>.getD pc
+              let p2 := (dropSuffixCI? p1 " card").getD p1
+              CardType.ofOracle? p2
+            if parsedTypes.length == pieces.length && parsedTypes.length >= 2 then
+              (parseZoneSetWithCtx ctx poolS).map fun (zs, c1) =>
+                let cts := parsedTypes.toArray
+                let pred := ObjectPred.orAny (cts.map ObjectPred.hasType)
+                (.inZones zs pred, { chooser := .controller, count := .upTo (.const (Int.ofNat cts.size)), onePerType := cts }, c1)
+            else none
           else if !chL0.contains "target " then
             let (chS, gc?) : String × Option GroupTargetConstraint :=
               match dropSuffixCI? chS0 " with different names" with
@@ -511,7 +537,10 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
           (parseObjWithCtx ctx objPart).map fun (o, c1) =>
             let opLow := lower objPart
             let isIndefPool := !opLow.contains "target " && (opLow.startsWith "a " || opLow.startsWith "an ") &&
-              (match o with | .inZones _ _ => true | _ => false)
+              (match o with
+               | .inZones _ _ => true
+               | .filter (.linkedExile _) _ => !opLow.startsWith "a card exiled with "
+               | _ => false)
             let ch? : Option MoveChoiceSpec :=
               if isIndefPool || retAtRandom then
                 some { chooser := .controller, count := .exact (.const 1), atRandom := retAtRandom }

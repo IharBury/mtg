@@ -196,7 +196,8 @@ private def evalCostPaidObjects (ops : CharacteristicOps) (g st : Game) (env : E
             | some oid => pushUnique acc oid
             | none => acc
           else acc
-        | some (.costPayment .tap _ (some forObj)), .rules (.permanent (.tapped eo _)) =>
+        | some (.costPayment .tap _ (some forObj)), .rules (.permanent (.tapped eo _))
+        | some (.costPayment .crew _ (some forObj)), .rules (.permanent (.tapped eo _)) =>
           if matchIds.contains forObj then
             match eo.id with
             | some oid => pushUnique acc oid
@@ -590,7 +591,8 @@ private def viewBlockingAnyIn (v : ObjectView) (atkIds : Array ObjectId) : Bool 
           dt.source.any (fun s => refersTo s.id) ||
             dt.stepEnv.any (fun (_, out) => out.objects.any refersTo) ||
             match dt.kind with
-            | .endStepReturn id .. | .endStepExile id | .endStepSacrifice id
+            | .endStepReturn id .. | .endStepReturnUnlessPays id ..
+            | .endStepExile id | .endStepDestroy id | .endStepSacrifice id
             | .endStepSacrificeUnless id _ | .endOfCombatExile id | .endOfCombatSacrifice id
             | .endStepGraveReturn id _ | .reboundCast id | .suspendCast id | .miracleCast id _ =>
               refersTo id
@@ -1466,6 +1468,31 @@ private def buildHoistedPredCtxFuel (ops : CharacteristicOps) (g : Game) (env : 
         | none => none
         | some pf => some (fun p => matchesPlayerFilterFuel ops g env pf p false fuel)
       evalReceivedCounterThisTurnCore st v kind? playerMatches?
+    | .crewedThisTurn vehicleExpr =>
+      match v.id? with
+      | none => false
+      | some oid =>
+        let vehicleIds := (evalObjectsFuel ops g env vehicleExpr fuel).filterMap ObjectView.id?
+        if vehicleIds.isEmpty then false
+        else
+          let (lo, hi) := st.turnEventRange st.turnNumber
+          let hi' := min hi st.events.size
+          let crewAbilityIds : Array ObjectId := Id.run do
+            let mut acc : Array ObjectId := #[]
+            for h : i in [lo:hi'] do
+              let e := st.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi st.events.size))
+              if e.turn == st.turnNumber then
+                match e.change with
+                | .rules (.cast (.abilityActivated aid srcSnap _ _)) =>
+                  if srcSnap.id.any vehicleIds.contains then
+                    acc := pushUnique acc aid
+                | _ => pure ()
+            return acc
+          GameEvent.anyTurnRange st.events st.turnNumber (fun e =>
+            match e.change, e.cause? with
+            | .rules (.permanent (.tapped eo _)), some (.costPayment .crew _ (some forObj)) =>
+              eo.id == some oid && (vehicleIds.contains forObj || crewAbilityIds.contains forObj)
+            | _, _ => false) lo hi
     | other => evalObjectHistoryPredLeaf ops env st v other
 
 private def evalObjectPredFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)

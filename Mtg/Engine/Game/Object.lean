@@ -504,8 +504,14 @@ inductive DelayedTriggerKind where
   /-- Return `objectId` from exile to the battlefield at the beginning of the next end step. -/
   | endStepReturn (objectId : ObjectId) (tapped : Bool := false)
       (underController : Option PlayerId := none) (tappedIfPred? : Option ObjectPred := none)
+  /-- Return `objectId` from exile to the battlefield at the beginning of the next end step
+  unless its owner pays `cost` (Koya, Death from Above). -/
+  | endStepReturnUnlessPays (objectId : ObjectId) (cost : CostSpec) (tapped : Bool := false)
+      (underController : Option PlayerId := none)
   /-- Exile `objectId` from the battlefield at the beginning of the next end step. -/
   | endStepExile (objectId : ObjectId)
+  /-- Destroy `objectId` at the beginning of the next end step (Old Hob, Alleycat Blues). -/
+  | endStepDestroy (objectId : ObjectId)
   /-- Sacrifice `objectId` at the beginning of the next end step. -/
   | endStepSacrifice (objectId : ObjectId)
   /-- Sacrifice `objectId` at the beginning of the next end step unless `cond` holds. -/

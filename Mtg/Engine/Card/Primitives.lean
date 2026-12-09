@@ -196,6 +196,7 @@ inductive CostKind where
   | cycle               -- CR 702.29
   | reveal              -- CR 118.3 / 701.20 (reveal card(s) from hand as a cost)
   | unattach            -- CR 701.3 (unattach an Equipment as a cost)
+  | crew                -- CR 702.122a (tapping creatures to crew a Vehicle)
 deriving DecidableEq, Inhabited, BEq
 
 /-- Priority tiers for choosing among multiple applicable replacement or
@@ -322,6 +323,8 @@ structure ColorSetMod where
   removeColors : ColorSet := ColorSet.empty
   /-- When true, add/set the color chosen on the source permanent (CR 614.12 / Painter's Servant). -/
   useChosenColorOnSource : Bool := false
+  /-- When `some idx`, add/set the color chosen in step `⟨idx⟩` (`ResolutionChoiceKind.color`, e.g. Mondo Gecko). -/
+  useStepColor? : Option Nat := none
 deriving DecidableEq, Inhabited, BEq
 
 namespace ColorSetMod

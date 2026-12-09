@@ -195,8 +195,14 @@ structure ProposedSpell where
   the cost (The Astonishing Ant-Man). -/
   removePlusOneX : Bool := false
   /-- The spell is cast for its sneak cost; this unblocked attacker returns
-  to hand as the cost is paid (MSH sneak). -/
+  to hand as the cost is paid (MSH/TMT sneak). -/
   sneakAttacker : Option ObjectId := none
+  /-- Chosen sneak mana cost when casting via sneak (printed or granted, e.g. Ninja Teen). -/
+  sneakCost? : Option ManaCost := none
+  /-- Whether the sneak cost choice has been announced when multiple sneak costs apply. -/
+  sneakCostAnnounced : Bool := true
+  /-- Available sneak mana costs when multiple sneak abilities apply (e.g. Ninja Teen). -/
+  sneakCostOptions : Array ManaCost := #[]
   /-- The spell is cast for its beam me up cost; this creature returns to its
   owner's hand as the cost is paid (CR 702.196a). -/
   beamMeUpCreature : Option ObjectId := none
@@ -265,6 +271,9 @@ structure ProposedSpell where
   discardCardPred? : Option ObjectPred := none
   /-- Source permanent of a once-each-turn static graveyard play permission (e.g. Serra Paragon). -/
   staticGyOnceSourceId? : Option ObjectId := none
+  /-- If `some ck`, this spell was cast via a static `.mayPlayFrom` permission that causes the
+  resulting permanent to enter with a `ck` counter (e.g. Leonardo, Sewer Samurai; Mikey & Don). -/
+  staticEnterCounter? : Option CounterKind := none
 deriving Inhabited, BEq
 
 end Mtg.Engine

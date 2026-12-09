@@ -323,6 +323,16 @@ namespace Game
         .chooseMode best.val
       else
         .chooseMode (idxs.headD zeroIdx).val
+  | .sneakCost options =>
+    if h : options.size = 0 then .decline
+    else if forAgent then
+      let zeroIdx : Fin options.size := ⟨0, Nat.pos_of_ne_zero h⟩
+      let best := (List.finRange options.size).foldl (fun best i =>
+        if (options[i.val]'i.isLt).manaValue < (options[best.val]'best.isLt).manaValue then i else best)
+        zeroIdx
+      .chooseMode best.val
+    else
+      .chooseMode 0
   | .graveyardCastPermission options =>
     defaultGyCastPermAction g p options forAgent
   | .payLifeAmount _ _ | .payManaX _ _ => .decline

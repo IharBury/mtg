@@ -251,10 +251,12 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
           return some (.allShare objs ch)
   if let some whatStr := (slI.dropSuffixLow? " is discarded this way").orElse
       (fun _ => (slI.dropSuffixLow? " was discarded this way").orElse
+      (fun _ => (slI.dropSuffixLow? " is destroyed this way").orElse
+      (fun _ => (slI.dropSuffixLow? " was destroyed this way").orElse
       (fun _ => (slI.dropSuffixLow? " is exiled this way").orElse
       (fun _ => (slI.dropSuffixLow? " was exiled this way").orElse
       (fun _ => (slI.dropSuffixLow? " is milled this way").orElse
-      (fun _ => slI.dropSuffixLow? " was milled this way"))))) then
+      (fun _ => slI.dropSuffixLow? " was milled this way"))))))) then
     if let some np := parseNounPhrase whatStr then
       let pred := match np.filter.pred with
         | .isKind .card => .anyObject
@@ -269,6 +271,14 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
       match opts.parseObj? oStr, parseNounPhrase pStr with
       | some obj, some np => return some (.exists (.filter obj np.filter.pred))
       | _, _ => pure ()
+  if let some tail := slI.dropPrefixLow? "its mana value was " then
+    let obj := opts.lastSubject?.getD .this
+    if let some nStr := dropSuffixCI? tail " or less" then
+      if let some n := parseNatWord? nStr then
+        return some (.cmp .le (.objectStat .manaValue obj) (.const (Int.ofNat n)))
+    if let some nStr := dropSuffixCI? tail " or greater" then
+      if let some n := parseNatWord? nStr then
+        return some (.cmp .ge (.objectStat .manaValue obj) (.const (Int.ofNat n)))
   if let some (oStr, tail) := slI.splitFirstLow? "'s mana value was " then
     if let some nStr := dropSuffixCI? tail " or less" then
       match opts.parseObj? oStr, parseNatWord? nStr with

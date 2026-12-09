@@ -59,6 +59,9 @@ open Mtg.Engine.OracleNorm
     some (.history .enteredThisTurn)
   else if low == "attacked this turn" then
     some (.history .attackedThisTurn)
+  else if low == "crewed it this turn" || low == "crewed this vehicle this turn" ||
+      low == "crewed this permanent this turn" then
+    some (.history (.crewedThisTurn .this))
   else if low == "'s attacking alone" || low == "is attacking alone" then
     some (.combatRole .attackingAlone)
   else if low == "'s attacking one of your opponents" || low == "is attacking one of your opponents" ||
@@ -170,6 +173,8 @@ open Mtg.Engine.OracleNorm
       return some (lhs, zones, explicitZone, ctrlPreds, #[.named (.literal rhs)] ++ extraPreds)
   if let some pre := sl.dropSuffixLow? " other than enchanted creature" then
     return some (pre, zones, explicitZone, ctrlPreds, #[.otherThan .attachedHost] ++ extraPreds)
+  else if let some pre := sl.dropSuffixLow? " other than the chosen creature" then
+    return some (pre, zones, explicitZone, ctrlPreds, #[.otherThan (.target 0)] ++ extraPreds)
   else if let some pre := (sl.dropSuffixLow? " other than this permanent").orElse
       (fun _ => (sl.dropSuffixLow? " other than this creature").orElse
         (fun _ => sl.dropSuffixLow? " other than this")) then
@@ -238,7 +243,8 @@ open Mtg.Engine.OracleNorm
       | none => ok := false
     if ok then
       return some (lhs, zones, explicitZone, ctrlPreds, parsed ++ extraPreds)
-  if let some (lhs, rhs) := sl.splitLastLow? " with " false then
+  if let some (lhs0, rhs) := sl.splitLastLow? " with " false then
+    let lhs := (dropSuffixCI? lhs0 " each").getD lhs0
     match parseWithAtom rhs with
     | some p =>
       return some (lhs, zones, explicitZone, ctrlPreds, #[p] ++ extraPreds)

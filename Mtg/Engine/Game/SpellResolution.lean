@@ -83,6 +83,11 @@ def abilityTargetsAllIllegal (g : Game) (controller : PlayerId) (obj : GameObjec
         else g'
       else g
     | none => g
+  | .endStepDestroy id =>
+    match g.findObject? id with
+    | some o =>
+      if o.isOnBattlefield then g.destroyPermanent o (cause := some cause) else g
+    | none => g
   | .endStepSacrifice id =>
     match g.findObject? id with
     | some o =>
@@ -298,7 +303,31 @@ def resolveDelayedTrigger (g : Game) (controller : PlayerId) (kind : DelayedTrig
       else g.withBatch (some cause) run
   | .endStepReturn id tapped underController tappedIfPred? =>
     resolveDelayedEndStepReturn g controller id tapped underController tappedIfPred? cause
-  | .endStepExile .. | .endStepSacrifice .. | .endStepSacrificeUnless ..
+  | .endStepReturnUnlessPays id cost tapped underController =>
+    match g.findObject? id with
+    | none => g
+    | some o =>
+      if o.zone != .exile then g
+      else
+        let dstP := underController.getD o.owner
+        if !g.stillInGame dstP || !g.stillInGame o.owner then
+          g.logMsg s!"{g.name o} remains in its current zone (CR 800.4b)"
+        else
+          let underSpec : DestOwnerSpec :=
+            if underController == some controller then .controller else .owner
+          let vid : VarId := ⟨stepEnv.size + 100⟩
+          let eff : Effect := {
+            body := .unlessPays .you cost
+              (.moveZone (.stepObjects vid) (.battlefield underSpec) .put { tapped })
+          }
+          let envEntries := stepEnv.push (vid, { objects := #[id], succeeded := true })
+          let run (g : Game) : Game :=
+            g.withContinuationFrame fun g =>
+              let g := restoreDelayedStepEnv g envEntries triggerLkiObjects
+              g.applyUnifiedAbility controller eff #[] sourceId
+          if g.currentBatch.isSome then run g
+          else g.withBatch (some cause) run
+  | .endStepExile .. | .endStepDestroy .. | .endStepSacrifice .. | .endStepSacrificeUnless ..
   | .endOfCombatExile .. | .endOfCombatSacrifice .. | .endStepGraveReturn .. =>
     resolveDelayedExileOrSac g controller kind cause
   | .copyNextInstantSorceryThisTurn .. | .reboundCast .. | .paradigmCast .. | .suspendCast .. | .miracleCast .. =>

@@ -286,6 +286,8 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
       | some (.payManaXStep _ _ _ onNo _ _) => onNo != .noop
       | some (.onObjectsChoice (.onePerTypeKeep _ victim ..) _) =>
         departingPlayer? != some victim && g.stillInGame victim
+      | some (.onObjectsChoice (.onePerTypeMove chooser ..) _) =>
+        departingPlayer? != some chooser && g.stillInGame chooser
       | some (.afterAddManaLoop rem ..)
       | some (.afterAmassLoop rem ..)
       | some (.afterScryLoop rem ..)

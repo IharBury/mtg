@@ -189,6 +189,7 @@ private def groupConstraintSuffixes : Array (String × GroupTargetConstraint) :=
   (" that share a creature type", .shareCharacteristic .creatureType),
   (" that share a subtype", .shareCharacteristic .subtype),
   (" with different controllers", .distinctControllers),
+  (" controlled by different players", .distinctControllers),
   (" with different names", .distinctNames),
   (" of each card type", .distinctCardTypes)
 ]

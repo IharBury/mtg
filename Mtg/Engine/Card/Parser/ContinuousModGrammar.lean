@@ -179,7 +179,11 @@ private def rebindSharedTriggerTr : ExprTransform := {
         | some (m, _) => (a, #[m])
         | none => (core2, #[])
     | none => (core2, #[])
-  let core3 := (dropPrefixCI? core2b "an ").orElse (fun _ => dropPrefixCI? core2b "a ") |>.getD core2b
+  let (keepCorrelated, core2c) :=
+    match dropSuffixCI? core2b " losing other card types and creature types" with
+    | some c => (true, c)
+    | none => (false, core2b)
+  let core3 := (dropPrefixCI? core2c "an ").orElse (fun _ => dropPrefixCI? core2c "a ") |>.getD core2c
   let ws := splitWordsRaw core3
   if !ws.isEmpty then
     let mut sups : Array Supertype := #[]
@@ -224,6 +228,7 @@ private def rebindSharedTriggerTr : ExprTransform := {
       let tm : TypeSetMod := {
         mode :=
           if inAdd then .add
+          else if keepCorrelated then .setKeepCorrelatedNoncreature
           else if tys.isEmpty && sups.isEmpty && !subs.isEmpty && subs.all CardSubtype.isCreatureType then
             .setAndKeepNoncreatureSubtypes
           else .set

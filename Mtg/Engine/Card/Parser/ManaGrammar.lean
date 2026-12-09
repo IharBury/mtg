@@ -129,6 +129,9 @@ private def parseAbilityClause? (raw : String) : Option ManaAbilityPred :=
     some .equip
   else if sl.low == "power-up abilities" || sl.low == "a power-up ability" then
     some .powerUp
+  else if sl.low == "an ability" || sl.low == "abilities" ||
+      sl.low == "an activated ability" || sl.low == "activated abilities" then
+    some (.sourceMatches .any)
   else
     let afterOf? : Option String :=
       (sl.dropPrefixLow? "abilities of ").orElse fun _ =>
@@ -363,6 +366,9 @@ private def parseFilterPairList? (raw : String) : Option (Array ManaType) := Id.
     if let some (valStr, symTail) := sl.splitLastLow? " {" false then
       let symStr := "{" ++ symTail
       if let some ts := parseManaTypeSeq? symStr then
+        let vl := lower (cleanClause valStr)
+        if vl == "that much" || vl == "that many" then
+          return some (.sequence (ts.map fun t => (t, .eventAmount)))
         if let some v := parseValueExpr valStr then
           return some (.sequence (ts.map fun t => (t, v)))
   return none

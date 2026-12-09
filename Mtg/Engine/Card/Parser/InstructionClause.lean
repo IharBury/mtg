@@ -254,13 +254,15 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
              rl0.startsWith "return those cards to the battlefield" || rl0.startsWith "return those cards onto the battlefield") &&
             !rl0.contains "at the beginning of" && !rl0.contains "with " then
           let tap := rl0.contains " tapped"
+          let atk := rl0.contains "attacking"
           let retOwner : DestOwnerSpec := if rl0.contains "under your control" then .controller else .owner
-          return some (.moveZone exObj .exile .exile { exMods with delayedReturn? := some (.immediately tap retOwner) }, b1, ctx1)
+          return some (.moveZone exObj .exile .exile { exMods with delayedReturn? := some (.immediately tap retOwner atk) }, b1, ctx1)
       let (v1?, ctxMid0) := if b1 then let (v, c) := ctx1.allocVar; (some v, c) else (none, ctx1)
       let ctxMid :=
         match v1?, i1 with
-        | some v, .installEffect (.applyContinuous _ _ (.gainControl .you)) =>
-          { ctxMid0 with lastPlayer? := some (.stepPlayers v) }
+        | some v, .installEffect (.applyContinuous _ obj (.gainControl .you)) =>
+          let subj' := match obj with | .target _ => ctxMid0.lastSubject? | _ => some (.stepObjects v)
+          { ctxMid0 with lastPlayer? := some (.stepPlayers v), lastSubject? := subj' }
         | _, _ => ctxMid0
       let rl := lower rhs0
       let rhs :=
@@ -729,8 +731,12 @@ def parseMayUpToCost (cardName mayBody0 : String) : String × Nat × Option Cost
   let costStrippedNorm :=
     let mb := (dropPrefixCI? mayBody "pay ").getD mayBody
     if hasNamedSelf then mb else replaceCardNameOutsideQuotes mb cardName "this permanent"
+  let isExileSelf :=
+    match dropPrefixCI? costFullNorm "exile " with
+    | some exObj => isSelfObjectPhrase exObj
+    | none => false
   let parsedCost? :=
-    if lower costFullNorm == "exile this permanent" || lower costFullNorm == "exile this card" then none
+    if isExileSelf then none
     else (parseCostSpec costFullNorm).orElse (fun _ => parseCostSpec costStrippedNorm)
   (mayBody, maxTimes, parsedCost?)
 

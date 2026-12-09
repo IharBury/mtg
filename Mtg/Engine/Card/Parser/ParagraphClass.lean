@@ -199,8 +199,8 @@ private def markAssimilateLinked (i : Instruction) : Instruction :=
       | some sas => .ok { c with staticAbilities := c.staticAbilities ++ sas }
       | none => .error s!"unrecognized Oracle line on {c.name}: {pre}"
 
-  -- 5. Equip-with-cost-reduction (`"Equip {3}. This ability costs ..."`)
-  if bLow.startsWith "equip " && !hasTopLevelColon body && body.contains '.' then
+  -- 5. Equip-with-cost-reduction / turn-limit (`"Equip {3}. This ability costs ..."`, `"Equip—Sacrifice ... Activate only once each turn."`)
+  if (bLow.startsWith "equip " || bLow.startsWith "equip—") && !hasTopLevelColon body && body.contains '.' then
     if let some ab := parseActivatedAbilityComp pre c.name then
       return some (.ok { c with activatedAbilities := c.activatedAbilities.push ab })
 

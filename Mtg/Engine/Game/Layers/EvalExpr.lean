@@ -49,7 +49,10 @@ def evalCastPredWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
         (match st.proposedSpell with
          | some prop => prop.spellId == oid && prop.teamworkPaid
          | none => false)
-  | .sneakPaid ref => evalObj ref fun oid => (GameEvent.sneakAttackTarget? st.events oid).isSome
+  | .sneakPaid ref thisTurn =>
+    evalObj ref fun oid =>
+      if thisTurn then GameEvent.sneakPaidOnTurn st.events oid st.turnNumber
+      else (GameEvent.sneakAttackTarget? st.events oid).isSome
   | .beamMeUpPaid ref =>
     evalObj ref fun oid =>
       GameEvent.beamMeUpPaid st.events oid ||
@@ -451,6 +454,14 @@ def evalConditionWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
         | .rules (.turn (.phaseEnded .combat)) => true
         | _ => false) lo hi
   | .duringPhase ph => st.step.phase == ph
+  | .isFirstCombatPhaseOfTurn =>
+    if st.step.phase != .combat then false
+    else
+      let (lo, hi) := st.turnEventRange st.turnNumber
+      !GameEvent.anyTurnRange st.events st.turnNumber (fun e =>
+        match e.change with
+        | .rules (.turn (.phaseEnded .combat)) => true
+        | _ => false) lo hi
   | .beforeFirstCombatAttackers =>
     let beforeAtkStep :=
       match st.step with

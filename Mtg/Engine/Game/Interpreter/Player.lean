@@ -601,6 +601,18 @@ def finishRevealUntilAction (g : Game) (env : EvalEnv) (ctx : InterpCtx)
         else some (.afterRevealUntil ownerP pRest shuffle #[] effCause (some rest))
   match action with
   | .none =>
+    let g :=
+      if rest == .leaveInPlace then
+        match ctx.sourceId with
+        | some sid =>
+          let allExiled := perPlayer.foldl (fun acc (_, hs, rs) => acc ++ hs ++ rs) #[]
+          allExiled.foldl (fun g oid =>
+            if (g.findObject? oid).any (·.zone == .exile) then
+              let g := g.changeObject oid (.exiledBy (some sid))
+              if (g.findObject? sid).isSome then g.changeObject sid (.pushLeaveTriggerExile oid) else g
+            else g) g
+        | none => g
+      else g
     let postConts : Array InterpCont :=
       if rest == .leaveInPlace then #[]
       else
@@ -1455,6 +1467,8 @@ def execSearchLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       let alsoHand := spec.zones.zones.contains .hand
       let alsoGraveyard := spec.zones.zones.contains .graveyard
       let includeLibrary := spec.zones.zones.contains .library
+      let alsoOutside := spec.zones.zones.contains .outside
+      let g := if alsoOutside then g.materializeSideboard libOwner else g
       let distinctNames := spec.groupConstraint? == some .distinctNames
       let count :=
         match spec.count with
@@ -1477,14 +1491,24 @@ def execSearchLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
         let n := (EvalExpr.evalValue g env ve).toNat
         if n > 0 then some (k, n) else none
       let sdest : SearchDest :=
-        match spec.dest, spec.secondDest?, spec.altDest? with
-        | .battlefield _, some (.hand _, _), _ => .battlefieldTappedThenHand
-        | .battlefield _, _, _ => .battlefield spec.mods.tapped extraCounters
-        | .hand _, _, some (.graveyard, _) => .handOrGraveyard
-        | .hand _, _, _ => .hand
-        | .graveyard, _, _ => .graveyard
-        | .exile, _, _ => .exileLinked (if spec.mods.linkToSource then ctx.sourceId else none)
-        | .library _ _ _, _, _ => if spec.shuffle then .topAfterShuffle else .topNoShuffle
+        match spec.oppChooseToHand? with
+        | some (oppExpr, toHandCount) =>
+          let opp? :=
+            match oppExpr with
+            | .chosenBy _ _ pf => (EvalExpr.evalPlayerFilter g env pf).find? g.stillInGame
+            | _ => (EvalExpr.evalPlayer g env oppExpr).find? g.stillInGame
+          match opp? with
+          | some opp => .oppChooseToHand opp toHandCount
+          | none => .hand
+        | none =>
+          match spec.dest, spec.secondDest?, spec.altDest? with
+          | .battlefield _, some (.hand _, _), _ => .battlefieldTappedThenHand
+          | .battlefield _, _, _ => .battlefield spec.mods.tapped extraCounters
+          | .hand _, _, some (.graveyard, _) => .handOrGraveyard
+          | .hand _, _, _ => .hand
+          | .graveyard, _, _ => .graveyard
+          | .exile, _, _ => .exileLinked (if spec.mods.linkToSource then ctx.sourceId else none)
+          | .library _ _ _, _, _ => if spec.shuffle then .topAfterShuffle else .topNoShuffle
       g.beginLibrarySearchObj searcher pred label sdest (count := count)
         (alsoHand := alsoHand)
         (optional := optional)
@@ -1494,6 +1518,7 @@ def execSearchLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
         (libraryOwner? := if libOwner == searcher then none else some libOwner)
         (shufflesLibrary? := some (includeLibrary && spec.shuffle))
         (exileRest := spec.exileRest)
+        (alsoOutside := alsoOutside)
 
 /-- Pause-safe multi-player APNAP `.flipCoin` loop (CR 101.4 / 705 / 805.6–7). -/
 def execFlipCoinLoopStep (g : Game) (remainingPids : Array PlayerId)

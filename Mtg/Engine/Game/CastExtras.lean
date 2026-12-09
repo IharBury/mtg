@@ -626,5 +626,34 @@ def exileUntilNextEndStep (g : Game) (o : GameObject)
   else
     g.finishExileUntilNextEndStep ctrl o.id cause tapped underController tappedIfPred?
 
+/-- Finish registering `.endStepReturnUnlessPays` for `exileUntilNextEndStepUnlessPays`
+once `g.move` to `.exile` completes (Koya, Death from Above). -/
+def finishExileUntilNextEndStepUnlessPays (g : Game) (ctrl : PlayerId) (fromId : ObjectId)
+    (cost : CostSpec) (cause : EventCause) (tapped : Bool := false)
+    (underController : Option PlayerId := none) : Game :=
+  match g.followMovedToZone? fromId (· == .exile) with
+  | none => g
+  | some moved =>
+    let g := g.registerDelayedTrigger
+      { controller := ctrl, source := some moved
+        kind := .endStepReturnUnlessPays moved.id cost tapped underController, cause }
+    g.logMsg s!"{g.name moved} is exiled until the beginning of the next end step"
+
+/-- Exile `o` and return it at the beginning of the next end step unless its owner pays `cost`
+(Koya, Death from Above). -/
+def exileUntilNextEndStepUnlessPays (g : Game) (ctrl : PlayerId) (o : GameObject)
+    (cost : CostSpec) (cause : Option EventCause := none) (tapped : Bool := false)
+    (underController : Option PlayerId := none) : Game :=
+  let (g, cause) :=
+    match cause with
+    | some c => (g, c)
+    | none => g.allocDelayedCause (some ctrl)
+  let (g, _) := g.move o.id .exile none (cause := some cause)
+  if let .chooseReplacement .. := g.pending then
+    g.chainWork
+      (.finishPostStep (.finishExileUntilNextEndStepUnlessPays ctrl o.id cost cause tapped underController))
+  else
+    g.finishExileUntilNextEndStepUnlessPays ctrl o.id cost cause tapped underController
+
 end Game
 end Mtg.Engine
