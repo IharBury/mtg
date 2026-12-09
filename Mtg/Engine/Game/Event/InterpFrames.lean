@@ -679,7 +679,7 @@ inductive InterpCont where
   | afterRandomIndex (action : RandomIndexAction) (chosenIdx? : Option Nat := none)
   /-- Evaluate `cond` after `step` bound `v`; if true (and `maxIter > 0`), repeat `step`. -/
   | repeatWhileCheck (v : VarId) (cond : Condition) (step : Instruction) (maxIter : Nat := 100)
-  /-- CR 705 / Council's dilemma turn-order voting state (e.g. Expropriate, Fateful Tempest). -/
+  /-- CR 701.38 / Council's dilemma turn-order voting state (e.g. Expropriate, Fateful Tempest). -/
   | councilsDilemmaVote (v : VarId) (optA optB : String) (onA onB : Instruction)
       (currentVoter? : Option PlayerId) (remainingVoters : Array PlayerId)
       (votesA votesB : Array PlayerId) (deliveredChoice? : Option Nat := none)

@@ -186,7 +186,7 @@ inductive CostKind where
   | delve               -- CR 702.66
   | emerge              -- CR 702.119
   | casualty            -- CR 702.153
-  | mill                -- CR 701.13 / 118.3 ("Mill a card" as a cost, e.g. Millikin)
+  | mill                -- CR 701.17 / 118.3 ("Mill a card" as a cost, e.g. Millikin)
   | bargain             -- CR 702.166
   | ward                -- CR 702.21
   | teamwork            -- CR 702.194

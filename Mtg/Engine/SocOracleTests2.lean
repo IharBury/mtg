@@ -242,7 +242,7 @@ cannot have hexproof, so `Lightning Bolt` legally targets and destroys it! -/
    upkeep began clears `echoUnpaid := false` at the end of that upkeep so it does
    not re-trigger on your following upkeep.
 3. Stealing `Karmic Guide` in response WHILE the previous controller's echo trigger
-   is on the stack leaves `Karmic Guide` on the battlefield (CR 701.17a) with
+   is on the stack leaves `Karmic Guide` on the battlefield (CR 701.21a) with
    `echoUnpaid := true` intact after that trigger resolves, so the new controller's
    following upkeep still asks for echo (CR 702.30a). -/
 #guard

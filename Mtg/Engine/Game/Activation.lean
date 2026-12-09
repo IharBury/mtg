@@ -111,7 +111,7 @@ def validateActivation (g : Game) (p : PlayerId) (o : GameObject) (ab : Activate
     | .mill (.const n) => acc + n.toNat
     | _ => acc) 0
   if millReq > 0 && ((g.findPlayer? p).map (·.library.size)).getD 0 < millReq then
-    throw s!"{g.playerName p} doesn't have {millReq} card(s) in library to mill (CR 701.13b)"
+    throw s!"{g.playerName p} doesn't have {millReq} card(s) in library to mill (CR 701.17b)"
   if ab.effect.targets.slots[0]?.any (fun sl =>
       sl.division? == some (.damage, .objectStat .manaValue .costPaidObjects)) then
     if let some pred := ab.cost.items.findSome? (fun | .unattach _ pred .self => some pred | _ => none) then

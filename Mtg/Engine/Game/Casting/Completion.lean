@@ -430,7 +430,7 @@ def finishActivationExtraCostsWith (g : Game) (drain : TrampolineDrain) (p : Pla
       | _ => acc) 0
     if millReq > 0 then
       if ((g.findPlayer? p).map (·.library.size)).getD 0 < millReq then
-        throw s!"{g.playerName p} doesn't have {millReq} card(s) in library to mill (CR 701.13b)"
+        throw s!"{g.playerName p} doesn't have {millReq} card(s) in library to mill (CR 701.17b)"
       for _ in [0:millReq] do
         if let some topId := (g.findPlayer? p).bind (·.library.back?) then
           let (g', _) := g.move topId (.graveyard p) none

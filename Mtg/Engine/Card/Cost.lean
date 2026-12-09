@@ -153,7 +153,7 @@ inductive CostItem where
   | forage
   /-- Unattach matching attachment(s) from `fromObj` as a cost (CR 701.3, e.g. Captain America). -/
   | unattach (count : CostCountSpec) (filter : ObjectPred) (fromObj : SelfOrFilter := .self)
-  /-- Mill `count` card(s) from your library (CR 701.13 / 118.3, e.g. Millikin). -/
+  /-- Mill `count` card(s) from your library (CR 701.17 / 118.3, e.g. Millikin). -/
   | mill (count : ValueExpr)
   /-- Choice combinator: pay any one of `choices` (CR 118.8 / 601.2b). -/
   | or (choices : Array CostSpec)

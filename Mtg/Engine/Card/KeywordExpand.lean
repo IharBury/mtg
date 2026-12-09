@@ -656,7 +656,7 @@ def expand : KeywordAbility → ExpandedKeyword
   -- CR 702.30a: Echo [cost] (at the beginning of your upkeep, if this permanent came under your
   -- control since the beginning of your last upkeep, sacrifice it unless you pay its echo cost).
   -- Only clear `echoUnpaid` / sacrifice if `you` still control this permanent on resolution
-  -- (CR 701.17a / 702.30a: a control change in response must keep `echoUnpaid` for the new controller).
+  -- (CR 701.21a / 702.30a: a control change in response must keep `echoUnpaid` for the new controller).
   | .echo cost =>
     { triggeredAbilities := #[{
         word := .at
