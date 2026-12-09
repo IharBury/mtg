@@ -81,7 +81,7 @@ See [`comprehensive-rules.md`](../comprehensive-rules.md) for the support-status
 
 | Rule | Topic | Status | Support & Gaps | Related Code |
 | :--- | :--- | :--- | :--- | :--- |
-| **606.1–606.4, 606.6** | Loyalty cost identification, once-per-turn sorcery-speed activation, cost sufficiency, loyalty netting | **Supported** | `ActivatedAbility.isLoyaltyAbility`, `CostSpec.netLoyaltyDelta` (606.4, 606.6), `loyaltyActivatedThisTurn`, sorcery-speed check with instant-speed overrides (`mayActivateLoyaltyAtInstantSpeed`), counter sufficiency check (606.6), and `loyaltyAbilitiesForbidden`. | [`ActivatedAbility.isLoyaltyAbility`](../../Mtg/Engine/Card/ActivatedAbility.lean), [`CostSpec.netLoyaltyDelta`](../../Mtg/Engine/Card/Cost.lean), [`Game.validateActivation`](../../Mtg/Engine/Game/Activation.lean), [`Game.payLoyaltyDelta`](../../Mtg/Engine/Game/ActivationCosts.lean) |
+| **606.1–606.6** | Loyalty cost identification, once-per-turn sorcery-speed activation, cost sufficiency, loyalty netting | **Supported** | `ActivatedAbility.isLoyaltyAbility`, `CostSpec.netLoyaltyDelta` (606.5), `loyaltyActivatedThisTurn`, sorcery-speed check with instant-speed overrides (`mayActivateLoyaltyAtInstantSpeed`), loyalty cost application (606.4), negative-loyalty counter sufficiency check (606.6), and `loyaltyAbilitiesForbidden`. | [`ActivatedAbility.isLoyaltyAbility`](../../Mtg/Engine/Card/ActivatedAbility.lean), [`CostSpec.netLoyaltyDelta`](../../Mtg/Engine/Card/Cost.lean), [`Game.validateActivation`](../../Mtg/Engine/Game/Activation.lean), [`Game.payLoyaltyDelta`](../../Mtg/Engine/Game/ActivationCosts.lean) |
 
 ---
 

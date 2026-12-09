@@ -118,7 +118,7 @@ See [`comprehensive-rules.md`](../comprehensive-rules.md) for the support-status
 | **107.15** (107.15a–b) | Saga chapter symbols | **Supported** | Parsed via `parseChapterHeader` into `TriggeredAbility` with `BatchGrouping.counterThreshold .lore`. | [`parseChapterHeader`](../../Mtg/Engine/Card/Parser/TextScan.lean), [`TriggeredAbility.sagaChapters`](../../Mtg/Engine/Card/TriggeredAbility.lean), [`Game.finalChapterNumber`](../../Mtg/Engine/Game/Layers/Layer56.lean) |
 | **107.16** (107.16a) | Class level bars | **Not supported** | Class cards (CR 717) are unmodeled. | — |
 | **107.17** (107.17a) | Ticket symbol `{TK}` | **Not supported** | Stickers/tickets (CR 123) are unmodeled. | — |
-| **107.18** | Pawprint symbol `{P}` | **Not supported** | Pawprint modal budgets (CR 700.2h) are unmodeled. | — |
+| **107.18** | Pawprint symbol `{P}` | **Not supported** | Pawprint modal budgets (CR 700.2i) are unmodeled. | — |
 
 ---
 
