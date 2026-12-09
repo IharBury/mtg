@@ -14,6 +14,7 @@ import Mtg.Engine.Catalog.MarvelSuperHeroesCommander
 import Mtg.Engine.Catalog.MarvelUniverse
 import Mtg.Engine.Catalog.SecretsOfStrixhaven
 import Mtg.Engine.Catalog.SecretsOfStrixhavenCommander
+import Mtg.Engine.Catalog.SecretsOfStrixhavenMysticalArchive
 
 /-!
 # Catalog helper and single-card parse guards
@@ -370,5 +371,44 @@ open Mtg.Engine.Catalog
 #guard defacingDuskmage.name == "Defacing Duskmage" &&
   defacingDuskmage.prepareFace.any (fun a => a.name == "Vandal's Edit") &&
   defacingDuskmage.modellingError?.isNone
+
+#guard adNauseam.name == "Ad Nauseam" &&
+  adNauseam.modellingError?.isNone
+#guard akromasWill.name == "Akroma's Will" &&
+  akromasWill.modellingError?.isNone
+#guard angelsGrace.name == "Angel's Grace" &&
+  angelsGrace.hasSimpleKeyword .splitSecond &&
+  angelsGrace.modellingError?.isNone
+#guard berserk.name == "Berserk" &&
+  berserk.modellingError?.isNone
+#guard bringToLight.name == "Bring to Light" &&
+  bringToLight.modellingError?.isNone
+#guard brotherhoodsEnd.name == "Brotherhood's End" &&
+  brotherhoodsEnd.modellingError?.isNone
+#guard burstLightning.name == "Burst Lightning" &&
+  burstLightning.modellingError?.isNone
+#guard crackleWithPower.name == "Crackle with Power" &&
+  crackleWithPower.modellingError?.isNone
+#guard deflectingPalm.name == "Deflecting Palm" &&
+  deflectingPalm.modellingError?.isNone
+#guard glimpseOfNature.name == "Glimpse of Nature" &&
+  glimpseOfNature.modellingError?.isNone
+#guard livingEnd.name == "Living End" &&
+  livingEnd.manaCost == ManaCost.empty &&
+  livingEnd.colors == ColorSet.singleton .black &&
+  livingEnd.modellingError?.isNone
+#guard returnTheFavor.name == "Return the Favor" &&
+  returnTheFavor.hasSimpleKeyword .spree &&
+  returnTheFavor.modellingError?.isNone
+#guard royalTreatment.name == "Royal Treatment" &&
+  royalTreatment.modellingError?.isNone
+#guard smallpox.name == "Smallpox" &&
+  smallpox.modellingError?.isNone
+#guard stargaze.name == "Stargaze" &&
+  stargaze.modellingError?.isNone
+#guard veilOfSummer.name == "Veil of Summer" &&
+  veilOfSummer.modellingError?.isNone
+#guard windsOfAbandon.name == "Winds of Abandon" &&
+  windsOfAbandon.modellingError?.isNone
 
 end Mtg.Engine.Tests.CatalogGuards

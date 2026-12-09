@@ -172,6 +172,19 @@ private def evalCostPaidObjects (ops : CharacteristicOps) (g st : Game) (env : E
         ms := pushUnique ms (GameEvent.stackSpellIdOf st.events sid)
       if let some aid := st.resolvingAbility then
         ms := pushUnique ms aid
+      -- CR 707.10 / SOA ruling 3883: a copy of a spell or activated ability on
+      -- the stack inherits choices made while paying its costs (such as a
+      -- sacrificed creature), which are logged against the original stack id.
+      let mut changed := true
+      while changed do
+        changed := false
+        for e in st.events do
+          match e.change with
+          | .rules (.stackObject (.copied orig copySnap _)) =>
+            if copySnap.id.any ms.contains && !ms.contains orig then
+              ms := ms.push orig
+              changed := true
+          | _ => pure ()
       return ms
     if matchIds.isEmpty then #[]
     else
@@ -383,7 +396,19 @@ private def countTurnEventsWith (st : Game) (kind : TurnEventCountKind)
 
 private def collectControllersOfViews (st : Game) (views : Array ObjectView) : Array PlayerId :=
   views.foldl (fun acc v =>
-    match viewController? st v with
+    let ctrl? : Option PlayerId :=
+      (viewController? st v).orElse fun _ =>
+        -- CR 608.2h: off-battlefield/exiled objects moved from the battlefield (e.g. Winds of Abandon,
+        -- including commanders moved to the command zone) use their last-known battlefield controller.
+        match v.id? with
+        | some oid =>
+          (st.events.findSomeRev? fun e =>
+            match e.change with
+            | .rules (.zone (.moved before after _ _ _ _ _ _)) =>
+              if after.id == some oid || before.id == some oid then before.controller else none
+            | _ => none).orElse fun _ => some v.owner
+        | none => some v.owner
+    match ctrl? with
     | some p => pushUnique acc p
     | none => acc) #[]
 

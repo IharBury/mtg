@@ -16,7 +16,7 @@ Native full-catalog verification gate:
 - Verifies full-catalog `Mtg.Demo.supportedCard?` lookups and
   `Mtg.Demo.parseDeckList` round-trip over `Mtg.Demo.hobbitRed`.
 - Verifies catalog-to-ruling card-name coverage across MSH, FRA, FRC, TRK, TRC,
-  SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, and SOC against `uniqueOracleRulings`.
+  SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, SOC, and SOA against `uniqueOracleRulings`.
 -/
 
 open Mtg.Engine
@@ -44,6 +44,28 @@ def nameSetOf (cards : Array CardDef) : Std.HashSet String × Array String :=
   cards.foldl (init := (Std.HashSet.emptyWithCapacity cards.size, #[])) fun (seen, dups) c =>
     if seen.contains c.name then (seen, dups.push c.name)
     else (seen.insert c.name, dups)
+
+def checkSetRulingCoverage (setCode setLabel catalogLabel : String)
+    (rulings : Array OracleRuling) (names : Std.HashSet String)
+    (expCards expAssocs : Nat) (splitSlash : Bool := false) : IO Nat := do
+  let has (name : String) : Bool :=
+    if splitSlash then names.contains ((name.splitOn " // ").headD name)
+    else names.contains name
+  let mut fails : Nat := 0
+  fails := fails + (← checkInvariant s!"{setLabel} ruling cards in {catalogLabel}"
+    (rulings.all fun r =>
+      r.cards.any has &&
+        (if r.sets.all (· == setCode) then r.cards.all has else true)))
+  let (ruledCards, assocCount) :=
+    rulings.foldl (init := ((Std.HashSet.emptyWithCapacity (expCards + 16) : Std.HashSet String), 0))
+      fun (seen, cnt) r =>
+        r.cards.foldl (init := (seen, cnt)) fun (s, k) n =>
+          if has n then (s.insert n, k + 1) else (s, k)
+  fails := fails + (← checkInvariant s!"{setLabel} unique ruled cards == {expCards} (got {ruledCards.size})"
+    (ruledCards.size == expCards))
+  fails := fails + (← checkInvariant s!"{setLabel} ruling-card associations == {expAssocs} (got {assocCount})"
+    (assocCount == expAssocs))
+  return fails
 
 def main : IO UInt32 := do
   let t0 ← IO.monoMsNow
@@ -99,7 +121,7 @@ def main : IO UInt32 := do
       | _ => false))
 
   -- Full-catalog set sizes and per-set name uniqueness
-  fails := fails + (← checkInvariant "supportedCatalogCards.size == 3407" (supportedCatalogCards.size == 3407))
+  fails := fails + (← checkInvariant "supportedCatalogCards.size == 3472" (supportedCatalogCards.size == 3472))
   fails := fails + (← checkInvariant "hobbitCards.size == 193" (hobbitCards.size == 193))
   fails := fails + (← checkInvariant "hobbitEternalCards.size == 117" (hobbitEternalCards.size == 117))
   fails := fails + (← checkInvariant "mshCards.size == 286" (mshCards.size == 286))
@@ -117,6 +139,7 @@ def main : IO UInt32 := do
   fails := fails + (← checkInvariant "marCards.size == 94" (marCards.size == 94))
   fails := fails + (← checkInvariant "secretsOfStrixhavenCards.size == 271" (secretsOfStrixhavenCards.size == 271))
   fails := fails + (← checkInvariant "secretsOfStrixhavenCommanderCards.size == 375" (secretsOfStrixhavenCommanderCards.size == 375))
+  fails := fails + (← checkInvariant "secretsOfStrixhavenMysticalArchiveCards.size == 65" (secretsOfStrixhavenMysticalArchiveCards.size == 65))
 
   let (hobNames, hobDups) := nameSetOf hobbitCards
   let (hocNames, hocDups) := nameSetOf hobbitEternalCards
@@ -135,13 +158,14 @@ def main : IO UInt32 := do
   let (marNames, marDups) := nameSetOf marCards
   let (sosNames, sosDups) := nameSetOf secretsOfStrixhavenCards
   let (socNames, socDups) := nameSetOf secretsOfStrixhavenCommanderCards
+  let (soaNames, soaDups) := nameSetOf secretsOfStrixhavenMysticalArchiveCards
   let _ := (hobNames, hocNames)
   for (setLabel, dups) in [
     ("HOB", hobDups), ("HOC", hocDups), ("MSH", mshDups),
     ("FRA", fraDups), ("FRC", frcDups), ("TRK", trkDups), ("TRC", trcDups),
     ("SDS", sdsDups), ("MBC", mbcDups), ("MBA", mbaDups), ("SPG", spgDups),
     ("SLZ", slzDups), ("PRM", prmDups), ("MSC", mscDups), ("MAR", marDups),
-    ("SOS", sosDups), ("SOC", socDups)
+    ("SOS", sosDups), ("SOC", socDups), ("SOA", soaDups)
   ] do
     if !dups.isEmpty then
       IO.println s!"DUPLICATE NAMES [{setLabel}]: {dups.toList}"
@@ -203,7 +227,12 @@ def main : IO UInt32 := do
     "Open the Way", "Plargg and Nassari", "Plumb the Forbidden",
     "Quintorius, Loremaster", "Raffine's Guidance", "Serra Paragon",
     "Shadrix Silverquill", "Study Hall", "Twinflame",
-    "Unbound Flourishing", "Veyran, Voice of Duality", "Throes of Chaos"
+    "Unbound Flourishing", "Veyran, Voice of Duality", "Throes of Chaos",
+    "Ad Nauseam", "Akroma's Will", "Angel's Grace", "Berserk",
+    "Bring to Light", "Brotherhood's End", "Burst Lightning", "Crackle with Power",
+    "Deflecting Palm", "Force of Will", "Glimpse of Nature", "Jeska's Will",
+    "Living End", "Return the Favor", "Royal Treatment", "Smallpox",
+    "Stargaze", "Veil of Summer", "Winds of Abandon"
   ] do
     fails := fails + (← checkInvariant s!"supported catalog contains {nm}" (allNames.contains nm))
 
@@ -255,179 +284,19 @@ def main : IO UInt32 := do
       r.cards.any frcNames.contains &&
         (if r.sets.all (· == "frc") then r.cards.all frcNames.contains else true)))
 
-  fails := fails + (← checkInvariant "TRK ruling cards in starTrekCards"
-    (uniqueTrkOracleRulings.all fun r =>
-      r.cards.any trkNames.contains &&
-        (if r.sets.all (· == "trk") then r.cards.all trkNames.contains else true)))
-  let (trkRuledCards, trkAssocCount) :=
-    uniqueTrkOracleRulings.foldl (init := ((Std.HashSet.emptyWithCapacity 256 : Std.HashSet String), 0))
-      fun (seen, cnt) r =>
-        r.cards.foldl (init := (seen, cnt)) fun (s, k) n =>
-          if trkNames.contains n then (s.insert n, k + 1) else (s, k)
-  fails := fails + (← checkInvariant s!"TRK unique ruled cards == 207 (got {trkRuledCards.size})"
-    (trkRuledCards.size == 207))
-  fails := fails + (← checkInvariant s!"TRK ruling-card associations == 738 (got {trkAssocCount})"
-    (trkAssocCount == 738))
-
-  fails := fails + (← checkInvariant "TRC ruling cards in starTrekCommanderCards"
-    (uniqueTrcOracleRulings.all fun r =>
-      r.cards.any trcNames.contains &&
-        (if r.sets.all (· == "trc") then r.cards.all trcNames.contains else true)))
-  let (trcRuledCards, trcAssocCount) :=
-    uniqueTrcOracleRulings.foldl (init := ((Std.HashSet.emptyWithCapacity 256 : Std.HashSet String), 0))
-      fun (seen, cnt) r =>
-        r.cards.foldl (init := (seen, cnt)) fun (s, k) n =>
-          if trcNames.contains n then (s.insert n, k + 1) else (s, k)
-  fails := fails + (← checkInvariant s!"TRC unique ruled cards == 214 (got {trcRuledCards.size})"
-    (trcRuledCards.size == 214))
-  fails := fails + (← checkInvariant s!"TRC ruling-card associations == 829 (got {trcAssocCount})"
-    (trcAssocCount == 829))
-
-  fails := fails + (← checkInvariant "SDS ruling cards in starTrekStardatesCards"
-    (uniqueSdsOracleRulings.all fun r =>
-      r.cards.any sdsNames.contains &&
-        (if r.sets.all (· == "sds") then r.cards.all sdsNames.contains else true)))
-  let (sdsRuledCards, sdsAssocCount) :=
-    uniqueSdsOracleRulings.foldl (init := ((Std.HashSet.emptyWithCapacity 64 : Std.HashSet String), 0))
-      fun (seen, cnt) r =>
-        r.cards.foldl (init := (seen, cnt)) fun (s, k) n =>
-          if sdsNames.contains n then (s.insert n, k + 1) else (s, k)
-  fails := fails + (← checkInvariant s!"SDS unique ruled cards == 24 (got {sdsRuledCards.size})"
-    (sdsRuledCards.size == 24))
-  fails := fails + (← checkInvariant s!"SDS ruling-card associations == 102 (got {sdsAssocCount})"
-    (sdsAssocCount == 102))
-
-  fails := fails + (← checkInvariant "MBC ruling cards in mysteryBoosterCommanderCards"
-    (uniqueMbcOracleRulings.all fun r =>
-      r.cards.any mbcNames.contains &&
-        (if r.sets.all (· == "mbc") then r.cards.all mbcNames.contains else true)))
-  let (mbcRuledCards, mbcAssocCount) :=
-    uniqueMbcOracleRulings.foldl (init := ((Std.HashSet.emptyWithCapacity 128 : Std.HashSet String), 0))
-      fun (seen, cnt) r =>
-        r.cards.foldl (init := (seen, cnt)) fun (s, k) n =>
-          if mbcNames.contains n then (s.insert n, k + 1) else (s, k)
-  fails := fails + (← checkInvariant s!"MBC unique ruled cards == 61 (got {mbcRuledCards.size})"
-    (mbcRuledCards.size == 61))
-  fails := fails + (← checkInvariant s!"MBC ruling-card associations == 221 (got {mbcAssocCount})"
-    (mbcAssocCount == 221))
-
-  fails := fails + (← checkInvariant "MBA ruling cards in mysteryBoosterCommanderAcornCards"
-    (uniqueMbaOracleRulings.all fun r =>
-      r.cards.any mbaNames.contains &&
-        (if r.sets.all (· == "mba") then r.cards.all mbaNames.contains else true)))
-  let (mbaRuledCards, mbaAssocCount) :=
-    uniqueMbaOracleRulings.foldl (init := ((Std.HashSet.emptyWithCapacity 32 : Std.HashSet String), 0))
-      fun (seen, cnt) r =>
-        r.cards.foldl (init := (seen, cnt)) fun (s, k) n =>
-          if mbaNames.contains n then (s.insert n, k + 1) else (s, k)
-  fails := fails + (← checkInvariant s!"MBA unique ruled cards == 10 (got {mbaRuledCards.size})"
-    (mbaRuledCards.size == 10))
-  fails := fails + (← checkInvariant s!"MBA ruling-card associations == 88 (got {mbaAssocCount})"
-    (mbaAssocCount == 88))
-
-  let spgHas (name : String) : Bool :=
-    spgNames.contains ((name.splitOn " // ").headD name)
-  fails := fails + (← checkInvariant "SPG ruling cards in specialGuestsCards"
-    (uniqueSpgOracleRulings.all fun r =>
-      r.cards.any spgHas &&
-        (if r.sets.all (· == "spg") then r.cards.all spgHas else true)))
-  let (spgRuledCards, spgAssocCount) :=
-    uniqueSpgOracleRulings.foldl (init := ((Std.HashSet.emptyWithCapacity 128 : Std.HashSet String), 0))
-      fun (seen, cnt) r =>
-        r.cards.foldl (init := (seen, cnt)) fun (s, k) n =>
-          if spgHas n then (s.insert n, k + 1) else (s, k)
-  fails := fails + (← checkInvariant s!"SPG unique ruled cards == 114 (got {spgRuledCards.size})"
-    (spgRuledCards.size == 114))
-  fails := fails + (← checkInvariant s!"SPG ruling-card associations == 462 (got {spgAssocCount})"
-    (spgAssocCount == 462))
-
-  fails := fails + (← checkInvariant "SLZ ruling cards in theZetaSetCards"
-    (uniqueSlzOracleRulings.all fun r =>
-      r.cards.any slzNames.contains &&
-        (if r.sets.all (· == "slz") then r.cards.all slzNames.contains else true)))
-  let (slzRuledCards, slzAssocCount) :=
-    uniqueSlzOracleRulings.foldl (init := ((Std.HashSet.emptyWithCapacity 128 : Std.HashSet String), 0))
-      fun (seen, cnt) r =>
-        r.cards.foldl (init := (seen, cnt)) fun (s, k) n =>
-          if slzNames.contains n then (s.insert n, k + 1) else (s, k)
-  fails := fails + (← checkInvariant s!"SLZ unique ruled cards == 88 (got {slzRuledCards.size})"
-    (slzRuledCards.size == 88))
-  fails := fails + (← checkInvariant s!"SLZ ruling-card associations == 274 (got {slzAssocCount})"
-    (slzAssocCount == 274))
-
-  fails := fails + (← checkInvariant "PRM ruling cards in prmCards"
-    (uniquePrmOracleRulings.all fun r =>
-      r.cards.any prmNames.contains &&
-        (if r.sets.all (· == "prm") then r.cards.all prmNames.contains else true)))
-  let (prmRuledCards, prmAssocCount) :=
-    uniquePrmOracleRulings.foldl (init := ((Std.HashSet.emptyWithCapacity 32 : Std.HashSet String), 0))
-      fun (seen, cnt) r =>
-        r.cards.foldl (init := (seen, cnt)) fun (s, k) n =>
-          if prmNames.contains n then (s.insert n, k + 1) else (s, k)
-  fails := fails + (← checkInvariant s!"PRM unique ruled cards == 18 (got {prmRuledCards.size})"
-    (prmRuledCards.size == 18))
-  fails := fails + (← checkInvariant s!"PRM ruling-card associations == 102 (got {prmAssocCount})"
-    (prmAssocCount == 102))
-
-  fails := fails + (← checkInvariant "MSC ruling cards in marvelSuperHeroesCommanderCards"
-    (uniqueMscOracleRulings.all fun r =>
-      r.cards.any mscNames.contains &&
-        (if r.sets.all (· == "msc") then r.cards.all mscNames.contains else true)))
-  let (mscRuledCards, mscAssocCount) :=
-    uniqueMscOracleRulings.foldl (init := ((Std.HashSet.emptyWithCapacity 512 : Std.HashSet String), 0))
-      fun (seen, cnt) r =>
-        r.cards.foldl (init := (seen, cnt)) fun (s, k) n =>
-          if mscNames.contains n then (s.insert n, k + 1) else (s, k)
-  fails := fails + (← checkInvariant s!"MSC unique ruled cards == 279 (got {mscRuledCards.size})"
-    (mscRuledCards.size == 279))
-  fails := fails + (← checkInvariant s!"MSC ruling-card associations == 885 (got {mscAssocCount})"
-    (mscAssocCount == 885))
-
-  fails := fails + (← checkInvariant "MAR ruling cards in marCards"
-    (uniqueMarOracleRulings.all fun r =>
-      r.cards.any marNames.contains &&
-        (if r.sets.all (· == "mar") then r.cards.all marNames.contains else true)))
-  let (marRuledCards, marAssocCount) :=
-    uniqueMarOracleRulings.foldl (init := ((Std.HashSet.emptyWithCapacity 128 : Std.HashSet String), 0))
-      fun (seen, cnt) r =>
-        r.cards.foldl (init := (seen, cnt)) fun (s, k) n =>
-          if marNames.contains n then (s.insert n, k + 1) else (s, k)
-  fails := fails + (← checkInvariant s!"MAR unique ruled cards == 74 (got {marRuledCards.size})"
-    (marRuledCards.size == 74))
-  fails := fails + (← checkInvariant s!"MAR ruling-card associations == 329 (got {marAssocCount})"
-    (marAssocCount == 329))
-
-  let sosHas (name : String) : Bool :=
-    sosNames.contains ((name.splitOn " // ").headD name)
-  fails := fails + (← checkInvariant "SOS ruling cards in secretsOfStrixhavenCards"
-    (uniqueSosOracleRulings.all fun r =>
-      r.cards.any sosHas &&
-        (if r.sets.all (· == "sos") then r.cards.all sosHas else true)))
-  let (sosRuledCards, sosAssocCount) :=
-    uniqueSosOracleRulings.foldl (init := ((Std.HashSet.emptyWithCapacity 256 : Std.HashSet String), 0))
-      fun (seen, cnt) r =>
-        r.cards.foldl (init := (seen, cnt)) fun (s, k) n =>
-          if sosHas n then (s.insert n, k + 1) else (s, k)
-  fails := fails + (← checkInvariant s!"SOS unique ruled cards == 178 (got {sosRuledCards.size})"
-    (sosRuledCards.size == 178))
-  fails := fails + (← checkInvariant s!"SOS ruling-card associations == 972 (got {sosAssocCount})"
-    (sosAssocCount == 972))
-
-  let socHas (name : String) : Bool :=
-    socNames.contains ((name.splitOn " // ").headD name)
-  fails := fails + (← checkInvariant "SOC ruling cards in secretsOfStrixhavenCommanderCards"
-    (uniqueSocOracleRulings.all fun r =>
-      r.cards.any socHas &&
-        (if r.sets.all (· == "soc") then r.cards.all socHas else true)))
-  let (socRuledCards, socAssocCount) :=
-    uniqueSocOracleRulings.foldl (init := ((Std.HashSet.emptyWithCapacity 512 : Std.HashSet String), 0))
-      fun (seen, cnt) r =>
-        r.cards.foldl (init := (seen, cnt)) fun (s, k) n =>
-          if socHas n then (s.insert n, k + 1) else (s, k)
-  fails := fails + (← checkInvariant s!"SOC unique ruled cards == 279 (got {socRuledCards.size})"
-    (socRuledCards.size == 279))
-  fails := fails + (← checkInvariant s!"SOC ruling-card associations == 1111 (got {socAssocCount})"
-    (socAssocCount == 1111))
+  fails := fails + (← checkSetRulingCoverage "trk" "TRK" "starTrekCards" uniqueTrkOracleRulings trkNames 207 738)
+  fails := fails + (← checkSetRulingCoverage "trc" "TRC" "starTrekCommanderCards" uniqueTrcOracleRulings trcNames 214 829)
+  fails := fails + (← checkSetRulingCoverage "sds" "SDS" "starTrekStardatesCards" uniqueSdsOracleRulings sdsNames 24 102)
+  fails := fails + (← checkSetRulingCoverage "mbc" "MBC" "mysteryBoosterCommanderCards" uniqueMbcOracleRulings mbcNames 61 221)
+  fails := fails + (← checkSetRulingCoverage "mba" "MBA" "mysteryBoosterCommanderAcornCards" uniqueMbaOracleRulings mbaNames 10 88)
+  fails := fails + (← checkSetRulingCoverage "spg" "SPG" "specialGuestsCards" uniqueSpgOracleRulings spgNames 114 462 (splitSlash := true))
+  fails := fails + (← checkSetRulingCoverage "slz" "SLZ" "theZetaSetCards" uniqueSlzOracleRulings slzNames 88 274)
+  fails := fails + (← checkSetRulingCoverage "prm" "PRM" "prmCards" uniquePrmOracleRulings prmNames 18 102)
+  fails := fails + (← checkSetRulingCoverage "msc" "MSC" "marvelSuperHeroesCommanderCards" uniqueMscOracleRulings mscNames 279 885)
+  fails := fails + (← checkSetRulingCoverage "mar" "MAR" "marCards" uniqueMarOracleRulings marNames 74 329)
+  fails := fails + (← checkSetRulingCoverage "sos" "SOS" "secretsOfStrixhavenCards" uniqueSosOracleRulings sosNames 178 972 (splitSlash := true))
+  fails := fails + (← checkSetRulingCoverage "soc" "SOC" "secretsOfStrixhavenCommanderCards" uniqueSocOracleRulings socNames 279 1111 (splitSlash := true))
+  fails := fails + (← checkSetRulingCoverage "soa" "SOA" "secretsOfStrixhavenMysticalArchiveCards" uniqueSoaOracleRulings soaNames 42 189 (splitSlash := true))
 
   -- Single pass over supportedCatalogCards + NamedConjuredCard.all + NamedCopyCard.all:
   -- non-empty name, modellingError?, and structural round-trip

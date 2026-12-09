@@ -95,6 +95,54 @@ multi-sentence mana production, and Emergent Ultimatum. -/
       idx := idx + (if roundDownNext then 2 else 1)
     }
 
+  -- 2a0a1c. `Smallpox`: each player loses 1 life, discards a card, sacrifices a creature of their choice, then sacrifices a land of their choice
+  if sLow == "each player loses 1 life, discards a card, sacrifices a creature of their choice, then sacrifices a land of their choice" then
+    let (v1, ctx1) := ctx.allocLoopVar
+    let (v2, ctx2) := ctx1.allocLoopVar
+    let (v3, ctx3) := ctx2.allocLoopVar
+    let (v4, ctx4) := ctx3.allocLoopVar
+    let p1 : PlayerExpr := .stepPlayers v1
+    let p2 : PlayerExpr := .stepPlayers v2
+    let p3 : PlayerExpr := .stepPlayers v3
+    let p4 : PlayerExpr := .stepPlayers v4
+    let loseI : Instruction := .forEach (.eachPlayer .any) v1 (.life (.lose p1 (.const 1)))
+    let discI : Instruction :=
+      .forEach (.eachPlayer .any true) v2
+        (.moveZone (.inZones (.handOf p2) .anyObject) .graveyard .discard
+          { choice? := some { chooser := .player p2, count := .exact (.const 1) } })
+    let creaPool : ObjectExpr :=
+      .inZones .battlefield (.all #[.hasType .creature, .controlledBy { relation := .anyPlayer, pred := .matchesExpr p3 }])
+    let sacCreaI : Instruction :=
+      .forEach (.eachPlayer .any true) v3
+        (.moveZone creaPool .graveyard .sacrifice
+          { choice? := some { chooser := .player p3, count := .exact (.const 1) } })
+    let landPool : ObjectExpr :=
+      .inZones .battlefield (.all #[.hasType .land, .controlledBy { relation := .anyPlayer, pred := .matchesExpr p4 }])
+    let sacLandI : Instruction :=
+      .forEach (.eachPlayer .any true) v4
+        (.moveZone landPool .graveyard .sacrifice
+          { choice? := some { chooser := .player p4, count := .exact (.const 1) } })
+    return some {
+      ctx := ctx4
+      steps := steps.push (none, loseI) |>.push (none, discI) |>.push (none, sacCreaI) |>.push (none, sacLandI)
+      idx := idx + 1
+    }
+
+  -- 2a0a1d. `Living End`: simultaneous exile graveyard creatures -> sacrifice all creatures -> return exiled cards
+  if sLow == "each player exiles all creature cards from their graveyard, then sacrifices all creatures they control, then puts all cards they exiled this way onto the battlefield" then
+    let (vEx, ctx1) := ctx.allocVar
+    let exStep : Instruction :=
+      .moveZone (.inZones { zones := #[.graveyard], owner := .any } (.hasType .creature)) .exile .exile {}
+    let sacStep : Instruction :=
+      .moveZone (.inZones .battlefield (.hasType .creature)) .graveyard .sacrifice {}
+    let retStep : Instruction :=
+      .moveZone (.stepObjects vEx) (.battlefield .owner) .put {}
+    return some {
+      ctx := ctx1
+      steps := steps.push (none, .bind vEx exStep (.seq #[sacStep, retStep]))
+      idx := idx + 1
+    }
+
   -- 2a0a2. Non-targeted 2-sentence `"Choose a/an <noun>. <follow-up referencing it>"` (`Final Showdown`, `Dauthi Voidwalker`)
   if let some chooseRest := sl.dropPrefixLow? "choose " then
     let crLow := lower chooseRest
@@ -1299,6 +1347,74 @@ Fateful Tempest, Hofri Ghostforge, Keen Duelist, Oversimplify). -/
   let idx := st.idx
   let sLow := sl.low
   let cardName := opts.cardName
+
+  -- 0a. `Ad Nauseam`: Reveal the top card of your library and put that card into your hand. You lose life equal to its mana value. You may repeat this process any number of times.
+  if sLow == "reveal the top card of your library and put that card into your hand" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      let s2 := lower (cleanClause sents[idx + 2])
+      if s1 == "you lose life equal to its mana value" &&
+          s2 == "you may repeat this process any number of times" then
+        let (vCard, ctx1) := ctx.allocVar
+        let (vRep, ctx2) := ctx1.allocVar
+        let stepBody : Instruction :=
+          .bind vCard
+            (.player (.inspectLibrary {
+              source := .topCards .you (.const 1) true
+              action := .moveAll (.hand .controller) {} .anyObject
+              rest := .leaveInPlace
+            }))
+            (.life (.lose .you (.objectStat .manaValue (.stepObjects vCard))))
+        let cond : Condition := .cmp .gt (.playerMetric .librarySize .you) (.const 0)
+        return some {
+          ctx := ctx2
+          steps := steps.push (none, .repeatWhile cond vRep stepBody true)
+          idx := idx + 3
+        }
+
+  -- 0b. `Deflecting Palm`: The next time a source of your choice would deal damage to you this turn, prevent that damage. If damage is prevented this way, <self> deals that much damage to that source's controller.
+  if sLow == "the next time a source of your choice would deal damage to you this turn, prevent that damage" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause (replaceCardNameOutsideQuotes sents[idx + 1] cardName "this spell"))
+      if s1 == "if damage is prevented this way, this spell deals that much damage to that source's controller" ||
+          s1 == "if damage is prevented this way, this permanent deals that much damage to that source's controller" then
+        let (vSrc, ctx1) := ctx.allocLoopVar
+        let repl : StaticReplacementSpec :=
+          .preventDamageToPlayer .you none false (some (.sameAs (.stepVar vSrc))) none false none true true
+        let publicZones : ZoneSetSpec :=
+          { zones := #[.battlefield, .stack, .graveyard, .exile, .command], owner := .any }
+        let body : Instruction :=
+          .forEach (.chosenObjects .you (.inZones publicZones .anyObject) (.exact (.const 1))) vSrc
+            (.installEffect (.applyReplacement .untilEndOfTurn repl))
+        return some {
+          ctx := ctx1
+          steps := steps.push (none, body)
+          idx := idx + 2
+        }
+
+  -- 0c. `Winds of Abandon`: For each creature exiled this way, its controller searches their library for a basic land card. Those players put those cards onto the battlefield tapped, then shuffle.
+  if sLow == "for each creature exiled this way, its controller searches their library for a basic land card" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1 == "those players put those cards onto the battlefield tapped, then shuffle" then
+        let some vEx := ctx.lastActionVar? | return none
+        let (vObj, ctx1) := ctx.allocLoopVar
+        let ctrlExpr : PlayerExpr := .controllerOf (.stepObjects vObj)
+        let searchStep : Instruction :=
+          .player (.searchLibrary {
+            searcher := ctrlExpr
+            zones := .libraryOf ctrlExpr
+            filter := .all #[.hasSupertype .basic, .hasType .land]
+            count := .upTo (.const 1)
+            dest := .battlefield .controller
+            mods := { tapped := true }
+            shuffle := true
+          })
+        return some {
+          ctx := ctx1
+          steps := steps.push (none, .forEach (.eachObject (.stepObjects vEx)) vObj searchStep)
+          idx := idx + 2
+        }
 
   -- 1. `Inkshield`: Prevent all combat damage that would be dealt to you [this turn]. For each 1 damage prevented this way, create <token>[ until end of turn].
   if sLow == "prevent all combat damage that would be dealt to you this turn" ||

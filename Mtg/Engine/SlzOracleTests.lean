@@ -17,7 +17,7 @@ namespace Mtg.Engine.SlzRulingTests
 
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 3841
+#guard uniqueOracleRulingCount == 3898
 #guard uniqueSlzOracleRulingCount == 261
 #guard uniqueSlzOracleRulings.all (fun r => (slzRuling r.id).id == r.id)
 #guard uniqueSlzOracleRulings.all (fun r => r.sets.any (· == "slz"))

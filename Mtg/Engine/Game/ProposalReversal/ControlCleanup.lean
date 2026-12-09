@@ -25,7 +25,7 @@ def playerCantWin (g : Game) (p : PlayerId) : Bool :=
             cond?.all (EvalExpr.evalCondition g env) &&
               EvalExpr.matchesPlayerFilter g env who p
           | _ => false
-  g.battlefield.any check || (g.zoneObjects .command).any check
+  g.playerCantWinByRule p || g.battlefield.any check || (g.zoneObjects .command).any check
 
 /-- If 0 living players remain or a single surviving player/team has no living
 opponents left, set the game result (CR 104.2a / 810.8a,b). -/
@@ -40,13 +40,13 @@ def decideGameIfFinished (g : Game) : Option Game :=
       match living[0]? with
       | none => none
       | some w =>
-        if living.any (fun pl => g.playerCantWin pl.id) then none
-        else
-          let winners := (living.map (·.id)).filter (fun p => decide (p.idx < g.players.size))
-          let msg := g.formatWinMessage winners (fun p hp => by
-            simp only [winners, Array.mem_filter, decide_eq_true_eq] at hp
-            exact hp.2)
-          some (g.record (GameEvent.gameEnded g.turnNumber (.won w.id)) |>.logMsg msg)
+        -- CR 104.2a: A player still in the game wins immediately once all
+        -- opponents have left the game, overriding any "can't win" effects.
+        let winners := (living.map (·.id)).filter (fun p => decide (p.idx < g.players.size))
+        let msg := g.formatWinMessage winners (fun p hp => by
+          simp only [winners, Array.mem_filter, decide_eq_true_eq] at hp
+          exact hp.2)
+        some (g.record (GameEvent.gameEnded g.turnNumber (.won w.id)) |>.logMsg msg)
     else none
 
 /-- True when this object is represented by a card (CR 114.4 / 800.4a).

@@ -273,9 +273,11 @@ inductive PreventionKind where
   | preventAllButDamageToPlayer (player : PlayerId) (keep : Nat)
   /-- CR 615: Prevent all damage that would be dealt to `target` and put that many `kind` counters on it (Panther Habit). -/
   | preventDamagePutCounters (target : ObjectId) (kind : CounterKind)
-  /-- CR 615: Prevent damage to `player` from matching sources, optionally dealing back to source/controller (Comeuppance) or putting a counter on the effect's source (Nine Lives). -/
+  /-- CR 615: Prevent damage to `player` from matching sources (or a specific chosen source), optionally dealing back to source/controller (Comeuppance) or strictly to controller (Deflecting Palm), or putting a counter on the effect's source (Nine Lives). -/
   | preventDamageToPlayerWith (player : PlayerId) (sourcePred? : Option ObjectPred := none)
       (dealBack : Bool := false) (putCounterOnSource? : Option CounterKind := none)
+      (chosenSourceId? : Option ObjectId := none)
+      (nextTimeOnly : Bool := false) (controllerOnly : Bool := false)
   /-- CR 615: Prevent damage to battlefield permanents matching `targetFilter` from matching sources, optionally dealing back to source/controller (Comeuppance). -/
   | preventDamageToMatchingDealBack (targetFilter : ObjectFilter) (sourcePred? : Option ObjectPred := none)
       (controller : PlayerId) (dealBack : Bool := true)
@@ -474,6 +476,14 @@ inductive PlayerRule where
   | spendManaAsAnyColor (fromColor? : Option Color := none) (forSource? : Option ObjectId := none)
   /-- Any time this player could activate a mana ability, they may pay 1 life to add `{C}` (Channel). -/
   | payLifeForColorlessAsManaAbility
+  /-- This player can't lose the game (e.g. Angel's Grace, CR 104.3). -/
+  | cantLoseGame
+  /-- This player can't win the game (e.g. Angel's Grace, CR 104.2). -/
+  | cantWinGame
+  /-- Damage that would reduce this player's life total to less than 1 reduces it to 1 instead (Angel's Grace, CR 119.6). -/
+  | damageReducesLifeToAtLeastOne
+  /-- Spells matching `pred` (evaluated with this player as controller) can't be countered (Veil of Summer, CR 101.2 / 701.5). -/
+  | spellsCantBeCountered (pred : ObjectPred := .anyObject)
 deriving Inhabited, BEq
 
 /-- Continuous rule or restriction effect affecting game rules or objects (CR 611.2c / 613.11). -/

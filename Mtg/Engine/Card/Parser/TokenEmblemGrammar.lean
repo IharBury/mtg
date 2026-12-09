@@ -310,6 +310,7 @@ def parsePredefinedTokenWord? (raw : String) : Option PredefinedToken :=
   | "heartwood" => some .heartwood
   | "powerstone" => some .powerstone
   | "monster role" => some .monsterRole
+  | "royal role" => some .royalRole
   | _ => none
 
 /-- Parse card-name-shorthand tokens (`Lotus`, `Gingerbrute`, and CR 111.11 named-card tokens). -/

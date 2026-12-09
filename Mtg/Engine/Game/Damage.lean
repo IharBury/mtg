@@ -99,8 +99,8 @@ structure DamageReplacementResult where
   putCounters : Array (CounterKind × Nat) := #[]
   /-- Counters to put on the prevention source itself (Nine Lives: incarnation counter on Nine Lives, even if damage can't be prevented per CR 615.12). -/
   putCountersOnSource : Array (ObjectId × CounterKind × Nat) := #[]
-  /-- Comeuppance deal-back specs: `(comeuppanceSourceId?, comeuppanceController?, preventedAmount)`. -/
-  dealBackSpecs : Array (Option ObjectId × Option PlayerId × Nat) := #[]
+  /-- Comeuppance / Deflecting Palm deal-back specs: `(sourceId?, controller?, preventedAmount, controllerOnly)`. -/
+  dealBackSpecs : Array (Option ObjectId × Option PlayerId × Nat × Bool) := #[]
   /-- Inkshield prevent-and-create-tokens specs: `(controller, tokenCard, tokenCount, sourceId?)`. -/
   createTokenSpecs : Array (PlayerId × CardDef × Nat × Option ObjectId) := #[]
   /-- Redirected permanent recipient when a damage redirection replacement applies (Heroic Sacrifice). -/
@@ -211,7 +211,7 @@ def replaceDamage (g : Game) (n : Int)
             if cond?.all (EvalExpr.evalCondition g bEnv) then
               for sp in spec.flatten do
                 match sp with
-                | .preventDamageToPlayer pf none combatOnly srcPred? none _ (some ctrKind) =>
+                | .preventDamageToPlayer pf none combatOnly srcPred? none _ (some ctrKind) _ _ =>
                   if (!combatOnly || combat) && EvalExpr.matchesPlayerFilter g bEnv pf pid &&
                       srcPred?.all (fun pred =>
                         match srcView? with
@@ -369,7 +369,7 @@ def replaceDamage (g : Game) (n : Int)
                                   affectedPlayer := curAffected
                                   kind := .preventAllDamageToPermanent o.id
                                 })
-                      | .preventDamageToPlayer pf none combatOnly srcPred? allBut? dealBack putSrcCtr? =>
+                      | .preventDamageToPlayer pf none combatOnly srcPred? allBut? dealBack putSrcCtr? _ _ =>
                         if checkPeerPrev && !playerPrevPushed && (!combatOnly || combat) then
                           if let some pid := curPlayer? then
                             if EvalExpr.matchesPlayerFilter g bEnv pf pid &&
@@ -508,13 +508,21 @@ def replaceDamage (g : Game) (n : Int)
                     st.amount > Int.ofNat keep && curPlayer? == some pid
                   | .preventDamagePutCounters tid _ =>
                     curPerm?.any (·.id == tid)
-                  | .preventDamageToPlayerWith pid srcPred? _ _ =>
-                    curPlayer? == some pid && srcPred?.all fun pred =>
-                      match srcView? with
-                      | some sv =>
-                        let pEnv : EvalEnv := { controller := spec.controller.getD curAffected, sourceId := spec.source }
-                        EvalExpr.evalObjectPred g pEnv sv pred
-                      | none => false
+                  | .preventDamageToPlayerWith pid srcPred? _ _ chosenSrcId? _ _ =>
+                    curPlayer? == some pid &&
+                      (match chosenSrcId? with
+                       | some cid =>
+                         effSrc?.any fun s =>
+                           s.id != noSourceSentinelId &&
+                             (s.id == cid ||
+                               (g.followMovedToZone? s.id (fun _ => true)).any (·.id == cid))
+                       | none => true) &&
+                      srcPred?.all fun pred =>
+                        match srcView? with
+                        | some sv =>
+                          let pEnv : EvalEnv := { controller := spec.controller.getD curAffected, sourceId := spec.source }
+                          EvalExpr.evalObjectPred g pEnv sv pred
+                        | none => false
                   | .preventDamageToMatchingDealBack targetFilter srcPred? ctrl _ =>
                     let pEnv : EvalEnv := { controller := ctrl, sourceId := spec.source }
                     curPerm?.any (fun o => EvalExpr.evalObjectPred g pEnv (.live o) targetFilter.pred) &&
@@ -529,6 +537,8 @@ def replaceDamage (g : Game) (n : Int)
                   let specId :=
                     match spec.kind with
                     | .preventNextDamageToPermanent _ _ | .preventNextDamageToPlayer _ _ =>
+                      { spec.id with effectId := some eid }
+                    | .preventDamageToPlayerWith _ _ _ _ _ true _ =>
                       { spec.id with effectId := some eid }
                     | _ => spec.id
                   items := items.push (.prevention { spec with id := specId, controller := ctrl, affectedPlayer := curAffected })
@@ -606,26 +616,34 @@ def replaceDamage (g : Game) (n : Int)
                 preventedByPermanentAll := true
                 putCounters := if prevAmt > 0 then st.putCounters.push (ctrKind, prevAmt) else st.putCounters
                 cause := curCause }
-            | .preventDamageToPlayerWith _ _ dealBack putSrcCtr? =>
+            | .preventDamageToPlayerWith _ _ dealBack putSrcCtr? _ nextTimeOnly controllerOnly =>
               let prevAmt := if st.amount > 0 then st.amount.toNat else 0
               let srcCtrs' :=
                 match putSrcCtr?, pspec.source with
                 | some k, some sid => if prevAmt > 0 then st.putCountersOnSource.push (sid, k, 1) else st.putCountersOnSource
                 | _, _ => st.putCountersOnSource
               let dealBacks' :=
-                if dealBack && prevAmt > 0 then st.dealBackSpecs.push (pspec.source, pspec.controller, prevAmt)
+                if (dealBack || controllerOnly) && prevAmt > 0 then
+                  st.dealBackSpecs.push (pspec.source, pspec.controller, prevAmt, controllerOnly)
                 else st.dealBackSpecs
+              let consumed' :=
+                if nextTimeOnly then
+                  match pspec.id.effectId with
+                  | some eid => st.consumedPreventions.push (eid, 1)
+                  | none => st.consumedPreventions
+                else st.consumedPreventions
               { st with
                 amount := 0
                 prevented := true
                 preventedAmount := st.preventedAmount + prevAmt
+                consumedPreventions := consumed'
                 putCountersOnSource := srcCtrs'
                 dealBackSpecs := dealBacks'
                 cause := curCause }
             | .preventDamageToMatchingDealBack _ _ _ dealBack =>
               let prevAmt := if st.amount > 0 then st.amount.toNat else 0
               let dealBacks' :=
-                if dealBack && prevAmt > 0 then st.dealBackSpecs.push (pspec.source, pspec.controller, prevAmt)
+                if dealBack && prevAmt > 0 then st.dealBackSpecs.push (pspec.source, pspec.controller, prevAmt, false)
                 else st.dealBackSpecs
               { st with
                 amount := 0
@@ -834,14 +852,14 @@ def markDamageOn (g : Game) (o : GameObject) (n : Int) (msg : String)
       if cnt > 0 && (g.findObject? sid).any (·.isOnBattlefield) then
         g.recordPutCounters sid k cnt (byPlayer := sid |> g.findObject? |>.bind g.controllerOf) (cause := rep.cause)
       else g) g
-    let g := rep.dealBackSpecs.foldl (fun g (backSrcId?, backCtrl?, backAmt) =>
+    let g := rep.dealBackSpecs.foldl (fun g (backSrcId?, backCtrl?, backAmt, controllerOnly) =>
       if backAmt == 0 then g
       else
         let backObj? := backSrcId?.bind g.damageSourceById?
         let backSnap? := backSrcId?.bind g.damageSourceEventById?
         let backName := (backObj?.map g.name).orElse (fun _ => backSnap?.map (·.name)) |>.getD "The source"
         let backCause := EventCause.oneShotEffect none backSrcId? backCtrl?
-        let srcIsCreature := src?.any g.isCreature || srcEvent.types.contains .creature
+        let srcIsCreature := !controllerOnly && (src?.any g.isCreature || srcEvent.types.contains .creature)
         if srcIsCreature then
           match src?.bind (fun s => (g.findObject? s.id).filter (·.isOnBattlefield)) with
           | some liveCreature =>
@@ -1177,6 +1195,19 @@ def dealDamageFrom (g : Game) (sourceName : String) (o : GameObject) (n : Int)
     g.dealDamageToPermanentCore o n (some sourceName) deathtouch resolvedSrc? srcEvent? cause suppressLifelink
       (fun ev? => .dealDamageFrom sourceName ev? o.id n.toNat deathtouch cause suppressLifelink)
 
+/-- Clamp damage-induced life loss for `pid` under CR 119.6 (e.g. Angel's Grace:
+"damage that would reduce your life total to less than 1 reduces it to 1 instead").
+Applies only when `pid`'s life total is at least 1; if already `< 1`, life loss
+proceeds normally, and damage dealt (for lifelink / commander damage) is unchanged. -/
+def clampDamageLifeLoss (g : Game) (pid : PlayerId) (lossAmt : Nat) : Nat :=
+  if !g.damageReducesLifeToAtLeastOne pid then lossAmt
+  else
+    match g.findPlayer? pid with
+    | some pl =>
+      if pl.life ≥ 1 && pl.life - (lossAmt : Int) < 1 then (pl.life - 1).toNat
+      else lossAmt
+    | none => lossAmt
+
 /-- Deal `n` damage to a player and log the resulting life total (CR 120). -/
 def dealDamageToPlayer (g : Game) (pid : PlayerId) (n : Int)
     (preventable := true) (source : Option GameObject := none)
@@ -1256,14 +1287,14 @@ def dealDamageToPlayer (g : Game) (pid : PlayerId) (n : Int)
       let origEvent := resolveSrcEvent g
       let srcIsCreature : Bool :=
         effSrc?.any g.isCreature || origEvent.types.contains .creature
-      rep.dealBackSpecs.foldl (fun g (backSrcId?, backCtrl?, backAmt) =>
+      rep.dealBackSpecs.foldl (fun g (backSrcId?, backCtrl?, backAmt, controllerOnly) =>
         if g.over || backAmt == 0 then g
         else
           let backObj? := backSrcId?.bind g.damageSourceById?
           let backSnap? := backSrcId?.bind g.damageSourceEventById?
           let backName := (backObj?.map g.name).orElse (fun _ => backSnap?.map (·.name)) |>.getD "The source"
           let backCause := EventCause.oneShotEffect none backSrcId? backCtrl?
-          if srcIsCreature then
+          if !controllerOnly && srcIsCreature then
             match effSrc?.bind (fun s => (g.findObject? s.id).filter (·.isOnBattlefield)) with
             | some liveCreature =>
               g.chainWork (.dealDamageFrom backName backSnap? liveCreature.id backAmt false (some backCause) false)
@@ -1337,9 +1368,13 @@ def dealDamageToPlayer (g : Game) (pid : PlayerId) (n : Int)
       else if (g.lifeLocked pid || g.lifeCantChange pid) && n != 0 then
         g.logMsg s!"{pl.name}'s life total can't change"
       else if n > 0 then
-        let (lossAmt, lossCause) := g.replaceLifeLossAmount pid n.toNat dmgCause
-        (g.record (GameEvent.life g.turnNumber pid lossAmt false true false (cause := lossCause))).logMsg
-          s!"{pl.name} is dealt {n} damage ({pl.life - (lossAmt : Int)} life)"
+        let (lossAmt0, lossCause) := g.replaceLifeLossAmount pid n.toNat dmgCause
+        let lossAmt := g.clampDamageLifeLoss pid lossAmt0
+        let g :=
+          if lossAmt > 0 then
+            g.record (GameEvent.life g.turnNumber pid lossAmt false true false (cause := lossCause))
+          else g
+        g.logMsg s!"{pl.name} is dealt {n} damage ({pl.life - (lossAmt : Int)} life)"
       else
         g.logMsg s!"{pl.name} is dealt {n} damage ({pl.life - n} life)"
     if suppressLifelink || n <= 0 then g

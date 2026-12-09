@@ -17,7 +17,7 @@ namespace Mtg.Engine.MarRulingTests
 
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 3841
+#guard uniqueOracleRulingCount == 3898
 #guard uniqueMarOracleRulingCount == 314
 #guard uniqueMarOracleRulings.all (fun r => (marRuling r.id).id == r.id)
 #guard uniqueMarOracleRulings.all (fun r => r.sets.any (· == "mar"))

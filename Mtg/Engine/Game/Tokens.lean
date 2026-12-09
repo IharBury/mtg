@@ -463,6 +463,19 @@ def predefinedTokenPrinted : PredefinedToken → CardDef
         ])
       ]
     }
+  | .royalRole => {
+      name := "Royal"
+      types := #[.enchantment]
+      subtypes := #[.aura, .role]
+      isToken := true
+      staticAbilities := #[
+        .enchantRestriction { domain := .object .battlefield (.hasType .creature) },
+        .continuous none .enchantedCreature (.all #[
+          .modifyPT (.const 1) (.const 1),
+          .grantKeywords #[.ward (CostSpec.ofItem (.mana (ManaCost.ofGeneric 1)))]
+        ])
+      ]
+    }
 
 /-- Shared `CardDef` builder for `CustomTokenSpec` given already-evaluated power
 and toughness (CR 111.3 / 111.4 / 111.11), preserving all granted `s.abilities`. -/

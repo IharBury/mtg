@@ -584,7 +584,9 @@ def activationTagWord : ActivationMechanicTag → String
   | .cantGainLife w => fin s!"{pRefPl w} can't gain life"
   | .cantLoseGame w => fin s!"{pRef w} can't lose the game"
   | .dontLoseForZeroLife w => fin s!"{pRef w} don't lose the game for having 0 or less life"
-  | .cantWinGame w => fin s!"{pRefPl w} can't win the game"
+  | .cantWinGame w =>
+    let whoS := if w == .opponent then "your opponents" else pRefPl w
+    fin s!"{whoS} can't win the game"
   | .cantSacrifice w pred =>
     if isStatic && w == .any && pred == .sameAs .this then
       fin "this permanent can't be sacrificed"
@@ -701,6 +703,9 @@ def activationTagWord : ActivationMechanicTag → String
   | .payLifeForColorlessAsManaAbility w =>
     if w == .you then fin "any time you could activate a mana ability, you may pay 1 life. If you do, add {C}"
     else fin s!"any time {pRef w} could activate a mana ability, they may pay 1 life. If they do, add \{C}"
+  | .damageReducesLifeToAtLeastOne w =>
+    if w == .you then fin "damage that would reduce your life total to less than 1 reduces it to 1 instead"
+    else fin s!"damage that would reduce {pRef w}'s life total to less than 1 reduces it to 1 instead"
 
 @[noinline] private def printMayPlayFromRule (ctx : PrintCtx) (targets : TargetSpec)
     (anaphor0 : Array Nat) (isStatic : Bool) (z : ZoneKind) (p : ObjectPred)
@@ -878,7 +883,8 @@ def activationTagWord : ActivationMechanicTag → String
         s!"you may cast {toOracleStr p { ctx with capitalize := false }} spells as though they had flash{nthS}"
   | .spellCantBeCountered none => fin "this spell can't be countered"
   | .spellCantBeCountered (some p) =>
-    fin s!"{toOracleStr p { ctx with plural := isStatic, capitalize := false }} spells can't be countered"
+    if p == .controlledBy .you then fin "spells you control can't be countered"
+    else fin s!"{toOracleStr p { ctx with plural := isStatic, capitalize := false }} spells can't be countered"
   | .spellCantBeCopied none => fin "this spell can't be copied"
   | .spellCantBeCopied (some p) =>
     fin s!"{toOracleStr p { ctx with plural := isStatic, capitalize := false }} spells can't be copied"
@@ -953,6 +959,8 @@ def activationTagWord : ActivationMechanicTag → String
       if cs.isManaOnly && !cs.isEmpty then s!"miracle {cs.manaCost}"
       else s!"miracle—{cs.toNotation}"
     fin s!"{what} you draw has {mirS}"
+  | .castRestriction (.beforeStep st) =>
+    fin s!"cast this spell only before the {st.englishName}"
   | .castRestriction c =>
     if isStatic then fin s!"you can't cast this spell unless {renderConditionClause ctx c}"
     else s!"cast this spell only if {toOracleStr c { ctx with capitalize := false }}"

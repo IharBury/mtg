@@ -677,8 +677,10 @@ inductive InterpCont where
       (cause : EventCause) (pendingFrom? : Option (ObjectId × Bool) := none)
   /-- Resume after a `RandomRequest.chooseIndex` completes with `chosenIdx?`. -/
   | afterRandomIndex (action : RandomIndexAction) (chosenIdx? : Option Nat := none)
-  /-- Evaluate `cond` after `step` bound `v`; if true (and `maxIter > 0`), repeat `step`. -/
-  | repeatWhileCheck (v : VarId) (cond : Condition) (step : Instruction) (maxIter : Nat := 100)
+  /-- Evaluate `cond` after `step` bound `v`; if true (and `maxIter > 0`), repeat `step`
+  (asking the controller whether to repeat when `optional` is true, e.g. Ad Nauseam). -/
+  | repeatWhileCheck (v : VarId) (cond : Condition) (step : Instruction)
+      (maxIter : Nat := 100) (optional : Bool := false)
   /-- CR 701.38 / Council's dilemma turn-order voting state (e.g. Expropriate, Fateful Tempest). -/
   | councilsDilemmaVote (v : VarId) (optA optB : String) (onA onB : Instruction)
       (currentVoter? : Option PlayerId) (remainingVoters : Array PlayerId)

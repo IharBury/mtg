@@ -319,8 +319,12 @@ namespace PrintOracle
 @[noinline] private def printReplPreventDamageToPlayer (ctx : PrintCtx) (isStatic : Bool)
     (w : PlayerFilter) (amt? : Option ValueExpr) (combatOnly : Bool)
     (srcPred? : Option ObjectPred) (allBut? : Option Nat) (dealBack : Bool)
-    (putSrcCtr? : Option CounterKind) : String :=
+    (putSrcCtr? : Option CounterKind)
+    (nextTimeOnly : Bool := false) (dealBackToController : Bool := false) : String :=
   let fin := finishRuleClause isStatic
+  if nextTimeOnly && dealBackToController && w == .you && !combatOnly && amt?.isNone && allBut?.isNone && putSrcCtr?.isNone then
+    fin "the next time a source of your choice would deal damage to you this turn, prevent that damage. If damage is prevented this way, this spell deals that much damage to that source's controller"
+  else
   let dmgW := if combatOnly then "combat damage" else "damage"
   let wS := if w == .you then "you" else toOracleStr w { ctx with capitalize := false }
   let srcCtrS := match putSrcCtr? with
@@ -392,8 +396,8 @@ namespace PrintOracle
   match spec with
   | .preventDamage s amt? srcPred? combatOnly allBut? putCtr? dealBack =>
     printReplPreventDamage ctx targets anaphor0 isStatic s amt? srcPred? combatOnly allBut? putCtr? dealBack
-  | .preventDamageToPlayer w amt? combatOnly srcPred? allBut? dealBack putSrcCtr? =>
-    printReplPreventDamageToPlayer ctx isStatic w amt? combatOnly srcPred? allBut? dealBack putSrcCtr?
+  | .preventDamageToPlayer w amt? combatOnly srcPred? allBut? dealBack putSrcCtr? nextTimeOnly dealBackToController =>
+    printReplPreventDamageToPlayer ctx isStatic w amt? combatOnly srcPred? allBut? dealBack putSrcCtr? nextTimeOnly dealBackToController
   | .preventDamageCreateTokens w combatOnly tok =>
     let dmgW := if combatOnly then "combat damage" else "damage"
     let wS := if w == .you then "you" else toOracleStr w { ctx with capitalize := false }
@@ -1433,6 +1437,12 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
         let bS := printScopedSemiCore h ctx effTargets b effAnaphor
         s!"{aS} and {bS}"
       else printScopedSemiCore h ctx effTargets spec.effect.body effAnaphor
+    | .ifCond cond (inner@(.moveZone ..)) .noop =>
+      if spec.interveningIf?.isNone then
+        let innerS := printScopedSemiCore h ctx effTargets inner effAnaphor
+        let condS := toOracleStr cond { ctx with capitalize := false }
+        s!"{innerS} if {condS}"
+      else printScopedSemiCore h ctx effTargets spec.effect.body effAnaphor
     | _ => printScopedSemiCore h ctx effTargets spec.effect.body effAnaphor
   let interS := match spec.interveningIf? with
     | some c => s!", if {toOracleStr c { ctx with capitalize := false }}"
@@ -1486,6 +1496,14 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
        .forEach (.eachPlayer { relation := .anyPlayer, pred := .any } true) _
         (.moveZone (.inZones { zones := #[.battlefield], .. } _) .graveyard .sacrifice { choice? := some { count := .exact (.binary .divFloor (.aggregate .count .one _) (.const 2)), .. }, .. })] =>
       "each player loses half their life, then discards half the cards in their hand, then sacrifices half the permanents they control of their choice. Round down each time"
+    | [.forEach (.eachPlayer { relation := .anyPlayer, pred := .any } false) _ (.life (.lose (.stepPlayers _) (.const 1))),
+       .forEach (.eachPlayer { relation := .anyPlayer, pred := .any } true) _
+        (.moveZone (.inZones { zones := #[.hand], .. } _) .graveyard .discard { choice? := some { count := .exact (.const 1), .. }, .. }),
+       .forEach (.eachPlayer { relation := .anyPlayer, pred := .any } true) _
+        (.moveZone (.inZones { zones := #[.battlefield], .. } (.all #[.hasType .creature, _])) .graveyard .sacrifice { choice? := some { count := .exact (.const 1), .. }, .. }),
+       .forEach (.eachPlayer { relation := .anyPlayer, pred := .any } true) _
+        (.moveZone (.inZones { zones := #[.battlefield], .. } (.all #[.hasType .land, _])) .graveyard .sacrifice { choice? := some { count := .exact (.const 1), .. }, .. })] =>
+      "each player loses 1 life, discards a card, sacrifices a creature of their choice, then sacrifices a land of their choice"
     | [.player (.drawCards .you n false),
        .moveZone (.inZones (.handOf .you) .anyObject) .graveyard .discard { choice? := some ch, .. }] =>
       let a := recPrint { ctx with capitalize := false } targets (.player (.drawCards .you n false)) anaphor0
@@ -1769,6 +1787,19 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
           gpp.duration == .untilEndOfNextTurnOf (.ownerOf (.stepObjects v')) && gpp.landsAllowed then
         some (applyCap ctx "for each of those cards, its owner may play it until the end of their next turn")
       else none
+    | .eachObject (.stepObjects _),
+      .player (.searchLibrary sp) =>
+      if sp.searcher == .controllerOf (.stepObjects v) &&
+          sp.zones == .libraryOf (.controllerOf (.stepObjects v)) &&
+          sp.filter == .all #[.hasSupertype .basic, .hasType .land] &&
+          sp.dest == .battlefield .controller && sp.mods.tapped && sp.shuffle then
+        some (applyCap ctx "for each creature exiled this way, its controller searches their library for a basic land card. Those players put those cards onto the battlefield tapped, then shuffle")
+      else none
+    | .chosenObjects .you (.inZones zs .anyObject) (.exact (.const 1)),
+      .installEffect (.applyReplacement .untilEndOfTurn (.preventDamageToPlayer .you none false (some (.sameAs (.stepVar v'))) none false none true true)) =>
+      if v == v' && zs == { zones := #[.battlefield, .stack, .graveyard, .exile, .command], owner := .any } then
+        some (applyCap ctx "the next time a source of your choice would deal damage to you this turn, prevent that damage. If damage is prevented this way, this spell deals that much damage to that source's controller")
+      else none
     | _, _ => none
   if let some res := specialForEach? then res
   else
@@ -1846,6 +1877,17 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
           let cS := toOracleStr c2 { ctx with capitalize := false }
           let sS := printSearchLibrary { ctx with capitalize := false } targets sp1 anaphor0
           some s!"you may {sS}. Then if {cS}, repeat this process once. If you search your library this way, shuffle"
+        else none
+      | .moveZone (.inZones { zones := #[.graveyard], owner := .any } (.hasType .creature)) .exile .exile m1,
+        .seq #[.moveZone (.inZones { zones := #[.battlefield], owner := .any } (.hasType .creature)) .graveyard .sacrifice m2,
+               .moveZone (.stepObjects v') (.battlefield .owner) .put m3] =>
+        if v == v' && m1 == {} && m2 == {} && m3 == {} then
+          some "each player exiles all creature cards from their graveyard, then sacrifices all creatures they control, then puts all cards they exiled this way onto the battlefield"
+        else none
+      | .player (.inspectLibrary { source := .topCards .you (.const 1) true, action := .moveAll (.hand .controller) m1 .anyObject, rest := .leaveInPlace, .. }),
+        .life (.lose .you (.objectStat .manaValue (.stepObjects v'))) =>
+        if v == v' && m1 == {} then
+          some "reveal the top card of your library and put that card into your hand. You lose life equal to its mana value"
         else none
       | _, _ => none
     match revealChooseMove? with
@@ -1928,10 +1970,13 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
       String.intercalate " " (header :: modeLines)
   | .forEach iter v body =>
     printForEachCore h recPrint ctx targets iter v body anaphor0
-  | .repeatWhile cond _ step =>
+  | .repeatWhile cond _ step optional =>
     let stepS := recPrint { ctx with capitalize := false } targets step anaphor0
-    let condS := toOracleStr cond { ctx with capitalize := false }
-    applyCap ctx s!"{stepS}. If {condS}, repeat this process"
+    if optional then
+      applyCap ctx s!"{stepS}. You may repeat this process any number of times"
+    else
+      let condS := toOracleStr cond { ctx with capitalize := false }
+      applyCap ctx s!"{stepS}. If {condS}, repeat this process"
   | .councilsDilemma optA optB _ onA onB batched =>
     let aS := recPrint { ctx with capitalize := false } targets onA anaphor0
     let bS := recPrint { ctx with capitalize := false } targets onB anaphor0

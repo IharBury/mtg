@@ -68,6 +68,21 @@ def playersReceivePriority : Step → Bool
   | .untap | .cleanup => false
   | _ => true
 
+/-- Canonical 0-based order of steps/phases within a turn (CR 500.1). -/
+def orderIndex : Step → Nat
+  | .untap => 0
+  | .upkeep => 1
+  | .draw => 2
+  | .precombatMain => 3
+  | .beginningOfCombat => 4
+  | .declareAttackers => 5
+  | .declareBlockers => 6
+  | .combatDamage => 7
+  | .endOfCombat => 8
+  | .postcombatMain => 9
+  | .end => 10
+  | .cleanup => 11
+
 /-- The next step in a normal turn, wrapping from cleanup to the next player’s untap. -/
 def next? : Step → Option Step
   | .untap => some .upkeep

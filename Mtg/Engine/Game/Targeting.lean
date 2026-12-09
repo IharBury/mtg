@@ -147,7 +147,7 @@ def effectiveSlotDomain (g : Game) (caster : PlayerId) (slot : TargetSlot)
         g.legalPermanentTargets caster (fun o =>
           o.isOnBattlefield && (g.isCreature o || g.isPlaneswalker o || g.isBattle o) &&
             EvalExpr.evalObjectPred g env (.live o) objPred) sourceId
-  | .stackAbility ctrl srcPred kind =>
+  | .stackAbility ctrl srcPred kind singleTargetOnly =>
     g.stack.filterMap fun e =>
       match g.findObject? e.objectId with
       | none => none
@@ -159,6 +159,7 @@ def effectiveSlotDomain (g : Game) (caster : PlayerId) (slot : TargetSlot)
           | .triggered => o.triggeredAbility.isSome
         if o.zone == .stack && some o.id != selfStackId &&
             kindOk &&
+            (!singleTargetOnly || e.targets.size == 1) &&
             (g.controllerOf o).any (EvalExpr.matchesPlayerFilter g env ctrl) then
           if srcPred == .anyObject then some (Target.card o.id)
           else
@@ -714,7 +715,7 @@ private def targetDomainMentionsTarget : TargetDomain → Bool
     exprMentionsTargetSlotFold.foldObjectPred false op ||
       exprMentionsTargetSlotFold.foldPlayerFilter false pf
   | .anyTarget .any => false
-  | .stackAbility ctrl src _ =>
+  | .stackAbility ctrl src _ _ =>
     exprMentionsTargetSlotFold.foldPlayerFilter false ctrl ||
       exprMentionsTargetSlotFold.foldObjectPred false src
   | .anyOf ds => ds.attach.any fun ⟨d, _⟩ => targetDomainMentionsTarget d

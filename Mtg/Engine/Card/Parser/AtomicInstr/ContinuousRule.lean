@@ -208,6 +208,19 @@ def parseLeadingDurationRule? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHo
         return some (patchInstrDur .untilEndOfTurn inner, b, ctx1)
     return none
 
+  | "whenever" =>
+    if let some (trigHead, effTail) := sl.splitFirstLow? " this turn, " then
+      if let some tr := qp.parseTriggered (trigHead ++ ", " ++ effTail) ctx.cardName then
+        return some (.installEffect (.createDelayedTrigger {
+          pattern := tr.pattern
+          grouping := tr.grouping
+          interveningIf? := tr.interveningIf?
+          effect := tr.effect
+          duration := .untilEndOfTurn
+          oneShot := false
+        }), false, ctx)
+    return none
+
   | _ => return none
 
 /-- Section 14b standalone rule-modifying one-shot sentences. -/
@@ -218,6 +231,17 @@ def parseStandaloneRuleEffect? (ctx : DiscourseCtx) (_norm : String) (sl : Lower
     return some (.installEffect (.applyRule .untilEndOfTurn (.player (.cantCastSpells .any .anyObject))), false, ctx)
   if low == "damage can't be prevented this turn" || low == "damage can't be prevented until end of turn" then
     return some (.installEffect (.applyRule .untilEndOfTurn (.game .damageCantBePrevented)), false, ctx)
+  if low == "your opponents can't win the game" || low == "your opponents can't win the game this turn" ||
+      low == "your opponents can't win the game until end of turn" ||
+      low == "an opponent can't win the game" || low == "an opponent can't win the game this turn" ||
+      low == "an opponent can't win the game until end of turn" then
+    return some (.installEffect (.applyRule .untilEndOfTurn (.player (.cantWinGame .opponent))), false, ctx)
+  if low == "damage that would reduce your life total to less than 1 reduces it to 1 instead" ||
+      low == "damage that would reduce your life total to less than 1 reduces it to 1 instead until end of turn" then
+    return some (.installEffect (.applyRule .untilEndOfTurn (.player (.damageReducesLifeToAtLeastOne .you))), false, ctx)
+  if low == "spells you control can't be countered" || low == "spells you control can't be countered this turn" ||
+      low == "spells you control can't be countered until end of turn" then
+    return some (.installEffect (.applyRule .untilEndOfTurn (.play (.spellCantBeCountered (some (.controlledBy .you))))), false, ctx)
   if low == "creatures you control with toughness greater than their power assign combat damage equal to their toughness rather than their power" ||
       low == "creatures you control assign combat damage equal to toughness if greater" then
     return some (.installEffect (.applyRule .untilEndOfTurn (.combat (.assignCombatDamageByToughness { zones := .battlefield, pred := .all #[.hasType .creature, .controlledBy .you] } true))), false, ctx)

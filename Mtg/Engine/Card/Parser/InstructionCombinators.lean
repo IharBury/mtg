@@ -123,8 +123,25 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
                 | none => none
               | _, _ => none
             else none
+          let dealsInsteadAlt? : Option (Instruction × TargetSpec) :=
+            if thenSents.size == 1 then
+              match steps[steps.size - 1]? with
+              | some (_, .damage (.deal src rec _ fl)) =>
+                let tjClean := cleanClause (replaceCardNameOutsideQuotes thenJoined cardName "this permanent")
+                let tjSl := LowerSlice.of tjClean
+                let amtStr? :=
+                  ((tjSl.dropPrefixLow? "it deals ").orElse fun _ =>
+                    tjSl.dropPrefixLow? "this permanent deals ").bind fun r =>
+                    (dropSuffixCI? r " damage").orElse fun _ =>
+                      (dropSuffixCI? r " damage to that target").orElse fun _ =>
+                        dropSuffixCI? r " damage to it"
+                amtStr?.bind fun aStr =>
+                  (parseValueWithCtx ctx aStr).map fun v => (.damage (.deal src rec v fl), .none)
+              | _ => none
+            else none
           let altBodyAndTargets? : Option (Instruction × TargetSpec) :=
             thoseTokensAlt?.orElse fun _ =>
+            dealsInsteadAlt?.orElse fun _ =>
               if thenSents.size == 1 && !(lower thenJoined).contains "target " then
                 (parseSingleClause qp { ctx with lastActionVar? := none } thenJoined).map fun (i, _, _) => (i, .none)
               else
@@ -366,7 +383,7 @@ def tryParseConditionalPair? (qp : QuotedAbilityParsers) (opts : EffectParseOpts
             if let some (tInstr, _, ctx1) := parseSingleClause qp ctx thenStr then
               if let some (eInstr, _, ctx2) := parseSingleClause qp ctx1 elseStr then
                 return some { ctx := ctx2, steps := steps.push (none, .ifCond cond tInstr eInstr), idx := idx + 2 }
-  if !sl.startsWithLow "if " && !sl.low.contains " on it if it's " then
+  if !sl.startsWithLow "if " && !sl.startsWithLow "at the beginning of " && !sl.low.contains " on it if it's " then
     if let some (thenPart, condPart) := sl.splitLastLow? " if " then
       if lower condPart != "able" then
         if let some (tInstr, bT, ctx1) := parseSingleClause qp ctx thenPart then

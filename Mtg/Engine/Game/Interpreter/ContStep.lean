@@ -1150,16 +1150,23 @@ namespace Game
                     .afterRandom (.continueInterpreter ctx.controller)]
                   stack := stack.push (.afterRandomIndex (.attachAuraToRandomPlayer liveAtt.id legal rem whoExpr cause))
                   paused := true
-  | .repeatWhileCheck v cond step maxIter =>
+  | .repeatWhileCheck v cond step maxIter optional =>
     let env := interpEnv g ctx
     if maxIter > 0 && EvalExpr.evalCondition g env cond then
-      let id : EffectId := ⟨max 1 g.nextEffectId⟩
-      g := g.change (.nextEffectId (id.raw + 1))
-      let startIdx := g.events.size
-      stack := stack.push (.repeatWhileCheck v cond step (maxIter - 1))
-      stack := stack.push (.bindClose v startIdx id .noop none)
-      ctx := { ctx with oneShotEffectId := id }
-      queue := #[step]; pc := 0
+      if optional then
+        if g.stillInGame ctx.controller then
+          stack := stack.push (.onBoolChoice (.repeatWhile cond v step true) .noop)
+          g := g.beginResolutionChoice ctx.controller
+            (.chooseBool "repeat this process, or decline" (defaultAns := .decline) (kind := .interp))
+            s!"{g.playerName ctx.controller} may repeat this process"
+      else
+        let id : EffectId := ⟨max 1 g.nextEffectId⟩
+        g := g.change (.nextEffectId (id.raw + 1))
+        let startIdx := g.events.size
+        stack := stack.push (.repeatWhileCheck v cond step (maxIter - 1) false)
+        stack := stack.push (.bindClose v startIdx id .noop none)
+        ctx := { ctx with oneShotEffectId := id }
+        queue := #[step]; pc := 0
   | .councilsDilemmaVote v optA optB onA onB currentVoter? remainingVoters votesA votesB deliveredChoice? batched =>
     let mut vA := votesA
     let mut vB := votesB

@@ -317,6 +317,7 @@ private inductive ForEachPlayerBatchKind where
   | sacrificeHalfPermanents
   | worlds
   | sacEachCreature (allPlayers : Bool)
+  | sacEachPred (pred : ObjectPred) (allPlayers : Bool)
   | nontokenSacEach
   | sacDamagersEach
   | wheel (amtExpr : ValueExpr)
@@ -343,7 +344,19 @@ private inductive ForEachPlayerBatchKind where
       | .player (.stepPlayers v3),
         .exact (.binary .divFloor (.playerMetric .handSize (.stepPlayers v4)) (.const 2)) =>
         if zs == .handOf (.stepPlayers v) && v == v3 && v == v4 then some .discardHalfHand else none
+      | .player (.stepPlayers v3), .exact (.const n) =>
+        if zs == .handOf (.stepPlayers v) && v == v3 && n > 0 &&
+            ch.filter?.isNone && ch.extremeMetric?.isNone && !ch.invertSelection && !ch.atRandom then
+          some (.collectDiscard n.toNat none)
+        else extractMove body false
       | _, _ => extractMove body false
+    | .moveZone (.inZones zs (.all #[pred, .controlledBy { relation := .anyPlayer, pred := .matchesExpr (.stepPlayers v2) }]))
+        .graveyard .sacrifice { choice? := some ch, .. } =>
+      if zs == .battlefield && v == v2 && ch.chooser == .player (.stepPlayers v) &&
+          ch.count == .exact (.const 1) && ch.filter?.isNone && ch.extremeMetric?.isNone &&
+          !ch.invertSelection && !ch.atRandom then
+        some (.sacEachPred pred (pf == .any))
+      else extractMove body false
     | .moveZone (.inZones zs (.controlledBy { relation := .anyPlayer, pred := .matchesExpr (.stepPlayers v2) }))
         .graveyard .sacrifice { choice? := some ch, .. } =>
       match ch.chooser, ch.count with
@@ -443,6 +456,9 @@ private inductive ForEachPlayerBatchKind where
   | some (.sacEachCreature allPlayers) =>
     let order := if allPlayers then g.apnapOrder else ps
     (g, { ctx, queue := #[], pc := 0, stack := stack.push (.collectPlayersChoice (.sacrificeCreatures (.hasType .creature)) none order #[]) }, false)
+  | some (.sacEachPred pred allPlayers) =>
+    let order := if allPlayers then g.apnapOrder else ps
+    (g, { ctx, queue := #[], pc := 0, stack := stack.push (.collectPlayersChoice (.sacrificeCreatures pred) none order #[]) }, false)
   | some .nontokenSacEach =>
     (g, { ctx, queue := #[], pc := 0, stack := stack.push (.collectPlayersChoice
       (.sacrificeCreatures (.all #[.hasType .creature, .isToken false]) (allowEmptyMsg := false))
@@ -459,7 +475,10 @@ private inductive ForEachPlayerBatchKind where
       else stack
     (g, { ctx, queue := #[], pc := 0, stack }, false)
   | some (.collectDiscard n afterBatch?) =>
-    (g, { ctx, queue := #[], pc := 0, stack := stack.push (.collectPlayersChoice (.discardCards n n afterBatch?) none ps #[]) }, false)
+    let order :=
+      let apnap := g.apnapOrder.filter fun p => g.stillInGame p && ps.contains p
+      if apnap.isEmpty then ps.filter g.stillInGame else apnap
+    (g, { ctx, queue := #[], pc := 0, stack := stack.push (.collectPlayersChoice (.discardCards n n afterBatch?) none order #[]) }, false)
   | none =>
     match ps[0]? with
     | none => (g, { ctx, queue := #[], pc := 0, stack }, false)
@@ -803,12 +822,12 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
     let (g1, st1) := stepInterpUnlessPays g ctx queue pc stack payerExpr cost ifUnpaid
     (g1, st1, false)
   | .chooseModes spec => stepInterpChooseModes g ctx queue pc stack spec
-  | .repeatWhile cond v step =>
+  | .repeatWhile cond v step optional =>
     let id : EffectId := ⟨max 1 g.nextEffectId⟩
     let g := g.change (.nextEffectId (id.raw + 1))
     let startIdx := g.events.size
     let stack := if pc < queue.size then stack.push (.seqRest queue pc) else stack
-    let stack := stack.push (.repeatWhileCheck v cond step 100)
+    let stack := stack.push (.repeatWhileCheck v cond step 100 optional)
     let stack := stack.push (.bindClose v startIdx id .noop none)
     let ctx := { ctx with oneShotEffectId := id }
     (g, { ctx, queue := #[step], pc := 0, stack }, false)

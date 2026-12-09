@@ -564,13 +564,17 @@ private def recordBatchCombatDamageSlice (evs : Array GameEvent) (bid : BatchId)
         (fallbackCtrl := (g.controllerOf src).orElse (fun _ => some defn))
     g := g.record (GameEvent.damagePrevented g.turnNumber srcEvent (.player defn)
       rep.preventedAmount prevCause)
-  for (backSrcId?, backCtrl?, backAmt) in rep.dealBackSpecs do
+  for (backSrcId?, backCtrl?, backAmt, controllerOnly) in rep.dealBackSpecs do
     if backAmt > 0 then
       let backObj? := backSrcId?.bind g.damageSourceById?
       let backSnap? := backSrcId?.bind g.damageSourceEventById?
       let backName := (backObj?.map g.name).orElse (fun _ => backSnap?.map (·.name)) |>.getD "The source"
       let backCause := EventCause.oneShotEffect none backSrcId? backCtrl?
-      if let some liveSrc := (g.findObject? src.id).filter (·.isOnBattlefield) then
+      if controllerOnly then
+        if let some sc := (g.controllerOf src).orElse (fun _ => srcEvent.controller) then
+          if g.stillInGame sc then
+            g := g.chainWork (.dealDamageToPlayer sc backAmt backSnap? false (some backCause) false #[(backSrcId?, sc)])
+      else if let some liveSrc := (g.findObject? src.id).filter (·.isOnBattlefield) then
         g := g.chainWork (.dealDamageFrom backName backSnap? liveSrc.id backAmt false (some backCause) false)
   for (tokCtrl, tokCard, tokAmt, tokSrcId?) in rep.createTokenSpecs do
     if tokAmt > 0 && g.stillInGame tokCtrl then
@@ -610,9 +614,11 @@ private def recordBatchCombatDamageSlice (evs : Array GameEvent) (bid : BatchId)
     g := g.logMsg s!"{defnName}'s life total can't change"
   else
     if toPlayer > 0 then
-      let (lossAmt, lossCause) := g.replaceLifeLossAmount defn toPlayer.toNat dealtCause
-      g := g.record (GameEvent.life g.turnNumber defn lossAmt false true true
-        (cause := lossCause))
+      let (lossAmt0, lossCause) := g.replaceLifeLossAmount defn toPlayer.toNat dealtCause
+      let lossAmt := g.clampDamageLifeLoss defn lossAmt0
+      if lossAmt > 0 then
+        g := g.record (GameEvent.life g.turnNumber defn lossAmt false true true
+          (cause := lossCause))
   if toPlayer > 0 && srcEvent.toxic > 0 then
     g := g.record (GameEvent.poisoned g.turnNumber defn srcEvent.toxic
       (cause := dealtCause))

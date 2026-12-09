@@ -283,7 +283,7 @@ def doesNothing : Instruction → Bool
   | .optional _ cost? y n _ => cost?.isNone && doesNothing y && doesNothing n
   | .unlessPays _ _ u => doesNothing u
   | .forEach _ _ body => doesNothing body
-  | .repeatWhile _ _ step => doesNothing step
+  | .repeatWhile _ _ step _ => doesNothing step
   | .councilsDilemma _ _ _ onA onB _ => doesNothing onA && doesNothing onB
   | .chooseModes ⟨_, _, _, _, _, _, _, _, _, _, _, _, modes⟩ =>
     modes.isEmpty || modes.attach.all fun ⟨⟨_, body⟩, hm⟩ =>
@@ -336,7 +336,7 @@ private def instrHasModalTargets (i : Instruction) : Bool :=
   | .optional _ _ y n _ => instrHasModalTargets y || instrHasModalTargets n
   | .unlessPays _ _ u => instrHasModalTargets u
   | .forEach _ _ body => instrHasModalTargets body
-  | .repeatWhile _ _ step => instrHasModalTargets step
+  | .repeatWhile _ _ step _ => instrHasModalTargets step
   | .councilsDilemma _ _ _ onA onB _ => instrHasModalTargets onA || instrHasModalTargets onB
   | _ => false
 termination_by sizeOf i

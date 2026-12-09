@@ -194,7 +194,7 @@ def foldTargetDomain {α : Type} (f : AstFold α) (acc : α) (td : TargetDomain)
     if f.sc acc then acc else f.expr.foldObjectPred acc pred
   | .player pf => f.expr.foldPlayerFilter acc pf
   | .anyTarget rp => f.foldRecipientPred acc rp
-  | .stackAbility ctrl src _ =>
+  | .stackAbility ctrl src _ _ =>
     let acc := f.expr.foldPlayerFilter acc ctrl
     if f.sc acc then acc else f.expr.foldObjectPred acc src
   | .anyOf ds => f.foldArrayAttach ds acc (fun a d _ => foldTargetDomain f a d)
@@ -326,7 +326,7 @@ def foldStaticPlayerRule {α : Type} (f : AstFold α) (acc : α) : StaticPlayerR
   | .gainDesignation w _ | .controlPlayer w
   | .cantActivateAbilities w | .playWithHandRevealed w | .skipStep w _
   | .cantPlayLands w | .spendManaAsAnyColor w _ _ | .controlWhileSearching w
-  | .payLifeForColorlessAsManaAbility w =>
+  | .payLifeForColorlessAsManaAbility w | .damageReducesLifeToAtLeastOne w =>
     f.expr.foldPlayerFilter acc w
   | .hexproof w q? =>
     let acc := f.expr.foldPlayerFilter acc w
@@ -800,7 +800,7 @@ def foldStaticReplacementSpecLeaf {α : Type} (f : AstFold α) (acc : α) : Stat
     let acc := f.foldStaticSubject acc subj
     let acc := f.foldOption f.expr.foldValueExpr acc amt?
     f.foldOption f.expr.foldObjectPred acc srcPred?
-  | .preventDamageToPlayer w amt? _ srcPred? _ _ _ =>
+  | .preventDamageToPlayer w amt? _ srcPred? _ _ _ _ _ =>
     let acc := f.expr.foldPlayerFilter acc w
     let acc := f.foldOption f.expr.foldValueExpr acc amt?
     f.foldOption f.expr.foldObjectPred acc srcPred?
@@ -1005,7 +1005,7 @@ def foldInstruction {α : Type} (f : AstFold α) (acc : α) (instr : Instruction
     | .forEach iter v body =>
       let acc := f.foldForEachSpec acc iter
       if f.sc acc || f.skipBoundBody v then acc else foldInstruction f acc body
-    | .repeatWhile cond v step =>
+    | .repeatWhile cond v step _ =>
       let acc := foldInstruction f acc step
       if f.sc acc || f.skipBoundBody v then acc else f.expr.foldCondition acc cond
     | .councilsDilemma _ _ v onA onB _ =>

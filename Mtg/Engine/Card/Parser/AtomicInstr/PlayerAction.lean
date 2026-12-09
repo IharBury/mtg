@@ -414,7 +414,18 @@ private def rebindManaTriggerTr : AstTransform := {
       if objLow == "that spell or ability" || objLow == "that spell or activated ability" then
         return some (.stack (.copyStackObject .triggerSubject copies inlineRetarget none chooseOne nonleg none none true), true, ctx)
       if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
-        return some (.stack (.copyStackObject obj copies inlineRetarget none chooseOne nonleg), true, ctx1)
+        let allowAb :=
+          match obj with
+          | .target idx =>
+            match (ctx1.slots[idx]? : Option TargetSlot) with
+            | some sl =>
+              match sl.domain with
+              | .stackAbility .. => true
+              | .anyOf ds => ds.any fun | .stackAbility .. => true | _ => false
+              | _ => false
+            | none => false
+          | _ => false
+        return some (.stack (.copyStackObject obj copies inlineRetarget none chooseOne nonleg none none allowAb), true, ctx1)
     return none
   | "flip" =>
     if sl.low == "flip a coin" then

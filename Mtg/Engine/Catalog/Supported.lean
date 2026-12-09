@@ -16,6 +16,7 @@ import Mtg.Engine.Catalog.MarvelSuperHeroesCommander
 import Mtg.Engine.Catalog.MarvelUniverse
 import Mtg.Engine.Catalog.SecretsOfStrixhaven
 import Mtg.Engine.Catalog.SecretsOfStrixhavenCommander
+import Mtg.Engine.Catalog.SecretsOfStrixhavenMysticalArchive
 
 /-!
 # Supported catalog
@@ -50,5 +51,6 @@ open Catalog
     ++ Catalog.marCards
     ++ Catalog.secretsOfStrixhavenCards
     ++ Catalog.secretsOfStrixhavenCommanderCards
+    ++ Catalog.secretsOfStrixhavenMysticalArchiveCards
 
 end Mtg.Engine

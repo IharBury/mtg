@@ -380,6 +380,7 @@ def sbaApplyStartYourEngines (preBf : Array GameObject) (g : Game) (changed : Bo
 Two-Headed Giant teammates) during a simultaneous SBA pass. -/
 def sbaApplyPlayerLosses (g : Game) (changed : Bool) : Game × Bool :=
   let hasCantLose (g : Game) (pid : PlayerId) : Bool :=
+    g.playerCantLoseByRule pid ||
     g.objects.any fun o =>
       (o.isOnBattlefield || o.zone == .command) &&
         let srcCtrl := (g.controllerOf o).getD o.owner

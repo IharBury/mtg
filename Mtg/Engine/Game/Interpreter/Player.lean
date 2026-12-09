@@ -1668,6 +1668,7 @@ def execRollDieLoopStep (g : Game) (remainingPids : Array PlayerId)
         | .loseGame =>
           -- CR 104.3a: a player instructed to lose the game loses unless shielded by cantLoseGame.
           let hasCantLose (g : Game) (pid : PlayerId) : Bool :=
+            g.playerCantLoseByRule pid ||
             g.objects.any fun o =>
               (o.isOnBattlefield || o.zone == .command) &&
                 let srcCtrl := (g.controllerOf o).getD o.owner

@@ -36,7 +36,7 @@ def execCreateTokensLoop (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     if let some p := pids[i]? then
       if g.stillInGame p then
         let isAuraToken :=
-          spec == .predefined .monsterRole ||
+          spec == .predefined .monsterRole || spec == .predefined .royalRole ||
             (g.resolveTokenPrinted? spec ctx.chosenX copyEnv (controller := p)).any (·.subtypes.contains .aura)
         if isAuraToken && mods.attachTo?.isSome && attachHost?.isNone then
           g := g.logMsg "Aura token can't be attached legally and isn't created (CR 303.4i)"

@@ -1511,7 +1511,13 @@ def counterStackSpell (g : Game) (spellId : ObjectId) (exilePermanent := false)
       g.logMsg s!"{name} is countered"
     else if (g.staticAbilities o).any (fun ab =>
         ab.anyRule fun _ r => match r with | .play (.spellCantBeCountered none) => true | _ => false) ||
-        g.uncounterableThisCast o then
+        g.uncounterableThisCast o ||
+        g.activeEffects.any (fun (_, eff) =>
+          match eff with
+          | .playerRule q (.spellsCantBeCountered pred) d =>
+            g.durationActive d &&
+              EvalExpr.evalObjectPred g { controller := q } (.live o) pred
+          | _ => false) then
       g.logMsg s!"{g.name o} can't be countered"
     else
       let dest :=

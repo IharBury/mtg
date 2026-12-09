@@ -139,7 +139,7 @@ private partial def renderDomainBody (ctx : PrintCtx) : TargetDomain → String
   | .anyTarget (.otherThan _) => if ctx.plural then "other targets" else "any other target"
   | .anyTarget (.filtered op pf) =>
     s!"{renderObjectFilterForTarget ctx .battlefield op} or {renderPlayerTargetBody ctx pf}"
-  | .stackAbility ctrl src kind =>
+  | .stackAbility ctrl src kind singleOnly =>
     let ctrlS :=
       if ctrl == PlayerFilter.you then "you control"
       else if ctrl == PlayerFilter.opponent then "an opponent controls"
@@ -162,13 +162,17 @@ private partial def renderDomainBody (ctx : PrintCtx) : TargetDomain → String
       | other =>
         let w := toOracleStr (ObjectFilter.mk .battlefield other) { ctx with plural := false, capitalize := false }
         s!" from {indefinite w} {w} source"
+    let singlePart := if singleOnly then " with a single target" else ""
     let mid := if ctrlS.isEmpty then abWord else s!"{abWord} {ctrlS}"
-    s!"{mid}{srcPart}"
+    s!"{mid}{srcPart}{singlePart}"
   | .anyOf ds =>
-    let parts := ds.map (renderDomainBody ctx)
-    -- Special `"creature card in a graveyard"` phrasing for multi-zone union.
-    let parts := parts.map fun p => p.replace " from a graveyard" " in a graveyard"
-    orJoin parts.toList
+    if ds == #[.object .stack (.isKind .singleTargetSpell), .stackAbility .any .anyObject .activatedOrTriggered true] then
+      if ctx.plural then "spells or abilities with a single target" else "spell or ability with a single target"
+    else
+      let parts := ds.map (renderDomainBody ctx)
+      -- Special `"creature card in a graveyard"` phrasing for multi-zone union.
+      let parts := parts.map fun p => p.replace " from a graveyard" " in a graveyard"
+      orJoin parts.toList
 
 private def renderGroupConstraintSuffix (ctx : PrintCtx) : GroupTargetConstraint → String
   | .totalManaValueAtMost cap =>

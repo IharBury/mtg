@@ -1125,11 +1125,17 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
   | .turnHistory hp => printEventHistory ctx hp
   | .stepSucceeded _ => "you do"
   | .duringStep s => s!"it's the {s.englishName}"
+  | .beforeStep s => s!"it's before the {s.englishName}"
   | .duringPhase p => s!"it's the {p.englishName}"
   | .beforeFirstCombatAttackers => "it's before the declare attackers step of your first combat phase"
   | .isYourTurn => "it's your turn"
   | .isNight => "it's night"
   | .isPrime v => s!"{printValueExpr { ctx with capitalize := false } v} is a prime number"
+  | .all #[.exists .this, .forAll .this (.history .attackedThisTurn)] =>
+    s!"{ctx.selfRef} attacked this turn"
+  | .all #[.exists (.target i), .forAll (.target j) (.history .attackedThisTurn)] =>
+    if i == j then "it attacked this turn"
+    else String.intercalate " and " ([Condition.exists (.target i), .forAll (.target j) (.history .attackedThisTurn)].map (printCondition { ctx with capitalize := false }))
   | .all #[.exists .this, .forAll .this .wasCast] =>
     "you cast it"
   | .all #[.exists .this, .forAll .this (.history (.enteredFrom z yourZ))] =>

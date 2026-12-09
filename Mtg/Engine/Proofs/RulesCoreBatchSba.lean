@@ -609,10 +609,8 @@ theorem decideGameIfFinished_preserves_coreInv {g g' : Game} (hinv : g.CoreInv)
     · split at h
       · split at h
         · cases h
-        · split at h
-          · cases h
-          · cases h
-            exact change_logMsg_preserves_coreInv _ (record_gameEnded_preserves_coreInv _ _ hinv)
+        · cases h
+          exact change_logMsg_preserves_coreInv _ (record_gameEnded_preserves_coreInv _ _ hinv)
       · cases h
 
 private theorem allocDelayedCause_preserves_coreInv {g : Game} (ctrl : Option PlayerId)

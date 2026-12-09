@@ -172,6 +172,9 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
     if tLow.contains "counter" && (tLow.endsWith " are moved this way" || tLow.endsWith " were moved this way") then
       if let some n := parseNatWord? nPart then
         return some (.cmp .ge (.stepMetric .countersChanged stepVar) (.const (Int.ofNat n)))
+  if l == "it attacked this turn" || l == "that creature attacked this turn" || l == "that permanent attacked this turn" then
+    let subj := opts.lastSubject?.getD (if opts.isTrigger && !opts.isSelfTrigger then .triggerSubject else .this)
+    return some (.all #[.exists subj, .forAll subj (.history .attackedThisTurn)])
   if l == "it's attacking" || l == "this permanent is attacking" || l == "this creature is attacking" then
     let subj := opts.lastSubject?.getD (if opts.isTrigger && !opts.isSelfTrigger then .triggerSubject else .this)
     return some (.exists (.filter subj (.combatRole .attacking)))

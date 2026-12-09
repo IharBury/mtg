@@ -29,6 +29,7 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("this entered this turn", .all #[.exists .this, .forAll .this (.history .enteredThisTurn)]),
     ("~ entered this turn", .all #[.exists .this, .forAll .this (.history .enteredThisTurn)]),
     ("this creature attacked this turn", condSelfAttackedThisTurn),
+    ("this permanent attacked this turn", condSelfAttackedThisTurn),
     ("it attacked this turn", condSelfAttackedThisTurn),
     ("~ attacked this turn", condSelfAttackedThisTurn),
     ("this creature isn't prepared", .not (.exists (.filter .this (.hasDesignation .prepared)))),
@@ -474,6 +475,13 @@ private def generalExactCondMap : Std.HashMap String Condition :=
         (fun _ => dropSuffixCI? rest " spell this turn") then
       if let some (op, v) := parseCmpBound? boundStr then
         return some (.playerPred (.matching .opponent (.metric .spellsCastThisTurn op v)) .any)
+      let predStr := ((dropPrefixCI? boundStr "an ").orElse fun _ => dropPrefixCI? boundStr "a ") |>.getD boundStr
+      if let some np := parseNounPhrase (predStr ++ " spell") then
+        let spPred : ObjectPred := match np.filter.pred with
+          | .isKind .spell => .anyObject
+          | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
+          | other => other
+        return some (.turnHistory (.eventOccurredThisTurn .opponent (.castSpell spPred)))
   -- Cast beheld check (`you beheld a <Sub>` / `a <Sub> was beheld`).
   if let some rest := sl.dropPrefixLow? "you beheld " then
     let subStr := ((dropPrefixCI? rest "an ").orElse fun _ => dropPrefixCI? rest "a ") |>.getD rest

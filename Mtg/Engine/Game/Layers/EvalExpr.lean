@@ -436,6 +436,7 @@ def evalConditionWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
   | .turnHistory hp => evalEventHistoryWith ops g env hp
   | .stepSucceeded v => (env.stepOutcome? v).map (·.succeeded) |>.getD false
   | .duringStep s => st.step == s
+  | .beforeStep s => st.step.orderIndex < s.orderIndex
   | .duringPhase ph => st.step.phase == ph
   | .beforeFirstCombatAttackers =>
     let beforeAtkStep :=

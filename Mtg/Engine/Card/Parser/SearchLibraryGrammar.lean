@@ -185,7 +185,8 @@ private structure SearchAfterParsed where
     if let some bDisc := pDropSuffixCI? after ", discard a card at random" then
       discardAtRandomBeforeShuffle := true
       after := bDisc
-    if pLower after == "unlinked_exile them" || pLower after == "unlinked_exile it" then
+    if pLower after == "unlinked_exile them" || pLower after == "unlinked_exile it" ||
+        pLower after == "exile that card" || pLower after == "exile those cards" then
       dest := .exile
     else if pLower after == "exile them" || pLower after == "exile it" then
       dest := .exile

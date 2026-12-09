@@ -33,7 +33,7 @@ def parseProtectionQuality? (raw : String) : Option ProtectionQuality := Id.run 
   let s := stripTrailingPeriod (cleanClause raw)
   let lowS := lower s
   if lowS == "everything" then return some .everything
-  if lowS == "all colors" then return some .allColors
+  if lowS == "all colors" || lowS == "each color" then return some .allColors
   if lowS == "colorless" then return some .colorless
   if lowS == "the chosen card type" then return some .chosenCardType
   if lowS == "the chosen color" then return some (.color .chosenOnSource)
