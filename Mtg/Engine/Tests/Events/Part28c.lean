@@ -719,7 +719,7 @@ private def gExPauseSetup :=
     gExPaused.pending == .chooseReplacement p0 #[exRidA, exRidB] &&
     gExResumed.pending == .none &&
     exMovedObj?.any (fun o =>
-      (gExResumed.object! exSrcId).linkedExile.contains o.id &&
+      (gExResumed.object! exSrcId).leaveTriggerExile.contains o.id &&
       gExResumed.mayPlayFromExile p0 o)
   mustHold "p16_farragut" farragutOk &&
   mustHold "p16.block2.replay" (replayOk #[gFarPut]) &&

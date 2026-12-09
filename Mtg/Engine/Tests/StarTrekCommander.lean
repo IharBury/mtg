@@ -529,7 +529,7 @@ of your library face down linked to it. -/
       let g := mustApply g ⟨0⟩ (.choosePermanents #[spec.candidates[0]!])
       let mbPerm := namedPermanent g "Mosswort Bridge"
       g.pending == .none && mbPerm.status.tapped &&
-        mbPerm.linkedExile.any fun eid =>
+        mbPerm.leaveTriggerExile.any fun eid =>
           (g.findObject? eid).any (fun o => o.zone == .exile && o.status.faceDown)
   | _ => false
 

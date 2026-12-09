@@ -448,6 +448,29 @@ The first slice of the engine models the two-player game:
   (*Smallpox*), twice-X top-library splits (*Stargaze*), turn-scoped
   spells-can't-be-countered rules (*Veil of Summer*), overloaded exile-with-controller
   basic-land searches (*Winds of Abandon*), and its official Gatherer Oracle rulings
+- *Magic: The Gathering | Teenage Mutant Ninja Turtles* (TMT): every unique
+  official Gatherer TMT card is parsed from official Gatherer Oracle text and
+  modeled, including Sneak across creatures, instants, and sorceries
+  (CR 702.190), graveyard-granted Sneak with multi-cost selection (*Ninja Teen*
+  Level 3), turn-scoped Sneak-paid checks (*Karai, Future of the Foot*),
+  Class level-up triggers (`"When this Class becomes level N"`, *Cool but Rude*,
+  *Does Machines*), Mutagen tokens (CR 111.10v) and artifact-token activation
+  cost reductions (*Mutagen Man, Living Ooze*), Disappear intervening-if
+  abilities (*Foot Mystic*, *Krang & Shredder*, *Putrid Pals*, *Rat King,
+  Verminister*), first-combat-phase-of-turn extra combat phases (*Raph & Leo,
+  Sibling Rivals*), Crew-this-turn history tracking and counter doubling
+  (*Turtle Van*), `"must be blocked if able"` blocking requirements (CR 509.1c,
+  *Raphael, Ninja Destroyer*), non-mana sacrifice Kicker costs (*Stomped by the
+  Foot*), library-top and graveyard play permissions with creature-only or
+  finality entry counters (*Leonardo, Sewer Samurai*, *Mikey & Don, Party
+  Planners*), delayed end-step destroy and unless-pays return triggers
+  (*Old Hob, Alleycat Blues*, *Koya, Death from Above*), immediate
+  entering-attacking flicker (*The Neutrinos*), first-strike reanimation
+  entering tapped and attacking (*Shark Shredder, Killer Clone*), simultaneous
+  one-per-type hand-to-battlefield puts (*Michelangelo, Improviser*),
+  library-and-sideboard opponent-split searches (*Turtles Forever*), APNAP
+  optional graveyard-and-hand wheels (*Turtles in Time*), and its official
+  Gatherer Oracle rulings
 - `∞` (Infinity, CR 702.186) and Harness (CR 701.64, *The Mind Stone*): static
   Layer-6 ability granting for keyword, activated (including mana, Equip, and
   Exhaust), triggered (including LKI, state, and triggered mana), and static
