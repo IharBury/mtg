@@ -341,7 +341,8 @@ def legalGraveyardCastOptions (g : Game) (p : PlayerId) (o : GameObject) (rawFac
   if o.zone != .graveyard o.owner then return #[]
   let mut out : Array GyCastOption := #[]
   let checkObj := if rawFace == g.baseCard o then o else { o with printed := rawFace }
-  if g.controlsStaticPlayFromZone p checkObj .graveyard then
+  if g.controlsStaticPlayFromZone p checkObj .graveyard ||
+      g.hasSelfStaticPlayFromZone p o rawFace .graveyard then
     out := out.push .normalStatic
   for cs in g.playableFlashbackCosts o rawFace hadFlashbackPerm do
     let nonDiscCs : CostSpec := { cs with items := cs.items.filter fun | .discard .. => false | _ => true }
@@ -379,8 +380,14 @@ or on a battlefield/command permanent (e.g. Dragon's Smile, Darksteel Monolith),
 def spellStaticAltCostWithSource? (g : Game) (p : PlayerId) (spell : GameObject) (face : CardDef)
     (origZoneKind : ZoneKind := spell.zone.kind) : Option (CostSpec × Option ObjectId) :=
   let selfEnv : EvalEnv := { controller := p, sourceId := some spell.id }
+  let spellObj : GameObject :=
+    { spell with
+      zone := .stack
+      controller := some p
+      printed := face
+      status := { spell.status with faceDown := (face.name == "") } }
   let selfMatch :=
-    face.staticAbilities.findSome? fun
+    (g.staticAbilities spellObj).findSome? fun
       | .costModifier cond? .thisSpell (.alternativeCost cs) =>
         if cond?.all (EvalExpr.evalCondition g selfEnv) then some (cs, none) else none
       | _ => none

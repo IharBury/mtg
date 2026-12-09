@@ -206,12 +206,14 @@ private def evalLayer7bAux (g : Game)
           for src in g.battlefieldAndEmblems do
             if src.id != o.id then
               let isEmblem := src.zone == .command
+              let embUsesEval :=
+                isEmblem && src.printed.staticAbilities.any (staticTransitivelyGrants isBasePtStatic 3)
               let srcHasBasePt :=
-                if isEmblem then src.printed.staticAbilities.any isBasePtStatic
+                if isEmblem && !embUsesEval then src.printed.staticAbilities.any isBasePtStatic
                 else (g.staticAbilities src).any isBasePtStatic
               if srcHasBasePt then
                 let srcStaticsWithTs : Array (StaticAbility × (Nat × Nat)) :=
-                  if isEmblem then
+                  if isEmblem && !embUsesEval then
                     let embTs := g.objectEntryTimestamp src
                     src.printed.staticAbilities.map (·, embTs)
                   else (g.evalLayer6 src).staticsWithTs
@@ -381,8 +383,10 @@ private def staticContinuousPTBonusAux (g : Game)
         let isEmblem := src.zone == .command
         if onBf && !isEmblem && src.attachedTo == some o.id && src.status.hone > 0 then
           indepBonus := addStats indepBonus ((src.status.hone : Int), 0)
+        let embUsesEval :=
+          isEmblem && src.printed.staticAbilities.any (staticTransitivelyGrants (fun _ => true) 3)
         let sas :=
-          if isEmblem then src.printed.staticAbilities
+          if isEmblem && !embUsesEval then src.printed.staticAbilities
           else g.staticAbilities src
         if !sas.isEmpty then
           let srcCtrl := g.controllerOf src |>.getD src.owner

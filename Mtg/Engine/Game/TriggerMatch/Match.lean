@@ -688,7 +688,7 @@ for one pass (`lookBackPass = true` on `pre`, `false` on `post`). -/
           let entered := findTriggerEventObj post { obj with controller := some enterCtrl }
           let (o', s') := addCand entered enterCtrl post false out seen
           out := o'; seen := s'
-      | .rules (.zone (.moved _ after fromZ toZ verb _ _ _)) =>
+      | .rules (.zone (.moved before after fromZ toZ verb _ _ _)) =>
         if fromZ != .battlefield && toZ == .battlefield && !after.phasedOut then
           let entered := findTriggerEventObj post after
           let p := (after.controller.orElse (fun _ => post.controllerOf entered)).getD entered.owner
@@ -697,8 +697,10 @@ for one pass (`lookBackPass = true` on `pre`, `false` on `post`). -/
         match fromZ with
         | .hand handP =>
           if toZ != .hand handP && verb == .discard then
+            let beforeObj := findTriggerEventObj pre before
             let afterObj := findTriggerEventObj post after
-            if (post.triggeredAbilities afterObj).any (·.activeZones.contains .hand) then
+            if (post.triggeredAbilities afterObj).any (·.activeZones.contains .hand) ||
+                (pre.triggeredAbilities beforeObj).any (·.activeZones.contains .hand) then
               -- Allow discarded-from-hand card even if already seen in graveyard (with `fromDisc := true`)
               out := out.push (afterObj, handP, post, true)
         | _ => pure ()
@@ -790,7 +792,10 @@ def matchTriggers (pre : GameSnapshot) (post : Game)
       let mut ds := ds0
       let cands := collectTriggerCandidates pre post batch lookBackPass
       for (src, ctrl, srcBoard, fromDisc) in cands do
-        let baseAbs := srcBoard.triggeredAbilitiesWithEnv src
+        let baseAbs :=
+          if fromDisc then
+            srcBoard.triggeredAbilitiesWithEnv { src with zone := .hand ctrl }
+          else srcBoard.triggeredAbilitiesWithEnv src
         let abs :=
           if !lookBackPass && mask.hasCast && src.isOnBattlefield then
             baseAbs ++ (srcBoard.prowessTriggers src).map (·, #[])
