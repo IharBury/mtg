@@ -139,6 +139,95 @@ def stepInterpreter (g : Game) (st : InterpState) : Game :=
 
 /-! ### Unified Public Effect Entrypoints (Spells, Activated, Saga chapters, Triggers) -/
 
+@[noinline] private def applyUnifiedIllegalTargets (g : Game) (effect : Effect)
+    (targets : Array Target) (isSpell : Bool) : Game :=
+  let g := g.logIllegalSequenceTargets targets
+  let isAbsorbingManCopy : Bool :=
+    match effect.body with
+    | .installEffect (.applyContinuous (.untilNextTurnOf .you) .this (.becomeCopyOf (.target 0) mods)) =>
+      mods.contains (.setName "Absorbing Man")
+    | _ => false
+  let g :=
+    if isAbsorbingManCopy && !targets.isEmpty then
+      g.logMsg "The target isn't an artifact, non-Aura enchantment, or land"
+    else if effect.body == .permanent (.attach (.target 0) (.target 1)) then
+      g.logMsg "The Equipment won't move"
+    else g
+  if isSpell then g.logMsg "The spell doesn't resolve" else g
+
+@[noinline] private def recordNthResolutionIfNeeded (g : Game) (controller : PlayerId)
+    (srcId? : Option ObjectId) (body : Instruction) : Game :=
+  if hasNthResolutionCheck body then
+    let ab? := g.resolvingAbilityObject?.bind (·.triggeredAbility)
+    let n := g.loggedResolutions controller srcId? ab? + 1
+    let abSnap :=
+      (g.resolvingAbilityObject?.map g.snapshot).getD
+        (g.snapshot (g.abilitySourceFor controller srcId?))
+    let g := g.record (GameEvent.resolved g.turnNumber controller n abSnap
+      (sourceId := srcId?) (ability := ab?)
+      (cause := some (.gameRule .abilityFinishedResolving)))
+    if n > 3 then
+      g.logMsg s!"{g.effectSourceName srcId?}'s ability has no effect (resolved {n} times this turn)"
+    else g
+  else g
+
+@[noinline] private def buildUnifiedInterpCtx (g : Game) (controller : PlayerId)
+    (srcId? : Option ObjectId) (targets : Array Target)
+    (legalSlots : Array (Array Target)) (spec : TargetSpec)
+    (resolvedX : Nat) (castFromGraveyard kicked giftPromised : Bool)
+    (lastKnownPower lastKnownToughness : Option Int)
+    (effectiveSkipped : Array Nat) : InterpCtx :=
+  let trigSubj? := g.resolvingAbilityObject?.bind (·.triggerCauseId)
+  let trigSubjs := (g.resolvingAbilityObject?.map (·.triggerCauseIds)).getD #[]
+  let trigCtrl? := g.resolvingAbilityObject?.bind (·.triggerCauseController)
+  let trigCausePlayers := (g.resolvingAbilityObject?.map (·.triggerCausePlayers)).getD #[]
+  let trigSubjCtrl? :=
+    ((trigSubj?.bind g.findObject?).bind fun o =>
+      if o.isOnBattlefield then g.controllerOf o else none)
+    |>.orElse (fun _ => (trigSubj?.bind g.lastKnownBefore?).bind (·.controller))
+    |>.orElse (fun _ => trigCtrl?)
+  let damagedPs : Array PlayerId :=
+    if !trigCausePlayers.isEmpty then trigCausePlayers
+    else match trigCtrl?.orElse (fun _ => g.loggedLastCombatDamagePlayer) with
+      | some p => #[p]
+      | none => #[]
+  let trigPlayers : Array (TriggerPlayerRole × PlayerId) :=
+    (match trigSubjCtrl? with | some p => #[(.controllerOfSubject, p)] | none => #[]) ++
+    (match trigCtrl? with | some p => #[(.actor, p)] | none => #[]) ++
+    (damagedPs.map fun p => (.damagedPlayer, p))
+  {
+    controller
+    sourceId := srcId?
+    sourceSnapshot := srcId?.bind g.lastKnownBefore?
+    targets
+    targetSlots := legalSlots
+    targetSpec := spec
+    triggerSubjectId := trigSubj?
+    triggerSubjectIds := trigSubjs
+    triggerSubjectSnapshot := trigSubj?.bind g.lastKnownBefore?
+    triggerPlayers := trigPlayers
+    chosenX := resolvedX
+    castFromGraveyard
+    kicked
+    giftPromised
+    lastKnownPower
+    lastKnownToughness
+    skippedOptionalSlots := effectiveSkipped
+  }
+
+@[noinline] private def resolveUnifiedCostBindVar? (g : Game) (effect : Effect) :
+    Option VarId :=
+  (g.resolvingAbility.bind fun aid =>
+    (g.findObject? aid).bind fun aObj =>
+      aObj.sourceId.bind fun sid =>
+        (g.damageSourceById? sid).bind fun srcObj =>
+          (g.activatedAbilitiesOf srcObj).findSome? fun ab =>
+            if ab.effect == effect then ab.cost.bindVar? else none)
+  |>.orElse fun _ =>
+    g.resolvingSpell.bind fun sid =>
+      (g.findObject? sid).bind fun sObj =>
+        (g.additionalCostsFor sObj (g.baseCard sObj)).findSome? fun ac => ac.cost.bindVar?
+
 /-- Resolve a unified `Effect` as a spell, activated ability, Saga chapter, or
 triggered ability (CR 608). -/
 def applyUnified (g : Game) (controller : PlayerId) (effect : Effect)
@@ -188,19 +277,7 @@ def applyUnified (g : Game) (controller : PlayerId) (effect : Effect)
         | .card id => (g.findObject? id).any (·.zone == .stack)
         | _ => false
   if presetTargetSlots?.isNone && !hasSyntheticStackCardTarget && allTargetsIllegal then
-    let g := g.logIllegalSequenceTargets targets
-    let isAbsorbingManCopy : Bool :=
-      match effect.body with
-      | .installEffect (.applyContinuous (.untilNextTurnOf .you) .this (.becomeCopyOf (.target 0) mods)) =>
-        mods.contains (.setName "Absorbing Man")
-      | _ => false
-    let g :=
-      if isAbsorbingManCopy && !targets.isEmpty then
-        g.logMsg "The target isn't an artifact, non-Aura enchantment, or land"
-      else if effect.body == .permanent (.attach (.target 0) (.target 1)) then
-        g.logMsg "The Equipment won't move"
-      else g
-    if isSpell then g.logMsg "The spell doesn't resolve" else g
+    applyUnifiedIllegalTargets g effect targets isSpell
   else
     let (legalSlots, illegals) :=
       match presetTargetSlots? with
@@ -210,69 +287,12 @@ def applyUnified (g : Game) (controller : PlayerId) (effect : Effect)
     let srcId? := sourceId.orElse (fun _ => g.resolvingSpell)
     -- Record nth-resolution event before evaluating `EventHistoryPred.nthResolutionThisTurn`
     -- (e.g. Belladonna Took); `Entering.finishAbilityResolution` skips double-recording.
-    let g :=
-      if hasNthResolutionCheck effect.body then
-        let ab? := g.resolvingAbilityObject?.bind (·.triggeredAbility)
-        let n := g.loggedResolutions controller srcId? ab? + 1
-        let abSnap :=
-          (g.resolvingAbilityObject?.map g.snapshot).getD
-            (g.snapshot (g.abilitySourceFor controller srcId?))
-        let g := g.record (GameEvent.resolved g.turnNumber controller n abSnap
-          (sourceId := srcId?) (ability := ab?)
-          (cause := some (.gameRule .abilityFinishedResolving)))
-        if n > 3 then
-          g.logMsg s!"{g.effectSourceName srcId?}'s ability has no effect (resolved {n} times this turn)"
-        else g
-      else g
-    let trigSubj? := g.resolvingAbilityObject?.bind (·.triggerCauseId)
-    let trigSubjs := (g.resolvingAbilityObject?.map (·.triggerCauseIds)).getD #[]
-    let trigCtrl? := g.resolvingAbilityObject?.bind (·.triggerCauseController)
-    let trigCausePlayers := (g.resolvingAbilityObject?.map (·.triggerCausePlayers)).getD #[]
-    let trigSubjCtrl? :=
-      ((trigSubj?.bind g.findObject?).bind fun o =>
-        if o.isOnBattlefield then g.controllerOf o else none)
-      |>.orElse (fun _ => (trigSubj?.bind g.lastKnownBefore?).bind (·.controller))
-      |>.orElse (fun _ => trigCtrl?)
-    let damagedPs : Array PlayerId :=
-      if !trigCausePlayers.isEmpty then trigCausePlayers
-      else match trigCtrl?.orElse (fun _ => g.loggedLastCombatDamagePlayer) with
-        | some p => #[p]
-        | none => #[]
-    let trigPlayers : Array (TriggerPlayerRole × PlayerId) :=
-      (match trigSubjCtrl? with | some p => #[(.controllerOfSubject, p)] | none => #[]) ++
-      (match trigCtrl? with | some p => #[(.actor, p)] | none => #[]) ++
-      (damagedPs.map fun p => (.damagedPlayer, p))
-    let ctx : InterpCtx := {
-      controller
-      sourceId := srcId?
-      sourceSnapshot := srcId?.bind g.lastKnownBefore?
-      targets
-      targetSlots := legalSlots
-      targetSpec := spec
-      triggerSubjectId := trigSubj?
-      triggerSubjectIds := trigSubjs
-      triggerSubjectSnapshot := trigSubj?.bind g.lastKnownBefore?
-      triggerPlayers := trigPlayers
-      chosenX := resolvedX
-      castFromGraveyard
-      kicked
-      giftPromised
-      lastKnownPower
-      lastKnownToughness
-      skippedOptionalSlots := effectiveSkipped
-    }
+    let g := recordNthResolutionIfNeeded g controller srcId? effect.body
+    let ctx := buildUnifiedInterpCtx g controller srcId? targets legalSlots spec
+      resolvedX castFromGraveyard kicked giftPromised lastKnownPower lastKnownToughness
+      effectiveSkipped
     -- Wire `CostSpec.bindVar?` on resolving activated abilities / spells into `stepEnv`.
-    let costBindVar? : Option VarId :=
-      (g.resolvingAbility.bind fun aid =>
-        (g.findObject? aid).bind fun aObj =>
-          aObj.sourceId.bind fun sid =>
-            (g.damageSourceById? sid).bind fun srcObj =>
-              (g.activatedAbilitiesOf srcObj).findSome? fun ab =>
-                if ab.effect == effect then ab.cost.bindVar? else none)
-      |>.orElse fun _ =>
-        g.resolvingSpell.bind fun sid =>
-          (g.findObject? sid).bind fun sObj =>
-            (g.additionalCostsFor sObj (g.baseCard sObj)).findSome? fun ac => ac.cost.bindVar?
+    let costBindVar? := resolveUnifiedCostBindVar? g effect
     g.withContinuationFrame fun g =>
       let g :=
         match costBindVar? with

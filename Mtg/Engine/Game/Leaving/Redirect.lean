@@ -50,6 +50,83 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
   let g := clearPendingAndLocal g extraChanges
   (g.deliverInterpDecline departing?, .none)
 
+@[noinline] private def redirectChooseBoolInterpSelfLeave (g : Game) (p : PlayerId)
+    (clearProp : Array EngineChange) (cost? : Option CostSpec)
+    (guard : BoolChoiceGuard) (isUnlessPays : Bool) (counterSpellId? : Option ObjectId) :
+    Game × Pending :=
+  let g := clearPendingAndLocal g clearProp
+  if isUnlessPays then
+    let g := g.logMsg s!"{g.playerName p} does not pay (CR 800.4f)"
+    match g.topInterp? with
+    | some st =>
+      match st.stack.back? with
+      | some (.unlessPays ..) => (g.deliverInterpDecline (some p), .none)
+      | _ =>
+        match counterSpellId?.bind g.findObject? |>.filter (·.zone == .stack) with
+        | none => (g.deliverInterpDecline (some p), .none)
+        | some o =>
+          if g.controlledBy o p then (g.deliverInterpDecline (some p), .none)
+          else
+            let g := g.withFreshScope fun g =>
+              g.counterStackSpell o.id (controller := some st.ctx.controller)
+            (g, g.pending)
+    | none =>
+      let caster := (g.currentResolvingContext?.bind Prod.snd).getD (g.opponent p)
+      match counterSpellId?.bind g.findObject? |>.filter (·.zone == .stack) with
+      | none => (g, .none)
+      | some o =>
+        if g.controlledBy o p then (g, .none)
+        else
+          let g := g.withFreshScope fun g =>
+            g.counterStackSpell o.id (controller := some caster)
+          (g, g.pending)
+  else
+    let hadDecline := hasDeclineBranchLocal g
+    let g :=
+      if cost?.any (·.hasMana) then
+        g.logMsg s!"{g.playerName p} does not pay (CR 800.4f)"
+      else if let some msg := guard.leaveDeclineMsg? then
+        g.logMsg msg
+      else if hadDecline then
+        g.logMsg s!"{g.playerName p} declines (CR 800.4f)"
+      else g
+    (g.deliverInterpDecline (some p), .none)
+
+@[noinline] private def redirectChooseBoolInterpOtherLeave (g : Game) (p q : PlayerId)
+    (pending : Pending) (cost? : Option CostSpec) (sourceId : Option ObjectId)
+    (guard : BoolChoiceGuard) (isUnlessPays : Bool) (counterSpellId? : Option ObjectId) :
+    Game × Pending :=
+  if isUnlessPays then
+    match counterSpellId? with
+    | some sid =>
+      if !(g.findObject? sid).any (·.zone == .stack) then
+        let g := (clearPendingLocal g).deliverBoolChoice true
+        (g, .none)
+      else (g, pending)
+    | none =>
+      match g.topInterp? with
+      | some st =>
+        if !g.stillInGame st.ctx.controller || interpTargetsAllIllegalLocal g st then
+          ((clearPendingLocal g).deliverBoolChoice true, .none)
+        else (g, pending)
+      | none => (g, pending)
+  else if guard.liveOnBattlefield.any (fun id => !(g.findObject? id).any (·.isOnBattlefield)) then
+    declineAndClearLocal g p q #[] none
+  else if guard.untappedSource?.any (fun sid =>
+      !(g.findObject? sid).any (fun o => o.isOnBattlefield && !o.status.tapped)) then
+    declineAndClearLocal g p q #[] none
+  else if guard.counterOnSource?.any (fun (sid, ck) =>
+      !(g.findObject? sid).any (fun o => o.isOnBattlefield && o.status.counterCount ck > 0)) then
+    declineAndClearLocal g p q #[] none
+  else if guard.liveTarget?.any (fun tgt =>
+      !(g.legalTargetsForSpec q .anyTarget sourceId).contains tgt) then
+    declineAndClearLocal (g.logMsg "The target is no longer legal") p q #[] none
+  else if cost?.isNone && guard.liveOnBattlefield.isEmpty && guard.liveTarget?.isNone &&
+      guard.subjectPlayer?.isNone && g.topInterp?.any (interpTargetsAllIllegalLocal g) then
+    declineAndClearLocal (g.logMsg "The target is no longer legal") p q #[] none
+  else
+    (pruneCollectPlayersLocal g, pending)
+
 @[noinline] private def redirectChooseBoolAfterLeave (g : Game) (p q : PlayerId)
     (choice : ResolutionChoice) (pending : Pending) (abortedProp : Bool)
     (clearProp : Array EngineChange)
@@ -128,74 +205,9 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
         else g.deliverInterpDecline (some p)
       (g, .none)
     else if q == p then
-      let g := clearPendingAndLocal g clearProp
-      if isUnlessPays then
-        let g := g.logMsg s!"{g.playerName p} does not pay (CR 800.4f)"
-        match g.topInterp? with
-        | some st =>
-          match st.stack.back? with
-          | some (.unlessPays ..) => (g.deliverInterpDecline (some p), .none)
-          | _ =>
-            match counterSpellId?.bind g.findObject? |>.filter (·.zone == .stack) with
-            | none => (g.deliverInterpDecline (some p), .none)
-            | some o =>
-              if g.controlledBy o p then (g.deliverInterpDecline (some p), .none)
-              else
-                let g := g.withFreshScope fun g =>
-                  g.counterStackSpell o.id (controller := some st.ctx.controller)
-                (g, g.pending)
-        | none =>
-          let caster := (g.currentResolvingContext?.bind Prod.snd).getD (g.opponent p)
-          match counterSpellId?.bind g.findObject? |>.filter (·.zone == .stack) with
-          | none => (g, .none)
-          | some o =>
-            if g.controlledBy o p then (g, .none)
-            else
-              let g := g.withFreshScope fun g =>
-                g.counterStackSpell o.id (controller := some caster)
-              (g, g.pending)
-      else
-        let hadDecline := hasDeclineBranchLocal g
-        let g :=
-          if cost?.any (·.hasMana) then
-            g.logMsg s!"{g.playerName p} does not pay (CR 800.4f)"
-          else if let some msg := guard.leaveDeclineMsg? then
-            g.logMsg msg
-          else if hadDecline then
-            g.logMsg s!"{g.playerName p} declines (CR 800.4f)"
-          else g
-        (g.deliverInterpDecline (some p), .none)
+      redirectChooseBoolInterpSelfLeave g p clearProp cost? guard isUnlessPays counterSpellId?
     else
-      if isUnlessPays then
-        match counterSpellId? with
-        | some sid =>
-          if !(g.findObject? sid).any (·.zone == .stack) then
-            let g := (clearPendingLocal g).deliverBoolChoice true
-            (g, .none)
-          else (g, pending)
-        | none =>
-          match g.topInterp? with
-          | some st =>
-            if !g.stillInGame st.ctx.controller || interpTargetsAllIllegalLocal g st then
-              ((clearPendingLocal g).deliverBoolChoice true, .none)
-            else (g, pending)
-          | none => (g, pending)
-      else if guard.liveOnBattlefield.any (fun id => !(g.findObject? id).any (·.isOnBattlefield)) then
-        declineAndClearLocal g p q #[] none
-      else if guard.untappedSource?.any (fun sid =>
-          !(g.findObject? sid).any (fun o => o.isOnBattlefield && !o.status.tapped)) then
-        declineAndClearLocal g p q #[] none
-      else if guard.counterOnSource?.any (fun (sid, ck) =>
-          !(g.findObject? sid).any (fun o => o.isOnBattlefield && o.status.counterCount ck > 0)) then
-        declineAndClearLocal g p q #[] none
-      else if guard.liveTarget?.any (fun tgt =>
-          !(g.legalTargetsForSpec q .anyTarget sourceId).contains tgt) then
-        declineAndClearLocal (g.logMsg "The target is no longer legal") p q #[] none
-      else if cost?.isNone && guard.liveOnBattlefield.isEmpty && guard.liveTarget?.isNone &&
-          guard.subjectPlayer?.isNone && g.topInterp?.any (interpTargetsAllIllegalLocal g) then
-        declineAndClearLocal (g.logMsg "The target is no longer legal") p q #[] none
-      else
-        (pruneCollectPlayersLocal g, pending)
+      redirectChooseBoolInterpOtherLeave g p q pending cost? sourceId guard isUnlessPays counterSpellId?
 
 @[noinline] private def redirectChooseObjectsSpecialA (g : Game) (p q : PlayerId)
     (choice : ResolutionChoice) (pending : Pending) (abortedProp : Bool)

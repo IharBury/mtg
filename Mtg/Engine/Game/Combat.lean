@@ -517,6 +517,201 @@ private def recordBatchCombatDamageSlice (evs : Array GameEvent) (bid : BatchId)
                 acc := acc.insert sid (prevAmt + pkt.amount, prevSnap?.orElse (fun _ => some pkt.source))
   return acc
 
+@[noinline] private def dealCombatStepToCreature (g : Game)
+    (dealtBySrc : Std.HashMap ObjectId (Nat × Option EventObject))
+    (combatCause : Option EventCause) (k evBefore : Nat)
+    (srcId tid : ObjectId) (amt : Int) :
+    Game × Std.HashMap ObjectId (Nat × Option EventObject) × Bool :=
+  match (g.findObject? srcId).filter (·.isOnBattlefield),
+      (g.findObject? tid).filter (·.isOnBattlefield) with
+  | some src, some t =>
+    let srcEvent := g.snapshot src
+    let rep := g.replaceDamage amt (src? := some src) (srcEvent? := some srcEvent)
+      (recipientPerm? := some t) (combat := true) (cause := combatCause)
+    if let some (chooser, choices) := rep.choice? then
+      (g.promptChooseReplacement chooser choices (.dealAssignedCombatDamage k), dealtBySrc, true)
+    else
+      let dealtAmt := rep.amount
+      let g := g.markDamageOn t amt
+        s!"{g.name src} deals {dealtAmt} combat damage to {g.name t}"
+        (deathtouch := g.hasDeathtouch src) (combat := true)
+        (source := some srcEvent) (sourceObj := some src)
+        (replaced := some rep) (consumeOrder := true) (cause := rep.cause)
+      let dealtBySrc :=
+        match g.currentBatch with
+        | some (bid, _) => recordBatchCombatDamageSlice g.events bid evBefore g.events.size dealtBySrc
+        | none => dealtBySrc
+      if g.sbaPaused then
+        (g.chainWork (.dealAssignedCombatDamage (k + 1)), dealtBySrc, true)
+      else
+        (g, dealtBySrc, false)
+  | _, _ => (g, dealtBySrc, false)
+
+@[noinline] private def dealCombatStepToPlayerPrevented (g : Game)
+    (src : GameObject) (srcEvent : EventObject) (defn : PlayerId) (defnName : String)
+    (rep : DamageReplacementResult) : Game := Id.run do
+  let mut g := g
+  if rep.preventedAmount > 0 then
+    let prevCause :=
+      g.resolveOptionalCause rep.cause (fallbackSrc := srcEvent.id)
+        (fallbackCtrl := (g.controllerOf src).orElse (fun _ => some defn))
+    g := g.record (GameEvent.damagePrevented g.turnNumber srcEvent (.player defn)
+      rep.preventedAmount prevCause)
+  for (backSrcId?, backCtrl?, backAmt) in rep.dealBackSpecs do
+    if backAmt > 0 then
+      let backObj? := backSrcId?.bind g.damageSourceById?
+      let backSnap? := backSrcId?.bind g.damageSourceEventById?
+      let backName := (backObj?.map g.name).orElse (fun _ => backSnap?.map (·.name)) |>.getD "The source"
+      let backCause := EventCause.oneShotEffect none backSrcId? backCtrl?
+      if let some liveSrc := (g.findObject? src.id).filter (·.isOnBattlefield) then
+        g := g.dealDamageFrom backName liveSrc (Int.ofNat backAmt)
+          (source := backObj?) (sourceSnap := backSnap?) (cause := some backCause)
+  if g.playerProtectedFrom defn (some src) then
+    return g.logMsg s!"combat damage to {defnName} is prevented"
+  else
+    return g.logMsg s!"combat damage from {g.name src} is prevented"
+
+@[noinline] private def dealCombatStepToPlayerDealt (g : Game)
+    (dealtBySrc : Std.HashMap ObjectId (Nat × Option EventObject))
+    (fs : Bool) (evBefore : Nat) (src : GameObject) (srcEvent : EventObject)
+    (defn : PlayerId) (defnName : String) (rep : DamageReplacementResult) :
+    Game × Std.HashMap ObjectId (Nat × Option EventObject) := Id.run do
+  let mut g := g
+  let mut dealtBySrc := dealtBySrc
+  if rep.preventedAmount > 0 then
+    let prevCause :=
+      g.resolveOptionalCause rep.cause (fallbackSrc := srcEvent.id)
+        (fallbackCtrl := (g.controllerOf src).orElse (fun _ => some defn))
+    g := g.record (GameEvent.damagePrevented g.turnNumber srcEvent (.player defn)
+      rep.preventedAmount prevCause)
+  let toPlayer := rep.amount
+  let dealtCause := rep.cause.getD (.turnBased (.dealCombatDamage fs))
+  let hasInf := g.damageSourceHasInfect (some src) srcEvent
+  if toPlayer > 0 then
+    g := g.record (GameEvent.damagedPlayer g.turnNumber srcEvent defn toPlayer.toNat true
+      (cause := dealtCause))
+  if hasInf then
+    if toPlayer > 0 then
+      g := g.record (GameEvent.poisoned g.turnNumber defn toPlayer.toNat
+        (cause := dealtCause))
+      let defnPoison := (g.findPlayer? defn).map (·.poison) |>.getD 0
+      g := g.logMsg s!"{g.name src} deals {toPlayer} combat damage to {defnName} ({defnPoison} poison)"
+  else if g.lifeLocked defn || g.lifeCantChange defn then
+    g := g.logMsg s!"{defnName}'s life total can't change"
+  else
+    if toPlayer > 0 then
+      let (lossAmt, lossCause) := g.replaceLifeLossAmount defn toPlayer.toNat dealtCause
+      g := g.record (GameEvent.life g.turnNumber defn lossAmt false true true
+        (cause := lossCause))
+  if toPlayer > 0 && srcEvent.toxic > 0 then
+    g := g.record (GameEvent.poisoned g.turnNumber defn srcEvent.toxic
+      (cause := dealtCause))
+    g := g.logMsg s!"{defnName} gets {srcEvent.toxic} poison counter(s) (toxic)"
+  if !hasInf && !(g.lifeLocked defn || g.lifeCantChange defn) then
+    let defnLife := (g.findPlayer? defn).map (·.life) |>.getD 0
+    if src.status.blocked then
+      g := g.logMsg
+        s!"{g.name src} tramples for {toPlayer} to {defnName} ({defnLife} life)"
+    else
+      g := g.logMsg
+        s!"{g.name src} deals {toPlayer} combat damage to {defnName} ({defnLife} life)"
+  if let some (bid, _) := g.currentBatch then
+    dealtBySrc := recordBatchCombatDamageSlice g.events bid evBefore g.events.size dealtBySrc
+  return (g, dealtBySrc)
+
+@[noinline] private def dealCombatStepToPlayerOrPw (g : Game)
+    (dealtBySrc : Std.HashMap ObjectId (Nat × Option EventObject))
+    (fs : Bool) (combatCause : Option EventCause) (k evBefore : Nat)
+    (srcId : ObjectId) (amt : Int) :
+    Game × Std.HashMap ObjectId (Nat × Option EventObject) × Bool :=
+  match (g.findObject? srcId).filter (·.isOnBattlefield) with
+  | none => (g, dealtBySrc, false)
+  | some src =>
+    let srcEvent := g.snapshot src
+    let defn := g.defendingPlayerOf src
+    let pwTarget? := src.status.attackingPlaneswalker?
+    if pwTarget?.isSome then
+      -- CR 510.1c / 120.3c: damage to the attacked planeswalker removes loyalty.
+      match pwTarget?.bind g.findObject? with
+      | some pw =>
+        if pw.isOnBattlefield then
+          let rep := g.replaceDamage amt (src? := some src) (srcEvent? := some srcEvent)
+            (recipientPerm? := some pw) (combat := true) (cause := combatCause)
+          if let some (chooser, choices) := rep.choice? then
+            (g.promptChooseReplacement chooser choices (.dealAssignedCombatDamage k), dealtBySrc, true)
+          else
+            let dealtAmt := rep.amount
+            let g := g.markDamageOn pw amt s!"{g.name src} deals {dealtAmt} combat damage to {g.name pw}"
+              (deathtouch := g.hasDeathtouch src) (combat := true)
+              (source := some srcEvent) (sourceObj := some src)
+              (replaced := some rep) (consumeOrder := true) (cause := rep.cause)
+            let dealtBySrc :=
+              match g.currentBatch with
+              | some (bid, _) => recordBatchCombatDamageSlice g.events bid evBefore g.events.size dealtBySrc
+              | none => dealtBySrc
+            if g.sbaPaused then
+              (g.chainWork (.dealAssignedCombatDamage (k + 1)), dealtBySrc, true)
+            else
+              (g, dealtBySrc, false)
+        else (g, dealtBySrc, false)
+      | none => (g, dealtBySrc, false)
+    else if g.isLivingOpponentOf ((g.controllerOf src).getD g.activePlayer) defn then
+      let rep := g.replaceDamage amt (src? := some src) (srcEvent? := some srcEvent)
+        (recipientPlayer? := some defn) (combat := true) (cause := combatCause)
+      if let some (chooser, choices) := rep.choice? then
+        (g.promptChooseReplacement chooser choices (.dealAssignedCombatDamage k), dealtBySrc, true)
+      else
+        let g := g.consumeReplacementOrder rep.applied
+        let g := g.consumeFinitePreventions rep.consumedPreventions (cause := rep.cause)
+        if let some redirObj := rep.redirectedTo?.bind g.findObject? |>.filter (·.isOnBattlefield) then
+          let g := g.markDamageOn redirObj amt
+            s!"{g.name src} deals {rep.amount} combat damage to {g.name redirObj} (redirected)"
+            (deathtouch := g.hasDeathtouch src) (combat := true)
+            (source := some srcEvent) (sourceObj := some src)
+            (replaced := some { rep with redirectedTo? := none }) (consumeOrder := false) (cause := rep.cause)
+          let dealtBySrc :=
+            match g.currentBatch with
+            | some (bid, _) => recordBatchCombatDamageSlice g.events bid evBefore g.events.size dealtBySrc
+            | none => dealtBySrc
+          if g.sbaPaused then
+            (g.chainWork (.dealAssignedCombatDamage (k + 1)), dealtBySrc, true)
+          else
+            (g, dealtBySrc, false)
+        else
+          let defnName := g.playerName defn
+          let g := rep.putCountersOnSource.foldl (fun g (sid, k, cnt) =>
+            if cnt > 0 && (g.findObject? sid).any (·.isOnBattlefield) then
+              let sCtrl := (g.findObject? sid).bind g.controllerOf
+              g.recordPutCounters sid k cnt (byPlayer := sCtrl) (cause := rep.cause)
+            else g) g
+          if rep.prevented then
+            (dealCombatStepToPlayerPrevented g src srcEvent defn defnName rep, dealtBySrc, false)
+          else
+            let (g, dealtBySrc) :=
+              dealCombatStepToPlayerDealt g dealtBySrc fs evBefore src srcEvent defn defnName rep
+            (g, dealtBySrc, false)
+    else (g, dealtBySrc, false)
+
+@[noinline] private def dealCombatStepLifelink (g : Game)
+    (dealtBySrc : Std.HashMap ObjectId (Nat × Option EventObject))
+    (combatCause : Option EventCause) (k : Nat) (srcId : ObjectId) : Game × Bool :=
+  let (totalDealt, lkiSnap?) := dealtBySrc.getD srcId (0, none)
+  if totalDealt > 0 then
+    let lifelinkCtrl? : Option PlayerId :=
+      match (g.findObject? srcId).filter (·.isOnBattlefield) with
+      | some src => if g.hasLifelink src then g.controllerOf src else none
+      | none => lkiSnap?.bind (fun s => if s.hasLifelink then s.controller else none)
+    match lifelinkCtrl? with
+    | some pid =>
+      if g.stillInGame pid then
+        let g := g.gainLife pid totalDealt (cause := combatCause)
+        if g.sbaPaused then
+          (g.chainWork (.dealAssignedCombatDamage (k + 1)), true)
+        else (g, false)
+      else (g, false)
+    | none => (g, false)
+  else (g, false)
+
 /-- Apply assigned combat damage simultaneously (CR 510.2 / 702.15b). -/
 def dealAssignedCombatDamageWith (g : Game) (drain : TrampolineDrain) (startIdx : Nat := 0)
     (isResume : Bool := false) : Game :=
@@ -551,146 +746,21 @@ def dealAssignedCombatDamageWith (g : Game) (drain : TrampolineDrain) (startIdx 
             g := g.logMsg
               s!"{g.name src} is not blocking any creatures and assigns no combat damage (CR 510.1d)"
       | some (.toCreature srcId tid amt) =>
-        if let (some src, some t) :=
-            ((g.findObject? srcId).filter (·.isOnBattlefield),
-             (g.findObject? tid).filter (·.isOnBattlefield)) then
-          let srcEvent := g.snapshot src
-          let rep := g.replaceDamage amt (src? := some src) (srcEvent? := some srcEvent)
-            (recipientPerm? := some t) (combat := true) (cause := combatCause)
-          if let some (chooser, choices) := rep.choice? then
-            return g.promptChooseReplacement chooser choices (.dealAssignedCombatDamage k)
-          let dealtAmt := rep.amount
-          g := g.markDamageOn t amt
-            s!"{g.name src} deals {dealtAmt} combat damage to {g.name t}"
-            (deathtouch := g.hasDeathtouch src) (combat := true)
-            (source := some srcEvent) (sourceObj := some src)
-            (replaced := some rep) (consumeOrder := true) (cause := rep.cause)
-          if let some (bid, _) := g.currentBatch then
-            dealtBySrc := recordBatchCombatDamageSlice g.events bid evBefore g.events.size dealtBySrc
-          if g.sbaPaused then
-            return g.chainWork (.dealAssignedCombatDamage (k + 1))
+        let (g', dealt', stop) :=
+          dealCombatStepToCreature g dealtBySrc combatCause k evBefore srcId tid amt
+        g := g'
+        dealtBySrc := dealt'
+        if stop then return g
       | some (.toPlayerOrPw srcId amt) =>
-        if let some src := (g.findObject? srcId).filter (·.isOnBattlefield) then
-          let srcEvent := g.snapshot src
-          let defn := g.defendingPlayerOf src
-          let pwTarget? := src.status.attackingPlaneswalker?
-          if pwTarget?.isSome then
-            -- CR 510.1c / 120.3c: damage to the attacked planeswalker removes loyalty.
-            match pwTarget?.bind g.findObject? with
-            | some pw =>
-              if pw.isOnBattlefield then
-                let rep := g.replaceDamage amt (src? := some src) (srcEvent? := some srcEvent)
-                  (recipientPerm? := some pw) (combat := true) (cause := combatCause)
-                if let some (chooser, choices) := rep.choice? then
-                  return g.promptChooseReplacement chooser choices (.dealAssignedCombatDamage k)
-                let dealtAmt := rep.amount
-                g := g.markDamageOn pw amt s!"{g.name src} deals {dealtAmt} combat damage to {g.name pw}"
-                  (deathtouch := g.hasDeathtouch src) (combat := true)
-                  (source := some srcEvent) (sourceObj := some src)
-                  (replaced := some rep) (consumeOrder := true) (cause := rep.cause)
-                if let some (bid, _) := g.currentBatch then
-                  dealtBySrc := recordBatchCombatDamageSlice g.events bid evBefore g.events.size dealtBySrc
-                if g.sbaPaused then
-                  return g.chainWork (.dealAssignedCombatDamage (k + 1))
-            | none => pure ()
-          else if g.isLivingOpponentOf ((g.controllerOf src).getD g.activePlayer) defn then
-            let rep := g.replaceDamage amt (src? := some src) (srcEvent? := some srcEvent)
-              (recipientPlayer? := some defn) (combat := true) (cause := combatCause)
-            if let some (chooser, choices) := rep.choice? then
-              return g.promptChooseReplacement chooser choices (.dealAssignedCombatDamage k)
-            g := g.consumeReplacementOrder rep.applied
-            g := g.consumeFinitePreventions rep.consumedPreventions (cause := rep.cause)
-            if let some redirObj := rep.redirectedTo?.bind g.findObject? |>.filter (·.isOnBattlefield) then
-              g := g.markDamageOn redirObj amt
-                s!"{g.name src} deals {rep.amount} combat damage to {g.name redirObj} (redirected)"
-                (deathtouch := g.hasDeathtouch src) (combat := true)
-                (source := some srcEvent) (sourceObj := some src)
-                (replaced := some { rep with redirectedTo? := none }) (consumeOrder := false) (cause := rep.cause)
-              if let some (bid, _) := g.currentBatch then
-                dealtBySrc := recordBatchCombatDamageSlice g.events bid evBefore g.events.size dealtBySrc
-              if g.sbaPaused then
-                return g.chainWork (.dealAssignedCombatDamage (k + 1))
-            else
-            let defnName := g.playerName defn
-            g := rep.putCountersOnSource.foldl (fun g (sid, k, cnt) =>
-              if cnt > 0 && (g.findObject? sid).any (·.isOnBattlefield) then
-                let sCtrl := (g.findObject? sid).bind g.controllerOf
-                g.recordPutCounters sid k cnt (byPlayer := sCtrl) (cause := rep.cause)
-              else g) g
-            if rep.prevented then
-              if rep.preventedAmount > 0 then
-                let prevCause :=
-                  g.resolveOptionalCause rep.cause (fallbackSrc := srcEvent.id)
-                    (fallbackCtrl := (g.controllerOf src).orElse (fun _ => some defn))
-                g := g.record (GameEvent.damagePrevented g.turnNumber srcEvent (.player defn)
-                  rep.preventedAmount prevCause)
-              for (backSrcId?, backCtrl?, backAmt) in rep.dealBackSpecs do
-                if backAmt > 0 then
-                  let backObj? := backSrcId?.bind g.damageSourceById?
-                  let backSnap? := backSrcId?.bind g.damageSourceEventById?
-                  let backName := (backObj?.map g.name).orElse (fun _ => backSnap?.map (·.name)) |>.getD "The source"
-                  let backCause := EventCause.oneShotEffect none backSrcId? backCtrl?
-                  if let some liveSrc := (g.findObject? src.id).filter (·.isOnBattlefield) then
-                    g := g.dealDamageFrom backName liveSrc (Int.ofNat backAmt)
-                      (source := backObj?) (sourceSnap := backSnap?) (cause := some backCause)
-              if g.playerProtectedFrom defn (some src) then
-                g := g.logMsg s!"combat damage to {defnName} is prevented"
-              else
-                g := g.logMsg s!"combat damage from {g.name src} is prevented"
-            else
-              if rep.preventedAmount > 0 then
-                let prevCause :=
-                  g.resolveOptionalCause rep.cause (fallbackSrc := srcEvent.id)
-                    (fallbackCtrl := (g.controllerOf src).orElse (fun _ => some defn))
-                g := g.record (GameEvent.damagePrevented g.turnNumber srcEvent (.player defn)
-                  rep.preventedAmount prevCause)
-              let toPlayer := rep.amount
-              let dealtCause := rep.cause.getD (.turnBased (.dealCombatDamage fs))
-              let hasInf := g.damageSourceHasInfect (some src) srcEvent
-              if toPlayer > 0 then
-                g := g.record (GameEvent.damagedPlayer g.turnNumber srcEvent defn toPlayer.toNat true
-                  (cause := dealtCause))
-              if hasInf then
-                if toPlayer > 0 then
-                  g := g.record (GameEvent.poisoned g.turnNumber defn toPlayer.toNat
-                    (cause := dealtCause))
-                  let defnPoison := (g.findPlayer? defn).map (·.poison) |>.getD 0
-                  g := g.logMsg s!"{g.name src} deals {toPlayer} combat damage to {defnName} ({defnPoison} poison)"
-              else if g.lifeLocked defn || g.lifeCantChange defn then
-                g := g.logMsg s!"{defnName}'s life total can't change"
-              else
-                if toPlayer > 0 then
-                  let (lossAmt, lossCause) := g.replaceLifeLossAmount defn toPlayer.toNat dealtCause
-                  g := g.record (GameEvent.life g.turnNumber defn lossAmt false true true
-                    (cause := lossCause))
-              if toPlayer > 0 && srcEvent.toxic > 0 then
-                g := g.record (GameEvent.poisoned g.turnNumber defn srcEvent.toxic
-                  (cause := dealtCause))
-                g := g.logMsg s!"{defnName} gets {srcEvent.toxic} poison counter(s) (toxic)"
-              if !hasInf && !(g.lifeLocked defn || g.lifeCantChange defn) then
-                let defnLife := (g.findPlayer? defn).map (·.life) |>.getD 0
-                if src.status.blocked then
-                  g := g.logMsg
-                    s!"{g.name src} tramples for {toPlayer} to {defnName} ({defnLife} life)"
-                else
-                  g := g.logMsg
-                    s!"{g.name src} deals {toPlayer} combat damage to {defnName} ({defnLife} life)"
-              if let some (bid, _) := g.currentBatch then
-                dealtBySrc := recordBatchCombatDamageSlice g.events bid evBefore g.events.size dealtBySrc
+        let (g', dealt', stop) :=
+          dealCombatStepToPlayerOrPw g dealtBySrc fs combatCause k evBefore srcId amt
+        g := g'
+        dealtBySrc := dealt'
+        if stop then return g
       | some (.lifelink srcId) =>
-        let (totalDealt, lkiSnap?) := dealtBySrc.getD srcId (0, none)
-        if totalDealt > 0 then
-          let lifelinkCtrl? : Option PlayerId :=
-            match (g.findObject? srcId).filter (·.isOnBattlefield) with
-            | some src => if g.hasLifelink src then g.controllerOf src else none
-            | none => lkiSnap?.bind (fun s => if s.hasLifelink then s.controller else none)
-          match lifelinkCtrl? with
-          | some pid =>
-            if g.stillInGame pid then
-              g := g.gainLife pid totalDealt (cause := combatCause)
-              if g.sbaPaused then
-                return g.chainWork (.dealAssignedCombatDamage (k + 1))
-          | none => pure ()
+        let (g', stop) := dealCombatStepLifelink g dealtBySrc combatCause k srcId
+        g := g'
+        if stop then return g
     g := g.change (.pending .none)
     return g
   if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then

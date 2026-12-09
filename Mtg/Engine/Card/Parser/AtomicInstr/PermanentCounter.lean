@@ -85,15 +85,8 @@ open Mtg.Engine.OracleNorm
               return some (k, v)
     return none
 
-/-- Counter-placement portion of `"put ..."` (runs before `parsePutZoneMove?`). -/
-def parsePutCounters? (hooks : AtomicInstrHooks) (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
+@[noinline] private def parsePutCountersSpecial? (ctx : DiscourseCtx) (ctrPart0 onRest0 : String) :
     Option (Instruction × Bool × DiscourseCtx) := Id.run do
-  let some rest := sl.dropPrefixLow? "put " | return none
-  let rSl := LowerSlice.of rest
-  let counterOnSplit? : Option (String × String) :=
-    if rSl.startsWithLow "the number of " then rSl.splitLastLow? " on "
-    else rSl.splitFirstLow? " on "
-  let some (ctrPart0, onRest0) := counterOnSplit? | return none
   let ctr0Low := lower ctrPart0
   if ctr0Low == "each keyword counter" then
     if let some (dstStr, kwSrcTail) := splitFirstUnquotedCI? onRest0 " for each keyword " then
@@ -121,29 +114,10 @@ def parsePutCounters? (hooks : AtomicInstrHooks) (ctx : DiscourseCtx) (_norm : S
           if let some (dstObj, ctx1) := parseObjWithCtx ctx onRest0 then
             let srcObj := if ctx.isTrigger then ObjectExpr.this else ctx.lastSubject?.getD .this
             return some (.permanent (.modifyCounters (.put k (.counterCount (some k) srcObj)) dstObj), true, ctx1)
-  -- `"for every <N> cards in your graveyard"` (`Recursive Recruitment`)
-  let (onRest1, divEvery?) : String × Option (Nat × ValueExpr) :=
-    match splitFirstUnquotedCI? onRest0 " for every " with
-    | some (a, b) =>
-      let bws := splitWordsRaw b
-      if hbws : bws.size >= 2 then
-        match parseNatWord? bws[0] with
-        | some d =>
-          let rem := String.intercalate " " (bws.extract 1 bws.size).toList
-          let numV :=
-            if lower rem == "cards in your graveyard" then .playerMetric .graveyardSize .you
-            else (parseNounPhrase rem).map (fun np => .aggregate .count .one (.inZones np.filter.zones np.filter.pred)) |>.getD (.const 0)
-          (a, some (d, numV))
-        | none => (onRest0, none)
-      else (onRest0, none)
-    | none => (onRest0, none)
-  let (onRest, eachMult?) :=
-    match splitFirstUnquotedCI? onRest1 " for each " with
-    | some (a, b) =>
-      let aLow := lower a
-      if aLow.endsWith "each of" || aLow.isEmpty then (onRest1, none)
-      else (a, some b)
-    | none => (onRest1, none)
+  return none
+
+@[noinline] private def parsePutCountersCompound? (hooks : AtomicInstrHooks) (ctx : DiscourseCtx)
+    (ctrPart0 onRest0 onRest : String) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
   -- Joven and Chandler: `"put a number of <k> counters equal to <val> on <obj>"`
   if let some (ctrHead, vStr) := splitFirstUnquotedCI? ctrPart0 " equal to " then
     if let some kindPart := dropPrefixCI? ctrHead "a number of " then
@@ -187,7 +161,45 @@ def parsePutCounters? (hooks : AtomicInstrHooks) (ctx : DiscourseCtx) (_norm : S
           .permanent (.modifyCounters (.put k2 v2) obj)
         ], true, { ctx1 with lastSubject? := lastSubj' })
     | _, _ => pure ()
-  if let some (kind, baseCnt) := parsePutCounterSpecWithCtx? ctx ctrPart then
+  return none
+
+/-- Counter-placement portion of `"put ..."` (runs before `parsePutZoneMove?`). -/
+def parsePutCounters? (hooks : AtomicInstrHooks) (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
+    Option (Instruction × Bool × DiscourseCtx) := Id.run do
+  let some rest := sl.dropPrefixLow? "put " | return none
+  let rSl := LowerSlice.of rest
+  let counterOnSplit? : Option (String × String) :=
+    if rSl.startsWithLow "the number of " then rSl.splitLastLow? " on "
+    else rSl.splitFirstLow? " on "
+  let some (ctrPart0, onRest0) := counterOnSplit? | return none
+  if let some res := parsePutCountersSpecial? ctx ctrPart0 onRest0 then
+    return some res
+  -- `"for every <N> cards in your graveyard"` (`Recursive Recruitment`)
+  let (onRest1, divEvery?) : String × Option (Nat × ValueExpr) :=
+    match splitFirstUnquotedCI? onRest0 " for every " with
+    | some (a, b) =>
+      let bws := splitWordsRaw b
+      if hbws : bws.size >= 2 then
+        match parseNatWord? bws[0] with
+        | some d =>
+          let rem := String.intercalate " " (bws.extract 1 bws.size).toList
+          let numV :=
+            if lower rem == "cards in your graveyard" then .playerMetric .graveyardSize .you
+            else (parseNounPhrase rem).map (fun np => .aggregate .count .one (.inZones np.filter.zones np.filter.pred)) |>.getD (.const 0)
+          (a, some (d, numV))
+        | none => (onRest0, none)
+      else (onRest0, none)
+    | none => (onRest0, none)
+  let (onRest, eachMult?) :=
+    match splitFirstUnquotedCI? onRest1 " for each " with
+    | some (a, b) =>
+      let aLow := lower a
+      if aLow.endsWith "each of" || aLow.isEmpty then (onRest1, none)
+      else (a, some b)
+    | none => (onRest1, none)
+  if let some res := parsePutCountersCompound? hooks ctx ctrPart0 onRest0 onRest then
+    return some res
+  if let some (kind, baseCnt) := parsePutCounterSpecWithCtx? ctx ctrPart0 then
     let onTarget := (dropPrefixCI? onRest "each of ").getD onRest
     if let some (obj, ctx1) := parseObjWithCtx ctx onTarget then
       let (finalCnt, ctxOut) := resolvePutCountersCount ctx1 baseCnt divEvery? eachMult?

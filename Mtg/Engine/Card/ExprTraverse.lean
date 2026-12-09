@@ -122,6 +122,42 @@ def foldCastContextPred {α : Type} (f : ExprFold α) (acc : α) (cp : CastConte
     | .sneakPaid _ | .beamMeUpPaid _ | .evokePaid _ | .castFrom _ _ _ | .castDuringYourMainPhase _
     | .hasXInManaCost _ | .additionalCostPaid _ | .beheld _ _ | .castByYouFromOtherThanHand _ => acc
 
+def foldPlayerPredLeaf {α : Type} (_f : ExprFold α) (acc : α) (_p : PlayerPred) : α :=
+  acc
+
+def foldPlayerExprLeaf {α : Type} (f : ExprFold α) (acc : α) : PlayerExpr → α
+  | .stepPlayers v | .stepSecondaryPlayers v => f.onVar v acc
+  | _ => acc
+
+def foldObjectHistoryPredLeaf {α : Type} (_f : ExprFold α) (acc : α) (_h : ObjectHistoryPred) : α :=
+  acc
+
+def foldObjectPredLeaf {α : Type} (f : ExprFold α) (acc : α) : ObjectPred → α
+  | .hasSubtype sr => f.foldSubtypeRef acc sr
+  | .hasColor cr => f.foldColorRef acc cr
+  | .statParity _ pr => f.foldParityRef acc pr
+  | .sameAs r | .otherThan r => f.foldObjectRef acc r
+  | _ => acc
+
+def foldObjectExprLeaf {α : Type} (f : ExprFold α) (acc : α) : ObjectExpr → α
+  | .stepObjects v => f.onVar v acc
+  | _ => acc
+
+def foldValueExprLeaf {α : Type} (f : ExprFold α) (acc : α) : ValueExpr → α
+  | .stepMetric _ v => f.onVar v acc
+  | _ => acc
+
+def valueExprSingleObj? : ValueExpr → Option ObjectExpr
+  | .objectStat _ o | .objectBaseStat _ o | .counterCount _ o | .aggregate _ _ o
+  | .basicLandTypeCount o | .cardTypeCount o | .subtypeCount _ o | .colorCountAmong o
+  | .manaSymbols _ o | .manaSpent o _ | .castCount _ o | .maxSameNameCount o => some o
+  | _ => none
+
+theorem valueExprSingleObj?_sizeOf_lt {ve : ValueExpr} {o : ObjectExpr}
+    (h : valueExprSingleObj? ve = some o) : sizeOf o < sizeOf ve := by
+  cases ve <;> simp only [valueExprSingleObj?, Option.some.injEq, reduceCtorEq] at h
+  all_goals subst h; simp +arith
+
 mutual
 
 def foldPlayerFilter {α : Type} (f : ExprFold α) (acc : α) (pf : PlayerFilter) : α :=
@@ -131,8 +167,6 @@ termination_by sizeOf pf
 
 def foldPlayerPred {α : Type} (f : ExprFold α) (acc : α) (p : PlayerPred) : α :=
   match p with
-  | .any | .hasDesignation _ | .isMonarch | .isActivePlayer
-  | .isDefendingPlayer | .isSeat _ | .thatPlayer | .mostLifeAmongOpponents => acc
   | .all ps | .anyOf ps => f.foldArrayAttach ps acc (fun a p' _ => foldPlayerPred f a p')
   | .not inner => foldPlayerPred f acc inner
   | .metric _ _ rhs => foldValueExpr f acc rhs
@@ -143,6 +177,7 @@ def foldPlayerPred {α : Type} (f : ExprFold α) (acc : α) (p : PlayerPred) : �
     let acc := foldPlayerExpr f acc who
     if f.shortCircuit acc then acc else foldObjectPred f acc pred
   | .matchesExpr who => foldPlayerExpr f acc who
+  | other => f.foldPlayerPredLeaf acc other
 termination_by sizeOf p
 
 def foldPlayerExpr {α : Type} (f : ExprFold α) (acc : α) (pe : PlayerExpr) : α :=
@@ -150,22 +185,20 @@ def foldPlayerExpr {α : Type} (f : ExprFold α) (acc : α) (pe : PlayerExpr) : 
   if f.shortCircuit acc then acc
   else
     match pe with
-    | .you | .activePlayer | .defendingPlayer | .monarch | .target _ | .triggerPlayer _
-    | .enchantedPlayer => acc
-    | .stepPlayers v | .stepSecondaryPlayers v => f.onVar v acc
     | .controllerOf obj | .ownerOf obj => foldObjectExpr f acc obj
     | .matching _ pred => foldPlayerPred f acc pred
     | .chosenBy ch _ flt =>
       let acc := foldPlayerExpr f acc ch
       if f.shortCircuit acc then acc else foldPlayerFilter f acc flt
     | .randomPlayer flt => foldPlayerFilter f acc flt
+    | other => f.foldPlayerExprLeaf acc other
 termination_by sizeOf pe
 
 def foldCombatRolePred {α : Type} (f : ExprFold α) (acc : α) (r : CombatRolePred) : α :=
   match r with
-  | .attacking | .attackingAlone | .blocking | .blocked | .unblocked => acc
   | .attackingPlayer who => foldPlayerExpr f acc who
   | .blockingObject atk => foldObjectExpr f acc atk
+  | _ => acc
 termination_by sizeOf r
 
 def foldObjectOrPlayerExpr {α : Type} (f : ExprFold α) (acc : α) (e : ObjectOrPlayerExpr) : α :=
@@ -203,10 +236,6 @@ termination_by sizeOf zs
 
 def foldObjectHistoryPred {α : Type} (f : ExprFold α) (acc : α) (h : ObjectHistoryPred) : α :=
   match h with
-  | .enteredThisTurn | .enteredFrom _ _ | .attackedThisTurn | .wasDealtDamageThisTurn
-  | .wasDealtDamageByThisThisTurn
-  | .putIntoGraveyardFromBattlefieldThisTurn | .putIntoGraveyardFromAnywhereThisTurn
-  | .putIntoGraveyardFromLibraryThisTurn | .drawnThisTurn | .discardedThisTurn => acc
   | .dealtDamageThisTurn _ rec? _ =>
     match rec? with
     | none => acc
@@ -215,6 +244,7 @@ def foldObjectHistoryPred {α : Type} (f : ExprFold α) (acc : α) (h : ObjectHi
     match byPlayer? with
     | none => acc
     | some p => if f.shortCircuit acc then acc else foldPlayerFilter f acc p
+  | other => f.foldObjectHistoryPredLeaf acc other
 termination_by sizeOf h
 
 def foldObjectPred {α : Type} (f : ExprFold α) (acc : α) (op : ObjectPred) : α :=
@@ -226,21 +256,14 @@ def foldObjectPred {α : Type} (f : ExprFold α) (acc : α) (op : ObjectPred) : 
       match op with
       | .all ps | .any ps => f.foldArrayAttach ps acc (fun a p _ => foldObjectPred f a p)
       | .not p => foldObjectPred f acc p
-      | .hasType _ | .hasSupertype _ | .colorCount _ _ | .named _ | .hasKeyword _
-      | .isToken _ | .isFaceDown _ | .isCopy _ | .isCommander | .isKind _
-      | .tapped _ | .phasedOut _ | .hasDesignation _ | .isModified | .wasCast | .castFrom _
-      | .chosenAnchorIs _ => acc
-      | .hasSubtype sr => f.foldSubtypeRef acc sr
-      | .hasColor cr => f.foldColorRef acc cr
       | .stat _ _ rhs | .counterCount _ _ rhs => foldValueExpr f acc rhs
-      | .statParity _ pr => f.foldParityRef acc pr
       | .combatRole r => foldCombatRolePred f acc r
-      | .sameAs r | .otherThan r => f.foldObjectRef acc r
       | .controlledBy pf | .ownedBy pf | .attachedToPlayer pf => foldPlayerFilter f acc pf
       | .attachedTo host | .shares _ host => foldObjectExpr f acc host
       | .hasAttachment flt => foldObjectFilter f acc flt
       | .targets tgt => foldObjectOrPlayerExpr f acc tgt
       | .history h => foldObjectHistoryPred f acc h
+      | other => f.foldObjectPredLeaf acc other
 termination_by sizeOf op
 
 def foldObjectFilter {α : Type} (f : ExprFold α) (acc : α) (flt : ObjectFilter) : α :=
@@ -255,11 +278,7 @@ def foldObjectExpr {α : Type} (f : ExprFold α) (acc : α) (oe : ObjectExpr) : 
   if f.shortCircuit acc then acc
   else
     match oe with
-    | .this | .target _ | .allTargets | .attachedHost | .triggerSubject | .costPaidObjects
-    | .convokedByThis => acc
-    | .candidate => acc
     | .spellsCastThisTurn who => foldPlayerFilter f acc who
-    | .stepObjects v => f.onVar v acc
     | .targetsOf o | .linkedExile o | .linkedObjects o | .extremum _ _ o =>
       foldObjectExpr f acc o
     | .inZones zs pred =>
@@ -275,29 +294,30 @@ def foldObjectExpr {α : Type} (f : ExprFold α) (acc : α) (oe : ObjectExpr) : 
     | .diff a b =>
       let acc := foldObjectExpr f acc a
       if f.shortCircuit acc then acc else foldObjectExpr f acc b
+    | other => f.foldObjectExprLeaf acc other
 termination_by sizeOf oe
 
 def foldValueExpr {α : Type} (f : ExprFold α) (acc : α) (ve : ValueExpr) : α :=
   let acc := f.onValueExpr ve acc
   if f.shortCircuit acc then acc
   else
-    match ve with
-    | .const _ | .chosenX | .eventAmount | .targetCount | .chosenNumberOnSource => acc
-    | .stepMetric _ v => f.onVar v acc
-    | .objectStat _ o | .objectBaseStat _ o | .counterCount _ o | .aggregate _ _ o | .basicLandTypeCount o
-    | .cardTypeCount o | .subtypeCount _ o | .colorCountAmong o | .manaSymbols _ o
-    | .manaSpent o _ | .castCount _ o | .maxSameNameCount o =>
+    match h : valueExprSingleObj? ve with
+    | some o =>
+      have : sizeOf o < sizeOf ve := valueExprSingleObj?_sizeOf_lt h
       foldObjectExpr f acc o
-    | .playerMetric _ who => foldPlayerExpr f acc who
-    | .maxControlled pf pred =>
-      let acc := foldPlayerFilter f acc pf
-      if f.shortCircuit acc then acc else foldObjectPred f acc pred
-    | .countSacrificedThisTurn who pred _ =>
-      let acc := foldPlayerExpr f acc who
-      if f.shortCircuit acc then acc else foldObjectPred f acc pred
-    | .binary _ a b =>
-      let acc := foldValueExpr f acc a
-      if f.shortCircuit acc then acc else foldValueExpr f acc b
+    | none =>
+      match ve with
+      | .playerMetric _ who => foldPlayerExpr f acc who
+      | .maxControlled pf pred =>
+        let acc := foldPlayerFilter f acc pf
+        if f.shortCircuit acc then acc else foldObjectPred f acc pred
+      | .countSacrificedThisTurn who pred _ =>
+        let acc := foldPlayerExpr f acc who
+        if f.shortCircuit acc then acc else foldObjectPred f acc pred
+      | .binary _ a b =>
+        let acc := foldValueExpr f acc a
+        if f.shortCircuit acc then acc else foldValueExpr f acc b
+      | other => f.foldValueExprLeaf acc other
 termination_by sizeOf ve
 
 end
@@ -325,27 +345,30 @@ def foldEventHistoryPred {α : Type} (f : ExprFold α) (acc : α) (hp : EventHis
       if f.shortCircuit acc then acc else f.foldEventPattern acc pat
     | .nthResolutionThisTurn _ | .optionalOnceUnusedThisTurn | .playerAttackedYouLastTurn => acc
 
+def foldConditionLeaf {α : Type} (f : ExprFold α) (acc : α) : Condition → α
+  | .cmp _ a b =>
+    let acc := f.foldValueExpr acc a
+    if f.shortCircuit acc then acc else f.foldValueExpr acc b
+  | .exists o | .allShare o _ => f.foldObjectExpr acc o
+  | .forAll o p =>
+    let acc := f.foldObjectExpr acc o
+    if f.shortCircuit acc then acc else f.foldObjectPred acc p
+  | .playerPred w p =>
+    let acc := f.foldPlayerExpr acc w
+    if f.shortCircuit acc then acc else f.foldPlayerPred acc p
+  | .castPred cp => f.foldCastContextPred acc cp
+  | .turnHistory hp => f.foldEventHistoryPred acc hp
+  | .stepSucceeded v => f.onVar v acc
+  | _ => acc
+
 def foldCondition {α : Type} (f : ExprFold α) (acc : α) (c : Condition) : α :=
   let acc := f.onCondition c acc
   if f.shortCircuit acc then acc
   else
     match c with
-    | .cmp _ a b =>
-      let acc := f.foldValueExpr acc a
-      if f.shortCircuit acc then acc else f.foldValueExpr acc b
-    | .exists o | .allShare o _ => f.foldObjectExpr acc o
-    | .forAll o p =>
-      let acc := f.foldObjectExpr acc o
-      if f.shortCircuit acc then acc else f.foldObjectPred acc p
-    | .playerPred w p =>
-      let acc := f.foldPlayerExpr acc w
-      if f.shortCircuit acc then acc else f.foldPlayerPred acc p
-    | .castPred cp => f.foldCastContextPred acc cp
-    | .turnHistory hp => f.foldEventHistoryPred acc hp
-    | .stepSucceeded v => f.onVar v acc
-    | .duringStep _ | .duringPhase _ | .beforeFirstCombatAttackers | .isYourTurn | .isNight => acc
     | .all cs | .any cs => f.foldArrayAttach cs acc (fun a c' _ => foldCondition f a c')
     | .not inner => foldCondition f acc inner
+    | other => f.foldConditionLeaf acc other
 termination_by sizeOf c
 
 def foldDurationExpr {α : Type} (f : ExprFold α) (acc : α) : DurationExpr → α
@@ -420,6 +443,49 @@ def mapObjectRef (tr : ExprTransform) (r : ObjectRef) : ObjectRef :=
 def mapCastContextPred (tr : ExprTransform) (cp : CastContextPred) : CastContextPred :=
   cp.mapObjRef tr.mapObjectRef
 
+def mapPlayerExprLeaf (tr : ExprTransform) : PlayerExpr → PlayerExpr
+  | .stepPlayers v => .stepPlayers (tr.onVar v)
+  | .stepSecondaryPlayers v => .stepSecondaryPlayers (tr.onVar v)
+  | other => other
+
+def mapObjectPredLeaf (tr : ExprTransform) : ObjectPred → ObjectPred
+  | .hasSubtype sr => .hasSubtype (tr.mapSubtypeRef sr)
+  | .hasColor cr => .hasColor (tr.mapColorRef cr)
+  | .statParity k pr => .statParity k (tr.mapParityRef pr)
+  | .sameAs r => .sameAs (tr.mapObjectRef r)
+  | .otherThan r => .otherThan (tr.mapObjectRef r)
+  | other => other
+
+def mapObjectExprLeaf (tr : ExprTransform) : ObjectExpr → ObjectExpr
+  | .stepObjects v => .stepObjects (tr.onVar v)
+  | other => other
+
+def mapValueExprLeaf (tr : ExprTransform) : ValueExpr → ValueExpr
+  | .stepMetric m v => .stepMetric m (tr.onVar v)
+  | other => other
+
+def rebuildValueExprSingleObj (ve : ValueExpr) (o' : ObjectExpr) : ValueExpr :=
+  match ve with
+  | .objectStat k _ => .objectStat k o'
+  | .objectBaseStat k _ => .objectBaseStat k o'
+  | .counterCount k? _ => .counterCount k? o'
+  | .aggregate op m _ => .aggregate op m o'
+  | .basicLandTypeCount _ => .basicLandTypeCount o'
+  | .cardTypeCount _ => .cardTypeCount o'
+  | .subtypeCount cat _ => .subtypeCount cat o'
+  | .colorCountAmong _ => .colorCountAmong o'
+  | .manaSymbols col? _ => .manaSymbols col? o'
+  | .manaSpent _ dc => .manaSpent o' dc
+  | .castCount k _ => .castCount k o'
+  | .maxSameNameCount _ => .maxSameNameCount o'
+  | other => other
+
+theorem rebuildValueExprSingleObj_id {ve : ValueExpr} {o : ObjectExpr}
+    (h : ExprFold.valueExprSingleObj? ve = some o) :
+    rebuildValueExprSingleObj ve o = ve := by
+  cases ve <;> simp only [ExprFold.valueExprSingleObj?, Option.some.injEq, reduceCtorEq] at h
+  all_goals subst h; rfl
+
 mutual
 
 def mapPlayerFilter (tr : ExprTransform) (pf : PlayerFilter) : PlayerFilter :=
@@ -430,53 +496,34 @@ termination_by sizeOf pf
 def mapPlayerPred (tr : ExprTransform) (p : PlayerPred) : PlayerPred :=
   let p' :=
     match p with
-    | .any => .any
     | .all ps => .all (ps.attach.map fun ⟨p', _⟩ => mapPlayerPred tr p')
     | .anyOf ps => .anyOf (ps.attach.map fun ⟨p', _⟩ => mapPlayerPred tr p')
     | .not inner => .not (mapPlayerPred tr inner)
-    | .hasDesignation d => .hasDesignation d
-    | .isMonarch => .isMonarch
-    | .isActivePlayer => .isActivePlayer
-    | .isDefendingPlayer => .isDefendingPlayer
     | .metric m op rhs => .metric m op (mapValueExpr tr rhs)
     | .controls flt minC => .controls (mapObjectFilter tr flt) (mapValueExpr tr minC)
     | .controlsMoreThan who pred => .controlsMoreThan (mapPlayerExpr tr who) (mapObjectPred tr pred)
-    | .isSeat idx => .isSeat idx
-    | .thatPlayer => .thatPlayer
     | .matchesExpr who => .matchesExpr (mapPlayerExpr tr who)
-    | .mostLifeAmongOpponents => .mostLifeAmongOpponents
+    | other => other
   tr.onPlayerPred p'
 termination_by sizeOf p
 
 def mapPlayerExpr (tr : ExprTransform) (pe : PlayerExpr) : PlayerExpr :=
   let pe' :=
     match pe with
-    | .you => .you
-    | .activePlayer => .activePlayer
-    | .defendingPlayer => .defendingPlayer
-    | .monarch => .monarch
-    | .target slot => .target slot
     | .controllerOf obj => .controllerOf (mapObjectExpr tr obj)
     | .ownerOf obj => .ownerOf (mapObjectExpr tr obj)
-    | .triggerPlayer role => .triggerPlayer role
-    | .stepPlayers v => .stepPlayers (tr.onVar v)
-    | .stepSecondaryPlayers v => .stepSecondaryPlayers (tr.onVar v)
     | .matching rel pred => .matching rel (mapPlayerPred tr pred)
     | .chosenBy ch cnt flt => .chosenBy (mapPlayerExpr tr ch) cnt (mapPlayerFilter tr flt)
     | .randomPlayer flt => .randomPlayer (mapPlayerFilter tr flt)
-    | .enchantedPlayer => .enchantedPlayer
+    | other => tr.mapPlayerExprLeaf other
   tr.onPlayerExpr pe'
 termination_by sizeOf pe
 
 def mapCombatRolePred (tr : ExprTransform) (r : CombatRolePred) : CombatRolePred :=
   match r with
-  | .attacking => .attacking
   | .attackingPlayer who => .attackingPlayer (mapPlayerExpr tr who)
-  | .attackingAlone => .attackingAlone
-  | .blocking => .blocking
   | .blockingObject atk => .blockingObject (mapObjectExpr tr atk)
-  | .blocked => .blocked
-  | .unblocked => .unblocked
+  | other => other
 termination_by sizeOf r
 
 def mapObjectOrPlayerExpr (tr : ExprTransform) (e : ObjectOrPlayerExpr) : ObjectOrPlayerExpr :=
@@ -508,22 +555,13 @@ termination_by sizeOf zs
 
 def mapObjectHistoryPred (tr : ExprTransform) (h : ObjectHistoryPred) : ObjectHistoryPred :=
   match h with
-  | .enteredThisTurn => .enteredThisTurn
-  | .enteredFrom z yourZ => .enteredFrom z yourZ
-  | .attackedThisTurn => .attackedThisTurn
   | .dealtDamageThisTurn co rec? tto =>
     let rec'? := match rec? with | none => none | some r => some (mapRecipientFilter tr r)
     .dealtDamageThisTurn co rec'? tto
-  | .wasDealtDamageThisTurn => .wasDealtDamageThisTurn
-  | .wasDealtDamageByThisThisTurn => .wasDealtDamageByThisThisTurn
   | .receivedCounterThisTurn k? bp? =>
     let bp'? := match bp? with | none => none | some p => some (mapPlayerFilter tr p)
     .receivedCounterThisTurn k? bp'?
-  | .putIntoGraveyardFromBattlefieldThisTurn => .putIntoGraveyardFromBattlefieldThisTurn
-  | .putIntoGraveyardFromAnywhereThisTurn => .putIntoGraveyardFromAnywhereThisTurn
-  | .putIntoGraveyardFromLibraryThisTurn => .putIntoGraveyardFromLibraryThisTurn
-  | .drawnThisTurn => .drawnThisTurn
-  | .discardedThisTurn => .discardedThisTurn
+  | other => other
 termination_by sizeOf h
 
 def mapObjectPred (tr : ExprTransform) (op : ObjectPred) : ObjectPred :=
@@ -532,28 +570,9 @@ def mapObjectPred (tr : ExprTransform) (op : ObjectPred) : ObjectPred :=
     | .all ps => .all (ps.attach.map fun ⟨p, _⟩ => mapObjectPred tr p)
     | .any ps => .any (ps.attach.map fun ⟨p, _⟩ => mapObjectPred tr p)
     | .not p => .not (mapObjectPred tr p)
-    | .hasType t => .hasType t
-    | .hasSupertype s => .hasSupertype s
-    | .hasSubtype sr => .hasSubtype (tr.mapSubtypeRef sr)
-    | .hasColor cr => .hasColor (tr.mapColorRef cr)
-    | .colorCount cmp n => .colorCount cmp n
-    | .named nr => .named nr
-    | .hasKeyword kw => .hasKeyword kw
     | .stat k cmp rhs => .stat k cmp (mapValueExpr tr rhs)
-    | .statParity k pr => .statParity k (tr.mapParityRef pr)
-    | .isToken v => .isToken v
-    | .isFaceDown v => .isFaceDown v
-    | .isCopy v => .isCopy v
-    | .isCommander => .isCommander
-    | .isKind k => .isKind k
-    | .tapped v => .tapped v
-    | .phasedOut v => .phasedOut v
     | .combatRole r => .combatRole (mapCombatRolePred tr r)
-    | .hasDesignation tag => .hasDesignation tag
-    | .isModified => .isModified
     | .counterCount k? cmp rhs => .counterCount k? cmp (mapValueExpr tr rhs)
-    | .sameAs r => .sameAs (tr.mapObjectRef r)
-    | .otherThan r => .otherThan (tr.mapObjectRef r)
     | .controlledBy pf => .controlledBy (mapPlayerFilter tr pf)
     | .ownedBy pf => .ownedBy (mapPlayerFilter tr pf)
     | .attachedTo host => .attachedTo (mapObjectExpr tr host)
@@ -561,10 +580,8 @@ def mapObjectPred (tr : ExprTransform) (op : ObjectPred) : ObjectPred :=
     | .hasAttachment flt => .hasAttachment (mapObjectFilter tr flt)
     | .targets tgt => .targets (mapObjectOrPlayerExpr tr tgt)
     | .shares ch o => .shares ch (mapObjectExpr tr o)
-    | .wasCast => .wasCast
-    | .castFrom z => .castFrom z
     | .history h => .history (mapObjectHistoryPred tr h)
-    | .chosenAnchorIs anchor => .chosenAnchorIs anchor
+    | other => tr.mapObjectPredLeaf other
   tr.onObjectPred op'
 termination_by sizeOf op
 
@@ -576,18 +593,9 @@ termination_by sizeOf flt
 def mapObjectExpr (tr : ExprTransform) (oe : ObjectExpr) : ObjectExpr :=
   let oe' :=
     match oe with
-    | .this => .this
-    | .target slot => .target slot
-    | .allTargets => .allTargets
-    | .attachedHost => .attachedHost
-    | .triggerSubject => .triggerSubject
     | .targetsOf stackObj => .targetsOf (mapObjectExpr tr stackObj)
-    | .stepObjects v => .stepObjects (tr.onVar v)
     | .linkedExile src => .linkedExile (mapObjectExpr tr src)
     | .linkedObjects src => .linkedObjects (mapObjectExpr tr src)
-    | .costPaidObjects => .costPaidObjects
-    | .convokedByThis => .convokedByThis
-    | .candidate => .candidate
     | .spellsCastThisTurn who => .spellsCastThisTurn (mapPlayerFilter tr who)
     | .inZones zs pred => .inZones (mapZoneSetSpec tr zs) (mapObjectPred tr pred)
     | .topOfLibrary owner cnt => .topOfLibrary (mapPlayerExpr tr owner) (mapValueExpr tr cnt)
@@ -595,35 +603,24 @@ def mapObjectExpr (tr : ExprTransform) (oe : ObjectExpr) : ObjectExpr :=
     | .filter objs pred => .filter (mapObjectExpr tr objs) (mapObjectPred tr pred)
     | .union es => .union (es.attach.map fun ⟨e, _⟩ => mapObjectExpr tr e)
     | .diff a b => .diff (mapObjectExpr tr a) (mapObjectExpr tr b)
+    | other => tr.mapObjectExprLeaf other
   tr.onObjectExpr oe'
 termination_by sizeOf oe
 
 def mapValueExpr (tr : ExprTransform) (ve : ValueExpr) : ValueExpr :=
   let ve' :=
-    match ve with
-    | .const n => .const n
-    | .chosenX => .chosenX
-    | .eventAmount => .eventAmount
-    | .targetCount => .targetCount
-    | .objectStat k obj => .objectStat k (mapObjectExpr tr obj)
-    | .objectBaseStat k obj => .objectBaseStat k (mapObjectExpr tr obj)
-    | .counterCount k? obj => .counterCount k? (mapObjectExpr tr obj)
-    | .aggregate op m objs => .aggregate op m (mapObjectExpr tr objs)
-    | .basicLandTypeCount objs => .basicLandTypeCount (mapObjectExpr tr objs)
-    | .cardTypeCount objs => .cardTypeCount (mapObjectExpr tr objs)
-    | .subtypeCount cat objs => .subtypeCount cat (mapObjectExpr tr objs)
-    | .colorCountAmong objs => .colorCountAmong (mapObjectExpr tr objs)
-    | .playerMetric m who => .playerMetric m (mapPlayerExpr tr who)
-    | .maxControlled pf pred => .maxControlled (mapPlayerFilter tr pf) (mapObjectPred tr pred)
-    | .manaSymbols col? objs => .manaSymbols col? (mapObjectExpr tr objs)
-    | .manaSpent obj dc => .manaSpent (mapObjectExpr tr obj) dc
-    | .castCount k obj => .castCount k (mapObjectExpr tr obj)
-    | .stepMetric m v => .stepMetric m (tr.onVar v)
-    | .chosenNumberOnSource => .chosenNumberOnSource
-    | .countSacrificedThisTurn who pred excl =>
-      .countSacrificedThisTurn (mapPlayerExpr tr who) (mapObjectPred tr pred) excl
-    | .maxSameNameCount objs => .maxSameNameCount (mapObjectExpr tr objs)
-    | .binary op a b => .binary op (mapValueExpr tr a) (mapValueExpr tr b)
+    match h : ExprFold.valueExprSingleObj? ve with
+    | some o =>
+      have : sizeOf o < sizeOf ve := ExprFold.valueExprSingleObj?_sizeOf_lt h
+      rebuildValueExprSingleObj ve (mapObjectExpr tr o)
+    | none =>
+      match ve with
+      | .playerMetric m who => .playerMetric m (mapPlayerExpr tr who)
+      | .maxControlled pf pred => .maxControlled (mapPlayerFilter tr pf) (mapObjectPred tr pred)
+      | .countSacrificedThisTurn who pred excl =>
+        .countSacrificedThisTurn (mapPlayerExpr tr who) (mapObjectPred tr pred) excl
+      | .binary op a b => .binary op (mapValueExpr tr a) (mapValueExpr tr b)
+      | other => tr.mapValueExprLeaf other
   tr.onValueExpr ve'
 termination_by sizeOf ve
 
@@ -669,25 +666,24 @@ def mapEventHistoryPred (tr : ExprTransform) : EventHistoryPred → EventHistory
   | .nthResolutionThisTurn n => .nthResolutionThisTurn n
   | .optionalOnceUnusedThisTurn => .optionalOnceUnusedThisTurn
 
+def mapConditionLeaf (tr : ExprTransform) : Condition → Condition
+  | .cmp op a b => .cmp op (tr.mapValueExpr a) (tr.mapValueExpr b)
+  | .exists o => .exists (tr.mapObjectExpr o)
+  | .forAll o p => .forAll (tr.mapObjectExpr o) (tr.mapObjectPred p)
+  | .allShare o ch => .allShare (tr.mapObjectExpr o) ch
+  | .playerPred w p => .playerPred (tr.mapPlayerExpr w) (tr.mapPlayerPred p)
+  | .castPred cp => .castPred (tr.mapCastContextPred cp)
+  | .turnHistory hp => .turnHistory (tr.mapEventHistoryPred hp)
+  | .stepSucceeded v => .stepSucceeded (tr.onVar v)
+  | other => other
+
 def mapCondition (tr : ExprTransform) (c : Condition) : Condition :=
   let c' :=
     match c with
-    | .cmp op a b => .cmp op (tr.mapValueExpr a) (tr.mapValueExpr b)
-    | .exists o => .exists (tr.mapObjectExpr o)
-    | .forAll o p => .forAll (tr.mapObjectExpr o) (tr.mapObjectPred p)
-    | .allShare o ch => .allShare (tr.mapObjectExpr o) ch
-    | .playerPred w p => .playerPred (tr.mapPlayerExpr w) (tr.mapPlayerPred p)
-    | .castPred cp => .castPred (tr.mapCastContextPred cp)
-    | .turnHistory hp => .turnHistory (tr.mapEventHistoryPred hp)
-    | .stepSucceeded v => .stepSucceeded (tr.onVar v)
-    | .duringStep s => .duringStep s
-    | .duringPhase p => .duringPhase p
-    | .beforeFirstCombatAttackers => .beforeFirstCombatAttackers
-    | .isYourTurn => .isYourTurn
-    | .isNight => .isNight
     | .all cs => .all (cs.attach.map fun ⟨c', _⟩ => mapCondition tr c')
     | .any cs => .any (cs.attach.map fun ⟨c', _⟩ => mapCondition tr c')
     | .not inner => .not (mapCondition tr inner)
+    | other => tr.mapConditionLeaf other
   tr.onCondition c'
 termination_by sizeOf c
 

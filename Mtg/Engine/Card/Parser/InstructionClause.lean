@@ -122,7 +122,7 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
       | other => other
   } : AstTransform).mapInstruction instr
 
-private def parseForEachClause?
+@[noinline] private def parseForEachClause?
     (parseSub : DiscourseCtx → String → Option (Instruction × Bool × DiscourseCtx))
     (ctx : DiscourseCtx) (sl0 : LowerSlice) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
   if let some rest := sl0.dropPrefixLow? "for each " then
@@ -239,7 +239,7 @@ private def parseForEachClause?
           return some (.forEach pf v body, true, ctx2)
   return none
 
-private def parseThenSplitClause?
+@[noinline] private def parseThenSplitClause?
     (parseSub : DiscourseCtx → String → Option (Instruction × Bool × DiscourseCtx))
     (ctx : DiscourseCtx) (sl0 : LowerSlice) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
   if let some (lhs, rhs0) := sl0.splitFirstLow? ", then " then
@@ -290,7 +290,7 @@ private def parseThenSplitClause?
         return some (combined, b2, ctxOut)
   return none
 
-private def parseUnlessClause?
+@[noinline] private def parseUnlessClause?
     (parseSub : DiscourseCtx → String → Option (Instruction × Bool × DiscourseCtx))
     (ctx : DiscourseCtx) (sl0 : LowerSlice) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
   if let some (actStr, unlessTail) := sl0.splitFirstLow? " unless " then
@@ -336,7 +336,7 @@ private def parseUnlessClause?
           return some (.ifCond (.not cond) act .noop, b1, ctx1)
   return none
 
-private def parseIfCondClause?
+@[noinline] private def parseIfCondClause?
     (parseSub : DiscourseCtx → String → Option (Instruction × Bool × DiscourseCtx))
     (ctx : DiscourseCtx) (sl0 : LowerSlice) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
   if let some ifRest := sl0.dropPrefixLow? "if " then
@@ -374,7 +374,7 @@ private def parseIfCondClause?
             return some (.ifCond cond tInstr .noop, tb, ctx2)
   return none
 
-private def parseMayClause?
+@[noinline] private def parseMayClause?
     (parseSub : DiscourseCtx → String → Option (Instruction × Bool × DiscourseCtx))
     (ctx : DiscourseCtx) (sl0 : LowerSlice) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
   if let some mayRest := sl0.dropPrefixLow? "you may " then
@@ -432,7 +432,7 @@ private def parseMayClause?
             return some (.optional who none inner .noop, b, ctx2)
   return none
 
-private def parseCompoundClause?
+@[noinline] private def parseCompoundClause?
     (parseAtom parseSub : DiscourseCtx → String → Option (Instruction × Bool × DiscourseCtx))
     (ctx : DiscourseCtx) (sl0 : LowerSlice) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
   -- Compound `"<A>, <B>, and <C>"`
@@ -494,22 +494,10 @@ private def parseCompoundClause?
             return some (flattenInstrSeq #[i1, i2], b1 || b2, ctx2)
   return none
 
-/-- Parse one single-sentence clause (handling `", where X is ..."`, leading `"Then "`,
-`", then "`, `"unless <player> pays <cost>"`, `"For each ..., ..."`, `"You may ..."`,
-`"If <cond>, ..."`, `"When you do, ..."`, single-sentence search, compound `"A and B"`,
-and atomic instructions). -/
-partial def parseSingleClause (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (raw : String) :
+@[noinline] private def parseSingleClauseSemiAndWhereX?
+    (recParse : DiscourseCtx → String → Option (Instruction × Bool × DiscourseCtx))
+    (ctx : DiscourseCtx) (s0 : String) (sl0 : LowerSlice) :
     Option (Instruction × Bool × DiscourseCtx) := Id.run do
-  let s0 := cleanClause raw
-  if s0.isEmpty then return none
-  let sl0 := LowerSlice.of s0
-  let s0Low := sl0.low
-  let recParse := parseSingleClause qp
-
-  -- Peel optional leading `"Then "` / `"Also "`
-  if let some rest := (sl0.dropPrefixLow? "then ").orElse (fun _ => sl0.dropPrefixLow? "also ") then
-    return recParse ctx rest
-
   -- Scoped multi-step sequence joined by `"; "` (inside `ifCond` / `optional` / `Otherwise`)
   if s0.contains ';' && !sl0.startsWithLow "if " && !sl0.startsWithLow "for each " &&
       !sl0.startsWithLow "when you do, " && !sl0.startsWithLow "if you do, " &&
@@ -571,7 +559,14 @@ partial def parseSingleClause (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (
           else xVal0
         let slots' := substSlotsX xVal ctxVal.slots
         return some (substInstrX xVal instr, bindable, { ctxVal with slots := slots', boundX? := some xVal })
+  return none
 
+@[noinline] private def parseSingleClauseSearchReflSpecial?
+    (qp : QuotedAbilityParsers)
+    (recParse : DiscourseCtx → String → Option (Instruction × Bool × DiscourseCtx))
+    (ctx : DiscourseCtx) (s0 : String) (sl0 : LowerSlice) :
+    Option (Instruction × Bool × DiscourseCtx) := Id.run do
+  let s0Low := sl0.low
   -- Keep `"Put <obj> on top of its owner's library, then shuffle"` and `"Conjure ... library, then shuffle"` atomic
   if (sl0.startsWithLow "put " || sl0.startsWithLow "conjure ") && sl0.endsWithLow "library, then shuffle" then
     if let some res := parseAtomicInstr qp ctx s0 then
@@ -657,6 +652,27 @@ partial def parseSingleClause (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (
       if let some amt := parseValueWithCtx ctx lifePart then
         if let some (altI, bAlt, ctx1) := recParse ctx altStr then
           return some (.unlessPays .you (.ofItem (.payLife amt)) altI, bAlt, ctx1)
+  return none
+
+/-- Parse one single-sentence clause (handling `", where X is ..."`, leading `"Then "`,
+`", then "`, `"unless <player> pays <cost>"`, `"For each ..., ..."`, `"You may ..."`,
+`"If <cond>, ..."`, `"When you do, ..."`, single-sentence search, compound `"A and B"`,
+and atomic instructions). -/
+partial def parseSingleClause (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (raw : String) :
+    Option (Instruction × Bool × DiscourseCtx) := Id.run do
+  let s0 := cleanClause raw
+  if s0.isEmpty then return none
+  let sl0 := LowerSlice.of s0
+  let recParse := parseSingleClause qp
+
+  -- Peel optional leading `"Then "` / `"Also "`
+  if let some rest := (sl0.dropPrefixLow? "then ").orElse (fun _ => sl0.dropPrefixLow? "also ") then
+    return recParse ctx rest
+
+  if let some res := parseSingleClauseSemiAndWhereX? recParse ctx s0 sl0 then
+    return some res
+  if let some res := parseSingleClauseSearchReflSpecial? qp recParse ctx s0 sl0 then
+    return some res
 
   -- `"For each <iter>, <body>"`
   if let some res := parseForEachClause? recParse ctx sl0 then

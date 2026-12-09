@@ -141,6 +141,156 @@ private def markAssimilateLinked (i : Instruction) : Instruction :=
 
 /-! ### Stage-3 Rules Paragraph Classifier -/
 
+@[noinline] private def classifyRulesParaEarly? (c : CardDef) (pre body bLow : String)
+    (lbl? : Option MechanicLabel) : Option (Except String CardDef) := Id.run do
+  -- 1. Redundant basic land mana reminder (`({T}: Add {W}.)` already dropped, handle unparenthesized too)
+  if isRedundantBasicLandManaLine c pre then
+    return some (.ok c)
+
+  -- 1b. Default Aura `Enchant creature` (CR 303.4a — represented by empty `enchantRestriction`)
+  if bLow == "enchant creature" then
+    return some (.ok c)
+
+  -- 2. CR 100.2a `DeckLimit`
+  if let some dl := parseDeckLimitLine? pre then
+    return some (.ok { c with deckLimitOverride := some dl })
+
+  -- 3. Additional cost on spells (`"As an additional cost to cast this spell, ..."`)
+  if bLow.startsWith "as an additional cost to cast " then
+    let norm := replaceCardNameOutsideQuotes body c.name "this spell"
+    if let some ac := parseAdditionalCostSpec norm then
+      return some (.ok (appendAdditionalCost c ac))
+    if let some (addSent, restSent) := pSplitFirstCI? norm ". this spell costs " then
+      if let some ac := parseAdditionalCostSpec addSent then
+        if let some sas := parseStaticAbilityComp ("This spell costs " ++ restSent) c.name then
+          let c' := appendAdditionalCost c ac
+          return some (.ok { c' with staticAbilities := c'.staticAbilities ++ sas })
+
+  -- 4. CR 715.2b Saga chapter line (`"I — ..."`, `"I, II — ..."`)
+  if (parseChapterHeader pre).isSome then
+    return some <| match parseTriggeredAbilityComp pre c.name with
+      | some trs => .ok { c with triggeredAbilities := c.triggeredAbilities ++ trs }
+      | none => .error s!"unrecognized chapter on {c.name}: {pre}"
+
+  -- 4a. CR 720.3a Case `To solve — <condition>` triggered ability
+  if lbl? == some .toSolve then
+    return some <| match parseTriggeredAbilityComp pre c.name with
+      | some trs => .ok { c with triggeredAbilities := c.triggeredAbilities ++ trs }
+      | none => .error s!"unrecognized Case solve condition on {c.name}: {pre}"
+
+  -- 4b. CR 722.2 Station striation (`N+ | [P/T] <abilities>`)
+  if isStationStriationHeader pre then
+    return some <| match parseStaticAbilityComp pre c.name with
+      | some sas => .ok { c with staticAbilities := c.staticAbilities ++ sas }
+      | none => .error s!"unrecognized Oracle line on {c.name}: {pre}"
+
+  -- 5. Equip-with-cost-reduction (`"Equip {3}. This ability costs ..."`)
+  if bLow.startsWith "equip " && !hasTopLevelColon body && body.contains '.' then
+    if let some ab := parseActivatedAbilityComp pre c.name then
+      return some (.ok { c with activatedAbilities := c.activatedAbilities.push ab })
+
+  -- 6. Keyword line (`parseKeywordLine` — includes plain `Equip`, `Equip <Subtype>`,
+  -- `Equip worthy`, `Cycling`, `<Type>cycling`, `Ward`, `Kicker`, `Flashback`, `Gift`,
+  -- `Morph`, `Impending`, `Crew`, `Sneak`, `Affinity`, `Protection`, `Toxic`, etc.)
+  -- Note: must not have a top-level `:` (which denotes an activated ability).
+  if !hasTopLevelColon body && !body.contains '"' then
+    if let some kws := parseKeywordLine body then
+      if !kws.isEmpty then
+        return some (.ok { c with keywords := c.keywords ++ kws })
+  return none
+
+@[noinline] private def classifyRulesParaStep (isSpell : Bool) (c : CardDef)
+    (spellParas : Array String) (para : String) : Except String (CardDef × Array String) := Id.run do
+  let pre := para.trimAscii.copy
+  if pre.isEmpty then return .ok (c, spellParas)
+  let (lbl?, body) := extractLeadingLabel pre
+  let bLow := pLower body
+
+  if let some res := classifyRulesParaEarly? c pre body bLow lbl? then
+    return res.map (·, spellParas)
+
+  -- 7. Top-level unquoted `:` -> Activated ability (loyalty, mana, or general),
+  -- plus any linked trailing `"When that mana is spent ..."` triggered ability (`Path of Ancestry`).
+  if hasTopLevelColon body then
+    let (actText, trailingTrig?) :=
+      match pSplitFirstCI? pre " When that mana is spent " with
+      | some (a, b) => (a, some ("When that mana is spent " ++ b))
+      | none => (pre, none)
+    match parseActivatedAbilityComp actText c.name with
+    | some ab =>
+      let mut c1 := { c with activatedAbilities := c.activatedAbilities.push ab }
+      if let some trigLine := trailingTrig? then
+        match parseTriggeredAbilityComp trigLine c1.name with
+        | some trs => c1 := { c1 with triggeredAbilities := c1.triggeredAbilities ++ trs }
+        | none => return .error s!"unrecognized Oracle line on {c1.name}: {trigLine}"
+      return .ok (c1, spellParas)
+    | none => return .error s!"unrecognized Oracle line on {c.name}: {pre}"
+
+  -- 8. Starts with `When` / `Whenever` / `At` (unless it's a delayed trigger on a spell
+  -- like `"When you next cast ..."` / `"At the beginning of the next end step, ..."`)
+  let isSpellDelayed :=
+    isSpell && (bLow.startsWith "when you next " || bLow.startsWith "at the beginning of the next ")
+  if !isSpellDelayed &&
+      (bLow.startsWith "when " || bLow.startsWith "whenever " || bLow.startsWith "at ") then
+    match parseTriggeredAbilityComp pre c.name with
+    | some trs =>
+      return .ok ({ c with triggeredAbilities := c.triggeredAbilities ++ trs }, spellParas)
+    | none => return .error s!"unrecognized Oracle line on {c.name}: {pre}"
+
+  -- 9. Spell-modifying static abilities on Instants/Sorceries (`"This spell costs..."`,
+  -- `"This spell can't be countered"`, `"You may cast this spell as though it had flash..."`,
+  -- `"You can't cast this spell unless..."`, `"If you control a commander, you may cast this spell without paying its mana cost"`,
+  -- `"<This> can be your commander."`, `"If ~ would be put into a graveyard from anywhere, ..."`)
+  if isSpell then
+    let looksLikeSpellStatic :=
+      bLow.startsWith "this spell costs " ||
+      bLow.startsWith "this spell can't be countered" ||
+      bLow.startsWith "this spell can't be copied" ||
+      bLow.startsWith "you can't cast this spell" ||
+      bLow.startsWith "cast this spell only " ||
+      bLow.startsWith "you may cast this spell as though it had flash" ||
+      bLow.endsWith " can be your commander." ||
+      bLow.endsWith " can be your commander" ||
+      (bLow.contains "you may cast this spell without paying its mana cost") ||
+      (bLow.contains " rather than pay this spell's mana cost") ||
+      (bLow.startsWith "if " && bLow.contains "would be put into a graveyard from anywhere")
+    if looksLikeSpellStatic then
+      if let some sas := parseStaticAbilityComp pre c.name then
+        return .ok ({ c with staticAbilities := c.staticAbilities ++ sas }, spellParas)
+    -- Otherwise accumulate as one-shot spell text!
+    return .ok (c, spellParas.push body)
+
+  -- 9b. Combined exert-as-it-attacks + `"When you do, ..."` paragraph (`Combat Celebrant`, CR 701.43)
+  if !isSpell && (bLow.contains "you may exert it as it attacks. when you do, " ||
+      bLow.contains "you may exert this creature as it attacks. when you do, ") then
+    if let some (exertSent, whenDoRest) := pSplitFirstCI? body ". when you do, " then
+      match parseStaticAbilityComp exertSent c.name,
+            parseTriggeredAbilityComp ("Whenever you exert this creature, " ++ whenDoRest) c.name with
+      | some sas, some trs =>
+        return .ok ({ c with staticAbilities := c.staticAbilities ++ sas,
+                             triggeredAbilities := c.triggeredAbilities ++ trs }, spellParas)
+      | _, _ => pure ()
+
+  -- 9c. Combined first-spell-assist static + `"When you cast that spell, ..."` trigger (`Yume, Chronicler of Valor`)
+  if !isSpell && bLow.startsWith "the first spell you cast during each of your turns has assist. when you cast that spell, " then
+    if let some (statSent, trigRest) := pSplitFirstCI? body ". when you cast that spell, " then
+      match parseStaticAbilityComp statSent c.name,
+            parseTriggeredAbilityComp ("Whenever you cast your first spell during each of your turns, " ++ trigRest) c.name with
+      | some sas, some trs =>
+        return .ok ({ c with staticAbilities := c.staticAbilities ++ sas,
+                             triggeredAbilities := c.triggeredAbilities ++ trs }, spellParas)
+      | _, _ => pure ()
+
+  -- 10. Permanent non-activated/non-triggered paragraph -> Static ability
+  -- (Plane cards may also carry standalone one-shot `{CHAOS}` effects.)
+  match parseStaticAbilityComp pre c.name with
+  | some sas =>
+    return .ok ({ c with staticAbilities := c.staticAbilities ++ sas }, spellParas)
+  | none =>
+    if c.hasType .plane then
+      return .ok (c, spellParas.push body)
+    return .error s!"unrecognized Oracle line on {c.name}: {pre}"
+
 /-- Parse all rules paragraphs of a `CardDef` face using the compositional Stage 2–5
 pipeline. Every paragraph must parse cleanly; unrecognized lines return `.error`. -/
 def parseRulesCompositional (base : CardDef) (rules : List String) : Except String CardDef := Id.run do
@@ -162,165 +312,9 @@ def parseRulesCompositional (base : CardDef) (rules : List String) : Except Stri
       | none => .error s!"unrecognized spell text on {card.name}: {joined}"
 
   for para in paras do
-    let pre := para.trimAscii.copy
-    if pre.isEmpty then continue
-    let (lbl?, body) := extractLeadingLabel pre
-    let bLow := pLower body
-
-    -- 1. Redundant basic land mana reminder (`({T}: Add {W}.)` already dropped, handle unparenthesized too)
-    if isRedundantBasicLandManaLine c pre then
-      continue
-
-    -- 1b. Default Aura `Enchant creature` (CR 303.4a — represented by empty `enchantRestriction`)
-    if bLow == "enchant creature" then
-      continue
-
-    -- 2. CR 100.2a `DeckLimit`
-    if let some dl := parseDeckLimitLine? pre then
-      c := { c with deckLimitOverride := some dl }
-      continue
-
-    -- 3. Additional cost on spells (`"As an additional cost to cast this spell, ..."`)
-    if bLow.startsWith "as an additional cost to cast " then
-      let norm := replaceCardNameOutsideQuotes body c.name "this spell"
-      if let some ac := parseAdditionalCostSpec norm then
-        c := appendAdditionalCost c ac
-        continue
-      if let some (addSent, restSent) := pSplitFirstCI? norm ". this spell costs " then
-        if let some ac := parseAdditionalCostSpec addSent then
-          if let some sas := parseStaticAbilityComp ("This spell costs " ++ restSent) c.name then
-            c := appendAdditionalCost c ac
-            c := { c with staticAbilities := c.staticAbilities ++ sas }
-            continue
-
-    -- 4. CR 715.2b Saga chapter line (`"I — ..."`, `"I, II — ..."`)
-    if (parseChapterHeader pre).isSome then
-      match parseTriggeredAbilityComp pre c.name with
-      | some trs =>
-        c := { c with triggeredAbilities := c.triggeredAbilities ++ trs }
-        continue
-      | none => return .error s!"unrecognized chapter on {c.name}: {pre}"
-
-    -- 4a. CR 720.3a Case `To solve — <condition>` triggered ability
-    if lbl? == some .toSolve then
-      match parseTriggeredAbilityComp pre c.name with
-      | some trs =>
-        c := { c with triggeredAbilities := c.triggeredAbilities ++ trs }
-        continue
-      | none => return .error s!"unrecognized Case solve condition on {c.name}: {pre}"
-
-    -- 4b. CR 722.2 Station striation (`N+ | [P/T] <abilities>`)
-    if isStationStriationHeader pre then
-      match parseStaticAbilityComp pre c.name with
-      | some sas =>
-        c := { c with staticAbilities := c.staticAbilities ++ sas }
-        continue
-      | none => return .error s!"unrecognized Oracle line on {c.name}: {pre}"
-
-    -- 5. Equip-with-cost-reduction (`"Equip {3}. This ability costs ..."`)
-    if bLow.startsWith "equip " && !hasTopLevelColon body && body.contains '.' then
-      if let some ab := parseActivatedAbilityComp pre c.name then
-        c := { c with activatedAbilities := c.activatedAbilities.push ab }
-        continue
-
-    -- 6. Keyword line (`parseKeywordLine` — includes plain `Equip`, `Equip <Subtype>`,
-    -- `Equip worthy`, `Cycling`, `<Type>cycling`, `Ward`, `Kicker`, `Flashback`, `Gift`,
-    -- `Morph`, `Impending`, `Crew`, `Sneak`, `Affinity`, `Protection`, `Toxic`, etc.)
-    -- Note: must not have a top-level `:` (which denotes an activated ability).
-    if !hasTopLevelColon body && !body.contains '"' then
-      if let some kws := parseKeywordLine body then
-        if !kws.isEmpty then
-          c := { c with keywords := c.keywords ++ kws }
-          continue
-
-    -- 7. Top-level unquoted `:` -> Activated ability (loyalty, mana, or general),
-    -- plus any linked trailing `"When that mana is spent ..."` triggered ability (`Path of Ancestry`).
-    if hasTopLevelColon body then
-      let (actText, trailingTrig?) :=
-        match pSplitFirstCI? pre " When that mana is spent " with
-        | some (a, b) => (a, some ("When that mana is spent " ++ b))
-        | none => (pre, none)
-      match parseActivatedAbilityComp actText c.name with
-      | some ab =>
-        c := { c with activatedAbilities := c.activatedAbilities.push ab }
-        if let some trigLine := trailingTrig? then
-          match parseTriggeredAbilityComp trigLine c.name with
-          | some trs => c := { c with triggeredAbilities := c.triggeredAbilities ++ trs }
-          | none => return .error s!"unrecognized Oracle line on {c.name}: {trigLine}"
-        continue
-      | none => return .error s!"unrecognized Oracle line on {c.name}: {pre}"
-
-    -- 8. Starts with `When` / `Whenever` / `At` (unless it's a delayed trigger on a spell
-    -- like `"When you next cast ..."` / `"At the beginning of the next end step, ..."`)
-    let isSpellDelayed :=
-      isSpell && (bLow.startsWith "when you next " || bLow.startsWith "at the beginning of the next ")
-    if !isSpellDelayed &&
-        (bLow.startsWith "when " || bLow.startsWith "whenever " || bLow.startsWith "at ") then
-      match parseTriggeredAbilityComp pre c.name with
-      | some trs =>
-        c := { c with triggeredAbilities := c.triggeredAbilities ++ trs }
-        continue
-      | none => return .error s!"unrecognized Oracle line on {c.name}: {pre}"
-
-    -- 9. Spell-modifying static abilities on Instants/Sorceries (`"This spell costs..."`,
-    -- `"This spell can't be countered"`, `"You may cast this spell as though it had flash..."`,
-    -- `"You can't cast this spell unless..."`, `"If you control a commander, you may cast this spell without paying its mana cost"`,
-    -- `"<This> can be your commander."`, `"If ~ would be put into a graveyard from anywhere, ..."`)
-    if isSpell then
-      let looksLikeSpellStatic :=
-        bLow.startsWith "this spell costs " ||
-        bLow.startsWith "this spell can't be countered" ||
-        bLow.startsWith "this spell can't be copied" ||
-        bLow.startsWith "you can't cast this spell" ||
-        bLow.startsWith "cast this spell only " ||
-        bLow.startsWith "you may cast this spell as though it had flash" ||
-        bLow.endsWith " can be your commander." ||
-        bLow.endsWith " can be your commander" ||
-        (bLow.contains "you may cast this spell without paying its mana cost") ||
-        (bLow.contains " rather than pay this spell's mana cost") ||
-        (bLow.startsWith "if " && bLow.contains "would be put into a graveyard from anywhere")
-      if looksLikeSpellStatic then
-        if let some sas := parseStaticAbilityComp pre c.name then
-          c := { c with staticAbilities := c.staticAbilities ++ sas }
-          continue
-      -- Otherwise accumulate as one-shot spell text!
-      spellParas := spellParas.push body
-      continue
-
-    -- 9b. Combined exert-as-it-attacks + `"When you do, ..."` paragraph (`Combat Celebrant`, CR 701.43)
-    if !isSpell && (bLow.contains "you may exert it as it attacks. when you do, " ||
-        bLow.contains "you may exert this creature as it attacks. when you do, ") then
-      if let some (exertSent, whenDoRest) := pSplitFirstCI? body ". when you do, " then
-        match parseStaticAbilityComp exertSent c.name,
-              parseTriggeredAbilityComp ("Whenever you exert this creature, " ++ whenDoRest) c.name with
-        | some sas, some trs =>
-          c := { c with staticAbilities := c.staticAbilities ++ sas,
-                        triggeredAbilities := c.triggeredAbilities ++ trs }
-          continue
-        | _, _ => pure ()
-
-    -- 9c. Combined first-spell-assist static + `"When you cast that spell, ..."` trigger (`Yume, Chronicler of Valor`)
-    if !isSpell && bLow.startsWith "the first spell you cast during each of your turns has assist. when you cast that spell, " then
-      if let some (statSent, trigRest) := pSplitFirstCI? body ". when you cast that spell, " then
-        match parseStaticAbilityComp statSent c.name,
-              parseTriggeredAbilityComp ("Whenever you cast your first spell during each of your turns, " ++ trigRest) c.name with
-        | some sas, some trs =>
-          c := { c with staticAbilities := c.staticAbilities ++ sas,
-                        triggeredAbilities := c.triggeredAbilities ++ trs }
-          continue
-        | _, _ => pure ()
-
-    -- 10. Permanent non-activated/non-triggered paragraph -> Static ability
-    -- (Plane cards may also carry standalone one-shot `{CHAOS}` effects.)
-    match parseStaticAbilityComp pre c.name with
-    | some sas =>
-      c := { c with staticAbilities := c.staticAbilities ++ sas }
-      continue
-    | none =>
-      if c.hasType .plane then
-        spellParas := spellParas.push body
-        continue
-      return .error s!"unrecognized Oracle line on {c.name}: {pre}"
+    match classifyRulesParaStep isSpell c spellParas para with
+    | .ok (c', sp') => c := c'; spellParas := sp'
+    | .error err => return .error err
 
   match flushSpell c spellParas with
   | .error e => return .error e

@@ -74,36 +74,24 @@ theorem id_mapCounterCostTarget (c : CounterCostTarget) :
     ({} : AstTransform).mapCounterCostTarget c = c := by
   cases c <;> simp [mapCounterCostTarget, ExprTransform.id_mapObjectPred]
 
+private theorem id_mapCostItemLeaf (item : CostItem) :
+    ({} : AstTransform).mapCostItemLeaf item = item := by
+  cases item <;> simp [mapCostItemLeaf, id_mapCostCountSpec, ExprTransform.id_mapObjectPred,
+    ExprTransform.id_mapValueExpr, id_mapSelfOrFilter, id_mapDiscardCostTarget,
+    ExprTransform.id_mapZoneSetSpec, id_mapCounterCostTarget, ExprTransform.id_mapPlayerExpr]
+
 mutual
 
 theorem id_mapCostItem (item : CostItem) : ({} : AstTransform).mapCostItem item = item := by
-  match item with
-  | .mana _ | .loyalty _ | .tapSelf | .untapSelf | .payAnyLife | .behold _ | .forage => unfold mapCostItem; rfl
-  | .tapObjects cnt flt | .reveal cnt flt =>
-    unfold mapCostItem; rw [id_mapCostCountSpec cnt, ExprTransform.id_mapObjectPred flt]
-  | .payLife amt | .waterbend amt =>
-    unfold mapCostItem; rw [ExprTransform.id_mapValueExpr amt]
-  | .sacrifice cnt what | .removeCounters cnt _ what | .returnToHand cnt what =>
-    unfold mapCostItem; rw [id_mapCostCountSpec cnt, id_mapSelfOrFilter what]
-  | .discard cnt what =>
-    unfold mapCostItem; rw [id_mapCostCountSpec cnt, id_mapDiscardCostTarget what]
-  | .exile cnt zs what _ | .putOnLibrary cnt zs what _ =>
-    unfold mapCostItem
-    rw [id_mapCostCountSpec cnt, ExprTransform.id_mapZoneSetSpec zs, id_mapSelfOrFilter what]
-  | .putCounters cnt _ tgt =>
-    unfold mapCostItem; rw [ExprTransform.id_mapValueExpr cnt, id_mapCounterCostTarget tgt]
-  | .unattach cnt pred host =>
-    unfold mapCostItem
-    rw [id_mapCostCountSpec cnt, ExprTransform.id_mapObjectPred pred, id_mapSelfOrFilter host]
-  | .havePlayerDraw who cnt | .havePlayerGainLife who cnt =>
-    unfold mapCostItem; rw [ExprTransform.id_mapPlayerExpr who, ExprTransform.id_mapValueExpr cnt]
-  | .or choices =>
-    unfold mapCostItem
+  unfold mapCostItem
+  split
+  · rename_i choices
     rw [array_attach_map_id]
     intro c hc
     have : sizeOf c < sizeOf (CostItem.or choices) := by
       have := Array.sizeOf_lt_of_mem hc; simp only [CostItem.or.sizeOf_spec]; omega
     exact id_mapCostSpec c
+  · exact id_mapCostItemLeaf _
 termination_by sizeOf item
 
 theorem id_mapCostSpec (cs : CostSpec) : ({} : AstTransform).mapCostSpec cs = cs := by
@@ -215,27 +203,21 @@ theorem id_mapTargetSubjectFilter (t : TargetSubjectFilter) :
     ({} : AstTransform).mapTargetSubjectFilter t = t := by
   cases t <;> simp [mapTargetSubjectFilter, ExprTransform.id_mapObjectPred]
 
+private theorem id_mapTriggerPatternLeaf (tp : TriggerPattern) :
+    ({} : AstTransform).mapTriggerPatternLeaf tp = tp := by
+  cases tp <;> simp [mapTriggerPatternLeaf, ExprTransform.id_mapObjectPred, id_mapZoneEndpointSpec,
+    ExprTransform.id_mapPlayerFilter, id_mapAttackTargetFilter, ExprTransform.id_mapRecipientFilter,
+    id_mapTargetSubjectFilter, id_mapTurnOwnerSpec, ExprTransform.id_mapCondition,
+    option_map_id_of ExprTransform.id_mapPlayerFilter,
+    option_map_id_of ExprTransform.id_mapRecipientFilter]
+
 theorem id_mapTriggerPattern (tp : TriggerPattern) :
     ({} : AstTransform).mapTriggerPattern tp = tp := by
-  match tp with
-  | .whenCond inner c =>
-    unfold mapTriggerPattern; rw [id_mapTriggerPattern inner, ExprTransform.id_mapCondition c]
-  | .or a b =>
-    unfold mapTriggerPattern; rw [id_mapTriggerPattern a, id_mapTriggerPattern b]
-  | .zoneChange .. | .createTokens .. | .sacrifice .. | .drawCard .. | .discard ..
-  | .becomesTapped .. | .becomesUntapped .. | .phasesOut .. | .becomesUnattached ..
-  | .controlLost .. | .putCounters .. | .lastCounterRemoved .. | .championed ..
-  | .attacks .. | .attackersUnblocked .. | .blocks .. | .becomesBlocked .. | .connives ..
-  | .exerts .. | .damageDealt .. | .gainLife .. | .loseLife .. | .castSpell ..
-  | .copySpell .. | .playLand ..
-  | .activateAbility .. | .becomesTarget .. | .spellCountered .. | .playerAction ..
-  | .stepBegins .. | .stackObjectResolves .. | .abilityTriggers .. | .stateCondition .. =>
-    simp [mapTriggerPattern, ExprTransform.id_mapObjectPred, id_mapZoneEndpointSpec,
-      ExprTransform.id_mapPlayerFilter, id_mapAttackTargetFilter, ExprTransform.id_mapRecipientFilter,
-      id_mapTargetSubjectFilter, id_mapTurnOwnerSpec, ExprTransform.id_mapCondition,
-      option_map_id_of ExprTransform.id_mapPlayerFilter,
-      option_map_id_of ExprTransform.id_mapRecipientFilter]
-termination_by sizeOf tp
+  unfold mapTriggerPattern
+  split
+  · rename_i inner c; rw [id_mapTriggerPattern inner, ExprTransform.id_mapCondition c]
+  · rename_i a b; rw [id_mapTriggerPattern a, id_mapTriggerPattern b]
+  · exact id_mapTriggerPatternLeaf _
 
 theorem id_mapActivationMechanicTag (t : ActivationMechanicTag) :
     ({} : AstTransform).mapActivationMechanicTag t = t := by
@@ -463,6 +445,32 @@ theorem id_mapForEachSpec (fe : ForEachSpec) : ({} : AstTransform).mapForEachSpe
     ExprTransform.id_mapPlayerExpr, ExprTransform.id_mapObjectExpr, ExprTransform.id_mapValueExpr,
     id_mapExprCountRange]
 
+private theorem id_mapCopyModificationLeaf (cm : CopyModification) :
+    ({} : AstTransform).mapCopyModificationLeaf cm = cm := by
+  cases cm <;> simp [mapCopyModificationLeaf, array_map_id_of id_mapKeywordAbility, id_mapKeywordAbility]
+
+private theorem id_mapStaticReplacementSpecLeaf (sr : StaticReplacementSpec) :
+    ({} : AstTransform).mapStaticReplacementSpecLeaf sr = sr := by
+  cases sr <;> simp [mapStaticReplacementSpecLeaf, id_mapStaticSubject,
+    option_map_id_of ExprTransform.id_mapCondition, id_mapCostSpec,
+    ExprTransform.id_mapObjectFilter, ExprTransform.id_mapValueExpr,
+    ExprTransform.id_mapPlayerFilter, option_map_id_of ExprTransform.id_mapPlayerFilter,
+    option_map_id_of ExprTransform.id_mapValueExpr, option_map_id_of ExprTransform.id_mapObjectPred,
+    ExprTransform.id_mapRecipientFilter, ExprTransform.id_mapObjectExpr]
+
+private theorem id_mapInstructionLeaf (instr : Instruction) :
+    ({} : AstTransform).mapInstructionLeaf instr = instr := by
+  cases instr <;> simp [mapInstructionLeaf, ExprTransform.id_mapObjectExpr, id_mapDestZoneSpec,
+    id_mapMoveMods, id_mapPermanentOp, id_mapDamageOp, id_mapLifeOp, id_mapPlayerOp,
+    id_mapTurnOp, id_mapStackOp]
+
+private theorem id_mapContinuousModificationLeaf (cm : ContinuousModification) :
+    ({} : AstTransform).mapContinuousModificationLeaf cm = cm := by
+  cases cm <;> simp [mapContinuousModificationLeaf, array_map_id_of id_mapKeywordAbility,
+    ExprTransform.id_mapObjectFilter, id_mapTargetSlot,
+    option_map_id_of ExprTransform.id_mapValueExpr, ExprTransform.id_mapValueExpr,
+    ExprTransform.id_mapPlayerExpr, ExprTransform.id_mapObjectExpr, id_mapRuleModification]
+
 mutual
 
 theorem id_mapGrantedAbility (ga : GrantedAbility) :
@@ -491,21 +499,15 @@ termination_by sizeOf cs
 
 theorem id_mapCopyModification (cm : CopyModification) :
     ({} : AstTransform).mapCopyModification cm = cm := by
-  match cm with
-  | .setName _ | .setBasePT _ _ | .setHalfOriginalPT _ | .addSupertypes _ | .addTypes _
-  | .addSubtypes _ | .replaceCreatureSubtypes _ | .addColors _ | .removeSupertype _
-  | .keepSelfAbility => unfold mapCopyModification; rfl
-  | .addKeywords ks =>
-    unfold mapCopyModification; rw [array_map_id_of id_mapKeywordAbility]
-  | .addKeywordIfMissing _ kw =>
-    unfold mapCopyModification; rw [id_mapKeywordAbility kw]
-  | .addAbilities abs =>
-    unfold mapCopyModification
+  unfold mapCopyModification
+  split
+  · rename_i abs
     rw [array_attach_map_id]
     intro ga hga
     have : sizeOf ga < sizeOf (CopyModification.addAbilities abs) := by
       have := Array.sizeOf_lt_of_mem hga; simp only [CopyModification.addAbilities.sizeOf_spec]; omega
     exact id_mapGrantedAbility ga
+  · exact id_mapCopyModificationLeaf _
 termination_by sizeOf cm
 
 theorem id_mapTokenSpec (ts : TokenSpec) : ({} : AstTransform).mapTokenSpec ts = ts := by
@@ -523,9 +525,9 @@ termination_by sizeOf ts
 
 theorem id_mapStaticReplacementSpec (sr : StaticReplacementSpec) :
     ({} : AstTransform).mapStaticReplacementSpec sr = sr := by
-  match sr with
-  | .asEntersMayCopy flt dur mods cc ecIf =>
-    unfold mapStaticReplacementSpec
+  unfold mapStaticReplacementSpec
+  split
+  · rename_i flt dur mods cc ecIf
     rw [ExprTransform.id_mapObjectFilter flt, ExprTransform.id_mapDurationExpr dur,
         array_map_id_of (f := fun (p : ObjectPred × CounterKind × ValueExpr) =>
           (({} : ExprTransform).mapObjectPred p.1, p.2.1, ({} : ExprTransform).mapValueExpr p.2.2))
@@ -535,42 +537,22 @@ theorem id_mapStaticReplacementSpec (sr : StaticReplacementSpec) :
     have : sizeOf m < sizeOf (StaticReplacementSpec.asEntersMayCopy flt dur mods cc ecIf) := by
       have := Array.sizeOf_lt_of_mem hm; simp only [StaticReplacementSpec.asEntersMayCopy.sizeOf_spec]; omega
     exact id_mapCopyModification m
-  | .exileInsteadOfDying sc tok? =>
-    unfold mapStaticReplacementSpec
+  · rename_i sc tok?
     rw [ExprTransform.id_mapObjectFilter sc]
-    match tok? with
+    cases tok? with
     | none => rfl
     | some tok => dsimp only [id]; rw [id_mapTokenSpec tok]
-  | .extraTokenWith w tp tok n =>
-    unfold mapStaticReplacementSpec
+  · rename_i w tp tok _
     rw [ExprTransform.id_mapPlayerFilter w, ExprTransform.id_mapObjectPred tp, id_mapTokenSpec tok]
-  | .replaceTokens w tp tok opt =>
-    unfold mapStaticReplacementSpec
+  · rename_i w tp tok _
     rw [ExprTransform.id_mapPlayerFilter w, ExprTransform.id_mapObjectPred tp, id_mapTokenSpec tok]
-  | .all specs =>
-    unfold mapStaticReplacementSpec
+  · rename_i specs
     rw [array_attach_map_id]
     intro s hs
     have : sizeOf s < sizeOf (StaticReplacementSpec.all specs) := by
       have := Array.sizeOf_lt_of_mem hs; simp only [StaticReplacementSpec.all.sizeOf_spec]; omega
     exact id_mapStaticReplacementSpec s
-  | .entersTapped .. | .entersTappedUnlessPay .. | .entersUntapped ..
-  | .entersTappedAndAttacking .. | .entersWithCounters .. | .entersWithDesignation ..
-  | .asEntersChoose .. | .saveFromDestroyRemoveCounters .. | .multiplyTokens ..
-  | .extraDraw .. | .extraDrawOnConnive .. | .modifyCountersPut .. | .preventDamage ..
-  | .preventDamageToPlayer .. | .redirectDamage .. | .modifyDamage .. | .healOtherDamageWhenDealt ..
-  | .unspentManaBecomesColorless .. | .exileOnLeaveStack
-  | .entersTappedAndAttackingSameDefender | .modifyLifeGain .. | .modifyLifeLoss ..
-  | .replaceDrawWithRevealUntil .. | .modifyMill ..
-  | .redirectDraw .. | .shuffleIntoLibraryInsteadOfGraveyard ..
-  | .exileInsteadOfGraveyard .. | .discardToLibraryTop .. | .winOnEmptyLibraryDraw ..
-  | .exileFoundWhileSearching .. =>
-    simp [mapStaticReplacementSpec, id_mapStaticSubject,
-      option_map_id_of ExprTransform.id_mapCondition, id_mapCostSpec,
-      ExprTransform.id_mapObjectFilter, ExprTransform.id_mapValueExpr,
-      ExprTransform.id_mapPlayerFilter, option_map_id_of ExprTransform.id_mapPlayerFilter,
-      option_map_id_of ExprTransform.id_mapValueExpr, option_map_id_of ExprTransform.id_mapObjectPred,
-      ExprTransform.id_mapRecipientFilter, ExprTransform.id_mapObjectExpr]
+  · exact id_mapStaticReplacementSpecLeaf _
 termination_by sizeOf sr
 
 theorem id_mapEmblemSpec (e : EmblemSpec) : ({} : AstTransform).mapEmblemSpec e = e := by
@@ -655,46 +637,30 @@ termination_by sizeOf op
 
 theorem id_mapInstruction (instr : Instruction) :
     ({} : AstTransform).mapInstruction instr = instr := by
-  match instr with
-  | .moveZone objs dest _ mods =>
-    unfold mapInstruction; dsimp only [id]
-    rw [ExprTransform.id_mapObjectExpr objs, id_mapDestZoneSpec dest, id_mapMoveMods mods]
-  | .create op => unfold mapInstruction; dsimp only [id]; rw [id_mapCreateOp op]
-  | .permanent op => unfold mapInstruction; dsimp only [id]; rw [id_mapPermanentOp op]
-  | .damage op => unfold mapInstruction; dsimp only [id]; rw [id_mapDamageOp op]
-  | .life op => unfold mapInstruction; dsimp only [id]; rw [id_mapLifeOp op]
-  | .player op => unfold mapInstruction; dsimp only [id]; rw [id_mapPlayerOp op]
-  | .turn op => unfold mapInstruction; dsimp only [id]; rw [id_mapTurnOp op]
-  | .stack op => unfold mapInstruction; dsimp only [id]; rw [id_mapStackOp op]
-  | .installEffect op => unfold mapInstruction; dsimp only [id]; rw [id_mapInstallEffectOp op]
-  | .queueReflexiveTrigger ab => unfold mapInstruction; dsimp only [id]; rw [id_mapTriggeredAbility ab]
-  | .noop => unfold mapInstruction; rfl
-  | .seq steps =>
-    unfold mapInstruction; dsimp only [id]
+  unfold mapInstruction; dsimp only [id]
+  split
+  · rename_i op; rw [id_mapCreateOp op]
+  · rename_i op; rw [id_mapInstallEffectOp op]
+  · rename_i ab; rw [id_mapTriggeredAbility ab]
+  · rename_i steps
     rw [array_attach_map_id]
     intro s hs
     have : sizeOf s < sizeOf (Instruction.seq steps) := by
       have := Array.sizeOf_lt_of_mem hs; simp only [Instruction.seq.sizeOf_spec]; omega
     exact id_mapInstruction s
-  | .bind _ step cont =>
-    unfold mapInstruction; dsimp only [id]; rw [id_mapInstruction step, id_mapInstruction cont]
-  | .ifCond cond t e =>
-    unfold mapInstruction; dsimp only [id]
+  · rename_i _ step cont; rw [id_mapInstruction step, id_mapInstruction cont]
+  · rename_i cond t e
     rw [ExprTransform.id_mapCondition cond, id_mapInstruction t, id_mapInstruction e]
-  | .optional who cost? y n _ =>
-    unfold mapInstruction; dsimp only [id]
+  · rename_i who cost? y n _
     rw [ExprTransform.id_mapPlayerExpr who, option_map_id_of id_mapCostSpec,
         id_mapInstruction y, id_mapInstruction n]
-  | .unlessPays payer cost u =>
-    unfold mapInstruction; dsimp only [id]
+  · rename_i payer cost u
     rw [ExprTransform.id_mapPlayerExpr payer, id_mapCostSpec cost, id_mapInstruction u]
-  | .chooseModes spec => unfold mapInstruction; dsimp only [id]; rw [id_mapModalSpec spec]
-  | .forEach iter _ body =>
-    unfold mapInstruction; dsimp only [id]; rw [id_mapForEachSpec iter, id_mapInstruction body]
-  | .repeatWhile cond _ step =>
-    unfold mapInstruction; dsimp only [id]; rw [ExprTransform.id_mapCondition cond, id_mapInstruction step]
-  | .councilsDilemma _ _ _ onA onB =>
-    unfold mapInstruction; dsimp only [id]; rw [id_mapInstruction onA, id_mapInstruction onB]
+  · rename_i spec; rw [id_mapModalSpec spec]
+  · rename_i iter _ body; rw [id_mapForEachSpec iter, id_mapInstruction body]
+  · rename_i cond _ step; rw [ExprTransform.id_mapCondition cond, id_mapInstruction step]
+  · rename_i _ _ _ onA onB; rw [id_mapInstruction onA, id_mapInstruction onB]
+  · exact id_mapInstructionLeaf _
 termination_by sizeOf instr
 
 theorem id_mapEffect (eff : Effect) : ({} : AstTransform).mapEffect eff = eff := by
@@ -724,64 +690,39 @@ termination_by sizeOf ab
 
 theorem id_mapContinuousModification (cm : ContinuousModification) :
     ({} : AstTransform).mapContinuousModification cm = cm := by
-  match cm with
-  | .modifyTypes _ | .addAllCreatureTypes | .addChosenCreatureType | .modifyColors _
-  | .loseAllAbilities | .switchPT | .doublePT => unfold mapContinuousModification; rfl
-  | .grantKeywords ks =>
-    unfold mapContinuousModification; dsimp only [id]; rw [array_map_id_of id_mapKeywordAbility]
-  | .loseKeywords ks =>
-    unfold mapContinuousModification; dsimp only [id]; rw [array_map_id_of id_mapKeywordAbility]
-  | .grantActivated abs =>
-    unfold mapContinuousModification; dsimp only [id]
+  unfold mapContinuousModification; dsimp only [id]
+  split
+  · rename_i abs
     rw [array_attach_map_id]
     intro ab hab
     have : sizeOf ab < sizeOf (ContinuousModification.grantActivated abs) := by
       have := Array.sizeOf_lt_of_mem hab; simp only [ContinuousModification.grantActivated.sizeOf_spec]; omega
     exact id_mapActivatedAbility ab
-  | .grantTriggered abs =>
-    unfold mapContinuousModification; dsimp only [id]
+  · rename_i abs
     rw [array_attach_map_id]
     intro ab hab
     have : sizeOf ab < sizeOf (ContinuousModification.grantTriggered abs) := by
       have := Array.sizeOf_lt_of_mem hab; simp only [ContinuousModification.grantTriggered.sizeOf_spec]; omega
     exact id_mapTriggeredAbility ab
-  | .grantStatic sas =>
-    unfold mapContinuousModification; dsimp only [id]
+  · rename_i sas
     rw [array_attach_map_id]
     intro sa hsa
     have : sizeOf sa < sizeOf (ContinuousModification.grantStatic sas) := by
       have := Array.sizeOf_lt_of_mem hsa; simp only [ContinuousModification.grantStatic.sizeOf_spec]; omega
     exact id_mapStaticAbility sa
-  | .copyActivatedFrom src =>
-    unfold mapContinuousModification; dsimp only [id]; rw [ExprTransform.id_mapObjectFilter src]
-  | .setEnchantRestriction sl =>
-    unfold mapContinuousModification; dsimp only [id]; rw [id_mapTargetSlot sl]
-  | .setBasePT p? t? =>
-    unfold mapContinuousModification; dsimp only [id]
-    rw [option_map_id_of ExprTransform.id_mapValueExpr, option_map_id_of ExprTransform.id_mapValueExpr]
-  | .modifyPT p t =>
-    unfold mapContinuousModification; dsimp only [id]
-    rw [ExprTransform.id_mapValueExpr p, ExprTransform.id_mapValueExpr t]
-  | .gainControl who =>
-    unfold mapContinuousModification; dsimp only [id]; rw [ExprTransform.id_mapPlayerExpr who]
-  | .exchangeControl o =>
-    unfold mapContinuousModification; dsimp only [id]; rw [ExprTransform.id_mapObjectExpr o]
-  | .becomeCopyOf src mods =>
-    unfold mapContinuousModification; dsimp only [id]
+  · rename_i src mods
     rw [ExprTransform.id_mapObjectExpr src, array_attach_map_id]
     intro m hm
     have : sizeOf m < sizeOf (ContinuousModification.becomeCopyOf src mods) := by
       have := Array.sizeOf_lt_of_mem hm; simp only [ContinuousModification.becomeCopyOf.sizeOf_spec]; omega
     exact id_mapCopyModification m
-  | .applyRule r =>
-    unfold mapContinuousModification; dsimp only [id]; rw [id_mapRuleModification r]
-  | .all ms =>
-    unfold mapContinuousModification; dsimp only [id]
+  · rename_i ms
     rw [array_attach_map_id]
     intro m hm
     have : sizeOf m < sizeOf (ContinuousModification.all ms) := by
       have := Array.sizeOf_lt_of_mem hm; simp only [ContinuousModification.all.sizeOf_spec]; omega
     exact id_mapContinuousModification m
+  · exact id_mapContinuousModificationLeaf _
 termination_by sizeOf cm
 
 theorem id_mapStaticAbility (sa : StaticAbility) :

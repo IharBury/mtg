@@ -279,6 +279,107 @@ private def predHasPlaneswalkerFold : ExprFold Bool := {
 def predHasPlaneswalker (p : ObjectPred) : Bool :=
   predHasPlaneswalkerFold.foldObjectPred false p
 
+@[noinline] private def parseSubjectDealsDividedAndEq? (hooks : AtomicInstrHooks) (ctx : DiscourseCtx)
+    (srcStr : String) (tSl : LowerSlice) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
+  if let some (firstDmg, secondDmg) := tSl.splitFirstLow? " and " then
+    if (lower secondDmg).contains " damage to " then
+      match hooks.parseAtomic ctx (srcStr ++ " deals " ++ firstDmg) with
+      | some (i1, b1, c1) =>
+        let srcStr2 :=
+          if lower (cleanClause srcStr) == "it" then
+            match i1 with
+            | .damage (.deal .this ..) => "this permanent"
+            | _ => srcStr
+          else srcStr
+        match hooks.parseAtomic c1 (srcStr2 ++ " deals " ++ secondDmg) with
+        | some (i2, b2, c2) => return some (flattenInstrSeq #[i1, i2], b1 || b2, c2)
+        | none => pure ()
+      | none => pure ()
+  if let some (amtStr, divPart) := tSl.splitFirstLow? " damage divided evenly, rounded down, among " then
+    match parseObjWithCtx ctx srcStr, parseValueWithCtx ctx amtStr, parseDividedMaxTargets? divPart with
+    | some (src, ctx1), some amt, some (maxT, dom) =>
+      let (_, ctx2) := ctx1.pushTargetSlot {
+        domain := dom
+        count := if maxT == 0 then .anyNumber else .between 1 maxT
+      }
+      return some (.damage (.deal src .allTargets amt { dividedEvenly := true }), true, ctx2)
+    | _, _, _ => pure ()
+  if let some (amtStr, divPart) := tSl.splitFirstLow? " damage divided as you choose among " then
+    match parseObjWithCtx ctx srcStr, parseValueWithCtx ctx amtStr, parseDividedMaxTargets? divPart with
+    | some (src, ctx1), some amt, some (maxT, dom) =>
+      let (_, ctx2) := ctx1.pushTargetSlot {
+        domain := dom
+        count := if maxT == 0 then .anyNumber else .between 1 maxT
+        division? := some (.damage, amt)
+      }
+      return some (.damage (.deal src .allTargets amt { divided := true }), true, ctx2)
+    | _, _, _ => pure ()
+  if let some afterEq := tSl.dropPrefixLow? "damage equal to " then
+    if let some (eqStr, divPart) := splitFirstUnquotedCI? afterEq " divided as you choose among " then
+      match parseObjWithCtx ctx srcStr, parseValueWithCtx ctx eqStr, parseDividedMaxTargets? divPart with
+      | some (src, ctx1), some amt, some (maxT, dom) =>
+        let (_, ctx2) := ctx1.pushTargetSlot {
+          domain := dom
+          count := if maxT == 0 then .anyNumber else .between 1 maxT
+          division? := some (.damage, amt)
+        }
+        return some (.damage (.deal src .allTargets amt { divided := true }), true, ctx2)
+      | _, _, _ => pure ()
+    if let some (eqStr, recStr) := splitFirstUnquotedCI? afterEq " to " then
+      match parseObjWithCtx ctx srcStr with
+      | some (src, ctx1) =>
+        let eqLow := lower eqStr
+        let ctxForVal :=
+          if eqLow.startsWith "that " then ctx1
+          else { ctx1 with lastSubject? := some src }
+        let ctxForRec := { ctx1 with lastSubject? := ctx.lastSubject? }
+        if eqLow == "its power" && src != .this then
+          if let some (recObj, ctx2) := parseObjWithCtx ctxForRec recStr then
+            let isCreatureTarget : Bool :=
+              match recObj with
+              | .target slotIdx =>
+                match (ctx2.slots[slotIdx]?.map (·.domain) : Option TargetDomain) with
+                | some (.object _ pred) => !predHasPlaneswalker pred
+                | _ => false
+              | _ => false
+            if isCreatureTarget then
+              return some (.damage (.fight src recObj true), true, ctx2)
+        if let some amt := parseValueWithCtx ctxForVal eqStr then
+          if lower (cleanClause recStr) == "itself" then
+            return some (.damage (.deal src (.objects src) amt), true, { ctx1 with lastSubject? := some src })
+          if let some (rec, ctx2) := parseRecipientWithCtx ctxForRec recStr then
+            let ctxOut := match rec with | .players p => if p != .you then { ctx2 with lastPlayer? := some p } else ctx2 | _ => ctx2
+            return some (.damage (.deal src rec amt), true, ctxOut)
+      | none => pure ()
+  return none
+
+@[noinline] private def parseSubjectDealsDirect? (ctx : DiscourseCtx)
+    (srcStr : String) (tSl : LowerSlice) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
+  if let some afterDmgTo := tSl.dropPrefixLow? "damage to " then
+    if let some (recStr, eqStr) := splitFirstUnquotedCI? afterDmgTo " equal to " then
+      if let some (src, ctx1) := parseObjWithCtx ctx srcStr then
+        let ctxForVal := { ctx1 with lastSubject? := some src }
+        if let some amt := parseValueWithCtx ctxForVal eqStr then
+          if let some (rec, ctx2) := parseRecipientWithCtx ctx1 recStr then
+            let ctxOut := match rec with | .players p => if p != .you then { ctx2 with lastPlayer? := some p } else ctx2 | _ => ctx2
+            return some (.damage (.deal src rec amt), true, ctxOut)
+  if let some (amtStr, recStr) := tSl.splitLastLow? " damage to " then
+    let recLow := lower (cleanClause recStr)
+    let isSelfDmgToAnaphor :=
+      lower (cleanClause srcStr) == "it" &&
+        (recLow == "that creature" || recLow == "that permanent" || recLow == "that planeswalker" ||
+         recLow == "that target" || recLow == "it")
+    let srcRes? :=
+      if isSelfDmgToAnaphor then some (.this, ctx)
+      else parseObjWithCtx ctx srcStr
+    if let some (src, ctx1) := srcRes? then
+      if let some amt := parseValueWithCtx ctx1 amtStr then
+        if let some (rec, ctx2) := parseRecipientWithCtx ctx1 recStr then
+          let ctxOut := match rec with | .players p => if p != .you then { ctx2 with lastPlayer? := some p } else ctx2 | _ => ctx2
+          let ctxOut := match src with | .target _ => { ctxOut with lastSubject? := some src } | _ => ctxOut
+          return some (.damage (.deal src rec amt), true, ctxOut)
+  return none
+
 /-- Subject-verb damage, fight, and connive clauses (Sections 15a0, 15a, 15b). -/
 def parseSubjectDamageFight? (hooks : AtomicInstrHooks) (ctx : DiscourseCtx)
     (norm : String) (sl : LowerSlice) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
@@ -308,99 +409,10 @@ def parseSubjectDamageFight? (hooks : AtomicInstrHooks) (ctx : DiscourseCtx)
     else sl
   if let some (srcStr, tail) := dealsSl.splitFirstLow? " deals " then
     let tSl := LowerSlice.of tail
-    if let some (firstDmg, secondDmg) := tSl.splitFirstLow? " and " then
-      if (lower secondDmg).contains " damage to " then
-        match hooks.parseAtomic ctx (srcStr ++ " deals " ++ firstDmg) with
-        | some (i1, b1, c1) =>
-          let srcStr2 :=
-            if lower (cleanClause srcStr) == "it" then
-              match i1 with
-              | .damage (.deal .this ..) => "this permanent"
-              | _ => srcStr
-            else srcStr
-          match hooks.parseAtomic c1 (srcStr2 ++ " deals " ++ secondDmg) with
-          | some (i2, b2, c2) => return some (flattenInstrSeq #[i1, i2], b1 || b2, c2)
-          | none => pure ()
-        | none => pure ()
-    if let some (amtStr, divPart) := tSl.splitFirstLow? " damage divided evenly, rounded down, among " then
-      match parseObjWithCtx ctx srcStr, parseValueWithCtx ctx amtStr, parseDividedMaxTargets? divPart with
-      | some (src, ctx1), some amt, some (maxT, dom) =>
-        let (_, ctx2) := ctx1.pushTargetSlot {
-          domain := dom
-          count := if maxT == 0 then .anyNumber else .between 1 maxT
-        }
-        return some (.damage (.deal src .allTargets amt { dividedEvenly := true }), true, ctx2)
-      | _, _, _ => pure ()
-    if let some (amtStr, divPart) := tSl.splitFirstLow? " damage divided as you choose among " then
-      match parseObjWithCtx ctx srcStr, parseValueWithCtx ctx amtStr, parseDividedMaxTargets? divPart with
-      | some (src, ctx1), some amt, some (maxT, dom) =>
-        let (_, ctx2) := ctx1.pushTargetSlot {
-          domain := dom
-          count := if maxT == 0 then .anyNumber else .between 1 maxT
-          division? := some (.damage, amt)
-        }
-        return some (.damage (.deal src .allTargets amt { divided := true }), true, ctx2)
-      | _, _, _ => pure ()
-    if let some afterEq := tSl.dropPrefixLow? "damage equal to " then
-      if let some (eqStr, divPart) := splitFirstUnquotedCI? afterEq " divided as you choose among " then
-        match parseObjWithCtx ctx srcStr, parseValueWithCtx ctx eqStr, parseDividedMaxTargets? divPart with
-        | some (src, ctx1), some amt, some (maxT, dom) =>
-          let (_, ctx2) := ctx1.pushTargetSlot {
-            domain := dom
-            count := if maxT == 0 then .anyNumber else .between 1 maxT
-            division? := some (.damage, amt)
-          }
-          return some (.damage (.deal src .allTargets amt { divided := true }), true, ctx2)
-        | _, _, _ => pure ()
-      if let some (eqStr, recStr) := splitFirstUnquotedCI? afterEq " to " then
-        match parseObjWithCtx ctx srcStr with
-        | some (src, ctx1) =>
-          let eqLow := lower eqStr
-          let ctxForVal :=
-            if eqLow.startsWith "that " then ctx1
-            else { ctx1 with lastSubject? := some src }
-          let ctxForRec := { ctx1 with lastSubject? := ctx.lastSubject? }
-          if eqLow == "its power" && src != .this then
-            if let some (recObj, ctx2) := parseObjWithCtx ctxForRec recStr then
-              let isCreatureTarget : Bool :=
-                match recObj with
-                | .target slotIdx =>
-                  match (ctx2.slots[slotIdx]?.map (·.domain) : Option TargetDomain) with
-                  | some (.object _ pred) => !predHasPlaneswalker pred
-                  | _ => false
-                | _ => false
-              if isCreatureTarget then
-                return some (.damage (.fight src recObj true), true, ctx2)
-          if let some amt := parseValueWithCtx ctxForVal eqStr then
-            if lower (cleanClause recStr) == "itself" then
-              return some (.damage (.deal src (.objects src) amt), true, { ctx1 with lastSubject? := some src })
-            if let some (rec, ctx2) := parseRecipientWithCtx ctxForRec recStr then
-              let ctxOut := match rec with | .players p => if p != .you then { ctx2 with lastPlayer? := some p } else ctx2 | _ => ctx2
-              return some (.damage (.deal src rec amt), true, ctxOut)
-        | none => pure ()
-    if let some afterDmgTo := tSl.dropPrefixLow? "damage to " then
-      if let some (recStr, eqStr) := splitFirstUnquotedCI? afterDmgTo " equal to " then
-        if let some (src, ctx1) := parseObjWithCtx ctx srcStr then
-          let ctxForVal := { ctx1 with lastSubject? := some src }
-          if let some amt := parseValueWithCtx ctxForVal eqStr then
-            if let some (rec, ctx2) := parseRecipientWithCtx ctx1 recStr then
-              let ctxOut := match rec with | .players p => if p != .you then { ctx2 with lastPlayer? := some p } else ctx2 | _ => ctx2
-              return some (.damage (.deal src rec amt), true, ctxOut)
-    if let some (amtStr, recStr) := tSl.splitLastLow? " damage to " then
-      let recLow := lower (cleanClause recStr)
-      let isSelfDmgToAnaphor :=
-        lower (cleanClause srcStr) == "it" &&
-          (recLow == "that creature" || recLow == "that permanent" || recLow == "that planeswalker" ||
-           recLow == "that target" || recLow == "it")
-      let srcRes? :=
-        if isSelfDmgToAnaphor then some (.this, ctx)
-        else parseObjWithCtx ctx srcStr
-      if let some (src, ctx1) := srcRes? then
-        if let some amt := parseValueWithCtx ctx1 amtStr then
-          if let some (rec, ctx2) := parseRecipientWithCtx ctx1 recStr then
-            let ctxOut := match rec with | .players p => if p != .you then { ctx2 with lastPlayer? := some p } else ctx2 | _ => ctx2
-            let ctxOut := match src with | .target _ => { ctxOut with lastSubject? := some src } | _ => ctxOut
-            return some (.damage (.deal src rec amt), true, ctxOut)
+    if let some res := parseSubjectDealsDividedAndEq? hooks ctx srcStr tSl then
+      return some res
+    if let some res := parseSubjectDealsDirect? ctx srcStr tSl then
+      return some res
 
   -- 15b. `"<a> fights <b>"` / `"<obj> connives [amt]"`
   if let some (aStr, bStr) := sl.splitFirstLow? " fights " then

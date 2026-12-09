@@ -463,6 +463,150 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
     | none => body
     | some c => s!"As long as {renderConditionClause ctx c}, {lowerFirstAscii body}"
 
+@[noinline] private def renderContinuousRuleClause (ctx : PrintCtx) (isVerb : String)
+    (foldedPlayerHexproof : Bool) (foldedPlayerProtQual? : Option ProtectionQuality)
+    (r : RuleModification) : List String × List String :=
+  match r with
+  | .all #[.combat (.cantAttack .self), .combat (.cantBlock .self none)] =>
+    (["can't attack or block"], [])
+  | .combat (.cantAttack .self) => (["can't attack"], [])
+  | .combat (.cantAttackAlone .self) => (["can't attack alone"], [])
+  | .combat (.cantBlock .self none) => (["can't block"], [])
+  | .game (.doesntUntapDuringUntapStep .self none) =>
+    (["doesn't untap during its controller's untap step"], [])
+  | .game (.cantBecomeUntapped .self) => (["can't become untapped"], [])
+  | .game (.cantBeBeamedUp .self) => (["can't be beamed up"], [])
+  | .combat (.goaded .self) => ([s!"{isVerb} goaded"], [])
+  | .player (.hexproof { relation := .you, pred := .any } none) =>
+    if !foldedPlayerHexproof then ([], [renderRuleMod ctx none (.player (.hexproof .you none))])
+    else ([], [])
+  | .player (.protectionFrom { relation := .you, pred := .any } q) =>
+    if foldedPlayerProtQual? != some q then ([], [renderRuleMod ctx none (.player (.protectionFrom .you q))])
+    else ([], [])
+  | .player pr => ([], [renderRuleMod ctx none (.player pr)])
+  | _ => ([renderRuleMod ctx none r], [])
+
+@[noinline] private def renderContinuousModItem (h : PrintOracleHooks) (ctx : PrintCtx)
+    (isPl : Bool) (getVerb haveVerb isVerb loseVerb : String)
+    (foldedPlayerHexproof : Bool) (foldedPlayerProtQual? : Option ProtectionQuality)
+    (m : ContinuousModification) : List String × List String :=
+  match m with
+  | .modifyPT p t => ([renderDynamicModifyPT ctx getVerb p t], [])
+  | .doublePT => (["have power and toughness doubled"], [])
+  | .switchPT => (["have power and toughness switched"], [])
+  | .setBasePT (some (.const p)) (some (.const t)) =>
+    ([s!"{haveVerb} base power and toughness {p}/{t}"], [])
+  | .setBasePT (some p) (some t) =>
+    ([s!"{haveVerb} base power and toughness {toOracleStr p { ctx with capitalize := false }}/{toOracleStr t { ctx with capitalize := false }}"], [])
+  | .setBasePT (some p) none =>
+    ([s!"{haveVerb} base power {toOracleStr p { ctx with capitalize := false }}"], [])
+  | .setBasePT none (some t) =>
+    ([s!"{haveVerb} base toughness {toOracleStr t { ctx with capitalize := false }}"], [])
+  | .setBasePT none none => ([], [])
+  | .grantKeywords ks =>
+    if ks.isEmpty then ([], []) else ([s!"{haveVerb} {renderKeywordsAndWards ks}"], [])
+  | .loseKeywords ks =>
+    if ks.isEmpty then ([], []) else ([s!"{loseVerb} {KeywordAbility.joinedAnd ks}"], [])
+  | .grantActivated abs =>
+    let xs := abs.toList.map fun ab =>
+      let q := printActivatedAbilityCore h ctx ab
+      let qDot := if q.endsWith "." then q else q ++ "."
+      s!"{haveVerb} \"{qDot}\""
+    (xs, [])
+  | .grantTriggered trs =>
+    let xs := trs.toList.map fun tr =>
+      let q := printTriggeredAbilityCore h tr
+      let qDot := if q.endsWith "." then q else q ++ "."
+      s!"{haveVerb} \"{qDot}\""
+    (xs, [])
+  | .grantStatic sas =>
+    let xs := sas.toList.map fun sa =>
+      match sa with
+      | .ruleModifying none (.combat (.cantBeBlocked .self)) => "can't be blocked"
+      | .ruleModifying none (.combat (.maxAttackersPerPermanent .self n)) =>
+        let word := if n == 1 then "one creature" else s!"{englishNumber n} creatures"
+        s!"{haveVerb} \"No more than {word} can attack this planeswalker each combat.\""
+      | other =>
+        let q := h.printStaticAbility ctx other
+        let qDot := if q.endsWith "." then q else q ++ "."
+        s!"{haveVerb} \"{qDot}\""
+    (xs, [])
+  | .copyActivatedFrom src =>
+    match src.pred with
+    | .all #[.isCard, .hasSubtype (.literal sub)] =>
+      ([s!"{haveVerb} all activated abilities of all {sub} cards in your graveyard"], [])
+    | _ =>
+      ([s!"{haveVerb} all activated abilities of {toOracleStr src { ctx with plural := true, capitalize := false }}"], [])
+  | .loseAllAbilities => ([s!"{loseVerb} all abilities"], [])
+  | .gainControl _ => (["is controlled by you"], [])
+  | .exchangeControl _ => (["exchanges control"], [])
+  | .becomeCopyOf _ _ => (["is a copy"], [])
+  | .setEnchantRestriction sl =>
+    ([s!"gains \"{lowerFirstAscii (renderEnchant ctx sl)}\""], [])
+  | .addAllCreatureTypes => ([s!"{isVerb} all creature types"], [])
+  | .addChosenCreatureType =>
+    ([s!"{isVerb} the chosen type in addition to its other types"], [])
+  | .modifyTypes tm =>
+    if tm.supertypes.isEmpty && tm.subtypes.isEmpty && tm.types.isEmpty && !tm.removeTypes.isEmpty then
+      let remStr := String.intercalate " or " (tm.removeTypes.toList.map CardType.oracleWord)
+      let verb := if isPl then "aren't" else "isn't"
+      ([s!"{verb} {indefinite remStr} {remStr}"], [])
+    else
+      let supStr := String.intercalate " " (tm.supertypes.toList.map Supertype.oracleWord)
+      let subStr := String.intercalate " " (tm.subtypes.toList.map CardSubtype.englishName)
+      let typStr := String.intercalate " " (tm.types.toList.map CardType.oracleWord)
+      let desc := String.intercalate " " ([supStr, subStr, typStr].filter (!·.isEmpty))
+      let inAdd := match tm.mode with
+        | .add | .addDedup => " in addition to its other types"
+        | .set | .setAndKeepNoncreatureSubtypes => ""
+      ([s!"{isVerb} {indefinite desc} {desc}{inAdd}"], [])
+  | .modifyColors cm =>
+    let desc :=
+      if cm.useChosenColorOnSource then "the chosen color"
+      else
+        let names := Color.all.filter cm.colors.contains |>.map Color.englishName
+        if names.isEmpty then "colorless" else String.intercalate " and " names
+    let inAdd :=
+      if cm.mode == .add || cm.mode == .addDedup then
+        if isPl then " in addition to their other colors" else " in addition to its other colors"
+      else ""
+    ([s!"{isVerb} {desc}{inAdd}"], [])
+  | .applyRule r =>
+    renderContinuousRuleClause ctx isVerb foldedPlayerHexproof foldedPlayerProtQual? r
+  | .all _ => ([], [])
+
+@[noinline] private def wrapContinuousCondition (ctx : PrintCtx) (sc : ObjectFilter)
+    (cond? : Option Condition) (body : String) : String :=
+  match cond? with
+  | none => body
+  | some .isYourTurn =>
+    let lowBody := match body.toList with
+      | [] => ""
+      | ch :: cs => String.ofList (ch.toLower :: cs)
+    s!"During your turn, {lowBody}"
+  | some (.cmp .ge (.playerMetric .speed .you) (.const 4)) =>
+    s!"Max speed — {body}"
+  | some (.all #[.exists .this, .forAll .this (.hasDesignation .solved)]) =>
+    s!"Solved — {body}"
+  | some c =>
+    -- Trailing "as long as ..." for threshold / other-subtype / Jace / hexproof-until-combat / power+flying
+    let trailing :=
+      sc == StaticAbility.scopeSelf &&
+      match c with
+      | .cmp .ge (.playerMetric .graveyardSize .you) (.const _) => true
+      | .exists (.inZones .battlefield (.all #[.otherThan .this, .hasSubtype (.literal _), .controlledBy .you])) => true
+      | .exists (.inZones .battlefield (.all #[.hasType .planeswalker, .hasSubtype (.literal _), .controlledBy .you])) => true
+      | .forAll .this (.not (.history (.dealtDamageThisTurn true none false))) => true
+      | _ => false
+    if trailing then
+      let bodyNoDot := if body.endsWith "." then (body.dropEnd 1).copy else body
+      s!"{bodyNoDot} as long as {renderConditionClause ctx c}."
+    else
+      let lowBody := match body.toList with
+        | [] => ""
+        | ch :: cs => String.ofList (ch.toLower :: cs)
+      s!"As long as {renderConditionClause ctx c}, {lowBody}"
+
 def renderContinuousRegularCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? : Option Condition)
     (sc : ObjectFilter) (mod : ContinuousModification) : String :=
   let flat := mod.flatten
@@ -503,128 +647,12 @@ def renderContinuousRegularCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
   let haveVerb := if isPl then "have" else "has"
   let isVerb := if isPl then "are" else "is"
   let loseVerb := if isPl then "lose" else "loses"
-  let (clauses, extraSentences) : List String × List String := Id.run do
-    let mut out : List String := []
-    let mut extra : List String := []
-    for m in flat do
-      match m with
-      | .modifyPT p t =>
-        out := out ++ [renderDynamicModifyPT ctx getVerb p t]
-      | .doublePT =>
-        out := out ++ ["have power and toughness doubled"]
-      | .switchPT =>
-        out := out ++ ["have power and toughness switched"]
-      | .setBasePT (some (.const p)) (some (.const t)) =>
-        -- Merged below with modifyTypes when paired (e.g. Construct 5/5)
-        out := out ++ [s!"{haveVerb} base power and toughness {p}/{t}"]
-      | .setBasePT (some p) (some t) =>
-        out := out ++ [s!"{haveVerb} base power and toughness {toOracleStr p { ctx with capitalize := false }}/{toOracleStr t { ctx with capitalize := false }}"]
-      | .setBasePT (some p) none =>
-        out := out ++ [s!"{haveVerb} base power {toOracleStr p { ctx with capitalize := false }}"]
-      | .setBasePT none (some t) =>
-        out := out ++ [s!"{haveVerb} base toughness {toOracleStr t { ctx with capitalize := false }}"]
-      | .setBasePT none none => pure ()
-      | .grantKeywords ks =>
-        if !ks.isEmpty then
-          out := out ++ [s!"{haveVerb} {renderKeywordsAndWards ks}"]
-      | .loseKeywords ks =>
-        if !ks.isEmpty then
-          out := out ++ [s!"{loseVerb} {KeywordAbility.joinedAnd ks}"]
-      | .grantActivated abs =>
-        for ab in abs do
-          let q := printActivatedAbilityCore h ctx ab
-          let qDot := if q.endsWith "." then q else q ++ "."
-          out := out ++ [s!"{haveVerb} \"{qDot}\""]
-      | .grantTriggered trs =>
-        for tr in trs do
-          let q := printTriggeredAbilityCore h tr
-          let qDot := if q.endsWith "." then q else q ++ "."
-          out := out ++ [s!"{haveVerb} \"{qDot}\""]
-      | .grantStatic sas =>
-        for sa in sas do
-          match sa with
-          | .ruleModifying none (.combat (.cantBeBlocked .self)) =>
-            out := out ++ ["can't be blocked"]
-          | .ruleModifying none (.combat (.maxAttackersPerPermanent .self n)) =>
-            let word := if n == 1 then "one creature" else s!"{englishNumber n} creatures"
-            out := out ++ [s!"{haveVerb} \"No more than {word} can attack this planeswalker each combat.\""]
-          | other =>
-            let q := h.printStaticAbility ctx other
-            let qDot := if q.endsWith "." then q else q ++ "."
-            out := out ++ [s!"{haveVerb} \"{qDot}\""]
-      | .copyActivatedFrom src =>
-        match src.pred with
-        | .all #[.isCard, .hasSubtype (.literal sub)] =>
-          out := out ++ [s!"{haveVerb} all activated abilities of all {sub} cards in your graveyard"]
-        | _ =>
-          out := out ++ [s!"{haveVerb} all activated abilities of {toOracleStr src { ctx with plural := true, capitalize := false }}"]
-      | .loseAllAbilities =>
-        out := out ++ [s!"{loseVerb} all abilities"]
-      | .gainControl _ =>
-        out := out ++ ["is controlled by you"]
-      | .exchangeControl _ =>
-        out := out ++ ["exchanges control"]
-      | .becomeCopyOf _ _ =>
-        out := out ++ ["is a copy"]
-      | .setEnchantRestriction sl =>
-        out := out ++ [s!"gains \"{lowerFirstAscii (renderEnchant ctx sl)}\""]
-      | .addAllCreatureTypes =>
-        out := out ++ [s!"{isVerb} all creature types"]
-      | .addChosenCreatureType =>
-        out := out ++ [s!"{isVerb} the chosen type in addition to its other types"]
-      | .modifyTypes tm =>
-        if tm.supertypes.isEmpty && tm.subtypes.isEmpty && tm.types.isEmpty && !tm.removeTypes.isEmpty then
-          let remStr := String.intercalate " or " (tm.removeTypes.toList.map CardType.oracleWord)
-          let verb := if isPl then "aren't" else "isn't"
-          out := out ++ [s!"{verb} {indefinite remStr} {remStr}"]
-        else
-          let supStr := String.intercalate " " (tm.supertypes.toList.map Supertype.oracleWord)
-          let subStr := String.intercalate " " (tm.subtypes.toList.map CardSubtype.englishName)
-          let typStr := String.intercalate " " (tm.types.toList.map CardType.oracleWord)
-          let desc := String.intercalate " " ([supStr, subStr, typStr].filter (!·.isEmpty))
-          let inAdd := match tm.mode with
-            | .add | .addDedup => " in addition to its other types"
-            | .set | .setAndKeepNoncreatureSubtypes => ""
-          out := out ++ [s!"{isVerb} {indefinite desc} {desc}{inAdd}"]
-      | .modifyColors cm =>
-        let desc :=
-          if cm.useChosenColorOnSource then "the chosen color"
-          else
-            let names := Color.all.filter cm.colors.contains |>.map Color.englishName
-            if names.isEmpty then "colorless" else String.intercalate " and " names
-        let inAdd :=
-          if cm.mode == .add || cm.mode == .addDedup then
-            if isPl then " in addition to their other colors" else " in addition to its other colors"
-          else ""
-        out := out ++ [s!"{isVerb} {desc}{inAdd}"]
-      | .applyRule (.all #[.combat (.cantAttack .self), .combat (.cantBlock .self none)]) =>
-        out := out ++ ["can't attack or block"]
-      | .applyRule (.combat (.cantAttack .self)) =>
-        out := out ++ ["can't attack"]
-      | .applyRule (.combat (.cantAttackAlone .self)) =>
-        out := out ++ ["can't attack alone"]
-      | .applyRule (.combat (.cantBlock .self none)) =>
-        out := out ++ ["can't block"]
-      | .applyRule (.game (.doesntUntapDuringUntapStep .self none)) =>
-        out := out ++ ["doesn't untap during its controller's untap step"]
-      | .applyRule (.game (.cantBecomeUntapped .self)) =>
-        out := out ++ ["can't become untapped"]
-      | .applyRule (.game (.cantBeBeamedUp .self)) =>
-        out := out ++ ["can't be beamed up"]
-      | .applyRule (.combat (.goaded .self)) =>
-        out := out ++ [s!"{isVerb} goaded"]
-      | .applyRule (.player (.hexproof { relation := .you, pred := .any } none)) =>
-        if !foldedPlayerHexproof then
-          extra := extra ++ [renderRuleMod ctx none (.player (.hexproof .you none))]
-      | .applyRule (.player (.protectionFrom { relation := .you, pred := .any } q)) =>
-        if foldedPlayerProtQual? != some q then
-          extra := extra ++ [renderRuleMod ctx none (.player (.protectionFrom .you q))]
-      | .applyRule (.player pr) =>
-        extra := extra ++ [renderRuleMod ctx none (.player pr)]
-      | .applyRule r =>
-        out := out ++ [renderRuleMod ctx none r]
-      | .all _ => pure ()
-    return (out, extra)
+  let (clauses, extraSentences) : List String × List String :=
+    flat.foldl (fun (out, extra) m =>
+      let (o1, e1) :=
+        renderContinuousModItem h ctx isPl getVerb haveVerb isVerb loseVerb
+          foldedPlayerHexproof foldedPlayerProtQual? m
+      (out ++ o1, extra ++ e1)) ([], [])
   -- Canonical Oracle smoothing for paired clauses:
   let mainBody :=
     if clauses.isEmpty then ""
@@ -663,35 +691,7 @@ def renderContinuousRegularCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
         else s!"{capitalizeAscii subj} {joined}."
   let body :=
     String.intercalate " " ((if mainBody.isEmpty then [] else [mainBody]) ++ extraSentences)
-  match cond? with
-  | none => body
-  | some .isYourTurn =>
-    let lowBody := match body.toList with
-      | [] => ""
-      | ch :: cs => String.ofList (ch.toLower :: cs)
-    s!"During your turn, {lowBody}"
-  | some (.cmp .ge (.playerMetric .speed .you) (.const 4)) =>
-    s!"Max speed — {body}"
-  | some (.all #[.exists .this, .forAll .this (.hasDesignation .solved)]) =>
-    s!"Solved — {body}"
-  | some c =>
-    -- Trailing "as long as ..." for threshold / other-subtype / Jace / hexproof-until-combat / power+flying
-    let trailing :=
-      sc == StaticAbility.scopeSelf &&
-      match c with
-      | .cmp .ge (.playerMetric .graveyardSize .you) (.const _) => true
-      | .exists (.inZones .battlefield (.all #[.otherThan .this, .hasSubtype (.literal _), .controlledBy .you])) => true
-      | .exists (.inZones .battlefield (.all #[.hasType .planeswalker, .hasSubtype (.literal _), .controlledBy .you])) => true
-      | .forAll .this (.not (.history (.dealtDamageThisTurn true none false))) => true
-      | _ => false
-    if trailing then
-      let bodyNoDot := if body.endsWith "." then (body.dropEnd 1).copy else body
-      s!"{bodyNoDot} as long as {renderConditionClause ctx c}."
-    else
-      let lowBody := match body.toList with
-        | [] => ""
-        | ch :: cs => String.ofList (ch.toLower :: cs)
-      s!"As long as {renderConditionClause ctx c}, {lowBody}"
+  wrapContinuousCondition ctx sc cond? body
 
 def renderContinuousCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? : Option Condition)
     (sc : ObjectFilter) (mod : ContinuousModification) : String :=

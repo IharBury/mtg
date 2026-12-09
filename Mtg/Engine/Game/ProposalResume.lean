@@ -1566,6 +1566,114 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
   let (g1, newId) ← run { g with taskInsertBase := prevBase.orElse (fun _ => some g.tasks.size) }
   return ({ g1 with taskInsertBase := prevBase.map (min · g1.tasks.size) }, newId)
 
+@[noinline] private def checkCastAsPartOfResolution (g : Game) (p : PlayerId) (id : ObjectId)
+    (ignoreTiming withoutManaCost : Bool) (maxManaValue? : Option Nat)
+    (onlyExplicitPerm payLifeInsteadOfMana : Bool) :
+    Except String (GameObject × CardDef × Option PlayPermission) := do
+  let some o := g.findObject? id | throw "There is no card to cast"
+  if !isCastableObject o && !(o.isCopy && !o.printed.isToken && o.zone != .stack && o.zone != .battlefield) then
+    throw s!"{g.name o} can't be cast"
+  let rawFace := g.baseCard o
+  let kwFace := { rawFace with keywords := g.currentKeywords o }
+  let perms := g.playPermissionsFor p o
+  let hasPayLifePerm := perms.any (·.payLifeEqualManaValue)
+  let hasNonPayLifePerm :=
+    perms.any (fun pm => !pm.payLifeEqualManaValue) ||
+      (o.zone == .exile && g.mayCastExiledBySource p o)
+  let rawPerm :=
+    if withoutManaCost then none
+    else g.paidResolutionOrigPerm? p o ignoreTiming (face? := some rawFace)
+  let enforceExistingPerm := onlyExplicitPerm || o.isCopy
+  let payLifeUnpayable :=
+    !withoutManaCost && !g.canPayLife p (g.objectManaValue o) &&
+      (payLifeInsteadOfMana ||
+        (enforceExistingPerm && rawPerm.isNone && hasPayLifePerm && !hasNonPayLifePerm))
+  let forcedPerm :=
+    withoutManaCost || payLifeInsteadOfMana ||
+      (enforceExistingPerm && hasPayLifePerm && !hasNonPayLifePerm) ||
+      rawPerm.any (fun pm =>
+        pm.withoutManaCost || pm.payLifeEqualManaValue || pm.prepareSource.isSome)
+  let hasZonePerms :=
+    !perms.isEmpty || (o.zone == .exile && g.mayCastExiledBySource p o)
+  let cleanPerms :=
+    (g.allPlayPermissionsFor p o).filter PlayPermission.isCleanAlt ++
+    (if !withoutManaCost then #[{ player := p, ignoreTiming := ignoreTiming }] else #[])
+  let morphTimingOk :=
+    ignoreTiming ||
+      (if hasZonePerms then
+        cleanPerms.any (fun pm => pm.ignoreTiming || g.timingAllowsCast p morphSpellFace (ignorePending := true) (card? := some o))
+       else
+        g.timingAllowsCast p morphSpellFace (ignorePending := true) (card? := some o))
+  let canMorph :=
+    !forcedPerm && kwFace.morph.isSome &&
+      o.zone != .graveyard o.owner &&
+      !g.spellNameForbidden "" &&
+      morphTimingOk
+  let frontTimingOk :=
+    ignoreTiming || rawPerm.any (·.ignoreTiming) ||
+      g.timingAllowsCast p rawFace (ignorePending := true) (card? := some o)
+  let frontLegalExceptTiming :=
+    !g.isLand o && !g.spellNameForbidden rawFace.name && g.graveyardCastThresholdMet p o.id rawFace
+  if g.cantCastSpellsThisTurn p then
+    throw "You can't cast spells this turn (CR 101.2)"
+  if g.splitSecondOnStack then
+    throw s!"{g.name o} can't be cast while a spell with split second is on the stack (ruling 839)"
+  if g.combatLocksNonManaAbilities then
+    throw "During combat, players can't cast spells (Yuriko, Blade of the Mighty)"
+  if g.opponentsCantCastOnActiveTurn p then
+    throw "Opponents can't cast spells during that player's turn"
+  if payLifeUnpayable then
+    throw s!"{g.playerName p} can't pay {g.objectManaValue o} life to cast {rawFace.name} (CR 119.4)"
+  if g.isLand o && !canMorph then
+    throw s!"{g.name o} can't be cast"
+  if !canMorph && maxManaValue?.any (fun mx => g.actualCastManaValue o rawFace > mx) then
+    throw s!"{rawFace.name}'s mana value exceeds {maxManaValue?.getD 0} (CR 701.57a)"
+  if !canMorph && g.spellNameForbidden rawFace.name then
+    throw s!"Spells named {rawFace.name} can't be cast"
+  if !canMorph && !g.graveyardCastThresholdMet p o.id rawFace then
+    throw s!"{rawFace.name} cannot be cast right now"
+  if !(if frontLegalExceptTiming then frontTimingOk || canMorph else canMorph) then
+    throw s!"{g.name o} cannot be cast now (timing)"
+  return (o, rawFace, rawPerm)
+
+@[noinline] private def computeResolutionCastPermAndWay (g : Game) (p : PlayerId)
+    (o : GameObject) (rawFace : CardDef) (rawPerm : Option PlayPermission)
+    (ignoreTiming withoutManaCost payLifeInsteadOfMana anyMana : Bool)
+    (extraGenericCost : Nat) (altCostSpec? : Option CostSpec) :
+    Option PlayPermission × CastWay × Bool :=
+  let freePerm? : Option PlayPermission :=
+    (g.paidResolutionOrigPerm? p o ignoreTiming (face? := some rawFace)).filter (·.withoutManaCost)
+  let origPerm : Option PlayPermission :=
+    if withoutManaCost then
+      let basePm :=
+        match freePerm? with
+        | some pm =>
+          { pm with
+            withoutManaCost := true
+            payLifeEqualManaValue := false
+            ignoreTiming := pm.ignoreTiming || ignoreTiming }
+        | none =>
+          { player := p, withoutManaCost := true, ignoreTiming := ignoreTiming }
+      some { basePm with
+        anyMana := basePm.anyMana || anyMana
+        extraGenericCost := basePm.extraGenericCost + extraGenericCost }
+    else
+      let basePm := rawPerm.getD { player := p, ignoreTiming := ignoreTiming }
+      some { basePm with
+        payLifeEqualManaValue := basePm.payLifeEqualManaValue || payLifeInsteadOfMana
+        anyMana := basePm.anyMana || anyMana
+        extraGenericCost := basePm.extraGenericCost + extraGenericCost }
+  let altCostUsed :=
+    withoutManaCost || altCostSpec?.isSome ||
+      origPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue)
+  let way : CastWay :=
+    if withoutManaCost then .alternative "withoutManaCost"
+    else if altCostSpec?.isSome then .alternative "miracle"
+    else if origPerm.any (·.payLifeEqualManaValue) then .alternative "pay life"
+    else if rawPerm.isSome then .alternative "permission"
+    else .normal
+  (origPerm, way, altCostUsed)
+
 /-- Put a card onto the stack as an ability is resolving. Timing may be
 ignored. The permission does not last after this ability finishes.
 An Aura still announces a target to enchant (CR 601.2c / 303.4). -/
@@ -1578,130 +1686,38 @@ def castAsPartOfResolutionWith (g : Game) (drain : TrampolineDrain) (p : PlayerI
     (extraGenericCost : Nat := 0) (altCostSpec? : Option CostSpec := none) : Game :=
   let clearCkpt (g : Game) : Game :=
     if g.hasProposalScope then g.change .clearProposalScope else g
-  match g.findObject? id with
-  | none => (clearCkpt g).logMsg "There is no card to cast"
-  | some o =>
-    if !isCastableObject o && !(o.isCopy && !o.printed.isToken && o.zone != .stack && o.zone != .battlefield) then
-      (clearCkpt g).logMsg s!"{g.name o} can't be cast"
-    else
-    let rawFace := g.baseCard o
-    let kwFace := { rawFace with keywords := g.currentKeywords o }
-    let perms := g.playPermissionsFor p o
-    let hasPayLifePerm := perms.any (·.payLifeEqualManaValue)
-    let hasNonPayLifePerm :=
-      perms.any (fun pm => !pm.payLifeEqualManaValue) ||
-        (o.zone == .exile && g.mayCastExiledBySource p o)
-    let rawPerm :=
-      if withoutManaCost then none
-      else g.paidResolutionOrigPerm? p o ignoreTiming (face? := some rawFace)
-    let enforceExistingPerm := onlyExplicitPerm || o.isCopy
-    let payLifeUnpayable :=
-      !withoutManaCost && !g.canPayLife p (g.objectManaValue o) &&
-        (payLifeInsteadOfMana ||
-          (enforceExistingPerm && rawPerm.isNone && hasPayLifePerm && !hasNonPayLifePerm))
-    let forcedPerm :=
-      withoutManaCost || payLifeInsteadOfMana ||
-        (enforceExistingPerm && hasPayLifePerm && !hasNonPayLifePerm) ||
-        rawPerm.any (fun pm =>
-          pm.withoutManaCost || pm.payLifeEqualManaValue || pm.prepareSource.isSome)
-    let hasZonePerms :=
-      !perms.isEmpty || (o.zone == .exile && g.mayCastExiledBySource p o)
-    let cleanPerms :=
-      (g.allPlayPermissionsFor p o).filter PlayPermission.isCleanAlt ++
-      (if !withoutManaCost then #[{ player := p, ignoreTiming := ignoreTiming }] else #[])
-    let morphTimingOk :=
-      ignoreTiming ||
-        (if hasZonePerms then
-          cleanPerms.any (fun pm => pm.ignoreTiming || g.timingAllowsCast p morphSpellFace (ignorePending := true) (card? := some o))
-         else
-          g.timingAllowsCast p morphSpellFace (ignorePending := true) (card? := some o))
-    let canMorph :=
-      !forcedPerm && kwFace.morph.isSome &&
-        o.zone != .graveyard o.owner &&
-        !g.spellNameForbidden "" &&
-        morphTimingOk
-    let frontTimingOk :=
-      ignoreTiming || rawPerm.any (·.ignoreTiming) ||
-        g.timingAllowsCast p rawFace (ignorePending := true) (card? := some o)
-    let frontLegalExceptTiming :=
-      !g.isLand o && !g.spellNameForbidden rawFace.name && g.graveyardCastThresholdMet p o.id rawFace
-    if g.cantCastSpellsThisTurn p then
-      (clearCkpt g).logMsg "You can't cast spells this turn (CR 101.2)"
-    else if g.splitSecondOnStack then
-      (clearCkpt g).logMsg s!"{g.name o} can't be cast while a spell with split second is on the stack (ruling 839)"
-    else if g.combatLocksNonManaAbilities then
-      (clearCkpt g).logMsg "During combat, players can't cast spells (Yuriko, Blade of the Mighty)"
-    else if g.opponentsCantCastOnActiveTurn p then
-      (clearCkpt g).logMsg "Opponents can't cast spells during that player's turn"
-    else if payLifeUnpayable then
-      (clearCkpt g).logMsg s!"{g.playerName p} can't pay {g.objectManaValue o} life to cast {rawFace.name} (CR 119.4)"
-    else if g.isLand o && !canMorph then
-      (clearCkpt g).logMsg s!"{g.name o} can't be cast"
-    else if !canMorph && maxManaValue?.any (fun mx => g.actualCastManaValue o rawFace > mx) then
-      (clearCkpt g).logMsg s!"{rawFace.name}'s mana value exceeds {maxManaValue?.getD 0} (CR 701.57a)"
-    else if !canMorph && g.spellNameForbidden rawFace.name then
-      (clearCkpt g).logMsg s!"Spells named {rawFace.name} can't be cast"
-    else if !canMorph && !g.graveyardCastThresholdMet p o.id rawFace then
-      (clearCkpt g).logMsg s!"{rawFace.name} cannot be cast right now"
-    else if !(if frontLegalExceptTiming then frontTimingOk || canMorph else canMorph) then
-      (clearCkpt g).logMsg s!"{g.name o} cannot be cast now (timing)"
-    else
-      let name := g.name o
-      let freePerm? : Option PlayPermission :=
-        (g.paidResolutionOrigPerm? p o ignoreTiming (face? := some rawFace)).filter (·.withoutManaCost)
-      let origPerm : Option PlayPermission :=
-        if withoutManaCost then
-          let basePm :=
-            match freePerm? with
-            | some pm =>
-              { pm with
-                withoutManaCost := true
-                payLifeEqualManaValue := false
-                ignoreTiming := pm.ignoreTiming || ignoreTiming }
-            | none =>
-              { player := p, withoutManaCost := true, ignoreTiming := ignoreTiming }
-          some { basePm with
-            anyMana := basePm.anyMana || anyMana
-            extraGenericCost := basePm.extraGenericCost + extraGenericCost }
-        else
-          let basePm := rawPerm.getD { player := p, ignoreTiming := ignoreTiming }
-          some { basePm with
-            payLifeEqualManaValue := basePm.payLifeEqualManaValue || payLifeInsteadOfMana
-            anyMana := basePm.anyMana || anyMana
-            extraGenericCost := basePm.extraGenericCost + extraGenericCost }
-      let altCostUsed :=
-        withoutManaCost || altCostSpec?.isSome ||
-          origPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue)
-      let way : CastWay :=
-        if withoutManaCost then .alternative "withoutManaCost"
-        else if altCostSpec?.isSome then .alternative "miracle"
-        else if origPerm.any (·.payLifeEqualManaValue) then .alternative "pay life"
-        else if rawPerm.isSome then .alternative "permission"
-        else .normal
-      match g.beginSpellProposalWith drain {
-        caster := p
-        card := o
-        origPerm
-        way
-        isCopy := some o.isCopy
-        moveCause := none
-        callerCheckpoint
-        grantPriorityOnComplete := false
-        resolutionCast := true
-        resolutionIgnoreTiming := ignoreTiming
-        grantHasteWhileControlled
-        maxCastManaValue? := maxManaValue?
-        isFlashbackCast := false
-        altCostAnnounced := altCostSpec?.isSome
-        altCostSpec?
-        exileInstantSorceryInstead
-        alternativeCost := altCostUsed
-        payLifeWhenPerm := !withoutManaCost && altCostSpec?.isNone
-        castLog? := some s!"{g.playerName p} casts {name} as the ability resolves"
-        drainResCast := false
-      } with
-      | .ok (g', _) => g'
-      | .error _ => (clearCkpt g).logMsg s!"{name} cannot be moved to the stack"
+  match checkCastAsPartOfResolution g p id ignoreTiming withoutManaCost
+      maxManaValue? onlyExplicitPerm payLifeInsteadOfMana with
+  | .error msg => (clearCkpt g).logMsg msg
+  | .ok (o, rawFace, rawPerm) =>
+    let name := g.name o
+    let (origPerm, way, altCostUsed) :=
+      computeResolutionCastPermAndWay g p o rawFace rawPerm
+        ignoreTiming withoutManaCost payLifeInsteadOfMana anyMana extraGenericCost altCostSpec?
+    match g.beginSpellProposalWith drain {
+      caster := p
+      card := o
+      origPerm
+      way
+      isCopy := some o.isCopy
+      moveCause := none
+      callerCheckpoint
+      grantPriorityOnComplete := false
+      resolutionCast := true
+      resolutionIgnoreTiming := ignoreTiming
+      grantHasteWhileControlled
+      maxCastManaValue? := maxManaValue?
+      isFlashbackCast := false
+      altCostAnnounced := altCostSpec?.isSome
+      altCostSpec?
+      exileInstantSorceryInstead
+      alternativeCost := altCostUsed
+      payLifeWhenPerm := !withoutManaCost && altCostSpec?.isNone
+      castLog? := some s!"{g.playerName p} casts {name} as the ability resolves"
+      drainResCast := false
+    } with
+    | .ok (g', _) => g'
+    | .error _ => (clearCkpt g).logMsg s!"{name} cannot be moved to the stack"
 
 /-- Finish an in-game `--norandom` result: drain active tasks on the trampoline
 and complete active resolutions once idle. -/

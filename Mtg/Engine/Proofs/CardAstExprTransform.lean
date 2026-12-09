@@ -175,14 +175,14 @@ theorem id_mapObjectPred (op : ObjectPred) :
   | .isToken _ | .isFaceDown _ | .isCopy _ | .isCommander | .isKind _
   | .tapped _ | .phasedOut _ | .hasDesignation _ | .isModified | .wasCast | .castFrom _
   | .chosenAnchorIs _ => unfold mapObjectPred; rfl
-  | .hasSubtype sr => unfold mapObjectPred; dsimp only [id]; rw [id_mapSubtypeRef sr]
-  | .hasColor cr => unfold mapObjectPred; dsimp only [id]; rw [id_mapColorRef cr]
+  | .hasSubtype sr => unfold mapObjectPred mapObjectPredLeaf; dsimp only [id]; rw [id_mapSubtypeRef sr]
+  | .hasColor cr => unfold mapObjectPred mapObjectPredLeaf; dsimp only [id]; rw [id_mapColorRef cr]
   | .stat _ _ rhs => unfold mapObjectPred; dsimp only [id]; rw [id_mapValueExpr rhs]
-  | .statParity _ pr => unfold mapObjectPred; dsimp only [id]; rw [id_mapParityRef pr]
+  | .statParity _ pr => unfold mapObjectPred mapObjectPredLeaf; dsimp only [id]; rw [id_mapParityRef pr]
   | .combatRole r => unfold mapObjectPred; dsimp only [id]; rw [id_mapCombatRolePred r]
   | .counterCount _ _ rhs => unfold mapObjectPred; dsimp only [id]; rw [id_mapValueExpr rhs]
-  | .sameAs r => unfold mapObjectPred; dsimp only [id]; rw [id_mapObjectRef r]
-  | .otherThan r => unfold mapObjectPred; dsimp only [id]; rw [id_mapObjectRef r]
+  | .sameAs r => unfold mapObjectPred mapObjectPredLeaf; dsimp only [id]; rw [id_mapObjectRef r]
+  | .otherThan r => unfold mapObjectPred mapObjectPredLeaf; dsimp only [id]; rw [id_mapObjectRef r]
   | .controlledBy pf => unfold mapObjectPred; dsimp only [id]; rw [id_mapPlayerFilter pf]
   | .ownedBy pf => unfold mapObjectPred; dsimp only [id]; rw [id_mapPlayerFilter pf]
   | .attachedTo host => unfold mapObjectPred; dsimp only [id]; rw [id_mapObjectExpr host]
@@ -226,21 +226,24 @@ theorem id_mapObjectExpr (oe : ObjectExpr) :
     unfold mapObjectExpr; dsimp only [id]; rw [id_mapObjectExpr a, id_mapObjectExpr b]
 termination_by sizeOf oe
 
+private theorem id_mapValueExprLeaf (ve : ValueExpr) :
+    ({} : ExprTransform).mapValueExprLeaf ve = ve := by
+  cases ve <;> rfl
+
 theorem id_mapValueExpr (ve : ValueExpr) :
     ({} : ExprTransform).mapValueExpr ve = ve := by
-  match ve with
-  | .const _ | .chosenX | .eventAmount | .targetCount | .stepMetric _ _ | .chosenNumberOnSource => unfold mapValueExpr; rfl
-  | .objectStat _ o | .objectBaseStat _ o | .counterCount _ o | .aggregate _ _ o | .basicLandTypeCount o
-  | .cardTypeCount o | .subtypeCount _ o | .colorCountAmong o | .manaSymbols _ o
-  | .manaSpent o _ | .castCount _ o | .maxSameNameCount o =>
-    unfold mapValueExpr; dsimp only [id]; rw [id_mapObjectExpr o]
-  | .playerMetric _ who => unfold mapValueExpr; dsimp only [id]; rw [id_mapPlayerExpr who]
-  | .maxControlled pf pred =>
-    unfold mapValueExpr; dsimp only [id]; rw [id_mapPlayerFilter pf, id_mapObjectPred pred]
-  | .countSacrificedThisTurn who pred _ =>
-    unfold mapValueExpr; dsimp only [id]; rw [id_mapPlayerExpr who, id_mapObjectPred pred]
-  | .binary _ a b =>
-    unfold mapValueExpr; dsimp only [id]; rw [id_mapValueExpr a, id_mapValueExpr b]
+  unfold mapValueExpr
+  dsimp only [id]
+  split
+  · rename_i o hso
+    have : sizeOf o < sizeOf ve := ExprFold.valueExprSingleObj?_sizeOf_lt hso
+    rw [id_mapObjectExpr o, rebuildValueExprSingleObj_id hso]
+  · split
+    · rename_i who _ _; rw [id_mapPlayerExpr who]
+    · rename_i pf pred _ _; rw [id_mapPlayerFilter pf, id_mapObjectPred pred]
+    · rename_i who pred _ _ _; rw [id_mapPlayerExpr who, id_mapObjectPred pred]
+    · rename_i a b _ _; rw [id_mapValueExpr a, id_mapValueExpr b]
+    · exact id_mapValueExprLeaf _
 termination_by sizeOf ve
 
 end
@@ -259,33 +262,38 @@ theorem id_mapEventHistoryPred (hp : EventHistoryPred) :
     ({} : ExprTransform).mapEventHistoryPred hp = hp := by
   cases hp <;> simp [mapEventHistoryPred, id_mapPlayerFilter, id_mapEventPattern]
 
+private theorem id_mapConditionLeaf (c : Condition) :
+    ({} : ExprTransform).mapConditionLeaf c = c := by
+  match c with
+  | .cmp _ a b => simp only [mapConditionLeaf, id_mapValueExpr]
+  | .exists o => simp only [mapConditionLeaf, id_mapObjectExpr]
+  | .forAll o p => simp only [mapConditionLeaf, id_mapObjectExpr, id_mapObjectPred]
+  | .allShare o _ => simp only [mapConditionLeaf, id_mapObjectExpr]
+  | .playerPred w p => simp only [mapConditionLeaf, id_mapPlayerExpr, id_mapPlayerPred]
+  | .castPred cp => simp only [mapConditionLeaf, id_mapCastContextPred]
+  | .turnHistory hp => simp only [mapConditionLeaf, id_mapEventHistoryPred]
+  | .stepSucceeded _ | .duringStep _ | .duringPhase _ | .beforeFirstCombatAttackers
+  | .isYourTurn | .isNight | .all _ | .any _ | .not _ => rfl
+
 theorem id_mapCondition (c : Condition) :
     ({} : ExprTransform).mapCondition c = c := by
-  match c with
-  | .cmp _ a b => unfold mapCondition; dsimp only [id]; rw [id_mapValueExpr a, id_mapValueExpr b]
-  | .exists o => unfold mapCondition; dsimp only [id]; rw [id_mapObjectExpr o]
-  | .forAll o p => unfold mapCondition; dsimp only [id]; rw [id_mapObjectExpr o, id_mapObjectPred p]
-  | .allShare o _ => unfold mapCondition; dsimp only [id]; rw [id_mapObjectExpr o]
-  | .playerPred w p => unfold mapCondition; dsimp only [id]; rw [id_mapPlayerExpr w, id_mapPlayerPred p]
-  | .castPred cp => unfold mapCondition; dsimp only [id]; rw [id_mapCastContextPred cp]
-  | .turnHistory hp => unfold mapCondition; dsimp only [id]; rw [id_mapEventHistoryPred hp]
-  | .stepSucceeded _ | .duringStep _ | .duringPhase _ | .isYourTurn | .isNight
-  | .beforeFirstCombatAttackers => unfold mapCondition; rfl
-  | .all cs =>
-    unfold mapCondition; dsimp only [id]
+  unfold mapCondition
+  dsimp only [id]
+  split
+  · rename_i cs
     rw [array_attach_map_id]
     intro c' hc'
     have : sizeOf c' < sizeOf (Condition.all cs) := by
       have := Array.sizeOf_lt_of_mem hc'; simp only [Condition.all.sizeOf_spec]; omega
     exact id_mapCondition c'
-  | .any cs =>
-    unfold mapCondition; dsimp only [id]
+  · rename_i cs
     rw [array_attach_map_id]
     intro c' hc'
     have : sizeOf c' < sizeOf (Condition.any cs) := by
       have := Array.sizeOf_lt_of_mem hc'; simp only [Condition.any.sizeOf_spec]; omega
     exact id_mapCondition c'
-  | .not inner => unfold mapCondition; dsimp only [id]; rw [id_mapCondition inner]
+  · rename_i inner; rw [id_mapCondition inner]
+  · exact id_mapConditionLeaf _
 termination_by sizeOf c
 
 theorem id_mapDurationExpr (d : DurationExpr) :

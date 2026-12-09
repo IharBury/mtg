@@ -61,11 +61,10 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
           g.logMsg s!"{g.playerName c1} and {g.playerName c2} exchange control of {g.name a} and {g.name b}"
     | _, _ => g
 
-@[noinline] private def applyContinuousModToObjLeaf (g : Game) (env : EvalEnv) (ctx : InterpCtx)
+@[noinline] private def applyContinuousModPT (g : Game) (env : EvalEnv)
     (o : GameObject) (dur : EffectDuration) (mod : ContinuousModification)
     (cause : EventCause) : Game :=
   match mod with
-  | .all _ => g
   | .modifyPT pwExpr twExpr =>
     let pw := EvalExpr.evalValue g env pwExpr
     let tw := EvalExpr.evalValue g env twExpr
@@ -100,6 +99,23 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
     | _ =>
       (g.createEffect (.layered (.objects #[o.id]) (.ptSet pw tw) dur) (cause := some cause)).logMsg
         s!"{g.name o} has base power and toughness {pw}/{tw}"
+  | .switchPT =>
+    (g.createEffect (.layered (.objects #[o.id]) .ptSwitch dur) (cause := some cause)).logMsg
+      s!"{g.name o}'s power and toughness are switched"
+  | .doublePT =>
+    let pw := g.power o
+    let tw := g.toughness o
+    match dur with
+    | .untilEndOfTurn => g.pumpPermanent o pw tw
+    | _ =>
+      (g.createEffect (.layered (.objects #[o.id]) (.ptModify pw tw) dur) (cause := some cause)).logMsg
+        s!"{g.name o}'s power and toughness are doubled ({signedStat pw}/{signedStat tw})"
+  | _ => g
+
+@[noinline] private def applyContinuousModKeywords (g : Game) (env : EvalEnv) (ctx : InterpCtx)
+    (o : GameObject) (dur : EffectDuration) (mod : ContinuousModification)
+    (cause : EventCause) : Game :=
+  match mod with
   | .grantKeywords ks =>
     let tr := resolveFromStepTransform env
     let ks := ks.map tr.mapKeywordAbility
@@ -139,6 +155,12 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
   | .loseAllAbilities =>
     g.createEffect (.layered (.objects #[o.id]) (.abilities {} .all) dur) (cause := some cause)
       |>.logMsg s!"{g.name o} loses all abilities"
+  | _ => g
+
+@[noinline] private def applyContinuousModTypesColors (g : Game) (ctx : InterpCtx)
+    (o : GameObject) (dur : EffectDuration) (mod : ContinuousModification)
+    (cause : EventCause) : Game :=
+  match mod with
   | .modifyTypes tm =>
     let g :=
       if tm.types.contains .creature && g.isEquipment o then
@@ -167,20 +189,56 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
         (.types .addDedup #[] #[sub] #[]) dur)
         (cause := some cause)
     | none => g
-  | .switchPT =>
-    (g.createEffect (.layered (.objects #[o.id]) .ptSwitch dur) (cause := some cause)).logMsg
-      s!"{g.name o}'s power and toughness are switched"
-  | .doublePT =>
-    let pw := g.power o
-    let tw := g.toughness o
-    match dur with
-    | .untilEndOfTurn => g.pumpPermanent o pw tw
-    | _ =>
-      (g.createEffect (.layered (.objects #[o.id]) (.ptModify pw tw) dur) (cause := some cause)).logMsg
-        s!"{g.name o}'s power and toughness are doubled ({signedStat pw}/{signedStat tw})"
   | .modifyColors cm =>
     g.createEffect (.layered (.objects #[o.id])
       (.colors cm.mode cm.colors cm.removeColors) dur) (cause := some cause)
+  | _ => g
+
+@[noinline] private def applyContinuousModBecomeCopy (g : Game) (env : EvalEnv) (ctx : InterpCtx)
+    (o : GameObject) (dur : EffectDuration) (srcExpr : ObjectExpr) (mods : Array CopyModification)
+    (cause : EventCause) : Game :=
+  match (resolveLiveObjects g env srcExpr)[0]? with
+  | none =>
+    if mods.any (fun | .setName "Absorbing Man" => true | _ => false) then
+      match ctx.targets[0]? with
+      | none => g.logMsg s!"{g.name o} doesn't become a copy"
+      | some _ => g.logMsg "The target isn't an artifact, non-Aura enchantment, or land"
+    else g
+  | some src =>
+    let base := { g.copiableValues src with isToken := o.printed.isToken }
+    let selfAbility? : Option GrantedAbility :=
+      if !mods.contains .keepSelfAbility then none
+      else
+        let hasKeepSelfCopy : Instruction → Bool :=
+          ({ onInstruction := fun i acc => acc || match i with
+              | .installEffect (.applyContinuous _ _ (.becomeCopyOf _ ms)) =>
+                ms.contains .keepSelfAbility
+              | _ => false
+           } : AstFold Bool).foldInstruction false
+        match g.resolvingAbilityObject? with
+        | some abObj =>
+          match abObj.triggeredAbility with
+          | some ta => some (.triggered ta)
+          | none =>
+            match abObj.abilityEffect with
+            | some eff =>
+              ((g.activatedAbilitiesOf o).find? fun aa =>
+                aa.effect == eff && hasKeepSelfCopy aa.effect.body).map .activated
+            | none =>
+              ((g.activatedAbilitiesOf o).find? fun aa =>
+                hasKeepSelfCopy aa.effect.body).map .activated
+        | none =>
+          ((g.triggeredAbilities o).find? fun ta => hasKeepSelfCopy ta.effect.body).map .triggered
+            |>.orElse fun _ =>
+              ((g.activatedAbilitiesOf o).find? fun aa => hasKeepSelfCopy aa.effect.body).map .activated
+    let printed := mods.foldl (applyCopyModification (selfAbility? := selfAbility?)) base
+    (g.createEffect (.layered (.objects #[o.id]) (.copy printed) dur) (cause := some cause)).logMsg
+      s!"{g.name o} becomes a copy of {g.name src}"
+
+@[noinline] private def applyContinuousModAbilitiesAndControl (g : Game) (env : EvalEnv)
+    (o : GameObject) (dur : EffectDuration) (mod : ContinuousModification)
+    (cause : EventCause) : Game :=
+  match mod with
   | .grantActivated abs =>
     if dur == .untilEndOfTurn && abs.any (fun a =>
         a.cost == CostSpec.tapOnly &&
@@ -227,97 +285,82 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
     match (resolveLiveObjects g env otherExpr)[0]? with
     | none => g
     | some other => applyExchangeControl g o other dur cause
-  | .becomeCopyOf srcExpr mods =>
-    match (resolveLiveObjects g env srcExpr)[0]? with
-    | none =>
-      if mods.any (fun | .setName "Absorbing Man" => true | _ => false) then
-        match ctx.targets[0]? with
-        | none => g.logMsg s!"{g.name o} doesn't become a copy"
-        | some _ => g.logMsg "The target isn't an artifact, non-Aura enchantment, or land"
-      else g
-    | some src =>
-      let base := { g.copiableValues src with isToken := o.printed.isToken }
-      let selfAbility? : Option GrantedAbility :=
-        if !mods.contains .keepSelfAbility then none
-        else
-          let hasKeepSelfCopy : Instruction → Bool :=
-            ({ onInstruction := fun i acc => acc || match i with
-                | .installEffect (.applyContinuous _ _ (.becomeCopyOf _ ms)) =>
-                  ms.contains .keepSelfAbility
-                | _ => false
-             } : AstFold Bool).foldInstruction false
-          match g.resolvingAbilityObject? with
-          | some abObj =>
-            match abObj.triggeredAbility with
-            | some ta => some (.triggered ta)
-            | none =>
-              match abObj.abilityEffect with
-              | some eff =>
-                ((g.activatedAbilitiesOf o).find? fun aa =>
-                  aa.effect == eff && hasKeepSelfCopy aa.effect.body).map .activated
-              | none =>
-                ((g.activatedAbilitiesOf o).find? fun aa =>
-                  hasKeepSelfCopy aa.effect.body).map .activated
-          | none =>
-            ((g.triggeredAbilities o).find? fun ta => hasKeepSelfCopy ta.effect.body).map .triggered
-              |>.orElse fun _ =>
-                ((g.activatedAbilitiesOf o).find? fun aa => hasKeepSelfCopy aa.effect.body).map .activated
-      let printed := mods.foldl (applyCopyModification (selfAbility? := selfAbility?)) base
-      (g.createEffect (.layered (.objects #[o.id]) (.copy printed) dur) (cause := some cause)).logMsg
-        s!"{g.name o} becomes a copy of {g.name src}"
-  | .applyRule rule =>
-    match rule with
-    | .combat (.cantBeBlocked _) =>
-      if dur == .untilEndOfTurn then g.grantCantBeBlockedThisTurn o
-      else g.createEffect (.layered (.objects #[o.id]) (.abilities { staticAbilities := #[.cantBeBlocked] } .none) dur) (cause := some cause)
-    | .combat (.cantBlock _) =>
-      g.createEffect (.gameRule (.cantBlock o.id) dur) (cause := some cause)
-        |>.logMsg s!"{g.name o} can't block"
-    | .combat (.cantBeBlockedBy _ blockerPred) =>
-      match blockerPred with
-      | .controlledBy { pred := .matchesExpr pe, .. } =>
-        (EvalExpr.evalPlayer g env pe).foldl (fun g p =>
-          g.createEffect (.cantBeBlockedByPlayerUntilEot o.id p) (cause := some cause)) g
-      | .not (.hasKeyword (.simple .haste)) =>
-        g.createEffect (.cantBeBlockedExceptByHasteUntilEot o.id) (cause := some cause)
-      | _ =>
-        g.createEffect (.layered (.objects #[o.id]) (.abilities { staticAbilities := #[.ruleModifying none rule] } .none) dur)
-          (cause := some cause)
-    | .combat (.goaded _) =>
-      g.createEffect (.gameRule (.goaded o.id ctx.controller) dur) (cause := some cause)
-        |>.logMsg s!"{g.name o} is goaded"
-    | .combat (.cantAttackPlayer _ defFilter pw? incl) =>
-      (EvalExpr.evalPlayerFilter g env defFilter).foldl (fun g defP =>
-        g.createEffect (.gameRule (.cantAttackPlayer o.id defP pw?.isSome incl pw?) dur) (cause := some cause)) g
-    | .combat (.attacksEachCombatIfAble _ (some tgtP) none) =>
-      (EvalExpr.evalPlayer g env tgtP).foldl (fun g p =>
-        g.createEffect (.gameRule (.mustAttackPlayer o.id p) dur) (cause := some cause)) g
-    | .game (.cantBecomeUntapped .self) =>
-      match dur with
-      | .whileSourceOnBattlefield sid =>
-        g.createEffect (.cantUntapWhileSource o.id sid) (cause := some cause)
-      | _ =>
-        g.createEffect (.layered (.objects #[o.id]) (.abilities { staticAbilities := #[.ruleModifying none rule] } .none) dur)
-          (cause := some cause)
-    | .game (.doesntUntapDuringUntapStep .self none) =>
-      match dur with
-      | .untilControllersNextUntap _ =>
-        (g.createEffect (.gameRule (.cantUntap o.id (ctx.sourceId.getD o.id)) (.untilControllersNextUntap o.id)) (cause := some cause)).logMsg
-          s!"{g.name o} doesn't untap during its controller's next untap step"
-      | _ =>
-        g.createEffect (.layered (.objects #[o.id]) (.abilities { staticAbilities := #[.ruleModifying none rule] } .none) dur)
-          (cause := some cause)
-    | .game (.cantBeRegenerated _) =>
-      (g.createEffect (.gameRule (.cantBeRegenerated o.id) dur) (cause := some cause)).logMsg
-        s!"{g.name o} can't be regenerated"
-    | .game (.cantActivateAbilitiesOf _ unlessMana) =>
-      g.createEffect (.gameRule (.cantActivateAbilitiesOf o.id unlessMana) dur) (cause := some cause)
-    | .game .damageCantBePrevented =>
-      (g.createEffect (.gameRule .damageCantBePrevented dur) (cause := some cause)).logMsg
-        "Damage can't be prevented"
+  | _ => g
+
+@[noinline] private def applyContinuousModRule (g : Game) (env : EvalEnv) (ctx : InterpCtx)
+    (o : GameObject) (dur : EffectDuration) (rule : RuleModification) (cause : EventCause) : Game :=
+  match rule with
+  | .combat (.cantBeBlocked _) =>
+    if dur == .untilEndOfTurn then g.grantCantBeBlockedThisTurn o
+    else g.createEffect (.layered (.objects #[o.id]) (.abilities { staticAbilities := #[.cantBeBlocked] } .none) dur) (cause := some cause)
+  | .combat (.cantBlock _) =>
+    g.createEffect (.gameRule (.cantBlock o.id) dur) (cause := some cause)
+      |>.logMsg s!"{g.name o} can't block"
+  | .combat (.cantBeBlockedBy _ blockerPred) =>
+    match blockerPred with
+    | .controlledBy { pred := .matchesExpr pe, .. } =>
+      (EvalExpr.evalPlayer g env pe).foldl (fun g p =>
+        g.createEffect (.cantBeBlockedByPlayerUntilEot o.id p) (cause := some cause)) g
+    | .not (.hasKeyword (.simple .haste)) =>
+      g.createEffect (.cantBeBlockedExceptByHasteUntilEot o.id) (cause := some cause)
     | _ =>
       g.createEffect (.layered (.objects #[o.id]) (.abilities { staticAbilities := #[.ruleModifying none rule] } .none) dur)
         (cause := some cause)
+  | .combat (.goaded _) =>
+    g.createEffect (.gameRule (.goaded o.id ctx.controller) dur) (cause := some cause)
+      |>.logMsg s!"{g.name o} is goaded"
+  | .combat (.cantAttackPlayer _ defFilter pw? incl) =>
+    (EvalExpr.evalPlayerFilter g env defFilter).foldl (fun g defP =>
+      g.createEffect (.gameRule (.cantAttackPlayer o.id defP pw?.isSome incl pw?) dur) (cause := some cause)) g
+  | .combat (.attacksEachCombatIfAble _ (some tgtP) none) =>
+    (EvalExpr.evalPlayer g env tgtP).foldl (fun g p =>
+      g.createEffect (.gameRule (.mustAttackPlayer o.id p) dur) (cause := some cause)) g
+  | .game (.cantBecomeUntapped .self) =>
+    match dur with
+    | .whileSourceOnBattlefield sid =>
+      g.createEffect (.cantUntapWhileSource o.id sid) (cause := some cause)
+    | _ =>
+      g.createEffect (.layered (.objects #[o.id]) (.abilities { staticAbilities := #[.ruleModifying none rule] } .none) dur)
+        (cause := some cause)
+  | .game (.doesntUntapDuringUntapStep .self none) =>
+    match dur with
+    | .untilControllersNextUntap _ =>
+      (g.createEffect (.gameRule (.cantUntap o.id (ctx.sourceId.getD o.id)) (.untilControllersNextUntap o.id)) (cause := some cause)).logMsg
+        s!"{g.name o} doesn't untap during its controller's next untap step"
+    | _ =>
+      g.createEffect (.layered (.objects #[o.id]) (.abilities { staticAbilities := #[.ruleModifying none rule] } .none) dur)
+        (cause := some cause)
+  | .game (.cantBeRegenerated _) =>
+    (g.createEffect (.gameRule (.cantBeRegenerated o.id) dur) (cause := some cause)).logMsg
+      s!"{g.name o} can't be regenerated"
+  | .game (.cantActivateAbilitiesOf _ unlessMana) =>
+    g.createEffect (.gameRule (.cantActivateAbilitiesOf o.id unlessMana) dur) (cause := some cause)
+  | .game .damageCantBePrevented =>
+    (g.createEffect (.gameRule .damageCantBePrevented dur) (cause := some cause)).logMsg
+      "Damage can't be prevented"
+  | _ =>
+    g.createEffect (.layered (.objects #[o.id]) (.abilities { staticAbilities := #[.ruleModifying none rule] } .none) dur)
+      (cause := some cause)
+
+@[noinline] private def applyContinuousModToObjLeaf (g : Game) (env : EvalEnv) (ctx : InterpCtx)
+    (o : GameObject) (dur : EffectDuration) (mod : ContinuousModification)
+    (cause : EventCause) : Game :=
+  match mod with
+  | .all _ => g
+  | .modifyPT .. | .setBasePT .. | .switchPT | .doublePT =>
+    applyContinuousModPT g env o dur mod cause
+  | .grantKeywords .. | .loseKeywords .. | .loseAllAbilities =>
+    applyContinuousModKeywords g env ctx o dur mod cause
+  | .modifyTypes .. | .addAllCreatureTypes | .addChosenCreatureType | .modifyColors .. =>
+    applyContinuousModTypesColors g ctx o dur mod cause
+  | .becomeCopyOf srcExpr mods =>
+    applyContinuousModBecomeCopy g env ctx o dur srcExpr mods cause
+  | .grantActivated .. | .grantTriggered .. | .grantStatic ..
+  | .copyActivatedFrom .. | .setEnchantRestriction ..
+  | .gainControl .. | .exchangeControl .. =>
+    applyContinuousModAbilitiesAndControl g env o dur mod cause
+  | .applyRule rule =>
+    applyContinuousModRule g env ctx o dur rule cause
 
 private def applyContinuousModToObj (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (o : GameObject) (dur : EffectDuration) (mod : ContinuousModification)

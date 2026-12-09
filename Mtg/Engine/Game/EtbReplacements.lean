@@ -742,6 +742,83 @@ and non-cast Aura host selection (CR 303.4f–g). -/
     ({ st with cur := { cur with status := { cur.status with chosenNumber := some nv } } }, #[], false)
   | _ => (st, #[], false)
 
+@[noinline] private def applyEtbEntersAsCopy (st : EtbLoopState)
+    (spec : ReplacementSpec) (board : Game) (flatSelfReps : Array StaticReplacementSpec)
+    (template : CardDef) : EtbLoopState :=
+  let cur := st.cur
+  let keepToken := cur.printed.isToken
+  let newPrinted := { template with
+    isToken := keepToken
+    otherFace := template.otherFace.map (fun f => { f with isToken := keepToken }) }
+  let cst := cur.status
+  let st' :=
+    if cst.faceDown then cst
+    else { cst with prepared := template.entersPrepared }
+  let ctrl := cur.controller.getD cur.owner
+  let curAfterCopy : GameObject := { cur with printed := newPrinted, status := st' }
+  let curBfAfterCopy : GameObject := { curAfterCopy with zone := .battlefield, controller := some ctrl }
+  let rawCounters' :=
+    flatSelfReps.foldl (fun acc sp =>
+      match sp with
+      | .asEntersMayCopy _ _ _ copyCounters enterCountersIf =>
+        let acc1 :=
+          if copyCounters then
+            match spec.id.grantor.bind board.findObject? with
+            | some copiedObj =>
+              copiedObj.status.toCounterBag.foldl (fun a (ck, cn) =>
+                if cn > 0 then a.add ck cn else a) acc
+            | none => acc
+          else acc
+        enterCountersIf.foldl (fun a (pred, ck, vExpr) =>
+          if board.evalStaticPredFull curBfAfterCopy ctrl curBfAfterCopy pred (fun _ => true) then
+            let n := (board.evalStaticValFull curBfAfterCopy ctrl vExpr (fun _ => true)).toNat
+            if n > 0 then a.add ck n else a
+          else a) acc1
+      | _ => acc) st.rawCounters
+  { st with cur := curAfterCopy, rawCounters := rawCounters' }
+
+@[noinline] private def applyEtbEntersAsCopyUntilEot (st : EtbLoopState)
+    (board : Game) (flatSelfReps : Array StaticReplacementSpec)
+    (targetId : ObjectId) : EtbLoopState :=
+  let cur := st.cur
+  match board.findObject? targetId with
+  | some target =>
+    let baseCopy := board.copiableValues target
+    let tempMods : Array CopyModification :=
+      (flatSelfReps.findSome? fun
+        | .asEntersMayCopy _ .untilEndOfTurn mods _ _ => some mods
+        | _ => none).getD #[.addKeywords #[Keyword.haste]]
+    let modifiedCopy := tempMods.foldl applyCopyModification baseCopy
+    let keepToken := cur.printed.isToken
+    let copyCard : CardDef := { modifiedCopy with
+      isToken := keepToken
+      otherFace := modifiedCopy.otherFace.map (fun f => { f with isToken := keepToken }) }
+    let origPrinted := match st.tempCopy with | some (orig, _) => orig | none => cur.printed
+    let cst := cur.status
+    let st' :=
+      if cst.faceDown then cst
+      else { cst with prepared := copyCard.entersPrepared }
+    { st with
+        tempCopy := some (origPrinted, copyCard)
+        cur := { cur with printed := copyCard, status := st' } }
+  | none => st
+
+@[noinline] private def applyEtbEntersBackFaceUp (st : EtbLoopState)
+    (board : Game) (curBf : GameObject) : EtbLoopState :=
+  let cur := st.cur
+  match (board.unmaskedCopiableValues curBf).otherFace with
+  | some back =>
+    let keepToken := cur.printed.isToken
+    let newPrinted := { back with
+      isToken := keepToken
+      otherFace := some { cur.printed with isToken := keepToken, otherFace := none } }
+    let cst := cur.status
+    let st' :=
+      if cst.faceDown then { cst with transformed := true }
+      else { cst with transformed := true, prepared := back.entersPrepared }
+    { st with cur := { cur with printed := newPrinted, status := st' } }
+  | none => st
+
 @[noinline] private def applyEtbCandidateCopyAndFace (g : Game) (st : EtbLoopState)
     (spec : ReplacementSpec) (board : Game) (curBf : GameObject)
     (flatSelfReps : Array StaticReplacementSpec) :
@@ -751,73 +828,11 @@ and non-cast Aura host selection (CR 303.4f–g). -/
   | .entersUnderControl _ newCtrl =>
     ({ st with cur := { cur with controller := some newCtrl, defaultController := some newCtrl } }, #[], false)
   | .entersAsCopy _ template =>
-    let keepToken := cur.printed.isToken
-    let newPrinted := { template with
-      isToken := keepToken
-      otherFace := template.otherFace.map (fun f => { f with isToken := keepToken }) }
-    let cst := cur.status
-    let st' :=
-      if cst.faceDown then cst
-      else { cst with prepared := template.entersPrepared }
-    let ctrl := cur.controller.getD cur.owner
-    let curAfterCopy : GameObject := { cur with printed := newPrinted, status := st' }
-    let curBfAfterCopy : GameObject := { curAfterCopy with zone := .battlefield, controller := some ctrl }
-    let rawCounters' :=
-      flatSelfReps.foldl (fun acc sp =>
-        match sp with
-        | .asEntersMayCopy _ _ _ copyCounters enterCountersIf =>
-          let acc1 :=
-            if copyCounters then
-              match spec.id.grantor.bind board.findObject? with
-              | some copiedObj =>
-                copiedObj.status.toCounterBag.foldl (fun a (ck, cn) =>
-                  if cn > 0 then a.add ck cn else a) acc
-              | none => acc
-            else acc
-          enterCountersIf.foldl (fun a (pred, ck, vExpr) =>
-            if board.evalStaticPredFull curBfAfterCopy ctrl curBfAfterCopy pred (fun _ => true) then
-              let n := (board.evalStaticValFull curBfAfterCopy ctrl vExpr (fun _ => true)).toNat
-              if n > 0 then a.add ck n else a
-            else a) acc1
-        | _ => acc) st.rawCounters
-    ({ st with cur := curAfterCopy, rawCounters := rawCounters' },
-     #[], false)
+    (applyEtbEntersAsCopy st spec board flatSelfReps template, #[], false)
   | .entersAsCopyCreatureUntilEot _ targetId =>
-    match board.findObject? targetId with
-    | some target =>
-      let baseCopy := board.copiableValues target
-      let tempMods : Array CopyModification :=
-        (flatSelfReps.findSome? fun
-          | .asEntersMayCopy _ .untilEndOfTurn mods _ _ => some mods
-          | _ => none).getD #[.addKeywords #[Keyword.haste]]
-      let modifiedCopy := tempMods.foldl applyCopyModification baseCopy
-      let keepToken := cur.printed.isToken
-      let copyCard : CardDef := { modifiedCopy with
-        isToken := keepToken
-        otherFace := modifiedCopy.otherFace.map (fun f => { f with isToken := keepToken }) }
-      let origPrinted := match st.tempCopy with | some (orig, _) => orig | none => cur.printed
-      let cst := cur.status
-      let st' :=
-        if cst.faceDown then cst
-        else { cst with prepared := copyCard.entersPrepared }
-      ({ st with
-          tempCopy := some (origPrinted, copyCard)
-          cur := { cur with printed := copyCard, status := st' } },
-       #[], false)
-    | none => (st, #[], false)
+    (applyEtbEntersAsCopyUntilEot st board flatSelfReps targetId, #[], false)
   | .entersBackFaceUp _ =>
-    match (board.unmaskedCopiableValues curBf).otherFace with
-    | some back =>
-      let keepToken := cur.printed.isToken
-      let newPrinted := { back with
-        isToken := keepToken
-        otherFace := some { cur.printed with isToken := keepToken, otherFace := none } }
-      let cst := cur.status
-      let st' :=
-        if cst.faceDown then { cst with transformed := true }
-        else { cst with transformed := true, prepared := back.entersPrepared }
-      ({ st with cur := { cur with printed := newPrinted, status := st' } }, #[], false)
-    | none => (st, #[], false)
+    (applyEtbEntersBackFaceUp st board curBf, #[], false)
   | .asEntersAttachAura _ hid =>
     if (g.findObject? hid).any (·.isOnBattlefield) then
       ({ st with cur := { cur with attachedTo := some hid } }, #[], false)

@@ -4,6 +4,7 @@ import Mtg.Engine.Card.TriggerPattern
 import Mtg.Engine.Card.Parser.TextScan
 import Mtg.Engine.Card.Parser.Lexer
 import Mtg.Engine.Card.Parser.ExprCondition
+import Mtg.Engine.Card.Parser.TriggerGrammarPlayer
 
 /-!
 # Stage-4 Compositional Trigger Clause Grammar (`TriggerGrammar`, CR 603)
@@ -27,49 +28,6 @@ structure ParsedTriggerHeader where
   limit : TriggerLimit := .unlimited
   effectText : String
 deriving Inhabited, BEq
-
-/-- Lightweight single-symbol mana type check (`{W}`/`{U}`/`{B}`/`{R}`/`{G}`/`{C}`) so
-`TriggerGrammar` compiles in parallel with `CostKeywordGrammar` and `ManaGrammar`. -/
-private def parseSingleManaType? (raw : String) : Option ManaType :=
-  match raw.trimAscii.copy.map Char.toUpper with
-  | "{W}" => some (.colored .white)
-  | "{U}" => some (.colored .blue)
-  | "{B}" => some (.colored .black)
-  | "{R}" => some (.colored .red)
-  | "{G}" => some (.colored .green)
-  | "{C}" => some .colorless
-  | _ => none
-
-private def parseTriggerSubjectPred? (raw : String) (cardName : String) :
-    Option (ObjectPred × Bool) := Id.run do
-  let s0 := cleanClause (replaceCardNameOutsideQuotes raw cardName "this permanent")
-  let s :=
-    if let some r := dropPrefixCI? s0 "a permanent permanent that is this permanent or " then
-      "this or " ++ r
-    else if let some r := dropPrefixCI? s0 "a permanent that is this permanent or " then
-      "this or " ++ r
-    else s0
-  let (rest, isBatch) : String × Bool :=
-    match dropPrefixCI? s "one or more " with
-    | some r => (r, true)
-    | none => (s, false)
-  let rLow := lower rest
-  if isSelfObjectPhrase rLow then
-    return some (.sameAs .this, isBatch)
-  if rLow == "enchanted creature" || rLow == "enchanted permanent" || rLow == "enchanted land" || rLow == "equipped creature" then
-    return some (.sameAs .attachedHost, isBatch)
-  if let some rhs := (dropPrefixCI? rest "this or another ").orElse
-      (fun _ => (dropPrefixCI? rest "this permanent or another ").orElse
-        (fun _ => (dropPrefixCI? rest "this creature or another ").orElse
-          (fun _ => (dropPrefixCI? rest "this land or another ").orElse
-            (fun _ => (dropPrefixCI? rest "this artifact or another ").orElse
-              (fun _ => (dropPrefixCI? rest "this enchantment or another ").orElse
-                (fun _ => dropPrefixCI? rest "this or ")))))) then
-    if let some np := parseNounPhrase rhs then
-      return some (.any #[.sameAs .this, np.filter.pred], isBatch)
-  if let some np := parseNounPhrase rest then
-    return some (np.filter.pred, isBatch)
-  return none
 
 private def stepClauseMap : Std.HashMap String TriggerPattern :=
   Std.HashMap.ofList [
@@ -113,9 +71,6 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
   | some rest => stepClauseMap.get? rest
   | none => none
 
-private abbrev AtomicTriggerResult :=
-  TriggerPattern × BatchGrouping × TriggerLimit × Array ZoneKind
-
 @[noinline] private def parseOrdinalCounterPutTrigger? (sl : LowerSlice) (cardName : String) :
     Option AtomicTriggerResult := do
   let restThe ← sl.dropPrefixLow? "the "
@@ -129,575 +84,6 @@ private abbrev AtomicTriggerResult :=
     let (pred, _) ← parseTriggerSubjectPred? onSubj cardName
     return (.putCounters none (some k) pred, .counterThreshold k #[ord], .unlimited, #[.battlefield])
   else none
-
-@[noinline] private def parsePlayerLedCastTrigger?
-    (recParse : String → String → Option AtomicTriggerResult)
-    (pfx : String) (who : PlayerFilter) (castBody0 cardName : String) :
-    Option AtomicTriggerResult := Id.run do
-  if let some (cLhs, cRhs) := splitFirstCI? castBody0 " or a spell that targets " then
-    let pfxVerb := pfx ++ "cast "
-    match recParse (pfxVerb ++ cLhs) cardName,
-          recParse (pfxVerb ++ "a spell that targets " ++ cRhs) cardName with
-    | some (p1, g1, l1, z1), some (p2, _, _, _) =>
-      return some (.or p1 p2, g1, l1, z1)
-    | _, _ => pure ()
-  let (castBody, manaSymColor?) : String × Option Color :=
-    match splitFirstCI? castBody0 " with one or more " with
-    | some (preSym, symTail) =>
-      if (lower symTail).contains "mana symbol" then
-        let col? := (splitWords symTail)[0]?.bind parseColorWord?
-        (preSym, col?)
-      else (castBody0, none)
-    | none => (castBody0, none)
-  let (castBody, hasXCost) : String × Bool :=
-    match dropSuffixCI? castBody " with {x} in its mana cost" with
-    | some pre => (pre, true)
-    | none => (castBody, false)
-  let cSl := LowerSlice.of castBody
-  let cLow := cSl.low
-  if cLow == "this spell" || cLow == "this card" || cLow == "this permanent" then
-    return some (.castSpell who (.sameAs .this) (hasXInManaCost := hasXCost), .perOccurrence, .unlimited, #[.stack])
-  if let some (spellPart, tgtPart0) := cSl.splitFirstLow? " that targets " false then
-    let (tgtPart, onlySingle) : String × Bool :=
-      match dropPrefixCI? tgtPart0 "only " with
-      | some r => (r, true)
-      | none => (tgtPart0, false)
-    let tgtPartClean :=
-      if let some r := dropPrefixCI? tgtPart "a single " then "a " ++ r else tgtPart
-    let tLow := lower tgtPartClean
-    let recip? : Option RecipientFilter :=
-      if tLow == "an opponent or a creature an opponent controls" then
-        some (.playerOrObject .opponent { zones := .battlefield, pred := .all #[.hasType .creature, .controlledBy .opponent] })
-      else if let some pf := parsePlayerFilter? tgtPartClean then
-        some (.player pf)
-      else if let some np := parseNounPhrase tgtPartClean then
-        some (.object np.filter)
-      else none
-    let spellPred? : Option ObjectPred :=
-      let spLow := lower spellPart
-      if spLow == "a spell" || spLow == "spell" then some .anyObject
-      else
-        let spCore := (dropSuffixCI? spellPart " spell").getD spellPart
-        (parseNounPhrase spCore).map fun np =>
-          match np.filter.pred with
-          | .isKind .spell => .anyObject
-          | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
-          | other => other
-    if let (some sp, some recip) := (spellPred?, recip?) then
-      return some (.castSpell who sp (targets? := some recip) (manaSymbolColor? := manaSymColor?) (hasXInManaCost := hasXCost) (onlySingleTarget := onlySingle),
-        .perOccurrence, .unlimited, #[.battlefield])
-  -- `"your/their <ordinal> [<pred>] spell [each turn | during each of your turns | during each opponent's turn]"`
-  let turnSplit? : Option (String × Option PlayerFilter) :=
-    (cSl.dropSuffixLow? " during each of your turns").map (·, some .you)
-    |>.orElse (fun _ => (cSl.dropSuffixLow? " during each opponent's turn").map (·, some .opponent))
-    |>.orElse (fun _ => (cSl.dropSuffixLow? " each turn").map (·, none))
-    |>.orElse (fun _ => (cSl.dropSuffixLow? " in a turn").map (·, none))
-  if let some (coreTurn, duringTurn?) := turnSplit? then
-    let afterPoss? := (dropPrefixCI? coreTurn "your ").orElse (fun _ => dropPrefixCI? coreTurn "their ")
-    if let some afterPoss := afterPoss? then
-      let cws := splitWords afterPoss
-      if hcws : cws.size >= 2 then
-        if let some ord := parseOrdinalWord? cws[0] then
-          let tailW := String.intercalate " " (cws.extract 1 cws.size).toList
-          let tailCore := (dropSuffixCI? tailW " spell").getD tailW
-          let pred : ObjectPred :=
-            if lower tailCore == "spell" || tailCore.isEmpty then .anyObject
-            else if lower tailCore == "noncreature" then .not (.hasType .creature)
-            else (parseNounPhrase ("a " ++ tailCore)).map (·.filter.pred) |>.getD .anyObject
-          return some (.castSpell who pred (nthOfFilter? := some ord) (manaSymbolColor? := manaSymColor?)
-            (duringTurnOf? := duringTurn?) (hasXInManaCost := hasXCost),
-            .perOccurrence, .unlimited, #[.battlefield])
-  if cLow == "a spell using teamwork" then
-    return some (.whenCond (.castSpell who .anyObject (manaSymbolColor? := manaSymColor?) (hasXInManaCost := hasXCost))
-      (.castPred (.teamworkPaid .triggerSubject)), .perOccurrence, .unlimited, #[.battlefield])
-  if cLow == "a spell" then
-    return some (.castSpell who .anyObject (manaSymbolColor? := manaSymColor?) (hasXInManaCost := hasXCost), .perOccurrence, .unlimited, #[.battlefield])
-  if cLow == "a prepare spell" || cLow == "a prepared spell" then
-    return some (.castSpell who .anyObject (mustBePrepared := true) (manaSymbolColor? := manaSymColor?) (hasXInManaCost := hasXCost), .perOccurrence, .unlimited, #[.battlefield])
-  let (spellCore0, fromZ?, notFromZ?) : String × Option ZoneKind × Option ZoneKind :=
-    match (cSl.dropSuffixLow? " from anywhere other than your hand").orElse
-        (fun _ => cSl.dropSuffixLow? " from anywhere other than their hand") with
-    | some pre => (pre, none, some .hand)
-    | none =>
-      match cSl.dropSuffixLow? " from your hand" with
-      | some pre => (pre, some .hand, none)
-      | none =>
-        match cSl.dropSuffixLow? " from a graveyard" with
-        | some pre => (pre, some .graveyard, none)
-        | none =>
-          match cSl.dropSuffixLow? " from exile" with
-          | some pre => (pre, some .exile, none)
-          | none => (castBody, none, none)
-  if lower spellCore0 == "a modal spell" || lower spellCore0 == "modal spell" then
-    return some (.castSpell who (.isKind .modalSpell) (fromZone? := fromZ?) (manaSymbolColor? := manaSymColor?) (hasXInManaCost := hasXCost) (notFromZone? := notFromZ?),
-      .perOccurrence, .unlimited, #[.battlefield])
-  if lower spellCore0 == "a spell" then
-    return some (.castSpell who .anyObject (fromZone? := fromZ?) (manaSymbolColor? := manaSymColor?) (hasXInManaCost := hasXCost) (notFromZone? := notFromZ?),
-      .perOccurrence, .unlimited, #[.battlefield])
-  let spellCore := (dropSuffixCI? spellCore0 " spell").getD spellCore0
-  if lower spellCore == "a noncreature" then
-    return some (.castSpell who (.not (.hasType .creature)) (fromZone? := fromZ?) (manaSymbolColor? := manaSymColor?) (hasXInManaCost := hasXCost) (notFromZone? := notFromZ?),
-      .perOccurrence, .unlimited, #[.battlefield])
-  if lower spellCore == "a permanent" || lower spellCore == "permanent" then
-    return some (.castSpell who (.isKind .permanentCard) (fromZone? := fromZ?) (manaSymbolColor? := manaSymColor?) (hasXInManaCost := hasXCost) (notFromZone? := notFromZ?),
-      .perOccurrence, .unlimited, #[.battlefield])
-  if lower spellCore == "an artifact creature or equipment" || lower spellCore == "artifact creature or equipment" then
-    let evPred : ObjectPred := .any #[.all #[.hasType .artifact, .hasType .creature], .hasSubtype (.literal .equipment)]
-    return some (.castSpell who evPred (fromZone? := fromZ?) (manaSymbolColor? := manaSymColor?) (hasXInManaCost := hasXCost) (notFromZone? := notFromZ?),
-      .perOccurrence, .unlimited, #[.battlefield])
-  if let some np := parseNounPhrase spellCore then
-    let sp := match np.filter.pred with
-      | .isKind .spell => .anyObject
-      | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
-      | other => other
-    return some (.castSpell who sp (fromZone? := fromZ?) (manaSymbolColor? := manaSymColor?) (hasXInManaCost := hasXCost) (notFromZone? := notFromZ?),
-      .perOccurrence, .unlimited, #[.battlefield])
-  return none
-
-@[noinline] private def parsePlayerLedExactTrigger? (who : PlayerFilter) (rLow : String) :
-    Option AtomicTriggerResult :=
-  match rLow with
-  | "draw a card" | "draws a card" =>
-    some (.drawCard who, .perOccurrence, .unlimited, #[.battlefield])
-  | "draw a card during your turn" | "draws a card during your turn" =>
-    some (.whenCond (.drawCard who) .isYourTurn, .perOccurrence, .unlimited, #[.battlefield])
-  | "draw a card during their turn" | "draws a card during their turn" =>
-    some (.whenCond (.drawCard who) (.playerPred (.triggerPlayer .actor) .isActivePlayer),
-      .perOccurrence, .unlimited, #[.battlefield])
-  | "draw a card except the first one they draw in each of their draw steps"
-  | "draws a card except the first one they draw in each of their draw steps" =>
-    some (.drawCard who (exceptFirstDrawStep := true), .perOccurrence, .unlimited, #[.battlefield])
-  | "draw your second card each turn" | "draws their second card each turn" =>
-    some (.drawCard who, .perOccurrence, .nthEachTurn 2, #[.battlefield])
-  | "gain life" | "gains life" =>
-    some (.gainLife who, .perOccurrence, .unlimited, #[.battlefield])
-  | "gain life for the first time each turn" | "gains life for the first time each turn" =>
-    some (.gainLife who, .perOccurrence, .nthEachTurn 1, #[.battlefield])
-  | "gain life during their turn" | "gains life during their turn" =>
-    some (.whenCond (.gainLife who) (.playerPred (.triggerPlayer .actor) .isActivePlayer),
-      .perOccurrence, .unlimited, #[.battlefield])
-  | "lose life" | "loses life" =>
-    some (.loseLife who, .perOccurrence, .unlimited, #[.battlefield])
-  | "discard this card" | "discard this permanent" =>
-    some (.discard who (.sameAs .this), .perOccurrence, .unlimited, #[.hand])
-  | "cycle this card" | "cycle this permanent" =>
-    some (.discard who (.sameAs .this) (mustBeCycle := true), .perOccurrence, .unlimited, #[.hand])
-  | "discard a card" | "discards a card" =>
-    some (.discard who .anyObject, .perOccurrence, .unlimited, #[.battlefield])
-  | "discard one or more cards" | "discards one or more cards" =>
-    some (.discard who .anyObject, .oncePerBatch, .unlimited, #[.battlefield])
-  | "discard one or more cards at random, select one or more targets at random, choose one or more modes at random, flip one or more coins, or roll one or more dice"
-  | "discards one or more cards at random, selects one or more targets at random, chooses one or more modes at random, flips one or more coins, or rolls one or more dice" =>
-    some (.playerAction who .randomAction, .perOccurrence, .unlimited, #[.battlefield])
-  | "scry" | "scries" =>
-    some (.playerAction who .scry, .perOccurrence, .unlimited, #[.battlefield])
-  | "surveil" | "surveils" =>
-    some (.playerAction who .surveil, .perOccurrence, .unlimited, #[.battlefield])
-  | "scry or surveil" | "scries or surveils" =>
-    some (.or (.playerAction who .scry) (.playerAction who .surveil),
-      .perOccurrence, .unlimited, #[.battlefield])
-  | "proliferate" | "proliferates" =>
-    some (.playerAction who .proliferate, .perOccurrence, .unlimited, #[.battlefield])
-  | "face a dilemma" | "faces a dilemma" =>
-    some (.playerAction who .faceDilemma, .perOccurrence, .unlimited, #[.battlefield])
-  | "lose the game" | "loses the game" =>
-    some (.playerAction who .losesGame, .perOccurrence, .unlimited, #[.battlefield])
-  | "activate a loyalty ability" | "activates a loyalty ability" =>
-    some (.activateAbility who .anyObject (.loyalty 0), .perOccurrence, .unlimited, #[.battlefield])
-  | "activate a power-up ability" | "activates a power-up ability" =>
-    some (.activateAbility who .anyObject .powerUp, .perOccurrence, .unlimited, #[.battlefield])
-  | "activate an ability with {x} in its activation cost that isn't a mana ability"
-  | "activates an ability with {x} in its activation cost that isn't a mana ability" =>
-    some (.activateAbility who .anyObject .nonMana true, .perOccurrence, .unlimited, #[.battlefield])
-  | "tap a permanent for mana" | "taps a permanent for mana" =>
-    some (.activateAbility who .anyObject .manaAbility, .perOccurrence, .unlimited, #[.battlefield])
-  | "attack" | "attacks" =>
-    some (.attacks (.all #[.hasType .creature, .controlledBy who]),
-      .oncePerBatch, .unlimited, #[.battlefield])
-  | "play a land" | "plays a land" =>
-    some (.playLand who, .perOccurrence, .unlimited, #[.battlefield])
-  | _ => none
-
-@[noinline] private def parsePlayerLedDrawDiscardCopyPlayTrigger? (who : PlayerFilter)
-    (rSl : LowerSlice) : Option AtomicTriggerResult := Id.run do
-  if let some drawStr := (rSl.dropPrefixLow? "draw ").orElse (fun _ => rSl.dropPrefixLow? "draws ") then
-    if let some coreTurn := (dropSuffixCI? drawStr " in a turn").orElse (fun _ => dropSuffixCI? drawStr " each turn") then
-      if let some afterPoss := (dropPrefixCI? coreTurn "your ").orElse (fun _ => dropPrefixCI? coreTurn "their ") then
-        if let some ordStr := dropSuffixCI? afterPoss " card" then
-          if let some ord := parseOrdinalWord? ordStr then
-            return some (.drawCard who false (some ord), .perOccurrence, .unlimited, #[.battlefield])
-  if let some discStr := (rSl.dropPrefixLow? "discard ").orElse (fun _ => rSl.dropPrefixLow? "discards ") then
-    let dClean := (dropSuffixCI? discStr " cards").orElse (fun _ => dropSuffixCI? discStr " card") |>.getD discStr
-    let (dBody, isBatch) :=
-      match dropPrefixCI? dClean "one or more " with
-      | some r => (r, true)
-      | none => (dClean, false)
-    if let some np := parseNounPhrase (dBody ++ " card") then
-      let pred := match np.filter.pred with
-        | .isKind .card => .anyObject
-        | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
-        | other => other
-      return some (.discard who pred, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
-  if let some copyBody := (rSl.dropPrefixLow? "copy ").orElse (fun _ => rSl.dropPrefixLow? "copies ") then
-    let cCore := (dropSuffixCI? copyBody " spell").getD copyBody
-    if lower cCore == "a" || lower copyBody == "a spell" then
-      return some (.copySpell who .anyObject, .perOccurrence, .unlimited, #[.battlefield])
-    if let some np := parseNounPhrase cCore then
-      let sp := match np.filter.pred with
-        | .isKind .spell => .anyObject
-        | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
-        | other => other
-      return some (.copySpell who sp, .perOccurrence, .unlimited, #[.battlefield])
-  if let some playStr := (rSl.dropPrefixLow? "play a card from ").orElse
-      (fun _ => rSl.dropPrefixLow? "plays a card from ") then
-    if let some z := parseZoneKind? playStr then
-      let pat := TriggerPattern.or
-        (.castSpell who .anyObject (fromZone? := some z))
-        (.zoneChange (.hasType .land) (.ofZone z) (.ofZone .battlefield) (some .playLand) (some who))
-      return some (pat, .perOccurrence, .unlimited, #[.battlefield])
-  return none
-
-@[noinline] private def parsePlayerLedBoardManaTrigger? (who : PlayerFilter)
-    (rSl : LowerSlice) (cardName : String) : Option AtomicTriggerResult := Id.run do
-  if let some exStr := (rSl.dropPrefixLow? "exert ").orElse (fun _ => rSl.dropPrefixLow? "exerts ") then
-    if let some (pred, isBatch) := parseTriggerSubjectPred? exStr cardName then
-      return some (.exerts pred, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
-  if let some sacStr := (rSl.dropPrefixLow? "sacrifice ").orElse (fun _ => rSl.dropPrefixLow? "sacrifices ") then
-    if let some (pred, isBatch) := parseTriggerSubjectPred? sacStr cardName then
-      return some (.sacrifice who pred, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
-  if let some tokStr := (rSl.dropPrefixLow? "create ").orElse (fun _ => rSl.dropPrefixLow? "creates ") then
-    let tokCore := ((dropSuffixCI? tokStr " tokens").orElse fun _ => dropSuffixCI? tokStr " token") |>.getD tokStr
-    if let some (pred, isBatch) := parseTriggerSubjectPred? tokCore cardName then
-      return some (.createTokens who pred, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
-  if let some tapBody := (rSl.dropPrefixLow? "tap ").orElse (fun _ => rSl.dropPrefixLow? "taps ") then
-    if let some permStr := dropSuffixCI? tapBody " for mana" then
-      if let some (pred, _) := parseTriggerSubjectPred? permStr cardName then
-        let fullPred :=
-          if (lower permStr).contains "control" || who == .any || pred == .sameAs .attachedHost then pred
-          else ObjectPred.andAll #[pred, .controlledBy who]
-        return some (.activateAbility who fullPred (.tappedForMana none), .perOccurrence, .unlimited, #[.battlefield])
-    if let some (permStr, symStr) := splitFirstCI? tapBody " for " then
-      if let some mt := parseSingleManaType? symStr then
-        let permLow := lower permStr
-        if permLow == "a permanent" || permLow == "any permanent" then
-          return some (.activateAbility who .anyObject (.tappedForMana (some mt)),
-            .perOccurrence, .unlimited, #[.battlefield])
-        if let some (pred, _) := parseTriggerSubjectPred? permStr cardName then
-          let fullPred :=
-            if permLow.contains "control" || who == .any || pred == .sameAs .attachedHost then pred
-            else ObjectPred.andAll #[pred, .controlledBy who]
-          return some (.activateAbility who fullPred (.tappedForMana (some mt)),
-            .perOccurrence, .unlimited, #[.battlefield])
-  if let some srcStr := (rSl.dropPrefixLow? "activate a mana ability of ").orElse
-      (fun _ => rSl.dropPrefixLow? "activates a mana ability of ") then
-    if let some (pred, _) := parseTriggerSubjectPred? srcStr cardName then
-      return some (.activateAbility who pred .manaAbility, .perOccurrence, .unlimited, #[.battlefield])
-  if let some srcStr := (rSl.dropPrefixLow? "activate an ability of ").orElse
-      (fun _ => rSl.dropPrefixLow? "activates an ability of ") then
-    if let some (pred, _) := parseTriggerSubjectPred? srcStr cardName then
-      return some (.activateAbility who pred .any, .perOccurrence, .unlimited, #[.battlefield])
-  return none
-
-@[noinline] private def parsePlayerLedAttackCounterTrigger? (who : PlayerFilter)
-    (rSl : LowerSlice) (cardName : String) : Option AtomicTriggerResult := Id.run do
-  if let some atkRest0 := (rSl.dropPrefixLow? "attack with ").orElse (fun _ => rSl.dropPrefixLow? "attacks with ") then
-    let (atkRest, firstTimeLimit) : String × TriggerLimit :=
-      match dropSuffixCI? atkRest0 " for the first time each turn" with
-      | some pre => (pre, .onceEachTurn)
-      | none => (atkRest0, .unlimited)
-    if let some exactRest := dropPrefixCI? atkRest "exactly " then
-      let ws := splitWords exactRest
-      if hws : ws.size >= 2 then
-        if let some k := parseNatWord? ws[0] then
-          let nounRest := String.intercalate " " (ws.extract 1 ws.size).toList
-          if lower nounRest == "creature" || lower nounRest == "creatures" then
-            return some (.attacks (.all #[.hasType .creature, .controlledBy who]) .any false 1 none false (some k),
-              .oncePerBatch, firstTimeLimit, #[.battlefield])
-    if let some (_, powPart) := splitFirstCI? atkRest " with total power " then
-      if let some nStr := dropSuffixCI? powPart " or greater" then
-        if let some n := parseNatWord? nStr then
-          return some (.attacks (.all #[.hasType .creature, .controlledBy who]) .any false 1 (some (Int.ofNat n)),
-            .oncePerBatch, firstTimeLimit, #[.battlefield])
-    let (atkRest1, minN) : String × Nat :=
-      match splitFirstCI? atkRest " or more " with
-      | some (nStr, restS) =>
-        match parseNatWord? nStr with
-        | some n => (restS, n)
-        | none => (atkRest, 1)
-      | none => (atkRest, 1)
-    if let some (pred, _) := parseTriggerSubjectPred? atkRest1 cardName then
-      let fullPred :=
-        if pred == .all #[.isCommander, .ownedBy .you] then pred
-        else
-          match pred with
-          | .all ps => .all (ps.push (.controlledBy who))
-          | p => .all #[p, .controlledBy who]
-      return some (.attacks fullPred .any false minN, .oncePerBatch, firstTimeLimit, #[.battlefield])
-  if let some atkTgtRest := (rSl.dropPrefixLow? "attack ").orElse (fun _ => rSl.dropPrefixLow? "attacks ") then
-    if let some (tgtStr, withRest) := splitFirstCI? atkTgtRest " with " then
-      if let some tgtPf := parsePlayerFilter? tgtStr then
-        let (restS, minN) : String × Nat :=
-          match splitFirstCI? withRest " or more " with
-          | some (nStr, rs) =>
-            match parseNatWord? nStr with
-            | some n => (rs, n)
-            | none => (withRest, 1)
-          | none => (withRest, 1)
-        if let some (pred, _) := parseTriggerSubjectPred? restS cardName then
-          let fullPred := match pred with
-            | .all ps => .all (ps.push (.controlledBy who))
-            | p => .all #[p, .controlledBy who]
-          return some (.attacks fullPred (.player tgtPf) false minN, .perPlayerInBatch, .unlimited, #[.battlefield])
-    if let some tgtPf := parsePlayerFilter? atkTgtRest then
-      return some (.attacks (.all #[.hasType .creature, .controlledBy who]) (.player tgtPf),
-        .perPlayerInBatch, .unlimited, #[.battlefield])
-  if let some putRest := (rSl.dropPrefixLow? "put ").orElse (fun _ => rSl.dropPrefixLow? "puts ") then
-    if let some (ctrPart, subjPart) := splitFirstCI? putRest " on " then
-      let ctrLow := lower ctrPart
-      let isBatch := ctrLow.startsWith "one or more "
-      let ctrWords := (splitWords ctrLow).toList
-      let strippedWords :=
-        match ctrWords with
-        | "one" :: "or" :: "more" :: ws => ws
-        | "a" :: ws | "an" :: ws => ws
-        | ws => ws
-      let kind? : Option CounterKind := (CounterKind.ofPrefix strippedWords).map (·.1)
-      if let some (pred, subjBatch) := parseTriggerSubjectPred? subjPart cardName then
-        return some (.putCounters (some who) kind? pred, if isBatch || subjBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
-  return none
-
-@[noinline] private def parsePlayerLedVerbTrigger? (who : PlayerFilter)
-    (rSl : LowerSlice) (cardName : String) : Option AtomicTriggerResult :=
-  (parsePlayerLedDrawDiscardCopyPlayTrigger? who rSl).orElse fun _ =>
-  (parsePlayerLedBoardManaTrigger? who rSl cardName).orElse fun _ =>
-  parsePlayerLedAttackCounterTrigger? who rSl cardName
-
-@[noinline] private def parsePlayerLedTrigger?
-    (recParse : String → String → Option AtomicTriggerResult)
-    (sl : LowerSlice) (cardName : String) : Option AtomicTriggerResult := Id.run do
-  let playerPrefixes : List (String × PlayerFilter) := [
-    ("you ", .you),
-    ("an opponent ", .opponent),
-    ("any opponent ", .opponent),
-    ("a player ", .any),
-    ("any player ", .any),
-    ("enchanted player ", .ofExpr .enchantedPlayer)
-  ]
-  for (pfx, who) in playerPrefixes do
-    if let some rest := sl.dropPrefixLow? pfx then
-      let rSl := LowerSlice.of rest
-      if let some (lhsV, rhsV) := (rSl.splitFirstLow? " or activates " false).orElse
-          (fun _ => rSl.splitFirstLow? " or activate " false) then
-        match recParse (pfx ++ lhsV) cardName,
-              recParse (pfx ++ "activates " ++ rhsV) cardName with
-        | some (p1, g1, l1, z1), some (p2, g2, l2, z2) =>
-          if g1 == g2 && l1 == l2 && z1 == z2 then
-            return some (.or p1 p2, g1, l1, z1)
-        | _, _ => pure ()
-      if let some ccBody := (rSl.dropPrefixLow? "cast or copy ").orElse
-          (fun _ => rSl.dropPrefixLow? "casts or copies ") then
-        match parsePlayerLedCastTrigger? recParse pfx who ccBody cardName,
-              parsePlayerLedVerbTrigger? who (LowerSlice.of ("copy " ++ ccBody)) cardName with
-        | some (p1, g1, l1, z1), some (p2, _, _, _) =>
-          return some (.or p1 p2, g1, l1, z1)
-        | _, _ => pure ()
-      if let some castBody0 := (rSl.dropPrefixLow? "cast ").orElse (fun _ => rSl.dropPrefixLow? "casts ") then
-        if let some res := parsePlayerLedCastTrigger? recParse pfx who castBody0 cardName then
-          return some res
-      if let some res := parsePlayerLedExactTrigger? who rSl.low then
-        return some res
-      if let some res := parsePlayerLedVerbTrigger? who rSl cardName then
-        return some res
-  -- Filtered player-led triggers (`"an opponent who controls <np> draws a card / gains life ..."`)
-  let filteredPrefixes : List (String × PlayerRelation) := [
-    ("an opponent who controls ", .opponent),
-    ("any opponent who controls ", .opponent),
-    ("a player who controls ", .anyPlayer),
-    ("any player who controls ", .anyPlayer)
-  ]
-  for (fpfx, rel) in filteredPrefixes do
-    if let some rest := sl.dropPrefixLow? fpfx then
-      let rSl := LowerSlice.of rest
-      for verbSep in #[" draws ", " draw ", " gains ", " gain ", " loses ", " lose ", " casts ", " cast "] do
-        if let some (ctrlPart, afterVerb) := rSl.splitFirstLow? verbSep false then
-          if let some np := parseNounPhrase ctrlPart then
-            let who : PlayerFilter := { relation := rel, pred := .controls np.filter (.const 1) }
-            let verbClause := (verbSep.trimAscii.copy ++ " " ++ afterVerb).trimAscii.copy
-            let vSl := LowerSlice.of verbClause
-            if let some res := parsePlayerLedExactTrigger? who vSl.low then
-              return some res
-            if let some res := parsePlayerLedVerbTrigger? who vSl cardName then
-              return some res
-  return none
-
-@[noinline] private def parsePassiveCounterAndDamageTrigger?
-    (s : String) (sl : LowerSlice) (cardName : String) : Option AtomicTriggerResult := Id.run do
-  -- Passive counter placement (`"one or more <kind> counters are put on <subj>"`)
-  if let some (ctrPart, subjRest0) := (sl.splitFirstLow? " are put on " false).orElse
-      (fun _ => sl.splitFirstLow? " is put on " false) then
-    let (subjPart, patLim) : String × TriggerLimit :=
-      match dropSuffixCI? subjRest0 " for the first time each turn" with
-      | some pre => (pre, .onceEachTurn)
-      | none => (subjRest0, .unlimited)
-    let ctrLow := lower ctrPart
-    let isBatch := ctrLow.startsWith "one or more "
-    let ctrWords := (splitWords ctrLow).toList
-    let strippedWords :=
-      match ctrWords with
-      | "one" :: "or" :: "more" :: ws => ws
-      | "a" :: ws | "an" :: ws => ws
-      | ws => ws
-    let kind? : Option CounterKind := (CounterKind.ofPrefix strippedWords).map (·.1)
-    if ctrLow.contains "counter" then
-      if let some (pred, subjBatch) := parseTriggerSubjectPred? subjPart cardName then
-        return some (.putCounters none kind? pred, if isBatch || subjBatch then .oncePerBatch else .perOccurrence, patLim, #[.battlefield])
-
-  -- Player/permanent dealt damage
-  let (sNoFirst, dmgLim) : String × TriggerLimit :=
-    match sl.dropSuffixLow? " for the first time each turn" with
-    | some pre => (pre, .onceEachTurn)
-    | none => (s, .unlimited)
-  let sNoFirstSl := LowerSlice.of sNoFirst
-  let (sNoTurn, duringYourTurn) : String × Bool :=
-    match sNoFirstSl.dropSuffixLow? " during your turn" with
-    | some pre => (pre, true)
-    | none => (sNoFirst, false)
-  let sNoTurnSl := LowerSlice.of sNoTurn
-  for (dmgSfx, combatOnly, noncombatOnly) in [
-      (" is dealt combat damage", true, false),
-      (" are dealt combat damage", true, false),
-      (" is dealt noncombat damage", false, true),
-      (" are dealt noncombat damage", false, true),
-      (" is dealt damage", false, false),
-      (" are dealt damage", false, false)
-    ] do
-    if let some whoStr := sNoTurnSl.dropSuffixLow? dmgSfx then
-      let wLow := lower whoStr
-      if wLow == "one or more opponents" || wLow == "one or more of your opponents" then
-        return some (.damageDealt .anyObject (.player .opponent) combatOnly noncombatOnly duringYourTurn,
-          .oncePerBatch, dmgLim, #[.battlefield])
-      if let some pf := parsePlayerFilter? whoStr then
-        return some (.damageDealt .anyObject (.player pf) combatOnly noncombatOnly duringYourTurn,
-          .perOccurrence, dmgLim, #[.battlefield])
-      if let some (pred, isBatch) := parseTriggerSubjectPred? whoStr cardName then
-        let grp :=
-          if isBatch || pred == .sameAs .this then BatchGrouping.oncePerBatch
-          else if !combatOnly && !noncombatOnly then .perSourceInBatch
-          else .perOccurrence
-        return some (.damageDealt .anyObject (.object { zones := .battlefield, pred }) combatOnly noncombatOnly duringYourTurn,
-          grp, dmgLim, #[.battlefield])
-
-  -- Subject deals damage
-  for (sfx, recip, combatOnly, noncombatOnly, forceOnceBatch) in [
-      (" deals combat damage to a player or planeswalker",
-        RecipientFilter.playerOrObject .any { zones := .battlefield, pred := .hasType .planeswalker }, true, false, false),
-      (" deal combat damage to a player or planeswalker",
-        RecipientFilter.playerOrObject .any { zones := .battlefield, pred := .hasType .planeswalker }, true, false, false),
-      (" deals combat damage to a player or battle",
-        RecipientFilter.playerOrObject .any { zones := .battlefield, pred := .hasType .battle }, true, false, false),
-      (" deal combat damage to a player or battle",
-        RecipientFilter.playerOrObject .any { zones := .battlefield, pred := .hasType .battle }, true, false, false),
-      (" deals noncombat damage to one or more of your opponents", RecipientFilter.player .opponent, false, true, true),
-      (" deal noncombat damage to one or more of your opponents", RecipientFilter.player .opponent, false, true, true),
-      (" deals noncombat damage to your opponents", RecipientFilter.player .opponent, false, true, true),
-      (" deal noncombat damage to your opponents", RecipientFilter.player .opponent, false, true, true),
-      (" deals noncombat damage to an opponent", RecipientFilter.player .opponent, false, true, false),
-      (" deal noncombat damage to an opponent", RecipientFilter.player .opponent, false, true, false),
-      (" deals noncombat damage to a player", RecipientFilter.player .any, false, true, false),
-      (" deal noncombat damage to a player", RecipientFilter.player .any, false, true, false),
-      (" deals noncombat damage to you", RecipientFilter.player .you, false, true, false),
-      (" deal noncombat damage to you", RecipientFilter.player .you, false, true, false),
-      (" deals combat damage to one of your opponents", RecipientFilter.player .opponent, true, false, false),
-      (" deal combat damage to one of your opponents", RecipientFilter.player .opponent, true, false, false),
-      (" deals combat damage to your opponents", RecipientFilter.player .opponent, true, false, true),
-      (" deal combat damage to your opponents", RecipientFilter.player .opponent, true, false, true),
-      (" deals damage to your opponents", RecipientFilter.player .opponent, false, false, true),
-      (" deal damage to your opponents", RecipientFilter.player .opponent, false, false, true),
-      (" deals combat damage to an opponent", RecipientFilter.player .opponent, true, false, false),
-      (" deal combat damage to an opponent", RecipientFilter.player .opponent, true, false, false),
-      (" deals combat damage to you", RecipientFilter.player .you, true, false, false),
-      (" deal combat damage to you", RecipientFilter.player .you, true, false, false),
-      (" deals combat damage to a player", RecipientFilter.player .any, true, false, false),
-      (" deal combat damage to a player", RecipientFilter.player .any, true, false, false),
-      (" deals damage to an opponent", RecipientFilter.player .opponent, false, false, false),
-      (" deal damage to an opponent", RecipientFilter.player .opponent, false, false, false),
-      (" deals damage to you", RecipientFilter.player .you, false, false, false),
-      (" deal damage to you", RecipientFilter.player .you, false, false, false),
-      (" deals damage to a player", RecipientFilter.player .any, false, false, false),
-      (" deal damage to a player", RecipientFilter.player .any, false, false, false),
-      (" deals damage to a creature",
-        RecipientFilter.object { zones := .battlefield, pred := .hasType .creature }, false, false, false),
-      (" deal damage to a creature",
-        RecipientFilter.object { zones := .battlefield, pred := .hasType .creature }, false, false, false)
-    ] do
-    if let some subjStr := sNoTurnSl.dropSuffixLow? sfx then
-      if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
-        let grp :=
-          if forceOnceBatch then BatchGrouping.oncePerBatch
-          else if isBatch then (if recip == .player .you then BatchGrouping.oncePerBatch else .perPlayerInBatch)
-          else .perOccurrence
-        return some (.damageDealt pred recip combatOnly noncombatOnly duringYourTurn, grp, dmgLim, #[.battlefield])
-
-  -- Sahir: `"<subj> deals exactly <N> damage to <pf>"`
-  for (mid, combatOnly) in [
-      (" deals exactly ", false), (" deal exactly ", false)
-    ] do
-    if let some (subjStr, rest) := sl.splitFirstLow? mid false then
-      let (amtPart?, recipStr?) :=
-        match splitFirstCI? rest " combat damage to " with
-        | some (a, r) => (some (a, true), some r)
-        | none =>
-          match splitFirstCI? rest " damage to " with
-          | some (a, r) => (some (a, combatOnly), some r)
-          | none => (none, none)
-      if let (some (nStr, isCombat), some recipStr) := (amtPart?, recipStr?) then
-        if let some n := parseNatWord? nStr then
-          if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
-            if let some pf := parsePlayerFilter? recipStr then
-              let grp := if isBatch then BatchGrouping.oncePerBatch else .perOccurrence
-              return some (.damageDealt pred (.player pf) isCombat false duringYourTurn (some n),
-                grp, .unlimited, #[.battlefield])
-
-  -- Sahir: `"a spell or ability <ctrl> causes <who> to lose [exactly <N>] life"`
-  if let some rest := sl.dropPrefixLow? "a spell or ability " then
-    if let some (ctrlStr, afterCauses) := splitFirstCI? rest " causes " then
-      let ctrl? : Option PlayerFilter :=
-        match lower (cleanClause ctrlStr) with
-        | "you control" => some .you
-        | "an opponent controls" => some .opponent
-        | "a player controls" => some .any
-        | _ => none
-      if let some ctrl := ctrl? then
-        if let some (whoStr, loseStr) := splitFirstCI? afterCauses " to lose " then
-          if let some who := parsePlayerFilter? whoStr then
-            let lLow := lower (cleanClause loseStr)
-            if lLow == "life" then
-              return some (.loseLife who none (some ctrl), .perOccurrence, .unlimited, #[.battlefield])
-            else if let some restEx := dropPrefixCI? lLow "exactly " then
-              if let some nStr := dropSuffixCI? restEx " life" then
-                if let some n := parseNatWord? nStr then
-                  return some (.loseLife who (some n) (some ctrl), .perOccurrence, .unlimited, #[.battlefield])
-
-  -- Miss Highwater: generalized `"<subj> deals [combat] damage to <filtered player>"`
-  for (mid, combatOnly) in [
-      (" deals combat damage to ", true), (" deal combat damage to ", true),
-      (" deals damage to ", false), (" deal damage to ", false)
-    ] do
-    if let some (subjStr, recipStr) := sl.splitFirstLow? mid false then
-      if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
-        if let some pf := parsePlayerFilter? recipStr then
-          let grp := if isBatch then (if pf == .you then BatchGrouping.oncePerBatch else .perPlayerInBatch) else .perOccurrence
-          return some (.damageDealt pred (.player pf) combatOnly false duringYourTurn, grp, .unlimited, #[.battlefield])
-
-  -- Matoc: `"<subj> deals damage"` (combined with `"if at least one permanent or player was dealt exactly N of that damage"`)
-  for (sfx, combatOnly) in [
-      (" deals combat damage", true), (" deal combat damage", true),
-      (" deals damage", false), (" deal damage", false)
-    ] do
-    if let some subjStr := sl.dropSuffixLow? sfx then
-      if let some (pred, _) := parseTriggerSubjectPred? subjStr cardName then
-        return some (.damageDealt pred .any combatOnly false duringYourTurn none, .perSourceInBatch, .unlimited, #[.battlefield])
-  return none
 
 @[noinline] private def parseCombatAndTargetTrigger?
     (sl : LowerSlice) (cardName : String) : Option AtomicTriggerResult := Id.run do
@@ -1060,6 +446,152 @@ private partial def splitTriggerDisjunctClauses (word : TriggerWord) (s : String
         #[(word, lhs)] ++ splitTriggerDisjunctClauses .at rhs
       | none => #[(word, s)]
 
+private def predHasThisFold : ExprFold Bool := {
+  shortCircuit := id
+  onObjectPred := fun p acc => acc || match p with | .sameAs .this => true | _ => false
+}
+
+private def replaceOtherThisTr : ExprTransform := {
+  onObjectPred := fun | .otherThan .this => .otherThan .triggerSubject | p => p
+}
+
+private def canPrintManaSpent : ManaSpentPred → Bool
+  | .fromTreasure | .fromSource | .ofColor _ | .byAnotherPlayer => true
+  | _ => false
+
+@[noinline] private def tryParseTriggerCommaSplit? (cardName : String) (word : TriggerWord)
+    (trailingLimit : TriggerLimit) (eminenceZoneSuffix : Bool)
+    (eventRaw afterComma : String) : Option (Array ParsedTriggerHeader) := Id.run do
+  let mut firstTimeTap := false
+  let mut loyaltyMin? : Option Nat := none
+  let mut exactDmgAny? : Option Nat := none
+  let mut afterComma1 := afterComma
+  if let some rest1 := dropPrefixCI? afterComma1 "if it's the first time that creature has become tapped this turn, " then
+    firstTimeTap := true
+    afterComma1 := rest1
+  else if let some rest1 := dropPrefixCI? afterComma1 "if at least one permanent or player was dealt exactly " then
+    if let some (nStr, rest2) := splitFirstCI? rest1 " of that damage, " then
+      if let some n := parseNatWord? nStr then
+        exactDmgAny? := some n
+        afterComma1 := rest2
+  else if let some rest1 := dropPrefixCI? afterComma1 "if that amount is " then
+    if let some (nStr, rest2) := splitFirstCI? rest1 " or greater, " then
+      if let some n := parseNatWord? nStr then
+        loyaltyMin? := some n
+        afterComma1 := rest2
+  else if let some rest1 := dropPrefixCI? afterComma1 "if you removed " then
+    if let some (nStr, rest2) := splitFirstCI? rest1 " or more loyalty counters to activate it, " then
+      if let some n := parseNatWord? nStr then
+        loyaltyMin? := some n
+        afterComma1 := rest2
+
+  let (interveningIf?, effectText) : Option Condition × String :=
+    if let some ifRest := dropPrefixCI? afterComma1 "if " then
+      if (lower ifRest).contains ". otherwise," then
+        (none, afterComma1.trimAscii.copy)
+      else
+        match splitFirstCI? ifRest ", " with
+        | some (condStr, restEff) =>
+          match parseStaticCondition? condStr cardName with
+          | some (.turnHistory (.nthResolutionThisTurn _))
+          | some (.turnHistory .optionalOnceUnusedThisTurn)
+          | some (.not (.turnHistory (.nthResolutionThisTurn _))) =>
+            (none, afterComma1.trimAscii.copy)
+          | some c => (some c, restEff.trimAscii.copy)
+          | none => (none, afterComma1.trimAscii.copy)
+        | none => (none, afterComma1.trimAscii.copy)
+    else (none, afterComma1.trimAscii.copy)
+
+  if effectText.isEmpty then return none
+
+  let effLow := lower effectText
+  let refinePat (p : TriggerPattern) : TriggerPattern :=
+    let p1 :=
+      if firstTimeTap then
+        match p with
+        | .becomesTapped subj d _ ck => .becomesTapped subj d true ck
+        | other => other
+      else p
+    let p2 :=
+      match exactDmgAny? with
+      | some n =>
+        match p1 with
+        | .damageDealt src rec c nc d none => .damageDealt src rec c nc d (some n)
+        | other => other
+      | none => p1
+    match loyaltyMin? with
+    | some n =>
+      match p2 with
+      | .activateAbility act src (.loyalty _) hx => .activateAbility act src (.loyalty n) hx
+      | other => other
+    | none => p2
+  let inferZones (baseZones : Array ZoneKind) : Array ZoneKind :=
+    let zs :=
+      if baseZones == #[.battlefield] &&
+          (interveningIf? == some (.exists (.inZones .yourGraveyard (.sameAs .this))) ||
+            (effLow.contains "from your graveyard" &&
+              (effLow.contains "return this card" || effLow.contains s!"return {lower cardName}"))) then
+        #[.graveyard]
+      else baseZones
+    if eminenceZoneSuffix && !zs.contains .command then zs.push .command else zs
+
+  let peelWhile (ev : String) : String × Option Condition :=
+    match splitFirstCI? ev " while " with
+    | some (evPart, condStr) =>
+      match parseStaticCondition? condStr cardName with
+      | some c => (evPart, some c)
+      | none => (ev, none)
+    | none => (ev, none)
+
+  let refineInterv (pat : TriggerPattern) (cond? : Option Condition) : Option Condition :=
+    match pat, cond? with
+    | .zoneChange subjPred _ _ _ _ _, some c =>
+      if !predHasThisFold.foldObjectPred false subjPred then
+        some (replaceOtherThisTr.mapCondition c)
+      else cond?
+    | _, _ => cond?
+
+  let foldManaSpent (pat : TriggerPattern) (cond? : Option Condition) : TriggerPattern × Option Condition :=
+    match pat, cond? with
+    | .castSpell caster sp fromZ? none prep nth? tgt? msc? dt? hx nfz ost, some (.castPred (.manaSpentMatches ms .this)) =>
+      if canPrintManaSpent ms then
+        (.castSpell caster sp fromZ? (some ms) prep nth? tgt? msc? dt? hx nfz ost, none)
+      else (pat, cond?)
+    | _, _ => (pat, cond?)
+
+  let (eventCore, whileCond?) := peelWhile eventRaw
+  if let some (basePat0, grouping, patLimit, baseZones) := parseAtomicTriggerEvent? eventCore cardName then
+    let (basePat, interv?) := foldManaSpent (refinePat basePat0) (refineInterv basePat0 interveningIf?)
+    let pattern := match whileCond? with | some c => .whenCond basePat c | none => basePat
+    let limit := if trailingLimit != .unlimited then trailingLimit else patLimit
+    return some #[{ word, pattern, grouping, interveningIf? := interv?, activeZones := inferZones baseZones, limit, effectText }]
+
+  if trailingLimit == .unlimited then
+    let parts := splitTriggerDisjunctClauses word eventCore
+    if parts.size >= 2 then
+      let mut out : Array ParsedTriggerHeader := #[]
+      let mut allOk := true
+      for (wPart, rawPart) in parts do
+        let (corePart, partWhile?) := peelWhile rawPart
+        match parseAtomicTriggerEvent? corePart cardName with
+        | none => allOk := false; break
+        | some (basePat0, grouping, patLimit, baseZones) =>
+          let (basePat, interv?) := foldManaSpent (refinePat basePat0) (refineInterv basePat0 interveningIf?)
+          let pat1 := match partWhile? with | some c => .whenCond basePat c | none => basePat
+          let pattern := match whileCond? with | some c => .whenCond pat1 c | none => pat1
+          out := out.push {
+            word := wPart
+            pattern
+            grouping
+            interveningIf? := interv?
+            activeZones := inferZones baseZones
+            limit := patLimit
+            effectText
+          }
+      if allOk && !out.isEmpty then
+        return some out
+  return none
+
 /-- Stage-4 compositional trigger-clause parser (CR 603.1 / 603.2 / 603.4).
 Splits `"When/Whenever/At <event> [while <cond>], [if <intervening-if>,] <effect> [limit]"`
 into one or more `ParsedTriggerHeader`s. -/
@@ -1106,144 +638,8 @@ def parseTriggerClauses (raw : String) (cardName : String := "") : Array ParsedT
   if commaSplits.isEmpty then return #[]
 
   for (eventRaw, afterComma) in commaSplits.reverse do
-    let mut firstTimeTap := false
-    let mut loyaltyMin? : Option Nat := none
-    let mut exactDmgAny? : Option Nat := none
-    let mut afterComma1 := afterComma
-    if let some rest1 := dropPrefixCI? afterComma1 "if it's the first time that creature has become tapped this turn, " then
-      firstTimeTap := true
-      afterComma1 := rest1
-    else if let some rest1 := dropPrefixCI? afterComma1 "if at least one permanent or player was dealt exactly " then
-      if let some (nStr, rest2) := splitFirstCI? rest1 " of that damage, " then
-        if let some n := parseNatWord? nStr then
-          exactDmgAny? := some n
-          afterComma1 := rest2
-    else if let some rest1 := dropPrefixCI? afterComma1 "if that amount is " then
-      if let some (nStr, rest2) := splitFirstCI? rest1 " or greater, " then
-        if let some n := parseNatWord? nStr then
-          loyaltyMin? := some n
-          afterComma1 := rest2
-    else if let some rest1 := dropPrefixCI? afterComma1 "if you removed " then
-      if let some (nStr, rest2) := splitFirstCI? rest1 " or more loyalty counters to activate it, " then
-        if let some n := parseNatWord? nStr then
-          loyaltyMin? := some n
-          afterComma1 := rest2
-
-    let (interveningIf?, effectText) : Option Condition × String :=
-      if let some ifRest := dropPrefixCI? afterComma1 "if " then
-        if (lower ifRest).contains ". otherwise," then
-          (none, afterComma1.trimAscii.copy)
-        else
-          match splitFirstCI? ifRest ", " with
-          | some (condStr, restEff) =>
-            match parseStaticCondition? condStr cardName with
-            | some (.turnHistory (.nthResolutionThisTurn _))
-            | some (.turnHistory .optionalOnceUnusedThisTurn)
-            | some (.not (.turnHistory (.nthResolutionThisTurn _))) =>
-              (none, afterComma1.trimAscii.copy)
-            | some c => (some c, restEff.trimAscii.copy)
-            | none => (none, afterComma1.trimAscii.copy)
-          | none => (none, afterComma1.trimAscii.copy)
-      else (none, afterComma1.trimAscii.copy)
-
-    if effectText.isEmpty then continue
-
-    let effLow := lower effectText
-    let refinePat (p : TriggerPattern) : TriggerPattern :=
-      let p1 :=
-        if firstTimeTap then
-          match p with
-          | .becomesTapped subj d _ ck => .becomesTapped subj d true ck
-          | other => other
-        else p
-      let p2 :=
-        match exactDmgAny? with
-        | some n =>
-          match p1 with
-          | .damageDealt src rec c nc d none => .damageDealt src rec c nc d (some n)
-          | other => other
-        | none => p1
-      match loyaltyMin? with
-      | some n =>
-        match p2 with
-        | .activateAbility act src (.loyalty _) hx => .activateAbility act src (.loyalty n) hx
-        | other => other
-      | none => p2
-    let inferZones (baseZones : Array ZoneKind) : Array ZoneKind :=
-      let zs :=
-        if baseZones == #[.battlefield] &&
-            (interveningIf? == some (.exists (.inZones .yourGraveyard (.sameAs .this))) ||
-              (effLow.contains "from your graveyard" &&
-                (effLow.contains "return this card" || effLow.contains s!"return {lower cardName}"))) then
-          #[.graveyard]
-        else baseZones
-      if eminenceZoneSuffix && !zs.contains .command then zs.push .command else zs
-
-    let peelWhile (ev : String) : String × Option Condition :=
-      match splitFirstCI? ev " while " with
-      | some (evPart, condStr) =>
-        match parseStaticCondition? condStr cardName with
-        | some c => (evPart, some c)
-        | none => (ev, none)
-      | none => (ev, none)
-
-    let predHasThisFold : ExprFold Bool := {
-      shortCircuit := id
-      onObjectPred := fun p acc => acc || match p with | .sameAs .this => true | _ => false
-    }
-    let replaceOtherThisTr : ExprTransform := {
-      onObjectPred := fun | .otherThan .this => .otherThan .triggerSubject | p => p
-    }
-    let refineInterv (pat : TriggerPattern) (cond? : Option Condition) : Option Condition :=
-      match pat, cond? with
-      | .zoneChange subjPred _ _ _ _ _, some c =>
-        if !predHasThisFold.foldObjectPred false subjPred then
-          some (replaceOtherThisTr.mapCondition c)
-        else cond?
-      | _, _ => cond?
-
-    let canPrintManaSpent : ManaSpentPred → Bool
-      | .fromTreasure | .fromSource | .ofColor _ | .byAnotherPlayer => true
-      | _ => false
-    let foldManaSpent (pat : TriggerPattern) (cond? : Option Condition) : TriggerPattern × Option Condition :=
-      match pat, cond? with
-      | .castSpell caster sp fromZ? none prep nth? tgt? msc? dt? hx nfz ost, some (.castPred (.manaSpentMatches ms .this)) =>
-        if canPrintManaSpent ms then
-          (.castSpell caster sp fromZ? (some ms) prep nth? tgt? msc? dt? hx nfz ost, none)
-        else (pat, cond?)
-      | _, _ => (pat, cond?)
-
-    let (eventCore, whileCond?) := peelWhile eventRaw
-    if let some (basePat0, grouping, patLimit, baseZones) := parseAtomicTriggerEvent? eventCore cardName then
-      let (basePat, interv?) := foldManaSpent (refinePat basePat0) (refineInterv basePat0 interveningIf?)
-      let pattern := match whileCond? with | some c => .whenCond basePat c | none => basePat
-      let limit := if trailingLimit != .unlimited then trailingLimit else patLimit
-      return #[{ word, pattern, grouping, interveningIf? := interv?, activeZones := inferZones baseZones, limit, effectText }]
-
-    if trailingLimit == .unlimited then
-      let parts := splitTriggerDisjunctClauses word eventCore
-      if parts.size >= 2 then
-        let mut out : Array ParsedTriggerHeader := #[]
-        let mut allOk := true
-        for (wPart, rawPart) in parts do
-          let (corePart, partWhile?) := peelWhile rawPart
-          match parseAtomicTriggerEvent? corePart cardName with
-          | none => allOk := false; break
-          | some (basePat0, grouping, patLimit, baseZones) =>
-            let (basePat, interv?) := foldManaSpent (refinePat basePat0) (refineInterv basePat0 interveningIf?)
-            let pat1 := match partWhile? with | some c => .whenCond basePat c | none => basePat
-            let pattern := match whileCond? with | some c => .whenCond pat1 c | none => pat1
-            out := out.push {
-              word := wPart
-              pattern
-              grouping
-              interveningIf? := interv?
-              activeZones := inferZones baseZones
-              limit := patLimit
-              effectText
-            }
-        if allOk && !out.isEmpty then
-          return out
+    if let some hdrs := tryParseTriggerCommaSplit? cardName word trailingLimit eminenceZoneSuffix eventRaw afterComma then
+      return hdrs
   return #[]
 
 /-- Single-header convenience wrapper around `parseTriggerClauses`. Returns `none`

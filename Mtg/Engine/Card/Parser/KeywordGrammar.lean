@@ -51,17 +51,7 @@ private def dropKeywordCostPrefix? (sl : LowerSlice) (kw : String) : Option Stri
   (sl.dropPrefixLow? (kw ++ " - ")).orElse fun _ =>
   sl.dropPrefixLow? (kw ++ " ")
 
-/-- Parse a single keyword ability phrase into `KeywordAbility` (CR 702).
-Never accepts `"can't be blocked"` (CR 509.1b — a static ability, not a keyword). -/
-def parseKeywordAbility (raw : String) : Option KeywordAbility := Id.run do
-  let s := stripTrailingPeriod (stripReminderText raw)
-  if s.isEmpty then return none
-
-  if let some kw := KeywordAbility.ofSimpleName? s then
-    return some kw
-
-  let sl := LowerSlice.of s
-
+@[noinline] private def parseSimpleAndParamKeyword? (sl : LowerSlice) : Option KeywordAbility := Id.run do
   if let some qStr := sl.dropPrefixLow? "hexproof from " then
     if let some q := parseQualityFilter? qStr then
       return some (.hexproof (some q))
@@ -132,7 +122,9 @@ def parseKeywordAbility (raw : String) : Option KeywordAbility := Id.run do
   if let some giftStr := sl.dropPrefixLow? "gift " then
     if let some kind := GiftKind.ofOracle? giftStr then
       return some (.gift kind)
+  return none
 
+@[noinline] private def parseCostCyclingEquipKeyword? (sl : LowerSlice) : Option KeywordAbility := Id.run do
   -- Parameterized cost keywords (`kicker`, `flashback`, `morph`, `sneak`, `beam me up`, `squad`, `multikicker`, `replicate`, `evoke`, `escape`, `overload`, `web-slinging`).
   for (kwName, ctor) in #[
       ("kicker", KeywordAbility.kicker),
@@ -232,6 +224,17 @@ def parseKeywordAbility (raw : String) : Option KeywordAbility := Id.run do
           return some (.equip pred cost)
 
   return none
+
+/-- Parse a single keyword ability phrase into `KeywordAbility` (CR 702).
+Never accepts `"can't be blocked"` (CR 509.1b — a static ability, not a keyword). -/
+def parseKeywordAbility (raw : String) : Option KeywordAbility :=
+  let s := stripTrailingPeriod (stripReminderText raw)
+  if s.isEmpty then none
+  else
+    (KeywordAbility.ofSimpleName? s).orElse fun _ =>
+      let sl := LowerSlice.of s
+      (parseSimpleAndParamKeyword? sl).orElse fun _ =>
+        parseCostCyclingEquipKeyword? sl
 
 /-- Parse a single keyword line (e.g., `"Flying, vigilance"`, `"Prowess, prowess"`,
 `"Flying, protection from white and from black"`, `"Ward—Discard a card or pay {2}."`)

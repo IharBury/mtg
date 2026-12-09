@@ -611,9 +611,9 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
   | .discardChain .. | .discardFromRevealedHand .. | .createTokenCopy .. | .payPickThen .. =>
     return g.finishResolutionChoice
 
-@[noinline] private def answerChooseObjectsGeneralPick (g : Game) (p : PlayerId)
+@[noinline] private def validateGeneralObjectPick (g : Game) (p : PlayerId)
     (spec : ObjectChoiceSpec) (effMin maxCount : Nat) (distinctNames : Bool)
-    (ids : Array ObjectId) : Except String Game := do
+    (ids : Array ObjectId) : Except String Unit := do
   if ids.toList.eraseDups.length != ids.size then
     throw "Choose each card only once"
   if ids.size > maxCount then
@@ -643,106 +643,76 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
     let names := ids.filterMap (fun id => (g.findObject? id).map g.name)
     if names.toList.eraseDups.length != names.size then
       throw "Choose cards with different names"
-  match spec.action with
-  | .resumeInterp =>
-    return (g.deliverObjectsChoice ids).finishResolutionChoice
-  | .finishSearch dest after kind noneEligible shufflesLibrary libraryOwner? exileRest searchZones exileForCtrl? searcher? =>
-    return (g.finishLibrarySearch p ids dest after kind (noneEligible := noneEligible)
-      (shufflesLibrary := shufflesLibrary) (libraryOwner? := libraryOwner?) (exileRest := exileRest)
-      (searchZones := searchZones) (exileForController? := exileForCtrl?)
-      (searcher? := searcher?)).finishResolutionChoice
-  | .toHand | .creaturesToBattlefield | .landsTappedGainLife _
-  | .keepDestroyRest | .amassArmy .. | .putCounters .. =>
-    let cause := g.stashedCause.orElse (fun _ => spec.candidates[0]?.bind g.lastMoveCauseOf?)
-    let g := if g.stashedCause.isSome then g.change (.stashedCause none) else g
-    return (g.finishChooseCards p ids spec.action (cause := cause)).finishResolutionChoice
-  | .sacrificeOne logSuffix =>
+
+@[noinline] private def answerChooseObjectsAttachEquipment (g : Game) (p : PlayerId)
+    (hostId : ObjectId) (anyNumber : Bool) (ids : Array ObjectId) : Except String Game := do
+  if ids.isEmpty then
+    return (g.logMsg s!"{g.playerName p} declines to attach Equipment").finishResolutionChoice
+  let some host := g.findObject? hostId | return g.finishResolutionChoice
+  if !host.isOnBattlefield then return g.finishResolutionChoice
+  if !anyNumber then
     match ids[0]? with
     | none => return g.finishResolutionChoice
     | some id =>
-      let some o := g.findObject? id | throw "no such object"
-      if !o.isOnBattlefield || !g.controlledBy o p then
-        throw s!"Can't sacrifice {g.name o}"
-      return (g.sacrificeToGraveyard o s!"{g.playerName p} sacrifices {g.name o}{logSuffix}").finishResolutionChoice
-  | .extrapolatePick revealer =>
-    match ids[0]? with
-    | none => return g.finishResolutionChoice
-    | some id =>
-      let some o := g.findObject? id | throw "no such object"
-      let name := g.name o
-      let (g, _) := g.move id (.hand revealer) none
-      let g :=
-        if g.sbaPaused then
-          g.chainWork (.finishPostStep (.logPutsIntoHand revealer id name))
-        else if (g.followMovedToZone? id (· == Zone.hand revealer)).isSome then
-          g.logMsg s!"{g.playerName revealer} puts {name} into their hand"
-        else g
-      return g.finishResolutionChoice
-  | .riddlesSplit looked =>
-    let faceDown := looked.filter (!ids.contains ·)
-    return (g.continueRiddlesSplit p ids faceDown).finishResolutionChoice
-  | .attachEquipment hostId _ anyNumber =>
-    if ids.isEmpty then
-      return (g.logMsg s!"{g.playerName p} declines to attach Equipment").finishResolutionChoice
-    let some host := g.findObject? hostId | return g.finishResolutionChoice
-    if !host.isOnBattlefield then return g.finishResolutionChoice
-    if !anyNumber then
-      match ids[0]? with
-      | none => return g.finishResolutionChoice
-      | some id =>
-        let some eq := g.findObject? id | throw "no such object"
-        if !eq.isOnBattlefield || !g.controlledBy eq p || !g.isEquipment eq ||
-            eq.attachedTo == some hostId || !g.canAttachEquipmentTo eq host then
-          throw s!"Can't attach {g.name eq}"
-        return (g.attachSourceTo eq host).finishResolutionChoice
-    else
-      let g := g.withBatch none fun g => Id.run do
-        let mut g := g
-        for id in ids do
-          match g.findObject? id, g.findObject? hostId with
-          | some eq, some h =>
-            if eq.attachedTo != some hostId && g.canAttachEquipmentTo eq h then
-              g := g.attachSourceTo eq h
-          | _, _ => pure ()
-        return g
-      return g.finishResolutionChoice
-  | .putFromHand tapped isArtifact =>
-    match ids[0]? with
-    | none =>
-      let g :=
-        if isArtifact then
-          g.logMsg s!"{g.playerName p} declines to put an artifact onto the battlefield"
-        else g
-      return g.finishResolutionChoice
-    | some id =>
-      let some o := g.findObject? id | throw "no such object"
-      if !isDiscardableCard o || o.zone != Zone.hand p then
-        throw s!"{g.name o} is not in your hand"
-      if isArtifact && !g.isArtifact o then
-        throw s!"{g.name o} is not an artifact card"
-      let isLand := g.isLand o
-      let name := g.name o
-      let effCause? : Option EventCause :=
-        g.topInterp?.bind fun st =>
-          if st.ctx.oneShotEffectId.raw != 0 then
-            some (.oneShotEffect (some st.ctx.oneShotEffectId) st.ctx.sourceId (some st.ctx.controller))
-          else none
-      let (g, newId) := g.putOntoBattlefield id p (tapped := tapped) (cause := effCause?)
-      let artLog? : Option String :=
-        if isArtifact then some s!"{g.playerName p} puts {name} onto the battlefield" else none
-      let g :=
-        if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
-          g.chainWork (.finishPostStep (.enteredBattlefieldSilent id (isLand && !isArtifact) artLog?))
-        else
-          match g.followMovedToZone? id (· == Zone.battlefield) with
-          | some entered =>
-            let g := match artLog? with | some msg => g.logMsg msg | none => g
-            if isLand && !isArtifact then g.afterLandEnters entered
-            else g.afterPermanentEnters entered
-          | none =>
-            let _ := newId
-            g
-      return g.finishResolutionChoice
+      let some eq := g.findObject? id | throw "no such object"
+      if !eq.isOnBattlefield || !g.controlledBy eq p || !g.isEquipment eq ||
+          eq.attachedTo == some hostId || !g.canAttachEquipmentTo eq host then
+        throw s!"Can't attach {g.name eq}"
+      return (g.attachSourceTo eq host).finishResolutionChoice
+  else
+    let g := g.withBatch none fun g => Id.run do
+      let mut g := g
+      for id in ids do
+        match g.findObject? id, g.findObject? hostId with
+        | some eq, some h =>
+          if eq.attachedTo != some hostId && g.canAttachEquipmentTo eq h then
+            g := g.attachSourceTo eq h
+        | _, _ => pure ()
+      return g
+    return g.finishResolutionChoice
+
+@[noinline] private def answerChooseObjectsPutFromHand (g : Game) (p : PlayerId)
+    (tapped isArtifact : Bool) (ids : Array ObjectId) : Except String Game := do
+  match ids[0]? with
+  | none =>
+    let g :=
+      if isArtifact then
+        g.logMsg s!"{g.playerName p} declines to put an artifact onto the battlefield"
+      else g
+    return g.finishResolutionChoice
+  | some id =>
+    let some o := g.findObject? id | throw "no such object"
+    if !isDiscardableCard o || o.zone != Zone.hand p then
+      throw s!"{g.name o} is not in your hand"
+    if isArtifact && !g.isArtifact o then
+      throw s!"{g.name o} is not an artifact card"
+    let isLand := g.isLand o
+    let name := g.name o
+    let effCause? : Option EventCause :=
+      g.topInterp?.bind fun st =>
+        if st.ctx.oneShotEffectId.raw != 0 then
+          some (.oneShotEffect (some st.ctx.oneShotEffectId) st.ctx.sourceId (some st.ctx.controller))
+        else none
+    let (g, newId) := g.putOntoBattlefield id p (tapped := tapped) (cause := effCause?)
+    let artLog? : Option String :=
+      if isArtifact then some s!"{g.playerName p} puts {name} onto the battlefield" else none
+    let g :=
+      if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
+        g.chainWork (.finishPostStep (.enteredBattlefieldSilent id (isLand && !isArtifact) artLog?))
+      else
+        match g.followMovedToZone? id (· == Zone.battlefield) with
+        | some entered =>
+          let g := match artLog? with | some msg => g.logMsg msg | none => g
+          if isLand && !isArtifact then g.afterLandEnters entered
+          else g.afterPermanentEnters entered
+        | none =>
+          let _ := newId
+          g
+    return g.finishResolutionChoice
+
+@[noinline] private def answerChooseObjectsProposalPick (g : Game) (p : PlayerId)
+    (action : ObjectChoiceAction) (ids : Array ObjectId) : Except String Game := do
+  match action with
   | .chooseAdditionalSacrifice _ =>
     let some prop := g.proposedSpell | return g.change (.pending .none)
     let some spell := g.findObject? prop.spellId | return g.change (.pending .none)
@@ -801,8 +771,58 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
       .pending .none,
       .proposal (.announcedUnattachId (some eqId))]
     let eqName := ((g.findObject? eqId).map g.name).getD "an Equipment"
-    let g := g.logMsg s!"{(g.player p).name} chooses {eqName} to unattach (CR 601.2b)"
+    let g := g.logMsg s!"{g.playerName p} chooses {eqName} to unattach (CR 601.2b)"
     return g.advanceProposalWindow .afterAdditionalCost
+  | _ => return g.finishResolutionChoice
+
+@[noinline] private def answerChooseObjectsGeneralPick (g : Game) (p : PlayerId)
+    (spec : ObjectChoiceSpec) (effMin maxCount : Nat) (distinctNames : Bool)
+    (ids : Array ObjectId) : Except String Game := do
+  validateGeneralObjectPick g p spec effMin maxCount distinctNames ids
+  match spec.action with
+  | .resumeInterp =>
+    return (g.deliverObjectsChoice ids).finishResolutionChoice
+  | .finishSearch dest after kind noneEligible shufflesLibrary libraryOwner? exileRest searchZones exileForCtrl? searcher? =>
+    return (g.finishLibrarySearch p ids dest after kind (noneEligible := noneEligible)
+      (shufflesLibrary := shufflesLibrary) (libraryOwner? := libraryOwner?) (exileRest := exileRest)
+      (searchZones := searchZones) (exileForController? := exileForCtrl?)
+      (searcher? := searcher?)).finishResolutionChoice
+  | .toHand | .creaturesToBattlefield | .landsTappedGainLife _
+  | .keepDestroyRest | .amassArmy .. | .putCounters .. =>
+    let cause := g.stashedCause.orElse (fun _ => spec.candidates[0]?.bind g.lastMoveCauseOf?)
+    let g := if g.stashedCause.isSome then g.change (.stashedCause none) else g
+    return (g.finishChooseCards p ids spec.action (cause := cause)).finishResolutionChoice
+  | .sacrificeOne logSuffix =>
+    match ids[0]? with
+    | none => return g.finishResolutionChoice
+    | some id =>
+      let some o := g.findObject? id | throw "no such object"
+      if !o.isOnBattlefield || !g.controlledBy o p then
+        throw s!"Can't sacrifice {g.name o}"
+      return (g.sacrificeToGraveyard o s!"{g.playerName p} sacrifices {g.name o}{logSuffix}").finishResolutionChoice
+  | .extrapolatePick revealer =>
+    match ids[0]? with
+    | none => return g.finishResolutionChoice
+    | some id =>
+      let some o := g.findObject? id | throw "no such object"
+      let name := g.name o
+      let (g, _) := g.move id (.hand revealer) none
+      let g :=
+        if g.sbaPaused then
+          g.chainWork (.finishPostStep (.logPutsIntoHand revealer id name))
+        else if (g.followMovedToZone? id (· == Zone.hand revealer)).isSome then
+          g.logMsg s!"{g.playerName revealer} puts {name} into their hand"
+        else g
+      return g.finishResolutionChoice
+  | .riddlesSplit looked =>
+    let faceDown := looked.filter (!ids.contains ·)
+    return (g.continueRiddlesSplit p ids faceDown).finishResolutionChoice
+  | .attachEquipment hostId _ anyNumber =>
+    answerChooseObjectsAttachEquipment g p hostId anyNumber ids
+  | .putFromHand tapped isArtifact =>
+    answerChooseObjectsPutFromHand g p tapped isArtifact ids
+  | .chooseAdditionalSacrifice _ | .chooseCasualtySacrifice _ _ | .chooseEscalateTap _ | .choosePreUnattach _ =>
+    answerChooseObjectsProposalPick g p spec.action ids
   | .discardChain .. | .discardFromRevealedHand .. | .createTokenCopy .. | .payPickThen .. =>
     return g.finishResolutionChoice
 

@@ -1,0 +1,547 @@
+import Std.Data.HashMap
+import Mtg.Engine.Card.Parser.ExprNounValue
+import Mtg.Engine.Card.Parser.ExprDurationHistory
+
+/-!
+# Stage-4 General Condition Grammar (`ExprConditionGeneral`)
+
+General compositional Oracle `Condition` parser shared as the fallback across
+all `ConditionMode`s in `ExprCondition`. Split into its own module so
+`ExprConditionGeneral` and `ExprCondition` compile as smaller `-O1` C units.
+-/
+
+namespace Mtg.Engine.Parser
+
+open Mtg.Engine
+open Mtg.Engine.OracleNorm
+
+def condScriedOrSurveilled : Condition :=
+  .any #[.turnHistory (.scriedThisTurn .you), .turnHistory (.surveilledThisTurn .you)]
+
+private def condSelfAttackedThisTurn : Condition :=
+  .all #[.exists .this, .forAll .this (.history .attackedThisTurn)]
+
+private def generalExactCondMap : Std.HashMap String Condition :=
+  Std.HashMap.ofList [
+    ("this land entered this turn", .all #[.exists .this, .forAll .this (.history .enteredThisTurn)]),
+    ("this permanent entered this turn", .all #[.exists .this, .forAll .this (.history .enteredThisTurn)]),
+    ("this creature entered this turn", .all #[.exists .this, .forAll .this (.history .enteredThisTurn)]),
+    ("this entered this turn", .all #[.exists .this, .forAll .this (.history .enteredThisTurn)]),
+    ("~ entered this turn", .all #[.exists .this, .forAll .this (.history .enteredThisTurn)]),
+    ("this creature attacked this turn", condSelfAttackedThisTurn),
+    ("it attacked this turn", condSelfAttackedThisTurn),
+    ("~ attacked this turn", condSelfAttackedThisTurn),
+    ("this creature isn't prepared", .not (.exists (.filter .this (.hasDesignation .prepared)))),
+    ("this permanent isn't prepared", .not (.exists (.filter .this (.hasDesignation .prepared)))),
+    ("it isn't prepared", .not (.exists (.filter .this (.hasDesignation .prepared)))),
+    ("this case is solved", Condition.thisMatches (.hasDesignation .solved)),
+    ("this permanent is solved", Condition.thisMatches (.hasDesignation .solved)),
+    ("it is solved", Condition.thisMatches (.hasDesignation .solved)),
+    ("this case isn't solved", .not (Condition.thisMatches (.hasDesignation .solved))),
+    ("this permanent isn't solved", .not (Condition.thisMatches (.hasDesignation .solved))),
+    ("it isn't solved", .not (Condition.thisMatches (.hasDesignation .solved))),
+    ("it isn't a token", .not (.exists (.filter .this .isToken))),
+    ("they're not a token", .not (.exists (.filter .this .isToken))),
+    ("this creature isn't a token", .not (.exists (.filter .this .isToken))),
+    ("this permanent isn't a token", .not (.exists (.filter .this .isToken))),
+    ("this creature is tapped", .exists (.filter .this (.tapped true))),
+    ("this permanent is tapped", .exists (.filter .this (.tapped true))),
+    ("this is tapped", .exists (.filter .this (.tapped true))),
+    ("it is tapped", .exists (.filter .this (.tapped true))),
+    ("it's tapped", .exists (.filter .this (.tapped true))),
+    ("this creature is untapped", .exists (.filter .this (.tapped false))),
+    ("this permanent is untapped", .exists (.filter .this (.tapped false))),
+    ("this is untapped", .exists (.filter .this (.tapped false))),
+    ("it is untapped", .exists (.filter .this (.tapped false))),
+    ("it's untapped", .exists (.filter .this (.tapped false))),
+    ("this card is in your graveyard", .exists (.inZones .yourGraveyard (.sameAs .this))),
+    ("this permanent is in your graveyard", .exists (.inZones .yourGraveyard (.sameAs .this))),
+    ("this spacecraft isn't a creature", .not (.exists (.filter .this (.hasType .creature)))),
+    ("this permanent isn't a creature", .not (.exists (.filter .this (.hasType .creature)))),
+    ("this artifact isn't a creature", .not (.exists (.filter .this (.hasType .creature)))),
+    ("this land isn't a creature", .not (.exists (.filter .this (.hasType .creature)))),
+    ("it isn't a creature", .not (.exists (.filter .this (.hasType .creature)))),
+    ("it's equipped", .exists (.filter .this (.hasAttachment { zones := .battlefield, pred := .hasSubtype (.literal .equipment) }))),
+    ("this creature is equipped", .exists (.filter .this (.hasAttachment { zones := .battlefield, pred := .hasSubtype (.literal .equipment) }))),
+    ("this permanent is equipped", .exists (.filter .this (.hasAttachment { zones := .battlefield, pred := .hasSubtype (.literal .equipment) }))),
+    ("it's attacking", .exists (.filter .this (.combatRole .attacking))),
+    ("this creature is attacking", .exists (.filter .this (.combatRole .attacking))),
+    ("this permanent is attacking", .exists (.filter .this (.combatRole .attacking))),
+    ("a creature is attacking you", .exists (.inZones .battlefield (.all #[.hasType .creature, .combatRole (.attackingPlayer .you)]))),
+    ("this spell is the first spell you've cast this game", .cmp .eq (.playerMetric .spellsCastThisGame .you) (.const 1)),
+    ("it is the first spell you've cast this game", .cmp .eq (.playerMetric .spellsCastThisGame .you) (.const 1)),
+    ("you haven't begun an extra turn this game", .cmp .eq (.playerMetric .extraTurnsBegunThisGame .you) (.const 0)),
+    ("you have not begun an extra turn this game", .cmp .eq (.playerMetric .extraTurnsBegunThisGame .you) (.const 0)),
+    ("haven't begun an extra turn this game", .cmp .eq (.playerMetric .extraTurnsBegunThisGame .you) (.const 0)),
+    ("have not begun an extra turn this game", .cmp .eq (.playerMetric .extraTurnsBegunThisGame .you) (.const 0)),
+    ("it had counters on it", Condition.triggerSubjectMatches (.counterCount none .ge (.const 1))),
+    ("it had one or more counters on it", Condition.triggerSubjectMatches (.counterCount none .ge (.const 1))),
+    ("an opponent has more cards in hand than you", .playerPred (.matching .opponent (.metric .handSize .gt (.playerMetric .handSize .you))) .any),
+    ("you put a counter on this creature this turn", .exists (.filter .this (.history (.receivedCounterThisTurn none (some .you))))),
+    ("you put a counter on this permanent this turn", .exists (.filter .this (.history (.receivedCounterThisTurn none (some .you))))),
+    ("you put one or more counters on this creature this turn", .exists (.filter .this (.history (.receivedCounterThisTurn none (some .you))))),
+    ("you put one or more counters on this permanent this turn", .exists (.filter .this (.history (.receivedCounterThisTurn none (some .you))))),
+    ("you've put a counter on this creature this turn", .exists (.filter .this (.history (.receivedCounterThisTurn none (some .you))))),
+    ("you've put one or more counters on this permanent this turn", .exists (.filter .this (.history (.receivedCounterThisTurn none (some .you))))),
+    ("this permanent has counters on it", Condition.thisMatches (.counterCount none .ge (.const 1))),
+    ("this artifact has counters on it", Condition.thisMatches (.counterCount none .ge (.const 1))),
+    ("this creature has counters on it", Condition.thisMatches (.counterCount none .ge (.const 1))),
+    ("your library has no cards in it", .cmp .eq (.playerMetric .librarySize .you) (.const 0)),
+    ("you didn't cast a spell this turn", .not (.turnHistory (.eventOccurredThisTurn .you (.castSpell .anyObject)))),
+    ("you haven't cast a spell this turn", .not (.turnHistory (.eventOccurredThisTurn .you (.castSpell .anyObject)))),
+    ("there is no monarch", .not (.playerPred (.matching .anyPlayer .isMonarch) .any)),
+    ("that player is the monarch", .playerPred (.triggerPlayer .actor) .isMonarch),
+    ("that player is the active player", .playerPred (.triggerPlayer .actor) .isActivePlayer),
+    ("it isn't that player's turn", .not (.playerPred (.triggerPlayer .actor) .isActivePlayer)),
+    ("it's not that player's turn", .not (.playerPred (.triggerPlayer .actor) .isActivePlayer)),
+    ("you control your commander", .exists (.inZones .battlefield (.all #[.isCommander, .controlledBy .you, .ownedBy .you]))),
+    ("it's before the declare attackers step of your first combat phase", .beforeFirstCombatAttackers),
+    ("during your turn, before attackers are declared", .all #[.isYourTurn, .beforeFirstCombatAttackers]),
+    ("this spell's additional cost was paid", .castPred (.additionalCostPaid .this)),
+    ("it's cast using teamwork", .castPred (.teamworkPaid .this)),
+    ("you cast this spell from anywhere other than your hand", .castPred (.castByYouFromOtherThanHand .this)),
+    ("this spell was cast from anywhere other than your hand", .castPred (.castByYouFromOtherThanHand .this)),
+    ("you cast it from anywhere other than your hand", .castPred (.castByYouFromOtherThanHand .triggerSubject)),
+    ("this permanent dealt damage to it this turn", Condition.triggerSubjectMatches (.history .wasDealtDamageByThisThisTurn)),
+    ("this creature dealt damage to it this turn", Condition.triggerSubjectMatches (.history .wasDealtDamageByThisThisTurn)),
+    ("this artifact is untapped", .exists (.filter .this (.tapped false))),
+    ("this permanent is untapped", .exists (.filter .this (.tapped false))),
+    ("this creature is untapped", .exists (.filter .this (.tapped false))),
+    ("it is untapped", .exists (.filter .this (.tapped false))),
+    ("it's untapped", .exists (.filter .this (.tapped false))),
+    ("it has greater power than this permanent", .all #[.exists .triggerSubject, .cmp .gt (.objectStat .power .triggerSubject) (.objectStat .power .this)]),
+    ("it has greater power than this creature", .all #[.exists .triggerSubject, .cmp .gt (.objectStat .power .triggerSubject) (.objectStat .power .this)]),
+    ("it has greater power or toughness than this permanent", .all #[.exists .triggerSubject, .any #[.cmp .gt (.objectStat .power .triggerSubject) (.objectStat .power .this), .cmp .gt (.objectStat .toughness .triggerSubject) (.objectStat .toughness .this)]]),
+    ("it has greater power or toughness than this creature", .all #[.exists .triggerSubject, .any #[.cmp .gt (.objectStat .power .triggerSubject) (.objectStat .power .this), .cmp .gt (.objectStat .toughness .triggerSubject) (.objectStat .toughness .this)]]),
+    ("it doesn't have the same name as another creature you control or a creature card in your graveyard", .not (.any #[.exists (.inZones .battlefield (.all #[.otherThan .triggerSubject, .hasType .creature, .controlledBy .you, .shares .name .triggerSubject])), .exists (.inZones .yourGraveyard (.all #[.hasType .creature, .isKind .card, .shares .name .triggerSubject]))])),
+    ("it's your turn", .isYourTurn),
+    ("it is your turn", .isYourTurn),
+    ("it's not your turn", .not .isYourTurn),
+    ("it is not your turn", .not .isYourTurn),
+    ("it's night", .isNight),
+    ("it is night", .isNight),
+    ("it's day", .not .isNight),
+    ("it is day", .not .isNight),
+    ("you do", .stepSucceeded ⟨0⟩),
+    ("it's a combat phase", .duringPhase .combat),
+    ("it is a combat phase", .duringPhase .combat),
+    ("it's the combat phase", .duringPhase .combat),
+    ("it is the combat phase", .duringPhase .combat),
+    ("during the combat phase", .duringPhase .combat),
+    ("it's during the combat phase", .duringPhase .combat),
+    ("you have the city's blessing", .playerPred .you (.hasDesignation .citysBlessing)),
+    ("you have an enduring story", .playerPred .you (.hasDesignation .enduringStory)),
+    ("you're the monarch", .playerPred .you .isMonarch),
+    ("you are the monarch", .playerPred .you .isMonarch),
+    ("you cast this spell during your main phase", .castPred (.castDuringYourMainPhase .this)),
+    ("this spell was cast during your main phase", .castPred (.castDuringYourMainPhase .this)),
+    ("you cast it during your main phase", .castPred (.castDuringYourMainPhase .this)),
+    ("you cast it", .all #[.exists .this, .forAll .this .wasCast]),
+    ("you cast this spell", .all #[.exists .this, .forAll .this .wasCast]),
+    ("you cast this permanent", .all #[.exists .this, .forAll .this .wasCast]),
+    ("you cast this creature", .all #[.exists .this, .forAll .this .wasCast]),
+    ("it was cast", .all #[.exists .this, .forAll .this .wasCast]),
+    ("this permanent was cast", .all #[.exists .this, .forAll .this .wasCast]),
+    ("this artifact was cast", .all #[.exists .this, .forAll .this .wasCast]),
+    ("this creature was cast", .all #[.exists .this, .forAll .this .wasCast]),
+    ("they were a creature", .exists (.filter .this (.hasType .creature))),
+    ("it was a creature", .exists (.filter .this (.hasType .creature))),
+    ("this permanent was a creature", .exists (.filter .this (.hasType .creature))),
+    ("this creature was a creature", .exists (.filter .this (.hasType .creature))),
+    ("this spell was kicked", .castPred (.wasKicked .this)),
+    ("it was kicked", .castPred (.wasKicked .this)),
+    ("the gift was promised", .castPred (.giftPromised .this)),
+    ("its gift was promised", .castPred (.giftPromised .this)),
+    ("its impending cost was paid", .castPred (.impendingPaid .this)),
+    ("this permanent's impending cost was paid", .castPred (.impendingPaid .this)),
+    ("its teamwork cost was paid", .castPred (.teamworkPaid .this)),
+    ("this spell's teamwork cost was paid", .castPred (.teamworkPaid .this)),
+    ("teamwork was paid", .castPred (.teamworkPaid .this)),
+    ("this spell was cast using teamwork", .castPred (.teamworkPaid .this)),
+    ("it was cast using teamwork", .castPred (.teamworkPaid .this)),
+    ("its sneak cost was paid", .castPred (.sneakPaid .this)),
+    ("sneak was paid", .castPred (.sneakPaid .this)),
+    ("its beam me up cost was paid", .castPred (.beamMeUpPaid .this)),
+    ("beam me up was paid", .castPred (.beamMeUpPaid .this)),
+    ("this spell was cast using beam me up", .castPred (.beamMeUpPaid .this)),
+    ("it was cast using beam me up", .castPred (.beamMeUpPaid .this)),
+    ("mana from a treasure was spent to cast this spell", .castPred (.manaSpentMatches .fromTreasure .this)),
+    ("mana from a treasure was spent to cast it", .castPred (.manaSpentMatches .fromTreasure .this)),
+    ("mana produced by this permanent was spent to cast this spell", .castPred (.manaSpentMatches .fromSource .this)),
+    ("mana produced by this permanent was spent to cast it", .castPred (.manaSpentMatches .fromSource .this)),
+    ("uncounterable mana was spent to cast this spell", .castPred (.manaSpentMatches (.withRider .cantBeCountered) .this)),
+    ("this spell wasn't cast from your hand", .not (.castPred (.castFrom .hand .this))),
+    ("it wasn't cast from your hand", .not (.castPred (.castFrom .hand .this))),
+    ("this spell was cast from a graveyard", .castPred (.castFrom .graveyard .this)),
+    ("it was cast from a graveyard", .castPred (.castFrom .graveyard .this)),
+    ("this spell was cast from exile", .castPred (.castFrom .exile .this)),
+    ("it was cast from exile", .castPred (.castFrom .exile .this)),
+    ("you have max speed", .cmp .ge (.playerMetric .speed .you) (.const 4)),
+    ("another player spent mana to cast it", .castPred (.manaSpentMatches .byAnotherPlayer .this)),
+    ("another player spent mana to cast this spell", .castPred (.manaSpentMatches .byAnotherPlayer .this)),
+    ("this spell has {x} in its mana cost", .castPred (.hasXInManaCost .this)),
+    ("this optional effect hasn't been used this turn", .not (.turnHistory (.nthResolutionThisTurn 1))),
+    ("this is the first time this ability has resolved this turn", .turnHistory (.nthResolutionThisTurn 1)),
+    ("this is the second time this ability has resolved this turn", .turnHistory (.nthResolutionThisTurn 2)),
+    ("it's the second time", .turnHistory (.nthResolutionThisTurn 2)),
+    ("this is the third time this ability has resolved this turn", .turnHistory (.nthResolutionThisTurn 3)),
+    ("it's the third time", .turnHistory (.nthResolutionThisTurn 3))
+  ]
+
+@[noinline] private def parseGeneralMidCond? (s : String) (sl : LowerSlice) : Option Condition := Id.run do
+  if let some (subjStr, hasRest) := sl.splitFirstLow? " has " false then
+    if parseSimpleObjectExpr? subjStr == some .this then
+      if let some (cntStr, ctrTail) := splitFirstCI? hasRest " or more " then
+        if let some ctrStr := (dropSuffixCI? ctrTail " counters on it").orElse
+            (fun _ => dropSuffixCI? ctrTail " counters") then
+          let ctrWords := (splitWords ctrStr).toList.map lower
+          match parseValueExpr cntStr, CounterKind.ofPrefix ctrWords with
+          | some v, some (k, consumed) =>
+            if consumed == ctrWords.length then
+              return some (.cmp .ge (.counterCount (some k) .this) v)
+          | _, _ => pure ()
+  if let some rest := sl.dropPrefixLow? "all " then
+    for (sfx, ch) in [
+        (" share a card type", SharedCharacteristic.cardType),
+        (" share a color", SharedCharacteristic.color),
+        (" share a creature type", SharedCharacteristic.creatureType),
+        (" share a subtype", SharedCharacteristic.subtype),
+        (" share a name", SharedCharacteristic.name)
+      ] do
+      if let some objStr := dropSuffixCI? rest sfx then
+        if let some objs := parseObjectExpr? objStr then
+          return some (.allShare objs ch)
+  if let some (objStr, powRest) := sl.splitFirstLow? " have total power " false then
+    if let some objs := parseObjectExpr? objStr then
+      if let some (op, v) := parseCmpBound? powRest then
+        return some (.cmp op (.aggregate .sum (.stat .power) objs) v)
+  if let some (objStr, toughRest) := sl.splitFirstLow? " have total toughness " false then
+    if let some objs := parseObjectExpr? objStr then
+      if let some (op, v) := parseCmpBound? toughRest then
+        return some (.cmp op (.aggregate .sum (.stat .toughness) objs) v)
+  if let some rest := sl.dropPrefixLow? "you have fewer than " then
+    if let some nStr := (dropSuffixCI? rest " cards in hand").orElse (fun _ => dropSuffixCI? rest " cards in your hand") then
+      if let some n := parseNatWord? nStr then
+        return some (.cmp .lt (.playerMetric .handSize .you) (.const (Int.ofNat n)))
+  -- Step / phase checks.
+  for pfx in #["it's the ", "during the ", "during "] do
+    if let some rest := sl.dropPrefixLow? pfx then
+      match parseStepOrPhase? rest with
+      | some (.step st) => return some (.duringStep st)
+      | some (.phase ph) => return some (.duringPhase ph)
+      | none => pure ()
+  -- Cast context (`<color> mana was spent to cast this spell`, `cast from <zone>`).
+  if let some pre := sl.dropSuffixLow? " mana was spent to cast this spell" then
+    if let some c := parseColorWord? pre then
+      return some (.castPred (.manaSpentMatches (.ofColor c) .this))
+    if let some (op, v) := parseCmpBound? pre then
+      return some (.cmp op (.manaSpent .this false) v)
+  if let some pre := (sl.dropSuffixLow? " mana was spent to cast that spell").orElse
+      (fun _ => sl.dropSuffixLow? " mana was spent to cast that object") then
+    if let some (op, v) := parseCmpBound? pre then
+      return some (.cmp op (.manaSpent .triggerSubject false) v)
+  if let some zStr0 := (sl.dropPrefixLow? "it entered from ").orElse
+      (fun _ => (sl.dropPrefixLow? "this permanent entered from ").orElse
+      (fun _ => sl.dropPrefixLow? "this creature entered from ")) then
+    let (zStr, yourZ) :=
+      match dropPrefixCI? zStr0 "your " with
+      | some r => (r, true)
+      | none =>
+        ((dropPrefixCI? zStr0 "a ").orElse (fun _ =>
+         (dropPrefixCI? zStr0 "an ").orElse (fun _ =>
+         dropPrefixCI? zStr0 "the ")) |>.getD zStr0, false)
+    if let some z := parseZoneKind? zStr then
+      return some (Condition.thisMatches (.history (.enteredFrom z yourZ)))
+  if let some zStr0 := (sl.dropPrefixLow? "this spell was cast from ").orElse
+      (fun _ => (sl.dropPrefixLow? "it was cast from ").orElse
+      (fun _ => sl.dropPrefixLow? "was cast from ")) then
+    let (zStr, yourZ) :=
+      match dropPrefixCI? zStr0 "your " with
+      | some r => (r, true)
+      | none =>
+        ((dropPrefixCI? zStr0 "a ").orElse (fun _ =>
+         (dropPrefixCI? zStr0 "an ").orElse (fun _ =>
+         dropPrefixCI? zStr0 "the ")) |>.getD zStr0, false)
+    if let some z := parseZoneKind? zStr then
+      return some (.castPred (.castFrom z .this yourZ))
+  -- Turn history (`... this turn` / `... last turn`).
+  if let some (subjStr, dmgRest) := (sl.splitFirstLow? " dealt combat damage to " false).orElse
+      (fun _ => sl.splitFirstLow? " dealt damage to " false) then
+    let isCombat := sl.low.contains " dealt combat damage to "
+    if parseSimpleObjectExpr? subjStr == some .this then
+      if let some recCore := dropSuffixCI? dmgRest " this turn" then
+        match parsePlayerFilter? recCore with
+        | some pf => return some (.exists (.filter .this (.history (.dealtDamageThisTurn isCombat (some (.player pf))))))
+        | none =>
+          if let some np := parseNounPhrase recCore then
+            return some (.exists (.filter .this (.history (.dealtDamageThisTurn isCombat (some (.object np.filter))))))
+  if let some hp := parseTurnHistory? s then
+    return some (.turnHistory hp)
+  return none
+
+@[noinline] private def parseGeneralControlCond? (sl : LowerSlice) : Option Condition := Id.run do
+  if let some rest := sl.dropPrefixLow? "you don't control " then
+    if let some np := parseNounPhrase s!"{rest} you control" then
+      return some (.not (.exists np.filter.toExpr))
+  if let some rest := sl.dropPrefixLow? "you control no " then
+    if let some np := parseNounPhrase s!"{rest} you control" then
+      return some (.not (.exists np.filter.toExpr))
+  if let some rest := sl.dropPrefixLow? "you control " then
+    if let some atLeastRest := dropPrefixCI? rest "at least " then
+      let aws := splitWords atLeastRest
+      if haws : aws.size >= 2 then
+        if let some v := parseValueExpr aws[0] then
+          let npStr := String.intercalate " " (aws.extract 1 aws.size).toList
+          if let some np := parseNounPhrase s!"{npStr} you control" then
+            return some (.cmp .ge (.aggregate .count .one np.filter.toExpr) v)
+    if let some (cntStr, tailPow) := splitFirstCI? rest " or more " then
+      if let some npStr := dropSuffixCI? tailPow " with different powers" then
+        match parseValueExpr cntStr, parseNounPhrase s!"{npStr} you control" with
+        | some v, some np => return some (.cmp .ge (.aggregate .countDistinct (.stat .power) np.filter.toExpr) v)
+        | _, _ => pure ()
+      if let some npStr := dropSuffixCI? tailPow " with different names" then
+        match parseValueExpr cntStr, parseNounPhrase s!"{npStr} you control" with
+        | some v, some np => return some (.cmp .ge (.aggregate .countDistinct .name np.filter.toExpr) v)
+        | _, _ => pure ()
+      if let some npStr := dropSuffixCI? tailPow " with the same name as one another" then
+        match parseValueExpr cntStr, parseNounPhrase s!"{npStr} you control" with
+        | some v, some np => return some (.cmp .ge (.maxSameNameCount np.filter.toExpr) v)
+        | _, _ => pure ()
+    if let some (cntStr, npStr) := splitFirstCI? rest " or more differently named " then
+      match parseValueExpr cntStr, parseNounPhrase s!"{npStr} you control" with
+      | some v, some np => return some (.cmp .ge (.aggregate .countDistinct .name np.filter.toExpr) v)
+      | _, _ => pure ()
+    if let some (cntStr, npStr) := splitFirstCI? rest " or more " then
+      match parseValueExpr cntStr, parseNounPhrase s!"{npStr} you control" with
+      | some v, some np => return some (.cmp .ge (.aggregate .count .one np.filter.toExpr) v)
+      | _, _ => pure ()
+    if let some (cntStr, npStr) := splitFirstCI? rest " or fewer " then
+      match parseValueExpr cntStr, parseNounPhrase s!"{npStr} you control" with
+      | some v, some np => return some (.cmp .le (.aggregate .count .one np.filter.toExpr) v)
+      | _, _ => pure ()
+    if let some np := parseNounPhrase s!"{rest} you control" then
+      return some (.exists np.filter.toExpr)
+  if let some rest := sl.dropPrefixLow? "an opponent controls " then
+    if let some (cntStr, npStr) := splitFirstCI? rest " or more " then
+      match parseValueExpr cntStr, parseNounPhrase npStr with
+      | some v, some np =>
+        return some (.playerPred (.matching .opponent (.controls np.filter v)) .any)
+      | _, _ => pure ()
+    if let some np := parseNounPhrase rest then
+      return some (.playerPred (.matching .opponent (.controls np.filter (.const 1))) .any)
+  return none
+
+@[noinline] private def parseGeneralExistsAndHasCond? (sl : LowerSlice) : Option Condition := Id.run do
+  if let some rest := sl.dropPrefixLow? "there are no " then
+    if let some (ctrStr, objStr) := splitFirstCI? rest " counters on " then
+      let ctrWords := (splitWords ctrStr).toList.map lower
+      let ol := lower objStr
+      let obj? := if ol == "it" || ol == "this" || ol.startsWith "this " then some ObjectExpr.this else parseObjectExpr? objStr
+      match CounterKind.ofPrefix ctrWords, obj? with
+      | some (k, consumed), some obj =>
+        if consumed == ctrWords.length then
+          return some (.cmp .eq (.counterCount (some k) obj) (.const 0))
+      | _, _ => pure ()
+    if let some np := parseNounPhrase rest then
+      return some (.not (.exists np.filter.toExpr))
+  if let some rest := sl.dropPrefixLow? "there are " then
+    if let some (cntStr, tail) := splitFirstCI? rest " or more " then
+      if let some objsStr := dropPrefixCI? tail "card types among " then
+        match parseValueExpr cntStr, parseObjectExpr? objsStr with
+        | some v, some objs =>
+          return some (.cmp .ge (.cardTypeCount objs) v)
+        | _, _ => pure ()
+      if let some (ctrStr, objStr) := splitFirstCI? tail " counters on " then
+        let ctrWords := (splitWords ctrStr).toList.map lower
+        let ol := lower objStr
+        let obj? := if ol == "it" || ol == "this" || ol.startsWith "this " then some ObjectExpr.this else parseObjectExpr? objStr
+        match parseValueExpr cntStr, CounterKind.ofPrefix ctrWords, obj? with
+        | some v, some (k, consumed), some obj =>
+          if consumed == ctrWords.length then
+            return some (.cmp .ge (.counterCount (some k) obj) v)
+        | _, _, _ => pure ()
+      if let some (ctrStr, objsStr) := splitFirstCI? tail " counters among " then
+        let ctrWords := (splitWords ctrStr).toList.map lower
+        match parseValueExpr cntStr, CounterKind.ofPrefix ctrWords, parseObjectExpr? objsStr with
+        | some v, some (k, consumed), some objs =>
+          if consumed == ctrWords.length then
+            return some (.cmp .ge (.aggregate .sum (.counterCount (some k)) objs) v)
+        | _, _, _ => pure ()
+      match parseValueExpr cntStr, parseNounPhrase tail with
+      | some v, some np =>
+        if np.filter.zones == .yourGraveyard &&
+            (np.filter.pred == .isKind .card || np.filter.pred == .anyObject) then
+          return some (.cmp .ge (.playerMetric .graveyardSize .you) v)
+        return some (.cmp .ge (.aggregate .count .one np.filter.toExpr) v)
+      | _, _ =>
+        match parseValueExpr cntStr, parseObjectExpr? tail with
+        | some v, some oe => return some (.cmp .ge (.aggregate .count .one oe) v)
+        | _, _ => pure ()
+    if let some np := parseNounPhrase rest then
+      return some (.exists np.filter.toExpr)
+  if let some rest := sl.dropPrefixLow? "there is " then
+    let restNorm := (dropPrefixCI? rest "an another ").map ("another " ++ ·) |>.getD rest
+    if let some preGy := dropSuffixCI? restNorm " in your graveyard" then
+      if let some (a, b) := splitFirstCI? preGy " and " then
+        match parseNounPhrase (a ++ " in your graveyard"), parseNounPhrase (b ++ " in your graveyard") with
+        | some np1, some np2 =>
+          return some (.all #[.exists np1.filter.toExpr, .exists np2.filter.toExpr])
+        | _, _ => pure ()
+    if let some oe := parseObjectExpr? restNorm then
+      return some (.exists oe)
+    if let some np := parseNounPhrase restNorm then
+      return some (.exists np.filter.toExpr)
+  if let some rest := sl.dropPrefixLow? "every " then
+    if let some (objStr, predStr) := splitFirstCI? rest " is " then
+      match parseObjectExpr? objStr, parseNounPhrase predStr with
+      | some objs, some np => return some (.forAll objs np.filter.pred)
+      | _, _ => pure ()
+  if let some (objStr, ctrRest) := sl.splitFirstLow? " has " false then
+    if let some core := (dropSuffixCI? ctrRest " on it").orElse (fun _ => some ctrRest) then
+      let ol := lower objStr
+      let isSelfOrIt := ol == "this" || ol == "it" || ol.startsWith "this "
+      if let some noRest := dropPrefixCI? core "no " then
+        let cWords := (splitWords ((dropSuffixCI? noRest " counters").orElse (fun _ => dropSuffixCI? noRest " counter") |>.getD noRest)).toList.map lower
+        let kind? := (CounterKind.ofPrefix cWords).map Prod.fst
+        let obj? := if isSelfOrIt then some ObjectExpr.this else parseObjectExpr? objStr
+        if let some obj := obj? then
+          if obj == .this && kind?.isSome then
+            return some (.all #[.exists .this, .cmp .eq (.counterCount kind? .this) (.const 0)])
+          return some (.cmp .eq (.counterCount kind? obj) (.const 0))
+      if let some (nStr, kRest) := splitFirstCI? core " or more " then
+        if let some n := parseNatWord? nStr then
+          let cWords := (splitWords ((dropSuffixCI? kRest " counters").orElse (fun _ => dropSuffixCI? kRest " counter") |>.getD kRest)).toList.map lower
+          let kind? := (CounterKind.ofPrefix cWords).map Prod.fst
+          let obj? := if isSelfOrIt then some ObjectExpr.this else parseObjectExpr? objStr
+          if let some obj := obj? then
+            return some (.cmp .ge (.counterCount kind? obj) (.const (Int.ofNat n)))
+  return none
+
+@[noinline] private def parseGeneralPlayerAndCmpCond? (sl : LowerSlice) : Option Condition := Id.run do
+  -- Player shortcuts (`you have N or less life`, `you had N or more cards in your starting deck`, etc.).
+  if let some rest := sl.dropPrefixLow? "you had " then
+    if let some boundStr := dropSuffixCI? rest " cards in your starting deck" then
+      if let some (op, v) := parseCmpBound? boundStr then
+        return some (.cmp op (.playerMetric .startingDeckSize .you) v)
+  if let some rest := sl.dropPrefixLow? "you have " then
+    let rSl := LowerSlice.of rest
+    if let some atLeast := rSl.dropPrefixLow? "at least " then
+      if let some nStr := dropSuffixCI? atLeast " life more than your starting life total" then
+        if let some n := parseNatWord? nStr then
+          return some (.cmp .ge (.playerMetric .life .you) (.binary .add (.playerMetric .startingLife .you) (.const (Int.ofNat n))))
+    if rSl.low == "no cards in hand" || rSl.low == "no cards in your hand" then
+      return some (.cmp .eq (.playerMetric .handSize .you) (.const 0))
+    if let some boundStr := rSl.dropSuffixLow? " opponents" then
+      if let some (op, v) := parseCmpBound? boundStr then
+        return some (.cmp op (.playerMetric .opponentsCount .you) v)
+    if let some boundStr := rSl.dropSuffixLow? " life" then
+      if let some (op, v) := parseCmpBound? boundStr then
+        return some (.cmp op (.playerMetric .life .you) v)
+    if let some boundStr := rSl.dropSuffixLow? " cards in your graveyard" then
+      if let some (op, v) := parseCmpBound? boundStr then
+        return some (.cmp op (.playerMetric .graveyardSize .you) v)
+    if let some boundStr := rSl.dropSuffixLow? " cards in your hand" then
+      if let some (op, v) := parseCmpBound? boundStr then
+        return some (.cmp op (.playerMetric .handSize .you) v)
+    if let some boundStr := rSl.dropSuffixLow? " cards in hand" then
+      if let some (op, v) := parseCmpBound? boundStr then
+        return some (.cmp op (.playerMetric .handSize .you) v)
+  if let some rest := (sl.dropPrefixLow? "you've cast ").orElse (fun _ => sl.dropPrefixLow? "you cast ") then
+    if let some boundStr := (dropSuffixCI? rest " spells this turn").orElse
+        (fun _ => dropSuffixCI? rest " spell this turn") then
+      if let some (op, v) := parseCmpBound? boundStr then
+        return some (.cmp op (.playerMetric .spellsCastThisTurn .you) v)
+  if let some rest := (sl.dropPrefixLow? "an opponent has cast ").orElse (fun _ => sl.dropPrefixLow? "an opponent cast ") then
+    if let some boundStr := (dropSuffixCI? rest " spells this turn").orElse
+        (fun _ => dropSuffixCI? rest " spell this turn") then
+      if let some (op, v) := parseCmpBound? boundStr then
+        return some (.playerPred (.matching .opponent (.metric .spellsCastThisTurn op v)) .any)
+  -- Cast beheld check (`you beheld a <Sub>` / `a <Sub> was beheld`).
+  if let some rest := sl.dropPrefixLow? "you beheld " then
+    let subStr := ((dropPrefixCI? rest "an ").orElse fun _ => dropPrefixCI? rest "a ") |>.getD rest
+    let subStr := (dropSuffixCI? subStr " creature").getD subStr
+    if let some sub := CardSubtype.ofOracle? subStr then
+      return some (.castPred (.beheld sub .this))
+  if let some pre := sl.dropSuffixLow? " was beheld" then
+    let subStr := ((dropPrefixCI? pre "an ").orElse fun _ => dropPrefixCI? pre "a ") |>.getD pre
+    let subStr := (dropSuffixCI? subStr " creature").getD subStr
+    if let some sub := CardSubtype.ofOracle? subStr then
+      return some (.castPred (.beheld sub .this))
+  -- General numeric comparison (`<lhs> is <cmpBound>`).
+  if let some (lhs, rhs) := sl.splitFirstLow? " is " false then
+    match parseValueExpr lhs, parseCmpBound? rhs with
+    | some vl, some (op, vr) => return some (.cmp op vl vr)
+    | _, _ => pure ()
+  return none
+
+/-- General condition grammar (shared fallback across all modes). -/
+partial def parseGeneralCondition? (raw : String) : Option Condition := Id.run do
+  let s0 := cleanClause raw
+  if s0.isEmpty then return none
+  let mut s := s0
+  if let some rest := dropPrefixCI? s "unless " then
+    return (parseGeneralCondition? rest).map Condition.not
+  if let some rest := dropPrefixCI? s "if " then s := rest
+  else if let some rest := dropPrefixCI? s "as long as " then s := rest
+
+  let sl := LowerSlice.of s
+  if let some rest := sl.dropPrefixLow? "not (" then
+    if rest.endsWith ")" then
+      let inner := (rest.take (rest.length - 1)).trimAscii.copy
+      return (parseGeneralCondition? inner).map Condition.not
+
+  let low := sl.low
+  if low == "you've scried or surveilled this turn" ||
+      low == "you have scried or surveilled this turn" then
+    return some condScriedOrSurveilled
+
+  -- Top-level `" and "` / `" or "` splitting at paren depth 0.
+  if let some (lhs, rhs) := sl.splitTopLevelParenLow? " and " then
+    match parseGeneralCondition? lhs, parseGeneralCondition? rhs with
+    | some c1, some c2 =>
+      let flat :=
+        match c1, c2 with
+        | .all a, .all b => a ++ b
+        | .all a, b => a.push b
+        | a, .all b => #[a] ++ b
+        | a, b => #[a, b]
+      return some (.all flat)
+    | _, _ => pure ()
+  if let some (lhs, rhs) := sl.splitTopLevelParenLow? " or " then
+    match parseGeneralCondition? lhs, parseGeneralCondition? rhs with
+    | some c1, some c2 =>
+      let flat :=
+        match c1, c2 with
+        | .any a, .any b => a ++ b
+        | .any a, b => a.push b
+        | a, .any b => #[a] ++ b
+        | a, b => #[a, b]
+      return some (.any flat)
+    | _, _ => pure ()
+
+  -- `O(1)` exact-string condition table (covers general idioms).
+  if let some c := generalExactCondMap.get? low then
+    return some c
+  if let some restNot := (sl.dropPrefixLow? "it's not ").orElse
+      (fun _ => (sl.dropPrefixLow? "it isn't ").orElse
+      (fun _ => sl.dropPrefixLow? "it is not ")) then
+    let subStr := ((dropPrefixCI? restNot "an ").orElse fun _ => dropPrefixCI? restNot "a ") |>.getD restNot
+    if let some sub := CardSubtype.ofOracle? subStr then
+      return some (.not (.exists (.filter .triggerSubject (.hasSubtype (.literal sub)))))
+  if low == "you're the defending player" || low == "you are the defending player" then
+    return some (.playerPred .you .isDefendingPlayer)
+  if low == "it's on the battlefield" || low == "it is on the battlefield" ||
+      low == "this aura is on the battlefield" || low == "this permanent is on the battlefield" ||
+      low == "this creature is on the battlefield" then
+    return some (.exists .this)
+  if let some oppRest := sl.dropPrefixLow? "an opponent controls more " then
+    if let some predStr := dropSuffixCI? oppRest " than you" then
+      if let some np := parseNounPhrase predStr then
+        return some (.playerPred (.matching .opponent (.controlsMoreThan .you np.filter.pred)) .any)
+
+  if let some c := parseGeneralMidCond? s sl then return some c
+  if let some c := parseGeneralControlCond? sl then return some c
+  if let some c := parseGeneralExistsAndHasCond? sl then return some c
+  parseGeneralPlayerAndCmpCond? sl
+
+end Mtg.Engine.Parser

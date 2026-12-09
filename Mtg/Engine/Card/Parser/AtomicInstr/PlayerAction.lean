@@ -132,6 +132,41 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
   return none
 
 
+@[noinline] private def parseDrawForEach? (ctx : DiscourseCtx) (eachStr : String) :
+    Option (Instruction × Bool × DiscourseCtx) := Id.run do
+  let eSl := LowerSlice.of eachStr
+  if eSl.low == "card you've discarded this turn" || eSl.low == "card you discarded this turn" then
+    return some (.player (.drawCards .you (.playerMetric .cardsDiscardedThisTurn .you)), true, ctx)
+  if let some amongStr := eSl.dropPrefixLow? "color among " then
+    if let some (obj, ctx1) := parseObjWithCtx ctx amongStr then
+      return some (.player (.drawCards .you (.colorCountAmong obj)), true, ctx1)
+  if let some amongStr := eSl.dropPrefixLow? "card type among " then
+    if let some (obj, ctx1) := parseObjWithCtx ctx amongStr then
+      return some (.player (.drawCards .you (.cardTypeCount obj)), true, ctx1)
+  if let some gyRest := eSl.dropPrefixLow? "graveyard with " then
+    if let some nStr := dropSuffixCI? gyRest " or more cards in it" then
+      if let some n := parseNatWord? nStr then
+        let amt := ValueExpr.playerMetric .one (.matching .anyPlayer (.metric .graveyardSize .ge (.const (Int.ofNat n))))
+        return some (.player (.drawCards .you amt), false, ctx)
+  if eSl.low == "opponent who drew a card this way" || eSl.low == "player who drew a card this way" ||
+      eSl.low == "player affected this way" then
+    let amt := match ctx.lastActionVar? with | some v => ValueExpr.stepMetric .distinctPlayersAffected v | none => .eventAmount
+    return some (.player (.drawCards .you amt), false, ctx)
+  if eSl.endsWithLow " tapped this way" || eSl.endsWithLow " destroyed this way" ||
+      eSl.endsWithLow " exiled this way" || eSl.endsWithLow " sacrificed this way" ||
+      eSl.endsWithLow " discarded this way" then
+    let amt := match ctx.lastActionVar? with | some v => ValueExpr.stepMetric .movedCount v | none => .eventAmount
+    return some (.player (.drawCards .you amt), false, ctx)
+  if let some (kPart, srcPart) := eSl.splitFirstLow? " counter on " then
+    match CounterKind.ofPrefix ((splitWordsRaw kPart).toList.map lower), parseObjWithCtx ctx srcPart with
+    | some (ek, _), some (srcObj, ctx1) =>
+      return some (.player (.drawCards .you (.counterCount (some ek) srcObj)), true, ctx1)
+    | _, _ => pure ()
+  if let some np := parseNounPhrase eachStr then
+    let amt := ValueExpr.aggregate .count .one (.inZones np.filter.zones np.filter.pred)
+    return some (.player (.drawCards .you amt), false, ctx)
+  return none
+
 @[noinline] private def parseDrawLead? (ctx : DiscourseCtx) (sl : LowerSlice) :
     Option (Instruction × Bool × DiscourseCtx) := Id.run do
   let some rest := sl.dropPrefixLow? "draw " | return none
@@ -163,37 +198,8 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
     if let some v := parseValueExpr ("for every " ++ everyStr) then
       return some (.player (.drawCards .you v), true, ctx)
   if let some eachStr := rSl.dropPrefixLow? "a card for each " then
-    let eSl := LowerSlice.of eachStr
-    if eSl.low == "card you've discarded this turn" || eSl.low == "card you discarded this turn" then
-      return some (.player (.drawCards .you (.playerMetric .cardsDiscardedThisTurn .you)), true, ctx)
-    if let some amongStr := eSl.dropPrefixLow? "color among " then
-      if let some (obj, ctx1) := parseObjWithCtx ctx amongStr then
-        return some (.player (.drawCards .you (.colorCountAmong obj)), true, ctx1)
-    if let some amongStr := eSl.dropPrefixLow? "card type among " then
-      if let some (obj, ctx1) := parseObjWithCtx ctx amongStr then
-        return some (.player (.drawCards .you (.cardTypeCount obj)), true, ctx1)
-    if let some gyRest := eSl.dropPrefixLow? "graveyard with " then
-      if let some nStr := dropSuffixCI? gyRest " or more cards in it" then
-        if let some n := parseNatWord? nStr then
-          let amt := ValueExpr.playerMetric .one (.matching .anyPlayer (.metric .graveyardSize .ge (.const (Int.ofNat n))))
-          return some (.player (.drawCards .you amt), false, ctx)
-    if eSl.low == "opponent who drew a card this way" || eSl.low == "player who drew a card this way" ||
-        eSl.low == "player affected this way" then
-      let amt := match ctx.lastActionVar? with | some v => ValueExpr.stepMetric .distinctPlayersAffected v | none => .eventAmount
-      return some (.player (.drawCards .you amt), false, ctx)
-    if eSl.endsWithLow " tapped this way" || eSl.endsWithLow " destroyed this way" ||
-        eSl.endsWithLow " exiled this way" || eSl.endsWithLow " sacrificed this way" ||
-        eSl.endsWithLow " discarded this way" then
-      let amt := match ctx.lastActionVar? with | some v => ValueExpr.stepMetric .movedCount v | none => .eventAmount
-      return some (.player (.drawCards .you amt), false, ctx)
-    if let some (kPart, srcPart) := eSl.splitFirstLow? " counter on " then
-      match CounterKind.ofPrefix ((splitWordsRaw kPart).toList.map lower), parseObjWithCtx ctx srcPart with
-      | some (ek, _), some (srcObj, ctx1) =>
-        return some (.player (.drawCards .you (.counterCount (some ek) srcObj)), true, ctx1)
-      | _, _ => pure ()
-    if let some np := parseNounPhrase eachStr then
-      let amt := ValueExpr.aggregate .count .one (.inZones np.filter.zones np.filter.pred)
-      return some (.player (.drawCards .you amt), false, ctx)
+    if let some res := parseDrawForEach? ctx eachStr then
+      return some res
   if let some (cnt1Str, addStr) := (rSl.splitFirstLow? " cards plus ").orElse
       (fun _ => rSl.splitFirstLow? " card plus ") then
     match parseValueWithCtx ctx cnt1Str, parseValueWithCtx ctx addStr with
@@ -249,7 +255,7 @@ private def rebindManaTriggerTr : AstTransform := {
   }
 }
 
-@[noinline] private def parseOtherPlayerStackLead? (ctx : DiscourseCtx) (norm : String)
+@[noinline] private def parseOtherPlayerStackLeadA? (ctx : DiscourseCtx) (norm : String)
     (sl : LowerSlice) (lead : String) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
   match lead with
   | "reselect" =>
@@ -329,6 +335,11 @@ private def rebindManaTriggerTr : AstTransform := {
         | some sub, some amt => return some (.player (.empowerPlaneswalker sub amt), true, ctx)
         | _, _ => pure ()
     return none
+  | _ => return none
+
+@[noinline] private def parseOtherPlayerStackLeadB? (ctx : DiscourseCtx)
+    (sl : LowerSlice) (lead : String) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
+  match lead with
   | "look" =>
     if let some rest := sl.dropPrefixLow? "look at " then
       if let some whoRaw := dropSuffixCI? rest " hand" then
@@ -414,6 +425,11 @@ private def rebindManaTriggerTr : AstTransform := {
     return none
   | _ => return none
 
+@[noinline] private def parseOtherPlayerStackLead? (ctx : DiscourseCtx) (norm : String)
+    (sl : LowerSlice) (lead : String) : Option (Instruction × Bool × DiscourseCtx) :=
+  (parseOtherPlayerStackLeadA? ctx norm sl lead).orElse fun _ =>
+  parseOtherPlayerStackLeadB? ctx sl lead
+
 /-- Lead-verb dispatcher for `"reselect"`, `"add"`, `"draw"`, `"scry"`, `"surveil"`,
 `"discover"`, `"proliferate"`, `"amass"`, `"empower"`, `"look"`, `"counter"`,
 `"copy"`, `"choose"`, and `"take"` clauses. -/
@@ -424,7 +440,7 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
   | "choose" => parseChooseLead? ctx sl
   | _ => parseOtherPlayerStackLead? ctx norm sl lead
 
-@[noinline] private def parseSubjectPlayerProtLifeReveal? (ctx : DiscourseCtx) (sl : LowerSlice) :
+@[noinline] private def parseSubjectPlayerProtLifeRevealA? (ctx : DiscourseCtx) (sl : LowerSlice) :
     Option (Instruction × Bool × DiscourseCtx) := Id.run do
   if let some (whoStr, tail) := (sl.splitFirstLow? " has protection from ").orElse
       (fun _ => (sl.splitFirstLow? " gains protection from ").orElse
@@ -464,6 +480,10 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
           return some (.player (.reveal who (.inZones (.handOf who) .anyObject) (some (.exact cnt))), true, ctxR)
       if let some (obj, ctx2) := parseObjWithCtx ctxR tail then
         return some (.player (.reveal who obj), true, { ctx2 with lastPlayer? := some who })
+  return none
+
+@[noinline] private def parseSubjectPlayerDrawDiscardMill? (ctx : DiscourseCtx) (sl : LowerSlice) :
+    Option (Instruction × Bool × DiscourseCtx) := Id.run do
   if let some (whoStr, tail) := (sl.splitFirstLow? " each draw ").orElse
       (fun _ => (sl.splitFirstLow? " each draws ").orElse
         (fun _ => (sl.splitFirstLow? " draws ").orElse (fun _ => sl.splitFirstLow? " draw "))) then
@@ -533,6 +553,83 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
           return some (Instruction.mill v who, true, ctx1)
   return none
 
+@[noinline] private def parseSubjectPlayerProtLifeReveal? (ctx : DiscourseCtx) (sl : LowerSlice) :
+    Option (Instruction × Bool × DiscourseCtx) :=
+  (parseSubjectPlayerProtLifeRevealA? ctx sl).orElse fun _ =>
+  parseSubjectPlayerDrawDiscardMill? ctx sl
+
+@[noinline] private def parseSubjectPlayerLose? (ctx : DiscourseCtx) (sl : LowerSlice) :
+    Option (Instruction × Bool × DiscourseCtx) := Id.run do
+  let some (whoStr, tail) := (sl.splitFirstLow? " loses ").orElse (fun _ => sl.splitFirstLow? " lose ") | return none
+  let tCleanLow := lower (cleanClause tail)
+  if tCleanLow == "all unspent mana" then
+    if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+      return some (.player (.emptyManaPool who), false, ctx1)
+  if tCleanLow == "all counters" then
+    if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+      return some (.player (.removeCounters who none), false, ctx1)
+  if let some allRest := dropPrefixCI? tCleanLow "all " then
+    if let some kCore := (dropSuffixCI? allRest " counters").orElse (fun _ => dropSuffixCI? allRest " counter") then
+      let kWords := (splitWordsRaw kCore).toList.map lower
+      if let some (k, consumed) := CounterKind.ofPrefix kWords then
+        if consumed == kWords.length then
+          if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+            return some (.player (.removeCounters who (some k)), false, ctx1)
+  if let some (lifePart, eachPart) := splitFirstUnquotedCI? tail " life for each " then
+    if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+      if let some baseV := parseValueWithCtx ctx1 lifePart then
+        match who with
+        | .matching rel pred =>
+          let eLow := lower eachPart
+          if eLow.contains "their " || eLow.contains "that player" || eLow.contains "they " then
+            let (v, ctx2) := ctx1.allocVar
+            let ctxForVal := { ctx2 with lastPlayer? := some (.stepPlayers v) }
+            let mult? : Option ValueExpr :=
+              match parseObjWithCtx ctxForVal eachPart with
+              | some (obj, _) => some (ValueExpr.aggregate .count .one obj)
+              | none => parseValueWithCtx ctxForVal eachPart
+            if let some mult := mult? then
+              let amt := if baseV == .const 1 then mult else .binary .mul baseV mult
+              return some (.forEach (.eachPlayer { relation := rel, pred }) v (.life (.lose (.stepPlayers v) amt)), true, ctx2)
+        | _ => pure ()
+        let mult :=
+          match parseObjWithCtx ctx1 eachPart with
+          | some (obj, _) => ValueExpr.aggregate .count .one obj
+          | none =>
+            if let some np := parseNounPhrase eachPart then
+              ValueExpr.aggregate .count .one (.inZones np.filter.zones np.filter.pred)
+            else (parseValueWithCtx ctx1 eachPart).getD (.const 1)
+        let amt := if baseV == .const 1 then mult else .binary .mul baseV mult
+        return some (.life (.lose who amt), true, ctx1)
+  if let some eqPart := dropPrefixCI? tail "life equal to " then
+    if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+      match who with
+      | .matching rel pred =>
+        let eqLow := lower eqPart
+        if eqLow.contains "that player" || eqLow.contains "they " || eqLow.contains "their " then
+          let (v, ctx2) := ctx1.allocVar
+          let ctxForVal := { ctx2 with lastPlayer? := some (.stepPlayers v) }
+          if let some val := parseValueWithCtx ctxForVal eqPart then
+            return some (.forEach (.eachPlayer { relation := rel, pred }) v (.life (.lose (.stepPlayers v) val)), true, ctx2)
+      | _ => pure ()
+      let ctxForVal := { ctx1 with lastPlayer? := some who }
+      if let some v := parseValueWithCtx ctxForVal eqPart then
+        return some (.life (.lose who v), true, ctx1)
+  if lower (cleanClause tail) == "half their life, rounded up" ||
+      lower (cleanClause tail) == "half his or her life, rounded up" ||
+      lower (cleanClause tail) == "half their life total, rounded up" then
+    if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+      return some (.life (.lose who (.binary .divCeil (.playerMetric .life who) (.const 2))), true, { ctx1 with lastPlayer? := some who })
+  if lower (cleanClause tail) == "half their life, rounded down" ||
+      lower (cleanClause tail) == "half his or her life, rounded down" then
+    if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+      return some (.life (.lose who (.binary .divFloor (.playerMetric .life who) (.const 2))), true, { ctx1 with lastPlayer? := some who })
+  if let some nStr := dropSuffixCI? tail " life" then
+    if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+      if let some v := parseValueWithCtx ctx1 nStr then
+        return some (.life (.lose who v), true, ctx1)
+  return none
+
 @[noinline] private def parseSubjectPlayerGainLoseCreate? (qp : QuotedAbilityParsers)
     (ctx : DiscourseCtx) (sl : LowerSlice) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
   if let some (whoStr, tail) := sl.splitFirstLow? " gains " then
@@ -549,74 +646,8 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
       if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
         if let some v := parseValueWithCtx ctx1 nStr then
           return some (.life (.gain who v), true, ctx1)
-  if let some (whoStr, tail) := (sl.splitFirstLow? " loses ").orElse (fun _ => sl.splitFirstLow? " lose ") then
-    let tCleanLow := lower (cleanClause tail)
-    if tCleanLow == "all unspent mana" then
-      if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
-        return some (.player (.emptyManaPool who), false, ctx1)
-    if tCleanLow == "all counters" then
-      if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
-        return some (.player (.removeCounters who none), false, ctx1)
-    if let some allRest := dropPrefixCI? tCleanLow "all " then
-      if let some kCore := (dropSuffixCI? allRest " counters").orElse (fun _ => dropSuffixCI? allRest " counter") then
-        let kWords := (splitWordsRaw kCore).toList.map lower
-        if let some (k, consumed) := CounterKind.ofPrefix kWords then
-          if consumed == kWords.length then
-            if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
-              return some (.player (.removeCounters who (some k)), false, ctx1)
-    if let some (lifePart, eachPart) := splitFirstUnquotedCI? tail " life for each " then
-      if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
-        if let some baseV := parseValueWithCtx ctx1 lifePart then
-          match who with
-          | .matching rel pred =>
-            let eLow := lower eachPart
-            if eLow.contains "their " || eLow.contains "that player" || eLow.contains "they " then
-              let (v, ctx2) := ctx1.allocVar
-              let ctxForVal := { ctx2 with lastPlayer? := some (.stepPlayers v) }
-              let mult? : Option ValueExpr :=
-                match parseObjWithCtx ctxForVal eachPart with
-                | some (obj, _) => some (ValueExpr.aggregate .count .one obj)
-                | none => parseValueWithCtx ctxForVal eachPart
-              if let some mult := mult? then
-                let amt := if baseV == .const 1 then mult else .binary .mul baseV mult
-                return some (.forEach (.eachPlayer { relation := rel, pred }) v (.life (.lose (.stepPlayers v) amt)), true, ctx2)
-          | _ => pure ()
-          let mult :=
-            match parseObjWithCtx ctx1 eachPart with
-            | some (obj, _) => ValueExpr.aggregate .count .one obj
-            | none =>
-              if let some np := parseNounPhrase eachPart then
-                ValueExpr.aggregate .count .one (.inZones np.filter.zones np.filter.pred)
-              else (parseValueWithCtx ctx1 eachPart).getD (.const 1)
-          let amt := if baseV == .const 1 then mult else .binary .mul baseV mult
-          return some (.life (.lose who amt), true, ctx1)
-    if let some eqPart := dropPrefixCI? tail "life equal to " then
-      if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
-        match who with
-        | .matching rel pred =>
-          let eqLow := lower eqPart
-          if eqLow.contains "that player" || eqLow.contains "they " || eqLow.contains "their " then
-            let (v, ctx2) := ctx1.allocVar
-            let ctxForVal := { ctx2 with lastPlayer? := some (.stepPlayers v) }
-            if let some val := parseValueWithCtx ctxForVal eqPart then
-              return some (.forEach (.eachPlayer { relation := rel, pred }) v (.life (.lose (.stepPlayers v) val)), true, ctx2)
-        | _ => pure ()
-        let ctxForVal := { ctx1 with lastPlayer? := some who }
-        if let some v := parseValueWithCtx ctxForVal eqPart then
-          return some (.life (.lose who v), true, ctx1)
-    if lower (cleanClause tail) == "half their life, rounded up" ||
-        lower (cleanClause tail) == "half his or her life, rounded up" ||
-        lower (cleanClause tail) == "half their life total, rounded up" then
-      if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
-        return some (.life (.lose who (.binary .divCeil (.playerMetric .life who) (.const 2))), true, { ctx1 with lastPlayer? := some who })
-    if lower (cleanClause tail) == "half their life, rounded down" ||
-        lower (cleanClause tail) == "half his or her life, rounded down" then
-      if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
-        return some (.life (.lose who (.binary .divFloor (.playerMetric .life who) (.const 2))), true, { ctx1 with lastPlayer? := some who })
-    if let some nStr := dropSuffixCI? tail " life" then
-      if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
-        if let some v := parseValueWithCtx ctx1 nStr then
-          return some (.life (.lose who v), true, ctx1)
+  if let some res := parseSubjectPlayerLose? ctx sl then
+    return some res
   if let some (whoStr, tail0) := (sl.splitFirstLow? " adds an additional ").orElse
       (fun _ => (sl.splitFirstLow? " adds ").orElse
         (fun _ => (sl.splitFirstLow? " add an additional ").orElse
@@ -640,51 +671,55 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
             return some (.create (.tokens who cnt spec mods), true, ctx2)
   return none
 
-@[noinline] private def parseSubjectPlayerSacAndMisc? (ctx : DiscourseCtx) (sl : LowerSlice) :
+@[noinline] private def parseSubjectPlayerSac? (ctx : DiscourseCtx) (sl : LowerSlice) :
     Option (Instruction × Bool × DiscourseCtx) := Id.run do
-  if let some (whoStr, tail0) := (sl.splitFirstLow? " sacrifices ").orElse
-      (fun _ => sl.splitFirstLow? " sacrifice ") then
-   if lower whoStr != "you" then
-    let tail := (dropSuffixCI? tail0 " of their choice").getD tail0
-    if let some objStr := dropSuffixCI? whoStr "'s controller" then
-      let tl := lower tail
-      if tl == "it" || tl == "them" || tl == "that creature" || tl == "that permanent" then
-        if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
-          return some (.moveZone obj .graveyard .sacrifice {}, true,
-            { ctx1 with lastSubject? := some obj, lastPlayer? := some (.controllerOf obj) })
-    if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
-      if let some basePart := (splitFirstUnquotedCI? tail " with the least power among ").map Prod.fst
-          |>.orElse (fun _ => dropSuffixCI? tail " with the least power") then
-        let bClean := ((dropPrefixCI? basePart "a ").orElse fun _ => dropPrefixCI? basePart "an ") |>.getD basePart
-        if let some np := parseNounPhrase bClean then
-          let pool := ObjectExpr.inZones .battlefield (.all #[np.filter.pred, .controlledBy { relation := .anyPlayer, pred := .matchesExpr who }])
-          let ch : MoveChoiceSpec := { chooser := .player who, count := .exact (.const 1), filter? := some np.filter.pred, extremeMetric? := some (false, .stat .power) }
-          return some (.moveZone pool .graveyard .sacrifice { choice? := some ch }, true, ctx1)
-      if let some basePart := (splitFirstUnquotedCI? tail " with the greatest mana value among ").map Prod.fst
-          |>.orElse (fun _ => dropSuffixCI? tail " with the greatest mana value") then
-        let bClean := ((dropPrefixCI? basePart "a ").orElse fun _ => dropPrefixCI? basePart "an ") |>.getD basePart
-        if let some np := parseNounPhrase bClean then
-          let pool := ObjectExpr.inZones .battlefield (.all #[np.filter.pred, .controlledBy { relation := .anyPlayer, pred := .matchesExpr who }])
-          let ch : MoveChoiceSpec := { chooser := .player who, count := .exact (.const 1), filter? := some np.filter.pred, extremeMetric? := some (true, .stat .manaValue) }
-          return some (.moveZone pool .graveyard .sacrifice { choice? := some ch }, true, ctx1)
-      let (cntR, predRaw) := (parseExprCountRange? tail).getD (.exact (.const 1), tail)
-      let predClean := ((dropPrefixCI? predRaw "a ").orElse fun _ => dropPrefixCI? predRaw "an ") |>.getD predRaw
-      if let some np := parseNounPhrase predClean then
-        let stripCtrl : ObjectPred → ObjectPred
-          | .controlledBy _ => .anyObject
-          | .all ps => ObjectPred.andAll (ps.filter fun | .controlledBy _ => false | _ => true)
-          | other => other
-        let basePred := stripCtrl np.filter.pred
-        match who with
-        | .matching rel pred =>
-          let (v, ctx2) := ctx1.allocVar
-          let pool := ObjectExpr.inZones .battlefield (ObjectPred.andAll #[basePred, .controlledBy { relation := .anyPlayer, pred := .matchesExpr (.stepPlayers v) }])
-          let ch : MoveChoiceSpec := { chooser := .player (.stepPlayers v), count := cntR }
-          return some (.forEach (.eachPlayer { relation := rel, pred }) v (.moveZone pool .graveyard .sacrifice { choice? := some ch }), true, ctx2)
-        | _ =>
-          let pool := ObjectExpr.inZones .battlefield (ObjectPred.andAll #[basePred, .controlledBy { relation := .anyPlayer, pred := .matchesExpr who }])
-          let ch : MoveChoiceSpec := { chooser := .player who, count := cntR }
-          return some (.moveZone pool .graveyard .sacrifice { choice? := some ch }, true, ctx1)
+  let some (whoStr, tail0) := (sl.splitFirstLow? " sacrifices ").orElse
+      (fun _ => sl.splitFirstLow? " sacrifice ") | return none
+  if lower whoStr == "you" then return none
+  let tail := (dropSuffixCI? tail0 " of their choice").getD tail0
+  if let some objStr := dropSuffixCI? whoStr "'s controller" then
+    let tl := lower tail
+    if tl == "it" || tl == "them" || tl == "that creature" || tl == "that permanent" then
+      if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+        return some (.moveZone obj .graveyard .sacrifice {}, true,
+          { ctx1 with lastSubject? := some obj, lastPlayer? := some (.controllerOf obj) })
+  if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+    if let some basePart := (splitFirstUnquotedCI? tail " with the least power among ").map Prod.fst
+        |>.orElse (fun _ => dropSuffixCI? tail " with the least power") then
+      let bClean := ((dropPrefixCI? basePart "a ").orElse fun _ => dropPrefixCI? basePart "an ") |>.getD basePart
+      if let some np := parseNounPhrase bClean then
+        let pool := ObjectExpr.inZones .battlefield (.all #[np.filter.pred, .controlledBy { relation := .anyPlayer, pred := .matchesExpr who }])
+        let ch : MoveChoiceSpec := { chooser := .player who, count := .exact (.const 1), filter? := some np.filter.pred, extremeMetric? := some (false, .stat .power) }
+        return some (.moveZone pool .graveyard .sacrifice { choice? := some ch }, true, ctx1)
+    if let some basePart := (splitFirstUnquotedCI? tail " with the greatest mana value among ").map Prod.fst
+        |>.orElse (fun _ => dropSuffixCI? tail " with the greatest mana value") then
+      let bClean := ((dropPrefixCI? basePart "a ").orElse fun _ => dropPrefixCI? basePart "an ") |>.getD basePart
+      if let some np := parseNounPhrase bClean then
+        let pool := ObjectExpr.inZones .battlefield (.all #[np.filter.pred, .controlledBy { relation := .anyPlayer, pred := .matchesExpr who }])
+        let ch : MoveChoiceSpec := { chooser := .player who, count := .exact (.const 1), filter? := some np.filter.pred, extremeMetric? := some (true, .stat .manaValue) }
+        return some (.moveZone pool .graveyard .sacrifice { choice? := some ch }, true, ctx1)
+    let (cntR, predRaw) := (parseExprCountRange? tail).getD (.exact (.const 1), tail)
+    let predClean := ((dropPrefixCI? predRaw "a ").orElse fun _ => dropPrefixCI? predRaw "an ") |>.getD predRaw
+    if let some np := parseNounPhrase predClean then
+      let stripCtrl : ObjectPred → ObjectPred
+        | .controlledBy _ => .anyObject
+        | .all ps => ObjectPred.andAll (ps.filter fun | .controlledBy _ => false | _ => true)
+        | other => other
+      let basePred := stripCtrl np.filter.pred
+      match who with
+      | .matching rel pred =>
+        let (v, ctx2) := ctx1.allocVar
+        let pool := ObjectExpr.inZones .battlefield (ObjectPred.andAll #[basePred, .controlledBy { relation := .anyPlayer, pred := .matchesExpr (.stepPlayers v) }])
+        let ch : MoveChoiceSpec := { chooser := .player (.stepPlayers v), count := cntR }
+        return some (.forEach (.eachPlayer { relation := rel, pred }) v (.moveZone pool .graveyard .sacrifice { choice? := some ch }), true, ctx2)
+      | _ =>
+        let pool := ObjectExpr.inZones .battlefield (ObjectPred.andAll #[basePred, .controlledBy { relation := .anyPlayer, pred := .matchesExpr who }])
+        let ch : MoveChoiceSpec := { chooser := .player who, count := cntR }
+        return some (.moveZone pool .graveyard .sacrifice { choice? := some ch }, true, ctx1)
+  return none
+
+@[noinline] private def parseSubjectPlayerMisc? (ctx : DiscourseCtx) (sl : LowerSlice) :
+    Option (Instruction × Bool × DiscourseCtx) := Id.run do
   if let some (whoStr, tail) := (sl.splitFirstLow? " skips ").orElse (fun _ => sl.splitFirstLow? " skip ") then
     if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
       let tSl := LowerSlice.of tail
@@ -741,6 +776,11 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
     if let some v := parseValueWithCtx ctx valStr then
       return some (.life (.set .you v), false, ctx)
   return none
+
+@[noinline] private def parseSubjectPlayerSacAndMisc? (ctx : DiscourseCtx) (sl : LowerSlice) :
+    Option (Instruction × Bool × DiscourseCtx) :=
+  (parseSubjectPlayerSac? ctx sl).orElse fun _ =>
+  parseSubjectPlayerMisc? ctx sl
 
 /-- Subject-verb player action clauses (Section 15d):
 protection, life total, reveals, draws, discards, mills, gains, loses, creates,

@@ -60,11 +60,6 @@ private def evalDefendingPlayer (ops : CharacteristicOps) (g : Game) (env : Eval
     if !defs.isEmpty then defs
     else if st.isLivingOpponentOf st.activePlayer st.defendingPlayer then #[st.defendingPlayer] else #[]
 
-private theorem objectFilter_toExpr_sizeOf (f : ObjectFilter) :
-    sizeOf f.toExpr = sizeOf f := by
-  cases f
-  simp [ObjectFilter.toExpr]
-
 private def collectLkiAttachmentsForHosts (ops : CharacteristicOps) (st : Game)
     (restrictOwner : Bool) (owners : Array PlayerId)
     (hostIds : Array ObjectId) : Array EventObject × Array ObjectId := Id.run do
@@ -1085,379 +1080,428 @@ private def evalManaSymbols (st : Game) (cols : ColorSet) (views : Array ObjectV
         GameEvent.spellsCastBefore st.events st.turnNumber (some spellId) lo hi
     Int.ofNat n
 
-/-! ### Core Unified Mutual Evaluators -/
+private def objectExprSingleObj? : ObjectExpr → Option ObjectExpr
+  | .extremum _ _ amongExpr => some amongExpr
+  | .linkedExile srcExpr => some srcExpr
+  | .linkedObjects srcExpr => some srcExpr
+  | .targetsOf stackObj => some stackObj
+  | _ => none
+
+@[noinline] private def evalObjectsFromSingleObj (ops : CharacteristicOps) (g st : Game)
+    (env : EvalEnv) (expr : ObjectExpr) (views : Array ObjectView) : Array ObjectView :=
+  match expr with
+  | .extremum dir metric _ => evalExtremumViews ops st dir metric views
+  | .linkedExile srcExpr => evalLinkedExileViews st env views (srcExpr == .this)
+  | .linkedObjects _ => evalLinkedObjectsViews st views
+  | .targetsOf _ => evalTargetsOfViews g st env views
+  | _ => #[]
+
+private def valueExprSingleObj? : ValueExpr → Option ObjectExpr
+  | .objectStat _ e | .objectBaseStat _ e | .counterCount _ e
+  | .aggregate _ _ e | .basicLandTypeCount e | .maxSameNameCount e
+  | .cardTypeCount e | .subtypeCount _ e | .colorCountAmong e
+  | .manaSymbols _ e | .manaSpent e _ | .castCount _ e => some e
+  | _ => none
+
+@[noinline] private def evalValueFromObjViews (ops : CharacteristicOps) (st : Game)
+    (env : EvalEnv) (expr : ValueExpr) (views : Array ObjectView) : Int :=
+  match expr with
+  | .objectStat kind _ => evalObjectStatViews ops st kind views
+  | .objectBaseStat kind _ =>
+    match views[0]? with
+    | some v => (viewBaseStatWith? ops st v kind).getD 0
+    | none => 0
+  | .counterCount kind? _ => evalCounterCountViews kind? views
+  | .aggregate op metric _ => evalAggregateViews ops st op metric views
+  | .basicLandTypeCount _ => evalBasicLandTypeCount st views
+  | .maxSameNameCount _ => evalMaxSameNameCount st views
+  | .cardTypeCount _ => evalCardTypeCount st views
+  | .subtypeCount cat _ => evalSubtypeCount st cat views
+  | .colorCountAmong _ => evalColorCountAmong ops st views
+  | .manaSymbols cols _ => evalManaSymbols st cols views
+  | .manaSpent objsExpr distinctColors => evalManaSpentViews st env views objsExpr distinctColors
+  | .castCount kind objsExpr => evalCastCountViews st env views objsExpr kind
+  | _ => 0
+
+/-! ### Core Unified Mutual Evaluators (Structural Fuel) -/
 
 mutual
+
+private def evalPlayerPredFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
+    (p : PlayerId) (pred : PlayerPred) (allowLost : Bool := false) : Nat → Bool
+  | 0 => false
+  | fuel + 1 =>
+    let st := boardState g env
+    if !allowLost && !st.stillInGame p then false
+    else
+      match pred with
+      | .all ps => ps.all (fun p' => evalPlayerPredFuel ops g env p p' allowLost fuel)
+      | .anyOf ps => ps.any (fun p' => evalPlayerPredFuel ops g env p p' allowLost fuel)
+      | .not inner => !evalPlayerPredFuel ops g env p inner allowLost fuel
+      | .metric m op rhs =>
+        op.eval (evalPlayerMetricSingleWith ops g env m p) (evalValueFuel ops g env rhs fuel)
+      | .controls filter minCount =>
+        let need := evalValueFuel ops g env minCount fuel
+        let subEnv := { env with controller := p }
+        let controlled := (evalObjectsFuel ops g subEnv filter.toExpr fuel).filter fun v =>
+          viewController? st v == some p
+        Int.ofNat controlled.size ≥ need
+      | .matchesExpr who => (evalPlayerFuel ops g env who fuel).contains p
+      | .controlsMoreThan other pred =>
+        let countFor (q : PlayerId) : Nat :=
+          let subEnv := { env with controller := q }
+          let objs := evalInZonesFuel ops g subEnv #[.battlefield] false (st.players.map (·.id)) pred
+            (fun v =>
+              match viewController? st v with
+              | some ctrl => (!v.isLive || st.stillInGame ctrl) && ctrl == q
+              | none => false) fuel
+          objs.size
+        let myCnt := countFor p
+        let others := evalPlayerFuel ops g env other fuel
+        !others.isEmpty && others.all fun q => myCnt > countFor q
+      | other => evalPlayerPredLeaf ops g env st p other
+
+private def matchesPlayerFilterFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
+    (pf : PlayerFilter) (p : PlayerId) (allowLost : Bool := false) : Nat → Bool
+  | 0 => false
+  | fuel + 1 =>
+    let st := boardState g env
+    (allowLost || st.stillInGame p) &&
+      matchesPlayerRelation st env pf.relation p allowLost &&
+      evalPlayerPredFuel ops g env p pf.pred allowLost fuel
+
+private def evalPlayerFilterFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
+    (pf : PlayerFilter) : Nat → Array PlayerId
+  | 0 => #[]
+  | fuel + 1 =>
+    let st := boardState g env
+    let ordered := st.playersInOrderFrom st.activePlayer (fun pl => st.stillInGame pl.id)
+    ordered.filter fun p =>
+      matchesPlayerRelation st env pf.relation p && evalPlayerPredFuel ops g env p pf.pred false fuel
+
+private def evalPlayerFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
+    (expr : PlayerExpr) : Nat → Array PlayerId
+  | 0 => #[]
+  | fuel + 1 =>
+    let st := boardState g env
+    match expr with
+    | .controllerOf obj => collectControllersOfViews st (evalObjectsFuel ops g env obj fuel)
+    | .ownerOf obj => collectOwnersOfViews (evalObjectsFuel ops g env obj fuel)
+    | .matching rel pred =>
+      let ordered := st.playersInOrderFrom st.activePlayer (fun pl => st.stillInGame pl.id)
+      ordered.filter fun p =>
+        matchesPlayerRelation st env rel p && evalPlayerPredFuel ops g env p pred false fuel
+    | .chosenBy _ _ filter =>
+      let legal := evalPlayerFilterFuel ops g env filter fuel
+      env.chosenPlayers.filter legal.contains
+    | .randomPlayer filter =>
+      pickRandomFromLegal ops st env (evalPlayerFilterFuel ops g env filter fuel)
+    | other => evalPlayerLeaf ops g env st other
+
+private def evalCombatRoleFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
+    (st : Game) (v : ObjectView) (role : CombatRolePred) : Nat → Bool
+  | 0 => false
+  | fuel + 1 =>
+    match role with
+    | .attackingPlayer who =>
+      match viewAttackingPlayerTarget? v with
+      | some dp => (evalPlayerFuel ops g env who fuel).contains dp
+      | none => false
+    | .blockingObject atkExpr =>
+      viewBlockingAnyIn v ((evalObjectsFuel ops g env atkExpr fuel).filterMap ObjectView.id?)
+    | other => evalCombatRoleLeaf st v other
+
+private def buildHoistedPredCtxFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
+    (pred : ObjectPred) : Nat → HoistedPredCtx
+  | 0 => {}
+  | fuel + 1 =>
+    let res := collectHoistableRefs pred #[] #[]
+    { sameAsRefs := res.1.map (fun r => (r, resolveRefIdsWith ops g env r))
+      attachedHostIds := res.2.map (fun h =>
+        (h, (evalObjectsFuel ops g env h fuel).filterMap ObjectView.id?)) }
+
+@[noinline] private def evalHasAttachmentPredFuel (ops : CharacteristicOps) (g : Game)
+    (env : EvalEnv) (st : Game) (v : ObjectView) (attFilter : ObjectFilter) : Nat → Bool
+  | 0 => false
+  | fuel + 1 =>
+    match v.id? with
+    | none => false
+    | some oid =>
+      if (evalObjectsFuel ops g env attFilter.toExpr fuel).any (fun att => viewAttachedTo? att == some oid) then
+        true
+      else
+        match departedAttachmentsFor? st oid attFilter.zones.zones with
+        | none => false
+        | some atts =>
+          match attFilter.zones.owner with
+          | .any =>
+            atts.any fun att =>
+              ops.ok (Game.lkiEventObjectAsGameObject att) &&
+                evalObjectPredFuel ops g env (.lki att) attFilter.pred {} fuel
+          | .matching pf =>
+            let owners := evalPlayerFilterFuel ops g env pf fuel
+            atts.any fun att =>
+              ops.ok (Game.lkiEventObjectAsGameObject att) &&
+                owners.contains att.owner &&
+                evalObjectPredFuel ops g env (.lki att) attFilter.pred {} fuel
+          | .ofPlayer pe =>
+            let owners := evalPlayerFuel ops g env pe fuel
+            atts.any fun att =>
+              ops.ok (Game.lkiEventObjectAsGameObject att) &&
+                owners.contains att.owner &&
+                evalObjectPredFuel ops g env (.lki att) attFilter.pred {} fuel
+
+@[noinline] private def evalTargetsPredFuel (ops : CharacteristicOps) (g : Game)
+    (env : EvalEnv) (st : Game) (v : ObjectView) (tgtExpr : ObjectOrPlayerExpr) : Nat → Bool
+  | 0 => false
+  | fuel + 1 =>
+    match objectTargetsOf? st v with
+    | none => false
+    | some tgts =>
+      match tgtExpr with
+      | .object oe =>
+        targetsContainObjectIds tgts ((evalObjectsFuel ops g env oe fuel).filterMap ObjectView.id?)
+      | .player pe =>
+        targetsContainPlayerIds tgts (evalPlayerFuel ops g env pe fuel)
+      | .either oe pe =>
+        targetsContainObjectIds tgts ((evalObjectsFuel ops g env oe fuel).filterMap ObjectView.id?) ||
+          targetsContainPlayerIds tgts (evalPlayerFuel ops g env pe fuel)
+
+@[noinline] private def evalObjectHistoryPredFuel (ops : CharacteristicOps) (g : Game)
+    (env : EvalEnv) (st : Game) (v : ObjectView) (hp : ObjectHistoryPred) : Nat → Bool
+  | 0 => false
+  | fuel + 1 =>
+    match hp with
+    | .dealtDamageThisTurn combatOnly rec? thisTurnOnly =>
+      let recMatches (r : DamageRecipient) : Bool :=
+        match rec? with
+        | none | some .any => true
+        | some (.player pf) =>
+          match r with
+          | .player p => matchesPlayerFilterFuel ops g env pf p false fuel
+          | _ => false
+        | some (.object { pred := fpred, .. }) =>
+          match r with
+          | .permanent eo | .battle eo => evalObjectPredFuel ops g env (.lki eo) fpred {} fuel
+          | .player _ => false
+        | some (.playerOrObject pf { pred := fpred, .. }) =>
+          match r with
+          | .player p => matchesPlayerFilterFuel ops g env pf p false fuel
+          | .permanent eo | .battle eo => evalObjectPredFuel ops g env (.lki eo) fpred {} fuel
+      evalDealtDamageThisTurnCore st v combatOnly thisTurnOnly recMatches
+    | .receivedCounterThisTurn kind? byPlayer? =>
+      let playerMatches? : Option (PlayerId → Bool) :=
+        match byPlayer? with
+        | none => none
+        | some pf => some (fun p => matchesPlayerFilterFuel ops g env pf p false fuel)
+      evalReceivedCounterThisTurnCore st v kind? playerMatches?
+    | other => evalObjectHistoryPredLeaf ops env st v other
+
+private def evalObjectPredFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
+    (v : ObjectView) (pred : ObjectPred) (hoist : HoistedPredCtx := {}) : Nat → Bool
+  | 0 => false
+  | fuel + 1 =>
+    let st := boardState g env
+    match pred with
+    | .all ps => ps.all (fun q => evalObjectPredFuel ops g env v q hoist fuel)
+    | .any ps => ps.any (fun q => evalObjectPredFuel ops g env v q hoist fuel)
+    | .not inner => !evalObjectPredFuel ops g env v inner hoist fuel
+    | .stat kind op rhs =>
+      match viewStatWith? ops st v kind with
+      | some lhs => op.eval lhs (evalValueFuel { ops with candidateView? := some v } g env rhs fuel)
+      | none => false
+    | .combatRole role => evalCombatRoleFuel ops g env st v role fuel
+    | .counterCount k? op rhs =>
+      op.eval (Int.ofNat (viewCounterCount v k?)) (evalValueFuel ops g env rhs fuel)
+    | .controlledBy pf =>
+      match viewController? st v with
+      | some ctrl => matchesPlayerFilterFuel ops g env pf ctrl (!v.isLive) fuel
+      | none => false
+    | .ownedBy pf =>
+      matchesPlayerFilterFuel ops g env pf v.owner (!v.isLive) fuel
+    | .attachedTo hostExpr =>
+      let hostIds :=
+        match hoist.attachedHostIds.find? (·.1 == hostExpr) with
+        | some (_, cached) => cached
+        | none => (evalObjectsFuel ops g env hostExpr fuel).filterMap ObjectView.id?
+      evalAttachedToHostIds st v hostIds
+    | .attachedToPlayer pf =>
+      match viewAttachedToPlayer? v with
+      | some p => matchesPlayerFilterFuel ops g env pf p false fuel
+      | none => false
+    | .hasAttachment f => evalHasAttachmentPredFuel ops g env st v f fuel
+    | .targets tgtExpr => evalTargetsPredFuel ops g env st v tgtExpr fuel
+    | .shares ch withExpr => evalSharesWith ops st v ch (evalObjectsFuel ops g env withExpr fuel)
+    | .history hp => evalObjectHistoryPredFuel ops g env st v hp fuel
+    | other => evalObjectPredLeaf ops g env st v hoist other
+
+private def evalInZonesFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
+    (zones : Array ZoneKind) (restrictOwner : Bool) (owners : Array PlayerId)
+    (pred : ObjectPred) (extraFilter : ObjectView → Bool) : Nat → Array ObjectView
+  | 0 => #[]
+  | fuel + 1 =>
+    let st := boardState g env
+    let allowPhased := predMentionsPhasedOut pred
+    let attHostExprs :=
+      if !allowPhased && zones.contains .battlefield then attachedToHostExprs pred else #[]
+    let preHoist? : Option HoistedPredCtx :=
+      if !attHostExprs.isEmpty then some (buildHoistedPredCtxFuel ops g env pred fuel) else none
+    let (lkiAtts, lkiAttIds) : Array EventObject × Array ObjectId :=
+      if attHostExprs.isEmpty then (#[], #[])
+      else
+        let hostIds : Array ObjectId :=
+          attHostExprs.foldl (fun acc hostExpr =>
+            let hids :=
+              match preHoist?.bind (fun h => h.attachedHostIds.find? (·.1 == hostExpr)) with
+              | some (_, cached) => cached
+              | none => (evalObjectsFuel ops g env hostExpr fuel).filterMap ObjectView.id?
+            acc ++ hids) #[]
+        collectLkiAttachmentsForHosts ops st restrictOwner owners hostIds
+    let (candidates, hasLki) :=
+      collectInZonesCandidates ops st env zones restrictOwner owners allowPhased lkiAtts lkiAttIds
+    if candidates.isEmpty then #[]
+    else
+      let hoist : HoistedPredCtx :=
+        match preHoist? with
+        | some h => h
+        | none =>
+          if candidates.size >= 2 && predHasHoistableRefs pred then
+            buildHoistedPredCtxFuel ops g env pred fuel
+          else {}
+      let filtered := candidates.filter (fun v => evalObjectPredFuel ops g env v pred hoist fuel && extraFilter v)
+      if !hasLki && zones.size == 1 && (!restrictOwner || owners.size ≤ 1) then filtered
+      else dedupViews filtered
+
+private def evalObjectsFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
+    (expr : ObjectExpr) : Nat → Array ObjectView
+  | 0 => #[]
+  | fuel + 1 =>
+    let st := boardState g env
+    match objectExprSingleObj? expr with
+    | some sub => evalObjectsFromSingleObj ops g st env expr (evalObjectsFuel ops g env sub fuel)
+    | none =>
+      match expr with
+      | .inZones { zones := zks, owner := .any } pred =>
+        evalInZonesFuel ops g env zks false (st.players.map (·.id)) pred (fun _ => true) fuel
+      | .inZones { zones := zks, owner := .matching pf } pred =>
+        evalInZonesFuel ops g env zks true (evalPlayerFilterFuel ops g env pf fuel) pred (fun _ => true) fuel
+      | .inZones { zones := zks, owner := .ofPlayer pe } pred =>
+        evalInZonesFuel ops g env zks true (evalPlayerFuel ops g env pe fuel) pred (fun _ => true) fuel
+      | .topOfLibrary ownerExpr countExpr =>
+        let n := (evalValueFuel ops g env countExpr fuel).toNat
+        if n == 0 then #[]
+        else collectTopOfLibrary st (evalPlayerFuel ops g env ownerExpr fuel) n
+      | .union es =>
+        dedupViews (es.foldl (fun acc e => acc ++ evalObjectsFuel ops g env e fuel) #[])
+      | .diff lhs rhs =>
+        evalDiffViews (evalObjectsFuel ops g env lhs fuel) (evalObjectsFuel ops g env rhs fuel)
+      | .spellsCastThisTurn pf =>
+        let ps := evalPlayerFilterFuel ops g env pf fuel
+        if ps.isEmpty then #[]
+        else
+          let (lo, hi) := st.turnEventRange st.turnNumber
+          let raw : Array ObjectView :=
+            GameEvent.foldTurnRange st.events st.turnNumber #[] (fun acc e =>
+              match e.change with
+              | .rules (.cast (.spellCast spellSnap q _)) =>
+                if ps.contains q then acc.push (.lki spellSnap) else acc
+              | _ => acc) lo hi
+          dedupViews raw
+      | .filter inner pred =>
+        let xs := evalObjectsFuel ops g env inner fuel
+        if xs.isEmpty then #[]
+        else
+          let hoist :=
+            if xs.size >= 2 && predHasHoistableRefs pred then buildHoistedPredCtxFuel ops g env pred fuel
+            else {}
+          xs.filter (fun v => evalObjectPredFuel ops g env v pred hoist fuel)
+      | other => evalObjectsLeaf ops g env st other
+
+private def evalValueFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
+    (expr : ValueExpr) : Nat → Int
+  | 0 => 0
+  | fuel + 1 =>
+    let st := boardState g env
+    match valueExprSingleObj? expr with
+    | some objExpr => evalValueFromObjViews ops st env expr (evalObjectsFuel ops g env objExpr fuel)
+    | none =>
+      match expr with
+      | .playerMetric m whoExpr =>
+        (evalPlayerFuel ops g env whoExpr fuel).foldl
+          (fun acc p => acc + evalPlayerMetricSingleWith ops g env m p) 0
+      | .maxControlled who pred =>
+        let ps := evalPlayerFilterFuel ops g env who fuel
+        if ps.isEmpty then 0
+        else
+          let allowPhased := predMentionsPhasedOut pred
+          let bf := if allowPhased then st.zoneObjects .battlefield else st.battlefield
+          if bf.isEmpty then 0
+          else
+            let hoist :=
+              if bf.size >= 2 && predHasHoistableRefs pred then buildHoistedPredCtxFuel ops g env pred fuel
+              else {}
+            countMaxControlledByPlayer ops st ps bf (fun o =>
+              evalObjectPredFuel ops g env (.live o) pred hoist fuel)
+      | .countSacrificedThisTurn who pred excludeCostPaid =>
+        let pids := evalPlayerFuel ops g env who fuel
+        if pids.isEmpty then 0
+        else
+          countSacrificedWith st env pids excludeCostPaid (fun i before =>
+            evalObjectPredFuel ops g { env with eventIdx? := some i } (.lki before) pred {} fuel)
+      | .binary op a b => op.eval (evalValueFuel ops g env a fuel) (evalValueFuel ops g env b fuel)
+      | other => evalValueLeaf ops g env st other
+
+end
+
+/-! ### Public Entry Points (Structural AST-Depth Fuel) -/
+
+/-- Structural recursion depth bound for pure expression evaluation.
+Fuel decreases strictly with AST nesting depth (never with battlefield size,
+player count, or event count), so any realistic or deeply nested card AST
+terminates long before reaching zero while eliminating well-founded `PSum`
+packing and `.attach` overhead. -/
+private def defaultEvalFuel : Nat := 4096
 
 /-- Evaluate `PlayerPred` on a specific player `p` under `ops`. -/
 def evalPlayerPredWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
     (p : PlayerId) (pred : PlayerPred) (allowLost : Bool := false) : Bool :=
-  let st := boardState g env
-  if !allowLost && !st.stillInGame p then false
-  else
-    match pred with
-    | .all ps => ps.attach.all (fun ⟨p', _⟩ => evalPlayerPredWith ops g env p p' allowLost)
-    | .anyOf ps => ps.attach.any (fun ⟨p', _⟩ => evalPlayerPredWith ops g env p p' allowLost)
-    | .not inner => !evalPlayerPredWith ops g env p inner allowLost
-    | .metric m op rhs =>
-      op.eval (evalPlayerMetricSingleWith ops g env m p) (evalValueWith ops g env rhs)
-    | .controls filter minCount =>
-      have _ : sizeOf filter.toExpr = sizeOf filter := objectFilter_toExpr_sizeOf filter
-      let need := evalValueWith ops g env minCount
-      let subEnv := { env with controller := p }
-      let controlled := (evalObjectsWith ops g subEnv filter.toExpr).filter fun v =>
-        viewController? st v == some p
-      Int.ofNat controlled.size ≥ need
-    | .matchesExpr who => (evalPlayerWith ops g env who).contains p
-    | .controlsMoreThan other pred =>
-      let countFor (q : PlayerId) : Nat :=
-        let subEnv := { env with controller := q }
-        let objs := evalInZonesWith ops g subEnv #[.battlefield] false (st.players.map (·.id)) pred
-          (fun v =>
-            match viewController? st v with
-            | some ctrl => (!v.isLive || st.stillInGame ctrl) && ctrl == q
-            | none => false)
-        objs.size
-      let myCnt := countFor p
-      let others := evalPlayerWith ops g env other
-      !others.isEmpty && others.all fun q => myCnt > countFor q
-    | other => evalPlayerPredLeaf ops g env st p other
-termination_by 3 * sizeOf pred + 1
+  evalPlayerPredFuel ops g env p pred allowLost defaultEvalFuel
 
 /-- Whether living player `p` (or a departed player when `allowLost` is set for
 LKI permanent queries) satisfies `pf` under `(ops, env)`. -/
 def matchesPlayerFilterWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
     (pf : PlayerFilter) (p : PlayerId) (allowLost : Bool := false) : Bool :=
-  let st := boardState g env
-  match pf with
-  | { relation := rel, pred := ppred } =>
-    (allowLost || st.stillInGame p) &&
-      matchesPlayerRelation st env rel p allowLost &&
-      evalPlayerPredWith ops g env p ppred allowLost
-termination_by 3 * sizeOf pf
+  matchesPlayerFilterFuel ops g env pf p allowLost defaultEvalFuel
 
 /-- Evaluate a `PlayerFilter` to living players in APNAP turn order (CR 101.4 / 800.4). -/
 def evalPlayerFilterWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
     (pf : PlayerFilter) : Array PlayerId :=
-  let st := boardState g env
-  match pf with
-  | { relation := rel, pred := ppred } =>
-    let ordered := st.playersInOrderFrom st.activePlayer (fun pl => st.stillInGame pl.id)
-    ordered.filter fun p =>
-      matchesPlayerRelation st env rel p && evalPlayerPredWith ops g env p ppred
-termination_by 3 * sizeOf pf
+  evalPlayerFilterFuel ops g env pf defaultEvalFuel
 
 /-- Evaluate a `PlayerExpr` to zero, one, or more `PlayerId`s under `ops`. -/
 def evalPlayerWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
     (expr : PlayerExpr) : Array PlayerId :=
-  let st := boardState g env
-  match expr with
-  | .controllerOf obj => collectControllersOfViews st (evalObjectsWith ops g env obj)
-  | .ownerOf obj => collectOwnersOfViews (evalObjectsWith ops g env obj)
-  | .matching rel pred =>
-    let ordered := st.playersInOrderFrom st.activePlayer (fun pl => st.stillInGame pl.id)
-    ordered.filter fun p =>
-      matchesPlayerRelation st env rel p && evalPlayerPredWith ops g env p pred
-  | .chosenBy _ _ filter =>
-    let legal := evalPlayerFilterWith ops g env filter
-    env.chosenPlayers.filter legal.contains
-  | .randomPlayer filter =>
-    pickRandomFromLegal ops st env (evalPlayerFilterWith ops g env filter)
-  | other => evalPlayerLeaf ops g env st other
-termination_by 3 * sizeOf expr + 1
+  evalPlayerFuel ops g env expr defaultEvalFuel
 
-/-- Evaluate a `CombatRolePred` against `v` (CR 506 / 508 / 509). -/
-private def evalCombatRoleWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
-    (st : Game) (v : ObjectView) (role : CombatRolePred) : Bool :=
-  match role with
-  | .attackingPlayer who =>
-    match viewAttackingPlayerTarget? v with
-    | some dp => (evalPlayerWith ops g env who).contains dp
-    | none => false
-  | .blockingObject atkExpr =>
-    viewBlockingAnyIn v ((evalObjectsWith ops g env atkExpr).filterMap ObjectView.id?)
-  | other => evalCombatRoleLeaf st v other
-termination_by 3 * sizeOf role
-
+/-- Pre-evaluate hoistable `sameAs`/`otherThan` and `attachedTo` subexpressions of `pred`. -/
 def buildHoistedPredCtx (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
     (pred : ObjectPred) : HoistedPredCtx :=
-  let res := collectHoistableRefs pred #[] #[]
-  have hhosts : ∀ h ∈ res.2, sizeOf h < sizeOf pred := fun h hh =>
-    (collectHoistableRefs_hosts_sizeOf_lt pred #[] #[] h hh).resolve_left (by simp)
-  { sameAsRefs := res.1.map (fun r => (r, resolveRefIdsWith ops g env r))
-    attachedHostIds := res.2.attach.map (fun ⟨h, hh⟩ =>
-      have _ : sizeOf h < sizeOf pred := hhosts h hh
-      (h, (evalObjectsWith ops g env h).filterMap ObjectView.id?)) }
-termination_by 3 * sizeOf pred
-
-@[noinline] private def evalHasAttachmentPredWith (ops : CharacteristicOps) (g : Game)
-    (env : EvalEnv) (st : Game) (v : ObjectView) (attFilter : ObjectFilter) : Bool :=
-  match attFilter with
-  | { zones := { zones := attZones, owner := attOwner }, pred := attPred } =>
-    let f : ObjectFilter := { zones := { zones := attZones, owner := attOwner }, pred := attPred }
-    have _ : sizeOf ({ zones := { zones := attZones, owner := attOwner }, pred := attPred } : ObjectFilter).toExpr =
-        1 + (1 + sizeOf attZones + sizeOf attOwner) + sizeOf attPred := by
-      rw [objectFilter_toExpr_sizeOf]; simp +arith
-    match v.id? with
-    | none => false
-    | some oid =>
-      if (evalObjectsWith ops g env f.toExpr).any (fun att => viewAttachedTo? att == some oid) then
-        true
-      else
-        match departedAttachmentsFor? st oid attZones with
-        | none => false
-        | some atts =>
-          match attOwner with
-          | .any =>
-            atts.any fun att =>
-              ops.ok (Game.lkiEventObjectAsGameObject att) &&
-                evalObjectPredWith ops g env (.lki att) attPred
-          | .matching pf =>
-            let owners := evalPlayerFilterWith ops g env pf
-            atts.any fun att =>
-              ops.ok (Game.lkiEventObjectAsGameObject att) &&
-                owners.contains att.owner &&
-                evalObjectPredWith ops g env (.lki att) attPred
-          | .ofPlayer pe =>
-            let owners := evalPlayerWith ops g env pe
-            atts.any fun att =>
-              ops.ok (Game.lkiEventObjectAsGameObject att) &&
-                owners.contains att.owner &&
-                evalObjectPredWith ops g env (.lki att) attPred
-termination_by 3 * sizeOf attFilter + 2
-
-@[noinline] private def evalTargetsPredWith (ops : CharacteristicOps) (g : Game)
-    (env : EvalEnv) (st : Game) (v : ObjectView) (tgtExpr : ObjectOrPlayerExpr) : Bool :=
-  match objectTargetsOf? st v with
-  | none => false
-  | some tgts =>
-    match tgtExpr with
-    | .object oe =>
-      targetsContainObjectIds tgts ((evalObjectsWith ops g env oe).filterMap ObjectView.id?)
-    | .player pe =>
-      targetsContainPlayerIds tgts (evalPlayerWith ops g env pe)
-    | .either oe pe =>
-      targetsContainObjectIds tgts ((evalObjectsWith ops g env oe).filterMap ObjectView.id?) ||
-        targetsContainPlayerIds tgts (evalPlayerWith ops g env pe)
-termination_by 3 * sizeOf tgtExpr + 2
-
-@[noinline] private def evalObjectHistoryPredWith (ops : CharacteristicOps) (g : Game)
-    (env : EvalEnv) (st : Game) (v : ObjectView) (hp : ObjectHistoryPred) : Bool :=
-  match hp with
-  | .dealtDamageThisTurn combatOnly rec? thisTurnOnly =>
-    let recMatches (r : DamageRecipient) : Bool :=
-      match rec? with
-      | none | some .any => true
-      | some (.player pf) =>
-        match r with
-        | .player p => matchesPlayerFilterWith ops g env pf p
-        | _ => false
-      | some (.object { pred := fpred, .. }) =>
-        match r with
-        | .permanent eo | .battle eo => evalObjectPredWith ops g env (.lki eo) fpred
-        | .player _ => false
-      | some (.playerOrObject pf { pred := fpred, .. }) =>
-        match r with
-        | .player p => matchesPlayerFilterWith ops g env pf p
-        | .permanent eo | .battle eo => evalObjectPredWith ops g env (.lki eo) fpred
-    evalDealtDamageThisTurnCore st v combatOnly thisTurnOnly recMatches
-  | .receivedCounterThisTurn kind? byPlayer? =>
-    let playerMatches? : Option (PlayerId → Bool) :=
-      match byPlayer? with
-      | none => none
-      | some pf => some (fun p => matchesPlayerFilterWith ops g env pf p)
-    evalReceivedCounterThisTurnCore st v kind? playerMatches?
-  | other => evalObjectHistoryPredLeaf ops env st v other
-termination_by 3 * sizeOf hp + 2
+  buildHoistedPredCtxFuel ops g env pred defaultEvalFuel
 
 /-- Evaluate `ObjectPred` on an `ObjectView` (live or LKI) under `ops`. -/
 def evalObjectPredWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
     (v : ObjectView) (pred : ObjectPred) (hoist : HoistedPredCtx := {}) : Bool :=
-  let st := boardState g env
-  match pred with
-  | .all ps => ps.attach.all (fun ⟨q, _⟩ => evalObjectPredWith ops g env v q hoist)
-  | .any ps => ps.attach.any (fun ⟨q, _⟩ => evalObjectPredWith ops g env v q hoist)
-  | .not inner => !evalObjectPredWith ops g env v inner hoist
-  | .stat kind op rhs =>
-    match viewStatWith? ops st v kind with
-    | some lhs => op.eval lhs (evalValueWith { ops with candidateView? := some v } g env rhs)
-    | none => false
-  | .combatRole role => evalCombatRoleWith ops g env st v role
-  | .counterCount k? op rhs =>
-    op.eval (Int.ofNat (viewCounterCount v k?)) (evalValueWith ops g env rhs)
-  | .controlledBy pf =>
-    match viewController? st v with
-    | some ctrl => matchesPlayerFilterWith ops g env pf ctrl (allowLost := !v.isLive)
-    | none => false
-  | .ownedBy pf =>
-    matchesPlayerFilterWith ops g env pf v.owner (allowLost := !v.isLive)
-  | .attachedTo hostExpr =>
-    let hostIds :=
-      match hoist.attachedHostIds.find? (·.1 == hostExpr) with
-      | some (_, cached) => cached
-      | none => (evalObjectsWith ops g env hostExpr).filterMap ObjectView.id?
-    evalAttachedToHostIds st v hostIds
-  | .attachedToPlayer pf =>
-    match viewAttachedToPlayer? v with
-    | some p => matchesPlayerFilterWith ops g env pf p
-    | none => false
-  | .hasAttachment f => evalHasAttachmentPredWith ops g env st v f
-  | .targets tgtExpr => evalTargetsPredWith ops g env st v tgtExpr
-  | .shares ch withExpr => evalSharesWith ops st v ch (evalObjectsWith ops g env withExpr)
-  | .history hp => evalObjectHistoryPredWith ops g env st v hp
-  | other => evalObjectPredLeaf ops g env st v hoist other
-termination_by 3 * sizeOf pred + 1
-
-private def evalInZonesWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
-    (zones : Array ZoneKind) (restrictOwner : Bool) (owners : Array PlayerId)
-    (pred : ObjectPred) (extraFilter : ObjectView → Bool) : Array ObjectView :=
-  let st := boardState g env
-  let allowPhased := predMentionsPhasedOut pred
-  let attHostExprs :=
-    if !allowPhased && zones.contains .battlefield then attachedToHostExprs pred else #[]
-  have hattHost : ∀ h ∈ attHostExprs, sizeOf h < sizeOf pred := by
-    intro h hh
-    unfold attHostExprs at hh
-    split at hh
-    · exact attachedToHostExprs_sizeOf_lt pred h hh
-    · simp at hh
-  let preHoist? : Option HoistedPredCtx :=
-    if !attHostExprs.isEmpty then some (buildHoistedPredCtx ops g env pred) else none
-  let (lkiAtts, lkiAttIds) : Array EventObject × Array ObjectId :=
-    if attHostExprs.isEmpty then (#[], #[])
-    else
-      let hostIds : Array ObjectId :=
-        attHostExprs.attach.foldl (fun acc ⟨hostExpr, hmem⟩ =>
-          have _ : sizeOf hostExpr < sizeOf pred := hattHost hostExpr hmem
-          let hids :=
-            match preHoist?.bind (fun h => h.attachedHostIds.find? (·.1 == hostExpr)) with
-            | some (_, cached) => cached
-            | none => (evalObjectsWith ops g env hostExpr).filterMap ObjectView.id?
-          acc ++ hids) #[]
-      collectLkiAttachmentsForHosts ops st restrictOwner owners hostIds
-  let (candidates, hasLki) :=
-    collectInZonesCandidates ops st env zones restrictOwner owners allowPhased lkiAtts lkiAttIds
-  if candidates.isEmpty then #[]
-  else
-    let hoist : HoistedPredCtx :=
-      match preHoist? with
-      | some h => h
-      | none =>
-        if candidates.size >= 2 && predHasHoistableRefs pred then
-          buildHoistedPredCtx ops g env pred
-        else {}
-    let filtered := candidates.filter (fun v => evalObjectPredWith ops g env v pred hoist && extraFilter v)
-    if !hasLki && zones.size == 1 && (!restrictOwner || owners.size ≤ 1) then filtered
-    else dedupViews filtered
-termination_by 3 * sizeOf pred + 2
+  evalObjectPredFuel ops g env v pred hoist defaultEvalFuel
 
 /-- Evaluate an `ObjectExpr` to an ordered array of `ObjectView`s (live or LKI) under `ops`. -/
 def evalObjectsWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
     (expr : ObjectExpr) : Array ObjectView :=
-  let st := boardState g env
-  match expr with
-  | .inZones { zones := zks, owner := .any } pred =>
-    evalInZonesWith ops g env zks false (st.players.map (·.id)) pred (fun _ => true)
-  | .inZones { zones := zks, owner := .matching pf } pred =>
-    evalInZonesWith ops g env zks true (evalPlayerFilterWith ops g env pf) pred (fun _ => true)
-  | .inZones { zones := zks, owner := .ofPlayer pe } pred =>
-    evalInZonesWith ops g env zks true (evalPlayerWith ops g env pe) pred (fun _ => true)
-  | .topOfLibrary ownerExpr countExpr =>
-    let n := (evalValueWith ops g env countExpr).toNat
-    if n == 0 then #[]
-    else collectTopOfLibrary st (evalPlayerWith ops g env ownerExpr) n
-  | .extremum dir metric amongExpr =>
-    evalExtremumViews ops st dir metric (evalObjectsWith ops g env amongExpr)
-  | .union es =>
-    dedupViews (es.attach.foldl (fun acc ⟨e, _⟩ => acc ++ evalObjectsWith ops g env e) #[])
-  | .diff lhs rhs =>
-    evalDiffViews (evalObjectsWith ops g env lhs) (evalObjectsWith ops g env rhs)
-  | .linkedExile srcExpr =>
-    evalLinkedExileViews st env (evalObjectsWith ops g env srcExpr) (srcExpr == .this)
-  | .linkedObjects srcExpr =>
-    evalLinkedObjectsViews st (evalObjectsWith ops g env srcExpr)
-  | .spellsCastThisTurn pf =>
-    let ps := evalPlayerFilterWith ops g env pf
-    if ps.isEmpty then #[]
-    else
-      let (lo, hi) := st.turnEventRange st.turnNumber
-      let raw : Array ObjectView :=
-        GameEvent.foldTurnRange st.events st.turnNumber #[] (fun acc e =>
-          match e.change with
-          | .rules (.cast (.spellCast spellSnap q _)) =>
-            if ps.contains q then acc.push (.lki spellSnap) else acc
-          | _ => acc) lo hi
-      dedupViews raw
-  | .targetsOf stackObj =>
-    evalTargetsOfViews g st env (evalObjectsWith ops g env stackObj)
-  | .filter inner pred =>
-    let xs := evalObjectsWith ops g env inner
-    if xs.isEmpty then #[]
-    else
-      let hoist :=
-        if xs.size >= 2 && predHasHoistableRefs pred then buildHoistedPredCtx ops g env pred
-        else {}
-      xs.filter (fun v => evalObjectPredWith ops g env v pred hoist)
-  | other => evalObjectsLeaf ops g env st other
-termination_by 3 * sizeOf expr + 1
+  evalObjectsFuel ops g env expr defaultEvalFuel
 
 /-- Evaluate a `ValueExpr` to an `Int` under `ops` (CR 107.1–2 / 608.2h). -/
 def evalValueWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
     (expr : ValueExpr) : Int :=
-  let st := boardState g env
-  match expr with
-  | .objectStat kind objExpr =>
-    evalObjectStatViews ops st kind (evalObjectsWith ops g env objExpr)
-  | .objectBaseStat kind objExpr =>
-    match (evalObjectsWith ops g env objExpr)[0]? with
-    | some v => (viewBaseStatWith? ops st v kind).getD 0
-    | none => 0
-  | .counterCount kind? objExpr =>
-    evalCounterCountViews kind? (evalObjectsWith ops g env objExpr)
-  | .aggregate op metric objsExpr =>
-    evalAggregateViews ops st op metric (evalObjectsWith ops g env objsExpr)
-  | .basicLandTypeCount objsExpr =>
-    evalBasicLandTypeCount st (evalObjectsWith ops g env objsExpr)
-  | .maxSameNameCount objsExpr =>
-    evalMaxSameNameCount st (evalObjectsWith ops g env objsExpr)
-  | .cardTypeCount objsExpr =>
-    evalCardTypeCount st (evalObjectsWith ops g env objsExpr)
-  | .subtypeCount cat objsExpr =>
-    evalSubtypeCount st cat (evalObjectsWith ops g env objsExpr)
-  | .colorCountAmong objsExpr =>
-    evalColorCountAmong ops st (evalObjectsWith ops g env objsExpr)
-  | .playerMetric m whoExpr =>
-    (evalPlayerWith ops g env whoExpr).foldl (fun acc p => acc + evalPlayerMetricSingleWith ops g env m p) 0
-  | .maxControlled who pred =>
-    let ps := evalPlayerFilterWith ops g env who
-    if ps.isEmpty then 0
-    else
-      let allowPhased := predMentionsPhasedOut pred
-      let bf := if allowPhased then st.zoneObjects .battlefield else st.battlefield
-      if bf.isEmpty then 0
-      else
-        let hoist :=
-          if bf.size >= 2 && predHasHoistableRefs pred then buildHoistedPredCtx ops g env pred
-          else {}
-        countMaxControlledByPlayer ops st ps bf (fun o =>
-          evalObjectPredWith ops g env (.live o) pred hoist)
-  | .manaSymbols cols objsExpr =>
-    evalManaSymbols st cols (evalObjectsWith ops g env objsExpr)
-  | .manaSpent objsExpr distinctColors =>
-    evalManaSpentViews st env (evalObjectsWith ops g env objsExpr) objsExpr distinctColors
-  | .castCount kind objsExpr =>
-    evalCastCountViews st env (evalObjectsWith ops g env objsExpr) objsExpr kind
-  | .countSacrificedThisTurn who pred excludeCostPaid =>
-    let pids := evalPlayerWith ops g env who
-    if pids.isEmpty then 0
-    else
-      countSacrificedWith st env pids excludeCostPaid (fun i before =>
-        evalObjectPredWith ops g { env with eventIdx? := some i } (.lki before) pred)
-  | .binary op a b => op.eval (evalValueWith ops g env a) (evalValueWith ops g env b)
-  | other => evalValueLeaf ops g env st other
-termination_by 3 * sizeOf expr + 1
-
-end
+  evalValueFuel ops g env expr defaultEvalFuel
 
 end EvalExpr
 end Mtg.Engine
