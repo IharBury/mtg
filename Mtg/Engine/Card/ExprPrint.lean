@@ -1167,6 +1167,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     s!"{ctx.selfRef} isn't solved"
   | .not (.all #[.exists .this, .forAll .this (.hasDesignation .harnessed)]) =>
     s!"{ctx.selfRef} isn't harnessed"
+  | .not (.cmp .ge (.playerMetric .speed .you) (.const 4)) =>
+    "you don't have max speed"
   | .not (.playerPred (.matching .anyPlayer .isMonarch) .any) =>
     "there is no monarch"
   | .not c => s!"not ({printCondition { ctx with capitalize := false } c})"

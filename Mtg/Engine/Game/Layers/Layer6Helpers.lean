@@ -345,6 +345,160 @@ def staticMayAffectZone (zk : ZoneKind) : StaticAbility → Bool
   | .continuous _ sc _ => sc.zones.zones.contains zk
   | _ => false
 
+/-- Whether a static ability has a condition explicitly referencing a graveyard (e.g., Anger). -/
+def condMentionsGraveyard : Condition → Bool
+  | .exists (.inZones zs _) => zs.zones.contains .graveyard
+  | .not c => condMentionsGraveyard c
+  | .all cs | .any cs => cs.attach.any fun ⟨c, _⟩ => condMentionsGraveyard c
+  | _ => false
+termination_by c => sizeOf c
+
+/-- Whether a continuous static ability functions from a graveyard (e.g., Anger, Ruling 2412). -/
+def isGraveyardActiveL6Static : StaticAbility → Bool
+  | .continuous (some c) sc _ =>
+    condMentionsGraveyard c && (sc.zones.zones.isEmpty || sc.zones.zones.contains .battlefield)
+  | _ => false
+
+/-- Zones from which a card/spell may be cast or played (CR 113.6c / 113.6f), plus `.stack`
+where spell cost, uncounterability, and timing evaluators inspect the spell object. -/
+def isCastableZoneKind : ZoneKind → Bool
+  | .hand | .graveyard | .exile | .command | .library | .stack => true
+  | _ => false
+
+/-- Whether keyword `kw` functions in zone `zk` per CR 113.6 / CR 702.178b.
+Battlefield-only keywords (e.g., Flying, Deathtouch, Ward, Equip, Prowess) return `false`
+in non-battlefield zones so off-battlefield cards do not gain them from `Max speed —`. -/
+def keywordFunctionsInZone (zk : ZoneKind) (kw : KeywordAbility) : Bool :=
+  if zk == .battlefield then true
+  else
+    match kw with
+    | .simple .changeling | .simple .devoid => true
+    | .simple .flash | .simple .convoke | .simple .improvise | .simple .delve
+    | .simple .undaunted | .simple .spree | .affinity _ | .kicker _ | .multikicker _
+    | .entwine _ | .escalate _ | .replicate _ | .casualty _ | .squad _ | .teamwork _
+    | .assist | .gift _ | .overload _ | .evoke _ | .impending _ _ | .bestow _
+    | .sneak _ | .webSlinging _ | .morph _ => isCastableZoneKind zk
+    | .simple .storm | .simple .gravestorm | .simple .cascade | .simple .splitSecond
+    | .simple .rebound | .simple .paradigm | .simple .ascend | .simple .storied
+    | .demonstrate => zk == .stack
+    | .cycling _ _ => zk == .hand
+    | .suspend _ _ => zk == .hand || zk == .exile
+    | .miracle _ => zk == .hand || zk == .stack
+    | .flashback _ | .escape _ | .mayhem _ | .beamMeUp _ | .simple .retrace =>
+      zk == .graveyard || zk == .stack
+    | .unearth _ | .encore _ | .dredge _ => zk == .graveyard
+    | _ => false
+
+/-- Whether activated ability `ab` states that it functions from zone `zk` (CR 113.6b / 702.178b). -/
+def activatedFunctionsInZone (zk : ZoneKind) (ab : ActivatedAbility) : Bool :=
+  match zk with
+  | .battlefield => true
+  | .graveyard => ab.isFromGraveyard
+  | .hand => ab.isFromHand
+  | .exile => ab.isFromExile
+  | .command => ab.activeZones.contains .command
+  | .stack => ab.activeZones.contains .stack
+  | .library => ab.activeZones.contains .library
+  | .ante | .outside => false
+
+/-- Whether triggered ability `tr` functions in zone `zk` (CR 113.6b / 702.178b). -/
+def triggeredFunctionsInZone (zk : ZoneKind) (tr : TriggeredAbility) : Bool :=
+  if zk == .battlefield then true
+  else tr.activeZones.contains zk
+
+/-- Whether static replacement spec `spec` functions in non-battlefield zone `zk`. -/
+private def replFunctionsInZone (zk : ZoneKind) : StaticReplacementSpec → Bool
+  | .exileOnLeaveStack => zk == .stack
+  | .shuffleIntoLibraryInsteadOfGraveyard .self _ => true
+  | .all xs => xs.attach.any fun ⟨x, _⟩ => replFunctionsInZone zk x
+  | _ => false
+
+/-- Whether static ability `sa` states that it functions from non-battlefield zone `zk`
+(CR 113.6a–c,f / CR 702.178b). Battlefield-only statics return `false` off the battlefield. -/
+def staticFunctionsInZone (zk : ZoneKind) : Nat → StaticAbility → Bool
+  | 0, _ => zk == .battlefield
+  | fuel + 1, sa =>
+    if zk == .battlefield then true
+    else
+      match sa with
+      | .characteristicDefining _ => true
+      | .enchantRestriction _ => isCastableZoneKind zk
+      | .costModifier _ tgt _ =>
+        match tgt with
+        | .thisSpell => isCastableZoneKind zk
+        | .spells _ _ _ _ activeZones .. => activeZones.contains zk
+        | .abilities .. => false
+      | .ruleModifying _ rule =>
+        rule.flatten.any fun
+          | .play (.mayPlayFrom _ z pred _ _ _ _ _ z2? _ _ _ _ _ _ thisCardOnly _) =>
+            (thisCardOnly || pred == .sameAs .this) && (z == zk || z2? == some zk)
+          | .play (.spellCantBeCountered none) | .play (.spellCantBeCopied none) =>
+            zk == .stack
+          | .play (.castAsThoughFlash _ _ true _) | .play (.castRestriction _)
+          | .play (.maxXValue _) => isCastableZoneKind zk
+          | .play .mayBeginOnBattlefield => zk == .hand
+          | _ => false
+      | .replacement _ spec => replFunctionsInZone zk spec
+      | .continuous _ sc mod =>
+        if zk == .graveyard && isGraveyardActiveL6Static sa then true
+        else if StaticAbility.isScopeSelf sc then
+          mod.flatten.any fun
+            | .grantKeywords ks _ => ks.any (keywordFunctionsInZone zk)
+            | .grantActivated abs => abs.any (activatedFunctionsInZone zk)
+            | .grantTriggered trs => trs.any (triggeredFunctionsInZone zk)
+            | .grantStatic sas => sas.any (staticFunctionsInZone zk fuel)
+            | _ => false
+        else false
+
+private def filterModForNonBattlefieldZone (zk : ZoneKind) :
+    ContinuousModification → Option ContinuousModification
+  | .grantKeywords ks keepSourceAura =>
+    let ks' := ks.filter (keywordFunctionsInZone zk)
+    if ks'.isEmpty then none else some (.grantKeywords ks' keepSourceAura)
+  | .grantActivated abs =>
+    let abs' := abs.filter (activatedFunctionsInZone zk)
+    if abs'.isEmpty then none else some (.grantActivated abs')
+  | .grantTriggered trs =>
+    let trs' := trs.filter (triggeredFunctionsInZone zk)
+    if trs'.isEmpty then none else some (.grantTriggered trs')
+  | .grantStatic sas =>
+    let sas' := sas.filter (staticFunctionsInZone zk 3)
+    if sas'.isEmpty then none else some (.grantStatic sas')
+  | .all ms =>
+    let ms' := ms.attach.filterMap fun ⟨m, _⟩ => filterModForNonBattlefieldZone zk m
+    if ms'.isEmpty then none else some (ContinuousModification.ofArray ms')
+  | _ => none
+
+/-- CR 702.178b / 113.6c / 114.4: Extract Layer 6 deltas for a non-battlefield object `o`
+from one of its own `Max speed — [Ability]` static abilities whose granted abilities state
+they function in `o.zone.kind` (or any ability on a command-zone emblem per CR 114.4).
+Battlefield-only granted abilities are excluded on non-emblems, and face-down
+off-battlefield objects (e.g. face-down exiled cards, CR 406.3a) never qualify. -/
+def extractNonBattlefieldSelfL6 (g : Game) (o : GameObject) (oCtrl : PlayerId)
+    (ab : StaticAbility) (mode : Layer6Mode := .full)
+    (trackKw : Bool := mode != .statics)
+    (peerKwOf? : Option (GameObject → Array KeywordAbility) := none)
+    (peerHasKwExtra? : Option (GameObject → KeywordTag → Bool) := none) : Option Layer6Delta :=
+  if o.status.faceDown then none
+  else
+    match ab with
+    | .continuous (some cond) sc mod =>
+      if cond == StaticAbility.condMaxSpeed && StaticAbility.isScopeSelf sc then
+        let zk := o.zone.kind
+        let isEmblem := zk == .command && (g.baseCard o).types.isEmpty
+        let filteredMod? : Option ContinuousModification :=
+          if isEmblem then some mod
+          else filterModForNonBattlefieldZone zk mod
+        match filteredMod? with
+        | none => none
+        | some filteredMod =>
+          let scZone : ObjectFilter :=
+            { zones := { zones := #[zk], owner := .any }, pred := .sameAs .this }
+          g.extractContinuousL6 o oCtrl o (.continuous (some cond) scZone filteredMod)
+            mode trackKw peerKwOf? peerHasKwExtra?
+      else none
+    | _ => none
+
 /-- True when `ab` directly satisfies `pred` or transitively grants (via `.grantStatic`)
 a static ability satisfying `pred`. -/
 def staticDirectlyOrTransitivelyMatches (pred : StaticAbility → Bool) :

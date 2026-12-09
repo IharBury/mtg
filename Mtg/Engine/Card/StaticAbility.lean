@@ -131,6 +131,10 @@ def countBf (pred : ObjectPred) : ValueExpr :=
 def condEnduringStory : Condition :=
   .playerPred .you (.hasDesignation .enduringStory)
 
+/-- Condition: you have max speed (CR 702.178a / 702.179c: your speed is 4). -/
+def condMaxSpeed : Condition :=
+  .cmp .ge (.playerMetric .speed .you) (.const 4)
+
 /-- Condition: there are `n` or more cards in your graveyard (e.g. Threshold with `n = 7`). -/
 def condGraveyardAtLeast (n : Nat) : Condition :=
   .cmp .ge (.playerMetric .graveyardSize .you) (.const n)

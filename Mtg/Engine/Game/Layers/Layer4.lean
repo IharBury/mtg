@@ -271,6 +271,9 @@ private def evalCondL4Atom (g : Game) (src : GameObject) (srcCtrl : PlayerId)
   | .playerPred .you (.hasDesignation .enduringStory) => (g.findPlayer? srcCtrl).any (·.enduringStory)
   | .playerPred .you .isMonarch => (g.findPlayer? srcCtrl).any (·.isMonarch)
   | .playerPred .you .isActivePlayer => g.activePlayer == srcCtrl
+  | .cmp op (.playerMetric .speed .you) (.const n) =>
+    let spd := ((g.findPlayer? srcCtrl).map (·.speedValue)).getD 0
+    cmpOpEvalL4 op (Int.ofNat spd) n
   | .exists .this => true
   | .forAll .this pred =>
     let srcBc := g.baseCard src

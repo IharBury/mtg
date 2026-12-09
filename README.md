@@ -269,7 +269,7 @@ The first slice of the engine models the two-player game:
   is parsed from official Gatherer Oracle text and modeled, including
   Rulebreaker Commander deck-construction validation
   (`validateCommanderDeck`), Demonstrate (CR 702.144), Assist (CR 702.132),
-  Saddle (CR 702.171), Start your engines! and max speed (CR 702.179), Living
+  Saddle (CR 702.171), Max speed and Start your engines! (CR 702.178–702.179), Living
   Weapon (CR 702.92), legendary sorcery cast restrictions (CR 205.4e),
   player-attached Auras, named-card tokens (such as *Akroma, Angel of Wrath*,
   *Baneslayer Angel*, *Black Lotus*, *Feroz's Ban*, *Giant Badger*,
@@ -477,6 +477,13 @@ The first slice of the engine models the two-player game:
   abilities while harnessed on the battlefield, with canonical `∞ —` `ToOracle`
   round-trip, idempotent harnessing, persistence across control change, phasing,
   and ability loss, and non-copiability
+- Max speed (CR 702.178, *Tsagan, Raider Warlord*): static Layer-6 ability
+  granting for keyword, activated (including mana, Equip, Exhaust, and
+  non-battlefield hand/graveyard activations), triggered (including LKI, state,
+  triggered mana, and non-battlefield cast/graveyard/cycle triggers), and static
+  abilities while your speed is 4 on the battlefield and in non-battlefield zones
+  where the granted ability states it functions (CR 702.178b), with canonical
+  `Max speed —` `ToOracle` round-trip and explicit CR 702.178a wording equivalence
 - cleanup without priority except the CR 514.3a state-based-action window
 - a console demo with a heuristic opponent or multiplayer interactive play,
   including choosing the starting player (CR 103.1), `autopay` to activate

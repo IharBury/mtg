@@ -301,8 +301,9 @@ partial def parseActivatedAbilityComp (raw : String) (cardName : String := "") :
   let pre := (preprocessOracleLine raw).trimAscii.copy
   if pre.isEmpty then return none
   let (lbl?, body0) := extractLeadingLabel pre
-  -- CR 702.186a: `∞ — [Ability]` is a static ability (parsed by `StaticGrammar`), not an activated ability.
-  if lbl? == some .infinity then return none
+  -- CR 702.178a / 702.186a: `Max speed — [Ability]` and `∞ — [Ability]` are static abilities
+  -- (parsed by `StaticGrammar`), not activated abilities.
+  if lbl? == some .infinity || lbl? == some .maxSpeed then return none
   let qp := mkQuotedParsers ()
 
   -- 1. Equip with explicit cost-reduction or turn-limit/condition sentence (`"Equip {3}. This ability costs ..."`, `"Equip—Sacrifice ... Activate only once each turn."`)
@@ -465,8 +466,9 @@ partial def parseTriggeredAbilityComp (raw : String) (cardName : String := "") :
 
   -- 2. Extract optional mechanic label (`Mardu —`, `Jeskai —`, `Eminence —`, `Threshold —`, `Corrupted —`, `To solve —`)
   let (lbl?, body0) := extractLeadingLabel pre
-  -- CR 702.186a: `∞ — [Ability]` is a static ability (parsed by `StaticGrammar`), not a triggered ability.
-  if lbl? == some .infinity then return none
+  -- CR 702.178a / 702.186a: `Max speed — [Ability]` and `∞ — [Ability]` are static abilities
+  -- (parsed by `StaticGrammar`), not triggered abilities.
+  if lbl? == some .infinity || lbl? == some .maxSpeed then return none
   if lbl? == some .toSolve then
     if let some solveCond := parseStaticCondition? body0 cardName then
       return some #[{

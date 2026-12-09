@@ -232,11 +232,9 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
                     affectedPlayer := affected
                     kind := .exileInsteadOfGraveyard (some old.id) bonusTok?.isSome },
                   some src, false)
-        -- CR 614.1a / 113.6m: self shuffle-into-library-instead-of-graveyard from any zone (Nexus of Fate).
+        -- CR 614.1a / 113.6m / 702.178b: self shuffle-into-library-instead-of-graveyard from any zone (Nexus of Fate).
         if (match curDest with | .graveyard _ => true | _ => false) && !old.printed.isToken then
-          let selfStatics :=
-            if old.zone == .battlefield then board.staticAbilities boardOld
-            else boardOld.printed.staticAbilities
+          let selfStatics := board.staticAbilities boardOld
           let selfEnv : EvalEnv := { controller := oldCtrl.getD old.owner, sourceId := some old.id }
           let revealOpt? : Option Bool :=
             selfStatics.findSome? fun ab =>
@@ -1490,8 +1488,11 @@ def finishCounterStackSpell (g : Game) (spellId : ObjectId) (grantFreeCast : Boo
 ability, cast-time uncounterability, or an active player rule such as
 `PlayerRule.spellsCantBeCountered` (CR 101.2 / 701.6a). -/
 def isSpellUncounterable (g : Game) (o : GameObject) : Bool :=
+  let env : EvalEnv := { controller := (g.controllerOf o).getD o.owner, sourceId := some o.id }
   (g.staticAbilities o).any (fun ab =>
-    ab.anyRule fun _ r => match r with | .play (.spellCantBeCountered none) => true | _ => false) ||
+    ab.anyRule fun cond? r =>
+      cond?.all (EvalExpr.evalCondition g env) &&
+        match r with | .play (.spellCantBeCountered none) => true | _ => false) ||
   g.uncounterableThisCast o ||
   g.activeEffects.any (fun (_, eff) =>
     match eff with

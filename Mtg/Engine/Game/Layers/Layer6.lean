@@ -39,19 +39,6 @@ private structure Layer6BoardScan where
 @[inline] private def pushUniqMana (acc xs : Array ManaType) : Array ManaType :=
   xs.foldl (fun a t => if a.contains t then a else a.push t) acc
 
-/-- Whether a static ability has a condition explicitly referencing a graveyard (e.g., Anger). -/
-private def condMentionsGraveyard : Condition → Bool
-  | .exists (.inZones zs _) => zs.zones.contains .graveyard
-  | .not c => condMentionsGraveyard c
-  | .all cs | .any cs => cs.attach.any fun ⟨c, _⟩ => condMentionsGraveyard c
-  | _ => false
-termination_by c => sizeOf c
-
-private def isGraveyardActiveL6Static : StaticAbility → Bool
-  | .continuous (some c) sc _ =>
-    condMentionsGraveyard c && (sc.zones.zones.isEmpty || sc.zones.zones.contains .battlefield)
-  | _ => false
-
 @[noinline] def evalLayer6LkiSnapshot (g : Game) (needStaticsTs : Bool)
     (mode : Layer6Mode) (o : GameObject) : Layer6State :=
   let ts := if needStaticsTs then g.objectEntryTimestamp o else (0, 0)
@@ -148,7 +135,8 @@ private def isGraveyardActiveL6Static : StaticAbility → Bool
             peerGrantOrStrip := true
           if checkKwDep && !boardKwDep && isKwDepL6Static 3 ab then
             boardKwDep := true
-  -- Graveyard-active continuous Layer 6 static abilities (e.g. Anger, Ruling 2412).
+  -- Graveyard-active continuous Layer 6 static abilities (e.g. Anger, Ruling 2412,
+  -- including CR 702.178b `Max speed —` graveyard-active grants).
   if o.isOnBattlefield then
     for pl in g.players do
       for oid in pl.graveyard do
@@ -156,7 +144,7 @@ private def isGraveyardActiveL6Static : StaticAbility → Bool
           if !gyObj.printed.staticAbilities.isEmpty then
             let mut added := false
             for ab in gyObj.printed.staticAbilities do
-              if isGraveyardActiveL6Static ab then
+              if staticDirectlyOrTransitivelyMatches isGraveyardActiveL6Static 3 ab then
                 if !added then
                   gySrcs := gySrcs.push gyObj
                   added := true
@@ -402,8 +390,14 @@ private def cantHaveForbiddenKeywords (g : Game)
   for emb in g.zoneObjects .command do
     if !emb.printed.staticAbilities.isEmpty &&
         (if hasCopy then g.baseCard emb else emb.printed).types.isEmpty then
+      let embStatics :=
+        if emb.printed.staticAbilities.any (staticTransitivelyGrants staticHasCantHaveKeywords 3) then
+          match peerStaticsOf? with
+          | some f => f emb
+          | none => emb.printed.staticAbilities
+        else emb.printed.staticAbilities
       let srcCtrl := (g.controllerOf emb).getD emb.owner
-      for ab in emb.printed.staticAbilities do
+      for ab in embStatics do
         match ab with
         | .ruleModifying cond? rule =>
           for r in rule.flatten do
@@ -714,11 +708,18 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
     else if oTcs.isEmpty then bc.staticAbilities
     else bc.staticAbilities.map (TextChange.applyStaticAbility oTcs)
   let ownSelfDeltas : Array Layer6Delta :=
-    if !o.isOnBattlefield || mappedOwnStatics.isEmpty then #[]
-    else
+    if isStackAb || mappedOwnStatics.isEmpty then #[]
+    else if o.isOnBattlefield then
       mappedOwnStatics.filterMap fun ab =>
         if srcRelPred ab then
           g.extractContinuousL6 o oCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra)
+        else none
+    else
+      -- CR 702.178b / 113.6c: Non-battlefield `Max speed — [Ability]` grants function in
+      -- zones where the granted ability states it functions.
+      mappedOwnStatics.filterMap fun ab =>
+        if srcRelPred ab then
+          g.extractNonBattlefieldSelfL6 o oCtrl ab mode trackKw (some peerKwOf) (some peerHasKwExtra)
         else none
   let rec pushDeltaAux : Nat → Array (L6TsSource × Layer6UnifiedEntry) →
       L6TsSource → Layer6Delta → ObjectScope → Bool → Option Nat →
@@ -728,11 +729,16 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
         match depth with
         | 0 => #[]
         | _ + 1 =>
-          if !o.isOnBattlefield || d.addStatics.isEmpty then #[]
-          else
+          if isStackAb || d.addStatics.isEmpty then #[]
+          else if o.isOnBattlefield then
             d.addStatics.filterMap fun ab =>
               if srcRelPred ab then
                 g.extractContinuousL6 o oCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra)
+              else none
+          else
+            d.addStatics.filterMap fun ab =>
+              if srcRelPred ab then
+                g.extractNonBattlefieldSelfL6 o oCtrl ab mode trackKw (some peerKwOf) (some peerHasKwExtra)
               else none
       let hasSelf := !grantedDeltas.isEmpty
       let hasDirect :=
@@ -851,17 +857,26 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
                     if let some d := g.extractContinuousL6 src srcCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) then
                       pending := pushDelta pending (.fixed abTs) d
         for emb in emblems do
-          if emb.printed.staticAbilities.any srcRelPred then
+          let embStatics :=
+            if emb.printed.staticAbilities.any (staticTransitivelyGrants srcRelPred 3) then
+              peerStaticsOf emb
+            else emb.printed.staticAbilities
+          if embStatics.any srcRelPred then
             let srcCtrl := g.controllerOf emb |>.getD emb.owner
-            for ab in emb.printed.staticAbilities do
+            for ab in embStatics do
               if srcRelPred ab then
                 if let some d := g.extractContinuousL6 emb srcCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) then
                   pending := pushDelta pending (.objEntry emb) d
-        -- 3a. Graveyard-active continuous Layer 6 statics (e.g. Anger, Ruling 2412) at graveyard-entry timestamp.
+        -- 3a. Graveyard-active continuous Layer 6 statics (e.g. Anger, Ruling 2412,
+        -- plus CR 702.178b `Max speed —` graveyard-active grants) at graveyard-entry timestamp.
         for gyObj in scan.gySources do
-          if gyObj.printed.staticAbilities.any (fun ab => isGraveyardActiveL6Static ab && srcRelPred ab) then
+          let gyStatics :=
+            if gyObj.printed.staticAbilities.any (staticTransitivelyGrants isGraveyardActiveL6Static 3) then
+              peerStaticsOf gyObj
+            else gyObj.printed.staticAbilities
+          if gyStatics.any (fun ab => isGraveyardActiveL6Static ab && srcRelPred ab) then
             let srcCtrl := gyObj.owner
-            for ab in gyObj.printed.staticAbilities do
+            for ab in gyStatics do
               if isGraveyardActiveL6Static ab && srcRelPred ab then
                 if let some d := g.extractContinuousL6 gyObj srcCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) then
                   pending := pushDelta pending (.objEntry gyObj) d
@@ -892,9 +907,13 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
                   if let some d := g.extractContinuousL6 src srcCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) then
                     pending := pushDelta pending (.fixed abTs) d
         for emb in emblems do
-          if emb.printed.staticAbilities.any (fun ab => staticMayAffectZone zk ab && srcRelPred ab) then
+          let embStatics :=
+            if emb.printed.staticAbilities.any (staticTransitivelyGrants (fun ab => staticMayAffectZone zk ab && srcRelPred ab) 3) then
+              peerStaticsOf emb
+            else emb.printed.staticAbilities
+          if embStatics.any (fun ab => staticMayAffectZone zk ab && srcRelPred ab) then
             let srcCtrl := g.controllerOf emb |>.getD emb.owner
-            for ab in emb.printed.staticAbilities do
+            for ab in embStatics do
               if staticMayAffectZone zk ab && srcRelPred ab then
                 if let some d := g.extractContinuousL6 emb srcCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) then
                   pending := pushDelta pending (.objEntry emb) d
@@ -913,11 +932,16 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
                 #[Keyword.firstStrike]
               else #[]
             let grantedDeltas : Array Layer6Delta :=
-              if !o.isOnBattlefield || grantedStatics.isEmpty then #[]
-              else
+              if isStackAb || grantedStatics.isEmpty then #[]
+              else if o.isOnBattlefield then
                 grantedStatics.filterMap fun ab =>
                   if srcRelPred ab then
                     g.extractContinuousL6 o oCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra)
+                  else none
+              else
+                grantedStatics.filterMap fun ab =>
+                  if srcRelPred ab then
+                    g.extractNonBattlefieldSelfL6 o oCtrl ab mode trackKw (some peerKwOf) (some peerHasKwExtra)
                   else none
             let splitGrantedDeltas := !grantedDeltas.isEmpty
             let resolvedAddKw : Array KeywordAbility :=

@@ -112,7 +112,9 @@ private structure GyCastPermCheck where
   let fromGraveyard := card.zone == .graveyard card.owner
   let hadFlashbackPerm := fromGraveyard && chosenBeamMeUpCost.isNone && g.flashbackUntilEot card
   let checkGyObj := if asAdventure then { card with printed := rawFace } else card
-  let hasStaticGy := fromGraveyard && g.controlsStaticPlayFromZone p checkGyObj .graveyard
+  let hasStaticGy := fromGraveyard &&
+    (g.controlsStaticPlayFromZone p checkGyObj .graveyard ||
+      g.hasSelfStaticPlayFromZone p card rawFace .graveyard)
   let hasStaticGySneak := fromGraveyard && g.controlsStaticPlayFromZoneAsSneak p checkGyObj .graveyard
   let fbCosts :=
     if fromGraveyard && chosenBeamMeUpCost.isNone then
@@ -427,7 +429,7 @@ def announceMode (g : Game) (p : PlayerId) (mode : Nat) : Except String Game := 
       if !allowRepeat && chosen.contains mode then
         throw "That mode was already chosen (CR 700.2)"
       if !chosen.isEmpty then
-        if let some escCs := face.keywords.findSome? (fun | .escalate cs => some cs | _ => none) then
+        if let some escCs := (g.proposedSpellKeywords prop spell).findSome? (fun | .escalate cs => some cs | _ => none) then
           if let some tapPred := escCs.items.findSome? (fun | .tapObjects _ pred => some pred | _ => none) then
             let env : EvalEnv := { controller := p, sourceId := some spell.id }
             let untapped := (g.permanentsOf p).filter fun perm =>

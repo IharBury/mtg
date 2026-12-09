@@ -269,7 +269,7 @@ def suspendCard (g : Game) (p : PlayerId) (id : ObjectId) : Except String Game :
   if o.zone != .hand p || !isDiscardableCard o then
     throw "You can only suspend a card from your hand (CR 702.62a)"
   let bc := g.baseCard o
-  let some (n, costSpec) := bc.keywords.findSome? (fun | .suspend n cs => some (n, cs) | _ => none)
+  let some (n, costSpec) := (g.currentKeywords o).findSome? (fun | .suspend n cs => some (n, cs) | _ => none)
     | throw s!"{bc.name} doesn't have suspend"
   if g.spellNameForbidden bc.name then
     throw s!"Spells named {bc.name} can't be cast (CR 702.62a)"

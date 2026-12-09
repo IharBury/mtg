@@ -193,7 +193,8 @@ private def markAssimilateLinked (i : Instruction) : Instruction :=
       | none => .error s!"unrecognized Oracle line on {c.name}: {pre}"
 
   -- 4c. CR 702.186a–b: ∞ (Infinity) static ability (`"∞ — [Ability]"`)
-  if lbl? == some .infinity then
+  -- and CR 702.178a–b: Max speed static ability (`"Max speed — [Ability]"`)
+  if lbl? == some .infinity || lbl? == some .maxSpeed then
     return some <| match parseStaticAbilityComp pre c.name with
       | some sas => .ok { c with staticAbilities := c.staticAbilities ++ sas }
       | none => .error s!"unrecognized Oracle line on {c.name}: {pre}"

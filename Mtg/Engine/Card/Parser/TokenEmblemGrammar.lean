@@ -66,7 +66,7 @@ def parseGrantedAbility? (qp : QuotedAbilityParsers) (raw : String)
   -- Strip optional ability word before classifying triggered/activated/static
   let (lbl?, body) := extractLeadingLabel s
   let selfAlias := if tokenName.isEmpty then "this token" else tokenName
-  if lbl? == some .infinity then
+  if lbl? == some .infinity || lbl? == some .maxSpeed then
     let normFull :=
       let b1 :=
         if tokenName.isEmpty then s
