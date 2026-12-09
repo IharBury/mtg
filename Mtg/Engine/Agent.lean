@@ -27,7 +27,7 @@ def chooseManaPayment (g : Game) (p : PlayerId) : Option Action :=
   | none => some .pay
   | some prop =>
     let spend := g.proposedManaSpend prop
-    if (g.player p).manaPool.canPay prop.cost (spend := spend) then
+    if (g.findPlayer? p).any (·.manaPool.canPay prop.cost (spend := spend)) then
       some .pay
     else
       match g.preferredManaTapChoice p prop with
@@ -38,7 +38,7 @@ def chooseManaPayment (g : Game) (p : PlayerId) : Option Action :=
 that preserves payability of `cost` (including colored, hybrid, and `.combination`
 multi-mana abilities), or decline if `cost` cannot be paid. -/
 def payManaOrTapFirstSource (g : Game) (p : PlayerId) (cost : ManaCost) : Option Action :=
-  let pool := (g.player p).manaPool
+  let pool := (g.findPlayer? p).map (·.manaPool) |>.getD ManaPool.empty
   if pool.canPay cost (g.withSpendAsAnyColor p {}) then
     some .payGeneric
   else
@@ -108,7 +108,7 @@ private def chooseAttackers (g : Game) (p : PlayerId) : Option Action :=
       | some (d, pw?) =>
         let addTax := if pw?.isSome then 0 else g.attackTaxPerCreature d
         let nextTax := usedTax + addTax
-        if nextTax == 0 || (g.player p).manaPool.canPay (ManaCost.ofGeneric nextTax) then
+        if nextTax == 0 || (g.findPlayer? p).any (·.manaPool.canPay (ManaCost.ofGeneric nextTax)) then
           let nextTomik :=
             match pw?.bind g.findObject? with
             | some pw =>
@@ -148,8 +148,8 @@ private def greedyTapExclForPicks (g : Game) (p : PlayerId) (sid? : Option Objec
     Option (Array ObjectId) := Id.run do
   let mut usedPicks : Array ObjectId := #[]
   let mut tExcl : Array ObjectId := #[]
-  for i in [0:allPicks.size] do
-    let pick := allPicks[i]!
+  let mut i : Nat := 0
+  for pick in allPicks do
     match g.firstPayableCostPickSlice? p sid? (allPicks.extract i allPicks.size)
         (tapSource := tapSource)
         (sacrificeOrExileSource := sacSrc)
@@ -165,6 +165,7 @@ private def greedyTapExclForPicks (g : Game) (p : PlayerId) (sid? : Option Objec
         tExcl := tExcl ++ chosen
     | none =>
       return none
+    i := i + 1
   return some tExcl
 
 @[noinline] private def chooseXCostForX (g : Game) (p : PlayerId) (prop : ProposedSpell)
@@ -410,7 +411,7 @@ private def chooseWard (g : Game) (p : PlayerId) (cost : CostSpec)
           | none => some .decline
       | [.putCounters _ .poison .payer] => some .pay
       | [.payLife (.const n)] =>
-        if (g.player p).life >= n && !g.lifeLocked p && !g.lifeCantChange p then
+        if (g.findPlayer? p).any (·.life >= n) && !g.lifeLocked p && !g.lifeCantChange p then
           some .pay
         else some .decline
       | _ => none
@@ -445,8 +446,8 @@ private def chooseAlternativeCast (g : Game) (actor p : PlayerId)
       | none => true
       | some st =>
         (g0.permanentsOf p).any (g0.hasSubtype · st) ||
-          (g0.player p).hand.any (fun id =>
-            (g0.findObject? id).any (fun card => isDiscardableCard card && g0.hasSubtype card st))
+          (g0.findPlayer? p).any (fun pl => pl.hand.any (fun id =>
+            (g0.findObject? id).any (fun card => isDiscardableCard card && g0.hasSubtype card st)))
     sacOk && discOk && beholdOk
   match g.apply actor (.announceAlternativeCast false) with
   | .error _ => some (.announceAlternativeCast true)
@@ -628,8 +629,7 @@ private def chooseCast (g : Game) (p : PlayerId) : Option Action :=
       | some e =>
         match e.body with
         | .seq #[.player (.drawCards .you (.const cards)), .life (.lose .you (.const life))] =>
-          (g.player p).life > life &&
-            (g.player p).library.size >= cards.toNat
+          (g.findPlayer? p).any (fun pl => pl.life > life && pl.library.size >= cards.toNat)
         | _ => true
       | none => true)
   let removal := playable.find? (fun o =>
@@ -755,7 +755,7 @@ private def chooseActivate (g : Game) (p : PlayerId) : Option Action :=
         | none => checkWithCrew #[]
     g.canActivate p o ab (idx? := some idx) &&
     -- Don't pay life that would reduce the player to 0 or less.
-    (ab.cost.payLife == 0 || (g.player p).life > (ab.cost.payLife : Int)) &&
+    (ab.cost.payLife == 0 || (g.findPlayer? p).any (·.life > (ab.cost.payLife : Int))) &&
     -- Don't spend mana re-equipping a creature that is already equipped.
     !(ab.isEquip && o.attachedTo.isSome) &&
     -- Spend {4}{T} on Rogue's Passage only after attackers are declared.
@@ -777,8 +777,9 @@ private def chooseActivate (g : Game) (p : PlayerId) : Option Action :=
     crewAndPicksAndManaOk
   let firstAbility (o : GameObject) : Option Nat :=
     let abs := g.activatedAbilitiesOf o
-    (List.range abs.size).find? (fun idx => shouldActivate o idx abs[idx]!)
-  let gy := (g.player p).graveyard.filterMap g.findObject?
+    (List.finRange abs.size).findSome? (fun idx =>
+      if shouldActivate o idx.val abs[idx.val] then some idx.val else none)
+  let gy := ((g.findPlayer? p).map (·.graveyard) |>.getD #[]).filterMap g.findObject?
   let candidate :=
     (g.permanentsOf p).find? (fun o => (firstAbility o).isSome) <|>
       gy.find? (fun o => (firstAbility o).isSome) <|>
@@ -849,9 +850,9 @@ def choose (g : Game) (actor : PlayerId) : Option Action :=
       some (.targets (own ++ opps))
     | .resolveRandom _ => none
     | .none =>
-      let gyObjs := (g.player p).graveyard.filterMap g.findObject?
+      let gyObjs := ((g.findPlayer? p).map (·.graveyard) |>.getD #[]).filterMap g.findObject?
       let libTopObjs :=
-        match (g.player p).library.back?.bind g.findObject? with
+        match (g.findPlayer? p).bind (·.library.back?) |>.bind g.findObject? with
         | some o => #[o]
         | none => #[]
       let lands :=

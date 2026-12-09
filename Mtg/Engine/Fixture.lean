@@ -9,6 +9,22 @@ These values are compiled into one plugin and initialized once per process.
 hands for every check.
 -/
 
+namespace Mtg.Engine.Game
+
+/-- Test-fixture-only panicking object lookup, retired from production `State/Core.lean`.
+Production code must use proof-carrying `Game.object` or checked `Game.findObject?`. -/
+def object! (g : Game) (id : ObjectId) : GameObject :=
+  match g.findObject? id with
+  | some o => o
+  | none => panic! s!"missing object {id}"
+
+/-- Test-fixture-only unchecked player lookup, retired from production `State/Core.lean`.
+Production code must use proof-carrying `Game.playerOf`, `Game.findPlayer?`, or `Game.playerName`. -/
+def player (g : Game) (p : PlayerId) : Player :=
+  g.players[p.idx]!
+
+end Mtg.Engine.Game
+
 namespace Mtg.Engine.Tests
 
 open Mtg.Engine

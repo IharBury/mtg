@@ -202,9 +202,9 @@ def greedyBlockAssignments (g : Game) : Array (ObjectId × ObjectId) :=
     for a in attackers do
       if g.hasMenace a then
         let able := unused.filter (fun b => g.canBlock b a)
-        if able.size >= 2 then
-          let b1 := able[0]!
-          let b2 := able[1]!
+        if h : able.size >= 2 then
+          let b1 := able[0]'(by omega)
+          let b2 := able[1]'(by omega)
           unused := unused.filter (fun b => b.id != b1.id && b.id != b2.id)
           asgn := asgn.push (b1.id, a.id) |>.push (b2.id, a.id)
           blocked := blocked.push a.id
@@ -219,15 +219,20 @@ def greedyBlockAssignments (g : Game) : Array (ObjectId × ObjectId) :=
 
 def blockUsage : String := "usage: block [blocker attacker ...]"
 
+/-- Pair adjacent elements of `ids` starting at `idx`. -/
+def pairObjectIdsLoop (ids : Array ObjectId) (idx : Nat)
+    (acc : Array (ObjectId × ObjectId)) : Array (ObjectId × ObjectId) :=
+  if h : idx + 1 < ids.size then
+    pairObjectIdsLoop ids (idx + 2) (acc.push (ids[idx]'(by omega), ids[idx + 1]'h))
+  else acc
+termination_by ids.size - idx
+
 /-- Parse blocker/attacker id pairs. An odd token count is a usage error. -/
 def parseBlockAssignments (tokens : List String) : Except String (Array (ObjectId × ObjectId)) := do
   let ids ← parseObjectIds tokens blockUsage
   if ids.size % 2 != 0 then
     throw blockUsage
-  let mut asgn : Array (ObjectId × ObjectId) := #[]
-  for i in [0:ids.size / 2] do
-    asgn := asgn.push (ids[2 * i]!, ids[2 * i + 1]!)
-  return asgn
+  return pairObjectIdsLoop ids 0 #[]
 
 /-- Blockers for an interactive `block` command. Omitted ids mean a greedy
 covering of unblocked attackers. -/
@@ -249,26 +254,28 @@ def assignUsage : String := "usage: assign [source target amount ...]"
 /-- Add `amt` from `src` to creature `tgt` in an accumulating assignment list. -/
 def pushCombatAmount (acc : Array CreatureCombatAssignment) (src tgt : ObjectId) (amt : Int) :
     Array CreatureCombatAssignment :=
-  match acc.findIdx? (fun a => a.source == src) with
+  match hidx : acc.findIdx? (fun a => a.source == src) with
   | none => acc.push { source := src, toCreatures := #[(tgt, amt)] }
   | some i =>
-    let a := acc[i]!
-    acc.set! i {
+    have hlt : i < acc.size := (Array.findIdx?_eq_some_iff_getElem.mp hidx).1
+    let a := acc[i]'hlt
+    acc.set i {
       source := a.source
       toCreatures := a.toCreatures.push (tgt, amt)
-      toPlayer := a.toPlayer }
+      toPlayer := a.toPlayer } hlt
 
 /-- Add `amt` from `src` to the defending player. -/
 def pushCombatPlayerAmount (acc : Array CreatureCombatAssignment) (src : ObjectId) (amt : Int) :
     Array CreatureCombatAssignment :=
-  match acc.findIdx? (fun a => a.source == src) with
+  match hidx : acc.findIdx? (fun a => a.source == src) with
   | none => acc.push { source := src, toPlayer := amt }
   | some i =>
-    let a := acc[i]!
-    acc.set! i {
+    have hlt : i < acc.size := (Array.findIdx?_eq_some_iff_getElem.mp hidx).1
+    let a := acc[i]'hlt
+    acc.set i {
       source := a.source
       toCreatures := a.toCreatures
-      toPlayer := a.toPlayer + amt }
+      toPlayer := a.toPlayer + amt } hlt
 
 /-- True when `token` names the defending player, or `opponent` while the
 attacking player is assigning (CR 510.1a / 702.19). -/
@@ -277,7 +284,7 @@ def isDefendingPlayerToken (g : Game) (p : PlayerId) (token : String) : Bool :=
   let dests :=
     let ps := g.defendingPlayers
     if ps.isEmpty then #[g.defendingPlayer] else ps
-  dests.any (fun d => lower == (g.player d).name.map Char.toLower) ||
+  dests.any (fun d => lower == (g.playerName d).map Char.toLower) ||
     (p == g.activePlayer && lower == "opponent")
 
 /-- Parse source/target/amount triples. An empty list means the default legal
@@ -325,9 +332,11 @@ def applyStack (g : Game) (p : PlayerId) (tokens : List String) : Except String 
       let mut out : Array Nat := #[]
       for id in ids do
         let mut found : Option Nat := none
-        for i in [0:mine.size] do
-          if found.isNone && !used.contains i && mine[i]!.source.id == id then
-            found := some i
+        let mut idx : Nat := 0
+        for wt in mine do
+          if found.isNone && !used.contains idx && wt.source.id == id then
+            found := some idx
+          idx := idx + 1
         match found with
         | some i =>
           used := used.push i
@@ -371,7 +380,7 @@ def currentView (g : Game) (playerView : Bool) (controlAll : Bool) : Option Play
 /-- Acting player for auto-step error messages. -/
 def actorDisplayName (g : Game) (fallback := "Player") : String :=
   match g.actor with
-  | some p => (g.player p).name
+  | some p => g.playerName p
   | none => fallback
 
 /-- Who the console should issue the next action as. -/
@@ -467,7 +476,7 @@ def applyActivate (g : Game) (p : PlayerId) (tokens : List String) : Except Stri
     | some id =>
       let o ← requireObject g id
       let abs := g.activatedAbilitiesOf o
-      let idx := ((List.range abs.size).find? (fun i => !Game.isManaActivation abs[i]!)).getD 0
+      let idx := (abs.findIdx? (fun ab => !Game.isManaActivation ab)).getD 0
       g.apply p (.activate id idx)
   | [arg, ntok] =>
     match parseObjectId? arg, ntok.toNat? with
@@ -573,7 +582,7 @@ def parseTarget (g : Game) (p : PlayerId) (token : String) : Except String Targe
       | some obj =>
         let named := (g.legalProposedTargets p obj).filter (fun t =>
           match t with
-          | .player pid => (g.player pid).name.map Char.toLower == lower
+          | .player pid => (g.playerName pid).map Char.toLower == lower
           | .permanent oid | .card oid =>
             match g.findObject? oid with
             | some o => (g.name o).map Char.toLower == lower
@@ -662,7 +671,7 @@ def applyLibraryPileLook (g : Game) (p : PlayerId) (tokens : List String)
     | _, true => throw "Not time to surveil (CR 701.25)"
   let verb := if isSurveil then "surveil" else "scry"
   if p != q then
-    throw s!"Only {(g.player q).name} may {verb}"
+    throw s!"Only {g.playerName q} may {verb}"
   let usage := if isSurveil then surveilUsage else scryUsage
   let secondKw := if isSurveil then "graveyard" else "bottom"
   let mkAction (top other : Array ObjectId) : Action :=
@@ -789,24 +798,19 @@ def autopayUsage : String := "usage: autopay"
 
 /-- Whether the locked-in cost is payable from the current pool. -/
 def canPayProposed (g : Game) (p : PlayerId) (prop : ProposedSpell) : Bool :=
-  (g.player p).manaPool.canPay prop.cost (spend := g.proposedManaSpend prop)
+  (g.findPlayer? p).any (·.manaPool.canPay prop.cost (spend := g.proposedManaSpend prop))
 
 /-- Stable insertion sort of planned mana steps by `Game.betterManaTap` so
 one-shot `autopay` emits noncreatures before creatures and colorless before
 colored in deterministic order. -/
 private def orderPlanSteps (g : Game) (avoidArtifacts : Bool)
-    (steps : Array (GameObject × TapManaChoice)) : Array (GameObject × TapManaChoice) := Id.run do
-  let mut out : Array (GameObject × TapManaChoice) := #[]
-  for item in steps do
-    let mut pos := out.size
-    for i in [0 : out.size] do
-      let cur := out[i]!
-      if g.betterManaTap item.1 item.2.primaryType cur.1 cur.2.primaryType
-          (avoidArtifacts := avoidArtifacts) then
-        pos := i
-        break
-    out := (out.extract 0 pos).push item ++ out.extract pos out.size
-  return out
+    (steps : Array (GameObject × TapManaChoice)) : Array (GameObject × TapManaChoice) :=
+  steps.foldl (fun out item =>
+    let pos :=
+      (out.findIdx? (fun cur =>
+        g.betterManaTap item.1 item.2.primaryType cur.1 cur.2.primaryType
+          (avoidArtifacts := avoidArtifacts))).getD out.size
+    (out.extract 0 pos).push item ++ out.extract pos out.size) #[]
 
 /-- Fallback step-by-step mana activation loop when a mana ability triggers a
 mid-payment change or no single static plan covers the cost. -/
@@ -818,7 +822,7 @@ private def applyAutopayStepwise (g : Game) (p : PlayerId) (fuel : Nat) (cmds : 
     match g.pending with
     | .activateManaAbilities caster =>
       if caster != p then
-        throw s!"Only {(g.player caster).name} may pay (CR 601.2h)"
+        throw s!"Only {g.playerName caster} may pay (CR 601.2h)"
       match Agent.chooseManaPayment g p with
       | some (.tapForMana id m) =>
         let g ← applyTap g p [toString id, m.letter]
@@ -832,7 +836,7 @@ private def applyAutopayStepwise (g : Game) (p : PlayerId) (fuel : Nat) (cmds : 
         match g.proposedSpell with
         | some prop =>
           if !canPayProposed g p prop then
-            throw s!"{(g.player p).name} cannot pay {prop.cost}"
+            throw s!"{g.playerName p} cannot pay {prop.cost}"
           let g ← g.apply p .pay
           return { game := g, commands := cmds.push "pay" }
         | none =>
@@ -840,7 +844,7 @@ private def applyAutopayStepwise (g : Game) (p : PlayerId) (fuel : Nat) (cmds : 
           return { game := g, commands := cmds.push "pay" }
       | _ =>
         match g.proposedSpell with
-        | some prop => throw s!"{(g.player p).name} cannot pay {prop.cost}"
+        | some prop => throw s!"{g.playerName p} cannot pay {prop.cost}"
         | none => throw "No spell or ability is waiting to be paid for (CR 601.2h)"
     | .chooseMode _ => throw "Choose a mode first (CR 601.2b)"
     | .chooseX _ => throw "Choose a value for X first (CR 107.3a / 601.2b)"
@@ -857,7 +861,7 @@ def applyAutopaySteps (g : Game) (p : PlayerId) (fuel : Nat) (cmds : Array Strin
   match g.pending with
   | .activateManaAbilities caster =>
     if caster != p then
-      throw s!"Only {(g.player caster).name} may pay (CR 601.2h)"
+      throw s!"Only {g.playerName caster} may pay (CR 601.2h)"
     match g.proposedSpell with
     | some prop =>
       if canPayProposed g p prop then

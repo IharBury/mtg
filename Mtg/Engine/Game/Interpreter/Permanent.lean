@@ -255,24 +255,25 @@ def execCreate (g : Game) (ctx : InterpCtx) (op : CreateOp) : Game × Array Inte
       for p in pids do
         if g.stillInGame p then
           let toks := (g.permanentsOf p).filter fun o => o.printed.isToken && g.isCreature o
-          if toks.size == 1 then
-            let tok := toks[0]!
+          match toks with
+          | #[tok] =>
             let cv := g.copiableValues tok
             g := (g.createToken p { cv with isToken := true } (recordRecent := true) (cause := some cause)).1
-          else if toks.size > 1 then
-            let ids := toks.map (·.id)
-            g := g.beginResolutionChoice p
-              (.chooseObjects {
-                candidates := ids
-                prompt := "choose a creature token you control to populate"
-                policy := .range 1 1 false
-                defaultPick := .first 1
-                action := .createTokenCopy #[] 1 false false none #[] (some cause) ctx.sourceId
-                liveZone? := some .battlefield
-                autoResolveOnSingle := true
-              })
-              s!"{(g.player p).name} chooses a creature token to populate"
-            return (g, #[])
+          | _ =>
+            if toks.size > 1 then
+              let ids := toks.map (·.id)
+              g := g.beginResolutionChoice p
+                (.chooseObjects {
+                  candidates := ids
+                  prompt := "choose a creature token you control to populate"
+                  policy := .range 1 1 false
+                  defaultPick := .first 1
+                  action := .createTokenCopy #[] 1 false false none #[] (some cause) ctx.sourceId
+                  liveZone? := some .battlefield
+                  autoResolveOnSingle := true
+                })
+                s!"{g.playerName p} chooses a creature token to populate"
+              return (g, #[])
       return (g, #[])
 
 /-! ### Action Family 3: `permanent` -/

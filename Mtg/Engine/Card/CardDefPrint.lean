@@ -103,9 +103,9 @@ def renderSpellEffectLines (e : Effect) : List String :=
   | some ms =>
     if !ms.chooseAtResolution then
       if !ms.modeCosts.isEmpty && ms.modeCosts.size == ms.modes.size then
-        (List.range ms.modes.size).map fun i =>
-          let cStr := ms.modeCosts[i]!.toNotation
-          let s := ms.modes[i]!.toOracle { capitalize := true }
+        (ms.modeCosts.toList.zip ms.modes.toList).map fun (mc, m) =>
+          let cStr := mc.toNotation
+          let s := m.toOracle { capitalize := true }
           let s := if s.isEmpty || s.endsWith "." || s.endsWith "\"" then s else s!"{s}."
           s!"+ {cStr} — {s}"
       else

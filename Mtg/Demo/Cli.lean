@@ -125,13 +125,21 @@ def demoSeats : Array Seat := seatsFromPlayers defaultDemoPlayers
 
 /-- First listed player of the same name, ignoring case. -/
 def duplicatePlayerName? (players : Array DemoPlayer) : Option String :=
-  Id.run do
-    for i in [0:players.size] do
-      let lower := players[i]!.name.map Char.toLower
-      for j in [i+1:players.size] do
-        if players[j]!.name.map Char.toLower == lower then
-          return some players[i]!.name
-    return none
+  let rec scan (lower orig : String) (j : Nat) : Option String :=
+    if hj : j < players.size then
+      if players[j].name.map Char.toLower == lower then some orig
+      else scan lower orig (j + 1)
+    else none
+  termination_by players.size - j
+  let rec go (i : Nat) : Option String :=
+    if hi : i < players.size then
+      let orig := players[i].name
+      match scan (orig.map Char.toLower) orig (i + 1) with
+      | some dup => some dup
+      | none => go (i + 1)
+    else none
+  termination_by players.size - i
+  go 0
 
 /-- Pair `--name` / `--deck` flags into seats, or the default two-player table. -/
 def playersFromFlags (names : Array String) (decks : Array DemoDeck) :
@@ -142,7 +150,7 @@ def playersFromFlags (names : Array String) (decks : Array DemoDeck) :
     throw s!"--name and --deck must be given the same number of times (got {names.size} names and {decks.size} decks)"
   if names.size < 2 then
     throw "A game needs at least two players (CR 100.1)"
-  let players := names.mapIdx (fun i n => { name := n, deck := decks[i]! })
+  let players := (names.zip decks).map (fun (n, d) => { name := n, deck := d })
   match duplicatePlayerName? players with
   | some name => throw s!"Duplicate player name: {name}"
   | none => return players
@@ -198,7 +206,7 @@ def humanChoosesFirst (interactive : Bool) (multiplayer : Bool) (decider : Nat) 
 
 /-- Console line naming the player who chooses who takes the first turn. -/
 def describeFirstChooser (players : Array DemoPlayer) (decider : Nat) (atRandom : Bool) : String :=
-  let name := players[decider]!.name
+  let name := (players[decider]?.map (·.name)).getD ""
   if atRandom then
     s!"{name} is chosen at random to decide who takes the first turn (CR 103.1)."
   else
@@ -213,7 +221,7 @@ def printFirstChooser (players : Array DemoPlayer) (decider : Nat)
     (atRandom : Bool) (agentChooses : Bool) : IO Unit := do
   IO.println (describeFirstChooser players decider atRandom)
   if agentChooses then
-    IO.println (heuristicChoseToGoFirst players[decider]!.name)
+    IO.println (heuristicChoseToGoFirst ((players[decider]?.map (·.name)).getD ""))
   else
     for p in players do
       IO.println s!"  first {p.name}"
@@ -298,9 +306,9 @@ def randomPromptBlock (g : Game) : Option String :=
   match g.pendingRandom? with
   | none => none
   | some (.shuffleLibrary p) =>
-    let lib := (g.player p).library
+    let lib := ((g.findPlayer? p).map (·.library)).getD #[]
     some <|
-      s!"{(g.player p).name} shuffles their library. Provide the new order (bottom first).\n" ++
+      s!"{g.playerName p} shuffles their library. Provide the new order (bottom first).\n" ++
       "  shuffle            keep the current order\n" ++
       "  shuffle <id>...\n" ++
       randomChoiceLines g lib
@@ -577,14 +585,14 @@ def takeStartingPlayer (seats : Array Seat) (humanChooses : Bool) (decider : Nat
 /-- One-line result used by `--check`. -/
 def describeCheckResult (g : Game) : String :=
   match g.result with
-  | some (.won p) => s!"Winner: {g.player p |>.name}"
+  | some (.won p) => s!"Winner: {g.playerName p}"
   | some .draw => "The game is a draw."
   | none => "Game is not complete"
 
 /-- Print the finished game's result: the winner or a draw. -/
 def printResult (g : Game) : IO Unit :=
   match g.result with
-  | some (.won p) => IO.println s!"Winner: {g.player p |>.name}"
+  | some (.won p) => IO.println s!"Winner: {g.playerName p}"
   | some .draw => IO.println "The game is a draw."
   | none => pure ()
 
@@ -779,17 +787,68 @@ private def defaultFlagValues : DemoFlagValues :=
   | x :: _ => .error s!"Unknown argument: {x}"
   | [] => .ok (v, [])
 
-private partial def parseFlagListAux (v : DemoFlagValues) :
-    List String → Except String DemoFlagValues
+private theorem parseFlagBoolOrModeStep_length_lt (v v' : DemoFlagValues)
+    (args rest : List String)
+    (h : parseFlagBoolOrModeStep v args = some (.ok (v', rest))) :
+    rest.length < args.length := by
+  unfold parseFlagBoolOrModeStep at h
+  split at h <;> simp at h
+  all_goals rcases h with ⟨_, rfl⟩; simp
+
+private theorem parseFlagValueStep_length_lt (v v' : DemoFlagValues)
+    (args rest : List String) (hne : args ≠ [])
+    (h : parseFlagValueStep v args = .ok (v', rest)) :
+    rest.length < args.length := by
+  unfold parseFlagValueStep at h
+  split at h
+  · split at h
+    · cases h
+    · cases h; simp only [List.length_cons]; omega
+  · cases h
+  · split at h
+    · cases h
+    · cases h; simp only [List.length_cons]; omega
+  · cases h
+  · split at h
+    · cases h
+    · cases h; simp only [List.length_cons]; omega
+  · cases h
+  · split at h
+    · cases h
+    · cases h; simp only [List.length_cons]; omega
+  · split at h
+    · cases h
+    · cases h; simp only [List.length_cons]; omega
+  · split at h
+    · cases h
+    · cases h; simp only [List.length_cons]; omega
+  · cases h
+  · split at h
+    · cases h
+    · split at h
+      · cases h
+      · cases h; simp only [List.length_cons]; omega
+  · cases h
+  · cases h
+  · exact absurd rfl hne
+
+private def parseFlagListAux (v : DemoFlagValues) :
+    (args : List String) → Except String DemoFlagValues
   | [] => .ok v
-  | args =>
-    let stepRes :=
-      match parseFlagBoolOrModeStep v args with
-      | some res => res
-      | none => parseFlagValueStep v args
-    match stepRes with
-    | .error e => .error e
-    | .ok (v', rest) => parseFlagListAux v' rest
+  | a :: tl =>
+    match h1 : parseFlagBoolOrModeStep v (a :: tl) with
+    | some (.error e) => .error e
+    | some (.ok (v', rest)) =>
+      have _ : rest.length < (a :: tl).length := parseFlagBoolOrModeStep_length_lt v v' (a :: tl) rest h1
+      parseFlagListAux v' rest
+    | none =>
+      match h2 : parseFlagValueStep v (a :: tl) with
+      | .error e => .error e
+      | .ok (v', rest) =>
+        have _ : rest.length < (a :: tl).length :=
+          parseFlagValueStep_length_lt v v' (a :: tl) rest (List.cons_ne_nil a tl) h2
+        parseFlagListAux v' rest
+termination_by args => args.length
 
 /-- Parse flag tokens without checking that `--input` / `--visible` have a mode. -/
 def parseFlagList (args : List String) : Except String DemoFlagValues :=

@@ -140,7 +140,7 @@ def recordAndRefresh (output : Option IO.FS.Handle) (sameFile : Bool)
 def applyAutoAction (g : Game) (p : PlayerId) (action : Action)
     (failVerb : String) : Except String Game :=
   match g.apply p action with
-  | .error e => .error s!"{(g.player p).name} could not automatically {failVerb}: {e}"
+  | .error e => .error s!"{g.playerName p} could not automatically {failVerb}: {e}"
   | .ok g' => .ok g'
 
 /-- CR 103.1: the deciding player chooses who takes the first turn. Returns
@@ -152,7 +152,7 @@ partial def chooseStartingPlayer (seats : Array Seat) (decider : Nat)
     IO (Option (Nat × List String)) :=
   let prompt :=
     if controlAll then
-      s!"mtg ({seats[decider]!.name})> "
+      s!"mtg ({(seats[decider]?.map (·.name)).getD ""})> "
     else
       "mtg> "
   promptUntilChosen prompt helpChooseFirst
@@ -188,7 +188,7 @@ private structure InteractiveState where
       break
     let actorName :=
       match g.actor with
-      | some p => (g.player p).name
+      | some p => g.playerName p
       | none => "Agent"
     let actorId :=
       match g.actor with
@@ -218,7 +218,7 @@ private structure InteractiveState where
   if controlAll && st.g.actor != st.lastActor then
     match st.g.actor with
     | some p =>
-      IO.println s!"{st.g.player p |>.name} to act."
+      IO.println s!"{st.g.playerName p} to act."
       if st.playerView then
         printState st.g (some p)
     | none => pure ()
@@ -292,7 +292,7 @@ private structure InteractiveState where
   let prompt :=
     if controlAll then
       match st.g.actor with
-      | some p => s!"mtg ({st.g.player p |>.name})> "
+      | some p => s!"mtg ({st.g.playerName p})> "
       | none => "mtg> "
     else
       "mtg> "
@@ -331,7 +331,7 @@ private structure InteractiveState where
       if on then
         let who :=
           match currentView st.g true controlAll with
-          | some p => (st.g.player p).name
+          | some p => st.g.playerName p
           | none => youName
         IO.println s!"Showing only information {who} can see."
         printState st.g (currentView st.g true controlAll)
@@ -366,7 +366,7 @@ partial def interactiveLoop (g : Game) (startVisible : Bool)
     (norandom : Bool) (rng : Rng) (hrng : rng.state ≠ 0) :
     IO Unit := do
   let you : PlayerId := ⟨0⟩
-  let youName := (g.player you).name
+  let youName := g.playerName you
   let mut st : InteractiveState := {
     g
     rng := ⟨rng, hrng⟩

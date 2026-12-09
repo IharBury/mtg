@@ -494,7 +494,7 @@ def soleLegalTarget? (g : Game) : Option Target :=
 /-- Token for a `target` command so `--output` can replay the announcement. -/
 def targetCommandArg (g : Game) (p : PlayerId) : Target → String
   | .player pid =>
-    if pid == g.opponent p then "opponent" else (g.player pid).name
+    if pid == g.opponent p then "opponent" else g.playerName pid
   | .permanent id | .card id => toString id
 
 /-- Accepted `target` line written for an automatically chosen target. -/

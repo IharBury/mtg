@@ -1556,15 +1556,7 @@ def resolveOptionalCause (g : Game) (cause : Option EventCause := none)
       | none =>
         defaultCause
 
-def object! (g : Game) (id : ObjectId) : GameObject :=
-  match g.findObject? id with
-  | some o => o
-  | none => panic! s!"missing object {id}"
-
 def over (g : Game) : Bool := g.result.isSome
-
-def player (g : Game) (p : PlayerId) : Player :=
-  g.players[p.idx]!
 
 def livingPlayers (g : Game) : Array Player :=
   g.players.filter (fun pl => !pl.lost && !pl.leftTheGame)

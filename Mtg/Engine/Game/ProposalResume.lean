@@ -390,7 +390,7 @@ partial def continueCostPicksWith (g : Game) (drain : TrampolineDrain) (prop : P
             g.reverseProposedSpell?With drain (resumeContinuation := true)
         | none =>
           let g := g.changes #[.pending (.resolutionChoice prop.caster (.payProposalCost sid (.costPicks picks paid))), .consecutivePasses 0]
-          return g.logMsg s!"{(g.player prop.caster).name} chooses how to {pick.phrase}"
+          return g.logMsg s!"{g.playerName prop.caster} chooses how to {pick.phrase}"
       | _ =>
         let g := g.changes #[.pending (.resolutionChoice prop.caster (.payProposalCost sid (.costPicks picks paid))), .consecutivePasses 0]
         return g.logMsg s!"{g.playerName prop.caster} chooses how to {pick.phrase}"
@@ -1325,20 +1325,22 @@ def advanceProposalWindowWith (g : Game) (drain : TrampolineDrain) (stage : Prop
         else
           match prop.activation, prop.sourceId with
           | some ab, some sid =>
-            if ab.effect.targets.slots[0]?.any (fun sl =>
-                sl.division? == some (.damage, .objectStat .manaValue .costPaidObjects)) then
-              match ab.cost.items.findSome? (fun | .unattach _ pred .self => some pred | _ => none) with
-              | some pred =>
-                let minT := ab.effect.targets.slots[0]!.minCount
-                let env : EvalEnv := { controller := p, sourceId := some sid }
-                let cands := (g.permanentsOf p).filterMap fun eq =>
-                  if eq.attachedTo == some sid && EvalExpr.evalObjectPred g env (.live eq) pred &&
-                      g.objectManaValue eq ≥ minT then
-                    some eq.id
-                  else none
-                some cands
-              | none => none
-            else none
+            match ab.effect.targets.slots[0]? with
+            | some sl =>
+              if sl.division? == some (.damage, .objectStat .manaValue .costPaidObjects) then
+                match ab.cost.items.findSome? (fun | .unattach _ pred .self => some pred | _ => none) with
+                | some pred =>
+                  let minT := sl.minCount
+                  let env : EvalEnv := { controller := p, sourceId := some sid }
+                  let cands := (g.permanentsOf p).filterMap fun eq =>
+                    if eq.attachedTo == some sid && EvalExpr.evalObjectPred g env (.live eq) pred &&
+                        g.objectManaValue eq ≥ minT then
+                      some eq.id
+                    else none
+                  some cands
+                | none => none
+              else none
+            | none => none
           | _, _ => none
       if r ≤ 1 && needsX then
         openProposalWindowPrompt g prop? beginCastingLog? (.chooseX p)

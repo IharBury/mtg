@@ -41,6 +41,7 @@ import Mtg.Engine.Proofs.RulesCoreBatchSba
 import Mtg.Engine.Proofs.RulesCoreTrampoline
 import Mtg.Engine.Proofs.RulesCoreActions
 import Mtg.Engine.Proofs.RulesCore
+import Mtg.Engine.Proofs.DemoAgent
 
 /-!
 # Formal Proof Suites (`Mtg.Engine.Proofs`)
