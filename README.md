@@ -115,7 +115,7 @@ player view. With `--interactive`, that player is the first named player; with
 
 | Path | Purpose |
 | --- | --- |
-| `docs/` | Architecture documentation covering the system overview, card/ability AST, compositional Oracle parser, event-sourcing model, runtime evaluation, and formal function contracts & proof suites. |
+| `docs/` | Architecture documentation covering the system overview, card/ability AST, compositional Oracle parser, event-sourcing model, runtime evaluation, formal function contracts & proof suites, and a rule-by-rule Comprehensive Rules support matrix (`docs/comprehensive-rules.md`, `docs/comprehensive-rules/`). |
 | `lakefile.toml` | Lake package (`Mtg.Engine` top-level library; precompiled `dynlib`s `Mtg.Engine.OracleData`, `Mtg.Engine.CardModel`, `Mtg.Engine.CardPrint`, `Mtg.Engine.OracleParser`, `Mtg.Engine.GameCore`, `Mtg.Engine.GameReplay`, `Mtg.Engine.ManaFlow`, `Mtg.Engine.Game`, `Mtg.Engine.Agent`, and `MtgDemoCore`; leaf `plugin`s `Mtg.Engine.Catalog` and precompiled `Mtg.Engine.Fixture`; non-precompiled `Mtg.Engine.CardRepr` and `MtgDemo`; and the `mtg-demo` and `oracle-roundtrip` executables). |
 | `lean-toolchain` | Pinned Lean toolchain version. |
 | `Mtg/Engine.lean`, `Mtg/Engine/` | The `Mtg.Engine` library. |
@@ -134,6 +134,7 @@ player view. With `--interactive`, that player is the first named player; with
 - [`docs/event-architecture.md`](docs/event-architecture.md) — CR-aligned event-sourcing architecture (`RulesEvent` vs. `EngineChange`, `EventCause`, `EventObject` LKI snapshots, simultaneous batches & deterministic replay, CR 614–616 replacement/prevention loops, CR 603.10 look-back, CR 703.4/704.3 turn/TBA/SBA pipelines, CR 734.1 proposal checkpoints, and authoritative state ownership)
 - [`docs/game-evaluation.md`](docs/game-evaluation.md) — runtime evaluation in `Mtg.Engine.Game` (`EvalExpr` & LKI, CR 613 layers, targeting legality, resumable `Instruction` interpreter & `stepEnv`, two-pass trigger matching, and mana/cost/replacement/Demo/Agent integration)
 - [`docs/function-contracts.md`](docs/function-contracts.md) — explicit proof-carrying `Prop` pre-conditions, extrinsic kernel-checked `theorem` post-conditions, two-tier non-precompiled `Mtg.Engine.Proofs` topology, totality (`partial def`) & panic-hygiene boundaries, domain-by-domain contract map, and static soundness guardrails
+- [`docs/comprehensive-rules.md`](docs/comprehensive-rules.md) — rule-by-rule support matrix and code cross-reference for every section and numbered rule of the 6 November 2026 Comprehensive Rules (Sections 1–9, including every CR 701 keyword action and CR 702 keyword ability)
 
 ## Current coverage
 

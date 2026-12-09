@@ -14,6 +14,7 @@ All printed cards in the catalog are parsed from their printed Oracle text into 
 | [`event-architecture.md`](./event-architecture.md) | CR-aligned event-sourcing architecture in `Mtg.Engine.Game`: single-writer `RulesEvent` vs. `EngineChange` journal, `EventCause` taxonomy, `EventObject` LKI snapshots, simultaneous batches & deterministic replay, CR 614–616 replacement/prevention loops, CR 603.10 look-back, CR 703.4/704.3 turn/TBA/SBA pipelines, CR 734.1 proposal checkpoints, and authoritative state ownership. |
 | [`game-evaluation.md`](./game-evaluation.md) | Runtime evaluation in `Mtg.Engine.Game`, `Agent`, and `Demo`: pure `EvalExpr` & LKI snapshots, CR 613 Layers 1–7d, targeting legality, the resumable `Instruction` interpreter & `stepEnv`, the typed `TaskFrame` trampoline, pattern-driven two-pass trigger matching, and unified mana/cost/replacement/expiry pipelines. |
 | [`function-contracts.md`](./function-contracts.md) | Explicit proof-carrying `Prop` pre-conditions, extrinsic kernel-checked `theorem` post-conditions, two-tier Tier-A/Tier-B non-precompiled `Mtg.Engine.Proofs` topology, totality (`partial def`) & retired-accessor/panic-hygiene boundaries, domain-by-domain contract map, and static soundness guardrails. |
+| [`comprehensive-rules.md`](./comprehensive-rules.md) | Rule-by-rule support matrix and code cross-reference for every section and numbered rule of the 6 November 2026 Comprehensive Rules (Sections 1–9, including every CR 701 keyword action and CR 702 keyword ability), with linked section-level detail tables under `docs/comprehensive-rules/`. |
 
 ## End-to-End Architecture
 
@@ -44,7 +45,7 @@ flowchart TD
 
 ## Comprehensive Rules Mapping (6 November 2026)
 
-Every type, parser production, and runtime rule follows the **6 November 2026** Comprehensive Rules (`Rules.effectiveDate = "2026-11-06"`):
+Every type, parser production, and runtime rule follows the **6 November 2026** Comprehensive Rules (`Rules.effectiveDate = "2026-11-06"`). For a complete rule-by-rule support assessment and module cross-reference across Sections 1–9 (including every CR 701 keyword action and CR 702 keyword ability), see [`comprehensive-rules.md`](./comprehensive-rules.md):
 
 | Domain | 6 November 2026 CR Sections | Architectural Representation |
 | :--- | :--- | :--- |

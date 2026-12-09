@@ -1,0 +1,336 @@
+# Comprehensive Rules Support — Section 7: Additional Rules (CR 700, 703–734)
+
+Rule-by-rule support audit for **Section 7: Additional Rules** of the *Magic: The Gathering* Comprehensive Rules **effective 6 November 2026** (pinned in [`Rules.effectiveDate`](../../Mtg/Engine/Rules.lean)).
+
+- **CR 701 (Keyword Actions, 701.1–701.72)** has its own dedicated table in [`section-701-keyword-actions.md`](./section-701-keyword-actions.md).
+- **CR 702 (Keyword Abilities, 702.1–702.196)** has its own dedicated table in [`section-702-keyword-abilities.md`](./section-702-keyword-abilities.md).
+
+See [`comprehensive-rules.md`](../comprehensive-rules.md) for the support-status legend, full section index, and cross-cutting gap summary.
+
+---
+
+## 700. General
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **700.1** | Events and simultaneous batching | **Supported** | `GameEvent`, `RulesEvent`, `EventCause`, and `BatchGrouping` (`.perOccurrence`, `.oncePerBatch`, `.perPlayerInBatch`, `.perSourceInBatch`, `.counterThreshold`) separate individual occurrences from batch-level events. | [`BatchGrouping`](../../Mtg/Engine/Card/TriggerPattern.lean), [`RulesEvent`](../../Mtg/Engine/Game/Event/Rules.lean), [`TriggerMatch/Batch.lean`](../../Mtg/Engine/Game/TriggerMatch/Batch.lean) |
+| **700.2** (700.2a–i) | Modal spells and abilities | **Partial** | **Supported (700.2a–h)**: `ModalSpec` / `Instruction.chooseModes` across spells, activated abilities, and triggered abilities; modes with printed additional costs (700.2h, e.g., Spree), Escalate, and Entwine; printed-order resolution; target-legality mode gating (`legalModes`, `triggerModeChoosable`, `GameRuleKind.noLegalMode`); 0-mode choices, repeatable modes, unused-this-turn / unused-ever tracking (`modesChosenThisTurn`, `modesChosenEver`), and stack-copy mode preservation. **Not supported (700.2i)**: pawprint `{P}` modal budgets. | [`ModalSpec`](../../Mtg/Engine/Card/Ability.lean), [`tryParseModalEffect?`](../../Mtg/Engine/Card/Parser/InstructionModal.lean), [`Game.legalModes`](../../Mtg/Engine/Game/SpellTargets.lean), [`SpellResolution.lean`](../../Mtg/Engine/Game/SpellResolution.lean) |
+| **700.3** | Grouping objects into piles | **Partial** | 2-pile library inspection splits (`InspectAction.splitIntoPiles`, `promptSplitPiles`, `BoolChoiceKind.riddlesChoosePile`) work (e.g., *Fact or Fiction*, *Riddles in the Dark*). **Gaps**: general `N`-pile splits (`N > 2`) and separating battlefield permanents into piles are not supported. | [`InspectAction.splitIntoPiles`](../../Mtg/Engine/Card/AbilityTypes.lean), [`promptSplitPiles`](../../Mtg/Engine/Game/Interpreter/Player.lean), [`BoolChoiceKind.riddlesChoosePile`](../../Mtg/Engine/Game/Pending.lean) |
+| **700.4** | "Dies" (battlefield to graveyard) | **Supported** | Modeled in `TriggerPattern`, `EventPattern.permanentDied`, `ObjectHistoryPred.putIntoGraveyardFromBattlefieldThisTurn`, and `GameEvent.isCreatureToGraveyard` / `isPermanentToGraveyard`. | [`TriggerPattern`](../../Mtg/Engine/Card/TriggerPattern.lean), [`EventPattern`](../../Mtg/Engine/Card/Expr.lean), [`GameEvent.isPermanentToGraveyard`](../../Mtg/Engine/Game/Event/TurnQueries.lean) |
+| **700.5** | Devotion to color(s) | **Supported** | `ValueExpr.manaSymbols` / `evalManaSymbols` / `ManaCost.symbolsIncludingColors` count hybrid, twobrid, and Phyrexian symbols at most once per symbol for dual-color devotion, ignore `{X}`/generic, mask face-down permanents, and drive Layer 4 God thresholds. | [`ValueExpr.manaSymbols`](../../Mtg/Engine/Card/Expr.lean), [`ManaCost.symbolsIncludingColors`](../../Mtg/Engine/Mana.lean), [`Layers/EvalExprCore.lean`](../../Mtg/Engine/Game/Layers/EvalExprCore.lean), [`Layers/Layer4.lean`](../../Mtg/Engine/Game/Layers/Layer4.lean) |
+| **700.6** | "Historic" (legendary, artifact, or Saga) | **Supported** | `ObjectPred.historic` (and `storied` alias) parsed and evaluated uniformly. | [`ObjectPred.historic`](../../Mtg/Engine/Card/Expr.lean), [`Layers/EvalExprCore.lean`](../../Mtg/Engine/Game/Layers/EvalExprCore.lean) |
+| **700.7** | "This [something]" identity reference | **Supported** | Discourse binding resolves `"this [noun]"` / `"that [noun]"` to object identity (`ObjectExpr.this`, `.target`, `.triggerSubject`, `.stepObjects`) without re-checking the noun's type on resolution. | [`DiscourseBind.lean`](../../Mtg/Engine/Card/Parser/DiscourseBind.lean), [`RefObjCore.lean`](../../Mtg/Engine/Card/Parser/RefObjCore.lean) |
+| **700.8** | Party (Cleric, Rogue, Warrior, Wizard) | **Not supported** | No party count or full-party AST, parser, or evaluator. | — |
+| **700.9** | Modified permanents | **Supported** | `ObjectPred.isModified` and `EventObject.modified` check counters, Equipment (any controller), and controller's own Auras. *(Minor LKI nuance: a transient `isLkiSnapshot` `.live` view checks only counters, whereas `.lki eo` uses `eo.modified \|\| !eo.counters.isEmpty`.)* | [`ObjectPred.isModified`](../../Mtg/Engine/Card/Expr.lean), [`EventObject`](../../Mtg/Engine/Game/Object.lean), [`Game.snapshot`](../../Mtg/Engine/Game/Layers/Snapshot.lean), [`Layers/EvalExprCore.lean`](../../Mtg/Engine/Game/Layers/EvalExprCore.lean) |
+| **700.10** | "Activated this turn" | **Not supported** | Per-ability limit trackers exist (`abilitiesActivatedThisTurn`), but there is no `ObjectHistoryPred` or parser for `"permanent that was activated this turn"`. | [`Layers/History.lean`](../../Mtg/Engine/Game/Layers/History.lean) |
+| **700.11** | Descended | **Not supported** | `OracleNorm.lean` strips `"descend 4"`/`"descend 8"` ability words, but no player-level descended counter or trigger exists. | [`OracleNorm.lean`](../../Mtg/Engine/Card/OracleNorm.lean) |
+| **700.12** | Outlaw | **Not supported** | No Assassin/Mercenary/Pirate/Rogue/Warlock batch predicate exists. | — |
+| **700.13** | Committing a crime | **Not supported** | No crime event or trigger exists. | — |
+| **700.14** | Expend `N` | **Not supported** | No cumulative spell-casting mana-expenditure threshold trigger exists. | — |
+| **700.15** | "Enters" shorthand for "enters the battlefield" | **Supported** | Supported across trigger, static, and condition parsers. | [`TriggerGrammar.lean`](../../Mtg/Engine/Card/Parser/TriggerGrammar.lean), [`StaticBoardReplRules.lean`](../../Mtg/Engine/Card/Parser/StaticBoardReplRules.lean) |
+| **700.16** | Worthy creatures | **Supported** | `ObjectPred.worthy`, `CardDef.isWorthy`, `TargetDomain.worthyCreatureYouControl`, and Equip Worthy expansion. | [`ObjectPred.worthy`](../../Mtg/Engine/Card/Expr.lean), [`CardDef.isWorthy`](../../Mtg/Engine/Card/CardDef.lean), [`KeywordExpand.lean`](../../Mtg/Engine/Card/KeywordExpand.lean) |
+| **700.17** | Facing a dilemma | **Supported** | `PlayerEvent.facedDilemma`, `PlayerActionTrigger.faceDilemma`, `PlayerMetric.dilemmasFacedThisTurn`, emitted when choosing ≥ 1 mode (skipped on 0 modes). | [`PlayerEvent.facedDilemma`](../../Mtg/Engine/Game/Event/Rules.lean), [`PlayerActionTrigger.faceDilemma`](../../Mtg/Engine/Card/TriggerPattern.lean), [`CastSpell.lean`](../../Mtg/Engine/Game/CastSpell.lean), [`ResolutionChoices/Option.lean`](../../Mtg/Engine/Game/ResolutionChoices/Option.lean) |
+
+---
+
+## 701. Keyword Actions
+
+See [`section-701-keyword-actions.md`](./section-701-keyword-actions.md) for the complete rule-by-rule table covering **CR 701.1–701.72**.
+
+---
+
+## 702. Keyword Abilities
+
+See [`section-702-keyword-abilities.md`](./section-702-keyword-abilities.md) for the complete rule-by-rule table covering **CR 702.1–702.196**.
+
+---
+
+## 703. Turn-Based Actions
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **703.1–703.3** | Automatic stackless turn-based actions before priority | **Supported** | Executed by `stepTurnMachineWith` with `EventCause.turnBased`. | [`TurnBasedAction`](../../Mtg/Engine/Game/Object.lean), [`stepTurnMachineWith`](../../Mtg/Engine/Game/Turns.lean) |
+| **703.4a** | Untap step phasing in/out | **Partial** | `phaseInControlled` phases in active player/team permanents and orphaned departed-controller permanents; automatic phase-out for the *Phasing* keyword is not modeled. | [`Game.phaseInControlled`](../../Mtg/Engine/Game/Phasing.lean), [`Turns.lean`](../../Mtg/Engine/Game/Turns.lean) |
+| **703.4b** | Untap step day/night check | **AST / Reserved** | `TurnBasedAction.dayNightCheck` declared in `Object.lean`, never invoked in `Turns.lean`. | [`TurnBasedAction.dayNightCheck`](../../Mtg/Engine/Game/Object.lean) |
+| **703.4c** | Untap step untapping | **Partial** | `untapStepPermanents` untaps permanents, handles stun/exert/skip-untap; `mayChooseNotToUntap` is not interactively prompted (see CR 502.3). | [`untapStepPermanents`](../../Mtg/Engine/Game/Turns.lean) |
+| **703.4d** | Draw step draw | **Supported** | `Game.draw` with `.turnBased .drawStepDraw`, honoring CR 103.8a–b / 810.6 / CR 616.1 draw replacements. | [`stepTurnMachineWith`](../../Mtg/Engine/Game/Turns.lean), [`Game.draw`](../../Mtg/Engine/Game/Library.lean) |
+| **703.4e** | Archenemy precombat main scheme | **Not supported** | Archenemy is unmodeled. | — |
+| **703.4f** | Precombat main Saga lore counter | **Supported** | `addLoreAfterDrawStep` puts lore counters simultaneously on active-player Sagas. | [`Game.addLoreAfterDrawStep`](../../Mtg/Engine/Game/Triggers.lean), [`Turns.lean`](../../Mtg/Engine/Game/Turns.lean) |
+| **703.4g** | Precombat main roll to visit Attractions | **Not supported** | Attractions are unmodeled. | — |
+| **703.4h** | Beginning of combat choose defending player | **AST / Reserved** | `TurnBasedAction.chooseDefendingPlayer` declared in `Object.lean`, unused because multiplayer uses Attack Multiple Players (CR 802). | [`TurnBasedAction.chooseDefendingPlayer`](../../Mtg/Engine/Game/Object.lean) |
+| **703.4i–m** | Declare attackers, declare blockers, assign & deal combat damage | **Supported** | Driven by `stepTurnMachineWith` and `Combat.lean` / `CombatAssignment.lean`. | [`Combat.lean`](../../Mtg/Engine/Game/Combat.lean), [`CombatAssignment.lean`](../../Mtg/Engine/Game/CombatAssignment.lean) |
+| **703.4n** | Cleanup discard to max hand size | **Partial** | `discardToMaxHandSize` runs discard replacements, **but** auto-discards from the back of the hand instead of prompting the active player (see CR 514.1). | [`Game.discardToMaxHandSize`](../../Mtg/Engine/Game/Turns.lean) |
+| **703.4p** | Cleanup clear damage & end until-EOT effects | **Supported** | `clearEOT` clears damage and expires cleanup-ending effects simultaneously. | [`Game.clearEOT`](../../Mtg/Engine/Game/Turns.lean) |
+| **703.4q** | Empty mana pools at step/phase end | **Supported** | `emptyManaPools` empties pools on step/phase exit (respecting Firebending, `keepUntilEndOfTurn`, and colorless retention). | [`Game.emptyManaPools`](../../Mtg/Engine/Game/Leaving/Permanent.lean) |
+
+---
+
+## 704. State-Based Actions
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **704.1–704.4, 704.7–704.8** | Automatic simultaneous SBA checks & fixpoint before priority, replacement interaction, simultaneous-leave snapshot | **Supported** | `runSingleSbaPassWith` / `finishSbaSweep` / `runSbaFixpointCoreWith` evaluate all candidate sets from a pre-pass snapshot (`preBf`) inside one batch and repeat until fixpoint (CR 704.3 / 704.8). | [`Game.runSingleSbaPassWith`](../../Mtg/Engine/Game/StateBasedActions.lean), [`Game.finishSbaSweep`](../../Mtg/Engine/Game/StateBasedActions.lean), [`Game.runSbaFixpointCoreWith`](../../Mtg/Engine/Game/StateBasedActions.lean) |
+| **704.5a–c** | Player loss: ≤ 0 life, empty-library draw, 10+ poison | **Supported** | Handled in `sbaApplyPlayerLosses` honoring `dontLoseForZeroLife`, `cantLoseGame`, and 2HG team rules. | [`sbaApplyPlayerLosses`](../../Mtg/Engine/Game/StateBasedActions.lean) |
+| **704.5d–e** | Off-battlefield tokens and off-stack/battlefield copies cease to exist | **Supported** | Handled in `.tokensOutside` and `.copiesOutside` stages (preserving CR 723 exiled preparation copies). | [`Game.finishSbaSweep`](../../Mtg/Engine/Game/StateBasedActions.lean) |
+| **704.5f–h** | Creature 0 toughness, lethal damage, deathtouch damage | **Supported** | `0` toughness moves with `.put` (bypasses indestructible/regeneration); lethal and `deathtouchDealtSinceLastSba` destroy with `.destroy`. | [`Game.runSingleSbaPassWith`](../../Mtg/Engine/Game/StateBasedActions.lean), [`Game.deathtouchDealtSinceLastSba`](../../Mtg/Engine/Game/Layers/History.lean) |
+| **704.5i** | Zero-loyalty planeswalker | **Supported** | Moves 0-loyalty planeswalkers to owner's graveyard unless `planeswalkersSurviveZeroLoyalty`. | [`Game.runSingleSbaPassWith`](../../Mtg/Engine/Game/StateBasedActions.lean) |
+| **704.5j** | Legend rule | **Supported** | APNAP `legendRuleGroups` with interactive `Pending.chooseLegend`, respecting `legendRuleOffThisTurn` and `legendRuleExemptForObject`. *(Minor edge note: see CR 201.2a regarding empty-name `""` face-down legendary permanents.)* | [`Game.legendRuleGroups`](../../Mtg/Engine/Game/StateBasedActions.lean), [`Game.finishSbaSweep`](../../Mtg/Engine/Game/StateBasedActions.lean) |
+| **704.5k** | World rule | **AST / Reserved** | `StateBasedAction.worldRule` declared in `Object.lean`, never checked. | [`StateBasedAction.worldRule`](../../Mtg/Engine/Game/Object.lean) |
+| **704.5m** | Illegal or unattached Aura | **Supported** | Checks `auraObjCanEnchant` / `auraObjCanEnchantPlayer` and moves illegal Auras to graveyard. | [`Game.runSingleSbaPassWith`](../../Mtg/Engine/Game/StateBasedActions.lean) |
+| **704.5n** | Illegal Equipment or Fortification | **Partial** | Unattaches illegal Equipment (including protection); Fortifications are not modeled. | [`Game.runSingleSbaPassWith`](../../Mtg/Engine/Game/StateBasedActions.lean) |
+| **704.5p** | Attached battle, creature, or non-Aura/non-Equipment | **Supported** | Unattaches attached creatures, battles, and non-Aura/non-Equipment permanents. | [`Game.runSingleSbaPassWith`](../../Mtg/Engine/Game/StateBasedActions.lean) |
+| **704.5q** | `+1/+1` and `-1/-1` counter annihilation | **Supported** | Removes matched pairs via `.counterAnnihilation` (`recordRemoveCountersMulti`). | [`Game.finishSbaSweep`](../../Mtg/Engine/Game/StateBasedActions.lean), [`recordRemoveCountersMulti`](../../Mtg/Engine/Game/Leaving/Permanent.lean) |
+| **704.5r** | Permanent counter-limit SBA | **AST / Reserved** | `StateBasedAction.counterLimit` declared in `Object.lean`, never checked. | [`StateBasedAction.counterLimit`](../../Mtg/Engine/Game/Object.lean) |
+| **704.5s** | Final-chapter Saga sacrifice | **Supported** | Checks `finalChapterNumber` and `sagaChapterPending` before sacrificing. | [`Game.runSingleSbaPassWith`](../../Mtg/Engine/Game/StateBasedActions.lean), [`Game.sagaChapterPending`](../../Mtg/Engine/Game/Layers/CombatQueries.lean) |
+| **704.5t–y** | Dungeon completion (t), Space sculptor (u), Battle/Siege SBAs (v–y) | **AST / Reserved** | `StateBasedAction.{dungeonCompleted,spaceSculptor,siegeCompleted,zeroDefenseBattle,illegalBattleProtector}` declared in `Object.lean`, never checked. | [`StateBasedAction`](../../Mtg/Engine/Game/Object.lean) |
+| **704.5z** | Role Aura limit per controller per permanent | **Supported** | `supersededRoles` keeps only the latest-timestamp Role per controller on a permanent. *(Minor attribution quirk: appended to `illegalAuras` so it logs `StateBasedAction.illegalAura` rather than `StateBasedAction.roleLimit`.)* | [`Game.runSingleSbaPassWith`](../../Mtg/Engine/Game/StateBasedActions.lean), [`StateBasedAction.roleLimit`](../../Mtg/Engine/Game/Object.lean) |
+| **704.5aa** | Start your engines! speed initialization | **Supported** | `sbaApplyStartYourEngines` sets speed to 1 when a player controls a permanent with Start your engines! and has no speed. | [`sbaApplyStartYourEngines`](../../Mtg/Engine/Game/StateBasedActions.lean) |
+| **704.6a–b** | Two-Headed Giant ≤ 0 team life & 15+ team poison | **Supported** | Enforced in `sbaApplyPlayerLosses` (`poisonThreshold := 10 + 5 * (team.size - 1)`). | [`sbaApplyPlayerLosses`](../../Mtg/Engine/Game/StateBasedActions.lean) |
+| **704.6c–f** | Commander 21 damage (c), Commander graveyard/exile return (d), Archenemy scheme (e), Planechase phenomenon (f) | **Not supported** | Not implemented in `StateBasedActions.lean` (see CR 901, 903, 904). | — |
+
+---
+
+## 705. Flipping a Coin
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **705.1–705.3** | Flipping a coin, calling/winning a flip, reroll/ignore replacements | **Partial** | `PlayerOp.flipCoin` and `execFlipCoinLoopStep` resolve flips via `Pending.resolveRandom (.chooseIndex 2)` (`Rng` or `--norandom`) and bind `StepOutcome.{headsCount,succeeded}`. **Gaps**: does not emit `GameEvent.randomAction`, has no explicit player heads/tails call step, no dedicated win/lose-a-flip trigger, and no CR 705.3 flip replacement/reroll effects (*Krark's Thumb*). | [`PlayerOp.flipCoin`](../../Mtg/Engine/Card/AbilityTypes.lean), [`execFlipCoinLoopStep`](../../Mtg/Engine/Game/Interpreter/Player.lean), [`Decisions.lean`](../../Mtg/Engine/Game/Decisions.lean) |
+
+---
+
+## 706. Rolling a Die
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **706.1–706.8** | Rolling dice, modifiers, ignoring lowest/highest, result tables, planar die | **Partial** | `PlayerOp.rollDie` and `execRollDieLoopStep` roll `1..sides` (and multi-die odd/even rolls like *Clown Car*) via `Pending.resolveRandom (.chooseIndex effSides)`, binding `StepOutcome.{dieResult,oddCount,evenCount}`. **Gaps**: does not emit `GameEvent.randomAction`, no die-roll modifiers or ignore-lowest/highest (706.2, 706.6), no result tables (706.3), no die-roll triggers, and no planar die (706.7). | [`PlayerOp.rollDie`](../../Mtg/Engine/Card/AbilityTypes.lean), [`execRollDieLoopStep`](../../Mtg/Engine/Game/Interpreter/Player.lean), [`Decisions.lean`](../../Mtg/Engine/Game/Decisions.lean) |
+
+---
+
+## 707. Copying Objects
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **707.1–707.9** | Copiable values, copy chains, face-down copy, enters-as-copy, copy modifications/exceptions | **Partial** | Layer 1a `evalLayer1CopyChain`, `asEntersMayCopy` (`EtbReplacements.lean`), `CopyModification` (`applyCopyModification` in `LkiHelpers.lean`, `finalizeCopyTokenPrinted` in `Tokens.lean`) handle copy chains, P/T overrides stripping P/T CDAs (707.9d), added/removed characteristics and abilities, and copying face-down permanents as 2/2s. **Gaps**: `asEntersMayCopy` supports `.indefinite` and `.untilEndOfTurn` durations; merged/prototype/sticker copiable values are unmodeled. | [`evalLayer1CopyChain`](../../Mtg/Engine/Game/Layers/Layer13.lean), [`Game.applyCopyModification`](../../Mtg/Engine/Game/Layers/LkiHelpers.lean), [`Game.applyEtbReplacements`](../../Mtg/Engine/Game/EtbReplacements.lean), [`Tokens.lean`](../../Mtg/Engine/Game/Tokens.lean) |
+| **707.10** (707.10a–g) | Copying spells and abilities on the stack (incl. retargeting & permanent spell copies becoming tokens) | **Supported** | `copyStackSpellWithId` / `copySingleStackOrCardCollecting` / `StackObjectEvent.copied` preserve modes, targets, `{X}`, divisions, and skipped slots; `ResolutionChoice.retargetStackObjects` supports optional retargeting (707.10c); permanent spell copies become tokens on entry (707.10f). | [`copyStackSpellWithId`](../../Mtg/Engine/Game/ResolutionEffects.lean), [`Interpreter/Stack.lean`](../../Mtg/Engine/Game/Interpreter/Stack.lean), [`StackObjectEvent.copied`](../../Mtg/Engine/Game/Event/Rules.lean), [`Entering.lean`](../../Mtg/Engine/Game/Entering.lean) |
+| **707.11–707.13** | Copying cards in non-stack zones and creating named card copies outside the game | **Supported** | `copySingleStackOrCardCollecting` / `finishCopyAndCastCopies` copy exiled/graveyard/library cards to cast (707.12); `NamedCopyCard` + `StackOp.createNamedCopyAndMayCast` support *Garth One-Eye* (707.13). | [`Interpreter/Stack.lean`](../../Mtg/Engine/Game/Interpreter/Stack.lean), [`NamedCopyCard`](../../Mtg/Engine/Card/AbilityTypes.lean), [`NamedCopyCard.toCardDef`](../../Mtg/Engine/Card/NamedCards.lean) |
+| **707.14** | Copying a card from a noted card name (*Magar of the Magic Strings*) | **Not supported** | Not modeled. | — |
+
+---
+
+## 708. Face-Down Spells and Permanents
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **708.1–708.8, 708.10–708.12** | 2/2 colorless nameless characteristics, Morph/Manifest entry & casting, turning face up special action | **Partial** | `isFaceDownMasked`, `copiableValues`, `objectManaValue` mask battlefield/stack face-down objects as 2/2 nameless colorless MV-0 creatures; Morph face-down cast, Manifest entry, and CR 116.2b turn-face-up special actions work. **Gaps**: (1) `turnPermanentFaceUp` does not prevent an effect from turning a manifested instant/sorcery face up (only the Manifest special action in `Activation.lean` checks creature type); (2) no turn-face-down `PermanentOp` instruction (only reducer `PermanentEvent.turnedFaceDown`); (3) no Disguise/Cloak ward-granting face-down statuses. | [`Game.isFaceDownMasked`](../../Mtg/Engine/Game/Layers/Layer13.lean), [`Game.canCastMorphFaceDown`](../../Mtg/Engine/Game/Casting.lean), [`Game.turnPermanentFaceUp`](../../Mtg/Engine/Game/Casting/Completion.lean), [`Activation.lean`](../../Mtg/Engine/Game/Activation.lean) |
+| **708.9** | Revealing face-down permanents/spells when leaving battlefield/stack or at game end | **Not supported** | No automatic `PlayerEvent.revealed` event is emitted when a face-down permanent or spell leaves play or when the game ends. | [`Movement.lean`](../../Mtg/Engine/Game/Movement.lean), [`State/ZoneReducers.lean`](../../Mtg/Engine/Game/State/ZoneReducers.lean) |
+
+---
+
+## 709. Split Cards
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **709.1–709.5** | Split cards, Fuse, Aftermath, Rooms (`unlockDoor`) | **AST / Reserved** | Only unused `SpecialActionKind.unlockDoor` and `CardSubtype.room` exist; no two-half split-card AST, combined MV, or Room door state exists. | [`SpecialActionKind.unlockDoor`](../../Mtg/Engine/Game/Object.lean), [`enchantmentTypes`](../../Mtg/Engine/TypeLine.lean) |
+
+---
+
+## 710. Flip Cards
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **710.1–710.5** | Kamigawa flip cards and flipped status | **Not supported** | No flip-half representation on `CardDef` or `flipped` status on `Status`. | — |
+
+---
+
+## 711. Leveler Cards
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **711.1–711.7** | Leveler striated text boxes and level counters | **Not supported** | No leveler striation parser or layer evaluation (CR 722 Station striations are modeled separately). | — |
+
+---
+
+## 712. Double-Faced Cards
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **712.1–712.5, 712.7, 712.10–712.16** | DFC structure, TDFC transformation, entering back face up, instant/sorcery entry/transform bans, face-down rules, same-object persistence, choosing either face name | **Partial** | `CardDef.otherFace`, `splitBackFace` (`//`), `Status.transformed`, `PermanentEvent.transformed`, `ReplacementEffectKind.entersBackFaceUp`, instant/sorcery DFC entry/transform blocks, face-down non-transformation, front-face reversion on leave, and `choosableNames` work. **Gaps**: (1) `Game.cantTransform` is defined as `o.status.transformed`, blocking back-to-front transformation (see CR 701.27); (2) no explicit MDFC vs. TDFC discriminator on `CardDef` (so MDFCs are not blocked from transforming by `transformPermanent`); (3) melded DFCs (CR 713) are unmodeled. | [`CardDef.otherFace`](../../Mtg/Engine/Card/CardDef.lean), [`splitBackFace`](../../Mtg/Engine/Card/Parser/FrameSplit.lean), [`Game.transformPermanent`](../../Mtg/Engine/Game/ResolutionHelpers.lean), [`Game.cantTransform`](../../Mtg/Engine/Game/Layers/EffectQueries.lean), [`EtbReplacements.lean`](../../Mtg/Engine/Game/EtbReplacements.lean) |
+| **712.6** (712.6a–e) | Characteristics of front/back faces by zone (incl. TDFC back-face MV = front face's MV) | **Partial** | Front/back printed characteristics swap correctly via `printed` ↔ `otherFace`. **Gap (712.6d)**: `Game.objectManaValue` and `snapshotManaValue` read `(g.copiableValues o).manaCost` directly, returning `0` for a transformed TDFC instead of using the front face's mana cost. | [`Game.objectManaValue`](../../Mtg/Engine/Game/Layers/LkiHelpers.lean), [`Game.snapshot`](../../Mtg/Engine/Game/Layers/Snapshot.lean) |
+| **712.8–712.9** (712.8a–d) | Casting MDFC/transformed back faces & playing MDFC land back faces | **Partial** | Casting MDFC spell back faces with non-empty mana costs (`modalBackFaceCardDef?`, `canCastBackFace`, `Action.castBackFace`) is supported. **Gaps**: playing an MDFC back face as a land (712.9) is not supported (`playLandWith` checks front face only); `{0}`/no-cost spell back faces are not detected by `modalBackFaceCardDef?`. | [`Game.canCastBackFace`](../../Mtg/Engine/Game/Casting.lean), [`CastSpell.lean`](../../Mtg/Engine/Game/CastSpell.lean), [`Game.playLandWith`](../../Mtg/Engine/Game/LandsAndMana.lean) |
+
+---
+
+## 713. Meld Cards
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **713.1–713.9** | Meld pairs and melded back-face permanents | **Not supported** | No meld AST, parser, or two-card permanent representation. | — |
+
+---
+
+## 714. Substitute Cards
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **714.1–714.5** | Physical checklist/substitute helper cards | **N/A** | Tabletop opaque-sleeve helper cards; not applicable to a digital engine. | — |
+
+---
+
+## 715. Saga Cards
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **715.1–715.4** | Saga chapter symbols, lore counters on ETB and precombat main, Layer 6 dynamic chapters, final-chapter sacrifice SBA | **Partial** | Full Saga lifecycle supported across `ParagraphClass.lean`, `TriggeredAbility.sagaChapters`, `entersWithSagaLore` (715.3a), `addLoreAfterDrawStep` (715.3c), Layer 6 `finalChapterNumber` (715.2d), `sagaChapterPending`, and CR 704.5s sacrifice SBA (715.4). **Gap**: Read Ahead (CR 702.155) is not modeled. | [`TriggeredAbility.sagaChapters`](../../Mtg/Engine/Card/TriggeredAbility.lean), [`Game.finalChapterNumber`](../../Mtg/Engine/Game/Layers/Layer56.lean), [`Game.addLoreAfterDrawStep`](../../Mtg/Engine/Game/Triggers.lean), [`EtbReplacements.lean`](../../Mtg/Engine/Game/EtbReplacements.lean), [`StateBasedActions.lean`](../../Mtg/Engine/Game/StateBasedActions.lean) |
+
+---
+
+## 716. Adventurer Cards
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **716.1–716.5** | Adventure inset face, casting as Adventure, exiling to cast creature, normal characteristics off stack, choosing Adventure name | **Supported** | Full support via `SubFaceKind.adventure`, `splitAdventure` (`//ADV//`), `canCastAdventure`, `resolveAdventureSpell`, `PlayPermission.fromAdventure`, `CardDef.choosableNames`, and copy-cease handling. | [`SubFaceKind.adventure`](../../Mtg/Engine/Card/CardDef.lean), [`splitAdventure`](../../Mtg/Engine/Card/Parser/FrameSplit.lean), [`Game.canCastAdventure`](../../Mtg/Engine/Game/Casting.lean), [`Game.resolveAdventureSpell`](../../Mtg/Engine/Game/Entering.lean), [`PlayPermissions.lean`](../../Mtg/Engine/Game/Layers/PlayPermissions.lean) |
+
+---
+
+## 717. Class Cards
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **717.1–717.4** | Class level bars, level tracking, level-up activated abilities | **Not supported** | Only `CardSubtype.«class»` exists in `TypeLine.lean`. | [`enchantmentTypes`](../../Mtg/Engine/TypeLine.lean) |
+
+---
+
+## 718. Attraction Cards
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **718.1–718.6** | Attraction deck, lit-up numbers, open/visit mechanics | **Not supported** | Only `CardSubtype.attraction` exists in `TypeLine.lean`; listed as a non-goal in [`architecture.md`](../architecture.md#non-goals-unmodeled-cr-subsystems). | [`artifactTypes`](../../Mtg/Engine/TypeLine.lean) |
+
+---
+
+## 719. Prototype Cards
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **719.1–719.5** | Prototype alternative cost/color/P/T box | **Not supported** | No prototype sub-box AST, parser, or runtime state. | — |
+
+---
+
+## 720. Case Cards
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **720.1–720.3** (720.3a–c) | Case frame, `To solve —` end-step trigger, `Solved —` designation & abilities | **Partial** | `CardSubtype.«case»`, `PermanentDesignation.solved`, `Status.solved`, `MechanicLabel.toSolve` (end-step intervening-if trigger setting `.solved`), and `Solved —` **static abilities** (`StaticGrammar.lean`) are supported. **Gap (720.3c / 702.169a)**: `parseActivatedAbilityComp` and `parseTriggeredAbilityComp` in `AbilityGrammar.lean` do not gate `Solved —` activated or triggered abilities on `Status.solved`. | [`PermanentDesignation.solved`](../../Mtg/Engine/Card/Primitives.lean), [`Status.solved`](../../Mtg/Engine/Game/Status.lean), [`StaticGrammar.lean`](../../Mtg/Engine/Card/Parser/StaticGrammar.lean), [`AbilityGrammar.lean`](../../Mtg/Engine/Card/Parser/AbilityGrammar.lean) |
+
+---
+
+## 721. Omen Cards
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **721.1–721.5** | Omen inset sub-face & shuffle-on-resolution | **Not supported** | Only `CardSubtype.omen` exists in `TypeLine.lean`; no Omen constructor in `SubFaceKind` and no shuffle-on-resolve behavior. | [`spellTypes`](../../Mtg/Engine/TypeLine.lean) |
+
+---
+
+## 722. Station Cards
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **722.1–722.4** | Station striated boxes, charge-counter thresholds adding Creature type, abilities, and base P/T | **Supported** | Full support for `SimpleKeyword.station`, `ActivatedAbility.stationAbility`, `parseStationStriationStatic?` (`N+ \| [P/T] ...`), Layer 4 `.creature` addition, Layer 6 ability grants, Layer 7b base P/T, and `crewStationPowerMultiplier`. | [`ActivatedAbility.stationAbility`](../../Mtg/Engine/Card/ActivatedAbility.lean), [`parseStationStriationStatic?`](../../Mtg/Engine/Card/Parser/StaticGrammar.lean), [`StaticAbility.isStationStriationMod`](../../Mtg/Engine/Card/StaticAbility.lean), [`Layers/Layer7.lean`](../../Mtg/Engine/Game/Layers/Layer7.lean) |
+
+---
+
+## 723. Preparation Cards
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **723.1–723.5** | Prepare sub-face (`//PREP//`), `prepared` designation, exiled preparation copies, casting & unpreparing | **Supported** | Full support across `SubFaceKind.prepare`, `splitPrepare`, `PermanentDesignation.prepared`, `Status.prepared`, `createPreparedCopy` / `ensurePreparedCopy`, `becomePrepared` / `unprepare`, CR 704.5e exemption for exiled prepared copies, and token-copy handling. | [`SubFaceKind.prepare`](../../Mtg/Engine/Card/CardDef.lean), [`splitPrepare`](../../Mtg/Engine/Card/Parser/FrameSplit.lean), [`createPreparedCopy`](../../Mtg/Engine/Game/Allocation.lean), [`Game.becomePrepared`](../../Mtg/Engine/Game/Movement.lean), [`StateBasedActions.lean`](../../Mtg/Engine/Game/StateBasedActions.lean) |
+
+---
+
+## 724. Controlling Another Player
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **724.1–724.9** | Turn-long and limited-duration player control (*Opposition Agent*), visibility, choices, concession prohibition | **Partial** | **Supported**: `PlayerRule.controlsPlayer`, `setPlayerControl`, `hasTurnAfterBegunSince` next-turn expiry, `controllingPlayerOf?` (latest-wins + 2HG teammate propagation), `decidesFor`, `canSeeAs`, `visibleHand`, `canConcedeAs` (724.6 concession stays with controlled player), `searchControllerOverride?` (*Opposition Agent*, 724.2), `canSeeSearch`, and departure expiry. **Gaps**: (1) `Demo/Render.lean` `canSeeZoneFaces` and `canSeeScry` check `viewer == p` without consulting `controllingPlayerOf?` (724.4 UI gap); (2) `canChooseOutsideGame` (724.5b) is not enforced inside `.outsideTheGame` resolution in `Interpreter/Player.lean`. | [`PlayerRule.controlsPlayer`](../../Mtg/Engine/Game/Event/Specs.lean), [`Game.controllingPlayerOf?`](../../Mtg/Engine/Game/Layers/ReplacementLoop.lean), [`Game.canConcedeAs`](../../Mtg/Engine/Game/Layers/ReplacementLoop.lean), [`Game.canChooseOutsideGame`](../../Mtg/Engine/Game/Layers/ReplacementLoop.lean), [`LibrarySearch.lean`](../../Mtg/Engine/Game/LibrarySearch.lean), [`Mtg/Demo/Render.lean`](../../Mtg/Demo/Render.lean) |
+
+---
+
+## 725. Ending Turns and Phases
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **725.1** (725.1a–f) | Ending the turn | **Supported** | `execTurn` / `endTurnContinue` clear waiting triggers and remaining resolution frames, exile the stack, run SBAs, remove from combat, expire phase/step/until-EOC effects, empty mana pools, and jump to `.cleanup`. | [`TurnOp.endTurn`](../../Mtg/Engine/Card/AbilityTypes.lean), [`Interpreter/DamageLife.lean`](../../Mtg/Engine/Game/Interpreter/DamageLife.lean) |
+| **725.2** (725.2a–g) | Ending the combat phase | **Supported** | Four-stage pause-safe `endCombatPhaseContinue` (`EndCombatPhaseStage`: `exileStack` → `afterSba` → `afterCombatExpiry` → `afterPhaseBegin`), no-oping outside combat (725.2g). | [`TurnOp.endPhase`](../../Mtg/Engine/Card/AbilityTypes.lean), [`EndCombatPhaseStage`](../../Mtg/Engine/Game/Event/InterpFrames.lean), [`endCombatPhaseContinue`](../../Mtg/Engine/Game/Interpreter/DamageLife.lean) |
+
+---
+
+## 726. The Monarch
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **726.1–726.5** | Monarch designation, end-step draw & combat-damage takeover triggers, succession on leave | **Supported** | `Player.isMonarch`, `PlayerEvent.becameMonarch`, both CR 726.2 inherent triggers (`matchBuiltinAndDelayedTriggers`), CR 726.4 leave-game succession (`playerLeavesGameCoreWith`), and Monarch-triggered linked-exile return (`returnExiledOnOpponentMonarchLoop`). | [`Player.isMonarch`](../../Mtg/Engine/Game/Player.lean), [`PlayerEvent.becameMonarch`](../../Mtg/Engine/Game/Event/Rules.lean), [`TriggerMatch/Match.lean`](../../Mtg/Engine/Game/TriggerMatch/Match.lean), [`Leaving/PlayerLeave.lean`](../../Mtg/Engine/Game/Leaving/PlayerLeave.lean) |
+
+---
+
+## 727. The Initiative
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **727.1–727.5** | The Initiative designation and Undercity dungeon progression | **Not supported** | Intentionally unmodeled (see [`architecture.md`](../architecture.md#non-goals-unmodeled-cr-subsystems)). | — |
+
+---
+
+## 728. Restarting the Game
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **728.1–728.7** | Restarting the game (*Karn Liberated*) | **Not supported** | No game-restart mechanism exists. | — |
+
+---
+
+## 729. Rad Counters
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **729.1** | Rad counters and precombat-main mill/life-loss trigger | **Not supported** | Not present in `CounterKind` or turn triggers. | — |
+
+---
+
+## 730. Subgames
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **730.1–730.6** | *Shahrazad*-style nested subgames | **Not supported** | No nested subgame stack exists. | — |
+
+---
+
+## 731. Merging with Permanents
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **731.1–731.3** | Mutate merged-permanent stacks | **Not supported** | No merged-permanent component stack or Layer 1a merge evaluation exists. | — |
+
+---
+
+## 732. Day and Night
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **732.1–732.2** | Day/night game designation & automatic untap-step transitions | **AST / Reserved** | `CoreGameState.isNight`, `Condition.isNight`, `TurnEvent.dayNightChanged`, `TurnBasedAction.dayNightCheck`, and daybound ETB inspection exist, but automatic day/night initialization, untap-step 0/2-spell transitions, and automatic daybound/nightbound transformations are intentionally unmodeled (see [`architecture.md`](../architecture.md#non-goals-unmodeled-cr-subsystems)). | [`CoreGameState.isNight`](../../Mtg/Engine/Game/State/Core.lean), [`Condition.isNight`](../../Mtg/Engine/Card/Expr.lean), [`TurnEvent.dayNightChanged`](../../Mtg/Engine/Game/Event/Rules.lean), [`TurnBasedAction.dayNightCheck`](../../Mtg/Engine/Game/Object.lean) |
+
+---
+
+## 733. Taking Shortcuts
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **733.1–733.6** | Rules-level loop shortcut proposals and interruption points | **Not supported** | `Mtg/Demo/Shortcuts.lean` (`applyPassUntil`, `shouldAutoPass`) provides console UI pass-until convenience commands that expand to primitive passes; rules-level `N`-iteration action-loop shortcut negotiation and general mandatory-loop detection (733.4) are not modeled. | [`Mtg/Demo/Shortcuts.lean`](../../Mtg/Demo/Shortcuts.lean) |
+
+---
+
+## 734. Handling Illegal Actions
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **734.1–734.2** | Reversing illegal proposals while preserving irreversible library/randomness/departure events | **Supported** | Delimited `ProposalCheckpoint` / `TaskFrame.proposalScope` capture and reversal (`restoreProposalCheckpoint`, `reverseToProposalCheckpointCore?With`, `ProposalReversal/{Remap,ControlCleanup,Replay}.lean`) unwind illegal casts, activations, and face-up proposals while replaying whole irreversible CR 734.1 mana abilities, upstream dependencies, and mid-proposal player departures. | [`ProposalCheckpoint`](../../Mtg/Engine/Game/State/Core.lean), [`restoreProposalCheckpoint`](../../Mtg/Engine/Game/Layers/ProposalCheckpoint.lean), [`ProposalReversal.lean`](../../Mtg/Engine/Game/ProposalReversal.lean), [`ProposalReversal/Remap.lean`](../../Mtg/Engine/Game/ProposalReversal/Remap.lean), [`ProposalReversal/Replay.lean`](../../Mtg/Engine/Game/ProposalReversal/Replay.lean), [`ProposalReversal/ControlCleanup.lean`](../../Mtg/Engine/Game/ProposalReversal/ControlCleanup.lean) |

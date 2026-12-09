@@ -1,0 +1,149 @@
+# Comprehensive Rules Support — Section 5: Turn Structure (CR 500–514)
+
+Rule-by-rule support audit for **Section 5: Turn Structure** of the *Magic: The Gathering* Comprehensive Rules **effective 6 November 2026** (pinned in [`Rules.effectiveDate`](../../Mtg/Engine/Rules.lean)).
+
+See [`comprehensive-rules.md`](../comprehensive-rules.md) for the support-status legend, full section index, and cross-cutting gap summary.
+
+---
+
+## 500. General
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **500.1–500.3, 500.6, 500.12** | Five phases, twelve steps, priority/non-priority progression, step-begin triggers, no events between steps | **Supported** | `Phase` (`.beginning`, `.precombatMain`, `.combat`, `.postcombatMain`, `.ending`) and `Step` (`untap` through `cleanup`) advance through `TurnMachineState` and `stepTurnMachineWith` with step-begin triggers and atomic transitions. | [`Phase`](../../Mtg/Engine/Turn.lean), [`Step`](../../Mtg/Engine/Turn.lean), [`TurnMachineState`](../../Mtg/Engine/Game/Event/Tasks.lean), [`stepTurnMachineWith`](../../Mtg/Engine/Game/Turns.lean), [`Game.pass`](../../Mtg/Engine/Game/PriorityActions.lean) |
+| **500.4–500.5** (500.5a–b) | Step/phase begin/end effect expiry & unspent mana emptying | **Supported** | `expireAtStepBegin` / `expireAtPhaseBegin` / `expireAtStepEnd` / `expireAtPhaseEnd` expire durations; `emptyManaPools` empties pools on step/phase exit respecting `keepUntilEndOfTurn`, `keepUntilEndOfCombat`, and `unspentManaBecomesColorless`. | [`Turns.lean`](../../Mtg/Engine/Game/Turns.lean), [`Game.emptyManaPools`](../../Mtg/Engine/Game/Leaving/Permanent.lean) |
+| **500.7** | Extra turns | **Supported** | LIFO `CoreGameState.extraTurns` (`QueuedExtraTurn`), 2HG shared extra turns, departed-player skipping (CR 800.4k/m), and optional turn-scoped rules. | [`TurnEvent.extraTurnAdded`](../../Mtg/Engine/Game/Event/Rules.lean), [`QueuedExtraTurn`](../../Mtg/Engine/Game/Event/Rules.lean), [`prepareStartNextTurn`](../../Mtg/Engine/Game/Turns.lean), [`stepContinueStartNextTurn`](../../Mtg/Engine/Game/Turns.lean) |
+| **500.8** | Additional phases | **Partial** | Extra combat phases (and optional paired postcombat main phase + `untapAttackedAtStart`) are supported via `TurnEvent.extraPhaseAdded`. **Gap**: non-combat extra phases (e.g., extra beginning, ending, or standalone main phases) are ignored in `applyTurnExtraAndDayNightEvent`. | [`TurnEvent.extraPhaseAdded`](../../Mtg/Engine/Game/Event/Rules.lean), [`applyTurnExtraAndDayNightEvent`](../../Mtg/Engine/Game/Layers/ApplyChange.lean), [`Game.nextStepIsExtraCombat`](../../Mtg/Engine/Game/Layers/CombatQueries.lean) |
+| **500.9–500.10** (500.10a) | Additional steps (and steps added after a phase) | **Partial** | `StepAnchor.afterCurrent` extra steps (`TurnEvent.extraStepAdded`, `pendingExtraSteps`) support extra combat damage steps (first/double strike) and extra upkeep steps. **Gaps**: non-`.afterCurrent` anchors and CR 500.10 phase creation for a step added after a phase are not modeled. | [`StepAnchor`](../../Mtg/Engine/Turn.lean), [`TurnEvent.extraStepAdded`](../../Mtg/Engine/Game/Event/Rules.lean), [`Turns.lean`](../../Mtg/Engine/Game/Turns.lean) |
+| **500.11** | Skipping steps, phases, or turns | **Partial** | Skipping full turns (`Player.skippedTurns`) and skipping the draw step (`skipsFirstDraw`, `skipsStepByRule .draw`) are supported. **Gap**: although `StaticPlayerRule.skipStep` accepts any `Step`, `stepTurnMachineWith` checks `skipsStepByRule` only for `.draw`, not for untap, upkeep, combat, main, end, or full phases. | [`Player.skippedTurns`](../../Mtg/Engine/Game/Player.lean), [`Game.skipsFirstDraw`](../../Mtg/Engine/Game/Timing.lean), [`stepTurnMachineWith`](../../Mtg/Engine/Game/Turns.lean), [`StaticPlayerRule.skipStep`](../../Mtg/Engine/Card/AbilityTypes.lean) |
+
+---
+
+## 501. Beginning Phase
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **501.1** | Untap, upkeep, and draw steps | **Supported** | `Phase.beginning` sequences `Step.untap` → `Step.upkeep` → `Step.draw`. | [`Phase`](../../Mtg/Engine/Turn.lean), [`stepTurnMachineWith`](../../Mtg/Engine/Game/Turns.lean) |
+
+---
+
+## 502. Untap Step
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **502.1** | Phasing in and phasing out | **Partial** | `Game.phaseInControlled` phases in phased-out permanents controlled by the active player/team (and orphaned departed-controller permanents per CR 702.26m–n), respecting `cantPhaseIn` and indirectly co-phased attachments. **Gap**: permanents with the *Phasing* keyword (CR 702.26a) do not automatically phase out during the untap step (phasing out is effect-driven only). | [`Game.phaseInControlled`](../../Mtg/Engine/Game/Phasing.lean), [`stepTurnMachineWith`](../../Mtg/Engine/Game/Turns.lean) |
+| **502.2** | Day/night check | **AST / Reserved** | `TurnBasedAction.dayNightCheck` and `TurnEvent.dayNightChanged` exist as reserved slots but are never run in `Turns.lean` (see CR 732). | [`TurnBasedAction.dayNightCheck`](../../Mtg/Engine/Game/Object.lean), [`TurnEvent.dayNightChanged`](../../Mtg/Engine/Game/Event/Rules.lean) |
+| **502.3** | Untapping active player's permanents | **Partial** | `untapStepPermanents` untaps active player's tapped permanents (plus `untapsDuringOtherUntapStep` like *Unwinding Clock*), honoring `hostSkipsUntapStep`, `hostCantBecomeUntapped`, exert (`exertedUntilNextUntapOf` + `exertCleared`), `.untilControllersNextUntap` expiry, and stun-counter replacements (CR 122.1d). **Gap**: `StaticGameRule.mayChooseNotToUntap` / `Game.mayChooseNotToUntap` is not consulted in `untapStepPermanents` (no interactive prompt to keep a permanent tapped). | [`untapStepPermanents`](../../Mtg/Engine/Game/Turns.lean), [`Game.mayChooseNotToUntap`](../../Mtg/Engine/Game/Layers/CombatQueries.lean), [`Pumps.lean`](../../Mtg/Engine/Game/Pumps.lean) |
+| **502.4** | No player receives priority during untap step | **Supported** | `Step.playersReceivePriority .untap = false`; `Turns.lean` transitions straight from `.untap` into `.upkeep`. | [`Step.playersReceivePriority`](../../Mtg/Engine/Turn.lean), [`stepTurnMachineWith`](../../Mtg/Engine/Game/Turns.lean) |
+
+---
+
+## 503. Upkeep Step
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **503.1–503.2** | Upkeep triggers and priority | **Supported** | `Step.upkeep` fires beginning-of-upkeep triggers and delayed triggers, then grants active player priority. | [`Step.upkeep`](../../Mtg/Engine/Turn.lean), [`stepTurnMachineWith`](../../Mtg/Engine/Game/Turns.lean), [`Triggers.lean`](../../Mtg/Engine/Game/Triggers.lean) |
+
+---
+
+## 504. Draw Step
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **504.1–504.2** | Turn-based draw, draw replacements, priority | **Supported** | `Step.draw` draws via `Game.draw` (`.turnBased .drawStepDraw`, honoring CR 616.1 draw replacements and Miracle), skips cleanly under CR 103.8a–b / 810.6 / `skipsStepByRule .draw`, then fires draw-step triggers and grants priority. | [`stepTurnMachineWith`](../../Mtg/Engine/Game/Turns.lean), [`Game.draw`](../../Mtg/Engine/Game/Library.lean), [`Game.skipsFirstDraw`](../../Mtg/Engine/Game/Timing.lean) |
+
+---
+
+## 505. Main Phase
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **505.1–505.2, 505.6** (505.1a–b, 505.6a–b) | Precombat/postcombat main phases, sorcery-speed & land plays, priority | **Supported** | `Step.precombatMain` and `Step.postcombatMain` (`Step.isMainPhase`) govern sorcery-speed spells/abilities (`asSorcery?`) and land plays (`canPlayLand`). | [`Step.isMainPhase`](../../Mtg/Engine/Turn.lean), [`Game.asSorcery?`](../../Mtg/Engine/Game/Timing.lean), [`Game.canPlayLand`](../../Mtg/Engine/Game/Timing.lean) |
+| **505.3** | Archenemy scheme turn-based action | **Not supported** | Archenemy (CR 904) is unmodeled. | — |
+| **505.4** | Precombat main Saga lore counter | **Supported** | `addLoreAfterDrawStep` puts a lore counter simultaneously on each active-player Saga during `.precombatMain` with CR 616.1 pause safety. | [`Game.addLoreAfterDrawStep`](../../Mtg/Engine/Game/Triggers.lean), [`stepTurnMachineWith`](../../Mtg/Engine/Game/Turns.lean) |
+| **505.5** | Precombat main Attraction roll | **Not supported** | Attractions (CR 718) are unmodeled. | — |
+
+---
+
+## 506. Combat Phase
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **506.1** | Five combat steps | **Supported** | `beginningOfCombat`, `declareAttackers`, `declareBlockers`, `combatDamage`, `endOfCombat`. | [`Step`](../../Mtg/Engine/Turn.lean), [`stepTurnMachineWith`](../../Mtg/Engine/Game/Turns.lean) |
+| **506.2–506.3** (506.2a–b, 506.3a–g) | Attacking/defending players, legal attack targets (players, planeswalkers, battles), reselection | **Partial** | Attacking players and planeswalkers (`AttackTarget.player`, `AttackTarget.planeswalker`), multiplayer defending-player queries (`defendingPlayers`, `defendingPlayerOf`), and attack-target reselection (`PermanentOp.reselectAttackTarget`, `legalReselectAttackTargets`) are supported. **Gaps**: Battles (`AttackTarget.battle`) cannot be declared as attack targets in `declareAttackersWith`; multiplayer always uses Attack Multiple Players (CR 802) rather than a 507.1 single defending player choice. | [`AttackTarget`](../../Mtg/Engine/Game/Status.lean), [`Game.declareAttackersWith`](../../Mtg/Engine/Game/Combat.lean), [`Game.defendingPlayers`](../../Mtg/Engine/Game/Layers/LkiHelpers.lean), [`Game.legalReselectAttackTargets`](../../Mtg/Engine/Game/Leaving/Permanent.lean) |
+| **506.4** (506.4a–e) | Removal from combat | **Supported** | Triggered on leaving battlefield, changing controller, ceasing to be a creature (`closeBatchNonCreatureCombat`), phasing out, regeneration, and departed defending player/planeswalker (`hasLiveAttackDestination`). | [`Game.removeFromCombat`](../../Mtg/Engine/Game/TriggerMatch/Batch.lean), [`Expiry/Core.lean`](../../Mtg/Engine/Game/Expiry/Core.lean), [`hasLiveAttackDestination`](../../Mtg/Engine/Game/CombatAssignment.lean) |
+| **506.5–506.6** | Attacking alone & attacking a player alone | **Supported** | `EventObject.attackingAlone` is stamped onto `CombatEvent.attackersDeclared` / `becameAttacking` across all attacking creatures (including 2HG teammates). | [`Game.snapshot`](../../Mtg/Engine/Game/Layers/Snapshot.lean), [`Combat.lean`](../../Mtg/Engine/Game/Combat.lean) |
+| **506.7–506.8** (506.8a–g) | "Had to attack" & combat-relative cast timing restrictions | **Partial** | Step-gated cast timing (such as Sneak during `.declareBlockers`, `Condition.duringStep` / `duringPhase`) is supported; general `"cast only before blockers are declared"` / `"had to attack"` checks are not separately tracked across arbitrary spells. | [`Condition`](../../Mtg/Engine/Card/Expr.lean), [`Timing.lean`](../../Mtg/Engine/Game/Timing.lean) |
+
+---
+
+## 507. Beginning of Combat Step
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **507.1–507.2** | Defending player choice (non-CR 802), triggers, priority | **Partial** | `Step.beginningOfCombat` handles extra-combat attacker untapping (`extraCombatUntapAttacked`), beginning-of-combat triggers, and priority. **Gap**: `TurnBasedAction.chooseDefendingPlayer` (507.1) is reserved/unused because multiplayer always uses Attack Multiple Players (CR 802). | [`stepTurnMachineWith`](../../Mtg/Engine/Game/Turns.lean), [`TurnBasedAction.chooseDefendingPlayer`](../../Mtg/Engine/Game/Object.lean) |
+
+---
+
+## 508. Declare Attackers Step
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **508.1** (508.1a–m) | Declaring attackers, restrictions, requirements, tapping, vigilance, exert, attack costs, triggers | **Partial** | **Supported**: untapped/non-defender/summoning-sickness checks (508.1a), player & planeswalker targets (508.1b), restrictions (`cantAttack`, `cantAttackAlone`, `cantAttackUnless`, `cantAttackPlayer`, max attackers per combat/player/planeswalker, 508.1c), requirements (`attacksEachCombatIfAble`, goad maximization, `mustAttackPlayer`, cost-free exemption, 508.1d), tapping unless Vigilance & exert (508.1f), generic-mana attack taxes with `.declareAttackers` mana-ability window (508.1h–k), and simultaneous `CombatEvent.attackersDeclared` batch (508.1m). **Gaps**: attacking Battles (508.1b), general global combinatorial maximization of arbitrary conflicting requirements (508.1d–e), non-mana attack costs, and `StaticCombatRule.attackPlaneswalkerTax` (AST-only, not enforced in `declareAttackersWith`). | [`Game.declareAttackersWith`](../../Mtg/Engine/Game/Combat.lean), [`Game.canAttack`](../../Mtg/Engine/Game/Layers/CombatQueries.lean), [`Game.effectiveGoadersOf`](../../Mtg/Engine/Game/Layers/CombatQueries.lean), [`Game.attackTaxPerCreature`](../../Mtg/Engine/Game/Layers/Layer7.lean), [`Game.mustAttackIfAble`](../../Mtg/Engine/Game/Choices.lean) |
+| **508.2–508.3, 508.5–508.7** | Priority after declaring attackers, attack triggers, attacking-creature timing | **Supported** | Priority granted after `attackersDeclared`; only declared attackers fire `"whenever ~ attacks"` triggers (508.3a). | [`Combat.lean`](../../Mtg/Engine/Game/Combat.lean), [`TriggerMatch/Patterns.lean`](../../Mtg/Engine/Game/TriggerMatch/Patterns.lean) |
+| **508.4** (508.4a–c) | Permanents entering the battlefield attacking | **Supported** | Emits `CombatEvent.becameAttacking` (distinct from `attackersDeclared`), supports pre-entry attack-target choices (`promptEnteringAttackItems`, `commitEnteringAttackItems`), and respects active-team guards. | [`promptEnteringAttackItems`](../../Mtg/Engine/Game/ResolutionEffects.lean), [`commitEnteringAttackItems`](../../Mtg/Engine/Game/ResolutionEffects.lean), [`CombatEvent.becameAttacking`](../../Mtg/Engine/Game/Event/Rules.lean) |
+| **508.8** | Skipping declare blockers and combat damage when no attackers | **Supported** | `Turns.lean` checks `hadAttackersThisCombat` (across `attackersDeclared` and `becameAttacking`) and jumps directly to `.endOfCombat`. | [`stepTurnMachineWith`](../../Mtg/Engine/Game/Turns.lean) |
+
+---
+
+## 509. Declare Blockers Step
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **509.1** (509.1a–i) | Declaring blockers, evasion, restrictions, requirements, costs, blocked/unblocked events | **Partial** | **Supported**: APNAP `blockersQueue` for multiplayer/2HG; evasion & restrictions (Flying/Reach, Fear, Shadow, Landwalk, Protection, Decayed, Menace / `minBlockers`, `maxBlockers`, `maxBlockersForPlayer`, `maxBlockersEachCombat`, `cantBeBlocked*`, `cantBlock*`); `blockersDeclared`, `becameBlocked`, and `remainedUnblocked` events (509.1h). **Gaps**: (1) `declareBlockersWith` validates each `(blocker, attacker)` pair before mutating state without rejecting duplicate blocker entries in one `assignments` array, and `"can block an additional creature"` capacity is not tracked (509.1b); (2) blocking requirements (`"must block if able"` / *Lure* / Provoke, 509.1c) are not modeled; (3) blocking costs / block taxes (509.1d–f) are not modeled. | [`Game.declareBlockersWith`](../../Mtg/Engine/Game/Combat.lean), [`Game.canBlock`](../../Mtg/Engine/Game/Layers/CombatQueries.lean), [`Game.minBlockersRequired`](../../Mtg/Engine/Game/Layers/CombatQueries.lean), [`Game.maxBlockersAllowed`](../../Mtg/Engine/Game/Layers/CombatQueries.lean) |
+| **509.2–509.3** (509.2a, 509.3a–g) | Priority (no damage assignment order under modern rules) & block triggers | **Supported** | Matches the modern Foundations/Nov 2026 CR (damage assignment order removed; arbitrary distribution occurs directly in CR 510.1c–d); triggers on blocking, becoming blocked, and becoming unblocked fire from `blockersDeclared` / `becameBlocked` / `remainedUnblocked`. | [`Combat.lean`](../../Mtg/Engine/Game/Combat.lean), [`TriggerMatch/Patterns.lean`](../../Mtg/Engine/Game/TriggerMatch/Patterns.lean) |
+| **509.4** (509.4a–b) | Creatures put onto the battlefield blocking | **Not supported** | No `EnterMod` / `MoveMods` variant puts a permanent onto the battlefield already blocking an attacker. | [`MoveMods`](../../Mtg/Engine/Card/AbilityTypes.lean) |
+
+---
+
+## 510. Combat Damage Step
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **510.1** (510.1a–e) | Assigning combat damage (arbitrary distribution, lethal, Trample, Deathtouch, unblocked/no-abilities) | **Supported** | `beginCombatDamageAssignmentWith`, `announceCombatDamageWith`, `checkCombatAssignment`, and `defaultCombatAssignment` implement modern arbitrary distribution among blockers/attackers, toughness-based & negative-power overrides, blocked-with-0-blockers handling, Trample + Deathtouch lethal calculations (`lethalRemaining`), `creatureMayAssignDamageAsUnblocked` (*Ruxa*), and APNAP blocker assignment (`continueBlockerCombatAssignmentWith`). | [`Combat.lean`](../../Mtg/Engine/Game/Combat.lean), [`CombatAssignment.lean`](../../Mtg/Engine/Game/CombatAssignment.lean), [`Proofs/RulesCombat.lean`](../../Mtg/Engine/Proofs/RulesCombat.lean) |
+| **510.2–510.3** | Simultaneous combat damage dealing & priority | **Supported** | `dealAssignedCombatDamageWith` commits all combat damage in one simultaneous batch with CR 616.1 replacement/prevention pause-safety, Lifelink, Infect, Toxic, planeswalker loyalty removal, redirection, and deal-back. | [`Game.dealAssignedCombatDamageWith`](../../Mtg/Engine/Game/Combat.lean), [`Damage.lean`](../../Mtg/Engine/Game/Damage.lean) |
+| **510.4** | First strike & double strike extra combat damage step | **Supported** | Schedules `.extraStepAdded .combatDamage .afterCurrent` and tracks `firstStrikeDamageDone` / `pendingRegularCombatDamage`. | [`combatHasFirstStrike`](../../Mtg/Engine/Game/CombatAssignment.lean), [`Game.firstStrikeDamageDone`](../../Mtg/Engine/Game/Layers/ReplacementLoop.lean), [`Turns.lean`](../../Mtg/Engine/Game/Turns.lean) |
+
+---
+
+## 511. End of Combat Step
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **511.1–511.3** | End-of-combat triggers, priority, until-end-of-combat expiry, removal from combat | **Supported** | Fires end-of-combat triggers and delayed triggers, expires `.untilEndOfCombat` effects, and calls `Game.clearCombat` emitting `removedFromCombat`. | [`Step.endOfCombat`](../../Mtg/Engine/Turn.lean), [`stepTurnMachineWith`](../../Mtg/Engine/Game/Turns.lean), [`Game.clearCombat`](../../Mtg/Engine/Game/Combat.lean) |
+
+---
+
+## 512. Ending Phase
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **512.1** | End step and cleanup step | **Supported** | `Phase.ending` sequences `Step.end` → `Step.cleanup`. | [`Phase`](../../Mtg/Engine/Turn.lean), [`stepTurnMachineWith`](../../Mtg/Engine/Game/Turns.lean) |
+
+---
+
+## 513. End Step
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **513.1–513.2** | Beginning-of-end-step triggers, delayed triggers, Monarch draw, priority | **Supported** | `Step.end` triggers standard end-step abilities, delayed triggers (`.endStepReturn`, `.endStepExile`, `.endStepSacrifice`, `.endStepGraveReturn`, `.generic`), and the Monarch draw trigger before granting priority. | [`Step.end`](../../Mtg/Engine/Turn.lean), [`stepTurnMachineWith`](../../Mtg/Engine/Game/Turns.lean), [`SpellResolution.lean`](../../Mtg/Engine/Game/SpellResolution.lean) |
+
+---
+
+## 514. Cleanup Step
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **514.1** | Active player discards down to maximum hand size | **Partial** | `discardToMaxHandSize` computes `effectiveMaxHandSize` and runs CR 616.1 discard replacements, **but** automatically discards from the back of the hand array instead of prompting the active player to choose which cards to discard. | [`Game.discardToMaxHandSize`](../../Mtg/Engine/Game/Turns.lean), [`Game.effectiveMaxHandSize`](../../Mtg/Engine/Game/Pumps.lean) |
+| **514.2** | Simultaneous damage clearing and "until end of turn" / "this turn" expiry | **Supported** | `Game.clearEOT` clears marked damage (including phased-out permanents), expires `.untilEndOfTurn` / cleanup-ending effects, clears saddled and unused regeneration shields, and expires play permissions & delayed triggers in one batch. | [`Game.clearEOT`](../../Mtg/Engine/Game/Turns.lean), [`EffectDuration.endsAtCleanup`](../../Mtg/Engine/Game/Event/Specs.lean) |
+| **514.3** (514.3a) | No priority unless SBAs or triggers occur, followed by another cleanup step | **Supported** | Runs `TaskFrame.sbaFixpoint { forCleanup := true }`; if any SBA fired or triggers await stacking, sets `cleanupGivesPriority := true`, grants priority, and chains another `.cleanup` step afterward. | [`stepTurnMachineWith`](../../Mtg/Engine/Game/Turns.lean), [`StateBasedActions.lean`](../../Mtg/Engine/Game/StateBasedActions.lean) |
