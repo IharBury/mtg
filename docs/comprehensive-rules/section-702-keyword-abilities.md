@@ -150,7 +150,7 @@ See [`comprehensive-rules.md`](../comprehensive-rules.md) for the support-status
 | **702.135** | Afterlife | **Not supported** | Not modeled. | — |
 | **702.136** | Riot | **Not supported** | Not modeled. | — |
 | **702.137** | Spectacle | **Not supported** | Not modeled. | — |
-| **702.138** | Escape | **Supported** | Graveyard alternative casting cost (mana + exiling graveyard cards) without leave-stack exile. | [`KeywordAbility.escape`](../../Mtg/Engine/Card/Keywords.lean), [`KeywordAbility.expand`](../../Mtg/Engine/Card/KeywordExpand.lean), [`CastSpell.lean`](../../Mtg/Engine/Game/CastSpell.lean), [`ProposalResume.lean`](../../Mtg/Engine/Game/ProposalResume.lean) |
+| **702.138** | Escape | **Partial** | Graveyard alternative casting cost (702.138a: mana + exiling graveyard cards, without leave-stack exile) is supported. **Not supported (702.138c)**: `"escapes with"` counter replacements and linked `"when it enters this way"` triggers. | [`KeywordAbility.escape`](../../Mtg/Engine/Card/Keywords.lean), [`KeywordAbility.expand`](../../Mtg/Engine/Card/KeywordExpand.lean), [`CastSpell.lean`](../../Mtg/Engine/Game/CastSpell.lean), [`ProposalResume.lean`](../../Mtg/Engine/Game/ProposalResume.lean) |
 | **702.139** | Companion | **AST / Reserved** | Only `SpecialActionKind.companionToHand` tag exists in `Object.lean`. | [`SpecialActionKind.companionToHand`](../../Mtg/Engine/Game/Object.lean) |
 | **702.140** | Mutate | **Not supported** | Merging with permanents (CR 731) is unmodeled. | — |
 | **702.141** | Encore | **Not supported** | Not modeled. | — |
