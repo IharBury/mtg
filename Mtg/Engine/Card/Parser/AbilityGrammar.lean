@@ -339,7 +339,7 @@ partial def parseActivatedAbilityComp (raw : String) (cardName : String := "") :
     else costNorm
   let some cost0 := parseCostSpec costStr | return none
 
-  -- 4b. CR 716.2a Class level-up activated ability (`{cost}: Level N`).
+  -- 4b. CR 717.2a Class level-up activated ability (`{cost}: Level N`).
   if lbl?.isNone then
     let effTrim := lower (stripTrailingPeriod (cleanClause rawEff0))
     if let some nStr := dropPrefixCI? effTrim "level " then

@@ -1042,30 +1042,19 @@ private theorem updatePhasedOutTracking_preserves (g g1 : Game) (c : GameChange)
   · exact PreservesStateInv.refl g1
 
 private theorem syncBattlefieldControlChanges_preserves (g2 : Game) (c : GameChange)
-    (preBf : Array (ObjectId × Option PlayerId)) :
-    PreservesStateInv g2 (syncBattlefieldControlChanges g2 c preBf) := by
+    (preBf : Array (ObjectId × Option PlayerId)) (evIdx? : Option Nat := none) :
+    PreservesStateInv g2 (syncBattlefieldControlChanges g2 c preBf evIdx?) := by
   unfold syncBattlefieldControlChanges
   extract_lets nonInitMatId?
   apply PreservesStateInv.of_foldl
   intro gOut o'
-  cases g2.effectiveControllerWithApplied o' with
-  | mk postCtrl applied =>
-    dsimp only
-    cases preBf.find? (·.1 == o'.id) with
-    | some p =>
-      dsimp only
-      split
-      · split
-        · exact PreservesStateInv.of_setObjectAt ..
-        · exact PreservesStateInv.refl gOut
-      · exact PreservesStateInv.refl gOut
-    | none =>
-      dsimp only
-      split
-      · split
-        · exact PreservesStateInv.of_setObjectAt ..
-        · exact PreservesStateInv.refl gOut
-      · exact PreservesStateInv.refl gOut
+  unfold syncBattlefieldControlChangesStep
+  extract_lets res sick' cc' echo' echoIdx'
+  split
+  · split
+    · exact PreservesStateInv.of_setObjectAt ..
+    · exact PreservesStateInv.refl gOut
+  · exact PreservesStateInv.refl gOut
 
 private theorem applyChange_preserves (g : Game) (c : GameChange)
     (evIdx? : Option Nat := none) :
@@ -1090,7 +1079,7 @@ private theorem applyChange_preserves (g : Game) (c : GameChange)
   refine (hg1.trans (hg1'.trans hg2)).trans ?_
   split
   · exact PreservesStateInv.refl g2
-  · exact syncBattlefieldControlChanges_preserves g2 c preBf
+  · exact syncBattlefieldControlChanges_preserves g2 c preBf evIdx?
 
 /-! #### Public `StateIndex.Valid` / `DistinctObjectIds` / `events` Preservation Theorems (All 15 Reducers) -/
 

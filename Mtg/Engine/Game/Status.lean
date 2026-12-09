@@ -106,11 +106,14 @@ structure Status where
   chosenCopyNames : Array NamedCopyCard := #[]
   /-- Active regeneration shields on this permanent this turn (CR 701.19a; cleared at cleanup CR 514.2). -/
   regenerationShields : Nat := 0
-  /-- CR 716.2: Current Class level (starts at 1 when a Class enters the battlefield; not copiable). -/
+  /-- CR 717.2b / 717.2d: Current Class level (non-copiable designation; starts at 1 / no level treated as 1). -/
   classLevel : Nat := 1
   /-- CR 702.30a: True when this permanent came under its controller's control since the beginning
   of their last upkeep and has not yet resolved its echo check (not copiable). -/
   echoUnpaid : Bool := false
+  /-- `Game.events` index when this Echo permanent entered or came under its current controller's
+  control (CR 702.30a; used at upkeep end to preserve `echoUnpaid` for control changes during upkeep). -/
+  echoControlEventIdx : Option Nat := none
   /-- CR 702.103: True while cast for its bestow cost and acting as an Aura on stack or battlefield. -/
   bestowed : Bool := false
 deriving Inhabited, BEq

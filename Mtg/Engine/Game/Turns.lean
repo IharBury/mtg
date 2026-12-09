@@ -48,7 +48,8 @@ def recordStepEnded (g : Game) (st : Step) : Game :=
     let g :=
       if st == .upkeep then
         -- CR 702.30a: Clear echoUnpaid on permanents that were already under the active team's
-        -- control at the beginning of this upkeep (covering countered echo triggers).
+        -- control at the beginning of this upkeep (covering countered echo triggers), while
+        -- exempting permanents that entered or came under the active team's control during this upkeep.
         let upkeepStartIdx : Nat := Id.run do
           let mut i := g.events.size
           while i > 0 do
@@ -59,15 +60,16 @@ def recordStepEnded (g : Game) (st : Step) : Game :=
                 | .rules (.turn (.stepBegan .upkeep _)) => return i
                 | _ => pure ()
           return g.events.size
-        let enteredDuringUpkeep (oid : ObjectId) : Bool :=
+        let gainedControlDuringUpkeep (o : GameObject) : Bool :=
+          o.status.echoControlEventIdx.any (· ≥ upkeepStartIdx) ||
           (g.events.extract upkeepStartIdx g.events.size).any fun ev =>
             match ev.change with
-            | .rules (.zone (.moved _ after _ .battlefield ..)) => after.id == some oid
-            | .rules (.zone (.created eo _)) => eo.zone == .battlefield && eo.id == some oid
+            | .rules (.zone (.moved _ after _ .battlefield ..)) => after.id == some o.id
+            | .rules (.zone (.created eo _)) => eo.zone == .battlefield && eo.id == some o.id
             | _ => false
         (g.battlefield.filter fun o =>
           o.status.echoUnpaid && (g.controllerOf o).any g.isOnActiveTeam &&
-            !enteredDuringUpkeep o.id).foldl (fun g o =>
+            !gainedControlDuringUpkeep o).foldl (fun g o =>
               g.record (GameEvent.designation g.turnNumber (g.snapshot o) .echoUnpaid false
                 (cause := .turnBased .cleanupClear))) g
       else g

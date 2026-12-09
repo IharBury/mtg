@@ -281,7 +281,7 @@ def backupCounts (c : CardDef) : Array Nat :=
 def hasEcho (c : CardDef) : Bool :=
   c.keywords.any fun | .echo _ => true | _ => false
 
-/-- Printed abilities appearing below `Backup` on `c` (CR 702.165c). -/
+/-- Printed abilities appearing below `Backup` on `c` (CR 702.165a; only printed abilities per CR 702.165c). -/
 def backupFollowingAbilities (c : CardDef) : Array GrantedAbility :=
   let afterIdx? := c.keywords.findIdx? fun | .backup _ => true | _ => false
   let kwAfter : Array GrantedAbility :=

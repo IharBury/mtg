@@ -45,7 +45,7 @@ structure Layer4Result where
 deriving Inhabited
 
 /-- True when `o` is currently cast via Bestow and acting as an Aura enchantment
-(not a creature) on the stack or attached on the battlefield (CR 702.103b–c,f). -/
+(not a creature) on the stack or attached on the battlefield (CR 702.103b,e–f). -/
 @[inline] def isBestowAura (o : GameObject) : Bool :=
   o.status.bestowed && (o.zone == .stack || (o.zone == .battlefield && o.attachedTo.isSome))
 
@@ -387,7 +387,7 @@ def evalLayer4Full (g : Game) (o : GameObject) (ls? : Option LayerSummary := non
         match ab with
         | .characteristicDefining (.setTypes tm) => tm.apply ts subs sups
         | _ => (ts, subs, sups)) (initTypes0, textSubs, bc.supertypes)
-    -- CR 702.103c: A bestowed permanent attached to a creature is an Enchantment — Aura, not a creature.
+    -- CR 702.103b: A bestowed permanent attached to a creature is an Enchantment — Aura, not a creature.
     let (initTypes, initSubs1) :=
       if isBestowAura o then
         let ts' := initTypes1.filter (· != .creature)

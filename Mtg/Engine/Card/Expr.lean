@@ -210,7 +210,8 @@ inductive ValueExpr where
   | stepMetric (metric : StepMetric) (v : VarId)
   | chosenNumberOnSource
   | countSacrificedThisTurn (who : PlayerExpr) (pred : ObjectPred) (excludeCostPaid : Bool := false)
-  /-- Count of turn events (permanents entering or dying) matching `(who, pred)` this turn (CR 400.7d). -/
+  /-- Count of turn events (permanents entering or dying) matching `(who, pred)` this turn
+  (CR 700.4 for deaths; e.g. Gravestorm CR 702.69a). -/
   | countTurnEvents (kind : TurnEventCountKind) (who : PlayerFilter) (pred : ObjectPred)
   /-- Value of `X` chosen for a spell/ability on the stack (CR 107.3, e.g. Unbound Flourishing, Brass Infiniscope). -/
   | spellChosenX (obj : ObjectExpr)

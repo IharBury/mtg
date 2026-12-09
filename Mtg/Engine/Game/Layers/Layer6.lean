@@ -289,7 +289,8 @@ def applyLayer6Removal (trackKw isOnBf : Bool) (rem : AbilityRemoval)
       | _ => ms
     | none => ms) #[]
 
-/-- Build a `ContinuousModification` granting all printed abilities following `Backup` (CR 702.165c). -/
+/-- Build a `ContinuousModification` granting all printed abilities following `Backup`
+(CR 702.165a; only printed abilities per CR 702.165c). -/
 private def backupGrantedMod (abs : Array GrantedAbility) : ContinuousModification :=
   let kws := abs.filterMap fun | .keyword k => some k | _ => none
   let acts := abs.filterMap fun | .activated a => some a | _ => none

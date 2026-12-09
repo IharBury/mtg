@@ -125,51 +125,24 @@ private theorem updatePhasedOutTracking_format (g0 g1 : Game) (c : GameChange) (
   · rfl
 
 private theorem syncBattlefieldControlChanges_format (g2 : Game) (c : GameChange)
-    (preBf : Array (ObjectId × Option PlayerId)) :
-    (syncBattlefieldControlChanges g2 c preBf).format = g2.format := by
+    (preBf : Array (ObjectId × Option PlayerId)) (evIdx? : Option Nat := none) :
+    (syncBattlefieldControlChanges g2 c preBf evIdx?).format = g2.format := by
   unfold syncBattlefieldControlChanges
   extract_lets nonInitMatId?
   rw [← Array.foldl_toList]
   generalize (g2.zoneObjects .battlefield).toList = xs
   have hfold : ∀ (ls : List GameObject) (acc : Game),
-      (ls.foldl (fun gOut o' =>
-        let (postCtrl, applied) := g2.effectiveControllerWithApplied o'
-        let (sick', cc', echo') :=
-          match preBf.find? (·.1 == o'.id) with
-          | some (_, preCtrl) =>
-            let ctrlChangedNow := preCtrl != postCtrl
-            let echoNow :=
-              o'.status.echoUnpaid ||
-                (ctrlChangedNow && (o'.printed.hasEcho || (g2.evalLayer6Fast o').kw.any (fun | .echo _ => true | _ => false)))
-            (o'.status.summoningSick || ctrlChangedNow,
-             o'.status.controlChanged || ctrlChangedNow || !applied.isEmpty,
-             echoNow)
-          | none =>
-            let matArrival := nonInitMatId? == some o'.id
-            let echoNow :=
-              o'.status.echoUnpaid ||
-                (matArrival && (o'.printed.hasEcho || (g2.evalLayer6Fast o').kw.any (fun | .echo _ => true | _ => false)))
-            (o'.status.summoningSick || matArrival,
-             o'.status.controlChanged || !applied.isEmpty,
-             echoNow)
-        if sick' != o'.status.summoningSick || cc' != o'.status.controlChanged || echo' != o'.status.echoUnpaid then
-          match hidx : gOut.findObjectIdx? o'.id with
-          | some idx =>
-            have hi : idx < gOut.objects.size := gOut.findObjectIdx?_lt o'.id idx hidx
-            let cur := gOut.objects[idx]
-            gOut.setObjectAt idx
-              { cur with status := { cur.status with summoningSick := sick', controlChanged := cc', echoUnpaid := echo' } }
-              hi rfl rfl
-          | none => gOut
-        else gOut) acc).format = acc.format := by
+      (ls.foldl (syncBattlefieldControlChangesStep g2 nonInitMatId? preBf evIdx?) acc).format =
+        acc.format := by
     intro ls; induction ls with
     | nil => intro acc; rfl
     | cons o' rest ih =>
       intro acc; simp only [List.foldl_cons]; rw [ih]
-      cases g2.effectiveControllerWithApplied o' with
-      | mk _ _ =>
-        dsimp only
-        cases preBf.find? (·.1 == o'.id) <;> (dsimp only; split <;> (try split) <;> rfl)
+      unfold syncBattlefieldControlChangesStep
+      extract_lets res sick' cc' echo' echoIdx'
+      split
+      · split <;> rfl
+      · rfl
   exact hfold xs g2
 
 private theorem applyChange_format_eq_step (g : Game) (c : GameChange) (evIdx? : Option Nat) :
@@ -187,7 +160,7 @@ private theorem applyChange_format_eq_step (g : Game) (c : GameChange) (evIdx? :
   have hg2 : g2.format = g1'.format := updatePhasedOutTracking_format g g1' c evIdx?
   split
   · exact hg2.trans hstep
-  · exact (syncBattlefieldControlChanges_format g2 c preBf).trans (hg2.trans hstep)
+  · exact (syncBattlefieldControlChanges_format g2 c preBf evIdx?).trans (hg2.trans hstep)
 
 private theorem change_format_eq (g : Game) (fmt : Format) :
     (g.change (.format fmt)).format = fmt := by

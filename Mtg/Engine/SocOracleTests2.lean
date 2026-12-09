@@ -30,7 +30,7 @@ Live `Game` checks for official Gatherer SOC Oracle rulings covering:
 - **Encore** (`3465–3471`, CR 702.141): `Angel of Indemnity` exiles itself from
   graveyard as cost, creates a token copy with haste attacking opponent, and sacrifices
   it at the beginning of the next end step.
-- **Class leveling** (`3381–3382`, CR 716): `Advanced Reconstruction` starts Level 1,
+- **Class leveling** (`3381–3382`, CR 717): `Advanced Reconstruction` starts Level 1,
   leveling to 2 fires once per batch when cards leave graveyard, and Level 3 reduces
   non-hand spell costs by `{2}`.
 - **Retrace** (`3651–3652`, CR 702.81): `Throes of Chaos` casts from graveyard by
@@ -234,6 +234,52 @@ cannot have hexproof, so `Lightning Bolt` legally targets and destroys it! -/
     onBattlefield gPay1 "Karmic Guide" && !(namedPermanent gPay1 "Karmic Guide").status.echoUnpaid
   enteredUnpaid && sacrificedOnDecline && keptOnPay
 
+/- CR 702.30a upkeep control-change & countered-trigger checks:
+1. Gaining control of an opponent's `Karmic Guide` DURING your upkeep preserves
+   `echoUnpaid := true` past the end of that upkeep so it still triggers echo on
+   your next upkeep (declining sacrifices it; paying keeps it and clears `echoUnpaid`).
+2. Countering the echo trigger of a `Karmic Guide` you ALREADY controlled when your
+   upkeep began clears `echoUnpaid := false` at the end of that upkeep so it does
+   not re-trigger on your following upkeep. -/
+#guard
+  let flashSteal : CardDef :=
+    fromOracle ["Flash Steal", "{U}", "Instant", "Gain control of target creature."]
+  let stifleTest : CardDef :=
+    fromOracle ["Stifle Test", "{U}", "Instant", "Counter target spell, activated ability, or triggered ability."]
+  -- Part 1: Player 1 controls Karmic Guide (already settled); Player 0 steals it during Player 0's upkeep
+  let g1Base := addPermanent (addToHand socMain flashSteal ⟨0⟩) karmicGuide ⟨1⟩ ⟨1⟩
+  -- Clear echoUnpaid on Player 1's Karmic Guide (already paid) and advance to Player 0's next upkeep
+  let kgP1 := namedPermanent g1Base "Karmic Guide"
+  let g1Clean := g1Base.record (GameEvent.designation g1Base.turnNumber (g1Base.snapshot kgP1) .echoUnpaid false
+    (cause := .turnBased .cleanupClear))
+  let gUp0 := advanceToPlayerUpkeep g1Clean ⟨0⟩
+  let gUpMana := withBlueMana gUp0 ⟨0⟩ 1
+  let fs := handCardNamed gUpMana ⟨0⟩ "Flash Steal"
+  let kgStealTgt := namedPermanent gUpMana "Karmic Guide"
+  let gStolen := Idle.settle (mustApply (mustApply (mustApply gUpMana ⟨0⟩ (.cast fs.id)) ⟨0⟩ (.target (.permanent kgStealTgt.id))) ⟨0⟩ .pay) 40
+  -- Advance past that upkeep into precombatMain: echoUnpaid MUST still be true!
+  let gAfterUpkeep := skipTo gStolen .precombatMain 40
+  let preservedPastUpkeep :=
+    (namedPermanent gAfterUpkeep "Karmic Guide").status.echoUnpaid &&
+      gAfterUpkeep.controlledBy (namedPermanent gAfterUpkeep "Karmic Guide") ⟨0⟩
+  -- Next upkeep for Player 0: echo triggers and declining sacrifices Karmic Guide!
+  let gNextUp := advanceToPlayerUpkeep gAfterUpkeep ⟨0⟩
+  let gNextDec := Idle.settle (passBoth gNextUp) 40
+  let sacNextUpkeep := !(onBattlefield gNextDec "Karmic Guide")
+  -- Part 2: Player 0 casts Karmic Guide; on Player 0's next upkeep its echo trigger is countered ->
+  -- echoUnpaid clears at upkeep end and does NOT re-trigger on the following upkeep!
+  let g2Base := withWhiteMana (addToHand (addToHand socMain karmicGuide ⟨0⟩) stifleTest ⟨0⟩) ⟨0⟩ 5
+  let kg2 := handCardNamed g2Base ⟨0⟩ "Karmic Guide"
+  let g2Cast := Idle.settle (mustApply (mustApply g2Base ⟨0⟩ (.cast kg2.id)) ⟨0⟩ .pay) 40
+  let g2Up := withBlueMana (advanceToPlayerUpkeep g2Cast ⟨0⟩) ⟨0⟩ 1
+  let echoTrigId := (g2Up.stack[0]!).objectId
+  let stif := handCardNamed g2Up ⟨0⟩ "Stifle Test"
+  let g2Countered := Idle.settle (mustApply (mustApply (mustApply g2Up ⟨0⟩ (.cast stif.id)) ⟨0⟩ (.target (.card echoTrigId))) ⟨0⟩ .pay) 40
+  let g2Main := skipTo g2Countered .precombatMain 40
+  let clearedAfterStifle :=
+    onBattlefield g2Main "Karmic Guide" && !(namedPermanent g2Main "Karmic Guide").status.echoUnpaid
+  preservedPastUpkeep && sacNextUpkeep && clearedAfterStifle
+
 /-! ## 3503–3507 — Backup (`Guardian Scalelord`, CR 702.165) -/
 
 #guard (socRuling 3503).comment.contains "won't gain additional abilities"
@@ -311,7 +357,7 @@ with haste on resolution, and sacrifices that token at the beginning of the next
   let sacAtEnd := !(onBattlefield gEnd "Angel of Indemnity")
   exiledAsCost && tokenCreated && mustAttackEnforced && sacAtEnd
 
-/-! ## 3381–3382 — Class leveling (`Advanced Reconstruction`, CR 716) -/
+/-! ## 3381–3382 — Class leveling (`Advanced Reconstruction`, CR 717) -/
 
 #guard (socRuling 3381).comment.contains "level 2 ability will trigger only once"
 #guard (socRuling 3382).comment.contains "level 3 ability"

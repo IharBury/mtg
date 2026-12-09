@@ -129,7 +129,7 @@ inductive PermanentDesignationTag where
   | solved
   | suspected
   | monstrous
-  /-- CR 716.2: Class enchantment has reached level `level` or greater. -/
+  /-- CR 717.2b: Class enchantment has reached level `level` or greater (non-copiable designation). -/
   | classLevel (level : Nat)
   /-- CR 702.30a: Permanent came under its controller's control since the beginning of their last upkeep (echo unpaid). -/
   | echoUnpaid
@@ -145,7 +145,7 @@ inductive PermanentDesignation where
   | solved                                                      -- CR 720.3b
   | suspected                                                   -- CR 701.60b
   | monstrous                                                   -- CR 701.37b
-  | classLevel (level : Nat)                                    -- CR 716.2
+  | classLevel (level : Nat)                                    -- CR 717.2b
   | echoUnpaid                                                  -- CR 702.30a
 deriving DecidableEq, Inhabited, BEq
 

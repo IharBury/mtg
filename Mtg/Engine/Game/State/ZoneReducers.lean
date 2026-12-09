@@ -90,6 +90,7 @@ def prunePerpetualEffects (g : Game) (id : ObjectId) : Game :=
         transformed := after.transformed
         classLevel := after.classLevel
         echoUnpaid := echoUnpaid
+        echoControlEventIdx := if echoUnpaid then evIdx? else none
         bestowed := bestowed }
     else if toZone == .stack then
       { faceDown := faceDown, transformed := after.transformed, bestowed := bestowed }
@@ -234,6 +235,7 @@ def prunePerpetualEffects (g : Game) (id : ObjectId) : Game :=
         transformed := object.transformed
         classLevel := object.classLevel
         echoUnpaid := echoUnpaid
+        echoControlEventIdx := if echoUnpaid then evIdx? else none
         bestowed := bestowed }
     else if object.zone == Zone.stack || object.zone == Zone.exile then
       { faceDown := object.faceDown, bestowed := object.zone == .stack && object.bestowed }

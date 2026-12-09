@@ -101,44 +101,15 @@ theorem updatePhasedOutTracking_preserves_coreInv {g g1 : Game} (c : GameChange)
   · exact hinv
 
 theorem syncBattlefieldControlChanges_preserves_coreInv {g2 : Game} (c : GameChange)
-    (preBf : Array (ObjectId × Option PlayerId)) (hinv : g2.CoreInv) :
-    (syncBattlefieldControlChanges g2 c preBf).CoreInv := by
+    (preBf : Array (ObjectId × Option PlayerId)) (evIdx? : Option Nat := none) (hinv : g2.CoreInv) :
+    (syncBattlefieldControlChanges g2 c preBf evIdx?).CoreInv := by
   unfold syncBattlefieldControlChanges
   extract_lets nonInitMatId?
   rw [← Array.foldl_toList]
   generalize (g2.zoneObjects .battlefield).toList = xs
   have hfold : ∀ (ls : List GameObject) (acc : Game),
       acc.CoreInv →
-      (ls.foldl (fun gOut o' =>
-        let (postCtrl, applied) := g2.effectiveControllerWithApplied o'
-        let (sick', cc', echo') :=
-          match preBf.find? (·.1 == o'.id) with
-          | some (_, preCtrl) =>
-            let ctrlChangedNow := preCtrl != postCtrl
-            let echoNow :=
-              o'.status.echoUnpaid ||
-                (ctrlChangedNow && (o'.printed.hasEcho || (g2.evalLayer6Fast o').kw.any (fun | .echo _ => true | _ => false)))
-            (o'.status.summoningSick || ctrlChangedNow,
-             o'.status.controlChanged || ctrlChangedNow || !applied.isEmpty,
-             echoNow)
-          | none =>
-            let matArrival := nonInitMatId? == some o'.id
-            let echoNow :=
-              o'.status.echoUnpaid ||
-                (matArrival && (o'.printed.hasEcho || (g2.evalLayer6Fast o').kw.any (fun | .echo _ => true | _ => false)))
-            (o'.status.summoningSick || matArrival,
-             o'.status.controlChanged || !applied.isEmpty,
-             echoNow)
-        if sick' != o'.status.summoningSick || cc' != o'.status.controlChanged || echo' != o'.status.echoUnpaid then
-          match hidx : gOut.findObjectIdx? o'.id with
-          | some idx =>
-            have hi : idx < gOut.objects.size := gOut.findObjectIdx?_lt o'.id idx hidx
-            let cur := gOut.objects[idx]
-            gOut.setObjectAt idx
-              { cur with status := { cur.status with summoningSick := sick', controlChanged := cc', echoUnpaid := echo' } }
-              hi rfl rfl
-          | none => gOut
-        else gOut) acc).CoreInv := by
+      (ls.foldl (syncBattlefieldControlChangesStep g2 nonInitMatId? preBf evIdx?) acc).CoreInv := by
     intro ls
     induction ls with
     | nil => intro acc h; exact h
@@ -146,24 +117,13 @@ theorem syncBattlefieldControlChanges_preserves_coreInv {g2 : Game} (c : GameCha
       intro acc hacc
       simp only [List.foldl_cons]
       apply ih
-      cases g2.effectiveControllerWithApplied o' with
-      | mk postCtrl applied =>
-        dsimp only
-        cases preBf.find? (·.1 == o'.id) with
-        | some p =>
-          dsimp only
-          split
-          · split
-            · exact setObjectAt_preserves_coreInv _ _ _ hacc
-            · exact hacc
-          · exact hacc
-        | none =>
-          dsimp only
-          split
-          · split
-            · exact setObjectAt_preserves_coreInv _ _ _ hacc
-            · exact hacc
-          · exact hacc
+      unfold syncBattlefieldControlChangesStep
+      extract_lets res sick' cc' echo' echoIdx'
+      split
+      · split
+        · exact setObjectAt_preserves_coreInv _ _ _ hacc
+        · exact hacc
+      · exact hacc
   exact hfold xs g2 hinv
 
 theorem applyChange_coreInv_of_step {g : Game} (c : GameChange) (evIdx? : Option Nat)
@@ -186,7 +146,7 @@ theorem applyChange_coreInv_of_step {g : Game} (c : GameChange) (evIdx? : Option
   have hg2 : g2.CoreInv := updatePhasedOutTracking_preserves_coreInv c evIdx? hg1'
   split
   · exact hg2
-  · exact syncBattlefieldControlChanges_preserves_coreInv c preBf hg2
+  · exact syncBattlefieldControlChanges_preserves_coreInv c preBf evIdx? hg2
 
 theorem pushEvent_preserves_coreInv {g : Game} (e : GameEvent) (hinv : g.CoreInv) :
     (g.pushEvent e).CoreInv :=

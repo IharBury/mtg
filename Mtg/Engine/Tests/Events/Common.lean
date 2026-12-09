@@ -40,7 +40,7 @@ def quiet (g : Game) : Game :=
         entryEventIdx := none
         attachedEventIdx := none
         counterEventIdx := #[]
-        status := { o.status with phasedOutEventIdx := none } } }
+        status := { o.status with phasedOutEventIdx := none, echoControlEventIdx := none } } }
 
 /-- Active control-changing effects on `id`. -/
 def controlEffectsOn (g : Game) (id : ObjectId) : Array (EffectId × ContinuousEffect) :=

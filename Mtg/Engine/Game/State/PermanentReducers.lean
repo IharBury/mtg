@@ -352,7 +352,9 @@ private theorem eraseCounterEventIdx_zone (o : GameObject) (k : CounterKind) :
     { st with suspected := gained, suspectedEventIdx := evIdx }
   | .monstrous => { st with monstrous := gained }
   | .classLevel lvl => { st with classLevel := if gained then max st.classLevel lvl else 1 }
-  | .echoUnpaid => { st with echoUnpaid := gained }
+  | .echoUnpaid =>
+    let evIdx := if gained then evIdx?.orElse (fun _ => st.echoControlEventIdx) else none
+    { st with echoUnpaid := gained, echoControlEventIdx := evIdx }
   | .ringBearer => st
 
 @[noinline] def applyPermanentDesignationEvent (g : Game) (object : EventObject)

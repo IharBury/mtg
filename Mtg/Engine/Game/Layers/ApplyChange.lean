@@ -453,42 +453,61 @@ def setPhasedFields (st : Game) (oid : ObjectId) (pIdx? : Option Nat)
     else g1
   | _ => g1
 
+private def computeBattlefieldControlSync (g2 : Game)
+    (nonInitMatId? : Option ObjectId) (preBf : Array (ObjectId × Option PlayerId))
+    (evIdx? : Option Nat) (o' : GameObject) : Bool × Bool × Bool × Option Nat :=
+  let (postCtrl, applied) := g2.effectiveControllerWithApplied o'
+  match preBf.find? (·.1 == o'.id) with
+  | some (_, preCtrl) =>
+    let ctrlChangedNow := preCtrl != postCtrl
+    let gainedEcho :=
+      ctrlChangedNow && (o'.printed.hasEcho || (g2.evalLayer6Fast o').kw.any (fun | .echo _ => true | _ => false))
+    (o'.status.summoningSick || ctrlChangedNow,
+     o'.status.controlChanged || ctrlChangedNow || !applied.isEmpty,
+     o'.status.echoUnpaid || gainedEcho,
+     if gainedEcho then evIdx?.orElse (fun _ => o'.status.echoControlEventIdx) else o'.status.echoControlEventIdx)
+  | none =>
+    let matArrival := nonInitMatId? == some o'.id
+    let gainedEcho :=
+      matArrival && (o'.printed.hasEcho || (g2.evalLayer6Fast o').kw.any (fun | .echo _ => true | _ => false))
+    (o'.status.summoningSick || matArrival,
+     o'.status.controlChanged || !applied.isEmpty,
+     o'.status.echoUnpaid || gainedEcho,
+     if gainedEcho then evIdx?.orElse (fun _ => o'.status.echoControlEventIdx) else o'.status.echoControlEventIdx)
+
+@[noinline] def syncBattlefieldControlChangesStep (g2 : Game)
+    (nonInitMatId? : Option ObjectId) (preBf : Array (ObjectId × Option PlayerId))
+    (evIdx? : Option Nat) (gOut : Game) (o' : GameObject) : Game :=
+  let res := computeBattlefieldControlSync g2 nonInitMatId? preBf evIdx? o'
+  let sick' := res.1
+  let cc' := res.2.1
+  let echo' := res.2.2.1
+  let echoIdx' := res.2.2.2
+  if sick' != o'.status.summoningSick || cc' != o'.status.controlChanged ||
+      echo' != o'.status.echoUnpaid || echoIdx' != o'.status.echoControlEventIdx then
+    match hidx : gOut.findObjectIdx? o'.id with
+    | some idx =>
+      have hi : idx < gOut.objects.size := gOut.findObjectIdx?_lt o'.id idx hidx
+      let cur := gOut.objects[idx]
+      gOut.setObjectAt idx
+        { cur with
+          status := { cur.status with
+            summoningSick := sick'
+            controlChanged := cc'
+            echoUnpaid := echo'
+            echoControlEventIdx := echoIdx' } }
+        hi rfl rfl
+    | none => gOut
+  else gOut
+
 @[noinline] def syncBattlefieldControlChanges (g2 : Game) (c : GameChange)
-    (preBf : Array (ObjectId × Option PlayerId)) : Game :=
+    (preBf : Array (ObjectId × Option PlayerId)) (evIdx? : Option Nat := none) : Game :=
   let nonInitMatId? : Option ObjectId :=
     match c with
     | .engine (.materializeObject obj _ false) => some obj.id
     | _ => none
-  (g2.zoneObjects .battlefield).foldl (fun gOut o' =>
-    let (postCtrl, applied) := g2.effectiveControllerWithApplied o'
-    let (sick', cc', echo') :=
-      match preBf.find? (·.1 == o'.id) with
-      | some (_, preCtrl) =>
-        let ctrlChangedNow := preCtrl != postCtrl
-        let echoNow :=
-          o'.status.echoUnpaid ||
-            (ctrlChangedNow && (o'.printed.hasEcho || (g2.evalLayer6Fast o').kw.any (fun | .echo _ => true | _ => false)))
-        (o'.status.summoningSick || ctrlChangedNow,
-         o'.status.controlChanged || ctrlChangedNow || !applied.isEmpty,
-         echoNow)
-      | none =>
-        let matArrival := nonInitMatId? == some o'.id
-        let echoNow :=
-          o'.status.echoUnpaid ||
-            (matArrival && (o'.printed.hasEcho || (g2.evalLayer6Fast o').kw.any (fun | .echo _ => true | _ => false)))
-        (o'.status.summoningSick || matArrival,
-         o'.status.controlChanged || !applied.isEmpty,
-         echoNow)
-    if sick' != o'.status.summoningSick || cc' != o'.status.controlChanged || echo' != o'.status.echoUnpaid then
-      match hidx : gOut.findObjectIdx? o'.id with
-      | some idx =>
-        have hi : idx < gOut.objects.size := gOut.findObjectIdx?_lt o'.id idx hidx
-        let cur := gOut.objects[idx]
-        gOut.setObjectAt idx
-          { cur with status := { cur.status with summoningSick := sick', controlChanged := cc', echoUnpaid := echo' } }
-          hi rfl rfl
-      | none => gOut
-    else gOut) g2
+  (g2.zoneObjects .battlefield).foldl
+    (syncBattlefieldControlChangesStep g2 nonInitMatId? preBf evIdx?) g2
 
 /-- Process one `GameChange` in isolation, maintaining authoritative
 `exilePlayPermissions`, `phasedOutController`/`phasedOutEventIdx`, $O(1)$
@@ -517,7 +536,7 @@ def applyChange (g : Game) (c : GameChange) (evIdx? : Option Nat := none) : Game
     | none => g1
   let g2 := updatePhasedOutTracking g g1 c evIdx?
   if !mayAffectLayer2 then g2
-  else syncBattlefieldControlChanges g2 c preBf
+  else syncBattlefieldControlChanges g2 c preBf evIdx?
 
 /-! ### Composable Tier-A `HasObject` & `HasPlayer` Preservation Lemmas -/
 
@@ -589,129 +608,65 @@ private theorem updatePhasedOutTracking_players_size (g g1 : Game) (c : GameChan
       · rfl
   · rfl
 
-private theorem syncBattlefieldControlChanges_step_hasObject_iff (gOut : Game) (oid : ObjectId)
-    (cond sick' cc' echo' : Bool) (id : ObjectId) :
-    (if cond = true then
-      match hidx : gOut.findObjectIdx? oid with
-      | some idx =>
-        have hi : idx < gOut.objects.size := gOut.findObjectIdx?_lt oid idx hidx
-        let cur := gOut.objects[idx]
-        gOut.setObjectAt idx
-          { cur with status := { cur.status with summoningSick := sick', controlChanged := cc', echoUnpaid := echo' } }
-          hi rfl rfl
-      | none => gOut
-    else gOut).HasObject id ↔ gOut.HasObject id := by
+private theorem syncBattlefieldControlChangesStep_hasObject_iff (g2 : Game)
+    (nonInitMatId? : Option ObjectId) (preBf : Array (ObjectId × Option PlayerId))
+    (evIdx? : Option Nat) (gOut : Game) (o' : GameObject) (id : ObjectId) :
+    (syncBattlefieldControlChangesStep g2 nonInitMatId? preBf evIdx? gOut o').HasObject id ↔
+      gOut.HasObject id := by
+  unfold syncBattlefieldControlChangesStep
+  extract_lets res sick' cc' echo' echoIdx'
   split
   · split
     · exact setObjectAt_hasObject_iff ..
     · exact Iff.rfl
   · exact Iff.rfl
 
-private theorem syncBattlefieldControlChanges_step_players_size (gOut : Game) (oid : ObjectId)
-    (cond sick' cc' echo' : Bool) :
-    (if cond = true then
-      match hidx : gOut.findObjectIdx? oid with
-      | some idx =>
-        have hi : idx < gOut.objects.size := gOut.findObjectIdx?_lt oid idx hidx
-        let cur := gOut.objects[idx]
-        gOut.setObjectAt idx
-          { cur with status := { cur.status with summoningSick := sick', controlChanged := cc', echoUnpaid := echo' } }
-          hi rfl rfl
-      | none => gOut
-    else gOut).players.size = gOut.players.size := by
+private theorem syncBattlefieldControlChangesStep_players_size (g2 : Game)
+    (nonInitMatId? : Option ObjectId) (preBf : Array (ObjectId × Option PlayerId))
+    (evIdx? : Option Nat) (gOut : Game) (o' : GameObject) :
+    (syncBattlefieldControlChangesStep g2 nonInitMatId? preBf evIdx? gOut o').players.size =
+      gOut.players.size := by
+  unfold syncBattlefieldControlChangesStep
+  extract_lets res sick' cc' echo' echoIdx'
   split
   · split <;> rfl
   · rfl
 
 private theorem syncBattlefieldControlChanges_hasObject_iff (g2 : Game) (c : GameChange)
-    (preBf : Array (ObjectId × Option PlayerId)) (id : ObjectId) :
-    (syncBattlefieldControlChanges g2 c preBf).HasObject id ↔ g2.HasObject id := by
+    (preBf : Array (ObjectId × Option PlayerId)) (evIdx? : Option Nat) (id : ObjectId) :
+    (syncBattlefieldControlChanges g2 c preBf evIdx?).HasObject id ↔ g2.HasObject id := by
   unfold syncBattlefieldControlChanges
-  dsimp only
+  extract_lets nonInitMatId?
   rw [← Array.foldl_toList]
   generalize (g2.zoneObjects .battlefield).toList = xs
-  suffices ∀ (init : Game), (xs.foldl (fun gOut o' =>
-      let (postCtrl, applied) := g2.effectiveControllerWithApplied o'
-      let (sick', cc', echo') :=
-        match preBf.find? (·.1 == o'.id) with
-        | some (_, preCtrl) =>
-          let ctrlChangedNow := preCtrl != postCtrl
-          let echoNow :=
-            o'.status.echoUnpaid ||
-              (ctrlChangedNow && (o'.printed.hasEcho || (g2.evalLayer6Fast o').kw.any (fun | .echo _ => true | _ => false)))
-          (o'.status.summoningSick || ctrlChangedNow,
-           o'.status.controlChanged || ctrlChangedNow || !applied.isEmpty,
-           echoNow)
-        | none =>
-          let matArrival := (match c with | .engine (.materializeObject obj _ false) => some obj.id | _ => none) == some o'.id
-          let echoNow :=
-            o'.status.echoUnpaid ||
-              (matArrival && (o'.printed.hasEcho || (g2.evalLayer6Fast o').kw.any (fun | .echo _ => true | _ => false)))
-          (o'.status.summoningSick || matArrival,
-           o'.status.controlChanged || !applied.isEmpty,
-           echoNow)
-      if sick' != o'.status.summoningSick || cc' != o'.status.controlChanged || echo' != o'.status.echoUnpaid then
-        match hidx : gOut.findObjectIdx? o'.id with
-        | some idx =>
-          have hi : idx < gOut.objects.size := gOut.findObjectIdx?_lt o'.id idx hidx
-          let cur := gOut.objects[idx]
-          gOut.setObjectAt idx
-            { cur with status := { cur.status with summoningSick := sick', controlChanged := cc', echoUnpaid := echo' } }
-            hi rfl rfl
-        | none => gOut
-      else gOut) init).HasObject id ↔ init.HasObject id from this g2
+  suffices ∀ (init : Game),
+      (xs.foldl (syncBattlefieldControlChangesStep g2 nonInitMatId? preBf evIdx?) init).HasObject id ↔
+        init.HasObject id from this g2
   induction xs with
   | nil => intro init; exact Iff.rfl
   | cons x rest ih =>
     intro init
     simp only [List.foldl_cons]
     rw [ih]
-    exact syncBattlefieldControlChanges_step_hasObject_iff init x.id _ _ _ _ id
+    exact syncBattlefieldControlChangesStep_hasObject_iff g2 nonInitMatId? preBf evIdx? init x id
 
 private theorem syncBattlefieldControlChanges_players_size (g2 : Game) (c : GameChange)
-    (preBf : Array (ObjectId × Option PlayerId)) :
-    (syncBattlefieldControlChanges g2 c preBf).players.size = g2.players.size := by
+    (preBf : Array (ObjectId × Option PlayerId)) (evIdx? : Option Nat) :
+    (syncBattlefieldControlChanges g2 c preBf evIdx?).players.size = g2.players.size := by
   unfold syncBattlefieldControlChanges
-  dsimp only
+  extract_lets nonInitMatId?
   rw [← Array.foldl_toList]
   generalize (g2.zoneObjects .battlefield).toList = xs
-  suffices ∀ (init : Game), (xs.foldl (fun gOut o' =>
-      let (postCtrl, applied) := g2.effectiveControllerWithApplied o'
-      let (sick', cc', echo') :=
-        match preBf.find? (·.1 == o'.id) with
-        | some (_, preCtrl) =>
-          let ctrlChangedNow := preCtrl != postCtrl
-          let echoNow :=
-            o'.status.echoUnpaid ||
-              (ctrlChangedNow && (o'.printed.hasEcho || (g2.evalLayer6Fast o').kw.any (fun | .echo _ => true | _ => false)))
-          (o'.status.summoningSick || ctrlChangedNow,
-           o'.status.controlChanged || ctrlChangedNow || !applied.isEmpty,
-           echoNow)
-        | none =>
-          let matArrival := (match c with | .engine (.materializeObject obj _ false) => some obj.id | _ => none) == some o'.id
-          let echoNow :=
-            o'.status.echoUnpaid ||
-              (matArrival && (o'.printed.hasEcho || (g2.evalLayer6Fast o').kw.any (fun | .echo _ => true | _ => false)))
-          (o'.status.summoningSick || matArrival,
-           o'.status.controlChanged || !applied.isEmpty,
-           echoNow)
-      if sick' != o'.status.summoningSick || cc' != o'.status.controlChanged || echo' != o'.status.echoUnpaid then
-        match hidx : gOut.findObjectIdx? o'.id with
-        | some idx =>
-          have hi : idx < gOut.objects.size := gOut.findObjectIdx?_lt o'.id idx hidx
-          let cur := gOut.objects[idx]
-          gOut.setObjectAt idx
-            { cur with status := { cur.status with summoningSick := sick', controlChanged := cc', echoUnpaid := echo' } }
-            hi rfl rfl
-        | none => gOut
-      else gOut) init).players.size = init.players.size from this g2
+  suffices ∀ (init : Game),
+      (xs.foldl (syncBattlefieldControlChangesStep g2 nonInitMatId? preBf evIdx?) init).players.size =
+        init.players.size from this g2
   induction xs with
   | nil => intro init; rfl
   | cons x rest ih =>
     intro init
     simp only [List.foldl_cons]
     rw [ih]
-    exact syncBattlefieldControlChanges_step_players_size init x.id _ _ _ _
+    exact syncBattlefieldControlChangesStep_players_size g2 nonInitMatId? preBf evIdx? init x
 
 theorem applyChange_hasObject_iff_step (g : Game) (c : GameChange) (evIdx? : Option Nat)
     (id : ObjectId) :
@@ -727,7 +682,7 @@ theorem applyChange_hasObject_iff_step (g : Game) (c : GameChange) (evIdx? : Opt
        else
         syncBattlefieldControlChanges (updatePhasedOutTracking g g1 c evIdx?) c
           (if (!g.changeMayAffectLayer2 c) = true then #[]
-           else (g.zoneObjects .battlefield).map fun o => (o.id, g.controllerOf o))).HasObject id ↔
+           else (g.zoneObjects .battlefield).map fun o => (o.id, g.controllerOf o)) evIdx?).HasObject id ↔
         g1.HasObject id := by
     intro g1
     split
@@ -754,7 +709,7 @@ theorem applyChange_players_size_eq_step (g : Game) (c : GameChange) (evIdx? : O
        else
         syncBattlefieldControlChanges (updatePhasedOutTracking g g1 c evIdx?) c
           (if (!g.changeMayAffectLayer2 c) = true then #[]
-           else (g.zoneObjects .battlefield).map fun o => (o.id, g.controllerOf o))).players.size =
+           else (g.zoneObjects .battlefield).map fun o => (o.id, g.controllerOf o)) evIdx?).players.size =
         g1.players.size := by
     intro g1
     split
