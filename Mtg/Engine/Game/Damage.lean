@@ -1246,21 +1246,32 @@ def applyDeferredClampedDamageLossSince (g : Game) (startIdx : Nat) (combat : Bo
                   losses := cur.push (pid, pkt.amount, ev.cause?)
   if losses.isEmpty then
     return g
-  -- Sum simultaneous life gained during this damage event for each affected player
-  -- (and teammates in 2HG) so we recover exact pre-event life `preLife = curLife - gained`.
-  let gainedInEvent (pid : PlayerId) : Int := Id.run do
+  -- Freeze each affected player's (and shared 2HG team's, CR 810.9) pre-event life
+  -- before recording any deferred losses, so later teammates sharing the same life
+  -- total clamp their combined damage against the true pre-event baseline (CR 120.4c).
+  let netLifeDeltaInEvent (pid : PlayerId) : Int := Id.run do
     let mut tot : Int := 0
     for i in [startIdx : g.events.size] do
       if let some ev := g.events[i]? then
-        if let .rules (.life (.gained q amt)) := ev.change then
+        match ev.change with
+        | .rules (.life (.gained q amt)) =>
           if q == pid || g.areTeammates q pid then
             tot := tot + (amt : Int)
+        | .rules (.life (.lost q amt _ _)) =>
+          if q == pid || g.areTeammates q pid then
+            tot := tot - (amt : Int)
+        | _ => pure ()
     return tot
+  let planned : Array (PlayerId × Nat × Option EventCause × Int) :=
+    losses.filterMap fun (pid, rawAmt, firstCause?) =>
+      if rawAmt > 0 && g.stillInGame pid then
+        (g.findPlayer? pid).map fun pl =>
+          (pid, rawAmt, firstCause?, pl.life - netLifeDeltaInEvent pid)
+      else none
   let mut g := g
-  for (pid, rawAmt, firstCause?) in losses do
-    if rawAmt > 0 && g.stillInGame pid then
+  for (pid, rawAmt, firstCause?, preLife) in planned do
+    if g.stillInGame pid then
       if let some pl := g.findPlayer? pid then
-        let preLife := pl.life - gainedInEvent pid
         let effCause :=
           g.resolveOptionalCause (firstCause?.orElse fun _ => cause)
             (fallbackCtrl := some pid)

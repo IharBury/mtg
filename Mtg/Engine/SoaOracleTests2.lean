@@ -372,7 +372,55 @@ even when `Angel's Grace` keeps your life total at 1. -/
   let lq := handCardNamed gN1 ⟨0⟩ "Lifelink Quake"
   let gN2 := Idle.settle (mustApply (mustApply gN1 ⟨0⟩ (.cast lq.id)) ⟨0⟩ .pay) 20
   let noncombatLifelinkOk := (gN2.player ⟨0⟩).life == 8
-  worshipNetTwo && clampedWithLifelinkOne && noncombatLifelinkOk
+  -- 4. CR 120.4c + CR 810.9 (Two-Headed Giant shared life):
+  -- Team 0 (`⟨0⟩`, `⟨1⟩`) at shared life 3 with Angel's Grace on `⟨0⟩`, simultaneous +4 lifelink
+  -- and 4 damage to EACH teammate (`3 + 4 - 4 - 4 = -1`) must clamp shared team life to 1 (NOT -1!).
+  -- With +7 lifelink (`3 + 7 - 4 - 4 = 2`), clamp does not interfere (ends at 2).
+  -- Starting at 0 life with +4 lifelink (`0 + 4 - 4 - 4 = -4`), preLife < 1 so ends at -4.
+  let run2hgCase (startLife : Int) (lifelinkAmt : Nat) : Int × Int :=
+    let deck2hg := Array.replicate 40 mountain
+    let g0 : Game :=
+      match Start.start {
+        seats := #[
+          { name := "T0A", deck := deck2hg, teammate := some ⟨1⟩ },
+          { name := "T0B", deck := deck2hg, teammate := some ⟨0⟩ },
+          { name := "T1A", deck := deck2hg, teammate := some ⟨3⟩ },
+          { name := "T1B", deck := deck2hg, teammate := some ⟨2⟩ }
+        ]
+        format := .limited
+        seed := 20260907
+        startingPlayer := some 0
+      } with
+      | .ok g => skipTo g .precombatMain 80
+      | .error e => panic! e
+    let g0 := withWhiteMana (addToHand g0 angelsGrace ⟨0⟩) ⟨0⟩ 1
+    let ag := handCardNamed g0 ⟨0⟩ "Angel's Grace"
+    let g1 := Idle.settle (mustApply (mustApply g0 ⟨0⟩ (.cast ag.id)) ⟨0⟩ .pay) 40
+    let g1 := (g1.setLifeTotal ⟨0⟩ startLife).setLifeTotal ⟨1⟩ startLife
+    -- Record simultaneous damage event: +lifelinkAmt life gain for `⟨0⟩` (shared team) and
+    -- 4 noncombat damage to `⟨0⟩` and 4 to `⟨1⟩` in the same damage event.
+    let lifelinkSrc : CardDef :=
+      fromOracle ["Team Lifelink Src", "{1}{W}", "Creature — Knight", "4/4", "Lifelink"]
+    let dmgSrc : CardDef :=
+      fromOracle ["Team Burn Src", "{1}{R}", "Creature — Giant", "4/4"]
+    let g1 := addPermanent (addPermanent (addPermanent g1 lifelinkSrc ⟨0⟩ ⟨0⟩)
+      dmgSrc ⟨2⟩ ⟨2⟩) grizzlyBears ⟨2⟩ ⟨2⟩
+    let llObj := namedPermanent g1 "Team Lifelink Src"
+    let burnObj := namedPermanent g1 "Team Burn Src"
+    let bearObj := namedPermanent g1 "Grizzly Bears"
+    let g2 := g1.withBatch none fun g =>
+      let startIdx := g.events.size
+      let g := g.dealDamageFrom (g.name llObj) bearObj (Int.ofNat lifelinkAmt)
+        (source := some llObj) (suppressLifelink := true)
+      let g := g.dealDamageToPlayer ⟨0⟩ 4 (source := some burnObj) (suppressLifelink := true)
+      let g := g.dealDamageToPlayer ⟨1⟩ 4 (source := some burnObj) (suppressLifelink := true)
+      g.applyAggregatedLifelinkSince startIdx
+    ((g2.player ⟨0⟩).life, (g2.player ⟨1⟩).life)
+  let twoHgClampedOne := run2hgCase 3 4 == (1, 1)
+  let twoHgNetTwo := run2hgCase 3 7 == (2, 2)
+  let twoHgBelowZero := run2hgCase 0 4 == (-4, -4)
+  worshipNetTwo && clampedWithLifelinkOne && noncombatLifelinkOk &&
+    twoHgClampedOne && twoHgNetTwo && twoHgBelowZero
 
 /-! ## 3855 — `Berserk` -/
 
