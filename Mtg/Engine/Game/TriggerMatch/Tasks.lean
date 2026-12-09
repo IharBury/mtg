@@ -279,6 +279,9 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
       | some (.collectPlayersChoice ..) => true
       | some (.councilsDilemmaVote ..) => true
       | some (.payAnyLifeStep _ _ onNo _ _) => onNo != .noop
+      | some (.payManaXStep _ _ _ onNo _ _) => onNo != .noop
+      | some (.onObjectsChoice (.onePerTypeKeep _ victim ..) _) =>
+        departingPlayer? != some victim && g.stillInGame victim
       | some (.afterAddManaLoop rem ..)
       | some (.afterAmassLoop rem ..)
       | some (.afterScryLoop rem ..)
@@ -288,6 +291,7 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
       | some (.afterFlipCoinLoop rem ..)
       | some (.afterRollDieLoop rem ..)
       | some (.afterConjureLoop rem ..)
+      | some (.afterPopulateLoop rem ..)
       | some (.afterCreateTokensLoop rem ..) =>
         rem.any fun pid => departingPlayer? != some pid && g.stillInGame pid
       | some (.afterExploreLoop rem _) =>
@@ -338,6 +342,9 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
       | some (.payAnyLifeStep payer onYes onNo cause _) =>
         g.updateTopInterp { st with
           stack := st.stack.pop.push (.payAnyLifeStep payer onYes onNo cause (some 0)) }
+      | some (.payManaXStep payer mc onYes onNo cause _) =>
+        g.updateTopInterp { st with
+          stack := st.stack.pop.push (.payManaXStep payer mc onYes onNo cause (some none)) }
       | _ => g
 
 /-- Record `EngineChange.pauseBatch` for `batchId` while keeping `snap` in

@@ -751,10 +751,49 @@ def enterBattlefieldBatch (g : Game) (controller : PlayerId)
         return g
   return g
 
+/-- Pause-safe loop returning cards exiled with "until an opponent becomes the
+monarch" (Palace Jailer, CR 610.3 / 616.1) one at a time, suspending across
+`g.sbaPaused` and running `afterPermanentEnters` for each card only once its
+battlefield entry completes. -/
+def returnExiledOnOpponentMonarchLoop (g : Game)
+    (remaining : Array (EffectId × ObjectId))
+    (cause : Option EventCause := none)
+    (pendingReturn : Option (ObjectId × String) := none) : Game := Id.run do
+  if g.sbaPaused then
+    return g.chainWork (.returnExiledOnOpponentMonarchLoop remaining cause pendingReturn)
+  let mut g := g
+  if let some (prevExiledId, prevName) := pendingReturn then
+    if let some ent := g.followMovedToZone? prevExiledId (· == .battlefield) then
+      if ent.isOnBattlefield then
+        g := (g.logMsg s!"{prevName} returns to the battlefield").afterPermanentEnters ent
+        if g.sbaPaused then
+          if !remaining.isEmpty then
+            return g.chainWork (.returnExiledOnOpponentMonarchLoop remaining cause none)
+          return g
+  for i in [0:remaining.size] do
+    let some (eid, exiledId) := remaining[i]? | continue
+    let rem := remaining.extract (i + 1) remaining.size
+    g := g.expireEffectById eid (cause := cause)
+    if let some o := g.findObject? exiledId then
+      if o.zone == .exile && !o.printed.isToken && g.stillInGame o.owner then
+        let oName := g.name o
+        let (g1, _) := g.putOntoBattlefield exiledId o.owner (cause := cause)
+        g := g1
+        if g.sbaPaused then
+          return g.chainWork (.returnExiledOnOpponentMonarchLoop rem cause (some (exiledId, oName)))
+        if let some ent := g.followMovedToZone? exiledId (· == .battlefield) then
+          if ent.isOnBattlefield then
+            g := (g.logMsg s!"{oName} returns to the battlefield").afterPermanentEnters ent
+            if g.sbaPaused then
+              if !rem.isEmpty then
+                return g.chainWork (.returnExiledOnOpponentMonarchLoop rem cause none)
+              return g
+  return g
+
 /-- Return cards exiled with "until an opponent becomes the monarch" (Palace Jailer, CR 610.3)
 immediately when `newMonarch` becomes the monarch if `newMonarch` is an opponent of the exiler. -/
 def returnExiledOnOpponentMonarch (g : Game) (newMonarch : PlayerId)
-    (cause : Option EventCause := none) : Game := Id.run do
+    (cause : Option EventCause := none) : Game :=
   let matching : Array (EffectId × ObjectId) := g.activeEffects.filterMap fun (eid, e) =>
     match e with
     | .gameRule (.returnOnOpponentMonarch exiledId exiler) d =>
@@ -762,18 +801,8 @@ def returnExiledOnOpponentMonarch (g : Game) (newMonarch : PlayerId)
         some (eid, exiledId)
       else none
     | _ => none
-  if matching.isEmpty then return g
-  let mut g := g
-  for (eid, exiledId) in matching do
-    g := g.expireEffectById eid (cause := cause)
-    if let some o := g.findObject? exiledId then
-      if o.zone == .exile && !o.printed.isToken && g.stillInGame o.owner then
-        let oName := g.name o
-        let (g1, _) := g.putOntoBattlefield exiledId o.owner (cause := cause)
-        g := g1
-        if let some ent := g.followMovedToZone? exiledId (· == .battlefield) then
-          g := (g.logMsg s!"{oName} returns to the battlefield").afterPermanentEnters ent
-  return g
+  if matching.isEmpty then g
+  else g.returnExiledOnOpponentMonarchLoop matching cause
 
 end Game
 end Mtg.Engine

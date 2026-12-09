@@ -633,8 +633,18 @@ def proposedSpellKeywords (g : Game) (prop : ProposedSpell) (spell : GameObject)
       zone := prop.original.zone
       exiledBy := prop.original.exiledBy
       controller := some prop.caster }
+    let stackKws := g.currentKeywords spell
+    let preKws := g.currentKeywords preSpell
+    let preBaseKws :=
+      let raw := (g.baseCard preSpell).keywords
+      let tcs := g.evalLayer3 preSpell
+      if tcs.isEmpty then raw else raw.map (HasTextChange.applyTextChanges tcs)
+    let preExtra := preBaseKws.foldl (fun acc k =>
+      match acc.findIdx? (· == k) with
+      | some i => acc.eraseIdxIfInBounds i
+      | none => acc) preKws
     let granted := g.staticSpellKeywordGrants prop.caster spell ++ g.matchingNextSpellKeywords prop.caster spell
-    KeywordAbility.merge (KeywordAbility.merge (g.currentKeywords spell) (g.currentKeywords preSpell)) granted
+    KeywordAbility.merge (KeywordAbility.merge stackKws preExtra) granted
 
 /-- Next unannounced repeatable optional additional cost (`multikicker`, `squad`,
 or `replicate`) on `kwFace` / `prop` (CR 601.2b). -/

@@ -1226,6 +1226,7 @@ private def ProposalStage.rank : ProposalStage → Nat
           defaultPick := .first extra
           action := .chooseEscalateTap prop.spellId
           liveZone? := some .battlefield
+          requireUntapped := true
           autoResolveOnSingle := cands.size == extra }))
         s!"{pName} must tap {extra} untapped creature(s) for escalate (CR 702.120a)"
   else if !prop.optionalBeholdAnnounced &&

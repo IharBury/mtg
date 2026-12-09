@@ -15,7 +15,7 @@ namespace Mtg.Engine
 namespace Game
 
 @[noinline] private def stepInterpContPutLookedAndRest (g : Game) (ctx : InterpCtx)
-    (stack : Array InterpCont) (ids : Array ObjectId)
+    (stack : Array InterpCont) (ids : Array ObjectId) (chooser : PlayerId)
     (ownersLooked : Array (PlayerId × Array ObjectId)) (dest : DestZoneSpec)
     (mods : MoveMods) (rest : RestPlacement) (cause : EventCause)
     (revealTaken : Bool)
@@ -31,7 +31,7 @@ namespace Game
     match secondTake? with
     | some (f2, cnt2, dest2, mods2) =>
       let ownersRem := ownersLooked.map fun (op, ls) => (op, ls.filter (!skipIds.contains ·))
-      st.push (.afterInspectSecondTake ctx.controller ownersRem f2 cnt2 dest2 mods2 rest cause revealTaken)
+      st.push (.afterInspectSecondTake chooser ownersRem f2 cnt2 dest2 mods2 rest cause revealTaken)
     | none =>
       if rest == .leaveInPlace then st
       else
@@ -153,8 +153,8 @@ namespace Game
   let mut stack := stack
   let ids := chosen?.getD #[]
   match action with
-  | .putLookedAndRest ownersLooked dest mods rest cause revealTaken secondTake? splitDest? =>
-    let (g1, st1) := stepInterpContPutLookedAndRest g ctx stack ids ownersLooked dest mods rest cause revealTaken secondTake? splitDest?
+  | .putLookedAndRest chooser ownersLooked dest mods rest cause revealTaken secondTake? splitDest? =>
+    let (g1, st1) := stepInterpContPutLookedAndRest g ctx stack ids chooser ownersLooked dest mods rest cause revealTaken secondTake? splitDest?
     g := g1; stack := st1
   | .splitPilesChoose splitter pileChooser looked chosenDest otherDest cause =>
     let pile1 := ids.filter fun id => (g.findObject? id).isSome
@@ -388,13 +388,14 @@ namespace Game
       if !rem.isEmpty then stack := stack.push (.forEachObjectRest v rem body)
       g := g.change (.bindStepOutcome v { objects := #[o0], succeeded := true })
       queue := #[body]; pc := 0
-  | .copyChosenLinkedCard copiesN mayNewTargets copier? cause =>
+  | .copyChosenLinkedCard copiesN mayNewTargets copier? cause nonlegendary enterMods? =>
     let copier := copier?.getD ctx.controller
     if g.stillInGame copier then
       let (g1, targetedCopies) := ids.foldl (fun (acc : Game × Array ObjectId) cid =>
         match acc.1.findObject? cid with
         | some spell =>
-          let (g', cs) := copySingleStackOrCardCollecting acc.1 copier spell copiesN cause
+          let (g', cs) :=
+            copySingleStackOrCardCollecting acc.1 copier spell copiesN cause nonlegendary enterMods?
           (g', acc.2 ++ cs)
         | none => acc) (g, #[])
       g :=
@@ -871,6 +872,10 @@ namespace Game
     let (g1, cs) := execConjureLoopStep g env remainingPids cards dest tapped extraCounters attachHost? attachPl? shuffleAfter cause
     g := g1
     if !cs.isEmpty then stack := stack ++ cs
+  | .afterPopulateLoop remainingPids cause =>
+    let (g1, cs) := execPopulateLoopStep g ctx remainingPids cause
+    g := g1
+    if !cs.isEmpty then stack := stack ++ cs
   | _ => pure ()
   return (g, { ctx, queue, pc, stack })
 
@@ -1206,7 +1211,7 @@ namespace Game
   | .afterAmassLoop .. | .afterScryLoop .. | .afterSurveilLoop ..
   | .afterProliferateLoop .. | .afterDiscoverPlayersLoop ..
   | .afterFlipCoinLoop .. | .afterRollDieLoop ..
-  | .afterCounterStackMatchingLoop .. | .afterConjureLoop .. =>
+  | .afterCounterStackMatchingLoop .. | .afterConjureLoop .. | .afterPopulateLoop .. =>
     stepInterpContLoopSimple g ctx queue pc stack cont
   | .afterRandomObject .. | .afterRandomIndex .. | .repeatWhileCheck ..
   | .councilsDilemmaVote .. | .payAnyLifeStep .. | .payManaXStep .. =>

@@ -430,6 +430,7 @@ def isProposalBoundaryFrame (caster : PlayerId) : TaskFrame → Bool
   | .work (.finishPostStep (.resumeAdditionalSacrificeAfterLeave q))
   | .work (.finishPostStep (.resumeAssistPlayerAfterLeave q))
   | .work (.finishPostStep (.resumeAssistPayAfterLeave q))
+  | .work (.finishPostStep (.reverseProposalAfterLeave q _))
   | .work (.finishPostStep (.resumeChooseModeAfterLeave q))
   | .work (.finishPostStep (.resumeChooseTargetsAfterLeave q)) => q == caster
   | .work (.restorePending rp log dep rw) =>

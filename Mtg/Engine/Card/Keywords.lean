@@ -452,17 +452,12 @@ def countSimple (ks : Array KeywordAbility) (s : SimpleKeyword) : Nat :=
 @[inline] def hasRebound (ks : Array KeywordAbility) : Bool := hasSimple ks .rebound
 @[inline] def hasDelve (ks : Array KeywordAbility) : Bool := hasSimple ks .delve
 @[inline] def hasStorm (ks : Array KeywordAbility) : Bool := hasSimple ks .storm
-@[inline] def hasEvolve (ks : Array KeywordAbility) : Bool := hasSimple ks .evolve
 @[inline] def hasInfect (ks : Array KeywordAbility) : Bool := hasSimple ks .infect
-@[inline] def hasSpree (ks : Array KeywordAbility) : Bool := hasSimple ks .spree
 
 /-- Individual devour factors for each `.devour n` instance in `ks` (CR 113.2c / 702.82a–b). -/
 def devourValues (ks : Array KeywordAbility) : Array Nat :=
   ks.filterMap fun | .devour n => if n > 0 then some n else none | _ => none
 
-/-- Extract the entwine `CostSpec`, if present in `ks` (CR 702.42). -/
-def entwineCost? (ks : Array KeywordAbility) : Option CostSpec :=
-  ks.findSome? fun | .entwine c => some c | _ => none
 /-- True when `ks` grants unconditional hexproof (CR 702.11). -/
 def hasHexproof (ks : Array KeywordAbility) : Bool :=
   ks.any fun | .hexproof none => true | _ => false

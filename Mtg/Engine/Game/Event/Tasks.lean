@@ -517,6 +517,9 @@ inductive WorkStep where
       (reconcile : Bool := true)
       (allowDirectSingle : Bool := false)
       (preStateSnap : Option OpenBatchSnapshot := none)
+  | returnExiledOnOpponentMonarchLoop (remaining : Array (EffectId × ObjectId))
+      (cause : Option EventCause := none)
+      (pendingReturn : Option (ObjectId × String) := none)
 deriving Inhabited, BEq
 
 /-- One frame on the unified LIFO `Game.tasks` stack stepped by

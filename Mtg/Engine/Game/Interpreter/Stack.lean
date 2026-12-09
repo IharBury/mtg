@@ -66,10 +66,12 @@ def copySingleStackOrCardCollecting (g : Game) (copier : PlayerId) (spell : Game
 (CR 707.10 / 707.12). Used by both `StackOp.copyStackObject` and
 `InterpObjectsAction.copyChosenLinkedCard` (Panoptic Mirror). -/
 def copySingleStackOrCard (g : Game) (copier : PlayerId) (spell : GameObject)
-    (copiesN : Nat) (mayNewTargets : Bool) (cause : EventCause) : Game :=
+    (copiesN : Nat) (mayNewTargets : Bool) (cause : EventCause)
+    (nonlegendary : Bool := false) (enterMods? : Option EnterMods := none) : Game :=
   if copiesN == 0 || !g.stillInGame copier then g
   else
-    let (g1, targetedCopies) := copySingleStackOrCardCollecting g copier spell copiesN cause
+    let (g1, targetedCopies) :=
+      copySingleStackOrCardCollecting g copier spell copiesN cause nonlegendary enterMods?
     if !mayNewTargets || targetedCopies.isEmpty then g1
     else
       g1.beginResolutionChoice copier (.retargetStackObjects targetedCopies 0 #[] true)
@@ -344,7 +346,7 @@ def execStackWithConts (g : Game) (ctx : InterpCtx) (op : StackOp) : Game × Arr
   | .counterStack objsExpr exileInstead ifPermCastFree (some pred) =>
     let objs := resolveLiveObjects g env objsExpr
     execCounterStackMatchingLoopStep g ctx (objs.map (·.id)) exileInstead ifPermCastFree pred cause
-  | .copyStackObject objsExpr copiesExpr mayNewTargets copier? true =>
+  | .copyStackObject objsExpr copiesExpr mayNewTargets copier? true nonlegendary enterMods? =>
     let copiesN := (EvalExpr.evalValue g env copiesExpr).toNat
     if copiesN == 0 then (g, #[])
     else
@@ -364,9 +366,9 @@ def execStackWithConts (g : Game) (ctx : InterpCtx) (op : StackOp) : Game × Arr
                 action := .resumeInterp
               })
               s!"{g.playerName copier} chooses an exiled card to copy"
-            (g1, #[.onObjectsChoice (.copyChosenLinkedCard copiesN mayNewTargets (some copier) cause)])
+            (g1, #[.onObjectsChoice (.copyChosenLinkedCard copiesN mayNewTargets (some copier) cause nonlegendary enterMods?)])
           else
-            (copySingleStackOrCard g copier (objs[0]'h0) copiesN mayNewTargets cause, #[])
+            (copySingleStackOrCard g copier (objs[0]'h0) copiesN mayNewTargets cause nonlegendary enterMods?, #[])
         else (g, #[])
   | _ => (execStackNoPause g ctx env cause op, #[])
 

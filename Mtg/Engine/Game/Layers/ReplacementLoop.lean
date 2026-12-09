@@ -590,24 +590,31 @@ produce an identical outcome regardless of application order, so the engine
 can apply either first without pausing for `Pending.chooseReplacement` when no
 explicit `g.replacementOrder` preference is set. -/
 def replacementPairCommutes (a b : ReplacementOrPrevention) : Bool :=
-  let isConsumablePrevention : PreventionKind → Bool
+  let isNonCommutingPrevention : PreventionKind → Bool
     | .shieldCounterPreventDamage _
     | .preventNextDamageToPermanent _ _
-    | .preventNextDamageToPlayer _ _ => true
+    | .preventNextDamageToPlayer _ _
+    | .preventAllButDamageToPermanent _ _
+    | .preventAllButDamageToPlayer _ _
+    | .preventDamagePutCounters _ _ => true
+    | .preventDamageToPlayerWith _ _ dealBack putCounterOnSource? =>
+      dealBack || putCounterOnSource?.isSome
+    | .preventDamageToMatchingDealBack _ _ _ dealBack =>
+      dealBack
     | _ => false
   match a, b with
   | .replacement sa, .replacement sb =>
     replClassCommutes (classifyReplKind sa.kind) (classifyReplKind sb.kind)
   | .prevention pa, .replacement sb =>
-    if isConsumablePrevention pa.kind then false
+    if isNonCommutingPrevention pa.kind then false
     else
       match sb.kind with
       | .addNoncombatDamage _ _ | .multiplyDamage _ _ => true
       | _ => false
   | .prevention pa, .prevention pb =>
-    !(isConsumablePrevention pa.kind || isConsumablePrevention pb.kind)
+    !(isNonCommutingPrevention pa.kind || isNonCommutingPrevention pb.kind)
   | .replacement sa, .prevention pb =>
-    if isConsumablePrevention pb.kind then false
+    if isNonCommutingPrevention pb.kind then false
     else
       match sa.kind with
       | .addNoncombatDamage _ _ | .multiplyDamage _ _ => true

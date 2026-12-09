@@ -186,6 +186,41 @@ def execConjureLoopStep (g : Game) (env : EvalEnv) (remainingPids : Array Player
           return (g, #[.afterConjureLoop rem cards dest tapped extraCounters attachHost? attachPl? shuffleAfter cause])
   return (g, #[])
 
+/-- Pause-safe multi-player APNAP CR 701.36a `.populate` loop, suspending across
+token-choice prompts (`toks.size > 1`) and CR 616.1 ETB replacement pauses. -/
+def execPopulateLoopStep (g : Game) (ctx : InterpCtx) (remainingPids : Array PlayerId)
+    (cause : EventCause) : Game × Array InterpCont := Id.run do
+  let mut g := g
+  for i in [0:remainingPids.size] do
+    if let some p := remainingPids[i]? then
+      let rem := remainingPids.extract (i + 1) remainingPids.size
+      if g.stillInGame p then
+        let toks := (g.permanentsOf p).filter fun o => o.printed.isToken && g.isCreature o
+        match toks with
+        | #[tok] =>
+          let cv := g.copiableValues tok
+          g := (g.createToken p { cv with isToken := true } (recordRecent := true) (cause := some cause)).1
+          if (g.pending != .none || g.sbaPaused || g.afterRandom != .none) && !rem.isEmpty then
+            return (g, #[.afterPopulateLoop rem cause])
+        | _ =>
+          if toks.size > 1 then
+            let ids := toks.map (·.id)
+            g := g.beginResolutionChoice p
+              (.chooseObjects {
+                candidates := ids
+                prompt := "choose a creature token you control to populate"
+                policy := .range 1 1 false
+                defaultPick := .first 1
+                action := .createTokenCopy #[] 1 false false none #[] (some cause) ctx.sourceId
+                liveZone? := some .battlefield
+                autoResolveOnSingle := true
+              })
+              s!"{g.playerName p} chooses a creature token to populate"
+            let conts : Array InterpCont :=
+              if rem.isEmpty then #[] else #[.afterPopulateLoop rem cause]
+            return (g, conts)
+  return (g, #[])
+
 def execCreate (g : Game) (ctx : InterpCtx) (op : CreateOp) : Game × Array InterpCont :=
   let env := interpEnv g ctx
   let cause := interpCause g ctx
@@ -249,32 +284,12 @@ def execCreate (g : Game) (ctx : InterpCtx) (op : CreateOp) : Game × Array Inte
   | .populate whoExpr =>
     -- CR 701.36a: Populate chooses a creature token you control (without targeting)
     -- and creates a token that's a copy of it.
-    let pids := (EvalExpr.evalPlayer g env whoExpr).filter g.stillInGame
-    Id.run do
-      let mut g := g
-      for p in pids do
-        if g.stillInGame p then
-          let toks := (g.permanentsOf p).filter fun o => o.printed.isToken && g.isCreature o
-          match toks with
-          | #[tok] =>
-            let cv := g.copiableValues tok
-            g := (g.createToken p { cv with isToken := true } (recordRecent := true) (cause := some cause)).1
-          | _ =>
-            if toks.size > 1 then
-              let ids := toks.map (·.id)
-              g := g.beginResolutionChoice p
-                (.chooseObjects {
-                  candidates := ids
-                  prompt := "choose a creature token you control to populate"
-                  policy := .range 1 1 false
-                  defaultPick := .first 1
-                  action := .createTokenCopy #[] 1 false false none #[] (some cause) ctx.sourceId
-                  liveZone? := some .battlefield
-                  autoResolveOnSingle := true
-                })
-                s!"{g.playerName p} chooses a creature token to populate"
-              return (g, #[])
-      return (g, #[])
+    let rawPids := (EvalExpr.evalPlayer g env whoExpr).filter g.stillInGame
+    let pids :=
+      if rawPids.size > 1 then g.apnapOrder.filter rawPids.contains
+      else rawPids
+    if pids.isEmpty then (g, #[])
+    else execPopulateLoopStep g ctx pids cause
 
 /-! ### Action Family 3: `permanent` -/
 
