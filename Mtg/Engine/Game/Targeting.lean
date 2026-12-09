@@ -269,10 +269,10 @@ def legalTargetsForDomain (g : Game) (caster : PlayerId) (domain : TargetDomain)
       match chosenXOverride with
       | some x => x
       | none =>
-        match chosenXSourceId.bind fun sid => (g.findObject? sid).bind fun o =>
-            o.chosenX.orElse (fun _ => g.chosenXOf? o.id) with
-        | some x => x
-        | none => 0
+        let fromStack? :=
+          chosenXSourceId.bind fun sid => (g.findObject? sid).bind fun o =>
+            o.chosenX.orElse (fun _ => g.chosenXOf? o.id)
+        (fromStack?.orElse fun _ => sourceId.bind g.monstrosityXOf?).getD 0
     let env : EvalEnv :=
       { controller := caster, sourceId, targetSlots := priorTargetSlots, chosenX := chosenXVal }
     legalTargetsForDomainLeaf g caster domain sourceId selfStackId env
@@ -292,8 +292,9 @@ def legalTargetsForSlot (g : Game) (caster : PlayerId) (slot : TargetSlot)
       let effSource := sourceId.orElse fun _ => (g.proposedSpell.map (·.spellId)).orElse fun _ => g.resolvingSpell
       let chosenXVal :=
         chosenXOverride.getD
-          ((stackSelfId.orElse fun _ => g.proposedSpell.map (·.spellId)).bind (fun sid =>
-            (g.findObject? sid).bind fun o => o.chosenX.orElse (fun _ => g.chosenXOf? o.id)) |>.getD 0)
+          (((stackSelfId.orElse fun _ => g.proposedSpell.map (·.spellId)).bind (fun sid =>
+            (g.findObject? sid).bind fun o => o.chosenX.orElse (fun _ => g.chosenXOf? o.id))
+            |>.orElse fun _ => sourceId.bind g.monstrosityXOf?).getD 0)
       EvalExpr.evalCondition g { controller := caster, sourceId := effSource, targetSlots := priorTargetSlots, chosenX := chosenXVal } cond
   if !condOk then #[]
   else
@@ -738,8 +739,9 @@ def pruneInactiveOnlyIfSpec (g : Game) (caster : PlayerId) (spec : TargetSpec)
     let effSource := sourceId.orElse fun _ => (g.proposedSpell.map (·.spellId)).orElse fun _ => g.resolvingSpell
     let chosenXVal :=
       chosenXOverride.getD
-        ((stackSelfId.orElse fun _ => g.proposedSpell.map (·.spellId)).bind (fun sid =>
-          (g.findObject? sid).bind fun o => o.chosenX.orElse (fun _ => g.chosenXOf? o.id)) |>.getD 0)
+        (((stackSelfId.orElse fun _ => g.proposedSpell.map (·.spellId)).bind (fun sid =>
+          (g.findObject? sid).bind fun o => o.chosenX.orElse (fun _ => g.chosenXOf? o.id))
+          |>.orElse fun _ => sourceId.bind g.monstrosityXOf?).getD 0)
     let env : EvalEnv := { controller := caster, sourceId := effSource, chosenX := chosenXVal }
     let keptIdx : Array (Nat × TargetSlot) :=
       (spec.slots.foldl (init := (#[], 0)) fun (acc, i) s =>
@@ -905,24 +907,33 @@ filter that references `ValueExpr.chosenX`, checks whether some non-negative `X`
 admits legal targets (e.g., Jet Collector returning a creature card with MV X). -/
 def effectHasEnoughTargets (g : Game) (p : PlayerId) (e : Effect)
     (sourceId : Option ObjectId := none)
-    (stackSelfId : Option ObjectId := none) : Bool :=
+    (stackSelfId : Option ObjectId := none)
+    (allowFreeX : Bool := true) : Bool :=
   let e := g.expandEachOpponentEffect p e stackSelfId (sourceId := sourceId)
   let spec := e.effectiveTargetSpec
-  if spec.isEmpty || e.allowsZeroTargets || spec.allowsZero then true
-  else if !(g.legalTargetsForSpec p spec sourceId stackSelfId).isEmpty then true
-  else if stackSelfId.isNone && g.proposedSpell.isNone && targetSpecMentionsChosenX spec then
-    let candidateXs : Array Nat := Id.run do
-      let mut xs : Array Nat := #[]
-      for o in g.objects do
-        let mv := g.objectManaValue o
-        if mv > 0 && !xs.contains mv then xs := xs.push mv
-        if o.isOnBattlefield && g.isCreature o then
-          let pw := (max 0 (g.power o)).toNat
-          if pw > 0 && !xs.contains pw then xs := xs.push pw
-      return xs
-    candidateXs.any fun x =>
-      !(g.legalTargetsForSpec p spec sourceId stackSelfId (chosenXOverride := some x)).isEmpty
-  else false
+  if spec.isEmpty || spec.maxTargetCount == 0 then true
+  else
+    match spec.dividedDamage? with
+    | some (0, _) => true
+    | some (_, _) => !(g.legalTargetsForSpec p spec sourceId stackSelfId).isEmpty
+    | none =>
+      if e.allowsZeroTargets || spec.allowsZero then true
+      else if !(g.legalTargetsForSpec p spec sourceId stackSelfId).isEmpty then true
+      else if allowFreeX && stackSelfId.isNone && g.proposedSpell.isNone && targetSpecMentionsChosenX spec then
+        let candidateXs : Array Nat := Id.run do
+          let mut xs : Array Nat := #[0]
+          for o in g.objects do
+            let mv := g.objectManaValue o
+            if !xs.contains mv then xs := xs.push mv
+            if o.isOnBattlefield && g.isCreature o then
+              let pw := (max 0 (g.power o)).toNat
+              if !xs.contains pw then xs := xs.push pw
+              let tg := (max 0 (g.toughness o)).toNat
+              if !xs.contains tg then xs := xs.push tg
+          return xs
+        candidateXs.any fun x =>
+          !(g.legalTargetsForSpec p spec sourceId stackSelfId (chosenXOverride := some x)).isEmpty
+      else false
 
 /-- Legal targets for a triggered ability (CR 603.3d / 601.2c). `sourceId` is
 the object that generated the ability, used to exclude “another” creature. -/

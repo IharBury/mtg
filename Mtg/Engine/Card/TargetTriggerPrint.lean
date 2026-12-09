@@ -639,7 +639,10 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       | .goaded => "goaded"
       | .ringBearer => "the Ring-bearer"
       | .echoUnpaid => "echo unpaid"
-    s!"{subjPhrase ctx s} becomes {tagS}"
+    if grouping == .oncePerBatch then
+      s!"one or more {subjPhrase ctx s (plural := true)} become {tagS}"
+    else
+      s!"{subjPhrase ctx s} becomes {tagS}"
   | .damageDealt src rec combatOnly noncombatOnly duringYourTurn exactAmt? =>
     let dmg :=
       if combatOnly then "combat damage"

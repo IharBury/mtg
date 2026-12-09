@@ -269,10 +269,14 @@ def kickedFaceHasLegalTarget (g : Game) (p : PlayerId) (c : CardDef)
 (CR 601.2c / 602.2b / 115.3 / 115.5). -/
 def modeIsChoosable (g : Game) (p : PlayerId) (e : Effect)
     (sourceId : Option ObjectId := none)
-    (stackSelfId : Option ObjectId := none) : Bool :=
+    (stackSelfId : Option ObjectId := none)
+    (allowFreeX : Bool := true) : Bool :=
   let e := g.expandEachOpponentEffect p e stackSelfId (sourceId := sourceId)
-  !e.requiresTarget || e.targets.allowsZero ||
-    g.effectHasEnoughTargets p e sourceId stackSelfId
+  !e.requiresTarget || e.targets.maxTargetCount == 0 ||
+    match e.targets.dividedDamage? with
+    | some (0, _) => true
+    | some (_, _) => g.effectHasEnoughTargets p e sourceId stackSelfId (allowFreeX := allowFreeX)
+    | none => e.targets.allowsZero || g.effectHasEnoughTargets p e sourceId stackSelfId (allowFreeX := allowFreeX)
 
 /-- Legal mode indices for a modal spell (CR 700.2a). Untargeted modes stay
 choosable even when another mode has no legal target. -/
@@ -340,12 +344,14 @@ private def resolveObjTargetSpec (g : Game) (obj : GameObject) (spec : TargetSpe
     else spec
   let spec1 := g.pruneInactiveOnlyIfSpec ctrl spec1 srcId stackId
   let chosenX? :=
-    (obj.chosenX.orElse (fun _ => g.chosenXOf? obj.id)).orElse (fun _ => obj.sourceId.bind g.chosenXOf?)
+    (obj.chosenX.orElse (fun _ => g.chosenXOf? obj.id)).orElse (fun _ =>
+      obj.sourceId.bind (fun sid => (g.monstrosityXOf? sid).orElse (fun _ => g.chosenXOf? sid)))
   let spec2 :=
     match chosenX? with
     | some x => spec1.resolveChosenXBounds x
     | none => spec1
-  -- Materialize dynamic `division?` expressions (e.g. Captain America's unattach-Equipment MV).
+  -- Materialize dynamic `division?` expressions (e.g. Captain America's unattach-Equipment MV,
+  -- CR 701.37c Polukranos `"deals X damage divided as you choose"`).
   let materializeDiv (sl : TargetSlot) : TargetSlot :=
     match sl.division? with
     | some (kind, expr) =>
@@ -354,7 +360,7 @@ private def resolveObjTargetSpec (g : Game) (obj : GameObject) (spec : TargetSpe
       | _ =>
         let env : EvalEnv := { controller := ctrl, sourceId := srcId, chosenX := chosenX?.getD 0 }
         let direct := EvalExpr.evalValue g env expr
-        if direct > 0 then
+        if direct > 0 || (direct == 0 && expr == .chosenX && chosenX?.isSome) then
           { sl with division? := some (kind, .const direct) }
         else if expr == .objectStat .manaValue .costPaidObjects then
           match g.proposedSpell with
@@ -611,6 +617,24 @@ require one (CR 702.6 / 601.2c / 702.16b). Subtype- and worthy-restricted Equip
 targets are encoded directly in `ab.effect.targets`. -/
 def abilityCanChooseTarget (g : Game) (p : PlayerId) (ab : ActivatedAbility)
     (sourceId : Option ObjectId := none) : Bool :=
+  let hasOwnX :=
+    ab.cost.mana.containsX || ab.cost.removeAnyNumberPlusOne ||
+      ab.cost.loyaltySymbols.any (fun | .plusX | .minusX => true | _ => false)
+  let resolveModeMonX (m : Effect) : Effect :=
+    if hasOwnX then m
+    else
+      match sourceId.bind g.monstrosityXOf? with
+      | none => m
+      | some mx =>
+        let spec1 := m.targets.resolveChosenXBounds mx
+        let env : EvalEnv := { controller := p, sourceId := sourceId, chosenX := mx }
+        let slots2 := spec1.slots.map fun sl =>
+          match sl.division? with
+          | some (_, .const _) | none => sl
+          | some (kind, expr) =>
+            let v := max 0 (EvalExpr.evalValue g env expr)
+            { sl with division? := some (kind, .const v) }
+        { m with targets := { spec1 with slots := slots2 } }
   if ab.isEquipWorthy && ab.effect.targetSpec == .creatureYouControl then
     !(g.legalTargetsForSpec p .worthyCreatureYouControl sourceId).isEmpty
   else
@@ -619,8 +643,8 @@ def abilityCanChooseTarget (g : Game) (p : PlayerId) (ab : ActivatedAbility)
       if ab.effect.targetSpec == .creatureYouControl then
         !(g.legalTargetsForSpec p (.creatureYouControlSubtype t) sourceId).isEmpty
       else
-        ab.allModes.any (fun m => g.modeIsChoosable p m sourceId)
-    | none => ab.allModes.any (fun m => g.modeIsChoosable p m sourceId)
+        ab.allModes.any (fun m => g.modeIsChoosable p (resolveModeMonX m) sourceId (allowFreeX := hasOwnX))
+    | none => ab.allModes.any (fun m => g.modeIsChoosable p (resolveModeMonX m) sourceId (allowFreeX := hasOwnX))
 
 /-- Last target in `legal` matching `pred`. -/
 def lastLegalTarget (legal : Array Target) (pred : Target → Bool) : Option Target :=

@@ -1058,8 +1058,11 @@ private def evalDiffViews (lhs rhs : Array ObjectView) : Array ObjectView :=
     if ops.lazyChosenX then
       match ops.sourceObj? with
       | some src =>
-        if src.isLkiSnapshot then Int.ofNat (src.chosenX.getD 0)
-        else Int.ofNat ((src.chosenX.orElse (fun _ => GameEvent.chosenXOf? st.events src.id)).getD 0)
+        if src.isLkiSnapshot then
+          Int.ofNat ((src.chosenX.orElse (fun _ => src.status.monstrosityX)).getD 0)
+        else
+          Int.ofNat ((src.chosenX.orElse (fun _ =>
+            src.status.monstrosityX.orElse (fun _ => GameEvent.chosenXOf? st.events src.id))).getD 0)
       | none => Int.ofNat env.chosenX
     else Int.ofNat env.chosenX
   | .chosenNumberOnSource =>

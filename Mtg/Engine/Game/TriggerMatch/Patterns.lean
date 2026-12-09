@@ -864,6 +864,7 @@ control-lost, and counter placement including Saga chapters and plan thresholds
             hits := hits.push {
               eventIdx := eIdx, cause := some dObj,
               causeController := (post.controllerOf dObj).orElse (fun _ => eo.controller),
+              groupPlayer? := (post.controllerOf dObj).orElse (fun _ => eo.controller),
               groupSourceId? := some dObj.id }
       | .lastCounterRemoved wantKind subj, .rules (.permanent (.counters (.object eo) k (.removed n) actor?)) =>
         if n > 0 && k == wantKind && !eo.phasedOut then

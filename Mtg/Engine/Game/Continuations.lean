@@ -1001,6 +1001,10 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
     g.finishShadowCounter targetId before
   | .finishEvolve targetId fallbackCtrl evIdxBefore cause =>
     g.finishEvolve targetId fallbackCtrl evIdxBefore cause
+  | .finishMonstrosity targetId remainingIds n monX? controller cause =>
+    let g := g.finishMonstrosityOne targetId monX? cause
+    if remainingIds.isEmpty then g
+    else g.runMonstrosityList remainingIds.toList n monX? controller cause
   | .finishLinkedExileMove remainingIds preBattlefield pendingLog enteredFromIds cause =>
     if preBattlefield.isSome || pendingLog.isSome || !enteredFromIds.isEmpty || cause.isSome then
       let g := g.runLinkedExileBatch remainingIds preBattlefield pendingLog enteredFromIds

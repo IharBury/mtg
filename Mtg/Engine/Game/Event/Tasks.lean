@@ -469,6 +469,8 @@ inductive WorkStep where
   | putShadowCounter (targetId : ObjectId)
   | finishShadowCounter (targetId : ObjectId) (before : Nat)
   | finishEvolve (targetId : ObjectId) (fallbackCtrl : PlayerId) (evIdxBefore : Nat) (cause : EventCause)
+  | finishMonstrosity (targetId : ObjectId) (remainingIds : Array ObjectId) (n : Nat)
+      (monstrosityX? : Option Nat) (controller : PlayerId) (cause : EventCause)
   | finishLinkedExileMove (remainingIds : Array ObjectId)
       (preBattlefield : Option (Array GameObject) := none)
       (pendingLog : Option (ObjectId × Zone) := none)

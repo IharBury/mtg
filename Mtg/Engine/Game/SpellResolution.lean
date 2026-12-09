@@ -472,7 +472,8 @@ partial def runSpellModesAndEmpower (g : Game) (controller : PlayerId)
   let e := g.expandEachOpponentEffect entry.controller e0 (some obj.id) (sourceId := obj.sourceId)
   let runAbilityBody (g : Game) : Game :=
     let chosenX :=
-      (g.chosenXOf? obj.id).orElse (fun _ => obj.sourceId.bind g.chosenXOf?)
+      (g.chosenXOf? obj.id).orElse (fun _ =>
+        obj.sourceId.bind (fun sid => (g.monstrosityXOf? sid).orElse (fun _ => g.chosenXOf? sid)))
     let trigModes := g.triggerModesOf obj
     if !entry.extraModes.isEmpty && !trigModes.isEmpty then
       let modeEffects :=

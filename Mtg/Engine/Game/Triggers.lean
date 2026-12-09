@@ -71,6 +71,33 @@ def beginTriggerModeChoice (g : Game) (p : PlayerId) (obj : GameObject)
       (.chooseOption (.mode (.stackTrigger obj.id minTotal maxEff #[]) #[] prompt))
       s!"{g.playerName p} chooses {what} for {g.name obj} (CR 603.3c)"
 
+/-- Materialize `forEach?`, dynamic `xBound?`, and CR 701.37c `"monstrosity X"`
+target count/division bounds on a triggered ability's `Effect` at stack-placement
+time (CR 601.2c–d / 603.3d / 701.37c). -/
+private def materializeTriggerEffect (g : Game) (controller : PlayerId)
+    (srcIdOpt : Option ObjectId) (srcMonX? : Option Nat) (eff : Effect) : Effect :=
+  let eff :=
+    if eff.targets.slots.any (fun s =>
+        s.forEach?.isSome || (s.xBound?.isSome && s.xBound? != some .eventAmount)) then
+      g.expandEachOpponentEffect controller eff (sourceId := srcIdOpt)
+    else eff
+  let needsXOrDiv :=
+    eff.targets.slots.any fun s =>
+      (s.xBound?.isNone && (s.count == .upToX || s.count == .exactX)) ||
+        (match s.division? with | some (_, .const _) | none => false | _ => true)
+  if !needsXOrDiv then eff
+  else
+    let mx := (srcMonX?.orElse (fun _ => srcIdOpt.bind g.chosenXOf?)).getD 0
+    let spec1 := eff.targets.resolveChosenXBounds mx
+    let env : EvalEnv := { controller, sourceId := srcIdOpt, chosenX := mx }
+    let slots2 := spec1.slots.map fun sl =>
+      match sl.division? with
+      | some (_, .const _) | none => sl
+      | some (kind, expr) =>
+        let v := max 0 (EvalExpr.evalValue g env expr)
+        { sl with division? := some (kind, .const v) }
+    { eff with targets := { spec1 with slots := slots2 } }
+
 /-- Put a triggered ability of `source` onto the stack (CR 603.3). A modal
 ability's modes are chosen as it is put on the stack (CR 603.3c). -/
 def putTriggeredAbilityOnStack (g : Game) (controller : PlayerId) (source : GameObject)
@@ -92,13 +119,21 @@ def putTriggeredAbilityOnStack (g : Game) (controller : PlayerId) (source : Game
     let srcIdOpt : Option ObjectId :=
       if source.id == noSourceSentinelId then none
       else some source.id
-    -- “For each opponent / player, ...” and dynamic `xBound?` (“up to X target ..., where X is ...”):
-    -- expand into concrete target slots at trigger-stacking time (CR 601.2c / 603.3d).
+    let srcMonX? : Option Nat :=
+      (srcIdOpt.bind g.monstrosityXOf?).orElse (fun _ => source.status.monstrosityX)
+    -- “For each opponent / player, ...”, dynamic `xBound?` (“up to X target ..., where X is ...”),
+    -- and CR 701.37c `"monstrosity X"` target counts/divisions: expand into concrete target slots
+    -- at trigger-stacking time (CR 601.2c–d / 603.3d / 701.37c).
+    let needsMaterialize :=
+      ab.effect.targets.slots.any (fun s =>
+        s.forEach?.isSome ||
+          (s.xBound?.isSome && s.xBound? != some .eventAmount) ||
+          (s.xBound?.isNone && (s.count == .upToX || s.count == .exactX)) ||
+          (match s.division? with | some (_, .const _) | none => false | _ => true))
     let abilityEffect :=
       abilityEffectOverride.orElse fun _ =>
-        if ab.effect.targets.slots.any (fun s =>
-            s.forEach?.isSome || (s.xBound?.isSome && s.xBound? != some .eventAmount)) then
-          some (g.expandEachOpponentEffect controller ab.effect (sourceId := srcIdOpt))
+        if needsMaterialize then
+          some (materializeTriggerEffect g controller srcIdOpt srcMonX? ab.effect)
         else none
     let srcSnap : EventObject :=
       match srcIdOpt.bind g.findLiveSourceObject? with
@@ -136,6 +171,7 @@ def putTriggeredAbilityOnStack (g : Game) (controller : PlayerId) (source : Game
         | none => (g.lastKnownPowerOf? c.id).orElse (fun _ => some (g.power c)))
       triggerCauseStatus := cause.map (·.status)
       triggerCauseCounters := causeCounters
+      chosenX := srcMonX?
     }
     let g := g.record (GameEvent.triggerPutOnStack g.turnNumber newId srcSnap controller
       (spec := spec) (cause := eventCause))
@@ -155,7 +191,7 @@ def putTriggeredAbilityOnStack (g : Game) (controller : PlayerId) (source : Game
             if ms.maxModes == .eventAmount then
               (lastKnownPower.map Int.toNat).getD 0
             else
-              (source.chosenX.orElse (fun _ => g.chosenXOf? source.id)).getD 0
+              (srcMonX?.orElse (fun _ => source.chosenX.orElse (fun _ => g.chosenXOf? source.id))).getD 0
           g.beginTriggerModeChoice controller obj 0 cap
         else if ms.unusedThisTurn || ms.unusedEver then
           let lifetime := ms.unusedEver
@@ -194,7 +230,7 @@ def putTriggeredAbilityOnStack (g : Game) (controller : PlayerId) (source : Game
             sourceSnapshot := some srcSnap
             triggerSubjectId := (cause.map (·.id)).orElse (fun _ => causeId)
             triggerSubjectIds := causeIds
-            chosenX := (source.chosenX.orElse (fun _ => g.chosenXOf? source.id)).getD 0
+            chosenX := (srcMonX?.orElse (fun _ => source.chosenX.orElse (fun _ => g.chosenXOf? source.id))).getD 0
             eventAmount := lastKnownPower.getD 0
           }
           let (minExpr, maxExpr) :=
@@ -215,17 +251,37 @@ def putTriggeredAbilityOnStack (g : Game) (controller : PlayerId) (source : Game
 
 /-- True when this trigger would be put on the stack with no legal target (CR 603.3d). -/
 def triggerHasNoLegalTarget (g : Game) (controller : PlayerId) (ab : TriggeredAbility)
-    (sourceId : ObjectId) (abilityEffectOverride : Option Effect := none) : Bool :=
+    (sourceId : ObjectId) (abilityEffectOverride : Option Effect := none)
+    (srcMonX? : Option Nat := none) : Bool :=
   let srcIdOpt :=
     if sourceId == noSourceSentinelId then none
     else some sourceId
+  let effMonX? := srcMonX?.orElse (fun _ => srcIdOpt.bind g.monstrosityXOf?)
   match abilityEffectOverride with
   | some eff =>
-    eff.requiresTarget && !eff.allowsZeroTargets && !eff.effectiveTargetSpec.allowsZero &&
-      !g.effectHasEnoughTargets controller eff srcIdOpt
+    let eff := materializeTriggerEffect g controller srcIdOpt effMonX? eff
+    let spec := eff.effectiveTargetSpec
+    if !eff.requiresTarget || spec.maxTargetCount == 0 then false
+    else
+      match eff.dividedDamage? with
+      | some (0, _) => false
+      | some (_, _) =>
+        (g.legalTargetsForSpec controller spec srcIdOpt (chosenXOverride := effMonX?)).isEmpty
+      | none =>
+        !eff.allowsZeroTargets && !spec.allowsZero &&
+          !g.effectHasEnoughTargets controller eff srcIdOpt (allowFreeX := false)
   | none =>
-    ab.requiresTarget && !ab.allowsZeroTargets && !ab.targetSpec.allowsZero &&
-      (g.legalTargetsForSpec controller ab.targetSpec srcIdOpt).isEmpty
+    let eff := materializeTriggerEffect g controller srcIdOpt effMonX? ab.effect
+    let spec := eff.effectiveTargetSpec
+    if !eff.requiresTarget || spec.maxTargetCount == 0 then false
+    else
+      match eff.dividedDamage? with
+      | some (0, _) => false
+      | some (_, _) =>
+        (g.legalTargetsForSpec controller spec srcIdOpt (chosenXOverride := effMonX?)).isEmpty
+      | none =>
+        !eff.allowsZeroTargets && !spec.allowsZero &&
+          (g.legalTargetsForSpec controller spec srcIdOpt (chosenXOverride := effMonX?)).isEmpty
 
 /-- Put `ab` on the stack, or log that it is removed for lack of a target (CR 603.3d). -/
 def putTriggerOrFizzle (g : Game) (controller : PlayerId) (source : GameObject)
@@ -242,7 +298,10 @@ def putTriggerOrFizzle (g : Game) (controller : PlayerId) (source : GameObject)
     (triggerLkiObjects : Array (ObjectId × EventObject) := #[])
     (abilityEffectOverride : Option Effect := none)
     (isReflexive : Bool := false) : Game :=
-  if g.triggerHasNoLegalTarget controller ab source.id abilityEffectOverride then
+  let srcMonX? : Option Nat :=
+    (if source.id == noSourceSentinelId then none else g.monstrosityXOf? source.id).orElse
+      (fun _ => source.status.monstrosityX)
+  if g.triggerHasNoLegalTarget controller ab source.id abilityEffectOverride srcMonX? then
     let isRefl := isReflexive || abilityEffectOverride.isSome
     let srcLabel :=
       if source.id == noSourceSentinelId then source.name
@@ -284,7 +343,7 @@ def putQueuedTrigger (g : Game) (controller : PlayerId) (source : GameObject)
     let label :=
       if isReflexive || abilityEffectOverride.isSome then "reflexive ability"
       else pattern.label
-    if abilityEffectOverride.isSome || (ab.requiresTarget && !ab.allowsZeroTargets) then
+    if abilityEffectOverride.isSome || ab.requiresTarget then
       g.putTriggerOrFizzle controller source ab label lastKnownPower lastKnownToughness
         (cause := cause) (causeId := causeId) (causeController := causeController)
         (causeIds := causeIds) (causePlayers := causePlayers)

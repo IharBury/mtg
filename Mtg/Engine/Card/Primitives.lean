@@ -144,7 +144,7 @@ inductive PermanentDesignation where
   | saddled                                                     -- CR 702.171b
   | solved                                                      -- CR 720.3b
   | suspected                                                   -- CR 701.60b
-  | monstrous                                                   -- CR 701.37b
+  | monstrous (x? : Option Nat := none)                         -- CR 701.37b–c
   | classLevel (level : Nat)                                    -- CR 717.2b
   | echoUnpaid                                                  -- CR 702.30a
 deriving DecidableEq, Inhabited, BEq
@@ -158,7 +158,7 @@ def PermanentDesignation.tag : PermanentDesignation → PermanentDesignationTag
   | .saddled => .saddled
   | .solved => .solved
   | .suspected => .suspected
-  | .monstrous => .monstrous
+  | .monstrous _ => .monstrous
   | .classLevel lvl => .classLevel lvl
   | .echoUnpaid => .echoUnpaid
 

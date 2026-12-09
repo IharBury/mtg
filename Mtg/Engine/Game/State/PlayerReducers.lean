@@ -217,6 +217,7 @@ def applyTriggerQueueEvent (g : Game) (e : TriggerQueueEvent) (evIdx? : Option N
           abilityEffect := spec.abilityEffect
           triggeredAbility := spec.triggeredAbility
           isReflexive := spec.isReflexive
+          chosenX := spec.chosenX
           sourceId := spec.sourceId.orElse (fun _ => source.id)
           triggerCauseId := spec.triggerCauseId
           triggerCauseIds := spec.triggerCauseIds

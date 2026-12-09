@@ -509,6 +509,7 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
     else
       { acc with thatClauses := acc.thatClauses ++ ["you don't own"] }
   | .hasKeyword kw => { acc with withoutClauses := acc.withoutClauses ++ [kw.oracleName] }
+  | .hasDesignation .monstrous => { acc with preMods := acc.preMods ++ ["non-monstrous"] }
   | .castFrom .hand => { acc with thatClauses := acc.thatClauses ++ ["that wasn't cast from your hand"] }
   | .castFrom z => { acc with thatClauses := acc.thatClauses ++ [s!"that wasn't cast from {renderZonePhrase z}"] }
   | .any #[.combatRole .attacking, .combatRole .blocking] =>
@@ -1150,6 +1151,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     s!"{ctx.selfRef} is solved"
   | .all #[.exists .this, .forAll .this (.hasDesignation .harnessed)] =>
     s!"{ctx.selfRef} is harnessed"
+  | .all #[.exists .this, .forAll .this (.hasDesignation .monstrous)] =>
+    s!"{ctx.selfRef} is monstrous"
   | .all #[.exists .this, .forAll .this (.hasDesignation (.classLevel n))] =>
     s!"{ctx.selfRef} is level {n} or greater"
   | .all cs =>
@@ -1167,6 +1170,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     s!"{ctx.selfRef} isn't solved"
   | .not (.all #[.exists .this, .forAll .this (.hasDesignation .harnessed)]) =>
     s!"{ctx.selfRef} isn't harnessed"
+  | .not (.all #[.exists .this, .forAll .this (.hasDesignation .monstrous)]) =>
+    s!"{ctx.selfRef} isn't monstrous"
   | .not (.cmp .ge (.playerMetric .speed .you) (.const 4)) =>
     "you don't have max speed"
   | .not (.playerPred (.matching .anyPlayer .isMonarch) .any) =>

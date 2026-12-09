@@ -211,6 +211,13 @@ def activateAbility (g : Game) (p : PlayerId) (id : ObjectId) (abilityIdx : Nat)
         s!"{pName} reveals {g.name o} from their hand"
     else g
   let manaCost := g.activationManaCost p ab (some o)
+  let hasOwnX := loyaltyX || ab.cost.removeAnyNumberPlusOne || manaCost.containsX
+  let g :=
+    if !hasOwnX then
+      match o.status.monstrosityX with
+      | some mx => g.change (.object newId (.chosenX (some mx)))
+      | none => g
+    else g
   let preUnattachId? : Option ObjectId :=
     match ab.effect.targets.slots[0]? with
     | some sl =>

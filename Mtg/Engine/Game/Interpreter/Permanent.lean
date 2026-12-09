@@ -991,7 +991,8 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
       | .monstrous =>
         if value == o.status.monstrous then g
         else
-          let g := g.record (GameEvent.designation g.turnNumber (g.snapshot o) .monstrous value (cause := cause))
+          let snap := { g.snapshot o with monstrous := value, monstrosityX := if value then o.status.monstrosityX else none }
+          let g := g.record (GameEvent.designation g.turnNumber snap (.monstrous none) value (cause := cause))
           if value then g.logMsg s!"{g.name o} becomes monstrous" else g
       | .classLevel lvl =>
         let g := g.record (GameEvent.designation g.turnNumber (g.snapshot o) (.classLevel lvl) value (cause := cause))
@@ -1022,16 +1023,10 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
           g.record (GameEvent.designation g.turnNumber (g.snapshot o) .echoUnpaid true (cause := cause))) g, #[])
   | .monstrosity objs amtExpr =>
     let n := (EvalExpr.evalValue g env amtExpr).toNat
-    let live := (resolveLiveObjects g env objs).filter (fun o => o.isOnBattlefield && !o.status.monstrous)
-    (live.foldl (fun g o =>
-      let g := if n > 0 then g.addPlusOnePlusOneTo o n (byPlayer := some ctx.controller) (cause := some cause) else g
-      match g.findObject? o.id with
-      | some cur =>
-        if cur.isOnBattlefield then
-          (g.record (GameEvent.designation g.turnNumber (g.snapshot cur) .monstrous true (cause := cause)))
-            |>.logMsg s!"{g.name cur} becomes monstrous"
-        else g
-      | none => g) g, #[])
+    let monX? : Option Nat := if amtExpr == .chosenX then some n else none
+    let liveIds :=
+      ((resolveLiveObjects g env objs).filter (fun o => o.isOnBattlefield && !o.status.monstrous)).map (·.id)
+    (g.runMonstrosityList liveIds.toList n monX? ctx.controller cause, #[])
   | .removeFromCombat objs =>
     let live := (resolveLiveObjects g env objs).filter (fun o =>
       o.isOnBattlefield && (o.status.attacking || o.status.blocking.size > 0 || o.status.blocked))

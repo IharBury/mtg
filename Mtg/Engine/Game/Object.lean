@@ -608,6 +608,7 @@ structure EventObject where
   solved          : Bool                 := false
   suspected       : Bool                 := false
   monstrous       : Bool                 := false
+  monstrosityX    : Option Nat           := none
   classLevel      : Nat                  := 1
   echoUnpaid      : Bool                 := false
   bestowed        : Bool                 := false

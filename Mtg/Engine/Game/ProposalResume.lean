@@ -1335,7 +1335,15 @@ def advanceProposalWindowWith (g : Game) (drain : TrampolineDrain) (stage : Prop
       let needsMode := prop.activation.any (·.isModal)
       let needsTarget :=
         match prop.activation with
-        | some ab => !ab.isModal && (g.expandEachOpponentEffect p ab.effect (sourceId := prop.sourceId)).requiresTarget
+        | some ab =>
+          !ab.isModal &&
+            let eff := g.expandEachOpponentEffect p ab.effect (sourceId := prop.sourceId)
+            let effSpec :=
+              match g.findObject? prop.spellId with
+              | some obj => g.targetSpecOf obj
+              | none => eff.targets
+            eff.requiresTarget && effSpec.maxTargetCount > 0 &&
+              effSpec.dividedDamage?.all (fun (amt, _) => amt > 0)
         | none => g.proposedNeedsTarget prop
       let preUnattachCands? : Option (Array ObjectId) :=
         if prop.announcedUnattachId.isSome then none
