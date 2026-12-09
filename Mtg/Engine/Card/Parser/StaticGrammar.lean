@@ -429,6 +429,9 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
     let costStr := (splitFirstUnquotedCI? r " for each").map Prod.fst |>.getD r
     if let some cs := parseCostSpec costStr then
       return some #[.ruleModifying cond? (.combat (.attackTax (.hasType .creature) .you cs))]
+  if let some subjStr := b1Sl.dropSuffixLow? " can't attack you or planeswalkers you control unless its controller pays {x}, where x is the number of counters on that creature" then
+    if let some np := parseNounPhrase subjStr then
+      return some #[.ruleModifying cond? (.combat (.attackTax np.filter.pred .you (CostSpec.ofItem (.mana { symbols := #[.generic 1] })) true true))]
   if let some rest := b1Sl.dropPrefixLow? "no more than " then
     if let some (nPart, tail) := (splitFirstUnquotedCI? rest " creatures can block ").orElse
         (fun _ => splitFirstUnquotedCI? rest " creature can block ") then
@@ -512,9 +515,17 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
     if let some subj := parseStaticRuleSubject? subjStr cardName then
       if let some uCond := parseStaticOrInstrCond? uStr cardName then
         return some #[.ruleModifying cond? (.combat (.cantAttackUnless subj uCond))]
+  if let some atkStr := b1Sl.dropSuffixLow? " can't attack you or planeswalkers you control" then
+    if let some np := parseNounPhrase atkStr then
+      return some #[.ruleModifying cond? (.combat (.cantAttackPlayer np.filter.pred .you (some (.all #[.hasType .planeswalker, .controlledBy .you])) true))]
   if let some atkStr := b1Sl.dropSuffixLow? " can't attack you" then
     if let some np := parseNounPhrase atkStr then
       return some #[.ruleModifying cond? (.combat (.cantAttackPlayer np.filter.pred .you none true))]
+  if let some blkStr := (b1Sl.dropSuffixLow? " can't block it").orElse
+      (fun _ => (b1Sl.dropSuffixLow? " can't block this creature").orElse
+        (fun _ => b1Sl.dropSuffixLow? " can't block this permanent")) then
+    if let some np := parseNounPhrase blkStr then
+      return some #[.ruleModifying cond? (.combat (.cantBeBlockedBy .self np.filter.pred))]
   if let some (subjStr, uStr) := b1Sl.splitFirstLow? " can't block unless " then
     if let some subj := parseStaticRuleSubject? subjStr cardName then
       if let some uCond := parseStaticOrInstrCond? uStr cardName then
@@ -615,7 +626,15 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
             match parseCounterSpec? ctrPart, parseNounPhrase predPart with
             | some (k, v), some pNp => some (pNp.filter.pred, k, v)
             | _, _ => none
-          | none => none
+          | none =>
+            match dropPrefixCI? cl "it enters with " with
+            | some ctrTail =>
+              let ctrPart1 := (dropSuffixCI? ctrTail " on it").getD ctrTail
+              let ctrPart := (dropPrefixCI? ctrPart1 "an additional ").map ("a " ++ ·)
+                |>.orElse (fun _ => (dropPrefixCI? ctrPart1 "additional ").map ("a " ++ ·))
+                |>.getD (ctrPart1.replace " additional " " ")
+              (parseCounterSpec? ctrPart).map fun (k, v) => (.anyObject, k, v)
+            | none => none
         let mut keptExcParts : Array String := #[]
         if let some ex := excStr? then
           -- Split inline `"it enters with ... on it if it's ..."` clauses from regular copy mods
@@ -642,6 +661,8 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
                 match parseCounterSpec? ctrPart, parseNounPhrase predPart with
                 | some (k, v), some pNp => enterCtrsIf := enterCtrsIf.push (pNp.filter.pred, k, v)
                 | _, _ => pure ()
+            else if let some tri := parseEnterCtrClause? sClean then
+              enterCtrsIf := enterCtrsIf.push tri
         let remExc := String.intercalate ", " keptExcParts.toList |>.trimAscii.copy
         let remExcClean := (dropPrefixCI? remExc "and ").getD remExc
         let copyMods? :=
@@ -834,6 +855,29 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
   -- 3. Conditional & extended compositional static forms:
   let norm := cleanClause (replaceCardNameOutsideQuotes body0 cardName "this permanent")
   let normSl := LowerSlice.of norm
+  -- Flickering Ward: `"<Aura buff>. This effect doesn't remove this Aura."`
+  if let some preKeep := normSl.dropSuffixLow? ". this effect doesn't remove this aura" then
+    if let some sas := parseStaticAbilityWith qp preKeep cardName then
+      let rec setKeepAura : ContinuousModification → ContinuousModification
+        | .grantKeywords ks _ => .grantKeywords ks true
+        | .all ms => .all (ms.attach.map fun ⟨m, _⟩ => setKeepAura m)
+        | other => other
+      let updated := sas.map fun
+        | .continuous c? sc m => .continuous c? sc (setKeepAura m)
+        | other => other
+      return some updated
+  -- Eidolon of Countless Battles: `"This creature and enchanted creature each get +1/+1 for each <A> and +1/+1 for each <B>"`
+  if let some restEach := (normSl.dropPrefixLow? "this creature and enchanted creature each get +1/+1 for each ").orElse
+      (fun _ => normSl.dropPrefixLow? "this permanent and enchanted creature each get +1/+1 for each ") then
+    if let some (aStr, bStr) := splitFirstCI? restEach " and +1/+1 for each " then
+      let va? := (parseValueExpr ("the number of " ++ aStr)).orElse (fun _ => parseValueExpr ("for each " ++ aStr))
+      let vb? := (parseValueExpr ("the number of " ++ bStr)).orElse (fun _ => parseValueExpr ("for each " ++ bStr))
+      if let (some va, some vb) := (va?, vb?) then
+        let sum := ValueExpr.binary .add va vb
+        return some #[
+          .continuous none StaticAbility.scopeSelf (.modifyPT sum sum),
+          .continuous none StaticAbility.scopeEnchantedCreature (.modifyPT sum sum)
+        ]
   -- Muckslinger / Intrepid Ace: `"<scope> gets +P/+T as long as it's not / it isn't attacking or blocking"`
   if let some preNotCombat := (normSl.dropSuffixLow? " as long as it's not attacking or blocking").orElse
       (fun _ => (normSl.dropSuffixLow? " as long as they're not attacking or blocking").orElse

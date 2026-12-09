@@ -114,19 +114,26 @@ def shiftInstrTargetSlots (delta : Nat) (instr : Instruction) : Instruction :=
 /-- Combine the chosen modes of a modal triggered ability into one effect,
 preserving the targeting shapes and target-slot alignment of every targeted mode
 in printed order (CR 700.2). -/
-def combineTriggerModes (modes : Array Effect) (chosen : Array Nat) : Option Effect :=
+def combineTriggerModes (modes : Array Effect) (chosen : Array Nat)
+    (distinctTargets : Bool := false) : Option Effect :=
   let picked := (chosen.qsort (· < ·)).filterMap (modes[·]?)
   match picked.toList with
   | [] => none
   | [e] => some e
   | es =>
     let targeted := picked.filter (·.requiresTarget)
-    let targets : TargetSpec :=
+    let targets0 : TargetSpec :=
       match targeted.toList with
       | [] => .none
       | [t0] => modeTargetSpec t0
       | t0 :: tRest =>
         tRest.foldl (fun s m => s.append (modeTargetSpec m)) (modeTargetSpec t0)
+    let targets : TargetSpec :=
+      if distinctTargets && targets0.slots.size > 1 then
+        { targets0 with
+          crossSlotConstraints := targets0.crossSlotConstraints.push
+            { slots := (List.range targets0.slots.size).toArray, relation := .distinct } }
+      else targets0
     let (shiftedBodies, _) := es.foldl (fun (acc, slotOff) m =>
       let body' := shiftInstrTargetSlots slotOff m.body
       let nextOff := if m.requiresTarget then slotOff + (modeTargetSpec m).slots.size else slotOff
@@ -186,7 +193,16 @@ def spellEffectOf (g : Game) (o : GameObject) (chosenMode : Option Nat)
     match chosenMode with
     | some i =>
       if extra.isEmpty then modes[i]?.map evalEff
-      else combinedModesEffect ((((#[i] ++ extra).qsort (· < ·)).filterMap (modes[·]?)).map evalEff)
+      else
+        let comb := combinedModesEffect ((((#[i] ++ extra).qsort (· < ·)).filterMap (modes[·]?)).map evalEff)
+        if bc.modalSpec?.any (·.distinctTargetsAcrossModes) then
+          comb.map fun e =>
+            if e.targets.slots.size > 1 then
+              { e with targets := { e.targets with
+                  crossSlotConstraints := e.targets.crossSlotConstraints.push
+                    { slots := (List.range e.targets.slots.size).toArray, relation := .distinct } } }
+            else e
+        else comb
     | none => none
   else
     bc.spellEffect.map evalEff

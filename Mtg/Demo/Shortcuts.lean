@@ -426,8 +426,8 @@ def uniqueSacrificeCommand (g : Game) : Option String :=
 /-- `discard <id>` when exactly one card can pay a discard additional cost. -/
 def uniqueDiscardCommand (g : Game) : Option String :=
   match g.pending with
-  | .resolutionChoice p (.payProposalCost _ .discardCard) =>
-    let hand := g.discardableHandIds p
+  | .resolutionChoice p (.payProposalCost _ (.discardCard filter?)) =>
+    let hand := g.discardableHandIdsMatching p filter?
     match hand[0]? with
     | some id => if hand.size == 1 then some s!"discard {id}" else none
     | none => none

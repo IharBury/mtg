@@ -119,7 +119,7 @@ def foldCastContextPred {α : Type} (f : ExprFold α) (acc : α) (cp : CastConte
     match cp with
     | .manaSpentMatches mp _ => f.onManaSpentPred mp acc
     | .wasKicked _ | .giftPromised _ | .impendingPaid _ | .teamworkPaid _
-    | .sneakPaid _ | .beamMeUpPaid _ | .evokePaid _ | .castFrom _ _ _ | .castDuringYourMainPhase _
+    | .sneakPaid _ | .beamMeUpPaid _ | .evokePaid _ | .escapePaid _ | .castFrom _ _ _ | .castDuringYourMainPhase _
     | .hasXInManaCost _ | .additionalCostPaid _ | .beheld _ _ | .castByYouFromOtherThanHand _ => acc
 
 def foldPlayerPredLeaf {α : Type} (_f : ExprFold α) (acc : α) (_p : PlayerPred) : α :=
@@ -150,7 +150,7 @@ def foldValueExprLeaf {α : Type} (f : ExprFold α) (acc : α) : ValueExpr → �
 def valueExprSingleObj? : ValueExpr → Option ObjectExpr
   | .objectStat _ o | .objectBaseStat _ o | .counterCount _ o | .aggregate _ _ o
   | .basicLandTypeCount o | .cardTypeCount o | .subtypeCount _ o | .colorCountAmong o
-  | .manaSymbols _ o | .manaSpent o _ | .castCount _ o | .maxSameNameCount o => some o
+  | .manaSymbols _ o | .manaSpent o _ | .castCount _ o | .spellChosenX o | .maxSameNameCount o => some o
   | _ => none
 
 theorem valueExprSingleObj?_sizeOf_lt {ve : ValueExpr} {o : ObjectExpr}
@@ -196,7 +196,7 @@ termination_by sizeOf pe
 
 def foldCombatRolePred {α : Type} (f : ExprFold α) (acc : α) (r : CombatRolePred) : α :=
   match r with
-  | .attackingPlayer who => foldPlayerExpr f acc who
+  | .attackingPlayer who | .attackingPlayerOrPlaneswalker who => foldPlayerExpr f acc who
   | .blockingObject atk => foldObjectExpr f acc atk
   | _ => acc
 termination_by sizeOf r
@@ -256,7 +256,7 @@ def foldObjectPred {α : Type} (f : ExprFold α) (acc : α) (op : ObjectPred) : 
       match op with
       | .all ps | .any ps => f.foldArrayAttach ps acc (fun a p _ => foldObjectPred f a p)
       | .not p => foldObjectPred f acc p
-      | .stat _ _ rhs | .counterCount _ _ rhs => foldValueExpr f acc rhs
+      | .stat _ _ rhs _ | .counterCount _ _ rhs => foldValueExpr f acc rhs
       | .combatRole r => foldCombatRolePred f acc r
       | .controlledBy pf | .ownedBy pf | .attachedToPlayer pf => foldPlayerFilter f acc pf
       | .attachedTo host | .shares _ host => foldObjectExpr f acc host
@@ -314,6 +314,9 @@ def foldValueExpr {α : Type} (f : ExprFold α) (acc : α) (ve : ValueExpr) : α
       | .countSacrificedThisTurn who pred _ =>
         let acc := foldPlayerExpr f acc who
         if f.shortCircuit acc then acc else foldObjectPred f acc pred
+      | .countTurnEvents _ pf pred =>
+        let acc := foldPlayerFilter f acc pf
+        if f.shortCircuit acc then acc else foldObjectPred f acc pred
       | .binary _ a b =>
         let acc := foldValueExpr f acc a
         if f.shortCircuit acc then acc else foldValueExpr f acc b
@@ -329,7 +332,7 @@ def foldLibraryPosSpec {α : Type} (f : ExprFold α) (acc : α) : LibraryPosSpec
 def foldEventPattern {α : Type} (f : ExprFold α) (acc : α) : EventPattern → α
   | .permanentEntered p _ | .permanentDied p _ | .permanentLeftBattlefield p
   | .sacrificedPermanent p
-  | .permanentReturnedToHand p | .attackedWith p _ | .castSpell p
+  | .permanentReturnedToHand p | .attackedWith p _ | .castSpell p | .castOrCopySpell p
   | .discardedCard p | .exerted p | .cardExiled p | .cardLeftGraveyard p => f.foldObjectPred acc p
   | .drewCard _ | .milledCard _ | .gainedLife _ | .lostLife _ | .dealtDamage _ _
   | .activatedLoyalty | .beheld _ | .proliferated | .facedDilemma _ => acc
@@ -358,6 +361,7 @@ def foldConditionLeaf {α : Type} (f : ExprFold α) (acc : α) : Condition → �
     if f.shortCircuit acc then acc else f.foldPlayerPred acc p
   | .castPred cp => f.foldCastContextPred acc cp
   | .turnHistory hp => f.foldEventHistoryPred acc hp
+  | .isPrime v => f.foldValueExpr acc v
   | .stepSucceeded v => f.onVar v acc
   | _ => acc
 
@@ -477,6 +481,7 @@ def rebuildValueExprSingleObj (ve : ValueExpr) (o' : ObjectExpr) : ValueExpr :=
   | .manaSymbols col? _ => .manaSymbols col? o'
   | .manaSpent _ dc => .manaSpent o' dc
   | .castCount k _ => .castCount k o'
+  | .spellChosenX _ => .spellChosenX o'
   | .maxSameNameCount _ => .maxSameNameCount o'
   | other => other
 
@@ -522,6 +527,7 @@ termination_by sizeOf pe
 def mapCombatRolePred (tr : ExprTransform) (r : CombatRolePred) : CombatRolePred :=
   match r with
   | .attackingPlayer who => .attackingPlayer (mapPlayerExpr tr who)
+  | .attackingPlayerOrPlaneswalker who => .attackingPlayerOrPlaneswalker (mapPlayerExpr tr who)
   | .blockingObject atk => .blockingObject (mapObjectExpr tr atk)
   | other => other
 termination_by sizeOf r
@@ -570,7 +576,7 @@ def mapObjectPred (tr : ExprTransform) (op : ObjectPred) : ObjectPred :=
     | .all ps => .all (ps.attach.map fun ⟨p, _⟩ => mapObjectPred tr p)
     | .any ps => .any (ps.attach.map fun ⟨p, _⟩ => mapObjectPred tr p)
     | .not p => .not (mapObjectPred tr p)
-    | .stat k cmp rhs => .stat k cmp (mapValueExpr tr rhs)
+    | .stat k cmp rhs baseOnly => .stat k cmp (mapValueExpr tr rhs) baseOnly
     | .combatRole r => .combatRole (mapCombatRolePred tr r)
     | .counterCount k? cmp rhs => .counterCount k? cmp (mapValueExpr tr rhs)
     | .controlledBy pf => .controlledBy (mapPlayerFilter tr pf)
@@ -619,6 +625,8 @@ def mapValueExpr (tr : ExprTransform) (ve : ValueExpr) : ValueExpr :=
       | .maxControlled pf pred => .maxControlled (mapPlayerFilter tr pf) (mapObjectPred tr pred)
       | .countSacrificedThisTurn who pred excl =>
         .countSacrificedThisTurn (mapPlayerExpr tr who) (mapObjectPred tr pred) excl
+      | .countTurnEvents k pf pred =>
+        .countTurnEvents k (mapPlayerFilter tr pf) (mapObjectPred tr pred)
       | .binary op a b => .binary op (mapValueExpr tr a) (mapValueExpr tr b)
       | other => tr.mapValueExprLeaf other
   tr.onValueExpr ve'
@@ -641,6 +649,7 @@ def mapEventPattern (tr : ExprTransform) : EventPattern → EventPattern
   | .permanentReturnedToHand p => .permanentReturnedToHand (tr.mapObjectPred p)
   | .attackedWith p n => .attackedWith (tr.mapObjectPred p) n
   | .castSpell p => .castSpell (tr.mapObjectPred p)
+  | .castOrCopySpell p => .castOrCopySpell (tr.mapObjectPred p)
   | .drewCard n => .drewCard n
   | .discardedCard p => .discardedCard (tr.mapObjectPred p)
   | .milledCard n => .milledCard n
@@ -674,6 +683,7 @@ def mapConditionLeaf (tr : ExprTransform) : Condition → Condition
   | .playerPred w p => .playerPred (tr.mapPlayerExpr w) (tr.mapPlayerPred p)
   | .castPred cp => .castPred (tr.mapCastContextPred cp)
   | .turnHistory hp => .turnHistory (tr.mapEventHistoryPred hp)
+  | .isPrime v => .isPrime (tr.mapValueExpr v)
   | .stepSucceeded v => .stepSucceeded (tr.onVar v)
   | other => other
 

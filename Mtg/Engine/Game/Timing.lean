@@ -474,28 +474,63 @@ private def anyControlledPlayRule (g : Game) (p : PlayerId)
           | .play pr => pred src env pr
           | _ => false
 
-/-- Mole Man lets you play land cards from your graveyard (MSH 253 / 254).
-Cycling and other activated abilities of those cards are still illegal. -/
+/-- Mole Man / Crucible / Serra Paragon: whether `p` controls a permanent
+allowing them to play land cards from their graveyard (CR 305.9). -/
 def controlsPlayLandsFromGraveyard (g : Game) (p : PlayerId) : Bool :=
-  g.anyControlledPlayRule p fun _ env pr =>
+  g.anyControlledPlayRule p fun src env pr =>
     match pr with
-    | .mayPlayFrom who z pred true false _ _ _ z2? _ false _ _ =>
+    | .mayPlayFrom who z pred true false _ _ onceEachTurn z2? _ false _ _ none none false _ =>
       (z == .graveyard || z2? == some .graveyard) &&
-        (pred == .hasType .land || pred == .anyObject) &&
+        (!onceEachTurn || (g.isOnActiveTeam env.controller && !g.optionalOnceUsedThisTurn src.id)) &&
+        (pred == .hasType .land || pred == .anyObject ||
+          match pred with | .any ps => ps.contains (.hasType .land) | _ => false) &&
         EvalExpr.matchesPlayerFilter g env who p
     | _ => false
 
 /-- True when `p` controls a permanent with a static `.mayPlayFrom` allowing `p` to
 play or cast `o` from zone `zk` (CR 601.3 / 305.1). -/
 def controlsStaticPlayFromZone (g : Game) (p : PlayerId) (o : GameObject) (zk : ZoneKind) : Bool :=
-  g.anyControlledPlayRule p fun _ env pr =>
+  g.anyControlledPlayRule p fun src env pr =>
     match pr with
-    | .mayPlayFrom who z pred landsAllowed false _ _ _ z2? _ false _ _ =>
+    | .mayPlayFrom who z pred landsAllowed false _ _ onceEachTurn z2? _ false _ _ none none false _ =>
       (z == zk || z2? == some zk) &&
+        (!onceEachTurn || (g.isOnActiveTeam env.controller && !g.optionalOnceUsedThisTurn src.id)) &&
         EvalExpr.matchesPlayerFilter g env who p &&
         (!g.isLand o || landsAllowed) &&
         EvalExpr.evalObjectPred g env (.live o) pred
     | _ => false
+
+/-- If `p` relies on a static `.mayPlayFrom` permission to play/cast `o` from zone `zk`,
+returns `(onceSourceId?, grantDieExileGainLife?)` for the matching permission (preferring
+an unrestricted permission without `onceEachTurn` or `grantDieExileGainLife?` when one exists,
+e.g. Crucible of Worlds alongside Serra Paragon). -/
+def staticPlayFromZoneGrants? (g : Game) (p : PlayerId) (o : GameObject) (zk : ZoneKind) :
+    Option (Option ObjectId × Option Nat) := Id.run do
+  let mut best? : Option (Option ObjectId × Option Nat) := none
+  for src in g.battlefieldAndEmblems do
+    let srcCtrl := (g.controllerOf src).getD src.owner
+    if g.stillInGame srcCtrl then
+      let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
+      for ab in g.staticAbilities src do
+        match ab with
+        | .ruleModifying cond? rm =>
+          if cond?.all (EvalExpr.evalCondition g env) then
+            for r in rm.flatten do
+              match r with
+              | .play (.mayPlayFrom who z pred landsAllowed false _ _ onceEachTurn z2? _ false _ _ none none false grantDie?) =>
+                if (z == zk || z2? == some zk) &&
+                    (!onceEachTurn || (g.isOnActiveTeam srcCtrl && !g.optionalOnceUsedThisTurn src.id)) &&
+                    EvalExpr.matchesPlayerFilter g env who p &&
+                    (!g.isLand o || landsAllowed) &&
+                    EvalExpr.evalObjectPred g env (.live o) pred then
+                  let entry := (if onceEachTurn then some src.id else none, grantDie?)
+                  if entry.1.isNone && entry.2.isNone then
+                    return some entry
+                  else if best?.isNone then
+                    best? := some entry
+              | _ => pure ()
+        | _ => pure ()
+  return best?
 
 /-- Beam me up cost granted to `o` in `p`'s graveyard when optionally returning
 `returnedId?`, either printed on `o` or granted by a static
@@ -624,26 +659,75 @@ def playableMayhemCosts (g : Game) (p : PlayerId) (o : GameObject) (face : CardD
         out := out.push cs
   return out
 
+/-- Optional discard card predicate on a `CostSpec` (e.g. Retrace requires a land card). -/
+def discardPredOfCostSpec? (cs : CostSpec) : Option ObjectPred :=
+  cs.items.findSome? fun
+    | .discard _ (.matching pred) => some pred
+    | _ => none
+
+/-- Discardable cards in `p`'s hand matching an optional `ObjectPred`, excluding `excludeId?`. -/
+def discardableHandIdsMatching (g : Game) (p : PlayerId)
+    (pred? : Option ObjectPred := none) (excludeId? : Option ObjectId := none) : Array ObjectId :=
+  let env : EvalEnv := { controller := p }
+  (g.discardableHandIds p).filter fun cid =>
+    excludeId? != some cid &&
+      match pred? with
+      | none => true
+      | some pred =>
+        (g.findObject? cid).any fun c => EvalExpr.evalObjectPred g env (.live c) pred
+
 /-- Self-static graveyard play permissions with an extra additional cost
-(e.g. Alien Symbiosis, Dragon Man: "You may cast this card from your graveyard
-by discarding a card in addition to paying its other costs"). -/
+(e.g. Alien Symbiosis, Dragon Man, Retrace CR 702.81a: "You may cast this card
+from your graveyard by discarding a [land] card in addition to paying its other costs"). -/
 def selfGraveyardExtraCosts (g : Game) (p : PlayerId) (o : GameObject) (face : CardDef) :
     Array CostSpec := Id.run do
   if o.zone != .graveyard p || o.owner != p || !isDiscardableCard o || face.isLand then
     return #[]
   let env : EvalEnv := { controller := p, sourceId := some o.id }
+  let kwFace :=
+    if face == g.baseCard o then { face with keywords := g.currentKeywords o }
+    else face
+  let allStatics := face.staticAbilities ++ (KeywordAbility.expandAll kwFace.keywords).staticAbilities
   let mut out : Array CostSpec := #[]
-  for ab in face.staticAbilities do
+  for ab in allStatics do
     match ab with
     | .ruleModifying cond? rm =>
       if cond?.all (EvalExpr.evalCondition g env) then
         for r in rm.flatten do
           match r with
-          | .play (.mayPlayFrom who .graveyard pred _ _ _ _ _ _ _ _ _ _ (some extraCs)) =>
+          | .play (.mayPlayFrom who .graveyard pred _ _ _ _ _ _ _ _ _ _ (some extraCs) none thisCardOnly _) =>
             if EvalExpr.matchesPlayerFilter g env who p &&
-                EvalExpr.evalObjectPred g env (.live o) pred then
+                (thisCardOnly || EvalExpr.evalObjectPred g env (.live o) pred) then
               if !out.contains extraCs then
                 out := out.push extraCs
+          | _ => pure ()
+    | _ => pure ()
+  return out
+
+/-- Self-static graveyard play permissions with an alternative cost
+(e.g. Raffine's Guidance: "You may cast this card from your graveyard by paying {2}{W}
+rather than paying its mana cost"). -/
+def selfGraveyardAltCosts (g : Game) (p : PlayerId) (o : GameObject) (face : CardDef) :
+    Array CostSpec := Id.run do
+  if o.zone != .graveyard p || o.owner != p || !isDiscardableCard o || face.isLand then
+    return #[]
+  let env : EvalEnv := { controller := p, sourceId := some o.id }
+  let kwFace :=
+    if face == g.baseCard o then { face with keywords := g.currentKeywords o }
+    else face
+  let allStatics := face.staticAbilities ++ (KeywordAbility.expandAll kwFace.keywords).staticAbilities
+  let mut out : Array CostSpec := #[]
+  for ab in allStatics do
+    match ab with
+    | .ruleModifying cond? rm =>
+      if cond?.all (EvalExpr.evalCondition g env) then
+        for r in rm.flatten do
+          match r with
+          | .play (.mayPlayFrom who .graveyard pred _ _ _ _ _ _ _ _ _ _ none (some altCs) thisCardOnly _) =>
+            if EvalExpr.matchesPlayerFilter g env who p &&
+                (thisCardOnly || EvalExpr.evalObjectPred g env (.live o) pred) then
+              if !out.contains altCs then
+                out := out.push altCs
           | _ => pure ()
     | _ => pure ()
   return out
@@ -702,11 +786,14 @@ def mayPlayFromGraveyard (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
     !(g.playableMayhemCosts p o bc).isEmpty
   let hasSelfGyExtra :=
     !(g.selfGraveyardExtraCosts p o bc).isEmpty
+  let hasSelfGyAlt :=
+    !(g.selfGraveyardAltCosts p o bc).isEmpty
   o.zone == .graveyard p && o.owner == p && isDiscardableCard o &&
     (hasPlayableFb ||
       hasPlayableEsc ||
       hasPlayableMayhem ||
       hasSelfGyExtra ||
+      hasSelfGyAlt ||
       (g.effectiveBeamMeUpCost? p o).isSome ||
       (g.isLand o && g.controlsPlayLandsFromGraveyard p) ||
       g.controlsStaticPlayFromZone p o .graveyard)
@@ -768,7 +855,7 @@ def mayPlayLandFromExile (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
 /-- Whether `p` may play `o` as a land from their graveyard (CR 305.9). Excludes flashback. -/
 def mayPlayLandFromGraveyard (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   o.zone == .graveyard p && o.owner == p && isDiscardableCard o &&
-    g.isLand o && g.controlsPlayLandsFromGraveyard p
+    g.isLand o && (g.controlsPlayLandsFromGraveyard p || g.controlsStaticPlayFromZone p o .graveyard)
 
 /-- Whether `p` may play `o` as a land from the top of their library (CR 305.9).
 Excludes cast-only creature permissions such as Elven Chorus. -/
@@ -803,11 +890,15 @@ def mayPlayLand (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
       g.mayPlayLandFromGraveyard p o || g.mayPlayLandFromLibraryTop p o ||
       g.mayPlayLandFromOtherHand p o)
 
+/-- Whether `p` may cast their commander `o` from the command zone (CR 903.8). -/
+def mayPlayFromCommand (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
+  o.zone == .command && o.isCommander && o.owner == p && !g.isLand o
+
 def mayPlay (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   isCastableObject o &&
     ((g.findPlayer? p).any (·.hand.contains o.id) || g.mayPlayFromExile p o || g.mayCastExiledBySource p o ||
       g.mayPlayFromGraveyard p o || g.mayPlayFromLibraryTop p o ||
-      g.mayPlayFromOtherHand p o)
+      g.mayPlayFromOtherHand p o || g.mayPlayFromCommand p o)
 
 def playZoneError (g : Game) (p : PlayerId) (o : GameObject) : String :=
   if o.zone == .exile && !g.mayPlayFromExile p o && !g.mayCastExiledBySource p o then

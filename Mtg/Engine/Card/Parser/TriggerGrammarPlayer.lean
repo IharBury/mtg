@@ -81,6 +81,8 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
     let recip? : Option RecipientFilter :=
       if tLow == "an opponent or a creature an opponent controls" then
         some (.playerOrObject .opponent { zones := .battlefield, pred := .all #[.hasType .creature, .controlledBy .opponent] })
+      else if tLow == "this creature" || tLow == "this permanent" || tLow == "this" then
+        some (.object { zones := .battlefield, pred := .sameAs .this })
       else if let some pf := parsePlayerFilter? tgtPartClean then
         some (.player pf)
       else if let some np := parseNounPhrase tgtPartClean then
@@ -193,7 +195,8 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
       else (castBody0, none)
     | none => (castBody0, none)
   let (castBody, hasXCost) : String × Bool :=
-    match dropSuffixCI? castBody " with {x} in its mana cost" with
+    match (dropSuffixCI? castBody " with {x} in its mana cost").orElse
+        (fun _ => dropSuffixCI? castBody " with a mana cost that contains {x}") with
     | some pre => (pre, true)
     | none => (castBody, false)
   let cSl := LowerSlice.of castBody
@@ -224,6 +227,8 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
       .perOccurrence, .unlimited, #[.battlefield])
   | "lose life" | "loses life" =>
     some (.loseLife who, .perOccurrence, .unlimited, #[.battlefield])
+  | "lose life for the first time each turn" | "loses life for the first time each turn" =>
+    some (.loseLife who, .perOccurrence, .nthEachTurn 1, #[.battlefield])
   | "discard this card" | "discard this permanent" =>
     some (.discard who (.sameAs .this), .perOccurrence, .unlimited, #[.hand])
   | "cycle this card" | "cycle this permanent" =>
@@ -255,6 +260,11 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
   | "activate an ability with {x} in its activation cost that isn't a mana ability"
   | "activates an ability with {x} in its activation cost that isn't a mana ability" =>
     some (.activateAbility who .anyObject .nonMana true, .perOccurrence, .unlimited, #[.battlefield])
+  | "activate an ability with {x} in its activation cost"
+  | "activates an ability with {x} in its activation cost" =>
+    some (.activateAbility who .anyObject .any true, .perOccurrence, .unlimited, #[.battlefield])
+  | "activate an ability" | "activates an ability" =>
+    some (.activateAbility who .anyObject .any false, .perOccurrence, .unlimited, #[.battlefield])
   | "tap a permanent for mana" | "taps a permanent for mana" =>
     some (.activateAbility who .anyObject .manaAbility, .perOccurrence, .unlimited, #[.battlefield])
   | "attack" | "attacks" =>
@@ -397,6 +407,9 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
     if let some tgtPf := parsePlayerFilter? atkTgtRest then
       return some (.attacks (.all #[.hasType .creature, .controlledBy who]) (.player tgtPf),
         .perPlayerInBatch, .unlimited, #[.battlefield])
+    if lower atkTgtRest == "one of your opponents" then
+      return some (.attacks (.all #[.hasType .creature, .controlledBy who]) (.player .opponent),
+        .perPlayerInBatch, .unlimited, #[.battlefield])
   if let some putRest := (rSl.dropPrefixLow? "put ").orElse (fun _ => rSl.dropPrefixLow? "puts ") then
     if let some (ctrPart, subjPart) := splitFirstCI? putRest " on " then
       let ctrLow := lower ctrPart
@@ -425,6 +438,7 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
     ("you ", .you),
     ("an opponent ", .opponent),
     ("any opponent ", .opponent),
+    ("another player ", .opponent),
     ("a player ", .any),
     ("any player ", .any),
     ("enchanted player ", .ofExpr .enchantedPlayer)

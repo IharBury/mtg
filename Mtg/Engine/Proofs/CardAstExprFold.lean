@@ -101,7 +101,7 @@ theorem foldCastContextPred_rel {α : Type} {f : ExprFold α} {R : α → α →
   cases cp with
   | manaSpentMatches mp _ => exact h.onManaSpentPred mp _
   | wasKicked _ | giftPromised _ | impendingPaid _ | teamworkPaid _
-  | sneakPaid _ | beamMeUpPaid _ | evokePaid _ | castFrom _ _ _ | castDuringYourMainPhase _
+  | sneakPaid _ | beamMeUpPaid _ | evokePaid _ | escapePaid _ | castFrom _ _ _ | castDuringYourMainPhase _
   | hasXInManaCost _ | additionalCostPaid _ | beheld _ _ | castByYouFromOtherThanHand _ => exact h.refl _
 
 private theorem foldPlayerExprLeaf_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}
@@ -145,7 +145,8 @@ theorem foldPlayerPred_rel {α : Type} {f : ExprFold α} {R : α → α → Prop
     R acc (f.foldPlayerPred acc p) := by
   match p with
   | .any | .hasDesignation _ | .isMonarch | .isActivePlayer
-  | .isDefendingPlayer | .isSeat _ | .thatPlayer | .mostLifeAmongOpponents =>
+  | .isDefendingPlayer | .isSeat _ | .thatPlayer
+  | .mostLifeAmongOpponents | .moreLifeThanAnotherOpponent =>
     unfold foldPlayerPred; exact h.refl acc
   | .all ps =>
     unfold foldPlayerPred
@@ -195,7 +196,7 @@ theorem foldCombatRolePred_rel {α : Type} {f : ExprFold α} {R : α → α → 
   match r with
   | .attacking | .attackingAlone | .blocking | .blocked | .unblocked =>
     unfold foldCombatRolePred; exact h.refl acc
-  | .attackingPlayer who =>
+  | .attackingPlayer who | .attackingPlayerOrPlaneswalker who =>
     unfold foldCombatRolePred; exact foldPlayerExpr_rel h acc who
   | .blockingObject atk =>
     unfold foldCombatRolePred; exact foldObjectExpr_rel h acc atk
@@ -291,7 +292,7 @@ theorem foldObjectPred_rel {α : Type} {f : ExprFold α} {R : α → α → Prop
     | .chosenAnchorIs _ => exact h.refl _
     | .hasSubtype sr => exact foldSubtypeRef_rel h _ sr
     | .hasColor cr => exact foldColorRef_rel h _ cr
-    | .stat _ _ rhs | .counterCount _ _ rhs => exact foldValueExpr_rel h _ rhs
+    | .stat _ _ rhs _ | .counterCount _ _ rhs => exact foldValueExpr_rel h _ rhs
     | .statParity _ pr => exact foldParityRef_rel h _ pr
     | .combatRole r => exact foldCombatRolePred_rel h _ r
     | .sameAs r | .otherThan r => exact foldObjectRef_rel h _ r
@@ -352,7 +353,8 @@ theorem foldValueExpr_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}
     · rename_i who _ _; exact foldPlayerExpr_rel h _ who
     · rename_i pf pred _ _; exact step_if h.trans (foldPlayerFilter_rel h _ pf) (foldObjectPred_rel h _ pred)
     · rename_i who pred _ _ _; exact step_if h.trans (foldPlayerExpr_rel h _ who) (foldObjectPred_rel h _ pred)
-    · rename_i a b _ _; exact step_if h.trans (foldValueExpr_rel h _ a) (foldValueExpr_rel h _ b)
+    · rename_i _ pf pred _ _; exact step_if h.trans (foldPlayerFilter_rel h _ pf) (foldObjectPred_rel h _ pred)
+    · rename_i _ a b _ _; exact step_if h.trans (foldValueExpr_rel h _ a) (foldValueExpr_rel h _ b)
     · exact foldValueExprLeaf_rel h _ _
 termination_by sizeOf ve
 
@@ -370,7 +372,7 @@ theorem foldEventPattern_rel {α : Type} {f : ExprFold α} {R : α → α → Pr
     R acc (f.foldEventPattern acc pat) := by
   cases pat with
   | permanentEntered p _ | permanentDied p _ | permanentLeftBattlefield p
-  | permanentReturnedToHand p | attackedWith p _ | castSpell p
+  | permanentReturnedToHand p | attackedWith p _ | castSpell p | castOrCopySpell p
   | discardedCard p | exerted p | sacrificedPermanent p | cardExiled p | cardLeftGraveyard p =>
     exact foldObjectPred_rel h acc p
   | drewCard _ | milledCard _ | gainedLife _ | lostLife _ | dealtDamage _ _
@@ -397,6 +399,7 @@ private theorem foldConditionLeaf_rel {α : Type} {f : ExprFold α} {R : α → 
   | .playerPred w p => exact step_if h.trans (foldPlayerExpr_rel h acc w) (foldPlayerPred_rel h _ p)
   | .castPred cp => exact foldCastContextPred_rel h acc cp
   | .turnHistory hp => exact foldEventHistoryPred_rel h acc hp
+  | .isPrime v => exact foldValueExpr_rel h acc v
   | .stepSucceeded v => exact h.onVar v acc
   | .duringStep _ | .duringPhase _ | .beforeFirstCombatAttackers
   | .isYourTurn | .isNight | .all _ | .any _ | .not _ => exact h.refl acc

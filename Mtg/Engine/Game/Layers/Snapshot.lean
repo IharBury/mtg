@@ -111,6 +111,9 @@ def snapshot (g : Game) (o : GameObject) : EventObject :=
     solved := o.status.solved
     suspected := o.status.suspected
     monstrous := o.status.monstrous
+    classLevel := o.status.classLevel
+    echoUnpaid := o.status.echoUnpaid
+    bestowed := o.status.bestowed
     modified :=
       o.isOnBattlefield &&
         (!o.status.counters.isEmpty ||

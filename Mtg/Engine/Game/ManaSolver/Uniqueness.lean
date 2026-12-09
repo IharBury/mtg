@@ -259,15 +259,24 @@ def spellManaOutcome (g : Game) (spend : ManaSpend)
   { cantBeCountered := cbcMatters && spentUnits.any (·.hasRider .cantBeCountered)
     gainsHaste := crMatters && spentUnits.any (·.hasRider .gainsHaste)
     extraPlusOneCounters :=
-      if !crMatters then 0
-      else
-        spentUnits.foldl (fun acc u =>
-          acc + u.allRiders.foldl (fun s r =>
-            match r with
-            | .entersWithPlusOneCounters n => s + n
-            | _ => s) 0) 0
+      let base :=
+        if !crMatters then 0
+        else
+          spentUnits.foldl (fun acc u =>
+            acc + u.allRiders.foldl (fun s r =>
+              match r with
+              | .entersWithPlusOneCounters n => s + n
+              | _ => s) 0) 0
+      let cmdBonus :=
+        if !spend.isCommander then 0
+        else
+          spentUnits.foldl (fun acc u =>
+            acc + (u.allRiders.filter (fun | .commanderCastCountPlusOneCounters => true | _ => false)).size) 0
+      base + cmdBonus
     fromTreasure := trMatters && spentUnits.any (·.fromTreasure)
-    ancestryScry := ancMatters && spentUnits.any (fun u => u.source.any g.isAncestrySourceId)
+    ancestryScry :=
+      (ancMatters && spentUnits.any (fun u => u.source.any g.isAncestrySourceId)) ||
+        (spend.isCommander && spentUnits.any (·.hasRider .onCommanderCastScryCount))
     fromSources :=
       interest.fromSourceIds.filter (fun sid => spentUnits.any (·.source == some sid))
     spentColors :=
@@ -304,8 +313,12 @@ def manaAbilityDefCanChangeOutcome (g : Game) (spend : ManaSpend)
         riders.foldl (fun acc r => if acc.contains r then acc else acc.push r) fromRestr
       let hasCbc := allRiders.contains .cantBeCountered
       let hasHaste := allRiders.contains .gainsHaste
-      let hasCounters := allRiders.any (fun | .entersWithPlusOneCounters n => n > 0 | _ => false)
-      let isAnc := srcId?.any g.isAncestrySourceId
+      let hasCounters := allRiders.any (fun
+        | .entersWithPlusOneCounters n => n > 0
+        | .commanderCastCountPlusOneCounters => spend.isCommander
+        | _ => false)
+      let isAnc := srcId?.any g.isAncestrySourceId ||
+        (spend.isCommander && allRiders.contains .onCommanderCastScryCount)
       let hasHybridOrTwobridDisplace :=
         prop.cost.symbols.any fun
           | .hybrid a b => prodTypes.contains (.colored a) || prodTypes.contains (.colored b)
@@ -471,12 +484,16 @@ def canExtraPlainSourcesChangeOutcome (g : Game) (initPool : ManaPool)
       let choiceHasCbc (ch : TapManaChoice) : Bool := (choiceRiders ch).contains .cantBeCountered
       let choiceHasHaste (ch : TapManaChoice) : Bool := (choiceRiders ch).contains .gainsHaste
       let choiceHasCounters (ch : TapManaChoice) : Bool :=
-        (choiceRiders ch).any (fun | .entersWithPlusOneCounters n => n > 0 | _ => false)
+        (choiceRiders ch).any (fun
+          | .entersWithPlusOneCounters n => n > 0
+          | .commanderCastCountPlusOneCounters => spend.isCommander
+          | _ => false)
       let choiceHasSource (ch : TapManaChoice) (sid : ObjectId) : Bool :=
         ch.source == some sid || ch.extraRed.any (·.source == some sid)
       let choiceIsAnc (ch : TapManaChoice) : Bool :=
         ch.source.any g.isAncestrySourceId ||
-          ch.extraRed.any (fun u => u.source.any g.isAncestrySourceId)
+          ch.extraRed.any (fun u => u.source.any g.isAncestrySourceId) ||
+          (spend.isCommander && (choiceRiders ch).contains .onCommanderCastScryCount)
       let choiceHasColor (ch : TapManaChoice) (c : Color) : Bool :=
         ch.baseAdded.contains (.colored c) || ch.extraRed.any (·.mana == .colored c)
       let choiceHasColored (ch : TapManaChoice) : Bool :=

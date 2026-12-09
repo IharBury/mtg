@@ -597,6 +597,10 @@ def viewHasDesignation (st : Game) (v : ObjectView) (tag : PermanentDesignationT
   | .lki eo, .suspected => eo.suspected
   | .live o, .monstrous => o.status.monstrous
   | .lki eo, .monstrous => eo.monstrous
+  | .live o, .classLevel lvl => o.status.classLevel ≥ lvl
+  | .lki eo, .classLevel lvl => eo.classLevel ≥ lvl
+  | .live o, .echoUnpaid => o.status.echoUnpaid
+  | .lki eo, .echoUnpaid => eo.echoUnpaid
 
 /-- Whether `pred` explicitly requests phased-out permanents (CR 702.26b). -/
 def predMentionsPhasedOut : ObjectPred → Bool
@@ -752,6 +756,10 @@ def evalPlayerMetricSingleWith (ops : CharacteristicOps) (g : Game) (env : EvalE
       | .rules (.cast (.spellCast spellSnap q .command)) =>
         if q == p && spellSnap.isCommander then n + 1 else n
       | _ => n) 0)
+  | .commanderColorIdentityCount =>
+    match pl? with
+    | some pl => if pl.hasCommander then Int.ofNat pl.commanderColorIdentity.count else 0
+    | none => 0
   | .counterCount k => Int.ofNat ((pl?.map (·.counterCount k)).getD 0)
   | .one => 1
 

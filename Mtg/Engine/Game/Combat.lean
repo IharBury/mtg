@@ -107,7 +107,7 @@ def declareAttackersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (id
           if pw?.isNone then (goaders.filter (· != dest)).size else 0
         let maxSatisfiable :=
           (g.livingOpponents p).foldl (fun best opp =>
-            if g.attackTaxPerCreature opp.id == 0 &&
+            if g.attackTaxForCreature o opp.id false == 0 &&
                 !g.playerCantAttackTarget p opp.id &&
                 !g.creatureCantAttackDest o opp.id false &&
                 !(g.hasFlying o && g.leftoverFlyingRestriction opp.id) then
@@ -172,7 +172,7 @@ def declareAttackersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (id
       let onlyBlockedByTomik :=
         globalCapReached ||
         !(g.livingOpponents p).any fun pl =>
-          (g.attackTaxPerCreature pl.id == 0 &&
+          (g.attackTaxForCreature o pl.id false == 0 &&
             !g.playerCantAttackTarget p pl.id &&
             !g.creatureCantAttackDest o pl.id false &&
             !(g.hasFlying o && g.leftoverFlyingRestriction pl.id) &&
@@ -183,6 +183,7 @@ def declareAttackersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (id
              | none => true)) ||
           (g.permanentsOf pl.id).any fun pw =>
             g.isPlaneswalker pw &&
+              g.attackTaxForCreature o pl.id true (some pw) == 0 &&
               !(g.cantAttackJace p pw) &&
               !g.playerCantAttackTarget p pl.id true &&
               !g.creatureCantAttackDest o pl.id true (some pw) &&
@@ -214,7 +215,13 @@ def declareAttackersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (id
     match g.findObject? id with
     | some o =>
       match o.status.attackingTarget with
-      | some (.player d) => acc + g.attackTaxPerCreature d
+      | some (.player d) => acc + g.attackTaxForCreature o d false
+      | some (.planeswalker pwId) =>
+        match g.findObject? pwId with
+        | some pw =>
+          let d := (g.controllerOf pw).getD pw.owner
+          acc + g.attackTaxForCreature o d true (some pw)
+        | none => acc
       | _ => acc
     | none => acc) 0
   if tax > 0 then
@@ -565,6 +572,10 @@ private def recordBatchCombatDamageSlice (evs : Array GameEvent) (bid : BatchId)
       let backCause := EventCause.oneShotEffect none backSrcId? backCtrl?
       if let some liveSrc := (g.findObject? src.id).filter (·.isOnBattlefield) then
         g := g.chainWork (.dealDamageFrom backName backSnap? liveSrc.id backAmt false (some backCause) false)
+  for (tokCtrl, tokCard, tokAmt, tokSrcId?) in rep.createTokenSpecs do
+    if tokAmt > 0 && g.stillInGame tokCtrl then
+      let tokCause := EventCause.oneShotEffect none tokSrcId? (some tokCtrl)
+      g := g.chainWork (.createToken tokCtrl tokCard false false none false #[] false (some tokCause) tokAmt none none)
   if g.playerProtectedFrom defn (some src) then
     return g.logMsg s!"combat damage to {defnName} is prevented"
   else

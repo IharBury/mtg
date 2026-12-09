@@ -242,6 +242,18 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
       (" leave the battlefield without dying", fun p => TriggerPattern.zoneChange p .battlefield (.notIn .graveyard)),
       (" is exiled from the battlefield", fun p => TriggerPattern.zoneChange p .battlefield .exile),
       (" are exiled from the battlefield", fun p => TriggerPattern.zoneChange p .battlefield .exile),
+      (" are put into exile from your library and/or your graveyard",
+        fun p => TriggerPattern.zoneChange p (.inZones { zones := #[.library, .graveyard], owner := .matching .you }) .exile),
+      (" is put into exile from your library and/or your graveyard",
+        fun p => TriggerPattern.zoneChange p (.inZones { zones := #[.library, .graveyard], owner := .matching .you }) .exile),
+      (" are put into exile from your library",
+        fun p => TriggerPattern.zoneChange p (.inZones .yourLibrary) .exile),
+      (" is put into exile from your library",
+        fun p => TriggerPattern.zoneChange p (.inZones .yourLibrary) .exile),
+      (" are put into exile from your graveyard",
+        fun p => TriggerPattern.zoneChange p (.inZones .yourGraveyard) .exile),
+      (" is put into exile from your graveyard",
+        fun p => TriggerPattern.zoneChange p (.inZones .yourGraveyard) .exile),
       (" leaves the battlefield", fun p => TriggerPattern.permanentLeaves p),
       (" leave the battlefield", fun p => TriggerPattern.permanentLeaves p),
       (" leaves your graveyard", fun p => TriggerPattern.zoneChange p (.inZones .yourGraveyard) (.notIn .graveyard)),
@@ -408,12 +420,24 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
       (" enters or dies", fun p => TriggerPattern.or (.permanentEnters p) (.permanentDies p)),
       (" enter or die", fun p => TriggerPattern.or (.permanentEnters p) (.permanentDies p)),
       (" attacks or blocks", fun p => TriggerPattern.or (.attacks p) (.blocks p)),
-      (" attack or block", fun p => TriggerPattern.or (.attacks p) (.blocks p))
+      (" attack or block", fun p => TriggerPattern.or (.attacks p) (.blocks p)),
+      (" attacks or becomes the target of a spell",
+        fun p => TriggerPattern.or (.attacks p) (.becomesTarget (.object p) .any .spell))
     ] do
     if let some subjStr := sl.dropSuffixLow? sfx then
       if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
         let grp := if isBatch then BatchGrouping.oncePerBatch else .perOccurrence
         return some (mkPat pred, grp, .unlimited, #[.battlefield])
+
+  if sl.startsWithLow "you " then
+    let actSplit? :=
+      (sl.splitFirstLow? " or you activate " false).orElse fun _ =>
+      sl.splitFirstLow? " or activate " false
+    if let some (lhs, rhs) := actSplit? then
+      match parseAtomicTriggerEvent? lhs cardName, parseAtomicTriggerEvent? ("you activate " ++ rhs) cardName with
+      | some (p1, g1, l1, z1), some (p2, _, _, _) =>
+        return some (.or p1 p2, g1, l1, z1)
+      | _, _ => pure ()
 
   if let some res := parsePlayerLedTrigger? parseAtomicTriggerEvent? sl cardName then
     return some res
@@ -465,9 +489,13 @@ private def canPrintManaSpent : ManaSpentPred → Bool
   let mut firstTimeTap := false
   let mut loyaltyMin? : Option Nat := none
   let mut exactDmgAny? : Option Nat := none
+  let mut hasXCostBoth := false
   let mut afterComma1 := afterComma
   if let some rest1 := dropPrefixCI? afterComma1 "if it's the first time that creature has become tapped this turn, " then
     firstTimeTap := true
+    afterComma1 := rest1
+  else if let some rest1 := dropPrefixCI? afterComma1 "if that spell's mana cost or that ability's activation cost contains {x}, " then
+    hasXCostBoth := true
     afterComma1 := rest1
   else if let some rest1 := dropPrefixCI? afterComma1 "if at least one permanent or player was dealt exactly " then
     if let some (nStr, rest2) := splitFirstCI? rest1 " of that damage, " then
@@ -519,12 +547,21 @@ private def canPrintManaSpent : ManaSpentPred → Bool
         | .damageDealt src rec c nc d none => .damageDealt src rec c nc d (some n)
         | other => other
       | none => p1
-    match loyaltyMin? with
-    | some n =>
-      match p2 with
-      | .activateAbility act src (.loyalty _) hx => .activateAbility act src (.loyalty n) hx
-      | other => other
-    | none => p2
+    let p3 :=
+      match loyaltyMin? with
+      | some n =>
+        match p2 with
+        | .activateAbility act src (.loyalty _) hx => .activateAbility act src (.loyalty n) hx
+        | other => other
+      | none => p2
+    if hasXCostBoth then
+      let rec setHasX : TriggerPattern → TriggerPattern
+        | .castSpell c sp fz ms pr nth t mc dt _ nfz ost => .castSpell c sp fz ms pr nth t mc dt true nfz ost
+        | .activateAbility a s k _ => .activateAbility a s k true
+        | .or a b => .or (setHasX a) (setHasX b)
+        | other => other
+      setHasX p3
+    else p3
   let inferZones (baseZones : Array ZoneKind) : Array ZoneKind :=
     let zs :=
       if baseZones == #[.battlefield] &&

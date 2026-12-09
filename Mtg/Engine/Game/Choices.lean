@@ -294,7 +294,7 @@ def requiredAttackPlayers (g : Game) (o : GameObject) : Array (Array PlayerId) :
 /-- True when `o` controlled by `p` can legally attack player `targetP` without paying an attack tax. -/
 def canAttackPlayerCostFree (g : Game) (o : GameObject) (p targetP : PlayerId) : Bool :=
   g.isLivingOpponentOf p targetP &&
-    g.attackTaxPerCreature targetP == 0 &&
+    g.attackTaxForCreature o targetP false == 0 &&
     !g.playerCantAttackTarget p targetP &&
     !g.creatureCantAttackDest o targetP false &&
     !(g.hasFlying o && g.leftoverFlyingRestriction targetP)
@@ -306,9 +306,10 @@ def everyAttackCosts (g : Game) (o : GameObject) : Bool :=
   | some p =>
     let opps := g.livingOpponents p
     !opps.isEmpty && opps.all (fun pl =>
-      g.attackTaxPerCreature pl.id > 0 &&
+      g.attackTaxForCreature o pl.id false > 0 &&
         !(g.permanentsOf pl.id).any (fun pw =>
-          g.isPlaneswalker pw && !(g.cantAttackJace p pw)))
+          g.isPlaneswalker pw && !(g.cantAttackJace p pw) &&
+            g.attackTaxForCreature o pl.id true (some pw) == 0))
 
 /-- Whether `o` has at least one legal attack target (an opponent player or
 opponent-controlled planeswalker) that does not charge an attack cost
@@ -320,12 +321,13 @@ def hasCostFreeLegalAttackTarget (g : Game) (o : GameObject) : Bool :=
     let opps := g.livingOpponents p
     let flyer := g.hasFlying o
     opps.any fun pl =>
-      (g.attackTaxPerCreature pl.id == 0 &&
+      (g.attackTaxForCreature o pl.id false == 0 &&
           !(flyer && g.leftoverFlyingRestriction pl.id) &&
           !g.playerCantAttackTarget p pl.id &&
           !g.creatureCantAttackDest o pl.id false) ||
         (g.permanentsOf pl.id).any (fun pw =>
           g.isPlaneswalker pw && !(g.cantAttackJace p pw) &&
+            g.attackTaxForCreature o pl.id true (some pw) == 0 &&
             !g.playerCantAttackTarget p pl.id true &&
             !g.creatureCantAttackDest o pl.id true (some pw))
 

@@ -67,6 +67,7 @@ def mapManaProductionSpec (tr : AstTransform) (m : ManaProductionSpec) : ManaPro
 def mapCostCountSpec (tr : AstTransform) : CostCountSpec → CostCountSpec
   | .count n => .count (tr.expr.mapValueExpr n)
   | .anyNumber => .anyNumber
+  | .oneOrMore => .oneOrMore
   | .totalPowerAtLeast n => .totalPowerAtLeast (tr.expr.mapValueExpr n)
   | .totalManaValueAtLeast n => .totalManaValueAtLeast (tr.expr.mapValueExpr n)
   | .totalManaSymbolsAtLeast col? n => .totalManaSymbolsAtLeast col? (tr.expr.mapValueExpr n)
@@ -106,6 +107,7 @@ def mapCostItemLeaf (tr : AstTransform) : CostItem → CostItem
   | .havePlayerGainLife who amt => .havePlayerGainLife (tr.expr.mapPlayerExpr who) (tr.expr.mapValueExpr amt)
   | .unattach cnt flt fromObj =>
     .unattach (tr.mapCostCountSpec cnt) (tr.expr.mapObjectPred flt) (tr.mapSelfOrFilter fromObj)
+  | .mill amt => .mill (tr.expr.mapValueExpr amt)
   | other => other
 
 mutual
@@ -194,6 +196,11 @@ def mapKeywordAbility (tr : AstTransform) : KeywordAbility → KeywordAbility
   | .devour n => .devour n
   | .entwine c => .entwine (tr.mapCostSpec c)
   | .casualty n => .casualty n
+  | .annihilator n => .annihilator n
+  | .echo c => .echo (tr.mapCostSpec c)
+  | .encore c => .encore (tr.mapCostSpec c)
+  | .backup n => .backup n
+  | .bestow c => .bestow (tr.mapCostSpec c)
 
 -- Layer 2: Targeting
 
@@ -382,6 +389,7 @@ def mapStaticPlayerRule (tr : AstTransform) : StaticPlayerRule → StaticPlayerR
   | .spendManaAsAnyColor w c? thisOnly =>
     .spendManaAsAnyColor (tr.expr.mapPlayerFilter w) c? thisOnly
   | .controlWhileSearching w => .controlWhileSearching (tr.expr.mapPlayerFilter w)
+  | .payLifeForColorlessAsManaAbility w => .payLifeForColorlessAsManaAbility (tr.expr.mapPlayerFilter w)
 
 def mapRulebreakerSpec (tr : AstTransform) : RulebreakerSpec → RulebreakerSpec
   | .anyColorIdentity pred anyBasic => .anyColorIdentity (tr.expr.mapObjectPred pred) anyBasic
@@ -390,9 +398,10 @@ def mapRulebreakerSpec (tr : AstTransform) : RulebreakerSpec → RulebreakerSpec
 
 def mapStaticPlayRule (tr : AstTransform) : StaticPlayRule → StaticPlayRule
   | .lookAtTopOfLibrary w rev => .lookAtTopOfLibrary (tr.expr.mapPlayerFilter w) rev
-  | .mayPlayFrom w z p la le anyC free once z2? ec? bmu crs zo? exc? =>
+  | .mayPlayFrom w z p la le anyC free once z2? ec? bmu crs zo? exc? ac? tco gd? =>
     .mayPlayFrom (tr.expr.mapPlayerFilter w) z (tr.expr.mapObjectPred p)
       la le anyC free once z2? ec? bmu crs (zo?.map tr.expr.mapPlayerFilter) (exc?.map tr.mapCostSpec)
+      (ac?.map tr.mapCostSpec) tco gd?
   | .castAsThoughFlash w p ts nth no =>
     .castAsThoughFlash (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p) ts nth no
   | .spellCantBeCountered p? => .spellCantBeCountered (p?.map tr.expr.mapObjectPred)
@@ -414,13 +423,14 @@ def mapStaticPlayRule (tr : AstTransform) : StaticPlayRule → StaticPlayRule
   | .rulebreaker spec => .rulebreaker (tr.mapRulebreakerSpec spec)
   | .activateLoyaltyAsInstant w p =>
     .activateLoyaltyAsInstant (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p)
+  | .maxXValue lim => .maxXValue (tr.expr.mapValueExpr lim)
 
 def mapStaticCombatRule (tr : AstTransform) : StaticCombatRule → StaticCombatRule
   | .cantAttack s => .cantAttack (tr.mapStaticSubject s)
   | .cantAttackAlone s => .cantAttackAlone (tr.mapStaticSubject s)
   | .cantAttackUnless s c => .cantAttackUnless (tr.mapStaticSubject s) (tr.expr.mapCondition c)
-  | .attackTax ap df cs =>
-    .attackTax (tr.expr.mapObjectPred ap) (tr.expr.mapPlayerFilter df) (tr.mapCostSpec cs)
+  | .attackTax ap df cs ipw pc =>
+    .attackTax (tr.expr.mapObjectPred ap) (tr.expr.mapPlayerFilter df) (tr.mapCostSpec cs) ipw pc
   | .attackPlaneswalkerTax ap pp cs =>
     .attackPlaneswalkerTax (tr.expr.mapObjectPred ap) (tr.expr.mapObjectPred pp) (tr.mapCostSpec cs)
   | .cantAttackPlayer ap df pw? incl =>
@@ -477,6 +487,7 @@ def mapStaticGameRule (tr : AstTransform) : StaticGameRule → StaticGameRule
   | .cantBeRegenerated s => .cantBeRegenerated (tr.mapStaticSubject s)
   | .cantActivateAbilitiesOf s um => .cantActivateAbilitiesOf (tr.mapStaticSubject s) um
   | .damageCantBePrevented => .damageCantBePrevented
+  | .cantHaveKeywords sc kws => .cantHaveKeywords (tr.expr.mapObjectFilter sc) (kws.map tr.mapKeywordAbility)
 
 def mapCostTargetSpec (tr : AstTransform) : CostTargetSpec → CostTargetSpec
   | .thisSpell => .thisSpell
@@ -493,6 +504,7 @@ def mapCostModification (tr : AstTransform) : CostModification → CostModificat
   | .increaseGeneric v => .increaseGeneric (tr.expr.mapValueExpr v)
   | .alternativeFree => .alternativeFree
   | .alternativeCost cs => .alternativeCost (tr.mapCostSpec cs)
+  | .increaseManaPerExtraTarget m => .increaseManaPerExtraTarget m
 
 def mapRuleModification (tr : AstTransform) (rm : RuleModification) : RuleModification :=
   match rm with
@@ -569,6 +581,8 @@ def mapDelayedTokenAction (tr : AstTransform) : DelayedTokenAction → DelayedTo
 def mapEnterMods (tr : AstTransform) (m : EnterMods) : EnterMods :=
   { m with
     attackingPlayer? := m.attackingPlayer?.map tr.expr.mapPlayerExpr
+    mustAttackPlayer? := m.mustAttackPlayer?.map tr.expr.mapPlayerExpr
+    linkObjects? := m.linkObjects?.map tr.expr.mapObjectExpr
     attachTo? := m.attachTo?.map tr.expr.mapObjectExpr
     attachToPlayer? := m.attachToPlayer?.map tr.expr.mapPlayerExpr
     counters := m.counters.map fun (k, v) => (k, tr.expr.mapValueExpr v)
@@ -603,6 +617,7 @@ def mapCounterModifyMode (tr : AstTransform) : CounterModifyMode → CounterModi
   | .moveAll src k? => .moveAll (tr.expr.mapObjectExpr src) k?
   | .moveOne src k => .moveOne (tr.expr.mapObjectExpr src) k
   | .moveCount src k c => .moveCount (tr.expr.mapObjectExpr src) k (tr.expr.mapValueExpr c)
+  | .moveAnyNumber src k => .moveAnyNumber (tr.expr.mapObjectExpr src) k
   | .copyFromLki src => .copyFromLki (tr.expr.mapObjectExpr src)
   | .copyMissingKeywords src => .copyMissingKeywords (tr.expr.mapObjectExpr src)
   | .double k? => .double k?
@@ -642,10 +657,11 @@ def mapInspectSource (tr : AstTransform) : InspectSource → InspectSource
     .exileUntilTotalMv (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr c)
   | .millCards w c => .millCards (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr c)
   | .allButBottom w => .allButBottom (tr.expr.mapPlayerExpr w)
+  | .exileAsManyAsYouChoose w => .exileAsManyAsYouChoose (tr.expr.mapPlayerExpr w)
   | .outsideTheGame w n => .outsideTheGame (tr.expr.mapPlayerExpr w) n
 
 def mapInspectAction (tr : AstTransform) : InspectAction → InspectAction
-  | .takeMatching flt cnt dest mods rev rand sec? split? =>
+  | .takeMatching flt cnt dest mods rev rand sec? split? gc? eqTo? =>
     .takeMatching (tr.expr.mapObjectPred flt) (tr.mapExprCountRange cnt)
       (tr.mapDestZoneSpec dest) (tr.mapMoveMods mods) rev rand
       (sec?.map fun (p2, c2, d2, m2) =>
@@ -653,11 +669,18 @@ def mapInspectAction (tr : AstTransform) : InspectAction → InspectAction
          tr.mapDestZoneSpec d2, tr.mapMoveMods m2))
       (split?.map fun (sp, sd, sm) =>
         (tr.expr.mapObjectPred sp, tr.mapDestZoneSpec sd, tr.mapMoveMods sm))
+      (gc?.map tr.mapGroupTargetConstraint)
+      (eqTo?.map tr.expr.mapObjectPred)
   | .sequentialPicks picks =>
     .sequentialPicks (picks.map fun (d, m) => (tr.mapDestZoneSpec d, tr.mapMoveMods m))
   | .splitIntoPiles sp ch n d1 d2 =>
     .splitIntoPiles (tr.expr.mapPlayerExpr sp) (tr.expr.mapPlayerExpr ch) n
       (tr.mapDestZoneSpec d1) (tr.mapDestZoneSpec d2)
+  | .faceDownFaceUpPiles cnt ch cd perm rd =>
+    .faceDownFaceUpPiles (tr.expr.mapValueExpr cnt) (tr.expr.mapPlayerExpr ch)
+      (tr.mapDestZoneSpec cd) (tr.mapGrantPlayPermSpec perm) (tr.mapDestZoneSpec rd)
+  | .excludeOneThenCast ch perm =>
+    .excludeOneThenCast (tr.expr.mapPlayerExpr ch) (tr.mapGrantPlayPermSpec perm)
   | .distributeEachOpponent dest mods =>
     .distributeEachOpponent (tr.mapDestZoneSpec dest) (tr.mapMoveMods mods)
   | .moveAll dest mods flt => .moveAll (tr.mapDestZoneSpec dest) (tr.mapMoveMods mods) (tr.expr.mapObjectPred flt)
@@ -731,9 +754,10 @@ def mapTurnOp (tr : AstTransform) : TurnOp → TurnOp
 def mapStackOp (tr : AstTransform) : StackOp → StackOp
   | .counterStack o ex fc mp? =>
     .counterStack (tr.expr.mapObjectExpr o) ex fc (mp?.map tr.expr.mapObjectPred)
-  | .copyStackObject o n nt copier? chooseOne nonleg em? =>
+  | .copyStackObject o n nt copier? chooseOne nonleg em? fOlt? aa =>
     .copyStackObject (tr.expr.mapObjectExpr o) (tr.expr.mapValueExpr n) nt
       (copier?.map tr.expr.mapPlayerExpr) chooseOne nonleg (em?.map tr.mapEnterMods)
+      (fOlt?.map tr.expr.mapObjectFilter) aa
   | .chooseNewTargets o opt => .chooseNewTargets (tr.expr.mapObjectExpr o) opt
   | .mayCastOrPlay o p => .mayCastOrPlay (tr.expr.mapObjectExpr o) (tr.mapGrantPlayPermSpec p)
   | .setChosenX o v => .setChosenX (tr.expr.mapObjectExpr o) (tr.expr.mapValueExpr v)
@@ -812,7 +836,7 @@ def mapInstructionLeaf (tr : AstTransform) : Instruction → Instruction
   | other => other
 
 def mapContinuousModificationLeaf (tr : AstTransform) : ContinuousModification → ContinuousModification
-  | .grantKeywords ks => .grantKeywords (ks.map tr.mapKeywordAbility)
+  | .grantKeywords ks keepAura => .grantKeywords (ks.map tr.mapKeywordAbility) keepAura
   | .loseKeywords ks => .loseKeywords (ks.map tr.mapKeywordAbility)
   | .copyActivatedFrom src => .copyActivatedFrom (tr.expr.mapObjectFilter src)
   | .setBasePT p? t? => .setBasePT (p?.map tr.expr.mapValueExpr) (t?.map tr.expr.mapValueExpr)
@@ -871,6 +895,8 @@ def mapStaticReplacementSpec (tr : AstTransform)
   | .exileInsteadOfDying sc tok? =>
     let tok'? := match tok? with | none => none | some tok => some (mapTokenSpec tr tok)
     .exileInsteadOfDying (tr.expr.mapObjectFilter sc) tok'?
+  | .preventDamageCreateTokens w co tok =>
+    .preventDamageCreateTokens (tr.expr.mapPlayerFilter w) co (mapTokenSpec tr tok)
   | .extraTokenWith w tp tok n =>
     .extraTokenWith (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred tp) (mapTokenSpec tr tok) n
   | .replaceTokens w tp tok opt =>
@@ -912,7 +938,7 @@ termination_by sizeOf d
 
 def mapModalSpec (tr : AstTransform) (m : ModalSpec) : ModalSpec :=
   match m with
-  | ⟨minModes, maxModes, altCountIf?, allowRepeat, chooseAtResolution, unusedThisTurn, unusedEver, chooser?, randomUnless?, modeCosts, modes⟩ =>
+  | ⟨minModes, maxModes, altCountIf?, allowRepeat, chooseAtResolution, unusedThisTurn, unusedEver, chooser?, randomUnless?, modeCosts, optional, distinctTargets, modes⟩ =>
     ⟨tr.expr.mapValueExpr minModes,
      tr.expr.mapValueExpr maxModes,
      altCountIf?.map fun (c, lo, hi) =>
@@ -921,6 +947,7 @@ def mapModalSpec (tr : AstTransform) (m : ModalSpec) : ModalSpec :=
      chooser?.map tr.expr.mapPlayerExpr,
      randomUnless?.map tr.expr.mapCondition,
      modeCosts.map tr.mapCostSpec,
+     optional, distinctTargets,
      modes.attach.map fun ⟨eff, _⟩ => mapEffect tr eff⟩
 termination_by sizeOf m
 
@@ -957,8 +984,8 @@ def mapInstruction (tr : AstTransform) (instr : Instruction) : Instruction :=
       | .forEach iter v body => .forEach (tr.mapForEachSpec iter) v (mapInstruction tr body)
       | .repeatWhile cond v step =>
         .repeatWhile (tr.expr.mapCondition cond) v (mapInstruction tr step)
-      | .councilsDilemma optA optB v onA onB =>
-        .councilsDilemma optA optB v (mapInstruction tr onA) (mapInstruction tr onB)
+      | .councilsDilemma optA optB v onA onB batched =>
+        .councilsDilemma optA optB v (mapInstruction tr onA) (mapInstruction tr onB) batched
       | other => tr.mapInstructionLeaf other
     tr.onInstrPost instr'
 termination_by sizeOf instr

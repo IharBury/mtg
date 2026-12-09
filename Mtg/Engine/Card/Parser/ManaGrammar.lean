@@ -218,6 +218,24 @@ def parseOracle? (raw : String) : Option ManaSpendRestriction := Id.run do
   let (core, riders) := stripRiders body
   let cSl := LowerSlice.of core
 
+  -- 2b. Costs containing `{X}` (`Elementalist's Palette`).
+  if cSl.low == "on costs that contain {x}" || cSl.low == "costs that contain {x}" then
+    return some .onlyForCostsWithX
+
+  -- 2c. Spells with mana value N or greater [or spells with `{X}` in their mana costs] (`Troyan, Gutsy Explorer`).
+  let castCore := (cSl.dropPrefixLow? "cast ").getD core
+  let ccSl := LowerSlice.of castCore
+  if let some tail := ccSl.dropPrefixLow? "spells with mana value " then
+    if let some (nStr, rhs) := splitFirstCI? tail " or greater or " then
+      if let some n := parseSmallCount nStr then
+        if lower rhs == "spells with {x} in their mana costs" || lower rhs == "a spell with {x} in its mana cost" then
+          return some (.onlyForSpells (.or (.manaValueAtLeast n) .hasXInManaCost) riders)
+    if let some nStr := dropSuffixCI? tail " or greater" then
+      if let some n := parseSmallCount nStr then
+        return some (.onlyForSpells (.manaValueAtLeast n) riders)
+  if ccSl.low == "spells with {x} in their mana costs" || ccSl.low == "a spell with {x} in its mana cost" then
+    return some (.onlyForSpells .hasXInManaCost riders)
+
   -- 3. Short-hand `"<Subtype> spells and abilities"`.
   if let some stem := cSl.dropSuffixLow? " spells and abilities" then
     if let some sub := CardSubtype.ofOracle? stem then
@@ -308,6 +326,13 @@ private def parseFilterPairList? (raw : String) : Option (Array ManaType) := Id.
     return some (.combination (.explicit pair) (.const 2))
 
   if let some (symStr, objsStr) := sl.splitFirstLow? " for each " false then
+    if (lower symStr).contains " or " then
+      if let some ts := parseManaTypeList? symStr then
+        if ts.size ≥ 2 then
+          if let some v := (parseValueExpr ("for each " ++ objsStr)).orElse
+              (fun _ => (parseValueExpr ("the number of " ++ objsStr)).orElse
+                (fun _ => (parseObjectExpr? objsStr).map ValueExpr.count)) then
+            return some (.combination (.explicit ts) v)
     if let some ts := parseManaTypeSeq? symStr then
       if let some (ctrStr, hostStr) := (splitFirstCI? objsStr " counter on ").orElse
           (fun _ => splitFirstCI? objsStr " counters on ") then
@@ -406,7 +431,7 @@ private def parseFilterPairList? (raw : String) : Option (Array ManaType) := Id.
       | none => (palStr, none)
     let amt? : Option ValueExpr :=
       if lower cntStr == "x" then whereVal?
-      else (parseNatWord? cntStr).map fun n => .const (Int.ofNat n)
+      else (parseNatWord? cntStr).map (fun n => ValueExpr.const (Int.ofNat n)) |>.orElse fun _ => parseValueExpr cntStr
     if let some amt := amt? then
       let palLow := lower (cleanClause palPart)
       if palLow == "colors" || palLow == "any color" then
@@ -485,7 +510,9 @@ private def standaloneRiderMap : Std.HashMap String SpellRiderSpec :=
     ("if that mana is spent on a creature spell, that creature enters with a +1/+1 counter on it", .entersWithPlusOneCounters 1),
     ("if that mana is spent on a creature spell, that creature enters with an additional +1/+1 counter on it", .entersWithPlusOneCounters 1),
     ("if that mana is spent to cast a creature spell, that creature enters with a +1/+1 counter on it", .entersWithPlusOneCounters 1),
-    ("if that mana is spent to cast a creature spell, that creature enters with an additional +1/+1 counter on it", .entersWithPlusOneCounters 1)
+    ("if that mana is spent to cast a creature spell, that creature enters with an additional +1/+1 counter on it", .entersWithPlusOneCounters 1),
+    ("if you spend this mana to cast your commander, it enters with a number of additional +1/+1 counters on it equal to the number of times it's been cast from the command zone this game", .commanderCastCountPlusOneCounters),
+    ("when you spend this mana to cast your commander, scry x, where x is the number of times it's been cast from the command zone this game", .onCommanderCastScryCount)
   ]
 
 private def parseStandaloneRiderSentence? (raw : String) : Option SpellRiderSpec := Id.run do

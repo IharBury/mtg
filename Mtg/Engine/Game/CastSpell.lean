@@ -24,7 +24,11 @@ private structure CastSpellPermResolution where
   singleEscSpec? : Option CostSpec
   singleMayhemSpec? : Option CostSpec := none
   singleSelfGyExtraSpec? : Option CostSpec := none
+  singleSelfGyAltSpec? : Option CostSpec := none
+  staticGyOnceSourceId? : Option ObjectId := none
+  grantDieExileGainLife? : Option Nat := none
   needsFlashbackDiscard : Bool
+  discardCardPred? : Option ObjectPred := none
   altCost : Bool
 
 @[noinline] private def validateCastSpellSpecialCosts (g : Game) (p : PlayerId)
@@ -75,6 +79,9 @@ private structure GyCastPermCheck where
   singleEscSpec? : Option CostSpec
   singleMayhemSpec? : Option CostSpec
   singleSelfGyExtraSpec? : Option CostSpec
+  singleSelfGyAltSpec? : Option CostSpec
+  staticGyOnceSourceId? : Option ObjectId := none
+  grantDieExileGainLife? : Option Nat := none
 
 @[noinline] private def checkPreparedSpellPermission (g : Game) (p : PlayerId)
     (card : GameObject) (allPerms : Array PlayPermission) (origPerm : Option PlayPermission) :
@@ -144,15 +151,25 @@ private structure GyCastPermCheck where
     match gyOpts.toList with
     | [.selfGraveyardExtra cs] => some cs
     | _ => none
+  let singleSelfGyAltSpec? : Option CostSpec :=
+    match gyOpts.toList with
+    | [.selfGraveyardAlt cs] => some cs
+    | _ => none
+  let (staticGyOnceSourceId?, grantDieExileGainLife?) : Option ObjectId × Option Nat :=
+    if gyOpts == #[.normalStatic] then
+      (g.staticPlayFromZoneGrants? p checkGyObj .graveyard).getD (none, none)
+    else (none, none)
   let needsGyChoice :=
     !gyOpts.isEmpty && !allFbGy && gyOpts != #[.normalStatic] &&
-      singleEscSpec?.isNone && singleMayhemSpec?.isNone && singleSelfGyExtraSpec?.isNone
+      singleEscSpec?.isNone && singleMayhemSpec?.isNone &&
+      singleSelfGyExtraSpec?.isNone && singleSelfGyAltSpec?.isNone
   return {
     fromGraveyard, hadFlashbackPerm, gyOpts, needsGyChoice,
     isFlashbackCast := allFbGy,
     isEscapeCast := singleEscSpec?.isSome,
     isMayhemCast := singleMayhemSpec?.isSome,
-    singleEscSpec?, singleMayhemSpec?, singleSelfGyExtraSpec?
+    singleEscSpec?, singleMayhemSpec?, singleSelfGyExtraSpec?, singleSelfGyAltSpec?,
+    staticGyOnceSourceId?, grantDieExileGainLife?
   }
 
 @[noinline] private def resolveCastSpellPermissions (g : Game) (p : PlayerId)
@@ -199,22 +216,25 @@ private structure GyCastPermCheck where
     else origPerm
   let altCost :=
     sneakCost.isSome || chosenBeamMeUpCost.isSome || gy.isFlashbackCast || gy.isEscapeCast || gy.isMayhemCast ||
+      gy.singleSelfGyAltSpec?.isSome ||
       origPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue)
   let hasMorphChoice :=
     morphCandidateOk && (origPerm.bind (·.prepareSource)).isNone
   if !hasMorphChoice then
     g.validateFrontFaceCast p card rawFace (sneakCost := sneakCost) (sneakAttacker := sneakAttacker) (origPermOverride := origPerm)
   let fbOnly := gy.gyOpts.filterMap (fun | .flashback cs => some cs | _ => none)
-  let (fbAnnounced, fbSpec?, needsFlashbackDiscard) : Bool × Option CostSpec × Bool :=
+  let (fbAnnounced, fbSpec?, needsFlashbackDiscard, discardCardPred?) :
+      Bool × Option CostSpec × Bool × Option ObjectPred :=
     if !gy.isFlashbackCast then
       let needsSelfExtraDisc := gy.singleSelfGyExtraSpec?.any fun cs =>
         cs.items.any fun | .discard .. => true | _ => false
-      (true, none, needsSelfExtraDisc)
+      let discPred? := gy.singleSelfGyExtraSpec?.bind discardPredOfCostSpec?
+      (true, none, needsSelfExtraDisc, discPred?)
     else if h1 : fbOnly.size = 1 then
       let cs := fbOnly[0]'(by omega)
-      (true, some cs, Game.flashbackRequiresDiscard cs)
+      (true, some cs, Game.flashbackRequiresDiscard cs, discardPredOfCostSpec? cs)
     else
-      (false, none, false)
+      (false, none, false, none)
   return {
     origPerm,
     isFlashbackCast := gy.isFlashbackCast,
@@ -226,7 +246,10 @@ private structure GyCastPermCheck where
     singleEscSpec? := gy.singleEscSpec?,
     singleMayhemSpec? := gy.singleMayhemSpec?,
     singleSelfGyExtraSpec? := gy.singleSelfGyExtraSpec?,
-    needsFlashbackDiscard, altCost
+    singleSelfGyAltSpec? := gy.singleSelfGyAltSpec?,
+    staticGyOnceSourceId? := gy.staticGyOnceSourceId?,
+    grantDieExileGainLife? := gy.grantDieExileGainLife?,
+    needsFlashbackDiscard, discardCardPred?, altCost
   }
 
 def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := false)
@@ -291,6 +314,7 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     else if res.isFlashbackCast then .alternative "flashback"
     else if res.isEscapeCast then .alternative "escape"
     else if res.singleMayhemSpec?.isSome then .alternative "mayhem"
+    else if res.singleSelfGyAltSpec?.isSome then .alternative "graveyard"
     else if res.origPerm.isSome then .alternative "permission"
     else .normal
   let (g', _) ← g.beginSpellProposal {
@@ -314,15 +338,19 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     chosenAltCast :=
       if res.isEscapeCast then some .escape
       else if res.singleMayhemSpec?.isSome then some .mayhem
+      else if res.singleSelfGyAltSpec?.isSome then some .costSpec
       else none
-    altCostAnnounced := res.isEscapeCast || res.singleMayhemSpec?.isSome
-    altCostSpec? := res.singleEscSpec?.orElse (fun _ => res.singleMayhemSpec?)
+    altCostAnnounced := res.isEscapeCast || res.singleMayhemSpec?.isSome || res.singleSelfGyAltSpec?.isSome
+    altCostSpec? := res.singleEscSpec?.orElse (fun _ => res.singleMayhemSpec?.orElse (fun _ => res.singleSelfGyAltSpec?))
     fromTop
     sneakAttacker
     sneakCost
     beamMeUpCreature
     beamMeUpCost := chosenBeamMeUpCost
     needsDiscardCard := res.needsFlashbackDiscard
+    discardCardPred? := res.discardCardPred?
+    staticGyOnceSourceId? := res.staticGyOnceSourceId?
+    grantDieExileGainLife? := res.grantDieExileGainLife?
     alternativeCost := res.altCost
     payLifeWhenPerm := true
     beginCastingLog? := some s!"{pName} begins casting {rawFace.name}"
@@ -430,6 +458,9 @@ def announceX (g : Game) (p : PlayerId) (x : Nat) : Except String Game := do
         let stackFace := g.baseCard obj
         if (stackFace.manaCost.substituteX x).manaValue > mx then
           throw s!"The resulting spell's mana value can't exceed {mx} (CR 701.57a)"
+      if let some maxX := g.maxXForSpell? p obj then
+        if x > maxX then
+          throw s!"X can't be greater than {maxX} ({g.name obj})"
     let hasPayXLife : Bool :=
       prop.kind == .spell &&
         (g.baseCard obj).additionalCosts.any fun ac =>

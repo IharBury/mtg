@@ -90,6 +90,7 @@ import Mtg.Engine.Tests.PromoCards
 import Mtg.Engine.Tests.MarvelSuperHeroesCommander
 import Mtg.Engine.Tests.MarvelUniverse
 import Mtg.Engine.Tests.SecretsOfStrixhaven
+import Mtg.Engine.Tests.SecretsOfStrixhavenCommander
 
 /-!
 # Engine Test Fixtures

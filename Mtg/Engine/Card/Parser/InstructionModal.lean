@@ -64,34 +64,36 @@ private def parseModalHeader? (header : String) (modeCount : Nat := 1) : Option 
   if hl.contains "choose one that hasn't been chosen" then
     return some { minModes := .const 1, maxModes := .const 1, unusedEver := true, modes := #[] }
   let allowRepeat := hl.contains "you may choose the same mode more than once"
+  let optional := hl.contains "you may choose"
+  let distinctTargetsAcrossModes := hl.contains "each mode must target a different player"
   if let some (_, valPart) := sl.splitFirstLow? "choose up to x, where x is " then
     let valClean := (valPart.replace "—" "").trimAscii.copy
     if let some v := parseValueExpr valClean then
-      return some { minModes := .const 0, maxModes := v, allowRepeat, modes := #[] }
+      return some { minModes := .const 0, maxModes := v, allowRepeat, optional, distinctTargetsAcrossModes, modes := #[] }
   if hl.contains "choose up to x" then
-    return some { minModes := .const 0, maxModes := .chosenX, allowRepeat, modes := #[] }
+    return some { minModes := .const 0, maxModes := .chosenX, allowRepeat, optional, distinctTargetsAcrossModes, modes := #[] }
   if hl.contains "choose up to that many" then
-    return some { minModes := .const 0, maxModes := .eventAmount, allowRepeat, modes := #[] }
+    return some { minModes := .const 0, maxModes := .eventAmount, allowRepeat, optional, distinctTargetsAcrossModes, modes := #[] }
   if hl.contains "choose up to one" || hl.contains "choose up to 1" then
-    return some { minModes := .const 0, maxModes := .const 1, allowRepeat, modes := #[] }
+    return some { minModes := .const 0, maxModes := .const 1, allowRepeat, optional, distinctTargetsAcrossModes, modes := #[] }
   if hl.contains "choose up to two" || hl.contains "choose up to 2" then
-    return some { minModes := .const 0, maxModes := .const 2, allowRepeat, modes := #[] }
+    return some { minModes := .const 0, maxModes := .const 2, allowRepeat, optional, distinctTargetsAcrossModes, modes := #[] }
   if hl.contains "choose up to three" || hl.contains "choose up to 3" then
-    return some { minModes := .const 0, maxModes := .const 3, allowRepeat, modes := #[] }
+    return some { minModes := .const 0, maxModes := .const 3, allowRepeat, optional, distinctTargetsAcrossModes, modes := #[] }
   if hl.contains "choose up to four" || hl.contains "choose up to 4" then
-    return some { minModes := .const 0, maxModes := .const 4, allowRepeat, modes := #[] }
+    return some { minModes := .const 0, maxModes := .const 4, allowRepeat, optional, distinctTargetsAcrossModes, modes := #[] }
   if hl.contains "choose one or more" then
-    return some { minModes := .const 1, maxModes := .const (Int.ofNat (max 1 modeCount)), allowRepeat, modes := #[] }
+    return some { minModes := .const 1, maxModes := .const (Int.ofNat (max 1 modeCount)), allowRepeat, optional, distinctTargetsAcrossModes, modes := #[] }
   if hl.contains "choose one or both" then
-    return some { minModes := .const 1, maxModes := .const 2, allowRepeat, modes := #[] }
+    return some { minModes := .const 1, maxModes := .const 2, allowRepeat, optional, distinctTargetsAcrossModes, modes := #[] }
   if hl.contains "choose four" then
-    return some { minModes := .const 4, maxModes := .const 4, allowRepeat, modes := #[] }
+    return some { minModes := .const 4, maxModes := .const 4, allowRepeat, optional, distinctTargetsAcrossModes, modes := #[] }
   if hl.contains "choose three" then
-    return some { minModes := .const 3, maxModes := .const 3, allowRepeat, modes := #[] }
+    return some { minModes := .const 3, maxModes := .const 3, allowRepeat, optional, distinctTargetsAcrossModes, modes := #[] }
   if hl.contains "choose two" then
-    return some { minModes := .const 2, maxModes := .const 2, allowRepeat, modes := #[] }
+    return some { minModes := .const 2, maxModes := .const 2, allowRepeat, optional, distinctTargetsAcrossModes, modes := #[] }
   if hl.contains "choose one" then
-    return some { minModes := .const 1, maxModes := .const 1, allowRepeat, modes := #[] }
+    return some { minModes := .const 1, maxModes := .const 1, allowRepeat, optional, distinctTargetsAcrossModes, modes := #[] }
   return none
 
 /-- Parse modal bullet (`•`) effects, including target-only bullet lists and

@@ -101,6 +101,8 @@ structure DamageReplacementResult where
   putCountersOnSource : Array (ObjectId × CounterKind × Nat) := #[]
   /-- Comeuppance deal-back specs: `(comeuppanceSourceId?, comeuppanceController?, preventedAmount)`. -/
   dealBackSpecs : Array (Option ObjectId × Option PlayerId × Nat) := #[]
+  /-- Inkshield prevent-and-create-tokens specs: `(controller, tokenCard, tokenCount, sourceId?)`. -/
+  createTokenSpecs : Array (PlayerId × CardDef × Nat × Option ObjectId) := #[]
   /-- Redirected permanent recipient when a damage redirection replacement applies (Heroic Sacrifice). -/
   redirectedTo? : Option ObjectId := none
   applied : Array ReplacementId := #[]
@@ -520,6 +522,8 @@ def replaceDamage (g : Game) (n : Int)
                         match srcView? with
                         | some sv => EvalExpr.evalObjectPred g pEnv sv pred
                         | none => false
+                  | .preventDamageToPlayerCreateTokens pid combatOnly _ _ =>
+                    curPlayer? == some pid && (!combatOnly || combat)
                 if matchesTarget then
                   let ctrl := spec.controller.orElse (fun _ => spec.source.bind g.findObject? |>.bind g.controllerOf)
                   let specId :=
@@ -629,6 +633,17 @@ def replaceDamage (g : Game) (n : Int)
                 preventedAmount := st.preventedAmount + prevAmt
                 preventedByPermanentAll := true
                 dealBackSpecs := dealBacks'
+                cause := curCause }
+            | .preventDamageToPlayerCreateTokens _ _ ctrl tok =>
+              let prevAmt := if st.amount > 0 then st.amount.toNat else 0
+              let tokSpecs' :=
+                if prevAmt > 0 then st.createTokenSpecs.push (ctrl, tok, prevAmt, pspec.source)
+                else st.createTokenSpecs
+              { st with
+                amount := 0
+                prevented := true
+                preventedAmount := st.preventedAmount + prevAmt
+                createTokenSpecs := tokSpecs'
                 cause := curCause }
             | _ =>
               let preventedAmt :=
@@ -1270,17 +1285,24 @@ def dealDamageToPlayer (g : Game) (pid : PlayerId) (n : Int)
                     (reflectedFrom.push refKey))
               else g
             | none => g) g
+  let applyPostPrevent (g : Game) : Game :=
+    let g := applyDealBack g
+    rep.createTokenSpecs.foldl (fun g (tokCtrl, tokCard, tokAmt, tokSrcId?) =>
+      if tokAmt > 0 && g.stillInGame tokCtrl then
+        let tokCause := EventCause.oneShotEffect none tokSrcId? (some tokCtrl)
+        g.chainWork (.createToken tokCtrl tokCard false false none false #[] false (some tokCause) tokAmt none none)
+      else g) g
   if rep.prevented && preventable && g.protectionFromEverything pid &&
       !(source.any (fun src => (g.preventDamageGrantedBy src).any g.grantorStillInPlay)) then
-    applyDealBack ((recordPlayerPrevented g).logMsg s!"damage to {pl.name} is prevented (protection from everything)")
+    applyPostPrevent ((recordPlayerPrevented g).logMsg s!"damage to {pl.name} is prevented (protection from everything)")
   else if rep.prevented && preventable &&
       (g.playerProtectedFromStatic pid effSrc? || g.playerProtectedFromRule pid effSrc?) &&
       !(source.any (fun src => (g.preventDamageGrantedBy src).any g.grantorStillInPlay)) then
-    applyDealBack ((recordPlayerPrevented g).logMsg s!"damage to {pl.name} is prevented (protection)")
+    applyPostPrevent ((recordPlayerPrevented g).logMsg s!"damage to {pl.name} is prevented (protection)")
   else if (rep.prevented || rep.amount == 0) && source.isSome then
-    applyDealBack ((recordPlayerPrevented g).logMsg s!"damage from the source is prevented")
+    applyPostPrevent ((recordPlayerPrevented g).logMsg s!"damage from the source is prevented")
   else if rep.prevented then
-    applyDealBack ((recordPlayerPrevented g).logMsg s!"damage to {pl.name} is prevented")
+    applyPostPrevent ((recordPlayerPrevented g).logMsg s!"damage to {pl.name} is prevented")
   else
     let g := if preventable && rep.preventedAmount > 0 then recordPlayerPrevented g else g
     let n := rep.amount

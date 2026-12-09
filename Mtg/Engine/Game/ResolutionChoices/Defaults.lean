@@ -75,8 +75,16 @@ namespace Game
       let n := Nat.min count live.size
       emitSingleOrMulti (live.extract (live.size - n) live.size)
   | .all =>
-    let maxC := match spec.policy with | .range _ hi _ _ => hi | _ => live.size
-    let picked := live.extract 0 maxC
+    let (maxC, maxMv?) := match spec.policy with | .range _ hi _ _ mv? => (hi, mv?) | _ => (live.size, none)
+    let picked :=
+      match maxMv? with
+      | none => live.extract 0 maxC
+      | some cap =>
+        (live.foldl (fun (acc, sum) id =>
+          if acc.size >= maxC then (acc, sum)
+          else
+            let mv := ((g.findObject? id).map g.objectManaValue).getD 0
+            if sum + mv <= cap then (acc.push id, sum + mv) else (acc, sum)) (#[], 0)).1
     if picked.isEmpty then .decline else .choosePermanents picked
   | .newest =>
     let best := live.foldl (fun best id =>
@@ -107,10 +115,10 @@ namespace Game
           if names.contains nm then acc
           else (picked.push id, names.push nm)
         | none => acc) (#[], #[])
-    if picked.size < (match spec.policy with | .range lo _ _ _ => lo | _ => 1) then .decline
+    if picked.size < (match spec.policy with | .range lo _ _ _ _ => lo | _ => 1) then .decline
     else .choosePermanents picked
   | .canAttachTo hostId =>
-    let maxC := match spec.policy with | .range _ hi _ _ => hi | _ => live.size
+    let maxC := match spec.policy with | .range _ hi _ _ _ => hi | _ => live.size
     let ok := (live.filter fun id =>
       match g.findObject? id, g.findObject? hostId with
       | some eq, some host => eq.attachedTo != some hostId && g.canAttachEquipmentTo eq host
@@ -119,18 +127,26 @@ namespace Game
     | .attachEquipment _ _ true => if ok.isEmpty then .decline else .choosePermanents ok
     | _ => if ok.isEmpty then .decline else .choosePermanents (ok.extract 0 1)
   | .agentFirst count =>
-    let minReq := match spec.policy with | .costPick pick _ _ => pick.count | .range lo _ _ _ => lo | _ => 1
+    let minReq := match spec.policy with | .costPick pick _ _ => pick.count | .range lo _ _ _ _ => lo | _ => 1
     if !forAgent || live.size < minReq || count == 0 then .decline
     else emitSingleOrMulti (live.extract 0 count)
   | .agentLast count =>
-    let minReq := match spec.policy with | .costPick pick _ _ => pick.count | .range lo _ _ _ => lo | _ => 1
+    let minReq := match spec.policy with | .costPick pick _ _ => pick.count | .range lo _ _ _ _ => lo | _ => 1
     if !forAgent || live.size < minReq || count == 0 then .decline
     else
       let n := Nat.min count live.size
       emitSingleOrMulti (live.extract (live.size - n) live.size)
   | .agentAll =>
-    let maxC := match spec.policy with | .range _ hi _ _ => hi | _ => live.size
-    let picked := live.extract 0 maxC
+    let (maxC, maxMv?) := match spec.policy with | .range _ hi _ _ mv? => (hi, mv?) | _ => (live.size, none)
+    let picked :=
+      match maxMv? with
+      | none => live.extract 0 maxC
+      | some cap =>
+        (live.foldl (fun (acc, sum) id =>
+          if acc.size >= maxC then (acc, sum)
+          else
+            let mv := ((g.findObject? id).map g.objectManaValue).getD 0
+            if sum + mv <= cap then (acc.push id, sum + mv) else (acc, sum)) (#[], 0)).1
     if !forAgent || picked.isEmpty then .decline
     else .choosePermanents picked
   | .agentCanAttachTo hostId =>
@@ -173,7 +189,12 @@ namespace Game
       | .mayhem cs => g.canPayLife p cs.payLife
       | .selfGraveyardExtra cs =>
         let needsDisc := cs.items.any fun | .discard .. => true | _ => false
-        (!needsDisc || !(g.discardableHandIds p).isEmpty) && g.canPayLife p cs.payLife
+        let discPred? := discardPredOfCostSpec? cs
+        (!needsDisc || !(g.discardableHandIdsMatching p discPred?).isEmpty) && g.canPayLife p cs.payLife
+      | .selfGraveyardAlt cs =>
+        match propSpell? with
+        | some (prop, _) => g.canPayStaticAltCostNonMana p prop.spellId cs
+        | none => g.canPayLife p cs.payLife
     let idxs := if playableIdxs.isEmpty then allIdxs else playableIdxs
     let zeroIdx : Fin options.size := ⟨0, Nat.pos_of_ne_zero h⟩
     if forAgent then
@@ -181,7 +202,7 @@ namespace Game
         match opt with
         | .normalStatic | .selfGraveyardExtra _ =>
           (propSpell?.map fun (_, s) => (g.baseCard s).manaCost).getD ManaCost.zero
-        | .flashback cs | .escape cs | .mayhem cs => cs.mana
+        | .flashback cs | .escape cs | .mayhem cs | .selfGraveyardAlt cs => cs.mana
       let affordable := idxs.filter fun i =>
         match propSpell? with
         | some (prop, spell) =>
@@ -195,7 +216,7 @@ namespace Game
             match options[i.val]'i.isLt with
             | .normalStatic | .selfGraveyardExtra _ =>
               g.playManaCost preSpell rawFace (flashback := some false) (useImplicitPermissions := false)
-            | .flashback cs | .escape cs | .mayhem cs =>
+            | .flashback cs | .escape cs | .mayhem cs | .selfGraveyardAlt cs =>
               g.playManaCost preSpell { rawFace with manaCost := cs.mana }
                 (flashback := some false) (explicitAltCost := true) (useImplicitPermissions := false)
           g.canPaySpellCostFromSources p spell cost (fromHand := false) (prop? := some prop)
@@ -270,6 +291,7 @@ namespace Game
         match validIdx? with
         | some idx => .chooseMode idx
         | none => .decline
+      | .moveCountersTo _ _ _ _ => .decline
   | .attackTarget remaining optional _ =>
     if optional then .decline
     else
@@ -402,8 +424,8 @@ namespace Game
     match (g.sacrificeCreatureOrArtifactChoices p sourceId)[0]? with
     | some sac => .sacrifice sac.id
     | none => .decline
-  | .discardCard =>
-    match (g.discardableHandIds p).back? with
+  | .discardCard filter? =>
+    match (g.discardableHandIdsMatching p filter?).back? with
     | some id => .discard id
     | none => .decline
   | .beholdQuality quality _ =>

@@ -394,6 +394,19 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
     else if fromZ.isBattlefieldOnly && toZ == .exile then
       if batch then s!"{s} are exiled from the battlefield"
       else s!"{s} is exiled from the battlefield"
+    else if toZ == .exile then
+      let fromS :=
+        match fromZ with
+        | .inZones { zones := #[.library, .graveyard], owner := .matching pf } =>
+          if pf == PlayerFilter.you then "from your library and/or your graveyard"
+          else s!"from {playerClause ctx pf}'s library and/or graveyard"
+        | .inZones { zones := #[.library], owner := .matching pf } =>
+          if pf == PlayerFilter.you then "from your library" else "from a library"
+        | .inZones { zones := #[.graveyard], owner := .matching pf } =>
+          if pf == PlayerFilter.you then "from your graveyard" else "from a graveyard"
+        | _ => ""
+      let tail := if fromS.isEmpty then "" else s!" {fromS}"
+      if batch then s!"{s} are put into exile{tail}" else s!"{s} is put into exile{tail}"
     else if fromZ.isBattlefieldOnly && toZ == .notIn .graveyard then
       if batch then s!"{s} leave the battlefield without dying"
       else s!"{s} leaves the battlefield without dying"
@@ -678,7 +691,7 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
           | .hasColor (.literal c) => s!"{indefinite c.englishName} {c.englishName} spell"
           | .hasSubtype (.literal s) => s!"{indefinite s.englishName} {s.englishName} spell"
           | .hasSubtype .chosenOnSource => "a spell of the chosen type"
-          | .stat .manaValue .le (.const n) => s!"a spell with mana value {n} or less"
+          | .stat .manaValue .le (.const n) false => s!"a spell with mana value {n} or less"
           | .statParity .manaValue .chosenOnSource => "a spell with mana value of the chosen quality"
           | _ =>
             let base := ToOracle.toOracle { ctx with capitalize := false } ({ zones := .stack, pred := sp } : ObjectFilter)
@@ -890,6 +903,9 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
     renderZoneAndCardClause ctx grouping limit pat
   | .gainLife who =>
     let base := s!"{playerClause ctx who} {pluralVerb who "gains" "gain"} life"
+    if limit == .nthEachTurn 1 then s!"{base} for the first time each turn" else base
+  | .loseLife who none none =>
+    let base := s!"{playerClause ctx who} {pluralVerb who "loses" "lose"} life"
     if limit == .nthEachTurn 1 then s!"{base} for the first time each turn" else base
   | pat@(.attacks ..) | pat@(.attackersUnblocked ..) | pat@(.blocks ..) | pat@(.becomesBlocked ..)
   | pat@(.exerts ..) | pat@(.connives ..) | pat@(.damageDealt ..) | pat@(.loseLife ..) =>

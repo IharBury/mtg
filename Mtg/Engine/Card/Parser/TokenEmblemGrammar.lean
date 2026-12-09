@@ -41,7 +41,9 @@ def parseGrantedAbility? (qp : QuotedAbilityParsers) (raw : String)
         timing := .sorcery
         tag? := some (.equip none)
       })
-  -- Common token static shortcuts (`Equipped creature gets +P/+T`, `can't block`, `attacks each combat`)
+  -- Common token static shortcuts (`Enchant creature`, `Equipped creature gets +P/+T`, `can't block`, `attacks each combat`)
+  if low == "enchant creature" then
+    return some (.static (.enchantRestriction { domain := .object .battlefield (.hasType .creature), count := .exact 1 }))
   if let some ptRest := sl.dropPrefixLow? "equipped creature gets " then
     if let some (p, t) := parsePTDeltaInt? ptRest then
       return some (GrantedAbility.equippedCreatureGets p t)
@@ -420,6 +422,39 @@ private def parseTokenTailWithNamed (qp : QuotedAbilityParsers) (tail : String)
         mods := { mods with counters := mods.counters.push (k, v) }
         body := beforeW
 
+  -- Peel trailing `"(linked to <obj>)"` (`Hofri Ghostforge`)
+  if let some (beforeLink, linkTail) := splitLastUnquotedCI? body " (linked to " then
+    if let some linkStr := dropSuffixCI? linkTail ")" then
+      if let some (linkObj, ctx1) := parseRefObj ctx linkStr then
+        mods := { mods with linkObjects? := some linkObj }
+        ctx := ctx1
+        body := beforeLink
+
+  -- Peel trailing `"that attack <who> this turn if able"` (`Furygale Flocking`, `Encore`)
+  if let some (beforeMa, maTail) := splitLastUnquotedCI? body " that attack " then
+    if let some whoStr := dropSuffixCI? maTail " this turn if able" then
+      let who? : Option PlayerExpr :=
+        if lower whoStr == "that opponent" || lower whoStr == "that player" then
+          ctx.lastPlayer?.orElse fun _ => ctx.triggerPlayerRole?.orElse fun _ => some (.triggerPlayer .actor)
+        else parsePlayerExpr? whoStr
+      if let some who := who? then
+        mods := { mods with mustAttackPlayer? := some who }
+        body := beforeMa
+
+  -- Peel trailing `"that's attacking that opponent"` / `"attacking <player> or a planeswalker they control"` (`Combat Calligrapher`)
+  if let some (beforeAp, apTail) := (splitLastUnquotedCI? body " that's attacking ").orElse
+      (fun _ => (splitLastUnquotedCI? body " that are attacking ").orElse
+        (fun _ => splitLastUnquotedCI? body " attacking ")) then
+    let apCore := (dropSuffixCI? apTail " or a planeswalker they control").getD apTail
+    let apLow := lower apCore
+    let who? : Option PlayerExpr :=
+      if apLow == "that opponent" || apLow == "that player" || apLow == "defending player" then
+        some (.triggerPlayer .defendingPlayer)
+      else parsePlayerExpr? apCore
+    if let some who := who? then
+      mods := { mods with attacking := true, attackingPlayer? := some who }
+      body := beforeAp
+
   -- Peel trailing `"that's tapped and attacking"` / `"tapped and attacking"` / `"attacking"`
   if let some b := (dropSuffixCI? body " that's tapped and attacking").orElse
       (fun _ => (dropSuffixCI? body " tapped and attacking").orElse
@@ -465,6 +500,9 @@ private def parseTokenTailWithNamed (qp : QuotedAbilityParsers) (tail : String)
         let lhsVal? : Option ValueExpr :=
           if lhsLow == "that object's mana value" || lhsLow == "that spell's mana value" then
             some (.objectStat .manaValue .triggerSubject)
+          else if lhsLow == "cards exiled with this permanent's mana value" ||
+              lhsLow == "a card exiled with this permanent's mana value" then
+            some (.objectStat .manaValue (.linkedExile .this))
           else if lhsLow == "that amount" then
             some .eventAmount
           else parseValueExpr lhsPT

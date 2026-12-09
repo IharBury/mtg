@@ -55,6 +55,8 @@ private local instance instLawfulBEqSpellRiderSpec : LawfulBEq SpellRiderSpec wh
         have hnm : (n == m) = true := h
         rw [eq_of_beq hnm]
       | _ => cases h
+    | commanderCastCountPlusOneCounters => cases b <;> first | rfl | cases h
+    | onCommanderCastScryCount => cases b <;> first | rfl | cases h
   rfl {a} := by
     cases a with
     | cantBeCountered => rfl
@@ -62,6 +64,8 @@ private local instance instLawfulBEqSpellRiderSpec : LawfulBEq SpellRiderSpec wh
     | entersWithPlusOneCounters n =>
       change (n == n) = true
       exact beq_self_eq_true n
+    | commanderCastCountPlusOneCounters => rfl
+    | onCommanderCastScryCount => rfl
 
 /-! ### 1. `ManaVec` Algebra & Single-Type Classification -/
 

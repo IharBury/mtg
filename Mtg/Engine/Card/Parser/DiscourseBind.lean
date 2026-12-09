@@ -142,7 +142,7 @@ def isSelfPhrase (phrase : String) : Bool :=
   match cleanLow phrase with
   | "this" | "this permanent" | "this creature" | "this artifact" | "this enchantment"
   | "this equipment" | "this aura" | "this land" | "this planeswalker" | "this card"
-  | "this spell" | "this saga" | "this case" | "this token" | "this tokens" | "this vehicle"
+  | "this spell" | "this saga" | "this case" | "this class" | "this token" | "this tokens" | "this vehicle"
   | "this spacecraft" | "this emblem" => true
   | _ => false
 
@@ -247,7 +247,12 @@ def resolveObjectAnaphor? (ctx : DiscourseCtx) (phrase : String) : Option Object
       | some subj => some subj
       | none =>
         match ctx.lastActionVar? with
-        | some v => some (.stepObjects v)
+        | some v =>
+          if l == "it" then
+            match ctx.lastRevealUntilPred? with
+            | some pred => some (.filter (.stepObjects v) pred)
+            | none => some (.stepObjects v)
+          else some (.stepObjects v)
         | none =>
           if ctx.attachedHostCtx then some .attachedHost
           else if ctx.isSelfTrigger then some .this

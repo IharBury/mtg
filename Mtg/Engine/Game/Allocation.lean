@@ -168,7 +168,9 @@ def enterWithPlusOnes (g : Game) (o : GameObject) : Game :=
           | _ => false
     let riderBonus :=
       if g.wasCast o.id then
-        GameEvent.plusOneCounterManaRidersSpentOn g.events (GameEvent.stackSpellIdOf g.events o.id)
+        let sid := GameEvent.stackSpellIdOf g.events o.id
+        GameEvent.plusOneCounterManaRidersSpentOn g.events sid +
+          GameEvent.commanderPlusOneRidersSpentOn g.events sid o.owner o.isCommander
       else 0
     if !hasFixedPlusOne && riderBonus == 0 then g
     else
@@ -264,7 +266,9 @@ theorem enterWithPlusOnes_hasObject_iff (g : Game) (o : GameObject) (id : Object
               | .entersWithCounters .self .plusOnePlusOne (.const n) false => n > 0
               | _ => false) &&
           (if g.wasCast o.id then
-            GameEvent.plusOneCounterManaRidersSpentOn g.events (GameEvent.stackSpellIdOf g.events o.id)
+            let sid := GameEvent.stackSpellIdOf g.events o.id
+            GameEvent.plusOneCounterManaRidersSpentOn g.events sid +
+              GameEvent.commanderPlusOneRidersSpentOn g.events sid o.owner o.isCommander
           else 0) == 0) = true
     · simp only [hcond, ite_true]
     · simp only [hcond]

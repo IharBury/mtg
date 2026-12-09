@@ -52,7 +52,8 @@ theorem id_mapPlayerPred (p : PlayerPred) :
     ({} : ExprTransform).mapPlayerPred p = p := by
   match p with
   | .any | .hasDesignation _ | .isMonarch | .isActivePlayer
-  | .isDefendingPlayer | .isSeat _ | .thatPlayer | .mostLifeAmongOpponents => unfold mapPlayerPred; rfl
+  | .isDefendingPlayer | .isSeat _ | .thatPlayer
+  | .mostLifeAmongOpponents | .moreLifeThanAnotherOpponent => unfold mapPlayerPred; rfl
   | .all ps =>
     unfold mapPlayerPred
     dsimp only [id]
@@ -99,6 +100,7 @@ theorem id_mapCombatRolePred (r : CombatRolePred) :
   match r with
   | .attacking | .attackingAlone | .blocking | .blocked | .unblocked => unfold mapCombatRolePred; rfl
   | .attackingPlayer who => unfold mapCombatRolePred; rw [id_mapPlayerExpr who]
+  | .attackingPlayerOrPlaneswalker who => unfold mapCombatRolePred; rw [id_mapPlayerExpr who]
   | .blockingObject atk => unfold mapCombatRolePred; rw [id_mapObjectExpr atk]
 termination_by sizeOf r
 
@@ -177,7 +179,7 @@ theorem id_mapObjectPred (op : ObjectPred) :
   | .chosenAnchorIs _ => unfold mapObjectPred; rfl
   | .hasSubtype sr => unfold mapObjectPred mapObjectPredLeaf; dsimp only [id]; rw [id_mapSubtypeRef sr]
   | .hasColor cr => unfold mapObjectPred mapObjectPredLeaf; dsimp only [id]; rw [id_mapColorRef cr]
-  | .stat _ _ rhs => unfold mapObjectPred; dsimp only [id]; rw [id_mapValueExpr rhs]
+  | .stat _ _ rhs _ => unfold mapObjectPred; dsimp only [id]; rw [id_mapValueExpr rhs]
   | .statParity _ pr => unfold mapObjectPred mapObjectPredLeaf; dsimp only [id]; rw [id_mapParityRef pr]
   | .combatRole r => unfold mapObjectPred; dsimp only [id]; rw [id_mapCombatRolePred r]
   | .counterCount _ _ rhs => unfold mapObjectPred; dsimp only [id]; rw [id_mapValueExpr rhs]
@@ -242,7 +244,8 @@ theorem id_mapValueExpr (ve : ValueExpr) :
     · rename_i who _ _; rw [id_mapPlayerExpr who]
     · rename_i pf pred _ _; rw [id_mapPlayerFilter pf, id_mapObjectPred pred]
     · rename_i who pred _ _ _; rw [id_mapPlayerExpr who, id_mapObjectPred pred]
-    · rename_i a b _ _; rw [id_mapValueExpr a, id_mapValueExpr b]
+    · rename_i _ pf pred _ _; rw [id_mapPlayerFilter pf, id_mapObjectPred pred]
+    · rename_i _ a b _ _; rw [id_mapValueExpr a, id_mapValueExpr b]
     · exact id_mapValueExprLeaf _
 termination_by sizeOf ve
 
@@ -272,6 +275,7 @@ private theorem id_mapConditionLeaf (c : Condition) :
   | .playerPred w p => simp only [mapConditionLeaf, id_mapPlayerExpr, id_mapPlayerPred]
   | .castPred cp => simp only [mapConditionLeaf, id_mapCastContextPred]
   | .turnHistory hp => simp only [mapConditionLeaf, id_mapEventHistoryPred]
+  | .isPrime _ => simp only [mapConditionLeaf, id_mapValueExpr]
   | .stepSucceeded _ | .duringStep _ | .duringPhase _ | .beforeFirstCombatAttackers
   | .isYourTurn | .isNight | .all _ | .any _ | .not _ => rfl
 

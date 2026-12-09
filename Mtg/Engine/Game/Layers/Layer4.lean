@@ -44,6 +44,11 @@ structure Layer4Result where
   strippedRulesTextByBasicLandSet : Bool := false
 deriving Inhabited
 
+/-- True when `o` is currently cast via Bestow and acting as an Aura enchantment
+(not a creature) on the stack or attached on the battlefield (CR 702.103b,e–f). -/
+@[inline] def isBestowAura (o : GameObject) : Bool :=
+  o.status.bestowed && (o.zone == .stack || (o.zone == .battlefield && o.attachedTo.isSome))
+
 /-- Non-battlefield Layer 4 evaluation (Layers 1, 3, and CR 604.3 / 702.73a type/subtype CDAs),
 used directly by both `evalLayer4Full` and graveyard creature-card queries without circularity. -/
 def evalLayer4NonBattlefield (g : Game) (o : GameObject) : Layer4Result :=
@@ -57,19 +62,26 @@ def evalLayer4NonBattlefield (g : Game) (o : GameObject) : Layer4Result :=
     if isFaceDownMasked o || bc.staticAbilities.isEmpty then #[]
     else if tcs.isEmpty then bc.staticAbilities
     else bc.staticAbilities.map (TextChange.applyStaticAbility tcs)
-  let (initTypes, initSubs0, initSups) :=
+  let (initTypes0, initSubs0, initSups) :=
     mappedOwnL4.foldl (fun (ts, subs, sups) ab =>
       match ab with
       | .characteristicDefining (.setTypes tm) => tm.apply ts subs sups
       | _ => (ts, subs, sups)) (bc.types, baseSubs, bc.supertypes)
+  let (initTypes, initSubs1) :=
+    if isBestowAura o then
+      let ts' := initTypes0.filter (· != .creature)
+      let ts'' := if ts'.contains .enchantment then ts' else ts'.push .enchantment
+      let subs' := pushDedup (initSubs0.filter CardSubtype.isNoncreature) #[.aura]
+      (ts'', subs')
+    else (initTypes0, initSubs0)
   let hasAllCreatureTypesCda :=
     !isFaceDownMasked o &&
       (bc.hasSimpleKeyword .changeling ||
         mappedOwnL4.any (fun | .characteristicDefining .allCreatureTypes => true | _ => false))
   let subs0 :=
     if hasAllCreatureTypesCda && (initTypes.contains .creature || initTypes.contains .kindred) then
-      pushDedup initSubs0 CardSubtype.allCreatureSubtypes
-    else initSubs0
+      pushDedup initSubs1 CardSubtype.allCreatureSubtypes
+    else initSubs1
   let subs :=
     if initTypes.contains .creature || initTypes.contains .kindred then subs0
     else subs0.filter CardSubtype.isNoncreature
@@ -184,6 +196,11 @@ private def evalObjPredL4 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
   | .hasDesignation .harnessed => cand.status.harnessed
   | .hasDesignation .goaded => cand.status.goaded || cand.lkiLayer6.any (·.goaded)
   | .hasDesignation .suspected => cand.status.suspected
+  | .hasDesignation .saddled => cand.status.saddled
+  | .hasDesignation .solved => cand.status.solved
+  | .hasDesignation .monstrous => cand.status.monstrous
+  | .hasDesignation (.classLevel lvl) => cand.status.classLevel ≥ lvl
+  | .hasDesignation .echoUnpaid => cand.status.echoUnpaid
   | .combatRole .attacking => cand.status.attacking || cand.lkiLayer6.any (·.attacking)
   | .combatRole .blocking => !cand.status.blocking.isEmpty
   | .counterCount k? op (.const n) =>
@@ -254,6 +271,11 @@ private def evalCondL4Atom (g : Game) (src : GameObject) (srcCtrl : PlayerId)
   | .playerPred .you (.hasDesignation .enduringStory) => (g.findPlayer? srcCtrl).any (·.enduringStory)
   | .playerPred .you .isMonarch => (g.findPlayer? srcCtrl).any (·.isMonarch)
   | .playerPred .you .isActivePlayer => g.activePlayer == srcCtrl
+  | .exists .this => true
+  | .forAll .this pred =>
+    let srcBc := g.baseCard src
+    let srcL4 := if src.id == o.id then cur else (srcBc.types, srcBc.subtypes, srcBc.supertypes)
+    evalObjPredL4 g src srcCtrl src srcL4 pred
   | .exists (.inZones zs pred) =>
     if !zs.zones.isEmpty && !zs.zones.contains .battlefield then false
     else
@@ -360,18 +382,26 @@ def evalLayer4Full (g : Game) (o : GameObject) (ls? : Option LayerSummary := non
       else if oTcs.isEmpty then bc.staticAbilities
       else bc.staticAbilities.map (TextChange.applyStaticAbility oTcs)
     -- CR 613.3 / 702.73a: Changeling and type/subtype CDAs apply first in Layer 4 before non-CDA effects.
-    let (initTypes, initSubs0, initSups) :=
+    let (initTypes1, initSubs0, initSups) :=
       mappedOwnL4.foldl (fun (ts, subs, sups) ab =>
         match ab with
         | .characteristicDefining (.setTypes tm) => tm.apply ts subs sups
         | _ => (ts, subs, sups)) (initTypes0, textSubs, bc.supertypes)
+    -- CR 702.103b: A bestowed permanent attached to a creature is an Enchantment — Aura, not a creature.
+    let (initTypes, initSubs1) :=
+      if isBestowAura o then
+        let ts' := initTypes1.filter (· != .creature)
+        let ts'' := if ts'.contains .enchantment then ts' else ts'.push .enchantment
+        let subs' := pushDedup (initSubs0.filter CardSubtype.isNoncreature) #[.aura]
+        (ts'', subs')
+      else (initTypes1, initSubs0)
     let hasAllCreatureTypesCda :=
       bc.hasSimpleKeyword .changeling ||
         mappedOwnL4.any (fun | .characteristicDefining .allCreatureTypes => true | _ => false)
     let initSubs :=
       if hasAllCreatureTypesCda && (initTypes.contains .creature || initTypes.contains .kindred) then
-        pushDedup initSubs0 CardSubtype.allCreatureSubtypes
-      else initSubs0
+        pushDedup initSubs1 CardSubtype.allCreatureSubtypes
+      else initSubs1
     -- CR 613.8 (Urborg + Magus of the Moon / Blood Moon): if a CR 305.7 basic-land-type-setting
     -- effect (e.g. Blood Moon / Magus of the Moon) applies to a land permanent `src`, `src`'s
     -- own Layer 4 static abilities depend on that effect and cease to exist regardless of timestamp.
@@ -595,6 +625,7 @@ private def hasAnyL4StaticMatching (g : Game) (o : GameObject)
 /-- Evaluated card types of `o` after Layer 4 type-changing effects (CR 613.1d / 604.3). -/
 def types (g : Game) (o : GameObject) : Array CardType :=
   if o.isLkiSnapshot then o.printed.types
+  else if isBestowAura o then (g.evalLayer4Full o).types
   else if !o.isOnBattlefield then
     let bc := g.baseCard o
     let hasTypeCda :=
@@ -708,6 +739,7 @@ def subtypes (g : Game) (o : GameObject) : Array CardSubtype :=
 /-- Whether `o` currently has subtype `s` after Layer 4 (CR 205.3d / 604.3 / 613.1d / 702.73a). -/
 def hasSubtype (g : Game) (o : GameObject) (s : CardSubtype) : Bool :=
   if o.isLkiSnapshot then (g.subtypes o).contains s
+  else if isBestowAura o then (g.evalLayer4Full o).subtypes.contains s
   else
     let ls := g.layerSummary
     let bc := if ls.hasCopy || isFaceDownMasked o then g.baseCard o else o.printed

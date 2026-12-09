@@ -111,6 +111,13 @@ def parseLeadingSpellRule? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlic
         (fun _ => dropSuffixCI? nfCore " you cast this turn as though it had flash") then
       let pred := parseSpellRulePred spellPart
       return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.play (.castAsThoughFlash .you pred false none true))), false, ctx)
+  if let some flashRest := sl.dropPrefixLow? "you may cast " then
+    let (flCore, dur?) := peelTrailingDuration flashRest (some ctx)
+    if let some spellPart0 := (dropSuffixCI? flCore " as though they had flash").orElse
+        (fun _ => dropSuffixCI? flCore " this turn as though they had flash") then
+      let spellPart := (dropSuffixCI? spellPart0 " this turn").getD spellPart0
+      let pred := if lower spellPart == "spells" then .all #[] else parseSpellRulePred spellPart
+      return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.play (.castAsThoughFlash .you pred false none false))), false, ctx)
   if let some (spellPart, costPart) := sl.splitFirstLow? " spells you cast this turn cost " then
     if let some amtStr := dropSuffixCI? costPart " less to cast" then
       let pred := parseSpellRulePred spellPart
@@ -333,6 +340,26 @@ def parseStandaloneRuleEffect? (ctx : DiscourseCtx) (_norm : String) (sl : Lower
     let (_, dur?) := peelTrailingDuration ("x" ++ tail) (some ctx)
     if let some np := parseNounPhrase scopeStr then
       return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.combat (.assignCombatDamageByToughness np.filter true))), false, ctx)
+  -- Arcane Lighthouse: `"<scope> lose <kws1> and can't have <kws2>"` / `"<scope> can't have <kws>"`
+  if let some (scopeStr, loseTail) := (sl.splitFirstLow? " lose ").orElse (fun _ => sl.splitFirstLow? " loses ") then
+    if let some (kws1Str, kws2Tail) := splitFirstUnquotedCI? loseTail " and can't have " then
+      let (kws2Str, dur?) := peelTrailingDuration kws2Tail (some ctx)
+      let kws2Norm := kws2Str.replace ", or " ", " |>.replace " or " " and "
+      match parseNounPhrase scopeStr, parseKeywordList? kws1Str, parseKeywordList? kws2Norm with
+      | some np, some kws1, some kws2 =>
+        let dur := dur?.getD .untilEndOfTurn
+        return some (.seq #[
+          .installEffect (.applyContinuous dur (.inZones np.filter.zones np.filter.pred) (.loseKeywords kws1)),
+          .installEffect (.applyRule dur (.game (.cantHaveKeywords np.filter kws2)))
+        ], false, ctx)
+      | _, _, _ => pure ()
+  if let some (scopeStr, cantTail) := sl.splitFirstLow? " can't have " then
+    let (kwsStr, dur?) := peelTrailingDuration cantTail (some ctx)
+    let kwsNorm := kwsStr.replace ", or " ", " |>.replace " or " " and "
+    match parseNounPhrase scopeStr, parseKeywordList? kwsNorm with
+    | some np, some kws =>
+      return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.game (.cantHaveKeywords np.filter kws))), false, ctx)
+    | _, _ => pure ()
   if let some (atkStr, tail) := sl.splitFirstLow? " can't attack you or " then
     if let some (pwPart, taxPart) := splitFirstUnquotedCI? tail " unless " then
       if let some (_, costStr) := splitFirstUnquotedCI? taxPart " pays " then
@@ -456,9 +483,18 @@ def parseSubjectContinuousMod? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
         return some (.installEffect (.applyContinuous (dur?.getD .untilEndOfTurn) obj (.copyActivatedFrom srcFilter)), false, ctx2)
 
   -- 15h. `"[have] <obj>'s base power and toughness become [equal to ...] [dur]"`
+  -- and `"[have] the base power and toughness of <obj> become equal to <src>'s power and toughness [dur]"` (`Tanazir Quandrix`)
   let basePtNorm := (sl.dropPrefixLow? "have ").getD norm
   let (corePt, durPt?) := peelTrailingDuration basePtNorm (some ctx)
   let cpSl := LowerSlice.of corePt
+  if let some ofRest := cpSl.dropPrefixLow? "the base power and toughness of " then
+    if let some (objStr, ptStr) := (splitFirstUnquotedCI? ofRest " become ").orElse (fun _ => splitFirstUnquotedCI? ofRest " becomes ") then
+      if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+        if let some eqRest := dropPrefixCI? ptStr "equal to " then
+          if let some srcStr := dropSuffixCI? eqRest "'s power and toughness" then
+            if let some (srcObj, ctx2) := parseObjWithCtx ctx1 srcStr then
+              return some (.installEffect (.applyContinuous (durPt?.getD .untilEndOfTurn) obj
+                (.setBasePT (some (.objectStat .power srcObj)) (some (.objectStat .toughness srcObj)))), false, ctx2)
   if let some (objStr, ptStr) := (cpSl.splitFirstLow? "'s base power and toughness become ").orElse
       (fun _ => cpSl.splitFirstLow? " base power and toughness become ") then
     let objClean := if lower objStr == "its" then "it" else objStr

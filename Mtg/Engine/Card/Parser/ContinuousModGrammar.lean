@@ -252,10 +252,22 @@ private def rebindSharedTriggerTr : ExprTransform := {
 (`"gets +2/+2"`, `"gains flying and lifelink"`, `"gains \"...\""`, `"loses all abilities"`,
 `"has base power and toughness 4/4"`, `"becomes a 4/4 red Dragon creature ..."`,
 `"becomes a copy of <obj>[, except ...]"`, `"can't be blocked"`, `"can't block"`). -/
-def parseContinuousModAtom? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
+partial def parseContinuousModAtom? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
     (raw : String) : Option (ContinuousModification × DiscourseCtx) := Id.run do
   let sl := LowerSlice.ofClean raw
   let l := sl.low
+  -- Darksteel Mutation: `"is/becomes <types> with base power and toughness P/T and has <kws>, and it loses all other abilities, card types, and creature types"`
+  if let some preLose := (sl.dropSuffixLow? ", and it loses all other abilities, card types, and creature types").orElse
+      (fun _ => sl.dropSuffixLow? ", and they lose all other abilities, card types, and creature types") then
+    if let some (headPart, kwPart) := (splitFirstUnquotedCI? preLose " and has ").orElse
+        (fun _ => splitFirstUnquotedCI? preLose " and have ") then
+      if let some (baseMod, ctx1) := parseContinuousModAtom? qp ctx headPart then
+        if let some kws := parseKeywordList? kwPart then
+          let baseItems := match baseMod with | .all ms => ms | m => #[m]
+          let flat := baseItems.map fun
+            | .modifyTypes tm => .modifyTypes { tm with mode := .setKeepCorrelatedNoncreature }
+            | other => other
+          return some (.all (flat ++ #[.loseAllAbilities, .grantKeywords kws]), ctx1)
   if let some exactMod := exactContinuousModMap.get? l then
     return some (exactMod, ctx)
   if let some bpStr := (sl.dropPrefixLow? "can't be blocked until end of turn except by ").orElse
@@ -300,7 +312,8 @@ def parseContinuousModAtom? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
       sl.dropPrefixLow? "base power and toughness becomes " then
     match ptRest.splitOn "/" with
     | [p0, p1] =>
-      match parseCountVal? p0, parseCountVal? p1 with
+      match (parseCountVal? p0).orElse (fun _ => parseValueExpr p0),
+            (parseCountVal? p1).orElse (fun _ => parseValueExpr p1) with
       | some pv, some tv => return some (.setBasePT (some pv) (some tv), ctx)
       | _, _ => pure ()
     | _ => pure ()

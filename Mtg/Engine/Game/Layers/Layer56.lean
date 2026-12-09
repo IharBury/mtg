@@ -103,6 +103,9 @@ def hasShroud (g : Game) (o : GameObject) : Bool :=
 def hasFear (g : Game) (o : GameObject) : Bool :=
   g.hasSimpleKeyword o .fear
 
+def hasSkulk (g : Game) (o : GameObject) : Bool :=
+  g.hasSimpleKeyword o .skulk
+
 def hasRebound (g : Game) (o : GameObject) : Bool :=
   g.hasSimpleKeyword o .rebound
 
@@ -334,7 +337,10 @@ printed `StaticAbility.enchantRestriction`. -/
 def effectiveEnchantRestriction? (g : Game) (auraObj : GameObject) : Option TargetSlot :=
   let l6 := g.evalLayer6Fast auraObj
   l6.enchantRestrictionOverride?.orElse fun _ =>
-    (l6.staticsWithTs.map Prod.fst).findSome? StaticAbility.enchantRestriction?
+    ((l6.staticsWithTs.map Prod.fst).findSome? StaticAbility.enchantRestriction?).orElse fun _ =>
+      if isBestowAura auraObj then
+        some { domain := .object .battlefield (.hasType .creature) }
+      else none
 
 end Game
 end Mtg.Engine

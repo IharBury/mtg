@@ -405,7 +405,9 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
       g.players.foldl (fun acc pl =>
         if pl.id == p || !g.stillInGame pl.id then acc
         else acc ++ (pl.hand.filterMap g.findObject?).filter (g.mayPlayFromOtherHand p)) #[]
-    let playable := handObjs ++ otherHandPlayable ++ g.exiledPlayable p ++ gyPlayable ++ libTopPlayable
+    let cmdPlayable : Array GameObject :=
+      g.objects.filter (g.mayPlayFromCommand p)
+    let playable := handObjs ++ otherHandPlayable ++ g.exiledPlayable p ++ gyPlayable ++ libTopPlayable ++ cmdPlayable
     let canPlayLand :=
       g.canPlayLand p && playable.any (g.mayPlayLand p)
     if canPlayLand || !(g.manaSources p).isEmpty || g.hasUsableNonPlainManaAbility p ||
@@ -490,7 +492,7 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                        canPayAdd g o fbFace targetRed (explicitAltCost := true) (flashback := some false)
                          (fromHand := false) (castFromZone := some o.zone.kind)
                          (faceOverride? := some fbFace)
-                   | .escape cs | .mayhem cs =>
+                   | .escape cs | .mayhem cs | .selfGraveyardAlt cs =>
                      let escFace := { rawFace with manaCost := cs.mana }
                      let escCost := g.playManaCost casterObj escFace
                        (flashback := some false) (explicitAltCost := true) (useImplicitPermissions := false)
@@ -654,6 +656,22 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                   (useImplicitPermissions := false)).reduceGeneric targetRed
               canPayManaOrPhyrexian g o altFace cost
                 (o.zone == .hand p) (some o.zone.kind)
+        let bestowOk :=
+          gyAllowsSecondAlt && g.canCastFrontFace p o &&
+            match spellBestowCost? kwFace with
+            | none => false
+            | some cs =>
+              let bestowObj := { casterObj with status := { casterObj.status with bestowed := true } }
+              !(g.legalAuraTargetsOf p bestowObj).isEmpty &&
+                g.canPayStaticAltCostNonMana p o.id cs &&
+                let altFace := { rawFace with manaCost := cs.mana }
+                let targetRed := g.maxSpellTargetGenericReduction p bestowObj altFace
+                let cost :=
+                  (g.playManaCost bestowObj altFace
+                    (flashback := some false) (explicitAltCost := true)
+                    (useImplicitPermissions := false)).reduceGeneric targetRed
+                canPayManaOrPhyrexian g bestowObj altFace cost
+                  (o.zone == .hand p) (some o.zone.kind)
         let optSacOk :=
           g.canCastFrontFace p o &&
             match optionalSacrificeAnyPred? rawFace with
@@ -669,7 +687,7 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                 let cost := (g.playManaCost casterObj rawFace).reduceGeneric targetRed
                 canPayManaOrPhyrexian g o rawFace cost
                   (o.zone == .hand p) (some o.zone.kind)
-        frontOk || sneakOk || beamMeUpOk || morphOk || impendingOk || altCostSpecOk || evokeOk || overloadOk || webSlingingOk || optSacOk)
+        frontOk || sneakOk || beamMeUpOk || morphOk || impendingOk || altCostSpecOk || evokeOk || overloadOk || webSlingingOk || bestowOk || optSacOk)
       if canCast then true
       else
         let canCastAdventure := playable.any (fun o =>
@@ -724,7 +742,7 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                         canPayAdd g o fbFace targetRed (explicitAltCost := true) (flashback := some false)
                           (fromHand := false) (castFromZone := some o.zone.kind)
                           (faceOverride? := some fbFace)
-                    | .escape cs | .mayhem cs =>
+                    | .escape cs | .mayhem cs | .selfGraveyardAlt cs =>
                       let escFace := { face with manaCost := cs.mana }
                       let escCost := g.playManaCost casterObj escFace
                         (flashback := some false) (explicitAltCost := true) (useImplicitPermissions := false)

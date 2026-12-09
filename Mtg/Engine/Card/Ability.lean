@@ -104,6 +104,9 @@ inductive StaticReplacementSpec where
       (combatOnly : Bool := false) (sourcePred? : Option ObjectPred := none)
       (allBut? : Option Nat := none) (dealBackToSourceOrController : Bool := false)
       (putCountersOnSource? : Option CounterKind := none)
+  /-- CR 615: Prevent all damage (or combat damage when `combatOnly`) that would be dealt to `who`;
+  for each 1 damage prevented this way, create a `token` (e.g. Inkshield). -/
+  | preventDamageCreateTokens (who : PlayerFilter) (combatOnly : Bool := true) (token : TokenSpec)
   /-- CR 614.9: Redirect all damage that would be dealt to `fromRecipient` to `toObj` instead
   (if `toObj` is still on the battlefield, e.g. Heroic Sacrifice). -/
   | redirectDamage (fromRecipient : RecipientFilter) (toObj : ObjectExpr)
@@ -191,6 +194,10 @@ structure ModalSpec where
   randomUnless? : Option Condition := none
   /-- Per-mode additional costs for Spree spells (CR 702.172a; empty for non-Spree modal effects). -/
   modeCosts : Array CostSpec := #[]
+  /-- True when the controller may choose zero modes instead of `minModes..maxModes` (e.g. Shadrix Silverquill: "you may choose two"). -/
+  optional : Bool := false
+  /-- True when each chosen mode must target a different player/object (e.g. Shadrix Silverquill: "Each mode must target a different player"). -/
+  distinctTargetsAcrossModes : Bool := false
   modes : Array Effect
 
 /-- Continuous-effect & delayed-trigger installation aligned with
@@ -233,6 +240,7 @@ inductive Instruction where
   for `optA` or `optB`; then execute `onA` once per `optA` vote and `onB` once per `optB` vote
   with `voterVar` bound to the voter (e.g. Expropriate). -/
   | councilsDilemma (optA optB : String) (voterVar : VarId) (onA onB : Instruction)
+      (batched : Bool := false)
 
 /-- Unified one-shot effect shared by spells, activated abilities, Saga chapters,
 and triggered abilities (CR 608). `SpellCastKind`, `AbilityCastKind`, targeting
@@ -274,7 +282,7 @@ inductive ContinuousModification where
   | addAllCreatureTypes
   | addChosenCreatureType
   | modifyColors (mod : ColorSetMod)
-  | grantKeywords (keywords : Array KeywordAbility)
+  | grantKeywords (keywords : Array KeywordAbility) (keepSourceAura : Bool := false)
   | loseKeywords (keywords : Array KeywordAbility)
   | grantActivated (abilities : Array ActivatedAbility)
   | grantTriggered (abilities : Array TriggeredAbility)

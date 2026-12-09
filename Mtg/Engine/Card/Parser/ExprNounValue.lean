@@ -61,6 +61,17 @@ open Mtg.Engine.OracleNorm
     some (.history .attackedThisTurn)
   else if low == "'s attacking alone" || low == "is attacking alone" then
     some (.combatRole .attackingAlone)
+  else if low == "'s attacking one of your opponents" || low == "is attacking one of your opponents" ||
+      low == "are attacking one of your opponents" then
+    some (.combatRole (.attackingPlayer .opponents))
+  else if low == "'s enchanted by an aura you control" || low == "is enchanted by an aura you control" ||
+      low == "are enchanted by an aura you control" then
+    some (.hasAttachment { zones := .battlefield, pred := .all #[.hasSubtype (.literal .aura), .controlledBy .you] })
+  else if low == "aren't enchanted" || low == "isn't enchanted" ||
+      low == "are not enchanted" || low == "is not enchanted" then
+    some (.not (.hasAttachment { zones := .battlefield, pred := .hasSubtype (.literal .aura) }))
+  else if low == "was attached to it" || low == "were attached to it" then
+    some (.attachedTo .triggerSubject)
   else if low == "was dealt damage by this creature this turn" ||
       low == "was dealt damage by this permanent this turn" ||
       low == "dealt damage by this creature this turn" ||
@@ -100,12 +111,11 @@ open Mtg.Engine.OracleNorm
     some (.hasDesignation .ringBearer)
   else if low == "'s phased out" || low == "is phased out" || low == "are phased out" then
     some (.phasedOut true)
-  else if let some colStr := (sl.dropPrefixLow? "'s ").orElse (fun _ => sl.dropPrefixLow? "is ") then
-    let parts := colStr.splitOn " or " |>.map cleanClause |>.filter (!·.isEmpty)
-    let cols := parts.filterMap parseColorWord?
-    if !cols.isEmpty && cols.length == parts.length then
-      some (ObjectPred.orAny (cols.toArray.map fun c => .hasColor (.literal c)))
-    else none
+  else if let some hostStr := (sl.dropPrefixLow? "'s attached to ").orElse
+      (fun _ => (sl.dropPrefixLow? "is attached to ").orElse (fun _ => sl.dropPrefixLow? "are attached to ")) then
+    match parsePlayerFilter? hostStr with
+    | some pf => some (.attachedToPlayer pf)
+    | none => (parseObj hostStr).map ObjectPred.attachedTo
   else if let some objStr := (sl.dropPrefixLow? "shares a color with ").orElse (fun _ => sl.dropPrefixLow? "share a color with ") then
     (parseObj objStr).map (.shares .color)
   else if let some objStr := (sl.dropPrefixLow? "shares a card type with ").orElse (fun _ => sl.dropPrefixLow? "share a card type with ") then
@@ -118,12 +128,15 @@ open Mtg.Engine.OracleNorm
     match parsePlayerExpr? tgtStr with
     | some p => some (.targets (.player p))
     | none => (parseObj tgtStr).map fun o => .targets (.object o)
-  else if let some hostStr := (sl.dropPrefixLow? "is attached to ").orElse (fun _ => sl.dropPrefixLow? "are attached to ") then
-    match parsePlayerFilter? hostStr with
-    | some pf => some (.attachedToPlayer pf)
-    | none => (parseObj hostStr).map ObjectPred.attachedTo
   else if let some innerStr := (sl.dropPrefixLow? "isn't ").orElse (fun _ => (sl.dropPrefixLow? "is not ").orElse (fun _ => sl.dropPrefixLow? "isnt ")) then
     (parseNP innerStr).map fun np => .not np.filter.pred
+  else if let some npStr := (sl.dropPrefixLow? "'s ").orElse (fun _ => (sl.dropPrefixLow? "is ").orElse (fun _ => sl.dropPrefixLow? "are ")) then
+    let parts := npStr.splitOn " or " |>.map cleanClause |>.filter (!·.isEmpty)
+    let cols := parts.filterMap parseColorWord?
+    if !cols.isEmpty && cols.length == parts.length then
+      some (ObjectPred.orAny (cols.toArray.map fun c => .hasColor (.literal c)))
+    else
+      (parseNP npStr).map (·.filter.pred)
   else none
 
 @[noinline] private def peelNounTrailingStepA?
@@ -179,12 +192,23 @@ open Mtg.Engine.OracleNorm
     return some (pre, zones, explicitZone, ctrlPreds, #[.history .wasDealtDamageByThisThisTurn] ++ extraPreds)
   if let some pre := sl.dropSuffixLow? " attacking alone" then
     return some (pre, zones, explicitZone, ctrlPreds, #[.combatRole .attackingAlone] ++ extraPreds)
+  if let some pre0 := (sl.dropSuffixLow? " exiled with this permanent").orElse fun _ =>
+      (sl.dropSuffixLow? " exiled with this creature").orElse fun _ =>
+      (sl.dropSuffixLow? " exiled with this artifact").orElse fun _ =>
+      sl.dropSuffixLow? " exiled with this" then
+    let pre := (dropSuffixCI? pre0 " in exile").getD pre0
+    return some (pre, ZoneSetSpec.exile, true, ctrlPreds, #[.isKind .exiledWithSource] ++ extraPreds)
+  if let some pre := (sl.dropSuffixLow? " attacking you or a planeswalker you control").orElse
+      (fun _ => sl.dropSuffixLow? " attacking you and/or planeswalkers you control") then
+    return some (pre, zones, explicitZone, ctrlPreds, #[.combatRole (.attackingPlayerOrPlaneswalker .you)] ++ extraPreds)
   if let some (lhs, rhs) := sl.splitLastLow? " attacking " false then
     let ll := lower lhs
     let rl := lower rhs
     if !ll.endsWith " or" && !ll.endsWith "target" && ll != "a" && ll != "an" &&
         ll != "each" && ll != "all" && ll != "any" && ll != "other" && ll != "another" &&
         rl != "creature" && rl != "creatures" then
+      if rl == "one of your opponents" then
+        return some (lhs, zones, explicitZone, ctrlPreds, #[.combatRole (.attackingPlayer .opponents)] ++ extraPreds)
       if let some who := parsePlayerExpr? rhs then
         return some (lhs, zones, explicitZone, ctrlPreds, #[.combatRole (.attackingPlayer who)] ++ extraPreds)
   if let some (lhs, rhs) := sl.splitLastLow? " blocking " false then
@@ -337,8 +361,15 @@ private partial def parseWithClauseAtom? (raw : String) : Option ObjectPred :=
   else if low == "greater power" || low == "power greater than this creature's power" ||
       low == "power greater than this permanent's power" then
     some (.stat .power .gt (.objectStat .power .this))
+  else if low == "power less than this creature's power" ||
+      low == "power less than this permanent's power" then
+    some (.stat .power .lt (.objectStat .power .this))
   else if low == "power greater than its base power" then
     some (.stat .power .gt (.objectBaseStat .power .candidate))
+  else if let some rest := sl.dropPrefixLow? "base power " then
+    (parseCmpBound? rest).map fun (op, v) => .stat .power op v (baseOnly := true)
+  else if let some rest := sl.dropPrefixLow? "base toughness " then
+    (parseCmpBound? rest).map fun (op, v) => .stat .toughness op v (baseOnly := true)
   else if low == "equal or lesser mana value than that spell" || low == "mana value less than or equal to that spell's mana value" then
     some (.stat .manaValue .le (.objectStat .manaValue .triggerSubject))
   else if low == "mana value less than or equal to its power" ||
@@ -426,6 +457,21 @@ partial def parseObjectExpr? (raw : String) : Option ObjectExpr :=
     some (.spellsCastThisTurn .any)
   else if sl.low == "spells you've cast this turn" || sl.low == "spells you cast this turn" then
     some (.spellsCastThisTurn .you)
+  else if let some pre := ((sl.dropSuffixLow? " spells you've cast this turn").orElse
+      (fun _ => sl.dropSuffixLow? " spells you cast this turn")).filter
+        (fun p => !(lower p).endsWith " and") then
+    (parseNounPhrase (pre ++ " spells")).map fun np =>
+      let cleanPred := match np.filter.pred with
+        | .isKind .spell => .anyObject
+        | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
+        | other => other
+      if cleanPred == .anyObject then .spellsCastThisTurn .you
+      else .filter (.spellsCastThisTurn .you) cleanPred
+  else if let some preAtt := (sl.dropSuffixLow? " that was attached to it").orElse
+      (fun _ => sl.dropSuffixLow? " that were attached to it") then
+    (parseNounPhrase preAtt).map fun np =>
+      let flat := match np.filter.pred with | .all ps => ps | p => #[p]
+      ObjectExpr.inZones .battlefield (ObjectPred.andAll (rankObjectPreds (flat.push (.attachedTo .triggerSubject))))
   else if let some (baseStr, predStr) := sl.splitFirstLow? " matching " false then
     match parseObjectExpr? baseStr, parseNounPhrase predStr with
     | some b, some np => some (.filter b np.filter.pred)
@@ -460,11 +506,15 @@ partial def parseObjectExpr? (raw : String) : Option ObjectExpr :=
           else some (.filter (.linkedExile src) cleanPred)
         | none => none
     | none => none
-  else if let some preThisWay := ((sl.dropSuffixLow? " revealed this way").orElse fun _ =>
+  else if let some preThisWay0 := ((sl.dropSuffixLow? " revealed this way").orElse fun _ =>
       (sl.dropSuffixLow? " destroyed this way").orElse fun _ =>
       (sl.dropSuffixLow? " exiled this way").orElse fun _ =>
       (sl.dropSuffixLow? " discarded this way").orElse fun _ =>
       sl.dropSuffixLow? " milled this way") then
+    let preThisWay := ((dropSuffixCI? preThisWay0 " that was").orElse fun _ =>
+      (dropSuffixCI? preThisWay0 " that were").orElse fun _ =>
+      (dropSuffixCI? preThisWay0 " that is").orElse fun _ =>
+      dropSuffixCI? preThisWay0 " that are") |>.getD preThisWay0
     let pl := lower preThisWay
     if pl == "cards" || pl == "the cards" || pl == "permanents" || pl == "the permanents" ||
         pl == "objects" || pl == "the objects" then

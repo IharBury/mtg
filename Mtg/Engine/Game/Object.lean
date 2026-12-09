@@ -96,6 +96,9 @@ structure PlayPermission where
   allowLandsWithoutManaCost : Bool := false
   /-- Additional generic mana required when casting this exiled card (CR 601.2f). -/
   extraGenericCost : Nat := 0
+  /-- If a spell cast via this permission would be put into a graveyard, put it on the bottom of its
+  owner's library instead (Quintorius, Loremaster). -/
+  bottomOfLibraryOnGraveyard : Bool := false
 deriving Inhabited, BEq
 
 /-- Frozen Layer-6 ability-retention and evaluated ability/count snapshot carried
@@ -430,6 +433,8 @@ inductive ReplacementEffectKind where
   | devourDone (instIdx : Nat)                           -- 702.82a / 113.2c (Devour finish)
   | preventDamageDealBack                -- 615 (Comeuppance)
   | preventDamagePutCounterOnSource      -- 615 (Nine Lives)
+  | preventDamageCreateTokens            -- 615 (Inkshield)
+  | bottomOfLibraryInsteadOfGraveyard    -- 614.1a (Quintorius, Loremaster)
   | exileFoundWhileSearching             -- 614.1a (Opposition Agent)
 deriving DecidableEq, Inhabited, BEq
 
@@ -597,6 +602,9 @@ structure EventObject where
   solved          : Bool                 := false
   suspected       : Bool                 := false
   monstrous       : Bool                 := false
+  classLevel      : Nat                  := 1
+  echoUnpaid      : Bool                 := false
+  bestowed        : Bool                 := false
   modified        : Bool                 := false
   goaded                : Bool                 := false
   goadedBy              : Array PlayerId       := #[]

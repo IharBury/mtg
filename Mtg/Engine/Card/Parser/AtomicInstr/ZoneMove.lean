@@ -26,6 +26,7 @@ open Mtg.Engine.OracleNorm
 
 private def returnDestSeps : Array String := #[
   " to its owner's hand", " to their owners' hands", " to your hand", " into your hand",
+  " to its owner's graveyard", " to your graveyard",
   " to the battlefield", " onto the battlefield"
 ]
 
@@ -191,7 +192,7 @@ def parsePutZoneMove? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
         if let some (dest, mods0, ctx2) := parseDestZoneWithMods? ctx1 destFull then
           let ol := lower objPart
           let mods :=
-            if obj == .linkedExile .this && mods0.choice?.isNone &&
+            if obj == .linkedExile .this && mods0.choice?.isNone && dest != .graveyard &&
                 (ol.startsWith "a " || ol.startsWith "an " || ol.startsWith "one ") then
               { mods0 with choice? := some { chooser := .controller, count := .exact (.const 1) } }
             else mods0
@@ -211,9 +212,15 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
           return some (.moveZone obj dest .put mods, true, ctx2)
   return none
 
-@[noinline] private def parseExileChoiceLead? (ctx : DiscourseCtx) (objRawClean : String)
+@[noinline] private def parseExileChoiceLead? (ctx : DiscourseCtx) (objRawClean0 : String)
     (untilLeaves faceDown linkedSrc : Bool) (exCounters : Array (CounterKind × ValueExpr)) :
     Option (Instruction × Bool × DiscourseCtx) := Id.run do
+  let (objRawClean, exAtRand) :=
+    if (lower objRawClean0).endsWith " chosen at random" then (objRawClean0, false)
+    else
+      match dropSuffixCI? objRawClean0 " at random" with
+      | some pre => (pre, true)
+      | none => (objRawClean0, false)
   let ocSl := LowerSlice.of objRawClean
   -- `"exile <who> chooses <choice> from <pool>"`
   if let some (wStr, afterCh) := ocSl.splitFirstLow? " chooses " then
@@ -236,7 +243,12 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
         return some (.moveZone poolObj .exile .exile { choice? := some ch, exileUntilSourceLeaves := untilLeaves, enterFaceDown := faceDown, linkToSource := linkedSrc, enterCounters := exCounters }, true, ctx1)
       | _, _ => pure ()
   -- `"exile <choice> [(reveal first)] from <pool>"`
-  if let some (chPart0, poolPart) := ocSl.splitFirstLow? " from " then
+  if let some (chPart00, poolPart) := ocSl.splitFirstLow? " from " then
+    let (chAtRand, chPart0) :=
+      match dropSuffixCI? chPart00 " at random" with
+      | some x => (true, x)
+      | none => (false, chPart00)
+    let exAtRand := exAtRand || chAtRand
     let (rev, chPart) :=
       match dropSuffixCI? chPart0 " (reveal first)" with
       | some x => (true, x)
@@ -259,7 +271,7 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
               if wLow.isEmpty || wLow == "card" || wLow == "cards" then .anyObject
               else (parseNounPhrase whatRest).map (·.filter.pred) |>.getD .anyObject
             let handZones : ZoneSetSpec := if who == .you then .yourHand else .handOf who
-            let ch : MoveChoiceSpec := { chooser := .controller, count := cntR, revealFirst := rev }
+            let ch : MoveChoiceSpec := { chooser := .controller, count := cntR, atRandom := exAtRand, revealFirst := rev }
             return some (.moveZone (.inZones handZones pred) .exile .exile { choice? := some ch, exileUntilSourceLeaves := untilLeaves, enterFaceDown := faceDown, linkToSource := linkedSrc, enterCounters := exCounters }, true, ctx1)
       if let some gyWhoRaw := dropSuffixCI? poolPart " graveyard" then
         if let some (who, ctx1) := parsePossessivePlayerWithCtx ctx gyWhoRaw then
@@ -269,15 +281,15 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
               if wLow.isEmpty || wLow == "card" || wLow == "cards" then .anyObject
               else (parseNounPhrase whatRest).map (·.filter.pred) |>.getD .anyObject
             let gyZones : ZoneSetSpec := if who == .you then .yourGraveyard else .graveyardOf who
-            let ch : MoveChoiceSpec := { chooser := if who == .you then .controller else .player who, count := cntR, revealFirst := rev }
+            let ch : MoveChoiceSpec := { chooser := if who == .you then .controller else .player who, count := cntR, atRandom := exAtRand, revealFirst := rev }
             return some (.moveZone (.inZones gyZones pred) .exile .exile { choice? := some ch, exileUntilSourceLeaves := untilLeaves, enterFaceDown := faceDown, linkToSource := linkedSrc, enterCounters := exCounters }, true, ctx1)
-    if rev || chLow == "a" || chLow == "an" || chLow.startsWith "up to " || (parseCountVal? chPart).isSome then
+    if !chLow.startsWith "target " && (rev || exAtRand || chLow == "a" || chLow == "an" || chLow.startsWith "up to " || (parseCountVal? chPart).isSome) then
       if let some (poolObj0, ctx1) := parseObjWithCtx ctx poolPart then
         let poolObj := match poolObj0 with
           | .inZones zs (.isKind .card) => .inZones zs .anyObject
           | other => other
         let cntR := (parseExprCountRange? (chPart ++ " card")).map Prod.fst |>.getD (.exact (.const 1))
-        let ch : MoveChoiceSpec := { chooser := .controller, count := cntR, revealFirst := rev }
+        let ch : MoveChoiceSpec := { chooser := .controller, count := cntR, atRandom := exAtRand, revealFirst := rev }
         return some (.moveZone poolObj .exile .exile { choice? := some ch, exileUntilSourceLeaves := untilLeaves, enterFaceDown := faceDown, linkToSource := linkedSrc, enterCounters := exCounters }, true, ctx1)
   if let some (obj, ctx1) := parseObjWithCtx ctx objRawClean then
     return some (.moveZone obj .exile .exile { exileUntilSourceLeaves := untilLeaves, enterFaceDown := faceDown, linkToSource := linkedSrc, enterCounters := exCounters }, true, ctx1)
@@ -747,7 +759,20 @@ private def extractLibDest (restOwn : String) : Option String :=
   if let some (whoStr, putTail) := (sl.splitFirstLow? " puts ").orElse (fun _ => sl.splitFirstLow? " put ") then
     if lower whoStr != "you" then
       if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
-        if let some (instr, b, ctx2) := hooks.parseAtomic { ctx1 with lastPlayer? := some who } ("put " ++ putTail) then
+        if let some (instr0, b, ctx2) := hooks.parseAtomic { ctx1 with lastPlayer? := some who } ("put " ++ putTail) then
+          let instr :=
+            match who with
+            | .target idx =>
+              let tr : AstTransform := {
+                expr := {
+                  onObjectPred := fun
+                    | .controlledBy { relation := .anyPlayer, pred := .thatPlayer } => .controlledBy (.ofExpr (.target idx))
+                    | .ownedBy { relation := .anyPlayer, pred := .thatPlayer } => .ownedBy (.ofExpr (.target idx))
+                    | p => p
+                }
+              }
+              tr.mapInstruction instr0
+            | _ => instr0
           return some (instr, b, ctx2)
   if let some (whoStr, exTail0) := sl.splitFirstLow? " exiles " then
     if lower whoStr != "you" then

@@ -625,9 +625,73 @@ def expand : KeywordAbility → ExpandedKeyword
           .controlledBy .you,
           .stat .power .ge (.const power)]))))
         (some .casualty)] }
+  -- CR 702.114a: Devoid (Layer-5 CDA: this object is colorless in all zones)
+  | .simple .devoid =>
+    { staticAbilities := #[.characteristicDefining (.setColors ColorSet.empty)] }
+  -- CR 702.69a: Gravestorm (cast trigger copying this spell for each permanent put into a graveyard
+  -- from the battlefield this turn)
+  | .simple .gravestorm =>
+    { triggeredAbilities := #[{
+        word := .when
+        pattern := .castSpell .you (.sameAs .this)
+        activeZones := #[.stack]
+        effect := {
+          body := .stack (.copyStackObject .this
+            (.countTurnEvents .died .any .anyObject) true) } }] }
+  -- CR 702.81a: Retrace (may cast this card from your graveyard by discarding a land card in
+  -- addition to paying its other costs)
+  | .simple .retrace =>
+    { staticAbilities := #[.ruleModifying none (.play (.mayPlayFrom .you .graveyard
+        .anyObject false false false false false none none false false none
+        (extraCost? := some (CostSpec.ofItem (.discard (.exact 1) (.matching (.hasType .land)))))
+        (thisCardOnly := true)))] }
+  -- CR 702.86a: Annihilator N (whenever this creature attacks, defending player sacrifices N permanents)
+  | .annihilator count =>
+    { triggeredAbilities := #[{
+        word := .whenever
+        pattern := .attacks (.sameAs .this)
+        effect := {
+          body := .moveZone (.inZones .battlefield (.controlledBy .defendingPlayer)) .graveyard .sacrifice
+            { choice? := some { chooser := .player .defendingPlayer, count := .exact (.const count) } } } }] }
+  -- CR 702.30a: Echo [cost] (at the beginning of your upkeep, if this permanent came under your
+  -- control since the beginning of your last upkeep, sacrifice it unless you pay its echo cost).
+  -- Only clear `echoUnpaid` / sacrifice if `you` still control this permanent on resolution
+  -- (CR 701.21a / 702.30a: a control change in response must keep `echoUnpaid` for the new controller).
+  | .echo cost =>
+    { triggeredAbilities := #[{
+        word := .at
+        pattern := .stepBegins .upkeep (.player .you)
+        interveningIf? := some (.thisMatches (.hasDesignation .echoUnpaid))
+        effect := {
+          body := .seq #[
+            .ifCond (.thisMatches (.controlledBy .you))
+              (.permanent (.setDesignation .this .echoUnpaid false))
+              .noop,
+            .unlessPays .you cost
+              (.ifCond (.thisMatches (.controlledBy .you)) (Instruction.sacrifice .this) .noop)
+          ] } }] }
+  -- CR 702.141a: Encore [cost] (exile this card from your graveyard as a sorcery: for each
+  -- opponent, create a token copy that attacks that opponent this turn if able; haste; sac at end step)
+  | .encore cost =>
+    { activatedAbilities := #[{
+        cost := cost.append (CostSpec.ofItem (.exile (.exact 1) .yourGraveyard .self))
+        timing := .sorcery
+        activeZones := #[.graveyard]
+        effect := {
+          body := .forEach (.eachPlayer .opponent) ⟨0⟩
+            (.create (.tokens .you (.const 1) (.copyOf .this #[])
+              { mustAttackPlayer? := some (.stepPlayers ⟨0⟩)
+                grantKeywordsIndefinite := #[Keyword.haste]
+                delayedAction? := some .sacrificeAtEndStep })) } }] }
+  -- CR 702.103a: Bestow [cost] (alternative Aura cast cost; handled specially during proposal & resolution)
+  | .bestow cost =>
+    { alternativeCosts := #[{
+        cost
+        fromZones := #[.hand, .graveyard, .exile, .library, .command]
+        keywordTag? := some .bestow }] }
   -- Evergreen combat / evasion / targeting / cast-timing / mana-assist / sunburst / rebound
-  -- / assist / start your engines! / partner / delve / dredge / paradigm keywords are evaluated directly
-  -- from `CardDef.keywords` / `effectiveKeywords`.
+  -- / assist / start your engines! / partner / delve / dredge / paradigm / skulk / backup
+  -- keywords are evaluated directly from `CardDef.keywords` / `effectiveKeywords`.
   | _ => {}
 
 /-- Pure CR 702.1 expansion of an entire keyword array, preserving multiplicity. -/

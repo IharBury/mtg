@@ -124,8 +124,23 @@ multi-sentence mana production, and Emergent Ultimatum. -/
       let n1Low := lower sents[idx + 1]
       if n1Low.startsWith "spend this mana only" || n1Low.startsWith "this mana can't be spent" ||
           n1Low.contains "don't lose this mana as steps and phases end" then
-        if let some mp := parseManaProductionSpec #[sents[idx], sents[idx + 1]] cardName then
-          return some { st with steps := steps.push (none, .player (.addMana .you mp)), idx := idx + 2 }
+        let (ctxAdd, pushedIdx?) : DiscourseCtx × Option Nat :=
+          if sLow.contains "target opponent" then
+            let (tIdx, c1) := ctx.pushTargetSlot { domain := .player .opponent }
+            (c1, some tIdx)
+          else if sLow.contains "target player" then
+            let (tIdx, c1) := ctx.pushTargetSlot { domain := .player .any }
+            (c1, some tIdx)
+          else (ctx, none)
+        if let some mp0 := parseManaProductionSpec #[sents[idx], sents[idx + 1]] cardName then
+          let mp :=
+            match pushedIdx? with
+            | some tIdx =>
+              if tIdx > 0 then
+                ({ expr := { onPlayerExpr := fun | .target 0 => .target tIdx | p => p } } : AstTransform).mapManaProductionSpec mp0
+              else mp0
+            | none => mp0
+          return some { ctx := ctxAdd, steps := steps.push (none, .player (.addMana .you mp)), idx := idx + 2 }
 
   -- 2a0b. 4-sentence `Emergent Ultimatum` (runs before `tryParseLibrarySeqIdiom?`)
   if sLow == "search your library for up to three monocolored cards with different names and exile them" then
@@ -893,7 +908,11 @@ Salt Vampire, Vulcan Mind-Meld, Pavel Chekov, and opponent-reveal discard/exile.
           let dRest? :=
             (dropPrefixCI? evPart "you discard one or more ").orElse fun _ =>
             (dropPrefixCI? evPart "you discard a ").orElse fun _ =>
-            dropPrefixCI? evPart "you discard an "
+            (dropPrefixCI? evPart "you discard an ").orElse fun _ =>
+            ((dropPrefixCI? evPart "one or more ").bind fun r =>
+              (dropSuffixCI? r " are exiled").orElse fun _ =>
+              (dropSuffixCI? r " are milled").orElse fun _ =>
+              dropSuffixCI? r " are discarded")
           dRest?.bind fun dRest =>
             (parseNounPhrase dRest).map fun np =>
               match np.filter.pred with
@@ -909,8 +928,17 @@ Salt Vampire, Vulcan Mind-Meld, Pavel Chekov, and opponent-reveal discard/exile.
   if let some (filt?, isExcess, reflStart) := reflPrefix? then
     let reflSents : Array String := #[reflStart] ++ (sents.extract (idx + 1) sents.size).map cleanClause
     let reflJoined := String.intercalate ". " reflSents.toList
-    if let some reflEff := recParse reflJoined { cardName, isTrigger := true, initNextVarIdx := ctx.nextVarIdx } then
+    if let some reflEff0 := recParse reflJoined { cardName, isTrigger := true, initNextVarIdx := ctx.nextVarIdx } then
       let v := ctx.lastActionVar?.getD ⟨0⟩
+      let reflEff :=
+        match filt? with
+        | some fp =>
+          let filtCount : ValueExpr := .aggregate .count .one (.filter (.stepObjects v) fp)
+          let tr : AstTransform := {
+            expr := { onValueExpr := fun | .eventAmount => filtCount | other => other }
+          }
+          { reflEff0 with body := tr.mapInstruction reflEff0.body }
+        | none => reflEff0
       let cond : Condition :=
         if isExcess then .cmp .gt (.stepMetric .excessDamage v) (.const 0)
         else
@@ -921,6 +949,8 @@ Salt Vampire, Vulcan Mind-Meld, Pavel Chekov, and opponent-reveal discard/exile.
 
   -- 2d3. Multi-sentence delayed trigger
   if sl.startsWithLow "until end of turn, at the beginning of " ||
+      (sl.startsWithLow "until end of turn, whenever " && idx + 1 < sents.size) ||
+      (sl.startsWithLow "whenever " && sLow.contains " this turn, " && idx + 1 < sents.size) ||
       sl.startsWithLow "at the beginning of the next combat this turn, " ||
       sl.startsWithLow "when you next cast " ||
       (sl.startsWithLow "at the beginning of your next " && idx + 1 < sents.size) ||
@@ -930,15 +960,28 @@ Salt Vampire, Vulcan Mind-Meld, Pavel Chekov, and opponent-reveal discard/exile.
       if let some r := sl.dropPrefixLow? "until end of turn, " then r
       else if let some r := sl.dropPrefixLow? "when you next " then
         "whenever you " ++ r.replace " this turn" ""
+      else if sl.startsWithLow "whenever " then
+        sent.replace " this turn, " ", "
       else sent
     let hdrs := parseTriggerClauses trigStr cardName
     if let some hdr := hdrs[0]? then
       let bodySents : Array String := #[hdr.effectText] ++ (sents.extract (idx + 1) sents.size).map cleanClause
       let bodyJoined := String.intercalate ". " bodySents.toList
-      if let some bodyEff := recParse bodyJoined {
+      if let some bodyEff0 := recParse bodyJoined {
         cardName, isTrigger := true, initLastActionVar? := ctx.lastActionVar?,
         initLastSubject? := ctx.lastSubject?, initNextVarIdx := ctx.nextVarIdx
       } then
+        let patHasX : Bool :=
+          match hdr.pattern with
+          | .castSpell _ _ _ _ _ _ _ _ _ true _ _ => true
+          | _ => false
+        let bodyEff :=
+          if patHasX then
+            let tr : AstTransform := {
+              expr := { onValueExpr := fun | .chosenX => .spellChosenX .triggerSubject | other => other }
+            }
+            { bodyEff0 with body := tr.mapInstruction bodyEff0.body }
+          else bodyEff0
         let isOneShot := sl.startsWithLow "at the beginning of the next " ||
           sl.startsWithLow "at the beginning of your next " || sl.startsWithLow "when you next "
         let dur : DurationExpr :=
@@ -1245,12 +1288,234 @@ Glimpse the Impossible, Wheel of Misfortune, Garth One-Eye, Clown Car). -/
 
   return none
 
+/-- SOC multi-sentence idioms covering both Gatherer Oracle text and canonical `ToOracle`
+round-trip renderings (Inkshield, Channel, Mirrorwing Dragon, Brudiclad, Claim Jumper,
+Fateful Tempest, Hofri Ghostforge, Keen Duelist, Oversimplify). -/
+@[noinline] private def tryParseSocMultiSentenceIdiom? (qp : QuotedAbilityParsers)
+    (opts : EffectParseOpts) (sents : Array String) (_sent : String) (sl : LowerSlice)
+    (st : EffectLoopState) : Option EffectLoopState := Id.run do
+  let ctx := st.ctx
+  let steps := st.steps
+  let idx := st.idx
+  let sLow := sl.low
+  let cardName := opts.cardName
+
+  -- 1. `Inkshield`: Prevent all combat damage that would be dealt to you [this turn]. For each 1 damage prevented this way, create <token>[ until end of turn].
+  if sLow == "prevent all combat damage that would be dealt to you this turn" ||
+      sLow == "prevent all combat damage that would be dealt to you" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := cleanClause sents[idx + 1]
+      if let some tokTail0 := dropPrefixCI? s1 "for each 1 damage prevented this way, create " then
+        let tokTail1 := (dropSuffixCI? tokTail0 " until end of turn").getD tokTail0
+        let tokTail := ((dropPrefixCI? tokTail1 "a ").orElse fun _ => dropPrefixCI? tokTail1 "an ") |>.getD tokTail1
+        if let some (tokSpec, _, _) := parseTokenDesc? qp ctx tokTail parseObjWithCtx then
+          return some {
+            st with
+            steps := steps.push (none, .installEffect (.applyReplacement .untilEndOfTurn (.preventDamageCreateTokens .you true tokSpec)))
+            idx := idx + 2
+          }
+
+  -- 2. `Channel` (`Yavimaya Bloomsage`): Until end of turn, any time you could activate a mana ability, you may pay 1 life. If you do, add {C}.
+  if sLow == "until end of turn, any time you could activate a mana ability, you may pay 1 life" ||
+      sLow == "any time you could activate a mana ability, you may pay 1 life" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1 == "if you do, add {c}" || s1 == "if you do, add {c} until end of turn" then
+        return some {
+          st with
+          steps := steps.push (none, .installEffect (.applyRule .untilEndOfTurn (.player (.payLifeForColorlessAsManaAbility .you))))
+          idx := idx + 2
+        }
+
+  -- 3. `Mirrorwing Dragon`: that player copies that spell for each other creature they control that the spell could target. Each copy targets a different one of those creatures/permanents.
+  if let some (whoStr, tail) := sl.splitFirstLow? " copies that spell for each " then
+    if let some filterStr := dropSuffixCI? tail " that the spell could target" then
+      if h1 : idx + 1 < sents.size then
+        let s1 := lower (cleanClause sents[idx + 1])
+        if s1.startsWith "each copy targets a different one of those " then
+          match parsePlayerWithCtx ctx whoStr, parseNounPhrase filterStr with
+          | some (copier, ctx1), some np =>
+            return some {
+              ctx := ctx1
+              steps := steps.push (none, .stack (.copyStackObject .triggerSubject (.const 1) false (some copier) false false none (some np.filter) false))
+              idx := idx + 2
+            }
+          | _, _ => pure ()
+
+  -- 4. `Brudiclad, Telchor Engineer`: [Then ]you may choose a token you control. If you do, each other token you control becomes a copy of that token.
+  if sLow == "then you may choose a token you control" || sLow == "you may choose a token you control" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1 == "if you do, each other token you control becomes a copy of that token" then
+        let (vTok, ctx1) := ctx.allocLoopVar
+        let tokPool : ObjectExpr := .inZones .battlefield (.all #[.isToken true, .controlledBy .you])
+        let otherToks : ObjectExpr := .inZones .battlefield (.all #[.otherThan (.stepVar vTok), .isToken true, .controlledBy .you])
+        let body := Instruction.forEach (.chosenObjects .you tokPool (.exact (.const 1))) vTok
+          (.installEffect (.applyContinuous .indefinite otherToks (.becomeCopyOf (.stepObjects vTok) #[])))
+        return some { ctx := ctx1, steps := steps.push (none, .optional .you none body .noop), idx := idx + 2 }
+  if (sLow.startsWith "you may you choose a of tokens you control, then for each of them, " ||
+      sLow.startsWith "you may you choose one of token you control, then for each of them, ") &&
+      (sLow.contains "become a copy of" || sLow.contains "becomes a copy of") then
+    let (vTok, ctx1) := ctx.allocLoopVar
+    let tokPool : ObjectExpr := .inZones .battlefield (.all #[.isToken true, .controlledBy .you])
+    let otherToks : ObjectExpr := .inZones .battlefield (.all #[.otherThan (.stepVar vTok), .isToken true, .controlledBy .you])
+    let body := Instruction.forEach (.chosenObjects .you tokPool (.exact (.const 1))) vTok
+      (.installEffect (.applyContinuous .indefinite otherToks (.becomeCopyOf (.stepObjects vTok) #[])))
+    return some { ctx := ctx1, steps := steps.push (none, .optional .you none body .noop), idx := idx + 1 }
+
+  -- 5. `Claim Jumper`: you may <search>. Then if <cond>, repeat this process once. If you search your library this way, shuffle.
+  if let some mayRest := sl.dropPrefixLow? "you may " then
+    if (lower mayRest).startsWith "search " then
+      if h2 : idx + 2 < sents.size then
+        let s1 := cleanClause (sents[idx + 1]'(by omega))
+        let s2 := lower (cleanClause sents[idx + 2])
+        if let some afterThenIf := dropPrefixCI? s1 "then if " then
+          if let some condStr := dropSuffixCI? afterThenIf ", repeat this process once" then
+            if s2 == "if you search your library this way, shuffle" || s2 == "if you searched your library this way, shuffle" then
+              match parseInstrCondition? condStr cardName (some ctx),
+                    parseSearchLibrarySeq? ctx #[mayRest] 0 with
+              | some cond, some (.player (.searchLibrary sp0), _, ctx1) =>
+                let sp := { sp0 with shuffle := false }
+                let (v1, ctx2) := ctx1.allocVar
+                let (v2, ctx3) := ctx2.allocVar
+                let optSearch : Instruction := .optional .you none (.player (.searchLibrary sp)) .noop
+                let condSearch : Instruction := .ifCond cond optSearch .noop
+                let shufI : Instruction := .ifCond (.any #[.stepSucceeded v1, .stepSucceeded v2]) (.player (.shuffle .you)) .noop
+                return some {
+                  ctx := ctx3
+                  steps := steps.push (some v1, optSearch) |>.push (some v2, condSearch) |>.push (none, shufI)
+                  idx := idx + 3
+                }
+              | _, _ => pure ()
+
+  -- 6. `Fateful Tempest`: batched Council's dilemma (Gatherer 4-sentence & canonical 5-sentence)
+  if sLow == "starting with you, each player votes for past or present" then
+    let mkFateful (cIn : DiscourseCtx) : Instruction × DiscourseCtx :=
+      let (vVote, c1) := cIn.allocLoopVar
+      let (vMill, c2) := c1.allocVar
+      let voteCount : ValueExpr := .stepMetric .chosenNumber vVote
+      let onPast : Instruction :=
+        .bind vMill (Instruction.mill voteCount .you)
+          (.damage (.deal .this (.players .opponents) (.aggregate .sum (.stat .manaValue) (.stepObjects vMill)) {}))
+      let onPresent : Instruction :=
+        .moveZone (.topOfLibrary .you voteCount) .exile .exile
+          { grantPlayPerm? := some { duration := .untilEndOfNextTurnOf .you, landsAllowed := true } }
+      (.councilsDilemma "past" "present" vVote onPast onPresent true, c2)
+    if h4 : idx + 4 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause (sents[idx + 2]'(by omega)))
+      let s3 := lower (cleanClause (sents[idx + 3]'(by omega)))
+      let s4 := lower (cleanClause sents[idx + 4])
+      if s1.startsWith "for past votes, " && s2.contains "damage to each opponent" &&
+          s3.startsWith "for present votes, " && s4.contains "until the end of your next turn" then
+        let (instr, ctx1) := mkFateful ctx
+        return some { ctx := ctx1, steps := steps.push (none, instr), idx := idx + 5 }
+    if h3 : idx + 3 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause (sents[idx + 2]'(by omega)))
+      let s3 := lower (cleanClause sents[idx + 3])
+      if s1.contains "mill a card for each past vote" && s2.contains "exile the top card of your library for each present vote" &&
+            s3.contains "until the end of your next turn, you may play the exiled cards" then
+        let (instr, ctx1) := mkFateful ctx
+        return some { ctx := ctx1, steps := steps.push (none, instr), idx := idx + 4 }
+
+  -- 7. `Hofri Ghostforge`: Exile it / that permanent [linked to this permanent]. If you do, create a token that's a copy of ..., linking the exiled card to the token.
+  if sLow == "exile it" || sLow == "exile that permanent" || sLow == "exile that permanent linked to this permanent" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := cleanClause sents[idx + 1]
+      if let some createRest := dropPrefixCI? s1 "if you do, create " then
+        let cLow := lower createRest
+        if cLow.contains "return the exiled card to its owner's graveyard" ||
+            cLow.contains "put a card exiled with this permanent into its owner's graveyard" then
+          let (vEx, ctx1) := ctx.allocVar
+          let ctxMid := { ctx1 with lastActionVar? := some vEx }
+          if let some (tokSpec, mods0, ctx2) := parseTokenDesc? qp ctxMid ((dropPrefixCI? createRest "a ").getD createRest) parseObjWithCtx then
+            let mods := { mods0 with linkObjects? := some (.stepObjects vEx) }
+            let exObj : ObjectExpr := if ctx.isTrigger then .triggerSubject else ctx.lastSubject?.getD .this
+            let body := Instruction.bind vEx
+              (.moveZone exObj .exile .exile {})
+              (.ifCond (.stepSucceeded vEx) (.create (.tokens .you (.const 1) tokSpec mods)) .noop)
+            return some { ctx := ctx2, steps := steps.push (none, body), idx := idx + 2 }
+
+  -- 8. `Keen Duelist`: mutual top-card reveal, cross-MV life loss, put into hands (Gatherer 3-sentence & canonical 6-sentence)
+  let mkKeenDuelist (cIn : DiscourseCtx) : Array (Option VarId × Instruction) × DiscourseCtx :=
+    let (slotIdx, c1) := cIn.pushTargetSlot { domain := .player .opponent }
+    let opp : PlayerExpr := .target slotIdx
+    let (vYou, c2) := c1.allocVar
+    let (vOpp, c3) := c2.allocVar
+    (#[
+      (some vYou, .player (.reveal .you (.topOfLibrary .you (.const 1)))),
+      (some vOpp, .player (.reveal opp (.topOfLibrary opp (.const 1)))),
+      (none, .life (.lose .you (.objectStat .manaValue (.stepObjects vOpp)))),
+      (none, .life (.lose opp (.objectStat .manaValue (.stepObjects vYou)))),
+      (none, .moveZone (.stepObjects vYou) (.hand .owner) .put {}),
+      (none, .moveZone (.stepObjects vOpp) (.hand .owner) .put {})
+    ], { c3 with lastPlayer? := some opp })
+  if sLow == "you and target opponent each reveal the top card of your library" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause sents[idx + 2])
+      if s1.contains "each lose life equal to the mana value of the card revealed by the other player" &&
+          s2.contains "each put the card you revealed into your hand" then
+        let (kSteps, ctx1) := mkKeenDuelist ctx
+        return some { ctx := ctx1, steps := steps ++ kSteps, idx := idx + 3 }
+  if sLow == "reveal the top card of your library" then
+    if h5 : idx + 5 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause (sents[idx + 2]'(by omega)))
+      let s3 := lower (cleanClause (sents[idx + 3]'(by omega)))
+      let s4 := lower (cleanClause (sents[idx + 4]'(by omega)))
+      let s5 := lower (cleanClause sents[idx + 5])
+      if (s1 == "target opponent reveals the top card of target opponent's library" ||
+            s1 == "target opponent reveals the top card of that player's library") &&
+          s2.contains "you lose life equal to " && s2.contains "mana value" &&
+          s3.contains "that player loses life equal to " && s3.contains "mana value" &&
+          s4 == "put those cards into its owner's hand" && s5.startsWith "put the objects from step " then
+        let (kSteps, ctx1) := mkKeenDuelist ctx
+        return some { ctx := ctx1, steps := steps ++ kSteps, idx := idx + 6 }
+
+  -- 9. `Oversimplify`: Exile all creatures + each player creates Fractal with +1/+1 counters equal to total power of creatures they controlled exiled this way
+  let mkOversimplify (cIn : DiscourseCtx) : Array (Option VarId × Instruction) × DiscourseCtx :=
+    let (vEx, c1) := cIn.allocVar
+    let (vP, c2) := c1.allocLoopVar
+    let (vTok, c3) := c2.allocVar
+    let fractalTok : TokenSpec := .custom {
+      types := #[.creature]
+      subtypes := #[CardSubtype.ofName "Fractal"]
+      colors := ColorSet.ofList [.green, .blue]
+      power? := some (.const 0)
+      toughness? := some (.const 0)
+    }
+    let exI := Instruction.moveZone (.inZones .battlefield (.hasType .creature)) .exile .exile {}
+    let createTok := Instruction.create (.tokens (.stepPlayers vP) (.const 1) fractalTok {})
+    let exiledOwned := ObjectExpr.filter (.stepObjects vEx)
+      (.all #[.hasType .creature, .controlledBy (.ofExpr (.stepPlayers vP))])
+    let putCtrs := Instruction.permanent (.modifyCounters
+      (.put .plusOnePlusOne (.aggregate .sum (.stat .power) exiledOwned)) (.stepObjects vTok))
+    let loopI := Instruction.forEach (.eachPlayer .any) vP (.bind vTok createTok putCtrs)
+    (#[(some vEx, exI), (none, loopI)], c3)
+  if sLow == "exile all creatures" || sLow == "exile creature" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1.startsWith "each player creates a 0/0 green and blue fractal creature token and puts a number of +1/+1 counters on it equal to the total power of creatures they controlled that were exiled this way" then
+        let (oSteps, ctx1) := mkOversimplify ctx
+        return some { ctx := ctx1, steps := steps ++ oSteps, idx := idx + 2 }
+      if h2 : idx + 2 < sents.size then
+        let s2 := lower (cleanClause sents[idx + 2])
+        if (s1.contains "creates a 0/0 blue and green fractal creature token" &&
+            s2.contains "the total power of those objects matching creatures that player controls") then
+          let (oSteps, ctx1) := mkOversimplify ctx
+          return some { ctx := ctx1, steps := steps ++ oSteps, idx := idx + 3 }
+
+  return none
+
 /-- Multi-sentence idioms, library inspect/search sequences, multi-sentence
 reflexive/delayed triggers, and `instead choose` target alt-domains (Sections 2a0–2e). -/
 def tryParseMultiSentenceIdiom? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
     (recParse : String → EffectParseOpts → Option Effect)
     (sents : Array String) (sent : String) (sl : LowerSlice) (st : EffectLoopState) :
     Option EffectLoopState :=
+  (tryParseSocMultiSentenceIdiom? qp opts sents sent sl st).orElse fun _ =>
   (tryParseSlzMultiSentenceIdiom? sents sent sl st).orElse fun _ =>
   (tryParseLeadMultiSentenceIdiom? qp opts sents sent sl st).orElse fun _ =>
   (tryParseLibrarySeqIdiom? qp sents sl st).orElse fun _ =>

@@ -92,6 +92,10 @@ private def dropKeywordCostPrefix? (sl : LowerSlice) (kw : String) : Option Stri
     if let some n := parseNatWord? nStr then return some (.devour n)
   if let some nStr := sl.dropPrefixLow? "casualty " then
     if let some n := parseNatWord? nStr then return some (.casualty n)
+  if let some nStr := sl.dropPrefixLow? "annihilator " then
+    if let some n := parseNatWord? nStr then return some (.annihilator n)
+  if let some nStr := sl.dropPrefixLow? "backup " then
+    if let some n := parseNatWord? nStr then return some (.backup n)
 
   -- Champion <quality> (CR 702.72).
   if let some rest := sl.dropPrefixLow? "champion " then
@@ -143,7 +147,10 @@ private def dropKeywordCostPrefix? (sl : LowerSlice) (kw : String) : Option Stri
       ("unearth", KeywordAbility.unearth),
       ("miracle", KeywordAbility.miracle),
       ("escalate", KeywordAbility.escalate),
-      ("entwine", KeywordAbility.entwine)
+      ("entwine", KeywordAbility.entwine),
+      ("echo", KeywordAbility.echo),
+      ("encore", KeywordAbility.encore),
+      ("bestow", KeywordAbility.bestow)
     ] do
     if let some rest := dropKeywordCostPrefix? sl kwName then
       if let some cost := parseCostSpec rest then

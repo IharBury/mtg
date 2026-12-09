@@ -60,6 +60,9 @@ import Mtg.Engine.MarOracleTests3
 import Mtg.Engine.SosOracleTests
 import Mtg.Engine.SosOracleTests2
 import Mtg.Engine.SosOracleTests3
+import Mtg.Engine.SocOracleTests
+import Mtg.Engine.SocOracleTests2
+import Mtg.Engine.SocOracleTests3
 import Mtg.Engine.CatalogModelTestsA
 import Mtg.Engine.CatalogModelTestsB
 import Mtg.Engine.CatalogModelTestsC
@@ -67,6 +70,6 @@ import Mtg.Engine.CatalogModelTestsC
 /-!
 # Unique Oracle rulings
 
-Facade for the ruling table and the HOB/HOC, MSH, FRA, FRC, TRK, TRC, SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, and SOS checks.
+Facade for the ruling table and the HOB/HOC, MSH, FRA, FRC, TRK, TRC, SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, and SOC checks.
 Importing this module still loads every ruling test.
 -/

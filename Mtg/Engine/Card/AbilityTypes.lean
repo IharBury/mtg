@@ -142,6 +142,8 @@ inductive StaticPlayerRule where
       (forAbilitiesOfThisOnly : Bool := false)
   /-- CR 724: you control matching players while they're searching their libraries (e.g. Opposition Agent). -/
   | controlWhileSearching (who : PlayerFilter := .opponent)
+  /-- Any time matching players could activate a mana ability, they may pay 1 life to add `{C}` (e.g. Channel). -/
+  | payLifeForColorlessAsManaAbility (who : PlayerFilter := .you)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Pre-game Commander deckbuilding rulebreaker exception (MBC; 3 constructors). -/
@@ -176,6 +178,9 @@ inductive StaticPlayRule where
       (asBeamMeUp : Bool := false) (cantReturnSource : Bool := false)
       (zoneOwner? : Option PlayerFilter := none)
       (extraCost? : Option CostSpec := none)
+      (altCost? : Option CostSpec := none)
+      (thisCardOnly : Bool := false)
+      (grantDieExileGainLife? : Option Nat := none)
   /-- Players may cast matching spells (or this spell when `thisSpell := true`) as though
   they had flash (CR 601.3b). -/
   | castAsThoughFlash (who : PlayerFilter := .you) (spellPred : ObjectPred := .anyObject)
@@ -218,6 +223,8 @@ inductive StaticPlayRule where
   time they could cast an instant (CR 606.3). -/
   | activateLoyaltyAsInstant (who : PlayerFilter := .you)
       (planeswalkerPred : ObjectPred := .hasType .planeswalker)
+  /-- Upper bound on the value chosen for `X` when casting this spell (e.g. Open the Way). -/
+  | maxXValue (limit : ValueExpr)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Rule-modifying static abilities affecting combat declarations and combat damage
@@ -229,10 +236,13 @@ inductive StaticCombatRule where
   | cantAttackAlone (subject : StaticSubject := .self)
   /-- Matching creatures can't attack unless `unlessCond` holds (CR 508.1c). -/
   | cantAttackUnless (subject : StaticSubject := .self) (unlessCond : Condition)
-  /-- Creatures matching `attackerPred` can't attack `defending` unless their controller
-  pays `costPerAttacker` for each (CR 508.1d / 508.1h). -/
+  /-- Creatures matching `attackerPred` can't attack `defending` (and planeswalkers `defending`
+  controls when `includePlaneswalkers := true`) unless their controller pays `costPerAttacker`
+  (multiplied by counter count on that creature when `perCounterOnAttacker := true`, e.g. Nils)
+  for each (CR 508.1d / 508.1h). -/
   | attackTax (attackerPred : ObjectPred := .hasType .creature)
       (defending : PlayerFilter := .you) (costPerAttacker : CostSpec)
+      (includePlaneswalkers : Bool := false) (perCounterOnAttacker : Bool := false)
   /-- Creatures matching `attackerPred` can't attack planeswalkers matching
   `planeswalkerPred` unless their controller pays `costPerAttacker` (CR 508.1d). -/
   | attackPlaneswalkerTax (attackerPred : ObjectPred := .hasType .creature)
@@ -345,6 +355,8 @@ inductive StaticGameRule where
   | cantActivateAbilitiesOf (subject : StaticSubject := .self) (unlessManaAbility : Bool := false)
   /-- Damage can't be prevented (CR 615.12, e.g. Impractical Joke). -/
   | damageCantBePrevented
+  /-- Permanents matching `scope` can't have any of `keywords` (CR 101.2 / 613.1f, e.g. Arcane Lighthouse). -/
+  | cantHaveKeywords (scope : ObjectFilter) (keywords : Array KeywordAbility)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Target spells or activated abilities of a cost modifier
@@ -381,6 +393,8 @@ inductive CostModification where
   | alternativeFree
   /-- Alternative cost `cost` paid rather than the spell's mana cost (CR 118.9). -/
   | alternativeCost (cost : CostSpec)
+  /-- Strive / per-extra-target mana cost increase: costs `cost` more for each target beyond the first (CR 601.2f, e.g. Twinflame). -/
+  | increaseManaPerExtraTarget (cost : ManaCost)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Stratified rule-modifying static ability payload (CR 604 / 101.2; 7 constructors). -/
@@ -527,6 +541,8 @@ structure GrantPlayPermSpec where
   castNow : Bool := false
   /-- If an instant or sorcery spell cast this way would be put into its owner's graveyard, exile it instead. -/
   exileOnResolveInstead : Bool := false
+  /-- If a spell cast this way would be put into a graveyard, put it on the bottom of its owner's library instead (Quintorius, Loremaster). -/
+  bottomOfLibraryOnGraveyard : Bool := false
   maxCasts? : Option Nat := none
   maxTotalManaValue? : Option ValueExpr := none
   condition? : Option Condition := none
@@ -635,6 +651,10 @@ structure EnterMods where
   tapped : Bool := false
   attacking : Bool := false
   attackingPlayer? : Option PlayerExpr := none
+  /-- Token must attack `player` this turn if able (CR 508.1d, e.g. Encore, Furygale Flocking). -/
+  mustAttackPlayer? : Option PlayerExpr := none
+  /-- Link created tokens to objects evaluated from `expr` via `linkedObjects` (CR 607, e.g. Hofri Ghostforge). -/
+  linkObjects? : Option ObjectExpr := none
   goaded : Bool := false
   goadIndefinitely : Bool := false
   attachTo? : Option ObjectExpr := none
@@ -691,6 +711,8 @@ inductive CounterModifyMode where
   | moveAll (fromObj : ObjectExpr) (kind? : Option CounterKind := none)
   | moveOne (fromObj : ObjectExpr) (kind : CounterKind)
   | moveCount (fromObj : ObjectExpr) (kind : CounterKind) (count : ValueExpr)
+  /-- Controller may move any number of `kind` counters from `fromObj` distributed among targets/other creatures (Forgotten Ancient). -/
+  | moveAnyNumber (fromObj : ObjectExpr) (kind : CounterKind)
   | copyFromLki (fromObj : ObjectExpr)
   | copyMissingKeywords (fromObj : ObjectExpr)
   | double (kind? : Option CounterKind := none)
@@ -745,6 +767,8 @@ inductive InspectSource where
   | exileUntilTotalMv (who : PlayerExpr) (minTotalMv : ValueExpr)
   | millCards (who : PlayerExpr) (count : ValueExpr)
   | allButBottom (who : PlayerExpr)
+  /-- As many times as `who` chooses, exile the top card of their library (Dance with Calamity). -/
+  | exileAsManyAsYouChoose (who : PlayerExpr)
   | outsideTheGame (who : PlayerExpr) (count : Nat)
 deriving Inhabited, BEq, HasTextChange
 
@@ -769,12 +793,22 @@ inductive InspectAction where
       (mods : MoveMods := {}) (revealTaken : Bool := false) (atRandom : Bool := false)
       (secondTake? : Option (ObjectPred × ExprCountRange × DestZoneSpec × MoveMods) := none)
       (splitDest? : Option (ObjectPred × DestZoneSpec × MoveMods) := none)
+      (groupConstraint? : Option GroupTargetConstraint := none)
+      (attachEquipmentTo? : Option ObjectPred := none)
   /-- Sequentially pick one remaining inspected card for each `(dest, mods)` in order
   (e.g. Expressive Iteration: 1 to hand, 1 to bottom, 1 to exile with play permission). -/
   | sequentialPicks (picks : Array (DestZoneSpec × MoveMods))
   /-- Split inspected cards into piles (`Fact or Fiction`, `Riddles in the Dark`). -/
   | splitIntoPiles (splitter : PlayerExpr) (chooser : PlayerExpr) (pileCount : Nat := 2)
       (chosenDest : DestZoneSpec) (otherDest : DestZoneSpec)
+  /-- Exile top `countEach` face-down and top `countEach` face-up piles; `chooser` picks one pile
+  to move to `chosenDest`; controller looks at the other pile, may cast via `otherCastPerm`,
+  and puts the rest into `otherRestDest` (e.g. Abstract Performance). -/
+  | faceDownFaceUpPiles (countEach : ValueExpr) (chooser : PlayerExpr)
+      (chosenDest : DestZoneSpec) (otherCastPerm : GrantPlayPermSpec) (otherRestDest : DestZoneSpec)
+  /-- `chooser` chooses one card from among the inspected/exiled cards to exclude, then controller
+  may cast spells from among the remaining cards via `castPerm` (e.g. Plargg and Nassari). -/
+  | excludeOneThenCast (chooser : PlayerExpr) (castPerm : GrantPlayPermSpec)
   /-- Put matched cards onto the battlefield and distribute one under each opponent's control. -/
   | distributeEachOpponent (dest : DestZoneSpec) (mods : MoveMods := {})
   /-- Move all inspected cards matching `filter` to `dest` with `mods`. -/
@@ -918,6 +952,10 @@ inductive StackOp where
       (chooseOne : Bool := false)
       (nonlegendary : Bool := false)
       (enterMods? : Option EnterMods := none)
+      -- When set, copies the spell once for each other legal target matching this filter, each copy targeting a different one (Mirrorwing Dragon).
+      (forEachOtherLegalTarget? : Option ObjectFilter := none)
+      -- True when this may copy an activated/triggered ability on the stack in addition to spells (Unbound Flourishing).
+      (allowAbility : Bool := false)
   | chooseNewTargets (objs : ObjectExpr) (optional : Bool := true)
   | mayCastOrPlay (objs : ObjectExpr) (perm : GrantPlayPermSpec)
   /-- Modify the value of `X` on matching stack objects to `value` (Glava). -/

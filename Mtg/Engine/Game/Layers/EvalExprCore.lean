@@ -254,6 +254,36 @@ private def countSacrificedWith (st : Game) (env : EvalEnv)
     return n
   Int.ofNat count
 
+private def countTurnEventsWith (st : Game) (kind : TurnEventCountKind)
+    (pids : Array PlayerId) (anyPlayer : Bool)
+    (matchesPred : Nat → EventObject → Bool) : Int :=
+  let (lo, hi) := st.turnEventRange st.turnNumber
+  let hi' := min hi st.events.size
+  let matchesCtrl (p? : Option PlayerId) : Bool :=
+    match p? with
+    | some p => pids.contains p
+    | none => anyPlayer
+  let count : Nat := Id.run do
+    let mut n := 0
+    for h : i in [lo:hi'] do
+      let e := st.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi st.events.size))
+      if e.turn == st.turnNumber then
+        match kind, e.change with
+        | .enteredBattlefield, .rules (.zone (.moved _ after fromZ .battlefield _ _ _ _)) =>
+          if fromZ != .battlefield && !after.phasedOut &&
+              matchesCtrl after.controller && matchesPred i after then
+            n := n + 1
+        | .enteredBattlefield, .rules (.zone (.created obj ctrl)) =>
+          if obj.zone == .battlefield && !obj.phasedOut &&
+              pids.contains (obj.controller.getD ctrl) && matchesPred i obj then
+            n := n + 1
+        | .died, .rules (.zone (.moved before _ .battlefield (.graveyard _) _ _ _ _)) =>
+          if !before.phasedOut && matchesCtrl before.controller && matchesPred i before then
+            n := n + 1
+        | _, _ => pure ()
+    return n
+  Int.ofNat count
+
 @[noinline] private def evalPlayerPredLeaf (ops : CharacteristicOps) (g : Game)
     (env : EvalEnv) (st : Game) (p : PlayerId) (pred : PlayerPred) : Bool :=
   match pred with
@@ -272,6 +302,11 @@ private def countSacrificedWith (st : Game) (env : EvalEnv)
     let opps := st.livingOpponents env.controller
     match st.findPlayer? p with
     | some pl => opps.any (·.id == p) && opps.all fun q => pl.life ≥ q.life
+    | none => false
+  | .moreLifeThanAnotherOpponent =>
+    let opps := st.livingOpponents env.controller
+    match st.findPlayer? p with
+    | some pl => opps.any (·.id == p) && opps.any fun q => q.id != p && pl.life > q.life
     | none => false
   | _ => false
 
@@ -301,6 +336,28 @@ private def countSacrificedWith (st : Game) (env : EvalEnv)
           | none => acc) #[]
       | .ownerOfSubject =>
         (resolveRefViewsWith ops g env .triggerSubject).foldl (fun acc v => pushUnique acc v.owner) #[]
+      | .defendingPlayer =>
+        let fromSubj? :=
+          (resolveRefViewsWith ops g env .triggerSubject).findSome? fun v =>
+            match v with
+            | .live o =>
+              if (o.isOnBattlefield || o.isLkiSnapshot) && o.status.attacking then
+                some (st.defendingPlayerOf o)
+              else none
+            | .lki eo =>
+              if !eo.attacking then none
+              else match eo.attackingTarget with
+                | some (.player dp) => some dp
+                | some (.planeswalker pwId) | some (.battle pwId) =>
+                  ((st.findLiveSourceObject? pwId).bind st.controllerOf).orElse
+                    (fun _ => (st.lastKnownBefore? pwId).bind (·.controller))
+                | none => some (st.defendingPlayerOf (Game.damageSourceObjectFromLki eo))
+        match fromSubj? with
+        | some dp => if st.stillInGame dp then #[dp] else #[]
+        | none =>
+          match env.triggerPlayers.find? (·.1 == .actor) with
+          | some (_, p) => if st.stillInGame p then #[p] else #[]
+          | none => evalDefendingPlayer ops g env
       | .giftOpponent =>
         match env.sourceId.bind (GameEvent.giftPromisedTo? st.events) with
         | some p => if st.stillInGame p then #[p] else #[]
@@ -381,6 +438,26 @@ private def viewAttackingPlayerTarget? : ObjectView → Option PlayerId
       | _ => none
     else none
 
+private def viewAttackingPlayerOrPwController? (st : Game) : ObjectView → Option PlayerId
+  | .live o =>
+    if o.status.attacking || o.lkiLayer6.any (·.attacking) then
+      match o.status.attackingTarget with
+      | some (.player p) => some p
+      | some (.planeswalker pwId) =>
+        ((st.findLiveSourceObject? pwId).bind st.controllerOf).orElse
+          (fun _ => (st.lastKnownBefore? pwId).bind (·.controller))
+      | _ => none
+    else none
+  | .lki eo =>
+    if eo.attacking then
+      match eo.attackingTarget with
+      | some (.player p) => some p
+      | some (.planeswalker pwId) =>
+        ((st.findLiveSourceObject? pwId).bind st.controllerOf).orElse
+          (fun _ => (st.lastKnownBefore? pwId).bind (·.controller))
+      | _ => none
+    else none
+
 private def viewBlockingAnyIn (v : ObjectView) (atkIds : Array ObjectId) : Bool :=
   match v with
   | .live o => o.status.blocking.any atkIds.contains
@@ -438,6 +515,13 @@ private def viewBlockingAnyIn (v : ObjectView) (atkIds : Array ObjectId) : Bool 
     | none => false
   | .hasXInManaCost =>
     (viewManaCost st v).containsX
+  | .exiledWithSource =>
+    v.zone == .exile &&
+      match (ops.sourceObj?.map (·.id)).orElse (fun _ => env.sourceId), v.id? with
+      | some sid, some oid =>
+        (match v with | .live o => o.exiledBy == some sid | .lki _ => false) ||
+          (st.allLinkedExilesOf sid).contains oid
+      | _, _ => false
 
 @[noinline] private def evalObjectPredLeaf (ops : CharacteristicOps) (g : Game)
     (env : EvalEnv) (st : Game) (v : ObjectView) (hoist : HoistedPredCtx)
@@ -1100,7 +1184,7 @@ private def valueExprSingleObj? : ValueExpr → Option ObjectExpr
   | .objectStat _ e | .objectBaseStat _ e | .counterCount _ e
   | .aggregate _ _ e | .basicLandTypeCount e | .maxSameNameCount e
   | .cardTypeCount e | .subtypeCount _ e | .colorCountAmong e
-  | .manaSymbols _ e | .manaSpent e _ | .castCount _ e => some e
+  | .manaSymbols _ e | .manaSpent e _ | .castCount _ e | .spellChosenX e => some e
   | _ => none
 
 @[noinline] private def evalValueFromObjViews (ops : CharacteristicOps) (st : Game)
@@ -1121,6 +1205,13 @@ private def valueExprSingleObj? : ValueExpr → Option ObjectExpr
   | .manaSymbols cols _ => evalManaSymbols st cols views
   | .manaSpent objsExpr distinctColors => evalManaSpentViews st env views objsExpr distinctColors
   | .castCount kind objsExpr => evalCastCountViews st env views objsExpr kind
+  | .spellChosenX _ =>
+    match (views[0]? : Option ObjectView) with
+    | some (.live o) =>
+      Int.ofNat ((o.chosenX.orElse (fun _ => GameEvent.chosenXOf? st.events o.id)).getD 0)
+    | some (.lki eo) =>
+      Int.ofNat ((eo.chosenX.orElse (fun _ => eo.id.bind (GameEvent.chosenXOf? st.events))).getD 0)
+    | none => 0
   | _ => 0
 
 /-! ### Core Unified Mutual Evaluators (Structural Fuel) -/
@@ -1205,6 +1296,10 @@ private def evalCombatRoleFuel (ops : CharacteristicOps) (g : Game) (env : EvalE
     match role with
     | .attackingPlayer who =>
       match viewAttackingPlayerTarget? v with
+      | some dp => (evalPlayerFuel ops g env who fuel).contains dp
+      | none => false
+    | .attackingPlayerOrPlaneswalker who =>
+      match viewAttackingPlayerOrPwController? st v with
       | some dp => (evalPlayerFuel ops g env who fuel).contains dp
       | none => false
     | .blockingObject atkExpr =>
@@ -1306,8 +1401,9 @@ private def evalObjectPredFuel (ops : CharacteristicOps) (g : Game) (env : EvalE
     | .all ps => ps.all (fun q => evalObjectPredFuel ops g env v q hoist fuel)
     | .any ps => ps.any (fun q => evalObjectPredFuel ops g env v q hoist fuel)
     | .not inner => !evalObjectPredFuel ops g env v inner hoist fuel
-    | .stat kind op rhs =>
-      match viewStatWith? ops st v kind with
+    | .stat kind op rhs baseOnly =>
+      let lhs? := if baseOnly then viewBaseStatWith? ops st v kind else viewStatWith? ops st v kind
+      match lhs? with
       | some lhs => op.eval lhs (evalValueFuel { ops with candidateView? := some v } g env rhs fuel)
       | none => false
     | .combatRole role => evalCombatRoleFuel ops g env st v role fuel
@@ -1448,6 +1544,22 @@ private def evalValueFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
         else
           countSacrificedWith st env pids excludeCostPaid (fun i before =>
             evalObjectPredFuel ops g { env with eventIdx? := some i } (.lki before) pred {} fuel)
+      | .countTurnEvents kind who pred =>
+        let pids : Array PlayerId :=
+          if who.pred == .any then
+            st.players.filterMap fun pl =>
+              let relOk :=
+                match who.relation with
+                | .you => pl.id == env.controller
+                | .opponent => pl.id != env.controller && !st.areTeammates env.controller pl.id
+                | .teammate => st.areTeammates env.controller pl.id
+                | .anyPlayer => true
+              if relOk then some pl.id else none
+          else evalPlayerFilterFuel ops g env who fuel
+        if pids.isEmpty then 0
+        else
+          countTurnEventsWith st kind pids (who == .any) (fun i snap =>
+            evalObjectPredFuel ops g { env with eventIdx? := some i } (.lki snap) pred {} fuel)
       | .binary op a b => op.eval (evalValueFuel ops g env a fuel) (evalValueFuel ops g env b fuel)
       | other => evalValueLeaf ops g env st other
 

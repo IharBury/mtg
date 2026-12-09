@@ -116,7 +116,7 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
     (o : GameObject) (dur : EffectDuration) (mod : ContinuousModification)
     (cause : EventCause) : Game :=
   match mod with
-  | .grantKeywords ks =>
+  | .grantKeywords ks keepSourceAura =>
     let tr := resolveFromStepTransform env
     let ks := ks.map tr.mapKeywordAbility
     let srcObj? : Option GameObject :=
@@ -135,13 +135,19 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
           | _ => true
     if effKs.isEmpty then g
     else
+      let keepSrc? : Option ObjectId := if keepSourceAura then ctx.sourceId else none
       match dur with
-      | .untilEndOfTurn => g.grantUntilEotLogged o effKs
+      | .untilEndOfTurn =>
+        if keepSrc?.isSome then
+          (g.createEffect (.layered (.objects #[o.id]) (.abilities { keywords := effKs, keepSourceAuraId? := keepSrc? } .none) dur) (cause := some cause)).logMsg
+            s!"{g.name o} gains {KeywordAbility.joinedAnd effKs} until end of turn"
+        else
+          g.grantUntilEotLogged o effKs
       | .perpetual =>
-        (g.createEffect (.layered (.objects #[o.id]) (.abilities { keywords := effKs } .none) dur) (cause := some cause)).logMsg
+        (g.createEffect (.layered (.objects #[o.id]) (.abilities { keywords := effKs, keepSourceAuraId? := keepSrc? } .none) dur) (cause := some cause)).logMsg
           s!"{g.name o} perpetually gains {KeywordAbility.joinedAnd effKs}"
       | _ =>
-        (g.createEffect (.layered (.objects #[o.id]) (.abilities { keywords := effKs } .none) dur) (cause := some cause)).logMsg
+        (g.createEffect (.layered (.objects #[o.id]) (.abilities { keywords := effKs, keepSourceAuraId? := keepSrc? } .none) dur) (cause := some cause)).logMsg
           s!"{g.name o} gains {KeywordAbility.joinedAnd effKs}"
   | .loseKeywords ks =>
     if ks == #[Keyword.indestructible] && dur == .untilEndOfTurn then
@@ -471,6 +477,10 @@ termination_by p => sizeOf p
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
         let g := g.createEffect (.playerRule p .handRevealed dur) (cause := some cause)
         (g.revealHand p).logMsg s!"{g.playerName p} plays with their hand revealed this turn") g
+    | .payLifeForColorlessAsManaAbility who =>
+      (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+        (g.createEffect (.playerRule p .payLifeForColorlessAsManaAbility dur) (cause := some cause)).logMsg
+          s!"{g.playerName p} may pay 1 life to add \{C} this turn") g
     | _ => g
   | .play pr =>
     match pr with
@@ -602,6 +612,9 @@ termination_by p => sizeOf p
     | .damageCantBePrevented =>
       (g.createEffect (.gameRule .damageCantBePrevented dur) (cause := some cause)).logMsg
         "Damage can't be prevented"
+    | .cantHaveKeywords sc kws =>
+      (g.createEffect (.gameRule (.cantHaveKeywords ctx.controller sc kws) dur) (cause := some cause)).logMsg
+        s!"Matching permanents can't have {KeywordAbility.joinedAnd kws}"
     | _ => g
   | .costMod target mod _ =>
     match target, mod with
@@ -836,6 +849,22 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
         kind := .entersWithExtraCounters targetId? kind cnt
       }
       g.createEffect (.replacement rspec dur) (cause := some cause)
+  | .preventDamageCreateTokens who combatOnly tokSpec =>
+    let tokCard? := g.resolveTokenPrinted? tokSpec ctx.chosenX env.toStored
+      (controller := ctx.controller)
+    match tokCard? with
+    | none => g
+    | some tokCard =>
+      (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+        let pspec : PreventionSpec := {
+          id := { kind := .preventDamageCreateTokens, player := some p, grantor := ctx.sourceId }
+          source := ctx.sourceId
+          controller := some ctx.controller
+          affectedPlayer := p
+          kind := .preventDamageToPlayerCreateTokens p combatOnly ctx.controller tokCard
+        }
+        (g.createEffect (.prevention pspec dur) (cause := some cause)).logMsg
+          s!"Prevent all {if combatOnly then "combat " else ""}damage that would be dealt to {g.playerName p} and create tokens for each 1 damage prevented") g
   | _ => g
 
 @[noinline] private def execInstallApplyReplacement (g : Game) (env : EvalEnv) (ctx : InterpCtx)

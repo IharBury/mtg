@@ -172,6 +172,14 @@ private def parseSacrificePhrase? (raw : String) : Option (CostCountSpec × Self
   if let some rest := sl.dropPrefixLow? "another " then
     if let some sub := CardSubtype.ofOracle? rest then
       return some (.exact 1, .filter (.all #[.otherThan .this, .hasSubtype (.literal sub)]))
+  if let some rest := sl.dropPrefixLow? "x " then
+    if let some np := parseNounPhrase ("two " ++ rest) then
+      if !np.isTarget then
+        return some (.count .chosenX, .filter np.filter.pred)
+  if let some rest := sl.dropPrefixLow? "one or more " then
+    if let some np := parseNounPhrase ("two " ++ rest) then
+      if !np.isTarget then
+        return some (.oneOrMore, .filter np.filter.pred)
   if let some nWord := sl.dropSuffixLow? " permanents" then
     if let some n := parseNatWord? nWord then
       return some (.exact n, .filter .anyObject)
@@ -365,6 +373,9 @@ def parseCostItem (raw : String) : Option CostItem := Id.run do
   if let some rest := sl.dropPrefixLow? "pay " then
     if let some mc := parseManaCost? rest then
       return some (.mana mc)
+    if let some valStr := dropPrefixCI? rest "life equal to " then
+      if let some v := parseValueExpr valStr then
+        return some (.payLife v)
     if let some amtStr := dropSuffixCI? rest " life" then
       let aLow := lower amtStr
       if aLow == "any amount of" then
@@ -462,6 +473,11 @@ def parseCostItem (raw : String) : Option CostItem := Id.run do
         if let some who := who? then
           if let some amt := parseCountVal? nStr then
             return some (.havePlayerGainLife who amt)
+
+  if let some rest := sl.dropPrefixLow? "mill " then
+    if let some nStr := (dropSuffixCI? rest " cards").orElse (fun _ => dropSuffixCI? rest " card") then
+      if let some v := parseCountVal? nStr then
+        return some (.mill v)
 
   return none
 

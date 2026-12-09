@@ -179,6 +179,7 @@ def parseDestZoneWithMods? (ctx : DiscourseCtx) (raw : String) :
 
   -- Graveyard / Exile
   if low == "into your graveyard" || low == "into its owner's graveyard" ||
+      low == "to its owner's graveyard" ||
       low == "into their owners' graveyards" || low == "to your graveyard" ||
       low == "into a graveyard" || low == "into the graveyard" || low == "into their graveyard" then
     return some (.graveyard, mods, ctx')

@@ -310,7 +310,18 @@ def parseSearchLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : Na
 /-- Parse a `"put the rest ..."` / `"shuffle the rest ..."` / `"exile the rest"` sentence into `RestPlacement`. -/
 def parseRestPlacement? (raw : String) : Option RestPlacement :=
   let l := pLower (pClean raw)
-  if l.contains "back in any order" || (l.contains "top" && l.contains "any order") then some .topAnyOrder
+  let looksLikeRest :=
+    l.startsWith "put the rest" || l.startsWith "puts the rest" ||
+    l.startsWith "then put the rest" || l.startsWith "put them " ||
+    l.startsWith "put the other" || l.startsWith "put each other" ||
+    l.startsWith "put those cards" || l.startsWith "put that card" ||
+    l.startsWith "shuffle the rest" || l.startsWith "shuffles the rest" ||
+    l.startsWith "then shuffle" || l.startsWith "exile the rest" ||
+    l.startsWith "if you don't put" || l.startsWith "if you didn't put" ||
+    l.contains "the rest " || l.contains "the other cards" || l.contains "each other card" ||
+    l.contains "back in any order"
+  if !looksLikeRest then none
+  else if l.contains "back in any order" || (l.contains "top" && l.contains "any order") then some .topAnyOrder
   else if l.contains "bottom" && l.contains "random order" then some .bottomRandom
   else if l.contains "bottom" && l.contains "any order" then some .bottomAnyOrder
   else if l.contains "bottom" then some .bottomRandom

@@ -86,9 +86,16 @@ namespace PrintOracle
         if enterCountersIf.isEmpty then ""
         else
           let parts := enterCountersIf.toList.map fun (p, k, v) =>
-            let cnt := match printCountInt v with | some n => k.countersPhrase n | none => s!"{printVal ctx v} {k.oracleName} counters"
-            let pS := toOracleStr p { ctx with plural := false, capitalize := false }
-            s!" If it's {indefinite pS} {pS}, it enters with {cnt} on it."
+            if p == .anyObject then
+              let cntAdd := match printCountInt v with
+                | some 1 => s!"an additional {k.oracleName} counter"
+                | some n => s!"{englishNumber n} additional {k.oracleName} counters"
+                | none => s!"{printVal ctx v} additional {k.oracleName} counters"
+              s!" It enters with {cntAdd} on it."
+            else
+              let cnt := match printCountInt v with | some n => k.countersPhrase n | none => s!"{printVal ctx v} {k.oracleName} counters"
+              let pS := toOracleStr p { ctx with plural := false, capitalize := false }
+              s!" If it's {indefinite pS} {pS}, it enters with {cnt} on it."
           String.join parts
       s!"As this permanent enters, you may have it become a copy of {toOracleStr f { ctx with plural := false, capitalize := false }}{excS}.{ccS}{ecIfS}"
   else s!"as {ctx.selfRef} enters, you may have it enter as a copy of {toOracleStr f { ctx with capitalize := false }}"
@@ -379,7 +386,7 @@ namespace PrintOracle
       else s!"If {srcS} would deal {dmg}{recS}, it deals that much damage plus {toOracleStr add { ctx with capitalize := false }} instead."
   else s!"{if noncombat then "noncombat " else ""}damage from {toOracleStr sc { ctx with capitalize := false }} is multiplied by {mult} plus {printVal ctx add}"
 
-@[noinline] private def printReplDamage (ctx : PrintCtx) (targets : TargetSpec)
+@[noinline] private def printReplDamage (h : PrintOracleHooks) (ctx : PrintCtx) (targets : TargetSpec)
     (spec : StaticReplacementSpec) (anaphor0 : Array Nat) (isStatic : Bool) : String :=
   let fin := finishRuleClause isStatic
   match spec with
@@ -387,6 +394,10 @@ namespace PrintOracle
     printReplPreventDamage ctx targets anaphor0 isStatic s amt? srcPred? combatOnly allBut? putCtr? dealBack
   | .preventDamageToPlayer w amt? combatOnly srcPred? allBut? dealBack putSrcCtr? =>
     printReplPreventDamageToPlayer ctx isStatic w amt? combatOnly srcPred? allBut? dealBack putSrcCtr?
+  | .preventDamageCreateTokens w combatOnly tok =>
+    let dmgW := if combatOnly then "combat damage" else "damage"
+    let wS := if w == .you then "you" else toOracleStr w { ctx with capitalize := false }
+    fin s!"prevent all {dmgW} that would be dealt to {wS}. For each 1 damage prevented this way, {h.printTokenCreatePhrase tok 1 false}"
   | .redirectDamage fromRec toObj =>
     let fromS := match fromRec with
       | .player pf => if pf == PlayerFilter.you then "you" else toOracleStr pf { ctx with capitalize := false }
@@ -472,9 +483,9 @@ partial def printReplSpecCore (h : PrintOracleHooks) (ctx : PrintCtx) (targets :
   | .replaceDrawWithRevealUntil .. | .winOnEmptyLibraryDraw ..
   | .exileFoundWhileSearching .. =>
     printReplDeathTokensDraw h ctx targets spec anaphor0 isStatic
-  | .preventDamage .. | .preventDamageToPlayer .. | .redirectDamage .. | .modifyDamage ..
+  | .preventDamage .. | .preventDamageToPlayer .. | .preventDamageCreateTokens .. | .redirectDamage .. | .modifyDamage ..
   | .healOtherDamageWhenDealt .. =>
-    printReplDamage ctx targets spec anaphor0 isStatic
+    printReplDamage h ctx targets spec anaphor0 isStatic
   | .modifyCountersPut .. | .unspentManaBecomesColorless .. | .modifyLifeGain ..
   | .modifyLifeLoss .. | .modifyMill .. =>
     printReplCountersLifeMill ctx spec isStatic
@@ -672,6 +683,8 @@ private def printPermanentOp (ctx : PrintCtx) (targets : TargetSpec)
           | some n => k.countersPhrase n
           | none => s!"{printVal ctx cnt} {k.oracleName} counters"
         s!"move {cntS} from {printObjRef ctx targets fromObj anaphor0} onto {subj}"
+      | .moveAnyNumber fromObj k =>
+        s!"move any number of {k.oracleName} counters from {printObjRef ctx targets fromObj anaphor0} onto {subj}"
       | .copyFromLki fromObj =>
         s!"put counters matching {printObjRef ctx targets fromObj anaphor0}'s counters on {subj}"
       | .copyMissingKeywords fromObj =>
@@ -721,6 +734,9 @@ private def printPermanentOp (ctx : PrintCtx) (targets : TargetSpec)
       | .suspected, false => s!"{subj} is no longer suspected"
       | .monstrous, true => s!"{subj} becomes monstrous"
       | .monstrous, false => s!"{subj} is no longer monstrous"
+      | .classLevel n, _ => s!"{subj}'s level becomes {n}"
+      | .echoUnpaid, true => s!"{subj}'s echo cost becomes unpaid"
+      | .echoUnpaid, false => s!"{subj}'s echo cost is paid"
     applyCap ctx base
   | .removeFromCombat objs =>
     applyCap ctx s!"remove {printObjRef ctx targets objs anaphor0} from combat"
@@ -773,8 +789,11 @@ private def printDamageOp (ctx : PrintCtx) (targets : TargetSpec)
         match targets.slots[0]? with
         | some slot =>
           if slot.domain == .anyTarget .any then
-            let maxT := (targets.dividedDamage?.map Prod.snd).getD (max 1 targets.maxTargetCount)
-            s!" divided as you choose among {printDividedAmong maxT}"
+            if slot.count == .anyNumber then
+              " divided as you choose among any number of targets"
+            else
+              let maxT := (targets.dividedDamage?.map Prod.snd).getD (max 1 targets.maxTargetCount)
+              s!" divided as you choose among {printDividedAmong maxT}"
           else
             s!" divided as you choose among {slot.renderOracle { ctx with capitalize := false }}"
         | none =>
@@ -865,9 +884,13 @@ private def printPlayerOp (ctx : PrintCtx) (targets : TargetSpec)
         | .you => s!"draw {upToS}cards equal to the number of cards in {poss} hand"
         | p => s!"{printPlayerRef ctx targets p anaphor0} draws {upToS}cards equal to the number of cards in {poss} hand"
       | _ =>
-        let cardsS := match printCountInt amt with
+        let cardsS0 := match printCountInt amt with
           | some n => cardPhrase n
           | none => s!"{printVal ctx amt} cards"
+        let cardsS :=
+          match who with
+          | .target _ => cardsS0.replace "target player" "that player" |>.replace "target opponent" "that opponent"
+          | _ => cardsS0
         match who with
         | .you => s!"draw {upToS}{cardsS}"
         | p => s!"{printPlayerRef ctx targets p anaphor0} draws {upToS}{cardsS}"
@@ -920,7 +943,12 @@ private def printPlayerOp (ctx : PrintCtx) (targets : TargetSpec)
       | p => s!"{printPlayerRef ctx targets p anaphor0} shuffles"
     applyCap ctx base
   | .addMana who mp =>
-    let rawS := mp.toOracleSentence ctx
+    let rawS0 := mp.toOracleSentence ctx
+    let rawS :=
+      match targets.slots[0]?.map (·.domain) with
+      | some (.player .opponent) =>
+        rawS0.replace "target player's" "target opponent's" |>.replace "target player" "target opponent"
+      | _ => rawS0
     let noDot := if rawS.endsWith "." then (rawS.dropEnd 1).copy else rawS
     if who == .you then
       if !ctx.capitalize && noDot.startsWith "Add " then "add " ++ (noDot.drop 4).copy
@@ -1091,7 +1119,7 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
         s!". If {indefinite pStr} {pStr} spell is countered this way, put it onto the battlefield under your control instead of into its owner's graveyard"
       | none => ""
     applyCap ctx s!"counter {printObjRef ctx targets objs anaphor0}{exS}{castS}{bfS}"
-  | .copyStackObject objs copies mayRetarget copier? chooseOne nonlegendary enterMods? =>
+  | .copyStackObject objs copies mayRetarget copier? chooseOne nonlegendary enterMods? forEachOther? allowAbility =>
     let subj :=
       if chooseOne then
         match objs with
@@ -1099,9 +1127,19 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
         | _ => printObjRef ctx targets objs anaphor0
       else
         match objs with
-        | .triggerSubject => "that spell"
+        | .triggerSubject => if allowAbility then "that spell or ability" else "that spell"
         | .linkedExile src => s!"the card exiled with {printObjRef ctx targets src anaphor0}"
         | _ => printObjRef ctx targets objs anaphor0
+    if let some f := forEachOther? then
+      let fS := toOracleStr f { ctx with plural := false, capitalize := false }
+      let whoS := match copier? with
+        | some copier =>
+          let copierS := printPlayerRef ctx targets copier anaphor0
+          let verb := if copier == PlayerExpr.you then "copy" else "copies"
+          s!"{copierS} {verb}"
+        | none => "copy"
+      applyCap ctx s!"{whoS} {subj} for each {fS} that the spell could target. Each copy targets a different one of those permanents"
+    else
     let cntS := match printCountInt copies with
       | some 1 => ""
       | some n => s!" {englishNumber n} times"
@@ -1132,8 +1170,11 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
     applyCap ctx s!"{mayS}choose new targets for {printObjRef ctx targets objs anaphor0}"
   | .mayCastOrPlay objs perm =>
     applyCap ctx (printGrantPlayPerm ctx targets (printObjRef ctx targets objs anaphor0) perm anaphor0)
-  | .setChosenX _ v =>
-    applyCap ctx s!"have the value of X become {printVal ctx v}"
+  | .setChosenX objs v =>
+    if v == .binary .mul (.const 2) (.spellChosenX objs) then
+      applyCap ctx "double the value of X"
+    else
+      applyCap ctx s!"have the value of X become {printVal ctx v}"
   | .demonstrateCopy objs =>
     applyCap ctx s!"demonstrate copy {printObjRef ctx targets objs anaphor0}"
   | .createNamedCopyAndMayCast opts =>
@@ -1157,7 +1198,9 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
     s!"{if isPlural then "get" else "gets"} {printSignedValExpr ctx p}/{printSignedValExpr ctx t}"
   | .doublePT => "double power and toughness"
   | .switchPT => "switch power and toughness"
-  | .grantKeywords ks => s!"{if isPlural then "gain" else "gains"} {KeywordAbility.joinedAnd ks}"
+  | .grantKeywords ks keepAura =>
+    let auraS := if keepAura then ". This effect doesn't remove this Aura" else ""
+    s!"{if isPlural then "gain" else "gains"} {KeywordAbility.joinedAnd ks}{auraS}"
   | .loseKeywords ks => s!"{if isPlural then "lose" else "loses"} {KeywordAbility.joinedAnd ks}"
   | .grantActivated abs =>
     let parts := abs.toList.map fun ab =>
@@ -1796,6 +1839,14 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
           let failS := recPrint { ctx with capitalize := false } targets onFail seen1
           some s!"{a}. If that player can't, {failS}"
         else none
+      | .optional .you none (.player (.searchLibrary sp1)) .noop 1,
+        .bind v2 (.ifCond c2 (.optional .you none (.player (.searchLibrary sp2)) .noop 1) .noop)
+          (.ifCond (.any #[.stepSucceeded v1', .stepSucceeded v2']) (.player (.shuffle .you)) .noop) =>
+        if sp1 == sp2 && v == v1' && v2 == v2' && !sp1.shuffle then
+          let cS := toOracleStr c2 { ctx with capitalize := false }
+          let sS := printSearchLibrary { ctx with capitalize := false } targets sp1 anaphor0
+          some s!"you may {sS}. Then if {cS}, repeat this process once. If you search your library this way, shuffle"
+        else none
       | _, _ => none
     match revealChooseMove? with
     | some s => applyCap ctx s
@@ -1881,10 +1932,13 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
     let stepS := recPrint { ctx with capitalize := false } targets step anaphor0
     let condS := toOracleStr cond { ctx with capitalize := false }
     applyCap ctx s!"{stepS}. If {condS}, repeat this process"
-  | .councilsDilemma optA optB _ onA onB =>
+  | .councilsDilemma optA optB _ onA onB batched =>
     let aS := recPrint { ctx with capitalize := false } targets onA anaphor0
     let bS := recPrint { ctx with capitalize := false } targets onB anaphor0
-    applyCap ctx s!"starting with you, each player votes for {optA} or {optB}. For each {optA} vote, {aS}. For each {optB} vote, {bS}"
+    if batched then
+      applyCap ctx s!"starting with you, each player votes for {optA} or {optB}. For {optA} votes, {aS}. For {optB} votes, {bS}"
+    else
+      applyCap ctx s!"starting with you, each player votes for {optA} or {optB}. For each {optA} vote, {aS}. For each {optB} vote, {bS}"
   | .moveZone objs dest verb mods =>
     printMoveZone ctx targets objs dest verb mods anaphor0
   | .create op => printCreateOp h ctx targets op anaphor0

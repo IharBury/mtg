@@ -200,8 +200,8 @@ def proposalCostPromptStillPayable (g : Game) (caster : PlayerId) (p : Pending) 
                         !g.loyaltyActivatedThisTurn src.id &&
                         (k ≥ 0 || (src.status.loyaltyCounters : Int) ≥ -k))
             q == caster && loyaltyOk && !(g.sacrificeCreatureOrArtifactChoices caster sid).isEmpty
-          | .discardCard =>
-            q == caster && !(g.discardableHandIds caster).isEmpty
+          | .discardCard filter? =>
+            q == caster && !(g.discardableHandIdsMatching caster filter?).isEmpty
           | .beholdQuality quality _ =>
             q == caster && !(g.beholdQualityCandidates caster quality).isEmpty
           | .delve _ =>
@@ -271,10 +271,14 @@ def finalizeSpellProposalCoreWith (g : Game) (drain : TrampolineDrain)
     let g := g.changes #[.pending (.resolutionChoice prop.caster (.payProposalCost excludeId .sacrificeArtifactOrCreature)), .consecutivePasses 0]
     return g.logMsg s!"{g.playerName prop.caster} must sacrifice an artifact or creature"
   else if prop.needsDiscardCard then
-    if (g.discardableHandIds prop.caster).isEmpty then
+    if (g.discardableHandIdsMatching prop.caster prop.discardCardPred?).isEmpty then
       return (← g.reverseProposedSpell?With drain (resumeContinuation := true))
-    let g := g.changes #[.pending (.resolutionChoice prop.caster (.payProposalCost prop.spellId .discardCard)), .consecutivePasses 0]
-    return g.logMsg s!"{g.playerName prop.caster} must discard a card"
+    let g := g.changes #[.pending (.resolutionChoice prop.caster (.payProposalCost prop.spellId (.discardCard prop.discardCardPred?))), .consecutivePasses 0]
+    let what :=
+      match prop.discardCardPred? with
+      | some (.hasType .land) => "a land card"
+      | _ => "a card"
+    return g.logMsg s!"{g.playerName prop.caster} must discard {what}"
   else if prop.kind == .turnFaceUp then
     if !(g.stillInGame prop.caster &&
         (g.findObject? prop.spellId).any (fun o =>
@@ -1178,6 +1182,9 @@ private def ProposalStage.rank : ProposalStage → Nat
   else if g.proposalCanChooseWebSlinging prop then
     openP (.chooseAlternativeCast p .webSlinging)
       s!"{pName} may cast the spell for its web-slinging cost (CR 702.188a / 601.2b)"
+  else if g.proposalCanChooseBestow prop then
+    openP (.chooseAlternativeCast p .bestow)
+      s!"{pName} may cast the spell for its bestow cost (CR 702.103a / 601.2b)"
   else if !prop.additionalSacrificeAnnounced &&
       (match optionalSacrificeAnyPred? face with
        | some pred =>
@@ -1452,6 +1459,9 @@ structure SpellProposalSpec where
   beamMeUpCreature : Option ObjectId := none
   beamMeUpCost : Option ManaCost := none
   needsDiscardCard : Bool := false
+  discardCardPred? : Option ObjectPred := none
+  staticGyOnceSourceId? : Option ObjectId := none
+  grantDieExileGainLife? : Option Nat := none
   alternativeCost : Bool := false
   payLifeWhenPerm : Bool := true
   extraChanges : Array EngineChange := #[]
@@ -1486,6 +1496,14 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
     let g :=
       if spec.exileInstantSorceryInstead && fromGy then
         g.createEffect (.exileInstantSorceryInstead newId)
+      else g
+    let g :=
+      if spec.origPerm.any (·.bottomOfLibraryOnGraveyard) then
+        g.createEffect (.replacement {
+          id := { kind := .bottomOfLibraryInsteadOfGraveyard, object := some newId }
+          source := some newId
+          kind := .bottomOfLibraryInsteadOfGraveyard newId
+        } (.whileInZone newId .stack)) (cause := spec.moveCause)
       else g
     let g :=
       if !spec.resolutionCast then
@@ -1545,6 +1563,9 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
       origPerm := spec.origPerm
       needsSacrificeOther := needsSacrifice
       needsDiscardCard := spec.needsDiscardCard
+      discardCardPred? := spec.discardCardPred?
+      staticGyOnceSourceId? := spec.staticGyOnceSourceId?
+      grantDieExileGainLife? := spec.grantDieExileGainLife?
       chosenAltCast := spec.chosenAltCast
       altCostAnnounced := spec.altCostAnnounced
       altCostSpec? := spec.altCostSpec?
@@ -1854,7 +1875,7 @@ def payAndFinishProposedSpellWith (g : Game) (drain : TrampolineDrain)
     let excludeId := prop.sourceId.getD prop.spellId
     if (gSneak.sacrificeCreatureOrArtifactChoices prop.caster excludeId).isEmpty then
       return (← doReverse)
-  if prop.needsDiscardCard && (gSneak.discardableHandIds prop.caster).isEmpty then
+  if prop.needsDiscardCard && (gSneak.discardableHandIdsMatching prop.caster prop.discardCardPred?).isEmpty then
     return (← doReverse)
   if prop.teamworkPaid && !prop.teamworkCreatures.isEmpty then
     let need? :=

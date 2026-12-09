@@ -206,6 +206,10 @@ def applyLayer6Removal (trackKw isOnBf : Bool) (rem : AbilityRemoval)
   let nextGranted :=
     if e.setsGrantedIdx then base.activeGrantedIdx.push e.idx else base.activeGrantedIdx
   let nextEnch := e.enchantRestrictionOverride?.orElse (fun _ => base.enchantRestrictionOverride?)
+  let nextKeepProt :=
+    match e.keepProtSrc? with
+    | some pair => base.keepProtectionSourceAuras.push pair
+    | none => base.keepProtectionSourceAuras
   let addedStatics : Array (StaticAbility × (Nat × Nat)) :=
     if mode == .keywords || e.addStaticsRaw.isEmpty then #[]
     else e.addStaticsRaw.map (·, staticTsOf e)
@@ -214,14 +218,16 @@ def applyLayer6Removal (trackKw isOnBf : Bool) (rem : AbilityRemoval)
       activeGrantedIdx := nextGranted
       kw := KeywordAbility.merge base.kw e.addKw
       activated := base.activated ++ e.addActivated
-      enchantRestrictionOverride? := nextEnch }
+      enchantRestrictionOverride? := nextEnch
+      keepProtectionSourceAuras := nextKeepProt }
   else if mode == .statics then
     { retainsBase := base.retainsBase
       activeGrantedIdx := nextGranted
       kw := if trackKw then KeywordAbility.merge base.kw e.addKw else base.kw
       staticsWithTs := base.staticsWithTs ++ addedStatics
       activated := if trackKw then base.activated ++ e.addActivated else base.activated
-      enchantRestrictionOverride? := nextEnch }
+      enchantRestrictionOverride? := nextEnch
+      keepProtectionSourceAuras := nextKeepProt }
   else
     let nextTrigEnvs : Array (Array (VarId × StepOutcome)) :=
       if base.triggerEnvs.isEmpty && e.addTriggerEnvs.isEmpty then #[]
@@ -245,7 +251,8 @@ def applyLayer6Removal (trackKw isOnBf : Bool) (rem : AbilityRemoval)
       manaGrants := pushUniqMana base.manaGrants e.addMana
       lanternGrant := base.lanternGrant || e.addLantern
       colorlessGrant := base.colorlessGrant || e.addColorlessGrant
-      enchantRestrictionOverride? := nextEnch }
+      enchantRestrictionOverride? := nextEnch
+      keepProtectionSourceAuras := nextKeepProt }
 
 @[noinline] private def resolveGrantedProtectionKw (g : Game) (eid : EffectId)
     (d : EffectDuration) (kws : Array KeywordAbility) : Array KeywordAbility :=
@@ -282,9 +289,92 @@ def applyLayer6Removal (trackKw isOnBf : Bool) (rem : AbilityRemoval)
       | _ => ms
     | none => ms) #[]
 
-@[noinline] def finalizeLayer6State (mode : Layer6Mode) (trackKw : Bool)
+/-- Build a `ContinuousModification` granting all printed abilities following `Backup`
+(CR 702.165a; only printed abilities per CR 702.165c). -/
+private def backupGrantedMod (abs : Array GrantedAbility) : ContinuousModification :=
+  let kws := abs.filterMap fun | .keyword k => some k | _ => none
+  let acts := abs.filterMap fun | .activated a => some a | _ => none
+  let trigs := abs.filterMap fun | .triggered t => some t | _ => none
+  let stats := abs.filterMap fun | .static s => some s | _ => none
+  let mods : Array ContinuousModification := #[]
+  let mods := if kws.isEmpty then mods else mods.push (.grantKeywords kws)
+  let mods := if acts.isEmpty then mods else mods.push (.grantActivated acts)
+  let mods := if trigs.isEmpty then mods else mods.push (.grantTriggered trigs)
+  let mods := if stats.isEmpty then mods else mods.push (.grantStatic stats)
+  match mods.toList with
+  | [] => .all #[]
+  | [m] => m
+  | _ => .all mods
+
+/-- Synthesize CR 702.165a Backup ETB triggered abilities for each `.backup n` keyword on `o`. -/
+private def backupTriggersFor (bc : CardDef) (oTcs : Array TextChange)
+    (ks : Array KeywordAbility) : Array TriggeredAbility :=
+  let counts := ks.filterMap fun | .backup n => some n | _ => none
+  if counts.isEmpty then #[]
+  else
+    let rawFollow := bc.backupFollowingAbilities
+    let follow :=
+      if oTcs.isEmpty then rawFollow
+      else rawFollow.map (HasTextChange.applyTextChanges oTcs)
+    let grantInstr : Instruction :=
+      if follow.isEmpty then .noop
+      else
+        .ifCond (.exists (.filter (.target 0) (.otherThan .this)))
+          (.installEffect (.applyContinuous .untilEndOfTurn (.target 0) (backupGrantedMod follow)))
+          .noop
+    counts.map fun n => {
+      word := .when
+      pattern := .thisEnters
+      effect := {
+        targets := TargetSpec.single { domain := .object .battlefield (.hasType .creature) }
+        body := .seq #[
+          .permanent (.modifyCounters (.put .plusOnePlusOne (.const n)) (.target 0)),
+          grantInstr
+        ]
+      }
+    }
+
+/-- Keywords forbidden on `o` by active `GameRule.cantHaveKeywords` or battlefield static
+`StaticGameRule.cantHaveKeywords` rules (CR 101.2 / 613.1f, e.g. Arcane Lighthouse). -/
+private def cantHaveForbiddenKeywords (g : Game) (o : GameObject) : Array KeywordAbility := Id.run do
+  if !o.isOnBattlefield then return #[]
+  let mut out : Array KeywordAbility := #[]
+  for (_, s) in g.activeEffects do
+    match s with
+    | .gameRule (.cantHaveKeywords ctrl sc kws) d =>
+      if !kws.isEmpty && g.durationActive d then
+        let dummySrc : GameObject :=
+          { (default : GameObject) with id := noSourceSentinelId, owner := ctrl, controller := some ctrl }
+        if g.matchesStaticScopeL5 dummySrc ctrl o sc then
+          out := out ++ kws
+    | _ => pure ()
+  for src in g.battlefield do
+    if !src.status.faceDown then
+      let srcBc := if g.layerSummary.hasCopy then g.baseCard src else src.printed
+      if !srcBc.staticAbilities.isEmpty then
+        let srcCtrl := (g.controllerOf src).getD src.owner
+        for ab in srcBc.staticAbilities do
+          match ab with
+          | .ruleModifying cond? rule =>
+            for r in rule.flatten do
+              match r with
+              | .game (.cantHaveKeywords sc kws) =>
+                if !kws.isEmpty && cond?.all (fun c => g.evalStaticCondL5 src srcCtrl c) &&
+                    g.matchesStaticScopeL5 src srcCtrl o sc then
+                  out := out ++ kws
+              | _ => pure ()
+          | _ => pure ()
+  return out
+
+@[noinline] def finalizeLayer6State (g : Game) (mode : Layer6Mode) (trackKw : Bool)
     (o : GameObject) (bc : CardDef) (oTcs : Array TextChange)
     (intrinsicLandMana : Array ActivatedAbility) (st : Layer6State) : Layer6State :=
+  let st :=
+    if trackKw && o.isOnBattlefield && !st.kw.isEmpty then
+      let forbidden := cantHaveForbiddenKeywords g o
+      if forbidden.isEmpty then st
+      else applyLayer6Removal true true (.loseKeywords forbidden) st
+    else st
   if mode == .statics && !trackKw then st
   else if mode != .full then
     let kwEq :=
@@ -311,7 +401,7 @@ def applyLayer6Removal (trackKw isOnBf : Bool) (rem : AbilityRemoval)
       if st.kw.any (fun | .impending .. => true | _ => false) then
         #[TriggeredAbility.impendingEndStep]
       else #[]
-    let kwTrigs := expandedKeywordTriggers st.kw
+    let kwTrigs := expandedKeywordTriggers st.kw ++ backupTriggersFor bc oTcs st.kw
     let baseOwnAct : Array ActivatedAbility :=
       if !st.retainsBase || bc.activatedAbilities.isEmpty then #[]
       else if oTcs.isEmpty then bc.activatedAbilities
@@ -600,6 +690,7 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
           addMana := d.addMana
           addLantern := d.addLantern
           enchantRestrictionOverride? := d.enchantRestrictionOverride?
+          keepProtSrc? := d.keepProtSrc?
         })
         match depth with
         | 0 => pending
@@ -783,6 +874,8 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
                   addStaticsRaw := if keepStatics then grantedStatics else #[]
                   addActivated := addAct
                   enchantRestrictionOverride? := add.enchantRestrictionOverride?
+                  keepProtSrc? := add.keepSourceAuraId?.map fun aid =>
+                    (aid, addKw.filter fun | .protection _ => true | _ => false)
                 })
             else
               let grantedTrigs := add.triggeredAbilities
@@ -809,6 +902,8 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
                   addIronFist := add.ironFistTapGrants
                   addMana := addManaFromAct
                   enchantRestrictionOverride? := add.enchantRestrictionOverride?
+                  keepProtSrc? := add.keepSourceAuraId?.map fun aid =>
+                    (aid, addKw.filter fun | .protection _ => true | _ => false)
                 })
             if let some gi := grantIdx? then
               for dl in grantedDeltas do
@@ -837,7 +932,7 @@ def evalLayer6FromPrepared (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode)
     (baseTsThunk : Unit → Nat × Nat) (prep : Layer6Prepared) : Layer6State :=
   let initState := mkLayer6InitState mode prep.trackKw o bc prep.oTcs prep.intrinsicLandMana
     prep.mappedOwnStatics prep.isMaskedOrStripped initBaseTs
-  let finalize := finalizeLayer6State mode prep.trackKw o bc prep.oTcs prep.intrinsicLandMana
+  let finalize := finalizeLayer6State g mode prep.trackKw o bc prep.oTcs prep.intrinsicLandMana
   let entryApplies := layer6EntryApplies g o prep.oIsCreature prep.l4Subtypes
   let mkResolveTs (objTs : Nat × Nat) : L6TsSource → Nat × Nat :=
     resolveL6Ts g o objTs (baseTsThunk ())

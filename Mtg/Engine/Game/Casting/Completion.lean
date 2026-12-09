@@ -424,6 +424,20 @@ def finishActivationExtraCostsWith (g : Game) (drain : TrampolineDrain) (p : Pla
     | none => return abortMissingSource g
   g := (← g.payLifeCost p payLife (forObject := forObject))
   if let some a := ab then
+    let millReq : Nat := a.cost.items.foldl (fun acc item =>
+      match item with
+      | .mill v => acc + (EvalExpr.evalValue g { controller := p, sourceId := some sourceId, chosenX } v).toNat
+      | _ => acc) 0
+    if millReq > 0 then
+      if ((g.findPlayer? p).map (·.library.size)).getD 0 < millReq then
+        throw s!"{g.playerName p} doesn't have {millReq} card(s) in library to mill (CR 701.17b)"
+      for _ in [0:millReq] do
+        if let some topId := (g.findPlayer? p).bind (·.library.back?) then
+          let (g', _) := g.move topId (.graveyard p) none
+            (verb := some .mill) (actor := some p)
+            (cause := some (.costPayment .mill p forObject))
+          g := g'
+      g := g.logMsg s!"{g.playerName p} mills {millReq} card(s) as a cost"
     let plan := g.sourceCounterPlanForAbility sourceId forObject a chosenX removePlusOnes sinceIdx
     if plan.hasAny then
       match g.paySourceCounterSteps p sourceId forObject plan with
@@ -602,9 +616,26 @@ def becomeCastWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (spell : 
   else
     let grantSuspendHaste :=
       g.proposedSpell.any (fun prop => prop.spellId == spell.id && prop.grantHasteWhileControlled)
+    let staticGyOnceSrc? :=
+      g.proposedSpell.bind (fun prop => if prop.spellId == spell.id then prop.staticGyOnceSourceId? else none)
+    let grantDieExileGainLife? :=
+      g.proposedSpell.bind (fun prop => if prop.spellId == spell.id then prop.grantDieExileGainLife? else none)
     let clearProp := if g.proposedSpell.isSome then #[EngineChange.proposedSpell none] else #[]
     let clearCkpt := if g.hasProposalScope then #[EngineChange.clearProposalScope] else #[]
     let g := g.changes (clearProp ++ clearCkpt ++ #[EngineChange.castingFromTop false])
+    let g :=
+      match staticGyOnceSrc? with
+      | some srcId => g.record (GameEvent.optionalOnceActed g.turnNumber p srcId)
+      | none => g
+    let g :=
+      match grantDieExileGainLife? with
+      | some lifeGain =>
+        g.createEffect
+          (.layered (.objects #[spell.id])
+            (.abilities { triggeredAbilities := #[serraParagonDieTrigger lifeGain] } .none)
+            (.whileInZone spell.id .stack))
+          (cause := some (.gameRule .spellCast))
+      | none => g
     let g :=
       if grantSuspendHaste && g.isCreature spell then
         g.createEffect
@@ -642,6 +673,25 @@ def becomeCastWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (spell : 
         | none => g
       else g
     let g := g.putCastTriggersOnStack p spell
+    -- Study Hall: "When you spend this mana to cast your commander, scry X, where X is
+    -- the number of times it's been cast from the command zone this game" (CR 603.7 / 903.8).
+    let g :=
+      if spell.isCommander && spell.owner == p then
+        let studyUnits := GameEvent.riderManaUnitCountSpentOn g.events spell.id .onCommanderCastScryCount
+        let cmdCasts := GameEvent.commanderCastCountFromCommand g.events p
+        if studyUnits > 0 && cmdCasts > 0 then
+          let scryAb : TriggeredAbility :=
+            { word := .when
+              pattern := .castSpell .you .anyObject
+              effect := { body := .player (.scry .you (.const cmdCasts)) } }
+          let fakeSrc : GameObject :=
+            { id := noSourceSentinelId, owner := p, controller := some p, zone := .battlefield,
+              printed := { name := "Study Hall" } }
+          (List.range studyUnits).foldl (fun g _ =>
+            g.putTriggeredAbilityOnStack p fakeSrc scryAb "triggered ability"
+              (eventCause := some (.gameRule .triggeredAbility))) g
+        else g
+      else g
     let liveCmds := g.objects.filter (fun o => o.owner == p && o.isCommander)
     let cmdTypes :=
       if !liveCmds.isEmpty then

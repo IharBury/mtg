@@ -116,6 +116,17 @@ partial def parsePlayerWithCtx (ctx : DiscourseCtx) (raw : String) : Option (Pla
     return some (.controllerOf (.target (ctx.lastTargetSlot?.getD 0)), ctx)
   if l == "target's owner" then
     return some (.ownerOf (.target (ctx.lastTargetSlot?.getD 0)), ctx)
+  if l == "that attacking player" || l == "the attacking player" then
+    return some (.controllerOf .triggerSubject, ctx)
+  if l == "the exiled card's owner" || l == "a card exiled with this permanent's owner" ||
+      l == "cards exiled with this permanent's owner" then
+    return some (.ownerOf (.linkedExile .this), ctx)
+  if let some objRaw := sl.dropSuffixLow? "'s controller" then
+    if let some obj := ctx.resolveObjectAnaphor? objRaw then
+      return some (.controllerOf obj, ctx)
+  if let some objRaw := sl.dropSuffixLow? "'s owner" then
+    if let some obj := ctx.resolveObjectAnaphor? objRaw then
+      return some (.ownerOf obj, ctx)
   if let some p := ctx.resolvePlayerAnaphor? s then
     return some (p, ctx)
   if let some p := parsePlayerExpr? s then
@@ -248,7 +259,7 @@ private def remapZoneSetTarget0 (idx : Nat) (zs : ZoneSetSpec) : ZoneSetSpec :=
        l == "objects linked with it") then
     return some (.linkedObjects .this, ctx)
   -- Explicit linked exile (`"a card exiled with this permanent"`, `"a creature card exiled with it"`, `"cards exiled with this permanent"`)
-  if !l.contains " matching " && (l.contains "exiled with this" || sl.endsWithLow "exiled with it") then
+  if !l.contains " matching " && !l.contains "target " && (l.contains "exiled with this" || sl.endsWithLow "exiled with it") then
     let pre? := (sl.splitFirstLow? " exiled with ").map Prod.fst
     match pre? with
     | some pre =>
@@ -318,8 +329,26 @@ private def remapZoneSetTarget0 (idx : Nat) (zs : ZoneSetSpec) : ZoneSetSpec :=
     return some (.convokedByThis, ctx)
   if l == "the sacrificed creature" || l == "the sacrificed permanent" || l == "the sacrificed artifact" ||
       l == "the exiled cards that weren't cast this way" || l == "cards exiled this way" ||
-      l == "all cards exiled this way" || l == "permanent exiled this way" || l == "card exiled this way" then
+      l == "all cards exiled this way" || l == "permanent exiled this way" || l == "card exiled this way" ||
+      l == "creature exiled this way" || l == "creatures exiled this way" then
     return some (.stepObjects (ctx.lastActionVar?.getD ⟨0⟩), ctx)
+  if let some preWay := (sl.dropSuffixLow? " that was destroyed this way").orElse fun _ =>
+      (sl.dropSuffixLow? " that were destroyed this way").orElse fun _ =>
+      (sl.dropSuffixLow? " that was exiled this way").orElse fun _ =>
+      (sl.dropSuffixLow? " that were exiled this way").orElse fun _ =>
+      (sl.dropSuffixLow? " that was milled this way").orElse fun _ =>
+      sl.dropSuffixLow? " that were milled this way" then
+    if let some np := parseNounPhrase preWay then
+      let v := ctx.lastActionVar?.getD ⟨0⟩
+      return some (.filter (.stepObjects v) np.filter.pred, ctx)
+  if let some preAmong := sl.dropSuffixLow? " from among those cards" then
+    if let some np := parseNounPhrase preAmong then
+      let pred := match np.filter.pred with
+        | .isKind .card => .anyObject
+        | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+        | p => p
+      let base := match ctx.lastActionVar? with | some v => ObjectExpr.stepObjects v | none => .triggerSubject
+      return some (if pred == .anyObject then base else .filter base pred, ctx)
   if l == "each chosen creature" || l == "each chosen permanent" || l == "those chosen cards" then
     let expr := ctx.lastSubject?.getD (if ctx.slots.size > 0 then .target (ctx.lastTargetSlot?.getD 0) else .allTargets)
     return some (expr, ctx)
@@ -360,7 +389,7 @@ private def remapZoneSetTarget0 (idx : Nat) (zs : ZoneSetSpec) : ZoneSetSpec :=
         | some s => match s.domain with | .player _ => false | _ => true
         | none => false
       let (slot, otherDistinct) : TargetSlot × Bool :=
-        if prevIsObjectSlot then
+        if prevIsObjectSlot && !l.contains "other than this" then
           match slot0.domain with
           | .object zs (.all ps) =>
             if ps.contains (.otherThan .this) then

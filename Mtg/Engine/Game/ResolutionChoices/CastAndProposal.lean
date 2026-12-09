@@ -776,10 +776,11 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
     let clearPending : Array EngineChange := if paused then #[] else #[.pending .none]
     if let some prop := g.proposedSpell then
       if prop.needsDiscardCard then
-        if !paused && (g.discardableHandIds prop.caster).isEmpty then
+        if !paused && (g.discardableHandIdsMatching prop.caster prop.discardCardPred?).isEmpty then
           return (← g.reverseProposedSpell? (resumeContinuation := true))
-        let nextP := Pending.resolutionChoice prop.caster (.payProposalCost prop.spellId .discardCard)
-        let prompt := s!"{g.playerName prop.caster} must discard a card"
+        let nextP := Pending.resolutionChoice prop.caster (.payProposalCost prop.spellId (.discardCard prop.discardCardPred?))
+        let what := match prop.discardCardPred? with | some (.hasType .land) => "a land card" | _ => "a card"
+        let prompt := s!"{g.playerName prop.caster} must discard {what}"
         if paused then
           return (g.change (.consecutivePasses 0)).chainWork
             (.restorePending nextP (promptLog := some prompt))
@@ -826,12 +827,16 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
   | _ => throw "Choose an artifact or creature to sacrifice"
 
 @[noinline] private def answerPayProposalDiscard (gPre g : Game) (p : PlayerId)
-    (answer : ChoiceAnswer) : Except String Game := do
+    (filter? : Option ObjectPred) (answer : ChoiceAnswer) : Except String Game := do
   match answer with
   | .discard id | .objects #[id] =>
     let some prop := gPre.proposedSpell | throw "No spell is waiting for an additional cost"
     if !gPre.proposalCostPromptStillPayable p gPre.pending then
       return (← gPre.reverseProposedSpell? (resumeContinuation := true))
+    if let some pred := filter? then
+      let some card := gPre.findObject? id | throw "no such card"
+      if !EvalExpr.evalObjectPred gPre { controller := p } (.live card) pred then
+        throw s!"{gPre.name card} cannot be discarded for this cost"
     let isResCast := prop.resolutionCast
     let g ← g.withProposalActionM .costAction fun g => do
       let (g, _) ← g.discardPendingCard p p id
@@ -857,7 +862,7 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
       return g.resumeAfterBecomeCast
   | .decline =>
     if (gPre.proposedSpell.isNone || gPre.proposalCostPromptStillPayable p gPre.pending) &&
-        !(gPre.discardableHandIds p).isEmpty then
+        !(gPre.discardableHandIdsMatching p filter?).isEmpty then
       throw "You must discard a card"
     gPre.reverseProposedSpell? (resumeContinuation := true)
   | _ => throw "Choose a card to discard"
@@ -945,7 +950,7 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
     Except String Game := do
   match kind with
   | .sacrificeArtifactOrCreature => answerPayProposalSacrifice gPre g p sourceId answer
-  | .discardCard => answerPayProposalDiscard gPre g p answer
+  | .discardCard filter? => answerPayProposalDiscard gPre g p filter? answer
   | .delve maxCards => answerPayProposalDelve gPre g p maxCards answer
   | .beholdQuality .. | .havePlayerGainLife .. =>
     answerPayProposalBeholdAndGainLife gPre g p kind answer
@@ -967,7 +972,7 @@ def answerPayProposalCost (gPre g : Game) (p : PlayerId)
     answerPayProposalCrew gPre g p sourceId abilityId n answer
   | .zemoBoastExile .. | .teamworkCreatures .. =>
     answerPayProposalZemoAndTeamwork gPre g p sourceId kind answer
-  | .sacrificeArtifactOrCreature | .discardCard | .beholdQuality ..
+  | .sacrificeArtifactOrCreature | .discardCard _ | .beholdQuality ..
   | .delve .. | .havePlayerGainLife .. =>
     answerPayProposalSacDiscardBehold gPre g p sourceId kind answer
 

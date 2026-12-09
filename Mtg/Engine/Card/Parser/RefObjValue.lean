@@ -207,6 +207,9 @@ private def stepWayCountSuffixes : Array String := #[
       if l == "target's mana value" then .target (ctx.lastTargetSlot?.getD 0)
       else statObjFor (l != "its mana value")
     return some (.objectStat .manaValue obj)
+  if l == "the mana value of the exiled card" || l == "cards exiled with this permanent's mana value" ||
+      l == "a card exiled with this permanent's mana value" then
+    return some (.objectStat .manaValue (.linkedExile .this))
   if let some objRaw := sl.dropSuffixLow? "'s mana value" then
     if let some (obj, _) := parseObjWithCtx ctx objRaw then
       return some (.objectStat .manaValue obj)
@@ -236,8 +239,23 @@ private def stepWayCountSuffixes : Array String := #[
   if let some sm := ctx.resolveStepMetric? s then
     return some sm
   if l == "x" then return some .chosenX
-  if l == "that many" || l == "that much" || l == "that amount" then
+  if l == "that many" || l == "that much" || l == "that amount" ||
+      l == "the damage dealt" || l == "the amount of damage dealt" ||
+      l == "the amount of damage this creature dealt to that player" ||
+      l == "the amount of damage this permanent dealt to that player" then
+    if l == "the damage dealt" || l == "the amount of damage dealt" ||
+        l.startsWith "the amount of damage this " then
+      return some .eventAmount
     return some (match ctx.lastActionVar? with | some v => .stepMetric .movedCount v | none => .eventAmount)
+  if let some rest := (sl.dropPrefixLow? "the number of times ").orElse
+      (fun _ => (sl.dropPrefixLow? "an additional card for each time ").orElse
+        (fun _ => sl.dropPrefixLow? "for each time ")) then
+    if let some whoPre := (dropSuffixCI? rest " cast their commander from the command zone this game").orElse
+        (fun _ => (dropSuffixCI? rest "'ve cast a commander from the command zone this game").orElse
+          (fun _ => (dropSuffixCI? rest " cast a commander from the command zone this game").orElse
+            (fun _ => dropSuffixCI? rest "'ve cast your commander from the command zone this game"))) then
+      if let some (who, _) := parsePlayerWithCtx ctx whoPre then
+        return some (.playerMetric .commanderCastCount who)
   if l == "that card's power" then
     match ctx.lastActionVar? with
     | some v => return some (.stepMetric .sumPower v)
@@ -250,7 +268,9 @@ private def stepWayCountSuffixes : Array String := #[
   if l == "the total power of those exiled cards" then
     let obj := match ctx.lastActionVar? with | some v => .stepObjects v | none => .costPaidObjects
     return some (.aggregate .sum (.stat .power) obj)
-  if l == "the total mana value of those objects" || l == "the total mana value of those cards" then
+  if l == "the total mana value of those objects" || l == "the total mana value of those cards" ||
+      l == "the total mana value of the cards exiled this way" || l == "the total mana value of cards exiled this way" ||
+      l == "the total mana value of the cards milled this way" || l == "the total mana value of cards milled this way" then
     let obj := match ctx.lastActionVar? with | some v => .stepObjects v | none => .triggerSubject
     return some (.aggregate .sum (.stat .manaValue) obj)
   if l == "the total mana value of other spells you've cast this turn" then

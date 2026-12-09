@@ -251,7 +251,8 @@ theorem id_mapStaticPlayRule (r : StaticPlayRule) :
   cases r <;> simp [mapStaticPlayRule, ExprTransform.id_mapPlayerFilter,
     ExprTransform.id_mapObjectPred, option_map_id_of ExprTransform.id_mapPlayerFilter,
     option_map_id_of ExprTransform.id_mapObjectPred, id_mapKeywordAbility, id_mapCostSpec,
-    option_map_id_of id_mapCostSpec, ExprTransform.id_mapCondition, id_mapRulebreakerSpec]
+    option_map_id_of id_mapCostSpec, ExprTransform.id_mapCondition, ExprTransform.id_mapValueExpr,
+    id_mapRulebreakerSpec]
 
 theorem id_mapStaticCombatRule (r : StaticCombatRule) :
     ({} : AstTransform).mapStaticCombatRule r = r := by
@@ -271,7 +272,7 @@ theorem id_mapStaticGameRule (r : StaticGameRule) :
   cases r <;> simp [mapStaticGameRule, id_mapStaticSubject,
     option_map_id_of ExprTransform.id_mapCondition, ExprTransform.id_mapObjectFilter,
     ExprTransform.id_mapObjectPred, option_map_id_of ExprTransform.id_mapObjectPred,
-    ExprTransform.id_mapPlayerFilter]
+    ExprTransform.id_mapPlayerFilter, array_map_id_of id_mapKeywordAbility]
 
 theorem id_mapCostTargetSpec (c : CostTargetSpec) :
     ({} : AstTransform).mapCostTargetSpec c = c := by
@@ -396,13 +397,15 @@ theorem id_mapInspectSource (s : InspectSource) :
 theorem id_mapInspectAction (a : InspectAction) :
     ({} : AstTransform).mapInspectAction a = a := by
   cases a with
-  | takeMatching flt cnt dest mods rev rand sec? split? =>
+  | takeMatching flt cnt dest mods rev rand sec? split? _ _ =>
     cases sec? <;> cases split? <;>
       simp [mapInspectAction, ExprTransform.id_mapObjectPred, id_mapExprCountRange,
-        id_mapDestZoneSpec, id_mapMoveMods]
+        id_mapDestZoneSpec, id_mapMoveMods, option_map_id_of id_mapGroupTargetConstraint,
+        option_map_id_of ExprTransform.id_mapObjectPred]
   | _ =>
     simp [mapInspectAction, ExprTransform.id_mapObjectPred,
-      id_mapDestZoneSpec, id_mapMoveMods, ExprTransform.id_mapPlayerExpr]
+      id_mapDestZoneSpec, id_mapMoveMods, ExprTransform.id_mapPlayerExpr,
+      ExprTransform.id_mapValueExpr, id_mapGrantPlayPermSpec]
 
 theorem id_mapInspectLibrarySpec (s : InspectLibrarySpec) :
     ({} : AstTransform).mapInspectLibrarySpec s = s := by
@@ -438,7 +441,8 @@ theorem id_mapTurnOp (op : TurnOp) : ({} : AstTransform).mapTurnOp op = op := by
 theorem id_mapStackOp (op : StackOp) : ({} : AstTransform).mapStackOp op = op := by
   cases op <;> simp [mapStackOp, ExprTransform.id_mapObjectExpr, ExprTransform.id_mapValueExpr,
     id_mapGrantPlayPermSpec, option_map_id_of ExprTransform.id_mapObjectPred,
-    option_map_id_of ExprTransform.id_mapPlayerExpr, option_map_id_of id_mapEnterMods]
+    option_map_id_of ExprTransform.id_mapPlayerExpr, option_map_id_of id_mapEnterMods,
+    option_map_id_of ExprTransform.id_mapObjectFilter]
 
 theorem id_mapForEachSpec (fe : ForEachSpec) : ({} : AstTransform).mapForEachSpec fe = fe := by
   cases fe <;> simp [mapForEachSpec, ExprTransform.id_mapPlayerFilter,
@@ -542,6 +546,8 @@ theorem id_mapStaticReplacementSpec (sr : StaticReplacementSpec) :
     cases tok? with
     | none => rfl
     | some tok => dsimp only [id]; rw [id_mapTokenSpec tok]
+  · rename_i w _ tok
+    rw [ExprTransform.id_mapPlayerFilter w, id_mapTokenSpec tok]
   · rename_i w tp tok _
     rw [ExprTransform.id_mapPlayerFilter w, ExprTransform.id_mapObjectPred tp, id_mapTokenSpec tok]
   · rename_i w tp tok _
@@ -605,15 +611,15 @@ termination_by sizeOf d
 
 theorem id_mapModalSpec (m : ModalSpec) : ({} : AstTransform).mapModalSpec m = m := by
   match m with
-  | ⟨minModes, maxModes, altCountIf?, allowRepeat, chooseAtResolution, unusedThisTurn, unusedEver, chooser?, randomUnless?, modes, modeCosts⟩ =>
+  | ⟨minModes, maxModes, altCountIf?, allowRepeat, chooseAtResolution, unusedThisTurn, unusedEver, chooser?, randomUnless?, modeCosts, optional, distinctTargets, modes⟩ =>
     unfold mapModalSpec
     rw [ExprTransform.id_mapValueExpr minModes, ExprTransform.id_mapValueExpr maxModes,
         option_map_id_of (fun (c, lo, hi) => by simp [ExprTransform.id_mapCondition, ExprTransform.id_mapValueExpr]),
         option_map_id_of ExprTransform.id_mapPlayerExpr,
         option_map_id_of ExprTransform.id_mapCondition,
-        array_attach_map_id, array_map_id_of id_mapCostSpec]
+        array_map_id_of id_mapCostSpec, array_attach_map_id]
     intro eff heff
-    have : sizeOf eff < sizeOf (ModalSpec.mk minModes maxModes altCountIf? allowRepeat chooseAtResolution unusedThisTurn unusedEver chooser? randomUnless? modes modeCosts) := by
+    have : sizeOf eff < sizeOf (ModalSpec.mk minModes maxModes altCountIf? allowRepeat chooseAtResolution unusedThisTurn unusedEver chooser? randomUnless? modeCosts optional distinctTargets modes) := by
       have := Array.sizeOf_lt_of_mem heff; simp; omega
     exact id_mapEffect eff
 termination_by sizeOf m
@@ -659,7 +665,7 @@ theorem id_mapInstruction (instr : Instruction) :
   · rename_i spec; rw [id_mapModalSpec spec]
   · rename_i iter _ body; rw [id_mapForEachSpec iter, id_mapInstruction body]
   · rename_i cond _ step; rw [ExprTransform.id_mapCondition cond, id_mapInstruction step]
-  · rename_i _ _ _ onA onB; rw [id_mapInstruction onA, id_mapInstruction onB]
+  · rename_i _ _ _ onA onB _; rw [id_mapInstruction onA, id_mapInstruction onB]
   · exact id_mapInstructionLeaf _
 termination_by sizeOf instr
 

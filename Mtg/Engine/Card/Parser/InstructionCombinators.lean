@@ -164,7 +164,11 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
     let mut onNo : Instruction := .noop
     let mut extraConsumed : Nat := 0
     let fLow := lower followStr
-    let refsStepAction := fLow.contains "discarded this way" || fLow.contains "one of those objects"
+    let costIsSacOrBehold := match parsedCost? with
+      | some c0 => c0.items.any fun | .sacrifice .. | .behold .. => true | _ => false
+      | none => false
+    let refsStepAction := fLow.contains "discarded this way" || fLow.contains "one of those objects" ||
+      (!costIsSacOrBehold && (fLow.contains "those cards" || fLow.contains "those objects"))
     if !refsStepAction && searchFollow?.isNone then
       if let some cost0 := parsedCost? then
         let hasSac := cost0.items.any fun | .sacrifice .. => true | _ => false
@@ -415,6 +419,8 @@ def finalizeEffectBody (steps : Array (Option VarId × Instruction)) : Instructi
       if v == v' then
         .bind v (.moveZone o (.hand .owner) .returnToHand mods) (.life (.gain .you (.stepMetric .sumPower v')))
       else body0
+    | .bind v (.seq #[a, b@(.stack (.copyStackObject ..))]) c =>
+      .seq #[a, .bind v b c]
     | _ => body0
   match body0' with
   | .seq #[.installEffect (.applyContinuous dur1 aff1 m1), .installEffect (.applyContinuous dur2 aff2 m2)] =>

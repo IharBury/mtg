@@ -132,6 +132,8 @@ inductive Action where
   and paying costs that need chosen objects with `costIds`, in order. -/
   | activateManaAbility (id : ObjectId) (idx : Nat) (mana : Array ManaType)
       (costIds : Array ObjectId := #[])
+  /-- Pay `amount` life to add `amount` `{C}` via a Channel-style special mana ability (CR 605.3). -/
+  | payLifeForColorless (amount : Nat := 1)
   | cast (id : ObjectId)
   /-- Cast this adventurer card as its Adventure (CR 716.3). -/
   | castAdventure (id : ObjectId)

@@ -219,7 +219,7 @@ private def inspectMovesLibrary (spec : InspectLibrarySpec) : Bool :=
   let actionMoves :=
     match spec.action with
     | .none => false
-    | .takeMatching _ _ dest _ _ _ sec? split? =>
+    | .takeMatching _ _ dest _ _ _ sec? split? _ _ =>
       let movesDest (d : DestZoneSpec) := if fromOutside then destIsLibrary d else !destIsLibrary d
       movesDest dest || (sec?.any fun (_, _, d2, _) => movesDest d2) ||
         (split?.any fun (_, d3, _) => movesDest d3)
@@ -231,6 +231,7 @@ private def inspectMovesLibrary (spec : InspectLibrarySpec) : Bool :=
     | .splitIntoPiles _ _ _ d1 d2 =>
       if fromOutside then destIsLibrary d1 || destIsLibrary d2
       else !destIsLibrary d1 || !destIsLibrary d2
+    | .faceDownFaceUpPiles .. | .excludeOneThenCast .. => true
   let restMoves :=
     match spec.rest with
     | .hand | .graveyard | .exile => !fromOutside
@@ -238,7 +239,7 @@ private def inspectMovesLibrary (spec : InspectLibrarySpec) : Bool :=
   match spec.source with
   | .millCards _ _ => true
   | .revealUntil _ _ _ true => true
-  | .exileUntilTotalMv _ _ => true
+  | .exileUntilTotalMv _ _ | .exileAsManyAsYouChoose _ => true
   | _ => actionMoves || restMoves
 
 private def movesToOrFromLibraryFold : AstFold Bool := {
@@ -283,8 +284,8 @@ def doesNothing : Instruction → Bool
   | .unlessPays _ _ u => doesNothing u
   | .forEach _ _ body => doesNothing body
   | .repeatWhile _ _ step => doesNothing step
-  | .councilsDilemma _ _ _ onA onB => doesNothing onA && doesNothing onB
-  | .chooseModes ⟨_, _, _, _, _, _, _, _, _, _, modes⟩ =>
+  | .councilsDilemma _ _ _ onA onB _ => doesNothing onA && doesNothing onB
+  | .chooseModes ⟨_, _, _, _, _, _, _, _, _, _, _, _, modes⟩ =>
     modes.isEmpty || modes.attach.all fun ⟨⟨_, body⟩, hm⟩ =>
       have h1 : sizeOf body < sizeOf modes := by
         have hlt := Array.sizeOf_lt_of_mem hm
@@ -327,7 +328,7 @@ termination_by sizeOf e
 
 private def instrHasModalTargets (i : Instruction) : Bool :=
   match i with
-  | .chooseModes ⟨_, _, _, _, _, _, _, _, _, _, modes⟩ =>
+  | .chooseModes ⟨_, _, _, _, _, _, _, _, _, _, _, _, modes⟩ =>
     modes.attach.any fun ⟨m, _⟩ => hasOwnTargets m
   | .seq steps => steps.attach.any fun ⟨s, _⟩ => instrHasModalTargets s
   | .bind _ step cont => instrHasModalTargets step || instrHasModalTargets cont
@@ -336,7 +337,7 @@ private def instrHasModalTargets (i : Instruction) : Bool :=
   | .unlessPays _ _ u => instrHasModalTargets u
   | .forEach _ _ body => instrHasModalTargets body
   | .repeatWhile _ _ step => instrHasModalTargets step
-  | .councilsDilemma _ _ _ onA onB => instrHasModalTargets onA || instrHasModalTargets onB
+  | .councilsDilemma _ _ _ onA onB _ => instrHasModalTargets onA || instrHasModalTargets onB
   | _ => false
 termination_by sizeOf i
 
@@ -576,7 +577,7 @@ termination_by sizeOf e
 
 private def classifyForAgentInstr (spec : TargetSpec) (instr : Instruction) : SpellCastKind :=
   match instr with
-  | .chooseModes ⟨_, _, _, _, _, _, _, _, _, _, modes⟩ =>
+  | .chooseModes ⟨_, _, _, _, _, _, _, _, _, _, _, _, modes⟩ =>
     if h0 : 0 < modes.size then
       have hmem : modes[0] ∈ modes := Array.getElem_mem h0
       have h1 : sizeOf modes[0] < sizeOf modes := Array.sizeOf_lt_of_mem hmem

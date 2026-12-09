@@ -752,7 +752,9 @@ private inductive ForEachPlayerBatchKind where
           | .exploreOfferGraveyard .. | .afterAddManaLoop ..
           | .afterConniveLoop .. | .afterAmassLoop .. | .afterScryLoop ..
           | .afterSurveilLoop .. | .afterProliferateLoop ..
-          | .afterFlipCoinLoop .. | .afterRollDieLoop .. => true
+          | .afterFlipCoinLoop .. | .afterRollDieLoop ..
+          | .afterExileAsManyAsYouChoose .. | .afterExileUntilTotalMv ..
+          | .afterFaceDownFaceUpPileChoice .. | .afterInspectAttachEquipment .. => true
           | _ => false
         match stack.back? with
         | some (bc@(.bindClose ..)) =>
@@ -810,7 +812,7 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
     let stack := stack.push (.bindClose v startIdx id .noop none)
     let ctx := { ctx with oneShotEffectId := id }
     (g, { ctx, queue := #[step], pc := 0, stack }, false)
-  | .councilsDilemma optA optB v onA onB =>
+  | .councilsDilemma optA optB v onA onB batched =>
     let n := g.players.size
     let voters : Array PlayerId :=
       (List.range n).toArray.filterMap fun offset =>
@@ -820,7 +822,7 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
     if voters.isEmpty then
       (g, { ctx, queue := #[], pc := 0, stack }, false)
     else
-      let stack := stack.push (.councilsDilemmaVote v optA optB onA onB none voters #[] #[])
+      let stack := stack.push (.councilsDilemmaVote v optA optB onA onB none voters #[] #[] none batched)
       (g, { ctx, queue := #[], pc := 0, stack }, false)
   | _ => stepInterpAtomic g ctx queue pc stack instr
 

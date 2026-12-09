@@ -248,8 +248,10 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
           return some (.allShare objs ch)
   if let some whatStr := (slI.dropSuffixLow? " is discarded this way").orElse
       (fun _ => (slI.dropSuffixLow? " was discarded this way").orElse
+      (fun _ => (slI.dropSuffixLow? " is exiled this way").orElse
+      (fun _ => (slI.dropSuffixLow? " was exiled this way").orElse
       (fun _ => (slI.dropSuffixLow? " is milled this way").orElse
-      (fun _ => slI.dropSuffixLow? " was milled this way"))) then
+      (fun _ => slI.dropSuffixLow? " was milled this way"))))) then
     if let some np := parseNounPhrase whatStr then
       let pred := match np.filter.pred with
         | .isKind .card => .anyObject
@@ -370,6 +372,13 @@ private def parseInstrStepAndRoleCond? (opts : CondParseOpts)
     match parseCondVal lhsStr, parseCondVal rhsStr with
     | some v1, some v2 => return some (.cmp .gt v1 v2)
     | _, _ => pure ()
+  if let some (objStr, hasRest) := slI.splitFirstLow? " has " then
+    if let some obj := opts.parseObj? objStr then
+      let hrSl := LowerSlice.of hasRest
+      for (pfx, sk) in #[("power ", StatKind.power), ("toughness ", .toughness), ("mana value ", .manaValue)] do
+        if let some boundStr := hrSl.dropPrefixLow? pfx then
+          if let some (op, v) := parseCmpBound? boundStr then
+            return some (.cmp op (.objectStat sk obj) v)
   if let some (lhsStr, rhsStr) := slI.splitFirstLow? " is " then
     if let some nStr := dropSuffixCI? rhsStr " or greater" then
       match parseCondVal lhsStr, parseCondVal nStr with

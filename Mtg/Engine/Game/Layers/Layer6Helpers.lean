@@ -66,6 +66,8 @@ structure Layer6State where
   lanternGrant : Bool := false
   colorlessGrant : Bool := false
   enchantRestrictionOverride? : Option TargetSlot := none
+  /-- Source Aura IDs whose granted protection keywords do not detach those Auras (Flickering Ward, CR 702.16c). -/
+  keepProtectionSourceAuras : Array (ObjectId × Array KeywordAbility) := #[]
 deriving Inhabited
 
 def layer6KwFieldsHasExtraKeyword (g : Game) (x : GameObject)
@@ -101,9 +103,11 @@ def expandedKeywordTriggers (ks : Array KeywordAbility) : Array TriggeredAbility
     match k with
     | .simple .exalted | .simple .decayed | .simple .myriad | .simple .undying
     | .simple .battleCry | .simple .melee | .simple .storm | .simple .increment
+    | .simple .gravestorm
     | .demonstrate | .livingWeapon
     | .squad _ | .hideaway _ | .suspend _ _ | .replicate _
-    | .evoke _ | .champion _ | .vanishing _ | .firebending _ =>
+    | .evoke _ | .champion _ | .vanishing _ | .firebending _
+    | .annihilator _ | .echo _ =>
       acc ++ (KeywordAbility.expand k).triggeredAbilities
     | _ => acc) #[]
 
@@ -122,11 +126,13 @@ structure Layer6Delta where
   addMana : Array ManaType := #[]
   addLantern : Bool := false
   enchantRestrictionOverride? : Option TargetSlot := none
+  keepProtSrc? : Option (ObjectId × Array KeywordAbility) := none
 deriving Inhabited
 
 def Layer6Delta.isEmpty (d : Layer6Delta) : Bool :=
   d.rem == .none && d.addKw.isEmpty && d.addStatics.isEmpty && d.addTriggers.isEmpty &&
-    d.addActivated.isEmpty && d.addMana.isEmpty && !d.addLantern && d.enchantRestrictionOverride?.isNone
+    d.addActivated.isEmpty && d.addMana.isEmpty && !d.addLantern && d.enchantRestrictionOverride?.isNone &&
+    d.keepProtSrc?.isNone
 
 inductive Layer6Mode where
   | full
@@ -224,13 +230,19 @@ def extractContinuousL6 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
                   else .loseKeywords (#[Keyword.indestructible] ++ ks)
                 | .loseKeywords prev => .loseKeywords (prev ++ ks)
               { acc with rem := nextRem }
-          | .grantKeywords ks =>
+          | .grantKeywords ks keepSourceAura =>
             if !trackKw then acc
             else
               let effKs := resolveProtectionKeywords src ks (dropUnchosen := true)
               if effKs.isEmpty then acc
               else
-                { acc with addKw := KeywordAbility.merge acc.addKw effKs }
+                let keep? :=
+                  if keepSourceAura then
+                    let protKs := effKs.filter fun | .protection _ => true | _ => false
+                    if protKs.isEmpty then acc.keepProtSrc?
+                    else some (src.id, protKs)
+                  else acc.keepProtSrc?
+                { acc with addKw := KeywordAbility.merge acc.addKw effKs, keepProtSrc? := keep? }
           | .grantStatic sas =>
             if sas.isEmpty then acc
             else { acc with addStatics := acc.addStatics ++ sas }
@@ -294,7 +306,7 @@ def staticAffectsKeywordsL6 (ab : StaticAbility) : Bool :=
     modAnyLeaf (fun
       | .loseAllAbilities => true
       | .loseKeywords ks => !ks.isEmpty
-      | .grantKeywords ks => !ks.isEmpty
+      | .grantKeywords ks _ => !ks.isEmpty
       | .grantStatic sas => !sas.isEmpty
       | .grantActivated abs => abs.any (·.isEquip)
       | .copyActivatedFrom _ => true
@@ -308,7 +320,7 @@ def staticAffectsAnyL6 (ab : StaticAbility) : Bool :=
     modAnyLeaf (fun
       | .loseAllAbilities => true
       | .loseKeywords ks => !ks.isEmpty
-      | .grantKeywords ks => !ks.isEmpty
+      | .grantKeywords ks _ => !ks.isEmpty
       | .grantStatic sas => !sas.isEmpty
       | .grantTriggered trs => !trs.isEmpty
       | .grantActivated abs => !abs.isEmpty
@@ -427,6 +439,7 @@ structure Layer6UnifiedEntry where
   addLantern : Bool := false
   addColorlessGrant : Bool := false
   enchantRestrictionOverride? : Option TargetSlot := none
+  keepProtSrc? : Option (ObjectId × Array KeywordAbility) := none
 deriving Inhabited
 
 end Game

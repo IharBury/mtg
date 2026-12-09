@@ -104,12 +104,22 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
           !(sents[st.idx + 1]?.any fun nxt =>
             let nl := lower nxt
             nl.contains "damage" || nl.contains "excess")
+      let preservePutOnStepVar : Bool :=
+        st.ctx.lastActionVar?.isSome &&
+          (match instr with
+            | .permanent (.modifyCounters (.put ..) (.stepObjects _) _) => true
+            | _ => false) &&
+          !(sents[st.idx + 1]?.any fun nxt =>
+            let nl := lower nxt
+            nl.contains "counter" || nl.contains "that many" || nl.contains "that much")
       let (v?, ctx2a) :=
         if preserveExileVar then
           let subj' :=
             if prevWasExile && (st.ctx.lastSubject?.isNone || st.ctx.lastSubject? == some .this) then none
             else st.ctx.lastSubject?
           (none, { ctx1b with lastSubject? := subj' })
+        else if preservePutOnStepVar then
+          (none, ctx1b)
         else if bindable || bindFirstOfThenDraw then let (v, c) := ctx1b.allocVar; (some v, c)
         else (none, ctx1b)
       let ctx2 :=
@@ -121,6 +131,8 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
           if !nextIsInstead && !(ctx2a.lastSubject?.isNone && ctx2a.isTrigger) then
             { ctx2a with lastSubject? := some (.stepObjects v) }
           else ctx2a
+        | some v, .create (.populate ..) =>
+          { ctx2a with lastSubject? := some (.stepObjects v) }
         | _, _ => ctx2a
       let wasLife :=
         match instr with

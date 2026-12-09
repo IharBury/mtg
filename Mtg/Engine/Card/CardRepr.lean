@@ -32,7 +32,7 @@ deriving instance Repr for
 /-! ### Layer-1 Expression Algebra (`Expr.lean`) -/
 
 deriving instance Repr for
-  VarId, CmpOp, ArithOp, AggOp, StatKind, ObjectMetric, PlayerMetric,
+  VarId, CmpOp, ArithOp, AggOp, StatKind, ObjectMetric, PlayerMetric, TurnEventCountKind,
   CastCountKind, StepMetric, TriggerPlayerRole, PlayerRelation, CountRange,
   SubtypeRef, ColorRef, NameRef, ParityRef, SimpleKeyword, ParamKeywordTag,
   KeywordTag, ObjectRef, SharedCharacteristic, ExtremumDir, ManaSpentPred,

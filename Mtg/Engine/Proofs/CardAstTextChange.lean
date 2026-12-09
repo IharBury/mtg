@@ -360,7 +360,7 @@ theorem apply_contains (m : ColorSetMod) (cur : ColorSet) (c : Color) :
       ((match m.mode with
         | .set => m.colors.contains c
         | .add | .addDedup => cur.contains c || m.colors.contains c
-        | .setAndKeepNoncreatureSubtypes => cur.contains c) && !m.removeColors.contains c) := by
+        | .setAndKeepNoncreatureSubtypes | .setKeepCorrelatedNoncreature => cur.contains c) && !m.removeColors.contains c) := by
   unfold ColorSetMod.apply
   rw [ColorSet.diff_contains]
   cases m.mode <;> simp [ColorSet.union_contains]

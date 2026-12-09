@@ -293,14 +293,26 @@ def finishSbaSweep (g : Game) (moves : Array SbaGraveyardMove)
         match g.findObject? m.objectId with
         | some o =>
           if o.isOnBattlefield then
-            g := g.moveToOwnerGraveyard o m.reason (verb := m.verb) (actor := m.actor)
-              (preBattlefield := some preBf)
-              (cause := some (.stateBased m.sba))
-            changed := true
-            if let .chooseReplacement _ _ := g.pending then
-              let rem := auraList.extract (i + 1) auraList.size
-              return (g.chainWork (.finishSbaSweep rem preBf .illegalAttachments
-                #[] #[] #[] #[] #[] illegalEquips illegalCreatureAtts #[]), (true, true))
+            if o.status.bestowed then
+              -- CR 702.103f / 704.5m: an illegally attached bestowed Aura becomes unattached and
+              -- turns back into an enchantment creature instead of going to its owner's graveyard.
+              match o.attachedTo with
+              | some hostId =>
+                g := g.record (GameEvent.unattached g.turnNumber (g.snapshot o) hostId
+                  (cause := .stateBased .illegalAura))
+              | none =>
+                g := g.change (.object o.id (.bestowed false))
+              g := g.logMsg s!"{g.name o} becomes unattached and is a creature again (CR 702.103f)"
+              changed := true
+            else
+              g := g.moveToOwnerGraveyard o m.reason (verb := m.verb) (actor := m.actor)
+                (preBattlefield := some preBf)
+                (cause := some (.stateBased m.sba))
+              changed := true
+              if let .chooseReplacement _ _ := g.pending then
+                let rem := auraList.extract (i + 1) auraList.size
+                return (g.chainWork (.finishSbaSweep rem preBf .illegalAttachments
+                  #[] #[] #[] #[] #[] illegalEquips illegalCreatureAtts #[]), (true, true))
         | none => pure ()
   -- Illegally attached Equipment captured at start of pass (CR 704.5n / 702.16d).
   for (eqId, hostId) in illegalEquips do

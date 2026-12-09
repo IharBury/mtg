@@ -284,6 +284,10 @@ partial def parseTargetSlot (raw : String) : Option TargetSlot := Id.run do
         if let some np := parseNounPhrase lhs then
           let pred := normalizeTargetObjectPred np.filter.zones np.filter.pred
           return some (mkSlot (.anyOf #[.object np.filter.zones pred, pd]) qCount qXBound?)
+      if let some pd := parseTargetPlayerDomain? lhs then
+        if let some np := parseNounPhrase rhs then
+          let pred := normalizeTargetObjectPred np.filter.zones np.filter.pred
+          return some (mkSlot (.anyOf #[pd, .object np.filter.zones pred]) qCount qXBound?)
 
   -- 4d. `X target <object>` / `up to X target <object>` / `up to that many target <object>`.
   if qCount == .exactX || qCount == .upToX then

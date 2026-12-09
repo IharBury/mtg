@@ -238,7 +238,7 @@ def parseSimpleObjectExpr? (raw : String) : Option ObjectExpr :=
   match s with
   | "this" | "this permanent" | "this creature" | "this artifact" | "this enchantment"
   | "this land" | "this planeswalker" | "this spell" | "this card" | "this token"
-  | "this saga" | "this case" | "this spacecraft" | "this equipment" | "this aura" | "this vehicle"
+  | "this saga" | "this case" | "this class" | "this spacecraft" | "this equipment" | "this aura" | "this vehicle"
   | "it" | "~" => some .this
   | "target" | "target permanent" | "target creature" | "target spell" | "target card" =>
     some (.target 0)
@@ -339,6 +339,7 @@ def nounCtrlSuffixes : Array (String × Array ObjectPred) := #[
   (" you control but don't own", #[.controlledBy .you, .not (.ownedBy .you)]),
   (" you already control", #[.controlledBy .you]),
   (" you don't control", #[.not (.controlledBy .you)]),
+  (" you controlled", #[.controlledBy .you]),
   (" you control", #[.controlledBy .you]),
   (" an opponent controls", #[.controlledBy .opponent]),
   (" your opponents control", #[.controlledBy .opponent]),
@@ -430,6 +431,7 @@ private def predRank (p : ObjectPred) : Nat :=
     | .hasSupertype _ | .not (.hasSupertype _) => 7
     | .hasSubtype (.literal _) | .not (.hasSubtype (.literal _)) => 8
     | .hasType _ => 9
+    | .isKind .exiledWithSource => 14
     | .isKind _ | .isToken true => 10
     | .controlledBy _ | .ownedBy _ | .not (.ownedBy _) => 11
     | .hasKeyword _ | .stat _ _ _ | .statParity _ _
