@@ -49,7 +49,7 @@ Never allow a Lake `dynlib` library (`LeanLib.isPlugin = false`) to depend direc
 
 ## Function contracts, naming conventions & proof soundness
 
-Explicit function pre-conditions (proof-carrying `Prop` arguments) and post-conditions (extrinsic kernel-checked `theorem`s) follow a uniform naming, placement, and soundness policy across `Mtg/` (see [`FUNCTION_CONTRACTS_PLAN.md`](FUNCTION_CONTRACTS_PLAN.md)):
+Explicit function pre-conditions (proof-carrying `Prop` arguments) and post-conditions (extrinsic kernel-checked `theorem`s) follow a uniform naming, placement, and soundness policy across `Mtg/` (see [`docs/function-contracts.md`](docs/function-contracts.md)):
 
 - **Naming conventions**:
   - **Pre-condition predicates**: name type/state invariant predicates consistently—for example `<Type>.Valid`, `Game.HasPlayer`, `Game.HasObject`, `Game.CoreInv`, `StateIndex.ObjectsValid`, `StateIndex.EventsValid`, `StateIndex.Valid`, `DeckValid`, and `CounterBag.Canonical`.
