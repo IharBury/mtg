@@ -637,18 +637,8 @@ def parseTriggerClauses (raw : String) (cardName : String := "") : Array ParsedT
   if cleaned0.isEmpty then return #[]
   let cleaned := if cardName.contains ',' then replaceCardNameOutsideQuotes cleaned0 cardName "this permanent" else cleaned0
 
-  -- Strip trailing Eminence zone clause (`"This ability triggers only if <self> is in the command zone or on the battlefield."`)
-  let (cleaned, eminenceZoneSuffix) : String × Bool :=
-    match splitLastCI? cleaned " this ability triggers only if " with
-    | some (pre, tail) =>
-      let tLow := lower (cleanClause tail)
-      if tLow.endsWith " is in the command zone or on the battlefield" then
-        (cleanClause pre, true)
-      else (cleaned, false)
-    | none => (cleaned, false)
-
-  let slC := LowerSlice.of cleaned
-  let (withoutLimit, trailingLimit) : String × TriggerLimit :=
+  let peelTrailingLimit (s : String) : String × TriggerLimit :=
+    let slC := LowerSlice.of s
     if let some pre := slC.dropSuffixLow? " this ability triggers only once each turn." then
       (cleanClause pre, .onceEachTurn)
     else if let some pre := slC.dropSuffixLow? " this ability triggers only once each turn" then
@@ -662,7 +652,27 @@ def parseTriggerClauses (raw : String) (cardName : String := "") : Array ParsedT
     else if let some pre := slC.dropSuffixLow? " do this only once each turn" then
       (cleanClause pre, .optionalOnceEachTurn)
     else
-      (cleaned, .unlimited)
+      (s, .unlimited)
+
+  let (cleaned1, trailingLimit1) := peelTrailingLimit cleaned
+
+  -- Strip trailing Eminence zone clause (`"This ability triggers only if <self> is in the command zone or on the battlefield."`)
+  -- or CR 603.2 / 702.169c conditional trigger clause (`"This ability triggers only if <cond>."`).
+  let (cleaned2, eminenceZoneSuffix, trailingTriggerCond?) : String × Bool × Option Condition :=
+    match splitLastCI? cleaned1 " this ability triggers only if " with
+    | some (pre, tail) =>
+      let tLow := lower (cleanClause tail)
+      if tLow.endsWith " is in the command zone or on the battlefield" then
+        (cleanClause pre, true, none)
+      else if pre.trimAscii.copy.endsWith "." then
+        match parseStaticCondition? tail cardName with
+        | some cond => (cleanClause pre, false, some cond)
+        | none => (cleaned1, false, none)
+      else (cleaned1, false, none)
+    | none => (cleaned1, false, none)
+
+  let (withoutLimit, trailingLimit2) := peelTrailingLimit cleaned2
+  let trailingLimit := if trailingLimit1 != .unlimited then trailingLimit1 else trailingLimit2
 
   let slW := LowerSlice.of withoutLimit
   let (word, afterWord) : TriggerWord × String ←
@@ -676,7 +686,9 @@ def parseTriggerClauses (raw : String) (cardName : String := "") : Array ParsedT
 
   for (eventRaw, afterComma) in commaSplits.reverse do
     if let some hdrs := tryParseTriggerCommaSplit? cardName word trailingLimit eminenceZoneSuffix eventRaw afterComma then
-      return hdrs
+      return match trailingTriggerCond? with
+        | some tc => hdrs.map fun hdr => { hdr with pattern := .whenCond hdr.pattern tc }
+        | none => hdrs
   return #[]
 
 /-- Single-header convenience wrapper around `parseTriggerClauses`. Returns `none`

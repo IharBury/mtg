@@ -204,7 +204,12 @@ private def markAssimilateLinked (i : Instruction) : Instruction :=
   if !hasTopLevelColon body && !body.contains '"' then
     if let some kws := parseKeywordLine body then
       if !kws.isEmpty then
-        return some (.ok { c with keywords := c.keywords ++ kws })
+        if lbl? == some .solved then
+          let solvedCond : Condition := Condition.thisMatches (.hasDesignation .solved)
+          let sa : StaticAbility := .continuous (some solvedCond) StaticAbility.scopeSelf (.grantKeywords kws)
+          return some (.ok { c with staticAbilities := c.staticAbilities.push sa })
+        else
+          return some (.ok { c with keywords := c.keywords ++ kws })
   return none
 
 @[noinline] private def classifyRulesParaStep (isSpell : Bool) (c : CardDef)

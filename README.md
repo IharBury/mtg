@@ -282,7 +282,8 @@ The first slice of the engine models the two-player game:
   Conjure (creating non-token cards with full Gatherer Oracle text across hand,
   library, and battlefield—including the Power Nine, *Fblthp, the Lost*,
   *Stab Wound*, *Food Fight*, and *Chitterspitter*), Cases (`To solve`
-  intervening-if triggers and `Solved` static abilities, CR 720), perpetual
+  intervening-if triggers and `Solved` static, triggered, and activated
+  abilities, CR 720 / 702.169), perpetual
   modifiers persisting across zone changes, Forage (CR 701.61), Celebration,
   once-ever triggers, second-main-phase-only triggers, multiple Flashback cost
   selection (CR 702.34a), acorn counters, and its official Gatherer Oracle

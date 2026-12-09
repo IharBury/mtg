@@ -130,45 +130,59 @@ def triggeredTapForManaUnits (g : Game) (p : PlayerId) (srcSnap : EventObject)
       }
       for ab in g.triggeredAbilities trigSrc do
         if ab.isManaAbility then
-          match ab.pattern with
-          | .activateAbility who srcPred (.tappedForMana _) _
-          | .activateAbility who srcPred .manaAbility _ =>
-            let mType? : Option ManaType :=
-              match ab.pattern with
-              | .activateAbility _ _ (.tappedForMana mt) _ => mt
-              | _ => none
-            if EvalExpr.matchesPlayerFilter g env who p &&
-                mType?.all (fun mt => baseMana.contains mt) &&
-                EvalExpr.evalObjectPred g env (.lki srcSnap) srcPred &&
-                ab.interveningIf?.all (EvalExpr.evalCondition g env) then
-              out := emitUnits env (some trigSrc.id) ab.effect trigCtrl out
-          | _ => pure ()
+          let mut fired := false
+          for (atomicPat, whenConds) in ab.pattern.flattenDisjuncts do
+            if !fired then
+              match atomicPat with
+              | .activateAbility who srcPred (.tappedForMana mType?) _ =>
+                if EvalExpr.matchesPlayerFilter g env who p &&
+                    mType?.all (fun mt => baseMana.contains mt) &&
+                    EvalExpr.evalObjectPred g env (.lki srcSnap) srcPred &&
+                    whenConds.all (EvalExpr.evalCondition g env) &&
+                    ab.interveningIf?.all (EvalExpr.evalCondition g env) then
+                  out := emitUnits env (some trigSrc.id) ab.effect trigCtrl out
+                  fired := true
+              | .activateAbility who srcPred .manaAbility _ =>
+                if EvalExpr.matchesPlayerFilter g env who p &&
+                    EvalExpr.evalObjectPred g env (.lki srcSnap) srcPred &&
+                    whenConds.all (EvalExpr.evalCondition g env) &&
+                    ab.interveningIf?.all (EvalExpr.evalCondition g env) then
+                  out := emitUnits env (some trigSrc.id) ab.effect trigCtrl out
+                  fired := true
+              | _ => pure ()
   for dt in g.delayedTriggers do
     if g.stillInGame dt.controller then
       if let .generic pat _ intIf? eff _ _ _ _ := dt.kind then
         let ab := TriggeredAbility.mkTrigger pat eff (interveningIf? := intIf?)
         if ab.isManaAbility then
-          match pat with
-          | .activateAbility who srcPred (.tappedForMana _) _
-          | .activateAbility who srcPred .manaAbility _ =>
-            let mType? : Option ManaType :=
-              match pat with
-              | .activateAbility _ _ (.tappedForMana mt) _ => mt
-              | _ => none
-            let env : EvalEnv := {
-              controller := dt.controller
-              sourceId := dt.source.map (·.id)
-              triggerSubjectId := srcSnap.id
-              triggerSubjectSnapshot := some srcSnap
-              triggerPlayers := #[(.actor, p)]
-              stepEnv := dt.stepEnv
-            }
-            if EvalExpr.matchesPlayerFilter g env who p &&
-                mType?.all (fun mt => baseMana.contains mt) &&
-                EvalExpr.evalObjectPred g env (.lki srcSnap) srcPred &&
-                intIf?.all (EvalExpr.evalCondition g env) then
-              out := emitUnits env (dt.source.map (·.id)) eff p out
-          | _ => pure ()
+          let env : EvalEnv := {
+            controller := dt.controller
+            sourceId := dt.source.map (·.id)
+            triggerSubjectId := srcSnap.id
+            triggerSubjectSnapshot := some srcSnap
+            triggerPlayers := #[(.actor, p)]
+            stepEnv := dt.stepEnv
+          }
+          let mut fired := false
+          for (atomicPat, whenConds) in pat.flattenDisjuncts do
+            if !fired then
+              match atomicPat with
+              | .activateAbility who srcPred (.tappedForMana mType?) _ =>
+                if EvalExpr.matchesPlayerFilter g env who p &&
+                    mType?.all (fun mt => baseMana.contains mt) &&
+                    EvalExpr.evalObjectPred g env (.lki srcSnap) srcPred &&
+                    whenConds.all (EvalExpr.evalCondition g env) &&
+                    intIf?.all (EvalExpr.evalCondition g env) then
+                  out := emitUnits env (dt.source.map (·.id)) eff p out
+                  fired := true
+              | .activateAbility who srcPred .manaAbility _ =>
+                if EvalExpr.matchesPlayerFilter g env who p &&
+                    EvalExpr.evalObjectPred g env (.lki srcSnap) srcPred &&
+                    whenConds.all (EvalExpr.evalCondition g env) &&
+                    intIf?.all (EvalExpr.evalCondition g env) then
+                  out := emitUnits env (dt.source.map (·.id)) eff p out
+                  fired := true
+              | _ => pure ()
   return out
 
 /-- Object whose types decide ability-source mana spending restrictions. -/

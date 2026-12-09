@@ -38,8 +38,11 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("this permanent is solved", Condition.thisMatches (.hasDesignation .solved)),
     ("it is solved", Condition.thisMatches (.hasDesignation .solved)),
     ("this case isn't solved", .not (Condition.thisMatches (.hasDesignation .solved))),
+    ("this case is not solved", .not (Condition.thisMatches (.hasDesignation .solved))),
     ("this permanent isn't solved", .not (Condition.thisMatches (.hasDesignation .solved))),
+    ("this permanent is not solved", .not (Condition.thisMatches (.hasDesignation .solved))),
     ("it isn't solved", .not (Condition.thisMatches (.hasDesignation .solved))),
+    ("it is not solved", .not (Condition.thisMatches (.hasDesignation .solved))),
     ("it isn't a token", .not (.exists (.filter .this .isToken))),
     ("they're not a token", .not (.exists (.filter .this .isToken))),
     ("this creature isn't a token", .not (.exists (.filter .this .isToken))),
@@ -539,16 +542,15 @@ partial def parseGeneralCondition? (raw : String) : Option Condition := Id.run d
     return some condScriedOrSurveilled
 
   -- Top-level `" and "` / `" or "` splitting at paren depth 0.
+  let isAtomicAllCond : Condition → Bool
+    | .all #[.exists .this, .forAll .this (.hasDesignation .solved)] => true
+    | _ => false
   if let some (lhs, rhs) := sl.splitTopLevelParenLow? " and " then
     match parseGeneralCondition? lhs, parseGeneralCondition? rhs with
     | some c1, some c2 =>
-      let flat :=
-        match c1, c2 with
-        | .all a, .all b => a ++ b
-        | .all a, b => a.push b
-        | a, .all b => #[a] ++ b
-        | a, b => #[a, b]
-      return some (.all flat)
+      let flat1 := if isAtomicAllCond c1 then #[c1] else match c1 with | .all a => a | _ => #[c1]
+      let flat2 := if isAtomicAllCond c2 then #[c2] else match c2 with | .all b => b | _ => #[c2]
+      return some (.all (flat1 ++ flat2))
     | _, _ => pure ()
   if let some (lhs, rhs) := sl.splitTopLevelParenLow? " or " then
     match parseGeneralCondition? lhs, parseGeneralCondition? rhs with

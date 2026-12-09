@@ -212,82 +212,89 @@ def printTriggeredAbilityCore (h : PrintOracleHooks) (ab : TriggeredAbility) : S
       let inter := TriggeredAbility.interveningClause ab
       let dot := if clause0.endsWith "." then "" else "."
       s!"{TriggeredAbility.eventPrefix ab}{inter}, {clause0}{dot}"
-  else if ab.isModal then
-    let once :=
-      if ab.onceEachTurn then " This ability triggers only once each turn."
-      else if ab.onceEver then " This ability triggers only once."
-      else ""
-    match ab.effect.body with
-    | .chooseModes spec =>
-      if h2 : spec.chooseAtResolution ∧ spec.modes.size = 2 ∧ ab.effect.targets.isEmpty then
-        match spec.chooser? with
-        | some who =>
-          let whoS := printPlayerRef { capitalize := false } .none who
-          s!"{TriggeredAbility.eventPrefix ab}{TriggeredAbility.interveningClause ab}, {whoS} faces a villainous choice — {printEffectCore h { capitalize := true } (spec.modes[0]'(by omega))}, or {printEffectCore h { capitalize := false } (spec.modes[1]'(by omega))}.{once}"
-        | none =>
-          s!"{TriggeredAbility.eventPrefix ab}{TriggeredAbility.interveningClause ab}, {printEffectCore h { capitalize := false } (spec.modes[0]'(by omega))} or {printEffectCore h { capitalize := false } (spec.modes[1]'(by omega))}.{once}"
-      else
+  else
+    let (isSolvedTrig, ab) :=
+      match ab.pattern with
+      | .whenCond inner c =>
+        if c == solvedCondition then (true, { ab with pattern := inner }) else (false, ab)
+      | _ => (false, ab)
+    let solvedPrefix := if isSolvedTrig then "Solved — " else ""
+    if ab.isModal then
+      let once :=
+        if ab.onceEachTurn then " This ability triggers only once each turn."
+        else if ab.onceEver then " This ability triggers only once."
+        else ""
+      match ab.effect.body with
+      | .chooseModes spec =>
+        if h2 : spec.chooseAtResolution ∧ spec.modes.size = 2 ∧ ab.effect.targets.isEmpty then
+          match spec.chooser? with
+          | some who =>
+            let whoS := printPlayerRef { capitalize := false } .none who
+            s!"{solvedPrefix}{TriggeredAbility.eventPrefix ab}{TriggeredAbility.interveningClause ab}, {whoS} faces a villainous choice — {printEffectCore h { capitalize := true } (spec.modes[0]'(by omega))}, or {printEffectCore h { capitalize := false } (spec.modes[1]'(by omega))}.{once}"
+          | none =>
+            s!"{solvedPrefix}{TriggeredAbility.eventPrefix ab}{TriggeredAbility.interveningClause ab}, {printEffectCore h { capitalize := false } (spec.modes[0]'(by omega))} or {printEffectCore h { capitalize := false } (spec.modes[1]'(by omega))}.{once}"
+        else
+          let modeTexts := ab.modeEffects.toList.map fun m =>
+            let txt := capitalizeAscii (printEffectCore h { capitalize := false } m)
+            let txt := if txt.endsWith "." then txt else s!"{txt}."
+            s!"• {txt}"
+          let hdr := ModalSpec.modalHeader { capitalize := false } spec
+          s!"{solvedPrefix}{TriggeredAbility.eventPrefix ab}{TriggeredAbility.interveningClause ab}, {hdr} {" ".intercalate modeTexts}{once}"
+      | _ =>
         let modeTexts := ab.modeEffects.toList.map fun m =>
           let txt := capitalizeAscii (printEffectCore h { capitalize := false } m)
           let txt := if txt.endsWith "." then txt else s!"{txt}."
           s!"• {txt}"
-        let hdr := ModalSpec.modalHeader { capitalize := false } spec
-        s!"{TriggeredAbility.eventPrefix ab}{TriggeredAbility.interveningClause ab}, {hdr} {" ".intercalate modeTexts}{once}"
-    | _ =>
-      let modeTexts := ab.modeEffects.toList.map fun m =>
-        let txt := capitalizeAscii (printEffectCore h { capitalize := false } m)
-        let txt := if txt.endsWith "." then txt else s!"{txt}."
-        s!"• {txt}"
-      s!"{TriggeredAbility.eventPrefix ab}{TriggeredAbility.interveningClause ab}, choose one — {" ".intercalate modeTexts}{once}"
-  else
-    let once :=
-      if ab.onceEachTurn then " This ability triggers only once each turn."
-      else if ab.onceEver then " This ability triggers only once."
-      else if ab.optionalOnceEachTurn then " Do this only once each turn."
-      else ""
-    let eminencePrefix :=
-      if ab.activeZones.contains .command && ab.activeZones.contains .battlefield then "Eminence — "
-      else ""
-    let eminenceSuffix :=
-      if ab.activeZones.contains .command && ab.activeZones.contains .battlefield then
-        " This ability triggers only if this creature is in the command zone or on the battlefield."
-      else ""
-    let clause0 :=
-      match ab.interveningIf?, ab.effect.body with
-      | none, .ifCond cond t .noop =>
-        let tS := h.printInstructionWith { capitalize := false } ab.effect.targets t #[]
-        let cS := ToOracle.toOracle { selfRef := "this permanent", capitalize := false } cond
-        if !tS.isEmpty && !tS.contains '.' then s!"{tS} if {cS}"
-        else
-          match t with
-          | .stack (.copyStackObject ..) =>
-            match tS.splitOn ". " with
-            | first :: rest =>
-              if !rest.isEmpty then s!"{first} if {cS}. {String.intercalate ". " rest}"
+        s!"{solvedPrefix}{TriggeredAbility.eventPrefix ab}{TriggeredAbility.interveningClause ab}, choose one — {" ".intercalate modeTexts}{once}"
+    else
+      let once :=
+        if ab.onceEachTurn then " This ability triggers only once each turn."
+        else if ab.onceEver then " This ability triggers only once."
+        else if ab.optionalOnceEachTurn then " Do this only once each turn."
+        else ""
+      let eminencePrefix :=
+        if ab.activeZones.contains .command && ab.activeZones.contains .battlefield then "Eminence — "
+        else ""
+      let eminenceSuffix :=
+        if ab.activeZones.contains .command && ab.activeZones.contains .battlefield then
+          " This ability triggers only if this creature is in the command zone or on the battlefield."
+        else ""
+      let clause0 :=
+        match ab.interveningIf?, ab.effect.body with
+        | none, .ifCond cond t .noop =>
+          let tS := h.printInstructionWith { capitalize := false } ab.effect.targets t #[]
+          let cS := ToOracle.toOracle { selfRef := "this permanent", capitalize := false } cond
+          if !tS.isEmpty && !tS.contains '.' then s!"{tS} if {cS}"
+          else
+            match t with
+            | .stack (.copyStackObject ..) =>
+              match tS.splitOn ". " with
+              | first :: rest =>
+                if !rest.isEmpty then s!"{first} if {cS}. {String.intercalate ". " rest}"
+                else printEffectCore h { capitalize := false } ab.effect
+              | [] => printEffectCore h { capitalize := false } ab.effect
+            | _ => printEffectCore h { capitalize := false } ab.effect
+        | none, .seq steps =>
+          if hge : steps.size >= 2 then
+            match steps[0]'(by omega) with
+            | .ifCond cond t .noop =>
+              let tS := h.printInstructionWith { capitalize := false } ab.effect.targets t #[]
+              let cS := ToOracle.toOracle { selfRef := "this permanent", capitalize := false } cond
+              if !tS.isEmpty && !tS.contains '.' then
+                let seen1 := instrMentionedSlots (steps[0]'(by omega))
+                let restS := h.printInstructionWith { capitalize := true } ab.effect.targets (.seq (steps.extract 1 steps.size)) seen1
+                s!"{tS} if {cS}. {restS}"
               else printEffectCore h { capitalize := false } ab.effect
-            | [] => printEffectCore h { capitalize := false } ab.effect
-          | _ => printEffectCore h { capitalize := false } ab.effect
-      | none, .seq steps =>
-        if hge : steps.size >= 2 then
-          match steps[0]'(by omega) with
-          | .ifCond cond t .noop =>
-            let tS := h.printInstructionWith { capitalize := false } ab.effect.targets t #[]
-            let cS := ToOracle.toOracle { selfRef := "this permanent", capitalize := false } cond
-            if !tS.isEmpty && !tS.contains '.' then
-              let seen1 := instrMentionedSlots (steps[0]'(by omega))
-              let restS := h.printInstructionWith { capitalize := true } ab.effect.targets (.seq (steps.extract 1 steps.size)) seen1
-              s!"{tS} if {cS}. {restS}"
-            else printEffectCore h { capitalize := false } ab.effect
-          | _ => printEffectCore h { capitalize := false } ab.effect
-        else printEffectCore h { capitalize := false } ab.effect
-      | _, _ => printEffectCore h { capitalize := false } ab.effect
-    let clause :=
-      if ab.activeZones == #[.graveyard] && !(clause0.map Char.toLower).contains "graveyard" then
-        clause0.replace "return this permanent " "return this card from your graveyard "
-      else clause0
-    let inter := TriggeredAbility.interveningClause ab
-    let dot := if clause.endsWith "." then "" else "."
-    s!"{eminencePrefix}{TriggeredAbility.eventPrefix ab}{inter}, {clause}{dot}{once}{eminenceSuffix}"
+            | _ => printEffectCore h { capitalize := false } ab.effect
+          else printEffectCore h { capitalize := false } ab.effect
+        | _, _ => printEffectCore h { capitalize := false } ab.effect
+      let clause :=
+        if ab.activeZones == #[.graveyard] && !(clause0.map Char.toLower).contains "graveyard" then
+          clause0.replace "return this permanent " "return this card from your graveyard "
+        else clause0
+      let inter := TriggeredAbility.interveningClause ab
+      let dot := if clause.endsWith "." then "" else "."
+      s!"{solvedPrefix}{eminencePrefix}{TriggeredAbility.eventPrefix ab}{inter}, {clause}{dot}{once}{eminenceSuffix}"
 
 
 def printActivatedAbilityCore (h : PrintOracleHooks) (ctx : PrintCtx) (ab : ActivatedAbility) : String :=
@@ -314,10 +321,13 @@ def printActivatedAbilityCore (h : PrintOracleHooks) (ctx : PrintCtx) (ab : Acti
         if worthy then s!"Equip worthy {ab.cost.mana}{pay}"
         else if pay != "" then s!"Equip—{ab.cost.mana}{pay}"
         else s!"Equip {ab.cost.mana}"
-    if ab.costReductions.isEmpty then base
+    let (isSolvedEq, _) := peelSolvedCond ab.condition?
+    let solvedPfx := if isSolvedEq then "Solved — " else ""
+    if ab.costReductions.isEmpty then s!"{solvedPfx}{base}"
     else
       let reds := ab.costReductions.toList.map (renderCostReduction ctx) |>.filter (!·.isEmpty)
-      if reds.isEmpty then base else s!"{base}. {String.intercalate " " reds}"
+      if reds.isEmpty then s!"{solvedPfx}{base}"
+      else s!"{solvedPfx}{base}. {String.intercalate " " reds}"
   else
   match ab.typecyclingLabel? with
   | some t => s!"{t}cycling {ab.cost.mana}"
@@ -370,12 +380,15 @@ def printActivatedAbilityCore (h : PrintOracleHooks) (ctx : PrintCtx) (ab : Acti
           rawBody0
       else
         rawBody0
+    let (isSolvedAct, effCond?) :=
+      if ab.tag?.isNone then peelSolvedCond ab.condition?
+      else (false, ab.condition?)
     let prefixTag :=
       match ab.tag? with
       | some .exhaust => "Exhaust — "
       | some .boast => "Boast — "
       | some .powerUp => "Power-up — "
-      | _ => ""
+      | _ => if isSolvedAct then "Solved — " else ""
     let clauses : List String := Id.run do
       let mut clauses : List String := []
       for r in ab.costReductions do
@@ -388,8 +401,8 @@ def printActivatedAbilityCore (h : PrintOracleHooks) (ctx : PrintCtx) (ab : Acti
           clauses := clauses ++ ["Any player may activate this ability."]
       else if ab.timing == .sorcery && !ab.isPowerUp then
         clauses := clauses ++ ["Activate only as a sorcery."]
-      let isYourTurnExile := ab.condition? == some .isYourTurn && ab.activeZones == #[.exile]
-      if let some cond := ab.condition? then
+      let isYourTurnExile := effCond? == some .isYourTurn && ab.activeZones == #[.exile]
+      if let some cond := effCond? then
         if isYourTurnExile then
           clauses := clauses ++ ["Activate only during your turn and only if this card is exiled."]
         else if !ab.isBoast || cond != ActivatedAbility.condSourceAttackedThisTurn then
@@ -470,9 +483,12 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
           String.intercalate " " (flat.toList.map fun s => h.printReplSpec ctx targets s anaphor0 true)
       else
         String.intercalate " " (flat.toList.map fun s => h.printReplSpec ctx targets s anaphor0 true)
-    match cond? with
-    | none => body
-    | some c => s!"As long as {renderConditionClause ctx c}, {lowerFirstAscii body}"
+    let (isSolved, restCond?) := peelSolvedCond cond?
+    let rendered :=
+      match restCond? with
+      | none => body
+      | some c => s!"As long as {renderConditionClause ctx c}, {lowerFirstAscii body}"
+    if isSolved then s!"Solved — {rendered}" else rendered
 
 @[noinline] private def renderContinuousRuleClause (ctx : PrintCtx) (isVerb : String)
     (foldedPlayerHexproof : Bool) (foldedPlayerProtQual? : Option ProtectionQuality)
@@ -591,35 +607,36 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
 
 @[noinline] private def wrapContinuousCondition (ctx : PrintCtx) (sc : ObjectFilter)
     (cond? : Option Condition) (body : String) : String :=
-  match cond? with
-  | none => body
-  | some .isYourTurn =>
-    let lowBody := match body.toList with
-      | [] => ""
-      | ch :: cs => String.ofList (ch.toLower :: cs)
-    s!"During your turn, {lowBody}"
-  | some (.cmp .ge (.playerMetric .speed .you) (.const 4)) =>
-    s!"Max speed — {body}"
-  | some (.all #[.exists .this, .forAll .this (.hasDesignation .solved)]) =>
-    s!"Solved — {body}"
-  | some c =>
-    -- Trailing "as long as ..." for threshold / other-subtype / Jace / hexproof-until-combat / power+flying
-    let trailing :=
-      sc == StaticAbility.scopeSelf &&
-      match c with
-      | .cmp .ge (.playerMetric .graveyardSize .you) (.const _) => true
-      | .exists (.inZones .battlefield (.all #[.otherThan .this, .hasSubtype (.literal _), .controlledBy .you])) => true
-      | .exists (.inZones .battlefield (.all #[.hasType .planeswalker, .hasSubtype (.literal _), .controlledBy .you])) => true
-      | .forAll .this (.not (.history (.dealtDamageThisTurn true none false))) => true
-      | _ => false
-    if trailing then
-      let bodyNoDot := if body.endsWith "." then (body.dropEnd 1).copy else body
-      s!"{bodyNoDot} as long as {renderConditionClause ctx c}."
-    else
+  let (isSolved, restCond?) := peelSolvedCond cond?
+  let rendered :=
+    match restCond? with
+    | none => body
+    | some .isYourTurn =>
       let lowBody := match body.toList with
         | [] => ""
         | ch :: cs => String.ofList (ch.toLower :: cs)
-      s!"As long as {renderConditionClause ctx c}, {lowBody}"
+      s!"During your turn, {lowBody}"
+    | some (.cmp .ge (.playerMetric .speed .you) (.const 4)) =>
+      s!"Max speed — {body}"
+    | some c =>
+      -- Trailing "as long as ..." for threshold / other-subtype / Jace / hexproof-until-combat / power+flying
+      let trailing :=
+        sc == StaticAbility.scopeSelf &&
+        match c with
+        | .cmp .ge (.playerMetric .graveyardSize .you) (.const _) => true
+        | .exists (.inZones .battlefield (.all #[.otherThan .this, .hasSubtype (.literal _), .controlledBy .you])) => true
+        | .exists (.inZones .battlefield (.all #[.hasType .planeswalker, .hasSubtype (.literal _), .controlledBy .you])) => true
+        | .forAll .this (.not (.history (.dealtDamageThisTurn true none false))) => true
+        | _ => false
+      if trailing then
+        let bodyNoDot := if body.endsWith "." then (body.dropEnd 1).copy else body
+        s!"{bodyNoDot} as long as {renderConditionClause ctx c}."
+      else
+        let lowBody := match body.toList with
+          | [] => ""
+          | ch :: cs => String.ofList (ch.toLower :: cs)
+        s!"As long as {renderConditionClause ctx c}, {lowBody}"
+  if isSolved then s!"Solved — {rendered}" else rendered
 
 def renderContinuousRegularCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? : Option Condition)
     (sc : ObjectFilter) (mod : ContinuousModification) : String :=
