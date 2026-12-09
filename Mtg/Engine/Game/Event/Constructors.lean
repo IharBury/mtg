@@ -212,6 +212,11 @@ def connived (turn : Nat) (object : EventObject) (controller : PlayerId)
     (cause : EventCause := .oneShotEffect none none none) : GameEvent :=
   rules turn (.permanent (.connived object controller)) cause
 
+/-- `object` evolved under `controller`'s control (CR 702.100b). -/
+def evolved (turn : Nat) (object : EventObject) (controller : PlayerId)
+    (cause : EventCause := .oneShotEffect none none none) : GameEvent :=
+  rules turn (.permanent (.evolved object controller)) cause
+
 /-- A regeneration shield was created on `object` (CR 701.19a). -/
 def regenerationShieldAdded (turn : Nat) (object : EventObject)
     (cause : EventCause) : GameEvent :=

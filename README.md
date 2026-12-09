@@ -332,7 +332,8 @@ The first slice of the engine models the two-player game:
   modeled, including Miracle (CR 702.94, *Molecule Man*), Mayhem (CR 702.187,
   *Abomination, World Ravager*), Unearth (CR 702.84, *Tri-Sentinel, Act of
   Vengeance*), Escalate (CR 702.120, *Collective Effort*), Monstrosity
-  (CR 701.37, *Fleecemane Lion*), Background commander grants (*Folk Hero*),
+  (CR 701.37, *Fleecemane Lion*), Evolve (CR 702.100, *Darwin, Adaptive
+  Mutant*), Background commander grants (*Folk Hero*),
   creature-scoped legend-rule exemption (*Council of Reeds*), nonlegendary
   copy clones with post-copy conditional counters (*Spark Double*), damage
   redirection (*Heroic Sacrifice*), prevent-all-but-N and prevent-to-counters

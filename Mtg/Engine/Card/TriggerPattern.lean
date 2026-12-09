@@ -251,6 +251,8 @@ inductive TriggerPattern where
       (target : AttackTargetFilter := .any)
   /-- A matching creature connives (CR 701.50, e.g. Glorious Purpose, Iron Monger, Ultron Unlimited). -/
   | connives (subject : ObjectPred)
+  /-- A matching creature evolves (CR 702.100b, e.g. Renegade Krasis). -/
+  | evolves (subject : ObjectPred)
   /-- A matching creature is declared as a blocker (CR 509.1). -/
   | blocks (blocker : ObjectPred)
   /-- A matching attacking creature becomes blocked (CR 509.3c). -/
@@ -454,6 +456,7 @@ def label : TriggerPattern → String
   | .becomesUntapped _ => "untap trigger"
   | .exerts _ => "exert trigger"
   | .connives _ => "connive trigger"
+  | .evolves _ => "evolve trigger"
   | .phasesOut _ => "phases-out trigger"
   | .becomesUnattached _ _ => "unattach trigger"
   | .controlLost _ _ => "control-lost trigger"

@@ -1169,6 +1169,20 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
     (live.foldl (fun g o =>
       (g.record (GameEvent.regenerationShieldAdded g.turnNumber (g.snapshot o) (cause := cause)))
         |>.logMsg s!"{g.name o} gains a regeneration shield") g, #[])
+  | .evolve objExpr =>
+    let live := (resolveLiveObjects g env objExpr).filter (·.isOnBattlefield)
+    match live[0]? with
+    | none =>
+      (g.logMsg "The triggered ability's source is no longer in play. No counter is put.", #[])
+    | some o =>
+      let evIdxBefore := g.events.size
+      let g := g.withBatch (some cause) fun g =>
+        let g := g.addPlusOnePlusOneTo o 1 (byPlayer := some ctx.controller) (cause := some cause)
+        if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
+          g.chainWork (.finishEvolve o.id ctx.controller evIdxBefore cause)
+        else
+          g.finishEvolve o.id ctx.controller evIdxBefore cause
+      (g, #[])
   | .setTapped .. | .modifyCounters .. | .attach .. => (g, #[])
 
 def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) :

@@ -98,6 +98,7 @@ private def renderDefaultEventPrefix (word : TriggerWord) (grouping : BatchGroup
   let ctx : PrintCtx :=
     match p with
     | .attacks (.sameAs .this) .. | .blocks (.sameAs .this) | .becomesBlocked (.sameAs .this)
+    | .evolves (.sameAs .this)
     | .zoneChange (.sameAs .this) (.inZones { zones := #[.battlefield], .. }) (.inZones { zones := #[.graveyard], .. }) _ _
     | .zoneChange (.sameAs .this) (.inZones { zones := #[.battlefield], .. }) (.notIn .battlefield) _ _ =>
       { selfRef := "this creature", capitalize := false }
