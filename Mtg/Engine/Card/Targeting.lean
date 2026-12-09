@@ -100,6 +100,7 @@ inductive TargetDomain where
   | anyTarget (pred : RecipientPred := .any)
   | stackAbility (controller : PlayerFilter := .you) (sourcePred : ObjectPred := .anyObject)
       (kind : StackAbilityTargetKind := .activatedOrTriggered)
+      (singleTargetOnly : Bool := false)
   | anyOf (domains : Array TargetDomain)
 deriving Inhabited, BEq, HasTextChange
 
@@ -193,8 +194,8 @@ def TargetDomain.substitutePlayerFilter (matchPf replacement : PlayerFilter) :
     | .anyTarget (.filtered op pf) =>
       .anyTarget (.filtered (tr.mapObjectPred op) (tr.mapPlayerFilter pf))
     | .anyTarget rp => .anyTarget rp
-    | .stackAbility ctrl src kind =>
-      .stackAbility (tr.mapPlayerFilter ctrl) (tr.mapObjectPred src) kind
+    | .stackAbility ctrl src kind singleOnly =>
+      .stackAbility (tr.mapPlayerFilter ctrl) (tr.mapObjectPred src) kind singleOnly
     | .anyOf ds => .anyOf (ds.attach.map fun ⟨d, _⟩ => go d)
   go
 

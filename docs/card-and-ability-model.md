@@ -146,7 +146,7 @@ Keyword-specific `CostKind` tags (`convoke`, `ward`, `teamwork`, `cycle`) are em
 
 [`TokenSpec`](../Mtg/Engine/Card/Ability.lean) unifies all token creation across spells, activated abilities, triggered abilities, and Saga chapters (with helper constructors in [`Token.lean`](../Mtg/Engine/Card/Token.lean) and canonical `ToOracle` in [`PrintOracle.lean`](../Mtg/Engine/Card/PrintOracle.lean)):
 
-- `.predefined` [`PredefinedToken`](../Mtg/Engine/Card/AbilityTypes.lean): CR 111.10a–x predefined tokens (`.treasure`, `.food`, `.clue`, `.powerstone`, `.incubator` with back face *"Phyrexian Token"*, `.monsterRole`, `.map`, `.junk`, `.lander`, `.mutagen`, `.vibranium`, `.heartwood`).
+- `.predefined` [`PredefinedToken`](../Mtg/Engine/Card/AbilityTypes.lean): CR 111.10a–x predefined tokens (`.treasure`, `.food`, `.clue`, `.powerstone`, `.incubator` with back face *"Phyrexian Token"*, `.monsterRole`, `.royalRole`, `.map`, `.junk`, `.lander`, `.mutagen`, `.vibranium`, `.heartwood`).
 - `.custom` [`CustomTokenSpec`](../Mtg/Engine/Card/Ability.lean): dynamic `ValueExpr` power/toughness, `Array CardSubtype`, `Array KeywordAbility`, and `Array GrantedAbility` for CR 111.11 custom tokens.
 - `.copyOf (ref : ObjectExpr) (mods : Array CopyModification)`: [`CopyModification`](../Mtg/Engine/Card/Ability.lean) covers CR 707.9 overrides (including P/T override stripping P/T-setting CDAs per CR 707.9d, added supertypes/types/subtypes/colors/keywords/abilities, creature-subtype replacement, and removed supertypes).
 

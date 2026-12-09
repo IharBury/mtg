@@ -481,9 +481,25 @@ termination_by p => sizeOf p
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
         (g.createEffect (.playerRule p .payLifeForColorlessAsManaAbility dur) (cause := some cause)).logMsg
           s!"{g.playerName p} may pay 1 life to add \{C} this turn") g
+    | .cantLoseGame who =>
+      (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+        (g.createEffect (.playerRule p .cantLoseGame dur) (cause := some cause)).logMsg
+          s!"{g.playerName p} can't lose the game") g
+    | .cantWinGame who =>
+      (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+        (g.createEffect (.playerRule p .cantWinGame dur) (cause := some cause)).logMsg
+          s!"{g.playerName p} can't win the game") g
+    | .damageReducesLifeToAtLeastOne who =>
+      (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+        (g.createEffect (.playerRule p .damageReducesLifeToAtLeastOne dur) (cause := some cause)).logMsg
+          s!"Damage that would reduce {g.playerName p}'s life total to less than 1 reduces it to 1 instead") g
     | _ => g
   | .play pr =>
     match pr with
+    | .spellCantBeCountered pred? =>
+      let pred := pred?.getD .anyObject
+      (g.createEffect (.playerRule ctx.controller (.spellsCantBeCountered pred) dur) (cause := some cause)).logMsg
+        s!"Spells {g.playerName ctx.controller} controls can't be countered"
     | .nextSpellCantBeCountered who _ =>
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
         (g.createEffect (.nextSpellCantBeCounteredThisTurn p) (cause := some cause)).logMsg
@@ -763,17 +779,28 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
             kind := .preventNextDamageToPermanent o.id amt
           }
           g.createEffect (.prevention pspec dur) (cause := some cause)) g
-  | .preventDamageToPlayer who amount? _ srcPred? _ dealBack putSrcCtr? =>
+  | .preventDamageToPlayer who amount? _ srcPred? _ dealBack putSrcCtr? nextTimeOnly dealBackToController =>
+    let chosenSrcId? : Option ObjectId :=
+      match srcPred? with
+      | some (.sameAs (.stepVar v)) => (resolveObjectIds g env (.stepObjects v))[0]?
+      | _ => none
+    let effSrcPred? := if chosenSrcId?.isSome then none else srcPred?
+    let hasDealBack := dealBack || dealBackToController
     match amount? with
     | none =>
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
         let spec : PreventionSpec :=
-          if srcPred?.isSome || dealBack || putSrcCtr?.isSome then
-            { id := { kind := if dealBack then .preventDamageDealBack else if putSrcCtr?.isSome then .preventDamagePutCounterOnSource else .preventAllDamageToPlayer, player := some p, grantor := ctx.sourceId, counterKind := putSrcCtr? }
+          if effSrcPred?.isSome || chosenSrcId?.isSome || hasDealBack || putSrcCtr?.isSome || nextTimeOnly then
+            { id := {
+                kind := if hasDealBack then .preventDamageDealBack else if putSrcCtr?.isSome then .preventDamagePutCounterOnSource else .preventAllDamageToPlayer
+                object := chosenSrcId?
+                player := some p
+                grantor := ctx.sourceId
+                counterKind := putSrcCtr? }
               source := ctx.sourceId
               controller := some ctx.controller
               affectedPlayer := p
-              kind := .preventDamageToPlayerWith p srcPred? dealBack putSrcCtr? }
+              kind := .preventDamageToPlayerWith p effSrcPred? hasDealBack putSrcCtr? chosenSrcId? nextTimeOnly dealBackToController }
           else
             { id := { kind := .preventAllDamageToPlayer, player := some p }
               source := ctx.sourceId
@@ -781,7 +808,7 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
               affectedPlayer := p
               kind := .preventAllDamageToPlayer p }
         (g.createEffect (.prevention spec dur) (cause := some cause)).logMsg
-          s!"Prevent all damage that would be dealt to {g.playerName p}") g
+          s!"Prevent {if nextTimeOnly then "the next" else "all"} damage that would be dealt to {g.playerName p}") g
     | some amtExpr =>
       let amt := (EvalExpr.evalValue g env amtExpr).toNat
       if amt == 0 then g

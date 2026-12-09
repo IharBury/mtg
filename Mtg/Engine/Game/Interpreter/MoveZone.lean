@@ -514,6 +514,15 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
     (g.withBatch (some cause) fun g =>
       g.destroyPermanentsLoop ids (preBattlefield := some preBf) (cause := some cause)
         (cantBeRegenerated := mods.cantBeRegenerated), #[])
+  else if verb == .sacrifice && dest == .graveyard && targets.size > 1 then
+    let preBf := g.battlefield
+    let pairs := targets.filterMap fun o =>
+      if !o.isOnBattlefield then none
+      else
+        let ctrl := (g.controllerOf o).getD o.owner
+        if g.cantSacrificeObject ctrl o then none else some (ctrl, o.id)
+    (g.withBatch (some cause) fun g =>
+      g.sacrificePermanentsLoop pairs (preBattlefield := some preBf) (cause := some cause), #[])
   else if dest == .exile && mods.exileUntilSourceLeaves && targets.size > 1 then
     g.withBatchReturn (some cause) fun g =>
       execMoveLoopStep g env ctx (targets.map (·.id)) .exile .exile mods cause

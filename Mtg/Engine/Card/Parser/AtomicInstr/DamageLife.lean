@@ -258,10 +258,43 @@ open Mtg.Engine.OracleNorm
     let (qStr, dur?) := peelTrailingDuration rest (some ctx)
     if let some q := parseProtectionQuality? qStr then
       return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.player (.protectionFrom .you q))), false, ctx)
+  if let some rest := (sl.dropPrefixLow? "you have hexproof from ").orElse
+      (fun _ => sl.dropPrefixLow? "you gain hexproof from ") then
+    let (qStr, dur?) := peelTrailingDuration rest (some ctx)
+    if let some q := parseQualityFilter? qStr then
+      return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.player (.hexproof .you (some q)))), false, ctx)
   if let some rest := (sl.dropPrefixLow? "you have hexproof").orElse
       (fun _ => sl.dropPrefixLow? "you gain hexproof") then
     let (_, dur?) := peelTrailingDuration rest (some ctx)
     return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.player (.hexproof .you none))), false, ctx)
+  if let some rest := sl.dropPrefixLow? "you and permanents you control gain hexproof from " then
+    let (qRaw, dur?) := peelTrailingDuration rest (some ctx)
+    let dur := dur?.getD .untilEndOfTurn
+    if let some (q1Str, q2Str) := splitFirstUnquotedCI? qRaw " and from " then
+      match parseQualityFilter? q1Str, parseQualityFilter? q2Str with
+      | some q1, some q2 =>
+        return some (.seq #[
+          .installEffect (.applyRule dur (.player (.hexproof .you (some q1)))),
+          .installEffect (.applyRule dur (.player (.hexproof .you (some q2)))),
+          .installEffect (.applyContinuous dur (.inZones .battlefield (.controlledBy .you))
+            (.grantKeywords #[.hexproof (some q1), .hexproof (some q2)]))
+        ], false, ctx)
+      | _, _ => pure ()
+    if let some q := parseQualityFilter? qRaw then
+      return some (.seq #[
+        .installEffect (.applyRule dur (.player (.hexproof .you (some q)))),
+        .installEffect (.applyContinuous dur (.inZones .battlefield (.controlledBy .you))
+          (.grantKeywords #[.hexproof (some q)]))
+      ], false, ctx)
+  if sl.low == "you can't lose the game this turn and your opponents can't win the game this turn" then
+    return some (.seq #[
+      .installEffect (.applyRule .untilEndOfTurn (.player (.cantLoseGame .you))),
+      .installEffect (.applyRule .untilEndOfTurn (.player (.cantWinGame .opponent)))
+    ], false, ctx)
+  if let some rest := sl.dropPrefixLow? "you can't lose the game" then
+    let (core, dur?) := peelTrailingDuration ("x " ++ rest) (some ctx)
+    if cleanClause core == "x" then
+      return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.player (.cantLoseGame .you))), false, ctx)
   if let some rest := sl.dropPrefixLow? "you have no maximum hand size" then
     let (_, dur?) := peelTrailingDuration ("x " ++ rest) (some ctx)
     return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.player (.maxHandSize .you none))), false, ctx)

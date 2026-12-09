@@ -569,6 +569,10 @@ partial def parseObjWithCtx (ctx : DiscourseCtx) (raw : String) :
     if let some (lhsU, rhsU) := sl.splitFirstLow? " and " then
       if let some (aObj, ctx0) := parseObjWithCtx ctx lhsU then
         if let some (bObj, ctx1) := parseObjWithCtx ctx0 rhsU then
+          match aObj, bObj with
+          | .inZones za (.hasType ta), .inZones zb (.hasType tb) =>
+            if za == zb then return some (.inZones za (.any #[.hasType ta, .hasType tb]), ctx1)
+          | _, _ => pure ()
           return some (.union #[aObj, bObj], ctx1)
     return none
 

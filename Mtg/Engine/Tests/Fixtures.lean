@@ -93,6 +93,7 @@ import Mtg.Engine.Tests.MarvelSuperHeroesCommander
 import Mtg.Engine.Tests.MarvelUniverse
 import Mtg.Engine.Tests.SecretsOfStrixhaven
 import Mtg.Engine.Tests.SecretsOfStrixhavenCommander
+import Mtg.Engine.Tests.SecretsOfStrixhavenMysticalArchive
 
 /-!
 # Engine Test Fixtures

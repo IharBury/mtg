@@ -564,13 +564,17 @@ private def recordBatchCombatDamageSlice (evs : Array GameEvent) (bid : BatchId)
         (fallbackCtrl := (g.controllerOf src).orElse (fun _ => some defn))
     g := g.record (GameEvent.damagePrevented g.turnNumber srcEvent (.player defn)
       rep.preventedAmount prevCause)
-  for (backSrcId?, backCtrl?, backAmt) in rep.dealBackSpecs do
+  for (backSrcId?, backCtrl?, backAmt, controllerOnly) in rep.dealBackSpecs do
     if backAmt > 0 then
       let backObj? := backSrcId?.bind g.damageSourceById?
       let backSnap? := backSrcId?.bind g.damageSourceEventById?
       let backName := (backObj?.map g.name).orElse (fun _ => backSnap?.map (·.name)) |>.getD "The source"
       let backCause := EventCause.oneShotEffect none backSrcId? backCtrl?
-      if let some liveSrc := (g.findObject? src.id).filter (·.isOnBattlefield) then
+      if controllerOnly then
+        if let some sc := (g.controllerOf src).orElse (fun _ => srcEvent.controller) then
+          if g.stillInGame sc then
+            g := g.chainWork (.dealDamageToPlayer sc backAmt backSnap? false (some backCause) false #[(backSrcId?, sc)])
+      else if let some liveSrc := (g.findObject? src.id).filter (·.isOnBattlefield) then
         g := g.chainWork (.dealDamageFrom backName backSnap? liveSrc.id backAmt false (some backCause) false)
   for (tokCtrl, tokCard, tokAmt, tokSrcId?) in rep.createTokenSpecs do
     if tokAmt > 0 && g.stillInGame tokCtrl then
@@ -608,23 +612,34 @@ private def recordBatchCombatDamageSlice (evs : Array GameEvent) (bid : BatchId)
       g := g.logMsg s!"{g.name src} deals {toPlayer} combat damage to {defnName} ({defnPoison} poison)"
   else if g.lifeLocked defn || g.lifeCantChange defn then
     g := g.logMsg s!"{defnName}'s life total can't change"
+  else if g.damageReducesLifeToAtLeastOne defn then
+    -- CR 120.4c / 614.1a: Defer combat damage life-loss clamping until after
+    -- simultaneous lifelink gains in this combat damage step have been applied.
+    pure ()
   else
     if toPlayer > 0 then
-      let (lossAmt, lossCause) := g.replaceLifeLossAmount defn toPlayer.toNat dealtCause
-      g := g.record (GameEvent.life g.turnNumber defn lossAmt false true true
-        (cause := lossCause))
+      let (lossAmt0, lossCause) := g.replaceLifeLossAmount defn toPlayer.toNat dealtCause
+      if lossAmt0 > 0 then
+        g := g.record (GameEvent.life g.turnNumber defn lossAmt0 false true true
+          (cause := lossCause))
   if toPlayer > 0 && srcEvent.toxic > 0 then
     g := g.record (GameEvent.poisoned g.turnNumber defn srcEvent.toxic
       (cause := dealtCause))
     g := g.logMsg s!"{defnName} gets {srcEvent.toxic} poison counter(s) (toxic)"
   if !hasInf && !(g.lifeLocked defn || g.lifeCantChange defn) then
-    let defnLife := (g.findPlayer? defn).map (·.life) |>.getD 0
-    if src.status.blocked then
-      g := g.logMsg
-        s!"{g.name src} tramples for {toPlayer} to {defnName} ({defnLife} life)"
+    if g.damageReducesLifeToAtLeastOne defn then
+      if src.status.blocked then
+        g := g.logMsg s!"{g.name src} tramples for {toPlayer} to {defnName}"
+      else
+        g := g.logMsg s!"{g.name src} deals {toPlayer} combat damage to {defnName}"
     else
-      g := g.logMsg
-        s!"{g.name src} deals {toPlayer} combat damage to {defnName} ({defnLife} life)"
+      let defnLife := (g.findPlayer? defn).map (·.life) |>.getD 0
+      if src.status.blocked then
+        g := g.logMsg
+          s!"{g.name src} tramples for {toPlayer} to {defnName} ({defnLife} life)"
+      else
+        g := g.logMsg
+          s!"{g.name src} deals {toPlayer} combat damage to {defnName} ({defnLife} life)"
   if let some (bid, _) := g.currentBatch then
     dealtBySrc := recordBatchCombatDamageSlice g.events bid evBefore g.events.size dealtBySrc
   return (g, dealtBySrc)
@@ -771,6 +786,8 @@ def dealAssignedCombatDamageWith (g : Game) (drain : TrampolineDrain) (startIdx 
         let (g', stop) := dealCombatStepLifelink g dealtBySrc combatCause k srcId
         g := g'
         if stop then return g
+    let batchStart := g.openBatch.startIdx?.getD 0
+    g := g.applyDeferredClampedDamageLossSince batchStart (combat := true) (cause := combatCause)
     g := g.change (.pending .none)
     return g
   if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then

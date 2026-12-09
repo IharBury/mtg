@@ -24,7 +24,9 @@ Mystery Booster Commander Edition (Acorn) (MBA) live in
 The Zeta Set (SLZ) live in `Mtg.Engine.Catalog.TheZetaSet`. Cards from Secrets
 of Strixhaven (SOS) live in `Mtg.Engine.Catalog.SecretsOfStrixhaven`. Cards
 from Secrets of Strixhaven Commander (SOC) live in
-`Mtg.Engine.Catalog.SecretsOfStrixhavenCommander`.
+`Mtg.Engine.Catalog.SecretsOfStrixhavenCommander`. Cards from Secrets of
+Strixhaven Mystical Archive (SOA) live in
+`Mtg.Engine.Catalog.SecretsOfStrixhavenMysticalArchive`.
 Catalog Oracle text follows official Gatherer Oracle text; when Scryfall does
 not match Gatherer, Gatherer is authoritative.
 Decklists that use them live in `Mtg.Demo`.

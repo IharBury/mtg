@@ -231,7 +231,7 @@ theorem foldTargetDomain_rel {α : Type} {f : AstFold α} {R : α → α → Pro
     exact step_if h.expr.trans (ExprFold.foldZoneSetSpec_rel h.expr acc zs) (ExprFold.foldObjectPred_rel h.expr _ pred)
   | .player pf => unfold foldTargetDomain; exact ExprFold.foldPlayerFilter_rel h.expr acc pf
   | .anyTarget rp => unfold foldTargetDomain; exact foldRecipientPred_rel h acc rp
-  | .stackAbility ctrl src _ =>
+  | .stackAbility ctrl src _ _ =>
     unfold foldTargetDomain
     exact step_if h.expr.trans (ExprFold.foldPlayerFilter_rel h.expr acc ctrl) (ExprFold.foldObjectPred_rel h.expr _ src)
   | .anyOf ds =>
@@ -400,7 +400,7 @@ theorem foldStaticPlayerRule_rel {α : Type} {f : AstFold α} {R : α → α →
   | gainDesignation w _ | controlPlayer w | cantActivateAbilities w
   | playWithHandRevealed w | skipStep w _ | cantPlayLands w
   | spendManaAsAnyColor w _ _ | controlWhileSearching w
-  | payLifeForColorlessAsManaAbility w => exact ExprFold.foldPlayerFilter_rel h.expr acc w
+  | payLifeForColorlessAsManaAbility w | damageReducesLifeToAtLeastOne w => exact ExprFold.foldPlayerFilter_rel h.expr acc w
   | hexproof w q? =>
     exact h.expr.trans _ _ _ (ExprFold.foldPlayerFilter_rel h.expr acc w)
       (f.expr.foldOption_rel R h.expr.refl _ (foldQualityFilter_rel h) _ q?)
@@ -936,7 +936,7 @@ private theorem foldStaticReplacementSpecLeaf_rel {α : Type} {f : AstFold α} {
     have h1 := h.expr.trans _ _ _ (foldStaticSubject_rel h acc subj)
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldValueExpr_rel h.expr) _ amt?)
     exact h.expr.trans _ _ _ h1 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectPred_rel h.expr) _ srcPred?)
-  | preventDamageToPlayer w amt? _ srcPred? _ _ _ =>
+  | preventDamageToPlayer w amt? _ srcPred? _ _ _ _ _ =>
     have h1 := h.expr.trans _ _ _ (ExprFold.foldPlayerFilter_rel h.expr acc w)
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldValueExpr_rel h.expr) _ amt?)
     exact h.expr.trans _ _ _ h1 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectPred_rel h.expr) _ srcPred?)
@@ -1199,7 +1199,7 @@ theorem foldInstruction_rel {α : Type} {f : AstFold α} {R : α → α → Prop
   · rename_i spec; exact foldModalSpec_rel h _ spec
   · rename_i iter _ body
     exact step_if h.expr.trans (foldForEachSpec_rel h _ iter) (foldInstruction_rel h _ body)
-  · rename_i cond _ step
+  · rename_i cond _ step _
     exact step_if h.expr.trans (foldInstruction_rel h _ step) (ExprFold.foldCondition_rel h.expr _ cond)
   · rename_i _ _ _ onA onB _
     dsimp only

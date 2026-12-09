@@ -431,6 +431,23 @@ The first slice of the engine models the two-player game:
   caps (*Open the Way*), counter-scaled attack taxes (*Nils, Discipline
   Enforcer*), multiplayer life-comparison attack triggers (*Breena, the
   Demagogue*, *Combat Calligrapher*), and its official Gatherer Oracle rulings
+- *Secrets of Strixhaven Mystical Archive* (SOA): every unique official Gatherer
+  SOA card is parsed from official Gatherer Oracle text and modeled, including
+  optional push-your-luck reveal-and-lose-life loops (*Ad Nauseam*), commander-gated
+  dual modal spells (*Akroma's Will*, *Jeska's Will*), turn-scoped can't-lose /
+  opponents-can't-win rules and damage-clamped-at-1 replacement (*Angel's Grace*),
+  pre-combat-damage-step casting restrictions and delayed end-step attacker
+  destruction (*Berserk*), Converge exile-and-free-cast library searches (*Bring
+  to Light*), non-targeted chosen-source damage prevention and reflection to the
+  source's controller (*Deflecting Palm*), spell-cast delayed draw triggers
+  (*Glimpse of Nature*), suspend-only color-indicated simultaneous graveyard-to-battlefield
+  creature swaps (*Living End*), Spree instant/sorcery/ability copying (inheriting
+  activation-cost choices) and mandatory single-target redirection (*Return the
+  Favor*), Royal Role tokens (`+1/+1` and `ward {1}`, CR 111.10m) with CR 704.5z
+  Role SBA (*Royal Treatment*), sequential simultaneous APNAP discard and sacrifice
+  (*Smallpox*), twice-X top-library splits (*Stargaze*), turn-scoped
+  spells-can't-be-countered rules (*Veil of Summer*), overloaded exile-with-controller
+  basic-land searches (*Winds of Abandon*), and its official Gatherer Oracle rulings
 - cleanup without priority except the CR 514.3a state-based-action window
 - a console demo with a heuristic opponent or multiplayer interactive play,
   including choosing the starting player (CR 103.1), `autopay` to activate

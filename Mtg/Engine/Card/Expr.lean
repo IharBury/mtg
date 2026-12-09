@@ -312,6 +312,7 @@ inductive Condition where
   | turnHistory (pred : EventHistoryPred)
   | stepSucceeded (v : VarId)
   | duringStep (step : Step)
+  | beforeStep (step : Step)
   | duringPhase (phase : Phase)
   | beforeFirstCombatAttackers
   | isYourTurn

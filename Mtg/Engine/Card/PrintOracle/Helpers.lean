@@ -1024,6 +1024,9 @@ def printSearchLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : SearchLib
     applyCap ctx s!"{whoPfx} {zonesS} for {cntS} {filterAndCard}{gcS} and exile the rest. Put the chosen cards {topS}{sfx}{shufS}{untapS}"
   else if spec.dest == .library .owner .top false && spec.shuffle && secondS.isEmpty && altS.isEmpty && sfx.isEmpty then
     applyCap ctx s!"{whoPfx} {zonesS} for {cntS} {filterAndCard}{gcS}{revS} then shuffle and put that card on top{untapS}"
+  else if spec.dest == .exile && !spec.mods.linkToSource && secondS.isEmpty && altS.isEmpty && sfx.isEmpty then
+    let exObj := if isSingle then "that card" else "those cards"
+    applyCap ctx s!"{whoPfx} {zonesS} for {cntS} {filterAndCard}{gcS}{revS} exile {exObj}{shufS}{untapS}"
   else
     applyCap ctx s!"{whoPfx} {zonesS} for {cntS} {filterAndCard}{gcS}{revS} put {pronWord} {destS}{sfx}{altS}{secondS}{shufS}{untapS}"
 

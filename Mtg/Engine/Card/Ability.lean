@@ -104,6 +104,7 @@ inductive StaticReplacementSpec where
       (combatOnly : Bool := false) (sourcePred? : Option ObjectPred := none)
       (allBut? : Option Nat := none) (dealBackToSourceOrController : Bool := false)
       (putCountersOnSource? : Option CounterKind := none)
+      (nextTimeOnly : Bool := false) (dealBackToController : Bool := false)
   /-- CR 615: Prevent all damage (or combat damage when `combatOnly`) that would be dealt to `who`;
   for each 1 damage prevented this way, create a `token` (e.g. Inkshield). -/
   | preventDamageCreateTokens (who : PlayerFilter) (combatOnly : Bool := true) (token : TokenSpec)
@@ -234,8 +235,9 @@ inductive Instruction where
   | chooseModes (spec : ModalSpec)
   | forEach (iter : ForEachSpec) (var : VarId) (body : Instruction)
   /-- Execute `step`, bind its outcome to `var`, and repeat while `cond` holds
-  (e.g. Sphinx's Tutelage). -/
-  | repeatWhile (cond : Condition) (var : VarId) (step : Instruction)
+  (e.g. Sphinx's Tutelage; when `optional := true`, asks controller after each iteration
+  whether to repeat, e.g. Ad Nauseam). -/
+  | repeatWhile (cond : Condition) (var : VarId) (step : Instruction) (optional : Bool := false)
   /-- Council's dilemma (CR 701.38): starting with controller in turn order, each player votes
   for `optA` or `optB`; then execute `onA` once per `optA` vote and `onB` once per `optB` vote
   with `voterVar` bound to the voter (e.g. Expropriate). -/

@@ -162,6 +162,27 @@ def nextSpellCantBeCountered (g : Game) (p : PlayerId) : Bool :=
     | .playerRule q .nextSpellCantBeCountered d => q == p && g.durationActive d
     | _ => false
 
+def playerCantLoseByRule (g : Game) (p : PlayerId) : Bool :=
+  g.activeEffects.any fun (_, s) =>
+    match s with
+    | .playerRule q .cantLoseGame d =>
+      (q == p || g.areTeammates q p) && g.durationActive d
+    | _ => false
+
+def playerCantWinByRule (g : Game) (p : PlayerId) : Bool :=
+  g.activeEffects.any fun (_, s) =>
+    match s with
+    | .playerRule q .cantWinGame d =>
+      (q == p || g.areTeammates q p) && g.durationActive d
+    | _ => false
+
+def damageReducesLifeToAtLeastOne (g : Game) (p : PlayerId) : Bool :=
+  g.activeEffects.any fun (_, s) =>
+    match s with
+    | .playerRule q .damageReducesLifeToAtLeastOne d =>
+      (q == p || g.areTeammates q p) && g.durationActive d
+    | _ => false
+
 def controlChanged (g : Game) (o : GameObject) : Bool :=
   if !o.isBattlefieldObject then false
   else
@@ -597,8 +618,8 @@ def replacementPairCommutes (a b : ReplacementOrPrevention) : Bool :=
     | .preventAllButDamageToPermanent _ _
     | .preventAllButDamageToPlayer _ _
     | .preventDamagePutCounters _ _ => true
-    | .preventDamageToPlayerWith _ _ dealBack putCounterOnSource? =>
-      dealBack || putCounterOnSource?.isSome
+    | .preventDamageToPlayerWith _ _ dealBack putCounterOnSource? _ nextTimeOnly controllerOnly =>
+      dealBack || putCounterOnSource?.isSome || nextTimeOnly || controllerOnly
     | .preventDamageToMatchingDealBack _ _ _ dealBack =>
       dealBack
     | _ => false

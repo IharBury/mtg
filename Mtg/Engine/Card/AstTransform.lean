@@ -221,8 +221,8 @@ def mapTargetDomain (tr : AstTransform) (td : TargetDomain) : TargetDomain :=
   | .object zs pred => .object (tr.expr.mapZoneSetSpec zs) (tr.expr.mapObjectPred pred)
   | .player pf => .player (tr.expr.mapPlayerFilter pf)
   | .anyTarget rp => .anyTarget (tr.mapRecipientPred rp)
-  | .stackAbility ctrl src kind =>
-    .stackAbility (tr.expr.mapPlayerFilter ctrl) (tr.expr.mapObjectPred src) kind
+  | .stackAbility ctrl src kind singleOnly =>
+    .stackAbility (tr.expr.mapPlayerFilter ctrl) (tr.expr.mapObjectPred src) kind singleOnly
   | .anyOf ds => .anyOf (ds.attach.map fun ⟨d, _⟩ => mapTargetDomain tr d)
 termination_by sizeOf td
 
@@ -391,6 +391,7 @@ def mapStaticPlayerRule (tr : AstTransform) : StaticPlayerRule → StaticPlayerR
     .spendManaAsAnyColor (tr.expr.mapPlayerFilter w) c? thisOnly
   | .controlWhileSearching w => .controlWhileSearching (tr.expr.mapPlayerFilter w)
   | .payLifeForColorlessAsManaAbility w => .payLifeForColorlessAsManaAbility (tr.expr.mapPlayerFilter w)
+  | .damageReducesLifeToAtLeastOne w => .damageReducesLifeToAtLeastOne (tr.expr.mapPlayerFilter w)
 
 def mapRulebreakerSpec (tr : AstTransform) : RulebreakerSpec → RulebreakerSpec
   | .anyColorIdentity pred anyBasic => .anyColorIdentity (tr.expr.mapObjectPred pred) anyBasic
@@ -800,9 +801,9 @@ def mapStaticReplacementSpecLeaf (tr : AstTransform) : StaticReplacementSpec →
   | .preventDamage subj amt? srcPred? co ab? pck? db =>
     .preventDamage (tr.mapStaticSubject subj) (amt?.map tr.expr.mapValueExpr)
       (srcPred?.map tr.expr.mapObjectPred) co ab? pck? db
-  | .preventDamageToPlayer w amt? co srcPred? ab? db pcs? =>
+  | .preventDamageToPlayer w amt? co srcPred? ab? db pcs? nto dbc =>
     .preventDamageToPlayer (tr.expr.mapPlayerFilter w) (amt?.map tr.expr.mapValueExpr) co
-      (srcPred?.map tr.expr.mapObjectPred) ab? db pcs?
+      (srcPred?.map tr.expr.mapObjectPred) ab? db pcs? nto dbc
   | .redirectDamage fromRec toObj =>
     .redirectDamage (tr.expr.mapRecipientFilter fromRec) (tr.expr.mapObjectExpr toObj)
   | .modifyDamage sc nc rec mult addAmt =>
@@ -984,8 +985,8 @@ def mapInstruction (tr : AstTransform) (instr : Instruction) : Instruction :=
         .unlessPays (tr.expr.mapPlayerExpr payer) (tr.mapCostSpec cost) (mapInstruction tr u)
       | .chooseModes spec => .chooseModes (mapModalSpec tr spec)
       | .forEach iter v body => .forEach (tr.mapForEachSpec iter) v (mapInstruction tr body)
-      | .repeatWhile cond v step =>
-        .repeatWhile (tr.expr.mapCondition cond) v (mapInstruction tr step)
+      | .repeatWhile cond v step opt =>
+        .repeatWhile (tr.expr.mapCondition cond) v (mapInstruction tr step) opt
       | .councilsDilemma optA optB v onA onB batched =>
         .councilsDilemma optA optB v (mapInstruction tr onA) (mapInstruction tr onB) batched
       | other => tr.mapInstructionLeaf other

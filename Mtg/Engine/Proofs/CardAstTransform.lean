@@ -149,7 +149,7 @@ theorem id_mapTargetDomain (td : TargetDomain) :
     unfold mapTargetDomain; rw [ExprTransform.id_mapZoneSetSpec zs, ExprTransform.id_mapObjectPred pred]
   | .player pf => unfold mapTargetDomain; rw [ExprTransform.id_mapPlayerFilter pf]
   | .anyTarget rp => unfold mapTargetDomain; rw [id_mapRecipientPred rp]
-  | .stackAbility ctrl src _ =>
+  | .stackAbility ctrl src _ _ =>
     unfold mapTargetDomain; rw [ExprTransform.id_mapPlayerFilter ctrl, ExprTransform.id_mapObjectPred src]
   | .anyOf ds =>
     unfold mapTargetDomain
@@ -664,7 +664,7 @@ theorem id_mapInstruction (instr : Instruction) :
     rw [ExprTransform.id_mapPlayerExpr payer, id_mapCostSpec cost, id_mapInstruction u]
   · rename_i spec; rw [id_mapModalSpec spec]
   · rename_i iter _ body; rw [id_mapForEachSpec iter, id_mapInstruction body]
-  · rename_i cond _ step; rw [ExprTransform.id_mapCondition cond, id_mapInstruction step]
+  · rename_i cond _ step _; rw [ExprTransform.id_mapCondition cond, id_mapInstruction step]
   · rename_i _ _ _ onA onB _; rw [id_mapInstruction onA, id_mapInstruction onB]
   · exact id_mapInstructionLeaf _
 termination_by sizeOf instr

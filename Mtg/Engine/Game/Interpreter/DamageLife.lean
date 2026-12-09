@@ -223,7 +223,7 @@ termination_by v => sizeOf v
   else
     let indexed : Array (Nat × Target) :=
       match recExpr with
-      | .allTargets | .both (.target _) (.target _) =>
+      | .allTargets | .objects .allTargets | .both (.target _) (.target _) =>
         Id.run do
           let mut pairs : Array (Nat × Target) := #[]
           for si in [0:env.targetSlots.size] do
@@ -365,6 +365,7 @@ def execDamage (g : Game) (ctx : InterpCtx) (op : DamageOp) : Game × Option Ste
       else
       let recipients : Array Target :=
         match recExpr with
+        | .objects .allTargets => env.targetSlots.foldl (· ++ ·) #[]
         | .objects oe => (resolveLiveObjects g env oe).filter (·.isOnBattlefield) |>.map (fun o => .permanent o.id)
         | .players pe => (EvalExpr.evalPlayer g env pe).map Target.player
         | .targetSlot slot => env.targetSlots[slot]?.getD #[]

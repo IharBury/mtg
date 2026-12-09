@@ -17,7 +17,7 @@ namespace Mtg.Engine.SdsRulingTests
 
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 3841
+#guard uniqueOracleRulingCount == 3898
 #guard uniqueSdsOracleRulingCount == 99
 #guard uniqueSdsOracleRulings.all (fun r => (sdsRuling r.id).id == r.id)
 #guard uniqueSdsOracleRulings.all (fun r => r.sets.any (· == "sds"))

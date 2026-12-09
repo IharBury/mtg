@@ -85,7 +85,7 @@ private def cantWinGameLocal (g : Game) (p : PlayerId) : Bool :=
               cond?.all (EvalExpr.evalCondition g env) &&
                 EvalExpr.matchesPlayerFilter g env who targetP
             | _ => false
-    g.battlefield.any check || (g.zoneObjects .command).any check
+    g.playerCantWinByRule targetP || g.battlefield.any check || (g.zoneObjects .command).any check
   checkPlayer p || g.livingPlayers.any (fun pl => g.areTeammates p pl.id && checkPlayer pl.id)
 
 mutual

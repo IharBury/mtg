@@ -216,6 +216,11 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
       return some #[.ruleModifying none (.play (.castRestriction cond))]
   if let some onlyRest := sl.dropPrefixLow? "cast this spell only " then
     let oSl := LowerSlice.of onlyRest
+    if let some beforeRest := oSl.dropPrefixLow? "before " then
+      match parseStepOrPhase? beforeRest with
+      | some (.step st) =>
+        return some #[.ruleModifying none (.play (.castRestriction (.beforeStep st)))]
+      | _ => pure ()
     if let some duringRest := oSl.dropPrefixLow? "during " then
       if let some spStr := dropSuffixCI? duringRest " on your turn" then
         match parseStepOrPhase? spStr with

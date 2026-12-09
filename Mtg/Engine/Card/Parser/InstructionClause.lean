@@ -88,7 +88,7 @@ partial def parseAtomicInstr (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (r
     | "gain" | "exchange" | "lose"
     | "prevent" | "deals" | "have" | "you" =>
       parseDamageLifeLead? qp hooks ctx norm sl lead
-    | "for" | "until" | "this" =>
+    | "for" | "until" | "this" | "whenever" =>
       parseLeadingDurationRule? qp hooks ctx norm sl lead
     | _ => none
   if let some res := leadRes? then

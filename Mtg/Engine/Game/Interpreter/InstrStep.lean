@@ -317,10 +317,12 @@ private inductive ForEachPlayerBatchKind where
   | sacrificeHalfPermanents
   | worlds
   | sacEachCreature (allPlayers : Bool)
+  | sacEachPred (pred : ObjectPred) (allPlayers : Bool)
   | nontokenSacEach
   | sacDamagersEach
   | wheel (amtExpr : ValueExpr)
   | collectDiscard (n : Nat) (afterBatch? : Option (Nat × ObjectPred × Instruction))
+  | loseLifeEach (amtExpr : ValueExpr)
 
 @[noinline] private def matchForEachPlayerPutOrSac? (g : Game) (env : EvalEnv)
     (pf : PlayerFilter) (simultaneous : Bool) (v : VarId) (body : Instruction) :
@@ -343,7 +345,19 @@ private inductive ForEachPlayerBatchKind where
       | .player (.stepPlayers v3),
         .exact (.binary .divFloor (.playerMetric .handSize (.stepPlayers v4)) (.const 2)) =>
         if zs == .handOf (.stepPlayers v) && v == v3 && v == v4 then some .discardHalfHand else none
+      | .player (.stepPlayers v3), .exact (.const n) =>
+        if zs == .handOf (.stepPlayers v) && v == v3 && n > 0 &&
+            ch.filter?.isNone && ch.extremeMetric?.isNone && !ch.invertSelection && !ch.atRandom then
+          some (.collectDiscard n.toNat none)
+        else extractMove body false
       | _, _ => extractMove body false
+    | .moveZone (.inZones zs (.all #[pred, .controlledBy { relation := .anyPlayer, pred := .matchesExpr (.stepPlayers v2) }]))
+        .graveyard .sacrifice { choice? := some ch, .. } =>
+      if zs == .battlefield && v == v2 && ch.chooser == .player (.stepPlayers v) &&
+          ch.count == .exact (.const 1) && ch.filter?.isNone && ch.extremeMetric?.isNone &&
+          !ch.invertSelection && !ch.atRandom then
+        some (.sacEachPred pred (pf == .any))
+      else extractMove body false
     | .moveZone (.inZones zs (.controlledBy { relation := .anyPlayer, pred := .matchesExpr (.stepPlayers v2) }))
         .graveyard .sacrifice { choice? := some ch, .. } =>
       match ch.chooser, ch.count with
@@ -351,6 +365,8 @@ private inductive ForEachPlayerBatchKind where
         .exact (.binary .divFloor (.aggregate .count .one _) (.const 2)) =>
         if zs == .battlefield && v == v2 && v == v3 then some .sacrificeHalfPermanents else none
       | _, _ => extractMove body false
+    | .life (.lose (.stepPlayers v2) amtExpr) =>
+      if v == v2 then some (.loseLifeEach amtExpr) else none
     | inner => extractMove inner false
   else
     let isWorldsMove (m : Instruction) : Bool :=
@@ -443,6 +459,9 @@ private inductive ForEachPlayerBatchKind where
   | some (.sacEachCreature allPlayers) =>
     let order := if allPlayers then g.apnapOrder else ps
     (g, { ctx, queue := #[], pc := 0, stack := stack.push (.collectPlayersChoice (.sacrificeCreatures (.hasType .creature)) none order #[]) }, false)
+  | some (.sacEachPred pred allPlayers) =>
+    let order := if allPlayers then g.apnapOrder else ps
+    (g, { ctx, queue := #[], pc := 0, stack := stack.push (.collectPlayersChoice (.sacrificeCreatures pred) none order #[]) }, false)
   | some .nontokenSacEach =>
     (g, { ctx, queue := #[], pc := 0, stack := stack.push (.collectPlayersChoice
       (.sacrificeCreatures (.all #[.hasType .creature, .isToken false]) (allowEmptyMsg := false))
@@ -459,7 +478,45 @@ private inductive ForEachPlayerBatchKind where
       else stack
     (g, { ctx, queue := #[], pc := 0, stack }, false)
   | some (.collectDiscard n afterBatch?) =>
-    (g, { ctx, queue := #[], pc := 0, stack := stack.push (.collectPlayersChoice (.discardCards n n afterBatch?) none ps #[]) }, false)
+    let order :=
+      let apnap := g.apnapOrder.filter fun p => g.stillInGame p && ps.contains p
+      if apnap.isEmpty then ps.filter g.stillInGame else apnap
+    (g, { ctx, queue := #[], pc := 0, stack := stack.push (.collectPlayersChoice (.discardCards n n afterBatch?) none order #[]) }, false)
+  | some (.loseLifeEach amtExpr) =>
+    let n := (EvalExpr.evalValue g env amtExpr).toNat
+    if n == 0 then
+      (g, { ctx, queue := #[], pc := 0, stack }, false)
+    else
+      let order :=
+        let apnap := g.apnapOrder.filter fun p => g.stillInGame p && ps.contains p
+        if apnap.isEmpty then ps.filter g.stillInGame else apnap
+      if order.isEmpty then
+        (g, { ctx, queue := #[], pc := 0, stack }, false)
+      else
+        let cause := interpCause g ctx
+        let g := g.withBatch (some cause) fun g => Id.run do
+          -- Evaluate life-loss replacement amounts against the pre-batch state for
+          -- all affected players before recording simultaneous life losses (CR 608.2e).
+          let planned : Array (PlayerId × String × Int × Nat × EventCause × Bool) :=
+            order.filterMap fun p =>
+              match g.findPlayer? p with
+              | none => none
+              | some pl =>
+                if g.lifeLocked p || g.lifeCantChange p then
+                  some (p, pl.name, pl.life, 0, cause, true)
+                else
+                  let effCause := g.resolveOptionalCause (some cause) (fallbackCtrl := some p)
+                  let (lossAmt, lossCause) := g.replaceLifeLossAmount p n effCause
+                  some (p, pl.name, pl.life, lossAmt, lossCause, false)
+          let mut g := g
+          for (p, pName, preLife, lossAmt, lossCause, locked) in planned do
+            if locked then
+              g := g.logMsg s!"{pName}'s life total can't change"
+            else
+              g := (g.record (GameEvent.life g.turnNumber p lossAmt false (cause := lossCause))).logMsg
+                s!"{pName} loses {lossAmt} life ({preLife - (lossAmt : Int)} life)"
+          return g
+        (g, { ctx, queue := #[], pc := 0, stack }, false)
   | none =>
     match ps[0]? with
     | none => (g, { ctx, queue := #[], pc := 0, stack }, false)
@@ -505,13 +562,61 @@ private inductive ForEachPlayerBatchKind where
         else g) g
       (g, { ctx, queue := #[], pc := 0, stack }, false)
     | none =>
-      match oids[0]? with
-      | none => (g, { ctx, queue := #[], pc := 0, stack }, false)
-      | some o0 =>
-        let rem := oids.extract 1 oids.size
-        let stack := if !rem.isEmpty then stack.push (.forEachObjectRest v rem body) else stack
-        let g := g.change (.bindStepOutcome v { objects := #[o0], succeeded := true })
-        (g, { ctx, queue := #[body], pc := 0, stack }, false)
+      let batchSearch? : Option (PlayerExpr × ObjectPred × Bool × Bool) :=
+        match body with
+        | .player (.searchLibrary sp) =>
+          let expectedCtrl : PlayerExpr := .controllerOf (.stepObjects v)
+          if sp.searcher == expectedCtrl &&
+              sp.zones == .libraryOf expectedCtrl &&
+              sp.count == .upTo (.const 1) &&
+              sp.dest == .battlefield .controller &&
+              sp.groupConstraint?.isNone &&
+              sp.secondDest?.isNone &&
+              sp.altDest?.isNone &&
+              !sp.exileRest &&
+              sp.untapIf?.isNone &&
+              sp.mods == { tapped := sp.mods.tapped } then
+            some (sp.searcher, sp.filter, sp.mods.tapped, sp.shuffle)
+          else none
+        | _ => none
+      match batchSearch? with
+      | some (searcherExpr, filter, tapped, shuffle) =>
+        -- CR 701.23h / 701.23i: aggregate the per-controller search count so each
+        -- controller searches once for up to N cards in APNAP order, all found cards
+        -- enter the battlefield simultaneously, and each searching player shuffles once.
+        let rawCounts : Array (PlayerId × Nat) := Id.run do
+          let mut acc : Array (PlayerId × Nat) := #[]
+          for oid in oids do
+            let subEnv : EvalEnv :=
+              { env with stepEnv := #[(v, { objects := #[oid], succeeded := true })] ++ env.stepEnv }
+            for p in EvalExpr.evalPlayer g subEnv searcherExpr do
+              if g.stillInGame p then
+                match acc.findIdx? (fun (q, _) => q == p) with
+                | some idx =>
+                  if h : idx < acc.size then
+                    let (q, c) := acc[idx]
+                    acc := acc.set idx (q, c + 1)
+                | none =>
+                  acc := acc.push (p, 1)
+          return acc
+        let orderedCounts : Array (PlayerId × Nat) :=
+          g.apnapOrder.filterMap fun p => rawCounts.find? (fun (q, _) => q == p)
+        let orderedCounts := if orderedCounts.isEmpty then rawCounts else orderedCounts
+        if orderedCounts.isEmpty then
+          (g, { ctx, queue := #[], pc := 0, stack }, false)
+        else
+          let stack := stack.push (.collectPlayersChoice
+            (.searchLibraryPerPlayer orderedCounts filter tapped shuffle)
+            none (orderedCounts.map Prod.fst) #[])
+          (g, { ctx, queue := #[], pc := 0, stack }, false)
+      | none =>
+        match oids[0]? with
+        | none => (g, { ctx, queue := #[], pc := 0, stack }, false)
+        | some o0 =>
+          let rem := oids.extract 1 oids.size
+          let stack := if !rem.isEmpty then stack.push (.forEachObjectRest v rem body) else stack
+          let g := g.change (.bindStepOutcome v { objects := #[o0], succeeded := true })
+          (g, { ctx, queue := #[body], pc := 0, stack }, false)
   | .chosenObjects chooserExpr oe cntRange =>
     match resolveLivingPlayerOpt g env (some chooserExpr) ctx.controller with
     | none => (g, { ctx, queue := #[], pc := 0, stack }, false)
@@ -803,12 +908,12 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
     let (g1, st1) := stepInterpUnlessPays g ctx queue pc stack payerExpr cost ifUnpaid
     (g1, st1, false)
   | .chooseModes spec => stepInterpChooseModes g ctx queue pc stack spec
-  | .repeatWhile cond v step =>
+  | .repeatWhile cond v step optional =>
     let id : EffectId := ⟨max 1 g.nextEffectId⟩
     let g := g.change (.nextEffectId (id.raw + 1))
     let startIdx := g.events.size
     let stack := if pc < queue.size then stack.push (.seqRest queue pc) else stack
-    let stack := stack.push (.repeatWhileCheck v cond step 100)
+    let stack := stack.push (.repeatWhileCheck v cond step 100 optional)
     let stack := stack.push (.bindClose v startIdx id .noop none)
     let ctx := { ctx with oneShotEffectId := id }
     (g, { ctx, queue := #[step], pc := 0, stack }, false)

@@ -401,7 +401,7 @@ private theorem foldConditionLeaf_rel {α : Type} {f : ExprFold α} {R : α → 
   | .turnHistory hp => exact foldEventHistoryPred_rel h acc hp
   | .isPrime v => exact foldValueExpr_rel h acc v
   | .stepSucceeded v => exact h.onVar v acc
-  | .duringStep _ | .duringPhase _ | .beforeFirstCombatAttackers
+  | .duringStep _ | .beforeStep _ | .duringPhase _ | .beforeFirstCombatAttackers
   | .isYourTurn | .isNight | .all _ | .any _ | .not _ => exact h.refl acc
 
 theorem foldCondition_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}

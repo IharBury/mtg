@@ -242,7 +242,8 @@ private def markAssimilateLinked (i : Instruction) : Instruction :=
   -- 8. Starts with `When` / `Whenever` / `At` (unless it's a delayed trigger on a spell
   -- like `"When you next cast ..."` / `"At the beginning of the next end step, ..."`)
   let isSpellDelayed :=
-    isSpell && (bLow.startsWith "when you next " || bLow.startsWith "at the beginning of the next ")
+    isSpell && (bLow.startsWith "when you next " || bLow.startsWith "at the beginning of the next " ||
+      (bLow.startsWith "whenever " && bLow.contains " this turn,"))
   if !isSpellDelayed &&
       (bLow.startsWith "when " || bLow.startsWith "whenever " || bLow.startsWith "at ") then
     match parseTriggeredAbilityComp pre c.name with

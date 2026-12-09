@@ -26,6 +26,7 @@ def name : PredefinedToken → String
   | .vibranium => "Vibranium"
   | .heartwood => "Heartwood"
   | .monsterRole => "Monster Role"
+  | .royalRole => "Royal Role"
 
 def oracleNoun (p : PredefinedToken) : String :=
   s!"{p.name} token"

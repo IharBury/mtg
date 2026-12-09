@@ -276,7 +276,7 @@ private theorem id_mapConditionLeaf (c : Condition) :
   | .castPred cp => simp only [mapConditionLeaf, id_mapCastContextPred]
   | .turnHistory hp => simp only [mapConditionLeaf, id_mapEventHistoryPred]
   | .isPrime _ => simp only [mapConditionLeaf, id_mapValueExpr]
-  | .stepSucceeded _ | .duringStep _ | .duringPhase _ | .beforeFirstCombatAttackers
+  | .stepSucceeded _ | .duringStep _ | .beforeStep _ | .duringPhase _ | .beforeFirstCombatAttackers
   | .isYourTurn | .isNight | .all _ | .any _ | .not _ => rfl
 
 theorem id_mapCondition (c : Condition) :
