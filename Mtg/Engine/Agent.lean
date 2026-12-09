@@ -795,36 +795,10 @@ private def chooseActivate (g : Game) (p : PlayerId) : Option Action :=
     | none => chooseCast g p
   | none => chooseCast g p
 
-/-- Choose legal blockers for `p`, satisfying `mustBeBlockedIfAble` requirements (CR 509.1c)
-while otherwise declaring no blocks. -/
-private def chooseBlockers (g : Game) (p : PlayerId) : Option Action := Id.run do
-  let mustBlock := g.battlefield.filter fun o =>
-    o.status.attacking && g.mustBeBlockedIfAble o &&
-      (let defP := g.defendingPlayerOf o; defP == p || g.areTeammates defP p)
-  if mustBlock.isEmpty then
-    return some (.declareBlockers #[])
-  let teamBlockers := g.battlefield.filter fun b =>
-    b.isOnBattlefield && g.isCreature b &&
-      (g.controlledBy b p ||
-        g.livingPlayers.any (fun m => g.areTeammates p m.id && g.controlledBy b m.id))
-  let mut used : Array ObjectId := #[]
-  let mut assignments : Array (ObjectId × ObjectId) := #[]
-  let playerCap? := g.maxBlockersForPlayer p
-  let globalCap? := g.maxBlockersEachCombat?
-  let alreadyBlocking := (g.battlefield.filter fun o => !o.status.blocking.isEmpty).size
-  for a in mustBlock do
-    let need := max 1 (g.minBlockersRequired a)
-    if g.legalBlockerCount a need then
-      let cands := teamBlockers.filter fun b => !used.contains b.id && g.canBlock b a
-      let remPlayer := match playerCap? with | some c => c - used.size | none => cands.size
-      let remGlobal := match globalCap? with | some c => c - (alreadyBlocking + used.size) | none => cands.size
-      let avail := min cands.size (min remPlayer remGlobal)
-      if avail >= need then
-        for i in [0:need] do
-          if let some b := cands[i]? then
-            used := used.push b.id
-            assignments := assignments.push (b.id, a.id)
-  return some (.declareBlockers assignments)
+/-- Choose legal blockers for `p`, satisfying the maximum number of `mustBeBlockedIfAble`
+requirements (CR 509.1c) while otherwise declaring no blocks. -/
+private def chooseBlockers (g : Game) (p : PlayerId) : Option Action :=
+  some (.declareBlockers (g.optimalMustBlockAssignments p).2)
 
 /-- Choose a single legal action for `actor`, or `none` if that player is not to act. -/
 def choose (g : Game) (actor : PlayerId) : Option Action :=

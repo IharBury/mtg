@@ -425,7 +425,7 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
           return some (.or p1 p2, g1, l1, z1)
 
   if sl.low == "one or more of your opponents are attacked" || sl.low == "one or more opponents are attacked" then
-    return some (.attacks (.hasType .creature) (.player .opponent), .oncePerBatch, .unlimited, #[.battlefield])
+    return some (.attacks (.hasType .creature) (.playerOrPlaneswalker .opponent), .oncePerBatch, .unlimited, #[.battlefield])
 
   for (sfx, mkPat) in [
       (" enters or leaves the battlefield", fun p => TriggerPattern.or (.permanentEnters p) (.permanentLeaves p)),

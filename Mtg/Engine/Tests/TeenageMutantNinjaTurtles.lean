@@ -306,4 +306,88 @@ private def advanceToPlayerPrecombatMain (g : Game) (p : PlayerId) : Game :=
     onBattlefield g6 "Grizzly Bears" &&
     inHand g6 ⟨0⟩ "Hill Giant"
 
+/-! ### PR Review Regression: CR 509.1c optimal bipartite reassignment (flying/reach + menace) -/
+
+#guard
+  -- Scenario 1 (flying + reach bipartite reassignment):
+  -- Attacker A (flying, must be blocked), Attacker B (ground, must be blocked);
+  -- Blocker X (reach, can block A or B), Blocker Y (ground, can block only B).
+  -- Declaring X blocks B (obeying 1 of 2) MUST be rejected; X blocks A + Y blocks B MUST succeed;
+  -- Agent.choose MUST pick an optimal declaration obeying both requirements!
+  let attA : CardDef := fromOracle ["Must A", "{2}{R}", "Creature — Mutant", "2/2",
+    "Flying", "Must A must be blocked if able."]
+  let attB : CardDef := fromOracle ["Must B", "{2}{R}", "Creature — Mutant", "2/2",
+    "Must B must be blocked if able."]
+  let blkX : CardDef := fromOracle ["Reach X", "{1}{G}", "Creature — Spider", "2/4", "Reach"]
+  let blkY : CardDef := fromOracle ["Ground Y", "{1}{G}", "Creature — Bear", "2/2"]
+  -- Insert B before A on battlefield so a naive battlefield-order greedy loop would pair X -> B first!
+  let g0 := addPermanent (addPermanent (addPermanent (addPermanent tmtCardMain
+    attB ⟨0⟩ ⟨0⟩) attA ⟨0⟩ ⟨0⟩) blkX ⟨1⟩ ⟨1⟩) blkY ⟨1⟩ ⟨1⟩
+  let g1 := passBoth (skipTo g0 .beginningOfCombat 80)
+  let a := namedPermanent g1 "Must A"
+  let b := namedPermanent g1 "Must B"
+  let x := namedPermanent g1 "Reach X"
+  let y := namedPermanent g1 "Ground Y"
+  let g2 := skipToPending (mustApply g1 ⟨0⟩ (.declareAttackers #[b.id, a.id])) .declareBlockers 80
+  let suboptimalRejected := !(g2.apply ⟨1⟩ (.declareBlockers #[(x.id, b.id)])).isOk
+  let optimalAccepted := (g2.apply ⟨1⟩ (.declareBlockers #[(x.id, a.id), (y.id, b.id)])).isOk
+  let aiObeysBoth := match Agent.choose g2 ⟨1⟩ with
+    | none => false
+    | some act =>
+      match g2.apply ⟨1⟩ act with
+      | .ok g3 => !(g3.blockersOf a.id).isEmpty && !(g3.blockersOf b.id).isEmpty
+      | .error _ => false
+  -- Scenario 2 (menace vs. two 1-blocker requirements):
+  -- Attacker M (menace, must be blocked, needs 2), Attackers B1 & B2 (must be blocked, need 1 each);
+  -- Defender has 2 blockers X and Y. Blocking M obeys 1 requirement; blocking B1 and B2 obeys 2!
+  let attM : CardDef := fromOracle ["Menace Must", "{2}{R}", "Creature — Mutant", "3/3",
+    "Menace", "Menace Must must be blocked if able."]
+  let attB1 : CardDef := fromOracle ["Must B1", "{2}{R}", "Creature — Mutant", "2/2",
+    "Must B1 must be blocked if able."]
+  let attB2 : CardDef := fromOracle ["Must B2", "{2}{R}", "Creature — Mutant", "2/2",
+    "Must B2 must be blocked if able."]
+  let gM0 := addPermanent (addPermanent (addPermanent (addPermanent (addPermanent tmtCardMain
+    attM ⟨0⟩ ⟨0⟩) attB1 ⟨0⟩ ⟨0⟩) attB2 ⟨0⟩ ⟨0⟩) blkX ⟨1⟩ ⟨1⟩) blkY ⟨1⟩ ⟨1⟩
+  let gM1 := passBoth (skipTo gM0 .beginningOfCombat 80)
+  let m := namedPermanent gM1 "Menace Must"
+  let b1 := namedPermanent gM1 "Must B1"
+  let b2 := namedPermanent gM1 "Must B2"
+  let xm := namedPermanent gM1 "Reach X"
+  let ym := namedPermanent gM1 "Ground Y"
+  let gM2 := skipToPending (mustApply gM1 ⟨0⟩ (.declareAttackers #[m.id, b1.id, b2.id])) .declareBlockers 80
+  let menaceOnlyRejected := !(gM2.apply ⟨1⟩ (.declareBlockers #[(xm.id, m.id), (ym.id, m.id)])).isOk
+  let twoSinglesAccepted := (gM2.apply ⟨1⟩ (.declareBlockers #[(xm.id, b1.id), (ym.id, b2.id)])).isOk
+  let aiObeysTwo := match Agent.choose gM2 ⟨1⟩ with
+    | none => false
+    | some act =>
+      match gM2.apply ⟨1⟩ act with
+      | .ok gM3 => !(gM3.blockersOf b1.id).isEmpty && !(gM3.blockersOf b2.id).isEmpty
+      | .error _ => false
+  suboptimalRejected && optimalAccepted && aiObeysBoth &&
+    menaceOnlyRejected && twoSinglesAccepted && aiObeysTwo
+
+/-! ### PR Review Regression: CR 508.3b `Party Dude` Level 3 triggers when attacking an opponent's planeswalker -/
+
+#guard
+  let testPw : CardDef := fromOracle ["Test Walker", "{3}{U}", "Legendary Planeswalker — Jace",
+    "Loyalty: 4", "+1: Draw a card."]
+  let g0 := addToHand (addToHand (addToHand (addPermanent (addPermanent (addPermanent
+    (everyColor tmtCardMain ⟨0⟩ 10) partyDude ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩)
+    testPw ⟨1⟩ ⟨1⟩) mountain ⟨0⟩) forest ⟨0⟩) plains ⟨0⟩
+  let g1 := g0.recordPutCounters (namedPermanent g0 "Test Walker").id .loyalty 4
+  let pd := namedPermanent g1 "Party Dude"
+  let g2 := Idle.settle (activateId g1 pd.id 0) 40
+  let g3 := Idle.settle (activateId g2 pd.id 1) 40
+  let gC := passBoth (skipTo g3 .beginningOfCombat 80)
+  let bears := namedPermanent gC "Grizzly Bears"
+  let pwObj := namedPermanent gC "Test Walker"
+  -- Attack opponent's PLANESWALKER (not opponent directly): CR 508.3b triggers Party Dude Level 3!
+  let gAtt := mustApply gC ⟨0⟩ (.declareAttackers #[bears.id] none #[] #[some pwObj.id])
+  let gRes := match gAtt.pending with
+    | .chooseTargets ⟨0⟩ => Idle.settle (mustApply gAtt ⟨0⟩ (.target (.permanent bears.id))) 40
+    | _ => Idle.settle gAtt 40
+  -- Hand has 3 cards -> Grizzly Bears (2/2) gets +3/+3 -> 5/5!
+  gRes.power (namedPermanent gRes "Grizzly Bears") == 5 &&
+    gRes.toughness (namedPermanent gRes "Grizzly Bears") == 5
+
 end Mtg.Engine.Tests.TeenageMutantNinjaTurtles

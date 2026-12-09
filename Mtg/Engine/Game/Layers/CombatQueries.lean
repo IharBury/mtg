@@ -1157,5 +1157,157 @@ def playerCanPayLifeForColorlessAsManaAbility (g : Game) (p : PlayerId) : Bool :
             g.matchStaticPlayerFilterFull src srcCtrl pf p
           | _ => false
 
+/-- Augmenting-path DFS for Kuhn's bipartite matching (CR 509.1c), bounded structurally
+by `fuel` (`numBlockers + 1`, which suffices because each recursive call marks an
+unvisited blocker). -/
+private def kuhnAugment (slotAdjs : Array (Array Nat)) (slot : Nat) :
+    Nat → Array Bool → Array (Option Nat) → Bool × Array Bool × Array (Option Nat)
+  | 0, visited, matchBlocker => (false, visited, matchBlocker)
+  | fuel + 1, visited, matchBlocker => Id.run do
+    let mut vis := visited
+    let mut mb := matchBlocker
+    for bi in slotAdjs.getD slot #[] do
+      if !vis.getD bi true then
+        vis := vis.setIfInBounds bi true
+        match mb.getD bi none with
+        | none =>
+          mb := mb.setIfInBounds bi (some slot)
+          return (true, vis, mb)
+        | some prevSlot =>
+          let (ok, vis', mb') := kuhnAugment slotAdjs prevSlot fuel vis mb
+          vis := vis'
+          mb := mb'
+          if ok then
+            mb := mb.setIfInBounds bi (some slot)
+            return (true, vis, mb)
+    return (false, vis, mb)
+
+/-- Try adding `need` distinct blocker slots for requirement `reqIdx` (with eligible
+blocker indices `reqAdj`) into an existing partial bipartite matching. -/
+private def tryMatchReq (reqIdx need : Nat) (reqAdj : Array Nat) (numBlockers : Nat)
+    (slotToReq : Array Nat) (slotAdjs : Array (Array Nat))
+    (matchBlocker : Array (Option Nat)) :
+    Option (Array Nat × Array (Array Nat) × Array (Option Nat)) := Id.run do
+  let mut s2r := slotToReq
+  let mut sadj := slotAdjs
+  let mut mb := matchBlocker
+  for _ in [0:need] do
+    let slot := s2r.size
+    s2r := s2r.push reqIdx
+    sadj := sadj.push reqAdj
+    let (ok, _, mb') :=
+      kuhnAugment sadj slot (numBlockers + 1) (Array.replicate numBlockers false) mb
+    if !ok then return none
+    mb := mb'
+  return some (s2r, sadj, mb)
+
+/-- Exact branch-and-bound search for the maximum number of simultaneously satisfiable
+CR 509.1c `"must be blocked if able"` requirements when at least one requirement needs
+multiple blockers (e.g. menace) or blocker caps constrain the total count. -/
+private def searchMaxMustBlock (reqData : Array (ObjectId × Nat × Array Nat))
+    (numBlockers maxTotal : Nat) (rIdx curCount usedSlots : Nat)
+    (slotToReq : Array Nat) (slotAdjs : Array (Array Nat)) (matchBlocker : Array (Option Nat))
+    (best : Nat × Array Nat × Array (Option Nat)) :
+    Nat → Nat × Array Nat × Array (Option Nat)
+  | 0 => best
+  | rem + 1 =>
+    if curCount + (rem + 1) ≤ best.1 then best
+    else
+      match reqData[rIdx]? with
+      | none => best
+      | some (_, need, reqAdj) =>
+        let best :=
+          if usedSlots + need ≤ maxTotal then
+            match tryMatchReq rIdx need reqAdj numBlockers slotToReq slotAdjs matchBlocker with
+            | some (s2r', sadj', mb') =>
+              let curCount' := curCount + 1
+              let best' := if curCount' > best.1 then (curCount', s2r', mb') else best
+              searchMaxMustBlock reqData numBlockers maxTotal (rIdx + 1) curCount' (usedSlots + need)
+                s2r' sadj' mb' best' rem
+            | none => best
+          else best
+        if curCount + rem ≤ best.1 then best
+        else
+          searchMaxMustBlock reqData numBlockers maxTotal (rIdx + 1) curCount usedSlots
+            slotToReq slotAdjs matchBlocker best rem
+
+/-- Compute `(maxObeyable, witnessAssignments)` for defending player `p`'s team under
+CR 509.1c: the exact maximum number of currently unblocked `"must be blocked if able"`
+attackers targeting `p`'s team that can be simultaneously legally blocked while respecting
+all evasion/blocking restrictions (`canBlock`), minimum/maximum blocker counts (menace,
+`legalBlockerCount`), and per-player / global blocker caps (`maxBlockersForPlayer`,
+`maxBlockersEachCombat?`), together with an optimal blocker assignment achieving it. -/
+def optimalMustBlockAssignments (g : Game) (p : PlayerId) :
+    Nat × Array (ObjectId × ObjectId) := Id.run do
+  let reqs : Array (GameObject × Nat) := g.battlefield.filterMap fun o =>
+    if o.status.attacking && g.mustBeBlockedIfAble o && (g.blockersOf o.id).isEmpty then
+      let defP := g.defendingPlayerOf o
+      if defP == p || g.areTeammates defP p then
+        let need := max 1 (g.minBlockersRequired o)
+        if g.legalBlockerCount o need then some (o, need) else none
+      else none
+    else none
+  if reqs.isEmpty then
+    return (0, #[])
+  let teamBlockers : Array GameObject := g.battlefield.filter fun b =>
+    b.isOnBattlefield && g.isCreature b && !b.status.tapped && b.status.blocking.isEmpty &&
+      (g.controlledBy b p ||
+        g.livingPlayers.any (fun m => g.areTeammates p m.id && g.controlledBy b m.id))
+  let numBlockers := teamBlockers.size
+  if numBlockers == 0 then
+    return (0, #[])
+  let alreadyBlocking := (g.battlefield.filter fun o => !o.status.blocking.isEmpty).size
+  let capPlayer := (g.maxBlockersForPlayer p).getD numBlockers
+  let capGlobal :=
+    match g.maxBlockersEachCombat? with
+    | some c => c - alreadyBlocking
+    | none => numBlockers
+  let maxTotal := min numBlockers (min capPlayer capGlobal)
+  if maxTotal == 0 then
+    return (0, #[])
+  let mut reqData : Array (ObjectId × Nat × Array Nat) := #[]
+  for (a, need) in reqs do
+    if need ≤ maxTotal then
+      let mut adj : Array Nat := #[]
+      for h : bi in [0:numBlockers] do
+        if g.canBlock (teamBlockers[bi]'h.upper) a then
+          adj := adj.push bi
+      if adj.size ≥ need then
+        reqData := reqData.push (a.id, need, adj)
+  if reqData.isEmpty then
+    return (0, #[])
+  -- Order by smallest required blocker count, then fewest eligible blockers.
+  reqData := reqData.qsort fun (_, n1, a1) (_, n2, a2) =>
+    if n1 != n2 then n1 < n2 else a1.size < a2.size
+  let initMb : Array (Option Nat) := Array.replicate numBlockers none
+  let (bestCount, bestSlotToReq, bestMb) :=
+    if reqData.all (fun (_, need, _) => need == 1) then
+      -- Pure 1-to-1 maximum bipartite matching (Kuhn's algorithm), capped by `maxTotal`.
+      Id.run do
+        let mut s2r : Array Nat := #[]
+        let mut sadj : Array (Array Nat) := #[]
+        let mut mb := initMb
+        let mut matched : Nat := 0
+        for h : rIdx in [0:reqData.size] do
+          if matched < maxTotal then
+            let (_, _, reqAdj) := reqData[rIdx]'h.upper
+            match tryMatchReq rIdx 1 reqAdj numBlockers s2r sadj mb with
+            | some (s2r', sadj', mb') =>
+              s2r := s2r'
+              sadj := sadj'
+              mb := mb'
+              matched := matched + 1
+            | none => pure ()
+        return (matched, s2r, mb)
+    else
+      searchMaxMustBlock reqData numBlockers maxTotal 0 0 0 #[] #[] initMb (0, #[], initMb) reqData.size
+  let mut assignments : Array (ObjectId × ObjectId) := #[]
+  for h : bi in [0:numBlockers] do
+    if let some slot := bestMb.getD bi none then
+      if let some rIdx := bestSlotToReq[slot]? then
+        if let some (attId, _, _) := reqData[rIdx]? then
+          assignments := assignments.push ((teamBlockers[bi]'h.upper).id, attId)
+  return (bestCount, assignments)
+
 end Game
 end Mtg.Engine

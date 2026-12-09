@@ -592,7 +592,7 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
           match att, tgt, grouping with
           | .all #[.hasSubtype (.literal s), .controlledBy .you], .any, .oncePerBatch =>
             s!"you attack with one or more {s.pluralName}"
-          | .hasType .creature, .player { relation := .opponent, pred := .any }, .oncePerBatch =>
+          | .hasType .creature, .playerOrPlaneswalker { relation := .opponent, pred := .any }, .oncePerBatch =>
             "one or more of your opponents are attacked"
           | _, _, _ =>
             s!"one or more {subjPhrase ctx att (plural := true)} attack{suffix}"
