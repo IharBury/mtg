@@ -794,6 +794,32 @@ def renderContinuousCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? : Option
       | first :: rest => String.intercalate "\n" (s!"Level {n} — {first}" :: rest.map (s!"Level {n} — " ++ ·))
       | [] => renderContinuousRegularCore h ctx cond? sc mod
     else renderContinuousRegularCore h ctx cond? sc mod
+  | some (.all #[.exists .this, .forAll .this (.hasDesignation .harnessed)]) =>
+    if sc == StaticAbility.scopeSelf then
+      let flat := mod.flatten
+      let allGrants := !flat.isEmpty && flat.all fun
+        | .grantKeywords _ false | .grantActivated _ | .grantTriggered _ | .grantStatic _ => true
+        | _ => false
+      if allGrants then
+        let abLines : List String := Id.run do
+          let mut out : List String := []
+          for m in flat do
+            match m with
+            | .grantKeywords ks false =>
+              if !ks.isEmpty then out := out ++ (KeywordAbility.renderOracleLines ks)
+            | .grantActivated abs =>
+              for ab in abs do out := out ++ [printActivatedAbilityCore h ctx ab]
+            | .grantTriggered trs =>
+              for tr in trs do out := out ++ [printTriggeredAbilityCore h tr]
+            | .grantStatic sas =>
+              for sa in sas do out := out ++ [h.printStaticAbility ctx sa]
+            | _ => pure ()
+          return out
+        match abLines with
+        | [single] => s!"∞ — {single}"
+        | _ => renderContinuousRegularCore h ctx cond? sc mod
+      else renderContinuousRegularCore h ctx cond? sc mod
+    else renderContinuousRegularCore h ctx cond? sc mod
   | _ => renderContinuousRegularCore h ctx cond? sc mod
 
 def printStaticAbilityCore (h : PrintOracleHooks) (ctx : PrintCtx) (ab : StaticAbility) : String :=

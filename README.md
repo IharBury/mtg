@@ -448,6 +448,12 @@ The first slice of the engine models the two-player game:
   (*Smallpox*), twice-X top-library splits (*Stargaze*), turn-scoped
   spells-can't-be-countered rules (*Veil of Summer*), overloaded exile-with-controller
   basic-land searches (*Winds of Abandon*), and its official Gatherer Oracle rulings
+- `∞` (Infinity, CR 702.186) and Harness (CR 701.64, *The Mind Stone*): static
+  Layer-6 ability granting for keyword, activated (including mana, Equip, and
+  Exhaust), triggered (including LKI, state, and triggered mana), and static
+  abilities while harnessed on the battlefield, with canonical `∞ —` `ToOracle`
+  round-trip, idempotent harnessing, persistence across control change, phasing,
+  and ability loss, and non-copiability
 - cleanup without priority except the CR 514.3a state-based-action window
 - a console demo with a heuristic opponent or multiplayer interactive play,
   including choosing the starting player (CR 103.1), `autopay` to activate

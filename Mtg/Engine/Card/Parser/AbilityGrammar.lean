@@ -75,6 +75,7 @@ private def conjoinCond? (prev? : Option Condition) (next : Condition) : Option 
       let flat (c : Condition) : Array Condition :=
         match c with
         | .all #[.exists .this, .forAll .this (.hasDesignation .solved)] => #[c]
+        | .all #[.exists .this, .forAll .this (.hasDesignation .harnessed)] => #[c]
         | .all cs => cs
         | other => #[other]
       let merged := (flat prev).foldl (fun acc c => if acc.contains c then acc else acc.push c) #[]
@@ -300,6 +301,8 @@ partial def parseActivatedAbilityComp (raw : String) (cardName : String := "") :
   let pre := (preprocessOracleLine raw).trimAscii.copy
   if pre.isEmpty then return none
   let (lbl?, body0) := extractLeadingLabel pre
+  -- CR 702.186a: `∞ — [Ability]` is a static ability (parsed by `StaticGrammar`), not an activated ability.
+  if lbl? == some .infinity then return none
   let qp := mkQuotedParsers ()
 
   -- 1. Equip with explicit cost-reduction sentence (`"Equip {3}. This ability costs {1} less to activate for each ..."`)
@@ -461,6 +464,8 @@ partial def parseTriggeredAbilityComp (raw : String) (cardName : String := "") :
 
   -- 2. Extract optional mechanic label (`Mardu —`, `Jeskai —`, `Eminence —`, `Threshold —`, `Corrupted —`, `To solve —`)
   let (lbl?, body0) := extractLeadingLabel pre
+  -- CR 702.186a: `∞ — [Ability]` is a static ability (parsed by `StaticGrammar`), not a triggered ability.
+  if lbl? == some .infinity then return none
   if lbl? == some .toSolve then
     if let some solveCond := parseStaticCondition? body0 cardName then
       return some #[{
@@ -519,8 +524,6 @@ partial def parseTriggeredAbilityComp (raw : String) (cardName : String := "") :
     match lbl? with
     | some .eminence =>
       if !zones.contains .command then zones := zones.push .command
-    | some .infinity =>
-      pat := .whenCond pat (Condition.thisMatches (.hasDesignation .harnessed))
     | some .solved =>
       -- CR 702.169c / 720.3c: "Solved — [Triggered]" means "[Triggered]. This ability triggers only if this Case is solved."
       let solvedCond := Condition.thisMatches (.hasDesignation .solved)

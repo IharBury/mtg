@@ -169,14 +169,16 @@ private def evalLayer7bAux (g : Game)
       (ls.hasGrantedStaticAbilities && g.activeEffects.any fun (_, s) =>
         match s with
         | .layered _ (.abilities add _) d =>
-          g.durationActive d && add.staticAbilities.any isBasePtStatic
+          g.durationActive d &&
+            add.staticAbilities.any (staticDirectlyOrTransitivelyMatches isBasePtStatic 3)
         | _ => false) ||
       g.hasPeerOrEmblemStaticLayer6 o isBasePtStatic (some ls.hasCopy)
     let hasCdaGrantEff :=
       (ls.hasGrantedStaticAbilities && g.activeEffects.any fun (_, s) =>
         match s with
         | .layered _ (.abilities add _) d =>
-          g.durationActive d && add.staticAbilities.any StaticAbility.isPTDefiningCDA
+          g.durationActive d &&
+            add.staticAbilities.any (staticDirectlyOrTransitivelyMatches StaticAbility.isPTDefiningCDA 3)
         | _ => false) ||
       g.hasPeerOrEmblemStaticLayer6 o StaticAbility.isPTDefiningCDA (some ls.hasCopy)
     if !has7bEff && !hasStaticBasePt && !hasCdaGrantEff then (none, none)

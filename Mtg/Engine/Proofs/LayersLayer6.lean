@@ -131,10 +131,11 @@ theorem applyLayer6Entry_eqUpToStaticTs (mode : Layer6Mode) (trackKw isOnBf : Bo
 theorem finalizeLayer6State_eqUpToStaticTs (g : Game) (mode : Layer6Mode) (trackKw : Bool)
     (o : GameObject) (bc : CardDef) (oTcs : Array TextChange)
     (intrinsicLandMana : Array ActivatedAbility)
+    (peerStaticsOf? : Option (GameObject → Array StaticAbility) := none)
     {s₁ s₂ : Layer6State} (hs : Layer6State.EqUpToStaticTs s₁ s₂) :
     Layer6State.EqUpToStaticTs
-      (finalizeLayer6State g mode trackKw o bc oTcs intrinsicLandMana s₁)
-      (finalizeLayer6State g mode trackKw o bc oTcs intrinsicLandMana s₂) := by
+      (finalizeLayer6State g mode trackKw o bc oTcs intrinsicLandMana peerStaticsOf? s₁)
+      (finalizeLayer6State g mode trackKw o bc oTcs intrinsicLandMana peerStaticsOf? s₂) := by
   unfold finalizeLayer6State
   extract_lets _ st₁ kwEq₁ _ baseTrigs₁ impTrig₁ kwTrigs₁ baseOwnAct₁ kwActRaw₁ kwAct₁
     baseLandMana₁ prefixTrigs₁ finalTrigEnvs₁ st₂ kwEq₂ baseTrigs₂ impTrig₂ kwTrigs₂
@@ -370,14 +371,15 @@ private theorem evalLayer6FromPrepared_eqUpToStaticTs (g : Game) (mode : Layer6M
     (fun () => g.objectEntryTimestamp o)
     (fun objTs => resolveL6Ts g o objTs (baseTs₂ ()))
     (layer6EntryApplies g o prep.oIsCreature prep.l4Subtypes)
-    (finalizeLayer6State g mode prep.trackKw o bc prep.oTcs prep.intrinsicLandMana)
+    (finalizeLayer6State g mode prep.trackKw o bc prep.oTcs prep.intrinsicLandMana
+      (some prep.peerStaticsOf))
     prep.pending
     (mkLayer6InitState_eqUpToStaticTs mode prep.trackKw o bc prep.oTcs prep.intrinsicLandMana
       prep.mappedOwnStatics prep.isMaskedOrStripped ts₁ ts₂)
     (fun a b e hab => layer6EntryApplies_eqUpToStaticTs g o prep.oIsCreature prep.l4Subtypes hab e)
     (fun s e₁ e₂ he => layer6EntryApplies_eqUpToTs g o prep.oIsCreature prep.l4Subtypes s he)
     (fun a b hab => finalizeLayer6State_eqUpToStaticTs g mode prep.trackKw o bc prep.oTcs
-      prep.intrinsicLandMana hab)
+      prep.intrinsicLandMana (some prep.peerStaticsOf) hab)
 
 theorem evalLayer6Step_eqUpToStaticTs (g : Game) (mode : Layer6Mode)
     (evalPeer? : Option (Bool → Layer6Mode → GameObject → Layer6State))

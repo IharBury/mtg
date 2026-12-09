@@ -377,6 +377,49 @@ private def parseStationStriationStatic? (qp : QuotedAbilityParsers)
     return some (some #[.continuous (some cond) StaticAbility.scopeSelf combined])
   return some none
 
+/-- CR 702.186a–b: `∞ — [Ability]` is a static ability meaning
+`"As long as this permanent is harnessed, it has [ability]."` -/
+@[noinline] private def parseInfinityStatic? (qp : QuotedAbilityParsers)
+    (recParse : String → Option (Array StaticAbility)) (body0 cardName : String) :
+    Option (Array StaticAbility) := Id.run do
+  let harnessedCond : Condition := Condition.thisMatches (.hasDesignation .harnessed)
+  let wrap (mod : ContinuousModification) : Option (Array StaticAbility) :=
+    some #[.continuous (some harnessedCond) StaticAbility.scopeSelf mod]
+  let (innerLbl?, innerBody) := extractLeadingLabel body0
+  let innerLow := lower innerBody
+  if innerLow.startsWith "equip " && !hasTopLevelColon innerBody && innerBody.contains '.' then
+    if let some ab := qp.parseActivated body0 cardName then
+      return wrap (.grantActivated #[ab])
+  if innerLbl?.isNone && !hasTopLevelColon innerBody && !innerBody.contains '"' then
+    if let some kws := parseKeywordLine innerBody then
+      if !kws.isEmpty then
+        return wrap (.grantKeywords kws)
+  if hasTopLevelColon innerBody then
+    match splitFirstCI? body0 " When that mana is spent " with
+    | some (actText, trigRest) =>
+      if let some ab := qp.parseActivated actText cardName then
+        if let some trs := qp.parseTriggeredMany ("When that mana is spent " ++ trigRest) cardName then
+          if !trs.isEmpty then
+            return some #[
+              .continuous (some harnessedCond) StaticAbility.scopeSelf (.grantActivated #[ab]),
+              .continuous (some harnessedCond) StaticAbility.scopeSelf (.grantTriggered trs)
+            ]
+      return none
+    | none =>
+      if let some ab := qp.parseActivated body0 cardName then
+        return wrap (.grantActivated #[ab])
+      return none
+  if innerLbl? == some .toSolve ||
+      innerLow.startsWith "when " || innerLow.startsWith "whenever " || innerLow.startsWith "at " then
+    if let some trs := qp.parseTriggeredMany body0 cardName then
+      if !trs.isEmpty then
+        return wrap (.grantTriggered trs)
+    return none
+  if let some sas := recParse body0 then
+    if !sas.isEmpty then
+      return wrap (.grantStatic sas)
+  return none
+
 private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticSubject :=
   if DiscourseCtx.isSelfPhrase subjStr then some .self
   else (parseStaticScope? subjStr cardName).map .matching
@@ -498,6 +541,11 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
   if let some subjStr := b1Sl.dropSuffixLow? " can't be blocked" then
     if let some subj := parseStaticRuleSubject? subjStr cardName then
       return some #[.ruleModifying cond? (.combat (.cantBeBlocked subj))]
+  if let some (subjStr, kwStr) := b1Sl.splitFirstLow? " can't have " then
+    if let some scope := parseStaticScope? subjStr cardName then
+      if let some kws := parseKeywordList? (kwStr.replace " or " ", ") then
+        if !kws.isEmpty then
+          return some #[.ruleModifying cond? (.game (.cantHaveKeywords scope kws))]
   if let some (subjStr, byStr) := b1Sl.splitFirstLow? " can't be blocked by " then
     if let some subj := parseStaticRuleSubject? subjStr cardName then
       if let some np := parseNounPhrase byStr then
@@ -825,6 +873,8 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
   if lbl? == some .solved then
     let solvedCond : Condition := Condition.thisMatches (.hasDesignation .solved)
     return (parseStaticAbilityWith qp body0 cardName).map (·.map (wrapLabelCond solvedCond))
+  if lbl? == some .infinity then
+    return parseInfinityStatic? qp (fun s => parseStaticAbilityWith qp s cardName) body0 cardName
 
   -- Guard against triggered/activated lines (colon before first quote)
   let b0Low := lower body0
