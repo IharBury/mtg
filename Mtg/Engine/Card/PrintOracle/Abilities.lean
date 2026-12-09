@@ -794,6 +794,62 @@ def renderContinuousCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? : Option
       | first :: rest => String.intercalate "\n" (s!"Level {n} — {first}" :: rest.map (s!"Level {n} — " ++ ·))
       | [] => renderContinuousRegularCore h ctx cond? sc mod
     else renderContinuousRegularCore h ctx cond? sc mod
+  | some (.all #[.exists .this, .forAll .this (.hasDesignation .harnessed)]) =>
+    if sc == StaticAbility.scopeSelf then
+      let flat := mod.flatten
+      let allGrants := !flat.isEmpty && flat.all fun
+        | .grantKeywords _ false | .grantActivated _ | .grantTriggered _ | .grantStatic _ => true
+        | _ => false
+      if allGrants then
+        let inlineManaSpent? : Option String :=
+          match flat with
+          | #[.grantActivated #[ab], .grantTriggered #[tr]] =>
+            let actS := printActivatedAbilityCore h ctx ab
+            let trS := printTriggeredAbilityCore h tr
+            if trS.startsWith "When that mana is spent " then
+              some s!"∞ — {actS} {trS}"
+            else
+              match tr.pattern with
+              | .castSpell { relation := .you, pred := .any } _ none (some .fromSource)
+                  false none none none none false none false =>
+                let tail? : Option String :=
+                  if trS.startsWith "When you cast " then
+                    some (trS.drop "When you cast ".length).copy
+                  else if trS.startsWith "Whenever you cast " then
+                    some (trS.drop "Whenever you cast ".length).copy
+                  else none
+                match tail? with
+                | some tail =>
+                  let marker := ", if mana produced by this permanent was spent to cast it"
+                  match tail.splitOn marker with
+                  | [spS, after] =>
+                    some s!"∞ — {actS} When that mana is spent to cast {spS}{after}"
+                  | _ => none
+                | none => none
+              | _ => none
+          | _ => none
+        match inlineManaSpent? with
+        | some s => s
+        | none =>
+          let abLines : List String := Id.run do
+            let mut out : List String := []
+            for m in flat do
+              match m with
+              | .grantKeywords ks false =>
+                if !ks.isEmpty then out := out ++ (KeywordAbility.renderOracleLines ks)
+              | .grantActivated abs =>
+                for ab in abs do out := out ++ [printActivatedAbilityCore h ctx ab]
+              | .grantTriggered trs =>
+                for tr in trs do out := out ++ [printTriggeredAbilityCore h tr]
+              | .grantStatic sas =>
+                for sa in sas do out := out ++ [h.printStaticAbility ctx sa]
+              | _ => pure ()
+            return out
+          match abLines with
+          | [single] => s!"∞ — {single}"
+          | _ => renderContinuousRegularCore h ctx cond? sc mod
+      else renderContinuousRegularCore h ctx cond? sc mod
+    else renderContinuousRegularCore h ctx cond? sc mod
   | _ => renderContinuousRegularCore h ctx cond? sc mod
 
 def printStaticAbilityCore (h : PrintOracleHooks) (ctx : PrintCtx) (ab : StaticAbility) : String :=

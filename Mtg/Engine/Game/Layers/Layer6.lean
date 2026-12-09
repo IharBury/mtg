@@ -334,9 +334,20 @@ private def backupTriggersFor (bc : CardDef) (oTcs : Array TextChange)
       }
     }
 
-/-- Keywords forbidden on `o` by active `GameRule.cantHaveKeywords` or battlefield static
-`StaticGameRule.cantHaveKeywords` rules (CR 101.2 / 613.1f, e.g. Arcane Lighthouse). -/
-private def cantHaveForbiddenKeywords (g : Game) (o : GameObject) : Array KeywordAbility := Id.run do
+private def staticHasCantHaveKeywords (ab : StaticAbility) : Bool :=
+  match ab with
+  | .ruleModifying _ rule =>
+    rule.flatten.any fun
+      | .game (.cantHaveKeywords _ kws) => !kws.isEmpty
+      | _ => false
+  | _ => false
+
+/-- Keywords forbidden on `o` by active `GameRule.cantHaveKeywords` or battlefield/emblem
+static `StaticGameRule.cantHaveKeywords` rules (CR 101.2 / 114.4 / 613.1f, e.g. Arcane Lighthouse
+or Layer-6 granted static rules such as CR 702.186 `∞`). -/
+private def cantHaveForbiddenKeywords (g : Game)
+    (peerStaticsOf? : Option (GameObject → Array StaticAbility))
+    (o : GameObject) : Array KeywordAbility := Id.run do
   if !o.isOnBattlefield then return #[]
   let mut out : Array KeywordAbility := #[]
   for (_, s) in g.activeEffects do
@@ -348,12 +359,36 @@ private def cantHaveForbiddenKeywords (g : Game) (o : GameObject) : Array Keywor
         if g.matchesStaticScopeL5 dummySrc ctrl o sc then
           out := out ++ kws
     | _ => pure ()
+  let hasGranted := g.layerSummary.hasGrantedStaticAbilities
+  let hasCopy := g.layerSummary.hasCopy
+  let boardMayGrantCantHave :=
+    hasGranted ||
+      g.battlefield.any (fun p =>
+        !p.status.faceDown &&
+          let pBc := if hasCopy then g.baseCard p else p.printed
+          !pBc.staticAbilities.isEmpty &&
+            pBc.staticAbilities.any (staticTransitivelyGrants staticHasCantHaveKeywords 3)) ||
+      (g.zoneObjects .command).any (fun emb =>
+        !emb.printed.staticAbilities.isEmpty &&
+          (if hasCopy then g.baseCard emb else emb.printed).types.isEmpty &&
+          emb.printed.staticAbilities.any (staticTransitivelyGrants staticHasCantHaveKeywords 3))
   for src in g.battlefield do
-    if !src.status.faceDown then
-      let srcBc := if g.layerSummary.hasCopy then g.baseCard src else src.printed
-      if !srcBc.staticAbilities.isEmpty then
+    let mayHave :=
+      boardMayGrantCantHave ||
+        (!src.status.faceDown &&
+          let srcBc := if hasCopy then g.baseCard src else src.printed
+          !srcBc.staticAbilities.isEmpty &&
+            srcBc.staticAbilities.any staticHasCantHaveKeywords)
+    if mayHave then
+      let sas :=
+        match peerStaticsOf? with
+        | some f => f src
+        | none =>
+          if src.status.faceDown then #[]
+          else (if hasCopy then g.baseCard src else src.printed).staticAbilities
+      if !sas.isEmpty then
         let srcCtrl := (g.controllerOf src).getD src.owner
-        for ab in srcBc.staticAbilities do
+        for ab in sas do
           match ab with
           | .ruleModifying cond? rule =>
             for r in rule.flatten do
@@ -364,14 +399,31 @@ private def cantHaveForbiddenKeywords (g : Game) (o : GameObject) : Array Keywor
                   out := out ++ kws
               | _ => pure ()
           | _ => pure ()
+  for emb in g.zoneObjects .command do
+    if !emb.printed.staticAbilities.isEmpty &&
+        (if hasCopy then g.baseCard emb else emb.printed).types.isEmpty then
+      let srcCtrl := (g.controllerOf emb).getD emb.owner
+      for ab in emb.printed.staticAbilities do
+        match ab with
+        | .ruleModifying cond? rule =>
+          for r in rule.flatten do
+            match r with
+            | .game (.cantHaveKeywords sc kws) =>
+              if !kws.isEmpty && cond?.all (fun c => g.evalStaticCondL5 emb srcCtrl c) &&
+                  g.matchesStaticScopeL5 emb srcCtrl o sc then
+                out := out ++ kws
+            | _ => pure ()
+        | _ => pure ()
   return out
 
 @[noinline] def finalizeLayer6State (g : Game) (mode : Layer6Mode) (trackKw : Bool)
     (o : GameObject) (bc : CardDef) (oTcs : Array TextChange)
-    (intrinsicLandMana : Array ActivatedAbility) (st : Layer6State) : Layer6State :=
+    (intrinsicLandMana : Array ActivatedAbility)
+    (peerStaticsOf? : Option (GameObject → Array StaticAbility) := none)
+    (st : Layer6State) : Layer6State :=
   let st :=
     if trackKw && o.isOnBattlefield && !st.kw.isEmpty then
-      let forbidden := cantHaveForbiddenKeywords g o
+      let forbidden := cantHaveForbiddenKeywords g peerStaticsOf? o
       if forbidden.isEmpty then st
       else applyLayer6Removal true true (.loseKeywords forbidden) st
     else st
@@ -495,6 +547,7 @@ structure Layer6Prepared where
   isMaskedOrStripped : Bool
   intrinsicLandMana : Array ActivatedAbility
   mappedOwnStatics : Array StaticAbility
+  peerStaticsOf : GameObject → Array StaticAbility
   pending : Array (L6TsSource × Layer6UnifiedEntry)
 
 def layer6EntryApplies (g : Game) (o : GameObject) (oIsCreature : Bool)
@@ -619,6 +672,20 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
           let sas := if xTcs.isEmpty then xBc.staticAbilities
             else xBc.staticAbilities.map (TextChange.applyStaticAbility xTcs)
           sas.map (·, xTs)
+  let peerStaticsOf (x : GameObject) : Array StaticAbility :=
+    match evalPeer? with
+    | some evalPeer => (evalPeer false .statics x).staticsWithTs.map Prod.fst
+    | none =>
+      let xStripped := x.isOnBattlefield && hasBoardBasicLandSet &&
+        (g.evalLayer4Full x (some ls)).strippedRulesTextByBasicLandSet
+      if isFaceDownMasked x || xStripped then #[]
+      else
+        let xBc := g.baseCard x
+        if xBc.staticAbilities.isEmpty then #[]
+        else
+          let xTcs := g.evalLayer3 x
+          if xTcs.isEmpty then xBc.staticAbilities
+          else xBc.staticAbilities.map (TextChange.applyStaticAbility xTcs)
   let grantedColorlessTwoAct : ActivatedAbility :=
     ActivatedAbility.manaAbility (.fixed #[.colorless, .colorless])
   let oTcs := g.evalLayer3 o
@@ -925,6 +992,7 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
     isMaskedOrStripped := isMaskedOrStripped
     intrinsicLandMana := intrinsicLandMana
     mappedOwnStatics := mappedOwnStatics
+    peerStaticsOf := peerStaticsOf
     pending := pending }
 
 def evalLayer6FromPrepared (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode)
@@ -933,6 +1001,7 @@ def evalLayer6FromPrepared (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode)
   let initState := mkLayer6InitState mode prep.trackKw o bc prep.oTcs prep.intrinsicLandMana
     prep.mappedOwnStatics prep.isMaskedOrStripped initBaseTs
   let finalize := finalizeLayer6State g mode prep.trackKw o bc prep.oTcs prep.intrinsicLandMana
+    (some prep.peerStaticsOf)
   let entryApplies := layer6EntryApplies g o prep.oIsCreature prep.l4Subtypes
   let mkResolveTs (objTs : Nat × Nat) : L6TsSource → Nat × Nat :=
     resolveL6Ts g o objTs (baseTsThunk ())

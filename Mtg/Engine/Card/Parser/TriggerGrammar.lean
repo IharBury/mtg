@@ -360,6 +360,8 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
       let pred : ObjectPred := .all #[.hasType .creature, .shares .creatureType (.inZones allZones (.all #[.isCommander, .ownedBy .you]))]
       return some (.castSpell .you pred (manaSpent? := some .fromSource), .perOccurrence, .unlimited, #[.battlefield])
     let castCore := (dropSuffixCI? castRest " this turn").getD castRest
+    if lower castCore == "a spell" then
+      return some (.castSpell .you .anyObject (manaSpent? := some .fromSource), .perOccurrence, .unlimited, #[.battlefield])
     let castCore := (dropSuffixCI? castCore " spell").getD castCore
     if let some np := parseNounPhrase castCore then
       let sp := match np.filter.pred with

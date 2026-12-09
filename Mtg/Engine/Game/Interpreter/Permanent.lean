@@ -968,8 +968,10 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
         if value then g.becomePrepared o (cause := some cause)
         else g.record (GameEvent.designation g.turnNumber (g.snapshot o) .prepared false (cause := cause))
       | .harnessed =>
-        let g := g.record (GameEvent.designation g.turnNumber (g.snapshot o) .harnessed value (cause := cause))
-        if value then g.logMsg s!"{g.name o} is harnessed" else g
+        if value == o.status.harnessed then g
+        else
+          let g := g.record (GameEvent.designation g.turnNumber (g.snapshot o) .harnessed value (cause := cause))
+          if value then g.logMsg s!"{g.name o} is harnessed" else g
       | .goaded =>
         g.record (GameEvent.designation g.turnNumber (g.snapshot o) (.goaded ctx.controller true) value (cause := cause))
       | .saddled =>
