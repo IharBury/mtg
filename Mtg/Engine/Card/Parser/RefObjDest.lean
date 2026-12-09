@@ -18,18 +18,23 @@ open Mtg.Engine.OracleNorm
 
 /-! ### `DestZoneSpec`, `MoveMods`, `MoveChoiceSpec` & `GrantPlayPermSpec` Parsers -/
 
-@[noinline] private def peelOneDestModComplex? (s : String) (mods : MoveMods) :
-    Option (String × MoveMods) := Id.run do
-  let sl := LowerSlice.of s
+private inductive DestModPeelResult where
+  | peeled (s : String) (mods : MoveMods)
+  | stopped
+  | unmatched
+
+@[noinline] private def peelOneDestModComplex? (sl : LowerSlice) (mods : MoveMods) :
+    DestModPeelResult := Id.run do
   if let some b := (sl.dropSuffixLow? ", then shuffle").orElse (fun _ => sl.dropSuffixLow? " then shuffle") then
-    return some (b, { mods with shuffleAfter := true })
-  if let some b := sl.dropSuffixLow? " with no abilities" then
-    return some (b, { mods with enterLoseAllAbilities := true })
-  if let some (b, predefStr) := sl.splitLastLow? " as a " then
+    return .peeled b { mods with shuffleAfter := true }
+  else if let some b := sl.dropSuffixLow? " with no abilities" then
+    return .peeled b { mods with enterLoseAllAbilities := true }
+  else if let some (b, predefStr) := sl.splitLastLow? " as a " then
     if let some pw := dropSuffixCI? predefStr " token" then
       if let some pt := parsePredefinedTokenWord? pw then
-        return some (b, { mods with enterAsPredefined? := some pt })
-  if let some (b, tyModStr) := sl.splitLastLow? " as " then
+        return .peeled b { mods with enterAsPredefined? := some pt }
+    return .stopped
+  else if let some (b, tyModStr) := sl.splitLastLow? " as " then
     if let some core := dropSuffixCI? tyModStr " in addition to its other types" then
       let core := ((dropPrefixCI? core "a ").orElse fun _ => dropPrefixCI? core "an ") |>.getD core
       let mut tys : Array CardType := #[]
@@ -40,8 +45,9 @@ open Mtg.Engine.OracleNorm
         else if let some sb := CardSubtype.ofOracle? w then subs := subs.push sb
         else ok := false
       if ok && (!tys.isEmpty || !subs.isEmpty) then
-        return some (b, { mods with enterTypeMod? := some { mode := .add, types := tys, subtypes := subs } })
-  if let some (lhsIf, ifPredPart) := sl.splitLastLow? " on it if it's " then
+        return .peeled b { mods with enterTypeMod? := some { mode := .add, types := tys, subtypes := subs } }
+    return .stopped
+  else if let some (lhsIf, ifPredPart) := sl.splitLastLow? " on it if it's " then
     if let some np := parseNounPhrase ifPredPart then
       let mut cursor := lhsIf
       let mut suffixAcc := ""
@@ -67,44 +73,44 @@ open Mtg.Engine.OracleNorm
                         return some (k, v)
               return none
           if let some (k, v) := parsedIfCtr? then
-            return some (b, { mods with enterCountersIf := #[(np.filter.pred, k, v)] ++ mods.enterCountersIf })
+            return .peeled b { mods with enterCountersIf := #[(np.filter.pred, k, v)] ++ mods.enterCountersIf }
           else
             cursor := b
             suffixAcc := ctrPart0
-  if let some (b, after) := sl.splitLastLow? " with " then
+    return .stopped
+  else if let some (b, after) := sl.splitLastLow? " with " then
     let ctrClean0 :=
       (dropSuffixCI? after " on it").orElse (fun _ =>
       (dropSuffixCI? after " on them").orElse (fun _ => some after)) |>.getD after
     let ctrClean := ctrClean0.replace " additional " " "
     if let some (k, v) := parseCounterSpec? ctrClean then
-      return some (b, { mods with enterCounters := mods.enterCounters.push (k, v) })
+      return .peeled b { mods with enterCounters := mods.enterCounters.push (k, v) }
     else if let some kws := parseKeywordList? ctrClean0 then
-      return some (b, { mods with enterKeywords := mods.enterKeywords ++ kws })
-  return none
+      return .peeled b { mods with enterKeywords := mods.enterKeywords ++ kws }
+    return .stopped
+  else
+    return .unmatched
 
-@[noinline] private def peelOneDestModFlag? (ctx' : DiscourseCtx) (s : String) (mods : MoveMods) :
-    Option (String × MoveMods × DiscourseCtx) := Id.run do
-  let sl := LowerSlice.of s
+@[noinline] private def peelOneDestModFlag? (sl : LowerSlice) (mods : MoveMods) :
+    Option (String × MoveMods) := Id.run do
   if let some b := (sl.dropSuffixLow? " tapped and attacking").orElse (fun _ => sl.dropSuffixLow? ", tapped and attacking") then
-    return some (b, { mods with tapped := true, attacking := true }, ctx')
-  if let some b := (sl.dropSuffixLow? " tapped").orElse (fun _ => sl.dropSuffixLow? ", tapped") then
-    return some (b, { mods with tapped := true }, ctx')
-  if let some b := (sl.dropSuffixLow? " attacking").orElse (fun _ => sl.dropSuffixLow? ", attacking") then
-    return some (b, { mods with attacking := true }, ctx')
-  if let some b := sl.dropSuffixLow? " transformed" then
-    return some (b, { mods with mayTransformOnEnter := true }, ctx')
-  if let some b := sl.dropSuffixLow? " face down" then
-    return some (b, { mods with enterFaceDown := true }, ctx')
-  if let some b := sl.dropSuffixLow? " goaded" then
-    return some (b, { mods with goaded := true }, ctx')
-  if let some b := sl.dropSuffixLow? " assimilated" then
-    return some (b, { mods with assimilateOnEnter := true }, ctx')
-  if let some b := sl.dropSuffixLow? " linked to this permanent" then
-    return some (b, { mods with linkToSource := true }, ctx')
-  if let some (b, hostStr) := sl.splitLastLow? " attached to " then
-    if let some (hostObj, c2) := parseObjWithCtx ctx' hostStr then
-      return some (b, { mods with attachTo? := some hostObj }, c2)
-  return none
+    return some (b, { mods with tapped := true, attacking := true })
+  else if let some b := (sl.dropSuffixLow? " tapped").orElse (fun _ => sl.dropSuffixLow? ", tapped") then
+    return some (b, { mods with tapped := true })
+  else if let some b := (sl.dropSuffixLow? " attacking").orElse (fun _ => sl.dropSuffixLow? ", attacking") then
+    return some (b, { mods with attacking := true })
+  else if let some b := sl.dropSuffixLow? " transformed" then
+    return some (b, { mods with mayTransformOnEnter := true })
+  else if let some b := sl.dropSuffixLow? " face down" then
+    return some (b, { mods with enterFaceDown := true })
+  else if let some b := sl.dropSuffixLow? " goaded" then
+    return some (b, { mods with goaded := true })
+  else if let some b := sl.dropSuffixLow? " assimilated" then
+    return some (b, { mods with assimilateOnEnter := true })
+  else if let some b := sl.dropSuffixLow? " linked to this permanent" then
+    return some (b, { mods with linkToSource := true })
+  else
+    return none
 
 /-- Parse a destination-zone phrase and trailing entry/move modifiers
 (`"onto the battlefield [under your/its owner's/its controller's control] [tapped] [and attacking] [transformed] [with N <k> counter(s) on it] [with haste] [with no abilities] [as <type> in addition to its other types] [as a Food token]"`,
@@ -120,10 +126,18 @@ def parseDestZoneWithMods? (ctx : DiscourseCtx) (raw : String) :
   let mut progress := true
   while progress do
     progress := false
-    if let some (s1, m1) := peelOneDestModComplex? s mods then
+    let sl := LowerSlice.of s
+    match peelOneDestModComplex? sl mods with
+    | .peeled s1 m1 =>
       s := s1; mods := m1; progress := true
-    else if let some (s1, m1, c1) := peelOneDestModFlag? ctx' s mods then
-      s := s1; mods := m1; ctx' := c1; progress := true
+    | .stopped => pure ()
+    | .unmatched =>
+      if let some (s1, m1) := peelOneDestModFlag? sl mods then
+        s := s1; mods := m1; progress := true
+    if !progress then
+      if let some (b, hostStr) := sl.splitLastLow? " attached to " then
+        if let some (hostObj, c2) := parseObjWithCtx ctx' hostStr then
+          mods := { mods with attachTo? := some hostObj }; ctx' := c2; s := b; progress := true
 
   let sl := LowerSlice.of s
   let low := sl.low
