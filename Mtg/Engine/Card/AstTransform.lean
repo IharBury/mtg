@@ -300,6 +300,7 @@ def mapTriggerPatternLeaf (tr : AstTransform) : TriggerPattern → TriggerPatter
   | .becomesBlocked a => .becomesBlocked (tr.expr.mapObjectPred a)
   | .exerts s => .exerts (tr.expr.mapObjectPred s)
   | .connives s => .connives (tr.expr.mapObjectPred s)
+  | .evolves s => .evolves (tr.expr.mapObjectPred s)
   | .damageDealt src rec co nco yt exact? =>
     .damageDealt (tr.expr.mapObjectPred src) (tr.expr.mapRecipientFilter rec) co nco yt exact?
   | .gainLife who => .gainLife (tr.expr.mapPlayerFilter who)
@@ -648,6 +649,7 @@ def mapPermanentOp (tr : AstTransform) : PermanentOp → PermanentOp
   | .monstrosity o n =>
     .monstrosity (tr.expr.mapObjectExpr o) (tr.expr.mapValueExpr n)
   | .regenerate o => .regenerate (tr.expr.mapObjectExpr o)
+  | .evolve o => .evolve (tr.expr.mapObjectExpr o)
 
 def mapInspectSource (tr : AstTransform) : InspectSource → InspectSource
   | .topCards w c rev => .topCards (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr c) rev

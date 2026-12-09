@@ -102,5 +102,29 @@ def putShadowCounter (g : Game) (o : GameObject) : Game :=
     else
       g.finishShadowCounter o.id before
 
+/-- Finish resolving an evolve triggered ability on `targetId` once counter placement
+completes: under CR 702.100b, a creature evolves if and only if one or more `+1/+1`
+counters were put on it as a result of its evolve ability resolving. -/
+def finishEvolve (g : Game) (targetId : ObjectId) (fallbackCtrl : PlayerId)
+    (evIdxBefore : Nat) (cause : EventCause) : Game :=
+  let putAny : Bool := Id.run do
+    for h : i in [evIdxBefore : g.events.size] do
+      match (g.events[i]'h.upper).change with
+      | .rules (.permanent (.counters (.object eo) .plusOnePlusOne (.put n) _)) =>
+        if eo.id == some targetId && n > 0 then
+          return true
+      | _ => pure ()
+    return false
+  if !putAny then g
+  else
+    match g.findObject? targetId with
+    | none => g
+    | some cur =>
+      if !cur.isOnBattlefield then g
+      else
+        let ctrl := (g.controllerOf cur).getD fallbackCtrl
+        (g.record (GameEvent.evolved g.turnNumber (g.snapshot cur) ctrl (cause := cause)))
+          |>.logMsg s!"{g.name cur} evolves"
+
 end Game
 end Mtg.Engine

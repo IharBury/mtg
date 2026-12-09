@@ -90,6 +90,7 @@ keep working.
 - `Modes`: Alliance, Gollum, and chosen up-to-X modes
 - `Chapter`: printed Saga chapters resolved via unified `Instruction`
 - `Cases`: Case cards (CR 720) and `Solved` (CR 702.169) static, triggered, and activated abilities, round-trips, LKI, mana abilities, phasing, control change, Layer 6 ability loss, and copyability
+- `Evolve`: Evolve (CR 702.100a–d) power/toughness comparisons, intervening-if & LKI, `"evolves"` triggers & CR 616.1 counter replacements, noncreature guards, cumulative instances, and `Darwin, Adaptive Mutant`
 - `Count`: `Condition.cmp` compares two `ValueExpr`s, including how many objects an `ObjectExpr` names
 - `Step`: upkeep, end-step, and first-main triggers
 - `Death`: dies triggers

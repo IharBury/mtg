@@ -207,6 +207,7 @@ private def isSelfTriggerPattern : TriggerPattern → Bool
   | .becomesTapped (.sameAs .this) .. => true
   | .becomesUntapped (.sameAs .this) => true
   | .exerts (.sameAs .this) => true
+  | .evolves (.sameAs .this) => true
   | .phasesOut (.sameAs .this) => true
   | .becomesTarget (.object (.sameAs .this)) .. => true
   | .damageDealt (.sameAs .this) .. => true
@@ -227,6 +228,7 @@ private def isAttachedHostTriggerPattern : TriggerPattern → Bool
   | .becomesTapped (.sameAs .attachedHost) .. => true
   | .becomesUntapped (.sameAs .attachedHost) => true
   | .phasesOut (.sameAs .attachedHost) => true
+  | .evolves (.sameAs .attachedHost) => true
   | .damageDealt (.sameAs .attachedHost) .. => true
   | .castSpell { relation := .anyPlayer, pred := .matchesExpr .enchantedPlayer } .. => true
   | .stepBegins _ .enchantedPlayer _ => true
@@ -251,7 +253,7 @@ private def triggerPlayerRoleOf : TriggerPattern → Option PlayerExpr
     | .player _ => some (.triggerPlayer .defendingPlayer)
     | _ => if pred == .sameAs .this then none else some (.controllerOf .triggerSubject)
   | .blocks pred | .becomesBlocked pred
-  | .becomesTapped pred .. | .becomesUntapped pred | .phasesOut pred =>
+  | .becomesTapped pred .. | .becomesUntapped pred | .phasesOut pred | .evolves pred =>
     if pred == .sameAs .this then none else some (.controllerOf .triggerSubject)
   | .castSpell _ _ _ (some .byAnotherPlayer) .. =>
     some (.triggerPlayer .assistingPlayer)

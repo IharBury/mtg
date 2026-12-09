@@ -616,6 +616,11 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
   | .becomesBlocked a => s!"{subjPhrase ctx a} becomes blocked"
   | .exerts s => s!"you exert {subjPhrase ctx s}"
   | .connives s => s!"{subjPhrase ctx s} connives"
+  | .evolves s =>
+    if grouping == .oncePerBatch then
+      s!"one or more {subjPhrase ctx s (plural := true)} evolve"
+    else
+      s!"{subjPhrase ctx s} evolves"
   | .damageDealt src rec combatOnly noncombatOnly duringYourTurn exactAmt? =>
     let dmg :=
       if combatOnly then "combat damage"
@@ -908,7 +913,7 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
     let base := s!"{playerClause ctx who} {pluralVerb who "loses" "lose"} life"
     if limit == .nthEachTurn 1 then s!"{base} for the first time each turn" else base
   | pat@(.attacks ..) | pat@(.attackersUnblocked ..) | pat@(.blocks ..) | pat@(.becomesBlocked ..)
-  | pat@(.exerts ..) | pat@(.connives ..) | pat@(.damageDealt ..) | pat@(.loseLife ..) =>
+  | pat@(.exerts ..) | pat@(.connives ..) | pat@(.evolves ..) | pat@(.damageDealt ..) | pat@(.loseLife ..) =>
     renderCombatDamageLifeClause ctx grouping pat
   | pat@(.castSpell ..) | pat@(.copySpell ..) | pat@(.playLand ..)
   | pat@(.activateAbility ..) | pat@(.becomesTarget ..)

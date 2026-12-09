@@ -549,17 +549,25 @@ def expand : KeywordAbility → ExpandedKeyword
           body := .player (.addMana .you {
             spec := .fixed (Array.replicate count (.colored .red))
             dontLoseUntilEndOfCombat := true }) } }] }
-  -- CR 702.100a: Evolve (intervening-if ETB trigger for creatures you control with greater P or T)
+  -- CR 702.100a–d: Evolve (intervening-if ETB trigger for creatures you control with
+  -- greater P or T; CR 702.100c: a creature can't have greater P/T than a noncreature
+  -- permanent; CR 702.100b: `.evolve` emits `PermanentEvent.evolved` when >= 1 +1/+1
+  -- counter is actually placed as a result of this evolve ability resolving).
   | .simple .evolve =>
     { triggeredAbilities := #[{
         word := .whenever
         pattern := .zoneChange (.all #[.otherThan .this, .hasType .creature, .controlledBy .you])
-          .any .battlefield
-        interveningIf? := some (.any #[
-          .cmp .gt (.objectStat .power .triggerSubject) (.objectStat .power .this),
-          .cmp .gt (.objectStat .toughness .triggerSubject) (.objectStat .toughness .this)])
+          (.notIn .battlefield) .battlefield
+        interveningIf? := some (.all #[
+          .exists .this,
+          .forAll .this (.hasType .creature),
+          .exists .triggerSubject,
+          .forAll .triggerSubject (.hasType .creature),
+          .any #[
+            .cmp .gt (.objectStat .power .triggerSubject) (.objectStat .power .this),
+            .cmp .gt (.objectStat .toughness .triggerSubject) (.objectStat .toughness .this)]])
         effect := {
-          body := .permanent (.modifyCounters (.put .plusOnePlusOne (.const 1)) .this) } }] }
+          body := .permanent (.evolve .this) } }] }
   -- CR 702.187b: Mayhem [cost] (alternative cost from graveyard if you discarded this card this turn)
   | .mayhem cost =>
     { alternativeCosts := #[{
