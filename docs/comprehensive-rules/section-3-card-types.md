@@ -1,0 +1,145 @@
+# Comprehensive Rules Support — Section 3: Card Types (CR 300–315)
+
+Rule-by-rule support audit for **Section 3: Card Types** of the *Magic: The Gathering* Comprehensive Rules **effective 6 November 2026** (pinned in [`Rules.effectiveDate`](../../Mtg/Engine/Rules.lean)).
+
+See [`comprehensive-rules.md`](../comprehensive-rules.md) for the support-status legend, full section index, and cross-cutting gap summary.
+
+---
+
+## 300. General
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **300.1–300.2** | List of card types; multi-type objects inherit all rules of each type | **Supported** | All CR 300.1 card types exist in `CardType`, `CardDef.types : Array CardType` supports multi-type cards, and Layer 4 (`evalLayer4Full`) evaluates all types uniformly. *(Supplemental/non-traditional types CR 309–315 lack runtime subsystems as detailed below.)* | [`CardType`](../../Mtg/Engine/TypeLine.lean), [`CardDef`](../../Mtg/Engine/Card/CardDef.lean), [`Game.evalLayer4Full`](../../Mtg/Engine/Game/Layers/Layer4.lean) |
+
+---
+
+## 301. Artifacts
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **301.1–301.4** | Casting, resolving, artifact subtypes, artifact characteristics | **Supported** | Standard permanent casting, resolution, Layer 4 subtype correlation (`artifactTypes`), Improvise (`tapArtifactsForImprovise`), and predefined artifact tokens (Treasure, Food, Clue, Powerstone, Incubator, Map, Junk, Lander, Mutagen, Vibranium, Heartwood). | [`CardType.artifact`](../../Mtg/Engine/TypeLine.lean), [`artifactTypes`](../../Mtg/Engine/TypeLine.lean), [`Game.tapArtifactsForImprovise`](../../Mtg/Engine/Game/Pumps.lean), [`predefinedTokenPrinted`](../../Mtg/Engine/Game/Tokens.lean) |
+| **301.5** (301.5a–f) | Equipment | **Supported** | Equip sorcery-speed activation (CR 702.6), `canAttachEquipmentTo` / `attachSourceTo` (preventing creature/battle attachment and enforcing protection), Living Weapon, Hone counters, and illegal Equipment SBA unattachment (CR 704.5n). | [`Game.canAttachEquipmentTo`](../../Mtg/Engine/Game/Attachments.lean), [`Game.attachSourceTo`](../../Mtg/Engine/Game/Attachments.lean), [`KeywordAbility.equipActivatedAbility`](../../Mtg/Engine/Card/KeywordExpand.lean), [`Game.runSingleSbaPassWith`](../../Mtg/Engine/Game/StateBasedActions.lean) |
+| **301.6** | Fortifications | **AST / Reserved** | `"Fortification"` exists in `artifactTypes`, but Fortify (CR 702.67) and attaching Fortifications to lands are not implemented in `Attachments.lean` or `StateBasedActions.lean`. | [`artifactTypes`](../../Mtg/Engine/TypeLine.lean), [`StateBasedAction.illegalEquipmentOrFortification`](../../Mtg/Engine/Game/Object.lean) |
+| **301.7** (301.7a–b) | Vehicles (and Spacecraft) | **Supported** | Vehicles (`CardSubtype.vehicle`, Crew CR 702.122, `effectiveCrewPowerInt`, CR 208.3 noncreature P/T) and Spacecraft (`CardSubtype.spacecraft`, Station CR 702.184 / 722) are fully supported. | [`ActivatedAbility.crewAbility`](../../Mtg/Engine/Card/ActivatedAbility.lean), [`ActivatedAbility.stationAbility`](../../Mtg/Engine/Card/ActivatedAbility.lean), [`Game.effectiveCrewPowerInt`](../../Mtg/Engine/Game/Layers/CombatQueries.lean), [`Game.crewStationPowerMultiplier`](../../Mtg/Engine/Game/Layers/CombatQueries.lean) |
+
+---
+
+## 302. Creatures
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **302.1–302.5, 302.7** | Casting, resolving, subtypes, P/T, combat, damage, lethality | **Supported** | Sorcery-speed casting, battlefield entry, creature subtypes + Changeling, Layer 7 P/T, combat attacking/blocking/damage, and 0-toughness / lethal / deathtouch SBAs. | [`CardType.creature`](../../Mtg/Engine/TypeLine.lean), [`creatureTypes`](../../Mtg/Engine/TypeLine.lean), [`Layers/Layer7.lean`](../../Mtg/Engine/Game/Layers/Layer7.lean), [`Combat.lean`](../../Mtg/Engine/Game/Combat.lean), [`StateBasedActions.lean`](../../Mtg/Engine/Game/StateBasedActions.lean) |
+| **302.6** | Summoning sickness | **Partial** | `Status.summoningSick` and `Game.hasSummoningSickness` enforce continuous control since the start of the controller's most recent turn (including Layer 2 control changes and 2HG shared turns) for attacking, `{T}` activated abilities, and `{T}` mana abilities, bypassed by Haste. **Gap**: `{Q}` untap-symbol costs are not executed at runtime (see CR 107.6). | [`Status.summoningSick`](../../Mtg/Engine/Game/Status.lean), [`Game.hasSummoningSickness`](../../Mtg/Engine/Game/Layers/Layer56.lean), [`applyTurnBeganEvent`](../../Mtg/Engine/Game/Layers/ApplyChange.lean), [`Combat.lean`](../../Mtg/Engine/Game/Combat.lean), [`Activation.lean`](../../Mtg/Engine/Game/Activation.lean) |
+
+---
+
+## 303. Enchantments
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **303.1–303.3** | Casting, resolving, enchantment subtypes | **Supported** | Standard permanent rules plus all CR 205.3h enchantment subtypes in `enchantmentTypes` (Aura, Background, Cartouche, Case, Class, Curse, Role, Room, Rune, Saga, Shard, Shrine). | [`CardType.enchantment`](../../Mtg/Engine/TypeLine.lean), [`enchantmentTypes`](../../Mtg/Engine/TypeLine.lean) |
+| **303.4** (303.4a–m) | Auras | **Partial** | **Supported (303.4a–e, 303.4g–m)**: `StaticAbility.enchantRestriction` evaluated through Layer 6 (`effectiveEnchantRestriction?`, incl. graveyard hosts like *Animate Dead*), Aura targeting on cast/resolution (`resolveAuraSpell`), player-attached Auras (`attachedToPlayer`, `attachAuraToPlayer`), non-cast permanent-Aura host selection without targeting (`applyEtbReplacements` `.asEntersAttachAura`, `stayInOriginNoAuraHost`), illegal/unattached Aura SBA (CR 704.5m), and creature/battle non-attachment (CR 704.5p). **Edge gap (303.4f)**: `collectEtbOtherReplacements` only gathers battlefield `GameObject` hosts (`ReplacementKind.asEntersAttachAura` takes an `ObjectId`), so a non-cast `"Enchant player"` Aura entering without a pre-set `attachedToPlayer` cannot select a player host. | [`Game.effectiveEnchantRestriction?`](../../Mtg/Engine/Game/Layers/Layer56.lean), [`Game.auraObjCanEnchant`](../../Mtg/Engine/Game/Layers/CombatQueries.lean), [`Game.auraObjCanEnchantPlayer`](../../Mtg/Engine/Game/Layers/CombatQueries.lean), [`Game.attachAuraToPlayer`](../../Mtg/Engine/Game/Attachments.lean), [`Game.resolveAuraSpell`](../../Mtg/Engine/Game/Entering.lean), [`Game.applyEtbReplacements`](../../Mtg/Engine/Game/EtbReplacements.lean), [`StateBasedActions.lean`](../../Mtg/Engine/Game/StateBasedActions.lean) |
+| **303.5** | Sagas | **Partial** | Full Saga lifecycle supported (ETB lore, precombat main lore TBA, chapter triggers, Layer 6 dynamic chapters, final-chapter SBA); only Read Ahead (CR 702.155) is unmodeled. See CR 715. | [`Game.finalChapterNumber`](../../Mtg/Engine/Game/Layers/Layer56.lean), [`Game.addLoreAfterDrawStep`](../../Mtg/Engine/Game/Triggers.lean), [`StateBasedActions.lean`](../../Mtg/Engine/Game/StateBasedActions.lean) |
+| **303.6** | Classes | **Not supported** | `CardSubtype.«class»` exists in `TypeLine.lean` only; Class levels (CR 717) are unmodeled. | [`enchantmentTypes`](../../Mtg/Engine/TypeLine.lean) |
+| **303.7** (303.7a) | Roles | **Partial** | Monster Role (`PredefinedToken.monsterRole`) and the CR 704.5z per-controller Role limit (`supersededRoles` in `StateBasedActions.lean`, recorded with `StateBasedAction.illegalAura`) are supported; other Role predefined tokens (CR 111.10j, m, n, p, q, r) are not in `PredefinedToken`. | [`PredefinedToken.monsterRole`](../../Mtg/Engine/Card/AbilityTypes.lean), [`predefinedTokenPrinted`](../../Mtg/Engine/Game/Tokens.lean), [`Game.runSingleSbaPassWith`](../../Mtg/Engine/Game/StateBasedActions.lean) |
+
+---
+
+## 304. Instants
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **304.1–304.3, 304.5** | Instant-speed casting, resolution, instant subtypes | **Supported** | Castable whenever the player has priority (`hasInstantSpeed`, `timingAllowsCast`); resolves `spellEffect` and moves to owner's graveyard (or exile via Flashback/Rebound/Adventure/Paradigm); `spellTypes` covers Arcane, Trap, Adventure, Lesson, Omen. | [`CardDef.hasInstantSpeed`](../../Mtg/Engine/Card/CardDef.lean), [`Game.timingAllowsCast`](../../Mtg/Engine/Game/Timing.lean), [`Game.finishOneResolution`](../../Mtg/Engine/Game/Entering.lean), [`spellTypes`](../../Mtg/Engine/TypeLine.lean) |
+| **304.4** | Instants cannot enter the battlefield or become tokens | **Partial** | Instant token creation is blocked in `Tokens.lean`, and DFCs with an instant face up are prevented from entering (`stayInOriginInstantOrSorceryDfc`). **Gap**: `stayInOriginInstantOrSorceryDfc` checks `cur.printed.otherFace.isSome`, so a single-faced instant card instructed to enter face up via `putOntoBattlefield` / `move` is not rejected at that boundary. | [`Game.resolveTokenPrinted?`](../../Mtg/Engine/Game/Tokens.lean), [`EtbReplacementResult.stayInOriginInstantOrSorceryDfc`](../../Mtg/Engine/Game/EtbReplacements.lean), [`Game.move`](../../Mtg/Engine/Game/Movement.lean) |
+
+---
+
+## 305. Lands
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **305.1–305.5** | Playing lands as a special action, land-play limits, non-active-player restriction, putting lands onto battlefield, land subtypes | **Supported** | `playLandWith` / `finishPlayLand` bypass the stack; `landPlaysAllowed` accumulates additional land plays (305.2); active-player-only restriction enforced in `asSorcery?` / `canPlayLand` / resolution casts (305.3); effects putting lands onto the battlefield do not consume land plays (305.4); `isCorrelatedWith` enforces land subtype correlation (305.5). | [`Game.playLandWith`](../../Mtg/Engine/Game/LandsAndMana.lean), [`Game.canPlayLand`](../../Mtg/Engine/Game/Timing.lean), [`Game.landPlaysAllowed`](../../Mtg/Engine/Game/Timing.lean), [`Game.playerCantPlayLands`](../../Mtg/Engine/Game/Layers/CombatQueries.lean) |
+| **305.6–305.7** | Basic land subtypes intrinsic mana & stripping abilities on basic-land-type setting | **Supported** | Layer 6 synthesizes `{T}: Add {W/U/B/R/G}` from Layer 4 basic land types (`basicLandManaColor?`, `intrinsicBasicLandMana`); Layer 4 `stepLayer4Stripped` strips printed rules text when a basic-land-subtype-setting effect applies without "in addition", respecting CR 613.8 dependencies (*Blood Moon* + *Urborg*). | [`CardSubtype.basicLandManaColor?`](../../Mtg/Engine/TypeLine.lean), [`ActivatedAbility.intrinsicBasicLandMana`](../../Mtg/Engine/Card/ActivatedAbility.lean), [`Game.stepLayer4Stripped`](../../Mtg/Engine/Game/Layers/Layer4.lean), [`evalLayer6Aux`](../../Mtg/Engine/Game/Layers/Layer6.lean) |
+| **305.8–305.9** | Basic lands and `"play"` vs. `"cast"` permissions | **Supported** | `isBasicLandCard` / `Game.isBasicLand` identify basic lands; `PlayPermission.landsAllowed` distinguishes playing lands from casting spells across hand, exile, graveyard, library top, and opponent's hand. | [`isBasicLandCard`](../../Mtg/Engine/Card/CardDef.lean), [`Game.mayPlayLand`](../../Mtg/Engine/Game/Timing.lean), [`Game.mayPlayLandFromExile`](../../Mtg/Engine/Game/Timing.lean), [`Game.mayPlayLandFromGraveyard`](../../Mtg/Engine/Game/Timing.lean) |
+
+---
+
+## 306. Planeswalkers
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **306.1–306.9** | Casting, resolving, subtypes, loyalty entry/abilities, attacking planeswalkers, damage→loyalty, 0-loyalty SBA | **Supported** | All planeswalker subtypes in `planeswalkerTypes`; enters with printed loyalty counters (`applyEtbReplacements`, 306.5b); CR 606 loyalty activations (306.5d); attackable via `AttackTarget.planeswalker` (306.6–7); damage removes loyalty counters (`applyMarkedDamage`, 306.8); 0-loyalty SBA (`runSingleSbaPassWith`, respecting `planeswalkersSurviveZeroLoyalty`, 306.9); planeswalker tokens (*Empower Jace*). | [`planeswalkerTypes`](../../Mtg/Engine/TypeLine.lean), [`AttackTarget.planeswalker`](../../Mtg/Engine/Game/Status.lean), [`Game.applyEtbReplacements`](../../Mtg/Engine/Game/EtbReplacements.lean), [`Game.validateActivation`](../../Mtg/Engine/Game/Activation.lean), [`Game.applyMarkedDamage`](../../Mtg/Engine/Game/Damage.lean), [`Game.planeswalkersSurviveZeroLoyalty`](../../Mtg/Engine/Game/StateBasedActions.lean) |
+
+---
+
+## 307. Sorceries
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **307.1–307.3, 307.5** | Sorcery-speed casting, resolution, subtypes, "any time you could cast a sorcery" | **Supported** | `asSorcery?` / `timingAllowsCast` enforce active player's main phase with empty stack (overridden by Flash); resolution moves to graveyard/exile; legendary sorceries enforced (CR 205.4e). | [`CardDef.hasSorcerySpeed`](../../Mtg/Engine/Card/CardDef.lean), [`Game.asSorcery?`](../../Mtg/Engine/Game/Timing.lean), [`Game.finishOneResolution`](../../Mtg/Engine/Game/Entering.lean) |
+| **307.4** | Sorceries cannot enter the battlefield or become tokens | **Partial** | Sorcery token creation and sorcery-face DFC entry are blocked; single-faced sorcery cards share the CR 304.4 `otherFace.isSome` boundary gap in `EtbReplacements.lean`. | [`Game.resolveTokenPrinted?`](../../Mtg/Engine/Game/Tokens.lean), [`EtbReplacementResult.stayInOriginInstantOrSorceryDfc`](../../Mtg/Engine/Game/EtbReplacements.lean) |
+
+---
+
+## 308. Kindreds
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **308.1–308.3** | Kindred card type sharing creature subtypes | **Supported** | `CardType.kindred` (`isPermanentType = false`) correlates with `.creature` subtypes (`isCorrelatedWith`, CR 205.3m), participates in Changeling expansion and card-type choices, and parses `"kindred"`. *(Legacy `"Tribal"` wording is not aliased.)* | [`CardType.kindred`](../../Mtg/Engine/TypeLine.lean), [`CardSubtype.isCorrelatedWith`](../../Mtg/Engine/TypeLine.lean), [`Game.evalLayer4Full`](../../Mtg/Engine/Game/Layers/Layer4.lean) |
+
+---
+
+## 309. Dungeons
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **309.1–309.7** | Command-zone dungeon cards, rooms, venture markers, room triggers, completion | **AST / Reserved** | `CardType.dungeon`, `SubtypeCategory.dungeon`, `dungeonTypes`, and unused `StateBasedAction.dungeonCompleted` exist; no dungeon cards, room graphs, venture markers, Venture into the Dungeon (CR 701.49), or completion SBA exist. | [`CardType.dungeon`](../../Mtg/Engine/TypeLine.lean), [`dungeonTypes`](../../Mtg/Engine/TypeLine.lean), [`StateBasedAction.dungeonCompleted`](../../Mtg/Engine/Game/Object.lean) |
+
+---
+
+## 310. Battles
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **310.1–310.12** | Battle cards, defense counters, protectors, attacking battles, Siege triggers, Battle SBAs | **AST / Reserved** | `CardType.battle` (`isPermanentType = true`), `battleTypes` (`Siege`), `CardDef.defense`, `Game.isBattle`, `AttackTarget.battle`, `DamageRecipient.battle`, and unused `StateBasedAction.{zeroDefenseBattle,illegalBattleProtector,siegeCompleted}` exist; `.anyTarget` targeting (CR 115.4) and non-attachment (CR 310.9 / 704.5p) already check `isBattle`. **Not implemented**: protectors, defense counters in `CounterKind`, entering with defense counters, declaring attackers at battles, damage removing defense counters, and Battle SBAs (CR 704.5v–y). | [`CardType.battle`](../../Mtg/Engine/TypeLine.lean), [`CardDef.defense`](../../Mtg/Engine/Card/CardDef.lean), [`AttackTarget.battle`](../../Mtg/Engine/Game/Status.lean), [`DamageRecipient.battle`](../../Mtg/Engine/Game/Event/Rules.lean), [`StateBasedAction`](../../Mtg/Engine/Game/Object.lean), [`Targeting.lean`](../../Mtg/Engine/Game/Targeting.lean), [`Attachments.lean`](../../Mtg/Engine/Game/Attachments.lean) |
+
+---
+
+## 311. Planes
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **311.1–311.7** | Planechase Plane cards and planar subtypes | **AST / Reserved** | `CardType.plane`, `planarTypes`, and `stripChaosSymbol` exist in `TypeLine.lean` / `OracleNorm.lean`; zero runtime Planechase support. | [`CardType.plane`](../../Mtg/Engine/TypeLine.lean), [`planarTypes`](../../Mtg/Engine/TypeLine.lean), [`stripChaosSymbol`](../../Mtg/Engine/Card/OracleNorm.lean) |
+
+---
+
+## 312. Phenomena
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **312.1–312.7** | Planechase Phenomenon cards | **AST / Reserved** | `CardType.phenomenon` exists in `TypeLine.lean` only; zero runtime Planechase support. | [`CardType.phenomenon`](../../Mtg/Engine/TypeLine.lean) |
+
+---
+
+## 313. Vanguards
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **313.1–313.7** | Vanguard cards, hand/life modifiers, command-zone abilities | **AST / Reserved** | `CardType.vanguard`, `CardDef.handModifier`, `CardDef.lifeModifier`, `CardDef.isVanguard`, and frame parsing (`detachHandLife`) exist; never loaded or applied at runtime. | [`CardType.vanguard`](../../Mtg/Engine/TypeLine.lean), [`CardDef.isVanguard`](../../Mtg/Engine/Card/CardDef.lean), [`detachHandLife`](../../Mtg/Engine/Card/Parser/FrameSplit.lean) |
+
+---
+
+## 314. Schemes
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **314.1–314.7** | Archenemy Scheme cards and Ongoing supertype | **AST / Reserved** | `CardType.scheme` and `Supertype.ongoing` exist in `TypeLine.lean` only; zero runtime Archenemy support. | [`CardType.scheme`](../../Mtg/Engine/TypeLine.lean), [`Supertype.ongoing`](../../Mtg/Engine/TypeLine.lean) |
+
+---
+
+## 315. Conspiracies
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **315.1–315.7** | Conspiracy Draft cards in command zone | **AST / Reserved** | `CardType.conspiracy` exists in `TypeLine.lean` only; zero runtime Conspiracy Draft support. | [`CardType.conspiracy`](../../Mtg/Engine/TypeLine.lean) |

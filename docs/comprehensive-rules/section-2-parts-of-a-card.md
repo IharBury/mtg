@@ -1,0 +1,134 @@
+# Comprehensive Rules Support — Section 2: Parts of a Card (CR 200–213)
+
+Rule-by-rule support audit for **Section 2: Parts of a Card** of the *Magic: The Gathering* Comprehensive Rules **effective 6 November 2026** (pinned in [`Rules.effectiveDate`](../../Mtg/Engine/Rules.lean)).
+
+See [`comprehensive-rules.md`](../comprehensive-rules.md) for the support-status legend, full section index, and cross-cutting gap summary.
+
+---
+
+## 200. General
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **200.1–200.3** | Parts of a card and printed characteristics | **Supported** | `CardDef` models all rules-relevant printed card parts (name, mana cost, color indicator, type line, rules text/abilities, P/T, loyalty, defense, hand/life modifiers, back faces, sub-faces); cosmetic parts (CR 203, 206, 207.3, 213) are intentionally omitted. | [`CardDef`](../../Mtg/Engine/Card/CardDef.lean), [`SubFace`](../../Mtg/Engine/Card/CardDef.lean), [`splitCardFrame`](../../Mtg/Engine/Card/Parser/FrameSplit.lean) |
+
+---
+
+## 201. Name
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **201.1** | Printed card name | **Supported** | Stored on `CardDef.name` / `SubFace.name` and evaluated through Layer 1 copy and face-down masking (`Game.name`). | [`CardDef`](../../Mtg/Engine/Card/CardDef.lean), [`Game.name`](../../Mtg/Engine/Game/Layers/Layer13.lean) |
+| **201.2** (201.2a–c) | English name identity; nameless face-down objects never share a name | **Partial** | **201.2a Supported** in expression and target-constraint checks (`evalSharesWith`, `.allShare .name`, `.distinctNames`). **Edge gap**: `legendGroupsForPlayer` in `StateBasedActions.lean` groups legendary permanents by `g.name o` without skipping `""`, so two face-down nameless permanents made legendary by Layer 4 would erroneously collide. | [`Game.isFaceDownMasked`](../../Mtg/Engine/Game/Layers/Layer13.lean), [`EvalExpr.evalSharesWith`](../../Mtg/Engine/Game/Layers/EvalExprCore.lean), [`Game.satisfiesPreparedConstraintWith`](../../Mtg/Engine/Game/Targeting.lean), [`Game.legendRuleGroups`](../../Mtg/Engine/Game/StateBasedActions.lean) |
+| **201.3** (201.3a–c) | Interchangeable names (*Universes Within* / flavor equivalences) | **Not supported** | No interchangeable-name equivalence table exists in `CardDef` or `countNames`; name equality is exact string equality. | [`countNames`](../../Mtg/Engine/Deck.lean) |
+| **201.4** (201.4a–g) | Choosing a card name | **Partial** | `Action.chooseName`, `Status.chosenName`, `CardDef.choosableNames` (covering front face, `otherFace`, Adventure, and Prepare faces), `Game.knownCardFaces`, `Game.isNonlandCardName`, and `.asEntersChooseCardName` handle card-name choices (including sideboard faces per 201.4f and land-only filters). **Gap**: validation checks `knownCardFaces` (cards present in the game and sideboards) rather than the full Oracle card universe, and split/Room halves are unmodeled. | [`CardDef.choosableNames`](../../Mtg/Engine/Card/CardDef.lean), [`Game.knownCardFaces`](../../Mtg/Engine/Game/Casting.lean), [`Game.isNonlandCardName`](../../Mtg/Engine/Game/Casting.lean), [`Game.applyEtbReplacements`](../../Mtg/Engine/Game/EtbReplacements.lean), [`ResolutionChoices/Option.lean`](../../Mtg/Engine/Game/ResolutionChoices/Option.lean) |
+| **201.5** (201.5a–c) | Self-references by name (and shortened legendary aliases) | **Supported** | Stage-2 lexing normalizes full card names and shortened legendary aliases outside quotes to self-references (`ObjectExpr.this`), preserving copy semantics (201.5b). | [`replaceCardNameOutsideQuotes`](../../Mtg/Engine/Card/Parser/Lexer.lean), [`safeShortAlias?`](../../Mtg/Engine/Card/Parser/Lexer.lean), [`titleSurnameAlias?`](../../Mtg/Engine/Card/Parser/Lexer.lean) |
+| **201.6** | Secondary flavor title bar | **N/A** | Cosmetic promotional feature with no rules effect. | — |
+
+---
+
+## 202. Mana Cost and Color
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **202.1** (202.1a–b) | Mana cost and nonexistent mana cost | **Supported** | `ManaCost` distinguishes `ManaCost.empty` (no mana cost, unpayable per 202.1b) from `ManaCost.zero` (`{0}`, payable), preserved across cost reductions (`ManaCost.afterReduction`). *(Snow `{S}`, colorless hybrid `{C/W}`, and hybrid Phyrexian `{G/W/P}` symbols are not in `ManaSymbol`; see CR 107.4.)* | [`ManaSymbol`](../../Mtg/Engine/Mana.lean), [`ManaCost`](../../Mtg/Engine/Mana.lean), [`ManaCost.empty`](../../Mtg/Engine/Mana.lean), [`ManaCost.zero`](../../Mtg/Engine/Mana.lean), [`ManaCost.afterReduction`](../../Mtg/Engine/Mana.lean) |
+| **202.2** (202.2a–f) | Object colors derived from mana cost, color indicator, and CDAs | **Partial** | `ManaSymbol.colorContribution`, `ManaCost.colors`, `CardDef.colors`, and Layer 5 (`baseColorsL5`, `evalLayer5Aux`, `Game.colors`) handle monocolored, multicolored, colorless, and CDA colors across all zones. **Edge gap (202.2e)**: `CardDef.colors` replaces `manaCost.colors` with `colorIndicator` when `some` instead of taking their union. | [`ManaCost.colors`](../../Mtg/Engine/Mana.lean), [`CardDef.colors`](../../Mtg/Engine/Card/CardDef.lean), [`Game.baseColorsL5`](../../Mtg/Engine/Game/Layers/Layer4.lean), [`Game.colors`](../../Mtg/Engine/Game/Layers/Layer5.lean) |
+| **202.3** (202.3a–g) | Mana value (incl. `{X}` on/off stack, face-down, hybrid/twobrid) | **Partial** | `ManaCost.manaValue` and `Game.objectManaValue` handle standard mana costs, `{X}` = chosen X on stack and `0` off stack (202.3e), face-down = `0` (202.3b), twobrid = `2`, and hybrid/Phyrexian = `1`. **Gaps**: (1) transformed TDFCs evaluate `objectManaValue` from the back face (`0`) instead of the front face's mana cost (CR 202.3b / 712.6d); (2) split cards (202.3d) are unmodeled. | [`ManaCost.manaValue`](../../Mtg/Engine/Mana.lean), [`Game.objectManaValue`](../../Mtg/Engine/Game/Layers/LkiHelpers.lean), [`Game.faceManaValue`](../../Mtg/Engine/Game/Timing.lean), [`Game.actualCastManaValue`](../../Mtg/Engine/Game/Timing.lean) |
+| **202.4** | Color identity | **Partial** | `cardFullColorIdentity` / `faceFullColorIdentity` include mana cost, color indicator, rules-text mana symbols, basic land subtypes, sub-faces, and DFC back faces. **Gap**: `Start.materializeSeat` falls back to `CardDef.colorIdentity` (which omits rules-text mana symbols) when `seat.commanderColorIdentity` is not explicitly supplied. | [`CardDef.colorIdentity`](../../Mtg/Engine/Card/CardDef.lean), [`cardFullColorIdentity`](../../Mtg/Engine/Deck.lean), [`commanderColorIdentity`](../../Mtg/Engine/Deck.lean), [`Start.materializeSeat`](../../Mtg/Engine/Game/Start.lean) |
+
+---
+
+## 203. Illustration
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **203.1** | Card illustration | **N/A** | Cosmetic card art with no game effect. | — |
+
+---
+
+## 204. Color Indicator
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **204.1–204.2** | Color indicator presence and color contribution | **Partial** | Parsed onto `CardDef.colorIndicator` / `SubFace.colorIndicator` (`parseColorIndicator`) and printed in `CardDefPrint.lean`. **Edge gap (204.2)**: `CardDef.colors` overrides rather than unions `manaCost.colors` when `colorIndicator` is `some` (`CardDef.faceColorIdentity` does union them). | [`CardDef.colorIndicator`](../../Mtg/Engine/Card/CardDef.lean), [`CardDef.colors`](../../Mtg/Engine/Card/CardDef.lean), [`parseColorIndicator`](../../Mtg/Engine/Card/Parser/FrameSplit.lean) |
+
+---
+
+## 205. Type Line
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **205.1** (205.1a–b) | Type line structure & setting vs. adding types | **Supported** | `TypeSetMod` / `SetOrAdd` implement setting vs. adding types, supertypes, and subtypes in Layer 4 (`evalLayer4Full`, `setAndKeepNoncreatureSubtypes`, CR 305.7 land-subtype stripping). | [`SetOrAdd`](../../Mtg/Engine/Card/Primitives.lean), [`TypeSetMod`](../../Mtg/Engine/Card/Primitives.lean), [`Game.evalLayer4Full`](../../Mtg/Engine/Game/Layers/Layer4.lean) |
+| **205.2** (205.2a–c) | Card types | **Supported** | `CardType` defines all CR 205.2a card types (`artifact`, `battle`, `creature`, `enchantment`, `instant`, `land`, `planeswalker`, `sorcery`, `kindred`, `dungeon`, `plane`, `phenomenon`, `vanguard`, `scheme`, `conspiracy`). | [`CardType`](../../Mtg/Engine/TypeLine.lean), [`CardType.isPermanentType`](../../Mtg/Engine/TypeLine.lean), [`CardType.isInstantOrSorcery`](../../Mtg/Engine/TypeLine.lean) |
+| **205.3** (205.3a–r) | Subtypes, correlation, multi-word subtypes, Changeling | **Supported** | Interned `CardSubtype` backed by `subtypeEntries` covers all CR 205.3 subtype lists, enforces subtype-to-type correlation (`isCorrelatedWith`), shares creature subtypes across Creature and Kindred (205.3m), supports multi-word subtypes (`Time Lord` and planar types via `splitPrintedSubtypes`), and expands Changeling in Layer 4. *(Minor note: `Spacecraft` resolves solely to `.artifact` rather than dual artifact/planar.)* | [`CardSubtype`](../../Mtg/Engine/TypeLine.lean), [`SubtypeCategory`](../../Mtg/Engine/TypeLine.lean), [`subtypeEntries`](../../Mtg/Engine/TypeLine.lean), [`CardSubtype.isCorrelatedWith`](../../Mtg/Engine/TypeLine.lean), [`splitPrintedSubtypes`](../../Mtg/Engine/TypeLine.lean) |
+| **205.4** (205.4a–h) | Supertypes (`Basic`, `Legendary`, `Ongoing`, `Snow`, `World`) | **Partial** | All five supertypes exist in `Supertype`. **Supported**: `basic` (205.4c), `legendary` legend rule (205.4d) and legendary sorceries (205.4e; note `canCastFrontFace` omits the legendary check that `validateFrontFaceCast` enforces), and `snow` permanent predicates (205.4g). **Not supported**: World rule SBA (205.4f / 704.5k, reserved constructor only), snow mana `{S}` (205.4g), and `ongoing` Archenemy schemes (205.4h). | [`Supertype`](../../Mtg/Engine/TypeLine.lean), [`isBasicLandCard`](../../Mtg/Engine/Card/CardDef.lean), [`CardDef.isLegendarySorcery`](../../Mtg/Engine/Card/CardDef.lean), [`Game.castRestrictionError?`](../../Mtg/Engine/Game/Casting.lean), [`Game.legendRuleGroups`](../../Mtg/Engine/Game/StateBasedActions.lean), [`StateBasedAction.worldRule`](../../Mtg/Engine/Game/Object.lean) |
+
+---
+
+## 206. Expansion Symbol
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **206.1–206.5** | Expansion symbol, rarity, set identity | **N/A** | Cosmetic / set metadata with no gameplay effect (catalog modules group cards by set purely for organization). | — |
+
+---
+
+## 207. Text Box
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **207.1** | Rules text | **Supported** | Parsed compositionally into structured abilities (`Mtg/Engine/Card/Parser/*`) and printed back via `ToOracle`. | [`parseOracleCard`](../../Mtg/Engine/Card/ParseOracle.lean), [`CardDef.renderFullOracle`](../../Mtg/Engine/Card/CardDefPrint.lean) |
+| **207.2** (207.2a–d) | Reminder text, flavor text, ability words, flavor words | **Supported** | `dropReminderText` / `dropReminderTextKeepSemantic` strip reminder text (207.2a); flavor text is omitted (207.2b); `stripAbilityWords` / `stripAbilityWord` strip CR ability words (207.2c) and flavor words (207.2d) after `extractLeadingLabel` preserves mechanic-carrying labels (`MechanicLabel`). | [`dropReminderText`](../../Mtg/Engine/Card/OracleNorm.lean), [`abilityWords`](../../Mtg/Engine/Card/OracleNorm.lean), [`stripAbilityWords`](../../Mtg/Engine/Card/OracleNorm.lean), [`extractLeadingLabel`](../../Mtg/Engine/Card/Parser/Lexer.lean) |
+| **207.3** | Watermarks | **N/A** | Decorative background icon with no gameplay effect in traditional rules. | — |
+| **207.4** | Plane card `{CHAOS}` symbol | **AST / Reserved** | Leading `{CHAOS}` introducers are stripped by `stripChaosSymbol`; Planechase chaos abilities are not supported at runtime. | [`stripChaosSymbol`](../../Mtg/Engine/Card/OracleNorm.lean) |
+| **207.5** | *Cryptic Spires* pregame color-marking symbols | **Not supported** | Draft-time physical color-circling card mechanic is not modeled. | — |
+
+---
+
+## 208. Power/Toughness
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **208.1–208.2** (208.2a–b) | Fixed and `*`-based P/T and P/T-defining CDAs | **Supported** | `PrintedStat` (`.fixed`, `.star addend`) parses `N/M`, `*/*`, `1+*`, etc.; Layer 7a CDAs (`cdaBasePT`) function in all zones and default undetermined `*` to `0`. | [`PrintedStat`](../../Mtg/Engine/Card/CardDef.lean), [`parsePT`](../../Mtg/Engine/Card/Parser/FrameSplit.lean), [`Game.cdaBasePT`](../../Mtg/Engine/Game/Layers/Layer7.lean) |
+| **208.3** (208.3a) | Noncreature permanents have no P/T (off-battlefield cards retain printed P/T) | **Supported** | `EvalExpr.viewStatWith?` and `viewBaseStatWith?` return `none` for noncreature battlefield permanents while preserving printed P/T for off-battlefield Vehicles/Spacecraft. *(Low-level `Game.power`/`Game.toughness` return `Int` defaulting to `0`, so callers gate on `isCreature` or use `viewStatWith?`.)* | [`EvalExpr.viewStatWith?`](../../Mtg/Engine/Game/Layers/EvalExprViews.lean), [`EvalExpr.viewBaseStatWith?`](../../Mtg/Engine/Game/Layers/EvalExprViews.lean) |
+| **208.4–208.5** (208.4a–b) | Base P/T and missing P/T defaulting to 0 | **Supported** | `characteristicBasePT` / `evalLayer7b` evaluate base P/T separately from Layer 7c–d modifiers; missing values default to `0`. | [`Game.evalLayer7b`](../../Mtg/Engine/Game/Layers/Layer7.lean), [`Game.characteristicBasePT`](../../Mtg/Engine/Game/Layers/Layer7.lean), [`Game.snapshotPT`](../../Mtg/Engine/Game/Layers/Layer7.lean) |
+
+---
+
+## 209. Loyalty
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **209.1–209.2** | Printed loyalty, entering with loyalty counters, loyalty queries | **Supported** | `CardDef.loyalty : Option Int` parsed by `detachLoyalty`; planeswalkers enter with printed loyalty counters (`applyEtbReplacements`); `viewStatWith?` reads battlefield `.loyalty` counters and off-battlefield printed loyalty. *(Minor note: variable `*` printed loyalty is not modeled since `CardDef.loyalty` is `Option Int`.)* | [`CardDef.loyalty`](../../Mtg/Engine/Card/CardDef.lean), [`detachLoyalty`](../../Mtg/Engine/Card/Parser/FrameSplit.lean), [`Status.loyaltyCounters`](../../Mtg/Engine/Game/Status.lean), [`Game.applyEtbReplacements`](../../Mtg/Engine/Game/EtbReplacements.lean), [`EvalExpr.viewStatWith?`](../../Mtg/Engine/Game/Layers/EvalExprViews.lean) |
+
+---
+
+## 210. Defense
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **210.1** | Printed Battle defense | **AST / Reserved** | `CardDef.defense : Option Nat` is parsed by `detachDefense` and exposed as a printed stat in `viewStatWith?`, but `CounterKind` has no defense counter, Battles do not enter with defense counters, and damage/SBAs do not operate on defense. | [`CardDef.defense`](../../Mtg/Engine/Card/CardDef.lean), [`detachDefense`](../../Mtg/Engine/Card/Parser/FrameSplit.lean), [`EvalExpr.viewStatWith?`](../../Mtg/Engine/Game/Layers/EvalExprViews.lean) |
+
+---
+
+## 211. Hand Modifier
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **211.1** | Vanguard hand modifier | **AST / Reserved** | `CardDef.handModifier : Option Int` is parsed by `detachHandLife` / `parseHandLifeLine` and round-trip printed, but never applied at game start (`Start.materializeSeat`). | [`CardDef.handModifier`](../../Mtg/Engine/Card/CardDef.lean), [`detachHandLife`](../../Mtg/Engine/Card/Parser/FrameSplit.lean), [`Start.materializeSeat`](../../Mtg/Engine/Game/Start.lean) |
+
+---
+
+## 212. Life Modifier
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **212.1** | Vanguard life modifier | **AST / Reserved** | `CardDef.lifeModifier : Option Int` is parsed by `detachHandLife` / `parseHandLifeLine` and round-trip printed, but never applied at game start (`Start.materializeSeat`). | [`CardDef.lifeModifier`](../../Mtg/Engine/Card/CardDef.lean), [`detachHandLife`](../../Mtg/Engine/Card/Parser/FrameSplit.lean), [`Start.materializeSeat`](../../Mtg/Engine/Game/Start.lean) |
+
+---
+
+## 213. Information Below the Text Box
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **213.1** | Collector number, artist credit, legal line | **N/A** | Non-rules print metadata with no game effect. | — |
