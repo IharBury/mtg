@@ -1195,18 +1195,83 @@ def dealDamageFrom (g : Game) (sourceName : String) (o : GameObject) (n : Int)
     g.dealDamageToPermanentCore o n (some sourceName) deathtouch resolvedSrc? srcEvent? cause suppressLifelink
       (fun ev? => .dealDamageFrom sourceName ev? o.id n.toNat deathtouch cause suppressLifelink)
 
-/-- Clamp damage-induced life loss for `pid` under CR 119.6 (e.g. Angel's Grace:
-"damage that would reduce your life total to less than 1 reduces it to 1 instead").
-Applies only when `pid`'s life total is at least 1; if already `< 1`, life loss
-proceeds normally, and damage dealt (for lifelink / commander damage) is unchanged. -/
-def clampDamageLifeLoss (g : Game) (pid : PlayerId) (lossAmt : Nat) : Nat :=
+/-- Clamp damage-induced life loss for `pid` under CR 120.4c / 614.1a (e.g.
+Angel's Grace / Worship: "damage that would reduce your life total to less than 1
+reduces it to 1 instead"), evaluated against the whole damage event's net life
+change starting from `preLife` (including any simultaneous lifelink life gain
+already applied to `pid`, CR 120.4c). Applies only when `preLife ≥ 1` and the
+post-event life total `curLife - lossAmt` would be `< 1`; if `preLife < 1` or
+simultaneous lifelink keeps life at `≥ 1`, `lossAmt` is unchanged. -/
+def clampDamageLifeLossWithBase (g : Game) (preLife : Int) (pid : PlayerId) (lossAmt : Nat) : Nat :=
   if !g.damageReducesLifeToAtLeastOne pid then lossAmt
   else
     match g.findPlayer? pid with
     | some pl =>
-      if pl.life ≥ 1 && pl.life - (lossAmt : Int) < 1 then (pl.life - 1).toNat
+      if preLife ≥ 1 && pl.life - (lossAmt : Int) < 1 then (pl.life - 1).toNat
       else lossAmt
     | none => lossAmt
+
+/-- Convenience wrapper for `clampDamageLifeLossWithBase` when no simultaneous
+lifelink life gain occurred for `pid` in this damage event. -/
+def clampDamageLifeLoss (g : Game) (pid : PlayerId) (lossAmt : Nat) : Nat :=
+  match g.findPlayer? pid with
+  | some pl => g.clampDamageLifeLossWithBase pl.life pid lossAmt
+  | none => lossAmt
+
+/-- Apply deferred damage-induced life losses for any player shielded by
+`damageReducesLifeToAtLeastOne` across all damage packets in `g.events[startIdx:]`
+after simultaneous lifelink life gains from the same damage event have been
+applied (CR 120.4c / 614.1a, Worship / Angel's Grace). -/
+def applyDeferredClampedDamageLossSince (g : Game) (startIdx : Nat) (combat : Bool)
+    (cause : Option EventCause := none) : Game := Id.run do
+  if startIdx >= g.events.size then
+    return g
+  let mut losses : Array (PlayerId × Nat × Option EventCause) := #[]
+  for i in [startIdx : g.events.size] do
+    if let some ev := g.events[i]? then
+      if let .rules (.damage (.dealt pkts)) := ev.change then
+        for pkt in pkts do
+          if pkt.combat == combat && pkt.amount > 0 then
+            if let .player pid := pkt.recipient then
+              if g.damageReducesLifeToAtLeastOne pid &&
+                  !g.lifeLocked pid && !g.lifeCantChange pid &&
+                  !g.damageSourceHasInfect none pkt.source then
+                let cur := losses
+                match h : cur.findIdx? (fun (p, _, _) => p == pid) with
+                | some idx =>
+                  have hi : idx < cur.size := (Array.findIdx?_eq_some_iff_getElem.mp h).1
+                  let (_, prevAmt, prevCause?) := cur[idx]'hi
+                  losses := cur.set idx (pid, prevAmt + pkt.amount, prevCause?) hi
+                | none =>
+                  losses := cur.push (pid, pkt.amount, ev.cause?)
+  if losses.isEmpty then
+    return g
+  -- Sum simultaneous life gained during this damage event for each affected player
+  -- (and teammates in 2HG) so we recover exact pre-event life `preLife = curLife - gained`.
+  let gainedInEvent (pid : PlayerId) : Int := Id.run do
+    let mut tot : Int := 0
+    for i in [startIdx : g.events.size] do
+      if let some ev := g.events[i]? then
+        if let .rules (.life (.gained q amt)) := ev.change then
+          if q == pid || g.areTeammates q pid then
+            tot := tot + (amt : Int)
+    return tot
+  let mut g := g
+  for (pid, rawAmt, firstCause?) in losses do
+    if rawAmt > 0 && g.stillInGame pid then
+      if let some pl := g.findPlayer? pid then
+        let preLife := pl.life - gainedInEvent pid
+        let effCause :=
+          g.resolveOptionalCause (firstCause?.orElse fun _ => cause)
+            (fallbackCtrl := some pid)
+        let (lossAmt0, lossCause) := g.replaceLifeLossAmount pid rawAmt effCause
+        let lossAmt := g.clampDamageLifeLossWithBase preLife pid lossAmt0
+        if lossAmt > 0 then
+          g := g.record (GameEvent.life g.turnNumber pid lossAmt false true combat (cause := lossCause))
+        let finalLife := (g.findPlayer? pid).map (·.life) |>.getD (pl.life - (lossAmt : Int))
+        let kindWord := if combat then "combat damage" else "damage"
+        g := g.logMsg s!"{pl.name} loses {lossAmt} life from {kindWord} ({finalLife} life)"
+  return g
 
 /-- Deal `n` damage to a player and log the resulting life total (CR 120). -/
 def dealDamageToPlayer (g : Game) (pid : PlayerId) (n : Int)
@@ -1361,25 +1426,47 @@ def dealDamageToPlayer (g : Game) (pid : PlayerId) (n : Int)
     let happened := GameEvent.damagedPlayer g.turnNumber srcEvent pid n.toNat false (cause := dmgCause)
     let g := if n > 0 then g.record happened else g
     let hasInf := g.damageSourceHasInfect effSrc? srcEvent
+    let deferClampedLoss :=
+      suppressLifelink && !hasInf && n > 0 &&
+        !(g.lifeLocked pid || g.lifeCantChange pid) &&
+        g.damageReducesLifeToAtLeastOne pid
+    let lifelinkCtrl? : Option PlayerId :=
+      if suppressLifelink || n <= 0 then none
+      else g.lifelinkControllerOf (source.map (·.id)) (some srcEvent)
+    let applyLifelinkFirst :=
+      !suppressLifelink && !hasInf && n > 0 &&
+        !(g.lifeLocked pid || g.lifeCantChange pid) &&
+        g.damageReducesLifeToAtLeastOne pid &&
+        lifelinkCtrl?.any (fun c => c == pid || g.areTeammates c pid)
+    let preLife := pl.life
+    let g :=
+      if applyLifelinkFirst then
+        match lifelinkCtrl? with
+        | some c => g.gainLife c n.toNat (cause := some dmgCause)
+        | none => g
+      else g
     let g :=
       if hasInf && n > 0 then
         (g.record (GameEvent.poisoned g.turnNumber pid n.toNat (cause := dmgCause))).logMsg
           s!"{pl.name} gets {n} poison counter(s) (infect)"
       else if (g.lifeLocked pid || g.lifeCantChange pid) && n != 0 then
         g.logMsg s!"{pl.name}'s life total can't change"
+      else if deferClampedLoss then
+        g.logMsg s!"{pl.name} is dealt {n} damage"
       else if n > 0 then
         let (lossAmt0, lossCause) := g.replaceLifeLossAmount pid n.toNat dmgCause
-        let lossAmt := g.clampDamageLifeLoss pid lossAmt0
+        let lossAmt := g.clampDamageLifeLossWithBase preLife pid lossAmt0
         let g :=
           if lossAmt > 0 then
             g.record (GameEvent.life g.turnNumber pid lossAmt false true false (cause := lossCause))
           else g
-        g.logMsg s!"{pl.name} is dealt {n} damage ({pl.life - (lossAmt : Int)} life)"
+        let curLife := (g.findPlayer? pid).map (·.life) |>.getD (preLife - (lossAmt : Int))
+        g.logMsg s!"{pl.name} is dealt {n} damage ({curLife} life)"
       else
         g.logMsg s!"{pl.name} is dealt {n} damage ({pl.life - n} life)"
-    if suppressLifelink || n <= 0 then g
+    if suppressLifelink || applyLifelinkFirst || n <= 0 then g
     else
-      match g.lifelinkControllerOf (source.map (·.id)) (some srcEvent) with
+      match lifelinkCtrl? with
       | some c => g.gainLife c n.toNat (cause := some dmgCause)
       | none => g
 
@@ -1417,6 +1504,9 @@ def applyAggregatedLifelinkSince (g : Game) (startIdx : Nat)
           cause.orElse (fun _ => g.currentBatch.bind (·.2))
             |>.orElse (fun _ => firstCause?.map stripReplaced)
       g := g.gainLife ctrl totalAmt (cause := gainCause)
+  -- CR 120.4c / 614.1a: Apply any deferred damage-clamped-at-1 life losses after
+  -- simultaneous lifelink life gains from the same damage event have resolved.
+  g := g.applyDeferredClampedDamageLossSince startIdx (combat := false) (cause := cause)
   return g
 
 /-- Deal `n` damage to each living player in `players`, stopping if a replacement

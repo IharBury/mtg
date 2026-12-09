@@ -1496,7 +1496,7 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
        .forEach (.eachPlayer { relation := .anyPlayer, pred := .any } true) _
         (.moveZone (.inZones { zones := #[.battlefield], .. } _) .graveyard .sacrifice { choice? := some { count := .exact (.binary .divFloor (.aggregate .count .one _) (.const 2)), .. }, .. })] =>
       "each player loses half their life, then discards half the cards in their hand, then sacrifices half the permanents they control of their choice. Round down each time"
-    | [.forEach (.eachPlayer { relation := .anyPlayer, pred := .any } false) _ (.life (.lose (.stepPlayers _) (.const 1))),
+    | [.forEach (.eachPlayer { relation := .anyPlayer, pred := .any } true) _ (.life (.lose (.stepPlayers _) (.const 1))),
        .forEach (.eachPlayer { relation := .anyPlayer, pred := .any } true) _
         (.moveZone (.inZones { zones := #[.hand], .. } _) .graveyard .discard { choice? := some { count := .exact (.const 1), .. }, .. }),
        .forEach (.eachPlayer { relation := .anyPlayer, pred := .any } true) _
@@ -1795,7 +1795,7 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
           sp.dest == .battlefield .controller && sp.mods.tapped && sp.shuffle then
         some (applyCap ctx "for each creature exiled this way, its controller searches their library for a basic land card. Those players put those cards onto the battlefield tapped, then shuffle")
       else none
-    | .chosenObjects .you (.inZones zs .anyObject) (.exact (.const 1)),
+    | .chosenObjects .you (.inZones zs (.isKind .damageSource)) (.exact (.const 1)),
       .installEffect (.applyReplacement .untilEndOfTurn (.preventDamageToPlayer .you none false (some (.sameAs (.stepVar v'))) none false none true true)) =>
       if v == v' && zs == { zones := #[.battlefield, .stack, .graveyard, .exile, .command], owner := .any } then
         some (applyCap ctx "the next time a source of your choice would deal damage to you this turn, prevent that damage. If damage is prevented this way, this spell deals that much damage to that source's controller")

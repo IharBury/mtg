@@ -547,6 +547,57 @@ private def viewBlockingAnyIn (v : ObjectView) (atkIds : Array ObjectId) : Bool 
         (match v with | .live o => o.exiledBy == some sid | .lki _ => false) ||
           (st.allLinkedExilesOf sid).contains oid
       | _, _ => false
+  | .damageSource =>
+    -- CR 120.7: A player choosing a source of damage may choose a permanent;
+    -- a spell on the stack; an object referred to by an object on the stack,
+    -- by a waiting prevention or replacement effect, or by a waiting delayed
+    -- triggered ability; or a face-up object in the command zone.
+    match v with
+    | .lki _ => false
+    | .live o =>
+      if o.isOnBattlefield then true
+      else if o.zone == .stack && o.abilityEffect.isNone && o.triggeredAbility.isNone then true
+      else if o.zone == .command && !o.status.faceDown then true
+      else
+        let oid := o.id
+        let prevMovedFrom? : Option ObjectId :=
+          st.events.findSomeRev? fun e =>
+            match e.change with
+            | .rules (.zone (.moved before after _ toZone _ _ _ _)) =>
+              if after.id == some oid && toZone == o.zone then before.id else none
+            | _ => none
+        let refersTo (refId : ObjectId) : Bool :=
+          refId == oid || prevMovedFrom? == some refId
+        let referredByStack : Bool := st.stack.any fun se =>
+          se.targets.any (fun | .permanent tid | .card tid => refersTo tid | _ => false) ||
+            (st.findObject? se.objectId).any fun so =>
+              so.sourceId.any refersTo || so.triggerCauseId.any refersTo ||
+                so.triggerCauseIds.any refersTo
+        let referredByReplOrPrev : Bool := st.activeEffects.any fun (_, ce) =>
+          match ce with
+          | .prevention p d =>
+            st.durationActive d &&
+              (p.source.any refersTo || p.id.object.any refersTo || p.id.grantor.any refersTo ||
+                match p.kind with
+                | .preventAllDamageFromSource s => refersTo s
+                | .preventDamageToPlayerWith _ _ _ _ chosenSrc? _ _ => chosenSrc?.any refersTo
+                | _ => false)
+          | .replacement r d =>
+            st.durationActive d &&
+              (r.source.any refersTo || r.id.object.any refersTo || r.id.grantor.any refersTo)
+          | _ => false
+        let referredByDelayed : Bool := st.delayedTriggers.any fun dt =>
+          dt.source.any (fun s => refersTo s.id) ||
+            dt.stepEnv.any (fun (_, out) => out.objects.any refersTo) ||
+            match dt.kind with
+            | .endStepReturn id .. | .endStepExile id | .endStepSacrifice id
+            | .endStepSacrificeUnless id _ | .endOfCombatExile id | .endOfCombatSacrifice id
+            | .endStepGraveReturn id _ | .reboundCast id | .suspendCast id | .miracleCast id _ =>
+              refersTo id
+            | .generic _ _ _ _ _ _ capTgts _ =>
+              capTgts.any fun | .permanent tid | .card tid => refersTo tid | _ => false
+            | _ => false
+        referredByStack || referredByReplOrPrev || referredByDelayed
 
 @[noinline] private def evalObjectPredLeaf (ops : CharacteristicOps) (g : Game)
     (env : EvalEnv) (st : Game) (v : ObjectView) (hoist : HoistedPredCtx)

@@ -419,6 +419,11 @@ inductive MultiPlayerCollectMode where
   | discardHalfHand (roundUp : Bool := false)
   /-- Each player simultaneously chooses half the permanents they control matching `pred` to sacrifice (Pox Plague). -/
   | sacrificeHalfPermanents (pred : ObjectPred := .anyObject) (roundUp : Bool := false)
+  /-- Each searching player searches their library once for up to their assigned card count
+  in APNAP order, puts all chosen cards onto the battlefield simultaneously, then shuffles
+  once per searching player (CR 701.23h / 701.23i, e.g. Winds of Abandon). -/
+  | searchLibraryPerPlayer (counts : Array (PlayerId × Nat)) (filter : ObjectPred)
+      (tapped : Bool := true) (shuffle : Bool := true)
 deriving Inhabited, BEq
 
 /-- Post-batch continuation for `InterpCont.afterMultiPlayerBatch`. -/
@@ -432,6 +437,8 @@ inductive MultiPlayerAfterBatch where
   | wheelDraws (drawCount : Nat) (remainingPlayers : Array PlayerId)
   /-- Tempt `controller` with the Ring after simultaneous combat-damager sacrifices. -/
   | temptRing (controller : PlayerId)
+  /-- Shuffle each searching player's library once after simultaneous battlefield entry (CR 701.23h / 701.23i). -/
+  | shufflePlayers (players : Array PlayerId)
 deriving Inhabited, BEq
 
 /-- One suspended continuation frame inside the unified `Instruction` interpreter. -/

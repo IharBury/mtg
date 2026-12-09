@@ -436,7 +436,20 @@ def evalConditionWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
   | .turnHistory hp => evalEventHistoryWith ops g env hp
   | .stepSucceeded v => (env.stepOutcome? v).map (·.succeeded) |>.getD false
   | .duringStep s => st.step == s
-  | .beforeStep s => st.step.orderIndex < s.orderIndex
+  | .beforeStep s =>
+    if st.step.orderIndex ≥ s.orderIndex then false
+    else if !s.isCombatPhase then true
+    else
+      -- CR 506.8d: "Cast this spell only before [a combat step]" (without
+      -- "during combat") refers to that step of the *first* combat phase of
+      -- the turn; an extra combat phase does not reopen the casting window.
+      let (lo, hi) := st.turnEventRange st.turnNumber
+      !GameEvent.anyTurnRange st.events st.turnNumber (fun e =>
+        match e.change with
+        | .rules (.turn (.stepBegan bs _)) =>
+          bs == s || (bs.isCombatPhase && bs.orderIndex ≥ s.orderIndex)
+        | .rules (.turn (.phaseEnded .combat)) => true
+        | _ => false) lo hi
   | .duringPhase ph => st.step.phase == ph
   | .beforeFirstCombatAttackers =>
     let beforeAtkStep :=

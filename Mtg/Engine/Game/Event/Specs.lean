@@ -480,9 +480,9 @@ inductive PlayerRule where
   | cantLoseGame
   /-- This player can't win the game (e.g. Angel's Grace, CR 104.2). -/
   | cantWinGame
-  /-- Damage that would reduce this player's life total to less than 1 reduces it to 1 instead (Angel's Grace, CR 119.6). -/
+  /-- Damage that would reduce this player's life total to less than 1 reduces it to 1 instead (Angel's Grace, CR 120.4c / 614.1a). -/
   | damageReducesLifeToAtLeastOne
-  /-- Spells matching `pred` (evaluated with this player as controller) can't be countered (Veil of Summer, CR 101.2 / 701.5). -/
+  /-- Spells matching `pred` (evaluated with this player as controller) can't be countered (Veil of Summer, CR 101.2 / 701.6a). -/
   | spellsCantBeCountered (pred : ObjectPred := .anyObject)
 deriving Inhabited, BEq
 

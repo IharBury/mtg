@@ -328,6 +328,52 @@ even when `Angel's Grace` keeps your life total at 1. -/
             item.recipient == .player ⟨0⟩ && item.amount == 4 && item.combat
       | _ => false)
 
+/- CR 120.4c / 614.1a (Worship / Angel's Grace simultaneous lifelink):
+1. P0 starts at 3 life with Angel's Grace and a 4/4 lifelink blocker; P1 attacks with a 5/5
+   (unblocked) and a 2/2 (blocked by P0's 4/4 lifelink). Simultaneous combat lifelink (+4) and
+   damage (-5) produce net life 2 >= 1, so Angel's Grace does NOT apply (ends at 2, NOT 5!).
+2. Same setup against an unblocked 8/8: net life 3 + 4 - 8 = -1 < 1 (with preLife 3 >= 1),
+   so Angel's Grace clamps P0 to 1 life (NOT 1 + 4 = 5!).
+3. Noncombat simultaneous lifelink: P0 at 3 life with Angel's Grace casts a lifelink spell
+   dealing 5 damage to each player (+10 lifelink, -5 damage -> 8 life, NOT 1 + 10 = 11!). -/
+#guard
+  let lifelink44 : CardDef :=
+    fromOracle ["Lifelink Guard", "{2}{W}", "Creature — Knight", "4/4", "Lifelink"]
+  let vanilla55 : CardDef :=
+    fromOracle ["Vanilla Five", "{4}{G}", "Creature — Beast", "5/5"]
+  let vanilla88 : CardDef :=
+    fromOracle ["Vanilla Eight", "{6}{G}", "Creature — Beast", "8/8"]
+  let runCombatCase (atkDef : CardDef) : Int :=
+    let g0 := addPermanent (addPermanent (addPermanent soaMain atkDef ⟨1⟩ ⟨1⟩)
+      grizzlyBears ⟨1⟩ ⟨1⟩) lifelink44 ⟨0⟩ ⟨0⟩
+    let gOpp := skipTo g0 .beginningOfCombat 120
+    let gOpp := if gOpp.activePlayer == ⟨0⟩ then skipTo (passBoth gOpp) .beginningOfCombat 120 else gOpp
+    let g1 := (withWhiteMana (addToHand gOpp angelsGrace ⟨0⟩) ⟨0⟩ 2).setLifeTotal ⟨0⟩ 3
+    let g1 := mustApply g1 ⟨1⟩ .pass
+    let ag := handCardNamed g1 ⟨0⟩ "Angel's Grace"
+    let g2 := passBoth (Idle.settle (mustApply (mustApply g1 ⟨0⟩ (.cast ag.id)) ⟨0⟩ .pay) 20)
+    let big := namedPermanent g2 atkDef.name
+    let bear := namedPermanent g2 "Grizzly Bears"
+    let guard := namedPermanent g2 "Lifelink Guard"
+    let g3 := mustApply g2 ⟨1⟩ (.declareAttackers #[big.id, bear.id])
+    let g4 := mustApply (passBoth g3) ⟨0⟩ (.declareBlockers #[(guard.id, bear.id)])
+    let g5 := Idle.settle (passBoth g4) 40
+    (g5.player ⟨0⟩).life
+  let worshipNetTwo := runCombatCase vanilla55 == 2
+  let clampedWithLifelinkOne := runCombatCase vanilla88 == 1
+  -- Noncombat simultaneous lifelink
+  let lifelinkQuake : CardDef :=
+    fromOracle ["Lifelink Quake", "{2}{R}", "Instant", "Lifelink",
+      "Lifelink Quake deals 5 damage to each player."]
+  let gN0 := (withWhiteMana (withRedMana
+    (addToHand (addToHand soaMain angelsGrace ⟨0⟩) lifelinkQuake ⟨0⟩) ⟨0⟩ 3) ⟨0⟩ 1).setLifeTotal ⟨0⟩ 3
+  let agN := handCardNamed gN0 ⟨0⟩ "Angel's Grace"
+  let gN1 := Idle.settle (mustApply (mustApply gN0 ⟨0⟩ (.cast agN.id)) ⟨0⟩ .pay) 20
+  let lq := handCardNamed gN1 ⟨0⟩ "Lifelink Quake"
+  let gN2 := Idle.settle (mustApply (mustApply gN1 ⟨0⟩ (.cast lq.id)) ⟨0⟩ .pay) 20
+  let noncombatLifelinkOk := (gN2.player ⟨0⟩).life == 8
+  worshipNetTwo && clampedWithLifelinkOne && noncombatLifelinkOk
+
 /-! ## 3855 — `Berserk` -/
 
 #guard (soaRuling 3855).comment.contains "stops being a creature before the next end step, it is still destroyed"
@@ -378,6 +424,31 @@ even when `Angel's Grace` keeps your life total at 1. -/
     inGraveyard gEnd ⟨0⟩ "Rumbling Baloth"
   postRejected && pumpedOk && nonAttackerSurvives && atkPumpedOk &&
     stoppedBeingCreature && destroyedEvenAsNoncreature
+
+/- CR 506.8d: "Cast this spell only before the combat damage step" (without "during combat")
+refers only to the FIRST combat phase of the turn; casting `Berserk` during an extra combat
+phase's beginning-of-combat or declare-attackers step is rejected. -/
+#guard
+  let extraCombatSpell : CardDef :=
+    fromOracle ["Extra Combat Test", "{2}{R}", "Sorcery",
+      "After this main phase, there is an additional combat phase followed by an additional main phase."]
+  let g0 := addPermanent (withGreenMana (withRedMana
+    (addToHand (addToHand soaMain berserk ⟨0⟩) extraCombatSpell ⟨0⟩) ⟨0⟩ 3) ⟨0⟩ 2)
+    grizzlyBears ⟨0⟩ ⟨0⟩
+  -- Complete turn 1's first combat phase into postcombat main, then cast Extra Combat Test
+  let gPost := withGreenMana (withRedMana (skipTo g0 .postcombatMain 100) ⟨0⟩ 3) ⟨0⟩ 2
+  let ec := handCardNamed gPost ⟨0⟩ "Extra Combat Test"
+  let gEC := Idle.settle (mustApply (mustApply gPost ⟨0⟩ (.cast ec.id)) ⟨0⟩ .pay) 20
+  -- Advance into the SECOND combat phase's beginning of combat and declare attackers steps
+  let g2ndBoc := withGreenMana (skipTo (passBoth gEC) .beginningOfCombat 40) ⟨0⟩ 2
+  let b1 := handCardNamed g2ndBoc ⟨0⟩ "Berserk"
+  let rejectedIn2ndBoc := g2ndBoc.step == .beginningOfCombat && !(g2ndBoc.apply ⟨0⟩ (.cast b1.id)).isOk
+  let g2ndAtk := withGreenMana (passBoth g2ndBoc) ⟨0⟩ 2
+  let bear2 := namedPermanent g2ndAtk "Grizzly Bears"
+  let g2ndAtk := mustApply g2ndAtk ⟨0⟩ (.declareAttackers #[bear2.id])
+  let b2 := handCardNamed g2ndAtk ⟨0⟩ "Berserk"
+  let rejectedIn2ndAtk := g2ndAtk.step == .declareAttackers && !(g2ndAtk.apply ⟨0⟩ (.cast b2.id)).isOk
+  rejectedIn2ndBoc && rejectedIn2ndAtk
 
 /-! ## 3856–3860 — `Bring to Light` -/
 
@@ -616,6 +687,64 @@ mana value at 2 and counters target spell unless its controller pays `{1}`. -/
     | .chooseReplacement p choices => p == ⟨0⟩ && choices.size ≥ 2
     | _ => false
   combatReflectOk && firstBoltReflected && secondBoltHits && choiceOffered
+
+/- CR 120.7: `Deflecting Palm`'s candidate list includes permanents, spells on the stack,
+objects referred to by objects on the stack (such as a sacrificed creature whose activated
+damage ability is on the stack), and face-up objects in the command zone, while EXCLUDING
+unreferenced cards in graveyards and exile. Choosing the sacrificed creature in the graveyard
+prevents its stacked ability's damage and reflects it to its controller. -/
+#guard
+  let sacPinger : CardDef :=
+    fromOracle ["Sac Pinger", "{R}", "Creature — Goblin", "1/1",
+      "Sacrifice Sac Pinger: Sac Pinger deals 2 damage to target player."]
+  let g0 := addPermanent (addPermanent (addToGraveyard (insertObject
+    (withRedMana (withWhiteMana (addToHand (addToHand soaMain deflectingPalm ⟨0⟩) lightningBolt ⟨1⟩)
+      ⟨0⟩ 2) ⟨0⟩ 2)
+    rumblingBaloth ⟨1⟩ .exile) hillGiant ⟨1⟩) grizzlyBears ⟨0⟩ ⟨0⟩) sacPinger ⟨1⟩ ⟨1⟩
+  let g0 := withRedMana g0 ⟨1⟩ 2
+  let g1 := mustApply g0 ⟨0⟩ .pass
+  -- P1 activates Sac Pinger (sacrificing it to graveyard; ability is now on the stack)
+  let sp := namedPermanent g1 "Sac Pinger"
+  let g2 := mustApply (mustApply g1 ⟨1⟩ (.activate sp.id 0)) ⟨1⟩ (.target (.player ⟨0⟩))
+  let g2 := if g2.pending == .activateManaAbilities ⟨1⟩ then mustApply g2 ⟨1⟩ .pay else g2
+  -- P1 also casts Lightning Bolt targeting P0 while holding priority
+  let bolt := handCardNamed g2 ⟨1⟩ "Lightning Bolt"
+  let g3 := mustApply (proposeTargeted g2 ⟨1⟩ bolt.id (.player ⟨0⟩)) ⟨1⟩ .pay
+  let g3 := mustApply g3 ⟨1⟩ .pass
+  let dp := handCardNamed g3 ⟨0⟩ "Deflecting Palm"
+  let g4 := passBoth (mustApply (mustApply g3 ⟨0⟩ (.cast dp.id)) ⟨0⟩ .pay)
+  let bearId := (namedPermanent g4 "Grizzly Bears").id
+  let boltStackId := (g4.stack.find? (fun se => (g4.object! se.objectId).name == "Lightning Bolt")).get!.objectId
+  let sacGyId := (namedGraveyardCard g4 ⟨1⟩ "Sac Pinger").id
+  let unrefGyId := (namedGraveyardCard g4 ⟨1⟩ "Hill Giant").id
+  let unrefExId := (g4.objects.find? (fun o => o.zone == .exile && o.name == "Rumbling Baloth")).get!.id
+  let (candsOk, g5) :=
+    match g4.pending with
+    | .resolutionChoice p (.chooseObjects spec) =>
+      let ok :=
+        spec.candidates.contains bearId &&
+        spec.candidates.contains boltStackId &&
+        spec.candidates.contains sacGyId &&
+        !spec.candidates.contains unrefGyId &&
+        !spec.candidates.contains unrefExId
+      -- Choose Sac Pinger in graveyard -> its stacked ability's 2 damage is prevented & reflected!
+      (ok, Idle.settle (mustApply g4 p (.choosePermanents #[sacGyId])) 40)
+    | _ => (false, g4)
+  -- Bolt (3) hits P0 (20 -> 17); Sac Pinger's 2 damage is prevented and reflected to P1 (20 -> 18)!
+  let reflectedSacAbilityOk := (g5.player ⟨0⟩).life == 17 && (g5.player ⟨1⟩).life == 18
+  -- Face-up commander in command zone is also a legal CR 120.7 damage source
+  let cmdCard : CardDef :=
+    fromOracle ["Zone Commander", "{2}{R}", "Legendary Creature — Wizard", "2/2"]
+  let gC0 := commanderSoaMain cmdCard cmdCard
+  let cmdId := (gC0.objects.find? fun o => o.zone == .command && o.owner == ⟨1⟩).get!.id
+  let gC1 := withRedMana (withWhiteMana (addToHand gC0 deflectingPalm ⟨0⟩) ⟨0⟩ 1) ⟨0⟩ 1
+  let dpC := handCardNamed gC1 ⟨0⟩ "Deflecting Palm"
+  let gC2 := passBoth (mustApply (mustApply gC1 ⟨0⟩ (.cast dpC.id)) ⟨0⟩ .pay)
+  let cmdAllowed :=
+    match gC2.pending with
+    | .resolutionChoice _ (.chooseObjects spec) => spec.candidates.contains cmdId
+    | _ => false
+  candsOk && reflectedSacAbilityOk && cmdAllowed
 
 /-! ## 3866–3868 — `Disdainful Stroke` & `Force of Will` -/
 

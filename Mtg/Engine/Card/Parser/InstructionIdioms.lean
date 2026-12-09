@@ -105,7 +105,7 @@ multi-sentence mana production, and Emergent Ultimatum. -/
     let p2 : PlayerExpr := .stepPlayers v2
     let p3 : PlayerExpr := .stepPlayers v3
     let p4 : PlayerExpr := .stepPlayers v4
-    let loseI : Instruction := .forEach (.eachPlayer .any) v1 (.life (.lose p1 (.const 1)))
+    let loseI : Instruction := .forEach (.eachPlayer .any true) v1 (.life (.lose p1 (.const 1)))
     let discI : Instruction :=
       .forEach (.eachPlayer .any true) v2
         (.moveZone (.inZones (.handOf p2) .anyObject) .graveyard .discard
@@ -1384,7 +1384,7 @@ Fateful Tempest, Hofri Ghostforge, Keen Duelist, Oversimplify). -/
         let publicZones : ZoneSetSpec :=
           { zones := #[.battlefield, .stack, .graveyard, .exile, .command], owner := .any }
         let body : Instruction :=
-          .forEach (.chosenObjects .you (.inZones publicZones .anyObject) (.exact (.const 1))) vSrc
+          .forEach (.chosenObjects .you (.inZones publicZones (.isKind .damageSource)) (.exact (.const 1))) vSrc
             (.installEffect (.applyReplacement .untilEndOfTurn repl))
         return some {
           ctx := ctx1

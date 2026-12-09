@@ -97,9 +97,7 @@ def execCounterStackMatchingLoopStep (g : Game) (ctx : InterpCtx)
           if o.abilityEffect.isSome || o.triggeredAbility.isSome then
             g := g.counterStackSpell o.id (exilePermanent := exileInstead)
               (grantFreeCast := ifPermCastFree) (controller := some ctx.controller)
-          else if (g.staticAbilities o).any (fun ab =>
-              ab.anyRule fun _ r => match r with | .play (.spellCantBeCountered none) => true | _ => false) ||
-              g.uncounterableThisCast o then
+          else if g.isSpellUncounterable o then
             g := g.logMsg s!"{g.name o} can't be countered"
           else if !o.isCopy && EvalExpr.evalObjectPred g env (.live o) pred then
             let name := g.name o

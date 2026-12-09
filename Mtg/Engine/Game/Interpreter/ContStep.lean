@@ -559,6 +559,26 @@ namespace Game
       allChosen := allChosen.push (prevP, picked)
   let mut rem := rest
   let mut prompted := false
+  let typeNoun (t : CardType) : String × String :=
+    match t with
+    | .creature => ("creature", "a creature")
+    | .land => ("land", "a land")
+    | .artifact => ("artifact", "an artifact")
+    | .enchantment => ("enchantment", "an enchantment")
+    | .planeswalker => ("planeswalker", "a planeswalker")
+    | .battle => ("battle", "a battle")
+    | _ => (t.oracleWord, s!"a {t.oracleWord}")
+  let (noun, artNoun) : String × String :=
+    match pred with
+    | .hasType t => typeNoun t
+    | .all ps =>
+      if ps.contains (.hasType .creature) then ("creature", "a creature")
+      else if ps.contains (.hasType .land) then ("land", "a land")
+      else if ps.contains (.hasType .artifact) then ("artifact", "an artifact")
+      else if ps.contains (.hasType .enchantment) then ("enchantment", "an enchantment")
+      else if ps.contains (.hasType .planeswalker) then ("planeswalker", "a planeswalker")
+      else ("permanent", "a permanent")
+    | _ => ("permanent", "a permanent")
   while !prompted do
     let some pid := rem[0]? | break
     rem := rem.extract 1 rem.size
@@ -578,7 +598,7 @@ namespace Game
       if cands.isEmpty then
         if allowEmptyMsg then
           g := g.logMsg (if isDamager then s!"{g.playerName pid} controls no creature that dealt combat damage this turn"
-            else s!"{g.playerName pid} has no creature to sacrifice")
+            else s!"{g.playerName pid} has no {noun} to sacrifice")
       else if h1 : isDamager = true ∧ cands.size = 1 then
         allChosen := allChosen.push (pid, #[cands[0]'(by omega)])
       else
@@ -586,12 +606,12 @@ namespace Game
         let prompt :=
           if isDamager then "choose a creature that dealt combat damage to sacrifice"
           else if isNontoken then "sacrifice a nontoken creature: choose <id>"
-          else "sacrifice a creature"
+          else s!"sacrifice {artNoun}"
         let logMsg :=
           if isDamager then s!"{g.playerName pid} chooses a creature that dealt combat damage to sacrifice"
           else if isNontoken then s!"{g.playerName pid} sacrifices a nontoken creature"
-          else if createBeastFor?.isSome then s!"{g.playerName pid} sacrifices a creature"
-          else s!"{g.playerName pid} must sacrifice a creature"
+          else if createBeastFor?.isSome then s!"{g.playerName pid} sacrifices {artNoun}"
+          else s!"{g.playerName pid} must sacrifice {artNoun}"
         g := g.beginResolutionChoice pid
           (.chooseObjects {
             candidates := cands
@@ -746,6 +766,112 @@ namespace Game
       stack := stack.push (.afterMultiPlayerBatch (.wheelDraws drawCount acceptedLiving))
   return (g, stack)
 
+@[noinline] private def stepInterpContCollectSearchLibrary (g : Game) (ctx : InterpCtx)
+    (stack : Array InterpCont) (mode : MultiPlayerCollectMode)
+    (currentPlayer? : Option PlayerId) (rest : Array PlayerId)
+    (chosen : Array (PlayerId × Array ObjectId)) (deliveredObjects? : Option (Array ObjectId))
+    (counts : Array (PlayerId × Nat)) (filter : ObjectPred)
+    (tapped shuffle : Bool) : Game × Array InterpCont := Id.run do
+  let mut g := g
+  let mut stack := stack
+  let mut allChosen := chosen
+  let env := interpEnv g ctx
+  let cause := interpCause g ctx
+  let isBasicLand := filter == .all #[.hasSupertype .basic, .hasType .land]
+  let noun := if isBasicLand then "basic land card" else "card"
+  if let some prevP := currentPlayer? then
+    let picked := deliveredObjects?.getD #[]
+    if g.stillInGame prevP then
+      let libIds := picked.filter fun id => (g.findObject? id).any (·.zone == .library prevP)
+      g := g.record (GameEvent.searched g.turnNumber prevP prevP libIds (cause := some cause))
+      if libIds.isEmpty then
+        g := g.logMsg s!"{g.playerName prevP} chooses not to find a {noun}"
+      allChosen := allChosen.push (prevP, libIds)
+  let mut rem := rest
+  let mut prompted := false
+  while !prompted do
+    let some pid := rem[0]? | break
+    rem := rem.extract 1 rem.size
+    if g.stillInGame pid then
+      if let some pl := g.findPlayer? pid then
+        let maxCount := (counts.find? (fun (q, _) => q == pid)).map Prod.snd |>.getD 1
+        let pEnv : EvalEnv := { env with controller := pid }
+        let eligible :=
+          if maxCount == 0 then #[]
+          else pl.library.filter fun id =>
+            (g.findObject? id).any fun o =>
+              isDiscardableCard o && EvalExpr.evalObjectPred g pEnv (.live o) filter
+        let kind :=
+          if isBasicLand then
+            if maxCount == 1 then "a basic land card" else s!"up to {maxCount} basic land cards"
+          else
+            if maxCount == 1 then "a card" else s!"up to {maxCount} cards"
+        if eligible.isEmpty && pl.library.isEmpty then
+          g := g.record (GameEvent.searched g.turnNumber pid pid #[] (cause := some cause))
+          g := g.logMsg s!"{pl.name} finds no {noun}"
+          allChosen := allChosen.push (pid, #[])
+        else
+          let oppCtrl? := g.searchControllerOverride? pid
+          let searchChooser := oppCtrl?.getD pid
+          stack := stack.push (.collectPlayersChoice mode (some pid) rem allChosen)
+          g := g.beginResolutionChoice searchChooser
+            (.chooseObjects {
+              candidates := eligible
+              prompt := s!"search for {kind}"
+              policy := .range 0 maxCount true
+              defaultPick := .first maxCount
+              action := .resumeInterp
+              searchDisplay? := some {
+                kind, zones := #[.library], shufflesLibrary := shuffle,
+                tappedThenHand := false, distinctNames := false
+              }
+            })
+            (if oppCtrl?.isSome then
+               s!"{g.playerName searchChooser} controls {pl.name} while searching for {kind}"
+             else s!"{pl.name} searches for {kind}")
+          prompted := true
+  if !prompted then
+    let livingChosen := allChosen.filter (fun (pid, _) => g.stillInGame pid)
+    let searchers := livingChosen.map Prod.fst
+    let mut putIds : Array ObjectId := #[]
+    let mut exileGroups : Array (PlayerId × Array ObjectId × PlayerId × Bool) := #[]
+    for (pid, ids) in livingChosen do
+      let validIds := ids.filter fun id => (g.findObject? id).any (·.zone == .library pid)
+      if !validIds.isEmpty then
+        let oppCtrl? := g.searchControllerOverride? pid
+        match g.exileFoundWhileSearchingController? pid oppCtrl? with
+        | some (oppCtrl, anyColor) =>
+          exileGroups := exileGroups.push (pid, validIds, oppCtrl, anyColor)
+        | none =>
+          putIds := putIds ++ validIds
+    if shuffle && !searchers.isEmpty then
+      stack := stack.push (.afterMultiPlayerBatch (.shufflePlayers searchers))
+    if !exileGroups.isEmpty || !putIds.isEmpty then
+      g := g.withBatch (some cause) fun g => Id.run do
+        let mut g := g
+        for (pid, ids, oppCtrl, anyColor) in exileGroups do
+          for cid in ids do
+            let cName := ((g.findObject? cid).map g.name).getD "card"
+            let (g1, _) := g.move cid .exile none (verb := some .exile) (actor := some pid)
+              (cause := some cause)
+            g := g1
+            if let some exiledObj := g.followMovedToZone? cid (· == .exile) then
+              let perm : PlayPermission := {
+                player := oppCtrl
+                whileExiled := true
+                anyMana := anyColor
+                landsAllowed := true
+              }
+              g := (g.createEffect (.playPermission exiledObj.id perm) (cause := some cause)).logMsg
+                s!"{g.playerName oppCtrl} exiles {cName} and may play it for as long as it remains exiled"
+        if !putIds.isEmpty then
+          g := g.enterBattlefieldBatch g.activePlayer putIds
+            (useCardOwner := true) (tapped := tapped)
+            (entryLog := if tapped then .entersTapped else .enters)
+            (cause := some cause) (pauseOnAnyPending := true)
+        return g
+  return (g, stack)
+
 @[noinline] private def stepInterpContMultiPlayerBatch (g : Game) (ctx : InterpCtx)
     (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)
     (kind : MultiPlayerAfterBatch) : Game × InterpState := Id.run do
@@ -793,6 +919,13 @@ namespace Game
   | .temptRing ctrl =>
     if g.stillInGame ctrl then
       g := g.temptWithTheRing ctrl
+  | .shufflePlayers remainingPlayers =>
+    let living := remainingPlayers.filter g.stillInGame
+    if let some q := living[0]? then
+      let more := living.extract 1 living.size
+      if !more.isEmpty then
+        stack := stack.push (.afterMultiPlayerBatch (.shufflePlayers more))
+      g := g.shuffleThen q .none
   return (g, { ctx, queue, pc, stack })
 
 @[noinline] private def stepInterpContLoopSimple (g : Game) (ctx : InterpCtx)
@@ -1734,6 +1867,9 @@ def stepInterpCont (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
             g := g.withBatch cause? fun g =>
               g.sacrificePermanentsLoop pairs (preBattlefield := some preBf) (cause := cause?)
         return (g, stack)
+      | .searchLibraryPerPlayer counts filter tapped shuffle =>
+        stepInterpContCollectSearchLibrary g ctx stack mode currentPlayer? rest chosen deliveredObjects?
+          counts filter tapped shuffle
     (g1, { ctx, queue, pc, stack := stack1 })
   | .afterMultiPlayerBatch kind =>
     stepInterpContMultiPlayerBatch g ctx queue pc stack kind

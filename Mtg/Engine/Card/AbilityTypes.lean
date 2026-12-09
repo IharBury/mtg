@@ -144,7 +144,7 @@ inductive StaticPlayerRule where
   | controlWhileSearching (who : PlayerFilter := .opponent)
   /-- Any time matching players could activate a mana ability, they may pay 1 life to add `{C}` (e.g. Channel). -/
   | payLifeForColorlessAsManaAbility (who : PlayerFilter := .you)
-  /-- Damage that would reduce matching players' life total to less than 1 reduces it to 1 instead (CR 119.6 / 614.1a, e.g. Angel's Grace). -/
+  /-- Damage that would reduce matching players' life total to less than 1 reduces it to 1 instead (CR 120.4c / 614.1a, e.g. Angel's Grace). -/
   | damageReducesLifeToAtLeastOne (who : PlayerFilter := .you)
 deriving Inhabited, BEq, HasTextChange
 
@@ -460,7 +460,7 @@ inductive PredefinedToken where
   | heartwood
   /-- CR 111.10k: Colorless Monster Role enchantment Aura token ("Enchant creature; +1/+1 and trample"). -/
   | monsterRole
-  /-- CR 111.10k: Colorless Royal Role enchantment Aura token ("Enchant creature; +1/+1 and ward {1}"). -/
+  /-- CR 111.10m: Colorless Royal Role enchantment Aura token ("Enchant creature; +1/+1 and ward {1}"). -/
   | royalRole
 deriving DecidableEq, Inhabited, BEq
 

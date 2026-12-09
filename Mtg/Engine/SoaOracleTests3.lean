@@ -470,14 +470,30 @@ you lose 1 life`), resolving `Shamanic Revelation` draws 2 cards AND gains 4 Fer
     watcherLand ⟨0⟩ ⟨0⟩) watcherCreature ⟨0⟩ ⟨0⟩)
     grizzlyBears ⟨1⟩ ⟨1⟩) forest ⟨1⟩ ⟨1⟩
   let sp := handCardNamed g0 ⟨0⟩ "Smallpox"
+  let evStart := g0.events.size
   let g1 := passBoth (mustApply (mustApply g0 ⟨0⟩ (.cast sp.id)) ⟨0⟩ .pay)
-  -- Step 1 (life loss) already happened (both at 19); Step 2: P0 & P1 discard simultaneously (APNAP)
+  -- Step 1 (life loss) already happened simultaneously in ONE batch (CR 608.2e / Ruling 3890)
   let lifeLostFirst := (g1.player ⟨0⟩).life == 19 && (g1.player ⟨1⟩).life == 19
+  let lifeLossBatches : Array (Option BatchId) :=
+    (g1.events.extract evStart g1.events.size).filterMap fun ev =>
+      match ev.change with
+      | .rules (.life (.lost _ 1 _ _)) => some ev.batch
+      | _ => none
+  let simultaneousLifeBatchOk :=
+    lifeLossBatches.size == 2 &&
+    lifeLossBatches[0]!.isSome &&
+    lifeLossBatches[0]! == lifeLossBatches[1]!
   let g2 := mustApply g1 ⟨0⟩ (.discard (handCardNamed g1 ⟨0⟩ "Mountain").id)
   let g3 := mustApply g2 ⟨1⟩ (.discard (handCardNamed g2 ⟨1⟩ "Mountain").id)
   -- Complete APNAP creature and land sacrifices; triggers wait until Smallpox finishes resolving (3889)
   let g3a := mustApply g3 ⟨0⟩ (.sacrifice (namedPermanent g3 "Land Watcher").id)
   let g3b := mustApply g3a ⟨1⟩ (.sacrifice (namedPermanent g3a "Grizzly Bears").id)
+  -- Verify land sacrifice prompt and log say "land" (NOT hardcoded "creature")
+  let landSacPromptOk :=
+    (match g3b.pending with
+     | .resolutionChoice p (.chooseObjects spec) => p == ⟨0⟩ && spec.prompt == "sacrifice a land"
+     | _ => false) &&
+    g3b.log.any (·.contains "must sacrifice a land")
   let g3c := mustApply g3b ⟨0⟩ (.sacrifice (namedPermanent g3b "Crypt Meadow").id)
   let g3d := mustApply g3c ⟨1⟩ (.sacrifice (namedPermanent g3c "Forest").id)
   let triggersWaited := (g3d.player ⟨0⟩).life == 19 &&
@@ -486,7 +502,13 @@ you lose 1 life`), resolving `Shamanic Revelation` draws 2 cards AND gains 4 Fer
     !onBattlefield g3d "Grizzly Bears" && !onBattlefield g3d "Forest"
   -- Resolving the 2 triggers from Crypt Meadow (2 creatures died: +4 life -> 23; NOT +3 from Land Watcher!)
   let g4 := Idle.settle g3d 30
-  lifeLostFirst && triggersWaited && (g4.player ⟨0⟩).life == 23 && (g4.player ⟨1⟩).life == 19
+  -- Empty-land branch: when P1 has no lands, Smallpox logs "has no land to sacrifice" (NOT "creature")
+  let gNoLand0 := withBlackMana (addToHand soaMain3 smallpox ⟨0⟩) ⟨0⟩ 2
+  let spNL := handCardNamed gNoLand0 ⟨0⟩ "Smallpox"
+  let gNoLand1 := Idle.settle (mustApply (mustApply gNoLand0 ⟨0⟩ (.cast spNL.id)) ⟨0⟩ .pay) 20
+  let noLandMsgOk := gNoLand1.log.any (·.contains "has no land to sacrifice")
+  lifeLostFirst && simultaneousLifeBatchOk && landSacPromptOk && triggersWaited &&
+    (g4.player ⟨0⟩).life == 23 && (g4.player ⟨1⟩).life == 19 && noLandMsgOk
 
 /-! ## 3891–3892 — `Stargaze` -/
 
@@ -632,6 +654,27 @@ top of your library as a single action, and causes you to lose 2 life (20 -> 18)
   veilCounteredOk && drewExactlyOne && uncounterableWithSideEffect &&
     hexproofPlayer && hexproofPerm && laterCreatureTargetable
 
+/- CR 101.2 / 701.6a: `Veil of Summer` also protects spells against counter-and-put-onto-battlefield
+effects (`execCounterStackMatchingLoopStep`, e.g. Desertion): the creature spell is NOT countered
+and NOT stolen onto the opponent's battlefield, entering under its owner's control instead. -/
+#guard
+  let desertionLike : CardDef :=
+    fromOracle ["Desertion Test", "{3}{U}{U}", "Instant",
+      "Counter target spell. If a creature spell is countered this way, put it onto the battlefield under your control instead of into its owner's graveyard."]
+  let g0 := withGreenMana (withBlueMana
+    (addToHand (addToHand (addToHand soaMain3 veilOfSummer ⟨0⟩) grizzlyBears ⟨0⟩) desertionLike ⟨1⟩)
+    ⟨1⟩ 5) ⟨0⟩ 3
+  let vs := handCardNamed g0 ⟨0⟩ "Veil of Summer"
+  let g1 := Idle.settle (mustApply (mustApply g0 ⟨0⟩ (.cast vs.id)) ⟨0⟩ .pay) 20
+  let bear := handCardNamed g1 ⟨0⟩ "Grizzly Bears"
+  let g2 := mustApply (mustApply (mustApply g1 ⟨0⟩ (.cast bear.id)) ⟨0⟩ .pay) ⟨0⟩ .pass
+  let bearStack := g2.stack[0]!.objectId
+  let des := handCardNamed g2 ⟨1⟩ "Desertion Test"
+  let g3 := Idle.settle (mustApply (proposeTargeted g2 ⟨1⟩ des.id (.card bearStack)) ⟨1⟩ .pay) 30
+  let bearBf := namedPermanent g3 "Grizzly Bears"
+  g3.controllerOf bearBf == some ⟨0⟩ &&
+    g3.log.any (·.contains "Grizzly Bears can't be countered")
+
 /-! ## 3898 — `Winds of Abandon` -/
 
 #guard (soaRuling 3898).comment.contains "ends up in another zone, it's still a \"creature exiled this way\""
@@ -658,30 +701,104 @@ top of your library as a single action, and causes you to lose 2 life (20 -> 18)
     | _ => Idle.settle g1 20
   let overloadOk := !onBattlefield g2 "Hexproof Bear" && inExile g2 "Hexproof Bear" &&
     onBattlefield g2 "Forest" && (namedPermanent g2 "Forest").status.tapped
-  -- 2. Ruling 3898: Exiling a stolen creature (owned by P0, controlled by P1) and a creature token
-  -- (which ceases to exist in exile) STILL count as "creatures exiled this way" for P1's basic search!
+  -- 2. Ruling 3898 + CR 701.23i: Exiling 2 creatures controlled by P1 (a stolen creature owned by
+  -- P0 and a token that ceases to exist in exile) grants P1 ONE combined search for up to 2 basic
+  -- lands (1 `GameEvent.searched`, 1 shuffle), entering tapped simultaneously in one batch!
   let tokDef : CardDef := { grizzlyBears with name := "Bear Token", isToken := true }
   let gS0 := addPermanent (addPermanent
     (addToLibraryTop (addToLibraryTop (emptyLibrary soaMain3 ⟨1⟩) plains ⟨1⟩) island ⟨1⟩)
     grizzlyBears ⟨0⟩ ⟨1⟩) tokDef ⟨1⟩ ⟨1⟩
   let gS0 := withWhiteMana (addToHand gS0 windsOfAbandon ⟨0⟩) ⟨0⟩ 6
   let waS := handCardNamed gS0 ⟨0⟩ "Winds of Abandon"
+  let evSStart := gS0.events.size
+  let logSStart := gS0.log.size
   let gS1 := passBoth (mustApply (mustApply (mustApply gS0 ⟨0⟩ (.cast waS.id))
     ⟨0⟩ (.announceAlternativeCast true)) ⟨0⟩ .pay)
-  let gS2 :=
+  let (singleSearchUpToTwo, gS2) : Bool × Game :=
     match gS1.pending with
     | .resolutionChoice p (.chooseObjects spec) =>
-      let gS1b := mustApply gS1 p (.choosePermanents #[spec.candidates[0]!])
-      match gS1b.pending with
-      | .resolutionChoice p2 (.chooseObjects spec2) =>
-        Idle.settle (mustApply gS1b p2 (.choosePermanents #[spec2.candidates[0]!])) 30
-      | _ => Idle.settle gS1b 30
-    | _ => Idle.settle gS1 30
+      let ok := p == ⟨1⟩ && spec.policy == .range 0 2 true && spec.candidates.size == 2
+      (ok, Idle.settle (mustApply gS1 p (.choosePermanents spec.candidates)) 30)
+    | _ => (false, Idle.settle gS1 30)
+  let searchCountP1 :=
+    (gS2.events.extract evSStart gS2.events.size).foldl (fun acc ev =>
+      match ev.change with
+      | .rules (.player (.searched q _ _)) => if q == ⟨1⟩ then acc + 1 else acc
+      | _ => acc) 0
+  let shuffleCountP1 :=
+    (gS2.log.extract logSStart gS2.log.size).foldl (fun acc line =>
+      if line.contains "shuffles" then acc + 1 else acc) 0
   let stolenAndTokenSearchOk :=
+    singleSearchUpToTwo && searchCountP1 == 1 && shuffleCountP1 == 1 &&
     !onBattlefield gS2 "Grizzly Bears" && !onBattlefield gS2 "Bear Token" &&
     !inExile gS2 "Bear Token" &&
     onBattlefield gS2 "Plains" && (namedPermanent gS2 "Plains").status.tapped &&
     onBattlefield gS2 "Island" && (namedPermanent gS2 "Island").status.tapped
-  overloadOk && stolenAndTokenSearchOk
+  -- 3. CR 701.23h / 701.23i multiplayer APNAP: 3-player game where P0 overloads Winds of Abandon
+  -- exiling 2 creatures controlled by P1 and 1 controlled by P2. P1 searches first for up to 2;
+  -- P1's lands do NOT enter and P1 does NOT shuffle while P2 searches for up to 1; then all 3
+  -- lands enter tapped simultaneously in ONE batch and P1 & P2 each shuffle once!
+  let deck3 := Array.replicate 40 mountain
+  let g3p0 : Game :=
+    match Start.start {
+      seats := #[
+        { name := "P0", deck := deck3 },
+        { name := "P1", deck := deck3 },
+        { name := "P2", deck := deck3 }
+      ]
+      format := .limited
+      seed := 20260906
+      startingPlayer := some 0
+    } with
+    | .ok g => emptyHand (emptyHand (emptyHand (skipTo g .precombatMain 60) ⟨0⟩) ⟨1⟩) ⟨2⟩
+    | .error e => panic! e
+  let g3p0 := addToLibraryTop (addToLibraryTop (emptyLibrary g3p0 ⟨1⟩) plains ⟨1⟩) island ⟨1⟩
+  let g3p0 := addToLibraryTop (emptyLibrary g3p0 ⟨2⟩) forest ⟨2⟩
+  let g3p0 := addPermanent (addPermanent (addPermanent g3p0 grizzlyBears ⟨1⟩ ⟨1⟩)
+    hillGiant ⟨1⟩ ⟨1⟩) rumblingBaloth ⟨2⟩ ⟨2⟩
+  let g3p0 := withWhiteMana (addToHand g3p0 windsOfAbandon ⟨0⟩) ⟨0⟩ 6
+  let wa3 := handCardNamed g3p0 ⟨0⟩ "Winds of Abandon"
+  let ev3Start := g3p0.events.size
+  let g3pCast := mustApply (mustApply (mustApply g3p0 ⟨0⟩ (.cast wa3.id))
+    ⟨0⟩ (.announceAlternativeCast true)) ⟨0⟩ .pay
+  -- All 3 players pass priority so Winds of Abandon resolves
+  let g3p1 := mustApply (mustApply (mustApply g3pCast ⟨0⟩ .pass) ⟨1⟩ .pass) ⟨2⟩ .pass
+  let (p1PromptOk, g3p2) : Bool × Game :=
+    match g3p1.pending with
+    | .resolutionChoice p (.chooseObjects spec) =>
+      (p == ⟨1⟩ && spec.policy == .range 0 2 true && spec.candidates.size == 2,
+       mustApply g3p1 p (.choosePermanents spec.candidates))
+    | _ => (false, g3p1)
+  -- While P2 is choosing, P1's chosen lands have NOT entered yet!
+  let p1WaitedForP2 :=
+    !onBattlefield g3p2 "Plains" && !onBattlefield g3p2 "Island" &&
+    match g3p2.pending with
+    | .resolutionChoice p (.chooseObjects spec) =>
+      p == ⟨2⟩ && spec.policy == .range 0 1 true && spec.candidates.size == 1
+    | _ => false
+  let g3p3 : Game :=
+    match g3p2.pending with
+    | .resolutionChoice p (.chooseObjects spec) =>
+      Idle.settle (mustApply g3p2 p (.choosePermanents spec.candidates)) 40
+    | _ => Idle.settle g3p2 40
+  let landEnterBatches : Array (Option BatchId) :=
+    (g3p3.events.extract ev3Start g3p3.events.size).filterMap fun ev =>
+      match ev.change with
+      | .rules (.zone (.moved _ after (.library _) .battlefield ..)) =>
+        if after.name == "Plains" || after.name == "Island" || after.name == "Forest" then
+          some ev.batch
+        else none
+      | _ => none
+  let allEnteredSameBatch :=
+    landEnterBatches.size == 3 &&
+    landEnterBatches[0]!.isSome &&
+    landEnterBatches.all (· == landEnterBatches[0]!)
+  let multiPlayerApnapOk :=
+    p1PromptOk && p1WaitedForP2 && allEnteredSameBatch &&
+    onBattlefield g3p3 "Plains" && onBattlefield g3p3 "Island" && onBattlefield g3p3 "Forest" &&
+    (namedPermanent g3p3 "Plains").status.tapped &&
+    (namedPermanent g3p3 "Island").status.tapped &&
+    (namedPermanent g3p3 "Forest").status.tapped
+  overloadOk && stolenAndTokenSearchOk && multiPlayerApnapOk
 
 end Mtg.Engine.SoaRulingTests

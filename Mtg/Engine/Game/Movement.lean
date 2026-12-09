@@ -1486,8 +1486,22 @@ def finishCounterStackSpell (g : Game) (spellId : ObjectId) (grantFreeCast : Boo
   let destNote := if inExile then "exiled" else "countered"
   g.logMsg s!"{name} is {destNote}"
 
+/-- True when spell `o` on the stack can't be countered due to its own static
+ability, cast-time uncounterability, or an active player rule such as
+`PlayerRule.spellsCantBeCountered` (CR 101.2 / 701.6a). -/
+def isSpellUncounterable (g : Game) (o : GameObject) : Bool :=
+  (g.staticAbilities o).any (fun ab =>
+    ab.anyRule fun _ r => match r with | .play (.spellCantBeCountered none) => true | _ => false) ||
+  g.uncounterableThisCast o ||
+  g.activeEffects.any (fun (_, eff) =>
+    match eff with
+    | .playerRule q (.spellsCantBeCountered pred) d =>
+      g.durationActive d &&
+        EvalExpr.evalObjectPred g { controller := q } (.live o) pred
+    | _ => false)
+
 /-- Counter a spell on the stack (CR 701.6). `exilePermanent` puts a permanent
-spell into exile and `grantFreeCast` may grant a free cast (CR 701.5 /
+spell into exile and `grantFreeCast` may grant a free cast (CR 701.6a /
 Thranduil's Decree). -/
 def counterStackSpell (g : Game) (spellId : ObjectId) (exilePermanent := false)
     (grantFreeCast := false) (controller : Option PlayerId := none) : Game :=
@@ -1509,15 +1523,7 @@ def counterStackSpell (g : Game) (spellId : ObjectId) (exilePermanent := false)
           | none => .gameRule .spellCast)
       let g := g.ceaseToExist o.id (cause := cause)
       g.logMsg s!"{name} is countered"
-    else if (g.staticAbilities o).any (fun ab =>
-        ab.anyRule fun _ r => match r with | .play (.spellCantBeCountered none) => true | _ => false) ||
-        g.uncounterableThisCast o ||
-        g.activeEffects.any (fun (_, eff) =>
-          match eff with
-          | .playerRule q (.spellsCantBeCountered pred) d =>
-            g.durationActive d &&
-              EvalExpr.evalObjectPred g { controller := q } (.live o) pred
-          | _ => false) then
+    else if g.isSpellUncounterable o then
       g.logMsg s!"{g.name o} can't be countered"
     else
       let dest :=
