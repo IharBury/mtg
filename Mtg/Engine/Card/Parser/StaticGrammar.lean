@@ -400,10 +400,7 @@ private def parseStationStriationStatic? (qp : QuotedAbilityParsers)
       if let some ab := qp.parseActivated actText cardName then
         if let some trs := qp.parseTriggeredMany ("When that mana is spent " ++ trigRest) cardName then
           if !trs.isEmpty then
-            return some #[
-              .continuous (some harnessedCond) StaticAbility.scopeSelf (.grantActivated #[ab]),
-              .continuous (some harnessedCond) StaticAbility.scopeSelf (.grantTriggered trs)
-            ]
+            return wrap (.all #[.grantActivated #[ab], .grantTriggered trs])
       return none
     | none =>
       if let some ab := qp.parseActivated body0 cardName then

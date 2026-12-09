@@ -265,6 +265,27 @@ private def infQuotedCantHaveEquipCard : CardDef :=
     "Equip {1}"
   ]
 
+private def infManaSpentPrintedCard : CardDef :=
+  fromOracle [
+    "Wellspring Stone", "{2}", "Artifact",
+    "{1}: Harness Wellspring Stone.",
+    "∞ — {T}: Add {G}. When that mana is spent to cast a spell, draw a card."
+  ]
+
+private def infQuotedManaSpentEquipCard : CardDef :=
+  fromOracle [
+    "Wellspring Harness", "{2}", "Artifact — Equipment",
+    "Equipped creature has \"∞ — {T}: Add {G}. When that mana is spent to cast a spell, draw a card.\"",
+    "Equip {1}"
+  ]
+
+private def infQuotedAncestryEquipCard : CardDef :=
+  fromOracle [
+    "Ancestry Harness", "{2}", "Artifact — Equipment",
+    "Equipped creature has \"∞ — {T}: Add one mana of any color in your commander's color identity. When that mana is spent to cast a creature spell that shares a creature type with your commander, scry 1.\"",
+    "Equip {1}"
+  ]
+
 private def infModalTriggeredCard : CardDef :=
   fromOracle [
     "Prophet Stone", "{2}", "Artifact",
@@ -307,6 +328,9 @@ private def infCompoundHarnessExplicitCard : CardDef :=
     infStaticReplCard.staticAbilities.size == 1 &&
     infStaticPlayerHexproofCard.staticAbilities.size == 1 &&
     infStaticCantHaveHexproofCard.staticAbilities.size == 1 &&
+    infManaSpentPrintedCard.staticAbilities.size == 1 &&
+    infManaSpentPrintedCard.activatedAbilities.size == 1 &&
+    infManaSpentPrintedCard.triggeredAbilities.isEmpty &&
     (Parser.parseActivatedAbilityComp "∞ — {T}: Draw a card.").isNone &&
     (Parser.parseTriggeredAbilityComp "∞ — At the beginning of your end step, draw a card.").isNone
 
@@ -336,6 +360,13 @@ private def infCompoundHarnessExplicitCard : CardDef :=
 #guard infRoundtripOk infCompoundHarnessExplicitCard
 #guard infRoundtripOk infQuotedGrantEquipCard
 #guard infRoundtripOk infQuotedCantHaveEquipCard
+#guard infRoundtripOk infManaSpentPrintedCard
+#guard infManaSpentPrintedCard.renderFullOracle.contains
+  "∞ — {T}: Add {G}. When that mana is spent to cast a spell, draw a card."
+#guard infRoundtripOk infQuotedManaSpentEquipCard
+#guard infQuotedManaSpentEquipCard.renderFullOracle.contains
+  "Equipped creature has \"∞ — {T}: Add {G}. When that mana is spent to cast a spell, draw a card.\""
+#guard infRoundtripOk infQuotedAncestryEquipCard
 #guard infKeywordExplicitCard == infKeywordCard
 #guard infActivatedDrawExplicitCard == infActivatedDrawCard
 #guard infTriggeredCastExplicitCard == infTriggeredCastCard
@@ -685,12 +716,47 @@ private def infCompoundHarnessExplicitCard : CardDef :=
   let quotedCantHaveUnhar := gQCEq.hasHexproof (gQCEq.object! qcHexId)
   let gQCHar := harnessViaEffect gQCEq ⟨0⟩ qcBearId
   let quotedCantHaveHar := !gQCHar.hasHexproof (gQCHar.object! qcHexId)
+  -- (j) Quoted `∞ —` linked mana ability + `"When that mana is spent ..."` trigger preserves BOTH abilities
+  -- via `qp.parseStatic` (`·[0]?`) and fires the draw trigger when that mana is spent!
+  let sproutSpell := fromOracle ["Sprout Pulse", "{G}", "Sorcery", "You gain 1 life."]
+  let gQM0 := infNextMainOf (addPermanent (addPermanent infMain infQuotedManaSpentEquipCard ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩) ⟨0⟩
+  let gQM0 := withWhiteMana (emptyHand gQM0 ⟨0⟩) ⟨0⟩ 1
+  let qmEqId := (namedPermanent gQM0 "Wellspring Harness").id
+  let qmBearId := (namedPermanent gQM0 "Grizzly Bears").id
+  let gQMEq := Idle.settle (mustApply (mustApply (mustApply gQM0 ⟨0⟩ (.activate qmEqId 0)) ⟨0⟩ (.target (.permanent qmBearId))) ⟨0⟩ .pay) 20
+  let quotedManaSpentUnhar :=
+    (gQMEq.manaAbilityDefs (gQMEq.object! qmBearId)).isEmpty &&
+      (gQMEq.triggeredAbilities (gQMEq.object! qmBearId)).isEmpty
+  let gQMHar := harnessViaEffect gQMEq ⟨0⟩ qmBearId
+  let quotedManaSpentHarHasBoth :=
+    (gQMHar.manaAbilityDefs (gQMHar.object! qmBearId)).size == 1 &&
+      (gQMHar.triggeredAbilities (gQMHar.object! qmBearId)).size == 1
+  let gQMCast0 := addToHand gQMHar sproutSpell ⟨0⟩
+  let sproutId := (handCardNamed gQMCast0 ⟨0⟩ "Sprout Pulse").id
+  let lifeBefore := (gQMCast0.player ⟨0⟩).life
+  let gQMTapped := mustApply gQMCast0 ⟨0⟩ (.activateManaAbility qmBearId 0 #[.colored .green])
+  let gQMCast := Idle.settle (mustApply (mustApply gQMTapped ⟨0⟩ (.cast sproutId)) ⟨0⟩ .pay) 40
+  let quotedManaSpentTriggered :=
+    (gQMCast.player ⟨0⟩).life == lifeBefore + 1 &&
+      (gQMCast.player ⟨0⟩).hand.size == 1
+  -- (k) Quoted `∞ —` Path of Ancestry mana + scry trigger preserves `isManaSpentCastScry` when harnessed
+  let gQA0 := withWhiteMana (addPermanent (addPermanent infMain infQuotedAncestryEquipCard ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩) ⟨0⟩ 1
+  let qaEqId := (namedPermanent gQA0 "Ancestry Harness").id
+  let qaBearId := (namedPermanent gQA0 "Grizzly Bears").id
+  let gQAEq := Idle.settle (mustApply (mustApply (mustApply gQA0 ⟨0⟩ (.activate qaEqId 0)) ⟨0⟩ (.target (.permanent qaBearId))) ⟨0⟩ .pay) 20
+  let gQAHar := harnessViaEffect gQAEq ⟨0⟩ qaBearId
+  let quotedAncestryPreserved :=
+    (gQAEq.triggeredAbilities (gQAEq.object! qaBearId)).isEmpty &&
+      (gQAHar.manaAbilityDefs (gQAHar.object! qaBearId)).size == 1 &&
+      (gQAHar.triggeredAbilities (gQAHar.object! qaBearId)).any (·.isManaSpentCastScry)
   idempotentOk && staysHarOnSteal && newCtrlActivates &&
     phasedOutOk && phasedInOk && harSurvivesLoseAll && harResumesAfterLoseAll &&
     tsStoneBeforeBlanketNoFly && tsStoneAfterBlanketHasFly &&
     resetOnBlink && copyNotHarnessed && tempCopyStillHarNoMana &&
     afterTempCopyRegainsMana && harCopyGainsOtherInf &&
     quotedUnharNoFly && quotedHarHasFly &&
-    quotedCantHaveUnhar && quotedCantHaveHar
+    quotedCantHaveUnhar && quotedCantHaveHar &&
+    quotedManaSpentUnhar && quotedManaSpentHarHasBoth &&
+    quotedManaSpentTriggered && quotedAncestryPreserved
 
 end Mtg.Engine.Tests
