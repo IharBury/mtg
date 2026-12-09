@@ -116,7 +116,7 @@ player view. With `--interactive`, that player is the first named player; with
 | Path | Purpose |
 | --- | --- |
 | `docs/` | Architecture documentation covering the system overview, card/ability AST, compositional Oracle parser, event-sourcing model, runtime evaluation, and formal function contracts & proof suites. |
-| `lakefile.toml` | Lake package (`Mtg.Engine` library with the precompiled `Mtg.Engine.OracleData`, `Mtg.Engine.CardModel`, `Mtg.Engine.OracleParser`, `Mtg.Engine.Game`, and `Mtg.Engine.Fixture` plugins, `MtgDemo` demo library, `mtg-demo` and `oracle-roundtrip` executables). |
+| `lakefile.toml` | Lake package (`Mtg.Engine` top-level library; precompiled `dynlib`s `Mtg.Engine.OracleData`, `Mtg.Engine.CardModel`, `Mtg.Engine.CardPrint`, `Mtg.Engine.OracleParser`, `Mtg.Engine.GameCore`, `Mtg.Engine.GameReplay`, `Mtg.Engine.ManaFlow`, `Mtg.Engine.Game`, `Mtg.Engine.Agent`, and `MtgDemoCore`; leaf `plugin`s `Mtg.Engine.Catalog` and precompiled `Mtg.Engine.Fixture`; non-precompiled `Mtg.Engine.CardRepr` and `MtgDemo`; and the `mtg-demo` and `oracle-roundtrip` executables). |
 | `lean-toolchain` | Pinned Lean toolchain version. |
 | `Mtg/Engine.lean`, `Mtg/Engine/` | The `Mtg.Engine` library. |
 | `Mtg/Engine/Card/`, `Mtg/Engine/Card/Parser/` | Unified CR-aligned card, ability, expression, cost, keyword, and instruction ASTs, canonical `ToOracle` printer, and the 5-stage compositional Oracle parser. |
@@ -124,7 +124,7 @@ player view. With `--interactive`, that player is the first named player; with
 | `Mtg/Engine/Proofs.lean`, `Mtg/Engine/Proofs/` | Non-precompiled Tier-B kernel-checked formal proof suites covering primitives, subtypes, decks, mana, Card AST traversals, parser scanning, `StateIndex`, reducers/replay, CR 613 layers, replacement loops, `ManaSolver`, rules pipelines/trampoline, and Agent/Demo contracts. |
 | `Mtg/Engine/Tests/` | Compile-time engine smoke tests, card-model guards, test builders, and regression suites. |
 | `Mtg/Demo.lean`, `Mtg/Demo/` | Console demonstration, text rendering, Welcome Deck lists, and deck-list file parsing. |
-| `Mtg/OracleRoundtrip.lean` | `lake exe oracle-roundtrip`: verifies full-catalog invariants, catalog-to-ruling coverage, and 100% structural `BEq CardDef` round-trip (`renderFullOracle` → `parseOracleCard`) across all cards in `supportedCatalogCards`. |
+| `Mtg/OracleRoundtrip.lean` | `lake exe oracle-roundtrip`: verifies full-catalog invariants, FRA/SOS prepare-face completeness, full-catalog `Mtg.Demo.supportedCard?` / `parseDeckList` checks, catalog-to-ruling coverage, and 100% structural `BEq CardDef` round-trip (`renderFullOracle` → `parseOracleCard`) across all cards in `supportedCatalogCards`, `NamedConjuredCard.all`, and `NamedCopyCard.all`. |
 
 ## Architecture documentation
 
