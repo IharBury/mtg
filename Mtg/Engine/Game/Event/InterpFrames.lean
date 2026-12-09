@@ -134,6 +134,7 @@ inductive PostStep where
   | resumeAdditionalSacrificeAfterLeave (p : PlayerId)
   | resumeAssistPlayerAfterLeave (p : PlayerId)
   | resumeAssistPayAfterLeave (p : PlayerId)
+  | reverseProposalAfterLeave (p : PlayerId) (extraLog? : Option String := none)
   | runAfterRandom (after : AfterRandom)
   | finishEndCombatPhase (remainingStackIds : Array ObjectId) (actor : PlayerId)
       (cause : EventCause) (stage : EndCombatPhaseStage)
@@ -188,6 +189,10 @@ inductive PostStep where
   | transformPermanents (actor : PlayerId) (remainingIds : Array ObjectId) (cause : EventCause)
   | finishEndTurn (remainingStackIds : Array ObjectId) (actor : PlayerId)
       (cause : EventCause) (stage : EndCombatPhaseStage)
+  /-- Resume prompting `remaining` players for `.drawUpTo` after an earlier player's
+  `g.draw` paused on CR 616.1 draw replacement or CR 702.94a Miracle reveal. -/
+  | continueDrawUpTo (maxCards : Nat) (remaining : Array PlayerId)
+      (cause : EventCause) (prompt : String)
 deriving Inhabited, BEq
 
 /-- Stage of `StateBasedActions.finishSbaSweep` across `Pending.chooseReplacement` pauses. -/
@@ -331,8 +336,9 @@ deriving Inhabited, BEq
 /-- Action run by `InterpCont.onObjectsChoice` once `ResolutionChoice.chooseObjects` delivers its selection. -/
 inductive InterpObjectsAction where
   /-- Move chosen looked-at/revealed cards to `dest` (`mods`) and place each owner's unchosen cards according to `rest`. -/
-  | putLookedAndRest (ownersLooked : Array (PlayerId × Array ObjectId)) (dest : DestZoneSpec)
-      (mods : MoveMods) (rest : RestPlacement) (cause : EventCause) (revealTaken : Bool := false)
+  | putLookedAndRest (chooser : PlayerId) (ownersLooked : Array (PlayerId × Array ObjectId))
+      (dest : DestZoneSpec) (mods : MoveMods) (rest : RestPlacement) (cause : EventCause)
+      (revealTaken : Bool := false)
       (secondTake? : Option (ObjectPred × ExprCountRange × DestZoneSpec × MoveMods) := none)
       (splitDest? : Option (ObjectPred × DestZoneSpec × MoveMods) := none)
   /-- After `splitter` separates `looked` into two piles, prompt `pileChooser` to choose a pile. -/
@@ -379,6 +385,7 @@ inductive InterpObjectsAction where
   /-- Create copy(ies) of the single chosen linked exiled card (Panoptic Mirror). -/
   | copyChosenLinkedCard (copies : Nat) (mayRetarget : Bool)
       (copier? : Option PlayerId) (cause : EventCause)
+      (nonlegendary : Bool := false) (enterMods? : Option EnterMods := none)
   /-- Tragic Arrogance: choose one permanent of each `CardType` for `victim` to keep,
   then have `victim` sacrifice all other `allCands` in one simultaneous batch. -/
   | onePerTypeKeep (chooser victim : PlayerId) (allCands : Array ObjectId)
@@ -561,6 +568,8 @@ inductive InterpCont where
       (dest : DestZoneSpec) (tapped : Bool) (extraCounters : CounterBag)
       (attachHost? : Option ObjectId) (attachPl? : Option PlayerId)
       (shuffleAfter : Bool) (cause : EventCause)
+  /-- Remaining players in a multi-player APNAP pause-safe CR 701.36a `.populate` loop. -/
+  | afterPopulateLoop (remainingPids : Array PlayerId) (cause : EventCause)
   /-- Put non-matching revealed/looked-at cards into `restPlacement?` (or bottom/shuffle when `none`,
   and optionally apply Dack hits). -/
   | afterRevealUntil (p : PlayerId) (rest : Array ObjectId) (shuffle : Bool)

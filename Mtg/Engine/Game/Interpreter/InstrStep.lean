@@ -513,39 +513,41 @@ private inductive ForEachPlayerBatchKind where
         let g := g.change (.bindStepOutcome v { objects := #[o0], succeeded := true })
         (g, { ctx, queue := #[body], pc := 0, stack }, false)
   | .chosenObjects chooserExpr oe cntRange =>
-    let chooser := (EvalExpr.evalPlayer g env chooserExpr)[0]?.getD ctx.controller
-    let cands := resolveObjectIds g env oe
-    let (lo, hi) := evalInterpCountRange g env cntRange
-    let effLo := min lo cands.size
-    let effHi := min hi cands.size
-    if effHi == 0 || cands.isEmpty || !g.stillInGame chooser then
-      (g, { ctx, queue := #[], pc := 0, stack }, false)
-    else if effLo > 0 && cands.size ≤ effLo then
-      match cands[0]? with
-      | none => (g, { ctx, queue := #[], pc := 0, stack }, false)
-      | some o0 =>
-        let rem := cands.extract 1 cands.size
-        let stack := if !rem.isEmpty then stack.push (.forEachObjectRest v rem body) else stack
-        let g := g.change (.bindStepOutcome v { objects := #[o0], succeeded := true })
-        (g, { ctx, queue := #[body], pc := 0, stack }, false)
-    else
-      let liveCands := cands.filterMap g.findObject?
-      let canDecline := effLo == 0
-      let prompt :=
-        if canDecline then s!"may choose up to {effHi} object(s), or decline"
-        else if effLo == effHi then s!"choose {effLo} object(s)"
-        else s!"choose {effLo} to {effHi} object(s)"
-      let g := g.beginResolutionChoice chooser
-        (.chooseObjects {
-          candidates := cands
-          prompt
-          policy := .range effLo effHi canDecline
-          defaultPick := if effLo > 0 then .first effLo else .decline
-          action := .resumeInterp
-          liveZone? := uniformLiveZone chooser liveCands
-        })
-        s!"{g.playerName chooser} chooses {effLo} object(s)"
-      (g, { ctx, queue := #[], pc := 0, stack := stack.push (.onObjectsChoice (.forEachChosenObjects v body)) }, false)
+    match resolveLivingPlayerOpt g env (some chooserExpr) ctx.controller with
+    | none => (g, { ctx, queue := #[], pc := 0, stack }, false)
+    | some chooser =>
+      let cands := resolveObjectIds g env oe
+      let (lo, hi) := evalInterpCountRange g env cntRange
+      let effLo := min lo cands.size
+      let effHi := min hi cands.size
+      if effHi == 0 || cands.isEmpty then
+        (g, { ctx, queue := #[], pc := 0, stack }, false)
+      else if effLo > 0 && cands.size ≤ effLo then
+        match cands[0]? with
+        | none => (g, { ctx, queue := #[], pc := 0, stack }, false)
+        | some o0 =>
+          let rem := cands.extract 1 cands.size
+          let stack := if !rem.isEmpty then stack.push (.forEachObjectRest v rem body) else stack
+          let g := g.change (.bindStepOutcome v { objects := #[o0], succeeded := true })
+          (g, { ctx, queue := #[body], pc := 0, stack }, false)
+      else
+        let liveCands := cands.filterMap g.findObject?
+        let canDecline := effLo == 0
+        let prompt :=
+          if canDecline then s!"may choose up to {effHi} object(s), or decline"
+          else if effLo == effHi then s!"choose {effLo} object(s)"
+          else s!"choose {effLo} to {effHi} object(s)"
+        let g := g.beginResolutionChoice chooser
+          (.chooseObjects {
+            candidates := cands
+            prompt
+            policy := .range effLo effHi canDecline
+            defaultPick := if effLo > 0 then .first effLo else .decline
+            action := .resumeInterp
+            liveZone? := uniformLiveZone chooser liveCands
+          })
+          s!"{g.playerName chooser} chooses {effLo} object(s)"
+        (g, { ctx, queue := #[], pc := 0, stack := stack.push (.onObjectsChoice (.forEachChosenObjects v body)) }, false)
   | .eachTargetSlot =>
     (g, { ctx, queue := #[body], pc := 0, stack }, false)
   | .repeatTimes cntExpr =>
@@ -586,17 +588,17 @@ private inductive ForEachPlayerBatchKind where
         let stack := if pc < queue.size then stack.push (.seqRest queue pc) else stack
         (g, { ctx, queue := modeInstrs, pc := 0, stack }, false)
   if spec.chooseAtResolution && spec.modes.size > 1 then
-    let chooser :=
-      spec.chooser?.bind (fun pe => (EvalExpr.evalPlayer g (interpEnv g ctx) pe).find? g.stillInGame)
-        |>.getD ctx.controller
-    let stack := (if pc < queue.size then stack.push (.seqRest queue pc) else stack).push
-      (.chooseBranch (spec.modes.map (·.body)) false)
-    let phrases := String.intercalate " or " (spec.modes.toList.map (·.toNotation))
-    let avail := (List.range spec.modes.size).toArray
-    let g := g.beginResolutionChoice chooser
-      (.chooseOption (.mode (.interp false "top" none false 0) avail s!"choose one: {phrases}"))
-      s!"{g.playerName chooser} chooses one: {phrases}"
-    (g, { ctx, queue := #[], pc := 0, stack }, false)
+    match resolveLivingPlayerOpt g (interpEnv g ctx) spec.chooser? ctx.controller with
+    | none => (g, { ctx, queue, pc, stack }, false)
+    | some chooser =>
+      let stack := (if pc < queue.size then stack.push (.seqRest queue pc) else stack).push
+        (.chooseBranch (spec.modes.map (·.body)) false)
+      let phrases := String.intercalate " or " (spec.modes.toList.map (·.toNotation))
+      let avail := (List.range spec.modes.size).toArray
+      let g := g.beginResolutionChoice chooser
+        (.chooseOption (.mode (.interp false "top" none false 0) avail s!"choose one: {phrases}"))
+        s!"{g.playerName chooser} chooses one: {phrases}"
+      (g, { ctx, queue := #[], pc := 0, stack }, false)
   else if let some chosenModes := g.resolvingModes then
     dispatchChosenModes chosenModes
   else if spec.unusedThisTurn || spec.unusedEver then
@@ -611,6 +613,8 @@ private inductive ForEachPlayerBatchKind where
         let allDesc := if spec.modes.size == 3 then "all three modes" else "all modes"
         let scopeDesc := if lifetime then "" else " this turn"
         let g := g.logMsg s!"{allDesc} have been chosen{scopeDesc}. The ability is removed from the stack with no effect"
+        (g, { ctx, queue, pc, stack }, false)
+      else if !g.stillInGame ctx.controller then
         (g, { ctx, queue, pc, stack }, false)
       else
         let stack := (if pc < queue.size then stack.push (.seqRest queue pc) else stack).push
@@ -628,14 +632,17 @@ private inductive ForEachPlayerBatchKind where
   else if spec.maxModes == .chosenX then
     dispatchChosenModes ((ctx.sourceId.map g.modesChosenEver).getD #[])
   else if spec.modes.size > 1 then
-    let stack := (if pc < queue.size then stack.push (.seqRest queue pc) else stack).push
-      (.chooseBranch (spec.modes.map (·.body)) false)
-    let phrases := String.intercalate " or " (spec.modes.toList.map (·.toNotation))
-    let avail := (List.range spec.modes.size).toArray
-    let g := g.beginResolutionChoice ctx.controller
-      (.chooseOption (.mode (.interp false "top" none false 0) avail s!"choose one: {phrases}"))
-      s!"{g.playerName ctx.controller} chooses one: {phrases}"
-    (g, { ctx, queue := #[], pc := 0, stack }, false)
+    if !g.stillInGame ctx.controller then
+      (g, { ctx, queue, pc, stack }, false)
+    else
+      let stack := (if pc < queue.size then stack.push (.seqRest queue pc) else stack).push
+        (.chooseBranch (spec.modes.map (·.body)) false)
+      let phrases := String.intercalate " or " (spec.modes.toList.map (·.toNotation))
+      let avail := (List.range spec.modes.size).toArray
+      let g := g.beginResolutionChoice ctx.controller
+        (.chooseOption (.mode (.interp false "top" none false 0) avail s!"choose one: {phrases}"))
+        s!"{g.playerName ctx.controller} chooses one: {phrases}"
+      (g, { ctx, queue := #[], pc := 0, stack }, false)
   else if let some m0 := spec.modes[0]? then
     let stack := if pc < queue.size then stack.push (.seqRest queue pc) else stack
     (g, { ctx, queue := #[m0.body], pc := 0, stack }, false)

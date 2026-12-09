@@ -60,14 +60,16 @@ def drawOneCard (g : Game) (p : PlayerId)
         else g
 
 /-- Whether a card draw is currently paused awaiting a replacement/legend prompt
-(`sbaPaused`) or a reveal-until draw replacement choice
-(`ModeChoiceTarget.replaceDraw`, e.g. *Abundance*). Unlike `g.pending != .none`,
+(`sbaPaused`), a reveal-until draw replacement choice
+(`ModeChoiceTarget.replaceDraw`, e.g. *Abundance*), or a Miracle reveal choice
+(`OptionChoiceKind.miracleReveal`, CR 702.94a). Unlike `g.pending != .none`,
 this avoids false pauses when direct `g.draw` calls run while an unrelated
 `.priority` or proposal prompt is open. -/
 def drawPaused (g : Game) : Bool :=
   g.sbaPaused ||
     match g.pending with
-    | .resolutionChoice _ (.chooseOption (.mode (.replaceDraw ..) _ _)) => true
+    | .resolutionChoice _ (.chooseOption (.mode (.replaceDraw ..) _ _))
+    | .resolutionChoice _ (.chooseOption (.miracleReveal ..)) => true
     | _ => false
 
 private def cantWinGameLocal (g : Game) (p : PlayerId) : Bool :=

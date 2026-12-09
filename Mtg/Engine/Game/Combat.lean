@@ -564,8 +564,7 @@ private def recordBatchCombatDamageSlice (evs : Array GameEvent) (bid : BatchId)
       let backName := (backObj?.map g.name).orElse (fun _ => backSnap?.map (·.name)) |>.getD "The source"
       let backCause := EventCause.oneShotEffect none backSrcId? backCtrl?
       if let some liveSrc := (g.findObject? src.id).filter (·.isOnBattlefield) then
-        g := g.dealDamageFrom backName liveSrc (Int.ofNat backAmt)
-          (source := backObj?) (sourceSnap := backSnap?) (cause := some backCause)
+        g := g.chainWork (.dealDamageFrom backName backSnap? liveSrc.id backAmt false (some backCause) false)
   if g.playerProtectedFrom defn (some src) then
     return g.logMsg s!"combat damage to {defnName} is prevented"
   else

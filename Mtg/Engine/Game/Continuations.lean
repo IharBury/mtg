@@ -334,6 +334,20 @@ namespace Game
         promptTriggersNeedingTargetsLocal g
       else g
     else g
+  | .reverseProposalAfterLeave p extraLog? =>
+    if g.over then
+      let g :=
+        if g.proposedSpell.any (fun prop =>
+            !g.stillInGame prop.caster || (g.findObject? prop.spellId).isNone) then
+          (if g.pending == .none then g else g.change (.pending .none)).reverseProposedSpellWith drain
+            (resumeContinuation := true) (alwaysGrantPriority := true)
+        else g
+      g.completeActiveResolutions
+    else if g.proposedSpell.any (·.caster == p) then
+      promptTriggersNeedingTargetsLocal
+        ((if g.pending == .none then g else g.change (.pending .none)).reverseProposedSpellWith drain
+          (resumeContinuation := true) (extraLog := extraLog?) (alwaysGrantPriority := true))
+    else g
   | _ => g
 
 @[noinline] private def stepPostStepExileAndLogs (g : Game) (step : PostStep) : Game :=
@@ -444,6 +458,15 @@ namespace Game
     match g.findObject? srcId, g.findObject? destId with
     | some src, some dest => g.fightCreatures src dest (cause := cause)
     | _, _ => g
+  | .continueDrawUpTo maxCards remaining cause prompt =>
+    if g.over then g
+    else
+      let livingRem := remaining.filter g.stillInGame
+      match livingRem[0]? with
+      | some nextP =>
+        g.beginResolutionChoice nextP
+          (.chooseOption (.drawUpTo maxCards (livingRem.extract 1 livingRem.size) cause prompt))
+      | none => g
   | _ => g
 
 /-- Execute a deferred `PostStep` continuation after a CR 616.1
@@ -459,7 +482,7 @@ partial def stepPostStepWith (g : Game) (drain : TrampolineDrain) (step : PostSt
   | .resumeChooseModeAfterLeave .. | .resumeChooseTargetsAfterLeave ..
   | .resumeTriggerModesAfterLeave .. | .resumeProposalCostAfterLeave ..
   | .resumeAdditionalSacrificeAfterLeave .. | .resumeAssistPlayerAfterLeave ..
-  | .resumeAssistPayAfterLeave .. =>
+  | .resumeAssistPayAfterLeave .. | .reverseProposalAfterLeave .. =>
     stepPostStepLeaveResume g drain step
   | .grantAdventureExilePermission .. | .finishExileUntilSourceLeaves ..
   | .finishExileUntilNextEndStep .. | .logGiftTreasureGiven ..
@@ -618,13 +641,27 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
           if g.afterRandom.player?.any (fun r => !g.stillInGame r) then
             g.changes #[.afterRandom .none, .stashedCause none]
           else if liveIds.isEmpty then
-            let g := g.change (.afterRandom .none)
-            match g.tasks.back? with
-            | some (.interp st) =>
-              if st.stack.back?.any (fun | .afterRandomObject .. => true | _ => false) then
-                drain g (g.tasks.size - 1)
-              else g.change (.stashedCause none)
-            | _ => g.change (.stashedCause none)
+            match g.afterRandom with
+            | .chooseRandomTriggerTarget _ tid none =>
+              let g := g.changes #[.afterRandom .none, .stashedCause none]
+              let g :=
+                match g.findObject? tid with
+                | some obj =>
+                  if obj.zone == Zone.stack then
+                    let objName := g.name obj
+                    (g.ceaseToExist tid (cause := some (.gameRule .triggeredAbility)))
+                      |>.logMsg s!"{objName}'s triggered ability has no legal target and is removed from the stack (CR 603.3d)"
+                  else g
+                | none => g
+              g.afterTriggerTargetsChosenWith drain
+            | _ =>
+              let g := g.change (.afterRandom .none)
+              match g.tasks.back? with
+              | some (.interp st) =>
+                if st.stack.back?.any (fun | .afterRandomObject .. => true | _ => false) then
+                  drain g (g.tasks.size - 1)
+                else g.change (.stashedCause none)
+              | _ => g.change (.stashedCause none)
           else if h1 : liveIds.size = 1 then
             g.autoResolveSingleChooseObjectCoreWith drain (liveIds[0]'(by omega))
           else
@@ -657,10 +694,12 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
   | .dealDamageFrom sourceName source targetId n deathtouch cause suppressLifelink =>
     match g.findObject? targetId with
     | some tgt =>
-      let srcObj? := g.damageSourceObjFromSnapshot? source
-      g.dealDamageFrom sourceName tgt (Int.ofNat n) (deathtouch := deathtouch)
-        (source := srcObj?) (sourceSnap := source) (cause := cause)
-        (suppressLifelink := suppressLifelink)
+      if tgt.isOnBattlefield then
+        let srcObj? := g.damageSourceObjFromSnapshot? source
+        g.dealDamageFrom sourceName tgt (Int.ofNat n) (deathtouch := deathtouch)
+          (source := srcObj?) (sourceSnap := source) (cause := cause)
+          (suppressLifelink := suppressLifelink)
+      else g
     | none => g
   | .dealFightDamage sourceId targetId cause amount =>
     match g.findObject? sourceId, g.findObject? targetId with
@@ -1026,6 +1065,8 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
     g.phaseInControlledLoop remainingIds (cause := cause) (preCtrls := preCtrls)
       (reconcile := reconcile) (allowDirectSingle := allowDirectSingle)
       (preStateSnap := preStateSnap)
+  | .returnExiledOnOpponentMonarchLoop remaining cause pendingReturn =>
+    g.returnExiledOnOpponentMonarchLoop remaining cause pendingReturn
   | _ => g
 
 /-- Single-step executor for `TaskFrame.work step` on the trampoline. -/

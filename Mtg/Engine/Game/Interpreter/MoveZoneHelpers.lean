@@ -855,15 +855,18 @@ def execCopyAndCastExileOnly (g : Game) (ctx : InterpCtx)
 def stepOnePerTypeKeep (g : Game) (chooser victim : PlayerId) (allCands : Array ObjectId)
     (remTypes : Array CardType) (kept : Array ObjectId) (cause : EventCause) :
     Game × Array InterpCont := Id.run do
+  if !g.stillInGame victim then
+    return (g, #[])
   let mut kept := kept
   for i in [0 : remTypes.size] do
     if let some ct := remTypes[i]? then
       let typeCands := allCands.filter fun oid =>
-        (g.findObject? oid).any fun o => o.isOnBattlefield && (g.types o).contains ct
+        (g.findObject? oid).any fun o =>
+          o.isOnBattlefield && g.controlledBy o victim && (g.types o).contains ct
       if h1 : typeCands.size = 1 then
         let pick := typeCands[0]'(by omega)
         if !kept.contains pick then kept := kept.push pick
-      else if typeCands.size > 1 then
+      else if typeCands.size > 1 && g.stillInGame chooser then
         let rest := remTypes.extract (i + 1) remTypes.size
         let g' := g.beginResolutionChoice chooser
           (.chooseObjects {
@@ -879,7 +882,8 @@ def stepOnePerTypeKeep (g : Game) (chooser victim : PlayerId) (allCands : Array 
         return (g', #[.onObjectsChoice (.onePerTypeKeep chooser victim allCands rest kept cause)])
   let toSac := allCands.filter fun oid =>
     !kept.contains oid &&
-      (g.findObject? oid).any fun o => o.isOnBattlefield && !g.cantSacrificeObject victim o
+      (g.findObject? oid).any fun o =>
+        o.isOnBattlefield && g.controlledBy o victim && !g.cantSacrificeObject victim o
   if toSac.isEmpty then
     return (g, #[])
   else

@@ -1251,8 +1251,7 @@ def dealDamageToPlayer (g : Game) (pid : PlayerId) (n : Int)
           if srcIsCreature then
             match effSrc?.bind (fun s => (g.findObject? s.id).filter (·.isOnBattlefield)) with
             | some liveCreature =>
-              g.dealDamageFrom backName liveCreature (Int.ofNat backAmt)
-                (source := backObj?) (sourceSnap := backSnap?) (cause := some backCause)
+              g.chainWork (.dealDamageFrom backName backSnap? liveCreature.id backAmt false (some backCause) false)
             | none => g
           else
             let srcCtrl? :=

@@ -575,7 +575,7 @@ def promptInspectTakeMatching (g : Game) (chooser : PlayerId)
     })
     logMsg,
    none,
-   #[.onObjectsChoice (.putLookedAndRest ownersLooked dest mods rest cause revealTaken secondTake? splitDest?)])
+   #[.onObjectsChoice (.putLookedAndRest chooser ownersLooked dest mods rest cause revealTaken secondTake? splitDest?)])
 
 /-- Execute `action` and `rest` placement on the `(player, hits, missed)` tuples
 collected by `.revealUntil` (both revealing and `exileWhileRevealing := true`),

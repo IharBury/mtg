@@ -397,7 +397,11 @@ def finishLibrarySearch (g : Game) (p : PlayerId) (ids : Array ObjectId)
       let g := recordSearchIfNeeded g cause
       let g := exileUnchosen g cause
       if ids.isEmpty then
+        let g := (g.deliverStepOutcomeToInterp? { objects := #[], movedCount := 0, succeeded := false }).getD g
         if shufflesLibrary then g.shuffleThen libOwner (searchAfter searcher after) else g
+      else if !g.stillInGame searcher then
+        let g := (g.deliverStepOutcomeToInterp? { objects := #[], movedCount := 0, succeeded := false }).getD g
+        if shufflesLibrary then g.shuffleThen libOwner .none else g
       else
         let g := g.record (GameEvent.revealed g.turnNumber searcher ids (cause := some cause))
         let g := ids.foldl (fun g id =>

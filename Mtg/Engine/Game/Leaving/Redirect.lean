@@ -238,10 +238,98 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
           candidates := liveIds
           policy := .range 0 liveIds.size true }))
       else (g, pending)
-  | .chooseEscalateTap _ | .choosePreUnattach _ =>
+  | .chooseCasualtySacrifice spellId minPower =>
     if q == p || abortedProp then
       (clearPendingAndLocal g clearProp, .none)
-    else (g, pending)
+    else
+      let liveIds := spec.candidates.filter fun id =>
+        (g.findObject? id).any fun o =>
+          o.isOnBattlefield && g.isCreature o && g.controlledBy o q &&
+            !g.cantSacrificeObject q o && g.power o ≥ Int.ofNat minPower &&
+            !g.proposedSpell.any (fun prop =>
+              prop.additionalSacrificeIds.contains id || prop.casualtySacrificeIds.contains id)
+      if liveIds.isEmpty then
+        let (nextIdx, done) : Nat × Bool :=
+          match g.proposedSpell with
+          | some prop =>
+            let nextI := prop.casualtyPendingIdx + 1
+            let powersCount :=
+              match g.findObject? spellId with
+              | some sp =>
+                ((g.proposedSpellKeywords prop sp).filterMap fun | .casualty n => some n | _ => none).size
+              | none => 0
+            (nextI, nextI ≥ powersCount)
+          | none => (0, true)
+        let g := clearPendingAndLocal g #[
+          .proposal (.casualtyPendingIdx nextIdx),
+          .proposal (.casualtyAnnounced done)]
+        let g := g.withFreshScope fun g =>
+          g.chainWork (.finishPostStep (.resumeAdditionalSacrificeAfterLeave q))
+        (g, .none)
+      else if liveIds != spec.candidates then
+        (g, .resolutionChoice q (.chooseObjects { spec with candidates := liveIds }))
+      else (g, pending)
+  | .chooseEscalateTap spellId =>
+    if q == p || abortedProp then
+      (clearPendingAndLocal g clearProp, .none)
+    else
+      let extra := match spec.policy with | .range lo _ _ _ => lo | _ => 1
+      let tapPred? : Option ObjectPred :=
+        (g.findObject? spellId).bind fun sp =>
+          let kws :=
+            match g.proposedSpell with
+            | some prop => g.proposedSpellKeywords prop sp
+            | none => (g.baseCard sp).keywords
+          kws.findSome? fun
+            | .escalate cs => cs.items.findSome? (fun | .tapObjects _ pred => some pred | _ => none)
+            | _ => none
+      let env : EvalEnv := { controller := q, sourceId := some spellId }
+      let liveIds := (g.liveObjectCandidates q spec).filter fun id =>
+        (g.findObject? id).any fun o =>
+          g.controlledBy o q && tapPred?.all (fun pred => EvalExpr.evalObjectPred g env (.live o) pred)
+      if liveIds.size < extra then
+        let g := g.withFreshScope fun g =>
+          (clearPendingLocal g).chainWork (.finishPostStep
+            (.reverseProposalAfterLeave q (some s!"{g.playerName q} can't pay the escalate cost (CR 702.120a)")))
+        (g, .none)
+      else
+        let autoSingle := liveIds.size == extra
+        if liveIds != spec.candidates || autoSingle != spec.autoResolveOnSingle then
+          (g, .resolutionChoice q (.chooseObjects {
+            spec with
+            candidates := liveIds
+            autoResolveOnSingle := autoSingle }))
+        else (g, pending)
+  | .choosePreUnattach _ =>
+    if q == p || abortedProp then
+      (clearPendingAndLocal g clearProp, .none)
+    else
+      let liveIds := (g.liveObjectCandidates q spec).filter fun id =>
+        (g.findObject? id).any fun eq =>
+          g.controlledBy eq q &&
+            match g.proposedSpell with
+            | some prop =>
+              match prop.sourceId, prop.activation with
+              | some sid, some ab =>
+                eq.attachedTo == some sid &&
+                  let env : EvalEnv := { controller := q, sourceId := some sid }
+                  let predOk :=
+                    match ab.cost.items.findSome? (fun | .unattach _ pred .self => some pred | _ => none) with
+                    | some pred => EvalExpr.evalObjectPred g env (.live eq) pred
+                    | none => g.isEquipment eq
+                  let minT := (ab.effect.targets.slots[0]?.map (·.minCount)).getD 0
+                  predOk && g.objectManaValue eq ≥ minT
+              | some sid, none => eq.attachedTo == some sid && g.isEquipment eq
+              | none, _ => g.isEquipment eq
+            | none => g.isEquipment eq
+      if liveIds.isEmpty then
+        let g := g.withFreshScope fun g =>
+          (clearPendingLocal g).chainWork (.finishPostStep
+            (.reverseProposalAfterLeave q (some s!"{g.playerName q} has no legal Equipment to unattach (CR 601.2b)")))
+        (g, .none)
+      else if liveIds != spec.candidates then
+        (g, .resolutionChoice q (.chooseObjects { spec with candidates := liveIds }))
+      else (g, pending)
   | .extrapolatePick revealer =>
     if p == revealer then
       (clearPendingAndLocal g (if q == p then clearProp else #[]), .none)
@@ -445,13 +533,69 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
       else if liveIds != spec.candidates then
         (g, .resolutionChoice q (.chooseObjects { spec with candidates := liveIds }))
       else (g, pending)
-  | .finishSearch .. =>
-    if q == p then
-      declineAndClearLocal g p q clearProp (some p)
+  | .finishSearch dest after kind noneEligible shufflesLibrary libraryOwner? exileRest searchZones exileForCtrl? searcher? =>
+    let searcher := searcher?.getD q
+    let libOwner := libraryOwner?.getD searcher
+    if p == searcher || p == libOwner || !g.stillInGame searcher || !g.stillInGame libOwner then
+      let extra := if q == p then clearProp else #[]
+      let dep? := if q == p || p == searcher then some p else none
+      declineAndClearLocal g p q extra dep?
+    else if q == p then
+      let nextCtrl? :=
+        if searchZones.contains .library && libOwner == searcher then
+          g.searchControllerOverride? searcher
+        else none
+      let nextChooser := nextCtrl?.getD searcher
+      let nextExile? :=
+        if searchZones.contains .library && libOwner == searcher then
+          g.exileFoundWhileSearchingController? searcher nextCtrl?
+        else none
+      let nextSearcher? : Option PlayerId := if nextCtrl?.isSome then some searcher else none
+      let nextLibOwner? : Option PlayerId :=
+        if nextCtrl?.isSome then some libOwner
+        else if libOwner != searcher then some libOwner
+        else none
+      let liveIds := spec.candidates.filter (fun id => (g.findObject? id).isSome)
+      let libEmpty := ((g.findPlayer? libOwner).map (·.library.isEmpty)).getD true
+      let g := if clearProp.isEmpty then g else g.changes clearProp
+      if liveIds.isEmpty && libEmpty then
+        let g := g.withFreshScope fun g =>
+          (clearPendingLocal g).finishLibrarySearch nextChooser #[] dest after kind
+            (noneEligible := true) (shufflesLibrary := shufflesLibrary)
+            (libraryOwner? := nextLibOwner?) (exileRest := exileRest)
+            (searchZones := searchZones) (exileForController? := nextExile?)
+            (searcher? := nextSearcher?)
+        (g, g.pending)
+      else
+        let nextPolicy :=
+          match spec.policy with
+          | .range lo hi canDecline dn => .range (Nat.min lo liveIds.size) hi canDecline dn
+          | other => other
+        let nextSpec : ObjectChoiceSpec := {
+          spec with
+          candidates := liveIds
+          policy := nextPolicy
+          action := .finishSearch dest after kind (noneEligible || liveIds.isEmpty) shufflesLibrary
+            nextLibOwner? exileRest searchZones nextExile? nextSearcher?
+        }
+        let msg :=
+          if nextCtrl?.isSome then
+            s!"{g.playerName nextChooser} controls {g.playerName searcher} while searching for {kind} (CR 800.4h)"
+          else
+            s!"{g.playerName searcher} searches for {kind} (CR 800.4h)"
+        (g.logMsg msg, .resolutionChoice nextChooser (.chooseObjects nextSpec))
     else
       let liveIds := spec.candidates.filter (fun id => (g.findObject? id).isSome)
-      if liveIds != spec.candidates then
-        (g, .resolutionChoice q (.chooseObjects { spec with candidates := liveIds }))
+      let nextExile? :=
+        if searchZones.contains .library && libOwner == searcher then
+          g.exileFoundWhileSearchingController? searcher (if q != searcher then some q else none)
+        else exileForCtrl?
+      if liveIds != spec.candidates || nextExile? != exileForCtrl? then
+        (g, .resolutionChoice q (.chooseObjects {
+          spec with
+          candidates := liveIds
+          action := .finishSearch dest after kind (noneEligible || liveIds.isEmpty) shufflesLibrary
+            libraryOwner? exileRest searchZones nextExile? searcher? }))
       else (g, pending)
   | _ => (g, pending)
 
@@ -500,7 +644,8 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     (clearProp : Array EngineChange)
     (spec : ObjectChoiceSpec) : Game × Pending :=
   match spec.action with
-  | .chooseAdditionalSacrifice .. | .chooseEscalateTap .. | .choosePreUnattach ..
+  | .chooseAdditionalSacrifice .. | .chooseCasualtySacrifice ..
+  | .chooseEscalateTap .. | .choosePreUnattach ..
   | .extrapolatePick .. | .discardFromRevealedHand ..
   | .discardChain .. | .createTokenCopy .. =>
     redirectChooseObjectsSpecialA g p q choice pending abortedProp clearProp spec
@@ -758,9 +903,38 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     if abortedProp || q == p then (clearPendingAndLocal g clearProp, .none) else (g, pending)
   | .miracleReveal _ _ =>
     if q == p then (clearPendingAndLocal g clearProp, .none) else (g, pending)
-  | .payLifeAmount _ _ | .payManaX _ _ | .chooseNamedCopyCard _ _ | .cardName _ _
-  | .tapOrUntap _ _ _ | .searchHandOrGraveyard _ _ _ _ _ =>
+  | .payLifeAmount _ _ | .payManaX _ _ | .chooseNamedCopyCard _ _ | .cardName .. =>
     if q == p then declineAndClearLocal g p q clearProp (some p) else (g, pending)
+  | .tapOrUntap objectIds cause prompt =>
+    if q == p then
+      declineAndClearLocal g p q clearProp (some p)
+    else
+      let liveIds := objectIds.filter fun oid => (g.findObject? oid).any (·.isOnBattlefield)
+      if liveIds.isEmpty then
+        declineAndClearLocal g p q #[] none
+      else if liveIds != objectIds then
+        (g, .resolutionChoice q (.chooseOption (.tapOrUntap liveIds cause prompt)))
+      else (g, pending)
+  | .searchHandOrGraveyard cardIds libOwner shufflesLibrary after cause =>
+    if q == p then
+      let (g, _) := declineAndClearLocal g p q clearProp (some p)
+      if shufflesLibrary && libOwner != p && g.stillInGame libOwner then
+        let g := g.withFreshScope fun g => g.shuffleThen libOwner .none
+        (g, g.pending)
+      else (g, .none)
+    else if libOwner == p || !g.stillInGame libOwner then
+      declineAndClearLocal g p q #[] none
+    else
+      let liveCards := cardIds.filter fun id => (g.findObject? id).isSome
+      if liveCards.isEmpty then
+        let (g, _) := declineAndClearLocal g p q #[] none
+        if shufflesLibrary then
+          let g := g.withFreshScope fun g => g.shuffleThen libOwner (searchAfter q after)
+          (g, g.pending)
+        else (g, .none)
+      else if liveCards != cardIds then
+        (g, .resolutionChoice q (.chooseOption (.searchHandOrGraveyard liveCards libOwner shufflesLibrary after cause)))
+      else (g, pending)
   | .drawUpTo maxCards rem cause prompt =>
     let livingRem := rem.filter g.stillInGame
     if q == p then
@@ -1197,15 +1371,31 @@ the game (CR 800.4f–h). -/
     if g.afterRandom.player?.any (fun r => r == p || !g.stillInGame r) then
       (clearPendingAndLocal g #[.afterRandom .none, .stashedCause none], .none)
     else if liveIds.isEmpty then
-      let g := clearPendingAndLocal g #[.afterRandom .none]
-      let g :=
-        match g.tasks.back? with
-        | some (.interp st) =>
-          if st.stack.back?.any (fun | .afterRandomObject .. => true | _ => false) then
-            g.withFreshScope fun g => drain g (g.tasks.size - 1)
-          else g.change (.stashedCause none)
-        | _ => g.change (.stashedCause none)
-      (g, g.pending)
+      match g.afterRandom with
+      | .chooseRandomTriggerTarget _ tid none =>
+        let g := clearPendingAndLocal g #[.afterRandom .none, .stashedCause none]
+        let g :=
+          match g.findObject? tid with
+          | some obj =>
+            if obj.zone == Zone.stack then
+              let objName := g.name obj
+              (g.ceaseToExist tid (cause := some (.gameRule .triggeredAbility)))
+                |>.logMsg s!"{objName}'s triggered ability has no legal target and is removed from the stack (CR 603.3d)"
+            else g
+          | none => g
+        let g := g.withFreshScope fun g =>
+          g.chainWork (.finishPostStep .afterTriggerTargetsChosen)
+        (g, .none)
+      | _ =>
+        let g := clearPendingAndLocal g #[.afterRandom .none]
+        let g :=
+          match g.tasks.back? with
+          | some (.interp st) =>
+            if st.stack.back?.any (fun | .afterRandomObject .. => true | _ => false) then
+              g.withFreshScope fun g => drain g (g.tasks.size - 1)
+            else g.change (.stashedCause none)
+          | _ => g.change (.stashedCause none)
+        (g, g.pending)
     else if h1 : liveIds.size = 1 then
       let onlyId := liveIds[0]'(by omega)
       let g := g.withFreshScope fun g =>
@@ -1257,7 +1447,7 @@ the game (CR 800.4f–h). -/
             skipAttachAura g
         | none =>
           skipAttachAura g
-      | some (st, .afterRandomIndex (.flipCoin flipper _ _ _) _) =>
+      | some (st, .afterRandomIndex (.flipCoin flipper ..) _) =>
         if flipper == p || !g.stillInGame flipper then
           let g1 := clearPendingAndLocal g #[.afterRandom .none]
           (g1.updateTopInterp { st with stack := st.stack.pop }, .none)

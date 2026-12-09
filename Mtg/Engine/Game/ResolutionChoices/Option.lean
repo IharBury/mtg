@@ -875,35 +875,35 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
   | .tapOrUntap objectIds cause _ =>
     match answer with
     | .mode 0 =>
-      let g := g.finishResolutionChoice
       let g := g.withBatch (some cause) fun g =>
         objectIds.foldl (fun g oid =>
           match g.findObject? oid with
           | some o => if o.isOnBattlefield && !o.status.tapped then g.becomeTapped o (cause := some cause) else g
           | none => g) g
-      .ok g
+      .ok g.finishResolutionChoice
     | .mode 1 =>
-      let g := g.finishResolutionChoice
       let g := g.withBatch (some cause) fun g =>
         g.untapPermanentsLoop objectIds (cause := some cause) (logged := true)
-      .ok g
+      .ok g.finishResolutionChoice
     | _ => .error "Choose tap (0) or untap (1)"
   | .searchHandOrGraveyard cardIds libOwner shufflesLibrary after cause =>
     match answer with
     | .mode 0 =>
-      let g := g.finishResolutionChoice
       let g := g.withBatch (some cause) fun g => g.placeSearchedHandLoop p cardIds (cause := some cause)
-      if g.pending != .none then
-        .ok (g.chainWork (.finishSearchAfterPlace p none .hand after shufflesLibrary cardIds (some cause) (some libOwner)))
-      else
-        .ok (g.finishSearchAfterPlace p none .hand after shufflesLibrary cardIds (some cause) (some libOwner))
+      let g :=
+        if g.pending != .none then
+          g.chainWork (.finishSearchAfterPlace p none .hand after shufflesLibrary cardIds (some cause) (some libOwner))
+        else
+          g.finishSearchAfterPlace p none .hand after shufflesLibrary cardIds (some cause) (some libOwner)
+      .ok g.finishResolutionChoice
     | .mode 1 =>
-      let g := g.finishResolutionChoice
       let g := g.withBatch (some cause) fun g => g.placeSearchedGraveyardLoop cardIds (cause := some cause)
-      if g.pending != .none then
-        .ok (g.chainWork (.finishSearchAfterPlace p none .graveyard after shufflesLibrary #[] (some cause) (some libOwner)))
-      else
-        .ok (g.finishSearchAfterPlace p none .graveyard after shufflesLibrary #[] (some cause) (some libOwner))
+      let g :=
+        if g.pending != .none then
+          g.chainWork (.finishSearchAfterPlace p none .graveyard after shufflesLibrary #[] (some cause) (some libOwner))
+        else
+          g.finishSearchAfterPlace p none .graveyard after shufflesLibrary #[] (some cause) (some libOwner)
+      .ok g.finishResolutionChoice
     | _ => .error "Choose hand (0) or graveyard (1)"
   | .drawUpTo maxCards remaining cause prompt =>
     let amt? : Option Nat :=
@@ -917,12 +917,21 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
       if n > maxCards then .error s!"You may draw at most {maxCards} card(s)"
       else
         let g := if n > 0 then g.draw p n (cause := some cause) else g
-        let livingRem := remaining.filter g.stillInGame
-        match livingRem[0]? with
-        | some nextP =>
-          .ok (g.change (.pending (.resolutionChoice nextP
-            (.chooseOption (.drawUpTo maxCards (livingRem.extract 1 livingRem.size) cause prompt)))))
-        | none => .ok g.finishResolutionChoice
+        if g.over then
+          .ok g.finishResolutionChoice
+        else
+          let livingRem := remaining.filter g.stillInGame
+          if g.drawPaused || g.pending != .none then
+            let g :=
+              if livingRem.isEmpty then g
+              else g.chainWork (.finishPostStep (.continueDrawUpTo maxCards livingRem cause prompt))
+            .ok g.finishResolutionChoice
+          else
+            match livingRem[0]? with
+            | some nextP =>
+              .ok (g.change (.pending (.resolutionChoice nextP
+                (.chooseOption (.drawUpTo maxCards (livingRem.extract 1 livingRem.size) cause prompt)))))
+            | none => .ok g.finishResolutionChoice
   | .optionalBehold quality =>
     let chosenYes? : Option Bool :=
       match answer with

@@ -76,6 +76,8 @@ import Mtg.Engine.Tests.Events.Part28l
 import Mtg.Engine.Tests.Events.Part28m
 import Mtg.Engine.Tests.Events.Part28n
 import Mtg.Engine.Tests.Events.Part28o
+import Mtg.Engine.Tests.Events.Part28p
+import Mtg.Engine.Tests.Events.Part28q
 
 /-!
 # Game events
