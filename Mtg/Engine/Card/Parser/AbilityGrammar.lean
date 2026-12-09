@@ -73,10 +73,15 @@ private def conjoinCond? (prev? : Option Condition) (next : Condition) : Option 
     if prev == next then some prev
     else
       let flat (c : Condition) : Array Condition :=
-        match c with | .all cs => cs | other => #[other]
+        match c with
+        | .all #[.exists .this, .forAll .this (.hasDesignation .solved)] => #[c]
+        | .all cs => cs
+        | other => #[other]
       let merged := (flat prev).foldl (fun acc c => if acc.contains c then acc else acc.push c) #[]
       let merged := (flat next).foldl (fun acc c => if acc.contains c then acc else acc.push c) merged
-      Condition.andAll merged
+      if h0 : merged.size = 0 then none
+      else if h1 : merged.size = 1 then some (merged[0]'(by omega))
+      else some (.all merged)
 
 private def exactActRestrMap : Std.HashMap String (ActRestrictions → ActRestrictions) :=
   Std.HashMap.ofList [
@@ -307,6 +312,10 @@ partial def parseActivatedAbilityComp (raw : String) (cardName : String := "") :
           let pred : ObjectPred :=
             if isPlain then eqFilter
             else .all #[eqFilter, .hasType .creature, .controlledBy .you]
+          let eqCond? :=
+            if lbl? == some .solved then
+              conjoinCond? restr.condition? (Condition.thisMatches (.hasDesignation .solved))
+            else restr.condition?
           return some {
             cost := eqCost
             effect := {
@@ -314,6 +323,7 @@ partial def parseActivatedAbilityComp (raw : String) (cardName : String := "") :
               body := .permanent (.attach .this (.target 0))
             }
             timing := .sorcery
+            condition? := eqCond?
             costReductions := restr.costReductions
             tag? := some (.equip extraPred?)
           }
@@ -414,6 +424,9 @@ partial def parseActivatedAbilityComp (raw : String) (cardName : String := "") :
     tag? := some .boast
     if turnLimit?.isNone then turnLimit? := some 1
     condition? := conjoinCond? condition? ActivatedAbility.condSourceAttackedThisTurn
+  | some .solved =>
+    -- CR 702.169d / 720.3c: "Solved — [Activated]" means "[Activated]. Activate only if this Case is solved."
+    condition? := conjoinCond? condition? (Condition.thisMatches (.hasDesignation .solved))
   | _ => pure ()
 
   return some {
@@ -506,6 +519,12 @@ partial def parseTriggeredAbilityComp (raw : String) (cardName : String := "") :
       if !zones.contains .command then zones := zones.push .command
     | some .infinity =>
       pat := .whenCond pat (Condition.thisMatches (.hasDesignation .harnessed))
+    | some .solved =>
+      -- CR 702.169c / 720.3c: "Solved — [Triggered]" means "[Triggered]. This ability triggers only if this Case is solved."
+      let solvedCond := Condition.thisMatches (.hasDesignation .solved)
+      match pat with
+      | .whenCond _ c => if c != solvedCond then pat := .whenCond pat solvedCond
+      | _ => pat := .whenCond pat solvedCond
     | some (.anchor name) =>
       let anchorCond := Condition.exists (.filter .this (.chosenAnchorIs name))
       eff := { eff with body := .ifCond anchorCond eff.body .noop }

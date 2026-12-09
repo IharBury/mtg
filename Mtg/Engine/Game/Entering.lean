@@ -566,22 +566,25 @@ def queueStateTriggers (g : Game) : Game := Id.run do
       if g.stillInGame ctrl then
         let env : EvalEnv := { controller := ctrl, sourceId := some o.id }
         for ab in g.triggeredAbilities o do
-          match ab.pattern with
-          | .stateCondition cond =>
-            let alreadyOnStack := g.stack.any fun se =>
-              (g.findObject? se.objectId).any fun so =>
-                so.sourceId == some o.id && so.triggeredAbility == some ab
-            let alreadyWaiting := g.waitingTriggers.any fun wt =>
-              wt.source.id == o.id && wt.ability == ab
-            if !alreadyOnStack && !alreadyWaiting && EvalExpr.evalCondition g env cond then
-              let wt : WaitingTrigger := {
-                controller := ctrl
-                source := o
-                ability := ab
-                pattern := ab.pattern
-              }
-              g := g.change (.waitingTriggers (g.waitingTriggers.push wt))
-          | _ => pure ()
+          for (atomicPat, whenConds) in ab.pattern.flattenDisjuncts do
+            match atomicPat with
+            | .stateCondition cond =>
+              let alreadyOnStack := g.stack.any fun se =>
+                (g.findObject? se.objectId).any fun so =>
+                  so.sourceId == some o.id && so.triggeredAbility == some ab
+              let alreadyWaiting := g.waitingTriggers.any fun wt =>
+                wt.source.id == o.id && wt.ability == ab
+              if !alreadyOnStack && !alreadyWaiting &&
+                  whenConds.all (EvalExpr.evalCondition g env) &&
+                  EvalExpr.evalCondition g env cond then
+                let wt : WaitingTrigger := {
+                  controller := ctrl
+                  source := o
+                  ability := ab
+                  pattern := atomicPat
+                }
+                g := g.change (.waitingTriggers (g.waitingTriggers.push wt))
+            | _ => pure ()
   return g
 
 /-- Trampoline step for `ControlDriver.receivePriority` (CR 117.3 / 603.3b /

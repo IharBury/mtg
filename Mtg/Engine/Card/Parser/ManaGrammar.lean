@@ -645,6 +645,24 @@ def parseManaAbilityLine (raw : String) (cardName : String := "") : Option Activ
   let mut turnLimit? : Option Nat := none
   let mut condition? : Option Condition := none
 
+  let conjoinManaCond (prev? : Option Condition) (next : Condition) : Option Condition :=
+    match prev? with
+    | none => some next
+    | some prev =>
+      if prev == next then some prev
+      else
+        let flat (c : Condition) : Array Condition :=
+          match c with
+          | .all #[.exists .this, .forAll .this (.hasDesignation .solved)] => #[c]
+          | .all cs => cs
+          | other => #[other]
+        let merged := (flat prev).foldl (fun acc c => if acc.contains c then acc else acc.push c) #[]
+        let merged := (flat next).foldl (fun acc c => if acc.contains c then acc else acc.push c) merged
+        if h0 : merged.size = 0 then none
+        else if h1 : merged.size = 1 then some (merged[0]'(by omega))
+        else some (.all merged)
+
+  let mut isSolved := false
   if let some rest := (dropPrefixCI? costStr "exhaust — ").orElse
       (fun _ => dropPrefixCI? costStr "exhaust—") then
     costStr := rest; tag? := some .exhaust; lifetimeLimit? := some 1
@@ -652,6 +670,10 @@ def parseManaAbilityLine (raw : String) (cardName : String := "") : Option Activ
       (fun _ => dropPrefixCI? costStr "boast—") then
     costStr := rest; tag? := some .boast; turnLimit? := some 1
     condition? := some ActivatedAbility.condSourceAttackedThisTurn
+  else if let some rest := (dropPrefixCI? costStr "solved — ").orElse
+      (fun _ => dropPrefixCI? costStr "solved—") then
+    costStr := rest
+    isSolved := true
 
   let costStrNorm := replaceCardNameOutsideQuotes costStr cardName "this permanent"
   let some cost := parseCostSpec costStrNorm | return none
@@ -668,7 +690,7 @@ def parseManaAbilityLine (raw : String) (cardName : String := "") : Option Activ
     let sSl := LowerSlice.of sent
     match sSl.low with
     | "activate only as a sorcery" => timing := .sorcery
-    | "activate only during your turn" => condition? := Condition.andOpt condition? (some .isYourTurn)
+    | "activate only during your turn" => condition? := conjoinManaCond condition? .isYourTurn
     | "activate only once each turn" => turnLimit? := some 1
     | "activate only once" => lifetimeLimit? := some 1
     | "activate only from your graveyard" => activeZones := #[.graveyard]
@@ -685,10 +707,13 @@ def parseManaAbilityLine (raw : String) (cardName : String := "") : Option Activ
       else if let some condStr := sSl.dropPrefixLow? "activate only if " then
         let condStrNorm := replaceCardNameOutsideQuotes condStr cardName "this permanent"
         match parseCondition condStrNorm with
-        | some c => condition? := Condition.andOpt condition? (some c)
+        | some c => condition? := conjoinManaCond condition? c
         | none => return none
       else
         manaSents := manaSents.push sent
+
+  if isSolved then
+    condition? := conjoinManaCond condition? (Condition.thisMatches (.hasDesignation .solved))
 
   let some mp := parseManaProductionSpec manaSents cardName | return none
   return some {

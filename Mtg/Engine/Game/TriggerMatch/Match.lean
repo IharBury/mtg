@@ -541,18 +541,17 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
             controller := some dt.controller, zone := .command }
         let ab : TriggeredAbility :=
           TriggeredAbility.mkTrigger pat eff (grouping := grp) (interveningIf? := intIf?)
-        let isTapForManaDelayed : Bool :=
-          ab.isManaAbility &&
-            (match pat with
-             | .activateAbility _ _ (.tappedForMana _) _ => true
-             | .activateAbility _ _ .manaAbility _ => true
-             | _ => false)
-        if !isTapForManaDelayed then
         let disjuncts := pat.flattenDisjuncts
         let isMultiDisj := disjuncts.size > 1
         let mut st : TriggerDedupState := {}
         for (atomicPat, whenConds) in disjuncts do
-          if (!oneShot || !st.firedOnce) && patternCouldMatchMask mask atomicPat then
+          let isTapForManaAtomic : Bool :=
+            ab.isManaAbility &&
+              (match atomicPat with
+               | .activateAbility _ _ (.tappedForMana _) _ => true
+               | .activateAbility _ _ .manaAbility _ => true
+               | _ => false)
+          if !isTapForManaAtomic && (!oneShot || !st.firedOnce) && patternCouldMatchMask mask atomicPat then
             let board : Game := if atomicPat.usesLookBack then pre else post
             let src : GameObject :=
               (dt.source.bind fun o =>

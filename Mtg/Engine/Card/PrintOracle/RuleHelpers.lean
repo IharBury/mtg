@@ -1315,6 +1315,28 @@ def printRuleMod (ctx : PrintCtx) (targets : TargetSpec)
     (dur? : Option DurationExpr := none) (r : RuleModification) (anaphor0 : Array Nat := #[]) : String :=
   String.intercalate ". " (r.flatten.toList.map (printRuleModOne ctx targets dur? anaphor0 false))
 
+def solvedCondition : Condition :=
+  Condition.thisMatches (.hasDesignation .solved)
+
+/-- Peel a top-level `Condition.thisMatches (.hasDesignation .solved)` conjunct
+from `cond?` for canonical CR 702.169 `"Solved — ..."` rendering. -/
+def peelSolvedCond : Option Condition → Bool × Option Condition
+  | none => (false, none)
+  | some c =>
+    if c == solvedCondition then (true, none)
+    else
+      match c with
+      | .all cs =>
+        if cs.contains solvedCondition then
+          let rest := cs.filter (· != solvedCondition)
+          let rest? :=
+            if h0 : rest.size = 0 then none
+            else if h1 : rest.size = 1 then some (rest[0]'(by omega))
+            else some (.all rest)
+          (true, rest?)
+        else (false, some c)
+      | _ => (false, some c)
+
 def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModification)
     (targets : TargetSpec := .none) (anaphor0 : Array Nat := #[]) : String :=
   let flat := rule.flatten
@@ -1359,35 +1381,39 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
     | some s => s
     | none =>
       String.intercalate " " (flat.toList.map (printRuleModOne ctx targets none anaphor0 true))
-  match cond? with
-  | none => body
-  | some .isYourTurn =>
-    if body == "Your opponents can't cast spells." then
-      "Your opponents can't cast spells during your turn."
-    else s!"During your turn, {lowerFirstAscii body}"
-  | some (.all #[.isYourTurn, .any #[.duringPhase .precombatMain, .duringPhase .postcombatMain]]) =>
-    s!"During your main phase, {lowerFirstAscii body}"
-  | some (.exists (.filter .this (.chosenAnchorIs anchor))) =>
-    s!"{anchor} — {body}"
-  | some (.all #[.exists .this, .forAll .this (.hasDesignation .solved)]) =>
-    s!"Solved — {body}"
-  | some c =>
-    match rule with
-    | .play (.castAsThoughFlash _ _ true _ _) =>
-      s!"You may cast this spell as though it had flash if {renderConditionClause ctx c}."
-    | .combat (.cantBeBlocked .self) =>
-      match c with
-      | .forAll .this (.stat .power .le (.const n) false) =>
-        s!"This creature can't be blocked if its power is {n} or less."
+  let (isSolved, restCond?) := peelSolvedCond cond?
+  let rendered :=
+    match restCond? with
+    | none => body
+    | some .isYourTurn =>
+      if body == "Your opponents can't cast spells." then
+        "Your opponents can't cast spells during your turn."
+      else s!"During your turn, {lowerFirstAscii body}"
+    | some (.all #[.isYourTurn, .any #[.duringPhase .precombatMain, .duringPhase .postcombatMain]]) =>
+      s!"During your main phase, {lowerFirstAscii body}"
+    | some (.exists (.filter .this (.chosenAnchorIs anchor))) =>
+      s!"{anchor} — {body}"
+    | some c =>
+      match rule with
+      | .play (.castAsThoughFlash _ _ true _ _) =>
+        s!"You may cast this spell as though it had flash if {renderConditionClause ctx c}."
+      | .combat (.cantBeBlocked .self) =>
+        match c with
+        | .forAll .this (.stat .power .le (.const n) false) =>
+          s!"This creature can't be blocked if its power is {n} or less."
+        | _ => s!"As long as {renderConditionClause ctx c}, {lowerFirstAscii body}"
       | _ => s!"As long as {renderConditionClause ctx c}, {lowerFirstAscii body}"
-    | _ => s!"As long as {renderConditionClause ctx c}, {lowerFirstAscii body}"
+  if isSolved then s!"Solved — {rendered}" else rendered
 
 @[noinline] private def wrapCostModCond (ctx : PrintCtx) (cond? : Option Condition)
     (base : String) : String :=
-  match cond? with
-  | none => base
-  | some .isYourTurn => s!"During your turn, {lowerFirstAscii base}"
-  | some c => s!"As long as {renderConditionClause ctx c}, {lowerFirstAscii base}"
+  let (isSolved, restCond?) := peelSolvedCond cond?
+  let rendered :=
+    match restCond? with
+    | none => base
+    | some .isYourTurn => s!"During your turn, {lowerFirstAscii base}"
+    | some c => s!"As long as {renderConditionClause ctx c}, {lowerFirstAscii base}"
+  if isSolved then s!"Solved — {rendered}" else rendered
 
 @[noinline] private def renderThisSpellCostMod (ctx : PrintCtx) (cond? : Option Condition)
     (mod : CostModification) : String :=
@@ -1530,10 +1556,7 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
   | some (.equip _), some (.sameAs .this), none, false, .reduceGeneric (.const n) =>
     wrapCostModCond ctx cond? s!"Equip abilities you activate that target this creature cost \{{n.toNat}} less to activate."
   | some (.equip _), none, some 1, false, .alternativeFree =>
-    let prefixS := match cond? with
-      | some c => s!"As long as {renderConditionClause ctx c}, "
-      | none => ""
-    s!"{prefixS}you may pay \{0} rather than pay the equip cost of the first equip ability you activate each turn."
+    wrapCostModCond ctx cond? "You may pay {0} rather than pay the equip cost of the first equip ability you activate each turn."
   | some .powerUp, none, some 1, true, .alternativeFree =>
     wrapCostModCond ctx cond? "You may pay {0} rather than pay the power-up cost of the first power-up ability you activate during each of your turns."
   | some .powerUp, none, none, false, .reduceGeneric (.const n) =>
