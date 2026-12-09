@@ -1,0 +1,67 @@
+# Comprehensive Rules Support — Section 9: Casual Variants (CR 900–905)
+
+Rule-by-rule support audit for **Section 9: Casual Variants** of the *Magic: The Gathering* Comprehensive Rules **effective 6 November 2026** (pinned in [`Rules.effectiveDate`](../../Mtg/Engine/Rules.lean)).
+
+See [`comprehensive-rules.md`](../comprehensive-rules.md) for the support-status legend, full section index, and cross-cutting gap summary.
+
+---
+
+## 900. General
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **900.1–900.2** | Introductory rules for casual variants | **N/A** | Scope/definitions framing CR 901–905. | — |
+
+---
+
+## 901. Planechase
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **901.1–901.15** | Planar deck, command-zone face-up plane, planar controller, planar die & `{CHAOS}`, planeswalking, phenomena | **AST / Reserved** | `CardType.plane`, `CardType.phenomenon`, `SubtypeCategory.planar` / `planarTypes`, and leading `{CHAOS}` stripping (`stripChaosSymbol`) exist in the card/parser layer. **Not supported at runtime**: no planar deck, planar controller, planar die, planeswalking, or chaos abilities (listed as a non-goal in [`architecture.md`](../architecture.md#non-goals-unmodeled-cr-subsystems)). | [`CardType.plane`](../../Mtg/Engine/TypeLine.lean), [`CardType.phenomenon`](../../Mtg/Engine/TypeLine.lean), [`planarTypes`](../../Mtg/Engine/TypeLine.lean), [`stripChaosSymbol`](../../Mtg/Engine/Card/OracleNorm.lean) |
+
+---
+
+## 902. Vanguard
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **902.1–902.7** | Vanguard command-zone cards, hand and life modifiers | **AST / Reserved** | `CardType.vanguard`, `CardDef.handModifier`, `CardDef.lifeModifier`, `CardDef.isVanguard`, and frame parsing (`detachHandLife`) exist. **Not supported at runtime**: `Start.materializeSeat` never loads Vanguard cards or applies their hand/life modifiers. | [`CardType.vanguard`](../../Mtg/Engine/TypeLine.lean), [`CardDef.isVanguard`](../../Mtg/Engine/Card/CardDef.lean), [`detachHandLife`](../../Mtg/Engine/Card/Parser/FrameSplit.lean) |
+
+---
+
+## 903. Commander
+
+> [!IMPORTANT]
+> Commander **deck construction validation** (`validateCommanderDeck`), **color identity** (`cardFullColorIdentity`), and **card-level commander queries** (`isCommander`, `commanderColorIdentity`, *Command Tower* / *Arcane Signet* / *Path of Ancestry* / Eminence triggers) are implemented, **but core runtime Commander gameplay rules** (40 starting life, casting commanders from `.command`, `{2}` commander tax, command-zone return SBA/replacement, and 21 commander combat damage) are **not yet implemented**.
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **903.1–903.2** | Commander overview & 2-player/multiplayer FFA setup | **Partial** | `Seat` carries `commanders`, `hasCommander`, `commanderColorIdentity`, and `commanderCreatureTypes`. **Gap**: `Format` (`Deck.lean`) has only `.constructed` and `.limited`, with no `.commander` mode flag on `StartConfig`. | [`Format`](../../Mtg/Engine/Deck.lean), [`Seat`](../../Mtg/Engine/Game/Player.lean), [`StartConfig`](../../Mtg/Engine/Game/Player.lean) |
+| **903.3** (903.3a–e) | Commander eligibility, Partner, persistent commander-ness across zones | **Partial** | `isEligibleCommander` accepts legendary creatures and `CardDef.canBeCommander` (903.3a); bare `Partner` pairs two commanders in `validateCommanderDeck`; runtime `GameObject.isCommander` / `EventObject.isCommander` persist across zone changes, stay `false` on spell copies, and back `ObjectPred.isCommander`, `condControlCommander`, `ManaObjectPred.isCommander`, and *Path of Ancestry*. **Gaps**: (1) Nov 2026 CR 903.3 eligibility for legendary Vehicles and legendary Spacecraft with P/T boxes is not checked in `isEligibleCommander`; (2) Partner variants (`Partner with`, `Friends forever`, `Choose a Background`, `Doctor's companion`, `Character select`) are unmodeled; (3) meld/merge commander tracking (903.3b–c) is unmodeled. | [`isEligibleCommander`](../../Mtg/Engine/Deck.lean), [`CardDef.canBeCommander`](../../Mtg/Engine/Card/CardDef.lean), [`GameObject.isCommander`](../../Mtg/Engine/Game/Object.lean), [`EvalExprViews.lean`](../../Mtg/Engine/Game/Layers/EvalExprViews.lean) |
+| **903.4** (903.4a–f) | Color identity (mana cost, indicator, rules text, DFC faces, sub-faces, basic lands; ignoring reminder text) | **Partial** | `cardFullColorIdentity` / `faceFullColorIdentity` / `commanderColorIdentity` cover mana cost, color indicator, rules-text mana symbols, basic land types, Adventure/Prepare sub-faces, and both DFC faces (excluding stripped reminder text); runtime `Player.commanderColorIdentity` powers `ManaPoolPalette.commanderColorIdentity` and `ColorRef.commanderIdentity`. **Gaps**: (1) when `Seat.commanderColorIdentity` is omitted, `Start.materializeSeat` falls back to `CardDef.colorIdentity` (which omits rules-text mana symbols); (2) color-defining CDAs are not folded into `faceColorIdentity`. | [`cardFullColorIdentity`](../../Mtg/Engine/Deck.lean), [`commanderColorIdentity`](../../Mtg/Engine/Deck.lean), [`CardDef.colorIdentity`](../../Mtg/Engine/Card/CardDef.lean), [`Start.materializeSeat`](../../Mtg/Engine/Game/Start.lean) |
+| **903.5** (903.5a–f) | 100-card singleton deck construction & color-identity limits | **Partial** | Standalone `validateCommanderDeck` / `CommanderDeckValid` validate exact 100-card size (relaxed by MBC `RulebreakerSpec.noMaxDeckSize`), singleton across commanders + main deck (exempting basic lands and `deckLimitOverride`), full color identity, and basic land subtypes. **Gaps**: `Start.materializeSeat` never invokes `validateCommanderDeck` (it calls `validateDeck` for `.constructed`/`.limited`); non-traditional card types (903.5e) and zero-sideboard rules (903.5f) are not rejected. | [`validateCommanderDeck`](../../Mtg/Engine/Deck.lean), [`CommanderDeckValid`](../../Mtg/Engine/Deck.lean), [`Proofs/Deck.lean`](../../Mtg/Engine/Proofs/Deck.lean), [`Start.materializeSeat`](../../Mtg/Engine/Game/Start.lean) |
+| **903.6** | Commanders start face up in the command zone | **Partial** | `Start.materializeSeat` places `Seat.commanders` into `Zone.command` with `isCommander := true` without invoking `validateCommanderDeck`. | [`Start.materializeSeat`](../../Mtg/Engine/Game/Start.lean), [`allocObject`](../../Mtg/Engine/Game/Allocation.lean) |
+| **903.7** | Starting life total of 40 | **Not supported** | `Start.materializeSeat` hardcodes 20 solo / `15 * teamSize` team life and never sets 40 life for Commander. | [`Start.materializeSeat`](../../Mtg/Engine/Game/Start.lean) |
+| **903.8** | Casting commander from command zone & `{2}` commander tax | **Not supported** | `PlayerMetric.commanderCastCount` counts prior command-zone commander casts for cards that query it, **but** `Game.mayPlay` / `mayPlayLand` do not allow casting/playing from `.command`, and `Game.playManaCost` does not add `{2}` per prior cast. | [`Timing.lean`](../../Mtg/Engine/Game/Timing.lean), [`Costs.lean`](../../Mtg/Engine/Game/Costs.lean), [`Layers/EvalExprViews.lean`](../../Mtg/Engine/Game/Layers/EvalExprViews.lean) |
+| **903.9** (903.9a–c) | Returning commander to command zone (SBA from graveyard/exile; replacement from hand/library) | **Not supported** | Neither the CR 903.9a / 704.6d SBA nor the CR 903.9b replacement exists in `StateBasedActions.lean` or `Movement.lean`. | — |
+| **903.10** (903.10a) | 21 combat damage from the same commander loss SBA | **Not supported** | No per-commander combat-damage tracker or CR 704.6c SBA exists. | — |
+| **903.11** (903.11a) | Outside-the-game / wish restriction in Commander | **Not supported** | Sideboard / wish effects are not restricted in Commander games. | — |
+| **903.12** (903.12a–h) | Brawl option | **Partial** | **903.12g Supported**: `StartConfig.brawl` → `CoreGameState.brawl` enables `Game.freeFirstMulligan` in 2-player and multiplayer Brawl. **Not supported (903.12a–f, h)**: no Standard legality check, no planeswalker-as-commander eligibility, no 60-card Brawl deck validation, no colorless-commander basic-land exception, no 25/30 starting life totals, and missing CR 903.8–903.9 runtime rules. | [`StartConfig.brawl`](../../Mtg/Engine/Game/Player.lean), [`CoreGameState.brawl`](../../Mtg/Engine/Game/State/Core.lean), [`Game.freeFirstMulligan`](../../Mtg/Engine/Game/Mulligans.lean) |
+| **903.13** (903.13a–g) | Commander Draft option | **Not supported** | No draft/limited Commander pack or deck rules exist. | — |
+
+---
+
+## 904. Archenemy
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **904.1–904.13** | Archenemy 1vN variant, 40 starting life, scheme deck, precombat-main schemes, ongoing schemes | **AST / Reserved** | Only `CardType.scheme` and `Supertype.ongoing` exist in `TypeLine.lean`; zero runtime Archenemy support (listed as a non-goal in [`architecture.md`](../architecture.md#non-goals-unmodeled-cr-subsystems)). | [`CardType.scheme`](../../Mtg/Engine/TypeLine.lean), [`Supertype.ongoing`](../../Mtg/Engine/TypeLine.lean) |
+
+---
+
+## 905. Conspiracy Draft
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **905.1–905.6** | Conspiracy Draft cards, command-zone conspiracies, hidden agenda | **AST / Reserved** | Only `CardType.conspiracy` exists in `TypeLine.lean`; zero runtime Conspiracy Draft support. | [`CardType.conspiracy`](../../Mtg/Engine/TypeLine.lean) |

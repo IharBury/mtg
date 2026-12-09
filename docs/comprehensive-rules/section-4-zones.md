@@ -1,0 +1,88 @@
+# Comprehensive Rules Support — Section 4: Zones (CR 400–408)
+
+Rule-by-rule support audit for **Section 4: Zones** of the *Magic: The Gathering* Comprehensive Rules **effective 6 November 2026** (pinned in [`Rules.effectiveDate`](../../Mtg/Engine/Rules.lean)).
+
+See [`comprehensive-rules.md`](../comprehensive-rules.md) for the support-status legend, full section index, and cross-cutting gap summary.
+
+---
+
+## 400. General
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **400.1–400.2** | Standard zones, shared vs. player-owned, public vs. hidden | **Supported** | `Zone` and `ZoneKind` model library, hand, battlefield, graveyard, stack, exile, command, ante, and outside-the-game, with `isPublic`, `isHidden`, `isOwned`, `owner?`, per-player arrays, and `StateIndex` zone caches. | [`Zone`](../../Mtg/Engine/Zone.lean), [`ZoneKind`](../../Mtg/Engine/Card/Primitives.lean), [`StateIndex`](../../Mtg/Engine/Game/State/Index.lean) |
+| **400.3** | Cards only enter their owner's library, graveyard, or hand | **Partial** | Standard helpers (`moveToOwnerGraveyard`, `moveOneObject` for `.graveyard`) pass `o.owner`, **but** neither `Game.move` nor `Game.applyZoneMovedEvent` centrally clamps owned destinations to `o.owner` (so `moveOneObject` for `.hand`/`.library` relies on caller-resolved `toWho`). | [`Game.move`](../../Mtg/Engine/Game/Movement.lean), [`Game.applyZoneMovedEvent`](../../Mtg/Engine/Game/State/ZoneReducers.lean), [`Game.moveOneObject`](../../Mtg/Engine/Game/Interpreter/MoveZoneHelpers.lean) |
+| **400.4** (400.4a–b) | Zone-entry prohibitions for certain card types | **Partial** | Instant/sorcery tokens and DFCs are blocked from entering the battlefield (400.4b); nontraditional command-zone cards (400.4a) are unmodeled, and single-faced instant/sorcery entry shares the CR 304.4 boundary gap. | [`EtbReplacementResult.stayInOriginInstantOrSorceryDfc`](../../Mtg/Engine/Game/EtbReplacements.lean), [`Game.resolveTokenPrinted?`](../../Mtg/Engine/Game/Tokens.lean) |
+| **400.5–400.6** | Ordered zones; zone-change event determination & replacements | **Supported** | Library, graveyard, and stack preserve exact order (`Player.library`, `Player.graveyard`, `Game.stack`); `replaceZoneMove` and `applyEtbReplacements` run CR 614–616 replacements before recording `ZoneEvent.moved`. | [`Game.insertIntoZoneList`](../../Mtg/Engine/Game/State/Core.lean), [`Game.replaceZoneMove`](../../Mtg/Engine/Game/Movement.lean), [`Game.applyEtbReplacements`](../../Mtg/Engine/Game/EtbReplacements.lean) |
+| **400.7** (400.7a–m) | New object identity on zone change and exceptions | **Partial** | `Game.move` allocates a fresh `ObjectId`, bumps `timestamp`, resets `Status`, and expires leaving-zone effects. **Supported exceptions**: spell-to-permanent effects/abilities/history (`stackSpellIdOf`, `chosenXOf?`, `wasCast`, `manaUnitsSpentOn`, 400.7a–d), single-hop zone-change followers (`followMovedToZone?`, `followMovedWithOrigin?`, `followMilledPublic?`, 400.7e–f, 400.7j), granted cast/play permissions (`hasFlashbackPermission`, `exilePlayPermissions`, 400.7g–i), linked exile (`linkedExile`), and perpetual/commander persistence (`remapPerpetualEffects`, `isCommander`). **Not supported**: Madness exile tracking (400.7k) and Sticker retention (400.7m). | [`Game.move`](../../Mtg/Engine/Game/Movement.lean), [`Game.followMoved`](../../Mtg/Engine/Game/State/ZoneReducers.lean), [`Game.followMovedToZone?`](../../Mtg/Engine/Game/State/ZoneReducers.lean), [`Game.followMilledPublic?`](../../Mtg/Engine/Game/State/ZoneReducers.lean), [`Game.remapPerpetualEffects`](../../Mtg/Engine/Game/State/ZoneReducers.lean), [`GameEvent.stackSpellIdOf`](../../Mtg/Engine/Game/Event/CastQueries.lean), [`Game.lastKnownBefore?`](../../Mtg/Engine/Game/Layers/LkiHelpers.lean) |
+| **400.8** | Exiling an already-exiled card creates a new object | **Partial** | `Game.move` mints a new `ObjectId` when called with `dest == old.zone` (supporting re-exiling), though individual callers such as `moveOneObject .exile` guard against same-zone moves depending on context. | [`Game.move`](../../Mtg/Engine/Game/Movement.lean), [`Game.moveOneObject`](../../Mtg/Engine/Game/Interpreter/MoveZoneHelpers.lean) |
+| **400.9–400.10** | Command-zone face-down turn and command-zone re-entry | **Not supported** | Conspiracy face-down command-zone actions and command-zone re-entry are unmodeled. | — |
+| **400.11** (400.11a–c) | Outside the game & sideboards | **Supported** | Sideboard cards live in `Zone.outside p` (`Player.sideboard`, `Game.materializeSideboard`) so wish effects can access them while keeping them outside gameplay zones. | [`Zone.outside`](../../Mtg/Engine/Zone.lean), [`Game.materializeSideboard`](../../Mtg/Engine/Game/ResolutionHelpers.lean), [`Game.outsideCards`](../../Mtg/Engine/Game/ResolutionHelpers.lean) |
+| **400.12** | Operations on all objects in a zone | **Supported** | `ObjectExpr.inZones` and zone-wide move/shuffle instructions act on all objects currently in the named zone. | [`ObjectExpr.inZones`](../../Mtg/Engine/Card/Expr.lean), [`Interpreter/MoveZone.lean`](../../Mtg/Engine/Game/Interpreter/MoveZone.lean) |
+
+---
+
+## 401. Library
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **401.1–401.7** | Hidden ordered deck, top/bottom/Nth placement, shuffling, top-card visibility & casting from top | **Supported** | `Player.library : Array ObjectId` (back = top), `LibraryPosition` (`.top`, `.bottom`, `.fromTop` clamping to bottom per 401.7, `.shuffledIn`), `drawOneCard`, `shuffleLibrary`, `LibrarySearch.lean`, and `canLookAtLibraryTop` / `mayPlayFromLibraryTop` (respecting `castingFromTop` so the next top card stays hidden mid-cast per 401.5). | [`Player.library`](../../Mtg/Engine/Game/Player.lean), [`LibraryPosition`](../../Mtg/Engine/Card/Primitives.lean), [`Game.insertIntoZoneList`](../../Mtg/Engine/Game/State/Core.lean), [`Library.lean`](../../Mtg/Engine/Game/Library.lean), [`LibrarySearch.lean`](../../Mtg/Engine/Game/LibrarySearch.lean), [`Game.canLookAtLibraryTop`](../../Mtg/Engine/Game/Timing.lean) |
+
+---
+
+## 402. Hand
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **402.1, 402.3** | Hidden player hand; looking at / playing from opponent's hand | **Supported** | `Player.hand : Array ObjectId`, visible-mode hand hiding (`Demo/Render.lean`), hand reveals (`execMoveZoneRevealChoice`), and play-from-opponent's-hand permissions (`mayPlayFromOtherHand`, `mayPlayLandFromOtherHand`). | [`Player.hand`](../../Mtg/Engine/Game/Player.lean), [`Game.mayPlayFromOtherHand`](../../Mtg/Engine/Game/Timing.lean), [`Mtg/Demo/Render.lean`](../../Mtg/Demo/Render.lean) |
+| **402.2** | Maximum hand size (default 7, continuous modifiers, no maximum) | **Partial** | `Player.maxHandSize := some 7` and timestamp-ordered `Game.effectiveMaxHandSize` (including `none` for no maximum) work. **Gaps**: (1) `discardToMaxHandSize` auto-discards from the back of the hand instead of letting the active player choose cards (see CR 514.1); (2) `effectiveMaxHandSize` scans `g.battlefield` and `g.activeEffects`, omitting command-zone emblems. | [`Player.maxHandSize`](../../Mtg/Engine/Game/Player.lean), [`Game.effectiveMaxHandSize`](../../Mtg/Engine/Game/Pumps.lean), [`Game.discardToMaxHandSize`](../../Mtg/Engine/Game/Turns.lean) |
+
+---
+
+## 403. Battlefield
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **403.1–403.5** | Shared public permanent zone, controller, re-entry identity, non-permanent exclusion | **Supported** | `Zone.battlefield` indexed via `StateIndex.battlefieldIds`, separating phased-in (`isOnBattlefield`) from phased-out (`isBattlefieldObject`) permanents, Layer 2 control, ETB replacements, and new `ObjectId` on re-entry. *(See CR 304.4 / 307.4 for the single-faced non-permanent `putOntoBattlefield` edge note.)* | [`Zone.battlefield`](../../Mtg/Engine/Zone.lean), [`StateIndex.battlefieldIds`](../../Mtg/Engine/Game/State/Index.lean), [`GameObject.isOnBattlefield`](../../Mtg/Engine/Game/Object.lean), [`Game.putOntoBattlefield`](../../Mtg/Engine/Game/Movement.lean) |
+
+---
+
+## 404. Graveyard
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **404.1–404.2** | Public ordered discard/death pile, graveyard targeting, casting, and graveyard abilities | **Supported** | `Player.graveyard : Array ObjectId` preserves insertion order; supports graveyard targeting, graveyard casting (Flashback, Escape, Mayhem, Beam me up), graveyard-active activations (Unearth), and graveyard Layer 6 statics (`isGraveyardActiveL6Static`). | [`Player.graveyard`](../../Mtg/Engine/Game/Player.lean), [`Game.moveToOwnerGraveyard`](../../Mtg/Engine/Game/Movement.lean), [`Game.legalGraveyardCardTargets`](../../Mtg/Engine/Game/Targeting.lean), [`Game.mayPlayFromGraveyard`](../../Mtg/Engine/Game/Timing.lean), [`isGraveyardActiveL6Static`](../../Mtg/Engine/Game/Layers/Layer6.lean) |
+| **404.3** | Owner chooses order when multiple cards enter graveyard simultaneously | **Not supported** | `moveSimultaneousToGraveyard` inserts simultaneous cards in deterministic array order without prompting the owner for relative graveyard ordering. | [`Game.moveSimultaneousToGraveyard`](../../Mtg/Engine/Game/Movement.lean) |
+
+---
+
+## 405. Stack
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **405.1–405.6** | Shared LIFO zone for spells and abilities; special actions and mana abilities bypass stack | **Supported** | `Zone.stack` / `Game.stack : Array StackEntry` resolves LIFO from `stack.back?`; stores spells, spell copies, activated/triggered/delayed/reflexive abilities; special actions and CR 605 mana abilities resolve without using the stack. | [`Zone.stack`](../../Mtg/Engine/Zone.lean), [`StackEntry`](../../Mtg/Engine/Game/Stack.lean), [`Game.resolveTopWith`](../../Mtg/Engine/Game/SpellResolution.lean), [`LandsAndMana.lean`](../../Mtg/Engine/Game/LandsAndMana.lean), [`ManaAbilities.lean`](../../Mtg/Engine/Game/ManaAbilities.lean) |
+
+---
+
+## 406. Exile
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **406.1–406.2, 406.4–406.8** | Shared public exile zone, counters on exiled cards, play permissions, linked exile | **Supported** | `Zone.exile` indexed via `StateIndex.exileIds`; supports counters on exiled cards (Suspend time, Dauthi void), exile play permissions (`PlayPermission`, Adventure, Prepare, Rebound, impulse casts), and CR 607/610.3 linked exile (`linkedExile`, `exiledBy`, `runLinkedExileBatch`). | [`Zone.exile`](../../Mtg/Engine/Zone.lean), [`StateIndex.exileIds`](../../Mtg/Engine/Game/State/Index.lean), [`PlayPermissions.lean`](../../Mtg/Engine/Game/Layers/PlayPermissions.lean), [`Game.runLinkedExileBatch`](../../Mtg/Engine/Game/Movement.lean) |
+| **406.3** | Face-down exiled cards & per-player viewing permissions | **Partial** | `Status.faceDown` is preserved in `.exile` without 2/2 creature masking (`isFaceDownMasked` applies only to `.battlefield`/`.stack`), supporting Hideaway and unmasked exile play permissions. **Gap**: no per-player viewing ACL records which specific players may look at a face-down exiled card. | [`Game.applyZoneMovedEvent`](../../Mtg/Engine/Game/State/ZoneReducers.lean), [`Game.isFaceDownMasked`](../../Mtg/Engine/Game/Layers/Layer13.lean), [`Game.actualPrintedManaCost?`](../../Mtg/Engine/Game/Layers/PlayPermissions.lean) |
+
+---
+
+## 407. Ante
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **407.1–407.4** | Ante zone and ownership-wager rules | **AST / Reserved** | `Zone.ante`, `ZoneKind.ante`, `StateIndex.anteIds`, and CR 800.4n leave-game preservation exist (`Targeting.lean` excludes `.ante`); no ante game setup or ante card mechanics exist. | [`Zone.ante`](../../Mtg/Engine/Zone.lean), [`StateIndex.anteIds`](../../Mtg/Engine/Game/State/Index.lean), [`objectLeavesTheGame`](../../Mtg/Engine/Game/Leaving/Permanent.lean) |
+
+---
+
+## 408. Command
+
+| Rule | Topic | Status | Support & Gaps | Related Code |
+| :--- | :--- | :--- | :--- | :--- |
+| **408.1–408.3** | Command zone for emblems, commanders, and variant cards | **Partial** | `Zone.command` / `StateIndex.commandIds` host emblems (static & triggered abilities work; see CR 114.4 for activation/replacement gaps) and materialized `Seat.commanders` (with `isCommander` predicates and `.command` Eminence triggers). **Not supported**: casting commanders from `.command`, commander tax, command-zone return SBA/replacement (CR 903.8–9), and Plane/Phenomenon/Vanguard/Scheme/Conspiracy/Dungeon command-zone gameplay. | [`Zone.command`](../../Mtg/Engine/Zone.lean), [`StateIndex.commandIds`](../../Mtg/Engine/Game/State/Index.lean), [`Game.createCommandObject`](../../Mtg/Engine/Game/ResolutionHelpers.lean), [`Game.battlefieldAndEmblems`](../../Mtg/Engine/Game/Layers/Layer13.lean), [`Start.materializeSeat`](../../Mtg/Engine/Game/Start.lean) |
