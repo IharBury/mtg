@@ -65,6 +65,59 @@ Every type, parser production, and runtime rule follows the **6 November 2026** 
 
 [`lakefile.toml`](../lakefile.toml) organizes the repository into strictly acyclic, disjoint Lake libraries and precompiled shared libraries (`dynlib`s and leaf `plugin`s) so `#guard` elaboration executes compiled native code while keeping incremental and CI build times fast and preserving Windows DLL load order:
 
+```mermaid
+flowchart TD
+    OD["Mtg.Engine.OracleData (-O0, precompiled dynlib)"]
+    CM["Mtg.Engine.CardModel (-O1, precompiled dynlib)"]
+    CP["Mtg.Engine.CardPrint (-O0, precompiled dynlib)"]
+    CR["Mtg.Engine.CardRepr (-O0, non-precompiled)"]
+    OP["Mtg.Engine.OracleParser (-O1, precompiled dynlib)"]
+    CAT["Mtg.Engine.Catalog (interpreted leaf plugin)"]
+    GC["Mtg.Engine.GameCore (-O1, precompiled dynlib)"]
+    GR["Mtg.Engine.GameReplay (-O0, precompiled dynlib)"]
+    MF["Mtg.Engine.ManaFlow (-O0, precompiled dynlib)"]
+    GM["Mtg.Engine.Game (-O0, precompiled dynlib)"]
+    AG["Mtg.Engine.Agent (-O0, precompiled dynlib)"]
+    FX["Mtg.Engine.Fixture (-O1, precompiled leaf plugin)"]
+    DC["MtgDemoCore (-O0, precompiled dynlib)"]
+    DM["MtgDemo CLI, Loop & DeckList (-O0, non-precompiled, #guard-free mtg-demo)"]
+    PF["Mtg.Engine.Proofs (non-precompiled Tier-B suites)"]
+    TS["Mtg.Engine.Tests, OracleRulings & Demo/Check*/RenderTests* (#guard suites)"]
+    OR["oracle-roundtrip (native catalog & BEq round-trip exe)"]
+
+    CM --> CP
+    CM --> CR
+    CM --> OP
+    CP --> OP
+    OP --> CAT
+    CM --> MF --> GM
+    CM --> GC --> GR --> GM
+    CP --> GM
+    GM --> AG --> DC
+    CP --> DC
+    GM --> FX
+    CAT --> FX
+    DC --> DM
+    CAT --> DM
+    OP --> PF
+    CR --> PF
+    MF --> PF
+    GR --> PF
+    GM --> PF
+    AG --> PF
+    DC --> PF
+    DM --> PF
+    OD --> TS
+    FX --> TS
+    DC --> TS
+    DM --> TS
+    CR --> OR
+    CP --> OR
+    CAT --> OR
+    OD --> OR
+    DM --> OR
+```
+
 | Library / Executable | Precompiled (`precompileModules`) | `leanc` Optimization | Contents & Role |
 | :--- | :---: | :--- | :--- |
 | `Mtg.Engine.OracleData` | `true` | `-O0` *(library override)* | Zero-dependency official Oracle judge rulings table (`OracleData.lean`, with `uniqueOracleRulings` split across chunked `private def uniqueOracleRulingsChunk*` arrays concatenated via `.flatten` to keep elaboration and C codegen linear without `maxRecDepth` overrides), registered with `roots = []` and explicit single-module `globs = ["Mtg.Engine.OracleData"]` (`dynlib` classification), compiling in parallel with `Color` and `CardModel` and initializing once per process instead of being reconstructed in bytecode across ruling `#guard`s. |
@@ -82,14 +135,14 @@ Every type, parser production, and runtime rule follows the **6 November 2026** 
 | `Mtg.Engine` | `false` | — | Top-level library tying together `Engine.lean`, `OracleRulings`, `Proofs.lean` (umbrella for parallel non-precompiled Tier-B proof suites under `Proofs/{Primitives,TypeLine,Deck,ManaCost,ManaPool,CardAstExprFold,CardAstFold,CardAstExprTransform,CardAstTransform,CardAstTextChange,CardAstContracts,ParserText,StateIndexObjectsBase,StateIndexObjectsMutate,StateIndexObjectsRemove,StateIndexObjectsRebuild,StateIndexEventsBase,StateIndexEventsRecord,StateIndexEventsTruncate,StateIndex,ReducersReplay,LayersLayer13,LayersLayer4,LayersLayer6,LayersReplacement,LayersSnapshot,ManaSolverFlowBase,ManaSolverFlowAugment,ManaSolverFlowBuckets,ManaSolverFlowDemands,ManaSolverFlowSummary,ManaSolverFlow,ManaSolver,RulesCoreBase,RulesCoreBatchSba,RulesCoreTrampoline,RulesCoreActions,RulesCore,RulesDecisions,RulesCombat,RulesStartAlloc,RulesProposalRemap,RulesTargetingInterp,DemoAgent}.lean`, with `Proofs/TypeLine.lean` using a division-free, hash-free base-128 balanced-BST `NatTree` + `String.ofList` kernel certificate, `Proofs/Deck.lean` narrowed onto `Proofs/CardAstFold.lean`, parallel `Proofs/ManaCost.lean` ∥ `Proofs/ManaPool.lean` importing only `Mtg.Engine.Mana` off `Proofs/Primitives.lean`, sharded `Proofs/StateIndexObjectsBase.lean` → parallel `Proofs/StateIndexObjects{Mutate,Remove,Rebuild}.lean` alongside `Proofs/StateIndexEventsBase.lean` → parallel `Proofs/StateIndexEvents{Record,Truncate}.lean` feeding thin `Proofs/StateIndex.lean`, `Proofs/ReducersReplay.lean` narrowed onto `Proofs/ManaCost.lean` and `Mtg.Engine.GameReplay` off `Mtg.Engine.Game`, parallel `Proofs/Layers{Layer13,Layer4,Replacement,Snapshot}.lean` + `Proofs/LayersLayer6.lean` [importing `Layers/Layer6.lean` + `Proofs/LayersLayer13.lean`] loading narrow `Layers/*` environments per domain, sharded `Proofs/ManaSolverFlowBase.lean` → parallel `Proofs/ManaSolverFlow{Augment,Buckets,Demands}.lean` → `Proofs/ManaSolverFlowSummary.lean` → thin `Proofs/ManaSolverFlow.lean` importing only `Mtg.Engine.Game.ManaSolver.FlowNet` (`Mtg.Engine.ManaFlow`) completely off `Mtg.Engine.GameCore` → `Mtg.Engine.Game`, decoupled `Proofs/ManaSolver.lean`, shared `Proofs/RulesCoreBase.lean` [above `Mtg.Engine.GameReplay` + `Proofs/StateIndex`, compiling ahead of `Mtg.Engine.Game:shared`] feeding parallel `Proofs/RulesCore{BatchSba,Trampoline,Actions}.lean` → thin `Proofs/RulesCore.lean` alongside parallel `Proofs/RulesDecisions.lean`, `Proofs/RulesCombat.lean`, `Proofs/RulesStartAlloc.lean`, `Proofs/RulesProposalRemap.lean`, `Proofs/RulesTargetingInterp.lean`, and `Proofs/DemoAgent.lean` covering `Agent` and `Demo/{DeckList,Commands,Shortcuts,Cli}`), `Tests.lean`, `Tests/*` (including `#guard`-free `Tests/AstBuilders.lean`, `Tests/Common.lean`, `Tests/RulingLookup.lean`, `Tests/SharedFixtures.lean`, `Tests/RealityFractureFixtures.lean`, `Tests/StarTrekFixtures.lean`, `Tests/StarTrekCommanderFixtures.lean`—eliminating every `#guard`-bearing sibling test import—`Tests/DemoFixtures.lean`, `Tests/Events/Common.lean`, `Tests/Builders/`, `Tests/CardModelGuards.lean`, sharded `Tests/CardGuardsA.lean`/`CardGuardsB.lean`, `Tests/CatalogGuards.lean`, `Tests/CatalogHobbitGuards.lean`, `Tests/GameGuards.lean` [narrowed onto `Mtg.Engine.Rng` + `Mtg.Engine.Game.Interpreter`], `Tests/OracleDataGuards.lean`, sharded `Tests/EffectsA.lean`/`EffectsB.lean`, sharded `Tests/ParseOracleA.lean`/`ParseOracleB.lean`/`ParseOracleC.lean`, `Tests/StarTrek.lean`, `Tests/StarTrekCommander.lean`, `Tests/StarTrekStardates.lean`, `Tests/MysteryBoosterCommander.lean`, `Tests/MysteryBoosterCommanderAcorn.lean`, `Tests/SpecialGuests.lean`, `Tests/TheZetaSet.lean`, `Tests/PromoCards.lean`, `Tests/MarvelSuperHeroesCommander.lean`, `Tests/MarvelUniverse.lean`, and `Tests/SecretsOfStrixhaven.lean`), and parallelized oracle ruling test modules (including sharded `OracleRulingTests2.lean`/`OracleRulingTests2b.lean`, and `MbaOracleTests.lean`, `SpgOracleTests.lean`, `SlzOracleTests.lean`, `PrmOracleTests.lean`, `MscOracleTests.lean`, `MarOracleTests.lean`, and `SosOracleTests.lean` keeping pure `OracleData`+`RulingLookup` table invariants separate from runtime ruling suites). Neither `Card/`, `Game/`, nor `Catalog/` imports `Proofs` or `Tests`. |
 | `MtgDemoCore` | `true` | `-O0` *(library override)* | Catalog-free precompiled multi-root `dynlib` (`Mtg/Demo/{Render,Commands,Shortcuts}.lean` above `Mtg.Engine.Game`, `Mtg.Engine.Agent`, and `CardDefPrint`, with `Render` and `Commands` compiling in parallel after moving `commandTokens` into `Commands.lean`, and `Render.header` factored into `@[noinline]` helpers). Runs natively across `RenderTestsA`/`RenderTestsB`, `Check0`–`Check8`, and `Check9a`–`Check9d` without reloading `Catalog`. |
 | `MtgDemo` / `mtg-demo` | `false` | `-O0` *(library override on `MtgDemo`)* | Remaining non-precompiled console demo modules (`Mtg/Demo/{Cli,Loop,DeckList,WelcomeDecks}.lean` importing `Catalog`, with `Loop.interactiveLoop` factored via `InteractiveState` and `@[noinline]` helpers and catalog-parameterized `findCardIn?` / `parseDeckListWithSideboardIn` / `parseDeckListIn` helpers in `DeckList.lean`, plus thin `Mtg/Demo.lean` entry point, `Mtg/Demo/DeckTests.lean`, sharded `Mtg/Demo/RenderTestsA.lean`/`RenderTestsB.lean`, and `Mtg/Demo/Check*.lean`, with `Check4` and `Check9a`–`Check9d` narrowed off `Mtg.Demo`) registered with explicit disjoint single-module `globs` so `MtgDemo` never shadows `MtgDemoCore`. Relocating `DeckList` and `WelcomeDecks` `#guard`s into `Mtg/Demo/DeckTests.lean` (exercising `*In` helpers against a small local card slice rather than initializing `supportedCatalogCards` in bytecode) leaves the `mtg-demo` executable completely `#guard`-free. |
-| `oracle-roundtrip` | — | — | [`Mtg/OracleRoundtrip.lean`](../Mtg/OracleRoundtrip.lean) executable (importing non-precompiled `Mtg.Engine.Card.CardRepr` directly for `oracleRoundtripDiff`, plus `Mtg.Demo.DeckList` and `Mtg.Demo.WelcomeDecks`) verifying smoke parses, full-catalog `modellingError?`, per-set name uniqueness, full-catalog `Mtg.Demo.supportedCard?` lookups and `Mtg.Demo.parseDeckList` `hobbitRed` round-trip, catalog-to-ruling card-name coverage, and structural `BEq CardDef` round-trips across all cards in `supportedCatalogCards`, `NamedConjuredCard.all`, and `NamedCopyCard.all`. |
+| `oracle-roundtrip` | — | — | [`Mtg/OracleRoundtrip.lean`](../Mtg/OracleRoundtrip.lean) executable (importing non-precompiled `Mtg.Engine.Card.CardRepr` directly for `oracleRoundtripDiff`, plus `Mtg.Demo.DeckList` and `Mtg.Demo.WelcomeDecks`) verifying smoke parses, full-catalog `modellingError?`, per-set name uniqueness, spot-check `Mtg.Demo.supportedCard?` lookups (positive and negative) and `Mtg.Demo.parseDeckList` `hobbitRed` round-trip, catalog-to-ruling card-name coverage, and structural `BEq CardDef` round-trips across all cards in `supportedCatalogCards`, `NamedConjuredCard.all`, and `NamedCopyCard.all`. |
 
 ## Lean 4 Engineering Invariants
 
 1. **C-Runtime Constructor Tag Headroom (`LeanMaxCtorTag = 243`) & Interned `CardSubtype`**:
    - Lean 4's C runtime stores an allocated constructor's 0-indexed ordinal (`ctorIdx`) in an 8-bit `m_tag` capped at `243` (`244..255` are reserved for runtime tags such as closures and arrays).
    - [`CardSubtype`](../Mtg/Engine/TypeLine.lean) is a compact interned `UInt16` index into the single-source-of-truth [`subtypeEntries`](../Mtg/Engine/TypeLine.lean) table (with a concise custom `Repr` instead of a massive generated enum), unifying subtype representation across `CardDef`, `SubFace`, `Expr`, and runtime evaluation.
-   - Every `inductive` in `Mtg/Engine/Card/` (both AST types and parser helpers) stays well below `243`, keeping a **`< 40`-constructor** budget (`< 17%` of `243`) by stratifying large domains into focused sub-families (for example, grouping `ObjectPred`'s turn-history predicates under `ObjectPred.history`, collapsing `KeywordTag` over `SimpleKeyword` + `ParamKeywordTag` in [`ExprTypes.lean`](../Mtg/Engine/Card/ExprTypes.lean), and splitting [`AbilityTypes.lean`](../Mtg/Engine/Card/AbilityTypes.lean) / [`Ability.lean`](../Mtg/Engine/Card/Ability.lean) into `StaticAbility`, `Instruction`, `ContinuousModification`, `StaticReplacementSpec` in `Ability.lean` alongside `PlayerOp` and per-domain rule enums in `AbilityTypes.lean` rather than one flat enum).
+   - Every `inductive` in `Mtg/Engine/Card/` (both AST types and parser helpers) stays well below `243`, keeping a **`< 50`-constructor** budget (`< 21%` of `243`) by stratifying large domains into focused sub-families (for example, grouping `ObjectPred`'s turn-history predicates under `ObjectPred.history`, collapsing `KeywordTag` over `SimpleKeyword` + `ParamKeywordTag` in [`ExprTypes.lean`](../Mtg/Engine/Card/ExprTypes.lean), and splitting [`AbilityTypes.lean`](../Mtg/Engine/Card/AbilityTypes.lean) / [`Ability.lean`](../Mtg/Engine/Card/Ability.lean) into `StaticAbility`, `Instruction`, `ContinuousModification`, `StaticReplacementSpec` in `Ability.lean` alongside `PlayerOp` and per-domain rule enums in `AbilityTypes.lean` rather than one flat enum).
 2. **Derived `HasTextChange`, Total AST Traversals & Acyclic Runtime Types**:
    - [`TextChangeDerive.lean`](../Mtg/Engine/Card/TextChangeDerive.lean) registers a Lean 4 `deriving HasTextChange` handler that generates structural Layer-3 text-change instances for structures, inductives, and mutual blocks, eliminating handwritten boilerplate and ensuring newly added AST fields cannot be silently skipped.
    - [`ExprFold`](../Mtg/Engine/Card/ExprTraverse.lean) / [`ExprTransform`](../Mtg/Engine/Card/ExprTraverse.lean) (in [`ExprTraverse.lean`](../Mtg/Engine/Card/ExprTraverse.lean), including `onCondition`, `skipObjectPred`, and `skipZoneOwner`) and parallel [`AstFold`](../Mtg/Engine/Card/AstFold.lean) / [`AstTransform`](../Mtg/Engine/Card/AstTransform.lean) (re-exported by [`AstTraverse.lean`](../Mtg/Engine/Card/AstTraverse.lean), including `onInstruction`, `skipInstructionChildren`, and `onContinuousModPost`) provide single total fold and rewrite traversals shared by `CardModel` (including `Effect.lean`'s `couldAddMana`, `objExprReadsLibrary`, and `movesToOrFromLibrary` plus `CardDef.manaSpentInterest` via `AstFold`), `OracleParser` (including `DiscourseBind`, `AbilityGrammar`, `InstructionSpecialClauses`, `InstructionClause`, `InstructionGrammar`, `AtomicInstr/*`, and `ParagraphClass`), and `Game/{SpellTargets,Interpreter/*}`, eliminating manual partial walkers.
@@ -132,8 +185,8 @@ Every change is verified against three gates across both `ubuntu-latest` and `wi
    ```
    [`scripts/ci-lake-build.sh`](../scripts/ci-lake-build.sh) first verifies that no `@[extern]` or `@[export]` attribute exists under `Mtg/`, then runs [`scripts/check-lean-soundness.py`](../scripts/check-lean-soundness.py) to reject bare `axiom` declarations, `admit`, and soundness-weakening option overrides (`warningAsError false`, `warn.sorry false`, `debug.skipKernelTC true`, `debug.*AsSorry true`) in `Mtg/` and `lakefile.toml`, then runs [`scripts/check-lake-dynlib-order.py`](../scripts/check-lake-dynlib-order.py) to verify Windows-safe `dynlib`/`plugin` load order and shared-library hygiene, and finally runs `lake build` failing on any warning (`--wfail`, including any `sorry` warning) and aborting or rejecting any runtime `PANIC at` diagnostic—including cached replays—covering all kernel-checked theorems and start-of-line `#guard` assertions across `Mtg/`:
    - `Mtg/Engine/Proofs/*` (Tier-B kernel-checked contract and invariant-preservation suites aggregated by [`Mtg/Engine/Proofs.lean`](../Mtg/Engine/Proofs.lean))
-   - `Mtg/Engine/Tests/*` (including relocated `CardModelGuards.lean`, sharded `CardGuardsA.lean`/`CardGuardsB.lean`, `CatalogGuards.lean`, `CatalogHobbitGuards.lean`, `GameGuards.lean`, `OracleDataGuards.lean`, sharded `EffectsA.lean`/`EffectsB.lean`, sharded `ParseOracleA.lean`/`ParseOracleB.lean`/`ParseOracleC.lean`, sharded `Events/Part*.lean`, `StarTrek.lean`, `StarTrekCommander.lean`, `StarTrekStardates.lean`, `MysteryBoosterCommander.lean`, `MysteryBoosterCommanderAcorn.lean`, `SpecialGuests.lean`, `TheZetaSet.lean`, and `PromoCards.lean`)
-   - Top-level test modules imported via the [`OracleRulings.lean`](../Mtg/Engine/OracleRulings.lean) facade—comprising the sharded ruling suites (`OracleRulingTests*.lean`, `MshOracleTests*.lean`, `FraOracleTests*.lean`, `FrcOracleTests.lean`, `TrkOracleTests*.lean`, `TrcOracleTests*.lean`, `SdsOracleTests*.lean`, `MbcOracleTests*.lean`, `MbaOracleTests*.lean`, `SpgOracleTests*.lean`, `SlzOracleTests*.lean`, `PrmOracleTests*.lean`, checking the [`uniqueOracleRulingCount`](../Mtg/Engine/OracleData.lean) table in `OracleData.lean`) alongside the sharded card and model test modules (`FraCardTests*.lean`, `CatalogModelTestsA.lean`–`CatalogModelTestsC.lean`)
+   - `Mtg/Engine/Tests/*` (including relocated `CardModelGuards.lean`, sharded `CardGuardsA.lean`/`CardGuardsB.lean`, `CatalogGuards.lean`, `CatalogHobbitGuards.lean`, `GameGuards.lean`, `OracleDataGuards.lean`, sharded `EffectsA.lean`/`EffectsB.lean`, sharded `ParseOracleA.lean`/`ParseOracleB.lean`/`ParseOracleC.lean`, sharded `Events/Part*.lean`, `StarTrek.lean`, `StarTrekCommander.lean`, `StarTrekStardates.lean`, `MysteryBoosterCommander.lean`, `MysteryBoosterCommanderAcorn.lean`, `SpecialGuests.lean`, `TheZetaSet.lean`, `PromoCards.lean`, `MarvelSuperHeroesCommander.lean`, `MarvelUniverse.lean`, and `SecretsOfStrixhaven.lean`)
+   - Top-level test modules imported via the [`OracleRulings.lean`](../Mtg/Engine/OracleRulings.lean) facade—comprising the sharded ruling suites (`OracleRulingTests*.lean`, `MshOracleTests*.lean`, `FraOracleTests*.lean`, `FrcOracleTests.lean`, `TrkOracleTests*.lean`, `TrcOracleTests*.lean`, `SdsOracleTests*.lean`, `MbcOracleTests*.lean`, `MbaOracleTests*.lean`, `SpgOracleTests*.lean`, `SlzOracleTests*.lean`, `PrmOracleTests*.lean`, `MscOracleTests*.lean`, `MarOracleTests*.lean`, `SosOracleTests*.lean`, checking the [`uniqueOracleRulingCount`](../Mtg/Engine/OracleData.lean) table in `OracleData.lean`) alongside the sharded card and model test modules (`FraCardTests*.lean`, `CatalogModelTestsA.lean`–`CatalogModelTestsC.lean`)
    - `Mtg/Demo/Check*.lean`
    - `Mtg/Demo/RenderTestsA.lean` and `Mtg/Demo/RenderTestsB.lean`
    - `Mtg/Demo/DeckTests.lean` (relocated `DeckList` and `WelcomeDecks` `#guard`s so `mtg-demo` elaborates with zero `#guard`s)
@@ -141,7 +194,7 @@ Every change is verified against three gates across both `ubuntu-latest` and `wi
    ```sh
    lake exe oracle-roundtrip
    ```
-   Verifies smoke parses, full-catalog `modellingError?`, per-set sizes and name uniqueness, catalog-to-ruling card-name coverage, and structural `parseOracleCard (renderFullOracle c) == .ok c` across every card in `supportedCatalogCards` (`model_fails 0 roundtrip_fails 0 fails 0`).
+   Verifies smoke parses, full-catalog `modellingError?`, per-set sizes and name uniqueness, FRA and SOS prepare-face completeness, spot-check `Mtg.Demo.supportedCard?` lookups (positive and negative) and `Mtg.Demo.parseDeckList` `hobbitRed` round-trip, catalog-to-ruling card-name coverage, and structural `parseOracleCard (renderFullOracle c) == .ok c` across every card in `supportedCatalogCards`, `NamedConjuredCard.all`, and `NamedCopyCard.all` (`model_fails 0 roundtrip_fails 0 fails 0`).
 3. **Demo Session Replay Checks**:
    ```sh
    for f in examples/*.txt; do lake exe mtg-demo -- --check --input "$f"; done
@@ -153,7 +206,7 @@ Every change is verified against three gates across both `ubuntu-latest` and `wi
 The following CR subsystems are intentionally left unmodeled as gameplay rules today, though the AST and event model preserve algebraic slots for future additions (see [`event-architecture.md`](./event-architecture.md)):
 
 - Battles as attack targets and defense-counter combat loss (CR 508.1b, 120.3h, 704.5v–y; battles exist as card types and valid targets, and [`AttackTarget.battle`](../Mtg/Engine/Game/Status.lean) / [`DamageRecipient.battle`](../Mtg/Engine/Game/Event/Rules.lean) / `StateBasedAction.{zeroDefenseBattle,illegalBattleProtector,siegeCompleted}` slots are reserved)
-- Infect and wither (CR 120.3b/d) and regeneration (CR 701.19; the CR 120.3 damage-result batch design and CR 614–616 replacement pipeline accommodate them directly)
+- Wither (CR 120.3d / 702.80; Infect CR 120.3b,d / 702.90 is modeled on the CR 120.3 damage-result batch—which accommodates wither directly—while Regeneration CR 701.19 is modeled separately on the CR 614–616 replacement pipeline via `PermanentOp.regenerate` / `ReplacementKind.regenerateDestroy`)
 - The Initiative (CR 727), Attractions (CR 701.52 / 703.4g), Archenemy schemes (CR 703.4e), stickers, and planeswalking (CR 603.10g)
 - Disguise (CR 702.168) and cloak (Morph CR 702.37, manifest CR 701.40, and face-down permanents CR 708 are modeled)
 - Active day/night transitions (CR 502.2 / 703.4b / 732.2; `Game.isNight` exists, daybound cards inspect it, and [`TurnEvent.dayNightChanged`](../Mtg/Engine/Game/Event/Rules.lean) / [`TurnBasedAction.dayNightCheck`](../Mtg/Engine/Game/Object.lean) reserve its slot)

@@ -17,13 +17,13 @@ Use official Gatherer Oracle text as the authoritative source for card definitio
 
 ## Documentation
 
-Write documentation so routine code edits do not force mechanical doc updates. This policy applies to living documentation (`docs/`, `README.md`) and to `SIMPLIFICATION_PLAN.md`.
+Write documentation so routine code edits do not force mechanical doc updates. This policy applies to living documentation (`docs/`, `README.md`).
 
 - **No line numbers or line ranges**: Do not cite source line numbers or line ranges in Markdown links (`#L123`, `#L10-L20`) or prose (`File.lean:123`, `L530–694`).
   - Reference code by file path and symbol/declaration name (for example, `` [`evalLayer3`](../Mtg/Engine/Game/Layers/Layer13.lean) `` or `` `evalLayer3` in [`Layer13.lean`](../Mtg/Engine/Game/Layers/Layer13.lean) ``).
   - Reference sections of other Markdown documents by file path and heading anchor (for example, `` [`architecture.md`](./architecture.md#non-goals-unmodeled-cr-subsystems) ``).
 - **No volatile exact counts**: Do not record exact counts that routinely drift as code or data evolves—such as file or directory line counts, file/module counts, constructor or field counts, `#guard`/test counts, or total catalog/ruling/example counts.
-  - State durable design invariants, bounds, or rule-defined quantities instead (for example, "`< 40` constructors vs. Lean 4's `LeanMaxCtorTag = 243`", "the four CR 113.3a–d ability categories", "CR 613 Layers 1–7d", or "all cards in `supportedCatalogCards`").
+  - State durable design invariants, bounds, or rule-defined quantities instead (for example, "`< 50` constructors vs. Lean 4's `LeanMaxCtorTag = 243`", "the four CR 113.3a–d ability categories", "CR 613 Layers 1–7d", or "all cards in `supportedCatalogCards`").
 
 ## Acyclic Lean modules (no `@[extern]` / `@[export]` forward hooks)
 
@@ -42,7 +42,7 @@ Never allow a Lake `dynlib` library (`LeanLib.isPlugin = false`) to depend direc
 
 - **Why**: Lake classifies a `[[lean_lib]]` as a `plugin` (`LeanLib.isPlugin`) if and only if it has a single root whose initialization stem matches `LeanLib.libName` (including any `"lib"` prefix from `libPrefixOnWindows` on Windows), and as a `dynlib` otherwise. `Lake.computeModuleDeps` partitions `mkLoadOrder` outputs into separate `setup.dynlibs` and `setup.plugins` arrays; Lean (`runFrontend` / `importModules`) loads all `setup.dynlibs` before any `setup.plugins`, and `lake build` (`Lake.compileLeanModule`) does not add `.lake/build/lib` to `PATH`. On Windows (`linkDeps := Platform.isWindows`), every cross-library `:shared` dependency is recorded in the dependent DLL's PE Import Directory, so any reachable `:shared` `dynlib` depending on a `plugin` fails `LoadLibrary` with Win32 error `126` (`ERROR_MOD_NOT_FOUND`) during `lake build` (even when `lake serve` masks it via `Workspace.augmentedPath`).
 - **What to do**:
-  - Keep all shared libraries imported by reachable `:shared` `dynlib` libraries classified as `dynlib`s. For single-module precompiled libraries with no submodules (such as `Mtg.Engine.Agent` and `Mtg.Engine.OracleData`), set `roots = []` alongside explicit `globs` (matching `Mtg.Engine.Game`) so Lake classifies them as `dynlib`s.
+  - Keep all shared libraries imported by reachable `:shared` `dynlib` libraries classified as `dynlib`s. For single-module precompiled libraries with no submodules (such as `Mtg.Engine.Agent`, `Mtg.Engine.OracleData`, and `Mtg.Engine.ManaFlow`), set `roots = []` alongside explicit `globs` (matching `Mtg.Engine.Game`) so Lake classifies them as `dynlib`s.
   - Never set `roots = []` on a prefix-owning library (such as `Mtg.Engine.Catalog`) without enumerating all of its submodules in `globs`, or ownership of those submodules silently falls back to an earlier library.
   - Never convert `Mtg.Engine.Fixture` to a `dynlib` (`roots = []`) while `Mtg.Engine.Catalog` remains a `plugin`—`Fixture` imports `Catalog`, so doing so would introduce a `dynlib` → `plugin` error `126` on `mtg_Mtg_Engine_Fixture.dll`.
 - **Enforcement**: `scripts/check-lake-dynlib-order.py` (invoked by `scripts/ci-lake-build.sh` before `lake build`) statically enforces this invariant and shared-library hygiene on every build, and the `windows-latest` matrix job in `.github/workflows/lean_action_ci.yml` verifies full native Windows builds, Oracle round-trips, and example replays in CI.
