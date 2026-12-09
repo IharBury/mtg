@@ -132,6 +132,9 @@ inductive SearchDest where
   | handOrGraveyard
   /-- On top of the library in any order without shuffling (Doomsday). -/
   | topNoShuffle
+  /-- Reveal found cards; `opponent` chooses `toHandCount` of them to go to searcher's hand
+  and the rest are shuffled into `libOwner`'s library (Turtles Forever). -/
+  | oppChooseToHand (opponent : PlayerId) (toHandCount : Nat)
 deriving DecidableEq, Inhabited, BEq
 
 /-- True when paying `c` involves any mana payment (including inside `.or` branches). -/
@@ -342,6 +345,10 @@ inductive ObjectChoiceAction where
       (exileRest : Bool := false) (searchZones : Array ZoneKind := #[.library])
       (exileForController? : Option (PlayerId × Bool) := none)
       (searcher? : Option PlayerId := none)
+  /-- Opponent chooses cards from a revealed search (`allFound`) to go into `searcher`'s hand;
+  the unchosen cards are shuffled into `libOwner`'s library (Turtles Forever). -/
+  | finishSearchOppHand (searcher libOwner : PlayerId) (allFound : Array ObjectId)
+      (shufflesLibrary : Bool := true) (after : Option Instruction := none) (cause : EventCause)
   | toHand
   | creaturesToBattlefield
   | landsTappedGainLife (life : Nat)
@@ -508,6 +515,8 @@ inductive OptionChoiceKind where
       (remainingAuras : Array ObjectId) (candidatePool : Array PlayerId)
   /-- CR 702.34a: choose which flashback cost to pay when a card has multiple instances of flashback. -/
   | flashbackCost (options : Array CostSpec)
+  /-- CR 702.190a: choose which sneak cost to pay when a card has multiple sneak costs (e.g. Ninja Teen). -/
+  | sneakCost (options : Array ManaCost)
   /-- CR 601.2b / 118.9a: choose which graveyard permission/cost to apply when multiple permissions overlap. -/
   | graveyardCastPermission (options : Array GyCastOption)
   /-- CR 119.4 (Necrodominance): choose an amount of life `0..maxLife` to pay. -/

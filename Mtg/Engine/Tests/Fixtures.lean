@@ -94,6 +94,7 @@ import Mtg.Engine.Tests.MarvelUniverse
 import Mtg.Engine.Tests.SecretsOfStrixhaven
 import Mtg.Engine.Tests.SecretsOfStrixhavenCommander
 import Mtg.Engine.Tests.SecretsOfStrixhavenMysticalArchive
+import Mtg.Engine.Tests.TeenageMutantNinjaTurtles
 
 /-!
 # Engine Test Fixtures

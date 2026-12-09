@@ -311,6 +311,7 @@ def printActivatedAbilityCore (h : PrintOracleHooks) (ctx : PrintCtx) (ab : Acti
   | _ =>
   if ab.isEquip then
     let pay := if ab.cost.payLife != 0 then s!", Pay {ab.cost.payLife} life" else ""
+    let nonManaCost := ab.cost.items.any fun | .mana _ => false | _ => true
     let subtype? :=
       ab.equipSubtype?.orElse fun _ => ab.effect.targetSpec.creatureYouControlSubtype?
     let worthy := ab.isEquipWorthy || ab.effect.targetSpec.isWorthyCreatureYouControl
@@ -320,14 +321,20 @@ def printActivatedAbilityCore (h : PrintOracleHooks) (ctx : PrintCtx) (ab : Acti
       | none =>
         if worthy then s!"Equip worthy {ab.cost.mana}{pay}"
         else if pay != "" then s!"Equip—{ab.cost.mana}{pay}"
+        else if nonManaCost then s!"Equip—{ab.cost.toNotation}"
         else s!"Equip {ab.cost.mana}"
     let (isSolvedEq, _) := peelSolvedCond ab.condition?
     let solvedPfx := if isSolvedEq then "Solved — " else ""
-    if ab.costReductions.isEmpty then s!"{solvedPfx}{base}"
+    let limParts : List String :=
+      (match ab.turnLimit? with
+       | some 1 => ["Activate only once each turn."]
+       | some n => [s!"Activate no more than {englishNumber n} times each turn."]
+       | none => []) ++
+      (ab.costReductions.toList.map (renderCostReduction ctx) |>.filter (!·.isEmpty))
+    if limParts.isEmpty then s!"{solvedPfx}{base}"
     else
-      let reds := ab.costReductions.toList.map (renderCostReduction ctx) |>.filter (!·.isEmpty)
-      if reds.isEmpty then s!"{solvedPfx}{base}"
-      else s!"{solvedPfx}{base}. {String.intercalate " " reds}"
+      let baseDot := if base.endsWith "." then base else s!"{base}."
+      s!"{solvedPfx}{baseDot} {String.intercalate " " limParts}"
   else
   match ab.typecyclingLabel? with
   | some t => s!"{t}cycling {ab.cost.mana}"
@@ -467,6 +474,10 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
       | some n => k.countersPhrase n
       | none => s!"{printVal ctx v} {k.oracleName} counters"
     s!"This creature escapes with {cnt} on it."
+  | some c@(.turnHistory _), .entersWithCounters .self k v false =>
+    let body := h.printReplSpec ctx targets (.entersWithCounters .self k v false) anaphor0 true
+    let bodyNoDot := if body.endsWith "." then (body.dropEnd 1).copy else body
+    s!"{bodyNoDot} if {renderConditionClause ctx c}."
   | _, _ =>
     let flat := spec.flatten
     let body :=

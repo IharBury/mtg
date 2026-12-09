@@ -27,6 +27,7 @@ private structure CastSpellPermResolution where
   singleSelfGyAltSpec? : Option CostSpec := none
   staticGyOnceSourceId? : Option ObjectId := none
   grantDieExileGainLife? : Option Nat := none
+  staticEnterCounter? : Option CounterKind := none
   needsFlashbackDiscard : Bool
   discardCardPred? : Option ObjectPred := none
   altCost : Bool
@@ -34,18 +35,19 @@ private structure CastSpellPermResolution where
 @[noinline] private def validateCastSpellSpecialCosts (g : Game) (p : PlayerId)
     (card : GameObject) (rawFace kwFace : CardDef)
     (sneakAttacker beamMeUpCreature : Option ObjectId) :
-    Except String (Option ManaCost × Option ManaCost) := do
-  let sneakCost ← match sneakAttacker with
-    | none => pure none
+    Except String (Option ManaCost × Array ManaCost × Option ManaCost) := do
+  let (sneakCost, sneakCostOptions) ← match sneakAttacker with
+    | none => pure (none, #[])
     | some a =>
-      let some c := kwFace.sneakCost | throw s!"{rawFace.name} has no sneak cost"
+      let costs := g.effectiveSneakCosts p card kwFace
+      let some c := costs[0]? | throw s!"{rawFace.name} has no sneak cost"
       if !g.canCastForSneak p then
         throw "Sneak can be paid only during the declare blockers step on your turn"
       let some att := g.findObject? a | throw "no such object"
       if !(att.isOnBattlefield && g.isCreature att && g.controlledBy att p &&
           att.status.attacking && !att.status.blocked) then
         throw s!"{g.name att} is not an unblocked attacker you control"
-      pure (some c)
+      pure (some c, if costs.size > 1 then costs else #[])
   -- Explicit `.castWithBeamMeUp` selects Beam me up upfront; normal `.cast` leaves
   -- `beamMeUpCreature = none` (so `chosenBeamMeUpCost = none`), allowing Escape or
   -- other graveyard permissions on cards that also have Beam me up.
@@ -66,7 +68,7 @@ private structure CastSpellPermResolution where
       let some bmuSpec := g.effectiveBeamMeUpCostFor? p card (some cid)
         | throw s!"{g.name crea} can't be beamed up to cast {rawFace.name} this way (CR 702.196b)"
       pure (some bmuSpec.mana)
-  return (sneakCost, chosenBeamMeUpCost)
+  return (sneakCost, sneakCostOptions, chosenBeamMeUpCost)
 
 private structure GyCastPermCheck where
   fromGraveyard : Bool
@@ -82,6 +84,7 @@ private structure GyCastPermCheck where
   singleSelfGyAltSpec? : Option CostSpec
   staticGyOnceSourceId? : Option ObjectId := none
   grantDieExileGainLife? : Option Nat := none
+  staticEnterCounter? : Option CounterKind := none
 
 @[noinline] private def checkPreparedSpellPermission (g : Game) (p : PlayerId)
     (card : GameObject) (allPerms : Array PlayPermission) (origPerm : Option PlayPermission) :
@@ -110,6 +113,7 @@ private structure GyCastPermCheck where
   let hadFlashbackPerm := fromGraveyard && chosenBeamMeUpCost.isNone && g.flashbackUntilEot card
   let checkGyObj := if asAdventure then { card with printed := rawFace } else card
   let hasStaticGy := fromGraveyard && g.controlsStaticPlayFromZone p checkGyObj .graveyard
+  let hasStaticGySneak := fromGraveyard && g.controlsStaticPlayFromZoneAsSneak p checkGyObj .graveyard
   let fbCosts :=
     if fromGraveyard && chosenBeamMeUpCost.isNone then
       g.playableFlashbackCosts card rawFace hadFlashbackPerm
@@ -122,7 +126,7 @@ private structure GyCastPermCheck where
     if fromGraveyard && chosenBeamMeUpCost.isNone && sneakCost.isNone then
       g.legalGraveyardCastOptions p card rawFace hadFlashbackPerm
     else #[]
-  if fromGraveyard && sneakCost.isSome && !hasStaticGy then
+  if fromGraveyard && sneakCost.isSome && !hasStaticGy && !hasStaticGySneak then
     throw "You can't apply more than one alternative cost to a spell (CR 118.9a)"
   if fromGraveyard && chosenBeamMeUpCost.isNone && sneakCost.isNone && gyOpts.isEmpty then
     if !fbCosts.isEmpty then
@@ -134,6 +138,8 @@ private structure GyCastPermCheck where
       throw s!"{rawFace.name}'s flashback cost is unpayable (CR 118.6 / 702.34a)"
     else if (g.effectiveBeamMeUpCost? p card).isSome then
       throw s!"Cast {rawFace.name} from your graveyard with its beam me up cost (CR 702.196a)"
+    else if hasStaticGySneak && !(g.effectiveSneakCosts p card kwFace).isEmpty then
+      throw s!"Cast {rawFace.name} from your graveyard using its sneak ability"
     else if !escCosts.isEmpty then
       throw s!"{rawFace.name}'s escape cost cannot be paid (CR 702.138a)"
     else
@@ -155,10 +161,11 @@ private structure GyCastPermCheck where
     match gyOpts.toList with
     | [.selfGraveyardAlt cs] => some cs
     | _ => none
-  let (staticGyOnceSourceId?, grantDieExileGainLife?) : Option ObjectId × Option Nat :=
-    if gyOpts == #[.normalStatic] then
-      (g.staticPlayFromZoneGrants? p checkGyObj .graveyard).getD (none, none)
-    else (none, none)
+  let (staticGyOnceSourceId?, grantDieExileGainLife?, staticEnterCounter?) :
+      Option ObjectId × Option Nat × Option CounterKind :=
+    if gyOpts == #[.normalStatic] || (fromGraveyard && sneakCost.isSome && hasStaticGy) then
+      (g.staticPlayFromZoneGrants? p checkGyObj .graveyard).getD (none, none, none)
+    else (none, none, none)
   let needsGyChoice :=
     !gyOpts.isEmpty && !allFbGy && gyOpts != #[.normalStatic] &&
       singleEscSpec?.isNone && singleMayhemSpec?.isNone &&
@@ -169,7 +176,7 @@ private structure GyCastPermCheck where
     isEscapeCast := singleEscSpec?.isSome,
     isMayhemCast := singleMayhemSpec?.isSome,
     singleEscSpec?, singleMayhemSpec?, singleSelfGyExtraSpec?, singleSelfGyAltSpec?,
-    staticGyOnceSourceId?, grantDieExileGainLife?
+    staticGyOnceSourceId?, grantDieExileGainLife?, staticEnterCounter?
   }
 
 @[noinline] private def resolveCastSpellPermissions (g : Game) (p : PlayerId)
@@ -249,6 +256,7 @@ private structure GyCastPermCheck where
     singleSelfGyAltSpec? := gy.singleSelfGyAltSpec?,
     staticGyOnceSourceId? := gy.staticGyOnceSourceId?,
     grantDieExileGainLife? := gy.grantDieExileGainLife?,
+    staticEnterCounter? := gy.staticEnterCounter?,
     needsFlashbackDiscard, discardCardPred?, altCost
   }
 
@@ -299,12 +307,20 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
       { rawFace with keywords := KeywordAbility.merge rawFace.keywords grantedSpellKws }
     else { bc with keywords := KeywordAbility.merge (g.currentKeywords card) grantedSpellKws }
   let pName := g.playerName p
-  let (sneakCost, chosenBeamMeUpCost) ←
+  let (sneakCost, sneakCostOptions, chosenBeamMeUpCost) ←
     validateCastSpellSpecialCosts g p evalCard rawFace kwFace sneakAttacker beamMeUpCreature
   let res ←
     resolveCastSpellPermissions g p evalCard rawFace kwFace asAdventure sneakAttacker sneakCost chosenBeamMeUpCost
   let fromTop :=
     card.zone == .library p && ((g.findPlayer? p).bind (·.library.back?)) == some id
+  let libGrant? :=
+    if fromTop then
+      let checkLibObj := if asAdventure || asBackFace then { evalCard with printed := rawFace } else evalCard
+      g.staticPlayFromZoneGrants? p checkLibObj .library
+    else none
+  let staticGyOnceSourceId? := res.staticGyOnceSourceId?.orElse fun _ => libGrant?.bind (·.1)
+  let grantDieExileGainLife? := res.grantDieExileGainLife?.orElse fun _ => libGrant?.bind (·.2.1)
+  let staticEnterCounter? := res.staticEnterCounter?.orElse fun _ => libGrant?.bind (·.2.2)
   let prepSrc := res.origPerm.bind (·.prepareSource)
   let way : CastWay :=
     if prepSrc.isSome then .alternative "prepare"
@@ -345,12 +361,15 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     fromTop
     sneakAttacker
     sneakCost
+    sneakCostAnnounced := sneakCostOptions.size ≤ 1
+    sneakCostOptions
     beamMeUpCreature
     beamMeUpCost := chosenBeamMeUpCost
     needsDiscardCard := res.needsFlashbackDiscard
     discardCardPred? := res.discardCardPred?
-    staticGyOnceSourceId? := res.staticGyOnceSourceId?
-    grantDieExileGainLife? := res.grantDieExileGainLife?
+    staticGyOnceSourceId?
+    grantDieExileGainLife?
+    staticEnterCounter?
     alternativeCost := res.altCost
     payLifeWhenPerm := true
     beginCastingLog? := some s!"{pName} begins casting {rawFace.name}"

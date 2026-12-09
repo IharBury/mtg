@@ -158,6 +158,7 @@ structure BatchEventMask where
   hasEvolve : Bool := false
   hasPhaseOut : Bool := false
   hasUnattach : Bool := false
+  hasDesignation : Bool := false
   hasCounters : Bool := false
   hasControlLost : Bool := false
   hasAttack : Bool := false
@@ -215,6 +216,7 @@ structure BatchEventMask where
   | .evolved _ _ => { m with hasEvolve := true }
   | .phasedOut _ _ => { m with hasPhaseOut := true }
   | .unattached _ _ => { m with hasUnattach := true }
+  | .designation .. => { m with hasDesignation := true }
   | .counters .. => { m with hasCounters := true }
   | _ => m
 
@@ -276,6 +278,7 @@ def patternCouldMatchMask (m : BatchEventMask) : TriggerPattern → Bool
   | .evolves .. => m.hasEvolve
   | .phasesOut .. => m.hasPhaseOut
   | .becomesUnattached .. => m.hasUnattach
+  | .becomesDesignation .. => m.hasDesignation
   | .controlLost .. => m.hasControlLost
   | .putCounters .. | .lastCounterRemoved .. => m.hasCounters
   | .attacks .. => m.hasAttack
@@ -854,6 +857,14 @@ control-lost, and counter placement including Saga chapters and plan thresholds
             eventIdx := eIdx, cause := some attObj,
             causeController := (pre.controllerOf attObj).orElse (fun _ => attSnap.controller),
             groupSourceId? := some attObj.id }
+      | .becomesDesignation subj wantTag, .rules (.permanent (.designation eo d true)) =>
+        if !eo.phasedOut && d.tag == wantTag then
+          let dObj := findTriggerEventObj post eo
+          if post.evalTriggerPred src srcCtrl dObj subj (matchCtx? := matchCtx?) then
+            hits := hits.push {
+              eventIdx := eIdx, cause := some dObj,
+              causeController := (post.controllerOf dObj).orElse (fun _ => eo.controller),
+              groupSourceId? := some dObj.id }
       | .lastCounterRemoved wantKind subj, .rules (.permanent (.counters (.object eo) k (.removed n) actor?)) =>
         if n > 0 && k == wantKind && !eo.phasedOut then
           let beforeCnt := eo.counters.count k
@@ -1502,7 +1513,7 @@ applying `ab.grouping` for families that do not self-aggregate. -/
     applyBatchGrouping ab.grouping
       (matchZoneAndResourcePattern pre post batch board src srcCtrl ab.grouping pat ab.limit matchCtx?)
   | .becomesTapped .. | .becomesUntapped .. | .exerts .. | .connives .. | .evolves .. | .phasesOut ..
-  | .becomesUnattached .. | .controlLost .. | .putCounters .. | .lastCounterRemoved .. =>
+  | .becomesUnattached .. | .becomesDesignation .. | .controlLost .. | .putCounters .. | .lastCounterRemoved .. =>
     applyBatchGrouping ab.grouping
       (matchPermanentStatePattern pre post batch board src srcCtrl ab pat controlLostList matchCtx?)
   | .attacks .. | .attackersUnblocked .. | .blocks .. | .becomesBlocked .. =>

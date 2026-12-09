@@ -571,6 +571,8 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
       (shufflesLibrary := shufflesLibrary) (libraryOwner? := libraryOwner?) (exileRest := exileRest)
       (searchZones := searchZones) (exileForController? := exileForCtrl?)
       (searcher? := searcher?)).finishResolutionChoice
+  | .finishSearchOppHand searcher libOwner allFound shufflesLibrary after cause =>
+    return (g.finishLibrarySearchOppHand p searcher libOwner #[] allFound shufflesLibrary after cause).finishResolutionChoice
   | .toHand | .creaturesToBattlefield | .landsTappedGainLife _
   | .keepDestroyRest | .amassArmy .. | .putCounters .. =>
     let cause := g.stashedCause.orElse (fun _ => spec.candidates[0]?.bind g.lastMoveCauseOf?)
@@ -794,6 +796,8 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
       (shufflesLibrary := shufflesLibrary) (libraryOwner? := libraryOwner?) (exileRest := exileRest)
       (searchZones := searchZones) (exileForController? := exileForCtrl?)
       (searcher? := searcher?)).finishResolutionChoice
+  | .finishSearchOppHand searcher libOwner allFound shufflesLibrary after cause =>
+    return (g.finishLibrarySearchOppHand p searcher libOwner ids allFound shufflesLibrary after cause).finishResolutionChoice
   | .toHand | .creaturesToBattlefield | .landsTappedGainLife _
   | .keepDestroyRest | .amassArmy .. | .putCounters .. =>
     let cause := g.stashedCause.orElse (fun _ => spec.candidates[0]?.bind g.lastMoveCauseOf?)

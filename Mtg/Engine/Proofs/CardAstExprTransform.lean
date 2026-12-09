@@ -153,6 +153,8 @@ theorem id_mapObjectHistoryPred (h : ObjectHistoryPred) :
     match bp? with
     | none => rfl
     | some p => dsimp only [id]; rw [id_mapPlayerFilter p]
+  | .crewedThisTurn v =>
+    unfold mapObjectHistoryPred; rw [id_mapObjectExpr v]
 termination_by sizeOf h
 
 theorem id_mapObjectPred (op : ObjectPred) :
@@ -277,7 +279,7 @@ private theorem id_mapConditionLeaf (c : Condition) :
   | .turnHistory hp => simp only [mapConditionLeaf, id_mapEventHistoryPred]
   | .isPrime _ => simp only [mapConditionLeaf, id_mapValueExpr]
   | .stepSucceeded _ | .duringStep _ | .beforeStep _ | .duringPhase _ | .beforeFirstCombatAttackers
-  | .isYourTurn | .isNight | .all _ | .any _ | .not _ => rfl
+  | .isFirstCombatPhaseOfTurn | .isYourTurn | .isNight | .all _ | .any _ | .not _ => rfl
 
 theorem id_mapCondition (c : Condition) :
     ({} : ExprTransform).mapCondition c = c := by

@@ -654,16 +654,26 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
         return some #[.replacement (some (.castPred (.escapePaid .this))) (.entersWithCounters .self kind cntVal false)]
   if let some (head, afterWith00) := sl.splitFirstLow? " enters with " false then
     if isSelfObjectPhrase head then
-      let (afterWith0, extraTapped?) : String × Option StaticAbility :=
+      let (afterWith0, extraTapped?, enterCond?) : String × Option StaticAbility × Option Condition :=
         match splitFirstCI? afterWith00 ". if " with
         | some (a, b) =>
           match splitFirstCI? b ", it enters tapped" with
           | some (condStr, _) =>
             match parseStaticCondition? condStr cardName with
-            | some cond => (a, some (.replacement (some cond) (.entersTapped .self none)))
-            | none => (afterWith00, none)
-          | none => (afterWith00, none)
-        | none => (afterWith00, none)
+            | some cond => (a, some (.replacement (some cond) (.entersTapped .self none)), none)
+            | none => (afterWith00, none, none)
+          | none => (afterWith00, none, none)
+        | none =>
+          match splitLastCI? afterWith00 " if " with
+          | some (a, condStr) =>
+            match parseStaticCondition? condStr cardName with
+            | some cond => (a, none, some cond)
+            | none => (afterWith00, none, none)
+          | none => (afterWith00, none, none)
+      let wrapWithCond (kind : CounterKind) (v : ValueExpr) : StaticAbility :=
+        match enterCond? with
+        | some cond => .replacement (some cond) (.entersWithCounters .self kind v false)
+        | none => StaticAbility.entersWithCounters kind v
       let pushExtra (sa : StaticAbility) : Array StaticAbility :=
         match extraTapped? with | some e => #[sa, e] | none => #[sa]
       if let some numRest := dropPrefixCI? afterWith0 "a number of " then
@@ -674,7 +684,7 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
           match CounterKind.ofPrefix kWords, parseValueExpr valStr with
           | some (kind, consumed), some v =>
             if consumed == kWords.length then
-              return some (pushExtra (StaticAbility.entersWithCounters kind v))
+              return some (pushExtra (wrapWithCond kind v))
           | _, _ => pure ()
       let (afterWith, whereX?) : String × Option ValueExpr :=
         match splitFirstCI? afterWith0 ", where x is " with
@@ -696,8 +706,8 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
               (fun _ => parseValueExpr ("the number of " ++ eachStr)))
           if let some v := val? then
             let total := if n == 1 then v else .binary .mul (.const n) v
-            return some (pushExtra (StaticAbility.entersWithCounters kind total))
-        | v, none => return some (pushExtra (StaticAbility.entersWithCounters kind v))
+            return some (pushExtra (wrapWithCond kind total))
+        | v, none => return some (pushExtra (wrapWithCond kind v))
         | _, _ => pure ()
   if let some rest := sl.dropPrefixLow? "the first time you would draw a card each turn except the first card you draw during each of your draw steps, you draw " then
     if let some nStr := dropSuffixCI? rest " cards instead" then

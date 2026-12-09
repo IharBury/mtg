@@ -232,7 +232,9 @@ def remapProposalResolutionCastSpec (ro : ObjectId → ObjectId)
 def remapProposalDelayedKind (ro : ObjectId → ObjectId) :
     DelayedTriggerKind → DelayedTriggerKind
   | .endStepReturn oid t u p => .endStepReturn (ro oid) t u p
+  | .endStepReturnUnlessPays oid cs t u => .endStepReturnUnlessPays (ro oid) cs t u
   | .endStepExile oid => .endStepExile (ro oid)
+  | .endStepDestroy oid => .endStepDestroy (ro oid)
   | .endStepSacrifice oid => .endStepSacrifice (ro oid)
   | .endStepSacrificeUnless oid cond => .endStepSacrificeUnless (ro oid) cond
   | .endOfCombatExile oid => .endOfCombatExile (ro oid)

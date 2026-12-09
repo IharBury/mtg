@@ -21,6 +21,92 @@ open Mtg.Engine.OracleNorm
 
 @[noinline] private def parseNovelSpellCostOrGrantStatic? (cond? : Option Condition)
     (bSl : LowerSlice) : Option (Array StaticAbility) := Id.run do
+  -- Graveyard sneak grant (`"Creature cards in your graveyard have sneak {3}{B}"`, `Ninja Teen`)
+  if let some (cardPart, sneakCostStr0) := (bSl.splitFirstLow? " in your graveyard have sneak " false).orElse
+      (fun _ => bSl.splitFirstLow? " in your graveyard has sneak " false) then
+    let sneakCostStr := ((dropPrefixCI? sneakCostStr0 "—").orElse fun _ => dropPrefixCI? sneakCostStr0 "-").getD sneakCostStr0 |>.trimAscii.copy
+    if let some cost := parseCostSpec sneakCostStr then
+      let cBody := (dropPrefixCI? cardPart "each ").getD cardPart
+      let cLow := lower (cleanClause cBody)
+      let pred? : Option ObjectPred :=
+        if cLow == "card" || cLow == "cards" then some .anyObject
+        else (parseNounPhrase cBody).map fun np =>
+          match np.filter.pred with
+          | .isKind .card => .anyObject
+          | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+          | other => other
+      if let some pred := pred? then
+        return some #[.ruleModifying cond? (.play (.grantSneak .you pred cost))]
+
+  -- Play lands + cast subtype spells from top of library with optional counter rider (`Mikey & Don, Party Planners`)
+  if let some playCastRest := bSl.dropPrefixLow? "you may play lands and cast " then
+    let firstSent := (playCastRest.splitOn ".").headD playCastRest |>.trimAscii.copy
+    let restAfterDot :=
+      match splitFirstCI? playCastRest "." with
+      | some (_, r) => cleanClause r
+      | none => ""
+    if let some spStr := dropSuffixCI? firstSent " from the top of your library" then
+      if let some np := parseNounPhrase spStr then
+        let spPred : ObjectPred := match np.filter.pred with
+          | .isKind .spell => .anyObject
+          | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
+          | other => other
+        let combinedPred : ObjectPred := match spPred with
+          | .any ps => .any (#[.hasType .land] ++ ps)
+          | other => .any #[.hasType .land, other]
+        let (enterCtr?, ctrCreaturesOnly) : Option CounterKind × Bool :=
+          if restAfterDot.isEmpty then (none, false)
+          else
+            let rLow := lower restAfterDot
+            let isCreaOnly := rLow.contains "if you cast a creature spell this way"
+            let ctrKind? : Option CounterKind :=
+              if rLow.contains "+1/+1 counter" then some .plusOnePlusOne
+              else if rLow.contains "finality counter" then some .finality
+              else none
+            (ctrKind?, isCreaOnly)
+        if restAfterDot.isEmpty || enterCtr?.isSome then
+          return some #[.ruleModifying cond? (.play (.mayPlayFrom .you .library combinedPred true
+            (enterCounter? := enterCtr?) (enterCounterCreaturesOnly := ctrCreaturesOnly)))]
+
+  -- Cast spells from graveyard / library / exile (using sneak abilities, or with finality / +1/+1 enter counter) (`Leonardo, Sewer Samurai`, `Ninja Teen`)
+  if let some castRest := bSl.dropPrefixLow? "you may cast " then
+    let firstSent := (castRest.splitOn ".").headD castRest |>.trimAscii.copy
+    let restAfterDot :=
+      match splitFirstCI? castRest "." with
+      | some (_, r) => cleanClause r
+      | none => ""
+    let (fsCore, asSneak) :=
+      match dropSuffixCI? firstSent " using their sneak abilities" with
+      | some pre => (pre, true)
+      | none => (firstSent, false)
+    let parsePlayZone (zStr : String) : Option ZoneKind :=
+      match lower zStr with
+      | "your graveyard" => some .graveyard
+      | "the top of your library" | "top of your library" => some .library
+      | "exile" => some .exile
+      | _ => none
+    if let some (objPart, zStr) := splitFirstCI? fsCore " from " then
+      if let some z := parsePlayZone zStr then
+        if asSneak || !restAfterDot.isEmpty then
+          if let some np := parseNounPhrase objPart then
+            let spPred : ObjectPred := match np.filter.pred with
+              | .isKind .spell | .isKind .card => .anyObject
+              | .all ps => ObjectPred.andAll (ps.filter fun x => x != .isKind .spell && x != .isKind .card)
+              | other => other
+            let (enterCtr?, ctrCreaturesOnly) : Option CounterKind × Bool :=
+              if restAfterDot.isEmpty then (none, false)
+              else
+                let rLow := lower restAfterDot
+                let isCreaOnly := rLow.contains "if you cast a creature spell this way"
+                let ctrKind? : Option CounterKind :=
+                  if rLow.contains "finality counter" then some .finality
+                  else if rLow.contains "+1/+1 counter" then some .plusOnePlusOne
+                  else none
+                (ctrKind?, isCreaOnly)
+            if restAfterDot.isEmpty || enterCtr?.isSome then
+              return some #[.ruleModifying cond? (.play (.mayPlayFrom .you z spPred false
+                (enterCounter? := enterCtr?) (asSneak := asSneak) (enterCounterCreaturesOnly := ctrCreaturesOnly)))]
+
   -- Additional lands: `"you may play N additional land(s) on each of your turns"`
   if let some rest := bSl.dropPrefixLow? "you may play " then
     let beforeAdd := (dropSuffixCI? rest " on each of your turns").getD rest
@@ -495,6 +581,9 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
 /-- Sections 3d (part 2)–3e: blocking restrictions, untap rules, and ability cost modifiers. -/
 @[noinline] private def parseBlockUntapAndAbilityCostStatic? (cond? : Option Condition)
     (b1Sl : LowerSlice) (cardName : String) : Option (Array StaticAbility) := Id.run do
+  if let some subjStr := b1Sl.dropSuffixLow? " must be blocked if able" then
+    if let some subj := parseStaticRuleSubject? subjStr cardName then
+      return some #[.ruleModifying cond? (.combat (.mustBeBlockedIfAble subj))]
   if let some subjStr := b1Sl.dropSuffixLow? " can't be blocked" then
     if let some subj := parseStaticRuleSubject? subjStr cardName then
       return some #[.ruleModifying cond? (.combat (.cantBeBlocked subj))]
@@ -563,6 +652,12 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
         if let some mc := parseManaCost? amtStr then
           if let some scope := parseStaticScope? scopeStr cardName then
             return some #[.costModifier cond? (.abilities .you (some .powerUp) scope none none) (.reduceGeneric (.const (Int.ofNat mc.genericCount)))]
+  if let some r := b1Sl.dropPrefixLow? "activated abilities of " then
+    if let some (scopeStr, rest) := splitFirstUnquotedCI? r " cost " then
+      if let some amtStr := dropSuffixCI? rest " less to activate" then
+        if let some mc := parseManaCost? amtStr then
+          if let some scope := parseStaticScope? scopeStr cardName then
+            return some #[.costModifier cond? (.abilities .you none scope none none) (.reduceGeneric (.const (Int.ofNat mc.genericCount)))]
   return none
 
 /-- Sections 3b–3e: CDAs, cast/hand/trigger rules, combat & untap rules, and ability cost modifiers. -/
@@ -892,6 +987,31 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
           .continuous c? { sc with pred := pred' } m
         | other => other
       return some (sas.map addNotCombat)
+  -- Multi-sentence Aura/permanent static ability (`"<scope> is <mod>. It <mod2>"`, e.g. `Retro-Mutation`)
+  if let some (s1, s2) := (normSl.splitFirstLow? ". it ").orElse (fun _ => normSl.splitFirstLow? ". they ") then
+    if !s1.contains '.' && !s2.contains '.' then
+      if let some sas1 := parseStaticAbilityWith qp s1 cardName then
+        if hs1 : sas1.size = 1 then
+          match sas1[0]'(by omega) with
+          | .continuous c1 scope cm1 =>
+            if let some (cm2, _) := parseContinuousMod? qp { cardName } s2 then
+              let cm2Items := match cm2 with | .all ms => ms | m => #[m]
+              let mut contExtras : Array ContinuousModification := #[]
+              let mut ruleExtras : Array StaticAbility := #[]
+              for m in cm2Items do
+                match m with
+                | .applyRule (.combat (.cantAttack .self)) =>
+                  ruleExtras := ruleExtras.push (.continuous c1 scope (.applyRule (.combat (.cantAttack .self))))
+                | .applyRule (.combat (.cantBlock .self u?)) =>
+                  ruleExtras := ruleExtras.push (.ruleModifying c1 (.combat (.cantBlock (.matching scope) u?)))
+                | other => contExtras := contExtras.push other
+              let mergedCm : ContinuousModification :=
+                if contExtras.isEmpty then cm1
+                else
+                  let cm1Items := match cm1 with | .all ms => ms | m => #[m]
+                  .all (cm1Items ++ contExtras)
+              return some (#[.continuous c1 scope mergedCm] ++ ruleExtras)
+          | _ => pure ()
   let (cond?, body1) := peelStaticCond norm cardName
   let b1Sl := LowerSlice.of body1
 

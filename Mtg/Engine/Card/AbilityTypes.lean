@@ -183,6 +183,8 @@ inductive StaticPlayRule where
       (altCost? : Option CostSpec := none)
       (thisCardOnly : Bool := false)
       (grantDieExileGainLife? : Option Nat := none)
+      (asSneak : Bool := false)
+      (enterCounterCreaturesOnly : Bool := false)
   /-- Players may cast matching spells (or this spell when `thisSpell := true`) as though
   they had flash (CR 601.3b). -/
   | castAsThoughFlash (who : PlayerFilter := .you) (spellPred : ObjectPred := .anyObject)
@@ -212,6 +214,8 @@ inductive StaticPlayRule where
       (fixedCost? : Option CostSpec := none)
   /-- Each card matching `cardPred` in `who`'s hand has miracle `cost` (CR 702.94a, e.g. Molecule Man). -/
   | grantMiracle (who : PlayerFilter := .you) (cardPred : ObjectPred) (cost : CostSpec)
+  /-- Each card matching `cardPred` in `who`'s graveyard has sneak `cost` (CR 702.190a, e.g. Ninja Teen). -/
+  | grantSneak (who : PlayerFilter := .you) (cardPred : ObjectPred) (cost : CostSpec)
   /-- This spell can't be cast unless `unlessCond` holds (CR 601.2 / 101.2). -/
   | castRestriction (unlessCond : Condition)
   /-- If this card is in your opening hand, you may begin the game with it on the
@@ -292,6 +296,8 @@ inductive StaticCombatRule where
   | minBlockers (subject : StaticSubject := .self) (min : Nat)
   /-- Matching creatures can't be blocked by more than `max` creature(s) (CR 509.1b). -/
   | maxBlockers (subject : StaticSubject := .self) (max : Nat)
+  /-- Matching creatures must be blocked if able (CR 509.1c, e.g. Raphael, Ninja Destroyer). -/
+  | mustBeBlockedIfAble (subject : StaticSubject := .self)
   /-- Matching creatures assign combat damage equal to toughness rather than power (CR 510.1a). -/
   | assignCombatDamageByToughness (scope : ObjectFilter) (onlyIfToughnessGreater : Bool := false)
   /-- If a matching creature's power is negative, it assigns combat damage as though
@@ -560,11 +566,14 @@ deriving Inhabited, BEq, HasTextChange
 /-- Blink / temporary exile return specification on `MoveMods` (4 constructors). -/
 inductive DelayedReturnSpec where
   /-- Exile then immediately return to the battlefield (CR 400.7). -/
-  | immediately (tapped : Bool := false) (under : DestOwnerSpec := .owner)
+  | immediately (tapped : Bool := false) (under : DestOwnerSpec := .owner) (attacking : Bool := false)
   /-- Return to the battlefield at the beginning of the next end step (CR 603.7),
   entering tapped unconditionally (`tapped := true`) or when matching `tappedIfPred?`. -/
   | atNextEndStep (tapped : Bool := false) (under : DestOwnerSpec := .owner)
       (tappedIfPred? : Option ObjectPred := none)
+  /-- At the beginning of the next end step, controller may pay `cost`; if they don't,
+  return the exiled card to the battlefield under `under` (CR 603.7, e.g. Koya, Death from Above). -/
+  | atNextEndStepUnlessPays (cost : CostSpec) (tapped : Bool := false) (under : DestOwnerSpec := .owner)
   /-- Return to the battlefield immediately, then exile it at the beginning of the next end step. -/
   | returnThenExileAtEndStep (tapped : Bool := false) (under : DestOwnerSpec := .controller)
   /-- If moved object satisfies `cond`, return it immediately and exile it at the next end step. -/
@@ -603,6 +612,7 @@ deriving Inhabited, BEq, HasTextChange
 structure MoveMods where
   tapped : Bool := false
   attacking : Bool := false
+  attackingPlayer? : Option PlayerExpr := none
   goaded : Bool := false
   attachTo? : Option ObjectExpr := none
   enterCounters : Array (CounterKind × ValueExpr) := #[]
@@ -645,6 +655,7 @@ deriving Inhabited, BEq, HasTextChange
 /-- Delayed cleanup scheduled on tokens created by `CreateOp.tokens` (4 constructors). -/
 inductive DelayedTokenAction where
   | sacrificeAtEndStep
+  | destroyAtEndStep
   | exileAtEndStep
   | exileAtEndOfCombat
   | sacrificeAtEndStepUnless (cond : Condition)
@@ -853,6 +864,10 @@ structure SearchLibrarySpec where
   exileRest : Bool := false
   /-- Optional condition checked after entering tapped to untap the found card. -/
   untapIf? : Option Condition := none
+  /-- Optional opponent-choice split after revealing searched cards (e.g. Turtles Forever:
+  an opponent chooses `n` of the revealed cards to put into controller's hand; the rest
+  are shuffled into controller's library). -/
+  oppChooseToHand? : Option (PlayerExpr × Nat) := none
 deriving Inhabited, BEq, HasTextChange
 
 /-- Player status/designation granted by `PlayerOp.setStatus` (4 constructors). -/

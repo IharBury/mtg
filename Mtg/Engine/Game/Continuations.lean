@@ -368,6 +368,8 @@ namespace Game
     g.finishExileUntilSourceLeaves sourceId fromId
   | .finishExileUntilNextEndStep controller fromId cause tapped underController tappedIfPred? =>
     g.finishExileUntilNextEndStep controller fromId cause tapped underController tappedIfPred?
+  | .finishExileUntilNextEndStepUnlessPays controller fromId cost cause tapped underController =>
+    g.finishExileUntilNextEndStepUnlessPays controller fromId cost cause tapped underController
   | .logGiftTreasureGiven recipient =>
     if g.stillInGame recipient then g.logMsg s!"{g.playerName recipient} is given a Treasure (gift)" else g
   | .resolveCascadeLoop p maxMv cause exiled pendingFromId =>
@@ -488,7 +490,8 @@ partial def stepPostStepWith (g : Game) (drain : TrampolineDrain) (step : PostSt
   | .resumeAssistPayAfterLeave .. | .reverseProposalAfterLeave .. =>
     stepPostStepLeaveResume g drain step
   | .grantAdventureExilePermission .. | .finishExileUntilSourceLeaves ..
-  | .finishExileUntilNextEndStep .. | .logGiftTreasureGiven ..
+  | .finishExileUntilNextEndStep .. | .finishExileUntilNextEndStepUnlessPays ..
+  | .logGiftTreasureGiven ..
   | .resolveCascadeLoop .. | .exileUntilInstantOrSorceryLoop ..
   | .logExiledIfInExile .. | .recordCostSacrificedPower .. | .logReturnedToHand ..
   | .finishBounceCost .. | .finishMoveToOwnerGraveyardLog ..

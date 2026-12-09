@@ -479,7 +479,10 @@ allowing them to play land cards from their graveyard (CR 305.9). -/
 def controlsPlayLandsFromGraveyard (g : Game) (p : PlayerId) : Bool :=
   g.anyControlledPlayRule p fun src env pr =>
     match pr with
-    | .mayPlayFrom who z pred true false _ _ onceEachTurn z2? _ false _ _ none none false _ =>
+    | .mayPlayFrom (who := who) (fromZone := z) (pred := pred) (landsAllowed := true)
+        (linkedExile := false) (onceEachTurn := onceEachTurn) (secondZone? := z2?)
+        (asBeamMeUp := false) (extraCost? := none) (altCost? := none)
+        (thisCardOnly := false) (asSneak := false) .. =>
       (z == .graveyard || z2? == some .graveyard) &&
         (!onceEachTurn || (g.isOnActiveTeam env.controller && !g.optionalOnceUsedThisTurn src.id)) &&
         (pred == .hasType .land || pred == .anyObject ||
@@ -492,7 +495,7 @@ play or cast `o` from zone `zk` (CR 601.3 / 305.1). -/
 def controlsStaticPlayFromZone (g : Game) (p : PlayerId) (o : GameObject) (zk : ZoneKind) : Bool :=
   g.anyControlledPlayRule p fun src env pr =>
     match pr with
-    | .mayPlayFrom who z pred landsAllowed false _ _ onceEachTurn z2? _ false _ _ none none false _ =>
+    | .mayPlayFrom who z pred landsAllowed false _ _ onceEachTurn z2? _ false _ _ none none false _ false _ =>
       (z == zk || z2? == some zk) &&
         (!onceEachTurn || (g.isOnActiveTeam env.controller && !g.optionalOnceUsedThisTurn src.id)) &&
         EvalExpr.matchesPlayerFilter g env who p &&
@@ -500,36 +503,112 @@ def controlsStaticPlayFromZone (g : Game) (p : PlayerId) (o : GameObject) (zk : 
         EvalExpr.evalObjectPred g env (.live o) pred
     | _ => false
 
+/-- True when `p` controls a permanent with a static `.mayPlayFrom ... (asSneak := true)`
+allowing `p` to cast `o` from zone `zk` using a sneak ability (e.g. Ninja Teen level 3). -/
+def controlsStaticPlayFromZoneAsSneak (g : Game) (p : PlayerId) (o : GameObject) (zk : ZoneKind) : Bool :=
+  g.anyControlledPlayRule p fun src env pr =>
+    match pr with
+    | .mayPlayFrom who z pred landsAllowed false _ _ onceEachTurn z2? _ false _ _ none none false _ true _ =>
+      (z == zk || z2? == some zk) &&
+        (!onceEachTurn || (g.isOnActiveTeam env.controller && !g.optionalOnceUsedThisTurn src.id)) &&
+        EvalExpr.matchesPlayerFilter g env who p &&
+        (!g.isLand o || landsAllowed) &&
+        EvalExpr.evalObjectPred g env (.live o) pred
+    | _ => false
+
+/-- All payable sneak mana costs for casting `o` (`kwFace`), combining `kwFace.sneakCost`
+and active battlefield/command `StaticPlayRule.grantSneak` abilities (e.g. Ninja Teen level 3). -/
+def effectiveSneakCosts (g : Game) (p : PlayerId) (o : GameObject) (kwFace : CardDef) :
+    Array ManaCost := Id.run do
+  let mut out : Array ManaCost :=
+    match kwFace.sneakCost with
+    | some c => #[c]
+    | none => #[]
+  if o.zone == .graveyard p && o.owner == p && isDiscardableCard o && !kwFace.isLand then
+    for src in g.battlefieldAndEmblems do
+      let srcCtrl := (g.controllerOf src).getD src.owner
+      if g.stillInGame srcCtrl then
+        let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
+        for ab in g.staticAbilities src do
+          match ab with
+          | .continuous cond? sc mod =>
+            if sc.zones.zones.contains .graveyard &&
+                cond?.all (EvalExpr.evalCondition g env) &&
+                (match sc.zones.owner with
+                 | .any => true
+                 | .matching pf => EvalExpr.matchesPlayerFilter g env pf o.owner
+                 | .ofPlayer pe => (EvalExpr.evalPlayer g env pe).contains o.owner) &&
+                EvalExpr.evalObjectPred g env (.live o) sc.pred then
+              for m in mod.flatten do
+                match m with
+                | .grantKeywords kws =>
+                  for kw in kws do
+                    if let .sneak cs := kw then
+                      if !out.contains cs.mana then
+                        out := out.push cs.mana
+                | _ => pure ()
+          | _ => pure ()
+          let rulePairs : Array (Option Condition × RuleModification) :=
+            match ab with
+            | .ruleModifying cond? rm => rm.flatten.map (cond?, ·)
+            | .continuous cond? _ mod =>
+              mod.flatten.foldl (fun acc m =>
+                match m with
+                | .applyRule rm => acc ++ rm.flatten.map (cond?, ·)
+                | _ => acc) #[]
+            | _ => #[]
+          for (cond?, r) in rulePairs do
+            if cond?.all (EvalExpr.evalCondition g env) then
+              match r with
+              | .play (.grantSneak who cardPred cs) =>
+                if EvalExpr.matchesPlayerFilter g env who p &&
+                    EvalExpr.evalObjectPred g env (.live o) cardPred then
+                  if !out.contains cs.mana then
+                    out := out.push cs.mana
+              | _ => pure ()
+  return out
+
 /-- If `p` relies on a static `.mayPlayFrom` permission to play/cast `o` from zone `zk`,
-returns `(onceSourceId?, grantDieExileGainLife?)` for the matching permission (preferring
-an unrestricted permission without `onceEachTurn` or `grantDieExileGainLife?` when one exists,
-e.g. Crucible of Worlds alongside Serra Paragon). -/
+returns `(onceSourceId?, grantDieExileGainLife?, enterCounter?)` for the matching permission
+(preferring an unrestricted permission without `onceEachTurn`, `grantDieExileGainLife?`, or a
+`.finality` entry counter when one exists, e.g. Crucible of Worlds alongside Serra Paragon). -/
 def staticPlayFromZoneGrants? (g : Game) (p : PlayerId) (o : GameObject) (zk : ZoneKind) :
-    Option (Option ObjectId × Option Nat) := Id.run do
-  let mut best? : Option (Option ObjectId × Option Nat) := none
+    Option (Option ObjectId × Option Nat × Option CounterKind) := Id.run do
+  let mut best? : Option (Option ObjectId × Option Nat × Option CounterKind) := none
   for src in g.battlefieldAndEmblems do
     let srcCtrl := (g.controllerOf src).getD src.owner
     if g.stillInGame srcCtrl then
       let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
       for ab in g.staticAbilities src do
-        match ab with
-        | .ruleModifying cond? rm =>
+        let rulePairs : Array (Option Condition × RuleModification) :=
+          match ab with
+          | .ruleModifying cond? rm => rm.flatten.map (cond?, ·)
+          | .continuous cond? _ mod =>
+            mod.flatten.foldl (fun acc m =>
+              match m with
+              | .applyRule rm => acc ++ rm.flatten.map (cond?, ·)
+              | _ => acc) #[]
+          | _ => #[]
+        for (cond?, r) in rulePairs do
           if cond?.all (EvalExpr.evalCondition g env) then
-            for r in rm.flatten do
-              match r with
-              | .play (.mayPlayFrom who z pred landsAllowed false _ _ onceEachTurn z2? _ false _ _ none none false grantDie?) =>
-                if (z == zk || z2? == some zk) &&
-                    (!onceEachTurn || (g.isOnActiveTeam srcCtrl && !g.optionalOnceUsedThisTurn src.id)) &&
-                    EvalExpr.matchesPlayerFilter g env who p &&
-                    (!g.isLand o || landsAllowed) &&
-                    EvalExpr.evalObjectPred g env (.live o) pred then
-                  let entry := (if onceEachTurn then some src.id else none, grantDie?)
-                  if entry.1.isNone && entry.2.isNone then
-                    return some entry
-                  else if best?.isNone then
-                    best? := some entry
-              | _ => pure ()
-        | _ => pure ()
+            match r with
+            | .play (.mayPlayFrom who z pred landsAllowed false _ _ onceEachTurn z2? enterCtr? false _ _ none none false grantDie? false enterCtrCreaturesOnly) =>
+              if (z == zk || z2? == some zk) &&
+                  (!onceEachTurn || (g.isOnActiveTeam srcCtrl && !g.optionalOnceUsedThisTurn src.id)) &&
+                  EvalExpr.matchesPlayerFilter g env who p &&
+                  (!g.isLand o || landsAllowed) &&
+                  EvalExpr.evalObjectPred g env (.live o) pred then
+                let effCtr? :=
+                  if enterCtrCreaturesOnly && !g.isCreature o then none else enterCtr?
+                let entry := (if onceEachTurn then some src.id else none, grantDie?, effCtr?)
+                let noDownside := entry.1.isNone && entry.2.1.isNone && entry.2.2 != some .finality
+                if noDownside && entry.2.2.isSome then
+                  return some entry
+                else if noDownside then
+                  best? := some entry
+                else if best?.isNone then
+                  best? := some entry
+            | _ => pure ()
   return best?
 
 /-- Beam me up cost granted to `o` in `p`'s graveyard when optionally returning
@@ -546,7 +625,8 @@ def effectiveBeamMeUpCostFor? (g : Game) (p : PlayerId) (o : GameObject)
     else
       let granted := g.anyControlledPlayRule p fun src env pr =>
         match pr with
-        | .mayPlayFrom who z pred _ false _ _ _ z2? _ true cantRetSrc _ =>
+        | .mayPlayFrom (who := who) (fromZone := z) (pred := pred) (linkedExile := false)
+            (secondZone? := z2?) (asBeamMeUp := true) (cantReturnSource := cantRetSrc) .. =>
           (z == .graveyard || z2? == some .graveyard) &&
             (!cantRetSrc || returnedId?.all (· != src.id)) &&
             EvalExpr.matchesPlayerFilter g env who p &&
@@ -795,6 +875,7 @@ def mayPlayFromGraveyard (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
       hasSelfGyExtra ||
       hasSelfGyAlt ||
       (g.effectiveBeamMeUpCost? p o).isSome ||
+      (g.controlsStaticPlayFromZoneAsSneak p o .graveyard && !(g.effectiveSneakCosts p o kwFace).isEmpty) ||
       (g.isLand o && g.controlsPlayLandsFromGraveyard p) ||
       g.controlsStaticPlayFromZone p o .graveyard)
 
@@ -816,7 +897,8 @@ the top of their library. Does not grant flash or change timing. -/
 def controlsCastCreaturesFromTop (g : Game) (p : PlayerId) : Bool :=
   g.anyControlledPlayRule p fun _ env pr =>
     match pr with
-    | .mayPlayFrom who .library (.hasType .creature) false false _ _ _ _ _ _ _ _ =>
+    | .mayPlayFrom (who := who) (fromZone := .library) (pred := .hasType .creature)
+        (landsAllowed := false) (linkedExile := false) .. =>
       EvalExpr.matchesPlayerFilter g env who p
     | _ => false
 
@@ -825,8 +907,10 @@ a creature spell from there. Timing is still checked by `canCast`. -/
 def controlsPlayLandsFromTop (g : Game) (p : PlayerId) : Bool :=
   g.anyControlledPlayRule p fun _ env pr =>
     match pr with
-    | .mayPlayFrom who .library pred true false _ _ _ _ _ _ _ _ =>
-      (pred == .hasType .land || pred == .anyObject) &&
+    | .mayPlayFrom (who := who) (fromZone := .library) (pred := pred)
+        (landsAllowed := true) (linkedExile := false) .. =>
+      (pred == .hasType .land || pred == .anyObject ||
+          (match pred with | .any ps => ps.contains (.hasType .land) | _ => false)) &&
         EvalExpr.matchesPlayerFilter g env who p
     | _ => false
 

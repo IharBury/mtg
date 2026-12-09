@@ -101,7 +101,7 @@ theorem foldCastContextPred_rel {α : Type} {f : ExprFold α} {R : α → α →
   cases cp with
   | manaSpentMatches mp _ => exact h.onManaSpentPred mp _
   | wasKicked _ | giftPromised _ | impendingPaid _ | teamworkPaid _
-  | sneakPaid _ | beamMeUpPaid _ | evokePaid _ | escapePaid _ | castFrom _ _ _ | castDuringYourMainPhase _
+  | sneakPaid _ _ | beamMeUpPaid _ | evokePaid _ | escapePaid _ | castFrom _ _ _ | castDuringYourMainPhase _
   | hasXInManaCost _ | additionalCostPaid _ | beheld _ _ | castByYouFromOtherThanHand _ => exact h.refl _
 
 private theorem foldPlayerExprLeaf_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}
@@ -265,6 +265,9 @@ theorem foldObjectHistoryPred_rel {α : Type} {f : ExprFold α} {R : α → α �
     match byPlayer? with
     | none => exact h.refl acc
     | some p => exact step_if h.trans (h.refl acc) (foldPlayerFilter_rel h acc p)
+  | .crewedThisTurn v =>
+    unfold foldObjectHistoryPred
+    exact foldObjectExpr_rel h acc v
 termination_by sizeOf hp
 
 theorem foldObjectPred_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}
@@ -402,7 +405,7 @@ private theorem foldConditionLeaf_rel {α : Type} {f : ExprFold α} {R : α → 
   | .isPrime v => exact foldValueExpr_rel h acc v
   | .stepSucceeded v => exact h.onVar v acc
   | .duringStep _ | .beforeStep _ | .duringPhase _ | .beforeFirstCombatAttackers
-  | .isYourTurn | .isNight | .all _ | .any _ | .not _ => exact h.refl acc
+  | .isFirstCombatPhaseOfTurn | .isYourTurn | .isNight | .all _ | .any _ | .not _ => exact h.refl acc
 
 theorem foldCondition_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (c : Condition) :

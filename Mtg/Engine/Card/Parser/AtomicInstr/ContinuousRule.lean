@@ -41,7 +41,7 @@ private def parseSpellRulePred (sp : String) : ObjectPred :=
     .hasSubtype .chosenOnSource
   else
     let pStr := ((dropSuffixCI? sp " spells").orElse fun _ => dropSuffixCI? sp " spell") |>.getD sp
-    stripSpellKind ((parseNounPhrase pStr).orElse (fun _ => parseNounPhrase (pStr ++ " spell")) |>.map (·.filter.pred) |>.getD .anyObject)
+    stripSpellKind ((parseNounPhrase (pStr ++ " spell")).orElse (fun _ => parseNounPhrase pStr) |>.map (·.filter.pred) |>.getD .anyObject)
 
 def patchInstrDur (dur : DurationExpr) (instr : Instruction) : Instruction :=
   let tr : AstTransform := {
@@ -269,6 +269,17 @@ def parseStandaloneRuleEffect? (ctx : DiscourseCtx) (_norm : String) (sl : Lower
           | some (toObjs, ctx1), some fromNp =>
             return some (.permanent (.shareKeywords fromNp.filter toObjs kwTags (dur?.getD .untilEndOfTurn)), false, ctx1)
           | _, _ => pure ()
+
+  -- 15d3b. Color choice + hexproof from that color (`Mondo Gecko`)
+  if let some (objStr, colTail) := (sl.splitFirstLow? " becomes the color of your choice and gains hexproof from that color").orElse
+      (fun _ => sl.splitFirstLow? " become the color of your choice and gain hexproof from that color") then
+    let (_, dur?) := peelTrailingDuration ("x" ++ colTail) (some ctx)
+    if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+      let (v, ctx2) := ctx1.allocVar
+      return some (.bind v (.player (.choose .you .color))
+        (.installEffect (.applyContinuous (dur?.getD .untilEndOfTurn) obj
+          (.all #[.modifyColors { colors := ColorSet.empty, mode := .set, useStepColor? := some v.idx },
+                  .grantKeywords #[.hexproof (some (.color (.fromStep v)))]]))), false, ctx2)
 
   -- 15d3. Protection from color of your choice / chosen color (`Borg Incursion`)
   if let some (objStr, protTail) := (sl.splitFirstLow? " gain protection from the color of your choice").orElse

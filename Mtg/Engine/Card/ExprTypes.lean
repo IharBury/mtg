@@ -698,7 +698,7 @@ inductive CastContextPred where
   | giftPromised (obj : ObjectRef := .this)
   | impendingPaid (obj : ObjectRef := .this)
   | teamworkPaid (obj : ObjectRef := .this)
-  | sneakPaid (obj : ObjectRef := .this)
+  | sneakPaid (obj : ObjectRef := .this) (thisTurn : Bool := false)
   | beamMeUpPaid (obj : ObjectRef := .this)
   | evokePaid (obj : ObjectRef := .this)
   | escapePaid (obj : ObjectRef := .this)
@@ -719,7 +719,7 @@ def objRef : CastContextPred → ObjectRef
   | .giftPromised obj => obj
   | .impendingPaid obj => obj
   | .teamworkPaid obj => obj
-  | .sneakPaid obj => obj
+  | .sneakPaid obj _ => obj
   | .beamMeUpPaid obj => obj
   | .evokePaid obj => obj
   | .escapePaid obj => obj
@@ -737,7 +737,7 @@ def mapObjRef (f : ObjectRef → ObjectRef) : CastContextPred → CastContextPre
   | .giftPromised obj => .giftPromised (f obj)
   | .impendingPaid obj => .impendingPaid (f obj)
   | .teamworkPaid obj => .teamworkPaid (f obj)
-  | .sneakPaid obj => .sneakPaid (f obj)
+  | .sneakPaid obj tt => .sneakPaid (f obj) tt
   | .beamMeUpPaid obj => .beamMeUpPaid (f obj)
   | .evokePaid obj => .evokePaid (f obj)
   | .escapePaid obj => .escapePaid (f obj)

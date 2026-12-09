@@ -324,6 +324,7 @@ def mapTriggerPatternLeaf (tr : AstTransform) : TriggerPattern → TriggerPatter
   | .stackObjectResolves p => .stackObjectResolves (tr.expr.mapObjectPred p)
   | .abilityTriggers s => .abilityTriggers (tr.expr.mapObjectPred s)
   | .stateCondition c => .stateCondition (tr.expr.mapCondition c)
+  | .becomesDesignation subj tag => .becomesDesignation (tr.expr.mapObjectPred subj) tag
   | other => other
 
 def mapTriggerPattern (tr : AstTransform) : TriggerPattern → TriggerPattern
@@ -400,10 +401,10 @@ def mapRulebreakerSpec (tr : AstTransform) : RulebreakerSpec → RulebreakerSpec
 
 def mapStaticPlayRule (tr : AstTransform) : StaticPlayRule → StaticPlayRule
   | .lookAtTopOfLibrary w rev => .lookAtTopOfLibrary (tr.expr.mapPlayerFilter w) rev
-  | .mayPlayFrom w z p la le anyC free once z2? ec? bmu crs zo? exc? ac? tco gd? =>
+  | .mayPlayFrom w z p la le anyC free once z2? ec? bmu crs zo? exc? ac? tco gd? asSn ecCr =>
     .mayPlayFrom (tr.expr.mapPlayerFilter w) z (tr.expr.mapObjectPred p)
       la le anyC free once z2? ec? bmu crs (zo?.map tr.expr.mapPlayerFilter) (exc?.map tr.mapCostSpec)
-      (ac?.map tr.mapCostSpec) tco gd?
+      (ac?.map tr.mapCostSpec) tco gd? asSn ecCr
   | .castAsThoughFlash w p ts nth no =>
     .castAsThoughFlash (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p) ts nth no
   | .spellCantBeCountered p? => .spellCantBeCountered (p?.map tr.expr.mapObjectPred)
@@ -419,6 +420,8 @@ def mapStaticPlayRule (tr : AstTransform) : StaticPlayRule → StaticPlayRule
     .grantFlashback (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p) (cs?.map tr.mapCostSpec)
   | .grantMiracle w p cs =>
     .grantMiracle (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p) (tr.mapCostSpec cs)
+  | .grantSneak w p cs =>
+    .grantSneak (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p) (tr.mapCostSpec cs)
   | .castRestriction c => .castRestriction (tr.expr.mapCondition c)
   | .mayBeginOnBattlefield => .mayBeginOnBattlefield
   | .canBeCommander => .canBeCommander
@@ -458,6 +461,7 @@ def mapStaticCombatRule (tr : AstTransform) : StaticCombatRule → StaticCombatR
   | .cantBeBlockedBy s bp => .cantBeBlockedBy (tr.mapStaticSubject s) (tr.expr.mapObjectPred bp)
   | .minBlockers s n => .minBlockers (tr.mapStaticSubject s) n
   | .maxBlockers s n => .maxBlockers (tr.mapStaticSubject s) n
+  | .mustBeBlockedIfAble s => .mustBeBlockedIfAble (tr.mapStaticSubject s)
   | .assignCombatDamageByToughness sc onlyGt =>
     .assignCombatDamageByToughness (tr.expr.mapObjectFilter sc) onlyGt
   | .assignNegativePowerAsPositive s => .assignNegativePowerAsPositive (tr.mapStaticSubject s)
@@ -542,9 +546,11 @@ def mapGrantPlayPermSpec (tr : AstTransform) (g : GrantPlayPermSpec) : GrantPlay
     beneficiary? := g.beneficiary?.map tr.expr.mapPlayerExpr }
 
 def mapDelayedReturnSpec (tr : AstTransform) : DelayedReturnSpec → DelayedReturnSpec
-  | .immediately tap u => .immediately tap (tr.mapDestOwnerSpec u)
+  | .immediately tap u atk => .immediately tap (tr.mapDestOwnerSpec u) atk
   | .atNextEndStep tap u tappedIf? =>
     .atNextEndStep tap (tr.mapDestOwnerSpec u) (tappedIf?.map tr.expr.mapObjectPred)
+  | .atNextEndStepUnlessPays cs tap u =>
+    .atNextEndStepUnlessPays (tr.mapCostSpec cs) tap (tr.mapDestOwnerSpec u)
   | .returnThenExileAtEndStep tap u => .returnThenExileAtEndStep tap (tr.mapDestOwnerSpec u)
   | .returnIfThenExileAtEndStep p tap u =>
     .returnIfThenExileAtEndStep (tr.expr.mapObjectPred p) tap (tr.mapDestOwnerSpec u)
@@ -565,6 +571,7 @@ def mapMoveChoiceSpec (tr : AstTransform) (c : MoveChoiceSpec) : MoveChoiceSpec 
 
 def mapMoveMods (tr : AstTransform) (m : MoveMods) : MoveMods :=
   { m with
+    attackingPlayer? := m.attackingPlayer?.map tr.expr.mapPlayerExpr
     attachTo? := m.attachTo?.map tr.expr.mapObjectExpr
     enterCounters := m.enterCounters.map fun (k, v) => (k, tr.expr.mapValueExpr v)
     enterCountersIf := m.enterCountersIf.map fun (p, k, v) =>
@@ -576,6 +583,7 @@ def mapMoveMods (tr : AstTransform) (m : MoveMods) : MoveMods :=
 
 def mapDelayedTokenAction (tr : AstTransform) : DelayedTokenAction → DelayedTokenAction
   | .sacrificeAtEndStep => .sacrificeAtEndStep
+  | .destroyAtEndStep => .destroyAtEndStep
   | .exileAtEndStep => .exileAtEndStep
   | .exileAtEndOfCombat => .exileAtEndOfCombat
   | .sacrificeAtEndStepUnless c => .sacrificeAtEndStepUnless (tr.expr.mapCondition c)
@@ -706,7 +714,8 @@ def mapSearchLibrarySpec (tr : AstTransform) (s : SearchLibrarySpec) : SearchLib
     mods := tr.mapMoveMods s.mods
     secondDest? := s.secondDest?.map fun (d, m) => (tr.mapDestZoneSpec d, tr.mapMoveMods m)
     altDest? := s.altDest?.map fun (d, m) => (tr.mapDestZoneSpec d, tr.mapMoveMods m)
-    untapIf? := s.untapIf?.map tr.expr.mapCondition }
+    untapIf? := s.untapIf?.map tr.expr.mapCondition
+    oppChooseToHand? := s.oppChooseToHand?.map fun (who, n) => (tr.expr.mapPlayerExpr who, n) }
 
 def mapResolutionChoiceKind (tr : AstTransform) : ResolutionChoiceKind → ResolutionChoiceKind
   | .creatureType => .creatureType

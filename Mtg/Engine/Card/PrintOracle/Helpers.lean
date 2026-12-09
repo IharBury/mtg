@@ -317,13 +317,17 @@ def printTypeSetMod (m : TypeSetMod) : String :=
     else
       s!"{words} (loses other creature types)"
   | .setKeepCorrelatedNoncreature =>
-    s!"{words} (loses other card types and creature types)"
+    s!"{words} losing other card types and creature types"
 
 def printMoveSuffix (ctx : PrintCtx) (targets : TargetSpec) (mods : MoveMods)
     (anaphor0 : Array Nat := #[]) : String := Id.run do
   let mut parts : List String := []
   if mods.tapped then parts := parts ++ ["tapped"]
-  if mods.attacking then parts := parts ++ ["and attacking"]
+  match mods.attacking, mods.attackingPlayer? with
+  | _, some pe =>
+    parts := parts ++ [s!"and attacking {printPlayerRef ctx targets pe anaphor0}"]
+  | true, none => parts := parts ++ ["and attacking"]
+  | false, none => pure ()
   if mods.goaded then parts := parts ++ ["goaded"]
   if mods.enterFaceDown then parts := parts ++ ["face down"]
   if mods.enterAsManifest then parts := parts ++ ["manifested"]
@@ -359,8 +363,9 @@ def printMoveSuffix (ctx : PrintCtx) (targets : TargetSpec) (mods : MoveMods)
     parts := parts ++ [s!"linked to {ctx.selfRef}"]
   if let some dr := mods.delayedReturn? then
     let drS := match dr with
-      | .immediately tap u =>
-        s!". Return it {printDestZone ctx targets (.battlefield u)}{if tap then " tapped" else ""}"
+      | .immediately tap u atk =>
+        let tapAtk := if tap && atk then " tapped and attacking" else if tap then " tapped" else if atk then " attacking" else ""
+        s!". Return it {printDestZone ctx targets (.battlefield u)}{tapAtk}"
       | .atNextEndStep tap u tappedIf? =>
         let tifS := match tappedIf? with
           | some p =>
@@ -368,6 +373,8 @@ def printMoveSuffix (ctx : PrintCtx) (targets : TargetSpec) (mods : MoveMods)
             s!". If {indefinite pS} {pS} enters this way, it enters tapped"
           | none => ""
         s!". Return it {printDestZone ctx targets (.battlefield u)}{if tap then " tapped" else ""} at the beginning of the next end step{tifS}"
+      | .atNextEndStepUnlessPays cs tap u =>
+        s!". At the beginning of the next end step, you may pay {cs.toNotation}. If you don't, return it {printDestZone ctx targets (.battlefield u)}{if tap then " tapped" else ""}"
       | .returnThenExileAtEndStep tap u =>
         s!". Return it {printDestZone ctx targets (.battlefield u)}{if tap then " tapped" else ""}, then exile it at the beginning of the next end step"
       | .returnIfThenExileAtEndStep cond tap u =>
@@ -421,6 +428,7 @@ def printZoneSetPlace (ctx : PrintCtx) (targets : TargetSpec) (zs : ZoneSetSpec)
   else if zs.zones == #[.stack] then some "the stack"
   else if zs.zones == #[.exile] then some "exile"
   else if zs.zones == #[.command] then some "the command zone"
+  else if zs.zones == #[.outside] then some "outside the game"
   else
     let ownerPrefix : String :=
       match zs.owner with
@@ -459,6 +467,7 @@ def printPutChoicePhrase (ctx : PrintCtx) (targets : TargetSpec) (objs : ObjectE
             else
               let pS := toOracleStr pred { ctx with plural := !isSingle, capitalize := false }
               let hasCardWord :=
+                pS.startsWith "card " || pS.startsWith "cards " ||
                 pS.endsWith " card" || pS.endsWith " cards" ||
                 pS.contains " card " || pS.contains " cards "
               let noun :=
@@ -469,6 +478,18 @@ def printPutChoicePhrase (ctx : PrintCtx) (targets : TargetSpec) (objs : ObjectE
           s!"{cardPhrase} from {place}"
         | none => s!"{printMoveChoice ctx targets ch} from {subj}"
       else s!"{printMoveChoice ctx targets ch} from {subj}"
+    | _ => s!"{printMoveChoice ctx targets ch} from {subj}"
+  else if !ch.onePerType.isEmpty && !ch.invertSelection && ch.chooser == .controller &&
+      ch.filter?.isNone && ch.groupConstraint?.isNone && !ch.atRandom && !ch.revealFirst &&
+      ch.unlessMatching?.isNone && ch.extremeMetric?.isNone &&
+      ch.count == .upTo (.const (Int.ofNat ch.onePerType.size)) then
+    match objs with
+    | .inZones zs _ =>
+      match printZoneSetPlace ctx targets zs anaphor0 with
+      | some place =>
+        let parts := ch.onePerType.toList.map fun ct => s!"{indefinite ct.oracleWord} {ct.oracleWord} card"
+        s!"{String.intercalate " and/or " parts} from {place}"
+      | none => s!"{printMoveChoice ctx targets ch} from {subj}"
     | _ => s!"{printMoveChoice ctx targets ch} from {subj}"
   else s!"{printMoveChoice ctx targets ch} from {subj}"
 
@@ -712,6 +733,7 @@ def printEnterMods (ctx : PrintCtx) (targets : TargetSpec) (mods : EnterMods)
   if let some da := mods.delayedAction? then
     let daS := match da with
       | .sacrificeAtEndStep => ". Sacrifice them at the beginning of the next end step"
+      | .destroyAtEndStep => ". Destroy them at the beginning of the next end step"
       | .exileAtEndStep => ". Exile them at the beginning of the next end step"
       | .exileAtEndOfCombat => ". Exile them at end of combat"
       | .sacrificeAtEndStepUnless c =>
@@ -949,8 +971,14 @@ def printSearchLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : SearchLib
       s!"{printPossessivePlayer ctx targets libOwner seenSearcher} library"
     else
       let sep := if spec.exileRest then " and " else " and/or "
-      let zs := String.intercalate sep (spec.zones.zones.toList.map ZoneKind.englishName)
-      s!"{printPossessivePlayer ctx targets libOwner seenSearcher} {zs}"
+      let fmtZone (z : ZoneKind) : String :=
+        if z == .outside then "outside the game"
+        else s!"{printPossessivePlayer ctx targets libOwner seenSearcher} {z.englishName}"
+      if spec.zones.zones.contains .outside then
+        String.intercalate sep (spec.zones.zones.toList.map fmtZone)
+      else
+        let zs := String.intercalate sep (spec.zones.zones.toList.map ZoneKind.englishName)
+        s!"{printPossessivePlayer ctx targets libOwner seenSearcher} {zs}"
   let isAnyCard := spec.filter == .all #[] || spec.filter == .isKind .card
   let isSingle :=
     match spec.count with
@@ -1016,7 +1044,14 @@ def printSearchLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : SearchLib
   let whoPfx := match spec.searcher with
     | .you => "search"
     | w => s!"{printPlayerRef ctx targets w anaphor0} searches"
-  if spec.exileRest then
+  if let some (oppExpr, pickN) := spec.oppChooseToHand? then
+    let oppS :=
+      match oppExpr with
+      | .chosenBy .you (.exact 1) { relation := .opponent, pred := .any } => "An opponent"
+      | _ => capitalizeAscii (printPlayerRef ctx targets oppExpr seenSearcher)
+    let exactPfx := match spec.count with | .exact _ => "exactly " | _ => ""
+    applyCap ctx s!"{whoPfx} {zonesS} for {exactPfx}{cntS} {filterAndCard}{gcS}, then reveal those cards. {oppS} chooses {englishNumber pickN} of them. Put the chosen cards into your hand and shuffle the rest into your library"
+  else if spec.exileRest then
     let topS :=
       if spec.dest == .library .owner .top false then
         s!"on top of {printPossessivePlayer ctx targets libOwner seenSearcher} library in any order"

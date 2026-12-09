@@ -101,7 +101,8 @@ private def copyModClauseSeps : Array (String × Nat) := #[
   (", it ", 2), (", it's ", 2), (", its ", 2), (", he ", 2), (", he's ", 2), (", his ", 2), (", she ", 2), (", she's ", 2), (", her ", 2),
   (" and it ", 5), (" and it's ", 5), (" and its ", 5), (" and he ", 5), (" and he's ", 5), (" and his ", 5),
   (" and she ", 5), (" and she's ", 5), (" and her ", 5), (" and they ", 5), (" and they're ", 5),
-  (", and has ", 6), (" and has ", 5)
+  (", and has ", 6), (" and has ", 5),
+  (", and is ", 6), (" and is ", 5), (", and are ", 6), (" and are ", 5)
 ]
 
 /-- Split a copy-modification exception body on top-level pronoun/verb clause boundaries
@@ -232,7 +233,9 @@ def parseCopyModifications? (qp : QuotedAbilityParsers) (raw : String)
           (fun _ => (sl.dropPrefixLow? "she's ").orElse
             (fun _ => (sl.dropPrefixLow? "they're ").orElse
               (fun _ => (sl.dropPrefixLow? "they are ").orElse
-                (fun _ => sl.dropPrefixLow? "it is "))))) then
+                (fun _ => (sl.dropPrefixLow? "it is ").orElse
+                  (fun _ => (sl.dropPrefixLow? "is ").orElse
+                    (fun _ => sl.dropPrefixLow? "are "))))))) then
       let (inAddBoth, core0) :=
         match (dropSuffixCI? isRest " in addition to its other colors and types").orElse
             (fun _ => dropSuffixCI? isRest " in addition to its other types and colors") with

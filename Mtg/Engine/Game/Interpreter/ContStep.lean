@@ -423,6 +423,12 @@ namespace Game
     let (g1, cs) := stepOnePerTypeKeep g chooser victim allCands remTypes kept' cause
     g := g1
     if !cs.isEmpty then stack := stack ++ cs
+  | .onePerTypeMove chooser allCands remTypes picked dest verb mods cause =>
+    let picked' := ids.foldl (fun acc id => if acc.contains id then acc else acc.push id) picked
+    let env := interpEnv g ctx
+    let (g1, cs) := stepOnePerTypeMove g env ctx chooser allCands remTypes picked' dest verb mods cause
+    g := g1
+    if !cs.isEmpty then stack := stack ++ cs
   | _ => pure ()
   return (g, { ctx, queue, pc, stack })
 
@@ -916,6 +922,16 @@ namespace Game
         stack := stack.push (.afterMultiPlayerBatch (.wheelDraws drawCount more))
       if drawCount > 0 then
         g := g.draw q drawCount
+  | .shuffleThenWheelDraws drawCount remainingShuffle allDrawing =>
+    let living := remainingShuffle.filter g.stillInGame
+    if let some q := living[0]? then
+      let more := living.extract 1 living.size
+      stack := stack.push (.afterMultiPlayerBatch (.shuffleThenWheelDraws drawCount more allDrawing))
+      g := g.shuffleThen q .none
+    else
+      let drawing := allDrawing.filter g.stillInGame
+      if !drawing.isEmpty then
+        stack := stack.push (.afterMultiPlayerBatch (.wheelDraws drawCount drawing))
   | .temptRing ctrl =>
     if g.stillInGame ctrl then
       g := g.temptWithTheRing ctrl
@@ -1664,8 +1680,10 @@ namespace Game
       let outcome := g.summarizeStepOutcome startEventIdx ⟨0⟩ none
       let g := match cost.bindVar? with | some bv => g.change (.bindStepOutcome bv outcome) | none => g
       let isSacCost := cost.items.any fun | .sacrifice .. => true | _ => false
+      let isPayLifeCost := cost.items.any fun | .payLife _ => true | _ => false
       let ctx :=
         if isSacCost && !outcome.objects.isEmpty then { ctx with lastKnownPower := some outcome.sumPower }
+        else if isPayLifeCost && outcome.lifeChanged > 0 then { ctx with lastKnownPower := some outcome.lifeChanged }
         else ctx
       let (ctx, stack) :=
         match onYes with
@@ -1770,6 +1788,45 @@ def stepInterpCont (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
           lo hi afterBatch? objs? filter? extremeMetric?
       | .mayWheel drawCount =>
         stepInterpContCollectMayWheel g ctx stack mode currentPlayer? rest chosen deliveredBool? drawCount
+      | .mayWheelShuffleGy drawCount => Id.run do
+        let mut g := g
+        let mut stack := stack
+        let mut allChosen := chosen
+        if let some prevP := currentPlayer? then
+          if deliveredBool?.getD false && g.stillInGame prevP then
+            allChosen := allChosen.push (prevP, #[])
+        let mut rem := rest
+        let mut prompted := false
+        while !prompted do
+          let some pid := rem[0]? | break
+          rem := rem.extract 1 rem.size
+          if g.stillInGame pid then
+            stack := stack.push (.collectPlayersChoice mode (some pid) rem allChosen)
+            g := g.beginResolutionChoice pid
+              (.chooseBool s!"may shuffle your hand and graveyard into your library and draw {drawCount} cards, or decline"
+                (defaultAns := .decline) (kind := .interp))
+              s!"{g.playerName pid} may shuffle their hand and graveyard into their library and draw {drawCount} cards"
+            prompted := true
+        if !prompted then
+          let acceptedLiving := (allChosen.map Prod.fst).filter g.stillInGame
+          if !acceptedLiving.isEmpty then
+            let cause := interpCause g ctx
+            let toMove : Array (PlayerId × Array ObjectId) := acceptedLiving.filterMap fun q =>
+              match g.findPlayer? q with
+              | none => none
+              | some pl =>
+                let ids := (pl.hand ++ pl.graveyard).filter fun id =>
+                  (g.findObject? id).any isDiscardableCard
+                if ids.isEmpty then none else some (q, ids)
+            if !toMove.isEmpty then
+              g := g.withBatch (some cause) fun g =>
+                toMove.foldl (fun g (q, ids) =>
+                  let g := ids.foldl (fun g id =>
+                    (g.move id (.library q) none (verb := some .shuffleIntoLibrary)
+                      (actor := some q) (cause := some cause)).1) g
+                  g.logMsg s!"{g.playerName q} shuffles their hand and graveyard into their library") g
+            stack := stack.push (.afterMultiPlayerBatch (.shuffleThenWheelDraws drawCount acceptedLiving acceptedLiving))
+        return (g, stack)
       | .discardHalfHand roundUp => Id.run do
         let mut g := g
         let mut stack := stack

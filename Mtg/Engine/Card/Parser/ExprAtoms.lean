@@ -564,7 +564,9 @@ def scanNounTokens (toks : Array String) (idx0 : Nat) (otherBeforeTarget : Bool)
   let isHeadListWord (k : Nat) : Nat :=
     if hk : k < toks.size then
       let w := stripTrailingComma toks[k]
+      let wl := lower w
       if (CardType.ofOracle? w).isSome then 1
+      else if wl == "token" || wl == "tokens" then 1
       else if (toks[k + 1]?.map (fun t1 => (CardSubtype.ofOracle? s!"{w} {stripTrailingComma t1}").isSome)).getD false then 2
       else if (CardSubtype.ofOracle? w).isSome then 1
       else if (Supertype.ofOracle? w).isSome then 1
@@ -579,11 +581,21 @@ def scanNounTokens (toks : Array String) (idx0 : Nat) (otherBeforeTarget : Bool)
       let w := stripTrailingComma tk
       let wl := lower w
       if wl == "or" || wl == "and/or" || wl == "and" then
-        let some tk1 := toks[k + 1]? | return false
+        let hasArt :=
+          match toks[k + 1]?.map (fun t => lower (stripTrailingComma t)) with
+          | some "a" | some "an" => true
+          | _ => false
+        let allowArt :=
+          hasArt && k == i + 1 &&
+            let prevTok := (toks[i]?.map (fun t => lower (stripTrailingComma t))).getD ""
+            let afterArt := (toks[k + 2]?.map (fun t => lower (stripTrailingComma t))).getD ""
+            prevTok == "token" || prevTok == "tokens" || afterArt == "token" || afterArt == "tokens"
+        let nxtIdx := if allowArt then k + 2 else k + 1
+        let some tk1 := toks[nxtIdx]? | return false
         let nxt := stripTrailingComma tk1
         let nextIsCardType2 :=
-          (toks[k + 2]?.map (fun t2 => (CardType.ofOracle? (stripTrailingComma t2)).isSome)).getD false
-        return isHeadListWord (k + 1) > 0 ||
+          (toks[nxtIdx + 1]?.map (fun t2 => (CardType.ofOracle? (stripTrailingComma t2)).isSome)).getD false
+        return isHeadListWord nxtIdx > 0 ||
           ((parseNonSubtype? nxt).isSome && nextIsCardType2) ||
           (parseNonCardType? nxt).isSome ||
           (lower nxt == "modified" && nextIsCardType2)
@@ -606,6 +618,20 @@ def scanNounTokens (toks : Array String) (idx0 : Nat) (otherBeforeTarget : Bool)
             ((toks[idx + 1]?.map (fun t => lower (stripTrailingComma t)) == some "modified") &&
              (toks[idx + 2]?.map (fun t => (CardType.ofOracle? (stripTrailingComma t)).isSome)).getD false))) then
       inOrChain := true
+      idx := idx + 1
+    else if inOrChain && (tok == "a" || tok == "an") && isHeadListWord (idx + 1) > 0 &&
+        (headChoices.contains (.isToken true) ||
+          (toks[idx + 1]?.map (fun t => let w := lower (stripTrailingComma t); w == "token" || w == "tokens")).getD false) then
+      idx := idx + 1
+    else if (tok == "token" || tok == "tokens") &&
+        (inOrChain || !headChoices.isEmpty || headContinuesOr idx) then
+      (preds, colorChoices) := flushColors preds colorChoices
+      if tok == "tokens" then sawPluralHead := true
+      headChoices := headChoices.push (.isToken true)
+      if !headContinuesOr idx then
+        (preds, headChoices) := flushHeads preds headChoices
+      inOrChain := false
+      sawAnyNounOrMod := true
       idx := idx + 1
     else if let some (ty, nextClean) :=
         (if (inOrChain || !headChoices.isEmpty) && tok == "modified" then

@@ -200,6 +200,12 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
 
 @[noinline] private def parseTapAndZoneTrigger?
     (sl : LowerSlice) (cardName : String) : Option AtomicTriggerResult := Id.run do
+  -- Class level designation trigger (`"When this Class becomes level N, ..."`, CR 717.2b)
+  if let some (subjStr, lvlStr) := sl.splitFirstLow? " becomes level " false then
+    if let some n := parseNatWord? lvlStr then
+      if let some (pred, _) := parseTriggerSubjectPred? subjStr cardName then
+        return some (.becomesDesignation pred (.classLevel n), .perOccurrence, .unlimited, #[.battlefield])
+
   -- Tap / untap / phase out / unattach (CR 603.2e / 603.10b–c)
   if let some subjStr := sl.dropSuffixLow? " becomes tapped to pay a teamwork cost" then
     if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
@@ -416,7 +422,12 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
         if g1 == g2 && l1 == l2 && z1 == z2 then
           return some (.or p1 p2, g1, l1, z1)
 
+  if sl.low == "one or more of your opponents are attacked" || sl.low == "one or more opponents are attacked" then
+    return some (.attacks (.hasType .creature) (.player .opponent), .oncePerBatch, .unlimited, #[.battlefield])
+
   for (sfx, mkPat) in [
+      (" enters or leaves the battlefield", fun p => TriggerPattern.or (.permanentEnters p) (.permanentLeaves p)),
+      (" enter or leave the battlefield", fun p => TriggerPattern.or (.permanentEnters p) (.permanentLeaves p)),
       (" enters or deals combat damage to a player",
         fun p => TriggerPattern.or (.permanentEnters p) (.damageDealt p (.player .any) true)),
       (" enter or deal combat damage to a player",

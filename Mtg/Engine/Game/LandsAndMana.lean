@@ -28,7 +28,7 @@ def finishPlayLand (g : Game) (p : PlayerId) (id : ObjectId) (tapped : Bool := f
     let gyGrant? :=
       if card.zone == .graveyard p then g.staticPlayFromZoneGrants? p card .graveyard else none
     let g :=
-      match gyGrant?.bind Prod.fst with
+      match gyGrant?.bind (·.1) with
       | some onceSrc => g.record (GameEvent.optionalOnceActed g.turnNumber p onceSrc)
       | none => g
     let (g, newId) := g.putOntoBattlefield id p
@@ -36,7 +36,7 @@ def finishPlayLand (g : Game) (p : PlayerId) (id : ObjectId) (tapped : Bool := f
       (verb := some .playLand) (actor := some p)
       (cause := some (.specialAction .playLand p))
     let g :=
-      match gyGrant?.bind Prod.snd with
+      match gyGrant?.bind (·.2.1) with
       | some lifeGain =>
         if (g.findObject? newId).any GameObject.isOnBattlefield then
           g.createEffect

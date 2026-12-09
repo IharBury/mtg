@@ -597,6 +597,41 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
           action := .finishSearch dest after kind (noneEligible || liveIds.isEmpty) shufflesLibrary
             libraryOwner? exileRest searchZones nextExile? searcher? }))
       else (g, pending)
+  | .finishSearchOppHand searcher libOwner allFound shufflesLibrary after cause =>
+    if p == searcher || p == libOwner || !g.stillInGame searcher || !g.stillInGame libOwner then
+      let extra := if q == p then clearProp else #[]
+      let dep? := if q == p || p == searcher then some p else none
+      declineAndClearLocal g p q extra dep?
+    else if q == p then
+      let liveFound := allFound.filter fun id => (g.findObject? id).isSome
+      let nextOpp? := g.firstLivingOpponent? searcher
+      let g := if clearProp.isEmpty then g else g.changes clearProp
+      let toHandCount :=
+        match spec.policy with
+        | .range lo _ _ _ _ => lo
+        | _ => 2
+      match nextOpp? with
+      | some nextOpp =>
+        if liveFound.size ≤ toHandCount then
+          let g := g.withFreshScope fun g =>
+            (clearPendingLocal g).finishLibrarySearchOppHand nextOpp searcher libOwner
+              liveFound liveFound shufflesLibrary after cause
+          (g, g.pending)
+        else
+          let nextSpec : ObjectChoiceSpec := {
+            spec with
+            candidates := liveFound
+            action := .finishSearchOppHand searcher libOwner liveFound shufflesLibrary after cause
+          }
+          (g.logMsg s!"{g.playerName nextOpp} chooses {toHandCount} revealed card(s) (CR 800.4h)",
+           .resolutionChoice nextOpp (.chooseObjects nextSpec))
+      | none =>
+        let g := g.withFreshScope fun g =>
+          (clearPendingLocal g).finishLibrarySearchOppHand searcher searcher libOwner
+            liveFound liveFound shufflesLibrary after cause
+        (g, g.pending)
+    else
+      (g, pending)
   | _ => (g, pending)
 
 @[noinline] private def redirectChooseObjectsDefault (g : Game) (p q : PlayerId)
@@ -903,7 +938,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     else if opps' != opponents || pool' != candidatePool then
       (g, .resolutionChoice q (.chooseOption (.attachAuraToPlayer auraId opps' remainingAuras pool')))
     else (g, pending)
-  | .flashbackCost _ | .graveyardCastPermission _ | .optionalBehold _ | .entwine _ =>
+  | .flashbackCost _ | .sneakCost _ | .graveyardCastPermission _ | .optionalBehold _ | .entwine _ =>
     if abortedProp || q == p then (clearPendingAndLocal g clearProp, .none) else (g, pending)
   | .miracleReveal _ _ =>
     if q == p then (clearPendingAndLocal g clearProp, .none) else (g, pending)
@@ -961,7 +996,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
   | .assistPlayer .. | .assistManaWindow | .assistPay ..
   | .secretBid .. | .secretBidWinner .. =>
     redirectChooseOptionAssistAndBid g p q pending abortedProp clearProp kind
-  | .demonstrateOpponent .. | .attachAuraToPlayer .. | .flashbackCost ..
+  | .demonstrateOpponent .. | .attachAuraToPlayer .. | .flashbackCost .. | .sneakCost ..
   | .graveyardCastPermission .. | .optionalBehold .. | .entwine .. | .miracleReveal ..
   | .payLifeAmount .. | .payManaX .. | .chooseNamedCopyCard .. | .cardName .. | .drawUpTo ..
   | .tapOrUntap .. | .searchHandOrGraveyard .. =>

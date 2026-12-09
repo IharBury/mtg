@@ -17,7 +17,7 @@ namespace Mtg.Engine.TrkRulingTests
 
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 3898
+#guard uniqueOracleRulingCount == 4031
 #guard uniqueTrkOracleRulingCount == 302
 #guard uniqueTrkOracleRulings.all (fun r => (trkRuling r.id).id == r.id)
 #guard uniqueTrkOracleRulings.all (fun r => r.sets.any (· == "trk"))

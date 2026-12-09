@@ -321,6 +321,7 @@ private inductive ForEachPlayerBatchKind where
   | nontokenSacEach
   | sacDamagersEach
   | wheel (amtExpr : ValueExpr)
+  | wheelShuffleGy (amtExpr : ValueExpr)
   | collectDiscard (n : Nat) (afterBatch? : Option (Nat × ObjectPred × Instruction))
   | loseLifeEach (amtExpr : ValueExpr)
 
@@ -417,6 +418,11 @@ private inductive ForEachPlayerBatchKind where
       (.seq #[.moveZone (.inZones (.handOf (.stepPlayers v2)) .anyObject) .graveyard .discard _,
               .player (.drawCards (.stepPlayers v3) amtExpr)]) .noop _ =>
     if v == v1 && v == v2 && v == v3 then some (.wheel amtExpr) else none
+  | .any, .optional (.stepPlayers v1) none
+      (.seq #[.moveZone (.inZones { zones := #[.hand, .graveyard], owner := .ofPlayer (.stepPlayers v2) } .anyObject)
+                (.library .owner .shuffledIn false) .shuffleIntoLibrary _,
+              .player (.drawCards (.stepPlayers v3) amtExpr)]) .noop _ =>
+    if v == v1 && v == v2 && v == v3 then some (.wheelShuffleGy amtExpr) else none
   | _, .bind vDisc
       (.moveZone (.inZones (.handOf (.stepPlayers v1)) .anyObject) .graveyard .discard
         { choice? := some { count := .exact (.const n), atRandom := false, filter? := none, unlessMatching? := none, .. }, .. })
@@ -475,6 +481,15 @@ private inductive ForEachPlayerBatchKind where
     let psLiving := ps.filter g.stillInGame
     let stack :=
       if !psLiving.isEmpty then stack.push (.collectPlayersChoice (.mayWheel n) none psLiving #[])
+      else stack
+    (g, { ctx, queue := #[], pc := 0, stack }, false)
+  | some (.wheelShuffleGy amtExpr) =>
+    let n := (EvalExpr.evalValue g env amtExpr).toNat
+    let psLiving :=
+      let apnap := g.apnapOrder.filter fun p => g.stillInGame p && ps.contains p
+      if apnap.isEmpty then ps.filter g.stillInGame else apnap
+    let stack :=
+      if !psLiving.isEmpty then stack.push (.collectPlayersChoice (.mayWheelShuffleGy n) none psLiving #[])
       else stack
     (g, { ctx, queue := #[], pc := 0, stack }, false)
   | some (.collectDiscard n afterBatch?) =>

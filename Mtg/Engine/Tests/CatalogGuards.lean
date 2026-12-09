@@ -15,6 +15,7 @@ import Mtg.Engine.Catalog.MarvelUniverse
 import Mtg.Engine.Catalog.SecretsOfStrixhaven
 import Mtg.Engine.Catalog.SecretsOfStrixhavenCommander
 import Mtg.Engine.Catalog.SecretsOfStrixhavenMysticalArchive
+import Mtg.Engine.Catalog.TeenageMutantNinjaTurtles
 
 /-!
 # Catalog helper and single-card parse guards
@@ -410,5 +411,62 @@ open Mtg.Engine.Catalog
   veilOfSummer.modellingError?.isNone
 #guard windsOfAbandon.name == "Winds of Abandon" &&
   windsOfAbandon.modellingError?.isNone
+
+#guard brillianceUnleashed.name == "Brilliance Unleashed" &&
+  brillianceUnleashed.modellingError?.isNone
+#guard coolButRude.name == "Cool but Rude" &&
+  coolButRude.hasSubtype .class &&
+  coolButRude.modellingError?.isNone
+#guard doesMachines.name == "Does Machines" &&
+  doesMachines.hasSubtype .class &&
+  doesMachines.modellingError?.isNone
+#guard karaiFutureOfTheFoot.name == "Karai, Future of the Foot" &&
+  karaiFutureOfTheFoot.sneakCost.isSome &&
+  karaiFutureOfTheFoot.modellingError?.isNone
+#guard kitsuneDragonsDaughter.name == "Kitsune, Dragon's Daughter" &&
+  kitsuneDragonsDaughter.modellingError?.isNone
+#guard koyaDeathFromAbove.name == "Koya, Death from Above" &&
+  koyaDeathFromAbove.modellingError?.isNone
+#guard krangAndShredder.name == "Krang & Shredder" &&
+  krangAndShredder.modellingError?.isNone
+#guard krangMasterMind.name == "Krang, Master Mind" &&
+  krangMasterMind.modellingError?.isNone
+#guard leonardoSewerSamurai.name == "Leonardo, Sewer Samurai" &&
+  leonardoSewerSamurai.modellingError?.isNone
+#guard madameNullPowerBroker.name == "Madame Null, Power Broker" &&
+  madameNullPowerBroker.modellingError?.isNone
+#guard michelangeloImproviser.name == "Michelangelo, Improviser" &&
+  michelangeloImproviser.modellingError?.isNone
+#guard mikeyAndDonPartyPlanners.name == "Mikey & Don, Party Planners" &&
+  mikeyAndDonPartyPlanners.modellingError?.isNone
+#guard mondoGecko.name == "Mondo Gecko" &&
+  mondoGecko.modellingError?.isNone
+#guard ninjaTeen.name == "Ninja Teen" &&
+  ninjaTeen.hasSubtype .class &&
+  ninjaTeen.modellingError?.isNone
+#guard oldHobAlleycatBlues.name == "Old Hob, Alleycat Blues" &&
+  oldHobAlleycatBlues.modellingError?.isNone
+#guard raphAndLeoSiblingRivals.name == "Raph & Leo, Sibling Rivals" &&
+  raphAndLeoSiblingRivals.modellingError?.isNone
+#guard raphaelNinjaDestroyer.name == "Raphael, Ninja Destroyer" &&
+  raphaelNinjaDestroyer.modellingError?.isNone
+#guard ratKingVerminister.name == "Rat King, Verminister" &&
+  ratKingVerminister.modellingError?.isNone
+#guard retroMutation.name == "Retro-Mutation" &&
+  retroMutation.modellingError?.isNone
+#guard sharkShredderKillerClone.name == "Shark Shredder, Killer Clone" &&
+  sharkShredderKillerClone.modellingError?.isNone
+#guard theCloningOfShredder.name == "The Cloning of Shredder" &&
+  theCloningOfShredder.hasSubtype .saga &&
+  theCloningOfShredder.modellingError?.isNone
+#guard theNeutrinos.name == "The Neutrinos" &&
+  theNeutrinos.modellingError?.isNone
+#guard turtleVan.name == "Turtle Van" &&
+  turtleVan.hasSubtype .vehicle &&
+  turtleVan.modellingError?.isNone
+#guard turtlesForever.name == "Turtles Forever" &&
+  turtlesForever.modellingError?.isNone
+#guard turtlesInTime.name == "Turtles in Time" &&
+  turtlesInTime.modellingError?.isNone
 
 end Mtg.Engine.Tests.CatalogGuards

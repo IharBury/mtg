@@ -302,13 +302,13 @@ partial def parseActivatedAbilityComp (raw : String) (cardName : String := "") :
   let (lbl?, body0) := extractLeadingLabel pre
   let qp := mkQuotedParsers ()
 
-  -- 1. Equip with explicit cost-reduction sentence (`"Equip {3}. This ability costs {1} less to activate for each ..."`)
-  if (lower body0).startsWith "equip " && !hasTopLevelColon body0 then
+  -- 1. Equip with explicit cost-reduction or turn-limit/condition sentence (`"Equip {3}. This ability costs ..."`, `"Equip—Sacrifice ... Activate only once each turn."`)
+  if ((lower body0).startsWith "equip " || (lower body0).startsWith "equip—") && !hasTopLevelColon body0 then
     let sents := splitTopLevelSentences body0
     if hs : sents.size >= 2 then
       if let some (.equip eqFilter eqCost) := parseKeywordAbility sents[0] then
         let (_, restr) := peelActivatedRestrictions (sents.extract 1 sents.size) cardName
-        if !restr.costReductions.isEmpty then
+        if !restr.costReductions.isEmpty || restr.turnLimit?.isSome || restr.condition?.isSome then
           let isPlain := eqFilter == .all #[.hasType .creature, .controlledBy .you]
           let extraPred? : Option ObjectPred := if isPlain then none else some eqFilter
           let pred : ObjectPred :=
@@ -325,6 +325,7 @@ partial def parseActivatedAbilityComp (raw : String) (cardName : String := "") :
               body := .permanent (.attach .this (.target 0))
             }
             timing := .sorcery
+            turnLimit? := restr.turnLimit?
             condition? := eqCond?
             costReductions := restr.costReductions
             tag? := some (.equip extraPred?)
@@ -480,6 +481,10 @@ partial def parseTriggeredAbilityComp (raw : String) (cardName : String := "") :
       match hdr.interveningIf? with
       | some c => if condMentionsThis c then some .this else none
       | none => none
+    let diffThresh? : Option Int :=
+      match hdr.interveningIf? with
+      | some (.cmp .lt (.playerMetric .handSize .you) (.const n)) => some n
+      | _ => none
     let some eff0 := parseCompositionalEffect qp hdr.effectText {
       cardName
       isTrigger := true
@@ -487,6 +492,7 @@ partial def parseTriggeredAbilityComp (raw : String) (cardName : String := "") :
       initTriggerPlayerRole? := trigRole?
       attachedHostCtx := isAttachedHostTriggerPattern hdr.pattern
       initLastSubject? := initSubj?
+      diffThreshold? := diffThresh?
     } | return none
     let mut zones := hdr.activeZones
     let mut interv? := hdr.interveningIf?

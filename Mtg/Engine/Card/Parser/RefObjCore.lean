@@ -66,6 +66,7 @@ partial def parsePlayerWithCtx (ctx : DiscourseCtx) (raw : String) : Option (Pla
   if l.isEmpty then return none
   if l == "you" || l == "your" then return some (.you, ctx)
   if l == "each opponent" || l == "each opponent's" || l == "your opponents" || l == "opponents" ||
+      l == "each of your opponents" || l == "each of your opponents'" ||
       l == "each other player" || l == "each other player's" then
     return some (.opponents, ctx)
   if l == "each other opponent" || l == "each other opponent's" then
@@ -264,7 +265,8 @@ private def remapZoneSetTarget0 (idx : Nat) (zs : ZoneSetSpec) : ZoneSetSpec :=
     match pre? with
     | some pre =>
       let pl := lower pre
-      if pl == "a card" || pl == "cards" || pl == "the card" || pl == "the cards" || pl == "all cards" || pl == "card" then
+      if pl == "a card" || pl == "cards" || pl == "the card" || pl == "the cards" || pl == "all cards" ||
+          pl == "card" || pl == "each other card" || pl == "each other cards" then
         return some (.linkedExile .this, ctx)
       else if let some np := parseNounPhrase pre then
         let cleanedPred :=
@@ -349,7 +351,11 @@ private def remapZoneSetTarget0 (idx : Nat) (zs : ZoneSetSpec) : ZoneSetSpec :=
         | p => p
       let base := match ctx.lastActionVar? with | some v => ObjectExpr.stepObjects v | none => .triggerSubject
       return some (if pred == .anyObject then base else .filter base pred, ctx)
-  if l == "each chosen creature" || l == "each chosen permanent" || l == "those chosen cards" then
+  if l == "spells you've cast this turn" || l == "spells you cast this turn" ||
+      l == "the spells you've cast this turn" || l == "the spells you cast this turn" then
+    return some (.spellsCastThisTurn .you, ctx)
+  if l == "the chosen creature" || l == "the chosen permanent" || l == "the chosen card" ||
+      l == "each chosen creature" || l == "each chosen permanent" || l == "those chosen cards" then
     let expr := ctx.lastSubject?.getD (if ctx.slots.size > 0 then .target (ctx.lastTargetSlot?.getD 0) else .allTargets)
     return some (expr, ctx)
   -- `"all creatures that aren't of the chosen type"` / `"creature that isn't of the chosen type"` (`Raise the Palisade`, `Kindred Judgment`)
@@ -568,12 +574,42 @@ partial def parseObjWithCtx (ctx : DiscourseCtx) (raw : String) :
   | none =>
     if let some (lhsU, rhsU) := sl.splitFirstLow? " and " then
       if let some (aObj, ctx0) := parseObjWithCtx ctx lhsU then
-        if let some (bObj, ctx1) := parseObjWithCtx ctx0 rhsU then
+        if let some (bObj0, ctx1) := parseObjWithCtx ctx0 rhsU then
+          let (ctxFinal, bObj) : DiscourseCtx × ObjectExpr :=
+            match aObj, bObj0 with
+            | .target idx, .inZones zb predB =>
+              let ctxFixed :=
+                if hidx : idx < ctx1.slots.size then
+                  match ctx1.slots[idx].domain with
+                  | .object z0 pred0 =>
+                    if z0 == .battlefield && zb != .battlefield && (lower lhsU).endsWith " card" then
+                      { ctx1 with slots := ctx1.slots.set idx { ctx1.slots[idx] with domain := .object zb pred0 } hidx }
+                    else ctx1
+                  | _ => ctx1
+                else ctx1
+              let tr : ExprTransform := {
+                onObjectPred := fun
+                  | .otherThan .this => .otherThan (.target idx)
+                  | .shares ch .triggerSubject => .shares ch (.target idx)
+                  | .shares ch .this => .shares ch (.target idx)
+                  | p => p
+              }
+              let predB' :=
+                match tr.mapObjectPred predB with
+                | .all ps =>
+                  if ps.contains (.isKind .card) && ps.contains (.otherThan (.target idx)) then
+                    let cardPs := ps.filter (· == .isKind .card)
+                    let nonCardPs := ps.filter (· != .isKind .card)
+                    .all (cardPs ++ nonCardPs)
+                  else .all ps
+                | other => other
+              (ctxFixed, .inZones zb predB')
+            | _, _ => (ctx1, bObj0)
           match aObj, bObj with
           | .inZones za (.hasType ta), .inZones zb (.hasType tb) =>
-            if za == zb then return some (.inZones za (.any #[.hasType ta, .hasType tb]), ctx1)
+            if za == zb then return some (.inZones za (.any #[.hasType ta, .hasType tb]), ctxFinal)
           | _, _ => pure ()
-          return some (.union #[aObj, bObj], ctx1)
+          return some (.union #[aObj, bObj], ctxFinal)
     return none
 
 /-- Parse a damage recipient (`"any target"`, `"any other target"`, `"each opponent"`,

@@ -867,12 +867,18 @@ partial def finishProposedSpellCostsWith (g : Game) (drain : TrampolineDrain) (s
         let picks := costPicksOfCostSpec cs
         if !picks.isEmpty then
           return (← g.continueCostPicksWith drain prop picks false)
+      let mut extraPicks : Array CostPick := #[]
       if let some fbCs := prop.flashbackCostSpec? then
         let nonDiscCs : CostSpec :=
           { fbCs with items := fbCs.items.filter fun | .discard .. => false | _ => true }
-        let picks := costPicksOfCostSpec nonDiscCs
-        if !picks.isEmpty then
-          return (← g.continueCostPicksWith drain prop picks false)
+        extraPicks := extraPicks ++ costPicksOfCostSpec nonDiscCs
+      if prop.kicked then
+        if let some spell := g.findObject? prop.spellId then
+          let kwFace := { g.baseCard spell with keywords := g.proposedSpellKeywords prop spell }
+          if let some kCs := kwFace.kickerCost? then
+            extraPicks := extraPicks ++ costPicksOfCostSpec kCs
+      if !extraPicks.isEmpty then
+        return (← g.continueCostPicksWith drain prop extraPicks false)
       g.finalizeSpellProposalCoreWith drain prop grantPriority (drainResCast := drainResCast)
   let g1 ← runStage { g with taskInsertBase := prevBase.orElse (fun _ => some g.tasks.size) }
   return { g1 with taskInsertBase := prevBase.map (min · g1.tasks.size) }
@@ -1134,6 +1140,9 @@ private def ProposalStage.rank : ProposalStage → Nat
   else if r == 0 && !prop.gyCastAnnounced && !prop.gyCastOptions.isEmpty then
     openP (.resolutionChoice p (.chooseOption (.graveyardCastPermission prop.gyCastOptions)))
       s!"{pName} must choose how to cast {face.name} from their graveyard (CR 601.2b)"
+  else if r == 0 && !prop.sneakCostAnnounced && prop.sneakCostOptions.size > 1 then
+    openP (.resolutionChoice p (.chooseOption (.sneakCost prop.sneakCostOptions)))
+      s!"{pName} must choose a sneak cost (CR 702.190a)"
   else if r == 0 && !prop.flashbackCostAnnounced && GameEvent.castWithFlashback g.events prop.spellId then
     let gyFbOpts := prop.gyCastOptions.filterMap fun | .flashback cs => some cs | _ => none
     let fbOpts :=
@@ -1456,12 +1465,15 @@ structure SpellProposalSpec where
   fromTop : Bool := false
   sneakAttacker : Option ObjectId := none
   sneakCost : Option ManaCost := none
+  sneakCostAnnounced : Bool := true
+  sneakCostOptions : Array ManaCost := #[]
   beamMeUpCreature : Option ObjectId := none
   beamMeUpCost : Option ManaCost := none
   needsDiscardCard : Bool := false
   discardCardPred? : Option ObjectPred := none
   staticGyOnceSourceId? : Option ObjectId := none
   grantDieExileGainLife? : Option Nat := none
+  staticEnterCounter? : Option CounterKind := none
   alternativeCost : Bool := false
   payLifeWhenPerm : Bool := true
   extraChanges : Array EngineChange := #[]
@@ -1566,6 +1578,7 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
       discardCardPred? := spec.discardCardPred?
       staticGyOnceSourceId? := spec.staticGyOnceSourceId?
       grantDieExileGainLife? := spec.grantDieExileGainLife?
+      staticEnterCounter? := spec.staticEnterCounter?
       chosenAltCast := spec.chosenAltCast
       altCostAnnounced := spec.altCostAnnounced
       altCostSpec? := spec.altCostSpec?
@@ -1576,6 +1589,9 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
       flashbackCostSpec? := spec.flashbackCostSpec?
       payLife := lifeInstead
       sneakAttacker := spec.sneakAttacker
+      sneakCost? := spec.sneakCost
+      sneakCostAnnounced := spec.sneakCostAnnounced
+      sneakCostOptions := spec.sneakCostOptions
       beamMeUpCreature := spec.beamMeUpCreature
       alternativeCost := spec.alternativeCost
       resolutionCast := spec.resolutionCast

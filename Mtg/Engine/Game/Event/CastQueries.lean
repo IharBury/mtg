@@ -341,6 +341,18 @@ def sneakAttackTarget? (events : Array GameEvent) (spell : ObjectId) : Option (O
       else none
     | _ => none
 
+/-- `spell` (or its copied root) had its sneak cost paid during `turn` (CR 702.190a). -/
+def sneakPaidOnTurn (events : Array GameEvent) (spell : ObjectId) (turn : Nat) : Bool :=
+  let sid := stackSpellIdOf events spell
+  let root := rootCopiedSpellId events spell
+  events.any fun e =>
+    e.turn == turn &&
+      match e.change with
+      | .rules (.cast (.announced obj _ _ costs)) =>
+        (obj == spell || obj == sid || obj == root) &&
+          costs.any (fun | .sneak _ _ => true | _ => false)
+      | _ => false
+
 /-- `spell` (or the spell it was copied from) had a `quality` card or permanent
 beheld as an additional cost to cast it (CR 701.4 / 707.10). -/
 def beheldFor (events : Array GameEvent) (spell : ObjectId) (quality : CardSubtype) : Bool :=

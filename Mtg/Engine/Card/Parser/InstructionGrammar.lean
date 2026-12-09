@@ -51,6 +51,7 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
     lastSubject? := opts.initLastSubject?
     triggerPlayerRole? := opts.initTriggerPlayerRole?
     lastActionVar? := opts.initLastActionVar?
+    diffThreshold? := opts.diffThreshold?
     nextVarIdx :=
       let a := opts.initLastActionVar?.map (·.idx + 1) |>.getD 0
       let b := match opts.initLastPlayer? with | some (.stepPlayers v) => v.idx + 1 | _ => 0
@@ -124,8 +125,9 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
         else (none, ctx1b)
       let ctx2 :=
         match v?, instr with
-        | some v, .installEffect (.applyContinuous _ _ (.gainControl .you)) =>
-          { ctx2a with lastPlayer? := some (.stepPlayers v) }
+        | some v, .installEffect (.applyContinuous _ obj (.gainControl .you)) =>
+          let subj' := match obj with | .target _ => ctx2a.lastSubject? | _ => some (.stepObjects v)
+          { ctx2a with lastPlayer? := some (.stepPlayers v), lastSubject? := subj' }
         | some v, .create (.tokens ..) =>
           let nextIsInstead := sents[st.idx + 1]?.any fun nxt => (lower nxt).contains " instead"
           if !nextIsInstead && !(ctx2a.lastSubject?.isNone && ctx2a.isTrigger) then

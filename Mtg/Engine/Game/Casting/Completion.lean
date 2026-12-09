@@ -620,6 +620,8 @@ def becomeCastWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (spell : 
       g.proposedSpell.bind (fun prop => if prop.spellId == spell.id then prop.staticGyOnceSourceId? else none)
     let grantDieExileGainLife? :=
       g.proposedSpell.bind (fun prop => if prop.spellId == spell.id then prop.grantDieExileGainLife? else none)
+    let staticEnterCounter? :=
+      g.proposedSpell.bind (fun prop => if prop.spellId == spell.id then prop.staticEnterCounter? else none)
     let clearProp := if g.proposedSpell.isSome then #[EngineChange.proposedSpell none] else #[]
     let clearCkpt := if g.hasProposalScope then #[EngineChange.clearProposalScope] else #[]
     let g := g.changes (clearProp ++ clearCkpt ++ #[EngineChange.castingFromTop false])
@@ -633,6 +635,18 @@ def becomeCastWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (spell : 
         g.createEffect
           (.layered (.objects #[spell.id])
             (.abilities { triggeredAbilities := #[serraParagonDieTrigger lifeGain] } .none)
+            (.whileInZone spell.id .stack))
+          (cause := some (.gameRule .spellCast))
+      | none => g
+    let g :=
+      match staticEnterCounter? with
+      | some ck =>
+        g.createEffect
+          (.replacement
+            { id := { kind := .entersWithExtraCounters, object := some spell.id }
+              source := some spell.id
+              affectedPlayer := p
+              kind := .entersWithExtraCounters (some spell.id) ck 1 }
             (.whileInZone spell.id .stack))
           (cause := some (.gameRule .spellCast))
       | none => g

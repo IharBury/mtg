@@ -322,8 +322,8 @@ theorem id_mapGrantPlayPermSpec (g : GrantPlayPermSpec) :
 
 theorem id_mapDelayedReturnSpec (d : DelayedReturnSpec) :
     ({} : AstTransform).mapDelayedReturnSpec d = d := by
-  cases d <;> simp [mapDelayedReturnSpec, id_mapDestOwnerSpec, ExprTransform.id_mapObjectPred,
-    option_map_id_of ExprTransform.id_mapObjectPred]
+  cases d <;> simp [mapDelayedReturnSpec, id_mapDestOwnerSpec, id_mapCostSpec,
+    ExprTransform.id_mapObjectPred, option_map_id_of ExprTransform.id_mapObjectPred]
 
 theorem id_mapExprCountRange (c : ExprCountRange) :
     ({} : AstTransform).mapExprCountRange c = c := by
@@ -349,7 +349,8 @@ theorem id_mapMoveMods (m : MoveMods) :
     option_map_id_of id_mapDelayedReturnSpec,
     option_map_id_of id_mapGrantPlayPermSpec,
     option_map_id_of id_mapMoveChoiceSpec,
-    array_map_id_of id_mapKeywordAbility]
+    array_map_id_of id_mapKeywordAbility,
+    option_map_id_of ExprTransform.id_mapPlayerExpr]
 
 theorem id_mapDelayedTokenAction (d : DelayedTokenAction) :
     ({} : AstTransform).mapDelayedTokenAction d = d := by
@@ -415,8 +416,8 @@ theorem id_mapInspectLibrarySpec (s : InspectLibrarySpec) :
 theorem id_mapSearchLibrarySpec (s : SearchLibrarySpec) :
     ({} : AstTransform).mapSearchLibrarySpec s = s := by
   cases s with
-  | mk _ _ _ _ _ _ _ _ secondDest? altDest? _ _ _ =>
-    cases secondDest? <;> cases altDest? <;>
+  | mk _ _ _ _ _ _ _ _ secondDest? altDest? _ _ _ oppChoose? =>
+    cases secondDest? <;> cases altDest? <;> cases oppChoose? <;>
       simp [mapSearchLibrarySpec, ExprTransform.id_mapPlayerExpr, ExprTransform.id_mapZoneSetSpec,
         ExprTransform.id_mapObjectPred, id_mapExprCountRange,
         option_map_id_of id_mapGroupTargetConstraint, id_mapDestZoneSpec, id_mapMoveMods,

@@ -621,7 +621,7 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
       pure c)
     let total : Int := crew.foldl (fun acc c => acc + g.effectiveCrewPowerInt c sourceId) 0
     if total < Int.ofNat n then throw s!"Total power {total} is less than {n}"
-    let cause := some (EventCause.costPayment .tap p (some abilityId))
+    let cause := some (EventCause.costPayment .crew p (some abilityId))
     let g := g.withProposalAction .costAction fun g =>
       g.withBatch cause fun g =>
         crew.foldl (fun g c =>

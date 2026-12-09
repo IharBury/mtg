@@ -439,7 +439,7 @@ def paySourceCounterSteps (g : Game) (p : PlayerId) (sourceId : ObjectId)
     | some curCrew =>
       if !curCrew.isOnBattlefield || !g.controlledBy curCrew p || !g.isCreature curCrew || curCrew.status.tapped then
         return .failed g s!"{g.name curCrew} can't be tapped to pay {label}'s crew cost"
-      g := g.becomeTapped curCrew (cause := some (.costPayment .tap p forObject))
+      g := g.becomeTapped curCrew (cause := some (.costPayment .crew p forObject))
       g := g.logMsg s!"{g.playerName p} taps {g.name curCrew} for {label}"
     | none => return .failed g "no such object"
   if plan.putStun && !alreadyPaid .putCounters .stun then

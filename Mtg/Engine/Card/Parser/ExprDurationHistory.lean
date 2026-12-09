@@ -60,6 +60,13 @@ open Mtg.Engine.OracleNorm
           return some (wrap pf (.cardLeftGraveyard (.isKind .card)))
         if let some np := parseNounPhrase cleanNp then
           return some (wrap pf (.cardLeftGraveyard np.filter.pred))
+  if let some (npStr, underStr) := bSl.splitFirstLow? " left the battlefield under " false then
+    let whoStr := (dropSuffixCI? underStr "'s control").getD
+      ((dropSuffixCI? underStr " control").getD underStr)
+    match parseNounPhrase npStr, parsePlayerFilter? whoStr with
+    | some np, some pf =>
+      return some (wrap .any (.permanentLeftBattlefield (ObjectPred.andAll #[np.filter.pred, .controlledBy pf])))
+    | _, _ => pure ()
   if let some npStr := bSl.dropSuffixLow? " left the battlefield" then
     return (parseNounPhrase npStr).map fun np => wrap .any (.permanentLeftBattlefield np.filter.pred)
   let parseEnteredCounted (npStr : String) : Option (ObjectPred × Nat) :=

@@ -489,6 +489,9 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
     | .putIntoGraveyardFromLibraryThisTurn => "that was put there from their library this turn"
     | .drawnThisTurn => "drawn this turn"
     | .discardedThisTurn => "that was discarded this turn"
+    | .crewedThisTurn v =>
+      let vS := if v == .this then "it" else printObjectExpr { ctx with capitalize := false } v
+      s!"that crewed {vS} this turn"
   { acc with thatClauses := acc.thatClauses ++ [clause] }
 
 @[noinline] private partial def addObjectPredNotAtom (ctx : PrintCtx) (zones : ZoneSetSpec)
@@ -1027,7 +1030,8 @@ private def printCastPred : CastContextPred → String
   | .giftPromised _ => "the gift was promised"
   | .impendingPaid _ => "its impending cost was paid"
   | .teamworkPaid _ => "its teamwork cost was paid"
-  | .sneakPaid _ => "its sneak cost was paid"
+  | .sneakPaid _ true => "its sneak cost was paid this turn"
+  | .sneakPaid _ false => "its sneak cost was paid"
   | .beamMeUpPaid _ => "its beam me up cost was paid"
   | .evokePaid _ => "its evoke cost was paid"
   | .escapePaid _ => "this creature escaped"
@@ -1128,6 +1132,7 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
   | .beforeStep s => s!"it's before the {s.englishName}"
   | .duringPhase p => s!"it's the {p.englishName}"
   | .beforeFirstCombatAttackers => "it's before the declare attackers step of your first combat phase"
+  | .isFirstCombatPhaseOfTurn => "it's the first combat phase of the turn"
   | .isYourTurn => "it's your turn"
   | .isNight => "it's night"
   | .isPrime v => s!"{printValueExpr { ctx with capitalize := false } v} is a prime number"

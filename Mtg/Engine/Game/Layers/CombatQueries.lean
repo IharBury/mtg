@@ -261,6 +261,13 @@ def hasCantAttackAlone (g : Game) (o : GameObject) : Bool :=
     | .combat (.cantAttackAlone rs) => g.ruleScopeMatches src srcCtrl o outerScope? rs
     | _ => false
 
+/-- Whether `o` must be blocked if able (CR 509.1c). -/
+def mustBeBlockedIfAble (g : Game) (o : GameObject) : Bool :=
+  g.anyBattlefieldStaticRule fun src srcCtrl outerScope? r =>
+    match r with
+    | .combat (.mustBeBlockedIfAble rs) => g.ruleScopeMatches src srcCtrl o outerScope? rs
+    | _ => false
+
 /-- Whether `attacker` is forbidden from attacking `defender` (or planeswalkers
 `defender` controls when `isPlaneswalker == true`) by an active `PlayerRule.cantAttackPlayer`
 or static `.player (.cantAttack ...)` (CR 508.1b,d / Chronomantic Escape Ruling 1381). -/

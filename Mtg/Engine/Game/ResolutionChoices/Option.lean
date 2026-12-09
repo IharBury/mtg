@@ -647,22 +647,45 @@ namespace Game
     return g.advanceProposalWindow .entry
   | _ => throw "Choose a flashback cost (mode)"
 
+@[noinline] private def answerChooseOptionSneakCost (g : Game) (p : PlayerId)
+    (options : Array ManaCost) (answer : ChoiceAnswer) : Except String Game := do
+  match answer with
+  | .mode idx =>
+    let some chosen := options[idx]? | throw "Choose a sneak cost (CR 702.190a)"
+    let some prop := g.proposedSpell | return g.change (.pending .none)
+    let some spell := g.findObject? prop.spellId | return g.change (.pending .none)
+    let prop' : ProposedSpell :=
+      { prop with
+        sneakCostAnnounced := true
+        sneakCost? := some chosen }
+    let (_, newCost) := prop'.effectiveFaceAndCost g spell
+    let g := g.changes #[
+      .pending .none,
+      .proposal (.sneakCostAnnounced true),
+      .proposal (.sneakCost (some chosen)),
+      .proposal (.cost newCost)]
+    let g := g.logMsg s!"{g.playerName p} chooses sneak cost {chosen.toNotation} (CR 702.190a)"
+    return g.advanceProposalWindow .entry
+  | _ => throw "Choose a sneak cost (mode)"
+
 @[noinline] private def applyGyCastNormalStatic (g : Game) (p : PlayerId)
     (prop : ProposedSpell) (spell : GameObject) : Except String Game := do
   let checkGyObj := if spell.isAdventureSpell then { prop.original with printed := g.baseCard spell } else prop.original
-  let (onceSrc?, grantDie?) := (g.staticPlayFromZoneGrants? p checkGyObj .graveyard).getD (none, none)
+  let (onceSrc?, grantDie?, enterCtr?) := (g.staticPlayFromZoneGrants? p checkGyObj .graveyard).getD (none, none, none)
   let prop' : ProposedSpell :=
     { prop with
       gyCastAnnounced := true
       gyCastOptions := #[]
       staticGyOnceSourceId? := onceSrc?
-      grantDieExileGainLife? := grantDie? }
+      grantDieExileGainLife? := grantDie?
+      staticEnterCounter? := enterCtr? }
   let (_, newCost) := prop'.effectiveFaceAndCost g spell
   let g := g.changes #[
     .pending .none,
     .proposal (.gyCastAnnounced true),
     .proposal (.staticGyOnceSourceId onceSrc?),
     .proposal (.grantDieExileGainLife grantDie?),
+    .proposal (.staticEnterCounter enterCtr?),
     .proposal (.cost newCost)]
   let g := g.logMsg s!"{g.playerName p} chooses to cast {g.name spell} from their graveyard (CR 601.2b)"
   return g.advanceProposalWindow .entry
@@ -845,6 +868,8 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
     answerChooseOptionBidDemoAura g p kind answer
   | .flashbackCost options =>
     answerChooseOptionFlashbackCost g p options answer
+  | .sneakCost options =>
+    answerChooseOptionSneakCost g p options answer
   | .graveyardCastPermission options =>
     answerChooseOptionGyCast g p options answer
   | .payLifeAmount maxLife _ =>

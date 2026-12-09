@@ -119,7 +119,7 @@ def foldCastContextPred {α : Type} (f : ExprFold α) (acc : α) (cp : CastConte
     match cp with
     | .manaSpentMatches mp _ => f.onManaSpentPred mp acc
     | .wasKicked _ | .giftPromised _ | .impendingPaid _ | .teamworkPaid _
-    | .sneakPaid _ | .beamMeUpPaid _ | .evokePaid _ | .escapePaid _ | .castFrom _ _ _ | .castDuringYourMainPhase _
+    | .sneakPaid _ _ | .beamMeUpPaid _ | .evokePaid _ | .escapePaid _ | .castFrom _ _ _ | .castDuringYourMainPhase _
     | .hasXInManaCost _ | .additionalCostPaid _ | .beheld _ _ | .castByYouFromOtherThanHand _ => acc
 
 def foldPlayerPredLeaf {α : Type} (_f : ExprFold α) (acc : α) (_p : PlayerPred) : α :=
@@ -244,6 +244,7 @@ def foldObjectHistoryPred {α : Type} (f : ExprFold α) (acc : α) (h : ObjectHi
     match byPlayer? with
     | none => acc
     | some p => if f.shortCircuit acc then acc else foldPlayerFilter f acc p
+  | .crewedThisTurn v => foldObjectExpr f acc v
   | other => f.foldObjectHistoryPredLeaf acc other
 termination_by sizeOf h
 
@@ -567,6 +568,7 @@ def mapObjectHistoryPred (tr : ExprTransform) (h : ObjectHistoryPred) : ObjectHi
   | .receivedCounterThisTurn k? bp? =>
     let bp'? := match bp? with | none => none | some p => some (mapPlayerFilter tr p)
     .receivedCounterThisTurn k? bp'?
+  | .crewedThisTurn v => .crewedThisTurn (mapObjectExpr tr v)
   | other => other
 termination_by sizeOf h
 

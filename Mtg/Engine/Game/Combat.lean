@@ -254,6 +254,7 @@ def declareBlockersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ass
     if alreadyBlocking + distinctBlockers.size > cap then
       throw s!"No more than {cap} creature(s) can block each combat"
   let (g, rest) ← g.withBatchExcept (some (.turnBased .declareBlockers)) fun g => do
+    let gBefore := g
     let mut g := g
     let mut decls : Array (EventObject × ObjectId) := #[]
     for (blockerId, attackerId) in assignments do
@@ -294,6 +295,38 @@ def declareBlockersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ass
         if n > 0 && !g.legalBlockerCount o n then
           let cap := (g.maxBlockersAllowed o).getD 0
           throw s!"{g.name o} can't be blocked by more than {cap} creature(s)"
+    -- CR 509.1c: enforce "must be blocked if able" requirements for defending player `p`'s team.
+    let mustBlockedByOther : Array ObjectId := assignments.foldl (fun acc (bid, aid) =>
+      if (g.findObject? aid).any (fun a => g.mustBeBlockedIfAble a) && !acc.contains bid then
+        acc.push bid
+      else acc) #[]
+    let playerCap? := g.maxBlockersForPlayer p
+    let globalCap? := g.maxBlockersEachCombat?
+    let alreadyBlockingOtherPlayers : Nat :=
+      (g.battlefield.filter fun o => !o.status.blocking.isEmpty && !distinctBlockers.contains o.id).size
+    let teamBlockers : Array GameObject := gBefore.battlefield.filter fun b =>
+      b.isOnBattlefield && gBefore.isCreature b &&
+        (gBefore.controlledBy b p ||
+          gBefore.livingPlayers.any (fun m => gBefore.areTeammates p m.id && gBefore.controlledBy b m.id))
+    for o in g.battlefield do
+      if o.status.attacking && g.mustBeBlockedIfAble o && (g.blockersOf o.id).isEmpty then
+        let defP := g.defendingPlayerOf o
+        if defP == p || g.areTeammates defP p then
+          let need := max 1 (g.minBlockersRequired o)
+          if g.legalBlockerCount o need then
+            let freeBlockers := teamBlockers.filter fun b =>
+              !mustBlockedByOther.contains b.id && gBefore.canBlock b o
+            let spareByPlayerCap : Nat :=
+              match playerCap? with
+              | some cap => cap - mustBlockedByOther.size
+              | none => freeBlockers.size
+            let spareByGlobalCap : Nat :=
+              match globalCap? with
+              | some cap => cap - (alreadyBlockingOtherPlayers + mustBlockedByOther.size)
+              | none => freeBlockers.size
+            let maxNewBlockers := min freeBlockers.size (min spareByPlayerCap spareByGlobalCap)
+            if maxNewBlockers >= need then
+              throw s!"{g.name o} must be blocked if able (CR 509.1c)"
     let rest := g.blockersQueue.extract 1 g.blockersQueue.size
     if rest.isEmpty then
       for o in g.battlefield do

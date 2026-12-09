@@ -62,6 +62,7 @@ structure EffectParseOpts where
   isSpell : Bool := false
   initLastSubject? : Option ObjectExpr := none
   initNextVarIdx : Nat := 0
+  diffThreshold? : Option Int := none
 deriving Inhabited
 
 /-- Cross-sentence discourse state threaded through Stage-4/5 instruction parsing. -/
@@ -84,6 +85,7 @@ structure DiscourseCtx where
   lastActionWasLife : Bool := false
   lastActionWasCounters : Bool := false
   lastCounterKind? : Option CounterKind := none
+  diffThreshold? : Option Int := none
 deriving Inhabited
 
 /-- Recursive callbacks passed from `InstructionGrammar` into the four parallel

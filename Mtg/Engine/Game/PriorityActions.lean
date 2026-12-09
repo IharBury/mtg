@@ -514,11 +514,12 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
               g.opponentsCantCastOnActiveTurn p || g.cantCastSpellsThisTurn p then
             false
           else
-            match kwFace.sneakCost with
-            | none => false
-            | some sc =>
+            let sneakCosts := g.effectiveSneakCosts p o kwFace
+            if sneakCosts.isEmpty then false
+            else
               let fromGy := o.zone == .graveyard o.owner
-              if (fromGy && !g.controlsStaticPlayFromZone p o .graveyard) ||
+              if (fromGy && !g.controlsStaticPlayFromZone p o .graveyard &&
+                    !g.controlsStaticPlayFromZoneAsSneak p o .graveyard) ||
                   !g.mayPlay p o || !g.graveyardCastThresholdMet p o.id rawFace then false
               else
                 let sneakPerms : Array (Option PlayPermission) :=
@@ -534,24 +535,25 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                     else if base.isEmpty && (g.playPermissionsFor p o).isEmpty then #[none]
                     else base
                   else #[none]
-                let sneakFace := { rawFace with manaCost := sc }
-                unblockedAttackers.any fun att =>
-                  sneakPerms.any fun perm? =>
-                    (g.validateFrontFaceCast p o rawFace
-                      (sneakCost := some sc) (sneakAttacker := some att.id)
-                      (origPermOverride := perm?)).isOk &&
-                      let gSneak := g.probeAfterSneakReturn p o.id att.id
-                      let targetRed := gSneak.maxSpellTargetGenericReduction p o sneakFace
-                      let cost :=
-                        (gSneak.playManaCost casterObj sneakFace (origPerm := perm?)
-                          (flashback := some false) (explicitAltCost := true)
-                          (useImplicitPermissions := false)).reduceGeneric targetRed
-                      gSneak.canPaySpellCostWithConvokeImprovise p o sneakFace cost
-                        (fromHand := o.zone == .hand p) (castFromZone := some o.zone.kind) &&
-                        canPayAdd gSneak o sneakFace targetRed
-                          (origPerm := perm?) (explicitAltCost := true) (flashback := some false)
-                          (fromHand := o.zone == .hand p) (castFromZone := some o.zone.kind)
-                          (faceOverride? := some sneakFace)
+                sneakCosts.any fun sc =>
+                  let sneakFace := { rawFace with manaCost := sc }
+                  unblockedAttackers.any fun att =>
+                    sneakPerms.any fun perm? =>
+                      (g.validateFrontFaceCast p o rawFace
+                        (sneakCost := some sc) (sneakAttacker := some att.id)
+                        (origPermOverride := perm?)).isOk &&
+                        let gSneak := g.probeAfterSneakReturn p o.id att.id
+                        let targetRed := gSneak.maxSpellTargetGenericReduction p o sneakFace
+                        let cost :=
+                          (gSneak.playManaCost casterObj sneakFace (origPerm := perm?)
+                            (flashback := some false) (explicitAltCost := true)
+                            (useImplicitPermissions := false)).reduceGeneric targetRed
+                        gSneak.canPaySpellCostWithConvokeImprovise p o sneakFace cost
+                          (fromHand := o.zone == .hand p) (castFromZone := some o.zone.kind) &&
+                          canPayAdd gSneak o sneakFace targetRed
+                            (origPerm := perm?) (explicitAltCost := true) (flashback := some false)
+                            (fromHand := o.zone == .hand p) (castFromZone := some o.zone.kind)
+                            (faceOverride? := some sneakFace)
         let beamMeUpOk :=
           if o.zone != .graveyard p || beamCreatures.isEmpty ||
               !(rawFace.types.contains .instant || rawFace.types.contains .sorcery) ||

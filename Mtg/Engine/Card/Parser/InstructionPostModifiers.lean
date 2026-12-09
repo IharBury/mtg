@@ -154,6 +154,11 @@ open Mtg.Engine.OracleNorm
       sl.startsWithLow "sacrifice that token at the beginning of the next end step" ||
       sl.startsWithLow "sacrifice those tokens at the beginning of the next end step" ||
       sl.startsWithLow "sacrifice the tokens at the beginning of the next end step" ||
+      sl.startsWithLow "destroy it at the beginning of the next end step" ||
+      sl.startsWithLow "destroy them at the beginning of the next end step" ||
+      sl.startsWithLow "destroy that token at the beginning of the next end step" ||
+      sl.startsWithLow "destroy those tokens at the beginning of the next end step" ||
+      sl.startsWithLow "destroy the tokens at the beginning of the next end step" ||
       sl.startsWithLow "exile it at the beginning of the next end step" ||
       sl.startsWithLow "exile them at the beginning of the next end step" ||
       sl.startsWithLow "exile that token at the beginning of the next end step" ||
@@ -161,6 +166,8 @@ open Mtg.Engine.OracleNorm
       sl.startsWithLow "exile the tokens at the beginning of the next end step" ||
       sLow == "at the beginning of the next end step, sacrifice it" ||
       sLow == "at the beginning of the next end step, sacrifice them" ||
+      sLow == "at the beginning of the next end step, destroy it" ||
+      sLow == "at the beginning of the next end step, destroy them" ||
       sLow == "at the beginning of the next end step, exile it" ||
       sLow == "at the beginning of the next end step, exile them" ||
       sLow == "exile it at end of combat" || sLow == "exile them at end of combat" ||
@@ -169,9 +176,11 @@ open Mtg.Engine.OracleNorm
       sLow == "sacrifice that token at end of combat" || sLow == "sacrifice those tokens at end of combat") then
     return none
   let isSac := sLow.contains "sacrifice "
+  let isDest := sLow.contains "destroy "
   let isEoc := sLow.contains "end of combat"
   let da? : Option DelayedTokenAction :=
-    if isEoc && !isSac then some .exileAtEndOfCombat
+    if isDest && !isEoc then some .destroyAtEndStep
+    else if isEoc && !isSac then some .exileAtEndOfCombat
     else if !isSac then some .exileAtEndStep
     else if let some (_, uStr) := sl.splitFirstLow? " unless " then
       (parseInstrCondition? uStr cardName (some ctx)).map .sacrificeAtEndStepUnless
@@ -270,6 +279,23 @@ open Mtg.Engine.OracleNorm
         | _, _ => pure ()
     | _ => pure ()
 
+  -- `"At the beginning of the next end step, you may pay <cost>. If you don't, return that card/it to the battlefield ..."` (`Koya, Death from Above`)
+  if let some payStr := sl.dropPrefixLow? "at the beginning of the next end step, you may pay " then
+    if h1 : idx + 1 < sents.size then
+      let nxtLow := lower (cleanClause sents[idx + 1])
+      if let some retTail := dropPrefixCI? nxtLow "if you don't, " then
+        if retTail.startsWith "return that card to the battlefield" || retTail.startsWith "return that card onto the battlefield" ||
+            retTail.startsWith "return it to the battlefield" || retTail.startsWith "return it onto the battlefield" then
+          if let some cost := parseCostSpec payStr then
+            match prev with
+            | .moveZone obj .exile .exile mods =>
+              if mods.delayedReturn?.isNone then
+                let tap := retTail.contains " tapped"
+                let retOwner : DestOwnerSpec := if retTail.contains "under your control" then .controller else .owner
+                let dr : DelayedReturnSpec := .atNextEndStepUnlessPays cost tap retOwner
+                return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj .exile .exile { mods with delayedReturn? := some dr }) (by omega), idx := idx + 2 }
+            | _ => pure ()
+
   -- `"Return it/them to the battlefield ... [at the beginning of the next end step]"`
   let sLowNoThen :=
     (sl.dropPrefixLow? "then ").orElse (fun _ => sl.dropPrefixLow? "if you do, ") |>.map lower |>.getD sLow
@@ -282,12 +308,13 @@ open Mtg.Engine.OracleNorm
     | .moveZone obj .exile .exile mods =>
       if mods.delayedReturn?.isNone then
         let tap := sLowNoThen.contains " tapped"
+        let atk := sLowNoThen.contains "attacking"
         let retOwner : DestOwnerSpec := if sLowNoThen.contains "under your control" then .controller else .owner
         if sLowNoThen.contains "at the beginning of the next end step" then
           let dr : DelayedReturnSpec := .atNextEndStep tap retOwner none
           return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj .exile .exile { mods with delayedReturn? := some dr }) (by omega), idx := idx + 1 }
         else if !sLowNoThen.contains "with " then
-          let dr : DelayedReturnSpec := .immediately tap retOwner
+          let dr : DelayedReturnSpec := .immediately tap retOwner atk
           return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj .exile .exile { mods with delayedReturn? := some dr }) (by omega), idx := idx + 1 }
     | _ => pure ()
 
@@ -452,6 +479,17 @@ open Mtg.Engine.OracleNorm
     Option EffectLoopState := Id.run do
   let idx := st.idx
   let sLow := sl.low
+  -- `"It enters tapped and attacking <who>."` (`Shark Shredder, Killer Clone`)
+  if let some atkWhoStr := sl.dropPrefixLow? "it enters tapped and attacking " then
+    if !atkWhoStr.contains " and gains " then
+      if let some (atkWho, ctx1) := parsePlayerWithCtx st.ctx atkWhoStr then
+        match prev with
+        | .moveZone obj dest rsn mods =>
+          return some { st with ctx := ctx1, steps := steps.set (steps.size - 1) (v?, .moveZone obj dest rsn { mods with tapped := true, attacking := true, attackingPlayer? := some atkWho }) (by omega), idx := idx + 1 }
+        | .optional w c (.moveZone obj dest rsn mods) noI mt =>
+          return some { st with ctx := ctx1, steps := steps.set (steps.size - 1) (v?, .optional w c (.moveZone obj dest rsn { mods with tapped := true, attacking := true, attackingPlayer? := some atkWho }) noI mt) (by omega), idx := idx + 1 }
+        | _ => pure ()
+
   -- `"It enters tapped and attacking[ and gains <kws> until end of turn]."` (`Nick Fury, Spymaster`, `Living Laser`)
   if sLow == "the tokens enter tapped and attacking" || sLow == "those tokens enter tapped and attacking" ||
       sLow == "it enters tapped and attacking" then

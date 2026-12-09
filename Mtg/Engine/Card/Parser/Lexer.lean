@@ -81,7 +81,7 @@ def normalizeGenderedSelfPronouns (s : String) : String := Id.run do
   let possessiveAfterHer : Array String := #[
     "power", "toughness", "mana", "owner", "owner's", "controller", "controller's",
     "other", "name", "base", "color", "colors", "type", "types", "subtype", "subtypes",
-    "abilities", "ability", "loyalty", "life", "hand", "library", "graveyard"
+    "abilities", "ability", "loyalty", "life", "hand", "library", "graveyard", "sneak"
   ]
   let mut out : String := ""
   let mut i : Nat := 0
@@ -437,7 +437,8 @@ private def safeShortAlias? (cardName : String) : Option String :=
       if s.isEmpty || s == cn || sl == "the" || sl == "a" || sl == "an" || sl == "this" ||
           sl == "way" || sl == "eye" || sl == "call" || sl == "dawn" || sl == "path" ||
           sl == "staff" || sl == "part" || sl == "last" || sl == "mount" || sl == "clash" ||
-          sl == "case" || sl == "enchanted" || sl == "equipped" then
+          sl == "case" || sl == "enchanted" || sl == "equipped" ||
+          sl == "turtle" || sl == "ninja" || sl == "mutant" || sl == "foot" then
         none
       else some s
 
