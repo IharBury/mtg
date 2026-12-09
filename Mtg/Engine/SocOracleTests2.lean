@@ -234,13 +234,17 @@ cannot have hexproof, so `Lightning Bolt` legally targets and destroys it! -/
     onBattlefield gPay1 "Karmic Guide" && !(namedPermanent gPay1 "Karmic Guide").status.echoUnpaid
   enteredUnpaid && sacrificedOnDecline && keptOnPay
 
-/- CR 702.30a upkeep control-change & countered-trigger checks:
+/- CR 702.30a upkeep control-change, response-steal & countered-trigger checks:
 1. Gaining control of an opponent's `Karmic Guide` DURING your upkeep preserves
    `echoUnpaid := true` past the end of that upkeep so it still triggers echo on
    your next upkeep (declining sacrifices it; paying keeps it and clears `echoUnpaid`).
 2. Countering the echo trigger of a `Karmic Guide` you ALREADY controlled when your
    upkeep began clears `echoUnpaid := false` at the end of that upkeep so it does
-   not re-trigger on your following upkeep. -/
+   not re-trigger on your following upkeep.
+3. Stealing `Karmic Guide` in response WHILE the previous controller's echo trigger
+   is on the stack leaves `Karmic Guide` on the battlefield (CR 701.17a) with
+   `echoUnpaid := true` intact after that trigger resolves, so the new controller's
+   following upkeep still asks for echo (CR 702.30a). -/
 #guard
   let flashSteal : CardDef :=
     fromOracle ["Flash Steal", "{U}", "Instant", "Gain control of target creature."]
@@ -278,7 +282,32 @@ cannot have hexproof, so `Lightning Bolt` legally targets and destroys it! -/
   let g2Main := skipTo g2Countered .precombatMain 40
   let clearedAfterStifle :=
     onBattlefield g2Main "Karmic Guide" && !(namedPermanent g2Main "Karmic Guide").status.echoUnpaid
-  preservedPastUpkeep && sacNextUpkeep && clearedAfterStifle
+  -- Part 3: Player 0 casts Karmic Guide; on Player 0's upkeep its echo trigger is on the stack,
+  -- Player 1 steals Karmic Guide in response, Player 0's trigger resolves (declined), and
+  -- Karmic Guide survives under Player 1's control with echoUnpaid still true -> Player 1's next upkeep asks for echo!
+  let g3Base := withWhiteMana (addToHand (addToHand socMain karmicGuide ⟨0⟩) flashSteal ⟨1⟩) ⟨0⟩ 5
+  let kg3 := handCardNamed g3Base ⟨0⟩ "Karmic Guide"
+  let g3Cast := Idle.settle (mustApply (mustApply g3Base ⟨0⟩ (.cast kg3.id)) ⟨0⟩ .pay) 40
+  let g3Up0 := advanceToPlayerUpkeep g3Cast ⟨0⟩
+  -- Player 0 passes priority with Echo trigger on stack; Player 1 flashes in Flash Steal!
+  let g3P1Pri := withBlueMana (mustApply g3Up0 ⟨0⟩ .pass) ⟨1⟩ 1
+  let fs3 := handCardNamed g3P1Pri ⟨1⟩ "Flash Steal"
+  let kg3Tgt := namedPermanent g3P1Pri "Karmic Guide"
+  let g3Resolved := Idle.settle (mustApply (mustApply (mustApply g3P1Pri ⟨1⟩ (.cast fs3.id)) ⟨1⟩ (.target (.permanent kg3Tgt.id))) ⟨1⟩ .pay) 40
+  let survivedAndStillUnpaid :=
+    onBattlefield g3Resolved "Karmic Guide" &&
+      let k := namedPermanent g3Resolved "Karmic Guide"
+      g3Resolved.controlledBy k ⟨1⟩ && k.status.echoUnpaid
+  -- Advance to Player 1's upkeep: Echo triggers for Player 1!
+  let g3P1Up := advanceToPlayerUpkeep g3Resolved ⟨1⟩
+  let g3P1Dec := Idle.settle (passBoth g3P1Up) 40
+  let p1SacOnDecline := !(onBattlefield g3P1Dec "Karmic Guide")
+  let g3P1Pay0 := passBoth (withWhiteMana g3P1Up ⟨1⟩ 5)
+  let g3P1Pay1 := Idle.settle (mustApply g3P1Pay0 ⟨1⟩ .accept) 40
+  let p1KeptOnPay :=
+    onBattlefield g3P1Pay1 "Karmic Guide" && !(namedPermanent g3P1Pay1 "Karmic Guide").status.echoUnpaid
+  preservedPastUpkeep && sacNextUpkeep && clearedAfterStifle &&
+    survivedAndStillUnpaid && p1SacOnDecline && p1KeptOnPay
 
 /-! ## 3503–3507 — Backup (`Guardian Scalelord`, CR 702.165) -/
 

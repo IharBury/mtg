@@ -995,7 +995,29 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
         let g := g.record (GameEvent.designation g.turnNumber (g.snapshot o) (.classLevel lvl) value (cause := cause))
         if value then g.logMsg s!"{g.name o} becomes level {lvl}" else g
       | .echoUnpaid =>
-        g.record (GameEvent.designation g.turnNumber (g.snapshot o) .echoUnpaid value (cause := cause))) g, #[])
+        if !value then
+          -- CR 702.30a: Never clear `echoUnpaid` when the ability's controller no longer controls
+          -- `o`, or when `o` came under their control during this same upkeep (e.g. stolen and
+          -- stolen back in response before the trigger resolved).
+          let stillControlled := g.controlledBy o ctx.controller
+          let gainedDuringThisUpkeep :=
+            g.step == .upkeep &&
+              let upkeepStartIdx : Nat := Id.run do
+                let mut i := g.events.size
+                while i > 0 do
+                  i := i - 1
+                  if let some ev := g.events[i]? then
+                    if ev.turn == g.turnNumber then
+                      match ev.change with
+                      | .rules (.turn (.stepBegan .upkeep _)) => return i
+                      | _ => pure ()
+                return g.events.size
+              o.status.echoControlEventIdx.any (· ≥ upkeepStartIdx)
+          if stillControlled && !gainedDuringThisUpkeep then
+            g.record (GameEvent.designation g.turnNumber (g.snapshot o) .echoUnpaid false (cause := cause))
+          else g
+        else
+          g.record (GameEvent.designation g.turnNumber (g.snapshot o) .echoUnpaid true (cause := cause))) g, #[])
   | .monstrosity objs amtExpr =>
     let n := (EvalExpr.evalValue g env amtExpr).toNat
     let live := (resolveLiveObjects g env objs).filter (fun o => o.isOnBattlefield && !o.status.monstrous)

@@ -654,7 +654,9 @@ def expand : KeywordAbility → ExpandedKeyword
           body := .moveZone (.inZones .battlefield (.controlledBy .defendingPlayer)) .graveyard .sacrifice
             { choice? := some { chooser := .player .defendingPlayer, count := .exact (.const count) } } } }] }
   -- CR 702.30a: Echo [cost] (at the beginning of your upkeep, if this permanent came under your
-  -- control since the beginning of your last upkeep, sacrifice it unless you pay its echo cost)
+  -- control since the beginning of your last upkeep, sacrifice it unless you pay its echo cost).
+  -- Only clear `echoUnpaid` / sacrifice if `you` still control this permanent on resolution
+  -- (CR 701.17a / 702.30a: a control change in response must keep `echoUnpaid` for the new controller).
   | .echo cost =>
     { triggeredAbilities := #[{
         word := .at
@@ -662,8 +664,11 @@ def expand : KeywordAbility → ExpandedKeyword
         interveningIf? := some (.thisMatches (.hasDesignation .echoUnpaid))
         effect := {
           body := .seq #[
-            .permanent (.setDesignation .this .echoUnpaid false),
-            .unlessPays .you cost (Instruction.sacrifice .this)
+            .ifCond (.thisMatches (.controlledBy .you))
+              (.permanent (.setDesignation .this .echoUnpaid false))
+              .noop,
+            .unlessPays .you cost
+              (.ifCond (.thisMatches (.controlledBy .you)) (Instruction.sacrifice .this) .noop)
           ] } }] }
   -- CR 702.141a: Encore [cost] (exile this card from your graveyard as a sorcery: for each
   -- opponent, create a token copy that attacks that opponent this turn if able; haste; sac at end step)
