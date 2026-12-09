@@ -1,0 +1,320 @@
+import Std.Data.HashMap
+import Mtg.Engine.Card.Parser.ExprAtoms
+
+/-!
+# Stage-4 Value-Expression Helper Sub-Parsers (`ExprValueHelpers`)
+
+Decoupled exact-string table and `@[noinline]` compositional sub-parsers for
+`parseValueExpr` (`ExprNounValue`), parameterized over `parseVal`/`parseObj`
+callbacks so `ExprValueHelpers` and `ExprNounValue` compile as smaller,
+parallel `-O1` C compilation units.
+-/
+
+namespace Mtg.Engine.Parser
+
+open Mtg.Engine
+open Mtg.Engine.OracleNorm
+
+/-- `O(1)` exact-string value-expression lookup table shared by `parseValueExpr`. -/
+def exactValueMap : Std.HashMap String ValueExpr :=
+  Std.HashMap.ofList [
+    ("x", .chosenX),
+    ("that amount", .eventAmount),
+    ("the number of cards moved this way", .stepMetric .movedCount ⟨0⟩),
+    ("the number of cards drawn this way", .stepMetric .movedCount ⟨0⟩),
+    ("the number of creatures returned to your hand this way", .stepMetric .movedCount ⟨0⟩),
+    ("the number of cards exiled this way", .stepMetric .movedCount ⟨0⟩),
+    ("the number of players affected this way", .stepMetric .distinctPlayersAffected ⟨0⟩),
+    ("for each opponent who drew a card this way", .stepMetric .distinctPlayersAffected ⟨0⟩),
+    ("the number of tokens created this way", .stepMetric .createdCount ⟨0⟩),
+    ("the amount of damage dealt this way", .stepMetric .damageDealt ⟨0⟩),
+    ("the excess damage dealt this way", .stepMetric .excessDamage ⟨0⟩),
+    ("that excess damage", .stepMetric .excessDamage ⟨0⟩),
+    ("that much life", .stepMetric .lifeChanged ⟨0⟩),
+    ("the number of counters modified this way", .stepMetric .countersChanged ⟨0⟩),
+    ("the total power of creatures affected this way", .stepMetric .sumPower ⟨0⟩),
+    ("the result", .stepMetric .dieResult ⟨0⟩),
+    ("the sacrificed creature's mana value", .objectStat .manaValue .costPaidObjects),
+    ("sacrificed creature's mana value", .objectStat .manaValue .costPaidObjects),
+    ("those exiled cards's mana value", .objectStat .manaValue .costPaidObjects),
+    ("the number of those exiled cards", .aggregate .count .one .costPaidObjects),
+    ("the chosen number", .chosenNumberOnSource),
+    ("the number of lands you've played this turn", .playerMetric .landsPlayedThisTurn .you),
+    ("the number of spells you've cast this turn", .playerMetric .spellsCastThisTurn .you),
+    ("the number of spells you've cast this game", .playerMetric .spellsCastThisGame .you),
+    ("the number of extra turns you've begun this game", .playerMetric .extraTurnsBegunThisGame .you),
+    ("the number of dilemmas you've faced this turn", .playerMetric .dilemmasFacedThisTurn .you),
+    ("for each dilemma you've faced this turn", .playerMetric .dilemmasFacedThisTurn .you),
+    ("the number of cards you've drawn this turn", .playerMetric .cardsDrawnThisTurn .you),
+    ("for each card you've drawn this turn", .playerMetric .cardsDrawnThisTurn .you),
+    ("the number of cards you've discarded this turn", .playerMetric .cardsDiscardedThisTurn .you),
+    ("for each card you've discarded this turn", .playerMetric .cardsDiscardedThisTurn .you),
+    ("your starting life total", .playerMetric .startingLife .you),
+    ("the number of times you've cast your commander from the command zone this game", .playerMetric .commanderCastCount .you),
+    ("for each time you've cast your commander from the command zone this game", .playerMetric .commanderCastCount .you),
+    ("the amount of life you gained this turn", .playerMetric .lifeGainedThisTurn .you),
+    ("the amount of life you lost this turn", .playerMetric .lifeLostThisTurn .you),
+    ("the amount of unspent mana you have", .playerMetric .unspentMana .you),
+    ("the number of poison counters you have", .playerMetric .poisonCounters .you),
+    ("the number of opponents you have", .playerMetric .opponentsCount .you),
+    ("for each opponent you have", .playerMetric .opponentsCount .you),
+    ("the number of opponents you attacked this turn", .playerMetric .opponentsAttackedThisTurn .you),
+    ("for each opponent you attacked this turn", .playerMetric .opponentsAttackedThisTurn .you),
+    ("the number of opponents you attacked this combat", .playerMetric .opponentsAttackedThisCombat .you),
+    ("for each opponent you attacked this combat", .playerMetric .opponentsAttackedThisCombat .you),
+    ("the number of colors of mana spent to cast this spell", .manaSpent .this true),
+    ("the number of colors of mana spent to cast this permanent", .manaSpent .this true),
+    ("the number of colors of mana spent to cast it", .manaSpent .this true),
+    ("the amount of mana spent to cast this spell", .manaSpent .this false),
+    ("the amount of mana spent to cast this permanent", .manaSpent .this false),
+    ("the amount of mana spent to cast it", .manaSpent .this false),
+    ("the amount of mana spent to cast that spell", .manaSpent .triggerSubject false),
+    ("your speed", .playerMetric .speed .you),
+    ("your starting deck size", .playerMetric .startingDeckSize .you),
+    ("the number of cards in your starting deck", .playerMetric .startingDeckSize .you),
+    ("the number of times this permanent was kicked", .castCount .kicked .this),
+    ("the number of times this spell was kicked", .castCount .kicked .this),
+    ("the number of times it was kicked", .castCount .kicked .this),
+    ("for each time it was kicked", .castCount .kicked .this),
+    ("for each time this permanent was kicked", .castCount .kicked .this),
+    ("the number of times this permanent's squad cost was paid", .castCount .squad .this),
+    ("the number of times its squad cost was paid", .castCount .squad .this),
+    ("the number of times this spell's replicate cost was paid", .castCount .replicate .this),
+    ("the number of times this permanent's replicate cost was paid", .castCount .replicate .this),
+    ("the number of times its replicate cost was paid", .castCount .replicate .this)
+  ]
+
+@[noinline] def parseValueCombinator? (parseVal : String → Option ValueExpr)
+    (sl : LowerSlice) : Option ValueExpr := Id.run do
+  -- Infix additive arithmetic (`plus`, `minus`) binds looser than prefix `twice`.
+  if !sl.startsWithLow "half " && !sl.startsWithLow "the greater of " &&
+      !sl.startsWithLow "the lesser of " && !sl.startsWithLow "the difference between " then
+    if let some (a, b) := sl.splitLastLow? " plus " false then
+      match parseVal a, parseVal b with
+      | some va, some vb => return some (.binary .add va vb)
+      | _, _ => pure ()
+    if let some (a, b) := sl.splitLastLow? " minus " false then
+      match parseVal a, parseVal b with
+      | some va, some vb => return some (.binary .sub va vb)
+      | _, _ => pure ()
+  -- Prefix unary / binary combinators.
+  if let some rest := sl.dropPrefixLow? "twice " then
+    return (parseVal rest).map fun v => .binary .mul (.const 2) v
+  if let some rest := sl.dropPrefixLow? "half " then
+    if let some inner := (dropSuffixCI? rest ", rounded up").orElse (fun _ => dropSuffixCI? rest " rounded up") then
+      return (parseVal inner).map fun v => .binary .divCeil v (.const 2)
+    let inner := (dropSuffixCI? rest ", rounded down").getD
+      ((dropSuffixCI? rest " rounded down").getD rest)
+    return (parseVal inner).map fun v => .binary .divFloor v (.const 2)
+  if let some rest := sl.dropPrefixLow? "the greater of " then
+    if let some (a, b) := splitFirstCI? rest " and " then
+      match parseVal a, parseVal b with
+      | some va, some vb => return some (.binary .max va vb)
+      | _, _ => pure ()
+  if let some rest := sl.dropPrefixLow? "the lesser of " then
+    if let some (a, b) := splitFirstCI? rest " and " then
+      match parseVal a, parseVal b with
+      | some va, some vb => return some (.binary .min va vb)
+      | _, _ => pure ()
+  if let some rest := sl.dropPrefixLow? "the difference between " then
+    if let some (a, b) := splitFirstCI? rest " and " then
+      match parseVal a, parseVal b with
+      | some va, some vb => return some (.binary .absDiff va vb)
+      | _, _ => pure ()
+  -- Infix arithmetic (`plus`, `minus`, `times`, `divided by`).
+  if let some (a, b) := sl.splitLastLow? " plus " false then
+    match parseVal a, parseVal b with
+    | some va, some vb => return some (.binary .add va vb)
+    | _, _ => pure ()
+  if let some (a, b) := sl.splitLastLow? " minus " false then
+    match parseVal a, parseVal b with
+    | some va, some vb => return some (.binary .sub va vb)
+    | _, _ => pure ()
+  if let some (a, b) := sl.splitLastLow? " times " false then
+    match parseVal a, parseVal b with
+    | some va, some vb => return some (.binary .mul va vb)
+    | _, _ => pure ()
+  if let some (a, b) := sl.splitLastLow? " divided by " false then
+    if let some bUp := (dropSuffixCI? b ", rounded up").orElse (fun _ => dropSuffixCI? b " rounded up") then
+      match parseVal a, parseVal bUp with
+      | some va, some vb => return some (.binary .divCeil va vb)
+      | _, _ => pure ()
+    let b' := (dropSuffixCI? b ", rounded down").getD
+      ((dropSuffixCI? b " rounded down").getD b)
+    match parseVal a, parseVal b' with
+    | some va, some vb => return some (.binary .divFloor va vb)
+    | _, _ => pure ()
+  return none
+
+@[noinline] def parseValuePlayerMetric? (parseObj : String → Option ObjectExpr)
+    (sl : LowerSlice) : Option ValueExpr := Id.run do
+  -- Devotion shorthand (`your devotion to <color>` / `your devotion to <c1> and <c2>`).
+  if let some colStr := sl.dropPrefixLow? "your devotion to " then
+    let parts := ((colStr.replace ", and " " and ").splitOn " and ").map (·.trimAscii.copy) |>.filter (!·.isEmpty)
+    let cols := parts.filterMap parseColorWord?
+    if !cols.isEmpty && cols.length == parts.length then
+      return some (.manaSymbols (ColorSet.ofList cols) (.inZones .battlefield (.controlledBy .you)))
+  -- Modal spell mode-count query (`the number of times you chose a mode for <obj>`).
+  if let some objStr := sl.dropPrefixLow? "the number of times you chose a mode for " then
+    if let some obj := parseObj objStr then
+      return some (.castCount .modesChosen obj)
+  -- Player metrics (`<who>'s life total`, `your life`, `the number of cards in <who> hand/library/graveyard`, etc.).
+  if sl.low == "your life" then
+    return some (.playerMetric .life .you)
+  if sl.low == "their life" || sl.low == "his or her life" then
+    return some (.playerMetric .life (.triggerPlayer .actor))
+  if let some pre := sl.dropSuffixLow? " life total" then
+    let whoStr := (dropSuffixCI? pre "'s").getD pre
+    if let some who := parsePlayerExpr? whoStr then
+      return some (.playerMetric .life who)
+  if let some rest := (sl.dropPrefixLow? "the number of cards that were put into ").orElse
+      (fun _ => sl.dropPrefixLow? "the number of cards put into ") then
+    if let some (whoPre, _) := splitFirstCI? rest "'s graveyard from " then
+      if let some who := parsePlayerExpr? whoPre then
+        return some (.playerMetric .cardsMilledThisTurn who)
+  if let some rest := sl.dropPrefixLow? "the number of cards in " then
+    if let some whoPre := dropSuffixCI? rest " hand" then
+      let whoStr := (dropSuffixCI? whoPre "'s").getD whoPre
+      if let some who := parsePlayerExpr? whoStr then
+        return some (.playerMetric .handSize who)
+    if let some whoPre := dropSuffixCI? rest " library" then
+      let whoStr := (dropSuffixCI? whoPre "'s").getD whoPre
+      if let some who := parsePlayerExpr? whoStr then
+        return some (.playerMetric .librarySize who)
+    if let some whoPre := dropSuffixCI? rest " graveyard" then
+      let whoStr := (dropSuffixCI? whoPre "'s").getD whoPre
+      if let some who := parsePlayerExpr? whoStr then
+        return some (.playerMetric .graveyardSize who)
+  if let some rest := (sl.dropPrefixLow? "the amount of life ").orElse
+      (fun _ => sl.dropPrefixLow? "the life ") then
+    if let some whoStr := dropSuffixCI? rest " gained this turn" then
+      if let some who := parsePlayerExpr? whoStr then
+        return some (.playerMetric .lifeGainedThisTurn who)
+    if let some whoStr := dropSuffixCI? rest " lost this turn" then
+      if let some who := parsePlayerExpr? whoStr then
+        return some (.playerMetric .lifeLostThisTurn who)
+  return none
+
+@[noinline] private def parseValueAggregateAndCounterA? (parseObj : String → Option ObjectExpr)
+    (sl : LowerSlice) : Option ValueExpr := Id.run do
+  -- Mana symbols (`the number of [<colors>] mana symbols in the mana costs of <objs>`).
+  if let some rest := sl.dropPrefixLow? "the number of " then
+    if let some (pre, objStr) := splitFirstCI? rest "mana symbols in the mana costs of " then
+      if let some objs := parseObj objStr then
+        let preT := pre.trimAscii.copy
+        if preT.isEmpty then return some (.manaSymbols ColorSet.empty objs)
+        else
+          let parts := ((preT.replace ", and " " and ").splitOn " and ").map (·.trimAscii.copy) |>.filter (!·.isEmpty)
+          let cols := parts.filterMap parseColorWord?
+          if !cols.isEmpty && cols.length == parts.length then
+            return some (.manaSymbols (ColorSet.ofList cols) objs)
+  -- Domain / Delirium / colors-among / subtype counts.
+  if let some rest := (sl.dropPrefixLow? "the number of basic land types among ").orElse
+      (fun _ => sl.dropPrefixLow? "for each basic land type among ") then
+    return (parseObj rest).map ValueExpr.basicLandTypeCount
+  if let some rest := sl.dropPrefixLow? "the largest number of " then
+    if let some objsStr := dropSuffixCI? rest " with the same name as one another" then
+      return (parseObj objsStr).map ValueExpr.maxSameNameCount
+  if let some rest := sl.dropPrefixLow? "the number of card types among " then
+    return (parseObj rest).map ValueExpr.cardTypeCount
+  if let some rest := (sl.dropPrefixLow? "the number of colors among ").orElse
+      (fun _ => (sl.dropPrefixLow? "the number of color among ").orElse
+        (fun _ => sl.dropPrefixLow? "for each color among ")) then
+    return (parseObj rest).map ValueExpr.colorCountAmong
+  if let some rest := sl.dropPrefixLow? "the number of colors " then
+    if let some objStr := (dropSuffixCI? rest " is").orElse (fun _ => dropSuffixCI? rest " are") then
+      return (parseObj objStr).map ValueExpr.colorCountAmong
+  if let some rest := sl.dropPrefixLow? "the number of differently named " then
+    return (parseObj rest).map fun objs => .aggregate .countDistinct .name objs
+  if let some rest := sl.dropPrefixLow? "the number of different " then
+    if let some (statStr, objStr) := splitFirstCI? rest " among " then
+      match parseStatKind? statStr, parseObj objStr with
+      | some sk, some objs => return some (.aggregate .countDistinct (.stat sk) objs)
+      | _, _ => pure ()
+  if let some rest := (sl.dropPrefixLow? "the number of ").orElse (fun _ => sl.dropPrefixLow? "for each ") then
+    if let some (catStr, objStr) := splitFirstCI? rest " among " then
+      if let some cat := parseSubtypeCategory? catStr then
+        if let some objs := parseObj objStr then
+          return some (.subtypeCount cat objs)
+  if let some rest := sl.dropPrefixLow? "for every " then
+    let ws := splitWords rest
+    if hws : ws.size >= 3 then
+      if let some n := parseNatWord? ws[0] then
+        if n > 0 then
+          let tail := String.intercalate " " (ws.extract 1 ws.size).toList
+          if let some (catStr, objStr) := splitFirstCI? tail " among " then
+            if let some cat := parseSubtypeCategory? catStr then
+              if let some objs := parseObj objStr then
+                return some (.binary .divFloor (.subtypeCount cat objs) (.const (Int.ofNat n)))
+          if let some objs := parseObj tail then
+            return some (.binary .divFloor (.aggregate .count .one objs) (.const (Int.ofNat n)))
+  return none
+
+@[noinline] private def parseValueAggregateAndCounterB? (parseObj : String → Option ObjectExpr)
+    (sl : LowerSlice) : Option ValueExpr := Id.run do
+  -- Counters (`the number of [<kind>] counter(s) on <obj>`).
+  if let some rest := (sl.dropPrefixLow? "the number of counters on ").orElse
+      (fun _ => sl.dropPrefixLow? "the number of counter on ") then
+    return (parseObj rest).map (.counterCount none)
+  if let some rest := (sl.dropPrefixLow? "the number of ").orElse (fun _ => sl.dropPrefixLow? "for each ") then
+    if let some (kindStr, objStr) := (splitFirstCI? rest " counters on ").orElse
+        (fun _ => splitFirstCI? rest " counter on ") then
+      let ws := (splitWords kindStr).toList.map lower
+      match CounterKind.ofPrefix ws, parseObj objStr with
+      | some (k, n), some obj =>
+        if n == ws.length then return some (.counterCount (some k) obj)
+      | _, _ => pure ()
+  -- Aggregates (`the total <stat> of`, `the greatest/least <stat> among`, `the number of`, `for each`).
+  if let some rest := sl.dropPrefixLow? "the total " then
+    if let some (statStr, objStr) := splitFirstCI? rest " of " then
+      match parseStatKind? statStr, parseObj objStr with
+      | some sk, some objs => return some (.aggregate .sum (.stat sk) objs)
+      | _, _ => pure ()
+  if let some rest := sl.dropPrefixLow? "the greatest " then
+    if let some (statStr, objStr) := splitFirstCI? rest " among " then
+      match parseStatKind? statStr, parseObj objStr with
+      | some sk, some objs => return some (.aggregate .max (.stat sk) objs)
+      | _, _ => pure ()
+  if let some rest := sl.dropPrefixLow? "the least " then
+    if let some (statStr, objStr) := splitFirstCI? rest " among " then
+      match parseStatKind? statStr, parseObj objStr with
+      | some sk, some objs => return some (.aggregate .min (.stat sk) objs)
+      | _, _ => pure ()
+  if let some rest := (sl.dropPrefixLow? "the number of ").orElse (fun _ => sl.dropPrefixLow? "for each ") then
+    if let some preSac := (dropSuffixCI? rest " you've sacrificed this turn").orElse
+        (fun _ => dropSuffixCI? rest " you sacrificed this turn") then
+      let (predRaw, exclCost) :=
+        match dropPrefixCI? preSac "other " with
+        | some r => (r, true)
+        | none => (preSac, false)
+      match parseObj predRaw with
+      | some (.inZones _ pred) =>
+        return some (.countSacrificedThisTurn .you pred exclCost)
+      | _ => pure ()
+  if let some rest := sl.dropPrefixLow? "the number of " then
+    return (parseObj rest).map fun objs => .aggregate .count .one objs
+  if let some rest := sl.dropPrefixLow? "for each " then
+    return (parseObj rest).map fun objs => .aggregate .count .one objs
+  -- Object stats (`<obj>'s [base] <stat>` or `its [base] <stat>`).
+  if let some rest := sl.dropPrefixLow? "its base " then
+    if let some sk := parseStatKind? rest then
+      return some (.objectBaseStat sk .this)
+  if let some rest := sl.dropPrefixLow? "its " then
+    if let some sk := parseStatKind? rest then
+      return some (.objectStat sk .this)
+  if let some (objStr, statStr) := sl.splitLastLow? "'s base " false then
+    match parseObj objStr, parseStatKind? statStr with
+    | some obj, some sk => return some (.objectBaseStat sk obj)
+    | _, _ => pure ()
+  if let some (objStr, statStr) := sl.splitLastLow? "'s " false then
+    match parseObj objStr, parseStatKind? statStr with
+    | some obj, some sk => return some (.objectStat sk obj)
+    | _, _ => pure ()
+  return none
+
+def parseValueAggregateAndCounter? (parseObj : String → Option ObjectExpr)
+    (sl : LowerSlice) : Option ValueExpr :=
+  (parseValueAggregateAndCounterA? parseObj sl).orElse fun _ =>
+    parseValueAggregateAndCounterB? parseObj sl
+
+end Mtg.Engine.Parser

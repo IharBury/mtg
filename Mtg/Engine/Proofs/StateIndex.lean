@@ -1,12 +1,15 @@
-import Mtg.Engine.Proofs.StateIndexObjects
-import Mtg.Engine.Proofs.StateIndexEvents
+import Mtg.Engine.Proofs.StateIndexObjectsMutate
+import Mtg.Engine.Proofs.StateIndexObjectsRemove
+import Mtg.Engine.Proofs.StateIndexObjectsRebuild
+import Mtg.Engine.Proofs.StateIndexEventsRecord
+import Mtg.Engine.Proofs.StateIndexEventsTruncate
 
 /-!
 # `StateIndex` & Core Game-State Invariant Proofs (`Mtg.Engine.Proofs.StateIndex`)
 
 Thin lifted `Game` lookup and mutator contract suite over the parallel
-`Mtg.Engine.Proofs.StateIndexObjects` and `Mtg.Engine.Proofs.StateIndexEvents`
-suites:
+`Mtg.Engine.Proofs.StateIndexObjects{Base,Mutate,Remove,Rebuild}` and
+`Mtg.Engine.Proofs.StateIndexEvents{Base,Record,Truncate}` suites:
 - `StateIndex.empty_valid`
 - Lifted `Game` lookup and mutator contracts (`findObjectIdx?_eq_linear`,
   `putObject_hasObject`, `putObject_preserves_hasObject`, `removeObjectById_not_hasObject`,

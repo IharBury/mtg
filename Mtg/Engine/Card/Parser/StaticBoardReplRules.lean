@@ -34,9 +34,9 @@ private def parseFlexCounterCount? (rawC : String) : Option (ValueExpr × Option
               return some (v, some k)
     return none
 
-@[noinline] private def parseBoardPlayerCombatRuleStatic? (sl : LowerSlice) :
+@[noinline] private def parseBoardPlayerCombatRuleStaticA? (sl : LowerSlice) :
     Option (Array StaticAbility) := Id.run do
-  -- 5a. Player / Combat / Game rules
+  -- 5a. Player / Combat / Game rules (part 1)
   if sl.low == "you control your opponents while they're searching their libraries" ||
       sl.low == "you control your opponents while they are searching their libraries" then
     return some #[.ruleModifying none (.player (.controlWhileSearching .opponent))]
@@ -89,6 +89,11 @@ private def parseFlexCounterCount? (rawC : String) : Option (ValueExpr × Option
     if let some scopeStr := dropSuffixCI? rest " during each other player's untap step" then
       if let some np := parseNounPhrase scopeStr then
         return some #[.ruleModifying none (.game (.untapDuringOthersUntapStep np.filter))]
+  return none
+
+@[noinline] private def parseBoardPlayerCombatRuleStaticB? (sl : LowerSlice) :
+    Option (Array StaticAbility) := Id.run do
+  -- 5a. Player / Combat / Game rules (part 2)
   if let some (subjStr, multRest) := sl.splitFirstLow? " stations spacecraft and crews vehicles as though its power were " false then
     let factor? : Option Nat :=
       match lower multRest with
@@ -168,6 +173,11 @@ private def parseFlexCounterCount? (rawC : String) : Option (ValueExpr × Option
       if let (some subj, some sp) := (subj?, srcPred?) then
         return some #[.ruleModifying none (.game (.cantBeTargetedBy subj sp ctrl abOnly))]
   return none
+
+@[noinline] private def parseBoardPlayerCombatRuleStatic? (sl : LowerSlice) :
+    Option (Array StaticAbility) :=
+  (parseBoardPlayerCombatRuleStaticA? sl).orElse fun _ =>
+  parseBoardPlayerCombatRuleStaticB? sl
 
 @[noinline] private def parseBoardTriggerMiscRuleStatic? (cleaned : String) (sl : LowerSlice) :
     Option (Array StaticAbility) := Id.run do
@@ -257,6 +267,56 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
   (parseBoardPlayerCombatRuleStatic? sl).orElse fun _ =>
   parseBoardTriggerMiscRuleStatic? cleaned sl
 
+@[noinline] private def parseIfDamageModReplStatic? (selfLow rest : String) :
+    Option (Array StaticAbility) := Id.run do
+  let some (srcStr, dmgTail) := (splitFirstCI? rest " would deal noncombat damage").orElse
+      (fun _ => splitFirstCI? rest " would deal damage") | return none
+  let noncombat := selfLow.contains " would deal noncombat damage"
+  if let some (recPart, replPart) := splitFirstCI? dmgTail ", " then
+    let rec? : Option RecipientFilter :=
+      let rClean := recPart.trimAscii.copy
+      if rClean.isEmpty then some .any
+      else if let some toStr := dropPrefixCI? rClean "to " then
+        let tl := lower toStr
+        if tl == "a permanent or player" || tl == "a permanent or a player" || tl == "a player or permanent" then
+          some .any
+        else if tl == "an opponent or a permanent an opponent controls" then
+          some (.playerOrObject .opponent { zones := .battlefield, pred := .controlledBy .opponent })
+        else if let some (pPart, oPart) := splitFirstCI? toStr " or " then
+          match parsePlayerFilter? pPart, parseNounPhrase oPart with
+          | some pf, some np => some (.playerOrObject pf np.filter)
+          | _, _ => none
+        else if let some pf := parsePlayerFilter? toStr then some (.player pf)
+        else if let some np := parseNounPhrase toStr then some (.object np.filter)
+        else none
+      else none
+    let srcSc? : Option ObjectFilter :=
+      let sLow := lower srcStr
+      if sLow == "another source you control" then
+        some { zones := .allZones, pred := .all #[.otherThan .this, .controlledBy .you] }
+      else (parseNounPhrase srcStr).map fun np =>
+        if sLow.contains "source" then { np.filter with zones := .allZones } else np.filter
+    if let (some srcSc, some rec) := (srcSc?, rec?) then
+      let rLow := lower replPart
+      if let some (_, afterPlus) := splitFirstCI? replPart "that much damage plus " then
+        if let some amtStr := dropSuffixCI? afterPlus " instead" then
+          if let some amt := parseValueExpr amtStr then
+            return some #[.replacement none (.modifyDamage srcSc noncombat rec 1 amt)]
+      else if let some (_, afterDeals) := splitFirstCI? replPart " deals " then
+        if let some multPart := (dropSuffixCI? afterDeals " that much damage instead").orElse
+            (fun _ => dropSuffixCI? afterDeals " that much instead") then
+          let mult? : Option Nat :=
+            if lower multPart == "twice" then some 2
+            else if let some mStr := dropSuffixCI? multPart " times" then parseNatWord? mStr
+            else none
+          if let some m := mult? then
+            return some #[.replacement none (.modifyDamage srcSc noncombat rec m (.const 0))]
+      if rLow.contains "triple" then
+        return some #[.replacement none (.modifyDamage srcSc noncombat rec 3 (.const 0))]
+      else if rLow.contains "double" then
+        return some #[.replacement none (.modifyDamage srcSc noncombat rec 2 (.const 0))]
+  return none
+
 @[noinline] private def parseIfLifeMillDamageReplStatic? (sl : LowerSlice) :
     Option (Array StaticAbility) := Id.run do
   let selfLow := sl.low
@@ -327,52 +387,8 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
             if let some nStr := dropSuffixCI? addStr " instead" then
               if let some n := parseNatWord? nStr then
                 return some #[.replacement none (.modifyMill who n 1)]
-    if let some (srcStr, dmgTail) := (splitFirstCI? rest " would deal noncombat damage").orElse
-        (fun _ => splitFirstCI? rest " would deal damage") then
-      let noncombat := selfLow.contains " would deal noncombat damage"
-      if let some (recPart, replPart) := splitFirstCI? dmgTail ", " then
-        let rec? : Option RecipientFilter :=
-          let rClean := recPart.trimAscii.copy
-          if rClean.isEmpty then some .any
-          else if let some toStr := dropPrefixCI? rClean "to " then
-            let tl := lower toStr
-            if tl == "a permanent or player" || tl == "a permanent or a player" || tl == "a player or permanent" then
-              some .any
-            else if tl == "an opponent or a permanent an opponent controls" then
-              some (.playerOrObject .opponent { zones := .battlefield, pred := .controlledBy .opponent })
-            else if let some (pPart, oPart) := splitFirstCI? toStr " or " then
-              match parsePlayerFilter? pPart, parseNounPhrase oPart with
-              | some pf, some np => some (.playerOrObject pf np.filter)
-              | _, _ => none
-            else if let some pf := parsePlayerFilter? toStr then some (.player pf)
-            else if let some np := parseNounPhrase toStr then some (.object np.filter)
-            else none
-          else none
-        let srcSc? : Option ObjectFilter :=
-          let sLow := lower srcStr
-          if sLow == "another source you control" then
-            some { zones := .allZones, pred := .all #[.otherThan .this, .controlledBy .you] }
-          else (parseNounPhrase srcStr).map fun np =>
-            if sLow.contains "source" then { np.filter with zones := .allZones } else np.filter
-        if let (some srcSc, some rec) := (srcSc?, rec?) then
-          let rLow := lower replPart
-          if let some (_, afterPlus) := splitFirstCI? replPart "that much damage plus " then
-            if let some amtStr := dropSuffixCI? afterPlus " instead" then
-              if let some amt := parseValueExpr amtStr then
-                return some #[.replacement none (.modifyDamage srcSc noncombat rec 1 amt)]
-          else if let some (_, afterDeals) := splitFirstCI? replPart " deals " then
-            if let some multPart := (dropSuffixCI? afterDeals " that much damage instead").orElse
-                (fun _ => dropSuffixCI? afterDeals " that much instead") then
-              let mult? : Option Nat :=
-                if lower multPart == "twice" then some 2
-                else if let some mStr := dropSuffixCI? multPart " times" then parseNatWord? mStr
-                else none
-              if let some m := mult? then
-                return some #[.replacement none (.modifyDamage srcSc noncombat rec m (.const 0))]
-          if rLow.contains "triple" then
-            return some #[.replacement none (.modifyDamage srcSc noncombat rec 3 (.const 0))]
-          else if rLow.contains "double" then
-            return some #[.replacement none (.modifyDamage srcSc noncombat rec 2 (.const 0))]
+    if let some res := parseIfDamageModReplStatic? selfLow rest then
+      return some res
   return none
 
 @[noinline] private def parseIfZoneDrawReplStatic? (sl : LowerSlice) :
@@ -514,11 +530,9 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
   (parseIfZoneDrawReplStatic? sl).orElse fun _ =>
   parseIfEtbDestroyCounterReplStatic? sl
 
-private def parseEtbReplStatic? (cleaned : String) (sl : LowerSlice) (cardName : String) :
+@[noinline] private def parseEtbTappedAndPreventStatic? (cleaned : String) (sl : LowerSlice) (cardName : String) :
     Option (Array StaticAbility) := Id.run do
   let selfLow := sl.low
-  if let some sas := parseIfReplacementStatic? sl then
-    return some sas
   if selfLow.contains "enters tapped" && selfLow.contains " life" &&
       (selfLow.contains "you may pay " || selfLow.contains "unless you pay ") then
     let afterPay? :=
@@ -578,6 +592,11 @@ private def parseEtbReplStatic? (cleaned : String) (sl : LowerSlice) (cardName :
         else (parseNounPhrase subjStr).map fun np => .matching np.filter
       if let (some subj, some np) := (subj?, parseNounPhrase byStr) then
         return some #[.replacement none (.preventDamage subj none (some np.filter.pred))]
+  return none
+
+@[noinline] private def parseEtbCountersAndAsEntersStatic? (sl : LowerSlice) :
+    Option (Array StaticAbility) := Id.run do
+  let selfLow := sl.low
   if let some (scopeStr, afterWith) := (sl.splitFirstLow? " enter with " false).orElse
       (fun _ => sl.splitFirstLow? " enters with " false) then
     if !isSelfObjectPhrase scopeStr then
@@ -684,6 +703,12 @@ private def parseEtbReplStatic? (cleaned : String) (sl : LowerSlice) (cardName :
   if selfLow.contains "except the first one you draw in each of your draw steps" then
     return some #[StaticAbility.drawTwoExceptFirstDrawStep]
   return none
+
+@[noinline] private def parseEtbReplStatic? (cleaned : String) (sl : LowerSlice) (cardName : String) :
+    Option (Array StaticAbility) :=
+  (parseIfReplacementStatic? sl).orElse fun _ =>
+  (parseEtbTappedAndPreventStatic? cleaned sl cardName).orElse fun _ =>
+  parseEtbCountersAndAsEntersStatic? sl
 
 private def parseCardContinuousStatic? (sl : LowerSlice) : Option (Array StaticAbility) := Id.run do
   let selfLow := sl.low

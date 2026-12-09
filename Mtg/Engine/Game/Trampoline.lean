@@ -27,6 +27,13 @@ def isRestoreResolveRandom (f? : Option TaskFrame) : Bool :=
   | some (.work (.restorePending (.resolveRandom _) ..)) => true
   | _ => false
 
+/-- Extract the `CheckpointReplayState` if `f?` is a top-level
+`.work (.continueCheckpointReplay st)` frame. -/
+def continueCheckpointReplayState? (f? : Option TaskFrame) : Option CheckpointReplayState :=
+  match f? with
+  | some (.work (.continueCheckpointReplay st)) => some st
+  | _ => none
+
 /-- Whether the trampoline stopping condition holds for `g` at stop depth `stop`:
 the game is over, a prompt is open, `g.tasks.size ≤ stop`, an unhandled
 `afterRandom` continuation is pending without a `.restorePending (.resolveRandom _)`
@@ -73,15 +80,15 @@ Returns `(g', stopped)` where `stopped = true` indicates the loop terminates at 
 def stepTrampolineOnceWith (g : Game) (drain : TrampolineDrain) : Game × Bool :=
   let stop := g.activeStopDepth
   if g.over then
-    match g.tasks.back? with
-    | some (.work (.continueCheckpointReplay st)) =>
+    match continueCheckpointReplayState? g.tasks.back? with
+    | some st =>
       if g.tasks.size > stop && g.pending == .none && g.afterRandom == .none then
         let g := g.change .popTask
         let (g, _) := g.withFreshTaskScope fun g =>
           (g.stepWorkStepWith drain (.continueCheckpointReplay st), ())
         (g, false)
       else (g, true)
-    | _ => (g.finalizeOverTrampolineWith drain, true)
+    | none => (g.finalizeOverTrampolineWith drain, true)
   else if g.pending != .none || g.tasks.size ≤ stop ||
       (g.afterRandom != .none && !isRestoreResolveRandom g.tasks.back?) then
     (g, true)

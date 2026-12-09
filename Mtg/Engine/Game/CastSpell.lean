@@ -64,20 +64,21 @@ private structure CastSpellPermResolution where
       pure (some bmuSpec.mana)
   return (sneakCost, chosenBeamMeUpCost)
 
-@[noinline] private def resolveCastSpellPermissions (g : Game) (p : PlayerId)
-    (card : GameObject) (rawFace kwFace : CardDef) (asAdventure : Bool)
-    (sneakAttacker : Option ObjectId) (sneakCost chosenBeamMeUpCost : Option ManaCost) :
-    Except String CastSpellPermResolution := do
-  let allPerms := g.allPlayPermissionsFor p card
-  let cleanPerms := allPerms.filter PlayPermission.isCleanAlt
-  let origPerm : Option PlayPermission :=
-    g.selectPlayPermission? p card {
-      face? := some rawFace
-      asAdventure
-      preferNonAlt := sneakCost.isSome
-      baseTimingOk? := if sneakCost.isSome then some true else none
-      timingMode := .preferLegal
-    }
+private structure GyCastPermCheck where
+  fromGraveyard : Bool
+  hadFlashbackPerm : Bool
+  gyOpts : Array GyCastOption
+  needsGyChoice : Bool
+  isFlashbackCast : Bool
+  isEscapeCast : Bool
+  isMayhemCast : Bool
+  singleEscSpec? : Option CostSpec
+  singleMayhemSpec? : Option CostSpec
+  singleSelfGyExtraSpec? : Option CostSpec
+
+@[noinline] private def checkPreparedSpellPermission (g : Game) (p : PlayerId)
+    (card : GameObject) (allPerms : Array PlayPermission) (origPerm : Option PlayPermission) :
+    Except String Unit := do
   let prepPerm :=
     origPerm <|>
       (if card.zone == .exile && allPerms.isEmpty && !g.mayCastExiledBySource p card then
@@ -94,6 +95,10 @@ private structure CastSpellPermResolution where
         throw s!"Only {g.name perm}'s controller may cast this copy (ruling 744)"
     | none => throw "The prepared permanent is gone"
   | none => pure ()
+
+@[noinline] private def checkCastSpellGraveyardPerms (g : Game) (p : PlayerId)
+    (card : GameObject) (rawFace kwFace : CardDef) (asAdventure : Bool)
+    (sneakCost chosenBeamMeUpCost : Option ManaCost) : Except String GyCastPermCheck := do
   let fromGraveyard := card.zone == .graveyard card.owner
   let hadFlashbackPerm := fromGraveyard && chosenBeamMeUpCost.isNone && g.flashbackUntilEot card
   let checkGyObj := if asAdventure then { card with printed := rawFace } else card
@@ -142,11 +147,32 @@ private structure CastSpellPermResolution where
   let needsGyChoice :=
     !gyOpts.isEmpty && !allFbGy && gyOpts != #[.normalStatic] &&
       singleEscSpec?.isNone && singleMayhemSpec?.isNone && singleSelfGyExtraSpec?.isNone
-  let isFlashbackCast := allFbGy
-  let isEscapeCast := singleEscSpec?.isSome
-  let isMayhemCast := singleMayhemSpec?.isSome
+  return {
+    fromGraveyard, hadFlashbackPerm, gyOpts, needsGyChoice,
+    isFlashbackCast := allFbGy,
+    isEscapeCast := singleEscSpec?.isSome,
+    isMayhemCast := singleMayhemSpec?.isSome,
+    singleEscSpec?, singleMayhemSpec?, singleSelfGyExtraSpec?
+  }
+
+@[noinline] private def resolveCastSpellPermissions (g : Game) (p : PlayerId)
+    (card : GameObject) (rawFace kwFace : CardDef) (asAdventure : Bool)
+    (sneakAttacker : Option ObjectId) (sneakCost chosenBeamMeUpCost : Option ManaCost) :
+    Except String CastSpellPermResolution := do
+  let allPerms := g.allPlayPermissionsFor p card
+  let cleanPerms := allPerms.filter PlayPermission.isCleanAlt
+  let origPerm : Option PlayPermission :=
+    g.selectPlayPermission? p card {
+      face? := some rawFace
+      asAdventure
+      preferNonAlt := sneakCost.isSome
+      baseTimingOk? := if sneakCost.isSome then some true else none
+      timingMode := .preferLegal
+    }
+  checkPreparedSpellPermission g p card allPerms origPerm
+  let gy ← checkCastSpellGraveyardPerms g p card rawFace kwFace asAdventure sneakCost chosenBeamMeUpCost
   if (sneakCost.isSome || chosenBeamMeUpCost.isSome) &&
-      ((sneakCost.isSome && chosenBeamMeUpCost.isSome) || isFlashbackCast || isEscapeCast || isMayhemCast ||
+      ((sneakCost.isSome && chosenBeamMeUpCost.isSome) || gy.isFlashbackCast || gy.isEscapeCast || gy.isMayhemCast ||
         (origPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue) &&
           !g.mayCastExiledBySource p card)) then
     throw "You can't apply more than one alternative cost to a spell (CR 118.9a)"
@@ -159,9 +185,9 @@ private structure CastSpellPermResolution where
   let morphPermOk :=
     allPerms.isEmpty || !cleanPerms.isEmpty || g.mayCastExiledBySource p card
   let morphCandidateOk :=
-    !asAdventure && sneakCost.isNone && chosenBeamMeUpCost.isNone && !isFlashbackCast && !isEscapeCast && !isMayhemCast && morphPermOk &&
-      kwFace.morph.isSome &&
-      !fromGraveyard && g.canCastMorphFaceDown p card
+    !asAdventure && sneakCost.isNone && chosenBeamMeUpCost.isNone &&
+      !gy.isFlashbackCast && !gy.isEscapeCast && !gy.isMayhemCast && morphPermOk &&
+      kwFace.morph.isSome && !gy.fromGraveyard && g.canCastMorphFaceDown p card
   let origPerm :=
     if (origPerm.bind (·.prepareSource)).isSome && morphCandidateOk &&
         !(g.validateFrontFaceCast p card rawFace (sneakCost := sneakCost) (sneakAttacker := sneakAttacker) (origPermOverride := origPerm)).isOk then
@@ -172,16 +198,16 @@ private structure CastSpellPermResolution where
       }
     else origPerm
   let altCost :=
-    sneakCost.isSome || chosenBeamMeUpCost.isSome || isFlashbackCast || isEscapeCast || isMayhemCast ||
+    sneakCost.isSome || chosenBeamMeUpCost.isSome || gy.isFlashbackCast || gy.isEscapeCast || gy.isMayhemCast ||
       origPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue)
   let hasMorphChoice :=
     morphCandidateOk && (origPerm.bind (·.prepareSource)).isNone
   if !hasMorphChoice then
     g.validateFrontFaceCast p card rawFace (sneakCost := sneakCost) (sneakAttacker := sneakAttacker) (origPermOverride := origPerm)
-  let fbOnly := gyOpts.filterMap (fun | .flashback cs => some cs | _ => none)
+  let fbOnly := gy.gyOpts.filterMap (fun | .flashback cs => some cs | _ => none)
   let (fbAnnounced, fbSpec?, needsFlashbackDiscard) : Bool × Option CostSpec × Bool :=
-    if !isFlashbackCast then
-      let needsSelfExtraDisc := singleSelfGyExtraSpec?.any fun cs =>
+    if !gy.isFlashbackCast then
+      let needsSelfExtraDisc := gy.singleSelfGyExtraSpec?.any fun cs =>
         cs.items.any fun | .discard .. => true | _ => false
       (true, none, needsSelfExtraDisc)
     else if h1 : fbOnly.size = 1 then
@@ -190,8 +216,17 @@ private structure CastSpellPermResolution where
     else
       (false, none, false)
   return {
-    origPerm, isFlashbackCast, isEscapeCast, hadFlashbackPerm, needsGyChoice, gyOpts,
-    fbAnnounced, fbSpec?, singleEscSpec?, singleMayhemSpec?, singleSelfGyExtraSpec?, needsFlashbackDiscard, altCost
+    origPerm,
+    isFlashbackCast := gy.isFlashbackCast,
+    isEscapeCast := gy.isEscapeCast,
+    hadFlashbackPerm := gy.hadFlashbackPerm,
+    needsGyChoice := gy.needsGyChoice,
+    gyOpts := gy.gyOpts,
+    fbAnnounced, fbSpec?,
+    singleEscSpec? := gy.singleEscSpec?,
+    singleMayhemSpec? := gy.singleMayhemSpec?,
+    singleSelfGyExtraSpec? := gy.singleSelfGyExtraSpec?,
+    needsFlashbackDiscard, altCost
   }
 
 def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := false)

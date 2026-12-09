@@ -102,201 +102,206 @@ namespace Game
     g.continueOpeningBeginWith drain remainingIds
   | _ => g
 
+@[noinline] private def promptTriggersNeedingTargetsLocal (g : Game) : Game :=
+  if !g.over && g.pending == .none && g.continuations.isEmpty &&
+      g.triggerNeedingTargets.isSome then
+    g.promptTriggerTargetsIfNeeded
+  else g
+
+@[noinline] private def resumeChooseModeAfterLeaveStep (g : Game) (drain : TrampolineDrain)
+    (p : PlayerId) : Game :=
+  if g.over then
+    let g :=
+      if g.proposedSpell.any (fun prop =>
+          !g.stillInGame prop.caster || (g.findObject? prop.spellId).isNone) then
+        (if g.pending == .none then g else g.change (.pending .none)).reverseProposedSpellWith drain
+          (resumeContinuation := true) (alwaysGrantPriority := true)
+      else g
+    g.completeActiveResolutions
+  else if !g.stillInGame p then
+    if g.proposedSpell.any (·.caster == p) then
+      promptTriggersNeedingTargetsLocal
+        (g.reverseProposedSpellWith drain (resumeContinuation := true) (alwaysGrantPriority := true))
+    else g
+  else
+    match g.proposedSpell with
+    | none => g
+    | some prop =>
+      if prop.caster != p then g
+      else
+        match prop.kind with
+        | .activatedAbility =>
+          if g.sourceStillPayable prop &&
+              (g.findObject? prop.spellId).any (·.zone == .stack) &&
+              prop.abilityModes.any (fun m => g.modeIsChoosable p m prop.sourceId) then
+            g.change (.pending (.chooseMode p))
+          else
+            promptTriggersNeedingTargetsLocal
+              (g.reverseProposedSpellWith drain (resumeContinuation := true) (alwaysGrantPriority := true))
+        | .spell =>
+          match g.findObject? prop.spellId with
+          | none =>
+            promptTriggersNeedingTargetsLocal
+              (g.reverseProposedSpellWith drain (resumeContinuation := true) (alwaysGrantPriority := true))
+          | some spell =>
+            if spell.zone != .stack || !g.sourceStillPayable prop then
+              promptTriggersNeedingTargetsLocal
+                (g.reverseProposedSpellWith drain (resumeContinuation := true) (alwaysGrantPriority := true))
+            else
+              let face := g.baseCard spell
+              let effModes := g.evalSpellModes p spell
+              let chosen := g.chosenModesOf spell
+              let validChosen := chosen.filter (fun i =>
+                effModes[i]?.any (fun m => g.modeIsChoosable p m (some spell.id)))
+              let g :=
+                if validChosen == chosen then g
+                else if validChosen.isEmpty then
+                  g.change (.stackEntry spell.id .clearChosenModes)
+                else
+                  g.record (GameEvent.announced g.turnNumber spell.id (modes := validChosen))
+              let more := (List.finRange effModes.size).any (fun i =>
+                !validChosen.contains i.val && g.modeIsChoosable p (effModes[i.val]'i.isLt) (some spell.id))
+              let minModes := g.minModesFor p face
+              if validChosen.size < g.maxModesFor p face && more then
+                g.change (.pending (.chooseMode p))
+              else if !validChosen.isEmpty && validChosen.size ≥ minModes then
+                g.afterModesChosenWith drain p
+              else if validChosen.isEmpty && minModes == 0 then
+                g.change (.pending (.chooseMode p))
+              else
+                promptTriggersNeedingTargetsLocal
+                  (g.reverseProposedSpellWith drain (resumeContinuation := true) (alwaysGrantPriority := true))
+        | .turnFaceUp =>
+          if g.sourceStillPayable prop && (g.findObject? prop.spellId).any (·.isOnBattlefield) then g
+          else
+            promptTriggersNeedingTargetsLocal
+              (g.reverseProposedSpellWith drain (resumeContinuation := true) (alwaysGrantPriority := true))
+
+@[noinline] private def resumeChooseTargetsAfterLeaveStep (g : Game) (drain : TrampolineDrain)
+    (p : PlayerId) : Game :=
+  let ownPropNeedsReverse :=
+    g.proposedSpell.any (fun prop =>
+      prop.caster == p &&
+        (!g.stillInGame p || (g.findObject? prop.spellId).isNone || !g.sourceStillPayable prop))
+  let g :=
+    if ownPropNeedsReverse then
+      (if g.pending == .none then g else g.change (.pending .none)).reverseProposedSpellWith drain
+        (resumeContinuation := true) (alwaysGrantPriority := true)
+    else g
+  let pendingBlocksTargets :=
+    match g.pending with
+    | .none | .chooseTargets _ => false
+    | _ => true
+  if g.over then
+    if ownPropNeedsReverse then g
+    else g.afterTriggerTargetsChosenWith drain
+  else if ownPropNeedsReverse && (pendingBlocksTargets || g.afterRandom != .none) then
+    g
+  else
+    match g.objectAwaitingTargets with
+    | none =>
+      if ownPropNeedsReverse then
+        promptTriggersNeedingTargetsLocal g
+      else
+        g.afterTriggerTargetsChosenWith drain
+    | some obj =>
+      let isPropSpell := g.proposedSpell.any (·.spellId == obj.id)
+      let caster :=
+        match g.proposedSpell with
+        | some prop =>
+          if prop.spellId == obj.id then prop.caster
+          else (g.stack.find? (·.objectId == obj.id)).map (·.controller) |>.getD p
+        | none =>
+          (g.stack.find? (·.objectId == obj.id)).map (·.controller) |>.getD p
+      if !g.stillInGame caster then
+        if isPropSpell then
+          promptTriggersNeedingTargetsLocal
+            (g.reverseProposedSpellWith drain (resumeContinuation := true) (alwaysGrantPriority := true))
+        else
+          (g.ceaseToExist obj.id (cause := some (.gameRule .triggeredAbility))).afterTriggerTargetsChosenWith drain
+      else
+        let hasLegal := !(g.legalProposedTargets caster obj).isEmpty
+        let allowZero :=
+          (g.targetSpecOf obj).allowsZero ||
+          match obj.triggeredAbility with
+          | some ab => ab.allowsZeroTargets || obj.abilityEffect.any (·.allowsZeroTargets)
+          | none =>
+            match g.currentSpellEffect obj with
+            | some e => e.allowsZeroTargets
+            | none => obj.abilityEffect.any (·.allowsZeroTargets)
+        let canDeclineOrPick :=
+          hasLegal || g.canSkipCurrentOptionalSlot obj || g.canFinishOptionalTargets obj || allowZero
+        if canDeclineOrPick then
+          if g.pending == .chooseTargets caster then g
+          else g.change (.pending (.chooseTargets caster))
+        else if isPropSpell then
+          promptTriggersNeedingTargetsLocal
+            (g.reverseProposedSpellWith drain (resumeContinuation := true)
+              (extraLog := some s!"{g.name obj} has no legal target and can't be cast")
+              (alwaysGrantPriority := true))
+        else
+          let objName := g.name obj
+          let g := g.ceaseToExist obj.id (cause := some (.gameRule .triggeredAbility))
+            |>.logMsg s!"{objName}'s triggered ability has no legal target and is removed from the stack (CR 603.3d)"
+          g.afterTriggerTargetsChosenWith drain
+
+@[noinline] private def resumeTriggerModesAfterLeaveStep (g : Game) (p : PlayerId)
+    (objectId : ObjectId) (minTotal maxTotal : Nat) (chosen : Array Nat) : Game :=
+  let finishMode (g1 : Game) : Game := g1.ensureControlOwner g1.activePlayer
+  if g.over || !g.stillInGame p then finishMode g
+  else
+    match g.findObject? objectId with
+    | none => finishMode g
+    | some obj =>
+      if obj.zone != .stack then finishMode g
+      else
+        let modes := g.triggerModesOf obj
+        let validChosen := chosen.filter (fun i =>
+          modes[i]?.any (g.triggerModeChoosable p obj))
+        let maxEff := Nat.min maxTotal modes.size
+        let avail : Array Nat := ((List.range modes.size).filter fun i =>
+          !validChosen.contains i && (modes[i]?.any (g.triggerModeChoosable p obj))).toArray
+        if validChosen.size + avail.size < minTotal || maxEff < minTotal then
+          let objName := g.name obj
+          finishMode (g.ceaseToExist obj.id (cause := some (.gameRule .noLegalMode))
+            |>.logMsg s!"{objName}'s triggered ability has too few legal modes and is removed from the stack (CR 603.3c)")
+        else if validChosen.size < maxEff && !avail.isEmpty then
+          g.change (.pending (.resolutionChoice p (.chooseOption (.mode
+            (.stackTrigger obj.id minTotal maxEff validChosen) avail
+            (ModeChoiceTarget.triggerModePrompt minTotal maxEff validChosen.size)))))
+        else if validChosen.isEmpty then
+          let noop : Effect := { body := .noop }
+          let g := g.record (GameEvent.announced g.turnNumber obj.id (modes := #[]))
+          let g := g.changes #[
+            .object obj.id (.abilityEffect (some noop)),
+            .stackEntry obj.id (.targetsAnnounced true)]
+          finishMode g
+        else
+          let sorted := validChosen.qsort (· < ·)
+          let g := g.record (GameEvent.announced g.turnNumber obj.id (modes := sorted))
+          let g := g.record (GameEvent.facedDilemma g.turnNumber p (source? := some obj.id))
+          match combineTriggerModes (modes.map (fun m => g.expandEachOpponentEffect p m (some obj.id) (sourceId := obj.sourceId))) sorted with
+          | none => finishMode g
+          | some eff =>
+            let g := g.changeObject obj.id (.abilityEffect (some eff))
+            let g := if !eff.requiresTarget then g.change (.stackEntry obj.id (.targetsAnnounced true)) else g
+            finishMode g
+
 @[noinline] private def stepPostStepLeaveResume (g : Game) (drain : TrampolineDrain)
     (step : PostStep) : Game :=
   match step with
   | .resumeChooseModeAfterLeave p =>
-    let promptIfTriggersNeedTargets (g : Game) : Game :=
-      if !g.over && g.pending == .none && g.continuations.isEmpty &&
-          g.triggerNeedingTargets.isSome then
-        g.promptTriggerTargetsIfNeeded
-      else g
-    if g.over then
-      let g :=
-        if g.proposedSpell.any (fun prop =>
-            !g.stillInGame prop.caster || (g.findObject? prop.spellId).isNone) then
-          (if g.pending == .none then g else g.change (.pending .none)).reverseProposedSpellWith drain
-            (resumeContinuation := true) (alwaysGrantPriority := true)
-        else g
-      g.completeActiveResolutions
-    else if !g.stillInGame p then
-      if g.proposedSpell.any (·.caster == p) then
-        promptIfTriggersNeedTargets
-          (g.reverseProposedSpellWith drain (resumeContinuation := true) (alwaysGrantPriority := true))
-      else g
-    else
-      match g.proposedSpell with
-      | none => g
-      | some prop =>
-        if prop.caster != p then g
-        else
-          match prop.kind with
-          | .activatedAbility =>
-            if g.sourceStillPayable prop &&
-                (g.findObject? prop.spellId).any (·.zone == .stack) &&
-                prop.abilityModes.any (fun m => g.modeIsChoosable p m prop.sourceId) then
-              g.change (.pending (.chooseMode p))
-            else
-              promptIfTriggersNeedTargets
-                (g.reverseProposedSpellWith drain (resumeContinuation := true) (alwaysGrantPriority := true))
-          | .spell =>
-            match g.findObject? prop.spellId with
-            | none =>
-              promptIfTriggersNeedTargets
-                (g.reverseProposedSpellWith drain (resumeContinuation := true) (alwaysGrantPriority := true))
-            | some spell =>
-              if spell.zone != .stack || !g.sourceStillPayable prop then
-                promptIfTriggersNeedTargets
-                  (g.reverseProposedSpellWith drain (resumeContinuation := true) (alwaysGrantPriority := true))
-              else
-                let face := g.baseCard spell
-                let effModes := g.evalSpellModes p spell
-                let chosen := g.chosenModesOf spell
-                let validChosen := chosen.filter (fun i =>
-                  effModes[i]?.any (fun m => g.modeIsChoosable p m (some spell.id)))
-                let g :=
-                  if validChosen == chosen then g
-                  else if validChosen.isEmpty then
-                    g.change (.stackEntry spell.id .clearChosenModes)
-                  else
-                    g.record (GameEvent.announced g.turnNumber spell.id (modes := validChosen))
-                let more := (List.finRange effModes.size).any (fun i =>
-                  !validChosen.contains i.val && g.modeIsChoosable p (effModes[i.val]'i.isLt) (some spell.id))
-                let minModes := g.minModesFor p face
-                if validChosen.size < g.maxModesFor p face && more then
-                  g.change (.pending (.chooseMode p))
-                else if !validChosen.isEmpty && validChosen.size ≥ minModes then
-                  g.afterModesChosenWith drain p
-                else if validChosen.isEmpty && minModes == 0 then
-                  g.change (.pending (.chooseMode p))
-                else
-                  promptIfTriggersNeedTargets
-                    (g.reverseProposedSpellWith drain (resumeContinuation := true) (alwaysGrantPriority := true))
-          | .turnFaceUp =>
-            if g.sourceStillPayable prop && (g.findObject? prop.spellId).any (·.isOnBattlefield) then g
-            else
-              promptIfTriggersNeedTargets
-                (g.reverseProposedSpellWith drain (resumeContinuation := true) (alwaysGrantPriority := true))
+    resumeChooseModeAfterLeaveStep g drain p
   | .resumeChooseTargetsAfterLeave p =>
-    let promptIfTriggersNeedTargets (g : Game) : Game :=
-      if !g.over && g.pending == .none && g.continuations.isEmpty &&
-          g.triggerNeedingTargets.isSome then
-        g.promptTriggerTargetsIfNeeded
-      else g
-    let ownPropNeedsReverse :=
-      g.proposedSpell.any (fun prop =>
-        prop.caster == p &&
-          (!g.stillInGame p || (g.findObject? prop.spellId).isNone || !g.sourceStillPayable prop))
-    let g :=
-      if ownPropNeedsReverse then
-        (if g.pending == .none then g else g.change (.pending .none)).reverseProposedSpellWith drain
-          (resumeContinuation := true) (alwaysGrantPriority := true)
-      else g
-    let pendingBlocksTargets :=
-      match g.pending with
-      | .none | .chooseTargets _ => false
-      | _ => true
-    if g.over then
-      if ownPropNeedsReverse then g
-      else g.afterTriggerTargetsChosenWith drain
-    else if ownPropNeedsReverse && (pendingBlocksTargets || g.afterRandom != .none) then
-      g
-    else
-      match g.objectAwaitingTargets with
-      | none =>
-        if ownPropNeedsReverse then
-          promptIfTriggersNeedTargets g
-        else
-          g.afterTriggerTargetsChosenWith drain
-      | some obj =>
-        let isPropSpell := g.proposedSpell.any (·.spellId == obj.id)
-        let caster :=
-          match g.proposedSpell with
-          | some prop =>
-            if prop.spellId == obj.id then prop.caster
-            else (g.stack.find? (·.objectId == obj.id)).map (·.controller) |>.getD p
-          | none =>
-            (g.stack.find? (·.objectId == obj.id)).map (·.controller) |>.getD p
-        if !g.stillInGame caster then
-          if isPropSpell then
-            promptIfTriggersNeedTargets
-              (g.reverseProposedSpellWith drain (resumeContinuation := true) (alwaysGrantPriority := true))
-          else
-            (g.ceaseToExist obj.id (cause := some (.gameRule .triggeredAbility))).afterTriggerTargetsChosenWith drain
-        else
-          let hasLegal := !(g.legalProposedTargets caster obj).isEmpty
-          let allowZero :=
-            (g.targetSpecOf obj).allowsZero ||
-            match obj.triggeredAbility with
-            | some ab => ab.allowsZeroTargets || obj.abilityEffect.any (·.allowsZeroTargets)
-            | none =>
-              match g.currentSpellEffect obj with
-              | some e => e.allowsZeroTargets
-              | none => obj.abilityEffect.any (·.allowsZeroTargets)
-          let canDeclineOrPick :=
-            hasLegal || g.canSkipCurrentOptionalSlot obj || g.canFinishOptionalTargets obj || allowZero
-          if canDeclineOrPick then
-            if g.pending == .chooseTargets caster then g
-            else g.change (.pending (.chooseTargets caster))
-          else if isPropSpell then
-            promptIfTriggersNeedTargets
-              (g.reverseProposedSpellWith drain (resumeContinuation := true)
-                (extraLog := some s!"{g.name obj} has no legal target and can't be cast")
-                (alwaysGrantPriority := true))
-          else
-            let objName := g.name obj
-            let g := g.ceaseToExist obj.id (cause := some (.gameRule .triggeredAbility))
-              |>.logMsg s!"{objName}'s triggered ability has no legal target and is removed from the stack (CR 603.3d)"
-            g.afterTriggerTargetsChosenWith drain
+    resumeChooseTargetsAfterLeaveStep g drain p
   | .resumeTriggerModesAfterLeave p objectId minTotal maxTotal chosen =>
-    let finishMode (g1 : Game) : Game := g1.ensureControlOwner g1.activePlayer
-    if g.over || !g.stillInGame p then finishMode g
-    else
-      match g.findObject? objectId with
-      | none => finishMode g
-      | some obj =>
-        if obj.zone != .stack then finishMode g
-        else
-          let modes := g.triggerModesOf obj
-          let validChosen := chosen.filter (fun i =>
-            modes[i]?.any (g.triggerModeChoosable p obj))
-          let maxEff := Nat.min maxTotal modes.size
-          let avail : Array Nat := ((List.range modes.size).filter fun i =>
-            !validChosen.contains i && (modes[i]?.any (g.triggerModeChoosable p obj))).toArray
-          if validChosen.size + avail.size < minTotal || maxEff < minTotal then
-            let objName := g.name obj
-            finishMode (g.ceaseToExist obj.id (cause := some (.gameRule .noLegalMode))
-              |>.logMsg s!"{objName}'s triggered ability has too few legal modes and is removed from the stack (CR 603.3c)")
-          else if validChosen.size < maxEff && !avail.isEmpty then
-            g.change (.pending (.resolutionChoice p (.chooseOption (.mode
-              (.stackTrigger obj.id minTotal maxEff validChosen) avail
-              (ModeChoiceTarget.triggerModePrompt minTotal maxEff validChosen.size)))))
-          else if validChosen.isEmpty then
-            let noop : Effect := { body := .noop }
-            let g := g.record (GameEvent.announced g.turnNumber obj.id (modes := #[]))
-            let g := g.changes #[
-              .object obj.id (.abilityEffect (some noop)),
-              .stackEntry obj.id (.targetsAnnounced true)]
-            finishMode g
-          else
-            let sorted := validChosen.qsort (· < ·)
-            let g := g.record (GameEvent.announced g.turnNumber obj.id (modes := sorted))
-            let g := g.record (GameEvent.facedDilemma g.turnNumber p (source? := some obj.id))
-            match combineTriggerModes (modes.map (fun m => g.expandEachOpponentEffect p m (some obj.id) (sourceId := obj.sourceId))) sorted with
-            | none => finishMode g
-            | some eff =>
-              let g := g.changeObject obj.id (.abilityEffect (some eff))
-              let g := if !eff.requiresTarget then g.change (.stackEntry obj.id (.targetsAnnounced true)) else g
-              finishMode g
+    resumeTriggerModesAfterLeaveStep g p objectId minTotal maxTotal chosen
   | .resumeProposalCostAfterLeave p savedP =>
     if g.proposalCostPromptStillPayable p savedP then
       g.change (.pending savedP)
     else if g.proposedSpell.any (·.caster == p) then
-      let g := g.reverseProposedSpellWith drain (resumeContinuation := true) (alwaysGrantPriority := true)
-      if !g.over && g.pending == .none && g.continuations.isEmpty &&
-          g.triggerNeedingTargets.isSome then
-        g.promptTriggerTargetsIfNeeded
-      else g
+      promptTriggersNeedingTargetsLocal
+        (g.reverseProposedSpellWith drain (resumeContinuation := true) (alwaysGrantPriority := true))
     else if g.over then
       g.completeActiveResolutions
     else g
@@ -326,10 +331,7 @@ namespace Game
           | .ok g' => g'
           | .error _ =>
             g.reverseProposedSpellWith drain (resumeContinuation := true) (alwaysGrantPriority := true)
-        if !g.over && g.pending == .none && g.continuations.isEmpty &&
-            g.triggerNeedingTargets.isSome then
-          g.promptTriggerTargetsIfNeeded
-        else g
+        promptTriggersNeedingTargetsLocal g
       else g
     else g
   | _ => g

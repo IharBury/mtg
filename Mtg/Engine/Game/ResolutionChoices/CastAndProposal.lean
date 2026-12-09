@@ -12,38 +12,28 @@ import Mtg.Engine.Game.ResolutionChoices.Common
 namespace Mtg.Engine
 namespace Game
 
-/-- Unified cast legality validator for `ResolutionChoice.castDuringResolution`
-(replacing per-card validators for free copies, exile casts, suspended spells,
-looked-at spells, graveyard casts, and hand casts). -/
-def validateResolutionCast (g : Game) (p : PlayerId)
-    (spec : ResolutionCastSpec) (id : ObjectId) : Except String GameObject := do
-  if !spec.eligible.contains id then
-    throw "That card can't be cast this way"
-  if let .multiExile castsLeft := spec.cleanup then
-    if castsLeft == 0 then throw "No casts remain"
-  if let .multiFreeCopies _ castsLeft := spec.cleanup then
-    if castsLeft == 0 then throw "No copy casts remain"
-  let some o := g.findObject? id | throw "no such object"
-  -- CR 305.2 / 305.3 / 608.2g: playing a land as part of resolution bypasses spell-cast
-  -- restrictions but still obeys active-turn and land-play-per-turn rules.
-  if spec.landsAllowed && g.isLand o then
-    match spec.filter with
-    | .any =>
-      if o.printed.isToken || o.isCopy then
-        throw s!"{g.name o} can't be played"
-    | .fromLibrary owner =>
-      if o.zone != .library owner || o.printed.isToken || o.isCopy then
-        throw s!"{g.name o} can't be played this way"
-    | .fromExileNonland =>
-      if o.zone != .exile || o.printed.isToken || o.isCopy then
-        throw s!"{g.name o} can't be played this way"
-    | .fromHandInstantOrSorcery _ | .fromGraveyardArtifactInstantOrSorcery =>
-      throw "A land can't be cast"
-    if !g.isOnActiveTeam p then
-      throw "You can't play a land during an opponent's turn (CR 305.3)"
-    if g.loggedLandsPlayed p ≥ g.landPlaysAllowed p then
-      throw "You have already played your land for the turn (CR 305.2)"
-    return o
+@[noinline] private def validateResolutionPlayLand (g : Game) (p : PlayerId)
+    (spec : ResolutionCastSpec) (o : GameObject) : Except String GameObject := do
+  match spec.filter with
+  | .any =>
+    if o.printed.isToken || o.isCopy then
+      throw s!"{g.name o} can't be played"
+  | .fromLibrary owner =>
+    if o.zone != .library owner || o.printed.isToken || o.isCopy then
+      throw s!"{g.name o} can't be played this way"
+  | .fromExileNonland =>
+    if o.zone != .exile || o.printed.isToken || o.isCopy then
+      throw s!"{g.name o} can't be played this way"
+  | .fromHandInstantOrSorcery _ | .fromGraveyardArtifactInstantOrSorcery =>
+    throw "A land can't be cast"
+  if !g.isOnActiveTeam p then
+    throw "You can't play a land during an opponent's turn (CR 305.3)"
+  if g.loggedLandsPlayed p ≥ g.landPlaysAllowed p then
+    throw "You have already played your land for the turn (CR 305.2)"
+  return o
+
+@[noinline] private def validateResolutionCastFilter (g : Game) (p : PlayerId)
+    (spec : ResolutionCastSpec) (id : ObjectId) (o : GameObject) : Except String Unit := do
   if let .fromLibrary _ := spec.filter then
     if let some err := g.mayCastFromLookedError p spec.eligible (spec.maxManaValue?.getD 0) id then
       throw err
@@ -74,6 +64,52 @@ def validateResolutionCast (g : Game) (p : PlayerId)
     if g.isLand o then throw s!"{g.name o} can't be cast this way"
   if !isCastableObject o && !(spec.filter == .any && o.isCopy && !o.printed.isToken && o.zone != .stack && o.zone != .battlefield) then
     throw s!"{g.name o} can't be cast"
+
+@[noinline] private def validateResolutionCastFrontFace (g : Game) (p : PlayerId)
+    (spec : ResolutionCastSpec) (o : GameObject) (rawFace : CardDef) (forcedPerm : Bool) :
+    Except String Unit := do
+  if let .multiFreeCopies budget _ := spec.cleanup then
+    let mv := g.objectManaValue o
+    if mv > budget then
+      throw s!"{rawFace.name} has mana value {mv}; only {budget} is left"
+  else if let some mx := spec.maxManaValue? then
+    if g.actualCastManaValue o rawFace > mx then
+      throw s!"{rawFace.name}'s mana value exceeds {mx} (CR 701.57a)"
+  if g.spellNameForbidden rawFace.name then
+    throw s!"Spells named {rawFace.name} can't be cast"
+  if let some err := g.castRestrictionError? p o.id rawFace then
+    throw err
+  let tcs := g.evalLayer3 o
+  if rawFace.isModal &&
+      !rawFace.modes.any (fun e =>
+        let m := if tcs.isEmpty then e else TextChange.applyEffect tcs e
+        g.modeIsChoosable p m (some o.id)) &&
+      !rawFace.allowsZeroTargets then
+    throw s!"{rawFace.name} has no mode with a legal target"
+  if !rawFace.isModal && (rawFace.requiresTarget || rawFace.isAura) &&
+      !g.castFaceHasLegalTarget p rawFace tcs (some o.id) (allowOverload := !forcedPerm) &&
+      !rawFace.allowsZeroTargets then
+    throw s!"{rawFace.name} has no legal target"
+  if let some err := g.mandatorySacrificeError? p o.id rawFace then
+    throw err
+
+/-- Unified cast legality validator for `ResolutionChoice.castDuringResolution`
+(replacing per-card validators for free copies, exile casts, suspended spells,
+looked-at spells, graveyard casts, and hand casts). -/
+def validateResolutionCast (g : Game) (p : PlayerId)
+    (spec : ResolutionCastSpec) (id : ObjectId) : Except String GameObject := do
+  if !spec.eligible.contains id then
+    throw "That card can't be cast this way"
+  if let .multiExile castsLeft := spec.cleanup then
+    if castsLeft == 0 then throw "No casts remain"
+  if let .multiFreeCopies _ castsLeft := spec.cleanup then
+    if castsLeft == 0 then throw "No copy casts remain"
+  let some o := g.findObject? id | throw "no such object"
+  -- CR 305.2 / 305.3 / 608.2g: playing a land as part of resolution bypasses spell-cast
+  -- restrictions but still obeys active-turn and land-play-per-turn rules.
+  if spec.landsAllowed && g.isLand o then
+    return (← validateResolutionPlayLand g p spec o)
+  validateResolutionCastFilter g p spec id o
   let rawFace := g.baseCard o
   let kwFace := { rawFace with keywords := g.currentKeywords o }
   let perms := g.playPermissionsFor p o
@@ -109,31 +145,154 @@ def validateResolutionCast (g : Game) (p : PlayerId)
   if g.isLand o && !canMorph then
     throw (if spec.filter == .any then s!"{g.name o} can't be cast this way" else "A land can't be cast")
   if !canMorph then
-    if let .multiFreeCopies budget _ := spec.cleanup then
-      let mv := g.objectManaValue o
-      if mv > budget then
-        throw s!"{rawFace.name} has mana value {mv}; only {budget} is left"
-    else if let some mx := spec.maxManaValue? then
-      if g.actualCastManaValue o rawFace > mx then
-        throw s!"{rawFace.name}'s mana value exceeds {mx} (CR 701.57a)"
-    if g.spellNameForbidden rawFace.name then
-      throw s!"Spells named {rawFace.name} can't be cast"
-    if let some err := g.castRestrictionError? p o.id rawFace then
-      throw err
-    let tcs := g.evalLayer3 o
-    if rawFace.isModal &&
-        !rawFace.modes.any (fun e =>
-          let m := if tcs.isEmpty then e else TextChange.applyEffect tcs e
-          g.modeIsChoosable p m (some o.id)) &&
-        !rawFace.allowsZeroTargets then
-      throw s!"{rawFace.name} has no mode with a legal target"
-    if !rawFace.isModal && (rawFace.requiresTarget || rawFace.isAura) &&
-        !g.castFaceHasLegalTarget p rawFace tcs (some o.id) (allowOverload := !forcedPerm) &&
-        !rawFace.allowsZeroTargets then
-      throw s!"{rawFace.name} has no legal target"
-    if let some err := g.mandatorySacrificeError? p o.id rawFace then
-      throw err
+    validateResolutionCastFrontFace g p spec o rawFace forcedPerm
   return o
+
+@[noinline] private def executeResolutionPlayLand (g : Game) (p : PlayerId)
+    (spec : ResolutionCastSpec) (id : ObjectId) : Game :=
+  match spec.cleanup with
+  | .multiExile castsLeft =>
+    let rest := spec.eligible.filter (· != id)
+    let keepForCease := castsLeft <= 1 && spec.ceaseCopiesOnFinish && !rest.isEmpty
+    let nextStash := if (castsLeft > 1 || keepForCease) && !rest.isEmpty then some (p, rest, castsLeft - 1) else none
+    let nextSpec? := if (castsLeft > 1 || keepForCease) && !rest.isEmpty then some (nextMultiExileSpec (some spec) rest (castsLeft - 1)) else none
+    let g := g.changes #[.pending .none, .pendingMayCastFromExile nextStash nextSpec?]
+    let g := g.finishPlayLand p id
+    let g :=
+      if g.pending == .none && keepForCease then
+        g.reopenPendingMayCastFromExile
+      else if g.pending != .none && nextStash.isSome then
+        g.ensureFinishResolutionDriver
+      else g
+    if g.pending == .none then g.finishResolutionChoice else g
+  | .bottomExiledRandom owner others =>
+    let g := g.change (.pending .none)
+    let g := g.finishPlayLand p id
+    let liveOthers := others.filter fun oid => (g.findObject? oid).any (·.zone == .exile)
+    let g :=
+      if liveOthers.isEmpty then g
+      else
+        let cause := g.lastMoveCauseOf? id
+        g.requestOrderInto liveOthers (.library owner)
+          s!"{g.playerName owner} puts the exiled cards on the bottom of their library in a random order"
+          (cause := cause)
+    if g.pending == .none then g.finishResolutionChoice else g
+  | .bottomLookedRandom allLooked =>
+    let g := g.change (.pending .none)
+    let g := g.finishPlayLand p id
+    let rest := allLooked.filter fun oid => oid != id && (g.findObject? oid).any (·.zone == .library p)
+    let g :=
+      if rest.isEmpty then g
+      else
+        g.requestOrderInto rest (.library p)
+          s!"{g.playerName p} puts the rest on the bottom of their library in a random order"
+    if g.pending == .none then g.finishResolutionChoice else g
+  | _ =>
+    let g := g.change (.pending .none)
+    let g := g.finishPlayLand p id
+    if g.pending == .none then g.finishResolutionChoice else g
+
+@[noinline] private def executeResolutionCastMultiFreeCopies (gPre g : Game) (p : PlayerId)
+    (spec : ResolutionCastSpec) (id : ObjectId) (card : GameObject)
+    (budget castsLeft : Nat) : Except String Game := do
+  let face := g.baseCard card
+  let mv := g.objectManaValue card
+  let perms := g.playPermissionsFor p card
+  let isFree := perms.isEmpty || perms.any (·.withoutManaCost)
+  let rawPerm := if isFree then none else g.paidResolutionOrigPerm? p card (face? := some face)
+  let freePerm? : Option PlayPermission :=
+    (g.paidResolutionOrigPerm? p card (face? := some face)).filter (·.withoutManaCost)
+  let origPerm : Option PlayPermission :=
+    if isFree then
+      match freePerm? with
+      | some pm => some { pm with withoutManaCost := true, payLifeEqualManaValue := false, ignoreTiming := true }
+      | none => some { player := p, withoutManaCost := true, ignoreTiming := true }
+    else
+      some (rawPerm.getD { player := p, ignoreTiming := true })
+  let lifeInstead := !isFree && origPerm.any (·.payLifeEqualManaValue)
+  let rest := spec.eligible.filter (· != id)
+  let way : CastWay :=
+    if isFree then .alternative "free copy"
+    else if lifeInstead then .alternative "pay life"
+    else .normal
+  let altCostUsed :=
+    isFree || origPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue)
+  let (g', newId) ← gPre.beginSpellProposal {
+    caster := p
+    card
+    origPerm
+    way
+    isCopy := some true
+    moveCause := some (.gameRule .spellCast)
+    grantPriorityOnComplete := false
+    resolutionCast := true
+    resolutionIgnoreTiming := true
+    maxCastManaValue? := some budget
+    isFlashbackCast := false
+    alternativeCost := altCostUsed
+    payLifeWhenPerm := !isFree
+    extraChanges := #[.pending .none, .pendingFreeCopies (some (p, rest, budget - mv, castsLeft - 1))]
+    castLog? := some (if isFree then
+      s!"{g.playerName p} casts a copy of {face.name} without paying its mana cost"
+     else
+      s!"{g.playerName p} casts a copy of {face.name}")
+    drainResCast := false
+  }
+  return if g'.pending == .none && (g'.findObject? newId).any (·.zone == .stack) then
+    g'.finishResolutionChoice
+  else g'
+
+@[noinline] private def executeResolutionCastWithCleanup (gPre : Game) (p : PlayerId)
+    (spec : ResolutionCastSpec) (id : ObjectId) (postCleanup : PostCastCleanup)
+    (withoutManaCost onlyExplicitPerm grantHaste : Bool) : Game :=
+  let g := gPre.pushProposalScope p (.spell false)
+  let g := if g.continuations.isEmpty then g.change (.pushContinuationFrame {}) else g
+  let g := g.changes #[.postCastCleanup (some postCleanup), .pending .none]
+  let g := g.castAsPartOfResolution p id (withoutManaCost := withoutManaCost)
+    (exileInstantSorceryInstead := spec.exileInstantSorceryInstead)
+    (callerCheckpoint := true)
+    (maxManaValue? := spec.maxManaValue?.map Int.toNat)
+    (onlyExplicitPerm := onlyExplicitPerm)
+    (grantHasteWhileControlled := grantHaste)
+    (payLifeInsteadOfMana := spec.payLifeInsteadOfMana)
+    (anyMana := spec.anyMana)
+    (extraGenericCost := spec.extraGenericCost)
+  if g.pending != .none then g
+  else if g.proposedSpell.isNone && g.postCastCleanup.isSome then
+    let g := g.runPostCastCleanup
+    if g.pending != .none then g else g.finishResolutionChoice
+  else g.finishResolutionChoice
+
+@[noinline] private def executeResolutionCastMultiExile (gPre : Game) (p : PlayerId)
+    (spec : ResolutionCastSpec) (id : ObjectId) (castsLeft : Nat) : Game :=
+  let rest := spec.eligible.filter (· != id)
+  let keepForCease := castsLeft == 1 && spec.ceaseCopiesOnFinish && !rest.isEmpty
+  let nextStash := if (castsLeft > 1 || keepForCease) && !rest.isEmpty then some (p, rest, castsLeft - 1) else none
+  let nextSpec? := if (castsLeft > 1 || keepForCease) && !rest.isEmpty then some (nextMultiExileSpec (some spec) rest (castsLeft - 1)) else none
+  let g := gPre.pushProposalScope p (.spell false)
+  let g := g.changes #[
+    .pending .none,
+    .pendingMayCastFromExile nextStash nextSpec?
+  ]
+  let g := g.castAsPartOfResolution p id (withoutManaCost := spec.withoutPaying)
+    (exileInstantSorceryInstead := spec.exileInstantSorceryInstead)
+    (callerCheckpoint := true)
+    (maxManaValue? := spec.maxManaValue?.map Int.toNat)
+    (grantHasteWhileControlled := spec.grantHasteWhileControlled)
+    (payLifeInsteadOfMana := spec.payLifeInsteadOfMana)
+    (anyMana := spec.anyMana)
+    (extraGenericCost := spec.extraGenericCost)
+  let castDidNotMove :=
+    g.pending == .none && g.proposedSpell.isNone &&
+      (g.followMovedToZone? id (· == .stack)).isNone
+  let g :=
+    if castDidNotMove then
+      let g := g.change (.pendingMayCastFromExile none)
+      if spec.ceaseCopiesOnFinish then g.ceaseExiledCopies spec.eligible else g
+    else if g.pending == .none && g.proposedSpell.isNone && keepForCease then
+      g.reopenPendingMayCastFromExile
+    else g
+  if g.pending == .none then g.finishResolutionChoice else g
 
 /-- Execute a validated `ResolutionChoice.castDuringResolution` cast with its
 configured `ResolutionCastCleanup`. -/
@@ -142,180 +301,26 @@ def executeResolutionCast (gPre g : Game) (p : PlayerId)
   let card ← validateResolutionCast g p spec id
   -- CR 305.1 / 608.2g: playing a land directly as part of resolution.
   if spec.landsAllowed && g.isLand card then
-    match spec.cleanup with
-    | .multiExile castsLeft =>
-      let rest := spec.eligible.filter (· != id)
-      let keepForCease := castsLeft <= 1 && spec.ceaseCopiesOnFinish && !rest.isEmpty
-      let nextStash := if (castsLeft > 1 || keepForCease) && !rest.isEmpty then some (p, rest, castsLeft - 1) else none
-      let nextSpec? := if (castsLeft > 1 || keepForCease) && !rest.isEmpty then some (nextMultiExileSpec (some spec) rest (castsLeft - 1)) else none
-      let g := g.changes #[.pending .none, .pendingMayCastFromExile nextStash nextSpec?]
-      let g := g.finishPlayLand p id
-      let g :=
-        if g.pending == .none && keepForCease then
-          g.reopenPendingMayCastFromExile
-        else if g.pending != .none && nextStash.isSome then
-          g.ensureFinishResolutionDriver
-        else g
-      return if g.pending == .none then g.finishResolutionChoice else g
-    | .bottomExiledRandom owner others =>
-      let g := g.change (.pending .none)
-      let g := g.finishPlayLand p id
-      let liveOthers := others.filter fun oid => (g.findObject? oid).any (·.zone == .exile)
-      let g :=
-        if liveOthers.isEmpty then g
-        else
-          let cause := g.lastMoveCauseOf? id
-          g.requestOrderInto liveOthers (.library owner)
-            s!"{g.playerName owner} puts the exiled cards on the bottom of their library in a random order"
-            (cause := cause)
-      return if g.pending == .none then g.finishResolutionChoice else g
-    | .bottomLookedRandom allLooked =>
-      let g := g.change (.pending .none)
-      let g := g.finishPlayLand p id
-      let rest := allLooked.filter fun oid => oid != id && (g.findObject? oid).any (·.zone == .library p)
-      let g :=
-        if rest.isEmpty then g
-        else
-          g.requestOrderInto rest (.library p)
-            s!"{g.playerName p} puts the rest on the bottom of their library in a random order"
-      return if g.pending == .none then g.finishResolutionChoice else g
-    | _ =>
-      let g := g.change (.pending .none)
-      let g := g.finishPlayLand p id
-      return if g.pending == .none then g.finishResolutionChoice else g
+    return executeResolutionPlayLand g p spec id
   match spec.cleanup with
   | .multiFreeCopies budget castsLeft =>
-    let face := g.baseCard card
-    let mv := g.objectManaValue card
-    let perms := g.playPermissionsFor p card
-    let isFree := perms.isEmpty || perms.any (·.withoutManaCost)
-    let rawPerm := if isFree then none else g.paidResolutionOrigPerm? p card (face? := some face)
-    let freePerm? : Option PlayPermission :=
-      (g.paidResolutionOrigPerm? p card (face? := some face)).filter (·.withoutManaCost)
-    let origPerm : Option PlayPermission :=
-      if isFree then
-        match freePerm? with
-        | some pm => some { pm with withoutManaCost := true, payLifeEqualManaValue := false, ignoreTiming := true }
-        | none => some { player := p, withoutManaCost := true, ignoreTiming := true }
-      else
-        some (rawPerm.getD { player := p, ignoreTiming := true })
-    let lifeInstead := !isFree && origPerm.any (·.payLifeEqualManaValue)
-    let rest := spec.eligible.filter (· != id)
-    let way : CastWay :=
-      if isFree then .alternative "free copy"
-      else if lifeInstead then .alternative "pay life"
-      else .normal
-    let altCostUsed :=
-      isFree || origPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue)
-    let (g', newId) ← gPre.beginSpellProposal {
-      caster := p
-      card
-      origPerm
-      way
-      isCopy := some true
-      moveCause := some (.gameRule .spellCast)
-      grantPriorityOnComplete := false
-      resolutionCast := true
-      resolutionIgnoreTiming := true
-      maxCastManaValue? := some budget
-      isFlashbackCast := false
-      alternativeCost := altCostUsed
-      payLifeWhenPerm := !isFree
-      extraChanges := #[.pending .none, .pendingFreeCopies (some (p, rest, budget - mv, castsLeft - 1))]
-      castLog? := some (if isFree then
-        s!"{g.playerName p} casts a copy of {face.name} without paying its mana cost"
-       else
-        s!"{g.playerName p} casts a copy of {face.name}")
-      drainResCast := false
-    }
-    return if g'.pending == .none && (g'.findObject? newId).any (·.zone == .stack) then
-      g'.finishResolutionChoice
-    else g'
+    executeResolutionCastMultiFreeCopies gPre g p spec id card budget castsLeft
   | .bottomExiledRandom owner others =>
-    let g := gPre.pushProposalScope p (.spell false)
-    let g := if g.continuations.isEmpty then g.change (.pushContinuationFrame {}) else g
     let postCleanup : PostCastCleanup :=
       if owner == p then .cascadeBottom p id others else .grimaBottom owner id others
-    let g := g.changes #[.postCastCleanup (some postCleanup), .pending .none]
-    let g := g.castAsPartOfResolution p id (withoutManaCost := spec.withoutPaying)
-      (exileInstantSorceryInstead := spec.exileInstantSorceryInstead)
-      (callerCheckpoint := true)
-      (maxManaValue? := spec.maxManaValue?.map Int.toNat)
-      (onlyExplicitPerm := spec.onlyExplicitPerm)
-      (grantHasteWhileControlled := spec.grantHasteWhileControlled)
-      (payLifeInsteadOfMana := spec.payLifeInsteadOfMana)
-      (anyMana := spec.anyMana)
-      (extraGenericCost := spec.extraGenericCost)
-    if g.pending != .none then return g
-    else if g.proposedSpell.isNone && g.postCastCleanup.isSome then
-      let g := g.runPostCastCleanup
-      return if g.pending != .none then g else g.finishResolutionChoice
-    else return g.finishResolutionChoice
+    return executeResolutionCastWithCleanup gPre p spec id postCleanup
+      spec.withoutPaying spec.onlyExplicitPerm spec.grantHasteWhileControlled
   | .bottomLookedRandom allLooked =>
-    let g := gPre.pushProposalScope p (.spell false)
-    let g := if g.continuations.isEmpty then g.change (.pushContinuationFrame {}) else g
-    let g := g.changes #[.postCastCleanup (some (.lookedBottom p id allLooked)), .pending .none]
-    let g := g.castAsPartOfResolution p id (withoutManaCost := spec.withoutPaying)
-      (exileInstantSorceryInstead := spec.exileInstantSorceryInstead)
-      (callerCheckpoint := true)
-      (maxManaValue? := spec.maxManaValue?.map Int.toNat)
-      (payLifeInsteadOfMana := spec.payLifeInsteadOfMana)
-      (anyMana := spec.anyMana)
-      (extraGenericCost := spec.extraGenericCost)
-    if g.pending != .none then return g
-    else if g.proposedSpell.isNone && g.postCastCleanup.isSome then
-      let g := g.runPostCastCleanup
-      return if g.pending != .none then g else g.finishResolutionChoice
-    else return g.finishResolutionChoice
+    return executeResolutionCastWithCleanup gPre p spec id (.lookedBottom p id allLooked)
+      spec.withoutPaying false false
   | .ceaseCopy =>
     let isFree :=
       let perms := gPre.playPermissionsFor p card
       if spec.withoutPaying then perms.isEmpty || perms.any (·.withoutManaCost) else false
-    let g := gPre.pushProposalScope p (.spell false)
-    let g := if g.continuations.isEmpty then g.change (.pushContinuationFrame {}) else g
-    let g := g.changes #[.postCastCleanup (some (.copyCeaseToExist id)), .pending .none]
-    let g := g.castAsPartOfResolution p id (callerCheckpoint := true)
-      (withoutManaCost := isFree) (onlyExplicitPerm := true)
-      (exileInstantSorceryInstead := spec.exileInstantSorceryInstead)
-      (maxManaValue? := spec.maxManaValue?.map Int.toNat)
-      (grantHasteWhileControlled := spec.grantHasteWhileControlled)
-      (payLifeInsteadOfMana := spec.payLifeInsteadOfMana)
-      (anyMana := spec.anyMana)
-      (extraGenericCost := spec.extraGenericCost)
-    if g.pending != .none then return g
-    else if g.proposedSpell.isNone && g.postCastCleanup.isSome then
-      let g := g.runPostCastCleanup
-      return if g.pending != .none then g else g.finishResolutionChoice
-    else return g.finishResolutionChoice
+    return executeResolutionCastWithCleanup gPre p spec id (.copyCeaseToExist id)
+      isFree true spec.grantHasteWhileControlled
   | .multiExile castsLeft =>
-    let rest := spec.eligible.filter (· != id)
-    let keepForCease := castsLeft == 1 && spec.ceaseCopiesOnFinish && !rest.isEmpty
-    let nextStash := if (castsLeft > 1 || keepForCease) && !rest.isEmpty then some (p, rest, castsLeft - 1) else none
-    let nextSpec? := if (castsLeft > 1 || keepForCease) && !rest.isEmpty then some (nextMultiExileSpec (some spec) rest (castsLeft - 1)) else none
-    let g := gPre.pushProposalScope p (.spell false)
-    let g := g.changes #[
-      .pending .none,
-      .pendingMayCastFromExile nextStash nextSpec?
-    ]
-    let g := g.castAsPartOfResolution p id (withoutManaCost := spec.withoutPaying)
-      (exileInstantSorceryInstead := spec.exileInstantSorceryInstead)
-      (callerCheckpoint := true)
-      (maxManaValue? := spec.maxManaValue?.map Int.toNat)
-      (grantHasteWhileControlled := spec.grantHasteWhileControlled)
-      (payLifeInsteadOfMana := spec.payLifeInsteadOfMana)
-      (anyMana := spec.anyMana)
-      (extraGenericCost := spec.extraGenericCost)
-    let castDidNotMove :=
-      g.pending == .none && g.proposedSpell.isNone &&
-        (g.followMovedToZone? id (· == .stack)).isNone
-    let g :=
-      if castDidNotMove then
-        let g := g.change (.pendingMayCastFromExile none)
-        if spec.ceaseCopiesOnFinish then g.ceaseExiledCopies spec.eligible else g
-      else if g.pending == .none && g.proposedSpell.isNone && keepForCease then
-        g.reopenPendingMayCastFromExile
-      else g
-    return if g.pending == .none then g.finishResolutionChoice else g
+    return executeResolutionCastMultiExile gPre p spec id castsLeft
   | .none =>
     let g := gPre.pushProposalScope p (.spell false)
     let g := g.change (.pending .none)
@@ -744,11 +749,10 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
   | .teamworkCreatures _, _ => throw "Choose creatures to tap for teamwork"
   | _, _ => return g
 
-@[noinline] private def answerPayProposalSacDiscardBehold (gPre g : Game) (p : PlayerId)
-    (sourceId : ObjectId) (kind : ProposalCostKind) (answer : ChoiceAnswer) :
-    Except String Game := do
-  match kind, answer with
-  | .sacrificeArtifactOrCreature, .objects #[id] =>
+@[noinline] private def answerPayProposalSacrifice (gPre g : Game) (p : PlayerId)
+    (sourceId : ObjectId) (answer : ChoiceAnswer) : Except String Game := do
+  match answer with
+  | .objects #[id] =>
     if gPre.proposedSpell.isSome && !gPre.proposalCostPromptStillPayable p gPre.pending then
       return (← gPre.reverseProposedSpell? (resumeContinuation := true))
     let some sac := g.findObject? id | throw "no such object"
@@ -814,13 +818,17 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
       return g
     else
       return g.resumeAfterBecomeCast
-  | .sacrificeArtifactOrCreature, .decline =>
+  | .decline =>
     if (gPre.proposedSpell.isNone || gPre.proposalCostPromptStillPayable p gPre.pending) &&
         !(gPre.sacrificeCreatureOrArtifactChoices p sourceId).isEmpty then
       throw "You must sacrifice an artifact or creature"
     gPre.reverseProposedSpell? (resumeContinuation := true)
-  | .sacrificeArtifactOrCreature, _ => throw "Choose an artifact or creature to sacrifice"
-  | .discardCard, .discard id | .discardCard, .objects #[id] =>
+  | _ => throw "Choose an artifact or creature to sacrifice"
+
+@[noinline] private def answerPayProposalDiscard (gPre g : Game) (p : PlayerId)
+    (answer : ChoiceAnswer) : Except String Game := do
+  match answer with
+  | .discard id | .objects #[id] =>
     let some prop := gPre.proposedSpell | throw "No spell is waiting for an additional cost"
     if !gPre.proposalCostPromptStillPayable p gPre.pending then
       return (← gPre.reverseProposedSpell? (resumeContinuation := true))
@@ -847,34 +855,24 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
       return g.finishResolutionChoice
     else
       return g.resumeAfterBecomeCast
-  | .discardCard, .decline =>
+  | .decline =>
     if (gPre.proposedSpell.isNone || gPre.proposalCostPromptStillPayable p gPre.pending) &&
         !(gPre.discardableHandIds p).isEmpty then
       throw "You must discard a card"
     gPre.reverseProposedSpell? (resumeContinuation := true)
-  | .discardCard, _ => throw "Choose a card to discard"
-  | .beholdQuality quality grantPriority, .objects #[id] =>
-    let some prop := gPre.proposedSpell | throw "No spell is waiting for an additional cost"
-    if !gPre.proposalCostPromptStillPayable p gPre.pending then
-      return (← gPre.reverseProposedSpell? (resumeContinuation := true))
-    let g ← g.commitProposedBehold prop quality id
-    g.finishProposedSpellCosts .sneak grantPriority
-  | .beholdQuality quality _, .decline =>
-    if (gPre.proposedSpell.isNone || gPre.proposalCostPromptStillPayable p gPre.pending) &&
-        !(gPre.beholdQualityCandidates p quality).isEmpty then
-      throw s!"Choose a {quality} you control or reveal a {quality} card from your hand"
-    gPre.reverseProposedSpell? (resumeContinuation := true)
-  | .beholdQuality quality _, _ =>
-    throw s!"Choose a {quality} you control or reveal a {quality} card from your hand"
-  | .delve maxCards, .decline | .delve maxCards, .objects #[] =>
+  | _ => throw "Choose a card to discard"
+
+@[noinline] private def answerPayProposalDelve (gPre g : Game) (p : PlayerId)
+    (maxCards : Nat) (answer : ChoiceAnswer) : Except String Game := do
+  match answer with
+  | .decline | .objects #[] =>
     let some _ := gPre.proposedSpell | throw "No spell is waiting for delve"
-    let _ := maxCards
     let g := g.changes #[
       .pending .none,
       .proposal (.delveDone true),
       .proposal (.delveExiled 0)]
     return g.advanceProposalWindow .afterPhyrexian
-  | .delve maxCards, .objects ids =>
+  | .objects ids =>
     let some prop := gPre.proposedSpell | throw "No spell is waiting for delve"
     if ids.toList.eraseDups.length != ids.size then
       throw "Choose each graveyard card only once for delve"
@@ -901,8 +899,25 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
       .proposal (.delveDone true),
       .proposal (.delveExiled ids.size)]
     return g.advanceProposalWindow .afterPhyrexian
-  | .delve maxCards, _ =>
+  | _ =>
     throw s!"Choose up to {maxCards} card(s) from your graveyard to exile for delve, or decline"
+
+@[noinline] private def answerPayProposalBeholdAndGainLife (gPre g : Game) (p : PlayerId)
+    (kind : ProposalCostKind) (answer : ChoiceAnswer) : Except String Game := do
+  match kind, answer with
+  | .beholdQuality quality grantPriority, .objects #[id] =>
+    let some prop := gPre.proposedSpell | throw "No spell is waiting for an additional cost"
+    if !gPre.proposalCostPromptStillPayable p gPre.pending then
+      return (← gPre.reverseProposedSpell? (resumeContinuation := true))
+    let g ← g.commitProposedBehold prop quality id
+    g.finishProposedSpellCosts .sneak grantPriority
+  | .beholdQuality quality _, .decline =>
+    if (gPre.proposedSpell.isNone || gPre.proposalCostPromptStillPayable p gPre.pending) &&
+        !(gPre.beholdQualityCandidates p quality).isEmpty then
+      throw s!"Choose a {quality} you control or reveal a {quality} card from your hand"
+    gPre.reverseProposedSpell? (resumeContinuation := true)
+  | .beholdQuality quality _, _ =>
+    throw s!"Choose a {quality} you control or reveal a {quality} card from your hand"
   | .havePlayerGainLife amt opponents, .mode idx =>
     let some prop := gPre.proposedSpell | throw "No spell is waiting for an alternative cost"
     let some opp := opponents[idx]? | throw "Choose a legal opponent to gain life"
@@ -924,6 +939,17 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
   | .havePlayerGainLife amt _, _ =>
     throw s!"Choose an opponent to gain {amt} life (mode)"
   | _, _ => return g
+
+@[noinline] private def answerPayProposalSacDiscardBehold (gPre g : Game) (p : PlayerId)
+    (sourceId : ObjectId) (kind : ProposalCostKind) (answer : ChoiceAnswer) :
+    Except String Game := do
+  match kind with
+  | .sacrificeArtifactOrCreature => answerPayProposalSacrifice gPre g p sourceId answer
+  | .discardCard => answerPayProposalDiscard gPre g p answer
+  | .delve maxCards => answerPayProposalDelve gPre g p maxCards answer
+  | .beholdQuality .. | .havePlayerGainLife .. =>
+    answerPayProposalBeholdAndGainLife gPre g p kind answer
+  | _ => return g
 
 /-- Handle `ResolutionChoice.payProposalCost` for all `ProposalCostKind` forms
 (CR 601.2h / 602.2b / 701.4b / 702.66 / 702.122 / 702.194). -/

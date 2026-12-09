@@ -73,7 +73,7 @@ private theorem findEventObjectIdx?_lt (g : Game) (id? : Option ObjectId) (i : N
     | none => g
   | _ => g
 
-@[noinline] def applyPermanentFaceExertEvent (g : Game) (e : PermanentEvent) : Game :=
+@[noinline] def applyPermanentFaceEvent (g : Game) (e : PermanentEvent) : Game :=
   match e with
   | .transformed object nowBackFace =>
     match h : findEventObjectIdx? g object.id with
@@ -113,6 +113,20 @@ private theorem findEventObjectIdx?_lt (g : Game) (id? : Option ObjectId) (i : N
       let o := g.objects[i]
       g.setObjectAt i { o with status := { o.status with notedManaType := some mana } } hi rfl rfl
     | none => g
+  | .chosenCopyName object card =>
+    match h : findEventObjectIdx? g object.id with
+    | some i =>
+      have hi : i < g.objects.size := findEventObjectIdx?_lt g object.id i h
+      let o := g.objects[i]
+      let chosen :=
+        if o.status.chosenCopyNames.contains card then o.status.chosenCopyNames
+        else o.status.chosenCopyNames.push card
+      g.setObjectAt i { o with status := { o.status with chosenCopyNames := chosen } } hi rfl rfl
+    | none => g
+  | _ => g
+
+@[noinline] def applyPermanentExertRegenEvent (g : Game) (e : PermanentEvent) : Game :=
+  match e with
   | .exerted object actor =>
     match h : findEventObjectIdx? g object.id with
     | some i =>
@@ -130,16 +144,6 @@ private theorem findEventObjectIdx?_lt (g : Game) (id? : Option ObjectId) (i : N
       let o := g.objects[i]
       let ex := o.status.exertedUntilNextUntapOf.filter (· != player)
       g.setObjectAt i { o with status := { o.status with exertedUntilNextUntapOf := ex } } hi rfl rfl
-    | none => g
-  | .chosenCopyName object card =>
-    match h : findEventObjectIdx? g object.id with
-    | some i =>
-      have hi : i < g.objects.size := findEventObjectIdx?_lt g object.id i h
-      let o := g.objects[i]
-      let chosen :=
-        if o.status.chosenCopyNames.contains card then o.status.chosenCopyNames
-        else o.status.chosenCopyNames.push card
-      g.setObjectAt i { o with status := { o.status with chosenCopyNames := chosen } } hi rfl rfl
     | none => g
   | .regenerationShieldAdded object =>
     match h : findEventObjectIdx? g object.id with
@@ -163,6 +167,15 @@ private theorem findEventObjectIdx?_lt (g : Game) (id? : Option ObjectId) (i : N
         let o := acc.objects[i]
         acc.setObjectAt i { o with status := { o.status with regenerationShields := 0 } } hi rfl rfl
       | none => acc) g
+  | _ => g
+
+@[noinline] def applyPermanentFaceExertEvent (g : Game) (e : PermanentEvent) : Game :=
+  match e with
+  | .transformed .. | .turnedFaceUp .. | .turnedFaceDown .. | .notedManaType .. | .chosenCopyName .. =>
+    applyPermanentFaceEvent g e
+  | .exerted .. | .exertCleared ..
+  | .regenerationShieldAdded .. | .regenerationShieldConsumed .. | .regenerationShieldsCleared .. =>
+    applyPermanentExertRegenEvent g e
   | _ => g
 
 private theorem setCounterEventIdx_id (o : GameObject) (k : CounterKind) (idx : Nat) :
@@ -295,6 +308,50 @@ private theorem eraseCounterEventIdx_zone (o : GameObject) (k : CounterKind) :
     | none => g
   | _ => g
 
+@[noinline] private def applyPermanentGoadedStatus (st : Status)
+    (byPlayer : PlayerId) (untilNextTurn gained : Bool) : Status :=
+  let (goadedBy, goadedUntilNextTurnOf) :=
+    if gained then
+      let byNow :=
+        if st.goadedBy.contains byPlayer then st.goadedBy
+        else st.goadedBy.push byPlayer
+      let untilNow :=
+        if !untilNextTurn then
+          st.goadedUntilNextTurnOf.filter (· != byPlayer)
+        else if !st.goadedBy.contains byPlayer ||
+            st.goadedUntilNextTurnOf.contains byPlayer then
+          if st.goadedUntilNextTurnOf.contains byPlayer then
+            st.goadedUntilNextTurnOf
+          else
+            st.goadedUntilNextTurnOf.push byPlayer
+        else
+          st.goadedUntilNextTurnOf
+      (byNow, untilNow)
+    else
+      let untilNow := st.goadedUntilNextTurnOf.filter (· != byPlayer)
+      let byNow :=
+        if !untilNextTurn || st.goadedUntilNextTurnOf.contains byPlayer then
+          st.goadedBy.filter (· != byPlayer)
+        else
+          st.goadedBy
+      (byNow, untilNow)
+  { st with goadedBy, goadedUntilNextTurnOf }
+
+@[noinline] private def applyPermanentStatusDesignation (st : Status)
+    (d : PermanentDesignation) (gained : Bool) (evIdx? : Option Nat) : Status :=
+  match d with
+  | .goaded byPlayer untilNextTurn =>
+    applyPermanentGoadedStatus st byPlayer untilNextTurn gained
+  | .prepared => { st with prepared := gained }
+  | .harnessed => { st with harnessed := gained }
+  | .saddled => { st with saddled := gained }
+  | .solved => { st with solved := gained }
+  | .suspected =>
+    let evIdx := if gained then evIdx?.orElse (fun _ => st.suspectedEventIdx) else none
+    { st with suspected := gained, suspectedEventIdx := evIdx }
+  | .monstrous => { st with monstrous := gained }
+  | .ringBearer => st
+
 @[noinline] def applyPermanentDesignationEvent (g : Game) (object : EventObject)
     (d : PermanentDesignation) (gained : Bool) (evIdx? : Option Nat := none) : Game :=
   match h : findEventObjectIdx? g object.id with
@@ -313,41 +370,8 @@ private theorem eraseCounterEventIdx_zone (o : GameObject) (k : CounterKind) :
         else clearAll g
       | none =>
         if gained then g else clearAll g
-    | .goaded byPlayer untilNextTurn =>
-      let (goadedBy, goadedUntilNextTurnOf) :=
-        if gained then
-          let byNow :=
-            if o.status.goadedBy.contains byPlayer then o.status.goadedBy
-            else o.status.goadedBy.push byPlayer
-          let untilNow :=
-            if !untilNextTurn then
-              o.status.goadedUntilNextTurnOf.filter (· != byPlayer)
-            else if !o.status.goadedBy.contains byPlayer ||
-                o.status.goadedUntilNextTurnOf.contains byPlayer then
-              if o.status.goadedUntilNextTurnOf.contains byPlayer then
-                o.status.goadedUntilNextTurnOf
-              else
-                o.status.goadedUntilNextTurnOf.push byPlayer
-            else
-              o.status.goadedUntilNextTurnOf
-          (byNow, untilNow)
-        else
-          let untilNow := o.status.goadedUntilNextTurnOf.filter (· != byPlayer)
-          let byNow :=
-            if !untilNextTurn || o.status.goadedUntilNextTurnOf.contains byPlayer then
-              o.status.goadedBy.filter (· != byPlayer)
-            else
-              o.status.goadedBy
-          (byNow, untilNow)
-      g.setObjectAt i { o with status := { o.status with goadedBy, goadedUntilNextTurnOf } } hi rfl rfl
-    | .prepared => g.setObjectAt i { o with status := { o.status with prepared := gained } } hi rfl rfl
-    | .harnessed => g.setObjectAt i { o with status := { o.status with harnessed := gained } } hi rfl rfl
-    | .saddled => g.setObjectAt i { o with status := { o.status with saddled := gained } } hi rfl rfl
-    | .solved => g.setObjectAt i { o with status := { o.status with solved := gained } } hi rfl rfl
-    | .suspected =>
-      let evIdx := if gained then evIdx?.orElse (fun _ => o.status.suspectedEventIdx) else none
-      g.setObjectAt i { o with status := { o.status with suspected := gained, suspectedEventIdx := evIdx } } hi rfl rfl
-    | .monstrous => g.setObjectAt i { o with status := { o.status with monstrous := gained } } hi rfl rfl
+    | _ =>
+      g.setObjectAt i { o with status := applyPermanentStatusDesignation o.status d gained evIdx? } hi rfl rfl
   | none =>
     match d, gained, object.id with
     | .ringBearer, false, some oid =>

@@ -616,6 +616,134 @@ namespace Game
     return g.advanceProposalWindow .entry
   | _ => throw "Choose a flashback cost (mode)"
 
+@[noinline] private def applyGyCastNormalStatic (g : Game) (p : PlayerId)
+    (prop : ProposedSpell) (spell : GameObject) : Except String Game := do
+  let prop' : ProposedSpell :=
+    { prop with gyCastAnnounced := true, gyCastOptions := #[] }
+  let (_, newCost) := prop'.effectiveFaceAndCost g spell
+  let g := g.changes #[
+    .pending .none,
+    .proposal (.gyCastAnnounced true),
+    .proposal (.cost newCost)]
+  let g := g.logMsg s!"{g.playerName p} chooses to cast {g.name spell} from their graveyard (CR 601.2b)"
+  return g.advanceProposalWindow .entry
+
+@[noinline] private def applyGyCastFlashback (g : Game) (p : PlayerId)
+    (prop : ProposedSpell) (spell : GameObject) (cs : CostSpec) : Except String Game := do
+  let needsDisc := Game.flashbackRequiresDiscard cs
+  if needsDisc && (g.discardableHandIds p).isEmpty then
+    throw s!"{g.name spell}'s flashback cost requires discarding a card"
+  if !g.canPayLife p cs.payLife then
+    throw s!"{g.playerName p} cannot pay {cs.toNotation}"
+  let g := g.record (GameEvent.announced g.turnNumber prop.spellId (costs := #[.flashback]))
+  let g :=
+    if prop.hadFlashbackPerm then
+      g.createEffect (.flashbackUntilEot prop.spellId) (cause := some (.gameRule .spellCast))
+    else g
+  let spell' := (g.findObject? prop.spellId).getD spell
+  let prop' : ProposedSpell :=
+    { prop with
+      gyCastAnnounced := true
+      gyCastOptions := #[]
+      flashbackCostAnnounced := true
+      flashbackCostSpec? := some cs
+      needsDiscardCard := prop.needsDiscardCard || needsDisc
+      payLife := cs.payLife
+      alternativeCost := true
+      altCostAnnounced := true }
+  let (_, newCost) := prop'.effectiveFaceAndCost g spell'
+  let g := g.changes #[
+    .pending .none,
+    .proposal (.gyCastAnnounced true),
+    .proposal (.flashbackCostAnnounced true),
+    .proposal (.flashbackCostSpec (some cs)),
+    .proposal (.needsDiscardCard (prop.needsDiscardCard || needsDisc)),
+    .proposal (.payLife cs.payLife),
+    .proposal (.alternativeCost true),
+    .proposal (.altCostAnnounced true),
+    .proposal (.cost newCost)]
+  let g := g.logMsg s!"{g.playerName p} chooses flashback ({cs.toNotation}) (CR 601.2b / 702.34a)"
+  return g.advanceProposalWindow .entry
+
+@[noinline] private def applyGyCastEscape (g : Game) (p : PlayerId)
+    (prop : ProposedSpell) (spell : GameObject) (rawFace : CardDef) (cs : CostSpec) :
+    Except String Game := do
+  if !g.escapeCostPayable p prop.spellId rawFace cs then
+    throw s!"{g.playerName p} cannot pay {cs.toNotation}"
+  let g := g.record (GameEvent.announced g.turnNumber prop.spellId (costs := #[.escape]))
+  let spell' := (g.findObject? prop.spellId).getD spell
+  let prop' : ProposedSpell :=
+    { prop with
+      gyCastAnnounced := true
+      gyCastOptions := #[]
+      chosenAltCast := some .escape
+      altCostAnnounced := true
+      altCostSpec? := some cs
+      payLife := cs.payLife
+      alternativeCost := true }
+  let (_, newCost) := prop'.effectiveFaceAndCost g spell'
+  let g := g.changes #[
+    .pending .none,
+    .proposal (.gyCastAnnounced true),
+    .proposal (.chosenAltCast (some .escape)),
+    .proposal (.altCostAnnounced true),
+    .proposal (.altCostSpec (some cs)),
+    .proposal (.payLife cs.payLife),
+    .proposal (.alternativeCost true),
+    .proposal (.cost newCost)]
+  let g := g.logMsg s!"{g.playerName p} chooses escape ({cs.toNotation}) (CR 601.2b / 702.138a)"
+  return g.advanceProposalWindow .entry
+
+@[noinline] private def applyGyCastMayhem (g : Game) (p : PlayerId)
+    (prop : ProposedSpell) (spell : GameObject) (cs : CostSpec) : Except String Game := do
+  if !g.canPayLife p cs.payLife then
+    throw s!"{g.playerName p} cannot pay {cs.toNotation}"
+  let spell' := (g.findObject? prop.spellId).getD spell
+  let prop' : ProposedSpell :=
+    { prop with
+      gyCastAnnounced := true
+      gyCastOptions := #[]
+      chosenAltCast := some .mayhem
+      altCostAnnounced := true
+      altCostSpec? := some cs
+      payLife := cs.payLife
+      alternativeCost := true }
+  let (_, newCost) := prop'.effectiveFaceAndCost g spell'
+  let g := g.changes #[
+    .pending .none,
+    .proposal (.gyCastAnnounced true),
+    .proposal (.chosenAltCast (some .mayhem)),
+    .proposal (.altCostAnnounced true),
+    .proposal (.altCostSpec (some cs)),
+    .proposal (.payLife cs.payLife),
+    .proposal (.alternativeCost true),
+    .proposal (.cost newCost)]
+  let g := g.logMsg s!"{g.playerName p} chooses mayhem ({cs.toNotation}) (CR 601.2b / 702.187b)"
+  return g.advanceProposalWindow .entry
+
+@[noinline] private def applyGyCastSelfExtra (g : Game) (p : PlayerId)
+    (prop : ProposedSpell) (spell : GameObject) (cs : CostSpec) : Except String Game := do
+  let needsDisc := cs.items.any fun | .discard .. => true | _ => false
+  if needsDisc && (g.discardableHandIds p).isEmpty then
+    throw s!"{g.name spell} requires discarding a card"
+  if !g.canPayLife p cs.payLife then
+    throw s!"{g.playerName p} cannot pay {cs.toNotation}"
+  let prop' : ProposedSpell :=
+    { prop with
+      gyCastAnnounced := true
+      gyCastOptions := #[]
+      needsDiscardCard := prop.needsDiscardCard || needsDisc
+      payLife := cs.payLife }
+  let (_, newCost) := prop'.effectiveFaceAndCost g spell
+  let g := g.changes #[
+    .pending .none,
+    .proposal (.gyCastAnnounced true),
+    .proposal (.needsDiscardCard (prop.needsDiscardCard || needsDisc)),
+    .proposal (.payLife cs.payLife),
+    .proposal (.cost newCost)]
+  let g := g.logMsg s!"{g.playerName p} casts {g.name spell} from their graveyard (CR 601.2b)"
+  return g.advanceProposalWindow .entry
+
 @[noinline] private def answerChooseOptionGyCast (g : Game) (p : PlayerId)
     (options : Array GyCastOption) (answer : ChoiceAnswer) : Except String Game := do
   match answer with
@@ -625,123 +753,11 @@ namespace Game
     let some spell := g.findObject? prop.spellId | return g.change (.pending .none)
     let rawFace := g.baseCard spell
     match chosen with
-    | .normalStatic =>
-      let prop' : ProposedSpell :=
-        { prop with gyCastAnnounced := true, gyCastOptions := #[] }
-      let (_, newCost) := prop'.effectiveFaceAndCost g spell
-      let g := g.changes #[
-        .pending .none,
-        .proposal (.gyCastAnnounced true),
-        .proposal (.cost newCost)]
-      let g := g.logMsg s!"{g.playerName p} chooses to cast {g.name spell} from their graveyard (CR 601.2b)"
-      return g.advanceProposalWindow .entry
-    | .flashback cs =>
-      let needsDisc := Game.flashbackRequiresDiscard cs
-      if needsDisc && (g.discardableHandIds p).isEmpty then
-        throw s!"{g.name spell}'s flashback cost requires discarding a card"
-      if !g.canPayLife p cs.payLife then
-        throw s!"{g.playerName p} cannot pay {cs.toNotation}"
-      let g := g.record (GameEvent.announced g.turnNumber prop.spellId (costs := #[.flashback]))
-      let g :=
-        if prop.hadFlashbackPerm then
-          g.createEffect (.flashbackUntilEot prop.spellId) (cause := some (.gameRule .spellCast))
-        else g
-      let spell' := (g.findObject? prop.spellId).getD spell
-      let prop' : ProposedSpell :=
-        { prop with
-          gyCastAnnounced := true
-          gyCastOptions := #[]
-          flashbackCostAnnounced := true
-          flashbackCostSpec? := some cs
-          needsDiscardCard := prop.needsDiscardCard || needsDisc
-          payLife := cs.payLife
-          alternativeCost := true
-          altCostAnnounced := true }
-      let (_, newCost) := prop'.effectiveFaceAndCost g spell'
-      let g := g.changes #[
-        .pending .none,
-        .proposal (.gyCastAnnounced true),
-        .proposal (.flashbackCostAnnounced true),
-        .proposal (.flashbackCostSpec (some cs)),
-        .proposal (.needsDiscardCard (prop.needsDiscardCard || needsDisc)),
-        .proposal (.payLife cs.payLife),
-        .proposal (.alternativeCost true),
-        .proposal (.altCostAnnounced true),
-        .proposal (.cost newCost)]
-      let g := g.logMsg s!"{g.playerName p} chooses flashback ({cs.toNotation}) (CR 601.2b / 702.34a)"
-      return g.advanceProposalWindow .entry
-    | .escape cs =>
-      if !g.escapeCostPayable p prop.spellId rawFace cs then
-        throw s!"{g.playerName p} cannot pay {cs.toNotation}"
-      let g := g.record (GameEvent.announced g.turnNumber prop.spellId (costs := #[.escape]))
-      let spell' := (g.findObject? prop.spellId).getD spell
-      let prop' : ProposedSpell :=
-        { prop with
-          gyCastAnnounced := true
-          gyCastOptions := #[]
-          chosenAltCast := some .escape
-          altCostAnnounced := true
-          altCostSpec? := some cs
-          payLife := cs.payLife
-          alternativeCost := true }
-      let (_, newCost) := prop'.effectiveFaceAndCost g spell'
-      let g := g.changes #[
-        .pending .none,
-        .proposal (.gyCastAnnounced true),
-        .proposal (.chosenAltCast (some .escape)),
-        .proposal (.altCostAnnounced true),
-        .proposal (.altCostSpec (some cs)),
-        .proposal (.payLife cs.payLife),
-        .proposal (.alternativeCost true),
-        .proposal (.cost newCost)]
-      let g := g.logMsg s!"{g.playerName p} chooses escape ({cs.toNotation}) (CR 601.2b / 702.138a)"
-      return g.advanceProposalWindow .entry
-    | .mayhem cs =>
-      if !g.canPayLife p cs.payLife then
-        throw s!"{g.playerName p} cannot pay {cs.toNotation}"
-      let spell' := (g.findObject? prop.spellId).getD spell
-      let prop' : ProposedSpell :=
-        { prop with
-          gyCastAnnounced := true
-          gyCastOptions := #[]
-          chosenAltCast := some .mayhem
-          altCostAnnounced := true
-          altCostSpec? := some cs
-          payLife := cs.payLife
-          alternativeCost := true }
-      let (_, newCost) := prop'.effectiveFaceAndCost g spell'
-      let g := g.changes #[
-        .pending .none,
-        .proposal (.gyCastAnnounced true),
-        .proposal (.chosenAltCast (some .mayhem)),
-        .proposal (.altCostAnnounced true),
-        .proposal (.altCostSpec (some cs)),
-        .proposal (.payLife cs.payLife),
-        .proposal (.alternativeCost true),
-        .proposal (.cost newCost)]
-      let g := g.logMsg s!"{g.playerName p} chooses mayhem ({cs.toNotation}) (CR 601.2b / 702.187b)"
-      return g.advanceProposalWindow .entry
-    | .selfGraveyardExtra cs =>
-      let needsDisc := cs.items.any fun | .discard .. => true | _ => false
-      if needsDisc && (g.discardableHandIds p).isEmpty then
-        throw s!"{g.name spell} requires discarding a card"
-      if !g.canPayLife p cs.payLife then
-        throw s!"{g.playerName p} cannot pay {cs.toNotation}"
-      let prop' : ProposedSpell :=
-        { prop with
-          gyCastAnnounced := true
-          gyCastOptions := #[]
-          needsDiscardCard := prop.needsDiscardCard || needsDisc
-          payLife := cs.payLife }
-      let (_, newCost) := prop'.effectiveFaceAndCost g spell
-      let g := g.changes #[
-        .pending .none,
-        .proposal (.gyCastAnnounced true),
-        .proposal (.needsDiscardCard (prop.needsDiscardCard || needsDisc)),
-        .proposal (.payLife cs.payLife),
-        .proposal (.cost newCost)]
-      let g := g.logMsg s!"{g.playerName p} casts {g.name spell} from their graveyard (CR 601.2b)"
-      return g.advanceProposalWindow .entry
+    | .normalStatic => applyGyCastNormalStatic g p prop spell
+    | .flashback cs => applyGyCastFlashback g p prop spell cs
+    | .escape cs => applyGyCastEscape g p prop spell rawFace cs
+    | .mayhem cs => applyGyCastMayhem g p prop spell cs
+    | .selfGraveyardExtra cs => applyGyCastSelfExtra g p prop spell cs
   | _ => throw "Choose how to cast the spell from your graveyard (mode)"
 
 /-- Handle `ResolutionChoice.chooseOption`. -/
