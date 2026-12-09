@@ -377,14 +377,14 @@ private def parseStationStriationStatic? (qp : QuotedAbilityParsers)
     return some (some #[.continuous (some cond) StaticAbility.scopeSelf combined])
   return some none
 
-/-- CR 702.186a–b: `∞ — [Ability]` is a static ability meaning
-`"As long as this permanent is harnessed, it has [ability]."` -/
-@[noinline] private def parseInfinityStatic? (qp : QuotedAbilityParsers)
+/-- CR 702.178a–b (`Max speed — [Ability]`) and CR 702.186a–b (`∞ — [Ability]`):
+static ability meaning `"As long as <cond>, this object has '[Ability].'"` -/
+@[noinline] private def parsePrefixedSelfGrantStatic? (cond : Condition)
+    (qp : QuotedAbilityParsers)
     (recParse : String → Option (Array StaticAbility)) (body0 cardName : String) :
     Option (Array StaticAbility) := Id.run do
-  let harnessedCond : Condition := Condition.thisMatches (.hasDesignation .harnessed)
   let wrap (mod : ContinuousModification) : Option (Array StaticAbility) :=
-    some #[.continuous (some harnessedCond) StaticAbility.scopeSelf mod]
+    some #[.continuous (some cond) StaticAbility.scopeSelf mod]
   let (innerLbl?, innerBody) := extractLeadingLabel body0
   let innerLow := lower innerBody
   if innerLow.startsWith "equip " && !hasTopLevelColon innerBody && innerBody.contains '.' then
@@ -865,13 +865,14 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
     let anchorCond : Condition := .exists (.filter .this (.chosenAnchorIs name))
     return (parseStaticAbilityWith qp body0 cardName).map (·.map (wrapLabelCond anchorCond))
   if lbl? == some .maxSpeed then
-    let speedCond : Condition := .cmp .ge (.playerMetric .speed .you) (.const 4)
-    return (parseStaticAbilityWith qp body0 cardName).map (·.map (wrapLabelCond speedCond))
+    return parsePrefixedSelfGrantStatic? StaticAbility.condMaxSpeed qp
+      (fun s => parseStaticAbilityWith qp s cardName) body0 cardName
   if lbl? == some .solved then
     let solvedCond : Condition := Condition.thisMatches (.hasDesignation .solved)
     return (parseStaticAbilityWith qp body0 cardName).map (·.map (wrapLabelCond solvedCond))
   if lbl? == some .infinity then
-    return parseInfinityStatic? qp (fun s => parseStaticAbilityWith qp s cardName) body0 cardName
+    return parsePrefixedSelfGrantStatic? (Condition.thisMatches (.hasDesignation .harnessed)) qp
+      (fun s => parseStaticAbilityWith qp s cardName) body0 cardName
 
   -- Guard against triggered/activated lines (colon before first quote)
   let b0Low := lower body0

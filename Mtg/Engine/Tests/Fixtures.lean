@@ -60,6 +60,7 @@ import Mtg.Engine.Tests.Chapter
 import Mtg.Engine.Tests.Cases
 import Mtg.Engine.Tests.Evolve
 import Mtg.Engine.Tests.Infinity
+import Mtg.Engine.Tests.MaxSpeed
 import Mtg.Engine.Tests.Count
 import Mtg.Engine.Tests.Step
 import Mtg.Engine.Tests.Death

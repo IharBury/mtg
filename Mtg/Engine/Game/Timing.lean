@@ -438,25 +438,46 @@ def bestActivePlayPermission? (g : Game) (o : GameObject)
           some perm
         else some b) none
 
-/-- Whether `p` may play `o` from exile under a granted permission (CR 701.18 / 716.3d). -/
+/-- Whether `o` (`face`) has an active self-scoped static permission allowing `p` to
+play/cast `o` from `zk` (CR 113.6c / 601.3 / 702.178b, e.g. `"You may cast this card
+from your graveyard."` or `"Max speed — You may cast this card from your graveyard."`). -/
+def hasSelfStaticPlayFromZone (g : Game) (p : PlayerId) (o : GameObject) (face : CardDef)
+    (zk : ZoneKind) (landsOnly : Bool := false) : Bool :=
+  o.owner == p && isDiscardableCard o && !o.status.faceDown &&
+    (if landsOnly then face.isLand else !face.isLand) &&
+    let checkObj := if face == g.baseCard o then o else { o with printed := face }
+    let env : EvalEnv := { controller := p, sourceId := some o.id }
+    (g.staticAbilities checkObj).any fun ab =>
+      ab.anyRule fun cond? r =>
+        cond?.all (EvalExpr.evalCondition g env) &&
+          match r with
+          | .play (.mayPlayFrom who z pred landsAllowed false _ _ _ z2? none false _ none none none thisCardOnly _) =>
+            (z == zk || z2? == some zk) &&
+              (!landsOnly || landsAllowed) &&
+              (thisCardOnly || pred == .sameAs .this) &&
+              EvalExpr.matchesPlayerFilter g env who p
+          | _ => false
+
+/-- Whether `p` may play `o` from exile under a granted or self-static permission (CR 701.18 / 716.3d / 702.178b). -/
 def mayPlayFromExile (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   o.zone == .exile &&
-  match g.playPermissionFor? p o with
-  | some perm =>
-    -- Ruling 744: only the current controller of the prepared permanent may
-    -- cast the copy of its prepare spell.
-    let mayCast :=
-      match perm.prepareSource with
-      | some src =>
-        match g.findObject? src with
-        | some perm => perm.isOnBattlefield && perm.status.prepared && g.controlledBy perm p
-        | none => false
-      | none => perm.player == p
-    mayCast &&
-      (match perm.requireSubtype with
-       | none => true
-       | some t => g.controlsAnySubtype p #[t])
-  | none => false
+  (g.hasSelfStaticPlayFromZone p o (g.baseCard o) .exile ||
+    match g.playPermissionFor? p o with
+    | some perm =>
+      -- Ruling 744: only the current controller of the prepared permanent may
+      -- cast the copy of its prepare spell.
+      let mayCast :=
+        match perm.prepareSource with
+        | some src =>
+          match g.findObject? src with
+          | some perm => perm.isOnBattlefield && perm.status.prepared && g.controlledBy perm p
+          | none => false
+        | none => perm.player == p
+      mayCast &&
+        (match perm.requireSubtype with
+         | none => true
+         | some t => g.controlsAnySubtype p #[t])
+    | none => false)
 
 /-- Cards in exile that `p` currently may play. -/
 def exiledPlayable (g : Game) (p : PlayerId) : Array GameObject :=
@@ -684,10 +705,11 @@ def selfGraveyardExtraCosts (g : Game) (p : PlayerId) (o : GameObject) (face : C
   if o.zone != .graveyard p || o.owner != p || !isDiscardableCard o || face.isLand then
     return #[]
   let env : EvalEnv := { controller := p, sourceId := some o.id }
+  let checkObj := if face == g.baseCard o then o else { o with printed := face }
   let kwFace :=
     if face == g.baseCard o then { face with keywords := g.currentKeywords o }
     else face
-  let allStatics := face.staticAbilities ++ (KeywordAbility.expandAll kwFace.keywords).staticAbilities
+  let allStatics := g.staticAbilities checkObj ++ (KeywordAbility.expandAll kwFace.keywords).staticAbilities
   let mut out : Array CostSpec := #[]
   for ab in allStatics do
     match ab with
@@ -712,10 +734,11 @@ def selfGraveyardAltCosts (g : Game) (p : PlayerId) (o : GameObject) (face : Car
   if o.zone != .graveyard p || o.owner != p || !isDiscardableCard o || face.isLand then
     return #[]
   let env : EvalEnv := { controller := p, sourceId := some o.id }
+  let checkObj := if face == g.baseCard o then o else { o with printed := face }
   let kwFace :=
     if face == g.baseCard o then { face with keywords := g.currentKeywords o }
     else face
-  let allStatics := face.staticAbilities ++ (KeywordAbility.expandAll kwFace.keywords).staticAbilities
+  let allStatics := g.staticAbilities checkObj ++ (KeywordAbility.expandAll kwFace.keywords).staticAbilities
   let mut out : Array CostSpec := #[]
   for ab in allStatics do
     match ab with
@@ -737,7 +760,7 @@ def selfGraveyardAltCosts (g : Game) (p : PlayerId) (o : GameObject) (face : Car
 def miracleCostOf? (g : Game) (p : PlayerId) (o : GameObject) : Option CostSpec :=
   if o.zone != .hand p || !isDiscardableCard o || g.isLand o then none
   else
-    let printed? := (g.baseCard o).keywords.findSome? fun
+    let printed? := (g.currentKeywords o).findSome? fun
       | .miracle cs => some cs
       | _ => none
     printed?.orElse fun _ =>
@@ -796,6 +819,7 @@ def mayPlayFromGraveyard (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
       hasSelfGyAlt ||
       (g.effectiveBeamMeUpCost? p o).isSome ||
       (g.isLand o && g.controlsPlayLandsFromGraveyard p) ||
+      g.hasSelfStaticPlayFromZone p o bc .graveyard ||
       g.controlsStaticPlayFromZone p o .graveyard)
 
 /-- True when `p` controls a permanent that lets them look at the library top. -/
@@ -855,7 +879,10 @@ def mayPlayLandFromExile (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
 /-- Whether `p` may play `o` as a land from their graveyard (CR 305.9). Excludes flashback. -/
 def mayPlayLandFromGraveyard (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   o.zone == .graveyard p && o.owner == p && isDiscardableCard o &&
-    g.isLand o && (g.controlsPlayLandsFromGraveyard p || g.controlsStaticPlayFromZone p o .graveyard)
+    g.isLand o &&
+    (g.controlsPlayLandsFromGraveyard p ||
+      g.hasSelfStaticPlayFromZone p o (g.baseCard o) .graveyard (landsOnly := true) ||
+      g.controlsStaticPlayFromZone p o .graveyard)
 
 /-- Whether `p` may play `o` as a land from the top of their library (CR 305.9).
 Excludes cast-only creature permissions such as Elven Chorus. -/

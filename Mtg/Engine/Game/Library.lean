@@ -218,8 +218,7 @@ partial def drawOneWithReplacements (g : Game) (p : PlayerId)
           let mut dredgeSpecs : Array ReplacementSpec := #[]
           for cid in pl.graveyard do
             if let some o := g.findObject? cid then
-              let bc := g.baseCard o
-              for kw in bc.keywords do
+              for kw in g.currentKeywords o do
                 match kw with
                 | .dredge n =>
                   if pl.library.size ≥ n then

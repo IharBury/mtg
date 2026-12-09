@@ -140,7 +140,7 @@ private def cleanLow (s : String) : String :=
 /-- True when `phrase` is a self-reference to the source object. -/
 def isSelfPhrase (phrase : String) : Bool :=
   match cleanLow phrase with
-  | "this" | "this permanent" | "this creature" | "this artifact" | "this enchantment"
+  | "this" | "this object" | "this permanent" | "this creature" | "this artifact" | "this enchantment"
   | "this equipment" | "this aura" | "this land" | "this planeswalker" | "this card"
   | "this spell" | "this saga" | "this case" | "this class" | "this token" | "this tokens" | "this vehicle"
   | "this spacecraft" | "this emblem" => true

@@ -289,9 +289,13 @@ def concede (g : Game) (p : PlayerId) : Game :=
 def maxSpellTargetGenericReduction (g : Game) (p : PlayerId) (o : GameObject)
     (face : CardDef) : Nat :=
   let tcs := g.evalLayer3 o
-  let faceStatics :=
-    if tcs.isEmpty then face.staticAbilities
-    else HasTextChange.applyTextChanges tcs face.staticAbilities
+  let spellObj : GameObject :=
+    { o with
+      zone := .stack
+      controller := some p
+      printed := face
+      status := { o.status with faceDown := (face.name == "") } }
+  let faceStatics := g.staticAbilities spellObj
   let hasTargetRed := faceStatics.any fun
     | .costModifier cond? .thisSpell (.reduceGeneric amt) =>
       cond?.any Condition.mentionsTarget || amt.mentionsTarget
@@ -518,7 +522,8 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
             | none => false
             | some sc =>
               let fromGy := o.zone == .graveyard o.owner
-              if (fromGy && !g.controlsStaticPlayFromZone p o .graveyard) ||
+              if (fromGy && !(g.controlsStaticPlayFromZone p o .graveyard ||
+                    g.hasSelfStaticPlayFromZone p o rawFace .graveyard)) ||
                   !g.mayPlay p o || !g.graveyardCastThresholdMet p o.id rawFace then false
               else
                 let sneakPerms : Array (Option PlayPermission) :=
@@ -782,7 +787,7 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
               handObjs.any (fun o =>
                 isDiscardableCard o &&
                   let bc := g.baseCard o
-                  match bc.keywords.findSome? (fun | .suspend _ cs => some cs | _ => none) with
+                  match (g.currentKeywords o).findSome? (fun | .suspend _ cs => some cs | _ => none) with
                   | none => false
                   | some costSpec =>
                     let mc := costSpec.manaCost
