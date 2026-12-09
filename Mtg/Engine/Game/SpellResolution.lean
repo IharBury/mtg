@@ -29,65 +29,47 @@ def abilityTargetsAllIllegal (g : Game) (controller : PlayerId) (obj : GameObjec
     (sourceId := obj.sourceId)
     (stackSelfId := if obj.zone == .stack then some obj.id else none)
 
-/-- Resolve a CR 603.7 delayed triggered ability on the stack. -/
-def resolveDelayedTrigger (g : Game) (controller : PlayerId) (kind : DelayedTriggerKind)
-    (cause : EventCause) (causeId : Option ObjectId := none)
-    (sourceId : Option ObjectId := none) (targets : Array Target := #[])
-    (stepEnv : Array (VarId × StepOutcome) := #[])
-    (triggerLkiObjects : Array (ObjectId × EventObject) := #[]) : Game :=
-  let restoreStepEnv (g : Game) (entries : Array (VarId × StepOutcome)) : Game :=
-    let g := entries.foldl (fun acc (v, out) => acc.change (.bindStepOutcome v out)) g
-    if triggerLkiObjects.isEmpty then g
-    else g.modifyTopFrame fun f => { f with triggerLkiObjects := triggerLkiObjects }
-  match kind with
-  | .speedIncrease p =>
-    if !g.stillInGame p then g
-    else
-      match (g.findPlayer? p).bind (·.speed) with
-      | some s =>
-        if s < 4 then
-          let next := s + 1
-          (g.record (GameEvent.speedSet g.turnNumber p next (cause := .gameRule .speedIncrease)))
-            |>.logMsg s!"{g.playerName p}'s speed increases to {next} (CR 702.179d)"
-        else g
-      | none => g
-  | .atNextStep _ eff | .onAttackThisTurn eff =>
-    if !g.stillInGame controller then g
-    else
-      let run (g : Game) : Game :=
-        g.withContinuationFrame fun g =>
-          let g := restoreStepEnv g stepEnv
-          g.applyUnifiedAbility controller eff targets sourceId
-      if g.currentBatch.isSome then run g
-      else g.withBatch (some cause) run
-  | .endStepReturn id tapped underController tappedIfPred? =>
-    match g.findObject? id with
-    | none => g
-    | some o =>
-      if o.zone == .exile then
-        let dstP := underController.getD o.owner
-        if !g.stillInGame dstP || !g.stillInGame o.owner then
-          g.logMsg s!"{g.name o} remains in its current zone (CR 800.4b)"
+@[noinline] private def restoreDelayedStepEnv (g : Game)
+    (entries : Array (VarId × StepOutcome))
+    (triggerLkiObjects : Array (ObjectId × EventObject)) : Game :=
+  let g := entries.foldl (fun acc (v, out) => acc.change (.bindStepOutcome v out)) g
+  if triggerLkiObjects.isEmpty then g
+  else g.modifyTopFrame fun f => { f with triggerLkiObjects := triggerLkiObjects }
+
+@[noinline] private def resolveDelayedEndStepReturn (g : Game) (controller : PlayerId)
+    (id : ObjectId) (tapped : Bool) (underController : Option PlayerId)
+    (tappedIfPred? : Option ObjectPred) (cause : EventCause) : Game :=
+  match g.findObject? id with
+  | none => g
+  | some o =>
+    if o.zone == .exile then
+      let dstP := underController.getD o.owner
+      if !g.stillInGame dstP || !g.stillInGame o.owner then
+        g.logMsg s!"{g.name o} remains in its current zone (CR 800.4b)"
+      else
+        let isLand := g.isLand o
+        let enterTapped := tapped || tappedIfPred?.any fun pred =>
+          EvalExpr.evalObjectPred g { controller := controller } (.live o) pred
+        let (g', _) := g.putOntoBattlefield id dstP (tapped := enterTapped) (cause := some cause)
+        if g'.sbaPaused then
+          g'.chainWork (.finishPostStep (.returnedBattlefieldEndStep id isLand))
         else
-          let isLand := g.isLand o
-          let enterTapped := tapped || tappedIfPred?.any fun pred =>
-            EvalExpr.evalObjectPred g { controller := controller } (.live o) pred
-          let (g', _) := g.putOntoBattlefield id dstP (tapped := enterTapped) (cause := some cause)
-          if g'.sbaPaused then
-            g'.chainWork (.finishPostStep (.returnedBattlefieldEndStep id isLand))
-          else
-            match g'.followMovedToZone? id (· == .battlefield) with
-            | some back =>
-              let g' :=
-                match back.attachedTo with
-                | some hid =>
-                  let hostName := (g'.findObject? hid).map g'.name |>.getD "permanent"
-                  g'.logMsg s!"{g'.name back} returns to the battlefield attached to {hostName} (beginning of end step)"
-                | none =>
-                  g'.logMsg s!"{g'.name back} returns to the battlefield (beginning of end step)"
-              if g'.isLand back then g'.afterLandEnters back else g'.afterPermanentEnters back
-            | none => g'
-      else g
+          match g'.followMovedToZone? id (· == .battlefield) with
+          | some back =>
+            let g' :=
+              match back.attachedTo with
+              | some hid =>
+                let hostName := (g'.findObject? hid).map g'.name |>.getD "permanent"
+                g'.logMsg s!"{g'.name back} returns to the battlefield attached to {hostName} (beginning of end step)"
+              | none =>
+                g'.logMsg s!"{g'.name back} returns to the battlefield (beginning of end step)"
+            if g'.isLand back then g'.afterLandEnters back else g'.afterPermanentEnters back
+          | none => g'
+    else g
+
+@[noinline] private def resolveDelayedExileOrSac (g : Game) (controller : PlayerId)
+    (kind : DelayedTriggerKind) (cause : EventCause) : Game :=
+  match kind with
   | .endStepExile id =>
     match g.findObject? id with
     | some o =>
@@ -159,6 +141,11 @@ def resolveDelayedTrigger (g : Game) (controller : PlayerId) (kind : DelayedTrig
           | none => g'
       else g
     | none => g
+  | _ => g
+
+@[noinline] private def resolveDelayedCastOrCopy (g : Game) (controller : PlayerId)
+    (kind : DelayedTriggerKind) (cause : EventCause) (causeId : Option ObjectId) : Game :=
+  match kind with
   | .copyNextInstantSorceryThisTurn _ =>
     match causeId.bind g.findObject? with
     | some spell =>
@@ -209,43 +196,88 @@ def resolveDelayedTrigger (g : Game) (controller : PlayerId) (kind : DelayedTrig
             s!"{g.playerName controller} may cast {g.name o} for its miracle cost ({cost.toNotation}) (CR 702.94a)"
         else g
       | none => g
-  | .generic pat _ _ eff _ _ capTgts capSlots =>
+  | _ => g
+
+@[noinline] private def resolveDelayedGeneric (g : Game) (controller : PlayerId)
+    (pat : TriggerPattern) (eff : Effect) (capTgts : Array Target)
+    (capSlots : Array (Array Target)) (cause : EventCause)
+    (causeId sourceId : Option ObjectId) (targets : Array Target)
+    (stepEnv : Array (VarId × StepOutcome))
+    (triggerLkiObjects : Array (ObjectId × EventObject)) : Game :=
+  if !g.stillInGame controller then g
+  else
+    -- CR 400.7c / 400.7e: when a look-back zone-change delayed trigger (e.g.
+    -- "when that creature dies this turn") fires, follow the died object one hop
+    -- into the public zone it entered so nested effects / delayed triggers can
+    -- reference it there, without tracking past subsequent zone changes.
+    let (effCapTgts, effCapSlots, effStepEnv) :=
+      if pat.usesLookBack then
+        match causeId.bind fun oid =>
+            (g.followMovedToZone? oid (fun
+              | .graveyard _ | .exile | .hand _ | .library _ => true
+              | _ => false)).map (oid, ·) with
+        | some (oldId, afterObj) =>
+          let newTgt : Target :=
+            if afterObj.isOnBattlefield then .permanent afterObj.id else .card afterObj.id
+          let remapTgt : Target → Target
+            | .permanent tid => if tid == oldId then newTgt else .permanent tid
+            | .card tid => if tid == oldId then newTgt else .card tid
+            | other => other
+          let remapEnv : Array (VarId × StepOutcome) :=
+            stepEnv.map fun (v, out) =>
+              (v, { out with objects := out.objects.map fun id => if id == oldId then afterObj.id else id })
+          (capTgts.map remapTgt, capSlots.map (·.map remapTgt), remapEnv)
+        | none => (capTgts, capSlots, stepEnv)
+      else (capTgts, capSlots, stepEnv)
+    let (runTargets, presetSlots?) : Array Target × Option (Array (Array Target)) :=
+      if !targets.isEmpty then (targets, none)
+      else if !effCapSlots.isEmpty then (effCapTgts, some effCapSlots)
+      else if !effCapTgts.isEmpty then (effCapTgts, some (effCapTgts.map fun t => #[t]))
+      else (#[], none)
+    let run (g : Game) : Game :=
+      g.withContinuationFrame fun g =>
+        let g := restoreDelayedStepEnv g effStepEnv triggerLkiObjects
+        g.applyUnifiedAbility controller eff runTargets sourceId (presetTargetSlots? := presetSlots?)
+    if g.currentBatch.isSome then run g
+    else g.withBatch (some cause) run
+
+/-- Resolve a CR 603.7 delayed triggered ability on the stack. -/
+def resolveDelayedTrigger (g : Game) (controller : PlayerId) (kind : DelayedTriggerKind)
+    (cause : EventCause) (causeId : Option ObjectId := none)
+    (sourceId : Option ObjectId := none) (targets : Array Target := #[])
+    (stepEnv : Array (VarId × StepOutcome) := #[])
+    (triggerLkiObjects : Array (ObjectId × EventObject) := #[]) : Game :=
+  match kind with
+  | .speedIncrease p =>
+    if !g.stillInGame p then g
+    else
+      match (g.findPlayer? p).bind (·.speed) with
+      | some s =>
+        if s < 4 then
+          let next := s + 1
+          (g.record (GameEvent.speedSet g.turnNumber p next (cause := .gameRule .speedIncrease)))
+            |>.logMsg s!"{g.playerName p}'s speed increases to {next} (CR 702.179d)"
+        else g
+      | none => g
+  | .atNextStep _ eff | .onAttackThisTurn eff =>
     if !g.stillInGame controller then g
     else
-      -- CR 400.7c / 400.7e: when a look-back zone-change delayed trigger (e.g.
-      -- "when that creature dies this turn") fires, follow the died object one hop
-      -- into the public zone it entered so nested effects / delayed triggers can
-      -- reference it there, without tracking past subsequent zone changes.
-      let (effCapTgts, effCapSlots, effStepEnv) :=
-        if pat.usesLookBack then
-          match causeId.bind fun oid =>
-              (g.followMovedToZone? oid (fun
-                | .graveyard _ | .exile | .hand _ | .library _ => true
-                | _ => false)).map (oid, ·) with
-          | some (oldId, afterObj) =>
-            let newTgt : Target :=
-              if afterObj.isOnBattlefield then .permanent afterObj.id else .card afterObj.id
-            let remapTgt : Target → Target
-              | .permanent tid => if tid == oldId then newTgt else .permanent tid
-              | .card tid => if tid == oldId then newTgt else .card tid
-              | other => other
-            let remapEnv : Array (VarId × StepOutcome) :=
-              stepEnv.map fun (v, out) =>
-                (v, { out with objects := out.objects.map fun id => if id == oldId then afterObj.id else id })
-            (capTgts.map remapTgt, capSlots.map (·.map remapTgt), remapEnv)
-          | none => (capTgts, capSlots, stepEnv)
-        else (capTgts, capSlots, stepEnv)
-      let (runTargets, presetSlots?) : Array Target × Option (Array (Array Target)) :=
-        if !targets.isEmpty then (targets, none)
-        else if !effCapSlots.isEmpty then (effCapTgts, some effCapSlots)
-        else if !effCapTgts.isEmpty then (effCapTgts, some (effCapTgts.map fun t => #[t]))
-        else (#[], none)
       let run (g : Game) : Game :=
         g.withContinuationFrame fun g =>
-          let g := restoreStepEnv g effStepEnv
-          g.applyUnifiedAbility controller eff runTargets sourceId (presetTargetSlots? := presetSlots?)
+          let g := restoreDelayedStepEnv g stepEnv triggerLkiObjects
+          g.applyUnifiedAbility controller eff targets sourceId
       if g.currentBatch.isSome then run g
       else g.withBatch (some cause) run
+  | .endStepReturn id tapped underController tappedIfPred? =>
+    resolveDelayedEndStepReturn g controller id tapped underController tappedIfPred? cause
+  | .endStepExile .. | .endStepSacrifice .. | .endStepSacrificeUnless ..
+  | .endOfCombatExile .. | .endOfCombatSacrifice .. | .endStepGraveReturn .. =>
+    resolveDelayedExileOrSac g controller kind cause
+  | .copyNextInstantSorceryThisTurn .. | .reboundCast .. | .suspendCast .. | .miracleCast .. =>
+    resolveDelayedCastOrCopy g controller kind cause causeId
+  | .generic pat _ _ eff _ _ capTgts capSlots =>
+    resolveDelayedGeneric g controller pat eff capTgts capSlots cause
+      causeId sourceId targets stepEnv triggerLkiObjects
 
 /-- Step through `modeEffects` in printed order (each with its own slice of
 `remainingTargets`), pausing and chaining `.continueSpellModes` if any mode opens
@@ -308,16 +340,308 @@ partial def runSpellModesAndEmpower (g : Game) (controller : PlayerId)
         castFromGraveyard kicked giftPromised chosenX sourceId
         restSkipped lastKnownPower lastKnownToughness
 
+@[noinline] private def runWithResolutionFrame (g : Game) (drain : TrampolineDrain)
+    (frame : ContinuationFrame) (body : Game → Game) : Game :=
+  let (g, stop, _) := g.withProtectedTaskPrefix fun g =>
+    let g := g.change (.pushContinuationFrame frame)
+    let g := g.pushTask (.driver .finishResolution)
+    g.withFreshTaskScope fun g => (body g, ())
+  drain g stop
+
+@[noinline] private def fizzleAbilityOnStack (g : Game) (ctxSrc : Option ObjectId)
+    (entry : StackEntry) (obj : GameObject) (intervening : Bool) : Game :=
+  let g := g.withResolvingContext ctxSrc entry.controller fun g =>
+    let g := g.record (GameEvent.removedOnResolution g.turnNumber (g.snapshot obj))
+    if intervening then
+      g.logMsg "The intervening condition is no longer true. The ability doesn't resolve."
+    else
+      let g := entry.targets.foldl (fun (g : Game) (tg : Target) => g.illegalAbilityTarget tg) g
+      g.logMsg s!"{g.name obj} doesn't resolve because all its targets are illegal (CR 608.2b)"
+  g.ceaseToExist obj.id (cause := some (.gameRule .abilityFinishedResolving))
+
+@[noinline] private def resolveTopDelayedTrigger (g : Game) (drain : TrampolineDrain)
+    (entry : StackEntry) (obj : GameObject) (ctxSrc : Option ObjectId)
+    (resolvingModes? : Option (Array Nat))
+    (dtKind : DelayedTriggerKind) (dtCause : EventCause) : Game :=
+  let dtFizzles : Bool :=
+    match dtKind with
+    | .onAttackThisTurn eff | .atNextStep _ eff
+    | .generic _ _ _ eff _ _ _ _ =>
+      g.abilityTargetsAllIllegal entry.controller obj (some eff) none entry.targets
+        entry.skippedOptionalSlots
+    | _ => false
+  let dtInterveningFails : Bool :=
+    match dtKind with
+    | .speedIncrease p =>
+      match (g.findPlayer? p).bind (·.speed) with
+      | some s => !(s < 4)
+      | none => true
+    | .generic _ _ (some cond) _ _ _ capTgts capSlots =>
+      let mc : TriggerMatchCtx := {
+        targets := if !entry.targets.isEmpty then entry.targets else capTgts
+        targetSlots := if !entry.targets.isEmpty then #[] else capSlots
+        stepEnv := entry.delayedStepEnv
+      }
+      let srcObj? := obj.sourceId.bind fun sid =>
+        (g.findLiveSourceObject? sid).orElse fun _ =>
+          (g.lastKnownBefore? sid).map (lkiEventObjectAsGameObject ·)
+      let causeObj? := obj.triggerCauseId.bind fun cid =>
+        (g.findObject? cid).orElse fun _ =>
+          (g.lastKnownBefore? cid).map (lkiEventObjectAsGameObject ·)
+      !g.evalTriggerCond entry.controller srcObj? causeObj? cond (matchCtx? := some mc)
+        (causeController := obj.triggerCauseController)
+    | _ => false
+  if dtFizzles then
+    fizzleAbilityOnStack g ctxSrc entry obj false
+  else if dtInterveningFails then
+    fizzleAbilityOnStack g ctxSrc entry obj true
+  else
+    let snap := g.snapshot obj
+    runWithResolutionFrame g drain {
+      resolvingContext := some (ctxSrc, entry.controller)
+      resolvingAbility := some obj.id
+      resolvingSkippedSlots := entry.skippedOptionalSlots
+      resolvingModes := resolvingModes?
+      stepEnv := entry.delayedStepEnv
+      triggerLkiObjects := entry.triggerLkiObjects
+      resolutionFinish := some (.ability obj.id snap entry.controller obj.sourceId) } fun g =>
+        g.withBatch (some dtCause) (fun g =>
+          g.resolveDelayedTrigger entry.controller dtKind dtCause obj.triggerCauseId obj.sourceId
+            entry.targets entry.delayedStepEnv entry.triggerLkiObjects)
+
+@[noinline] private def resolveTopAbilityEffect (g : Game) (drain : TrampolineDrain)
+    (entry : StackEntry) (obj : GameObject) (ctxSrc : Option ObjectId)
+    (resolvingModes? : Option (Array Nat)) (e0 : Effect) : Game :=
+  let e := g.expandEachOpponentEffect entry.controller e0 (some obj.id) (sourceId := obj.sourceId)
+  let runAbilityBody (g : Game) : Game :=
+    let chosenX :=
+      (g.chosenXOf? obj.id).orElse (fun _ => obj.sourceId.bind g.chosenXOf?)
+    let trigModes := g.triggerModesOf obj
+    if !entry.extraModes.isEmpty && !trigModes.isEmpty then
+      let modeEffects :=
+        ((entry.chosenMode.toArray ++ entry.extraModes).qsort (· < ·)).filterMap fun i =>
+          trigModes[i]?
+      g.runSpellModesAndEmpower entry.controller modeEffects entry.targets
+        false false false chosenX obj.sourceId entry.skippedOptionalSlots
+        entry.lastKnownPower entry.lastKnownToughness
+    else
+      g.applyUnifiedAbility entry.controller e entry.targets obj.sourceId
+        entry.lastKnownPower chosenX (lastKnownToughness := entry.lastKnownToughness)
+  let allIllegal :=
+    g.abilityTargetsAllIllegal entry.controller obj (some e) obj.triggeredAbility entry.targets
+      entry.skippedOptionalSlots
+  if allIllegal then
+    fizzleAbilityOnStack g ctxSrc entry obj false
+  else
+    let interveningFails :=
+      match obj.triggeredAbility with
+      | some t =>
+        !obj.isReflexive &&
+          !g.triggerInterveningHolds entry.controller t obj.sourceId
+            entry.targets entry.lastKnownPower obj.triggerCauseId obj.triggerCauseStatus
+      | none => false
+    if interveningFails then
+      fizzleAbilityOnStack g ctxSrc entry obj true
+    else
+      let snap := g.snapshot obj
+      runWithResolutionFrame g drain {
+        resolvingContext := some (ctxSrc, entry.controller)
+        resolvingAbility := some obj.id
+        resolvingDivision := entry.dividedDamage
+        resolvingSkippedSlots := entry.skippedOptionalSlots
+        resolvingModes := resolvingModes?
+        stepEnv := entry.delayedStepEnv
+        triggerLkiObjects := entry.triggerLkiObjects
+        resolutionFinish := some (.ability obj.id snap entry.controller obj.sourceId) } runAbilityBody
+
+@[noinline] private def resolveTopTriggeredAbility (g : Game) (drain : TrampolineDrain)
+    (entry : StackEntry) (obj : GameObject) (ctxSrc : Option ObjectId)
+    (resolvingModes? : Option (Array Nat)) (t : TriggeredAbility) : Game :=
+  if g.abilityTargetsAllIllegal entry.controller obj none (some t) entry.targets
+      entry.skippedOptionalSlots then
+    fizzleAbilityOnStack g ctxSrc entry obj false
+  else if !obj.isReflexive &&
+      !g.triggerInterveningHolds entry.controller t obj.sourceId
+        entry.targets entry.lastKnownPower obj.triggerCauseId obj.triggerCauseStatus then
+    fizzleAbilityOnStack g ctxSrc entry obj true
+  else
+    let sagaChapter := t.chapterNumbers?.bind (·[0]?)
+    let snap := g.snapshot obj
+    let srcName := (g.name obj).replace "'s ability" ""
+    runWithResolutionFrame g drain {
+      resolvingContext := some (ctxSrc, entry.controller)
+      resolvingAbility := some obj.id
+      resolvingDivision := entry.dividedDamage
+      resolvingSkippedSlots := entry.skippedOptionalSlots
+      resolvingModes := resolvingModes?
+      stepEnv := entry.delayedStepEnv
+      triggerLkiObjects := entry.triggerLkiObjects
+      resolutionFinish := some (.ability obj.id snap entry.controller obj.sourceId sagaChapter) } fun g =>
+        g.applyTriggeredAbility entry.controller t obj.sourceId
+          entry.targets entry.dividedDamage entry.lastKnownPower entry.lastKnownToughness srcName
+
+@[noinline] private def spellAuraTargetsAllIllegal (g : Game) (entry : StackEntry)
+    (obj : GameObject) : Bool :=
+  g.isAura obj && !entry.targets.isEmpty &&
+    !entry.targets.any fun
+      | Target.permanent tid =>
+        match g.findObject? tid with
+        | some host =>
+          let effCtrl := (g.controllerOf obj).getD entry.controller
+          let auraAsPerm := { obj with controller := some effCtrl }
+          host.isOnBattlefield &&
+            g.canBeTargetedBy entry.controller host (some obj.id) &&
+            g.auraObjCanEnchant host auraAsPerm
+        | none => false
+      | Target.card tid =>
+        match g.findObject? tid with
+        | some host =>
+          let effCtrl := (g.controllerOf obj).getD entry.controller
+          let auraAsPerm := { obj with controller := some effCtrl }
+          g.auraObjCanEnchant host auraAsPerm
+        | none => false
+      | Target.player pid =>
+        let effCtrl := (g.controllerOf obj).getD entry.controller
+        let auraAsPerm := { obj with controller := some effCtrl }
+        g.playerCanBeTargetedBy entry.controller pid (some obj.id) &&
+          g.auraObjCanEnchantPlayer pid auraAsPerm
+
+@[noinline] private def overloadRewriteSpellEffect (isOverloaded : Bool) (eff : Effect) : Effect :=
+  if !isOverloaded || eff.targets.slots.isEmpty then eff
+  else
+    let slotObjExpr (idx : Nat) : Option ObjectExpr :=
+      match eff.targets.slots[idx]? with
+      | some slot =>
+        match slot.domain with
+        | .object zs pred => some (.inZones zs pred)
+        | _ => none
+      | none => none
+    let tr : AstTransform := {
+      expr := {
+        onObjectExpr := fun oe =>
+          match oe with
+          | .target i => (slotObjExpr i).getD oe
+          | .allTargets =>
+            let exprs := (List.range eff.targets.slots.size).toArray.filterMap slotObjExpr
+            match exprs.toList with
+            | [e] => e
+            | _ :: _ => .union exprs
+            | [] => oe
+          | other => other
+      }
+    }
+    { eff with targets := .none, body := tr.mapInstruction eff.body }
+
+@[noinline] private def fizzleSpellOnStack (g : Game) (entry : StackEntry)
+    (obj : GameObject) (auraTargetsAllIllegal : Bool) : Game :=
+  let finishCause :=
+    some (EventCause.gameRule
+      (if auraTargetsAllIllegal then .permanentSpellResolved
+       else .instantOrSorceryFinishedResolving))
+  let g := g.record (GameEvent.removedOnResolution g.turnNumber (g.snapshot obj)
+    (cause := finishCause))
+  let g := entry.targets.foldl (fun g t => g.illegalAbilityTarget t) g
+  let g := g.logMsg
+    s!"{g.name obj} doesn't resolve because all its targets are illegal (CR 608.2b)"
+  -- CR 702.34a: only a spell actually cast via Flashback is exiled.
+  let hasFlashback := g.castViaFlashback obj
+  if obj.isCopy then
+    let copyMsg :=
+      if auraTargetsAllIllegal then
+        s!"{g.name obj} ceases to exist (illegal Aura target, CR 704.5e)"
+      else
+        s!"The copy of {g.name obj} ceases to exist (CR 704.5e)"
+    (g.ceaseToExist obj.id (cause := some (.stateBased .copyOutsideStackOrBf))).logMsg copyMsg
+  else if hasFlashback then
+    let msg := s!"{g.name obj} is exiled (flashback)"
+    let (g, _) := g.move obj.id .exile none (cause := finishCause)
+    if let .chooseReplacement .. := g.pending then
+      g.chainWork (.finishPostStep (.logExiledIfInExile obj.id msg))
+    else if (g.followMovedToZone? obj.id (· == .exile)).isSome then
+      g.logMsg msg
+    else g
+  else if auraTargetsAllIllegal then
+    g.moveToOwnerGraveyard obj s!"{g.name obj} goes to the graveyard (illegal Aura target)"
+      (cause := finishCause)
+  else
+    -- An Adventure that doesn't resolve isn't exiled (ruling 5).
+    let permName := (obj.adventurerCard.map (·.name)).getD (g.name obj)
+    g.moveToOwnerGraveyard obj s!"{permName} goes to the graveyard"
+      (cause := finishCause)
+
+@[noinline] private def resolveTopSpell (g : Game) (drain : TrampolineDrain)
+    (entry : StackEntry) (obj : GameObject) (ctxSrc : Option ObjectId) : Game :=
+  -- CR 608.2b / 608.3b: an instant, sorcery, or targeted Aura spell whose
+  -- targets are all illegal doesn't resolve, so none of its effects happen
+  -- (rulings 734 / 749). Each target is checked against its own non-skipped slot.
+  let kicked := g.wasKicked obj.id
+  let fromGy := g.castFromGraveyard obj.id
+  let giftTo := g.giftPromisedTo? obj.id
+  let chosenX := g.chosenXOf? obj.id
+  let auraTargetsAllIllegal := spellAuraTargetsAllIllegal g entry obj
+  let allTargetsIllegal :=
+    auraTargetsAllIllegal ||
+      (g.isInstantOrSorcery obj && !entry.targets.isEmpty &&
+        match g.spellEffectOf obj entry.chosenMode entry.extraModes (kicked := kicked) with
+        | some e =>
+          let activeSpec := g.pruneInactiveOnlyIfSpec entry.controller e.effectiveTargetSpec
+            (some obj.id) (some obj.id)
+          g.targetsAllIllegalForSpec entry.controller activeSpec entry.targets
+            (skippedOptionalSlots := entry.skippedOptionalSlots)
+            (sourceId := some obj.id)
+            (stackSelfId := some obj.id)
+        | none => false)
+  if allTargetsIllegal then
+    fizzleSpellOnStack g entry obj auraTargetsAllIllegal
+  else
+    let snap := g.snapshot obj
+    let chosenSpellModes : Array Nat :=
+      if entry.extraModes.isEmpty then entry.chosenMode.toArray
+      else (entry.chosenMode.toArray ++ entry.extraModes).qsort (· < ·)
+    let isOverloaded := entry.overloaded || GameEvent.castOverloaded g.events obj.id
+    let rawModeEffects : Array Effect :=
+      if entry.extraModes.isEmpty then
+        (g.spellEffectOf obj entry.chosenMode entry.extraModes (kicked := kicked)).toArray
+      else
+        let evalModes := g.evalSpellModes entry.controller obj
+        ((entry.chosenMode.toArray ++ entry.extraModes).qsort (· < ·)).filterMap (evalModes[·]?)
+    let modeEffects : Array Effect :=
+      if isOverloaded then rawModeEffects.map (overloadRewriteSpellEffect isOverloaded) else rawModeEffects
+    runWithResolutionFrame g drain {
+      resolvingContext := some (ctxSrc, entry.controller)
+      resolvingSpell := some obj.id
+      resolvingModes := if chosenSpellModes.isEmpty then none else some chosenSpellModes
+      resolvingSkippedSlots := entry.skippedOptionalSlots
+      resolvingDivision := entry.dividedDamage
+      resolutionFinish := some (.spell entry snap fromGy) } fun g =>
+        -- CR 702.131a: Ascend on a resolving instant or sorcery spell is a spell ability.
+        let g :=
+          if g.isInstantOrSorcery obj && g.hasAscend obj then
+            g.grantDesignationIfNeeded entry.controller (·.citysBlessing)
+              (fun g p => g.permanentCount p ≥ 10) .citysBlessing "has the city's blessing"
+          else g
+        let g :=
+          match giftTo, g.isInstantOrSorcery obj with
+          | some to, true => g.givePromisedGift to
+          | _, _ => g
+        -- Several chosen modes resolve in printed order, each with the targets
+        -- announced for its own instances of “target” (CR 700.2 / 608.2c).
+        if g.pending != .none || g.afterRandom != .none then
+          if !modeEffects.isEmpty then
+            g.chainWork
+              (.continueSpellModes entry.controller modeEffects entry.targets
+                fromGy kicked giftTo.isSome chosenX (some obj.id)
+                entry.skippedOptionalSlots entry.lastKnownPower entry.lastKnownToughness)
+          else g
+        else
+          g.runSpellModesAndEmpower entry.controller modeEffects entry.targets
+            fromGy kicked giftTo.isSome chosenX (some obj.id)
+            entry.skippedOptionalSlots entry.lastKnownPower entry.lastKnownToughness
+
 def resolveTopWith (g : Game) (drain : TrampolineDrain) : Game :=
   match g.stack.back? with
   | none => g
   | some entry =>
-    let runWithResolutionFrame (g : Game) (frame : ContinuationFrame) (body : Game → Game) : Game :=
-      let (g, stop, _) := g.withProtectedTaskPrefix fun g =>
-        let g := g.change (.pushContinuationFrame frame)
-        let g := g.pushTask (.driver .finishResolution)
-        g.withFreshTaskScope fun g => (body g, ())
-      drain g stop
     match g.findObject? entry.objectId with
     | none => (g.change .popStack).logMsg "The spell left the stack unexpectedly"
     | some obj =>
@@ -330,298 +654,13 @@ def resolveTopWith (g : Game) (drain : TrampolineDrain) : Game :=
         let ms := entry.chosenMode.toArray ++ entry.extraModes
         if ms.isEmpty then none else some ms
       if let some (dtKind, dtCause) := entry.delayedTrigger then
-        let dtFizzles : Bool :=
-          match dtKind with
-          | .onAttackThisTurn eff | .atNextStep _ eff
-          | .generic _ _ _ eff _ _ _ _ =>
-            g.abilityTargetsAllIllegal entry.controller obj (some eff) none entry.targets
-              entry.skippedOptionalSlots
-          | _ => false
-        let dtInterveningFails : Bool :=
-          match dtKind with
-          | .speedIncrease p =>
-            match (g.findPlayer? p).bind (·.speed) with
-            | some s => !(s < 4)
-            | none => true
-          | .generic _ _ (some cond) _ _ _ capTgts capSlots =>
-            let mc : TriggerMatchCtx := {
-              targets := if !entry.targets.isEmpty then entry.targets else capTgts
-              targetSlots := if !entry.targets.isEmpty then #[] else capSlots
-              stepEnv := entry.delayedStepEnv
-            }
-            let srcObj? := obj.sourceId.bind fun sid =>
-              (g.findLiveSourceObject? sid).orElse fun _ =>
-                (g.lastKnownBefore? sid).map (lkiEventObjectAsGameObject ·)
-            let causeObj? := obj.triggerCauseId.bind fun cid =>
-              (g.findObject? cid).orElse fun _ =>
-                (g.lastKnownBefore? cid).map (lkiEventObjectAsGameObject ·)
-            !g.evalTriggerCond entry.controller srcObj? causeObj? cond (matchCtx? := some mc)
-              (causeController := obj.triggerCauseController)
-          | _ => false
-        if dtFizzles then
-          let g := g.withResolvingContext ctxSrc entry.controller fun g =>
-            let g := g.record (GameEvent.removedOnResolution g.turnNumber (g.snapshot obj))
-            let g := entry.targets.foldl (fun (g : Game) (tg : Target) => g.illegalAbilityTarget tg) g
-            g.logMsg s!"{g.name obj} doesn't resolve because all its targets are illegal (CR 608.2b)"
-          g.ceaseToExist obj.id (cause := some (.gameRule .abilityFinishedResolving))
-        else if dtInterveningFails then
-          let g := g.withResolvingContext ctxSrc entry.controller fun g =>
-            let g := g.record (GameEvent.removedOnResolution g.turnNumber (g.snapshot obj))
-            g.logMsg "The intervening condition is no longer true. The ability doesn't resolve."
-          g.ceaseToExist obj.id (cause := some (.gameRule .abilityFinishedResolving))
-        else
-          let snap := g.snapshot obj
-          runWithResolutionFrame g {
-            resolvingContext := some (ctxSrc, entry.controller)
-            resolvingAbility := some obj.id
-            resolvingSkippedSlots := entry.skippedOptionalSlots
-            resolvingModes := resolvingModes?
-            stepEnv := entry.delayedStepEnv
-            triggerLkiObjects := entry.triggerLkiObjects
-            resolutionFinish := some (.ability obj.id snap entry.controller obj.sourceId) } fun g =>
-              g.withBatch (some dtCause) (fun g =>
-                g.resolveDelayedTrigger entry.controller dtKind dtCause obj.triggerCauseId obj.sourceId
-                  entry.targets entry.delayedStepEnv entry.triggerLkiObjects)
+        resolveTopDelayedTrigger g drain entry obj ctxSrc resolvingModes? dtKind dtCause
       else if let some e0 := obj.abilityEffect then
-        let e := g.expandEachOpponentEffect entry.controller e0 (some obj.id) (sourceId := obj.sourceId)
-        let runAbilityBody (g : Game) : Game :=
-          let chosenX :=
-            (g.chosenXOf? obj.id).orElse (fun _ => obj.sourceId.bind g.chosenXOf?)
-          let trigModes := g.triggerModesOf obj
-          if !entry.extraModes.isEmpty && !trigModes.isEmpty then
-            let modeEffects :=
-              ((entry.chosenMode.toArray ++ entry.extraModes).qsort (· < ·)).filterMap fun i =>
-                trigModes[i]?
-            g.runSpellModesAndEmpower entry.controller modeEffects entry.targets
-              false false false chosenX obj.sourceId entry.skippedOptionalSlots
-              entry.lastKnownPower entry.lastKnownToughness
-          else
-            g.applyUnifiedAbility entry.controller e entry.targets obj.sourceId
-              entry.lastKnownPower chosenX (lastKnownToughness := entry.lastKnownToughness)
-        match obj.triggeredAbility with
-        | some t =>
-          if g.abilityTargetsAllIllegal entry.controller obj (some e) (some t) entry.targets
-              entry.skippedOptionalSlots then
-            let g := g.withResolvingContext ctxSrc entry.controller fun g =>
-              let g := g.record (GameEvent.removedOnResolution g.turnNumber (g.snapshot obj))
-              let g := entry.targets.foldl (fun (g : Game) (tg : Target) => g.illegalAbilityTarget tg) g
-              g.logMsg s!"{g.name obj} doesn't resolve because all its targets are illegal (CR 608.2b)"
-            g.ceaseToExist obj.id (cause := some (.gameRule .abilityFinishedResolving))
-          else if !obj.isReflexive &&
-              !g.triggerInterveningHolds entry.controller t obj.sourceId
-                entry.targets entry.lastKnownPower obj.triggerCauseId obj.triggerCauseStatus then
-            let g := g.withResolvingContext ctxSrc entry.controller fun g =>
-              let g := g.record (GameEvent.removedOnResolution g.turnNumber (g.snapshot obj))
-              g.logMsg "The intervening condition is no longer true. The ability doesn't resolve."
-            g.ceaseToExist obj.id (cause := some (.gameRule .abilityFinishedResolving))
-          else
-            let snap := g.snapshot obj
-            runWithResolutionFrame g {
-              resolvingContext := some (ctxSrc, entry.controller)
-              resolvingAbility := some obj.id
-              resolvingDivision := entry.dividedDamage
-              resolvingSkippedSlots := entry.skippedOptionalSlots
-              resolvingModes := resolvingModes?
-              stepEnv := entry.delayedStepEnv
-              triggerLkiObjects := entry.triggerLkiObjects
-              resolutionFinish := some (.ability obj.id snap entry.controller obj.sourceId) } runAbilityBody
-        | none =>
-          if g.abilityTargetsAllIllegal entry.controller obj (some e) none entry.targets
-              entry.skippedOptionalSlots then
-            let g := g.withResolvingContext ctxSrc entry.controller fun g =>
-              let g := g.record (GameEvent.removedOnResolution g.turnNumber (g.snapshot obj))
-              let g := entry.targets.foldl (fun (g : Game) (tg : Target) => g.illegalAbilityTarget tg) g
-              g.logMsg s!"{g.name obj} doesn't resolve because all its targets are illegal (CR 608.2b)"
-            g.ceaseToExist obj.id (cause := some (.gameRule .abilityFinishedResolving))
-          else
-            let snap := g.snapshot obj
-            runWithResolutionFrame g {
-              resolvingContext := some (ctxSrc, entry.controller)
-              resolvingAbility := some obj.id
-              resolvingDivision := entry.dividedDamage
-              resolvingSkippedSlots := entry.skippedOptionalSlots
-              resolvingModes := resolvingModes?
-              stepEnv := entry.delayedStepEnv
-              triggerLkiObjects := entry.triggerLkiObjects
-              resolutionFinish := some (.ability obj.id snap entry.controller obj.sourceId) } runAbilityBody
+        resolveTopAbilityEffect g drain entry obj ctxSrc resolvingModes? e0
       else if let some t := obj.triggeredAbility then
-        if g.abilityTargetsAllIllegal entry.controller obj none (some t) entry.targets
-            entry.skippedOptionalSlots then
-          let g := g.withResolvingContext ctxSrc entry.controller fun g =>
-            let g := g.record (GameEvent.removedOnResolution g.turnNumber (g.snapshot obj))
-            let g := entry.targets.foldl (fun (g : Game) (tg : Target) => g.illegalAbilityTarget tg) g
-            g.logMsg s!"{g.name obj} doesn't resolve because all its targets are illegal (CR 608.2b)"
-          g.ceaseToExist obj.id (cause := some (.gameRule .abilityFinishedResolving))
-        else if !obj.isReflexive &&
-            !g.triggerInterveningHolds entry.controller t obj.sourceId
-              entry.targets entry.lastKnownPower obj.triggerCauseId obj.triggerCauseStatus then
-          let g := g.withResolvingContext ctxSrc entry.controller fun g =>
-            let g := g.record (GameEvent.removedOnResolution g.turnNumber (g.snapshot obj))
-            g.logMsg "The intervening condition is no longer true. The ability doesn't resolve."
-          g.ceaseToExist obj.id (cause := some (.gameRule .abilityFinishedResolving))
-        else
-          let sagaChapter := t.chapterNumbers?.bind (·[0]?)
-          let snap := g.snapshot obj
-          let srcName := (g.name obj).replace "'s ability" ""
-          runWithResolutionFrame g {
-            resolvingContext := some (ctxSrc, entry.controller)
-            resolvingAbility := some obj.id
-            resolvingDivision := entry.dividedDamage
-            resolvingSkippedSlots := entry.skippedOptionalSlots
-            resolvingModes := resolvingModes?
-            stepEnv := entry.delayedStepEnv
-            triggerLkiObjects := entry.triggerLkiObjects
-            resolutionFinish := some (.ability obj.id snap entry.controller obj.sourceId sagaChapter) } fun g =>
-              g.applyTriggeredAbility entry.controller t obj.sourceId
-                entry.targets entry.dividedDamage entry.lastKnownPower entry.lastKnownToughness srcName
+        resolveTopTriggeredAbility g drain entry obj ctxSrc resolvingModes? t
       else
-        -- CR 608.2b / 608.3b: an instant, sorcery, or targeted Aura spell whose
-        -- targets are all illegal doesn't resolve, so none of its effects happen
-        -- (rulings 734 / 749). Each target is checked against its own non-skipped slot.
-        let kicked := g.wasKicked obj.id
-        let fromGy := g.castFromGraveyard obj.id
-        let giftTo := g.giftPromisedTo? obj.id
-        let chosenX := g.chosenXOf? obj.id
-        let auraTargetsAllIllegal :=
-          g.isAura obj && !entry.targets.isEmpty &&
-            !entry.targets.any fun
-              | Target.permanent tid =>
-                match g.findObject? tid with
-                | some host =>
-                  let effCtrl := (g.controllerOf obj).getD entry.controller
-                  let auraAsPerm := { obj with controller := some effCtrl }
-                  host.isOnBattlefield &&
-                    g.canBeTargetedBy entry.controller host (some obj.id) &&
-                    g.auraObjCanEnchant host auraAsPerm
-                | none => false
-              | Target.card tid =>
-                match g.findObject? tid with
-                | some host =>
-                  let effCtrl := (g.controllerOf obj).getD entry.controller
-                  let auraAsPerm := { obj with controller := some effCtrl }
-                  g.auraObjCanEnchant host auraAsPerm
-                | none => false
-              | Target.player pid =>
-                let effCtrl := (g.controllerOf obj).getD entry.controller
-                let auraAsPerm := { obj with controller := some effCtrl }
-                g.playerCanBeTargetedBy entry.controller pid (some obj.id) &&
-                  g.auraObjCanEnchantPlayer pid auraAsPerm
-        let allTargetsIllegal :=
-          auraTargetsAllIllegal ||
-            (g.isInstantOrSorcery obj && !entry.targets.isEmpty &&
-              match g.spellEffectOf obj entry.chosenMode entry.extraModes (kicked := kicked) with
-              | some e =>
-                let activeSpec := g.pruneInactiveOnlyIfSpec entry.controller e.effectiveTargetSpec
-                  (some obj.id) (some obj.id)
-                g.targetsAllIllegalForSpec entry.controller activeSpec entry.targets
-                  (skippedOptionalSlots := entry.skippedOptionalSlots)
-                  (sourceId := some obj.id)
-                  (stackSelfId := some obj.id)
-              | none => false)
-        if allTargetsIllegal then
-          let finishCause :=
-            some (EventCause.gameRule
-              (if auraTargetsAllIllegal then .permanentSpellResolved
-               else .instantOrSorceryFinishedResolving))
-          let g := g.record (GameEvent.removedOnResolution g.turnNumber (g.snapshot obj)
-            (cause := finishCause))
-          let g := entry.targets.foldl (fun g t => g.illegalAbilityTarget t) g
-          let g := g.logMsg
-            s!"{g.name obj} doesn't resolve because all its targets are illegal (CR 608.2b)"
-          -- CR 702.34a: only a spell actually cast via Flashback is exiled.
-          let hasFlashback := g.castViaFlashback obj
-          if obj.isCopy then
-            let copyMsg :=
-              if auraTargetsAllIllegal then
-                s!"{g.name obj} ceases to exist (illegal Aura target, CR 704.5e)"
-              else
-                s!"The copy of {g.name obj} ceases to exist (CR 704.5e)"
-            (g.ceaseToExist obj.id (cause := some (.stateBased .copyOutsideStackOrBf))).logMsg copyMsg
-          else if hasFlashback then
-            let msg := s!"{g.name obj} is exiled (flashback)"
-            let (g, _) := g.move obj.id .exile none (cause := finishCause)
-            if let .chooseReplacement .. := g.pending then
-              g.chainWork (.finishPostStep (.logExiledIfInExile obj.id msg))
-            else if (g.followMovedToZone? obj.id (· == .exile)).isSome then
-              g.logMsg msg
-            else g
-          else if auraTargetsAllIllegal then
-            g.moveToOwnerGraveyard obj s!"{g.name obj} goes to the graveyard (illegal Aura target)"
-              (cause := finishCause)
-          else
-            -- An Adventure that doesn't resolve isn't exiled (ruling 5).
-            let permName := (obj.adventurerCard.map (·.name)).getD (g.name obj)
-            g.moveToOwnerGraveyard obj s!"{permName} goes to the graveyard"
-              (cause := finishCause)
-        else
-          let snap := g.snapshot obj
-          let chosenSpellModes : Array Nat :=
-            if entry.extraModes.isEmpty then entry.chosenMode.toArray
-            else (entry.chosenMode.toArray ++ entry.extraModes).qsort (· < ·)
-          let isOverloaded := entry.overloaded || GameEvent.castOverloaded g.events obj.id
-          let overloadRewriteEffect (eff : Effect) : Effect :=
-            if !isOverloaded || eff.targets.slots.isEmpty then eff
-            else
-              let slotObjExpr (idx : Nat) : Option ObjectExpr :=
-                match eff.targets.slots[idx]? with
-                | some slot =>
-                  match slot.domain with
-                  | .object zs pred => some (.inZones zs pred)
-                  | _ => none
-                | none => none
-              let tr : AstTransform := {
-                expr := {
-                  onObjectExpr := fun oe =>
-                    match oe with
-                    | .target i => (slotObjExpr i).getD oe
-                    | .allTargets =>
-                      let exprs := (List.range eff.targets.slots.size).toArray.filterMap slotObjExpr
-                      match exprs.toList with
-                      | [e] => e
-                      | _ :: _ => .union exprs
-                      | [] => oe
-                    | other => other
-                }
-              }
-              { eff with targets := .none, body := tr.mapInstruction eff.body }
-          let rawModeEffects : Array Effect :=
-            if entry.extraModes.isEmpty then
-              (g.spellEffectOf obj entry.chosenMode entry.extraModes (kicked := kicked)).toArray
-            else
-              let evalModes := g.evalSpellModes entry.controller obj
-              ((entry.chosenMode.toArray ++ entry.extraModes).qsort (· < ·)).filterMap (evalModes[·]?)
-          let modeEffects : Array Effect :=
-            if isOverloaded then rawModeEffects.map overloadRewriteEffect else rawModeEffects
-          runWithResolutionFrame g {
-            resolvingContext := some (ctxSrc, entry.controller)
-            resolvingSpell := some obj.id
-            resolvingModes := if chosenSpellModes.isEmpty then none else some chosenSpellModes
-            resolvingSkippedSlots := entry.skippedOptionalSlots
-            resolvingDivision := entry.dividedDamage
-            resolutionFinish := some (.spell entry snap fromGy) } fun g =>
-              -- CR 702.131a: Ascend on a resolving instant or sorcery spell is a spell ability.
-              let g :=
-                if g.isInstantOrSorcery obj && g.hasAscend obj then
-                  g.grantDesignationIfNeeded entry.controller (·.citysBlessing)
-                    (fun g p => g.permanentCount p ≥ 10) .citysBlessing "has the city's blessing"
-                else g
-              let g :=
-                match giftTo, g.isInstantOrSorcery obj with
-                | some to, true => g.givePromisedGift to
-                | _, _ => g
-              -- Several chosen modes resolve in printed order, each with the targets
-              -- announced for its own instances of “target” (CR 700.2 / 608.2c).
-              if g.pending != .none || g.afterRandom != .none then
-                if !modeEffects.isEmpty then
-                  g.chainWork
-                    (.continueSpellModes entry.controller modeEffects entry.targets
-                      fromGy kicked giftTo.isSome chosenX (some obj.id)
-                      entry.skippedOptionalSlots entry.lastKnownPower entry.lastKnownToughness)
-                else g
-              else
-                g.runSpellModesAndEmpower entry.controller modeEffects entry.targets
-                  fromGy kicked giftTo.isSome chosenX (some obj.id)
-                  entry.skippedOptionalSlots entry.lastKnownPower entry.lastKnownToughness
+        resolveTopSpell g drain entry obj ctxSrc
 
 end Game
 end Mtg.Engine

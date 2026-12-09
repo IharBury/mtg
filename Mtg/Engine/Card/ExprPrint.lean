@@ -616,9 +616,8 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
   | .not inner => addObjectPredNotAtom ctx zones inner acc
   | _ => acc
 
-@[noinline] private partial def addObjectPredAtom (ctx : PrintCtx) (zones : ZoneSetSpec)
-    (typeIsHead hasCard hasSpell hasPermCard hasToken : Bool) (acc : PredPartAcc)
-    (a : ObjectPred) : PredPartAcc :=
+@[noinline] private partial def addObjectPredAtomRoleStatus (ctx : PrintCtx)
+    (acc : PredPartAcc) (a : ObjectPred) : PredPartAcc :=
   match a with
   | .otherThan .this =>
     { acc with preMods := acc.preMods ++ [if ctx.plural then "other" else "another"] }
@@ -649,6 +648,11 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
   | .isCopy false => { acc with thatClauses := acc.thatClauses ++ ["that isn't a copy"] }
   | .phasedOut true => { acc with thatClauses := acc.thatClauses ++ ["that's phased out"] }
   | .phasedOut false => acc
+  | _ => acc
+
+@[noinline] private partial def addObjectPredAtomColorTypeKind (ctx : PrintCtx)
+    (typeIsHead : Bool) (acc : PredPartAcc) (a : ObjectPred) : PredPartAcc :=
+  match a with
   | .hasColor (.literal c) => { acc with colorMods := acc.colorMods ++ [c.englishName] }
   | .hasColor .chosenOnSource | .hasColor (.fromStep _) =>
     { acc with thatClauses := acc.thatClauses ++ ["of the chosen color"] }
@@ -669,7 +673,19 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
   | .isKind .noAbilities => { acc with withClauses := acc.withClauses ++ ["no abilities"] }
   | .isKind .hasManaAbility => { acc with withClauses := acc.withClauses ++ ["mana abilities"] }
   | .isKind .ofChosenCardType => { acc with thatClauses := acc.thatClauses ++ ["of the chosen type"] }
-  | .isKind _ | .all _ => acc
+  | _ => acc
+
+@[noinline] private partial def addObjectPredAtom (ctx : PrintCtx) (zones : ZoneSetSpec)
+    (typeIsHead hasCard hasSpell hasPermCard hasToken : Bool) (acc : PredPartAcc)
+    (a : ObjectPred) : PredPartAcc :=
+  match a with
+  | .otherThan .. | .tapped .. | .combatRole .. | .isFaceDown ..
+  | .isToken .. | .isCommander | .isModified | .isCopy .. | .phasedOut .. =>
+    addObjectPredAtomRoleStatus ctx acc a
+  | .hasColor .. | .colorCount .. | .hasSupertype .. | .hasSubtype ..
+  | .hasType .. | .isKind .. =>
+    addObjectPredAtomColorTypeKind ctx typeIsHead acc a
+  | .all _ => acc
   | .any ps => addObjectPredAnyAtom ctx zones typeIsHead hasCard hasSpell hasPermCard hasToken a ps acc
   | _ => addObjectPredAtomTail ctx zones a acc
 

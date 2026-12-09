@@ -104,6 +104,31 @@ theorem foldCastContextPred_rel {α : Type} {f : ExprFold α} {R : α → α →
   | sneakPaid _ | beamMeUpPaid _ | evokePaid _ | castFrom _ _ _ | castDuringYourMainPhase _
   | hasXInManaCost _ | additionalCostPaid _ | beheld _ _ | castByYouFromOtherThanHand _ => exact h.refl _
 
+private theorem foldPlayerExprLeaf_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}
+    (h : f.Preserves R) (acc : α) (pe : PlayerExpr) :
+    R acc (f.foldPlayerExprLeaf acc pe) := by
+  cases pe <;> first | exact h.refl acc | exact h.onVar _ acc
+
+private theorem foldObjectPredLeaf_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}
+    (h : f.Preserves R) (acc : α) (op : ObjectPred) :
+    R acc (f.foldObjectPredLeaf acc op) := by
+  cases op with
+  | hasSubtype sr => exact foldSubtypeRef_rel h acc sr
+  | hasColor cr => exact foldColorRef_rel h acc cr
+  | statParity _ pr => exact foldParityRef_rel h acc pr
+  | sameAs r | otherThan r => exact foldObjectRef_rel h acc r
+  | _ => exact h.refl acc
+
+private theorem foldObjectExprLeaf_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}
+    (h : f.Preserves R) (acc : α) (oe : ObjectExpr) :
+    R acc (f.foldObjectExprLeaf acc oe) := by
+  cases oe <;> first | exact h.refl acc | exact h.onVar _ acc
+
+private theorem foldValueExprLeaf_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}
+    (h : f.Preserves R) (acc : α) (ve : ValueExpr) :
+    R acc (f.foldValueExprLeaf acc ve) := by
+  cases ve <;> first | exact h.refl acc | exact h.onVar _ acc
+
 mutual
 
 theorem foldPlayerFilter_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}
@@ -319,19 +344,16 @@ theorem foldValueExpr_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}
     R acc (f.foldValueExpr acc ve) := by
   unfold foldValueExpr
   apply step_if h.trans (h.onValueExpr ve acc)
-  match ve with
-  | .const _ | .chosenX | .eventAmount | .targetCount | .chosenNumberOnSource => exact h.refl _
-  | .stepMetric _ v => exact h.onVar v _
-  | .objectStat _ o | .objectBaseStat _ o | .counterCount _ o | .aggregate _ _ o | .basicLandTypeCount o
-  | .cardTypeCount o | .subtypeCount _ o | .colorCountAmong o | .manaSymbols _ o
-  | .manaSpent o _ | .castCount _ o | .maxSameNameCount o => exact foldObjectExpr_rel h _ o
-  | .playerMetric _ who => exact foldPlayerExpr_rel h _ who
-  | .maxControlled pf pred =>
-    exact step_if h.trans (foldPlayerFilter_rel h _ pf) (foldObjectPred_rel h _ pred)
-  | .countSacrificedThisTurn who pred _ =>
-    exact step_if h.trans (foldPlayerExpr_rel h _ who) (foldObjectPred_rel h _ pred)
-  | .binary _ a b =>
-    exact step_if h.trans (foldValueExpr_rel h _ a) (foldValueExpr_rel h _ b)
+  split
+  · rename_i o hso
+    have : sizeOf o < sizeOf ve := valueExprSingleObj?_sizeOf_lt hso
+    exact foldObjectExpr_rel h _ o
+  · split
+    · rename_i who _ _; exact foldPlayerExpr_rel h _ who
+    · rename_i pf pred _ _; exact step_if h.trans (foldPlayerFilter_rel h _ pf) (foldObjectPred_rel h _ pred)
+    · rename_i who pred _ _ _; exact step_if h.trans (foldPlayerExpr_rel h _ who) (foldObjectPred_rel h _ pred)
+    · rename_i a b _ _; exact step_if h.trans (foldValueExpr_rel h _ a) (foldValueExpr_rel h _ b)
+    · exact foldValueExprLeaf_rel h _ _
 termination_by sizeOf ve
 
 end
@@ -364,32 +386,39 @@ theorem foldEventHistoryPred_rel {α : Type} {f : ExprFold α} {R : α → α �
     exact step_if h.trans (foldPlayerFilter_rel h _ who) (foldEventPattern_rel h _ pat)
   | nthResolutionThisTurn _ | optionalOnceUnusedThisTurn | playerAttackedYouLastTurn => exact h.refl _
 
+private theorem foldConditionLeaf_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}
+    (h : f.Preserves R) (acc : α) (c : Condition) :
+    R acc (f.foldConditionLeaf acc c) := by
+  match c with
+  | .cmp _ a b => exact step_if h.trans (foldValueExpr_rel h acc a) (foldValueExpr_rel h _ b)
+  | .exists o | .allShare o _ => exact foldObjectExpr_rel h acc o
+  | .forAll o p => exact step_if h.trans (foldObjectExpr_rel h acc o) (foldObjectPred_rel h _ p)
+  | .playerPred w p => exact step_if h.trans (foldPlayerExpr_rel h acc w) (foldPlayerPred_rel h _ p)
+  | .castPred cp => exact foldCastContextPred_rel h acc cp
+  | .turnHistory hp => exact foldEventHistoryPred_rel h acc hp
+  | .stepSucceeded v => exact h.onVar v acc
+  | .duringStep _ | .duringPhase _ | .beforeFirstCombatAttackers
+  | .isYourTurn | .isNight | .all _ | .any _ | .not _ => exact h.refl acc
+
 theorem foldCondition_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (c : Condition) :
     R acc (f.foldCondition acc c) := by
   unfold foldCondition
   apply step_if h.trans (h.onCondition c acc)
-  match c with
-  | .cmp _ a b => exact step_if h.trans (foldValueExpr_rel h _ a) (foldValueExpr_rel h _ b)
-  | .exists o | .allShare o _ => exact foldObjectExpr_rel h _ o
-  | .forAll o p => exact step_if h.trans (foldObjectExpr_rel h _ o) (foldObjectPred_rel h _ p)
-  | .playerPred w p => exact step_if h.trans (foldPlayerExpr_rel h _ w) (foldPlayerPred_rel h _ p)
-  | .castPred cp => exact foldCastContextPred_rel h _ cp
-  | .turnHistory hp => exact foldEventHistoryPred_rel h _ hp
-  | .stepSucceeded v => exact h.onVar v _
-  | .duringStep _ | .duringPhase _ | .isYourTurn | .isNight
-  | .beforeFirstCombatAttackers => exact h.refl _
-  | .all cs =>
+  split
+  · rename_i cs
     exact f.foldArrayAttach_rel R h.refl h.trans cs _ _ (fun a c' hc' =>
       have : sizeOf c' < sizeOf (Condition.all cs) := by
         have := Array.sizeOf_lt_of_mem hc'; simp only [Condition.all.sizeOf_spec]; omega
       foldCondition_rel h a c')
-  | .any cs =>
+  · rename_i cs
     exact f.foldArrayAttach_rel R h.refl h.trans cs _ _ (fun a c' hc' =>
       have : sizeOf c' < sizeOf (Condition.any cs) := by
         have := Array.sizeOf_lt_of_mem hc'; simp only [Condition.any.sizeOf_spec]; omega
       foldCondition_rel h a c')
-  | .not inner => exact foldCondition_rel h _ inner
+  · rename_i inner
+    exact foldCondition_rel h _ inner
+  · exact foldConditionLeaf_rel h _ _
 termination_by sizeOf c
 
 theorem foldDurationExpr_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}

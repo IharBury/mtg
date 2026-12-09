@@ -303,15 +303,7 @@ private def parseFilterPairList? (raw : String) : Option (Array ManaType) := Id.
     | none => return none
   if uniq.size == 2 then return some uniq else return none
 
-/-- Parse the object phrase following `"Add "` into a declarative `ManaSpec`
-(CR 106.1 / 106.7 / 605). -/
-def parseManaSpec (raw : String) (cardName : String := "") : Option ManaSpec := Id.run do
-  let raw := replaceCardNameOutsideQuotes raw cardName "this creature"
-  let s := stripTrailingPeriod (cleanClause raw)
-  if s.isEmpty then return none
-  let sl := LowerSlice.of s
-  let lowS := sl.low
-
+@[noinline] private def parseManaSpecDynamic? (s : String) (sl : LowerSlice) : Option ManaSpec := Id.run do
   if let some pair := parseFilterPairList? s then
     return some (.combination (.explicit pair) (.const 2))
 
@@ -348,7 +340,10 @@ def parseManaSpec (raw : String) (cardName : String := "") : Option ManaSpec := 
       if let some ts := parseManaTypeSeq? symStr then
         if let some v := parseValueExpr valStr then
           return some (.sequence (ts.map fun t => (t, v)))
+  return none
 
+@[noinline] private def parseManaSpecAmong? (sl : LowerSlice) : Option ManaSpec := Id.run do
+  let lowS := sl.low
   if let some tail := sl.dropPrefixLow? "one mana of any color that " then
     if let some landsStr := dropSuffixCI? tail " could produce" then
       let landsLow := lower landsStr
@@ -390,7 +385,10 @@ def parseManaSpec (raw : String) (cardName : String := "") : Option ManaSpec := 
       return some (.colorAmong (.colorsAmong (.linkedExile .this)) false)
     if let some objs := parseObjectExpr? objsStr then
       return some (.colorAmong (.colorsAmong objs) false)
+  return none
 
+@[noinline] private def parseManaSpecPaletteAndFixed? (s : String) (sl : LowerSlice) : Option ManaSpec := Id.run do
+  let lowS := sl.low
   if lowS == "one mana of the chosen color" then
     return some (.oneOf .chosenColorOnSource (.const 1))
   if lowS == "one mana of this artifact's last noted type" ||
@@ -445,6 +443,18 @@ def parseManaSpec (raw : String) (cardName : String := "") : Option ManaSpec := 
     return some (.fixed ts)
 
   return none
+
+/-- Parse the object phrase following `"Add "` into a declarative `ManaSpec`
+(CR 106.1 / 106.7 / 605). -/
+def parseManaSpec (raw : String) (cardName : String := "") : Option ManaSpec :=
+  let raw := replaceCardNameOutsideQuotes raw cardName "this creature"
+  let s := stripTrailingPeriod (cleanClause raw)
+  if s.isEmpty then none
+  else
+    let sl := LowerSlice.of s
+    (parseManaSpecDynamic? s sl).orElse fun _ =>
+    (parseManaSpecAmong? sl).orElse fun _ =>
+      parseManaSpecPaletteAndFixed? s sl
 
 private def splitManaSentences (raw : String) : Array String :=
   ((stripReminderText raw).splitOn ".").map (fun p => p.trimAscii.copy)

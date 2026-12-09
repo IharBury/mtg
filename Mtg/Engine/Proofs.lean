@@ -10,8 +10,13 @@ import Mtg.Engine.Proofs.CardAstTransform
 import Mtg.Engine.Proofs.CardAstTextChange
 import Mtg.Engine.Proofs.CardAstContracts
 import Mtg.Engine.Proofs.ParserText
-import Mtg.Engine.Proofs.StateIndexObjects
-import Mtg.Engine.Proofs.StateIndexEvents
+import Mtg.Engine.Proofs.StateIndexObjectsBase
+import Mtg.Engine.Proofs.StateIndexObjectsMutate
+import Mtg.Engine.Proofs.StateIndexObjectsRemove
+import Mtg.Engine.Proofs.StateIndexObjectsRebuild
+import Mtg.Engine.Proofs.StateIndexEventsBase
+import Mtg.Engine.Proofs.StateIndexEventsRecord
+import Mtg.Engine.Proofs.StateIndexEventsTruncate
 import Mtg.Engine.Proofs.StateIndex
 import Mtg.Engine.Proofs.ReducersReplay
 import Mtg.Engine.Proofs.LayersLayer13
@@ -26,9 +31,15 @@ import Mtg.Engine.Proofs.ManaSolverFlowDemands
 import Mtg.Engine.Proofs.ManaSolverFlowSummary
 import Mtg.Engine.Proofs.ManaSolverFlow
 import Mtg.Engine.Proofs.ManaSolver
+import Mtg.Engine.Proofs.RulesCoreBase
+import Mtg.Engine.Proofs.RulesProposalRemap
 import Mtg.Engine.Proofs.RulesStartAlloc
-import Mtg.Engine.Proofs.RulesDecisionsCombat
+import Mtg.Engine.Proofs.RulesDecisions
+import Mtg.Engine.Proofs.RulesCombat
 import Mtg.Engine.Proofs.RulesTargetingInterp
+import Mtg.Engine.Proofs.RulesCoreBatchSba
+import Mtg.Engine.Proofs.RulesCoreTrampoline
+import Mtg.Engine.Proofs.RulesCoreActions
 import Mtg.Engine.Proofs.RulesCore
 
 /-!

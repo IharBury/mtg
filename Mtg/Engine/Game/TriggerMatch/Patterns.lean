@@ -173,73 +173,83 @@ structure BatchEventMask where
   hasStackResolve : Bool := false
   hasTriggered : Bool := false
 
+@[noinline] private def BatchEventMask.addZoneChange (m : BatchEventMask) :
+    ZoneEvent → BatchEventMask
+  | .created obj _ =>
+    if obj.zone == .battlefield && !obj.phasedOut then
+      { m with hasZoneEnter := true, hasCreate := true, hasZoneMove := true }
+    else m
+  | .moved before _ fromZ toZ verb _ _ _ =>
+    let isEnter := fromZ != .battlefield && toZ == .battlefield
+    let isLeave := fromZ == .battlefield && toZ != .battlefield && !before.phasedOut
+    let isSac := isLeave && verb == .sacrifice
+    let isDraw := match fromZ, toZ, verb with | .library _, .hand _, .draw _ _ => true | _, _, _ => false
+    let isDisc := match fromZ, verb with | .hand p, .discard => toZ != .hand p | _, _ => false
+    let isCtr := fromZ == .stack && verb == .counter
+    let isPlayLand := isEnter && verb == .playLand
+    { m with
+      hasZoneMove := true
+      hasZoneEnter := m.hasZoneEnter || isEnter
+      hasZoneLeave := m.hasZoneLeave || isLeave
+      hasSacrifice := m.hasSacrifice || isSac
+      hasDraw := m.hasDraw || isDraw
+      hasDiscard := m.hasDiscard || isDisc
+      hasCountered := m.hasCountered || isCtr
+      hasPlayLand := m.hasPlayLand || isPlayLand }
+  | .ceasedToExist snap =>
+    if snap.zone == .battlefield && !snap.phasedOut then
+      { m with hasZoneLeave := true, hasZoneMove := true }
+    else m
+
+@[noinline] private def BatchEventMask.addPermanentChange (m : BatchEventMask) :
+    PermanentEvent → BatchEventMask
+  | .tapped _ _ => { m with hasTap := true }
+  | .untapped _ => { m with hasUntap := true }
+  | .exerted _ _ => { m with hasExert := true }
+  | .connived _ _ => { m with hasConnive := true }
+  | .phasedOut _ _ => { m with hasPhaseOut := true }
+  | .unattached _ _ => { m with hasUnattach := true }
+  | .counters .. => { m with hasCounters := true }
+  | _ => m
+
+@[noinline] private def BatchEventMask.addRuleChange (m : BatchEventMask) :
+    RulesEvent → BatchEventMask
+  | .zone z => m.addZoneChange z
+  | .permanent p => m.addPermanentChange p
+  | .combat (.attackersDeclared _ _) => { m with hasAttack := true }
+  | .combat (.remainedUnblocked _) => { m with hasRemainedUnblocked := true }
+  | .combat (.blockersDeclared _ _) => { m with hasBlock := true }
+  | .combat (.becameBlocked _ _) => { m with hasBecameBlocked := true }
+  | .combat _ => m
+  | .damage (.dealt _) => { m with hasDamage := true }
+  | .damage _ => m
+  | .life (.gained _ _) => { m with hasLifeGain := true }
+  | .life (.lost _ _ _ _) => { m with hasLifeLoss := true }
+  | .cast (.spellCast _ _ _) => { m with hasCast := true, hasTarget := true }
+  | .cast (.abilityActivated _ _ _ _) => { m with hasActivate := true, hasTarget := true }
+  | .cast (.targeted _ _ _ _) => { m with hasTarget := true }
+  | .cast _ => m
+  | .player (.lost _ _) => { m with hasPlayerLost := true, hasPlayerAction := true }
+  | .player (.scried ..) | .player (.surveilled ..) | .player (.proliferated ..)
+  | .player (.ringTempted ..) | .player (.manaAdded ..) | .player (.facedDilemma ..)
+  | .player (.randomAction ..) => { m with hasPlayerAction := true }
+  | .player _ => m
+  | .turn (.stepBegan _ _) => { m with hasStep := true }
+  | .turn _ => m
+  | .stackObject (.resolved ..) => { m with hasStackResolve := true }
+  | .stackObject (.copied ..) => { m with hasCopySpell := true }
+  | .stackObject _ => m
+  | .triggerQueue (.triggered ..) => { m with hasTriggered := true }
+  | .triggerQueue _ => m
+  | .continuousEffect _ | .delayedTrigger _ => m
+
 def BatchEventMask.ofBatch (batch : Array GameEvent) (hasControlLost : Bool) :
     BatchEventMask :=
   batch.foldl (fun m e =>
     let m := if !e.countersPutInEvent.isEmpty then { m with hasCounters := true } else m
     match e.change with
     | .engine _ => m
-    | .rules r =>
-      match r with
-      | .zone (.created obj _) =>
-        if obj.zone == .battlefield && !obj.phasedOut then
-          { m with hasZoneEnter := true, hasCreate := true, hasZoneMove := true }
-        else m
-      | .zone (.moved before _ fromZ toZ verb _ _ _) =>
-        let isEnter := fromZ != .battlefield && toZ == .battlefield
-        let isLeave := fromZ == .battlefield && toZ != .battlefield && !before.phasedOut
-        let isSac := isLeave && verb == .sacrifice
-        let isDraw := match fromZ, toZ, verb with | .library _, .hand _, .draw _ _ => true | _, _, _ => false
-        let isDisc := match fromZ, verb with | .hand p, .discard => toZ != .hand p | _, _ => false
-        let isCtr := fromZ == .stack && verb == .counter
-        let isPlayLand := isEnter && verb == .playLand
-        { m with
-          hasZoneMove := true
-          hasZoneEnter := m.hasZoneEnter || isEnter
-          hasZoneLeave := m.hasZoneLeave || isLeave
-          hasSacrifice := m.hasSacrifice || isSac
-          hasDraw := m.hasDraw || isDraw
-          hasDiscard := m.hasDiscard || isDisc
-          hasCountered := m.hasCountered || isCtr
-          hasPlayLand := m.hasPlayLand || isPlayLand }
-      | .zone (.ceasedToExist snap) =>
-        if snap.zone == .battlefield && !snap.phasedOut then
-          { m with hasZoneLeave := true, hasZoneMove := true }
-        else m
-      | .permanent (.tapped _ _) => { m with hasTap := true }
-      | .permanent (.untapped _) => { m with hasUntap := true }
-      | .permanent (.exerted _ _) => { m with hasExert := true }
-      | .permanent (.connived _ _) => { m with hasConnive := true }
-      | .permanent (.phasedOut _ _) => { m with hasPhaseOut := true }
-      | .permanent (.unattached _ _) => { m with hasUnattach := true }
-      | .permanent (.counters ..) => { m with hasCounters := true }
-      | .permanent _ => m
-      | .combat (.attackersDeclared _ _) => { m with hasAttack := true }
-      | .combat (.remainedUnblocked _) => { m with hasRemainedUnblocked := true }
-      | .combat (.blockersDeclared _ _) => { m with hasBlock := true }
-      | .combat (.becameBlocked _ _) => { m with hasBecameBlocked := true }
-      | .combat _ => m
-      | .damage (.dealt _) => { m with hasDamage := true }
-      | .damage _ => m
-      | .life (.gained _ _) => { m with hasLifeGain := true }
-      | .life (.lost _ _ _ _) => { m with hasLifeLoss := true }
-      | .cast (.spellCast _ _ _) => { m with hasCast := true, hasTarget := true }
-      | .cast (.abilityActivated _ _ _ _) => { m with hasActivate := true, hasTarget := true }
-      | .cast (.targeted _ _ _ _) => { m with hasTarget := true }
-      | .cast _ => m
-      | .player (.lost _ _) => { m with hasPlayerLost := true, hasPlayerAction := true }
-      | .player (.scried ..) | .player (.surveilled ..) | .player (.proliferated ..)
-      | .player (.ringTempted ..) | .player (.manaAdded ..) | .player (.facedDilemma ..)
-      | .player (.randomAction ..) => { m with hasPlayerAction := true }
-      | .player _ => m
-      | .turn (.stepBegan _ _) => { m with hasStep := true }
-      | .turn _ => m
-      | .stackObject (.resolved ..) => { m with hasStackResolve := true }
-      | .stackObject (.copied ..) => { m with hasCopySpell := true }
-      | .stackObject _ => m
-      | .triggerQueue (.triggered ..) => { m with hasTriggered := true }
-      | .triggerQueue _ => m
-      | .continuousEffect _ | .delayedTrigger _ => m)
+    | .rules r => m.addRuleChange r)
     { hasControlLost := hasControlLost }
 
 def patternCouldMatchMask (m : BatchEventMask) : TriggerPattern → Bool
@@ -460,6 +470,212 @@ private def eventCausedBySpellOrAbilityOf (board : Game) (src : GameObject) (src
     board.matchTriggerPlayerFilter src srcCtrl pf ctrl (matchCtx? := matchCtx?)
   | _ => false
 
+@[noinline] private def matchZoneChangeOne (pre : GameSnapshot) (post : Game)
+    (board : Game) (src : GameObject) (srcCtrl : PlayerId) (grouping : BatchGrouping)
+    (pat : TriggerPattern) (subj : ObjectPred) (fromZ toZ : ZoneEndpointSpec)
+    (verb? : Option ZoneVerb) (actor? : Option PlayerFilter) (causedBy? : Option PlayerFilter)
+    (matchCtx? : Option TriggerMatchCtx) (eIdx : Nat) (e : GameEvent) :
+    Option TriggerMatchPayload :=
+  match e.change with
+  | .rules (.zone (.created obj ctrl)) =>
+    if obj.zone == .battlefield && !obj.phasedOut && !post.eventSuppressedByKarn e then
+      let enterCtrl := obj.controller.getD ctrl
+      let zOk :=
+        zoneEndpointMatches board src srcCtrl fromZ (.outside ctrl) matchCtx? &&
+          zoneEndpointMatches board src srcCtrl toZ .battlefield matchCtx?
+      let verbOk := verb?.isNone
+      let actorOk := actor?.all (board.matchTriggerPlayerFilter src srcCtrl · ctrl (matchCtx? := matchCtx?))
+      let causeOk := causedBy?.all (eventCausedBySpellOrAbilityOf board src srcCtrl e · matchCtx?)
+      if zOk && verbOk && actorOk && causeOk then
+        let entered := findTriggerEventObj board { obj with controller := some enterCtrl }
+        if board.evalTriggerPred src srcCtrl entered subj (matchCtx? := matchCtx?) then
+          let ids := if grouping == .oncePerBatch || grouping == .perPlayerInBatch then #[entered.id] else #[]
+          some {
+            eventIdx := eIdx, cause := some entered, causeIds := ids,
+            causeController := some enterCtrl,
+            groupPlayer? := some enterCtrl, groupSourceId? := some entered.id }
+        else none
+      else none
+    else none
+  | .rules (.zone (.moved before after evFrom evTo evVerb evActor _ _)) =>
+    let isEnter := evFrom != .battlefield && evTo == .battlefield
+    let isLeaveBf := evFrom == .battlefield && evTo != .battlefield
+    let suppressed := isEnter && (after.phasedOut || post.eventSuppressedByKarn e)
+    let phasedLeave := isLeaveBf && before.phasedOut
+    if !suppressed && !phasedLeave then
+      let zOk :=
+        zoneEndpointMatches board src srcCtrl fromZ evFrom matchCtx? &&
+          zoneEndpointMatches board src srcCtrl toZ evTo matchCtx?
+      let verbOk := verb?.all (· == evVerb)
+      let actorOk := actor?.all (fun pf => evActor.any (board.matchTriggerPlayerFilter src srcCtrl pf · (matchCtx? := matchCtx?)))
+      let causeOk := causedBy?.all (eventCausedBySpellOrAbilityOf board src srcCtrl e · matchCtx?)
+      if zOk && verbOk && actorOk && causeOk then
+        let subjObj :=
+          if pat.usesLookBack then findTriggerEventObj pre before
+          else if isEnter then findTriggerEventObj post after
+          else findTriggerEventObj board after
+        let subjCtrl :=
+          if pat.usesLookBack then
+            (before.controller.orElse (fun _ => pre.controllerOf subjObj)).getD before.owner
+          else
+            (after.controller.orElse (fun _ => board.controllerOf subjObj)).getD after.owner
+        if board.evalTriggerPred src srcCtrl subjObj subj (matchCtx? := matchCtx?) then
+          let lkp := if isLeaveBf then some (pre.snapshotPower subjObj) else none
+          let ids := if grouping == .oncePerBatch || grouping == .perPlayerInBatch then #[subjObj.id] else #[]
+          some {
+            eventIdx := eIdx, cause := some subjObj, causeIds := ids,
+            causeController := some subjCtrl,
+            lastKnownPower := lkp, groupPlayer? := some subjCtrl,
+            groupSourceId? := some subjObj.id }
+        else none
+      else none
+    else none
+  | .rules (.zone (.ceasedToExist snap)) =>
+    if verb?.isNone && actor?.isNone && snap.zone == .battlefield && !snap.phasedOut then
+      let zOk :=
+        zoneEndpointMatches board src srcCtrl fromZ .battlefield matchCtx? &&
+          zoneEndpointMatches board src srcCtrl toZ (.outside snap.owner) matchCtx?
+      let causeOk := causedBy?.all (eventCausedBySpellOrAbilityOf board src srcCtrl e · matchCtx?)
+      if zOk && causeOk then
+        let beforeObj := findTriggerEventObj pre snap
+        let ctrl := (snap.controller.orElse (fun _ => pre.controllerOf beforeObj)).getD snap.owner
+        if board.evalTriggerPred src srcCtrl beforeObj subj (matchCtx? := matchCtx?) then
+          let ids := if grouping == .oncePerBatch || grouping == .perPlayerInBatch then #[beforeObj.id] else #[]
+          some {
+            eventIdx := eIdx, cause := some beforeObj, causeIds := ids,
+            causeController := some ctrl,
+            lastKnownPower := some (pre.snapshotPower beforeObj),
+            groupPlayer? := some ctrl, groupSourceId? := some beforeObj.id }
+        else none
+      else none
+    else none
+  | _ => none
+
+@[noinline] private def matchCreateSacDrawOne (pre : GameSnapshot) (post : Game)
+    (src : GameObject) (srcCtrl : PlayerId) (pat : TriggerPattern) (limit : TriggerLimit)
+    (matchCtx? : Option TriggerMatchCtx) (eIdx : Nat) (e : GameEvent) :
+    Option TriggerMatchPayload :=
+  match pat, e.change with
+  | .createTokens who tokenPred, .rules (.zone (.created obj ctrl)) =>
+    if obj.zone == .battlefield && !obj.phasedOut && obj.token then
+      let enterCtrl := obj.controller.getD ctrl
+      let entered := findTriggerEventObj post { obj with controller := some enterCtrl }
+      -- CR 111.2 / 701.7a: `who` is the player who created the token (`ctrl`),
+      -- even if the token enters under another player's control (`enterCtrl`).
+      if post.matchTriggerPlayerFilter src srcCtrl who ctrl (matchCtx? := matchCtx?) &&
+          post.evalTriggerPred src srcCtrl entered tokenPred (matchCtx? := matchCtx?) then
+        some {
+          eventIdx := eIdx, cause := some entered, causeController := some ctrl,
+          groupPlayer? := some ctrl, groupSourceId? := some entered.id }
+      else none
+    else none
+  | .sacrifice who subj,
+      .rules (.zone (.moved before _ .battlefield toZ .sacrifice actor _ _)) =>
+    if toZ != .battlefield && !before.phasedOut then
+      let beforeObj := findTriggerEventObj pre before
+      let sacPlayer := actor.getD ((before.controller.orElse (fun _ => pre.controllerOf beforeObj)).getD before.owner)
+      if pre.matchTriggerPlayerFilter src srcCtrl who sacPlayer (matchCtx? := matchCtx?) &&
+          pre.evalTriggerPred src srcCtrl beforeObj subj (matchCtx? := matchCtx?) then
+        some {
+          eventIdx := eIdx, cause := some beforeObj, causeController := some sacPlayer,
+          lastKnownPower := some (pre.snapshotPower beforeObj),
+          groupPlayer? := some sacPlayer, groupSourceId? := some beforeObj.id }
+      else none
+    else none
+  | .drawCard who exceptFirstDrawStep nth?,
+      .rules (.zone (.moved _ _ (.library libP) (.hand handP) (.draw drawIdx inDrawStep) _ _ _)) =>
+    if libP == handP && (post.findPlayer? handP).any (·.keptOpeningHand) &&
+        post.matchTriggerPlayerFilter src srcCtrl who handP (matchCtx? := matchCtx?) &&
+        (!exceptFirstDrawStep || !(inDrawStep && drawIdx == 1)) then
+      let nthOk :=
+        (match nth? with
+         | some n => drawIdx == n
+         | none => true) &&
+        (match limit with
+         | .nthEachTurn n => drawIdx == n
+         | _ => true)
+      if nthOk then
+        some { eventIdx := eIdx, causeController := some handP, groupPlayer? := some handP }
+      else none
+    else none
+  | _, _ => none
+
+@[noinline] private def matchDiscardCounterPlayChampOne (pre : GameSnapshot) (post : Game)
+    (src : GameObject) (srcCtrl : PlayerId) (grouping : BatchGrouping) (pat : TriggerPattern)
+    (matchCtx? : Option TriggerMatchCtx) (eIdx : Nat) (e : GameEvent) :
+    Option TriggerMatchPayload :=
+  match pat, e.change with
+  | .discard who cardPred mustBeCycle,
+      .rules (.zone (.moved _ after (.hand handP) toZ .discard _ _ _)) =>
+    if toZ != .hand handP && post.matchTriggerPlayerFilter src srcCtrl who handP (matchCtx? := matchCtx?) then
+      let cycleOk :=
+        !mustBeCycle ||
+          (match e.cause? with | some (.costPayment .cycle _ _) => true | _ => false)
+      if cycleOk then
+        let afterObj := findTriggerEventObj post after
+        if post.evalTriggerPred src srcCtrl afterObj cardPred (matchCtx? := matchCtx?) then
+          let lkp :=
+            if mustBeCycle then
+              ((post.proposedSpell.bind (fun prop => post.chosenXOf? prop.spellId)).orElse
+                (fun _ => post.chosenXOf? afterObj.id)).map Int.ofNat
+            else none
+          let isBatchDiscard :=
+            !mustBeCycle && (grouping == .perPlayerInBatch || grouping == .oncePerBatch)
+          some {
+            eventIdx := eIdx,
+            cause := if isBatchDiscard then none else some afterObj,
+            causeController := if isBatchDiscard then none else some handP,
+            lastKnownPower := lkp, groupPlayer? := some handP,
+            groupSourceId? := some afterObj.id }
+        else none
+      else none
+    else none
+  | .spellCountered spellPred,
+      .rules (.zone (.moved before _ .stack toZ .counter _ _ _)) =>
+    if toZ != .stack then
+      let beforeObj := findTriggerEventObj pre before
+      if pre.evalTriggerPred src srcCtrl beforeObj spellPred (matchCtx? := matchCtx?) then
+        some {
+          eventIdx := eIdx, cause := some beforeObj,
+          causeController := before.controller.orElse (fun _ => pre.controllerOf beforeObj),
+          groupSourceId? := some beforeObj.id }
+      else none
+    else none
+  | .playLand who landPred,
+      .rules (.zone (.moved _ after fromZ .battlefield .playLand actor? _ _)) =>
+    if fromZ != .battlefield && !after.phasedOut then
+      let entered := findTriggerEventObj post after
+      let actor := actor?.getD ((after.controller.orElse (fun _ => post.controllerOf entered)).getD after.owner)
+      if post.matchTriggerPlayerFilter src srcCtrl who actor (matchCtx? := matchCtx?) &&
+          post.evalTriggerPred src srcCtrl entered landPred (matchCtx? := matchCtx?) then
+        some {
+          eventIdx := eIdx, cause := some entered, causeController := some actor,
+          groupPlayer? := some actor, groupSourceId? := some entered.id }
+      else none
+    else none
+  | .championed subj byPred,
+      .rules (.zone (.moved before after .battlefield .exile .exile _ _ _)) =>
+    if !before.phasedOut then
+      let champSrc? : Option GameObject :=
+        e.cause?.bind EventCause.oneShotSourceId? |>.bind fun sid =>
+          (post.findObject? sid).filter fun cObj =>
+            cObj.isOnBattlefield &&
+              (post.currentKeywords cObj).any (fun | .champion _ => true | _ => false) &&
+              after.id.any (post.allLinkedExilesOf cObj.id).contains
+      if let some champSrc := champSrc? then
+        if post.evalTriggerPred src srcCtrl champSrc byPred (matchCtx? := matchCtx?) then
+          let beforeObj := findTriggerEventObj pre before
+          if pre.evalTriggerPred src srcCtrl beforeObj subj (matchCtx? := matchCtx?) then
+            some {
+              eventIdx := eIdx, cause := some beforeObj,
+              causeController := (before.controller.orElse (fun _ => pre.controllerOf beforeObj)),
+              groupSourceId? := some beforeObj.id }
+          else none
+        else none
+      else none
+    else none
+  | _, _ => none
+
 /-- Pattern family 1: zone changes, token creation, sacrifice, draw, discard/cycle,
 and spell countered (CR 603.6a/c / 603.10a,e / 701.6 / 701.9 / 701.21 / 702.29a). -/
 @[noinline] def matchZoneAndResourcePattern (pre : GameSnapshot) (post : Game)
@@ -470,167 +686,18 @@ and spell countered (CR 603.6a/c / 603.10a,e / 701.6 / 701.9 / 701.21 / 702.29a)
   let mut hits : Array TriggerMatchPayload := #[]
   for eIdx in [0:batch.size] do
     let some e := batch[eIdx]? | continue
-    match pat, e.change with
-    | .zoneChange subj fromZ toZ verb? actor? causedBy?, .rules (.zone (.created obj ctrl)) =>
-      if obj.zone == .battlefield && !obj.phasedOut && !post.eventSuppressedByKarn e then
-        let enterCtrl := obj.controller.getD ctrl
-        let zOk :=
-          zoneEndpointMatches board src srcCtrl fromZ (.outside ctrl) matchCtx? &&
-            zoneEndpointMatches board src srcCtrl toZ .battlefield matchCtx?
-        let verbOk := verb?.isNone
-        let actorOk := actor?.all (board.matchTriggerPlayerFilter src srcCtrl · ctrl (matchCtx? := matchCtx?))
-        let causeOk := causedBy?.all (eventCausedBySpellOrAbilityOf board src srcCtrl e · matchCtx?)
-        if zOk && verbOk && actorOk && causeOk then
-          let entered := findTriggerEventObj board { obj with controller := some enterCtrl }
-          if board.evalTriggerPred src srcCtrl entered subj (matchCtx? := matchCtx?) then
-            let ids := if grouping == .oncePerBatch || grouping == .perPlayerInBatch then #[entered.id] else #[]
-            hits := hits.push {
-              eventIdx := eIdx, cause := some entered, causeIds := ids,
-              causeController := some enterCtrl,
-              groupPlayer? := some enterCtrl, groupSourceId? := some entered.id }
-    | .zoneChange subj fromZ toZ verb? actor? causedBy?,
-        .rules (.zone (.moved before after evFrom evTo evVerb evActor _ _)) =>
-      let isEnter := evFrom != .battlefield && evTo == .battlefield
-      let isLeaveBf := evFrom == .battlefield && evTo != .battlefield
-      let suppressed := isEnter && (after.phasedOut || post.eventSuppressedByKarn e)
-      let phasedLeave := isLeaveBf && before.phasedOut
-      if !suppressed && !phasedLeave then
-        let zOk :=
-          zoneEndpointMatches board src srcCtrl fromZ evFrom matchCtx? &&
-            zoneEndpointMatches board src srcCtrl toZ evTo matchCtx?
-        let verbOk := verb?.all (· == evVerb)
-        let actorOk := actor?.all (fun pf => evActor.any (board.matchTriggerPlayerFilter src srcCtrl pf · (matchCtx? := matchCtx?)))
-        let causeOk := causedBy?.all (eventCausedBySpellOrAbilityOf board src srcCtrl e · matchCtx?)
-        if zOk && verbOk && actorOk && causeOk then
-          let subjObj :=
-            if pat.usesLookBack then findTriggerEventObj pre before
-            else if isEnter then findTriggerEventObj post after
-            else findTriggerEventObj board after
-          let subjCtrl :=
-            if pat.usesLookBack then
-              (before.controller.orElse (fun _ => pre.controllerOf subjObj)).getD before.owner
-            else
-              (after.controller.orElse (fun _ => board.controllerOf subjObj)).getD after.owner
-          if board.evalTriggerPred src srcCtrl subjObj subj (matchCtx? := matchCtx?) then
-            let lkp := if isLeaveBf then some (pre.snapshotPower subjObj) else none
-            let ids := if grouping == .oncePerBatch || grouping == .perPlayerInBatch then #[subjObj.id] else #[]
-            hits := hits.push {
-              eventIdx := eIdx, cause := some subjObj, causeIds := ids,
-              causeController := some subjCtrl,
-              lastKnownPower := lkp, groupPlayer? := some subjCtrl,
-              groupSourceId? := some subjObj.id }
-    | .zoneChange subj fromZ toZ none none causedBy?, .rules (.zone (.ceasedToExist snap)) =>
-      if snap.zone == .battlefield && !snap.phasedOut then
-        let zOk :=
-          zoneEndpointMatches board src srcCtrl fromZ .battlefield matchCtx? &&
-            zoneEndpointMatches board src srcCtrl toZ (.outside snap.owner) matchCtx?
-        let causeOk := causedBy?.all (eventCausedBySpellOrAbilityOf board src srcCtrl e · matchCtx?)
-        if zOk && causeOk then
-          let beforeObj := findTriggerEventObj pre snap
-          let ctrl := (snap.controller.orElse (fun _ => pre.controllerOf beforeObj)).getD snap.owner
-          if board.evalTriggerPred src srcCtrl beforeObj subj (matchCtx? := matchCtx?) then
-            let ids := if grouping == .oncePerBatch || grouping == .perPlayerInBatch then #[beforeObj.id] else #[]
-            hits := hits.push {
-              eventIdx := eIdx, cause := some beforeObj, causeIds := ids,
-              causeController := some ctrl,
-              lastKnownPower := some (pre.snapshotPower beforeObj),
-              groupPlayer? := some ctrl, groupSourceId? := some beforeObj.id }
-    | .createTokens who tokenPred, .rules (.zone (.created obj ctrl)) =>
-      if obj.zone == .battlefield && !obj.phasedOut && obj.token then
-        let enterCtrl := obj.controller.getD ctrl
-        let entered := findTriggerEventObj post { obj with controller := some enterCtrl }
-        -- CR 111.2 / 701.7a: `who` is the player who created the token (`ctrl`),
-        -- even if the token enters under another player's control (`enterCtrl`).
-        if post.matchTriggerPlayerFilter src srcCtrl who ctrl (matchCtx? := matchCtx?) &&
-            post.evalTriggerPred src srcCtrl entered tokenPred (matchCtx? := matchCtx?) then
-          hits := hits.push {
-            eventIdx := eIdx, cause := some entered, causeController := some ctrl,
-            groupPlayer? := some ctrl, groupSourceId? := some entered.id }
-    | .sacrifice who subj,
-        .rules (.zone (.moved before _ .battlefield toZ .sacrifice actor _ _)) =>
-      if toZ != .battlefield && !before.phasedOut then
-        let beforeObj := findTriggerEventObj pre before
-        let sacPlayer := actor.getD ((before.controller.orElse (fun _ => pre.controllerOf beforeObj)).getD before.owner)
-        if pre.matchTriggerPlayerFilter src srcCtrl who sacPlayer (matchCtx? := matchCtx?) &&
-            pre.evalTriggerPred src srcCtrl beforeObj subj (matchCtx? := matchCtx?) then
-          hits := hits.push {
-            eventIdx := eIdx, cause := some beforeObj, causeController := some sacPlayer,
-            lastKnownPower := some (pre.snapshotPower beforeObj),
-            groupPlayer? := some sacPlayer, groupSourceId? := some beforeObj.id }
-    | .drawCard who exceptFirstDrawStep nth?,
-        .rules (.zone (.moved _ _ (.library libP) (.hand handP) (.draw drawIdx inDrawStep) _ _ _)) =>
-      if libP == handP && (post.findPlayer? handP).any (·.keptOpeningHand) &&
-          post.matchTriggerPlayerFilter src srcCtrl who handP (matchCtx? := matchCtx?) &&
-          (!exceptFirstDrawStep || !(inDrawStep && drawIdx == 1)) then
-        let nthOk :=
-          (match nth? with
-           | some n => drawIdx == n
-           | none => true) &&
-          (match limit with
-           | .nthEachTurn n => drawIdx == n
-           | _ => true)
-        if nthOk then
-          hits := hits.push {
-            eventIdx := eIdx, causeController := some handP, groupPlayer? := some handP }
-    | .discard who cardPred mustBeCycle,
-        .rules (.zone (.moved _ after (.hand handP) toZ .discard _ _ _)) =>
-      if toZ != .hand handP && post.matchTriggerPlayerFilter src srcCtrl who handP (matchCtx? := matchCtx?) then
-        let cycleOk :=
-          !mustBeCycle ||
-            (match e.cause? with | some (.costPayment .cycle _ _) => true | _ => false)
-        if cycleOk then
-          let afterObj := findTriggerEventObj post after
-          if post.evalTriggerPred src srcCtrl afterObj cardPred (matchCtx? := matchCtx?) then
-            let lkp :=
-              if mustBeCycle then
-                ((post.proposedSpell.bind (fun prop => post.chosenXOf? prop.spellId)).orElse
-                  (fun _ => post.chosenXOf? afterObj.id)).map Int.ofNat
-              else none
-            let isBatchDiscard :=
-              !mustBeCycle && (grouping == .perPlayerInBatch || grouping == .oncePerBatch)
-            hits := hits.push {
-              eventIdx := eIdx,
-              cause := if isBatchDiscard then none else some afterObj,
-              causeController := if isBatchDiscard then none else some handP,
-              lastKnownPower := lkp, groupPlayer? := some handP,
-              groupSourceId? := some afterObj.id }
-    | .spellCountered spellPred,
-        .rules (.zone (.moved before _ .stack toZ .counter _ _ _)) =>
-      if toZ != .stack then
-        let beforeObj := findTriggerEventObj pre before
-        if pre.evalTriggerPred src srcCtrl beforeObj spellPred (matchCtx? := matchCtx?) then
-          hits := hits.push {
-            eventIdx := eIdx, cause := some beforeObj,
-            causeController := before.controller.orElse (fun _ => pre.controllerOf beforeObj),
-            groupSourceId? := some beforeObj.id }
-    | .playLand who landPred,
-        .rules (.zone (.moved _ after fromZ .battlefield .playLand actor? _ _)) =>
-      if fromZ != .battlefield && !after.phasedOut then
-        let entered := findTriggerEventObj post after
-        let actor := actor?.getD ((after.controller.orElse (fun _ => post.controllerOf entered)).getD after.owner)
-        if post.matchTriggerPlayerFilter src srcCtrl who actor (matchCtx? := matchCtx?) &&
-            post.evalTriggerPred src srcCtrl entered landPred (matchCtx? := matchCtx?) then
-          hits := hits.push {
-            eventIdx := eIdx, cause := some entered, causeController := some actor,
-            groupPlayer? := some actor, groupSourceId? := some entered.id }
-    | .championed subj byPred,
-        .rules (.zone (.moved before after .battlefield .exile .exile _ _ _)) =>
-      if !before.phasedOut then
-        let champSrc? : Option GameObject :=
-          e.cause?.bind EventCause.oneShotSourceId? |>.bind fun sid =>
-            (post.findObject? sid).filter fun cObj =>
-              cObj.isOnBattlefield &&
-                (post.currentKeywords cObj).any (fun | .champion _ => true | _ => false) &&
-                after.id.any (post.allLinkedExilesOf cObj.id).contains
-        if let some champSrc := champSrc? then
-          if post.evalTriggerPred src srcCtrl champSrc byPred (matchCtx? := matchCtx?) then
-            let beforeObj := findTriggerEventObj pre before
-            if pre.evalTriggerPred src srcCtrl beforeObj subj (matchCtx? := matchCtx?) then
-              hits := hits.push {
-                eventIdx := eIdx, cause := some beforeObj,
-                causeController := (before.controller.orElse (fun _ => pre.controllerOf beforeObj)),
-                groupSourceId? := some beforeObj.id }
-    | _, _ => pure ()
+    let hit? :=
+      match pat with
+      | .zoneChange subj fromZ toZ verb? actor? causedBy? =>
+        matchZoneChangeOne pre post board src srcCtrl grouping pat
+          subj fromZ toZ verb? actor? causedBy? matchCtx? eIdx e
+      | .createTokens .. | .sacrifice .. | .drawCard .. =>
+        matchCreateSacDrawOne pre post src srcCtrl pat limit matchCtx? eIdx e
+      | .discard .. | .spellCountered .. | .playLand .. | .championed .. =>
+        matchDiscardCounterPlayChampOne pre post src srcCtrl grouping pat matchCtx? eIdx e
+      | _ => none
+    if let some h := hit? then
+      hits := hits.push h
   return hits
 
 /-- Pattern family 2: permanent state changes — tap/untap, phase-out, unattach,

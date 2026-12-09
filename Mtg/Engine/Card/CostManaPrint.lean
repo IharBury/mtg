@@ -509,6 +509,55 @@ def isInlineKeyword : KeywordAbility → Bool
   | .landwalk (.all #[.hasType .land, .hasSupertype .snow]) => true
   | _ => false
 
+@[noinline] private def formatCostKeyword (name : String) (cost : CostSpec) : String :=
+  if cost.isManaOnly && !cost.isEmpty then s!"{name} {cost.manaCost}"
+  else s!"{name}—{cost.toNotation}."
+
+@[noinline] private def toOracleStrParameterized (ctx : PrintCtx) (kw : KeywordAbility) : String :=
+  match kw with
+  | .landwalk (.hasSubtype (.literal sub)) => s!"{sub.englishName.toLower}walk"
+  | .landwalk (.all #[.hasType .land, .not (.hasSupertype .basic)]) => "nonbasic landwalk"
+  | .landwalk (.all #[.hasType .land, .hasSupertype .legendary]) => "legendary landwalk"
+  | .landwalk (.all #[.hasType .land, .hasSupertype .snow]) => "snow landwalk"
+  | .landwalk pred => s!"{ToOracle.toOracle { ctx with capitalize := false } pred}walk"
+  | .affinity f =>
+    let what :=
+      match f.pred with
+      | .all #[.hasSubtype (.literal sub), .controlledBy .you]
+      | .hasSubtype (.literal sub) => pluralizeName sub.englishName
+      | .all #[.hasType t, .controlledBy .you]
+      | .hasType t => pluralizeName t.englishName.toLower
+      | other => ToOracle.toOracle { ctx with capitalize := false } other
+    s!"affinity for {what}"
+  | .equip pred cost =>
+    let qual :=
+      if pred == ObjectPred.all #[.hasType .creature, .controlledBy .you] || pred == .hasType .creature then ""
+      else if pred == ObjectPred.worthy then " worthy"
+      else
+        match pred with
+        | .all #[.hasType .creature, .hasSubtype (.literal sub), .controlledBy .you]
+        | .hasSubtype (.literal sub) => s!" {sub.englishName}"
+        | .all ps =>
+          -- CR 702.6a: `"you control"` is implicit in the Equip keyword quality wording.
+          let displayPred := ObjectPred.andAll (ps.filter (· != .controlledBy .you))
+          s!" {ToOracle.toOracle { ctx with capitalize := false } displayPred}"
+        | _ => s!" {ToOracle.toOracle { ctx with capitalize := false } pred}"
+    formatCostKeyword s!"equip{qual}" cost
+  | .cycling none cost => formatCostKeyword "cycling" cost
+  | .cycling (some pred) cost =>
+    let prefix_ :=
+      match pred with
+      | .hasSubtype (.literal sub) => sub.englishName
+      | .all #[.hasSupertype .basic, .hasType .land] => "basic land"
+      | .hasSupertype s => s.englishName.toLower
+      | .hasType t => t.englishName.toLower
+      | other => ToOracle.toOracle { ctx with capitalize := false } other
+    formatCostKeyword s!"{prefix_}cycling" cost
+  | .champion pred =>
+    let noun := ToOracle.toOracle { ctx with capitalize := false } pred
+    s!"champion {indefinite noun} {noun}"
+  | _ => ""
+
 /-- Render `kw` in canonical Oracle wording. -/
 def toOracleStr (ctx : PrintCtx) (kw : KeywordAbility) : String :=
   let raw :=
@@ -516,119 +565,44 @@ def toOracleStr (ctx : PrintCtx) (kw : KeywordAbility) : String :=
     | .simple s => s.oracleName
     | .hexproof none => "hexproof"
     | .hexproof (some q) => s!"hexproof from {QualityFilter.toOraclePhrase ctx q}"
-    | .ward cost =>
-      if cost.isManaOnly && !cost.isEmpty then s!"ward {cost.manaCost}"
-      else s!"ward—{cost.toNotation}."
+    | .ward cost => formatCostKeyword "ward" cost
     | .protection q => s!"protection from {ProtectionQuality.toOraclePhrase ctx q}"
-    | .landwalk (.hasSubtype (.literal sub)) => s!"{sub.englishName.toLower}walk"
-    | .landwalk (.all #[.hasType .land, .not (.hasSupertype .basic)]) => "nonbasic landwalk"
-    | .landwalk (.all #[.hasType .land, .hasSupertype .legendary]) => "legendary landwalk"
-    | .landwalk (.all #[.hasType .land, .hasSupertype .snow]) => "snow landwalk"
-    | .landwalk pred => s!"{ToOracle.toOracle { ctx with capitalize := false } pred}walk"
+    | .landwalk .. | .affinity .. | .equip .. | .cycling .. | .champion .. =>
+      toOracleStrParameterized ctx kw
     | .toxic n => s!"toxic {n}"
-    | .affinity f =>
-      let what :=
-        match f.pred with
-        | .all #[.hasSubtype (.literal sub), .controlledBy .you]
-        | .hasSubtype (.literal sub) => pluralizeName sub.englishName
-        | .all #[.hasType t, .controlledBy .you]
-        | .hasType t => pluralizeName t.englishName.toLower
-        | other => ToOracle.toOracle { ctx with capitalize := false } other
-      s!"affinity for {what}"
-    | .equip pred cost =>
-      let qual :=
-        if pred == ObjectPred.all #[.hasType .creature, .controlledBy .you] || pred == .hasType .creature then ""
-        else if pred == ObjectPred.worthy then " worthy"
-        else
-          match pred with
-          | .all #[.hasType .creature, .hasSubtype (.literal sub), .controlledBy .you]
-          | .hasSubtype (.literal sub) => s!" {sub.englishName}"
-          | .all ps =>
-            -- CR 702.6a: `"you control"` is implicit in the Equip keyword quality wording.
-            let displayPred := ObjectPred.andAll (ps.filter (· != .controlledBy .you))
-            s!" {ToOracle.toOracle { ctx with capitalize := false } displayPred}"
-          | _ => s!" {ToOracle.toOracle { ctx with capitalize := false } pred}"
-      if cost.isManaOnly && !cost.isEmpty then s!"equip{qual} {cost.manaCost}"
-      else s!"equip{qual}—{cost.toNotation}."
-    | .cycling none cost =>
-      if cost.isManaOnly && !cost.isEmpty then s!"cycling {cost.manaCost}"
-      else s!"cycling—{cost.toNotation}."
-    | .cycling (some pred) cost =>
-      let prefix_ :=
-        match pred with
-        | .hasSubtype (.literal sub) => sub.englishName
-        | .all #[.hasSupertype .basic, .hasType .land] => "basic land"
-        | .hasSupertype s => s.englishName.toLower
-        | .hasType t => t.englishName.toLower
-        | other => ToOracle.toOracle { ctx with capitalize := false } other
-      if cost.isManaOnly && !cost.isEmpty then s!"{prefix_}cycling {cost.manaCost}"
-      else s!"{prefix_}cycling—{cost.toNotation}."
-    | .kicker cost =>
-      if cost.isManaOnly && !cost.isEmpty then s!"kicker {cost.manaCost}"
-      else s!"kicker—{cost.toNotation}."
+    | .kicker cost => formatCostKeyword "kicker" cost
     | .gift kind => s!"gift {kind.oraclePhrase}"
-    | .flashback cost =>
-      if cost.isManaOnly && !cost.isEmpty then s!"flashback {cost.manaCost}"
-      else s!"flashback—{cost.toNotation}."
-    | .morph cost =>
-      if cost.isManaOnly && !cost.isEmpty then s!"morph {cost.manaCost}"
-      else s!"morph—{cost.toNotation}."
+    | .flashback cost => formatCostKeyword "flashback" cost
+    | .morph cost => formatCostKeyword "morph" cost
     | .impending n cost => s!"impending {n}—{cost.toNotation}"
     | .sneak cost => s!"sneak {cost.toNotation}"
     | .crew n => s!"crew {n}"
     | .teamwork n => s!"teamwork {n}"
-    | .beamMeUp cost =>
-      if cost.isManaOnly && !cost.isEmpty then s!"beam me up {cost.manaCost}"
-      else s!"beam me up—{cost.toNotation}."
-    | .squad cost =>
-      if cost.isManaOnly && !cost.isEmpty then s!"squad {cost.manaCost}"
-      else s!"squad—{cost.toNotation}."
-    | .multikicker cost =>
-      if cost.isManaOnly && !cost.isEmpty then s!"multikicker {cost.manaCost}"
-      else s!"multikicker—{cost.toNotation}."
+    | .beamMeUp cost => formatCostKeyword "beam me up" cost
+    | .squad cost => formatCostKeyword "squad" cost
+    | .multikicker cost => formatCostKeyword "multikicker" cost
     | .suspend n cost => s!"suspend {n}—{cost.toNotation}"
-    | .replicate cost =>
-      if cost.isManaOnly && !cost.isEmpty then s!"replicate {cost.manaCost}"
-      else s!"replicate—{cost.toNotation}."
+    | .replicate cost => formatCostKeyword "replicate" cost
     | .hideaway n => s!"hideaway {n}"
     | .livingWeapon => "living weapon"
     | .assist => "assist"
     | .demonstrate => "demonstrate"
     | .saddle n => s!"saddle {n}"
     | .startYourEngines => "start your engines!"
-    | .evoke cost =>
-      if cost.isManaOnly && !cost.isEmpty then s!"evoke {cost.manaCost}"
-      else s!"evoke—{cost.toNotation}."
+    | .evoke cost => formatCostKeyword "evoke" cost
     | .escape cost => s!"escape—{cost.toNotation}."
-    | .champion pred =>
-      let noun := ToOracle.toOracle { ctx with capitalize := false } pred
-      s!"champion {indefinite noun} {noun}"
     | .vanishing 0 => "vanishing"
     | .vanishing n => s!"vanishing {n}"
-    | .overload cost =>
-      if cost.isManaOnly && !cost.isEmpty then s!"overload {cost.manaCost}"
-      else s!"overload—{cost.toNotation}."
+    | .overload cost => formatCostKeyword "overload" cost
     | .dredge n => s!"dredge {n}"
-    | .webSlinging cost =>
-      if cost.isManaOnly && !cost.isEmpty then s!"web-slinging {cost.manaCost}"
-      else s!"web-slinging—{cost.toNotation}."
+    | .webSlinging cost => formatCostKeyword "web-slinging" cost
     | .firebending n => s!"firebending {n}"
-    | .mayhem cost =>
-      if cost.isManaOnly && !cost.isEmpty then s!"mayhem {cost.manaCost}"
-      else s!"mayhem—{cost.toNotation}."
-    | .unearth cost =>
-      if cost.isManaOnly && !cost.isEmpty then s!"unearth {cost.manaCost}"
-      else s!"unearth—{cost.toNotation}."
-    | .miracle cost =>
-      if cost.isManaOnly && !cost.isEmpty then s!"miracle {cost.manaCost}"
-      else s!"miracle—{cost.toNotation}."
-    | .escalate cost =>
-      if cost.isManaOnly && !cost.isEmpty then s!"escalate {cost.manaCost}"
-      else s!"escalate—{cost.toNotation}."
+    | .mayhem cost => formatCostKeyword "mayhem" cost
+    | .unearth cost => formatCostKeyword "unearth" cost
+    | .miracle cost => formatCostKeyword "miracle" cost
+    | .escalate cost => formatCostKeyword "escalate" cost
     | .devour n => s!"devour {n}"
-    | .entwine cost =>
-      if cost.isManaOnly && !cost.isEmpty then s!"entwine {cost.manaCost}"
-      else s!"entwine—{cost.toNotation}."
+    | .entwine cost => formatCostKeyword "entwine" cost
   if ctx.capitalize then capitalizeAscii raw else raw
 
 instance : ToOracle KeywordAbility := ⟨toOracleStr⟩
