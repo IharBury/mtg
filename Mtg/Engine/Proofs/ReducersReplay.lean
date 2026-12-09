@@ -536,15 +536,29 @@ private theorem applyPermanentTapPhaseEvent_preserves (g : Game) (e : PermanentE
   split <;> try exact PreservesStateInv.refl g
   all_goals (split; exact PreservesStateInv.of_setObjectAt ..; exact PreservesStateInv.refl g)
 
-private theorem applyPermanentFaceExertEvent_preserves (g : Game) (e : PermanentEvent) :
-    PreservesStateInv g (applyPermanentFaceExertEvent g e) := by
-  unfold applyPermanentFaceExertEvent
+private theorem applyPermanentFaceEvent_preserves (g : Game) (e : PermanentEvent) :
+    PreservesStateInv g (applyPermanentFaceEvent g e) := by
+  unfold applyPermanentFaceEvent
+  split <;> try exact PreservesStateInv.refl g
+  all_goals (split; exact PreservesStateInv.of_setObjectAt ..; exact PreservesStateInv.refl g)
+
+private theorem applyPermanentExertRegenEvent_preserves (g : Game) (e : PermanentEvent) :
+    PreservesStateInv g (applyPermanentExertRegenEvent g e) := by
+  unfold applyPermanentExertRegenEvent
   split <;> try exact PreservesStateInv.refl g
   all_goals first
     | (split; exact PreservesStateInv.of_setObjectAt ..; exact PreservesStateInv.refl g)
     | (apply PreservesStateInv.of_foldl; intro acc id; split
        · exact PreservesStateInv.of_setObjectAt ..
        · exact PreservesStateInv.refl acc)
+
+private theorem applyPermanentFaceExertEvent_preserves (g : Game) (e : PermanentEvent) :
+    PreservesStateInv g (applyPermanentFaceExertEvent g e) := by
+  unfold applyPermanentFaceExertEvent
+  split <;> first
+    | exact applyPermanentFaceEvent_preserves g _
+    | exact applyPermanentExertRegenEvent_preserves g _
+    | exact PreservesStateInv.refl g
 
 private theorem applyPermanentCounterEvent_preserves (g : Game) (target : CounterTarget)
     (kind : CounterKind) (delta : CounterDelta) (evIdx? : Option Nat) :
@@ -807,9 +821,17 @@ private theorem applyExtraTurnAddedEvent_preserves (g : Game) (priorLimit : Nat)
   unfold applyExtraTurnAddedEvent; dsimp only
   exact PreservesStateInv.refl g
 
-private theorem applyTurnStepPhaseMiscEvent_preserves (g : Game) (e : TurnEvent) :
-    PreservesStateInv g (applyTurnStepPhaseMiscEvent g e) := by
-  unfold applyTurnStepPhaseMiscEvent
+private theorem applyTurnStepPhaseEvent_preserves (g : Game) (e : TurnEvent) :
+    PreservesStateInv g (applyTurnStepPhaseEvent g e) := by
+  unfold applyTurnStepPhaseEvent
+  split <;> first
+    | exact PreservesStateInv.refl g
+    | (split <;> exact PreservesStateInv.refl g)
+    | (split; exact PreservesStateInv.refl g; (split <;> exact PreservesStateInv.refl g))
+
+private theorem applyTurnExtraAndDayNightEvent_preserves (g : Game) (e : TurnEvent) :
+    PreservesStateInv g (applyTurnExtraAndDayNightEvent g e) := by
+  unfold applyTurnExtraAndDayNightEvent
   split <;> first
     | exact PreservesStateInv.refl g
     | (split <;> exact PreservesStateInv.refl g)
@@ -817,6 +839,14 @@ private theorem applyTurnStepPhaseMiscEvent_preserves (g : Game) (e : TurnEvent)
     | (split; (split <;> first
         | (split <;> exact PreservesStateInv.refl g)
         | exact PreservesStateInv.refl g); exact PreservesStateInv.refl g)
+
+private theorem applyTurnStepPhaseMiscEvent_preserves (g : Game) (e : TurnEvent) :
+    PreservesStateInv g (applyTurnStepPhaseMiscEvent g e) := by
+  unfold applyTurnStepPhaseMiscEvent
+  split <;> first
+    | exact applyTurnStepPhaseEvent_preserves g _
+    | exact applyTurnExtraAndDayNightEvent_preserves g _
+    | exact PreservesStateInv.refl g
 
 private theorem applyTurnEvent_preserves (g : Game) (e : TurnEvent) :
     PreservesStateInv g (g.applyTurnEvent e) := by
@@ -835,7 +865,7 @@ private theorem applyCastEvent_preserves (g : Game) (e : CastEvent)
   cases e with
   | proposed _ _ | spellCast _ _ _ => exact PreservesStateInv.refl g
   | announced obj modes x costs =>
-    unfold applyCastEvent
+    unfold applyCastEvent applyCastAnnouncedEvent
     dsimp -zeta only
     extract_lets g1
     have hg1 : PreservesStateInv g g1 := by
@@ -848,13 +878,13 @@ private theorem applyCastEvent_preserves (g : Game) (e : CastEvent)
     · split <;> exact PreservesStateInv.refl g1
     · exact PreservesStateInv.refl g1
   | targeted _ _ _ _ =>
-    unfold applyCastEvent; dsimp only; split <;> exact PreservesStateInv.refl g
+    unfold applyCastEvent applyCastTargetedEvent; dsimp only; split <;> exact PreservesStateInv.refl g
   | abilityActivated ability source player kind =>
     unfold applyCastEvent; dsimp only
     cases kind with
     | mana _ _ _ => exact PreservesStateInv.refl g
     | nonMana _ _ _ _ _ _ _ =>
-      dsimp only; split
+      unfold applyCastNonManaActivatedEvent; dsimp only; split
       · exact PreservesStateInv.refl g
       · exact PreservesStateInv.of_putObject g _
 
@@ -1185,7 +1215,7 @@ theorem applyTurnEvent_extraStepAdded_afterCurrent (g : Game) (st : Step)
   have hneq : (st == .combatDamage) = false := by
     cases st <;> first | exact absurd rfl hne | rfl
   have hwhere : (StepAnchor.afterCurrent == StepAnchor.afterCurrent) = true := rfl
-  unfold applyTurnEvent applyTurnStepPhaseMiscEvent
+  unfold applyTurnEvent applyTurnStepPhaseMiscEvent applyTurnExtraAndDayNightEvent
   dsimp only
   simp only [hneq, hwhere, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
 

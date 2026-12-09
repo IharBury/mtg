@@ -14,9 +14,9 @@ namespace Mtg.Engine.Parser
 open Mtg.Engine
 open Mtg.Engine.OracleNorm
 
-/-- Sections 2a0–2a6: standalone spell self-exile, multi-sentence mana spend,
-Parley, surveil-reveal, shared keywords, Promise of Loyalty, Troi, and T'Pring. -/
-@[noinline] private def tryParseLeadMultiSentenceIdiomA? (qp : QuotedAbilityParsers)
+/-- Sections 2a0–2a0b: self-exile, Comeuppance, Winds of Change, non-targeted choose,
+multi-sentence mana production, and Emergent Ultimatum. -/
+@[noinline] private def tryParseLeadMultiSentenceIdiomA1? (qp : QuotedAbilityParsers)
     (opts : EffectParseOpts) (sents : Array String) (sent : String) (sl : LowerSlice)
     (st : EffectLoopState) : Option EffectLoopState := Id.run do
   let ctx := st.ctx
@@ -133,6 +133,16 @@ Parley, surveil-reveal, shared keywords, Promise of Loyalty, Troi, and T'Pring. 
                       |>.push (none, castOthers)
         idx := idx + 4
       }
+  return none
+
+/-- Sections 2a1–2a6: Parley, surveil-reveal, shared keywords, Promise of Loyalty, Troi, and T'Pring. -/
+@[noinline] private def tryParseLeadMultiSentenceIdiomA2? (qp : QuotedAbilityParsers)
+    (sents : Array String) (sent : String) (sl : LowerSlice)
+    (st : EffectLoopState) : Option EffectLoopState := Id.run do
+  let ctx := st.ctx
+  let steps := st.steps
+  let idx := st.idx
+  let sLow := sl.low
 
   -- 2a1. Multi-sentence Parley
   if sLow == "each player reveals the top card of their library, then draws a card" then
@@ -261,8 +271,14 @@ Parley, surveil-reveal, shared keywords, Promise of Loyalty, Troi, and T'Pring. 
 
   return none
 
-/-- Sections 2a7–2a12: Miss Highwater, Olinda, Itazura, Zagorka, Chaos Warp, and Massimo. -/
-@[noinline] private def tryParseLeadMultiSentenceIdiomB? (qp : QuotedAbilityParsers)
+@[noinline] private def tryParseLeadMultiSentenceIdiomA? (qp : QuotedAbilityParsers)
+    (opts : EffectParseOpts) (sents : Array String) (sent : String) (sl : LowerSlice)
+    (st : EffectLoopState) : Option EffectLoopState :=
+  (tryParseLeadMultiSentenceIdiomA1? qp opts sents sent sl st).orElse fun _ =>
+  tryParseLeadMultiSentenceIdiomA2? qp sents sent sl st
+
+/-- Sections 2a7–2a10: Miss Highwater, Olinda, Itazura, and Zagorka. -/
+@[noinline] private def tryParseLeadMultiSentenceIdiomB1? (qp : QuotedAbilityParsers)
     (sents : Array String) (sl : LowerSlice) (st : EffectLoopState) :
     Option EffectLoopState := Id.run do
   let ctx := st.ctx
@@ -380,6 +396,16 @@ Parley, surveil-reveal, shared keywords, Promise of Loyalty, Troi, and T'Pring. 
           let body := Instruction.optional (.stepPlayers vPl) none
             (.seq #[tokI, .ifCond (.playerPred (.stepPlayers vPl) (.matchesExpr .opponents)) cantAtkI .noop]) .noop
           return some { ctx := ctx1, steps := steps.push (none, .forEach (.eachPlayer .any) vPl body), idx := idx + 2 }
+  return none
+
+/-- Sections 2a11–2a12: Chaos Warp, Tragic Arrogance, Willie Lumpkin, and Massimo. -/
+@[noinline] private def tryParseLeadMultiSentenceIdiomB2? (qp : QuotedAbilityParsers)
+    (sents : Array String) (sl : LowerSlice) (st : EffectLoopState) :
+    Option EffectLoopState := Id.run do
+  let ctx := st.ctx
+  let steps := st.steps
+  let idx := st.idx
+  let sLow := sl.low
 
   -- 2a11. `Chaos Warp` (Gatherer 2-sentence & canonical 3-sentence rendered form)
   let isChaosWarp :=
@@ -475,6 +501,12 @@ Parley, surveil-reveal, shared keywords, Promise of Loyalty, Troi, and T'Pring. 
       return some { ctx := ctx1, steps := steps1.push (none, body), idx := idx + 1 }
 
   return none
+
+@[noinline] private def tryParseLeadMultiSentenceIdiomB? (qp : QuotedAbilityParsers)
+    (sents : Array String) (sl : LowerSlice) (st : EffectLoopState) :
+    Option EffectLoopState :=
+  (tryParseLeadMultiSentenceIdiomB1? qp sents sl st).orElse fun _ =>
+  tryParseLeadMultiSentenceIdiomB2? qp sents sl st
 
 @[noinline] private def tryParseLeadMultiSentenceIdiom? (qp : QuotedAbilityParsers)
     (opts : EffectParseOpts) (sents : Array String) (sent : String) (sl : LowerSlice)

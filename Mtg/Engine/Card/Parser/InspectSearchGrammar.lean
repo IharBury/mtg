@@ -30,7 +30,7 @@ private def stripCardKindPred : ObjectPred → ObjectPred
 
 /-- Parse `"You may choose/reveal [exactly] N card(s) ... from outside the game"`
 (`Extrapolate the Impossible`). -/
-private def parseInspectOutsideGame? (ctx : DiscourseCtx) (sents : Array String) (idx : Nat)
+@[noinline] private def parseInspectOutsideGame? (ctx : DiscourseCtx) (sents : Array String) (idx : Nat)
     (s0 l0 : String) : Option (Instruction × Nat × DiscourseCtx) := Id.run do
   let outsideRest? :=
     (pDropPrefixCI? s0 "you may choose ").orElse fun _ =>
@@ -99,7 +99,7 @@ private structure InspectSourceParse where
   inlineMoveAll? : Option (DestZoneSpec × MoveMods) := none
 
 /-- Parse `"Look at / Reveal the top <N> card(s) of <player>'s library ..."`. -/
-private def parseInspectTopCardsSource? (ctx : DiscourseCtx) (s0 : String) :
+@[noinline] private def parseInspectTopCardsSource? (ctx : DiscourseCtx) (s0 : String) :
     Option InspectSourceParse := Id.run do
   let topRest? : Option (Bool × String) :=
     match pDropPrefixCI? s0 "look at the top " with
@@ -175,7 +175,7 @@ private def parseInspectTopCardsSource? (ctx : DiscourseCtx) (s0 : String) :
   return none
 
 /-- Parse `"Reveal/Exile cards from the top of <player>'s library until ..."`. -/
-private def parseInspectRevealUntilSource? (ctx : DiscourseCtx) (s0 : String) :
+@[noinline] private def parseInspectRevealUntilSource? (ctx : DiscourseCtx) (s0 : String) :
     Option InspectSourceParse := Id.run do
   let ruInfo? : Option (Bool × Option String × String) :=
     match pDropPrefixCI? s0 "reveal cards from the top of " with
@@ -253,7 +253,7 @@ private def parseInspectRevealUntilSource? (ctx : DiscourseCtx) (s0 : String) :
   }
 
 /-- Parse `"Mill N cards"` followed by `"from among them/the milled cards/those cards"`. -/
-private def parseInspectMillSource? (ctx : DiscourseCtx) (sents : Array String) (idx : Nat)
+@[noinline] private def parseInspectMillSource? (ctx : DiscourseCtx) (sents : Array String) (idx : Nat)
     (s0 l0 : String) : Option InspectSourceParse := Id.run do
   if !(l0.startsWith "mill " || l0.contains " mills ") then return none
   let hasFromAmong (t : String) : Bool :=
@@ -288,7 +288,7 @@ private def parseInspectMillSource? (ctx : DiscourseCtx) (sents : Array String) 
   }
 
 /-- Parse pile-split follow-up sentences (`Fact or Fiction` / `Riddles in the Dark`). -/
-private def parseInspectPileSplit (ctxIn : DiscourseCtx) (sents : Array String)
+@[noinline] private def parseInspectPileSplit (ctxIn : DiscourseCtx) (sents : Array String)
     (idx consumedIn : Nat) (src : InspectSource) (pileDesc : String)
     (restPlaceIn : RestPlacement) : Instruction × Nat × DiscourseCtx := Id.run do
   let isFaceDownUp := (pLower pileDesc).contains "face-down"
@@ -515,6 +515,110 @@ private def adjustInspectDest (byRevealer : Bool) (destRaw : String) (d : DestZo
 
 /-! ### `InspectLibrarySpec` Entry Point -/
 
+private structure InspectTrailState where
+  action : InspectAction
+  restPlace : RestPlacement
+  altCondAction? : Option (Condition × InspectAction) := none
+  ctx : DiscourseCtx
+  consumed : Nat
+
+@[noinline] private def foldInspectTrailingSentences (sents : Array String) (idx : Nat)
+    (src : InspectSource) (st0 : InspectTrailState) : InspectTrailState := Id.run do
+  let mut action := st0.action
+  let mut restPlace := st0.restPlace
+  let mut ctx1 := st0.ctx
+  let mut consumed := st0.consumed
+
+  -- Fold trailing play permission onto `sequentialPicks` (Expressive Iteration) or `revealUntil` (Codie)
+  if h : idx + consumed < sents.size then
+    let nxtClean := pClean sents[idx + consumed]
+    if !(pLower nxtClean).contains "exiled with " then
+      if let some (_, gpp0, c2) := parseGrantPlayPermClause? ctx1 nxtClean then
+        match action with
+        | .sequentialPicks picks =>
+          if hp : 0 < picks.size then
+            let lastIdx := picks.size - 1
+            let (dLast, mLast) := picks[lastIdx]'(by omega)
+            if dLast == .exile && mLast.grantPlayPerm?.isNone then
+              action := .sequentialPicks (picks.set lastIdx (dLast, { mLast with grantPlayPerm? := some gpp0 }) (by omega))
+              ctx1 := c2
+              consumed := consumed + 1
+        | .moveAll .exile m flt =>
+          if m.grantPlayPerm?.isNone then
+            let (gpp, extraAnyMana) :=
+              match sents[idx + consumed + 1]? with
+              | some sAny =>
+                let sAnyLow := pLower (pClean sAny)
+                if sAnyLow.startsWith "mana of any type can be spent" ||
+                    sAnyLow.startsWith "you may spend mana as though it were mana of any" then
+                  ({ gpp0 with anyManaColor := true }, 1)
+                else (gpp0, 0)
+              | none => (gpp0, 0)
+            action := .moveAll .exile { m with grantPlayPerm? := some gpp } flt
+            ctx1 := c2
+            consumed := consumed + 1 + extraAnyMana
+        | .none =>
+          match src with
+          | .revealUntil _ _ _ true =>
+            if !gpp0.castNow then
+              action := .moveAll .exile { grantPlayPerm? := some gpp0 }
+              ctx1 := c2
+              consumed := consumed + 1
+          | _ => pure ()
+        | _ => pure ()
+
+  -- Check optional `"If it's a double-faced card, you may transform it."` (`Nick Fury`)
+  if h : idx + consumed < sents.size then
+    let nxtLow := pLower (pClean sents[idx + consumed])
+    if nxtLow == "if it's a double-faced card, you may transform it" ||
+        nxtLow == "if it is a double-faced card, you may transform it" then
+      match action with
+      | .takeMatching pred cnt d m rev rand =>
+        action := .takeMatching pred cnt d { m with mayTransformOnEnter := true } rev rand
+        consumed := consumed + 1
+      | .moveAll d m flt =>
+        action := .moveAll d { m with mayTransformOnEnter := true } flt
+        consumed := consumed + 1
+      | _ => pure ()
+
+  -- Check optional `"They're goaded for the rest of the game. For each of those permanents, choose a different opponent. Each opponent gains control ..."` (`Dack Fayden`)
+  if h : idx + consumed < sents.size then
+    let nxtLow := pLower (pClean sents[idx + consumed])
+    if nxtLow.contains "goaded for the rest of the game" then
+      let mut goaded := true
+      let mut adv := 1
+      if (sents[idx + consumed + adv]?.map (fun s => (pLower s).contains "choose a different opponent")).getD false then
+        adv := adv + 1
+      if (sents[idx + consumed + adv]?.map (fun s => (pLower s).contains "gains control of the permanent for which they were chosen")).getD false then
+        adv := adv + 1
+        match action with
+        | .moveAll d m _ =>
+          action := .distributeEachOpponent d { m with goaded }
+          consumed := consumed + adv
+        | _ => pure ()
+
+  -- Check optional `"If <cond>, <altTake> instead."` (`Earth's Mightiest Heroes`)
+  let mut altCondAction? : Option (Condition × InspectAction) := none
+  if h : idx + consumed < sents.size then
+    let nxt := pClean sents[idx + consumed]
+    if let some ifRest := pDropPrefixCI? nxt "if " then
+      if let some (cStr, body0) := pSplitFirstCI? ifRest ", " then
+        if let some body := pDropSuffixCI? body0 " instead" then
+          match parseCondition cStr, parseInspectActionSent? body ctx1 with
+          | some cond, some (altAct, _, _, c2) =>
+            altCondAction? := some (cond, altAct)
+            ctx1 := c2
+            consumed := consumed + 1
+          | _, _ => pure ()
+
+  -- Check optional `"Put the rest ..."` / `"Shuffle the rest ..."` / `"Put each other card exiled this way ..."` / `"If you don't put the card onto the battlefield, put it into your hand"` sentence
+  if h : idx + consumed < sents.size then
+    if let some rp := parseRestPlacement? sents[idx + consumed] then
+      restPlace := rp
+      consumed := consumed + 1
+
+  return { action, restPlace, altCondAction?, ctx := ctx1, consumed }
+
 /-- Parse an `InspectLibrarySpec` starting at `sents[idx]`, consuming 1–4 sentences
 (`look at the top N ...`, `reveal the top N ...`, `reveal/exile cards from the top of ... until ...`,
 `mill N cards. Put ... from among them ...`, `exile all but the bottom card of ...`,
@@ -593,94 +697,12 @@ def parseInspectLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : N
               if let some er2 := er2? then restPlace := er2
         | _ => pure ()
 
-  -- Fold trailing play permission onto `sequentialPicks` (Expressive Iteration) or `revealUntil` (Codie)
-  if h : idx + consumed < sents.size then
-    let nxtClean := pClean sents[idx + consumed]
-    if !(pLower nxtClean).contains "exiled with " then
-      if let some (_, gpp0, c2) := parseGrantPlayPermClause? ctx1 nxtClean then
-        if true then
-          match action with
-          | .sequentialPicks picks =>
-            if hp : 0 < picks.size then
-              let lastIdx := picks.size - 1
-              let (dLast, mLast) := picks[lastIdx]'(by omega)
-              if dLast == .exile && mLast.grantPlayPerm?.isNone then
-                action := .sequentialPicks (picks.set lastIdx (dLast, { mLast with grantPlayPerm? := some gpp0 }) (by omega))
-                ctx1 := c2
-                consumed := consumed + 1
-          | .moveAll .exile m flt =>
-            if m.grantPlayPerm?.isNone then
-              let (gpp, extraAnyMana) :=
-                match sents[idx + consumed + 1]? with
-                | some sAny =>
-                  let sAnyLow := pLower (pClean sAny)
-                  if sAnyLow.startsWith "mana of any type can be spent" ||
-                      sAnyLow.startsWith "you may spend mana as though it were mana of any" then
-                    ({ gpp0 with anyManaColor := true }, 1)
-                  else (gpp0, 0)
-                | none => (gpp0, 0)
-              action := .moveAll .exile { m with grantPlayPerm? := some gpp } flt
-              ctx1 := c2
-              consumed := consumed + 1 + extraAnyMana
-          | .none =>
-            match src with
-            | .revealUntil _ _ _ true =>
-              if !gpp0.castNow then
-                action := .moveAll .exile { grantPlayPerm? := some gpp0 }
-                ctx1 := c2
-                consumed := consumed + 1
-            | _ => pure ()
-          | _ => pure ()
-
-  -- Check optional `"If it's a double-faced card, you may transform it."` (`Nick Fury`)
-  if h : idx + consumed < sents.size then
-    let nxtLow := pLower (pClean sents[idx + consumed])
-    if nxtLow == "if it's a double-faced card, you may transform it" ||
-        nxtLow == "if it is a double-faced card, you may transform it" then
-      match action with
-      | .takeMatching pred cnt d m rev rand =>
-        action := .takeMatching pred cnt d { m with mayTransformOnEnter := true } rev rand
-        consumed := consumed + 1
-      | .moveAll d m flt =>
-        action := .moveAll d { m with mayTransformOnEnter := true } flt
-        consumed := consumed + 1
-      | _ => pure ()
-
-  -- Check optional `"They're goaded for the rest of the game. For each of those permanents, choose a different opponent. Each opponent gains control ..."` (`Dack Fayden`)
-  if h : idx + consumed < sents.size then
-    let nxtLow := pLower (pClean sents[idx + consumed])
-    if nxtLow.contains "goaded for the rest of the game" then
-      let mut goaded := true
-      let mut adv := 1
-      if (sents[idx + consumed + adv]?.map (fun s => (pLower s).contains "choose a different opponent")).getD false then
-        adv := adv + 1
-      if (sents[idx + consumed + adv]?.map (fun s => (pLower s).contains "gains control of the permanent for which they were chosen")).getD false then
-        adv := adv + 1
-        match action with
-        | .moveAll d m _ =>
-          action := .distributeEachOpponent d { m with goaded }
-          consumed := consumed + adv
-        | _ => pure ()
-
-  -- Check optional `"If <cond>, <altTake> instead."` (`Earth's Mightiest Heroes`)
-  let mut altCondAction? : Option (Condition × InspectAction) := none
-  if h : idx + consumed < sents.size then
-    let nxt := pClean sents[idx + consumed]
-    if let some ifRest := pDropPrefixCI? nxt "if " then
-      if let some (cStr, body0) := pSplitFirstCI? ifRest ", " then
-        if let some body := pDropSuffixCI? body0 " instead" then
-          match parseCondition cStr, parseInspectActionSent? body ctx1 with
-          | some cond, some (altAct, _, _, c2) =>
-            altCondAction? := some (cond, altAct)
-            ctx1 := c2
-            consumed := consumed + 1
-          | _, _ => pure ()
-
-  -- Check optional `"Put the rest ..."` / `"Shuffle the rest ..."` / `"Put each other card exiled this way ..."` / `"If you don't put the card onto the battlefield, put it into your hand"` sentence
-  if h : idx + consumed < sents.size then
-    if let some rp := parseRestPlacement? sents[idx + consumed] then
-      restPlace := rp
-      consumed := consumed + 1
+  let trail := foldInspectTrailingSentences sents idx src
+    { action, restPlace, ctx := ctx1, consumed }
+  action := trail.action
+  restPlace := trail.restPlace
+  ctx1 := trail.ctx
+  consumed := trail.consumed
 
   let wrapLoseMv (baseI : Instruction) (cIn : DiscourseCtx) : Instruction × DiscourseCtx :=
     if !loseLifeMv then (baseI, cIn)
@@ -688,7 +710,7 @@ def parseInspectLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : N
       let (v, cOut) := cIn.allocVar
       (.bind v baseI (.life (.lose .you (.aggregate .sum (.stat .manaValue) (.stepObjects v)))), cOut)
 
-  match altCondAction? with
+  match trail.altCondAction? with
   | some (cond, altAct) =>
     let baseI := Instruction.ifCond cond
       (.player (.inspectLibrary { source := src, action := altAct, rest := restPlace }))

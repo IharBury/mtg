@@ -144,59 +144,8 @@ private def stepWayCountSuffixes : Array String := #[
   " returned this way", " tapped this way"
 ]
 
-/-- Parse a `ValueExpr` with `DiscourseCtx` support (including `"that many"`,
-`"that much"`, `"excess damage dealt this way"`, `"its power"`, `"twice its power"`,
-`"target's loyalty"`, `"the number of ..."`, `"one plus ..."`, etc.). -/
-partial def parseValueWithCtx (ctx : DiscourseCtx) (raw : String) : Option ValueExpr := Id.run do
-  let sl := LowerSlice.ofClean raw
-  let s := sl.orig
+@[noinline] private def parseValueStatRef? (ctx : DiscourseCtx) (sl : LowerSlice) : Option ValueExpr := Id.run do
   let l := sl.low
-  if let some (a, b) := sl.splitFirstLow? " plus " then
-    match parseValueWithCtx ctx a, parseValueWithCtx ctx b with
-    | some va, some vb => return some (.binary .add va vb)
-    | _, _ => pure ()
-  if let some diffRest := sl.dropPrefixLow? "the difference between " then
-    if let some (a, b) := splitFirstUnquotedCI? diffRest " and " then
-      match parseValueWithCtx ctx a, parseValueWithCtx ctx b with
-      | some va, some vb => return some (.binary .absDiff va vb)
-      | _, _ => pure ()
-  if let some twiceRest := sl.dropPrefixLow? "twice " then
-    if let some v := parseValueWithCtx ctx twiceRest then
-      return some (.binary .mul (.const 2) v)
-  if let some halfRest := sl.dropPrefixLow? "half " then
-    if let some inner := (dropSuffixCI? halfRest ", rounded up").orElse (fun _ => dropSuffixCI? halfRest " rounded up") then
-      if let some v := parseValueWithCtx ctx inner then
-        return some (.binary .divCeil v (.const 2))
-    if let some inner := (dropSuffixCI? halfRest ", rounded down").orElse (fun _ => dropSuffixCI? halfRest " rounded down") then
-      if let some v := parseValueWithCtx ctx inner then
-        return some (.binary .divFloor v (.const 2))
-  if let some whoRaw := sl.dropSuffixLow? " life total" then
-    if let some (who, _) := parsePossessivePlayerWithCtx ctx whoRaw then
-      return some (.playerMetric .life who)
-  if l == "that much" && ctx.lastActionWasLife then
-    if let some v := ctx.lastActionVar? then
-      return some (.stepMetric .lifeChanged v)
-  if (l == "that much" || l == "that many") && ctx.lastActionWasCounters then
-    if let some v := ctx.lastActionVar? then
-      return some (.stepMetric .countersChanged v)
-  if let some rest := sl.dropPrefixLow? "the greatest mana value among " then
-    if let some (obj, _) := parseObjWithCtx ctx rest then
-      return some (.aggregate .max (.stat .manaValue) obj)
-  if let some rest := sl.dropPrefixLow? "the number of colors among " then
-    if let some (obj, _) := parseObjWithCtx ctx rest then
-      return some (.colorCountAmong obj)
-  if let some rest := sl.dropPrefixLow? "the number of card types among " then
-    if let some (obj, _) := parseObjWithCtx ctx rest then
-      return some (.cardTypeCount obj)
-  if let some sm := ctx.resolveStepMetric? s then
-    return some sm
-  if l == "x" then return some .chosenX
-  if l == "that many" || l == "that much" || l == "that amount" then
-    return some (match ctx.lastActionVar? with | some v => .stepMetric .movedCount v | none => .eventAmount)
-  if l == "that card's power" then
-    match ctx.lastActionVar? with
-    | some v => return some (.stepMetric .sumPower v)
-    | none => pure ()
   let statObjFor (isThatRef : Bool) : ObjectExpr :=
     if isThatRef && ctx.isTrigger && !ctx.isSelfTrigger && !ctx.attachedHostCtx &&
         (ctx.lastSubject?.isNone || ctx.lastSubject? == some .this) then
@@ -261,6 +210,40 @@ partial def parseValueWithCtx (ctx : DiscourseCtx) (raw : String) : Option Value
   if let some objRaw := sl.dropSuffixLow? "'s mana value" then
     if let some (obj, _) := parseObjWithCtx ctx objRaw then
       return some (.objectStat .manaValue obj)
+  return none
+
+@[noinline] private def parseValueDirectMetric? (ctx : DiscourseCtx) (sl : LowerSlice) : Option ValueExpr := Id.run do
+  let s := sl.orig
+  let l := sl.low
+  if let some whoRaw := sl.dropSuffixLow? " life total" then
+    if let some (who, _) := parsePossessivePlayerWithCtx ctx whoRaw then
+      return some (.playerMetric .life who)
+  if l == "that much" && ctx.lastActionWasLife then
+    if let some v := ctx.lastActionVar? then
+      return some (.stepMetric .lifeChanged v)
+  if (l == "that much" || l == "that many") && ctx.lastActionWasCounters then
+    if let some v := ctx.lastActionVar? then
+      return some (.stepMetric .countersChanged v)
+  if let some rest := sl.dropPrefixLow? "the greatest mana value among " then
+    if let some (obj, _) := parseObjWithCtx ctx rest then
+      return some (.aggregate .max (.stat .manaValue) obj)
+  if let some rest := sl.dropPrefixLow? "the number of colors among " then
+    if let some (obj, _) := parseObjWithCtx ctx rest then
+      return some (.colorCountAmong obj)
+  if let some rest := sl.dropPrefixLow? "the number of card types among " then
+    if let some (obj, _) := parseObjWithCtx ctx rest then
+      return some (.cardTypeCount obj)
+  if let some sm := ctx.resolveStepMetric? s then
+    return some sm
+  if l == "x" then return some .chosenX
+  if l == "that many" || l == "that much" || l == "that amount" then
+    return some (match ctx.lastActionVar? with | some v => .stepMetric .movedCount v | none => .eventAmount)
+  if l == "that card's power" then
+    match ctx.lastActionVar? with
+    | some v => return some (.stepMetric .sumPower v)
+    | none => pure ()
+  if let some v := parseValueStatRef? ctx sl then
+    return some v
   if l == "the amount of mana spent to cast that spell" ||
       l == "the amount of mana spent to cast that object" then
     return some (.manaSpent .triggerSubject)
@@ -287,46 +270,80 @@ partial def parseValueWithCtx (ctx : DiscourseCtx) (raw : String) : Option Value
           (fun _ => dropSuffixCI? rest " graveyard from their library this turn")) then
       if let some (who, _) := parsePossessivePlayerWithCtx ctx whoStr then
         return some (.playerMetric .cardsMilledThisTurn who)
+  return none
+
+@[noinline] private def parseValueTheNumberOf? (ctx : DiscourseCtx) (s rest : String) : Option ValueExpr := Id.run do
+  let rSl := LowerSlice.of rest
+  if let some whoStr := rSl.dropPrefixLow? "players matching " then
+    if let some (who, _) := parsePlayerWithCtx ctx whoStr then
+      return some (.playerMetric .one who)
+  -- Filtered `"the number of <pred> destroyed/exiled/revealed/discarded/milled/sacrificed this way"`
+  if let some v := ctx.lastActionVar? then
+    for sfx in stepWayCountSuffixes do
+      if let some predPart := rSl.dropSuffixLow? sfx then
+        if let some np := parseNounPhrase predPart then
+          let cleanedPred :=
+            match np.filter.pred with
+            | .isKind .card => .anyObject
+            | .all ps =>
+              let kept := ps.filter (· != .isKind .card)
+              match kept.toList with | [] => .anyObject | [p] => p | _ => .all kept
+            | other => other
+          if cleanedPred != .anyObject then
+            return some (.aggregate .count .one (.filter (.stepObjects v) cleanedPred))
+          else
+            return some (.stepMetric .movedCount v)
+  if rSl.low == "creatures you control of the chosen type" then
+    let subRef : SubtypeRef := match ctx.lastActionVar? with | some v => .fromStep v | none => .chosenOnSource
+    return some (.aggregate .count .one (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .you, .hasSubtype subRef])))
+  if let some (ctrPart, onPart) := rSl.splitFirstLow? " counters on " then
+    if let some (kind, _) := CounterKind.ofPrefix ((splitWordsRaw ctrPart).toList.map lower) then
+      if let some (obj, _) := parseObjWithCtx ctx onPart then
+        return some (.counterCount (some kind) obj)
+  if let some attPart := rSl.dropSuffixLow? " attached to this permanent" then
+    if let some np := parseNounPhrase attPart then
+      return some (.aggregate .count .one (.inZones .battlefield (.all #[np.filter.pred, .attachedTo .this])))
+  if let some handRest := rSl.dropPrefixLow? "cards in " then
+    if let some whoRaw := dropSuffixCI? handRest " hand" then
+      if let some (who, _) := parsePossessivePlayerWithCtx ctx whoRaw then
+        return some (.playerMetric .handSize who)
+  if rSl.startsWithLow "cards in " || rSl.low == "opponents you have" || rSl.low == "opponents" then
+    if let some v := parseValueExpr s then
+      return some v
+  if let some (obj, _) := parseObjWithCtx ctx rest then
+    return some (.aggregate .count .one obj)
+  return none
+
+/-- Parse a `ValueExpr` with `DiscourseCtx` support (including `"that many"`,
+`"that much"`, `"excess damage dealt this way"`, `"its power"`, `"twice its power"`,
+`"target's loyalty"`, `"the number of ..."`, `"one plus ..."`, etc.). -/
+partial def parseValueWithCtx (ctx : DiscourseCtx) (raw : String) : Option ValueExpr := Id.run do
+  let sl := LowerSlice.ofClean raw
+  let s := sl.orig
+  if let some (a, b) := sl.splitFirstLow? " plus " then
+    match parseValueWithCtx ctx a, parseValueWithCtx ctx b with
+    | some va, some vb => return some (.binary .add va vb)
+    | _, _ => pure ()
+  if let some diffRest := sl.dropPrefixLow? "the difference between " then
+    if let some (a, b) := splitFirstUnquotedCI? diffRest " and " then
+      match parseValueWithCtx ctx a, parseValueWithCtx ctx b with
+      | some va, some vb => return some (.binary .absDiff va vb)
+      | _, _ => pure ()
+  if let some twiceRest := sl.dropPrefixLow? "twice " then
+    if let some v := parseValueWithCtx ctx twiceRest then
+      return some (.binary .mul (.const 2) v)
+  if let some halfRest := sl.dropPrefixLow? "half " then
+    if let some inner := (dropSuffixCI? halfRest ", rounded up").orElse (fun _ => dropSuffixCI? halfRest " rounded up") then
+      if let some v := parseValueWithCtx ctx inner then
+        return some (.binary .divCeil v (.const 2))
+    if let some inner := (dropSuffixCI? halfRest ", rounded down").orElse (fun _ => dropSuffixCI? halfRest " rounded down") then
+      if let some v := parseValueWithCtx ctx inner then
+        return some (.binary .divFloor v (.const 2))
+  if let some v := parseValueDirectMetric? ctx sl then
+    return some v
   if let some rest := sl.dropPrefixLow? "the number of " then
-    let rSl := LowerSlice.of rest
-    if let some whoStr := rSl.dropPrefixLow? "players matching " then
-      if let some (who, _) := parsePlayerWithCtx ctx whoStr then
-        return some (.playerMetric .one who)
-    -- Filtered `"the number of <pred> destroyed/exiled/revealed/discarded/milled/sacrificed this way"`
-    if let some v := ctx.lastActionVar? then
-      for sfx in stepWayCountSuffixes do
-        if let some predPart := rSl.dropSuffixLow? sfx then
-          if let some np := parseNounPhrase predPart then
-            let cleanedPred :=
-              match np.filter.pred with
-              | .isKind .card => .anyObject
-              | .all ps =>
-                let kept := ps.filter (· != .isKind .card)
-                match kept.toList with | [] => .anyObject | [p] => p | _ => .all kept
-              | other => other
-            if cleanedPred != .anyObject then
-              return some (.aggregate .count .one (.filter (.stepObjects v) cleanedPred))
-            else
-              return some (.stepMetric .movedCount v)
-    if rSl.low == "creatures you control of the chosen type" then
-      let subRef : SubtypeRef := match ctx.lastActionVar? with | some v => .fromStep v | none => .chosenOnSource
-      return some (.aggregate .count .one (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .you, .hasSubtype subRef])))
-    if let some (ctrPart, onPart) := rSl.splitFirstLow? " counters on " then
-      if let some (kind, _) := CounterKind.ofPrefix ((splitWordsRaw ctrPart).toList.map lower) then
-        if let some (obj, _) := parseObjWithCtx ctx onPart then
-          return some (.counterCount (some kind) obj)
-    if let some attPart := rSl.dropSuffixLow? " attached to this permanent" then
-      if let some np := parseNounPhrase attPart then
-        return some (.aggregate .count .one (.inZones .battlefield (.all #[np.filter.pred, .attachedTo .this])))
-    if let some handRest := rSl.dropPrefixLow? "cards in " then
-      if let some whoRaw := dropSuffixCI? handRest " hand" then
-        if let some (who, _) := parsePossessivePlayerWithCtx ctx whoRaw then
-          return some (.playerMetric .handSize who)
-    if rSl.startsWithLow "cards in " || rSl.low == "opponents you have" || rSl.low == "opponents" then
-      if let some v := parseValueExpr s then
-        return some v
-    if let some (obj, _) := parseObjWithCtx ctx rest then
-      return some (.aggregate .count .one obj)
+    if let some v := parseValueTheNumberOf? ctx s rest then
+      return some v
   if let some n := parseNatWord? s then
     return some (.const (Int.ofNat n))
   if let some v := parseValueExpr s then

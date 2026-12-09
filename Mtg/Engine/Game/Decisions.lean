@@ -899,111 +899,124 @@ RNG seeded from `seed` (defaulting to `1`). -/
 def resolveRandom (g : Game) (seed : UInt64 := 1) : Game :=
   (g.resolvePendingRandom (Rng.ofSeed seed) (Rng.ofSeed_ne_zero seed)).2
 
+@[noinline] private def resolveReplacementChoiceId (g : Game)
+    (choices : Array ReplacementId) (id : ReplacementId) : Except String ReplacementId := do
+  let validOpenPrompt : Bool ←
+    match id.kind with
+    | .asEntersChooseCreatureTypePrompt =>
+      throw "Name a creature type"
+    | .asEntersChooseCardNamePrompt =>
+      throw "Name a nonland card"
+    | .asEntersChooseCreatureType sub =>
+      if !sub.isCreatureType then
+        throw s!"{sub.englishName} is not a creature type"
+      pure (choices.contains { id with kind := .asEntersChooseCreatureTypePrompt })
+    | .asEntersChooseCardName nm =>
+      if !g.isNonlandCardName nm then
+        throw s!"{nm} isn't the name of a nonland card (CR 201.4a)"
+      pure (choices.contains { id with kind := .asEntersChooseCardNamePrompt })
+    | _ => pure false
+  let effectiveId :=
+    if choices.contains id then id
+    else if id.counterKind.isNone then
+      (choices.find? (fun c => { c with counterKind := none } == id)).getD id
+    else id
+  if !choices.contains effectiveId && !validOpenPrompt then
+    throw "Replacement effect is not among the applicable choices"
+  return effectiveId
+
+@[noinline] private def applyReplacementChoiceCost (g : Game) (chooser : PlayerId)
+    (effectiveId : ReplacementId) : Except String Game := do
+  match effectiveId.kind with
+  | .entersUntappedPayLife n =>
+    g.payLifeCost chooser n (forObject := effectiveId.object)
+  | .devourSacrifice _ sacId =>
+    match (g.findObject? sacId).filter (fun o =>
+        o.isOnBattlefield && g.controlledBy o chooser && g.isCreature o && !g.cantSacrificeObject chooser o) with
+    | some sacObj =>
+      let sacCause := EventCause.costPayment .sacrifice chooser effectiveId.object
+      let (g', _) := g.move sacObj.id (.graveyard sacObj.owner) (verb := some .sacrifice)
+        (actor := some chooser) (cause := some sacCause)
+      pure (g'.logMsg s!"{g'.playerName chooser} sacrifices {g.name sacObj} to devour")
+    | none =>
+      throw s!"{g.playerName chooser} cannot sacrifice that creature to devour"
+  | .entersUntappedBehold beholdId subtype =>
+    let okPerm :=
+      (g.findObject? beholdId).any (fun o =>
+        o.isOnBattlefield && g.controlledBy o chooser && g.hasSubtype o subtype)
+    let okHand :=
+      (g.findPlayer? chooser).any (·.hand.contains beholdId) &&
+        (g.findObject? beholdId).any (fun o => isDiscardableCard o && g.hasSubtype o subtype)
+    if !okPerm && !okHand then
+      throw s!"{g.playerName chooser} cannot behold that {subtype}"
+    let cause := EventCause.costPayment .behold chooser effectiveId.object
+    let g := g.withBatch (some cause) fun g =>
+      let g :=
+        if okHand then
+          g.record (GameEvent.revealed g.turnNumber chooser #[beholdId] (cause := some cause))
+        else g
+      g.record (GameEvent.beheld g.turnNumber chooser subtype (cause := cause))
+    pure (g.logMsg s!"{g.playerName chooser} beholds a {subtype}")
+  | .entersUntappedRevealHand revId =>
+    let okHand :=
+      (g.findPlayer? chooser).any (·.hand.contains revId) &&
+        (g.findObject? revId).any isDiscardableCard
+    if !okHand then
+      throw s!"{g.playerName chooser} cannot reveal that card from hand"
+    let cause := EventCause.costPayment .reveal chooser effectiveId.object
+    let revName := (g.findObject? revId).map g.name |>.getD "a card"
+    let g := g.record (GameEvent.revealed g.turnNumber chooser #[revId] (cause := some cause))
+    pure (g.logMsg s!"{g.playerName chooser} reveals {revName} from their hand")
+  | _ => pure g
+
+@[noinline] private def logReplacementChoiceSelection (g : Game) (chooser : PlayerId)
+    (effectiveId : ReplacementId) : Game :=
+  match effectiveId.kind with
+  | .asEntersChooseColor col =>
+    g.logMsg s!"{g.playerName chooser} chooses {col.englishName}"
+  | .asEntersChooseCreatureType sub =>
+    g.logMsg s!"{g.playerName chooser} chooses {sub.englishName}"
+  | .asEntersChooseOdd odd =>
+    let word := if odd then "odd" else "even"
+    g.logMsg s!"{g.playerName chooser} chooses {word}"
+  | .asEntersChooseCardName nm =>
+    g.logMsg s!"{g.playerName chooser} chooses {nm}"
+  | .asEntersChooseCardType ct =>
+    g.logMsg s!"{g.playerName chooser} chooses {ct}"
+  | .asEntersChooseAnchor anch =>
+    g.logMsg s!"{g.playerName chooser} chooses {anch}"
+  | .asEntersChooseNumber nv =>
+    g.logMsg s!"{g.playerName chooser} chooses {nv}"
+  | .entersAsCopy =>
+    match effectiveId.grantor with
+    | some tid =>
+      let nm := ((g.findObject? tid).map g.name).getD "a permanent"
+      g.logMsg s!"{g.playerName chooser} chooses {nm}"
+    | none => g
+  | .entersAsCopyCreatureUntilEot tid =>
+    let nm := ((g.findObject? tid).map g.name).getD "a creature"
+    g.logMsg s!"{g.playerName chooser} chooses {nm}"
+  | .entersTappedAndAttacking (some tgt) =>
+    let tgtName :=
+      match tgt with
+      | .player pid => g.playerName pid
+      | .planeswalker oid | .battle oid => ((g.findObject? oid).map g.name).getD "a permanent"
+    g.logMsg s!"{g.playerName chooser} chooses to attack {tgtName}"
+  | .asEntersAttachAura hid =>
+    let nm := ((g.findObject? hid).map g.name).getD "a permanent"
+    g.logMsg s!"{g.playerName chooser} attaches it to {nm}"
+  | _ => g
+
 /-- Choose which applicable replacement or prevention effect to apply next (CR 616.1). -/
 def chooseReplacement (g : Game) (p : PlayerId) (id : ReplacementId) : Except String Game := do
   match g.pending with
   | .chooseReplacement q choices =>
     if !g.decidesFor p q then
       throw s!"Only {g.playerName q} may choose a replacement effect"
-    let validOpenPrompt : Bool ←
-      match id.kind with
-      | .asEntersChooseCreatureTypePrompt =>
-        throw "Name a creature type"
-      | .asEntersChooseCardNamePrompt =>
-        throw "Name a nonland card"
-      | .asEntersChooseCreatureType sub =>
-        if !sub.isCreatureType then
-          throw s!"{sub.englishName} is not a creature type"
-        pure (choices.contains { id with kind := .asEntersChooseCreatureTypePrompt })
-      | .asEntersChooseCardName nm =>
-        if !g.isNonlandCardName nm then
-          throw s!"{nm} isn't the name of a nonland card (CR 201.4a)"
-        pure (choices.contains { id with kind := .asEntersChooseCardNamePrompt })
-      | _ => pure false
-    let effectiveId :=
-      if choices.contains id then id
-      else if id.counterKind.isNone then
-        (choices.find? (fun c => { c with counterKind := none } == id)).getD id
-      else id
-    if !choices.contains effectiveId && !validOpenPrompt then
-      throw "Replacement effect is not among the applicable choices"
+    let effectiveId ← resolveReplacementChoiceId g choices id
     let chooser := effectiveId.player.getD q
-    let g ←
-      match effectiveId.kind with
-      | .entersUntappedPayLife n =>
-        g.payLifeCost chooser n (forObject := effectiveId.object)
-      | .devourSacrifice _ sacId =>
-        match (g.findObject? sacId).filter (fun o =>
-            o.isOnBattlefield && g.controlledBy o chooser && g.isCreature o && !g.cantSacrificeObject chooser o) with
-        | some sacObj =>
-          let sacCause := EventCause.costPayment .sacrifice chooser effectiveId.object
-          let (g', _) := g.move sacObj.id (.graveyard sacObj.owner) (verb := some .sacrifice)
-            (actor := some chooser) (cause := some sacCause)
-          pure (g'.logMsg s!"{g'.playerName chooser} sacrifices {g.name sacObj} to devour")
-        | none =>
-          throw s!"{g.playerName chooser} cannot sacrifice that creature to devour"
-      | .devourDone _ => pure g
-      | .entersUntappedBehold beholdId subtype =>
-        let okPerm :=
-          (g.findObject? beholdId).any (fun o =>
-            o.isOnBattlefield && g.controlledBy o chooser && g.hasSubtype o subtype)
-        let okHand :=
-          (g.findPlayer? chooser).any (·.hand.contains beholdId) &&
-            (g.findObject? beholdId).any (fun o => isDiscardableCard o && g.hasSubtype o subtype)
-        if !okPerm && !okHand then
-          throw s!"{g.playerName chooser} cannot behold that {subtype}"
-        let cause := EventCause.costPayment .behold chooser effectiveId.object
-        let g := g.withBatch (some cause) fun g =>
-          let g :=
-            if okHand then
-              g.record (GameEvent.revealed g.turnNumber chooser #[beholdId] (cause := some cause))
-            else g
-          g.record (GameEvent.beheld g.turnNumber chooser subtype (cause := cause))
-        pure (g.logMsg s!"{g.playerName chooser} beholds a {subtype}")
-      | .entersUntappedRevealHand revId =>
-        let okHand :=
-          (g.findPlayer? chooser).any (·.hand.contains revId) &&
-            (g.findObject? revId).any isDiscardableCard
-        if !okHand then
-          throw s!"{g.playerName chooser} cannot reveal that card from hand"
-        let cause := EventCause.costPayment .reveal chooser effectiveId.object
-        let revName := (g.findObject? revId).map g.name |>.getD "a card"
-        let g := g.record (GameEvent.revealed g.turnNumber chooser #[revId] (cause := some cause))
-        pure (g.logMsg s!"{g.playerName chooser} reveals {revName} from their hand")
-      | .asEntersChooseColor col =>
-        pure (g.logMsg s!"{g.playerName chooser} chooses {col.englishName}")
-      | .asEntersChooseCreatureType sub =>
-        pure (g.logMsg s!"{g.playerName chooser} chooses {sub.englishName}")
-      | .asEntersChooseOdd odd =>
-        let word := if odd then "odd" else "even"
-        pure (g.logMsg s!"{g.playerName chooser} chooses {word}")
-      | .asEntersChooseCardName nm =>
-        pure (g.logMsg s!"{g.playerName chooser} chooses {nm}")
-      | .asEntersChooseCardType ct =>
-        pure (g.logMsg s!"{g.playerName chooser} chooses {ct}")
-      | .asEntersChooseAnchor anch =>
-        pure (g.logMsg s!"{g.playerName chooser} chooses {anch}")
-      | .asEntersChooseNumber nv =>
-        pure (g.logMsg s!"{g.playerName chooser} chooses {nv}")
-      | .entersAsCopy =>
-        match effectiveId.grantor with
-        | some tid =>
-          let nm := ((g.findObject? tid).map g.name).getD "a permanent"
-          pure (g.logMsg s!"{g.playerName chooser} chooses {nm}")
-        | none => pure g
-      | .entersAsCopyCreatureUntilEot tid =>
-        let nm := ((g.findObject? tid).map g.name).getD "a creature"
-        pure (g.logMsg s!"{g.playerName chooser} chooses {nm}")
-      | .entersTappedAndAttacking (some tgt) =>
-        let tgtName :=
-          match tgt with
-          | .player pid => g.playerName pid
-          | .planeswalker oid | .battle oid => ((g.findObject? oid).map g.name).getD "a permanent"
-        pure (g.logMsg s!"{g.playerName chooser} chooses to attack {tgtName}")
-      | .asEntersAttachAura hid =>
-        let nm := ((g.findObject? hid).map g.name).getD "a permanent"
-        pure (g.logMsg s!"{g.playerName chooser} attaches it to {nm}")
-      | _ => pure g
+    let g ← applyReplacementChoiceCost g chooser effectiveId
+    let g := logReplacementChoiceSelection g chooser effectiveId
     let order := (g.replacementOrder.filter (· != effectiveId)).push effectiveId
     let g := (g.changes #[.replacementOrder order, .pending .none]).popEmptyTopContinuationFrames
     let g := g.runUntilIdleOrPrompt 0

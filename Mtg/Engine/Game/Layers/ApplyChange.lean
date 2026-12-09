@@ -117,7 +117,7 @@ def clearSummoningSickFor (g : Game) (ap : PlayerId) : Game :=
       g.extraTurns.extract 0 inProgress ++ team ++
         g.extraTurns.extract inProgress g.extraTurns.size }
 
-@[noinline] def applyTurnStepPhaseMiscEvent (g : Game) (e : TurnEvent) : Game :=
+@[noinline] def applyTurnStepPhaseEvent (g : Game) (e : TurnEvent) : Game :=
   match e with
   | .stepBegan st _ =>
     let extraSteps :=
@@ -132,6 +132,10 @@ def clearSummoningSickFor (g : Game) (ap : PlayerId) : Game :=
     else if phase == .postcombatMain && !g.regularCombatPending then
       { g with firstPostcombatMainEnded := true }
     else g
+  | _ => g
+
+@[noinline] def applyTurnExtraAndDayNightEvent (g : Game) (e : TurnEvent) : Game :=
+  match e with
   | .extraStepAdded step where_ =>
     if step == .combatDamage && where_ == .afterCurrent then
       { g with assignedCombatDamage := #[] }
@@ -157,6 +161,14 @@ def clearSummoningSickFor (g : Game) (ap : PlayerId) : Game :=
     else g
   | _ => g
 
+@[noinline] def applyTurnStepPhaseMiscEvent (g : Game) (e : TurnEvent) : Game :=
+  match e with
+  | .stepBegan .. | .stepEnded .. | .phaseEnded .. =>
+    applyTurnStepPhaseEvent g e
+  | .extraStepAdded .. | .dayNightChanged .. | .extraPhaseAdded .. =>
+    applyTurnExtraAndDayNightEvent g e
+  | _ => g
+
 /-- Apply a `TurnEvent` to `g` (CR 500 / 302.6 / 805.4 / 805.8 / 810.2). -/
 def applyTurnEvent (g : Game) (e : TurnEvent) : Game :=
   let priorLimit : Nat :=
@@ -176,10 +188,8 @@ def applyTurnEvent (g : Game) (e : TurnEvent) : Game :=
     applyTurnStepPhaseMiscEvent g e
 
 
-/-- Apply a `CastEvent` to `g` (CR 601.2 / 602.2 / 605.3b). -/
-def applyCastEvent (g : Game) (e : CastEvent) (evIdx? : Option Nat := none) : Game :=
+@[noinline] def applyCastAnnouncedEvent (g : Game) (e : CastEvent) : Game :=
   match e with
-  | .proposed .. => g
   | .announced obj modes x costs =>
     let g :=
       match h : g.findObjectIdx? obj with
@@ -206,57 +216,72 @@ def applyCastEvent (g : Game) (e : CastEvent) (evIdx? : Option Nat := none) : Ga
             extraModes := modes.extract 1 modes.size } hi }
       | none => g
     else g
+  | _ => g
+
+@[noinline] def applyCastTargetedEvent (g : Game) (obj : ObjectId)
+    (targets : Array Target) (division skipped : Array Nat) : Game :=
+  match h : g.stack.findIdx? (·.objectId == obj) with
+  | some i =>
+    have hi : i < g.stack.size := (Array.findIdx?_eq_some_iff_getElem.mp h).1
+    let se := g.stack[i]
+    { g with stack := g.stack.set i { se with
+        targets := targets
+        dividedDamage := division
+        skippedOptionalSlots :=
+          if skipped.isEmpty then se.skippedOptionalSlots else skipped
+        targetsAnnounced := true } hi }
+  | none => g
+
+@[noinline] def applyCastNonManaActivatedEvent (g : Game) (ability : ObjectId)
+    (source : EventObject) (player : PlayerId) (abilityIdx : Option Nat)
+    (evIdx? : Option Nat) : Game :=
+  if (g.findObject? ability).isSome then g
+  else
+    let ts : Nat := g.timestamp + 1
+    let ab? : Option ActivatedAbility :=
+      match abilityIdx with
+      | some idx =>
+        match source.id.bind g.findObject? with
+        | some liveSrc => (g.activatedAbilitiesOf liveSrc)[idx]?
+        | none =>
+          (source.copiable.orElse (fun _ => source.printed)).bind (fun c => c.allActivatedAbilities[idx]?)
+      | none => none
+    let abilityEffect : Option Effect :=
+      match ab? with
+      | some ab => if ab.isModal then none else some ab.effect
+      | none => none
+    let fresh : GameObject :=
+      { id := ability
+        printed := { name := s!"{source.name}'s ability", types := #[] }
+        owner := source.owner
+        controller := some player
+        zone := .stack
+        timestamp := ts
+        abilityEffect := abilityEffect
+        sourceId := source.id
+        entryEventIdx := if source.id != some ability then evIdx? else none }
+    let se : StackEntry :=
+      { objectId := ability
+        controller := player
+        targets := #[] }
+    let g := g.putObject fresh
+    { g with
+      stack := g.stack.push se
+      nextObjectId := max g.nextObjectId (ability.raw + 1)
+      timestamp := max g.timestamp ts
+      consecutivePasses := 0 }
+
+/-- Apply a `CastEvent` to `g` (CR 601.2 / 602.2 / 605.3b). -/
+def applyCastEvent (g : Game) (e : CastEvent) (evIdx? : Option Nat := none) : Game :=
+  match e with
+  | .proposed .. | .spellCast .. => g
+  | .announced .. => applyCastAnnouncedEvent g e
   | .targeted obj targets division skipped =>
-    match h : g.stack.findIdx? (·.objectId == obj) with
-    | some i =>
-      have hi : i < g.stack.size := (Array.findIdx?_eq_some_iff_getElem.mp h).1
-      let se := g.stack[i]
-      { g with stack := g.stack.set i { se with
-          targets := targets
-          dividedDamage := division
-          skippedOptionalSlots :=
-            if skipped.isEmpty then se.skippedOptionalSlots else skipped
-          targetsAnnounced := true } hi }
-    | none => g
-  | .spellCast .. => g
+    applyCastTargetedEvent g obj targets division skipped
   | .abilityActivated ability source player kind =>
     match kind with
     | .nonMana _ _ _ _ abilityIdx _ _ =>
-      if (g.findObject? ability).isSome then g
-      else
-        let ts : Nat := g.timestamp + 1
-        let ab? : Option ActivatedAbility :=
-          match abilityIdx with
-          | some idx =>
-            match source.id.bind g.findObject? with
-            | some liveSrc => (g.activatedAbilitiesOf liveSrc)[idx]?
-            | none =>
-              (source.copiable.orElse (fun _ => source.printed)).bind (fun c => c.allActivatedAbilities[idx]?)
-          | none => none
-        let abilityEffect : Option Effect :=
-          match ab? with
-          | some ab => if ab.isModal then none else some ab.effect
-          | none => none
-        let fresh : GameObject :=
-          { id := ability
-            printed := { name := s!"{source.name}'s ability", types := #[] }
-            owner := source.owner
-            controller := some player
-            zone := .stack
-            timestamp := ts
-            abilityEffect := abilityEffect
-            sourceId := source.id
-            entryEventIdx := if source.id != some ability then evIdx? else none }
-        let se : StackEntry :=
-          { objectId := ability
-            controller := player
-            targets := #[] }
-        let g := g.putObject fresh
-        { g with
-          stack := g.stack.push se
-          nextObjectId := max g.nextObjectId (ability.raw + 1)
-          timestamp := max g.timestamp ts
-          consecutivePasses := 0 }
+      applyCastNonManaActivatedEvent g ability source player abilityIdx evIdx?
     | .mana .. => g
 
 

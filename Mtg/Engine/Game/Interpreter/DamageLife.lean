@@ -127,6 +127,198 @@ private def valExprMentionsThatPlayer : ValueExpr → Bool
   | _ => false
 termination_by v => sizeOf v
 
+@[noinline] private def execDamageDividedEvenly (g : Game) (ctx : InterpCtx)
+    (recExpr : RecipientExpr) (recipients : Array Target) (amt : Nat)
+    (srcName : String) (srcSnap? : Option EventObject) (cause : EventCause) :
+    Game × Option StepOutcome :=
+  -- CR 608.2b / Fireball Rulings 2416–2418: recalculate floor(amt / legalCount) at resolution.
+  let stackSelf := g.resolvingAbility.orElse (fun _ => g.resolvingSpell)
+  let slot? :=
+    match recExpr with
+    | .targetSlot si => ctx.targetSpec.slots[si]?
+    | _ => ctx.targetSpec.slots[0]?
+  let (g, legalRecs) := recipients.foldl (fun ((g, acc) : Game × Array Target) r =>
+    let legal : Bool :=
+      match slot? with
+      | some slot =>
+        (g.legalTargetsForSlot ctx.controller slot ctx.sourceId stackSelf ctx.targetSlots).contains r
+      | none =>
+        match r with
+        | .permanent oid => (g.findObject? oid).any (·.isOnBattlefield)
+        | .player pid => g.stillInGame pid
+        | .card _ => false
+    if legal then (g, acc.push r) else (g.illegalAbilityTarget r, acc)) (g, #[])
+  let n := legalRecs.size
+  if n == 0 then (g, none)
+  else
+    let perTarget := amt / n
+    if perTarget == 0 then (g, none)
+    else
+      let startIdx := g.events.size
+      let items := legalRecs.map (none, ·, perTarget)
+      let g := g.withBatch (some cause) fun g =>
+        (dealDamageBatchStep g ctx items srcName srcSnap? startIdx cause).1
+      (g, none)
+
+@[noinline] private def execDamageExcessToController (g : Game) (ctx : InterpCtx)
+    (recipients : Array Target) (amt : Nat) (srcName : String)
+    (srcObj? : Option GameObject) (srcSnap? : Option EventObject) (cause : EventCause) :
+    Game × Option StepOutcome :=
+  -- CR 120.4a (Ravenous Tyrannosaurus): simultaneously deal lethal damage to each target creature
+  -- and any excess damage to that creature's controller (ignoring prevention/indestructible).
+  let srcHasDt : Bool :=
+    match srcSnap?.bind (fun eo => eo.id.bind g.findLiveSourceObject?) with
+    | some liveSrc => g.hasDeathtouch liveSrc
+    | none => srcObj?.any g.hasDeathtouch || srcSnap?.any (·.hasDeathtouch)
+  let items : Array (Option Nat × Target × Nat) := Id.run do
+    let mut out : Array (Option Nat × Target × Nat) := #[]
+    for r in recipients do
+      match r with
+      | .permanent oid =>
+        if let some o := (g.findObject? oid).filter (·.isOnBattlefield) then
+          if g.isCreature o then
+            let lethal := g.lethalDamageThreshold o (deathtouch := srcHasDt)
+            let toCreature := min amt lethal
+            let excess := amt - toCreature
+            if toCreature > 0 then
+              out := out.push (none, .permanent oid, toCreature)
+            if excess > 0 then
+              if let some ctrl := g.controllerOf o then
+                out := out.push (none, .player ctrl, excess)
+          else
+            out := out.push (none, .permanent oid, amt)
+      | other =>
+        out := out.push (none, other, amt)
+    return out
+  if items.isEmpty then (g, none)
+  else
+    let startIdx := g.events.size
+    let g := g.withBatch (some cause) fun g =>
+      (dealDamageBatchStep g ctx items srcName srcSnap? startIdx cause).1
+    (g, none)
+
+@[noinline] private def execDamageStandard (g : Game) (env : EvalEnv) (ctx : InterpCtx)
+    (recExpr : RecipientExpr) (recipients : Array Target) (amt : Nat)
+    (srcName : String) (srcObj? : Option GameObject) (srcSnap? : Option EventObject)
+    (cause : EventCause) : Game × Option StepOutcome :=
+  let allPlayers := recipients.all fun | .player _ => true | _ => false
+  let allPerms := recipients.all fun | .permanent _ => true | _ => false
+  if allPlayers then
+    let pids := recipients.filterMap fun | .player pid => some pid | _ => none
+    (g.dealDamageToPlayers pids (Int.ofNat amt)
+      (source := srcObj?) (sourceSnap := srcSnap?) (cause := some cause), none)
+  else if allPerms then
+    let items := recipients.map (none, ·, amt)
+    let oppOnlyCtrl? : Option PlayerId :=
+      match recExpr with
+      | .objects (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .opponent]))
+      | .objects (.inZones .battlefield (.all #[.any #[.hasType .creature, .hasType .planeswalker], .controlledBy .opponent])) =>
+        some ctx.controller
+      | _ => none
+    let startIdx := g.events.size
+    let g := g.withBatch (some cause) fun g =>
+      (dealDamageBatchStep g ctx items srcName srcSnap? startIdx cause
+        (oppOnlyCtrl? := oppOnlyCtrl?)).1
+    (g, none)
+  else
+    let indexed : Array (Nat × Target) :=
+      match recExpr with
+      | .allTargets | .both (.target _) (.target _) =>
+        Id.run do
+          let mut pairs : Array (Nat × Target) := #[]
+          for si in [0:env.targetSlots.size] do
+            for t in env.targetSlots[si]?.getD #[] do
+              pairs := pairs.push (si, t)
+          return pairs
+      | _ => #[]
+    if !indexed.isEmpty && !ctx.targetSpec.slots.isEmpty then
+      let startIdx := g.events.size
+      let items := indexed.map fun (si, t) => (some si, t, amt)
+      let g := g.withBatch (some cause) fun g =>
+        (dealDamageBatchStep g ctx items srcName srcSnap? startIdx cause
+          (logIllegalSlot := true)).1
+      (g, none)
+    else
+      let (g, batchCause) :=
+        if ctx.oneShotEffectId.raw != 0 then (g, cause)
+        else g.allocDelayedCause (some ctx.controller) ctx.sourceId
+      let startIdx := g.events.size
+      let items := recipients.map (none, ·, amt)
+      let g := g.withBatch (some batchCause) fun g =>
+        (dealDamageBatchStep g ctx items srcName srcSnap? startIdx batchCause).1
+      (g, none)
+
+@[noinline] private def execDamageDividedOrTrackExcess (g : Game) (ctx : InterpCtx)
+    (op : DamageOp) (recipients : Array Target) (amt : Nat) (flags : DamageFlags)
+    (srcName : String) (srcSnap? : Option EventObject) (cause : EventCause) :
+    Game × Option StepOutcome :=
+  if g.sbaPaused then
+    (g.chainTask (.interp { ctx, queue := #[.damage op], stack := #[] }), none)
+  else
+    let startIdx := g.events.size
+    let div := g.resolvingDivision
+    let withSlots := flags.divided && !flags.trackExcess
+    let items : Array (Option Nat × Target × Nat) := Id.run do
+      let mut out : Array (Option Nat × Target × Nat) := #[]
+      let slotFor (i : Nat) : Option Nat :=
+        if withSlots then
+          some (if ctx.targetSpec.slots.size <= 1 then 0 else min i (ctx.targetSpec.slots.size - 1))
+        else none
+      if flags.divided && !ctx.targets.isEmpty then
+        for i in [0:ctx.targets.size] do
+          if let some r := ctx.targets[i]? then
+            if recipients.contains r then
+              let n :=
+                match div[i]? with
+                | some d => d
+                | none =>
+                  if ctx.targets.size > 0 then
+                    amt / ctx.targets.size + (if i < amt % ctx.targets.size then 1 else 0)
+                  else amt
+              out := out.push (slotFor i, r, n)
+      else
+        for i in [0:recipients.size] do
+          if let some r := recipients[i]? then
+            let n := if flags.divided then div[i]?.getD amt else amt
+            out := out.push (slotFor i, r, n)
+      return out
+    let (g, (totalExcess, pausedInLoop)) := g.withBatchReturn (some cause) fun g =>
+      let (g', ex, paused) :=
+        dealDamageBatchStep g ctx items srcName srcSnap? startIdx cause
+          (trackExcess := flags.trackExcess)
+      (g', (ex, paused))
+    if flags.trackExcess && !pausedInLoop then
+      (g, some { excessDamage := totalExcess })
+    else (g, none)
+
+@[noinline] private def execDamageFight (g : Game) (env : EvalEnv)
+    (aExpr bExpr : ObjectExpr) (oneWay : Bool) (cause : EventCause) :
+    Game × Option StepOutcome :=
+  match (resolveLiveObjects g env aExpr)[0]?, (resolveLiveObjects g env bExpr)[0]? with
+  | some a, some b =>
+    if a.isOnBattlefield && g.isCreature a && b.isOnBattlefield && g.isCreature b then
+      let lethalB := g.lethalDamageThreshold b (deathtouch := g.hasDeathtouch a)
+      let pIdx := g.events.size
+      if oneWay then
+        let pw := (g.power a).toNat
+        if pw == 0 then (g, none)
+        else
+          let g' := g.dealDamageFrom (g.name a) b (Int.ofNat pw) (source := some a) (cause := some cause)
+          let dealt := g'.damageDealtToPermanentSince b.id pIdx
+          (g', some { excessDamage := dealt - lethalB, succeeded := true })
+      else
+        let g' := g.fightCreatures a b (cause := some cause)
+        let dealt := g'.damageDealtToPermanentSince b.id pIdx
+        (g', some { excessDamage := dealt - lethalB, succeeded := true })
+    else if !oneWay && a.isOnBattlefield && g.isCreature a then
+      (g.logMsg s!"{g.name a} has nothing to fight", none)
+    else (g, none)
+  | some a, none =>
+    if !oneWay && a.isOnBattlefield && g.isCreature a then
+      (g.logMsg s!"{g.name a} has nothing to fight", none)
+    else (g, none)
+  | _, _ => (g, none)
+
 def execDamage (g : Game) (ctx : InterpCtx) (op : DamageOp) : Game × Option StepOutcome :=
   let env := interpEnv g ctx
   let cause := interpCause g ctx
@@ -195,178 +387,15 @@ def execDamage (g : Game) (ctx : InterpCtx) (op : DamageOp) : Game × Option Ste
             (dealDamageBatchStep g ctx items srcName srcSnap? startIdx cause).1
           (g, none)
       else if flags.dividedEvenly then
-        -- CR 608.2b / Fireball Rulings 2416–2418: recalculate floor(amt / legalCount) at resolution.
-        let stackSelf := g.resolvingAbility.orElse (fun _ => g.resolvingSpell)
-        let slot? :=
-          match recExpr with
-          | .targetSlot si => ctx.targetSpec.slots[si]?
-          | _ => ctx.targetSpec.slots[0]?
-        let (g, legalRecs) := recipients.foldl (fun ((g, acc) : Game × Array Target) r =>
-          let legal : Bool :=
-            match slot? with
-            | some slot =>
-              (g.legalTargetsForSlot ctx.controller slot ctx.sourceId stackSelf ctx.targetSlots).contains r
-            | none =>
-              match r with
-              | .permanent oid => (g.findObject? oid).any (·.isOnBattlefield)
-              | .player pid => g.stillInGame pid
-              | .card _ => false
-          if legal then (g, acc.push r) else (g.illegalAbilityTarget r, acc)) (g, #[])
-        let n := legalRecs.size
-        if n == 0 then (g, none)
-        else
-          let perTarget := amt / n
-          if perTarget == 0 then (g, none)
-          else
-            let startIdx := g.events.size
-            let items := legalRecs.map (none, ·, perTarget)
-            let g := g.withBatch (some cause) fun g =>
-              (dealDamageBatchStep g ctx items srcName srcSnap? startIdx cause).1
-            (g, none)
+        execDamageDividedEvenly g ctx recExpr recipients amt srcName srcSnap? cause
       else if flags.excessToController && !flags.divided && !flags.dividedEvenly then
-        -- CR 120.4a (Ravenous Tyrannosaurus): simultaneously deal lethal damage to each target creature
-        -- and any excess damage to that creature's controller (ignoring prevention/indestructible).
-        let srcHasDt : Bool :=
-          match srcSnap?.bind (fun eo => eo.id.bind g.findLiveSourceObject?) with
-          | some liveSrc => g.hasDeathtouch liveSrc
-          | none => srcObj?.any g.hasDeathtouch || srcSnap?.any (·.hasDeathtouch)
-        let items : Array (Option Nat × Target × Nat) := Id.run do
-          let mut out : Array (Option Nat × Target × Nat) := #[]
-          for r in recipients do
-            match r with
-            | .permanent oid =>
-              if let some o := (g.findObject? oid).filter (·.isOnBattlefield) then
-                if g.isCreature o then
-                  let lethal := g.lethalDamageThreshold o (deathtouch := srcHasDt)
-                  let toCreature := min amt lethal
-                  let excess := amt - toCreature
-                  if toCreature > 0 then
-                    out := out.push (none, .permanent oid, toCreature)
-                  if excess > 0 then
-                    if let some ctrl := g.controllerOf o then
-                      out := out.push (none, .player ctrl, excess)
-                else
-                  out := out.push (none, .permanent oid, amt)
-            | other =>
-              out := out.push (none, other, amt)
-          return out
-        if items.isEmpty then (g, none)
-        else
-          let startIdx := g.events.size
-          let g := g.withBatch (some cause) fun g =>
-            (dealDamageBatchStep g ctx items srcName srcSnap? startIdx cause).1
-          (g, none)
+        execDamageExcessToController g ctx recipients amt srcName srcObj? srcSnap? cause
       else if !flags.divided && !flags.trackExcess then
-        let allPlayers := recipients.all fun | .player _ => true | _ => false
-        let allPerms := recipients.all fun | .permanent _ => true | _ => false
-        if allPlayers then
-          let pids := recipients.filterMap fun | .player pid => some pid | _ => none
-          (g.dealDamageToPlayers pids (Int.ofNat amt)
-            (source := srcObj?) (sourceSnap := srcSnap?) (cause := some cause), none)
-        else if allPerms then
-          let items := recipients.map (none, ·, amt)
-          let oppOnlyCtrl? : Option PlayerId :=
-            match recExpr with
-            | .objects (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .opponent]))
-            | .objects (.inZones .battlefield (.all #[.any #[.hasType .creature, .hasType .planeswalker], .controlledBy .opponent])) =>
-              some ctx.controller
-            | _ => none
-          let startIdx := g.events.size
-          let g := g.withBatch (some cause) fun g =>
-            (dealDamageBatchStep g ctx items srcName srcSnap? startIdx cause
-              (oppOnlyCtrl? := oppOnlyCtrl?)).1
-          (g, none)
-        else
-          let indexed : Array (Nat × Target) :=
-            match recExpr with
-            | .allTargets | .both (.target _) (.target _) =>
-              Id.run do
-                let mut pairs : Array (Nat × Target) := #[]
-                for si in [0:env.targetSlots.size] do
-                  for t in env.targetSlots[si]?.getD #[] do
-                    pairs := pairs.push (si, t)
-                return pairs
-            | _ => #[]
-          if !indexed.isEmpty && !ctx.targetSpec.slots.isEmpty then
-            let startIdx := g.events.size
-            let items := indexed.map fun (si, t) => (some si, t, amt)
-            let g := g.withBatch (some cause) fun g =>
-              (dealDamageBatchStep g ctx items srcName srcSnap? startIdx cause
-                (logIllegalSlot := true)).1
-            (g, none)
-          else
-            let (g, batchCause) :=
-              if ctx.oneShotEffectId.raw != 0 then (g, cause)
-              else g.allocDelayedCause (some ctx.controller) ctx.sourceId
-            let startIdx := g.events.size
-            let items := recipients.map (none, ·, amt)
-            let g := g.withBatch (some batchCause) fun g =>
-              (dealDamageBatchStep g ctx items srcName srcSnap? startIdx batchCause).1
-            (g, none)
-      else if g.sbaPaused then
-        (g.chainTask (.interp {
-          ctx, queue := #[.damage op], stack := #[] }), none)
+        execDamageStandard g env ctx recExpr recipients amt srcName srcObj? srcSnap? cause
       else
-        let startIdx := g.events.size
-        let div := g.resolvingDivision
-        let withSlots := flags.divided && !flags.trackExcess
-        let items : Array (Option Nat × Target × Nat) := Id.run do
-          let mut out : Array (Option Nat × Target × Nat) := #[]
-          let slotFor (i : Nat) : Option Nat :=
-            if withSlots then
-              some (if ctx.targetSpec.slots.size <= 1 then 0 else min i (ctx.targetSpec.slots.size - 1))
-            else none
-          if flags.divided && !ctx.targets.isEmpty then
-            for i in [0:ctx.targets.size] do
-              if let some r := ctx.targets[i]? then
-                if recipients.contains r then
-                  let n :=
-                    match div[i]? with
-                    | some d => d
-                    | none =>
-                      if ctx.targets.size > 0 then
-                        amt / ctx.targets.size + (if i < amt % ctx.targets.size then 1 else 0)
-                      else amt
-                  out := out.push (slotFor i, r, n)
-          else
-            for i in [0:recipients.size] do
-              if let some r := recipients[i]? then
-                let n := if flags.divided then div[i]?.getD amt else amt
-                out := out.push (slotFor i, r, n)
-          return out
-        let (g, (totalExcess, pausedInLoop)) := g.withBatchReturn (some cause) fun g =>
-          let (g', ex, paused) :=
-            dealDamageBatchStep g ctx items srcName srcSnap? startIdx cause
-              (trackExcess := flags.trackExcess)
-          (g', (ex, paused))
-        if flags.trackExcess && !pausedInLoop then
-          (g, some { excessDamage := totalExcess })
-        else (g, none)
+        execDamageDividedOrTrackExcess g ctx op recipients amt flags srcName srcSnap? cause
   | .fight aExpr bExpr oneWay =>
-    match (resolveLiveObjects g env aExpr)[0]?, (resolveLiveObjects g env bExpr)[0]? with
-    | some a, some b =>
-      if a.isOnBattlefield && g.isCreature a && b.isOnBattlefield && g.isCreature b then
-        let lethalB := g.lethalDamageThreshold b (deathtouch := g.hasDeathtouch a)
-        let pIdx := g.events.size
-        if oneWay then
-          let pw := (g.power a).toNat
-          if pw == 0 then (g, none)
-          else
-            let g' := g.dealDamageFrom (g.name a) b (Int.ofNat pw) (source := some a) (cause := some cause)
-            let dealt := g'.damageDealtToPermanentSince b.id pIdx
-            (g', some { excessDamage := dealt - lethalB, succeeded := true })
-        else
-          let g' := g.fightCreatures a b (cause := some cause)
-          let dealt := g'.damageDealtToPermanentSince b.id pIdx
-          (g', some { excessDamage := dealt - lethalB, succeeded := true })
-      else if !oneWay && a.isOnBattlefield && g.isCreature a then
-        (g.logMsg s!"{g.name a} has nothing to fight", none)
-      else (g, none)
-    | some a, none =>
-      if !oneWay && a.isOnBattlefield && g.isCreature a then
-        (g.logMsg s!"{g.name a} has nothing to fight", none)
-      else (g, none)
-    | _, _ => (g, none)
+    execDamageFight g env aExpr bExpr oneWay cause
 
 /-! ### Action Family 5: `life` -/
 

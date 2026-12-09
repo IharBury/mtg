@@ -374,7 +374,7 @@ open Mtg.Engine.OracleNorm
 
   return none
 
-@[noinline] private def tryFoldInlinePostStepA? (steps : Array (Option VarId × Instruction))
+@[noinline] private def tryFoldInlinePostStepA1? (steps : Array (Option VarId × Instruction))
     (hsteps : 0 < steps.size)
     (v? : Option VarId) (prev : Instruction) (sl : LowerSlice) (st : EffectLoopState) :
     Option EffectLoopState := Id.run do
@@ -437,7 +437,14 @@ open Mtg.Engine.OracleNorm
         if let some pI := patched? then
           return some { st with steps := steps.set (steps.size - 1) (v?, pI) (by omega), idx := idx + 1 }
       | _, _ => pure ()
+  return none
 
+@[noinline] private def tryFoldInlinePostStepA2? (steps : Array (Option VarId × Instruction))
+    (hsteps : 0 < steps.size)
+    (v? : Option VarId) (prev : Instruction) (sl : LowerSlice) (st : EffectLoopState) :
+    Option EffectLoopState := Id.run do
+  let idx := st.idx
+  let sLow := sl.low
   -- `"It enters tapped and attacking[ and gains <kws> until end of turn]."` (`Nick Fury, Spymaster`, `Living Laser`)
   if sLow == "the tokens enter tapped and attacking" || sLow == "those tokens enter tapped and attacking" ||
       sLow == "it enters tapped and attacking" then
@@ -486,7 +493,14 @@ open Mtg.Engine.OracleNorm
             return some { st with steps := steps.set (steps.size - 1) (v?, .player (.inspectLibrary { spec with action := .moveAll .exile { enterCounters := #[(k, amt)] } })) (by omega), idx := idx + 1 }
           | _, _ => pure ()
         | _ => pure ()
+  return none
 
+@[noinline] private def tryFoldInlinePostStepA3? (steps : Array (Option VarId × Instruction))
+    (hsteps : 0 < steps.size)
+    (v? : Option VarId) (prev : Instruction) (sl : LowerSlice) (st : EffectLoopState) :
+    Option EffectLoopState := Id.run do
+  let idx := st.idx
+  let sLow := sl.low
   -- `"If you search your library this way, shuffle."`
   if sLow == "if you search your library this way, shuffle" || sLow == "if you searched your library this way, shuffle" then
     for k in [0 : steps.size] do
@@ -525,6 +539,14 @@ open Mtg.Engine.OracleNorm
     | _ => pure ()
 
   return none
+
+@[noinline] private def tryFoldInlinePostStepA? (steps : Array (Option VarId × Instruction))
+    (hsteps : 0 < steps.size)
+    (v? : Option VarId) (prev : Instruction) (sl : LowerSlice) (st : EffectLoopState) :
+    Option EffectLoopState :=
+  (tryFoldInlinePostStepA1? steps hsteps v? prev sl st).orElse fun _ =>
+  (tryFoldInlinePostStepA2? steps hsteps v? prev sl st).orElse fun _ =>
+  tryFoldInlinePostStepA3? steps hsteps v? prev sl st
 
 @[noinline] private def tryFoldInlinePostStepB? (qp : QuotedAbilityParsers)
     (steps : Array (Option VarId × Instruction)) (hsteps : 0 < steps.size)

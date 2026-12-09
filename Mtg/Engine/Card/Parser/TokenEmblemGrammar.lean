@@ -365,24 +365,12 @@ private def parseTokenTailWithNamed (qp : QuotedAbilityParsers) (tail : String)
     cur := nextCur
   return some (kws, abs, name?)
 
-/-- Parse a complete token description phrase (after the leading count word, or
-starting with a legendary token name like `"Redwing, a legendary ..."`), returning
-`(TokenSpec × EnterMods × DiscourseCtx)`.
-Handles:
-- Predefined tokens (`"Treasure token"`, `"tapped Food tokens"`, `"Clue token"`)
-- Card-name-shorthand tokens (`"Lotus token"`, `"Gingerbrute token"`)
-- Copy tokens (`"token that's a copy of <ref>[, except ...]"`)
-- Named-first custom tokens (`"<Name>, a [legendary] P/T ... token [with ...]"`)
-- Standard custom tokens (`"[tapped] [and attacking] [legendary] [P/T] [<colors>] [<subtypes>] [<types>] token(s) [named ...] [with ...]"`)
-- Inline `EnterMods` (`tapped`, `attacking`, `goaded`, `with a <counter> counter on it`). -/
-def parseTokenDesc? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
-    (raw : String) (parseRefObj : DiscourseCtx → String → Option (ObjectExpr × DiscourseCtx)) :
-    Option (TokenSpec × EnterMods × DiscourseCtx) := Id.run do
-  let s := cleanClause raw
-  if s.isEmpty then return none
+@[noinline] private def peelTokenEnterMods (ctx0 : DiscourseCtx) (s : String)
+    (parseRefObj : DiscourseCtx → String → Option (ObjectExpr × DiscourseCtx)) :
+    String × EnterMods × DiscourseCtx := Id.run do
   let mut mods : EnterMods := {}
   let mut body := s
-  let mut ctx := ctx
+  let mut ctx := ctx0
 
   -- Peel trailing `"attached to <player/obj>"` outside quotes (e.g. Selenia's Curse)
   if let some (beforeAtt, attTarget) := splitLastUnquotedCI? body " attached to " then
@@ -455,61 +443,10 @@ def parseTokenDesc? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
     mods := { mods with tapped := true }
     body := b
 
-  -- Check copy token: `"token(s) that's/that are a copy/copies of <ref>[, except ...]"`
-  let copySl := LowerSlice.of body
-  let copyRest? :=
-    (copySl.dropPrefixLow? "token that's a copy of ").orElse fun _ =>
-    (copySl.dropPrefixLow? "tokens that's a copy of ").orElse fun _ =>
-    (copySl.dropPrefixLow? "tokens that are copies of ").orElse fun _ =>
-    copySl.dropPrefixLow? "token that is a copy of "
-  if let some rest := copyRest? then
-    let (refStr, excStr?) :=
-      match splitFirstUnquotedCI? rest ", except " with
-      | some (a, b) => (a, some b)
-      | none => (rest, none)
-    let some (refObj, ctx') := parseRefObj ctx refStr | return none
-    let some copyMods :=
-      (match excStr? with
-      | none => some #[]
-      | some ex => parseCopyModifications? qp ex ctx.cardName)
-      | return none
-    return some (.copyOf refObj copyMods, mods, ctx')
-  -- Bare `"token that's a copy"` (when target/loop referent is already in `ctx`)
-  if copySl.low == "token that's a copy" || copySl.low == "tokens that are copies" then
-    let refObj := ctx.lastSubject?.getD (if ctx.isTrigger then .triggerSubject else .this)
-    return some (.copyOf refObj #[], mods, ctx)
+  return (body, mods, ctx)
 
-  -- Check named-first format: `"<Name>, a(n) [legendary] ... token [with ...]"`
-  let mut leadingName? : Option String := none
-  if let some (nm, rest) := copySl.splitFirstLow? ", a " then
-    if !nm.contains '"' && (lower rest).contains " token" then
-      leadingName? := some nm.trimAscii.copy
-      body := rest
-  else if let some (nm, rest) := copySl.splitFirstLow? ", an " then
-    if !nm.contains '"' && (lower rest).contains " token" then
-      leadingName? := some nm.trimAscii.copy
-      body := rest
-
-  -- Split around `" token"` / `" tokens"` outside quotes
-  let bSl := LowerSlice.of body
-  let some (headPart0, tailPart) :=
-    (match bSl.splitFirstLow? " tokens" with
-    | some (h, t) => some (h.trimAscii.copy, t.trimAscii.copy)
-    | none =>
-      match bSl.splitFirstLow? " token" with
-      | some (h, t) => some (h.trimAscii.copy, t.trimAscii.copy)
-      | none => none)
-    | return none
-
-  -- Predefined token (`Treasure`, `Food`, `Clue`, `Incubator`, etc.) when no trailing `"with"` / `"named"`
-  if leadingName?.isNone && tailPart.isEmpty then
-    if let some pre := parsePredefinedTokenWord? headPart0 then
-      return some (.predefined pre, mods, ctx)
-    if let some sh := parseCardShorthandToken? headPart0 then
-      return some (sh, mods, ctx)
-    if lower headPart0 == "blue jace planeswalker" then
-      return some (.jace, mods, ctx)
-
+@[noinline] private def parseCustomTokenSpec? (qp : QuotedAbilityParsers)
+    (headPart0 tailPart : String) (leadingName? : Option String) : Option TokenSpec := Id.run do
   -- Parse custom token head: `[supertypes] [P/T or <ValueExpr>/<ValueExpr>] [colors / colorless] [subtypes] [types]`
   let mut power? : Option ValueExpr := none
   let mut toughness? : Option ValueExpr := none
@@ -581,7 +518,83 @@ def parseTokenDesc? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
     toughness?
     keywords := kws
     abilities := abs
-  }, mods, ctx)
+  })
+
+/-- Parse a complete token description phrase (after the leading count word, or
+starting with a legendary token name like `"Redwing, a legendary ..."`), returning
+`(TokenSpec × EnterMods × DiscourseCtx)`.
+Handles:
+- Predefined tokens (`"Treasure token"`, `"tapped Food tokens"`, `"Clue token"`)
+- Card-name-shorthand tokens (`"Lotus token"`, `"Gingerbrute token"`)
+- Copy tokens (`"token that's a copy of <ref>[, except ...]"`)
+- Named-first custom tokens (`"<Name>, a [legendary] P/T ... token [with ...]"`)
+- Standard custom tokens (`"[tapped] [and attacking] [legendary] [P/T] [<colors>] [<subtypes>] [<types>] token(s) [named ...] [with ...]"`)
+- Inline `EnterMods` (`tapped`, `attacking`, `goaded`, `with a <counter> counter on it`). -/
+def parseTokenDesc? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
+    (raw : String) (parseRefObj : DiscourseCtx → String → Option (ObjectExpr × DiscourseCtx)) :
+    Option (TokenSpec × EnterMods × DiscourseCtx) := Id.run do
+  let s := cleanClause raw
+  if s.isEmpty then return none
+  let (body0, mods, ctx) := peelTokenEnterMods ctx s parseRefObj
+  let mut body := body0
+
+  -- Check copy token: `"token(s) that's/that are a copy/copies of <ref>[, except ...]"`
+  let copySl := LowerSlice.of body
+  let copyRest? :=
+    (copySl.dropPrefixLow? "token that's a copy of ").orElse fun _ =>
+    (copySl.dropPrefixLow? "tokens that's a copy of ").orElse fun _ =>
+    (copySl.dropPrefixLow? "tokens that are copies of ").orElse fun _ =>
+    copySl.dropPrefixLow? "token that is a copy of "
+  if let some rest := copyRest? then
+    let (refStr, excStr?) :=
+      match splitFirstUnquotedCI? rest ", except " with
+      | some (a, b) => (a, some b)
+      | none => (rest, none)
+    let some (refObj, ctx') := parseRefObj ctx refStr | return none
+    let some copyMods :=
+      (match excStr? with
+      | none => some #[]
+      | some ex => parseCopyModifications? qp ex ctx.cardName)
+      | return none
+    return some (.copyOf refObj copyMods, mods, ctx')
+  -- Bare `"token that's a copy"` (when target/loop referent is already in `ctx`)
+  if copySl.low == "token that's a copy" || copySl.low == "tokens that are copies" then
+    let refObj := ctx.lastSubject?.getD (if ctx.isTrigger then .triggerSubject else .this)
+    return some (.copyOf refObj #[], mods, ctx)
+
+  -- Check named-first format: `"<Name>, a(n) [legendary] ... token [with ...]"`
+  let mut leadingName? : Option String := none
+  if let some (nm, rest) := copySl.splitFirstLow? ", a " then
+    if !nm.contains '"' && (lower rest).contains " token" then
+      leadingName? := some nm.trimAscii.copy
+      body := rest
+  else if let some (nm, rest) := copySl.splitFirstLow? ", an " then
+    if !nm.contains '"' && (lower rest).contains " token" then
+      leadingName? := some nm.trimAscii.copy
+      body := rest
+
+  -- Split around `" token"` / `" tokens"` outside quotes
+  let bSl := LowerSlice.of body
+  let some (headPart0, tailPart) :=
+    (match bSl.splitFirstLow? " tokens" with
+    | some (h, t) => some (h.trimAscii.copy, t.trimAscii.copy)
+    | none =>
+      match bSl.splitFirstLow? " token" with
+      | some (h, t) => some (h.trimAscii.copy, t.trimAscii.copy)
+      | none => none)
+    | return none
+
+  -- Predefined token (`Treasure`, `Food`, `Clue`, `Incubator`, etc.) when no trailing `"with"` / `"named"`
+  if leadingName?.isNone && tailPart.isEmpty then
+    if let some pre := parsePredefinedTokenWord? headPart0 then
+      return some (.predefined pre, mods, ctx)
+    if let some sh := parseCardShorthandToken? headPart0 then
+      return some (sh, mods, ctx)
+    if lower headPart0 == "blue jace planeswalker" then
+      return some (.jace, mods, ctx)
+
+  let some spec := parseCustomTokenSpec? qp headPart0 tailPart leadingName? | return none
+  return some (spec, mods, ctx)
 
 /-! ### `EmblemSpec` Parser (CR 114) -/
 
