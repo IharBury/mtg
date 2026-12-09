@@ -400,7 +400,7 @@ The first slice of the engine models the two-player game:
 - *Secrets of Strixhaven Commander* (SOC): every unique official Gatherer SOC
   card is parsed from official Gatherer Oracle text and modeled, including
   Bestow (CR 702.103, *Eidolon of Countless Battles*), Class enchantments and
-  leveling (CR 717, *Advanced Reconstruction*, *Wizard Class*), Echo
+  leveling (CR 717, *Advanced Reconstruction*, *Intermediate Chirography*), Echo
   (CR 702.30, *Karmic Guide*), Encore (CR 702.141, *Angel of Indemnity*),
   Backup (CR 702.165, *Guardian Scalelord*), Annihilator (CR 702.86, *Eldrazi
   Conscription*), Retrace (CR 702.81, *Throes of Chaos*), Skulk (CR 702.118),
