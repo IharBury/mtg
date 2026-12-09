@@ -209,6 +209,8 @@ def parseStandaloneRuleEffect? (ctx : DiscourseCtx) (_norm : String) (sl : Lower
   let low := sl.low
   if low == "players can't cast spells this turn" || low == "players can't cast spells until end of turn" then
     return some (.installEffect (.applyRule .untilEndOfTurn (.player (.cantCastSpells .any .anyObject))), false, ctx)
+  if low == "damage can't be prevented this turn" || low == "damage can't be prevented until end of turn" then
+    return some (.installEffect (.applyRule .untilEndOfTurn (.game .damageCantBePrevented)), false, ctx)
   if low == "creatures you control with toughness greater than their power assign combat damage equal to their toughness rather than their power" ||
       low == "creatures you control assign combat damage equal to toughness if greater" then
     return some (.installEffect (.applyRule .untilEndOfTurn (.combat (.assignCombatDamageByToughness { zones := .battlefield, pred := .all #[.hasType .creature, .controlledBy .you] } true))), false, ctx)
@@ -431,8 +433,8 @@ def parseSubjectContinuousMod? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
     let kwParts := kwNorm.splitOn "," |>.map (·.trimAscii.copy) |>.filter (!·.isEmpty)
     let kws := kwParts.filterMap parseKeywordAbility |>.toArray
     if kws.size >= 2 && kws.size == kwParts.length then
-      if let some (_, ctx1) := parseObjWithCtx ctx objStr then
-        return some (.player (.choose .you (.keyword kws)), false, ctx1)
+      if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+        return some (.player (.choose .you (.keyword kws (some obj))), false, ctx1)
 
   -- 15g2. `"<obj> gains flashback until end of turn"`
   if let some (objStr, fbTail) := sl.splitFirstLow? " gains flashback" then
@@ -503,7 +505,14 @@ def parseSubjectContinuousMod? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
             match dur? with
             | some d => d
             | none =>
-              let ml := lower modTail
+              let unquotedTail := Id.run do
+                let mut out := ""
+                let mut inQ := false
+                for ch in modTail.toList do
+                  if ch == '"' then inQ := !inQ
+                  else if !inQ then out := out.push ch
+                return out
+              let ml := lower unquotedTail
               if ml.contains "until end of turn" || ml.contains "this turn" then .untilEndOfTurn
               else match cm with | .modifyPT _ _ => .untilEndOfTurn | _ => .indefinite
           let lastSubj' :=

@@ -163,6 +163,14 @@ structure ProposedSpell where
   timesReplicate : Nat := 0
   /-- Replicate has been announced (CR 702.56a). -/
   replicateAnnounced : Bool := false
+  /-- Number of casualty instances announced & paid on this spell (CR 702.153a). -/
+  timesCasualty : Nat := 0
+  /-- All casualty instances on this spell have been announced (CR 702.153a). -/
+  casualtyAnnounced : Bool := false
+  /-- Next casualty instance index being announced (when multiple instances exist). -/
+  casualtyPendingIdx : Nat := 0
+  /-- Creatures chosen at CR 601.2b to sacrifice for casualty at CR 601.2h. -/
+  casualtySacrificeIds : Array ObjectId := #[]
   /-- Opponent chosen for a promised gift, if any. -/
   giftTo : Option PlayerId := none
   /-- Gift has been announced (promised or declined). -/

@@ -30,6 +30,7 @@ inductive ObjectChange where
   | exiledBy (v : Option ObjectId)
   | chosenX (v : Option Nat)
   | chosenName (v : Option String)
+  | spellCopyEnterMods (v : Option EnterMods)
 deriving Inhabited, BEq
 
 /-- One pregame or format-setup change on a `Player` (CR 102 / 103). -/
@@ -37,6 +38,8 @@ inductive PlayerChange where
   | mulligansTaken (v : Nat)
   | keptOpeningHand (v : Bool)
   | sideboard (v : Array CardDef)
+  | skippedTurns (v : Nat)
+  | addParadigmResolvedName (name : String)
 deriving Inhabited, BEq
 
 /-- One change to a `ProposedSpell` (CR 601.2f–h / 602.2b). -/
@@ -67,6 +70,10 @@ inductive ProposalChange where
   | squadAnnounced (v : Bool)
   | timesReplicate (n : Nat)
   | replicateAnnounced (v : Bool)
+  | timesCasualty (n : Nat)
+  | casualtyAnnounced (v : Bool)
+  | casualtyPendingIdx (n : Nat)
+  | casualtySacrificeIds (ids : Array ObjectId)
   | giftTo (v : Option PlayerId)
   | giftAnnounced (v : Bool)
   | teamworkPaid (v : Bool)
@@ -481,7 +488,8 @@ inductive GameRule where
   | cantBeRegenerated (object : ObjectId)
   | returnOnOpponentMonarch (exiled : ObjectId) (exiler : PlayerId)
   | mustAttackPlayer (object : ObjectId) (target : PlayerId)
-  | cantActivateAbilitiesOf (object : ObjectId)
+  | cantActivateAbilitiesOf (object : ObjectId) (unlessMana : Bool := false)
+  | damageCantBePrevented
 deriving Inhabited, BEq
 
 /-- Continuous permission to play or cast an object or spend mana on it (CR 611.2 / 701.18). -/
@@ -802,6 +810,7 @@ inductive AdditionalCostChoice where
   | multikicker (times : Nat)
   | squad (times : Nat)
   | replicate (times : Nat)
+  | casualty (times : Nat)
   | morph
   | gift (recipient : PlayerId)
   | teamwork (tapped : Array ObjectId)

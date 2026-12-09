@@ -16,7 +16,7 @@ Native full-catalog verification gate:
 - Verifies full-catalog `Mtg.Demo.supportedCard?` lookups and
   `Mtg.Demo.parseDeckList` round-trip over `Mtg.Demo.hobbitRed`.
 - Verifies catalog-to-ruling card-name coverage across MSH, FRA, FRC, TRK, TRC,
-  SDS, MBC, MBA, SPG, SLZ, PRM, MSC, and MAR against `uniqueOracleRulings`.
+  SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, and SOS against `uniqueOracleRulings`.
 -/
 
 open Mtg.Engine
@@ -96,7 +96,7 @@ def main : IO UInt32 := do
       KeywordAbility.hasDeathtouch c.keywords && KeywordAbility.hasLifelink c.keywords))
 
   -- Full-catalog set sizes and per-set name uniqueness
-  fails := fails + (← checkInvariant "supportedCatalogCards.size == 2761" (supportedCatalogCards.size == 2761))
+  fails := fails + (← checkInvariant "supportedCatalogCards.size == 3032" (supportedCatalogCards.size == 3032))
   fails := fails + (← checkInvariant "hobbitCards.size == 193" (hobbitCards.size == 193))
   fails := fails + (← checkInvariant "hobbitEternalCards.size == 117" (hobbitEternalCards.size == 117))
   fails := fails + (← checkInvariant "mshCards.size == 286" (mshCards.size == 286))
@@ -112,6 +112,7 @@ def main : IO UInt32 := do
   fails := fails + (← checkInvariant "prmCards.size == 29" (prmCards.size == 29))
   fails := fails + (← checkInvariant "marvelSuperHeroesCommanderCards.size == 616" (marvelSuperHeroesCommanderCards.size == 616))
   fails := fails + (← checkInvariant "marCards.size == 94" (marCards.size == 94))
+  fails := fails + (← checkInvariant "secretsOfStrixhavenCards.size == 271" (secretsOfStrixhavenCards.size == 271))
 
   let (hobNames, hobDups) := nameSetOf hobbitCards
   let (hocNames, hocDups) := nameSetOf hobbitEternalCards
@@ -128,12 +129,14 @@ def main : IO UInt32 := do
   let (prmNames, prmDups) := nameSetOf prmCards
   let (mscNames, mscDups) := nameSetOf marvelSuperHeroesCommanderCards
   let (marNames, marDups) := nameSetOf marCards
+  let (sosNames, sosDups) := nameSetOf secretsOfStrixhavenCards
   let _ := (hobNames, hocNames)
   for (setLabel, dups) in [
     ("HOB", hobDups), ("HOC", hocDups), ("MSH", mshDups),
     ("FRA", fraDups), ("FRC", frcDups), ("TRK", trkDups), ("TRC", trcDups),
     ("SDS", sdsDups), ("MBC", mbcDups), ("MBA", mbaDups), ("SPG", spgDups),
-    ("SLZ", slzDups), ("PRM", prmDups), ("MSC", mscDups), ("MAR", marDups)
+    ("SLZ", slzDups), ("PRM", prmDups), ("MSC", mscDups), ("MAR", marDups),
+    ("SOS", sosDups)
   ] do
     if !dups.isEmpty then
       IO.println s!"DUPLICATE NAMES [{setLabel}]: {dups.toList}"
@@ -179,7 +182,12 @@ def main : IO UInt32 := do
     "Iron Man, Titan of Innovation", "Storm, Force of Nature", "Wolverine, Best There Is",
     "Comeuppance", "Dauthi Voidwalker", "Final Showdown", "Nine Lives",
     "Opposition Agent", "Ravenous Tyrannosaurus", "Saw in Half",
-    "Skithiryx, the Blight Dragon", "Teferi's Protection", "Three Steps Ahead"
+    "Skithiryx, the Blight Dragon", "Teferi's Protection", "Three Steps Ahead",
+    "The Dawning Archaic", "Lorehold, the Historian", "Prismari, the Inspiration",
+    "Quandrix, the Proof", "Silverquill, the Disputant", "Witherbloom, the Balancer",
+    "Choreographed Sparks", "Impractical Joke", "Petrified Hamlet",
+    "Ral Zarek, Guest Lecturer", "Improvisation Capstone", "Pox Plague",
+    "Elite Interceptor", "Great Hall of the Biblioplex"
   ] do
     fails := fails + (← checkInvariant s!"supported catalog contains {nm}" (allNames.contains nm))
 
@@ -197,9 +205,14 @@ def main : IO UInt32 := do
       | .ok cards => cards.size == 40 && cards.map (·.name) == hobbitRed.map (·.name)
       | .error _ => false))
 
-  -- FRA prepare faces are fully parsed (no unmodeled prepare-face spellEffect)
+  -- FRA and SOS prepare faces are fully parsed (no unmodeled prepare-face spellEffect)
   fails := fails + (← checkInvariant "FRA prepare faces have spellEffect"
     (realityFractureCards.all fun c =>
+      match c.prepareFace with
+      | some face => face.spellEffect.isSome
+      | none => true))
+  fails := fails + (← checkInvariant "SOS prepare faces have spellEffect"
+    (secretsOfStrixhavenCards.all fun c =>
       match c.prepareFace with
       | some face => face.spellEffect.isSome
       | none => true))
@@ -362,6 +375,22 @@ def main : IO UInt32 := do
     (marRuledCards.size == 74))
   fails := fails + (← checkInvariant s!"MAR ruling-card associations == 329 (got {marAssocCount})"
     (marAssocCount == 329))
+
+  let sosHas (name : String) : Bool :=
+    sosNames.contains ((name.splitOn " // ").headD name)
+  fails := fails + (← checkInvariant "SOS ruling cards in secretsOfStrixhavenCards"
+    (uniqueSosOracleRulings.all fun r =>
+      r.cards.any sosHas &&
+        (if r.sets.all (· == "sos") then r.cards.all sosHas else true)))
+  let (sosRuledCards, sosAssocCount) :=
+    uniqueSosOracleRulings.foldl (init := ((Std.HashSet.emptyWithCapacity 256 : Std.HashSet String), 0))
+      fun (seen, cnt) r =>
+        r.cards.foldl (init := (seen, cnt)) fun (s, k) n =>
+          if sosHas n then (s.insert n, k + 1) else (s, k)
+  fails := fails + (← checkInvariant s!"SOS unique ruled cards == 178 (got {sosRuledCards.size})"
+    (sosRuledCards.size == 178))
+  fails := fails + (← checkInvariant s!"SOS ruling-card associations == 972 (got {sosAssocCount})"
+    (sosAssocCount == 972))
 
   -- Single pass over supportedCatalogCards + NamedConjuredCard.all + NamedCopyCard.all:
   -- non-empty name, modellingError?, and structural round-trip

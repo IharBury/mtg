@@ -395,6 +395,12 @@ def announceX (g : Game) (p : PlayerId) (x : Nat) : Except String Game := do
         let stackFace := g.baseCard obj
         if (stackFace.manaCost.substituteX x).manaValue > mx then
           throw s!"The resulting spell's mana value can't exceed {mx} (CR 701.57a)"
+    let hasPayXLife : Bool :=
+      prop.kind == .spell &&
+        (g.baseCard obj).additionalCosts.any fun ac =>
+          !ac.optional && ac.cost.items.any fun | .payLife .chosenX => true | _ => false
+    if hasPayXLife && !g.canPayLife p (prop.payLife + x) then
+      throw s!"You don't have enough life to pay {x} life (CR 119.4)"
     let g := g.record (GameEvent.announced g.turnNumber prop.spellId (x := some x))
     if prop.loyaltyX then
       let some src := prop.sourceId.bind g.findObject?
@@ -418,6 +424,8 @@ def announceX (g : Game) (p : PlayerId) (x : Nat) : Except String Game := do
     let extraChanges : Array ProposalChange :=
       if prop.kind == .spell && prop.origPerm.any (·.payLifeEqualManaValue) then
         #[.payLife (g.objectManaValue ((g.findObject? prop.spellId).getD obj))]
+      else if hasPayXLife then
+        #[.payLife (prop.payLife + x)]
       else #[]
     let g := g.changeProposals (#[.cost cost] ++ extraChanges)
     let prop := g.proposedSpell.getD prop

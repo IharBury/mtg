@@ -180,6 +180,34 @@ def resolveDelayedTrigger (g : Game) (controller : PlayerId) (kind : DelayedTrig
             s!"{g.playerName controller} may cast {g.name o} from exile without paying its mana cost"
         else g
       | none => g
+  | .paradigmCast cardName snapshot =>
+    if !g.stillInGame controller then g
+    else
+      let copyId : ObjectId := ⟨g.nextObjectId⟩
+      let copyObj : GameObject := {
+        id := copyId
+        printed := { snapshot with
+          isToken := false
+          otherFace := snapshot.otherFace.map (fun f => { f with isToken := false }) }
+        owner := controller
+        controller := some controller
+        zone := .exile
+        timestamp := g.timestamp + 1
+        isCopy := true
+      }
+      let g := g.record (GameEvent.created g.turnNumber controller (g.snapshot copyObj) (cause := cause))
+      g.beginResolutionChoice controller
+        (.castDuringResolution {
+          eligible := #[copyId]
+          withoutPaying := true
+          acceptSingle := true
+          defaultTryCast := false
+          agentTryCast := true
+          ceaseCopiesOnFinish := true
+          filter := .any
+          prompt := s!"may cast the copy of {cardName} without paying its mana cost (accept/cast or decline)"
+        })
+        s!"{g.playerName controller} may cast a copy of {cardName} from exile without paying its mana cost (paradigm)"
   | .suspendCast oid =>
     if !g.stillInGame controller then g
     else

@@ -117,3 +117,13 @@ def marRuling (id : Nat) : OracleRuling :=
   uniqueOracleRulings[id - 1]!
 
 end Mtg.Engine.MarRulingTests
+
+namespace Mtg.Engine.SosRulingTests
+
+open Mtg.Engine
+
+/-- Look up a unique judge ruling by 1-based id in `uniqueOracleRulings`. -/
+def sosRuling (id : Nat) : OracleRuling :=
+  uniqueOracleRulings[id - 1]!
+
+end Mtg.Engine.SosRulingTests

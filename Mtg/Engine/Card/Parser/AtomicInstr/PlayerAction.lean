@@ -51,6 +51,7 @@ private def standaloneIdiomMap : Std.HashMap String (Instruction × Bool) :=
     ("choose a creature type", (.player (.choose .you .creatureType), true)),
     ("choose a color", (.player (.choose .you .color), true)),
     ("choose a card name", (.player (.choose .you .cardName), true)),
+    ("choose a land card name", (.player (.choose .you .landCardName), true)),
     ("choose odd or even", (.player (.choose .you .oddOrEven), true)),
     ("choose a player with the most life or tied for most life", (.player (.choose .you .playerWithMostLife), true)),
     ("you may play an additional land this turn", (.installEffect (.applyRule .untilEndOfTurn (.player (.additionalLands .you 1))), false)),
@@ -193,6 +194,12 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
     if let some np := parseNounPhrase eachStr then
       let amt := ValueExpr.aggregate .count .one (.inZones np.filter.zones np.filter.pred)
       return some (.player (.drawCards .you amt), false, ctx)
+  if let some (cnt1Str, addStr) := (rSl.splitFirstLow? " cards plus ").orElse
+      (fun _ => rSl.splitFirstLow? " card plus ") then
+    match parseValueWithCtx ctx cnt1Str, parseValueWithCtx ctx addStr with
+    | some v1, some v2 =>
+      return some (.player (.drawCards .you (.binary .add v1 v2)), true, ctx)
+    | _, _ => pure ()
   if let some nStr0 := (rSl.dropSuffixLow? " cards").orElse (fun _ => rSl.dropSuffixLow? " card") then
     let n0Low := lower nStr0
     let (nStr, ctxD) : String × DiscourseCtx :=
@@ -260,6 +267,18 @@ private def rebindManaTriggerTr : AstTransform := {
       let mp :=
         if ctx.isTrigger && !ctx.isSelfTrigger then
           rebindManaTriggerTr.mapManaProductionSpec mp0
+        else if !ctx.isTrigger then
+          let slotOpt : Option Nat :=
+            match ctx.lastSubject? with
+            | some (.target slotIdx) => some slotIdx
+            | _ => ctx.lastTargetSlot?
+          match slotOpt with
+          | some slotIdx =>
+            let tr : AstTransform := {
+              expr := { onObjectExpr := fun | .triggerSubject => .target slotIdx | o => o }
+            }
+            tr.mapManaProductionSpec mp0
+          | none => mp0
         else mp0
       return some (.player (.addMana .you mp), false, ctx)
     return none
@@ -322,7 +341,13 @@ private def rebindManaTriggerTr : AstTransform := {
         return some (.stack (.counterStack obj false false), false, ctx1)
     return none
   | "copy" =>
-    if let some rest0 := sl.dropPrefixLow? "copy " then
+    if let some rest00 := sl.dropPrefixLow? "copy " then
+      let (rest0, inlineRetarget) :=
+        match (dropSuffixCI? rest00 " and you may choose new targets for the copy").orElse
+            (fun _ => (dropSuffixCI? rest00 " and you may choose new targets for the copies").orElse
+              (fun _ => dropSuffixCI? rest00 " and may choose new targets for the copy")) with
+        | some b => (b, true)
+        | none => (rest00, false)
       let (rest, nonleg) :=
         match (dropSuffixCI? rest0 ", except the copy isn't legendary").orElse
             (fun _ => dropSuffixCI? rest0 ", except the copies aren't legendary") with
@@ -349,11 +374,15 @@ private def rebindManaTriggerTr : AstTransform := {
             | none => (rest, .const 1)
       let chooseOne := (lower objStr).startsWith "a card exiled with "
       if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
-        return some (.stack (.copyStackObject obj copies false none chooseOne nonleg), true, ctx1)
+        return some (.stack (.copyStackObject obj copies inlineRetarget none chooseOne nonleg), true, ctx1)
     return none
   | "flip" =>
     if sl.low == "flip a coin" then
-      return some (.player (.flipCoin .you), true, ctx)
+      return some (.player (.flipCoin .you (.const 1)), true, ctx)
+    if let some rest := sl.dropPrefixLow? "flip " then
+      if let some cntStr := (dropSuffixCI? rest " coins").orElse (fun _ => dropSuffixCI? rest " coin") then
+        if let some v := parseValueWithCtx ctx cntStr then
+          return some (.player (.flipCoin .you v), true, ctx)
     return none
   | "roll" =>
     if let some dieRest := sl.dropPrefixLow? "roll " then
@@ -459,13 +488,25 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
       if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
         if let some (k, amt) := parseCounterSpec? tail then
           return some (.player (.giveCounters who k amt), false, { ctx1 with lastPlayer? := some who })
-  if let some (whoStr, tail) := (sl.splitFirstLow? " discards ").orElse (fun _ => sl.splitFirstLow? " discard ") then
+  if let some (whoStr, tail) := (sl.splitFirstLow? " each discard ").orElse
+      (fun _ => (sl.splitFirstLow? " each discards ").orElse
+        (fun _ => (sl.splitFirstLow? " discards ").orElse (fun _ => sl.splitFirstLow? " discard "))) then
     if lower whoStr != "you" then
       if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
         let tLow := lower tail
         if tLow == "their hand" || tLow == "his or her hand" then
           return some (.moveZone (.inZones (.handOf who) .anyObject) .graveyard .discard {}, true, ctx1)
         let (t1, atRand) := match dropSuffixCI? tail " at random" with | some a => (a, true) | none => (tail, false)
+        if lower t1 == "any number of cards" || lower t1 == "any number of card" then
+          match who with
+          | .matching rel pred =>
+            let (v, ctx2) := ctx1.allocVar
+            let ch : MoveChoiceSpec := { chooser := .player (.stepPlayers v), count := .anyNumber, atRandom := atRand }
+            let body := Instruction.moveZone (.inZones (.handOf (.stepPlayers v)) .anyObject) .graveyard .discard { choice? := some ch }
+            return some (.forEach (.eachPlayer { relation := rel, pred }) v body, true, ctx2)
+          | _ =>
+            let ch : MoveChoiceSpec := { chooser := .player who, count := .anyNumber, atRandom := atRand }
+            return some (.moveZone (.inZones (.handOf who) .anyObject) .graveyard .discard { choice? := some ch }, true, ctx1)
         if let some nStr := (dropSuffixCI? t1 " cards").orElse (fun _ => dropSuffixCI? t1 " card") then
           if let some val := parseValueWithCtx ctx1 nStr then
             match who with
@@ -644,6 +685,21 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
           let pool := ObjectExpr.inZones .battlefield (ObjectPred.andAll #[basePred, .controlledBy { relation := .anyPlayer, pred := .matchesExpr who }])
           let ch : MoveChoiceSpec := { chooser := .player who, count := cntR }
           return some (.moveZone pool .graveyard .sacrifice { choice? := some ch }, true, ctx1)
+  if let some (whoStr, tail) := (sl.splitFirstLow? " skips ").orElse (fun _ => sl.splitFirstLow? " skip ") then
+    if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+      let tSl := LowerSlice.of tail
+      let afterNext? : Option String :=
+        (tSl.dropPrefixLow? "their next ").orElse fun _ =>
+        (tSl.dropPrefixLow? "your next ").orElse fun _ =>
+        (tSl.dropPrefixLow? "that player's next ").orElse fun _ =>
+        tSl.dropPrefixLow? "his or her next "
+      if let some nextRest := afterNext? then
+        let nLow := lower nextRest
+        if nLow == "turn" then
+          return some (.turn (.skipTurns who (.const 1)), false, { ctx1 with lastPlayer? := some who })
+        if let some cntStr := (dropSuffixCI? nextRest " turns").orElse (fun _ => dropSuffixCI? nextRest " turn") then
+          if let some v := parseValueWithCtx ctx1 cntStr then
+            return some (.turn (.skipTurns who v), false, { ctx1 with lastPlayer? := some who })
   if let some (whoStr, tail) := sl.splitFirstLow? " amasses " then
     let tws := splitWordsRaw tail
     if htws : tws.size >= 2 then

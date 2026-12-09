@@ -629,6 +629,7 @@ def toOracleStr (ctx : PrintCtx) (kw : KeywordAbility) : String :=
     | .entwine cost =>
       if cost.isManaOnly && !cost.isEmpty then s!"entwine {cost.manaCost}"
       else s!"entwine—{cost.toNotation}."
+    | .casualty n => s!"casualty {n}"
   if ctx.capitalize then capitalizeAscii raw else raw
 
 instance : ToOracle KeywordAbility := ⟨toOracleStr⟩

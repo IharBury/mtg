@@ -705,6 +705,11 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
           let stripped := if spS.startsWith "a " then (spS.drop 2).copy else if spS.startsWith "an " then (spS.drop 3).copy else spS
           if duringTurnOf?.isSome then s!"{poss} second {stripped}{turnTail}"
           else s!"{poss} second {stripped} each turn"
+        | some 3 =>
+          let poss := if caster == PlayerFilter.you then "your" else "their"
+          let stripped := if spS.startsWith "a " then (spS.drop 2).copy else if spS.startsWith "an " then (spS.drop 3).copy else spS
+          if duringTurnOf?.isSome then s!"{poss} third {stripped}{turnTail}"
+          else s!"{poss} third {stripped} each turn"
         | some n =>
           let poss := if caster == PlayerFilter.you then "your" else "their"
           let stripped := if spS.startsWith "a " then (spS.drop 2).copy else if spS.startsWith "an " then (spS.drop 3).copy else spS
@@ -883,8 +888,11 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
   | pat@(.controlLost ..) | pat@(.putCounters ..) | pat@(.lastCounterRemoved ..)
   | pat@(.championed ..) =>
     renderZoneAndCardClause ctx grouping limit pat
+  | .gainLife who =>
+    let base := s!"{playerClause ctx who} {pluralVerb who "gains" "gain"} life"
+    if limit == .nthEachTurn 1 then s!"{base} for the first time each turn" else base
   | pat@(.attacks ..) | pat@(.attackersUnblocked ..) | pat@(.blocks ..) | pat@(.becomesBlocked ..)
-  | pat@(.exerts ..) | pat@(.connives ..) | pat@(.damageDealt ..) | pat@(.gainLife ..) | pat@(.loseLife ..) =>
+  | pat@(.exerts ..) | pat@(.connives ..) | pat@(.damageDealt ..) | pat@(.loseLife ..) =>
     renderCombatDamageLifeClause ctx grouping pat
   | pat@(.castSpell ..) | pat@(.copySpell ..) | pat@(.playLand ..)
   | pat@(.activateAbility ..) | pat@(.becomesTarget ..)

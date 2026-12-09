@@ -17,12 +17,49 @@ open Mtg.Engine.OracleNorm
     (isLastTurn : Bool) : Option EventHistoryPred := Id.run do
   let wrap (who : PlayerFilter) (pat : EventPattern) : EventHistoryPred :=
     if isLastTurn then .eventOccurredLastTurn who pat else .eventOccurredThisTurn who pat
+  if let some (npStr, underStr) := bSl.splitFirstLow? " died under " false then
+    let whoStr := (dropSuffixCI? underStr "'s control").getD
+      ((dropSuffixCI? underStr " control").getD underStr)
+    if let some pf := parsePlayerFilter? whoStr then
+      if let some (cntStr, restNp) := splitFirstCI? npStr " or more " then
+        match parseNatWord? cntStr, parseNounPhrase restNp with
+        | some n, some np =>
+          return some (wrap .any (.permanentDied (ObjectPred.andAll #[np.filter.pred, .controlledBy pf]) n))
+        | _, _ => pure ()
+      if let some np := parseNounPhrase npStr then
+        return some (wrap .any (.permanentDied (ObjectPred.andAll #[np.filter.pred, .controlledBy pf]) 1))
   if let some npStr := bSl.dropSuffixLow? " died" then
     if let some (cntStr, restNp) := splitFirstCI? npStr " or more " then
       match parseNatWord? cntStr, parseNounPhrase restNp with
       | some n, some np => return some (wrap .any (.permanentDied np.filter.pred n))
       | _, _ => pure ()
     return (parseNounPhrase npStr).map fun np => wrap .any (.permanentDied np.filter.pred 1)
+  if let some npStr := (bSl.dropSuffixLow? " were put into exile").orElse
+      (fun _ => (bSl.dropSuffixLow? " was put into exile").orElse
+        (fun _ => (bSl.dropSuffixLow? " were exiled").orElse
+          (fun _ => bSl.dropSuffixLow? " was exiled"))) then
+    let cleanNp := (dropPrefixCI? npStr "one or more ").getD npStr
+    let cLow := lower cleanNp
+    if cLow == "card" || cLow == "cards" then
+      return some (wrap .any (.cardExiled (.isKind .card)))
+    if let some np := parseNounPhrase cleanNp then
+      return some (wrap .any (.cardExiled np.filter.pred))
+  if let some (npStr, gyStr) := bSl.splitFirstLow? " left " false then
+    let gyLow := lower gyStr
+    if gyLow != "the battlefield" then
+      let who? : Option PlayerFilter :=
+        if gyLow == "your graveyard" then some .you
+        else if gyLow == "a graveyard" || gyLow == "any graveyard" then some .any
+        else if gyLow == "an opponent's graveyard" then some .opponent
+        else if let some pre := dropSuffixCI? gyStr "'s graveyard" then parsePlayerFilter? pre
+        else none
+      if let some pf := who? then
+        let cleanNp := (dropPrefixCI? npStr "one or more ").getD npStr
+        let cLow := lower cleanNp
+        if cLow == "a card" || cLow == "card" || cLow == "cards" then
+          return some (wrap pf (.cardLeftGraveyard (.isKind .card)))
+        if let some np := parseNounPhrase cleanNp then
+          return some (wrap pf (.cardLeftGraveyard np.filter.pred))
   if let some npStr := bSl.dropSuffixLow? " left the battlefield" then
     return (parseNounPhrase npStr).map fun np => wrap .any (.permanentLeftBattlefield np.filter.pred)
   let parseEnteredCounted (npStr : String) : Option (ObjectPred × Nat) :=

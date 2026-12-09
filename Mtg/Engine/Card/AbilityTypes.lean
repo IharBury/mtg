@@ -183,6 +183,9 @@ inductive StaticPlayRule where
       (nextOnly : Bool := false)
   /-- This spell (`spellPred := none`) or matching spells can't be countered (CR 101.2 / 701.6). -/
   | spellCantBeCountered (spellPred : Option ObjectPred := none)
+  /-- This spell (`spellPred := none`) or matching spells can't be copied (CR 101.2 / 707.10,
+  e.g. Choreographed Sparks). -/
+  | spellCantBeCopied (spellPred : Option ObjectPred := none)
   /-- The next matching spell cast by `who` can't be countered (CR 101.2 / 701.6). -/
   | nextSpellCantBeCountered (who : PlayerFilter := .you) (spellPred : ObjectPred := .anyObject)
   /-- Matching spells cast by `who` (or only the next matching spell when `nextOnly := true`,
@@ -336,8 +339,12 @@ inductive StaticGameRule where
   | legendRuleDisabled (who : PlayerFilter := .you) (scope? : Option ObjectPred := none)
   /-- Matching permanents can't be regenerated (CR 701.19, e.g. Disintegrate). -/
   | cantBeRegenerated (subject : StaticSubject := .self)
-  /-- Activated abilities of matching permanents can't be activated (CR 101.2 / 602.5, e.g. Secure Detention). -/
-  | cantActivateAbilitiesOf (subject : StaticSubject := .self)
+  /-- Activated abilities of matching permanents/sources can't be activated (CR 101.2 / 602.5,
+  e.g. Secure Detention, Petrified Hamlet). When `unlessManaAbility := true`, mana abilities
+  remain activatable. -/
+  | cantActivateAbilitiesOf (subject : StaticSubject := .self) (unlessManaAbility : Bool := false)
+  /-- Damage can't be prevented (CR 615.12, e.g. Impractical Joke). -/
+  | damageCantBePrevented
 deriving Inhabited, BEq, HasTextChange
 
 /-- Target spells or activated abilities of a cost modifier
@@ -366,6 +373,8 @@ deriving Inhabited, BEq, HasTextChange
 inductive CostModification where
   /-- Reduce generic mana cost by `amount` (CR 601.2f / 118.7a). -/
   | reduceGeneric (amount : ValueExpr)
+  /-- Reduce colored and/or generic mana cost by `cost` (CR 601.2f / 118.7b, e.g. Brush Off `{1}{U}`). -/
+  | reduceMana (cost : ManaCost)
   /-- Increase generic mana cost by `amount` (CR 601.2f). -/
   | increaseGeneric (amount : ValueExpr)
   /-- Alternative cost `{0}` — cast or activate without paying mana / equip cost (CR 118.9). -/
@@ -681,6 +690,7 @@ inductive CounterModifyMode where
   | remove (kind? : Option CounterKind) (count : ExprCountRange)
   | moveAll (fromObj : ObjectExpr) (kind? : Option CounterKind := none)
   | moveOne (fromObj : ObjectExpr) (kind : CounterKind)
+  | moveCount (fromObj : ObjectExpr) (kind : CounterKind) (count : ValueExpr)
   | copyFromLki (fromObj : ObjectExpr)
   | copyMissingKeywords (fromObj : ObjectExpr)
   | double (kind? : Option CounterKind := none)
@@ -691,6 +701,8 @@ deriving Inhabited, BEq, HasTextChange
 /-- Permanent-state actions aligned with `RulesEvent.permanent` (CR 701; 13 constructors). -/
 inductive PermanentOp where
   | setTapped (objs : ObjectExpr) (tapped : Bool) (choice? : Option MoveChoiceSpec := none)
+  /-- Controller chooses whether to tap or untap matching permanent(s) (e.g. Rejoinder). -/
+  | tapOrUntap (objs : ObjectExpr)
   | modifyCounters (mode : CounterModifyMode) (objs : ObjectExpr)
       (choice? : Option MoveChoiceSpec := none)
   | attach (attachment : ObjectExpr) (toObj : ObjectExpr) (chooseFromPool : Bool := false)
@@ -728,6 +740,9 @@ inductive InspectSource where
   | topCards (who : PlayerExpr) (count : ValueExpr) (reveal : Bool := false)
   | revealUntil (who : PlayerExpr) (matchPred : ObjectPred)
       (matchCount : ValueExpr := .const 1) (exileWhileRevealing : Bool := false)
+  /-- Exile cards from the top of `who`'s library until cards with total mana value ≥ `minTotalMv`
+  have been exiled (e.g. Improvisation Capstone). -/
+  | exileUntilTotalMv (who : PlayerExpr) (minTotalMv : ValueExpr)
   | millCards (who : PlayerExpr) (count : ValueExpr)
   | allButBottom (who : PlayerExpr)
   | outsideTheGame (who : PlayerExpr) (count : Nat)
@@ -747,10 +762,13 @@ deriving DecidableEq, Inhabited, BEq
 
 /-- What happens to inspected cards in `PlayerOp.inspectLibrary` (6 constructors). -/
 inductive InspectAction where
-  /-- Choose matching cards from the inspected set and move them to `dest`. -/
+  /-- Choose matching cards from the inspected set and move them to `dest`.
+  When `splitDest? := some (splitPred, d2, m2)`, taken cards matching `splitPred` move to `d2`
+  with `m2` first, and remaining taken cards move to `dest` with `mods` (e.g. Zimone's Experiment). -/
   | takeMatching (filter : ObjectPred) (count : ExprCountRange) (dest : DestZoneSpec)
       (mods : MoveMods := {}) (revealTaken : Bool := false) (atRandom : Bool := false)
       (secondTake? : Option (ObjectPred × ExprCountRange × DestZoneSpec × MoveMods) := none)
+      (splitDest? : Option (ObjectPred × DestZoneSpec × MoveMods) := none)
   /-- Sequentially pick one remaining inspected card for each `(dest, mods)` in order
   (e.g. Expressive Iteration: 1 to hand, 1 to bottom, 1 to exile with play permission). -/
   | sequentialPicks (picks : Array (DestZoneSpec × MoveMods))
@@ -785,6 +803,9 @@ structure SearchLibrarySpec where
   mods : MoveMods := {}
   /-- Optional split destination for a second found card (e.g. one to battlefield tapped, one to hand). -/
   secondDest? : Option (DestZoneSpec × MoveMods) := none
+  /-- Optional alternative destination for the found card (player chooses between `dest` and `altDest?`,
+  e.g. Dina's Guidance "into your hand or graveyard"). -/
+  altDest? : Option (DestZoneSpec × MoveMods) := none
   reveal : Bool := true
   shuffle : Bool := true
   /-- Exile all unchosen cards from the searched zones (e.g. Doomsday). -/
@@ -806,9 +827,10 @@ inductive ResolutionChoiceKind where
   | creatureType
   | color
   | oddOrEven
-  | keyword (options : Array KeywordAbility)
+  | keyword (options : Array KeywordAbility) (recipient? : Option ObjectExpr := none)
   | playerWithMostLife
   | cardName
+  | landCardName
 deriving Inhabited, BEq, HasTextChange
 
 /-- Player actions aligned with `RulesEvent.player` (CR 106 / 121 / 701 / 705 / 706 / 726;
@@ -846,8 +868,9 @@ inductive PlayerOp where
   chose the highest number, `stepSecondaryPlayers` = all players who did not choose the
   lowest number, and `stepMetric .chosenNumber` = highest bid. -/
   | secretNumberBid (bidders : PlayerFilter) (trackAllExtremes : Bool := false)
-  /-- CR 705.2: `who` flips a coin (binds `stepSucceeded := won`). -/
-  | flipCoin (who : PlayerExpr)
+  /-- CR 705.2: `who` flips `count` coin(s) (binds `stepSucceeded := won` for 1 coin, and
+  `stepMetric .headsCount` for the number of heads/wins across all flips). -/
+  | flipCoin (who : PlayerExpr) (count : ValueExpr := .const 1)
   /-- CR 706.1a: `who` rolls `count` `sides`-sided dice (binds `stepMetric .dieResult`,
   `stepMetric .oddCount`, and `stepMetric .evenCount`). -/
   | rollDie (who : PlayerExpr) (sides : Nat := 6) (count : ValueExpr := .const 1)
@@ -879,6 +902,8 @@ inductive TurnOp where
   /-- CR 725: End the current turn immediately (exile all objects from stack, remove
   attacking/blocking creatures from combat, check SBAs, skip straight to cleanup step). -/
   | endTurn
+  /-- CR 614.10: `who` skips their next `count` turn(s) (e.g. Ral Zarek, Guest Lecturer). -/
+  | skipTurns (who : PlayerExpr) (count : ValueExpr)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Stack & mid-resolution cast actions aligned with `RulesEvent.stackObject` /
@@ -892,6 +917,7 @@ inductive StackOp where
       (copier? : Option PlayerExpr := none)
       (chooseOne : Bool := false)
       (nonlegendary : Bool := false)
+      (enterMods? : Option EnterMods := none)
   | chooseNewTargets (objs : ObjectExpr) (optional : Bool := true)
   | mayCastOrPlay (objs : ObjectExpr) (perm : GrantPlayPermSpec)
   /-- Modify the value of `X` on matching stack objects to `value` (Glava). -/

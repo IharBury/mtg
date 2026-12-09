@@ -152,7 +152,7 @@ def foldKeywordAbility {α : Type} (f : AstFold α) (acc : α) (kw : KeywordAbil
     match kw with
     | .simple _ | .toxic _ | .gift _ | .crew _ | .teamwork _ | .hideaway _
     | .livingWeapon | .assist | .demonstrate | .saddle _ | .startYourEngines
-    | .vanishing _ | .dredge _ | .firebending _ | .devour _ => acc
+    | .vanishing _ | .dredge _ | .firebending _ | .devour _ | .casualty _ => acc
     | .hexproof q? => f.foldOption f.foldQualityFilter acc q?
     | .ward c | .kicker c | .flashback c | .morph c | .impending _ c | .sneak c
     | .beamMeUp c | .squad c | .multikicker c | .suspend _ c | .replicate c
@@ -354,7 +354,7 @@ def foldStaticPlayRule {α : Type} (f : AstFold α) (acc : α) : StaticPlayRule 
   | .nextSpellCantBeCountered w p | .activateLoyaltyAsInstant w p =>
     let acc := f.expr.foldPlayerFilter acc w
     if f.sc acc then acc else f.expr.foldObjectPred acc p
-  | .spellCantBeCountered p? => f.foldOption f.expr.foldObjectPred acc p?
+  | .spellCantBeCountered p? | .spellCantBeCopied p? => f.foldOption f.expr.foldObjectPred acc p?
   | .grantKeywordToSpells w p kw _ _ _ =>
     let acc := f.expr.foldPlayerFilter acc w
     let acc := if f.sc acc then acc else f.expr.foldObjectPred acc p
@@ -425,7 +425,8 @@ def foldStaticGameRule {α : Type} (f : AstFold α) (acc : α) : StaticGameRule 
     f.expr.foldObjectFilter acc sc
   | .mayChooseNotToUntap s | .cantBecomeUntapped s
   | .crewStationPowerMultiplier s _ | .cantBeBeamedUp s
-  | .cantBeRegenerated s | .cantActivateAbilitiesOf s => f.foldStaticSubject acc s
+  | .cantBeRegenerated s | .cantActivateAbilitiesOf s _ => f.foldStaticSubject acc s
+  | .damageCantBePrevented => acc
   | .cantBeTargetedBy s sp ctrl _ =>
     let acc := f.foldStaticSubject acc s
     let acc := if f.sc acc then acc else f.expr.foldObjectPred acc sp
@@ -448,7 +449,7 @@ def foldCostTargetSpec {α : Type} (f : AstFold α) (acc : α) : CostTargetSpec 
 
 def foldCostModification {α : Type} (f : AstFold α) (acc : α) : CostModification → α
   | .reduceGeneric v | .increaseGeneric v => f.expr.foldValueExpr acc v
-  | .alternativeFree => acc
+  | .reduceMana _ | .alternativeFree => acc
   | .alternativeCost cs => f.foldCostSpec acc cs
 
 def foldRuleModification {α : Type} (f : AstFold α) (acc : α) (rm : RuleModification) : α :=
@@ -561,12 +562,16 @@ def foldCounterModifyMode {α : Type} (f : AstFold α) (acc : α) : CounterModif
   | .remove _ c => f.foldExprCountRange acc c
   | .moveAll src _ | .moveOne src _ | .copyFromLki src | .copyMissingKeywords src =>
     f.expr.foldObjectExpr acc src
+  | .moveCount src _ cnt =>
+    let acc := f.expr.foldObjectExpr acc src
+    if f.sc acc then acc else f.expr.foldValueExpr acc cnt
   | .double _ | .putAnotherOfChosen | .putEventCounters => acc
 
 def foldPermanentOp {α : Type} (f : AstFold α) (acc : α) : PermanentOp → α
   | .setTapped o _ ch? =>
     let acc := f.expr.foldObjectExpr acc o
     f.foldOption f.foldMoveChoiceSpec acc ch?
+  | .tapOrUntap o => f.expr.foldObjectExpr acc o
   | .modifyCounters m o ch? =>
     let acc := f.foldCounterModifyMode acc m
     let acc := if f.sc acc then acc else f.expr.foldObjectExpr acc o
@@ -595,7 +600,7 @@ def foldPermanentOp {α : Type} (f : AstFold α) (acc : α) : PermanentOp → α
     if f.sc acc then acc else f.expr.foldValueExpr acc n
 
 def foldInspectSource {α : Type} (f : AstFold α) (acc : α) : InspectSource → α
-  | .topCards w c _ | .millCards w c =>
+  | .topCards w c _ | .millCards w c | .exileUntilTotalMv w c =>
     let acc := f.expr.foldPlayerExpr acc w
     if f.sc acc then acc else f.expr.foldValueExpr acc c
   | .revealUntil w p c _ =>
@@ -605,16 +610,20 @@ def foldInspectSource {α : Type} (f : AstFold α) (acc : α) : InspectSource �
   | .allButBottom w | .outsideTheGame w _ => f.expr.foldPlayerExpr acc w
 
 def foldInspectAction {α : Type} (f : AstFold α) (acc : α) : InspectAction → α
-  | .takeMatching flt cnt dest mods _ _ sec? =>
+  | .takeMatching flt cnt dest mods _ _ sec? split? =>
     let acc := f.expr.foldObjectPred acc flt
     let acc := if f.sc acc then acc else f.foldExprCountRange acc cnt
     let acc := if f.sc acc then acc else f.foldDestZoneSpec acc dest
     let acc := if f.sc acc then acc else f.foldMoveMods acc mods
-    f.foldOption (fun a (p2, c2, d2, m2) =>
+    let acc := f.foldOption (fun a (p2, c2, d2, m2) =>
       let a := f.expr.foldObjectPred a p2
       let a := if f.sc a then a else f.foldExprCountRange a c2
       let a := if f.sc a then a else f.foldDestZoneSpec a d2
       if f.sc a then a else f.foldMoveMods a m2) acc sec?
+    f.foldOption (fun a (sp, sd, sm) =>
+      let a := f.expr.foldObjectPred a sp
+      let a := if f.sc a then a else f.foldDestZoneSpec a sd
+      if f.sc a then a else f.foldMoveMods a sm) acc split?
   | .sequentialPicks picks =>
     f.foldArray (fun a (d, m) =>
       let a := f.foldDestZoneSpec a d
@@ -649,19 +658,24 @@ def foldSearchLibrarySpec {α : Type} (f : AstFold α) (acc : α) (s : SearchLib
   let acc := f.foldOption (fun a (d, m) =>
     let a := f.foldDestZoneSpec a d
     if f.sc a then a else f.foldMoveMods a m) acc s.secondDest?
+  let acc := f.foldOption (fun a (d, m) =>
+    let a := f.foldDestZoneSpec a d
+    if f.sc a then a else f.foldMoveMods a m) acc s.altDest?
   f.foldOption f.expr.foldCondition acc s.untapIf?
 
 def foldResolutionChoiceKind {α : Type} (f : AstFold α) (acc : α) : ResolutionChoiceKind → α
-  | .keyword ks => f.foldArray f.foldKeywordAbility acc ks
-  | .creatureType | .color | .oddOrEven | .playerWithMostLife | .cardName => acc
+  | .keyword ks r? =>
+    let acc := f.foldArray f.foldKeywordAbility acc ks
+    f.foldOption f.expr.foldObjectExpr acc r?
+  | .creatureType | .color | .oddOrEven | .playerWithMostLife | .cardName | .landCardName => acc
 
 def foldPlayerOp {α : Type} (f : AstFold α) (acc : α) : PlayerOp → α
   | .drawCards w a _ | .scry w a | .surveil w a | .amass w _ a | .discover w a
-  | .giveCounters w _ a | .rollDie w _ a =>
+  | .giveCounters w _ a | .rollDie w _ a | .flipCoin w a =>
     let acc := f.expr.foldPlayerExpr acc w
     if f.sc acc then acc else f.expr.foldValueExpr acc a
   | .secretNumberBid pf _ => f.expr.foldPlayerFilter acc pf
-  | .flipCoin w | .emptyManaPool w | .removeCounters w _ => f.expr.foldPlayerExpr acc w
+  | .emptyManaPool w | .removeCounters w _ => f.expr.foldPlayerExpr acc w
   | .inspectLibrary s => f.foldInspectLibrarySpec acc s
   | .searchLibrary s => f.foldSearchLibrarySpec acc s
   | .reveal w o cnt? =>
@@ -692,6 +706,9 @@ def foldTurnOp {α : Type} (f : AstFold α) (acc : α) : TurnOp → α
   | .extraTurn w r? =>
     let acc := f.expr.foldPlayerExpr acc w
     f.foldOption f.foldRuleModification acc r?
+  | .skipTurns w c =>
+    let acc := f.expr.foldPlayerExpr acc w
+    if f.sc acc then acc else f.expr.foldValueExpr acc c
   | .extraPhase _ _ _ _ _ | .extraStep _ _ | .endPhase _ | .endTurn => acc
 
 def foldStackOp {α : Type} (f : AstFold α) (acc : α) : StackOp → α
@@ -699,10 +716,11 @@ def foldStackOp {α : Type} (f : AstFold α) (acc : α) : StackOp → α
     let acc := f.expr.foldObjectExpr acc o
     f.foldOption f.expr.foldObjectPred acc matchPred?
   | .chooseNewTargets o _ | .demonstrateCopy o => f.expr.foldObjectExpr acc o
-  | .copyStackObject o c _ copier? _ _ =>
+  | .copyStackObject o c _ copier? _ _ em? =>
     let acc := f.expr.foldObjectExpr acc o
     let acc := if f.sc acc then acc else f.expr.foldValueExpr acc c
-    f.foldOption f.expr.foldPlayerExpr acc copier?
+    let acc := f.foldOption f.expr.foldPlayerExpr acc copier?
+    f.foldOption f.foldEnterMods acc em?
   | .setChosenX o c =>
     let acc := f.expr.foldObjectExpr acc o
     if f.sc acc then acc else f.expr.foldValueExpr acc c

@@ -68,6 +68,33 @@ Parley, surveil-reveal, shared keywords, Promise of Loyalty, Troi, and T'Pring. 
             (.player (.drawCards (.stepPlayers vP) (.stepMetric .movedCount vM)))
         return some { ctx := ctx2, steps := steps.push (none, .forEach (.eachPlayer .any) vP body), idx := idx + 2 }
 
+  -- 2a0a1b. `Pox Plague`: each player loses half life, then discards half hand, then sacrifices half permanents (rounded down each time)
+  if sLow == "each player loses half their life, then discards half the cards in their hand, then sacrifices half the permanents they control of their choice" then
+    let roundDownNext :=
+      (sents[idx + 1]?.map (fun s => lower (cleanClause s) == "round down each time")).getD false
+    let (v1, ctx1) := ctx.allocLoopVar
+    let (v2, ctx2) := ctx1.allocLoopVar
+    let (v3, ctx3) := ctx2.allocLoopVar
+    let p1 : PlayerExpr := .stepPlayers v1
+    let p2 : PlayerExpr := .stepPlayers v2
+    let p3 : PlayerExpr := .stepPlayers v3
+    let loseI : Instruction :=
+      .forEach (.eachPlayer .any) v1 (.life (.lose p1 (.binary .divFloor (.playerMetric .life p1) (.const 2))))
+    let discI : Instruction :=
+      .forEach (.eachPlayer .any true) v2
+        (.moveZone (.inZones (.handOf p2) .anyObject) .graveyard .discard
+          { choice? := some { chooser := .player p2, count := .exact (.binary .divFloor (.playerMetric .handSize p2) (.const 2)) } })
+    let permPool : ObjectExpr := .inZones .battlefield (.controlledBy { relation := .anyPlayer, pred := .matchesExpr p3 })
+    let sacI : Instruction :=
+      .forEach (.eachPlayer .any true) v3
+        (.moveZone permPool .graveyard .sacrifice
+          { choice? := some { chooser := .player p3, count := .exact (.binary .divFloor (.aggregate .count .one permPool) (.const 2)) } })
+    return some {
+      ctx := ctx3
+      steps := steps.push (none, loseI) |>.push (none, discI) |>.push (none, sacI)
+      idx := idx + (if roundDownNext then 2 else 1)
+    }
+
   -- 2a0a2. Non-targeted 2-sentence `"Choose a/an <noun>. <follow-up referencing it>"` (`Final Showdown`, `Dauthi Voidwalker`)
   if let some chooseRest := sl.dropPrefixLow? "choose " then
     let crLow := lower chooseRest

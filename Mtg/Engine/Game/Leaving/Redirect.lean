@@ -746,7 +746,8 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     if abortedProp || q == p then (clearPendingAndLocal g clearProp, .none) else (g, pending)
   | .miracleReveal _ _ =>
     if q == p then (clearPendingAndLocal g clearProp, .none) else (g, pending)
-  | .payLifeAmount _ _ | .chooseNamedCopyCard _ _ | .cardName _ _ =>
+  | .payLifeAmount _ _ | .payManaX _ _ | .chooseNamedCopyCard _ _ | .cardName _ _
+  | .tapOrUntap _ _ _ | .searchHandOrGraveyard _ _ _ _ _ =>
     if q == p then declineAndClearLocal g p q clearProp (some p) else (g, pending)
   | .drawUpTo maxCards rem cause prompt =>
     let livingRem := rem.filter g.stillInGame
@@ -772,7 +773,8 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     redirectChooseOptionAssistAndBid g p q pending abortedProp clearProp kind
   | .demonstrateOpponent .. | .attachAuraToPlayer .. | .flashbackCost ..
   | .graveyardCastPermission .. | .optionalBehold .. | .entwine .. | .miracleReveal ..
-  | .payLifeAmount .. | .chooseNamedCopyCard .. | .cardName .. | .drawUpTo .. =>
+  | .payLifeAmount .. | .payManaX .. | .chooseNamedCopyCard .. | .cardName .. | .drawUpTo ..
+  | .tapOrUntap .. | .searchHandOrGraveyard .. =>
     redirectChooseOptionDemoAuraAndCost g p q pending abortedProp clearProp kind
 
 @[noinline] private def redirectCastDuringResolutionAfterLeave (g : Game) (p q : PlayerId)

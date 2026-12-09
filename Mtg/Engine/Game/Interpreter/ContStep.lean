@@ -19,7 +19,8 @@ namespace Game
     (ownersLooked : Array (PlayerId × Array ObjectId)) (dest : DestZoneSpec)
     (mods : MoveMods) (rest : RestPlacement) (cause : EventCause)
     (revealTaken : Bool)
-    (secondTake? : Option (ObjectPred × ExprCountRange × DestZoneSpec × MoveMods) := none) :
+    (secondTake? : Option (ObjectPred × ExprCountRange × DestZoneSpec × MoveMods) := none)
+    (splitDest? : Option (ObjectPred × DestZoneSpec × MoveMods) := none) :
     Game × Array InterpCont := Id.run do
   let mut g := g
   let mut stack := stack
@@ -41,6 +42,34 @@ namespace Game
             let pRest := ownerLooked.filter (!skipIds.contains ·)
             if pRest.isEmpty && !shuffle then acc
             else acc.push (.afterRevealUntil ownerP pRest shuffle #[] cause (some rest))) st
+  if let some (splitPred, sDest, sMods) := splitDest? then
+    let mut moveCs : Array InterpCont := #[]
+    if !liveChosen.isEmpty then
+      if revealTaken then
+        g := g.record (GameEvent.revealed g.turnNumber p liveChosen (cause := some cause))
+        g := liveChosen.foldl (fun g id =>
+          match g.findObject? id with
+          | some c => g.logMsg s!"{g.playerName p} reveals {g.name c}"
+          | none => g) g
+      let splitIds := liveChosen.filter fun id =>
+        (g.findObject? id).any fun o => EvalExpr.evalObjectPred g env (.live o) splitPred
+      let mainIds := liveChosen.filter fun id => !splitIds.contains id
+      let (g1, sCs) :=
+        if splitIds.isEmpty then (g, #[])
+        else g.withBatchReturn (some cause) fun g =>
+          execMoveLoopStep g env ctx splitIds sDest .put sMods cause
+      g := g1
+      if !mainIds.isEmpty then
+        if g.sbaPaused || !sCs.isEmpty then
+          moveCs := #[.afterMoveLoop mainIds dest .put mods cause] ++ sCs
+        else
+          let (g2, mCs) := g.withBatchReturn (some cause) fun g =>
+            execMoveLoopStep g env ctx mainIds dest .put mods cause
+          g := g2; moveCs := mCs
+      else
+        moveCs := sCs
+    stack := pushRests stack liveChosen ++ moveCs
+    return (g, stack)
   match dest with
   | .hand toWho =>
     if !liveChosen.isEmpty then
@@ -124,8 +153,8 @@ namespace Game
   let mut stack := stack
   let ids := chosen?.getD #[]
   match action with
-  | .putLookedAndRest ownersLooked dest mods rest cause revealTaken secondTake? =>
-    let (g1, st1) := stepInterpContPutLookedAndRest g ctx stack ids ownersLooked dest mods rest cause revealTaken secondTake?
+  | .putLookedAndRest ownersLooked dest mods rest cause revealTaken secondTake? splitDest? =>
+    let (g1, st1) := stepInterpContPutLookedAndRest g ctx stack ids ownersLooked dest mods rest cause revealTaken secondTake? splitDest?
     g := g1; stack := st1
   | .splitPilesChoose splitter pileChooser looked chosenDest otherDest cause =>
     let pile1 := ids.filter fun id => (g.findObject? id).isSome
@@ -825,8 +854,8 @@ namespace Game
       let (g2, st') := deliverStepOutcomeOverride g stack ov (appendObjects := true)
       g := g2; stack := st'
     if !cs.isEmpty then stack := stack ++ cs
-  | .afterFlipCoinLoop remainingPids onWin onLose cause =>
-    let (g1, cs) := execFlipCoinLoopStep g remainingPids onWin onLose cause
+  | .afterFlipCoinLoop remainingPids onWin onLose cause count =>
+    let (g1, cs) := execFlipCoinLoopStep g remainingPids onWin onLose cause count
     g := g1
     if !cs.isEmpty then stack := stack ++ cs
   | .afterRollDieLoop remainingPids sides cause count =>
@@ -1033,16 +1062,26 @@ namespace Game
             (cause := cause)
   | .afterRandomIndex action chosenIdx? =>
     match action with
-    | .flipCoin flipper onWin onLose _ =>
+    | .flipCoin flipper onWin onLose cause remaining headsAcc =>
       if g.stillInGame flipper then
         let won := chosenIdx?.getD 0 == 0
-        g := g.logMsg s!"{g.playerName flipper} flips a coin and {if won then "wins" else "loses"} the flip"
-        let ov : StepOutcome := { players := #[flipper], succeeded := won }
-        let (g2, st') := deliverStepOutcomeOverride g stack ov
-        g := g2; stack := st'
-        let nextInstr := if won then onWin else onLose
-        if nextInstr != .noop then
-          queue := #[nextInstr]; pc := 0
+        let heads' := headsAcc + (if won then 1 else 0)
+        if remaining > 0 || headsAcc > 0 then
+          g := g.logMsg s!"{g.playerName flipper} flips a coin: {if won then "heads" else "tails"}"
+        else
+          g := g.logMsg s!"{g.playerName flipper} flips a coin and {if won then "wins" else "loses"} the flip"
+        if remaining > 0 then
+          g := g.changes #[
+            .pending (.resolveRandom (.chooseIndex 2)),
+            .afterRandom (.continueInterpreter flipper)]
+          stack := stack.push (.afterRandomIndex (.flipCoin flipper onWin onLose cause (remaining - 1) heads'))
+        else
+          let ov : StepOutcome := { players := #[flipper], headsCount := heads', succeeded := heads' > 0 }
+          let (g2, st') := deliverStepOutcomeOverride g stack ov
+          g := g2; stack := st'
+          let nextInstr := if heads' > 0 then onWin else onLose
+          if nextInstr != .noop then
+            queue := #[nextInstr]; pc := 0
     | .rollDie roller sides cause remaining oddAcc evenAcc =>
       if g.stillInGame roller then
         let res := chosenIdx?.getD 0 + 1
@@ -1142,6 +1181,17 @@ namespace Game
         g := g.logMsg s!"{g.playerName payer} pays 0 life"
       if onNo != .noop then
         queue := #[onNo]; pc := 0
+  | .payManaXStep payer _ onYes onNo _ chosen? =>
+    match chosen? with
+    | some (some x) =>
+      ctx := { ctx with chosenX := x, lastKnownPower := some (Int.ofNat x) }
+      if onYes != .noop then
+        queue := #[onYes]; pc := 0
+    | _ =>
+      if g.stillInGame payer then
+        g := g.logMsg s!"{g.playerName payer} declines to pay"
+      if onNo != .noop then
+        queue := #[onNo]; pc := 0
   | _ => pure ()
   return (g, { ctx, queue, pc, stack })
 
@@ -1159,7 +1209,7 @@ namespace Game
   | .afterCounterStackMatchingLoop .. | .afterConjureLoop .. =>
     stepInterpContLoopSimple g ctx queue pc stack cont
   | .afterRandomObject .. | .afterRandomIndex .. | .repeatWhileCheck ..
-  | .councilsDilemmaVote .. | .payAnyLifeStep .. =>
+  | .councilsDilemmaVote .. | .payAnyLifeStep .. | .payManaXStep .. =>
     stepInterpContLoopRandomVote g ctx queue pc stack cont
   | _ =>
     stepInterpContLoopMoveFlicker g ctx queue pc stack cont
@@ -1196,6 +1246,13 @@ namespace Game
     else
       let (g1, _, conts) := promptInspectTakeMatching g chooser ownersRem eligible lo hi dest mods rest cause revealTaken none
       (g1, { ctx, queue, pc, stack := stack ++ conts })
+  | .afterExileUntilTotalMv p minMv totalMv exiled action chooser? cause pendingTop? =>
+    let (g1, ov?, conts) := execExileUntilTotalMvLoop g ctx p minMv totalMv exiled action chooser? cause pendingTop?
+    let (g2, stack) :=
+      match ov? with
+      | some ov => deliverStepOutcomeOverride g1 stack ov (appendObjects := false)
+      | none => (g1, stack)
+    (g2, { ctx, queue, pc, stack := stack ++ conts })
   | .afterDiscoverLoop p maxMv missed cause pendingFromId? =>
     let (g1, ov?, conts) := execDiscoverLoop g p maxMv missed cause pendingFromId?
     let (g2, stack) :=
@@ -1444,6 +1501,103 @@ def stepInterpCont (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
           lo hi afterBatch? objs? filter? extremeMetric?
       | .mayWheel drawCount =>
         stepInterpContCollectMayWheel g ctx stack mode currentPlayer? rest chosen deliveredBool? drawCount
+      | .discardHalfHand roundUp => Id.run do
+        let mut g := g
+        let mut stack := stack
+        let mut allChosen := chosen
+        if let some prevP := currentPlayer? then
+          let picked := deliveredObjects?.getD #[]
+          if g.stillInGame prevP then
+            allChosen := allChosen.push (prevP, picked)
+        let mut rem := rest
+        let mut prompted := false
+        while !prompted do
+          let some pid := rem[0]? | break
+          rem := rem.extract 1 rem.size
+          if g.stillInGame pid then
+            let hand := g.discardableHandIds pid
+            let nReq := if roundUp then (hand.size + 1) / 2 else hand.size / 2
+            if nReq == 0 then
+              allChosen := allChosen.push (pid, #[])
+            else if hand.size ≤ nReq then
+              allChosen := allChosen.push (pid, hand)
+            else
+              stack := stack.push (.collectPlayersChoice mode (some pid) rem allChosen)
+              g := g.beginResolutionChoice pid
+                (.chooseObjects {
+                  candidates := hand
+                  prompt := s!"discard {nReq} card(s)"
+                  policy := .range nReq nReq false
+                  defaultPick := .last nReq
+                  action := .resumeInterp
+                  acceptDiscardAlias := true
+                  liveZone? := some .hand
+                })
+                s!"{g.playerName pid} chooses {nReq} card(s) to discard"
+              prompted := true
+        if !prompted then
+          let livingChosen := allChosen.filter (fun (pid, _) => g.stillInGame pid)
+          let pairs := livingChosen.foldl (fun acc (pid, ids) => acc ++ ids.map (fun id => (pid, id))) #[]
+          let cause := interpCause g ctx
+          if !pairs.isEmpty then
+            g := g.withBatch (some cause) fun g =>
+              g.discardMultiHandIdsLoop pairs (logEach := true) (cause := some cause)
+        return (g, stack)
+      | .sacrificeHalfPermanents pred roundUp => Id.run do
+        let mut g := g
+        let mut stack := stack
+        let mut allChosen := chosen
+        let env := interpEnv g ctx
+        if let some prevP := currentPlayer? then
+          let picked := deliveredObjects?.getD #[]
+          if g.stillInGame prevP && !picked.isEmpty then
+            allChosen := allChosen.push (prevP, picked)
+        let mut rem := rest
+        let mut prompted := false
+        while !prompted do
+          let some pid := rem[0]? | break
+          rem := rem.extract 1 rem.size
+          if g.stillInGame pid then
+            let allPerms := (g.permanentsOf pid).filter fun o =>
+              pred == .anyObject || EvalExpr.evalObjectPred g env (.live o) pred
+            let nTotal := allPerms.size
+            let nReqRaw := if roundUp then (nTotal + 1) / 2 else nTotal / 2
+            let sacCands := (allPerms.filter fun o => !g.cantSacrificeObject pid o).map (·.id)
+            let nReq := min nReqRaw sacCands.size
+            if nReq == 0 then
+              pure ()
+            else if sacCands.size ≤ nReq then
+              allChosen := allChosen.push (pid, sacCands)
+            else
+              stack := stack.push (.collectPlayersChoice mode (some pid) rem allChosen)
+              g := g.beginResolutionChoice pid
+                (.chooseObjects {
+                  candidates := sacCands
+                  prompt := s!"sacrifice {nReq} permanent(s)"
+                  policy := .range nReq nReq false
+                  defaultPick := .first nReq
+                  action := .resumeInterp
+                  acceptSacrificeAlias := true
+                  liveZone? := some .battlefield
+                })
+                s!"{g.playerName pid} chooses {nReq} permanent(s) to sacrifice"
+              prompted := true
+        if !prompted then
+          let allIds := allChosen.foldl (fun acc (_, ids) => acc ++ ids) #[]
+          let pairs := allIds.filterMap fun id =>
+            match g.findObject? id with
+            | some o =>
+              let ctrl := (g.controllerOf o).getD o.owner
+              if o.isOnBattlefield && !g.cantSacrificeObject ctrl o then some (ctrl, id) else none
+            | none => none
+          if !pairs.isEmpty then
+            let preBf := g.battlefield
+            let cause? :=
+              if ctx.oneShotEffectId.raw > 0 || ctx.sourceId.isSome then some (interpCause g ctx)
+              else none
+            g := g.withBatch cause? fun g =>
+              g.sacrificePermanentsLoop pairs (preBattlefield := some preBf) (cause := cause?)
+        return (g, stack)
     (g1, { ctx, queue, pc, stack := stack1 })
   | .afterMultiPlayerBatch kind =>
     stepInterpContMultiPlayerBatch g ctx queue pc stack kind

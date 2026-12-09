@@ -89,6 +89,7 @@ import Mtg.Engine.Tests.TheZetaSet
 import Mtg.Engine.Tests.PromoCards
 import Mtg.Engine.Tests.MarvelSuperHeroesCommander
 import Mtg.Engine.Tests.MarvelUniverse
+import Mtg.Engine.Tests.SecretsOfStrixhaven
 
 /-!
 # Engine Test Fixtures

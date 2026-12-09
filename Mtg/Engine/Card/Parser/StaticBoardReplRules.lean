@@ -135,15 +135,24 @@ private def parseFlexCounterCount? (rawC : String) : Option (ValueExpr × Option
         .game (.cantActivateAbilitiesOf subj)
       ])]
   if let some rest := sl.dropPrefixLow? "activated abilities of " then
-    if let some subjStr := dropSuffixCI? rest " can't be activated" then
+    let (core, unlessMana) :=
+      match dropSuffixCI? rest " unless they're mana abilities" with
+      | some pre => (pre, true)
+      | none => (rest, false)
+    if let some subjStr := dropSuffixCI? core " can't be activated" then
+      let subjLow := lower subjStr
       let subj? : Option StaticSubject :=
         if isSelfObjectPhrase subjStr then some .self
-        else if lower subjStr == "enchanted permanent" then some (.matching ObjectFilter.enchantedPermanent)
-        else if lower subjStr == "enchanted creature" then some (.matching ObjectFilter.enchantedCreature)
-        else if lower subjStr == "equipped creature" then some (.matching ObjectFilter.equippedCreature)
-        else (parseNounPhrase subjStr).map fun np => .matching np.filter
+        else if subjLow == "enchanted permanent" then some (.matching ObjectFilter.enchantedPermanent)
+        else if subjLow == "enchanted creature" then some (.matching ObjectFilter.enchantedCreature)
+        else if subjLow == "equipped creature" then some (.matching ObjectFilter.equippedCreature)
+        else if subjLow == "sources with the chosen name" then
+          some (.matching { zones := .allZones, pred := .named .chosenOnSource })
+        else (parseNounPhrase subjStr).map fun np =>
+          let z := if subjLow.contains "source" then ZoneSetSpec.allZones else np.filter.zones
+          .matching { np.filter with zones := z }
       if let some subj := subj? then
-        return some #[.ruleModifying none (.game (.cantActivateAbilitiesOf subj))]
+        return some #[.ruleModifying none (.game (.cantActivateAbilitiesOf subj unlessMana))]
   if let some (subjStr, rest) := sl.splitFirstLow? " can't be the target of " false then
     let rSl := LowerSlice.of rest
     let (abOnly, fromPart?) :=
@@ -605,8 +614,30 @@ private def parseEtbReplStatic? (cleaned : String) (sl : LowerSlice) (cardName :
       | some np, some (v, some kind), none =>
         return some #[.replacement none (.entersWithCounters (.matching np.filter) kind v isAdd)]
       | _, _, _ => pure ()
-  if let some (head, afterWith0) := sl.splitFirstLow? " enters with " false then
+  if let some (head, afterWith00) := sl.splitFirstLow? " enters with " false then
     if isSelfObjectPhrase head then
+      let (afterWith0, extraTapped?) : String × Option StaticAbility :=
+        match splitFirstCI? afterWith00 ". if " with
+        | some (a, b) =>
+          match splitFirstCI? b ", it enters tapped" with
+          | some (condStr, _) =>
+            match parseStaticCondition? condStr cardName with
+            | some cond => (a, some (.replacement (some cond) (.entersTapped .self none)))
+            | none => (afterWith00, none)
+          | none => (afterWith00, none)
+        | none => (afterWith00, none)
+      let pushExtra (sa : StaticAbility) : Array StaticAbility :=
+        match extraTapped? with | some e => #[sa, e] | none => #[sa]
+      if let some numRest := dropPrefixCI? afterWith0 "a number of " then
+        if let some (ctrHead, valStr) := splitFirstCI? numRest " equal to " then
+          let ctrCore := (dropSuffixCI? ctrHead " on it").getD ctrHead
+          let kindCore := ((dropSuffixCI? ctrCore " counters").orElse fun _ => dropSuffixCI? ctrCore " counter") |>.getD ctrCore
+          let kWords := (splitWordsRaw kindCore).toList.map lower
+          match CounterKind.ofPrefix kWords, parseValueExpr valStr with
+          | some (kind, consumed), some v =>
+            if consumed == kWords.length then
+              return some (pushExtra (StaticAbility.entersWithCounters kind v))
+          | _, _ => pure ()
       let (afterWith, whereX?) : String × Option ValueExpr :=
         match splitFirstCI? afterWith0 ", where x is " with
         | some (a, b) => (a, parseValueExpr b)
@@ -627,8 +658,8 @@ private def parseEtbReplStatic? (cleaned : String) (sl : LowerSlice) (cardName :
               (fun _ => parseValueExpr ("the number of " ++ eachStr)))
           if let some v := val? then
             let total := if n == 1 then v else .binary .mul (.const n) v
-            return some #[StaticAbility.entersWithCounters kind total]
-        | v, none => return some #[StaticAbility.entersWithCounters kind v]
+            return some (pushExtra (StaticAbility.entersWithCounters kind total))
+        | v, none => return some (pushExtra (StaticAbility.entersWithCounters kind v))
         | _, _ => pure ()
   if let some rest := sl.dropPrefixLow? "the first time you would draw a card each turn except the first card you draw during each of your draw steps, you draw " then
     if let some nStr := dropSuffixCI? rest " cards instead" then

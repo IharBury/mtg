@@ -53,7 +53,8 @@ def applyActionFor (g : Game) (p : PlayerId) : Action → Except String Game
   | .chooseX n =>
     match g.pending with
     | .resolutionChoice _ (.chooseOption (.assistPay _))
-    | .resolutionChoice _ (.chooseOption (.secretBid ..)) =>
+    | .resolutionChoice _ (.chooseOption (.secretBid ..))
+    | .resolutionChoice _ (.chooseOption (.payManaX ..)) =>
       g.answerResolutionChoice p (.mode n)
     | _ => g.announceX p n
   | .target t => g.announceTarget p t

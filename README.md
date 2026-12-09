@@ -366,6 +366,34 @@ The first slice of the engine models the two-player game:
   (*Unnatural Growth*), opponent counter removal (*Final Act*), same-name
   artifact win checks (*Mechanized Production*), and its official Gatherer
   Oracle rulings
+- *Secrets of Strixhaven* (SOS): every unique official Gatherer SOS card is
+  parsed from official Gatherer Oracle text and modeled, including Paradigm
+  (CR 702.192, *Restoration Seminar*, *Echocasting Symposium*, *Improvisation
+  Capstone*), Increment (CR 702.191, *Pensive Professor*, *Tester of the
+  Tangential*, *Ambitious Augmenter*), Prepare (CR 723, *Elite Interceptor //
+  Rejoinder*, *Emeritus of Conflict // Lightning Bolt*, *Goblin Glasswright //
+  Craft with Pride*), Casualty N (CR 702.153, *Silverquill, the Disputant*),
+  the five Strixhaven Elder Dragons (*Lorehold, the Historian* miracle grants,
+  *Prismari, the Inspiration* storm grants, *Quandrix, the Proof* from-hand
+  cascade grants, *Silverquill, the Disputant* casualty grants, and
+  *Witherbloom, the Balancer* cumulative affinity for creatures), uncopyable
+  spells and creature-spell copy tokens with haste and recurring end-step
+  sacrifice (*Choreographed Sparks*), unpreventable-damage turn rules bypassing
+  protection damage prevention (*Impractical Joke*), land-card-name ability
+  locks across zones permitting mana abilities (*Petrified Hamlet*), APNAP
+  simultaneous hidden-choice discard and multi-coin turn skipping (CR 614.10a,
+  *Ral Zarek, Guest Lecturer*), total-mana-value exile-and-cast loops
+  (*Improvisation Capstone*), optional resolution pay-`{X}` reflexive triggers
+  with counted counter movement (*Tester of the Tangential*), mana-ability
+  reflexive damage triggers (*Rubble Rouser*), post-target colored mana cost
+  reductions (*Brush Off*), simultaneous half-life/hand/permanent halving
+  (*Pox Plague*), split land/creature top-library takes (*Zimone's
+  Experiment*), hand-or-graveyard library search (*Dina's Guidance*), targeted
+  keyword choice (*Practiced Offense*), pay-X-life additional costs (*Fix
+  What's Broken*, *Vicious Rivalry*), Converge ETB counter grants (*Wildgrowth
+  Archaic*), LKI counter copying across simultaneous CR 704.5f/704.5q deaths
+  (*Ambitious Augmenter*, *Scolding Administrator*), and its official Gatherer
+  Oracle rulings
 - cleanup without priority except the CR 514.3a state-based-action window
 - a console demo with a heuristic opponent or multiplayer interactive play,
   including choosing the starting player (CR 103.1), `autopay` to activate

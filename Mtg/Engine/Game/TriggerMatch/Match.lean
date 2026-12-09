@@ -361,6 +361,35 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
                   delayedTrigger := some (dt.kind, dt.cause),
                   delayedStepEnv := dt.stepEnv, checked := true }
             | _ => pure ()
+      | .precombatMain =>
+        for dt in post.delayedTriggers do
+          if post.stillInGame dt.controller then
+            match dt.kind with
+            | .paradigmCast _ snapshot =>
+              if post.isSharedTurnFirstSeat && post.isOnActiveTeam dt.controller then
+                let src := dt.source.getD
+                  { printed := snapshot
+                    id := noSourceSentinelId, owner := dt.controller,
+                    controller := some dt.controller, zone := .exile }
+                let pat : TriggerPattern := .stepBegins .precombatMain (.player .you)
+                let ab : TriggeredAbility := TriggeredAbility.mkTrigger pat { body := .noop }
+                waiting := waiting.push
+                  { controller := dt.controller, source := src, ability := ab,
+                    pattern := pat, eventCause := some dt.cause,
+                    delayedTrigger := some (dt.kind, dt.cause), checked := true }
+            | .atNextStep .precombatMain eff =>
+              let src := dt.source.getD
+                { printed := { name := "Delayed Trigger", types := #[] }
+                  id := noSourceSentinelId, owner := dt.controller,
+                  controller := some dt.controller, zone := .command }
+              let pat : TriggerPattern := .stepBegins .precombatMain (.player .any)
+              let ab : TriggeredAbility := TriggeredAbility.mkTrigger pat eff
+              waiting := waiting.push
+                { controller := dt.controller, source := src, ability := ab,
+                  pattern := pat, eventCause := some dt.cause,
+                  delayedTrigger := some (dt.kind, dt.cause),
+                  delayedStepEnv := dt.stepEnv, checked := true }
+            | _ => pure ()
       | otherStep =>
         for dt in post.delayedTriggers do
           if post.stillInGame dt.controller then
@@ -401,14 +430,28 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
         let castObj := findTriggerEventObj post spellSnap
         let targets := ((post.stackEntry? castObj.id).map (·.targets)).getD #[]
         let uniquePerm := uniquePermTargetsOn post targets
-        -- Cascade (CR 702.85a–b)
-        for _ in [0:KeywordAbility.cascadeCount (post.currentKeywords castObj)] do
+        let grantedKws := post.staticSpellKeywordGrants caster castObj ++ post.matchingNextSpellKeywords caster castObj
+        -- Cascade (CR 702.85a–b, including statically granted cascade such as Quandrix, the Proof)
+        for _ in [0:KeywordAbility.cascadeCount (post.currentKeywords castObj ++ grantedKws)] do
           let (w, fs) :=
             queueTriggerAb post post caster castObj .onCastCascade .thisCast
               (w := waiting) (fs := firedSources)
           waiting := w; firedSources := fs
-        -- Granted spell-keyword cast triggers (e.g. Hugh granting replicate {2}{U}, CR 702.56a)
-        let grantedKws := post.staticSpellKeywordGrants caster castObj ++ post.matchingNextSpellKeywords caster castObj
+        -- Casualty N (CR 702.153a–b): each paid casualty instance triggers separately.
+        let casCount := GameEvent.timesCasualty post.events castObj.id
+        if casCount > 0 && !GameEvent.isUncastStackCopy post.events castObj.id then
+          let casAb : TriggeredAbility := {
+            word := .when
+            pattern := .castSpell .you (.sameAs .this)
+            activeZones := #[.stack]
+            effect := { body := .stack (.copyStackObject .this (.const 1) true) }
+          }
+          for _ in [0:casCount] do
+            let (w, fs) :=
+              queueTriggerAb post post caster castObj casAb casAb.pattern
+                (w := waiting) (fs := firedSources)
+            waiting := w; firedSources := fs
+        -- Granted spell-keyword cast triggers (e.g. Hugh granting replicate {2}{U}, Prismari granting storm)
         for kw in grantedKws do
           for ab in (KeywordAbility.expand kw).triggeredAbilities do
             if ab.activeZones.contains .stack &&

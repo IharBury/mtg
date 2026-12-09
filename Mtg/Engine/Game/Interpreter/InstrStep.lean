@@ -66,10 +66,12 @@ def freezeReflexiveTargetEffect (g : Game) (env : EvalEnv) (eff : Effect)
                 | none => 0
             | none => 0
           .const mv
+        | .chosenX => .const (Int.ofNat env.chosenX)
         | v => v
     }
   }
-  let frozenSpec := tr.mapTargetSpec eff.targets
+  let effFrozen := tr.mapEffect eff
+  let frozenSpec := effFrozen.targets
   let resolveXBound (sl : TargetSlot) : TargetSlot :=
     match sl.xBound? with
     | none => sl
@@ -91,7 +93,7 @@ def freezeReflexiveTargetEffect (g : Game) (env : EvalEnv) (eff : Effect)
         | .exactX => .exact xVal
         | other => other
       { sl with count := count', xBound? := none }
-  { eff with targets := { frozenSpec with slots := frozenSpec.slots.map resolveXBound } }
+  { effFrozen with targets := { frozenSpec with slots := frozenSpec.slots.map resolveXBound } }
 
 @[noinline] private def stepInterpSeq (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
     (pc : Nat) (stack : Array InterpCont) (steps : Array Instruction) :
@@ -394,6 +396,33 @@ def freezeReflexiveTargetEffect (g : Game) (env : EvalEnv) (eff : Effect)
       let apnap := g.apnapOrder
       if apnap.isEmpty then #[ctx.controller] else apnap
     (g, { ctx, queue := #[], pc := 0, stack := stack.push (.collectPlayersChoice (.worldsPutCreatures ⟨0⟩) none order #[]) }, false)
+  else if simultaneous &&
+      (match body with
+       | .moveZone (.inZones zs .anyObject) .graveyard .discard
+           { choice? := some ch, .. } =>
+         match ch.chooser, ch.count with
+         | .player (.stepPlayers v3),
+           .exact (.binary .divFloor (.playerMetric .handSize (.stepPlayers v4)) (.const 2)) =>
+           zs == .handOf (.stepPlayers v) && v == v3 && v == v4
+         | _, _ => false
+       | _ => false) then
+    let order := g.apnapOrder.filter fun p => g.stillInGame p && ps.contains p
+    if order.isEmpty then (g, { ctx, queue := #[], pc := 0, stack }, false)
+    else (g, { ctx, queue := #[], pc := 0, stack := stack.push (.collectPlayersChoice (.discardHalfHand false) none order #[]) }, false)
+  else if simultaneous &&
+      (match body with
+       | .moveZone (.inZones zs (.controlledBy { relation := .anyPlayer, pred := .matchesExpr (.stepPlayers v2) }))
+           .graveyard .sacrifice
+           { choice? := some ch, .. } =>
+         match ch.chooser, ch.count with
+         | .player (.stepPlayers v3),
+           .exact (.binary .divFloor (.aggregate .count .one _) (.const 2)) =>
+           zs == .battlefield && v == v2 && v == v3
+         | _, _ => false
+       | _ => false) then
+    let order := g.apnapOrder.filter fun p => g.stillInGame p && ps.contains p
+    if order.isEmpty then (g, { ctx, queue := #[], pc := 0, stack }, false)
+    else (g, { ctx, queue := #[], pc := 0, stack := stack.push (.collectPlayersChoice (.sacrificeHalfPermanents .anyObject false) none order #[]) }, false)
   else if isSacEachCreature then
     let order := if pf == .any then g.apnapOrder else ps
     (g, { ctx, queue := #[], pc := 0, stack := stack.push (.collectPlayersChoice (.sacrificeCreatures (.hasType .creature)) none order #[]) }, false)

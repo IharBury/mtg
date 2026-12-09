@@ -270,6 +270,7 @@ def parseRulesCompositional (base : CardDef) (rules : List String) : Except Stri
       let looksLikeSpellStatic :=
         bLow.startsWith "this spell costs " ||
         bLow.startsWith "this spell can't be countered" ||
+        bLow.startsWith "this spell can't be copied" ||
         bLow.startsWith "you can't cast this spell" ||
         bLow.startsWith "cast this spell only " ||
         bLow.startsWith "you may cast this spell as though it had flash" ||

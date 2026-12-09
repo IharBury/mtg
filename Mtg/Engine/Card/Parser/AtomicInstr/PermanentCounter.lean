@@ -105,10 +105,12 @@ def parsePutCounters? (hooks : AtomicInstrHooks) (ctx : DiscourseCtx) (_norm : S
   if ctr0Low == "the same number and kind of counters" || ctr0Low == "the same number and kinds of counters" then
     if let some (dstObj, ctx1) := parseObjWithCtx ctx onRest0 then
       return some (.permanent (.modifyCounters .putEventCounters dstObj), true, ctx1)
-  if ctr0Low == "its counters" || ctr0Low == "those counters" then
+  if ctr0Low == "its counters" || ctr0Low == "those counters" ||
+      ctr0Low == "this creature's counters" || ctr0Low == "this permanent's counters" then
     if let some (dstObj, ctx1) := parseObjWithCtx ctx onRest0 then
       let srcObj :=
-        if ctr0Low == "those counters" && ctx.isTrigger && !ctx.isSelfTrigger then ObjectExpr.triggerSubject
+        if ctr0Low == "this creature's counters" || ctr0Low == "this permanent's counters" then ObjectExpr.this
+        else if ctr0Low == "those counters" && ctx.isTrigger && !ctx.isSelfTrigger then ObjectExpr.triggerSubject
         else ctx.lastSubject?.getD .this
       return some (.permanent (.modifyCounters (.copyFromLki srcObj) dstObj), false, ctx1)
   if let some kindTail := dropPrefixCI? ctrPart0 "its " then
@@ -216,8 +218,11 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
             let kCore := ((dropSuffixCI? rem " counters").orElse fun _ => dropSuffixCI? rem " counter") |>.getD rem
             let kind? := if kCore.isEmpty then none else (CounterKind.ofPrefix ((splitWordsRaw kCore).toList.map lower)).map Prod.fst
             return some (.permanent (.modifyCounters (.moveAll srcObj kind?) dstObj), true, c2)
-          else if let some (k, _) := parseCounterSpec? ctrPart then
-            return some (.permanent (.modifyCounters (.moveOne srcObj k) dstObj), true, c2)
+          else if let some (k, v) := parseCounterSpec? ctrPart then
+            if v == .const 1 then
+              return some (.permanent (.modifyCounters (.moveOne srcObj k) dstObj), true, c2)
+            else
+              return some (.permanent (.modifyCounters (.moveCount srcObj k v) dstObj), true, c2)
   return none
 
 @[noinline] private def applyCreateTokenEachMult (eachMult? : Option String) (baseCnt : ValueExpr)
@@ -369,6 +374,9 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
     (lead : String) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
   match lead with
   | "tap" =>
+    if let some restTU := sl.dropPrefixLow? "tap or untap " then
+      if let some (obj, ctx1) := parseObjWithCtx ctx restTU then
+        return some (.permanent (.tapOrUntap obj), false, { ctx1 with lastSubject? := some obj })
     if let some rest := sl.dropPrefixLow? "tap " then
       if let some anyRest0 := dropPrefixCI? rest "any number of " then
         let anyRest := (dropPrefixCI? anyRest0 "among ").getD anyRest0

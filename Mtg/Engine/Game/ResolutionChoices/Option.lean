@@ -774,6 +774,20 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
         .error s!"You can pay at most {maxLife} life (CR 119.4)"
       else
         .ok ((g.deliverPayLifeAmount n).finishResolutionChoice)
+  | .payManaX mc _ =>
+    match answer with
+    | .decline =>
+      .ok ((g.deliverPayManaX none).finishResolutionChoice)
+    | .mode x =>
+      let paidCost := mc.substituteX x
+      if !(g.findPlayer? p).any (fun pl => pl.manaPool.canPay paidCost (g.withSpendAsAnyColor p {})) then
+        .error s!"{g.playerName p} cannot pay {paidCost}; add mana first"
+      else do
+        let forObj := g.resolvingSpell <|> g.resolvingAbility
+        let g ← if paidCost.includesManaPayment then g.payCost p paidCost (forObject := forObj) else pure g
+        let g := g.logMsg s!"{g.playerName p} pays {paidCost}"
+        return (g.deliverPayManaX (some x)).finishResolutionChoice
+    | _ => .error s!"Choose a value for X to pay {mc}, or decline"
   | .chooseNamedCopyCard sourceId options =>
     match answer with
     | .mode idx =>
@@ -811,22 +825,70 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
       if options.isEmpty then .ok g.finishResolutionChoice
       else .error "Choose one of the available card names"
     | _ => .error "Choose one of the available card names (mode)"
-  | .cardName sourceId? _ =>
+  | .cardName sourceId? _ landsOnly =>
     match answer with
     | .name nm =>
       let trimmed := nm.trimAscii.toString
-      if trimmed.isEmpty then .error "Choose a card name"
+      if trimmed.isEmpty then .error (if landsOnly then "Choose a land card name" else "Choose a card name")
       else
-        let g :=
-          match sourceId? with
-          | some sid =>
-            if (g.findObject? sid).isSome then g.changeObject sid (.chosenName (some trimmed)) else g
-          | none => g
-        let g := g.logMsg s!"{g.playerName p} chooses {trimmed}"
-        match g.deliverStepOutcomeToInterp? { chosenName? := some trimmed, succeeded := true } with
-        | some g' => .ok g'.finishResolutionChoice
-        | none => .ok g.finishResolutionChoice
-    | _ => .error "Choose a card name"
+        let invalidLandName : Bool :=
+          if !landsOnly then false
+          else
+            let knownLandInGame := g.objects.any fun o =>
+              !o.printed.isToken && o.printed.name == trimmed && o.printed.types.contains .land
+            let knownNonlandInGame := g.objects.any fun o =>
+              o.printed.name == trimmed && !o.printed.types.contains .land
+            let obviousToken := #[
+              "Treasure", "Food", "Clue", "Blood", "Inkling", "Pest", "Spirit", "Fractal",
+              "Elemental", "Soldier", "Goblin", "Zombie", "Saproling", "Beast", "Angel", "Human"
+            ].contains trimmed
+            (!knownLandInGame) && (knownNonlandInGame || obviousToken)
+        if invalidLandName then
+          .error s!"\"{trimmed}\" is not a land card name (CR 201.4)"
+        else
+          let g :=
+            match sourceId? with
+            | some sid =>
+              if (g.findObject? sid).isSome then g.changeObject sid (.chosenName (some trimmed)) else g
+            | none => g
+          let g := g.logMsg s!"{g.playerName p} chooses {trimmed}"
+          match g.deliverStepOutcomeToInterp? { chosenName? := some trimmed, succeeded := true } with
+          | some g' => .ok g'.finishResolutionChoice
+          | none => .ok g.finishResolutionChoice
+    | _ => .error (if landsOnly then "Choose a land card name" else "Choose a card name")
+  | .tapOrUntap objectIds cause _ =>
+    match answer with
+    | .mode 0 =>
+      let g := g.finishResolutionChoice
+      let g := g.withBatch (some cause) fun g =>
+        objectIds.foldl (fun g oid =>
+          match g.findObject? oid with
+          | some o => if o.isOnBattlefield && !o.status.tapped then g.becomeTapped o (cause := some cause) else g
+          | none => g) g
+      .ok g
+    | .mode 1 =>
+      let g := g.finishResolutionChoice
+      let g := g.withBatch (some cause) fun g =>
+        g.untapPermanentsLoop objectIds (cause := some cause) (logged := true)
+      .ok g
+    | _ => .error "Choose tap (0) or untap (1)"
+  | .searchHandOrGraveyard cardIds libOwner shufflesLibrary after cause =>
+    match answer with
+    | .mode 0 =>
+      let g := g.finishResolutionChoice
+      let g := g.withBatch (some cause) fun g => g.placeSearchedHandLoop p cardIds (cause := some cause)
+      if g.pending != .none then
+        .ok (g.chainWork (.finishSearchAfterPlace p none .hand after shufflesLibrary cardIds (some cause) (some libOwner)))
+      else
+        .ok (g.finishSearchAfterPlace p none .hand after shufflesLibrary cardIds (some cause) (some libOwner))
+    | .mode 1 =>
+      let g := g.finishResolutionChoice
+      let g := g.withBatch (some cause) fun g => g.placeSearchedGraveyardLoop cardIds (cause := some cause)
+      if g.pending != .none then
+        .ok (g.chainWork (.finishSearchAfterPlace p none .graveyard after shufflesLibrary #[] (some cause) (some libOwner)))
+      else
+        .ok (g.finishSearchAfterPlace p none .graveyard after shufflesLibrary #[] (some cause) (some libOwner))
+    | _ => .error "Choose hand (0) or graveyard (1)"
   | .drawUpTo maxCards remaining cause prompt =>
     let amt? : Option Nat :=
       match answer with

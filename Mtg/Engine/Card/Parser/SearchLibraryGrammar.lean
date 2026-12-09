@@ -133,6 +133,7 @@ private structure SearchAfterParsed where
   dest : DestZoneSpec := .hand .controller
   mods : MoveMods := {}
   secondDest? : Option (DestZoneSpec × MoveMods) := none
+  altDest? : Option (DestZoneSpec × MoveMods) := none
   discardAtRandomBeforeShuffle : Bool := false
   consumed : Nat := 1
   ctx : DiscourseCtx
@@ -146,6 +147,7 @@ private structure SearchAfterParsed where
   let mut dest : DestZoneSpec := .hand .controller
   let mut mods : MoveMods := {}
   let mut secondDest? : Option (DestZoneSpec × MoveMods) := none
+  let mut altDest? : Option (DestZoneSpec × MoveMods) := none
   let mut discardAtRandomBeforeShuffle := false
   let mut consumed : Nat := 1
   let mut ctx3 := ctx2
@@ -196,16 +198,28 @@ private structure SearchAfterParsed where
          (pDropPrefixCI? after "put that card ").orElse fun _ =>
          (pDropPrefixCI? after "put those cards ").orElse fun _ =>
          pDropPrefixCI? after "put one ").getD after
-      let (d1Raw, d2Raw?) :=
+      let (d1Raw, d2Raw?, altRaw?) : String × Option String × Option String :=
         match (pSplitFirstCI? putBody " and one ").orElse (fun _ => pSplitFirstCI? putBody " and the other ") with
-        | some (a, b) => (a, some b)
-        | none => (putBody, none)
+        | some (a, b) => (a, some b, none)
+        | none =>
+          match pSplitFirstCI? putBody " or " with
+          | some (a, b) =>
+            let bLow := pLower b
+            if (pLower a).contains "library" || bLow.contains "bottom" || bLow.contains "top" then
+              (putBody, none, none)
+            else
+              let bFull := if bLow == "graveyard" then "into your graveyard" else b
+              (a, none, some bFull)
+          | none => (putBody, none, none)
       if let some (d1, m1, c3) := parseDestZoneWithMods? ctx3 d1Raw then
         dest := d1; mods := m1; ctx3 := c3
       if let some d2Str := d2Raw? then
         if let some (d2, m2, c4) := parseDestZoneWithMods? ctx3 d2Str then
           secondDest? := some (d2, m2); ctx3 := c4
-  return { reveal, shuffle, dest, mods, secondDest?, discardAtRandomBeforeShuffle, consumed, ctx := ctx3 }
+      if let some altStr := altRaw? then
+        if let some (da, ma, c4) := parseDestZoneWithMods? ctx3 altStr then
+          altDest? := some (da, ma); ctx3 := c4
+  return { reveal, shuffle, dest, mods, secondDest?, altDest?, discardAtRandomBeforeShuffle, consumed, ctx := ctx3 }
 
 @[noinline] private def parseSearchFollowupSents (sents : Array String) (idx : Nat)
     (shuffle0 : Bool) : Bool × Option Condition × Nat := Id.run do
@@ -287,7 +301,7 @@ def parseSearchLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : Na
 
   return some (.player (.searchLibrary {
     searcher, zones, filter := filterPred, count, groupConstraint? := gc?
-    dest := parsed.dest, mods := parsed.mods, secondDest? := parsed.secondDest?
+    dest := parsed.dest, mods := parsed.mods, secondDest? := parsed.secondDest?, altDest? := parsed.altDest?
     reveal := parsed.reveal, shuffle, exileRest, untapIf?
   }), consumed, parsed.ctx)
 

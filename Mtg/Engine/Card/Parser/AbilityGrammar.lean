@@ -150,6 +150,9 @@ private def peelActivatedRestrictions (sents : Array String) (cardName : String)
           let cnt := ValueExpr.aggregate .count .one (.inZones np.filter.zones np.filter.pred)
           let scaled := if perN == 1 then cnt else .binary .mul (.const (Int.ofNat perN)) cnt
           r := { r with costReductions := r.costReductions.push { amount := scaled } }
+        else if let some v := (parseValueExpr ("for each " ++ eachPart)).orElse (fun _ => parseValueExpr eachPart) then
+          let scaled := if perN == 1 then v else .binary .mul (.const (Int.ofNat perN)) v
+          r := { r with costReductions := r.costReductions.push { amount := scaled } }
         else kept := kept.push s0
       else if let some (amtPart, condPart) := rSl.splitFirstLow? " less to activate if " then
         let mcOpt := parseManaCost? amtPart

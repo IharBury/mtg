@@ -343,6 +343,11 @@ open Mtg.Engine.OracleNorm
       if let some (_, gpp0, ctx1) := parseGrantPlayPermClause? ctx sent then
         let gpp := normHandOwner obj gpp0
         return some { ctx := ctx1, steps := steps.set (steps.size - 1) (v?, .forEach it fv (.moveZone obj .exile .exile { mods with grantPlayPerm? := some gpp })) (by omega), idx := idx + 1 }
+  | .ifCond c (.moveZone obj .exile .exile mods) .noop, _ =>
+    if mods.grantPlayPerm?.isNone then
+      if let some (_, gpp0, ctx1) := parseGrantPlayPermClause? ctx sent then
+        let gpp := normHandOwner obj gpp0
+        return some { ctx := ctx1, steps := steps.set (steps.size - 1) (v?, .ifCond c (.moveZone obj .exile .exile { mods with grantPlayPerm? := some gpp }) .noop) (by omega), idx := idx + 1 }
   | _, _ => pure ()
   return none
 
@@ -392,6 +397,8 @@ open Mtg.Engine.OracleNorm
     let steps' := match prev with
       | .installEffect (.applyContinuous dur o mod) =>
         steps.set (steps.size - 1) (v?, .installEffect (.applyContinuous dur o (keepTypesOnAnim mod))) (by omega)
+      | .ifCond c (.installEffect (.applyContinuous dur o mod)) e =>
+        steps.set (steps.size - 1) (v?, .ifCond c (.installEffect (.applyContinuous dur o (keepTypesOnAnim mod))) e) (by omega)
       | _ => steps
     return some { st with steps := steps', idx := idx + 1 }
 
@@ -516,6 +523,9 @@ open Mtg.Engine.OracleNorm
     match prev with
     | .stack (.mayCastOrPlay o gpp) =>
       return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.mayCastOrPlay o { gpp with exileOnResolveInstead := true })) (by omega), idx := idx + 1 }
+    | .moveZone obj .exile .exile mods =>
+      if let some gpp := mods.grantPlayPerm? then
+        return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj .exile .exile { mods with grantPlayPerm? := some { gpp with exileOnResolveInstead := true } }) (by omega), idx := idx + 1 }
     | .installEffect (.createDelayedTrigger spec) =>
       match spec.effect.body with
       | .stack (.mayCastOrPlay o gpp) =>
@@ -565,17 +575,42 @@ open Mtg.Engine.OracleNorm
       if hj : j < steps.size then
         let (vj?, stj) := steps[j]
         match stj with
-        | .stack (.copyStackObject o n _ cp? co nl) =>
-          return some { st with steps := steps.set j (vj?, .stack (.copyStackObject o n true cp? co nl)) hj, idx := idx + 1 }
-        | .optional w c (.stack (.copyStackObject o n _ cp? co nl)) noI mt =>
-          return some { st with steps := steps.set j (vj?, .optional w c (.stack (.copyStackObject o n true cp? co nl)) noI mt) hj, idx := idx + 1 }
+        | .stack (.copyStackObject o n _ cp? co nl em?) =>
+          return some { st with steps := steps.set j (vj?, .stack (.copyStackObject o n true cp? co nl em?)) hj, idx := idx + 1 }
+        | .optional w c (.stack (.copyStackObject o n _ cp? co nl em?)) noI mt =>
+          return some { st with steps := steps.set j (vj?, .optional w c (.stack (.copyStackObject o n true cp? co nl em?)) noI mt) hj, idx := idx + 1 }
+        | .ifCond c (.stack (.copyStackObject o n _ cp? co nl em?)) e =>
+          return some { st with steps := steps.set j (vj?, .ifCond c (.stack (.copyStackObject o n true cp? co nl em?)) e) hj, idx := idx + 1 }
         | .installEffect (.createDelayedTrigger spec) =>
           match spec.effect.body with
-          | .stack (.copyStackObject o n _ cp? co nl) =>
-            let spec' := { spec with effect := { spec.effect with body := .stack (.copyStackObject o n true cp? co nl) } }
+          | .stack (.copyStackObject o n _ cp? co nl em?) =>
+            let spec' := { spec with effect := { spec.effect with body := .stack (.copyStackObject o n true cp? co nl em?) } }
             return some { st with steps := steps.set j (vj?, .installEffect (.createDelayedTrigger spec')) hj, idx := idx + 1 }
           | _ => pure ()
         | _ => pure ()
+
+  -- `"The copy gains haste and \"At the beginning of the end step, sacrifice this token.\""` (`Choreographed Sparks`)
+  if let some copyGainsRest := sl.dropPrefixLow? "the copy gains " then
+    match prev with
+    | .stack (.copyStackObject o n ct cp? co nl none) =>
+      let items := splitTopLevelList copyGainsRest
+      let mut kws : Array KeywordAbility := #[]
+      let mut delAct? : Option DelayedTokenAction := none
+      let mut ok := !items.isEmpty
+      for it in items do
+        let itT := it.trimAscii.copy
+        let itLow := lower (itT.replace "\"" "")
+        if itLow.startsWith "at the beginning of the end step, sacrifice " then
+          delAct? := some .sacrificeAtEndStep
+        else if itLow.startsWith "at the beginning of the end step, exile " then
+          delAct? := some .exileAtEndStep
+        else if let some kw := parseKeywordAbility itT then
+          kws := kws.push kw
+        else ok := false; break
+      if ok && (!kws.isEmpty || delAct?.isSome) then
+        let em : EnterMods := { grantKeywordsIndefinite := kws, delayedAction? := delAct? }
+        return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.copyStackObject o n ct cp? co nl (some em))) (by omega), idx := idx + 1 }
+    | _ => pure ()
 
   -- Counter-exile / counter-free-cast / counter-to-battlefield (`Desertion`) modifiers
   if sl.startsWithLow "if that spell is countered this way, exile it" ||

@@ -63,11 +63,23 @@ private def exactValueMap : Std.HashMap String ValueExpr :=
     ("for each opponent you attacked this combat", .playerMetric .opponentsAttackedThisCombat .you),
     ("the number of colors of mana spent to cast this spell", .manaSpent .this true),
     ("the number of colors of mana spent to cast this permanent", .manaSpent .this true),
+    ("the number of colors of mana spent to cast this creature", .manaSpent .this true),
     ("the number of colors of mana spent to cast it", .manaSpent .this true),
+    ("for each color of mana spent to cast this spell", .manaSpent .this true),
+    ("for each color of mana spent to cast this permanent", .manaSpent .this true),
+    ("for each color of mana spent to cast this creature", .manaSpent .this true),
+    ("for each color of mana spent to cast it", .manaSpent .this true),
+    ("the number of colors of mana spent to cast that spell", .manaSpent .triggerSubject true),
+    ("the number of colors of mana spent to cast that object", .manaSpent .triggerSubject true),
+    ("for each color of mana spent to cast that spell", .manaSpent .triggerSubject true),
+    ("for each color of mana spent to cast that object", .manaSpent .triggerSubject true),
     ("the amount of mana spent to cast this spell", .manaSpent .this false),
     ("the amount of mana spent to cast this permanent", .manaSpent .this false),
     ("the amount of mana spent to cast it", .manaSpent .this false),
     ("the amount of mana spent to cast that spell", .manaSpent .triggerSubject false),
+    ("the amount of mana spent to cast that object", .manaSpent .triggerSubject false),
+    ("the amount of mana spent to cast target", .manaSpent (.target 0) false),
+    ("the number of coins that came up heads", .stepMetric .headsCount ⟨0⟩),
     ("your speed", .playerMetric .speed .you),
     ("your starting deck size", .playerMetric .startingDeckSize .you),
     ("the number of cards in your starting deck", .playerMetric .startingDeckSize .you),
@@ -144,6 +156,10 @@ private def exactValueMap : Std.HashMap String ValueExpr :=
       ((dropSuffixCI? b " rounded down").getD b)
     match parseVal a, parseVal b' with
     | some va, some vb => return some (.binary .divFloor va vb)
+    | _, _ => pure ()
+  if let some (a, b) := sl.splitFirstLow? "^" false then
+    match parseVal a, parseVal b with
+    | some va, some vb => return some (.binary .pow va vb)
     | _, _ => pure ()
   return none
 
@@ -371,6 +387,8 @@ private partial def parseWithClauseAtom? (raw : String) : Option ObjectPred :=
     some (.isKind .noAbilities)
   else if low == "mana abilities" || low == "a mana ability" then
     some (.isKind .hasManaAbility)
+  else if low == "{x} in its mana cost" then
+    some (.isKind .hasXInManaCost)
   else if let some objStr := sl.dropPrefixLow? "the same name as " then
     (parseSimpleObjectExpr? objStr).map (.shares .name ·)
   else if let some rest := sl.dropPrefixLow? "total power and toughness " then
@@ -696,7 +714,8 @@ private partial def peelNounTrailingClauses (s0 : String) :
       if let some (lhs, rhs) := sl.splitLastLow? " named " false then
         let rhsLow := lower rhs
         let hasCtrlTail := ctrlPreds.isEmpty && nounCtrlSuffixes.any fun (sfx, _) => rhsLow.endsWith sfx
-        if !rhs.isEmpty && !hasCtrlTail then
+        let hasZoneTail := !explicitZone && nounZoneSuffixes.any fun (sfx, _) => rhsLow.endsWith sfx
+        if !rhs.isEmpty && !hasCtrlTail && !hasZoneTail then
           extraPreds := #[.named (.literal rhs)] ++ extraPreds; s := lhs; progress := true
     if !progress then
       if let some pre := sl.dropSuffixLow? " other than enchanted creature" then

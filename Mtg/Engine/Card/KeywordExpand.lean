@@ -604,8 +604,29 @@ def expand : KeywordAbility → ExpandedKeyword
   -- CR 702.194a: Teamwork N (optional additional cost)
   | .teamwork count =>
     { additionalCosts := #[AdditionalCostSpec.opt (CostSpec.teamworkCost count) (some .teamwork)] }
+  -- CR 702.191a: Increment (intervening-if cast trigger for spells with mana spent > power or toughness)
+  | .simple .increment =>
+    { triggeredAbilities := #[{
+        word := .whenever
+        pattern := .castSpell .you .anyObject
+        interveningIf? := some (.all #[
+          .forAll .this (.hasType .creature),
+          .any #[
+            .cmp .gt (.manaSpent .triggerSubject false) (.objectStat .power .this),
+            .cmp .gt (.manaSpent .triggerSubject false) (.objectStat .toughness .this)]])
+        effect := {
+          body := .permanent (.modifyCounters (.put .plusOnePlusOne (.const 1)) .this) } }] }
+  -- CR 702.153a: Casualty N (optional additional cost sacrificing a creature with power ≥ N;
+  -- independent paid casualty instances trigger copies on cast per CR 702.153b)
+  | .casualty power =>
+    { additionalCosts := #[AdditionalCostSpec.opt
+        (CostSpec.ofItem (.sacrifice (.exact 1) (.filter (.all #[
+          .hasType .creature,
+          .controlledBy .you,
+          .stat .power .ge (.const power)]))))
+        (some .casualty)] }
   -- Evergreen combat / evasion / targeting / cast-timing / mana-assist / sunburst / rebound
-  -- / assist / start your engines! / partner / delve / dredge keywords are evaluated directly
+  -- / assist / start your engines! / partner / delve / dredge / paradigm keywords are evaluated directly
   -- from `CardDef.keywords` / `effectiveKeywords`.
   | _ => {}
 

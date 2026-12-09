@@ -397,7 +397,8 @@ partial def continueCostPicksWith (g : Game) (drain : TrampolineDrain) (prop : P
   | none =>
     if prop.kind == .spell then
       let g := if prop.altCostSpec?.isSome then g.changeProposal (.altCostSpec none) else g
-      let curProp := g.proposedSpell.getD { prop with altCostSpec? := none }
+      let g := if prop.flashbackCostSpec?.isSome then g.changeProposal (.flashbackCostSpec none) else g
+      let curProp := g.proposedSpell.getD { prop with altCostSpec? := none, flashbackCostSpec? := none }
       g.finalizeSpellProposalCoreWith drain curProp (!curProp.resolutionCast)
     else if prop.kind == .turnFaceUp then
       if let .chooseReplacement .. := g.pending then
@@ -811,6 +812,25 @@ partial def finishProposedSpellCostsWith (g : Game) (drain : TrampolineDrain) (s
             g.reverseProposedSpell?With drain (resumeContinuation := true)
         | none =>
           g.reverseProposedSpell?With drain (resumeContinuation := true)
+      else if let some sid := prop.casualtySacrificeIds[0]? then
+        let rest := prop.casualtySacrificeIds.extract 1 prop.casualtySacrificeIds.size
+        match g.findObject? sid with
+        | some perm =>
+          if perm.isOnBattlefield && g.controlledBy perm prop.caster && !g.cantSacrificeObject prop.caster perm then
+            let permName := g.name perm
+            let sacCause := some (EventCause.costPayment .sacrifice prop.caster (some prop.spellId))
+            let g := g.changeProposal (.casualtySacrificeIds rest)
+            let (g, _) := g.move sid (.graveyard perm.owner) none (verb := some .sacrifice)
+              (actor := some prop.caster) (cause := sacCause)
+            let g := g.logMsg s!"{g.playerName prop.caster} sacrifices {permName} for casualty (CR 702.153a)"
+            if let .chooseReplacement .. := g.pending then
+              return g.chainWork (.finishProposedSpellCosts .finalize grantPriority)
+            else
+              g.finishProposedSpellCostsWith drain .finalize grantPriority (drainResCast := drainResCast)
+          else
+            g.reverseProposedSpell?With drain (resumeContinuation := true)
+        | none =>
+          g.reverseProposedSpell?With drain (resumeContinuation := true)
       else
       if let some cs := prop.altCostSpec? then
         let gainLifeItem? := cs.items.findSome? fun
@@ -841,6 +861,12 @@ partial def finishProposedSpellCostsWith (g : Game) (drain : TrampolineDrain) (s
               .consecutivePasses 0]
             return g.logMsg s!"{g.playerName prop.caster} chooses an opponent to gain {amt} life"
         let picks := costPicksOfCostSpec cs
+        if !picks.isEmpty then
+          return (← g.continueCostPicksWith drain prop picks false)
+      if let some fbCs := prop.flashbackCostSpec? then
+        let nonDiscCs : CostSpec :=
+          { fbCs with items := fbCs.items.filter fun | .discard .. => false | _ => true }
+        let picks := costPicksOfCostSpec nonDiscCs
         if !picks.isEmpty then
           return (← g.continueCostPicksWith drain prop picks false)
       g.finalizeSpellProposalCoreWith drain prop grantPriority (drainResCast := drainResCast)
@@ -1057,7 +1083,8 @@ private def ProposalStage.rank : ProposalStage → Nat
       !prop.cost.includesManaPayment && prop.payLife == 0 &&
       !prop.needsSacrificeOther && !prop.needsDiscardCard &&
       prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone &&
-      !prop.teamworkPaid && prop.needsBehold.isNone && prop.altCostSpec?.isNone then
+      !prop.teamworkPaid && prop.needsBehold.isNone && prop.altCostSpec?.isNone &&
+      prop.flashbackCostSpec?.isNone then
     match g.findObject? prop.spellId with
     | some spellObj => (g.becomeCastWith drain p spellObj).resumeAfterBecomeCastWith drain
     | none => g.reverseProposedSpellWith drain (resumeContinuation := true)
@@ -1110,7 +1137,9 @@ private def ProposalStage.rank : ProposalStage → Nat
       else g.playableFlashbackCosts prop.original face (g.hasFlashbackPermission spell || prop.hadFlashbackPerm)
     openP (.resolutionChoice p (.chooseOption (.flashbackCost fbOpts)))
       s!"{pName} must choose a flashback cost (CR 702.34a)"
-  else if r ≤ 1 && prop.cost.containsX then
+  else if r ≤ 1 && (prop.cost.containsX ||
+      (face.additionalCosts.any (fun ac => !ac.optional && ac.cost.items.any (fun | .payLife .chosenX => true | _ => false)) &&
+        (g.chosenXOf? prop.spellId).isNone)) then
     openP (.chooseX p)
       s!"{pName} must choose a value for X (CR 107.3a / 601.2b)"
   else if r ≤ 2 && face.isModal && !prop.entwineAnnounced &&
@@ -1219,6 +1248,33 @@ private def ProposalStage.rank : ProposalStage → Nat
   else if let some tag := nextRepeatableCostTag? kwFace prop then
     openP (.chooseRepeatableCost p tag)
       s!"{pName} may announce how many times to pay the additional cost (CR 601.2b)"
+  else if let some (nextIdx, minPow, cands) :=
+      (if prop.casualtyAnnounced then none
+       else
+         let powers := kwFace.keywords.filterMap fun | .casualty n => some n | _ => none
+         Id.run do
+           for idx in [prop.casualtyPendingIdx : powers.size] do
+             if let some mp := powers[idx]? then
+               let cs := ((g.creaturesControlledBy p).filter fun perm =>
+                 perm.id != prop.spellId &&
+                   !prop.additionalSacrificeIds.contains perm.id &&
+                   !prop.casualtySacrificeIds.contains perm.id &&
+                   !g.cantSacrificeObject p perm &&
+                   g.power perm ≥ Int.ofNat mp).map (·.id)
+               if !cs.isEmpty then
+                 return some (idx, mp, cs)
+           return none) then
+    let g := if nextIdx != prop.casualtyPendingIdx then g.changeProposal (.casualtyPendingIdx nextIdx) else g
+    openProposalWindowPrompt g prop? beginCastingLog?
+      (.resolutionChoice p (.chooseObjects {
+        candidates := cands
+        prompt := s!"may sacrifice a creature with power {minPow} or greater for casualty {minPow}, or decline"
+        policy := .range 0 1 true
+        defaultPick := .decline
+        action := .chooseCasualtySacrifice prop.spellId minPow
+        acceptSacrificeAlias := true
+        liveZone? := some .battlefield }))
+      s!"{pName} may sacrifice a creature with power {minPow} or greater for casualty {minPow} (CR 702.153a)"
   else if kwFace.hasGift && !prop.giftAnnounced then
     openP (.chooseGift p)
       s!"{pName} may promise a gift (CR 702.174)"

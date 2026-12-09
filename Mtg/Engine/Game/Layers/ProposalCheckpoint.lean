@@ -434,6 +434,10 @@ private def findLastProposalScopeIdx (tasks : Array TaskFrame) (i : Nat)
   match c with
   | .consecutivePasses v => { g with consecutivePasses := v }
   | .cleanupGivesPriority v => { g with cleanupGivesPriority := v }
+  | .dropFirstExtraTurn =>
+    let trimmed := (g.extraTurns.toList.dropWhile (fun q =>
+      if q.player.idx < g.players.size then !g.stillInGame q.player else true)).toArray
+    { g with extraTurns := trimmed.extract 1 trimmed.size }
   | .awaitingOpeningBegin v => { g with awaitingOpeningBegin := v }
   | .mulliganToDeclare v => { g with mulliganToDeclare := v }
   | .willMulligan v => { g with willMulligan := v }
@@ -503,7 +507,7 @@ def applyEngineChange (g : Game) (c : EngineChange) (evIdx? : Option Nat := none
     applyTaskOrBatchChange g c
   | .priority .. | .pendingBlockerAssignments .. | .startingPlayer ..
   | .pending .. | .nextEffectId .. | .pregameRandom .. | .format ..
-  | .brawl .. | .consecutivePasses .. | .cleanupGivesPriority ..
+  | .brawl .. | .consecutivePasses .. | .cleanupGivesPriority .. | .dropFirstExtraTurn
   | .awaitingOpeningBegin .. | .mulliganToDeclare .. | .willMulligan ..
   | .pushWillMulligan .. | .mulliganToBottom .. | .blockersQueue .. =>
     applyTurnPregameChange g c

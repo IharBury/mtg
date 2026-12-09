@@ -175,6 +175,12 @@ def exactCoreStaticMap : Std.HashMap String (Array StaticAbility) :=
 
 def exactCondStaticMap : Std.HashMap String (Option Condition → Array StaticAbility) :=
   Std.HashMap.ofList [
+    ("this permanent enters tapped",
+      fun c => #[.replacement c (.entersTapped .self)]),
+    ("this creature enters tapped",
+      fun c => #[.replacement c (.entersTapped .self)]),
+    ("this land enters tapped",
+      fun c => #[.replacement c (.entersTapped .self)]),
     ("you may look at the top card of your library any time",
       fun c => #[.ruleModifying c (.play (.lookAtTopOfLibrary .you))]),
     ("you may cast creature spells from the top of your library",

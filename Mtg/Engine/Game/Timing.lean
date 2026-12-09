@@ -584,7 +584,7 @@ def staticGrantedFlashbackCosts (g : Game) (p : PlayerId) (o : GameObject) (face
                     EvalExpr.evalObjectPred g env (.live o) cardPred then
                   let fbCs? : Option CostSpec :=
                     match fixedCost? with
-                    | some cs => if cs.mana.symbols.isEmpty then none else some cs
+                    | some cs => if cs.items.isEmpty then none else some cs
                     | none =>
                       if face.manaCost.symbols.isEmpty then none
                       else some (CostSpec.ofMana face.manaCost)
@@ -689,7 +689,7 @@ def mayPlayFromGraveyard (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   let bc := g.baseCard o
   let kwFace := { bc with keywords := g.currentKeywords o }
   let hasPlayableFb :=
-    kwFace.flashback.any (fun mc => !mc.symbols.isEmpty) ||
+    kwFace.flashbackCosts.any (fun cs => !cs.items.isEmpty) ||
       !(g.staticGrantedFlashbackCosts p o bc).isEmpty ||
       bc.adventure.any (fun adv => !(g.staticGrantedFlashbackCosts p o adv.toCardDef).isEmpty) ||
       (g.flashbackUntilEot o &&

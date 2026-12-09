@@ -14,6 +14,7 @@ import Mtg.Engine.Catalog.TheZetaSet
 import Mtg.Engine.Catalog.PromoCards
 import Mtg.Engine.Catalog.MarvelSuperHeroesCommander
 import Mtg.Engine.Catalog.MarvelUniverse
+import Mtg.Engine.Catalog.SecretsOfStrixhaven
 
 /-!
 # Supported catalog
@@ -46,5 +47,6 @@ open Catalog
     ++ Catalog.prmCards
     ++ Catalog.marvelSuperHeroesCommanderCards
     ++ Catalog.marCards
+    ++ Catalog.secretsOfStrixhavenCards
 
 end Mtg.Engine

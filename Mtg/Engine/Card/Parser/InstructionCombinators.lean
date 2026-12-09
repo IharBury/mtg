@@ -152,12 +152,15 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
         nxtSl.dropPrefixLow? "if you searched your library this way, "
     else none
   if let some followStr0 := (nxtSl.dropPrefixLow? "if you do, ").orElse (fun _ => searchFollow?) then
-    let followStr :=
+    let followStr1 :=
       if searchFollow?.isSome then
         match dropSuffixCI? followStr0 ", then shuffle" with
         | some pre => pre ++ "; shuffle"
         | none => followStr0
       else followStr0
+    let followStr :=
+      let s1 := (dropPrefixCI? followStr1 "also ").getD followStr1
+      s1.replace " also " " "
     let mut onNo : Instruction := .noop
     let mut extraConsumed : Nat := 0
     let fLow := lower followStr
@@ -382,7 +385,7 @@ def tryParseConditionalPair? (qp : QuotedAbilityParsers) (opts : EffectParseOpts
         let cond := Condition.stepSucceeded (ctx.lastActionVar?.getD ⟨0⟩)
         return some { ctx := ctx1, steps := steps.push (none, .ifCond cond searchI .noop), idx := idx + consumed }
 
-  -- 2j. `"[Then ]If <cond>, <InspectLibrarySeq>"` spanning multiple sentences
+  -- 2j. `"[Then ]If <cond>, <InspectLibrarySeq>[. Otherwise, <InspectLibrarySeq>]"` spanning multiple sentences
   let sentNoThen := (sl.dropPrefixLow? "then ").getD sent
   if let some ifRest := dropPrefixCI? sentNoThen "if " then
     if let some (condStr, afterIf) := splitFirstUnquotedCI? ifRest ", " then
@@ -391,6 +394,14 @@ def tryParseConditionalPair? (qp : QuotedAbilityParsers) (opts : EffectParseOpts
         if let some cond := parseInstrCondition? condStr cardName (some ctx) then
           let fakeSents : Array String := #[afterIf] ++ sents.extract (idx + 1) sents.size
           if let some (inspI, consumed, ctx1) := parseInspectLibrarySeq? ctx fakeSents 0 then
+            if hElse : idx + consumed < sents.size then
+              let elseRaw := cleanClause sents[idx + consumed]
+              if let some elseAfter := dropPrefixCI? elseRaw "otherwise, " then
+                let eLow := lower elseAfter
+                if eLow.startsWith "reveal " || eLow.startsWith "look at " || eLow.startsWith "exile cards " then
+                  let fakeElse : Array String := #[elseAfter] ++ sents.extract (idx + consumed + 1) sents.size
+                  if let some (elseInspI, consumed2, ctx2) := parseInspectLibrarySeq? ctx1 fakeElse 0 then
+                    return some { ctx := ctx2, steps := steps.push (none, .ifCond cond inspI elseInspI), idx := idx + consumed + consumed2 }
             return some { ctx := ctx1, steps := steps.push (none, .ifCond cond inspI .noop), idx := idx + consumed }
 
   return none

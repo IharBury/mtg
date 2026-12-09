@@ -73,7 +73,8 @@ def canActivateManaAbility (g : Game) (p : PlayerId) : Bool :=
       caster == p && g.proposedSpell.all (·.cost.includesManaPayment)
     | .resolutionChoice q (.chooseBool _ cost? ..) =>
       q == p && cost?.any (·.hasMana)
-    | .resolutionChoice q (.chooseOption .assistManaWindow) =>
+    | .resolutionChoice q (.chooseOption .assistManaWindow)
+    | .resolutionChoice q (.chooseOption (.payManaX ..)) =>
       q == p
     | .resolutionChoice q (.castDuringResolution spec) =>
       q == p && !spec.withoutPaying

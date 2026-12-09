@@ -115,6 +115,7 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("this spacecraft isn't a creature", .not (.exists (.filter .this (.hasType .creature)))),
     ("this permanent isn't a creature", .not (.exists (.filter .this (.hasType .creature)))),
     ("this artifact isn't a creature", .not (.exists (.filter .this (.hasType .creature)))),
+    ("this land isn't a creature", .not (.exists (.filter .this (.hasType .creature)))),
     ("it isn't a creature", .not (.exists (.filter .this (.hasType .creature)))),
     ("it's equipped", .exists (.filter .this (.hasAttachment { zones := .battlefield, pred := .hasSubtype (.literal .equipment) }))),
     ("this creature is equipped", .exists (.filter .this (.hasAttachment { zones := .battlefield, pred := .hasSubtype (.literal .equipment) }))),
@@ -130,6 +131,14 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("haven't begun an extra turn this game", .cmp .eq (.playerMetric .extraTurnsBegunThisGame .you) (.const 0)),
     ("have not begun an extra turn this game", .cmp .eq (.playerMetric .extraTurnsBegunThisGame .you) (.const 0)),
     ("it had counters on it", Condition.triggerSubjectMatches (.counterCount none .ge (.const 1))),
+    ("it had one or more counters on it", Condition.triggerSubjectMatches (.counterCount none .ge (.const 1))),
+    ("an opponent has more cards in hand than you", .playerPred (.matching .opponent (.metric .handSize .gt (.playerMetric .handSize .you))) .any),
+    ("you put a counter on this creature this turn", .exists (.filter .this (.history (.receivedCounterThisTurn none (some .you))))),
+    ("you put a counter on this permanent this turn", .exists (.filter .this (.history (.receivedCounterThisTurn none (some .you))))),
+    ("you put one or more counters on this creature this turn", .exists (.filter .this (.history (.receivedCounterThisTurn none (some .you))))),
+    ("you put one or more counters on this permanent this turn", .exists (.filter .this (.history (.receivedCounterThisTurn none (some .you))))),
+    ("you've put a counter on this creature this turn", .exists (.filter .this (.history (.receivedCounterThisTurn none (some .you))))),
+    ("you've put one or more counters on this permanent this turn", .exists (.filter .this (.history (.receivedCounterThisTurn none (some .you))))),
     ("this permanent has counters on it", Condition.thisMatches (.counterCount none .ge (.const 1))),
     ("this artifact has counters on it", Condition.thisMatches (.counterCount none .ge (.const 1))),
     ("this creature has counters on it", Condition.thisMatches (.counterCount none .ge (.const 1))),
@@ -147,6 +156,7 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("this spell's additional cost was paid", .castPred (.additionalCostPaid .this)),
     ("it's cast using teamwork", .castPred (.teamworkPaid .this)),
     ("you cast this spell from anywhere other than your hand", .castPred (.castByYouFromOtherThanHand .this)),
+    ("this spell was cast from anywhere other than your hand", .castPred (.castByYouFromOtherThanHand .this)),
     ("you cast it from anywhere other than your hand", .castPred (.castByYouFromOtherThanHand .triggerSubject)),
     ("this permanent dealt damage to it this turn", Condition.triggerSubjectMatches (.history .wasDealtDamageByThisThisTurn)),
     ("this creature dealt damage to it this turn", Condition.triggerSubjectMatches (.history .wasDealtDamageByThisThisTurn)),
@@ -594,6 +604,10 @@ private def parseInstrModeCondition? (opts : CondParseOpts)
     if let some objs := parseObjectExpr? objStr then
       if let some (op, v) := parseCmpBound? powRest then
         return some (.cmp op (.aggregate .sum (.stat .power) objs) v)
+  if let some (objStr, toughRest) := sl.splitFirstLow? " have total toughness " false then
+    if let some objs := parseObjectExpr? objStr then
+      if let some (op, v) := parseCmpBound? toughRest then
+        return some (.cmp op (.aggregate .sum (.stat .toughness) objs) v)
   if let some rest := sl.dropPrefixLow? "you have fewer than " then
     if let some nStr := (dropSuffixCI? rest " cards in hand").orElse (fun _ => dropSuffixCI? rest " cards in your hand") then
       if let some n := parseNatWord? nStr then
@@ -609,6 +623,12 @@ private def parseInstrModeCondition? (opts : CondParseOpts)
   if let some pre := sl.dropSuffixLow? " mana was spent to cast this spell" then
     if let some c := parseColorWord? pre then
       return some (.castPred (.manaSpentMatches (.ofColor c) .this))
+    if let some (op, v) := parseCmpBound? pre then
+      return some (.cmp op (.manaSpent .this false) v)
+  if let some pre := (sl.dropSuffixLow? " mana was spent to cast that spell").orElse
+      (fun _ => sl.dropSuffixLow? " mana was spent to cast that object") then
+    if let some (op, v) := parseCmpBound? pre then
+      return some (.cmp op (.manaSpent .triggerSubject false) v)
   if let some zStr0 := (sl.dropPrefixLow? "it entered from ").orElse
       (fun _ => (sl.dropPrefixLow? "this permanent entered from ").orElse
       (fun _ => sl.dropPrefixLow? "this creature entered from ")) then
@@ -748,6 +768,12 @@ private def parseInstrModeCondition? (opts : CondParseOpts)
       return some (.exists np.filter.toExpr)
   if let some rest := sl.dropPrefixLow? "there is " then
     let restNorm := (dropPrefixCI? rest "an another ").map ("another " ++ ·) |>.getD rest
+    if let some preGy := dropSuffixCI? restNorm " in your graveyard" then
+      if let some (a, b) := splitFirstCI? preGy " and " then
+        match parseNounPhrase (a ++ " in your graveyard"), parseNounPhrase (b ++ " in your graveyard") with
+        | some np1, some np2 =>
+          return some (.all #[.exists np1.filter.toExpr, .exists np2.filter.toExpr])
+        | _, _ => pure ()
     if let some oe := parseObjectExpr? restNorm then
       return some (.exists oe)
     if let some np := parseNounPhrase restNorm then
