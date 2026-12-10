@@ -801,12 +801,15 @@ control-lost, and counter placement including Saga chapters and plan thresholds
                 | some live => live
                 | none => damageSourceObjectFromLki eo
               if post.evalTriggerPred src srcCtrl targetObj subj (matchCtx? := matchCtx?) then
-                hits := hits.push {
-                  eventIdx := eIdx, cause := some targetObj,
-                  causeController := actor?.orElse (fun _ => eo.controller),
-                  eventCounters := #[(kind, n)],
-                  lastKnownPower := if countIntoLk then some (Int.ofNat n) else none,
-                  groupPlayer? := actor?, groupSourceId? := some targetObj.id }
+                let hitCount := if ab.grouping == .perOccurrence then n else 1
+                let perHitAmt := if ab.grouping == .perOccurrence then 1 else n
+                for _ in [0:hitCount] do
+                  hits := hits.push {
+                    eventIdx := eIdx, cause := some targetObj,
+                    causeController := actor?.orElse (fun _ => eo.controller),
+                    eventCounters := #[(kind, perHitAmt)],
+                    lastKnownPower := if countIntoLk then some (Int.ofNat perHitAmt) else none,
+                    groupPlayer? := actor?, groupSourceId? := some targetObj.id }
       if includePlayers then
         match ab.grouping with
         | .counterThreshold .. => pure ()
@@ -1131,9 +1134,12 @@ def triggerUsesEventAmount (ab : TriggeredAbility) : Bool :=
             players := players.push d
             let grp := matched.filter (fun (_, _, _, p?, _) => p? == some d)
             let tot := grp.foldl (fun a (_, _, _, _, amt) => a + amt) 0
+            let grpIds := grp.foldl (fun acc (_, ds, _, _, _) =>
+              if acc.contains ds.id then acc else acc.push ds.id) #[]
             if let some (eIdx0, ds0, _, _, _) := grp[0]? then
               out := out.push {
-                eventIdx := eIdx0, cause := some ds0, causeController := some d,
+                eventIdx := eIdx0, cause := some ds0, causeIds := grpIds,
+                causeController := some d,
                 lastKnownPower := some (Int.ofNat tot), groupPlayer? := some d }
       return out
     | .perSourceInBatch =>

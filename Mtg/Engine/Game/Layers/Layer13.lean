@@ -99,7 +99,7 @@ def layerSummary (g : Game) : LayerSummary :=
             hasCwAbilities := ls.hasCwAbilities || isCw
             hasIronFist := ls.hasIronFist || add.ironFistTapGrants > 0
             hasBasicLandSet := ls.hasBasicLandSet || hasBasic }
-        | .ptSet .. | .ptCda .cardsInHandPower =>
+        | .ptSet .. | .toughnessSet _ | .ptCda .cardsInHandPower =>
           ls := { ls with hasPtSet := true }
         | .ptModify .. | .ptCda .pumpPerArtifact =>
           ls := { ls with hasPtModify := true }

@@ -493,6 +493,8 @@ inductive CounterChoiceMode where
   | putAnother (cause : EventCause)
   /-- Choose `0..maxCount` counters of `kind` to move from `targetId` onto `destId` (e.g. Forgotten Ancient). -/
   | moveCountersTo (destId : ObjectId) (kind : CounterKind) (maxCount : Nat) (cause : EventCause)
+  /-- Choose one counter kind on `targetId` and move one counter of that kind onto `destId` (`Nesting Grounds`, CR 122.5). -/
+  | moveOneAnyTo (destId : ObjectId) (cause : EventCause)
 deriving Inhabited, BEq
 
 /-- Semantic kind for `ResolutionChoice.chooseOption`. -/
@@ -570,6 +572,20 @@ inductive OptionChoiceKind where
   | miracleReveal (cardId : ObjectId) (cost : CostSpec)
   /-- CR 702.42a (Savage Beating): announce whether to pay a modal spell's entwine cost. -/
   | entwine (cost : CostSpec)
+  /-- Remove any number of counters from among permanents (`Eventide's Shadow`): each entry in
+  `options` is a `(permanentId, counterKind)` with at least one unchosen counter remaining. -/
+  | removeCountersAmong (options : Array (ObjectId × CounterKind))
+      (chosen : Array (ObjectId × CounterKind)) (cause : EventCause)
+  /-- CR 701.30b (`Hoarder's Greed`): choose an opponent to clash with. -/
+  | clashOpponent (actor : PlayerId) (opponents : Array PlayerId) (cause : EventCause)
+  /-- CR 701.30a/c (`Hoarder's Greed`): top/bottom placement choices in APNAP order,
+  accumulating `chosenBottom` before moving all chosen cards simultaneously. -/
+  | clashPlacement (remaining : Array (PlayerId × ObjectId))
+      (chosenBottom : Array (PlayerId × ObjectId))
+      (actor : PlayerId) (actorWon : Bool) (cause : EventCause)
+  /-- `Muldrotha, the Gravetide`: choose which permanent card type (and Muldrotha instance)
+  a multi-type permanent spell cast from graveyard counts as this turn. -/
+  | muldrothaType (options : Array (ObjectId × CardType))
 deriving Inhabited, BEq
 
 /-- Post-cast or decline cleanup for `ResolutionChoice.castDuringResolution`. -/

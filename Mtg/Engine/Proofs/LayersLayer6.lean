@@ -137,8 +137,8 @@ theorem finalizeLayer6State_eqUpToStaticTs (g : Game) (mode : Layer6Mode) (track
       (finalizeLayer6State g mode trackKw o bc oTcs intrinsicLandMana peerStaticsOf? s₁)
       (finalizeLayer6State g mode trackKw o bc oTcs intrinsicLandMana peerStaticsOf? s₂) := by
   unfold finalizeLayer6State
-  extract_lets _ st₁ kwEq₁ _ baseTrigs₁ impTrig₁ kwTrigs₁ baseOwnAct₁ kwActRaw₁ kwAct₁
-    baseLandMana₁ prefixTrigs₁ finalTrigEnvs₁ st₂ kwEq₂ baseTrigs₂ impTrig₂ kwTrigs₂
+  extract_lets _ st₁ kwEq₁ _ baseTrigs₁ impTrig₁ evTrig₁ kwTrigs₁ baseOwnAct₁ kwActRaw₁ kwAct₁
+    baseLandMana₁ prefixTrigs₁ finalTrigEnvs₁ st₂ kwEq₂ baseTrigs₂ impTrig₂ evTrig₂ kwTrigs₂
     baseOwnAct₂ kwActRaw₂ kwAct₂ baseLandMana₂ prefixTrigs₂ finalTrigEnvs₂
   have hst : Layer6State.EqUpToStaticTs st₁ st₂ := by
     dsimp only [st₁, st₂]
@@ -161,10 +161,10 @@ theorem finalizeLayer6State_eqUpToStaticTs (g : Game) (mode : Layer6Mode) (track
         hst.ironFistCount, hst.manaGrants, hst.lanternGrant, hst.colorlessGrant,
         hst.enchantRestrictionOverride?⟩
       · simp only [prefixTrigs₁, prefixTrigs₂, baseTrigs₁, baseTrigs₂, impTrig₁, impTrig₂,
-          kwTrigs₁, kwTrigs₂, hst.retainsBase, hst.kw, hst.triggers]
+          evTrig₁, evTrig₂, kwTrigs₁, kwTrigs₂, hst.retainsBase, hst.kw, hst.triggers]
       · simp only [finalTrigEnvs₁, finalTrigEnvs₂, prefixTrigs₁, prefixTrigs₂, baseTrigs₁,
-          baseTrigs₂, impTrig₁, impTrig₂, kwTrigs₁, kwTrigs₂, hst.retainsBase, hst.kw,
-          hst.triggerEnvs]
+          baseTrigs₂, impTrig₁, impTrig₂, evTrig₁, evTrig₂, kwTrigs₁, kwTrigs₂, hst.retainsBase,
+          hst.kw, hst.triggerEnvs]
       · simp only [baseOwnAct₁, baseOwnAct₂, kwAct₁, kwAct₂, kwActRaw₁, kwActRaw₂,
           baseLandMana₁, baseLandMana₂, hst.retainsBase, hst.retainsLandMana, hst.kw,
           hst.activated]

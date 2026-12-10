@@ -28,6 +28,9 @@ private structure CastSpellPermResolution where
   staticGyOnceSourceId? : Option ObjectId := none
   grantDieExileGainLife? : Option Nat := none
   staticEnterCounter? : Option CounterKind := none
+  muldrothaSlot? : Option (ObjectId × CardType) := none
+  muldrothaSlotAnnounced : Bool := true
+  muldrothaCandidates : Array (ObjectId × CardType) := #[]
   needsFlashbackDiscard : Bool
   discardCardPred? : Option ObjectPred := none
   altCost : Bool
@@ -85,6 +88,9 @@ private structure GyCastPermCheck where
   staticGyOnceSourceId? : Option ObjectId := none
   grantDieExileGainLife? : Option Nat := none
   staticEnterCounter? : Option CounterKind := none
+  muldrothaSlot? : Option (ObjectId × CardType) := none
+  muldrothaSlotAnnounced : Bool := true
+  muldrothaCandidates : Array (ObjectId × CardType) := #[]
 
 @[noinline] private def checkPreparedSpellPermission (g : Game) (p : PlayerId)
     (card : GameObject) (allPerms : Array PlayPermission) (origPerm : Option PlayPermission) :
@@ -168,6 +174,18 @@ private structure GyCastPermCheck where
     if gyOpts == #[.normalStatic] || (fromGraveyard && sneakCost.isSome && hasStaticGy) then
       (g.staticPlayFromZoneGrants? p checkGyObj .graveyard).getD (none, none, none)
     else (none, none, none)
+  let muldrothaSlots : Array (ObjectId × CardType) :=
+    if (gyOpts == #[.normalStatic] || (fromGraveyard && sneakCost.isSome && hasStaticGy)) &&
+        (g.staticPlayFromZoneGrants? p checkGyObj .graveyard).isNone &&
+        !g.hasSelfStaticPlayFromZone p card rawFace .graveyard then
+      g.availableMuldrothaSlotsFor p checkGyObj (g.types checkGyObj)
+    else #[]
+  let hasBestow := kwFace.keywords.any fun | .bestow _ => true | _ => false
+  let (muldrothaSlot?, muldrothaSlotAnnounced, muldrothaCandidates) :
+      Option (ObjectId × CardType) × Bool × Array (ObjectId × CardType) :=
+    if muldrothaSlots.isEmpty then (none, true, #[])
+    else if muldrothaSlots.size == 1 && !hasBestow then (muldrothaSlots[0]?, true, #[])
+    else (none, false, muldrothaSlots)
   let needsGyChoice :=
     !gyOpts.isEmpty && !allFbGy && gyOpts != #[.normalStatic] &&
       singleEscSpec?.isNone && singleMayhemSpec?.isNone &&
@@ -178,7 +196,8 @@ private structure GyCastPermCheck where
     isEscapeCast := singleEscSpec?.isSome,
     isMayhemCast := singleMayhemSpec?.isSome,
     singleEscSpec?, singleMayhemSpec?, singleSelfGyExtraSpec?, singleSelfGyAltSpec?,
-    staticGyOnceSourceId?, grantDieExileGainLife?, staticEnterCounter?
+    staticGyOnceSourceId?, grantDieExileGainLife?, staticEnterCounter?,
+    muldrothaSlot?, muldrothaSlotAnnounced, muldrothaCandidates
   }
 
 @[noinline] private def resolveCastSpellPermissions (g : Game) (p : PlayerId)
@@ -199,12 +218,12 @@ private structure GyCastPermCheck where
   let gy ← checkCastSpellGraveyardPerms g p card rawFace kwFace asAdventure sneakCost chosenBeamMeUpCost
   if (sneakCost.isSome || chosenBeamMeUpCost.isSome) &&
       ((sneakCost.isSome && chosenBeamMeUpCost.isSome) || gy.isFlashbackCast || gy.isEscapeCast || gy.isMayhemCast ||
-        (origPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue) &&
+        (origPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue || pm.foretellCost?.isSome) &&
           !g.mayCastExiledBySource p card)) then
     throw "You can't apply more than one alternative cost to a spell (CR 118.9a)"
   let origPerm :=
     if sneakCost.isSome &&
-        origPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue) &&
+        origPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue || pm.foretellCost?.isSome) &&
         g.mayCastExiledBySource p card then
       g.exiledBySourcePlayPermission? p card
     else origPerm
@@ -226,7 +245,7 @@ private structure GyCastPermCheck where
   let altCost :=
     sneakCost.isSome || chosenBeamMeUpCost.isSome || gy.isFlashbackCast || gy.isEscapeCast || gy.isMayhemCast ||
       gy.singleSelfGyAltSpec?.isSome ||
-      origPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue)
+      origPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue || pm.foretellCost?.isSome)
   let hasMorphChoice :=
     morphCandidateOk && (origPerm.bind (·.prepareSource)).isNone
   if !hasMorphChoice then
@@ -259,6 +278,9 @@ private structure GyCastPermCheck where
     staticGyOnceSourceId? := gy.staticGyOnceSourceId?,
     grantDieExileGainLife? := gy.grantDieExileGainLife?,
     staticEnterCounter? := gy.staticEnterCounter?,
+    muldrothaSlot? := gy.muldrothaSlot?,
+    muldrothaSlotAnnounced := gy.muldrothaSlotAnnounced,
+    muldrothaCandidates := gy.muldrothaCandidates,
     needsFlashbackDiscard, discardCardPred?, altCost
   }
 
@@ -356,6 +378,7 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     else if res.isEscapeCast then .alternative "escape"
     else if res.singleMayhemSpec?.isSome then .alternative "mayhem"
     else if res.singleSelfGyAltSpec?.isSome then .alternative "graveyard"
+    else if res.origPerm.any (·.foretellCost?.isSome) then .alternative "foretell"
     else if res.origPerm.isSome then .alternative "permission"
     else .normal
   let (g', _) ← g.beginSpellProposal {
@@ -395,6 +418,9 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     staticGyOnceSourceId?
     grantDieExileGainLife?
     staticEnterCounter?
+    muldrothaSlot? := res.muldrothaSlot?
+    muldrothaSlotAnnounced := res.muldrothaSlotAnnounced
+    muldrothaCandidates := res.muldrothaCandidates
     alternativeCost := res.altCost
     payLifeWhenPerm := true
     beginCastingLog? := some s!"{pName} begins casting {rawFace.name}"
@@ -576,14 +602,19 @@ def announceTargetChoices (g : Game) (p : PlayerId)
     if caster != p then
       throw s!"Only {g.playerName caster} may choose targets (CR 601.2c)"
     let some obj := g.objectAwaitingTargets | throw "No spell is waiting for a target (CR 601.2c)"
-    if choices.isEmpty then
-      throw "Choose a target (CR 601.2c)"
     match (g.targetSpecOf obj).divisionInfo? with
     | some (kind, total, maxTargets) =>
       let some e := g.stackEntry? obj.id | throw "The ability left the stack"
       if !e.targets.isEmpty || assignedDividedDamage e != 0 then
         throw "Those targets must be chosen at the same time (CR 601.2c)"
       let (minTargets, _) := g.announcedTargetBounds obj
+      if choices.isEmpty && total == 0 && minTargets == 0 then
+        let g := g.setStackEntryTargets obj.id #[] #[]
+        if g.proposedSpell.any (·.spellId == obj.id) then
+          return g.afterTargetsChosen
+        return g.afterTriggerTargetsChosen
+      if choices.isEmpty then
+        throw "Choose a target (CR 601.2c)"
       let isDamage := kind == .damage
       let unitNoun :=
         match kind with
@@ -640,6 +671,8 @@ def announceTargetChoices (g : Game) (p : PlayerId)
         return g.afterTargetsChosen
       return g.afterTriggerTargetsChosen
     | none =>
+      if choices.isEmpty then
+        throw "Choose a target (CR 601.2c)"
       if choices.any (fun c => c.2.isSome) then
         throw "That spell or ability does not divide damage (CR 601.2d)"
       let some e := g.stackEntry? obj.id | throw "The ability left the stack"

@@ -225,7 +225,7 @@ namespace Game
       else (g, { ctx, queue, pc, stack })
     else
       let maxLife : Nat :=
-        if g.lifeLocked chooser || g.lifeCantChange chooser then 0
+        if g.playerCantLoseLife chooser then 0
         else
           let life := ((g.findPlayer? chooser).map (·.life)).getD 0
           if life > 0 then life.toNat else 0

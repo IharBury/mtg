@@ -71,6 +71,11 @@ def evalCastPredWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
         (match st.proposedSpell with
          | some prop => prop.spellId == oid && prop.chosenAltCast == some .escape
          | none => false)
+  | .wasForetold ref =>
+    (resolveRefViewsWith ops g env ref).any fun v =>
+      match v.id? with
+      | some oid => GameEvent.wasCastForetold st.events oid (viewIsCopy st v)
+      | none => false
   | .castFrom zk ref yourZone =>
     let owner? := if yourZone then some env.controller else none
     (resolveRefViewsWith ops g env ref).any fun v =>

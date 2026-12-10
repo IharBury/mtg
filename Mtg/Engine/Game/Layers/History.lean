@@ -1280,6 +1280,17 @@ def optionalOnceUsedThisTurn (g : Game) (sourceId : ObjectId) : Bool :=
     | .rules (.player (.optionalOnceActed _ sid)) => sid == sourceId
     | _ => false) lo hi
 
+/-- Permanent card types `player` has already played or cast this turn using `muldrothaId`'s
+per-permanent-type graveyard permission (`Muldrotha, the Gravetide`). -/
+def muldrothaUsedTypesThisTurn (g : Game) (player : PlayerId) (muldrothaId : ObjectId) :
+    Array CardType :=
+  let (lo, hi) := g.turnEventRange g.turnNumber
+  GameEvent.foldTurnRange g.events g.turnNumber #[] (fun acc e =>
+    match e.change with
+    | .rules (.player (.muldrothaTypeUsed q sid ct)) =>
+      if q == player && sid == muldrothaId && !acc.contains ct then acc.push ct else acc
+    | _ => acc) lo hi
+
 /-- Modes chosen this turn for `sourceId`'s modal triggered ability (CR 700.2). -/
 def modesChosenThisTurn (g : Game) (sourceId : ObjectId) : Array Nat :=
   let (lo, hi) := g.turnEventRange g.turnNumber

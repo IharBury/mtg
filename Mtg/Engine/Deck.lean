@@ -150,7 +150,10 @@ def manaSpecColors : ManaSpec → ColorSet
 def keywordColors : KeywordAbility → ColorSet
   | .ward c | .equip _ c | .cycling _ c | .kicker c | .flashback c
   | .morph c | .impending _ c | .sneak c | .beamMeUp c | .squad c
-  | .multikicker c | .suspend _ c | .replicate c | .evoke c | .escape c => costSpecColors c
+  | .multikicker c | .suspend _ c | .replicate c | .evoke c | .escape c
+  | .foretell c | .bestow c | .overload c | .entwine c | .escalate c
+  | .unearth c | .encore c | .mayhem c | .miracle c | .webSlinging c
+  | .echo c => costSpecColors c
   | _ => ColorSet.empty
 
 def instructionManaColors : AstFold ColorSet := {
@@ -455,5 +458,33 @@ def validateCommanderDeck (commanders : Array CardDef) (cards : Array CardDef)
 def isLegalCommanderDeck (commanders : Array CardDef) (cards : Array CardDef)
     (extraColor? : Option Color := none) : Bool :=
   (validateCommanderDeck commanders cards extraColor?).isOk
+
+/-! ### Companion deck validation (CR 702.139a) -/
+
+/-- The `CompanionRequirement` carried by `c`, if `c` has a companion ability (CR 702.139a). -/
+def CardDef.companionRequirement? (c : CardDef) : Option CompanionRequirement :=
+  c.keywords.findSome? fun
+    | .companion req => some req
+    | _ => none
+
+/-- Check whether `c` satisfies companion requirement `req` in a starting deck (CR 702.139a).
+Checks only printed mana cost (front face for DFCs, ignoring Adventure mana cost and rules-text
+mana symbols); for split cards, combines both halves' mana symbols (CR 709.4b). -/
+def cardSatisfiesCompanion (req : CompanionRequirement) (c : CardDef) : Bool :=
+  let mc : ManaCost :=
+    match c.splitFace with
+    | some sf => { symbols := c.manaCost.symbols ++ sf.manaCost.symbols }
+    | none => c.manaCost
+  req.cardSatisfies mc
+
+/-- Validate that `comp` has a companion ability and every card in `startingDeck`
+(including commanders in Commander, excluding sideboard) satisfies it (CR 702.139a). -/
+def validateCompanion (comp : CardDef) (startingDeck : Array CardDef) : Except String Unit := do
+  let some req := comp.companionRequirement?
+    | throw s!"{comp.name} does not have a companion ability (CR 702.139a)"
+  for c in startingDeck do
+    if !cardSatisfiesCompanion req c then
+      throw s!"{c.name} violates {comp.name}'s companion requirement: {req.oracleText} (CR 702.139a)"
+  return ()
 
 end Mtg.Engine

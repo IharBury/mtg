@@ -249,7 +249,9 @@ def payCostPickWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ability
               else 0
             let forObj := abilityId <|> some sid
             let tapNeeded := effTap && !g.sourceTappedForCost sid forObj sinceIdx
-            if !g.controlledBy src p && !effAb?.any (·.anyPlayerCanActivate) then
+            let oppOnlyOk := effAb?.any (·.opponentsOnlyCanActivate) &&
+              (g.controllerOf src).any fun ctrl => ctrl != p && !g.areTeammates ctrl p
+            if !g.controlledBy src p && !effAb?.any (·.anyPlayerCanActivate) && !oppOnlyOk then
               throw "You don't control that permanent"
             if tapNeeded && src.status.tapped then
               throw s!"{g.name src} is already tapped"
@@ -404,7 +406,9 @@ def finishActivationExtraCostsWith (g : Game) (drain : TrampolineDrain) (p : Pla
         throw s!"{g.playerName p} cannot pay {payLife} life"
       return (← g.payLifeCost p payLife (forObject := forObject))
     throw "The source is no longer on the battlefield"
-  if !g.controlledBy src p && !alreadySacrificedForCost && !ab.any (·.anyPlayerCanActivate) then
+  let oppOnlyOk := ab.any (·.opponentsOnlyCanActivate) &&
+    (g.controllerOf src).any fun ctrl => ctrl != p && !g.areTeammates ctrl p
+  if !g.controlledBy src p && !alreadySacrificedForCost && !ab.any (·.anyPlayerCanActivate) && !oppOnlyOk then
     throw "You don't control that permanent"
   let tapNeeded := tapSource && !g.sourceTappedForCost sourceId forObject sinceIdx
   if tapNeeded && src.status.tapped then
@@ -622,12 +626,18 @@ def becomeCastWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (spell : 
       g.proposedSpell.bind (fun prop => if prop.spellId == spell.id then prop.grantDieExileGainLife? else none)
     let staticEnterCounter? :=
       g.proposedSpell.bind (fun prop => if prop.spellId == spell.id then prop.staticEnterCounter? else none)
+    let muldrothaSlot? :=
+      g.proposedSpell.bind (fun prop => if prop.spellId == spell.id then prop.muldrothaSlot? else none)
     let clearProp := if g.proposedSpell.isSome then #[EngineChange.proposedSpell none] else #[]
     let clearCkpt := if g.hasProposalScope then #[EngineChange.clearProposalScope] else #[]
     let g := g.changes (clearProp ++ clearCkpt ++ #[EngineChange.castingFromTop false])
     let g :=
       match staticGyOnceSrc? with
       | some srcId => g.record (GameEvent.optionalOnceActed g.turnNumber p srcId)
+      | none => g
+    let g :=
+      match muldrothaSlot? with
+      | some (mId, ct) => g.record (GameEvent.muldrothaTypeUsed g.turnNumber p mId ct)
       | none => g
     let g :=
       match grantDieExileGainLife? with

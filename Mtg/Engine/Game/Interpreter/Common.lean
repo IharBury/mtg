@@ -190,7 +190,8 @@ def mergeStepOutcomeResult (out : StepOutcome) (override? : Option StepOutcome) 
         dieResult := if ov.dieResult != 0 then ov.dieResult else out.dieResult
         oddCount := max out.oddCount ov.oddCount
         evenCount := max out.evenCount ov.evenCount
-        succeeded := out.succeeded || ov.succeeded }
+        succeeded := out.succeeded || ov.succeeded
+        clashWon := out.clashWon || ov.clashWon }
 
 /-- Summarize post-replacement `RulesEvent`s recorded in `g.events[startIdx..]`
 whose `EventCause.oneShotEffectId?` matches `eid` (CR 608.2c / 614.6). Events

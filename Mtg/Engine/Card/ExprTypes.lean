@@ -175,6 +175,7 @@ inductive StepMetric where
   | distinctPlayersAffected
   | headsCount
   | powerDiff
+  | clashWon
 deriving DecidableEq, Inhabited, BEq
 
 /-- Named player role carried by a triggering event (`PlayerExpr.triggerPlayer`). -/
@@ -291,6 +292,8 @@ inductive MechanicKeyword where
   | wither
   /-- CR 702.78: As an additional cost to cast this spell, you may tap two untapped creatures you control that each share a color with it. When you do, copy it. -/
   | conspire
+  /-- CR 702.150: If life was paid for Phyrexian mana symbols while casting this planeswalker, it enters with two fewer loyalty counters for each such symbol. -/
+  | compleated
   /-- CR 702.115: Whenever this creature deals combat damage to a player, that player exiles the top card of their library. -/
   | ingest
 deriving DecidableEq, Inhabited, BEq
@@ -321,12 +324,13 @@ def oracleName : MechanicKeyword → String
   | .persist => "persist"
   | .wither => "wither"
   | .conspire => "conspire"
+  | .compleated => "compleated"
   | .ingest => "ingest"
 
 def all : List MechanicKeyword := [
   .battleCry, .melee, .rebound, .undaunted, .partner, .delve, .storm, .evolve,
   .infect, .spree, .increment, .paradigm, .skulk, .devoid, .gravestorm, .retrace, .fuse, .riot,
-  .intimidate, .horsemanship, .persist, .wither, .conspire, .ingest
+  .intimidate, .horsemanship, .persist, .wither, .conspire, .compleated, .ingest
 ]
 
 def ofName? : String → Option MechanicKeyword
@@ -353,6 +357,7 @@ def ofName? : String → Option MechanicKeyword
   | "persist" => some .persist
   | "wither" => some .wither
   | "conspire" => some .conspire
+  | "compleated" => some .compleated
   | "ingest" => some .ingest
   | _ => none
 
@@ -384,7 +389,8 @@ def displayOffset : MechanicKeyword → Nat
   | .persist => 20
   | .wither => 21
   | .conspire => 22
-  | .ingest => 23
+  | .compleated => 23
+  | .ingest => 24
 
 instance : ToString MechanicKeyword := ⟨oracleName⟩
 
@@ -704,6 +710,8 @@ inductive ParamKeywordTag where
   | bestow
   | partnerLabel
   | partnerWith
+  | foretell
+  | companion
   | counted (kind : CountedKeyword)
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
@@ -751,6 +759,8 @@ def oracleName : ParamKeywordTag → String
   | .bestow => "bestow"
   | .partnerLabel => "partner"
   | .partnerWith => "partner with"
+  | .foretell => "foretell"
+  | .companion => "companion"
   | .counted k => k.oracleName
 
 /-- Parse a case-insensitive Oracle keyword name into its `ParamKeywordTag`. -/
@@ -796,6 +806,8 @@ def ofOracle? (raw : String) : Option ParamKeywordTag :=
   | "encore" => some .encore
   | "bestow" => some .bestow
   | "partner with" => some .partnerWith
+  | "foretell" => some .foretell
+  | "companion" => some .companion
   | _ =>
     match CountedKeyword.ofOracle? low with
     | some ck => some (.counted ck)
@@ -884,6 +896,7 @@ inductive CastContextPred where
   | additionalCostPaid (obj : ObjectRef := .this)
   | beheld (subtype : CardSubtype) (obj : ObjectRef := .this)
   | castByYouFromOtherThanHand (obj : ObjectRef := .this)
+  | wasForetold (obj : ObjectRef := .this)
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 namespace CastContextPred
@@ -905,6 +918,7 @@ def objRef : CastContextPred → ObjectRef
   | .additionalCostPaid obj => obj
   | .beheld _ obj => obj
   | .castByYouFromOtherThanHand obj => obj
+  | .wasForetold obj => obj
 
 /-- Replace the `ObjectRef` carried by `pred` (exhaustive across all variants). -/
 def mapObjRef (f : ObjectRef → ObjectRef) : CastContextPred → CastContextPred
@@ -923,6 +937,7 @@ def mapObjRef (f : ObjectRef → ObjectRef) : CastContextPred → CastContextPre
   | .additionalCostPaid obj => .additionalCostPaid (f obj)
   | .beheld sub obj => .beheld sub (f obj)
   | .castByYouFromOtherThanHand obj => .castByYouFromOtherThanHand (f obj)
+  | .wasForetold obj => .wasForetold (f obj)
 
 end CastContextPred
 

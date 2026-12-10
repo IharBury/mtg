@@ -119,7 +119,8 @@ def foldCastContextPred {α : Type} (f : ExprFold α) (acc : α) (cp : CastConte
     match cp with
     | .manaSpentMatches mp _ => f.onManaSpentPred mp acc
     | .wasKicked _ | .giftPromised _ | .impendingPaid _ | .teamworkPaid _
-    | .sneakPaid _ _ | .beamMeUpPaid _ | .evokePaid _ | .escapePaid _ | .castFrom _ _ _ | .castDuringYourMainPhase _
+    | .sneakPaid _ _ | .beamMeUpPaid _ | .evokePaid _ | .escapePaid _ | .wasForetold _
+    | .castFrom _ _ _ | .castDuringYourMainPhase _
     | .hasXInManaCost _ | .additionalCostPaid _ | .beheld _ _ | .castByYouFromOtherThanHand _ => acc
 
 def foldPlayerPredLeaf {α : Type} (_f : ExprFold α) (acc : α) (_p : PlayerPred) : α :=

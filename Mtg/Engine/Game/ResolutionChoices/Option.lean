@@ -181,6 +181,7 @@ namespace Game
     | .name t =>
       let some sub := CardSubtype.ofOracle? t |
         throw (if mustBeInList then "Choose an existing creature type" else "Choose a creature type")
+      if !sub.isCreatureType then throw "Choose an existing creature type"
       if mustBeInList && !types.contains sub then throw "Choose an existing creature type"
       let g := g.logMsg s!"{g.playerName p} chooses {sub}"
       match g.deliverStepOutcomeToInterp? { chosenSubtype? := some sub, succeeded := true } with
@@ -414,6 +415,34 @@ namespace Game
             g.putCountersDeferredLog dst.id kind n (some p) .isPutOn (cause := some cause)
         return g.finishResolutionChoice
       | _ => throw s!"Choose 0 to {avail} {kind.oracleName} counter(s) to move, or decline"
+    | .moveOneAnyTo destId cause =>
+      let some src := g.findObject? targetId | return g.finishResolutionChoice
+      let some dst := g.findObject? destId | return g.finishResolutionChoice
+      if !src.isOnBattlefield || !dst.isOnBattlefield || src.id == dst.id then
+        return g.finishResolutionChoice
+      match answer with
+      | .mode idx =>
+        let some k := kinds[idx]? | throw "Choose a counter kind to move"
+        if src.status.counterCount k == 0 then
+          throw s!"{g.name src} doesn't have a {k.oracleName} counter"
+        if g.cantHaveCountersPutOn dst k then
+          throw s!"{g.name dst} can't have {k.oracleName} counters put on it (CR 122.5)"
+        let g := g.recordRemoveCounters src.id k 1 (byPlayer := some p) (cause := some cause)
+        let g :=
+          if g.sbaPaused then
+            g.chainTask (.interp {
+              ctx := { controller := p }, queue := #[],
+              stack := #[.afterMoveCountersPut dst.id #[(k, 1)] cause] })
+          else if k == .plusOnePlusOne then
+            g.addPlusOnePlusOneTo dst 1 (byPlayer := some p) (cause := some cause)
+          else
+            g.putCountersDeferredLog dst.id k 1 (some p) .isPutOn (cause := some cause)
+        return g.finishResolutionChoice
+      | .decline =>
+        if kinds.all (fun k => src.status.counterCount k == 0 || g.cantHaveCountersPutOn dst k) then
+          return g.finishResolutionChoice
+        else throw "Choose a counter kind to move"
+      | _ => throw "Choose a counter kind to move"
   | _ => return g
 
 @[noinline] private def answerChooseOptionCombatAssist (g : Game) (p : PlayerId)
@@ -689,13 +718,27 @@ namespace Game
       { prop.original with printed := g.baseCard spell }
     else prop.original
   let (onceSrc?, grantDie?, enterCtr?) := (g.staticPlayFromZoneGrants? p checkGyObj .graveyard).getD (none, none, none)
+  let muldrothaSlots : Array (ObjectId × CardType) :=
+    if (g.staticPlayFromZoneGrants? p checkGyObj .graveyard).isNone &&
+        !g.hasSelfStaticPlayFromZone p prop.original (g.baseCard spell) .graveyard then
+      g.availableMuldrothaSlotsFor p checkGyObj (g.types checkGyObj)
+    else #[]
+  let hasBestow := (g.currentKeywords spell).any fun | .bestow _ => true | _ => false
+  let (mSlot?, mAnnounced, mCands) :
+      Option (ObjectId × CardType) × Bool × Array (ObjectId × CardType) :=
+    if muldrothaSlots.isEmpty then (none, true, #[])
+    else if muldrothaSlots.size == 1 && !hasBestow then (muldrothaSlots[0]?, true, #[])
+    else (none, false, muldrothaSlots)
   let prop' : ProposedSpell :=
     { prop with
       gyCastAnnounced := true
       gyCastOptions := #[]
       staticGyOnceSourceId? := onceSrc?
       grantDieExileGainLife? := grantDie?
-      staticEnterCounter? := enterCtr? }
+      staticEnterCounter? := enterCtr?
+      muldrothaSlot? := mSlot?
+      muldrothaSlotAnnounced := mAnnounced
+      muldrothaCandidates := mCands }
   let (_, newCost) := prop'.effectiveFaceAndCost g spell
   let g := g.changes #[
     .pending .none,
@@ -703,6 +746,9 @@ namespace Game
     .proposal (.staticGyOnceSourceId onceSrc?),
     .proposal (.grantDieExileGainLife grantDie?),
     .proposal (.staticEnterCounter enterCtr?),
+    .proposal (.muldrothaSlot mSlot?),
+    .proposal (.muldrothaSlotAnnounced mAnnounced),
+    .proposal (.muldrothaCandidates mCands),
     .proposal (.cost newCost)]
   let g := g.logMsg s!"{g.playerName p} chooses to cast {g.name spell} from their graveyard (CR 601.2b)"
   return g.advanceProposalWindow .entry
@@ -1199,6 +1245,131 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
           .ok g.finishResolutionChoice
         else .ok g.finishResolutionChoice
       | none => .ok g.finishResolutionChoice
+  | .removeCountersAmong options chosen cause =>
+    let commitAmong (g0 : Game) (picks : Array (ObjectId × CounterKind)) : Game :=
+      if picks.isEmpty then g0
+      else
+        let byObj : Array (ObjectId × Array (CounterKind × Nat)) :=
+          picks.foldl (fun acc (oid, k) =>
+            match acc.findIdx? (·.1 == oid) with
+            | some oi =>
+              acc.modify oi fun (id', ks) =>
+                match ks.findIdx? (·.1 == k) with
+                | some ki => (id', ks.modify ki fun (k', c) => (k', c + 1))
+                | none => (id', ks.push (k, 1))
+            | none => acc.push (oid, #[(k, 1)])) #[]
+        g0.withBatch (some cause) fun g1 =>
+          byObj.foldl (fun gAcc (oid, ks) =>
+            if (gAcc.findObject? oid).any (·.isOnBattlefield) then
+              if h1 : ks.size = 1 then
+                let (rk, rc) := ks[0]'(by omega)
+                gAcc.recordRemoveCounters oid rk rc (byPlayer := some p) (cause := some cause)
+              else
+                gAcc.recordRemoveCountersMulti oid ks (byPlayer := some p) (cause := some cause)
+            else gAcc) g1
+    let remCount (picks : Array (ObjectId × CounterKind)) (oid : ObjectId) (k : CounterKind) : Nat :=
+      let haveCnt := (g.findObject? oid).filter (·.isOnBattlefield) |>.map (·.status.counterCount k) |>.getD 0
+      let usedCnt := (picks.filter fun (o', k') => o' == oid && k' == k).size
+      haveCnt - usedCnt
+    match answer with
+    | .decline =>
+      .ok ((commitAmong g chosen).finishResolutionChoice)
+    | .mode idx =>
+      match options[idx]? with
+      | none => .error "Choose a permanent and counter kind to remove, or decline"
+      | some (oid, k) =>
+        if remCount chosen oid k == 0 then
+          .error "No more counters of that kind remain on that permanent"
+        else
+          let chosen' := chosen.push (oid, k)
+          let remOpts := options.filter fun (o', k') => remCount chosen' o' k' > 0
+          if remOpts.isEmpty then
+            .ok ((commitAmong g chosen').finishResolutionChoice)
+          else
+            .ok (g.change (.pending (.resolutionChoice p
+              (.chooseOption (.removeCountersAmong remOpts chosen' cause)))))
+    | _ => .error "Choose a permanent and counter kind to remove (mode <n>), or decline"
+  | .clashOpponent actor opponents cause =>
+    match answer with
+    | .mode idx =>
+      match opponents[idx]? with
+      | none => .error "Choose an opponent to clash with"
+      | some opp =>
+        let (g1, out?) := g.startClashWithOpponent actor opp cause
+        match out? with
+        | some out =>
+          let g2 := (g1.deliverStepOutcomeToInterp? out).getD g1
+          .ok g2.finishResolutionChoice
+        | none => .ok g1
+    | .decline =>
+      if opponents.isEmpty then
+        let g1 := (g.deliverStepOutcomeToInterp? { clashWon := false, succeeded := false }).getD g
+        .ok g1.finishResolutionChoice
+      else .error "Choose an opponent to clash with"
+    | _ => .error "Choose an opponent to clash with (mode <n>)"
+  | .clashPlacement remaining chosenBottom actor actorWon cause =>
+    let putOnBottom? : Option Bool :=
+      match answer with
+      | .mode 0 | .decline => some false
+      | .mode 1 | .accept => some true
+      | _ => none
+    match putOnBottom? with
+    | none => .error "Choose whether to leave the card on top (mode 0 / decline) or put it on the bottom (mode 1 / accept)"
+    | some toBottom =>
+      -- CR 701.30c / 805.6: Collect every clashing player's top/bottom decision in APNAP order
+      -- BEFORE moving any card, then move all cards chosen for the bottom simultaneously.
+      let (g1, chosenBottom') :=
+        match remaining[0]? with
+        | some (ownerP, cid) =>
+          let nm := ((g.findObject? cid).map g.name).getD "revealed card"
+          if toBottom then
+            (g, chosenBottom.push (ownerP, cid))
+          else
+            (g.logMsg s!"{g.playerName ownerP} leaves {nm} on top of their library (CR 701.30c)",
+              chosenBottom)
+        | none => (g, chosenBottom)
+      let rest := remaining.extract 1 remaining.size |>.filter fun (q, cid) =>
+        g1.stillInGame q && (g1.findObject? cid).any (·.zone == .library q)
+      match rest[0]? with
+      | some (nextP, nextCid) =>
+        let nm := ((g1.findObject? nextCid).map g.name).getD "revealed card"
+        .ok (g1.beginResolutionChoice nextP
+          (.chooseOption (.clashPlacement rest chosenBottom' actor actorWon cause))
+          s!"{g1.playerName nextP} may put {nm} on the bottom of their library (CR 701.30a)")
+      | none =>
+        let toMove := chosenBottom'.filter fun (ownerP, cid) =>
+          g1.stillInGame ownerP && (g1.findObject? cid).any (·.zone == .library ownerP)
+        let g2 :=
+          if toMove.isEmpty then g1
+          else
+            g1.withBatch (some cause) fun gB =>
+              toMove.foldl (fun acc (ownerP, cid) =>
+                if (acc.findObject? cid).any (·.zone == .library ownerP) then
+                  let nm := ((acc.findObject? cid).map acc.name).getD "revealed card"
+                  let (acc', _) := acc.move cid (.library ownerP) none
+                    (libraryPosition := some .bottom) (cause := some cause)
+                  acc'.logMsg s!"{acc'.playerName ownerP} puts {nm} on the bottom of their library (CR 701.30c)"
+                else acc) gB
+        let g3 := g2.logMsg (if actorWon then
+          s!"{g2.playerName actor} wins the clash (CR 701.30d)"
+        else
+          s!"{g2.playerName actor} does not win the clash (CR 701.30d)")
+        let g4 := (g3.deliverStepOutcomeToInterp? { clashWon := actorWon, succeeded := actorWon }).getD g3
+        .ok g4.finishResolutionChoice
+  | .muldrothaType options =>
+    match answer with
+    | .mode idx =>
+      match options[idx]? with
+      | none => .error "Choose a permanent card type to cast this spell as"
+      | some chosen@(_, ct) =>
+        let g1 := g.changes #[
+          .pending .none,
+          .proposal (.muldrothaSlot (some chosen)),
+          .proposal (.muldrothaSlotAnnounced true),
+          .proposal (.muldrothaCandidates #[])]
+        let g2 := g1.logMsg s!"{g1.playerName p} chooses {ct.englishName} as the permanent type (Muldrotha)"
+        .ok (g2.advanceProposalWindow .entry)
+    | _ => .error "Choose a permanent card type (mode <n>)"
 
 end Game
 end Mtg.Engine

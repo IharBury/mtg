@@ -32,13 +32,17 @@ def applyDamageEvent (g : Game) (e : DamageEvent) : Game :=
         acc.setObjectAt i { o with status := { o.status with damage := 0 } } hi rfl rfl
       | none => acc) g
 
-/-- Apply one `LifeEvent` in isolation (CR 119.2 / 119.3 / 810.9). -/
+/-- Apply one `LifeEvent` in isolation (CR 119.2 / 119.3 / 119.7–119.8 / 810.9). -/
 def applyLifeEvent (g : Game) (e : LifeEvent) : Game :=
-  let locked (p : PlayerId) : Bool :=
+  let blocked (p : PlayerId) (gained : Bool) : Bool :=
     g.activeEffects.any fun (_, s) =>
       match s with
       | .playerRule q .lifeLocked d | .playerRule q .lifeCantChange d =>
         (q == p || g.areTeammates q p) && g.durationActive d
+      | .playerRule q .cantGainLife d =>
+        gained && (q == p || g.areTeammates q p) && g.durationActive d
+      | .playerRule q .cantLoseLife d =>
+        !gained && (q == p || g.areTeammates q p) && g.durationActive d
       | _ => false
   let setTeamLife (p : PlayerId) (newLife : Int) : Game :=
     let team := g.teamMembers p
@@ -52,13 +56,13 @@ def applyLifeEvent (g : Game) (e : LifeEvent) : Game :=
   | .gained p amount =>
     if h : p.idx < g.players.size then
       let pl := g.players[p.idx]
-      if locked p then g
+      if blocked p true then g
       else setTeamLife p (pl.life + (amount : Int))
     else g
   | .lost p amount _ _ =>
     if h : p.idx < g.players.size then
       let pl := g.players[p.idx]
-      if locked p then g
+      if blocked p false then g
       else setTeamLife p (pl.life - (amount : Int))
     else g
 
@@ -194,7 +198,7 @@ def applyPlayerEvent (g : Game) (e : PlayerEvent) : Game :=
   | .lost .. | .leftGame .. | .speedSet .. | .gameEnded .. =>
     applyPlayerStatusEvent g e
   | .proliferated .. | .sheHulkDealtDamage .. | .beheld ..
-  | .optionalOnceActed .. | .drawFromEmptyAttempted .. | .facedDilemma ..
+  | .optionalOnceActed .. | .muldrothaTypeUsed .. | .drawFromEmptyAttempted .. | .facedDilemma ..
   | .randomAction ..
   | .lookedAt .. | .revealed .. | .searched .. => g
 

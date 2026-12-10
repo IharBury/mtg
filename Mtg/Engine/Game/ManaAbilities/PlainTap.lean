@@ -617,7 +617,10 @@ def validateActivationZone (g : Game) (p : PlayerId) (o : GameObject) (ab : Acti
   else
     if !o.isOnBattlefield then
       throw s!"{oname} is not on the battlefield"
-    if !ab.anyPlayerCanActivate && !g.controlledBy o p then
+    if ab.opponentsOnlyCanActivate then
+      if !((g.controllerOf o).any fun ctrl => ctrl != p && !g.areTeammates ctrl p) then
+        throw s!"Only opponents of {oname}'s controller may activate this ability"
+    else if !ab.anyPlayerCanActivate && !g.controlledBy o p then
       throw "You don't control that permanent"
 
 /-- Shared timing, boast, condition, turn/lifetime-limit, self-sacrifice, and

@@ -225,7 +225,8 @@ private theorem option_orElse_eq_some {α : Type} {a b : Option α} {x : α}
     exact Or.inl h
 
 private theorem tierPred_imp_spendPriorityTier (u : ManaUnit) (spend : ManaSpend)
-    (h : (match u.restriction with | some r => r.isNarrow && r.allows spend | none => false) = true ∨
+    (h : (u.restriction == some .cantPayGeneric && !spend.forGeneric) = true ∨
+         (match u.restriction with | some r => r.isNarrow && r.allows spend | none => false) = true ∨
          (match u.restriction with | some r => !r.isNarrow && r.allows spend | none => false) = true ∨
          (u.restriction.isNone && spend.spell && !u.riders.isEmpty) = true ∨
          (u.restriction.isNone && u.fromTreasure) = true ∨
@@ -236,9 +237,23 @@ private theorem tierPred_imp_spendPriorityTier (u : ManaUnit) (spend : ManaSpend
   intro r hr
   rw [hr] at h
   simp only [Option.isNone_some, Bool.false_and, Bool.false_eq_true, or_false] at h
-  rcases h with h1 | h2
+  rcases h with h0 | h1 | h2
+  · have ⟨heq, hfg⟩ := Bool.and_eq_true_iff.mp h0
+    cases r with
+    | cantPayGeneric => simpa [ManaSpendRestriction.allows] using hfg
+    | _ => cases heq
   · exact (Bool.and_eq_true_iff.mp h1).2
   · exact (Bool.and_eq_true_iff.mp h2).2
+
+private theorem spendPriorityTier_forGeneric_imp (u : ManaUnit) (spend : ManaSpend)
+    (h : (u.spendPriorityTier { spend with forGeneric := true }).isSome = true) :
+    (u.spendPriorityTier spend).isSome = true := by
+  rw [ManaUnit.spendPriorityTier_isSome_iff] at h ⊢
+  intro r hr
+  have hfg := h r hr
+  cases r with
+  | cantPayGeneric => simp [ManaSpendRestriction.allows] at hfg
+  | _ => exact hfg
 
 private theorem spendOneUnit?_take_sound (p : ManaPool) (t : ManaType) (pred : ManaUnit → Bool)
     (p' : ManaPool) (u : ManaUnit)
@@ -258,23 +273,26 @@ theorem spendOneUnit?_sound (p : ManaPool) (t : ManaType) (spend : ManaSpend)
     u.mana = t ∧ (u.spendPriorityTier spend).isSome = true ∧ p'.total + 1 = p.total := by
   unfold spendOneUnit? at h
   dsimp only at h
-  rcases option_orElse_eq_some h with h1 | hrest
-  · rcases spendOneUnit?_take_sound p t _ p' u h1 with ⟨hm, hp, htot⟩
+  rcases option_orElse_eq_some h with h0 | hrest
+  · rcases spendOneUnit?_take_sound p t _ p' u h0 with ⟨hm, hp, htot⟩
     exact ⟨hm, tierPred_imp_spendPriorityTier u spend (Or.inl hp), htot⟩
-  · rcases option_orElse_eq_some hrest with h2 | hrest
-    · rcases spendOneUnit?_take_sound p t _ p' u h2 with ⟨hm, hp, htot⟩
+  · rcases option_orElse_eq_some hrest with h1 | hrest
+    · rcases spendOneUnit?_take_sound p t _ p' u h1 with ⟨hm, hp, htot⟩
       exact ⟨hm, tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inl hp)), htot⟩
-    · rcases option_orElse_eq_some hrest with h3 | hrest
-      · rcases spendOneUnit?_take_sound p t _ p' u h3 with ⟨hm, hp, htot⟩
+    · rcases option_orElse_eq_some hrest with h2 | hrest
+      · rcases spendOneUnit?_take_sound p t _ p' u h2 with ⟨hm, hp, htot⟩
         exact ⟨hm, tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inr (Or.inl hp))), htot⟩
-      · rcases option_orElse_eq_some hrest with h4 | hrest
-        · rcases spendOneUnit?_take_sound p t _ p' u h4 with ⟨hm, hp, htot⟩
+      · rcases option_orElse_eq_some hrest with h3 | hrest
+        · rcases spendOneUnit?_take_sound p t _ p' u h3 with ⟨hm, hp, htot⟩
           exact ⟨hm, tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inr (Or.inr (Or.inl hp)))), htot⟩
-        · rcases option_orElse_eq_some hrest with h5 | h6
-          · rcases spendOneUnit?_take_sound p t _ p' u h5 with ⟨hm, hp, htot⟩
+        · rcases option_orElse_eq_some hrest with h4 | hrest
+          · rcases spendOneUnit?_take_sound p t _ p' u h4 with ⟨hm, hp, htot⟩
             exact ⟨hm, tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl hp))))), htot⟩
-          · rcases spendOneUnit?_take_sound p t _ p' u h6 with ⟨hm, hp, htot⟩
-            exact ⟨hm, tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr hp))))), htot⟩
+          · rcases option_orElse_eq_some hrest with h5 | h6
+            · rcases spendOneUnit?_take_sound p t _ p' u h5 with ⟨hm, hp, htot⟩
+              exact ⟨hm, tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl hp)))))), htot⟩
+            · rcases spendOneUnit?_take_sound p t _ p' u h6 with ⟨hm, hp, htot⟩
+              exact ⟨hm, tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr hp)))))), htot⟩
 
 private theorem spendAnyUnit?_takeFirst_sound (p : ManaPool) (order : List ManaType)
     (pred : ManaUnit → Bool) (p' : ManaPool) (u : ManaUnit)
@@ -292,23 +310,26 @@ theorem spendAnyUnit?_sound (p : ManaPool) (spend : ManaSpend)
     (u.spendPriorityTier spend).isSome = true ∧ p'.total + 1 = p.total := by
   unfold spendAnyUnit? at h
   dsimp only at h
-  rcases option_orElse_eq_some h with h1 | hrest
-  · rcases spendAnyUnit?_takeFirst_sound p _ _ p' u h1 with ⟨hp, htot⟩
+  rcases option_orElse_eq_some h with h0 | hrest
+  · rcases spendAnyUnit?_takeFirst_sound p _ _ p' u h0 with ⟨hp, htot⟩
     exact ⟨tierPred_imp_spendPriorityTier u spend (Or.inl hp), htot⟩
-  · rcases option_orElse_eq_some hrest with h2 | hrest
-    · rcases spendAnyUnit?_takeFirst_sound p _ _ p' u h2 with ⟨hp, htot⟩
+  · rcases option_orElse_eq_some hrest with h1 | hrest
+    · rcases spendAnyUnit?_takeFirst_sound p _ _ p' u h1 with ⟨hp, htot⟩
       exact ⟨tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inl hp)), htot⟩
-    · rcases option_orElse_eq_some hrest with h3 | hrest
-      · rcases spendAnyUnit?_takeFirst_sound p _ _ p' u h3 with ⟨hp, htot⟩
+    · rcases option_orElse_eq_some hrest with h2 | hrest
+      · rcases spendAnyUnit?_takeFirst_sound p _ _ p' u h2 with ⟨hp, htot⟩
         exact ⟨tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inr (Or.inl hp))), htot⟩
-      · rcases option_orElse_eq_some hrest with h4 | hrest
-        · rcases spendAnyUnit?_takeFirst_sound p _ _ p' u h4 with ⟨hp, htot⟩
+      · rcases option_orElse_eq_some hrest with h3 | hrest
+        · rcases spendAnyUnit?_takeFirst_sound p _ _ p' u h3 with ⟨hp, htot⟩
           exact ⟨tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inr (Or.inr (Or.inl hp)))), htot⟩
-        · rcases option_orElse_eq_some hrest with h5 | h6
-          · rcases spendAnyUnit?_takeFirst_sound p _ _ p' u h5 with ⟨hp, htot⟩
+        · rcases option_orElse_eq_some hrest with h4 | hrest
+          · rcases spendAnyUnit?_takeFirst_sound p _ _ p' u h4 with ⟨hp, htot⟩
             exact ⟨tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl hp))))), htot⟩
-          · rcases spendAnyUnit?_takeFirst_sound p _ _ p' u h6 with ⟨hp, htot⟩
-            exact ⟨tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr hp))))), htot⟩
+          · rcases option_orElse_eq_some hrest with h5 | h6
+            · rcases spendAnyUnit?_takeFirst_sound p _ _ p' u h5 with ⟨hp, htot⟩
+              exact ⟨tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl hp)))))), htot⟩
+            · rcases spendAnyUnit?_takeFirst_sound p _ _ p' u h6 with ⟨hp, htot⟩
+              exact ⟨tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr hp)))))), htot⟩
 
 theorem spendOneOfColors?_sound (p : ManaPool) (cs : ColorSet) (spend : ManaSpend)
     (p' : ManaPool) (u : ManaUnit)
@@ -316,23 +337,26 @@ theorem spendOneOfColors?_sound (p : ManaPool) (cs : ColorSet) (spend : ManaSpen
     (u.spendPriorityTier spend).isSome = true ∧ p'.total + 1 = p.total := by
   unfold spendOneOfColors? at h
   dsimp only at h
-  rcases option_orElse_eq_some h with h1 | hrest
-  · rcases spendAnyUnit?_takeFirst_sound p _ _ p' u h1 with ⟨hp, htot⟩
+  rcases option_orElse_eq_some h with h0 | hrest
+  · rcases spendAnyUnit?_takeFirst_sound p _ _ p' u h0 with ⟨hp, htot⟩
     exact ⟨tierPred_imp_spendPriorityTier u spend (Or.inl hp), htot⟩
-  · rcases option_orElse_eq_some hrest with h2 | hrest
-    · rcases spendAnyUnit?_takeFirst_sound p _ _ p' u h2 with ⟨hp, htot⟩
+  · rcases option_orElse_eq_some hrest with h1 | hrest
+    · rcases spendAnyUnit?_takeFirst_sound p _ _ p' u h1 with ⟨hp, htot⟩
       exact ⟨tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inl hp)), htot⟩
-    · rcases option_orElse_eq_some hrest with h3 | hrest
-      · rcases spendAnyUnit?_takeFirst_sound p _ _ p' u h3 with ⟨hp, htot⟩
+    · rcases option_orElse_eq_some hrest with h2 | hrest
+      · rcases spendAnyUnit?_takeFirst_sound p _ _ p' u h2 with ⟨hp, htot⟩
         exact ⟨tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inr (Or.inl hp))), htot⟩
-      · rcases option_orElse_eq_some hrest with h4 | hrest
-        · rcases spendAnyUnit?_takeFirst_sound p _ _ p' u h4 with ⟨hp, htot⟩
+      · rcases option_orElse_eq_some hrest with h3 | hrest
+        · rcases spendAnyUnit?_takeFirst_sound p _ _ p' u h3 with ⟨hp, htot⟩
           exact ⟨tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inr (Or.inr (Or.inl hp)))), htot⟩
-        · rcases option_orElse_eq_some hrest with h5 | h6
-          · rcases spendAnyUnit?_takeFirst_sound p _ _ p' u h5 with ⟨hp, htot⟩
+        · rcases option_orElse_eq_some hrest with h4 | hrest
+          · rcases spendAnyUnit?_takeFirst_sound p _ _ p' u h4 with ⟨hp, htot⟩
             exact ⟨tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl hp))))), htot⟩
-          · rcases spendAnyUnit?_takeFirst_sound p _ _ p' u h6 with ⟨hp, htot⟩
-            exact ⟨tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr hp))))), htot⟩
+          · rcases option_orElse_eq_some hrest with h5 | h6
+            · rcases spendAnyUnit?_takeFirst_sound p _ _ p' u h5 with ⟨hp, htot⟩
+              exact ⟨tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl hp)))))), htot⟩
+            · rcases spendAnyUnit?_takeFirst_sound p _ _ p' u h6 with ⟨hp, htot⟩
+              exact ⟨tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr hp)))))), htot⟩
 
 private theorem all_push_usable {units : Array ManaUnit} {u : ManaUnit} {spend : ManaSpend}
     (hprev : ∀ v ∈ units, (v.spendPriorityTier spend).isSome = true)
@@ -496,6 +520,30 @@ private theorem payGenericPass_conservation (rem : Nat) (spend : ManaSpend)
     exact ⟨rfl, hunits⟩
   | succ rem' ih =>
     unfold payGenericPass at h
+    cases hsp : pool.spendAnyUnit? { spend with forGeneric := true } with
+    | none => rw [hsp] at h; cases h
+    | some res =>
+      rcases res with ⟨p1, u⟩
+      rw [hsp] at h
+      have hsound := spendAnyUnit?_sound pool { spend with forGeneric := true } p1 u hsp
+      have hrec := ih p1 (units.push u)
+        (all_push_usable hunits (spendPriorityTier_forGeneric_imp u spend hsound.1)) h
+      simp only [Array.size_push] at hrec
+      exact ⟨by omega, hrec.2⟩
+
+private theorem payAnyNonGenericPass_conservation (rem : Nat) (spend : ManaSpend)
+    (pool : ManaPool) (units : Array ManaUnit)
+    (hunits : ∀ u ∈ units, (u.spendPriorityTier spend).isSome = true)
+    (p' : ManaPool) (units' : Array ManaUnit)
+    (h : payAnyNonGenericPass rem spend pool units = some (p', units')) :
+    p'.total + units'.size = pool.total + units.size ∧
+    ∀ u ∈ units', (u.spendPriorityTier spend).isSome = true := by
+  induction rem generalizing pool units with
+  | zero =>
+    cases h
+    exact ⟨rfl, hunits⟩
+  | succ rem' ih =>
+    unfold payAnyNonGenericPass at h
     cases hsp : pool.spendAnyUnit? spend with
     | none => rw [hsp] at h; cases h
     | some res =>
@@ -685,8 +733,14 @@ private theorem payUnitsWithAnyColor?_conservation (p : ManaPool) (cost : ManaCo
     have h1 := payColorlessPass_conservation cost.symbols 0 spend p #[]
       (fun _ hm => by simp at hm) pool1 units1 hc
     simp only [Array.size_empty, Nat.add_zero] at h1
-    have h2 := payGenericPass_conservation _ spend pool1 units1 h1.2 p' units h
-    exact ⟨by omega, h2.2⟩
+    cases hng : payAnyNonGenericPass (anyColorNonGenericNonColorlessCount cost) spend pool1 units1 with
+    | none => rw [hng] at h; cases h
+    | some r2 =>
+      rcases r2 with ⟨pool2, units2⟩
+      rw [hng] at h; dsimp only at h
+      have h2 := payAnyNonGenericPass_conservation _ spend pool1 units1 h1.2 pool2 units2 hng
+      have h3 := payGenericPass_conservation _ spend pool2 units2 h2.2 p' units h
+      exact ⟨by omega, h3.2⟩
 
 private theorem payUnitsWithWild?_conservation (p : ManaPool) (cost : ManaCost)
     (spend : ManaSpend) (p' : ManaPool) (units : Array ManaUnit)
@@ -1137,18 +1191,32 @@ theorem coveredMana_le_manaValue (p : ManaPool) (cost : ManaCost) (spend : ManaS
       split
       · refine Nat.le_trans (Nat.add_le_add_left (Nat.min_le_right _ _) _) ?_
         omega
-      · apply solveTwobridsCover_le
-        · rw [← Array.foldl_toList,
-            list_foldl_congr (fun acc (x : Color × Color × Nat) => acc + x.2.2) hybrids.toList 0
-              (fun acc x => by rcases x with ⟨_, _, k⟩; rfl),
-            foldl_add_eq_listSum, Nat.zero_add]
-          exact Nat.le_refl _
-        · omega
-        · rw [← Array.foldl_toList,
-            list_foldl_congr (fun acc (x : Color × Color × Nat) => acc + x.2.2) hybrids.toList 0
-              (fun acc x => by rcases x with ⟨_, _, k⟩; rfl),
-            foldl_add_eq_listSum, Nat.zero_add]
-          omega
+      · split
+        · apply solveTwobridsCover_le
+          · rw [← Array.foldl_toList,
+              list_foldl_congr (fun acc (x : Color × Color × Nat) => acc + x.2.2) hybrids.toList 0
+                (fun acc x => by rcases x with ⟨_, _, k⟩; rfl),
+              foldl_add_eq_listSum, Nat.zero_add]
+            exact Nat.le_refl _
+          · omega
+          · rw [← Array.foldl_toList,
+              list_foldl_congr (fun acc (x : Color × Color × Nat) => acc + x.2.2) hybrids.toList 0
+                (fun acc x => by rcases x with ⟨_, _, k⟩; rfl),
+              foldl_add_eq_listSum, Nat.zero_add]
+            omega
+        · refine Nat.le_trans (Nat.min_le_left _ _) ?_
+          apply solveTwobridsCover_le
+          · rw [← Array.foldl_toList,
+              list_foldl_congr (fun acc (x : Color × Color × Nat) => acc + x.2.2) hybrids.toList 0
+                (fun acc x => by rcases x with ⟨_, _, k⟩; rfl),
+              foldl_add_eq_listSum, Nat.zero_add]
+            exact Nat.le_refl _
+          · omega
+          · rw [← Array.foldl_toList,
+              list_foldl_congr (fun acc (x : Color × Color × Nat) => acc + x.2.2) hybrids.toList 0
+                (fun acc x => by rcases x with ⟨_, _, k⟩; rfl),
+              foldl_add_eq_listSum, Nat.zero_add]
+            omega
 
 end ManaPool
 

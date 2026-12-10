@@ -618,7 +618,7 @@ private def inOppLibExileWatcher : CardDef :=
   (inCullingDrone.withKeyword Keyword.ingest).keywords == #[Keyword.devoid, Keyword.ingest, Keyword.ingest] &&
   Keyword.ingest.matchesTag (.simple (.mechanic .ingest)) &&
   !Keyword.ingest.matchesTag (.simple .flying) &&
-  Keyword.ingest.displayOrder == 58 &&
+  Keyword.ingest.displayOrder == 59 &&
   Keyword.ingest.displayOrder < (KeywordAbility.ward (CostSpec.ofGeneric 1)).displayOrder &&
   -- Pure CR 702.115a expansion check
   (let exp := KeywordAbility.expand Keyword.ingest

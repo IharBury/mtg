@@ -43,6 +43,16 @@ open Mtg.Engine.OracleNorm
           return some (.life (.gain .you v), true, ctx)
     return none
   | "exchange" =>
+    if let some rest := sl.dropPrefixLow? "exchange " then
+      if let some (lifePart, toughPart) := splitFirstUnquotedCI? rest " life total with " then
+        if let some objStr := (dropSuffixCI? toughPart "'s toughness").orElse (fun _ => dropSuffixCI? toughPart " toughness") then
+          match parsePossessivePlayerWithCtx ctx lifePart with
+          | some (who, ctx1) =>
+            match parseObjWithCtx ctx1 objStr with
+            | some (obj, ctx2) =>
+              return some (.life (.exchangeWithToughness who obj), false, ctx2)
+            | none => pure ()
+          | none => pure ()
     if let some rest := sl.dropPrefixLow? "exchange control of " then
       let (exCore, dur?) := peelTrailingDuration rest (some ctx)
       if let some (aStr, bStr) := splitFirstUnquotedCI? exCore " and " then
@@ -207,6 +217,12 @@ open Mtg.Engine.OracleNorm
     if let some res := hooks.parseAtomic ctx ("sacrifice " ++ rest) then return some res
   if let some rest := sl.dropPrefixLow? "you draw " then
     let rSl := LowerSlice.of rest
+    if let some eqPart := rSl.dropPrefixLow? "cards and lose life equal to " then
+      if let some v := parseValueWithCtx ctx eqPart then
+        return some (.seq #[.player (.drawCards .you v), .life (.lose .you v)], true, ctx)
+    if let some eqPart := rSl.dropPrefixLow? "cards and gain life equal to " then
+      if let some v := parseValueWithCtx ctx eqPart then
+        return some (.seq #[.player (.drawCards .you v), .life (.gain .you v)], true, ctx)
     for (sep, isGain) in #[
         (" cards and gain ", true), (" card and gain ", true),
         (" cards and lose ", false), (" card and lose ", false)

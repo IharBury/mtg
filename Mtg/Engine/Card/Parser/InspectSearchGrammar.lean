@@ -1,4 +1,5 @@
 import Mtg.Engine.Card.Parser.SearchLibraryGrammar
+import Mtg.Engine.Card.Parser.RefObjValue
 
 /-!
 # Stage-4b-ii Library Inspection & Search Grammar (CR 701.23)
@@ -151,7 +152,7 @@ private structure InspectSourceParse where
     | none => (r0, none)
   let (rNoWhere, topWhereX?) : String × Option ValueExpr :=
     match pSplitFirstCI? r ", where x is " with
-    | some (a, b) => (a, parseValueExpr b)
+    | some (a, b) => (a, parseValueWithCtx ctx b)
     | none => (r, none)
   if let some (cntPart, libPart) := (pSplitFirstCI? rNoWhere " cards of ").orElse
       (fun _ => pSplitFirstCI? rNoWhere " card of ") then
@@ -222,7 +223,7 @@ private structure InspectSourceParse where
     | none => (untilPart0, none)
   let (untilPart2, whereXVal?) : String × Option ValueExpr :=
     match pSplitFirstCI? untilPart1 ", where x is " with
-    | some (a, b) => (a, parseValueExpr b)
+    | some (a, b) => (a, parseValueWithCtx c1 b)
     | none => (untilPart1, none)
   let untilPart := (pDropSuffixCI? untilPart2 " this way").getD untilPart2
   if exileWhile then
@@ -255,18 +256,48 @@ private structure InspectSourceParse where
         | some v => (v, String.intercalate " " (ws.extract 1 ws.size).toList)
         | none => (.const 1, uCore)
       else (.const 1, uCore)
-  let mCnt :=
+  let mCnt0Resolved :=
     match whereXVal?, mCnt0 with
     | some wv, .chosenX => wv
     | _, v => v
-  let rawPred :=
-    if predStr.isEmpty then .anyObject
-    else if (pLower predStr).endsWith "card" || (pLower predStr).endsWith "cards" then
-      (parseNounPhrase predStr).map (·.filter.pred) |>.getD .anyObject
-    else
-      (parseNounPhrase (predStr ++ " card")).map (·.filter.pred)
-        |>.orElse (fun _ => (parseNounPhrase predStr).map (·.filter.pred))
-        |>.getD .anyObject
+  let sharesSacPred? : Option ObjectPred :=
+    match pSplitFirstCI? predStr " that shares a creature type with " with
+    | some (headStr, refStr) =>
+      let rLow := pLower refStr
+      if rLow == "the sacrificed creature" || rLow == "that creature" || rLow == "it" then
+        let refObj : ObjectExpr :=
+          match c1.lastActionVar? with
+          | some v => .stepObjects v
+          | none => .triggerSubject
+        let headPred : ObjectPred :=
+          let hClean := pClean headStr
+          if pLower hClean == "creature" || pLower hClean == "creature card" then .hasType .creature
+          else (parseNounPhrase hClean).map (·.filter.pred) |>.getD (.hasType .creature)
+        some (.all #[headPred, .shares .creatureType refObj])
+      else none
+    | none => none
+  let rawPred0 :=
+    match sharesSacPred? with
+    | some sp => sp
+    | none =>
+      if predStr.isEmpty then .anyObject
+      else if (pLower predStr).endsWith "card" || (pLower predStr).endsWith "cards" then
+        (parseNounPhrase predStr).map (·.filter.pred) |>.getD .anyObject
+      else
+        (parseNounPhrase (predStr ++ " card")).map (·.filter.pred)
+          |>.orElse (fun _ => (parseNounPhrase predStr).map (·.filter.pred))
+          |>.getD .anyObject
+  let (rawPred, mCnt) : ObjectPred × ValueExpr :=
+    match c1.lastActionVar? with
+    | some v =>
+      let pLow := pLower predStr
+      if pLow.contains "of the chosen type" || pLow.contains "of that type" then
+        let subTr : ExprTransform := {
+          onSubtypeRef := fun | .chosenOnSource => .fromStep v | sr => sr
+        }
+        (subTr.mapObjectPred rawPred0, subTr.mapValueExpr mCnt0Resolved)
+      else (rawPred0, mCnt0Resolved)
+    | none => (rawPred0, mCnt0Resolved)
   return some {
     source := .revealUntil who (stripCardKindPred rawPred) mCnt exileWhile
     ctx := { c1 with lastPlayer? := some who }
@@ -427,6 +458,7 @@ private def adjustInspectDest (byRevealer : Bool) (destRaw : String) (d : DestZo
     (pDropPrefixCI? s "put all of them ").orElse fun _ =>
     (pDropPrefixCI? s "put all revealed cards ").orElse fun _ =>
     (pDropPrefixCI? s "put that card ").orElse fun _ =>
+    (pDropPrefixCI? s "put those cards ").orElse fun _ =>
     (pDropPrefixCI? s "put those creature cards ").orElse fun _ =>
     (pDropPrefixCI? s "put those land cards ").orElse fun _ =>
     (match pDropPrefixCI? s "put all " with

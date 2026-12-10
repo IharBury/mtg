@@ -546,6 +546,8 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       let hostS :=
         if includePlayers && subj == .anyObject then "a permanent or player"
         else if includePlayers then s!"{subjPhrase ctx subj} or player"
+        else if grouping == .oncePerBatch && subj != .sameAs .this && subj != .anyObject then
+          s!"one or more {toOracleStr subj { ctx with plural := true, capitalize := false }}"
         else subjPhrase ctx subj
       match putter? with
       | some w =>

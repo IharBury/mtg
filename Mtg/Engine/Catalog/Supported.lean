@@ -21,6 +21,7 @@ import Mtg.Engine.Catalog.TeenageMutantNinjaTurtles
 import Mtg.Engine.Catalog.TeenageMutantNinjaTurtlesCommander
 import Mtg.Engine.Catalog.TeenageMutantNinjaTurtlesSourceMaterial
 import Mtg.Engine.Catalog.LorwynEclipsed
+import Mtg.Engine.Catalog.LorwynEclipsedCommander
 
 /-!
 # Supported catalog
@@ -60,5 +61,6 @@ open Catalog
     ++ Catalog.teenageMutantNinjaTurtlesCommanderCards
     ++ Catalog.teenageMutantNinjaTurtlesSourceMaterialCards
     ++ Catalog.lorwynEclipsedCards
+    ++ Catalog.lorwynEclipsedCommanderCards
 
 end Mtg.Engine

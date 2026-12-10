@@ -1279,7 +1279,7 @@ namespace Game
             (g, pushFrame (.repeatPayLifeTokensRound spec order (idx + 1) paidThisRound totals cause none))
           else
             let maxLife : Nat :=
-              if g.lifeLocked p || g.lifeCantChange p then 0
+              if g.playerCantLoseLife p then 0
               else
                 let life := ((g.findPlayer? p).map (·.life)).getD 0
                 if life > 0 then life.toNat else 0
@@ -1684,7 +1684,14 @@ namespace Game
         let id : EffectId := ⟨max 1 g.nextEffectId⟩
         (g.change (.nextEffectId (id.raw + 1)), { ctx with oneShotEffectId := id })
       else (g, { ctx with oneShotEffectId := ⟨0⟩ })
-    (g, { ctx, queue := #[body], pc := 0, stack })
+    -- CR 603.12: A reflexive "When you do, ..." trigger directly following a bound action
+    -- triggers only if that action actually happened (`outcome.succeeded`).
+    let skipFailedRefl : Bool :=
+      !outcome.succeeded && match body with | .queueReflexiveTrigger _ => true | _ => false
+    if skipFailedRefl then
+      (g, { ctx, queue, pc, stack })
+    else
+      (g, { ctx, queue := #[body], pc := 0, stack })
   | .ifStepSucceeded startEventIdx stepEffectId onTrue onFalse bindVar? =>
     let outcome := g.summarizeStepOutcome startEventIdx stepEffectId none
     let (g, ctx) :=

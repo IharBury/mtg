@@ -66,9 +66,20 @@ partial def parsePlayerWithCtx (ctx : DiscourseCtx) (raw : String) : Option (Pla
   if l.isEmpty then return none
   if l == "you" || l == "your" then return some (.you, ctx)
   if l == "each opponent" || l == "each opponent's" || l == "your opponents" || l == "opponents" ||
-      l == "each of your opponents" || l == "each of your opponents'" ||
-      l == "each other player" || l == "each other player's" then
+      l == "each of your opponents" || l == "each of your opponents'" then
     return some (.opponents, ctx)
+  if l == "each other player" || l == "each other player's" then
+    match ctx.lastPlayer? with
+    | some lp =>
+      if lp != .you then return some (.matching .anyPlayer (.not (.matchesExpr lp)), ctx)
+      else return some (.opponents, ctx)
+    | none => return some (.opponents, ctx)
+  if let some restWho := (sl.dropPrefixLow? "each player who ").orElse
+      (fun _ => sl.dropPrefixLow? "each opponent who ") then
+    let rel : PlayerRelation := if sl.startsWithLow "each opponent who " then .opponent else .anyPlayer
+    if let some ctrlRest := dropPrefixCI? restWho "controls " then
+      if let some np := parseNounPhrase ctrlRest then
+        return some (.matching rel (.controls np.filter (.const 1)), ctx)
   if l == "each other opponent" || l == "each other opponent's" then
     let excl := ctx.triggerPlayerRole?.getD (.triggerPlayer .damagedPlayer)
     return some (.matching .opponent (.not (.matchesExpr excl)), ctx)
@@ -379,6 +390,7 @@ private def remapZoneSetTarget0 (idx : Nat) (zs : ZoneSetSpec) : ZoneSetSpec :=
       let chosenTypeBase? : Option String :=
         (sl.dropSuffixLow? " of that type").orElse fun _ =>
         (sl.dropSuffixLow? " of the chosen type").orElse fun _ =>
+        ((sl.splitFirstLow? " of that type ").map fun (a, b) => a ++ " " ++ b).orElse fun _ =>
         (sl.splitFirstLow? " of the chosen type ").map fun (a, b) => a ++ " " ++ b
       if let some preType := chosenTypeBase? then
         if let some np := parseNounPhrase preType then
@@ -401,13 +413,19 @@ private def remapZoneSetTarget0 (idx : Nat) (zs : ZoneSetSpec) : ZoneSetSpec :=
   -- Target phrase (`"target ..."`, `"up to N target ..."`, `"another target ..."`, `"a second target ..."`, `"any number of target ..."`, `"each of one or two target ..."`)
   if l.contains "target " || sl.endsWithLow " targets" then
     let sNoEach := (sl.dropPrefixLow? "each of ").getD s
-    let (isSecond, slotStr) :=
+    let (isSecond, isThird, slotStr) :=
       match dropPrefixCI? sNoEach "a second " with
-      | some r => (true, r)
+      | some r => (true, false, r)
       | none =>
         match dropPrefixCI? sNoEach "second " with
-        | some r => (true, r)
-        | none => (false, sNoEach)
+        | some r => (true, false, r)
+        | none =>
+          match dropPrefixCI? sNoEach "a third " with
+          | some r => (false, true, r)
+          | none =>
+            match dropPrefixCI? sNoEach "third " with
+            | some r => (false, true, r)
+            | none => (false, false, sNoEach)
     if let some slot0 := parseTargetSlot slotStr then
       let prevIsObjectSlot : Bool :=
         match ctx.slots.back? with
@@ -428,7 +446,11 @@ private def remapZoneSetTarget0 (idx : Nat) (zs : ZoneSetSpec) : ZoneSetSpec :=
         else (slot0, false)
       let (idx, ctx1) := ctx.pushTargetSlot slot
       let ctx2 :=
-        if (isSecond || otherDistinct) && idx > 0 then
+        if isThird && idx >= 2 then
+          { ctx1 with crossConstraints :=
+              ctx1.crossConstraints.push { slots := #[idx - 2, idx], relation := .distinct }
+                |>.push { slots := #[idx - 1, idx], relation := .distinct } }
+        else if (isSecond || otherDistinct) && idx > 0 then
           { ctx1 with crossConstraints := ctx1.crossConstraints.push { slots := #[idx - 1, idx], relation := .distinct } }
         else ctx1
       let expr : ObjectExpr :=

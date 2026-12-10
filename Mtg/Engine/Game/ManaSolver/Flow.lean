@@ -526,6 +526,120 @@ theorem prepareSourcesValid_valid (g : Game) (raw : Array (GameObject × Array M
   rcases hs with ⟨⟨src, types⟩, _, hprep⟩
   exact g.prepareManaSource_valid src types cost spend prop? needSingleTapResolution s hprep
 
+/-- Reduce the non-generic symbols of `cost` using a pool of `.cantPayGeneric` mana
+units (`Jegantha, the Wellspring`). Returns all minimal residual `ManaCost`s that
+must be paid by generic-capable mana. -/
+private def reduceCostByNonGenPoolAux (spend : ManaSpend) :
+    List ManaSymbol → ManaPool → Array ManaSymbol → Array ManaCost
+  | [], _, acc => #[{ symbols := acc }]
+  | sym :: rest, cPool, acc =>
+    match sym with
+    | .generic _ | .x =>
+      reduceCostByNonGenPoolAux spend rest cPool (acc.push sym)
+    | .colored c | .phyrexian c =>
+      match cPool.spendOneUnit? (.colored c) spend with
+      | some (p', _) => reduceCostByNonGenPoolAux spend rest p' acc
+      | none =>
+        if spend.spendAsAnyColor then
+          match cPool.spendAnyUnit? spend with
+          | some (p', _) => reduceCostByNonGenPoolAux spend rest p' acc
+          | none => reduceCostByNonGenPoolAux spend rest cPool (acc.push sym)
+        else
+          let wildColors := Color.all.filter spend.spendColorAsAny.contains
+          match wildColors.findSome? fun wc => cPool.spendOneUnit? (.colored wc) spend with
+          | some (p', _) => reduceCostByNonGenPoolAux spend rest p' acc
+          | none => reduceCostByNonGenPoolAux spend rest cPool (acc.push sym)
+    | .colorless =>
+      match cPool.spendOneUnit? .colorless spend with
+      | some (p', _) => reduceCostByNonGenPoolAux spend rest p' acc
+      | none => reduceCostByNonGenPoolAux spend rest cPool (acc.push sym)
+    | .hybrid a b =>
+      let tryA := (cPool.spendOneUnit? (.colored a) spend).map Prod.fst
+      let tryB := (cPool.spendOneUnit? (.colored b) spend).map Prod.fst
+      match tryA, tryB with
+      | some pA, some pB =>
+        let rA := reduceCostByNonGenPoolAux spend rest pA acc
+        let rB := reduceCostByNonGenPoolAux spend rest pB acc
+        rB.foldl (fun out mc => if out.contains mc then out else out.push mc) rA
+      | some pA, none => reduceCostByNonGenPoolAux spend rest pA acc
+      | none, some pB => reduceCostByNonGenPoolAux spend rest pB acc
+      | none, none =>
+        if spend.spendAsAnyColor then
+          match cPool.spendAnyUnit? spend with
+          | some (p', _) => reduceCostByNonGenPoolAux spend rest p' acc
+          | none => reduceCostByNonGenPoolAux spend rest cPool (acc.push sym)
+        else reduceCostByNonGenPoolAux spend rest cPool (acc.push sym)
+    | .twobrid c =>
+      match cPool.spendOneUnit? (.colored c) spend with
+      | some (p', _) => reduceCostByNonGenPoolAux spend rest p' acc
+      | none =>
+        if spend.spendAsAnyColor then
+          match cPool.spendAnyUnit? spend with
+          | some (p', _) => reduceCostByNonGenPoolAux spend rest p' acc
+          | none => reduceCostByNonGenPoolAux spend rest cPool (acc.push sym)
+        else reduceCostByNonGenPoolAux spend rest cPool (acc.push sym)
+
+def reduceCostByNonGenPool (cPool : ManaPool) (cost : ManaCost) (spend : ManaSpend) :
+    Array ManaCost :=
+  if cPool.units.isEmpty then #[cost]
+  else
+    -- Order fixed symbols before hybrids/twobrids so deterministic colored/colorless
+    -- demands are greedily covered by `cPool` before branching on hybrids.
+    let fixed := cost.symbols.filter fun
+      | .colored _ | .phyrexian _ | .colorless => true | _ => false
+    let flex := cost.symbols.filter fun
+      | .hybrid _ _ | .twobrid _ => true | _ => false
+    let gen := cost.symbols.filter fun
+      | .generic _ | .x => true | _ => false
+    reduceCostByNonGenPoolAux spend (fixed ++ flex ++ gen).toList cPool #[]
+
+def poolHasCantPayGeneric (pool : ManaPool) : Bool :=
+  pool.units.any (·.restriction == some .cantPayGeneric)
+
+def preparedHasCantPayGeneric (prepared : Array PreparedManaSource) : Bool :=
+  prepared.any fun ps => ps.choices.any (·.restriction == some .cantPayGeneric)
+
+def costNeedsGenericGuard (pc : ParsedManaCost) : Bool :=
+  pc.genericNeed > 0 || !pc.twobrids.isEmpty
+
+/-- Enumerate subsets of `.cantPayGeneric` prepared sources (almost always 0 or 1,
+e.g. `Jegantha, the Wellspring`) paired with the extra non-generic mana pool they add. -/
+def nonGenSourceSubsets (cSources : Array (GameObject × TapManaChoice)) :
+    Array (ManaPool × Array (GameObject × TapManaChoice)) :=
+  let capped := cSources.extract 0 6
+  capped.foldl (fun acc (obj, ch) =>
+    acc ++ acc.map fun (p, chosen) =>
+      let p' : ManaPool :=
+        { units := p.units ++ ch.baseAdded.map fun m => { mana := m, restriction := ch.restriction } }
+      (p', chosen.push (obj, ch)))
+    #[(ManaPool.empty, #[])]
+
+/-- Whether `pool` plus `rawSources` can pay `cost` when `.cantPayGeneric` mana
+is present and `cost` has generic or twobrid symbols (`Jegantha, the Wellspring`). -/
+def canPayWithCantPayGeneric (g : Game) (pool : ManaPool)
+    (rawSources : Array (GameObject × Array ManaType))
+    (cost : ManaCost) (spend : ManaSpend) (prop? : Option ProposedSpell) : Bool :=
+  let genPool : ManaPool := { units := pool.units.filter (·.restriction != some .cantPayGeneric) }
+  let cPool0 : ManaPool := { units := pool.units.filter (·.restriction == some .cantPayGeneric) }
+  let allPrepared := prepareSourcesValid g rawSources cost spend prop? false
+  let cSources : Array (GameObject × TapManaChoice) :=
+    allPrepared.filterMap fun ps =>
+      (ps.choices.find? (·.restriction == some .cantPayGeneric)).map (ps.obj, ·)
+  let cObjIds := cSources.map (·.1.id)
+  let genRaw := rawSources.filter fun (o, _) => !cObjIds.contains o.id
+  let genPrepared := prepareSourcesValid g genRaw cost spend prop? false
+  have hgenPrepared : ∀ s ∈ genPrepared, s.Valid :=
+    prepareSourcesValid_valid g genRaw cost spend prop? false
+  let genPoolVec := genPool.spendableVec spend
+  have hgenPoolVec : genPoolVec.Valid := genPool.spendableVec_valid spend
+  (nonGenSourceSubsets cSources).any fun (extraC, _) =>
+    let totalC : ManaPool := { units := cPool0.units ++ extraC.units }
+    (reduceCostByNonGenPool totalC cost spend).any fun remCost =>
+      let remPc := parseManaCost remCost spend
+      genPool.canPay remCost spend ||
+        canPayPrepared genPoolVec hgenPoolVec genPrepared hgenPrepared remPc
+          (parseManaCost_valid remCost spend)
+
 /-- Whether some assignment of tap choices (including mixed-color
 `ManaOutput.combination` tuples) from `sources` pays `cost`. -/
 def canPayFromSources (g : Game) (pool : ManaPool) (cost : ManaCost)
@@ -534,11 +648,15 @@ def canPayFromSources (g : Game) (pool : ManaPool) (cost : ManaCost)
   if pool.canPay cost spend then true
   else
     let pc := parseManaCost cost spend
-    let poolVec := pool.spendableVec spend
-    let prepared := prepareSourcesValid g sources.toArray cost spend prop? false
-    canPayPrepared poolVec (pool.spendableVec_valid spend)
-      prepared (prepareSourcesValid_valid g sources.toArray cost spend prop? false)
-      pc (parseManaCost_valid cost spend)
+    let rawArr := sources.toArray
+    let prepared := prepareSourcesValid g rawArr cost spend prop? false
+    if costNeedsGenericGuard pc && (poolHasCantPayGeneric pool || preparedHasCantPayGeneric prepared) then
+      g.canPayWithCantPayGeneric pool rawArr cost spend prop?
+    else
+      let poolVec := pool.spendableVec spend
+      canPayPrepared poolVec (pool.spendableVec_valid spend)
+        prepared (prepareSourcesValid_valid g rawArr cost spend prop? false)
+        pc (parseManaCost_valid cost spend)
 
 /-- Whether `p` can pay `cost` for spell `spellObj` from their current mana pool
 plus plain tap mana sources (including multi-color `ManaOutput.combination`
@@ -597,7 +715,7 @@ def canPayAbilityCostFromSources (g : Game) (p : PlayerId) (o : GameObject)
     g.withSpendAsAnyColor p
       (if isTurnFaceUp then {}
        else
-         let abSp := ManaSpend.forAbility (g.types o) (g.supertypes o) (g.subtypes o) (equip := ab.isEquip) (powerUp := ab.isPowerUp)
+         let abSp := ManaSpend.forAbility (g.types o) (g.supertypes o) (g.subtypes o) (equip := ab.isEquip) (powerUp := ab.isPowerUp) (sourceOnBattlefield := o.isOnBattlefield)
          { abSp with costContainsX := ab.cost.mana.containsX || cost.containsX })
       (forSource? := if isTurnFaceUp then none else some o.id)
   let sources :=
@@ -718,12 +836,17 @@ def maxAffordableXFrom (g : Game) (pool : ManaPool)
   let maxPossibleMana : Nat :=
     prepared.foldl (fun acc s => acc + s.maxSpendable) (manaVecTotal poolVec hpoolVec)
   let probeCap : Nat := maxPossibleMana + 4096
+  let hasNonGen := poolHasCantPayGeneric pool || preparedHasCantPayGeneric prepared
   let canPayAt (x : Nat) : Bool :=
     let cx := costAt x
     let pc := parseManaCost cx effSpend
     pc.minUnits ≤ maxPossibleMana &&
-      (pool.canPay cx effSpend || canPayPrepared poolVec hpoolVec prepared hprepared pc
-        (parseManaCost_valid cx effSpend))
+      (pool.canPay cx effSpend ||
+        if hasNonGen && costNeedsGenericGuard pc then
+          g.canPayWithCantPayGeneric pool rawSources cx effSpend prop?
+        else
+          canPayPrepared poolVec hpoolVec prepared hprepared pc
+            (parseManaCost_valid cx effSpend))
   if (costForX?.isNone && !cost.containsX) ||
       minManaUnitsForCost (costAt probeCap) ≤ minManaUnitsForCost c0 then
     0

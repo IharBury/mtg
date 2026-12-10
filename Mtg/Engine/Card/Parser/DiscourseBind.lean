@@ -546,6 +546,11 @@ private def normalizeBoundVarsAux (fuel depth : Nat) (env : List (VarId × VarId
           let v' : VarId := ⟨depth⟩
           let body' := normalizeBoundVarsAux fuel' (depth + 1) ((v, v') :: env) body
           some (.forEach iter' v' body')
+        | .repeatWhile cond v step optional =>
+          let step' := normalizeBoundVarsAux fuel' depth env step
+          let v' : VarId := ⟨depth⟩
+          let cond' := (envAstTransform ((v, v') :: env)).expr.mapCondition cond
+          some (.repeatWhile cond' v' step' optional)
         | .optional w cost? y n m =>
           let w' := trEnv.expr.mapPlayerExpr w
           match cost? with

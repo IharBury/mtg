@@ -318,12 +318,17 @@ theorem maxAffordableXFrom_post (g : Game) (pool : ManaPool)
     let maxPossibleMana : Nat :=
       prepared.foldl (fun acc s => acc + s.maxSpendable) (manaVecTotal poolVec hpoolVec)
     let probeCap : Nat := maxPossibleMana + 4096
+    let hasNonGen := poolHasCantPayGeneric pool || preparedHasCantPayGeneric prepared
     let canPayAt (x : Nat) : Bool :=
       let cx := costAt x
       let pc := parseManaCost cx effSpend
       pc.minUnits ≤ maxPossibleMana &&
-        (pool.canPay cx effSpend || canPayPrepared poolVec hpoolVec prepared hprepared pc
-          (parseManaCost_valid cx effSpend))
+        (pool.canPay cx effSpend ||
+          if hasNonGen && costNeedsGenericGuard pc then
+            g.canPayWithCantPayGeneric pool rawSources cx effSpend prop?
+          else
+            canPayPrepared poolVec hpoolVec prepared hprepared pc
+              (parseManaCost_valid cx effSpend))
     let x := maxAffordableXFrom g pool rawSources cost effSpend costForX? prop?
     x ≤ probeCap ∧
     (x > 0 → canPayAt x = true) ∧
@@ -344,12 +349,17 @@ theorem maxAffordableXFrom_post (g : Game) (pool : ManaPool)
   let maxPossibleMana : Nat :=
     prepared.foldl (fun acc s => acc + s.maxSpendable) (manaVecTotal poolVec hpoolVec)
   let probeCap : Nat := maxPossibleMana + 4096
+  let hasNonGen := poolHasCantPayGeneric pool || preparedHasCantPayGeneric prepared
   let canPayAt (x : Nat) : Bool :=
     let cx := costAt x
     let pc := parseManaCost cx effSpend
     pc.minUnits ≤ maxPossibleMana &&
-      (pool.canPay cx effSpend || canPayPrepared poolVec hpoolVec prepared hprepared pc
-        (parseManaCost_valid cx effSpend))
+      (pool.canPay cx effSpend ||
+        if hasNonGen && costNeedsGenericGuard pc then
+          g.canPayWithCantPayGeneric pool rawSources cx effSpend prop?
+        else
+          canPayPrepared poolVec hpoolVec prepared hprepared pc
+            (parseManaCost_valid cx effSpend))
   let guard : Bool :=
     (costForX?.isNone && !cost.containsX) ||
       minManaUnitsForCost (costAt probeCap) ≤ minManaUnitsForCost c0
@@ -397,12 +407,17 @@ theorem maxAffordableX_post (g : Game) (p : PlayerId) (cost : ManaCost)
     let maxPossibleMana : Nat :=
       prepared.foldl (fun acc s => acc + s.maxSpendable) (manaVecTotal poolVec hpoolVec)
     let probeCap : Nat := maxPossibleMana + 4096
+    let hasNonGen := poolHasCantPayGeneric pool || preparedHasCantPayGeneric prepared
     let canPayAt (x : Nat) : Bool :=
       let cx := costAt x
       let pc := parseManaCost cx effSpend
       pc.minUnits ≤ maxPossibleMana &&
-        (pool.canPay cx effSpend || canPayPrepared poolVec hpoolVec prepared hprepared pc
-          (parseManaCost_valid cx effSpend))
+        (pool.canPay cx effSpend ||
+          if hasNonGen && costNeedsGenericGuard pc then
+            g.canPayWithCantPayGeneric pool rawSources cx effSpend prop?
+          else
+            canPayPrepared poolVec hpoolVec prepared hprepared pc
+              (parseManaCost_valid cx effSpend))
     let x := g.maxAffordableX p cost spend exclude excludeIds costForX? prop?
     x ≤ probeCap ∧
     (x > 0 → canPayAt x = true) ∧

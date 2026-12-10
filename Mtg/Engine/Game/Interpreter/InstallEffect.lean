@@ -437,6 +437,14 @@ termination_by p => sizeOf p
         let r : PlayerRule := match dur with | .untilEndOfTurn => .lifeLocked | _ => .lifeCantChange
         (g.createEffect (.playerRule p r dur) (cause := some cause)).logMsg
           s!"{g.playerName p}'s life total can't change") g
+    | .cantGainLife who =>
+      (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+        (g.createEffect (.playerRule p .cantGainLife dur) (cause := some cause)).logMsg
+          s!"{g.playerName p} can't gain life") g
+    | .cantLoseLife who =>
+      (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+        (g.createEffect (.playerRule p .cantLoseLife dur) (cause := some cause)).logMsg
+          s!"{g.playerName p} can't lose life") g
     | .protectionFrom who q =>
       let resolvedQ := resolveFromStepProtectionQuality env q
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>

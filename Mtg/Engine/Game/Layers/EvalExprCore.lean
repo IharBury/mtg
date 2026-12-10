@@ -707,9 +707,14 @@ private def viewBlockingAnyIn (v : ObjectView) (atkIds : Array ObjectId) : Bool 
     | some oid => GameEvent.wasCast st.events oid (viewIsCopy st v)
     | none => false
   | .castFrom zk =>
-    match v.id? with
-    | some oid => objectCastFrom st.events oid zk (viewIsCopy st v)
-    | none => false
+    match v with
+    | .live o =>
+      if o.zone != .stack && o.zone != .battlefield then o.zone.kind == zk
+      else objectCastFrom st.events o.id zk (viewIsCopy st v)
+    | .lki eo =>
+      match eo.id with
+      | some oid => objectCastFrom st.events oid zk (viewIsCopy st v)
+      | none => false
   | .chosenAnchorIs anchor =>
     viewChosenAnchor? v == some anchor
   | _ => false
@@ -1091,6 +1096,7 @@ private def evalDiffViews (lhs rhs : Array ObjectView) : Array ObjectView :=
       | .oddCount => Int.ofNat out.oddCount
       | .evenCount => Int.ofNat out.evenCount
       | .headsCount => Int.ofNat out.headsCount
+      | .clashWon => if out.clashWon then 1 else 0
       | .distinctPlayersAffected => Int.ofNat out.players.size
       | .powerDiff =>
         let st := boardState g env

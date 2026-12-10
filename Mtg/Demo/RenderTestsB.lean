@@ -1095,4 +1095,30 @@ def freeCloudAfterDeath : Game :=
       (.payProposalCost ⟨1⟩ (.beholdQuality .jace true))))
   mentions (header gBeholdHdr) "behold a Jace"
 
+-- CR 702.143a: Face-down foretold exile visibility keys off `foretoldBy`, not `owner`.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let p1 : PlayerId := ⟨1⟩
+  let ftDef : CardDef :=
+    { name := "Secret Foretold Spell"
+      manaCost := ManaCost.ofGeneric 4
+      types := #[.sorcery]
+      keywords := #[.foretell (CostSpec.ofGeneric 2)] }
+  let g0 := addToHand afterDraw ftDef p0
+  let card := handCardNamed g0 p0 "Secret Foretold Spell"
+  let g1 : Game := { g0 with objects := g0.objects.map fun o =>
+    if o.id == card.id then { o with owner := p1 } else o }
+  let g1 := g1.record (GameEvent.manaAdded g1.turnNumber p0 (Array.replicate 2 { mana := .colorless }))
+  let g2 := mustApply g1 p0 (.foretell card.id)
+  let snapP0 := snapshot g2 (viewer := some p0)
+  let snapP1 := snapshot g2 (viewer := some p1)
+  let zoneP0 := zoneBlock g2 .exile (viewer := some p0)
+  let zoneP1 := zoneBlock g2 .exile (viewer := some p1)
+  mentions snapP0 "Secret Foretold Spell" &&
+    !mentions snapP1 "Secret Foretold Spell" &&
+    mentions snapP1 "face-down exiled card" &&
+    mentions zoneP0 "Secret Foretold Spell" &&
+    !mentions zoneP1 "Secret Foretold Spell" &&
+    mentions zoneP1 "face-down exiled card"
+
 end Mtg.Demo.RenderTestsB

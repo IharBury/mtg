@@ -16,7 +16,7 @@ namespace Mtg.Engine.SosRulingTests
 
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 4401
+#guard uniqueOracleRulingCount == 4586
 #guard uniqueSosOracleRulingCount == 235
 #guard uniqueSosOracleRulings.all (fun r => (sosRuling r.id).id == r.id)
 #guard uniqueSosOracleRulings.all (fun r => r.sets.any (· == "sos"))

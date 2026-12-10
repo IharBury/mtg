@@ -85,6 +85,35 @@ inductive ProtectionQuality where
   | opponents
 deriving Inhabited, BEq, HasTextChange
 
+/-- Starting-deck requirement for `KeywordAbility.companion` (CR 702.139a). -/
+inductive CompanionRequirement where
+  /-- Jegantha, the Wellspring: No card in your starting deck has more than one of the same
+  mana symbol in its mana cost. -/
+  | noDuplicateManaSymbols
+deriving DecidableEq, Inhabited, BEq
+
+namespace CompanionRequirement
+
+def oracleText : CompanionRequirement → String
+  | .noDuplicateManaSymbols =>
+    "No card in your starting deck has more than one of the same mana symbol in its mana cost."
+
+/-- Check whether a single card's printed mana cost satisfies `req` (CR 702.139a). -/
+def cardSatisfies (req : CompanionRequirement) (manaCost : ManaCost) : Bool :=
+  match req with
+  | .noDuplicateManaSymbols =>
+    -- Compare exact mana symbols (e.g. `{X}{X}{R}` or `{R/G}{R/G}` fails; `{2}{R}{G}` passes).
+    let syms := manaCost.symbols
+    Id.run do
+      for i in [0:syms.size] do
+        if let some si := syms[i]? then
+          for j in [i + 1:syms.size] do
+            if syms[j]? == some si then
+              return false
+      return true
+
+end CompanionRequirement
+
 /-- Unified, parameterized CR 702 keyword ability (23 constructors: `.simple` +
 22 parameterized keywords). Stored as `Array KeywordAbility` on `CardDef`,
 `CustomTokenSpec`, `CopyModification`, and Layer 6 `AbilitySet`. -/
@@ -173,6 +202,12 @@ inductive KeywordAbility where
   | partnerLabel (label : String)
   /-- Partner with `[name]` (CR 702.124j): two-commander pairing with `[name]` plus ETB search trigger. -/
   | partnerWith (partnerName : String)
+  /-- Foretell `[cost]` (CR 702.143): during your turn, pay `{2}` and exile this card from your hand
+  face down as a special action; cast it on a later turn for `[cost]`. -/
+  | foretell (cost : CostSpec)
+  /-- Companion — `[requirement]` (CR 702.139): if your starting deck meets `[requirement]`, you may
+  reveal this card from outside the game and pay `{3}` as a sorcery special action to put it into your hand. -/
+  | companion (req : CompanionRequirement)
   /-- `Nat`-counted CR 702 keywords (`hideaway`, `saddle`, `vanishing`, `dredge`, `firebending`,
   `devour`, `casualty`, `annihilator`, `backup`, `graft`, `modular`, `afterlife`, `bushido`,
   `poisonous`). -/
@@ -307,6 +342,8 @@ def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
   | .bestow _, .param .bestow => true
   | .partnerLabel _, .param .partnerLabel => true
   | .partnerWith _, .param .partnerWith => true
+  | .foretell _, .param .foretell => true
+  | .companion _, .param .companion => true
   | .counted k _, .param (.counted t) => k == t
   | _, _ => false
 
@@ -392,6 +429,8 @@ def displayOrder : KeywordAbility → Nat
   | .partnerLabel _ => 96
   | .partnerWith _ => 97
   | .counted k _ => 98 + k.displayOffset
+  | .foretell _ => 130
+  | .companion _ => 131
 
 /-- Append `k` to `ks`, retaining multiplicity when `k.isCumulative` and
 deduplicating otherwise. -/
@@ -547,6 +586,7 @@ def retrace : KeywordAbility := .simple (.mechanic .retrace)
 def riot : KeywordAbility := .simple (.mechanic .riot)
 def intimidate : KeywordAbility := .simple (.mechanic .intimidate)
 def horsemanship : KeywordAbility := .simple (.mechanic .horsemanship)
+def compleated : KeywordAbility := .simple (.mechanic .compleated)
 def ingest : KeywordAbility := .simple (.mechanic .ingest)
 def islandwalk : KeywordAbility := KeywordAbility.islandwalk
 end Keyword

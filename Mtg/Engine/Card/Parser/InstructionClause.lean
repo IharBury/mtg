@@ -83,7 +83,7 @@ partial def parseAtomicInstr (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (r
     | "reselect" | "add" | "draw" | "scry" | "surveil"
     | "discover" | "proliferate" | "amass" | "empower"
     | "look" | "counter" | "copy" | "choose" | "take"
-    | "flip" | "roll" | "blight" =>
+    | "flip" | "roll" | "blight" | "clash" =>
       parsePlayerStackTurnLead? ctx norm sl lead
     | "gain" | "exchange" | "lose"
     | "prevent" | "deals" | "have" | "you" =>
@@ -352,12 +352,22 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
     (ctx : DiscourseCtx) (sl0 : LowerSlice) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
   if let some ifRest := sl0.dropPrefixLow? "if " then
     for split? in #[splitFirstUnquotedCI? ifRest ", ", splitLastUnquotedCI? ifRest ", "] do
-      if let some (condStr, thenStr) := split? then
-        if let some cond := parseInstrCondition? condStr ctx.cardName (some ctx) then
+      if let some (condStr0, thenStr) := split? then
+        let c0Low := lower condStr0
+        let (condStr, ctxPre) : String × DiscourseCtx :=
+          if c0Low.startsWith "target player " then
+            let (idx, c1) := ctx.pushTargetSlot { domain := .player .any }
+            ("that player " ++ (condStr0.drop "target player ".length).copy, { c1 with lastPlayer? := some (.target idx) })
+          else if c0Low.startsWith "target opponent " then
+            let (idx, c1) := ctx.pushTargetSlot { domain := .player .opponent }
+            ("that player " ++ (condStr0.drop "target opponent ".length).copy, { c1 with lastPlayer? := some (.target idx) })
+          else (condStr0, ctx)
+        if let some cond := parseInstrCondition? condStr ctxPre.cardName (some ctxPre) then
           let condCtx :=
             match cond with
-            | .cmp _ (.counterCount (some k) _) _ => { ctx with lastCounterKind? := some k }
-            | _ => ctx
+            | .cmp _ (.counterCount (some k) _) _ => { ctxPre with lastCounterKind? := some k }
+            | .cmp .lt (.playerMetric .poisonCounters _) (.const cap) => { ctxPre with diffThreshold? := some cap }
+            | _ => ctxPre
           if let some (tInstr, tb, ctx1) := parseSub condCtx thenStr then
             let ctx2 :=
               match cond with
@@ -365,10 +375,10 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
               | .castPred (.teamworkPaid _) | .castPred (.sneakPaid _)
               | .castPred (.beamMeUpPaid _) | .castPred (.impendingPaid _)
               | .castPred (.additionalCostPaid _) | .castPred (.beheld _ _) =>
-                if ctx1.slots.size > ctx.slots.size then
+                if ctx1.slots.size > ctxPre.slots.size then
                   let slots' := Id.run do
                     let mut arr := ctx1.slots
-                    for j in [ctx.slots.size : arr.size] do
+                    for j in [ctxPre.slots.size : arr.size] do
                       if hj : j < arr.size then
                         if arr[j].onlyIf?.isNone then
                           arr := arr.set j { arr[j] with onlyIf? := some cond } hj
@@ -754,16 +764,16 @@ partial def parseSingleClause (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (
   if let some res := parseThenSplitClause? recParse ctx sl0 then
     return some res
 
+  -- Delayed triggers (must run before `parseUnlessClause?` so `"At the beginning of ..., <act> unless <cost>"` keeps `unlessPays` inside the delayed trigger)
+  if let some res := parseDelayedTriggerClause? recParse ctx s0 sl0 then
+    return some res
+
   -- `"<action> unless <player> pays <cost>"` / `"<action> unless <cond>"`
   if let some res := parseUnlessClause? recParse ctx sl0 then
     return some res
 
   -- `"If <cond>, <then>"`
   if let some res := parseIfCondClause? recParse ctx sl0 then
-    return some res
-
-  -- Delayed triggers
-  if let some res := parseDelayedTriggerClause? recParse ctx s0 sl0 then
     return some res
 
   -- `"You may <rest>"` / `"<player> may <rest>"`
@@ -836,7 +846,12 @@ def applyInsteadStep (cond : Condition) (altBody : Instruction) (altTargets : Ta
       else ctx
     else ctx
   if hsteps : steps.size > 1 then
-    if !condHasCastPred cond then
+    let earlierBoundUsedByAlt : Bool :=
+      (steps.extract 0 (steps.size - 1)).any fun (v?, _) =>
+        match v? with
+        | some v => instrMentionsVar v altBody
+        | none => false
+    if !condHasCastPred cond || earlierBoundUsedByAlt then
       let (v?, lastInstr) := steps[steps.size - 1]
       (steps.set (steps.size - 1) (v?, .ifCond cond altBody lastInstr) (by omega), ctx')
     else

@@ -201,10 +201,15 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
   if l == "that creature dies this way" || l == "it dies this way" || l == "that permanent dies this way" then
     return some (.exists (.inZones .anyGraveyard (.sameAs (.stepVar stepVar))))
   if l == "you do" || l == "they do" || l == "that player does" || l == "that opponent does" ||
+      l == "you win" || l == "you win the clash" ||
       l == "a card is exiled this way" || l == "a card was exiled this way" ||
       l == "you cast a spell this way" || l == "you cast it this way" ||
       l == "you play a card this way" then
     return some (.stepSucceeded stepVar)
+  if l == "that player has more cards in hand than you" ||
+      l == "that opponent has more cards in hand than you" ||
+      l == "they have more cards in hand than you" then
+    return some (.cmp .gt (.playerMetric .handSize actorP) (.playerMetric .handSize .you))
   return none
 
 @[noinline] private def parseInstrStepAndRoleCondB? (opts : CondParseOpts)
@@ -306,7 +311,16 @@ private def parseInstrStepAndRoleCond? (opts : CondParseOpts)
   if let some ctrlObjStr := slI.dropPrefixLow? "you controlled " then
     if let some obj := opts.parseObj? ctrlObjStr then
       return some (.exists (.filter obj (.controlledBy .you)))
+  if let some ctrlObjStr := slI.dropPrefixLow? "you don't control " then
+    let cLow := lower ctrlObjStr
+    if cLow == "it" || cLow.startsWith "that " then
+      if let some obj := opts.parseObj? ctrlObjStr then
+        return some (.not (.exists (.filter obj (.controlledBy .you))))
   if let some ctrlRest := slI.dropPrefixLow? "you control " then
+    let cLow := lower ctrlRest
+    if cLow == "it" || cLow.startsWith "that " then
+      if let some obj := opts.parseObj? ctrlRest then
+        return some (.exists (.filter obj (.controlledBy .you)))
     if let some (predStr, thanStr) := splitFirstUnquotedCI? ctrlRest " with greater mana value than " then
       match parseNounPhrase predStr, opts.parseObj? thanStr with
       | some np, some thanObj =>
@@ -369,6 +383,13 @@ private def parseInstrStepAndRoleCond? (opts : CondParseOpts)
 @[noinline] private def parseInstrCmpCond? (opts : CondParseOpts) (slI : LowerSlice)
     (stepVar : VarId) (actorP : PlayerExpr) : Option Condition := Id.run do
   let parseCondVal := parseInstrCondVal opts actorP
+  if let some lhsStr := (slI.dropSuffixLow? " is greater than each other creature's power").orElse
+      (fun _ => slI.dropSuffixLow? " is greater than the power of each other creature") then
+    let ll := lower (cleanClause lhsStr)
+    if ll == "its power" || ll == "that creature's power" || ll == "that object's power" then
+      let subj : ObjectExpr := opts.lastSubject?.getD (if opts.isTrigger && !opts.isSelfTrigger then .triggerSubject else .this)
+      let ref : ObjectRef := match subj with | .triggerSubject => .triggerSubject | _ => .this
+      return some (.not (.exists (.inZones .battlefield (.all #[.hasType .creature, .otherThan ref, .stat .power .ge (.objectStat .power subj) false]))))
   if let some (lhsStr, rhsStr) := slI.splitFirstLow? " is less than or equal to " then
     match parseCondVal lhsStr, parseCondVal rhsStr with
     | some v1, some v2 => return some (.cmp .le v1 v2)
@@ -386,6 +407,12 @@ private def parseInstrStepAndRoleCond? (opts : CondParseOpts)
     | some v1, some v2 => return some (.cmp .gt v1 v2)
     | _, _ => pure ()
   if let some (objStr, hasRest) := slI.splitFirstLow? " has " then
+    if let some pTail := dropPrefixCI? hasRest "fewer than " then
+      if let some nStr := (dropSuffixCI? pTail " poison counters").orElse (fun _ => dropSuffixCI? pTail " poison counter") then
+        match opts.parsePlayer? objStr, parseNatWord? nStr with
+        | some p, some n =>
+          return some (.cmp .lt (.playerMetric .poisonCounters p) (.const (Int.ofNat n)))
+        | _, _ => pure ()
     if let some obj := opts.parseObj? objStr then
       let hrSl := LowerSlice.of hasRest
       for (pfx, sk) in #[("power ", StatKind.power), ("toughness ", .toughness), ("mana value ", .manaValue)] do

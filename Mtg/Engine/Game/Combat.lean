@@ -618,14 +618,20 @@ private def recordBatchCombatDamageSlice (evs : Array GameEvent) (bid : BatchId)
   if toPlayer > 0 then
     g := g.record (GameEvent.damagedPlayer g.turnNumber srcEvent defn toPlayer.toNat true
       (cause := dealtCause))
+  let lifeCantChange := g.playerLifeTotalCantChange defn
+  let cantLoseLife := g.playerCantLoseLife defn
   if hasInf then
     if toPlayer > 0 then
       g := g.record (GameEvent.poisoned g.turnNumber defn toPlayer.toNat
         (byPlayer := srcEvent.controller) (cause := dealtCause))
       let defnPoison := (g.findPlayer? defn).map (·.poison) |>.getD 0
       g := g.logMsg s!"{g.name src} deals {toPlayer} combat damage to {defnName} ({defnPoison} poison)"
-  else if g.lifeLocked defn || g.lifeCantChange defn then
+  else if lifeCantChange then
     g := g.logMsg s!"{defnName}'s life total can't change"
+  else if cantLoseLife then
+    -- CR 119.8 / 120.3a: Combat damage is still dealt (triggering damage triggers, lifelink,
+    -- toxic), but its life-loss result has no effect.
+    pure ()
   else if g.damageReducesLifeToAtLeastOne defn then
     -- CR 120.4c / 614.1a: Defer combat damage life-loss clamping until after
     -- simultaneous lifelink gains in this combat damage step have been applied.
@@ -640,8 +646,13 @@ private def recordBatchCombatDamageSlice (evs : Array GameEvent) (bid : BatchId)
     g := g.record (GameEvent.poisoned g.turnNumber defn srcEvent.toxic
       (byPlayer := srcEvent.controller) (cause := dealtCause))
     g := g.logMsg s!"{defnName} gets {srcEvent.toxic} poison counter(s) (toxic)"
-  if !hasInf && !(g.lifeLocked defn || g.lifeCantChange defn) then
-    if g.damageReducesLifeToAtLeastOne defn then
+  if !hasInf && !lifeCantChange then
+    if cantLoseLife then
+      if src.status.blocked then
+        g := g.logMsg s!"{g.name src} tramples for {toPlayer} to {defnName} (can't lose life, CR 119.8)"
+      else
+        g := g.logMsg s!"{g.name src} deals {toPlayer} combat damage to {defnName} (can't lose life, CR 119.8)"
+    else if g.damageReducesLifeToAtLeastOne defn then
       if src.status.blocked then
         g := g.logMsg s!"{g.name src} tramples for {toPlayer} to {defnName}"
       else

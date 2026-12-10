@@ -856,10 +856,27 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                             (lifePaid == 0 || g.canPayLife p lifePaid) &&
                               (!v.includesManaPayment ||
                                 g.canPayFromSources pool v (g.manaSources p).toList (spend := spend))))
-          if canSuspend then true
+          let canForetell : Bool :=
+            g.isOnActiveTeam p &&
+              let pool : ManaPool := (pl?.map Player.manaPool).getD {}
+              let spend := g.withSpendAsAnyColor p {}
+              handObjs.any (fun o =>
+                isDiscardableCard o &&
+                  (g.currentKeywords o).any (fun | .foretell _ => true | _ => false)) &&
+                g.canPayFromSources pool (ManaCost.ofGeneric 2) (g.manaSources p).toList (spend := spend)
+          let canCompanion : Bool :=
+            g.asSorcery? p &&
+              pl?.any (fun pl =>
+                pl.companion?.isSome && !pl.companionUsed &&
+                  g.canPayFromSources pl.manaPool (ManaCost.ofGeneric 3) (g.manaSources p).toList
+                    (spend := g.withSpendAsAnyColor p {}))
+          if canSuspend || canForetell || canCompanion then true
           else
             let exileObjs := (g.zoneObjects .exile).filter (·.owner == p)
-            let actObjs := perms ++ handObjs ++ gyObjs ++ exileObjs
+            let otherActPerms := g.battlefield.filter fun o =>
+              !g.controlledBy o p && (g.activatedAbilitiesOf o).any fun ab =>
+                ab.anyPlayerCanActivate || ab.opponentsOnlyCanActivate
+            let actObjs := perms ++ otherActPerms ++ handObjs ++ gyObjs ++ exileObjs
             actObjs.any (fun o =>
               let abs := g.activatedAbilitiesOf o
               Id.run do

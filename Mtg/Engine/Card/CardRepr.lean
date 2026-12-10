@@ -82,7 +82,7 @@ deriving instance Repr for
   AttackTargetFilter, PlayerActionTrigger, ActivatedTriggerKind,
   TargetingSourceKind, TargetSubjectFilter, TriggerPattern
 
-deriving instance Repr for GiftKind, QualityFilter, ProtectionQuality, KeywordAbility
+deriving instance Repr for GiftKind, QualityFilter, ProtectionQuality, CompanionRequirement, KeywordAbility
 
 deriving instance Repr for SpellCastKind, AbilityCastKind
 

@@ -149,6 +149,7 @@ private structure SearchAfterParsed where
   altDest? : Option (DestZoneSpec × MoveMods) := none
   discardAtRandomBeforeShuffle : Bool := false
   discardAtRandomAfterShuffle : Bool := false
+  trailingGainLife? : Option Nat := none
   oppChooseToHand? : Option (PlayerExpr × Nat) := none
   consumed : Nat := 1
   ctx : DiscourseCtx
@@ -165,6 +166,7 @@ private structure SearchAfterParsed where
   let mut altDest? : Option (DestZoneSpec × MoveMods) := none
   let mut discardAtRandomBeforeShuffle := false
   let mut discardAtRandomAfterShuffle := false
+  let mut trailingGainLife? : Option Nat := none
   let mut oppChooseToHand? : Option (PlayerExpr × Nat) := none
   let mut consumed : Nat := 1
   let mut ctx3 := ctx2
@@ -225,6 +227,13 @@ private structure SearchAfterParsed where
       shuffle := true
       discardAtRandomAfterShuffle := true
       after := bShufDisc
+    -- Peel trailing `", then shuffle and you gain N life"` (`Riveteers Overlook`)
+    if let some (preShuf, lifeTail) := pSplitFirstCI? after ", then shuffle and you gain " then
+      if let some nStr := pDropSuffixCI? lifeTail " life" then
+        if let some n := parseNatWord? nStr then
+          shuffle := true
+          trailingGainLife? := some n
+          after := preShuf
     -- Peel trailing `", then shuffle(s)"` / `"then shuffle(s)"`
     if let some b := (pDropSuffixCI? after ", then shuffle").orElse
         (fun _ => (pDropSuffixCI? after ", then shuffles").orElse
@@ -274,7 +283,7 @@ private structure SearchAfterParsed where
       if let some altStr := altRaw? then
         if let some (da, ma, c4) := parseDestZoneWithMods? ctx3 altStr then
           altDest? := some (da, ma); ctx3 := c4
-  return { reveal, shuffle, dest, mods, secondDest?, altDest?, discardAtRandomBeforeShuffle, discardAtRandomAfterShuffle, oppChooseToHand?, consumed, ctx := ctx3 }
+  return { reveal, shuffle, dest, mods, secondDest?, altDest?, discardAtRandomBeforeShuffle, discardAtRandomAfterShuffle, trailingGainLife?, oppChooseToHand?, consumed, ctx := ctx3 }
 
 @[noinline] private def parseSearchFollowupSents (ctx : DiscourseCtx) (sents : Array String) (idx : Nat)
     (consumed0 : Nat) (shuffle0 : Bool) : Bool × Option Condition × Option (Condition × ObjectPred × DestZoneSpec × MoveMods) × Nat := Id.run do
@@ -408,11 +417,14 @@ def parseSearchLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : Na
       else #[searchStep, discStep]
     return some (.seq steps, consumed, parsed.ctx)
 
-  return some (.player (.searchLibrary {
+  let searchInstr : Instruction := .player (.searchLibrary {
     searcher, zones, filter := filterPred, count, groupConstraint? := gc?
     dest := parsed.dest, mods := parsed.mods, secondDest? := parsed.secondDest?, altDest? := parsed.altDest?
     reveal := parsed.reveal, shuffle, exileRest, untapIf?, conditionalDest?
-  }), consumed, parsed.ctx)
+  })
+  if let some n := parsed.trailingGainLife? then
+    return some (.seq #[searchInstr, .life (.gain .you (.const (Int.ofNat n)))], consumed, parsed.ctx)
+  return some (searchInstr, consumed, parsed.ctx)
 
 /-! ### `RestPlacement` Parser -/
 

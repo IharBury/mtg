@@ -241,6 +241,7 @@ private structure PredPartAcc where
   | .distinctPlayersAffected => "the number of players affected this way"
   | .headsCount => "the number of coins that came up heads"
   | .powerDiff => "the difference between the chosen creatures' powers"
+  | .clashWon => "you win the clash"
 
 mutual
 
@@ -1049,6 +1050,7 @@ private def printCastPred : CastContextPred → String
   | .beamMeUpPaid _ => "its beam me up cost was paid"
   | .evokePaid _ => "its evoke cost was paid"
   | .escapePaid _ => "this creature escaped"
+  | .wasForetold _ => "this spell was foretold"
   | .castFrom z _ yourZ =>
     let zS := if yourZ then s!"your {z.englishName}" else renderZonePhrase z
     s!"this spell was cast from {zS}"
@@ -1109,6 +1111,9 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     "you control a creature with the greatest power among creatures on the battlefield"
   | .exists objs =>
     s!"there is {printObjectExpr { ctx with plural := false, capitalize := false } objs}"
+  | .forAll (.inZones .battlefield (.all #[.hasType .creature, .otherThan .triggerSubject]))
+      (.stat .power .lt (.objectStat .power .triggerSubject) false) =>
+    "its power is greater than each other creature's power"
   | .forAll objs pred =>
     s!"every {printObjectExpr { ctx with plural := false, capitalize := false } objs} is {printObjectPredParts { ctx with plural := false, capitalize := false } pred .battlefield}"
   | .allShare objs ch =>
@@ -1207,6 +1212,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     "you don't have max speed"
   | .not (.playerPred (.matching .anyPlayer .isMonarch) .any) =>
     "there is no monarch"
+  | .not (.exists (.inZones .battlefield (.all #[.hasType .creature, .otherThan .triggerSubject, .stat .power .ge (.objectStat .power .triggerSubject) false]))) =>
+    "its power is greater than each other creature's power"
   | .not c => s!"not ({printCondition { ctx with capitalize := false } c})"
 
 instance : ToOracle Condition where

@@ -51,7 +51,11 @@ def exiledBySourcePlaySpec? (g : Game) (p : PlayerId) (o : GameObject) :
             else
               rm.flatten.findSome? fun r =>
                 match r with
-                | .play (.mayPlayFrom who .exile pred landsAllowed true castAnyColorMana freeCast onceEachTurn _ _ _ _ zoneOwner? extraCost? _ _ _ _ _ exiledThisTurnOnly) =>
+                | .play (.mayPlayFrom (who := who) (fromZone := .exile) (pred := pred)
+                    (landsAllowed := landsAllowed) (linkedExile := true)
+                    (castAnyColorMana := castAnyColorMana) (freeCast := freeCast)
+                    (onceEachTurn := onceEachTurn) (zoneOwner? := zoneOwner?)
+                    (extraCost? := extraCost?) (exiledThisTurnOnly := exiledThisTurnOnly) ..) =>
                   let turnOk :=
                     if !exiledThisTurnOnly then true
                     else
@@ -123,21 +127,49 @@ private def playPermConditionHolds (g : Game) (o : GameObject) (perm : PlayPermi
         | none => evalCond cond srcId?
   subOk && condOk
 
+/-- Synthetic `PlayPermission` when `o` is a foretold card in exile that
+the player who foretold it (`foretoldBy`) may cast on a later turn for its foretell
+cost (CR 702.143a / 702.143d: does not require `o` to remain face down). -/
+def foretellPlayPermission? (g : Game) (p : PlayerId) (o : GameObject) : Option PlayPermission :=
+  let foreteller := o.status.foretoldBy.getD o.owner
+  if o.zone == .exile && foreteller == p &&
+      o.status.foretoldTurn.any (· < g.turnNumber) && g.stillInGame p then
+    let bc := g.unmaskedCopiableValues o
+    match bc.keywords.findSome? (fun | .foretell cs => some cs | _ => none) with
+    | some ftCost =>
+      some { player := p
+             whileExiled := true
+             faceDown := o.status.faceDown
+             landsAllowed := false
+             foretellCost? := some ftCost }
+    | none => none
+  else none
+
 /-- Shared resolver for active or pre-departure `.playFromExile` permissions on `o`,
 optionally restricted to `onlyPlayer?` (`some p` for `playPermissionsFor`, `none`
 for `activePlayPermissions`). -/
 private def resolvePlayPermissions (g : Game) (o : GameObject)
     (onlyPlayer? : Option PlayerId) : Array PlayPermission :=
+  let foretellPerms : Array PlayPermission :=
+    match onlyPlayer? with
+    | some p =>
+      match g.foretellPlayPermission? p o with
+      | some pm => #[pm]
+      | none => #[]
+    | none =>
+      match g.foretellPlayPermission? (o.status.foretoldBy.getD o.owner) o with
+      | some pm => #[pm]
+      | none => #[]
   if let some p := onlyPlayer? then
     if !g.stillInGame p then #[]
     else
       let entries := g.playPermissionEntriesOf o.id
-      if entries.isEmpty then #[]
-      else go entries
+      if entries.isEmpty then foretellPerms
+      else go entries ++ foretellPerms
   else
     let entries := g.playPermissionEntriesOf o.id
-    if entries.isEmpty then #[]
-    else go entries
+    if entries.isEmpty then foretellPerms
+    else go entries ++ foretellPerms
 where
   go (entries : Array (EffectId × PlayerId × PlayPermission × EffectDuration)) :
       Array PlayPermission :=

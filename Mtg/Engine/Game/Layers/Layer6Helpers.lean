@@ -392,7 +392,7 @@ def keywordFunctionsInZone (zk : ZoneKind) (kw : KeywordAbility) : Bool :=
     | .simple (.mechanic .rebound) | .simple (.mechanic .paradigm) | .simple .ascend | .simple .storied
     | .demonstrate => zk == .stack
     | .cycling _ _ => zk == .hand
-    | .suspend _ _ => zk == .hand || zk == .exile
+    | .suspend _ _ | .foretell _ => zk == .hand || zk == .exile
     | .miracle _ => zk == .hand || zk == .stack
     | .flashback _ | .escape _ | .mayhem _ | .beamMeUp _ | .simple (.mechanic .retrace) =>
       zk == .graveyard || zk == .stack
@@ -440,7 +440,8 @@ def staticFunctionsInZone (zk : ZoneKind) : Nat → StaticAbility → Bool
         | .abilities .. => false
       | .ruleModifying _ rule =>
         rule.flatten.any fun
-          | .play (.mayPlayFrom _ z pred _ _ _ _ _ z2? _ _ _ _ _ _ thisCardOnly _ _ _ _) =>
+          | .play (.mayPlayFrom (fromZone := z) (pred := pred) (secondZone? := z2?)
+              (thisCardOnly := thisCardOnly) ..) =>
             (thisCardOnly || pred == .sameAs .this) && (z == zk || z2? == some zk)
           | .play (.spellCantBeCountered none) | .play (.spellCantBeCopied none) =>
             zk == .stack

@@ -156,10 +156,21 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
           let altBodyAndTargets? : Option (Instruction × TargetSpec) :=
             thoseTokensAlt?.orElse fun _ =>
             dealsInsteadAlt?.orElse fun _ =>
+              let chosenTypeVar? : Option VarId :=
+                if steps.size >= 2 then
+                  Id.run do
+                    let mut found : Option VarId := none
+                    for k in [0 : steps.size - 1] do
+                      if hk : k < steps.size then
+                        match steps[k] with
+                        | (some v, .player (.choose _ .creatureType)) => found := some v
+                        | _ => pure ()
+                    return found
+                else none
               if thenSents.size == 1 && !(lower thenJoined).contains "target " then
-                (parseSingleClause qp { ctx with lastActionVar? := none } thenJoined).map fun (i, _, _) => (i, .none)
+                (parseSingleClause qp { ctx with lastActionVar? := chosenTypeVar? } thenJoined).map fun (i, _, _) => (i, .none)
               else
-                (recParse thenJoined { cardName, isTrigger := opts.isTrigger }).map fun e => (e.body, e.targets)
+                (recParse thenJoined { cardName, isTrigger := opts.isTrigger, initLastActionVar? := chosenTypeVar? }).map fun e => (e.body, e.targets)
           if let some (altBody, altTargets) := altBodyAndTargets? then
             let (steps', ctx') := applyInsteadStep cond altBody altTargets steps ctx
             return some { ctx := ctx', steps := steps', idx := endK + 1 }
@@ -195,6 +206,27 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
     let mut onNo : Instruction := .noop
     let mut extraConsumed : Nat := 0
     let fLow := lower followStr
+    let mbLow := lower mayBody
+    -- `"You may look at the top X cards of your library... If you do, put one of those cards ..."` (`Cream of the Crop`)
+    if (mbLow.startsWith "look at " || mbLow.startsWith "reveal ") && fLow.startsWith "put " then
+      let fakeSents : Array String := #[mayBody, followStr] ++ sents.extract (idx + 2) sents.size
+      if let some (inspI, inspConsumed, ctxInsp) := parseInspectLibrarySeq? ctx fakeSents 0 then
+        if inspConsumed >= 2 then
+          return some { ctx := ctxInsp, steps := steps.push (none, .optional .you none inspI .noop maxTimes), idx := idx + inspConsumed }
+    -- `"You may sacrifice one of them. If you do, reveal cards from the top of your library until ... Put ..."` (`Descendants' Fury`)
+    if (mbLow == "sacrifice one of them" || mbLow == "sacrifice one of those creatures") &&
+        (fLow.startsWith "reveal " || fLow.startsWith "exile cards ") then
+      let (vSac, ctxSac) := ctx.allocVar
+      let sacI : Instruction :=
+        .moveZone .triggerSubject .graveyard .sacrifice
+          { choice? := some { chooser := .controller, count := .exact (.const 1) } }
+      let fakeSents : Array String := #[followStr] ++ sents.extract (idx + 2) sents.size
+      if let some (inspI, inspConsumed, ctxInsp) := parseInspectLibrarySeq? ctxSac fakeSents 0 then
+        return some {
+          ctx := ctxInsp
+          steps := steps.push (none, .optional .you none (.bind vSac sacI inspI) .noop maxTimes)
+          idx := idx + 1 + inspConsumed
+        }
     let costIsSacOrBehold := match parsedCost? with
       | some c0 => c0.items.any fun | .sacrifice .. | .behold .. | .blight .. => true | _ => false
       | none => false
@@ -430,7 +462,15 @@ def tryParseConditionalPair? (qp : QuotedAbilityParsers) (opts : EffectParseOpts
             let mut ctxOut := ctx1
             let mut consumed := 1
             if h1 : idx + 1 < sents.size then
-              if let some elseStr := dropPrefixCI? (cleanClause sents[idx + 1]) "otherwise, " then
+              let nxtClean := cleanClause sents[idx + 1]
+              let elseStr? : Option String :=
+                (dropPrefixCI? nxtClean "otherwise, ").orElse fun _ =>
+                  match cond with
+                  | .exists (.filter _ (.controlledBy .you)) =>
+                    (dropPrefixCI? nxtClean "if you don't control it, ").orElse fun _ =>
+                      dropPrefixCI? nxtClean "if you don't control that creature, "
+                  | _ => none
+              if let some elseStr := elseStr? then
                 let retAndIts? : Option (Instruction × DiscourseCtx) :=
                   match (splitFirstUnquotedCI? elseStr " and it's ").orElse
                       (fun _ => splitFirstUnquotedCI? elseStr " and it is ") with

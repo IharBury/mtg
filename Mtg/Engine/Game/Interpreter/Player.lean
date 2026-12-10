@@ -1878,6 +1878,7 @@ def execRollDieLoopStep (g : Game) (remainingPids : Array PlayerId)
             let msg := g.formatWinMessage winners (fun q hq => by
               simp only [winners, Array.mem_filter, decide_eq_true_eq] at hq
               exact hq.2)
+            let g := g.revealFaceDownForetold none (.gameRule .gameEnded) " at the end of the game"
             (g.record (GameEvent.gameEnded g.turnNumber (.won p) (cause := some cause))).logMsg msg
         | .loseGame =>
           -- CR 104.3a: a player instructed to lose the game loses unless shielded by cantLoseGame.
@@ -1912,12 +1913,16 @@ def execRollDieLoopStep (g : Game) (remainingPids : Array PlayerId)
   | some chooser =>
     match kind with
     | .creatureType =>
-      let bfTypes := g.battlefieldCreatureTypes
-      if bfTypes.isEmpty then
+      let allTypes := (g.zoneObjects .graveyard).foldl (fun acc o =>
+        if g.isCreature o then
+          (g.subtypes o).foldl (fun acc st =>
+            if st.isCreatureType && !acc.contains st then acc.push st else acc) acc
+        else acc) g.battlefieldCreatureTypes
+      if allTypes.isEmpty then
         (g.logMsg s!"{g.playerName chooser} has no creature type to choose", none, #[])
       else
         let pref := g.chooseCreatureTypeFor chooser
-        let types := if bfTypes.contains pref then #[pref] ++ bfTypes.filter (· != pref) else bfTypes
+        let types := if allTypes.contains pref then #[pref] ++ allTypes.filter (· != pref) else allTypes
         (g.beginResolutionChoice chooser (.chooseOption (.subtype types true "choose a creature type"))
           s!"{g.playerName chooser} chooses a creature type", none, #[])
     | .oddOrEven =>
@@ -1956,6 +1961,18 @@ def execRollDieLoopStep (g : Game) (remainingPids : Array PlayerId)
       (g.beginResolutionChoice chooser
         (.chooseOption (.cardName ctx.sourceId "choose a land card name" (landsOnly := true)))
         s!"{g.playerName chooser} chooses a land card name", none, #[])
+    | .opponent =>
+      let opps := g.livingOpponents chooser
+      match opps.toList with
+      | [] => (g, some { players := #[], succeeded := false }, #[])
+      | [opp] =>
+        let g := g.logMsg s!"{g.playerName chooser} chooses {g.playerName opp.id}"
+        (g, some { players := #[opp.id], succeeded := true }, #[])
+      | _ =>
+        let oppIds := opps.map (·.id)
+        (g.beginResolutionChoice chooser
+          (.chooseOption (.player oppIds none "choose an opponent"))
+          s!"{g.playerName chooser} chooses an opponent", none, #[])
 
 @[noinline] private def execPlayerCountersAndMisc (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (op : PlayerOp) (cause : EventCause) :
@@ -2025,6 +2042,27 @@ def execRollDieLoopStep (g : Game) (remainingPids : Array PlayerId)
         (g.record (GameEvent.manaEmptied g.turnNumber p pool.toUnits false (cause := some cause)))
           |>.logMsg s!"{g.playerName p} loses all unspent mana") g
     (g1, some { players := ps, succeeded := !ps.isEmpty }, #[])
+  | .clash whoExpr withOppExpr =>
+    -- CR 701.30 (`Hoarder's Greed`): clash with a chosen opponent (or specific opponent).
+    match (EvalExpr.evalPlayer g env whoExpr).find? g.stillInGame with
+    | none => (g, some { clashWon := false, succeeded := false }, #[])
+    | some actor =>
+      let opps : Array PlayerId :=
+        match withOppExpr with
+        | .chosenBy _ _ pf =>
+          (g.apnapOrder.filter fun q =>
+            g.stillInGame q && EvalExpr.matchesPlayerFilter g env pf q)
+        | _ =>
+          (EvalExpr.evalPlayer g env withOppExpr).filter fun q => g.stillInGame q && q != actor
+      match opps.toList with
+      | [] => (g, some { clashWon := false, succeeded := false }, #[])
+      | [opp] =>
+        let (g1, out?) := g.startClashWithOpponent actor opp cause
+        (g1, out?, #[])
+      | _ =>
+        (g.beginResolutionChoice actor
+          (.chooseOption (.clashOpponent actor opps cause))
+          s!"{g.playerName actor} chooses an opponent to clash with (CR 701.30b)", none, #[])
   | _ => (g, none, #[])
 
 def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
@@ -2137,7 +2175,7 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
     let pids := g.apnapOrder.filter g.stillInGame
     (g.stepChooseOnePerPlayerUnshared chooser filter pids #[] cause, none, #[])
   | .giveCounters .. | .removeCounters .. | .secretNumberBid ..
-  | .flipCoin .. | .rollDie .. | .emptyManaPool .. =>
+  | .flipCoin .. | .rollDie .. | .emptyManaPool .. | .clash .. =>
     execPlayerCountersAndMisc g env ctx op cause
 
 end Game

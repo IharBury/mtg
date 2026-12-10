@@ -542,6 +542,28 @@ The first slice of the engine models the two-player game:
   third-resolution-this-turn triggers (*Soulbright Seeker*), toughness combat
   damage assignment (*Bark of Doran*), variable counter removal (*Rhys, the
   Evermore*), and its official Gatherer Oracle rulings
+- *Lorwyn Eclipsed Commander* (ECC): every unique official Gatherer ECC card is
+  parsed from official Gatherer Oracle text and modeled, including Foretell
+  (CR 116.2h / 702.143, *Haunting Voyage*, with same-turn cast lock, face-down
+  exile hiding, and CR 702.143c foretold-cast tracking excluding uncast stack
+  copies), Companion (CR 116.2g / 702.139, *Jegantha, the Wellspring* deck
+  validation across main deck and commanders, `{3}` sorcery-speed once-per-game
+  special action, and non-generic mana restrictions), Compleated (CR 702.150,
+  *Vraska, Betrayal's Sting* entering with two fewer loyalty counters per
+  Phyrexian mana symbol paid with life, participating in CR 616.1 interactive
+  ordering with *Doubling Season*), Clash (CR 701.30, *Hoarder's Greed*
+  automated repeat-on-win loop with top-or-bottom library placement),
+  per-permanent-type graveyard play permissions (*Muldrotha, the Gravetide*),
+  granted Evoke triggers persisting if the grantor leaves before resolution
+  (*Ashling, the Limitless*), Layer-7b toughness-with-life-total exchange
+  (*Tree of Perdition*), opponents-only activation (*Oft-Nabbed Goat*), global
+  wither damage (*Everlasting Torment*), per-counter `-1/-1` placement triggers
+  (*Flourishing Defenses*), cross-permanent counter movement (*Nesting
+  Grounds*), multi-permanent variable counter removal (*Eventide's Shadow*),
+  battlefield-only Elemental ability mana restrictions (*Primal Beyond*,
+  *Smokebraider*), CR 603.12 failed-sacrifice reflexive skipping (*Riveteers
+  Overlook*), zero-target `X = 0` divided damage (*Fire Covenant*), and its
+  official Gatherer Oracle rulings
 - `∞` (Infinity, CR 702.186) and Harness (CR 701.64, *The Mind Stone*): static
   Layer-6 ability granting for keyword, activated (including mana, Equip, and
   Exhaust), triggered (including LKI, state, and triggered mana), and static
