@@ -708,31 +708,56 @@ def replaceTokenBatchesChoice (g : Game) (initialBatches : Array ProposedTokenBa
           return (batches, specs.map fun s => ((ReplacementOrPrevention.replacement s).toCandidate, s)))
       (fun batches chosen spec =>
         match spec.kind with
-        | .createExtraTokenWithFood _ extraCard extraCount triggerPred => Id.run do
+        | .createExtraTokenWithFood specPlayer extraCard extraCount triggerPred => Id.run do
           let mut updated : Array ProposedTokenBatch := #[]
           let mut bonuses : Array ProposedTokenBatch := #[]
-          for b in batches do
-            let pr := g.tokenBatchProbe b.controller b.printed
-            let matchesB :=
-              if triggerPred == .hasSubtype (.literal .food) then g.hasSubtype pr .food
-              else EvalExpr.evalObjectPred g { controller := b.controller, sourceId := spec.source } (.live pr) triggerPred
-            if matchesB then
-              let c' := g.wrapReplacedCause chosen.id b.cause (some b.controller)
-              updated := updated.push { b with cause := c' }
-              if extraCount > 0 then
-                bonuses := bonuses.push {
-                  controller := b.controller
-                  printed := extraCard
-                  count := b.count * extraCount
-                  tapped := b.tapped
-                  attacking := b.attacking
-                  attackingTarget := b.attackingTarget
-                  extraCounters := b.extraCounters
-                  cause := c'
-                  isBonus := true
-                }
-            else
-              updated := updated.push b
+          if triggerPred == .anyObject then
+            -- CR 614.6 / Peregrin Took / Tippy-Toe: `"If you would create one or more tokens,
+            -- instead create those tokens plus an additional [token]"` adds `extraCount` bonus
+            -- tokens once for the whole token-creation event, not scaled by batch count.
+            let mut bonusAdded := false
+            for b in batches do
+              if b.controller == specPlayer then
+                let c' := g.wrapReplacedCause chosen.id b.cause (some b.controller)
+                updated := updated.push { b with cause := c' }
+                if !bonusAdded && extraCount > 0 && b.count > 0 then
+                  bonusAdded := true
+                  bonuses := bonuses.push {
+                    controller := b.controller
+                    printed := extraCard
+                    count := extraCount
+                    tapped := b.tapped
+                    attacking := b.attacking
+                    attackingTarget := b.attackingTarget
+                    extraCounters := b.extraCounters
+                    cause := c'
+                    isBonus := true
+                  }
+              else
+                updated := updated.push b
+          else
+            for b in batches do
+              let pr := g.tokenBatchProbe b.controller b.printed
+              let matchesB :=
+                if triggerPred == .hasSubtype (.literal .food) then g.hasSubtype pr .food
+                else EvalExpr.evalObjectPred g { controller := b.controller, sourceId := spec.source } (.live pr) triggerPred
+              if matchesB then
+                let c' := g.wrapReplacedCause chosen.id b.cause (some b.controller)
+                updated := updated.push { b with cause := c' }
+                if extraCount > 0 then
+                  bonuses := bonuses.push {
+                    controller := b.controller
+                    printed := extraCard
+                    count := b.count * extraCount
+                    tapped := b.tapped
+                    attacking := b.attacking
+                    attackingTarget := b.attackingTarget
+                    extraCounters := b.extraCounters
+                    cause := c'
+                    isBonus := true
+                  }
+              else
+                updated := updated.push b
           return (updated ++ bonuses, #[], false)
         | .artifactTokensBecome _ newCard fromPred =>
           let nextBatches := batches.map (fun b =>

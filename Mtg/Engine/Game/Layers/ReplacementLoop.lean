@@ -541,7 +541,7 @@ inductive ReplCommClass where
   | modifyMill (add mult : Nat)
   | replaceDraw (f : Nat) (ex : Bool)
   | extraDrawOnConnive
-  | createExtraTokenWithFood (foodOk : Bool)
+  | createExtraTokenWithFood (foodOk : Bool) (perEvent : Bool)
   | multiplyTokenCreation
   | artifactTokensBecome
   | other
@@ -566,7 +566,8 @@ def classifyReplKind : ReplacementKind → ReplCommClass
   | .replaceDraw _ f ex => .replaceDraw f ex
   | .extraDrawOnConnive _ _ => .extraDrawOnConnive
   | .createExtraTokenWithFood _ extra _ pred =>
-    .createExtraTokenWithFood (pred == .hasSubtype (.literal .food) && !extra.subtypes.contains .food)
+    let perEvent := pred == .anyObject
+    .createExtraTokenWithFood (!perEvent && pred == .hasSubtype (.literal .food) && !extra.subtypes.contains .food) perEvent
   | .multiplyTokenCreation _ _ => .multiplyTokenCreation
   | .artifactTokensBecome _ _ _ => .artifactTokensBecome
   | _ => .other
@@ -598,10 +599,10 @@ def replClassCommutes : ReplCommClass → ReplCommClass → Bool
     (multA == 1 && multB == 1) || (addA == 0 && addB == 0)
   | .replaceDraw fA exA, .replaceDraw fB exB => fA == fB && exA == exB
   | .extraDrawOnConnive, .extraDrawOnConnive => true
-  | .createExtraTokenWithFood okA, .createExtraTokenWithFood okB => okA && okB
-  | .multiplyTokenCreation, .multiplyTokenCreation
-  | .createExtraTokenWithFood _, .multiplyTokenCreation
-  | .multiplyTokenCreation, .createExtraTokenWithFood _
+  | .createExtraTokenWithFood okA _, .createExtraTokenWithFood okB _ => okA && okB
+  | .multiplyTokenCreation, .multiplyTokenCreation => true
+  | .createExtraTokenWithFood _ pe, .multiplyTokenCreation
+  | .multiplyTokenCreation, .createExtraTokenWithFood _ pe => !pe
   | .artifactTokensBecome, .multiplyTokenCreation
   | .multiplyTokenCreation, .artifactTokensBecome => true
   | _, _ => false

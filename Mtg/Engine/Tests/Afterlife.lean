@@ -845,10 +845,11 @@ Face-Down, Phasing & Multiplayer Departure -/
     (gDblDone.handObjects ⟨0⟩).size == dblHand0 + 1
 
 #guard
-  -- Non-commuting CR 616.1 interactive token replacement choice (extra Food + replace tokens with
-  -- Treasure): pauses on `Pending.chooseReplacement`; choosing extra Food first replaces both the
-  -- Spirits and the added Foods with Treasures (4 Treasures, 0 Foods), while replacing with Treasure
-  -- first yields 2 Treasures + 2 Foods!
+  -- Non-commuting CR 616.1 interactive token replacement choices with once-per-event
+  -- `"plus an additional Food token"` (CR 614.6 / Peregrin Took / Tippy-Toe wording):
+  -- (a) Extra Food + replace tokens with Treasure on Afterlife 2:
+  --   - Extra Food first: 2 Spirits + 1 Food -> replaced with 3 Treasures, 0 Foods.
+  --   - Replace with Treasure first: 2 Treasures -> + 1 Food = 2 Treasures, 1 Food.
   let gRep0 := addPermanent (addPermanent (addPermanent afMain afMinistrant ⟨0⟩ ⟨0⟩) afAllToTreasureRepl ⟨0⟩ ⟨0⟩)
     afExtraFoodRepl ⟨0⟩ ⟨0⟩
   let repMinId := (namedPermanent gRep0 "Ministrant of Obligation Test").id
@@ -856,18 +857,51 @@ Face-Down, Phasing & Multiplayer Departure -/
   let gRepPaused := mustApply (mustApply gRepTrig ⟨0⟩ .pass) ⟨1⟩ .pass
   let treasureCount (g : Game) : Nat :=
     (g.battlefield.filter fun o => o.printed.isToken && g.controlledBy o ⟨0⟩ && g.hasSubtype o .treasure).size
-  match gRepPaused.pending with
-  | .chooseReplacement p choices =>
-    let replChoice? := choices.find? (fun c : ReplacementId => c.kind == .artifactTokensBecome)
-    let extraChoice? := choices.find? (fun c : ReplacementId => c.kind == .foodAlsoCreatesTreasure)
-    match extraChoice?, replChoice? with
-    | some exId, some trId =>
-      let gExFirst := Idle.settle (mustApply gRepPaused p (.chooseReplacement exId)) 30
-      let gTrFirst := Idle.settle (mustApply gRepPaused p (.chooseReplacement trId)) 30
-      treasureCount gExFirst == 4 && (foodTokensOf gExFirst ⟨0⟩).isEmpty &&
-        treasureCount gTrFirst == 2 && (foodTokensOf gTrFirst ⟨0⟩).size == 2
-    | _, _ => false
-  | _ => false
+  let foodVsTreasureOk :=
+    match gRepPaused.pending with
+    | .chooseReplacement p choices =>
+      let replChoice? := choices.find? (fun c : ReplacementId => c.kind == .artifactTokensBecome)
+      let extraChoice? := choices.find? (fun c : ReplacementId => c.kind == .foodAlsoCreatesTreasure)
+      match extraChoice?, replChoice? with
+      | some exId, some trId =>
+        let gExFirst := Idle.settle (mustApply gRepPaused p (.chooseReplacement exId)) 30
+        let gTrFirst := Idle.settle (mustApply gRepPaused p (.chooseReplacement trId)) 30
+        treasureCount gExFirst == 3 && (foodTokensOf gExFirst ⟨0⟩).isEmpty &&
+          treasureCount gTrFirst == 2 && (foodTokensOf gTrFirst ⟨0⟩).size == 1
+      | _, _ => false
+    | _ => false
+  -- (b) Extra Food + token doubler (Anointed Procession) on Afterlife 2:
+  --   - Extra Food first: (2 Spirits + 1 Food) × 2 = 4 Spirits + 2 Foods.
+  --   - Doubler first: (2 Spirits × 2) + 1 Food = 4 Spirits + 1 Food.
+  let gDblRep0 := addPermanent (addPermanent (addPermanent afMain afMinistrant ⟨0⟩ ⟨0⟩) afTokenDoubler ⟨0⟩ ⟨0⟩)
+    afExtraFoodRepl ⟨0⟩ ⟨0⟩
+  let dblRepMinId := (namedPermanent gDblRep0 "Ministrant of Obligation Test").id
+  let gDblRepTrig := killToGraveyard gDblRep0 dblRepMinId
+  let gDblRepPaused := mustApply (mustApply gDblRepTrig ⟨0⟩ .pass) ⟨1⟩ .pass
+  let foodVsDoublerOk :=
+    match gDblRepPaused.pending with
+    | .chooseReplacement p choices =>
+      let dblChoice? := choices.find? (fun c : ReplacementId => c.kind == .tokenDoubling)
+      let extraChoice? := choices.find? (fun c : ReplacementId => c.kind == .foodAlsoCreatesTreasure)
+      match extraChoice?, dblChoice? with
+      | some exId, some dbId =>
+        let gExFirst := Idle.settle (mustApply gDblRepPaused p (.chooseReplacement exId)) 30
+        let gDbFirst := Idle.settle (mustApply gDblRepPaused p (.chooseReplacement dbId)) 30
+        (spiritTokensOf gExFirst ⟨0⟩).size == 4 && (foodTokensOf gExFirst ⟨0⟩).size == 2 &&
+          (spiritTokensOf gDbFirst ⟨0⟩).size == 4 && (foodTokensOf gDbFirst ⟨0⟩).size == 1
+      | _, _ => false
+    | _ => false
+  -- (c) Single event vs. two separate triggers with once-per-event `"plus an additional Food token"`:
+  --   - Afterlife 2 (1 trigger = 1 creation event) -> 2 Spirits + 1 Food.
+  --   - Afterlife 1 + Afterlife 1 (2 triggers = 2 creation events) -> 2 Spirits + 2 Foods.
+  let gOnce0 := addPermanent (addPermanent afMain afMinistrant ⟨0⟩ ⟨0⟩) afExtraFoodRepl ⟨0⟩ ⟨0⟩
+  let gOnceDone := Idle.settle (killToGraveyard gOnce0 (namedPermanent gOnce0 "Ministrant of Obligation Test").id) 30
+  let gTwice0 := addPermanent (addPermanent afMain afDoubleSame ⟨0⟩ ⟨0⟩) afExtraFoodRepl ⟨0⟩ ⟨0⟩
+  let gTwiceDone := Idle.settle (killToGraveyard gTwice0 (namedPermanent gTwice0 "Double Afterlife One Test").id) 30
+  let perEventScalingOk :=
+    (spiritTokensOf gOnceDone ⟨0⟩).size == 2 && (foodTokensOf gOnceDone ⟨0⟩).size == 1 &&
+    (spiritTokensOf gTwiceDone ⟨0⟩).size == 2 && (foodTokensOf gTwiceDone ⟨0⟩).size == 2
+  foodVsTreasureOk && foodVsDoublerOk && perEventScalingOk
 
 #guard
   -- (e) Deterministic `Game.replayEvents` replay preserves created Afterlife Spirit tokens!
