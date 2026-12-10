@@ -558,7 +558,7 @@ def classifyReplKind : ReplacementKind → ReplCommClass
   | .asEntersChooseNumber .. => .choose616e
   | .entersWithCountersSelf _ k _ => .entersWithCountersSelf k
   | .entersWithExtraCounters _ k n => .entersWithExtraCounters k n
-  | .modifyCountersPut _ k add mult _ _ => .modifyCountersPut k add mult
+  | .modifyCountersPut _ k add mult _ _ _ => .modifyCountersPut k add mult
   | .addNoncombatDamage _ _ => .addNoncombatDamage
   | .multiplyDamage _ _ => .multiplyDamage
   | .modifyLifeGain _ add mult => .modifyLifeGain add mult

@@ -116,7 +116,7 @@ def remapProposalRepKind (ro : ObjectId → ObjectId) : ReplacementKind → Repl
   | .entersBackFaceUp oid => .entersBackFaceUp (oid.map ro)
   | .asEntersAttachAura oid hid => .asEntersAttachAura (ro oid) (ro hid)
   | .entersWithExtraCounters oid k a => .entersWithExtraCounters (oid.map ro) k a
-  | .modifyCountersPut oid k a m sc? bp? => .modifyCountersPut (oid.map ro) k a m sc? bp?
+  | .modifyCountersPut oid k a m sc? bp? eo => .modifyCountersPut (oid.map ro) k a m sc? bp? eo
   | .exileInsteadOfStackLeave oid => .exileInsteadOfStackLeave (oid.map ro)
   | .reboundExile oid p => .reboundExile (ro oid) p
   | .exileInsteadOfGraveyard oid w wc? => .exileInsteadOfGraveyard (oid.map ro) w wc?
@@ -130,6 +130,8 @@ def remapProposalRepKind (ro : ObjectId → ObjectId) : ReplacementKind → Repl
   | .regenerateDestroy oid => .regenerateDestroy (ro oid)
   | .devourSacrifice oid instIdx sacId => .devourSacrifice (ro oid) instIdx (ro sacId)
   | .devourDone oid instIdx devourN => .devourDone (ro oid) instIdx devourN
+  | .riotPlusOneCounter oid instIdx => .riotPlusOneCounter (ro oid) instIdx
+  | .riotHaste oid instIdx => .riotHaste (ro oid) instIdx
   | k => k
 
 def remapProposalPrevKind (ro : ObjectId → ObjectId) : PreventionKind → PreventionKind

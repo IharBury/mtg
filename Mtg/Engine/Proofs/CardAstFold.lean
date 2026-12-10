@@ -186,10 +186,9 @@ theorem foldKeywordAbility_rel {α : Type} {f : AstFold α} {R : α → α → P
   unfold foldKeywordAbility
   apply step_if h.expr.trans (h.onKeyword kw acc)
   cases kw with
-  | simple _ | toxic _ | gift _ | crew _ | teamwork _ | hideaway _
-  | livingWeapon | assist | demonstrate | saddle _ | startYourEngines
-  | vanishing _ | dredge _ | firebending _ | devour _ | casualty _
-  | annihilator _ | backup _ | partnerLabel _ | partnerWith _ | afterlife _ => exact h.expr.refl _
+  | simple _ | toxic _ | gift _ | crew _ | teamwork _
+  | livingWeapon | assist | demonstrate | startYourEngines
+  | partnerLabel _ | partnerWith _ | counted _ _ => exact h.expr.refl _
   | hexproof q? => exact f.expr.foldOption_rel R h.expr.refl _ (foldQualityFilter_rel h) _ q?
   | ward c | kicker c | flashback c | morph c | impending _ c | sneak c
   | beamMeUp c | squad c | multikicker c | suspend _ c | replicate c
@@ -332,7 +331,7 @@ private theorem foldTriggerPatternLeaf_rel {α : Type} {f : AstFold α} {R : α 
     exact step_if h.expr.trans (ExprFold.foldObjectPred_rel h.expr acc att) (ExprFold.foldObjectPred_rel h.expr _ host)
   | controlLost subj fc =>
     exact step_if h.expr.trans (ExprFold.foldObjectPred_rel h.expr acc subj) (ExprFold.foldPlayerFilter_rel h.expr _ fc)
-  | putCounters putter? _ subj =>
+  | putCounters putter? _ subj _ =>
     have h1 := f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldPlayerFilter_rel h.expr) acc putter?
     exact step_if h.expr.trans h1 (ExprFold.foldObjectPred_rel h.expr _ subj)
   | attacks att tgt _ _ _ _ _ | attackersUnblocked att tgt =>
@@ -929,14 +928,14 @@ private theorem foldStaticReplacementSpecLeaf_rel {α : Type} {f : AstFold α} {
   | multiplyTokens w _ | extraDraw w _ _ _ | unspentManaBecomesColorless w
   | modifyLifeGain w _ _ | modifyLifeLoss w _ _ | replaceDrawWithRevealUntil w _
   | modifyMill w _ _ | exileInsteadOfGraveyard w _ _ | discardToLibraryTop w _ _
-  | winOnEmptyLibraryDraw w | exileFoundWhileSearching w _ _ =>
+  | winOnEmptyLibraryDraw w | exileFoundWhileSearching w _ _ | skipExtraTurn w =>
     exact ExprFold.foldPlayerFilter_rel h.expr acc w
   | redirectDraw fromW toW _ =>
     exact step_if h.expr.trans (ExprFold.foldPlayerFilter_rel h.expr acc fromW) (ExprFold.foldPlayerFilter_rel h.expr _ toW)
   | shuffleIntoLibraryInsteadOfGraveyard subj _ => exact foldStaticSubject_rel h acc subj
   | extraDrawOnConnive w sc _ =>
     exact step_if h.expr.trans (ExprFold.foldPlayerFilter_rel h.expr acc w) (ExprFold.foldObjectFilter_rel h.expr _ sc)
-  | modifyCountersPut sc _ byP? _ _ =>
+  | modifyCountersPut sc _ byP? _ _ _ =>
     exact h.expr.trans _ _ _ (ExprFold.foldObjectFilter_rel h.expr acc sc)
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldPlayerFilter_rel h.expr) _ byP?)
   | preventDamage subj amt? srcPred? _ _ _ _ =>
@@ -1119,6 +1118,8 @@ theorem foldCreateOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     exact step_if h.expr.trans h2 (foldEnterMods_rel h _ mods)
   | .populate who =>
     unfold foldCreateOp; exact ExprFold.foldPlayerExpr_rel h.expr acc who
+  | .repeatPayLifeTokens spec =>
+    unfold foldCreateOp; exact foldTokenSpec_rel h acc spec
 termination_by sizeOf op
 
 theorem foldDelayedTriggerSpec_rel {α : Type} {f : AstFold α} {R : α → α → Prop}

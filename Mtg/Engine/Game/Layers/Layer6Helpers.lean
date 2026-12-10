@@ -104,12 +104,15 @@ def expandedKeywordTriggers (ks : Array KeywordAbility) : Array TriggeredAbility
   ks.foldl (fun acc k =>
     match k with
     | .simple .exalted | .simple .decayed | .simple .myriad | .simple .undying
-    | .simple .battleCry | .simple .melee | .simple .storm | .simple .increment
-    | .simple .gravestorm | .simple .evolve
+    | .simple (.mechanic .battleCry) | .simple (.mechanic .melee)
+    | .simple (.mechanic .storm) | .simple (.mechanic .increment)
+    | .simple (.mechanic .gravestorm) | .simple (.mechanic .evolve)
     | .demonstrate | .livingWeapon
-    | .squad _ | .hideaway _ | .suspend _ _ | .replicate _
-    | .evoke _ | .champion _ | .vanishing _ | .firebending _
-    | .annihilator _ | .echo _ | .partnerWith _ | .afterlife _ =>
+    | .squad _ | .suspend _ _ | .replicate _
+    | .evoke _ | .champion _ | .echo _ | .partnerWith _
+    | .counted .hideaway _ | .counted .vanishing _ | .counted .firebending _
+    | .counted .annihilator _ | .counted .graft _ | .counted .modular _
+    | .counted .afterlife _ =>
       acc ++ (KeywordAbility.expand k).triggeredAbilities
     | _ => acc) #[]
 
@@ -376,21 +379,21 @@ def keywordFunctionsInZone (zk : ZoneKind) (kw : KeywordAbility) : Bool :=
   if zk == .battlefield then true
   else
     match kw with
-    | .simple .changeling | .simple .devoid => true
-    | .simple .flash | .simple .convoke | .simple .improvise | .simple .delve
-    | .simple .undaunted | .simple .spree | .affinity _ | .kicker _ | .multikicker _
-    | .entwine _ | .escalate _ | .replicate _ | .casualty _ | .squad _ | .teamwork _
+    | .simple .changeling | .simple (.mechanic .devoid) => true
+    | .simple .flash | .simple .convoke | .simple .improvise | .simple (.mechanic .delve)
+    | .simple (.mechanic .undaunted) | .simple (.mechanic .spree) | .affinity _ | .kicker _ | .multikicker _
+    | .entwine _ | .escalate _ | .replicate _ | .counted .casualty _ | .squad _ | .teamwork _
     | .assist | .gift _ | .overload _ | .evoke _ | .impending _ _ | .bestow _
     | .sneak _ | .webSlinging _ | .morph _ => isCastableZoneKind zk
-    | .simple .storm | .simple .gravestorm | .simple .cascade | .simple .splitSecond
-    | .simple .rebound | .simple .paradigm | .simple .ascend | .simple .storied
+    | .simple (.mechanic .storm) | .simple (.mechanic .gravestorm) | .simple .cascade | .simple .splitSecond
+    | .simple (.mechanic .rebound) | .simple (.mechanic .paradigm) | .simple .ascend | .simple .storied
     | .demonstrate => zk == .stack
     | .cycling _ _ => zk == .hand
     | .suspend _ _ => zk == .hand || zk == .exile
     | .miracle _ => zk == .hand || zk == .stack
-    | .flashback _ | .escape _ | .mayhem _ | .beamMeUp _ | .simple .retrace =>
+    | .flashback _ | .escape _ | .mayhem _ | .beamMeUp _ | .simple (.mechanic .retrace) =>
       zk == .graveyard || zk == .stack
-    | .unearth _ | .encore _ | .dredge _ => zk == .graveyard
+    | .unearth _ | .encore _ | .counted .dredge _ => zk == .graveyard
     | _ => false
 
 /-- Whether activated ability `ab` states that it functions from zone `zk` (CR 113.6b / 702.178b). -/

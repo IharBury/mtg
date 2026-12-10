@@ -11,7 +11,7 @@ Includes:
 - `TriggerWord` (`.when` / `.whenever` / `.at`, CR 603.1);
 - `BatchGrouping` (CR 603.2c / 700.1 / 715.2b counter thresholds);
 - `TriggerLimit` (CR 603.2h per-turn caps);
-- `TriggerPattern` (28 constructors, `< 40`), with structural:
+- `TriggerPattern` (`< 100` constructors), with structural:
   - `usesLookBack` (exact CR 603.10a–f look-back classification),
   - `triggersOnActivatedManaAbilityOrManaAdded` (CR 605.1b criterion 2),
   - `isAnotherAbilityTriggering` (CR 603.3b part 2),
@@ -201,7 +201,7 @@ inductive TargetSubjectFilter where
   | playerOrPermanent
 deriving Inhabited, BEq, HasTextChange
 
-/-! ## Unified `TriggerPattern` (32 constructors, < 40 tag budget) -/
+/-! ## Unified `TriggerPattern` (`< 100` tag budget) -/
 
 /-- Declarative trigger condition matching `RulesEvent` families (CR 603). -/
 inductive TriggerPattern where
@@ -233,9 +233,10 @@ inductive TriggerPattern where
   | becomesUnattached (attachment : ObjectPred) (fromHost : ObjectPred := .anyObject)
   /-- A player loses control of a permanent (CR 603.10d). -/
   | controlLost (subject : ObjectPred) (formerController : PlayerFilter := .you)
-  /-- One or more counters are put on a matching permanent (CR 122.6 / 715.2b). -/
+  /-- One or more counters are put on a matching permanent (or player when `includePlayers := true`,
+  e.g. All Will Be One) (CR 122.6 / 715.2b). -/
   | putCounters (putter? : Option PlayerFilter) (counterKind? : Option CounterKind)
-      (subject : ObjectPred)
+      (subject : ObjectPred) (includePlayers : Bool := false)
   /-- The last counter of `kind` is removed from a matching permanent (CR 702.63a Vanishing). -/
   | lastCounterRemoved (kind : CounterKind) (subject : ObjectPred := .sameAs .this)
   /-- A matching permanent is championed with `byObj` (CR 702.72c, e.g. Mistbind Clique). -/
@@ -406,8 +407,8 @@ def defaultWord : TriggerPattern → TriggerWord
   | .castSpell _ (.sameAs .this) ..
   | .spellCountered (.sameAs .this)
   | .discard _ (.sameAs .this) _
-  | .putCounters none (some .lore) (.sameAs .this)
-  | .putCounters none (some .plan) (.sameAs .this)
+  | .putCounters none (some .lore) (.sameAs .this) _
+  | .putCounters none (some .plan) (.sameAs .this) _
   | .lastCounterRemoved _ (.sameAs .this)
   | .championed _ (.sameAs .this)
   | .becomesDesignation (.sameAs .this) _
@@ -466,9 +467,9 @@ def label : TriggerPattern → String
   | .becomesDesignation _ _ => "designation trigger"
   | .becomesUnattached _ _ => "unattach trigger"
   | .controlLost _ _ => "control-lost trigger"
-  | .putCounters _ (some .lore) (.sameAs .this) => "saga chapter"
-  | .putCounters _ (some .plan) (.sameAs .this) => "plan trigger"
-  | .putCounters _ _ _ => "put-counters trigger"
+  | .putCounters _ (some .lore) (.sameAs .this) _ => "saga chapter"
+  | .putCounters _ (some .plan) (.sameAs .this) _ => "plan trigger"
+  | .putCounters _ _ _ _ => "put-counters trigger"
   | .lastCounterRemoved _ _ => "last-counter-removed trigger"
   | .championed _ _ => "champion trigger"
   | .attacks _ _ true _ _ _ _ => "attacks-alone trigger"

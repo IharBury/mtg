@@ -7,7 +7,7 @@ import Mtg.Engine.Tests.Common
 
 End-to-end parser, canonical `ToOracle` round-trip, and runtime gameplay tests
 covering every subrule of CR 702.135 (`702.135a–b`):
-- Parser, AST, `ParamKeywordTag.afterlife`, `KeywordAbility.expand`, `isCumulative`,
+- Parser, AST, `CountedKeyword.afterlife`, `KeywordAbility.expand`, `isCumulative`,
   `HasTextChange` identity, negative bare/invalid parse guards, and `renderFullOracle`
   structural `BEq CardDef` round-trips across standalone, inline, duplicate, static/temporary
   grant, Equipment/Aura, token, mechanic-label (`Max speed —`, `Solved —`, `∞ —`), Backup,
@@ -370,14 +370,14 @@ private def afClone : CardDef :=
   afRoundtripOk afLoseAfterlife2 &&
   afRoundtripOk afCantHaveAfterlife1 &&
   -- Structural AST, cumulative flag, tag matching, expansion, and TextChange identity
-  afOligarch.keywords == #[Keyword.vigilance, .afterlife 1] &&
-  afDoubleSame.keywords == #[.afterlife 1, .afterlife 1] &&
-  afDoubleMixed.keywords == #[.afterlife 1, .afterlife 2] &&
-  (KeywordAbility.afterlife 1).isCumulative &&
-  (KeywordAbility.afterlife 0).matchesTag (.param .afterlife) &&
-  (KeywordAbility.afterlife 2).matchesTag (.param .afterlife) &&
-  KeywordTag.ofOracle? "afterlife" == some (.param .afterlife) &&
-  (KeywordTag.param .afterlife).oracleName == "afterlife" &&
+  afOligarch.keywords == #[Keyword.vigilance, .counted .afterlife 1] &&
+  afDoubleSame.keywords == #[.counted .afterlife 1, .counted .afterlife 1] &&
+  afDoubleMixed.keywords == #[.counted .afterlife 1, .counted .afterlife 2] &&
+  (KeywordAbility.counted .afterlife 1).isCumulative &&
+  (KeywordAbility.counted .afterlife 0).matchesTag (.param (.counted .afterlife)) &&
+  (KeywordAbility.counted .afterlife 2).matchesTag (.param (.counted .afterlife)) &&
+  KeywordTag.ofOracle? "afterlife" == some (.param (.counted .afterlife)) &&
+  (KeywordTag.param (.counted .afterlife)).oracleName == "afterlife" &&
   -- Negative parser checks: bare "Afterlife" or non-digit arguments must NOT parse as Afterlife.
   Parser.parseKeywordAbility "Afterlife" == none &&
   Parser.parseKeywordAbility "Afterlife -1" == none &&
@@ -385,7 +385,7 @@ private def afClone : CardDef :=
   Parser.parseKeywordAbility "Afterlife a" == none &&
   Parser.parseKeywordAbility "Afterlife two" == none &&
   -- Exact CR 702.135a expansion
-  (let exp := KeywordAbility.expand (.afterlife 2)
+  (let exp := KeywordAbility.expand (.counted .afterlife 2)
    exp.triggeredAbilities.size == 1 &&
    match exp.triggeredAbilities[0]? with
    | some ab =>
@@ -395,10 +395,10 @@ private def afClone : CardDef :=
      ab.interveningIf?.isNone &&
      ab.effect.body == .create (.tokens .you (.const 2) TokenSpec.afterlifeSpirit)
    | none => false) &&
-  -- Layer 3 HasTextChange identity on `.afterlife N` (CR 612.2)
+  -- Layer 3 HasTextChange identity on `.counted .afterlife N` (CR 612.2)
   HasTextChange.applyTextChanges
     #[.replaceColorWord .white .blue, .replaceCreatureType .spirit .goblin]
-    (KeywordAbility.afterlife 2) == .afterlife 2 &&
+    (KeywordAbility.counted .afterlife 2) == .counted .afterlife 2 &&
   -- Canonical rendered Oracle lines for Afterlife forms
   afOligarch.renderFullOracle.contains "Afterlife 1" &&
   (afDoubleSame.renderFullOracle.splitOn "Afterlife 1").length == 3 &&
@@ -776,19 +776,19 @@ Face-Down, Phasing & Multiplayer Departure -/
   let selectiveLoseOk := (spiritTokensOf (Idle.settle (killToGraveyard gLose2 remId) 20) ⟨0⟩).size == 1
   -- Timestamp order: loseAllAbilities THEN grant Afterlife 1 -> triggers 1; grant THEN loseAllAbilities -> 0!
   let gTsA := gLoseAll.createEffect
-    (.layered (.objects #[remId]) (.abilities { keywords := #[.afterlife 1] } .none) .untilEndOfTurn)
+    (.layered (.objects #[remId]) (.abilities { keywords := #[.counted .afterlife 1] } .none) .untilEndOfTurn)
   let tsLoseThenGrantOk := (spiritTokensOf (Idle.settle (killToGraveyard gTsA remId) 20) ⟨0⟩).size == 1
   let gTsB0 := (addPermanent afMain afVanilla22 ⟨0⟩ ⟨0⟩)
   let tsBId := (namedPermanent gTsB0 "Vanilla Bear Test").id
   let gTsB1 := gTsB0.createEffect
-    (.layered (.objects #[tsBId]) (.abilities { keywords := #[.afterlife 1] } .none) .untilEndOfTurn)
+    (.layered (.objects #[tsBId]) (.abilities { keywords := #[.counted .afterlife 1] } .none) .untilEndOfTurn)
   let gTsB2 := gTsB1.createEffect (.layered (.objects #[tsBId]) (.abilities {} .all) .untilEndOfTurn)
   let tsGrantThenLoseOk := (spiritTokensOf (Idle.settle (killToGraveyard gTsB2 tsBId) 20) ⟨0⟩).isEmpty
   -- CR 101.2 `cantHaveKeywords`: suppresses opponent's Afterlife 1 (printed & later-granted), keeps Afterlife 2!
   let gCh0 := addPermanent (addPermanent afMain afDoubleMixed ⟨0⟩ ⟨0⟩) afCantHaveAfterlife1 ⟨1⟩ ⟨1⟩
   let chId := (namedPermanent gCh0 "Mixed Afterlife Test").id
   let gCh1 := gCh0.createEffect
-    (.layered (.objects #[chId]) (.abilities { keywords := #[.afterlife 1] } .none) .untilEndOfTurn)
+    (.layered (.objects #[chId]) (.abilities { keywords := #[.counted .afterlife 1] } .none) .untilEndOfTurn)
   let cantHaveOk := (spiritTokensOf (Idle.settle (killToGraveyard gCh1 chId) 20) ⟨0⟩).size == 2
   loseAllOk && selectiveLoseOk && tsLoseThenGrantOk && tsGrantThenLoseOk && cantHaveOk
 

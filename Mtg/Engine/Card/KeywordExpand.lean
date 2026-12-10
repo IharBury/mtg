@@ -245,7 +245,7 @@ def expand : KeywordAbility → ExpandedKeyword
         effect := {
           body := Instruction.pumpFixed .triggerSubject 1 1 } }] }
   -- CR 702.91a: Battle cry
-  | .simple .battleCry =>
+  | .simple (.mechanic .battleCry) =>
     { triggeredAbilities := #[{
         word := .whenever
         pattern := .attacks (.sameAs .this)
@@ -254,7 +254,7 @@ def expand : KeywordAbility → ExpandedKeyword
             (.inZones .battlefield (.all #[.otherThan .this, .hasType .creature, .combatRole .attacking]))
             1 0 } }] }
   -- CR 702.121a: Melee
-  | .simple .melee =>
+  | .simple (.mechanic .melee) =>
     { triggeredAbilities := #[{
         word := .whenever
         pattern := .attacks (.sameAs .this)
@@ -263,7 +263,7 @@ def expand : KeywordAbility → ExpandedKeyword
             (.modifyPT (.playerMetric .opponentsAttackedThisCombat .you)
               (.playerMetric .opponentsAttackedThisCombat .you))) } }] }
   -- CR 702.125a: Undaunted
-  | .simple .undaunted =>
+  | .simple (.mechanic .undaunted) =>
     { staticAbilities := #[
         .costModifier none .thisSpell (.reduceGeneric (.playerMetric .opponentsCount .you))] }
   -- CR 702.73a: Changeling Layer-4 CDA
@@ -372,7 +372,7 @@ def expand : KeywordAbility → ExpandedKeyword
         effect := {
           body := .permanent (.modifyCounters (.remove (some .time) (.exact (.const 1))) .this) } }] }
   -- CR 702.75a: Hideaway N (ETB trigger exiling one of top N face down linked to this permanent)
-  | .hideaway count =>
+  | .counted .hideaway count =>
     { triggeredAbilities := #[{
         word := .when
         pattern := TriggerPattern.thisEnters
@@ -434,7 +434,7 @@ def expand : KeywordAbility → ExpandedKeyword
   | .crew power =>
     { activatedAbilities := #[ActivatedAbility.crewAbility power] }
   -- CR 702.171a: Saddle N (sorcery-speed activated ability)
-  | .saddle power =>
+  | .counted .saddle power =>
     { activatedAbilities := #[ActivatedAbility.saddleAbility power] }
   -- CR 702.92a: Living weapon (ETB trigger creating 0/0 black Phyrexian Germ and attaching)
   | .livingWeapon =>
@@ -505,7 +505,7 @@ def expand : KeywordAbility → ExpandedKeyword
             body := .moveZone (.linkedExile .this) (.battlefield .owner) .put {} } }
       ] }
   -- CR 702.63a–b: Vanishing [N] (ETB N time counters when N > 0, upkeep removal, last-removed sacrifice)
-  | .vanishing counters =>
+  | .counted .vanishing counters =>
     { staticAbilities :=
         if counters > 0 then
           #[.replacement none (.entersWithCounters .self .time (.const counters) false)]
@@ -521,7 +521,7 @@ def expand : KeywordAbility → ExpandedKeyword
           effect := { body := Instruction.sacrifice .this } }
       ] }
   -- CR 702.40a: Storm (cast trigger copying this spell for each other spell cast before it this turn)
-  | .simple .storm =>
+  | .simple (.mechanic .storm) =>
     { triggeredAbilities := #[{
         word := .when
         pattern := .castSpell .you (.sameAs .this)
@@ -541,7 +541,7 @@ def expand : KeywordAbility → ExpandedKeyword
         fromZones := #[.hand, .graveyard, .exile, .library, .command]
         keywordTag? := some .webSlinging }] }
   -- CR 702.189a: Firebending N (attack trigger adding N {R} retained until end of combat)
-  | .firebending count =>
+  | .counted .firebending count =>
     { triggeredAbilities := #[{
         word := .whenever
         pattern := .attacks (.sameAs .this)
@@ -553,7 +553,7 @@ def expand : KeywordAbility → ExpandedKeyword
   -- greater P or T; CR 702.100c: a creature can't have greater P/T than a noncreature
   -- permanent; CR 702.100b: `.evolve` emits `PermanentEvent.evolved` when >= 1 +1/+1
   -- counter is actually placed as a result of this evolve ability resolving).
-  | .simple .evolve =>
+  | .simple (.mechanic .evolve) =>
     { triggeredAbilities := #[{
         word := .whenever
         pattern := .zoneChange (.all #[.otherThan .this, .hasType .creature, .controlledBy .you])
@@ -613,7 +613,7 @@ def expand : KeywordAbility → ExpandedKeyword
   | .teamwork count =>
     { additionalCosts := #[AdditionalCostSpec.opt (CostSpec.teamworkCost count) (some .teamwork)] }
   -- CR 702.191a: Increment (intervening-if cast trigger for spells with mana spent > power or toughness)
-  | .simple .increment =>
+  | .simple (.mechanic .increment) =>
     { triggeredAbilities := #[{
         word := .whenever
         pattern := .castSpell .you .anyObject
@@ -626,19 +626,19 @@ def expand : KeywordAbility → ExpandedKeyword
           body := .permanent (.modifyCounters (.put .plusOnePlusOne (.const 1)) .this) } }] }
   -- CR 702.153a: Casualty N (optional additional cost sacrificing a creature with power ≥ N;
   -- independent paid casualty instances trigger copies on cast per CR 702.153b)
-  | .casualty power =>
+  | .counted .casualty power =>
     { additionalCosts := #[AdditionalCostSpec.opt
         (CostSpec.ofItem (.sacrifice (.exact 1) (.filter (.all #[
           .hasType .creature,
           .controlledBy .you,
           .stat .power .ge (.const power)]))))
-        (some .casualty)] }
+        (some (.counted .casualty))] }
   -- CR 702.114a: Devoid (Layer-5 CDA: this object is colorless in all zones)
-  | .simple .devoid =>
+  | .simple (.mechanic .devoid) =>
     { staticAbilities := #[.characteristicDefining (.setColors ColorSet.empty)] }
   -- CR 702.69a: Gravestorm (cast trigger copying this spell for each permanent put into a graveyard
   -- from the battlefield this turn)
-  | .simple .gravestorm =>
+  | .simple (.mechanic .gravestorm) =>
     { triggeredAbilities := #[{
         word := .when
         pattern := .castSpell .you (.sameAs .this)
@@ -648,13 +648,13 @@ def expand : KeywordAbility → ExpandedKeyword
             (.countTurnEvents .died .any .anyObject) true) } }] }
   -- CR 702.81a: Retrace (may cast this card from your graveyard by discarding a land card in
   -- addition to paying its other costs)
-  | .simple .retrace =>
+  | .simple (.mechanic .retrace) =>
     { staticAbilities := #[.ruleModifying none (.play (.mayPlayFrom .you .graveyard
         .anyObject false false false false false none none false false none
         (extraCost? := some (CostSpec.ofItem (.discard (.exact 1) (.matching (.hasType .land)))))
         (thisCardOnly := true)))] }
   -- CR 702.86a: Annihilator N (whenever this creature attacks, defending player sacrifices N permanents)
-  | .annihilator count =>
+  | .counted .annihilator count =>
     { triggeredAbilities := #[{
         word := .whenever
         pattern := .attacks (.sameAs .this)
@@ -714,9 +714,38 @@ def expand : KeywordAbility → ExpandedKeyword
               dest := .hand .owner
               reveal := true
               shuffle := true })) } }] }
+  -- CR 702.58a: Graft N (enters with N +1/+1 counters; whenever another creature enters,
+  -- if this permanent has a +1/+1 counter on it, you may move a +1/+1 counter from this permanent onto it)
+  | .counted .graft count =>
+    { staticAbilities :=
+        if count > 0 then #[StaticAbility.entersWithCounters .plusOnePlusOne (.const (Int.ofNat count))]
+        else #[]
+      triggeredAbilities := #[{
+        word := .whenever
+        pattern := .permanentEnters (.all #[.otherThan .this, .hasType .creature])
+        interveningIf? := some (.cmp .ge (.counterCount (some .plusOnePlusOne) .this) (.const 1))
+        effect := {
+          body := .optional .you none
+            (.permanent (.modifyCounters (.moveOne .this .plusOnePlusOne) .triggerSubject))
+            .noop } }] }
+  -- CR 702.43a: Modular N (enters with N +1/+1 counters; when this permanent is put into a
+  -- graveyard from the battlefield, you may put a +1/+1 counter on target artifact creature
+  -- for each +1/+1 counter on this permanent)
+  | .counted .modular count =>
+    { staticAbilities :=
+        if count > 0 then #[StaticAbility.entersWithCounters .plusOnePlusOne (.const (Int.ofNat count))]
+        else #[]
+      triggeredAbilities := #[{
+        word := .when
+        pattern := .thisDies
+        effect := {
+          targets := TargetSpec.ofDomain (.object .battlefield (.all #[.hasType .artifact, .hasType .creature]))
+          body := .optional .you none
+            (.permanent (.modifyCounters (.put .plusOnePlusOne (.counterCount (some .plusOnePlusOne) .this)) (.target 0)))
+            .noop } }] }
   -- CR 702.135a–b: Afterlife N (when this permanent is put into a graveyard from the battlefield,
   -- create N 1/1 white and black Spirit creature tokens with flying; cumulative per CR 702.135b)
-  | .afterlife count =>
+  | .counted .afterlife count =>
     { triggeredAbilities := #[{
         word := .when
         pattern := .zoneChange (.sameAs .this) .battlefield .graveyard
@@ -724,7 +753,7 @@ def expand : KeywordAbility → ExpandedKeyword
           body := .create (.tokens .you (.const count) TokenSpec.afterlifeSpirit) } }] }
   -- Evergreen combat / evasion / targeting / cast-timing / mana-assist / sunburst / rebound
   -- / assist / start your engines! / partner / partner—[label] / delve / dredge / paradigm
-  -- / skulk / backup / fuse keywords are evaluated directly from `CardDef.keywords` / `effectiveKeywords`.
+  -- / skulk / backup / fuse / riot keywords are evaluated directly from `CardDef.keywords` / `effectiveKeywords`.
   | _ => {}
 
 /-- Pure CR 702.1 expansion of an entire keyword array, preserving multiplicity. -/

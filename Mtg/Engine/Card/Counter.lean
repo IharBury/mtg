@@ -63,6 +63,7 @@ inductive CounterKind where
   | growth
   | study
   | pressure
+  | defense
 deriving Inhabited, BEq, DecidableEq
 
 namespace CounterKind
@@ -118,6 +119,7 @@ def oracleName : CounterKind → String
   | .growth => "growth"
   | .study => "study"
   | .pressure => "pressure"
+  | .defense => "defense"
 
 /-- Every counter kind, in constructor order. -/
 def all : List CounterKind := [
@@ -126,7 +128,7 @@ def all : List CounterKind := [
   .indestructible, .lifelink, .hone, .shadow, .lore, .story, .time, .haste,
   .vigilance, .flying, .menace, .reach, .deathtouch, .firstStrike, .doubleStrike,
   .decayed, .exalted, .hexproof, .poison, .peace, .promotion, .vow,
-  .contract, .odor, .tide, .acorn, .tower, .page, .saurian, .void, .incarnation, .growth, .study, .pressure
+  .contract, .odor, .tide, .acorn, .tower, .page, .saurian, .void, .incarnation, .growth, .study, .pressure, .defense
 ]
 
 private def words (s : String) : List String :=

@@ -96,6 +96,7 @@ inductive StaticReplacementSpec where
       (extraCards : Nat := 1)
   | modifyCountersPut (scope : ObjectFilter) (kind? : Option CounterKind := none)
       (byPlayer? : Option PlayerFilter := none) (addCount : Nat := 1) (multFactor : Nat := 1)
+      (effectOnly : Bool := false)
   | preventDamage (subject : StaticSubject := .self) (amount? : Option ValueExpr := none)
       (sourcePred? : Option ObjectPred := none) (combatOnly : Bool := false)
       (allBut? : Option Nat := none) (putCountersKind? : Option CounterKind := none)
@@ -151,6 +152,9 @@ inductive StaticReplacementSpec where
   optionally spending mana as though it were any color; e.g. Opposition Agent). -/
   | exileFoundWhileSearching (who : PlayerFilter := .opponent) (controllerMayPlay : Bool := true)
       (anyColorMana : Bool := true)
+  /-- CR 614.10a: If `who` would begin an extra turn, that player skips that turn instead
+  (e.g. Trouble in Pairs). -/
+  | skipExtraTurn (who : PlayerFilter := .opponent)
   | all (specs : Array StaticReplacementSpec)
 
 /-- Emblem specification (CR 114; functions in the command zone). -/
@@ -168,6 +172,10 @@ inductive CreateOp where
       (dest : DestZoneSpec) (mods : EnterMods := {}) (shuffleAfter : Bool := false)
   /-- CR 701.36: Populate — `who` creates a token that's a copy of a creature token they control. -/
   | populate (who : PlayerExpr := .you)
+  /-- Starting with controller in turn order, each player may pay any amount of life;
+  repeat until no one pays life in a full round; then each player simultaneously creates
+  one `token` for each 1 life they paid this way (Plague of Vermin). -/
+  | repeatPayLifeTokens (token : TokenSpec)
 
 /-- Delayed triggered ability specification (CR 603.7). -/
 structure DelayedTriggerSpec where

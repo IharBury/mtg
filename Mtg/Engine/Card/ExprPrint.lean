@@ -1092,6 +1092,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
       let noun := printObjectPredParts { ctx with plural := false, capitalize := false } pred zs
       if noun.startsWith "your " then s!"there is {noun}"
       else s!"there is {indefinite noun} {noun}"
+  | .exists (.filter .attachedHost (.hasType .creature)) =>
+    s!"{ctx.selfRef} is attached to a creature"
   | .exists (.filter (.extremum .max .power (.inZones { zones := #[.battlefield], owner := .any } (.hasType .creature))) (.controlledBy { relation := .you, pred := .any })) =>
     "you control a creature with the greatest power among creatures on the battlefield"
   | .exists objs =>

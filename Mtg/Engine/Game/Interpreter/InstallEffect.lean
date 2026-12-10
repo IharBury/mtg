@@ -843,7 +843,7 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
         kind := .redirectDamageToPermanent fromRec tgt.id ctx.controller
       }
       g.createEffect (.replacement rspec dur) (cause := some cause)
-  | .modifyCountersPut scope kind? byPl? addCnt multFactor =>
+  | .modifyCountersPut scope kind? byPl? addCnt multFactor effOnly =>
     if addCnt == 0 && multFactor <= 1 then g
     else
       let eid : EffectId := ⟨g.nextEffectId⟩
@@ -858,7 +858,7 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
         source := ctx.sourceId
         controller := some ctx.controller
         affectedPlayer := ctx.controller
-        kind := .modifyCountersPut none kind? addCnt multFactor (some scope) byPl?
+        kind := .modifyCountersPut none kind? addCnt multFactor (some scope) byPl? effOnly
       }
       g.createEffect (.replacement rspec dur) (cause := some cause)
   | .entersWithCounters subj kind amtExpr _ =>

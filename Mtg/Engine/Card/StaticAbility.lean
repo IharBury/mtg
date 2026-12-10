@@ -19,7 +19,7 @@ static-ability and raw-printed representations:
    — CR 614 / 615 replacement and prevention effects
 6. `enchantRestriction (filter : TargetSlot)` — CR 303.4a Aura enchant restriction
 
-Every `inductive` in this module stays at ≤ 18 constructors (`< 8%` of the
+Every static-ability `inductive` stays under `< 100` constructors (`< 42%` of the
 Lean 4 C runtime `LeanMaxCtorTag = 243` ceiling), carries zero card- or set-named
 constructors, implements functorial Layer 3 `HasTextChange`, and renders
 canonical Oracle text through `ToOracle` / `toNotation`.

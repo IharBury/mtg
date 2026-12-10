@@ -409,6 +409,12 @@ private inductive ForEachPlayerBatchKind where
           .history (.dealtDamageThisTurn true (some (.player .you)) true)]))
           .graveyard .sacrifice { choice? := some ch, .. } =>
         if v == v2 && isSingleUnfilteredSac ch then some .sacDamagersEach else none
+      | .opponent, .moveZone (.inZones .battlefield (.controlledBy (.ofExpr (.stepPlayers v2))))
+          .graveyard .sacrifice { choice? := some ch, .. } =>
+        if v == v2 && isSingleUnfilteredSac ch then some (.sacEachPred .anyObject false) else none
+      | .any, .moveZone (.inZones .battlefield (.controlledBy (.ofExpr (.stepPlayers v2))))
+          .graveyard .sacrifice { choice? := some ch, .. } =>
+        if v == v2 && isSingleUnfilteredSac ch then some (.sacEachPred .anyObject true) else none
       | _, _ => none
 
 @[noinline] private def matchForEachPlayerWheelOrDiscard? (pf : PlayerFilter)

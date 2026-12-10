@@ -170,6 +170,8 @@ def deliverPayLifeAmount (g : Game) (amt : Nat) : Game :=
   g.modifyTopInterpCont fun
     | .payAnyLifeStep payer onYes onNo cause _ =>
       some (.payAnyLifeStep payer onYes onNo cause (some amt))
+    | .repeatPayLifeTokensRound spec order idx paidThisRound totals cause _ =>
+      some (.repeatPayLifeTokensRound spec order idx paidThisRound totals cause (some amt))
     | _ => none
 
 /-- Deliver a chosen pay-`{X}` decision (`OptionChoiceKind.payManaX`: `some x` = paid X,
@@ -284,6 +286,9 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
       | some (.councilsDilemmaVote ..) => true
       | some (.payAnyLifeStep _ _ onNo _ _) => onNo != .noop
       | some (.payManaXStep _ _ _ onNo _ _) => onNo != .noop
+      | some (.repeatPayLifeTokensRound ..) => true
+      | some (.afterRepeatPayLifeTokens _ rem _) =>
+        rem.any fun (pid, _) => departingPlayer? != some pid && g.stillInGame pid
       | some (.onObjectsChoice (.onePerTypeKeep _ victim ..) _) =>
         departingPlayer? != some victim && g.stillInGame victim
       | some (.onObjectsChoice (.onePerTypeMove chooser ..) _) =>
@@ -354,6 +359,9 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
       | some (.payAnyLifeStep payer onYes onNo cause _) =>
         g.updateTopInterp { st with
           stack := st.stack.pop.push (.payAnyLifeStep payer onYes onNo cause (some 0)) }
+      | some (.repeatPayLifeTokensRound spec order idx paidThisRound totals cause _) =>
+        g.updateTopInterp { st with
+          stack := st.stack.pop.push (.repeatPayLifeTokensRound spec order idx paidThisRound totals cause (some 0)) }
       | some (.payManaXStep payer mc onYes onNo cause _) =>
         g.updateTopInterp { st with
           stack := st.stack.pop.push (.payManaXStep payer mc onYes onNo cause (some none)) }

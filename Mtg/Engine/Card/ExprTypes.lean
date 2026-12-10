@@ -237,7 +237,128 @@ inductive ParityRef where
   | fromStep (v : VarId)
 deriving DecidableEq, Inhabited, BEq
 
-/-- Parameter-free CR 702 keyword abilities (38 unit constructors). -/
+/-- Non-evergreen / expansion-mechanic parameter-free CR 702 keyword abilities,
+nested under `SimpleKeyword.mechanic` so `SimpleKeyword` stays well within the
+`< 100` constructor budget. -/
+inductive MechanicKeyword where
+  /-- CR 702.91 -/
+  | battleCry
+  /-- CR 702.121 -/
+  | melee
+  /-- CR 702.88 -/
+  | rebound
+  /-- CR 702.125 -/
+  | undaunted
+  /-- CR 702.124: You can have two commanders if both have partner. -/
+  | partner
+  /-- CR 702.66: Each card you exile from your graveyard while casting this spell pays for {1}. -/
+  | delve
+  /-- CR 702.40: When you cast this spell, copy it for each spell cast before it this turn. -/
+  | storm
+  /-- CR 702.100: Whenever a creature you control enters, if it has greater power or toughness than this creature, put a +1/+1 counter on this creature. -/
+  | evolve
+  /-- CR 702.90: Deals damage to creatures as `-1 / -1` counters and to players as poison counters. -/
+  | infect
+  /-- CR 702.172: Choose one or more additional costs as you cast this spell. -/
+  | spree
+  /-- CR 702.191: Whenever you cast a spell, if this permanent is a creature and the amount of mana
+  spent to cast that spell is greater than this creature's power or toughness, put a +1/+1 counter on it. -/
+  | increment
+  /-- CR 702.192: First time a spell you control with this name resolves, create a recurring
+  precombat-main delayed trigger to copy and cast it free; then exile this spell. -/
+  | paradigm
+  /-- CR 702.118: This creature can't be blocked by creatures with greater power. -/
+  | skulk
+  /-- CR 702.114: CDA — This card has no color (in all zones). -/
+  | devoid
+  /-- CR 702.69: When you cast this spell, copy it for each permanent put into a graveyard from the battlefield this turn. -/
+  | gravestorm
+  /-- CR 702.81: You may cast this card from your graveyard by discarding a land card in addition to paying its other costs. -/
+  | retrace
+  /-- CR 702.102: You may cast one or both halves of this split card from your hand. -/
+  | fuse
+  /-- CR 702.136: This permanent enters with your choice of a +1/+1 counter or haste. -/
+  | riot
+deriving DecidableEq, Inhabited, BEq
+
+namespace MechanicKeyword
+
+def oracleName : MechanicKeyword → String
+  | .battleCry => "battle cry"
+  | .melee => "melee"
+  | .rebound => "rebound"
+  | .undaunted => "undaunted"
+  | .partner => "partner"
+  | .delve => "delve"
+  | .storm => "storm"
+  | .evolve => "evolve"
+  | .infect => "infect"
+  | .spree => "spree"
+  | .increment => "increment"
+  | .paradigm => "paradigm"
+  | .skulk => "skulk"
+  | .devoid => "devoid"
+  | .gravestorm => "gravestorm"
+  | .retrace => "retrace"
+  | .fuse => "fuse"
+  | .riot => "riot"
+
+def all : List MechanicKeyword := [
+  .battleCry, .melee, .rebound, .undaunted, .partner, .delve, .storm, .evolve,
+  .infect, .spree, .increment, .paradigm, .skulk, .devoid, .gravestorm, .retrace, .fuse, .riot
+]
+
+def ofName? : String → Option MechanicKeyword
+  | "battle cry" => some .battleCry
+  | "melee" => some .melee
+  | "rebound" => some .rebound
+  | "undaunted" => some .undaunted
+  | "partner" => some .partner
+  | "delve" => some .delve
+  | "storm" => some .storm
+  | "evolve" => some .evolve
+  | "infect" => some .infect
+  | "spree" => some .spree
+  | "increment" => some .increment
+  | "paradigm" => some .paradigm
+  | "skulk" => some .skulk
+  | "devoid" => some .devoid
+  | "gravestorm" => some .gravestorm
+  | "retrace" => some .retrace
+  | "fuse" => some .fuse
+  | "riot" => some .riot
+  | _ => none
+
+def isCumulative : MechanicKeyword → Bool
+  | .battleCry | .melee | .undaunted | .storm | .evolve | .increment | .gravestorm | .riot => true
+  | _ => false
+
+def displayOffset : MechanicKeyword → Nat
+  | .battleCry => 0
+  | .melee => 1
+  | .rebound => 2
+  | .undaunted => 3
+  | .partner => 4
+  | .delve => 5
+  | .storm => 6
+  | .evolve => 7
+  | .infect => 8
+  | .spree => 9
+  | .increment => 10
+  | .paradigm => 11
+  | .skulk => 12
+  | .devoid => 13
+  | .gravestorm => 14
+  | .retrace => 15
+  | .fuse => 16
+  | .riot => 17
+
+instance : ToString MechanicKeyword := ⟨oracleName⟩
+
+end MechanicKeyword
+
+/-- Parameter-free CR 702 keyword abilities (stratified via `MechanicKeyword` so
+the top-level inductive stays well within the `< 100` constructor budget). -/
 inductive SimpleKeyword where
   /-- CR 702.9 -/
   | flying
@@ -305,42 +426,8 @@ inductive SimpleKeyword where
   | shroud
   /-- CR 702.36 -/
   | fear
-  /-- CR 702.91 -/
-  | battleCry
-  /-- CR 702.121 -/
-  | melee
-  /-- CR 702.88 -/
-  | rebound
-  /-- CR 702.125 -/
-  | undaunted
-  /-- CR 702.124: You can have two commanders if both have partner. -/
-  | partner
-  /-- CR 702.66: Each card you exile from your graveyard while casting this spell pays for {1}. -/
-  | delve
-  /-- CR 702.40: When you cast this spell, copy it for each spell cast before it this turn. -/
-  | storm
-  /-- CR 702.100: Whenever a creature you control enters, if it has greater power or toughness than this creature, put a +1/+1 counter on this creature. -/
-  | evolve
-  /-- CR 702.90: Deals damage to creatures as `-1 / -1` counters and to players as poison counters. -/
-  | infect
-  /-- CR 702.172: Choose one or more additional costs as you cast this spell. -/
-  | spree
-  /-- CR 702.191: Whenever you cast a spell, if this permanent is a creature and the amount of mana
-  spent to cast that spell is greater than this creature's power or toughness, put a +1/+1 counter on it. -/
-  | increment
-  /-- CR 702.192: First time a spell you control with this name resolves, create a recurring
-  precombat-main delayed trigger to copy and cast it free; then exile this spell. -/
-  | paradigm
-  /-- CR 702.118: This creature can't be blocked by creatures with greater power. -/
-  | skulk
-  /-- CR 702.114: CDA — This card has no color (in all zones). -/
-  | devoid
-  /-- CR 702.69: When you cast this spell, copy it for each permanent put into a graveyard from the battlefield this turn. -/
-  | gravestorm
-  /-- CR 702.81: You may cast this card from your graveyard by discarding a land card in addition to paying its other costs. -/
-  | retrace
-  /-- CR 702.102: You may cast one or both halves of this split card from your hand. -/
-  | fuse
+  /-- Non-evergreen / expansion-mechanic parameter-free keywords (`MechanicKeyword`). -/
+  | mechanic (kw : MechanicKeyword)
 deriving DecidableEq, Inhabited, BEq
 
 namespace SimpleKeyword
@@ -380,23 +467,7 @@ def oracleName : SimpleKeyword → String
   | .sunburst => "sunburst"
   | .shroud => "shroud"
   | .fear => "fear"
-  | .battleCry => "battle cry"
-  | .melee => "melee"
-  | .rebound => "rebound"
-  | .undaunted => "undaunted"
-  | .partner => "partner"
-  | .delve => "delve"
-  | .storm => "storm"
-  | .evolve => "evolve"
-  | .infect => "infect"
-  | .spree => "spree"
-  | .increment => "increment"
-  | .paradigm => "paradigm"
-  | .skulk => "skulk"
-  | .devoid => "devoid"
-  | .gravestorm => "gravestorm"
-  | .retrace => "retrace"
-  | .fuse => "fuse"
+  | .mechanic m => m.oracleName
 
 /-- Every `SimpleKeyword` in canonical display order. -/
 def all : List SimpleKeyword := [
@@ -404,14 +475,13 @@ def all : List SimpleKeyword := [
   .trample, .deathtouch, .decayed, .defender, .exalted, .lifelink,
   .firstStrike, .doubleStrike, .fear, .storied, .prowess, .ascend, .shadow,
   .changeling, .splitSecond, .convoke, .improvise, .daybound, .nightbound,
-  .cascade, .myriad, .undying, .extort, .station, .sunburst,
-  .battleCry, .melee, .rebound, .undaunted, .partner, .delve, .storm, .evolve,
-  .infect, .spree, .increment, .paradigm, .skulk, .devoid, .gravestorm, .retrace, .fuse
-]
+  .cascade, .myriad, .undying, .extort, .station, .sunburst
+] ++ MechanicKeyword.all.map .mechanic
 
 /-- Parse a case-insensitive Oracle name into a `SimpleKeyword`. -/
 def ofName? (s : String) : Option SimpleKeyword :=
-  match s.trimAscii.copy.map Char.toLower with
+  let low := s.trimAscii.copy.map Char.toLower
+  match low with
   | "flying" => some .flying
   | "first strike" => some .firstStrike
   | "double strike" => some .doubleStrike
@@ -445,36 +515,103 @@ def ofName? (s : String) : Option SimpleKeyword :=
   | "sunburst" => some .sunburst
   | "shroud" => some .shroud
   | "fear" => some .fear
-  | "battle cry" => some .battleCry
-  | "melee" => some .melee
-  | "rebound" => some .rebound
-  | "undaunted" => some .undaunted
-  | "partner" => some .partner
-  | "delve" => some .delve
-  | "storm" => some .storm
-  | "evolve" => some .evolve
-  | "infect" => some .infect
-  | "spree" => some .spree
-  | "increment" => some .increment
-  | "paradigm" => some .paradigm
-  | "skulk" => some .skulk
-  | "devoid" => some .devoid
-  | "gravestorm" => some .gravestorm
-  | "retrace" => some .retrace
-  | "fuse" => some .fuse
-  | _ => none
+  | _ => (MechanicKeyword.ofName? low).map .mechanic
 
 /-- True when multiple instances of `kw` trigger or apply separately
 (CR 702.40b / 702.44d / 702.83b / 702.85 / 702.91b / 702.100d / 702.101b /
-702.108b / 702.116b / 702.121b / 702.125c). -/
+702.108b / 702.116b / 702.121b / 702.125c / 702.136b). -/
 def isCumulative : SimpleKeyword → Bool
-  | .sunburst | .prowess | .cascade | .exalted | .myriad | .extort
-  | .battleCry | .melee | .undaunted | .storm | .evolve | .increment | .gravestorm => true
+  | .sunburst | .prowess | .cascade | .exalted | .myriad | .extort => true
+  | .mechanic m => m.isCumulative
   | _ => false
 
 instance : ToString SimpleKeyword := ⟨oracleName⟩
 
 end SimpleKeyword
+
+/-- Pure `Nat`-counted CR 702 keywords shared by `KeywordAbility.counted` and
+`ParamKeywordTag.counted` so both inductives stay well under the `< 100`
+constructor budget. -/
+inductive CountedKeyword where
+  /-- Hideaway `count` (CR 702.75). -/
+  | hideaway
+  /-- Saddle `power` (CR 702.171). -/
+  | saddle
+  /-- Vanishing `n` (CR 702.63; `0` = Vanishing without number per CR 702.63b). -/
+  | vanishing
+  /-- Dredge `n` (CR 702.52). -/
+  | dredge
+  /-- Firebending `n` (CR 702.189). -/
+  | firebending
+  /-- Devour `factor` (CR 702.82). -/
+  | devour
+  /-- Casualty `power` (CR 702.153). -/
+  | casualty
+  /-- Annihilator `count` (CR 702.86). -/
+  | annihilator
+  /-- Backup `count` (CR 702.165). -/
+  | backup
+  /-- Graft `count` (CR 702.58). -/
+  | graft
+  /-- Modular `count` (CR 702.43). -/
+  | modular
+  /-- Afterlife `count` (CR 702.135). -/
+  | afterlife
+deriving DecidableEq, Inhabited, BEq, HasTextChange
+
+namespace CountedKeyword
+
+def oracleName : CountedKeyword → String
+  | .hideaway => "hideaway"
+  | .saddle => "saddle"
+  | .vanishing => "vanishing"
+  | .dredge => "dredge"
+  | .firebending => "firebending"
+  | .devour => "devour"
+  | .casualty => "casualty"
+  | .annihilator => "annihilator"
+  | .backup => "backup"
+  | .graft => "graft"
+  | .modular => "modular"
+  | .afterlife => "afterlife"
+
+def ofOracle? : String → Option CountedKeyword
+  | "hideaway" => some .hideaway
+  | "saddle" => some .saddle
+  | "vanishing" => some .vanishing
+  | "dredge" => some .dredge
+  | "firebending" => some .firebending
+  | "devour" => some .devour
+  | "casualty" => some .casualty
+  | "annihilator" => some .annihilator
+  | "backup" => some .backup
+  | "graft" => some .graft
+  | "modular" => some .modular
+  | "afterlife" => some .afterlife
+  | _ => none
+
+def isCumulative : CountedKeyword → Bool
+  | .hideaway | .vanishing | .firebending | .devour | .casualty
+  | .annihilator | .backup | .graft | .modular | .afterlife => true
+  | .saddle | .dredge => false
+
+def displayOffset : CountedKeyword → Nat
+  | .hideaway => 0
+  | .saddle => 1
+  | .vanishing => 2
+  | .dredge => 3
+  | .firebending => 4
+  | .devour => 5
+  | .casualty => 6
+  | .annihilator => 7
+  | .backup => 8
+  | .graft => 9
+  | .modular => 10
+  | .afterlife => 11
+
+instance : ToString CountedKeyword := ⟨oracleName⟩
+
+end CountedKeyword
 
 /-- Parameterized CR 702 keyword tag matched by `KeywordTag.param`. -/
 inductive ParamKeywordTag where
@@ -499,35 +636,26 @@ inductive ParamKeywordTag where
   | multikicker
   | suspend
   | replicate
-  | hideaway
   | livingWeapon
   | assist
   | demonstrate
-  | saddle
   | startYourEngines
   | evoke
   | escape
   | champion
-  | vanishing
   | overload
-  | dredge
   | webSlinging
-  | firebending
   | mayhem
   | unearth
   | miracle
   | escalate
-  | devour
   | entwine
-  | casualty
-  | annihilator
   | echo
   | encore
-  | backup
   | bestow
   | partnerLabel
   | partnerWith
-  | afterlife
+  | counted (kind : CountedKeyword)
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 namespace ParamKeywordTag
@@ -555,35 +683,26 @@ def oracleName : ParamKeywordTag → String
   | .multikicker => "multikicker"
   | .suspend => "suspend"
   | .replicate => "replicate"
-  | .hideaway => "hideaway"
   | .livingWeapon => "living weapon"
   | .assist => "assist"
   | .demonstrate => "demonstrate"
-  | .saddle => "saddle"
   | .startYourEngines => "start your engines!"
   | .evoke => "evoke"
   | .escape => "escape"
   | .champion => "champion"
-  | .vanishing => "vanishing"
   | .overload => "overload"
-  | .dredge => "dredge"
   | .webSlinging => "web-slinging"
-  | .firebending => "firebending"
   | .mayhem => "mayhem"
   | .unearth => "unearth"
   | .miracle => "miracle"
   | .escalate => "escalate"
-  | .devour => "devour"
   | .entwine => "entwine"
-  | .casualty => "casualty"
-  | .annihilator => "annihilator"
   | .echo => "echo"
   | .encore => "encore"
-  | .backup => "backup"
   | .bestow => "bestow"
   | .partnerLabel => "partner"
   | .partnerWith => "partner with"
-  | .afterlife => "afterlife"
+  | .counted k => k.oracleName
 
 /-- Parse a case-insensitive Oracle keyword name into its `ParamKeywordTag`. -/
 def ofOracle? (raw : String) : Option ParamKeywordTag :=
@@ -610,41 +729,34 @@ def ofOracle? (raw : String) : Option ParamKeywordTag :=
   | "multikicker" => some .multikicker
   | "suspend" => some .suspend
   | "replicate" => some .replicate
-  | "hideaway" => some .hideaway
   | "living weapon" => some .livingWeapon
   | "assist" => some .assist
   | "demonstrate" => some .demonstrate
-  | "saddle" => some .saddle
   | "start your engines!" | "start your engines" => some .startYourEngines
   | "evoke" => some .evoke
   | "escape" => some .escape
   | "champion" => some .champion
-  | "vanishing" => some .vanishing
   | "overload" => some .overload
-  | "dredge" => some .dredge
   | "web-slinging" => some .webSlinging
-  | "firebending" => some .firebending
   | "mayhem" => some .mayhem
   | "unearth" => some .unearth
   | "miracle" => some .miracle
   | "escalate" => some .escalate
-  | "devour" => some .devour
   | "entwine" => some .entwine
-  | "casualty" => some .casualty
-  | "annihilator" => some .annihilator
   | "echo" => some .echo
   | "encore" => some .encore
-  | "backup" => some .backup
   | "bestow" => some .bestow
   | "partner with" => some .partnerWith
-  | "afterlife" => some .afterlife
   | _ =>
-    if low.endsWith "walk" && low.length > 4 then
-      let stem := (low.dropEnd 4).copy
-      match CardSubtype.ofOracle? stem with
-      | some sub => if sub.kind == .land then some (.landwalk (some sub)) else none
-      | none => none
-    else none
+    match CountedKeyword.ofOracle? low with
+    | some ck => some (.counted ck)
+    | none =>
+      if low.endsWith "walk" && low.length > 4 then
+        let stem := (low.dropEnd 4).copy
+        match CardSubtype.ofOracle? stem with
+        | some sub => if sub.kind == .land then some (.landwalk (some sub)) else none
+        | none => none
+      else none
 
 end ParamKeywordTag
 

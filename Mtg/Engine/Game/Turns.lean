@@ -824,9 +824,22 @@ private def stepContinueStartNextTurn (g : Game) (nextP : PlayerId)
   -- would take the turn after it.
   match nextExtra? with
   | some { player := q, .. } =>
+    let skipsExtraByStatic (src : GameObject) : Bool :=
+      let srcCtrl := (g.controllerOf src).getD src.owner
+      (g.staticAbilities src).any fun ab =>
+        match ab with
+        | .replacement cond? spec =>
+          cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
+            spec.flatten.any fun
+              | .skipExtraTurn who => g.matchStaticPlayerFilterFull src srcCtrl who q
+              | _ => false
+        | _ => false
+    let staticSkipExtra : Bool :=
+      g.battlefield.any skipsExtraByStatic || (g.zoneObjects .command).any skipsExtraByStatic
     let sk := (g.findPlayer? q).map (·.skippedTurns) |>.getD 0
-    if sk > 0 then
-      g := g.change (.player q (.skippedTurns (sk - 1)))
+    if staticSkipExtra || sk > 0 then
+      if !staticSkipExtra then
+        g := g.change (.player q (.skippedTurns (sk - 1)))
       g := g.change .dropFirstExtraTurn
       g := g.logMsg s!"{g.playerName q} skips their extra turn (CR 614.10a)"
       let n := g.players.size

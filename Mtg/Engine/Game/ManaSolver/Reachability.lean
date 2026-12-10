@@ -92,7 +92,7 @@ def canPaySpellCostWithConvokeImprovise (g : Game) (p : PlayerId)
         else { spellObj.status with faceDown := false } }
   let kws := KeywordAbility.merge face.keywords (g.currentKeywords stackDummy)
   let cost : ManaCost :=
-    if kws.contains (.simple .delve) && cost.genericCount > 0 then
+    if kws.contains (.simple (.mechanic .delve)) && cost.genericCount > 0 then
       let gyCount := ((((g.findPlayer? p).map (·.graveyard)).getD #[]).filter (fun id =>
         id != spellObj.id && (g.findObject? id).any isDiscardableCard)).size
       cost.reduceGeneric (min cost.genericCount gyCount)

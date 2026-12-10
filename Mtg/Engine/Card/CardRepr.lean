@@ -34,7 +34,8 @@ deriving instance Repr for
 deriving instance Repr for
   VarId, CmpOp, ArithOp, AggOp, StatKind, ObjectMetric, PlayerMetric, TurnEventCountKind,
   CastCountKind, StepMetric, TriggerPlayerRole, PlayerRelation, CountRange,
-  SubtypeRef, ColorRef, NameRef, ParityRef, SimpleKeyword, ParamKeywordTag,
+  SubtypeRef, ColorRef, NameRef, ParityRef, MechanicKeyword, SimpleKeyword,
+  CountedKeyword, ParamKeywordTag,
   KeywordTag, ObjectRef, SharedCharacteristic, ExtremumDir, ManaSpentPred,
   CastContextPred, ObjectCategory
 

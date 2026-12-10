@@ -163,8 +163,9 @@ inductive ReplacementKind where
   | asEntersAttachAura (object hostId : ObjectId)
   /-- CR 616.1e: External effect causing `object` to enter with additional `kind` counters. -/
   | entersWithExtraCounters (object : Option ObjectId) (kind : CounterKind) (amount : Nat)
-  /-- CR 616.1e / 122.6: Modifies the number of counters put on `object` (`count * mult + add`). -/
-  | modifyCountersPut (object : Option ObjectId) (kind : Option CounterKind) (add : Nat := 0) (mult : Nat := 1) (scope? : Option ObjectFilter := none) (byPlayer? : Option PlayerFilter := none)
+  /-- CR 616.1e / 122.6: Modifies the number of counters put on `object` (`count * mult + add`).
+  When `effectOnly` is true (e.g. Doubling Season), skips counters placed as a cost or turn-based action. -/
+  | modifyCountersPut (object : Option ObjectId) (kind : Option CounterKind) (add : Nat := 0) (mult : Nat := 1) (scope? : Option ObjectFilter := none) (byPlayer? : Option PlayerFilter := none) (effectOnly : Bool := false)
   /-- CR 616.1e / 702.34a: Exiles `object` when leaving the stack instead of going elsewhere. -/
   | exileInsteadOfStackLeave (object : Option ObjectId)
   /-- CR 616.1e / 702.88a: Rebound exiles `object` as it resolves from stack and creates a next-upkeep cast delayed trigger for `controller`. -/
@@ -228,6 +229,10 @@ inductive ReplacementKind where
   | devourSacrifice (object : ObjectId) (instIdx : Nat) (sacId : ObjectId)
   /-- CR 702.82a / 113.2c: Finish Devour instance `instIdx` on `object` and enter with `devourN * count` `+1/+1` counters. -/
   | devourDone (object : ObjectId) (instIdx devourN : Nat)
+  /-- CR 702.136a / 113.2c: Choose a `+1/+1` counter for Riot instance `instIdx` on `object`. -/
+  | riotPlusOneCounter (object : ObjectId) (instIdx : Nat)
+  /-- CR 702.136a / 113.2c: Choose haste for Riot instance `instIdx` on `object`. -/
+  | riotHaste (object : ObjectId) (instIdx : Nat)
   /-- CR 614.1a: Put `object` on the bottom of its owner's library instead of into a graveyard (Quintorius, Loremaster). -/
   | bottomOfLibraryInsteadOfGraveyard (object : ObjectId)
 deriving Inhabited, BEq

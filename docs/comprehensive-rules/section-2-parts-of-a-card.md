@@ -107,7 +107,7 @@ See [`comprehensive-rules.md`](../comprehensive-rules.md) for the support-status
 
 | Rule | Topic | Status | Support & Gaps | Related Code |
 | :--- | :--- | :--- | :--- | :--- |
-| **210.1** | Printed Battle defense | **AST / Reserved** | `CardDef.defense : Option Nat` is parsed by `detachDefense` and exposed as a printed stat in `viewStatWith?`, but `CounterKind` has no defense counter, Battles do not enter with defense counters, and damage/SBAs do not operate on defense. | [`CardDef.defense`](../../Mtg/Engine/Card/CardDef.lean), [`detachDefense`](../../Mtg/Engine/Card/Parser/FrameSplit.lean), [`EvalExpr.viewStatWith?`](../../Mtg/Engine/Game/Layers/EvalExprViews.lean) |
+| **210.1** | Printed Battle defense | **Partial** | `CardDef.defense : Option Nat` is parsed by `detachDefense`, exposed in `viewStatWith?`, and applied as `CounterKind.defense` ETB counters (`entersWithDefense` in `EtbReplacements.lean`, participating in CR 616.1g counter replacements); Battle combat damage removal and Battle SBAs are not yet modeled. | [`CardDef.defense`](../../Mtg/Engine/Card/CardDef.lean), [`CounterKind.defense`](../../Mtg/Engine/Card/Counter.lean), [`detachDefense`](../../Mtg/Engine/Card/Parser/FrameSplit.lean), [`EtbReplacements.lean`](../../Mtg/Engine/Game/EtbReplacements.lean), [`EvalExpr.viewStatWith?`](../../Mtg/Engine/Game/Layers/EvalExprViews.lean) |
 
 ---
 

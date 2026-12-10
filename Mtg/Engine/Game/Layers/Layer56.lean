@@ -72,11 +72,15 @@ def hasShadow (g : Game) (o : GameObject) : Bool :=
   g.hasSimpleKeyword o .shadow
 
 def hasInfect (g : Game) (o : GameObject) : Bool :=
-  g.hasSimpleKeyword o .infect
+  g.hasSimpleKeyword o (.mechanic .infect)
 
 /-- Individual Devour N instances on `o` (CR 113.2c / 702.82a–b: each instance functions independently). -/
 def devourValues (g : Game) (o : GameObject) : Array Nat :=
   KeywordAbility.devourValues (g.currentKeywords o)
+
+/-- Number of Riot instances on `o` (CR 702.136b: multiple instances of riot work separately). -/
+def riotCount (g : Game) (o : GameObject) : Nat :=
+  KeywordAbility.riotCount (g.currentKeywords o)
 
 def hasVigilance (g : Game) (o : GameObject) : Bool :=
   g.hasSimpleKeyword o .vigilance
@@ -104,10 +108,10 @@ def hasFear (g : Game) (o : GameObject) : Bool :=
   g.hasSimpleKeyword o .fear
 
 def hasSkulk (g : Game) (o : GameObject) : Bool :=
-  g.hasSimpleKeyword o .skulk
+  g.hasSimpleKeyword o (.mechanic .skulk)
 
 def hasRebound (g : Game) (o : GameObject) : Bool :=
-  g.hasSimpleKeyword o .rebound
+  g.hasSimpleKeyword o (.mechanic .rebound)
 
 def hasDeathtouch (g : Game) (o : GameObject) : Bool :=
   g.hasSimpleKeyword o .deathtouch

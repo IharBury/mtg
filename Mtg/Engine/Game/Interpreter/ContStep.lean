@@ -1205,6 +1205,88 @@ namespace Game
   | _ => pure ()
   return (g, { ctx, queue, pc, stack })
 
+@[noinline] private def execRepeatPayLifeTokenBatch (g : Game) (spec : TokenSpec)
+    (entries : Array (PlayerId × Nat)) (cause : EventCause) (resetRecent : Bool) :
+    Game × Array InterpCont :=
+  let (g1, remConts) := g.withBatchCoreReturn (some cause) fun gB => Id.run do
+    let mut gCur := if resetRecent then gB.change (.recentTokenIds #[]) else gB
+    for i in [0:entries.size] do
+      if let some (p, cnt) := entries[i]? then
+        if gCur.stillInGame p && cnt > 0 then
+          gCur := gCur.createKindTokens p spec cnt (resetRecent := false) (cause := some cause)
+          if gCur.sbaPaused || gCur.pending != .none then
+            let rem := entries.extract (i + 1) entries.size
+            let cs : Array InterpCont :=
+              if rem.isEmpty then #[] else #[.afterRepeatPayLifeTokens spec rem cause]
+            return (gCur, cs)
+    return (gCur, #[])
+  (g1.flushQueuedLinkedExile, remConts)
+
+@[noinline] private def stepInterpRepeatPayLife (g : Game) (ctx : InterpCtx)
+    (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)
+    (cont : InterpCont) : Game × InterpState :=
+  let addPaid (arr : Array (PlayerId × Nat)) (p : PlayerId) (amt : Nat) : Array (PlayerId × Nat) :=
+    if arr.any (·.1 == p) then
+      arr.map fun (q, prev) => if q == p then (q, prev + amt) else (q, prev)
+    else
+      arr.push (p, amt)
+  let pushFrame (f : InterpCont) : InterpState := { ctx, queue, pc, stack := stack.push f }
+  match cont with
+  | .repeatPayLifeTokensRound spec order idx paidThisRound totals cause chosenAmount? =>
+    match chosenAmount? with
+    | some amt =>
+      let (gNext, paidNow, totals') : Game × Bool × Array (PlayerId × Nat) :=
+        match order[idx]? with
+        | none => (g, paidThisRound, totals)
+        | some p =>
+          if amt > 0 && g.stillInGame p && g.canPayLife p amt then
+            match g.payLifeCost p amt (forObject := ctx.sourceId) (cause := some cause) with
+            | .ok g1 => (g1, true, addPaid totals p amt)
+            | .error _ => (g, paidThisRound, totals)
+          else if g.stillInGame p then
+            (g.logMsg s!"{g.playerName p} pays 0 life", paidThisRound, totals)
+          else (g, paidThisRound, totals)
+      (gNext, pushFrame (.repeatPayLifeTokensRound spec order (idx + 1) paidNow totals' cause none))
+    | none =>
+      if idx ≥ order.size then
+        if paidThisRound then
+          (g, pushFrame (.repeatPayLifeTokensRound spec order 0 false totals cause none))
+        else
+          let nonzero := totals.filter fun (p, cnt) => cnt > 0 && g.stillInGame p
+          if nonzero.isEmpty then
+            (g, { ctx, queue, pc, stack })
+          else
+            let (g1, remConts) := execRepeatPayLifeTokenBatch g spec nonzero cause true
+            (g1, { ctx, queue, pc, stack := stack ++ remConts })
+      else
+        match order[idx]? with
+        | none =>
+          (g, pushFrame (.repeatPayLifeTokensRound spec order (idx + 1) paidThisRound totals cause none))
+        | some p =>
+          if !g.stillInGame p then
+            (g, pushFrame (.repeatPayLifeTokensRound spec order (idx + 1) paidThisRound totals cause none))
+          else
+            let maxLife : Nat :=
+              if g.lifeLocked p || g.lifeCantChange p then 0
+              else
+                let life := ((g.findPlayer? p).map (·.life)).getD 0
+                if life > 0 then life.toNat else 0
+            if maxLife == 0 then
+              (g.logMsg s!"{g.playerName p} pays 0 life",
+                pushFrame (.repeatPayLifeTokensRound spec order (idx + 1) paidThisRound totals cause none))
+            else
+              let g1 := g.beginResolutionChoice p
+                (.chooseOption (.payLifeAmount maxLife s!"may pay any amount of life (0 to {maxLife})"))
+                s!"{g.playerName p} may pay any amount of life"
+              (g1, pushFrame (.repeatPayLifeTokensRound spec order idx paidThisRound totals cause none))
+  | .afterRepeatPayLifeTokens spec remaining cause =>
+    let nonzero := remaining.filter fun (p, cnt) => cnt > 0 && g.stillInGame p
+    if nonzero.isEmpty then (g, { ctx, queue, pc, stack })
+    else
+      let (g1, remConts) := execRepeatPayLifeTokenBatch g spec nonzero cause false
+      (g1, { ctx, queue, pc, stack := stack ++ remConts })
+  | _ => (g, { ctx, queue, pc, stack })
+
 @[noinline] private def stepInterpContLoopRandomVote (g : Game) (ctx : InterpCtx)
     (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)
     (cont : InterpCont) : Game × InterpState := Id.run do
@@ -1493,6 +1575,8 @@ namespace Game
   | .afterRandomObject .. | .afterRandomIndex .. | .repeatWhileCheck ..
   | .councilsDilemmaVote .. | .payAnyLifeStep .. | .payManaXStep .. =>
     stepInterpContLoopRandomVote g ctx queue pc stack cont
+  | .repeatPayLifeTokensRound .. | .afterRepeatPayLifeTokens .. =>
+    stepInterpRepeatPayLife g ctx queue pc stack cont
   | .afterExileAsManyAsYouChoose .. | .afterFaceDownFaceUpPileChoice ..
   | .afterAbstractPerformanceCast .. | .afterInspectAttachEquipment .. =>
     stepInterpContLoopSoc g ctx queue pc stack cont
