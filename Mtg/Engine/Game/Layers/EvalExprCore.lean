@@ -769,8 +769,7 @@ private def targetsContainPlayerIds (tgts : Array Target) (pids : Array PlayerId
     | .color =>
       let myCols := viewColorsWith ops st v
       others.any fun other =>
-        let oCols := viewColorsWith ops st other
-        Color.all.any fun c => myCols.contains c && oCols.contains c
+        myCols.sharesColor (viewColorsWith ops st other)
     | .cardType =>
       let myTypes := viewTypes st v
       others.any fun other =>

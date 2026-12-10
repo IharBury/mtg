@@ -118,6 +118,12 @@ def diff (a b : ColorSet) : ColorSet :=
     red := a.red && !b.red
     green := a.green && !b.green }
 
+/-- True when `a` and `b` share at least one of the five colors (CR 105.2c / 702.13b).
+Colorless has no colors and therefore shares a color with nothing. -/
+def sharesColor (a b : ColorSet) : Bool :=
+  (a.white && b.white) || (a.blue && b.blue) || (a.black && b.black) ||
+  (a.red && b.red) || (a.green && b.green)
+
 instance : ToString ColorSet where
   toString s :=
     if s.isColorless then "colorless"

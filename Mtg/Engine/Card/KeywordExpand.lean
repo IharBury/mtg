@@ -753,7 +753,7 @@ def expand : KeywordAbility → ExpandedKeyword
           body := .create (.tokens .you (.const count) TokenSpec.afterlifeSpirit) } }] }
   -- Evergreen combat / evasion / targeting / cast-timing / mana-assist / sunburst / rebound
   -- / assist / start your engines! / partner / partner—[label] / delve / dredge / paradigm
-  -- / skulk / backup / fuse / riot keywords are evaluated directly from `CardDef.keywords` / `effectiveKeywords`.
+  -- / skulk / intimidate / backup / fuse / riot keywords are evaluated directly from `CardDef.keywords` / `effectiveKeywords`.
   | _ => {}
 
 /-- Pure CR 702.1 expansion of an entire keyword array, preserving multiplicity. -/

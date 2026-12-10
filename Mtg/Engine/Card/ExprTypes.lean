@@ -279,6 +279,8 @@ inductive MechanicKeyword where
   | fuse
   /-- CR 702.136: This permanent enters with your choice of a +1/+1 counter or haste. -/
   | riot
+  /-- CR 702.13: This creature can't be blocked except by artifact creatures and/or creatures that share a color with it. -/
+  | intimidate
 deriving DecidableEq, Inhabited, BEq
 
 namespace MechanicKeyword
@@ -302,10 +304,12 @@ def oracleName : MechanicKeyword → String
   | .retrace => "retrace"
   | .fuse => "fuse"
   | .riot => "riot"
+  | .intimidate => "intimidate"
 
 def all : List MechanicKeyword := [
   .battleCry, .melee, .rebound, .undaunted, .partner, .delve, .storm, .evolve,
-  .infect, .spree, .increment, .paradigm, .skulk, .devoid, .gravestorm, .retrace, .fuse, .riot
+  .infect, .spree, .increment, .paradigm, .skulk, .devoid, .gravestorm, .retrace, .fuse, .riot,
+  .intimidate
 ]
 
 def ofName? : String → Option MechanicKeyword
@@ -327,6 +331,7 @@ def ofName? : String → Option MechanicKeyword
   | "retrace" => some .retrace
   | "fuse" => some .fuse
   | "riot" => some .riot
+  | "intimidate" => some .intimidate
   | _ => none
 
 def isCumulative : MechanicKeyword → Bool
@@ -352,6 +357,7 @@ def displayOffset : MechanicKeyword → Nat
   | .retrace => 15
   | .fuse => 16
   | .riot => 17
+  | .intimidate => 18
 
 instance : ToString MechanicKeyword := ⟨oracleName⟩
 
