@@ -22,7 +22,7 @@ shared rulings):
   `Oko, Lorwyn Liege // Oko, Shadowmoor Scion`, and `Eirdu, Carrier of Dawn //
   Isilu, Carrier of Twilight` — front face default, front↔back transforming,
   back-face color indicator (`4186`), front-face mana value while transformed
-  (`4187`), Commander color identity across both faces (`4185`), CR 701.28f
+  (`4187`), Commander color identity across both faces (`4185`), CR 701.27g
   double-transform guard (`4184`), double-faced token copy of a back-face-up
   DFC (`4180`), and `Brigid, Doun's Mind` stackless mana ability (`4211`).
 - `Assert Perfection` (`4188`), `Barbed Bloodletter` (`4190`, wither combat and
@@ -200,7 +200,7 @@ private def minusOnes (g : Game) (name : String) : Nat :=
   okoCiOk && frontOk && backOk && tokBackOk && tokFlipped && flippedBack && brigidManaAb
 
 #guard
-  -- 4184 (CR 701.28f): Two transform triggers stacked for the same Brigid ->
+  -- 4184 (CR 701.27g): Two transform triggers stacked for the same Brigid ->
   -- first resolves and transforms Brigid; second resolves, pays, and does NOT transform it back!
   let g0 := enterPermanent (everyColor eclMain ⟨0⟩ 6) brigidClachansHeart ⟨0⟩
   let brig := namedPermanent g0 "Brigid, Clachan's Heart"
@@ -212,13 +212,66 @@ private def minusOnes (g : Game) (name : String) : Nat :=
   let g4 := match g3.pending with
     | .resolutionChoice ⟨0⟩ _ => mustApply g3 ⟨0⟩ .accept
     | _ => g3
-  -- Second trigger resolves: even if accepting payment, CR 701.28f prevents transforming back!
+  -- Second trigger resolves: even if accepting payment, CR 701.27g prevents transforming back!
   let g5 := passBoth g4
   let g6 := match g5.pending with
     | .resolutionChoice ⟨0⟩ _ => Idle.settle (mustApply g5 ⟨0⟩ .accept) 40
     | _ => Idle.settle g5 40
   onBattlefield g6 "Brigid, Doun's Mind" && !onBattlefield g6 "Brigid, Clachan's Heart" &&
-    logContains g6 "CR 701.28f"
+    logContains g6 "CR 701.27g"
+
+#guard
+  -- CR 701.27g (delayed trigger creation-time clock): Delayed trigger created while Brigid
+  -- has transformCount 0; Brigid transforms BEFORE the delayed trigger triggers and goes on
+  -- the stack -> when the delayed trigger resolves at end step, Brigid does NOT transform back!
+  let g0 := enterPermanent eclMain brigidClachansHeart ⟨0⟩
+  let brig := namedPermanent g0 "Brigid, Clachan's Heart"
+  let dtEff : Effect := { body := .permanent (.transform .this) }
+  let g1 := g0.registerDelayedTrigger {
+    controller := ⟨0⟩
+    source := some brig
+    kind := .atNextStep .end dtEff
+    cause := .oneShotEffect none (some brig.id) (some ⟨0⟩)
+  }
+  -- Transform Brigid between delayed trigger creation and end step (stack entry).
+  let g2 := g1.transformPermanent ⟨0⟩ (some brig.id)
+  let gEnd := Idle.settle (g2.beginStep .end) 40
+  onBattlefield gEnd "Brigid, Doun's Mind" && !onBattlefield gEnd "Brigid, Clachan's Heart" &&
+    logContains gEnd "already transformed since this ability was created (CR 701.27g)"
+
+#guard
+  -- CR 202.3b / 712.6d: Real transformed nonmodal DFC and CR 707.8a double-faced token use
+  -- front face MV (2), whereas a copy of a back face has MV 0 — even if the copying permanent
+  -- is itself a transformed double-faced permanent or a token!
+  let g0 := enterPermanent (enterPermanent eclMain ashlingRekindled ⟨0⟩) brigidClachansHeart ⟨0⟩
+  let ashId := (namedPermanent g0 "Ashling, Rekindled").id
+  let brigId := (namedPermanent g0 "Brigid, Clachan's Heart").id
+  let g1 := (g0.transformPermanent ⟨0⟩ (some ashId)).transformPermanent ⟨0⟩ (some brigId)
+  let (g2, bearTok) := g1.createToken ⟨0⟩ { grizzlyBears with isToken := true }
+  let ashBack := g2.object! ashId
+  -- Real back face Ashling, Rimebound: MV 2
+  let realBackMv2 := g2.objectManaValue ashBack == 2 && (g2.snapshot ashBack).manaValue == 2
+  -- Direct CR 707.8a double-faced token copy of Ashling, Rimebound: MV 2
+  let (g2Tok, dfTok) := g2.createToken ⟨0⟩ (g2.copiableValues ashBack)
+  let dfTokMv2 := g2Tok.objectManaValue dfTok == 2 && (g2Tok.snapshot dfTok).manaValue == 2
+  -- Make transformed Brigid (status.transformed = true) AND bearTok (isToken = true) become copies of Ashling, Rimebound!
+  let becomeCopyEff : Effect := {
+    targets := { slots := #[{ domain := .permanent }, { domain := .permanent }] }
+    body := .installEffect (.applyContinuous .indefinite (.target 0) (.becomeCopyOf (.target 1) #[]))
+  }
+  let g3 := g2.applyEffect ⟨0⟩ becomeCopyEff #[.permanent brigId, .permanent ashId]
+  let g4 := g3.applyEffect ⟨0⟩ becomeCopyEff #[.permanent bearTok.id, .permanent ashId]
+  let brigCopy := g4.object! brigId
+  let tokCopy := g4.object! bearTok.id
+  let brigCopyMv0 := brigCopy.status.transformed &&
+    g4.objectManaValue brigCopy == 0 && (g4.snapshot brigCopy).manaValue == 0
+  let tokCopyMv0 := tokCopy.printed.isToken &&
+    g4.objectManaValue tokCopy == 0 && (g4.snapshot tokCopy).manaValue == 0
+  -- A token created as a copy of the permanent copying Ashling, Rimebound also has MV 0!
+  let (g5, tokOfCopy) := g4.createToken ⟨0⟩ (g4.copiableValues brigCopy)
+  let tokOfCopyMv0 := tokOfCopy.printed.otherFace.isNone &&
+    g5.objectManaValue tokOfCopy == 0 && (g5.snapshot tokOfCopy).manaValue == 0
+  realBackMv2 && dfTokMv2 && brigCopyMv0 && tokCopyMv0 && tokOfCopyMv0
 
 /-! ## 4188, 4190 — `Assert Perfection` & `Barbed Bloodletter` (Wither combat & noncombat) -/
 

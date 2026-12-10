@@ -599,10 +599,23 @@ def allocDelayedCause (g : Game) (fallbackCtrl : Option PlayerId := none)
   let g := g.change (.nextEffectId (g.nextEffectId + 1))
   (g, .oneShotEffect (some id) src ctrl)
 
-/-- Record and apply the creation of a delayed triggered ability (CR 603.7). -/
+/-- Record and apply the creation of a delayed triggered ability (CR 603.7),
+synchronizing `dt.source.transformCount` with the live source permanent at
+creation time for CR 701.27g without mutating `dt` when it already matches. -/
 def registerDelayedTrigger (g : Game) (dt : DelayedTrigger) : Game :=
   if !g.stillInGame dt.controller then g
-  else g.record (GameEvent.delayedTriggerCreated g.turnNumber dt)
+  else
+    let dt' : DelayedTrigger :=
+      match dt.source with
+      | some s =>
+        match g.findObject? s.id with
+        | some cur =>
+          if cur.transformCount != s.transformCount then
+            { dt with source := some { s with transformCount := cur.transformCount } }
+          else dt
+        | none => dt
+      | none => dt
+    g.record (GameEvent.delayedTriggerCreated g.turnNumber dt')
 
 /-- Remove `o` from combat (CR 506.4). -/
 def removeFromCombat (g : Game) (o : GameObject) (cause : Option EventCause := none) : Game :=

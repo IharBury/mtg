@@ -206,11 +206,13 @@ structure GameObject where
   object (count > 0, CR 613.7c), enabling $O(1)$ `counterTimestamp`. -/
   counterEventIdx : Array (CounterKind × Nat) := #[]
   /-- Number of times this permanent has transformed since entering the battlefield
-  (CR 701.28f: prevents a queued transform ability from transforming a permanent
-  that already transformed after the ability went on the stack). -/
+  (CR 701.27g: prevents an activated or triggered ability of a permanent from
+  transforming it if it has already transformed since the ability was put onto
+  the stack — or since a delayed triggered ability was created). -/
   transformCount : Nat := 0
   /-- For a triggered or activated ability on the stack: the `transformCount` of its
-  source permanent when the ability was put on the stack (CR 701.28f). -/
+  source permanent at stack-entry time (or at creation time for a delayed triggered
+  ability) for CR 701.27g. -/
   sourceTransformCount? : Option Nat := none
 deriving Inhabited, BEq
 
@@ -716,6 +718,9 @@ structure WaitingTrigger where
   /-- True once the controller has chosen the relative stack order for this
   trigger in the current APNAP batch (CR 603.3b). -/
   ordered : Bool := false
+  /-- CR 701.27g: `transformCount` of `source` captured when a delayed triggered
+  ability was created (propagated to `StackTriggerSpec.sourceTransformCount?`). -/
+  sourceTransformCount? : Option Nat := none
 deriving Inhabited, BEq
 
 namespace EventObject

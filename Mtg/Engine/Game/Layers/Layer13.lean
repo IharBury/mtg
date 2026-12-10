@@ -235,6 +235,11 @@ def copiableValues (g : Game) (o : GameObject) : CardDef :=
   else
     g.unmaskedCopiableValues o
 
+/-- Whether `o` is a copy object or currently has an active Layer 1a copy effect
+(CR 202.3b / 613.2a / 707.2 / 712.6d). -/
+def isCopyObject (g : Game) (o : GameObject) : Bool :=
+  o.isCopy || (!o.isLkiSnapshot && g.layerSummary.hasCopy && !(g.evalLayer1CopyChain o).isEmpty)
+
 /-- Layer 1 characteristics of `o` after both Layer 1a copy effects and Layer 1b
 face-down status (CR 613.2a–c / 708.2), paired with the CR 613.7a base timestamp. -/
 @[inline] def baseCardWithTs (g : Game) (o : GameObject) : CardDef × (Nat × Nat) :=

@@ -219,7 +219,8 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
       | some _ => g.logMsg "The target isn't an artifact, non-Aura enchantment, or land"
     else g
   | some src =>
-    let base := { g.copiableValues src with isToken := o.printed.isToken }
+    -- CR 707.8: A copy effect copies only the currently-up face, not `otherFace`.
+    let base := { g.copiableValues src with isToken := o.printed.isToken, otherFace := none }
     let selfAbility? : Option GrantedAbility :=
       if !mods.contains .keepSelfAbility then none
       else

@@ -565,6 +565,11 @@ inductive InterpCont where
   /-- Remaining players in a multi-player CR 701.47 Amass loop. -/
   | afterAmassLoop (remainingPids : Array PlayerId) (subtype : CardSubtype) (n : Nat)
       (cause : EventCause)
+  /-- Remaining players (and accumulated blighted creature IDs) in a pause-safe APNAP
+  CR 701.68 Blight loop, ensuring later players still blight and `stepObjects` receives
+  the blighted creatures after any counter-placement replacement or SBA pause. -/
+  | afterBlightLoop (remainingPids : Array PlayerId) (n : Nat) (cause : EventCause)
+      (blightedIds : Array ObjectId := #[])
   /-- Remaining players in a multi-player APNAP CR 701.22 Scry loop. -/
   | afterScryLoop (remainingPids : Array PlayerId) (n : Nat)
   /-- Remaining players in a multi-player APNAP CR 701.25 Surveil loop. -/

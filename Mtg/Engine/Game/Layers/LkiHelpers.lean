@@ -387,17 +387,19 @@ def departedOrPhasedOutAttachments? (g : Game) (hostId : ObjectId) : Option (Arr
     | _ => pure ()
   return phasedOutFallback?
 
-/-- Mana value of `o` (CR 202.3 / 613.1a / 708.2a / 712.8e). `{X}` is the chosen
-value while the object is on the stack (or when `includeLkiX` requests LKI spell MV)
-and 0 otherwise (rulings 178 / 185 / 186). A transforming (nonmodal) double-faced
-permanent with its back face up uses the mana cost of its front face (CR 712.8e,
-ECL ruling 4187). -/
+/-- Mana value of `o` (CR 202.3 / 202.3b / 613.1a / 707.8a / 708.2a / 712.6d). `{X}` is
+the chosen value while the object is on the stack (or when `includeLkiX` requests LKI spell
+MV) and 0 otherwise (rulings 178 / 185 / 186). A transforming (nonmodal) double-faced
+permanent with its back face up — or a CR 707.8a double-faced token with both faces — uses
+the mana cost of its front face (CR 202.3b / 712.6d, ECL rulings 4180 / 4187), whereas a
+permanent or spell that is a copy of a back face has mana value 0 even if the copying
+object is itself double-faced (CR 202.3b / 712.6d). -/
 def objectManaValue (g : Game) (o : GameObject) (includeLkiX : Bool := false) : Nat :=
   if o.status.faceDown && (o.zone == .battlefield || o.zone == .stack) then 0
   else
     let cv := g.copiableValues o
     let mc :=
-      if cv.manaCost.symbols.isEmpty && !cv.isLand &&
+      if !g.isCopyObject o && cv.manaCost.symbols.isEmpty && !cv.isLand &&
           (o.status.transformed ||
             (o.printed.isToken && cv.otherFace.any (fun f => !f.manaCost.symbols.isEmpty))) then
         (cv.otherFace.map (·.manaCost)).getD cv.manaCost

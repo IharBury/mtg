@@ -911,11 +911,14 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
     if !(perm.isOnBattlefield && g.isCreature perm && g.controlledBy perm p &&
         !g.cantHaveCountersPutOn perm .minusOneMinusOne) then
       throw s!"{g.name perm} cannot receive -1/-1 counters (CR 701.68b)"
+    let blighted' := blighted.push cid
     let g := g.putCountersDeferredLog cid .minusOneMinusOne amount (some p)
       (.playerPutsOn p) (cause := some cause)
-    let (g, ov?) :=
-      if g.sbaPaused then (g, none)
-      else g.stepBlightPlayers tail amount cause (blighted.push cid)
+    let (g, ov?, cs) :=
+      if g.pending != .none || g.sbaPaused then
+        (g, none, #[.afterBlightLoop tail amount cause blighted'])
+      else g.stepBlightPlayers tail amount cause blighted'
+    let g := cs.foldl (fun acc c => acc.pushTopInterpCont c p) g
     let g := match ov? with
       | some ov => (g.deliverStepOutcomeToInterp? ov).getD g
       | none => g

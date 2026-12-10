@@ -35,8 +35,10 @@ namespace Game
 @[noinline] private def snapshotManaValue (g : Game) (o : GameObject) (bc : CardDef) : Nat :=
   if o.status.faceDown && (o.zone == .battlefield || o.zone == .stack) then 0
   else
+    -- CR 202.3b / 712.6d / 707.8a: a real transformed nonmodal DFC or CR 707.8a double-faced
+    -- token uses its front face's mana cost, while a copy of a back face has mana value 0.
     let mc :=
-      if bc.manaCost.symbols.isEmpty && !bc.isLand &&
+      if !g.isCopyObject o && bc.manaCost.symbols.isEmpty && !bc.isLand &&
           (o.status.transformed ||
             (o.printed.isToken && bc.otherFace.any (fun f => !f.manaCost.symbols.isEmpty))) then
         (bc.otherFace.map (·.manaCost)).getD bc.manaCost

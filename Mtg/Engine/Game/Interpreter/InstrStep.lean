@@ -876,7 +876,7 @@ private inductive ForEachPlayerBatchKind where
           | .afterInspectBattlefieldMove .. | .afterInspectSecondTake .. | .afterMoveLoop .. | .afterMayTransform ..
           | .afterLibraryTopBottom .. | .afterExploreLoop .. | .exploreAfterLandMove ..
           | .exploreOfferGraveyard .. | .afterAddManaLoop ..
-          | .afterConniveLoop .. | .afterAmassLoop .. | .afterScryLoop ..
+          | .afterConniveLoop .. | .afterAmassLoop .. | .afterBlightLoop .. | .afterScryLoop ..
           | .afterSurveilLoop .. | .afterProliferateLoop ..
           | .afterFlipCoinLoop .. | .afterRollDieLoop ..
           | .afterExileAsManyAsYouChoose .. | .afterExileUntilTotalMv ..

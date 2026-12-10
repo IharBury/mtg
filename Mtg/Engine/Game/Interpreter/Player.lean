@@ -561,12 +561,15 @@ def stepExileOnePerControlledColor (g : Game) (p : PlayerId)
   return g
 
 /-- CR 701.68a: step through players in APNAP order, having each living player who controls
-at least one creature that can have -1 / -1 counters put on it choose a creature to blight `n`. -/
+at least one creature that can have -1 / -1 counters put on it choose a creature to blight `n`.
+Chains `.afterBlightLoop` whenever counter placement pauses on a replacement choice or SBA
+so remaining players still blight and CR 701.68c `"the blighted creature"` receives all
+blighted creature IDs as the step outcome. -/
 def stepBlightPlayers (g : Game) (remainingPlayers : Array PlayerId) (n : Nat)
     (cause : EventCause) (blightedIds : Array ObjectId := #[]) :
-    Game × Option StepOutcome := Id.run do
+    Game × Option StepOutcome × Array InterpCont := Id.run do
   if n == 0 then
-    return (g, some { objects := blightedIds, succeeded := !blightedIds.isEmpty })
+    return (g, some { objects := blightedIds, succeeded := !blightedIds.isEmpty }, #[])
   let mut g := g
   let mut blighted := blightedIds
   for i in [0:remainingPlayers.size] do
@@ -581,8 +584,8 @@ def stepBlightPlayers (g : Game) (remainingPlayers : Array PlayerId) (n : Nat)
             g := g.putCountersDeferredLog cid .minusOneMinusOne n (some p) (.playerPutsOn p)
               (cause := some cause)
             blighted := blighted.push cid
-            if g.sbaPaused then
-              return (g, none)
+            if g.pending != .none || g.sbaPaused then
+              return (g, none, #[.afterBlightLoop tail n cause blighted])
           else
             let g1 := g.beginResolutionChoice p
               (.chooseObjects {
@@ -593,8 +596,8 @@ def stepBlightPlayers (g : Game) (remainingPlayers : Array PlayerId) (n : Nat)
                 action := .chooseBlightTarget p n cause tail blighted
               })
               s!"{g.playerName p} chooses a creature to blight {n}"
-            return (g1, none)
-  return (g, some { objects := blighted, succeeded := !blighted.isEmpty })
+            return (g1, none, #[])
+  return (g, some { objects := blighted, succeeded := !blighted.isEmpty }, #[])
 
 /-- Winnowing: for each living player in `remainingPlayers` who controls at least one
 permanent matching `filter`, have `chooser` pick one; once all players have been chosen for,
@@ -2098,8 +2101,7 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
   | .blight whoExpr amtExpr =>
     let n := (EvalExpr.evalValue g env amtExpr).toNat
     let pids := apnapLivingPlayers g (EvalExpr.evalPlayer g env whoExpr)
-    let (g1, ov?) := g.stepBlightPlayers pids n cause
-    (g1, ov?, #[])
+    g.stepBlightPlayers pids n cause
   | .chooseObjects chExpr objsExpr cntRange =>
     let chooser := (EvalExpr.evalPlayer g env chExpr)[0]?.getD ctx.controller
     if !g.stillInGame chooser then

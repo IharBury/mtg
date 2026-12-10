@@ -1006,6 +1006,13 @@ namespace Game
     let (g1, cs) := execAmassLoopStep g remainingPids subtype n cause
     g := g1
     if !cs.isEmpty then stack := stack ++ cs
+  | .afterBlightLoop remainingPids n cause blightedIds =>
+    let (g1, ov?, cs) := g.stepBlightPlayers remainingPids n cause blightedIds
+    g := g1
+    if let some ov := ov? then
+      let (g2, st') := deliverStepOutcomeOverride g stack ov
+      g := g2; stack := st'
+    if !cs.isEmpty then stack := stack ++ cs
   | .afterScryLoop remainingPids n =>
     let (g1, cs) := execScryLoopStep g remainingPids n
     g := g1
@@ -1572,7 +1579,7 @@ namespace Game
   | .afterReturnTappedEndStepExile .. | .logIfCountersIncreased ..
   | .exploreAfterLandMove .. | .exploreOfferGraveyard ..
   | .afterExploreLoop .. | .afterAddManaLoop .. | .afterConniveLoop ..
-  | .afterAmassLoop .. | .afterScryLoop .. | .afterSurveilLoop ..
+  | .afterAmassLoop .. | .afterBlightLoop .. | .afterScryLoop .. | .afterSurveilLoop ..
   | .afterProliferateLoop .. | .afterDiscoverPlayersLoop ..
   | .afterFlipCoinLoop .. | .afterRollDieLoop ..
   | .afterCounterStackMatchingLoop .. | .afterConjureLoop .. | .afterPopulateLoop .. =>

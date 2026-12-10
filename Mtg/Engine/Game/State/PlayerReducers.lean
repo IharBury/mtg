@@ -225,7 +225,8 @@ def applyTriggerQueueEvent (g : Game) (e : TriggerQueueEvent) (evIdx? : Option N
           triggerCausePlayers := spec.triggerCausePlayers
           triggerCausePower := spec.triggerCausePower
           triggerCauseStatus := spec.triggerCauseStatus
-          triggerCauseCounters := spec.triggerCauseCounters }
+          triggerCauseCounters := spec.triggerCauseCounters
+          sourceTransformCount? := spec.sourceTransformCount? }
       let se : StackEntry :=
         { objectId := stackObj
           controller := controller

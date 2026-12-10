@@ -134,4 +134,101 @@ private def eclCardMain : Game :=
   let g5 := Idle.settle (mustApply g3 ⟨0⟩ (.choosePermanents #[bears.id])) 40
   inExile g5 "Hill Giant" && (namedPermanent g5 "Grizzly Bears").status.minusOneMinusOne == 1
 
+/-! ### Blight APNAP pause-resumption & `stepObjects` delivery (`afterBlightLoop`) -/
+
+private def withCompetingMinusOneReplacements (g : Game) (p : PlayerId) (targetId : ObjectId) : Game :=
+  let c : EventCause := .gameRule .staticAbility
+  let rAdd : ReplacementSpec := {
+    id := { kind := .extraCounterOnPermanents, object := some targetId, counterKind := some .minusOneMinusOne }
+    source := some targetId, controller := some p, affectedPlayer := p
+    kind := .modifyCountersPut (some targetId) (some .minusOneMinusOne) 1 1
+  }
+  let rMul : ReplacementSpec := {
+    id := { kind := .multiplyCountersPut, object := some targetId, counterKind := some .minusOneMinusOne }
+    source := none, controller := some p, affectedPlayer := p
+    kind := .modifyCountersPut (some targetId) (some .minusOneMinusOne) 0 2
+  }
+  (g.createEffect (.replacement rAdd) (cause := some c)).createEffect (.replacement rMul) (cause := some c)
+
+private def drainReplacements (g : Game) : Game :=
+  let rec go (g : Game) : Nat → Game
+    | 0 => g
+    | fuel + 1 =>
+      match g.pending with
+      | .chooseReplacement who choices =>
+        match choices[0]? with
+        | some ch => go (mustApply g who (.chooseReplacement ch)) fuel
+        | none => g
+      | _ => g
+  go g 16
+
+#guard
+  -- Case A: 3-player APNAP `"each opponent blights 1"` (like High Perfect Morcant).
+  -- Opponent 1's blight pauses on competing -1/-1 counter replacements; after resolving,
+  -- `.afterBlightLoop` resumes and opponent 2 still blights 1!
+  let raw3 := match Start.start {
+      seats := #[
+        { name := "P0", deck := testRedDeck },
+        { name := "P1", deck := testGreenDeck },
+        { name := "P2", deck := testRedDeck }],
+      startingPlayer := some 0 } with
+    | .ok g => keepOpeningHands g 12
+    | .error e => panic! e
+  let base3 := skipTo raw3 .precombatMain 60
+  let g0 := addPermanent (addPermanent base3 gutsplitterGang ⟨1⟩ ⟨1⟩) grizzlyBears ⟨2⟩ ⟨2⟩
+  let gang1 := namedPermanent g0 "Gutsplitter Gang"
+  let g1 := withCompetingMinusOneReplacements g0 ⟨1⟩ gang1.id
+  let oppBlightEff : Effect := { body := .player (.blight .opponents (.const 1)) }
+  let gPaused := g1.applyEffect ⟨0⟩ oppBlightEff #[]
+  let pausedOnP1 := match gPaused.pending with | .chooseReplacement ⟨1⟩ _ => true | _ => false
+  let p2NotYet := (namedPermanent gPaused "Grizzly Bears").status.minusOneMinusOne == 0
+  let gDone := (Idle.settle (drainReplacements gPaused) 40).checkSBA
+  let p1Blighted := (namedPermanent gDone "Gutsplitter Gang").status.minusOneMinusOne >= 3
+  let p2Blighted := (namedPermanent gDone "Grizzly Bears").status.minusOneMinusOne == 1
+  -- Case A2: same 3-player terminal `"each opponent blights 1"`, but P1 has 2 creatures so
+  -- `.chooseBlightTarget` opens with no suspended `.interp` frame (`topInterp? = none`),
+  -- pauses on replacement, and must still chain `.afterBlightLoop` so P2 blights 1!
+  let g20 := addPermanent (addPermanent (addPermanent base3 gutsplitterGang ⟨1⟩ ⟨1⟩) hillGiant ⟨1⟩ ⟨1⟩) grizzlyBears ⟨2⟩ ⟨2⟩
+  let gang21 := namedPermanent g20 "Gutsplitter Gang"
+  let g21 := withCompetingMinusOneReplacements g20 ⟨1⟩ gang21.id
+  let g2Ask := g21.applyEffect ⟨0⟩ oppBlightEff #[]
+  let g2Paused := mustApply g2Ask ⟨1⟩ (.choosePermanents #[gang21.id])
+  let paused2OnP1 := match g2Paused.pending with | .chooseReplacement ⟨1⟩ _ => true | _ => false
+  let p22NotYet := (namedPermanent g2Paused "Grizzly Bears").status.minusOneMinusOne == 0
+  let g2Done := (Idle.settle (drainReplacements g2Paused) 40).checkSBA
+  let p12Blighted := (namedPermanent g2Done "Gutsplitter Gang").status.minusOneMinusOne >= 3
+  let p22Blighted := (namedPermanent g2Done "Grizzly Bears").status.minusOneMinusOne == 1
+  pausedOnP1 && p2NotYet && p1Blighted && p2Blighted &&
+    paused2OnP1 && p22NotYet && p12Blighted && p22Blighted
+
+#guard
+  -- Case B: CR 701.68c `"the blighted creature"` (`stepObjects` of `.blight`, like Grub, Notorious Auntie)
+  -- preserved across a counter-placement replacement pause for BOTH single-candidate auto-blight
+  -- and multi-candidate `.chooseBlightTarget`!
+  let copyBlightedEff : Effect := {
+    body := .bind ⟨0⟩ (.player (.blight .you (.const 1)))
+      (.create (.tokens .you (.const 1) (.copyOf (.stepObjects ⟨0⟩) #[])))
+  }
+  -- B1: 1 creature (auto-blight pauses on replacement -> resumes via `.afterBlightLoop` -> copies Gutsplitter Gang!)
+  let gA0 := addPermanent eclCardMain gutsplitterGang ⟨0⟩ ⟨0⟩
+  let gangA := namedPermanent gA0 "Gutsplitter Gang"
+  let gA1 := withCompetingMinusOneReplacements gA0 ⟨0⟩ gangA.id
+  let gAPaused := gA1.applyEffect ⟨0⟩ copyBlightedEff #[]
+  let aPausedOk := match gAPaused.pending with | .chooseReplacement ⟨0⟩ _ => true | _ => false
+  let gADone := (Idle.settle (drainReplacements gAPaused) 40).checkSBA
+  let aCopied := creaturesNamed gADone "Gutsplitter Gang" == 2 &&
+    gADone.battlefield.any (fun o => o.name == "Gutsplitter Gang" && o.printed.isToken)
+  -- B2: 2 creatures (interactive `.chooseBlightTarget` -> pauses on replacement -> copies chosen Gutsplitter Gang!)
+  let gB0 := addPermanent (addPermanent eclCardMain gutsplitterGang ⟨0⟩ ⟨0⟩) hillGiant ⟨0⟩ ⟨0⟩
+  let gangB := namedPermanent gB0 "Gutsplitter Gang"
+  let gB1 := withCompetingMinusOneReplacements gB0 ⟨0⟩ gangB.id
+  let gBAsk := gB1.applyEffect ⟨0⟩ copyBlightedEff #[]
+  let gBPaused := mustApply gBAsk ⟨0⟩ (.choosePermanents #[gangB.id])
+  let bPausedOk := match gBPaused.pending with | .chooseReplacement ⟨0⟩ _ => true | _ => false
+  let gBDone := (Idle.settle (drainReplacements gBPaused) 40).checkSBA
+  let bCopied := creaturesNamed gBDone "Gutsplitter Gang" == 2 &&
+    creaturesNamed gBDone "Hill Giant" == 1 &&
+    gBDone.battlefield.any (fun o => o.name == "Gutsplitter Gang" && o.printed.isToken)
+  aPausedOk && aCopied && bPausedOk && bCopied
+
 end Mtg.Engine.Tests.LorwynEclipsed

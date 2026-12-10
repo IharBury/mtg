@@ -513,8 +513,10 @@ The first slice of the engine models the two-player game:
 - *Lorwyn Eclipsed* (ECL): every unique official Gatherer ECL card is parsed
   from official Gatherer Oracle text and modeled, including transforming
   double-faced cards with front-to-back and back-to-front transformation,
-  CR 701.28f double-transform guards, and CR 712.8e front-face mana values on
-  transformed nonmodal faces (*Ashling, Rekindled* // *Ashling, Rimebound*,
+  CR 701.27g double-transform guards (stack-entry and delayed-trigger creation
+  clocks), and CR 202.3b / 712.6d front-face mana values on transformed
+  nonmodal faces and CR 707.8a double-faced tokens (with mana value `0` for
+  copies of back faces) (*Ashling, Rekindled* // *Ashling, Rimebound*,
   *Brigid, Clachan's Heart* // *Brigid, Doun's Mind*, *Eirdu, Carrier of Dawn*
   // *Isilu, Carrier of Twilight*, *Grub, Storied Matriarch* // *Grub, Notorious
   Auntie*, *Oko, Lorwyn Liege* // *Oko, Shadowmoor Scion*, *Sygg, Wanderwine

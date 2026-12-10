@@ -275,7 +275,8 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
                   { controller := dt.controller, source := src, ability := ab,
                     pattern := .stepEachUpkeep, eventCause := some dt.cause,
                     delayedTrigger := some (dt.kind, dt.cause),
-                    delayedStepEnv := dt.stepEnv, checked := true }
+                    delayedStepEnv := dt.stepEnv, checked := true,
+                    sourceTransformCount? := dt.source.map (·.transformCount) }
               | .reboundCast oid =>
                 if post.isOnActiveTeam dt.controller then
                   let src := (post.findObject? oid).orElse (fun _ => dt.source) |>.getD
@@ -287,7 +288,8 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
                   waiting := waiting.push
                     { controller := dt.controller, source := src, ability := ab,
                       pattern := pat, eventCause := some dt.cause,
-                      delayedTrigger := some (dt.kind, dt.cause), checked := true }
+                      delayedTrigger := some (dt.kind, dt.cause), checked := true,
+                      sourceTransformCount? := dt.source.map (·.transformCount) }
               | _ => pure ()
       | .end =>
         if post.isSharedTurnFinalSeat then
@@ -332,7 +334,8 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
                   { controller := dt.controller, source := src, ability := ab,
                     pattern := .stepEachEndStep, eventCause := some dt.cause,
                     delayedTrigger := some (dt.kind, dt.cause),
-                    delayedStepEnv := dt.stepEnv, checked := true }
+                    delayedStepEnv := dt.stepEnv, checked := true,
+                    sourceTransformCount? := dt.source.map (·.transformCount) }
               | _ => pure ()
       | .endOfCombat =>
         for dt in post.delayedTriggers do
@@ -349,7 +352,8 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
               waiting := waiting.push
                 { controller := dt.controller, source := src, ability := ab,
                   pattern := pat, eventCause := some dt.cause,
-                  delayedTrigger := some (dt.kind, dt.cause), checked := true }
+                  delayedTrigger := some (dt.kind, dt.cause), checked := true,
+                  sourceTransformCount? := dt.source.map (·.transformCount) }
             | .atNextStep .endOfCombat eff =>
               let src := dt.source.getD
                 { printed := { name := "Delayed Trigger", types := #[] }
@@ -361,7 +365,8 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
                 { controller := dt.controller, source := src, ability := ab,
                   pattern := pat, eventCause := some dt.cause,
                   delayedTrigger := some (dt.kind, dt.cause),
-                  delayedStepEnv := dt.stepEnv, checked := true }
+                  delayedStepEnv := dt.stepEnv, checked := true,
+                  sourceTransformCount? := dt.source.map (·.transformCount) }
             | _ => pure ()
       | .precombatMain =>
         for dt in post.delayedTriggers do
@@ -378,7 +383,8 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
                 waiting := waiting.push
                   { controller := dt.controller, source := src, ability := ab,
                     pattern := pat, eventCause := some dt.cause,
-                    delayedTrigger := some (dt.kind, dt.cause), checked := true }
+                    delayedTrigger := some (dt.kind, dt.cause), checked := true,
+                    sourceTransformCount? := dt.source.map (·.transformCount) }
             | .atNextStep .precombatMain eff =>
               let src := dt.source.getD
                 { printed := { name := "Delayed Trigger", types := #[] }
@@ -390,7 +396,8 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
                 { controller := dt.controller, source := src, ability := ab,
                   pattern := pat, eventCause := some dt.cause,
                   delayedTrigger := some (dt.kind, dt.cause),
-                  delayedStepEnv := dt.stepEnv, checked := true }
+                  delayedStepEnv := dt.stepEnv, checked := true,
+                  sourceTransformCount? := dt.source.map (·.transformCount) }
             | _ => pure ()
       | otherStep =>
         for dt in post.delayedTriggers do
@@ -407,7 +414,8 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
                   { controller := dt.controller, source := src, ability := ab,
                     pattern := pat, eventCause := some dt.cause,
                     delayedTrigger := some (dt.kind, dt.cause),
-                    delayedStepEnv := dt.stepEnv, checked := true }
+                    delayedStepEnv := dt.stepEnv, checked := true,
+                    sourceTransformCount? := dt.source.map (·.transformCount) }
     | .rules (.combat (.attackersDeclared activePlayer decls)) =>
       let attackers := (decls.filterMap (·.1.id)).filterMap post.findObject?
       if !attackers.isEmpty then
@@ -426,7 +434,8 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
                       ability := ab, pattern := .youAttack,
                       eventCause := some dt.cause,
                       delayedTrigger := some (dt.kind, dt.cause),
-                      delayedStepEnv := dt.stepEnv, checked := true }
+                      delayedStepEnv := dt.stepEnv, checked := true,
+                      sourceTransformCount? := dt.source.map (·.transformCount) }
     | .rules (.cast (.spellCast spellSnap caster _)) =>
       if !(spellSnap.name.isEmpty && !spellSnap.faceDown) then
         let castObj := findTriggerEventObj post spellSnap
@@ -516,7 +525,8 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
                       cause := some castObj, causeId := some castObj.id,
                       eventCause := some dt.cause,
                       delayedTrigger := some (dt.kind, dt.cause),
-                      delayedStepEnv := dt.stepEnv, checked := true }
+                      delayedStepEnv := dt.stepEnv, checked := true,
+                      sourceTransformCount? := dt.source.map (·.transformCount) }
               | _ => pure ()
         -- Extort (CR 702.101a–b)
         for o in post.permanentsOf caster do
@@ -607,7 +617,8 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
                         delayedTrigger := some (dt.kind, dt.cause)
                         delayedStepEnv := dt.stepEnv
                         triggerLkiObjects := lkiSnaps
-                        checked := true }
+                        checked := true
+                        sourceTransformCount? := dt.source.map (·.transformCount) }
                     disjSt := disjSt.record h
             if disjSt.firedOnce then
               st := st.merge disjSt
