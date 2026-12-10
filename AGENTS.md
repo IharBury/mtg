@@ -23,7 +23,7 @@ Write documentation so routine code edits do not force mechanical doc updates. T
   - Reference code by file path and symbol/declaration name (for example, `` [`evalLayer3`](../Mtg/Engine/Game/Layers/Layer13.lean) `` or `` `evalLayer3` in [`Layer13.lean`](../Mtg/Engine/Game/Layers/Layer13.lean) ``).
   - Reference sections of other Markdown documents by file path and heading anchor (for example, `` [`architecture.md`](./architecture.md#non-goals-unmodeled-cr-subsystems) ``).
 - **No volatile exact counts**: Do not record exact counts that routinely drift as code or data evolves—such as file or directory line counts, file/module counts, constructor or field counts, `#guard`/test counts, or total catalog/ruling/example counts.
-  - State durable design invariants, bounds, or rule-defined quantities instead (for example, "`< 50` constructors vs. Lean 4's `LeanMaxCtorTag = 243`", "the four CR 113.3a–d ability categories", "CR 613 Layers 1–7d", or "all cards in `supportedCatalogCards`").
+  - State durable design invariants, bounds, or rule-defined quantities instead (for example, "`< 100` constructors vs. Lean 4's `LeanMaxCtorTag = 243`", "the four CR 113.3a–d ability categories", "CR 613 Layers 1–7d", or "all cards in `supportedCatalogCards`").
 
 ## Acyclic Lean modules (no `@[extern]` / `@[export]` forward hooks)
 

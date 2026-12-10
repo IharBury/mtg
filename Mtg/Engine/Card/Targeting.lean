@@ -12,7 +12,8 @@ No raw `noun : String` is stored on any targeting type; Oracle wording is
 rendered canonically via `ToOracle`, and Layer-3 text changes (CR 612.2 /
 613.1c) transform every targeting node functorially via `HasTextChange`.
 
-Every `inductive` in this module has ≤ 5 constructors.
+Every `inductive` in this module stays under `< 100` constructors (`< 42%` of the
+Lean 4 C runtime `LeanMaxCtorTag = 243` ceiling).
 -/
 
 namespace Mtg.Engine
