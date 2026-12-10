@@ -751,6 +751,14 @@ def expand : KeywordAbility → ExpandedKeyword
         pattern := .zoneChange (.sameAs .this) .battlefield .graveyard
         effect := {
           body := .create (.tokens .you (.const count) TokenSpec.afterlifeSpirit) } }] }
+  -- CR 702.45a–b: Bushido N (whenever this creature blocks or becomes blocked,
+  -- it gets +N/+N until end of turn; cumulative per CR 702.45b)
+  | .counted .bushido count =>
+    { triggeredAbilities := #[{
+        word := .whenever
+        pattern := .or (.blocks (.sameAs .this)) (.becomesBlocked (.sameAs .this))
+        effect := {
+          body := Instruction.pumpFixed .this (Int.ofNat count) (Int.ofNat count) } }] }
   -- Evergreen combat / evasion / targeting / cast-timing / mana-assist / sunburst / rebound
   -- / assist / start your engines! / partner / partner—[label] / delve / dredge / paradigm
   -- / skulk / intimidate / horsemanship / backup / fuse / riot keywords are evaluated directly from `CardDef.keywords` / `effectiveKeywords`.

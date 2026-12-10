@@ -472,5 +472,23 @@ theorem evalLayer6Fast_statics_fst (g : Game) (o : GameObject) :
       (g.evalLayer6 o).staticsWithTs.map Prod.fst :=
   (g.evalLayer6Fast_eqUpToStaticTs_evalLayer6 o).statics
 
+/-- CR 702.45a: `expandedKeywordTriggers` expands a single `Bushido N` instance into its
+`KeywordAbility.expand` triggered ability. -/
+theorem expandedKeywordTriggers_bushido_singleton (n : Nat) :
+    expandedKeywordTriggers #[.counted .bushido n] =
+      (KeywordAbility.expand (.counted .bushido n)).triggeredAbilities := rfl
+
+/-- CR 702.45b: `expandedKeywordTriggers` preserves multiplicity for multiple `Bushido` instances
+so each triggers separately. -/
+theorem expandedKeywordTriggers_bushido_pair (n m : Nat) :
+    expandedKeywordTriggers #[.counted .bushido n, .counted .bushido m] =
+      (KeywordAbility.expand (.counted .bushido n)).triggeredAbilities ++
+        (KeywordAbility.expand (.counted .bushido m)).triggeredAbilities := rfl
+
+/-- CR 113.6 / 702.45a / 702.178b: Bushido functions exclusively on the battlefield. -/
+theorem keywordFunctionsInZone_bushido (zk : ZoneKind) (n : Nat) :
+    keywordFunctionsInZone zk (.counted .bushido n) = (zk == .battlefield) := by
+  cases zk <;> rfl
+
 end Game
 end Mtg.Engine
