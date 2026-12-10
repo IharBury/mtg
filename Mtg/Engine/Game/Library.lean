@@ -287,6 +287,7 @@ partial def drawOneWithReplacements (g : Game) (p : PlayerId)
           let msg := g.formatWinMessage winners (fun q hq => by
             simp only [winners, Array.mem_filter, decide_eq_true_eq] at hq
             exact hq.2)
+          let g := g.revealFaceDownForetold none (.gameRule .gameEnded) " at the end of the game"
           (g.record (GameEvent.gameEnded g.turnNumber (.won p) (cause := cause'))).logMsg msg
       | .dredgeDraw _ cardId n =>
         let lib := ((g.findPlayer? p).map (·.library)).getD #[]

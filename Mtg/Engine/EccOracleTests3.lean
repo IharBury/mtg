@@ -162,6 +162,34 @@ private def advanceToPlayerMain (g : Game) (p : PlayerId) : Game :=
   let g3 := Idle.settle g2 40
   life g3 ⟨1⟩ == 20
 
+#guard
+  -- CR 701.12g / 701.12a / 119.8: When opponent's life (20) > Tree's toughness (13) and opponent
+  -- can't lose life, BOTH halves of the exchange are skipped (life stays 20, toughness stays 13),
+  -- and the player also can't pay >0 life (CR 119.8).
+  let cantLosePerm : CardDef :=
+    fromOracle ["Platinum Emperion Test", "{2}", "Artifact", "Players can't lose life."]
+  let g0 := addPermanent (addPermanent eccMain3 treeOfPerdition ⟨0⟩ ⟨0⟩) cantLosePerm ⟨1⟩ ⟨1⟩
+  let tree := namedPermanent g0 "Tree of Perdition"
+  let g0 : Game := { g0 with objects := g0.objects.map fun o =>
+    if o.id == tree.id then { o with status := { o.status with summoningSick := false } } else o }
+  let payBlocked := !g0.canPayLife ⟨1⟩ 1 && g0.canPayLife ⟨1⟩ 0
+  let g1 := Idle.settle (mustApply (mustApply g0 ⟨0⟩ (.activate tree.id 0)) ⟨0⟩ (.target (.player ⟨1⟩))) 40
+  let treeAfter := namedPermanent g1 "Tree of Perdition"
+  payBlocked && life g1 ⟨1⟩ == 20 && g1.toughness treeAfter == 13
+
+#guard
+  -- CR 701.12g / 701.12a / 119.7: When opponent's life (7) < Tree's toughness (13) and players
+  -- can't gain life (Everlasting Torment), BOTH halves of the exchange are skipped (life stays 7,
+  -- toughness stays 13).
+  let g0 := addPermanent (addPermanent eccMain3 treeOfPerdition ⟨0⟩ ⟨0⟩) everlastingTorment ⟨0⟩ ⟨0⟩
+  let tree := namedPermanent g0 "Tree of Perdition"
+  let g0 : Game := { g0 with objects := g0.objects.map fun o =>
+    if o.id == tree.id then { o with status := { o.status with summoningSick := false } } else o }
+  let g1 := g0.loseLife ⟨1⟩ 13 -- opp life 20 -> 7
+  let g2 := Idle.settle (mustApply (mustApply g1 ⟨0⟩ (.activate tree.id 0)) ⟨0⟩ (.target (.player ⟨1⟩))) 40
+  let treeAfter := namedPermanent g2 "Tree of Perdition"
+  life g2 ⟨1⟩ == 7 && g2.toughness treeAfter == 13
+
 /-! ## 4516–4519 — `Nesting Grounds` (move any counter between permanents) -/
 
 #guard (eccRuling 4517).comment.contains "+1/+1 counters on lands"

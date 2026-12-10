@@ -148,22 +148,6 @@ def maxXForSpell? (g : Game) (p : PlayerId) (obj : GameObject) : Option Nat :=
       else acc
     | _ => acc) none
 
-/-- True when `p` currently can't gain life or their life total can't change
-(CR 119.7 / Invigorate Ruling 2449). -/
-def playerCantGainLife (g : Game) (p : PlayerId) : Bool :=
-  g.lifeLocked p || g.lifeCantChange p ||
-    g.battlefield.any fun o =>
-      let srcCtrl := (g.controllerOf o).getD o.owner
-      g.stillInGame srcCtrl &&
-        let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
-        (g.staticAbilities o).any fun ab =>
-          ab.anyRule fun cond? r =>
-            match r with
-            | .player (.cantGainLife who) =>
-              cond?.all (EvalExpr.evalCondition g env) &&
-                EvalExpr.matchesPlayerFilter g env who p
-            | _ => false
-
 /-- Optional `"sacrifice any number of ..."` or `"sacrifice one or more ..."` additional cost
 predicate on `face`, if any (e.g. Dargo, Plumb the Forbidden). -/
 def optionalSacrificeAnyPred? (face : CardDef) : Option ObjectPred :=

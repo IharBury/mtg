@@ -111,6 +111,20 @@ def lifeCantChange (g : Game) (p : PlayerId) : Bool :=
       (q == p || g.areTeammates q p) && g.durationActive d
     | _ => false
 
+def cantGainLifeByRule (g : Game) (p : PlayerId) : Bool :=
+  g.activeEffects.any fun (_, s) =>
+    match s with
+    | .playerRule q .cantGainLife d =>
+      (q == p || g.areTeammates q p) && g.durationActive d
+    | _ => false
+
+def cantLoseLifeByRule (g : Game) (p : PlayerId) : Bool :=
+  g.activeEffects.any fun (_, s) =>
+    match s with
+    | .playerRule q .cantLoseLife d =>
+      (q == p || g.areTeammates q p) && g.durationActive d
+    | _ => false
+
 def typeSpellCostLessThisTurn (g : Game) (p : PlayerId) : Array (CardType × Nat) :=
   g.activeEffects.filterMap fun (_, s) =>
     match s with

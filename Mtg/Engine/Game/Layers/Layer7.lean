@@ -1012,11 +1012,54 @@ def controlsAnySubtype (g : Game) (p : PlayerId) (subtypes : Array CardSubtype)
     (ok : GameObject → Bool := fun _ => true) : Bool :=
   (g.permanentsOf p).any (fun o => ok o && subtypes.any (g.hasSubtype o))
 
+/-- True when `p`'s life total can't change via active rules or static abilities (CR 119.8). -/
+def playerLifeTotalCantChange (g : Game) (p : PlayerId) : Bool :=
+  g.lifeLocked p || g.lifeCantChange p ||
+    g.battlefieldAndEmblems.any fun o =>
+      let srcCtrl := (g.controllerOf o).getD o.owner
+      g.stillInGame srcCtrl &&
+        (g.staticAbilities o).any fun ab =>
+          ab.anyRule fun cond? r =>
+            match r with
+            | .player (.lifeTotalCantChange who) =>
+              cond?.all (fun c => g.evalStaticCondFull o srcCtrl c) &&
+                g.matchStaticPlayerFilterFull o srcCtrl who p
+            | _ => false
+
+/-- True when `p` currently can't gain life or their life total can't change
+(CR 119.7 / Invigorate Ruling 2449). -/
+def playerCantGainLife (g : Game) (p : PlayerId) : Bool :=
+  g.playerLifeTotalCantChange p || g.cantGainLifeByRule p ||
+    g.battlefieldAndEmblems.any fun o =>
+      let srcCtrl := (g.controllerOf o).getD o.owner
+      g.stillInGame srcCtrl &&
+        (g.staticAbilities o).any fun ab =>
+          ab.anyRule fun cond? r =>
+            match r with
+            | .player (.cantGainLife who) =>
+              cond?.all (fun c => g.evalStaticCondFull o srcCtrl c) &&
+                g.matchStaticPlayerFilterFull o srcCtrl who p
+            | _ => false
+
+/-- True when `p` currently can't lose life or their life total can't change (CR 119.8). -/
+def playerCantLoseLife (g : Game) (p : PlayerId) : Bool :=
+  g.playerLifeTotalCantChange p || g.cantLoseLifeByRule p ||
+    g.battlefieldAndEmblems.any fun o =>
+      let srcCtrl := (g.controllerOf o).getD o.owner
+      g.stillInGame srcCtrl &&
+        (g.staticAbilities o).any fun ab =>
+          ab.anyRule fun cond? r =>
+            match r with
+            | .player (.cantLoseLife who) =>
+              cond?.all (fun c => g.evalStaticCondFull o srcCtrl c) &&
+                g.matchStaticPlayerFilterFull o srcCtrl who p
+            | _ => false
+
 /-- Whether `p` can pay `n` life (CR 119.4 / 119.8 / 800.4a). Paying 0 life is always legal for a player in the game. -/
 def canPayLife (g : Game) (p : PlayerId) (n : Nat) : Bool :=
   if h : g.stillInGame p then
     let pl := g.playerOf p (stillInGame_hasPlayer h)
-    n == 0 || (pl.life ≥ (n : Int) && !g.lifeLocked p && !g.lifeCantChange p)
+    n == 0 || (pl.life ≥ (n : Int) && !g.playerCantLoseLife p)
   else false
 
 /-- Characteristic power before pumps, counters, and attached bonuses. -/

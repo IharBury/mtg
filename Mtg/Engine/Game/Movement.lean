@@ -1867,5 +1867,22 @@ def probeAfterUnpaidSneak (g : Game) (prop : ProposedSpell)
     | none => g
     | some aid => g.probeAfterSneakReturn prop.caster prop.spellId aid
 
+/-- CR 702.143f: Reveal all face-down foretold cards in exile (restricted to `owner?` when a
+single player leaves the game, or all owners at the end of the game), turning them face up and
+recording `GameEvent.revealed`. -/
+def revealFaceDownForetold (g : Game) (owner? : Option PlayerId := none)
+    (cause : EventCause := .gameRule .gameEnded) (reason : String := "") : Game :=
+  let targets := (g.zoneObjects .exile).filter fun o =>
+    o.status.faceDown && o.status.foretoldTurn.isSome && owner?.all (· == o.owner)
+  if targets.isEmpty then g
+  else
+    let g1 := targets.foldl (fun acc o =>
+      (acc.change (.object o.id (.faceDown false))).logMsg
+        s!"{acc.playerName o.owner} reveals foretold card {o.printed.name}{reason} (CR 702.143f)") g
+    g1.players.foldl (fun acc pl =>
+      let ids := (targets.filter (·.owner == pl.id)).map (·.id)
+      if ids.isEmpty then acc
+      else acc.record (GameEvent.revealed acc.turnNumber pl.id ids (cause := some cause))) g1
+
 end Game
 end Mtg.Engine

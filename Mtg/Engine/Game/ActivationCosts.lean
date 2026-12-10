@@ -43,8 +43,10 @@ def payLifeCost (g : Game) (p : PlayerId) (n : Nat)
   let some pl := g.findPlayer? p | throw "no such player"
   if pl.life < (n : Int) then
     throw s!"{pl.name} cannot pay {n} life"
-  if g.lifeLocked p || g.lifeCantChange p then
+  if g.playerLifeTotalCantChange p then
     throw s!"{pl.name} cannot pay {n} life (life total can't change)"
+  if g.playerCantLoseLife p then
+    throw s!"{pl.name} cannot pay {n} life (can't lose life)"
   let effCause :=
     g.resolveOptionalCause cause (fallbackCtrl := some p)
       (defaultCause := .costPayment .life p forObject)

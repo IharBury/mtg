@@ -95,6 +95,8 @@ inductive StaticPlayerRule where
   | additionalLands (who : PlayerFilter := .you) (count : Nat := 1)
   /-- Matching players can't gain life (CR 119.7). -/
   | cantGainLife (who : PlayerFilter)
+  /-- Matching players can't lose life (CR 119.8). -/
+  | cantLoseLife (who : PlayerFilter)
   /-- Matching players can't draw cards (CR 121.2 / 101.2, e.g. Mornsong Aria). -/
   | cantDrawCards (who : PlayerFilter)
   /-- Matching players can't lose the game (CR 104.3). -/

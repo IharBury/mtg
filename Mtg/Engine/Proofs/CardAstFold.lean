@@ -394,7 +394,7 @@ theorem foldStaticPlayerRule_rel {α : Type} {f : AstFold α} {R : α → α →
     (h : f.Preserves R) (acc : α) (r : StaticPlayerRule) :
     R acc (f.foldStaticPlayerRule acc r) := by
   cases r with
-  | maxHandSize w _ | additionalLands w _ | cantGainLife w | cantDrawCards w | cantLoseGame w
+  | maxHandSize w _ | additionalLands w _ | cantGainLife w | cantLoseLife w | cantDrawCards w | cantLoseGame w
   | dontLoseForZeroLife w | cantWinGame w | cantAttack w | lifeTotalCantChange w
   | gainDesignation w _ | controlPlayer w | cantActivateAbilities w
   | playWithHandRevealed w | skipStep w _ | cantPlayLands w

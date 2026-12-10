@@ -1008,18 +1008,28 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     else if opps' != opponents then
       (g, .resolutionChoice q (.chooseOption (.clashOpponent actor opps' cause)))
     else (g, pending)
-  | .clashPlacement remaining actor actorWon cause =>
+  | .clashPlacement remaining chosenBottom actor actorWon cause =>
     let rest := remaining.filter fun (pl, cid) =>
+      pl != p && g.stillInGame pl && (g.findObject? cid).any (·.zone == .library pl)
+    let chosenBottom' := chosenBottom.filter fun (pl, cid) =>
       pl != p && g.stillInGame pl && (g.findObject? cid).any (·.zone == .library pl)
     if q == p then
       match rest[0]? with
       | some (nextP, _) =>
-        (g, .resolutionChoice nextP (.chooseOption (.clashPlacement rest actor actorWon cause)))
+        (g, .resolutionChoice nextP (.chooseOption (.clashPlacement rest chosenBottom' actor actorWon cause)))
       | none =>
-        let g1 := (g.deliverStepOutcomeToInterp? { clashWon := actorWon, succeeded := actorWon }).getD g
+        let gMoved :=
+          if chosenBottom'.isEmpty then g
+          else
+            g.withBatch (some cause) fun gB =>
+              chosenBottom'.foldl (fun acc (ownerP, cid) =>
+                if (acc.findObject? cid).any (·.zone == .library ownerP) then
+                  (acc.move cid (.library ownerP) none (libraryPosition := some .bottom) (cause := some cause)).1
+                else acc) gB
+        let g1 := (gMoved.deliverStepOutcomeToInterp? { clashWon := actorWon, succeeded := actorWon }).getD gMoved
         (clearPendingAndLocal g1 clearProp, .none)
-    else if rest != remaining then
-      (g, .resolutionChoice q (.chooseOption (.clashPlacement rest actor actorWon cause)))
+    else if rest != remaining || chosenBottom' != chosenBottom then
+      (g, .resolutionChoice q (.chooseOption (.clashPlacement rest chosenBottom' actor actorWon cause)))
     else (g, pending)
   | .muldrothaType .. =>
     if q == p || abortedProp then

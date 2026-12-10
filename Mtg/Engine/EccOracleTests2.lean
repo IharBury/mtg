@@ -159,6 +159,63 @@ private def passUntilPending (g : Game) : Nat → Game
   let g3 := Idle.settle (mustApply g2 ⟨0⟩ (.choosePermanents pickIds)) 40
   maxPickTwo && creaturesNamed g3 "Grizzly Bears" == 2
 
+#guard
+  -- CR 702.143a / 702.143d: Foretell permission is keyed to the player who foretold the card
+  -- (`foretoldBy`), not `o.owner`, and remains castable even if turned face up in exile.
+  let g0 := everyColor (addToHand eccMain hauntingVoyage ⟨0⟩) ⟨0⟩ 8
+  let hv0 := handCardNamed g0 ⟨0⟩ "Haunting Voyage"
+  -- Put a card owned by player 1 into player 0's hand, then have player 0 foretell it.
+  let g0 : Game := { g0 with objects := g0.objects.map fun o =>
+    if o.id == hv0.id then { o with owner := ⟨1⟩ } else o }
+  let g1 := mustApply g0 ⟨0⟩ (.foretell hv0.id)
+  let exiled? := (g1.zoneObjects .exile).find? (·.name == "Haunting Voyage")
+  let stampedOk := exiled?.any fun o =>
+    o.owner == ⟨1⟩ && o.status.faceDown && o.status.foretoldBy == some ⟨0⟩ &&
+      o.status.foretoldTurn == some g1.turnNumber
+  let hvExId := (exiled?.map (·.id)).getD ⟨0⟩
+  -- On player 1's turn, player 1 (owner, NOT foreteller) still CANNOT cast it.
+  let gP1 := everyColor (advanceToNextPlayerMain g1 ⟨1⟩) ⟨1⟩ 8
+  let ownerBlocked := isErr (gP1.apply ⟨1⟩ (.cast hvExId))
+  -- On player 0's next turn, turn the exiled foretold card face up (CR 702.143d):
+  -- player 0 STILL CAN cast it for its foretell cost!
+  let gP0 := everyColor (advanceToNextPlayerMain gP1 ⟨0⟩) ⟨0⟩ 8
+  let gFaceUp := gP0.change (.object hvExId (.faceDown false))
+  let isFaceUp := (gFaceUp.findObject? hvExId).any (!·.status.faceDown)
+  let gCast := mustApply (mustApply gFaceUp ⟨0⟩ (.cast hvExId)) ⟨0⟩ .pay
+  let stackSpellId := (gCast.stack.back?.map (·.objectId)).getD ⟨0⟩
+  let castForetold := GameEvent.wasCastForetold gCast.events stackSpellId
+  stampedOk && ownerBlocked && isFaceUp && castForetold
+
+#guard
+  -- CR 702.143f: Face-down foretold cards owned by a player are revealed when that player leaves
+  -- the game, and all remaining face-down foretold cards are revealed at the end of the game.
+  let g0 := (eccMain.change (.addPlayer { id := ⟨2⟩, name := "Liliana" }))
+  let g0 := everyColor (addToHand g0 hauntingVoyage ⟨0⟩) ⟨0⟩ 4
+  let hv0 := handCardNamed g0 ⟨0⟩ "Haunting Voyage"
+  let g1 := mustApply g0 ⟨0⟩ (.foretell hv0.id)
+  let hv0ExId := ((g1.zoneObjects .exile).find? (fun o => o.owner == ⟨0⟩ && o.name == "Haunting Voyage") |>.map (·.id)).getD ⟨0⟩
+  let g2 := everyColor (addToHand (advanceToNextPlayerMain g1 ⟨1⟩) hauntingVoyage ⟨1⟩) ⟨1⟩ 4
+  let hv1 := handCardNamed g2 ⟨1⟩ "Haunting Voyage"
+  let g3 := mustApply g2 ⟨1⟩ (.foretell hv1.id)
+  let hv1ExId := ((g3.zoneObjects .exile).find? (fun o => o.owner == ⟨1⟩ && o.name == "Haunting Voyage") |>.map (·.id)).getD ⟨0⟩
+  -- Player 1 concedes while players 0 and 2 remain: player 1's foretold card is revealed (CR 702.143f),
+  -- while player 0's foretold card remains face down until the game ends.
+  let gAfterP1Leave := mustApply g3 ⟨1⟩ .concede
+  let p1RevealedOnLeave := gAfterP1Leave.events.any fun ev =>
+    match ev.change with
+    | .rules (.player (.revealed p cards)) => p == ⟨1⟩ && cards.contains hv1ExId
+    | _ => false
+  let p0StillFaceDown := (gAfterP1Leave.findObject? hv0ExId).any (·.status.faceDown)
+  -- Player 2 concedes -> game ends -> player 0's face-down foretold card is turned face up and revealed!
+  let gAfterEnd := mustApply gAfterP1Leave ⟨2⟩ .concede
+  let p0FaceUpAtEnd := (gAfterEnd.findObject? hv0ExId).any (!·.status.faceDown)
+  let p0RevealedAtEnd := gAfterEnd.events.any fun ev =>
+    match ev.change with
+    | .rules (.player (.revealed p cards)) => p == ⟨0⟩ && cards.contains hv0ExId
+    | _ => false
+  !gAfterP1Leave.over && p1RevealedOnLeave && p0StillFaceDown &&
+    gAfterEnd.over && p0FaceUpAtEnd && p0RevealedAtEnd
+
 /-! ## 4477 — `Hoarder's Greed` & Clash (CR 701.30) -/
 
 #guard (eccRuling 4477).comment.contains "automatically repeat itself until its controller doesn't win the clash"
@@ -188,6 +245,48 @@ private def passUntilPending (g : Game) : Nat → Game
   let g4 := mustApply g3 ⟨0⟩ (.chooseMode 0)
   let g5 := Idle.settle (mustApply g4 ⟨1⟩ (.chooseMode 0)) 40
   life g5 ⟨0⟩ == 16 && handSize g5 ⟨0⟩ == 4
+
+#guard
+  -- CR 701.30c: All clashing players make their top/bottom choices in APNAP order BEFORE any
+  -- card moves, and all cards chosen for the bottom move simultaneously in a single batch.
+  let g0 := everyColor (addToHand eccMain hoardersGreed ⟨0⟩) ⟨0⟩ 6
+  let g0 := addToLibraryTop g0 plains ⟨0⟩         -- second card for P0
+  let g0 := addToLibraryTop g0 crawWurm ⟨0⟩       -- clash #1 reveal for P0 (MV 6)
+  let g0 := addToLibraryTop g0 forest ⟨0⟩         -- draw #2
+  let g0 := addToLibraryTop g0 swamp ⟨0⟩          -- draw #1
+  let g0 := addToLibraryTop g0 hillGiant ⟨1⟩      -- second card for P1
+  let g0 := addToLibraryTop g0 grizzlyBears ⟨1⟩   -- clash #1 reveal for P1 (MV 2)
+  let hg := handCardNamed g0 ⟨0⟩ "Hoarder's Greed"
+  let g1 := passUntilPending (mustApply (mustApply g0 ⟨0⟩ (.cast hg.id)) ⟨0⟩ .pay) 10
+  let p0TopBefore := (g1.player ⟨0⟩).library.back?
+  let p1TopBefore := (g1.player ⟨1⟩).library.back?
+  let p0First := match g1.pending with
+    | .resolutionChoice ⟨0⟩ (.chooseOption (.clashPlacement _ chosenBottom ..)) => chosenBottom.isEmpty
+    | _ => false
+  -- Active player (0) chooses bottom (mode 1): card must NOT have moved yet while P1 is still choosing!
+  let g2 := mustApply g1 ⟨0⟩ (.chooseMode 1)
+  let p0StillOnTop := (g2.player ⟨0⟩).library.back? == p0TopBefore
+  let p1Prompted := match g2.pending with
+    | .resolutionChoice ⟨1⟩ (.chooseOption (.clashPlacement _ chosenBottom ..)) => chosenBottom.size == 1
+    | _ => false
+  let evCountBeforeMove := g2.events.size
+  -- Non-active player (1) also chooses bottom (mode 1): BOTH cards move simultaneously in one batch!
+  let g3 := mustApply g2 ⟨1⟩ (.chooseMode 1)
+  let bottomMoveBatches := (g3.events.extract evCountBeforeMove g3.events.size).filterMap fun ev =>
+    match ev.change with
+    | .rules (.zone (.moved before _ (.library _) (.library _) _ _ _ (some .bottom))) =>
+      if before.id == p0TopBefore || before.id == p1TopBefore then ev.batch else none
+    | _ => none
+  let bothMovedSameBatch :=
+    bottomMoveBatches.size == 2 && bottomMoveBatches[0]? == bottomMoveBatches[1]?
+  -- Also verify APNAP choice order on opponent's turn: active player (1) chooses before controller (0).
+  let gOpp := advanceToNextPlayerMain eccMain ⟨1⟩
+  let gOpp := addToLibraryTop (addToLibraryTop gOpp crawWurm ⟨0⟩) grizzlyBears ⟨1⟩
+  let (gOppClash, _) := gOpp.startClashWithOpponent ⟨0⟩ ⟨1⟩ .oneShotEffect
+  let activePlayerFirstOnOppTurn := match gOppClash.pending with
+    | .resolutionChoice ⟨1⟩ (.chooseOption (.clashPlacement ..)) => true
+    | _ => false
+  p0First && p0StillOnTop && p1Prompted && bothMovedSameBatch && activePlayerFirstOnOppTurn
 
 /-! ## 4484–4496 — `Jegantha, the Wellspring` (Companion & `.cantPayGeneric`) -/
 

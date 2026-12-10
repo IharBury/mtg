@@ -1307,7 +1307,7 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
         .ok g1.finishResolutionChoice
       else .error "Choose an opponent to clash with"
     | _ => .error "Choose an opponent to clash with (mode <n>)"
-  | .clashPlacement remaining actor actorWon cause =>
+  | .clashPlacement remaining chosenBottom actor actorWon cause =>
     let putOnBottom? : Option Bool :=
       match answer with
       | .mode 0 | .decline => some false
@@ -1316,32 +1316,46 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
     match putOnBottom? with
     | none => .error "Choose whether to leave the card on top (mode 0 / decline) or put it on the bottom (mode 1 / accept)"
     | some toBottom =>
-      let g1 :=
+      -- CR 701.30c / 805.6: Collect every clashing player's top/bottom decision in APNAP order
+      -- BEFORE moving any card, then move all cards chosen for the bottom simultaneously.
+      let (g1, chosenBottom') :=
         match remaining[0]? with
         | some (ownerP, cid) =>
           let nm := ((g.findObject? cid).map g.name).getD "revealed card"
           if toBottom then
-            let (g', _) := g.move cid (.library ownerP) none
-              (libraryPosition := some .bottom) (cause := some cause)
-            g'.logMsg s!"{g'.playerName ownerP} puts {nm} on the bottom of their library (CR 701.30a)"
+            (g, chosenBottom.push (ownerP, cid))
           else
-            g.logMsg s!"{g.playerName ownerP} leaves {nm} on top of their library (CR 701.30a)"
-        | none => g
+            (g.logMsg s!"{g.playerName ownerP} leaves {nm} on top of their library (CR 701.30c)",
+              chosenBottom)
+        | none => (g, chosenBottom)
       let rest := remaining.extract 1 remaining.size |>.filter fun (q, cid) =>
         g1.stillInGame q && (g1.findObject? cid).any (·.zone == .library q)
       match rest[0]? with
       | some (nextP, nextCid) =>
-        let nm := ((g1.findObject? nextCid).map g1.name).getD "revealed card"
+        let nm := ((g1.findObject? nextCid).map g.name).getD "revealed card"
         .ok (g1.beginResolutionChoice nextP
-          (.chooseOption (.clashPlacement rest actor actorWon cause))
+          (.chooseOption (.clashPlacement rest chosenBottom' actor actorWon cause))
           s!"{g1.playerName nextP} may put {nm} on the bottom of their library (CR 701.30a)")
       | none =>
-        let g2 := g1.logMsg (if actorWon then
-          s!"{g1.playerName actor} wins the clash (CR 701.30d)"
+        let toMove := chosenBottom'.filter fun (ownerP, cid) =>
+          g1.stillInGame ownerP && (g1.findObject? cid).any (·.zone == .library ownerP)
+        let g2 :=
+          if toMove.isEmpty then g1
+          else
+            g1.withBatch (some cause) fun gB =>
+              toMove.foldl (fun acc (ownerP, cid) =>
+                if (acc.findObject? cid).any (·.zone == .library ownerP) then
+                  let nm := ((acc.findObject? cid).map acc.name).getD "revealed card"
+                  let (acc', _) := acc.move cid (.library ownerP) none
+                    (libraryPosition := some .bottom) (cause := some cause)
+                  acc'.logMsg s!"{acc'.playerName ownerP} puts {nm} on the bottom of their library (CR 701.30c)"
+                else acc) gB
+        let g3 := g2.logMsg (if actorWon then
+          s!"{g2.playerName actor} wins the clash (CR 701.30d)"
         else
-          s!"{g1.playerName actor} does not win the clash (CR 701.30d)")
-        let g3 := (g2.deliverStepOutcomeToInterp? { clashWon := actorWon, succeeded := actorWon }).getD g2
-        .ok g3.finishResolutionChoice
+          s!"{g2.playerName actor} does not win the clash (CR 701.30d)")
+        let g4 := (g3.deliverStepOutcomeToInterp? { clashWon := actorWon, succeeded := actorWon }).getD g3
+        .ok g4.finishResolutionChoice
   | .muldrothaType options =>
     match answer with
     | .mode idx =>

@@ -349,7 +349,7 @@ def foretellCard (g : Game) (p : PlayerId) (id : ObjectId) : Except String Game 
     (forObject := some id) (cause := some cause))
   let (g', newId) := g.move id .exile none
     (verb := some .exile) (actor := some p) (faceDown? := some true) (cause := some cause)
-  let g'' := g'.changeObject newId (.foretoldTurn (some g.turnNumber))
+  let g'' := (g'.changeObject newId (.foretoldTurn (some g.turnNumber))).changeObject newId (.foretoldBy (some p))
   return (g''.change (.consecutivePasses 0)).logMsg
     s!"{pl.name} foretells a card face down (CR 702.143a)"
 

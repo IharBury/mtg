@@ -33,7 +33,9 @@ inductive ObjectChange where
   | chosenCreatureType (v : Option CardSubtype)
   | spellCopyEnterMods (v : Option EnterMods)
   | bestowed (v : Bool)
+  | faceDown (v : Bool)
   | foretoldTurn (v : Option Nat)
+  | foretoldBy (v : Option PlayerId)
 deriving Inhabited, BEq
 
 /-- One pregame or format-setup change on a `Player` (CR 102 / 103). -/
@@ -480,6 +482,8 @@ inductive PlayerRule where
   | protectionFromEverything
   | lifeCantChange
   | lifeLocked
+  | cantGainLife
+  | cantLoseLife
   | cantCastSpells
   | cantPlayLands
   | typeSpellCostLess (cardType : CardType) (n : Nat)

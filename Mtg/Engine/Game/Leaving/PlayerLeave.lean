@@ -319,6 +319,7 @@ def playerLeavesGameCoreWith (g : Game) (drain : TrampolineDrain) (p : PlayerId)
         else g
       let g := g.record (GameEvent.playerLeftGame g.turnNumber p (cause := cause))
       let g := g.logMsg s!"{g.playerName p} leaves the game"
+      let g := g.revealFaceDownForetold (some p) (.gameRule .playerLeftGame) " upon leaving the game"
       let g :=
         match g.findPlayer? p with
         | some pl =>

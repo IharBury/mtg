@@ -286,6 +286,7 @@ inductive GameRuleKind where
   | abilityFinishedResolving
   | unattachOnHostLeave
   | playerLeftGame
+  | gameEnded             -- 104 / 702.143f
   | stepAdvance
   | spellCast
   | abilityActivated

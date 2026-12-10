@@ -591,6 +591,7 @@ def activationTagWord : ActivationMechanicTag → String
     else if w == .you then fin s!"you may play {cnt} this turn"
     else fin s!"{pRef w} may play {englishNumber n} additional land(s)"
   | .cantGainLife w => fin s!"{pRefPl w} can't gain life"
+  | .cantLoseLife w => fin s!"{pRefPl w} can't lose life"
   | .cantDrawCards w => fin s!"{pRefPl w} can't draw cards"
   | .cantLoseGame w => fin s!"{pRef w} can't lose the game"
   | .dontLoseForZeroLife w => fin s!"{pRef w} don't lose the game for having 0 or less life"

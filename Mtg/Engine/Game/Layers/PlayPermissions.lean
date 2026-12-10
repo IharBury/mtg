@@ -127,17 +127,19 @@ private def playPermConditionHolds (g : Game) (o : GameObject) (perm : PlayPermi
         | none => evalCond cond srcId?
   subOk && condOk
 
-/-- Synthetic `PlayPermission` when `o` is a face-down foretold card in exile that
-its owner `p` may cast on a later turn for its foretell cost (CR 702.143a). -/
+/-- Synthetic `PlayPermission` when `o` is a foretold card in exile that
+the player who foretold it (`foretoldBy`) may cast on a later turn for its foretell
+cost (CR 702.143a / 702.143d: does not require `o` to remain face down). -/
 def foretellPlayPermission? (g : Game) (p : PlayerId) (o : GameObject) : Option PlayPermission :=
-  if o.zone == .exile && o.owner == p && o.status.faceDown &&
+  let foreteller := o.status.foretoldBy.getD o.owner
+  if o.zone == .exile && foreteller == p &&
       o.status.foretoldTurn.any (· < g.turnNumber) && g.stillInGame p then
     let bc := g.unmaskedCopiableValues o
     match bc.keywords.findSome? (fun | .foretell cs => some cs | _ => none) with
     | some ftCost =>
       some { player := p
              whileExiled := true
-             faceDown := true
+             faceDown := o.status.faceDown
              landsAllowed := false
              foretellCost? := some ftCost }
     | none => none
@@ -155,7 +157,7 @@ private def resolvePlayPermissions (g : Game) (o : GameObject)
       | some pm => #[pm]
       | none => #[]
     | none =>
-      match g.foretellPlayPermission? o.owner o with
+      match g.foretellPlayPermission? (o.status.foretoldBy.getD o.owner) o with
       | some pm => #[pm]
       | none => #[]
   if let some p := onlyPlayer? then

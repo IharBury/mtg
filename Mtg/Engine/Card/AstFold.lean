@@ -323,7 +323,7 @@ def foldStaticSubject {α : Type} (f : AstFold α) (acc : α) : StaticSubject �
   | .matching flt => f.expr.foldObjectFilter acc flt
 
 def foldStaticPlayerRule {α : Type} (f : AstFold α) (acc : α) : StaticPlayerRule → α
-  | .maxHandSize w _ | .additionalLands w _ | .cantGainLife w | .cantDrawCards w | .cantLoseGame w
+  | .maxHandSize w _ | .additionalLands w _ | .cantGainLife w | .cantLoseLife w | .cantDrawCards w | .cantLoseGame w
   | .dontLoseForZeroLife w | .cantWinGame w | .cantAttack w | .lifeTotalCantChange w
   | .gainDesignation w _ | .controlPlayer w
   | .cantActivateAbilities w | .playWithHandRevealed w | .skipStep w _

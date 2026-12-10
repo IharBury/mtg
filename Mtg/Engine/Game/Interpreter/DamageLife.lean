@@ -474,9 +474,11 @@ def execLife (g : Game) (ctx : InterpCtx) (op : LifeOp) : Game :=
     (EvalExpr.evalPlayer g env whoExpr).foldl (fun g p =>
       g.setLife p targetLife s!"{g.playerName p}'s life total becomes {targetLife}" (cause := some cause)) g
   | .exchangeWithToughness whoExpr objExpr =>
-    -- CR 701.10 / CR 119.8 (`Tree of Perdition`): both the player and the creature on the
-    -- battlefield must exist, and the player's life total must be able to change to the
-    -- creature's toughness (including gaining life if oldT > oldLife); otherwise nothing happens.
+    -- CR 701.12g / 701.12a / CR 119.7–119.8 (`Tree of Perdition`): both the player and the
+    -- creature on the battlefield must exist, and the player's life total must be able to
+    -- become the creature's toughness (not blocked by life-total-can't-change, can't-gain-life
+    -- when oldT > oldLife per 119.7, or can't-lose-life when oldT < oldLife per 119.8);
+    -- if either half cannot be completed, the entire exchange does not happen (CR 701.12a).
     match (EvalExpr.evalPlayer g env whoExpr).find? g.stillInGame,
           (resolveLiveObjects g env objExpr).find? (fun o => o.isOnBattlefield && g.isCreature o) with
     | some p, some o =>
@@ -485,23 +487,12 @@ def execLife (g : Game) (ctx : InterpCtx) (op : LifeOp) : Game :=
       | some pl =>
         let oldLife := pl.life
         let oldT := g.toughness o
-        let cantGain : Bool :=
-          g.battlefield.any fun src =>
-            let srcCtrl := (g.controllerOf src).getD src.owner
-            g.stillInGame srcCtrl &&
-              let sEnv : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
-              (g.staticAbilities src).any fun ab =>
-                ab.anyRule fun cond? r =>
-                  match r with
-                  | .player (.cantGainLife who) =>
-                    cond?.all (EvalExpr.evalCondition g sEnv) &&
-                      EvalExpr.matchesPlayerFilter g sEnv who p
-                  | _ => false
         let blocked :=
-          ((g.lifeLocked p || g.lifeCantChange p) && oldT != oldLife) ||
-          (oldT > oldLife && cantGain)
+          (g.playerLifeTotalCantChange p && oldT != oldLife) ||
+          (oldT > oldLife && g.playerCantGainLife p) ||
+          (oldT < oldLife && g.playerCantLoseLife p)
         if blocked then
-          g.logMsg s!"{g.playerName p}'s life total can't be exchanged with {g.name o}'s toughness (CR 119.8)"
+          g.logMsg s!"{g.playerName p}'s life total can't be exchanged with {g.name o}'s toughness (CR 701.12g / 119.7–119.8)"
         else
           let g := g.createEffect (.layered (.objects #[o.id]) (.toughnessSet oldLife) .indefinite)
             (cause := some cause)

@@ -34,7 +34,8 @@ def decideGameIfFinished (g : Game) : Option Game :=
   else
     let living := g.livingPlayers
     if living.size == 0 then
-      some (g.record (GameEvent.gameEnded g.turnNumber .draw) |>.logMsg "The game is a draw")
+      let g1 := g.revealFaceDownForetold none (.gameRule .gameEnded) " at the end of the game"
+      some (g1.record (GameEvent.gameEnded g1.turnNumber .draw) |>.logMsg "The game is a draw")
     else if (living.size == 1 || living.size < g.players.size) &&
         living.all (fun pl => (g.livingOpponents pl.id).isEmpty) then
       match living[0]? with
@@ -46,7 +47,8 @@ def decideGameIfFinished (g : Game) : Option Game :=
         let msg := g.formatWinMessage winners (fun p hp => by
           simp only [winners, Array.mem_filter, decide_eq_true_eq] at hp
           exact hp.2)
-        some (g.record (GameEvent.gameEnded g.turnNumber (.won w.id)) |>.logMsg msg)
+        let g1 := g.revealFaceDownForetold none (.gameRule .gameEnded) " at the end of the game"
+        some (g1.record (GameEvent.gameEnded g1.turnNumber (.won w.id)) |>.logMsg msg)
     else none
 
 /-- True when this object is represented by a card (CR 114.4 / 800.4a).

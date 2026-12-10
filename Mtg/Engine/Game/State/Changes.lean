@@ -51,7 +51,9 @@ def applyChange (o : GameObject) (c : ObjectChange) : GameObject :=
   | .chosenCreatureType v => { o with status := { o.status with chosenCreatureType := v } }
   | .spellCopyEnterMods v => { o with spellCopyEnterMods? := v }
   | .bestowed v => { o with status := { o.status with bestowed := v } }
+  | .faceDown v => { o with status := { o.status with faceDown := v } }
   | .foretoldTurn v => { o with status := { o.status with foretoldTurn := v } }
+  | .foretoldBy v => { o with status := { o.status with foretoldBy := v } }
 
 theorem applyChange_id (o : GameObject) (c : ObjectChange) :
     (o.applyChange c).id = o.id := by

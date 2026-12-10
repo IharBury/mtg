@@ -367,6 +367,7 @@ def mapStaticPlayerRule (tr : AstTransform) : StaticPlayerRule → StaticPlayerR
   | .maxHandSize w lim => .maxHandSize (tr.expr.mapPlayerFilter w) lim
   | .additionalLands w n => .additionalLands (tr.expr.mapPlayerFilter w) n
   | .cantGainLife w => .cantGainLife (tr.expr.mapPlayerFilter w)
+  | .cantLoseLife w => .cantLoseLife (tr.expr.mapPlayerFilter w)
   | .cantDrawCards w => .cantDrawCards (tr.expr.mapPlayerFilter w)
   | .cantLoseGame w => .cantLoseGame (tr.expr.mapPlayerFilter w)
   | .dontLoseForZeroLife w => .dontLoseForZeroLife (tr.expr.mapPlayerFilter w)

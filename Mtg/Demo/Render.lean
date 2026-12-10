@@ -1226,6 +1226,19 @@ def header (g : Game) (viewer : Option PlayerId := none) : String :=
   else
     s!"Turn {g.turnNumber} · {g.step} · priority: {g.playerName g.priority}{viewTag}{pending}{result}"
 
+/-- True when `viewer` is permitted to see the face of an exiled object `o`
+(CR 406.3 / 702.143a: a face-down foretold card may be looked at only by the
+player who foretold it (`foretoldBy`), not by an owner who did not foretell it). -/
+def canSeeExiledObject (o : GameObject) (viewer : Option PlayerId) : Bool :=
+  match viewer with
+  | none => true
+  | some vp =>
+    if !o.status.faceDown then true
+    else
+      match o.status.foretoldBy with
+      | some fp => vp == fp
+      | none => vp == o.owner
+
 def snapshot (g : Game) (viewer : Option PlayerId := none) : String :=
   let players := g.players.toList.map (fun pl => playerBlock g pl viewer)
   let exiled := g.zoneObjects .exile
@@ -1233,7 +1246,7 @@ def snapshot (g : Game) (viewer : Option PlayerId := none) : String :=
     if exiled.isEmpty then []
     else
       let lines := exiled.toList.map fun o =>
-        if o.status.faceDown && viewer.any (· != o.owner) then
+        if !canSeeExiledObject o viewer then
           s!"  {o.id} (face-down exiled card owned by {g.playerName o.owner})"
         else
           s!"  {exileLine g o}"
@@ -1459,7 +1472,7 @@ def changedZones (before after : Game) : Array Zone :=
         scryLook before p != scryLook after p
     | _ => zoneObjectIds before z != zoneObjectIds after z)
 
-def zoneLine (g : Game) (z : Zone) (id : ObjectId) : String :=
+def zoneLine (g : Game) (z : Zone) (id : ObjectId) (viewer : Option PlayerId := none) : String :=
   match g.findObject? id with
   | none => s!"{id} (missing)"
   | some o =>
@@ -1470,7 +1483,11 @@ def zoneLine (g : Game) (z : Zone) (id : ObjectId) : String :=
       match g.stack.find? (fun e => e.objectId == o.id) with
       | some e => stackObjectLine g e true
       | none => s!"{o.id} {g.nameWithToken o}{stackCreatureStats g o}{stackFaceExtras g o}{sourceClause g o}"
-    | .exile => exileLine g o
+    | .exile =>
+      if !canSeeExiledObject o viewer then
+        s!"{o.id} (face-down exiled card owned by {g.playerName o.owner})"
+      else
+        exileLine g o
     | _ => s!"{o.id} {g.nameWithToken o}{faceExtras (g.baseCard o)}"
 
 /-- Current contents of `z`. Hidden zones show only their size (CR 400.2),
@@ -1501,7 +1518,7 @@ def zoneBlock (g : Game) (z : Zone) (viewer : Option PlayerId := none) : String 
       let lines :=
         match z with
         | .battlefield => battlefieldGroupLines g
-        | _ => shown.toList.map (zoneLine g z)
+        | _ => shown.toList.map (fun id => zoneLine g z id viewer)
       title ++ ":\n  " ++ String.intercalate "\n  " lines
 
 end Mtg.Demo.Render

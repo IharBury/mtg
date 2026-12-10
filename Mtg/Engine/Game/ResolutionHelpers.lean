@@ -1001,7 +1001,7 @@ def startClashWithOpponent (g : Game) (actor opp : PlayerId) (cause : EventCause
   | some (firstP, firstCid) =>
     let nm := ((g.findObject? firstCid).map g.name).getD "revealed card"
     let g := g.beginResolutionChoice firstP
-      (.chooseOption (.clashPlacement placementQueue actor actorWon cause))
+      (.chooseOption (.clashPlacement placementQueue #[] actor actorWon cause))
       s!"{g.playerName firstP} may put {nm} on the bottom of their library (CR 701.30a)"
     (g, none)
 

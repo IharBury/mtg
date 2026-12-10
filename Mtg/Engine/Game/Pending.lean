@@ -578,8 +578,10 @@ inductive OptionChoiceKind where
       (chosen : Array (ObjectId × CounterKind)) (cause : EventCause)
   /-- CR 701.30b (`Hoarder's Greed`): choose an opponent to clash with. -/
   | clashOpponent (actor : PlayerId) (opponents : Array PlayerId) (cause : EventCause)
-  /-- CR 701.30a/c (`Hoarder's Greed`): top/bottom placement for each clashing player who revealed a card. -/
+  /-- CR 701.30a/c (`Hoarder's Greed`): top/bottom placement choices in APNAP order,
+  accumulating `chosenBottom` before moving all chosen cards simultaneously. -/
   | clashPlacement (remaining : Array (PlayerId × ObjectId))
+      (chosenBottom : Array (PlayerId × ObjectId))
       (actor : PlayerId) (actorWon : Bool) (cause : EventCause)
   /-- `Muldrotha, the Gravetide`: choose which permanent card type (and Muldrotha instance)
   a multi-type permanent spell cast from graveyard counts as this turn. -/
