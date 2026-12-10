@@ -556,6 +556,15 @@ The first slice of the engine models the two-player game:
   `horsemanship` / `without horsemanship` keyword-predicate matching, face-down
   Morph masking, CR 509.1b–c/h combat requirements and already-blocked
   permanence, Two-Headed Giant joint blocking, and Layers 1a/3/6 interactions
+- Bushido (CR 702.45, *Devoted Retainer*, *Kitsune Blademaster*, *Konda, Lord
+  of Eiganjo*, *Ronin Houndmaster*): cumulative declare-blockers triggered
+  ability (`Bushido N`, including `Bushido 0` and multiple independent instances
+  per CR 702.45b) giving the creature `+N/+N` until end of turn whenever it
+  blocks or becomes blocked (CR 509.3a/c, once per combat even when blocked by
+  multiple creatures), with canonical `ToOracle` round-trip, `bushido` /
+  `without bushido` keyword-predicate matching, face-down Morph masking,
+  CR 603.2d trigger doubling, Two-Headed Giant joint blocking, and
+  Layers 1a/3/6/7b–7d interactions
 - cleanup without priority except the CR 514.3a state-based-action window
 - a console demo with a heuristic opponent or multiplayer interactive play,
   including choosing the starting player (CR 103.1), `autopay` to activate
