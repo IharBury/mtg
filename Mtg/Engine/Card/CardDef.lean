@@ -830,6 +830,9 @@ private def manaSpentPredStaticInterest : ManaSpentPred → StaticManaSpentInter
   | .colorCount _ _ => { anyColorCount := true }
   | .withRider r => { riders := #[r] }
   | .byAnotherPlayer => {}
+  | .manaTypes ts =>
+    let cols := ts.filterMap fun | .colored c => some c | .colorless => none
+    { colors := cols, anyAmount := true }
 
 private def manaSpentFold : AstFold StaticManaSpentInterest := {
   expr := {

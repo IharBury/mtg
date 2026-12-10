@@ -33,21 +33,62 @@ private def latestExileToStackAfter? (g : Game) (id : ObjectId) :
     | _ => pure ()
   return none
 
-/-- Null Summoner: `p` may cast a card it exiled via a `.play (.mayPlayFrom .you .exile .. (linkedExile := true))` static. -/
-def mayCastExiledBySource (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
-  o.zone == .exile &&
+/-- Null Summoner / Maralen, Fae Ascendant / Dawnhand Dissident: return `(PlayPermission, extraCost?)`
+when `p` may cast card `o` exiled by a permanent `src` via a `.play (.mayPlayFrom .. (linkedExile := true))` static. -/
+def exiledBySourcePlaySpec? (g : Game) (p : PlayerId) (o : GameObject) :
+    Option (PlayPermission × Option CostSpec) :=
+  if o.zone != .exile then none
+  else
     match o.exiledBy.bind g.findObject? with
+    | none => none
     | some src =>
-      src.isOnBattlefield && g.controlledBy src p &&
-        (g.staticAbilities src).any fun ab =>
-          ab.anyRule fun cond? r =>
-            cond?.all (fun c => g.evalStaticCondFull src p c) &&
-              match r with
-              | .play (.mayPlayFrom who .exile pred _ true _ _ _ _ _ _ _ _) =>
-                g.matchStaticPlayerFilterFull src p who p &&
-                  g.evalStaticPredFull src p o pred
-              | _ => false
-    | none => false
+      if !src.isOnBattlefield || !g.controlledBy src p then none
+      else
+        (g.staticAbilities src).findSome? fun ab =>
+          match ab with
+          | .ruleModifying cond? rm =>
+            if !cond?.all (fun c => g.evalStaticCondFull src p c) then none
+            else
+              rm.flatten.findSome? fun r =>
+                match r with
+                | .play (.mayPlayFrom who .exile pred landsAllowed true castAnyColorMana freeCast onceEachTurn _ _ _ _ zoneOwner? extraCost? _ _ _ _ _ exiledThisTurnOnly) =>
+                  let turnOk :=
+                    if !exiledThisTurnOnly then true
+                    else
+                      let (lo, hi) := g.turnEventRange g.turnNumber
+                      GameEvent.anyTurnRange g.events g.turnNumber (fun e =>
+                        match e.change with
+                        | .rules (.zone (.moved _ after fromZ .exile _ _ _ _)) =>
+                          fromZ != .exile && after.id == some o.id
+                        | _ => false) lo hi
+                  let onceOk :=
+                    !onceEachTurn || !g.optionalOnceUsedThisTurn src.id
+                  let ownerOk :=
+                    zoneOwner?.all (fun zf => g.matchStaticPlayerFilterFull src p zf o.owner)
+                  if turnOk && onceOk && ownerOk &&
+                      g.matchStaticPlayerFilterFull src p who p &&
+                      g.evalStaticPredFull src p o pred then
+                    some ({ player := p
+                            anyMana := castAnyColorMana
+                            withoutManaCost := freeCast
+                            landsAllowed := landsAllowed
+                            extraCost? := extraCost?
+                            onceSourceId? := if onceEachTurn then some src.id else none }, extraCost?)
+                  else none
+                | _ => none
+          | _ => none
+
+/-- Synthetic `PlayPermission` when `p` may cast `o` via a linked-exile static ability. -/
+def exiledBySourcePlayPermission? (g : Game) (p : PlayerId) (o : GameObject) : Option PlayPermission :=
+  (g.exiledBySourcePlaySpec? p o).map Prod.fst
+
+/-- Extra `CostSpec` required when casting `o` via a linked-exile static ability (e.g. Dawnhand Dissident). -/
+def exiledBySourceExtraCost? (g : Game) (p : PlayerId) (o : GameObject) : Option CostSpec :=
+  (g.exiledBySourcePlaySpec? p o).bind Prod.snd
+
+/-- Null Summoner / Maralen, Fae Ascendant / Dawnhand Dissident: `p` may cast a card it exiled via a `.play (.mayPlayFrom .you .exile .. (linkedExile := true))` static. -/
+def mayCastExiledBySource (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
+  (g.exiledBySourcePlaySpec? p o).isSome
 
 /-- Check subtype and general `Condition` gates on an exile play permission
 (using saved departure permissions once the card leaves exile for the stack). -/

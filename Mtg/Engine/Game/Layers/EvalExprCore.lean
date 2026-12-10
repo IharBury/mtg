@@ -1093,6 +1093,13 @@ private def evalDiffViews (lhs rhs : Array ObjectView) : Array ObjectView :=
       | .evenCount => Int.ofNat out.evenCount
       | .headsCount => Int.ofNat out.headsCount
       | .distinctPlayersAffected => Int.ofNat out.players.size
+      | .powerDiff =>
+        let st := boardState g env
+        let powers : Array Int := out.objects.filterMap fun oid =>
+          (resolveObjectView? st env oid).bind fun v => viewStatWith? ops st v .power
+        if h2 : powers.size ≥ 2 then
+          Int.ofNat (powers[0] - powers[1]).natAbs
+        else 0
   | _ => 0
 
 private def evalObjectStatViews (ops : CharacteristicOps) (st : Game)
@@ -1238,6 +1245,12 @@ private def evalManaSymbols (st : Game) (cols : ColorSet) (views : Array ObjectV
         if fromEv > 0 then fromEv
         else match st.proposedSpell with
           | some prop => if prop.spellId == oid then prop.timesCasualty else 0
+          | none => 0
+      | .conspire =>
+        let fromEv := GameEvent.timesConspire st.events oid
+        if fromEv > 0 then fromEv
+        else match st.proposedSpell with
+          | some prop => if prop.spellId == oid then prop.timesConspire else 0
           | none => 0
       | .modesChosen =>
         match st.stack.find? (·.objectId == oid) with

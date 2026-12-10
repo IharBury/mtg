@@ -156,7 +156,9 @@ def printTokenNounCore (h : PrintOracleHooks) : TokenSpec → String
     else s!"token that's a copy of {refS}, except {String.intercalate ", " modParts}"
 
 def printTokenPluralNounCore (h : PrintOracleHooks) (t : TokenSpec) : String :=
-  (printTokenNounCore h t).replace "token" "tokens"
+  match t with
+  | .copyOf .attachedHost #[] => "tokens that are copies of equipped creature"
+  | _ => (printTokenNounCore h t).replace "token" "tokens"
 
 def printTokenCreatePhraseCore (h : PrintOracleHooks) (t : TokenSpec) (n : Nat) (tapped := false) : String :=
   let tappedS := if tapped then "tapped " else ""
@@ -587,7 +589,9 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
   | .addChosenCreatureType =>
     ([s!"{isVerb} the chosen type in addition to its other types"], [])
   | .modifyTypes tm =>
-    if tm.supertypes.isEmpty && tm.subtypes.isEmpty && tm.types.isEmpty && !tm.removeTypes.isEmpty then
+    if tm.removeAllCreatureTypes && tm.supertypes.isEmpty && tm.subtypes.isEmpty && tm.types.isEmpty then
+      ([s!"{loseVerb} all creature types"], [])
+    else if tm.supertypes.isEmpty && tm.subtypes.isEmpty && tm.types.isEmpty && !tm.removeTypes.isEmpty then
       let remStr := String.intercalate " or " (tm.removeTypes.toList.map CardType.oracleWord)
       let verb := if isPl then "aren't" else "isn't"
       ([s!"{verb} {indefinite remStr} {remStr}"], [])
@@ -714,7 +718,7 @@ def renderContinuousRegularCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
         s!"{capitalizeAscii subj} {isVerb} {indefinite desc} {desc} with base power and toughness {p}/{t} and {haveVerb} {renderKeywordsAndWards ks}, and {loseSubj} all other abilities, card types, and creature types."
       else
         let joined := s!"{String.intercalate ", " clauses.dropLast}, and {clauses.getLastD ""}"
-        if joined.endsWith "\"" then s!"{capitalizeAscii subj} {joined}" else s!"{capitalizeAscii subj} {joined}."
+        if joined.endsWith "\"" || joined.endsWith "." then s!"{capitalizeAscii subj} {joined}" else s!"{capitalizeAscii subj} {joined}."
     else
       match clauses with
       -- "has flying and \"Whenever...\"" (Medic's Kitesail / Reaver Cleaver)
@@ -726,20 +730,20 @@ def renderContinuousRegularCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
           s!"{capitalizeAscii subj} {c0}, {c1}, and {c2}."
         else
           let joined := s!"{c0}, {c1}, and {c2}"
-          if joined.endsWith "\"" then s!"{capitalizeAscii subj} {joined}"
+          if joined.endsWith "\"" || joined.endsWith "." then s!"{capitalizeAscii subj} {joined}"
           else s!"{capitalizeAscii subj} {joined}."
       | [] => ""
       | [a] =>
-        if a.endsWith "\"" then s!"{capitalizeAscii subj} {a}"
+        if a.endsWith "\"" || a.endsWith "." then s!"{capitalizeAscii subj} {a}"
         else s!"{capitalizeAscii subj} {a}."
       | [a, b] =>
         let joined := s!"{a} and {b}"
-        if joined.endsWith "\"" then s!"{capitalizeAscii subj} {joined}"
+        if joined.endsWith "\"" || joined.endsWith "." then s!"{capitalizeAscii subj} {joined}"
         else s!"{capitalizeAscii subj} {joined}."
       | a :: b :: c :: d :: rest =>
         let xs := a :: b :: c :: d :: rest
         let joined := s!"{String.intercalate ", " xs.dropLast}, and {xs.getLast (List.cons_ne_nil _ _)}"
-        if joined.endsWith "\"" then s!"{capitalizeAscii subj} {joined}"
+        if joined.endsWith "\"" || joined.endsWith "." then s!"{capitalizeAscii subj} {joined}"
         else s!"{capitalizeAscii subj} {joined}."
   let body :=
     String.intercalate " " ((if mainBody.isEmpty then [] else [mainBody]) ++ extraSentences)

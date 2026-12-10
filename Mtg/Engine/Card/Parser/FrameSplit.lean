@@ -700,6 +700,7 @@ def splitFaceFrame (lines : List String) : Except String FaceFrame :=
         match detachHandLife base.name base.isVanguard rules with
         | .error e => .error e
         | .ok (handModifier, lifeModifier, rules) =>
+        let (base, rules) := takeExtras base rules
         let base := { base with
           loyalty := loyalty
           defense := defense

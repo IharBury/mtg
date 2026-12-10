@@ -104,6 +104,7 @@ def expandedKeywordTriggers (ks : Array KeywordAbility) : Array TriggeredAbility
   ks.foldl (fun acc k =>
     match k with
     | .simple .exalted | .simple .decayed | .simple .myriad | .simple .undying
+    | .simple (.mechanic .persist)
     | .simple (.mechanic .battleCry) | .simple (.mechanic .melee)
     | .simple (.mechanic .storm) | .simple (.mechanic .increment)
     | .simple (.mechanic .gravestorm) | .simple (.mechanic .evolve)
@@ -437,7 +438,7 @@ def staticFunctionsInZone (zk : ZoneKind) : Nat → StaticAbility → Bool
         | .abilities .. => false
       | .ruleModifying _ rule =>
         rule.flatten.any fun
-          | .play (.mayPlayFrom _ z pred _ _ _ _ _ z2? _ _ _ _ _ _ thisCardOnly _) =>
+          | .play (.mayPlayFrom _ z pred _ _ _ _ _ z2? _ _ _ _ _ _ thisCardOnly _ _ _ _) =>
             (thisCardOnly || pred == .sameAs .this) && (z == zk || z2? == some zk)
           | .play (.spellCantBeCountered none) | .play (.spellCantBeCopied none) =>
             zk == .stack

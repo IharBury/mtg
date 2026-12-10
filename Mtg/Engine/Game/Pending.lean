@@ -135,6 +135,9 @@ inductive SearchDest where
   /-- Reveal found cards; `opponent` chooses `toHandCount` of them to go to searcher's hand
   and the rest are shuffled into `libOwner`'s library (Turtles Forever). -/
   | oppChooseToHand (opponent : PlayerId) (toHandCount : Nat)
+  /-- Reveal found cards; cards with subtype `sub` enter the battlefield under searcher's control,
+  otherwise they go to searcher's hand (Celestial Reunion). -/
+  | handOrBattlefieldIfSubtype (sub : CardSubtype)
 deriving DecidableEq, Inhabited, BEq
 
 /-- True when paying `c` involves any mana payment (including inside `.or` branches). -/
@@ -169,7 +172,7 @@ def isTapPick : CostPick → Bool
 /-- Whether `pick` removes chosen battlefield permanents (sacrifice, return, or battlefield exile). -/
 def isBfSacRemoval : CostPick → Bool
   | .custom (.tapObjects ..) | .custom (.discard ..) | .custom (.removeCounters ..)
-  | .custom (.unattach ..) => false
+  | .custom (.unattach ..) | .custom (.blight ..) => false
   | .custom (.exile _ zones _ _) => zones.zones.contains .battlefield
   | _ => true
 
@@ -226,6 +229,7 @@ def costPickOfItem? : CostItem → Option CostPick
   | item@(.tapObjects (.count _) _)
   | item@(.returnToHand _ (.filter _))
   | item@(.unattach (.count _) _ _)
+  | item@(.blight _)
   | item@(.or _) =>
     some (.custom item)
   | _ => none
@@ -373,6 +377,20 @@ inductive ObjectChoiceAction where
   | chooseAdditionalSacrifice (spellId : ObjectId)
   /-- Choose a creature with power ≥ `minPower` to sacrifice for Casualty N (CR 702.153a). -/
   | chooseCasualtySacrifice (spellId : ObjectId) (minPower : Nat)
+  /-- Choose two untapped creatures sharing a color with `spellId` to tap for Conspire (CR 702.78a). -/
+  | chooseConspireTap (spellId : ObjectId)
+  /-- Choose a creature you control to put `amount` -1 / -1 counters on for Blight N (CR 701.68a). -/
+  | chooseBlightTarget (controller : PlayerId) (amount : Nat) (cause : EventCause)
+      (remainingPlayers : Array PlayerId := #[]) (blightedIds : Array ObjectId := #[])
+  /-- Choose a creature to blight N while paying a spell's additional blight cost (CR 601.2h / 701.68). -/
+  | chooseSpellBlight (spellId : ObjectId) (amount : Nat)
+  /-- Winnowing: choose one creature controlled by each player, then sacrifice unshared others. -/
+  | chooseOnePerPlayerUnshared (chooser : PlayerId) (filter : ObjectPred)
+      (remainingPlayers : Array PlayerId) (chosen : Array (PlayerId × ObjectId)) (cause : EventCause)
+  /-- Sanar: for each controlled color, optionally exile a card of that color from revealed cards. -/
+  | exileOnePerControlledColor (controller : PlayerId) (remainingColors : Array Color)
+      (revealedIds : Array ObjectId) (exiledIds : Array ObjectId)
+      (castPerm : GrantPlayPermSpec) (rest : RestPlacement) (cause : EventCause)
   /-- Choose untapped permanents to tap for Escalate (CR 702.120a, Collective Effort). -/
   | chooseEscalateTap (spellId : ObjectId)
   /-- Choose which attached Equipment to unattach at CR 601.2b before dividing damage (Captain America). -/
@@ -411,6 +429,8 @@ inductive BoolChoiceKind where
   | beginOnBattlefield (ids : Array ObjectId)
   /-- Explore (CR 701.44a): put revealed top card `cardId` into graveyard on accept. -/
   | exploreGraveyard (cardId : ObjectId) (cause? : Option EventCause := none)
+  /-- Gathering Stone: if you didn't put the looked-at card into hand, you may put it into graveyard. -/
+  | optionalGraveyard (cardId : ObjectId) (cause? : Option EventCause := none)
   /-- Opponent pile choice for Riddles in the Dark (CR 800.4h redirects if opponent leaves). -/
   | riddlesChoosePile (controller : PlayerId) (faceUp faceDown : Array ObjectId)
   /-- CR 107.4f Phyrexian mana payment choice during proposal (`accept` = pay 2 life, `decline` = pay `{color}`). -/
@@ -540,6 +560,12 @@ inductive OptionChoiceKind where
   /-- CR 601.2b / 701.4 (Hulk's Thunderclap, Hyperion's Atomic Vision): announce whether to pay
   an optional behold additional cost. -/
   | optionalBehold (quality : CardSubtype)
+  /-- CR 601.2b / 701.68 (Pyrrhic Strike, Burning Curiosity, Cinder Strike, Requiting Hex):
+  announce whether to pay an optional blight additional cost. -/
+  | optionalBlight (amount : Nat)
+  /-- CR 601.2b / 701.4 (Celestial Reunion): announce whether to choose a creature type and
+  behold `count` creatures of that type as an additional cost. -/
+  | optionalChooseTypeBehold (count : Nat)
   /-- CR 702.94a (Molecule Man): choose whether to reveal a drawn card for its miracle trigger. -/
   | miracleReveal (cardId : ObjectId) (cost : CostSpec)
   /-- CR 702.42a (Savage Beating): announce whether to pay a modal spell's entwine cost. -/

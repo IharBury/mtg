@@ -171,6 +171,11 @@ namespace Game
       g := g.logMsg s!"{exclName} is excluded"
     if !remaining.isEmpty && g.stillInGame controller then
       g := offerResolutionCastOrPlay g env { ctx with controller } (remaining.filterMap g.findObject?) castPerm cause
+  | .deliverChosenObjects =>
+    let liveIds := ids.filter fun id => (g.findObject? id).isSome
+    let (g2, st') := deliverStepOutcomeOverride g stack
+      { objects := liveIds, movedCount := liveIds.size, succeeded := !liveIds.isEmpty }
+    g := g2; stack := st'
   | .splitPilesChoose splitter pileChooser looked chosenDest otherDest cause =>
     let pile1 := ids.filter fun id => (g.findObject? id).isSome
     let pile2 := looked.filter fun id => !pile1.contains id && (g.findObject? id).isSome
@@ -439,7 +444,7 @@ namespace Game
   match action with
   | .putLookedAndRest .. | .splitPilesChoose .. | .revealObjects ..
   | .exileRevealedHand .. | .extrapolateReveal .. | .sequentialPickStep ..
-  | .excludeOneThenCast .. =>
+  | .excludeOneThenCast .. | .deliverChosenObjects =>
     stepInterpContObjectsRevealPile g ctx queue pc stack action chosen?
   | _ =>
     stepInterpContObjectsBoardStack g ctx queue pc stack action chosen?

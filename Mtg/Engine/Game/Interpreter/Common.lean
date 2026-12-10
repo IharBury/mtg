@@ -241,6 +241,29 @@ def buildLegalTargetSlots (g : Game) (controller : PlayerId) (spec : TargetSpec)
         slotsOut := slotsOut.modify (si + 1) (·.push t)
       else
         illegals := illegals.push t
+  if !spec.constraintPosGroups.isEmpty then
+    let hasLiveOrLki : Target → Bool
+      | .player _ => true
+      | .permanent oid | .card oid =>
+        (g.findObject? oid).isSome || (GameEvent.lastKnownBefore? g.events oid).isSome
+    let allPairs : Array (Nat × Target) :=
+      targets.mapIdx fun i t => (posIndices[i]?.getD i, t)
+    let mut badSlots : Array Nat := #[]
+    for (gc, grp) in spec.constraintPosGroups do
+      let allInGrp :=
+        (if !spec.isMultiSlot then targets
+         else allPairs.filterMap fun (s, t) => if grp.contains s then some t else none).filter hasLiveOrLki
+      if !allInGrp.isEmpty && !g.satisfiesGroupConstraint controller sourceId gc allInGrp (useLki := true) then
+        for pos in grp do
+          let si := if !spec.isMultiSlot then 0 else spec.slotIndexOfPos pos
+          if !badSlots.contains si then
+            badSlots := badSlots.push si
+    for si in badSlots do
+      if hsi : si < slotsOut.size then
+        for t in slotsOut[si]'hsi do
+          if !illegals.contains t then
+            illegals := illegals.push t
+        slotsOut := slotsOut.set si #[] hsi
   return (slotsOut, illegals)
 
 /-! ### Evaluation Helpers for `InterpCtx` -/

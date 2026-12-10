@@ -138,8 +138,13 @@ inductive CostItem where
   /-- Put this card or card(s) from `zones` on the top or bottom of a library (CR 401). -/
   | putOnLibrary (count : CostCountSpec) (zones : ZoneSetSpec) (what : SelfOrFilter)
       (pos : LibraryPosition := .bottom)
-  /-- Behold a permanent/card of `subtype` (CR 701.4). -/
-  | behold (subtype : CardSubtype)
+  /-- Behold permanent(s)/card(s) of `subtype` (CR 701.4). When `exileBeheld := true`,
+  exile the beheld object(s) and link them to this spell/permanent. -/
+  | behold (subtype : CardSubtype) (count : Nat := 1) (exileBeheld : Bool := false)
+  /-- Choose a creature type and behold `count` permanent(s)/card(s) of that type (CR 701.4, e.g. Celestial Reunion). -/
+  | chooseTypeAndBehold (count : Nat := 2) (creaturesOnly : Bool := true)
+  /-- Blight `count`: put `count` `-1 / -1` counters on a creature you control (CR 701.68). -/
+  | blight (count : ValueExpr)
   /-- Reveal card(s) matching `filter` from your hand (CR 701.20, e.g. Snarl reveal lands). -/
   | reveal (count : CostCountSpec) (filter : ObjectPred)
   /-- Waterbend `{amount}` (CR 701.67). -/
@@ -196,7 +201,8 @@ def costKind? : CostItem → Option CostKind
   | .putCounters _ _ _ => some .putCounters
   | .returnToHand _ _ => some .returnToHand
   | .putOnLibrary _ _ _ _ => some .putOnLibrary
-  | .behold _ => some .behold
+  | .behold _ _ _ | .chooseTypeAndBehold _ _ => some .behold
+  | .blight _ => some .blight
   | .reveal _ _ => some .reveal
   | .waterbend _ => some .waterbend
   | .havePlayerDraw _ _ => none

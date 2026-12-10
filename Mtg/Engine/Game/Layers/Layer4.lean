@@ -109,7 +109,7 @@ def hasActiveBasicLandSetEffect (g : Game) (ls? : Option LayerSummary := none) :
     ls.hasBasicLandSet &&
       g.activeEffects.any fun (_, s) =>
         match s with
-        | .layered _ (.types .set _ subs _ _ remSubs _) d =>
+        | .layered _ (.types .set _ subs _ _ remSubs _ _) d =>
           let landSubs := subs.filter (fun sub => sub.kind == .land && !remSubs.contains sub)
           g.durationActive d && !landSubs.isEmpty && landSubs.all CardSubtype.isBasicLandType
         | .layered _ (.abilities add _) d =>
@@ -421,7 +421,7 @@ def evalLayer4Full (g : Game) (o : GameObject) (ls? : Option LayerSummary := non
             ls.hasBasicLandSet &&
               g.activeEffects.any fun (eid, s) =>
                 match s with
-                | .layered sc (.types .set _ subs _ _ remSubs _) d =>
+                | .layered sc (.types .set _ subs _ _ remSubs _ _) d =>
                   let landSubs := subs.filter (fun sub => sub.kind == .land && !remSubs.contains sub)
                   g.durationActive d && g.effectPhasingAllows src eid sc d &&
                     !landSubs.isEmpty && landSubs.all CardSubtype.isBasicLandType &&
@@ -530,13 +530,14 @@ def evalLayer4Full (g : Game) (o : GameObject) (ls? : Option LayerSummary := non
         for h : pos in [0:g.activeEffects.size] do
           let (eid, s) := g.activeEffects[pos]'h.upper
           match s with
-          | .layered sc (.types mode ts subs sups remTs remSubs remSups) d =>
+          | .layered sc (.types mode ts subs sups remTs remSubs remSups remAllCr) d =>
             if g.durationActive d && g.effectPhasingAllows o eid sc d then
               pending := pending.push (.eff eid pos, {
                 idx := pending.size, ts := (0, 0), scope := .effScope sc
                 mod := {
                   mode := mode, types := ts, subtypes := subs, supertypes := sups
                   removeTypes := remTs, removeSubtypes := remSubs, removeSupertypes := remSups
+                  removeAllCreatureTypes := remAllCr
                 }
               })
           | _ => pure ()
@@ -758,8 +759,9 @@ def hasSubtype (g : Game) (o : GameObject) (s : CardSubtype) : Bool :=
     else
       let modChangesSubs (mod : ContinuousModification) : Bool :=
         mod.flatten.any fun
-          | .addAllCreatureTypes => true
-          | .modifyTypes tm => !tm.subtypes.isEmpty || !tm.removeSubtypes.isEmpty
+          | .addAllCreatureTypes | .addChosenCreatureType => true
+          | .modifyTypes tm =>
+            !tm.subtypes.isEmpty || !tm.removeSubtypes.isEmpty || tm.removeAllCreatureTypes
           | _ => false
       if bc.subtypes.isEmpty && !bc.hasSimpleKeyword .changeling &&
           !(ls.hasType && g.activeEffects.any (fun (_, sp) =>

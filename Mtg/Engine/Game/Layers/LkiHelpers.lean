@@ -176,27 +176,41 @@ def valExprReadsPT (v : ValueExpr) : Bool :=
 def condReadsPT (c : Condition) : Bool :=
   readsPTFold.foldCondition false c
 
+private def departedLinkedExilesAux (g : Game) (sid : ObjectId) : Nat → Array ObjectId × Array ObjectId
+  | 0 => (#[], #[])
+  | fuel + 1 =>
+    g.events.foldl (fun (lte, le) ev =>
+      match ev.change with
+      | .rules (.zone (.moved before after fromZone toZone ..)) =>
+        if after.id == some sid then
+          -- Mirror `ZoneReducers.materializeMovedObject`: a spell's `leaveTriggerExile`
+          -- (e.g. behold-and-exile cast costs on the ECL Champion cycle, CR 607.2a)
+          -- transfers from `.stack` onto the permanent entering `.battlefield`.
+          if fromZone == .stack && toZone == .battlefield then
+            match before.id with
+            | some bid => ((departedLinkedExilesAux g bid fuel).1, #[])
+            | none => (#[], #[])
+          else (#[], #[])
+        else (lte, le)
+      | .rules (.zone (.created after _)) =>
+        if after.id == some sid then (#[], #[]) else (lte, le)
+      | .engine (.materializeObject obj _ _) =>
+        if obj.id == sid then (obj.leaveTriggerExile, obj.linkedExile) else (lte, le)
+      | .engine (.object id oc) =>
+        if id != sid then (lte, le)
+        else
+          match oc with
+          | .leaveTriggerExile v => (v, le)
+          | .pushLeaveTriggerExile x => (lte.push x, le)
+          | .linkedExile v => (lte, v)
+          | .pushLinkedExile x => (lte, le.push x)
+          | _ => (lte, le)
+      | _ => (lte, le)) (#[], #[])
+
 /-- Reconstruct `(leaveTriggerExile, linkedExile)` recorded on departed source
 `sid` from `g.events` (CR 607.2a). -/
 def departedLinkedExiles (g : Game) (sid : ObjectId) : Array ObjectId × Array ObjectId :=
-  g.events.foldl (fun (lte, le) ev =>
-    match ev.change with
-    | .rules (.zone (.moved _ after ..)) =>
-      if after.id == some sid then (#[], #[]) else (lte, le)
-    | .rules (.zone (.created after _)) =>
-      if after.id == some sid then (#[], #[]) else (lte, le)
-    | .engine (.materializeObject obj _ _) =>
-      if obj.id == sid then (obj.leaveTriggerExile, obj.linkedExile) else (lte, le)
-    | .engine (.object id oc) =>
-      if id != sid then (lte, le)
-      else
-        match oc with
-        | .leaveTriggerExile v => (v, le)
-        | .pushLeaveTriggerExile x => (lte.push x, le)
-        | .linkedExile v => (lte, v)
-        | .pushLinkedExile x => (lte, le.push x)
-        | _ => (lte, le)
-    | _ => (lte, le)) (#[], #[])
+  departedLinkedExilesAux g sid 2
 
 /-- Linked-exile object ids (`leaveTriggerExile ++ linkedExile`) of `sid`,
 consulting `g.events` LKI when `sid` has already left its zone (CR 607.2a). -/
@@ -373,14 +387,21 @@ def departedOrPhasedOutAttachments? (g : Game) (hostId : ObjectId) : Option (Arr
     | _ => pure ()
   return phasedOutFallback?
 
-/-- Mana value of `o` (CR 202.3 / 613.1a / 708.2a). `{X}` is the chosen value
-while the object is on the stack (or when `includeLkiX` requests LKI spell MV)
-and 0 otherwise (rulings 178 / 185 / 186). -/
+/-- Mana value of `o` (CR 202.3 / 613.1a / 708.2a / 712.8e). `{X}` is the chosen
+value while the object is on the stack (or when `includeLkiX` requests LKI spell MV)
+and 0 otherwise (rulings 178 / 185 / 186). A transforming (nonmodal) double-faced
+permanent with its back face up uses the mana cost of its front face (CR 712.8e,
+ECL ruling 4187). -/
 def objectManaValue (g : Game) (o : GameObject) (includeLkiX : Bool := false) : Nat :=
   if o.status.faceDown && (o.zone == .battlefield || o.zone == .stack) then 0
   else
     let cv := g.copiableValues o
-    let mc := cv.manaCost
+    let mc :=
+      if cv.manaCost.symbols.isEmpty && !cv.isLand &&
+          (o.status.transformed ||
+            (o.printed.isToken && cv.otherFace.any (fun f => !f.manaCost.symbols.isEmpty))) then
+        (cv.otherFace.map (·.manaCost)).getD cv.manaCost
+      else cv.manaCost
     let splitExtra :=
       if o.zone != .stack then (cv.splitFace.map (·.manaCost.manaValue)).getD 0
       else 0

@@ -580,7 +580,7 @@ private def exCardDef : CardDef := { name := "P58i2 ExCard", types := #[.sorcery
       u1 .shield 1 (cause := some testCause)
   let gCtrOp1 :=
     gCtrOp0.applyUnified p0
-      { body := .permanent (.modifyCounters (.remove none .anyNumber) .this) } #[]
+      { body := .permanent (.modifyCounters (.remove none .anyNumber true) .this) } #[]
       (sourceId := some u1)
   let ctrOpOk :=
     (gCtrOp1.object! u1).status.plusOnePlusOne == 0 &&

@@ -275,7 +275,7 @@ section Phase28Item4EventAlignment
   -- Unified `.permanent (.modifyCounters (.remove none .anyNumber) .attachedHost)` removes all counters from `p0BearId` via LKI:
   let gTrigRemCntHost :=
     gAuraDeparted.applyAbilityEffect p0
-      { body := .permanent (.modifyCounters (.remove none .anyNumber) .attachedHost) }
+      { body := .permanent (.modifyCounters (.remove none .anyNumber true) .attachedHost) }
       #[] (some auraId)
   let auraHostLkiFallbacksOk :=
     attachedHostLkiOk &&

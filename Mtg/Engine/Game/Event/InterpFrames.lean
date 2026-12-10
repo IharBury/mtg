@@ -401,6 +401,8 @@ inductive InterpObjectsAction where
   /-- Plargg and Nassari: opponent chose 1 exiled card to exclude; offer casting from the rest. -/
   | excludeOneThenCast (controller : PlayerId) (allExiled : Array ObjectId)
       (castPerm : GrantPlayPermSpec) (cause : EventCause)
+  /-- Deliver non-targeted chosen objects directly as `StepOutcome.objects` (Spry and Mighty, End-Blaze Epiphany). -/
+  | deliverChosenObjects
 deriving Inhabited, BEq
 
 /-- APNAP simultaneous multi-player choice mode for `InterpCont.collectPlayersChoice` (CR 101.4). -/

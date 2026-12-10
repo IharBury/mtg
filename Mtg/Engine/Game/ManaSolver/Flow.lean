@@ -628,7 +628,7 @@ def canCastMorphFaceDownWith (g : Game) (p : PlayerId) (o : GameObject)
           pm.isCleanAlt &&
             (pm.ignoreTiming || g.timingAllowsCast p morphSpellFace (card? := some o))
       let nullPerm : Option PlayPermission :=
-        if g.mayCastExiledBySource p o then some { player := p, anyMana := true } else none
+        g.exiledBySourcePlayPermission? p o
       cleanPerms.any (fun pm => canPay morphObj (some pm)) ||
         ((perms.isEmpty || g.mayCastExiledBySource p o) &&
           g.timingAllowsCast p morphSpellFace (card? := some o) && canPay morphObj nullPerm)

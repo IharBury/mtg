@@ -155,6 +155,7 @@ inductive CastCountKind where
   | modesChosen
   | storm
   | casualty
+  | conspire
 deriving DecidableEq, Inhabited, BEq
 
 /-- Post-replacement numeric outcome read from a bound step (`ValueExpr.stepMetric`, CR 614.6). -/
@@ -173,6 +174,7 @@ inductive StepMetric where
   | evenCount
   | distinctPlayersAffected
   | headsCount
+  | powerDiff
 deriving DecidableEq, Inhabited, BEq
 
 /-- Named player role carried by a triggering event (`PlayerExpr.triggerPlayer`). -/
@@ -279,6 +281,12 @@ inductive MechanicKeyword where
   | fuse
   /-- CR 702.136: This permanent enters with your choice of a +1/+1 counter or haste. -/
   | riot
+  /-- CR 702.79: When this permanent is put into a graveyard from the battlefield, if it had no `-1 / -1` counters on it, return it to the battlefield under its owner's control with a `-1 / -1` counter on it. -/
+  | persist
+  /-- CR 702.80: This deals damage to creatures in the form of `-1 / -1` counters. -/
+  | wither
+  /-- CR 702.78: As an additional cost to cast this spell, you may tap two untapped creatures you control that each share a color with it. When you do, copy it. -/
+  | conspire
 deriving DecidableEq, Inhabited, BEq
 
 namespace MechanicKeyword
@@ -302,10 +310,14 @@ def oracleName : MechanicKeyword → String
   | .retrace => "retrace"
   | .fuse => "fuse"
   | .riot => "riot"
+  | .persist => "persist"
+  | .wither => "wither"
+  | .conspire => "conspire"
 
 def all : List MechanicKeyword := [
   .battleCry, .melee, .rebound, .undaunted, .partner, .delve, .storm, .evolve,
-  .infect, .spree, .increment, .paradigm, .skulk, .devoid, .gravestorm, .retrace, .fuse, .riot
+  .infect, .spree, .increment, .paradigm, .skulk, .devoid, .gravestorm, .retrace, .fuse, .riot,
+  .persist, .wither, .conspire
 ]
 
 def ofName? : String → Option MechanicKeyword
@@ -327,10 +339,13 @@ def ofName? : String → Option MechanicKeyword
   | "retrace" => some .retrace
   | "fuse" => some .fuse
   | "riot" => some .riot
+  | "persist" => some .persist
+  | "wither" => some .wither
+  | "conspire" => some .conspire
   | _ => none
 
 def isCumulative : MechanicKeyword → Bool
-  | .battleCry | .melee | .undaunted | .storm | .evolve | .increment | .gravestorm | .riot => true
+  | .battleCry | .melee | .undaunted | .storm | .evolve | .increment | .gravestorm | .riot | .conspire => true
   | _ => false
 
 def displayOffset : MechanicKeyword → Nat
@@ -352,6 +367,9 @@ def displayOffset : MechanicKeyword → Nat
   | .retrace => 15
   | .fuse => 16
   | .riot => 17
+  | .persist => 18
+  | .wither => 19
+  | .conspire => 20
 
 instance : ToString MechanicKeyword := ⟨oracleName⟩
 
@@ -814,6 +832,8 @@ inductive ManaSpentPred where
   | colorCount (op : CmpOp) (n : Nat)
   | withRider (rider : SpellRiderSpec)
   | byAnotherPlayer
+  /-- Total mana spent to cast this spell includes at least the multiset `types` (e.g. `{W}{W}` = `#[.colored .white, .colored .white]`). -/
+  | manaTypes (types : Array ManaType)
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 /-- Predicate over a spell's CR 400.7d cast history (`Condition.castPred`). -/

@@ -76,6 +76,9 @@ def matchesProtectionQuality (g : Game) (holder src : GameObject) (q : Protectio
         let cols := g.colors src
         Color.all.any fun c => !pl.commanderColorIdentity.contains c && cols.contains c
   | .colorless => (g.colors src).isColorless
+  | .opponents =>
+    let srcCtrl := (g.controllerOf src).getD src.owner
+    srcCtrl != youP && !g.areTeammates youP srcCtrl
 
 /-- Protection from the source's colors, card type, subtype, quality, or everything
 (CR 702.16 / 613.1c–f). -/
@@ -152,6 +155,10 @@ def matchesQualityFilter (g : Game) (holder src : GameObject) (q : QualityFilter
   | .subtype s => g.matchesProtectionQuality holder src (.subtype s) (youOverride? := some youP)
   | .objectPred pred => g.evalStaticPredFull holder youP src pred
   | .multicolored => (g.colors src).isMulticolored
+  | .eachOfItsColors =>
+    let holderCols := g.colors holder
+    let srcCols := g.colors src
+    Color.all.any fun c => holderCols.contains c && srcCols.contains c
 
 /-- Whether permanent `o` has unconditional hexproof or hexproof from `src?`
 (CR 702.11b,d / 613.1c–f). -/

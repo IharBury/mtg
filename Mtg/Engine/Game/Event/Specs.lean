@@ -30,6 +30,7 @@ inductive ObjectChange where
   | exiledBy (v : Option ObjectId)
   | chosenX (v : Option Nat)
   | chosenName (v : Option String)
+  | chosenCreatureType (v : Option CardSubtype)
   | spellCopyEnterMods (v : Option EnterMods)
   | bestowed (v : Bool)
 deriving Inhabited, BEq
@@ -75,6 +76,17 @@ inductive ProposalChange where
   | casualtyAnnounced (v : Bool)
   | casualtyPendingIdx (n : Nat)
   | casualtySacrificeIds (ids : Array ObjectId)
+  | timesConspire (n : Nat)
+  | conspireAnnounced (v : Bool)
+  | conspirePendingIdx (n : Nat)
+  | conspireTapIds (ids : Array ObjectId)
+  | needsBlight (n : Nat)
+  | optionalBlightAnnounced (v : Bool)
+  | needsBeholdCount (n : Nat)
+  | needsBeholdExile (v : Bool)
+  | needsBeholdChosen (ids : Array ObjectId)
+  | needsChooseTypeBehold (n : Nat)
+  | optionalChooseTypeBeholdAnnounced (v : Bool)
   | giftTo (v : Option PlayerId)
   | giftAnnounced (v : Bool)
   | teamworkPaid (v : Bool)
@@ -173,6 +185,8 @@ inductive ReplacementKind where
   /-- CR 616.1e / 614.1a: Exiles `object` instead of putting it into a graveyard (optionally queueing a reflexive Wolf trigger or putting a `withCounter?` counter on the exiled card). -/
   | exileInsteadOfGraveyard (object : Option ObjectId) (createsWolf : Bool := false)
       (withCounter? : Option CounterKind := none)
+  /-- CR 616.1e / 614.1a: Exiles spell `object` as it resolves instead of putting it into its owner's graveyard (Goliath Daydreamer; does not apply if countered). -/
+  | exileSpellOnResolve (object : ObjectId) (withCounter? : Option CounterKind := none)
   /-- CR 616.1e / 122.1c: Removes a shield counter from `object` instead of destroying it. -/
   | shieldCounterDestroy (object : ObjectId)
   /-- CR 616.1e / 121.2: Replaces a card draw by `player` with `factor` card draws. -/
@@ -443,7 +457,8 @@ inductive LayerEffect where
       (subtypes : Array CardSubtype) (supertypes : Array Supertype)
       (removeTypes : Array CardType := #[])
       (removeSubtypes : Array CardSubtype := #[])
-      (removeSupertypes : Array Supertype := #[])                      -- Layer 4 (CR 613.1d)
+      (removeSupertypes : Array Supertype := #[])
+      (removeAllCreatureTypes : Bool := false)                         -- Layer 4 (CR 613.1d)
   | colors (mode : SetOrAdd) (colors : ColorSet)
       (removeColors : ColorSet := ColorSet.empty)                      -- Layer 5 (CR 613.1e)
   | abilities (add : AbilitySet) (remove : AbilityRemoval)             -- Layer 6 (CR 613.1f)
@@ -494,6 +509,8 @@ inductive PlayerRule where
   | damageReducesLifeToAtLeastOne
   /-- Spells matching `pred` (evaluated with this player as controller) can't be countered (Veil of Summer, CR 101.2 / 701.6a). -/
   | spellsCantBeCountered (pred : ObjectPred := .anyObject)
+  /-- This player can't draw cards (Mornsong Aria, CR 101.2 / 121). -/
+  | cantDrawCards
 deriving Inhabited, BEq
 
 /-- Continuous rule or restriction effect affecting game rules or objects (CR 611.2c / 613.11). -/
@@ -847,6 +864,9 @@ inductive AdditionalCostChoice where
   | squad (times : Nat)
   | replicate (times : Nat)
   | casualty (times : Nat)
+  | conspire (times : Nat)
+  | blight (amount : Nat)
+  | chooseTypeAndBehold (sub : CardSubtype) (chosen : Array ObjectId)
   | morph
   | gift (recipient : PlayerId)
   | teamwork (tapped : Array ObjectId)

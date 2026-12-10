@@ -453,6 +453,20 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
               queueTriggerAb post post caster castObj casAb casAb.pattern
                 (w := waiting) (fs := firedSources)
             waiting := w; firedSources := fs
+        -- Conspire (CR 702.78a–b): each paid conspire instance triggers separately.
+        let conspCount := GameEvent.timesConspire post.events castObj.id
+        if conspCount > 0 && !GameEvent.isUncastStackCopy post.events castObj.id then
+          let conspAb : TriggeredAbility := {
+            word := .when
+            pattern := .castSpell .you (.sameAs .this)
+            activeZones := #[.stack]
+            effect := { body := .stack (.copyStackObject .this (.const 1) true) }
+          }
+          for _ in [0:conspCount] do
+            let (w, fs) :=
+              queueTriggerAb post post caster castObj conspAb conspAb.pattern
+                (w := waiting) (fs := firedSources)
+            waiting := w; firedSources := fs
         -- Granted spell-keyword cast triggers (e.g. Hugh granting replicate {2}{U}, Prismari granting storm)
         for kw in grantedKws do
           for ab in (KeywordAbility.expand kw).triggeredAbilities do

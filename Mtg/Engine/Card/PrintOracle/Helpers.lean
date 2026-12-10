@@ -82,6 +82,7 @@ def printAsEntersChoicePhrase : AsEntersChoiceKind → String
   | .color => "a color"
   | .colorExcept excl => s!"a color other than {excl.englishName}"
   | .creatureType => "a creature type"
+  | .creatureTypeOf allowed => orJoin (allowed.toList.map CardSubtype.englishName)
   | .cardType allowed =>
     if allowed.isEmpty then "a card type"
     else orJoin (allowed.toList.map CardType.oracleWord)
@@ -162,6 +163,12 @@ partial def printObjRef (ctx : PrintCtx) (targets : TargetSpec) (o : ObjectExpr)
       let pS := toOracleStr pred { ctx with capitalize := false }
       if pS.endsWith " card" then s!"{pS} in {gyS}"
       else s!"{pS} card in {gyS}"
+  | o@(.inZones { zones := #[.battlefield], owner := .any } _) =>
+    let raw := toOracleStr o { ctx with capitalize := false }
+    if !anaphor0.isEmpty && (raw.contains "target player" || raw.contains "target opponent") then
+      let pl := toOracleStr o { ctx with plural := true, capitalize := false }
+      pl.replace "target player" "that player" |>.replace "target opponent" "that opponent"
+    else raw
   | o => toOracleStr o { ctx with capitalize := false }
 
 def printEachObj (ctx : PrintCtx) (targets : TargetSpec) (o : ObjectExpr)
@@ -547,6 +554,25 @@ def printPutChoicePhrase (ctx : PrintCtx) (targets : TargetSpec) (objs : ObjectE
             | none => ""
           s!"{whoS} {verb} {cntS} {baseS} they control{extS}{sfx}"
         else s!"exile {printPutChoicePhrase ctx targets objs ch subj anaphor0}{sfx}"
+      | .player w, .inZones { zones := #[.hand], owner := .ofPlayer w2 } pred =>
+        if w == w2 && ch.filter?.isNone && !ch.atRandom && !ch.revealFirst && !ch.invertSelection && ch.onePerType.isEmpty then
+          let whoS := printPlayerRef ctx targets w anaphor0
+          let verb := if w == .you then "exile" else "exiles"
+          let poss := if w == .you then "your" else "their"
+          let cntS :=
+            match ch.count with
+            | .exact (.const n) =>
+              if pred == ObjectPred.anyObject then cardPhrase n.toNat
+              else
+                let noun := toOracleStr pred { ctx with plural := n != 1, capitalize := false }
+                let nounCard := if noun.endsWith " card" || noun.endsWith " cards" then noun else s!"{noun} {if n == 1 then "card" else "cards"}"
+                if n == 1 then s!"{indefinite nounCard} {nounCard}" else s!"{englishNumber n.toNat} {nounCard}"
+            | _ =>
+              let cS := printExprCount ctx ch.count
+              if pred == ObjectPred.anyObject then s!"{cS} cards"
+              else s!"{cS} {toOracleStr pred { ctx with plural := true, capitalize := false }} cards"
+          s!"{whoS} {verb} {cntS} from {poss} hand{sfx}"
+        else s!"exile {printPutChoicePhrase ctx targets objs ch subj anaphor0}{sfx}"
       | _, _ => s!"exile {printPutChoicePhrase ctx targets objs ch subj anaphor0}{sfx}"
   | none => s!"exile {subj}{sfx}"
 
@@ -840,7 +866,7 @@ def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectL
         | some 1 =>
           s!"{indefinite pS} {pS} card"
         | some n => s!"{englishNumber n} {pS} cards"
-        | none => s!"{printVal ctx cnt} {pS} cards"
+        | none => s!"X {pS} cards, where X is {printVal ctx cnt}"
       if w == .eachPlayer then
         let v3 := if ex then "exiles" else "reveals"
         s!"each player {v3} cards from the top of their library until they {verb} {cntS}"
@@ -950,12 +976,19 @@ def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectL
         if ch == .opponents then "An opponent"
         else capitalizeAscii (printPlayerRef ctx targets ch)
       s!"{chS} chooses a card exiled this way. {capitalizeAscii (printGrantPlayPerm ctx targets "the other cards exiled this way" castPerm)}"
+    | .exileOnePerControlledColor castPerm =>
+      s!"for each of those colors, you may exile a card of that color from among the revealed cards. {capitalizeAscii (printGrantPlayPerm ctx targets "the exiled cards" castPerm)}"
     | .distributeEachOpponent dest mods =>
       s!"put one of those cards {printDestZone ctx targets dest} for each opponent{printMoveSuffix ctx targets mods}"
     | .moveAll dest mods filter =>
       match spec.source, dest with
       | .allButBottom _, .exile =>
         if spec.rest == .leaveInPlace && mods == {} && filter == .anyObject then ""
+        else s!"put all of them {printDestZone ctx targets dest}{printMoveSuffix ctx targets mods}"
+      | .exileUntilTotalMv _ _, .exile =>
+        if spec.rest == .leaveInPlace && filter == .anyObject then
+          let sfx := printMoveSuffix ctx targets mods
+          if sfx.startsWith ". " then (sfx.drop 2).copy else sfx
         else s!"put all of them {printDestZone ctx targets dest}{printMoveSuffix ctx targets mods}"
       | _, _ =>
         if filter == .anyObject then
@@ -973,6 +1006,7 @@ def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectL
     | .bottomAnyOrder => "put the rest on the bottom of your library in any order"
     | .hand => "put the rest into your hand"
     | .graveyard => "put the rest into your graveyard"
+    | .optionalGraveyard => "if you don't put the card into your hand, you may put it into your graveyard"
     | .exile => "exile the rest"
     | .shuffleIntoLibrary => "shuffle the rest into your library"
   let combined :=
@@ -1093,7 +1127,16 @@ def printSearchLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : SearchLib
     let exObj := if isSingle then "that card" else "those cards"
     applyCap ctx s!"{whoPfx} {zonesS} for {cntS} {filterAndCard}{gcS}{revS} exile {exObj}{shufS}{untapS}"
   else
-    applyCap ctx s!"{whoPfx} {zonesS} for {cntS} {filterAndCard}{gcS}{revS} put {pronWord} {destS}{sfx}{altS}{secondS}{shufS}{untapS}"
+    let condDestS := match spec.conditionalDest? with
+      | some (cond, pred, d2, m2) =>
+        let cS := toOracleStr cond { ctx with capitalize := false }
+        let pS := if pred == ObjectPred.hasSubtype .chosenOnSource then "the chosen type"
+          else toOracleStr pred { ctx with capitalize := false }
+        let d2S := printDestZone ctx targets d2
+        let sfx2 := printMoveSuffix ctx targets m2
+        s!". If {cS} and the revealed card is {pS}, put that card {d2S}{sfx2} instead of putting it {destS}"
+      | none => ""
+    applyCap ctx s!"{whoPfx} {zonesS} for {cntS} {filterAndCard}{gcS}{revS} put {pronWord} {destS}{sfx}{altS}{secondS}{shufS}{untapS}{condDestS}"
 
 def printDividedAmong (maxTargets : Nat) : String :=
   if maxTargets == 3 then "one, two, or three targets"
@@ -1169,6 +1212,8 @@ def ModalSpec.modalHeader (ctx : PrintCtx := { capitalize := true }) (ms : Modal
               s!"choose one. If {toOracleStr cond { ctx with capitalize := false }}, choose one or more instead —"
             else
               s!"choose one. If {toOracleStr cond { ctx with capitalize := false }}, you may choose two instead —"
+          | .const 2, .const 2 =>
+            s!"choose one. If {toOracleStr cond { ctx with capitalize := false }}, choose both instead —"
           | _, .const 2 =>
             s!"choose one. If {toOracleStr cond { ctx with capitalize := false }}, you may choose two instead —"
           | _, _ => modalHeaderFallback ctx ms

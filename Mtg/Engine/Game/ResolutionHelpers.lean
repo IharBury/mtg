@@ -795,6 +795,27 @@ def transformPermanent (g : Game) (controller : PlayerId) (sourceId : Option Obj
     else if o.status.faceDown then
       g.logMsg s!"{g.name o} can't transform while face down (CR 712.12a)"
     else
+      -- CR 701.28f: If an activated or triggered ability would cause its own source permanent
+      -- to transform, and that permanent has already transformed since the ability was put on
+      -- the stack, the ability doesn't cause it to transform again.
+      let alreadyTransformedSinceStacked : Bool :=
+        match g.resolvingAbility.bind g.findObject? with
+        | some abObj =>
+          if abObj.sourceId == some o.id then
+            match abObj.entryEventIdx with
+            | some evIdx => Id.run do
+              for h : i in [evIdx:g.events.size] do
+                match (g.events[i]'h.upper).change with
+                | .rules (.permanent (.transformed eo _)) =>
+                  if eo.id == some o.id then return true
+                | _ => pure ()
+              return false
+            | none => false
+          else false
+        | none => false
+      if alreadyTransformedSinceStacked then
+        g.logMsg s!"{g.name o} already transformed since this ability was put on the stack (CR 701.28f)"
+      else
       match (g.baseCard o).otherFace with
       | none => g.logMsg s!"{g.name o} has no other face"
       | some face =>

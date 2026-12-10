@@ -206,7 +206,7 @@ private structure GyCastPermCheck where
     if sneakCost.isSome &&
         origPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue) &&
         g.mayCastExiledBySource p card then
-      some { player := p, anyMana := true }
+      g.exiledBySourcePlayPermission? p card
     else origPerm
   let morphPermOk :=
     allPerms.isEmpty || !cleanPerms.isEmpty || g.mayCastExiledBySource p card
@@ -341,7 +341,9 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
       let checkLibObj := if asAdventure || asBackFace || isSplitCast then { evalCard with printed := rawFace } else evalCard
       g.staticPlayFromZoneGrants? p checkLibObj .library
     else none
-  let staticGyOnceSourceId? := res.staticGyOnceSourceId?.orElse fun _ => libGrant?.bind (·.1)
+  let staticGyOnceSourceId? :=
+    (res.staticGyOnceSourceId?.orElse fun _ => libGrant?.bind (·.1)).orElse fun _ =>
+      res.origPerm.bind (·.onceSourceId?)
   let grantDieExileGainLife? := res.grantDieExileGainLife?.orElse fun _ => libGrant?.bind (·.2.1)
   let staticEnterCounter? := res.staticEnterCounter?.orElse fun _ => libGrant?.bind (·.2.2)
   let prepSrc := res.origPerm.bind (·.prepareSource)
@@ -509,6 +511,12 @@ def announceX (g : Game) (p : PlayerId) (x : Nat) : Except String Game := do
           !ac.optional && ac.cost.items.any fun | .payLife .chosenX => true | _ => false
     if hasPayXLife && !g.canPayLife p (prop.payLife + x) then
       throw s!"You don't have enough life to pay {x} life (CR 119.4)"
+    let hasBlightX : Bool :=
+      prop.kind == .spell &&
+        (g.baseCard obj).additionalCosts.any fun ac =>
+          !ac.optional && ac.cost.items.any fun | .blight .chosenX => true | _ => false
+    if hasBlightX && x > 0 && (g.blightCandidates p (some prop.spellId)).isEmpty then
+      throw "You control no creature to blight (CR 701.68b)"
     let g := g.record (GameEvent.announced g.turnNumber prop.spellId (x := some x))
     if prop.loyaltyX then
       let some src := prop.sourceId.bind g.findObject?
@@ -530,11 +538,12 @@ def announceX (g : Game) (p : PlayerId) (x : Nat) : Except String Game := do
         (prop.effectiveFaceAndCost g spell).2
       | _, _, _ => prop.cost.substituteX x
     let extraChanges : Array ProposalChange :=
-      if prop.kind == .spell && prop.origPerm.any (·.payLifeEqualManaValue) then
+      (if prop.kind == .spell && prop.origPerm.any (·.payLifeEqualManaValue) then
         #[.payLife (g.objectManaValue ((g.findObject? prop.spellId).getD obj))]
       else if hasPayXLife then
         #[.payLife (prop.payLife + x)]
-      else #[]
+      else #[]) ++
+      (if hasBlightX then #[.needsBlight x] else #[])
     let g := g.changeProposals (#[.cost cost] ++ extraChanges)
     let prop := g.proposedSpell.getD prop
     let g := g.logMsg

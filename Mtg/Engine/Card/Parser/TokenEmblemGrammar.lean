@@ -612,13 +612,18 @@ def parseTokenDesc? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
       match splitFirstUnquotedCI? rest ", except " with
       | some (a, b) => (a, some b)
       | none => (rest, none)
-    let some (refObj, ctx') := parseRefObj ctx refStr | return none
+    let (chooseOneSrc, refStrCore) :=
+      match dropPrefixCI? refStr "one of " with
+      | some r => (true, r)
+      | none => (false, refStr)
+    let some (refObj, ctx') := parseRefObj ctx refStrCore | return none
     let some copyMods :=
       (match excStr? with
       | none => some #[]
       | some ex => parseCopyModifications? qp ex ctx.cardName)
       | return none
-    return some (.copyOf refObj copyMods, mods, ctx')
+    let mods' := if chooseOneSrc then { mods with chooseOneCopySource := true } else mods
+    return some (.copyOf refObj copyMods, mods', ctx')
   -- Bare `"token that's a copy"` (when target/loop referent is already in `ctx`)
   if copySl.low == "token that's a copy" || copySl.low == "tokens that are copies" then
     let refObj := ctx.lastSubject?.getD (if ctx.isTrigger then .triggerSubject else .this)

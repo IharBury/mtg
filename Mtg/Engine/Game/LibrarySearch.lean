@@ -452,6 +452,30 @@ def finishLibrarySearch (g : Game) (p : PlayerId) (ids : Array ObjectId)
               subjectPlayer? := some searcher
             })
             s!"{g.playerName opp} chooses {toHandCount} of the revealed cards"
+    | .handOrBattlefieldIfSubtype sub =>
+      let (g, cause) := allocSearchStepCause g
+      let g := recordSearchIfNeeded g cause
+      let g := exileUnchosen g cause
+      let g := g.record (GameEvent.revealed g.turnNumber searcher ids (cause := some cause))
+      let g := ids.foldl (fun g id =>
+        match g.findObject? id with
+        | some o => g.logMsg s!"{g.playerName searcher} reveals {g.name o}"
+        | none => g) g
+      let bfIds := ids.filter fun id => (g.findObject? id).any (fun o => g.hasSubtype o sub)
+      let handIds := ids.filter (!bfIds.contains ·)
+      let g :=
+        if bfIds.isEmpty then g
+        else g.placeSearchedBatch searcher bfIds false (cause := some cause)
+      let g :=
+        if handIds.isEmpty then g
+        else if g.pending != .none then
+          g.chainWork (.finishSearchAfterPlace searcher none .battlefieldTappedThenHand after false handIds (some cause) libraryOwner?)
+        else
+          g.withBatch (some cause) fun g => g.placeSearchedHandLoop searcher handIds (cause := some cause)
+      if g.pending != .none then
+        g.chainWork (.finishSearchAfterPlace searcher none (.battlefield false) after shufflesLibrary #[] (some cause) libraryOwner?)
+      else
+        g.finishSearchAfterPlace searcher none (.battlefield false) after shufflesLibrary #[] (some cause) libraryOwner?
 
 /-- Finish a `SearchDest.oppChooseToHand` search once `opp` chooses `chosen` from
 `allFound`: put `chosen` into `searcher`'s hand, move the remaining cards (including

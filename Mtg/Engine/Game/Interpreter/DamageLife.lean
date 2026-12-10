@@ -395,8 +395,17 @@ def execDamage (g : Game) (ctx : InterpCtx) (op : DamageOp) : Game × Option Ste
         | .players pe => (EvalExpr.evalPlayer g env pe).map Target.player
         | .targetSlot slot => env.targetSlots[slot]?.getD #[]
         | .both oe pe =>
-          ((resolveLiveObjects g env oe).filter (·.isOnBattlefield) |>.map (fun o => .permanent o.id)) ++
-            ((EvalExpr.evalPlayer g env pe).map Target.player)
+          let ps := EvalExpr.evalPlayer g env pe
+          let objs : Array Target :=
+            if objExprMentionsThatPlayer oe then
+              ps.foldl (fun acc pid =>
+                let pEnv := { env with
+                  triggerPlayers := #[(.actor, pid)] ++ env.triggerPlayers.filter (·.1 != .actor) }
+                let pObjs := (resolveLiveObjects g pEnv oe).filter (·.isOnBattlefield) |>.map (fun o => .permanent o.id)
+                pObjs.foldl (fun a t => if a.contains t then a else a.push t) acc) #[]
+            else
+              (resolveLiveObjects g env oe).filter (·.isOnBattlefield) |>.map (fun o => .permanent o.id)
+          objs ++ (ps.map Target.player)
         | .allTargets => env.targetSlots.foldl (· ++ ·) #[]
       if recipients.isEmpty then (g, none)
       else if perPlayerAmt then

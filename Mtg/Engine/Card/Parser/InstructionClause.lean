@@ -83,7 +83,7 @@ partial def parseAtomicInstr (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (r
     | "reselect" | "add" | "draw" | "scry" | "surveil"
     | "discover" | "proliferate" | "amass" | "empower"
     | "look" | "counter" | "copy" | "choose" | "take"
-    | "flip" | "roll" =>
+    | "flip" | "roll" | "blight" =>
       parsePlayerStackTurnLead? ctx norm sl lead
     | "gain" | "exchange" | "lose"
     | "prevent" | "deals" | "have" | "you" =>

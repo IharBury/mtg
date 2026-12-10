@@ -191,7 +191,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
           (.maySearch { searchSpec with candidates := liveSearch } declineSpec' sKind sZones)
           sourceId guard))
       else (g, pending)
-  | .exploreGraveyard cardId _ =>
+  | .exploreGraveyard cardId _ | .optionalGraveyard cardId _ =>
     if q == p then
       declineAndClearLocal g p q clearProp (some p)
     else if !(g.findObject? cardId).any (·.zone == .library q) then
@@ -938,7 +938,8 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     else if opps' != opponents || pool' != candidatePool then
       (g, .resolutionChoice q (.chooseOption (.attachAuraToPlayer auraId opps' remainingAuras pool')))
     else (g, pending)
-  | .flashbackCost _ | .sneakCost _ | .graveyardCastPermission _ | .optionalBehold _ | .entwine _ =>
+  | .flashbackCost _ | .sneakCost _ | .graveyardCastPermission _ | .optionalBehold _
+  | .optionalBlight _ | .optionalChooseTypeBehold _ | .entwine _ =>
     if abortedProp || q == p then (clearPendingAndLocal g clearProp, .none) else (g, pending)
   | .miracleReveal _ _ =>
     if q == p then (clearPendingAndLocal g clearProp, .none) else (g, pending)
@@ -997,7 +998,8 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
   | .secretBid .. | .secretBidWinner .. =>
     redirectChooseOptionAssistAndBid g p q pending abortedProp clearProp kind
   | .demonstrateOpponent .. | .attachAuraToPlayer .. | .flashbackCost .. | .sneakCost ..
-  | .graveyardCastPermission .. | .optionalBehold .. | .entwine .. | .miracleReveal ..
+  | .graveyardCastPermission .. | .optionalBehold .. | .optionalBlight ..
+  | .optionalChooseTypeBehold .. | .entwine .. | .miracleReveal ..
   | .payLifeAmount .. | .payManaX .. | .chooseNamedCopyCard .. | .cardName .. | .drawUpTo ..
   | .tapOrUntap .. | .searchHandOrGraveyard .. =>
     redirectChooseOptionDemoAuraAndCost g p q pending abortedProp clearProp kind

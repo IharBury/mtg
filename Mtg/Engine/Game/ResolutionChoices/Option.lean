@@ -264,6 +264,11 @@ namespace Game
       if manaLeft > 1 then
         return g.change (.pending (.resolutionChoice p
           (.chooseOption (.color (manaLeft - 1) restriction? prompt addSpec))))
+      let g :=
+        match mt with
+        | .colored col =>
+          (g.deliverStepOutcomeToInterp? { chosenColor? := some col, succeeded := true }).getD g
+        | .colorless => g
       return g.finishResolutionChoice
     else
       match answer with
@@ -631,18 +636,27 @@ namespace Game
     let needsDisc := Game.flashbackRequiresDiscard chosen
     if needsDisc && (g.discardableHandIds p).isEmpty then
       throw s!"{g.name spell}'s flashback cost requires discarding a card"
+    let fbBehold? := chosen.items.findSome? fun | .behold s c ex => some (s, c, ex) | _ => none
     let prop' : ProposedSpell :=
       { prop with
         flashbackCostAnnounced := true
         flashbackCostSpec? := some chosen
-        needsDiscardCard := needsDisc }
+        needsDiscardCard := needsDisc
+        needsBehold := fbBehold?.map (·.1) <|> prop.needsBehold
+        needsBeholdCount := (fbBehold?.map (·.2.1)).getD prop.needsBeholdCount
+        needsBeholdExile := (fbBehold?.map (·.2.2)).getD prop.needsBeholdExile }
     let (_, newCost) := prop'.effectiveFaceAndCost g spell
-    let g := g.changes #[
+    let beholdChanges : Array ProposalChange :=
+      match fbBehold? with
+      | some (s, c, ex) =>
+        #[.needsBehold (some s), .needsBeholdCount c, .needsBeholdExile ex, .needsBeholdChosen #[]]
+      | none => #[]
+    let g := g.changes (#[
       .pending .none,
       .proposal (.flashbackCostAnnounced true),
       .proposal (.flashbackCostSpec (some chosen)),
       .proposal (.needsDiscardCard needsDisc),
-      .proposal (.cost newCost)]
+      .proposal (.cost newCost)] ++ beholdChanges.map .proposal)
     let g := g.logMsg s!"{g.playerName p} chooses flashback cost {chosen.toNotation} (CR 702.34a)"
     return g.advanceProposalWindow .entry
   | _ => throw "Choose a flashback cost (mode)"
@@ -706,6 +720,7 @@ namespace Game
       g.createEffect (.flashbackUntilEot prop.spellId) (cause := some (.gameRule .spellCast))
     else g
   let spell' := (g.findObject? prop.spellId).getD spell
+  let fbBehold? := cs.items.findSome? fun | .behold s c ex => some (s, c, ex) | _ => none
   let prop' : ProposedSpell :=
     { prop with
       gyCastAnnounced := true
@@ -713,11 +728,19 @@ namespace Game
       flashbackCostAnnounced := true
       flashbackCostSpec? := some cs
       needsDiscardCard := prop.needsDiscardCard || needsDisc
+      needsBehold := fbBehold?.map (·.1) <|> prop.needsBehold
+      needsBeholdCount := (fbBehold?.map (·.2.1)).getD prop.needsBeholdCount
+      needsBeholdExile := (fbBehold?.map (·.2.2)).getD prop.needsBeholdExile
       payLife := cs.payLife
       alternativeCost := true
       altCostAnnounced := true }
   let (_, newCost) := prop'.effectiveFaceAndCost g spell'
-  let g := g.changes #[
+  let beholdChanges : Array ProposalChange :=
+    match fbBehold? with
+    | some (s, c, ex) =>
+      #[.needsBehold (some s), .needsBeholdCount c, .needsBeholdExile ex, .needsBeholdChosen #[]]
+    | none => #[]
+  let g := g.changes (#[
     .pending .none,
     .proposal (.gyCastAnnounced true),
     .proposal (.flashbackCostAnnounced true),
@@ -726,7 +749,7 @@ namespace Game
     .proposal (.payLife cs.payLife),
     .proposal (.alternativeCost true),
     .proposal (.altCostAnnounced true),
-    .proposal (.cost newCost)]
+    .proposal (.cost newCost)] ++ beholdChanges.map .proposal)
   let g := g.logMsg s!"{g.playerName p} chooses flashback ({cs.toNotation}) (CR 601.2b / 702.34a)"
   return g.advanceProposalWindow .entry
 
@@ -1054,6 +1077,64 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
         .proposal (.optionalBeholdAnnounced true),
         .proposal (.needsBehold none)]
       .ok (g.advanceProposalWindow .afterAdditionalCost)
+  | .optionalBlight amount =>
+    let chosenYes? : Option Bool :=
+      match answer with
+      | .accept | .mode 0 => some true
+      | .mode 1 | .decline => some false
+      | _ => none
+    match chosenYes? with
+    | none => .error s!"Choose whether to blight {amount} (accept/mode 0, or decline/mode 1)"
+    | some true =>
+      let exclId := g.proposedSpell.map (·.spellId)
+      if amount > 0 && (g.blightCandidates p exclId).isEmpty then
+        .error s!"{g.playerName p} controls no creature to blight"
+      else
+        let g := g.changes #[
+          .pending .none,
+          .proposal (.optionalBlightAnnounced true),
+          .proposal (.needsBlight amount)]
+        let g := g.logMsg s!"{g.playerName p} chooses to blight {amount} as an additional cost (CR 601.2b / 701.68)"
+        .ok (g.advanceProposalWindow .afterX)
+    | some false =>
+      let g := g.changes #[
+        .pending .none,
+        .proposal (.optionalBlightAnnounced true),
+        .proposal (.needsBlight 0)]
+      .ok (g.advanceProposalWindow .afterX)
+  | .optionalChooseTypeBehold count =>
+    match answer with
+    | .decline =>
+      let g := g.changes #[
+        .pending .none,
+        .proposal (.optionalChooseTypeBeholdAnnounced true)]
+      .ok (g.advanceProposalWindow .afterAdditionalCost)
+    | .name raw =>
+      match CardSubtype.ofOracle? raw.trimAscii.toString with
+      | some sub =>
+        if !sub.isCreatureType then
+          .error s!"\"{raw}\" is not a creature type (CR 205.3m)"
+        else
+          let excl := (g.proposedSpell.map fun pr => #[pr.spellId]).getD #[]
+          if (g.beholdQualityCandidates p sub excl (creaturesOnly := true)).size < count then
+            .error s!"{g.playerName p} does not have {count} {sub}(s) to behold"
+          else
+            let g :=
+              match g.proposedSpell with
+              | some pr => g.changeObject pr.spellId (.chosenCreatureType (some sub))
+              | none => g
+            let g := g.changes #[
+              .pending .none,
+              .proposal (.optionalChooseTypeBeholdAnnounced true),
+              .proposal (.needsChooseTypeBehold count),
+              .proposal (.needsBehold (some sub)),
+              .proposal (.needsBeholdCount count),
+              .proposal (.needsBeholdExile false),
+              .proposal (.needsBeholdChosen #[])]
+            let g := g.logMsg s!"{g.playerName p} chooses {sub} and chooses to behold {count} {sub}(s) as an additional cost (CR 601.2b)"
+            .ok (g.advanceProposalWindow .afterAdditionalCost)
+      | none => .error s!"\"{raw}\" is not a creature type (CR 205.3m)"
+    | _ => .error s!"Choose a creature type (name <type>) to behold {count} creatures of that type, or decline"
   | .entwine _ =>
     let chosenYes? : Option Bool :=
       match answer with

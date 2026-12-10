@@ -306,6 +306,20 @@ private def etbChoosableCardTypes : Array CardType :=
               affectedPlayer := ctrl
               kind := .asEntersChooseCreatureType cur.id .human
             }
+      | .asEntersChoose (.creatureTypeOf allowed) =>
+        if cur.status.chosenCreatureType.isNone &&
+            !curApplied.any (fun rid =>
+              rid.object == some cur.id &&
+                match rid.kind with | .asEntersChooseCreatureType _ => true | _ => false) then
+          pushedInteractive616e := true
+          for sub in allowed do
+            specs := specs.push {
+              id := { kind := .asEntersChooseCreatureType sub, object := some cur.id, player := some ctrl }
+              source := some cur.id
+              controller := some ctrl
+              affectedPlayer := ctrl
+              kind := .asEntersChooseCreatureType cur.id sub
+            }
       | .asEntersChoose .oddOrEven =>
         if cur.status.chosenOdd.isNone &&
             !curApplied.any (fun rid =>
@@ -449,6 +463,7 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
                 | .squad => GameEvent.timesSquad g.events sid
                 | .replicate => GameEvent.timesReplicate g.events sid
                 | .casualty => GameEvent.timesCasualty g.events sid
+                | .conspire => GameEvent.timesConspire g.events sid
                 | .modesChosen => GameEvent.modesChosenCount g.events sid
                 | .storm =>
                   let (lo, hi) := g.turnEventRange g.turnNumber

@@ -223,6 +223,7 @@ private structure PredPartAcc where
   | .modesChosen => s!"the number of times you chose a mode for {objS}"
   | .storm => s!"the number of spells cast before {objS} this turn"
   | .casualty => s!"the number of times {objS}'s casualty cost was paid"
+  | .conspire => s!"the number of times {objS}'s conspire cost was paid"
 
 @[noinline] private def printValueStepMetric : StepMetric → String
   | .movedCount => "the number of cards moved this way"
@@ -239,6 +240,7 @@ private structure PredPartAcc where
   | .evenCount => "the number of even results"
   | .distinctPlayersAffected => "the number of players affected this way"
   | .headsCount => "the number of coins that came up heads"
+  | .powerDiff => "the difference between the chosen creatures' powers"
 
 mutual
 
@@ -1029,6 +1031,13 @@ where
       else
         let noun := printObjectPredParts { ctx with plural := false, capitalize := false } pred .yourGraveyard
         s!"{indefinite noun} {noun} left {gyS} {whenS}"
+    | .putCounter pred =>
+      let noun := printObjectPredParts { ctx with plural := false, capitalize := false } pred .battlefield
+      let whoS :=
+        match who with
+        | { relation := .you, pred := .any } => "you"
+        | pf => printPlayerFilter { ctx with capitalize := false } pf
+      s!"{whoS} put a counter on {indefinite noun} {noun} {whenS}"
 
 private def printCastPred : CastContextPred → String
   | .wasKicked _ => "this spell was kicked"
@@ -1064,6 +1073,8 @@ private def printCastPred : CastContextPred → String
     "commander-scry mana was spent to cast this spell"
   | .manaSpentMatches .byAnotherPlayer _ =>
     "another player spent mana to cast this spell"
+  | .manaSpentMatches (.manaTypes ts) _ =>
+    s!"{manaSymbolsText ts} was spent to cast it"
   | .hasXInManaCost _ =>
     "this spell has {X} in its mana cost"
   | .additionalCostPaid _ =>
@@ -1165,6 +1176,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     s!"{ctx.selfRef} is monstrous"
   | .all #[.exists .this, .forAll .this (.hasDesignation (.classLevel n))] =>
     s!"{ctx.selfRef} is level {n} or greater"
+  | .all #[.isYourTurn, .any #[.duringPhase .precombatMain, .duringPhase .postcombatMain]] =>
+    "it's your main phase"
   | .all cs =>
     String.intercalate " and " (cs.toList.map (printCondition { ctx with capitalize := false }))
   | .any #[.all #[.exists .this, .forAll .this (.history (.enteredFrom z yourZ))],
@@ -1172,9 +1185,17 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     let zS1 := if yourZ then s!"your {z.englishName}" else renderZonePhrase z
     let zS2 := if yourZ2 then s!"your {z2.englishName}" else renderZonePhrase z2
     s!"it entered from {zS1} or was cast from {zS2}"
+  | .any #[.exists (.filter .triggerSubject (.history (.enteredFrom z yourZ))),
+           .castPred (.castFrom z2 .triggerSubject yourZ2)] =>
+    let zS1 := if yourZ then s!"your {z.englishName}" else renderZonePhrase z
+    let zS2 := if yourZ2 then s!"your {z2.englishName}" else renderZonePhrase z2
+    if z == z2 && yourZ == yourZ2 then s!"they entered or were cast from {zS1}"
+    else s!"they entered from {zS1} or were cast from {zS2}"
   | .any cs =>
     String.intercalate " or " (cs.toList.map (printCondition { ctx with capitalize := false }))
   | .not .isYourTurn => "it's not your turn"
+  | .not (.all #[.isYourTurn, .any #[.duringPhase .precombatMain, .duringPhase .postcombatMain]]) =>
+    "it isn't your main phase"
   | .not .isNight => "it's day"
   | .not (.all #[.exists .this, .forAll .this (.hasDesignation .solved)]) =>
     s!"{ctx.selfRef} isn't solved"

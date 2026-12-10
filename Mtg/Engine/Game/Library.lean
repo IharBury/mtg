@@ -21,6 +21,9 @@ def drawOneCard (g : Game) (p : PlayerId)
     match g.findPlayer? p with
     | none => g
     | some pl =>
+      if pl.keptOpeningHand && g.playerCantDrawCards p then
+        g.logMsg s!"{pl.name} can't draw cards"
+      else
       match pl.library.back? with
       | none =>
         let g := g.record (GameEvent.drawFromEmptyAttempted g.turnNumber p (cause := cause))
@@ -102,6 +105,9 @@ partial def drawOneWithReplacements (g : Game) (p : PlayerId)
   match g.findPlayer? p with
   | none => g
   | some pl =>
+    if pl.keptOpeningHand && g.playerCantDrawCards p then
+      g.logMsg s!"{pl.name} can't draw cards"
+    else
     let firstOfYourDrawStep :=
       firstOfYourDrawStep?.getD
         (g.step == .draw && g.isOnActiveTeam p &&

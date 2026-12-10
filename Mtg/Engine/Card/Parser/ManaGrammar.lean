@@ -144,12 +144,15 @@ private def parseAbilityClause? (raw : String) : Option ManaAbilityPred :=
         | some pre => (pre, true)
         | none => (tail, false)
       let tSl := LowerSlice.of tailCore
-      let stem? :=
-        (tSl.dropSuffixLow? " sources").orElse fun _ => tSl.dropSuffixLow? " source"
-      stem?.bind fun stem =>
-        (parseSpellPredList? stem).map fun p =>
-          let p' := if chosenSub then ManaObjectPred.allOf #[p, .hasChosenSubtype] else p
-          ManaAbilityPred.sourceMatches p'
+      if chosenSub && (tSl.low == "a source" || tSl.low == "sources" || tSl.low == "source") then
+        some (.sourceMatches .hasChosenSubtype)
+      else
+        let stem? :=
+          (tSl.dropSuffixLow? " sources").orElse fun _ => tSl.dropSuffixLow? " source"
+        stem?.bind fun stem =>
+          (parseSpellPredList? stem).map fun p =>
+            let p' := if chosenSub then ManaObjectPred.allOf #[p, .hasChosenSubtype] else p
+            ManaAbilityPred.sourceMatches p'
 
 private def parseSpellClause? (raw : String) : Option ManaObjectPred :=
   let sl0 := LowerSlice.of raw.trimAscii.copy
@@ -163,6 +166,9 @@ private def parseSpellClause? (raw : String) : Option ManaObjectPred :=
     | some pre => (pre, true)
     | none => (s, false)
   let sl := LowerSlice.of sCore
+  if chosenSub && (sl.low == "a spell" || sl.low == "spells" || sl.low == "spell") then
+    some .hasChosenSubtype
+  else
   let base? : Option ManaObjectPred :=
     if sl.low == "your commander" || sl.low == "a commander" || sl.low == "a commander spell" ||
         sl.low == "commander spells" then
@@ -328,6 +334,17 @@ private def parseFilterPairList? (raw : String) : Option (Array ManaType) := Id.
   if let some pair := parseFilterPairList? s then
     return some (.combination (.explicit pair) (.const 2))
 
+  if let some (head, valStr) := sl.splitFirstLow? ", where x is " false then
+    let parts := head.splitOn " or " |>.map (·.trimAscii.copy) |>.filter (!·.isEmpty)
+    if parts.length ≥ 2 && parts.all (fun p => (lower p).startsWith "x {") then
+      let mts := parts.filterMap fun p =>
+        match parseManaTypeSymbol? ((p.drop 2).copy.trimAscii.copy) with
+        | some (mt, rest) => if rest.isEmpty then some mt else none
+        | none => none
+      if mts.length == parts.length then
+        if let some v := parseValueExpr valStr then
+          return some (.oneOf (.explicit mts.toArray) v)
+
   if let some (symStr, objsStr) := sl.splitFirstLow? " for each " false then
     if (lower symStr).contains " or " then
       if let some ts := parseManaTypeList? symStr then
@@ -453,6 +470,8 @@ private def parseFilterPairList? (raw : String) : Option (Array ManaType) := Id.
 
   if lowS == "one mana of any color" || lowS == "one mana of any one color" then
     return some (.oneOf .anyColor (.const 1))
+  if lowS == "one mana of any type that land produced" || lowS == "one mana of any type that permanent produced" then
+    return some (.oneOf .typesProducedByTrigger (.const 1))
   if lowS == "that much mana of any one color" || lowS == "that much mana of any color" then
     return some (.oneOf .anyColor .eventAmount)
   if let some (head, valStr) := sl.splitFirstLow? ", where x is " false then

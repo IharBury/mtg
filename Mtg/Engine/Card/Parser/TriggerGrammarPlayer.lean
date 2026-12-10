@@ -125,16 +125,32 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
   return none
 
 @[noinline] private def parsePlayerLedCastTriggerBody?
-    (who : PlayerFilter) (castBody : String) (cSl : LowerSlice)
+    (who : PlayerFilter) (castBody0 : String) (cSl0 : LowerSlice)
     (manaSymColor? : Option Color) (hasXCost : Bool) : Option AtomicTriggerResult := Id.run do
+  let (castBody1, onlySingleTgt) : String × Bool :=
+    match (cSl0.dropSuffixLow? " with a single target").orElse
+        (fun _ => cSl0.dropSuffixLow? " that has a single target") with
+    | some pre => (pre, true)
+    | none => (castBody0, false)
+  let cSl1 := LowerSlice.of castBody1
+  let (castBody, duringTurn?) : String × Option PlayerFilter :=
+    match (cSl1.dropSuffixLow? " during an opponent's turn").orElse
+        (fun _ => cSl1.dropSuffixLow? " during each opponent's turn") with
+    | some pre => (pre, some .opponent)
+    | none =>
+      match (cSl1.dropSuffixLow? " during your turn").orElse
+          (fun _ => cSl1.dropSuffixLow? " during each of your turns") with
+      | some pre => (pre, some .you)
+      | none => (castBody1, none)
+  let cSl := LowerSlice.of castBody
   let cLow := cSl.low
   if cLow == "a spell using teamwork" then
-    return some (.whenCond (.castSpell who .anyObject (manaSymbolColor? := manaSymColor?) (hasXInManaCost := hasXCost))
+    return some (.whenCond (.castSpell who .anyObject (manaSymbolColor? := manaSymColor?) (duringTurnOf? := duringTurn?) (hasXInManaCost := hasXCost) (onlySingleTarget := onlySingleTgt))
       (.castPred (.teamworkPaid .triggerSubject)), .perOccurrence, .unlimited, #[.battlefield])
   if cLow == "a spell" then
-    return some (.castSpell who .anyObject (manaSymbolColor? := manaSymColor?) (hasXInManaCost := hasXCost), .perOccurrence, .unlimited, #[.battlefield])
+    return some (.castSpell who .anyObject (manaSymbolColor? := manaSymColor?) (duringTurnOf? := duringTurn?) (hasXInManaCost := hasXCost) (onlySingleTarget := onlySingleTgt), .perOccurrence, .unlimited, #[.battlefield])
   if cLow == "a prepare spell" || cLow == "a prepared spell" then
-    return some (.castSpell who .anyObject (mustBePrepared := true) (manaSymbolColor? := manaSymColor?) (hasXInManaCost := hasXCost), .perOccurrence, .unlimited, #[.battlefield])
+    return some (.castSpell who .anyObject (mustBePrepared := true) (manaSymbolColor? := manaSymColor?) (duringTurnOf? := duringTurn?) (hasXInManaCost := hasXCost) (onlySingleTarget := onlySingleTgt), .perOccurrence, .unlimited, #[.battlefield])
   let (spellCore0, fromZ?, notFromZ?) : String × Option ZoneKind × Option ZoneKind :=
     match (cSl.dropSuffixLow? " from anywhere other than your hand").orElse
         (fun _ => cSl.dropSuffixLow? " from anywhere other than their hand") with
@@ -150,28 +166,28 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
           | some pre => (pre, some .exile, none)
           | none => (castBody, none, none)
   if lower spellCore0 == "a modal spell" || lower spellCore0 == "modal spell" then
-    return some (.castSpell who (.isKind .modalSpell) (fromZone? := fromZ?) (manaSymbolColor? := manaSymColor?) (hasXInManaCost := hasXCost) (notFromZone? := notFromZ?),
+    return some (.castSpell who (.isKind .modalSpell) (fromZone? := fromZ?) (manaSymbolColor? := manaSymColor?) (duringTurnOf? := duringTurn?) (hasXInManaCost := hasXCost) (notFromZone? := notFromZ?) (onlySingleTarget := onlySingleTgt),
       .perOccurrence, .unlimited, #[.battlefield])
   if lower spellCore0 == "a spell" then
-    return some (.castSpell who .anyObject (fromZone? := fromZ?) (manaSymbolColor? := manaSymColor?) (hasXInManaCost := hasXCost) (notFromZone? := notFromZ?),
+    return some (.castSpell who .anyObject (fromZone? := fromZ?) (manaSymbolColor? := manaSymColor?) (duringTurnOf? := duringTurn?) (hasXInManaCost := hasXCost) (notFromZone? := notFromZ?) (onlySingleTarget := onlySingleTgt),
       .perOccurrence, .unlimited, #[.battlefield])
   let spellCore := (dropSuffixCI? spellCore0 " spell").getD spellCore0
   if lower spellCore == "a noncreature" then
-    return some (.castSpell who (.not (.hasType .creature)) (fromZone? := fromZ?) (manaSymbolColor? := manaSymColor?) (hasXInManaCost := hasXCost) (notFromZone? := notFromZ?),
+    return some (.castSpell who (.not (.hasType .creature)) (fromZone? := fromZ?) (manaSymbolColor? := manaSymColor?) (duringTurnOf? := duringTurn?) (hasXInManaCost := hasXCost) (notFromZone? := notFromZ?) (onlySingleTarget := onlySingleTgt),
       .perOccurrence, .unlimited, #[.battlefield])
   if lower spellCore == "a permanent" || lower spellCore == "permanent" then
-    return some (.castSpell who (.isKind .permanentCard) (fromZone? := fromZ?) (manaSymbolColor? := manaSymColor?) (hasXInManaCost := hasXCost) (notFromZone? := notFromZ?),
+    return some (.castSpell who (.isKind .permanentCard) (fromZone? := fromZ?) (manaSymbolColor? := manaSymColor?) (duringTurnOf? := duringTurn?) (hasXInManaCost := hasXCost) (notFromZone? := notFromZ?) (onlySingleTarget := onlySingleTgt),
       .perOccurrence, .unlimited, #[.battlefield])
   if lower spellCore == "an artifact creature or equipment" || lower spellCore == "artifact creature or equipment" then
     let evPred : ObjectPred := .any #[.all #[.hasType .artifact, .hasType .creature], .hasSubtype (.literal .equipment)]
-    return some (.castSpell who evPred (fromZone? := fromZ?) (manaSymbolColor? := manaSymColor?) (hasXInManaCost := hasXCost) (notFromZone? := notFromZ?),
+    return some (.castSpell who evPred (fromZone? := fromZ?) (manaSymbolColor? := manaSymColor?) (duringTurnOf? := duringTurn?) (hasXInManaCost := hasXCost) (notFromZone? := notFromZ?) (onlySingleTarget := onlySingleTgt),
       .perOccurrence, .unlimited, #[.battlefield])
   if let some np := parseNounPhrase spellCore then
     let sp := match np.filter.pred with
       | .isKind .spell => .anyObject
       | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
       | other => other
-    return some (.castSpell who sp (fromZone? := fromZ?) (manaSymbolColor? := manaSymColor?) (hasXInManaCost := hasXCost) (notFromZone? := notFromZ?),
+    return some (.castSpell who sp (fromZone? := fromZ?) (manaSymbolColor? := manaSymColor?) (duringTurnOf? := duringTurn?) (hasXInManaCost := hasXCost) (notFromZone? := notFromZ?) (onlySingleTarget := onlySingleTgt),
       .perOccurrence, .unlimited, #[.battlefield])
   return none
 

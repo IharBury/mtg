@@ -140,6 +140,12 @@ def payCostPickItemsCheckedCore (g : Game) (p : PlayerId) (abilityId sourceId : 
                   s!"{name} unattaches {oName} to pay a cost"
               | none =>
                 return (if g.currentBatch.isNone then abortOrNoop g else g, false)
+            | .custom (.blight amtExpr) =>
+              let env : EvalEnv := { controller := p, sourceId }
+              let n := (EvalExpr.evalValue g env amtExpr).toNat
+              if n > 0 then
+                g := g.putCountersDeferredLog id .minusOneMinusOne n (some p) (.playerPutsOn p)
+                  (cause := some (.costPayment .blight p forObj))
             | .custom (.removeCounters _ kind? _) =>
               let chosenKind? : Option CounterKind :=
                 match kind? with
@@ -204,6 +210,7 @@ def payCostPickItemsCheckedCore (g : Game) (p : PlayerId) (abilityId sourceId : 
           | .custom (.exile ..) => .exile
           | .custom (.returnToHand ..) => .returnToHand
           | .custom (.unattach ..) => .unattach
+          | .custom (.blight ..) => .blight
           | .custom (.removeCounters ..) => .removeCounters
           | .custom (.discard ..) => .discard
           | _ => .sacrifice

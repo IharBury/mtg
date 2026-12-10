@@ -377,7 +377,8 @@ theorem foldEventPattern_rel {α : Type} {f : ExprFold α} {R : α → α → Pr
   cases pat with
   | permanentEntered p _ | permanentDied p _ | permanentLeftBattlefield p
   | permanentReturnedToHand p | attackedWith p _ | castSpell p | castOrCopySpell p
-  | discardedCard p | exerted p | sacrificedPermanent p | cardExiled p | cardLeftGraveyard p =>
+  | discardedCard p | exerted p | sacrificedPermanent p | cardExiled p | cardLeftGraveyard p
+  | putCounter p =>
     exact foldObjectPred_rel h acc p
   | drewCard _ | milledCard _ | gainedLife _ | lostLife _ | dealtDamage _ _
   | activatedLoyalty | beheld _ | proliferated | facedDilemma _ => exact h.refl acc

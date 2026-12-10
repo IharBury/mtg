@@ -896,11 +896,15 @@ private inductive ForEachPlayerBatchKind where
   | .turn op =>
     (execTurn g ctx op, { ctx, queue, pc, stack }, false)
   | .stack op =>
-    let (g1, conts) := execStackWithConts g ctx op
+    let (g1, ov?, conts) := execStackWithConts g ctx op
+    let (g2, stack) :=
+      match ov? with
+      | some ov => deliverStepOutcomeOverride g1 stack ov
+      | none => (g1, stack)
     if !conts.isEmpty then
       let stack := (if pc < queue.size then stack.push (.seqRest queue pc) else stack) ++ conts
-      (g1, { ctx, queue := #[], pc := 0, stack }, false)
-    else (g1, { ctx, queue, pc, stack }, false)
+      (g2, { ctx, queue := #[], pc := 0, stack }, false)
+    else (g2, { ctx, queue, pc, stack }, false)
   | .installEffect op =>
     let (g1, ov?) := execInstallEffect g ctx op
     let (g2, stack) :=

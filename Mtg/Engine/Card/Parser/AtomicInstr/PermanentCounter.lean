@@ -146,21 +146,21 @@ open Mtg.Engine.OracleNorm
         | some (i2, _, c2) => return some (flattenInstrSeq #[i1, i2], true, c2)
         | none => pure ()
       | none => pure ()
-  -- Multiple counters on the same target (`"put a +1/+1 counter and an indestructible counter on ..."`)
-  if let some (c1Str, c2Str) := splitFirstUnquotedCI? ctrPart " and " then
-    match parseCounterSpec? c1Str, parseCounterSpec? c2Str with
-    | some (k1, v1), some (k2, v2) =>
+  -- Multiple counters on the same target (`"put a +1/+1 counter and an indestructible counter on ..."`,
+  -- `"put a flying counter, a first strike counter, and a lifelink counter on that creature"`)
+  let ctrItems := splitTopLevelList ctrPart
+  if ctrItems.size >= 2 then
+    let parsedCtrs := ctrItems.filterMap parseCounterSpec?
+    if parsedCtrs.size == ctrItems.size then
       let onTarget := (dropPrefixCI? onRest "each of ").getD onRest
       if let some (obj, ctx1) := parseObjWithCtx ctx onTarget then
         let lastSubj' :=
           match obj with
           | .this | .target _ | .attachedHost => some obj
           | _ => ctx1.lastSubject?
-        return some (.seq #[
-          .permanent (.modifyCounters (.put k1 v1) obj),
-          .permanent (.modifyCounters (.put k2 v2) obj)
-        ], true, { ctx1 with lastSubject? := lastSubj' })
-    | _, _ => pure ()
+        let putSteps := parsedCtrs.map fun (k, v) =>
+          Instruction.permanent (.modifyCounters (.put k v) obj)
+        return some (.seq putSteps, true, { ctx1 with lastSubject? := lastSubj' })
   return none
 
 /-- Counter-placement portion of `"put ..."` (runs before `parsePutZoneMove?`). -/
@@ -373,7 +373,7 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
     Option (Instruction × Bool × DiscourseCtx) := Id.run do
   if sl.low == "remove those counters" || (sl.low == "remove them" && ctx.lastCounterKind?.isSome) then
     let host := ctx.lastSubject?.getD .this
-    return some (.permanent (.modifyCounters (.remove ctx.lastCounterKind? .anyNumber) host), false, { ctx with lastSubject? := some host })
+    return some (.permanent (.modifyCounters (.remove ctx.lastCounterKind? .anyNumber true) host), false, { ctx with lastSubject? := some host })
   let some rest := sl.dropPrefixLow? "remove " | return none
   -- Nivea: `"remove <obj> from combat"`
   if let some objStr := dropSuffixCI? rest " from combat" then
@@ -404,12 +404,12 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
         else (obj0, ch?)
       if lower ctrPart == "all counters" then
         let (obj, ch) := refinePool none
-        return some (.permanent (.modifyCounters (.remove none .anyNumber) obj ch), true, ctx1)
+        return some (.permanent (.modifyCounters (.remove none .anyNumber true) obj ch), true, ctx1)
       if let some allRest := dropPrefixCI? ctrPart "all " then
         let kCore := ((dropSuffixCI? allRest " counters").orElse fun _ => dropSuffixCI? allRest " counter") |>.getD allRest
         if let some (k, _) := CounterKind.ofPrefix ((splitWordsRaw kCore).toList.map lower) then
           let (obj, ch) := refinePool (some k)
-          return some (.permanent (.modifyCounters (.remove (some k) .anyNumber) obj ch), true, ctx1)
+          return some (.permanent (.modifyCounters (.remove (some k) .anyNumber true) obj ch), true, ctx1)
       if let some (k, v) := parseCounterSpec? ctrPart then
         let (obj, ch) := refinePool (some k)
         return some (.permanent (.modifyCounters (.remove (some k) (.exact v)) obj ch), true, ctx1)

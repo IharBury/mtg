@@ -196,7 +196,7 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
     let mut extraConsumed : Nat := 0
     let fLow := lower followStr
     let costIsSacOrBehold := match parsedCost? with
-      | some c0 => c0.items.any fun | .sacrifice .. | .behold .. => true | _ => false
+      | some c0 => c0.items.any fun | .sacrifice .. | .behold .. | .blight .. => true | _ => false
       | none => false
     let refsStepAction := fLow.contains "discarded this way" || fLow.contains "one of those objects" ||
       (!costIsSacOrBehold && (fLow.contains "those cards" || fLow.contains "those objects"))
@@ -216,7 +216,7 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
             }
             tr.mapCostSpec cost0Raw
           else cost0Raw
-        let hasSac := cost0.items.any fun | .sacrifice .. => true | _ => false
+        let hasSac := cost0.items.any fun | .sacrifice .. | .blight .. => true | _ => false
         let (vSac?, ctxForYes) :=
           if hasSac then
             let (v, c) := ctx.allocVar
@@ -297,6 +297,10 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
       if let some (elseInstr, eb, ctx2) := parseSingleClause qp ctx1 elseStr then
         let (v?, ctxA) := if eb then let (v, c) := ctx2.allocVar; (some v, c) else (none, ctx2)
         return some { ctx := ctxA, steps := steps.push (v?, .optional .you none actInstr elseInstr maxTimes), idx := idx + 2 }
+    if let some cost0 := parsedCost? then
+      if let some (elseInstr, eb, ctx2) := parseSingleClause qp ctx elseStr then
+        let (v?, ctxA) := if eb then let (v, c) := ctx2.allocVar; (some v, c) else (none, ctx2)
+        return some { ctx := ctxA, steps := steps.push (v?, .optional .you (some cost0) .noop elseInstr maxTimes), idx := idx + 2 }
   return none
 
 @[noinline] private def tryParseOtherMayPair? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)

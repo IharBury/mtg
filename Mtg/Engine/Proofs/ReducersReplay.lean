@@ -707,6 +707,16 @@ private theorem applyZoneEvent_preserves (g : Game) (e : ZoneEvent)
     split
     · refine PreservesStateInv.trans ?_ (PreservesStateInv.of_insertIntoZoneList _ _ toZone libPos)
       refine PreservesStateInv.trans ?_ (PreservesStateInv.of_remapPerpetualEffects _ _ _)
+      refine PreservesStateInv.trans (g2 := _) ?_ (by
+        split
+        · apply PreservesStateInv.of_foldl
+          intro acc eid
+          split
+          · split
+            · exact PreservesStateInv.of_setObjectAt ..
+            · exact PreservesStateInv.refl acc
+          · exact PreservesStateInv.refl acc
+        · exact PreservesStateInv.refl _)
       refine PreservesStateInv.trans ?_ (PreservesStateInv.of_replaceObjectMoved _ _ _)
       exact PreservesStateInv.of_stripFromZoneList g _ fromZone
     · split

@@ -272,7 +272,8 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
     if selfLow.contains "exile it and you gain 2 life" then
       let pred : ObjectPred := .any #[.hasType .land, .all #[.isKind .permanentCard, .stat .manaValue .le (.const 3) false]]
       return some #[.ruleModifying none (.play (.mayPlayFrom .you .graveyard pred true (onceEachTurn := true) (grantDieExileGainLife? := some 2)))]
-  if let some onceRest := sl.dropPrefixLow? "once during each of your turns, you may " then
+  if let some onceRest := (sl.dropPrefixLow? "once during each of your turns, you may ").orElse
+      (fun _ => sl.dropPrefixLow? "once each turn, you may ") then
     let oSl := LowerSlice.of onceRest
     let (landsAllowed, playRest?) : Bool × Option String :=
       if let some r := oSl.dropPrefixLow? "play " then (true, some r)
@@ -302,6 +303,21 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
               (fun _ => dropSuffixCI? zonesPart0 " without paying their mana costs") with
           | some zp => (zp, true)
           | none => (zonesPart0, false)
+        let zpLow := lower zonesPart
+        if zpLow.startsWith "among cards exiled with " || zpLow.startsWith "among cards you own exiled with " then
+          let thisTurnOnly := zpLow.endsWith " this turn"
+          let objPred? : Option ObjectPred :=
+            if let some mvRest := dropPrefixCI? objPart "a spell with mana value less than or equal to " then
+              (parseValueExpr mvRest).map fun v => .stat .manaValue .le v false
+            else if let some mvRest := dropPrefixCI? objPart "a spell with mana value " then
+              if let some vStr := dropSuffixCI? mvRest " or less" then
+                (parseValueExpr vStr).map fun v => .stat .manaValue .le v false
+              else none
+            else (parseNounPhrase objPart).map fun np => stripSpellCard np.filter.pred
+          if let some spPred := objPred? then
+            return some #[.ruleModifying none (.play (.mayPlayFrom .you .exile spPred landsAllowed
+              (linkedExile := true) (freeCast := isFree) (onceEachTurn := true)
+              (enterCounter? := enterCtr?) (exiledThisTurnOnly := thisTurnOnly)))]
         let (z1Str, z2Str?) :=
           match splitFirstCI? zonesPart " or from " with
           | some (a, b) => (a, some b)

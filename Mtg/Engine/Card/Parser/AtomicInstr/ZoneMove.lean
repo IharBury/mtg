@@ -876,6 +876,35 @@ private def extractLibDest (restOwn : String) : Option String :=
               let pool := ObjectExpr.inZones .battlefield (ObjectPred.andAll #[basePred, .controlledBy { relation := .anyPlayer, pred := .matchesExpr who }])
               let ch : MoveChoiceSpec := { chooser := .player who, count := cntR }
               return some (.moveZone pool .exile .exile { choice? := some ch }, true, ctx1)
+        let handSfx? :=
+          (dropSuffixCI? exTail " from their hand").orElse fun _ =>
+          (dropSuffixCI? exTail " from his or her hand").orElse fun _ =>
+          dropSuffixCI? exTail " from that player's hand"
+        if let some handCore := handSfx? then
+          let hLow := lower handCore
+          if !hLow.contains "target " && !hLow.contains "all " && !hLow.contains "each " then
+            let (cntR, predRaw) := (parseExprCountRange? handCore).getD (.exact (.const 1), handCore)
+            let predClean := ((dropPrefixCI? predRaw "a ").orElse fun _ => dropPrefixCI? predRaw "an ") |>.getD predRaw
+            let predCore := ((dropSuffixCI? predClean " cards").orElse fun _ => dropSuffixCI? predClean " card") |>.getD predClean
+            let pred : ObjectPred :=
+              if predCore.isEmpty || lower predCore == "card" || lower predCore == "cards" then .anyObject
+              else match parseNounPhrase (predCore ++ " card") with
+                | some np =>
+                  match np.filter.pred with
+                  | .isKind .card => .anyObject
+                  | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+                  | other => other
+                | none => .anyObject
+            match who with
+            | .matching rel pPred =>
+              let (v, ctx2) := ctx1.allocLoopVar
+              let pool := ObjectExpr.inZones (.handOf (.stepPlayers v)) pred
+              let ch : MoveChoiceSpec := { chooser := .player (.stepPlayers v), count := cntR }
+              return some (.forEach (.eachPlayer { relation := rel, pred := pPred }) v (.moveZone pool .exile .exile { choice? := some ch }), true, ctx2)
+            | _ =>
+              let pool := ObjectExpr.inZones (.handOf who) pred
+              let ch : MoveChoiceSpec := { chooser := .player who, count := cntR }
+              return some (.moveZone pool .exile .exile { choice? := some ch }, true, ctx1)
         match who with
         | .matching rel pred =>
           let (v, ctx2) := ctx1.allocLoopVar

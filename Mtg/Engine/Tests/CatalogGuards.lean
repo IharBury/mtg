@@ -18,6 +18,7 @@ import Mtg.Engine.Catalog.SecretsOfStrixhavenMysticalArchive
 import Mtg.Engine.Catalog.TeenageMutantNinjaTurtles
 import Mtg.Engine.Catalog.TeenageMutantNinjaTurtlesCommander
 import Mtg.Engine.Catalog.TeenageMutantNinjaTurtlesSourceMaterial
+import Mtg.Engine.Catalog.LorwynEclipsed
 
 /-!
 # Catalog helper and single-card parse guards
@@ -580,5 +581,44 @@ open Mtg.Engine.Catalog
   undercitySewers.modellingError?.isNone
 #guard wavesOfAggression.name == "Waves of Aggression" &&
   wavesOfAggression.modellingError?.isNone
+
+#guard ashlingRekindled.name == "Ashling, Rekindled" &&
+  ashlingRekindled.otherFace.any (fun b => b.name == "Ashling, Rimebound") &&
+  ashlingRekindled.modellingError?.isNone
+#guard okoLorwynLiege.name == "Oko, Lorwyn Liege" &&
+  okoLorwynLiege.otherFace.any (fun b => b.name == "Oko, Shadowmoor Scion") &&
+  okoLorwynLiege.modellingError?.isNone
+#guard eirduCarrierOfDawn.name == "Eirdu, Carrier of Dawn" &&
+  eirduCarrierOfDawn.otherFace.any (fun b => b.name == "Isilu, Carrier of Twilight") &&
+  eirduCarrierOfDawn.modellingError?.isNone
+#guard grubStoriedMatriarch.name == "Grub, Storied Matriarch" &&
+  grubStoriedMatriarch.otherFace.any (fun b => b.name == "Grub, Notorious Auntie") &&
+  grubStoriedMatriarch.modellingError?.isNone
+#guard celestialReunion.name == "Celestial Reunion" &&
+  celestialReunion.modellingError?.isNone
+#guard pyrrhicStrike.name == "Pyrrhic Strike" &&
+  pyrrhicStrike.modellingError?.isNone
+#guard dawnhandDissident.name == "Dawnhand Dissident" &&
+  dawnhandDissident.modellingError?.isNone
+#guard goliathDaydreamer.name == "Goliath Daydreamer" &&
+  goliathDaydreamer.modellingError?.isNone
+#guard maralenFaeAscendant.name == "Maralen, Fae Ascendant" &&
+  maralenFaeAscendant.modellingError?.isNone
+#guard spinerockTyrant.name == "Spinerock Tyrant" &&
+  spinerockTyrant.hasSimpleKeyword (.mechanic .wither) &&
+  spinerockTyrant.modellingError?.isNone
+#guard kindleTheInnerFlame.name == "Kindle the Inner Flame" &&
+  kindleTheInnerFlame.modellingError?.isNone
+#guard raidingSchemes.name == "Raiding Schemes" &&
+  raidingSchemes.modellingError?.isNone
+#guard mornsongAria.name == "Mornsong Aria" &&
+  mornsongAria.modellingError?.isNone
+#guard glenElendrasAnswer.name == "Glen Elendra's Answer" &&
+  glenElendrasAnswer.modellingError?.isNone
+#guard mutableExplorer.name == "Mutable Explorer" &&
+  mutableExplorer.modellingError?.isNone
+#guard catharsis.name == "Catharsis" &&
+  catharsis.keywords.any (fun | .evoke _ => true | _ => false) &&
+  catharsis.modellingError?.isNone
 
 end Mtg.Engine.Tests.CatalogGuards

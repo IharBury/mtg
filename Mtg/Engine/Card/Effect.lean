@@ -231,10 +231,10 @@ private def inspectMovesLibrary (spec : InspectLibrarySpec) : Bool :=
     | .splitIntoPiles _ _ _ d1 d2 =>
       if fromOutside then destIsLibrary d1 || destIsLibrary d2
       else !destIsLibrary d1 || !destIsLibrary d2
-    | .faceDownFaceUpPiles .. | .excludeOneThenCast .. => true
+    | .faceDownFaceUpPiles .. | .excludeOneThenCast .. | .exileOnePerControlledColor .. => true
   let restMoves :=
     match spec.rest with
-    | .hand | .graveyard | .exile => !fromOutside
+    | .hand | .graveyard | .optionalGraveyard | .exile => !fromOutside
     | .leaveInPlace | .topAnyOrder | .bottomRandom | .bottomAnyOrder | .shuffleIntoLibrary => false
   match spec.source with
   | .millCards _ _ => true

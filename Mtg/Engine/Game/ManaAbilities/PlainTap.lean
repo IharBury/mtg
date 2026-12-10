@@ -495,6 +495,21 @@ private def populateManaAbilityOutputs (g : Game) (p : PlayerId) (o : GameObject
             keepUntilEndOfTurn := false
             modeChoices := #[]
             extraEffect? := some ab.effect }
+      | .bind v (.player (.addMana .you mp)) rest =>
+        let env : EvalEnv := { controller := p, sourceId := some o.id, chosenX := chosenX }
+        let rawOut := g.evalManaSpec env mp.spec
+        let normOut :=
+          match rawOut with
+          | .colorAmong _ _ => rawOut
+          | _ => if rawOut.amount == 0 then .fixed #[] else rawOut
+        { base with
+          output := normOut
+          restriction := mp.restriction.map (·.resolveChosenSubtype o.status.chosenCreatureType)
+          riders := mp.allRiders
+          damageYou := mp.damageYou
+          keepUntilEndOfTurn := mp.dontLoseUntilEot
+          modeChoices := #[]
+          extraEffect? := some { ab.effect with body := .bind v .noop rest } }
       | _ =>
         { base with
           output := .fixed #[]

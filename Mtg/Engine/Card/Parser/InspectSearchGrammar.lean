@@ -208,20 +208,23 @@ private structure InspectSourceParse where
     | none => ctx
   let some (libPart, untilPart0) := (pSplitFirstCI? r " library until you reveal ").orElse
       (fun _ => (pSplitFirstCI? r " library until you exile ").orElse
-        (fun _ => (pSplitFirstCI? r " library until they exile ").orElse
-          (fun _ => (pSplitFirstCI? r " library until they reveal ").orElse
-            (fun _ => (pDropPrefixCI? r "it until you reveal ").map ("your", ·) |>.orElse
-              (fun _ => (pDropPrefixCI? r "it until you exile ").map ("your", ·)))))) | return none
+        (fun _ => (pSplitFirstCI? r " library until they have exiled ").orElse
+          (fun _ => (pSplitFirstCI? r " library until you have exiled ").orElse
+            (fun _ => (pSplitFirstCI? r " library until they exile ").orElse
+              (fun _ => (pSplitFirstCI? r " library until they reveal ").orElse
+                (fun _ => (pDropPrefixCI? r "it until you reveal ").map ("your", ·) |>.orElse
+                  (fun _ => (pDropPrefixCI? r "it until you exile ").map ("your", ·)))))))) | return none
   let some (who, c1) := parsePossessivePlayerWithCtx ctxSubj libPart | return none
   -- Peel optional inline `", put ..."` (`Synthetic Destiny`) and `", where X is <V>"` (`Dack Fayden`)
   let (untilPart1, ruInlineAct?) :=
     match pSplitFirstCI? untilPart0 ", put " with
     | some (a, b) => (a, some ("put " ++ b))
     | none => (untilPart0, none)
-  let (untilPart, whereXVal?) : String × Option ValueExpr :=
+  let (untilPart2, whereXVal?) : String × Option ValueExpr :=
     match pSplitFirstCI? untilPart1 ", where x is " with
     | some (a, b) => (a, parseValueExpr b)
     | none => (untilPart1, none)
+  let untilPart := (pDropSuffixCI? untilPart2 " this way").getD untilPart2
   if exileWhile then
     if let some mvRest := pDropPrefixCI? untilPart "cards with total mana value " then
       if let some (.ge, v) := parseCmpBound? mvRest then
@@ -276,7 +279,8 @@ private structure InspectSourceParse where
   if !(l0.startsWith "mill " || l0.contains " mills ") then return none
   let hasFromAmong (t : String) : Bool :=
     t.contains "from among them" || t.contains "from among the milled cards" ||
-    t.contains "from among those cards" || t.contains "revealed this way"
+    t.contains "from among those cards" || t.contains "revealed this way" ||
+    ((t.contains "put " || t.contains "puts ") && t.contains "milled this way")
   let hasNextFromAmong :=
     match sents[idx + 1]? with
     | some s1 => hasFromAmong (pLower s1)
@@ -390,6 +394,9 @@ private def adjustInspectDest (byRevealer : Bool) (destRaw : String) (d : DestZo
           ok := false; break
       if ok && !picks.isEmpty then
         return some (.sequentialPicks picks, cCur)
+  -- `"For each of those colors, you may exile a card of that color from among the revealed cards"` (`Sanar, Innovative First-Year`)
+  if l == "for each of those colors, you may exile a card of that color from among the revealed cards" then
+    return some (.exileOnePerControlledColor { duration := .untilEndOfTurn, landsAllowed := false }, c)
   -- `"Put one of those cards <dest> for each opponent[ goaded]"`
   if let some r := pDropPrefixCI? s "put one of those cards " then
     if let some (dStr, tail) := pSplitFirstCI? r " for each opponent" then
@@ -400,10 +407,11 @@ private def adjustInspectDest (byRevealer : Bool) (destRaw : String) (d : DestZo
 
 @[noinline] private def parseInspectMoveAllAction? (s : String) (byRevealer : Bool)
     (c : DiscourseCtx) : Option (InspectAction × DiscourseCtx) := Id.run do
-  -- Filtered `"Put all <pred> revealed this way / from among them <dest>"` (e.g. `Branching Timeline`, `Greensleeves`)
-  if let some rAllRev := pDropPrefixCI? s "put all " then
+  -- Filtered `"Put all/each <pred> revealed this way / milled this way / from among them <dest>"` (e.g. `Branching Timeline`, `Greensleeves`, `Grub's Command`)
+  if let some rAllRev := (pDropPrefixCI? s "put all ").orElse (fun _ => pDropPrefixCI? s "put each ") then
     let allSplit? :=
       (pSplitFirstCI? rAllRev " revealed this way ").orElse fun _ =>
+      (pSplitFirstCI? rAllRev " milled this way ").orElse fun _ =>
       pSplitFirstCI? rAllRev " from among them "
     if let some (predPart, destPart) := allSplit? then
       let pLow := pLower predPart
@@ -486,7 +494,20 @@ private def adjustInspectDest (byRevealer : Bool) (destRaw : String) (d : DestZo
           |>.getD .anyObject
       if let some (d, m, c2) := parseDestZoneWithMods? c destPart then
         return some (.takeMatching (stripCardKindPred rawPred) cnt d m revTaken false, c2)
-  if let some r := pDropPrefixCI? work "put " then
+  if let some r := (pDropPrefixCI? work "put ").orElse (fun _ => pDropPrefixCI? work "return ") then
+    -- `"Put any number of those <pred> cards <dest>"` (`Aurora Awakener`)
+    if let some anyRest := pDropPrefixCI? r "any number of those " then
+      let cardSplit? :=
+        (pSplitFirstCI? anyRest " cards ").orElse fun _ => pSplitFirstCI? anyRest " card "
+      if let some (predPart0, destPart) := cardSplit? then
+        let predPart := if pLower predPart0 == "permanent" then "permanent card" else predPart0
+        let rawPred :=
+          if predPart.isEmpty then .anyObject
+          else (parseNounPhrase predPart).map (·.filter.pred)
+            |>.orElse (fun _ => (parseNounPhrase (predPart ++ " card")).map (·.filter.pred))
+            |>.getD .anyObject
+        if let some (d, m, c2) := parseDestZoneWithMods? c destPart then
+          return some (.takeMatching (stripCardKindPred rawPred) .anyNumber d m revTaken atRand none none none none, c2)
     let fromSplit? :=
       (pSplitFirstCI? r " from among them").orElse fun _ =>
       (pSplitFirstCI? r " from among the milled cards").orElse fun _ =>
@@ -532,14 +553,17 @@ private def adjustInspectDest (byRevealer : Bool) (destRaw : String) (d : DestZo
     Option (InspectAction × Option RestPlacement × Bool × DiscourseCtx) :=
   let s00 := pClean rawSent
   let s0 := (pDropPrefixCI? s00 "then ").getD s00
-  -- Strip optional player subject (`"The player puts ..."`, `"That player puts ..."`, `"You put ..."`)
+  -- Strip optional player subject (`"The player puts ..."`, `"That player puts ..."`, `"You put ..."`, `"puts ..."`)
   let (s1, byRevealer) : String × Bool :=
     match (pDropPrefixCI? s0 "the player puts ").orElse (fun _ => pDropPrefixCI? s0 "that player puts ") with
     | some r => ("put " ++ r, true)
     | none =>
-      match pDropPrefixCI? s0 "you put " with
-      | some r => ("put " ++ r, false)
-      | none => (s0, false)
+      match pDropPrefixCI? s0 "puts " with
+      | some r => ("put " ++ r, true)
+      | none =>
+        match pDropPrefixCI? s0 "you put " with
+        | some r => ("put " ++ r, false)
+        | none => (s0, false)
   -- Split optional inline `" and lose life equal to that permanent's/its mana value"` (`Jhoira`)
   let (s1b, loseMvLife) : String × Bool :=
     match (pSplitFirstCI? s1 " and lose life equal to ").orElse (fun _ => pSplitFirstCI? s1 " and you lose life equal to ") with
@@ -550,9 +574,10 @@ private def adjustInspectDest (byRevealer : Bool) (destRaw : String) (d : DestZo
   -- Preserve split-destination `"reveal ... from among them, put all ... and the rest ..."` (`Zimone's Experiment`).
   let (s, extraRest?) : String × Option RestPlacement :=
     if (pLower s1b).contains " from among them, put all " then (s1b, none)
-    else match (pSplitFirstCI? s1b " and put the rest ").orElse
-        (fun _ => (pSplitFirstCI? s1b " and the rest ").orElse
-          (fun _ => pSplitFirstCI? s1b " and the other ")) with
+    else match (pSplitFirstCI? s1b ", then put the rest ").orElse
+        (fun _ => (pSplitFirstCI? s1b " and put the rest ").orElse
+          (fun _ => (pSplitFirstCI? s1b " and the rest ").orElse
+            (fun _ => pSplitFirstCI? s1b " and the other "))) with
     | some (a, b) => (a, parseRestPlacement? ("put the rest " ++ b))
     | none =>
       match pSplitFirstCI? s1b ", then shuffle the rest" with
@@ -612,6 +637,10 @@ private structure InspectTrailState where
             action := .moveAll .exile { m with grantPlayPerm? := some gpp } flt
             ctx1 := c2
             consumed := consumed + 1 + extraAnyMana
+        | .exileOnePerControlledColor _ =>
+          action := .exileOnePerControlledColor gpp0
+          ctx1 := c2
+          consumed := consumed + 1
         | .none =>
           match src with
           | .revealUntil _ _ _ true =>
@@ -701,9 +730,23 @@ private structure InspectTrailState where
             consumed := consumed + 1
           | _, _ => pure ()
 
-  -- Check optional `"Put the rest ..."` / `"Shuffle the rest ..."` / `"Put each other card exiled this way ..."` / `"If you don't put the card onto the battlefield, put it into your hand"` sentence
+  -- Check optional `"Put the rest ..."` / `"Shuffle the rest ..."` / `"Then shuffle."` / `"Put each other card exiled this way ..."` / `"If you don't put the card onto the battlefield, put it into your hand"` sentence
   if h : idx + consumed < sents.size then
-    if let some rp := parseRestPlacement? sents[idx + consumed] then
+    let nxtLow := pLower (pClean sents[idx + consumed])
+    if nxtLow == "then shuffle" || nxtLow == "shuffle" then
+      restPlace := .shuffleIntoLibrary
+      consumed := consumed + 1
+      -- Allow trailing `"You may cast the exiled cards this turn."` after `"Then shuffle."` (`Sanar, Innovative First-Year`)
+      if h2 : idx + consumed < sents.size then
+        let nxt2 := pClean sents[idx + consumed]
+        if let some (_, gpp0, c2) := parseGrantPlayPermClause? ctx1 nxt2 then
+          match action with
+          | .exileOnePerControlledColor _ =>
+            action := .exileOnePerControlledColor gpp0
+            ctx1 := c2
+            consumed := consumed + 1
+          | _ => pure ()
+    else if let some rp := parseRestPlacement? sents[idx + consumed] then
       restPlace := rp
       consumed := consumed + 1
 
