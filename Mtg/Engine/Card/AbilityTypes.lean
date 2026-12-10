@@ -658,6 +658,7 @@ inductive DelayedTokenAction where
   | destroyAtEndStep
   | exileAtEndStep
   | exileAtEndOfCombat
+  | sacrificeAtEndOfCombat
   | sacrificeAtEndStepUnless (cond : Condition)
 deriving Inhabited, BEq, HasTextChange
 
@@ -868,6 +869,9 @@ structure SearchLibrarySpec where
   an opponent chooses `n` of the revealed cards to put into controller's hand; the rest
   are shuffled into controller's library). -/
   oppChooseToHand? : Option (PlayerExpr × Nat) := none
+  /-- Optional extra object(s) (such as a previously exiled nontoken card) put into `dest`
+  simultaneously with the searched card(s) in a single batch (e.g. Sword of Hearth and Home). -/
+  alsoPutToDest? : Option ObjectExpr := none
 deriving Inhabited, BEq, HasTextChange
 
 /-- Player status/designation granted by `PlayerOp.setStatus` (4 constructors). -/

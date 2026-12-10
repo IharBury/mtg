@@ -552,7 +552,17 @@ def addManaUnits (g : Game) (p : PlayerId) (units : Array ManaUnit)
                 else GameEvent.isTreasureSourceInLog g.events srcId
               | none => GameEvent.isTreasureSourceInLog g.events srcId
             | none => false
-        { u with fromTreasure := isTreasureSrc }
+        let isArtifactSrc : Bool :=
+          u.fromArtifact ||
+            match u.source with
+            | some srcId =>
+              match g.findObject? srcId with
+              | some src =>
+                if src.isOnBattlefield then g.hasType src .artifact
+                else GameEvent.isArtifactSourceInLog g.events srcId
+              | none => GameEvent.isArtifactSourceInLog g.events srcId
+            | none => false
+        { u with fromTreasure := isTreasureSrc, fromArtifact := isArtifactSrc }
     let c := cause.orElse (fun _ => g.resolvingOneShotCause p (units[0]?.bind (·.source)))
     g.record (GameEvent.manaAdded g.turnNumber p units (cause := c))
 
@@ -562,10 +572,11 @@ def addMana (g : Game) (p : PlayerId) (t : ManaType) (n : Nat := 1)
     (restriction : Option ManaSpendRestriction := none)
     (riders : Array SpellRiderSpec := #[])
     (cause : Option EventCause := none)
-    (fromTreasure : Bool := false) : Game :=
+    (fromTreasure : Bool := false)
+    (fromArtifact : Bool := false) : Game :=
   if n == 0 then g
   else
-    let units := Array.replicate n { mana := t, source, restriction, riders, fromTreasure }
+    let units := Array.replicate n { mana := t, source, restriction, riders, fromTreasure, fromArtifact }
     g.addManaUnits p units (cause := cause.orElse (fun _ => g.resolvingOneShotCause p source))
 
 /-- Resolving one-shot cause for a batch when a spell or ability is actively

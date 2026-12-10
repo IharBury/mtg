@@ -209,6 +209,10 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
                  ctx.lastActionVar?.map ObjectExpr.stepObjects |>.orElse (fun _ => ctx.lastSubject?) |>.getD .allTargets
                else ctx.lastSubject?.getD .allTargets
              some (ForEachSpec.eachObject subj, { ctx1 with lastSubject? := some (.stepObjects v) })
+           else if iterLow0 == "other opponent" || iterLow0 == "an opponent who does not (is the defending player)" ||
+               iterLow0 == "opponent who does not (is the defending player)" then
+             some (ForEachSpec.eachPlayer { relation := .opponent, pred := .not .isDefendingPlayer } isSim,
+               { ctx1 with lastPlayer? := some (.stepPlayers v) })
            else match parsePlayerFilter? iterNoSim |>.orElse (fun _ => parsePlayerFilter? iterStr) with
            | some pf => some (ForEachSpec.eachPlayer pf isSim, { ctx1 with lastPlayer? := some (.stepPlayers v) })
            | none =>
@@ -243,6 +247,11 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
     (parseSub : DiscourseCtx → String → Option (Instruction × Bool × DiscourseCtx))
     (ctx : DiscourseCtx) (sl0 : LowerSlice) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
   if let some (lhs, rhs0) := sl0.splitFirstLow? ", then " then
+    let lhsLow := lower lhs
+    let rhsLow := lower rhs0
+    if (rhsLow == "shuffle" || rhsLow == "shuffle your library" || rhsLow == "shuffle their library") &&
+        (lhsLow.contains " may each search " || lhsLow.contains " may search ") then
+      return none
     if let some (i1, b1, ctx1) := parseSub ctx lhs then
       -- Fold immediate flicker (`"Exile <obj>, then return it to the battlefield under ..."`) into `DelayedReturnSpec.immediately`
       let rl0 := lower rhs0
@@ -409,9 +418,37 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
               return some (.forEach (.eachPlayer { relation := rel, pred } true) v (.optional (.stepPlayers v) none inner .noop), false, { ctx3 with lastActionVar? := ctx.lastActionVar? })
             return some (.forEach (.eachPlayer { relation := rel, pred }) v (.optional (.stepPlayers v) none inner .noop), b, ctx3)
         | _ =>
+          let (mayRestClean, hadEach) :=
+            match dropPrefixCI? mayRest0 "each " with
+            | some r => (r, true)
+            | none => (mayRest0, false)
+          let isMultiPlayerTarget : Bool :=
+            match who with
+            | .target idx =>
+              match ctx1.slots[idx]? with
+              | some sl => sl.count != .exact 1
+              | none => false
+            | _ => false
+          if hadEach && isMultiPlayerTarget then
+            let (v, ctx2) := ctx1.allocLoopVar
+            let loopCtx : DiscourseCtx := { ctx2 with lastPlayer? := some (.stepPlayers v) }
+            if let some (inner0, b, ctx3) := parseSub loopCtx mayRestClean then
+              let inner :=
+                match inner0 with
+                | .player (.searchLibrary spec) =>
+                  let zones' := { spec.zones with owner := .ofPlayer (.stepPlayers v) }
+                  let dest' :=
+                    match spec.dest with
+                    | .battlefield .controller => DestZoneSpec.battlefield (.player (.stepPlayers v))
+                    | .hand .controller => DestZoneSpec.hand (.player (.stepPlayers v))
+                    | d => d
+                  .player (.searchLibrary { spec with searcher := .stepPlayers v, zones := zones', dest := dest' })
+                | other => bindLoopPlayerInstr v (lower mayRestClean) other
+              return some (.forEach (.eachPlayer { relation := .anyPlayer, pred := .matchesExpr who }) v
+                (.optional (.stepPlayers v) none inner .noop), b, ctx3)
           let tryInner :=
-            (parseSub { ctx1 with lastPlayer? := some who } mayRest0).orElse fun _ =>
-              match dropPrefixCI? mayRest0 (whoStr ++ " ") with
+            (parseSub { ctx1 with lastPlayer? := some who } mayRestClean).orElse fun _ =>
+              match dropPrefixCI? mayRestClean (whoStr ++ " ") with
               | some r => parseSub ctx1 r
               | none => none
           if let some (inner0, b, ctx2) := tryInner then
@@ -624,6 +661,30 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
       let reflEff : Effect := { targets := reflCtx'.toTargetSpec, body := reflBody }
       return some (mkReflexiveWhenYouDo reflEff, false, ctx)
 
+  -- `"<who> chooses <np> they control and puts <counters> on it"` (`Mikey & Mona, Mutant Sitters`)
+  if let some (whoStr, afterCh) := sl0.splitFirstLow? " chooses " then
+    if let some (npPart, actPart) := splitFirstUnquotedCI? afterCh " and " then
+      if !(lower npPart).contains "target " then
+        if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+          let (npCore, theyCtrl) :=
+            match (dropSuffixCI? npPart " they control").orElse (fun _ => dropSuffixCI? npPart " that player controls") with
+            | some a => (a, true)
+            | none => (npPart, false)
+          if let some np := parseNounPhrase npCore then
+            if !np.isTarget then
+              let poolPred :=
+                if theyCtrl then ObjectPred.andAll #[np.filter.pred, .controlledBy (.ofExpr who)]
+                else np.filter.pred
+              let pool := ObjectExpr.inZones np.filter.zones poolPred
+              let (vCh, ctx2) := ctx1.allocLoopVar
+              let actNorm :=
+                match dropPrefixCI? actPart "puts " with
+                | some r => "put " ++ r
+                | none => actPart
+              let bodyCtx : DiscourseCtx := { ctx2 with lastSubject? := some (.stepObjects vCh), lastPlayer? := some who, lastActionVar? := some vCh }
+              if let some (body, b, ctx3) := recParse bodyCtx actNorm then
+                return some (.forEach (.chosenObjects who pool (.exact (.const 1))) vCh body, b, ctx3)
+
   -- `"<who> choose[s] <cnt> of <objs>, then for each of them, <body>"` (`ForEachSpec.chosenObjects` round-trip)
   if let some (chooseHead, loopBodyStr) := sl0.splitFirstLow? ", then for each of them, " then
     let chSplit? :=
@@ -633,7 +694,16 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
       if let some (cntStr, objsStr) := splitFirstUnquotedCI? cntObjStr " of " then
         match parsePlayerWithCtx ctx whoStr, parseExprCountRange? (cntStr ++ " card") with
         | some (who, ctx1), some (cntR, _) =>
-          if let some (objs, ctx2) := parseObjWithCtx ctx1 objsStr then
+          let isTargetChooser := match who with | .target _ => true | _ => false
+          let objCtx := if isTargetChooser then { ctx1 with lastPlayer? := some who } else ctx1
+          if let some (objs0, ctx2) := parseObjWithCtx objCtx objsStr then
+            let objs :=
+              if isTargetChooser then
+                ({ onObjectPred := fun
+                     | .controlledBy { relation := .anyPlayer, pred := .thatPlayer } => .controlledBy (.ofExpr who)
+                     | .ownedBy { relation := .anyPlayer, pred := .thatPlayer } => .ownedBy (.ofExpr who)
+                     | p => p } : ExprTransform).mapObjectExpr objs0
+              else objs0
             let (v, ctx3) := ctx2.allocLoopVar
             let loopCtx : DiscourseCtx := { ctx3 with lastSubject? := some (.stepObjects v), lastActionVar? := some v }
             if let some (body, _, ctx4) := recParse loopCtx loopBodyStr then

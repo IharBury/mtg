@@ -31,6 +31,23 @@ def name : PredefinedToken → String
 def oracleNoun (p : PredefinedToken) : String :=
   s!"{p.name} token"
 
+def ofOracle? (s : String) : Option PredefinedToken :=
+  match s.trimAscii.copy.map Char.toLower with
+  | "treasure" => some .treasure
+  | "food" => some .food
+  | "clue" => some .clue
+  | "powerstone" => some .powerstone
+  | "incubator" => some .incubator
+  | "map" => some .map
+  | "junk" => some .junk
+  | "lander" => some .lander
+  | "mutagen" => some .mutagen
+  | "vibranium" => some .vibranium
+  | "heartwood" => some .heartwood
+  | "monster role" => some .monsterRole
+  | "royal role" => some .royalRole
+  | _ => none
+
 end PredefinedToken
 
 namespace NamedCardToken

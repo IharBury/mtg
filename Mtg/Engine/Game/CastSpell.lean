@@ -265,7 +265,9 @@ private structure GyCastPermCheck where
 def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := false)
     (sneakAttacker : Option ObjectId := none)
     (beamMeUpCreature : Option ObjectId := none)
-    (asBackFace : Bool := false) : Except String Game := do
+    (asBackFace : Bool := false)
+    (asSplitRight : Bool := false)
+    (asFused : Bool := false) : Except String Game := do
   if !g.hasPriority p then
     throw "You don't have priority"
   if g.cantCastSpellsThisTurn p then
@@ -276,8 +278,10 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     throw "During combat, players can't cast spells (Yuriko, Blade of the Mighty)"
   if g.opponentsCantCastOnActiveTurn p then
     throw "Opponents can't cast spells during that player's turn"
-  if asAdventure && asBackFace then
-    throw "Cannot cast both an Adventure and a back face"
+  let modeFlags := (if asAdventure then 1 else 0) + (if asBackFace then 1 else 0) +
+    (if asSplitRight then 1 else 0) + (if asFused then 1 else 0)
+  if modeFlags > 1 then
+    throw "Cannot combine multiple face/split cast modes"
   let some card := g.findObject? id | throw "no such object"
   if !g.mayPlay p card then
     throw (g.playZoneError p card)
@@ -293,19 +297,36 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
       | some bf => pure (some bf)
       | none => throw s!"{g.name card} has no castable back face (CR 712.8b)"
     else pure none
+  let splitOverride? : Option CardDef ←
+    if asFused then
+      if card.zone != .hand p then
+        throw "You may cast both halves of a card with fuse only from your hand (CR 702.102a)"
+      match fusedCardDef? bc with
+      | some ff => pure (some ff)
+      | none => throw s!"{g.name card} does not have fuse (CR 702.102)"
+    else if asSplitRight then
+      match bc.rightSplitCardDef? with
+      | some rf => pure (some rf)
+      | none => throw s!"{g.name card} is not a split card (CR 709)"
+    else if !asAdventure && !asBackFace && bc.isSplitCard then
+      pure (some bc.leftSplitCardDef)
+    else pure none
+  let isSplitCast := splitOverride?.isSome
   let rawFace :=
-    match asAdventure, bc.adventure, backFace? with
-    | true, some adv, _ => adv.toCardDef
-    | _, _, some bf => bf
-    | _, _, _ => bc
+    match asAdventure, bc.adventure, backFace?, splitOverride? with
+    | true, some adv, _, _ => adv.toCardDef
+    | _, _, some bf, _ => bf
+    | _, _, _, some sf => sf
+    | _, _, _, _ => bc
   let evalCard :=
-    match backFace? with
-    | some bf => { card with printed := bf, status := { card.status with transformed := true } }
-    | none => card
+    match backFace?, splitOverride? with
+    | some bf, _ => { card with printed := bf, status := { card.status with transformed := true } }
+    | none, some sf => { card with printed := sf }
+    | none, none => card
   let grantedSpellKws :=
     g.staticSpellKeywordGrants p evalCard ++ g.matchingNextSpellKeywords p evalCard
   let kwFace :=
-    if asAdventure || asBackFace then
+    if asAdventure || asBackFace || isSplitCast then
       { rawFace with keywords := KeywordAbility.merge rawFace.keywords grantedSpellKws }
     else { bc with keywords := KeywordAbility.merge (g.currentKeywords card) grantedSpellKws }
   let pName := g.playerName p
@@ -317,7 +338,7 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     card.zone == .library p && ((g.findPlayer? p).bind (·.library.back?)) == some id
   let libGrant? :=
     if fromTop then
-      let checkLibObj := if asAdventure || asBackFace then { evalCard with printed := rawFace } else evalCard
+      let checkLibObj := if asAdventure || asBackFace || isSplitCast then { evalCard with printed := rawFace } else evalCard
       g.staticPlayFromZoneGrants? p checkLibObj .library
     else none
   let staticGyOnceSourceId? := res.staticGyOnceSourceId?.orElse fun _ => libGrant?.bind (·.1)
@@ -341,8 +362,8 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     origPerm := res.origPerm
     way
     isCopy := if prepSrc.isSome then some true else none
-    overridePrinted := if asAdventure || asBackFace then some rawFace else none
-    adventurerCard := if asAdventure then some card.printed else none
+    overridePrinted := if asAdventure || asBackFace || isSplitCast then some rawFace else none
+    adventurerCard := if asAdventure || isSplitCast then some card.printed else none
     asBackFace
     moveCause := some (.gameRule .spellCast)
     grantPriorityOnComplete := true

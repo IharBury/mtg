@@ -39,6 +39,9 @@ def exactValueMap : Std.HashMap String ValueExpr :=
     ("those exiled cards's power", .objectStat .power .costPaidObjects),
     ("the sacrificed creature's mana value", .objectStat .manaValue .costPaidObjects),
     ("sacrificed creature's mana value", .objectStat .manaValue .costPaidObjects),
+    ("the exiled creature's mana value", .objectStat .manaValue .costPaidObjects),
+    ("exiled creature's mana value", .objectStat .manaValue .costPaidObjects),
+    ("the exiled card's mana value", .objectStat .manaValue .costPaidObjects),
     ("those exiled cards's mana value", .objectStat .manaValue .costPaidObjects),
     ("the number of those exiled cards", .aggregate .count .one .costPaidObjects),
     ("the number of colors in your commanders' color identity", .playerMetric .commanderColorIdentityCount .you),
@@ -285,7 +288,29 @@ def exactValueMap : Std.HashMap String ValueExpr :=
 
 @[noinline] private def parseValueAggregateAndCounterB? (parseObj : String → Option ObjectExpr)
     (sl : LowerSlice) : Option ValueExpr := Id.run do
-  -- Counters (`the number of [<kind>] counter(s) on <obj>`).
+  -- Counters (`the number of [<kind>] counter(s) on/among <obj>`).
+  if let some rest := (sl.dropPrefixLow? "the number of counters among ").orElse
+      (fun _ => (sl.dropPrefixLow? "the number of counter among ").orElse
+        (fun _ => sl.dropPrefixLow? "the total number of counters on ")) then
+    return (parseObj rest).map (.aggregate .sum (.counterCount none))
+  if let some rest := (sl.dropPrefixLow? "the number of ").orElse
+      (fun _ => (sl.dropPrefixLow? "for each ").orElse
+        (fun _ => sl.dropPrefixLow? "the total number of ")) then
+    if let some (kindStr, objStr) := (splitFirstCI? rest " counters among ").orElse
+        (fun _ => splitFirstCI? rest " counter among ") then
+      let ws := (splitWords kindStr).toList.map lower
+      match CounterKind.ofPrefix ws, parseObj objStr with
+      | some (k, n), some obj =>
+        if n == ws.length then return some (.aggregate .sum (.counterCount (some k)) obj)
+      | _, _ => pure ()
+    if sl.startsWithLow "the total number of " then
+      if let some (kindStr, objStr) := (splitFirstCI? rest " counters on ").orElse
+          (fun _ => splitFirstCI? rest " counter on ") then
+        let ws := (splitWords kindStr).toList.map lower
+        match CounterKind.ofPrefix ws, parseObj objStr with
+        | some (k, n), some obj =>
+          if n == ws.length then return some (.aggregate .sum (.counterCount (some k)) obj)
+        | _, _ => pure ()
   if let some rest := (sl.dropPrefixLow? "the number of counters on ").orElse
       (fun _ => sl.dropPrefixLow? "the number of counter on ") then
     return (parseObj rest).map (.counterCount none)

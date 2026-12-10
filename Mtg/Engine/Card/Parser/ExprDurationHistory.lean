@@ -276,6 +276,10 @@ def parseDuration (raw : String) : Option DurationExpr := Id.run do
   if let some rest := sl.dropPrefixLow? "until " then
     if let some whoStr := dropSuffixCI? rest "'s next turn" then
       return (parsePlayerExpr? whoStr).map DurationExpr.untilNextTurnOf
+    if let some (whoStr, stepStr) := splitFirstCI? rest "'s next " then
+      match parsePlayerExpr? whoStr, parseStep? stepStr with
+      | some p, some st => return some (.untilNextStepOf p st)
+      | _, _ => pure ()
     if let some objStr := dropSuffixCI? rest " leaves the battlefield" then
       return (parseObjectExpr? objStr).map DurationExpr.untilLeavesBattlefield
     if let some sp := parseStepOrPhase? rest then

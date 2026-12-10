@@ -26,9 +26,10 @@ of Strixhaven (SOS) live in `Mtg.Engine.Catalog.SecretsOfStrixhaven`. Cards
 from Secrets of Strixhaven Commander (SOC) live in
 `Mtg.Engine.Catalog.SecretsOfStrixhavenCommander`. Cards from Secrets of
 Strixhaven Mystical Archive (SOA) live in
-`Mtg.Engine.Catalog.SecretsOfStrixhavenMysticalArchive`. Cards from Magic: The
-Gathering | Teenage Mutant Ninja Turtles (TMT) live in
-`Mtg.Engine.Catalog.TeenageMutantNinjaTurtles`.
+`Mtg.Engine.Catalog.SecretsOfStrixhavenMysticalArchive`. Cards from Magic: The Gathering | Teenage Mutant Ninja Turtles (TMT) live in
+`Mtg.Engine.Catalog.TeenageMutantNinjaTurtles`. Cards from Magic: The
+Gathering | Teenage Mutant Ninja Turtles Commander (TMC) live in
+`Mtg.Engine.Catalog.TeenageMutantNinjaTurtlesCommander`.
 Catalog Oracle text follows official Gatherer Oracle text; when Scryfall does
 not match Gatherer, Gatherer is authoritative.
 Decklists that use them live in `Mtg.Demo`.

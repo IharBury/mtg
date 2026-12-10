@@ -53,7 +53,8 @@ theorem id_mapPlayerPred (p : PlayerPred) :
   match p with
   | .any | .hasDesignation _ | .isMonarch | .isActivePlayer
   | .isDefendingPlayer | .isSeat _ | .thatPlayer
-  | .mostLifeAmongOpponents | .moreLifeThanAnotherOpponent => unfold mapPlayerPred; rfl
+  | .mostLifeAmongOpponents | .moreLifeThanAnotherOpponent
+  | .lifeLeHalfStarting => unfold mapPlayerPred; rfl
   | .all ps =>
     unfold mapPlayerPred
     dsimp only [id]

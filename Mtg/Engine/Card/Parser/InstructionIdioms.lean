@@ -33,6 +33,54 @@ multi-sentence mana production, and Emergent Ultimatum. -/
       return some { st with steps := steps.push (none, .installEffect (.applyReplacement .untilEndOfTurn .exileOnLeaveStack)), idx := idx + 1 }
 
   -- 2a0a. 3-sentence `Comeuppance` prevention + dealback (Gatherer & canonical rendered forms)
+  -- 2a0a0b. `Shellshock`: `"For each opponent/player, choose <targetSlot>."` target-introducer sentence
+  if let some feRest := sl.dropPrefixLow? "for each " then
+    if let some (whoStr, chBody) := splitFirstUnquotedCI? feRest ", choose " then
+      if (lower chBody).contains "target " then
+        if let some pf := parsePlayerFilter? whoStr then
+          if pf == .opponent || pf == .any then
+            if let some slot := parseTargetSlot s!"for each {whoStr}, {chBody}" then
+              let (_, ctx1) := ctx.pushTargetSlot slot
+              return some { st with ctx := { ctx1 with lastSubject? := some .allTargets }, idx := idx + 1 }
+
+  -- 2a0a0. `Sword of Hearth and Home`: exile <target>, then search <lib>. Put both cards <dest>, then shuffle (Gatherer & canonical)
+  if let some (exPart, searchPart) := sl.splitFirstLow? ", then search " then
+    if (lower exPart).startsWith "exile " then
+      if h1 : idx + 1 < sents.size then
+        let s1 := cleanClause sents[idx + 1]
+        if let some bothRest := dropPrefixCI? s1 "put both cards " then
+          let (destRaw, shuf) :=
+            match dropSuffixCI? bothRest ", then shuffle" with
+            | some a => (a, true)
+            | none => (bothRest, false)
+          if let some (exI, _, ctx1) := parseSingleClause qp ctx exPart then
+            let (vEx, ctx2) := ctx1.allocVar
+            if let some (.player (.searchLibrary sp0), _, ctx3) := parseSearchLibrarySeq? ctx2 #["search " ++ searchPart] 0 then
+              if let some (dest, mods, ctx4) := parseDestZoneWithMods? ctx3 destRaw then
+                let sp : SearchLibrarySpec := { sp0 with dest, mods, shuffle := shuf, alsoPutToDest? := some (.stepObjects vEx) }
+                return some {
+                  ctx := ctx4
+                  steps := steps.push (some vEx, exI) |>.push (none, .player (.searchLibrary sp))
+                  idx := idx + 2
+                }
+  if sl.startsWithLow "search " then
+    if let some vEx := ctx.lastActionVar? then
+      if h1 : idx + 1 < sents.size then
+        let s1 := cleanClause sents[idx + 1]
+        if let some bothRest := dropPrefixCI? s1 "put both cards " then
+          let (destRaw, shuf) :=
+            match dropSuffixCI? bothRest ", then shuffle" with
+            | some a => (a, true)
+            | none => (bothRest, false)
+          if let some (.player (.searchLibrary sp0), _, ctx1) := parseSearchLibrarySeq? ctx #[sent] 0 then
+            if let some (dest, mods, ctx2) := parseDestZoneWithMods? ctx1 destRaw then
+              let sp : SearchLibrarySpec := { sp0 with dest, mods, shuffle := shuf, alsoPutToDest? := some (.stepObjects vEx) }
+              return some {
+                ctx := ctx2
+                steps := steps.push (none, .player (.searchLibrary sp))
+                idx := idx + 2
+              }
+
   if sLow == "prevent all damage that would be dealt to you and planeswalkers you control this turn by sources you don't control" ||
       sLow == "prevent all damage that would be dealt to you and planeswalkers you control by sources you don't control" then
     if h2 : idx + 2 < sents.size then

@@ -339,6 +339,8 @@ inductive SimpleKeyword where
   | gravestorm
   /-- CR 702.81: You may cast this card from your graveyard by discarding a land card in addition to paying its other costs. -/
   | retrace
+  /-- CR 702.102: You may cast one or both halves of this split card from your hand. -/
+  | fuse
 deriving DecidableEq, Inhabited, BEq
 
 namespace SimpleKeyword
@@ -394,6 +396,7 @@ def oracleName : SimpleKeyword → String
   | .devoid => "devoid"
   | .gravestorm => "gravestorm"
   | .retrace => "retrace"
+  | .fuse => "fuse"
 
 /-- Every `SimpleKeyword` in canonical display order. -/
 def all : List SimpleKeyword := [
@@ -403,7 +406,7 @@ def all : List SimpleKeyword := [
   .changeling, .splitSecond, .convoke, .improvise, .daybound, .nightbound,
   .cascade, .myriad, .undying, .extort, .station, .sunburst,
   .battleCry, .melee, .rebound, .undaunted, .partner, .delve, .storm, .evolve,
-  .infect, .spree, .increment, .paradigm, .skulk, .devoid, .gravestorm, .retrace
+  .infect, .spree, .increment, .paradigm, .skulk, .devoid, .gravestorm, .retrace, .fuse
 ]
 
 /-- Parse a case-insensitive Oracle name into a `SimpleKeyword`. -/
@@ -458,6 +461,7 @@ def ofName? (s : String) : Option SimpleKeyword :=
   | "devoid" => some .devoid
   | "gravestorm" => some .gravestorm
   | "retrace" => some .retrace
+  | "fuse" => some .fuse
   | _ => none
 
 /-- True when multiple instances of `kw` trigger or apply separately
@@ -521,6 +525,8 @@ inductive ParamKeywordTag where
   | encore
   | backup
   | bestow
+  | partnerLabel
+  | partnerWith
   | afterlife
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
@@ -575,6 +581,8 @@ def oracleName : ParamKeywordTag → String
   | .encore => "encore"
   | .backup => "backup"
   | .bestow => "bestow"
+  | .partnerLabel => "partner"
+  | .partnerWith => "partner with"
   | .afterlife => "afterlife"
 
 /-- Parse a case-insensitive Oracle keyword name into its `ParamKeywordTag`. -/
@@ -628,6 +636,7 @@ def ofOracle? (raw : String) : Option ParamKeywordTag :=
   | "encore" => some .encore
   | "backup" => some .backup
   | "bestow" => some .bestow
+  | "partner with" => some .partnerWith
   | "afterlife" => some .afterlife
   | _ =>
     if low.endsWith "walk" && low.length > 4 then

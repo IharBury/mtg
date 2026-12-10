@@ -413,9 +413,10 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
                   let (lo, hi) := g.turnEventRange g.turnNumber
                   let spellId := GameEvent.stackSpellIdOf g.events sid
                   GameEvent.spellsCastBefore g.events g.turnNumber (some spellId) lo hi
-              | .manaSpent .this distinctColors =>
+              | .manaSpent .this distinctColors fromArtifactOnly =>
                 let sid := originStackId?.getD cur.id
-                let units := EvalExpr.manaUnitsSpentOn g.events sid
+                let units0 := EvalExpr.manaUnitsSpentOn g.events sid
+                let units := if fromArtifactOnly then units0.filter (·.fromArtifact) else units0
                 if distinctColors then
                   (units.foldl (fun acc u =>
                     match u.mana with
@@ -596,7 +597,19 @@ and non-cast Aura host selection (CR 303.4f–g). -/
                 match sp with
                 | .entersWithCounters (.matching sc) k amtExpr true =>
                   if applyHope && srcCtrl == ctrl && board.matchesStaticScopeFull src srcCtrl curBf sc then
-                    let bonus : Nat := (board.evalStaticValFull src srcCtrl amtExpr preBfOk).toNat
+                    let bonus : Nat :=
+                      match amtExpr with
+                      | .manaSpent .candidate distinctColors fromArtifactOnly =>
+                        let sid := originStackId?.getD cur.id
+                        let units0 := EvalExpr.manaUnitsSpentOn g.events sid
+                        let units := if fromArtifactOnly then units0.filter (·.fromArtifact) else units0
+                        if distinctColors then
+                          (units.foldl (fun acc u =>
+                            match u.mana with
+                            | .colored c => if acc.contains c then acc else acc.push c
+                            | .colorless => acc) (#[] : Array Color)).size
+                        else units.size
+                      | _ => (board.evalStaticValFull src srcCtrl amtExpr preBfOk).toNat
                     if bonus > 0 then
                       specs := specs.push {
                         id := { kind := .othersEnterWithPlusOneEqualToughness, object := some src.id }

@@ -151,6 +151,7 @@ def mapProtectionQuality (tr : AstTransform) : ProtectionQuality → ProtectionQ
   | .everything => .everything
   | .allColors => .allColors
   | .colorless => .colorless
+  | .notInCommanderIdentity => .notInCommanderIdentity
 
 def mapKeywordAbility (tr : AstTransform) : KeywordAbility → KeywordAbility
   | .simple k => .simple k
@@ -201,6 +202,8 @@ def mapKeywordAbility (tr : AstTransform) : KeywordAbility → KeywordAbility
   | .encore c => .encore (tr.mapCostSpec c)
   | .backup n => .backup n
   | .bestow c => .bestow (tr.mapCostSpec c)
+  | .partnerLabel lbl => .partnerLabel lbl
+  | .partnerWith name => .partnerWith name
   | .afterlife n => .afterlife n
 
 -- Layer 2: Targeting
@@ -587,6 +590,7 @@ def mapDelayedTokenAction (tr : AstTransform) : DelayedTokenAction → DelayedTo
   | .destroyAtEndStep => .destroyAtEndStep
   | .exileAtEndStep => .exileAtEndStep
   | .exileAtEndOfCombat => .exileAtEndOfCombat
+  | .sacrificeAtEndOfCombat => .sacrificeAtEndOfCombat
   | .sacrificeAtEndStepUnless c => .sacrificeAtEndStepUnless (tr.expr.mapCondition c)
 
 def mapEnterMods (tr : AstTransform) (m : EnterMods) : EnterMods :=
@@ -716,7 +720,8 @@ def mapSearchLibrarySpec (tr : AstTransform) (s : SearchLibrarySpec) : SearchLib
     secondDest? := s.secondDest?.map fun (d, m) => (tr.mapDestZoneSpec d, tr.mapMoveMods m)
     altDest? := s.altDest?.map fun (d, m) => (tr.mapDestZoneSpec d, tr.mapMoveMods m)
     untapIf? := s.untapIf?.map tr.expr.mapCondition
-    oppChooseToHand? := s.oppChooseToHand?.map fun (who, n) => (tr.expr.mapPlayerExpr who, n) }
+    oppChooseToHand? := s.oppChooseToHand?.map fun (who, n) => (tr.expr.mapPlayerExpr who, n)
+    alsoPutToDest? := s.alsoPutToDest?.map tr.expr.mapObjectExpr }
 
 def mapResolutionChoiceKind (tr : AstTransform) : ResolutionChoiceKind → ResolutionChoiceKind
   | .creatureType => .creatureType
@@ -1077,5 +1082,34 @@ def mapSpellAbility (tr : AstTransform) (sa : SpellAbility) : SpellAbility :=
     additionalCosts := sa.additionalCosts.map tr.mapAdditionalCostSpec }
 
 end AstTransform
+
+/-- Shift all target-slot indices in `eff` by `+slotShift` and all `VarId` indices by `+varShift`
+so two spell effects can be concatenated cleanly (e.g., fusing both halves of a split card, CR 702.102). -/
+def shiftEffectSlotsAndVars (slotShift varShift : Nat) (eff : Effect) : Effect :=
+  if slotShift == 0 && varShift == 0 then eff
+  else
+    let shiftVar (v : VarId) : VarId := ⟨v.idx + varShift⟩
+    let tr : AstTransform := {
+      expr := {
+        onVar := shiftVar
+        onObjectRef := fun
+          | .target i => .target (i + slotShift)
+          | r => r
+        onObjectExpr := fun
+          | .target i => .target (i + slotShift)
+          | o => o
+        onPlayerExpr := fun
+          | .target i => .target (i + slotShift)
+          | p => p
+      }
+      onRecipientExpr := fun
+        | .targetSlot i => .targetSlot (i + slotShift)
+        | r => r
+    }
+    let shiftedSlots := eff.targets.slots.map tr.mapTargetSlot
+    let shiftedCross := eff.targets.crossSlotConstraints.map fun c =>
+      { c with slots := c.slots.map (· + slotShift) }
+    { targets := { slots := shiftedSlots, crossSlotConstraints := shiftedCross }
+      body := tr.mapInstruction eff.body }
 
 end Mtg.Engine

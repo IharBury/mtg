@@ -132,11 +132,13 @@ def finishActivateManaAbilityPostSacWith (g : Game) (drain : TrampolineDrain) (p
     return abortDepartedManaAbilityCont g drain p prevPending (wasPaused := wasPaused)
   g := g.record (GameEvent.abilityActivated g.turnNumber id srcSnap p (.mana activatedIdx powerUp exhaust))
   let isTreasure := srcSnap.subtypes.contains .treasure
+  let isArtifact := srcSnap.types.contains .artifact
   let verb := if tap then "taps" else "activates"
   if !mana.isEmpty || extraEffect?.isNone then
     let addedUnits := mana.map (fun t =>
       ({ mana := t, source := some id, restriction := restriction, riders := riders,
-         fromTreasure := isTreasure, keepUntilEndOfTurn := keepUntilEot } : ManaUnit))
+         fromTreasure := isTreasure, fromArtifact := isArtifact,
+         keepUntilEndOfTurn := keepUntilEot } : ManaUnit))
     g := g.record (GameEvent.manaAdded g.turnNumber p addedUnits)
     let produced :=
       match mana[0]? with
@@ -482,7 +484,8 @@ private structure ManaAbilityModeResolved where
   keepUntilEot : Bool
 
 @[noinline] private def resolveManaAbilityMode (g : Game) (p : PlayerId) (o : GameObject)
-    (oname : String) (d : ManaAbilityDef) (mana : Array ManaType) :
+    (oname : String) (d : ManaAbilityDef) (mana : Array ManaType)
+    (costPaidIds : Array ObjectId := #[]) :
     Except String ManaAbilityModeResolved := do
   let maxX := if d.removeAnyNumberPlusOne && o.isOnBattlefield then o.status.plusOnePlusOne else 0
   let findModeX (mode : Effect) : Option (Nat × ManaAbilityMode) :=
@@ -524,7 +527,10 @@ private structure ManaAbilityModeResolved where
                extraEffect? := none, removePlusOnesCount := x, keepUntilEot := m.keepUntilEndOfTurn }
     | none => throw s!"{oname}'s mana ability can't add that mana"
   else
-    if !d.output.allows mana then
+    let out :=
+      if costPaidIds.isEmpty then d.output
+      else ((evalActivatedManaMode g o p d.ability.effect (chosenX := 0) (costPaidIds := costPaidIds)).output?).getD d.output
+    if !out.allows mana then
       throw s!"{oname}'s mana ability can't add that mana"
     return { restriction := d.restriction, riders := d.riders, damageYou := d.damageYou,
              extraEffect? := none, removePlusOnesCount := 0, keepUntilEot := d.keepUntilEndOfTurn }
@@ -662,7 +668,6 @@ def activateManaAbilityWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) 
   if d.hasUnmodeledCostItem then
     throw s!"{oname}'s ability has a cost that can't be paid"
   g.validateActivationZone p o d.ability (isMana := true)
-  let res ← resolveManaAbilityMode g p o oname d mana
   let sinceIdx := (g.targetProposalCheckpoint?.map (·.eventsSize)).getD g.events.size
   let propTapReserved : Array ObjectId :=
     match g.proposedSpell with
@@ -677,6 +682,9 @@ def activateManaAbilityWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) 
     | some prop => proposedNonBfRemovalReservedIds prop
     | none => #[]
   validateManaAbilityCostReservations g p o d sinceIdx propBfRemReserved propNonBfReserved (checkFull := true)
+  let (pickIds, crewIds, exileSymIds) ←
+    validateManaAbilityPickIds g p id oname d costIds propTapReserved propBfRemReserved propNonBfReserved
+  let res ← resolveManaAbilityMode g p o oname d mana (costPaidIds := pickIds)
   if d.removeAnyNumberPlusOne && res.removePlusOnesCount > 0 then
     if o.status.plusOnePlusOne < res.removePlusOnesCount then
       throw s!"{oname} doesn't have {res.removePlusOnesCount} +1/+1 counters"
@@ -686,8 +694,6 @@ def activateManaAbilityWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) 
         let req := ((g.findObject? prop.spellId).bind (·.chosenX)).getD 0
         if o.status.plusOnePlusOne < res.removePlusOnesCount + req then
           throw s!"{oname}'s +1/+1 counters are needed for the proposed ability"
-  let (pickIds, crewIds, exileSymIds) ←
-    validateManaAbilityPickIds g p id oname d costIds propTapReserved propBfRemReserved propNonBfReserved
   let some pl := g.findPlayer? p | throw "Unknown player"
   let effCost := g.manaAbilityEffectiveCost p o d
   if effCost.containsX then

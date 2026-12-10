@@ -90,6 +90,7 @@ def isSourceBoundProtection : KeywordAbility → Bool
   | .protection .chosenCardType
   | .protection (.color .chosenOnSource)
   | .protection (.subtype .chosenOnSource)
+  | .protection .notInCommanderIdentity
   | .hexproof (some (.color .chosenOnSource))
   | .hexproof (some (.subtype .chosenOnSource)) => true
   | _ => false
@@ -108,7 +109,7 @@ def expandedKeywordTriggers (ks : Array KeywordAbility) : Array TriggeredAbility
     | .demonstrate | .livingWeapon
     | .squad _ | .hideaway _ | .suspend _ _ | .replicate _
     | .evoke _ | .champion _ | .vanishing _ | .firebending _
-    | .annihilator _ | .echo _ | .afterlife _ =>
+    | .annihilator _ | .echo _ | .partnerWith _ | .afterlife _ =>
       acc ++ (KeywordAbility.expand k).triggeredAbilities
     | _ => acc) #[]
 
@@ -234,7 +235,10 @@ def extractContinuousL6 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
           | .grantKeywords ks keepSourceAura =>
             if !trackKw then acc
             else
-              let effKs := resolveProtectionKeywords src ks (dropUnchosen := true)
+              let srcCmdId? : Option ColorSet :=
+                (g.findPlayer? srcCtrl).bind fun pl =>
+                  if pl.hasCommander then some pl.commanderColorIdentity else none
+              let effKs := resolveProtectionKeywords src ks (dropUnchosen := true) (cmdId? := srcCmdId?)
               if effKs.isEmpty then acc
               else
                 let keep? :=

@@ -184,13 +184,20 @@ def faceFullColorIdentity (c : CardDef) : ColorSet :=
       | some eff => instructionManaColors.foldEffect a0 eff
       | none => a0
     | none => s7
-  match c.prepareFace with
-  | some pf =>
-    let a0 := s8.union pf.manaCost.colors
-    match pf.spellEffect with
+  let s9 := match c.prepareFace with
+    | some pf =>
+      let a0 := s8.union pf.manaCost.colors
+      match pf.spellEffect with
+      | some eff => instructionManaColors.foldEffect a0 eff
+      | none => a0
+    | none => s8
+  match c.splitFace with
+  | some sf =>
+    let a0 := s9.union sf.manaCost.colors
+    match sf.spellEffect with
     | some eff => instructionManaColors.foldEffect a0 eff
     | none => a0
-  | none => s8
+  | none => s9
 
 /-- Full CR 903.4 color identity of `c`, including mana cost, color indicator,
 basic land subtypes, and colored mana symbols in rules text and alternate faces. -/
@@ -203,6 +210,27 @@ def cardFullColorIdentity (c : CardDef) : ColorSet :=
 creature or a card whose text says it can be your commander. -/
 def isEligibleCommander (c : CardDef) : Bool :=
   (c.hasSupertype .legendary && c.isCreature) || c.canBeCommander
+
+/-- Labels on `Partner—[label]` keywords carried by `c` (CR 702.124i). -/
+def CardDef.partnerLabels (c : CardDef) : Array String :=
+  c.keywords.filterMap fun
+    | .partnerLabel lbl => some lbl
+    | _ => none
+
+/-- Partner names on `Partner with [name]` keywords carried by `c` (CR 702.124j). -/
+def CardDef.partnerWithNames (c : CardDef) : Array String :=
+  c.keywords.filterMap fun
+    | .partnerWith nm => some nm
+    | _ => none
+
+/-- CR 702.124f / 702.124h / 702.124i / 702.124j: Two commanders can legally partner
+if both have bare `Partner` (702.124h), both have `Partner—[label]` with the same
+label (702.124i), or each has `Partner with [the other's name]` (702.124j). Different
+partner abilities cannot be combined (702.124f). -/
+def canPartnerCommanders (c1 c2 : CardDef) : Bool :=
+  (c1.hasSimpleKeyword .partner && c2.hasSimpleKeyword .partner) ||
+  (c1.partnerLabels.any fun l => c2.partnerLabels.contains l) ||
+  (c1.partnerWithNames.contains c2.name && c2.partnerWithNames.contains c1.name)
 
 /-- Pure printed-card evaluation of a pre-game `RulebreakerSpec` predicate.
 Per CR 202.3e, `{X}` in a card's mana cost is 0 in a deck. -/
@@ -237,7 +265,7 @@ def message : CommanderDeckError → String
     if n > 2 then
       s!"Commander deck has {n} commanders; maximum is 2 with partner (CR 702.124)"
     else
-      "Commander deck can have two commanders only if both have partner (CR 702.124a)"
+      "Commander deck can have two commanders only if both have compatible partner abilities (CR 702.124)"
   | .wrongDeckSize got req false =>
     s!"Commander deck has {got} cards (including commanders); must be exactly {req} (CR 903.5a)"
   | .wrongDeckSize got req true =>
@@ -350,7 +378,7 @@ def CommanderDeckValid (commanders cards : Array CardDef)
       !cardDirectlyAllowedInCommanderCI cmdCI anyBasicLandsAllowed rbs card
   0 < commanders.size ∧
   commanders.size ≤ 2 ∧
-  (commanders.size = 2 → ∀ cmd ∈ commanders.toList, cmd.hasSimpleKeyword .partner = true) ∧
+  (∀ c1 c2, commanders.toList = [c1, c2] → canPartnerCommanders c1 c2 = true) ∧
   (∀ cmd ∈ commanders.toList, isEligibleCommander cmd = true) ∧
   (if hasNoMaxSize then 100 ≤ totalSize else totalSize = 100) ∧
   (∀ (name : String) (c : CardDef) (maxAllowed : Nat),
@@ -378,8 +406,9 @@ def validateCommanderDeck (commanders : Array CardDef) (cards : Array CardDef)
     throw .noCommander
   if commanders.size > 2 then
     throw (.invalidPartnerCommanders commanders.size)
-  if commanders.size == 2 && !commanders.all (fun c => c.hasSimpleKeyword .partner) then
-    throw (.invalidPartnerCommanders 2)
+  if h2 : commanders.size = 2 then
+    if !canPartnerCommanders (commanders[0]'(by omega)) (commanders[1]'(by omega)) then
+      throw (.invalidPartnerCommanders 2)
   checkEligibleCommanders commanders.toList
   let rbs : Array RulebreakerSpec := commanders.filterMap CardDef.rulebreaker?
   let hasNoMaxSize := rbs.any fun | .noMaxDeckSize => true | _ => false

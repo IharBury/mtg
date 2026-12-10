@@ -545,6 +545,8 @@ def applyAfterTokensEnter (g : Game) (env : EvalEnv) (ctx : InterpCtx)
             g.registerDelayedTrigger { controller := p, source := some tok, kind := .endStepDestroy tid, cause }
           | some .exileAtEndOfCombat =>
             g.registerDelayedTrigger { controller := p, source := some tok, kind := .endOfCombatExile tid, cause }
+          | some .sacrificeAtEndOfCombat =>
+            g.registerDelayedTrigger { controller := p, source := some tok, kind := .endOfCombatSacrifice tid, cause }
           | none => g
         let prompted :=
           match g.findObject? tid with

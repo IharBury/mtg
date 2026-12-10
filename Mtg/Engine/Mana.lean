@@ -379,6 +379,7 @@ structure ManaUnit where
   source : Option ObjectId := none
   restriction : Option ManaSpendRestriction := none
   fromTreasure : Bool := false
+  fromArtifact : Bool := false
   riders : Array SpellRiderSpec := #[]
   /-- True when this mana isn't lost as steps and phases end until end of turn (CR 106.4 / 500.4). -/
   keepUntilEndOfTurn : Bool := false
@@ -519,8 +520,8 @@ Treasure provenance, and `riders` (CR 106.4 / 106.6). -/
 def add (p : ManaPool) (t : ManaType) (n : Nat := 1)
     (restriction : Option ManaSpendRestriction := none)
     (source : Option ObjectId := none) (fromTreasure : Bool := false)
-    (riders : Array SpellRiderSpec := #[]) : ManaPool :=
-  p.addUnits (Array.replicate n { mana := t, source, restriction, fromTreasure, riders })
+    (riders : Array SpellRiderSpec := #[]) (fromArtifact : Bool := false) : ManaPool :=
+  p.addUnits (Array.replicate n { mana := t, source, restriction, fromTreasure, fromArtifact, riders })
 
 /-- Try to spend one mana of the given type, returning the updated pool and the
 `ManaUnit` spent. Narrow positive restrictions are spent before broad negative

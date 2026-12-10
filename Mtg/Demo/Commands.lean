@@ -543,6 +543,18 @@ def applyCast (g : Game) (p : PlayerId) (tokens : List String) : Except String G
     | some id =>
       let _ ← requireObject g id
       g.apply p (.castAdventure id)
+  | [arg, "right"] =>
+    match parseObjectId? arg with
+    | none => throw castUsage
+    | some id =>
+      let _ ← requireObject g id
+      g.apply p (.castSplitRight id)
+  | [arg, "fuse"] =>
+    match parseObjectId? arg with
+    | none => throw castUsage
+    | some id =>
+      let _ ← requireObject g id
+      g.apply p (.castFused id)
   | [arg, "sneak", attacker] =>
     match parseObjectId? arg, parseObjectId? attacker with
     | some id, some a => g.apply p (.castWithSneak id a)

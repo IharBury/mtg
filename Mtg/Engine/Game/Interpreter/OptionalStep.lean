@@ -30,9 +30,14 @@ namespace Game
       else
         st1.push (.onBoolChoice yesInstr noInstr none 1 thenIf?)
     | none => st1.push (.onBoolChoice yesInstr noInstr none 1 thenIf?)
+  let isOptOnce := g.resolvingAbilityObject?.any (fun o => o.triggeredAbility.any (·.optionalOnceEachTurn))
+  let guard' :=
+    if isOptOnce && guard.optionalOnceSource?.isNone then
+      { guard with optionalOnceSource? := ctx.sourceId }
+    else guard
   let g1 := g.beginResolutionChoice chooser
     (.chooseBool prompt (cost? := costOpt) (maxTimes := maxT)
-      (defaultAns := defAns) (sourceId := ctx.sourceId) (guard := guard))
+      (defaultAns := defAns) (sourceId := ctx.sourceId) (guard := guard'))
     logMsg
   (g1, { ctx, queue := #[], pc := 0, stack := st2 })
 

@@ -623,7 +623,7 @@ partial def runSpellModesAndEmpower (g : Game) (controller : PlayerId)
       (cause := finishCause)
   else
     -- An Adventure that doesn't resolve isn't exiled (ruling 5).
-    let permName := (obj.adventurerCard.map (·.name)).getD (g.name obj)
+    let permName := (obj.adventurerCard.map (·.combinedName)).getD (g.name obj)
     g.moveToOwnerGraveyard obj s!"{permName} goes to the graveyard"
       (cause := finishCause)
 

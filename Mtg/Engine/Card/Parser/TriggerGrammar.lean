@@ -231,11 +231,14 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
       if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
         return some (mkPat pred, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
 
-  -- `"<subj> enters during <step/phase>"`
+  -- `"<subj> enters during <step/phase/your turn>"`
   if let some (subjStr, duringRest) := (sl.splitFirstLow? " enters during " false).orElse
       (fun _ => (sl.splitFirstLow? " enters the battlefield during " false).orElse
         (fun _ => (sl.splitFirstLow? " enter during " false).orElse
           (fun _ => sl.splitFirstLow? " enter the battlefield during " false))) then
+    if lower duringRest == "your turn" then
+      if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
+        return some (.whenCond (.permanentEnters pred) .isYourTurn, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
     let spStr := (dropPrefixCI? duringRest "the ").getD duringRest
     match parseTriggerSubjectPred? subjStr cardName, parseStepOrPhase? spStr with
     | some (pred, isBatch), some (.step st) =>

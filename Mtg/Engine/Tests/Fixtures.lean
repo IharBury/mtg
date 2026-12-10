@@ -99,6 +99,7 @@ import Mtg.Engine.Tests.SecretsOfStrixhaven
 import Mtg.Engine.Tests.SecretsOfStrixhavenCommander
 import Mtg.Engine.Tests.SecretsOfStrixhavenMysticalArchive
 import Mtg.Engine.Tests.TeenageMutantNinjaTurtles
+import Mtg.Engine.Tests.TeenageMutantNinjaTurtlesCommander
 
 /-!
 # Engine Test Fixtures

@@ -267,6 +267,13 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
         ValueExpr.aggregate .count .one (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .you, .hasSubtype (.fromStep v)]))
       else if eLow == "dilemma you've faced this turn" || eLow == "dilemma you faced this turn" then
         ValueExpr.playerMetric .dilemmasFacedThisTurn .you
+      else if eLow == "opponent you have" || eLow == "opponents you have" then
+        ValueExpr.playerMetric .opponentsCount .you
+      else if eLow == "creature dealt damage this way" || eLow == "creatures dealt damage this way" ||
+          eLow == "permanent dealt damage this way" || eLow == "permanents dealt damage this way" then
+        match c.lastActionVar? with
+        | some v => ValueExpr.aggregate .count .one (.stepObjects v)
+        | none => .eventAmount
       else if eLow == "opponent dealt damage" || eLow == "opponent dealt damage this way" then
         ValueExpr.playerMetric .one (.triggerPlayer .damagedPlayer)
       else if let some amongStr := dropPrefixCI? eachStr "card type among " then

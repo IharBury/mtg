@@ -129,7 +129,9 @@ def availableManaExceptIds (g : Game) (p : PlayerId) (excludeIds : Array ObjectI
         | some (base, r, riders, _) =>
           let extra := g.extraMountainRedUnitsFromTap src base
           let isTreasure := g.hasSubtype src .treasure
-          (addRestrictedMana pool base r riders (source := some src.id) (fromTreasure := isTreasure)).addUnits extra
+          let isArtifact := g.hasType src .artifact
+          (addRestrictedMana pool base r riders (source := some src.id) (fromTreasure := isTreasure)
+            (fromArtifact := isArtifact)).addUnits extra
         | none => pool)
     (((g.findPlayer? p).map (·.manaPool)).getD {})
 

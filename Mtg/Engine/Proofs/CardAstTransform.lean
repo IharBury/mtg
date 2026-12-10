@@ -416,12 +416,12 @@ theorem id_mapInspectLibrarySpec (s : InspectLibrarySpec) :
 theorem id_mapSearchLibrarySpec (s : SearchLibrarySpec) :
     ({} : AstTransform).mapSearchLibrarySpec s = s := by
   cases s with
-  | mk _ _ _ _ _ _ _ _ secondDest? altDest? _ _ _ oppChoose? =>
-    cases secondDest? <;> cases altDest? <;> cases oppChoose? <;>
+  | mk _ _ _ _ _ _ _ _ secondDest? altDest? _ _ _ oppChoose? alsoPut? =>
+    cases secondDest? <;> cases altDest? <;> cases oppChoose? <;> cases alsoPut? <;>
       simp [mapSearchLibrarySpec, ExprTransform.id_mapPlayerExpr, ExprTransform.id_mapZoneSetSpec,
         ExprTransform.id_mapObjectPred, id_mapExprCountRange,
         option_map_id_of id_mapGroupTargetConstraint, id_mapDestZoneSpec, id_mapMoveMods,
-        option_map_id_of ExprTransform.id_mapCondition]
+        option_map_id_of ExprTransform.id_mapCondition, ExprTransform.id_mapObjectExpr]
 
 theorem id_mapResolutionChoiceKind (k : ResolutionChoiceKind) :
     ({} : AstTransform).mapResolutionChoiceKind k = k := by

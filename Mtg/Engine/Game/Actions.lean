@@ -33,6 +33,8 @@ def applyActionFor (g : Game) (p : PlayerId) : Action → Except String Game
     | _ => g.castSpell p id
   | .castAdventure id => g.castSpell p id true
   | .castBackFace id => g.castSpell p id (asBackFace := true)
+  | .castSplitRight id => g.castSpell p id (asSplitRight := true)
+  | .castFused id => g.castSpell p id (asFused := true)
   | .castWithSneak id attackerId => g.castSpell p id (sneakAttacker := some attackerId)
   | .castWithBeamMeUp id creatureId => g.castSpell p id (beamMeUpCreature := some creatureId)
   | .chooseMode idx =>

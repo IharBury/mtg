@@ -46,6 +46,7 @@ inductive PlayerPred where
   | matchesExpr (who : PlayerExpr)
   | mostLifeAmongOpponents
   | moreLifeThanAnotherOpponent
+  | lifeLeHalfStarting
 
 /-- Pure expression evaluating to zero, one, or more players (14 constructors). -/
 inductive PlayerExpr where
@@ -206,7 +207,7 @@ inductive ValueExpr where
   | playerMetric (metric : PlayerMetric) (who : PlayerExpr)
   | maxControlled (who : PlayerFilter) (pred : ObjectPred)
   | manaSymbols (colors : ColorSet) (objs : ObjectExpr)
-  | manaSpent (obj : ObjectExpr) (distinctColors : Bool := false)
+  | manaSpent (obj : ObjectExpr) (distinctColors : Bool := false) (fromArtifactOnly : Bool := false)
   | castCount (kind : CastCountKind) (obj : ObjectExpr)
   | stepMetric (metric : StepMetric) (v : VarId)
   | chosenNumberOnSource
@@ -338,6 +339,7 @@ inductive DurationExpr where
   | untilControllersNextUntap
   | untilNextTurnOf (who : PlayerExpr)
   | untilEndOfNextTurnOf (who : PlayerExpr)
+  | untilNextStepOf (who : PlayerExpr) (step : Step)
   | whileControlledBy (obj : ObjectExpr) (who : PlayerExpr)
   | untilLeavesBattlefield (obj : ObjectExpr)
   | whileHasCounter (obj : ObjectExpr) (kind : CounterKind)

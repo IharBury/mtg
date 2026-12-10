@@ -133,6 +133,7 @@ private structure PredPartAcc where
   | .count, _ => s!"the number of {objsS}"
   | .sum, .stat k => s!"the total {k.oracleWord} of {objsS}"
   | .sum, .counterCount (some k) => s!"the total number of {k.oracleName} counters on {objsS}"
+  | .sum, .counterCount none => s!"the number of counters among {objsS}"
   | .sum, _ => s!"the total among {objsS}"
   | .max, .stat k => s!"the greatest {k.oracleWord} among {objsS}"
   | .min, .stat k => s!"the least {k.oracleWord} among {objsS}"
@@ -263,6 +264,7 @@ private partial def printPlayerPred (ctx : PrintCtx) : PlayerPred → String
   | .isDefendingPlayer => "is the defending player"
   | .mostLifeAmongOpponents => "has the most life or is tied for most life among your opponents"
   | .moreLifeThanAnotherOpponent => "has more life than another of your opponents"
+  | .lifeLeHalfStarting => "has life total less than or equal to half their starting life total"
   | .metric (.counterCount k) .eq (.const 0) => s!"doesn't have {k.countersPhrase 1}"
   | .metric (.counterCount k) .ge (.const 1) => s!"has {k.countersPhrase 1}"
   | .metric .speed .ge (.const 4) => "has max speed"
@@ -857,10 +859,12 @@ private partial def printValueExpr (ctx : PrintCtx) : ValueExpr → String
     else
       let colNames := String.intercalate " and " (cols.toList.map Color.englishName)
       s!"the number of {colNames} mana symbols in the mana costs of {printObjectExpr { ctx with plural := true, capitalize := false } objs}"
-  | .manaSpent obj false =>
+  | .manaSpent obj false false =>
     s!"the amount of mana spent to cast {printObjectExpr { ctx with plural := false, capitalize := false } obj}"
-  | .manaSpent obj true =>
+  | .manaSpent obj true false =>
     s!"the number of colors of mana spent to cast {printObjectExpr { ctx with plural := false, capitalize := false } obj}"
+  | .manaSpent obj _ true =>
+    s!"the amount of mana from an artifact source spent to cast {printObjectExpr { ctx with plural := false, capitalize := false } obj}"
   | .castCount k obj =>
     printValueCastCount k (printObjectExpr { ctx with plural := false, capitalize := false } obj)
   | .stepMetric m _ => printValueStepMetric m
@@ -1088,6 +1092,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
       let noun := printObjectPredParts { ctx with plural := false, capitalize := false } pred zs
       if noun.startsWith "your " then s!"there is {noun}"
       else s!"there is {indefinite noun} {noun}"
+  | .exists (.filter (.extremum .max .power (.inZones { zones := #[.battlefield], owner := .any } (.hasType .creature))) (.controlledBy { relation := .you, pred := .any })) =>
+    "you control a creature with the greatest power among creatures on the battlefield"
   | .exists objs =>
     s!"there is {printObjectExpr { ctx with plural := false, capitalize := false } objs}"
   | .forAll objs pred =>
@@ -1124,6 +1130,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     s!"an opponent has {renderCmpBound op (printValueExpr { ctx with capitalize := false } v)} life"
   | .playerPred (.matching .anyPlayer (.metric .handSize op v)) .any =>
     s!"a player has {renderCmpBound op (printValueExpr { ctx with capitalize := false } v)} cards in hand"
+  | .playerPred (.matching .anyPlayer .lifeLeHalfStarting) .any =>
+    "a player's life total is less than or equal to half their starting life total"
   | .playerPred who pred =>
     s!"{printPlayerExpr { ctx with capitalize := false } who} {printPlayerPred { ctx with capitalize := false } pred}"
   | .castPred cp => printCastPred cp
@@ -1197,6 +1205,9 @@ instance : ToOracle DurationExpr where
       | .untilEndOfNextTurnOf .you => "until the end of your next turn"
       | .untilEndOfNextTurnOf who =>
         s!"until the end of {printPlayerExpr { ctx with capitalize := false } who}'s next turn"
+      | .untilNextStepOf .you st => s!"until your next {st.englishName}"
+      | .untilNextStepOf who st =>
+        s!"until {printPlayerExpr { ctx with capitalize := false } who}'s next {st.englishName}"
       | .whileControlledBy obj .you =>
         s!"for as long as you control {printObjectExpr { ctx with capitalize := false } obj}"
       | .whileControlledBy obj who =>

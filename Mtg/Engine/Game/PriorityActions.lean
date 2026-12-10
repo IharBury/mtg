@@ -779,7 +779,28 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
               canPayManaOrPhyrexian g backObj backFace cost
                 (o.zone == .hand p) (some o.zone.kind)
             | none => false)
-        if canCastAdventure || canCastBack then true
+        let canCastSplit := playable.any (fun o =>
+          (g.canCastSplitRight p o &&
+            match (g.baseCard o).rightSplitCardDef? with
+            | some rf =>
+              let rObj : GameObject := { o with controller := some p, printed := rf }
+              let targetRed := g.maxSpellTargetGenericReduction p rObj rf
+              let cost := (g.playManaCost rObj rf (flashback := some false)
+                (useImplicitPermissions := false)).reduceGeneric targetRed
+              canPayManaOrPhyrexian g rObj rf cost
+                (o.zone == .hand p) (some o.zone.kind)
+            | none => false) ||
+          (g.canCastFused p o &&
+            match fusedCardDef? (g.baseCard o) with
+            | some ff =>
+              let fObj : GameObject := { o with controller := some p, printed := ff }
+              let targetRed := g.maxSpellTargetGenericReduction p fObj ff
+              let cost := (g.playManaCost fObj ff (flashback := some false)
+                (useImplicitPermissions := false)).reduceGeneric targetRed
+              canPayManaOrPhyrexian g fObj ff cost
+                (o.zone == .hand p) (some o.zone.kind)
+            | none => false))
+        if canCastAdventure || canCastBack || canCastSplit then true
         else
           let canSuspend : Bool :=
             !g.cantCastSpellsThisTurn p &&

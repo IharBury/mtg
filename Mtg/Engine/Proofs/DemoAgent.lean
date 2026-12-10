@@ -162,7 +162,7 @@ theorem findCardIn?_mem (catalog : Array CardDef) (name : String) (c : CardDef)
     c ∈ catalog := by
   unfold findCardIn? at h
   dsimp only at h
-  cases h1 : catalog.find? (fun x => x.name == name) with
+  cases h1 : catalog.find? (fun x => x.name == name || x.combinedName == name) with
   | some c1 =>
     rw [h1] at h
     simp only [Option.some.injEq] at h

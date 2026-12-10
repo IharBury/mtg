@@ -16,7 +16,7 @@ Native full-catalog verification gate:
 - Verifies full-catalog `Mtg.Demo.supportedCard?` lookups and
   `Mtg.Demo.parseDeckList` round-trip over `Mtg.Demo.hobbitRed`.
 - Verifies catalog-to-ruling card-name coverage across MSH, FRA, FRC, TRK, TRC,
-  SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, SOC, SOA, and TMT against `uniqueOracleRulings`.
+  SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, SOC, SOA, TMT, and TMC against `uniqueOracleRulings`.
 -/
 
 open Mtg.Engine
@@ -121,7 +121,7 @@ def main : IO UInt32 := do
       | _ => false))
 
   -- Full-catalog set sizes and per-set name uniqueness
-  fails := fails + (← checkInvariant "supportedCatalogCards.size == 3667" (supportedCatalogCards.size == 3667))
+  fails := fails + (← checkInvariant "supportedCatalogCards.size == 3784" (supportedCatalogCards.size == 3784))
   fails := fails + (← checkInvariant "hobbitCards.size == 193" (hobbitCards.size == 193))
   fails := fails + (← checkInvariant "hobbitEternalCards.size == 117" (hobbitEternalCards.size == 117))
   fails := fails + (← checkInvariant "mshCards.size == 286" (mshCards.size == 286))
@@ -141,6 +141,7 @@ def main : IO UInt32 := do
   fails := fails + (← checkInvariant "secretsOfStrixhavenCommanderCards.size == 375" (secretsOfStrixhavenCommanderCards.size == 375))
   fails := fails + (← checkInvariant "secretsOfStrixhavenMysticalArchiveCards.size == 65" (secretsOfStrixhavenMysticalArchiveCards.size == 65))
   fails := fails + (← checkInvariant "teenageMutantNinjaTurtlesCards.size == 195" (teenageMutantNinjaTurtlesCards.size == 195))
+  fails := fails + (← checkInvariant "teenageMutantNinjaTurtlesCommanderCards.size == 117" (teenageMutantNinjaTurtlesCommanderCards.size == 117))
 
   let (hobNames, hobDups) := nameSetOf hobbitCards
   let (hocNames, hocDups) := nameSetOf hobbitEternalCards
@@ -161,13 +162,15 @@ def main : IO UInt32 := do
   let (socNames, socDups) := nameSetOf secretsOfStrixhavenCommanderCards
   let (soaNames, soaDups) := nameSetOf secretsOfStrixhavenMysticalArchiveCards
   let (tmtNames, tmtDups) := nameSetOf teenageMutantNinjaTurtlesCards
+  let (tmcNames, tmcDups) := nameSetOf teenageMutantNinjaTurtlesCommanderCards
   let _ := (hobNames, hocNames)
   for (setLabel, dups) in [
     ("HOB", hobDups), ("HOC", hocDups), ("MSH", mshDups),
     ("FRA", fraDups), ("FRC", frcDups), ("TRK", trkDups), ("TRC", trcDups),
     ("SDS", sdsDups), ("MBC", mbcDups), ("MBA", mbaDups), ("SPG", spgDups),
     ("SLZ", slzDups), ("PRM", prmDups), ("MSC", mscDups), ("MAR", marDups),
-    ("SOS", sosDups), ("SOC", socDups), ("SOA", soaDups), ("TMT", tmtDups)
+    ("SOS", sosDups), ("SOC", socDups), ("SOA", soaDups), ("TMT", tmtDups),
+    ("TMC", tmcDups)
   ] do
     if !dups.isEmpty then
       IO.println s!"DUPLICATE NAMES [{setLabel}]: {dups.toList}"
@@ -242,7 +245,16 @@ def main : IO UInt32 := do
     "Mondo Gecko", "Ninja Teen", "Old Hob, Alleycat Blues",
     "Raph & Leo, Sibling Rivals", "Raphael, Ninja Destroyer", "Rat King, Verminister",
     "Retro-Mutation", "Shark Shredder, Killer Clone", "The Cloning of Shredder",
-    "The Neutrinos", "Turtle Van", "Turtles Forever", "Turtles in Time"
+    "The Neutrinos", "Turtle Van", "Turtles Forever", "Turtles in Time",
+    "April O'Neil, Live on the Scene", "Bebop, Skull & Crossbones",
+    "Big Mother Mouser", "Coin of Mastery", "Commander's Plate",
+    "Donatello, the Brains", "Double Jump", "Exploding Barrel", "Food Chain",
+    "Heroes in a Half Shell", "High Score", "Irma, Part-Time Mutant",
+    "Krang, the All-Powerful", "Leonardo, the Balance",
+    "Michelangelo, the Heart", "Raphael, the Muscle",
+    "Rocksteady, Mutant Marauder", "Shellshock", "Shredder, Shadow Master",
+    "Special Move", "Splinter, the Mentor", "Sword of Hearth and Home",
+    "Together Forever", "Turtle Tracks", "Vigor"
   ] do
     fails := fails + (← checkInvariant s!"supported catalog contains {nm}" (allNames.contains nm))
 
@@ -253,6 +265,8 @@ def main : IO UInt32 := do
       (supportedCard? "Mountain").isSome &&
       (supportedCard? "Bofur, Reliable Guardian").isSome &&
       (supportedCard? "Elvish Archdruid").isSome &&
+      (supportedCard? "Double Jump").isSome &&
+      (supportedCard? "Double Jump // Flying Kick").isSome &&
       (supportedCard? "Black Lotus").isNone &&
       (supportedCard? "Treasure").isNone))
   fails := fails + (← checkInvariant "parseDeckList hobbitRed round-trip"
@@ -308,6 +322,7 @@ def main : IO UInt32 := do
   fails := fails + (← checkSetRulingCoverage "soc" "SOC" "secretsOfStrixhavenCommanderCards" uniqueSocOracleRulings socNames 279 1111 (splitSlash := true))
   fails := fails + (← checkSetRulingCoverage "soa" "SOA" "secretsOfStrixhavenMysticalArchiveCards" uniqueSoaOracleRulings soaNames 42 189 (splitSlash := true))
   fails := fails + (← checkSetRulingCoverage "tmt" "TMT" "teenageMutantNinjaTurtlesCards" uniqueTmtOracleRulings tmtNames 125 369)
+  fails := fails + (← checkSetRulingCoverage "tmc" "TMC" "teenageMutantNinjaTurtlesCommanderCards" uniqueTmcOracleRulings tmcNames 64 239 (splitSlash := true))
 
   -- Single pass over supportedCatalogCards + NamedConjuredCard.all + NamedCopyCard.all:
   -- non-empty name, modellingError?, and structural round-trip
